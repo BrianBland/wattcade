@@ -20,7 +20,7 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a
 viscous wall and ooze back in the craft's frame; mine-hit shards; `firework`), `city.ts` + `cityPlacement.ts` (grounded towers; horizontal offsets and full road footprint clearance),
-`ships.ts` owns Triad/Lancer/Manta unlocks (Encore/Launch Pad) and lanes (`shipLanes`: 3/3/5; same steerRate for all); the game menu previews/selects/saves hulls and reads old shared ship selections. `craft.ts` (triad/lancer/manta, < ¾ lane; bells, beams; flash, knockback, ghost, arcs, sputter; shockwave
+`ships.ts` owns Lancer (starter)/Triad (Encore)/Manta (Launch Pad) unlocks and lanes (`shipLanes`: 3/3/5; same steerRate for all); the game menu previews/selects/saves hulls and reads old shared ship selections. `craft.ts` (triad/lancer/manta, < ¾ lane; bells, beams; flash, knockback, ghost, arcs, sputter; shockwave
 `ring`; chain-tier trail gold / rainbow / wide rainbow), `gauge.ts` (power bar on the inside of both walls filling forward,
 white wall target posts 16 m ahead, red ceiling posts; `gaugeMarks` tested; rpm vs 55 in ERG), `post.ts` (bloom + lens + `gray`),
 `renderer.ts` + `steering.ts` (display-rate steering interpolation; camera rolls with banks; launch punch-in + fling-out, streak burst, fireworks on clean zones / perfect launches),
@@ -35,6 +35,15 @@ Revisions honor `frozenUntilS` and the local announcement horizon; legacy fallba
 Sprints/launches require rhythm ≥ 0.6 throughout countdown/sprint; gaps/low confidence use effort-only holds/recovery. No coverage = unchanged full-file/synth plan.
 `test/rolling.test.ts`: real RollingQueue with shifting grids/sections, every announced ID/time, frozen samples, gaps/0.6.
 Touch HUD uses Z Left / A Right; duplicate arrows remain in help. Nearby road/city/blocks only (≤140 s); dispose replaced GPU resources; clamp shader light before bloom (× 0.85).
+
+## Triad band ship (`ships.ts` SHIP_BEHAVIOR, `sim/bands.ts`; everything gated on it, other ships unchanged)
+Blocks carry their onset `band`; Triad tracks use `perBandGap` (minGap × 1.0/1.4/1.8 per band, global floor × 0.6). Bars start 0.6;
+dL/dt = −k·r_b (r_b = band blocks in ±4 s ÷ 8 s, eased 1 s, cap 4/s; r = 0 holds), catch +0.06, miss −0.03, mine −0.20 all; k = f*·g − (1−f*)·m,
+f* 0.70/0.80/0.88. Low (duck + highlight) < 0.35 until > 0.45; duck smoothstep to −15 dB. Flow: ≥ 2 active bands (r > 0.1) all ≥ 0.80 for
+4 s, chain ≥ 16, no dropout / recover phase; out < 0.70 for 1 s, mine, dropout, recover. Knobs `cadenza.band*`/`flow*`/`duckDb`. Snapshot
+`bands`, cue `flow`, summary `flowS`; scoring unchanged. Render: bar / diamond / tetra meshes (`uBand`, `uBandPulse`, `uBandLow`), flow
+`uSat`/`uDarken` + bloom + darker fog; reduced flashing / `reducedMotion` = steady outline, ×0.35 pulses, half bloom. MusicFx `bands`/`flow`/`beatS` → `media/player/bandFx.ts`.
+`/dev/cadenza.html?ship=triad`; `scripts/cadenza-bands-smoke.mjs` (shaders + real-AudioContext crossover/duck/flow); `test/bands|triad*.test.ts`.
 
 ## Achievement correctness
 Overdrive requires `setDone`. Unbroken uses `maxCleanChain`, reset by misses, gray hits or dropouts; catches during dropout do not build it. Scoring combo stays unchanged. Sharpshooter also requires zero dropouts. Existing rewards and block-count gates stay; automated accuracy is not evidence for raising human thresholds.

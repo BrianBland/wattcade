@@ -57,7 +57,8 @@ describe('Cadenza track', () => {
       const [difficulty, seed] = k.split(':') as [Difficulty, string];
       for (const lanes of [undefined, 3]) {
         const tr = buildTrack(tl, { difficulty, mode: 'mono', seed: Number(seed), ...(lanes ? { lanes } : {}) });
-        expect(createHash('sha1').update(JSON.stringify(tr.blocks)).digest('hex')).toBe(hash);
+        const core = tr.blocks.map(({ t, lane, color, zone }) => ({ t, lane, color, zone }));
+        expect(createHash('sha1').update(JSON.stringify(core)).digest('hex')).toBe(hash);
       }
     }
   });

@@ -75,5 +75,5 @@ it('preserves touch targets while the countdown fraction and track color change'
 it('labels the ship row with its lane perk only when it changes the road', () => {
   expect(shipLabel({ name: 'Manta', lanes: 5 })).toBe('Manta · 5 lanes');
   expect(shipLabel({ name: 'Lancer', lanes: 3 })).toBe('Lancer');
-  expect(shipLabel(undefined)).toBe('Triad');
+  expect(shipLabel(undefined)).toBe('Lancer');
 });

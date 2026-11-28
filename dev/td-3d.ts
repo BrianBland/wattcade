@@ -442,7 +442,7 @@ function frame(now: number) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
-  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120); trace.step(1 / 120); physAcc -= 1 / 120; } }
+  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
   alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
   if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
@@ -451,7 +451,7 @@ function frame(now: number) {
     for (let i = 0; i < 30; i++) { alien.update(t - 0.25 + i / 120, S.anim); }
     lead.set(0, 0, 0); fire(shotEvent[0], shotEvent[1]);
     const T = shotEvent[2] + (shotEvent[0] === 'fire' || shotEvent[0] === 'mortar' ? FLIGHT[shotEvent[0] as Munition] : 0);
-    for (let i = 0; i < T * 120; i++) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120); trace.step(1 / 120); alien.update(t + i / 120, S.anim); }
+    for (let i = 0; i < T * 120; i++) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); alien.update(t + i / 120, S.anim); }
     zapT = shotEvent[0] === 'zap' && shotEvent[2] < 0.35 ? 0.2 : 0; beamT = shotEvent[0] === 'laser' && shotEvent[2] < 0.35 ? 0.2 : 0; alien.update(t + T, S.anim);
   }
   zapT = Math.max(0, zapT - dt); drawZap(arcR); beamT = Math.max(0, beamT - dt); drawBeam(t);

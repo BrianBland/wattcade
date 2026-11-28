@@ -1,11 +1,17 @@
-// dev-only: the Railgun's through-holes. A slug punches a straight tunnel through every body part on its line:
-// each struck mesh gets its own copy of its material, patched to discard fragments inside the slug's cylinder
-// (in the mesh's local space, so the hole moves with the part). Holed parts draw both sides and paint the inside
-// as dark flesh, so you look into a tunnel; the rim glows white-violet, then cools to char.
+// dev-only: the Railgun's holes. A slug punches a straight tunnel through every body part on its line. Each struck
+// mesh gets its own copy of its material, patched in the fragment shader: wherever the line of sight passes down the
+// tunnel inside that part (or the surface itself lies in it), the surface shows the burning insides instead (hot
+// white-violet while fresh, cooling to a smouldering ember glow), ringed by a charred, glowing rim. Nothing is cut
+// away, so the shells keep their look and the hole reads from any camera angle as a glowing wound going in.
+// Holes are stored in the part's local space, so they move and bend with the body.
 import * as THREE from 'three';
 
 const MAX = 4;
-interface Holed { mesh: THREE.Mesh; src: THREE.Material; mat: THREE.MeshStandardMaterial; holes: Array<{ p: THREE.Vector3; d: THREE.Vector3; r: number; heat: number }>; u: { uHoleP: { value: THREE.Vector4[] }; uHoleD: { value: THREE.Vector4[] }; uHoleN: { value: number } } }
+interface Hole { p: THREE.Vector3; d: THREE.Vector3; r: number; heat: number }
+interface Holed {
+  mesh: THREE.Mesh; src: THREE.Material; mat: THREE.MeshStandardMaterial; holes: Hole[];
+  u: { uHoleP: { value: THREE.Vector4[] }; uHoleD: { value: THREE.Vector4[] }; uHoleN: { value: number }; uView: { value: THREE.Vector3 }; uPart: { value: THREE.Vector4 } };
+}
 
 export class RailHoles {
   private holed = new Map<THREE.Mesh, Holed>();
@@ -36,40 +42,62 @@ export class RailHoles {
   }
   private adopt(mesh: THREE.Mesh): Holed {
     const src = mesh.material as THREE.MeshStandardMaterial, mat = src.clone();
-    const u = { uHoleP: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleD: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleN: { value: 0 } };
-    mat.side = THREE.DoubleSide;
+    const u = { uHoleP: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleD: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleN: { value: 0 }, uView: { value: new THREE.Vector3(0, -1, 0) }, uPart: { value: new THREE.Vector4() } };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
-      sh.vertexShader = 'varying vec3 vHoleL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHoleL = transformed;');
-      sh.fragmentShader = `varying vec3 vHoleL;\nuniform vec4 uHoleP[${MAX}];\nuniform vec4 uHoleD[${MAX}];\nuniform int uHoleN;\n` + sh.fragmentShader
+      sh.vertexShader = 'varying vec3 vHoleW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHoleW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = `varying vec3 vHoleW;\nuniform vec4 uHoleP[${MAX}];\nuniform vec4 uHoleD[${MAX}];\nuniform int uHoleN;\nuniform vec3 uView;\nuniform vec4 uPart;\n` + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  float holeRim = 0.0, holeHeat = 0.0;
+  // for each hole: does the sight line from this fragment back toward the camera run down the tunnel inside this part?
+  float holeIn = 0.0, holeRim = 0.0, holeHeat = 0.0, holeDepth = 0.0;
+  vec3 toCam = -uView;
   for (int i = 0; i < ${MAX}; i++) {
     if (i >= uHoleN) break;
-    vec3 q = vHoleL - uHoleP[i].xyz; float dist = length(q - uHoleD[i].xyz * dot(q, uHoleD[i].xyz));
-    float r = uHoleP[i].w, wob = 1.0 + 0.1 * sin(vHoleL.x * 70.0 + vHoleL.y * 53.0) * sin(vHoleL.z * 61.0 + vHoleL.y * 40.0);
-    if (dist < r * wob) discard;
-    float k = 1.0 - smoothstep(r * wob, r * wob * 1.6, dist);
-    if (k > holeRim) { holeRim = k; holeHeat = uHoleD[i].w; }
+    vec3 P = uHoleP[i].xyz, D = uHoleD[i].xyz, w0 = vHoleW - P;
+    float r = uHoleP[i].w, b = dot(toCam, D), dd = dot(toCam, w0), e = dot(D, w0), den = max(1.0 - b * b, 1e-4);
+    float t = (b * e - dd) / den;
+    t = max(t, 0.0); vec3 q = vHoleW + toCam * t;
+    float sight = length(q - (P + D * dot(q - P, D)));
+    float self = length(w0 - D * e);
+    bool inside = length(q - uPart.xyz) < uPart.w * 1.05;
+    float wob = 1.0 + 0.1 * sin(vHoleW.x * 120.0 + vHoleW.z * 90.0) * sin(vHoleW.y * 110.0 + vHoleW.x * 50.0);
+    float dist = inside ? min(sight, self) : self;
+    if (dist < r * wob) { if (holeIn < 1.0 || t < holeDepth) { holeIn = 1.0; holeHeat = max(holeHeat, uHoleD[i].w); holeDepth = t; } }
+    else { float k = 1.0 - smoothstep(r * wob, r * wob * 1.7, dist); if (k > holeRim) { holeRim = k; holeHeat = max(holeHeat, uHoleD[i].w); } }
   }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  if (!gl_FrontFacing) { diffuseColor.rgb = vec3(0.16, 0.03, 0.04); totalEmissiveRadiance = vec3(0.12, 0.01, 0.03); }
-  diffuseColor.rgb *= 1.0 - 0.9 * smoothstep(0.0, 0.5, holeRim);
-  totalEmissiveRadiance *= 1.0 - smoothstep(0.0, 0.6, holeRim);
-  float band = smoothstep(0.78, 1.0, holeRim);
-  totalEmissiveRadiance += mix(vec3(0.6, 0.15, 1.0), vec3(3.0, 2.4, 4.0), holeHeat) * band * (0.15 + 1.4 * holeHeat);`);
+  if (holeIn > 0.0) {
+    // burning insides: white-violet while fresh, then an ember glow that flickers in the folds, darker deeper in
+    float n = 0.5 + 0.5 * sin(vHoleW.x * 120.0 + vHoleW.y * 95.0 + sin(vHoleW.z * 140.0) * 2.0) * sin(vHoleW.z * 105.0 - vHoleW.y * 70.0 + sin(vHoleW.x * 160.0) * 2.0);
+    float deep = exp(-holeDepth * 9.0);
+    diffuseColor.rgb = vec3(0.05, 0.012, 0.01);
+    vec3 ember = vec3(0.45, 0.05, 0.015) + vec3(1.6, 0.42, 0.06) * n * n * n;
+    totalEmissiveRadiance = mix(ember, vec3(2.2, 1.7, 3.0), holeHeat * holeHeat) * (0.3 + 0.7 * deep);
+  } else {
+    diffuseColor.rgb *= 1.0 - 0.85 * smoothstep(0.0, 0.6, holeRim);
+    totalEmissiveRadiance *= 1.0 - smoothstep(0.0, 0.7, holeRim);
+    float band = smoothstep(0.7, 1.0, holeRim);
+    totalEmissiveRadiance += mix(vec3(1.1, 0.3, 0.08), vec3(2.6, 1.6, 3.6), holeHeat) * band * (0.5 + 1.2 * holeHeat);
+  }`);
     };
-    mat.customProgramCacheKey = () => 'railholes';
+    mat.customProgramCacheKey = () => 'railholes2';
     mesh.material = mat;
     const h: Holed = { mesh, src, mat, holes: [], u };
     this.holed.set(mesh, h); return h;
   }
-  /** cool the rims and copy the live look (char, tetany tint, glow pulses) from the shared material every frame */
-  update(dt: number) {
+  /** cool the holes, move them with their parts, and copy the live look (char, tetany tint, glow pulses) from the
+   *  shared material; `camera` gives the sight line the tunnels are traced along */
+  update(dt: number, camera: THREE.Camera) {
+    const view = camera.getWorldDirection(new THREE.Vector3()), P = new THREE.Vector3(), D = new THREE.Vector3(), C = new THREE.Vector3();
     for (const h of this.holed.values()) {
-      const s = h.src as THREE.MeshStandardMaterial;
+      const s = h.src as THREE.MeshStandardMaterial, mw = h.mesh.matrixWorld, sc = mw.getMaxScaleOnAxis(), bs = h.mesh.geometry.boundingSphere!;
       h.mat.color.copy(s.color); h.mat.emissive.copy(s.emissive); h.mat.emissiveIntensity = s.emissiveIntensity;
-      h.holes.forEach((o, i) => { o.heat = Math.max(0, o.heat - dt * 0.7); h.u.uHoleP.value[i].set(o.p.x, o.p.y, o.p.z, o.r); h.u.uHoleD.value[i].set(o.d.x, o.d.y, o.d.z, o.heat); });
+      h.u.uView.value.copy(view); C.copy(bs.center).applyMatrix4(mw); h.u.uPart.value.set(C.x, C.y, C.z, bs.radius * sc);
+      h.holes.forEach((o, i) => {
+        o.heat = Math.max(0, o.heat - dt * 0.5);
+        P.copy(o.p).applyMatrix4(mw); D.copy(o.d).transformDirection(mw);
+        h.u.uHoleP.value[i].set(P.x, P.y, P.z, o.r * sc); h.u.uHoleD.value[i].set(D.x, D.y, D.z, o.heat);
+      });
       h.u.uHoleN.value = h.holes.length;
     }
   }

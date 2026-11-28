@@ -11,6 +11,7 @@ import { Broodmother } from './td-3d-brood';
 import { Lobber, type Munition } from './td-3d-lob';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { Bolt, TeslaTower } from './td-3d-tesla';
+import { RailHoles, RailTrace } from './td-3d-rail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -263,7 +264,7 @@ const ENV: AlienEnv = { scene, ground: groundHeight, path: roadAt, length: ROAD_
 const warrior = new Warrior(ENV, S_AT);
 const ALIENS: Record<string, Alien> = { warrior, glider: new Glider(ENV, S_AT), brood: new Broodmother(ENV, S_AT) };
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
-function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); }
+function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
 // launch points: the Fireball turret off the near edge, a Mortar off the far side
 const LAUNCH: Record<Munition, THREE.Vector3> = { fire: V(-2.3, 0.3, 1.5), mortar: V(2.2, 0.2, -1.7) };
@@ -311,6 +312,19 @@ function drawBeam(t: number) {
   for (const [m, w] of [[beamCore, 0.006], [beamHalo, 0.022]] as Array<[THREE.Mesh, number]>) { m.position.copy(LENS); m.lookAt(end); m.scale.set(w * k, w * k, len); }
 }
 function laser(kill: boolean) { if (alien.isGibbed) return; beamT = 0.35; if (kill) alien.gib(LENS, 'laser'); else alien.hit(LENS, 1, 'laser'); }
+// ---------- Railgun: the turret's slug goes straight through, punching a hole in every part on its line
+const holes = new RailHoles(), trace = new RailTrace(); scene.add(trace.group);
+function rail(kill: boolean) {
+  if (alien.isGibbed) return;
+  // the turret sits off the side of the road, so the slug crosses the body broadside
+  const aim = alien.centre.clone().add(V(0, alien.flying ? 0 : 0.01, 0)), p = ENV.path(S_AT);
+  const side = V(-p.tz, 0, p.tx), toCam = camera.position.clone().sub(aim); if (side.dot(toCam) < 0) side.negate(); // fire from the camera's side so the entry hole faces us
+  const from = aim.clone().addScaledVector(side, 2.2).add(V(0, 1.1, 0)); // a raised turret: the slug comes down at about 25 degrees
+  const dir = aim.clone().sub(from).normalize(), r = (SIZE[alien.name] ?? 0.15) * (kill ? 0.3 : 0.2);
+  holes.punch(alien.roots(), from, dir, r);
+  trace.fire(from, aim.clone().addScaledVector(dir, 3));
+  if (kill) alien.gib(from, 'rail'); else alien.hit(from, 1, 'rail');
+}
 /** burning: a flamethrower or ground fire (no impact), sets it alight */
 function burn(kill: boolean) {
   if (alien.isGibbed || alien.flying) { if (alien.flying) info2 = "Burn is ground only: it can't reach a Glider"; return; }
@@ -398,13 +412,13 @@ function buildBar() {
   for (const kill of [false, true]) {
     const act = document.createElement('div'); act.className = 'g'; act.innerHTML = `<span>${kill ? 'Kill' : 'Hit'}</span>`;
     const ground = !alien.flying;
-    for (const [name, fn, ok] of [['Zap', () => zap(kill), true], ['Gatling', () => shoot(kill), true], ['Laser', () => laser(kill), true], ['Burn', () => burn(kill), ground], ['Fireball', () => lobAt('fire', kill), ground], ['Mortar', () => lobAt('mortar', kill), ground]] as Array<[string, () => void, boolean]>) {
+    for (const [name, fn, ok] of [['Zap', () => zap(kill), true], ['Gatling', () => shoot(kill), true], ['Laser', () => laser(kill), true], ['Railgun', () => rail(kill), true], ['Burn', () => burn(kill), ground], ['Fireball', () => lobAt('fire', kill), ground], ['Mortar', () => lobAt('mortar', kill), ground]] as Array<[string, () => void, boolean]>) {
       const b = document.createElement('button'); b.textContent = name; b.onclick = fn; if (!ok) { b.disabled = true; b.style.opacity = '0.4'; b.title = 'ground only'; } act.appendChild(b);
     }
     bar.appendChild(act);
   }
   const misc = document.createElement('div'); misc.className = 'g';
-  const extra: Array<[string, () => void]> = [['Rebuild', () => { alien.rebuild(); lob.clear(); }]];
+  const extra: Array<[string, () => void]> = [['Rebuild', () => { alien.rebuild(); lob.clear(); holes.clear(); }]];
   if (alien instanceof Broodmother) extra.unshift(['Birth', () => (alien as Broodmother).birth()]);
   for (const [name, fn] of extra) { const b = document.createElement('button'); b.textContent = name; b.onclick = fn; misc.appendChild(b); }
   bar.appendChild(misc);
@@ -420,15 +434,15 @@ applyLight(); resize(); buildBar();
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
-// screenshot events: ev=zap|shot|laser|burn|fire|mortar|birth, kill=1, at=seconds after the event
+// screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar|birth, kill=1, at=seconds after the event
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
-function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
+function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
 let shotDone = false, physAcc = 0;
 function frame(now: number) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
-  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); lob.step(1 / 120); physAcc -= 1 / 120; } }
+  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120); trace.step(1 / 120); physAcc -= 1 / 120; } }
   alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
   if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
@@ -437,7 +451,7 @@ function frame(now: number) {
     for (let i = 0; i < 30; i++) { alien.update(t - 0.25 + i / 120, S.anim); }
     lead.set(0, 0, 0); fire(shotEvent[0], shotEvent[1]);
     const T = shotEvent[2] + (shotEvent[0] === 'fire' || shotEvent[0] === 'mortar' ? FLIGHT[shotEvent[0] as Munition] : 0);
-    for (let i = 0; i < T * 120; i++) { alien.step(1 / 120); lob.step(1 / 120); alien.update(t + i / 120, S.anim); }
+    for (let i = 0; i < T * 120; i++) { alien.step(1 / 120); lob.step(1 / 120); holes.update(1 / 120); trace.step(1 / 120); alien.update(t + i / 120, S.anim); }
     zapT = shotEvent[0] === 'zap' && shotEvent[2] < 0.35 ? 0.2 : 0; beamT = shotEvent[0] === 'laser' && shotEvent[2] < 0.35 ? 0.2 : 0; alien.update(t + T, S.anim);
   }
   zapT = Math.max(0, zapT - dt); drawZap(arcR); beamT = Math.max(0, beamT - dt); drawBeam(t);
@@ -456,5 +470,5 @@ function frame(now: number) {
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).__td3d = { scene, tesla, warrior, ALIENS, lob };
+(window as unknown as Record<string, unknown>).__td3d = { holes, scene, tesla, warrior, ALIENS, lob };
 for (const a of Object.values(ALIENS)) a.setVisible(a === alien);

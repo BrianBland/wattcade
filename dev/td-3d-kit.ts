@@ -6,11 +6,11 @@ import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-u
 
 /** what hit it. kinetic rounds shove and twist; lightning locks every muscle; fire ignites; blast (mortar) concusses */
 /** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,
- *  fireball = a lobbed fireball's impact, laser = heavy prism beam */
-export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast' | 'fireball' | 'laser';
+ *  fireball = a lobbed fireball's impact, laser = heavy prism beam, rail = railgun slug (punches holes, see td-3d-rail) */
+export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast' | 'fireball' | 'laser' | 'rail';
 /** how a kill takes the body apart: intact (cooked or electrocuted whole), chip (a piece or two shot off), dramatic (torn apart) */
 export function gibStyle(kind: Weapon): 'intact' | 'chip' | 'dramatic' {
-  return kind === 'lightning' || kind === 'fire' ? 'intact' : kind === 'kinetic' ? 'chip' : 'dramatic';
+  return kind === 'lightning' || kind === 'fire' ? 'intact' : kind === 'kinetic' || kind === 'rail' ? 'chip' : 'dramatic';
 }
 export interface AlienEnv {
   scene: THREE.Scene;
@@ -29,6 +29,8 @@ export interface Alien {
   hit(from: THREE.Vector3, power: number, kind: Weapon): void;
   /** `level` is the weapon tier (1-3): a higher-tier tesla kill leaves more and harder death spasms */
   gib(from: THREE.Vector3, kind: Weapon, level?: number): void;
+  /** the body segments a Railgun slug can punch through (limbs are too thin to show a hole) */
+  roots(): THREE.Object3D[];
   rebuild(): void;
   step(dt: number): void;
   update(t: number, mode: string): void;
@@ -45,6 +47,14 @@ export function surface(nu: number, nv: number, f: (u: number, v: number, out: T
     const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
     idx.push(a, c, b, b, c, d);
   }
+  // wind every closed shape outward (signed volume > 0) whichever way f runs, so front faces are the outside:
+  // the Railgun's holes need the near wall drawn, not the inside of the far one
+  let vol = 0;
+  for (let k = 0; k < idx.length; k += 3) {
+    const [a, b, c] = [idx[k] * 3, idx[k + 1] * 3, idx[k + 2] * 3];
+    vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
+  }
+  if (vol < 0) for (let k = 0; k < idx.length; k += 3) { const t = idx[k + 1]; idx[k + 1] = idx[k + 2]; idx[k + 2] = t; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;

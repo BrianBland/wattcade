@@ -321,6 +321,7 @@ export class Broodmother implements Alien {
     for (const p of this.pups) p.update(t);
     this.ichor.draw();
   }
+  roots() { return this.segs; }
   triangles() { return triCount(this.all) + this.pups.reduce((a, p) => a + p.tris, 0); }
   setVisible(v: boolean) { for (const o of this.all) o.visible = v; for (const f of this.fliers) f.obj.visible = v; this.glow.visible = v; this.ichor.visible = v; for (const p of this.pups) p.setVisible(v); }
 }

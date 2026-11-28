@@ -446,6 +446,7 @@ export class Warrior implements Alien {
     this.drops.count = this.dropState.length; this.drops.instanceMatrix.needsUpdate = true;
   }
   /** triangle count of the model, for the info line */
+  roots() { return this.segs; }
   triangles(): number {
     let n = 0; for (const p of this.parts) p.obj.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index ? g.index.count : g.attributes.position.count) / 3; });
     return Math.round(n);

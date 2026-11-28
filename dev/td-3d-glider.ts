@@ -344,6 +344,7 @@ export class Glider implements Alien {
     }
     this.glow.position.copy(this.pos).add(V(0, -0.08, 0)); this.glow.intensity = (this.dead ? 0.2 * (1 - smooth(0, 2, this.deadT)) : 0.4) + this.flash * 0.6 + te * 0.6;
   }
+  roots() { return this.segs.map((s) => s.g); }
   triangles() { return triCount(this.all); }
   setVisible(v: boolean) { for (const o of this.all) o.visible = v; this.tail[0].visible = v; this.glow.visible = v; this.ichor.visible = v; }
 }

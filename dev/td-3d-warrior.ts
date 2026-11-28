@@ -46,6 +46,10 @@ const M = {
   ichor: new THREE.MeshStandardMaterial({ color: 0x6a0d08, roughness: 0.25, emissive: 0x5a0a02 }),
 };
 const SHELL_MATS = [M.shell, M.leg, M.plate];
+const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane].map((m) => [m, m.emissive.clone()]));
+const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xff6a30);
+/** what hit it: kinetic rounds shove and twist; lightning locks every muscle at once */
+export type Weapon = 'kinetic' | 'lightning';
 
 // ---------- geometry builders ----------
 /** param surface f(u, v) over a (nu × nv) grid; u wraps when `wrap` */
@@ -194,6 +198,11 @@ export class Warrior {
   private mandibles: Array<{ base: THREE.Mesh; blade: THREE.Mesh; side: number }> = [];
   private palps: Array<{ side: number; segs: THREE.Mesh[] }> = [];
   private gibbed = false; private gibT = 0; private flash = 0;
+  /** pieces broken off at death (chain followers ride along as children of their leader) and the leaders in flight */
+  private detached = new Set<THREE.Object3D>(); private flying: Part[] = [];
+  private kills = 0; private deathSide = 1; private deathDelay = 0; private deathS = 0;
+  /** lightning tetany: 1 = fully locked, decays; `stall` is gait time lost while locked */
+  private tense = 0; private stall = 0;
   private drops: THREE.InstancedMesh; private dropState: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean; live: boolean }> = [];
   private splat: THREE.Mesh;
   readonly glow = new THREE.PointLight(0xff3018, 0.5, 1.4, 2);
@@ -301,10 +310,14 @@ export class Warrior {
     return out;
   }
 
-  hit(from: THREE.Vector3, power = 1) {
+  hit(from: THREE.Vector3, power = 1, kind: Weapon = 'kinetic') {
     if (this.gibbed) return;
-    const R = rng(Math.floor(this.s * 1000) + 7), k = 2 + Math.floor(R() * 7);
+    const R = rng(Math.floor(this.s * 1000) + 7 + this.kills * 13), k = 2 + Math.floor(R() * 7);
     const dir = this.centre.clone().sub(from).setY(0).normalize();
+    if (kind === 'lightning') { // tetany: no shove, everything clenches and trembles, the gait stalls
+      this.tense = Math.min(1.25, this.tense + 1.05 * power); this.flash = 0.5;
+      return;
+    }
     this.springs.forEach((sp, i) => {
       const w = Math.exp(-(((i - k) / 1.8) ** 2)) * power;
       sp.v.addScaledVector(dir, 1.1 * w).y += 0.5 * w; sp.yv += (R() - 0.5) * 9 * w; sp.pv += -5 * w;
@@ -312,20 +325,46 @@ export class Warrior {
     this.flash = 1;
     this.spray(this.segs[k].position, dir, 10, 1.3);
   }
-  gib(from: THREE.Vector3) {
+  /** death: a few pieces break off (usually one or two small ones) and the rest collapses where it stands */
+  gib(from: THREE.Vector3, kind: Weapon = 'kinetic') {
     if (this.gibbed) return;
-    this.gibbed = true; this.gibT = 0; this.gibCentre.copy(this.centre);
-    const R = rng(91), c = this.centre.clone(), dir = c.clone().sub(from).setY(0).normalize();
-    for (const p of this.parts) {
-      const out = p.obj.position.clone().sub(c); out.y = 0; if (out.lengthSq() < 1e-6) out.set(R() - 0.5, 0, R() - 0.5); out.normalize();
-      p.vel.copy(out).multiplyScalar(0.35 + R() * 0.8).addScaledVector(dir, 0.4 + R() * 0.4); p.vel.y = 0.9 + R() * 1.2;
-      p.ang.set((R() - 0.5) * 16, (R() - 0.5) * 16, (R() - 0.5) * 16); p.rest = false;
+    this.gibbed = true; this.gibT = 0; this.deathS = this.s; this.gibCentre.copy(this.centre);
+    const R = rng(91 + 37 * this.kills++), c = this.centre.clone(), dir = c.clone().sub(from).setY(0).normalize();
+    this.deathSide = R() < 0.5 ? -1 : 1;
+    this.deathDelay = kind === 'lightning' ? 0.38 : 0.06;
+    if (kind === 'lightning') this.tense = 1.25;
+    const roll = R(), n = roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
+    // breakable chains, small pieces weighted up: scythe tips, mandible blades, palps, a whole leg, the stinger
+    const chains: Array<[THREE.Object3D[], number]> = [
+      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.scythe], 3]),
+      ...this.mandibles.map((m): [THREE.Object3D[], number] => [[m.blade], 3]),
+      ...this.palps.map((p): [THREE.Object3D[], number] => [p.segs, 2]),
+      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.femur, L.scythe], 1]),
+      [[this.segs[this.segs.length - 1]], 1],
+    ];
+    for (let i = 0; i < n; i++) {
+      const free = chains.filter(([ch]) => !ch.some((o) => this.detached.has(o)));
+      const tot = free.reduce((a, [, w]) => a + w, 0); let x = R() * tot;
+      const pick = free.find(([, w]) => (x -= w) < 0); if (!pick) break;
+      const [ch] = pick, lead = this.parts.find((p) => p.obj === ch[0])!;
+      for (const o of ch) { this.detached.add(o); if (o !== ch[0]) ch[0].attach(o); }
+      lead.r = Math.max(lead.r, ...ch.map((o) => this.parts.find((p) => p.obj === o)!.r));
+      const out = lead.obj.position.clone().sub(c).setY(0); if (out.lengthSq() < 1e-6) out.set(R() - 0.5, 0, R() - 0.5); out.normalize();
+      lead.vel.copy(out).multiplyScalar(0.25 + R() * 0.35).addScaledVector(dir, 0.2 + R() * 0.3); lead.vel.y = 0.55 + R() * 0.6;
+      lead.ang.set((R() - 0.5) * 9, (R() - 0.5) * 9, (R() - 0.5) * 9); lead.rest = false;
+      this.flying.push(lead);
+      this.spray(lead.obj.position, out, 7, 0.7);
     }
-    this.flash = 1.5;
-    this.spray(c, dir, 55, 1.4);
-    this.splat.visible = true; this.splat.position.set(c.x + dir.x * 0.15, this.env.ground(c.x, c.z) + 0.004, c.z + dir.z * 0.15); this.splat.scale.setScalar(0.01);
+    this.flash = kind === 'lightning' ? 0.8 : 1.2;
+    this.spray(c, dir, kind === 'lightning' ? 6 : 16, 0.9);
+    this.splat.visible = true; this.splat.position.set(c.x + dir.x * 0.05, this.env.ground(c.x, c.z) + 0.004, c.z + dir.z * 0.05); this.splat.scale.setScalar(0.01);
   }
-  rebuild() { this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0; for (const sp of this.springs) { sp.p.set(0, 0, 0); sp.v.set(0, 0, 0); sp.yaw = sp.yv = sp.pitch = sp.pv = 0; } }
+  rebuild() {
+    for (const o of this.detached) if (o.parent !== this.env.scene) this.env.scene.attach(o);
+    this.detached.clear(); this.flying.length = 0; this.tense = 0;
+    this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0;
+    for (const sp of this.springs) { sp.p.set(0, 0, 0); sp.v.set(0, 0, 0); sp.yaw = sp.yv = sp.pitch = sp.pv = 0; }
+  }
   get isGibbed() { return this.gibbed; }
 
   private spray(at: THREE.Vector3, dir: THREE.Vector3, n: number, power: number) {
@@ -344,9 +383,10 @@ export class Warrior {
       sp.pv += -140 * sp.pitch * dt; sp.pv *= Math.exp(-11 * dt); sp.pitch += sp.pv * dt;
     }
     this.flash = Math.max(0, this.flash - dt * 4);
+    if (this.tense > 0) { if (!this.gibbed) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.gibbed ? 1.6 : 2.3)); }
     if (this.gibbed) {
       this.gibT += dt;
-      for (const p of this.parts) {
+      for (const p of this.flying) {
         if (p.rest) continue;
         p.vel.y -= 6.5 * dt; p.obj.position.addScaledVector(p.vel, dt);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(p.ang.x * dt, p.ang.y * dt, p.ang.z * dt)); p.obj.quaternion.premultiply(q);
@@ -356,7 +396,7 @@ export class Warrior {
           if (p.vel.lengthSq() < 0.004) { p.rest = true; }
         }
       }
-      this.splat.scale.setScalar(Math.min(0.9, 0.9 * smooth(0, 0.6, this.gibT)));
+      this.splat.scale.setScalar(0.5 * smooth(0, 1.6, this.gibT));
     }
     for (const d of this.dropState) {
       if (d.landed) continue;
@@ -368,43 +408,68 @@ export class Warrior {
 
   /** pose everything for time t; mode: still | idle | walk */
   update(t: number, mode: string) {
-    M.membrane.emissiveIntensity = 0.9 + 0.4 * Math.sin(t * 3.1) + this.flash * 2;
-    for (const m of SHELL_MATS) m.emissiveIntensity = (m === M.plate ? 0.8 : m === M.leg ? 0.4 : 0.7) * (1 + this.flash * 3) + (mode !== 'still' ? 0.1 * Math.sin(t * 4.3) : 0);
+    const dead = this.gibbed, te = Math.min(1, this.tense), det = this.detached;
+    // collapse progress, a little overshoot as the body drops onto its belly
+    const kc = dead ? smooth(this.deathDelay, this.deathDelay + 0.5, this.gibT) : 0, k = Math.min(1.04, kc * (1 + 0.06 * Math.sin(kc * Math.PI)));
+    const life = dead ? 1 - 0.8 * smooth(this.deathDelay, this.deathDelay + 2.5, this.gibT) : 1;
+    // lightning turns the seams blue-white while it's locked
+    for (const [m, c] of BASE_EMISSIVE) m.emissive.copy(c).lerp(SHOCK, te * 0.85);
+    M.eyeGlow.color.copy(EYE).lerp(SHOCK, te * 0.7).multiplyScalar(life);
+    const shock = te * (0.6 + 0.4 * Math.sin(t * 61) * Math.sin(t * 23));
+    M.membrane.emissiveIntensity = (0.9 + 0.4 * Math.sin(t * 3.1) + this.flash * 2 + shock * 1.1) * life;
+    for (const m of SHELL_MATS) m.emissiveIntensity = ((m === M.plate ? 0.8 : m === M.leg ? 0.4 : 0.7) * (1 + this.flash * 3 + shock * 0.9) + (mode !== 'still' ? 0.1 * Math.sin(t * 4.3) : 0)) * life;
     this.drawDrops();
-    this.glow.visible = !this.gibbed;
-    if (this.gibbed) return;
     const walk = mode === 'walk', idle = mode !== 'still';
+    // living motion fades as it locks up or dies
+    const act = (1 - Math.min(1, kc * 1.5)) * (1 - te);
     const lo = OFFS[OFFS.length - 1] + 0.8, span = this.env.length - 0.8 - lo;
-    this.s = walk ? lo + ((((this.s0 + t * SPEED - lo) % span) + span) % span) : this.s0;
+    this.s = dead ? this.deathS : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
     const s = this.s, gaitPh = (s / STRIDE) * Math.PI * 2;
+    const jit = (i: number, f: number) => Math.sin(t * f + i * 1.7) * Math.sin(t * f * 0.37 + i);
     // ---- body segments: each follows the road at its own offset and moves on its own
     const segPose: Array<{ p: THREE.Vector3; yaw: number; pitch: number; roll: number }> = [];
     SEGS.forEach((d, i) => {
       const fr = this.frame(s - OFFS[i]);
       let yaw = Math.atan2(-fr.f.x, -fr.f.z), pitch = 0, roll = 0;
-      let y = this.env.ground(fr.x, fr.z) + d.lift;
+      const gy = this.env.ground(fr.x, fr.z);
+      let y = gy + d.lift;
+      const j = i - 5;
       if (d.kind === 'thorax') { // the thorax rocks with the alternating tripods
-        yaw += walk ? Math.sin(gaitPh) * 0.05 * (d.legs === 1 ? -1 : 1) : 0; roll = walk ? Math.sin(gaitPh) * 0.04 : 0;
-        y += walk ? -Math.abs(Math.sin(gaitPh)) * 0.008 : 0;
+        yaw += walk ? Math.sin(gaitPh) * 0.05 * (d.legs === 1 ? -1 : 1) * act : 0; roll = walk ? Math.sin(gaitPh) * 0.04 * act : 0;
+        y += walk ? -Math.abs(Math.sin(gaitPh)) * 0.008 * act : 0;
       }
       if (d.kind === 'abdomen' || d.kind === 'tail') { // abdomen: lagging lateral wave, breathing pump, raised tip
-        const j = i - 5, amp = (0.04 + j * 0.012) * (walk ? 1 : 0.5);
+        const amp = (0.04 + j * 0.012) * (walk ? 1 : 0.5) * act;
         yaw += idle ? Math.sin((walk ? gaitPh : t * 1.7) - j * 0.75) * amp : 0;
-        pitch = -0.05 - Math.max(0, j - 3) * 0.12 + (idle ? Math.sin(t * 2.4 - j * 0.4) * 0.025 : 0);
+        pitch = -0.05 - Math.max(0, j - 3) * 0.12 + (idle ? Math.sin(t * 2.4 - j * 0.4) * 0.025 * act : 0);
+        pitch -= te * 0.07 * (j + 1); // tetany curls the abdomen up hard
+        pitch += k * (0.05 + Math.max(0, j - 3) * 0.1); // death: the raised tip slumps
+        yaw += this.deathSide * k * 0.07 * (j + 1); // and the abdomen curls to one side
       }
-      if (d.kind === 'head') { yaw += idle ? Math.sin(t * 0.7) * 0.18 + Math.sin(t * 2.3) * 0.04 : 0; pitch = idle ? Math.sin(t * 1.1) * 0.06 + (walk ? Math.sin(gaitPh * 2) * 0.03 : 0) : 0; }
-      if (d.kind === 'neck') yaw += idle ? Math.sin(t * 0.7) * 0.09 : 0;
+      if (d.kind === 'head') {
+        yaw += idle ? (Math.sin(t * 0.7) * 0.18 + Math.sin(t * 2.3) * 0.04) * act : 0; pitch = idle ? (Math.sin(t * 1.1) * 0.06 + (walk ? Math.sin(gaitPh * 2) * 0.03 : 0)) * act : 0;
+        pitch -= te * 0.22; pitch += k * 0.3; yaw -= this.deathSide * k * 0.25;
+      }
+      if (d.kind === 'neck') yaw += idle ? Math.sin(t * 0.7) * 0.09 * act : 0;
+      // tetany: legs lock straight so the body rides up, and everything trembles
+      y += te * 0.03 + jit(i, 83) * 0.004 * te; yaw += jit(i, 71) * 0.035 * te; roll += jit(i, 97) * 0.03 * te;
+      // death: belly to the ground, rolled onto one side
+      y += (gy + d.Hb * 0.9 + (d.kind === 'thorax' ? 0.012 : 0) - y) * k;
+      if (d.kind !== 'head') roll += this.deathSide * 0.28 * k;
       const sp = this.springs[i];
       segPose.push({ p: V(fr.x + sp.p.x, y + sp.p.y, fr.z + sp.p.z), yaw: yaw + sp.yaw, pitch: pitch + sp.pitch, roll });
     });
     SEGS.forEach((d, i) => {
       const g = this.segs[i], q = segPose[i];
+      if (det.has(g)) return;
       g.position.copy(q.p); g.rotation.set(q.pitch, q.yaw, q.roll, 'YXZ');
-      if (d.kind === 'abdomen' && idle) { const j = i - 5; g.scale.set(1 + Math.sin(t * 2.4 - j * 0.4) * 0.02, 1 + Math.sin(t * 2.4 - j * 0.4) * 0.03, 1); }
+      if (d.kind === 'abdomen' && idle) { const j = i - 5, b = act; g.scale.set(1 + Math.sin(t * 2.4 - j * 0.4) * 0.02 * b, 1 + Math.sin(t * 2.4 - j * 0.4) * 0.03 * b, 1); }
       g.updateMatrixWorld();
     });
     this.centre.copy(this.segs[3].position);
-    this.glow.position.set(this.centre.x, this.env.ground(this.centre.x, this.centre.z) + 0.05, this.centre.z); this.glow.intensity = 0.35 + (idle ? 0.1 * Math.sin(t * 4.3) : 0) + this.flash;
+    this.glow.position.set(this.centre.x, this.env.ground(this.centre.x, this.centre.z) + 0.05, this.centre.z);
+    this.glow.color.setHex(0xff3018).lerp(SHOCK, te);
+    this.glow.intensity = (0.35 + (idle ? 0.1 * Math.sin(t * 4.3) * act : 0) + this.flash + shock * 0.8) * life;
     // ---- legs: coxa swings toward the foot, then two-bone IK: femur to the knee, scythe from the knee to its point
     const F = new THREE.Vector3(), knee = new THREE.Vector3();
     for (const L of this.legs) {
@@ -412,29 +477,39 @@ export class Warrior {
       const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
       this.foot(L, s, F);
       const up = V(0, 1, 0), body = this.centre, out = F.clone().sub(body).setY(0).normalize();
+      // tetany splays the points outward; death lets the feet skate out flat, then the odd twitch
+      const li = L.pair * 2 + (L.side > 0 ? 1 : 0);
+      F.addScaledVector(out, te * 0.035 + k * (0.12 + 0.05 * Math.sin(li * 2.3 + this.kills)));
+      if (dead) { F.y = this.env.ground(F.x, F.z); F.y += Math.max(0, Math.sin(this.gibT * (5 + li) + li)) ** 12 * 0.05 * Math.exp(-this.gibT * 0.7) * smooth(0, 1, kc); }
+      F.y += jit(li + 20, 89) * 0.004 * te;
       const toFoot = F.clone().sub(hip).setY(0).normalize();
       const C = hip.clone().addScaledVector(toFoot, LEG.coxa * 0.85).addScaledVector(up, -LEG.coxa * 0.45);
       orient(L.coxa, hip, C.clone().sub(hip), up);
+      if (det.has(L.femur)) continue;
       // femur up and out to a high knee; the scythe comes down from the knee and walks on its point
       const fwd = this.frame(s - OFFS[L.seg]).f, back = fwd.clone().negate();
       ik(C, F, LEG.femur, LEG.scythe, up.clone().multiplyScalar(1).addScaledVector(out, 0.55), knee);
       orient(L.femur, C, knee.clone().sub(C), back);
-      orient(L.scythe, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
+      if (!det.has(L.scythe)) orient(L.scythe, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
     }
-    // ---- head appendages: mandibles open and snap, palps tap
+    // ---- head appendages: mandibles open and snap, palps tap; locked wide open under lightning, slack in death
     const head = this.segs[0], hm = head.matrixWorld, toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
     const hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const H = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(hq);
-    const snap = idle ? Math.max(0, Math.sin(t * 2.6)) ** 8 : 0, open = 0.35 + (idle ? 0.25 * Math.sin(t * 1.3) : 0.1) - snap * 0.55;
+    const snap = idle ? Math.max(0, Math.sin(t * 2.6)) ** 8 * act : 0;
+    let open = 0.35 + (idle ? 0.25 * Math.sin(t * 1.3) * act : 0.1) - snap * 0.55;
+    open += (0.95 + jit(3, 79) * 0.05 - open) * te; open += (0.22 - open) * k;
     for (const m of this.mandibles) {
       const a = toW(m.side * 0.04, -0.025, -0.08), dirB = H(m.side * Math.sin(open), -0.15, -Math.cos(open));
       orient(m.base, a, dirB, H(m.side, 0, 0)); const b = a.clone().addScaledVector(dirB.normalize(), 0.05);
       const dirBl = H(m.side * Math.sin(open - 0.7), -0.1, -Math.cos(open - 0.7));
-      orient(m.blade, b, dirBl, H(-m.side, 0, 0));
+      if (!det.has(m.blade)) orient(m.blade, b, dirBl, H(-m.side, 0, 0));
     }
     for (const p of this.palps) {
-      let a = toW(p.side * 0.055, -0.04, -0.06); const tap = idle ? Math.max(0, Math.sin(t * 3.7 + p.side)) ** 4 * 0.5 : 0;
-      const dirs = [H(p.side * 0.6, -0.2, -0.8), H(p.side * 0.3, -0.6 - tap, -0.6), H(0, -0.9, -0.4 + tap)];
+      if (det.has(p.segs[0])) continue;
+      let a = toW(p.side * 0.055, -0.04, -0.06); const tap = idle ? Math.max(0, Math.sin(t * 3.7 + p.side)) ** 4 * 0.5 * act : 0;
+      const stiff = te * 0.5, droop = k * 0.5;
+      const dirs = [H(p.side * (0.6 + stiff), -0.2 - droop, -0.8), H(p.side * (0.3 + stiff), -0.6 - tap - droop, -0.6 + stiff), H(0, -0.9, -0.4 + tap + stiff)];
       p.segs.forEach((o, i) => { orient(o, a, dirs[i], H(p.side, 0, 0)); a = a.clone().addScaledVector(dirs[i].normalize(), [0.035, 0.03, 0.025][i]); });
     }
   }

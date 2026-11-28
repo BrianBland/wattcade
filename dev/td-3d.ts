@@ -256,15 +256,18 @@ function roadAt(s: number) {
   return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
 }
 const warrior = new Warrior({ scene, ground: groundHeight, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, roadDist(ALIEN_AT.x, ALIEN_AT.z).s);
-const zapBolt = new Bolt(0.009); scene.add(zapBolt.group); zapBolt.visible = false;
-const zapLight = new THREE.PointLight(0x8fd0ff, 0, 3, 1.5); scene.add(zapLight);
-let zapT = 0;
+const zapBolt = new Bolt(0.011, 0.2); scene.add(zapBolt.group); zapBolt.visible = false;
+const zapLight = new THREE.PointLight(0x4aa8ff, 0, 3, 1.5); scene.add(zapLight);
+let zapT = 0, zapReT = 0;
 function drawZap(R: () => number) {
   const end = warrior.centre.clone().add(V(0, 0.06, 0));
-  zapBolt.visible = zapT > 0; zapLight.intensity = zapT > 0 ? 4 : 0; zapLight.position.copy(end);
-  if (zapT > 0) zapBolt.set(tesla.orbAt, end, R, 14, 0.16, 3, 0.22);
+  zapBolt.visible = zapT > 0; zapLight.intensity = zapT > 0 ? 2.6 * (0.7 + 0.3 * R()) : 0; zapLight.position.copy(end);
+  // re-strike about 20 times a second; the bolt keeps an afterimage of the last one
+  if (zapT > 0 && (zapReT -= 1 / 60) <= 0) { zapBolt.set(tesla.orbAt, end, R, 16, 0.13, 4, 0.16); zapReT = 0.05; }
 }
-function zap(kill: boolean) { if (warrior.isGibbed) return; zapT = 0.2; if (kill) warrior.gib(TOWER_AT); else warrior.hit(TOWER_AT); }
+function zap(kill: boolean) { if (warrior.isGibbed) return; zapT = kill ? 0.45 : 0.3; if (kill) warrior.gib(TOWER_AT, 'lightning'); else warrior.hit(TOWER_AT, 1, 'lightning'); }
+/** a kinetic round from the tower's side, to compare against the lightning reaction */
+function shoot(kill: boolean) { if (warrior.isGibbed) return; if (kill) warrior.gib(TOWER_AT, 'kinetic'); else warrior.hit(TOWER_AT, 1, 'kinetic'); }
 
 // ---------- light moods ----------
 function applyLight() {
@@ -339,7 +342,7 @@ function buildBar() {
     bar.appendChild(g);
   }
   const act = document.createElement('div'); act.className = 'g'; act.innerHTML = '<span>Tesla</span>';
-  for (const [name, fn] of [['Zap', () => zap(false)], ['Kill', () => zap(true)], ['Rebuild', () => warrior.rebuild()]] as Array<[string, () => void]>) {
+  for (const [name, fn] of [['Zap', () => zap(false)], ['Zap kill', () => zap(true)], ['Shoot', () => shoot(false)], ['Shot kill', () => shoot(true)], ['Rebuild', () => warrior.rebuild()]] as Array<[string, () => void]>) {
     const b = document.createElement('button'); b.textContent = name; b.onclick = fn; act.appendChild(b);
   }
   bar.appendChild(act);
@@ -355,7 +358,7 @@ applyLight(); resize(); buildBar();
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
-const shotEvent: [string, number] | null = Q.has('gib') ? ['gib', Number(Q.get('gib'))] : Q.has('hit') ? ['hit', Number(Q.get('hit'))] : null;
+const shotEvent: [string, number] | null = (['gib', 'hit', 'shoot', 'shotkill'] as const).filter((k) => Q.has(k)).map((k): [string, number] => [k, Number(Q.get(k))])[0] ?? null;
 let shotDone = false, physAcc = 0;
 function frame(now: number) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
@@ -364,9 +367,9 @@ function frame(now: number) {
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { warrior.step(1 / 120); physAcc -= 1 / 120; } }
   warrior.update(t, S.anim);
   if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
-    shotDone = true; zap(shotEvent[0] === 'gib');
-    for (let i = 0; i < shotEvent[1] * 120; i++) { warrior.step(1 / 120); if (!warrior.isGibbed) warrior.update(t, S.anim); }
-    zapT = shotEvent[1] < 0.2 ? 0.2 : 0; warrior.update(t, S.anim);
+    shotDone = true; if (shotEvent[0] === 'shoot' || shotEvent[0] === 'shotkill') shoot(shotEvent[0] === 'shotkill'); else zap(shotEvent[0] === 'gib');
+    for (let i = 0; i < shotEvent[1] * 120; i++) { warrior.step(1 / 120); warrior.update(t + i / 120, S.anim); }
+    zapT = shotEvent[0] !== 'shoot' && shotEvent[0] !== 'shotkill' && shotEvent[1] < 0.35 ? 0.2 : 0; warrior.update(t, S.anim);
   }
   zapT = Math.max(0, zapT - dt); drawZap(arcR);
   if ((S.anim === 'walk' && S.zoom === 'close') || S.zoom === 'macro') applyCamera(spinA);
@@ -374,6 +377,7 @@ function frame(now: number) {
   const flick = 0.85 + 0.15 * Math.sin(t * 37) * Math.sin(t * 11);
   tesla.light.intensity = (S.light === 'dusk' ? 2.2 : 0.8) * flick;
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
+  bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   renderer.info.reset(); if (S.bloom === 'on') composer.render(); else renderer.render(scene, camera);
   frames++; fpsT += dt;
   if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>Warrior (${(warrior.triangles() / 1000).toFixed(0)}k tris, ${warrior.parts.length} separate parts) + Tesla L3, built in code`; frames = 0; fpsT = 0; }

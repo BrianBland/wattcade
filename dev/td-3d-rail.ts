@@ -1,16 +1,20 @@
 // dev-only: the Railgun's holes. A slug bores a straight hole through every body part on its line, on hits as well as
-// kills. Each struck mesh gets its own copy of its material, patched in the fragment shader: surface inside the slug's
-// cylinder is discarded, so you can see straight through; where the line of sight runs down the tunnel inside a part,
-// the surface shows the bored tunnel wall instead; a ring of seared carapace surrounds each opening. Heat runs purple
-// (fresh), then orange, then fades to a dark cauterized rim over about six seconds. Holes are stored in the part's
-// local space, so they move and bend with the body; the shells keep their own look and glow.
+// kills. Each struck mesh gets its own copy of its material, patched in the fragment shader:
+//   - surface inside the slug's cylinder is discarded, on both walls, so where entry and exit line up you see through;
+//   - a ring of seared carapace with a glowing lip surrounds each opening (drawn on the near wall too, which for the
+//     inward-wound shells is otherwise not drawn, so the entry reads as a round hole rather than a stripe);
+//   - looking in through an opening you see the bore's charred inside, glowing deepest where it is hottest.
+// One colour: violet like the slug, fresh and bright, cooling through deep purple to a dark cauterized rim in about
+// six seconds. Holes are stored in the part's local space, so they move and bend with the body; elsewhere the shells
+// keep their own look and glow.
 import * as THREE from 'three';
 
 const MAX = 4;
-interface Hole { p: THREE.Vector3; d: THREE.Vector3; r: number; heat: number }
+interface Hole { p: THREE.Vector3; d: THREE.Vector3; r: number; heat: number; t0: number; t1: number }
+type V4s = { value: THREE.Vector4[] };
 interface Holed {
   mesh: THREE.Mesh; src: THREE.Material; mat: THREE.MeshStandardMaterial; holes: Hole[];
-  u: { uHoleP: { value: THREE.Vector4[] }; uHoleD: { value: THREE.Vector4[] }; uHoleN: { value: number }; uView: { value: THREE.Vector3 }; uPart: { value: THREE.Vector4 } };
+  u: { uHoleP: V4s; uHoleD: V4s; uHoleE: V4s; uHoleX: V4s; uHoleN: { value: number }; uView: { value: THREE.Vector3 } };
 }
 
 export class RailHoles {
@@ -27,78 +31,85 @@ export class RailHoles {
       if (along < 0 || toC.addScaledVector(d, -along).length() > bs.radius * sc + r) return;
       inv.copy(m.matrixWorld).invert();
       const lp = a.clone().applyMatrix4(inv), ld = d.clone().transformDirection(inv);
-      // drop meshes the cylinder misses in local space too (the bounding sphere is loose)
-      if (!this.hits(m.geometry, lp, ld, r / sc)) return;
+      // the span of the surface the cylinder passes through (entry and exit along the line); none: it misses
+      const span = this.span(m.geometry, lp, ld, r / sc); if (!span) return;
       const h = this.holed.get(m) ?? this.adopt(m);
       if (h.holes.length >= MAX) h.holes.shift();
-      h.holes.push({ p: lp, d: ld, r: r / sc, heat: 1 }); n++;
+      h.holes.push({ p: lp, d: ld, r: r / sc, heat: 1, t0: span[0], t1: span[1] }); n++;
     });
     return n;
   }
-  private hits(g: THREE.BufferGeometry, p: THREE.Vector3, d: THREE.Vector3, r: number) {
-    const pos = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i).sub(p); if (v.addScaledVector(d, -v.dot(d)).lengthSq() < r * r * 1.2) return true; }
-    return false;
+  private span(g: THREE.BufferGeometry, p: THREE.Vector3, d: THREE.Vector3, r: number): [number, number] | null {
+    const pos = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(); let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).sub(p); const t = v.dot(d);
+      if (v.addScaledVector(d, -t).lengthSq() < r * r * 1.5) { lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    }
+    return lo <= hi ? [lo, hi] : null;
   }
   private adopt(mesh: THREE.Mesh): Holed {
-    const src = mesh.material as THREE.MeshStandardMaterial, mat = src.clone();
-    const u = { uHoleP: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleD: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, uHoleN: { value: 0 }, uView: { value: new THREE.Vector3(0, -1, 0) }, uPart: { value: new THREE.Vector4() } };
+    const src = mesh.material as THREE.MeshStandardMaterial, mat = src.clone(); mat.side = THREE.DoubleSide;
+    const v4 = () => ({ value: Array.from({ length: MAX }, () => new THREE.Vector4()) });
+    const u = { uHoleP: v4(), uHoleD: v4(), uHoleE: v4(), uHoleX: v4(), uHoleN: { value: 0 }, uView: { value: new THREE.Vector3(0, -1, 0) } };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = 'varying vec3 vHoleW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHoleW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = `varying vec3 vHoleW;\nuniform vec4 uHoleP[${MAX}];\nuniform vec4 uHoleD[${MAX}];\nuniform int uHoleN;\nuniform vec3 uView;\nuniform vec4 uPart;\n` + sh.fragmentShader
+      sh.fragmentShader = `varying vec3 vHoleW;\nuniform vec4 uHoleP[${MAX}];\nuniform vec4 uHoleD[${MAX}];\nuniform vec4 uHoleE[${MAX}];\nuniform vec4 uHoleX[${MAX}];\nuniform int uHoleN;\nuniform vec3 uView;\n` + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  // per hole: discard what lies in the bore; where the sight line back toward the camera runs down the bore inside
-  // this part, show the tunnel wall; around the openings, a seared ring
-  float holeIn = 0.0, holeRim = 0.0, holeHeat = 0.0, holeDepth = 0.0;
+  float holeIn = 0.0, holeRim = 0.0, holeHeat = 0.0, holeDepth = 1.0;
   vec3 toCam = -uView;
   for (int i = 0; i < ${MAX}; i++) {
     if (i >= uHoleN) break;
     vec3 P = uHoleP[i].xyz, D = uHoleD[i].xyz, w0 = vHoleW - P;
-    float r = uHoleP[i].w, b = dot(toCam, D), dd = dot(toCam, w0), e = dot(D, w0), den = max(1.0 - b * b, 1e-4);
-    float wob = 1.0 + 0.08 * sin(vHoleW.x * 120.0 + vHoleW.z * 90.0) * sin(vHoleW.y * 110.0 + vHoleW.x * 50.0);
-    float self = length(w0 - D * e);
-    if (self < r * wob) discard;
-    float t = max((b * e - dd) / den, 0.0); vec3 q = vHoleW + toCam * t;
-    float sight = length(q - (P + D * dot(q - P, D)));
-    bool inside = t > 0.0 && length(q - uPart.xyz) < uPart.w * 1.05;
-    if (inside && sight < r * wob) { if (holeIn < 1.0 || t < holeDepth) { holeIn = 1.0; holeDepth = t; } holeHeat = max(holeHeat, uHoleD[i].w); }
-    float k = 1.0 - smoothstep(r * wob, r * wob * 1.8, inside ? min(self, sight) : self);
+    float r = uHoleP[i].w, wob = 1.0 + 0.08 * sin(vHoleW.x * 120.0 + vHoleW.z * 90.0) * sin(vHoleW.y * 110.0 + vHoleW.x * 50.0), R = r * wob;
+    float self = length(w0 - D * dot(D, w0));
+    if (self < R) discard; // the bore itself: nothing left
+    float k = 1.0 - smoothstep(R, R * 1.6, self);
     if (k > holeRim) { holeRim = k; holeHeat = max(holeHeat, uHoleD[i].w); }
-  }`)
+    // looking in through the entry or the exit opening: this is the inside of the bore
+    for (int j = 0; j < 2; j++) {
+      vec3 O = j == 0 ? uHoleE[i].xyz : uHoleX[i].xyz, w = O - vHoleW;
+      float t = dot(w, toCam);
+      if (t > R * 0.25 && length(w - toCam * t) < R) { holeIn = 1.0; holeDepth = min(holeDepth, t); holeHeat = max(holeHeat, uHoleD[i].w); }
+    }
+  }
+  // the near walls of inward-wound shells are only drawn around the openings, so the rest keeps its original look
+  if (!gl_FrontFacing && holeRim <= 0.0 && holeIn <= 0.0) discard;`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   if (holeIn > 0.0 || holeRim > 0.0) {
-    // heat: purple while fresh, orange as it cools, then a dark cauterized carapace
-    vec3 hot = mix(vec3(2.6, 0.75, 0.1), vec3(1.7, 0.45, 3.8), smoothstep(0.6, 0.9, holeHeat)) * smoothstep(0.04, 0.5, holeHeat);
-    vec3 seared = vec3(0.045, 0.028, 0.022);
-    if (holeIn > 0.0) {
-      float deep = exp(-holeDepth * 8.0);
+    // violet like the slug: white-hot violet when fresh, deep purple as it cools, then a dark cauterized carapace
+    vec3 hot = mix(vec3(0.4, 0.05, 0.95), vec3(1.3, 0.55, 2.6), smoothstep(0.6, 1.0, holeHeat)) * smoothstep(0.03, 0.45, holeHeat);
+    vec3 seared = vec3(0.04, 0.025, 0.03);
+    if (holeIn > 0.0 && holeRim < 0.5) {
+      float deep = exp(-holeDepth * 10.0);
       diffuseColor.rgb = seared;
-      totalEmissiveRadiance = hot * (0.45 + 0.75 * deep) + vec3(0.06, 0.012, 0.004) * (1.0 - holeHeat);
+      totalEmissiveRadiance = hot * (0.12 + 0.55 * (1.0 - deep)) + vec3(0.02, 0.005, 0.035) * (1.0 - holeHeat);
     } else {
-      float ring = smoothstep(0.0, 0.55, holeRim), lip = smoothstep(0.6, 1.0, holeRim);
-      diffuseColor.rgb = mix(diffuseColor.rgb, seared, ring * 0.9);
-      totalEmissiveRadiance = mix(totalEmissiveRadiance, hot * 1.3, lip) * (1.0 - ring * (1.0 - lip) * 0.9);
+      float ring = smoothstep(0.0, 0.4, holeRim), lip = smoothstep(0.8, 1.0, holeRim);
+      diffuseColor.rgb = mix(diffuseColor.rgb, seared, ring * 0.92);
+      totalEmissiveRadiance = mix(totalEmissiveRadiance * (1.0 - ring * 0.95), hot * 1.6, lip);
     }
   }`);
     };
-    mat.customProgramCacheKey = () => 'railholes3';
+    mat.customProgramCacheKey = () => 'railholes4';
     mesh.material = mat;
     const h: Holed = { mesh, src, mat, holes: [], u };
     this.holed.set(mesh, h); return h;
   }
   /** cool the holes, move them with their parts, and copy the live look (char, tetany tint, glow pulses) from the
-   *  shared material; `camera` gives the sight line the tunnels are traced along */
+   *  shared material; `camera` gives the view direction the openings are looked into along */
   update(dt: number, camera: THREE.Camera) {
-    const view = camera.getWorldDirection(new THREE.Vector3()), P = new THREE.Vector3(), D = new THREE.Vector3(), C = new THREE.Vector3();
+    const view = camera.getWorldDirection(new THREE.Vector3()), P = new THREE.Vector3(), D = new THREE.Vector3(), E = new THREE.Vector3();
     for (const h of this.holed.values()) {
-      const s = h.src as THREE.MeshStandardMaterial, mw = h.mesh.matrixWorld, sc = mw.getMaxScaleOnAxis(), bs = h.mesh.geometry.boundingSphere!;
+      const s = h.src as THREE.MeshStandardMaterial, mw = h.mesh.matrixWorld, sc = mw.getMaxScaleOnAxis();
       h.mat.color.copy(s.color); h.mat.emissive.copy(s.emissive); h.mat.emissiveIntensity = s.emissiveIntensity;
-      h.u.uView.value.copy(view); C.copy(bs.center).applyMatrix4(mw); h.u.uPart.value.set(C.x, C.y, C.z, bs.radius * sc);
+      h.u.uView.value.copy(view);
       h.holes.forEach((o, i) => {
-        o.heat = Math.max(0, o.heat - dt * 0.17); // purple ~1.5 s, orange to ~4.5 s, cauterized by ~6 s
+        o.heat = Math.max(0, o.heat - dt * 0.17); // bright ~1.5 s, purple to ~4.5 s, cauterized by ~6 s
         P.copy(o.p).applyMatrix4(mw); D.copy(o.d).transformDirection(mw);
         h.u.uHoleP.value[i].set(P.x, P.y, P.z, o.r * sc); h.u.uHoleD.value[i].set(D.x, D.y, D.z, o.heat);
+        E.copy(o.d).multiplyScalar(o.t0).add(o.p).applyMatrix4(mw); h.u.uHoleE.value[i].set(E.x, E.y, E.z, 0);
+        E.copy(o.d).multiplyScalar(o.t1).add(o.p).applyMatrix4(mw); h.u.uHoleX.value[i].set(E.x, E.y, E.z, 0);
       });
       h.u.uHoleN.value = h.holes.length;
     }

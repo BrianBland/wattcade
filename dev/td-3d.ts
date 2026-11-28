@@ -262,7 +262,8 @@ function roadAt(s: number) {
 }
 const ENV: AlienEnv = { scene, ground: groundHeight, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, S_AT = roadDist(ALIEN_AT.x, ALIEN_AT.z).s;
 const warrior = new Warrior(ENV, S_AT);
-const ALIENS: Record<string, Alien> = { warrior, glider: new Glider(ENV, S_AT), brood: new Broodmother(ENV, S_AT) };
+const glider = new Glider(ENV, S_AT); if (Q.has('yaw')) glider.faceYaw = THREE.MathUtils.degToRad(Number(Q.get('yaw')));
+const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(ENV, S_AT) };
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
@@ -352,7 +353,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : ({ Glider: 0.85, Broodmother: 1.5 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : ({ Glider: 1.2, Broodmother: 1.5 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;

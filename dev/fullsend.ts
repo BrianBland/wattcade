@@ -1,13 +1,19 @@
-// Full Send live preview: the real sim on the fake bike, with the renderer. `?script=hook-responsive&tour=quick&sec=300&inset=100&manual=1`.
+// Full Send live preview: the real sim on the fake bike, with the renderer. `?script=hook-responsive&tour=quick&sec=300&inset=100&manual=1`
+// (no `tour` = the setup sign).
 import { createGameSession, NullInput, testProfile } from '../src/core';
 import { module as game } from '../src/games/fullsend';
+import { ROCKETS } from '../src/games/fullsend/rockets';
+import { ACHIEVEMENTS } from '../src/progression';
 import type { FullSendSnapshot } from '../src/games/fullsend/sim/sim';
 
 const q = new URLSearchParams(location.search), app = document.getElementById('app')!, hud = document.getElementById('hud')!;
 const inset = Number(q.get('inset') ?? 100);
 hud.style.height = `${inset}px`;
 const session = createGameSession({
-  game, profile: testProfile({ color: '#4cc9f0' }), input: new NullInput(),
+  // `?ach=all&bike=streamliner&rocket=magma` previews rewards (every achievement owned, that bike on, that rocket saved)
+  game, profile: testProfile({ color: '#4cc9f0', ...(q.get('ach') === 'all' ? { level: 50, achievements: ACHIEVEMENTS.map((a) => a.id) } : {}),
+    ...(q.get('bike') ? { cosmetics: { loadout: { bike: q.get('bike')! } } as never } : {}), ...(q.get('rocket') ? { gameData: { fullsend: { ver: 1, rocket: q.get('rocket'), rocketsSeen: q.has('fresh') ? [] : ROCKETS.map((r) => r.id) } } } : {}) }),
+  input: new NullInput(),
   fake: { script: q.get('script') ?? 'hook-responsive' }, seed: Number(q.get('seed') ?? 1),
   simOpts: { ...(q.get('tour') ? { tour: q.get('tour') } : {}), autolean: q.get('autolean') !== '0', autojet: q.get('autojet') === '1', ...(q.get('forks') ? { forks: q.get('forks') } : {}), glide: q.get('glide') === '1', ...(q.get('week') ? { week: Number(q.get('week')) } : {}) },
 });

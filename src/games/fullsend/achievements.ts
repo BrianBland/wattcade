@@ -6,9 +6,12 @@ type Rec = Readonly<SessionRecord>;
 const piece = (r: Rec, kind: string, pred: (d: Record<string, number | string | boolean>) => boolean = () => true) =>
   countEvents(r, 'setPiece', (d) => d.kind === kind && Number(d.medal) >= 1 && pred(d));
 
+const golden = (r: Rec) => hasEvent(r, 'tourComplete') && num(r, 'sets') >= 5 && num(r, 'gold') === num(r, 'sets');
+
 /**
  * The usual curve: a first tour and the first trip up a layer come in a ride or two; flips, loops and the cave in a few;
- * the moon, the Classic and clean leaps need a strong ride; gold everywhere and the lifetime tallies are the long goals.
+ * the moon, the Classic and clean leaps need a strong ride; gold everywhere and the lifetime tallies are the long goals
+ * (the two new bikes sit there: ten moon trips, three golden tours). Some also unlock a rocket (`rockets.ts`).
  */
 export const achievements: AchievementDef[] = [
   // --- first rides ---
@@ -26,7 +29,9 @@ export const achievements: AchievementDef[] = [
   feat(G, { id: 'fs_matrix', name: 'Bullet Time', desc: 'Clear 3 headline leaps in one ride without touching a hazard', bonusXp: 100, check: (r) => piece(r, 'leap') >= 3 && num(r, 'scorched') === 0 }),
   // --- long goals ---
   tally(G, 'golds', (r) => num(r, 'gold'))({ id: 'fs_golds', name: 'Medal Rack', desc: 'Win 40 gold medals', bonusXp: 120, goal: 40, unit: ' golds' }),
-  feat(G, { id: 'fs_golden', name: 'Golden Send', desc: 'Gold on every set piece of a tour', bonusXp: 150, check: (r) => hasEvent(r, 'tourComplete') && num(r, 'sets') >= 5 && num(r, 'gold') === num(r, 'sets') }),
+  feat(G, { id: 'fs_golden', name: 'Golden Send', desc: 'Gold on every set piece of a tour', bonusXp: 150, check: golden }),
+  tally(G, 'moonVisits', (r) => num(r, 'moonVisits'))({ id: 'fs_moonwalker', name: 'Moonwalker', desc: 'Ride up to the moon 10 times', bonusXp: 150, goal: 10, unit: ' visits' }),
+  tally(G, 'goldenTours', (r) => (golden(r) ? 1 : 0))({ id: 'fs_gold_standard', name: 'Gold Standard', desc: 'Gold on every set piece of 3 tours', bonusXp: 200, goal: 3, unit: ' tours' }),
   { id: 'fs_hours', name: 'Rocket Hours', desc: 'Ride Full Send for 10 hours', bonusXp: 200, goal: 10, unit: ' h', count: { key: 'fullsend.hours', agg: 'sum', of: (r) => (r.gameId === G ? r.durationS / 3600 : 0) } },
   // --- secret ---
   feat(G, { id: 'fs_triple', name: 'Triple Flip', desc: 'Land a triple flip', bonusXp: 50, secret: true, check: (r) => hasEvent(r, 'trick', (d) => Number(d.flips) >= 3) }),

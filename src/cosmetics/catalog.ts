@@ -54,6 +54,9 @@ export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey
   { slot: 'paint', id: 'fs_gold_rush', name: 'Gold Rush', source: { achievement: 'fs_golds' }, look: { frame: '#ffd23b', frame2: '#fff3a0', kind: 'glow' } },
   { slot: 'title', id: 't_full_send', name: 'Full Send', source: { achievement: 'fs_golden' } },
   { slot: 'pet', id: 'pocketrocket', name: 'Pocket rocket', source: { achievement: 'fs_hours' }, flavor: 'Ten hours of sprints and it has started following you home.' },
+  // Full Send bikes (Nov 2026): new frames for the two longest goals. Rockets stay in the game (games/fullsend/rockets.ts).
+  { slot: 'bike', id: 'moonrover', name: 'Moon Rover', source: { achievement: 'fs_moonwalker' }, flavor: 'Mesh tyres, gold foil and a dish to phone home. Ten trips up and you can ride it down here too.' },
+  { slot: 'bike', id: 'streamliner', name: 'Streamliner', source: { achievement: 'fs_gold_standard' }, flavor: 'A salt-flat record shell with a tail fin and a drag chute. Gold, gold and gold again.' },
   { slot: 'jersey', id: 'fs_triple_star', name: 'Triple Star', source: { achievement: 'fs_triple' }, look: { pattern: 'stars', base: '#16205a', ink: '#ffd23b' } },
   // Watershed campaign (Nov 2026): recolours, no new art.
   { slot: 'jersey', id: 'ws_raindrop', name: 'Raindrop', source: { achievement: 'ws_level_clear' }, look: { pattern: 'hoops', base: '#2f7fb8', ink: '#bfeaff' } },

@@ -1,55 +1,64 @@
-// The Glider (blue brood flyer) for the 3D test page, built in code.
-//   After the 2D puppet: a slender bronze-black body (narrow pointed head with glowing eye pits and swept horn blades
-//   → two ridged thorax plates → abdomen) and a long whipping tail of nine vertebrae with a barbed tip; two hooked
-//   claws hang under the thorax. Thin in 2D, the silhouette reads in 3D because the bright wings carry it.
-//   Wings: bat-like, vivid blue, on real bones (humerus, forearm, three fingers ending in hooked claws and a big
-//   thumb hook at the wrist); the membrane is rebuilt every
-//   frame between the bones with scalloped trailing edges, so it folds on the upstroke, spreads on the downstroke,
-//   billows, and can tear off as its own piece.
+// The Glider (blue brood flyer) for the 3D test page, built in code after the original roster concept art
+// (docs/towerdefense/concept/codex/glider-parts/comparison.png on the concept-art branches).
+//   Body: slender warm-bronze plates with a ridged back and a blue seam down the spine; a narrow pointed head with one
+//   big pair of blue eyes and curled mandible talons; sixteen tail vertebrae (plated centrum, swept neural spine, two
+//   transverse barbs, a glowing joint ring) ending in a glowing barbed arrowhead; two pairs of hanging talons.
+//   Wings: bat-like on real bones (humerus, forearm, three fingers) with blue light lines along the bones, long
+//   bronze-to-blue talons at the fingertips and a big hooked wrist talon; pale smoky membrane with glowing blue veins,
+//   rebuilt every frame between the bones with scalloped trailing edges. The membrane starts whole: hits tear holes
+//   (ragged for rounds, burning purple-to-orange for the laser and railgun), and a torn wing can come off.
 // Flight: flap bursts and glides, banking into turns, bobbing against each beat. Kinetic hits knock it off line;
-// lightning locks the wings rigid so it drops until it can beat again. Death: it falls out of the sky (a wing may
-// tear away and flutter down on its own), bounces, and lies broken with its wings draped on the ground.
+// lightning locks the wings rigid so it drops until it can beat again. Death: it falls out of the sky, bounces, and
+// lies broken with its wings draped on the ground.
 import * as THREE from 'three';
-import { V, fbm, hex, mix, paint, rng, smooth, worley } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, broodMaterials, gibStyle, limbGeo, orient, podGeo, scytheLegGeo, spikeGeo, triCount } from './td-3d-kit';
+import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, broodMaterials, gibStyle, limbGeo, orient, podGeo, spikeGeo, surface, triCount } from './td-3d-kit';
 
-const M = broodMaterials({ dark: 0x0e0b0c, light: 0x5c4a3e, vein: 0x050304, glow: [70, 150, 255], membrane: 0x1a1430, memGlow: 0x2a50d0, blade: 0x1a1210, bladeGlow: 0x101a48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 61);
-// wing membrane, after the original roster Glider: smoky grey-blue translucent skin, tattered with holes that grow
-// toward the trailing edge, and glowing blue veins (u runs along the trailing edge, v from the root outward)
+const M = broodMaterials({ dark: 0x120c0a, light: 0x8a6448, vein: 0x050304, glow: [70, 150, 255], membrane: 0x1a1430, memGlow: 0x2a50d0, blade: 0x1a1210, bladeGlow: 0x101a48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 61);
+// wing membrane, after the original roster Glider: pale smoky grey skin, darker toward the edges, with bright blue
+// veins (u runs along the trailing edge, v from the root outward). It starts whole: weapons tear the holes (see tear())
 const veinAt = (x: number, y: number) => { const f = ((x / 256) * 9 + (fbm(x / 40, y / 40, 72) - 0.5) * 0.5) % 1; return Math.min(f, 1 - f); };
-const crossAt = (x: number, y: number) => { const f = ((y / 256) * 4 + (fbm(x / 30, y / 30, 74) - 0.5) * 0.6) % 1; return Math.min(f, 1 - f); };
 const SKIN = paint(256, 256, (x, y) => {
   const n = fbm(x / 14, y / 14, 71), v = y / 256, smudge = fbm(x / 40, y / 40, 75);
-  const c = mix(hex(0x2e3848), hex(0x8496b0), smooth(0.2, 0.85, n) * 0.8 + (1 - v) * 0.1);
-  const o = mix(c, hex(0x14181f), smooth(0.55, 0.8, smudge) * 0.55 + smooth(0.9, 1, v) * 0.4);
-  const vein = smooth(0.05, 0, veinAt(x, y)) * 0.7 + smooth(0.02, 0, crossAt(x, y)) * 0.12;
-  return mix(o, hex(0x2a5ab8), vein);
+  const c = mix(hex(0x2c3644), hex(0xa4b8d4), smooth(0.2, 0.85, n) * 0.75 + (1 - v) * 0.2);
+  const o = mix(c, hex(0x10141c), smooth(0.6, 0.85, smudge) * 0.45 + smooth(0.8, 1, v) * 0.55);
+  return mix(o, hex(0x2a64e0), smooth(0.05, 0, veinAt(x, y)) * 0.85);
 });
 const SKIN_GLOW = paint(256, 256, (x, y) => {
-  const g = (smooth(0.035, 0, veinAt(x, y)) * (0.5 + 0.5 * smooth(0.25, 0.6, fbm(x / 25, y / 25, 73))) ) * 255;
-  return [g * 0.15, g * 0.5, g];
+  const g = smooth(0.04, 0, veinAt(x, y)) * (0.55 + 0.45 * smooth(0.25, 0.6, fbm(x / 25, y / 25, 73))) * 255;
+  return [g * 0.15, g * 0.55, g];
 });
-// tatter: worley holes, none near the bones at the root, bigger and more of them toward the trailing edge
-const SKIN_A = paint(256, 256, (x, y) => {
-  const v = y / 256, w = worley(x / 22, y / 22, 76), edge = smooth(0.15, 0.95, v) * (0.55 + 0.45 * fbm(x / 30, y / 30, 77));
-  const hole = w.id < 0.7 && w.f1 < 0.1 + 0.38 * edge && veinAt(x, y) > 0.045;
-  return hole ? [0, 0, 0] : [255, 255, 255];
-}, false);
-const WING = new THREE.MeshStandardMaterial({ map: SKIN, emissiveMap: SKIN_GLOW, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide, transparent: true, opacity: 0.9, alphaMap: SKIN_A, alphaTest: 0.5, depthWrite: true });
-// wing bones carry the bright blue glow lines; claws, thumb hooks and the tail's arrowhead glow electric blue
-const BONE = M.leg.clone(); BONE.emissiveMap = null; BONE.emissive = new THREE.Color(0x0c3cb0); BONE.emissiveIntensity = 1.2;
-const CLAW = M.blade.clone(); CLAW.emissive = new THREE.Color(0x1c70ff); CLAW.emissiveIntensity = 1.6;
+const WING = new THREE.MeshStandardMaterial({ map: SKIN, emissiveMap: SKIN_GLOW, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide, transparent: true, opacity: 0.93 });
+const MAX_TEARS = 10;
+// wing bones: bronze with a bright blue line along the top (limb u = 0 faces the `side` axis, i.e. up)
+const BONE_GLOW = paint(64, 8, (x) => { const u = x / 64, g = smooth(0.09, 0.0, Math.min(u, 1 - u)) * 255; return [g * 0.2, g * 0.55, g]; });
+const BONE = M.leg.clone(); BONE.emissiveMap = BONE_GLOW; BONE.emissive = new THREE.Color(0xffffff); BONE.emissiveIntensity = 1.1; BONE.metalness = 0.05; BONE.color.setRGB(0.85, 0.6, 0.42);
+// talons: polished bronze running into glowing electric blue toward the point (v along the talon)
+const TALON_MAP = paint(8, 128, (_x, y) => mix(hex(0x3a2216), hex(0x1048e0), smooth(0.3, 0.85, 1 - y / 128)));
+const TALON_GLOW = paint(8, 128, (_x, y) => { const g = smooth(0.3, 1, 1 - y / 128) * 255; return [g * 0.05, g * 0.35, g]; });
+const TALON = new THREE.MeshPhysicalMaterial({ map: TALON_MAP, emissiveMap: TALON_GLOW, emissive: 0xffffff, emissiveIntensity: 1.3, roughness: 0.35, metalness: 0.2, clearcoat: 0.6, side: THREE.DoubleSide });
+// blue light lines: dorsal seams, segment rings, vertebra joints
+const GLOWLINE = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.45, 1.7) });
+/** a long curved talon along +Y curling toward +X by `curl` radians, tapering to a point */
+function talonGeo(len: number, r0: number, curl: number): THREE.BufferGeometry {
+  return surface(10, 36, (u, v, out) => {
+    const a = curl * v, cx = (len * (1 - Math.cos(a))) / curl, cy = (len * Math.sin(a)) / curl;
+    const th = u * Math.PI * 2, r = r0 * Math.pow(1 - v, 0.75) + 0.0005, c = Math.cos(th) * r;
+    out.set(cx + Math.cos(a) * c, cy - Math.sin(a) * c, Math.sin(th) * r * 0.75);
+  });
+}
 const SHELL_MATS = [M.shell, M.leg, M.plate, BONE];
-const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane, WING, CLAW].map((m) => [m, m.emissive.clone()]));
+for (const m of [M.shell, M.leg, M.plate, BONE] as THREE.MeshPhysicalMaterial[]) { m.roughness = 0.42; m.clearcoat = 0.5; m.clearcoatRoughness = 0.35; m.envMapIntensity = 0.3; m.color.multiply(new THREE.Color(1.25, 0.85, 0.6)); } // warm bronze, not mirror-steel
+const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane, WING, TALON].map((m) => [m, m.emissive.clone()]));
 const SHOCK = new THREE.Color(0xbfe8ff);
 
 // bones (2D wing plane: x outward from the shoulder, z toward the tail)
-const LH = 0.12, LF = 0.16, LFING = [0.21, 0.23, 0.19], TAIL_N = 9; // span per side about half the body + tail, as in the puppet
+const LH = 0.12, LF = 0.16, LFING = [0.21, 0.23, 0.19], TAIL_N = 16, TAIL_Z = 0.095; // span per side about half the body + tail, as in the concept
 const SHOULDER = V(0.04, 0.03, -0.09), BODY_ATTACH = { x: 0.01, y: 0.16 }, HOVER_Y = 0.78;
 const NU = 8, NV = 6, NU3 = 11;
 
 interface Seg { g: THREE.Group; z: number }
-interface WingRig { side: number; root: THREE.Group; hum: THREE.Mesh; fore: THREE.Mesh; fingers: THREE.Mesh[]; tips: THREE.Mesh[]; thumb: THREE.Mesh; mem: THREE.Mesh; torn: boolean; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; rest: boolean }
+interface WingRig { side: number; root: THREE.Group; hum: THREE.Mesh; fore: THREE.Mesh; fingers: THREE.Mesh[]; tips: THREE.Mesh[]; thumb: THREE.Mesh; mem: THREE.Mesh; mat: THREE.MeshStandardMaterial; tears: THREE.Vector4[]; tearN: { value: number }; torn: boolean; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; rest: boolean }
 interface WingPose { elev: number; fold: number; spread: number; lag: number; billow: number }
 
 export class Glider implements Alien {
@@ -85,35 +94,43 @@ export class Glider implements Alien {
       const g = new THREE.Group(); g.position.z = d.z; this.body.add(g);
       mesh(podGeo(d.o, 48, 22), d.m, g);
       if (d.o.seed !== 3) { const mem = mesh(podGeo({ L: d.o.L * 0.4, W: d.o.W * 0.8, Ht: d.o.Ht * 0.75, Hb: d.o.Hb * 0.75, seed: d.o.seed + 20, k: 2 }, 28, 10), M.membrane, g); mem.position.z = -d.o.L * 0.45; }
-      // the puppet's ridged back: a short row of dorsal spines on each body plate
+      // the concept's ridged back: a row of dorsal spines and a blue seam down the spine
       if (d.o.seed !== 3) for (let k = 0; k < 3; k++) { const sp = mesh(spikeGeo(0.005, 0.02 + k * 0.004, 0.8, 0.4), M.blade, g); sp.position.set(0, d.o.Ht * 0.9, (k - 1) * d.o.L * 0.3); sp.rotation.set(-1.0, 0, 0); }
+      const seam = mesh(new THREE.CylinderGeometry(0.0018, 0.0018, d.o.L * 0.85, 6).rotateX(Math.PI / 2), GLOWLINE, g); seam.position.y = d.o.Ht * 0.97; seam.castShadow = false;
       this.segs.push({ g, z: d.z });
     }
     // head: eye pits, swept horn blades, hooked mandibles
     const head = this.segs[0].g;
     for (const s of [-1, 1]) {
       { const e = mesh(new THREE.SphereGeometry(0.0085, 12, 10), M.eyeGlow, head); e.castShadow = false; e.scale.set(0.8, 0.7, 1.3); e.position.set(s * 0.015, 0.017, -0.005); }
-      const horn = mesh(spikeGeo(0.009, 0.09, 1.3, 0.35), M.blade, head); horn.position.set(s * 0.022, 0.028, 0.01); horn.rotation.set(-1.95, 0, -s * 0.35);
-      const md = mesh(spikeGeo(0.006, 0.04, -0.9, 0.5), M.blade, head); md.position.set(s * 0.016, -0.018, -0.035); md.rotation.set(-1.2, 0, s * 0.35);
+      const horn = mesh(spikeGeo(0.007, 0.06, 1.3, 0.35), M.blade, head); horn.position.set(s * 0.02, 0.024, 0.02); horn.rotation.set(-1.95, 0, -s * 0.35);
+      // side mandible hooks, curling in toward the snout
+      const md = mesh(talonGeo(0.05, 0.0055, 1.9), TALON, head); orient(md, V(s * 0.02, -0.01, -0.02), V(s * 0.55, -0.15, -1), V(-s, 0, 0));
     }
     // dorsal fins on the thorax
     for (const i of [1, 2]) { const f = mesh(spikeGeo(0.01, 0.04, 1.2, 0.25), M.blade, this.segs[i].g); f.position.set(0, 0.04, 0.01); f.rotation.x = -0.6; }
-    // tail: nine tapering vertebrae (each with a pair of side barbs) and a barbed tip, each its own group so it whips
-    let parent: THREE.Object3D = this.body; let z = 0.095;
-    for (let i = 0; i < TAIL_N + 1; i++) {
-      const L = 0.05 - i * 0.0022, g = new THREE.Group(); g.position.z = i ? 0.05 - (i - 1) * 0.0022 : z; parent.add(g);
+    // tail: sixteen vertebrae, each a plated centrum with a swept neural spine, two transverse barbs and a glowing joint
+    // ring, ending in a glowing barbed arrowhead; each its own group so the chain can whip
+    let parent: THREE.Object3D = this.body, prevL = 0;
+    for (let i = 0; i <= TAIL_N; i++) {
+      const L = 0.03 - i * 0.0007, g = new THREE.Group(); g.position.z = i ? prevL : TAIL_Z; parent.add(g); prevL = L;
       if (i < TAIL_N) {
-        const w = 0.02 - i * 0.0013;
-        mesh(podGeo({ L: L * 1.05, W: w, Ht: w * 0.8, Hb: w * 0.75, rim: 0.1, seed: 30 + i, kBack: 4, tail: 0.75 }, 24, 12), M.shell, g).position.z = L * 0.5;
-        for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.0035, 0.012 + w * 0.4, 0.7, 0.4), M.blade, g); b.position.set(s * w * 0.8, w * 0.2, L * 0.75); b.rotation.set(Math.PI / 2 + 0.3, 0, -s * 1.1); }
-      } else { const tip = mesh(spikeGeo(0.011, 0.07, 0.1, 0.35), CLAW, g); tip.rotation.x = Math.PI / 2; for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.006, 0.035, 0.6, 0.3), CLAW, g); b.position.set(s * 0.006, 0, 0.015); b.rotation.set(Math.PI / 2 + 0.2, 0, s * 0.7); } }
-      this.tail.push(g); parent = g; z = 0;
+        const w = 0.017 - i * 0.00068;
+        mesh(podGeo({ L: L * 1.12, W: w, Ht: w * 0.85, Hb: w * 0.7, rim: 0.14, flare: 0.004, seed: 30 + i, k: 2.6, kBack: 3, tail: 0.8 }, 24, 14), M.shell, g).position.z = L * 0.5;
+        const ns = mesh(spikeGeo(0.0035, 0.009 + w * 0.55, 1.1, 0.35), M.blade, g); ns.position.set(0, w * 0.75, L * 0.45); ns.rotation.set(-1.15, 0, 0);
+        for (const sd of [-1, 1]) { const b = mesh(spikeGeo(0.0028, 0.006 + w * 0.45, 0.8, 0.4), M.blade, g); b.position.set(sd * w * 0.85, 0, L * 0.55); b.rotation.set(Math.PI / 2 + 0.5, 0, -sd * 1.25); }
+        const ring = mesh(new THREE.TorusGeometry(w * 0.8, 0.0011, 5, 24), GLOWLINE, g); ring.scale.y = 0.8; ring.castShadow = false;
+      } else {
+        const tip = mesh(spikeGeo(0.014, 0.065, 0, 0.22), TALON, g); tip.rotation.x = Math.PI / 2;
+        for (const sd of [-1, 1]) { const b = mesh(talonGeo(0.04, 0.0045, -1.2 * sd), TALON, g); orient(b, V(sd * 0.008, 0, 0.012), V(sd * 0.5, 0, -1), V(1, 0, 0)); }
+      }
+      this.tail.push(g); parent = g;
     }
-    // hanging claws: a socket under the rear thorax and a hooked blade that swings below
-    for (const s of [-1, 1]) {
-      const socket = mesh(new THREE.SphereGeometry(0.016, 12, 10), M.plate, this.body); socket.scale.set(1, 0.8, 1.3); socket.position.set(s * 0.032, -0.04, -0.03);
-      const claw = mesh(scytheLegGeo(0.13, 0.016, 0.22, 40 + s), M.blade, this.body);
-      this.claws.push({ side: s, socket, claw });
+    // hanging claws: two pairs of long talons under the thorax that swing with the flight
+    for (const zc of [-0.1, -0.035]) for (const sd of [-1, 1]) {
+      const socket = mesh(new THREE.SphereGeometry(0.012, 12, 10), M.plate, this.body); socket.scale.set(1, 0.8, 1.3); socket.position.set(sd * 0.026, -0.032, zc);
+      const claw = mesh(talonGeo(zc < -0.05 ? 0.065 : 0.08, 0.007, 1.4), TALON, this.body);
+      this.claws.push({ side: sd, socket, claw });
     }
     // ---- wings
     const humG = limbGeo(LH, (t) => 0.011 * (1 - t * 0.35), { seed: 81 }), foreG = limbGeo(LF, (t) => 0.009 * (1 - t * 0.4), { seed: 82 });
@@ -130,10 +147,30 @@ export class Glider implements Alien {
       };
       panel(0, NU, 0, 0.3); panel((NU + 1) * (NV + 1), NU, 0.3, 0.6); panel(2 * (NU + 1) * (NV + 1), NU3, 0.6, 1);
       memGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); memGeo.setIndex(idx);
-      const mem = new THREE.Mesh(memGeo, WING); mem.castShadow = true; mem.receiveShadow = true; mem.frustumCulled = false; root.add(mem);
-      const thumb = mesh(spikeGeo(0.009, 0.06, -1.1, 0.5), CLAW, root);
-      const tips = LFING.map(() => mesh(spikeGeo(0.005, 0.04, 1.3, 0.5), CLAW, root));
-      this.wings.push({ side: s, root, hum: mesh(humG, BONE, root), fore: mesh(foreG, BONE, root), fingers: fingG.map((g) => mesh(g, BONE, root)), tips, thumb, mem, torn: false, pos: V(0, 0, 0), vel: V(0, 0, 0), q: new THREE.Quaternion(), spin: V(0, 0, 0), rest: false });
+      const tears = Array.from({ length: MAX_TEARS }, () => new THREE.Vector4()), tearN = { value: 0 }, mat = WING.clone();
+      mat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, { uTear: { value: tears }, uTearN: tearN });
+        sh.fragmentShader = `uniform vec4 uTear[${MAX_TEARS}];\nuniform int uTearN;\n` + sh.fragmentShader
+          .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  float tearRim = 0.0, tearHeat = 0.0;
+  for (int i = 0; i < ${MAX_TEARS}; i++) {
+    if (i >= uTearN) break;
+    vec2 d = vMapUv - uTear[i].xy; float a = atan(d.y, d.x);
+    float r = uTear[i].z * (1.0 + 0.22 * sin(a * 5.0 + uTear[i].x * 40.0) + 0.12 * sin(a * 11.0 + uTear[i].y * 70.0));
+    float dist = length(d);
+    if (dist < r) discard;
+    float k = 1.0 - smoothstep(r, r * 1.45, dist); if (k > tearRim) { tearRim = k; tearHeat = uTear[i].w; }
+  }`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  diffuseColor.rgb *= 1.0 - 0.75 * tearRim;
+  vec3 tearHot = mix(vec3(2.6, 0.75, 0.1), vec3(1.7, 0.45, 3.8), smoothstep(0.6, 0.9, tearHeat)) * smoothstep(0.04, 0.5, tearHeat);
+  totalEmissiveRadiance = mix(totalEmissiveRadiance * (1.0 - 0.6 * tearRim), tearHot * 1.4, smoothstep(0.5, 1.0, tearRim) * step(0.01, tearHeat));`);
+      };
+      mat.customProgramCacheKey = () => 'gliderwing';
+      const mem = new THREE.Mesh(memGeo, mat); mem.castShadow = true; mem.receiveShadow = true; mem.frustumCulled = false; root.add(mem);
+      const thumb = mesh(talonGeo(0.09, 0.0085, 1.7), TALON, root);
+      const tips = LFING.map((_, i) => mesh(talonGeo(0.075 - i * 0.008, 0.0055, 1.5), TALON, root));
+      this.wings.push({ side: s, root, hum: mesh(humG, BONE, root), fore: mesh(foreG, BONE, root), fingers: fingG.map((g) => mesh(g, BONE, root)), tips, thumb, mem, mat, tears, tearN, torn: false, pos: V(0, 0, 0), vel: V(0, 0, 0), q: new THREE.Quaternion(), spin: V(0, 0, 0), rest: false });
     }
     this.ichor = new Ichor(env, M.ichor, 0x0a1c5a);
     env.scene.add(this.glow);
@@ -141,9 +178,20 @@ export class Glider implements Alien {
   get isGibbed() { return this.dead; }
   get partCount() { let n = 0; for (const o of this.all) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) n++; }); return n; }
 
+  /** rip a hole in a wing's membrane: rounds leave ragged dark holes, the laser and the railgun burn theirs (heat 0-1
+   *  runs purple, orange, then cauterized). Holes live in membrane uv space, so they fold and billow with the wing */
+  tear(R: () => number, kind: Weapon, n: number) {
+    const heat = kind === 'rail' ? 1 : kind === 'laser' ? 0.8 : kind === 'fire' || kind === 'fireball' ? 0.45 : 0;
+    for (let i = 0; i < n; i++) {
+      const w = this.wings[R() < 0.5 ? 0 : 1], r = kind === 'kinetic' ? 0.05 + R() * 0.04 : 0.09 + R() * 0.05;
+      if (w.tearN.value >= MAX_TEARS) w.tears.copyWithin(0, 1), w.tearN.value--;
+      w.tears[w.tearN.value++].set(0.05 + R() * 0.9, 0.25 + R() * 0.65, r, heat);
+    }
+  }
   hit(from: THREE.Vector3, power = 1, kind: Weapon = 'kinetic') {
     if (this.dead) return;
     const R = rng(77 + this.kills * 5 + Math.floor(this.pos.x * 100)), dir = this.centre.clone().sub(from).normalize();
+    if (kind !== 'lightning') this.tear(R, kind, kind === 'kinetic' ? 1 + Math.floor(R() * 2) : 1);
     if (kind === 'lightning') { this.tense = Math.min(1.3, this.tense + 1.1 * power); this.flash = 0.6; return; }
     // kinetic: knocked off its line and set tumbling; the wings flinch
     this.kv.addScaledVector(dir, 1.4 * power).y += (R() - 0.3) * 0.8 * power;
@@ -155,6 +203,7 @@ export class Glider implements Alien {
   gib(from: THREE.Vector3, kind: Weapon = 'kinetic', level = 1) {
     if (this.dead) return;
     const R = rng(311 + 41 * this.kills++), dir = this.centre.clone().sub(from).normalize(), style = gibStyle(kind);
+    if (style !== 'intact') this.tear(R, kind, style === 'dramatic' ? 4 : 2);
     this.dead = true; this.deadT = 0; this.landed = false; this.flutter = 0; this.gibCentre.copy(this.pos);
     // the body becomes a falling rigid body, starting from its current flight state
     const shove = kind === 'lightning' ? 0.3 : kind === 'laser' ? 0.4 : 1.0;
@@ -186,8 +235,8 @@ export class Glider implements Alien {
   rebuild() {
     this.dead = false; this.landed = false; this.tense = 0; this.sink = this.sinkV = 0; this.kp.set(0, 0, 0); this.kv.set(0, 0, 0);
     this.roll = this.rollV = this.pitch = this.pitchV = 0; this.seeded = false;
-    for (const w of this.wings) w.torn = false;
-    if (this.tailOff) { const t0 = this.tail[0]; this.body.add(t0); t0.position.set(0, 0, 0.125); t0.quaternion.identity(); this.tailOff = false; }
+    for (const w of this.wings) { w.torn = false; w.tearN.value = 0; }
+    if (this.tailOff) { const t0 = this.tail[0]; this.body.add(t0); t0.position.set(0, 0, TAIL_Z); t0.quaternion.identity(); this.tailOff = false; }
     this.spasms.stop(); this.jolt = 0;
     this.ichor.clear();
   }
@@ -204,6 +253,7 @@ export class Glider implements Alien {
       if (this.tense > 0.15) this.sinkV -= 2.6 * dt; else this.sinkV += (-this.sink * 9 - this.sinkV * 4) * dt;
       this.sink = Math.max(-0.55, this.sink + this.sinkV * dt); if (this.sink <= -0.55) this.sinkV = 0;
     }
+    for (const w of this.wings) for (let i = 0; i < w.tearN.value; i++) w.tears[i].w = Math.max(0, w.tears[i].w - dt * 0.17);
     this.tense = Math.max(0, this.tense - dt * (this.dead ? 0.9 : 2.2)); this.jolt = Math.max(0, this.jolt - dt * 5);
     if (this.dead) {
       this.deadT += dt; if (!this.landed) this.gibCentre.copy(this.pos);
@@ -272,8 +322,8 @@ export class Glider implements Alien {
     const pts = this.wingPoints(w.side, P), out = V(w.side, 0, 0), up = V(0, 1, 0);
     orient(w.hum, pts.S, pts.E.clone().sub(pts.S), up);
     orient(w.fore, pts.E, pts.W.clone().sub(pts.E), up);
-    pts.F.forEach((f, i) => { const d = f.clone().sub(pts.W); orient(w.fingers[i], pts.W, d, up); orient(w.tips[i], f, d, d.clone().cross(V(0, -1, 0))); }); // hooked claws curl down at the fingertips (spike bend is +Z)
-    orient(w.thumb, pts.W, V(w.side * 0.3, 0.4, -1), out);
+    pts.F.forEach((f, i) => { const d = f.clone().sub(pts.W); orient(w.fingers[i], pts.W, d, up); orient(w.tips[i], f, d, V(0, -1, 0)); }); // long talons at the fingertips, curling down
+    orient(w.thumb, pts.W, V(w.side * 0.35, 0.55, -1), V(-w.side, 0.2, 0)); // the big wrist talon hooks in over the head
     // membrane: two finger panels rooted at the wrist, and the big panel between the last finger, the body and the arm
     const pos = (w.mem.geometry.attributes.position as THREE.BufferAttribute), arr = pos.array as Float32Array;
     let k = 0;
@@ -301,8 +351,10 @@ export class Glider implements Alien {
     const te = Math.min(1, this.tense);
     for (const [m, c] of BASE_EMISSIVE) m.emissive.copy(c).lerp(SHOCK, te * 0.7);
     const sh = te * (0.6 + 0.4 * Math.sin(t * 59) * Math.sin(t * 21)), life = this.dead ? 1 - 0.85 * smooth(0, 2.5, this.deadT) : 1;
-    for (const m of SHELL_MATS) m.emissiveIntensity = (m === BONE ? 1.2 : 1.2) * (1 + this.flash * 2 + sh * 1.2) * life; CLAW.emissiveIntensity = (1.6 + this.flash * 2) * life;
-    M.membrane.emissiveIntensity = (1 + 0.3 * Math.sin(t * 3.3) + this.flash * 2) * life; WING.emissiveIntensity = (1.4 + sh * 1.5 + this.flash) * life;
+    for (const m of SHELL_MATS) m.emissiveIntensity = 1.2 * (1 + this.flash * 2 + sh * 1.2) * life;
+    M.membrane.emissiveIntensity = (1 + 0.3 * Math.sin(t * 3.3) + this.flash * 2) * life; WING.emissiveIntensity = (1.6 + sh * 1.5 + this.flash) * life;
+    for (const w of this.wings) { w.mat.emissive.copy(WING.emissive); w.mat.emissiveIntensity = WING.emissiveIntensity; }
+    BONE.emissiveIntensity = 1.1 * (1 + this.flash + sh) * life; TALON.emissiveIntensity = (1.3 + this.flash * 2) * life;
     M.eyeGlow.color.setHex(0x5ac8ff).multiplyScalar(2 * life);
     if (!this.dead) {
       // flight path: hover with a drifting figure-eight, or fly the road at speed
@@ -346,14 +398,14 @@ export class Glider implements Alien {
     this.segs[3].g.rotation.x = -W.elev * 0.12;
     this.tail.forEach((g, i) => {
       if (i === 0 && this.tailOff) { g.position.copy(this.tailP); g.quaternion.copy(this.tailQ); return; }
-      const amp = (mode === 'dead' ? (this.landed ? 0 : 0.2) : live ? 0.22 : 0.05) * 0.5, ph = t * (mode === 'dead' ? 9 : 4.2) - i * 0.5; // nine vertebrae share the whip
-      g.rotation.set((te ? -0.12 : 0.035 + Math.sin(ph * 0.7) * amp * 0.6) + (mode === 'dead' && this.landed ? 0.05 : 0), Math.sin(ph) * amp, 0);
+      const amp = (mode === 'dead' ? (this.landed ? 0 : 0.2) : live ? 0.22 : 0.05) * 0.3, ph = t * (mode === 'dead' ? 9 : 4.2) - i * 0.3; // sixteen vertebrae share the whip
+      g.rotation.set((te ? -0.07 : 0.02 + Math.sin(ph * 0.7) * amp * 0.6) + (mode === 'dead' && this.landed ? 0.03 : 0), Math.sin(ph) * amp, 0);
     });
     // claws dangle and trail behind
     for (const c of this.claws) {
       const sw = live ? Math.sin(t * 3.4 + c.side) * 0.25 : mode === 'dead' ? 0.6 : 0;
       const hip = c.socket.position.clone(), dir = V(c.side * 0.15, -1, 0.35 + sw + (te ? -0.4 : 0)).normalize();
-      orient(c.claw, hip, dir, V(0, 0, 1));
+      orient(c.claw, hip, dir, V(0, 0, -1)); // the talon curls forward
     }
     // wings: attached to the body, or flying free when torn
     for (const w of this.wings) {

@@ -7,17 +7,11 @@
 // Walking is a function of the distance travelled along the road (`s`): an alternating tripod gait with feet
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { V, clamp, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
+import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
+import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon } from './td-3d-kit';
+export type { Weapon } from './td-3d-kit';
 
-export interface WarriorEnv {
-  scene: THREE.Scene;
-  ground(x: number, z: number): number;
-  /** point and unit tangent on the road at arc length s */
-  path(s: number): { x: number; z: number; tx: number; tz: number };
-  /** road length; walking wraps around inside it */
-  length: number;
-}
+export type WarriorEnv = AlienEnv;
 
 // ---------- materials ----------
 const CHITIN = paint(512, 512, (x, y) => {
@@ -47,123 +41,8 @@ const M = {
 };
 const SHELL_MATS = [M.shell, M.leg, M.plate];
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane].map((m) => [m, m.emissive.clone()]));
-const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xff6a30);
-/** what hit it: kinetic rounds shove and twist; lightning locks every muscle at once */
-export type Weapon = 'kinetic' | 'lightning';
-
-// ---------- geometry builders ----------
-/** param surface f(u, v) over a (nu × nv) grid; u wraps when `wrap` */
-function surface(nu: number, nv: number, f: (u: number, v: number, out: THREE.Vector3) => void): THREE.BufferGeometry {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [], p = new THREE.Vector3();
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { f(i / nu, j / nv, p); pos.push(p.x, p.y, p.z); uv.push(i / nu, j / nv); }
-  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-    const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals(); return g;
-}
-interface PodOpts { L: number; W: number; Ht: number; Hb: number; keel?: number; rim?: number; flare?: number; seed: number; k?: number; kBack?: number; nose?: number; tail?: number; sq?: number }
-/** a closed armoured body segment along Z (−Z front): superellipse section, dorsal keel, posterior rim, pleural ridge, pitted */
-function podGeo(o: PodOpts, nu = 72, nv = 36): THREE.BufferGeometry {
-  const k = o.k ?? 2.4, e = o.sq ?? 0.72;
-  return surface(nu, nv, (u, v, out) => {
-    const th = u * Math.PI * 2, sx = Math.sin(th), sy = -Math.cos(th), top = sy > 0;
-    const zn = v * 2 - 1, end = zn < 0 ? (o.nose ?? 1) : (o.tail ?? 1);
-    const kk = zn > 0 ? (o.kBack ?? k) : k; // a high back exponent gives a squared-off posterior lip that overhangs the next plate
-    const prof = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(zn), kk)), 1 / kk) * (1 - (1 - end) * Math.abs(zn));
-    const cx = Math.sign(sx) * Math.pow(Math.abs(sx), e), cy = Math.sign(sy) * Math.pow(Math.abs(sy), e);
-    const rim = (o.rim ?? 0) * Math.exp(-(((v - 0.8) / 0.07) ** 2));
-    let x = cx * o.W * prof * (1 + rim), y = cy * (top ? o.Ht : o.Hb) * prof * (1 + (top ? rim : rim * 0.3));
-    if (top) y += (o.keel ?? 0) * prof * Math.exp(-((sx / 0.1) ** 2));
-    x += (o.flare ?? 0) * prof * Math.sign(sx) * Math.exp(-(((sy + 0.05) / 0.14) ** 2));
-    const n = 1 + (fbm(u * 9, v * 5, o.seed) - 0.5) * 0.07 + (fbm(u * 30, v * 16, o.seed + 1) - 0.5) * 0.025;
-    out.set(x * n, y * n, zn * o.L * 0.5);
-  });
-}
-/** lathe along +Y from 0 to len: radius profile r(t), plus a knuckle at the base */
-function limbGeo(len: number, r: (t: number) => number, opts: { spines?: number; spineLen?: number; seed?: number; flat?: number } = {}): THREE.BufferGeometry {
-  const flat = opts.flat ?? 0.8;
-  const body = surface(20, 24, (u, v, out) => {
-    const th = u * Math.PI * 2, rr = r(v) * (1 + (fbm(u * 6, v * 6, opts.seed ?? 3) - 0.5) * 0.12);
-    const cap = v < 0.04 ? Math.sqrt(v / 0.04) : v > 0.96 ? Math.sqrt((1 - v) / 0.04) : 1;
-    out.set(Math.cos(th) * rr * cap, v * len, Math.sin(th) * rr * flat * cap);
-  });
-  const parts = [body];
-  const knuckle = new THREE.SphereGeometry(r(0) * 1.05, 14, 10); parts.push(knuckle);
-  const n = opts.spines ?? 0;
-  for (let i = 0; i < n; i++) {
-    const t = 0.2 + (i / Math.max(1, n - 1)) * 0.65, sl = (opts.spineLen ?? 0.03) * (1 - t * 0.4);
-    const sp = new THREE.ConeGeometry(r(t) * 0.32, sl, 6); sp.translate(0, sl / 2, 0);
-    sp.rotateZ(-1.15); sp.translate(r(t) * 0.85, t * len, 0); // spines along the inner (−X after placement → toward body) edge
-    sp.rotateY(Math.PI); parts.push(sp);
-  }
-  return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g))!;
-}
-/** a section that is pointed at ±X (blade edges) and lens-shaped in Z */
-const bladeSection = (th: number, w: number, t: number) => [Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.55) * w, Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 1.4) * t] as const;
-/** an armoured limb segment along +Y: blade-edged section, overlapping plate bands, optional spur off the far end toward +X */
-function plateLimbGeo(len: number, w0: number, w1: number, thick: number, bands: number, spur = 0, seed = 1): THREE.BufferGeometry {
-  const g = surface(28, 56, (u, v, out) => {
-    const th = u * Math.PI * 2, b = (v * bands) % 1, band = v < 0.97 ? 1 + 0.18 * Math.pow(1 - b, 3) : 1;
-    const cap = v < 0.05 ? Math.sqrt(v / 0.05) * 0.6 + 0.4 : v > 0.95 ? Math.sqrt((1 - v) / 0.05) * 0.6 + 0.4 : 1;
-    const w = (w0 + (w1 - w0) * v) * band * cap, n = 1 + (fbm(u * 5, v * 8, seed) - 0.5) * 0.08;
-    const [x, z] = bladeSection(th, w, thick * (w / Math.max(w0, w1)) * band);
-    out.set(x * n, v * len, z * n);
-  });
-  const parts = [g.toNonIndexed()];
-  if (spur) { const sp = spikeGeo(w1 * 0.55, spur, 0.9, 0.35); sp.rotateZ(-2.3); sp.translate(w1 * 0.6, len * 0.97, 0); parts.push(sp.toNonIndexed()); }
-  return mergeGeometries(parts)!;
-}
-/** the walking scythe: a long curved blade from the knee (y=0) to its point on the ground (y=len), bulging toward +X,
- *  plated along its spine near the knee, edge sharpening toward the point */
-function scytheLegGeo(len: number, width: number, bulge: number, seed = 2): THREE.BufferGeometry {
-  const cx = (t: number) => Math.sin(Math.PI * Math.pow(t, 0.85)) * bulge * len;
-  return surface(24, 72, (u, v, out) => {
-    const th = u * Math.PI * 2, b = (v * 5) % 1, band = v < 0.55 ? 1 + 0.16 * Math.pow(1 - b, 3) : 1;
-    const w = width * Math.pow(1 - v, 0.6) * band + 0.0015, base = v < 0.04 ? 0.5 + 0.5 * Math.sqrt(v / 0.04) : 1;
-    let [x, z] = bladeSection(th, w * base, w * 0.38 * base);
-    if (x < 0) x *= 1.25; // the cutting edge faces the inside of the curve
-    const n = 1 + (fbm(u * 4, v * 10, seed) - 0.5) * 0.06;
-    out.set(cx(v) + x * n, v * len, z * n);
-  });
-}
-/** a curved, flattened, serrated blade along +Y (length len) bulging toward +X */
-function bladeGeo(len: number, width: number, bulge: number, teeth: number): THREE.BufferGeometry {
-  const curve = (t: number) => V(Math.sin(t * Math.PI) * bulge * len - t * t * bulge * 0.6 * len, t * len, 0);
-  const g = surface(16, 40, (u, v, out) => {
-    const th = u * Math.PI * 2, c = curve(v), w = width * Math.pow(1 - v, 0.75) + 0.002;
-    // section: sharp edge on the inner (−X) side, thick spine on the outer (+X)
-    const x = Math.cos(th) * w * (Math.cos(th) < 0 ? 1.25 : 0.8), z = Math.sin(th) * w * 0.32;
-    out.set(c.x + x, c.y, c.z + z);
-  });
-  const parts: THREE.BufferGeometry[] = [g.toNonIndexed()];
-  for (let i = 0; i < teeth; i++) {
-    const t = 0.12 + (i / teeth) * 0.7, c = curve(t), w = width * Math.pow(1 - t, 0.75), tl = w * 1.1;
-    const tooth = new THREE.ConeGeometry(w * 0.3, tl, 4); tooth.translate(0, tl / 2, 0); tooth.rotateZ(Math.PI / 2 + 0.5);
-    tooth.translate(c.x - w * 1.1, c.y, 0); parts.push(tooth.toNonIndexed());
-  }
-  return mergeGeometries(parts)!;
-}
-const spikeGeo = (r: number, l: number, bend = 0.4, flat = 1) => { const g = new THREE.ConeGeometry(r, l, 7, 3); g.scale(flat, 1, 1); const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + l / 2) / l; p.setZ(i, p.getZ(i) + t * t * bend * l); } g.translate(0, l / 2, 0); g.computeVertexNormals(); return g; };
-
-// ---------- placement ----------
-const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m4 = new THREE.Matrix4();
-/** orient a +Y part so +Y points along dir and +X toward `side` (rigid; no stretch) */
-function orient(o: THREE.Object3D, at: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3) {
-  _y.copy(dir).normalize(); _x.copy(side).addScaledVector(_y, -side.dot(_y));
-  if (_x.lengthSq() < 1e-8) _x.set(1, 0, 0).addScaledVector(_y, -_y.x);
-  _x.normalize(); _z.crossVectors(_x, _y);
-  _m4.makeBasis(_x, _y, _z); o.quaternion.setFromRotationMatrix(_m4); o.position.copy(at);
-}
-/** two-bone IK: knee position for a chain a→(l1)→knee→(l2)→target, knee bent toward `pole` */
-function ik(a: THREE.Vector3, target: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-  const d = target.clone().sub(a), dist = clamp(d.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3); d.normalize();
-  const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  const perp = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
-  return out.copy(a).addScaledVector(d, along).addScaledVector(perp, h);
-}
+const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xff6a30), EMBER = new THREE.Color(0xff8a2a);
+const BASE_COLOR = new Map(SHELL_MATS.map((m) => [m, m.color.clone()]));
 
 // ---------- anatomy ----------
 interface SegDef { name: string; L: number; W: number; Ht: number; Hb: number; lift: number; spines: number; legs?: number; kind: 'head' | 'neck' | 'thorax' | 'abdomen' | 'tail' }
@@ -190,7 +69,9 @@ interface Part { obj: THREE.Object3D; r: number; vel: THREE.Vector3; ang: THREE.
 interface Spring { p: THREE.Vector3; v: THREE.Vector3; yaw: number; yv: number; pitch: number; pv: number }
 interface LegRig { pair: number; side: number; seg: number; coxa: THREE.Mesh; femur: THREE.Mesh; scythe: THREE.Mesh }
 
-export class Warrior {
+export class Warrior implements Alien {
+  readonly name = 'Warrior'; readonly flying = false;
+  get partCount() { return this.parts.length; }
   readonly parts: Part[] = [];
   private segs: THREE.Group[] = [];
   private springs: Spring[] = [];
@@ -199,10 +80,12 @@ export class Warrior {
   private palps: Array<{ side: number; segs: THREE.Mesh[] }> = [];
   private gibbed = false; private gibT = 0; private flash = 0;
   /** pieces broken off at death (chain followers ride along as children of their leader) and the leaders in flight */
-  private detached = new Set<THREE.Object3D>(); private flying: Part[] = [];
+  private detached = new Set<THREE.Object3D>(); private airborne: Part[] = [];
   private kills = 0; private deathSide = 1; private deathDelay = 0; private deathS = 0;
   /** lightning tetany: 1 = fully locked, decays; `stall` is gait time lost while locked */
   private tense = 0; private stall = 0;
+  /** mortar concussion (staggers, legs splay), burning (seams flare orange) and how charred the shell is */
+  private daze = 0; private burn = 0; private char = 0; private deathKind: Weapon = 'kinetic';
   private drops: THREE.InstancedMesh; private dropState: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean; live: boolean }> = [];
   private splat: THREE.Mesh;
   readonly glow = new THREE.PointLight(0xff3018, 0.5, 1.4, 2);
@@ -318,6 +201,17 @@ export class Warrior {
       this.tense = Math.min(1.25, this.tense + 1.05 * power); this.flash = 0.5;
       return;
     }
+    if (kind === 'fire') { // flinch away from the heat and keep burning
+      this.burn = Math.max(this.burn, 2.4 * power); this.flash = 0.6;
+      this.springs.forEach((sp) => { sp.v.addScaledVector(dir, 0.35 * power); sp.pv += -2 * power; });
+      return;
+    }
+    if (kind === 'blast') { // concussion: the whole body is thrown up and away, then it staggers
+      this.daze = Math.min(1.2, this.daze + power);
+      this.springs.forEach((sp, i) => { sp.v.addScaledVector(dir, 1.6 * power).y += (1.3 - i * 0.04) * power; sp.yv += (R() - 0.5) * 6 * power; sp.pv += (R() - 0.5) * 8 * power; });
+      this.flash = 1; this.spray(this.centre, dir, 14, 1.4);
+      return;
+    }
     this.springs.forEach((sp, i) => {
       const w = Math.exp(-(((i - k) / 1.8) ** 2)) * power;
       sp.v.addScaledVector(dir, 1.1 * w).y += 0.5 * w; sp.yv += (R() - 0.5) * 9 * w; sp.pv += -5 * w;
@@ -331,15 +225,20 @@ export class Warrior {
     this.gibbed = true; this.gibT = 0; this.deathS = this.s; this.gibCentre.copy(this.centre);
     const R = rng(91 + 37 * this.kills++), c = this.centre.clone(), dir = c.clone().sub(from).setY(0).normalize();
     this.deathSide = R() < 0.5 ? -1 : 1;
-    this.deathDelay = kind === 'lightning' ? 0.38 : 0.06;
+    this.deathKind = kind;
+    this.deathDelay = kind === 'lightning' ? 0.38 : kind === 'blast' ? 0.25 : kind === 'fire' ? 0.15 : 0.06;
     if (kind === 'lightning') this.tense = 1.25;
-    const roll = R(), n = roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
+    if (kind === 'fire') this.burn = Math.max(this.burn, 3.5);
+    if (kind === 'blast') this.springs.forEach((sp, i) => { sp.v.addScaledVector(dir, 1.8).y += 1.6 - i * 0.04; sp.yv += (R() - 0.5) * 8; });
+    // fire cooks it whole; a shell blast tears more off; otherwise usually one or two small pieces
+    const roll = R(), n = kind === 'fire' ? (roll < 0.8 ? 0 : 1) : kind === 'blast' ? 2 + Math.floor(roll * 3) : roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
+    const fling = kind === 'blast' ? 2 : 1;
     // breakable chains, small pieces weighted up: scythe tips, mandible blades, palps, a whole leg, the stinger
     const chains: Array<[THREE.Object3D[], number]> = [
       ...this.legs.map((L): [THREE.Object3D[], number] => [[L.scythe], 3]),
       ...this.mandibles.map((m): [THREE.Object3D[], number] => [[m.blade], 3]),
       ...this.palps.map((p): [THREE.Object3D[], number] => [p.segs, 2]),
-      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.femur, L.scythe], 1]),
+      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.femur, L.scythe], kind === 'blast' ? 3 : 1]),
       [[this.segs[this.segs.length - 1]], 1],
     ];
     for (let i = 0; i < n; i++) {
@@ -350,18 +249,18 @@ export class Warrior {
       for (const o of ch) { this.detached.add(o); if (o !== ch[0]) ch[0].attach(o); }
       lead.r = Math.max(lead.r, ...ch.map((o) => this.parts.find((p) => p.obj === o)!.r));
       const out = lead.obj.position.clone().sub(c).setY(0); if (out.lengthSq() < 1e-6) out.set(R() - 0.5, 0, R() - 0.5); out.normalize();
-      lead.vel.copy(out).multiplyScalar(0.25 + R() * 0.35).addScaledVector(dir, 0.2 + R() * 0.3); lead.vel.y = 0.55 + R() * 0.6;
+      lead.vel.copy(out).multiplyScalar((0.25 + R() * 0.35) * fling).addScaledVector(dir, (0.2 + R() * 0.3) * fling); lead.vel.y = (0.55 + R() * 0.6) * Math.sqrt(fling);
       lead.ang.set((R() - 0.5) * 9, (R() - 0.5) * 9, (R() - 0.5) * 9); lead.rest = false;
-      this.flying.push(lead);
+      this.airborne.push(lead);
       this.spray(lead.obj.position, out, 7, 0.7);
     }
     this.flash = kind === 'lightning' ? 0.8 : 1.2;
-    this.spray(c, dir, kind === 'lightning' ? 6 : 16, 0.9);
+    this.spray(c, dir, kind === 'lightning' || kind === 'fire' ? 5 : kind === 'blast' ? 30 : 16, kind === 'blast' ? 1.5 : 0.9);
     this.splat.visible = true; this.splat.position.set(c.x + dir.x * 0.05, this.env.ground(c.x, c.z) + 0.004, c.z + dir.z * 0.05); this.splat.scale.setScalar(0.01);
   }
   rebuild() {
     for (const o of this.detached) if (o.parent !== this.env.scene) this.env.scene.attach(o);
-    this.detached.clear(); this.flying.length = 0; this.tense = 0;
+    this.detached.clear(); this.airborne.length = 0; this.tense = 0; this.daze = 0; this.burn = 0; this.char = 0; this.deathKind = 'kinetic';
     this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0;
     for (const sp of this.springs) { sp.p.set(0, 0, 0); sp.v.set(0, 0, 0); sp.yaw = sp.yv = sp.pitch = sp.pv = 0; }
   }
@@ -383,10 +282,12 @@ export class Warrior {
       sp.pv += -140 * sp.pitch * dt; sp.pv *= Math.exp(-11 * dt); sp.pitch += sp.pv * dt;
     }
     this.flash = Math.max(0, this.flash - dt * 4);
+    this.daze = Math.max(0, this.daze - dt * 1.4); this.burn = Math.max(0, this.burn - dt);
+    if (this.gibbed && this.deathKind === 'fire') this.char = Math.min(1, this.char + dt * 0.7); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
     if (this.tense > 0) { if (!this.gibbed) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.gibbed ? 1.6 : 2.3)); }
     if (this.gibbed) {
       this.gibT += dt;
-      for (const p of this.flying) {
+      for (const p of this.airborne) {
         if (p.rest) continue;
         p.vel.y -= 6.5 * dt; p.obj.position.addScaledVector(p.vel, dt);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(p.ang.x * dt, p.ang.y * dt, p.ang.z * dt)); p.obj.quaternion.premultiply(q);
@@ -413,7 +314,9 @@ export class Warrior {
     const kc = dead ? smooth(this.deathDelay, this.deathDelay + 0.5, this.gibT) : 0, k = Math.min(1.04, kc * (1 + 0.06 * Math.sin(kc * Math.PI)));
     const life = dead ? 1 - 0.8 * smooth(this.deathDelay, this.deathDelay + 2.5, this.gibT) : 1;
     // lightning turns the seams blue-white while it's locked
-    for (const [m, c] of BASE_EMISSIVE) m.emissive.copy(c).lerp(SHOCK, te * 0.85);
+    const bu = Math.min(1, this.burn) * (0.6 + 0.4 * Math.sin(t * 31) * Math.sin(t * 13));
+    for (const [m, c] of BASE_EMISSIVE) m.emissive.copy(c).lerp(EMBER, bu * 0.8).lerp(SHOCK, te * 0.85);
+    for (const m of SHELL_MATS) m.color.copy(BASE_COLOR.get(m)!).multiplyScalar(1 - this.char * 0.8);
     M.eyeGlow.color.copy(EYE).lerp(SHOCK, te * 0.7).multiplyScalar(life);
     const shock = te * (0.6 + 0.4 * Math.sin(t * 61) * Math.sin(t * 23));
     M.membrane.emissiveIntensity = (0.9 + 0.4 * Math.sin(t * 3.1) + this.flash * 2 + shock * 1.1) * life;
@@ -421,7 +324,8 @@ export class Warrior {
     this.drawDrops();
     const walk = mode === 'walk', idle = mode !== 'still';
     // living motion fades as it locks up or dies
-    const act = (1 - Math.min(1, kc * 1.5)) * (1 - te);
+    const dz = Math.min(1, this.daze), act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.7);
+    const curl = dead && this.deathKind === 'fire' ? k : 0;
     const lo = OFFS[OFFS.length - 1] + 0.8, span = this.env.length - 0.8 - lo;
     this.s = dead ? this.deathS : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
     const s = this.s, gaitPh = (s / STRIDE) * Math.PI * 2;
@@ -452,7 +356,7 @@ export class Warrior {
       }
       if (d.kind === 'neck') yaw += idle ? Math.sin(t * 0.7) * 0.09 * act : 0;
       // tetany: legs lock straight so the body rides up, and everything trembles
-      y += te * 0.03 + jit(i, 83) * 0.004 * te; yaw += jit(i, 71) * 0.035 * te; roll += jit(i, 97) * 0.03 * te;
+      y += -dz * 0.035 + te * 0.03 + jit(i, 83) * 0.004 * te; yaw += jit(i, 71) * 0.035 * te; roll += jit(i, 97) * 0.03 * te;
       // death: belly to the ground, rolled onto one side
       y += (gy + d.Hb * 0.9 + (d.kind === 'thorax' ? 0.012 : 0) - y) * k;
       if (d.kind !== 'head') roll += this.deathSide * 0.28 * k;
@@ -479,8 +383,9 @@ export class Warrior {
       const up = V(0, 1, 0), body = this.centre, out = F.clone().sub(body).setY(0).normalize();
       // tetany splays the points outward; death lets the feet skate out flat, then the odd twitch
       const li = L.pair * 2 + (L.side > 0 ? 1 : 0);
-      F.addScaledVector(out, te * 0.035 + k * (0.12 + 0.05 * Math.sin(li * 2.3 + this.kills)));
-      if (dead) { F.y = this.env.ground(F.x, F.z); F.y += Math.max(0, Math.sin(this.gibT * (5 + li) + li)) ** 12 * 0.05 * Math.exp(-this.gibT * 0.7) * smooth(0, 1, kc); }
+      F.addScaledVector(out, te * 0.035 + dz * 0.06 + k * (1 - curl) * (0.12 + 0.05 * Math.sin(li * 2.3 + this.kills)));
+      if (curl) F.lerp(hip.clone().addScaledVector(out, 0.1).setY(this.env.ground(hip.x, hip.z) + 0.12), curl * 0.85); // burnt: legs curl in
+      if (dead && !curl) { F.y = this.env.ground(F.x, F.z); F.y += Math.max(0, Math.sin(this.gibT * (5 + li) + li)) ** 12 * 0.05 * Math.exp(-this.gibT * 0.7) * smooth(0, 1, kc); }
       F.y += jit(li + 20, 89) * 0.004 * te;
       const toFoot = F.clone().sub(hip).setY(0).normalize();
       const C = hip.clone().addScaledVector(toFoot, LEG.coxa * 0.85).addScaledVector(up, -LEG.coxa * 0.45);
@@ -513,6 +418,7 @@ export class Warrior {
       p.segs.forEach((o, i) => { orient(o, a, dirs[i], H(p.side, 0, 0)); a = a.clone().addScaledVector(dirs[i].normalize(), [0.035, 0.03, 0.025][i]); });
     }
   }
+  setVisible(v: boolean) { for (const p of this.parts) p.obj.visible = v; this.drops.visible = v; this.splat.visible = v && this.gibbed; this.glow.visible = v; }
   private drawDrops() {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     this.dropState.forEach((d, i) => {

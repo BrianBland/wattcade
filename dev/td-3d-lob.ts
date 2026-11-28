@@ -1,0 +1,227 @@
+// Lobbed munitions for the 3D test page: the turret's Fireball and the Mortar shell.
+// Both fly a ballistic arc to a lead point. A shared soft-particle system (one additive and one smoke layer, drawn as
+// point sprites) carries flame, smoke, dust, sparks and embers, so a dozen effects cost two draw calls.
+//   Mortar: a finned shell with a hazard band and a smoke trail; impact flash, light pulse, shock ring, a dust column,
+//           sparks, tumbling rock debris and a scorched crater.
+//   Fireball: a white-hot core in a rolling flame sheath with a fire-and-smoke trail; impact burst, embers, burning
+//           patches on the ground for a few seconds, and flames that cling to anything it set alight.
+import * as THREE from 'three';
+import { V, fbm, paint, rng, smooth } from './td-3d-util';
+
+// ---------- soft particles ----------
+const BLOB = paint(128, 128, (x, y) => {
+  const dx = x - 63.5, dy = y - 63.5, d = Math.hypot(dx, dy) / 64, n = fbm(x / 14, y / 14, 501) * 0.55 + fbm(x / 6, y / 6, 502) * 0.25;
+  const a = Math.max(0, smooth(1, 0.25, d + (n - 0.4) * 0.5)) * smooth(1, 0.7, d) * 255; return [a, a, a];
+}, false);
+const VERT = /* glsl */`
+  attribute float size; attribute float alpha; attribute vec3 tint; attribute float spin;
+  varying float vA; varying vec3 vC; varying float vS;
+  uniform float uScale;
+  void main() { vA = alpha; vC = tint; vS = spin; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = size * uScale; }`;
+const FRAG = /* glsl */`
+  uniform sampler2D uTex; varying float vA; varying vec3 vC; varying float vS;
+  void main() {
+    vec2 p = gl_PointCoord - 0.5; float c = cos(vS), s = sin(vS); p = mat2(c, -s, s, c) * p;
+    float a = texture2D(uTex, p + 0.5).r * vA; if (a < 0.004) discard;
+    gl_FragColor = vec4(vC * a, a);
+  }`;
+interface P { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; s0: number; s1: number; spin: number; spinV: number; drag: number; grav: number; kind: number }
+// kinds: 0 flame, 1 smoke, 2 dust, 3 spark, 4 ember, 5 flash
+class Layer {
+  readonly pts: THREE.Points; private list: P[] = []; private geo = new THREE.BufferGeometry();
+  readonly mat: THREE.ShaderMaterial;
+  constructor(scene: THREE.Scene, additive: boolean, private max: number) {
+    for (const [n, k] of [['position', 3], ['size', 1], ['alpha', 1], ['tint', 3], ['spin', 1]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(max * k), k));
+    this.mat = new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTex: { value: BLOB }, uScale: { value: 100 } }, transparent: true, depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false; this.pts.renderOrder = additive ? 6 : 5; scene.add(this.pts);
+  }
+  add(p: P) { if (this.list.length < this.max) this.list.push(p); }
+  step(dt: number, ground: (x: number, z: number) => number) {
+    for (const q of this.list) {
+      q.age += dt; q.v.y += q.grav * dt; q.v.multiplyScalar(Math.exp(-q.drag * dt)); q.p.addScaledVector(q.v, dt); q.spin += q.spinV * dt;
+      if (q.kind === 3 || q.kind === 4) { const g = ground(q.p.x, q.p.z); if (q.p.y < g) { q.p.y = g; q.v.y *= -0.3; q.v.x *= 0.5; q.v.z *= 0.5; } }
+    }
+    this.list = this.list.filter((q) => q.age < q.life);
+  }
+  draw() {
+    const a = this.geo.attributes, pos = a.position.array as Float32Array, sz = a.size.array as Float32Array, al = a.alpha.array as Float32Array, ti = a.tint.array as Float32Array, sp = a.spin.array as Float32Array;
+    this.list.forEach((q, i) => {
+      const t = q.age / q.life; pos[i * 3] = q.p.x; pos[i * 3 + 1] = q.p.y; pos[i * 3 + 2] = q.p.z;
+      sz[i] = q.s0 + (q.s1 - q.s0) * Math.sqrt(t); sp[i] = q.spin;
+      const [r, g, b, al0] = colour(q.kind, t, q.age); ti[i * 3] = r; ti[i * 3 + 1] = g; ti[i * 3 + 2] = b; al[i] = al0;
+    });
+    this.geo.setDrawRange(0, this.list.length);
+    for (const k of ['position', 'size', 'alpha', 'tint', 'spin']) a[k].needsUpdate = true;
+  }
+  clear() { this.list.length = 0; }
+}
+/** colour and opacity over life (0..1) for each particle kind; HDR values feed the bloom */
+function colour(kind: number, t: number, age: number): [number, number, number, number] {
+  switch (kind) {
+    case 0: { // flame: white-yellow → orange → deep red, fading
+      const k = smooth(0, 0.35, t), j = smooth(0.35, 1, t);
+      return [3.2 - k * 1.2 - j * 1.4, 2.2 - k * 1.3 - j * 0.75, 0.9 - k * 0.7 - j * 0.15, (1 - smooth(0.55, 1, t)) * 0.85];
+    }
+    case 1: return [0.16, 0.15, 0.14, smooth(0, 0.15, t) * (1 - smooth(0.4, 1, t)) * 0.55]; // smoke
+    case 2: return [0.34, 0.27, 0.2, smooth(0, 0.1, t) * (1 - smooth(0.3, 1, t)) * 0.5]; // dust
+    case 3: return [3.5, 2.2, 0.9, 1 - t]; // spark
+    case 4: { const f = 0.6 + 0.4 * Math.sin(age * 40); return [2.6 * f, 1.0 * f, 0.25 * f, 1 - smooth(0.6, 1, t)]; } // ember
+    default: return [4, 3, 2, 1 - t]; // flash
+  }
+}
+
+// ---------- debris, decals ----------
+const ROCK = new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.95 });
+const RING = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64; const a = Math.exp(-(((r - 0.82) / 0.09) ** 2)) * (0.7 + 0.3 * fbm(x / 8, y / 8, 512)) * 255; return [a, a, a]; }, false);
+const SCORCH = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 10, y / 10, 511) - 0.5) * 0.45; const a = smooth(0.95, 0.35, r) * 235; return [a, a, a]; }, false);
+
+export type Munition = 'fire' | 'mortar';
+interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number }
+interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number }
+
+export class Lobber {
+  private add: Layer; private smoke: Layer;
+  private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number }> = [];
+  private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
+  private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
+  private flashT = 0; private R = rng(909); private now = 0;
+  private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
+  constructor(private scene: THREE.Scene, private ground: (x: number, z: number) => number) {
+    this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900);
+    scene.add(this.flash, this.fireLight);
+    // mortar shell: ogive nose, body, hazard band, boat tail; fins added per shot
+    this.shellGeo = new THREE.LatheGeometry([[0, -0.07], [0.018, -0.065], [0.024, -0.04], [0.026, 0.0], [0.024, 0.03], [0.016, 0.055], [0.006, 0.07], [0, 0.072]].map(([r, y]) => new THREE.Vector2(r, y)), 18);
+    this.shellMats = [new THREE.MeshStandardMaterial({ color: 0x3b3f33, roughness: 0.5, metalness: 0.6 }), new THREE.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.45, metalness: 0.3 })];
+  }
+  /** launch a munition from a to b, landing after T seconds; onHit fires at the impact point */
+  launch(kind: Munition, a: THREE.Vector3, b: THREE.Vector3, T: number, onHit: (p: THREE.Vector3) => void) {
+    let mesh: THREE.Object3D;
+    if (kind === 'mortar') {
+      const g = new THREE.Group(), body = new THREE.Mesh(this.shellGeo, this.shellMats[0]); body.castShadow = true; g.add(body);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0262, 0.0262, 0.014, 18), this.shellMats[1]); band.position.y = 0.012; g.add(band);
+      for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.03, 0.022), this.shellMats[0]); const an = (i / 4) * Math.PI * 2; f.position.set(Math.cos(an) * 0.022, -0.065, Math.sin(an) * 0.022); f.rotation.y = -an; g.add(f); }
+      mesh = g;
+      for (let i = 0; i < 8; i++) this.puff(1, a, V((this.R() - 0.5) * 0.4, 0.3 + this.R() * 0.4, (this.R() - 0.5) * 0.4), 0.06, 0.25, 1.2); // launch smoke
+      for (let i = 0; i < 3; i++) this.puff(5, a, V(0, 0.5, 0), 0.12, 0.2, 0.08);
+    } else {
+      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 1.1) }));
+    }
+    this.scene.add(mesh);
+    const dist = Math.hypot(b.x - a.x, b.z - a.z);
+    this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: 0.35 + dist * 0.28, mesh, onHit, trailT: 0 });
+  }
+  /** flames clinging to something for T seconds (target returns null once it's gone) */
+  ignite(at: () => THREE.Vector3 | null, radius: number, T: number) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0 }); }
+
+  private puff(kind: number, at: THREE.Vector3, v: THREE.Vector3, s0: number, s1: number, life: number, drag = 1.2, grav = 0) {
+    const layer = kind === 1 || kind === 2 ? this.smoke : this.add;
+    layer.add({ p: at.clone(), v, age: 0, life, s0, s1, spin: this.R() * 6.3, spinV: (this.R() - 0.5) * 2, drag, grav, kind });
+  }
+  private posAt(s: Shot, t: number, out = new THREE.Vector3()) {
+    const k = t / s.T; out.copy(s.a).lerp(s.b, k); out.y += Math.sin(Math.PI * k) * s.apex; return out;
+  }
+
+  step(dt: number) {
+    this.now += dt; const R = this.R;
+    for (const s of this.shots) {
+      s.t = Math.min(s.T, s.t + dt);
+      const p = this.posAt(s, s.t), ahead = this.posAt(s, Math.min(s.T, s.t + 0.01)).sub(p);
+      s.mesh.position.copy(p);
+      if (ahead.lengthSq() > 1e-10) s.mesh.quaternion.setFromUnitVectors(V(0, 1, 0), ahead.normalize());
+      s.trailT -= dt;
+      if (s.trailT <= 0) {
+        s.trailT = 1 / 160;
+        if (s.kind === 'mortar') this.puff(1, p, V((R() - 0.5) * 0.05, 0.05, (R() - 0.5) * 0.05), 0.03, 0.12, 0.9, 2);
+        else {
+          // a rolling sheath around the ball, then a tail that cools from yellow to red to smoke
+          for (let i = 0; i < 2; i++) this.puff(0, p.clone().add(V((R() - 0.5) * 0.04, (R() - 0.5) * 0.04, (R() - 0.5) * 0.04)), V((R() - 0.5) * 0.25, 0.2 + R() * 0.2, (R() - 0.5) * 0.25), 0.15 + R() * 0.05, 0.05, 0.3 + R() * 0.2, 3);
+          if (R() < 0.6) this.puff(1, p, V((R() - 0.5) * 0.1, 0.2, (R() - 0.5) * 0.1), 0.06, 0.2, 0.9, 2, 0.05);
+          if (R() < 0.15) this.puff(4, p, V((R() - 0.5) * 0.5, 0.2 + R() * 0.4, (R() - 0.5) * 0.5), 0.012, 0.006, 0.8, 0.8, -3);
+        }
+      }
+      if (s.kind === 'fire') { this.fireLight.position.copy(p); this.fireLight.intensity = 2.2 * (0.8 + 0.2 * R()); }
+      if (s.t >= s.T) this.impact(s);
+    }
+    this.shots = this.shots.filter((s) => s.t < s.T);
+    // things on fire
+    for (const b of this.burns) {
+      b.t += dt; b.spawn -= dt; const at = b.at();
+      if (!at) { b.t = b.T; continue; }
+      const k = 1 - smooth(0.7, 1, b.t / b.T);
+      if (b.spawn <= 0 && k > 0) {
+        b.spawn = 1 / 70;
+        const o = V((R() - 0.5) * 2 * b.r, (R() - 0.2) * b.r, (R() - 0.5) * 2 * b.r);
+        this.puff(0, at.clone().add(o), V((R() - 0.5) * 0.08, 0.35 + R() * 0.3, (R() - 0.5) * 0.08), b.r * (0.7 + R() * 0.5) * k, b.r * 0.2, 0.35 + R() * 0.25, 2);
+        if (R() < 0.25) this.puff(1, at.clone().add(o).add(V(0, b.r, 0)), V(0, 0.25, 0), b.r * 0.6, b.r * 2.2, 1.4, 1.5, 0.05);
+        if (R() < 0.08) this.puff(4, at.clone().add(o), V((R() - 0.5) * 0.4, 0.5 + R() * 0.5, (R() - 0.5) * 0.4), 0.012, 0.006, 1.2, 0.8, -2);
+      }
+    }
+    this.burns = this.burns.filter((b) => b.t < b.T);
+    const fire = this.burns.length ? this.burns.map((b) => b.at()).find((p) => p) : null;
+    if (!this.shots.some((s) => s.kind === 'fire')) {
+      if (fire) { this.fireLight.position.copy(fire).add(V(0, 0.15, 0)); this.fireLight.intensity = 1.6 * (0.75 + 0.25 * Math.sin(this.now * 23) * Math.sin(this.now * 9)); } else this.fireLight.intensity = 0;
+    }
+    this.flashT = Math.max(0, this.flashT - dt); this.flash.intensity = 9 * this.flashT / 0.18 * (this.flashT > 0 ? 1 : 0);
+    for (const r of this.rocks) {
+      r.age += dt; r.v.y -= 6.5 * dt; r.m.position.addScaledVector(r.v, dt);
+      r.m.rotation.x += r.w.x * dt; r.m.rotation.y += r.w.y * dt; r.m.rotation.z += r.w.z * dt;
+      const g = this.ground(r.m.position.x, r.m.position.z) + r.m.scale.y * 0.5;
+      if (r.m.position.y < g) { r.m.position.y = g; r.v.y = Math.abs(r.v.y) * 0.25; r.v.x *= 0.5; r.v.z *= 0.5; r.w.multiplyScalar(0.5); }
+    }
+    for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
+    this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.scene.remove(r.m); return false; } return true; });
+    for (const d of this.decals) d.age += dt;
+    this.add.step(dt, this.ground); this.smoke.step(dt, this.ground);
+  }
+
+  private impact(s: Shot) {
+    const R = this.R, p = s.b.clone(); p.y = this.ground(p.x, p.z);
+    this.scene.remove(s.mesh);
+    this.flash.position.copy(p).add(V(0, 0.2, 0)); this.flashT = 0.18;
+    this.decal(p, s.kind === 'mortar' ? 0.42 : 0.36);
+    if (s.kind === 'mortar') {
+      this.flash.color.setHex(0xffc27a);
+      for (let i = 0; i < 4; i++) this.puff(5, p.clone().add(V(0, 0.06, 0)), V(0, 0, 0), 0.25 + i * 0.08, 0.5, 0.12);
+      for (let i = 0; i < 10; i++) this.puff(0, p.clone().add(V((R() - 0.5) * 0.1, 0.04, (R() - 0.5) * 0.1)), V((R() - 0.5) * 1.2, 0.4 + R() * 0.8, (R() - 0.5) * 1.2), 0.14, 0.05, 0.22, 5);
+      for (let i = 0; i < 26; i++) { const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.2; this.puff(2, p.clone().add(V(0, 0.03, 0)), V(Math.cos(a) * sp, 0.2 + R() * 1.4, Math.sin(a) * sp), 0.08, 0.32 + R() * 0.2, 1.6 + R() * 1.2, 2.2, 0.05); }
+      for (let i = 0; i < 6; i++) this.puff(1, p.clone().add(V(0, 0.1, 0)), V((R() - 0.5) * 0.2, 0.5 + R() * 0.3, (R() - 0.5) * 0.2), 0.12, 0.45, 2.4, 1.2, 0.02);
+      for (let i = 0; i < 30; i++) { const a = R() * Math.PI * 2, sp = 1 + R() * 2.2; this.puff(3, p.clone().add(V(0, 0.03, 0)), V(Math.cos(a) * sp, 0.6 + R() * 1.8, Math.sin(a) * sp), 0.018, 0.008, 0.3 + R() * 0.35, 1.2, -6.5); }
+      for (let i = 0; i < 18; i++) {
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), ROCK), sc = 0.008 + R() ** 2 * 0.03; m.scale.set(sc, sc * (0.6 + R() * 0.6), sc); m.castShadow = true;
+        m.position.copy(p).add(V((R() - 0.5) * 0.1, 0.03, (R() - 0.5) * 0.1)); this.scene.add(m);
+        const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.1; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.9 + R() * 1.6, Math.sin(a) * sp), w: V(R() * 20 - 10, R() * 20 - 10, R() * 20 - 10), age: 0 });
+      }
+      const ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.42, 0.3), alphaMap: RING, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring.position.copy(p).add(V(0, 0.02, 0)); this.scene.add(ring); this.rings.push({ m: ring, age: 0 });
+    } else {
+      this.flash.color.setHex(0xff8a3a);
+      for (let i = 0; i < 3; i++) this.puff(5, p.clone().add(V(0, 0.08, 0)), V(0, 0, 0), 0.22, 0.4, 0.14);
+      for (let i = 0; i < 40; i++) { const a = R() * Math.PI * 2, sp = 0.3 + R() * 1.0; this.puff(0, p.clone().add(V(0, 0.05, 0)), V(Math.cos(a) * sp, 0.3 + R() * 1.0, Math.sin(a) * sp), 0.16 + R() * 0.08, 0.05, 0.35 + R() * 0.3, 3.5, 0.6); }
+      for (let i = 0; i < 6; i++) this.puff(1, p.clone().add(V(0, 0.15, 0)), V((R() - 0.5) * 0.2, 0.45, (R() - 0.5) * 0.2), 0.12, 0.4, 2, 1.2, 0.03);
+      for (let i = 0; i < 24; i++) { const a = R() * Math.PI * 2, sp = 0.5 + R() * 1.3; this.puff(4, p.clone().add(V(0, 0.05, 0)), V(Math.cos(a) * sp, 0.8 + R() * 1.5, Math.sin(a) * sp), 0.014, 0.008, 1 + R() * 1.4, 0.9, -5); }
+      // burning ground: a few patches that flicker for a few seconds
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + R(), d = i ? 0.1 + R() * 0.12 : 0; const q = p.clone().add(V(Math.cos(a) * d, 0.02, Math.sin(a) * d)); this.ignite(() => q, 0.045, 2.6 + R() * 1.5); }
+    }
+    s.onHit(p);
+  }
+  private decal(p: THREE.Vector3, size: number) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0e0b09, roughness: 1, alphaMap: SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    m.position.set(p.x, this.ground(p.x, p.z) + 0.005, p.z); m.rotation.y = this.R() * 6; m.receiveShadow = true; this.scene.add(m); this.decals.push({ m, age: 0 });
+  }
+  /** points are sized in world units: convert to pixels for the current ortho camera */
+  update(camera: THREE.OrthographicCamera, heightPx: number) {
+    const sc = heightPx / ((camera.top - camera.bottom) / camera.zoom);
+    this.add.mat.uniforms.uScale.value = sc; this.smoke.mat.uniforms.uScale.value = sc;
+    this.add.draw(); this.smoke.draw();
+  }
+  get busy() { return this.shots.length > 0; }
+  clear() {
+    for (const s of this.shots) this.scene.remove(s.mesh); this.shots.length = 0; this.burns.length = 0;
+    for (const r of this.rocks) this.scene.remove(r.m); this.rocks.length = 0;
+    for (const d of this.decals) this.scene.remove(d.m); this.decals.length = 0;
+    this.add.clear(); this.smoke.clear(); this.fireLight.intensity = 0;
+  }
+}

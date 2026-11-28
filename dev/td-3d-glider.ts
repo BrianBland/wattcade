@@ -9,7 +9,7 @@
 // tear away and flutter down on its own), bounces, and lies broken with its wings draped on the ground.
 import * as THREE from 'three';
 import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, broodMaterials, limbGeo, orient, podGeo, scytheLegGeo, spikeGeo, triCount } from './td-3d-kit';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, broodMaterials, gibStyle, limbGeo, orient, podGeo, scytheLegGeo, spikeGeo, triCount } from './td-3d-kit';
 
 const M = broodMaterials({ dark: 0x0a1230, light: 0x2c56a8, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 61);
 // wing membrane: deep blue skin with dark radiating veins (u runs along the trailing edge, v from the root outward)
@@ -54,6 +54,9 @@ export class Glider implements Alien {
   private tense = 0; private sink = 0; private sinkV = 0; private flash = 0;
   private lastPos = new THREE.Vector3(); private lastYaw = 0; private bank = 0; private seeded = false;
   private all: THREE.Object3D[] = [];
+  /** the tail cut free by a heavy hit, falling on its own */
+  private tailOff = false; private tailP = new THREE.Vector3(); private tailV = new THREE.Vector3(); private tailQ = new THREE.Quaternion(); private tailW = new THREE.Vector3();
+  private spasms = new Spasms(); private spasmR = rng(1); private jolt = 0;
 
   constructor(private env: AlienEnv, private sAt: number) {
     const add = <T extends THREE.Object3D>(o: T, parent: THREE.Object3D): T => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); parent.add(o); return o; };
@@ -131,28 +134,43 @@ export class Glider implements Alien {
   }
   private flinch = 0;
 
-  gib(from: THREE.Vector3, kind: Weapon = 'kinetic') {
+  gib(from: THREE.Vector3, kind: Weapon = 'kinetic', level = 1) {
     if (this.dead) return;
-    const R = rng(311 + 41 * this.kills++), dir = this.centre.clone().sub(from).normalize();
+    const R = rng(311 + 41 * this.kills++), dir = this.centre.clone().sub(from).normalize(), style = gibStyle(kind);
     this.dead = true; this.deadT = 0; this.landed = false; this.flutter = 0; this.gibCentre.copy(this.pos);
     // the body becomes a falling rigid body, starting from its current flight state
-    this.vel.copy(this.flightVel).addScaledVector(dir, kind === 'lightning' ? 0.3 : 1.0); this.vel.y += kind === 'lightning' ? 0 : 0.6;
+    const shove = kind === 'lightning' ? 0.3 : kind === 'laser' ? 0.4 : 1.0;
+    this.vel.copy(this.flightVel).addScaledVector(dir, shove); this.vel.y += kind === 'lightning' ? 0 : 0.6 * shove;
     this.spin.set((R() - 0.5) * 10, (R() - 0.5) * 6, (R() - 0.5) * 14);
-    if (kind === 'lightning') { this.tense = 1.3; this.spin.set(0, (R() < 0.5 ? -1 : 1) * 7, (R() - 0.5) * 3); } // rigid, spirals down
+    if (kind === 'lightning') { // rigid, spirals down, and keeps jerking after it lands
+      this.tense = 1 + 0.15 * level; this.spin.set(0, (R() < 0.5 ? -1 : 1) * 7, (R() - 0.5) * 3);
+      this.spasmR = rng(911 + this.kills * 23); this.spasms.start(level, this.spasmR);
+    }
     this.onBack = R() < 0.4;
-    // a kinetic kill usually tears a wing away; lightning cooks it rigid instead
-    if (R() < (kind === 'lightning' ? 0.15 : 0.6)) {
-      const w = this.wings[R() < 0.5 ? 0 : 1]; w.torn = true; w.rest = false;
-      w.pos.copy(this.pos); w.q.copy(this.q); w.vel.copy(this.vel).addScaledVector(V(w.side, 0.4, 0).applyQuaternion(this.q), 0.6);
+    // electrocuted: it falls whole. Rounds usually tear one wing away. A heavy hit cuts off both wings and the tail
+    const tear = style === 'intact' ? [] : style === 'dramatic' ? this.wings : R() < 0.6 ? [this.wings[R() < 0.5 ? 0 : 1]] : [];
+    const fling = style === 'dramatic' ? (kind === 'laser' ? 0.9 : 1.4) : 1;
+    for (const w of tear) {
+      w.torn = true; w.rest = false;
+      w.pos.copy(this.pos); w.q.copy(this.q); w.vel.copy(this.vel).addScaledVector(V(w.side, 0.4, 0).applyQuaternion(this.q), 0.6 * fling);
       w.spin.set((R() - 0.5) * 4, (R() - 0.5) * 3, w.side * (6 + R() * 6));
       this.ichor.spray(this.centre, V(w.side, 0, 0).applyQuaternion(this.q), 10, 0.9, 5);
     }
-    this.flash = 1.2; this.ichor.spray(this.centre, dir, 14, 1.1, 9);
+    if (style === 'dramatic') {
+      const t0 = this.tail[0]; this.env.scene.attach(t0); this.tailOff = true;
+      t0.getWorldPosition(this.tailP); t0.getWorldQuaternion(this.tailQ);
+      this.tailV.copy(this.vel).addScaledVector(V(0, 0.3, 1).applyQuaternion(this.q), 0.5 * fling);
+      this.tailW.set((R() - 0.5) * 12, (R() - 0.5) * 6, (R() - 0.5) * 8);
+      this.ichor.spray(this.tailP, V(0, 0, 1).applyQuaternion(this.q), 10, 0.9, 17);
+    }
+    this.flash = 1.2; this.ichor.spray(this.centre, dir, style === 'intact' ? 5 : style === 'dramatic' ? 22 : 14, 1.1, 9);
   }
   rebuild() {
     this.dead = false; this.landed = false; this.tense = 0; this.sink = this.sinkV = 0; this.kp.set(0, 0, 0); this.kv.set(0, 0, 0);
     this.roll = this.rollV = this.pitch = this.pitchV = 0; this.seeded = false;
     for (const w of this.wings) w.torn = false;
+    if (this.tailOff) { const t0 = this.tail[0]; this.body.add(t0); t0.position.set(0, 0, 0.125); t0.quaternion.identity(); this.tailOff = false; }
+    this.spasms.stop(); this.jolt = 0;
     this.ichor.clear();
   }
 
@@ -168,12 +186,19 @@ export class Glider implements Alien {
       if (this.tense > 0.15) this.sinkV -= 2.6 * dt; else this.sinkV += (-this.sink * 9 - this.sinkV * 4) * dt;
       this.sink = Math.max(-0.55, this.sink + this.sinkV * dt); if (this.sink <= -0.55) this.sinkV = 0;
     }
-    this.tense = Math.max(0, this.tense - dt * (this.dead ? 0.9 : 2.2));
+    this.tense = Math.max(0, this.tense - dt * (this.dead ? 0.9 : 2.2)); this.jolt = Math.max(0, this.jolt - dt * 5);
     if (this.dead) {
       this.deadT += dt; if (!this.landed) this.gibCentre.copy(this.pos);
       this.fall(dt, this.pos, this.vel, this.q, this.spin, 0.04, 1.2, (hard) => {
         if (!this.landed) { this.landed = true; this.gibCentre.copy(this.pos); this.ichor.spray(this.pos, V(0, 0, 0), hard ? 16 : 8, 0.7, 13); this.ichor.pool(this.pos, 0.28); }
       }, this.onBack);
+      if (this.tailOff) this.fall(dt, this.tailP, this.tailV, this.tailQ, this.tailW, 0.015, 1.5, () => undefined, false);
+      const j = this.spasms.step(dt), R = this.spasmR;
+      if (j) { // a jolt: the wings snap rigid again; in the air it lurches, on the ground it bucks
+        this.tense = Math.max(this.tense, 0.4 + j * 0.6); this.flash = Math.max(this.flash, 0.3 * j); this.jolt = j;
+        this.spin.x += (R() - 0.5) * 6 * j; this.spin.z += (R() - 0.5) * 8 * j;
+        if (this.landed) this.vel.y += 0.35 * j;
+      }
       for (const w of this.wings) if (w.torn && !w.rest) this.fall(dt, w.pos, w.vel, w.q, w.spin, 0.012, 5, () => undefined, false, true);
       if (!this.landed && this.deadT % 0.08 < dt) this.ichor.spray(this.pos, V(0, -1, 0), 1, 0.3, Math.floor(this.deadT * 100)); // drips on the way down
     }
@@ -289,8 +314,8 @@ export class Glider implements Alien {
       // limp in the air (a dead flutter), splayed flat once down
       const flap = this.landed ? 0 : Math.sin(this.deadT * 13) * 0.25;
       const upY = V(0, 1, 0).applyQuaternion(this.q).y;
-      const L: WingPose = te > 0.05 ? { elev: 0.05, fold: 0, spread: 1, lag: 0, billow: 0 } : this.landed ? { elev: -0.25 * Math.sign(upY || 1), fold: 0.12, spread: 0.85, lag: 0, billow: -0.01 } : { elev: 0.3 + flap, fold: 0.35 + flap * 0.4, spread: 0.6, lag: 0.05, billow: 0.03 };
-      this.pose(t, L, 'dead', 0);
+      const L: WingPose = te > 0.05 ? { elev: 0.05 + this.jolt * 0.5 * Math.sin(t * 47), fold: 0, spread: 1, lag: 0, billow: 0 } : this.landed ? { elev: -0.25 * Math.sign(upY || 1), fold: 0.12, spread: 0.85, lag: 0, billow: -0.01 } : { elev: 0.3 + flap, fold: 0.35 + flap * 0.4, spread: 0.6, lag: 0.05, billow: 0.03 };
+      this.pose(t, L, 'dead', te);
     }
     this.ichor.draw();
   }
@@ -302,6 +327,7 @@ export class Glider implements Alien {
     this.segs[0].g.rotation.set(live ? Math.sin(t * 2.1) * 0.08 : 0, live ? Math.sin(t * 0.9) * 0.15 : 0, 0);
     this.segs[3].g.rotation.x = -W.elev * 0.12;
     this.tail.forEach((g, i) => {
+      if (i === 0 && this.tailOff) { g.position.copy(this.tailP); g.quaternion.copy(this.tailQ); return; }
       const amp = mode === 'dead' ? (this.landed ? 0 : 0.2) : live ? 0.22 : 0.05, ph = t * (mode === 'dead' ? 9 : 4.2) - i * 0.9;
       g.rotation.set((te ? -0.25 : 0.08 + Math.sin(ph * 0.7) * amp * 0.6) + (mode === 'dead' && this.landed ? 0.05 : 0), Math.sin(ph) * amp, 0);
     });
@@ -319,5 +345,5 @@ export class Glider implements Alien {
     this.glow.position.copy(this.pos).add(V(0, -0.08, 0)); this.glow.intensity = (this.dead ? 0.2 * (1 - smooth(0, 2, this.deadT)) : 0.4) + this.flash * 0.6 + te * 0.6;
   }
   triangles() { return triCount(this.all); }
-  setVisible(v: boolean) { for (const o of this.all) o.visible = v; this.glow.visible = v; this.ichor.visible = v; }
+  setVisible(v: boolean) { for (const o of this.all) o.visible = v; this.tail[0].visible = v; this.glow.visible = v; this.ichor.visible = v; }
 }

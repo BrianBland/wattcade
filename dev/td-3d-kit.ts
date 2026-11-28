@@ -5,7 +5,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-util';
 
 /** what hit it. kinetic rounds shove and twist; lightning locks every muscle; fire ignites; blast (mortar) concusses */
-export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast';
+/** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,
+ *  fireball = a lobbed fireball's impact, laser = heavy prism beam */
+export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast' | 'fireball' | 'laser';
+/** how a kill takes the body apart: intact (cooked or electrocuted whole), chip (a piece or two shot off), dramatic (torn apart) */
+export function gibStyle(kind: Weapon): 'intact' | 'chip' | 'dramatic' {
+  return kind === 'lightning' || kind === 'fire' ? 'intact' : kind === 'kinetic' ? 'chip' : 'dramatic';
+}
 export interface AlienEnv {
   scene: THREE.Scene;
   ground(x: number, z: number): number;
@@ -21,7 +27,8 @@ export interface Alien {
   readonly isGibbed: boolean; readonly flying: boolean;
   readonly partCount: number;
   hit(from: THREE.Vector3, power: number, kind: Weapon): void;
-  gib(from: THREE.Vector3, kind: Weapon): void;
+  /** `level` is the weapon tier (1-3): a higher-tier tesla kill leaves more and harder death spasms */
+  gib(from: THREE.Vector3, kind: Weapon, level?: number): void;
   rebuild(): void;
   step(dt: number): void;
   update(t: number, mode: string): void;
@@ -218,3 +225,20 @@ export function triCount(objs: Iterable<THREE.Object3D>): number {
   return Math.round(n);
 }
 void clamp;
+
+/** post-mortem spasms after an electrical kill: a seeded schedule of jolts, more and harder at higher tiers */
+export class Spasms {
+  private left = 0; private wait = 0; private lvl = 1; private R: () => number = () => 0.5;
+  start(level: number, R: () => number) { this.lvl = Math.max(1, Math.min(3, level)); this.left = 1 + this.lvl * 2; this.wait = 0.55 + R() * 0.2; this.R = R; }
+  stop() { this.left = 0; }
+  /** returns a jolt strength (0 when none fires this step) */
+  step(dt: number): number {
+    if (this.left <= 0) return 0;
+    this.wait -= dt; if (this.wait > 0) return 0;
+    this.left--; const R = this.R;
+    // early jolts come fast and hard, later ones are sparse and weaker
+    const fade = this.left / (1 + this.lvl * 2);
+    this.wait = 0.18 + R() * 0.35 + (1 - fade) * 0.5;
+    return (0.45 + 0.25 * this.lvl) * (0.6 + 0.4 * fade) * (0.8 + R() * 0.4);
+  }
+}

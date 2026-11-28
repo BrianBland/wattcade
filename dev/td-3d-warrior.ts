@@ -8,7 +8,7 @@
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
 import * as THREE from 'three';
 import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
-import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon } from './td-3d-kit';
+import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './td-3d-kit';
 export type { Weapon } from './td-3d-kit';
 
 export type WarriorEnv = AlienEnv;
@@ -85,6 +85,7 @@ export class Warrior implements Alien {
   /** lightning tetany: 1 = fully locked, decays; `stall` is gait time lost while locked */
   private tense = 0; private stall = 0;
   /** mortar concussion (staggers, legs splay), burning (seams flare orange) and how charred the shell is */
+  private spasms = new Spasms(); private jolt = 0; private spasmR = rng(1);
   private daze = 0; private burn = 0; private char = 0; private deathKind: Weapon = 'kinetic';
   private drops: THREE.InstancedMesh; private dropState: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean; live: boolean }> = [];
   private splat: THREE.Mesh;
@@ -206,7 +207,9 @@ export class Warrior implements Alien {
       this.springs.forEach((sp) => { sp.v.addScaledVector(dir, 0.35 * power); sp.pv += -2 * power; });
       return;
     }
-    if (kind === 'blast') { // concussion: the whole body is thrown up and away, then it staggers
+    if (kind === 'fireball') this.burn = Math.max(this.burn, 2.4 * power);
+    if (kind === 'laser') this.burn = Math.max(this.burn, 0.8 * power);
+    if (kind === 'blast' || kind === 'fireball') { // concussion: the whole body is thrown up and away, then it staggers
       this.daze = Math.min(1.2, this.daze + power);
       this.springs.forEach((sp, i) => { sp.v.addScaledVector(dir, 1.6 * power).y += (1.3 - i * 0.04) * power; sp.yv += (R() - 0.5) * 6 * power; sp.pv += (R() - 0.5) * 8 * power; });
       this.flash = 1; this.spray(this.centre, dir, 14, 1.4);
@@ -219,28 +222,36 @@ export class Warrior implements Alien {
     this.flash = 1;
     this.spray(this.segs[k].position, dir, 10, 1.3);
   }
-  /** death: a few pieces break off (usually one or two small ones) and the rest collapses where it stands */
-  gib(from: THREE.Vector3, kind: Weapon = 'kinetic') {
+  /** death by weapon: lightning and fire leave it whole, rounds chip a piece or two off, heavy hits tear it apart */
+  gib(from: THREE.Vector3, kind: Weapon = 'kinetic', level = 1) {
     if (this.gibbed) return;
     this.gibbed = true; this.gibT = 0; this.deathS = this.s; this.gibCentre.copy(this.centre);
     const R = rng(91 + 37 * this.kills++), c = this.centre.clone(), dir = c.clone().sub(from).setY(0).normalize();
+    const style = gibStyle(kind), heavy = kind === 'blast' || kind === 'fireball';
     this.deathSide = R() < 0.5 ? -1 : 1;
     this.deathKind = kind;
-    this.deathDelay = kind === 'lightning' ? 0.38 : kind === 'blast' ? 0.25 : kind === 'fire' ? 0.15 : 0.06;
-    if (kind === 'lightning') this.tense = 1.25;
-    if (kind === 'fire') this.burn = Math.max(this.burn, 3.5);
-    if (kind === 'blast') this.springs.forEach((sp, i) => { sp.v.addScaledVector(dir, 1.8).y += 1.6 - i * 0.04; sp.yv += (R() - 0.5) * 8; });
-    // fire cooks it whole; a shell blast tears more off; otherwise usually one or two small pieces
-    const roll = R(), n = kind === 'fire' ? (roll < 0.8 ? 0 : 1) : kind === 'blast' ? 2 + Math.floor(roll * 3) : roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
-    const fling = kind === 'blast' ? 2 : 1;
-    // breakable chains, small pieces weighted up: scythe tips, mandible blades, palps, a whole leg, the stinger
+    this.deathDelay = kind === 'lightning' ? 0.38 : heavy ? 0.22 : kind === 'fire' ? 0.15 : 0.06;
+    if (kind === 'lightning') { this.tense = 1 + 0.15 * level; this.spasmR = rng(311 + this.kills * 19); this.spasms.start(level, this.spasmR); }
+    if (kind === 'fire' || kind === 'fireball') this.burn = Math.max(this.burn, 3.5);
+    if (kind === 'laser') this.burn = Math.max(this.burn, 1.2);
+    if (heavy) this.springs.forEach((sp, i) => { sp.v.addScaledVector(dir, 1.8).y += 1.6 - i * 0.04; sp.yv += (R() - 0.5) * 8; });
+    const roll = R(), n = style === 'intact' ? 0 : style === 'dramatic' ? 4 + Math.floor(roll * 3) : roll < 0.1 ? 0 : roll < 0.55 ? 1 : roll < 0.87 ? 2 : 3;
+    // shells and fireballs hurl the pieces; the beam slices them clean off without the blast behind them
+    const fling = heavy ? 2.2 : 1;
+    // breakable chains. Rounds take small pieces (scythe tips, mandible blades, palps, now and then a leg or the stinger);
+    // heavy hits favour whole legs, the head with its mouthparts, and the abdomen split off at a random segment
+    const big = style === 'dramatic', segN = this.segs.length;
     const chains: Array<[THREE.Object3D[], number]> = [
-      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.scythe], 3]),
-      ...this.mandibles.map((m): [THREE.Object3D[], number] => [[m.blade], 3]),
-      ...this.palps.map((p): [THREE.Object3D[], number] => [p.segs, 2]),
-      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.femur, L.scythe], kind === 'blast' ? 3 : 1]),
-      [[this.segs[this.segs.length - 1]], 1],
+      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.scythe], big ? 1 : 3]),
+      ...this.mandibles.map((m): [THREE.Object3D[], number] => [[m.blade], big ? 0.5 : 3]),
+      ...this.palps.map((p): [THREE.Object3D[], number] => [p.segs, big ? 0.5 : 2]),
+      ...this.legs.map((L): [THREE.Object3D[], number] => [[L.femur, L.scythe], big ? 3 : 1]),
+      [[this.segs[segN - 1]], 1],
     ];
+    if (big) {
+      chains.push([[this.segs[0], ...this.mandibles.flatMap((m) => [m.base, m.blade]), ...this.palps.flatMap((p) => p.segs)], 2.5]);
+      for (let j = 6; j <= 9; j++) chains.push([this.segs.slice(j), 1]);
+    }
     for (let i = 0; i < n; i++) {
       const free = chains.filter(([ch]) => !ch.some((o) => this.detached.has(o)));
       const tot = free.reduce((a, [, w]) => a + w, 0); let x = R() * tot;
@@ -249,18 +260,19 @@ export class Warrior implements Alien {
       for (const o of ch) { this.detached.add(o); if (o !== ch[0]) ch[0].attach(o); }
       lead.r = Math.max(lead.r, ...ch.map((o) => this.parts.find((p) => p.obj === o)!.r));
       const out = lead.obj.position.clone().sub(c).setY(0); if (out.lengthSq() < 1e-6) out.set(R() - 0.5, 0, R() - 0.5); out.normalize();
-      lead.vel.copy(out).multiplyScalar((0.25 + R() * 0.35) * fling).addScaledVector(dir, (0.2 + R() * 0.3) * fling); lead.vel.y = (0.55 + R() * 0.6) * Math.sqrt(fling);
-      lead.ang.set((R() - 0.5) * 9, (R() - 0.5) * 9, (R() - 0.5) * 9); lead.rest = false;
+      const mass = ch.length > 3 ? 0.6 : 1; // a whole abdomen or head flies slower and spins less
+      lead.vel.copy(out).multiplyScalar((0.25 + R() * 0.35) * fling * mass).addScaledVector(dir, (0.2 + R() * 0.3) * fling * mass); lead.vel.y = (0.55 + R() * 0.6) * Math.sqrt(fling) * mass;
+      lead.ang.set((R() - 0.5) * 9 * mass, (R() - 0.5) * 9 * mass, (R() - 0.5) * 9 * mass); lead.rest = false;
       this.airborne.push(lead);
-      this.spray(lead.obj.position, out, 7, 0.7);
+      this.spray(lead.obj.position, out, big ? 10 : 7, big ? 1 : 0.7);
     }
     this.flash = kind === 'lightning' ? 0.8 : 1.2;
-    this.spray(c, dir, kind === 'lightning' || kind === 'fire' ? 5 : kind === 'blast' ? 30 : 16, kind === 'blast' ? 1.5 : 0.9);
+    this.spray(c, dir, style === 'intact' ? 5 : big ? 34 : 16, heavy ? 1.5 : 0.9);
     this.splat.visible = true; this.splat.position.set(c.x + dir.x * 0.05, this.env.ground(c.x, c.z) + 0.004, c.z + dir.z * 0.05); this.splat.scale.setScalar(0.01);
   }
   rebuild() {
     for (const o of this.detached) if (o.parent !== this.env.scene) this.env.scene.attach(o);
-    this.detached.clear(); this.airborne.length = 0; this.tense = 0; this.daze = 0; this.burn = 0; this.char = 0; this.deathKind = 'kinetic';
+    this.detached.clear(); this.airborne.length = 0; this.tense = 0; this.daze = 0; this.burn = 0; this.char = 0; this.deathKind = 'kinetic'; this.spasms.stop();
     this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0;
     for (const sp of this.springs) { sp.p.set(0, 0, 0); sp.v.set(0, 0, 0); sp.yaw = sp.yv = sp.pitch = sp.pv = 0; }
   }
@@ -283,10 +295,16 @@ export class Warrior implements Alien {
     }
     this.flash = Math.max(0, this.flash - dt * 4);
     this.daze = Math.max(0, this.daze - dt * 1.4); this.burn = Math.max(0, this.burn - dt);
-    if (this.gibbed && this.deathKind === 'fire') this.char = Math.min(1, this.char + dt * 0.7); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
+    if (this.gibbed && (this.deathKind === 'fire' || this.deathKind === 'fireball')) this.char = Math.min(1, this.char + dt * 0.7); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
     if (this.tense > 0) { if (!this.gibbed) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.gibbed ? 1.6 : 2.3)); }
     if (this.gibbed) {
       this.gibT += dt;
+      const j = this.spasms.step(dt), R = this.spasmR;
+      if (j) { // a jolt: everything clenches again, the body bucks and the legs kick
+        this.tense = Math.max(this.tense, 0.35 + j * 0.6); this.flash = Math.max(this.flash, 0.25 * j); this.jolt = j;
+        this.springs.forEach((sp, i) => { sp.v.y += j * (0.5 + R() * 0.4); sp.v.x += (R() - 0.5) * j * 0.6; sp.v.z += (R() - 0.5) * j * 0.6; sp.yv += (R() - 0.5) * 10 * j; sp.pv += (R() - 0.5) * 10 * j * (i > 4 ? 1.6 : 1); });
+      }
+      this.jolt = Math.max(0, this.jolt - dt * 5);
       for (const p of this.airborne) {
         if (p.rest) continue;
         p.vel.y -= 6.5 * dt; p.obj.position.addScaledVector(p.vel, dt);
@@ -385,7 +403,7 @@ export class Warrior implements Alien {
       const li = L.pair * 2 + (L.side > 0 ? 1 : 0);
       F.addScaledVector(out, te * 0.035 + dz * 0.06 + k * (1 - curl) * (0.12 + 0.05 * Math.sin(li * 2.3 + this.kills)));
       if (curl) F.lerp(hip.clone().addScaledVector(out, 0.1).setY(this.env.ground(hip.x, hip.z) + 0.12), curl * 0.85); // burnt: legs curl in
-      if (dead && !curl) { F.y = this.env.ground(F.x, F.z); F.y += Math.max(0, Math.sin(this.gibT * (5 + li) + li)) ** 12 * 0.05 * Math.exp(-this.gibT * 0.7) * smooth(0, 1, kc); }
+      if (dead && !curl) { F.y = this.env.ground(F.x, F.z); F.y += Math.max(0, Math.sin(this.gibT * (5 + li) + li)) ** 12 * 0.05 * Math.exp(-this.gibT * 0.7) * smooth(0, 1, kc) + this.jolt * (0.03 + 0.03 * Math.sin(li * 3.1 + this.kills)) ** 1; }
       F.y += jit(li + 20, 89) * 0.004 * te;
       const toFoot = F.clone().sub(hip).setY(0).normalize();
       const C = hip.clone().addScaledVector(toFoot, LEG.coxa * 0.85).addScaledVector(up, -LEG.coxa * 0.45);
@@ -404,13 +422,13 @@ export class Warrior implements Alien {
     const snap = idle ? Math.max(0, Math.sin(t * 2.6)) ** 8 * act : 0;
     let open = 0.35 + (idle ? 0.25 * Math.sin(t * 1.3) * act : 0.1) - snap * 0.55;
     open += (0.95 + jit(3, 79) * 0.05 - open) * te; open += (0.22 - open) * k;
-    for (const m of this.mandibles) {
+    if (!det.has(head)) for (const m of this.mandibles) {
       const a = toW(m.side * 0.04, -0.025, -0.08), dirB = H(m.side * Math.sin(open), -0.15, -Math.cos(open));
       orient(m.base, a, dirB, H(m.side, 0, 0)); const b = a.clone().addScaledVector(dirB.normalize(), 0.05);
       const dirBl = H(m.side * Math.sin(open - 0.7), -0.1, -Math.cos(open - 0.7));
       if (!det.has(m.blade)) orient(m.blade, b, dirBl, H(-m.side, 0, 0));
     }
-    for (const p of this.palps) {
+    if (!det.has(head)) for (const p of this.palps) {
       if (det.has(p.segs[0])) continue;
       let a = toW(p.side * 0.055, -0.04, -0.06); const tap = idle ? Math.max(0, Math.sin(t * 3.7 + p.side)) ** 4 * 0.5 * act : 0;
       const stiff = te * 0.5, droop = k * 0.5;

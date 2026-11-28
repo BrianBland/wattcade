@@ -9,7 +9,7 @@
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
 import * as THREE from 'three';
 import { V, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, bladeGeo, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './td-3d-kit';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './td-3d-kit';
 
 const M = broodMaterials({ dark: 0x1a0a28, light: 0x5c2c80, vein: 0x08030e, glow: [200, 90, 255], membrane: 0x2a1238, memGlow: 0x8a34d0, blade: 0x220e30, bladeGlow: 0x1c0830, eye: 0xe0a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 141);
 const P = broodMaterials({ dark: 0x0a1430, light: 0x2a58aa, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 171);
@@ -56,6 +56,9 @@ export class Broodmother implements Alien {
   private dead = false; private deadT = 0; private burstAt = 0; private burst = false; private kills = 0; private deathKind: Weapon = 'kinetic'; private deathS = 0; private side = 1;
   private tense = 0; private stall = 0; private daze = 0; private burn = 0; private char = 0; private flash = 0; private birthT = 0; private births = 0;
   private s = 0; private all: THREE.Object3D[] = [];
+  /** legs (femur + claw) and fan blades torn off by a heavy hit */
+  private legOff = new Set<LegRig>(); private fanOff = new Set<THREE.Group>();
+  private spasms = new Spasms(); private spasmR = rng(1); private jolt = 0;
 
   constructor(private env: AlienEnv, private s0: number) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
@@ -135,38 +138,53 @@ export class Broodmother implements Alien {
     const R = rng(Math.floor(this.s * 1000) + this.kills * 17), dir = this.centre.clone().sub(from).setY(0).normalize();
     if (kind === 'lightning') { this.tense = Math.min(1.25, this.tense + power); this.flash = 0.5; this.sacJ.v += 3; return; }
     if (kind === 'fire') { this.burn = Math.max(this.burn, 2.6 * power); this.flash = 0.5; this.sacJ.v += 2; return; }
-    const heavy = kind === 'blast' ? 1.4 : 0.5; // she's heavy: rounds barely shove her, a shell staggers her
-    if (kind === 'blast') this.daze = Math.min(1, this.daze + power);
-    this.springs.forEach((sp, i) => { const w = (kind === 'blast' ? 1 : Math.exp(-(((i - 1 - R() * 4) / 1.5) ** 2))) * power * heavy; sp.v.addScaledVector(dir, 0.8 * w).y += 0.4 * w; });
+    const shell = kind === 'blast' || kind === 'fireball', heavy = shell ? 1.4 : kind === 'laser' ? 0.8 : 0.5; // she's heavy: rounds barely shove her, a shell staggers her
+    if (kind === 'fireball') this.burn = Math.max(this.burn, 2 * power);
+    if (shell) this.daze = Math.min(1, this.daze + power);
+    this.springs.forEach((sp, i) => { const w = (shell ? 1 : Math.exp(-(((i - 1 - R() * 4) / 1.5) ** 2))) * power * heavy; sp.v.addScaledVector(dir, 0.8 * w).y += 0.4 * w; });
     this.sacJ.v += 5 * power * heavy; this.flash = 1;
     this.ichor.spray(this.segs[CHEST].position.clone().add(V(0, 0.1, 0)), dir, 10, 1.1, 51);
   }
-  gib(from: THREE.Vector3, kind: Weapon = 'kinetic') {
+  gib(from: THREE.Vector3, kind: Weapon = 'kinetic', level = 1) {
     if (this.dead) return;
     const R = rng(613 + 29 * this.kills++);
     this.dead = true; this.deadT = 0; this.deathKind = kind; this.deathS = this.s; this.side = R() < 0.5 ? -1 : 1; this.burst = false;
-    this.burstAt = kind === 'blast' ? 0.08 : kind === 'lightning' ? 0.75 : 0.5; this.gibCentre.copy(this.centre);
-    if (kind === 'lightning') this.tense = 1.25;
-    if (kind === 'fire') this.burn = Math.max(this.burn, 4);
+    this.burstAt = kind === 'blast' || kind === 'fireball' ? 0.08 : kind === 'laser' ? 0.15 : kind === 'lightning' ? 0.75 : 0.5; this.gibCentre.copy(this.centre);
+    if (kind === 'lightning') { this.tense = 1 + 0.15 * level; this.spasmR = rng(977 + this.kills * 31); this.spasms.start(level, this.spasmR); }
+    if (kind === 'fire' || kind === 'fireball') this.burn = Math.max(this.burn, 4);
     this.flash = 1.2;
-    void from;
+    this.fromDir.copy(this.centre).sub(from).setY(0).normalize();
   }
-  /** the chest bursts: petals swing open (or tear off in a blast), the sac splits, eggs and goo spill, the brood pops out */
+  private fromDir = new THREE.Vector3();
+  /** the chest bursts and the brood pops out whatever killed her. Lightning and fire only split the sac and swing
+   *  the petals open; rounds crack the ribs out and throw a few eggs; heavy hits tear her apart: petals, ribs, eggs,
+   *  two legs and some fan blades fly */
   private doBurst() {
     this.burst = true;
-    const R = rng(733 + this.kills * 7), chest = this.segs[CHEST], c = chest.position.clone(), blast = this.deathKind === 'blast';
+    const R = rng(733 + this.kills * 7), chest = this.segs[CHEST], c = chest.position.clone(), style = gibStyle(this.deathKind);
+    const big = style === 'dramatic', laser = this.deathKind === 'laser', fling = big ? (laser ? 1 : 1.8) : 1, dir = this.fromDir;
+    const fly = (obj: THREE.Object3D, vel: THREE.Vector3, spin: number, r: number) => { this.env.scene.attach(obj); this.fliers.push({ obj, vel, ang: V((R() - 0.5) * spin, (R() - 0.5) * spin, (R() - 0.5) * spin), r }); };
     this.sac.visible = false; this.sacTorn.visible = true; this.shreds.visible = true; this.goo.visible = true;
-    // the middle ribs crack and spring away
-    this.ribs.forEach((r, i) => { if (i === 0 || i === 4) return; this.env.scene.attach(r.m); this.fliers.push({ obj: r.m, vel: V((R() - 0.5) * 0.8, 0.9 + R() * 0.8, (R() - 0.5) * 0.8), ang: V((R() - 0.5) * 9, (R() - 0.5) * 9, (R() - 0.5) * 9), r: 0.06 }); });
+    // the middle ribs crack and spring away (all of them in a heavy hit)
+    if (style !== 'intact') this.ribs.forEach((r, i) => { if (!big && (i === 0 || i === 4)) return; fly(r.m, V((R() - 0.5) * 0.8 * fling, 0.9 + R() * 0.8 * fling, (R() - 0.5) * 0.8 * fling).addScaledVector(dir, 0.4 * fling), 9, 0.06); });
     for (const p of this.petals) {
-      if (blast && R() < 0.6) { // torn off and flung
-        const w = new THREE.Vector3(); p.g.getWorldPosition(w); this.env.scene.attach(p.g);
-        this.fliers.push({ obj: p.g, vel: V(p.side, 0, 0).applyQuaternion(chest.quaternion).multiplyScalar(0.6 + R() * 0.6).add(V(0, 1.2 + R() * 0.8, 0)), ang: V((R() - 0.5) * 10, (R() - 0.5) * 10, (R() - 0.5) * 10), r: 0.05 });
-      } else p.open = 2.3 + R() * 0.45;
+      if (big && R() < (laser ? 0.6 : 1)) fly(p.g, V(p.side, 0, 0).applyQuaternion(chest.quaternion).multiplyScalar((0.6 + R() * 0.6) * fling).add(V(0, (1.2 + R() * 0.8) * Math.sqrt(fling), 0)), 10, 0.05);
+      else p.open = 2.3 + R() * 0.45;
     }
-    // some eggs are thrown out whole
-    for (const e of this.eggs) if (R() < 0.3) { this.env.scene.attach(e.m); this.fliers.push({ obj: e.m, vel: V((R() - 0.5) * 1.2, 0.8 + R() * 1.1, (R() - 0.5) * 1.2), ang: V(R() * 8, R() * 8, R() * 8), r: 0.035 }); }
-    this.ichor.spray(c.clone().add(V(0, 0.15, 0)), V(0, 1, 0), 60, 1.4, 61); this.ichor.pool(c, 0.75);
+    // eggs thrown out whole
+    if (style !== 'intact') for (const e of this.eggs) if (R() < (big ? 0.65 : 0.3)) fly(e.m, V((R() - 0.5) * 1.2 * fling, 0.8 + R() * 1.1 * Math.sqrt(fling), (R() - 0.5) * 1.2 * fling), 8, 0.035);
+    if (big) {
+      // two legs torn off at the hip (femur and claw together), and a few fan blades
+      const legs = [...this.legs].sort(() => R() - 0.5).slice(0, 2);
+      for (const L of legs) {
+        this.legOff.add(L); L.femur.attach(L.claw);
+        const out = L.femur.position.clone().sub(c).setY(0).normalize();
+        fly(L.femur, out.multiplyScalar((0.5 + R() * 0.4) * fling).addScaledVector(dir, 0.3 * fling).setY((0.7 + R() * 0.5) * Math.sqrt(fling)), 7, 0.08);
+        this.ichor.spray(L.coxa.position, out, 10, 0.9, 71 + L.pair);
+      }
+      for (const g of this.fan) if (R() < 0.45) { this.fanOff.add(g); const w = new THREE.Vector3(); g.getWorldPosition(w); fly(g, w.clone().sub(c).setY(0).normalize().multiplyScalar((0.4 + R() * 0.5) * fling).setY((0.8 + R() * 0.6) * Math.sqrt(fling)), 10, 0.05); }
+    }
+    this.ichor.spray(c.clone().add(V(0, 0.15, 0)), V(0, 1, 0), style === 'intact' ? 30 : big ? 80 : 60, big && !laser ? 1.8 : 1.4, 61); this.ichor.pool(c, big ? 0.95 : 0.75);
     // the brood: three Skitters burst out, staggered, then run for it
     const fwd = this.frameAt(this.deathS - SEGS[CHEST].off).f;
     for (let i = 0; i < 3; i++) {
@@ -185,7 +203,11 @@ export class Broodmother implements Alien {
     this.sacJ.v += 4; this.birthT = 0.4;
   }
   rebuild() {
-    this.dead = false; this.burst = false; this.tense = this.daze = this.burn = this.char = 0;
+    this.dead = false; this.burst = false; this.tense = this.daze = this.burn = this.char = 0; this.spasms.stop(); this.jolt = 0;
+    const loose = new Set<THREE.Object3D>();
+    for (const L of this.legOff) { this.env.scene.attach(L.claw); loose.add(L.femur); } this.legOff.clear();
+    for (const g of this.fanOff) { this.segs[5].add(g); g.position.set(0, 0.03, SEGS[5].L * 0.55); g.quaternion.identity(); loose.add(g); } this.fanOff.clear();
+    this.fliers = this.fliers.filter((f) => !loose.has(f.obj));
     this.sac.visible = true; this.sacTorn.visible = false; this.shreds.visible = false; this.goo.visible = false;
     for (const f of this.fliers) { if (f.obj.parent === this.env.scene) { const p = this.petals.find((q) => q.g === f.obj); if (p) this.segs[CHEST].attach(p.g); else this.segs[CHEST].attach(f.obj); } }
     this.fliers.length = 0;
@@ -203,8 +225,14 @@ export class Broodmother implements Alien {
     this.sacJ.v += (-120 * this.sacJ.p - 6 * this.sacJ.v) * dt; this.sacJ.p += this.sacJ.v * dt;
     this.flash = Math.max(0, this.flash - dt * 3); this.daze = Math.max(0, this.daze - dt * 1.2); this.burn = Math.max(0, this.burn - dt); this.birthT = Math.max(0, this.birthT - dt);
     if (this.tense > 0) { if (!this.dead) this.stall += dt * Math.min(1, this.tense * 1.6); this.tense = Math.max(0, this.tense - dt * (this.dead ? 1.5 : 2.2)); }
-    if (this.dead && this.deathKind === 'fire') this.char = Math.min(1, this.char + dt * 0.6); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
+    if (this.dead && (this.deathKind === 'fire' || this.deathKind === 'fireball')) this.char = Math.min(1, this.char + dt * 0.6); else if (this.burn > 0) this.char = Math.min(0.35, this.char + dt * 0.08);
     if (this.dead) { this.deadT += dt; if (!this.burst && this.deadT >= this.burstAt) this.doBurst(); }
+    const j = this.dead ? this.spasms.step(dt) : 0, JR = this.spasmR;
+    if (j) { // a jolt: she clenches again, the body bucks, the sac quivers and the legs kick out
+      this.tense = Math.max(this.tense, 0.35 + j * 0.6); this.flash = Math.max(this.flash, 0.3 * j); this.jolt = j; this.sacJ.v += 4 * j;
+      this.springs.forEach((sp) => { sp.v.y += j * (0.35 + JR() * 0.3); sp.v.x += (JR() - 0.5) * j * 0.4; sp.v.z += (JR() - 0.5) * j * 0.4; });
+    }
+    this.jolt = Math.max(0, this.jolt - dt * 5);
     for (const f of this.fliers) {
       f.vel.y -= 6.5 * dt; f.obj.position.addScaledVector(f.vel, dt);
       f.obj.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f.ang.x * dt, f.ang.y * dt, f.ang.z * dt)));
@@ -266,7 +294,7 @@ export class Broodmother implements Alien {
     // petals: closed (a slight breathing lift), swinging open with a little overshoot once burst
     for (const p of this.petals) { if (p.g.parent !== this.segs[CHEST]) continue; const o = this.burst ? p.open * Math.min(1.08, smooth(0, 0.25, this.deadT - this.burstAt) * 1.08) : (idle ? 0.015 + 0.015 * Math.sin(t * 2.2) : 0) + te * 0.05; p.g.rotation.z = -p.side * o; }
     // fan: spreads and folds with her breathing, flares under lightning, droops dead
-    this.fan.forEach((g, k) => { const a = (k - 3) * (0.28 + (idle ? 0.04 * Math.sin(t * 1.6) : 0) + te * 0.1) * (1 - kc * 0.3); g.rotation.set(-0.2 * kc + te * -0.2, a, 0); });
+    this.fan.forEach((g, k) => { if (this.fanOff.has(g)) return; const a = (k - 3) * (0.28 + (idle ? 0.04 * Math.sin(t * 1.6) : 0) + te * 0.1) * (1 - kc * 0.3); g.rotation.set(-0.2 * kc + te * -0.2, a, 0); });
     // mandible pincers
     const hm = this.segs[0].matrixWorld, hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const open = (idle ? 0.3 + 0.2 * Math.sin(t * 1.4) : 0.3) * act + te * 0.8 + kc * 0.2;
@@ -280,9 +308,10 @@ export class Broodmother implements Alien {
       this.foot(L, s, F);
       const out = F.clone().sub(this.centre).setY(0).normalize();
       F.addScaledVector(out, te * 0.04 + dz * 0.07 + kc * 0.14);
-      if (dead) F.y = this.env.ground(F.x, F.z);
+      if (dead) F.y = this.env.ground(F.x, F.z) + this.jolt * (0.03 + 0.03 * Math.sin(L.pair * 2.1 + L.side + this.kills));
       const toFoot = F.clone().sub(hip).setY(0).normalize(), C = hip.clone().addScaledVector(toFoot, LEG.coxa * 0.85).addScaledVector(up, -LEG.coxa * 0.4);
       orient(L.coxa, hip, C.clone().sub(hip), up);
+      if (this.legOff.has(L)) continue;
       const back = this.frameAt(s - d.off).f.negate();
       ik(C, F, LEG.femur, LEG.claw, up.clone().addScaledVector(out, 0.6), knee);
       orient(L.femur, C, knee.clone().sub(C), back);

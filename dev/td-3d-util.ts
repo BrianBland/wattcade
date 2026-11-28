@@ -1,0 +1,49 @@
+// Shared helpers for the 3D test page: deterministic noise and canvas-painted textures.
+import * as THREE from 'three';
+
+export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export function h2(x: number, y: number, s: number) {
+  let h = (Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(s | 0, 0x9e3779b1)) | 0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+export function vnoise(x: number, y: number, s = 0) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm(x: number, y: number, s = 0, oct = 4) {
+  let a = 0.5, f = 1, sum = 0, n = 0;
+  for (let i = 0; i < oct; i++) { sum += a * vnoise(x * f, y * f, s + i * 17); n += a; a *= 0.5; f *= 2.03; }
+  return sum / n;
+}
+/** cellular noise: distance to the nearest and second-nearest feature point, plus the nearest cell's hash */
+export function worley(x: number, y: number, seed = 0): { f1: number; f2: number; id: number } {
+  const xi = Math.floor(x), yi = Math.floor(y); let f1 = 9, f2 = 9, id = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const cx = xi + i, cy = yi + j, px = cx + h2(cx, cy, seed), py = cy + h2(cx, cy, seed + 1), d = Math.hypot(x - px, y - py);
+    if (d < f1) { f2 = f1; f1 = d; id = h2(cx, cy, seed + 2); } else if (d < f2) f2 = d;
+  }
+  return { f1, f2, id };
+}
+export type RGB = [number, number, number];
+export const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, srgb = true): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d')!; const img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = fn(x, y), i = (y * w + x) * 4;
+    img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}

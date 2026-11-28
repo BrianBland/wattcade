@@ -4,53 +4,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-// ---------- small utils ----------
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-function h2(x: number, y: number, s: number) {
-  let h = (Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(s | 0, 0x9e3779b1)) | 0;
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function vnoise(x: number, y: number, s = 0) {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-function fbm(x: number, y: number, s = 0, oct = 4) {
-  let a = 0.5, f = 1, sum = 0, n = 0;
-  for (let i = 0; i < oct; i++) { sum += a * vnoise(x * f, y * f, s + i * 17); n += a; a *= 0.5; f *= 2.03; }
-  return sum / n;
-}
-/** cellular noise: distance to the nearest and second-nearest feature point, plus the nearest cell's hash */
-function worley(x: number, y: number, seed = 0): { f1: number; f2: number; id: number } {
-  const xi = Math.floor(x), yi = Math.floor(y); let f1 = 9, f2 = 9, id = 0;
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-    const cx = xi + i, cy = yi + j, px = cx + h2(cx, cy, seed), py = cy + h2(cx, cy, seed + 1), d = Math.hypot(x - px, y - py);
-    if (d < f1) { f2 = f1; f1 = d; id = h2(cx, cy, seed + 2); } else if (d < f2) f2 = d;
-  }
-  return { f1, f2, id };
-}
-type RGB = [number, number, number];
-const hex = (h: number): RGB => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
-const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-
-function paint(w: number, h: number, fn: (x: number, y: number) => RGB, srgb = true): THREE.CanvasTexture {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d')!; const img = g.createImageData(w, h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = fn(x, y), i = (y * w + x) * 4;
-    img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
-  return t;
-}
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint } from './td-3d-util';
+import { Warrior } from './td-3d-warrior';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -322,125 +277,6 @@ function updateArcs(t: Tesla, R: () => number) {
   p.needsUpdate = true; t.arcs.geometry.computeBoundingSphere();
 }
 
-// ---------- the Warrior (red brood brute) ----------
-const CHITIN = (() => {
-  const map = paint(256, 256, (x, y) => {
-    const band = Math.abs(((y / 256) * 6) % 1 - 0.5) * 2; // plate rims across the segment
-    const n = fbm(x / 18, y / 18, 21), v = fbm(x / 6, y / 40, 22);
-    const k = 0.55 + n * 0.5 + smooth(0.75, 1, band) * 0.35;
-    const c = mix(hex(0x2a0f10), hex(0x6a2321), smooth(0.35, 0.8, n) * 0.8);
-    const vein = smooth(0.02, 0, Math.abs(v - 0.5)) * 0.8;
-    const o = mix(c, hex(0x1a0808), vein * 0.5);
-    return [o[0] * k, o[1] * k, o[2] * k];
-  });
-  const emi = paint(256, 256, (x, y) => { const v = fbm(x / 6, y / 40, 22), g = smooth(0.012, 0, Math.abs(v - 0.5)) * 255 * smooth(0.4, 0.7, fbm(x / 30, y / 30, 23)); return [g, g * 0.15, g * 0.08]; });
-  return { map, emi };
-})();
-const shell = (tint = 1) => new THREE.MeshPhysicalMaterial({ map: CHITIN.map, emissiveMap: CHITIN.emi, emissive: 0xff2a10, emissiveIntensity: 1.2, color: new THREE.Color(tint, tint, tint), roughness: 0.32, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.35 });
-const SHELL = shell(), LEG = shell(0.9), BLADE = new THREE.MeshPhysicalMaterial({ color: 0x3a1414, roughness: 0.25, metalness: 0.3, clearcoat: 1, emissive: 0x400606 });
-
-/** unit tapered segment along +Y (length 1) */
-const segGeo = (r0: number, r1: number) => {
-  // a leg segment: swollen near the base, pinched toward the joint (lathe profile, length 1 along +Y)
-  const pts = [0, 0.08, 0.3, 0.6, 0.9, 1].map((t) => new THREE.Vector2((r0 + (r1 - r0) * t) * (1 + Math.sin(Math.min(1, t * 1.6) * Math.PI) * 0.35) * (t === 0 || t === 1 ? 0.6 : 1), t));
-  return new THREE.LatheGeometry(pts, 10);
-};
-const JOINT = new THREE.SphereGeometry(0.042, 12, 8);
-/** scythe claw along +Y with the curve bulging toward +X */
-function scytheGeo(): THREE.BufferGeometry {
-  const pts: THREE.Vector2[] = [], N = 10;
-  for (let i = 0; i <= N; i++) { const t = i / N; pts.push(new THREE.Vector2(Math.sin(t * Math.PI) * 0.22 - t * 0.05, t)); }
-  const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(p.x, p.y, 0)));
-  const g = new THREE.TubeGeometry(curve, 24, 1, 8);
-  const pos = g.attributes.position as THREE.BufferAttribute, tmp = new THREE.Vector3();
-  // taper the tube and flatten it into a blade
-  for (let i = 0; i < pos.count; i++) {
-    tmp.fromBufferAttribute(pos, i);
-    const t = clamp(tmp.y, 0, 1), c = curve.getPoint(t), r = 0.07 * (1 - t) ** 0.8 + 0.004;
-    const off = tmp.clone().sub(c);
-    pos.setXYZ(i, c.x + off.x * r * 1.0, c.y + off.y * r, c.z + off.z * r * 0.45);
-  }
-  g.computeVertexNormals(); return g;
-}
-/** place a +Y-unit part from a to b, with its local +X turned toward `side` */
-const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m = new THREE.Matrix4();
-function placeSeg(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, side: THREE.Vector3, width = 1) {
-  _y.subVectors(b, a); const len = _y.length(); _y.divideScalar(len);
-  _x.copy(side).addScaledVector(_y, -side.dot(_y)).normalize(); _z.crossVectors(_x, _y);
-  _m.makeBasis(_x, _y, _z); o.quaternion.setFromRotationMatrix(_m); o.position.copy(a); o.scale.set(width, len, width);
-}
-interface Leg { side: number; hip: THREE.Vector3; foot: THREE.Vector3; coxa: THREE.Mesh; femur: THREE.Mesh; claw: THREE.Mesh; knee: THREE.Mesh; ankle: THREE.Mesh; phase: number }
-interface Warrior { root: THREE.Group; body: THREE.Group; legs: Leg[]; abdomen: THREE.Object3D[]; mandibles: THREE.Object3D[]; head: THREE.Object3D; glow: THREE.PointLight }
-function buildWarrior(at: THREE.Vector3, yaw: number): Warrior {
-  const root = new THREE.Group(); root.position.copy(at); root.rotation.y = yaw; scene.add(root);
-  const body = new THREE.Group(); body.position.y = 0.2; root.add(body);
-  // the body runs along -Z (head) → +Z (tail); widths follow the cut-out's plates
-  const seg = (z: number, w: number, h: number, l: number, parent: THREE.Object3D = body, ridge = true) => {
-    const g = new THREE.Group(); g.position.z = z; parent.add(g);
-    const m = mesh(new THREE.SphereGeometry(1, 20, 14), SHELL, 0, 0, 0, g); m.scale.set(w, h, l);
-    if (ridge) { const r = mesh(new THREE.ConeGeometry(0.025, 1, 4), SHELL, 0, h * 0.92, 0, g); r.rotation.x = Math.PI / 2; r.scale.set(1, l * 1.9, 1.6); }
-    for (const s of [-1, 1]) { const spike = mesh(new THREE.ConeGeometry(0.018, 0.09, 5), BLADE, s * w * 0.8, h * 0.55, l * 0.3, g); spike.rotation.set(-0.9, 0, s * -0.9); }
-    return g;
-  };
-  const head = seg(-0.43, 0.13, 0.1, 0.15);
-  for (const s of [-1, 1]) { // eyes + horns
-    const eye = mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff5530 }), s * 0.055, 0.045, -0.08, head); eye.castShadow = false;
-    const horn = mesh(new THREE.ConeGeometry(0.03, 0.2, 6), BLADE, s * 0.07, 0.07, -0.02, head); horn.rotation.set(-1.9, 0, s * 0.35);
-  }
-  const mandibles: THREE.Object3D[] = [];
-  for (const s of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(s * 0.05, -0.02, -0.11); head.add(pivot);
-    const md = mesh(scytheGeo(), BLADE, 0, 0, 0, pivot);
-    placeSeg(md, V(0, 0, 0), V(s * 0.02, -0.02, -0.17), V(-s, 0, 0), 0.55);
-    mandibles.push(pivot);
-  }
-  seg(-0.27, 0.17, 0.115, 0.12); seg(-0.13, 0.18, 0.12, 0.11); seg(0.0, 0.17, 0.115, 0.1);
-  const abdomen: THREE.Object3D[] = [];
-  let parent: THREE.Object3D = body, z = 0.12;
-  for (let i = 0; i < 5; i++) {
-    const w = 0.16 - i * 0.024, g = seg(i === 0 ? z : 0.09, w, w * 0.72, 0.085, parent);
-    abdomen.push(g); parent = g; z += 0.085;
-  }
-  const tip = mesh(new THREE.ConeGeometry(0.035, 0.18, 6), BLADE, 0, 0, 0.12, parent); tip.rotation.x = Math.PI / 2;
-  // six legs: coxa up and out to the knee, femur out and down, scythe claw to the ground
-  const legs: Leg[] = [];
-  const HIPS: Array<[number, number, number]> = [[-0.27, -0.3, -0.62], [-0.13, 0.42, -0.05], [0.0, 0.42, 0.45]];
-  HIPS.forEach(([hz, reachZ, footZ], li) => {
-    for (const s of [-1, 1]) {
-      const leg: Leg = {
-        side: s, hip: V(s * 0.13, 0.2, hz), foot: V(s * (0.48 + (li === 1 ? 0.06 : 0)), 0, hz + footZ * 0.55 + reachZ * 0.1),
-        coxa: mesh(segGeo(0.06, 0.045), LEG, 0, 0, 0, root), femur: mesh(segGeo(0.045, 0.03), LEG, 0, 0, 0, root),
-        claw: mesh(scytheGeo(), BLADE, 0, 0, 0, root), knee: mesh(JOINT, LEG, 0, 0, 0, root), ankle: mesh(JOINT, LEG, 0, 0, 0, root), phase: (li % 2 === 0 ? 0 : 0.5) + (s > 0 ? 0.5 : 0),
-      };
-      legs.push(leg);
-    }
-  });
-  const glow = new THREE.PointLight(0xff3018, 0.8, 1.6, 2); glow.position.set(0, 0.25, 0); root.add(glow);
-  return { root, body, legs, abdomen, mandibles, head, glow };
-}
-const _a = new THREE.Vector3(), _k = new THREE.Vector3(), _f = new THREE.Vector3(), _ft = new THREE.Vector3();
-function poseWarrior(w: Warrior, t: number, mode: string) {
-  const walk = mode === 'walk', idle = mode !== 'still';
-  const breath = idle ? Math.sin(t * 2.4) : 0;
-  w.body.position.y = 0.2 + breath * 0.008 + (walk ? Math.abs(Math.sin(t * 9)) * 0.012 : 0);
-  w.abdomen.forEach((a, i) => { a.rotation.y = idle ? Math.sin(t * 1.6 - i * 0.6) * 0.06 : 0; a.rotation.x = breath * 0.02; });
-  w.mandibles.forEach((m, i) => { m.rotation.y = idle ? (i ? -1 : 1) * (0.15 + Math.max(0, Math.sin(t * 3.1)) ** 6 * 0.45) : 0.15 * (i ? -1 : 1); });
-  w.head.rotation.y = idle ? Math.sin(t * 0.9) * 0.08 : 0;
-  w.glow.intensity = 0.6 + (idle ? 0.25 * Math.sin(t * 4.3) : 0);
-  for (const L of w.legs) {
-    _a.copy(L.hip); _a.y = w.body.position.y;
-    _ft.copy(L.foot);
-    if (walk) { const ph = (t * 1.5 + L.phase) % 1, sw = ph < 0.5 ? ph / 0.5 : 1 - (ph - 0.5) / 0.5; _ft.z += (sw - 0.5) * 0.28; if (ph < 0.5) _ft.y += Math.sin((ph / 0.5) * Math.PI) * 0.1; }
-    else if (idle) _ft.y += Math.max(0, Math.sin(t * 1.3 + L.phase * 7)) ** 12 * 0.05;
-    // knee sits above and outward of the hip; femur tip above the foot
-    _k.set(L.hip.x + L.side * 0.17, _a.y + 0.2, (_a.z * 0.6 + _ft.z * 0.4));
-    _f.set(_ft.x - L.side * 0.04, 0.24, _ft.z - 0.02);
-    const out = V(L.side, 0, 0);
-    placeSeg(L.coxa, _a, _k, out); placeSeg(L.femur, _k, _f, out); L.knee.position.copy(_k); L.ankle.position.copy(_f); L.ankle.scale.setScalar(0.75);
-    placeSeg(L.claw, _f, _ft, V(L.side * 0.4, 0, -1).normalize(), 1);
-  }
-}
-
 // ---------- assemble ----------
 scene.add(buildGround(), buildSkirt());
 const props = new THREE.Group(); scene.add(props);
@@ -472,8 +308,38 @@ const props = new THREE.Group(); scene.add(props);
   peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
 const tesla = buildTesla(TOWER_AT);
-// faces along the road toward the outpost (local -Z is the head)
-const warrior = buildWarrior(ALIEN_AT, -1.23);
+// the road as arc length → point/tangent, for the alien's walk
+const ROAD_S: number[] = [0]; for (let i = 1; i < ROAD.length; i++) ROAD_S.push(ROAD_S[i - 1] + ROAD[i].distanceTo(ROAD[i - 1]));
+function roadAt(s: number) {
+  const L = ROAD_S[ROAD_S.length - 1], q = clamp(s, 0, L - 1e-4);
+  let i = 1; while (ROAD_S[i] < q) i++;
+  const a = ROAD[i - 1], b = ROAD[i], t = (q - ROAD_S[i - 1]) / (ROAD_S[i] - ROAD_S[i - 1]), len = b.distanceTo(a);
+  // smooth the tangent across polyline corners
+  const nb = ROAD[Math.min(ROAD.length - 1, i + 1)], pa = ROAD[Math.max(0, i - 2)];
+  const t0x = (b.x - pa.x), t0z = (b.y - pa.y), t1x = (nb.x - a.x), t1z = (nb.y - a.y);
+  let tx = t0x + (t1x - t0x) * t, tz = t0z + (t1z - t0z) * t; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n; void len;
+  return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
+}
+const warrior = new Warrior({ scene, ground: groundHeight, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, roadDist(ALIEN_AT.x, ALIEN_AT.z).s);
+const towerTop = TOWER_AT.clone().add(V(0, 0.86, 0));
+const zapBolt = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xd8f0ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+zapBolt.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2 * 60), 3)); zapBolt.frustumCulled = false; scene.add(zapBolt);
+const zapLight = new THREE.PointLight(0x8fd0ff, 0, 3, 1.5); scene.add(zapLight);
+let zapT = 0;
+function drawZap(R: () => number) {
+  const p = zapBolt.geometry.attributes.position as THREE.BufferAttribute; let k = 0;
+  const end = warrior.centre.clone().add(V(0, 0.06, 0));
+  for (let b = 0; b < 3; b++) {
+    let prev = towerTop.clone(); const n = 14;
+    for (let i = 1; i <= n && k < 60; i++) {
+      const q = towerTop.clone().lerp(end, i / n); if (i < n) q.add(V((R() - 0.5) * 0.18, (R() - 0.5) * 0.18 + Math.sin((i / n) * Math.PI) * 0.25, (R() - 0.5) * 0.18));
+      p.setXYZ(k * 2, prev.x, prev.y, prev.z); p.setXYZ(k * 2 + 1, q.x, q.y, q.z); k++; prev = q;
+    }
+  }
+  for (; k < 60; k++) { p.setXYZ(k * 2, 0, -9, 0); p.setXYZ(k * 2 + 1, 0, -9, 0); }
+  p.needsUpdate = true; zapLight.position.copy(end); zapLight.intensity = zapT > 0 ? 4 : 0; zapBolt.visible = zapT > 0;
+}
+function zap(kill: boolean) { if (warrior.isGibbed) return; zapT = 0.2; if (kill) warrior.gib(TOWER_AT); else warrior.hit(TOWER_AT); }
 
 // ---------- light moods ----------
 function applyLight() {
@@ -491,8 +357,10 @@ function applyCamera(spinA = 0) {
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, aspect = w / h;
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
-  const viewH = close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
-  const tgt = close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
+  const macro = S.zoom === 'macro';
+  const viewH = macro ? (aspect < 1 ? 1.6 : 1.05) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
+  const follow = (close && S.anim === 'walk' && !warrior.isGibbed) || macro;
+  const tgt = follow ? (macro && warrior.isGibbed ? warrior.gibCentre.clone() : warrior.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
   const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55, yaw = (S.cam === 'iso' ? 45 : 0) + spinA;
   const e = THREE.MathUtils.degToRad(elev), y = THREE.MathUtils.degToRad(yaw);
@@ -522,9 +390,9 @@ addEventListener('resize', resize);
 // ---------- controls ----------
 const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
-  ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up']]],
+  ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
-  ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk in place']]],
+  ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
 ];
 function buildBar() {
@@ -538,6 +406,11 @@ function buildBar() {
     }
     bar.appendChild(g);
   }
+  const act = document.createElement('div'); act.className = 'g'; act.innerHTML = '<span>Tesla</span>';
+  for (const [name, fn] of [['Zap', () => zap(false)], ['Kill', () => zap(true)], ['Rebuild', () => warrior.rebuild()]] as Array<[string, () => void]>) {
+    const b = document.createElement('button'); b.textContent = name; b.onclick = fn; act.appendChild(b);
+  }
+  bar.appendChild(act);
   const g = document.createElement('div'); g.className = 'g';
   const b = document.createElement('button'); b.textContent = S.spin ? 'Stop turning' : 'Turn table'; if (S.spin) b.className = 'on';
   b.onclick = () => { S.spin = !S.spin; spinA = 0; applyCamera(); buildBar(); };
@@ -550,10 +423,21 @@ applyLight(); resize(); buildBar();
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
+const shotEvent: [string, number] | null = Q.has('gib') ? ['gib', Number(Q.get('gib'))] : Q.has('hit') ? ['hit', Number(Q.get('hit'))] : null;
+let shotDone = false, physAcc = 0;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = fixedT ?? now / 1000;
-  poseWarrior(warrior, t, S.anim);
+  // fixed-step physics (springs, gibs, ichor)
+  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { warrior.step(1 / 120); physAcc -= 1 / 120; } }
+  warrior.update(t, S.anim);
+  if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
+    shotDone = true; zap(shotEvent[0] === 'gib');
+    for (let i = 0; i < shotEvent[1] * 120; i++) { warrior.step(1 / 120); if (!warrior.isGibbed) warrior.update(t, S.anim); }
+    zapT = shotEvent[1] < 0.2 ? 0.2 : 0; warrior.update(t, S.anim);
+  }
+  zapT = Math.max(0, zapT - dt); drawZap(arcR);
+  if ((S.anim === 'walk' && S.zoom === 'close') || S.zoom === 'macro') applyCamera(spinA);
   arcT -= dt; if (arcT <= 0 || fixedT !== null) { updateArcs(tesla, arcR); arcT = 0.07; }
   const flick = 0.85 + 0.15 * Math.sin(t * 37) * Math.sin(t * 11);
   tesla.light.intensity = (S.light === 'dusk' ? 2.2 : 0.8) * flick; tesla.halo.material.opacity = 0.55 + 0.25 * flick;
@@ -561,7 +445,7 @@ function frame(now: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   renderer.info.reset(); renderer.render(scene, camera);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>Warrior + Tesla L3, built in code (no model files)`; frames = 0; fpsT = 0; }
+  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>Warrior (${(warrior.triangles() / 1000).toFixed(0)}k tris, ${warrior.parts.length} separate parts) + Tesla L3, built in code`; frames = 0; fpsT = 0; }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }

@@ -1,7 +1,9 @@
 // The Glider (blue brood flyer) for the 3D test page, built in code.
-//   Body: small armoured head with glowing eye pits and swept horn blades → two thorax plates → abdomen → a whipping
-//   four-segment tail with a blade tip; two hooked claws hang under the thorax and swing with the flight.
-//   Wings: bat-like, on real bones (humerus, forearm, three fingers and a thumb hook); the membrane is rebuilt every
+//   After the 2D puppet: a slender bronze-black body (narrow pointed head with glowing eye pits and swept horn blades
+//   → two ridged thorax plates → abdomen) and a long whipping tail of nine vertebrae with a barbed tip; two hooked
+//   claws hang under the thorax. Thin in 2D, the silhouette reads in 3D because the bright wings carry it.
+//   Wings: bat-like, vivid blue, on real bones (humerus, forearm, three fingers ending in hooked claws and a big
+//   thumb hook at the wrist); the membrane is rebuilt every
 //   frame between the bones with scalloped trailing edges, so it folds on the upstroke, spreads on the downstroke,
 //   billows, and can tear off as its own piece.
 // Flight: flap bursts and glides, banking into turns, bobbing against each beat. Kinetic hits knock it off line;
@@ -11,33 +13,33 @@ import * as THREE from 'three';
 import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
 import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, broodMaterials, gibStyle, limbGeo, orient, podGeo, scytheLegGeo, spikeGeo, triCount } from './td-3d-kit';
 
-const M = broodMaterials({ dark: 0x0a1230, light: 0x2c56a8, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 61);
+const M = broodMaterials({ dark: 0x0e0b0c, light: 0x5c4a3e, vein: 0x050304, glow: [70, 150, 255], membrane: 0x1a1430, memGlow: 0x2a50d0, blade: 0x1a1210, bladeGlow: 0x101a48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 61);
 // wing membrane: deep blue skin with dark radiating veins (u runs along the trailing edge, v from the root outward)
 const veinAt = (x: number, y: number) => { const f = ((x / 256) * 9 + (fbm(x / 40, y / 40, 72) - 0.5) * 0.5) % 1; return Math.min(f, 1 - f); };
 const crossAt = (x: number, y: number) => { const f = ((y / 256) * 4 + (fbm(x / 30, y / 30, 74) - 0.5) * 0.6) % 1; return Math.min(f, 1 - f); };
 const SKIN = paint(256, 256, (x, y) => {
   const n = fbm(x / 18, y / 18, 71), v = y / 256;
-  const c = mix(hex(0x1a3a9a), hex(0x4a86ec), smooth(0.25, 0.85, n) * 0.7 + (1 - v) * 0.15);
+  const c = mix(hex(0x1442d8), hex(0x3c7cff), smooth(0.25, 0.85, n) * 0.7 + (1 - v) * 0.15);
   const vein = smooth(0.05, 0, veinAt(x, y)) * 0.8 + smooth(0.03, 0, crossAt(x, y)) * 0.35;
-  const o = mix(c, hex(0x081436), Math.min(1, vein + smooth(0.92, 1, v) * 0.6));
+  const o = mix(c, hex(0x0a1a5a), Math.min(1, vein * 0.8 + smooth(0.92, 1, v) * 0.5));
   return [o[0], o[1], o[2]];
 });
 const SKIN_GLOW = paint(256, 256, (x, y) => {
   const g = (smooth(0.025, 0, veinAt(x, y)) * 0.9 + smooth(0.015, 0, crossAt(x, y)) * 0.3) * smooth(0.25, 0.65, fbm(x / 25, y / 25, 73)) * 255;
   return [g * 0.3, g * 0.7, g];
 });
-const WING = new THREE.MeshStandardMaterial({ map: SKIN, emissiveMap: SKIN_GLOW, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.45, metalness: 0.05, side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
+const WING = new THREE.MeshStandardMaterial({ map: SKIN, emissiveMap: SKIN_GLOW, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.45, metalness: 0.05, side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
 const SHELL_MATS = [M.shell, M.leg, M.plate];
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane, WING].map((m) => [m, m.emissive.clone()]));
 const SHOCK = new THREE.Color(0xbfe8ff);
 
 // bones (2D wing plane: x outward from the shoulder, z toward the tail)
-const LH = 0.15, LF = 0.2, LFING = [0.25, 0.27, 0.22];
-const SHOULDER = V(0.05, 0.035, -0.085), BODY_ATTACH = { x: 0.012, y: 0.2 }, HOVER_Y = 0.78;
+const LH = 0.12, LF = 0.16, LFING = [0.21, 0.23, 0.19], TAIL_N = 9; // span per side about half the body + tail, as in the puppet
+const SHOULDER = V(0.04, 0.03, -0.09), BODY_ATTACH = { x: 0.01, y: 0.16 }, HOVER_Y = 0.78;
 const NU = 8, NV = 6, NU3 = 11;
 
 interface Seg { g: THREE.Group; z: number }
-interface WingRig { side: number; root: THREE.Group; hum: THREE.Mesh; fore: THREE.Mesh; fingers: THREE.Mesh[]; thumb: THREE.Mesh; mem: THREE.Mesh; torn: boolean; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; rest: boolean }
+interface WingRig { side: number; root: THREE.Group; hum: THREE.Mesh; fore: THREE.Mesh; fingers: THREE.Mesh[]; tips: THREE.Mesh[]; thumb: THREE.Mesh; mem: THREE.Mesh; torn: boolean; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; rest: boolean }
 interface WingPose { elev: number; fold: number; spread: number; lag: number; billow: number }
 
 export class Glider implements Alien {
@@ -64,15 +66,17 @@ export class Glider implements Alien {
     env.scene.add(this.body); this.all.push(this.body);
     // ---- body segments along −Z (front)
     const defs = [
-      { z: -0.165, o: { L: 0.085, W: 0.045, Ht: 0.036, Hb: 0.03, keel: 0.008, seed: 3, nose: 0.6, tail: 0.85 }, m: M.plate },
-      { z: -0.095, o: { L: 0.1, W: 0.066, Ht: 0.056, Hb: 0.05, keel: 0.012, rim: 0.06, seed: 5, kBack: 6 }, m: M.shell },
-      { z: -0.02, o: { L: 0.085, W: 0.06, Ht: 0.05, Hb: 0.045, keel: 0.01, rim: 0.06, seed: 7, kBack: 6 }, m: M.shell },
-      { z: 0.065, o: { L: 0.12, W: 0.05, Ht: 0.04, Hb: 0.04, keel: 0.008, rim: 0.05, seed: 9, kBack: 5, tail: 0.7 }, m: M.shell },
+      { z: -0.18, o: { L: 0.11, W: 0.034, Ht: 0.028, Hb: 0.024, keel: 0.008, seed: 3, nose: 0.42, tail: 0.85 }, m: M.plate },
+      { z: -0.1, o: { L: 0.09, W: 0.05, Ht: 0.042, Hb: 0.036, keel: 0.01, rim: 0.07, seed: 5, kBack: 6 }, m: M.shell },
+      { z: -0.03, o: { L: 0.08, W: 0.046, Ht: 0.04, Hb: 0.034, keel: 0.009, rim: 0.07, seed: 7, kBack: 6 }, m: M.shell },
+      { z: 0.045, o: { L: 0.1, W: 0.034, Ht: 0.03, Hb: 0.028, keel: 0.007, rim: 0.06, seed: 9, kBack: 5, tail: 0.7 }, m: M.shell },
     ];
     for (const d of defs) {
       const g = new THREE.Group(); g.position.z = d.z; this.body.add(g);
       mesh(podGeo(d.o, 48, 22), d.m, g);
       if (d.o.seed !== 3) { const mem = mesh(podGeo({ L: d.o.L * 0.4, W: d.o.W * 0.8, Ht: d.o.Ht * 0.75, Hb: d.o.Hb * 0.75, seed: d.o.seed + 20, k: 2 }, 28, 10), M.membrane, g); mem.position.z = -d.o.L * 0.45; }
+      // the puppet's ridged back: a short row of dorsal spines on each body plate
+      if (d.o.seed !== 3) for (let k = 0; k < 3; k++) { const sp = mesh(spikeGeo(0.005, 0.02 + k * 0.004, 0.8, 0.4), M.blade, g); sp.position.set(0, d.o.Ht * 0.9, (k - 1) * d.o.L * 0.3); sp.rotation.set(-1.0, 0, 0); }
       this.segs.push({ g, z: d.z });
     }
     // head: eye pits, swept horn blades, hooked mandibles
@@ -83,13 +87,16 @@ export class Glider implements Alien {
       const md = mesh(spikeGeo(0.006, 0.04, -0.9, 0.5), M.blade, head); md.position.set(s * 0.016, -0.018, -0.035); md.rotation.set(-1.2, 0, s * 0.35);
     }
     // dorsal fins on the thorax
-    for (const i of [1, 2]) { const f = mesh(spikeGeo(0.012, 0.045, 1.2, 0.25), M.blade, this.segs[i].g); f.position.set(0, 0.05, 0.01); f.rotation.x = -0.6; }
-    // tail: four tapering segments and a blade tip, each its own group so the chain can whip
-    let parent: THREE.Object3D = this.body; let z = 0.125;
-    for (let i = 0; i < 5; i++) {
-      const g = new THREE.Group(); g.position.z = i ? 0.05 - i * 0.004 : z; parent.add(g);
-      if (i < 4) { const w = 0.028 - i * 0.004; mesh(podGeo({ L: 0.062 - i * 0.004, W: w, Ht: w * 0.85, Hb: w * 0.75, rim: 0.08, seed: 30 + i, kBack: 5 }, 32, 14), M.shell, g).position.z = 0.025; }
-      else { const tip = mesh(spikeGeo(0.012, 0.11, 0.25, 0.3), M.blade, g); tip.rotation.x = Math.PI / 2; tip.position.z = 0.0; for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.006, 0.04, 0.6, 0.3), M.blade, g); b.position.set(s * 0.008, 0, 0.02); b.rotation.set(Math.PI / 2 + 0.2, 0, s * 0.7); } }
+    for (const i of [1, 2]) { const f = mesh(spikeGeo(0.01, 0.04, 1.2, 0.25), M.blade, this.segs[i].g); f.position.set(0, 0.04, 0.01); f.rotation.x = -0.6; }
+    // tail: nine tapering vertebrae (each with a pair of side barbs) and a barbed tip, each its own group so it whips
+    let parent: THREE.Object3D = this.body; let z = 0.095;
+    for (let i = 0; i < TAIL_N + 1; i++) {
+      const L = 0.05 - i * 0.0022, g = new THREE.Group(); g.position.z = i ? 0.05 - (i - 1) * 0.0022 : z; parent.add(g);
+      if (i < TAIL_N) {
+        const w = 0.02 - i * 0.0013;
+        mesh(podGeo({ L: L * 1.05, W: w, Ht: w * 0.8, Hb: w * 0.75, rim: 0.1, seed: 30 + i, kBack: 4, tail: 0.75 }, 24, 12), M.shell, g).position.z = L * 0.5;
+        for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.0035, 0.012 + w * 0.4, 0.7, 0.4), M.blade, g); b.position.set(s * w * 0.8, w * 0.2, L * 0.75); b.rotation.set(Math.PI / 2 + 0.3, 0, -s * 1.1); }
+      } else { const tip = mesh(spikeGeo(0.009, 0.075, 0.25, 0.3), M.blade, g); tip.rotation.x = Math.PI / 2; for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.005, 0.035, 0.6, 0.3), M.blade, g); b.position.set(s * 0.006, 0, 0.015); b.rotation.set(Math.PI / 2 + 0.2, 0, s * 0.7); } }
       this.tail.push(g); parent = g; z = 0;
     }
     // hanging claws: a socket under the rear thorax and a hooked blade that swings below
@@ -114,8 +121,9 @@ export class Glider implements Alien {
       panel(0, NU, 0, 0.3); panel((NU + 1) * (NV + 1), NU, 0.3, 0.6); panel(2 * (NU + 1) * (NV + 1), NU3, 0.6, 1);
       memGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); memGeo.setIndex(idx);
       const mem = new THREE.Mesh(memGeo, WING); mem.castShadow = true; mem.receiveShadow = true; mem.frustumCulled = false; root.add(mem);
-      const thumb = mesh(spikeGeo(0.006, 0.035, -1.2, 0.5), M.blade, root);
-      this.wings.push({ side: s, root, hum: mesh(humG, M.leg, root), fore: mesh(foreG, M.leg, root), fingers: fingG.map((g) => mesh(g, M.leg, root)), thumb, mem, torn: false, pos: V(0, 0, 0), vel: V(0, 0, 0), q: new THREE.Quaternion(), spin: V(0, 0, 0), rest: false });
+      const thumb = mesh(spikeGeo(0.009, 0.06, -1.1, 0.5), M.blade, root);
+      const tips = LFING.map(() => mesh(spikeGeo(0.005, 0.035, 1.3, 0.5), M.blade, root));
+      this.wings.push({ side: s, root, hum: mesh(humG, M.leg, root), fore: mesh(foreG, M.leg, root), fingers: fingG.map((g) => mesh(g, M.leg, root)), tips, thumb, mem, torn: false, pos: V(0, 0, 0), vel: V(0, 0, 0), q: new THREE.Quaternion(), spin: V(0, 0, 0), rest: false });
     }
     this.ichor = new Ichor(env, M.ichor, 0x0a1c5a);
     env.scene.add(this.glow);
@@ -239,10 +247,10 @@ export class Glider implements Alien {
   }
   /** wing points in body-local space for one side */
   private wingPoints(side: number, P: WingPose) {
-    const a1 = 0.35 + P.fold * 0.55, E2 = [Math.cos(a1) * LH, Math.sin(a1) * LH];
-    const a2 = a1 - 0.95 + P.fold * 1.9, W2 = [E2[0] + Math.cos(a2) * LF, E2[1] + Math.sin(a2) * LF];
+    const a1 = 0.15 + P.fold * 0.55, E2 = [Math.cos(a1) * LH, Math.sin(a1) * LH];
+    const a2 = a1 - 1.0 + P.fold * 1.9, W2 = [E2[0] + Math.cos(a2) * LF, E2[1] + Math.sin(a2) * LF];
     const sp = 0.3 + 0.7 * P.spread;
-    const F2 = LFING.map((l, i) => { const a = a2 + [0.12, 0.7, 1.3][i] * sp + P.fold * 0.5 * i; return [W2[0] + Math.cos(a) * l * (1 - P.fold * 0.25), W2[1] + Math.sin(a) * l * (1 - P.fold * 0.25)]; });
+    const F2 = LFING.map((l, i) => { const a = a2 + [0.95, 1.5, 2.05][i] * sp + P.fold * 0.5 * i; return [W2[0] + Math.cos(a) * l * (1 - P.fold * 0.25), W2[1] + Math.sin(a) * l * (1 - P.fold * 0.25)]; });
     const span = LH + LF + LFING[0];
     const to3 = (x: number, z: number, extra = 0) => {
       const ce = Math.cos(P.elev), se = Math.sin(P.elev), lag = -P.lag * (x / span) ** 2;
@@ -254,7 +262,7 @@ export class Glider implements Alien {
     const pts = this.wingPoints(w.side, P), out = V(w.side, 0, 0), up = V(0, 1, 0);
     orient(w.hum, pts.S, pts.E.clone().sub(pts.S), up);
     orient(w.fore, pts.E, pts.W.clone().sub(pts.E), up);
-    pts.F.forEach((f, i) => orient(w.fingers[i], pts.W, f.clone().sub(pts.W), up));
+    pts.F.forEach((f, i) => { const d = f.clone().sub(pts.W); orient(w.fingers[i], pts.W, d, up); orient(w.tips[i], f, d, d.clone().cross(V(0, -1, 0))); }); // hooked claws curl down at the fingertips (spike bend is +Z)
     orient(w.thumb, pts.W, V(w.side * 0.3, 0.4, -1), out);
     // membrane: two finger panels rooted at the wrist, and the big panel between the last finger, the body and the arm
     const pos = (w.mem.geometry.attributes.position as THREE.BufferAttribute), arr = pos.array as Float32Array;
@@ -264,14 +272,14 @@ export class Glider implements Alien {
     for (let f = 0; f < 2; f++) {
       const [ax, az] = pts.F2[f], [bx, bz] = pts.F2[f + 1];
       for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
-        const u = i / NU, v = j / NV, sc = Math.sin(Math.PI * u) * 0.22;
+        const u = i / NU, v = j / NV, sc = Math.sin(Math.PI * u) ** 0.7 * 0.36; // deep scallops between the claws
         const ex = ax + (bx - ax) * u, ez = az + (bz - az) * u, tx = ex + (Wx - ex) * sc, tz = ez + (Wz - ez) * sc;
         put(pts.to3(Wx + (tx - Wx) * v, Wz + (tz - Wz) * v, P.billow * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)));
       }
     }
     const [cx, cz] = pts.F2[2], [Bx, Bz] = [BODY_ATTACH.x, BODY_ATTACH.y], arm = [[Wx, Wz], pts.E2, [0, 0]] as const;
     for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU3; i++) {
-      const u = i / NU3, v = j / NV, sc = Math.sin(Math.PI * u) * 0.2;
+      const u = i / NU3, v = j / NV, sc = Math.sin(Math.PI * u) ** 0.7 * 0.28;
       const a = u < 0.5 ? 0 : 1, lu = u < 0.5 ? u * 2 : u * 2 - 1, rx = arm[a][0] + (arm[a + 1][0] - arm[a][0]) * lu, rz = arm[a][1] + (arm[a + 1][1] - arm[a][1]) * lu;
       const ex = cx + (Bx - cx) * u, ez = cz + (Bz - cz) * u, tx = ex + (rx - ex) * sc, tz = ez + (rz - ez) * sc;
       put(pts.to3(rx + (tx - rx) * v, rz + (tz - rz) * v, P.billow * 1.4 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)));
@@ -328,8 +336,8 @@ export class Glider implements Alien {
     this.segs[3].g.rotation.x = -W.elev * 0.12;
     this.tail.forEach((g, i) => {
       if (i === 0 && this.tailOff) { g.position.copy(this.tailP); g.quaternion.copy(this.tailQ); return; }
-      const amp = mode === 'dead' ? (this.landed ? 0 : 0.2) : live ? 0.22 : 0.05, ph = t * (mode === 'dead' ? 9 : 4.2) - i * 0.9;
-      g.rotation.set((te ? -0.25 : 0.08 + Math.sin(ph * 0.7) * amp * 0.6) + (mode === 'dead' && this.landed ? 0.05 : 0), Math.sin(ph) * amp, 0);
+      const amp = (mode === 'dead' ? (this.landed ? 0 : 0.2) : live ? 0.22 : 0.05) * 0.5, ph = t * (mode === 'dead' ? 9 : 4.2) - i * 0.5; // nine vertebrae share the whip
+      g.rotation.set((te ? -0.12 : 0.035 + Math.sin(ph * 0.7) * amp * 0.6) + (mode === 'dead' && this.landed ? 0.05 : 0), Math.sin(ph) * amp, 0);
     });
     // claws dangle and trail behind
     for (const c of this.claws) {

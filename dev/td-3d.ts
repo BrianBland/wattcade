@@ -6,12 +6,17 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint } from './td-3d-util';
 import { Warrior } from './td-3d-warrior';
+import { Bolt, TeslaTower } from './td-3d-tesla';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on',
 };
 
 // ---------- renderer / scene ----------
@@ -207,76 +212,6 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
   return g;
 }
 
-// ---------- the Tesla tower (L3) ----------
-interface Tesla { root: THREE.Group; orb: THREE.Mesh; core: THREE.Mesh; light: THREE.PointLight; arcs: THREE.LineSegments; pods: THREE.Vector3[]; halo: THREE.Sprite }
-function rivets(parent: THREE.Object3D, r: number, y: number, n: number, size = 0.022) {
-  const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(size, 8, 6), MAT.brass, n), m = new THREE.Matrix4();
-  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + Math.PI / n; m.makeTranslation(Math.cos(a) * r, y, Math.sin(a) * r); inst.setMatrixAt(i, m); }
-  inst.castShadow = true; parent.add(inst);
-}
-function glowSprite(color: number, size: number) {
-  const tex = paint(64, 64, (x, y) => { const r = Math.hypot(x - 31.5, y - 31.5) / 32, k = Math.max(0, 1 - r) ** 2.2 * 255; return [k, k, k]; }, false);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  s.scale.setScalar(size); return s;
-}
-function buildTesla(at: THREE.Vector3): Tesla {
-  const root = new THREE.Group(); root.position.copy(at); scene.add(root);
-  const oct = (r: number, h: number, mat: THREE.Material, y: number) => { const m = mesh(new THREE.CylinderGeometry(r, r * 1.04, h, 8), mat, 0, y, 0, root); m.rotation.y = Math.PI / 8; return m; };
-  // pad: riveted octagon plate with a raised bevel and side lugs
-  oct(0.5, 0.07, MAT.darkSteel, 0.035); oct(0.45, 0.06, MAT.steel, 0.1); oct(0.33, 0.05, MAT.darkSteel, 0.155);
-  rivets(root, 0.47, 0.075, 24); rivets(root, 0.41, 0.135, 16);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2, lug = mesh(new THREE.BoxGeometry(0.12, 0.09, 0.16), MAT.brass, Math.cos(a) * 0.52, 0.06, Math.sin(a) * 0.52, root); lug.rotation.y = -a;
-  }
-  // coil column
-  mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.08, 20), MAT.brass, 0, 0.21, 0, root);
-  mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.42, 20), MAT.darkSteel, 0, 0.44, 0, root);
-  for (let i = 0; i < 9; i++) { const t = mesh(new THREE.TorusGeometry(0.125, 0.022, 8, 24), MAT.copper, 0, 0.27 + i * 0.042, 0, root); t.rotation.x = Math.PI / 2; }
-  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + Math.PI / 4; mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.44, 8), MAT.brass, Math.cos(a) * 0.155, 0.45, Math.sin(a) * 0.155, root); }
-  mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.06, 20), MAT.brass, 0, 0.68, 0, root);
-  mesh(new THREE.TorusGeometry(0.13, 0.02, 8, 24), MAT.brass, 0, 0.72, 0, root).rotation.x = Math.PI / 2;
-  // glass orb with a lit core
-  const orb = mesh(new THREE.SphereGeometry(0.17, 32, 24), new THREE.MeshPhysicalMaterial({ color: 0x050a14, metalness: 0.2, roughness: 0.04, clearcoat: 1, transparent: true, opacity: 0.82, emissive: 0x0b3a8a, emissiveIntensity: 0.45 }), 0, 0.86, 0, root);
-  const core = mesh(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshBasicMaterial({ color: 0x9fd8ff }), 0, 0.86, 0, root);
-  core.castShadow = false;
-  const halo = glowSprite(0x4aa8ff, 0.9); halo.position.set(0, 0.86, 0); root.add(halo);
-  // L3 capacitor pods with their own small coils and blue tips
-  const pods: THREE.Vector3[] = [];
-  for (const s of [-1, 1]) {
-    const px = s * 0.33, pz = 0.12;
-    mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.08, 12), MAT.brass, px, 0.17, pz, root);
-    mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 12), MAT.darkSteel, px, 0.3, pz, root);
-    for (let i = 0; i < 4; i++) { const t = mesh(new THREE.TorusGeometry(0.058, 0.014, 6, 16), MAT.copper, px, 0.23 + i * 0.035, pz, root); t.rotation.x = Math.PI / 2; }
-    const tip = mesh(new THREE.SphereGeometry(0.045, 14, 10), new THREE.MeshBasicMaterial({ color: 0x7cc8ff }), px, 0.43, pz, root); tip.castShadow = false;
-    const hs = glowSprite(0x3d8fff, 0.3); hs.position.set(px, 0.43, pz); root.add(hs);
-    pods.push(V(px, 0.43, pz));
-    // brass feed pipe from the column
-    const curve = new THREE.CatmullRomCurve3([V(s * 0.13, 0.25, 0.04), V(s * 0.22, 0.2, 0.12), V(px, 0.16, pz)]);
-    mesh(new THREE.TubeGeometry(curve, 12, 0.02, 8), MAT.brass, 0, 0, 0, root);
-  }
-  const light = new THREE.PointLight(0x5ab0ff, 2.5, 4.5, 1.6); light.position.set(0, 1.25, 0); root.add(light);
-  const arcs = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xbfe6ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  arcs.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2 * 80), 3)); root.add(arcs);
-  return { root, orb, core, light, arcs, pods, halo };
-}
-function updateArcs(t: Tesla, R: () => number) {
-  const p = t.arcs.geometry.attributes.position as THREE.BufferAttribute; let k = 0;
-  const bolt = (a: THREE.Vector3, b: THREE.Vector3, segs: number, amp: number) => {
-    let prev = a.clone();
-    for (let i = 1; i <= segs; i++) {
-      const q = a.clone().lerp(b, i / segs);
-      if (i < segs) q.add(V((R() - 0.5) * amp, (R() - 0.5) * amp, (R() - 0.5) * amp));
-      if (k < 80) { p.setXYZ(k * 2, prev.x, prev.y, prev.z); p.setXYZ(k * 2 + 1, q.x, q.y, q.z); k++; }
-      prev = q;
-    }
-  };
-  const C = V(0, 0.86, 0);
-  for (let i = 0; i < 4; i++) { const a = R() * Math.PI * 2, e = (R() - 0.3) * 1.2; bolt(C.clone().add(V(Math.cos(a) * 0.12, Math.sin(e) * 0.1, Math.sin(a) * 0.12)), C.clone().add(V(Math.cos(a) * 0.32, Math.sin(e) * 0.25 + 0.05, Math.sin(a) * 0.32)), 5, 0.06); }
-  for (const pod of t.pods) if (R() < 0.6) bolt(pod, pod.clone().add(V((R() - 0.5) * 0.3, 0.12 + R() * 0.1, (R() - 0.5) * 0.3)), 3, 0.05);
-  for (; k < 80; k++) { p.setXYZ(k * 2, 0, -9, 0); p.setXYZ(k * 2 + 1, 0, -9, 0); }
-  p.needsUpdate = true; t.arcs.geometry.computeBoundingSphere();
-}
-
 // ---------- assemble ----------
 scene.add(buildGround(), buildSkirt());
 const props = new THREE.Group(); scene.add(props);
@@ -307,7 +242,7 @@ const props = new THREE.Group(); scene.add(props);
   }
   peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
-const tesla = buildTesla(TOWER_AT);
+const tesla = new TeslaTower(scene, TOWER_AT);
 // the road as arc length → point/tangent, for the alien's walk
 const ROAD_S: number[] = [0]; for (let i = 1; i < ROAD.length; i++) ROAD_S.push(ROAD_S[i - 1] + ROAD[i].distanceTo(ROAD[i - 1]));
 function roadAt(s: number) {
@@ -321,23 +256,13 @@ function roadAt(s: number) {
   return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
 }
 const warrior = new Warrior({ scene, ground: groundHeight, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, roadDist(ALIEN_AT.x, ALIEN_AT.z).s);
-const towerTop = TOWER_AT.clone().add(V(0, 0.86, 0));
-const zapBolt = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xd8f0ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-zapBolt.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2 * 60), 3)); zapBolt.frustumCulled = false; scene.add(zapBolt);
+const zapBolt = new Bolt(0.009); scene.add(zapBolt.group); zapBolt.visible = false;
 const zapLight = new THREE.PointLight(0x8fd0ff, 0, 3, 1.5); scene.add(zapLight);
 let zapT = 0;
 function drawZap(R: () => number) {
-  const p = zapBolt.geometry.attributes.position as THREE.BufferAttribute; let k = 0;
   const end = warrior.centre.clone().add(V(0, 0.06, 0));
-  for (let b = 0; b < 3; b++) {
-    let prev = towerTop.clone(); const n = 14;
-    for (let i = 1; i <= n && k < 60; i++) {
-      const q = towerTop.clone().lerp(end, i / n); if (i < n) q.add(V((R() - 0.5) * 0.18, (R() - 0.5) * 0.18 + Math.sin((i / n) * Math.PI) * 0.25, (R() - 0.5) * 0.18));
-      p.setXYZ(k * 2, prev.x, prev.y, prev.z); p.setXYZ(k * 2 + 1, q.x, q.y, q.z); k++; prev = q;
-    }
-  }
-  for (; k < 60; k++) { p.setXYZ(k * 2, 0, -9, 0); p.setXYZ(k * 2 + 1, 0, -9, 0); }
-  p.needsUpdate = true; zapLight.position.copy(end); zapLight.intensity = zapT > 0 ? 4 : 0; zapBolt.visible = zapT > 0;
+  zapBolt.visible = zapT > 0; zapLight.intensity = zapT > 0 ? 4 : 0; zapLight.position.copy(end);
+  if (zapT > 0) zapBolt.set(tesla.orbAt, end, R, 14, 0.16, 3, 0.22);
 }
 function zap(kill: boolean) { if (warrior.isGibbed) return; zapT = 0.2; if (kill) warrior.gib(TOWER_AT); else warrior.hit(TOWER_AT); }
 
@@ -357,10 +282,10 @@ function applyCamera(spinA = 0) {
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, aspect = w / h;
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
-  const macro = S.zoom === 'macro';
-  const viewH = macro ? (aspect < 1 ? 1.6 : 1.05) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
+  const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : 1) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
   const follow = (close && S.anim === 'walk' && !warrior.isGibbed) || macro;
-  const tgt = follow ? (macro && warrior.isGibbed ? warrior.gibCentre.clone() : warrior.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
+  const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && warrior.isGibbed ? warrior.gibCentre.clone() : warrior.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
   const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55, yaw = (S.cam === 'iso' ? 45 : 0) + spinA;
   const e = THREE.MathUtils.degToRad(elev), y = THREE.MathUtils.degToRad(yaw);
@@ -372,10 +297,16 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2) / S.px);
   renderer.setSize(w, h, false);
+  composer.setPixelRatio(Math.min(devicePixelRatio, 2) / S.px); composer.setSize(w, h);
   canvas.style.imageRendering = S.px > 1 ? 'pixelated' : 'auto';
   applyCamera();
 }
 addEventListener('resize', resize);
+// bloom: only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
+composer.addPass(bloom); composer.addPass(new OutputPass());
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
 {
@@ -390,10 +321,11 @@ addEventListener('resize', resize);
 // ---------- controls ----------
 const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
-  ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien']]],
+  ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
+  ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
 function buildBar() {
   const bar = document.getElementById('bar')!; bar.innerHTML = '';
@@ -426,7 +358,7 @@ const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
 const shotEvent: [string, number] | null = Q.has('gib') ? ['gib', Number(Q.get('gib'))] : Q.has('hit') ? ['hit', Number(Q.get('hit'))] : null;
 let shotDone = false, physAcc = 0;
 function frame(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { warrior.step(1 / 120); physAcc -= 1 / 120; } }
@@ -438,12 +370,11 @@ function frame(now: number) {
   }
   zapT = Math.max(0, zapT - dt); drawZap(arcR);
   if ((S.anim === 'walk' && S.zoom === 'close') || S.zoom === 'macro') applyCamera(spinA);
-  arcT -= dt; if (arcT <= 0 || fixedT !== null) { updateArcs(tesla, arcR); arcT = 0.07; }
+  arcT -= dt; if (arcT <= 0 || fixedT !== null) { tesla.update(t, arcR, zapT > 0); arcT = 0.07; }
   const flick = 0.85 + 0.15 * Math.sin(t * 37) * Math.sin(t * 11);
-  tesla.light.intensity = (S.light === 'dusk' ? 2.2 : 0.8) * flick; tesla.halo.material.opacity = 0.55 + 0.25 * flick;
-  (tesla.core.material as THREE.MeshBasicMaterial).color.setHSL(0.57, 1, 0.75 + 0.1 * flick);
+  tesla.light.intensity = (S.light === 'dusk' ? 2.2 : 0.8) * flick;
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
-  renderer.info.reset(); renderer.render(scene, camera);
+  renderer.info.reset(); if (S.bloom === 'on') composer.render(); else renderer.render(scene, camera);
   frames++; fpsT += dt;
   if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>Warrior (${(warrior.triangles() / 1000).toFixed(0)}k tris, ${warrior.parts.length} separate parts) + Tesla L3, built in code`; frames = 0; fpsT = 0; }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
@@ -451,3 +382,4 @@ function frame(now: number) {
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
+(window as unknown as Record<string, unknown>).__td3d = { scene, tesla, warrior };

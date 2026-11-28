@@ -1,7 +1,8 @@
 // The Warrior (red brood brute) for the 3D test page, built in code as a full insect body plan:
-//   head capsule (compound eyes, ocelli, horns, jointed antennae, two-part toothed mandibles, maxillary palps)
+//   head capsule (swept crest, glowing eye pits, horns, two-part bladed mandibles, mouth palps)
 //   → neck membrane → pro/meso/metathorax (each carries a leg pair) → six shingled abdominal segments → stinger.
-//   Legs: coxa, trochanter, spined femur, spined tibia, two tarsomeres and a serrated scythe claw.
+//   Legs: plated coxa, plated femur with a knee spur, and a scythe blade it walks on (no insect tarsi).
+//   Alien rather than insect: no antennae or compound eyes, bladed fins instead of spines, seams that glow.
 // Every piece is its own mesh in world space, posed each frame, so it can recoil on its own and fly off as a gib.
 // Walking is a function of the distance travelled along the road (`s`): an alternating tripod gait with feet
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
@@ -38,7 +39,8 @@ const chitin = (tint: number, glow = 1) => new THREE.MeshPhysicalMaterial({
 });
 const M = {
   shell: chitin(1), leg: chitin(0.88, 0.6), plate: chitin(1.15, 1.3),
-  membrane: new THREE.MeshStandardMaterial({ color: 0x3a1512, roughness: 0.6, metalness: 0, emissive: 0x2a0503, bumpMap: BUMP, bumpScale: 0.4 }),
+  membrane: new THREE.MeshStandardMaterial({ color: 0x24100e, roughness: 0.5, metalness: 0, emissive: 0x8a1406, emissiveIntensity: 0.3, emissiveMap: GLOW, bumpMap: BUMP, bumpScale: 0.4 }),
+  eyeGlow: new THREE.MeshBasicMaterial({ color: 0xff6a30 }),
   blade: new THREE.MeshPhysicalMaterial({ color: 0x2a0c0c, roughness: 0.22, metalness: 0.35, clearcoat: 1, emissive: 0x3a0505, bumpMap: BUMP, bumpScale: 0.3 }),
   eye: new THREE.MeshPhysicalMaterial({ color: 0x140404, roughness: 0.12, clearcoat: 1, emissive: 0xff2a0a, emissiveIntensity: 0.12, flatShading: true }),
   ichor: new THREE.MeshStandardMaterial({ color: 0x6a0d08, roughness: 0.25, emissive: 0x5a0a02 }),
@@ -95,6 +97,34 @@ function limbGeo(len: number, r: (t: number) => number, opts: { spines?: number;
   }
   return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g))!;
 }
+/** a section that is pointed at ±X (blade edges) and lens-shaped in Z */
+const bladeSection = (th: number, w: number, t: number) => [Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.55) * w, Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 1.4) * t] as const;
+/** an armoured limb segment along +Y: blade-edged section, overlapping plate bands, optional spur off the far end toward +X */
+function plateLimbGeo(len: number, w0: number, w1: number, thick: number, bands: number, spur = 0, seed = 1): THREE.BufferGeometry {
+  const g = surface(28, 56, (u, v, out) => {
+    const th = u * Math.PI * 2, b = (v * bands) % 1, band = v < 0.97 ? 1 + 0.18 * Math.pow(1 - b, 3) : 1;
+    const cap = v < 0.05 ? Math.sqrt(v / 0.05) * 0.6 + 0.4 : v > 0.95 ? Math.sqrt((1 - v) / 0.05) * 0.6 + 0.4 : 1;
+    const w = (w0 + (w1 - w0) * v) * band * cap, n = 1 + (fbm(u * 5, v * 8, seed) - 0.5) * 0.08;
+    const [x, z] = bladeSection(th, w, thick * (w / Math.max(w0, w1)) * band);
+    out.set(x * n, v * len, z * n);
+  });
+  const parts = [g.toNonIndexed()];
+  if (spur) { const sp = spikeGeo(w1 * 0.55, spur, 0.9, 0.35); sp.rotateZ(-2.3); sp.translate(w1 * 0.6, len * 0.97, 0); parts.push(sp.toNonIndexed()); }
+  return mergeGeometries(parts)!;
+}
+/** the walking scythe: a long curved blade from the knee (y=0) to its point on the ground (y=len), bulging toward +X,
+ *  plated along its spine near the knee, edge sharpening toward the point */
+function scytheLegGeo(len: number, width: number, bulge: number, seed = 2): THREE.BufferGeometry {
+  const cx = (t: number) => Math.sin(Math.PI * Math.pow(t, 0.85)) * bulge * len;
+  return surface(24, 72, (u, v, out) => {
+    const th = u * Math.PI * 2, b = (v * 5) % 1, band = v < 0.55 ? 1 + 0.16 * Math.pow(1 - b, 3) : 1;
+    const w = width * Math.pow(1 - v, 0.6) * band + 0.0015, base = v < 0.04 ? 0.5 + 0.5 * Math.sqrt(v / 0.04) : 1;
+    let [x, z] = bladeSection(th, w * base, w * 0.38 * base);
+    if (x < 0) x *= 1.25; // the cutting edge faces the inside of the curve
+    const n = 1 + (fbm(u * 4, v * 10, seed) - 0.5) * 0.06;
+    out.set(cx(v) + x * n, v * len, z * n);
+  });
+}
 /** a curved, flattened, serrated blade along +Y (length len) bulging toward +X */
 function bladeGeo(len: number, width: number, bulge: number, teeth: number): THREE.BufferGeometry {
   const curve = (t: number) => V(Math.sin(t * Math.PI) * bulge * len - t * t * bulge * 0.6 * len, t * len, 0);
@@ -112,7 +142,7 @@ function bladeGeo(len: number, width: number, bulge: number, teeth: number): THR
   }
   return mergeGeometries(parts)!;
 }
-const spikeGeo = (r: number, l: number, bend = 0.4) => { const g = new THREE.ConeGeometry(r, l, 7, 3); const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + l / 2) / l; p.setZ(i, p.getZ(i) + t * t * bend * l); } g.translate(0, l / 2, 0); g.computeVertexNormals(); return g; };
+const spikeGeo = (r: number, l: number, bend = 0.4, flat = 1) => { const g = new THREE.ConeGeometry(r, l, 7, 3); g.scale(flat, 1, 1); const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + l / 2) / l; p.setZ(i, p.getZ(i) + t * t * bend * l); } g.translate(0, l / 2, 0); g.computeVertexNormals(); return g; };
 
 // ---------- placement ----------
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _m4 = new THREE.Matrix4();
@@ -145,7 +175,7 @@ const SEGS: SegDef[] = [
 // distance of each segment centre behind the head centre (segments overlap like shingles)
 const OFFS: number[] = []; { let acc = 0; SEGS.forEach((d, i) => { if (i) acc += (SEGS[i - 1].L + d.L) * 0.5 * (d.kind === 'neck' || SEGS[i - 1].kind === 'neck' ? 0.75 : 0.82); OFFS.push(acc); }); }
 
-const LEG = { coxa: 0.07, femur: 0.23, tibia: 0.25, t1: 0.055, t2: 0.045, claw: 0.11 };
+const LEG = { coxa: 0.07, femur: 0.24, scythe: 0.38 };
 // rest footholds in the body frame (lateral, forward) per thorax pair, and the hip on each thorax segment
 const REST: Array<[number, number]> = [[0.31, -0.2], [0.37, 0.0], [0.33, 0.21]];
 const STRIDE = 0.26, DUTY = 0.56, LIFT = 0.085, SPEED = 0.3;
@@ -154,7 +184,7 @@ const GROUP = (pair: number, side: number) => ((pair % 2 === 0) === (side < 0) ?
 
 interface Part { obj: THREE.Object3D; r: number; vel: THREE.Vector3; ang: THREE.Vector3; rest: boolean }
 interface Spring { p: THREE.Vector3; v: THREE.Vector3; yaw: number; yv: number; pitch: number; pv: number }
-interface LegRig { pair: number; side: number; seg: number; coxa: THREE.Mesh; femur: THREE.Mesh; tibia: THREE.Mesh; t1: THREE.Mesh; t2: THREE.Mesh; claw: THREE.Mesh }
+interface LegRig { pair: number; side: number; seg: number; coxa: THREE.Mesh; femur: THREE.Mesh; scythe: THREE.Mesh }
 
 export class Warrior {
   readonly parts: Part[] = [];
@@ -163,7 +193,6 @@ export class Warrior {
   private legs: LegRig[] = [];
   private mandibles: Array<{ base: THREE.Mesh; blade: THREE.Mesh; side: number }> = [];
   private palps: Array<{ side: number; segs: THREE.Mesh[] }> = [];
-  private antennae: Array<{ side: number; beads: THREE.Mesh[] }> = [];
   private gibbed = false; private gibT = 0; private flash = 0;
   private drops: THREE.InstancedMesh; private dropState: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean; live: boolean }> = [];
   private splat: THREE.Mesh;
@@ -195,10 +224,10 @@ export class Warrior {
         const sternite = d.kind !== 'head';
         mesh(podGeo({ L: d.L * (d.kind === 'abdomen' ? 1.35 : 1.25), W: d.W, Ht: d.Ht, Hb: d.Hb, keel: d.kind === 'head' ? 0.01 : 0.016, rim: d.kind === 'head' ? 0 : 0.05, flare: d.kind === 'thorax' ? 0.01 : 0.005, seed: 40 + i * 3, k: d.kind === 'head' ? 2.4 : 2.2, kBack: d.kind === 'head' ? 2.4 : 9, nose: d.kind === 'head' ? 0.75 : 0.62, tail: d.kind === 'head' ? 0.9 : 1 }), d.kind === 'head' ? M.plate : M.shell, g);
         // intersegmental membrane tucked under the front edge
-        if (sternite) { const mem = mesh(podGeo({ L: d.L * 0.5, W: d.W * 0.86, Ht: d.Ht * 0.8, Hb: d.Hb * 0.8, seed: 60 + i, k: 2 }, 40, 12), M.membrane, g); mem.position.z = -d.L * 0.45; }
+        if (sternite) { const mem = mesh(podGeo({ L: d.L * 0.45, W: d.W * 0.8, Ht: d.Ht * 0.76, Hb: d.Hb * 0.76, seed: 60 + i, k: 2 }, 40, 12), M.membrane, g); mem.position.z = -d.L * 0.45; }
         // dorsal and lateral spines curving back
-        for (let k = 0; k < d.spines; k++) { const s = k ? 1 : -1, sp = mesh(spikeGeo(0.012, 0.055 + R() * 0.02, 0.8), M.blade, g); sp.position.set(s * d.W * 0.72, d.Ht * 0.45, d.L * 0.15); sp.rotation.set(-0.5, 0, -s * 1.1); }
-        if (d.kind !== 'head') { const dsp = mesh(spikeGeo(0.014, 0.05, 1.2), M.blade, g); dsp.position.set(0, d.Ht * 1.05, d.L * 0.2); dsp.rotation.x = -0.4; }
+        for (let k = 0; k < d.spines; k++) { const s = k ? 1 : -1, sp = mesh(spikeGeo(0.016, 0.05 + R() * 0.015, 0.9, 0.3), M.blade, g); sp.position.set(s * d.W * 0.72, d.Ht * 0.45, d.L * 0.15); sp.rotation.set(-0.5, 0, -s * 1.1); }
+        if (d.kind !== 'head') { const dsp = mesh(spikeGeo(0.024, 0.06, 1.3, 0.25), M.blade, g); dsp.position.set(0, d.Ht * 1.05, d.L * 0.2); dsp.rotation.x = -0.4; }
         // spiracles along the abdomen's sides
         if (d.kind === 'abdomen') for (const s of [-1, 1]) { const sp = mesh(new THREE.SphereGeometry(0.011, 10, 6), M.membrane, g); sp.scale.set(0.5, 1, 1.4); sp.position.set(s * d.W * 0.95, -d.Hb * 0.1, 0); }
         // ventral plates (sternites) under the thorax, where the legs attach
@@ -209,15 +238,12 @@ export class Warrior {
       this.springs.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, yv: 0, pitch: 0, pv: 0 });
     });
     // legs: one rig per (pair, side), each piece a separate part
-    const femurG = limbGeo(LEG.femur, (t) => 0.026 * (1 + Math.sin(Math.min(1, t * 1.3) * Math.PI) * 0.5) * (1 - t * 0.25), { spines: 5, spineLen: 0.035, seed: 5 });
-    const tibiaG = limbGeo(LEG.tibia, (t) => 0.02 * (1 + Math.sin(Math.min(1, t * 2) * Math.PI) * 0.3) * (1 - t * 0.4), { spines: 6, spineLen: 0.028, seed: 6 });
-    const coxaG = limbGeo(LEG.coxa, (t) => 0.034 * (1 - t * 0.25) * (1 + Math.sin(t * Math.PI) * 0.25), { seed: 7, flat: 0.9 });
-    const t1G = limbGeo(LEG.t1, (t) => 0.012 * (1 + Math.sin(t * Math.PI) * 0.3), { seed: 8 });
-    const t2G = limbGeo(LEG.t2, (t) => 0.011 * (1 + Math.sin(t * Math.PI) * 0.25), { seed: 9 });
-    const clawG = bladeGeo(LEG.claw, 0.024, 0.28, 5);
+    const femurG = plateLimbGeo(LEG.femur, 0.03, 0.022, 0.024, 4, 0.06, 5);
+    const coxaG = plateLimbGeo(LEG.coxa, 0.038, 0.03, 0.034, 2, 0, 7);
+    const scytheG = scytheLegGeo(LEG.scythe, 0.034, 0.16, 6);
     for (let pair = 0; pair < 3; pair++) for (const side of [-1, 1]) {
-      const rig: LegRig = { pair, side, seg: 2 + pair, coxa: mesh(coxaG, M.leg), femur: mesh(femurG, M.leg), tibia: mesh(tibiaG, M.leg), t1: mesh(t1G, M.leg), t2: mesh(t2G, M.leg), claw: mesh(clawG, M.blade) };
-      add(rig.coxa, 0.04); add(rig.femur, 0.1); add(rig.tibia, 0.1); add(rig.t1, 0.03); add(rig.t2, 0.03); add(rig.claw, 0.05);
+      const rig: LegRig = { pair, side, seg: 2 + pair, coxa: mesh(coxaG, M.plate), femur: mesh(femurG, M.leg), scythe: mesh(scytheG, M.blade) };
+      add(rig.coxa, 0.04); add(rig.femur, 0.1); add(rig.scythe, 0.12);
       this.legs.push(rig);
     }
     // ichor droplets and the splat they leave
@@ -231,12 +257,15 @@ export class Warrior {
   }
 
   private buildHead(g: THREE.Group, mesh: (g: THREE.BufferGeometry, m: THREE.Material, p?: THREE.Object3D) => THREE.Mesh) {
-    // compound eyes: faceted domes on the sides of the capsule
+    // swept crest: a long dome running back over the neck
+    const crest = mesh(podGeo({ L: 0.2, W: 0.04, Ht: 0.045, Hb: 0.012, keel: 0.03, seed: 31, k: 2.2, kBack: 2.2, nose: 0.85, tail: 0.4, sq: 0.9 }, 60, 30), M.plate, g);
+    crest.position.set(0, 0.07, 0.07); crest.rotation.x = -0.42;
+    // eye pits: three glowing pairs set into the front of the capsule
     for (const s of [-1, 1]) {
-      const eye = mesh(new THREE.IcosahedronGeometry(0.032, 3), M.eye, g); eye.scale.set(0.75, 1, 1.25); eye.position.set(s * 0.083, 0.032, -0.035);
-      const brow = mesh(spikeGeo(0.012, 0.11, 1.4), M.blade, g); brow.position.set(s * 0.06, 0.07, -0.01); brow.rotation.set(-1.75, 0, -s * 0.45); // swept horns
+      for (let k = 0; k < 3; k++) { const e = mesh(new THREE.SphereGeometry(0.008 - k * 0.0015, 12, 8), M.eyeGlow, g); e.castShadow = false; e.position.set(s * (0.045 + k * 0.018), 0.045 - k * 0.006, -0.07 + k * 0.022); }
+      const brow = mesh(spikeGeo(0.016, 0.12, 1.5, 0.35), M.blade, g); brow.position.set(s * 0.06, 0.06, 0.0); brow.rotation.set(-1.85, 0, -s * 0.5); // swept horns
+      const cheek = mesh(spikeGeo(0.014, 0.07, 0.8, 0.3), M.blade, g); cheek.position.set(s * 0.09, -0.01, -0.02); cheek.rotation.set(-1.4, 0, -s * 1.2);
     }
-    for (const [x, z] of [[0, -0.045], [-0.02, -0.02], [0.02, -0.02]]) { const o = mesh(new THREE.SphereGeometry(0.008, 10, 8), M.eye, g); o.position.set(x, 0.082, z); } // ocelli
     // clypeus / labrum plate over the mouth
     const lab = mesh(podGeo({ L: 0.05, W: 0.05, Ht: 0.02, Hb: 0.012, seed: 33 }, 30, 12), M.plate, g); lab.position.set(0, -0.01, -0.085);
     const baseG = limbGeo(0.05, (t) => 0.02 * (1 - t * 0.3), { seed: 11 }), bladeG = bladeGeo(0.13, 0.026, 0.35, 6);
@@ -245,15 +274,12 @@ export class Warrior {
       this.mandibles.push({ base, blade, side: s });
       const pal = { side: s, segs: [0.035, 0.03, 0.025].map((l) => mesh(limbGeo(l, (t) => 0.007 * (1 - t * 0.3), { seed: 12 }), M.leg)) };
       this.palps.push(pal);
-      const ant = { side: s, beads: Array.from({ length: 11 }, (_, i) => mesh(limbGeo(i === 0 ? 0.03 : 0.024, (t) => (i === 0 ? 0.01 : 0.0065 - i * 0.0003) * (1 + Math.sin(t * Math.PI) * 0.3), { seed: 13 + i }), M.leg)) };
-      this.antennae.push(ant);
     }
   }
-  /** mandibles, palps and antennae are posed from the head but are parts of their own */
+  /** mandibles and palps are posed from the head but are parts of their own */
   private registerSmallParts() {
     for (const m of this.mandibles) for (const o of [m.base, m.blade]) this.reg(o, 0.03);
     for (const p of this.palps) for (const o of p.segs) this.reg(o, 0.015);
-    for (const a of this.antennae) for (const o of a.beads) this.reg(o, 0.012);
   }
   private reg(o: THREE.Object3D, r: number) { this.env.scene.add(o); this.parts.push({ obj: o, r, vel: new THREE.Vector3(), ang: new THREE.Vector3(), rest: false }); }
 
@@ -342,6 +368,7 @@ export class Warrior {
 
   /** pose everything for time t; mode: still | idle | walk */
   update(t: number, mode: string) {
+    M.membrane.emissiveIntensity = 0.9 + 0.4 * Math.sin(t * 3.1) + this.flash * 2;
     for (const m of SHELL_MATS) m.emissiveIntensity = (m === M.plate ? 0.8 : m === M.leg ? 0.4 : 0.7) * (1 + this.flash * 3) + (mode !== 'still' ? 0.1 * Math.sin(t * 4.3) : 0);
     this.drawDrops();
     this.glow.visible = !this.gibbed;
@@ -378,8 +405,8 @@ export class Warrior {
     });
     this.centre.copy(this.segs[3].position);
     this.glow.position.set(this.centre.x, this.env.ground(this.centre.x, this.centre.z) + 0.05, this.centre.z); this.glow.intensity = 0.35 + (idle ? 0.1 * Math.sin(t * 4.3) : 0) + this.flash;
-    // ---- legs: coxa swings toward the foot, femur/tibia IK to the ankle, tarsi IK to the claw base, claw to the ground
-    const F = new THREE.Vector3(), knee = new THREE.Vector3(), mid = new THREE.Vector3();
+    // ---- legs: coxa swings toward the foot, then two-bone IK: femur to the knee, scythe from the knee to its point
+    const F = new THREE.Vector3(), knee = new THREE.Vector3();
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = SEGS[L.seg];
       const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
@@ -388,17 +415,13 @@ export class Warrior {
       const toFoot = F.clone().sub(hip).setY(0).normalize();
       const C = hip.clone().addScaledVector(toFoot, LEG.coxa * 0.85).addScaledVector(up, -LEG.coxa * 0.45);
       orient(L.coxa, hip, C.clone().sub(hip), up);
-      // claw base sits up and out from the tip; the blade curves back toward the body's tail
+      // femur up and out to a high knee; the scythe comes down from the knee and walks on its point
       const fwd = this.frame(s - OFFS[L.seg]).f, back = fwd.clone().negate();
-      const B = F.clone().addScaledVector(up, LEG.claw * 0.85).addScaledVector(out, LEG.claw * 0.35).addScaledVector(fwd, LEG.claw * 0.2 * (L.pair - 1));
-      const A = B.clone().addScaledVector(up.clone().multiplyScalar(0.8).addScaledVector(out, 0.55).normalize(), (LEG.t1 + LEG.t2) * 0.93);
-      ik(C, A, LEG.femur, LEG.tibia, up.clone().multiplyScalar(0.75).addScaledVector(out, 1), knee); // knee up and out, like a beetle's
-      orient(L.femur, C, knee.clone().sub(C), back); orient(L.tibia, knee, A.clone().sub(knee), back);
-      ik(A, B, LEG.t1, LEG.t2, out.clone().addScaledVector(up, -0.6), mid);
-      orient(L.t1, A, mid.clone().sub(A), back); orient(L.t2, mid, B.clone().sub(mid), back);
-      orient(L.claw, B, F.clone().sub(B), back.clone().addScaledVector(out, 0.6));
+      ik(C, F, LEG.femur, LEG.scythe, up.clone().multiplyScalar(1).addScaledVector(out, 0.55), knee);
+      orient(L.femur, C, knee.clone().sub(C), back);
+      orient(L.scythe, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
     }
-    // ---- head appendages: mandibles open and snap, palps tap, antennae sweep with a travelling wave
+    // ---- head appendages: mandibles open and snap, palps tap
     const head = this.segs[0], hm = head.matrixWorld, toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
     const hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const H = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(hq);
@@ -413,14 +436,6 @@ export class Warrior {
       let a = toW(p.side * 0.055, -0.04, -0.06); const tap = idle ? Math.max(0, Math.sin(t * 3.7 + p.side)) ** 4 * 0.5 : 0;
       const dirs = [H(p.side * 0.6, -0.2, -0.8), H(p.side * 0.3, -0.6 - tap, -0.6), H(0, -0.9, -0.4 + tap)];
       p.segs.forEach((o, i) => { orient(o, a, dirs[i], H(p.side, 0, 0)); a = a.clone().addScaledVector(dirs[i].normalize(), [0.035, 0.03, 0.025][i]); });
-    }
-    for (const an of this.antennae) {
-      let a = toW(an.side * 0.04, 0.07, -0.075);
-      an.beads.forEach((o, i) => {
-        const k = i / 10, sway = idle ? Math.sin(t * 2.1 - i * 0.5 + an.side) * 0.25 * k : 0;
-        const dir = H(an.side * (0.45 + k * 0.5) + sway, 0.55 - k * 0.85, -1 + k * 0.4);
-        orient(o, a, dir, H(0, 1, 0)); a = a.clone().addScaledVector(dir.normalize(), i === 0 ? 0.03 : 0.024);
-      });
     }
   }
   private drawDrops() {

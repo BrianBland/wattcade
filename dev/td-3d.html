@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Dynamo Defense 3D test</title>
+<style>
+html,body{margin:0;height:100%;background:#07090d;overflow:hidden;font:13px system-ui,sans-serif;color:#d8cdb8}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#fx{position:fixed;inset:0;pointer-events:none}
+#bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#bar .g{display:flex;gap:2px;background:rgba(20,18,16,.88);border:1px solid #6b5432;padding:3px}
+#bar .g span{padding:6px 6px;color:#9d8a68;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+#bar button{font:inherit;color:#d8cdb8;background:#2a2621;border:1px solid #4a3f30;padding:6px 10px;min-height:34px;cursor:pointer}
+#bar button.on{background:#b58a3e;color:#140f08;border-color:#e0b864}
+#info{position:fixed;left:8px;top:8px;background:rgba(20,18,16,.8);border:1px solid #6b5432;padding:6px 9px;font-size:11px;line-height:1.5;color:#b9a888}
+</style></head>
+<body><canvas id="gl"></canvas><div id="fx"></div><div id="info"></div><div id="bar"></div>
+<script type="module" src="./td-3d.ts"></script></body></html>

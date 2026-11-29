@@ -134,6 +134,8 @@ export class Lobber {
   private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
+  /** the flash lights cost every lit pixel a light loop even at zero intensity: off while nothing here can fire */
+  setLights(on: boolean) { this.flash.visible = this.fireLight.visible = on; }
   private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
   constructor(private scene: THREE.Scene, private ground: (x: number, z: number) => number) {
     this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900); this.fire = new Layer(scene, true, 1600, FLAME);

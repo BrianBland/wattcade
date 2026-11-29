@@ -355,6 +355,8 @@ function setWave(on: boolean) {
   wave?.setVisible(on);
   for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
   for (const a of Object.values(ALIENS)) a.setVisible(!on && a === alien);
+  // the hero weapons' flash lights are always in the shaders' light loops, lit or not: off while the wave shows
+  zapLight.visible = !on; lob.setLights(!on);
   if (on) S.zoom = 'game';
 }
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }

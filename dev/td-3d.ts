@@ -322,7 +322,7 @@ let alien: Alien = ALIENS[S.enemy] ?? warrior;
 let wave: Wave | null = null;
 function setWave(on: boolean) {
   S.wave = on ? '1' : '0';
-  if (on && !wave) wave = new Wave(ENV, scene, camera, { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0' });
+  if (on && !wave) wave = new Wave(ENV, scene, camera, { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0', skin: Q.get('skin') !== '0' });
   wave?.setVisible(on);
   for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
   for (const a of Object.values(ALIENS)) a.setVisible(!on && a === alien);
@@ -640,6 +640,7 @@ async function runBench() {
     ['aliens hidden', () => hide('aliens', false)],
     ['aliens hidden + frozen', () => { hide('aliens', false); BENCH.sim = false; }],
     ['ground only', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; }],
+    ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];
   const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n\n${'test'.padEnd(24)}  fps   worst  script  calls  ktris`;
   for (const [name, set] of steps) {

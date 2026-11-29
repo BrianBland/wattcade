@@ -229,6 +229,9 @@ export class Glider implements Alien {
   private bodyPts: THREE.Vector3[] = []; private tailPts: THREE.Vector3[] = [];
   /** test page: hold this heading (radians, 0 = head toward −Z) instead of following the road */
   faceYaw: number | null = null;
+  /** in a crowd at game zoom: while it simply flies, its tubes and wing membranes are reshaped every other frame
+   *  (staggered by `crowdPhase`) and only carried along between; the flight path itself still moves every frame */
+  crowd = false; crowdPhase = 0;
 
   /** samples along each wing bone (fewer at crowd detail) */
   private readonly S = seg(SAMPLES, 10);
@@ -597,6 +600,11 @@ export class Glider implements Alien {
     this.body.position.copy(this.pos); this.body.quaternion.copy(this.q); this.body.updateMatrixWorld();
     this.centre.copy(this.pos);
     const live = mode !== 'still' && mode !== 'dead', dead = mode === 'dead', down = dead && this.landed;
+    if (this.crowd && live && te <= 0.05 && this.flinch <= 0 && !this.tailOff && (this.crowdPhase++ & 1)) {
+      this.tailRoot.position.copy(this.pos); this.tailRoot.quaternion.copy(this.q);
+      for (const w of this.wings) if (!w.torn) { w.root.position.copy(this.pos); w.root.quaternion.copy(this.q); }
+      this.glow.position.copy(this.pos); return;
+    }
     const rigid = te > 0.05 ? 1 - te * 0.85 : 1;
     // ---- neck and body: the head holds steady against the heave and looks about slowly; when dead the neck slumps
     const ctrl = BODY_CTRL.map((c) => c.clone());

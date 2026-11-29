@@ -143,6 +143,8 @@ export class Insect implements Alien {
   private get armSpecs(): ArmSpec[] { const a = this.sp.arms; return !a ? [] : Array.isArray(a) ? a : [a]; }
   get partCount() { return this.parts.length; }
   get isGibbed() { return this.gibbed; }
+  /** walking speed along the road (units a second) */
+  get speed() { return this.sp.gait.speed; }
   roots() { return this.segs; }
   triangles(): number {
     let n = 0; for (const p of this.parts) p.obj.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index ? g.index.count : g.attributes.position.count) / 3; });

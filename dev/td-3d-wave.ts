@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeStatic, mergeStaticAll } from './td-3d-merge';
 import { Batcher } from './td-3d-batch';
+import { AlienSkin } from './td-3d-skin';
 import { withDetail } from './td-3d-three';
 import { TeslaTower } from './td-3d-tesla';
 import { Flamethrower, Mortar, PrismLens } from './td-3d-towers';
@@ -10,6 +11,7 @@ import { Warrior } from './td-3d-warrior';
 import { Glider } from './td-3d-glider';
 import { Broodmother } from './td-3d-brood';
 import { makeSpecies, type SpeciesId } from './td-3d-species';
+import { Insect } from './td-3d-insect';
 import { Outpost } from './td-3d-outpost';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { V, rng } from './td-3d-util';
@@ -35,9 +37,12 @@ export class Wave {
    *  make every lit pixel on screen loop over all 70 (that was most of a phone's frame) */
   private lights: THREE.Object3D[] = [];
   private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = []; private poolMesh!: THREE.InstancedMesh;
+  /** each crowd alien drawn as one skinned mesh per material (see td-3d-skin.ts); ?skin=0 batches them instead */
+  private skins: AlienSkin[] = []; private half: number[] = []; private frame = 0; private tops: THREE.Object3D[][] = []; private skinned = true;
   readonly merged = { before: 0, after: 0, reasons: {} as Record<string, number> };
   /** `detail`: share of the usual segment counts (game zoom needs far fewer); `batch`: draw through the Batcher */
-  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean } = {}) {
+  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean; skin?: boolean } = {}) {
+    this.skinned = opts.skin !== false;
     const t0 = performance.now(), before = new Set(scene.children);
     if (opts.batch !== false) this.batcher = new Batcher(scene);
     withDetail(opts.detail ?? 1, () => this.populate(scene, camera));
@@ -77,6 +82,7 @@ export class Wave {
       this.outpost = o;
     }
     // aliens spaced along the road
+    const crowd: THREE.Object3D[] = [];
     const kinds: string[] = []; for (const [k, n] of WAVE_MIX) for (let i = 0; i < n; i++) kinds.push(k);
     for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(this.R() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
     kinds.forEach((k, i) => {
@@ -86,6 +92,9 @@ export class Wave {
       const pre = new Set(scene.children);
       const a: Alien = k === 'warrior' ? new Warrior(e, s) : k === 'glider' ? new Glider(e, s) : k === 'brood' ? new Broodmother(e, s) : makeSpecies(k as SpeciesId, e, s);
       a.setVisible(true); this.aliens.push(a);
+      if (a instanceof Glider) { a.crowd = true; a.crowdPhase = i & 1; }
+      // slow walkers pose at 30 Hz, half of them each frame: a frame's walk is well under a pixel at game zoom
+      this.half.push(a instanceof Insect && a.speed <= 0.3 ? 1 + (i & 1) : 0);
       // bake each part's rigid pieces (plates, scales, spikes, eyes) into one mesh per material: Safari's WebGL runs a
       // batch's multi-draw as one GPU draw per instance, so instances (not triangles) are what a crowd costs a phone.
       // The exercise walks it, jolts it (a lightning reflex, a burn, a stagger) and lets it settle, so anything that
@@ -103,8 +112,11 @@ export class Wave {
         }
       });
       a.rebuild(); // clear the exercise's burn, reflex and stagger
+      crowd.push(...objs); this.tops.push(objs);
       this.merged.before += st.before; this.merged.after += st.after; for (const r in st.reasons) this.merged.reasons[r] = (this.merged.reasons[r] ?? 0) + st.reasons[r];
     });
+    // the whole crowd as one skinned mesh per material: a few dozen draws instead of thousands
+    if (this.skinned) this.skins.push(new AlienSkin(scene, crowd));
   }
   setVisible(v: boolean) { this.poolMesh.visible = v; for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
@@ -122,7 +134,15 @@ export class Wave {
     if (upload) this.batcher?.sync();
   }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
-    for (const a of this.aliens) { a.step(dt); a.update(t, 'walk'); }
+    this.frame++;
+    if (this.frame === 1) for (const a of this.aliens) if (a instanceof Glider) a.crowdPhase = 0; // and reshapes every Glider
+    for (let i = 0; i < this.aliens.length; i++) {
+      const a = this.aliens[i], h = this.half[i];
+      // not posed this frame: its parts keep last frame's world matrices (skipped by updateMatrixWorld)
+      const still = this.frame > 1 && !!h && ((this.frame + h) & 1) === 1; // the first frame poses everyone for (const o of this.tops[i]) o.userData.still = still;
+      if (still) continue;
+      a.step(h ? dt * 2 : dt); a.update(t, 'walk');
+    }
     for (const entry of this.towers) {
       const tw = entry.t, at = tw.root.position, target = this.nearest(at);
       if (tw instanceof TeslaTower) { // re-struck ~14 times a second, as the hero's are; staggered so they don't all land on one frame
@@ -148,7 +168,7 @@ const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Colo
 /** a glow pool's strength per unit of the light's intensity (matched by eye to the point lights it stands in for) */
 const POOL_K = 0.6;
 const base = THREE.Object3D.prototype.updateMatrixWorld;
-function skipHidden(this: THREE.Object3D, force?: boolean) { if (this.visible) base.call(this, force); }
+function skipHidden(this: THREE.Object3D, force?: boolean) { if (this.visible && !this.userData.still) base.call(this, force); }
 
 /** a short version of the page's exercise sweep: turning and firing, so moving parts stay separate. A wave tower
  *  never changes level, so only its own level is exercised (the others' parts stay hidden for good) */

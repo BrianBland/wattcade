@@ -101,7 +101,7 @@ export class Batcher {
     const seen = new Set<THREE.Object3D>();
     for (const root of roots) root.traverse((o) => {
       if (seen.has(o)) return; seen.add(o);
-      if (!(o as THREE.Mesh).isMesh || o.userData.merged) return; // baked into a merged mesh: never drawn again
+      if (!(o as THREE.Mesh).isMesh || o.userData.merged || o.userData.skinned) return; // baked into a merged mesh: never drawn again
       this.stats.meshes++;
       const why = this.eligible(o);
       if (why) { this.stats.skipped[why] = (this.stats.skipped[why] ?? 0) + 1; return; }

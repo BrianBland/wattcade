@@ -116,6 +116,9 @@ function jagged(a: THREE.Vector3, b: THREE.Vector3, R: () => number, amp: number
 const boltMat = (r: number, g: number, b: number, opacity: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: true });
 
 /** a branching lightning bolt: a white-hot core, a saturated blue sheath, a fading afterimage of the last strike, and flares at both ends */
+/** gauge cover glass: thin enough that plain transparency reads the same as refraction, and it keeps the Tesla out of
+ *  the renderer's extra transmission pass (a second full-scene render for a 3 cm lens) */
+const GAUGE_GLASS = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.12, depthWrite: false });
 export class Bolt {
   readonly group = new THREE.Group();
   private core = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.75, 2.3, 4.6, 1));
@@ -236,7 +239,7 @@ export class TeslaTower {
     const fm = mesh(new THREE.CircleGeometry(0.033, 24), new THREE.MeshStandardMaterial({ map: face, roughness: 0.4 }), gauge, 0, 0, 0.011); fm.castShadow = false;
     this.needle = new THREE.Group(); this.needle.position.z = 0.013; gauge.add(this.needle);
     mesh(new THREE.BoxGeometry(0.003, 0.027, 0.002), new THREE.MeshBasicMaterial({ color: 0x8a1a10 }), this.needle, 0, 0.012, 0);
-    mesh(new THREE.SphereGeometry(0.031, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 0.95, roughness: 0.02, thickness: 0.005, transparent: true }), gauge, 0, 0, 0.011).rotation.x = Math.PI / 2;
+    mesh(new THREE.SphereGeometry(0.031, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), GAUGE_GLASS, gauge, 0, 0, 0.011).rotation.x = Math.PI / 2;
     // front corners: an amber warning lamp in a cage, and a spark gap between two brass balls
     const lampAt = V(Math.cos(Math.PI / 4) * 0.37, 0.13, Math.sin(Math.PI / 4) * 0.37);
     mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.025, 16), M.dark, r, lampAt.x, lampAt.y + 0.012, lampAt.z);

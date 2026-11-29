@@ -4,12 +4,22 @@
 html,body{margin:0;height:100%;background:#07090d;overflow:hidden;font:13px system-ui,sans-serif;color:#d8cdb8}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 #fx{position:fixed;inset:0;pointer-events:none}
-#bar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-#bar .g{display:flex;gap:2px;background:rgba(20,18,16,.88);border:1px solid #6b5432;padding:3px}
-#bar .g span{padding:6px 6px;color:#9d8a68;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-#bar button{font:inherit;color:#d8cdb8;background:#2a2621;border:1px solid #4a3f30;padding:6px 10px;min-height:34px;cursor:pointer}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:0 8px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+#bar>*{pointer-events:auto}
+#opts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-height:42vh;overflow-y:auto;background:rgba(12,11,10,.9);border:1px solid #6b5432;padding:6px}
+#opts[hidden]{display:none}
+#bar .g{display:flex;flex-wrap:wrap;align-items:center;gap:2px;background:rgba(20,18,16,.88);border:1px solid #4a3f30;padding:3px}
+#bar .g span{padding:6px;color:#9d8a68;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+#bar button{font:inherit;color:#d8cdb8;background:#2a2621;border:1px solid #4a3f30;padding:6px 10px;min-height:36px;cursor:pointer;white-space:nowrap}
 #bar button.on{background:#b58a3e;color:#140f08;border-color:#e0b864}
-#info{position:fixed;left:8px;top:8px;background:rgba(20,18,16,.8);border:1px solid #6b5432;padding:6px 9px;font-size:11px;line-height:1.5;color:#b9a888}
+#bar button:disabled{opacity:.35;cursor:default}
+#act{display:flex;gap:4px;align-items:stretch;align-self:center;max-width:100%;background:rgba(20,18,16,.9);border:1px solid #6b5432;padding:4px}
+#act .strip{display:flex;gap:2px;overflow-x:auto;min-width:0;scrollbar-width:none}
+#act .strip::-webkit-scrollbar{display:none}
+#act button.go{font-weight:600;min-width:52px;background:#3a2e1c;border-color:#b58a3e;color:#f0dcb0}
+#act button.kill{background:#5a1c14;border-color:#c0583a}
+#act button.icon{min-width:40px;padding:6px 8px;font-size:16px}
+#info{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));max-width:calc(100% - 34px);background:rgba(20,18,16,.8);border:1px solid #6b5432;padding:6px 9px;font-size:11px;line-height:1.5;color:#b9a888}
 </style></head>
 <body><canvas id="gl"></canvas><div id="fx"></div><div id="info"></div><div id="bar"></div>
 <script type="module" src="./td-3d.ts"></script></body></html>

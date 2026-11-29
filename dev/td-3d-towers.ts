@@ -747,7 +747,8 @@ export class Mortar implements Tower {
     const L5 = this.lv.at(r, 5), L5h = this.lv.at(h, 5);
     this.inlay = masterwork(L5, new THREE.Color(2.6, 1.6, 0.15));
     this.beacons = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.15, 0.05) });
-    const redGlass = new THREE.MeshPhysicalMaterial({ color: 0xffb0a0, transmission: 0.85, thickness: 0.02, roughness: 0.05, ior: 1.4, transparent: true, opacity: 0.8 });
+    // plain transparency, not transmission: a thin tube reads the same and keeps the Mortar out of the extra transmission pass
+    const redGlass = new THREE.MeshPhysicalMaterial({ color: 0xff4030, emissive: 0xff2a10, emissiveIntensity: 0.55, roughness: 0.08, transparent: true, opacity: 0.38, depthWrite: false });
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(s * 0.2, 0.07, -0.16); L5h.add(g);
       mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.03, 20), M.dark, g, 0, 0.015, 0);

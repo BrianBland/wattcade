@@ -1,0 +1,122 @@
+// Draw-call reduction for code-built models: after a model is built, run it through its motions (`exercise`) and
+// watch which objects ever change transform, visibility, geometry or material. Every mesh that never moves relative
+// to its nearest moving ancestor (the "anchor": a turret head, a level group, the root) is baked into one merged
+// mesh per anchor and material. The originals stay in the tree, hidden, so code that reads their world positions
+// keeps working. Phones pay per draw call (and again for each shadow and transmission pass), so a 250-mesh tower
+// built from rivets, bolts and plates collapses to a few dozen draws with identical pixels.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+type Sig = string;
+const sig = (o: THREE.Object3D): Sig => {
+  o.updateMatrix();
+  const m = o as THREE.Mesh, e = o.matrix.elements;
+  let s = (o.visible ? 'v' : 'h') + e.map((x) => x.toFixed(5)).join(',');
+  if (m.isMesh) {
+    const g = m.geometry, a = g.attributes.position as THREE.BufferAttribute;
+    s += '|' + g.uuid + ':' + (a ? a.version + ':' + a.count : '') + ':' + (g.index ? g.index.version : '') + ':' + g.drawRange.start + ':' + g.drawRange.count + '|' + (Array.isArray(m.material) ? 'arr' : m.material.uuid);
+  }
+  return s;
+};
+
+/** a material's look as a string: two materials built separately with the same settings and textures print the same,
+ *  so their meshes can share one draw. Shader materials and patched shaders stay unique */
+const SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners', 'needsUpdate']);
+function matPrint(m: THREE.Material): string {
+  const sm = m as THREE.ShaderMaterial;
+  if (sm.isShaderMaterial || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return m.uuid;
+  const r = m as unknown as Record<string, unknown>, out: string[] = [m.type];
+  for (const k of Object.keys(r).sort()) {
+    if (SKIP.has(k) || k.startsWith('_')) continue;
+    const v = r[k];
+    if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') out.push(k + '=' + v);
+    else if ((v as THREE.Color).isColor) out.push(k + '=' + (v as THREE.Color).getHexString());
+    else if ((v as THREE.Texture).isTexture) out.push(k + '=' + (v as THREE.Texture).uuid);
+    else if ((v as THREE.Vector2).isVector2) out.push(k + '=' + (v as THREE.Vector2).x + ',' + (v as THREE.Vector2).y);
+    else if ((v as THREE.Euler).isEuler) out.push(k + '=' + (v as THREE.Euler).toArray().join(','));
+    else return m.uuid; // anything else (arrays, plain objects): don't guess
+  }
+  return out.join(';');
+}
+
+/** objects whose state changed at any point while `exercise` ran (it calls `check` between steps), and the materials
+ *  whose settings changed (they animate, so each keeps its own draws) */
+function watch(root: THREE.Object3D, exercise: (check: () => void) => void): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
+  const base = new Map<THREE.Object3D, Sig>(), moved = new Set<THREE.Object3D>(), mats = new Map<THREE.Material, string>(), live = new Set<THREE.Material>();
+  const matsOf = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
+  root.traverse((o) => { base.set(o, sig(o)); for (const m of matsOf(o)) mats.set(m, matPrint(m)); });
+  const check = () => root.traverse((o) => {
+    const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o);
+    for (const m of matsOf(o)) { const p = mats.get(m); if (p === undefined || p !== matPrint(m)) live.add(m); }
+  });
+  exercise(check); check();
+  return { moved, live };
+}
+
+const KEEP = ['position', 'normal', 'uv'];
+function prep(m: THREE.Mesh, toAnchor: THREE.Matrix4): THREE.BufferGeometry | null {
+  const src = m.geometry;
+  if (src.morphAttributes && Object.keys(src.morphAttributes).length) return null;
+  const g = new THREE.BufferGeometry();
+  const n = src.attributes.position.count;
+  for (const k of KEEP) {
+    const a = src.attributes[k] as THREE.BufferAttribute | undefined;
+    if (a) g.setAttribute(k, a.clone());
+    else if (k === 'uv') g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  }
+  if (!g.attributes.normal) { g.setIndex(src.index ? src.index.clone() : null); g.computeVertexNormals(); }
+  const idx = src.index ? Array.from(src.index.array as ArrayLike<number>) : Array.from({ length: n }, (_, i) => i);
+  g.setIndex(idx);
+  g.applyMatrix4(toAnchor);
+  // a mirrored transform flips the winding; swap it back so faces stay front-facing
+  if (toAnchor.determinant() < 0) { const ia = g.index!.array as Uint32Array | Uint16Array; for (let i = 0; i < ia.length; i += 3) { const t = ia[i + 1]; ia[i + 1] = ia[i + 2]; ia[i + 2] = t; } }
+  return g;
+}
+
+export interface MergeStats { before: number; after: number; reasons: Record<string, number> }
+
+/** bake every static mesh under `root` into one mesh per (anchor, material, shadow flags); see the file comment */
+export function mergeStatic(root: THREE.Object3D, exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean): MergeStats {
+  const { moved, live } = watch(root, exercise), prints = new Map<THREE.Material, string>();
+  const matKey = (m: THREE.Material) => { if (live.has(m)) return m.uuid; let p = prints.get(m); if (p === undefined) prints.set(m, (p = matPrint(m))); return p; };
+  const skipped = new Set<THREE.Object3D>();
+  if (skip) root.traverse((o) => { if (skip(o)) o.traverse((c) => skipped.add(c)); });
+  const groups = new Map<string, { anchor: THREE.Object3D; mat: THREE.Material; meshes: THREE.Mesh[]; cast: boolean; recv: boolean; order: number }>();
+  let before = 0; const reasons: Record<string, number> = {};
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible) return;
+    before++;
+    const why = (r: string) => { reasons[r] = (reasons[r] ?? 0) + 1; };
+    if (moved.has(m)) return why('moves');
+    if (m.children.length) return why('children');
+    if (skipped.has(m) || Array.isArray(m.material) || (m as THREE.InstancedMesh).isInstancedMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+    if (m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return why('hook');
+    // see-through surfaces are depth-sorted per object; merged, their facets would draw in a different order
+    const mm = m.material as THREE.MeshPhysicalMaterial; if (mm.transparent || mm.transmission > 0) return why('see-through');
+    // climb to the nearest ancestor that moves (or the root); every object between must be still and visible
+    let a = m.parent!;
+    while (a !== root && !moved.has(a)) { if (!a.visible) break; a = a.parent!; }
+    if (a !== root && !moved.has(a)) return why('hidden'); // under a hidden, still group: leave it alone
+    const key = `${a.uuid}|${matKey(m.material)}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { anchor: a, mat: m.material, meshes: [], cast: m.castShadow, recv: m.receiveShadow, order: m.renderOrder }));
+    g.meshes.push(m);
+  });
+  let saved = 0;
+  const inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
+  for (const g of groups.values()) {
+    if (g.meshes.length < 2) { reasons.alone = (reasons.alone ?? 0) + 1; continue; }
+    g.anchor.updateWorldMatrix(true, true); inv.copy(g.anchor.matrixWorld).invert();
+    const geos: THREE.BufferGeometry[] = [], used: THREE.Mesh[] = [];
+    for (const m of g.meshes) { const p = prep(m, rel.multiplyMatrices(inv, m.matrixWorld)); if (p) { geos.push(p); used.push(m); } }
+    if (geos.length < 2) continue;
+    const merged = mergeGeometries(geos, false); geos.forEach((x) => x.dispose());
+    if (!merged) continue;
+    const out = new THREE.Mesh(merged, g.mat); out.name = 'merged'; out.castShadow = g.cast; out.receiveShadow = g.recv; out.renderOrder = g.order;
+    g.anchor.add(out);
+    for (const m of used) m.visible = false;
+    saved += used.length - 1;
+  }
+  return { before, after: before - saved, reasons };
+}

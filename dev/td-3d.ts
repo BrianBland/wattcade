@@ -17,7 +17,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { mergeStatic } from './td-3d-merge';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -28,8 +28,14 @@ const S = {
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; 
+// no MSAA on the canvas: every frame goes through the composer, whose targets carry the image; the canvas only gets
+// the final full-screen copy
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+// shadows render once per frame (the loop flags them), not again for every cube-map face the Prism captures
+renderer.shadowMap.autoUpdate = false;
+// the refraction behind glass is blurred by its roughness anyway: half-resolution costs nothing visible
+renderer.transmissionResolutionScale = 0.5;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
@@ -221,6 +227,9 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
 
 // ---------- assemble ----------
 const ground = buildGround(); scene.add(ground, buildSkirt());
+// the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera
+// sees the plane edge-on: it captures the reflections with a bump-free copy
+const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(); groundFlat.bumpMap = null;
 const props = new THREE.Group(); scene.add(props);
 {
   const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1));
@@ -256,6 +265,22 @@ const TOWER_NAME: Record<string, string> = { tesla: 'Tesla', flamer: 'Flamethrow
 /** show one tower on the pad; the weapon buttons switch to the tower that fires them */
 function pickTower(k = S.tower) { S.tower = k; for (const [n, tw] of Object.entries(TOWERS)) tw.root.visible = n === k; for (const tw of [tesla, flamer, prism, mortar]) tw.setLevel(Number(S.level)); }
 function useTower(k: string) { if (S.tower !== k) { pickTower(k); buildBar(); } }
+// merge each tower's static parts (and the props) into a few draws; each tower is first run through every level and
+// its full firing cycle so anything that ever moves stays a separate mesh
+{
+  const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(TOWER_AT));
+  const sweep = (setLevel: (l: number) => void, step: (t: number, i: number) => void) => (check: () => void) => {
+    for (let l = 1; l <= 5; l++) { setLevel(l); check(); for (let i = 0; i < 480; i++) { step(i / 120, i); if (i % 8 === 0) check(); } }
+  };
+  const stats: string[] = [];
+  const run = (name: string, root: THREE.Object3D, ex: (check: () => void) => void) => { if (Q.get('merge') === 'off') return; const r = mergeStatic(root, ex); stats.push(`${name} ${r.before}→${r.after} ${JSON.stringify(r.reasons)}`); };
+  run('tesla', tesla.root, sweep((l) => tesla.setLevel(l), (t, i) => tesla.update(t, R, i % 120 < 60)));
+  run('flamer', flamer.root, sweep((l) => flamer.setLevel(l), (t, i) => flamer.update(t, 1 / 120, aims[(i / 120) | 0], i % 120 < 70, 1.2)));
+  run('prism', prism.root, sweep((l) => prism.setLevel(l), (t, i) => { if (i === 0) prism.fire(() => aims[0], () => {}); prism.update(t, 1 / 120, camera); }));
+  run('mortar', mortar.root, sweep((l) => mortar.setLevel(l), (t, i) => { mortar.update(t, 1 / 120, aims[(i / 120) | 0]); if (i % 240 === 10) mortar.fire(); }));
+  run('props', props, () => {});
+  (window as unknown as Record<string, unknown>).__merge = stats;
+}
 pickTower();
 // the road as arc length → point/tangent, for the alien's walk
 const ROAD_S: number[] = [0]; for (let i = 1; i < ROAD.length; i++) ROAD_S.push(ROAD_S[i - 1] + ROAD[i].distanceTo(ROAD[i - 1]));
@@ -363,7 +388,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : ({ Glider: 1.2, Broodmother: 1.5 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? 5.2 : 3.4) : h / 68;
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : ({ Glider: 1.2, Broodmother: 1.5 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
@@ -373,11 +398,13 @@ function applyCamera(spinA = 0) {
   camera.up.set(0, 1, 0); if (S.cam === 'top') camera.up.set(0, 0, -1);
   camera.lookAt(tgt); camera.updateProjectionMatrix();
 }
+/** render scale: the device's pixel ratio (capped at 2), lowered in steps only while frames run long (see adapt) */
+const DPR_MAX = Q.has('dpr') ? Number(Q.get('dpr')) : Math.min(devicePixelRatio, 2); let dpr = DPR_MAX;
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) / S.px);
+  renderer.setPixelRatio(dpr / S.px);
   renderer.setSize(w, h, false);
-  composer.setPixelRatio(Math.min(devicePixelRatio, 2) / S.px); composer.setSize(w, h);
+  composer.setPixelRatio(dpr / S.px); composer.setSize(w, h);
   canvas.style.imageRendering = S.px > 1 ? 'pixelated' : 'auto';
   applyCamera();
 }
@@ -385,11 +412,15 @@ addEventListener('resize', resize);
 // bloom: only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-// zero any NaN pixel before the bloom (the transmission + dispersion shader can emit one at a glancing facet, and the
-// blur would spread it into a black frame)
-composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = (any(isnan(c)) || any(isinf(c))) ? vec4(0.0, 0.0, 0.0, 1.0) : c; }' }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
+// the bright-pass drops any NaN pixel (the transmission + dispersion shader can emit one at a glancing facet), so the
+// blur can't spread it into a black frame; done here rather than in a separate full-screen pass
+{
+  const hp = (bloom as unknown as { materialHighPassFilter: THREE.ShaderMaterial }).materialHighPassFilter;
+  hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);');
+  // the glow is soft: start its blur chain at a quarter of the screen instead of half
+  const ss = bloom.setSize.bind(bloom); bloom.setSize = (w: number, h: number) => ss(w / 2, h / 2);
+}
 composer.addPass(bloom); composer.addPass(new OutputPass());
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
@@ -414,35 +445,47 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
+/** the weapon the Hit / Kill buttons fire */
+const WEAPONS: Array<[string, (kill: boolean) => void, boolean]> = [
+  ['Zap', zap, false], ['Gatling', shoot, false], ['Laser', laser, false], ['Railgun', rail, false],
+  ['Flamethrower', burn, true], ['Fireball', (k) => lobAt('fire', k), true], ['Mortar', (k) => lobAt('mortar', k), true],
+];
+let weapon = 'Zap', optsOpen = (() => { try { return localStorage.getItem('td3d.opts') === '1'; } catch { return false; } })();
+const btn = (name: string, fn: () => void, cls = '') => { const b = document.createElement('button'); b.textContent = name; b.onclick = fn; if (cls) b.className = cls; return b; };
+/** bottom bar: an always-visible action row (weapon strip, Hit, Kill, Rebuild, Options) and, above it, the option
+ *  groups, collapsed by default so the scene stays visible */
 function buildBar() {
   const bar = document.getElementById('bar')!; bar.innerHTML = '';
+  if (Q.has('shot')) { bar.style.display = 'none'; return; }
+  const opts = document.createElement('div'); opts.id = 'opts'; opts.hidden = !optsOpen;
   for (const [k, label, vals] of OPTS) {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
-    for (const [v, name] of vals) {
-      const b = document.createElement('button'); b.textContent = name; if (String(S[k]) === v) b.className = 'on';
-      b.onclick = () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar(); };
-      g.appendChild(b);
-    }
-    bar.appendChild(g);
+    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
+    opts.appendChild(g);
   }
-  for (const kill of [false, true]) {
-    const act = document.createElement('div'); act.className = 'g'; act.innerHTML = `<span>${kill ? 'Kill' : 'Hit'}</span>`;
-    const ground = !alien.flying;
-    for (const [name, fn, ok] of [['Zap', () => zap(kill), true], ['Gatling', () => shoot(kill), true], ['Laser', () => laser(kill), true], ['Railgun', () => rail(kill), true], ['Flamethrower', () => burn(kill), ground], ['Fireball', () => lobAt('fire', kill), ground], ['Mortar', () => lobAt('mortar', kill), ground]] as Array<[string, () => void, boolean]>) {
-      const b = document.createElement('button'); b.textContent = name; b.onclick = fn; if (!ok) { b.disabled = true; b.style.opacity = '0.4'; b.title = 'ground only'; } act.appendChild(b);
-    }
-    bar.appendChild(act);
+  const g = document.createElement('div'); g.className = 'g'; g.innerHTML = '<span>View</span>';
+  g.appendChild(btn(S.spin ? 'Stop turning' : 'Turn table', () => { S.spin = !S.spin; spinA = 0; applyCamera(); buildBar(); }, S.spin ? 'on' : ''));
+  opts.appendChild(g);
+  bar.appendChild(opts);
+  const act = document.createElement('div'); act.id = 'act';
+  const strip = document.createElement('div'); strip.className = 'strip';
+  const ground = !alien.flying;
+  if (!ground && WEAPONS.find(([n]) => n === weapon)![2]) weapon = 'Zap';
+  for (const [name, , groundOnly] of WEAPONS) {
+    const b = btn(name, () => { weapon = name; buildBar(); }, name === weapon ? 'on' : '');
+    if (groundOnly && !ground) { b.disabled = true; b.title = 'ground only'; }
+    strip.appendChild(b);
   }
-  const misc = document.createElement('div'); misc.className = 'g';
-  const extra: Array<[string, () => void]> = [['Rebuild', () => { alien.rebuild(); lob.clear(); holes.clear(); }]];
-  if (alien instanceof Broodmother) extra.unshift(['Birth', () => (alien as Broodmother).birth()]);
-  for (const [name, fn] of extra) { const b = document.createElement('button'); b.textContent = name; b.onclick = fn; misc.appendChild(b); }
-  bar.appendChild(misc);
-  const g = document.createElement('div'); g.className = 'g';
-  const b = document.createElement('button'); b.textContent = S.spin ? 'Stop turning' : 'Turn table'; if (S.spin) b.className = 'on';
-  b.onclick = () => { S.spin = !S.spin; spinA = 0; applyCamera(); buildBar(); };
-  g.appendChild(b); bar.appendChild(g);
-  if (Q.has('shot')) bar.style.display = 'none';
+  act.appendChild(strip);
+  const fire = (kill: boolean) => WEAPONS.find(([n]) => n === weapon)![1](kill);
+  act.appendChild(btn('Hit', () => fire(false), 'go'));
+  act.appendChild(btn('Kill', () => fire(true), 'go kill'));
+  if (alien instanceof Broodmother) act.appendChild(btn('Birth', () => (alien as Broodmother).birth()));
+  act.appendChild(btn('↺', () => { alien.rebuild(); lob.clear(); holes.clear(); }, 'icon')).title = 'Rebuild the alien';
+  act.appendChild(btn('⚙', () => { optsOpen = !optsOpen; try { localStorage.setItem('td3d.opts', optsOpen ? '1' : '0'); } catch { /* private mode */ } buildBar(); }, 'icon' + (optsOpen ? ' on' : ''))).title = 'Options';
+  bar.appendChild(act);
+  // keep the selected weapon in view on narrow screens
+  strip.querySelector<HTMLElement>('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // ---------- loop ----------
@@ -453,9 +496,25 @@ const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
 // screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar|birth, kill=1, at=seconds after the event
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
 function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
-let shotDone = false, physAcc = 0;
+let shotDone = false, physAcc = 0, frameN = 0;
+/** adaptive render scale: when frames average over ~22 ms for a second, drop the pixel ratio a step (never below 1);
+ *  when they come in under ~13 ms, step back up toward the device's own. A fast device never leaves full resolution */
+let adaptT = 0, adaptN = 0, adaptMs = 0;
+function adapt(dt: number) {
+  if (fixedT !== null || Q.has('dpr')) return;
+  adaptT += dt; adaptN++; adaptMs += dt * 1000;
+  if (adaptT < 1) return;
+  const avg = adaptMs / adaptN; adaptT = adaptN = adaptMs = 0;
+  const next = avg > 22 ? Math.max(1, dpr - 0.25) : avg < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
+  if (next !== dpr) { dpr = next; resize(); }
+}
 function frame(now: number) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  frameBody(now, dt);
+  if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
+  if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
+}
+function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
@@ -480,16 +539,18 @@ function frame(now: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
-  // the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the cube camera sees
-  // the plane edge-on; capture the reflections without it
-  if (prism.root.visible) { const gm = ground.material as THREE.MeshStandardMaterial, bm = gm.bumpMap; gm.bumpMap = null; gm.needsUpdate = true; prism.reflect(renderer, scene); gm.bumpMap = bm; gm.needsUpdate = true; }
-  renderer.info.reset(); if (S.bloom === 'on') composer.render(); else renderer.render(scene, camera);
+  // reflections move slowly (only the alien and the arcs change): refresh the cube map every third frame
+  renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
+  if (prism.root.visible && (fixedT !== null || frameN % 3 === 0)) { ground.material = groundFlat; prism.reflect(renderer, scene); ground.material = groundMat; }
+  frameN++;
+  renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();
+  adapt(dt);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
-  if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
-  if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
+  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
-(window as unknown as Record<string, unknown>).__td3d = { holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
+/** dev bench: time n full frames (sim + render, GPU flushed) */
+function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
+(window as unknown as Record<string, unknown>).__td3d = { bench, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
 for (const a of Object.values(ALIENS)) a.setVisible(a === alien);

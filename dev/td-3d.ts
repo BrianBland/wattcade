@@ -609,8 +609,9 @@ function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
   if (wave && S.wave === '1' && BENCH.sim) wave.update(t0Wave(now), dt, camera, arcR);
-  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
-  alien.update(t, S.anim);
+  const hero = S.wave !== '1'; // the full wave hides the hero alien: don't animate it either
+  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { if (hero) alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
+  if (hero) alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
   if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
     shotDone = true;
@@ -708,4 +709,4 @@ requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
 (window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
-for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
+for (const a of Object.values(ALIENS)) a.setVisible(S.wave !== '1' && a === alien); // the full wave hides the hero alien

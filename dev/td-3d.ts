@@ -591,11 +591,18 @@ function frame(now: number) {
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
   const gap = now - last, dt = Math.max(0, Math.min(0.05, gap / 1000)); last = now;
   if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
+  // bench: every 6th frame waits for the GPU (a 1-pixel read) so the whole frame's cost, CPU and GPU, can be timed
+  // apart from the display's 60 Hz steps; the frame before it is flushed first so only this frame's work is counted
+  const probe = BENCH.running && BENCH.n % 6 === 5;
+  if (probe) syncGpu();
   const c0 = performance.now(); frameBody(now, dt); const ms = performance.now() - c0; perf.cpu += ms;
+  if (probe) { syncGpu(); BENCH.full += performance.now() - c0; BENCH.probes++; }
   if (BENCH.running && gap > 0 && gap < 5000) { BENCH.n++; BENCH.wall += gap; BENCH.cpu += ms; BENCH.worst = Math.max(BENCH.worst, gap); }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
+const PX = new Uint8Array(4);
+function syncGpu() { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX); }
 const t0Wave = (now: number) => fixedT ?? now / 1000;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
@@ -635,7 +642,9 @@ function frameBody(now: number, dt: number) {
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on';
+  const r0 = performance.now();
   if (BENCH.empty) renderer.clear(); else if (!BENCH.post) renderer.render(scene, camera); else composer.render();
+  BENCH.render += performance.now() - r0;
   adapt(dt);
   frames++; fpsT += dt;
   if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls${MULTI ? '' : ' (no multi-draw: batches split!)'} · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens (${wave.merged.before} → ${wave.merged.after} meshes), ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
@@ -643,7 +652,7 @@ function frameBody(now: number, dt: number) {
 /** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
  *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
  *  towers, aliens) without dev tools */
-const BENCH = { running: false, shadows: true, sim: true, sync: true, post: true, empty: false, n: 0, wall: 0, cpu: 0, worst: 0 };
+const BENCH = { running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: 0, probes: 0, n: 0, wall: 0, cpu: 0, worst: 0 };
 const benchOut = document.createElement('pre');
 benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
 document.body.appendChild(benchOut);
@@ -676,18 +685,19 @@ async function runBench() {
     ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
     ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];
-  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n\n${'test'.padEnd(24)}  fps   worst  script  calls  ktris`;
+  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n\n${'test'.padEnd(24)}  fps  frame  script  render  calls  ktris`;
   for (const [name, set] of steps) {
     reset(); set();
     benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;
     await new Promise((r) => setTimeout(r, 700));
-    BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = 0;
+    BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = BENCH.render = BENCH.full = BENCH.probes = 0;
     await new Promise((r) => setTimeout(r, 2500));
     const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.n);
-    lines.push(`${name.padEnd(24)} ${fps.toFixed(1).padStart(5)} ${String(Math.round(BENCH.worst)).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
+    const full = BENCH.full / Math.max(1, BENCH.probes), rend = BENCH.render / Math.max(1, BENCH.n);
+    lines.push(`${name.padEnd(24)} ${fps.toFixed(1).padStart(5)} ${full.toFixed(1).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${rend.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
   }
   reset(); BENCH.running = false; benchBtn.disabled = false;
-  benchOut.textContent = `${head}\n${lines.join('\n')}\n\n(script = ms of JS per frame; tap to close)`;
+  benchOut.textContent = `${head}\n${lines.join('\n')}\n\n(frame = ms for a whole frame, CPU and GPU, timed with a GPU sync;\n script = ms of JS per frame, render = the part of it spent submitting draws; tap to close)`;
   console.log(benchOut.textContent);
 }
 benchBtn.onclick = () => { void runBench(); };

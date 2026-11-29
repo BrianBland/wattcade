@@ -39,6 +39,9 @@ export interface Spec {
   head?(g: THREE.Group, mesh: Mesher, M: Mats): void;
   decorate?(i: number, d: SegSpec, g: THREE.Group, mesh: Mesher, M: Mats): void;
   /** per-frame colour (the Stalker shifts between the broods) */ tint?(t: number, M: Mats): void;
+  /** species extras that animate on their own (a slug's dripping ooze, a hydra's spinning maws): built once per alien,
+   *  `root` (world space) shown and hidden with it, `update` run after the body is posed (`life` 1 alive, 0 dead) */
+  fx?(o: { segs: THREE.Group[]; env: AlienEnv; M: Mats }): { root?: THREE.Object3D; update(t: number, dt: number, life: number, walk: boolean): void };
   /** foot hit radius for the ground glow, and the camera's framing size */ size: number;
 }
 
@@ -67,7 +70,7 @@ export class Insect implements Alien {
   private tense = 0; private stall = 0; private spasms = new Spasms(); private jolt = 0; private spasmR = rng(1);
   private daze = 0; private burn = 0; private char = 0;
   private ichor: Ichor;
-  private s = 0; readonly s0: number;
+  private s = 0; readonly s0: number; private extra: ReturnType<NonNullable<Spec['fx']>> | null = null; private lastT = 0;
   /** each pair's foothold out from the body's centre line */ private lat: number[];
   constructor(private env: AlienEnv, sAt: number, private sp: Spec) {
     this.name = sp.name;
@@ -134,6 +137,7 @@ export class Insect implements Alien {
     }
     this.ichor = new Ichor(env, M.ichor, sp.splat);
     env.scene.add(this.glow);
+    this.extra = sp.fx?.({ segs: this.segs, env, M }) ?? null; if (this.extra?.root) env.scene.add(this.extra.root);
     this.s = this.s0;
   }
   private get armSpecs(): ArmSpec[] { const a = this.sp.arms; return !a ? [] : Array.isArray(a) ? a : [a]; }
@@ -144,7 +148,7 @@ export class Insect implements Alien {
     let n = 0; for (const p of this.parts) p.obj.traverse((c) => { const g = (c as THREE.Mesh).geometry; if (g) n += (g.index ? g.index.count : g.attributes.position.count) / 3; });
     return Math.round(n);
   }
-  setVisible(v: boolean) { for (const p of this.parts) p.obj.visible = v; this.ichor.visible = v; this.glow.visible = v; }
+  setVisible(v: boolean) { for (const p of this.parts) p.obj.visible = v; this.ichor.visible = v; this.glow.visible = v; if (this.extra?.root) this.extra.root.visible = v; }
 
   private frame(s: number) { const p = this.env.path(s); return { x: p.x, z: p.z, f: V(p.tx, 0, p.tz), right: V(-p.tz, 0, p.tx) }; }
   private phase(leg: LegRig) {
@@ -396,5 +400,7 @@ export class Insect implements Alien {
         if (!det.has(mm.blade)) orient(mm.blade, b, H(mm.side * Math.sin(open - 0.7), -0.1, -Math.cos(open - 0.7)), H(-mm.side, 0, 0));
       }
     }
+    if (this.extra) { const dt = Math.min(0.05, Math.max(0, t - this.lastT)); this.extra.update(t, dt, life * act, walk); }
+    this.lastT = t;
   }
 }

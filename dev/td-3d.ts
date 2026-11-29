@@ -417,7 +417,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, 'Molten Tyrant': 2.4, 'Hydra Tyrant': 3, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
@@ -468,7 +468,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['skitter', 'Skitter']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['molten', 'Molten Tyrant'], ['hydra', 'Hydra Tyrant'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
   ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],

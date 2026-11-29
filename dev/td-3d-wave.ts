@@ -17,7 +17,7 @@ import { V, rng } from './td-3d-util';
 export const WAVE_TOWERS = 13, WAVE_ALIENS = 66;
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 /** what each wave alien is, in the mix a late wave fields */
-export const WAVE_MIX: Array<[string, number]> = [['warrior', 16], ['glider', 14], ['skitter', 11], ['ram', 8], ['bulwark', 6], ['stalker', 6], ['brood', 4], ['tyrant', 1]];
+export const WAVE_MIX: Array<[string, number]> = [['warrior', 14], ['glider', 14], ['skitter', 11], ['ram', 8], ['bulwark', 6], ['stalker', 6], ['brood', 4], ['tyrant', 1], ['molten', 1], ['hydra', 1]];
 
 export class Wave {
   readonly aliens: Alien[] = [];

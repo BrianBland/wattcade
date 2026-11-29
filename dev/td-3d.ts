@@ -283,7 +283,7 @@ function lobAt(kind: Munition, kill: boolean) {
     if (d > reach) return;
     const from = p.clone(), w = kind === 'mortar' ? 'blast' : kill ? 'fireball' : 'fire', r = SIZE[me.name] ?? 0.15;
     if (kill) me.gib(from, w); else me.hit(from, 1 - d / reach * 0.5, w);
-    if (kind === 'fire') lob.ignite(() => (me === alien ? me.centre.clone().add(V(0, -r * 0.3, 0)) : null), r * 0.55, kill ? 4.5 : 2.4);
+    if (kind === 'fire') lob.ignite(() => (me === alien ? me.centre.clone().add(V(0, -r * 0.3, 0)) : null), r * 0.55, kill ? 4.5 : 2.4, true);
   });
 }
 let info2 = '';

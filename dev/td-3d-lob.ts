@@ -3,10 +3,12 @@
 // point sprites) carries flame, smoke, dust, sparks and embers, so a dozen effects cost two draw calls.
 //   Mortar: a finned shell with a hazard band and a smoke trail; impact flash, light pulse, shock ring, a dust column,
 //           sparks, tumbling rock debris and a scorched crater.
-//   Fireball: a white-hot core in a rolling flame sheath with a fire-and-smoke trail; impact burst, embers, burning
-//           patches on the ground for a few seconds, and flames that cling to anything it set alight.
+//   Fireball: a volcanic bomb: a tumbling lump of black basalt crust split by glowing orange lava cracks, trailing
+//           orange fire, thick dark smoke and dripping lava; on impact it bursts into a splash of molten blobs and
+//           glowing rock chunks that cool to black, with burning patches on the ground and flames that cling to anything
+//           it set alight. All orange to deep red: no white-hot yellow.
 import * as THREE from 'three';
-import { V, fbm, paint, rng, smooth } from './td-3d-util';
+import { V, fbm, paint, rng, smooth, worley } from './td-3d-util';
 
 // ---------- soft particles ----------
 const BLOB = paint(128, 128, (x, y) => {
@@ -26,7 +28,7 @@ const FRAG = /* glsl */`
     gl_FragColor = vec4(vC * a, a);
   }`;
 interface P { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; s0: number; s1: number; spin: number; spinV: number; drag: number; grav: number; kind: number }
-// kinds: 0 flame, 1 smoke, 2 dust, 3 spark, 4 ember, 5 flash
+// kinds: 0 flame, 1 smoke, 2 dust, 3 spark, 4 ember, 5 flash, 6 lava flame, 7 lava flash, 8 lava drop, 9 volcanic smoke
 class Layer {
   readonly pts: THREE.Points; private list: P[] = []; private geo = new THREE.BufferGeometry();
   readonly mat: THREE.ShaderMaterial;
@@ -42,7 +44,7 @@ class Layer {
   step(dt: number, ground: (x: number, z: number) => number) {
     for (const q of this.list) {
       q.age += dt; q.v.y += q.grav * dt; q.v.multiplyScalar(Math.exp(-q.drag * dt)); q.p.addScaledVector(q.v, dt); q.spin += q.spinV * dt;
-      if (q.kind === 3 || q.kind === 4) { const g = ground(q.p.x, q.p.z); if (q.p.y < g) { q.p.y = g; q.v.y *= -0.3; q.v.x *= 0.5; q.v.z *= 0.5; } }
+      if (q.kind === 3 || q.kind === 4 || q.kind === 8) { const g = ground(q.p.x, q.p.z); if (q.p.y < g) { q.p.y = g; q.v.y *= -0.3; q.v.x *= 0.5; q.v.z *= 0.5; } }
     }
     this.list = this.list.filter((q) => q.age < q.life);
   }
@@ -69,6 +71,13 @@ function colour(kind: number, t: number, age: number): [number, number, number, 
     case 2: return [0.34, 0.27, 0.2, smooth(0, 0.1, t) * (1 - smooth(0.3, 1, t)) * 0.5]; // dust
     case 3: return [3.5, 2.2, 0.9, 1 - t]; // spark
     case 4: { const f = 0.6 + 0.4 * Math.sin(age * 40); return [2.6 * f, 1.0 * f, 0.25 * f, 1 - smooth(0.6, 1, t)]; } // ember
+    case 6: { // lava flame: deep orange → red → smouldering, never white
+      const k = smooth(0, 0.4, t), j = smooth(0.4, 1, t);
+      return [1.5 - k * 0.7 - j * 0.6, 0.42 - k * 0.24 - j * 0.12, 0.05 - k * 0.03, (1 - smooth(0.5, 1, t)) * 0.7];
+    }
+    case 7: return [1.7, 0.5, 0.07, 1 - t]; // lava flash
+    case 9: return [0.05, 0.04, 0.035, smooth(0, 0.12, t) * (1 - smooth(0.35, 1, t)) * 0.75]; // volcanic smoke
+    case 8: { const f = 1 - smooth(0.3, 1, t); return [2.4 * f + 0.25, 0.75 * f + 0.05, 0.1 * f, 1 - smooth(0.85, 1, t)]; } // lava drop, cooling
     default: return [4, 3, 2, 1 - t]; // flash
   }
 }
@@ -78,13 +87,36 @@ const ROCK = new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.95 }
 const RING = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64; const a = Math.exp(-(((r - 0.82) / 0.09) ** 2)) * (0.7 + 0.3 * fbm(x / 8, y / 8, 512)) * 255; return [a, a, a]; }, false);
 const SCORCH = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 10, y / 10, 511) - 0.5) * 0.45; const a = smooth(0.95, 0.35, r) * 235; return [a, a, a]; }, false);
 
+// ---------- lava bomb ----------
+/** basalt crust broken into plates by cracks of molten lava: colour, and the glow of the cracks */
+const LAVA_CRACK = (x: number, y: number) => { const w = worley(x / 18, y / 18, 77), w2 = worley(x / 7, y / 7, 78); return Math.max(smooth(0.11, 0.0, w.f2 - w.f1), 0.5 * smooth(0.06, 0.0, w2.f2 - w2.f1)); };
+const LAVA_COL = paint(256, 128, (x, y) => {
+  const c = LAVA_CRACK(x, y), n = fbm(x / 9, y / 9, 79), b = 26 + n * 34;
+  return [b + c * 200, b * 0.85 + c * 70, b * 0.8 + c * 10];
+});
+const LAVA_EMI = paint(256, 128, (x, y) => {
+  const c = LAVA_CRACK(x, y), glow = c ** 1.3, hot = smooth(0.7, 1, c), pores = smooth(0.62, 0.8, fbm(x / 5, y / 5, 80)) * 0.25;
+  return [255 * Math.min(1, glow + pores), 95 * glow + 70 * hot + 20 * pores, 12 * glow + 20 * hot];
+});
+function lavaGeo(r: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(r, 4), pos = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), uv: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    const u = Math.atan2(v.z, v.x) / (Math.PI * 2) + 0.5, w = Math.acos(v.y) / Math.PI;
+    const k = 0.78 + 0.32 * fbm(u * 6, w * 4, seed) + 0.1 * fbm(u * 18, w * 10, seed + 3); // lumpy, pitted
+    pos.setXYZ(i, v.x * r * k, v.y * r * k * 0.9, v.z * r * k); uv.push(u * 2, w);
+  }
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g;
+}
+const lavaMat = (glow: number) => new THREE.MeshStandardMaterial({ map: LAVA_COL, emissiveMap: LAVA_EMI, emissive: 0xffffff, emissiveIntensity: glow, roughness: 0.92, metalness: 0.05 });
+
 export type Munition = 'fire' | 'mortar';
-interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number }
-interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number }
+interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number; spin: THREE.Vector3 }
+interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
 export class Lobber {
   private add: Layer; private smoke: Layer;
-  private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number }> = [];
+  private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
   private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
@@ -107,17 +139,17 @@ export class Lobber {
       for (let i = 0; i < 8; i++) this.puff(1, a, V((this.R() - 0.5) * 0.4, 0.3 + this.R() * 0.4, (this.R() - 0.5) * 0.4), 0.06, 0.25, 1.2); // launch smoke
       for (let i = 0; i < 3; i++) this.puff(5, a, V(0, 0.5, 0), 0.12, 0.2, 0.08);
     } else {
-      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 1.1) }));
+      mesh = new THREE.Mesh(lavaGeo(0.06, Math.floor(this.R() * 1000)), lavaMat(3)); mesh.castShadow = true;
     }
     this.scene.add(mesh);
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
-    this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: 0.35 + dist * 0.28, mesh, onHit, trailT: 0 });
+    this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: 0.35 + dist * 0.28, mesh, onHit, trailT: 0, spin: V(this.R() * 9 - 4.5, this.R() * 9 - 4.5, this.R() * 9 - 4.5) });
   }
   /** flames clinging to something for T seconds (target returns null once it's gone) */
-  ignite(at: () => THREE.Vector3 | null, radius: number, T: number) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0 }); }
+  ignite(at: () => THREE.Vector3 | null, radius: number, T: number, lava = false) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0, flame: lava ? 6 : 0 }); }
 
   private puff(kind: number, at: THREE.Vector3, v: THREE.Vector3, s0: number, s1: number, life: number, drag = 1.2, grav = 0) {
-    const layer = kind === 1 || kind === 2 ? this.smoke : this.add;
+    const layer = kind === 1 || kind === 2 || kind === 9 ? this.smoke : this.add;
     layer.add({ p: at.clone(), v, age: 0, life, s0, s1, spin: this.R() * 6.3, spinV: (this.R() - 0.5) * 2, drag, grav, kind });
   }
   private posAt(s: Shot, t: number, out = new THREE.Vector3()) {
@@ -130,19 +162,21 @@ export class Lobber {
       s.t = Math.min(s.T, s.t + dt);
       const p = this.posAt(s, s.t), ahead = this.posAt(s, Math.min(s.T, s.t + 0.01)).sub(p);
       s.mesh.position.copy(p);
-      if (ahead.lengthSq() > 1e-10) s.mesh.quaternion.setFromUnitVectors(V(0, 1, 0), ahead.normalize());
+      if (s.kind === 'fire') s.mesh.rotation.set(s.spin.x * s.t, s.spin.y * s.t, s.spin.z * s.t); // the bomb tumbles
+      else if (ahead.lengthSq() > 1e-10) s.mesh.quaternion.setFromUnitVectors(V(0, 1, 0), ahead.normalize());
       s.trailT -= dt;
       if (s.trailT <= 0) {
         s.trailT = 1 / 160;
         if (s.kind === 'mortar') this.puff(1, p, V((R() - 0.5) * 0.05, 0.05, (R() - 0.5) * 0.05), 0.03, 0.12, 0.9, 2);
         else {
-          // a rolling sheath around the ball, then a tail that cools from yellow to red to smoke
-          for (let i = 0; i < 2; i++) this.puff(0, p.clone().add(V((R() - 0.5) * 0.04, (R() - 0.5) * 0.04, (R() - 0.5) * 0.04)), V((R() - 0.5) * 0.25, 0.2 + R() * 0.2, (R() - 0.5) * 0.25), 0.15 + R() * 0.05, 0.05, 0.3 + R() * 0.2, 3);
-          if (R() < 0.6) this.puff(1, p, V((R() - 0.5) * 0.1, 0.2, (R() - 0.5) * 0.1), 0.06, 0.2, 0.9, 2, 0.05);
-          if (R() < 0.15) this.puff(4, p, V((R() - 0.5) * 0.5, 0.2 + R() * 0.4, (R() - 0.5) * 0.5), 0.012, 0.006, 0.8, 0.8, -3);
+          // orange fire licking off the rock, a thick plume of dark volcanic smoke, and drips of lava falling away
+          const o = () => p.clone().add(V((R() - 0.5) * 0.07, (R() - 0.5) * 0.07, (R() - 0.5) * 0.07));
+          if (R() < 0.7) this.puff(6, o(), V((R() - 0.5) * 0.2, 0.15 + R() * 0.2, (R() - 0.5) * 0.2), 0.1 + R() * 0.06, 0.03, 0.18 + R() * 0.14, 3);
+          if (R() < 0.7) this.puff(9, o(), V((R() - 0.5) * 0.12, 0.18, (R() - 0.5) * 0.12), 0.08, 0.34, 1.6, 1.6, 0.04);
+          if (R() < 0.12) this.puff(8, o(), V((R() - 0.5) * 0.3, 0.1, (R() - 0.5) * 0.3), 0.016, 0.01, 0.9, 0.5, -6);
         }
       }
-      if (s.kind === 'fire') { this.fireLight.position.copy(p); this.fireLight.intensity = 2.2 * (0.8 + 0.2 * R()); }
+      if (s.kind === 'fire') { this.fireLight.position.copy(p); this.fireLight.intensity = 1.8 * (0.8 + 0.2 * R()); }
       if (s.t >= s.T) this.impact(s);
     }
     this.shots = this.shots.filter((s) => s.t < s.T);
@@ -154,7 +188,7 @@ export class Lobber {
       if (b.spawn <= 0 && k > 0) {
         b.spawn = 1 / 70;
         const o = V((R() - 0.5) * 2 * b.r, (R() - 0.2) * b.r, (R() - 0.5) * 2 * b.r);
-        this.puff(0, at.clone().add(o), V((R() - 0.5) * 0.08, 0.35 + R() * 0.3, (R() - 0.5) * 0.08), b.r * (0.7 + R() * 0.5) * k, b.r * 0.2, 0.35 + R() * 0.25, 2);
+        this.puff(b.flame, at.clone().add(o), V((R() - 0.5) * 0.08, 0.35 + R() * 0.3, (R() - 0.5) * 0.08), b.r * (0.7 + R() * 0.5) * k, b.r * 0.2, 0.35 + R() * 0.25, 2);
         if (R() < 0.25) this.puff(1, at.clone().add(o).add(V(0, b.r, 0)), V(0, 0.25, 0), b.r * 0.6, b.r * 2.2, 1.4, 1.5, 0.05);
         if (R() < 0.08) this.puff(4, at.clone().add(o), V((R() - 0.5) * 0.4, 0.5 + R() * 0.5, (R() - 0.5) * 0.4), 0.012, 0.006, 1.2, 0.8, -2);
       }
@@ -169,6 +203,7 @@ export class Lobber {
       r.age += dt; r.v.y -= 6.5 * dt; r.m.position.addScaledVector(r.v, dt);
       r.m.rotation.x += r.w.x * dt; r.m.rotation.y += r.w.y * dt; r.m.rotation.z += r.w.z * dt;
       const g = this.ground(r.m.position.x, r.m.position.z) + r.m.scale.y * 0.5;
+      if (r.cool) r.cool.emissiveIntensity = 2.6 * (1 - smooth(0, 5, r.age)) + 0.05;
       if (r.m.position.y < g) { r.m.position.y = g; r.v.y = Math.abs(r.v.y) * 0.25; r.v.x *= 0.5; r.v.z *= 0.5; r.w.multiplyScalar(0.5); }
     }
     for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
@@ -197,13 +232,20 @@ export class Lobber {
       const ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.42, 0.3), alphaMap: RING, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
       ring.position.copy(p).add(V(0, 0.02, 0)); this.scene.add(ring); this.rings.push({ m: ring, age: 0 });
     } else {
-      this.flash.color.setHex(0xff8a3a);
-      for (let i = 0; i < 3; i++) this.puff(5, p.clone().add(V(0, 0.08, 0)), V(0, 0, 0), 0.22, 0.4, 0.14);
-      for (let i = 0; i < 40; i++) { const a = R() * Math.PI * 2, sp = 0.3 + R() * 1.0; this.puff(0, p.clone().add(V(0, 0.05, 0)), V(Math.cos(a) * sp, 0.3 + R() * 1.0, Math.sin(a) * sp), 0.16 + R() * 0.08, 0.05, 0.35 + R() * 0.3, 3.5, 0.6); }
-      for (let i = 0; i < 6; i++) this.puff(1, p.clone().add(V(0, 0.15, 0)), V((R() - 0.5) * 0.2, 0.45, (R() - 0.5) * 0.2), 0.12, 0.4, 2, 1.2, 0.03);
-      for (let i = 0; i < 24; i++) { const a = R() * Math.PI * 2, sp = 0.5 + R() * 1.3; this.puff(4, p.clone().add(V(0, 0.05, 0)), V(Math.cos(a) * sp, 0.8 + R() * 1.5, Math.sin(a) * sp), 0.014, 0.008, 1 + R() * 1.4, 0.9, -5); }
-      // burning ground: a few patches that flicker for a few seconds
-      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + R(), d = i ? 0.1 + R() * 0.12 : 0; const q = p.clone().add(V(Math.cos(a) * d, 0.02, Math.sin(a) * d)); this.ignite(() => q, 0.045, 2.6 + R() * 1.5); }
+      this.flash.color.setHex(0xff6a1a);
+      for (let i = 0; i < 3; i++) this.puff(7, p.clone().add(V(0, 0.08, 0)), V(0, 0, 0), 0.2, 0.36, 0.14);
+      // the bomb bursts: a splash of molten blobs, glowing chunks of rock, a gout of orange fire and a dark smoke column
+      for (let i = 0; i < 18; i++) { const a = R() * Math.PI * 2, sp = 0.3 + R() * 0.9; this.puff(6, p.clone().add(V(0, 0.05, 0)), V(Math.cos(a) * sp, 0.25 + R() * 0.8, Math.sin(a) * sp), 0.14 + R() * 0.08, 0.05, 0.3 + R() * 0.3, 3.5, 0.6); }
+      for (let i = 0; i < 12; i++) this.puff(9, p.clone().add(V((R() - 0.5) * 0.1, 0.12, (R() - 0.5) * 0.1)), V((R() - 0.5) * 0.25, 0.4 + R() * 0.25, (R() - 0.5) * 0.25), 0.12, 0.5, 2.6, 1.2, 0.03);
+      for (let i = 0; i < 34; i++) { const a = R() * Math.PI * 2, sp = 0.4 + R() * 1.2; this.puff(8, p.clone().add(V(0, 0.04, 0)), V(Math.cos(a) * sp, 0.6 + R() * 1.4, Math.sin(a) * sp), 0.012 + R() * 0.016, 0.008, 1.2 + R() * 1.6, 0.6, -6.5); }
+      const chunk = lavaMat(2.6);
+      for (let i = 0; i < 10; i++) {
+        const sc = 0.4 + R() * 0.6, m = new THREE.Mesh(lavaGeo(0.016 * sc, i * 13), chunk); m.castShadow = true;
+        m.position.copy(p).add(V((R() - 0.5) * 0.06, 0.03, (R() - 0.5) * 0.06)); this.scene.add(m);
+        const a = R() * Math.PI * 2, sp = 0.3 + R() * 0.9; this.rocks.push({ m, v: V(Math.cos(a) * sp, 0.8 + R() * 1.2, Math.sin(a) * sp), w: V(R() * 16 - 8, R() * 16 - 8, R() * 16 - 8), age: 0, cool: chunk });
+      }
+      // burning ground: a few patches of lava fire that flicker for a few seconds
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + R(), d = i ? 0.1 + R() * 0.12 : 0; const q = p.clone().add(V(Math.cos(a) * d, 0.02, Math.sin(a) * d)); this.ignite(() => q, 0.045, 2.6 + R() * 1.5, true); }
     }
     s.onHit(p);
   }

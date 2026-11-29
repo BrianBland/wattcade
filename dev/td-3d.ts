@@ -23,7 +23,7 @@ import { mergeStatic } from './td-3d-merge';
 const Q = new URLSearchParams(location.search);
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
 };
 
 // ---------- renderer / scene ----------
@@ -410,7 +410,8 @@ function resize() {
 }
 addEventListener('resize', resize);
 // bloom: only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light
-const composer = new EffectComposer(renderer);
+// the scene renders into a 4x multisampled target, so edges are anti-aliased even though the canvas itself isn't
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
 // the bright-pass drops any NaN pixel (the transmission + dispersion shader can emit one at a glancing facet), so the
@@ -443,6 +444,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['level', 'Level', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk / fly the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
+  ['res', 'Resolution', [['full', 'Full'], ['auto', 'Auto (drops when slow)']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
 /** the weapon the Hit / Kill buttons fire */
@@ -497,15 +499,17 @@ const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
 function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
 let shotDone = false, physAcc = 0, frameN = 0;
-/** adaptive render scale: when frames average over ~22 ms for a second, drop the pixel ratio a step (never below 1);
+/** adaptive render scale (Resolution: Auto): when frames average over ~22 ms for a second, drop the pixel ratio a
+ *  step (never below 1.5);
  *  when they come in under ~13 ms, step back up toward the device's own. A fast device never leaves full resolution */
 let adaptT = 0, adaptN = 0, adaptMs = 0;
 function adapt(dt: number) {
+  if (S.res !== 'auto') { if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } return; }
   if (fixedT !== null || Q.has('dpr')) return;
   adaptT += dt; adaptN++; adaptMs += dt * 1000;
   if (adaptT < 1) return;
   const avg = adaptMs / adaptN; adaptT = adaptN = adaptMs = 0;
-  const next = avg > 22 ? Math.max(1, dpr - 0.25) : avg < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
+  const next = avg > 22 ? Math.max(Math.min(1.5, DPR_MAX), dpr - 0.25) : avg < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
   if (next !== dpr) { dpr = next; resize(); }
 }
 function frame(now: number) {

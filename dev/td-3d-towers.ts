@@ -564,7 +564,9 @@ export class PrismLens implements Tower {
   get level() { return this.lv.level; }
   setLevel(l: number) { this.lv.set(l); this.crystal.scale.setScalar([0.68, 0.78, 0.88, 1, 0.6][l - 1]); this.beam.width = [0.7, 0.8, 0.9, 1, 1.3][l - 1]; }
   /** refresh the crystal's reflections: render the scene round it (minus the crystal and its glows) into the cube map */
-  reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+  private face = 0; private cubeReady = false;
+  /** `all` redraws every face now (stills); otherwise one face per call */
+  reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, all = false) {
     if (!this.root.visible) return;
     this.crystal.getWorldPosition(this.cube.position); this.cube.updateMatrixWorld();
     const hide: THREE.Object3D[] = [this.crystal, this.runes, this.beam.group, this.lotus, ...this.motes.map((m) => m.s)], was = hide.map((o) => o.visible), bg = scene.background;
@@ -573,7 +575,15 @@ export class PrismLens implements Tower {
     const was2 = hide.map((o) => o.visible); was.length = 0; was.push(...was2);
     hide.forEach((o) => { o.visible = false; }); scene.background = scene.environment; const ei = scene.environmentIntensity, bi = scene.backgroundIntensity;
     scene.environmentIntensity = ei * 2.5; scene.backgroundIntensity = 0.6; // a brighter world in the mirror, so the facets glint
-    this.cube.update(renderer, scene);
+    if (all || !this.cubeReady) { this.cube.update(renderer, scene); this.cubeReady = true; this.face = 0; }
+    else { // one face a frame: the cost is spread evenly instead of spiking, and the blurred (PMREM) copy is rebuilt once per full turn
+      const rt = this.cube.renderTarget, prev = renderer.getRenderTarget(), gm = rt.texture.generateMipmaps, last = this.face === 5;
+      rt.texture.generateMipmaps = last && gm;
+      renderer.setRenderTarget(rt, this.face); renderer.render(scene, this.cube.children[this.face] as THREE.Camera);
+      rt.texture.generateMipmaps = gm; renderer.setRenderTarget(prev);
+      if (last) rt.texture.needsPMREMUpdate = true;
+      this.face = (this.face + 1) % 6;
+    }
     scene.background = bg; scene.environmentIntensity = ei; scene.backgroundIntensity = bi; hide.forEach((o, i) => { o.visible = was[i]; });
   }
   /** where the beam leaves: the crystal's heart, or at L5 the lotus's focus */

@@ -462,7 +462,14 @@ function buildBar() {
   const opts = document.createElement('div'); opts.id = 'opts'; opts.hidden = !optsOpen;
   for (const [k, label, vals] of OPTS) {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
-    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
+    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar();
+// compile every tower's and alien's shaders up front, so switching later doesn't stall on a shader build
+{
+  const shown = [...Object.values(TOWERS).map((tw) => tw.root)], was = shown.map((o) => o.visible);
+  shown.forEach((o) => { o.visible = true; }); for (const a of Object.values(ALIENS)) a.setVisible(true);
+  renderer.compile(scene, camera);
+  shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
+} }, String(S[k]) === v ? 'on' : ''));
     opts.appendChild(g);
   }
   const g = document.createElement('div'); g.className = 'g'; g.innerHTML = '<span>View</span>';
@@ -492,13 +499,20 @@ function buildBar() {
 
 // ---------- loop ----------
 applyLight(); resize(); buildBar();
+// compile every tower's and alien's shaders up front, so switching later doesn't stall on a shader build
+{
+  const shown = [...Object.values(TOWERS).map((tw) => tw.root)], was = shown.map((o) => o.visible);
+  shown.forEach((o) => { o.visible = true; }); for (const a of Object.values(ALIENS)) a.setVisible(true);
+  renderer.compile(scene, camera);
+  shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
+}
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
 // screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar|birth, kill=1, at=seconds after the event
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
 function fire(ev: string, kill: boolean) { if (ev === 'zap') zap(kill); else if (ev === 'shot') shoot(kill); else if (ev === 'laser') laser(kill); else if (ev === 'rail') rail(kill); else if (ev === 'burn') burn(kill); else if (ev === 'fire' || ev === 'mortar') lobAt(ev, kill); else if (ev === 'birth' && alien instanceof Broodmother) alien.birth(); }
-let shotDone = false, physAcc = 0, frameN = 0;
+let shotDone = false, physAcc = 0;
 /** adaptive render scale (Resolution: Auto): when frames average over ~22 ms for a second, drop the pixel ratio a
  *  step (never below 1.5);
  *  when they come in under ~13 ms, step back up toward the device's own. A fast device never leaves full resolution */
@@ -535,18 +549,20 @@ function frameBody(now: number, dt: number) {
   }
   zapT = Math.max(0, zapT - dt); drawZap(arcR); 
   if ((S.anim === 'walk' && S.zoom === 'close') || S.zoom === 'macro') applyCamera(spinA);
-  arcT -= dt; if (arcT <= 0 || fixedT !== null) { tesla.update(t, arcR, zapT > 0); arcT = 0.07; }
+  arcT -= dt; if ((arcT <= 0 || fixedT !== null) && tesla.root.visible) { tesla.update(t, arcR, zapT > 0); arcT = 0.07; }
   const flick = 0.85 + 0.15 * Math.sin(t * 37) * Math.sin(t * 11);
   tesla.light.intensity = (S.light === 'dusk' ? 2.2 : 0.8) * flick;
   const adt = fixedT !== null ? 1 : dt; // stills: towers already turned to face the alien
-  flamer.update(t, adt, alien.isGibbed ? null : alien.centre, flameT > 0, flameReach()); if (fixedT === null) prism.update(t, dt, camera); else prism.update(t, 0, camera); mortar.update(t, dt, alien.isGibbed || alien.flying ? null : alien.centre, adt);
+  // only the tower on the pad animates
+  if (flamer.root.visible) flamer.update(t, adt, alien.isGibbed ? null : alien.centre, flameT > 0, flameReach());
+  if (prism.root.visible) prism.update(t, fixedT === null ? dt : 0, camera);
+  if (mortar.root.visible) mortar.update(t, dt, alien.isGibbed || alien.flying ? null : alien.centre, adt);
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
-  // reflections move slowly (only the alien and the arcs change): refresh the cube map every third frame
   renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
-  if (prism.root.visible && (fixedT !== null || frameN % 3 === 0)) { ground.material = groundFlat; prism.reflect(renderer, scene); ground.material = groundMat; }
-  frameN++;
+  // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
+  if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();
   adapt(dt);
   frames++; fpsT += dt;

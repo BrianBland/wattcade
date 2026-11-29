@@ -51,6 +51,35 @@ const sun = new THREE.DirectionalLight(0xffe6c4, 2.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 60 }); sun.shadow.camera.updateProjectionMatrix();
 scene.add(hemi, sun, sun.target);
+/** the sun's shadow map covers only what the view can see (plus whatever can cast into it from the sun's side), at the
+ *  same texel density as the old fixed 22-unit square at 2048 (~93 texels a unit), so it looks the same while drawing
+ *  a much smaller map. Snapped to whole texels so it doesn't shimmer; refitted only when the view or the sun moves */
+const SHADOW_DENSITY = 2048 / 22, CASTER_H = 2.2;
+let shadowKey = '', shadowTick = 0;
+const _sc = [new THREE.Vector3(), new THREE.Vector3()], _lm = new THREE.Matrix4(), _lp = new THREE.Vector3();
+function fitShadow() {
+  const key = camera.matrixWorld.elements.join() + camera.projectionMatrix.elements.join() + sun.position.toArray().join();
+  if (key === shadowKey) return; shadowKey = key;
+  _lm.lookAt(sun.position, sun.target.position, V(0, 1, 0)).setPosition(sun.position).invert(); // world to light view
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const dir = sun.position.clone().sub(sun.target.position).normalize();
+  for (const nx of [-1, 1]) for (const ny of [-1, 1]) {
+    _sc[0].set(nx, ny, -1).unproject(camera); _sc[1].set(nx, ny, 1).unproject(camera);
+    const d = _sc[1].clone().sub(_sc[0]);
+    for (const y of [0, CASTER_H]) {
+      const k = Math.abs(d.y) < 1e-6 ? 0 : (y - _sc[0].y) / d.y, p = _sc[0].clone().addScaledVector(d, k);
+      // the ground under the view, and the tops of anything standing up to CASTER_H toward the sun that shades it
+      for (const q of [p, p.clone().addScaledVector(dir, y > 0 ? CASTER_H / Math.max(0.2, dir.y) : 0)]) {
+        _lp.copy(q).applyMatrix4(_lm); x0 = Math.min(x0, _lp.x); x1 = Math.max(x1, _lp.x); y0 = Math.min(y0, _lp.y); y1 = Math.max(y1, _lp.y);
+      }
+    }
+  }
+  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, size = Math.min(4096, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
+  const half = size / SHADOW_DENSITY / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / SHADOW_DENSITY;
+  const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, cam = sun.shadow.camera;
+  Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half }); cam.updateProjectionMatrix();
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+}
 
 // ---------- road ----------
 const ROAD: THREE.Vector2[] = (() => {
@@ -601,7 +630,8 @@ function frameBody(now: number, dt: number) {
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
   scene.updateMatrixWorld(); if (wave && S.wave === '1') wave.sync(BENCH.sync);
-  renderer.shadowMap.needsUpdate = BENCH.shadows; // the first render this frame (a cube face or the main view) draws the shadows
+  // the full wave redraws its shadow map every other frame: walkers move well under a shadow texel a frame, Gliders about one
+  fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = BENCH.shadows && (fixedT !== null || S.wave !== '1' || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();

@@ -22,7 +22,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 const Q = new URLSearchParams(location.search);
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', enemy: Q.get('enemy') ?? 'warrior', tier: Q.get('tier') ?? '2', tower: Q.get('tower') ?? 'tesla',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
 };
 
 // ---------- renderer / scene ----------
@@ -253,7 +253,7 @@ const flamer = new Flamethrower(scene, TOWER_AT), prism = new PrismLens(scene, T
 const TOWERS: Record<string, { root: THREE.Object3D }> = { tesla, flamer, prism, mortar };
 const TOWER_NAME: Record<string, string> = { tesla: 'Tesla', flamer: 'Flamethrower', prism: 'Prism Lens', mortar: 'Mortar' };
 /** show one tower on the pad; the weapon buttons switch to the tower that fires them */
-function pickTower(k = S.tower) { S.tower = k; for (const [n, tw] of Object.entries(TOWERS)) tw.root.visible = n === k; }
+function pickTower(k = S.tower) { S.tower = k; for (const [n, tw] of Object.entries(TOWERS)) tw.root.visible = n === k; for (const tw of [tesla, flamer, prism, mortar]) tw.setLevel(Number(S.level)); }
 function useTower(k: string) { if (S.tower !== k) { pickTower(k); buildBar(); } }
 pickTower();
 // the road as arc length → point/tangent, for the alien's walk
@@ -306,7 +306,7 @@ function drawZap(R: () => number) {
   // re-strike about 20 times a second; the bolt keeps an afterimage of the last one
   if (zapT > 0 && (zapReT -= 1 / 60) <= 0) { zapBolt.set(tesla.orbAt, end, R, 16, 0.13, 4, 0.16); zapReT = 0.05; }
 }
-function zap(kill: boolean) { if (alien.isGibbed) return; useTower('tesla'); const lvl = Number(S.tier); zapT = kill ? 0.45 : 0.3; if (kill) alien.gib(TOWER_AT, 'lightning', lvl); else alien.hit(TOWER_AT, 1, 'lightning'); }
+function zap(kill: boolean) { if (alien.isGibbed) return; useTower('tesla'); const lvl = Math.round(1 + (Number(S.level) - 1) / 2); /* spasm tiers 1-3 across levels 1-5 */ zapT = kill ? 0.45 : 0.3; if (kill) alien.gib(TOWER_AT, 'lightning', lvl); else alien.hit(TOWER_AT, 1, 'lightning'); }
 // ---------- Prism laser: a heavy beam from the Prism Lens crystal; a core and a soft halo, both additive
 function laser(kill: boolean) {
   if (alien.isGibbed || prism.busy) return; useTower('prism'); const me = alien;
@@ -331,7 +331,7 @@ function flameReach() { return Math.min(4, flamer.muzzle().p.distanceTo(alien.ce
 function stepFlame(dt: number) {
   if (flameT <= 0) return; flameT -= dt;
   const m = flamer.muzzle(), to = alien.centre.clone().sub(m.p), reach = Math.min(3.2, to.length());
-  lob.jet(m.p, m.d.clone().setY(to.normalize().y), reach, 0.45);
+  lob.jet(m.p, m.d.clone().setY(to.normalize().y), reach, 0.45 * flamer.spread);
 }
 /** burning: the Flamethrower's jet (no impact), sets it alight */
 function burn(kill: boolean) {
@@ -404,7 +404,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
   ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar']]],
-  ['tier', 'Tesla tier', [['1', 'I'], ['2', 'II'], ['3', 'III']]],
+  ['level', 'Level', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk / fly the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
@@ -415,7 +415,7 @@ function buildBar() {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
     for (const [v, name] of vals) {
       const b = document.createElement('button'); b.textContent = name; if (String(S[k]) === v) b.className = 'on';
-      b.onclick = () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower') pickTower(); applyLight(); resize(); buildBar(); };
+      b.onclick = () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar(); };
       g.appendChild(b);
     }
     bar.appendChild(g);
@@ -475,9 +475,10 @@ function frame(now: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
+  prism.reflect(renderer, scene);
   renderer.info.reset(); if (S.bloom === 'on') composer.render(); else renderer.render(scene, camera);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L3, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
+  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }

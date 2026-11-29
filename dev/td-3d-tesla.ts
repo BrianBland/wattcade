@@ -1,11 +1,13 @@
-// The Tesla tower (L3) for the 3D test page, built in code, in Dynamo's Tesla colours (dark steel, copper, electric blue):
+// The Tesla tower (levels 1-5) for the 3D test page, built in code, in Dynamo's Tesla colours (dark steel, copper, electric blue):
 //   riveted tread-plate plinth with pipe stubs, glowing vents, feed cables, gauge, warning lamp and a live spark gap;
 //   a flat spiral primary coil on comb insulators around a ceramic stack; a wound secondary with blue-lit bands;
-//   a blue plasma globe with arcs crawling over it and a corona ring; two L3 capacitors with their own discharges.
+//   a blue plasma globe with arcs crawling over it and a corona ring. L2 adds two capacitors with their own discharges,
+//   L3 a spark pair at the back, L4 armour skirts, L5 "Storm Spire": gilded trim, the globe floating on arcs from three pylons.
 // Lightning is a branching, tapered bolt with a white-hot core, a blue sheath, an afterimage and end flares.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { V, fbm, h2, hex, paint } from './td-3d-util';
+import { GOLD, Levels, armour, masterwork } from './td-3d-levels';
 
 // ---------- materials ----------
 export function metal(base: number, seed: number, rough: number, metalness: number, scratch = 0.4) {
@@ -164,7 +166,7 @@ export class Bolt {
   set visible(v: boolean) { this.group.visible = v; }
 }
 
-class Helix extends THREE.Curve<THREE.Vector3> {
+export class Helix extends THREE.Curve<THREE.Vector3> {
   constructor(private turns: number, private r: number, private y0: number, private h: number) { super(); }
   getPoint(t: number, out = new THREE.Vector3()) { const a = t * this.turns * Math.PI * 2; return out.set(Math.cos(a) * this.r, this.y0 + t * this.h, Math.sin(a) * this.r); }
 }
@@ -181,11 +183,15 @@ export class TeslaTower {
   readonly root = new THREE.Group();
   readonly light = new THREE.PointLight(0x3a9cff, 2.5, 4.5, 1.6);
   /** world-space orb centre (where shots leave from) */
-  readonly orbAt: THREE.Vector3;
+  /** world-space orb centre now (it rises off the coil at L5) */
+  get orbAt() { this.root.updateMatrixWorld(true); return this.root.localToWorld(this.orbC.clone()); }
+  private orbC = V(0, 0.9, 0); private globeG = new THREE.Group();
   private tendrils: Bolt[] = []; private crawl: Bolt[] = []; private arcs: Bolt[] = []; private podArcs: Bolt[] = []; private gapArc: Bolt;
   private needle: THREE.Object3D; private lamp: THREE.Mesh; private balls: THREE.Mesh[] = []; private core: THREE.Mesh;
   private electrodes: THREE.Vector3[] = []; private podTops: THREE.Vector3[] = []; private gap: [THREE.Vector3, THREE.Vector3];
   private static ORB = V(0, 0.9, 0); private static ORB_R = 0.16;
+  private lv = new Levels(); private gapArc3!: Bolt; private gap3: [THREE.Vector3, THREE.Vector3] = [V(0, 0, 0), V(0, 0, 0)];
+  private pylonTips: THREE.Vector3[] = []; private tethers: Bolt[] = []; private column!: Bolt; private static LIFT = 0.24; private inlay!: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -290,16 +296,18 @@ export class TeslaTower {
     // ---- blue plasma globe: tinted glass, a blue fill, a hot core with tendrils, and arcs crawling over the outside
     const O = TeslaTower.ORB, OR = TeslaTower.ORB_R;
     mesh(lathe([[0, 0], [0.075, 0], [0.085, 0.015], [0.07, 0.03], [0.06, 0.045], [0, 0.045]], 32), M.blueSteel, r, 0, O.y - OR - 0.025, 0);
-    const fill = mesh(new THREE.SphereGeometry(OR * 0.93, 32, 20), M.globeFill, r, O.x, O.y, O.z); fill.castShadow = false; fill.renderOrder = 1;
-    const glass = mesh(new THREE.SphereGeometry(OR, 48, 32), M.globe, r, O.x, O.y, O.z); glass.castShadow = false; glass.renderOrder = 4;
-    this.core = mesh(new THREE.SphereGeometry(0.026, 20, 14), M.plasmaCore, r, O.x, O.y, O.z); this.core.castShadow = false;
+    r.add(this.globeG);
+    const fill = mesh(new THREE.SphereGeometry(OR * 0.93, 32, 20), M.globeFill, this.globeG, O.x, O.y, O.z); fill.castShadow = false; fill.renderOrder = 1;
+    const glass = mesh(new THREE.SphereGeometry(OR, 48, 32), M.globe, this.globeG, O.x, O.y, O.z); glass.castShadow = false; glass.renderOrder = 4;
+    this.core = mesh(new THREE.SphereGeometry(0.026, 20, 14), M.plasmaCore, this.globeG, O.x, O.y, O.z); this.core.castShadow = false;
     for (let i = 0; i < 10; i++) { const b = new Bolt(0.0028, i < 6 ? 0.05 : 0); this.tendrils.push(b); r.add(b.group); }
     for (let i = 0; i < 3; i++) {
       const b = new Bolt(0.003, 0.05); this.crawl.push(b); r.add(b.group);
     }
-    // ---- L3: two capacitors (dark steel caps, copper winding, blue-lit band), linked to the coil base by brass bars
+    const L2 = this.lv.at(r, 2);
+    // ---- L2: two capacitors (dark steel caps, copper winding, blue-lit band), linked to the coil base by brass bars
     for (const s of [-1, 1]) {
-      const px = s * 0.33, pz = 0.08, jar = new THREE.Group(); jar.position.set(px, 0.13, pz); r.add(jar);
+      const px = s * 0.33, pz = 0.08, jar = new THREE.Group(); jar.position.set(px, 0.13, pz); L2.add(jar);
       mesh(lathe([[0, 0], [0.07, 0], [0.08, 0.012], [0.06, 0.025], [0.065, 0.035], [0, 0.035]], 28), M.ceramic, jar);
       mesh(new THREE.CylinderGeometry(0.058, 0.06, 0.03, 28), M.blueSteel, jar, 0, 0.05, 0);
       mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.14, 24), M.dark, jar, 0, 0.135, 0);
@@ -313,17 +321,58 @@ export class TeslaTower {
       const ball = mesh(new THREE.SphereGeometry(0.02, 18, 14), M.ball, jar, 0, 0.315, 0); ball.castShadow = false; this.balls.push(ball);
       this.podTops.push(V(px, 0.13 + 0.315, pz));
       const bar = new THREE.CatmullRomCurve3([V(s * 0.12, 0.33, 0.02), V(s * 0.22, 0.37, 0.06), V(px, 0.36, pz)]);
-      mesh(new THREE.TubeGeometry(bar, 16, 0.008, 8), M.brass, r);
-      const pb = new Bolt(0.0035, 0.05); this.podArcs.push(pb); r.add(pb.group);
+      mesh(new THREE.TubeGeometry(bar, 16, 0.008, 8), M.brass, L2);
+      const pb = new Bolt(0.0035, 0.05); this.podArcs.push(pb); L2.add(pb.group);
     }
+    // ---- L3: a spark pair at the back: black ribbed insulator posts, small copper coils, brass balls with an arc between
+    const L3 = this.lv.at(r, 3);
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(s * 0.1, 0.13, -0.34); L3.add(g);
+      mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.02, 16), M.blueSteel, g, 0, 0.01, 0);
+      for (let k = 0; k < 5; k++) mesh(lathe([[0, 0], [0.016, 0], [0.026, 0.008], [0.016, 0.018], [0, 0.018]], 18), M.insul, g, 0, 0.02 + k * 0.018, 0);
+      mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 14), M.dark, g, 0, 0.135, 0);
+      mesh(new THREE.TubeGeometry(new Helix(8, 0.016, 0.112, 0.046), 8 * 14, 0.0026, 4), M.copper, g);
+      mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.04, 6), M.brass, g, 0, 0.18, 0);
+      mesh(new THREE.SphereGeometry(0.016, 16, 12), M.brass, g, -s * 0.004, 0.2, 0);
+    }
+    this.gap3 = [V(-0.08, 0.33, -0.34), V(0.08, 0.33, -0.34)];
+    this.gapArc3 = new Bolt(0.0035, 0.06); L3.add(this.gapArc3.group);
+    // ---- L4: riveted armour skirts with blue-lit slits
+    armour(this.lv.at(r, 4), { plate: M.blueSteel, trim: M.brass, lit: M.blueLit });
+    // ---- L5 (unlock-only) "Storm Spire": gilded trim; the globe rises off the coil and hangs in the air, held there by
+    // a plasma column from the coil and by arcs from three tall coil pylons that lean in round it; every pylon arcs into
+    // the globe when it fires
+    const L5 = this.lv.at(r, 5);
+    this.inlay = masterwork(L5, new THREE.Color(0.3, 1.2, 3));
+    const top = TeslaTower.ORB.y + TeslaTower.LIFT;
+    for (const a of [Math.PI / 2, Math.PI * 7 / 6, Math.PI * 11 / 6]) {
+      const c = V(Math.cos(a), 0, Math.sin(a)), g = new THREE.Group(); g.position.set(c.x * 0.38, 0.13, c.z * 0.38); L5.add(g);
+      mesh(lathe([[0, 0], [0.058, 0], [0.062, 0.012], [0.046, 0.03], [0, 0.03]], 24), M.blueSteel, g);
+      for (let k = 0; k < 4; k++) mesh(lathe([[0, 0], [0.026, 0], [0.04, 0.01], [0.026, 0.022], [0, 0.022]], 20), M.ceramic, g, 0, 0.03 + k * 0.022, 0);
+      mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.34, 20), M.lacquer, g, 0, 0.29, 0);
+      mesh(new THREE.TubeGeometry(new Helix(34, 0.031, 0.13, 0.32), 34 * 16, 0.0028, 4), M.copper, g);
+      for (const y of [0.13, 0.45]) mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.016, 20), GOLD, g, 0, y, 0);
+      mesh(new THREE.TorusGeometry(0.036, 0.003, 6, 24), M.blueLit, g, 0, 0.29, 0).rotation.x = Math.PI / 2;
+      mesh(new THREE.TorusGeometry(0.045, 0.016, 10, 28), GOLD, g, 0, 0.48, 0).rotation.x = Math.PI / 2;
+      // an electrode arm curling in toward the globe, ending in a ball
+      const tipL = V(-c.x * 0.13, 0.66, -c.z * 0.13), arm = new THREE.CatmullRomCurve3([V(0, 0.48, 0), V(0, 0.58, 0), V(-c.x * 0.04, 0.65, -c.z * 0.04), tipL]);
+      mesh(new THREE.TubeGeometry(arm, 20, 0.006, 8), M.brass, g);
+      const ball = mesh(new THREE.SphereGeometry(0.02, 16, 12), M.ball, g, tipL.x, tipL.y, tipL.z); ball.castShadow = false; this.balls.push(ball);
+      this.pylonTips.push(V(c.x * 0.38 + tipL.x, 0.13 + tipL.y, c.z * 0.38 + tipL.z));
+      for (let k = 0; k < 2; k++) { const b = new Bolt(0.0035, 0.06); this.tethers.push(b); L5.add(b.group); }
+    }
+    this.column = new Bolt(0.005, 0.07); L5.add(this.column.group); void top;
+    this.lv.set(3);
     for (let i = 0; i < 4; i++) { const b = new Bolt(0.0045, 0.07); this.arcs.push(b); r.add(b.group); }
     this.light.position.set(0, 1.2, 0); r.add(this.light);
-    this.orbAt = r.localToWorld(O.clone());
   }
 
+  get level() { return this.lv.level; }
+  setLevel(l: number) { this.lv.set(l); const lift = l >= 5 ? TeslaTower.LIFT : 0; this.globeG.position.y = lift; this.orbC.copy(TeslaTower.ORB).setY(TeslaTower.ORB.y + lift); }
   /** re-roll the arcs and tendrils (call ~14×/s), and animate the gauge and lamp */
   update(t: number, R: () => number, firing: boolean) {
-    const O = TeslaTower.ORB, OR = TeslaTower.ORB_R;
+    const L = this.lv.level;
+    const O = this.orbC, OR = TeslaTower.ORB_R;
     const onSphere = (az: number, el: number, rad: number) => O.clone().add(V(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).multiplyScalar(rad));
     this.tendrils.forEach((b, i) => {
       const a = i * 0.63 + t * 0.6 + R() * 0.35, e = Math.sin(i * 1.7 + t * 0.8) * 1.0;
@@ -348,11 +397,22 @@ export class TeslaTower {
       }
     });
     this.podArcs.forEach((b, i) => {
-      const live = firing || R() < 0.5; b.visible = live; if (!live) return;
+      const live = L >= 2 && (firing || R() < 0.5); b.visible = live; if (!live) return;
       const p = this.podTops[i];
       if (R() < 0.35) b.set(p, this.electrodes[Math.floor(R() * this.electrodes.length)].clone().multiplyScalar(1), R, 10, 0.05, 2, 0.04); // jump to the ring
       else b.set(p, p.clone().add(V((R() - 0.5) * 0.12, 0.08 + R() * 0.1, (R() - 0.5) * 0.12)), R, 8, 0.03, 1);
     });
+    const g3 = L >= 3 && (firing || R() < 0.8); this.gapArc3.visible = g3; if (g3) this.gapArc3.set(this.gap3[0], this.gap3[1], R, 7, 0.02, 1, 0.03);
+    if (L >= 5) {
+      // the globe bobs on its column; tethers from the pylons lick at it, and all of them lock on when it fires
+      this.globeG.position.y = TeslaTower.LIFT + Math.sin(t * 1.7) * 0.008; O.y = TeslaTower.ORB.y + this.globeG.position.y;
+      this.tethers.forEach((b, i) => {
+        const p = this.pylonTips[i >> 1], main = i % 2 === 0, live = firing || (main ? R() < 0.7 : R() < 0.3); b.visible = live; if (!live) return;
+        const q = main ? O.clone().add(p.clone().sub(O).normalize().multiplyScalar(OR)) : p.clone().add(V((R() - 0.5) * 0.14, 0.05 + R() * 0.12, (R() - 0.5) * 0.14));
+        b.set(p, q, R, 10, main ? 0.035 : 0.03, main ? 2 : 1, main ? 0.03 : 0);
+      });
+      this.column.visible = true; this.column.set(V(0, 0.73, 0), O.clone().setY(O.y - OR * 0.95), R, 8, 0.02, firing ? 3 : 1);
+    }
     const gapLive = firing || R() < 0.85; this.gapArc.visible = gapLive; if (gapLive) this.gapArc.set(this.gap[0], this.gap[1], R, 5, 0.012, 0, 0.006);
     this.needle.rotation.z = -0.9 + Math.sin(t * 0.6) * 0.15 + (R() - 0.5) * 0.06 + (firing ? 0.8 : 0);
     const blink = Math.sin(t * 5) > 0.2 ? 1 : 0.15; (this.lamp.material as THREE.MeshBasicMaterial).color.setRGB(3 * blink, 1.6 * blink, 0.3 * blink);
@@ -360,5 +420,6 @@ export class TeslaTower {
     M.globeFill.opacity = 0.45 + 0.2 * R() + (firing ? 0.3 : 0);
     M.vent.color.setRGB(0.08 * k, 0.45 * k, 1.3 * k);
     for (const b of this.balls) (b.material as THREE.MeshBasicMaterial).color.setRGB(0.7 * k, 1.8 * k, 3 * k);
+    if (this.inlay) this.inlay.color.setRGB(0.25 * k, 1.0 * k, 2.6 * k);
   }
 }

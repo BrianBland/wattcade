@@ -8,6 +8,8 @@ import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint } from 
 import { Warrior } from './td-3d-warrior';
 import { Glider } from './td-3d-glider';
 import { Broodmother } from './td-3d-brood';
+import { SPECIES, makeSpecies, type SpeciesId } from './td-3d-species';
+import { Outpost, type Head } from './td-3d-outpost';
 import { Lobber, type Munition } from './td-3d-lob';
 import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from './td-3d-towers';
 import type { Alien, AlienEnv } from './td-3d-kit';
@@ -24,7 +26,7 @@ import { Wave } from './td-3d-wave';
 const Q = new URLSearchParams(location.search);
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
 };
 
 // ---------- renderer / scene ----------
@@ -272,11 +274,14 @@ const props = new THREE.Group(); scene.add(props);
 }
 const tesla = new TeslaTower(scene, TOWER_AT);
 const flamer = new Flamethrower(scene, TOWER_AT), prism = new PrismLens(scene, TOWER_AT), mortar = new Mortar(scene, TOWER_AT);
-const TOWERS: Record<string, { root: THREE.Object3D }> = { tesla, flamer, prism, mortar };
-const TOWER_NAME: Record<string, string> = { tesla: 'Tesla', flamer: 'Flamethrower', prism: 'Prism Lens', mortar: 'Mortar' };
+const outpost = new Outpost(scene, TOWER_AT); outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage));
+const TOWERS: Record<string, { root: THREE.Object3D }> = { tesla, flamer, prism, mortar, outpost };
+const TOWER_NAME: Record<string, string> = { tesla: 'Tesla', flamer: 'Flamethrower', prism: 'Prism Lens', mortar: 'Mortar', outpost: 'Outpost' };
 /** show one tower on the pad; the weapon buttons switch to the tower that fires them */
 function pickTower(k = S.tower) { S.tower = k; for (const [n, tw] of Object.entries(TOWERS)) tw.root.visible = n === k; for (const tw of [tesla, flamer, prism, mortar]) tw.setLevel(Number(S.level)); }
 function useTower(k: string) { if (S.tower !== k) { pickTower(k); buildBar(); } }
+/** the turret, wearing the head that fires this weapon */
+function useHead(h: Head) { useTower('outpost'); if (outpost.head !== h) { S.head = h; outpost.setHead(h); buildBar(); } outpost.update(0, 0, alien.centre); }
 // merge each tower's static parts (and the props) into a few draws; each tower is first run through every level and
 // its full firing cycle so anything that ever moves stays a separate mesh
 {
@@ -290,6 +295,7 @@ function useTower(k: string) { if (S.tower !== k) { pickTower(k); buildBar(); } 
   run('flamer', flamer.root, sweep((l) => flamer.setLevel(l), (t, i) => flamer.update(t, 1 / 120, aims[(i / 120) | 0], i % 120 < 70, 1.2)));
   run('prism', prism.root, sweep((l) => prism.setLevel(l), (t, i) => { if (i === 0) prism.fire(() => aims[0], () => {}); prism.update(t, 1 / 120, camera); }));
   run('mortar', mortar.root, sweep((l) => mortar.setLevel(l), (t, i) => { mortar.update(t, 1 / 120, aims[(i / 120) | 0]); if (i % 240 === 10) mortar.fire(); }));
+  run('outpost', outpost.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as Head[]) for (let d = 0; d <= 2; d++) { outpost.setHead(h); outpost.setDamage(d); check(); for (let i = 0; i < 360; i++) { outpost.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) outpost.fire(); if (i % 8 === 0) check(); } } outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage)); });
   run('props', props, () => {});
   (window as unknown as Record<string, unknown>).__merge = stats;
 }
@@ -309,7 +315,7 @@ function roadAt(s: number) {
 const ENV: AlienEnv = { scene, ground: groundAt, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, S_AT = roadDist(ALIEN_AT.x, ALIEN_AT.z).s;
 const warrior = new Warrior(ENV, S_AT);
 const glider = new Glider(ENV, S_AT); if (Q.has('yaw')) glider.faceYaw = THREE.MathUtils.degToRad(Number(Q.get('yaw')));
-const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(ENV, S_AT) };
+const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(ENV, S_AT), ...Object.fromEntries((Object.keys(SPECIES) as SpeciesId[]).map((k) => [k, makeSpecies(k, ENV, S_AT)])) };
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
 // full-wave stress scene: built on demand (?wave=1, or the Wave button), the hero tower and alien hidden meanwhile
 let wave: Wave | null = null;
@@ -324,9 +330,9 @@ function setWave(on: boolean) {
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
 // launch points: the Fireball turret off the near edge, a Mortar off the far side
-const LAUNCH: Record<Munition, THREE.Vector3> = { fire: V(-2.3, 0.3, 1.5), mortar: V(2.2, 0.2, -1.7) };
+const LAUNCH: Record<Munition, THREE.Vector3> = { fire: V(-2.3, 0.3, 1.5), mortar: V(2.2, 0.2, -1.7) }; // fire now leaves from the turret's launcher
 const FLIGHT: Record<Munition, number> = { fire: 0.8, mortar: 1.5 };
-const SIZE: Record<string, number> = { Warrior: 0.16, Glider: 0.08, Broodmother: 0.24 };
+const SIZE: Record<string, number> = { Warrior: 0.16, Glider: 0.08, Broodmother: 0.24, ...Object.fromEntries(Object.values(SPECIES).map((sp) => [sp.name, sp.size])) };
 const lead = new THREE.Vector3(), prevC = new THREE.Vector3(); let leadReady = false;
 function lobAt(kind: Munition, kill: boolean) {
   if (alien.isGibbed) return;
@@ -335,6 +341,7 @@ function lobAt(kind: Munition, kill: boolean) {
   const me = alien;
   let from = LAUNCH[kind];
   if (kind === 'mortar') { useTower('mortar'); mortar.update(0, 1, target); from = mortar.muzzle(); mortar.fire(); }
+  else { useHead('fireball'); outpost.update(0, 1, target); from = outpost.muzzle().p; outpost.fire(); }
   lob.launch(kind, from, target, FLIGHT[kind], (p) => {
     if (me !== alien || me.isGibbed) return;
     const d = Math.hypot(me.centre.x - p.x, me.centre.z - p.z), reach = kind === 'mortar' ? 0.7 : 0.5;
@@ -364,10 +371,9 @@ function laser(kill: boolean) {
 const holes = new RailHoles(), trace = new RailTrace(); scene.add(trace.group);
 function rail(kill: boolean) {
   if (alien.isGibbed) return;
-  // the turret sits off the side of the road, so the slug crosses the body broadside
-  const aim = alien.centre.clone().add(V(0, alien.flying ? 0 : 0.01, 0)), p = ENV.path(S_AT);
-  const side = V(-p.tz, 0, p.tx), toCam = camera.position.clone().sub(aim); if (side.dot(toCam) < 0) side.negate(); // fire from the camera's side so the entry hole faces us
-  const from = aim.clone().addScaledVector(side, 2.2).add(V(0, 1.1, 0)); // a raised turret: the slug comes down at about 25 degrees
+  // from the turret's rails, across the road
+  const aim = alien.centre.clone().add(V(0, alien.flying ? 0 : 0.01, 0));
+  useHead('rail'); outpost.update(0, 1, aim); const from = outpost.muzzle().p; outpost.fire();
   const dir = aim.clone().sub(from).normalize(), r = (SIZE[alien.name] ?? 0.15) * (kill ? 0.3 : 0.2);
   holes.punch(alien.roots(), from, dir, r);
   trace.fire(from, aim.clone().addScaledVector(dir, 3));
@@ -391,7 +397,7 @@ function burn(kill: boolean) {
   lob.ignite(() => (me === alien ? me.centre.clone().add(V(0, -r * 0.3, 0)) : null), r * 0.55, kill ? 4.5 : 2.4);
 }
 /** a kinetic round from the tower's side, to compare against the lightning reaction */
-function shoot(kill: boolean) { if (alien.isGibbed) return; if (kill) alien.gib(TOWER_AT, 'kinetic'); else alien.hit(TOWER_AT, 1, 'kinetic'); }
+function shoot(kill: boolean) { if (alien.isGibbed) return; useHead('gatling'); outpost.fire(); const from = outpost.muzzle().p; if (kill) alien.gib(from, 'kinetic'); else alien.hit(from, 1, 'kinetic'); }
 
 // ---------- light moods ----------
 function applyLight() {
@@ -410,7 +416,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? 1.15 : ({ Glider: 1.2, Broodmother: 1.5 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.4, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
@@ -461,12 +467,14 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother']]],
-  ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['skitter', 'Skitter']]],
+  ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
+  ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
+  ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],
   ['level', 'Level', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk / fly the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
-  ['wave', 'Scene', [['0', 'One of each'], ['1', 'Full wave (13 towers, 66 aliens)']]],
+  ['wave', 'Scene', [['0', 'One of each'], ['1', 'Full wave (13 towers, turret, 66 aliens)']]],
   ['res', 'Resolution', [['full', 'Full'], ['auto', 'Auto (drops when slow)']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
@@ -485,7 +493,7 @@ function buildBar() {
   const opts = document.createElement('div'); opts.id = 'opts'; opts.hidden = !optsOpen;
   for (const [k, label, vals] of OPTS) {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
-    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'wave') setWave(v === '1'); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
+    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'head' || k === 'damage') { outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage)); useTower('outpost'); } if (k === 'wave') setWave(v === '1'); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
     opts.appendChild(g);
   }
   const g = document.createElement('div'); g.className = 'g'; g.innerHTML = '<span>View</span>';
@@ -577,6 +585,7 @@ function frameBody(now: number, dt: number) {
   if (flamer.root.visible) flamer.update(t, adt, alien.isGibbed ? null : alien.centre, flameT > 0, flameReach());
   if (prism.root.visible) prism.update(t, fixedT === null ? dt : 0, camera);
   if (mortar.root.visible) mortar.update(t, dt, alien.isGibbed || alien.flying ? null : alien.centre, adt);
+  if (outpost.root.visible) outpost.update(t, fixedT === null ? dt : 0, alien.isGibbed ? null : alien.centre, 1.4 + 0.15 * Math.sin(t * 0.7));
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow

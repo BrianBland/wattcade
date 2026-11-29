@@ -9,17 +9,21 @@ import { Flamethrower, Mortar, PrismLens } from './td-3d-towers';
 import { Warrior } from './td-3d-warrior';
 import { Glider } from './td-3d-glider';
 import { Broodmother } from './td-3d-brood';
+import { makeSpecies, type SpeciesId } from './td-3d-species';
+import { Outpost } from './td-3d-outpost';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { V, rng } from './td-3d-util';
 
 export const WAVE_TOWERS = 13, WAVE_ALIENS = 66;
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 /** what each wave alien is, in the mix a late wave fields */
-export const WAVE_MIX: Array<[string, number]> = [['warrior', 40], ['glider', 18], ['brood', 8]];
+export const WAVE_MIX: Array<[string, number]> = [['warrior', 16], ['glider', 14], ['skitter', 11], ['ram', 8], ['bulwark', 6], ['stalker', 6], ['brood', 4], ['tyrant', 1]];
 
 export class Wave {
   readonly aliens: Alien[] = [];
   readonly towers: Array<{ kind: string; t: AnyTower }> = [];
+  /** the rider's turret, at the end of the road */
+  outpost!: Outpost;
   readonly buildMs: number;
   readonly batcher: Batcher | null = null;
   /** each material's look as built, before its tower's level and animation moved it (see Batcher.build) */
@@ -55,16 +59,25 @@ export class Wave {
       t.setLevel(level); mergeStatic(t.root, sweep(t, at, camera)); t.setLevel(level);
       this.towers.push({ kind, t });
     }
+    {
+      const p = env.path(L - 0.5), x = p.x + p.tz * 1.9, z = p.z - p.tx * 1.9, o = new Outpost(scene, V(x, env.ground(x, z) + 0.02, z));
+      if (this.batcher) o.root.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && !this.keys.has(m)) this.keys.set(m, this.batcher!.matKey(m)); });
+      const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(o.root.position));
+      mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as const) { o.setHead(h); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } o.setHead('gatling'); });
+      this.outpost = o;
+    }
     // aliens spaced along the road
     const kinds: string[] = []; for (const [k, n] of WAVE_MIX) for (let i = 0; i < n; i++) kinds.push(k);
     for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(this.R() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
     kinds.forEach((k, i) => {
-      const s = 0.4 + (i / kinds.length) * (L - 0.8);
-      const a: Alien = k === 'warrior' ? new Warrior(env, s) : k === 'glider' ? new Glider(env, s) : new Broodmother(env, s);
+      // spread across the road in lanes (each alien walks its own offset copy of the road) so they don't overlap
+      const s = 0.4 + (i / kinds.length) * (L - 0.8), lane = ((i % 3) - 1) * 0.36 + (this.R() - 0.5) * 0.1;
+      const e: AlienEnv = { ...env, path: (q: number) => { const p = env.path(q); return { x: p.x - p.tz * lane, z: p.z + p.tx * lane, tx: p.tx, tz: p.tz }; } };
+      const a: Alien = k === 'warrior' ? new Warrior(e, s) : k === 'glider' ? new Glider(e, s) : k === 'brood' ? new Broodmother(e, s) : makeSpecies(k as SpeciesId, e, s);
       a.setVisible(true); this.aliens.push(a);
     });
   }
-  setVisible(v: boolean) { for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; }
+  setVisible(v: boolean) { for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
   sync() { this.batcher?.sync(); }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
@@ -78,7 +91,11 @@ export class Wave {
       else if (tw instanceof PrismLens) tw.update(t, dt, camera);
       else tw.update(t, dt, target);
     }
+    // the turret fires its Gatling in bursts at whatever is nearest
+    const o = this.outpost; o.update(t, dt, this.nearest(o.root.position), 1.4);
+    if ((this.outT -= dt) <= 0) { o.fire(); this.outT = 0.9; }
   }
+  private outT = 0;
   private nearest(p: THREE.Vector3): THREE.Vector3 | null {
     let best: THREE.Vector3 | null = null, bd = 9;
     for (const a of this.aliens) { if (a.flying) continue; const d = a.centre.distanceToSquared(p); if (d < bd) { bd = d; best = a.centre; } }

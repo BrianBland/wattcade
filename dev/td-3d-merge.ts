@@ -41,13 +41,13 @@ function matPrint(m: THREE.Material): string {
 
 /** objects whose state changed at any point while `exercise` ran (it calls `check` between steps), and the materials
  *  whose settings changed (they animate, so each keeps its own draws) */
-function watch(root: THREE.Object3D, exercise: (check: () => void) => void): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
+function watch(roots: THREE.Object3D[], exercise: (check: () => void) => void): { moved: Set<THREE.Object3D>; live: Set<THREE.Material> } {
   const base = new Map<THREE.Object3D, Sig>(), moved = new Set<THREE.Object3D>(), mats = new Map<THREE.Material, string>(), live = new Set<THREE.Material>();
   const matsOf = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
-  root.traverse((o) => { base.set(o, sig(o)); for (const m of matsOf(o)) mats.set(m, matPrint(m)); });
+  for (const root of roots) root.traverse((o) => { base.set(o, sig(o)); for (const m of matsOf(o)) mats.set(m, matPrint(m)); });
   const check = () => {
     const done = new Set<THREE.Material>(live); // a shared material is printed once per check, a live one never again
-    root.traverse((o) => {
+    for (const root of roots) root.traverse((o) => {
       if (!moved.has(o)) { const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o); }
       for (const m of matsOf(o)) { if (done.has(m)) continue; done.add(m); const p = mats.get(m); if (p === undefined || p !== matPrint(m)) live.add(m); }
     });
@@ -80,7 +80,20 @@ export interface MergeStats { before: number; after: number; reasons: Record<str
 
 /** bake every static mesh under `root` into one mesh per (anchor, material, shadow flags); see the file comment */
 export function mergeStatic(root: THREE.Object3D, exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean): MergeStats {
-  const { moved, live } = watch(root, exercise), prints = new Map<THREE.Material, string>();
+  return mergeStaticAll([root], exercise, skip);
+}
+/** the same for a model made of several top-level objects that move together (an alien's segments, legs and parts):
+ *  one exercise for all of them, each merged under its own root */
+export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean): MergeStats {
+  const { moved, live } = watch(roots, exercise), prints = new Map<THREE.Material, string>();
+  const total: MergeStats = { before: 0, after: 0, reasons: {} };
+  for (const root of roots) {
+    const r = mergeUnder(root, moved, live, prints, skip);
+    total.before += r.before; total.after += r.after; for (const k in r.reasons) total.reasons[k] = (total.reasons[k] ?? 0) + r.reasons[k];
+  }
+  return total;
+}
+function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<THREE.Material>, prints: Map<THREE.Material, string>, skip?: (o: THREE.Object3D) => boolean): MergeStats {
   const matKey = (m: THREE.Material) => { if (live.has(m)) return m.uuid; let p = prints.get(m); if (p === undefined) prints.set(m, (p = matPrint(m))); return p; };
   const skipped = new Set<THREE.Object3D>();
   if (skip) root.traverse((o) => { if (skip(o)) o.traverse((c) => skipped.add(c)); });

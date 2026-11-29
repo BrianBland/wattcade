@@ -143,7 +143,10 @@ export class Batcher {
       if (o !== scene) vis = false;
       e.batch.setVisibleAt(e.id, vis);
       if (!vis) continue;
-      e.batch.setMatrixAt(e.id, m.matrixWorld);
+      // only a pose that changed is written: a write re-uploads the batch's whole matrix texture this frame
+      const d = (e.batch as unknown as { _matricesTexture: THREE.DataTexture })._matricesTexture.image.data as Float32Array, me = m.matrixWorld.elements, o16 = e.id * 16;
+      let same = true; for (let k = 0; k < 16; k++) if (d[o16 + k] !== Math.fround(me[k])) { same = false; break; }
+      if (!same) e.batch.setMatrixAt(e.id, m.matrixWorld);
       if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; e.batch.setGeometryAt(e.dyn, m.geometry); } }
     }
   }

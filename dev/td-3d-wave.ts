@@ -1,7 +1,7 @@
 // Full-wave stress scene for the 3D test page (?wave=1): the peak of a real run (a 20-minute headless ride peaks at
 // 66 aliens alive with 13 towers built), so frame rate can be judged against the game's worst case, not one model.
 import * as THREE from 'three';
-import { mergeStatic } from './td-3d-merge';
+import { mergeStatic, mergeStaticAll } from './td-3d-merge';
 import { Batcher } from './td-3d-batch';
 import { withDetail } from './td-3d-three';
 import { TeslaTower } from './td-3d-tesla';
@@ -30,6 +30,12 @@ export class Wave {
   private keys = new Map<THREE.Material, string>();
   private R = rng(9);
   private arcT: number[] = [];
+  /** crowd alien meshes before and after baking their rigid pieces */
+  /** the crowd's glow lights, kept off: an alien's setVisible(true) switches its light back on, and 70 point lights
+   *  make every lit pixel on screen loop over all 70 (that was most of a phone's frame) */
+  private lights: THREE.Object3D[] = [];
+  private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = []; private poolMesh!: THREE.InstancedMesh;
+  readonly merged = { before: 0, after: 0, reasons: {} as Record<string, number> };
   /** `detail`: share of the usual segment counts (game zoom needs far fewer); `batch`: draw through the Batcher */
   constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean } = {}) {
     const t0 = performance.now(), before = new Set(scene.children);
@@ -38,8 +44,12 @@ export class Wave {
     const mine = scene.children.filter((o) => !before.has(o));
     // a forward renderer pays for every point light on every lit pixel: ~90 tower and alien glow lights would sink a
     // phone, so the crowd goes without (the bloom still carries their glow); the hero tower and alien keep theirs
-    for (const o of mine) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) c.visible = false; });
+    for (const o of mine) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } });
     this.batcher?.build(mine, this.keys);
+    // each crowd alien's glow light becomes a pool of its colour on the ground under it: one additive draw for all
+    const POOL = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c; })());
+    this.poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: POOL, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), Math.max(1, this.pools.length));
+    this.poolMesh.frustumCulled = false; this.poolMesh.castShadow = this.poolMesh.receiveShadow = false; this.poolMesh.renderOrder = 1; scene.add(this.poolMesh);
     // most of a tower's parts are hidden for good (merged into one mesh, or another level's parts): skip their world
     // matrices; one that's shown again is updated from its parent the same frame
     for (const o of mine) o.traverse((c) => { c.updateMatrixWorld = skipHidden; });
@@ -73,13 +83,43 @@ export class Wave {
       // spread across the road in lanes (each alien walks its own offset copy of the road) so they don't overlap
       const s = 0.4 + (i / kinds.length) * (L - 0.8), lane = ((i % 3) - 1) * 0.36 + (this.R() - 0.5) * 0.1;
       const e: AlienEnv = { ...env, path: (q: number) => { const p = env.path(q); return { x: p.x - p.tz * lane, z: p.z + p.tx * lane, tx: p.tx, tz: p.tz }; } };
+      const pre = new Set(scene.children);
       const a: Alien = k === 'warrior' ? new Warrior(e, s) : k === 'glider' ? new Glider(e, s) : k === 'brood' ? new Broodmother(e, s) : makeSpecies(k as SpeciesId, e, s);
       a.setVisible(true); this.aliens.push(a);
+      // bake each part's rigid pieces (plates, scales, spikes, eyes) into one mesh per material: Safari's WebGL runs a
+      // batch's multi-draw as one GPU draw per instance, so instances (not triangles) are what a crowd costs a phone.
+      // The exercise walks it, jolts it (a lightning reflex, a burn, a stagger) and lets it settle, so anything that
+      // moves in any of those stays separate; gibs break off whole parts, which keep working
+      const objs = scene.children.filter((o) => !pre.has(o)), at = this.R() * 10;
+      const body = objs.find((o) => (o as THREE.Mesh).isMesh || (o as THREE.Group).isGroup);
+      for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body }); });
+      const st = mergeStaticAll(objs, (check) => {
+        const p = V(0, 0, 0);
+        for (let i = 0; i < 150; i++) {
+          if (i === 40) a.hit(p.copy(a.centre).add(V(0.5, 0.3, 0)), 1, 'lightning');
+          if (i === 70) a.hit(p.copy(a.centre).add(V(-0.5, 0.3, 0)), 1, 'fire');
+          if (i === 100) a.hit(p.copy(a.centre).add(V(0, 0.3, 0.5)), 1, 'kinetic');
+          a.step(1 / 20); a.update(at + i / 20, 'walk'); if (i % 3 === 0) check();
+        }
+      });
+      a.rebuild(); // clear the exercise's burn, reflex and stagger
+      this.merged.before += st.before; this.merged.after += st.after; for (const r in st.reasons) this.merged.reasons[r] = (this.merged.reasons[r] ?? 0) + st.reasons[r];
     });
   }
-  setVisible(v: boolean) { for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
+  setVisible(v: boolean) { this.poolMesh.visible = v; for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
-  sync() { this.batcher?.sync(); }
+  sync() {
+    for (const l of this.lights) l.visible = false;
+    const pm = this.poolMesh; let n = 0;
+    if (pm.visible) for (const { light, body } of this.pools) {
+      if (!body.visible || light.intensity <= 0) continue;
+      light.getWorldPosition(_pp); const gy = this.env.ground(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1, (light.distance || 1.4) * 0.42 + h * 0.3);
+      _pm.makeScale(r * 2, 1, r * 2).setPosition(_pp.x, gy + 0.012, _pp.z); pm.setMatrixAt(n, _pm);
+      pm.setColorAt(n, _pc.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * POOL_K / (1 + h * h * 4)))); n++;
+    }
+    pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
+    this.batcher?.sync();
+  }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
     for (const a of this.aliens) { a.step(dt); a.update(t, 'walk'); }
     for (const entry of this.towers) {
@@ -103,6 +143,9 @@ export class Wave {
   }
 }
 
+const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Color();
+/** a glow pool's strength per unit of the light's intensity (matched by eye to the point lights it stands in for) */
+const POOL_K = 0.6;
 const base = THREE.Object3D.prototype.updateMatrixWorld;
 function skipHidden(this: THREE.Object3D, force?: boolean) { if (this.visible) base.call(this, force); }
 

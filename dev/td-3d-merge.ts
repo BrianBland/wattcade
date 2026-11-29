@@ -45,10 +45,13 @@ function watch(root: THREE.Object3D, exercise: (check: () => void) => void): { m
   const base = new Map<THREE.Object3D, Sig>(), moved = new Set<THREE.Object3D>(), mats = new Map<THREE.Material, string>(), live = new Set<THREE.Material>();
   const matsOf = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
   root.traverse((o) => { base.set(o, sig(o)); for (const m of matsOf(o)) mats.set(m, matPrint(m)); });
-  const check = () => root.traverse((o) => {
-    const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o);
-    for (const m of matsOf(o)) { const p = mats.get(m); if (p === undefined || p !== matPrint(m)) live.add(m); }
-  });
+  const check = () => {
+    const done = new Set<THREE.Material>(live); // a shared material is printed once per check, a live one never again
+    root.traverse((o) => {
+      if (!moved.has(o)) { const b = base.get(o); if (b === undefined || b !== sig(o)) moved.add(o); }
+      for (const m of matsOf(o)) { if (done.has(m)) continue; done.add(m); const p = mats.get(m); if (p === undefined || p !== matPrint(m)) live.add(m); }
+    });
+  };
   exercise(check); check();
   return { moved, live };
 }

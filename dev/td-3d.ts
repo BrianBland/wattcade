@@ -42,6 +42,7 @@ renderer.transmissionResolutionScale = 0.5;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
+scene.matrixWorldAutoUpdate = false; // frameBody updates world matrices once, before every render pass
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
 
@@ -551,10 +552,15 @@ function adapt(dt: number) {
   const next = avg > 22 ? Math.max(Math.min(1.5, DPR_MAX), dpr - 0.25) : avg < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
   if (next !== dpr) { dpr = next; resize(); }
 }
+/** the readout's real frame rate: wall time between frames (dt is capped at 50 ms for the physics, so counting dt
+ *  would never show below 20 fps), the worst frame, and the script time spent in a frame */
+const perf = { n: 0, wall: 0, cpu: 0, worst: 0 };
+const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
 function frame(now: number) {
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
-  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
-  frameBody(now, dt);
+  const gap = now - last, dt = Math.max(0, Math.min(0.05, gap / 1000)); last = now;
+  if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
+  const c0 = performance.now(); frameBody(now, dt); perf.cpu += performance.now() - c0;
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
@@ -589,18 +595,19 @@ function frameBody(now: number, dt: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
-  if (wave && S.wave === '1') { scene.updateMatrixWorld(); wave.sync(); }
+  // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
+  scene.updateMatrixWorld(); if (wave && S.wave === '1') wave.sync();
   renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();
   adapt(dt);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens, ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
+  if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls${MULTI ? '' : ' (no multi-draw: batches split!)'} · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens, ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
+(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
 for (const a of Object.values(ALIENS)) a.setVisible(a === alien);

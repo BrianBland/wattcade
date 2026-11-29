@@ -56,7 +56,7 @@ export class Wave {
       // only the hero Prism gets live reflections; the wave's lenses reflect the sky light
       if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
       if (this.batcher) t.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && !this.keys.has(m)) this.keys.set(m, this.batcher!.matKey(m)); });
-      t.setLevel(level); mergeStatic(t.root, sweep(t, at, camera)); t.setLevel(level);
+      t.setLevel(level); mergeStatic(t.root, sweep(t, at, camera, level)); t.setLevel(level);
       this.towers.push({ kind, t });
     }
     {
@@ -106,15 +106,16 @@ export class Wave {
 const base = THREE.Object3D.prototype.updateMatrixWorld;
 function skipHidden(this: THREE.Object3D, force?: boolean) { if (this.visible) base.call(this, force); }
 
-/** a short version of the page's exercise sweep: every level, turning and firing, so moving parts stay separate */
-function sweep(t: AnyTower, at: THREE.Vector3, camera: THREE.Camera) {
+/** a short version of the page's exercise sweep: turning and firing, so moving parts stay separate. A wave tower
+ *  never changes level, so only its own level is exercised (the others' parts stay hidden for good) */
+function sweep(t: AnyTower, at: THREE.Vector3, camera: THREE.Camera, level: number) {
   const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(at));
   return (check: () => void) => {
-    for (let l = 1; l <= 5; l++) {
+    for (let l = level; l <= level; l++) {
       t.setLevel(l); check();
       for (let i = 0; i < 240; i++) {
         const tt = i / 120, aim = aims[(i / 60) | 0];
-        if (t instanceof TeslaTower) t.update(tt, R, i % 120 < 60);
+        if (t instanceof TeslaTower) { if (i % 8 === 0) t.update(tt, R, i % 120 < 60); } // re-strikes are what move: one per check
         else if (t instanceof Flamethrower) t.update(tt, 1 / 120, aim, i % 120 < 70, 1.2);
         else if (t instanceof PrismLens) { if (i === 0) t.fire(() => aim, () => {}); t.update(tt, 1 / 120, camera); }
         else { t.update(tt, 1 / 120, aim); if (i % 120 === 10) t.fire(); }

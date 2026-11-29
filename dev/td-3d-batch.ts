@@ -118,7 +118,8 @@ export class Batcher {
       const b = new THREE.BatchedMesh(g.items.length, verts, idx, g.mat);
       b.castShadow = g.cast; b.receiveShadow = g.recv; b.frustumCulled = false; b.name = 'batch';
       b.sortObjects = (g.mat as THREE.Material).transparent; // see-through parts draw back to front; solid ones need no sort
-      if (g.items.every((it) => it.dyn)) b.perObjectFrustumCulled = false; // reshaped every frame: no bounds kept
+      // per-instance culling recomputes ~12k bounds for every pass (shadow, cube face, view) and the whole wave is on screen anyway
+      b.perObjectFrustumCulled = false;
       const ids = new Map<string, number>(); for (const [h, geo] of uniq) ids.set(h, b.addGeometry(geo));
       for (const it of g.items) {
         const id = b.addInstance(ids.get(it.n.hash)!);

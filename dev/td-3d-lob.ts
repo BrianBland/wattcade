@@ -124,6 +124,10 @@ export type Munition = 'fire' | 'mortar';
 interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number; spin: THREE.Vector3 }
 interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
+/** a lobbed shot's arc height over flat ground for a throw of `dist`: Lobber flies a + (b - a) k + sin(pi k) apex */
+export const lobApex = (dist: number) => 0.35 + dist * 0.28;
+/** the arc's launch elevation (radians) from a to b, so a launcher can point along it */
+export function lobPitch(a: THREE.Vector3, b: THREE.Vector3) { const dist = Math.hypot(b.x - a.x, b.z - a.z); return Math.atan2(b.y - a.y + Math.PI * lobApex(dist), Math.max(1e-3, dist)); }
 export class Lobber {
   private add: Layer; private smoke: Layer; private fire: Layer;
   private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
@@ -153,7 +157,7 @@ export class Lobber {
     }
     this.scene.add(mesh);
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
-    this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: 0.35 + dist * 0.28, mesh, onHit, trailT: 0, spin: V(this.R() * 9 - 4.5, this.R() * 9 - 4.5, this.R() * 9 - 4.5) });
+    this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: lobApex(dist), mesh, onHit, trailT: 0, spin: V(this.R() * 9 - 4.5, this.R() * 9 - 4.5, this.R() * 9 - 4.5) });
   }
   /** flames clinging to something for T seconds (target returns null once it's gone) */
   ignite(at: () => THREE.Vector3 | null, radius: number, T: number, lava = false) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0, flame: lava ? 6 : 0 }); }

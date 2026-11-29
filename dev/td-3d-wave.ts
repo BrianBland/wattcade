@@ -132,6 +132,7 @@ export class Wave {
     }
     pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
     if (upload) this.batcher?.sync();
+    for (const sk of this.skins) sk.sync();
   }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
     this.frame++;

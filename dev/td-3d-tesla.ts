@@ -79,22 +79,25 @@ export function ring(parent: THREE.Object3D, inst: THREE.BufferGeometry, mat: TH
 /** soft round glow for sprite flares where an arc lands or leaves */
 const FLARE = paint(64, 64, (x, y) => { const d = Math.hypot(x - 31.5, y - 31.5) / 32, a = Math.max(0, 1 - d) ** 2.4 * 255; return [a, a, a]; }, false);
 const _t = new THREE.Vector3(), _n = new THREE.Vector3(), _b = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), RIGHT = new THREE.Vector3(1, 0, 0);
-/** a tapered tube along pts (radius w0 → w1), appended to shared position/index arrays */
-function taperTube(pts: THREE.Vector3[], w0: number, w1: number, radial: number, pos: number[], idx: number[]) {
-  const base = pos.length / 3, n = pts.length;
-  for (let i = 0; i < n; i++) {
-    _t.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
+const RINGS = new Map<number, Float32Array>(); // cos/sin per radial count
+const ringTab = (radial: number) => { let r = RINGS.get(radial); if (!r) { r = new Float32Array(radial * 2); for (let k = 0; k < radial; k++) { const a = (k / radial) * Math.PI * 2; r[k * 2] = Math.cos(a); r[k * 2 + 1] = Math.sin(a); } RINGS.set(radial, r); } return r; };
+/** a tapered tube along pts (radius w0 → w1), written into P at vertex v and I at index n; returns the next [v, n] */
+function taperTube(pts: THREE.Vector3[], w0: number, w1: number, radial: number, P: Float32Array, I: Uint32Array, v: number, n: number): [number, number] {
+  const base = v, np = pts.length, cs = ringTab(radial);
+  for (let i = 0; i < np; i++) {
+    _t.copy(pts[Math.min(np - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
     _n.crossVectors(_t, Math.abs(_t.y) > 0.9 ? RIGHT : UP).normalize(); _b.crossVectors(_t, _n);
-    const w = w0 + (w1 - w0) * (i / (n - 1));
+    const w = w0 + (w1 - w0) * (i / (np - 1)), p = pts[i];
     for (let k = 0; k < radial; k++) {
-      const a = (k / radial) * Math.PI * 2, c = Math.cos(a) * w, sn = Math.sin(a) * w;
-      pos.push(pts[i].x + _n.x * c + _b.x * sn, pts[i].y + _n.y * c + _b.y * sn, pts[i].z + _n.z * c + _b.z * sn);
+      const c = cs[k * 2] * w, sn = cs[k * 2 + 1] * w, o = v++ * 3;
+      P[o] = p.x + _n.x * c + _b.x * sn; P[o + 1] = p.y + _n.y * c + _b.y * sn; P[o + 2] = p.z + _n.z * c + _b.z * sn;
     }
   }
-  for (let i = 0; i < n - 1; i++) for (let k = 0; k < radial; k++) {
+  for (let i = 0; i < np - 1; i++) for (let k = 0; k < radial; k++) {
     const a0 = base + i * radial + k, a1 = base + i * radial + ((k + 1) % radial), b0 = a0 + radial, b1 = a1 + radial;
-    idx.push(a0, b0, a1, a1, b0, b1);
+    I[n++] = a0; I[n++] = b0; I[n++] = a1; I[n++] = a1; I[n++] = b0; I[n++] = b1;
   }
+  return [v, n];
 }
 /** jagged path a→b by midpoint displacement: big kinks first, finer jitter at each level */
 function jagged(a: THREE.Vector3, b: THREE.Vector3, R: () => number, amp: number, depth: number, arch = 0): THREE.Vector3[] {
@@ -121,7 +124,6 @@ const boltMat = (r: number, g: number, b: number, opacity: number) => new THREE.
 const GAUGE_GLASS = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.12, depthWrite: false });
 type Strike = { p: Float32Array; i: Uint32Array };
 const EMPTY: Strike = { p: new Float32Array(0), i: new Uint32Array(0) };
-const strike = (pos: number[], idx: number[]): Strike => ({ p: Float32Array.from(pos), i: Uint32Array.from(idx) });
 
 /** every bolt of one tower drawn as three meshes (cores, sheaths, afterimages) instead of three per bolt: each bolt
  *  keeps its last strike as plain arrays and `flush()` packs the shown ones into shared buffers. Additive blending makes
@@ -206,9 +208,10 @@ export class Bolt {
     }
     if (this.warp) for (const [p] of paths) p.forEach(this.warp);
     const build = (mul: number, radial: number) => {
-      const pos: number[] = [], idx: number[] = [];
-      for (const [p, w0, w1] of paths) taperTube(p, w0 * mul, w1 * mul, radial, pos, idx);
-      return strike(pos, idx);
+      let nv = 0, ni = 0; for (const [p] of paths) { nv += p.length * radial; ni += (p.length - 1) * radial * 6; }
+      const s: Strike = { p: new Float32Array(nv * 3), i: new Uint32Array(ni) };
+      let v = 0, n = 0; for (const [p, w0, w1] of paths) [v, n] = taperTube(p, w0 * mul, w1 * mul, radial, s.p, s.i, v, n);
+      return s;
     };
     this.ghost = this.halo; // last strike lingers as an afterimage
     this.core = build(1, 4); this.halo = build(3.6, 6);

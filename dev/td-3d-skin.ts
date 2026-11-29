@@ -8,6 +8,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const HIDDEN_LAYER = 31;
+
+// every vertex here follows exactly one bone (weight 1 on skinIndex.x) and the bind matrix is the identity, so the
+// stock 4-bone blend (16 texel fetches and two extra matrix products per vertex, in every pass) collapses to one
+// matrix. These are the only skinned meshes on the page, so the chunks are patched once, for everything.
+THREE.ShaderChunk.skinbase_vertex = '#ifdef USE_SKINNING\n\tmat4 boneMatX = getBoneMatrix( skinIndex.x );\n#endif\n';
+THREE.ShaderChunk.skinning_vertex = '#ifdef USE_SKINNING\n\ttransformed = ( boneMatX * vec4( transformed, 1.0 ) ).xyz;\n#endif\n';
+THREE.ShaderChunk.skinnormal_vertex = '#ifdef USE_SKINNING\n\tobjectNormal = mat3( boneMatX ) * objectNormal;\n\t#ifdef USE_TANGENT\n\t\tobjectTangent = mat3( boneMatX ) * objectTangent;\n\t#endif\n#endif\n';
 const ZERO = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
 
 function eligible(m: THREE.Mesh): boolean {
@@ -23,15 +30,16 @@ function eligible(m: THREE.Mesh): boolean {
   return true;
 }
 
-interface Bone { o: THREE.Mesh; inv: THREE.Matrix4 | null }
+interface Bone { o: THREE.Mesh; inv: THREE.Matrix4 | null; mesh: number }
 
 export class AlienSkin {
   readonly meshes: THREE.SkinnedMesh[] = [];
   readonly bones: Bone[] = [];
   private skeleton: THREE.Skeleton | null = null;
+  private byGroup: Array<THREE.SkinnedMesh | null> = []; private shown = true; private live: boolean[] = [];
   /** take over drawing the eligible meshes under `roots` (one alien's top-level objects), adding the skinned meshes to `scene` */
   constructor(scene: THREE.Scene, roots: THREE.Object3D[]) {
-    const groups = new Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[] }>();
+    const groups = new Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number }>();
     const _s = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
     for (const root of roots) root.updateWorldMatrix(false, true);
     for (const root of roots) root.traverse((o) => {
@@ -43,33 +51,38 @@ export class AlienSkin {
       m.matrix.decompose(_p, _q, _s);
       const uniform = Math.abs(_s.x - _s.y) < 1e-6 && Math.abs(_s.y - _s.z) < 1e-6;
       const g = prep(m.geometry, uniform ? null : _s, bi, m.matrixWorld.determinant() < 0); if (!g) return;
-      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z) });
+      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: -1 });
       const mat = m.material as THREE.Material, key = mat.uuid + '|' + m.castShadow;
-      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat, cast: m.castShadow, geos: [] }));
-      gr.geos.push(g);
+      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat, cast: m.castShadow, geos: [], id: groups.size }));
+      gr.geos.push(g); this.bones[bi].mesh = gr.id;
       m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
     });
     if (!this.bones.length) return;
     const ident = this.bones.map(() => new THREE.Matrix4());
     this.skeleton = new THREE.Skeleton(this.bones.map((b) => b.o) as unknown as THREE.Bone[], ident);
-    this.skeleton.update = () => this.fill(); // the renderer calls this once a frame per skeleton
+    this.skeleton.update = () => {}; // filled by sync(), before the renderer culls
     for (const gr of groups.values()) {
-      const geo = mergeGeometries(gr.geos, false); gr.geos.forEach((x) => x.dispose()); if (!geo) continue;
+      const geo = mergeGeometries(gr.geos, false); gr.geos.forEach((x) => x.dispose()); if (!geo) { this.byGroup.push(null); continue; }
       const sm = new THREE.SkinnedMesh(geo, gr.mat); sm.name = 'alien skin';
       sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = true;
-      sm.matrixAutoUpdate = false; scene.add(sm); this.meshes.push(sm);
+      sm.matrixAutoUpdate = false; scene.add(sm); this.meshes.push(sm); this.byGroup.push(sm);
     }
   }
-  setVisible(v: boolean) { for (const m of this.meshes) m.visible = v; }
-  /** bone matrices from the originals' world matrices (current after the scene's updateMatrixWorld) */
-  private fill() {
-    const sk = this.skeleton!, out = sk.boneMatrices!, _m = TMP;
+  setVisible(v: boolean) { this.shown = v; for (const m of this.meshes) m.visible = v; }
+  /** bone matrices from the originals' world matrices: call once a frame after the scene's updateMatrixWorld and
+   *  before rendering. A skinned mesh none of whose originals is visible (every alien using that material is dead or
+   *  hidden) is switched off, so it costs no vertex work */
+  sync() {
+    const sk = this.skeleton; if (!sk || !this.shown) return;
+    const out = sk.boneMatrices!, _m = TMP, live = this.live; live.length = this.byGroup.length; live.fill(false);
     for (let i = 0; i < this.bones.length; i++) {
-      const { o, inv } = this.bones[i];
+      const { o, inv, mesh } = this.bones[i];
       let p: THREE.Object3D | null = o, vis = true; while (p) { if (!p.visible) { vis = false; break; } p = p.parent; }
       if (!vis) { out.set(ZERO.elements, i * 16); continue; }
+      live[mesh] = true;
       out.set(inv ? _m.multiplyMatrices(o.matrixWorld, inv).elements : o.matrixWorld.elements, i * 16);
     }
+    this.byGroup.forEach((m, i) => { if (m) m.visible = live[i]; });
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }
 }

@@ -17,6 +17,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -219,7 +220,7 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
 }
 
 // ---------- assemble ----------
-scene.add(buildGround(), buildSkirt());
+const ground = buildGround(); scene.add(ground, buildSkirt());
 const props = new THREE.Group(); scene.add(props);
 {
   const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1));
@@ -384,6 +385,10 @@ addEventListener('resize', resize);
 // bloom: only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// zero any NaN pixel before the bloom (the transmission + dispersion shader can emit one at a glancing facet, and the
+// blur would spread it into a black frame)
+composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = (any(isnan(c)) || any(isinf(c))) ? vec4(0.0, 0.0, 0.0, 1.0) : c; }' }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 
@@ -475,7 +480,9 @@ function frame(now: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
-  prism.reflect(renderer, scene);
+  // the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the cube camera sees
+  // the plane edge-on; capture the reflections without it
+  if (prism.root.visible) { const gm = ground.material as THREE.MeshStandardMaterial, bm = gm.bumpMap; gm.bumpMap = null; gm.needsUpdate = true; prism.reflect(renderer, scene); gm.bumpMap = bm; gm.needsUpdate = true; }
   renderer.info.reset(); if (S.bloom === 'on') composer.render(); else renderer.render(scene, camera);
   frames++; fpsT += dt;
   if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }

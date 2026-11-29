@@ -38,6 +38,13 @@ export function armour(parent: THREE.Object3D, opts: { hazard?: boolean; plate?:
     if (opts.hazard) mesh(new THREE.PlaneGeometry(0.26, 0.032), hazardMat, p, 0, 0.012, 0.0115).castShadow = false;
     if (opts.lit) for (const x of [-0.06, 0, 0.06]) mesh(new THREE.BoxGeometry(0.03, 0.006, 0.004), opts.lit, p, x, -0.018, 0.012).castShadow = false;
     for (const s of [-1, 1]) mesh(new RoundedBoxGeometry(0.018, 0.14, 0.03, 2, 0.005), opts.trim, p, s * 0.155, 0, 0.004);
+    // and a heavy cap plate over the rim, so the armour reads from above: riveted, striped or lit, with a bolt boss
+    const cap = new THREE.Group(); cap.position.set(Math.cos(a) * (APO - 0.03), 0.13, Math.sin(a) * (APO - 0.03)); cap.rotation.y = faceYaw(a); parent.add(cap);
+    mesh(new RoundedBoxGeometry(0.3, 0.03, 0.085, 2, 0.008), opts.plate ?? ARMOUR, cap, 0, 0.015, 0.01);
+    if (opts.hazard) mesh(new THREE.PlaneGeometry(0.24, 0.03).rotateX(-Math.PI / 2), hazardMat, cap, 0, 0.0305, 0.012).castShadow = false;
+    if (opts.lit) mesh(new THREE.BoxGeometry(0.2, 0.004, 0.008), opts.lit, cap, 0, 0.031, 0.03).castShadow = false;
+    for (const x of [-0.13, 0.13]) for (const z of [-0.02, 0.04]) mesh(riv, opts.trim, cap, x, 0.031, z).castShadow = false;
+    mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.016, 6), opts.trim, cap, 0, 0.038, -0.012);
   }
 }
 

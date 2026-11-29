@@ -122,7 +122,7 @@ export class Flamethrower implements Tower {
   private pilot: THREE.Group; private pilotCore: THREE.Mesh; private pilotTip: THREE.Mesh; private pilotLight = new THREE.PointLight(0x4a8aff, 0.15, 0.2, 2);
   private needles: THREE.Object3D[] = []; private heat = 0; private muzzleLocal = V(0, 0, 0);
   private fan = new FlameFan(0.42); private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
-  private lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
+  private lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private static HEAD_UP = 0.07; private static HEAD_S = 1.35; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
     plinth(r, hdr(2.4, 0.5, 0.08));
@@ -206,7 +206,23 @@ export class Flamethrower implements Tower {
     this.pilotTip = mesh(new THREE.ConeGeometry(1, 1, 12).translate(0, 0.5, 0).rotateX(Math.PI / 2), add(0.7, 0.22, 0.06, 0.45), this.pilot); this.pilotTip.castShadow = false;
     this.pilot.add(this.pilotLight);
     // L2: pressure bottles; L4: hazard-striped armour skirts
-    bottles(this.lv.at(r, 2), M.brass, 0.25);
+    // L2-4: two steel fuel bottles strapped to the back of the turret, hosed into the tanks (they turn with the nozzle)
+    const B2 = this.lv.at(h, 2, 4), rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.8 }), BOT = metal(0x8d8f90, 71, 0.3, 0.9, 0.2);
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(s * 0.245, -0.02, -0.04); B2.add(g);
+      mesh(new RoundedBoxGeometry(0.05, 0.02, 0.05, 2, 0.006), M.steel, B2, s * 0.215, 0.02, -0.04); // bracket off the deck
+      mesh(lathe([[0, 0], [0.036, 0], [0.038, 0.01], [0.038, 0.15], [0.03, 0.175], [0.012, 0.185], [0, 0.186]], 24), BOT, g);
+      for (const y of [0.04, 0.12]) mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 24, 1, true), M.brass, g, 0, y, 0);
+      mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.025, 10), M.brass, g, 0, 0.2, 0);
+      mesh(new THREE.TorusGeometry(0.018, 0.004, 6, 16), new THREE.MeshStandardMaterial({ color: 0xa01c14, roughness: 0.5 }), g, 0, 0.215, 0).rotation.x = Math.PI / 2;
+      tube([V(s * 0.245, 0.18, -0.04), V(s * 0.25, 0.22, -0.07), V(s * 0.2, 0.2, -0.08)], 0.007, rubber, B2, 14);
+    }
+    // L4: pressure gauges on the tanks and a riveted heat-shield cowl over the throat, striped in hazard yellow
+    const C4 = this.lv.at(h, 4, 4);
+    for (const s of [-1, 1]) { const gg = gauge(C4, 0.028); gg.position.set(s * 0.135 - s * 0.035, 0.04 + 0.15, -0.07 + 0.058); gg.rotation.y = -s * 0.5; this.needles.push(gg.userData.needle); }
+    mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.1, 24, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), BILL_STEEL, C4, 0, by, bz + 0.05);
+    mesh(new THREE.CylinderGeometry(0.0625, 0.0625, 0.02, 24, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ map: HAZARD, roughness: 0.6, side: THREE.DoubleSide }), C4, 0, by, bz + 0.085);
+    for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (k / 4) * Math.PI; mesh(riv, M.brass, C4, Math.sin(a) * 0.064, by + Math.cos(a) * 0.064, bz + 0.02); }
     armour(this.lv.at(r, 4), { hazard: true, trim: M.brass });
     // L5 (unlock-only) "Dragon's Maw": gilded trim; the duckbill becomes a riveted steel dragon's jaw with gold teeth,
     // swept horns and blue-hot eyes, that gapes when it fires; the tanks become crucibles glowing blue-hot through their
@@ -220,24 +236,43 @@ export class Flamethrower implements Tower {
     }, 32, 16);
     this.palate = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 1.6, 3), side: THREE.DoubleSide });
     this.eyes = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.2, 4) });
-    const tooth = lathe([[0, 0], [0.006, 0], [0.004, 0.01], [0, 0.022]], 8);
+    const tooth = lathe([[0, 0], [0.006, 0], [0.004, 0.01], [0, 0.022]], 8), spike = (len: number, r: number) => lathe([[0, 0], [r, 0], [r * 0.7, len * 0.35], [r * 0.3, len * 0.8], [0, len]], 8);
+    const DARK_SCALE = metal(0x3a3632, 73, 0.32, 0.9, 0.3);
+    // the head rides up on a raised, armoured neck so it reads over the tanks
+    const dragon = new THREE.Group(); dragon.position.set(0, by + Flamethrower.HEAD_UP, z0 + 0.01); dragon.scale.setScalar(Flamethrower.HEAD_S); L5h.add(dragon);
     for (const [jaw, lower] of [[this.jawU, false], [this.jawL, true]] as const) {
-      jaw.position.set(0, by, z0 - 0.02); L5h.add(jaw);
-      const len = lower ? J * 0.88 : J;
-      mesh(half(lower, len, lower ? 0.034 : 0.05), BILL_STEEL, jaw);
+      dragon.add(jaw);
+      const len = lower ? J * 0.86 : J;
+      mesh(half(lower, len, lower ? 0.034 : 0.05), DARK_SCALE, jaw);
       const pal = mesh(new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2), this.palate, jaw, 0, lower ? 0.002 : -0.002, len * 0.5); pal.scale.set(jw(0.5) * 1.6, 1, len * 0.9); pal.castShadow = false;
-      for (const sx of [-1, 1]) for (let k = 0; k < 6; k++) { // teeth along each edge, fangs at the front
-        const v = 0.3 + k * 0.12, fang = k === 5, tt = mesh(tooth, GOLD, jaw, sx * jw(v) * 0.9, 0, v * len); tt.castShadow = false;
-        tt.scale.setScalar(fang ? 2.3 : 1.4); tt.rotation.x = lower ? 0 : Math.PI;
+      for (const sx of [-1, 1]) for (let k = 0; k < 7; k++) { // interlocking teeth along each edge, long fangs at the front
+        const v = 0.22 + k * 0.105 + (lower ? 0.05 : 0), fang = k === 6 || (!lower && k === 2), tt = mesh(tooth, GOLD, jaw, sx * jw(v) * 0.88, 0, v * len); tt.castShadow = false;
+        tt.scale.set(1.3, fang ? 2.6 : 1.4, 1.3); tt.rotation.x = lower ? 0 : Math.PI;
       }
-      for (let k = 1; k <= 4; k++) for (const sx of [-1, 1]) mesh(riv, M.brass, jaw, sx * jw(k / 5) * 0.75, (lower ? -1 : 1) * (lower ? 0.034 : jh(k / 5, 0.05)) * 0.85, (k / 5) * len).castShadow = false;
     }
-    // brow: blue-hot eyes, a ridge of spines, and two gold horns sweeping back
+    // the hooked snout tip and glowing nostrils, a chin spike
+    const hook = mesh(spike(0.045, 0.014), GOLD, this.jawU, 0, 0.012, J * 0.98); hook.rotation.x = 2.1;
+    for (const sx of [-1, 1]) { const n = mesh(new THREE.SphereGeometry(0.006, 8, 6), this.eyes, this.jawU, sx * 0.016, jh(0.88, 0.05) + 0.002, J * 0.86); n.scale.set(1, 0.5, 1.8); n.castShadow = false; }
+    const chin = mesh(spike(0.05, 0.01), M.steel, this.jawL, 0, -0.03, J * 0.55); chin.rotation.x = Math.PI * 0.62;
+    // the skull: a domed cranium behind the snout, heavy brow ridges over sunken blue-hot eyes, a fan of frill spines
+    // and two great horns sweeping back, and gold hinge plates at the jaw corners
+    const skull = mesh(new THREE.SphereGeometry(1, 28, 16), DARK_SCALE, this.jawU, 0, 0.022, 0.035); skull.scale.set(0.078, 0.055, 0.075);
     for (const sx of [-1, 1]) {
-      const e = mesh(new THREE.SphereGeometry(0.012, 12, 8), this.eyes, this.jawU, sx * 0.055, 0.036, 0.06); e.scale.set(1, 0.55, 1.6); e.rotation.y = sx * 0.4; e.castShadow = false;
-      const horn = mesh(lathe([[0, 0], [0.015, 0], [0.011, 0.05], [0.005, 0.11], [0, 0.15]], 10), GOLD, this.jawU, sx * 0.04, 0.06, 0.04); horn.rotation.set(-2.1, 0, -sx * 0.35);
+      const brow = mesh(new THREE.CapsuleGeometry(0.012, 0.06, 4, 10), GOLD, this.jawU, sx * 0.042, 0.058, 0.07); brow.rotation.set(Math.PI / 2 - 0.35, 0, sx * 0.5);
+      const e = mesh(new THREE.SphereGeometry(0.011, 12, 8), this.eyes, this.jawU, sx * 0.058, 0.04, 0.085); e.scale.set(0.7, 0.5, 1.7); e.rotation.y = sx * 0.5; e.castShadow = false;
+      const horn = new THREE.Group(); horn.position.set(sx * 0.045, 0.06, 0.02); horn.rotation.set(-1.15, 0, -sx * 0.45); this.jawU.add(horn);
+      mesh(spike(0.1, 0.017), GOLD, horn); const tip = mesh(spike(0.09, 0.011), GOLD, horn, 0, 0.095, 0); tip.rotation.x = -0.55;
+      for (let k = 0; k < 4; k++) { // the frill: spines fanning back and out from the cheek
+        const a = -0.5 + k * 0.35, fr = mesh(spike(0.07 + k * 0.012, 0.008), k % 2 ? M.steel : GOLD, this.jawU, sx * 0.07, 0.015 + k * 0.008, -0.005); fr.rotation.set(-1.35 + k * 0.1, 0, -sx * (0.9 + a));
+      }
+      mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 16).rotateZ(Math.PI / 2), GOLD, dragon, sx * 0.07, -0.006, 0.005);
     }
-    for (let k = 0; k < 4; k++) { const sp = mesh(lathe([[0, 0], [0.005, 0], [0, 0.022 - k * 0.003]], 6), M.steel, this.jawU, 0, jh(0.35 + k * 0.13, 0.05) - 0.002, (0.35 + k * 0.13) * J); sp.rotation.x = -0.5; }
+    for (let k = 0; k < 5; k++) { const sp = mesh(spike(0.035 - k * 0.004, 0.007), GOLD, this.jawU, 0, 0.075 - k * 0.002, 0.06 - k * 0.03); sp.rotation.x = -0.9; }
+    // the neck: overlapping armour rings from the firebox to the skull
+    const neck = new THREE.CatmullRomCurve3([V(0, by - 0.01, bz - 0.02), V(0, by + 0.01, bz + 0.04), V(0, by + Flamethrower.HEAD_UP * 0.8, z0 - 0.04), V(0, by + Flamethrower.HEAD_UP, z0 + 0.01)]);
+    mesh(new THREE.TubeGeometry(neck, 20, 0.05, 16), DARK_SCALE, L5h);
+    for (let k = 0; k < 4; k++) { const u = 0.15 + k * 0.22, p = neck.getPointAt(u), tg = neck.getTangentAt(u), rg = mesh(new THREE.CylinderGeometry(0.058, 0.062, 0.022, 20, 1, true), k % 2 ? GOLD : BILL_STEEL, L5h, p.x, p.y, p.z); rg.quaternion.setFromUnitVectors(V(0, 1, 0), tg);
+      const sp = mesh(spike(0.04, 0.008), GOLD, L5h, p.x, p.y + 0.055, p.z); sp.rotation.x = -0.6; }
     this.light.position.set(0, 0.35, 0.12); h.add(this.light);
     h.add(this.fan.group); h.add(this.groundGlow);
     this.setLevel(3);
@@ -246,13 +281,13 @@ export class Flamethrower implements Tower {
   setLevel(l: number) {
     this.lv.set(l);
     // the nozzle grows with the head: narrow at L1-2, the standard bill at L3-4, the big jaw at L5; the jet widens to match
-    const sx = l < 3 ? 0.82 : 1, sz = l < 3 ? 0.88 : 1;
-    this.bill.scale.set(sx, 1, sz);
-    const z1 = l >= 5 ? Flamethrower.Z0 - 0.02 + Flamethrower.JAW * 0.8 : Flamethrower.Z0 + BILL.len * sz;
-    this.muzzleLocal.set(0, Flamethrower.BY, z1 + 0.01);
-    this.pilot.position.set(l >= 5 ? 0 : 0.022 * sx, Flamethrower.BY - (l >= 5 ? 0.008 : 0.024), z1 - 0.006);
+    const sx = [0.72, 0.84, 1, 1.14, 1][l - 1], sz = [0.82, 0.9, 1, 1.08, 1][l - 1];
+    this.bill.scale.set(sx, l === 4 ? 1.08 : 1, sz);
+    const D = l >= 5, z1 = D ? Flamethrower.Z0 + 0.01 + Flamethrower.JAW * 0.8 * Flamethrower.HEAD_S : Flamethrower.Z0 + BILL.len * sz, my = Flamethrower.BY + (D ? Flamethrower.HEAD_UP : 0);
+    this.muzzleLocal.set(0, my, z1 + 0.01);
+    this.pilot.position.set(D ? 0 : 0.022 * sx, my - (D ? 0.008 : 0.024), z1 - 0.006);
     this.fan.group.position.copy(this.muzzleLocal).add(V(0, 0, -0.012));
-    this.fanW = [0.72, 0.8, 1, 1.06, 1.18][l - 1]; this.fan.hot = l >= 5 ? 1 : 0;
+    this.fanW = [0.7, 0.82, 1, 1.12, 1.18][l - 1]; this.fan.hot = l >= 5 ? 1 : 0;
   }
   /** how wide the jet fans, relative to L3 */
   get spread() { return this.fanW; }
@@ -308,21 +343,30 @@ const RUNES = (() => {
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
 })();
 /** an elongated hexagonal crystal, flat-faceted, centred on its waist */
-const crystalGeo = (r: number, below: number, mid: number, top: number) => {
-  const g = lathe([[0, -below], [r * 0.62, -below * 0.7], [r, -below * 0.15], [r * 0.94, mid], [r * 0.5, mid + (top - mid) * 0.55], [0, top]], 6).toNonIndexed(); g.computeVertexNormals(); return g;
-};
+const crystalGeo = (r: number, below: number, mid: number, top: number) => facets(lathe([[0, -below], [r * 0.62, -below * 0.7], [r, -below * 0.15], [r * 0.94, mid], [r * 0.5, mid + (top - mid) * 0.55], [0, top]], 6));
+/** flat-faceted copy of a geometry with its zero-area triangles (a lathe's poles) dropped: their normals would be NaN,
+ *  and one NaN pixel blacks out the whole frame through the bloom blur */
+function facets(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = src.toNonIndexed().attributes.position, out: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    if (b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() < 1e-14) continue;
+    out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); g.computeVertexNormals(); return g;
+}
 /** fresnel glow: bright where the surface turns away from the eye, so it outlines and swells around the crystal */
 const auraMat = () => new THREE.ShaderMaterial({
   uniforms: { uK: { value: 0 }, uCol: { value: new THREE.Color(1.1, 0.3, 2.4) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
   vertexShader: `varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main() { float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0); float a = (0.25 + f) * uK; gl_FragColor = vec4(uCol * a, a); }`,
+  fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main() { float f = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 2.0); float a = (0.25 + f) * uK; gl_FragColor = vec4(uCol * a, a); }`,
 });
 /** light held inside the crystal: additive, brightest where we look straight through the glass and fading at its
  *  edges, so the crystal glows a rich violet without hiding what is refracted through it */
 const innerMat = () => new THREE.ShaderMaterial({
   uniforms: { uK: { value: 0.3 }, uCol: { value: new THREE.Color(0.7, 0.16, 1.5) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = position.y; gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; varying float vY; void main() { float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float a = f * uK * (0.75 + 0.5 * smoothstep(0.25, -0.15, vY)); gl_FragColor = vec4(uCol * a, a); }`,
+  fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; varying float vY; void main() { float f = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.6); float a = f * uK * (0.75 + 0.5 * (1.0 - smoothstep(-0.15, 0.25, vY))); gl_FragColor = vec4(uCol * a, a); }`,
 });
 /** the beam: a camera-facing ribbon (white core, magenta body, violet haze, energy streaming along it), two arcane
  *  filaments winding round it, and flares where it leaves the crystal and where it strikes */
@@ -382,7 +426,7 @@ export class PrismLens implements Tower {
   private glints: Array<{ s: THREE.Sprite; p: number; f: number }> = []; private motes: Array<{ s: THREE.Sprite; a: number; r: number; y: number; v: number }> = [];
   private crystal = new THREE.Group(); private beam = new PrismBeam(); private glow = 0; private lv = new Levels(); private inlay!: THREE.MeshBasicMaterial;
   private glass: THREE.MeshPhysicalMaterial; private cube: THREE.CubeCamera; private lotus = new THREE.Group(); private rays: Array<{ core: THREE.Mesh; haze: THREE.Mesh }> = []; private rayCore: THREE.MeshBasicMaterial; private rayHaze: THREE.MeshBasicMaterial;
-  private focus = new THREE.Group(); private focusCore: THREE.Mesh; private focusGlow: THREE.Sprite; private focusStar: THREE.Sprite; private petalGlass!: THREE.MeshPhysicalMaterial; private inner!: THREE.ShaderMaterial; private crown: THREE.Mesh; private crownMat: THREE.MeshBasicMaterial;
+  private focus = new THREE.Group(); private focusCore: THREE.Mesh; private focusGlow: THREE.Sprite; private focusStar: THREE.Sprite; private petalGlass!: THREE.MeshPhysicalMaterial; private gimbal = new THREE.Group(); private inner!: THREE.ShaderMaterial; private crown: THREE.Mesh; private crownMat: THREE.MeshBasicMaterial;
   static FOCUS = 0.6; private shot: { t: number; target: () => THREE.Vector3; hit: () => void; fired: boolean } | null = null;
   static CENTRE = V(0, 0.66, 0);
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
@@ -438,7 +482,7 @@ export class PrismLens implements Tower {
     for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.2, 0.4, 2.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.renderOrder = 7; r.add(s); this.motes.push({ s, a: i * 2.4, r: 0.14 + (i % 4) * 0.03, y: (i / 14), v: 0.6 + (i % 5) * 0.15 }); }
     // a ring of glyphs turning round the crystal's foot
     this.runeMat = new THREE.MeshBasicMaterial({ map: RUNES, color: new THREE.Color(1.0, 0.3, 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    this.runes = mesh(new THREE.PlaneGeometry(0.46, 0.46).rotateX(-Math.PI / 2), this.runeMat, r, 0, 0.44, 0); this.runes.castShadow = false; this.runes.renderOrder = 5;
+    this.runes = mesh(new THREE.PlaneGeometry(0.46, 0.46).rotateX(-Math.PI / 2), this.runeMat, this.lv.at(r, 2), 0, 0.44, 0); this.runes.castShadow = false; this.runes.renderOrder = 5;
     // L2: two small crystals on pedestals at the flanks, each with a lit heart
     const L2 = this.lv.at(r, 2);
     this.cells = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.25, 2.6) });
@@ -465,6 +509,13 @@ export class PrismLens implements Tower {
       mesh(new THREE.CylinderGeometry(0.038, 0.034, 0.025, 20), M.dark, g, 0, 0.21, 0);
       mesh(new THREE.SphereGeometry(0.01, 10, 8), M.brass, g, 0, 0.23, 0);
       tube([V(s * 0.25, 0.37, 0.26), V(s * 0.2, 0.41, 0.19), V(s * 0.13, 0.37, 0.11)], 0.008, M.copper, L3, 14);
+    }
+    // L4 only: two gold gimbal rings turning round the crystal, studded with violet sparks
+    const G4 = this.lv.at(r, 4, 4); this.gimbal.position.copy(C).add(V(0, 0.06, 0)); G4.add(this.gimbal);
+    for (let i = 0; i < 2; i++) {
+      const g = new THREE.Group(); g.rotation.set(Math.PI / 2 + (i ? 0.6 : -0.6), 0, i ? 0.3 : -0.3); this.gimbal.add(g);
+      mesh(new THREE.TorusGeometry(0.17 + i * 0.02, 0.0055, 8, 64), GOLD, g);
+      for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + i; mesh(new THREE.OctahedronGeometry(0.011), this.cells, g, Math.cos(a) * (0.17 + i * 0.02), Math.sin(a) * (0.17 + i * 0.02), 0).castShadow = false; }
     }
     // L4: armour skirts with violet-lit slits
     armour(this.lv.at(r, 4), { plate: violetSteel, trim: M.brass, lit: this.slots });
@@ -493,7 +544,7 @@ export class PrismLens implements Tower {
         const a = (i / n) * Math.PI * 2 + phase, d = V(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt)), base = V(Math.cos(a) * 0.05, 0.02, Math.sin(a) * 0.05);
         const pg = new THREE.Group(); pg.position.copy(base); pg.quaternion.setFromUnitVectors(V(0, 1, 0), d); this.lotus.add(pg);
         const petal = new THREE.Group(); petal.rotation.y = -a + Math.PI / 2; petal.scale.set(1, 1, 0.5); pg.add(petal); // flattened across the petal
-        mesh(lathe([[0, 0], [w * 0.7, len * 0.1], [w, len * 0.4], [w * 0.85, len * 0.7], [w * 0.4, len * 0.9], [0, len]], 6).toNonIndexed().rotateY(Math.PI / 6), petalGlass, petal, 0, 0, 0).castShadow = false;
+        mesh(facets(lathe([[0, 0], [w * 0.7, len * 0.1], [w, len * 0.4], [w * 0.85, len * 0.7], [w * 0.4, len * 0.9], [0, len]], 6)).rotateY(Math.PI / 6), petalGlass, petal, 0, 0, 0).castShadow = false;
         mesh(crystalGeo(w * 0.35, len * 0.06, len * 0.3, len * 0.55), this.cells, petal, 0, len * 0.12, 0).castShadow = false;
         const tip = base.clone().addScaledVector(d, len * 0.95), dir = F.clone().sub(tip), L = dir.length();
         const mk = (m: THREE.Material) => { const o = new THREE.Mesh(ray, m); o.position.copy(tip).addScaledVector(dir, 0.5); o.quaternion.setFromUnitVectors(V(0, 1, 0), dir.normalize()); o.scale.set(0.001, L, 0.001); o.renderOrder = 8; this.lotus.add(o); return o; };
@@ -511,12 +562,15 @@ export class PrismLens implements Tower {
     this.light.position.copy(C); r.add(this.light);
   }
   get level() { return this.lv.level; }
-  setLevel(l: number) { this.lv.set(l); this.crystal.scale.setScalar([0.82, 0.88, 0.94, 1, 0.6][l - 1]); this.beam.width = [0.7, 0.8, 0.9, 1, 1.3][l - 1]; }
+  setLevel(l: number) { this.lv.set(l); this.crystal.scale.setScalar([0.68, 0.78, 0.88, 1, 0.6][l - 1]); this.beam.width = [0.7, 0.8, 0.9, 1, 1.3][l - 1]; }
   /** refresh the crystal's reflections: render the scene round it (minus the crystal and its glows) into the cube map */
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     if (!this.root.visible) return;
     this.crystal.getWorldPosition(this.cube.position); this.cube.updateMatrixWorld();
-    const hide = [this.crystal, this.runes, this.beam.group, this.lotus], was = hide.map((o) => o.visible), bg = scene.background;
+    const hide: THREE.Object3D[] = [this.crystal, this.runes, this.beam.group, this.lotus, ...this.motes.map((m) => m.s)], was = hide.map((o) => o.visible), bg = scene.background;
+    // every mesh that samples the cube map must be out of the capture too, or it reads the texture being written
+    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.MeshPhysicalMaterial).envMap === this.cube.renderTarget.texture && !hide.includes(o)) hide.push(o); });
+    const was2 = hide.map((o) => o.visible); was.length = 0; was.push(...was2);
     hide.forEach((o) => { o.visible = false; }); scene.background = scene.environment; const ei = scene.environmentIntensity, bi = scene.backgroundIntensity;
     scene.environmentIntensity = ei * 2.5; scene.backgroundIntensity = 0.6; // a brighter world in the mirror, so the facets glint
     this.cube.update(renderer, scene);
@@ -554,7 +608,7 @@ export class PrismLens implements Tower {
     this.lotus.rotation.y = t * 0.08; this.focus.position.y = PrismLens.FOCUS + Math.sin(t * 1.1) * 0.012;
 
     this.crown.rotation.y = -t * (0.3 + g * 3) - this.lotus.rotation.y; this.crownMat.opacity = 0.4 + g * 0.6; this.crown.scale.setScalar(1 + g * 0.3);
-    this.inlay.color.setRGB(1.0 * (1 + g), 0.22 * (1 + g), 2.2 * (1 + g));
+    this.inlay.color.setRGB(1.0 * (1 + g), 0.22 * (1 + g), 2.2 * (1 + g)); this.gimbal.rotation.y = t * (0.5 + g * 4);
     this.crystal.rotation.y = t * 0.12; this.crystal.position.y = PrismLens.CENTRE.y + (this.crystal.scale.y - 1) * 0.2 + Math.sin(t * 1.3) * 0.005; 
     for (const gl of this.glints) { const w = Math.max(0, Math.sin(t * gl.f * 2.2 + gl.p)) ** 12; gl.s.scale.setScalar(0.06 * w * (1 + g)); }
     for (const m of this.motes) {
@@ -636,6 +690,14 @@ export class Mortar implements Tower {
     const shellBand = new THREE.CylinderGeometry(0.0262, 0.0262, 0.014, 18);
     const round = () => { const g = new THREE.Group(); mesh(shell, shellM, g); mesh(shellBand, yel, g, 0, 0.012, 0); return g; };
     this.single = barrel(false); this.lv.at(this.pivot, 1, 4).add(this.single);
+    // the plain barrel grows with level; L3 adds a slotted muzzle brake, L4 a finned cooling jacket and a longer brake
+    const br3 = this.lv.at(this.single, 3, 4);
+    mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.05, 24, 1, true).rotateX(Math.PI / 2), M.dark, br3, 0, 0, 0.34);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; mesh(new THREE.BoxGeometry(0.012, 0.012, 0.035), this.ember, br3, Math.cos(a) * 0.083, Math.sin(a) * 0.083, 0.34).castShadow = false; }
+    mesh(new THREE.TorusGeometry(0.08, 0.008, 10, 32), M.brass, br3, 0, 0, 0.366);
+    const j4 = this.lv.at(this.single, 4, 4);
+    for (let k = 0; k < 7; k++) mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.008, 28).rotateX(Math.PI / 2), k % 3 === 0 ? M.brass : M.steel, j4, 0, 0, 0.075 + k * 0.022);
+    mesh(new THREE.CylinderGeometry(0.083, 0.083, 0.03, 24, 1, true).rotateX(Math.PI / 2), M.dark, j4, 0, 0, 0.39);
     // L5: the revolver: five gold-braked barrels round a turning axle between two gold-rimmed plates; it fires from the
     // top barrel, then turns the next one up, while a fixed loader under the breech rams a shell into the bottom chamber
     const rv = this.lv.at(this.pivot, 5); rv.add(this.revolver);
@@ -700,7 +762,7 @@ export class Mortar implements Tower {
     this.setLevel(3);
   }
   get level() { return this.lv.level; }
-  setLevel(l: number) { this.lv.set(l); }
+  setLevel(l: number) { this.lv.set(l); this.single.scale.setScalar([0.8, 0.88, 0.96, 1.06, 1][l - 1]); }
   /** the muzzle mouth of the barrel that fires next, world space */
   muzzle() { this.root.updateMatrixWorld(true); return this.lv.level >= 5 ? this.pivot.localToWorld(V(0, 0.1, 0.36)) : this.single.localToWorld(V(0, 0, 0.33)); }
   fire() {

@@ -191,7 +191,7 @@ export class TeslaTower {
   private electrodes: THREE.Vector3[] = []; private podTops: THREE.Vector3[] = []; private gap: [THREE.Vector3, THREE.Vector3];
   private static ORB = V(0, 0.9, 0); private static ORB_R = 0.16;
   private lv = new Levels(); private gapArc3!: Bolt; private gap3: [THREE.Vector3, THREE.Vector3] = [V(0, 0, 0), V(0, 0, 0)];
-  private pylonTips: THREE.Vector3[] = []; private tethers: Bolt[] = []; private column!: Bolt; private static LIFT = 0.24; private inlay!: THREE.MeshBasicMaterial;
+  private rodTops: THREE.Vector3[] = []; private orS = 1; private pylonTips: THREE.Vector3[] = []; private tethers: Bolt[] = []; private column!: Bolt; private static LIFT = 0.24; private inlay!: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -284,22 +284,31 @@ export class TeslaTower {
     mesh(lathe([[0, 0], [0.13, 0], [0.15, 0.015], [0.15, 0.025], [0.11, 0.04], [0.07, 0.06], [0, 0.06]], 40), M.blueSteel, r, 0, y1 - 0.005, 0);
     mesh(new THREE.TorusGeometry(0.148, 0.004, 6, 48), M.brass, r, 0, y1 + 0.01, 0).rotation.x = Math.PI / 2;
     // ---- corona ring with electrodes around the orb's waist
-    const ry = 0.76;
-    mesh(new THREE.TorusGeometry(0.2, 0.012, 12, 56), M.brass, r, 0, ry, 0).rotation.x = Math.PI / 2;
+    // (from L3; the globe grows with each level, L1 0.72x to L4 full size)
+    const ry = 0.76, cor = this.lv.at(r, 3);
+    mesh(new THREE.TorusGeometry(0.2, 0.012, 12, 56), M.brass, cor, 0, ry, 0).rotation.x = Math.PI / 2;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a);
-      const e = mesh(new THREE.ConeGeometry(0.007, 0.06, 8), M.steel, r, x * 0.235, ry + 0.005, z * 0.235); e.quaternion.setFromUnitVectors(V(0, 1, 0), V(x, 0.3, z).normalize());
-      mesh(new THREE.SphereGeometry(0.009, 10, 8), M.brass, r, x * 0.205, ry, z * 0.205);
+      const e = mesh(new THREE.ConeGeometry(0.007, 0.06, 8), M.steel, cor, x * 0.235, ry + 0.005, z * 0.235); e.quaternion.setFromUnitVectors(V(0, 1, 0), V(x, 0.3, z).normalize());
+      mesh(new THREE.SphereGeometry(0.009, 10, 8), M.brass, cor, x * 0.205, ry, z * 0.205);
       this.electrodes.push(V(x * 0.262, ry + 0.014, z * 0.262));
     }
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; const s = mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.13, 8), M.blueSteel, r, Math.cos(a) * 0.14, ry - 0.045, Math.sin(a) * 0.14); s.quaternion.setFromUnitVectors(V(0, 1, 0), V(Math.cos(a) * 0.9, 1, Math.sin(a) * 0.9).normalize()); }
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; const s = mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.13, 8), M.blueSteel, cor, Math.cos(a) * 0.14, ry - 0.045, Math.sin(a) * 0.14); s.quaternion.setFromUnitVectors(V(0, 1, 0), V(Math.cos(a) * 0.9, 1, Math.sin(a) * 0.9).normalize()); }
+    // L4 only: four tall lightning rods rising from the corona ring, each tipped with a lit ball
+    const rods = this.lv.at(r, 4, 4);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4, c = V(Math.cos(a), 0, Math.sin(a)), base = V(c.x * 0.2, ry, c.z * 0.2), top = V(c.x * 0.3, ry + 0.36, c.z * 0.3);
+      const rod = mesh(new THREE.CylinderGeometry(0.005, 0.008, 1, 8).translate(0, 0.5, 0), M.brass, rods, base.x, base.y, base.z); rod.quaternion.setFromUnitVectors(V(0, 1, 0), top.clone().sub(base).normalize()); rod.scale.y = top.distanceTo(base);
+      for (let k = 1; k <= 3; k++) { const q = base.clone().lerp(top, k / 4); mesh(lathe([[0, 0], [0.012, 0], [0.016, 0.005], [0.01, 0.01], [0, 0.01]], 12), M.ceramic, rods, q.x, q.y, q.z); }
+      const ball = mesh(new THREE.SphereGeometry(0.018, 14, 10), M.ball, rods, top.x, top.y, top.z); ball.castShadow = false; this.balls.push(ball); this.rodTops.push(top);
+    }
     // ---- blue plasma globe: tinted glass, a blue fill, a hot core with tendrils, and arcs crawling over the outside
     const O = TeslaTower.ORB, OR = TeslaTower.ORB_R;
     mesh(lathe([[0, 0], [0.075, 0], [0.085, 0.015], [0.07, 0.03], [0.06, 0.045], [0, 0.045]], 32), M.blueSteel, r, 0, O.y - OR - 0.025, 0);
-    r.add(this.globeG);
-    const fill = mesh(new THREE.SphereGeometry(OR * 0.93, 32, 20), M.globeFill, this.globeG, O.x, O.y, O.z); fill.castShadow = false; fill.renderOrder = 1;
-    const glass = mesh(new THREE.SphereGeometry(OR, 48, 32), M.globe, this.globeG, O.x, O.y, O.z); glass.castShadow = false; glass.renderOrder = 4;
-    this.core = mesh(new THREE.SphereGeometry(0.026, 20, 14), M.plasmaCore, this.globeG, O.x, O.y, O.z); this.core.castShadow = false;
+    r.add(this.globeG); this.globeG.position.copy(O);
+    const fill = mesh(new THREE.SphereGeometry(OR * 0.93, 32, 20), M.globeFill, this.globeG); fill.castShadow = false; fill.renderOrder = 1;
+    const glass = mesh(new THREE.SphereGeometry(OR, 48, 32), M.globe, this.globeG); glass.castShadow = false; glass.renderOrder = 4;
+    this.core = mesh(new THREE.SphereGeometry(0.026, 20, 14), M.plasmaCore, this.globeG); this.core.castShadow = false;
     for (let i = 0; i < 10; i++) { const b = new Bolt(0.0028, i < 6 ? 0.05 : 0); this.tendrils.push(b); r.add(b.group); }
     for (let i = 0; i < 3; i++) {
       const b = new Bolt(0.003, 0.05); this.crawl.push(b); r.add(b.group);
@@ -368,11 +377,16 @@ export class TeslaTower {
   }
 
   get level() { return this.lv.level; }
-  setLevel(l: number) { this.lv.set(l); const lift = l >= 5 ? TeslaTower.LIFT : 0; this.globeG.position.y = lift; this.orbC.copy(TeslaTower.ORB).setY(TeslaTower.ORB.y + lift); }
+  setLevel(l: number) {
+    this.lv.set(l); this.orS = [0.72, 0.82, 0.92, 1, 1.05][l - 1];
+    // smaller globes sit lower on the coil; at L5 it rises off it
+    const y = l >= 5 ? TeslaTower.ORB.y + TeslaTower.LIFT : TeslaTower.ORB.y - TeslaTower.ORB_R * (1 - this.orS) * 1.05;
+    this.globeG.position.y = y; this.globeG.scale.setScalar(this.orS); this.orbC.copy(TeslaTower.ORB).setY(y);
+  }
   /** re-roll the arcs and tendrils (call ~14×/s), and animate the gauge and lamp */
   update(t: number, R: () => number, firing: boolean) {
     const L = this.lv.level;
-    const O = this.orbC, OR = TeslaTower.ORB_R;
+    const O = this.orbC, OR = TeslaTower.ORB_R * this.orS;
     const onSphere = (az: number, el: number, rad: number) => O.clone().add(V(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).multiplyScalar(rad));
     this.tendrils.forEach((b, i) => {
       const a = i * 0.63 + t * 0.6 + R() * 0.35, e = Math.sin(i * 1.7 + t * 0.8) * 1.0;
@@ -388,7 +402,12 @@ export class TeslaTower {
     });
     this.arcs.forEach((b, i) => {
       const live = firing || R() < 0.6; b.visible = live; if (!live) return;
-      if (i < 2 || R() < 0.5) { // globe to an electrode
+      if (L < 3) { // no corona ring yet: discharges leap off the globe into the air
+        const a = R() * Math.PI * 2, e = (R() - 0.2) * 1.2, from = O.clone().add(V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(OR));
+        b.set(from, from.clone().add(V(Math.cos(a) * 0.1, 0.04 + R() * 0.1, Math.sin(a) * 0.1)), R, 8, 0.03, 1);
+      } else if (L === 4 && i === 3 && R() < 0.6) { // a rod top crackles
+        const p = this.rodTops[Math.floor(R() * 4)]; b.set(p, p.clone().add(V((R() - 0.5) * 0.12, 0.05 + R() * 0.1, (R() - 0.5) * 0.12)), R, 8, 0.03, 1);
+      } else if (i < 2 || R() < 0.5) { // globe to an electrode
         const e = this.electrodes[Math.floor(R() * this.electrodes.length)];
         b.set(O.clone().add(e.clone().sub(O).setY(-0.15).normalize().multiplyScalar(OR)), e, R, 9, 0.035, 1, 0.02);
       } else { // a corona discharge into the air
@@ -399,13 +418,13 @@ export class TeslaTower {
     this.podArcs.forEach((b, i) => {
       const live = L >= 2 && (firing || R() < 0.5); b.visible = live; if (!live) return;
       const p = this.podTops[i];
-      if (R() < 0.35) b.set(p, this.electrodes[Math.floor(R() * this.electrodes.length)].clone().multiplyScalar(1), R, 10, 0.05, 2, 0.04); // jump to the ring
+      if (L >= 3 && R() < 0.35) b.set(p, this.electrodes[Math.floor(R() * this.electrodes.length)].clone().multiplyScalar(1), R, 10, 0.05, 2, 0.04); // jump to the ring
       else b.set(p, p.clone().add(V((R() - 0.5) * 0.12, 0.08 + R() * 0.1, (R() - 0.5) * 0.12)), R, 8, 0.03, 1);
     });
     const g3 = L >= 3 && (firing || R() < 0.8); this.gapArc3.visible = g3; if (g3) this.gapArc3.set(this.gap3[0], this.gap3[1], R, 7, 0.02, 1, 0.03);
     if (L >= 5) {
       // the globe bobs on its column; tethers from the pylons lick at it, and all of them lock on when it fires
-      this.globeG.position.y = TeslaTower.LIFT + Math.sin(t * 1.7) * 0.008; O.y = TeslaTower.ORB.y + this.globeG.position.y;
+      this.globeG.position.y = TeslaTower.ORB.y + TeslaTower.LIFT + Math.sin(t * 1.7) * 0.008; O.y = this.globeG.position.y;
       this.tethers.forEach((b, i) => {
         const p = this.pylonTips[i >> 1], main = i % 2 === 0, live = firing || (main ? R() < 0.7 : R() < 0.3); b.visible = live; if (!live) return;
         const q = main ? O.clone().add(p.clone().sub(O).normalize().multiplyScalar(OR)) : p.clone().add(V((R() - 0.5) * 0.14, 0.05 + R() * 0.12, (R() - 0.5) * 0.14));

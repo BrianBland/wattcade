@@ -116,7 +116,7 @@ export class Wave {
       this.merged.before += st.before; this.merged.after += st.after; for (const r in st.reasons) this.merged.reasons[r] = (this.merged.reasons[r] ?? 0) + st.reasons[r];
     });
     // the whole crowd as one skinned mesh per material: a few dozen draws instead of thousands
-    if (this.skinned) this.skins.push(new AlienSkin(scene, crowd));
+    if (this.skinned) this.skins.push(new AlienSkin(scene, Q_SKIN_TOWERS ? [...crowd, ...this.towers.map((x) => x.t.root), this.outpost.root] : crowd));
   }
   setVisible(v: boolean) { this.poolMesh.visible = v; for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
@@ -164,6 +164,8 @@ export class Wave {
   }
 }
 
+/** dev switch while measuring: skin the towers and the turret along with the crowd */
+const Q_SKIN_TOWERS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('skintowers') === '1'; // off: towers' per-tower materials make more draws skinned than batched
 const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Color();
 /** a glow pool's strength per unit of the light's intensity (matched by eye to the point lights it stands in for) */
 const POOL_K = 0.6;

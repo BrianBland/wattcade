@@ -67,8 +67,8 @@ export class AlienSkin {
     for (let i = 0; i < this.bones.length; i++) {
       const { o, inv } = this.bones[i];
       let p: THREE.Object3D | null = o, vis = true; while (p) { if (!p.visible) { vis = false; break; } p = p.parent; }
-      if (!vis) { ZERO.toArray(out, i * 16); continue; }
-      if (inv) _m.multiplyMatrices(o.matrixWorld, inv).toArray(out, i * 16); else o.matrixWorld.toArray(out, i * 16);
+      if (!vis) { out.set(ZERO.elements, i * 16); continue; }
+      out.set(inv ? _m.multiplyMatrices(o.matrixWorld, inv).elements : o.matrixWorld.elements, i * 16);
     }
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }

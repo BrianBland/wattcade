@@ -6,7 +6,7 @@
 // Every piece is its own mesh in world space, posed each frame, so it can recoil on its own and fly off as a gib.
 // Walking is a function of the distance travelled along the road (`s`): an alternating tripod gait with feet
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
-import * as THREE from 'three';
+import * as THREE from './td-3d-three';
 import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
 import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './td-3d-kit';
 export type { Weapon } from './td-3d-kit';
@@ -140,7 +140,7 @@ export class Warrior implements Alien {
       this.legs.push(rig);
     }
     // ichor droplets and the splat they leave
-    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), M.ichor, 90); this.drops.count = 0; this.drops.castShadow = false; env.scene.add(this.drops);
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), M.ichor, 90); this.drops.count = 0; this.drops.castShadow = false; this.drops.layers.set(31); env.scene.add(this.drops); // drawn only while it holds drops
     const splatTex = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 9, y / 9, 99) - 0.5) * 0.5; const a = smooth(0.85, 0.55, r) * 255; return [a, a, a]; }, false);
     this.splat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a0604, roughness: 0.2, alphaMap: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.splat.visible = false; this.splat.receiveShadow = true; env.scene.add(this.splat);
@@ -273,7 +273,7 @@ export class Warrior implements Alien {
   rebuild() {
     for (const o of this.detached) if (o.parent !== this.env.scene) this.env.scene.attach(o);
     this.detached.clear(); this.airborne.length = 0; this.tense = 0; this.daze = 0; this.burn = 0; this.char = 0; this.deathKind = 'kinetic'; this.spasms.stop();
-    this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0;
+    this.gibbed = false; this.splat.visible = false; this.dropState.length = 0; this.drops.count = 0; this.drops.layers.set(31);
     for (const sp of this.springs) { sp.p.set(0, 0, 0); sp.v.set(0, 0, 0); sp.yaw = sp.yv = sp.pitch = sp.pv = 0; }
   }
   get isGibbed() { return this.gibbed; }
@@ -443,7 +443,7 @@ export class Warrior implements Alien {
       const sc = d.landed ? V(d.r * 1.9, d.r * 0.25, d.r * 1.9) : V(d.r, d.r * 1.3, d.r);
       m4.compose(d.p, q, sc); this.drops.setMatrixAt(i, m4);
     });
-    this.drops.count = this.dropState.length; this.drops.instanceMatrix.needsUpdate = true;
+    this.drops.count = this.dropState.length; this.drops.instanceMatrix.needsUpdate = true; this.drops.layers.set(this.dropState.length ? 0 : 31);
   }
   /** triangle count of the model, for the info line */
   roots() { return this.segs; }

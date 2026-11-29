@@ -15,7 +15,8 @@
 // heading and bank all change smoothly. Kinetic hits knock it off line; lightning locks it rigid so it drops. Death:
 // it falls out of the sky and lies broken with its wings draped. The membranes start whole: hits tear holes in them
 // (ragged for rounds, burning for the laser, railgun and fire), and torn wings can come off.
-import * as THREE from 'three';
+import * as THREE from './td-3d-three';
+import { seg } from './td-3d-three';
 import { V, fbm, hex, mix, paint, rng, smooth, worley } from './td-3d-util';
 import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount } from './td-3d-kit';
 
@@ -128,32 +129,40 @@ function stingerGeo(len = 0.1, sweep = 1.25): THREE.BufferGeometry {
 }
 /** a tube rebuilt every frame along a sampled curve, with an elliptical section (rx across, ry up) */
 class Tube {
-  readonly mesh: THREE.Mesh; private pos: THREE.BufferAttribute;
-  constructor(private n: number, private m: number, mat: THREE.Material) {
+  readonly mesh: THREE.Mesh; private pos: THREE.BufferAttribute; private nrm: THREE.BufferAttribute;
+  constructor(readonly n: number, private m: number, mat: THREE.Material) {
+    m = this.m = seg(m, 5); // fewer sides at crowd detail (callers pick the ring count)
+    for (let i = 0; i <= m; i++) { this.co.push(Math.cos((i / m) * Math.PI * 2)); this.si.push(Math.sin((i / m) * Math.PI * 2)); }
     const g = new THREE.BufferGeometry(), uv: number[] = [], idx: number[] = [];
     for (let j = 0; j <= n; j++) for (let i = 0; i <= m; i++) uv.push(i / m, j / n);
     for (let j = 0; j < n; j++) for (let i = 0; i < m; i++) { const a = j * (m + 1) + i, b = a + 1, c = a + m + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
     this.pos = new THREE.BufferAttribute(new Float32Array((n + 1) * (m + 1) * 3), 3);
-    g.setAttribute('position', this.pos); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    this.nrm = new THREE.BufferAttribute(new Float32Array((n + 1) * (m + 1) * 3), 3);
+    g.setAttribute('position', this.pos); g.setAttribute('normal', this.nrm); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
   }
-  private T = V(0, 0, 0); private N = V(0, 0, 0); private B = V(0, 0, 0);
+  private T = V(0, 0, 0); private N = V(0, 0, 0); private B = V(0, 0, 0); private co: number[] = []; private si: number[] = [];
   set(pts: THREE.Vector3[], rx: (t: number) => number, ry: (t: number) => number, up: THREE.Vector3, capA = true, capB = true) {
-    const a = this.pos.array as Float32Array, { n, m, T, N, B } = this; let k = 0;
+    const a = this.pos.array as Float32Array, na = this.nrm.array as Float32Array, { n, m, T, N, B } = this; let k = 0;
+    if (pts.length !== n + 1) { const src = pts; pts = []; for (let j = 0; j <= n; j++) pts.push(src[Math.round((j * (src.length - 1)) / n)]); }
     for (let j = 0; j <= n; j++) {
       T.copy(pts[Math.min(n, j + 1)]).sub(pts[Math.max(0, j - 1)]).normalize();
       N.copy(up).addScaledVector(T, -up.dot(T)).normalize(); B.crossVectors(T, N);
       const t = j / n, end = (j === 0 && capA) || (j === n && capB) ? 0.25 : 1, X = rx(t) * end, Y = ry(t) * end, p = pts[j];
       for (let i = 0; i <= m; i++) {
-        const th = (i / m) * Math.PI * 2, c = Math.cos(th) * Y, s = Math.sin(th) * X;
-        a[k++] = p.x + N.x * c + B.x * s; a[k++] = p.y + N.y * c + B.y * s; a[k++] = p.z + N.z * c + B.z * s;
+        const co = this.co[i], si = this.si[i], c = co * Y, s = si * X;
+        // the section's own normal, worked out directly (much cheaper than averaging face normals every frame)
+        let nx = N.x * co * X + B.x * si * Y, ny = N.y * co * X + B.y * si * Y, nz = N.z * co * X + B.z * si * Y; const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l;
+        na[k] = nx; a[k++] = p.x + N.x * c + B.x * s; na[k] = ny; a[k++] = p.y + N.y * c + B.y * s; na[k] = nz; a[k++] = p.z + N.z * c + B.z * s;
       }
     }
-    this.pos.needsUpdate = true; this.mesh.geometry.computeVertexNormals(); this.mesh.geometry.computeBoundingSphere();
+    this.pos.needsUpdate = true; this.nrm.needsUpdate = true; // never culled (frustumCulled off), so no bounds to refresh
   }
 }
 /** n+1 evenly spaced points on a Catmull-Rom curve through `ctrl` */
-const sampleCurve = (ctrl: THREE.Vector3[], n: number) => new THREE.CatmullRomCurve3(ctrl, false, 'centripetal').getSpacedPoints(n);
+// (a coarse arc-length table: the default 200 steps per curve, for every bone of every wing each frame, was the
+// Glider's biggest CPU cost; a few steps per output point spaces them just as evenly to the eye)
+const sampleCurve = (ctrl: THREE.Vector3[], n: number) => { const c = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal'); c.arcLengthDivisions = Math.max(12, n * 3); return c.getSpacedPoints(n); };
 
 // ---------- rest layout (body-local: x right, y up, head toward −Z)
 // neck + body tube from the neck joint (s = 0) to the hips (s = 1); the tail from the hips to its tip
@@ -185,7 +194,7 @@ const FINGERS = [{ len: 0.27, a: 0.42 }, { len: 0.29, a: 0.82 }, { len: 0.25, a:
 const WINGS: WingDef[] = [
   { shoulder: V(0.03, 0.026, -0.045), scale: 1, phase: 0, fingers: FINGERS, attach: [-0.014, 0.17] },
 ];
-const NU = 9, NV = 9, NU3 = 12, SAMPLES = 44, CYCLE = 5.6;
+const NU0 = 9, NV0 = 9, NU30 = 12, SAMPLES = 44, CYCLE = 5.6;
 
 interface WingRig {
   side: number; def: WingDef; root: THREE.Group; hum: Tube; fore: Tube; fing: Tube[];
@@ -221,11 +230,15 @@ export class Glider implements Alien {
   /** test page: hold this heading (radians, 0 = head toward −Z) instead of following the road */
   faceYaw: number | null = null;
 
+  /** samples along each wing bone (fewer at crowd detail) */
+  private readonly S = seg(SAMPLES, 10);
+  // membrane grid (per panel): fewer rows and columns at crowd detail
+  private readonly NU = seg(NU0, 5); private readonly NV = seg(NV0, 5); private readonly NU3 = seg(NU30, 6);
   constructor(private env: AlienEnv, private sAt: number) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; p.add(o); return o; };
     env.scene.add(this.body, this.tailRoot); this.all.push(this.body, this.tailRoot);
-    this.bodyTube = new Tube(BODY_N, 18, BODY); this.body.add(this.bodyTube.mesh);
-    this.tailTube = new Tube(TAIL_SEGS * 8, 12, TAILM); this.tailRoot.add(this.tailTube.mesh);
+    this.bodyTube = new Tube(seg(BODY_N, 14), 18, BODY); this.body.add(this.bodyTube.mesh);
+    this.tailTube = new Tube(seg(TAIL_SEGS * 8, 44), 12, TAILM); this.tailRoot.add(this.tailTube.mesh);
 
     // ---- the glowing core inside the chest, caged by ribs open at the belly
     const rest = sampleCurve(BODY_CTRL, BODY_N);
@@ -273,15 +286,15 @@ export class Glider implements Alien {
     const knobG = new THREE.SphereGeometry(1, 14, 10);
     for (const def of WINGS) for (const s of [-1, 1]) {
       const root = new THREE.Group(); env.scene.add(root); this.all.push(root);
-      const memGeo = new THREE.BufferGeometry(), nVerts = 2 * (NU + 1) * (NV + 1) + (NU3 + 1) * (NV + 1);
+      const memGeo = new THREE.BufferGeometry(), nVerts = 2 * (this.NU + 1) * (this.NV + 1) + (this.NU3 + 1) * (this.NV + 1);
       memGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nVerts * 3), 3));
       const uv: number[] = [], idx: number[] = [];
       const panel = (base: number, nu: number, u0: number, u1: number) => {
-        for (let j = 0; j <= NV; j++) for (let i = 0; i <= nu; i++) uv.push(u0 + (u1 - u0) * (i / nu), j / NV);
-        for (let j = 0; j < NV; j++) for (let i = 0; i < nu; i++) { const a = base + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+        for (let j = 0; j <= this.NV; j++) for (let i = 0; i <= nu; i++) uv.push(u0 + (u1 - u0) * (i / nu), j / this.NV);
+        for (let j = 0; j < this.NV; j++) for (let i = 0; i < nu; i++) { const a = base + j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
       };
-      for (let p = 0; p < 2; p++) panel(p * (NU + 1) * (NV + 1), NU, BONE_U[p], BONE_U[p + 1]);
-      panel(2 * (NU + 1) * (NV + 1), NU3, BONE_U[2], BONE_U[3]);
+      for (let p = 0; p < 2; p++) panel(p * (this.NU + 1) * (this.NV + 1), this.NU, BONE_U[p], BONE_U[p + 1]);
+      panel(2 * (this.NU + 1) * (this.NV + 1), this.NU3, BONE_U[2], BONE_U[3]);
       memGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); memGeo.setIndex(idx);
       const tears = Array.from({ length: MAX_TEARS }, () => new THREE.Vector4()), tearN = { value: 0 }, mat = WING.clone();
       mat.onBeforeCompile = (sh) => {
@@ -306,7 +319,7 @@ export class Glider implements Alien {
       };
       mat.customProgramCacheKey = () => 'gliderwing4';
       const mem = new THREE.Mesh(memGeo, mat); mem.castShadow = true; mem.receiveShadow = true; mem.frustumCulled = false; mem.renderOrder = 1; root.add(mem);
-      const tube = () => { const t = new Tube(SAMPLES, 12, BONE); root.add(t.mesh); return t; };
+      const tube = () => { const t = new Tube(this.S, 12, BONE); root.add(t.mesh); return t; };
       const k = def.scale, knob = (r: number) => { const o = mesh(knobG, BONE, root); o.scale.set(r * k, r * 0.85 * k, r * k); return o; };
       this.wings.push({
         side: s, def, root, hum: tube(), fore: tube(), fing: def.fingers.map(() => tube()),
@@ -461,7 +474,7 @@ export class Glider implements Alien {
     const hum = (t: number) => bow(S, E, HUM_BOW, t), fore = (t: number) => bow(E, W, FORE_BOW, t);
     const fing = F.map((f, i) => (t: number) => bow(W, f, FBOW[i], t));
     const up = V(-w.side * Math.sin(P.eS), Math.cos(P.eS), 0);
-    const pts = (c: (t: number) => P2, lift: number) => Array.from({ length: SAMPLES + 1 }, (_, j) => { const p = c(j / SAMPLES); return to3(p[0], p[1], lift); });
+    const NS = this.S, pts = (c: (t: number) => P2, lift: number) => Array.from({ length: NS + 1 }, (_, j) => { const p = c(j / NS); return to3(p[0], p[1], lift); });
     const p3 = (p: P2, lift = 0.004) => to3(p[0], p[1], lift);
     const knuckle = (t: number, at: number, a: number) => a * Math.exp(-(((t - at) / 0.04) ** 2));
     // the bones are ribbed like a spine: a ridge every few millimetres, sharp on the side toward the tip
@@ -492,18 +505,21 @@ export class Glider implements Alien {
     };
     const coons = (c0: (u: number) => P2, c1: (u: number) => P2, d0: (v: number) => P2, d1: (v: number) => P2, nu: number, lift: number) => {
       const p00 = c0(0), p10 = c0(1), p01 = c1(0), p11 = c1(1);
-      for (let j = 0; j <= NV; j++) for (let i = 0; i <= nu; i++) {
-        const u = i / nu, v = j / NV, a = c0(u), b = c1(u), l = d0(v), r = d1(v);
+      // each edge curve once per column / row, not once per vertex
+      const A = Array.from({ length: nu + 1 }, (_, i) => c0(i / nu)), B = Array.from({ length: nu + 1 }, (_, i) => c1(i / nu));
+      const Lv = Array.from({ length: this.NV + 1 }, (_, j) => d0(j / this.NV)), Rv = Array.from({ length: this.NV + 1 }, (_, j) => d1(j / this.NV));
+      for (let j = 0; j <= this.NV; j++) for (let i = 0; i <= nu; i++) {
+        const u = i / nu, v = j / this.NV, a = A[i], b = B[i], l = Lv[j], r = Rv[j];
         const x = (1 - v) * a[0] + v * b[0] + (1 - u) * l[0] + u * r[0] - ((1 - u) * (1 - v) * p00[0] + u * (1 - v) * p10[0] + (1 - u) * v * p01[0] + u * v * p11[0]);
         const z = (1 - v) * a[1] + v * b[1] + (1 - u) * l[1] + u * r[1] - ((1 - u) * (1 - v) * p00[1] + u * (1 - v) * p10[1] + (1 - u) * v * p01[1] + u * v * p11[1]);
         put(to3(x, z, P.billow * k * lift * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)));
       }
     };
-    for (let f = 0; f < 2; f++) coons(() => W, (u) => scallop(F[f], F[f + 1], W, 0.24, u), fing[f], fing[f + 1], NU, 1);
+    for (let f = 0; f < 2; f++) coons(() => W, (u) => scallop(F[f], F[f + 1], W, 0.24, u), fing[f], fing[f + 1], this.NU, 1);
     const at = def.attach, arm = (u: number): P2 => (u < 0.5 ? fore(1 - u * 2) : hum(1 - (u - 0.5) * 2));
     const flank = (v: number): P2 => [S[0] + (at[0] - S[0]) * v, S[1] + (at[1] - S[1]) * v];
-    coons(arm, (u) => scallop(F[2], at, E, 0.3, u), fing[2], flank, NU3, 1.2);
-    attr.needsUpdate = true; w.mem.geometry.computeVertexNormals(); w.mem.geometry.computeBoundingSphere();
+    coons(arm, (u) => scallop(F[2], at, E, 0.3, u), fing[2], flank, this.NU3, 1.2);
+    attr.needsUpdate = true; w.mem.geometry.computeVertexNormals();
   }
 
   update(t: number, mode: string) {
@@ -587,10 +603,10 @@ export class Glider implements Alien {
     const look = live ? Math.sin(t * 0.43) * 0.03 : 0, nod = live ? Math.sin(t * 0.61 + 1) * 0.01 : 0;
     for (let i = 0; i < 3; i++) { const w = (3 - i) / 3; ctrl[i].y += (-heave * 0.8 + nod) * w * rigid; ctrl[i].x += (look + yawRate * 0.06) * w * rigid; }
     if (dead) { ctrl[0].y -= down ? 0.035 : 0.03; ctrl[0].x += 0.03; ctrl[1].y -= down ? 0.02 : 0.015; ctrl[1].x += 0.015; ctrl[0].z += 0.02; }
-    this.bodyPts = sampleCurve(ctrl, BODY_N);
+    this.bodyPts = sampleCurve(ctrl, this.bodyTube.n); // at the tube's own resolution: no resample
     this.bodyTube.set(this.bodyPts, bodyRx, bodyRy, V(0, 1, 0), true, false);
     // head on the end of the neck, facing along it; the jaw parts now and then
-    const h0 = this.bodyPts[0], fwd = h0.clone().sub(this.bodyPts[2]).normalize();
+    const h0 = this.bodyPts[0], fwd = h0.clone().sub(this.bodyPts[Math.max(1, Math.round(this.bodyPts.length / 20))]).normalize();
     this.head.position.copy(h0).addScaledVector(fwd, -0.004);
     this.head.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(0, 0, 0), fwd, V(0, 1, 0)));
     this.head.rotateX(-0.12);
@@ -610,7 +626,7 @@ export class Glider implements Alien {
     }
     if (this.tailOff) { this.tailRoot.position.copy(this.tailP); this.tailRoot.quaternion.copy(this.tailQ); }
     else { this.tailRoot.position.copy(this.pos); this.tailRoot.quaternion.copy(this.q); }
-    this.tailPts = sampleCurve(tc, TAIL_SEGS * 8);
+    this.tailPts = sampleCurve(tc, this.tailTube.n);
     this.tailTube.set(this.tailPts, tailR, (s) => tailR(s) * 0.86, V(0, 1, 0), true, true);
     // ---- dorsal spines ride the tubes, raking back
     for (const sp of this.spikes) {

@@ -9,9 +9,9 @@
 //     "Lotus": three whorls of crystal petals round a bud, beaming into a floating focus that fires the beam.
 //   Mortar (hazard yellow): a banded barrel on trunnions with a loader arm that drops a shell from the rack into the
 //     muzzle after each shot. L5 "Revolver": five barrels that turn after each shot, fed by a fixed loader.
-import * as THREE from 'three';
+import * as THREE from './td-3d-three';
 import { ParametricGeometry } from 'three/examples/jsm/geometries/ParametricGeometry.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoundedBoxGeometry } from './td-3d-three';
 import { Helix, M, chamferPoly, lathe, mesh, metal, ring } from './td-3d-tesla';
 import { V, fbm, paint, smooth } from './td-3d-util';
 import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './td-3d-levels';
@@ -564,6 +564,19 @@ export class PrismLens implements Tower {
   get level() { return this.lv.level; }
   setLevel(l: number) { this.lv.set(l); this.crystal.scale.setScalar([0.68, 0.78, 0.88, 1, 0.6][l - 1]); this.beam.width = [0.7, 0.8, 0.9, 1, 1.3][l - 1]; }
   /** refresh the crystal's reflections: render the scene round it (minus the crystal and its glows) into the cube map */
+  /** crowd lenses: glass without refraction (transmission costs a second full render of the scene, and at game zoom a
+   *  20 px crystal reads the same tinted and glossy) */
+  solidGlass() {
+    this.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined;
+      if (m && !Array.isArray(m) && m.isMeshPhysicalMaterial && m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = Math.min(m.opacity, 0.78); m.depthWrite = false; m.needsUpdate = true; }
+    });
+  }
+  /** reflect the scene's environment light instead of a live cube map (crowds of lenses; only the hero needs live) */
+  staticReflections() {
+    const tex = this.cube.renderTarget.texture;
+    this.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined; if (m && !Array.isArray(m) && m.envMap === tex) { m.envMap = null; m.needsUpdate = true; } });
+  }
   private face = 0; private cubeReady = false;
   /** `all` redraws every face now (stills); otherwise one face per call */
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, all = false) {

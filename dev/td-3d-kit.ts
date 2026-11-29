@@ -1,6 +1,7 @@
 // Shared building blocks for the code-built aliens on the 3D test page: parametric shell and limb geometry,
 // rigid placement and two-bone IK, brood-coloured chitin materials, ichor droplets, and the common enemy API.
-import * as THREE from 'three';
+import * as THREE from './td-3d-three';
+import { seg } from './td-3d-three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-util';
 
@@ -41,6 +42,7 @@ export interface Alien {
 // ---------- geometry builders ----------
 /** param surface f(u, v) over a (nu × nv) grid; u wraps when `wrap` */
 export function surface(nu: number, nv: number, f: (u: number, v: number, out: THREE.Vector3) => void): THREE.BufferGeometry {
+  nu = seg(nu, 6); nv = seg(nv, 4);
   const pos: number[] = [], uv: number[] = [], idx: number[] = [], p = new THREE.Vector3();
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { f(i / nu, j / nv, p); pos.push(p.x, p.y, p.z); uv.push(i / nu, j / nv); }
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -188,7 +190,7 @@ export class Ichor {
   private drops: THREE.InstancedMesh; private st: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean }> = [];
   private splats: Array<{ m: THREE.Mesh; t: number; size: number }> = [];
   constructor(private env: AlienEnv, private mat: THREE.Material, private splatColor: number, private max = 120) {
-    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat, max); this.drops.count = 0; this.drops.frustumCulled = false; env.scene.add(this.drops);
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat, max); this.drops.count = 0; this.drops.frustumCulled = false; this.drops.layers.set(31); env.scene.add(this.drops); // drawn only while it holds drops
   }
   spray(at: THREE.Vector3, dir: THREE.Vector3, n: number, power: number, seed: number) {
     const R = rng(seed + this.st.length * 31 + n);
@@ -215,9 +217,9 @@ export class Ichor {
   draw() {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     this.st.forEach((d, i) => { m4.compose(d.p, q, d.landed ? V(d.r * 1.9, d.r * 0.25, d.r * 1.9) : V(d.r, d.r * 1.3, d.r)); this.drops.setMatrixAt(i, m4); });
-    this.drops.count = this.st.length; this.drops.instanceMatrix.needsUpdate = true;
+    this.drops.count = this.st.length; this.drops.instanceMatrix.needsUpdate = true; this.drops.layers.set(this.st.length ? 0 : 31);
   }
-  clear() { this.st.length = 0; this.drops.count = 0; for (const s of this.splats) { this.env.scene.remove(s.m); s.m.geometry.dispose(); (s.m.material as THREE.Material).dispose(); } this.splats.length = 0; }
+  clear() { this.st.length = 0; this.drops.count = 0; this.drops.layers.set(31); for (const s of this.splats) { this.env.scene.remove(s.m); s.m.geometry.dispose(); (s.m.material as THREE.Material).dispose(); } this.splats.length = 0; }
   set visible(v: boolean) { this.drops.visible = v; for (const s of this.splats) s.m.visible = v; }
 }
 

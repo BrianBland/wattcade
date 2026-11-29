@@ -18,12 +18,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from './td-3d-merge';
+import { Wave } from './td-3d-wave';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla',
 };
 
 // ---------- renderer / scene ----------
@@ -80,10 +81,21 @@ function groundHeight(x: number, z: number): number {
   for (const p of [...PADS, TOWER_AT]) h = THREE.MathUtils.lerp(0.02, h, smooth(0.55, 0.85, Math.hypot(x - p.x, z - p.z)));
   return h;
 }
+/** the ground's height read off its own mesh (what the feet stand on, and far cheaper than the noise per call) */
+let GRID: { y: Float32Array; x0: number; z0: number; dx: number; dz: number } | null = null;
+function groundAt(x: number, z: number): number {
+  if (!GRID) return groundHeight(x, z);
+  const fx = (x - GRID.x0) / GRID.dx, fz = (z - GRID.z0) / GRID.dz, i = Math.floor(fx), j = Math.floor(fz);
+  if (i < 0 || j < 0 || i >= 270 || j >= 180) return groundHeight(x, z);
+  const u = fx - i, v = fz - j, Y = GRID.y, k = j * 271 + i;
+  // the mesh's own triangles (a, c, b / b, c, d in PlaneGeometry order): exact on its surface
+  return u + v <= 1 ? Y[k] + (Y[k + 1] - Y[k]) * u + (Y[k + 271] - Y[k]) * v : Y[k + 272] + (Y[k + 271] - Y[k + 272]) * (1 - u) + (Y[k + 1] - Y[k + 272]) * (1 - v);
+}
 function buildGround(): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(GW, GD, 270, 180); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
+  GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(271) - pos.getZ(0) };
   geo.computeVertexNormals();
   const TW = 2048, TH = 1366, kx = GW / TW, kz = GD / TH;
   const ROCK_A = hex(0x1b1a19), ROCK_B = hex(0x46413b), CRACK = hex(0x0e0d0c), MOSS = hex(0x3a2b44);
@@ -294,11 +306,21 @@ function roadAt(s: number) {
   let tx = t0x + (t1x - t0x) * t, tz = t0z + (t1z - t0z) * t; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n; void len;
   return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
 }
-const ENV: AlienEnv = { scene, ground: groundHeight, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, S_AT = roadDist(ALIEN_AT.x, ALIEN_AT.z).s;
+const ENV: AlienEnv = { scene, ground: groundAt, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, S_AT = roadDist(ALIEN_AT.x, ALIEN_AT.z).s;
 const warrior = new Warrior(ENV, S_AT);
 const glider = new Glider(ENV, S_AT); if (Q.has('yaw')) glider.faceYaw = THREE.MathUtils.degToRad(Number(Q.get('yaw')));
 const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(ENV, S_AT) };
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
+// full-wave stress scene: built on demand (?wave=1, or the Wave button), the hero tower and alien hidden meanwhile
+let wave: Wave | null = null;
+function setWave(on: boolean) {
+  S.wave = on ? '1' : '0';
+  if (on && !wave) wave = new Wave(ENV, scene, camera, { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0' });
+  wave?.setVisible(on);
+  for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
+  for (const a of Object.values(ALIENS)) a.setVisible(!on && a === alien);
+  if (on) S.zoom = 'game';
+}
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
 // launch points: the Fireball turret off the near edge, a Mortar off the far side
@@ -444,6 +466,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['level', 'Level', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk / fly the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
+  ['wave', 'Scene', [['0', 'One of each'], ['1', 'Full wave (13 towers, 66 aliens)']]],
   ['res', 'Resolution', [['full', 'Full'], ['auto', 'Auto (drops when slow)']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
@@ -462,14 +485,7 @@ function buildBar() {
   const opts = document.createElement('div'); opts.id = 'opts'; opts.hidden = !optsOpen;
   for (const [k, label, vals] of OPTS) {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
-    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); applyLight(); resize(); buildBar();
-// compile every tower's and alien's shaders up front, so switching later doesn't stall on a shader build
-{
-  const shown = [...Object.values(TOWERS).map((tw) => tw.root)], was = shown.map((o) => o.visible);
-  shown.forEach((o) => { o.visible = true; }); for (const a of Object.values(ALIENS)) a.setVisible(true);
-  renderer.compile(scene, camera);
-  shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
-} }, String(S[k]) === v ? 'on' : ''));
+    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'wave') setWave(v === '1'); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
     opts.appendChild(g);
   }
   const g = document.createElement('div'); g.className = 'g'; g.innerHTML = '<span>View</span>';
@@ -506,6 +522,7 @@ applyLight(); resize(); buildBar();
   renderer.compile(scene, camera);
   shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
 }
+if (S.wave === '1') { setWave(true); buildBar(); }
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
@@ -527,14 +544,17 @@ function adapt(dt: number) {
   if (next !== dpr) { dpr = next; resize(); }
 }
 function frame(now: number) {
+  if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   frameBody(now, dt);
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
+const t0Wave = (now: number) => fixedT ?? now / 1000;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
+  if (wave && S.wave === '1') wave.update(t0Wave(now), dt, camera, arcR);
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
   alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
@@ -560,17 +580,18 @@ function frameBody(now: number, dt: number) {
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
+  if (wave && S.wave === '1') { scene.updateMatrixWorld(); wave.sync(); }
   renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();
   adapt(dt);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
+  if (fpsT > 0.5) { info.innerHTML = `${Math.round(frames / fpsT)} fps · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens, ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; }
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { bench, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
+(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
 for (const a of Object.values(ALIENS)) a.setVisible(a === alien);

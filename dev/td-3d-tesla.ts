@@ -4,8 +4,8 @@
 //   a blue plasma globe with arcs crawling over it and a corona ring. L2 adds two capacitors with their own discharges,
 //   L3 a spark pair at the back, L4 armour skirts, L5 "Storm Spire": gilded trim, the globe floating on arcs from three pylons.
 // Lightning is a branching, tapered bolt with a white-hot core, a blue sheath, an afterimage and end flares.
-import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import * as THREE from './td-3d-three';
+import { RoundedBoxGeometry } from './td-3d-three';
 import { V, fbm, h2, hex, paint } from './td-3d-util';
 import { GOLD, Levels, armour, masterwork } from './td-3d-levels';
 
@@ -119,17 +119,68 @@ const boltMat = (r: number, g: number, b: number, opacity: number) => new THREE.
 /** gauge cover glass: thin enough that plain transparency reads the same as refraction, and it keeps the Tesla out of
  *  the renderer's extra transmission pass (a second full-scene render for a 3 cm lens) */
 const GAUGE_GLASS = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.12, depthWrite: false });
+type Strike = { p: Float32Array; i: Uint32Array };
+const EMPTY: Strike = { p: new Float32Array(0), i: new Uint32Array(0) };
+const strike = (pos: number[], idx: number[]): Strike => ({ p: Float32Array.from(pos), i: Uint32Array.from(idx) });
+
+/** every bolt of one tower drawn as three meshes (cores, sheaths, afterimages) instead of three per bolt: each bolt
+ *  keeps its last strike as plain arrays and `flush()` packs the shown ones into shared buffers. Additive blending makes
+ *  a vertex colour the same as an opacity, so each strike keeps its own brightness */
+export class BoltSet {
+  private bolts: Bolt[] = [];
+  private layers: Array<{ mesh: THREE.Mesh; cap: number; icap: number }>;
+  constructor(private root: THREE.Object3D) {
+    this.layers = ([[0.1, 0.6, 2.0], [0.02, 0.38, 1.9], [0.75, 2.3, 4.6]] as const).map(([r, g, b]) => {
+      const mat = boltMat(r, g, b, 1); mat.vertexColors = true;
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.frustumCulled = false; mesh.renderOrder = 2; root.add(mesh);
+      return { mesh, cap: 0, icap: 0 };
+    });
+  }
+  add(b: Bolt) { this.bolts.push(b); }
+  /** repack after the bolts were re-struck or shown/hidden */
+  flush() {
+    const shown = this.bolts.filter((b) => { for (let o: THREE.Object3D | null = b.group; o && o !== this.root; o = o.parent) if (!o.visible) return false; return true; });
+    this.layers.forEach((L, li) => {
+      const pick = (b: Bolt) => (li === 0 ? b.ghost : li === 1 ? b.halo : b.core), shade = (b: Bolt) => (li === 0 ? 0.35 : li === 1 ? 0.45 * b.k + 0.1 : b.k);
+      let nv = 0, ni = 0; for (const b of shown) { const s = pick(b); nv += s.p.length / 3; ni += s.i.length; }
+      const g = L.mesh.geometry;
+      if (!g.index || nv > L.cap || ni > L.icap) { // grow (rarely, once the tower has shown its busiest strikes)
+        L.cap = Math.ceil(nv * 1.5) + 64; L.icap = Math.ceil(ni * 1.5) + 192;
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(L.cap * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(L.cap * 3), 3).setUsage(THREE.DynamicDrawUsage));
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(L.icap), 1).setUsage(THREE.DynamicDrawUsage));
+      }
+      const P = g.attributes.position.array as Float32Array, C = g.attributes.color.array as Float32Array, I = g.index!.array as Uint32Array;
+      let v = 0, n = 0;
+      for (const b of shown) {
+        const s = pick(b), c = shade(b), base = v;
+        P.set(s.p, v * 3); C.fill(c, v * 3, v * 3 + s.p.length); v += s.p.length / 3;
+        for (let k = 0; k < s.i.length; k++) I[n++] = s.i[k] + base;
+      }
+      g.setDrawRange(0, n); L.mesh.visible = n > 0;
+      g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; g.index!.needsUpdate = true;
+    });
+  }
+}
+
 export class Bolt {
   readonly group = new THREE.Group();
-  private core = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.75, 2.3, 4.6, 1));
-  private halo = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.02, 0.38, 1.9, 0.6));
-  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.1, 0.6, 2.0, 0.35));
+  private coreM?: THREE.Mesh; private haloM?: THREE.Mesh; private ghostM?: THREE.Mesh;
   private flares: THREE.Sprite[] = [];
+  /** the last strike (drawn by a BoltSet): core, sheath, the strike before as an afterimage, and its brightness */
+  core = EMPTY; halo = EMPTY; ghost = EMPTY; k = 1;
   /** optional per-point warp (e.g. press a crawl arc onto a sphere) */
   warp: ((p: THREE.Vector3) => void) | null = null;
-  constructor(private width = 0.006, private flare = 0) {
-    this.group.add(this.ghost, this.halo, this.core);
-    for (const m of [this.core, this.halo, this.ghost]) { m.frustumCulled = false; m.renderOrder = 2; }
+  /** `set`: draw through a tower's BoltSet; without one the bolt draws its own three meshes */
+  constructor(private width = 0.006, private flare = 0, private sink?: BoltSet) {
+    if (sink) sink.add(this);
+    else {
+      this.coreM = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.75, 2.3, 4.6, 1));
+      this.haloM = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.02, 0.38, 1.9, 0.6));
+      this.ghostM = new THREE.Mesh(new THREE.BufferGeometry(), boltMat(0.1, 0.6, 2.0, 0.35));
+      this.group.add(this.ghostM, this.haloM, this.coreM);
+      for (const m of [this.coreM, this.haloM, this.ghostM]) { m.frustumCulled = false; m.renderOrder = 2; }
+    }
     if (flare) for (let i = 0; i < 2; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: FLARE, color: new THREE.Color(0.35, 1.1, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       sp.renderOrder = 3; this.flares.push(sp); this.group.add(sp);
@@ -157,13 +208,17 @@ export class Bolt {
     const build = (mul: number, radial: number) => {
       const pos: number[] = [], idx: number[] = [];
       for (const [p, w0, w1] of paths) taperTube(p, w0 * mul, w1 * mul, radial, pos, idx);
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+      return strike(pos, idx);
     };
-    this.ghost.geometry.dispose(); this.ghost.geometry = this.halo.geometry; // last strike lingers as an afterimage
-    this.core.geometry.dispose();
-    this.core.geometry = build(1, 4); this.halo.geometry = build(3.6, 6);
-    const k = 0.75 + R() * 0.35;
-    (this.core.material as THREE.MeshBasicMaterial).opacity = k; (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.45 * k + 0.1;
+    this.ghost = this.halo; // last strike lingers as an afterimage
+    this.core = build(1, 4); this.halo = build(3.6, 6);
+    this.k = 0.75 + R() * 0.35;
+    if (this.coreM && this.haloM && this.ghostM) {
+      const geo = (s: Strike) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(s.p, 3)); g.setIndex(new THREE.BufferAttribute(s.i, 1)); return g; };
+      this.ghostM.geometry.dispose(); this.ghostM.geometry = this.haloM.geometry;
+      this.coreM.geometry.dispose(); this.coreM.geometry = geo(this.core); this.haloM.geometry = geo(this.halo);
+      (this.coreM.material as THREE.MeshBasicMaterial).opacity = this.k; (this.haloM.material as THREE.MeshBasicMaterial).opacity = 0.45 * this.k + 0.1;
+    }
     if (this.flare) this.flares.forEach((sp, i) => { sp.position.copy(i ? b : a); const sc = this.flare * (i ? 1 : 0.7) * (0.8 + R() * 0.4); sp.scale.set(sc, sc, 1); });
   }
   set visible(v: boolean) { this.group.visible = v; }
@@ -184,6 +239,7 @@ class Spiral extends THREE.Curve<THREE.Vector3> {
 // ---------- the tower ----------
 export class TeslaTower {
   readonly root = new THREE.Group();
+  private bolts = new BoltSet(this.root);
   readonly light = new THREE.PointLight(0x3a9cff, 2.5, 4.5, 1.6);
   /** world-space orb centre (where shots leave from) */
   /** world-space orb centre now (it rises off the coil at L5) */
@@ -256,7 +312,7 @@ export class TeslaTower {
       gapEnds.push(p.clone().addScaledVector(tang, -s * 0.02).setY(p.y + 0.085));
     }
     this.gap = [gapEnds[0], gapEnds[1]];
-    this.gapArc = new Bolt(0.0035, 0.06); r.add(this.gapArc.group);
+    this.gapArc = new Bolt(0.0035, 0.06, this.bolts); r.add(this.gapArc.group);
     // ---- primary: a flat copper spiral on black comb insulators around the base of the secondary
     const turnsP = 3.2, rp0 = 0.15, rp1 = 0.255, yp = 0.222;
     const spiral = new Spiral(turnsP, rp0, rp1, yp);
@@ -312,9 +368,9 @@ export class TeslaTower {
     const fill = mesh(new THREE.SphereGeometry(OR * 0.93, 32, 20), M.globeFill, this.globeG); fill.castShadow = false; fill.renderOrder = 1;
     const glass = mesh(new THREE.SphereGeometry(OR, 48, 32), M.globe, this.globeG); glass.castShadow = false; glass.renderOrder = 4;
     this.core = mesh(new THREE.SphereGeometry(0.026, 20, 14), M.plasmaCore, this.globeG); this.core.castShadow = false;
-    for (let i = 0; i < 10; i++) { const b = new Bolt(0.0028, i < 6 ? 0.05 : 0); this.tendrils.push(b); r.add(b.group); }
+    for (let i = 0; i < 10; i++) { const b = new Bolt(0.0028, i < 6 ? 0.05 : 0, this.bolts); this.tendrils.push(b); r.add(b.group); }
     for (let i = 0; i < 3; i++) {
-      const b = new Bolt(0.003, 0.05); this.crawl.push(b); r.add(b.group);
+      const b = new Bolt(0.003, 0.05, this.bolts); this.crawl.push(b); r.add(b.group);
     }
     const L2 = this.lv.at(r, 2);
     // ---- L2: two capacitors (dark steel caps, copper winding, blue-lit band), linked to the coil base by brass bars
@@ -334,7 +390,7 @@ export class TeslaTower {
       this.podTops.push(V(px, 0.13 + 0.315, pz));
       const bar = new THREE.CatmullRomCurve3([V(s * 0.12, 0.33, 0.02), V(s * 0.22, 0.37, 0.06), V(px, 0.36, pz)]);
       mesh(new THREE.TubeGeometry(bar, 16, 0.008, 8), M.brass, L2);
-      const pb = new Bolt(0.0035, 0.05); this.podArcs.push(pb); L2.add(pb.group);
+      const pb = new Bolt(0.0035, 0.05, this.bolts); this.podArcs.push(pb); L2.add(pb.group);
     }
     // ---- L3: a spark pair at the back: black ribbed insulator posts, small copper coils, brass balls with an arc between
     const L3 = this.lv.at(r, 3);
@@ -348,7 +404,7 @@ export class TeslaTower {
       mesh(new THREE.SphereGeometry(0.016, 16, 12), M.brass, g, -s * 0.004, 0.2, 0);
     }
     this.gap3 = [V(-0.08, 0.33, -0.34), V(0.08, 0.33, -0.34)];
-    this.gapArc3 = new Bolt(0.0035, 0.06); L3.add(this.gapArc3.group);
+    this.gapArc3 = new Bolt(0.0035, 0.06, this.bolts); L3.add(this.gapArc3.group);
     // ---- L4: riveted armour skirts with blue-lit slits
     armour(this.lv.at(r, 4), { plate: M.blueSteel, trim: M.brass, lit: M.blueLit });
     // ---- L5 (unlock-only) "Storm Spire": gilded trim; the globe rises off the coil and hangs in the air, held there by
@@ -371,17 +427,18 @@ export class TeslaTower {
       mesh(new THREE.TubeGeometry(arm, 20, 0.006, 8), M.brass, g);
       const ball = mesh(new THREE.SphereGeometry(0.02, 16, 12), M.ball, g, tipL.x, tipL.y, tipL.z); ball.castShadow = false; this.balls.push(ball);
       this.pylonTips.push(V(c.x * 0.38 + tipL.x, 0.13 + tipL.y, c.z * 0.38 + tipL.z));
-      for (let k = 0; k < 2; k++) { const b = new Bolt(0.0035, 0.06); this.tethers.push(b); L5.add(b.group); }
+      for (let k = 0; k < 2; k++) { const b = new Bolt(0.0035, 0.06, this.bolts); this.tethers.push(b); L5.add(b.group); }
     }
-    this.column = new Bolt(0.005, 0.07); L5.add(this.column.group); void top;
+    this.column = new Bolt(0.005, 0.07, this.bolts); L5.add(this.column.group); void top;
     this.lv.set(3);
-    for (let i = 0; i < 4; i++) { const b = new Bolt(0.0045, 0.07); this.arcs.push(b); r.add(b.group); }
+    for (let i = 0; i < 4; i++) { const b = new Bolt(0.0045, 0.07, this.bolts); this.arcs.push(b); r.add(b.group); }
     this.light.position.set(0, 1.2, 0); r.add(this.light);
   }
 
   get level() { return this.lv.level; }
   setLevel(l: number) {
     this.lv.set(l); this.orS = [0.72, 0.82, 0.92, 1, 1.05][l - 1];
+    this.bolts.flush();
     // smaller globes sit lower on the coil; at L5 it rises off it
     const y = l >= 5 ? TeslaTower.ORB.y + TeslaTower.LIFT : TeslaTower.ORB.y - TeslaTower.ORB_R * (1 - this.orS) * 1.05;
     this.globeG.position.y = y; this.globeG.scale.setScalar(this.orS); this.orbC.copy(TeslaTower.ORB).setY(y);
@@ -443,5 +500,6 @@ export class TeslaTower {
     M.vent.color.setRGB(0.08 * k, 0.45 * k, 1.3 * k);
     for (const b of this.balls) (b.material as THREE.MeshBasicMaterial).color.setRGB(0.7 * k, 1.8 * k, 3 * k);
     if (this.inlay) this.inlay.color.setRGB(0.25 * k, 1.0 * k, 2.6 * k);
+    this.bolts.flush();
   }
 }

@@ -7,7 +7,7 @@
 //   the sac splits, eggs and goo spill, and three Skitters pop out, land, right themselves and run off.
 //   Alive she also gives birth (as in the sim): a vent under the abdomen drops a Skitter that runs ahead.
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
-import * as THREE from 'three';
+import * as THREE from './td-3d-three';
 import { V, rng, smooth } from './td-3d-util';
 import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './td-3d-kit';
 

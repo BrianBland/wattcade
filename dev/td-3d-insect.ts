@@ -19,16 +19,21 @@ export interface SegSpec {
   /** lateral spines (pairs) and a dorsal spike */ spines?: number; dorsal?: boolean;
   /** overrides for the shell segment */ pod?: Partial<PodOpts>; mat?: 'shell' | 'plate';
   /** resting pitch (+ raises the front) */ pitch?: number;
+  /** distance along the road from the segment in front (default: from the two lengths and the spec's gap); a raised
+   *  torso stacks its segments nearly on top of each other */ step?: number;
 }
+export interface ArmSpec { seg: number; at: [number, number, number]; upper: number; blade: number; w: number; period: number; /** cycle offset (s) */ lag?: number }
 export interface Spec {
   name: string; seed: number; M: Mats;
   /** emissive colour of the seams at rest, the eye colour and the ground-glow light colour */ glow: number; eye: number; light: number; splat: number;
   segs: SegSpec[];
   /** centre spacing as a share of the two segments' mean length */ gap?: number;
   legs: Array<{ seg: number; lat?: number; fwd: number }>;
-  leg: { coxa: number; femur: number; foot: number; w: number; foot3: 'scythe' | 'claw' | 'stub'; pole?: [number, number]; spur?: number; /** share of femur + foot spanned out from the hip */ reach?: number };
+  leg: { coxa: number; femur: number; foot: number; w: number; foot3: 'scythe' | 'claw' | 'stub'; pole?: [number, number]; spur?: number; /** foot width as a share of w (default: claw 1.6, else 1.1) */ footW?: number; /** share of femur + foot spanned out from the hip */ reach?: number };
   gait: { kind: 'tripod' | 'wave' | 'thud'; stride: number; duty: number; lift: number; speed: number };
-  arms?: { seg: number; at: [number, number, number]; upper: number; blade: number; w: number; period: number };
+  /** raptorial arm pairs */ arms?: ArmSpec | ArmSpec[];
+  /** a snake's lateral undulation from segment `from` back: the body follows one S-shaped track laid on the road,
+   *  amplitude `amp` (ramping in over `ramp` segments), wavelength `len` */ slither?: { from: number; amp: number; len: number; ramp?: number };
   mandibles?: { len: number; w: number; at: [number, number, number] };
   /** lateral swing of the tail and abdomen */ wave?: number;
   head?(g: THREE.Group, mesh: Mesher, M: Mats): void;
@@ -40,7 +45,7 @@ export interface Spec {
 interface Part { obj: THREE.Object3D; r: number; vel: THREE.Vector3; ang: THREE.Vector3; rest: boolean }
 interface Spring { p: THREE.Vector3; v: THREE.Vector3; yaw: number; yv: number; pitch: number; pv: number }
 interface LegRig { i: number; pair: number; side: number; seg: number; coxa: THREE.Mesh; femur: THREE.Mesh; foot: THREE.Mesh }
-interface ArmRig { side: number; socket: THREE.Mesh; upper: THREE.Mesh; blade: THREE.Mesh }
+interface ArmRig { side: number; A: ArmSpec; socket: THREE.Mesh; upper: THREE.Mesh; blade: THREE.Mesh }
 
 const SHOCK = new THREE.Color(0x9fd0ff), EMBER = new THREE.Color(0xff8a2a);
 const ease = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
@@ -75,7 +80,7 @@ export class Insect implements Alien {
     const Lg = sp.leg; this.lat = sp.legs.map((l) => l.lat ?? sp.segs[l.seg].W * 0.8 + Lg.coxa * 0.85 + (Lg.reach ?? 0.55) * (Lg.femur + Lg.foot));
     this.glow = new THREE.PointLight(sp.light, 0.5, sp.size * 9, 2);
     const S = sp.segs, gap = sp.gap ?? 0.82;
-    { let acc = 0; S.forEach((d, i) => { if (i) acc += (S[i - 1].L + d.L) * 0.5 * (d.kind === 'neck' || S[i - 1].kind === 'neck' ? 0.75 : gap); this.OFFS.push(acc); }); }
+    { let acc = 0; S.forEach((d, i) => { if (i) acc += d.step ?? (S[i - 1].L + d.L) * 0.5 * (d.kind === 'neck' || S[i - 1].kind === 'neck' ? 0.75 : gap); this.OFFS.push(acc); }); }
     this.firstAbd = S.findIndex((d) => d.kind === 'abdomen' || d.kind === 'tail'); if (this.firstAbd < 0) this.firstAbd = S.length;
     this.thorax = Math.max(0, S.findIndex((d) => d.kind === 'thorax'));
     // start mid-stance so a standing alien has its feet down
@@ -103,20 +108,20 @@ export class Insect implements Alien {
     // legs: each piece its own part
     const L = sp.leg, w = L.w;
     const coxaG = plateLimbGeo(L.coxa, w * 1.25, w, w * 1.1, 2, 0, sp.seed + 7), femurG = plateLimbGeo(L.femur, w, w * 0.75, w * 0.8, 4, L.spur ?? 0, sp.seed + 5);
-    const footG = L.foot3 === 'scythe' ? scytheLegGeo(L.foot, w * 1.1, 0.16, sp.seed + 6)
-      : L.foot3 === 'claw' ? scytheLegGeo(L.foot, w * 1.6, 0.09, sp.seed + 6)
-        : plateLimbGeo(L.foot, w * 1.1, w * 0.85, w * 1.05, 1, 0, sp.seed + 6);
+    const fw = w * (L.footW ?? (L.foot3 === 'claw' ? 1.6 : 1.1));
+    const footG = L.foot3 === 'scythe' ? scytheLegGeo(L.foot, fw, 0.16, sp.seed + 6)
+      : L.foot3 === 'claw' ? scytheLegGeo(L.foot, fw, 0.09, sp.seed + 6)
+        : plateLimbGeo(L.foot, fw, w * 0.85, w * 1.05, 1, 0, sp.seed + 6);
     sp.legs.forEach((lg, pair) => { for (const side of [-1, 1]) {
       const rig: LegRig = { i: this.legs.length, pair, side, seg: lg.seg, coxa: new THREE.Mesh(coxaG, M.plate), femur: new THREE.Mesh(femurG, M.leg), foot: new THREE.Mesh(footG, L.foot3 === 'stub' ? M.plate : M.blade) };
       add(rig.coxa, L.coxa * 0.6); add(rig.femur, L.femur * 0.45); add(rig.foot, L.foot * 0.35);
       this.legs.push(rig);
     } });
-    if (sp.arms) {
-      const A = sp.arms;
+    for (const A of this.armSpecs) {
       const sockG = plateLimbGeo(A.upper * 0.3, A.w * 1.3, A.w * 1.1, A.w * 1.2, 2, 0, sp.seed + 11), upG = plateLimbGeo(A.upper, A.w, A.w * 0.8, A.w * 0.85, 5, A.w * 1.6, sp.seed + 12);
       const bladeG = bladeGeo(A.blade, A.w * 1.1, 0.42, 9);
       for (const side of [-1, 1]) {
-        const arm: ArmRig = { side, socket: new THREE.Mesh(sockG, M.plate), upper: new THREE.Mesh(upG, M.leg), blade: new THREE.Mesh(bladeG, M.blade) };
+        const arm: ArmRig = { side, A, socket: new THREE.Mesh(sockG, M.plate), upper: new THREE.Mesh(upG, M.leg), blade: new THREE.Mesh(bladeG, M.blade) };
         add(arm.socket, A.upper * 0.2); add(arm.upper, A.upper * 0.45); add(arm.blade, A.blade * 0.4);
         this.arms.push(arm);
       }
@@ -129,6 +134,7 @@ export class Insect implements Alien {
     env.scene.add(this.glow);
     this.s = this.s0;
   }
+  private get armSpecs(): ArmSpec[] { const a = this.sp.arms; return !a ? [] : Array.isArray(a) ? a : [a]; }
   get partCount() { return this.parts.length; }
   get isGibbed() { return this.gibbed; }
   roots() { return this.segs; }
@@ -294,6 +300,11 @@ export class Insect implements Alien {
     S.forEach((d, i) => {
       const g = this.segs[i], fr = this.frame(s - this.OFFS[i]);
       let yaw = Math.atan2(-fr.f.x, -fr.f.z), pitch = d.pitch ?? 0, roll = 0;
+      if (sp.slither && i >= sp.slither.from) { // lateral offset of the track at this segment's spot on the road, and its slope
+        const Sl = sp.slither, q = Math.min(1, (i - Sl.from + 1) / (Sl.ramp ?? 3)) * Sl.amp * act, ph = ((s - this.OFFS[i]) / Sl.len) * Math.PI * 2;
+        const off = Math.sin(ph) * q; fr.x += fr.right.x * off; fr.z += fr.right.z * off;
+        yaw -= Math.atan(Math.cos(ph) * q * (Math.PI * 2) / Sl.len);
+      }
       const gy = this.env.ground(fr.x, fr.z); let y = gy + d.lift;
       const j = i - this.firstAbd;
       if (d.kind === 'thorax') {
@@ -349,14 +360,14 @@ export class Insect implements Alien {
       if (!det.has(L.foot)) orient(L.foot, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
     }
     // ---- raptorial arms: held folded high; every few seconds one strikes forward and down, then refolds
-    if (sp.arms) {
-      // directions in the body's heading frame (x right, y up, z back), so a raised prothorax doesn't tip the arms back
-      const A = sp.arms, seg = this.segs[A.seg], m = seg.matrixWorld, fr = this.frame(s - this.OFFS[A.seg]);
-      const H = (x: number, y: number, z: number) => fr.right.clone().multiplyScalar(x).add(V(0, y, 0)).addScaledVector(fr.f, -z);
+    {
       for (const a of this.arms) {
+        // directions in the body's heading frame (x right, y up, z back), so a raised prothorax doesn't tip the arms back
+        const A = a.A, m = this.segs[A.seg].matrixWorld, fr = this.frame(s - this.OFFS[A.seg]);
+        const H = (x: number, y: number, z: number) => fr.right.clone().multiplyScalar(x).add(V(0, y, 0)).addScaledVector(fr.f, -z);
         if (det.has(a.upper) && det.has(a.socket)) continue;
         const sh = V(a.side * A.at[0], A.at[1], A.at[2]).applyMatrix4(m);
-        const c = ((t + (a.side > 0 ? A.period * 0.5 : 0)) % A.period) / A.period;
+        const c = ((t + (A.lag ?? 0) + (a.side > 0 ? A.period * 0.5 : 0)) % A.period) / A.period;
         const strike = idle && !dead ? (c < 0.06 ? ease(c / 0.06) : c < 0.2 ? 1 - ease((c - 0.06) / 0.14) : 0) * act : 0;
         const raise = idle ? 0.1 * Math.sin(t * 1.3 + a.side) * act : 0, slump = k, lock = te;
         const s0 = H(a.side * 0.5, -0.2, -0.6).normalize(), sockEnd = sh.clone().addScaledVector(s0, A.upper * 0.3);

@@ -417,11 +417,11 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.4, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
-  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55, yaw = (S.cam === 'iso' ? 45 : 0) + spinA;
+  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA; // side: a low dev view for checking silhouettes
   const e = THREE.MathUtils.degToRad(elev), y = THREE.MathUtils.degToRad(yaw);
   camera.position.copy(tgt).add(V(Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e)).multiplyScalar(60));
   camera.up.set(0, 1, 0); if (S.cam === 'top') camera.up.set(0, 0, -1);

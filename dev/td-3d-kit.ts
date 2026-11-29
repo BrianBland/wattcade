@@ -53,7 +53,7 @@ export function surface(nu: number, nv: number, f: (u: number, v: number, out: T
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals(); return g;
 }
-export interface PodOpts { L: number; W: number; Ht: number; Hb: number; keel?: number; rim?: number; flare?: number; seed: number; k?: number; kBack?: number; nose?: number; tail?: number; sq?: number }
+export interface PodOpts { L: number; W: number; Ht: number; Hb: number; keel?: number; rim?: number; flare?: number; seed: number; k?: number; kBack?: number; nose?: number; tail?: number; sq?: number; /** 0: no organic lumps (machined plate) */ lumps?: number }
 /** a closed armoured body segment along Z (−Z front): superellipse section, dorsal keel, posterior rim, pleural ridge, pitted */
 export function podGeo(o: PodOpts, nu = 72, nv = 36): THREE.BufferGeometry {
   const k = o.k ?? 2.4, e = o.sq ?? 0.72;
@@ -67,7 +67,7 @@ export function podGeo(o: PodOpts, nu = 72, nv = 36): THREE.BufferGeometry {
     let x = cx * o.W * prof * (1 + rim), y = cy * (top ? o.Ht : o.Hb) * prof * (1 + (top ? rim : rim * 0.3));
     if (top) y += (o.keel ?? 0) * prof * Math.exp(-((sx / 0.1) ** 2));
     x += (o.flare ?? 0) * prof * Math.sign(sx) * Math.exp(-(((sy + 0.05) / 0.14) ** 2));
-    const n = 1 + (fbm(u * 9, v * 5, o.seed) - 0.5) * 0.07 + (fbm(u * 30, v * 16, o.seed + 1) - 0.5) * 0.025;
+    const n = 1 + ((fbm(u * 9, v * 5, o.seed) - 0.5) * 0.07 + (fbm(u * 30, v * 16, o.seed + 1) - 0.5) * 0.025) * (o.lumps ?? 1);
     out.set(x * n, y * n, zn * o.L * 0.5);
   });
 }

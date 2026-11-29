@@ -1,22 +1,31 @@
 // The rest of the brood for the 3D test page, as specs for the shared insect rig (td-3d-insect.ts), matched to the 2D
 // cut-out sprites (public/td/aliens):
-//   Ram (red charger): broad and low, head down behind a bossed battering crest whose ridge runs the length of its back;
-//     thick splayed legs on blunt claws; a thud gait, surging a step at a time and planting with a jolt.
-//   Bulwark (purple tank): a domed shell of five overlapping plates, each set with a pair of glowing eye-spots, a tail
-//     plate, a small armoured head, and eight stubby legs in a slow ripple.
-//   Stalker (prism): a lean mantis: a raised neck and prothorax with folded scythe claws that strike, four long walking
-//     legs, two dorsal tubes and a long whip tail; its colour shifts between the three broods.
-//   Hive Tyrant (gold boss): twice a Warrior's size, a crown of spikes, huge scythe arms, mandibles, three leg pairs
-//     and a nine-segment spined tail ending in a stinger.
+//   Ram (red charger): broad and low, head down behind a great ridged horn thrust off the snout and a bossed crest whose
+//     ridge runs the length of its back; thick splayed legs on blunt claws; a thud gait, surging a step at a time.
+//   Bulwark (purple tank): gunmetal armour plates (crown, flanks, skirts) over a molten purple core that glows through
+//     every seam; a small armoured head and eight stubby legs in a slow ripple.
+//   Stalker (prism): a naga: torso reared upright on a snake's body that slithers on its belly, a ribbed hood, and two
+//     pairs of long scythed mantis arms that strike in turn; its colour shifts between the three broods.
+//   Hive Tyrant (gold boss): towering, a broad deep body carried high on long legs planted beneath it, few plates,
+//     armoured shoulders, a crown of spikes, huge scythe arms, mandibles and a short tail with a stinger.
 //   Skitter (blue): the small eight-legged runner the Broodmother carries, here walking the road on its own.
 import * as THREE from './td-3d-three';
-import { V } from './td-3d-util';
-import { type AlienEnv, broodMaterials, podGeo, spikeGeo } from './td-3d-kit';
+import { V, fbm, paint, smooth } from './td-3d-util';
+import { type AlienEnv, type PodOpts, broodMaterials, podGeo, spikeGeo } from './td-3d-kit';
 import { Insect, type Mats, type Mesher, type SegSpec, type Spec } from './td-3d-insect';
 
 /** a pair of glowing eye pits per side, `n` deep, on a head of half-width w */
 function eyes(g: THREE.Object3D, mesh: Mesher, M: Mats, at: [number, number, number], r: number, n: number, step: [number, number, number]) {
   for (const s of [-1, 1]) for (let k = 0; k < n; k++) { const e = mesh(new THREE.SphereGeometry(r * (1 - k * 0.2), 12, 8), M.eyeGlow, g, s * (at[0] + k * step[0]), at[1] + k * step[1], at[2] + k * step[2]); e.castShadow = false; }
+}
+/** a big ridged horn along +Y from the origin, its tip curling toward +Z by `bend` of its length */
+function hornGeo(r: number, l: number, bend: number, ridges: number) {
+  const g = new THREE.ConeGeometry(r, l, 18, 28), p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getY(i) + l / 2) / l, k = 1 - 0.09 * Math.max(0, Math.sin(t * ridges * Math.PI * 2)) ** 2 * (1 - t) - 0.12 * (1 - t) ** 6;
+    p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k + t * t * bend * l);
+  }
+  g.translate(0, l / 2, 0); g.computeVertexNormals(); return g;
 }
 const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, bend: number, flat: number, p: [number, number, number], rot: [number, number, number]) => { const o = mesh(spikeGeo(r, l, bend, flat), M.blade, g, ...p); o.rotation.set(...rot); return o; };
 
@@ -34,7 +43,7 @@ const RAM: Spec = {
     { name: 'abdomen 3', kind: 'abdomen', L: 0.09, W: 0.085, Ht: 0.065, Hb: 0.05, lift: 0.16, pitch: -0.15, pod: { keel: 0.015, tail: 0.6 } },
   ],
   legs: [{ seg: 1, fwd: -0.2 }, { seg: 2, fwd: 0.0 }, { seg: 3, fwd: 0.21 }],
-  leg: { coxa: 0.07, femur: 0.17, foot: 0.2, w: 0.034, foot3: 'claw', pole: [1, 0.7], spur: 0.04, reach: 0.62 },
+  leg: { coxa: 0.08, femur: 0.17, foot: 0.2, w: 0.05, foot3: 'claw', footW: 1.05, pole: [1, 0.7], spur: 0.05, reach: 0.62 },
   gait: { kind: 'thud', stride: 0.24, duty: 0.6, lift: 0.07, speed: 0.24 },
   mandibles: { len: 0.07, w: 0.014, at: [0.04, -0.035, -0.07] },
   wave: 0.4,
@@ -42,9 +51,12 @@ const RAM: Spec = {
     // the battering crest: a bossed wedge over the brow, sloping down in front of the face, ridged down its middle
     const crest = mesh(podGeo({ L: 0.26, W: 0.085, Ht: 0.07, Hb: 0.02, keel: 0.035, seed: 221, k: 2.2, kBack: 3, nose: 0.55, tail: 0.6, sq: 0.85, rim: 0.08 }, 60, 28), M.plate, g, 0, 0.045, -0.03);
     crest.rotation.x = 0.32;
-    for (const s of [-1, 1]) { // brow bosses and short horns curling forward and down, the striking face
-      const boss = mesh(new THREE.SphereGeometry(0.03, 16, 12), M.plate, g, s * 0.055, 0.03, -0.075); boss.scale.set(1, 0.8, 1.2);
-      spike(g, mesh, M, 0.02, 0.09, -0.7, 0.6, [s * 0.07, 0.02, -0.06], [-1.9, 0, -s * 0.35]);
+    // the great horn: thrust forward off the snout from a bossed collar, ridged, its tip sweeping up
+    const collar = mesh(new THREE.SphereGeometry(0.058, 20, 14), M.plate, g, 0, 0.04, -0.075); collar.scale.set(1, 0.75, 1.1);
+    const horn = mesh(hornGeo(0.06, 0.4, 0.38, 6), M.plate, g, 0, 0.05, -0.085); horn.rotation.x = -1.1;
+    for (const s of [-1, 1]) { // brow bosses and short side horns curling forward and down
+      const boss = mesh(new THREE.SphereGeometry(0.03, 16, 12), M.plate, g, s * 0.055, 0.03, -0.06); boss.scale.set(1, 0.8, 1.2);
+      spike(g, mesh, M, 0.016, 0.07, -0.7, 0.6, [s * 0.07, 0.02, -0.05], [-1.9, 0, -s * 0.45]);
     }
     eyes(g, mesh, M, [0.05, 0.005, -0.06], 0.006, 2, [0.014, -0.004, 0.02]);
   },
@@ -58,44 +70,58 @@ const RAM: Spec = {
 };
 
 // ---------- Bulwark ----------
-const BUL_M = broodMaterials({ dark: 0x170a26, light: 0x55307a, vein: 0x07030c, glow: [190, 90, 255], membrane: 0x24103a, memGlow: 0x7a2ed0, blade: 0x1e0e2e, bladeGlow: 0x18082a, eye: 0xd7a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 241);
-const OCELLUS = new THREE.MeshPhysicalMaterial({ color: 0x07040c, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x2a0c50, emissiveIntensity: 0.6 });
-const plate = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: 0.035, lift, pod: { keel: 0.006, rim: 0.04, flare: 0.012, k: 2.4, kBack: 6, sq: 0.55, nose: 0.9 } });
+// armour over a molten core: dark gunmetal plates (a crown plate and two flank plates on each segment, a skirt below)
+// with the core's purple magma glowing up through every seam between them
+const BUL_B = broodMaterials({ dark: 0x170a26, light: 0x55307a, vein: 0x07030c, glow: [190, 90, 255], membrane: 0x24103a, memGlow: 0x7a2ed0, blade: 0x1e0e2e, bladeGlow: 0x18082a, eye: 0xd7a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 241);
+const BUL_M: Mats = { ...BUL_B };
+{
+  // magma: bright veins in a cooler crust, so the seams show texture rather than a flat glow
+  const MAG = paint(256, 256, (x, y) => {
+    const n = fbm(x / 18, y / 18, 245), v = 1 - Math.abs(fbm(x / 11, y / 30, 246) - 0.5) * 2, k = 0.35 + 0.65 * smooth(0.55, 0.95, v) + (n - 0.5) * 0.3;
+    return [255 * Math.min(1, k * 0.85), 120 * k, 255 * Math.min(1, k * 1.1)];
+  });
+  const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.82, roughness: r, emissive: 0x000000 });
+  BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(2.2, 0.7, 4), emissiveMap: MAG });
+  BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(1.5, 0.45, 2.8), emissiveMap: MAG });
+  BUL_M.plate = metal(0x6a6278, 0.3); BUL_M.leg = metal(0x4e4858, 0.38);
+}
+const BUL_PLATE = (d: SegSpec, w: number, h: number, l: number): PodOpts => ({ L: d.L * l, W: w, Ht: h, Hb: h * 0.3, keel: 0, rim: 0.06, flare: 0, seed: 0, k: 2.6, kBack: 4, sq: 0.72, lumps: 0.1, nose: 0.85, tail: 0.95 });
+const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 0.85, nose: 0.9 } });
 const BULWARK: Spec = {
-  name: 'Bulwark', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.46,
+  name: 'Bulwark', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.92,
   segs: [
     { name: 'head', kind: 'head', L: 0.11, W: 0.1, Ht: 0.06, Hb: 0.04, lift: 0.1, pitch: -0.1, pod: { keel: 0.02 } },
-    plate(0.26, 0.26, 0.11, 0.1, 'carapace 1', 'thorax'),
-    plate(0.27, 0.31, 0.13, 0.108, 'carapace 2', 'thorax'),
-    plate(0.27, 0.32, 0.135, 0.11, 'carapace 3', 'thorax'),
-    plate(0.26, 0.29, 0.12, 0.106, 'carapace 4', 'abdomen'),
-    plate(0.22, 0.23, 0.1, 0.1, 'carapace 5', 'abdomen'),
-    { name: 'tail plate', kind: 'abdomen', L: 0.1, W: 0.11, Ht: 0.06, Hb: 0.035, lift: 0.11, pitch: 0.1, pod: { keel: 0.02, rim: 0.1, nose: 0.9, tail: 0.4, sq: 0.7 } },
+    core(0.19, 0.2, 0.09, 0.1, 'carapace 1', 'thorax'),
+    core(0.21, 0.28, 0.14, 0.11, 'carapace 2', 'thorax'),
+    core(0.22, 0.31, 0.165, 0.114, 'carapace 3', 'thorax'),
+    core(0.21, 0.28, 0.14, 0.11, 'carapace 4', 'abdomen'),
+    core(0.18, 0.2, 0.09, 0.1, 'carapace 5', 'abdomen'),
+    { name: 'tail plate', kind: 'abdomen', L: 0.1, W: 0.11, Ht: 0.06, Hb: 0.035, lift: 0.1, pitch: 0.1, pod: { keel: 0.0, rim: 0.0, nose: 0.9, tail: 0.5, sq: 0.8 } },
   ],
-  legs: [{ seg: 1, fwd: -0.12 }, { seg: 2, fwd: -0.03 }, { seg: 3, fwd: 0.05 }, { seg: 4, fwd: 0.13 }],
-  leg: { coxa: 0.05, femur: 0.08, foot: 0.1, w: 0.04, foot3: 'stub', pole: [0.6, 1.4], reach: 0.6 },
+  legs: [{ seg: 1, fwd: -0.08 }, { seg: 2, fwd: -0.02 }, { seg: 3, fwd: 0.04 }, { seg: 4, fwd: 0.1 }],
+  leg: { coxa: 0.05, femur: 0.08, foot: 0.1, w: 0.042, foot3: 'stub', pole: [0.6, 1.4], reach: 0.6 },
   gait: { kind: 'wave', stride: 0.16, duty: 0.75, lift: 0.045, speed: 0.19 },
   wave: 0.15,
   head(g, mesh, M) {
-    const brow = mesh(podGeo({ L: 0.1, W: 0.085, Ht: 0.04, Hb: 0.01, keel: 0.02, rim: 0.1, seed: 251, nose: 0.7 }, 40, 16), M.plate, g, 0, 0.035, 0.0);
-    brow.rotation.x = 0.15;
-    spike(g, mesh, M, 0.014, 0.05, -0.4, 0.5, [0, 0.055, -0.05], [-1.3, 0, 0]);
+    const brow = mesh(podGeo({ L: 0.11, W: 0.09, Ht: 0.045, Hb: 0.012, keel: 0, rim: 0.06, seed: 251, nose: 0.7, sq: 0.85 }, 40, 16), M.plate, g, 0, 0.032, -0.004);
+    brow.rotation.x = 0.12;
     eyes(g, mesh, M, [0.03, 0.02, -0.05], 0.007, 2, [0.014, 0, 0.018]);
     for (const s of [-1, 1]) spike(g, mesh, M, 0.01, 0.045, -0.8, 0.5, [s * 0.025, -0.03, -0.055], [-1.5, 0, s * 0.25]); // short pincers
   },
   decorate(i, d, g, mesh, M) {
-    if (!d.name.startsWith('carapace')) return;
-    // the eye-spots: a black glassy lens in a raised glowing rim, one on each side of every plate
+    if (!d.name.startsWith('carapace') && d.name !== 'tail plate') return;
+    const P = (o: PodOpts, x: number, y: number, rz: number) => { const m = mesh(podGeo({ ...o, seed: 250 + i * 7 + Math.round(x * 100) }, 48, 20), M.plate, g, x, y, 0); m.rotation.z = rz; return m; };
+    if (d.name === 'tail plate') { P(BUL_PLATE(d, d.W * 0.95, d.Ht * 0.55, 1.15), 0, d.Ht * 0.6, 0); return; }
+    // crown plate down the spine, a flank plate either side angled down the curve, a skirt plate low on each side;
+    // each sits just proud of the core and stops short of its neighbours, so the magma shows along every edge
+    P(BUL_PLATE(d, d.W * 0.38, d.Ht * 0.2, 1.12), 0, d.Ht * 0.86, 0);
     for (const s of [-1, 1]) {
-      const n = V(s * 0.5, 0.87, 0).normalize(), at = V(s * d.W * 0.42, d.Ht * 0.86 + 0.003, -d.L * 0.04);
-      const o = new THREE.Group(); o.position.copy(at); o.quaternion.setFromUnitVectors(V(0, 1, 0), n); g.add(o);
-      const lens = mesh(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), OCELLUS, o); lens.scale.set(d.L * 0.26, d.L * 0.08, d.L * 0.32);
-      const rim = mesh(new THREE.TorusGeometry(1, 0.07, 8, 28), M.membrane, o); rim.rotation.x = Math.PI / 2; rim.scale.set(d.L * 0.27, d.L * 0.33, d.L * 0.3); rim.castShadow = false;
-      const iris = mesh(new THREE.TorusGeometry(1, 0.05, 6, 24), M.eyeGlow, o, 0, d.L * 0.045, 0); iris.rotation.x = Math.PI / 2; iris.scale.set(d.L * 0.12, d.L * 0.15, d.L * 0.12); iris.castShadow = false;
+      P(BUL_PLATE(d, d.W * 0.36, d.Ht * 0.16, 1.08), s * d.W * 0.62, d.Ht * 0.56, -s * 0.62);
+      P(BUL_PLATE(d, d.W * 0.26, d.Ht * 0.13, 1.0), s * d.W * 0.95, -d.Hb * 0.05, -s * 1.25);
     }
-    // a seam of studs along the dome's crown
-    for (let k = -1; k <= 1; k++) mesh(new THREE.SphereGeometry(0.008, 8, 6), M.blade, g, 0, d.Ht + 0.01, k * d.L * 0.25);
-    if (i === 1) for (const s of [-1, 1]) spike(g, mesh, M, 0.014, 0.05, 0.6, 0.35, [s * d.W * 0.75, d.Ht * 0.25, -d.L * 0.4], [-1.2, 0, -s * 0.9]);
+    // rivets along the crown plate's edges
+    for (let k = -1; k <= 1; k++) for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.0065, 8, 6), M.leg, g, s * d.W * 0.26, d.Ht * 1.08, k * d.L * 0.3);
+    if (i === 1) for (const s of [-1, 1]) spike(g, mesh, M, 0.014, 0.05, 0.6, 0.35, [s * d.W * 0.75, d.Ht * 0.45, -d.L * 0.4], [-1.2, 0, -s * 0.9]);
   },
 };
 
@@ -109,23 +135,29 @@ const BROODS = [
 ];
 const _c = new THREE.Color(), _g = new THREE.Color(), _e = new THREE.Color(), _b = new THREE.Color();
 const STALKER: Spec = {
-  name: 'Stalker', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.15,
+  name: 'Stalker', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.17,
+  // a naga: the torso reared nearly upright on a snake's body that slithers along the road on its belly
   segs: [
-    { name: 'head', kind: 'head', L: 0.1, W: 0.065, Ht: 0.05, Hb: 0.04, lift: 0.36, pitch: -0.25, pod: { nose: 0.55 } },
-    { name: 'neck', kind: 'neck', L: 0.05, W: 0.035, Ht: 0.03, Hb: 0.03, lift: 0.34 },
-    { name: 'prothorax', kind: 'thorax', L: 0.2, W: 0.055, Ht: 0.045, Hb: 0.04, lift: 0.29, pitch: 0.55, pod: { keel: 0.012 } },
-    { name: 'mesothorax', kind: 'thorax', L: 0.12, W: 0.085, Ht: 0.07, Hb: 0.055, lift: 0.225, pitch: 0.12 },
-    { name: 'metathorax', kind: 'thorax', L: 0.11, W: 0.085, Ht: 0.065, Hb: 0.055, lift: 0.215 },
-    { name: 'abdomen', kind: 'abdomen', L: 0.2, W: 0.09, Ht: 0.07, Hb: 0.06, lift: 0.21, pod: { keel: 0.012, rim: 0.04 }, dorsal: true },
-    ...[0, 1, 2, 3, 4, 5, 6].map((i): SegSpec => ({ name: `tail ${i + 1}`, kind: 'tail', L: 0.085 - i * 0.004, W: 0.048 - i * 0.0045, Ht: 0.04 - i * 0.004, Hb: 0.034 - i * 0.003, lift: 0.205 - i * 0.01 + Math.max(0, i - 4) * 0.02, spines: i % 2 ? 0 : 1, pod: { keel: 0.008, rim: 0.08 } })),
-    { name: 'tail tip', kind: 'tail', L: 0.11, W: 0.016, Ht: 0.014, Hb: 0.012, lift: 0.2, pitch: -0.2, pod: { nose: 0.8, tail: 0.1 } },
+    { name: 'head', kind: 'head', L: 0.1, W: 0.065, Ht: 0.05, Hb: 0.04, lift: 0.56, pitch: -0.3, pod: { nose: 0.55 } },
+    { name: 'neck', kind: 'neck', L: 0.05, W: 0.035, Ht: 0.03, Hb: 0.03, lift: 0.53, step: 0.04 },
+    { name: 'prothorax', kind: 'thorax', L: 0.14, W: 0.07, Ht: 0.05, Hb: 0.045, lift: 0.46, pitch: 1.25, step: 0.035, pod: { keel: 0.012 } },
+    { name: 'mesothorax', kind: 'thorax', L: 0.14, W: 0.08, Ht: 0.06, Hb: 0.05, lift: 0.34, pitch: 1.15, step: 0.04, dorsal: true },
+    { name: 'metathorax', kind: 'thorax', L: 0.13, W: 0.085, Ht: 0.065, Hb: 0.055, lift: 0.22, pitch: 0.95, step: 0.06 },
+    { name: 'abdomen', kind: 'abdomen', L: 0.15, W: 0.09, Ht: 0.06, Hb: 0.05, lift: 0.1, pitch: 0.5, step: 0.1, pod: { keel: 0.01, rim: 0.04 } },
+    ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i): SegSpec => { const W = 0.085 - i * 0.0062, Hb = 0.042 - i * 0.003; return { name: `tail ${i + 1}`, kind: 'tail', L: 0.1 - i * 0.004, W, Ht: 0.045 - i * 0.0032, Hb, lift: Hb * 0.92, spines: i % 3 === 0 && i < 7 ? 1 : 0, pod: { keel: 0.008, rim: 0.06, sq: 0.8 } }; }),
+    { name: 'tail tip', kind: 'tail', L: 0.1, W: 0.016, Ht: 0.014, Hb: 0.012, lift: 0.013, pod: { nose: 0.8, tail: 0.1 } },
   ],
-  gap: 0.86,
-  legs: [{ seg: 3, fwd: -0.08 }, { seg: 4, fwd: 0.24 }],
-  leg: { coxa: 0.045, femur: 0.24, foot: 0.32, w: 0.017, foot3: 'scythe', pole: [1, 0.5], reach: 0.5 },
-  gait: { kind: 'tripod', stride: 0.24, duty: 0.55, lift: 0.07, speed: 0.26 },
-  arms: { seg: 2, at: [0.03, 0.0, -0.08], upper: 0.21, blade: 0.27, w: 0.021, period: 2.3 },
-  wave: 2.2,
+  gap: 0.9,
+  legs: [],
+  leg: { coxa: 0.04, femur: 0.1, foot: 0.1, w: 0.02, foot3: 'scythe' },
+  gait: { kind: 'tripod', stride: 0.3, duty: 0.55, lift: 0, speed: 0.26 },
+  slither: { from: 5, amp: 0.07, len: 0.75, ramp: 4 },
+  // two pairs of long scythed mantis arms: the upper pair high on the chest, the lower pair below, striking in turn
+  arms: [
+    { seg: 2, at: [0.04, 0.0, -0.03], upper: 0.2, blade: 0.3, w: 0.02, period: 2.3 },
+    { seg: 3, at: [0.05, 0.0, -0.02], upper: 0.18, blade: 0.27, w: 0.019, period: 2.3, lag: 0.6 },
+  ],
+  wave: 0.25,
   head(g, mesh, M) {
     // a narrow wedge head with swept-back blades and three glowing pits a side
     for (const s of [-1, 1]) spike(g, mesh, M, 0.01, 0.1, 1.4, 0.3, [s * 0.03, 0.035, 0.0], [-1.95, 0, -s * 0.35]);
@@ -133,15 +165,9 @@ const STALKER: Spec = {
     for (const s of [-1, 1]) spike(g, mesh, M, 0.006, 0.04, -0.8, 0.5, [s * 0.014, -0.025, -0.05], [-1.4, 0, s * 0.3]);
   },
   decorate(i, d, g, mesh, M) {
-    if (d.name !== 'mesothorax') return;
-    // two dorsal tubes raking back, glowing at the mouth
-    for (const s of [-1, 1]) {
-      const t = new THREE.Group(); t.position.set(s * 0.03, d.Ht * 0.7, 0.02); t.rotation.set(0.9, 0, -s * 0.25); g.add(t);
-      mesh(new THREE.CylinderGeometry(0.011, 0.016, 0.03, 12), M.plate, t, 0, 0.015, 0);
-      mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.11, 12), M.leg, t, 0, 0.08, 0);
-      for (let k = 0; k < 3; k++) mesh(new THREE.TorusGeometry(0.011, 0.0025, 6, 16), M.blade, t, 0, 0.05 + k * 0.03, 0).rotation.x = Math.PI / 2;
-      const mouth = mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.004, 12), M.eyeGlow, t, 0, 0.137, 0); mouth.castShadow = false;
-    }
+    if (d.name !== 'prothorax') return;
+    // a hood flaring behind the head, ribbed, as a cobra's
+    for (const s of [-1, 1]) { const h = mesh(podGeo({ L: 0.15, W: 0.05, Ht: 0.008, Hb: 0.006, keel: 0, rim: 0.1, seed: 271 + s, nose: 0.6, tail: 0.7, sq: 0.9 }, 36, 14), M.membrane, g, s * 0.055, 0.02, -0.01); h.rotation.set(0, 0, -s * 0.35); }
   },
   tint(t, M) {
     // hold each brood's colours for a while, then flow into the next (one full turn every ~9 s)
@@ -155,27 +181,28 @@ const STALKER: Spec = {
 };
 
 // ---------- Hive Tyrant ----------
-const TYR_M = broodMaterials({ dark: 0x1e1408, light: 0x6e4c22, vein: 0x0a0603, glow: [255, 196, 70], membrane: 0x2a1a08, memGlow: 0xc08018, blade: 0x2a1c0c, bladeGlow: 0x3a2406, eye: 0xffd870, ichor: 0x8a6a10, ichorGlow: 0x5a3c04 }, 281);
+const TYR_M = broodMaterials({ dark: 0x3a2610, light: 0xb88c3e, vein: 0x0a0603, glow: [255, 196, 70], membrane: 0x2a1a08, memGlow: 0xc08018, blade: 0x2a1c0c, bladeGlow: 0x3a2406, eye: 0xffd870, ichor: 0x8a6a10, ichorGlow: 0x5a3c04 }, 281);
 const TYRANT: Spec = {
-  name: 'Hive Tyrant', seed: 281, M: TYR_M, glow: 0xffb030, eye: 0xffd870, light: 0xffa020, splat: 0x3a2804, size: 0.32,
+  name: 'Hive Tyrant', seed: 281, M: TYR_M, glow: 0xffb030, eye: 0xffd870, light: 0xffa020, splat: 0x3a2804, size: 0.42,
+  // towering: a broad, deep body carried high on long legs planted close in beneath it, few plates, a short tail
   segs: [
-    { name: 'head', kind: 'head', L: 0.26, W: 0.2, Ht: 0.14, Hb: 0.1, lift: 0.5, pitch: -0.12 },
-    { name: 'neck', kind: 'neck', L: 0.1, W: 0.12, Ht: 0.09, Hb: 0.08, lift: 0.48 },
-    { name: 'prothorax', kind: 'thorax', L: 0.26, W: 0.28, Ht: 0.18, Hb: 0.13, lift: 0.47, pitch: 0.12, spines: 1, dorsal: true },
-    { name: 'mesothorax', kind: 'thorax', L: 0.22, W: 0.32, Ht: 0.2, Hb: 0.14, lift: 0.45, spines: 1, dorsal: true },
-    { name: 'metathorax', kind: 'thorax', L: 0.21, W: 0.31, Ht: 0.19, Hb: 0.14, lift: 0.44, spines: 1, dorsal: true },
-    { name: 'abdomen 1', kind: 'abdomen', L: 0.22, W: 0.28, Ht: 0.17, Hb: 0.13, lift: 0.42, spines: 1, dorsal: true },
-    { name: 'abdomen 2', kind: 'abdomen', L: 0.19, W: 0.22, Ht: 0.14, Hb: 0.11, lift: 0.4, spines: 1, dorsal: true },
-    ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i): SegSpec => ({ name: `tail ${i + 1}`, kind: 'tail', L: 0.14 - i * 0.006, W: 0.15 - i * 0.012, Ht: 0.1 - i * 0.008, Hb: 0.085 - i * 0.007, lift: 0.37 - i * 0.022 + Math.max(0, i - 6) * 0.03, spines: 1, dorsal: i % 2 === 0, pod: { keel: 0.02, rim: 0.08 } })),
-    { name: 'stinger', kind: 'tail', L: 0.18, W: 0.035, Ht: 0.03, Hb: 0.025, lift: 0.24, pitch: -0.3, pod: { nose: 0.7, tail: 0.08 } },
+    { name: 'head', kind: 'head', L: 0.3, W: 0.25, Ht: 0.17, Hb: 0.13, lift: 0.98, pitch: -0.18 },
+    { name: 'neck', kind: 'neck', L: 0.12, W: 0.17, Ht: 0.12, Hb: 0.1, lift: 0.97 },
+    { name: 'prothorax', kind: 'thorax', L: 0.32, W: 0.42, Ht: 0.25, Hb: 0.19, lift: 0.94, pitch: 0.14, spines: 1, dorsal: true },
+    { name: 'thorax', kind: 'thorax', L: 0.36, W: 0.5, Ht: 0.3, Hb: 0.22, lift: 0.9, spines: 1, dorsal: true },
+    { name: 'abdomen', kind: 'abdomen', L: 0.44, W: 0.46, Ht: 0.3, Hb: 0.25, lift: 0.86, pitch: -0.12, dorsal: true, pod: { rim: 0.06, keel: 0.03 } },
+    { name: 'tail', kind: 'tail', L: 0.2, W: 0.2, Ht: 0.13, Hb: 0.11, lift: 0.72, pitch: -0.45, spines: 1, pod: { keel: 0.02, rim: 0.08 } },
+    { name: 'stinger', kind: 'tail', L: 0.18, W: 0.06, Ht: 0.05, Hb: 0.04, lift: 0.6, pitch: -0.7, pod: { nose: 0.7, tail: 0.08 } },
   ],
-  legs: [{ seg: 3, fwd: -0.34 }, { seg: 4, fwd: 0.04 }, { seg: 5, fwd: 0.44 }],
-  leg: { coxa: 0.12, femur: 0.4, foot: 0.58, w: 0.058, foot3: 'scythe', spur: 0.1, reach: 0.5 },
-  gait: { kind: 'tripod', stride: 0.46, duty: 0.6, lift: 0.14, speed: 0.14 },
-  arms: { seg: 2, at: [0.2, 0.02, -0.06], upper: 0.46, blade: 0.72, w: 0.05, period: 2.6 },
-  mandibles: { len: 0.2, w: 0.03, at: [0.07, -0.06, -0.14] },
-  wave: 0.9,
-  head(g, mesh, M) {
+  gap: 0.78,
+  legs: [{ seg: 2, fwd: -0.12, lat: 0.34 }, { seg: 3, fwd: 0.0, lat: 0.38 }, { seg: 4, fwd: 0.1, lat: 0.36 }],
+  leg: { coxa: 0.1, femur: 0.42, foot: 0.5, w: 0.09, foot3: 'claw', footW: 0.85, pole: [1, 0.15], spur: 0.1 },
+  gait: { kind: 'tripod', stride: 0.42, duty: 0.62, lift: 0.14, speed: 0.13 },
+  arms: { seg: 2, at: [0.27, 0.04, -0.08], upper: 0.52, blade: 0.82, w: 0.06, period: 2.8 },
+  mandibles: { len: 0.24, w: 0.034, at: [0.085, -0.07, -0.16] },
+  wave: 0.5,
+  head(g0, mesh, M) {
+    const g = new THREE.Group(); g.scale.setScalar(1.2); g0.add(g);
     // the crown: a tall swept crest plate behind the brow, ringed with a fan of spikes
     const crest = mesh(podGeo({ L: 0.32, W: 0.06, Ht: 0.09, Hb: 0.015, keel: 0.06, seed: 291, k: 2.2, kBack: 2.2, nose: 0.85, tail: 0.35, sq: 0.9 }, 60, 30), M.plate, g, 0, 0.12, 0.1);
     crest.rotation.x = -0.6;
@@ -189,6 +216,15 @@ const TYRANT: Spec = {
     }
     eyes(g, mesh, M, [0.07, 0.06, -0.1], 0.013, 3, [0.03, -0.01, 0.035]);
     mesh(podGeo({ L: 0.08, W: 0.08, Ht: 0.03, Hb: 0.02, seed: 293 }, 30, 12), M.plate, g, 0, -0.02, -0.13);
+  },
+  decorate(i, d, g, mesh, M) {
+    if (d.name !== 'thorax' && d.name !== 'abdomen') return;
+    // heavy shoulder and flank plates, so the broad body reads as armour rather than more segments
+    for (const s of [-1, 1]) {
+      const p = mesh(podGeo({ L: d.L * 0.8, W: d.W * 0.3, Ht: d.Ht * 0.3, Hb: d.Ht * 0.1, keel: 0.01, rim: 0.12, seed: 297 + i * 2 + s, sq: 0.8, nose: 0.8 }, 40, 16), M.plate, g, s * d.W * 0.78, d.Ht * 0.45, 0);
+      p.rotation.z = -s * 0.55;
+      for (let k = 0; k < 2; k++) spike(g, mesh, M, d.W * 0.05, d.W * 0.24, 1, 0.3, [s * d.W * 0.95, d.Ht * 0.6, (k - 0.5) * d.L * 0.4], [-0.5, 0, -s * 0.9]);
+    }
   },
 };
 

@@ -10,8 +10,8 @@
 //     armoured shoulders, a crown of spikes, huge scythe arms, mandibles and a short tail with a stinger.
 //   Skitter (blue): the small eight-legged runner the Broodmother carries, here walking the road on its own.
 import * as THREE from './td-3d-three';
-import { V, fbm, paint, smooth } from './td-3d-util';
-import { type AlienEnv, type PodOpts, broodMaterials, podGeo, spikeGeo } from './td-3d-kit';
+import { V, fbm, paint, smooth, worley } from './td-3d-util';
+import { type AlienEnv, broodMaterials, podGeo, spikeGeo, surface } from './td-3d-kit';
 import { Insect, type Mats, type Mesher, type SegSpec, type Spec } from './td-3d-insect';
 
 /** a pair of glowing eye pits per side, `n` deep, on a head of half-width w */
@@ -83,45 +83,67 @@ const BUL_M: Mats = { ...BUL_B };
   const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.82, roughness: r, emissive: 0x000000 });
   BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(2.2, 0.7, 4), emissiveMap: MAG });
   BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(1.5, 0.45, 2.8), emissiveMap: MAG });
-  BUL_M.plate = metal(0x6a6278, 0.3); BUL_M.leg = metal(0x4e4858, 0.38);
+  BUL_M.plate = metal(0x6e6680, 0.32);
+  // thick pebbled hide for the legs, a lizard's or an elephant's
+  const HIDE = paint(128, 128, (x, y) => { const c = worley(x / 7, y / 7, 247), k = 0.55 + 0.45 * smooth(0, 0.35, c.f2 - c.f1) + (fbm(x / 20, y / 20, 248) - 0.5) * 0.3; return [70 * k, 58 * k, 86 * k]; });
+  HIDE.wrapS = HIDE.wrapT = THREE.RepeatWrapping; HIDE.repeat.set(3, 2);
+  BUL_M.leg = new THREE.MeshStandardMaterial({ map: HIDE, bumpMap: HIDE, bumpScale: 0.8, roughness: 0.75, emissive: 0x000000 });
 }
-const BUL_PLATE = (d: SegSpec, w: number, h: number, l: number): PodOpts => ({ L: d.L * l, W: w, Ht: h, Hb: h * 0.3, keel: 0, rim: 0.06, flare: 0, seed: 0, k: 2.6, kBack: 4, sq: 0.72, lumps: 0.1, nose: 0.85, tail: 0.95 });
+/** one pangolin scale: a broad shield with a rounded base (z = 0) narrowing to a blunt point at z = l, curved across
+ *  and drooping toward its tip, a faint ridge down the middle; shared per size */
+const SCALES = new Map<string, THREE.BufferGeometry>();
+function scaleGeo(w: number, l: number, t: number) {
+  const key = [w, l, t].map((x) => x.toFixed(4)).join();
+  let g = SCALES.get(key);
+  if (!g) SCALES.set(key, (g = surface(16, 10, (u, v, out) => {
+    const th = u * Math.PI * 2, hw = w * Math.pow(Math.sin(Math.PI * Math.min(1, 0.32 + 0.68 * v)), 0.7) + 0.0008, x = Math.cos(th) * hw, top = Math.sin(th) > 0;
+    const ridge = top ? 0.3 * t * Math.exp(-((x / hw) ** 2) * 8) * (1 - v) : 0;
+    out.set(x, Math.sin(th) * t * (1 - 0.6 * v) + ridge - (x * x) / w * 0.4 - v * v * l * 0.2, v * l);
+  })));
+  return g;
+}
+const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3(0, 0, 1), _sm = new THREE.Matrix4();
+/** rows of overlapping scales round a segment's dome, each row's tips lapping over the next row's bases and staggered
+ *  half a scale, the magma core showing in the gaps; `rows` along the segment, `n` across the top */
+function scaleRows(g: THREE.Object3D, mesh: Mesher, M: Mats, d: SegSpec, rows: number, n: number, spread = 1.95) {
+  const l = (d.L / rows) * 1.55, step = (2 * spread) / (n - 1);
+  for (let r = 0; r < rows; r++) {
+    const z = -d.L * 0.62 + (r / rows) * d.L * 1.05, m = n - (r % 2);
+    for (let k = 0; k < m; k++) {
+      const th = -spread + (k + (r % 2) * 0.5) * step, W = d.W * 1.04, H = (Math.cos(th) > 0 ? d.Ht : d.Hb) * 1.04;
+      const w = Math.hypot(W * Math.cos(th), H * Math.sin(th)) * step * 0.62;
+      const o = mesh(scaleGeo(w, l, Math.min(w, l) * 0.16), M.plate, g, Math.sin(th) * W, Math.cos(th) * H, z);
+      _sy.set(Math.sin(th) / W, Math.cos(th) / H, 0).normalize(); _sx.crossVectors(_sy, _sz).normalize();
+      o.quaternion.setFromRotationMatrix(_sm.makeBasis(_sx, _sy, _sz)); o.rotateX(0.12); // tips lift a touch off the body
+    }
+  }
+}
 const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 0.85, nose: 0.9 } });
 const BULWARK: Spec = {
   name: 'Bulwark', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.92,
   segs: [
-    { name: 'head', kind: 'head', L: 0.11, W: 0.1, Ht: 0.06, Hb: 0.04, lift: 0.1, pitch: -0.1, pod: { keel: 0.02 } },
-    core(0.19, 0.2, 0.09, 0.1, 'carapace 1', 'thorax'),
-    core(0.21, 0.28, 0.14, 0.11, 'carapace 2', 'thorax'),
-    core(0.22, 0.31, 0.165, 0.114, 'carapace 3', 'thorax'),
-    core(0.21, 0.28, 0.14, 0.11, 'carapace 4', 'abdomen'),
-    core(0.18, 0.2, 0.09, 0.1, 'carapace 5', 'abdomen'),
-    { name: 'tail plate', kind: 'abdomen', L: 0.1, W: 0.11, Ht: 0.06, Hb: 0.035, lift: 0.1, pitch: 0.1, pod: { keel: 0.0, rim: 0.0, nose: 0.9, tail: 0.5, sq: 0.8 } },
+    { name: 'head', kind: 'head', L: 0.11, W: 0.1, Ht: 0.06, Hb: 0.04, lift: 0.12, pitch: -0.25, pod: { keel: 0.02 } },
+    core(0.19, 0.2, 0.09, 0.15, 'carapace 1', 'thorax'),
+    core(0.21, 0.28, 0.14, 0.165, 'carapace 2', 'thorax'),
+    core(0.22, 0.31, 0.165, 0.17, 'carapace 3', 'thorax'),
+    core(0.21, 0.28, 0.14, 0.165, 'carapace 4', 'abdomen'),
+    core(0.18, 0.2, 0.09, 0.15, 'carapace 5', 'abdomen'),
+    { name: 'tail plate', kind: 'abdomen', L: 0.1, W: 0.11, Ht: 0.06, Hb: 0.035, lift: 0.12, pitch: -0.2, pod: { keel: 0.0, rim: 0.0, nose: 0.9, tail: 0.5, sq: 0.8 } },
   ],
   legs: [{ seg: 1, fwd: -0.08 }, { seg: 2, fwd: -0.02 }, { seg: 3, fwd: 0.04 }, { seg: 4, fwd: 0.1 }],
-  leg: { coxa: 0.05, femur: 0.08, foot: 0.1, w: 0.042, foot3: 'stub', pole: [0.6, 1.4], reach: 0.6 },
+  leg: { coxa: 0.03, femur: 0.1, foot: 0.11, w: 0.075, foot3: 'pad', footW: 1.1, skin: true, pole: [1, 0.6], reach: 0.45 },
   gait: { kind: 'wave', stride: 0.16, duty: 0.75, lift: 0.045, speed: 0.19 },
   wave: 0.15,
   head(g, mesh, M) {
-    const brow = mesh(podGeo({ L: 0.11, W: 0.09, Ht: 0.045, Hb: 0.012, keel: 0, rim: 0.06, seed: 251, nose: 0.7, sq: 0.85 }, 40, 16), M.plate, g, 0, 0.032, -0.004);
-    brow.rotation.x = 0.12;
+    scaleRows(g, mesh, M, { name: 'head', kind: 'head', L: 0.1, W: 0.085, Ht: 0.055, Hb: 0.04, lift: 0 }, 2, 5, 1.5);
     eyes(g, mesh, M, [0.03, 0.02, -0.05], 0.007, 2, [0.014, 0, 0.018]);
     for (const s of [-1, 1]) spike(g, mesh, M, 0.01, 0.045, -0.8, 0.5, [s * 0.025, -0.03, -0.055], [-1.5, 0, s * 0.25]); // short pincers
   },
   decorate(i, d, g, mesh, M) {
     if (!d.name.startsWith('carapace') && d.name !== 'tail plate') return;
-    const P = (o: PodOpts, x: number, y: number, rz: number) => { const m = mesh(podGeo({ ...o, seed: 250 + i * 7 + Math.round(x * 100) }, 48, 20), M.plate, g, x, y, 0); m.rotation.z = rz; return m; };
-    if (d.name === 'tail plate') { P(BUL_PLATE(d, d.W * 0.95, d.Ht * 0.55, 1.15), 0, d.Ht * 0.6, 0); return; }
-    // crown plate down the spine, a flank plate either side angled down the curve, a skirt plate low on each side;
-    // each sits just proud of the core and stops short of its neighbours, so the magma shows along every edge
-    P(BUL_PLATE(d, d.W * 0.38, d.Ht * 0.2, 1.12), 0, d.Ht * 0.86, 0);
-    for (const s of [-1, 1]) {
-      P(BUL_PLATE(d, d.W * 0.36, d.Ht * 0.16, 1.08), s * d.W * 0.62, d.Ht * 0.56, -s * 0.62);
-      P(BUL_PLATE(d, d.W * 0.26, d.Ht * 0.13, 1.0), s * d.W * 0.95, -d.Hb * 0.05, -s * 1.25);
-    }
-    // rivets along the crown plate's edges
-    for (let k = -1; k <= 1; k++) for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.0065, 8, 6), M.leg, g, s * d.W * 0.26, d.Ht * 1.08, k * d.L * 0.3);
-    if (i === 1) for (const s of [-1, 1]) spike(g, mesh, M, 0.014, 0.05, 0.6, 0.35, [s * d.W * 0.75, d.Ht * 0.45, -d.L * 0.4], [-1.2, 0, -s * 0.9]);
+    // a pangolin's armour: overlapping metal scales in staggered rows, molten core glowing between them
+    if (d.name === 'tail plate') scaleRows(g, mesh, M, d, 2, 5, 1.7);
+    else scaleRows(g, mesh, M, d, 2, d.W > 0.25 ? 9 : 7);
   },
 };
 

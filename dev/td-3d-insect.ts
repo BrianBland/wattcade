@@ -7,7 +7,7 @@
 //   Arms: an optional raptorial pair (socket, upper arm, scythe) held folded and striking forward every few seconds.
 import * as THREE from './td-3d-three';
 import { V, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './td-3d-kit';
+import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './td-3d-kit';
 
 export interface Mats {
   shell: THREE.MeshStandardMaterial; leg: THREE.MeshStandardMaterial; plate: THREE.MeshStandardMaterial; membrane: THREE.MeshStandardMaterial;
@@ -29,7 +29,7 @@ export interface Spec {
   segs: SegSpec[];
   /** centre spacing as a share of the two segments' mean length */ gap?: number;
   legs: Array<{ seg: number; lat?: number; fwd: number }>;
-  leg: { coxa: number; femur: number; foot: number; w: number; foot3: 'scythe' | 'claw' | 'stub'; pole?: [number, number]; spur?: number; /** foot width as a share of w (default: claw 1.6, else 1.1) */ footW?: number; /** share of femur + foot spanned out from the hip */ reach?: number };
+  leg: { coxa: number; femur: number; foot: number; w: number; foot3: 'scythe' | 'claw' | 'stub' | 'pad'; /** fleshy limbs (skin, not plates) */ skin?: boolean; pole?: [number, number]; spur?: number; /** foot width as a share of w (default: claw 1.6, else 1.1) */ footW?: number; /** share of femur + foot spanned out from the hip */ reach?: number };
   gait: { kind: 'tripod' | 'wave' | 'thud'; stride: number; duty: number; lift: number; speed: number };
   /** raptorial arm pairs */ arms?: ArmSpec | ArmSpec[];
   /** a snake's lateral undulation from segment `from` back: the body follows one S-shaped track laid on the road,
@@ -107,13 +107,15 @@ export class Insect implements Alien {
     });
     // legs: each piece its own part
     const L = sp.leg, w = L.w;
-    const coxaG = plateLimbGeo(L.coxa, w * 1.25, w, w * 1.1, 2, 0, sp.seed + 7), femurG = plateLimbGeo(L.femur, w, w * 0.75, w * 0.8, 4, L.spur ?? 0, sp.seed + 5);
+    const coxaG = L.skin ? fleshLimbGeo(L.coxa, w * 0.75, w * 0.62, sp.seed + 7) : plateLimbGeo(L.coxa, w * 1.25, w, w * 1.1, 2, 0, sp.seed + 7);
+    const femurG = L.skin ? fleshLimbGeo(L.femur, w * 0.62, w * 0.5, sp.seed + 5) : plateLimbGeo(L.femur, w, w * 0.75, w * 0.8, 4, L.spur ?? 0, sp.seed + 5);
     const fw = w * (L.footW ?? (L.foot3 === 'claw' ? 1.6 : 1.1));
     const footG = L.foot3 === 'scythe' ? scytheLegGeo(L.foot, fw, 0.16, sp.seed + 6)
       : L.foot3 === 'claw' ? scytheLegGeo(L.foot, fw, 0.09, sp.seed + 6)
+        : L.foot3 === 'pad' ? fleshLimbGeo(L.foot, w * 0.5, w * 0.42, sp.seed + 6, fw * 0.55)
         : plateLimbGeo(L.foot, fw, w * 0.85, w * 1.05, 1, 0, sp.seed + 6);
     sp.legs.forEach((lg, pair) => { for (const side of [-1, 1]) {
-      const rig: LegRig = { i: this.legs.length, pair, side, seg: lg.seg, coxa: new THREE.Mesh(coxaG, M.plate), femur: new THREE.Mesh(femurG, M.leg), foot: new THREE.Mesh(footG, L.foot3 === 'stub' ? M.plate : M.blade) };
+      const rig: LegRig = { i: this.legs.length, pair, side, seg: lg.seg, coxa: new THREE.Mesh(coxaG, L.skin ? M.leg : M.plate), femur: new THREE.Mesh(femurG, M.leg), foot: new THREE.Mesh(footG, L.foot3 === 'stub' ? M.plate : L.foot3 === 'pad' ? M.leg : M.blade) };
       add(rig.coxa, L.coxa * 0.6); add(rig.femur, L.femur * 0.45); add(rig.foot, L.foot * 0.35);
       this.legs.push(rig);
     } });

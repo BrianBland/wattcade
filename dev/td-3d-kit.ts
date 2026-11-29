@@ -93,6 +93,23 @@ export function limbGeo(len: number, r: (t: number) => number, opts: { spines?: 
 /** a section that is pointed at ±X (blade edges) and lens-shaped in Z */
 export const bladeSection = (th: number, w: number, t: number) => [Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 0.55) * w, Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 1.4) * t] as const;
 /** an armoured limb segment along +Y: blade-edged section, overlapping plate bands, optional spur off the far end toward +X */
+/** a fleshy limb along +Y from 0 to len (a reptile's or an elephant's, not a plated insect's): round, tapering from r0
+ *  to r1 with a muscle bulge and wrinkled skin; `foot` ends it in a broad pad with blunt claws splayed toward local +X */
+export function fleshLimbGeo(len: number, r0: number, r1: number, seed = 1, foot = 0): THREE.BufferGeometry {
+  const g = surface(24, 40, (u, v, out) => {
+    const th = u * Math.PI * 2, bulge = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, v * 1.4)), wr = 1 + 0.012 * Math.sin(v * 22 + Math.sin(th * 3) * 0.8);
+    const pad = foot ? 1 + (foot / r1 - 1) * smooth(0.72, 1, v) : 1, cap = v > 0.94 ? Math.sqrt(Math.max(0, (1 - v) / 0.06)) : v < 0.06 ? Math.sqrt(v / 0.06) : 1; // closed, rounded ends
+    const r = (r0 + (r1 - r0) * v) * bulge * wr * pad * cap * (1 + (fbm(u * 6, v * 9, seed) - 0.5) * 0.08);
+    out.set(Math.cos(th) * r, v * len - (foot ? smooth(0.85, 1, v) * foot * 0.15 : 0), Math.sin(th) * r * (foot && v > 0.8 ? 1.15 : 1));
+  });
+  if (!foot) return g;
+  const parts: THREE.BufferGeometry[] = [g.toNonIndexed()];
+  for (let i = 0; i < 4; i++) { // toenails round the front of the pad
+    const a = (i / 3 - 0.5) * 1.6, c = new THREE.ConeGeometry(foot * 0.22, foot * 0.55, 6); c.rotateZ(-Math.PI / 2 + 0.5); c.rotateY(-a);
+    c.translate(Math.cos(a) * foot * 0.95, len - foot * 0.08, Math.sin(a) * foot * 0.95); parts.push(c.toNonIndexed());
+  }
+  return mergeGeometries(parts)!;
+}
 export function plateLimbGeo(len: number, w0: number, w1: number, thick: number, bands: number, spur = 0, seed = 1): THREE.BufferGeometry {
   const g = surface(28, 56, (u, v, out) => {
     const th = u * Math.PI * 2, b = (v * bands) % 1, band = v < 0.97 ? 1 + 0.18 * Math.pow(1 - b, 3) : 1;

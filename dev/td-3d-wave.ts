@@ -93,8 +93,9 @@ export class Wave {
       const a: Alien = k === 'warrior' ? new Warrior(e, s) : k === 'glider' ? new Glider(e, s) : k === 'brood' ? new Broodmother(e, s) : makeSpecies(k as SpeciesId, e, s);
       a.setVisible(true); this.aliens.push(a);
       if (a instanceof Glider) { a.crowd = true; a.crowdPhase = i & 1; }
-      // slow walkers pose at 30 Hz, half of them each frame: a frame's walk is well under a pixel at game zoom
-      this.half.push(a instanceof Insect && a.speed <= 0.3 ? 1 + (i & 1) : 0);
+      // walkers pose at 30 Hz, half of them each frame; their skins ease between the last two poses on the GPU so
+      // they still move at 60 Hz (td-3d-skin.ts). Gliders pose every frame: their wings aren't skinned
+      this.half.push(this.skinned && !(a instanceof Glider) ? 1 + (i & 1) : a instanceof Insect && a.speed <= 0.3 ? 1 + (i & 1) : 0);
       // bake each part's rigid pieces (plates, scales, spikes, eyes) into one mesh per material: Safari's WebGL runs a
       // batch's multi-draw as one GPU draw per instance, so instances (not triangles) are what a crowd costs a phone.
       // The exercise walks it, jolts it (a lightning reflex, a burn, a stagger) and lets it settle, so anything that
@@ -116,7 +117,7 @@ export class Wave {
       this.merged.before += st.before; this.merged.after += st.after; for (const r in st.reasons) this.merged.reasons[r] = (this.merged.reasons[r] ?? 0) + st.reasons[r];
     });
     // the whole crowd as one skinned mesh per material: a few dozen draws instead of thousands
-    if (this.skinned) this.skins.push(new AlienSkin(scene, Q_SKIN_TOWERS ? [...crowd, ...this.towers.map((x) => x.t.root), this.outpost.root] : crowd));
+    if (this.skinned) this.skins.push(new AlienSkin(scene, Q_SKIN_TOWERS ? [...this.tops, this.towers.map((x) => x.t.root), [this.outpost.root]] : this.tops, Q_SKIN_TOWERS ? [...this.half, 0, 0] : this.half));
   }
   setVisible(v: boolean) { this.poolMesh.visible = v; for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
@@ -132,7 +133,7 @@ export class Wave {
     }
     pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
     if (upload) this.batcher?.sync();
-    for (const sk of this.skins) sk.sync();
+    for (const sk of this.skins) sk.sync(this.frame);
   }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
     this.frame++;
@@ -140,7 +141,8 @@ export class Wave {
     for (let i = 0; i < this.aliens.length; i++) {
       const a = this.aliens[i], h = this.half[i];
       // not posed this frame: its parts keep last frame's world matrices (skipped by updateMatrixWorld)
-      const still = this.frame > 1 && !!h && ((this.frame + h) & 1) === 1; // the first frame poses everyone for (const o of this.tops[i]) o.userData.still = still;
+      const still = this.frame > 1 && !!h && ((this.frame + h) & 1) === 1; // the first frame poses everyone
+      for (const o of this.tops[i]) o.userData.still = still;
       if (still) continue;
       a.step(h ? dt * 2 : dt); a.update(t, 'walk');
     }

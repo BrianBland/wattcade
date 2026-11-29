@@ -562,6 +562,17 @@ applyLight(); resize(); buildBar();
   shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
 }
 if (S.wave === '1') { setWave(true); buildBar(); }
+// three updates every node's world matrix every frame, shown or not: the hidden hero aliens and towers alone are
+// ~4,400 nodes. Skip hidden subtrees; one shown again is brought up to date with its whole subtree that frame
+{
+  const base = THREE.Object3D.prototype.updateMatrixWorld;
+  const skip = function (this: THREE.Object3D, force?: boolean) {
+    if (!this.visible) { this.userData.stale = true; return; }
+    if (this.userData.stale) { this.userData.stale = false; force = true; }
+    base.call(this, force);
+  };
+  for (const o of scene.children) o.traverse((c) => { if (c.updateMatrixWorld === base) c.updateMatrixWorld = skip; });
+}
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
 const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
@@ -708,5 +719,5 @@ renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
+(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
 for (const a of Object.values(ALIENS)) a.setVisible(S.wave !== '1' && a === alien); // the full wave hides the hero alien

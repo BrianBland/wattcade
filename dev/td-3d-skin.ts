@@ -9,10 +9,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const HIDDEN_LAYER = 31;
 
-// every vertex here follows exactly one bone (weight 1 on skinIndex.x) and the bind matrix is the identity, so the
-// stock 4-bone blend (16 texel fetches and two extra matrix products per vertex, in every pass) collapses to one
-// matrix. These are the only skinned meshes on the page, so the chunks are patched once, for everything.
-THREE.ShaderChunk.skinbase_vertex = '#ifdef USE_SKINNING\n\tmat4 boneMatX = getBoneMatrix( skinIndex.x );\n#endif\n';
+// every vertex here follows exactly one bone and the bind matrix is the identity, so the stock 4-bone blend (16 texel
+// fetches and two extra matrix products per vertex, in every pass) collapses to one matrix. These are the only skinned
+// meshes on the page, so the chunks are patched once, for everything.
+// Half-rate aliens: each bone keeps two poses in the texture (slot 1 + 2i the one before, 2 + 2i the latest; texel 0
+// holds the frame's parity). An alien posed every other frame is drawn at the midpoint of its last two poses on the
+// frame it was posed and at the latest pose on the next, so it moves smoothly at 60 Hz, one frame behind, while its
+// animation and matrices run at 30 Hz. skinIndex.y says which frames an alien is posed on (0: every frame)
+THREE.ShaderChunk.skinbase_vertex = `#ifdef USE_SKINNING
+	mat4 boneMatX = getBoneMatrix( 2.0 + 2.0 * skinIndex.x );
+	if ( skinIndex.y > 0.5 && abs( skinIndex.y - 1.0 - texelFetch( boneTexture, ivec2( 0 ), 0 ).x ) < 0.5 ) boneMatX = 0.5 * ( boneMatX + getBoneMatrix( 1.0 + 2.0 * skinIndex.x ) );
+#endif
+`;
 THREE.ShaderChunk.skinning_vertex = '#ifdef USE_SKINNING\n\ttransformed = ( boneMatX * vec4( transformed, 1.0 ) ).xyz;\n#endif\n';
 THREE.ShaderChunk.skinnormal_vertex = '#ifdef USE_SKINNING\n\tobjectNormal = mat3( boneMatX ) * objectNormal;\n\t#ifdef USE_TANGENT\n\t\tobjectTangent = mat3( boneMatX ) * objectTangent;\n\t#endif\n#endif\n';
 const ZERO = new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
@@ -30,19 +38,20 @@ function eligible(m: THREE.Mesh): boolean {
   return true;
 }
 
-interface Bone { o: THREE.Mesh; inv: THREE.Matrix4 | null; mesh: number }
+interface Bone { o: THREE.Mesh; inv: THREE.Matrix4 | null; mesh: number; alien: number; vis: boolean }
 
 export class AlienSkin {
   readonly meshes: THREE.SkinnedMesh[] = [];
   readonly bones: Bone[] = [];
   private skeleton: THREE.Skeleton | null = null;
   private byGroup: Array<THREE.SkinnedMesh | null> = []; private shown = true; private live: boolean[] = [];
-  /** take over drawing the eligible meshes under `roots` (one alien's top-level objects), adding the skinned meshes to `scene` */
-  constructor(scene: THREE.Scene, roots: THREE.Object3D[]) {
+  /** take over drawing the eligible meshes under each alien's top-level objects (`aliens[i]`), adding the skinned
+   *  meshes to `scene`. `half[i]`: 0 if alien i is posed every frame, else 1 or 2, posed when (frame + half) is even */
+  constructor(scene: THREE.Scene, aliens: THREE.Object3D[][], private half: number[]) {
     const groups = new Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number }>();
     const _s = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
-    for (const root of roots) root.updateWorldMatrix(false, true);
-    for (const root of roots) root.traverse((o) => {
+    aliens.forEach((roots, ai) => { for (const root of roots) root.updateWorldMatrix(false, true); });
+    aliens.forEach((roots, ai) => { const q = half[ai] ? (half[ai] & 1) + 1 : 0; for (const root of roots) root.traverse((o) => {
       const m = o as THREE.Mesh; if (!eligible(m)) return;
       m.updateMatrix();
       const bi = this.bones.length;
@@ -50,16 +59,17 @@ export class AlienSkin {
       // under a non-uniform scale: a skinned normal is only rotated, never inverse-transposed
       m.matrix.decompose(_p, _q, _s);
       const uniform = Math.abs(_s.x - _s.y) < 1e-6 && Math.abs(_s.y - _s.z) < 1e-6;
-      const g = prep(m.geometry, uniform ? null : _s, bi, m.matrixWorld.determinant() < 0); if (!g) return;
-      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: -1 });
+      const g = prep(m.geometry, uniform ? null : _s, bi, q, m.matrixWorld.determinant() < 0); if (!g) return;
+      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: -1, alien: ai, vis: false });
       const mat = m.material as THREE.Material, key = mat.uuid + '|' + m.castShadow;
       let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat, cast: m.castShadow, geos: [], id: groups.size }));
       gr.geos.push(g); this.bones[bi].mesh = gr.id;
       m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
-    });
+    }); });
     if (!this.bones.length) return;
-    const ident = this.bones.map(() => new THREE.Matrix4());
-    this.skeleton = new THREE.Skeleton(this.bones.map((b) => b.o) as unknown as THREE.Bone[], ident);
+    const slots = 1 + 2 * this.bones.length, dummy = new THREE.Bone(), ident = new THREE.Matrix4();
+    this.skeleton = new THREE.Skeleton(new Array(slots).fill(dummy), new Array(slots).fill(ident));
+    this.skeleton.computeBoneTexture();
     this.skeleton.update = () => {}; // filled by sync(), before the renderer culls
     for (const gr of groups.values()) {
       const geo = mergeGeometries(gr.geos, false); gr.geos.forEach((x) => x.dispose()); if (!geo) { this.byGroup.push(null); continue; }
@@ -70,26 +80,33 @@ export class AlienSkin {
   }
   setVisible(v: boolean) { this.shown = v; for (const m of this.meshes) m.visible = v; }
   /** bone matrices from the originals' world matrices: call once a frame after the scene's updateMatrixWorld and
-   *  before rendering. A skinned mesh none of whose originals is visible (every alien using that material is dead or
-   *  hidden) is switched off, so it costs no vertex work */
-  sync() {
+   *  before rendering, with the wave's frame count. A half-rate alien's bones move on the frames it was posed (the
+   *  latest pose becomes the one before); a part that is hidden or shown again jumps straight there. A skinned mesh
+   *  none of whose originals is visible (every alien using that material is dead or hidden) is switched off */
+  sync(frame: number) {
     const sk = this.skeleton; if (!sk || !this.shown) return;
-    const out = sk.boneMatrices!, _m = TMP, live = this.live; live.length = this.byGroup.length; live.fill(false);
+    const out = sk.boneMatrices!, _m = TMP, live = this.live, first = this.lastFrame < 0; live.length = this.byGroup.length; live.fill(false);
+    const posed = this.posed; for (let a = 0; a < this.half.length; a++) { const h = this.half[a]; posed[a] = first || !h || ((frame + h) & 1) === 0; }
+    if (frame !== this.lastFrame) { out[0] = frame & 1; this.lastFrame = frame; } // a frozen frame keeps drawing its pose
     for (let i = 0; i < this.bones.length; i++) {
-      const { o, inv, mesh } = this.bones[i];
+      const b = this.bones[i], { o, inv } = b, cur = 32 + i * 32, prev = cur - 16;
       let p: THREE.Object3D | null = o, vis = true; while (p) { if (!p.visible) { vis = false; break; } p = p.parent; }
-      if (!vis) { out.set(ZERO.elements, i * 16); continue; }
-      live[mesh] = true;
-      out.set(inv ? _m.multiplyMatrices(o.matrixWorld, inv).elements : o.matrixWorld.elements, i * 16);
+      if (vis) live[b.mesh] = true;
+      if (!vis) { if (b.vis || first) { out.set(ZERO.elements, prev); out.set(ZERO.elements, cur); b.vis = false; } continue; }
+      if (!posed[b.alien] && b.vis) continue; // between poses: the shader eases from the pose before to the latest
+      const e = inv ? _m.multiplyMatrices(o.matrixWorld, inv).elements : o.matrixWorld.elements;
+      if (b.vis) out.copyWithin(prev, cur, cur + 16); else out.set(e, prev); // just shown: no easing in from nowhere
+      out.set(e, cur); b.vis = true;
     }
     this.byGroup.forEach((m, i) => { if (m) m.visible = live[i]; });
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }
+  private posed: boolean[] = []; private lastFrame = -1;
 }
 const TMP = new THREE.Matrix4();
 
 const KEEP = ['position', 'normal', 'uv'] as const;
-function prep(src: THREE.BufferGeometry, scale: THREE.Vector3 | null, bone: number, mirrored: boolean): THREE.BufferGeometry | null {
+function prep(src: THREE.BufferGeometry, scale: THREE.Vector3 | null, bone: number, phase: number, mirrored: boolean): THREE.BufferGeometry | null {
   const n = src.attributes.position.count, g = new THREE.BufferGeometry();
   for (const k of KEEP) {
     const a = src.attributes[k] as THREE.BufferAttribute | undefined;
@@ -109,7 +126,7 @@ function prep(src: THREE.BufferGeometry, scale: THREE.Vector3 | null, bone: numb
   // a mirrored mesh draws with its front faces flipped by the renderer; skinned, nothing flips them, so the winding does
   if (mirrored) { const ia = g.index!.array as Uint32Array | Uint16Array; for (let i = 0; i < ia.length; i += 3) { const t = ia[i + 1]; ia[i + 1] = ia[i + 2]; ia[i + 2] = t; } }
   const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { si[i * 4] = bone; sw[i * 4] = 1; }
+  for (let i = 0; i < n; i++) { si[i * 4] = bone; si[i * 4 + 1] = phase; sw[i * 4] = 1; }
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   return g;
 }

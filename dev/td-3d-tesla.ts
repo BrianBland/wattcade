@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { V, fbm, h2, hex, paint } from './td-3d-util';
 
 // ---------- materials ----------
-function metal(base: number, seed: number, rough: number, metalness: number, scratch = 0.4) {
+export function metal(base: number, seed: number, rough: number, metalness: number, scratch = 0.4) {
   const B = hex(base);
   const map = paint(256, 256, (x, y) => {
     const n = fbm(x / 22, y / 22, seed), s = Math.abs(fbm(x / 2.5, y / 60, seed + 3, 2) - 0.5) < 0.01 ? scratch : 0;
@@ -25,7 +25,7 @@ const TREAD = paint(256, 256, (x, y) => {
   const d = Math.max(0, 1 - (a * a) / 120 - (b * b) / 6), v = Math.min(1, d * 2.5) * 200 + 30;
   return [v, v, v];
 }, false);
-const M = {
+export const M = {
   plate: (() => { const m = metal(0x4a4842, 41, 0.5, 0.75); m.bumpMap = TREAD; m.bumpScale = 1.6; m.map!.repeat.set(1, 1); TREAD.repeat.set(5, 5); return m; })(),
   steel: metal(0x6e6a62, 42, 0.42, 0.8),
   dark: metal(0x2e2c2a, 43, 0.55, 0.7),
@@ -49,13 +49,13 @@ const M = {
   globeFill: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.0, 0.22, 0.75), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
   insul: new THREE.MeshPhysicalMaterial({ color: 0x1b1b1d, roughness: 0.3, clearcoat: 0.8 }),
 };
-const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh => {
+export const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh => {
   const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o;
 };
 /** lathe from (radius, height) pairs */
-const lathe = (pts: Array<[number, number]>, seg = 40) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+export const lathe = (pts: Array<[number, number]>, seg = 40) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 /** chamfered regular polygon slab (prism) of radius r, height h */
-function chamferPoly(n: number, r: number, h: number, bevel: number): THREE.BufferGeometry {
+export function chamferPoly(n: number, r: number, h: number, bevel: number): THREE.BufferGeometry {
   const sh = new THREE.Shape();
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + Math.PI / n; const x = Math.cos(a) * (r - bevel), y = Math.sin(a) * (r - bevel); if (i) sh.lineTo(x, y); else sh.moveTo(x, y); }
   sh.closePath();
@@ -67,7 +67,7 @@ function chamferPoly(n: number, r: number, h: number, bevel: number): THREE.Buff
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals();
   return g;
 }
-function ring(parent: THREE.Object3D, inst: THREE.BufferGeometry, mat: THREE.Material, r: number, y: number, n: number, phase = 0) {
+export function ring(parent: THREE.Object3D, inst: THREE.BufferGeometry, mat: THREE.Material, r: number, y: number, n: number, phase = 0) {
   const im = new THREE.InstancedMesh(inst, mat, n), m = new THREE.Matrix4();
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + phase; m.makeTranslation(Math.cos(a) * r, y, Math.sin(a) * r); im.setMatrixAt(i, m); }
   im.castShadow = true; parent.add(im); return im;

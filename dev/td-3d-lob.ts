@@ -76,6 +76,10 @@ function colour(kind: number, t: number, age: number): [number, number, number, 
       return [1.5 - k * 0.7 - j * 0.6, 0.42 - k * 0.24 - j * 0.12, 0.05 - k * 0.03, (1 - smooth(0.5, 1, t)) * 0.7];
     }
     case 7: return [1.7, 0.5, 0.07, 1 - t]; // lava flash
+    case 10: { // flamethrower jet: a yellow-orange throat cooling to orange and red tongues
+      const k = smooth(0, 0.3, t), j = smooth(0.3, 1, t);
+      return [1.9 - k * 0.5 - j * 0.9, 1.0 - k * 0.55 - j * 0.33, 0.25 - k * 0.19 - j * 0.04, (1 - smooth(0.55, 1, t)) * 0.5];
+    }
     case 9: return [0.05, 0.04, 0.035, smooth(0, 0.12, t) * (1 - smooth(0.35, 1, t)) * 0.75]; // volcanic smoke
     case 8: { const f = 1 - smooth(0.3, 1, t); return [2.4 * f + 0.25, 0.75 * f + 0.05, 0.1 * f, 1 - smooth(0.85, 1, t)]; } // lava drop, cooling
     default: return [4, 3, 2, 1 - t]; // flash
@@ -148,6 +152,16 @@ export class Lobber {
   /** flames clinging to something for T seconds (target returns null once it's gone) */
   ignite(at: () => THREE.Vector3 | null, radius: number, T: number, lava = false) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0, flame: lava ? 6 : 0 }); }
 
+  /** one step of a flamethrower jet from `from` along `dir`: fire that leaves fast and narrow, slows, swells and rises,
+   *  with smoke rolling off its far end */
+  jet(from: THREE.Vector3, dir: THREE.Vector3, reach: number) {
+    const R = this.R, d = dir.clone().normalize(), sp = reach * 2.5;
+    for (let i = 0; i < 3; i++) {
+      const v = d.clone().multiplyScalar(sp * (0.8 + R() * 0.35)).add(V((R() - 0.5) * 0.7, (R() - 0.5) * 0.3, (R() - 0.5) * 0.7));
+      this.puff(10, from.clone().addScaledVector(d, R() * 0.03), v, 0.02 + R() * 0.02, 0.3 + R() * 0.16, 0.6 + R() * 0.2, 2, 0.9);
+    }
+    if (R() < 0.4) this.puff(9, from.clone().addScaledVector(d, reach * 0.85).add(V(0, 0.1, 0)), d.clone().multiplyScalar(0.3).add(V(0, 0.35, 0)), 0.12, 0.45, 1.4, 1.5, 0.05);
+  }
   private puff(kind: number, at: THREE.Vector3, v: THREE.Vector3, s0: number, s1: number, life: number, drag = 1.2, grav = 0) {
     const layer = kind === 1 || kind === 2 || kind === 9 ? this.smoke : this.add;
     layer.add({ p: at.clone(), v, age: 0, life, s0, s1, spin: this.R() * 6.3, spinV: (this.R() - 0.5) * 2, drag, grav, kind });

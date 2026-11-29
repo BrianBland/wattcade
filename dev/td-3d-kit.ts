@@ -1,7 +1,7 @@
 // Shared building blocks for the code-built aliens on the 3D test page: parametric shell and limb geometry,
 // rigid placement and two-bone IK, brood-coloured chitin materials, ichor droplets, and the common enemy API.
 import * as THREE from './td-3d-three';
-import { seg } from './td-3d-three';
+import { seg, detail } from './td-3d-three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-util';
 
@@ -42,7 +42,9 @@ export interface Alien {
 // ---------- geometry builders ----------
 /** param surface f(u, v) over a (nu × nv) grid; u wraps when `wrap` */
 export function surface(nu: number, nv: number, f: (u: number, v: number, out: THREE.Vector3) => void): THREE.BufferGeometry {
-  nu = seg(nu, 6); nv = seg(nv, 4);
+  // the crowd (game zoom) builds at a share of the counts, like the primitives, but smaller: curved shells carry most
+  // of an alien's triangles and at game zoom a whole segment is a few dozen pixels (checked by pixel diff)
+  const k = detail() < 1 ? detail() * 0.4 : 1; nu = Math.max(6, Math.round(nu * k)); nv = Math.max(4, Math.round(nv * k));
   const pos: number[] = [], uv: number[] = [], idx: number[] = [], p = new THREE.Vector3();
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { f(i / nu, j / nv, p); pos.push(p.x, p.y, p.z); uv.push(i / nu, j / nv); }
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {

@@ -417,11 +417,12 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  const viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, 'Molten Tyrant': 2.4, 'Hydra Tyrant': 3, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, 'Molten Tyrant': 2.4, 'Maw Wyrm': 3, 'Storm Tyrant': 3, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
+  if (Q.has('vz')) { viewH *= Number(Q.get('vz')); tgt.y += Number(Q.get('vy') ?? 0); } // dev: zoom in on a detail (e.g. a head)
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
-  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA; // side: a low dev view for checking silhouettes
+  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA + Number(Q.get('cyaw') ?? 0); // side: a low dev view for checking silhouettes
   const e = THREE.MathUtils.degToRad(elev), y = THREE.MathUtils.degToRad(yaw);
   camera.position.copy(tgt).add(V(Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e)).multiplyScalar(60));
   camera.up.set(0, 1, 0); if (S.cam === 'top') camera.up.set(0, 0, -1);
@@ -468,7 +469,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['molten', 'Molten Tyrant'], ['hydra', 'Hydra Tyrant'], ['skitter', 'Skitter']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['molten', 'Molten Tyrant'], ['hydra', 'Maw Wyrm'], ['storm', 'Storm Tyrant'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
   ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],
@@ -544,6 +545,7 @@ let shotDone = false, physAcc = 0;
  *  when they come in under ~13 ms, step back up toward the device's own. A fast device never leaves full resolution */
 let adaptT = 0, adaptN = 0, adaptMs = 0;
 function adapt(dt: number) {
+  if (BENCH.running) return;
   if (S.res !== 'auto') { if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } return; }
   if (fixedT !== null || Q.has('dpr')) return;
   adaptT += dt; adaptN++; adaptMs += dt * 1000;
@@ -560,7 +562,8 @@ function frame(now: number) {
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
   const gap = now - last, dt = Math.max(0, Math.min(0.05, gap / 1000)); last = now;
   if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
-  const c0 = performance.now(); frameBody(now, dt); perf.cpu += performance.now() - c0;
+  const c0 = performance.now(); frameBody(now, dt); const ms = performance.now() - c0; perf.cpu += ms;
+  if (BENCH.running && gap > 0 && gap < 5000) { BENCH.n++; BENCH.wall += gap; BENCH.cpu += ms; BENCH.worst = Math.max(BENCH.worst, gap); }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
@@ -569,7 +572,7 @@ const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
-  if (wave && S.wave === '1') wave.update(t0Wave(now), dt, camera, arcR);
+  if (wave && S.wave === '1' && BENCH.sim) wave.update(t0Wave(now), dt, camera, arcR);
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
   alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
@@ -598,7 +601,7 @@ function frameBody(now: number, dt: number) {
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
   scene.updateMatrixWorld(); if (wave && S.wave === '1') wave.sync();
-  renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
+  renderer.shadowMap.needsUpdate = BENCH.shadows; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   renderer.info.reset(); bloom.enabled = S.bloom === 'on'; composer.render();
@@ -606,6 +609,53 @@ function frameBody(now: number, dt: number) {
   frames++; fpsT += dt;
   if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls${MULTI ? '' : ' (no multi-draw: batches split!)'} · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens, ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
 }
+/** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
+ *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
+ *  towers, aliens) without dev tools */
+const BENCH = { running: false, shadows: true, sim: true, n: 0, wall: 0, cpu: 0, worst: 0 };
+const benchOut = document.createElement('pre');
+benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
+document.body.appendChild(benchOut);
+const benchBtn = document.createElement('button'); benchBtn.textContent = 'Bench';
+benchBtn.style.cssText = 'position:fixed;right:8px;top:8px;z-index:20;padding:6px 12px;font:600 13px system-ui;background:#3a2c18;color:#f0dcb0;border:1px solid #8a6a3a;border-radius:6px';
+document.body.appendChild(benchBtn); if (Q.has('shot')) benchBtn.style.display = 'none';
+async function runBench() {
+  if (BENCH.running) return;
+  if (S.wave !== '1') { S.wave = '1'; setWave(true); buildBar(); await new Promise((r) => setTimeout(r, 1500)); }
+  BENCH.running = true; benchBtn.disabled = true; benchOut.style.display = 'block';
+  const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
+  const bloom0 = S.bloom, lines: string[] = [];
+  const hide = (what: 'aliens' | 'towers', v: boolean) => { if (!wave) return; if (what === 'aliens') wave.aliens.forEach((a) => a.setVisible(v)); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
+  const reset = () => { BENCH.shadows = true; BENCH.sim = true; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const steps: Array<[string, () => void]> = [
+    ['everything on', () => {}],
+    ['no shadow redraw', () => { BENCH.shadows = false; }],
+    ['no glow (bloom)', () => { S.bloom = 'off'; }],
+    ['1x resolution', () => { dpr = 1; resize(); }],
+    ['animation frozen', () => { BENCH.sim = false; }],
+    ['towers hidden', () => hide('towers', false)],
+    ['aliens hidden', () => hide('aliens', false)],
+    ['aliens hidden + frozen', () => { hide('aliens', false); BENCH.sim = false; }],
+    ['ground only', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; }],
+  ];
+  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n\n${'test'.padEnd(24)}  fps   worst  script  calls  ktris`;
+  for (const [name, set] of steps) {
+    reset(); set();
+    benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;
+    await new Promise((r) => setTimeout(r, 700));
+    BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = 0;
+    await new Promise((r) => setTimeout(r, 2500));
+    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.n);
+    lines.push(`${name.padEnd(24)} ${fps.toFixed(1).padStart(5)} ${String(Math.round(BENCH.worst)).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
+  }
+  reset(); BENCH.running = false; benchBtn.disabled = false;
+  benchOut.textContent = `${head}\n${lines.join('\n')}\n\n(script = ms of JS per frame; tap to close)`;
+  console.log(benchOut.textContent);
+}
+benchBtn.onclick = () => { void runBench(); };
+benchOut.onclick = () => { if (!BENCH.running) benchOut.style.display = 'none'; };
+if (Q.get('bench') === '1') setTimeout(() => { void runBench(); }, 2500);
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */

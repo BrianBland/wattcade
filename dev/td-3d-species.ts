@@ -10,6 +10,7 @@
 //     armoured shoulders, a crown of spikes, huge scythe arms, mandibles and a short tail with a stinger.
 //   Skitter (blue): the small eight-legged runner the Broodmother carries, here walking the road on its own.
 import * as THREE from './td-3d-three';
+import { detail } from './td-3d-three';
 import { V, fbm, paint, rng, smooth, worley } from './td-3d-util';
 import { type AlienEnv, broodMaterials, podGeo, spikeGeo, surface } from './td-3d-kit';
 import { Insect, type Mats, type Mesher, type SegSpec, type Spec } from './td-3d-insect';
@@ -83,9 +84,17 @@ const BUL_M: Mats = { ...BUL_B };
   const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.82, roughness: r, emissive: 0x000000 });
   BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(2.2, 0.7, 4), emissiveMap: MAG });
   BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(1.5, 0.45, 2.8), emissiveMap: MAG });
-  BUL_M.plate = metal(0x6e6680, 0.32);
+  // near-black forged scales: brushed grain along each scale, and the magma glowing through along the outline and
+  // up into the pointed tip (u runs round the scale's section, so its rims are u = 0, ½, 1; v runs base to tip)
+  const SCALE_MAP = paint(64, 128, (x, y) => { const k = 0.75 + (fbm(x / 3, y / 24, 251) - 0.5) * 0.5; return [24 * k, 21 * k, 30 * k]; });
+  const SCALE_GLOW = paint(64, 128, (x, y) => {
+    const u = x / 63, v = 1 - y / 127, du = Math.min(Math.abs(u), Math.abs(u - 0.5), Math.abs(1 - u));
+    const rim = Math.exp(-((du / 0.045) ** 2)) * smooth(0.25, 0.75, v), tip = smooth(0.8, 1, v), k = Math.max(rim, tip) * (0.75 + 0.5 * fbm(x / 6, y / 6, 252));
+    return [200 * k, 70 * k, 255 * Math.min(1, k * 1.1)];
+  });
+  BUL_M.plate = new THREE.MeshStandardMaterial({ color: 0xffffff, map: SCALE_MAP, metalness: 0.75, roughness: 0.45, emissive: new THREE.Color(2.2, 0.8, 3.6), emissiveMap: SCALE_GLOW });
   // thick pebbled hide for the legs, a lizard's or an elephant's
-  const HIDE = paint(128, 128, (x, y) => { const c = worley(x / 7, y / 7, 247), k = 0.55 + 0.45 * smooth(0, 0.35, c.f2 - c.f1) + (fbm(x / 20, y / 20, 248) - 0.5) * 0.3; return [70 * k, 58 * k, 86 * k]; });
+  const HIDE = paint(128, 128, (x, y) => { const c = worley(x / 7, y / 7, 247), k = 0.55 + 0.45 * smooth(0, 0.35, c.f2 - c.f1) + (fbm(x / 20, y / 20, 248) - 0.5) * 0.3; return [40 * k, 34 * k, 50 * k]; });
   HIDE.wrapS = HIDE.wrapT = THREE.RepeatWrapping; HIDE.repeat.set(3, 2);
   BUL_M.leg = new THREE.MeshStandardMaterial({ map: HIDE, bumpMap: HIDE, bumpScale: 0.8, roughness: 0.75, emissive: 0x000000 });
 }
@@ -93,7 +102,7 @@ const BUL_M: Mats = { ...BUL_B };
  *  and drooping toward its tip, a faint ridge down the middle; shared per size */
 const SCALES = new Map<string, THREE.BufferGeometry>();
 function scaleGeo(w: number, l: number, t: number) {
-  const key = [w, l, t].map((x) => x.toFixed(4)).join();
+  const key = [w, l, t, detail()].map((x) => x.toFixed(4)).join();
   let g = SCALES.get(key);
   if (!g) SCALES.set(key, (g = surface(16, 10, (u, v, out) => {
     const th = u * Math.PI * 2, hw = w * Math.pow(Math.sin(Math.PI * Math.min(1, 0.32 + 0.68 * v)), 0.7) + 0.0008, x = Math.cos(th) * hw, top = Math.sin(th) > 0;
@@ -250,6 +259,62 @@ const TYRANT: Spec = {
   },
 };
 
+// ---------- Storm Tyrant (blue): the Gliders' queen ----------
+// the Hive Tyrant's towering body in the Gliders' gunmetal and blue light, with two great bat wings it never flies on:
+// they stay mantled over its back like a cloak, flexing and half-flaring in threat. It walks the road like any
+// ground alien (so every tower can hit it); the wings are look and menace, not flight
+const STO_B = broodMaterials({ dark: 0x0c1626, light: 0x46628a, vein: 0x04070e, glow: [80, 170, 255], membrane: 0x0a1630, memGlow: 0x2a7aff, blade: 0x0a1222, bladeGlow: 0x08203e, eye: 0x9fe8ff, ichor: 0x1a4aa0, ichorGlow: 0x0a2c88 }, 351);
+const STO_M: Mats = { ...STO_B };
+const STORM_WING = (() => {
+  const VEIN = paint(256, 256, (x, y) => { const c = worley(x / 26, y / 26, 352), k = smooth(0.035, 0.0, c.f2 - c.f1) * (0.4 + fbm(x / 8, y / 8, 353) * 0.6); return [40 * k, 130 * k, 255 * Math.min(1, k * 1.2)]; }); // fine veins
+  VEIN.wrapS = VEIN.wrapT = THREE.RepeatWrapping;
+  return new THREE.MeshStandardMaterial({ color: 0x0c1424, roughness: 0.55, metalness: 0.2, emissive: new THREE.Color(0.35, 0.7, 1.6), emissiveMap: VEIN, side: THREE.DoubleSide });
+})();
+const _ra = new THREE.Vector3(), _rq = new THREE.Quaternion();
+/** a tapered bone from a to b */
+function rod(g: THREE.Object3D, mesh: Mesher, m: THREE.Material, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) {
+  const o = mesh(new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), 10), m, g, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  o.quaternion.copy(_rq.setFromUnitVectors(V(0, 1, 0), _ra.subVectors(b, a).normalize())); return o;
+}
+/** wing membrane: a fan from the wrist through the finger tips to the body, each trailing edge scalloped between tips */
+function membraneGeo(wr: THREE.Vector3, tips: THREE.Vector3[]): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], put = (p: THREE.Vector3) => { pos.push(p.x, p.y, p.z); uv.push(p.z * 2, p.y * 2); };
+  for (let i = 0; i + 1 < tips.length; i++) {
+    const a = tips[i], b = tips[i + 1], m = a.clone().lerp(b, 0.5).lerp(wr, 0.28);
+    for (const [p, q] of [[a, m], [m, b]]) { put(wr); put(p); put(q); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g;
+}
+const STORM: Spec = {
+  ...TYRANT, name: 'Storm Tyrant', seed: 351, M: STO_M, glow: 0x3a90ff, eye: 0x9fe8ff, light: 0x3a8cff, splat: 0x0a1c48,
+  decorate(i, d, g, mesh, M) {
+    TYRANT.decorate!(i, d, g, mesh, M);
+    if (d.name !== 'prothorax') return;
+    for (const s of [-1, 1]) {
+      // pivot at the shoulder; the arm rises high over the back, the forearm folds down and back, and four long fingers
+      // sweep back along the flank to the tail with the membrane furled between them
+      const w = new THREE.Group(); w.name = 'wing'; w.userData.side = s; w.position.set(s * d.W * 0.42, d.Ht * 0.7, d.L * 0.1); g.add(w);
+      const S = V(0, 0, 0), E = V(s * 0.1, 0.62, 0.02), W = V(s * 0.18, 0.46, 0.46);
+      const tips = [V(s * 0.03, 0.34, 0.6), V(s * 0.12, 0.5, 1.25), V(s * 0.3, 0.3, 1.5), V(s * 0.44, 0.0, 1.35), V(s * 0.46, -0.24, 0.95)];
+      rod(w, mesh, M.plate, S, E, 0.05, 0.036); rod(w, mesh, M.plate, E, W, 0.036, 0.026);
+      mesh(new THREE.SphereGeometry(0.04, 12, 10), M.plate, w, E.x, E.y, E.z);
+      spike(w, mesh, M, 0.02, 0.16, 1.4, 0.3, [E.x, E.y + 0.02, E.z], [-0.4, 0, -s * 0.3]); // the thumb claw on the elbow, high over the back
+      for (let k = 1; k < tips.length; k++) rod(w, mesh, M.blade, W, tips[k], 0.02, 0.006);
+      const mem = mesh(membraneGeo(W, tips), STORM_WING, w); mem.castShadow = true;
+      // a second, inner sheet from the shoulder to the wrist and the first finger (the propatagium)
+      mesh(membraneGeo(E, [S, W, tips[0]]), STORM_WING, w);
+    }
+  },
+  fx({ segs }) {
+    const wings: THREE.Object3D[] = []; for (const g of segs) g.traverse((o) => { if (o.name === 'wing') wings.push(o); });
+    return { update(t, _dt, life) {
+      // breathing, and every few seconds a half-flare: the wings lift and swing out, then settle back into the cloak
+      const c = (t % 5.5) / 5.5, flare = c < 0.15 ? Math.sin((c / 0.15) * Math.PI * 0.5) : c < 0.4 ? 1 - smooth(0.15, 0.4, c) : 0, br = 0.04 * Math.sin(t * 1.7);
+      for (const w of wings) { const s = w.userData.side as number; w.rotation.set((-0.15 * flare + br) * life, s * 0.35 * flare * life, s * (-0.55 * flare - br) * life); }
+    } };
+  },
+};
+
 // ---------- Molten Tyrant (red): a giant slug of cooling lava ----------
 // a basalt crust split by glowing cracks over a molten body, a hump of a mantle, eye stalks with burning bulbs, a
 // glowing foot fringe; it glides without legs and drips molten ooze that pools and cools behind it
@@ -332,33 +397,43 @@ const MOLTEN: Spec = {
   },
 };
 
-// ---------- Hydra Tyrant (prism): the giant stalker ----------
-// a vast serpent reared high, its neck splitting into three heads; each head is a round maw ringed with needle teeth
-// that spin in counter-rotating rings; its colours shift between the broods as the Stalker's do
+// ---------- Maw Wyrm (Hive Tyrant, prism brood): the giant stalker ----------
+// a vast worm reared high, its body tapering smoothly up the neck into the head, which is simply the body's open end:
+// five armoured jaw petals that flower open round a round maw lined with needle teeth in counter-rotating rings,
+// like a lamprey's; its colours shift between the broods as the Stalker's do
 const HYD_M = broodMaterials({ dark: 0x3c3c3c, light: 0xb4b4b4, vein: 0x141414, glow: [255, 255, 255], membrane: 0x303030, memGlow: 0xffffff, blade: 0x2a2a2a, bladeGlow: 0x202020, eye: 0xffffff, ichor: 0x3a1a6a, ichorGlow: 0x2a0a50 }, 331);
-/** a round maw facing −Z: a deep glowing throat inside a muscular lip, two rings of needle teeth pointing inward (the
- *  rings spin in opposite directions, see fx), and glowing pits round the rim */
-function maw(g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, z: number) {
+/** a round maw facing −Z at the body's open end: a deep glowing throat, two rings of needle teeth pointing inward
+ *  (spinning against each other, see fx), and `n` jaw petals hinged round the rim that open and close */
+function maw(g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, z: number, n = 5) {
   const m = new THREE.Group(); m.name = 'maw'; m.position.z = z; g.add(m);
-  mesh(new THREE.TorusGeometry(r, r * 0.28, 12, 36), M.plate, m);
-  const throat = mesh(new THREE.CylinderGeometry(r * 0.95, r * 0.3, r * 1.4, 28, 1, true), M.membrane, m, 0, 0, r * 0.7); throat.rotation.x = Math.PI / 2; throat.castShadow = false;
-  const core = mesh(new THREE.CircleGeometry(r * 0.32, 20), M.eyeGlow, m, 0, 0, r * 1.35); core.castShadow = false;
-  ([[r * 0.92, 14, 0.5, 'teethA'], [r * 0.62, 11, 0.38, 'teethB']] as const).forEach(([rr, n, len, name]) => {
-    const ring = new THREE.Group(); ring.name = name; ring.position.z = rr === r * 0.92 ? -r * 0.05 : r * 0.35; m.add(ring);
-    const tooth = new THREE.ConeGeometry(r * 0.07, r * len, 6);
-    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2, o = mesh(tooth, M.blade, ring, Math.cos(a) * rr, Math.sin(a) * rr, 0); o.rotation.set(0, 0, a + Math.PI / 2); o.rotateX(-0.45); }
+  const throat = mesh(new THREE.CylinderGeometry(r * 1.02, r * 0.3, r * 1.0, 28, 1, true), M.membrane, m, 0, 0, r * 0.5); throat.rotation.x = Math.PI / 2; throat.castShadow = false;
+  const core = mesh(new THREE.CircleGeometry(r * 0.32, 20), M.eyeGlow, m, 0, 0, r * 0.95); core.castShadow = false;
+  // gum ring: a thin fleshy collar the petals hinge from, flush with the body
+  mesh(new THREE.TorusGeometry(r * 1.02, r * 0.1, 10, 36), M.membrane, m);
+  ([[r * 0.9, 16, 0.42, 'teethA', 0], [r * 0.66, 13, 0.36, 'teethB', r * 0.3], [r * 0.45, 10, 0.3, 'teethA2', r * 0.6]] as const).forEach(([rr, k, len, name, dz]) => {
+    const ring = new THREE.Group(); ring.name = name; ring.position.z = dz; m.add(ring);
+    const tooth = new THREE.ConeGeometry(r * 0.055, r * len, 6);
+    for (let q = 0; q < k; q++) { const a = (q / k) * Math.PI * 2, o = mesh(tooth, M.blade, ring, Math.cos(a) * rr, Math.sin(a) * rr, 0); o.rotation.set(0, 0, a + Math.PI / 2); o.rotateX(-0.6); }
   });
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3, e = mesh(new THREE.SphereGeometry(r * 0.07, 10, 8), M.eyeGlow, m, Math.cos(a) * r * 1.32, Math.sin(a) * r * 1.32, -r * 0.05); e.castShadow = false; }
+  for (let q = 0; q < n; q++) {
+    const a = (q / n) * Math.PI * 2 + Math.PI / 2, outer = new THREE.Group(); outer.position.set(Math.cos(a) * r * 1.0, Math.sin(a) * r * 1.0, 0); outer.rotation.z = a - Math.PI / 2; m.add(outer);
+    const hinge = new THREE.Group(); hinge.name = 'petal'; outer.add(hinge);
+    const w = r * 0.72, l = r * 1.25;
+    const p = mesh(scaleGeo(w, l, w * 0.22), M.plate, hinge); p.rotation.y = Math.PI; // runs forward (−Z), dorsal side outward
+    const inner = mesh(scaleGeo(w * 0.86, l * 0.92, w * 0.08), M.membrane, hinge, 0, -r * 0.03, 0); inner.rotation.set(0, Math.PI, Math.PI); // fleshy lining
+    for (let t = 0; t < 3; t++) { const c = mesh(new THREE.ConeGeometry(r * 0.04, r * 0.22, 6), M.blade, hinge, (t - 1) * w * 0.45, -r * 0.05, -l * (0.45 + 0.15 * (t % 2))); c.rotation.x = Math.PI; } // hooks lining each petal
+  }
   return m;
 }
 const HYDRA: Spec = {
-  name: 'Hydra Tyrant', seed: 331, M: HYD_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.45,
+  name: 'Maw Wyrm', seed: 331, M: HYD_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.45,
   segs: [
-    { name: 'head', kind: 'head', L: 0.26, W: 0.2, Ht: 0.18, Hb: 0.18, lift: 1.1, pitch: -0.15, pod: { nose: 1, tail: 0.8, sq: 0.8, keel: 0.02 } },
-    { name: 'neck', kind: 'neck', L: 0.14, W: 0.13, Ht: 0.11, Hb: 0.11, lift: 0.99, step: 0.12 },
-    { name: 'throat', kind: 'thorax', L: 0.3, W: 0.17, Ht: 0.13, Hb: 0.13, lift: 0.84, pitch: 1.05, step: 0.1, pod: { keel: 0.02, rim: 0.05 } },
-    { name: 'chest', kind: 'thorax', L: 0.34, W: 0.26, Ht: 0.2, Hb: 0.18, lift: 0.6, pitch: 0.95, step: 0.12, dorsal: true, pod: { keel: 0.03, rim: 0.06 } },
-    { name: 'torso', kind: 'thorax', L: 0.36, W: 0.3, Ht: 0.22, Hb: 0.2, lift: 0.34, pitch: 0.6, step: 0.2, spines: 1, pod: { keel: 0.03, rim: 0.06 } },
+    // the head continues the neck's taper (no bulb): the maw is the body's open front end
+    { name: 'head', kind: 'head', L: 0.24, W: 0.21, Ht: 0.2, Hb: 0.2, lift: 1.02, pitch: 0.25, pod: { nose: 1, tail: 0.6, sq: 0.95, keel: 0.015 } },
+    { name: 'neck', kind: 'neck', L: 0.22, W: 0.2, Ht: 0.19, Hb: 0.19, lift: 0.9, pitch: 0.55, step: 0.14, pod: { keel: 0.015, rim: 0.04 } },
+    { name: 'throat', kind: 'thorax', L: 0.28, W: 0.22, Ht: 0.2, Hb: 0.19, lift: 0.74, pitch: 0.85, step: 0.12, pod: { keel: 0.02, rim: 0.05 } },
+    { name: 'chest', kind: 'thorax', L: 0.32, W: 0.26, Ht: 0.21, Hb: 0.2, lift: 0.54, pitch: 0.85, step: 0.13, dorsal: true, pod: { keel: 0.03, rim: 0.06 } },
+    { name: 'torso', kind: 'thorax', L: 0.36, W: 0.3, Ht: 0.22, Hb: 0.2, lift: 0.32, pitch: 0.55, step: 0.2, spines: 1, pod: { keel: 0.03, rim: 0.06 } },
     { name: 'coil', kind: 'abdomen', L: 0.36, W: 0.32, Ht: 0.2, Hb: 0.17, lift: 0.17, pitch: 0.2, step: 0.28, pod: { keel: 0.02, rim: 0.05 } },
     ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i): SegSpec => { const W = 0.3 - i * 0.027, Hb = 0.155 - i * 0.013; return { name: `tail ${i + 1}`, kind: 'tail', L: 0.3 - i * 0.014, W, Ht: Hb * 1.2, Hb, lift: Hb * 0.92, spines: i % 3 === 0 ? 1 : 0, pod: { keel: 0.012, rim: 0.015, sq: 0.9, kBack: 3 } }; }),
     { name: 'tail tip', kind: 'tail', L: 0.26, W: 0.05, Ht: 0.04, Hb: 0.035, lift: 0.035, pod: { nose: 0.8, tail: 0.1 } },
@@ -370,32 +445,20 @@ const HYDRA: Spec = {
   slither: { from: 6, amp: 0.2, len: 2.4, ramp: 4 },
   wave: 0.25,
   head(g, mesh, M) {
-    maw(g, mesh, M, 0.13, -0.15);
-    for (const s of [-1, 1]) spike(g, mesh, M, 0.02, 0.2, 1.4, 0.35, [s * 0.1, 0.1, 0.04], [-2.1, 0, -s * 0.45]); // swept horns
-  },
-  decorate(i, d, g, mesh, M) {
-    if (d.name !== 'chest') return;
-    // two more heads on long necks branching off the chest, in the heading frame (undo the segment's rear-up)
-    const f = new THREE.Group(); f.rotation.x = -(d.pitch ?? 0); g.add(f);
-    for (const s of [-1, 1]) {
-      const c = new THREE.CatmullRomCurve3([V(s * 0.1, 0.05, 0.02), V(s * 0.32, 0.14, -0.02), V(s * 0.48, 0.34, -0.12), V(s * 0.52, 0.48, -0.28)]);
-      mesh(new THREE.TubeGeometry(c, 28, 0.07, 14), M.shell, f);
-      for (let k = 1; k < 4; k++) { const p = c.getPoint(k / 4.2), r = mesh(new THREE.TorusGeometry(0.072, 0.012, 8, 24), M.plate, f, p.x, p.y, p.z); r.quaternion.setFromUnitVectors(V(0, 0, 1), c.getTangent(k / 4.2)); }
-      const h = new THREE.Group(); h.name = 'sideHead'; h.position.copy(c.getPoint(1)); h.userData.side = s; f.add(h);
-      mesh(podGeo({ L: 0.24, W: 0.17, Ht: 0.15, Hb: 0.15, seed: 340 + s, nose: 1, tail: 0.8, sq: 0.8, keel: 0.02 }, 40, 18), M.plate, h);
-      maw(h, mesh, M, 0.11, -0.13);
-      spike(h, mesh, M, 0.016, 0.14, 1.4, 0.35, [s * 0.07, 0.07, 0.02], [-2.1, 0, -s * 0.5]);
-    }
+    maw(g, mesh, M, 0.12, -0.095);
+    // a ring of glowing pits behind the jaws (it hunts by heat), small swept spines down the nape
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3, e = mesh(new THREE.SphereGeometry(0.009, 10, 8), M.eyeGlow, g, Math.cos(a) * 0.104, Math.sin(a) * 0.1, -0.06); e.castShadow = false; }
+    for (let k = 0; k < 3; k++) spike(g, mesh, M, 0.012, 0.07 - k * 0.012, 1.2, 0.35, [0, 0.1, -0.02 + k * 0.07], [-2.3, 0, 0]);
   },
   tint: (t, M) => STALKER.tint!(t * 0.8 + 3, M),
   fx({ segs }) {
-    // the maws' tooth rings spin against each other; the side heads sway and strike in turn
-    const maws: THREE.Object3D[] = [], heads: THREE.Object3D[] = [];
-    for (const g of segs) g.traverse((o) => { if (o.name === 'maw') maws.push(o); if (o.name === 'sideHead') heads.push(o); });
+    // the tooth rings spin against each other; the jaw petals flower open and snap shut
+    const maws: THREE.Object3D[] = [], petals: THREE.Object3D[] = [];
+    for (const g of segs) g.traverse((o) => { if (o.name === 'maw') maws.push(o); if (o.name === 'petal') petals.push(o); });
     return { update(t, dt, life) {
-      for (const m of maws) { const a = m.getObjectByName('teethA'), b = m.getObjectByName('teethB'); if (a) a.rotation.z += dt * 5 * life; if (b) b.rotation.z -= dt * 8 * life; }
-      for (const h of heads) { const s = h.userData.side as number, c = ((t + (s > 0 ? 1.3 : 0)) % 2.6) / 2.6, strike = c < 0.08 ? c / 0.08 : c < 0.25 ? 1 - (c - 0.08) / 0.17 : 0;
-        h.rotation.set((0.15 * Math.sin(t * 1.1 + s) + 0.5 * strike) * life, (0.2 * Math.sin(t * 0.8 + s * 2) - s * 0.15) * life, 0); }
+      for (const m of maws) m.children.forEach((c) => { if (c.name === 'teethA' || c.name === 'teethA2') c.rotation.z += dt * 5 * life; if (c.name === 'teethB') c.rotation.z -= dt * 8 * life; });
+      const c = (t % 3.2) / 3.2, open = c < 0.55 ? 0.15 + 0.75 * Math.sin((c / 0.55) * Math.PI * 0.5) : c < 0.62 ? 0.9 - ((c - 0.55) / 0.07) * 0.8 : 0.1 + 0.05 * (c - 0.62);
+      petals.forEach((p, i) => { p.rotation.x = (open + 0.04 * Math.sin(t * 6 + i)) * life; });
     } };
   },
 };
@@ -419,6 +482,6 @@ const SKITTER: Spec = {
   decorate(i, d, g, mesh, M) { if (i === 2 || i === 4) for (const s of [-1, 1]) spike(g, mesh, M, 0.006, 0.026, 1, 0.3, [s * 0.025, d.Ht * 0.8, 0.0], [-0.7, 0, -s * 0.4]); },
 };
 
-export const SPECIES = { ram: RAM, bulwark: BULWARK, stalker: STALKER, tyrant: TYRANT, molten: MOLTEN, hydra: HYDRA, skitter: SKITTER };
+export const SPECIES = { ram: RAM, bulwark: BULWARK, stalker: STALKER, tyrant: TYRANT, molten: MOLTEN, hydra: HYDRA, storm: STORM, skitter: SKITTER };
 export type SpeciesId = keyof typeof SPECIES;
 export const makeSpecies = (id: SpeciesId, env: AlienEnv, s: number) => new Insect(env, s, SPECIES[id]);

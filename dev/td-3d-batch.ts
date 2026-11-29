@@ -21,7 +21,7 @@ function hashArray(a: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset:
   return (h ^ u.length) >>> 0;
 }
 
-interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; dyn: number; ver: number }
+interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; dyn: number; ver: number; bounds?: { box: THREE.Box3; sphere: THREE.Sphere } }
 
 export class Batcher {
   readonly batches: THREE.BatchedMesh[] = [];
@@ -101,7 +101,7 @@ export class Batcher {
     const seen = new Set<THREE.Object3D>();
     for (const root of roots) root.traverse((o) => {
       if (seen.has(o)) return; seen.add(o);
-      if (!(o as THREE.Mesh).isMesh) return;
+      if (!(o as THREE.Mesh).isMesh || o.userData.merged) return; // baked into a merged mesh: never drawn again
       this.stats.meshes++;
       const why = this.eligible(o);
       if (why) { this.stats.skipped[why] = (this.stats.skipped[why] ?? 0) + 1; return; }
@@ -122,7 +122,7 @@ export class Batcher {
       const ids = new Map<string, number>(); for (const [h, geo] of uniq) ids.set(h, b.addGeometry(geo));
       for (const it of g.items) {
         const id = b.addInstance(ids.get(it.n.hash)!);
-        this.entries.push({ mesh: it.mesh, geo: it.mesh.geometry, batch: b, id, dyn: it.dyn ? ids.get(it.n.hash)! : -1, ver: it.dyn ? (it.mesh.geometry.attributes.position as THREE.BufferAttribute).version : 0 });
+        this.entries.push({ mesh: it.mesh, geo: it.mesh.geometry, batch: b, id, dyn: it.dyn ? ids.get(it.n.hash)! : -1, ver: it.dyn ? (it.mesh.geometry.attributes.position as THREE.BufferAttribute).version : 0, bounds: it.dyn ? looseBounds(it.mesh.geometry) : undefined });
         it.mesh.layers.set(HIDDEN_LAYER);
       }
       this.scene.add(b); this.batches.push(b);
@@ -147,7 +147,19 @@ export class Batcher {
       const d = (e.batch as unknown as { _matricesTexture: THREE.DataTexture })._matricesTexture.image.data as Float32Array, me = m.matrixWorld.elements, o16 = e.id * 16;
       let same = true; for (let k = 0; k < 16; k++) if (d[o16 + k] !== Math.fround(me[k])) { same = false; break; }
       if (!same) e.batch.setMatrixAt(e.id, m.matrixWorld);
-      if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; e.batch.setGeometryAt(e.dyn, m.geometry); } }
+      if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; e.batch.setGeometryAt(e.dyn, m.geometry); keepBounds(e); } }
     }
   }
+}
+
+/** a reshaped part's bounds, taken once with room to flex: setGeometryAt drops a batch's cached bounds, and recomputing
+ *  them from every vertex for each culling pass (wings, flames) cost milliseconds a frame */
+function looseBounds(g: THREE.BufferGeometry) {
+  g.computeBoundingSphere(); const sphere = g.boundingSphere!.clone(); sphere.radius *= 1.6;
+  const box = new THREE.Box3().setFromCenterAndSize(sphere.center, new THREE.Vector3().setScalar(sphere.radius * 2));
+  return { box, sphere };
+}
+function keepBounds(e: Entry) {
+  const info = (e.batch as unknown as { _geometryInfo: Array<{ boundingBox: THREE.Box3 | null; boundingSphere: THREE.Sphere | null }> })._geometryInfo[e.dyn];
+  if (info && e.bounds) { info.boundingBox = e.bounds.box; info.boundingSphere = e.bounds.sphere; }
 }

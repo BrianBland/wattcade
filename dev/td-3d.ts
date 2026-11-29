@@ -600,7 +600,7 @@ function frameBody(now: number, dt: number) {
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
-  scene.updateMatrixWorld(); if (wave && S.wave === '1' && BENCH.sync) wave.sync();
+  scene.updateMatrixWorld(); if (wave && S.wave === '1') wave.sync(BENCH.sync);
   renderer.shadowMap.needsUpdate = BENCH.shadows; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }

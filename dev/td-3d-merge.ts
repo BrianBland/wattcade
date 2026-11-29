@@ -131,7 +131,7 @@ function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<
     if (!merged) continue;
     const out = new THREE.Mesh(merged, g.mat); out.name = 'merged'; out.castShadow = g.cast; out.receiveShadow = g.recv; out.renderOrder = g.order;
     g.anchor.add(out);
-    for (const m of used) m.visible = false;
+    for (const m of used) { m.visible = false; m.userData.merged = true; } // baked for good: the Batcher leaves these out
     saved += used.length - 1;
   }
   return { before, after: before - saved, reasons };

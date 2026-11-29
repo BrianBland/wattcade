@@ -108,7 +108,8 @@ export class Wave {
   }
   setVisible(v: boolean) { this.poolMesh.visible = v; for (const a of this.aliens) a.setVisible(v); for (const { t } of this.towers) t.root.visible = v; this.outpost.root.visible = v; }
   /** after the scene's world matrices are current: hand the parts' poses to the batches */
-  sync() {
+  /** `upload` false (a bench row): keep the lights off and the pools current but leave the batches' poses alone */
+  sync(upload = true) {
     for (const l of this.lights) l.visible = false;
     const pm = this.poolMesh; let n = 0;
     if (pm.visible) for (const { light, body } of this.pools) {
@@ -118,7 +119,7 @@ export class Wave {
       pm.setColorAt(n, _pc.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * POOL_K / (1 + h * h * 4)))); n++;
     }
     pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
-    this.batcher?.sync();
+    if (upload) this.batcher?.sync();
   }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
     for (const a of this.aliens) { a.step(dt); a.update(t, 'walk'); }

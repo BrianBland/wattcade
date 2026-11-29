@@ -15,6 +15,11 @@ const BLOB = paint(128, 128, (x, y) => {
   const dx = x - 63.5, dy = y - 63.5, d = Math.hypot(dx, dy) / 64, n = fbm(x / 14, y / 14, 501) * 0.55 + fbm(x / 6, y / 6, 502) * 0.25;
   const a = Math.max(0, smooth(1, 0.25, d + (n - 0.4) * 0.5)) * smooth(1, 0.7, d) * 255; return [a, a, a];
 }, false);
+/** a ragged tongue of flame: a hot middle broken up at the edges into wisps and holes */
+const FLAME = paint(128, 128, (x, y) => {
+  const dx = (x - 63.5) / 64, dy = (y - 63.5) / 64, d = Math.hypot(dx * 1.15, dy * 0.85), n = fbm(x / 9, y / 9, 521) * 0.6 + fbm(x / 4, y / 4, 522) * 0.4;
+  const a = Math.max(0, smooth(0.95, 0.15, d + (n - 0.5) * 1.1)) ** 1.6 * smooth(1, 0.75, d) * 255; return [a, a, a];
+}, false);
 const VERT = /* glsl */`
   attribute float size; attribute float alpha; attribute vec3 tint; attribute float spin;
   varying float vA; varying vec3 vC; varying float vS;
@@ -32,10 +37,10 @@ interface P { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; s0:
 class Layer {
   readonly pts: THREE.Points; private list: P[] = []; private geo = new THREE.BufferGeometry();
   readonly mat: THREE.ShaderMaterial;
-  constructor(scene: THREE.Scene, additive: boolean, private max: number) {
+  constructor(scene: THREE.Scene, additive: boolean, private max: number, tex: THREE.Texture = BLOB) {
     for (const [n, k] of [['position', 3], ['size', 1], ['alpha', 1], ['tint', 3], ['spin', 1]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(max * k), k));
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTex: { value: BLOB }, uScale: { value: 100 } }, transparent: true, depthWrite: false,
+      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTex: { value: tex }, uScale: { value: 100 } }, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false; this.pts.renderOrder = additive ? 6 : 5; scene.add(this.pts);
@@ -76,9 +81,10 @@ function colour(kind: number, t: number, age: number): [number, number, number, 
       return [1.5 - k * 0.7 - j * 0.6, 0.42 - k * 0.24 - j * 0.12, 0.05 - k * 0.03, (1 - smooth(0.5, 1, t)) * 0.7];
     }
     case 7: return [1.7, 0.5, 0.07, 1 - t]; // lava flash
+    case 11: return [1.2, 1.5, 3, (1 - t) * 0.6]; // blue-white throat of the jet
     case 10: { // flamethrower jet: a yellow-orange throat cooling to orange and red tongues
       const k = smooth(0, 0.3, t), j = smooth(0.3, 1, t);
-      return [1.9 - k * 0.5 - j * 0.9, 1.0 - k * 0.55 - j * 0.33, 0.25 - k * 0.19 - j * 0.04, (1 - smooth(0.55, 1, t)) * 0.5];
+      return [2.3 - k * 0.7 - j * 1.1, 1.0 - k * 0.62 - j * 0.32, 0.25 - k * 0.2 - j * 0.04, smooth(0, 0.04, t) * (1 - smooth(0.45, 1, t)) * 0.55];
     }
     case 9: return [0.05, 0.04, 0.035, smooth(0, 0.12, t) * (1 - smooth(0.35, 1, t)) * 0.75]; // volcanic smoke
     case 8: { const f = 1 - smooth(0.3, 1, t); return [2.4 * f + 0.25, 0.75 * f + 0.05, 0.1 * f, 1 - smooth(0.85, 1, t)]; } // lava drop, cooling
@@ -119,14 +125,14 @@ interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; 
 interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
 export class Lobber {
-  private add: Layer; private smoke: Layer;
+  private add: Layer; private smoke: Layer; private fire: Layer;
   private shots: Shot[] = []; private burns: Burn[] = []; private rocks: Array<{ m: THREE.Mesh; v: THREE.Vector3; w: THREE.Vector3; age: number; cool?: THREE.MeshStandardMaterial }> = [];
   private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
   private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
   constructor(private scene: THREE.Scene, private ground: (x: number, z: number) => number) {
-    this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900);
+    this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900); this.fire = new Layer(scene, true, 1600, FLAME);
     scene.add(this.flash, this.fireLight);
     // mortar shell: ogive nose, body, hazard band, boat tail; fins added per shot
     this.shellGeo = new THREE.LatheGeometry([[0, -0.07], [0.018, -0.065], [0.024, -0.04], [0.026, 0.0], [0.024, 0.03], [0.016, 0.055], [0.006, 0.07], [0, 0.072]].map(([r, y]) => new THREE.Vector2(r, y)), 18);
@@ -152,18 +158,22 @@ export class Lobber {
   /** flames clinging to something for T seconds (target returns null once it's gone) */
   ignite(at: () => THREE.Vector3 | null, radius: number, T: number, lava = false) { this.burns.push({ at, r: radius, t: 0, T, spawn: 0, flame: lava ? 6 : 0 }); }
 
-  /** one step of a flamethrower jet from `from` along `dir`: fire that leaves fast and narrow, slows, swells and rises,
-   *  with smoke rolling off its far end */
-  jet(from: THREE.Vector3, dir: THREE.Vector3, reach: number) {
-    const R = this.R, d = dir.clone().normalize(), sp = reach * 2.5;
-    for (let i = 0; i < 3; i++) {
-      const v = d.clone().multiplyScalar(sp * (0.8 + R() * 0.35)).add(V((R() - 0.5) * 0.7, (R() - 0.5) * 0.3, (R() - 0.5) * 0.7));
-      this.puff(10, from.clone().addScaledVector(d, R() * 0.03), v, 0.02 + R() * 0.02, 0.3 + R() * 0.16, 0.6 + R() * 0.2, 2, 0.9);
+  /** one step of a flamethrower jet from `from` along `dir`: a blue-white throat at the nozzle, then a fan of fire that
+   *  spreads sideways to `cone` radians each way as it slows, swells and rolls upward, shedding embers, with dark smoke
+   *  rolling off its far edge */
+  jet(from: THREE.Vector3, dir: THREE.Vector3, reach: number, cone = 0.5) {
+    const R = this.R, d = dir.clone().normalize(), side = V(-d.z, 0, d.x).normalize();
+    for (let i = 0; i < 0; i++) this.puff(11, from.clone().addScaledVector(d, 0.01 + R() * 0.03), d.clone().multiplyScalar(1.2).addScaledVector(side, (R() - 0.5) * 0.5), 0.03, 0.06, 0.09, 4);
+    for (let i = 0; i < 2; i++) {
+      const a = (R() * 2 - 1) * cone * (0.3 + 0.7 * R()), dd = d.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+      const v = dd.multiplyScalar(reach * 2.3 * (0.75 + R() * 0.4)).add(V(0, (R() - 0.3) * 0.25, 0));
+      this.puff(10, from.clone().addScaledVector(d, R() * 0.03).addScaledVector(side, (R() - 0.5) * 0.06), v, 0.03 + R() * 0.02, 0.24 + R() * 0.2, 0.55 + R() * 0.25, 2, 1.1);
     }
-    if (R() < 0.4) this.puff(9, from.clone().addScaledVector(d, reach * 0.85).add(V(0, 0.1, 0)), d.clone().multiplyScalar(0.3).add(V(0, 0.35, 0)), 0.12, 0.45, 1.4, 1.5, 0.05);
+    if (R() < 0.35) { const a = (R() * 2 - 1) * cone; this.puff(4, from.clone(), d.clone().multiplyScalar(Math.cos(a) * reach * 2).addScaledVector(side, Math.sin(a) * reach * 2).add(V(0, 0.4, 0)), 0.012, 0.006, 0.9, 1.2, -2); }
+    if (R() < 0.2) { const a = (R() * 2 - 1) * cone; this.puff(9, from.clone().addScaledVector(d, reach * 0.85 * Math.cos(a)).addScaledVector(side, reach * 0.85 * Math.sin(a)).add(V(0, 0.12, 0)), d.clone().multiplyScalar(0.25).add(V(0, 0.4, 0)), 0.14, 0.5, 1.6, 1.5, 0.05); }
   }
   private puff(kind: number, at: THREE.Vector3, v: THREE.Vector3, s0: number, s1: number, life: number, drag = 1.2, grav = 0) {
-    const layer = kind === 1 || kind === 2 || kind === 9 ? this.smoke : this.add;
+    const layer = kind === 1 || kind === 2 || kind === 9 ? this.smoke : kind === 10 ? this.fire : this.add;
     layer.add({ p: at.clone(), v, age: 0, life, s0, s1, spin: this.R() * 6.3, spinV: (this.R() - 0.5) * 2, drag, grav, kind });
   }
   private posAt(s: Shot, t: number, out = new THREE.Vector3()) {
@@ -223,7 +233,7 @@ export class Lobber {
     for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
     this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.scene.remove(r.m); return false; } return true; });
     for (const d of this.decals) d.age += dt;
-    this.add.step(dt, this.ground); this.smoke.step(dt, this.ground);
+    this.add.step(dt, this.ground); this.smoke.step(dt, this.ground); this.fire.step(dt, this.ground);
   }
 
   private impact(s: Shot) {
@@ -270,14 +280,14 @@ export class Lobber {
   /** points are sized in world units: convert to pixels for the current ortho camera */
   update(camera: THREE.OrthographicCamera, heightPx: number) {
     const sc = heightPx / ((camera.top - camera.bottom) / camera.zoom);
-    this.add.mat.uniforms.uScale.value = sc; this.smoke.mat.uniforms.uScale.value = sc;
-    this.add.draw(); this.smoke.draw();
+    this.add.mat.uniforms.uScale.value = sc; this.smoke.mat.uniforms.uScale.value = sc; this.fire.mat.uniforms.uScale.value = sc;
+    this.add.draw(); this.smoke.draw(); this.fire.draw();
   }
   get busy() { return this.shots.length > 0; }
   clear() {
     for (const s of this.shots) this.scene.remove(s.mesh); this.shots.length = 0; this.burns.length = 0;
     for (const r of this.rocks) this.scene.remove(r.m); this.rocks.length = 0;
     for (const d of this.decals) this.scene.remove(d.m); this.decals.length = 0;
-    this.add.clear(); this.smoke.clear(); this.fireLight.intensity = 0;
+    this.add.clear(); this.smoke.clear(); this.fire.clear(); this.fireLight.intensity = 0;
   }
 }

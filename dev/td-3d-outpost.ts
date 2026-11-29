@@ -16,6 +16,7 @@ import { M, chamferPoly, lathe, mesh } from './td-3d-tesla';
 import { V, fbm, paint, rng } from './td-3d-util';
 import { HAZARD } from './td-3d-levels';
 import { lobPitch } from './td-3d-lob';
+import { Operator } from './td-3d-operator';
 
 export type Head = 'gatling' | 'fireball' | 'rail';
 const R0 = 0.9; // deck radius
@@ -39,14 +40,17 @@ const railFillMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.
 // the Gatling fires blue: an electric-blue muzzle flash and blue tracers
 const gatFlash = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.8, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.6, 4.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+// barrel tips glow from dull steel to cherry as the Gatling keeps firing
+const HEAT_OFF = new THREE.Color(0.05, 0.045, 0.04), HEAT_ON = new THREE.Color(2.4, 0.6, 0.12);
+const heatMat = new THREE.MeshBasicMaterial({ color: HEAT_OFF.clone() });
+const gaugeFace = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 0.8, 0.65) });
+const pilotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.2, 3.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 const CAP_ON = new THREE.Color(1.5, 0.7, 4), CAP_OFF = new THREE.Color(0.06, 0.03, 0.12);
 const capMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: CAP_OFF.clone() }));
 const SCORCH = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 10, y / 10, 31) - 0.5) * 0.6; const a = Math.max(0, Math.min(1, (1 - r) * 1.6)) * 255; return [a, a, a]; }, false);
 const scorchMat = new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 0.95, alphaMap: SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 const holeMat = new THREE.MeshBasicMaterial({ color: 0x050403 });
 const sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.4, 1.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-const jersey = new THREE.MeshStandardMaterial({ color: 0xd8a020, roughness: 0.6 }), skin = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5 });
-const helmet = new THREE.MeshPhysicalMaterial({ color: 0xe8e4da, roughness: 0.3, clearcoat: 1 });
 
 export class Outpost {
   readonly root = new THREE.Group();
@@ -57,9 +61,9 @@ export class Outpost {
   private elev: Partial<Record<Head, THREE.Group>> = {}; private muzzles: Partial<Record<Head, THREE.Object3D>> = {};
   private railFill!: THREE.Mesh; private tracers: Array<{ m: THREE.Mesh; v: THREE.Vector3; life: number }> = []; private shotT = 0; private range = 2;
   private barrels = new THREE.Group(); private flash!: THREE.Mesh; private fbBarrel = new THREE.Group(); private fbThroat!: THREE.Mesh;
-  private railFlash!: THREE.Mesh;
-  private dmg: THREE.Group[] = []; private spark!: THREE.Mesh; private looseBoss = new THREE.Group(); private torn!: THREE.Object3D;
-  private crank = new THREE.Group(); private legs: Array<{ thigh: THREE.Mesh; shin: THREE.Mesh; shoe: THREE.Mesh; side: number }> = [];
+  private railFlash!: THREE.Mesh; private heat = 0; private needle = new THREE.Group(); private pilot!: THREE.Mesh;
+  private tornAt = V(0, 0, 0); private dmg: THREE.Group[] = []; private spark!: THREE.Mesh; private looseBoss = new THREE.Group(); private torn!: THREE.Object3D;
+  private crank = new THREE.Group(); private operator!: Operator;
   private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private charge = 3; private railT = 0; private damage = 0;
   private R = rng(3);
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
@@ -67,12 +71,16 @@ export class Outpost {
     // ---- deck: a heavy footing, a riveted tread-plate disc, an armoured rim of twelve plates with bolt heads
     mesh(chamferPoly(24, R0 + 0.03, 0.05, 0.012), M.dark, r);
     mesh(chamferPoly(24, R0, 0.07, 0.014), M.plate, r, 0, 0.04, 0);
-    const rimPlate = new RoundedBoxGeometry(0.42, 0.06, 0.12, 2, 0.012), bolt = new THREE.CylinderGeometry(0.018, 0.022, 0.016, 8);
+    // the rim: twelve sloped armour segments (a low parapet), bevelled, with a seam between each and bolts along the top
+    const armour = new THREE.LatheGeometry([[R0 - 0.11, 0], [R0 + 0.015, 0], [R0 + 0.02, 0.035], [R0 - 0.02, 0.095], [R0 - 0.08, 0.105], [R0 - 0.11, 0.09]].map(([x, y]) => new THREE.Vector2(x, y)), 10, 0, Math.PI * 2 / 12 - 0.025);
+    const bolt = new THREE.CylinderGeometry(0.012, 0.015, 0.012, 8);
     for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + Math.PI / 12, g = new THREE.Group(); g.position.set(Math.cos(a) * (R0 - 0.04), 0.11, Math.sin(a) * (R0 - 0.04)); g.rotation.y = -a + Math.PI / 2; r.add(g);
-      const p = mesh(rimPlate, M.steel, g); p.rotation.x = -0.12;
-      for (const s of [-1, 1]) mesh(bolt, M.brass, g, s * 0.15, 0.035, 0);
-      if (i === 4) this.torn = g; // stage 2 tears this one off
+      const a0 = (i / 12) * Math.PI * 2, g = new THREE.Group(); r.add(g);
+      mesh(armour, M.blueSteel, g, 0, 0.075, 0).rotation.y = a0 + 0.0125;
+      for (let k = 0; k < 3; k++) { const a = a0 + ((k + 0.5) / 3) * (Math.PI * 2 / 12); mesh(bolt, M.brass, g, Math.sin(a) * (R0 - 0.05), 0.177, Math.cos(a) * (R0 - 0.05)); }
+      const am = a0 + Math.PI / 12; // a brass hazard chevron plate on the slope of every other segment
+      if (i % 2 === 0) { const c = mesh(new THREE.BoxGeometry(0.12, 0.004, 0.035), hazardGear, g, Math.sin(am) * (R0 - 0.005), 0.14, Math.cos(am) * (R0 - 0.005)); c.rotation.set(0, am, 0); c.rotateX(0.9); }
+      if (i === 4) { this.torn = g; this.tornAt.set(Math.sin(am) * (R0 - 0.04), 0.11, Math.cos(am) * (R0 - 0.04)); } // stage 2 tears this one off
     }
     // the flywheel well: a dark recess with a brass lip
     mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.02, 64), M.dark, r, 0, 0.115, 0);
@@ -94,9 +102,15 @@ export class Outpost {
     mesh(lathe([[FW, 0], [FW - 0.09, 0]], 96), hazardRim, this.flywheel, 0, 0.03, 0); // u runs round the rim: bold blocks, as in the 2D art
     mesh(new THREE.TorusGeometry(FW - 0.09, 0.012, 8, 96), M.brass, this.flywheel, 0, 0.03, 0).rotation.x = Math.PI / 2;
     mesh(new THREE.TorusGeometry(FW, 0.01, 8, 96), M.brass, this.flywheel, 0, 0.03, 0).rotation.x = Math.PI / 2;
-    mesh(new THREE.CylinderGeometry(FW - 0.09, FW - 0.09, 0.05, 96, 1, true), M.dark, this.flywheel);
-    const spoke = new RoundedBoxGeometry(FW - 0.12, 0.03, 0.045, 2, 0.01);
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, s = mesh(spoke, M.brass, this.flywheel, Math.cos(a) * (FW - 0.09) / 2, 0.01, Math.sin(a) * (FW - 0.09) / 2); s.rotation.y = -a; }
+    mesh(lathe([[FW - 0.09, -0.03], [FW - 0.075, -0.03], [FW - 0.075, 0.03], [FW - 0.09, 0.03]], 96), M.dark, this.flywheel); // I-section web
+    // eight tapered spokes, each with a brass web and a rib along its top, and counterweights between them on the rim
+    const spokeG = new THREE.CylinderGeometry(0.014, 0.026, FW - 0.12, 6); spokeG.rotateZ(Math.PI / 2); spokeG.scale(1, 0.8, 1.5);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, s = mesh(spokeG, M.brass, this.flywheel, Math.cos(a) * (FW - 0.06) / 2, 0.005, Math.sin(a) * (FW - 0.06) / 2); s.rotation.y = -a;
+      const rib = mesh(new THREE.BoxGeometry(FW - 0.16, 0.012, 0.008), M.steel, this.flywheel, Math.cos(a) * (FW - 0.06) / 2, 0.026, Math.sin(a) * (FW - 0.06) / 2); rib.rotation.y = -a;
+      const b = a + Math.PI / 8, w = mesh(new RoundedBoxGeometry(0.07, 0.045, 0.05, 2, 0.01), M.dark, this.flywheel, Math.cos(b) * (FW - 0.11), 0.0, Math.sin(b) * (FW - 0.11)); w.rotation.y = -b;
+      mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.05, 10), M.brass, this.flywheel, Math.cos(b) * (FW - 0.11), 0.004, Math.sin(b) * (FW - 0.11));
+    }
     for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; mesh(new THREE.SphereGeometry(0.012, 8, 6), M.steel, this.flywheel, Math.cos(a) * (FW - 0.045), 0.035, Math.sin(a) * (FW - 0.045)); }
     mesh(lathe([[0, 0], [0.14, 0], [0.15, 0.02], [0.12, 0.05], [0, 0.05]], 40), M.brass, this.flywheel, 0, -0.01, 0);
     // ---- belt: from a pulley under the flywheel to the generator's geared pulley
@@ -148,19 +162,8 @@ export class Outpost {
       mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 8), M.steel, op, s * 0.09, 0.08, 0.18);
       mesh(new THREE.CapsuleGeometry(0.009, 0.035, 4, 8), M.rubber, op, s * 0.09, 0.16, 0.18).rotation.z = Math.PI / 2;
     }
-    // the operator, leaning into the grips; legs follow the crank
-    const body = new THREE.Group(); op.add(body);
-    const torso = mesh(new THREE.CapsuleGeometry(0.04, 0.1, 6, 12), jersey, body, 0, 0.21, 0.04); torso.rotation.x = 0.75;
-    mesh(new THREE.CapsuleGeometry(0.03, 0.03, 4, 10), jersey, body, 0, 0.165, -0.01).rotation.z = Math.PI / 2; // hips
-    mesh(new THREE.SphereGeometry(0.035, 16, 12), helmet, body, 0, 0.3, 0.1);
-    const visor = mesh(new THREE.SphereGeometry(0.033, 16, 8, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.25), M.lacquer, body, 0, 0.295, 0.105); visor.rotation.x = -0.5;
-    for (const s of [-1, 1]) { // shoulders to the grips: upper arm, forearm
-      const sh = V(s * 0.05, 0.25, 0.08), el = V(s * 0.08, 0.2, 0.13), gr = V(s * 0.09, 0.16, 0.18);
-      place(mesh(new THREE.CapsuleGeometry(0.014, 0.05, 4, 8), jersey, body), sh, el); place(mesh(new THREE.CapsuleGeometry(0.012, 0.05, 4, 8), skin, body), el, gr);
-      const thigh = mesh(new THREE.CapsuleGeometry(0.018, 0.08, 4, 8), skin, op), shin = mesh(new THREE.CapsuleGeometry(0.014, 0.08, 4, 8), skin, op);
-      const shoe = mesh(new RoundedBoxGeometry(0.03, 0.02, 0.06, 2, 0.008), M.rubber, op);
-      this.legs.push({ thigh, shin, shoe, side: s });
-    }
+    // the operator (td-3d-operator.ts): legs follow the crank, hands on the grips
+    this.operator = new Operator(op);
     this.heads = { gatling: this.gatling(), fireball: this.fireball(), rail: this.railgun() };
     // Gatling tracers: blue rounds streaking to the target
     for (let i = 0; i < 18; i++) { const m = mesh(new THREE.BoxGeometry(0.012, 0.012, 0.16), tracerMat, r); m.castShadow = false; m.visible = false; this.tracers.push({ m, v: V(0, 0, 0), life: 0 }); }
@@ -174,7 +177,7 @@ export class Outpost {
     decal(d2, p2.x, p2.z, 0.42, scorchMat); decal(d2, 0.35, 0.2, 0.25, scorchMat);
     this.spark = mesh(new THREE.SphereGeometry(0.02, 8, 6), sparkMat, d2); this.spark.castShadow = false;
     // the torn-off rim plate leaves a jagged stub; the broken boss hangs off its cable
-    const tornAt = this.torn.position, stub = mesh(new THREE.ConeGeometry(0.06, 0.12, 4), M.steel, d2, tornAt.x * 0.97, 0.1, tornAt.z * 0.97); stub.rotation.set(1.2, 0.4, 0.3);
+    const tornAt = this.tornAt, stub = mesh(new THREE.ConeGeometry(0.06, 0.12, 4), M.steel, d2, tornAt.x * 0.97, 0.1, tornAt.z * 0.97); stub.rotation.set(1.2, 0.4, 0.3);
     this.setHead('gatling'); this.setDamage(0);
     this.light.position.set(0, 0.9, 0.2); r.add(this.light);
   }
@@ -199,7 +202,18 @@ export class Outpost {
     mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.11, 36), M.blueSteel, drum).rotation.z = Math.PI / 2;
     for (const x of [-0.05, 0.05]) mesh(new THREE.TorusGeometry(0.1, 0.008, 6, 36), M.brass, drum, x, 0, 0).rotation.y = Math.PI / 2;
     mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 16), M.brass, drum).rotation.z = Math.PI / 2;
-    const chute = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(-0.2, 0.08, -0.06), V(-0.16, 0.12, -0.02), V(-0.1, 0.08, 0.0)]), 12, 0.022, 6), M.dark, elev); void chute;
+    // a linked belt of brass rounds runs from the drum mouth up over the receiver's flank into the feed
+    const feed = new THREE.CatmullRomCurve3([V(-0.2, 0.09, -0.05), V(-0.17, 0.13, -0.01), V(-0.11, 0.1, 0.02), V(-0.09, 0.05, 0.03)]);
+    const round = new THREE.CylinderGeometry(0.008, 0.008, 0.05, 8), tip = new THREE.ConeGeometry(0.008, 0.016, 8), link = new THREE.BoxGeometry(0.056, 0.006, 0.012);
+    for (let i = 0; i < 9; i++) {
+      const u = i / 8, p = feed.getPointAt(u), tn = feed.getTangentAt(u), r = new THREE.Group(); r.position.copy(p); elev.add(r);
+      r.quaternion.setFromUnitVectors(V(0, 0, 1), tn);
+      mesh(round, M.brass, r).rotation.z = Math.PI / 2; mesh(tip, M.copper, r, 0.033, 0, 0).rotation.z = -Math.PI / 2; mesh(link, M.dark, r, 0, -0.008, 0);
+    }
+    // cooling slots along the receiver flanks, a ring sight on a post
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(0.004, 0.012, 0.05), M.dark, elev, s * 0.096, 0.035 - i * 0.02, 0.04);
+    mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.06, 6), M.steel, elev, 0, 0.15, 0.06);
+    mesh(new THREE.TorusGeometry(0.022, 0.004, 6, 20), M.brass, elev, 0, 0.19, 0.06);
     // the barrel cluster rolls about +Z: six barrels, three clamps, a brass muzzle shroud
     this.barrels.position.set(0, 0, 0.12); elev.add(this.barrels);
     const barrel = new THREE.CylinderGeometry(0.016, 0.018, 0.58, 14);
@@ -207,6 +221,11 @@ export class Outpost {
     for (const z of [0.03, 0.26]) mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.025, 28), M.steel, this.barrels, 0, 0, z).rotation.x = Math.PI / 2;
     mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.07, 28, 1, true), M.brass, this.barrels, 0, 0, 0.56).rotation.x = Math.PI / 2;
     mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.6, 8), M.steel, this.barrels, 0, 0, 0.29).rotation.x = Math.PI / 2;
+    // heat bands on each barrel's last few centimetres, and a perforated cooling jacket between the clamps
+    const tipG = new THREE.CylinderGeometry(0.0175, 0.0175, 0.06, 14);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; mesh(tipG, heatMat, this.barrels, Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0.55).rotation.x = Math.PI / 2; }
+    mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.16, 28, 1, true), M.blueSteel, this.barrels, 0, 0, 0.145).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; for (const z of [0.1, 0.145, 0.19]) mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 8), M.dark, this.barrels, Math.cos(a) * 0.075, Math.sin(a) * 0.075, z).rotation.set(0, 0, a + Math.PI / 2); }
     this.flash = mesh(new THREE.ConeGeometry(0.09, 0.22, 12, 1, true), gatFlash, elev, 0, 0, 0.85); this.flash.rotation.x = Math.PI / 2; this.flash.castShadow = false; this.flash.visible = false;
     return g;
   }
@@ -219,6 +238,13 @@ export class Outpost {
       for (const z of [-0.16, -0.04]) mesh(new THREE.TorusGeometry(0.051, 0.006, 6, 20), M.brass, g, s * 0.2, 0.07, z);
       mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(s * 0.2, 0.12, -0.08), V(s * 0.15, 0.17, -0.06), V(s * 0.06, 0.16, -0.02)]), 10, 0.01, 6), M.brass, g);
     }
+    // a pressure gauge on the housing, its needle swinging with the fuel pressure; rivets round the dome's waist
+    const gauge = new THREE.Group(); gauge.position.set(0.11, 0.17, 0.08); gauge.rotation.set(-0.6, 0.5, 0); g.add(gauge);
+    mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.018, 24), M.brass, gauge).rotation.x = Math.PI / 2;
+    mesh(new THREE.CircleGeometry(0.028, 24), gaugeFace, gauge, 0, 0, 0.0095);
+    for (let i = 0; i < 3; i++) { const a = 2.4 - i * 0.6; mesh(new THREE.BoxGeometry(0.003, 0.008, 0.001), i === 2 ? ember : M.dark, gauge, Math.sin(a) * 0.021, Math.cos(a) * 0.021, 0.01).rotation.z = -a; }
+    this.needle.position.z = 0.011; gauge.add(this.needle); mesh(new THREE.BoxGeometry(0.003, 0.022, 0.002), M.dark, this.needle, 0, 0.009, 0);
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; mesh(new THREE.SphereGeometry(0.007, 6, 4), M.brass, g, Math.cos(a) * 0.205, 0.05, -0.04 + Math.sin(a) * 0.205); }
     // the fat banded barrel on its trunnions, pitched to the arc of each lob; its throat glows
     this.fbBarrel.position.set(0, 0, 0); elev.add(this.fbBarrel);
     mesh(new THREE.CylinderGeometry(0.1, 0.115, 0.44, 36, 1, true), M.dark, this.fbBarrel, 0, 0, 0.18).rotation.x = Math.PI / 2;
@@ -226,6 +252,11 @@ export class Outpost {
     mesh(new THREE.SphereGeometry(0.115, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M.dark, this.fbBarrel, 0, 0, -0.04).rotation.x = -Math.PI / 2;
     for (const z of [0.02, 0.18, 0.36]) mesh(new THREE.TorusGeometry(0.11, 0.015, 8, 36), M.copper, this.fbBarrel, 0, 0, z);
     mesh(new THREE.TorusGeometry(0.095, 0.016, 8, 36), M.brass, this.fbBarrel, 0, 0, 0.4);
+    // cooling fins round the chamber, and a pilot light: a blue igniter flame on a little arm under the lip
+    for (let i = 0; i < 5; i++) mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.008, 36, 1, true), M.steel, this.fbBarrel, 0, 0, 0.05 + i * 0.022).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 5; i++) mesh(new THREE.RingGeometry(0.115, 0.15, 36), M.steel, this.fbBarrel, 0, 0, 0.05 + i * 0.022);
+    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, -0.11, 0.25), V(0, -0.14, 0.33), V(0, -0.115, 0.43)]), 8, 0.007, 6), M.brass, this.fbBarrel);
+    this.pilot = mesh(new THREE.ConeGeometry(0.012, 0.04, 10), pilotMat, this.fbBarrel, 0, -0.105, 0.45); this.pilot.rotation.x = -0.3; this.pilot.castShadow = false;
     this.fbThroat = mesh(new THREE.CircleGeometry(0.078, 24), ember, this.fbBarrel, 0, 0, 0.3); this.fbThroat.castShadow = false;
     const glow = mesh(new THREE.CylinderGeometry(0.078, 0.05, 0.1, 24, 1, true), emberGlow, this.fbBarrel, 0, 0, 0.34); glow.rotation.x = Math.PI / 2; glow.castShadow = false;
     return g;
@@ -249,6 +280,14 @@ export class Outpost {
       mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 18), M.ceramic, elev, 0.0, 0.1, z);
       mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.014, 18), M.brass, elev, 0.0, 0.145, z);
       const cap = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, 18), capMats[i], elev, 0.0, 0.156, z); cap.castShadow = false;
+    });
+    // a slotted muzzle brake, heat-sink fins on the breech flanks, braided cables from each cap down to the rails
+    mesh(new RoundedBoxGeometry(0.13, 0.09, 0.08, 2, 0.012), M.steel, elev, 0, 0.01, 0.84);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) mesh(new THREE.BoxGeometry(0.01, 0.05, 0.014), M.dark, elev, s * 0.064, 0.01, 0.815 + i * 0.024);
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(0.03, 0.1, 0.006), M.steel, elev, s * 0.115, 0, -0.16 + i * 0.04);
+    [0, 1, 2].forEach((i) => {
+      const z = -0.02 - i * 0.075, s = i === 1 ? 0 : i === 0 ? 1 : -1;
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0.03, 0.12, z), V(0.07 + s * 0.01, 0.12, z + 0.06), V(0.07, 0.05, 0.12 + i * 0.02)]), 10, 0.007, 6), i === 1 ? M.copper : M.dark, elev);
     });
     this.railFlash = mesh(new THREE.BoxGeometry(0.035, 0.025, 0.82), flashMat, elev, 0, 0.012, 0.42); this.railFlash.visible = false; this.railFlash.castShadow = false;
     return g;
@@ -281,12 +320,7 @@ export class Outpost {
     this.genPulley.rotation.y = -this.wheelA * (0.1 / 0.11); BELT_TEX.offset.x = (this.wheelA * 0.1 * 10) / (2 * Math.PI) % 1;
     // the operator's crank turns with the flywheel (geared 3:1 up to it); legs follow the pedals, knees forward
     const ca = this.wheelA * 3; this.crank.rotation.x = -ca;
-    this.legs.forEach((L) => {
-      const a = -ca + (L.side > 0 ? 0 : Math.PI), pedal = V(L.side * 0.045, 0.06 + Math.sin(a) * 0.03, 0.15 + Math.cos(a) * 0.03), hip = V(L.side * 0.03, 0.155, 0.0);
-      const d = pedal.clone().sub(hip), len = d.length(), l1 = 0.11, l2 = 0.1, along = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-      const knee = hip.clone().addScaledVector(d.clone().normalize(), along).addScaledVector(V(0, 0.45, 1).normalize(), h);
-      place(L.thigh, hip, knee); place(L.shin, knee, pedal); L.shoe.position.copy(pedal).add(V(0, -0.012, 0.012));
-    });
+    this.operator.pose(ca);
     // turn to the target; the gun's elevation follows it (the launcher pitches to the lob's arc, the others aim straight)
     if (target) {
       this.aim.parent!.updateWorldMatrix(true, false); const p = this.aim.parent!.worldToLocal(target.clone()), want = Math.atan2(p.x, p.z);
@@ -302,6 +336,7 @@ export class Outpost {
     const gat = this.fireT > 0 && this.head === 'gatling';
     this.rollV += ((gat ? 40 : 0) - this.rollV) * Math.min(1, dt * (this.fireT > 0 ? 8 : 1.5));
     this.roll += this.rollV * dt; this.barrels.rotation.z = this.roll;
+    this.heat = Math.min(1, Math.max(0, this.heat + (gat ? dt / 1.2 : -dt / 3))); heatMat.color.copy(HEAT_OFF).lerp(HEAT_ON, this.heat * this.heat);
     this.flash.visible = gat && Math.sin(t * 90) > 0;
     if (this.flash.visible) { this.flash.scale.setScalar(0.8 + this.R() * 0.5); this.flash.rotation.y = this.R() * 6; }
     if (gat && dt > 0 && (this.shotT -= dt) <= 0) {
@@ -316,7 +351,8 @@ export class Outpost {
     this.recoil = Math.max(0, this.recoil - dt * 3);
     this.fbBarrel.position.z = -Math.sin(Math.min(1, this.recoil) * Math.PI * 0.5) * 0.08 * this.recoil;
     const fl = 0.85 + 0.15 * Math.sin(t * 9) * Math.sin(t * 3.7) + this.recoil * 1.5;
-    ember.color.setRGB(3.2 * fl, 1.2 * fl, 0.25 * fl); emberGlow.opacity = Math.min(1, 0.6 * fl);
+    ember.color.setRGB(3.2 * fl, 1.2 * fl, 0.25 * fl); this.needle.rotation.z = 0.9 - this.recoil * 1.6 + Math.sin(t * 5.3) * 0.05;
+    this.pilot.scale.set(1, 0.85 + 0.25 * Math.sin(t * 31) * Math.sin(t * 13), 1); emberGlow.opacity = Math.min(1, 0.6 * fl);
     // railgun: caps recharge one by one; the charge shows down the barrel too, the slot filling with light from the
     // breech to the muzzle and each field coil lighting as it passes; the rails flash on a shot
     this.charge = Math.min(3, this.charge + dt / 0.8); this.railT = Math.max(0, this.railT - dt);
@@ -334,10 +370,6 @@ export class Outpost {
   }
 }
 
-/** a capsule between two points (the rider's legs) */
-function place(o: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) {
-  o.position.copy(a).add(b).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize());
-}
 /** a flat belt loop round two pulleys in the XZ plane (open-belt tangents), `h` tall */
 function belt(a: THREE.Vector3, ra: number, b: THREE.Vector3, rb: number, h: number): THREE.Mesh {
   const d = b.clone().sub(a), L = d.length(), ang = Math.atan2(d.z, d.x), phi = Math.acos((ra - rb) / L), pts: THREE.Vector3[] = [];

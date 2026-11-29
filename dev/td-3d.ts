@@ -565,6 +565,7 @@ function frame(now: number) {
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
 const t0Wave = (now: number) => fixedT ?? now / 1000;
+const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
@@ -591,7 +592,7 @@ function frameBody(now: number, dt: number) {
   if (flamer.root.visible) flamer.update(t, adt, alien.isGibbed ? null : alien.centre, flameT > 0, flameReach());
   if (prism.root.visible) prism.update(t, fixedT === null ? dt : 0, camera);
   if (mortar.root.visible) mortar.update(t, dt, alien.isGibbed || alien.flying ? null : alien.centre, adt);
-  if (outpost.root.visible) outpost.update(t, fixedT === null ? dt : 0, alien.isGibbed ? null : alien.centre, 1.4 + 0.15 * Math.sin(t * 0.7));
+  if (outpost.root.visible) outpost.update(t, fixedT === null ? dt : 0, alien.isGibbed ? null : alien.centre, CADENCE ?? 1.4 + 0.15 * Math.sin(t * 0.7)); // the operator pedals at the rider's cadence (here ?cad=rpm)
   if (S.spin) { spinA += dt * 20; applyCamera(spinA); }
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow

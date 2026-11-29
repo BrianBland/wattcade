@@ -1,12 +1,13 @@
-// The Glider (blue brood flyer) for the 3D test page: a lean, menacing four-winged alien wyvern in dark iridescent
+// The Glider (blue brood flyer) for the 3D test page: a lean, menacing alien wyvern in dark iridescent
 // metal armour with a glowing blue core. Built in code:
 //   Head: a short barbed skull with big glowing compound eyes, long spines thrusting forward from the cheekbones, a
 //   hinged jaw over a blue-lit maw, and a crest of barbs, on a long S-curved neck.
 //   Body: one smooth tube of segmented armour plates (blue light in the seams and down the spine) from the neck to the
 //   hips; around the chest the armour gives way to a cage of ribs over a blazing blue core. Dorsal spines run the
-//   length. The tail is its own long tapering tube ending in a curved, barbed metal stinger.
-//   Wings: two pairs, the hind pair smaller and beating a little behind the front. Each is a narrow crescent: a
-//   curved metal arm (humerus, forearm, a hooked thumb claw at the wrist) and three long bowed finger spars carrying a
+//   length. The tail is its own long tapering tube of serrated vertebrae with hooked barbs along its flanks, ending in a
+//   curved, barbed metal stinger.
+//   Wings: one pair, short in span and running along the body from the shoulders back to the tail root (a bat-like
+//   'M' with deep scallops): a curved metal arm (humerus, forearm, a hooked thumb claw at the wrist) and three long bowed finger spars carrying a
 //   smoky translucent membrane with a blue-lit vein web and trailing edge. Hind legs tuck back with curled talons.
 // Flight, after bats and big fictional dragons: slow, heavy beats (a longer power downstroke, the tips lagging the
 // shoulder, the wing folding at the wrist on the upstroke), the body heaving against each beat while the head stays
@@ -164,7 +165,10 @@ const outerRy = (s: number) => kf([[0, 0.016], [0.3, 0.019], [0.42, 0.028], [0.6
 const pinch = (s: number) => 1 - 0.42 * smooth(0.5, 0.57, s) * smooth(0.84, 0.77, s);
 const bodyRx = (s: number) => outerRx(s) * pinch(s), bodyRy = (s: number) => outerRy(s) * pinch(s);
 const TAIL_LEN = 0.56, TAIL_CTRL_N = 7;
-const tailR = (s: number) => 0.026 * Math.pow(1 - s, 1.15) + 0.0022;
+const tailBase = (s: number) => 0.026 * Math.pow(1 - s, 1.15) + 0.0022;
+const TAIL_SEGS = 22;
+/** segmented: each vertebra swells toward its back edge and steps in sharply to the next, so the outline is serrated */
+const tailR = (s: number) => { const f = (s * TAIL_SEGS) % 1; return tailBase(s) * (0.86 + 0.26 * f ** 2.2 * smooth(1, 0.9, f)); };
 const HIP = V(0.024, -0.012, 0.085), HOVER_Y = 0.85;
 // wing skeleton in its plane (x outward from the shoulder, z toward the tail)
 type P2 = [number, number];
@@ -176,11 +180,10 @@ function bow(A: P2, B: P2, k: number, t: number): P2 {
 /** a wing: where it roots, its size, how far its beat lags the front pair, its fingers (length, angle in the plane),
  *  and where its inner membrane meets the flank (relative to the shoulder) */
 interface WingDef { shoulder: THREE.Vector3; scale: number; phase: number; fingers: Array<{ len: number; a: number }>; attach: P2 }
-const LH = 0.1, LF = 0.15, AH0 = 0.25, AF0 = -0.55, HUM_BOW = 0.12, FORE_BOW = 0.17, FBOW = [0.12, 0.13, 0.15];
-const FINGERS = [{ len: 0.36, a: 0.06 }, { len: 0.36, a: 0.27 }, { len: 0.3, a: 0.5 }];
+const LH = 0.1, LF = 0.14, AH0 = 0.3, AF0 = -0.6, HUM_BOW = 0.14, FORE_BOW = 0.22, FBOW = [0.2, 0.22, 0.24];
+const FINGERS = [{ len: 0.27, a: 0.42 }, { len: 0.29, a: 0.82 }, { len: 0.25, a: 1.2 }];
 const WINGS: WingDef[] = [
-  { shoulder: V(0.03, 0.026, -0.05), scale: 1, phase: 0, fingers: FINGERS, attach: [-0.012, 0.05] },
-  { shoulder: V(0.026, 0.018, 0.03), scale: 0.72, phase: 1.0, fingers: FINGERS, attach: [-0.01, 0.075] },
+  { shoulder: V(0.03, 0.026, -0.045), scale: 1, phase: 0, fingers: FINGERS, attach: [-0.014, 0.17] },
 ];
 const NU = 9, NV = 9, NU3 = 12, SAMPLES = 14, CYCLE = 5.6;
 
@@ -193,7 +196,7 @@ interface WingRig {
 /** shoulder elevation, tip elevation (the tips lag the shoulder), wrist fold, fore/aft sweep, finger spread, membrane billow */
 interface WingPose { eS: number; eT: number; fold: number; sweep: number; spread: number; billow: number }
 interface Leg { side: number; thigh: THREE.Mesh; shin: THREE.Mesh; toes: THREE.Mesh[] }
-interface Spike { m: THREE.Mesh; s: number; tail: boolean }
+interface Spike { m: THREE.Mesh; s: number; tail: boolean; side?: number }
 
 export class Glider implements Alien {
   readonly name = 'Glider'; readonly flying = true;
@@ -222,7 +225,7 @@ export class Glider implements Alien {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; p.add(o); return o; };
     env.scene.add(this.body, this.tailRoot); this.all.push(this.body, this.tailRoot);
     this.bodyTube = new Tube(BODY_N, 18, BODY); this.body.add(this.bodyTube.mesh);
-    this.tailTube = new Tube(48, 12, TAILM); this.tailRoot.add(this.tailTube.mesh);
+    this.tailTube = new Tube(TAIL_SEGS * 8, 12, TAILM); this.tailRoot.add(this.tailTube.mesh);
 
     // ---- the glowing core inside the chest, caged by ribs open at the belly
     const rest = sampleCurve(BODY_CTRL, BODY_N);
@@ -243,8 +246,8 @@ export class Glider implements Alien {
     for (let k = 0; k < 3; k++) { const b = mesh(talonGeo(0.014 - k * 0.003, 0.0025, 0.5), CLAW, this.head); orient(b, V(0, skullH(0.2 + k * 0.15) + 0.002, -0.015 - k * 0.014), V(0, 1, 0.8), V(0, 0, 1)); }
     for (const s of [-1, 1]) {
       for (let k = 0; k < 6; k++) { const t = 0.3 + k * 0.1, tooth = mesh(new THREE.ConeGeometry(0.0015, 0.006 - k * 0.0004, 5).rotateX(Math.PI), TOOTH, this.head, false); tooth.position.set(s * skullW(t) * 0.82, -0.0105, 0.004 - t * SKULL_L); }
-      // big bulging compound eyes on the sides of the head
-      const eye = mesh(new THREE.SphereGeometry(1, 28, 18), EYE, this.head, false); eye.scale.set(0.012, 0.011, 0.016); eye.position.set(s * 0.019, 0.008, -0.03);
+      // big compound eyes set into the sides of the head
+      const eye = mesh(new THREE.SphereGeometry(1, 28, 18), EYE, this.head, false); eye.scale.set(0.0085, 0.0075, 0.015); eye.position.set(s * 0.0165, 0.0075, -0.03);
       // spines thrust forward from the cheekbones, curving in like tusks, and a shorter pair above them
       const c1 = mesh(talonGeo(0.075, 0.0045, 0.7), CLAW, this.head); orient(c1, V(s * 0.022, -0.006, -0.036), V(s * 0.35, -0.12, -1), V(-s, 0, 0));
       const c2 = mesh(talonGeo(0.045, 0.0033, 0.6), CLAW, this.head); orient(c2, V(s * 0.02, 0.004, -0.044), V(s * 0.45, 0.25, -1), V(-s, 0, 0));
@@ -254,6 +257,8 @@ export class Glider implements Alien {
     // ---- dorsal spines: neck and back on the body tube, the rest along the tail
     for (let i = 0; i < 12; i++) { const s = 0.04 + i * 0.075, big = s > 0.35 && s < 0.8; this.spikes.push({ m: mesh(talonGeo(big ? 0.036 : 0.024, big ? 0.0052 : 0.0038, 0.55), CLAW, this.body), s, tail: false }); }
     for (let i = 0; i < 17; i++) { const s = 0.02 + i * 0.05; this.spikes.push({ m: mesh(talonGeo(0.03 * (1 - s * 0.75), 0.0045 * (1 - s * 0.6), 0.5), CLAW, this.tailRoot), s, tail: true }); }
+    // ---- barbs jutting out of the tail's flanks and hooking back, like the fingertip claws, shorter toward the tip
+    for (let i = 0; i < 6; i++) for (const side of [-1, 1]) { const s = 0.12 + i * 0.13, k = 1 - s * 0.6; this.spikes.push({ m: mesh(talonGeo(0.058 * k, 0.0062 * k, 1.1), CLAW, this.tailRoot), s, tail: true, side }); }
     // ---- curved metal stinger with two pairs of recurved barbs at its root
     this.tailRoot.add(this.stinger);
     mesh(stingerGeo(), STING, this.stinger);
@@ -264,7 +269,7 @@ export class Glider implements Alien {
       const toes = [0, 1, 2, 3].map((k) => mesh(talonGeo(k === 3 ? 0.022 : 0.035, 0.0036, 1.2), CLAW, this.body));
       this.legs.push({ side: s, thigh, shin, toes });
     }
-    // ---- wings: front and hind pairs
+    // ---- wings: one pair, rooted along the flank from the shoulders back to the tail root
     const knobG = new THREE.SphereGeometry(1, 14, 10);
     for (const def of WINGS) for (const s of [-1, 1]) {
       const root = new THREE.Group(); env.scene.add(root); this.all.push(root);
@@ -581,13 +586,18 @@ export class Glider implements Alien {
     }
     if (this.tailOff) { this.tailRoot.position.copy(this.tailP); this.tailRoot.quaternion.copy(this.tailQ); }
     else { this.tailRoot.position.copy(this.pos); this.tailRoot.quaternion.copy(this.q); }
-    this.tailPts = sampleCurve(tc, 48);
+    this.tailPts = sampleCurve(tc, TAIL_SEGS * 8);
     this.tailTube.set(this.tailPts, tailR, (s) => tailR(s) * 0.86, V(0, 1, 0), true, true);
     // ---- dorsal spines ride the tubes, raking back
     for (const sp of this.spikes) {
       const pts = sp.tail ? this.tailPts : this.bodyPts, ry = sp.tail ? tailR(sp.s) * 0.86 : outerRy(sp.s);
       const n = pts.length - 1, j = Math.min(n - 1, Math.round(sp.s * n)), T = pts[j + 1].clone().sub(pts[Math.max(0, j - 1)]).normalize();
       const N = V(0, 1, 0).addScaledVector(T, -T.y).normalize();
+      if (sp.side) {
+        const L = new THREE.Vector3().crossVectors(N, T).normalize().multiplyScalar(-sp.side);
+        orient(sp.m, pts[j].clone().addScaledVector(L, tailBase(sp.s) * 0.9), L.clone().addScaledVector(T, 0.55).addScaledVector(N, 0.15).normalize(), N.clone().negate());
+        continue;
+      }
       orient(sp.m, pts[j].clone().addScaledVector(N, ry * 0.85), N.clone().multiplyScalar(0.7).addScaledVector(T, 0.75).normalize(), T);
     }
     // stinger at the tip, along the tail

@@ -270,10 +270,11 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
 }
 
 // ---------- assemble ----------
+let PEBBLES: THREE.InstancedMesh | null = null; // the bench switches them off
 const ground = buildGround(); scene.add(ground, buildSkirt());
 // the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera
 // sees the plane edge-on: it captures the reflections with a bump-free copy
-const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(); groundFlat.bumpMap = null;
+const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(), groundBump = groundMat.bumpMap; groundFlat.bumpMap = null;
 const props = new THREE.Group(); scene.add(props);
 {
   const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1));
@@ -300,7 +301,7 @@ const props = new THREE.Group(); scene.add(props);
     m4.compose(V(x, groundHeight(x, z) + r * 0.2, z), q.setFromEuler(e.set(R() * 3, R() * 6, R() * 3)), V(r, r, r));
     peb.setMatrixAt(n++, m4);
   }
-  peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
+  PEBBLES = peb; peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
 const tesla = new TeslaTower(scene, TOWER_AT);
 const flamer = new Flamethrower(scene, TOWER_AT), prism = new PrismLens(scene, TOWER_AT), mortar = new Mortar(scene, TOWER_AT);
@@ -681,7 +682,8 @@ async function runBench() {
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [];
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
-  const reset = () => { BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
+  const reset = () => { msaa(4); if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
@@ -696,6 +698,10 @@ async function runBench() {
     ['ground only', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; }],
     ['no post-processing', () => { BENCH.post = false; }], // straight to the canvas: no MSAA target, bloom or output pass
     ['ground only, no post', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; BENCH.post = false; }],
+    // the ground on its own, with one GPU cost taken away at a time
+    ['ground, no pebbles', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; if (PEBBLES) PEBBLES.visible = false; }],
+    ['ground, no bump map', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; groundMat.bumpMap = null; groundMat.needsUpdate = true; }],
+    ['no MSAA', () => { msaa(0); }],
     ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
     ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];

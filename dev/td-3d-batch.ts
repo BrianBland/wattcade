@@ -22,7 +22,7 @@ function hashArray(a: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset:
   return (h ^ u.length) >>> 0;
 }
 
-interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; sb?: THREE.BatchedMesh; sid?: number; dyn: number; ver: number; bounds?: { box: THREE.Box3; sphere: THREE.Sphere } }
+interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; sb?: THREE.BatchedMesh; sid?: number; dyn: number; ver: number; vis?: boolean; bounds?: { box: THREE.Box3; sphere: THREE.Sphere } }
 
 export class Batcher {
   readonly batches: THREE.BatchedMesh[] = [];
@@ -167,17 +167,31 @@ export class Batcher {
       let o: THREE.Object3D | null = m, vis = true;
       while (o && o !== scene) { if (!o.visible) { vis = false; break; } o = o.parent; }
       if (o !== scene) vis = false;
-      e.batch.setVisibleAt(e.id, vis); if (e.sb) e.sb.setVisibleAt(e.sid!, vis);
+      // most parts keep their visibility from frame to frame (and most of the wave's are hidden: far forms, spares)
+      if (vis !== e.vis) { e.vis = vis; e.batch.setVisibleAt(e.id, vis); if (e.sb) e.sb.setVisibleAt(e.sid!, vis); }
       if (!vis) continue;
       // only a pose that changed is written: a write re-uploads the batch's whole matrix texture this frame
       const d = (e.batch as unknown as { _matricesTexture: THREE.DataTexture })._matricesTexture.image.data as Float32Array, me = m.matrixWorld.elements, o16 = e.id * 16;
       let same = true; for (let k = 0; k < 16; k++) if (d[o16 + k] !== Math.fround(me[k])) { same = false; break; }
       if (!same) { e.batch.setMatrixAt(e.id, m.matrixWorld); if (e.sb) e.sb.setMatrixAt(e.sid!, m.matrixWorld); }
-      if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; e.batch.setGeometryAt(e.dyn, m.geometry); keepBounds(e); } }
+      if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; reshape(e); } }
     }
   }
 }
 
+/** a part reshaped in place: its index, uvs and vertex count stay, so only the positions and normals are copied
+ *  (setGeometryAt copies and re-uploads every attribute and the index, one element at a time) */
+function reshape(e: Entry) {
+  const b = e.batch, info = (b as unknown as { _geometryInfo: Array<{ vertexStart: number; vertexCount: number }> })._geometryInfo[e.dyn], g = e.mesh.geometry;
+  if (!info || info.vertexCount !== g.attributes.position.count) { b.setGeometryAt(e.dyn, g); keepBounds(e); return; }
+  for (const name of ['position', 'normal']) {
+    const src = g.attributes[name] as THREE.BufferAttribute | undefined, dst = b.geometry.attributes[name] as THREE.BufferAttribute | undefined;
+    if (!src || !dst || src.array.constructor !== dst.array.constructor) continue;
+    (dst.array as Float32Array).set(src.array as Float32Array, info.vertexStart * dst.itemSize);
+    dst.addUpdateRange(info.vertexStart * dst.itemSize, src.count * dst.itemSize); dst.needsUpdate = true;
+  }
+  (b as unknown as { _visibilityChanged: boolean })._visibilityChanged = true;
+}
 /** a reshaped part's bounds, taken once with room to flex: setGeometryAt drops a batch's cached bounds, and recomputing
  *  them from every vertex for each culling pass (wings, flames) cost milliseconds a frame */
 function looseBounds(g: THREE.BufferGeometry) {

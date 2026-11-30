@@ -485,7 +485,23 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25)
   // the glow is soft: start its blur chain at a quarter of the screen instead of half
   const ss = bloom.setSize.bind(bloom); bloom.setSize = (w: number, h: number) => ss(w / 2, h / 2);
 }
-composer.addPass(bloom); composer.addPass(new OutputPass());
+// the glow is added in the output pass instead of blended back into the scene's target: drawing into a texture the
+// bright-pass is still reading made the phone's GPU (Apple, via Metal) wait for it, ~5 ms a frame. Same sum: the
+// blend was additive (one, one: premultiplied) into the half-float target, then tone-mapped
+const output = new OutputPass();
+{
+  const bp = bloom as unknown as { renderTargetsHorizontal: THREE.WebGLRenderTarget[]; blendMaterial: THREE.ShaderMaterial; _fsQuad: { material: THREE.Material; render(r: THREE.WebGLRenderer): void } };
+  // run the pass up to its composite, then skip its final draw (the blend into readBuffer)
+  const quad = bp._fsQuad, draw = quad.render.bind(quad);
+  quad.render = (r) => { if (quad.material !== bp.blendMaterial) draw(r); };
+  output.uniforms.tBloom = { value: bp.renderTargetsHorizontal[0].texture }; output.uniforms.bloomOn = { value: 0 };
+  output.material.fragmentShader = output.material.fragmentShader
+    .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\nuniform sampler2D tBloom;\nuniform float bloomOn;')
+    .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( bloomOn > 0.5 ) { gl_FragColor.rgb += texture2D( tBloom, vUv ).rgb; }');
+  const or = output.render.bind(output);
+  output.render = (...a: Parameters<typeof or>) => { output.uniforms.bloomOn.value = bloom.enabled ? 1 : 0; or(...a); };
+}
+composer.addPass(bloom); composer.addPass(output);
 // bench stages: the main view's draws, the glow and the output pass are timed apart (see seg)
 for (const [pass, name] of [[composer.passes[0], 'draw'], [bloom, 'glow']] as const) {
   const base = pass.render.bind(pass);
@@ -634,7 +650,12 @@ const PX = new Uint8Array(4);
  *  GPU work it queued) is timed on its own; the stages add up to more than a normal frame, which overlaps them */
 let probing = false, segT = 0;
 function seg(name: string) { if (!probing) return; syncGpu(); const n = performance.now(); BENCH.seg[name] = (BENCH.seg[name] ?? 0) + n - segT; segT = n; }
-function syncGpu() { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX); }
+function syncGpu() {
+  // three caches the bound framebuffer: put it back, or a mid-frame probe sends the rest of the frame to the canvas
+  const gl = renderer.getContext() as WebGL2RenderingContext, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+}
 const t0Wave = (now: number) => fixedT ?? now / 1000;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
@@ -745,7 +766,7 @@ async function runBench() {
     if (STAGED.has(name)) {
       const per = (k: string) => (BENCH.seg[k] ?? 0) / Math.max(1, BENCH.segN), order = ['animation', 'other', 'matrices', 'batch sync', 'draw setup', 'shadows', 'draw', 'glow', 'output'];
       const parts = order.filter((k) => per(k) >= 0.05).map((k) => `${k} ${per(k).toFixed(1)}`), total = order.reduce((a, k) => a + per(k), 0);
-      stages.push(`${name} (${total.toFixed(1)} staged):`, '  ' + parts.slice(0, 5).join(' · '), '  ' + parts.slice(5).join(' · '));
+      stages.push(`${name} (${total.toFixed(1)} staged):`); for (let i = 0; i < parts.length; i += 3) stages.push('  ' + parts.slice(i, i + 3).join(' · ')); // narrow enough for a phone held upright
     }
     lines.push(`${name.padEnd(24)} ${fps.toFixed(1).padStart(5)} ${full.toFixed(1).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${rend.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
   }

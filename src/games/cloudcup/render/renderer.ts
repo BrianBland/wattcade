@@ -75,7 +75,7 @@ function courseCue(s: RaceView, d: number) {
 
 export class Renderer implements GameRenderer {
   private splitBoard!: HTMLDivElement;
-  private pursuitBoard = new PursuitBoard();
+  private pursuitBoard!: PursuitBoard;
   private duelMarker!: T.Sprite;
   private root!: HTMLDivElement;
   private stage!: HTMLDivElement;
@@ -242,6 +242,7 @@ export class Renderer implements GameRenderer {
       '<div class="sj-rank"><b></b><span></span></div><canvas class="sj-map" width="180" height="114"></canvas><div class="sj-combat"></div><div class="sj-threat"></div><div class="sj-speed"><div><b>0</b><small>KM/H</small></div><div class="sj-dial"><i></i><em></em></div><span></span></div><div class="sj-cue"></div><div class="sj-grid"><small>SCRAPJET RALLY</small><strong></strong><p></p><span></span><small>Paddles · class &nbsp; B · course &nbsp; ↑ · distance &nbsp; A · race</small></div>';
     this.splitBoard = document.createElement('div');
     this.splitBoard.className = 'sj-split';
+    this.pursuitBoard = new PursuitBoard();
     this.info.append(this.splitBoard, this.pursuitBoard.el);
     this.stage.append(this.info);
     const pennant = document.createElement('canvas');

@@ -2,6 +2,7 @@
 // 66 aliens alive with 13 towers built), so frame rate can be judged against the game's worst case, not one model.
 import * as THREE from 'three';
 import { mergeStatic, mergeStaticAll } from './td-3d-merge';
+import { SpriteBatcher } from './td-3d-sprites';
 import { Batcher } from './td-3d-batch';
 import { AlienSkin } from './td-3d-skin';
 import { withDetail } from './td-3d-three';
@@ -27,7 +28,7 @@ export class Wave {
   /** the rider's turret, at the end of the road */
   outpost!: Outpost;
   readonly buildMs: number;
-  readonly batcher: Batcher | null = null;
+  readonly batcher: Batcher | null = null; readonly sprites: SpriteBatcher | null = null;
   /** each material's look as built, before its tower's level and animation moved it (see Batcher.build) */
   private keys = new Map<THREE.Material, string>();
   private R = rng(9);
@@ -51,6 +52,7 @@ export class Wave {
     // phone, so the crowd goes without (the bloom still carries their glow); the hero tower and alien keep theirs
     for (const o of mine) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } });
     this.batcher?.build(mine, this.keys);
+    if (opts.batch !== false) this.sprites = new SpriteBatcher(scene, mine); // the towers' glints and flares: one draw per look
     // each crowd alien's glow light becomes a pool of its colour on the ground under it: one additive draw for all
     const POOL = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c; })());
     this.poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: POOL, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), Math.max(1, this.pools.length));

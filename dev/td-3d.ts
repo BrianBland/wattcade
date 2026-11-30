@@ -702,10 +702,10 @@ async function runBench() {
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
-  const STAGED = new Set(['everything on', 'no post-processing', 'post, no MSAA, no glow', 'everything on (again)']);
+  const STAGED = new Set(['everything on', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
   const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
-  const reset = () => { msaa(4); if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const reset = () => { msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
     // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
@@ -714,6 +714,7 @@ async function runBench() {
     ['post, no MSAA', () => { msaa(0); }],
     ['post, no MSAA, no glow', () => { msaa(0); S.bloom = 'off'; }],
     ['post, MSAA 2x', () => { msaa(2); }],
+    ['glow, 1 blur level', () => { (bloom as unknown as { nMips: number }).nMips = 1; }], // passes vs pixels: 4 of its 5 blur levels (8 small passes) skipped
     ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
     ['no glow (bloom)', () => { S.bloom = 'off'; }],

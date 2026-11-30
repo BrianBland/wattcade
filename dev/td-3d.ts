@@ -23,8 +23,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from './td-3d-merge';
 import { Wave } from './td-3d-wave';
 import { AnimLayout } from './td-3d-anim';
-import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, spanHalf, setMap, setInset, setHills, type Grid } from './td-3d-env';
+import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from './td-3d-env';
 import { buildBridge } from './td-3d-bridge';
+import { buildHive } from './td-3d-hive';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -155,6 +156,17 @@ function buildGround(): THREE.Mesh {
       rock = mix(rock, mix(hex(0x342e29), hex(0x4f463e), band), steep * 0.6); rockH = rockH * (1 - steep) + band * steep;
     }
     let c = mix(g, rock, edge), hgt = dirtH + (rockH - dirtH) * edge;
+    if (MAP && CAVE) { // the hive's blight creeping out of the cave: purple-black crust with glowing veins
+      const f = caveFrame(x, z), dm = Math.hypot(f.back < 0 ? f.back * 0.75 : f.back * 0.25, f.side * 0.85) + (fbm(x * 0.9, z * 0.9, 63) - 0.5) * 1.6;
+      const cr = smooth(3.6, 1.2, dm);
+      if (cr > 0) {
+        // veins: a warped cell network, thick near the mouth, broken up and thinning outward
+        const Wv = worley(x * 2.2 + (fbm(x * 1.3, z * 1.3, 64) - 0.5) * 2.5, z * 2.2 + (fbm(x * 1.3, z * 1.3, 66) - 0.5) * 2.5, 65);
+        const vein = smooth(0.03 + 0.05 * cr, 0.0, Wv.f2 - Wv.f1) * smooth(0.25, 0.8, cr) * smooth(0.35, 0.6, fbm(x * 1.6, z * 1.6, 67) + cr * 0.3);
+        c = mix(c, mix(hex(0x1c0f22), hex(0x3a1c44), Wv.id * 0.6 + n2 * 0.3), cr * 0.85); c = mix(c, hex(0xb05ce8), vein * 0.85);
+        hgt = hgt * (1 - cr) + (0.35 + (1 - Wv.f1) * 0.3 + vein * 0.2) * cr;
+      }
+    }
     // build-pad aprons are swept flat
     for (const p of [...PADS, TOWER_AT]) {
       const r = Math.hypot(x - p.x, z - p.z), k = (1 - smooth(0.55, 0.75, r)) * 0.9;
@@ -238,7 +250,7 @@ function scrap(parent: THREE.Object3D, x: number, z: number, R: () => number, ki
   const nx = groundHeight(x - d, z) - groundHeight(x + d, z), nz = groundHeight(x, z - d) - groundHeight(x, z + d);
   g.position.set(x, y0, z); g.quaternion.setFromUnitVectors(V(0, 1, 0), V(nx, 2 * d, nz).normalize()); parent.add(g);
   const yaw = new THREE.Group(); yaw.rotation.y = R() * Math.PI * 2; g.add(yaw);
-  const metal = [MAT.copper, MAT.rust, MAT.rust, MAT.darkSteel][Math.floor(R() * 4)];
+  const metal = [MAT.copper, MAT.rust, MAT.rust, MAT.rust, MAT.darkSteel, MAT.darkSteel][Math.floor(R() * 6)]; // mostly rusted through
   if (kind <= 1) { // pipe: lying along x, a third sunk in
     const r = 0.055 + R() * 0.045, len = 0.4 + R() * 0.5;
     const p = mesh(new THREE.CylinderGeometry(r, r, len, 14, 1, kind === 1), metal, 0, r * 0.6, 0, yaw); p.rotation.z = Math.PI / 2; p.rotation.x = (R() - 0.5) * 0.3;
@@ -305,15 +317,19 @@ const props = new THREE.Group(); scene.add(props);
     crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
   } else { // scrap piles across the map, off the road and pads
     const SR = rng(32); let piles = 0;
-    for (let i = 0; i < 600 && piles < Math.round(20 * area); i++) {
+    for (let i = 0; i < 600 && piles < Math.round(8 * area); i++) {
       const x = GX + (SR() - 0.5) * (GW - 1), z = GZ + (SR() - 0.5) * (GD - 1);
-      if (Math.abs(roadDist(x, z).d) < ROAD_HALF + 0.5 || PADS.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2) || Math.hypot(x - MAP.base.x, z - MAP.base.z) < MAP.baseR + 0.5) continue;
+      if (Math.abs(roadDist(x, z).d) < ROAD_HALF + 0.5 || PADS.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2) || Math.hypot(x - MAP.base.x, z - MAP.base.z) < MAP.baseR + 0.5 || (CAVE && Math.hypot(x - CAVE.x, z - CAVE.z) < 3.8)) continue;
       for (let k = 0, n = 3 + Math.floor(SR() * 4); k < n; k++) scrap(props, x + (SR() - 0.5) * 0.8, z + (SR() - 0.5) * 0.8, SR);
       if (SR() < 0.25) cog(props, x + 0.4, z - 0.3, 0.25 + SR() * 0.2, 1 + SR() * 0.3);
       piles++;
     }
   }
   for (const p of PADS) hexPad(props, p);
+  if (MAP && CAVE) { // the hive's cave, its vault run back to the slab's edge
+    const tx = -CAVE.tx, tz = -CAVE.tz, lim = (v: number, lo: number, hi: number, d: number) => (d > 1e-3 ? (hi - v) / d : d < -1e-3 ? (lo - v) / d : 99);
+    props.add(buildHive(groundHeight, Math.min(4, lim(CAVE.x, EXTENT.x0, EXTENT.x1, tx), lim(CAVE.z, EXTENT.z0, EXTENT.z1, tz))));
+  }
   for (const b of BRIDGES) props.add(buildBridge(V(b.x, b.top, b.z), b.tx, b.tz, spanHalf() * 2, ROAD_HALF, groundHeight));
   // loose gravel: one instanced mesh, thick on the road shoulders and scattered across the rock
   const N = Math.round(1400 * area), peb = new THREE.InstancedMesh(rockGeo(11, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();

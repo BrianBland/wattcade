@@ -30,7 +30,7 @@ export function mapSpec(name: string): MapSpec | null {
   const M = 0.7;
   return {
     level, key, roads, bridges: (level.bridges ?? []).map((b) => w(b)), base: w(level.turret), mouth: w(level.hiveMouth), baseR: level.turretR * K, padR: 4.2 * K,
-    x0: toWorld({ x: 0, y: FIELD_H }).x - M, x1: toWorld({ x: 0, y: level.spawnY }).x + 0.4, z0: -FIELD_W / 2 * K - M, z1: FIELD_W / 2 * K + M,
+    x0: toWorld({ x: 0, y: FIELD_H }).x - M, x1: toWorld({ x: 0, y: level.spawnY }).x + 2.6, z0: -FIELD_W / 2 * K - M, z1: FIELD_W / 2 * K + M,
   };
 }
 export let MAP: MapSpec | null = null;
@@ -98,6 +98,8 @@ export function setMap(name: string | null): MapSpec | null {
   PADS = MAP.level.pads.map((p) => { const q = toWorld(p); return V(q.x, 0, q.z); });
   TOWER_AT = PADS[0].clone();
   EXTENT = { x0: MAP.x0, x1: MAP.x1, z0: MAP.z0, z1: MAP.z1 };
+  // the hive's cave: its mouth where the walk begins, the hill around it behind
+  { const a = roadAt(0); CAVE = { x: a.x, z: a.z, tx: a.tx, tz: a.tz }; }
   // each bridge: where the road passes it first (underneath) and again (on the deck)
   BRIDGES = MAP.bridges.map((b) => {
     const near: number[] = []; let acc = 0;
@@ -111,6 +113,15 @@ export function setMap(name: string | null): MapSpec | null {
   return MAP;
 }
 
+/** the hive's cave mouth (where the walk starts) and the road's direction out of it */
+export let CAVE: { x: number; z: number; tx: number; tz: number } | null = null;
+/** the cave's arch: half its inner width and its inner height; the hill it is cut into rises to HILL_TOP */
+export const caveHalf = () => ROAD_HALF + 0.12;
+export const CAVE_H = 0.62, CAVE_TOP = 1.05;
+/** how far the vault runs in before the hill closes over the road (its throat is black by then) */
+export const CAVE_DEEP = 1.1;
+/** a point in the cave's frame: `back` behind the mouth (into the hill), `side` across the road */
+export function caveFrame(x: number, z: number) { const c = CAVE!, dx = x - c.x, dz = z - c.z; return { back: -(dx * c.tx + dz * c.tz), side: dx * -c.tz + dz * c.tx }; }
 /** a bridge deck: the later pass of the road climbs over the earlier one */
 export interface Bridge { x: number; z: number; s1: number; s2: number; top: number; tx: number; tz: number }
 export let BRIDGES: Bridge[] = [];
@@ -166,6 +177,21 @@ function mapHeight(x: number, z: number): number {
   // pads and the turret's deck: level aprons at the hills' height there
   for (const p of PADS) { const r = Math.hypot(x - p.x, z - p.z); if (r < M.padR * 1.6) h = THREE.MathUtils.lerp(padHeight(p.x, p.z), h, smooth(M.padR * 1.05, M.padR * 1.5, r)); }
   const rb = Math.hypot(x - M.base.x, z - M.base.z); if (rb < M.baseR * 1.5) h = THREE.MathUtils.lerp(roadBed(M.base.x, M.base.z) + 0.02, h, smooth(M.baseR * 0.9, M.baseR * 1.4, rb));
+  // the hive's hill: rises behind the cave mouth and around it; the cave's own vault (td-3d-hive.ts) roofs the
+  // cutting the road runs out of
+  if (CAVE) {
+    const { back, side } = caveFrame(x, z), as = Math.abs(side), bedC = roadBed(CAVE.x, CAVE.z);
+    if (back > -0.3 && back < CAVE_DEEP && as < caveHalf() + 0.05) h = bedC + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02; // the floor under the vault
+    else {
+      // the hill: full height behind the mouth across a broad front, falling off a unit in front of it and to the
+      // sides; a flared cutting leads the road in
+      const rise = (back < 0 ? smooth(1.1, 0, -back) : 1) * smooth(4.4, 2.6, as);
+      // a flared cutting leads the road in: its walls lean back instead of standing sheer
+      const gw = caveHalf() + 0.25 + Math.max(0, -back) * 0.7, open = back < 0 ? smooth(gw, gw + 0.5, as) : back > CAVE_DEEP ? 1 : smooth(caveHalf() + 0.05, caveHalf() + 0.25, as);
+      const hill = bedC + (CAVE_TOP + (fbm(x * 1.7, z * 1.7, 61) - 0.5) * 0.35) * rise * open;
+      if (hill > h) h = hill;
+    }
+  }
   // bridges: the later pass rides an embankment up to the deck; the earlier pass keeps its cutting underneath
   for (const b of BRIDGES) {
     if (Math.hypot(x - b.x, z - b.z) > spanHalf() + RAMP + 3) continue;

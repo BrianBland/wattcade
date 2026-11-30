@@ -23,7 +23,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from './td-3d-merge';
 import { Wave } from './td-3d-wave';
 import { AnimLayout } from './td-3d-anim';
-import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, setMap, setInset, setHills, type Grid } from './td-3d-env';
+import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, spanHalf, setMap, setInset, setHills, type Grid } from './td-3d-env';
+import { buildBridge } from './td-3d-bridge';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -279,6 +280,7 @@ const props = new THREE.Group(); scene.add(props);
     crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
   }
   for (const p of PADS) hexPad(props, p);
+  for (const b of BRIDGES) props.add(buildBridge(V(b.x, b.top, b.z), b.tx, b.tz, spanHalf() * 2, ROAD_HALF, groundHeight));
   // loose gravel: one instanced mesh, thick on the road shoulders and scattered across the rock
   const N = Math.round(1400 * area), peb = new THREE.InstancedMesh(rockGeo(11, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   let n = 0;
@@ -438,6 +440,7 @@ function applyCamera(spinA = 0) {
     viewH = Math.max(GD * Math.sin(e0) + 0.8 * Math.cos(e0), GW / aspect) * 1.02;
   }
   const tgt = MAP && S.zoom === 'game' ? V(GX, 0, GZ) : towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
+  if (Q.has('at')) { const [ax, az] = Q.get('at')!.split(',').map(Number); tgt.set(ax, groundHeight(ax, az), az); } // dev: look at a spot (x,z)
   if (Q.has('vz')) { viewH *= Number(Q.get('vz')); tgt.y += Number(Q.get('vy') ?? 0); } // dev: zoom in on a detail (e.g. a head)
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
   const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA + Number(Q.get('cyaw') ?? 0); // side: a low dev view for checking silhouettes

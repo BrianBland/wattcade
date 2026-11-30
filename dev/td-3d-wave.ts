@@ -1,6 +1,7 @@
 // Full-wave stress scene for the 3D test page (?wave=1): the peak of a real run (a 20-minute headless ride peaks at
 // 66 aliens alive with 13 towers built), so frame rate can be judged against the game's worst case, not one model.
 import * as THREE from 'three';
+import { BRIDGES, groundOn } from './td-3d-env';
 import { mergeStatic, mergeStaticAll } from './td-3d-merge';
 import { SpriteBatcher } from './td-3d-sprites';
 import { Batcher } from './td-3d-batch';
@@ -107,7 +108,10 @@ export class Wave {
     kinds.forEach((k, i) => {
       // spread across the road in lanes (each alien walks its own offset copy of the road) so they don't overlap
       const s = 0.4 + (i / kinds.length) * (L - 0.8), lane = ((i % 3) - 1) * 0.36 + (this.R() - 0.5) * 0.1;
-      const e: AlienEnv = { ...env, path: (q: number) => { const p = env.path(q); return { x: p.x - p.tz * lane, z: p.z + p.tx * lane, tx: p.tx, tz: p.tz }; } };
+      // the ground follows the walk across bridges: the deck while this alien is on the upper pass, else the terrain
+      let walkS = s;
+      const e: AlienEnv = { ...env, path: (q: number) => { walkS = q; const p = env.path(q); return { x: p.x - p.tz * lane, z: p.z + p.tx * lane, tx: p.tx, tz: p.tz }; } };
+      if (BRIDGES.length) e.ground = (x: number, z: number) => groundOn(x, z, walkS, env.ground);
       const pre = new Set(scene.children);
       const a: Alien = k === 'warrior' ? new Warrior(e, s) : k === 'glider' ? new Glider(e, s) : k === 'brood' ? new Broodmother(e, s) : makeSpecies(k as SpeciesId, e, s);
       a.setVisible(true); this.aliens.push(a);

@@ -98,8 +98,45 @@ export function setMap(name: string | null): MapSpec | null {
   PADS = MAP.level.pads.map((p) => { const q = toWorld(p); return V(q.x, 0, q.z); });
   TOWER_AT = PADS[0].clone();
   EXTENT = { x0: MAP.x0, x1: MAP.x1, z0: MAP.z0, z1: MAP.z1 };
+  // each bridge: where the road passes it first (underneath) and again (on the deck)
+  BRIDGES = MAP.bridges.map((b) => {
+    const near: number[] = []; let acc = 0;
+    for (let i = 0; i < ROAD.length - 1; i++) { const a = ROAD[i], c = ROAD[i + 1], L = a.distanceTo(c); if (Math.hypot((a.x + c.x) / 2 - b.x, (a.y + c.y) / 2 - b.z) < ROAD_HALF) near.push(acc + L / 2); acc += L; }
+    near.sort((u, v) => u - v);
+    const s1 = near[0], s2 = near.filter((q) => q > s1 + 4).reduce((u, q) => (u < 0 ? q : u), -1);
+    const top = roadBed(b.x, b.z) + DECK, at = roadAt(s2);
+    return { x: b.x, z: b.z, s1, s2, top, tx: at.tx, tz: at.tz };
+  }).filter((b) => b.s2 > 0);
   for (const p of PADS) p.y = groundHeight(p.x, p.z);
   return MAP;
+}
+
+/** a bridge deck: the later pass of the road climbs over the earlier one */
+export interface Bridge { x: number; z: number; s1: number; s2: number; top: number; tx: number; tz: number }
+export let BRIDGES: Bridge[] = [];
+/** deck height over the lower road, the deck's half length along the upper road, and each ramp's length */
+export const DECK = 0.52;
+export const spanHalf = () => ROAD_HALF + 0.7;
+const RAMP = 3.2;
+/** 1 on the deck and its approaches, easing to 0 down each ramp */
+export const rampK = (ds: number) => smooth(spanHalf() + 0.5 + RAMP, spanHalf() + 0.5, Math.abs(ds));
+/** distance from a point to the road between arc positions s0 and s1, and the arc position there */
+function roadDistRange(x: number, z: number, s0: number, s1: number) {
+  let best = 1e9, bs = 0, acc = 0;
+  for (let i = 0; i < ROAD.length - 1; i++) {
+    const a = ROAD[i], b = ROAD[i + 1], L = ROAD_S[i + 1] - ROAD_S[i];
+    if (ROAD_S[i + 1] >= s0 && ROAD_S[i] <= s1) {
+      const ex = b.x - a.x, ez = b.y - a.y, t = clamp(((x - a.x) * ex + (z - a.y) * ez) / (L * L), 0, 1), d = Math.hypot(x - a.x - ex * t, z - a.y - ez * t);
+      if (d < best) { best = d; bs = acc + L * t; }
+    }
+    acc += L;
+  }
+  return { d: best, s: bs };
+}
+/** a walker's ground: on a bridge's deck while its walk (arc position s) is crossing it, else the terrain */
+export function groundOn(x: number, z: number, s: number, terrain: (x: number, z: number) => number): number {
+  for (const b of BRIDGES) if (Math.abs(s - b.s2) < spanHalf() + 0.25 && Math.hypot(x - b.x, z - b.z) < spanHalf() + ROAD_HALF) return Math.max(terrain(x, z), b.top);
+  return terrain(x, z);
 }
 
 /** a map's rolling ground, before the road, pads and base are cut into it */
@@ -129,6 +166,18 @@ function mapHeight(x: number, z: number): number {
   // pads and the turret's deck: level aprons at the hills' height there
   for (const p of PADS) { const r = Math.hypot(x - p.x, z - p.z); if (r < M.padR * 1.6) h = THREE.MathUtils.lerp(padHeight(p.x, p.z), h, smooth(M.padR * 1.05, M.padR * 1.5, r)); }
   const rb = Math.hypot(x - M.base.x, z - M.base.z); if (rb < M.baseR * 1.5) h = THREE.MathUtils.lerp(roadBed(M.base.x, M.base.z) + 0.02, h, smooth(M.baseR * 0.9, M.baseR * 1.4, rb));
+  // bridges: the later pass rides an embankment up to the deck; the earlier pass keeps its cutting underneath
+  for (const b of BRIDGES) {
+    if (Math.hypot(x - b.x, z - b.z) > spanHalf() + RAMP + 3) continue;
+    const up = roadDistRange(x, z, b.s2 - spanHalf() - RAMP - 1, b.s2 + spanHalf() + RAMP + 1), k = rampK(up.s - b.s2);
+    if (k <= 0) continue;
+    const target = THREE.MathUtils.lerp(roadBed(x, z), b.top - 0.08, k) + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 * (1 - k); // under the deck's ends
+    if (target <= h) continue;
+    // flat on top, then the embankment's sides fall away at about 1 in 1.4
+    const across = 1 - smooth(ROAD_HALF + 0.1, ROAD_HALF + 0.25 + (target - h) * 1.4, up.d);
+    const low = roadDistRange(x, z, b.s1 - spanHalf() - 2, b.s1 + spanHalf() + 2).d, cut = smooth(ROAD_HALF + 0.12, ROAD_HALF + 0.3, low);
+    h = THREE.MathUtils.lerp(h, target, across * cut);
+  }
   return h;
 }
 /** a pad's level: the ground around it (not the road bed, which would sink it into a pit) */

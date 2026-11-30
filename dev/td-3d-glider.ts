@@ -142,6 +142,16 @@ class Tube {
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.castShadow = this.mesh.receiveShadow = true;
   }
   private T = V(0, 0, 0); private N = V(0, 0, 0); private B = V(0, 0, 0); private co: number[] = []; private si: number[] = [];
+  /** the mirror image (x → -x) of `src` as set() would build it from mirrored points: a mirror reverses the turn of
+   *  each ring, so vertex i takes src's vertex m - i */
+  mirror(src: Tube) {
+    const a = this.pos.array as Float32Array, na = this.nrm.array as Float32Array, sa = src.pos.array as Float32Array, sn = src.nrm.array as Float32Array, { n, m } = this;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= m; i++) {
+      const d = (j * (m + 1) + i) * 3, s = (j * (m + 1) + m - i) * 3;
+      a[d] = -sa[s]; a[d + 1] = sa[s + 1]; a[d + 2] = sa[s + 2]; na[d] = -sn[s]; na[d + 1] = sn[s + 1]; na[d + 2] = sn[s + 2];
+    }
+    this.pos.needsUpdate = true; this.nrm.needsUpdate = true;
+  }
   set(pts: THREE.Vector3[], rx: (t: number) => number, ry: (t: number) => number, up: THREE.Vector3, capA = true, capB = true) {
     const a = this.pos.array as Float32Array, na = this.nrm.array as Float32Array, { n, m, T, N, B } = this; let k = 0;
     if (pts.length !== n + 1) { const src = pts; pts = []; for (let j = 0; j <= n; j++) pts.push(src[Math.round((j * (src.length - 1)) / n)]); }
@@ -531,7 +541,9 @@ export class Glider implements Alien {
     };
     return { E, W, F, to3, to3i, put3 };
   }
-  private poseWing(w: WingRig, P: WingPose) {
+  /** `twin`: the other wing of the pair, already posed this frame with the same pose: its bones and membrane are
+   *  copied across the body's mid-plane instead of worked out again (the shapes are exact mirror images) */
+  private poseWing(w: WingRig, P: WingPose, twin?: WingRig) {
     const def = w.def, k = def.scale, { E, W, F, to3, to3i, put3 } = this.wingPoints(w.side, def, P), S: P2 = [0, 0];
     const hum = (t: number) => bow(S, E, HUM_BOW, t), fore = (t: number) => bow(E, W, FORE_BOW, t);
     const fing = F.map((f, i) => (t: number) => bow(W, f, FBOW[i], t));
@@ -543,9 +555,12 @@ export class Glider implements Alien {
     const knuckle = (t: number, at: number, a: number) => a * Math.exp(-(((t - at) / 0.04) ** 2));
     // the bones are ribbed like a spine: a ridge every few millimetres, sharp on the side toward the tip
     const rib = (t: number, n: number) => { const f = (t * n) % 1; return 1 + 0.2 * f ** 3 * smooth(1, 0.85, f); };
+    if (twin) { w.hum.mirror(twin.hum); w.fore.mirror(twin.fore); w.fing.forEach((f, i) => f.mirror(twin.fing[i])); }
+    else {
     w.hum.set(pts(hum, 0.002, 0), (t) => (0.015 - t * 0.004 + 0.005 * Math.sin(Math.PI * Math.min(1, t * 1.6))) * k * rib(t, 7), (t) => (0.012 - t * 0.003) * k * rib(t, 7), up);
     w.fore.set(pts(fore, 0.004, 1), (t) => (0.0105 - t * 0.003 + knuckle(t, 0.05, 0.003)) * k * rib(t, 10), (t) => (0.0095 - t * 0.0025) * k * rib(t, 10), up);
     fing.forEach((c, i) => { const r = (t: number) => ((0.0062 - i * 0.0005) * (1 - t * 0.6) + knuckle(t, 0.38, 0.0016) + knuckle(t, 0.7, 0.001)) * k * rib(t, 16); w.fing[i].set(pts(c, 0.004, 2 + i), r, r, up); });
+    }
     w.elbow.position.copy(p3(E, 0.003)); w.wrist.position.copy(p3(W, 0.005));
     fing.forEach((c, i) => w.knuck[i].position.copy(p3(c(0.38), 0.005)));
     const d3 = (p: P2, d: P2) => { const e = 0.01, a = to3(p[0], p[1]), b = to3(p[0] + d[0] * e, p[1] + d[1] * e); return b.sub(a).normalize(); };
@@ -561,6 +576,7 @@ export class Glider implements Alien {
     // membrane: Coons patches between the curved bones; two panels fan between the fingers, the third runs from the
     // arm back between the last finger and the flank
     const attr = w.mem.geometry.attributes.position as THREE.BufferAttribute, arr = attr.array as Float32Array;
+    if (twin) { mirrorMembrane(twin.mem.geometry, w.mem.geometry); return; }
     let n = 0;
     const scallop = (A: P2, B: P2, toward: P2, depth: number, u: number): P2 => {
       const sc = Math.sin(Math.PI * u) ** 0.85 * depth, ex = A[0] + (B[0] - A[0]) * u, ez = A[1] + (B[1] - A[1]) * u;
@@ -721,14 +737,32 @@ export class Glider implements Alien {
       orient(L.thigh, hip, dTh, V(0, 0, 1)); orient(L.shin, knee, dSh, V(0, -1, 0));
       L.toes.forEach((toe, k) => { const d = k === 3 ? V(-s * 0.3, 0.2, -1) : V(s * 0.25 + (k - 1) * 0.35, -0.35, 1); orient(toe, ankle, d.normalize(), V(0, -1, 0.2)); });
     }
-    // ---- wings: attached at the shoulders, or flying free when torn
+    // ---- wings: attached at the shoulders, or flying free when torn. The two wings of a pair share a pose, so the
+    // second is the first mirrored
+    let prev: WingRig | undefined, prevP: WingPose | undefined;
     for (const w of this.wings) {
       if (w.torn) { w.root.position.copy(w.pos); w.root.quaternion.copy(w.q); this.poseWing(w, { eS: 0.1, eT: 0.2, fold: 0.3 + Math.sin(this.deadT * 11 + w.side) * 0.1 * (w.rest ? 0 : 1), sweep: 0.1, spread: 0.7, billow: 0.02 }); }
-      else { w.root.position.copy(this.pos); w.root.quaternion.copy(this.q); this.poseWing(w, wingPose(w.def.phase)); }
+      else {
+        w.root.position.copy(this.pos); w.root.quaternion.copy(this.q);
+        const P = wingPose(w.def.phase), twin = prev && prev.def === w.def && samePose(prevP!, P) ? prev : undefined;
+        this.poseWing(w, P, twin); prev = w; prevP = P;
+      }
     }
     this.glow.position.copy(this.pos); this.glow.intensity = (this.dead ? 0.3 * (1 - smooth(0, 2, this.deadT)) : 0.6) + this.flash * 0.6 + te * 0.6;
   }
   roots() { return [this.head, this.bodyTube.mesh, this.tailTube.mesh]; }
   triangles() { return triCount(this.all); }
   setVisible(v: boolean) { for (const o of this.all) o.visible = v; this.glow.visible = v; this.ichor.visible = v; }
+}
+
+/** the two wings of a pair pose alike when their poses match exactly */
+function samePose(a: WingPose, b: WingPose) { return a.eS === b.eS && a.eT === b.eT && a.fold === b.fold && a.sweep === b.sweep && a.spread === b.spread && a.billow === b.billow; }
+/** a membrane mirrored across x = 0, as vertexNormals would leave it: positions (-x, y, z); a face normal's x part
+ *  keeps its sign and y, z flip (cross products of mirrored edges), so normals are (nx, -ny, -nz), to the bit */
+function mirrorMembrane(src: THREE.BufferGeometry, dst: THREE.BufferGeometry) {
+  const sp = src.attributes.position.array as Float32Array, sn = src.attributes.normal.array as Float32Array;
+  if (!dst.attributes.normal) dst.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(sn.length), 3));
+  const dp = dst.attributes.position.array as Float32Array, dn = dst.attributes.normal.array as Float32Array;
+  for (let i = 0; i < sp.length; i += 3) { dp[i] = -sp[i]; dp[i + 1] = sp[i + 1]; dp[i + 2] = sp[i + 2]; dn[i] = sn[i]; dn[i + 1] = -sn[i + 1]; dn[i + 2] = -sn[i + 2]; }
+  dst.attributes.position.needsUpdate = true; dst.attributes.normal.needsUpdate = true;
 }

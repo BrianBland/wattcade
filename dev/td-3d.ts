@@ -634,9 +634,9 @@ function frame(now: number) {
   if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
   // bench: every 6th frame waits for the GPU (a 1-pixel read) so the whole frame's cost, CPU and GPU, can be timed
   // apart from the display's 60 Hz steps; the frame before it is flushed first so only this frame's work is counted
-  const probe = BENCH.running && BENCH.n % 6 === 5;
+  const probe = BENCH.running && BENCH.probing && BENCH.n % 6 === 5;
   // a second probe, 3 frames later, times the frame stage by stage instead (it isn't counted in 'script' or 'frame')
-  const staged = BENCH.running && BENCH.n % 6 === 2;
+  const staged = BENCH.running && BENCH.probing && BENCH.n % 6 === 2;
   if (probe || staged) syncGpu();
   const c0 = performance.now(); probing = staged; segT = c0; frameBody(now, dt); const ms = performance.now() - c0;
   if (staged) { seg('other'); probing = false; BENCH.segN++; } else perf.cpu += ms;
@@ -709,7 +709,7 @@ function frameBody(now: number, dt: number) {
 /** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
  *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
  *  towers, aliens) without dev tools */
-const BENCH = { seg: {} as Record<string, number>, segN: 0, cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: 0, probes: 0, n: 0, wall: 0, cpu: 0, worst: 0 };
+const BENCH = { probing: false, seg: {} as Record<string, number>, segN: 0, cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: 0, probes: 0, n: 0, wall: 0, cpu: 0, worst: 0 };
 const benchOut = document.createElement('pre');
 benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
 document.body.appendChild(benchOut);
@@ -760,9 +760,12 @@ async function runBench() {
     benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;
     await new Promise((r) => setTimeout(r, 700));
     BENCH.segN = BENCH.cpuN = 0; BENCH.seg = {}; BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = BENCH.render = BENCH.full = BENCH.probes = 0;
-    await new Promise((r) => setTimeout(r, 2500));
-    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.cpuN);
-    const full = BENCH.full / Math.max(1, BENCH.probes), rend = BENCH.render / Math.max(1, BENCH.cpuN);
+    // fps and script first, on frames left alone; then the probes (each waits for the GPU, which stalls the pipeline,
+    // so they'd drag the frame rate down if measured together)
+    BENCH.probing = false; await new Promise((r) => setTimeout(r, 1800));
+    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.cpuN), rend = BENCH.render / Math.max(1, BENCH.cpuN);
+    BENCH.probing = true; BENCH.n = 0; await new Promise((r) => setTimeout(r, 1500)); BENCH.probing = false;
+    const full = BENCH.full / Math.max(1, BENCH.probes);
     if (STAGED.has(name)) {
       const per = (k: string) => (BENCH.seg[k] ?? 0) / Math.max(1, BENCH.segN), order = ['animation', 'other', 'matrices', 'batch sync', 'draw setup', 'shadows', 'draw', 'glow', 'output'];
       const parts = order.filter((k) => per(k) >= 0.05).map((k) => `${k} ${per(k).toFixed(1)}`), total = order.reduce((a, k) => a + per(k), 0);

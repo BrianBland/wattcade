@@ -35,8 +35,8 @@ setMap(Q.get('map'));
 // the crowd's animation in a worker (?worker=0 poses it on the page): see startAnim
 const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Array<{ p: Float64Array; bones: Float32Array | null }>, back: [] as ArrayBuffer[], backBones: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
-const S = {
-  cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
+const S = { // (a campaign map opens zoomed out to all of it)
+  cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? (MAP ? 'game' : 'close'), light: Q.get('light') ?? 'dusk',
   px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
 };
 
@@ -67,6 +67,8 @@ scene.add(hemi, sun, sun.target);
  *  a much smaller map. Snapped to whole texels so it doesn't shimmer; refitted only when the view or the sun moves */
 const SHADOW_DENSITY = 2048 / 22, CASTER_H = 2.2;
 let shadowKey = '', shadowTick = 0;
+/** bench: a smaller cap on the shadow map (0: none) */
+let shadowCap = 0;
 const _sc = [new THREE.Vector3(), new THREE.Vector3()], _lm = new THREE.Matrix4(), _lp = new THREE.Vector3();
 function fitShadow() {
   const key = camera.matrixWorld.elements.join() + camera.projectionMatrix.elements.join() + sun.position.toArray().join();
@@ -86,7 +88,7 @@ function fitShadow() {
     }
   }
   // a whole map in view: a 2048 map spread over it (still more texels a unit than the screen has pixels)
-  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = MAP ? 2048 : 4096, size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
+  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = shadowCap || (MAP ? 2048 : 4096), size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
   const density = Math.min(SHADOW_DENSITY, size / ext), half = size / density / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / density;
   const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, cam = sun.shadow.camera;
   Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half }); cam.updateProjectionMatrix();
@@ -548,7 +550,7 @@ for (const [pass, name] of [[composer.passes[0], 'draw'], [bloom, 'glow']] as co
 }
 { // the shadow map, when it is redrawn, apart from the setup three does before it (culling, sorting, hooks)
   const sm = renderer.shadowMap, base = sm.render.bind(sm);
-  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); if (on) seg('draw setup'); base(lights, sc, cam); if (on) seg('shadows'); };
+  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); if (on) seg('draw setup'); base(lights, sc, cam); if (on) { seg('shadows'); if (BENCH.shadowWait && !probing) syncGpu(); } };
 }
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
@@ -582,6 +584,8 @@ const WEAPONS: Array<[string, (kill: boolean) => void, boolean]> = [
   ['Zap', zap, false], ['Gatling', shoot, false], ['Laser', laser, false], ['Railgun', rail, false],
   ['Flamethrower', burn, true], ['Fireball', (k) => lobAt('fire', k), true], ['Mortar', (k) => lobAt('mortar', k), true],
 ];
+/** campaign maps to look at: one plain, and ones with one and two bridges */
+const MAP_PICKS: Array<[string, string]> = [['', 'Diorama'], ['Outpost I', 'Outpost I'], ['Outpost III', 'Outpost III (bridge)'], ['Scrapyard V', 'Scrapyard V (2 bridges)'], ['Blight I', 'Blight I (2 bridges)']];
 let weapon = 'Zap', optsOpen = (() => { try { return localStorage.getItem('td3d.opts') === '1'; } catch { return false; } })();
 const btn = (name: string, fn: () => void, cls = '') => { const b = document.createElement('button'); b.textContent = name; b.onclick = fn; if (cls) b.className = cls; return b; };
 /** bottom bar: an always-visible action row (weapon strip, Hit, Kill, Rebuild, Options) and, above it, the option
@@ -594,6 +598,11 @@ function buildBar() {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
     for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'head' || k === 'damage') { outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage)); useTower('outpost'); } if (k === 'wave') setWave(v === '1'); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
     opts.appendChild(g);
+  { // the ground: the diorama or a campaign map (the page reloads with ?map=, which the animation worker needs too)
+    const mg = document.createElement('div'); mg.className = 'g'; mg.innerHTML = '<span>Map</span>';
+    for (const [k, name] of MAP_PICKS) mg.appendChild(btn(name, () => { const q = new URLSearchParams(location.search); if (k) q.set('map', k); else q.delete('map'); q.delete('zoom'); location.search = q.toString(); }, (MAP?.level.name ?? '') === k ? 'on' : ''));
+    opts.appendChild(mg);
+  }
   }
   const g = document.createElement('div'); g.className = 'g'; g.innerHTML = '<span>View</span>';
   g.appendChild(btn(S.spin ? 'Stop turning' : 'Turn table', () => { S.spin = !S.spin; spinA = 0; applyCamera(); buildBar(); }, S.spin ? 'on' : ''));
@@ -791,9 +800,9 @@ function frameBody(now: number, dt: number) {
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
   if (ANIM.linked && wave && S.wave === '1') animApply();
-  seg('other'); scene.updateMatrixWorld(); seg('matrices'); if (wave && S.wave === '1') wave.sync(BENCH.sync); seg('batch sync');
+  seg('other'); scene.updateMatrixWorld(); seg('matrices'); if (wave && S.wave === '1') { wave.batcher?.setCulling(S.zoom !== 'game'); wave.sync(BENCH.sync); } seg('batch sync');
   // the full wave redraws its shadow map every other frame: walkers move well under a shadow texel a frame, Gliders about one
-  fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = shadowDrawn = BENCH.shadows && (fixedT !== null || S.wave !== '1' || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
+  fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = shadowDrawn = BENCH.shadows && (fixedT !== null || S.wave !== '1' || BENCH.everyShadow || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
   seg('other');
@@ -809,7 +818,7 @@ function frameBody(now: number, dt: number) {
 /** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
  *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
  *  towers, aliens) without dev tools */
-const BENCH = { probing: false, seg: [{}, {}] as Array<Record<string, number>>, segN: [0, 0], cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: [0, 0], probes: [0, 0], n: 0, wall: 0, cpu: 0, worst: 0 };
+const BENCH = { shadowWait: false, everyShadow: false, probing: false, seg: [{}, {}] as Array<Record<string, number>>, segN: [0, 0], cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: [0, 0], probes: [0, 0], n: 0, wall: 0, cpu: 0, worst: 0 };
 const benchOut = document.createElement('pre');
 benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
 document.body.appendChild(benchOut);
@@ -825,10 +834,10 @@ async function runBench() {
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
-  const STAGED = new Set(['everything on', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
+  const STAGED = new Set(['everything on', 'shadow pass waited on', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
   const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
-  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.shadowWait = false; BENCH.everyShadow = false; if (shadowCap) { shadowCap = 0; shadowKey = ''; } BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
     // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
@@ -841,6 +850,10 @@ async function runBench() {
     ['glow, 1 blur level', () => { (bloom as unknown as { nMips: number }).nMips = 1; }], // passes vs pixels: 4 of its 5 blur levels (8 small passes) skipped
     ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
+    // is a shadow frame's extra cost the pass itself, or the pass and the view overlapping on the GPU?
+    ['shadow pass waited on', () => { BENCH.shadowWait = true; }],
+    ['shadows every frame', () => { BENCH.everyShadow = true; }],
+    ['shadow map 1024', () => { shadowCap = 1024; shadowKey = ''; }],
     ['no glow (bloom)', () => { S.bloom = 'off'; }],
     ['1x resolution', () => { dpr = 1; resize(); }],
     ['animation frozen', () => { BENCH.sim = false; }],
@@ -857,7 +870,7 @@ async function runBench() {
     ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
     ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];
-  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n${ANIM.msg || 'crowd posed on the page'}${ANIM.linked ? ` (${ANIM.ms.toFixed(1)} ms a pose there)` : ''}\n\n${'test'.padEnd(24)}  fps  frame shadow  script  render  calls  ktris`;
+  const head = `${gpu}\n${MAP ? `map ${MAP.level.name}` : 'diorama'}, ${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n${ANIM.msg || 'crowd posed on the page'}${ANIM.linked ? ` (${ANIM.ms.toFixed(1)} ms a pose there)` : ''}\n\n${'test'.padEnd(24)}  fps  frame shadow  script  render  calls  ktris`;
   for (const [name, set] of steps) {
     reset(); set();
     benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;

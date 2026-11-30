@@ -33,6 +33,14 @@ export class Batcher {
   handbacks = 0;
   stats = { meshes: 0, batched: 0, geometries: 0, batches: 0, skipped: {} as Record<string, number> };
   constructor(private scene: THREE.Scene) {}
+  private culls: THREE.BatchedMesh[] = []; private culling = true;
+  /** per-part culling off when the view holds the whole scene: nothing is outside it, and culling each part costs a
+   *  loop over the batch and a re-upload of its draw list for every pass (the shadows and the view), every frame */
+  setCulling(on: boolean) {
+    if (on === this.culling) return; this.culling = on;
+    if (!this.culls.length) this.culls = this.batches.filter((b) => b.perObjectFrustumCulled);
+    for (const b of this.culls) { b.perObjectFrustumCulled = on; (b as unknown as { _visibilityChanged: boolean })._visibilityChanged = true; }
+  }
 
   private textureKey(t: THREE.Texture): string {
     let k = this.texKey.get(t);

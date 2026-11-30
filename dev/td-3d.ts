@@ -85,8 +85,9 @@ function fitShadow() {
       }
     }
   }
-  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, size = Math.min(4096, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
-  const half = size / SHADOW_DENSITY / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / SHADOW_DENSITY;
+  // a whole map in view: a 2048 map spread over it (still more texels a unit than the screen has pixels)
+  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = MAP ? 2048 : 4096, size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
+  const density = Math.min(SHADOW_DENSITY, size / ext), half = size / density / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / density;
   const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, cam = sun.shadow.camera;
   Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half }); cam.updateProjectionMatrix();
   if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }

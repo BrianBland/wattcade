@@ -86,22 +86,42 @@ export class AlienSkin {
     this.skeleton.update = () => {}; // filled by sync(), before the renderer culls
     for (const gr of groups.values()) {
       const geo = mergeGeometries(gr.geos, false); if (!geo) { this.byGroup.push(null); continue; }
-      const sm = new THREE.SkinnedMesh(geo, gr.mat); sm.name = gr.shadow ? 'alien skin shadow' : 'alien skin';
+      const sm = new THREE.SkinnedMesh(geo, gr.vars.length > 1 ? this.variants(gr.vars) : gr.mat); sm.name = gr.shadow ? 'alien skin shadow' : 'alien skin';
       sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = !gr.shadow;
       sm.matrixAutoUpdate = false; scene.add(sm); this.byGroup.push(sm);
       if (gr.shadow) { sm.visible = false; sm.userData.on = true; SHADOW_ONLY.add(sm); } else this.meshes.push(sm);
     }
     for (const gr of groups.values()) gr.geos.forEach((x) => x.dispose());
   }
+  /** one material standing in for several that differ only in colour, emissive and its strength: each vertex picks
+   *  its own from uniform arrays refreshed every frame from the originals (which keep animating) */
+  private variants(vars: THREE.Material[]): THREE.Material {
+    const mat = vars[0].clone(), n = vars.length, diff = vars.map(() => new THREE.Color()), emis = vars.map(() => new THREE.Color());
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uDiff = { value: diff }; sh.uniforms.uEmis = { value: emis };
+      sh.vertexShader = `attribute float aVar;\nuniform vec3 uDiff[${n}];\nuniform vec3 uEmis[${n}];\nflat varying vec3 vDiff;\nflat varying vec3 vEmis;\n` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tint vVar = int( aVar + 0.5 ); vDiff = uDiff[ vVar ]; vEmis = uEmis[ vVar ];');
+      sh.fragmentShader = 'flat varying vec3 vDiff;\nflat varying vec3 vEmis;\n' + sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( vDiff, opacity );').replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vEmis;');
+    };
+    mat.customProgramCacheKey = () => 'skinvar' + n;
+    this.vary.push({ mat, vars, diff, emis });
+    return mat;
+  }
+  private vary: Array<{ mat: THREE.Material; vars: THREE.Material[]; diff: THREE.Color[]; emis: THREE.Color[] }> = [];
   private add(groups: Groups, m: THREE.Mesh, g: THREE.BufferGeometry, bi: number) {
     const mat = m.material as THREE.Material, bm = this.bones[bi].mesh;
     // its shadow goes into one depth-only skin per face side, for every material at once (a depth pass only needs the
     // shape), unless the material shapes the depth itself (cut-outs, displacement)
     const own = m.castShadow && !depthPlain(mat), into = (key: string, gmat: THREE.Material, cast: boolean, shadow: boolean) => {
-      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat: gmat, cast, geos: [], id: groups.size, shadow }));
+      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat: gmat, cast, geos: [], id: groups.size, shadow, vars: [] }));
+      if (!shadow) { // materials that differ only in colours share a skin: each part says which one it wears
+        let vi = gr.vars.indexOf(mat); if (vi < 0) { vi = gr.vars.length; gr.vars.push(mat); }
+        (g.attributes.aVar.array as Float32Array).fill(vi);
+      }
       gr.geos.push(g); if (!bm.includes(gr.id)) bm.push(gr.id); // a shared bone can sit in several skins
     };
-    into(mat.uuid + '|' + own, mat, own, false);
+    let look = lookKey(mat) + '|' + own;
+    const lg = groups.get(look); if (lg && lg.vars.length >= MAX_VARS && !lg.vars.includes(mat)) look = mat.uuid + '|' + own;
+    into(look, mat, own, false);
     if (m.castShadow && !own) { const side = mat.shadowSide ?? -1; into('shadow|' + mat.side + '|' + side, depthOnly(mat.side, mat.shadowSide), true, true); }
     m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
   }
@@ -125,13 +145,37 @@ export class AlienSkin {
       if (b.vis) out.copyWithin(prev, cur, cur + 16); else out.set(e, prev); // just shown: no easing in from nowhere
       out.set(e, cur); b.vis = true;
     }
+    // the variants' colours as three would upload them (emissive times its strength); each skin has its own material,
+    // so three re-uploads its uniforms at every draw
+    for (const v of this.vary) {
+      v.vars.forEach((m, i) => { const s = m as THREE.MeshStandardMaterial; v.diff[i].copy(s.color); if (s.emissive) v.emis[i].copy(s.emissive).multiplyScalar(s.emissiveIntensity); });
+    }
     this.byGroup.forEach((m, i) => { if (!m) return; if (m.userData.on !== undefined) m.userData.on = live[i]; else m.visible = live[i]; });
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }
   private posed: boolean[] = []; private lastFrame = -1;
 }
 const TMP = new THREE.Matrix4();
-type Groups = Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number; shadow: boolean }>;
+const MAX_VARS = 16;
+/** a material's settings apart from its colours (colour, emissive, emissive strength): materials that print the same
+ *  can share one skin with per-vertex colours. Textures by identity; anything unusual keeps the material apart */
+const LOOK_SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners', 'needsUpdate', 'color', 'emissive', 'emissiveIntensity']);
+function lookKey(m: THREE.Material): string {
+  const r = m as unknown as Record<string, unknown>, out: string[] = [m.type];
+  for (const k of Object.keys(r).sort()) {
+    if (LOOK_SKIP.has(k) || k.startsWith('_')) continue;
+    const v = r[k];
+    if (v === null || v === undefined || typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') out.push(k + '=' + v);
+    else if ((v as THREE.Color).isColor) out.push(k + '=' + (v as THREE.Color).getHexString());
+    else if ((v as THREE.Texture).isTexture) out.push(k + '=' + (v as THREE.Texture).uuid);
+    else if ((v as THREE.Vector2).isVector2) out.push(k + '=' + (v as THREE.Vector2).x + ',' + (v as THREE.Vector2).y);
+    else if ((v as THREE.Euler).isEuler) out.push(k + '=' + (v as THREE.Euler).toArray().join(','));
+    else if (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype) out.push(k + '=' + JSON.stringify(v)); // defines
+    else return m.uuid;
+  }
+  return out.join(';');
+}
+type Groups = Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number; shadow: boolean; vars: THREE.Material[] }>;
 
 
 const KEEP = ['position', 'normal', 'uv'] as const;
@@ -153,5 +197,6 @@ function prep(src: THREE.BufferGeometry, xf: THREE.Matrix4 | null, bone: number,
   const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) { si[i * 4] = bone; si[i * 4 + 1] = phase; sw[i * 4] = 1; }
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.setAttribute('aVar', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
   return g;
 }

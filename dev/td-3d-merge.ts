@@ -79,18 +79,37 @@ function prep(m: THREE.Mesh, toAnchor: THREE.Matrix4): THREE.BufferGeometry | nu
 export interface MergeStats { before: number; after: number; reasons: Record<string, number> }
 
 /** bake every static mesh under `root` into one mesh per (anchor, material, shadow flags); see the file comment */
-export function mergeStatic(root: THREE.Object3D, exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean): MergeStats {
-  return mergeStaticAll([root], exercise, skip);
+export function mergeStatic(root: THREE.Object3D, exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
+  return mergeStaticAll([root], exercise, skip, freeze);
+}
+/** stop recomputing what the exercise showed never moves: a still object keeps its local matrix (no recompose), and a
+ *  subtree with nothing moving in it is marked `userData.frozen` (an updateMatrixWorld override can skip it unless
+ *  an ancestor moved: three's own matrixWorldAutoUpdate would skip it even then). Only for models whose
+ *  every motion is in the exercise (towers; not aliens, whose gibs move parts the exercise never did) */
+function freezeStill(root: THREE.Object3D, moved: Set<THREE.Object3D>) {
+  root.updateMatrixWorld(true);
+  // an object that manages its own matrix may rely on its ancestors recomposing (which forces its world update), so
+  // its ancestors keep recomposing and its subtree is never marked frozen
+  const still = (o: THREE.Object3D): { all: boolean; manual: boolean } => {
+    let all = !moved.has(o), manual = !o.matrixAutoUpdate;
+    for (const c of o.children) { const r = still(c); if (!r.all) all = false; if (r.manual) manual = true; }
+    if (manual) all = false;
+    if (!moved.has(o) && !manual) { o.updateMatrix(); o.matrixAutoUpdate = false; }
+    if (all && o !== root) o.userData.frozen = true;
+    return { all, manual };
+  };
+  still(root);
 }
 /** the same for a model made of several top-level objects that move together (an alien's segments, legs and parts):
  *  one exercise for all of them, each merged under its own root */
-export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean): MergeStats {
+export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
   const { moved, live } = watch(roots, exercise), prints = new Map<THREE.Material, string>();
   const total: MergeStats = { before: 0, after: 0, reasons: {} };
   for (const root of roots) {
     const r = mergeUnder(root, moved, live, prints, skip);
     total.before += r.before; total.after += r.after; for (const k in r.reasons) total.reasons[k] = (total.reasons[k] ?? 0) + r.reasons[k];
   }
+  if (freeze) for (const root of roots) freezeStill(root, moved);
   return total;
 }
 function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<THREE.Material>, prints: Map<THREE.Material, string>, skip?: (o: THREE.Object3D) => boolean): MergeStats {

@@ -71,14 +71,14 @@ export class Wave {
       // only the hero Prism gets live reflections; the wave's lenses reflect the sky light
       if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
       if (this.batcher) t.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && !this.keys.has(m)) this.keys.set(m, this.batcher!.matKey(m)); });
-      t.setLevel(level); mergeStatic(t.root, sweep(t, at, camera, level)); t.setLevel(level);
+      t.setLevel(level); mergeStatic(t.root, sweep(t, at, camera, level), undefined, true); t.setLevel(level);
       this.towers.push({ kind, t });
     }
     {
       const p = env.path(L - 0.5), x = p.x + p.tz * 1.9, z = p.z - p.tx * 1.9, o = new Outpost(scene, V(x, env.ground(x, z) + 0.02, z));
       if (this.batcher) o.root.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && !this.keys.has(m)) this.keys.set(m, this.batcher!.matKey(m)); });
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(o.root.position));
-      mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as const) { o.setHead(h); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } o.setHead('gatling'); });
+      mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as const) { o.setHead(h); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } o.setHead('gatling'); }, undefined, true);
       this.outpost = o;
     }
     // aliens spaced along the road
@@ -173,7 +173,13 @@ const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Colo
 /** a glow pool's strength per unit of the light's intensity (matched by eye to the point lights it stands in for) */
 const POOL_K = 0.6;
 const base = THREE.Object3D.prototype.updateMatrixWorld;
-function skipHidden(this: THREE.Object3D, force?: boolean) { if (this.visible && !this.userData.still) base.call(this, force); }
+/** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's
+ *  still subtrees (td-3d-merge.ts freezeStill) unless an ancestor moved this frame */
+function skipHidden(this: THREE.Object3D, force?: boolean) {
+  if (!this.visible || this.userData.still) return;
+  if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
+  base.call(this, force);
+}
 
 /** a short version of the page's exercise sweep: turning and firing, so moving parts stay separate. A wave tower
  *  never changes level, so only its own level is exercised (the others' parts stay hidden for good) */

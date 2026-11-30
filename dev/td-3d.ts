@@ -603,7 +603,8 @@ const perf = { n: 0, wall: 0, cpu: 0, worst: 0 };
 const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
 function frame(now: number) {
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
-  const gap = now - last, dt = Math.max(0, Math.min(0.05, gap / 1000)); last = now;
+  // stills step nothing in the loop: the wall-clock gap between their two frames would make the picture vary run to run
+  const gap = now - last, dt = fixedT !== null ? 0 : Math.max(0, Math.min(0.05, gap / 1000)); last = now;
   if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
   // bench: every 6th frame waits for the GPU (a 1-pixel read) so the whole frame's cost, CPU and GPU, can be timed
   // apart from the display's 60 Hz steps; the frame before it is flushed first so only this frame's work is counted

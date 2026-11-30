@@ -486,6 +486,15 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25)
   const ss = bloom.setSize.bind(bloom); bloom.setSize = (w: number, h: number) => ss(w / 2, h / 2);
 }
 composer.addPass(bloom); composer.addPass(new OutputPass());
+// bench stages: the main view's draws, the glow and the output pass are timed apart (see seg)
+for (const [pass, name] of [[composer.passes[0], 'draw'], [bloom, 'glow']] as const) {
+  const base = pass.render.bind(pass);
+  pass.render = (...a: Parameters<typeof base>) => { base(...a); seg(name); };
+}
+{ // the shadow map, when it is redrawn, apart from the setup three does before it (culling, sorting, hooks)
+  const sm = renderer.shadowMap, base = sm.render.bind(sm);
+  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); if (on) seg('draw setup'); base(lights, sc, cam); if (on) seg('shadows'); };
+}
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
 {
@@ -610,14 +619,21 @@ function frame(now: number) {
   // bench: every 6th frame waits for the GPU (a 1-pixel read) so the whole frame's cost, CPU and GPU, can be timed
   // apart from the display's 60 Hz steps; the frame before it is flushed first so only this frame's work is counted
   const probe = BENCH.running && BENCH.n % 6 === 5;
-  if (probe) syncGpu();
-  const c0 = performance.now(); frameBody(now, dt); const ms = performance.now() - c0; perf.cpu += ms;
+  // a second probe, 3 frames later, times the frame stage by stage instead (it isn't counted in 'script' or 'frame')
+  const staged = BENCH.running && BENCH.n % 6 === 2;
+  if (probe || staged) syncGpu();
+  const c0 = performance.now(); probing = staged; segT = c0; frameBody(now, dt); const ms = performance.now() - c0;
+  if (staged) { seg('other'); probing = false; BENCH.segN++; } else perf.cpu += ms;
   if (probe) { syncGpu(); BENCH.full += performance.now() - c0; BENCH.probes++; }
-  if (BENCH.running && gap > 0 && gap < 5000) { BENCH.n++; BENCH.wall += gap; BENCH.cpu += ms; BENCH.worst = Math.max(BENCH.worst, gap); }
+  if (BENCH.running && gap > 0 && gap < 5000) { BENCH.n++; BENCH.wall += gap; if (!staged) { BENCH.cpu += ms; BENCH.cpuN++; } BENCH.worst = Math.max(BENCH.worst, gap); }
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
 const PX = new Uint8Array(4);
+/** bench probe frames also wait for the GPU between the frame's stages, so each stage's whole cost (its JS plus the
+ *  GPU work it queued) is timed on its own; the stages add up to more than a normal frame, which overlaps them */
+let probing = false, segT = 0;
+function seg(name: string) { if (!probing) return; syncGpu(); const n = performance.now(); BENCH.seg[name] = (BENCH.seg[name] ?? 0) + n - segT; segT = n; }
 function syncGpu() { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX); }
 const t0Wave = (now: number) => fixedT ?? now / 1000;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
@@ -625,6 +641,7 @@ function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
   if (wave && S.wave === '1' && BENCH.sim) wave.update(t0Wave(now), dt, camera, arcR);
+  seg('animation');
   const hero = S.wave !== '1'; // the full wave hides the hero alien: don't animate it either
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { if (hero) alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
   if (hero) alien.update(t, S.anim);
@@ -653,15 +670,17 @@ function frameBody(now: number, dt: number) {
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
-  scene.updateMatrixWorld(); if (wave && S.wave === '1') wave.sync(BENCH.sync);
+  seg('other'); scene.updateMatrixWorld(); seg('matrices'); if (wave && S.wave === '1') wave.sync(BENCH.sync); seg('batch sync');
   // the full wave redraws its shadow map every other frame: walkers move well under a shadow texel a frame, Gliders about one
   fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = BENCH.shadows && (fixedT !== null || S.wave !== '1' || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
+  seg('other');
   renderer.info.reset(); bloom.enabled = S.bloom === 'on';
   const r0 = performance.now();
   if (BENCH.empty) renderer.clear(); else if (!BENCH.post) renderer.render(scene, camera); else composer.render();
-  BENCH.render += performance.now() - r0;
+  if (!probing) BENCH.render += performance.now() - r0;
+  seg(BENCH.post && !BENCH.empty ? 'output' : 'draw');
   adapt(dt);
   frames++; fpsT += dt;
   if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls${MULTI ? '' : ' (no multi-draw: batches split!)'} · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens (${wave.merged.before} → ${wave.merged.after} meshes), ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
@@ -669,7 +688,7 @@ function frameBody(now: number, dt: number) {
 /** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
  *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
  *  towers, aliens) without dev tools */
-const BENCH = { running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: 0, probes: 0, n: 0, wall: 0, cpu: 0, worst: 0 };
+const BENCH = { seg: {} as Record<string, number>, segN: 0, cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: 0, probes: 0, n: 0, wall: 0, cpu: 0, worst: 0 };
 const benchOut = document.createElement('pre');
 benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
 document.body.appendChild(benchOut);
@@ -682,7 +701,8 @@ async function runBench() {
   BENCH.running = true; benchBtn.disabled = true; benchOut.style.display = 'block';
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
-  const bloom0 = S.bloom, lines: string[] = [];
+  const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
+  const STAGED = new Set(['everything on', 'no post-processing', 'post, no MSAA, no glow', 'everything on (again)']);
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
   const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
   const reset = () => { msaa(4); if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
@@ -717,14 +737,19 @@ async function runBench() {
     reset(); set();
     benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;
     await new Promise((r) => setTimeout(r, 700));
-    BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = BENCH.render = BENCH.full = BENCH.probes = 0;
+    BENCH.segN = BENCH.cpuN = 0; BENCH.seg = {}; BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = BENCH.render = BENCH.full = BENCH.probes = 0;
     await new Promise((r) => setTimeout(r, 2500));
-    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.n);
-    const full = BENCH.full / Math.max(1, BENCH.probes), rend = BENCH.render / Math.max(1, BENCH.n);
+    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.cpuN);
+    const full = BENCH.full / Math.max(1, BENCH.probes), rend = BENCH.render / Math.max(1, BENCH.cpuN);
+    if (STAGED.has(name)) {
+      const per = (k: string) => (BENCH.seg[k] ?? 0) / Math.max(1, BENCH.segN), order = ['animation', 'other', 'matrices', 'batch sync', 'draw setup', 'shadows', 'draw', 'glow', 'output'];
+      const parts = order.filter((k) => per(k) >= 0.05).map((k) => `${k} ${per(k).toFixed(1)}`), total = order.reduce((a, k) => a + per(k), 0);
+      stages.push(`${name} (${total.toFixed(1)} staged):`, '  ' + parts.slice(0, 5).join(' · '), '  ' + parts.slice(5).join(' · '));
+    }
     lines.push(`${name.padEnd(24)} ${fps.toFixed(1).padStart(5)} ${full.toFixed(1).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${rend.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
   }
   reset(); BENCH.running = false; benchBtn.disabled = false;
-  benchOut.textContent = `${head}\n${lines.join('\n')}\n\n(frame = ms for a whole frame, CPU and GPU, timed with a GPU sync;\n script = ms of JS per frame, render = the part of it spent submitting draws; tap to close)`;
+  benchOut.textContent = `${head}\n${lines.join('\n')}\n\nstages, ms with the GPU waited on after each:\n${stages.join('\n')}\n\n(frame = ms for a whole frame, CPU and GPU, timed with a GPU sync;\n script = ms of JS per frame, render = the part of it spent submitting draws; tap to close)`;
   console.log(benchOut.textContent);
 }
 benchBtn.onclick = () => { void runBench(); };

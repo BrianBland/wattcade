@@ -688,6 +688,13 @@ async function runBench() {
   const reset = () => { msaa(4); if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
+    // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
+    // while the device is cool and before other rows swap programs
+    ['no post-processing', () => { BENCH.post = false; }], // straight to the canvas: no MSAA target, bloom or output pass
+    ['post, no MSAA', () => { msaa(0); }],
+    ['post, no MSAA, no glow', () => { msaa(0); S.bloom = 'off'; }],
+    ['post, MSAA 2x', () => { msaa(2); }],
+    ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
     ['no glow (bloom)', () => { S.bloom = 'off'; }],
     ['1x resolution', () => { dpr = 1; resize(); }],
@@ -698,12 +705,10 @@ async function runBench() {
     ['aliens hidden', () => hide('aliens', false)],
     ['aliens hidden + frozen', () => { hide('aliens', false); BENCH.sim = false; }],
     ['ground only', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; }],
-    ['no post-processing', () => { BENCH.post = false; }], // straight to the canvas: no MSAA target, bloom or output pass
     ['ground only, no post', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; BENCH.post = false; }],
     // the ground on its own, with one GPU cost taken away at a time
     ['ground, no pebbles', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; if (PEBBLES) PEBBLES.visible = false; }],
     ['ground, no bump map', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; groundMat.bumpMap = null; groundMat.needsUpdate = true; }],
-    ['no MSAA', () => { msaa(0); }],
     ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
     ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];

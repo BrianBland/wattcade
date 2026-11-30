@@ -29,7 +29,7 @@ import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TO
 const Q = new URLSearchParams(location.search);
 // the crowd's animation in a worker (?worker=0 poses it on the page): see startAnim
 const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
-const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Float64Array[], back: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
+const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Array<{ p: Float64Array; bones: Float32Array | null }>, back: [] as ArrayBuffer[], backBones: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
   px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
@@ -594,16 +594,16 @@ const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
 function startAnim(opts: { detail: number; skin: boolean }) {
   const w = new Worker(new URL('./td-3d-anim.worker.ts', import.meta.url), { type: 'module' }); ANIM.worker = w;
   w.onmessage = (e: MessageEvent) => {
-    const m = e.data as { type: 'ready'; sig: string; buildMs: number } | { type: 'pose'; buf: ArrayBuffer; ms: number };
+    const m = e.data as { type: 'ready'; sig: string; buildMs: number } | { type: 'pose'; buf: ArrayBuffer; bones: ArrayBuffer | null; ms: number };
     if (m.type === 'ready') {
       if (!wave) return;
-      const layout = new AnimLayout(wave.aliens, wave.tops);
+      const layout = new AnimLayout(wave.aliens, wave.tops, wave.skin);
       if (layout.signature() !== m.sig) { ANIM.msg = 'worker crowd differs: posing here'; console.warn(ANIM.msg); w.terminate(); ANIM.worker = null; return; }
       ANIM.layout = layout; ANIM.linked = true; wave.posedElsewhere = true; ANIM.msg = `crowd posed in a worker (built in ${Math.round(m.buildMs)} ms)`; console.info(ANIM.msg);
       for (const objs of wave.tops) for (const o of objs) o.userData.still = true; // the page never updates their matrices
       return;
     }
-    ANIM.queue.push(new Float64Array(m.buf)); ANIM.ms = m.ms; if (ANIM.state === 'waiting') ANIM.state = 'ready';
+    ANIM.queue.push({ p: new Float64Array(m.buf), bones: m.bones ? new Float32Array(m.bones) : null }); ANIM.ms = m.ms; if (ANIM.state === 'waiting') ANIM.state = 'ready';
   };
   w.postMessage({ type: 'init', grid: { ...GRID!, y: GRID!.y.slice() }, detail: opts.detail, skin: opts.skin });
 }
@@ -615,11 +615,14 @@ function animUse(on: boolean) {
 }
 function animTick(t: number, dt: number) {
   if (ANIM.skipTick) { ANIM.skipTick = false; return; }
-  ANIM.worker!.postMessage({ type: 'tick', t, dt, back: ANIM.back }, ANIM.back); ANIM.back = [];
+  ANIM.worker!.postMessage({ type: 'tick', t, dt, back: ANIM.back, backBones: ANIM.backBones }, [...ANIM.back, ...ANIM.backBones]); ANIM.back = []; ANIM.backBones = [];
 }
 /** every packet that has arrived, in order (a reshaped wing in a skipped packet would be lost otherwise) */
 function animApply() {
-  for (const p of ANIM.queue) { wave!.frame = ANIM.layout!.apply(p); ANIM.back.push(p.buffer as ArrayBuffer); }
+  for (const { p, bones } of ANIM.queue) {
+    wave!.frame = ANIM.layout!.apply(p); ANIM.back.push(p.buffer as ArrayBuffer);
+    if (bones) { const old = ANIM.layout!.applyBones(bones); if (old && old.buffer.byteLength === bones.buffer.byteLength) ANIM.backBones.push(old.buffer as ArrayBuffer); }
+  }
   ANIM.queue.length = 0;
 }
 /** stills: each frame waits for its own pose from the worker, so a shot is the same picture every time */
@@ -725,6 +728,8 @@ async function runBench() {
   if (BENCH.running) return;
   if (S.wave !== '1') { S.wave = '1'; setWave(true); buildBar(); await new Promise((r) => setTimeout(r, 1500)); }
   BENCH.running = true; benchBtn.disabled = true; benchOut.style.display = 'block';
+  // the worker builds its copy of the crowd after the page's: wait for it (up to 20 s) so the run measures it
+  for (let i = 0; i < 200 && ANIM.worker && !ANIM.linked; i++) { benchOut.textContent = 'waiting for the animation worker…'; await new Promise((r) => setTimeout(r, 100)); }
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
@@ -790,5 +795,5 @@ renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
+(window as unknown as Record<string, unknown>).__td3d = { ANIM, get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
 for (const a of Object.values(ALIENS)) a.setVisible(S.wave !== '1' && a === alien); // the full wave hides the hero alien

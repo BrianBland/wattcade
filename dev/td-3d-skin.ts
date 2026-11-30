@@ -154,6 +154,21 @@ export class AlienSkin {
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }
   private posed: boolean[] = []; private lastFrame = -1;
+  /** the bone matrices sync() filled (the animation worker sends them to the page) */
+  boneArray(): Float32Array | null { return this.skeleton?.boneMatrices ?? null; }
+  /** the page's side of the worker: draw with bone matrices another copy of this skin filled (sync() there), instead
+   *  of sync() here. The array is used as it is (the bone texture's data); the one it replaces is returned. A hidden
+   *  part's bone holds the zero matrix, so which skinned meshes have anything to draw follows from the matrices */
+  swapIn(arr: Float32Array): Float32Array | null {
+    const sk = this.skeleton; if (!sk || !this.shown || arr.length !== sk.boneMatrices!.length) return null;
+    const old = sk.boneMatrices!; sk.boneMatrices = arr; if (sk.boneTexture) sk.boneTexture.image.data = arr;
+    const out = arr, live = this.live; live.length = this.byGroup.length; live.fill(false);
+    for (let i = 0; i < this.bones.length; i++) { const c = 32 + i * 32; if (out[c] !== 0 || out[c + 1] !== 0 || out[c + 2] !== 0) for (const k of this.bones[i].mesh) live[k] = true; }
+    for (const v of this.vary) v.vars.forEach((m, i) => { const s = m as THREE.MeshStandardMaterial; v.diff[i].copy(s.color); if (s.emissive) v.emis[i].copy(s.emissive).multiplyScalar(s.emissiveIntensity); });
+    this.byGroup.forEach((m, i) => { if (!m) return; if (m.userData.on !== undefined) m.userData.on = live[i]; else m.visible = live[i]; });
+    if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
+    return old;
+  }
 }
 const TMP = new THREE.Matrix4();
 const MAX_VARS = 16;

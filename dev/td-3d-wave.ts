@@ -153,8 +153,10 @@ export class Wave {
     pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
     if (upload) this.batcher?.sync();
     if (this.batcher && this.batcher.handbacks !== this.handbacks) { this.handbacks = this.batcher.handbacks; this.inert.length = 0; for (const o of this.roots) if (collectInert(o, this.inert)) this.inert.push(o); }
-    for (const sk of this.skins) sk.sync(this.frame);
+    if (!this.posedElsewhere) for (const sk of this.skins) sk.sync(this.frame); // (posed elsewhere: the worker's skin filled the bones)
   }
+  /** the crowd's skin (the animation worker fills its bones on its own copy) */
+  get skin(): AlienSkin | null { return this.skins[0] ?? null; }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number, part: 'all' | 'aliens' = 'all') {
     if (!this.posedElsewhere) this.updateAliens(t, dt);
     if (part === 'aliens') return;

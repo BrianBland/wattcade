@@ -481,6 +481,8 @@ function applyLight() {
 }
 
 // ---------- camera ----------
+/** degrees the map view is turned to fill the screen (see applyCamera) */
+let mapYaw = 0;
 function applyCamera(spinA = 0) {
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, aspect = w / h;
   const close = S.zoom === 'close';
@@ -490,16 +492,19 @@ function applyCamera(spinA = 0) {
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   if (MAP && S.zoom === 'game') { // the whole slab (as the game shows a map), fitted to the screen
     const e0 = THREE.MathUtils.degToRad(S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55);
-    viewH = Math.max(GD * Math.sin(e0) + 0.8 * Math.cos(e0), GW / aspect) * 1.02;
-  }
+    // turned a quarter when the map's long side fits the screen's long side better (a wide map on a phone held upright)
+    const fit = (across: number, deep: number) => Math.max(deep * Math.sin(e0) + 0.8 * Math.cos(e0), across / aspect) * 1.02;
+    const flat = fit(GW, GD), turned = fit(GD, GW);
+    mapYaw = turned < flat * 0.98 ? 90 : 0; viewH = Math.min(flat, turned);
+  } else mapYaw = 0;
   const tgt = MAP && S.zoom === 'game' ? V(GX, 0, GZ) : towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   if (Q.has('at')) { const [ax, az] = Q.get('at')!.split(',').map(Number); tgt.set(ax, groundHeight(ax, az), az); } // dev: look at a spot (x,z)
   if (Q.has('vz')) { viewH *= Number(Q.get('vz')); tgt.y += Number(Q.get('vy') ?? 0); } // dev: zoom in on a detail (e.g. a head)
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
-  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA + Number(Q.get('cyaw') ?? 0); // side: a low dev view for checking silhouettes
+  const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + mapYaw + spinA + Number(Q.get('cyaw') ?? 0); // side: a low dev view for checking silhouettes
   const e = THREE.MathUtils.degToRad(elev), y = THREE.MathUtils.degToRad(yaw);
   camera.position.copy(tgt).add(V(Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e)).multiplyScalar(60));
-  camera.up.set(0, 1, 0); if (S.cam === 'top') camera.up.set(0, 0, -1);
+  camera.up.set(0, 1, 0); if (S.cam === 'top') camera.up.set(-Math.sin(y), 0, -Math.cos(y));
   camera.lookAt(tgt); camera.updateProjectionMatrix();
 }
 /** render scale: the device's pixel ratio (capped at 2), lowered in steps only while frames run long (see adapt) */
@@ -551,8 +556,9 @@ for (const [pass, name] of [[composer.passes[0], 'draw'], [bloom, 'glow']] as co
 { // the shadow map, when it is redrawn, apart from the setup three does before it (culling, sorting, hooks)
   const sm = renderer.shadowMap, base = sm.render.bind(sm);
   sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); if (on) seg('draw setup'); base(lights, sc, cam); if (on) { seg('shadows'); if (BENCH.shadowWait && !probing) syncGpu(); else if (BENCH.shadowFlush) renderer.getContext().flush(); } };
-  // (the flush hands the shadow pass to the GPU now, to draw while the page is still sending the view's draws,
-  // instead of with the rest of the frame at the end)
+  // the frame waits for the GPU to finish the shadow map before it sends the view: on an iPhone (2026-11-30 bench) a
+  // shadow frame took 16 ms without the wait and 8.6 ms with it (the view's draws, queued behind the depth pass,
+  // seem to stall on it); a flush alone didn't help. Both stay as bench rows
 }
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
@@ -820,7 +826,7 @@ function frameBody(now: number, dt: number) {
 /** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
  *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
  *  towers, aliens) without dev tools */
-const BENCH = { shadowFlush: true, shadowWait: false, everyShadow: false, probing: false, seg: [{}, {}] as Array<Record<string, number>>, segN: [0, 0], cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: [0, 0], probes: [0, 0], n: 0, wall: 0, cpu: 0, worst: 0 };
+const BENCH = { shadowFlush: true, shadowWait: true, everyShadow: false, probing: false, seg: [{}, {}] as Array<Record<string, number>>, segN: [0, 0], cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: [0, 0], probes: [0, 0], n: 0, wall: 0, cpu: 0, worst: 0 };
 const benchOut = document.createElement('pre');
 benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
 document.body.appendChild(benchOut);
@@ -837,10 +843,10 @@ async function runBench() {
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
-  const STAGED = new Set(['everything on', 'shadow pass waited on', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
+  const STAGED = new Set(['everything on', 'no wait after shadows', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
   const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
-  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.shadowWait = false; BENCH.shadowFlush = true; BENCH.everyShadow = false; if (shadowCap) { shadowCap = 0; shadowKey = ''; } BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.shadowWait = true; BENCH.shadowFlush = true; BENCH.everyShadow = false; if (shadowCap) { shadowCap = 0; shadowKey = ''; } BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
     // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
@@ -854,8 +860,8 @@ async function runBench() {
     ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
     // is a shadow frame's extra cost the pass itself, or the pass and the view overlapping on the GPU?
-    ['shadow pass waited on', () => { BENCH.shadowWait = true; }],
-    ['no flush after shadows', () => { BENCH.shadowFlush = false; }],
+    ['no wait after shadows', () => { BENCH.shadowWait = false; }],
+    ['no wait or flush', () => { BENCH.shadowWait = false; BENCH.shadowFlush = false; }],
     ['shadows every frame', () => { BENCH.everyShadow = true; }],
     ['shadow map 1024', () => { shadowCap = 1024; shadowKey = ''; }],
     ['no glow (bloom)', () => { S.bloom = 'off'; }],

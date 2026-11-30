@@ -39,14 +39,21 @@ export class Wave {
   private lights: THREE.Object3D[] = [];
   private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = []; private poolMesh!: THREE.InstancedMesh;
   /** each crowd alien drawn as one skinned mesh per material (see td-3d-skin.ts); ?skin=0 batches them instead */
-  private skins: AlienSkin[] = []; private half: number[] = []; private frame = 0; private tops: THREE.Object3D[][] = []; private skinned = true;
+  private skins: AlienSkin[] = []; private half: number[] = []; frame = 0; readonly tops: THREE.Object3D[][] = []; private skinned = true;
+  /** posed elsewhere (the animation worker, td-3d-anim.ts): update() leaves the aliens alone and their world matrices
+   *  arrive ready-made */
+  posedElsewhere = false;
   readonly merged = { before: 0, after: 0, reasons: {} as Record<string, number> };
   /** `detail`: share of the usual segment counts (game zoom needs far fewer); `batch`: draw through the Batcher */
-  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean; skin?: boolean } = {}) {
+  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean; skin?: boolean; aliensOnly?: boolean } = {}) {
     this.skinned = opts.skin !== false;
     const t0 = performance.now(), before = new Set(scene.children);
     if (opts.batch !== false) this.batcher = new Batcher(scene);
-    withDetail(opts.detail ?? 1, () => this.populate(scene, camera));
+    withDetail(opts.detail ?? 1, () => this.populate(scene, camera, !!opts.aliensOnly));
+    if (opts.aliensOnly) { // the worker's copy: posing only, nothing drawn
+      for (const objs of this.tops) for (const o of objs) o.traverse((c) => { c.updateMatrixWorld = skipHidden; });
+      this.buildMs = performance.now() - t0; return;
+    }
     const mine = scene.children.filter((o) => !before.has(o));
     // a forward renderer pays for every point light on every lit pixel: ~90 tower and alien glow lights would sink a
     // phone, so the crowd goes without (the bloom still carries their glow); the hero tower and alien keep theirs
@@ -69,8 +76,9 @@ export class Wave {
     for (const o of mine) o.traverse((c) => { c.updateMatrixWorld = skipHidden; });
     this.buildMs = performance.now() - t0;
   }
-  private populate(scene: THREE.Scene, camera: THREE.Camera) {
+  private populate(scene: THREE.Scene, camera: THREE.Camera, aliensOnly: boolean) {
     const env = this.env, L = env.length;
+    if (!aliensOnly) {
     // pads on alternating sides of the road, evenly along it
     for (let i = 0; i < WAVE_TOWERS; i++) {
       const p = env.path(0.9 + (i * (L - 1.8)) / (WAVE_TOWERS - 1)), side = i % 2 ? 1 : -1;
@@ -89,6 +97,7 @@ export class Wave {
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(o.root.position));
       mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as const) { o.setHead(h); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } o.setHead('gatling'); }, undefined, true);
       this.outpost = o;
+    }
     }
     // aliens spaced along the road
     const crowd: THREE.Object3D[] = [];
@@ -136,7 +145,8 @@ export class Wave {
     const pm = this.poolMesh; let n = 0;
     if (pm.visible) for (const { light, body } of this.pools) {
       if (!body.visible || light.intensity <= 0) continue;
-      light.getWorldPosition(_pp); const gy = this.env.ground(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1, (light.distance || 1.4) * 0.42 + h * 0.3);
+      if (this.posedElsewhere) _pp.setFromMatrixPosition(light.matrixWorld); else light.getWorldPosition(_pp); // (posed elsewhere: the worker sent the light's world matrix)
+      const gy = this.env.ground(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1, (light.distance || 1.4) * 0.42 + h * 0.3);
       _pm.makeScale(r * 2, 1, r * 2).setPosition(_pp.x, gy + 0.012, _pp.z); pm.setMatrixAt(n, _pm);
       pm.setColorAt(n, _pc.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * POOL_K / (1 + h * h * 4)))); n++;
     }
@@ -145,7 +155,13 @@ export class Wave {
     if (this.batcher && this.batcher.handbacks !== this.handbacks) { this.handbacks = this.batcher.handbacks; this.inert.length = 0; for (const o of this.roots) if (collectInert(o, this.inert)) this.inert.push(o); }
     for (const sk of this.skins) sk.sync(this.frame);
   }
-  update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
+  update(t: number, dt: number, camera: THREE.Camera, R: () => number, part: 'all' | 'aliens' = 'all') {
+    if (!this.posedElsewhere) this.updateAliens(t, dt);
+    if (part === 'aliens') return;
+    this.updateTowers(t, dt, camera, R);
+  }
+  /** pose the crowd (half of the walkers each frame) */
+  updateAliens(t: number, dt: number) {
     this.frame++;
     if (this.frame === 1) for (const a of this.aliens) if (a instanceof Glider) a.crowdPhase = 0; // and reshapes every Glider
     for (let i = 0; i < this.aliens.length; i++) {
@@ -156,6 +172,8 @@ export class Wave {
       if (still) continue;
       a.step(h ? dt * 2 : dt); a.update(t, 'walk');
     }
+  }
+  private updateTowers(t: number, dt: number, camera: THREE.Camera, R: () => number) {
     for (const entry of this.towers) {
       const tw = entry.t, at = tw.root.position, target = this.nearest(at);
       if (tw instanceof TeslaTower) { // re-struck ~14 times a second, as the hero's are; staggered so they don't all land on one frame

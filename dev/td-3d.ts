@@ -22,9 +22,14 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from './td-3d-merge';
 import { Wave } from './td-3d-wave';
+import { AnimLayout } from './td-3d-anim';
+import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, type Grid } from './td-3d-env';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
+// the crowd's animation in a worker (?worker=0 poses it on the page): see startAnim
+const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
+const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Float64Array[], back: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
 const S = {
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? 'close', light: Q.get('light') ?? 'dusk',
   px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
@@ -83,47 +88,12 @@ function fitShadow() {
 }
 
 // ---------- road ----------
-const ROAD: THREE.Vector2[] = (() => {
-  const c = new THREE.SplineCurve([-9, -5, -2.6, 0, 2.6, 5.2, 9].map((x, i) => new THREE.Vector2(x, [2.9, 2.8, 1.5, 0.35, -0.55, -1.1, -1.2][i])));
-  return c.getSpacedPoints(160);
-})();
-const ROAD_HALF = 0.78;
-/** signed distance to the road centre line (+ = right of travel) and arc position */
-function roadDist(x: number, z: number): { d: number; s: number } {
-  let best = 1e9, sd = 0, bs = 0, acc = 0;
-  for (let i = 0; i < ROAD.length - 1; i++) {
-    const a = ROAD[i], b = ROAD[i + 1], ex = b.x - a.x, ez = b.y - a.y, L2 = ex * ex + ez * ez;
-    const t = clamp(((x - a.x) * ex + (z - a.y) * ez) / L2, 0, 1), px = a.x + ex * t, pz = a.y + ez * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < best) { best = d; sd = Math.sign(ex * (z - a.y) - ez * (x - a.x)) * d; bs = acc + Math.sqrt(L2) * t; }
-    acc += Math.sqrt(L2);
-  }
-  return { d: sd, s: bs };
-}
-
 // ---------- ground ----------
 const GW = 18, GD = 12;
-const TOWER_AT = V(-1.55, 0, -1.05), ALIEN_AT = V(1.25, 0, -0.08);
-const PADS = [V(1.55, 0, -2.45), V(-4.1, 0, 0.35), V(4.2, 0, 0.75), V(-1.3, 0, 3.0)];
-function groundHeight(x: number, z: number): number {
-  const { d } = roadDist(x, z), ad = Math.abs(d);
-  const rock = (fbm(x * 0.9, z * 0.9, 3) - 0.5) * 0.35 + (fbm(x * 3.1, z * 3.1, 9) - 0.5) * 0.08;
-  const road = -0.05 + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((Math.abs(d) - 0.33) ** 2) / 0.004) * 0.02;
-  const berm = Math.exp(-((ad - ROAD_HALF - 0.12) ** 2) / 0.02) * 0.06;
-  let h = THREE.MathUtils.lerp(road, rock + 0.06, smooth(ROAD_HALF - 0.1, ROAD_HALF + 0.35, ad)) + berm;
-  for (const p of [...PADS, TOWER_AT]) h = THREE.MathUtils.lerp(0.02, h, smooth(0.55, 0.85, Math.hypot(x - p.x, z - p.z)));
-  return h;
-}
+const ALIEN_AT = V(1.25, 0, -0.08);
 /** the ground's height read off its own mesh (what the feet stand on, and far cheaper than the noise per call) */
-let GRID: { y: Float32Array; x0: number; z0: number; dx: number; dz: number } | null = null;
-function groundAt(x: number, z: number): number {
-  if (!GRID) return groundHeight(x, z);
-  const fx = (x - GRID.x0) / GRID.dx, fz = (z - GRID.z0) / GRID.dz, i = Math.floor(fx), j = Math.floor(fz);
-  if (i < 0 || j < 0 || i >= 270 || j >= 180) return groundHeight(x, z);
-  const u = fx - i, v = fz - j, Y = GRID.y, k = j * 271 + i;
-  // the mesh's own triangles (a, c, b / b, c, d in PlaneGeometry order): exact on its surface
-  return u + v <= 1 ? Y[k] + (Y[k + 1] - Y[k]) * u + (Y[k + 271] - Y[k]) * v : Y[k + 272] + (Y[k + 271] - Y[k + 272]) * (1 - u) + (Y[k + 1] - Y[k + 272]) * (1 - v);
-}
+let GRID: Grid | null = null;
+function groundAt(x: number, z: number): number { return GRID ? gridGround(GRID, x, z, groundHeight) : groundHeight(x, z); }
 function buildGround(): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(GW, GD, 270, 180); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -333,17 +303,6 @@ function useHead(h: Head) { useTower('outpost'); if (outpost.head !== h) { S.hea
 }
 pickTower();
 // the road as arc length → point/tangent, for the alien's walk
-const ROAD_S: number[] = [0]; for (let i = 1; i < ROAD.length; i++) ROAD_S.push(ROAD_S[i - 1] + ROAD[i].distanceTo(ROAD[i - 1]));
-function roadAt(s: number) {
-  const L = ROAD_S[ROAD_S.length - 1], q = clamp(s, 0, L - 1e-4);
-  let i = 1; while (ROAD_S[i] < q) i++;
-  const a = ROAD[i - 1], b = ROAD[i], t = (q - ROAD_S[i - 1]) / (ROAD_S[i] - ROAD_S[i - 1]), len = b.distanceTo(a);
-  // smooth the tangent across polyline corners
-  const nb = ROAD[Math.min(ROAD.length - 1, i + 1)], pa = ROAD[Math.max(0, i - 2)];
-  const t0x = (b.x - pa.x), t0z = (b.y - pa.y), t1x = (nb.x - a.x), t1z = (nb.y - a.y);
-  let tx = t0x + (t1x - t0x) * t, tz = t0z + (t1z - t0z) * t; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n; void len;
-  return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
-}
 const ENV: AlienEnv = { scene, ground: groundAt, path: roadAt, length: ROAD_S[ROAD_S.length - 1] }, S_AT = roadDist(ALIEN_AT.x, ALIEN_AT.z).s;
 const warrior = new Warrior(ENV, S_AT);
 const glider = new Glider(ENV, S_AT); if (Q.has('yaw')) glider.faceYaw = THREE.MathUtils.degToRad(Number(Q.get('yaw')));
@@ -353,7 +312,11 @@ let alien: Alien = ALIENS[S.enemy] ?? warrior;
 let wave: Wave | null = null;
 function setWave(on: boolean) {
   S.wave = on ? '1' : '0';
-  if (on && !wave) wave = new Wave(ENV, scene, camera, { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0', skin: Q.get('skin') !== '0' });
+  if (on && !wave) {
+    const opts = { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0', skin: Q.get('skin') !== '0' };
+    if (ANIM_WORKER) startAnim(opts); // the worker builds its copy alongside the page's
+    wave = new Wave(ENV, scene, camera, opts);
+  }
   wave?.setVisible(on);
   for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
   for (const a of Object.values(ALIENS)) a.setVisible(!on && a === alien);
@@ -627,7 +590,48 @@ function adapt(dt: number) {
  *  would never show below 20 fps), the worst frame, and the script time spent in a frame */
 const perf = { n: 0, wall: 0, cpu: 0, worst: 0 };
 const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
+// ---------- the crowd's animation in a worker (td-3d-anim.ts): the page draws, the worker poses ----------
+function startAnim(opts: { detail: number; skin: boolean }) {
+  const w = new Worker(new URL('./td-3d-anim.worker.ts', import.meta.url), { type: 'module' }); ANIM.worker = w;
+  w.onmessage = (e: MessageEvent) => {
+    const m = e.data as { type: 'ready'; sig: string; buildMs: number } | { type: 'pose'; buf: ArrayBuffer; ms: number };
+    if (m.type === 'ready') {
+      if (!wave) return;
+      const layout = new AnimLayout(wave.aliens, wave.tops);
+      if (layout.signature() !== m.sig) { ANIM.msg = 'worker crowd differs: posing here'; console.warn(ANIM.msg); w.terminate(); ANIM.worker = null; return; }
+      ANIM.layout = layout; ANIM.linked = true; wave.posedElsewhere = true; ANIM.msg = `crowd posed in a worker (built in ${Math.round(m.buildMs)} ms)`; console.info(ANIM.msg);
+      for (const objs of wave.tops) for (const o of objs) o.userData.still = true; // the page never updates their matrices
+      return;
+    }
+    ANIM.queue.push(new Float64Array(m.buf)); ANIM.ms = m.ms; if (ANIM.state === 'waiting') ANIM.state = 'ready';
+  };
+  w.postMessage({ type: 'init', grid: { ...GRID!, y: GRID!.y.slice() }, detail: opts.detail, skin: opts.skin });
+}
+/** bench: pose the crowd here again (false) or hand it back to the worker (true) */
+function animUse(on: boolean) {
+  if (!ANIM.layout || !wave || ANIM.linked === on) return;
+  ANIM.linked = on; wave.posedElsewhere = on; ANIM.queue.length = 0;
+  for (const objs of wave.tops) for (const o of objs) o.userData.still = on; // (posing here sets them per frame)
+}
+function animTick(t: number, dt: number) {
+  if (ANIM.skipTick) { ANIM.skipTick = false; return; }
+  ANIM.worker!.postMessage({ type: 'tick', t, dt, back: ANIM.back }, ANIM.back); ANIM.back = [];
+}
+/** every packet that has arrived, in order (a reshaped wing in a skipped packet would be lost otherwise) */
+function animApply() {
+  for (const p of ANIM.queue) { wave!.frame = ANIM.layout!.apply(p); ANIM.back.push(p.buffer as ArrayBuffer); }
+  ANIM.queue.length = 0;
+}
+/** stills: each frame waits for its own pose from the worker, so a shot is the same picture every time */
+function animGate(): boolean {
+  if (!ANIM_WORKER || fixedT === null || S.wave !== '1') return false;
+  if (!ANIM.linked) return !!ANIM.worker;
+  if (ANIM.state === 'idle') { animTick(t0Wave(performance.now()), 0); ANIM.state = 'waiting'; return true; }
+  if (ANIM.state === 'waiting') return true;
+  ANIM.state = 'idle'; ANIM.skipTick = true; return false;
+}
 function frame(now: number) {
+  if (animGate()) { requestAnimationFrame(frame); return; }
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
   // stills step nothing in the loop: the wall-clock gap between their two frames would make the picture vary run to run
   const gap = now - last, dt = fixedT !== null ? 0 : Math.max(0, Math.min(0.05, gap / 1000)); last = now;
@@ -661,7 +665,7 @@ const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
-  if (wave && S.wave === '1' && BENCH.sim) wave.update(t0Wave(now), dt, camera, arcR);
+  if (wave && S.wave === '1' && BENCH.sim) { if (ANIM.linked) animTick(t0Wave(now), dt); wave.update(t0Wave(now), dt, camera, arcR); }
   seg('animation');
   const hero = S.wave !== '1'; // the full wave hides the hero alien: don't animate it either
   if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { if (hero) alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
@@ -691,6 +695,7 @@ function frameBody(now: number, dt: number) {
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
+  if (ANIM.linked && wave && S.wave === '1') animApply();
   seg('other'); scene.updateMatrixWorld(); seg('matrices'); if (wave && S.wave === '1') wave.sync(BENCH.sync); seg('batch sync');
   // the full wave redraws its shadow map every other frame: walkers move well under a shadow texel a frame, Gliders about one
   fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = BENCH.shadows && (fixedT !== null || S.wave !== '1' || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
@@ -723,10 +728,10 @@ async function runBench() {
   const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
   const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
-  const STAGED = new Set(['everything on', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
+  const STAGED = new Set(['everything on', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
   const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
   const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
-  const reset = () => { msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
+  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
   const steps: Array<[string, () => void]> = [
     ['everything on', () => {}],
     // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
@@ -735,6 +740,7 @@ async function runBench() {
     ['post, no MSAA', () => { msaa(0); }],
     ['post, no MSAA, no glow', () => { msaa(0); S.bloom = 'off'; }],
     ['post, MSAA 2x', () => { msaa(2); }],
+    ['crowd posed on the page', () => animUse(false)], // the worker's share: the aliens' animation and matrices, back on this thread
     ['glow, 1 blur level', () => { (bloom as unknown as { nMips: number }).nMips = 1; }], // passes vs pixels: 4 of its 5 blur levels (8 small passes) skipped
     ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
     ['no shadow redraw', () => { BENCH.shadows = false; }],
@@ -754,7 +760,7 @@ async function runBench() {
     ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
     ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
   ];
-  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n\n${'test'.padEnd(24)}  fps  frame  script  render  calls  ktris`;
+  const head = `${gpu}\n${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n${ANIM.msg || 'crowd posed on the page'}${ANIM.linked ? ` (${ANIM.ms.toFixed(1)} ms a pose there)` : ''}\n\n${'test'.padEnd(24)}  fps  frame  script  render  calls  ktris`;
   for (const [name, set] of steps) {
     reset(); set();
     benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;

@@ -230,14 +230,38 @@ function rockGeo(seed: number, r: number) {
   }
   g.computeVertexNormals(); return g;
 }
-function pipe(parent: THREE.Object3D, x: number, z: number, yaw: number, len: number) {
-  const g = new THREE.Group(); g.position.set(x, groundHeight(x, z), z); g.rotation.y = yaw; parent.add(g);
-  mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 14), MAT.copper, 0, len / 2 - 0.05, 0, g);
-  const elbow = mesh(new THREE.TorusGeometry(0.14, 0.07, 10, 16, Math.PI / 2), MAT.copper, 0.14, len - 0.05, 0, g);
-  elbow.rotation.set(0, 0, Math.PI / 2);
-  mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), MAT.brass, 0, len * 0.4, 0, g);
-  const out = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.25, 14), MAT.copper, 0.26, len + 0.09, 0, g); out.rotation.z = Math.PI / 2;
-  mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 14), MAT.brass, 0.39, len + 0.09, 0, g).rotation.z = Math.PI / 2;
+/** scrap lying on the ground: a length of pipe (some with an elbow or a flange), a bent plate, a girder stub or a few
+ *  nuts, each settled to the slope and part sunk in */
+function scrap(parent: THREE.Object3D, x: number, z: number, R: () => number, kind = Math.floor(R() * 6)) {
+  const g = new THREE.Group(), y0 = groundHeight(x, z), d = 0.12;
+  // sit on the slope: tilt to the ground's normal there
+  const nx = groundHeight(x - d, z) - groundHeight(x + d, z), nz = groundHeight(x, z - d) - groundHeight(x, z + d);
+  g.position.set(x, y0, z); g.quaternion.setFromUnitVectors(V(0, 1, 0), V(nx, 2 * d, nz).normalize()); parent.add(g);
+  const yaw = new THREE.Group(); yaw.rotation.y = R() * Math.PI * 2; g.add(yaw);
+  const metal = [MAT.copper, MAT.rust, MAT.rust, MAT.darkSteel][Math.floor(R() * 4)];
+  if (kind <= 1) { // pipe: lying along x, a third sunk in
+    const r = 0.055 + R() * 0.045, len = 0.4 + R() * 0.5;
+    const p = mesh(new THREE.CylinderGeometry(r, r, len, 14, 1, kind === 1), metal, 0, r * 0.6, 0, yaw); p.rotation.z = Math.PI / 2; p.rotation.x = (R() - 0.5) * 0.3;
+    if (R() < 0.5) mesh(new THREE.CylinderGeometry(r * 1.45, r * 1.45, 0.035, 14), MAT.brass, len / 2, r * 0.6, 0, yaw).rotation.z = Math.PI / 2; // flange
+    if (kind === 0) { const e = mesh(new THREE.TorusGeometry(r * 2, r, 10, 14, Math.PI / 2), metal, -len / 2, r * 0.6, r * 2, yaw); e.rotation.set(Math.PI / 2, 0, Math.PI); }
+  } else if (kind === 2) { // a bent plate, one half flat, the other lifted
+    const w = 0.22 + R() * 0.2, t = 0.018;
+    mesh(new THREE.BoxGeometry(w, t, w * 0.8), metal, 0, t / 2, 0, yaw);
+    const up = mesh(new THREE.BoxGeometry(w * 0.6, t, w * 0.8), metal, w / 2 + w * 0.25, 0.06, 0, yaw); up.rotation.z = 0.45 + R() * 0.4;
+    for (const [a, b] of [[-0.4, -0.3], [-0.4, 0.3], [0.3, -0.3], [0.3, 0.3]]) mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6), MAT.darkSteel, a * w, t + 0.004, b * w * 0.8, yaw);
+  } else if (kind === 3) { // a girder stub: an I-beam, one end propped up
+    const len = 0.45 + R() * 0.4, h = 0.08, beam = new THREE.Group(); beam.position.set(0, 0.03, 0); beam.rotation.z = 0.08 + R() * 0.12; yaw.add(beam);
+    for (const sy of [-1, 1]) mesh(new THREE.BoxGeometry(len, 0.015, h * 0.8), MAT.rust, 0, sy * h / 2 + h / 2, 0, beam);
+    mesh(new THREE.BoxGeometry(len, h, 0.014), MAT.rust, 0, h / 2, 0, beam);
+  } else if (kind === 5) { // a dented drum on its side, its end plate off
+    const r = 0.12 + R() * 0.06, len = r * 2.2, dr = mesh(new THREE.CylinderGeometry(r, r, len, 18), metal, 0, r * 0.8, 0, yaw);
+    dr.rotation.z = Math.PI / 2; dr.scale.set(1, 1, 0.8);
+    for (const sx of [-0.3, 0.3]) { const hoop = mesh(new THREE.TorusGeometry(r * 1.01, 0.012, 6, 18), MAT.darkSteel, sx * len, r * 0.8, 0, yaw); hoop.rotation.y = Math.PI / 2; hoop.scale.set(0.8, 1, 1); }
+    const lid = mesh(new THREE.CylinderGeometry(r, r, 0.015, 18), metal, len * 0.75, 0.01, r * 0.5, yaw); lid.rotation.x = 0.1;
+  } else { // nuts and bolts
+    for (let i = 0; i < 4 + R() * 4; i++) mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.02, 6), R() < 0.5 ? MAT.brass : MAT.darkSteel, (R() - 0.5) * 0.25, 0.008, (R() - 0.5) * 0.25, yaw).rotation.set((R() - 0.5) * 0.6, R() * 3, (R() - 0.5) * 0.6);
+  }
+  g.position.y -= 0.01; return g;
 }
 function cog(parent: THREE.Object3D, x: number, z: number, r: number, tilt: number) {
   const g = new THREE.Group(); g.position.set(x, groundHeight(x, z) - r * 0.35, z); g.rotation.set(tilt, 0.4, 0.2); parent.add(g);
@@ -275,9 +299,19 @@ const props = new THREE.Group(); scene.add(props);
     m.scale.setScalar(r); m.rotation.y = R() * 6; placed++;
   }
   if (!MAP) {
-    pipe(props, -3.2, -2.3, 0.6, 0.55); pipe(props, 3.2, -3.4, 2.2, 0.4); pipe(props, 0.3, 2.6, -1.1, 0.7); pipe(props, -5.8, 1.4, 1.7, 0.5); pipe(props, 5.9, 2.4, 3.6, 0.6);
+    // scrap piles where the pipes used to stand
+    const SR = rng(31); for (const [x, z] of [[-3.2, -2.3], [3.2, -3.4], [0.3, 2.6], [-5.8, 1.4], [5.9, 2.4]]) for (let k = 0; k < 3; k++) scrap(props, x + (SR() - 0.5) * 0.6, z + (SR() - 0.5) * 0.6, SR, k === 0 ? Math.floor(SR() * 2) : undefined);
     cog(props, -0.6, -3.3, 0.45, 1.25); cog(props, 6.2, -2.4, 0.38, 1.1); cog(props, -6.4, -2.8, 0.5, 0.95);
     crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
+  } else { // scrap piles across the map, off the road and pads
+    const SR = rng(32); let piles = 0;
+    for (let i = 0; i < 600 && piles < Math.round(20 * area); i++) {
+      const x = GX + (SR() - 0.5) * (GW - 1), z = GZ + (SR() - 0.5) * (GD - 1);
+      if (Math.abs(roadDist(x, z).d) < ROAD_HALF + 0.5 || PADS.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2) || Math.hypot(x - MAP.base.x, z - MAP.base.z) < MAP.baseR + 0.5) continue;
+      for (let k = 0, n = 3 + Math.floor(SR() * 4); k < n; k++) scrap(props, x + (SR() - 0.5) * 0.8, z + (SR() - 0.5) * 0.8, SR);
+      if (SR() < 0.25) cog(props, x + 0.4, z - 0.3, 0.25 + SR() * 0.2, 1 + SR() * 0.3);
+      piles++;
+    }
   }
   for (const p of PADS) hexPad(props, p);
   for (const b of BRIDGES) props.add(buildBridge(V(b.x, b.top, b.z), b.tx, b.tz, spanHalf() * 2, ROAD_HALF, groundHeight));

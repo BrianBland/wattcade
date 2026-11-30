@@ -181,7 +181,7 @@ function mapHeight(x: number, z: number): number {
   return h;
 }
 /** a pad's level: the ground around it (not the road bed, which would sink it into a pit) */
-function padHeight(x: number, z: number) { let h = 0; for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; h += hills(x + Math.cos(a) * 0.7, z + Math.sin(a) * 0.7); } return h / 8 + 0.02; }
+function padHeight(x: number, z: number) { let h = 0; for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; h += hills(x + Math.cos(a) * 1.3, z + Math.sin(a) * 1.3); } return h / 8 + 0.02; }
 /** the terrain's own height (the ground mesh samples it; between its vertices the feet read the mesh, gridGround) */
 export function groundHeight(x: number, z: number): number {
   if (MAP) return mapHeight(x, z);

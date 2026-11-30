@@ -106,7 +106,7 @@ function buildGround(): THREE.Mesh {
   for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
   GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(sx + 1) - pos.getZ(0), nx: sx + 1, nz: sz + 1 };
   geo.computeVertexNormals();
-  const TW = Math.min(4096, Math.round(GW * TEX_N)), TH = Math.min(4096, Math.round(GD * TEX_N)), kx = GW / TW, kz = GD / TH, X0 = EXTENT.x0, Z0 = EXTENT.z0;
+  const TW = MAP ? Math.min(4096, Math.round(GW * TEX_N)) : 2048, TH = MAP ? Math.min(4096, Math.round(GD * TEX_N)) : 1366, kx = GW / TW, kz = GD / TH, X0 = EXTENT.x0, Z0 = EXTENT.z0;
   const ROCK_A = hex(0x1b1a19), ROCK_B = hex(0x46413b), CRACK = hex(0x0e0d0c), MOSS = hex(0x3a2b44);
   const DIRT_A = hex(0x6e5136), DIRT_B = hex(0xa98659), RUT = hex(0x4f3a27), GRAVEL = hex(0x7a7168);
   // a coarse distance grid keeps painting fast
@@ -249,7 +249,7 @@ function crate(parent: THREE.Object3D, x: number, z: number, yaw: number) {
   for (const s of [-1, 1]) { const b = mesh(new THREE.BoxGeometry(0.52, 0.06, 0.06), MAT.darkSteel, 0, s * 0.15, 0.25, c); b.rotation.x = 0; mesh(new THREE.BoxGeometry(0.52, 0.06, 0.06), MAT.darkSteel, 0, s * 0.15, -0.25, c); }
 }
 function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
-  const g = new THREE.Group(); g.position.set(p.x, groundHeight(p.x, p.z) + 0.02, p.z); parent.add(g);
+  const g = new THREE.Group(); g.position.set(p.x, MAP ? groundHeight(p.x, p.z) + 0.02 : 0.02, p.z); parent.add(g);
   const plate = mesh(new THREE.CylinderGeometry(0.5, 0.52, 0.05, 6), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 0.5, roughness: 0.6, transparent: true, opacity: 0.45 }), 0, 0, 0, g);
   plate.castShadow = false;
   const ring = mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 6), MAT.brass, 0, 0.03, 0, g); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6;

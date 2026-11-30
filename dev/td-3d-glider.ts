@@ -470,10 +470,15 @@ export class Glider implements Alien {
       const xx = Math.max(0, x), q = Math.min(1, xx / span), e = P.eS + bend * q * q * (3 - 2 * q), m = (P.eS + e) / 2;
       return V(side * (sh.x + xx * Math.cos(m) + Math.min(0, x)), sh.y + xx * Math.sin(m) + extra, sh.z + z);
     };
-    return { E, W, F, to3 };
+    /** to3 written straight into a position array (no Vector3 per membrane vertex) */
+    const put3 = (arr: Float32Array, n: number, x: number, z: number, extra: number) => {
+      const xx = Math.max(0, x), q = Math.min(1, xx / span), e = P.eS + bend * q * q * (3 - 2 * q), m = (P.eS + e) / 2;
+      arr[n] = side * (sh.x + xx * Math.cos(m) + Math.min(0, x)); arr[n + 1] = sh.y + xx * Math.sin(m) + extra; arr[n + 2] = sh.z + z;
+    };
+    return { E, W, F, to3, put3 };
   }
   private poseWing(w: WingRig, P: WingPose) {
-    const def = w.def, k = def.scale, { E, W, F, to3 } = this.wingPoints(w.side, def, P), S: P2 = [0, 0];
+    const def = w.def, k = def.scale, { E, W, F, to3, put3 } = this.wingPoints(w.side, def, P), S: P2 = [0, 0];
     const hum = (t: number) => bow(S, E, HUM_BOW, t), fore = (t: number) => bow(E, W, FORE_BOW, t);
     const fing = F.map((f, i) => (t: number) => bow(W, f, FBOW[i], t));
     const up = V(-w.side * Math.sin(P.eS), Math.cos(P.eS), 0);
@@ -501,7 +506,6 @@ export class Glider implements Alien {
     // arm back between the last finger and the flank
     const attr = w.mem.geometry.attributes.position as THREE.BufferAttribute, arr = attr.array as Float32Array;
     let n = 0;
-    const put = (p: THREE.Vector3) => { arr[n++] = p.x; arr[n++] = p.y; arr[n++] = p.z; };
     const scallop = (A: P2, B: P2, toward: P2, depth: number, u: number): P2 => {
       const sc = Math.sin(Math.PI * u) ** 0.85 * depth, ex = A[0] + (B[0] - A[0]) * u, ez = A[1] + (B[1] - A[1]) * u;
       return [ex + (toward[0] - ex) * sc, ez + (toward[1] - ez) * sc];
@@ -515,7 +519,7 @@ export class Glider implements Alien {
         const u = i / nu, v = j / this.NV, a = A[i], b = B[i], l = Lv[j], r = Rv[j];
         const x = (1 - v) * a[0] + v * b[0] + (1 - u) * l[0] + u * r[0] - ((1 - u) * (1 - v) * p00[0] + u * (1 - v) * p10[0] + (1 - u) * v * p01[0] + u * v * p11[0]);
         const z = (1 - v) * a[1] + v * b[1] + (1 - u) * l[1] + u * r[1] - ((1 - u) * (1 - v) * p00[1] + u * (1 - v) * p10[1] + (1 - u) * v * p01[1] + u * v * p11[1]);
-        put(to3(x, z, P.billow * k * lift * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)));
+        put3(arr, n, x, z, P.billow * k * lift * Math.sin(Math.PI * u) * Math.sin(Math.PI * v)); n += 3;
       }
     };
     for (let f = 0; f < 2; f++) coons(() => W, (u) => scallop(F[f], F[f + 1], W, 0.24, u), fing[f], fing[f + 1], this.NU, 1);

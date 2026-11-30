@@ -13,6 +13,8 @@ import { Outpost, type Head } from './td-3d-outpost';
 import { Lobber, type Munition } from './td-3d-lob';
 import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from './td-3d-towers';
 import { hookShadowOnly } from './td-3d-shadow';
+import { buildCables, type Cables } from './td-3d-cables';
+import type { PowerKind } from '../src/games/towerdefense/render/cableArt';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { Bolt, TeslaTower } from './td-3d-tesla';
 import { RailHoles, RailTrace } from './td-3d-rail';
@@ -36,7 +38,7 @@ setMap(Q.get('map'));
 const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Array<{ p: Float64Array; bones: Float32Array | null }>, back: [] as ArrayBuffer[], backBones: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
 const S = { // (a campaign map opens zoomed out to all of it)
-  cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? (MAP ? 'game' : 'close'), light: Q.get('light') ?? 'dusk',
+  cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? (MAP ? 'game' : 'close'), light: Q.get('light') ?? 'dusk', power: Q.get('power') ?? 'ok',
   px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
 };
 
@@ -69,6 +71,8 @@ const SHADOW_DENSITY = 2048 / 22, CASTER_H = 2.2;
 let shadowKey = '', shadowTick = 0;
 /** bench: a smaller cap on the shadow map (0: none) */
 let shadowCap = 0;
+/** a map's power cables (td-3d-cables.ts) */
+let CABLES: Cables | null = null;
 const _sc = [new THREE.Vector3(), new THREE.Vector3()], _lm = new THREE.Matrix4(), _lp = new THREE.Vector3();
 function fitShadow() {
   const key = camera.matrixWorld.elements.join() + camera.projectionMatrix.elements.join() + sun.position.toArray().join();
@@ -333,6 +337,7 @@ const props = new THREE.Group(); scene.add(props);
     const tx = -CAVE.tx, tz = -CAVE.tz, lim = (v: number, lo: number, hi: number, d: number) => (d > 1e-3 ? (hi - v) / d : d < -1e-3 ? (lo - v) / d : 99);
     props.add(buildHive(groundHeight, Math.min(4, lim(CAVE.x, EXTENT.x0, EXTENT.x1, tx), lim(CAVE.z, EXTENT.z0, EXTENT.z1, tz))));
   }
+  if (MAP) { CABLES = buildCables(MAP.level, new Set(PADS.map((_, i) => i)), groundHeight); props.add(CABLES.root); } // every pad has a tower in the full wave
   for (const b of BRIDGES) props.add(buildBridge(V(b.x, b.top, b.z), b.tx, b.tz, spanHalf() * 2, ROAD_HALF, groundHeight));
   // loose gravel: one instanced mesh, thick on the road shoulders and scattered across the rock
   const N = Math.round(1400 * area), peb = new THREE.InstancedMesh(rockGeo(11, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -495,7 +500,7 @@ function applyCamera(spinA = 0) {
     // turned a quarter when the map's long side fits the screen's long side better (a wide map on a phone held upright)
     const fit = (across: number, deep: number) => Math.max(deep * Math.sin(e0) + 0.8 * Math.cos(e0), across / aspect) * 1.02;
     const flat = fit(GW, GD), turned = fit(GD, GW);
-    mapYaw = turned < flat * 0.98 ? 90 : 0; viewH = Math.min(flat, turned);
+    mapYaw = turned < flat * 0.98 ? -90 : 0; viewH = Math.min(flat, turned); // turned: the hive at the top, the turret at the bottom
   } else mapYaw = 0;
   const tgt = MAP && S.zoom === 'game' ? V(GX, 0, GZ) : towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   if (Q.has('at')) { const [ax, az] = Q.get('at')!.split(',').map(Number); tgt.set(ax, groundHeight(ax, az), az); } // dev: look at a spot (x,z)
@@ -576,6 +581,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['cam', 'Camera', [['top', 'Top-down'], ['tilt', 'Tilted'], ['iso', 'Isometric']]],
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
+  ['power', 'Power (map cables)', [['ok', 'OK'], ['low', 'Low'], ['off', 'Stalled'], ['over', 'Overclocked'], ['overdrive', 'Overdrive']]],
   ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['molten', 'Molten Tyrant'], ['hydra', 'Maw Wyrm'], ['storm', 'Storm Tyrant'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
@@ -792,7 +798,7 @@ function frameBody(now: number, dt: number) {
     for (let i = 0; i < T * 120; i++) { alien.step(1 / 120); stepFlame(1 / 120); flamer.update(t + i / 120, 1 / 120, alien.centre, flameT > 0, flameReach()); prism.update(t + i / 120, 1 / 120, camera); mortar.update(t + i / 120, 1 / 120, null); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); alien.update(t + i / 120, S.anim); }
     zapT = shotEvent[0] === 'zap' && shotEvent[2] < 0.35 ? 0.2 : 0; alien.update(t + T, S.anim);
   }
-  zapT = Math.max(0, zapT - dt); drawZap(arcR); 
+  zapT = Math.max(0, zapT - dt); drawZap(arcR); CABLES?.update(t, S.power as PowerKind); 
   if ((S.anim === 'walk' && S.zoom === 'close') || S.zoom === 'macro') applyCamera(spinA);
   arcT -= dt; if ((arcT <= 0 || fixedT !== null) && tesla.root.visible) { tesla.update(t, arcR, zapT > 0); arcT = 0.07; }
   const flick = 0.85 + 0.15 * Math.sin(t * 37) * Math.sin(t * 11);
@@ -913,5 +919,5 @@ renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { ANIM, get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
+(window as unknown as Record<string, unknown>).__td3d = { MAP, BRIDGES, PADS, groundHeight, ANIM, get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
 for (const a of Object.values(ALIENS)) a.setVisible(S.wave !== '1' && a === alien); // the full wave hides the hero alien

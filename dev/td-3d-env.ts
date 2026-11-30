@@ -188,8 +188,10 @@ function mapHeight(x: number, z: number): number {
       const rise = (back < 0 ? smooth(1.1, 0, -back) : 1) * smooth(4.4, 2.6, as);
       // a flared cutting leads the road in: its walls lean back instead of standing sheer
       const gw = caveHalf() + 0.25 + Math.max(0, -back) * 0.7, open = back < 0 ? smooth(gw, gw + 0.5, as) : back > CAVE_DEEP ? 1 : smooth(caveHalf() + 0.05, caveHalf() + 0.25, as);
-      const hill = bedC + (CAVE_TOP + (fbm(x * 1.7, z * 1.7, 61) - 0.5) * 0.35) * rise * open;
-      if (hill > h) h = hill;
+      // (blended in by how much hill there is: a max against the cave's own floor level would flatten every hollow on
+      // the map up to it)
+      const k = rise * open;
+      if (k > 0) h = Math.max(h, THREE.MathUtils.lerp(h, bedC + CAVE_TOP + (fbm(x * 1.7, z * 1.7, 61) - 0.5) * 0.35, k));
     }
   }
   // bridges: the later pass rides an embankment up to the deck; the earlier pass keeps its cutting underneath

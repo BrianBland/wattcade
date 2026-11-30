@@ -660,9 +660,19 @@ function seg(name: string) { if (!probing) return; syncGpu(); const n = performa
 function syncGpu() {
   // three caches the bound framebuffer: put it back, or a mid-frame probe sends the rest of the frame to the canvas
   const gl = renderer.getContext() as WebGL2RenderingContext, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
+  // read a pixel of a tiny target of its own, not the screen: reading the screen mid-frame makes it resolve and copy
+  // the whole canvas, which is a cost the real frame doesn't have
+  if (!SYNC_FB) {
+    const was = gl.getParameter(gl.TEXTURE_BINDING_2D), tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    SYNC_FB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindTexture(gl.TEXTURE_2D, was); // three caches its texture bindings too
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
 }
+let SYNC_FB: WebGLFramebuffer | null = null;
 const t0Wave = (now: number) => fixedT ?? now / 1000;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {

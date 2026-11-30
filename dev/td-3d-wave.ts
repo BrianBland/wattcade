@@ -45,11 +45,11 @@ export class Wave {
   posedElsewhere = false;
   readonly merged = { before: 0, after: 0, reasons: {} as Record<string, number> };
   /** `detail`: share of the usual segment counts (game zoom needs far fewer); `batch`: draw through the Batcher */
-  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean; skin?: boolean; aliensOnly?: boolean } = {}) {
+  constructor(private env: AlienEnv, scene: THREE.Scene, camera: THREE.Camera, opts: { detail?: number; batch?: boolean; skin?: boolean; aliensOnly?: boolean; map?: { pads: THREE.Vector3[]; base: THREE.Vector3 } } = {}) {
     this.skinned = opts.skin !== false;
     const t0 = performance.now(), before = new Set(scene.children);
     if (opts.batch !== false) this.batcher = new Batcher(scene);
-    withDetail(opts.detail ?? 1, () => this.populate(scene, camera, !!opts.aliensOnly));
+    withDetail(opts.detail ?? 1, () => this.populate(scene, camera, !!opts.aliensOnly, opts.map));
     if (opts.aliensOnly) { // the worker's copy: posing only, nothing drawn
       for (const objs of this.tops) for (const o of objs) o.traverse((c) => { c.updateMatrixWorld = skipHidden; });
       this.buildMs = performance.now() - t0; return;
@@ -76,13 +76,14 @@ export class Wave {
     for (const o of mine) o.traverse((c) => { c.updateMatrixWorld = skipHidden; });
     this.buildMs = performance.now() - t0;
   }
-  private populate(scene: THREE.Scene, camera: THREE.Camera, aliensOnly: boolean) {
+  private populate(scene: THREE.Scene, camera: THREE.Camera, aliensOnly: boolean, map?: { pads: THREE.Vector3[]; base: THREE.Vector3 }) {
     const env = this.env, L = env.length;
     if (!aliensOnly) {
-    // pads on alternating sides of the road, evenly along it
-    for (let i = 0; i < WAVE_TOWERS; i++) {
+    // a map's own pads, else pads on alternating sides of the road, evenly along it
+    const n = map ? map.pads.length : WAVE_TOWERS;
+    for (let i = 0; i < n; i++) {
       const p = env.path(0.9 + (i * (L - 1.8)) / (WAVE_TOWERS - 1)), side = i % 2 ? 1 : -1;
-      const x = p.x - p.tz * side * 1.5, z = p.z + p.tx * side * 1.5, at = V(x, env.ground(x, z) + 0.02, z);
+      const x = map ? map.pads[i].x : p.x - p.tz * side * 1.5, z = map ? map.pads[i].z : p.z + p.tx * side * 1.5, at = V(x, env.ground(x, z) + 0.02, z);
       const kind = ['tesla', 'flamer', 'prism', 'mortar'][i % 4], level = 1 + (i % 5);
       const t: AnyTower = kind === 'tesla' ? new TeslaTower(scene, at) : kind === 'flamer' ? new Flamethrower(scene, at) : kind === 'prism' ? new PrismLens(scene, at) : new Mortar(scene, at);
       // only the hero Prism gets live reflections; the wave's lenses reflect the sky light
@@ -92,7 +93,7 @@ export class Wave {
       this.towers.push({ kind, t });
     }
     {
-      const p = env.path(L - 0.5), x = p.x + p.tz * 1.9, z = p.z - p.tx * 1.9, o = new Outpost(scene, V(x, env.ground(x, z) + 0.02, z));
+      const p = env.path(L - 0.5), x = map ? map.base.x : p.x + p.tz * 1.9, z = map ? map.base.z : p.z - p.tx * 1.9, o = new Outpost(scene, V(x, env.ground(x, z) + 0.02, z));
       if (this.batcher) o.root.traverse((c) => { const m = (c as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && !this.keys.has(m)) this.keys.set(m, this.batcher!.matKey(m)); });
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(o.root.position));
       mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as const) { o.setHead(h); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } o.setHead('gatling'); }, undefined, true);

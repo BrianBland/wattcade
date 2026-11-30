@@ -2,7 +2,7 @@
 // per frame; each tick poses the aliens, updates their world matrices and sends one packet back. Packets are
 // recycled: the page returns each one's buffer with a later tick.
 import * as THREE from 'three';
-import { ROAD_S, roadAt, gridGround, groundHeight, type Grid } from './td-3d-env';
+import { ROAD_S, roadAt, gridGround, groundHeight, setMap, setInset, setHills, type Grid } from './td-3d-env';
 import type { AnimLayout } from './td-3d-anim';
 import type { Wave } from './td-3d-wave';
 
@@ -11,12 +11,14 @@ const spare: ArrayBuffer[] = [], spareBones: ArrayBuffer[] = [];
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as { postMessage(m: unknown, t: Transferable[]): void }).postMessage(m, t);
 
 self.onmessage = async (e: MessageEvent) => {
-  const m = e.data as { type: 'init'; grid: Grid; detail: number; skin: boolean } | { type: 'tick'; t: number; dt: number; back?: ArrayBuffer[]; backBones?: ArrayBuffer[] };
+  const m = e.data as { type: 'init'; grid: Grid; detail: number; skin: boolean; map: string | null; inset: string | null; hills: string | null } | { type: 'tick'; t: number; dt: number; back?: ArrayBuffer[]; backBones?: ArrayBuffer[] };
   if (m.type === 'init') {
     // the models paint a few canvas textures while they're built: the worker has no DOM, only OffscreenCanvas
     const g = globalThis as unknown as { document?: unknown };
     g.document ??= { createElement: () => new OffscreenCanvas(1, 1) };
     const [{ Wave }, { AnimLayout }] = await Promise.all([import('./td-3d-wave'), import('./td-3d-anim')]);
+    if (m.inset) setInset(Number(m.inset)); if (m.hills) setHills(Number(m.hills));
+    setMap(m.map); // the same road as the page's
     const scene = new THREE.Scene(), grid = m.grid;
     const env = { scene, ground: (x: number, z: number) => gridGround(grid, x, z, groundHeight), path: roadAt, length: ROAD_S[ROAD_S.length - 1] };
     wave = new Wave(env, scene, new THREE.OrthographicCamera(), { detail: m.detail, batch: false, skin: m.skin, aliensOnly: true });

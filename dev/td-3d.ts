@@ -23,10 +23,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from './td-3d-merge';
 import { Wave } from './td-3d-wave';
 import { AnimLayout } from './td-3d-anim';
-import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, type Grid } from './td-3d-env';
+import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, setMap, setInset, setHills, type Grid } from './td-3d-env';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
+// a campaign map (?map=Outpost I) instead of the hero diorama; ?inset= sinks its road (world units)
+if (Q.has('inset')) setInset(Number(Q.get('inset'))); if (Q.has('hills')) setHills(Number(Q.get('hills')));
+setMap(Q.get('map'));
 // the crowd's animation in a worker (?worker=0 poses it on the page): see startAnim
 const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
 const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Array<{ p: Float64Array; bones: Float32Array | null }>, back: [] as ArrayBuffer[], backBones: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
@@ -89,23 +92,26 @@ function fitShadow() {
 
 // ---------- road ----------
 // ---------- ground ----------
-const GW = 18, GD = 12;
-const ALIEN_AT = V(1.25, 0, -0.08);
+const GW = EXTENT.x1 - EXTENT.x0, GD = EXTENT.z1 - EXTENT.z0, GX = (EXTENT.x0 + EXTENT.x1) / 2, GZ = (EXTENT.z0 + EXTENT.z1) / 2;
+/** ground mesh vertices a unit (and texture texels a unit) */
+const GRID_N = 15, TEX_N = MAP ? 92 : 114;
+const ALIEN_AT = MAP ? (() => { const p = roadAt(ROAD_S[ROAD_S.length - 1] * 0.5); return V(p.x, 0, p.z); })() : V(1.25, 0, -0.08);
 /** the ground's height read off its own mesh (what the feet stand on, and far cheaper than the noise per call) */
 let GRID: Grid | null = null;
 function groundAt(x: number, z: number): number { return GRID ? gridGround(GRID, x, z, groundHeight) : groundHeight(x, z); }
 function buildGround(): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(GW, GD, 270, 180); geo.rotateX(-Math.PI / 2);
+  const sx = Math.round(GW * GRID_N), sz = Math.round(GD * GRID_N);
+  const geo = new THREE.PlaneGeometry(GW, GD, sx, sz); geo.rotateX(-Math.PI / 2); geo.translate(GX, 0, GZ);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
-  GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(271) - pos.getZ(0) };
+  GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(sx + 1) - pos.getZ(0), nx: sx + 1, nz: sz + 1 };
   geo.computeVertexNormals();
-  const TW = 2048, TH = 1366, kx = GW / TW, kz = GD / TH;
+  const TW = Math.min(4096, Math.round(GW * TEX_N)), TH = Math.min(4096, Math.round(GD * TEX_N)), kx = GW / TW, kz = GD / TH, X0 = EXTENT.x0, Z0 = EXTENT.z0;
   const ROCK_A = hex(0x1b1a19), ROCK_B = hex(0x46413b), CRACK = hex(0x0e0d0c), MOSS = hex(0x3a2b44);
   const DIRT_A = hex(0x6e5136), DIRT_B = hex(0xa98659), RUT = hex(0x4f3a27), GRAVEL = hex(0x7a7168);
   // a coarse distance grid keeps painting fast
   const GS = 6, gw = Math.ceil(TW / GS) + 1, gh = Math.ceil(TH / GS) + 1, dist = new Float32Array(gw * gh);
-  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) dist[j * gw + i] = roadDist(i * GS * kx - GW / 2, j * GS * kz - GD / 2).d;
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) dist[j * gw + i] = roadDist(i * GS * kx + X0, j * GS * kz + Z0).d;
   const D = (x: number, y: number) => {
     const fx = x / GS, fy = y / GS, i = Math.min(gw - 2, fx | 0), j = Math.min(gh - 2, fy | 0), u = fx - i, v = fy - j;
     const a = dist[j * gw + i], b = dist[j * gw + i + 1], c = dist[(j + 1) * gw + i], d = dist[(j + 1) * gw + i + 1];
@@ -114,8 +120,11 @@ function buildGround(): THREE.Mesh {
   // colour and a matching height map (for bump) are painted in one pass
   const bc = document.createElement('canvas'); bc.width = TW; bc.height = TH;
   const bctx = bc.getContext('2d')!, bimg = bctx.createImageData(TW, TH);
+  // a map's relief, read off the mesh: hollows gather dark grit and crests weather pale (cavity, like baked AO), and
+  // steep faces show bare banded rock
+  const H = (x: number, z: number) => gridGround(GRID!, clamp(x, EXTENT.x0 + 0.01, EXTENT.x1 - 0.01), clamp(z, EXTENT.z0 + 0.01, EXTENT.z1 - 0.01), () => 0);
   const tex = paint(TW, TH, (px, py) => {
-    const x = px * kx - GW / 2, z = py * kz - GD / 2, d = D(px, py), ad = Math.abs(d);
+    const x = px * kx + X0, z = py * kz + Z0, d = D(px, py), ad = Math.abs(d);
     const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
     // rock: cracked plates (cellular), each plate its own shade, worn toward its edges, fine cracks inside
     const wx = x * 1.5 + (fbm(x * 2, z * 2, 40) - 0.5) * 0.5, wz = z * 1.5 + (fbm(x * 2, z * 2, 41) - 0.5) * 0.5;
@@ -137,6 +146,13 @@ function buildGround(): THREE.Mesh {
     const g = mix(dirt, GRAVEL, shoulder * smooth(0.45, 0.65, n2 + h2(px, py, 3) * 0.3));
     const dirtH = 0.4 + n2 * 0.15 - rut * 0.2 + stone * 0.3;
     const edge = smooth(ROAD_HALF - 0.05 + (n - 0.5) * 0.3, ROAD_HALF + 0.25 + (n - 0.5) * 0.3, ad);
+    if (MAP) {
+      const h0 = H(x, z), r = 0.45, around = (H(x + r, z) + H(x - r, z) + H(x, z + r) + H(x, z - r)) / 4, cav = clamp((h0 - around) * 9, -1, 1);
+      const sx = (H(x + 0.08, z) - H(x - 0.08, z)) / 0.16, sz = (H(x, z + 0.08) - H(x, z - 0.08)) / 0.16, steep = smooth(0.55, 1.2, Math.hypot(sx, sz));
+      rock = mix(rock, cav < 0 ? mix(rock, CRACK, 0.5) : mix(rock, hex(0x6d655c), 0.55), Math.abs(cav) * 0.8);
+      const band = 0.5 + 0.5 * Math.sin(h0 * 16 + (fbm(x * 0.8, z * 0.8, 77) - 0.5) * 9);
+      rock = mix(rock, mix(hex(0x342e29), hex(0x4f463e), band), steep * 0.6); rockH = rockH * (1 - steep) + band * steep;
+    }
     let c = mix(g, rock, edge), hgt = dirtH + (rockH - dirtH) * edge;
     // build-pad aprons are swept flat
     for (const p of [...PADS, TOWER_AT]) {
@@ -170,8 +186,8 @@ function buildSkirt(): THREE.Mesh {
       uv.push(ua, 1, ua, 0, ub, 1, ub, 1, ua, 0, ub, 0);
     }
   };
-  const hx = GW / 2, hz = GD / 2;
-  edge(-hx, hz, hx, hz, 0); edge(hx, hz, hx, -hz, 4); edge(hx, -hz, -hx, -hz, 8); edge(-hx, -hz, -hx, hz, 12);
+  const { x0, x1, z0, z1 } = EXTENT;
+  edge(x0, z1, x1, z1, 0); edge(x1, z1, x1, z0, 4); edge(x1, z0, x0, z0, 8); edge(x0, z0, x0, z1, 12);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
@@ -233,7 +249,7 @@ function crate(parent: THREE.Object3D, x: number, z: number, yaw: number) {
   for (const s of [-1, 1]) { const b = mesh(new THREE.BoxGeometry(0.52, 0.06, 0.06), MAT.darkSteel, 0, s * 0.15, 0.25, c); b.rotation.x = 0; mesh(new THREE.BoxGeometry(0.52, 0.06, 0.06), MAT.darkSteel, 0, s * 0.15, -0.25, c); }
 }
 function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
-  const g = new THREE.Group(); g.position.set(p.x, 0.02, p.z); parent.add(g);
+  const g = new THREE.Group(); g.position.set(p.x, groundHeight(p.x, p.z) + 0.02, p.z); parent.add(g);
   const plate = mesh(new THREE.CylinderGeometry(0.5, 0.52, 0.05, 6), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 0.5, roughness: 0.6, transparent: true, opacity: 0.45 }), 0, 0, 0, g);
   plate.castShadow = false;
   const ring = mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 6), MAT.brass, 0, 0.03, 0, g); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6;
@@ -248,24 +264,26 @@ const ground = buildGround(); scene.add(ground, buildSkirt());
 const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(), groundBump = groundMat.bumpMap; groundFlat.bumpMap = null;
 const props = new THREE.Group(); scene.add(props);
 {
-  const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1));
+  const R = rng(7), geos = [1, 2, 3, 4, 5, 6].map((s) => rockGeo(s, 1)), area = (GW * GD) / 216;
   let placed = 0;
-  for (let i = 0; i < 400 && placed < 70; i++) {
-    const x = (R() - 0.5) * (GW - 1), z = (R() - 0.5) * (GD - 1);
+  for (let i = 0; i < 400 * area && placed < 70 * area; i++) {
+    const x = GX + (R() - 0.5) * (GW - 1), z = GZ + (R() - 0.5) * (GD - 1);
     if (Math.abs(roadDist(x, z).d) < 1.05) continue;
     if ([...PADS, TOWER_AT].some((p) => Math.hypot(p.x - x, p.z - z) < 0.95)) continue;
     const r = 0.06 + R() ** 2.5 * 0.34, m = mesh(geos[placed % 6], MAT.rock, x, groundHeight(x, z) + r * 0.15, z, props);
     m.scale.setScalar(r); m.rotation.y = R() * 6; placed++;
   }
-  pipe(props, -3.2, -2.3, 0.6, 0.55); pipe(props, 3.2, -3.4, 2.2, 0.4); pipe(props, 0.3, 2.6, -1.1, 0.7); pipe(props, -5.8, 1.4, 1.7, 0.5); pipe(props, 5.9, 2.4, 3.6, 0.6);
-  cog(props, -0.6, -3.3, 0.45, 1.25); cog(props, 6.2, -2.4, 0.38, 1.1); cog(props, -6.4, -2.8, 0.5, 0.95);
-  crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
+  if (!MAP) {
+    pipe(props, -3.2, -2.3, 0.6, 0.55); pipe(props, 3.2, -3.4, 2.2, 0.4); pipe(props, 0.3, 2.6, -1.1, 0.7); pipe(props, -5.8, 1.4, 1.7, 0.5); pipe(props, 5.9, 2.4, 3.6, 0.6);
+    cog(props, -0.6, -3.3, 0.45, 1.25); cog(props, 6.2, -2.4, 0.38, 1.1); cog(props, -6.4, -2.8, 0.5, 0.95);
+    crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
+  }
   for (const p of PADS) hexPad(props, p);
   // loose gravel: one instanced mesh, thick on the road shoulders and scattered across the rock
-  const N = 1400, peb = new THREE.InstancedMesh(rockGeo(11, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const N = Math.round(1400 * area), peb = new THREE.InstancedMesh(rockGeo(11, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   let n = 0;
-  for (let i = 0; i < 9000 && n < N; i++) {
-    const x = (R() - 0.5) * GW, z = (R() - 0.5) * GD, ad = Math.abs(roadDist(x, z).d);
+  for (let i = 0; i < 9000 * area && n < N; i++) {
+    const x = GX + (R() - 0.5) * GW, z = GZ + (R() - 0.5) * GD, ad = Math.abs(roadDist(x, z).d);
     const want = ad < ROAD_HALF - 0.25 ? 0.12 : ad < ROAD_HALF + 0.25 ? 0.9 : 0.25;
     if (R() > want || [...PADS, TOWER_AT].some((p) => Math.hypot(p.x - x, p.z - z) < 0.6)) continue;
     const r = 0.015 + R() ** 3 * 0.05;
@@ -315,7 +333,7 @@ function setWave(on: boolean) {
   if (on && !wave) {
     const opts = { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0', skin: Q.get('skin') !== '0' };
     if (ANIM_WORKER) startAnim(opts); // the worker builds its copy alongside the page's
-    wave = new Wave(ENV, scene, camera, opts);
+    wave = new Wave(ENV, scene, camera, { ...opts, map: MAP ? { pads: PADS, base: MAP.base } : undefined });
   }
   wave?.setVisible(on);
   for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
@@ -415,7 +433,11 @@ function applyCamera(spinA = 0) {
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
   let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, 'Molten Tyrant': 2.4, 'Maw Wyrm': 3, 'Storm Tyrant': 3, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
-  const tgt = towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
+  if (MAP && S.zoom === 'game') { // the whole slab (as the game shows a map), fitted to the screen
+    const e0 = THREE.MathUtils.degToRad(S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55);
+    viewH = Math.max(GD * Math.sin(e0) + 0.8 * Math.cos(e0), GW / aspect) * 1.02;
+  }
+  const tgt = MAP && S.zoom === 'game' ? V(GX, 0, GZ) : towerZ ? TOWER_AT.clone().add(V(0, 0.45, 0)) : follow ? (macro && alien.isGibbed ? alien.gibCentre.clone().add(V(0, 0.08, 0)) : alien.centre.clone().add(V(0, -0.05, 0))) : close ? V(-0.1, 0.25, -0.5) : V(0, 0, 0);
   if (Q.has('vz')) { viewH *= Number(Q.get('vz')); tgt.y += Number(Q.get('vy') ?? 0); } // dev: zoom in on a detail (e.g. a head)
   camera.left = (-viewH * aspect) / 2; camera.right = (viewH * aspect) / 2; camera.top = viewH / 2; camera.bottom = -viewH / 2;
   const elev = S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : S.cam === 'side' ? 12 : 55, yaw = (S.cam === 'iso' ? 45 : S.cam === 'side' ? 70 : 0) + spinA + Number(Q.get('cyaw') ?? 0); // side: a low dev view for checking silhouettes
@@ -605,7 +627,7 @@ function startAnim(opts: { detail: number; skin: boolean }) {
     }
     ANIM.queue.push({ p: new Float64Array(m.buf), bones: m.bones ? new Float32Array(m.bones) : null }); ANIM.ms = m.ms; if (ANIM.state === 'waiting') ANIM.state = 'ready';
   };
-  w.postMessage({ type: 'init', grid: { ...GRID!, y: GRID!.y.slice() }, detail: opts.detail, skin: opts.skin });
+  w.postMessage({ type: 'init', grid: { ...GRID!, y: GRID!.y.slice() }, detail: opts.detail, skin: opts.skin, map: Q.get('map'), inset: Q.get('inset'), hills: Q.get('hills') });
 }
 /** bench: pose the crowd here again (false) or hand it back to the worker (true) */
 function animUse(on: boolean) {

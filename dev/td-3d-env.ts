@@ -1,15 +1,49 @@
 // The test page's road and ground, as the aliens walk them: shared by the page and the animation worker
 // (td-3d-anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
+//
+// Two worlds: the hero diorama (one road across an 18 × 12 slab, the default) and a campaign map (?map=Outpost I),
+// laid out as the game shows it in landscape: the turret on the left, the hive off the right edge.
 import * as THREE from 'three';
 import { V, clamp, smooth, fbm } from './td-3d-util';
+import { BAKED_LEVELS } from '../src/games/towerdefense/sim/baked';
+import { levelGeometry, type TdLevel } from '../src/games/towerdefense/sim/level';
+import { FIELD_H, FIELD_W } from '../src/games/towerdefense/sim/road';
 
-export const ROAD: THREE.Vector2[] = (() => {
+/** world units per game unit on a map: the game's road (half width 4) as wide as the diorama's */
+export const K = 0.2;
+/** game field point → world (x, z): game y runs right to left (turret left), game x top to bottom */
+export const toWorld = (p: { x: number; y: number }) => ({ x: (FIELD_H / 2 - p.y) * K, z: (p.x - FIELD_W / 2) * K });
+export interface MapSpec {
+  level: TdLevel; key: string;
+  /** every route's walk (spawn edge to turret), world (x, z) */
+  roads: THREE.Vector2[][];
+  bridges: THREE.Vector3[]; base: THREE.Vector3; mouth: THREE.Vector3; baseR: number; padR: number;
+  /** the slab: field plus a margin, and room off the right edge for the hive's cave */
+  x0: number; x1: number; z0: number; z1: number;
+}
+/** a campaign map by name ('Outpost I') or key */
+export function mapSpec(name: string): MapSpec | null {
+  const key = Object.keys(BAKED_LEVELS).find((k) => k === name || BAKED_LEVELS[k].name.toLowerCase() === name.toLowerCase());
+  if (!key) return null;
+  const level = BAKED_LEVELS[key], geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
+  const roads = geo.lanes.map((l) => { const pts: THREE.Vector2[] = []; for (let d = 0; d < l.length; d += 0.75) { const q = toWorld(l.at(d)); pts.push(new THREE.Vector2(q.x, q.z)); } const e = toWorld(l.at(l.length)); pts.push(new THREE.Vector2(e.x, e.z)); return pts; });
+  const M = 0.7;
+  return {
+    level, key, roads, bridges: (level.bridges ?? []).map((b) => w(b)), base: w(level.turret), mouth: w(level.hiveMouth), baseR: level.turretR * K, padR: 4.2 * K,
+    x0: toWorld({ x: 0, y: FIELD_H }).x - M, x1: toWorld({ x: 0, y: level.spawnY }).x + 0.4, z0: -FIELD_W / 2 * K - M, z1: FIELD_W / 2 * K + M,
+  };
+}
+export let MAP: MapSpec | null = null;
+
+export let ROAD: THREE.Vector2[] = (() => {
   const c = new THREE.SplineCurve([-9, -5, -2.6, 0, 2.6, 5.2, 9].map((x, i) => new THREE.Vector2(x, [2.9, 2.8, 1.5, 0.35, -0.55, -1.1, -1.2][i])));
   return c.getSpacedPoints(160);
 })();
-
+/** every road on the ground (the diorama has one) */
+export let ROADS: THREE.Vector2[][] = [ROAD];
 /** arc length at each road point */
-export const ROAD_S: number[] = [0]; for (let i = 1; i < ROAD.length; i++) ROAD_S.push(ROAD_S[i - 1] + ROAD[i].distanceTo(ROAD[i - 1]));
+export let ROAD_S: number[] = arcs(ROAD);
+function arcs(r: THREE.Vector2[]) { const s = [0]; for (let i = 1; i < r.length; i++) s.push(s[i - 1] + r[i].distanceTo(r[i - 1])); return s; }
 export function roadAt(s: number) {
   const L = ROAD_S[ROAD_S.length - 1], q = clamp(s, 0, L - 1e-4);
   let i = 1; while (ROAD_S[i] < q) i++;
@@ -21,34 +55,87 @@ export function roadAt(s: number) {
   return { x: a.x + (b.x - a.x) * t, z: a.y + (b.y - a.y) * t, tx, tz };
 }
 
-/** the ground mesh's heights (271 × 181 vertices of a PlaneGeometry), read off as the feet stand on them */
-export interface Grid { y: Float32Array; x0: number; z0: number; dx: number; dz: number }
+/** the ground mesh's heights (nx × nz vertices of a PlaneGeometry), read off as the feet stand on them */
+export interface Grid { y: Float32Array; x0: number; z0: number; dx: number; dz: number; nx: number; nz: number }
 export function gridGround(GRID: Grid, x: number, z: number, outside: (x: number, z: number) => number): number {
-  const fx = (x - GRID.x0) / GRID.dx, fz = (z - GRID.z0) / GRID.dz, i = Math.floor(fx), j = Math.floor(fz);
-  if (i < 0 || j < 0 || i >= 270 || j >= 180) return outside(x, z);
-  const u = fx - i, v = fz - j, Y = GRID.y, k = j * 271 + i;
+  const fx = (x - GRID.x0) / GRID.dx, fz = (z - GRID.z0) / GRID.dz, i = Math.floor(fx), j = Math.floor(fz), n = GRID.nx;
+  if (i < 0 || j < 0 || i >= n - 1 || j >= GRID.nz - 1) return outside(x, z);
+  const u = fx - i, v = fz - j, Y = GRID.y, k = j * n + i;
   // the mesh's own triangles (a, c, b / b, c, d in PlaneGeometry order): exact on its surface
-  return u + v <= 1 ? Y[k] + (Y[k + 1] - Y[k]) * u + (Y[k + 271] - Y[k]) * v : Y[k + 272] + (Y[k + 271] - Y[k + 272]) * (1 - u) + (Y[k + 1] - Y[k + 272]) * (1 - v);
+  return u + v <= 1 ? Y[k] + (Y[k + 1] - Y[k]) * u + (Y[k + n] - Y[k]) * v : Y[k + n + 1] + (Y[k + n] - Y[k + n + 1]) * (1 - u) + (Y[k + 1] - Y[k + n + 1]) * (1 - v);
 }
 
-export const ROAD_HALF = 0.78;
-/** signed distance to the road centre line (+ = right of travel) and arc position */
-export function roadDist(x: number, z: number): { d: number; s: number } {
-  let best = 1e9, sd = 0, bs = 0, acc = 0;
-  for (let i = 0; i < ROAD.length - 1; i++) {
-    const a = ROAD[i], b = ROAD[i + 1], ex = b.x - a.x, ez = b.y - a.y, L2 = ex * ex + ez * ez;
-    const t = clamp(((x - a.x) * ex + (z - a.y) * ez) / L2, 0, 1), px = a.x + ex * t, pz = a.y + ez * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < best) { best = d; sd = Math.sign(ex * (z - a.y) - ez * (x - a.x)) * d; bs = acc + Math.sqrt(L2) * t; }
-    acc += Math.sqrt(L2);
+export let ROAD_HALF = 0.78;
+/** signed distance to the nearest road's centre line (+ = right of travel), the arc position along that road, and
+ *  which road */
+export function roadDist(x: number, z: number): { d: number; s: number; r: number } {
+  let best = 1e9, sd = 0, bs = 0, br = 0;
+  for (let r = 0; r < ROADS.length; r++) {
+    const R = ROADS[r]; let acc = 0;
+    for (let i = 0; i < R.length - 1; i++) {
+      const a = R[i], b = R[i + 1], ex = b.x - a.x, ez = b.y - a.y, L2 = ex * ex + ez * ez, L = Math.sqrt(L2);
+      // far segments are skipped on a cheap bound (a map's roads have thousands)
+      if (Math.abs(x - a.x) - L > best || Math.abs(z - a.y) - L > best) { acc += L; continue; }
+      const t = clamp(((x - a.x) * ex + (z - a.y) * ez) / L2, 0, 1), px = a.x + ex * t, pz = a.y + ez * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < best) { best = d; sd = Math.sign(ex * (z - a.y) - ez * (x - a.x)) * d; bs = acc + L * t; br = r; }
+      acc += L;
+    }
   }
-  return { d: sd, s: bs };
+  return { d: sd, s: bs, r: br };
 }
 
-export const TOWER_AT = V(-1.55, 0, -1.05);
-export const PADS = [V(1.55, 0, -2.45), V(-4.1, 0, 0.35), V(4.2, 0, 0.75), V(-1.3, 0, 3.0)];
+export let TOWER_AT = V(-1.55, 0, -1.05);
+export let PADS = [V(1.55, 0, -2.45), V(-4.1, 0, 0.35), V(4.2, 0, 0.75), V(-1.3, 0, 3.0)];
+/** the slab's extent */
+export let EXTENT = { x0: -9, x1: 9, z0: -6, z1: 6 };
+
+/** switch to a campaign map (the page and the animation worker both call it before building anything) */
+export function setMap(name: string | null): MapSpec | null {
+  MAP = name ? mapSpec(name) : null;
+  if (!MAP) return null;
+  ROADS = MAP.roads; ROAD = ROADS[0]; ROAD_S = arcs(ROAD); ROAD_HALF = MAP.level.roadHalfWidth * K * 0.98;
+  PADS = MAP.level.pads.map((p) => { const q = toWorld(p); return V(q.x, 0, q.z); });
+  TOWER_AT = PADS[0].clone();
+  EXTENT = { x0: MAP.x0, x1: MAP.x1, z0: MAP.z0, z1: MAP.z1 };
+  for (const p of PADS) p.y = groundHeight(p.x, p.z);
+  return MAP;
+}
+
+/** a map's rolling ground, before the road, pads and base are cut into it */
+function hills(x: number, z: number) {
+  // broad swells, mid-size knolls and ridges (ridged noise), and a little lumpiness
+  const ridge = 1 - Math.abs(fbm(x * 0.22 + 5, z * 0.22, 84, 3) - 0.5) * 2;
+  return (fbm(x * 0.09 + 11, z * 0.09 - 4, 81, 3) - 0.5) * 2.2 * HILL + (fbm(x * 0.3, z * 0.3, 82, 3) - 0.5) * 1.1 * HILL + smooth(0.55, 0.95, ridge) * 0.35 * HILL + (fbm(x * 1.1, z * 1.1, 83, 2) - 0.5) * 0.08;
+}
+/** how hilly a map is (?hills=) */
+export let HILL = 1.7;
+export function setHills(v: number) { HILL = v; }
+/** the road bed: the hills smoothed (wide samples) so it rolls gently, sunk by INSET */
+export let INSET = 0;
+export function setInset(v: number) { INSET = v; }
+function roadBed(x: number, z: number) {
+  let h = 0; for (const [a, b] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [0.85, 0.85], [-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85]]) h += hills(x + a, z + b);
+  return h / 9 - INSET;
+}
+function mapHeight(x: number, z: number): number {
+  const M = MAP!, { d } = roadDist(x, z), ad = Math.abs(d), rough = (fbm(x * 3.1, z * 3.1, 9) - 0.5) * 0.05;
+  const bed = roadBed(x, z), half = ROAD_HALF;
+  const road = bed + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((ad - 0.33) ** 2) / 0.004) * 0.015;
+  // the ground beside the road: rises from the bed into the hills over a soft bank (a lip where the road is sunk)
+  const bank = smooth(half - 0.1, half + 0.35 + INSET * 2, ad), lip = INSET > 0 ? Math.exp(-((ad - half - 0.25 - INSET) ** 2) / 0.03) * INSET * 0.5 : Math.exp(-((ad - half - 0.12) ** 2) / 0.02) * 0.05;
+  const field = THREE.MathUtils.lerp(bed + INSET, hills(x, z), smooth(half + 0.3, half + 2.2, ad)) + rough;
+  let h = THREE.MathUtils.lerp(road, field, bank) + lip * bank;
+  // pads and the turret's deck: level aprons at the hills' height there
+  for (const p of PADS) { const r = Math.hypot(x - p.x, z - p.z); if (r < M.padR * 1.6) h = THREE.MathUtils.lerp(padHeight(p.x, p.z), h, smooth(M.padR * 1.05, M.padR * 1.5, r)); }
+  const rb = Math.hypot(x - M.base.x, z - M.base.z); if (rb < M.baseR * 1.5) h = THREE.MathUtils.lerp(roadBed(M.base.x, M.base.z) + 0.02, h, smooth(M.baseR * 0.9, M.baseR * 1.4, rb));
+  return h;
+}
+/** a pad's level: the ground around it (not the road bed, which would sink it into a pit) */
+function padHeight(x: number, z: number) { let h = 0; for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; h += hills(x + Math.cos(a) * 0.7, z + Math.sin(a) * 0.7); } return h / 8 + 0.02; }
 /** the terrain's own height (the ground mesh samples it; between its vertices the feet read the mesh, gridGround) */
 export function groundHeight(x: number, z: number): number {
+  if (MAP) return mapHeight(x, z);
   const { d } = roadDist(x, z), ad = Math.abs(d);
   const rock = (fbm(x * 0.9, z * 0.9, 3) - 0.5) * 0.35 + (fbm(x * 3.1, z * 3.1, 9) - 0.5) * 0.08;
   const road = -0.05 + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((Math.abs(d) - 0.33) ** 2) / 0.004) * 0.02;

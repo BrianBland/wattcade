@@ -174,9 +174,10 @@ const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Colo
 const POOL_K = 0.6;
 const base = THREE.Object3D.prototype.updateMatrixWorld;
 /** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's
- *  still subtrees (td-3d-merge.ts freezeStill) unless an ancestor moved this frame */
+ *  still subtrees (td-3d-merge.ts freezeStill) unless an ancestor moved this frame, and still alien parts baked into
+ *  the skin bone of the part they ride on (td-3d-skin.ts) */
 function skipHidden(this: THREE.Object3D, force?: boolean) {
-  if (!this.visible || this.userData.still) return;
+  if (!this.visible || this.userData.still || this.userData.baked) return;
   if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
   base.call(this, force);
 }

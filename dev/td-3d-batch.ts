@@ -10,6 +10,7 @@
 // pass), custom shaders, sprites, lines,
 // and any mesh whose geometry is replaced at runtime (lightning bolts): those draw as they always did.
 import * as THREE from 'three';
+import { SHADOW_ONLY, depthOnly, depthPlain } from './td-3d-shadow';
 
 const HIDDEN_LAYER = 31;
 const SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', 'needsUpdate']);
@@ -21,7 +22,7 @@ function hashArray(a: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset:
   return (h ^ u.length) >>> 0;
 }
 
-interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; dyn: number; ver: number; bounds?: { box: THREE.Box3; sphere: THREE.Sphere } }
+interface Entry { mesh: THREE.Mesh; geo: THREE.BufferGeometry; batch: THREE.BatchedMesh; id: number; sb?: THREE.BatchedMesh; sid?: number; dyn: number; ver: number; bounds?: { box: THREE.Box3; sphere: THREE.Sphere } }
 
 export class Batcher {
   readonly batches: THREE.BatchedMesh[] = [];
@@ -128,7 +129,30 @@ export class Batcher {
       this.scene.add(b); this.batches.push(b);
       this.stats.geometries += uniq.size;
     }
+    this.buildShadows(groups);
     this.stats.batched = this.entries.length; this.stats.batches = this.batches.length;
+  }
+  /** the shadows of every still-shaped, plainly cast batch, one depth-only batch per face side (td-3d-shadow.ts):
+   *  each part gets a second instance there, and its own batch stops casting */
+  private buildShadows(groups: Map<string, { mat: THREE.Material; cast: boolean; items: Array<{ mesh: THREE.Mesh; n: { g: THREE.BufferGeometry; hash: string }; dyn: boolean }> }>) {
+    const byEntry = new Map<THREE.Mesh, Entry>(); for (const e of this.entries) byEntry.set(e.mesh, e);
+    const sides = new Map<string, { mat: THREE.Material; items: Array<{ e: Entry; n: { g: THREE.BufferGeometry; hash: string } }>; batches: THREE.BatchedMesh[] }>();
+    for (const g of groups.values()) {
+      if (!g.cast || !depthPlain(g.mat) || g.items.some((it) => it.dyn)) continue;
+      const k = g.mat.side + '|' + g.mat.shadowSide; let sd = sides.get(k); if (!sd) sides.set(k, (sd = { mat: depthOnly(g.mat.side, g.mat.shadowSide), items: [], batches: [] }));
+      for (const it of g.items) sd.items.push({ e: byEntry.get(it.mesh)!, n: it.n });
+      sd.batches.push(byEntry.get(g.items[0].mesh)!.batch);
+    }
+    for (const sd of sides.values()) {
+      const uniq = new Map<string, THREE.BufferGeometry>(); for (const it of sd.items) if (!uniq.has(it.n.hash)) uniq.set(it.n.hash, it.n.g);
+      let verts = 0, idx = 0; for (const geo of uniq.values()) { verts += geo.attributes.position.count; idx += geo.index!.count; }
+      const b = new THREE.BatchedMesh(sd.items.length, verts, idx, sd.mat); b.name = 'batch shadow';
+      b.castShadow = true; b.receiveShadow = false; b.frustumCulled = false; b.sortObjects = false; b.visible = false; b.userData.on = true;
+      const ids = new Map<string, number>(); for (const [h, geo] of uniq) ids.set(h, b.addGeometry(geo));
+      for (const it of sd.items) { it.e.sb = b; it.e.sid = b.addInstance(ids.get(it.n.hash)!); }
+      for (const mb of sd.batches) mb.castShadow = false;
+      this.scene.add(b); this.batches.push(b); SHADOW_ONLY.add(b);
+    }
   }
   /** copy every part's world matrix and visibility into its instance; call after the scene's matrices update */
   sync() {
@@ -136,17 +160,17 @@ export class Batcher {
     for (let i = 0; i < this.entries.length; i++) {
       const e = this.entries[i], m = e.mesh;
       if (m.geometry !== e.geo) { // replaced at runtime: hand it back to the normal renderer
-        e.batch.setVisibleAt(e.id, false); m.layers.set(0); this.entries[i] = this.entries[this.entries.length - 1]; this.entries.pop(); i--; continue;
+        e.batch.setVisibleAt(e.id, false); e.sb?.setVisibleAt(e.sid!, false); m.layers.set(0); if (e.sb) m.castShadow = true; this.entries[i] = this.entries[this.entries.length - 1]; this.entries.pop(); i--; continue;
       }
       let o: THREE.Object3D | null = m, vis = true;
       while (o && o !== scene) { if (!o.visible) { vis = false; break; } o = o.parent; }
       if (o !== scene) vis = false;
-      e.batch.setVisibleAt(e.id, vis);
+      e.batch.setVisibleAt(e.id, vis); if (e.sb) e.sb.setVisibleAt(e.sid!, vis);
       if (!vis) continue;
       // only a pose that changed is written: a write re-uploads the batch's whole matrix texture this frame
       const d = (e.batch as unknown as { _matricesTexture: THREE.DataTexture })._matricesTexture.image.data as Float32Array, me = m.matrixWorld.elements, o16 = e.id * 16;
       let same = true; for (let k = 0; k < 16; k++) if (d[o16 + k] !== Math.fround(me[k])) { same = false; break; }
-      if (!same) e.batch.setMatrixAt(e.id, m.matrixWorld);
+      if (!same) { e.batch.setMatrixAt(e.id, m.matrixWorld); if (e.sb) e.sb.setMatrixAt(e.sid!, m.matrixWorld); }
       if (e.dyn >= 0) { const v = (m.geometry.attributes.position as THREE.BufferAttribute).version; if (v !== e.ver) { e.ver = v; e.batch.setGeometryAt(e.dyn, m.geometry); keepBounds(e); } }
     }
   }

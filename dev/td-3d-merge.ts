@@ -14,6 +14,7 @@ const sig = (o: THREE.Object3D): Sig => {
   let s = (o.visible ? 'v' : 'h') + e.map((x) => x.toFixed(5)).join(',');
   if (m.isMesh) {
     const g = m.geometry, a = g.attributes.position as THREE.BufferAttribute;
+    const im = m as THREE.InstancedMesh; if (im.isInstancedMesh) s += '|i' + im.count + ':' + im.instanceMatrix.version + ':' + (im.instanceColor ? im.instanceColor.version : '-');
     s += '|' + g.uuid + ':' + (a ? a.version + ':' + a.count : '') + ':' + (g.index ? g.index.version : '') + ':' + g.drawRange.start + ':' + g.drawRange.count + '|' + (Array.isArray(m.material) ? 'arr' : m.material.uuid);
   }
   return s;
@@ -58,7 +59,14 @@ function watch(roots: THREE.Object3D[], exercise: (check: () => void) => void): 
 
 const KEEP = ['position', 'normal', 'uv'];
 function prep(m: THREE.Mesh, toAnchor: THREE.Matrix4): THREE.BufferGeometry | null {
-  const src = m.geometry;
+  const im = m as THREE.InstancedMesh;
+  if (!im.isInstancedMesh) return prepOne(m.geometry, toAnchor);
+  // a still instanced mesh (a ring of rivets): every instance baked in where it sits
+  const parts: THREE.BufferGeometry[] = [], one = new THREE.Matrix4(), xf = new THREE.Matrix4();
+  for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, one); const g = prepOne(m.geometry, xf.multiplyMatrices(toAnchor, one)); if (!g) { parts.forEach((x) => x.dispose()); return null; } parts.push(g); }
+  const out = parts.length ? mergeGeometries(parts, false) : null; parts.forEach((x) => x.dispose()); return out;
+}
+function prepOne(src: THREE.BufferGeometry, toAnchor: THREE.Matrix4): THREE.BufferGeometry | null {
   if (src.morphAttributes && Object.keys(src.morphAttributes).length) return null;
   const g = new THREE.BufferGeometry();
   const n = src.attributes.position.count;
@@ -104,6 +112,7 @@ function freezeStill(root: THREE.Object3D, moved: Set<THREE.Object3D>) {
  *  one exercise for all of them, each merged under its own root */
 export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
   const { moved, live } = watch(roots, exercise), prints = new Map<THREE.Material, string>();
+  for (const o of moved) o.userData.moves = true; // the skin binds a still part to the moving part it rides on
   const total: MergeStats = { before: 0, after: 0, reasons: {} };
   for (const root of roots) {
     const r = mergeUnder(root, moved, live, prints, skip);
@@ -125,7 +134,8 @@ function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<
     const why = (r: string) => { reasons[r] = (reasons[r] ?? 0) + 1; };
     if (moved.has(m)) return why('moves');
     if (m.children.length) return why('children');
-    if (skipped.has(m) || Array.isArray(m.material) || (m as THREE.InstancedMesh).isInstancedMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+    if (skipped.has(m) || Array.isArray(m.material) || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const im = m as THREE.InstancedMesh; if (im.isInstancedMesh && (im.instanceColor || im.count > 256)) return why('instanced');
     if (m.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return why('hook');
     // see-through surfaces are depth-sorted per object; merged, their facets would draw in a different order
     const mm = m.material as THREE.MeshPhysicalMaterial; if (mm.transparent || mm.transmission > 0) return why('see-through');
@@ -141,11 +151,12 @@ function mergeUnder(root: THREE.Object3D, moved: Set<THREE.Object3D>, live: Set<
   let saved = 0;
   const inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
   for (const g of groups.values()) {
-    if (g.meshes.length < 2) { reasons.alone = (reasons.alone ?? 0) + 1; continue; }
+    const inst = g.meshes.some((m) => (m as THREE.InstancedMesh).isInstancedMesh); // even alone: a batch can't take an InstancedMesh
+    if (g.meshes.length < 2 && !inst) { reasons.alone = (reasons.alone ?? 0) + 1; continue; }
     g.anchor.updateWorldMatrix(true, true); inv.copy(g.anchor.matrixWorld).invert();
     const geos: THREE.BufferGeometry[] = [], used: THREE.Mesh[] = [];
     for (const m of g.meshes) { const p = prep(m, rel.multiplyMatrices(inv, m.matrixWorld)); if (p) { geos.push(p); used.push(m); } }
-    if (geos.length < 2) continue;
+    if (geos.length < 2 && !inst) continue;
     const merged = mergeGeometries(geos, false); geos.forEach((x) => x.dispose());
     if (!merged) continue;
     const out = new THREE.Mesh(merged, g.mat); out.name = 'merged'; out.castShadow = g.cast; out.receiveShadow = g.recv; out.renderOrder = g.order;

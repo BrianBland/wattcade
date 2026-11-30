@@ -12,6 +12,7 @@ import { SPECIES, makeSpecies, type SpeciesId } from './td-3d-species';
 import { Outpost, type Head } from './td-3d-outpost';
 import { Lobber, type Munition } from './td-3d-lob';
 import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from './td-3d-towers';
+import { hookShadowOnly } from './td-3d-shadow';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { Bolt, TeslaTower } from './td-3d-tesla';
 import { RailHoles, RailTrace } from './td-3d-rail';
@@ -36,7 +37,7 @@ const canvas = document.getElementById('gl') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: Q.has('shot') });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 // shadows render once per frame (the loop flags them), not again for every cube-map face the Prism captures
-renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.autoUpdate = false; hookShadowOnly(renderer); // the crowd's depth-only shadow skins
 // the refraction behind glass is blurred by its roughness anyway: half-resolution costs nothing visible
 renderer.transmissionResolutionScale = 0.5;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

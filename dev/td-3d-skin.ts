@@ -6,6 +6,7 @@
 // they just move to a hidden layer. A hidden original gets a zero matrix, so its vertices vanish with it.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SHADOW_ONLY, depthOnly, depthPlain } from './td-3d-shadow';
 
 const HIDDEN_LAYER = 31;
 
@@ -38,7 +39,7 @@ function eligible(m: THREE.Mesh): boolean {
   return true;
 }
 
-interface Bone { o: THREE.Mesh; inv: THREE.Matrix4 | null; mesh: number; alien: number; vis: boolean }
+interface Bone { o: THREE.Object3D; inv: THREE.Matrix4 | null; mesh: number[]; alien: number; vis: boolean }
 
 export class AlienSkin {
   readonly meshes: THREE.SkinnedMesh[] = [];
@@ -48,23 +49,35 @@ export class AlienSkin {
   /** take over drawing the eligible meshes under each alien's top-level objects (`aliens[i]`), adding the skinned
    *  meshes to `scene`. `half[i]`: 0 if alien i is posed every frame, else 1 or 2, posed when (frame + half) is even */
   constructor(scene: THREE.Scene, aliens: THREE.Object3D[][], private half: number[]) {
-    const groups = new Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number }>();
+    const groups: Groups = new Map();
     const _s = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
     aliens.forEach((roots, ai) => { for (const root of roots) root.updateWorldMatrix(false, true); });
+    const anchorBone = new Map<THREE.Object3D, number>(), _rel = new THREE.Matrix4(), _inv = new THREE.Matrix4();
     aliens.forEach((roots, ai) => { const q = half[ai] ? (half[ai] & 1) + 1 : 0; for (const root of roots) root.traverse((o) => {
       const m = o as THREE.Mesh; if (!eligible(m)) return;
       m.updateMatrix();
+      // a part that never moves on the one it rides on (mergeStatic's exercise marks the ones that do) is baked into
+      // that part's bone: fewer bones, and its own matrices never need computing again
+      let a: THREE.Object3D = m, shown = m.visible;
+      if (!m.userData.moves && !m.children.length) { a = m.parent!; while (!a.userData.moves && !roots.includes(a) && a.parent) { shown &&= a.visible; a = a.parent; } }
+      if (a !== m) {
+        if (!shown) return; // hidden for good under a still group: never drawn
+        let bi = anchorBone.get(a);
+        if (bi === undefined) { bi = this.bones.length; anchorBone.set(a, bi); this.bones.push({ o: a, inv: null, mesh: [], alien: ai, vis: false }); }
+        _rel.multiplyMatrices(_inv.copy(a.matrixWorld).invert(), m.matrixWorld);
+        const g = prep(m.geometry, _rel, bi, q, m.matrixWorld.determinant() < 0); if (!g) return;
+        this.add(groups, m, g, bi);
+        m.userData.baked = true; // skipped by the wave's world-matrix pass
+        return;
+      }
       const bi = this.bones.length;
       // the mesh's own scale goes into its vertices (and the inverse into its bone), so the skinned normals stay right
       // under a non-uniform scale: a skinned normal is only rotated, never inverse-transposed
       m.matrix.decompose(_p, _q, _s);
       const uniform = Math.abs(_s.x - _s.y) < 1e-6 && Math.abs(_s.y - _s.z) < 1e-6;
-      const g = prep(m.geometry, uniform ? null : _s, bi, q, m.matrixWorld.determinant() < 0); if (!g) return;
-      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: -1, alien: ai, vis: false });
-      const mat = m.material as THREE.Material, key = mat.uuid + '|' + m.castShadow;
-      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat, cast: m.castShadow, geos: [], id: groups.size }));
-      gr.geos.push(g); this.bones[bi].mesh = gr.id;
-      m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
+      const g = prep(m.geometry, uniform ? null : new THREE.Matrix4().makeScale(_s.x, _s.y, _s.z), bi, q, m.matrixWorld.determinant() < 0); if (!g) return;
+      this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: [], alien: ai, vis: false });
+      this.add(groups, m, g, bi);
     }); });
     if (!this.bones.length) return;
     const slots = 1 + 2 * this.bones.length, dummy = new THREE.Bone(), ident = new THREE.Matrix4();
@@ -72,13 +85,27 @@ export class AlienSkin {
     this.skeleton.computeBoneTexture();
     this.skeleton.update = () => {}; // filled by sync(), before the renderer culls
     for (const gr of groups.values()) {
-      const geo = mergeGeometries(gr.geos, false); gr.geos.forEach((x) => x.dispose()); if (!geo) { this.byGroup.push(null); continue; }
-      const sm = new THREE.SkinnedMesh(geo, gr.mat); sm.name = 'alien skin';
-      sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = true;
-      sm.matrixAutoUpdate = false; scene.add(sm); this.meshes.push(sm); this.byGroup.push(sm);
+      const geo = mergeGeometries(gr.geos, false); if (!geo) { this.byGroup.push(null); continue; }
+      const sm = new THREE.SkinnedMesh(geo, gr.mat); sm.name = gr.shadow ? 'alien skin shadow' : 'alien skin';
+      sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = !gr.shadow;
+      sm.matrixAutoUpdate = false; scene.add(sm); this.byGroup.push(sm);
+      if (gr.shadow) { sm.visible = false; sm.userData.on = true; SHADOW_ONLY.add(sm); } else this.meshes.push(sm);
     }
+    for (const gr of groups.values()) gr.geos.forEach((x) => x.dispose());
   }
-  setVisible(v: boolean) { this.shown = v; for (const m of this.meshes) m.visible = v; }
+  private add(groups: Groups, m: THREE.Mesh, g: THREE.BufferGeometry, bi: number) {
+    const mat = m.material as THREE.Material, bm = this.bones[bi].mesh;
+    // its shadow goes into one depth-only skin per face side, for every material at once (a depth pass only needs the
+    // shape), unless the material shapes the depth itself (cut-outs, displacement)
+    const own = m.castShadow && !depthPlain(mat), into = (key: string, gmat: THREE.Material, cast: boolean, shadow: boolean) => {
+      let gr = groups.get(key); if (!gr) groups.set(key, (gr = { mat: gmat, cast, geos: [], id: groups.size, shadow }));
+      gr.geos.push(g); if (!bm.includes(gr.id)) bm.push(gr.id); // a shared bone can sit in several skins
+    };
+    into(mat.uuid + '|' + own, mat, own, false);
+    if (m.castShadow && !own) { const side = mat.shadowSide ?? -1; into('shadow|' + mat.side + '|' + side, depthOnly(mat.side, mat.shadowSide), true, true); }
+    m.layers.set(HIDDEN_LAYER); m.userData.skinned = true;
+  }
+  setVisible(v: boolean) { this.shown = v; for (const m of this.byGroup) if (m) { if (m.userData.on !== undefined) m.userData.on = v; else m.visible = v; } }
   /** bone matrices from the originals' world matrices: call once a frame after the scene's updateMatrixWorld and
    *  before rendering, with the wave's frame count. A half-rate alien's bones move on the frames it was posed (the
    *  latest pose becomes the one before); a part that is hidden or shown again jumps straight there. A skinned mesh
@@ -91,22 +118,24 @@ export class AlienSkin {
     for (let i = 0; i < this.bones.length; i++) {
       const b = this.bones[i], { o, inv } = b, cur = 32 + i * 32, prev = cur - 16;
       let p: THREE.Object3D | null = o, vis = true; while (p) { if (!p.visible) { vis = false; break; } p = p.parent; }
-      if (vis) live[b.mesh] = true;
+      if (vis) for (const k of b.mesh) live[k] = true;
       if (!vis) { if (b.vis || first) { out.set(ZERO.elements, prev); out.set(ZERO.elements, cur); b.vis = false; } continue; }
       if (!posed[b.alien] && b.vis) continue; // between poses: the shader eases from the pose before to the latest
       const e = inv ? _m.multiplyMatrices(o.matrixWorld, inv).elements : o.matrixWorld.elements;
       if (b.vis) out.copyWithin(prev, cur, cur + 16); else out.set(e, prev); // just shown: no easing in from nowhere
       out.set(e, cur); b.vis = true;
     }
-    this.byGroup.forEach((m, i) => { if (m) m.visible = live[i]; });
+    this.byGroup.forEach((m, i) => { if (!m) return; if (m.userData.on !== undefined) m.userData.on = live[i]; else m.visible = live[i]; });
     if (sk.boneTexture) sk.boneTexture.needsUpdate = true;
   }
   private posed: boolean[] = []; private lastFrame = -1;
 }
 const TMP = new THREE.Matrix4();
+type Groups = Map<string, { mat: THREE.Material; cast: boolean; geos: THREE.BufferGeometry[]; id: number; shadow: boolean }>;
+
 
 const KEEP = ['position', 'normal', 'uv'] as const;
-function prep(src: THREE.BufferGeometry, scale: THREE.Vector3 | null, bone: number, phase: number, mirrored: boolean): THREE.BufferGeometry | null {
+function prep(src: THREE.BufferGeometry, xf: THREE.Matrix4 | null, bone: number, phase: number, mirrored: boolean): THREE.BufferGeometry | null {
   const n = src.attributes.position.count, g = new THREE.BufferGeometry();
   for (const k of KEEP) {
     const a = src.attributes[k] as THREE.BufferAttribute | undefined;
@@ -115,13 +144,9 @@ function prep(src: THREE.BufferGeometry, scale: THREE.Vector3 | null, bone: numb
   }
   g.setIndex(src.index ? Array.from(src.index.array as ArrayLike<number>) : Array.from({ length: n }, (_, i) => i));
   if (!g.attributes.normal) g.computeVertexNormals();
-  if (scale) {
-    const P = g.attributes.position.array as Float32Array, N = g.attributes.normal.array as Float32Array;
-    for (let i = 0; i < n; i++) {
-      P[i * 3] *= scale.x; P[i * 3 + 1] *= scale.y; P[i * 3 + 2] *= scale.z;
-      const nx = N[i * 3] / scale.x, ny = N[i * 3 + 1] / scale.y, nz = N[i * 3 + 2] / scale.z, l = Math.hypot(nx, ny, nz) || 1;
-      N[i * 3] = nx / l; N[i * 3 + 1] = ny / l; N[i * 3 + 2] = nz / l;
-    }
+  if (xf) { // bake a transform into the vertices: positions by it, normals by its inverse transpose
+    g.attributes.position.applyMatrix4(xf);
+    (g.attributes.normal as THREE.BufferAttribute).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(xf)); // (normalized)
   }
   // a mirrored mesh draws with its front faces flipped by the renderer; skinned, nothing flips them, so the winding does
   if (mirrored) { const ia = g.index!.array as Uint32Array | Uint16Array; for (let i = 0; i < ia.length; i += 3) { const t = ia[i + 1]; ia[i + 1] = ia[i + 2]; ia[i + 2] = t; } }

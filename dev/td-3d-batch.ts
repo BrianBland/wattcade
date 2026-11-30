@@ -29,6 +29,8 @@ export class Batcher {
   private entries: Entry[] = [];
   private texKey = new Map<THREE.Texture, string>();
   private normGeo = new Map<THREE.BufferGeometry, { g: THREE.BufferGeometry; hash: string }>();
+  /** parts handed back to the normal renderer so far (their geometry was replaced at runtime) */
+  handbacks = 0;
   stats = { meshes: 0, batched: 0, geometries: 0, batches: 0, skipped: {} as Record<string, number> };
   constructor(private scene: THREE.Scene) {}
 
@@ -160,7 +162,7 @@ export class Batcher {
     for (let i = 0; i < this.entries.length; i++) {
       const e = this.entries[i], m = e.mesh;
       if (m.geometry !== e.geo) { // replaced at runtime: hand it back to the normal renderer
-        e.batch.setVisibleAt(e.id, false); e.sb?.setVisibleAt(e.sid!, false); m.layers.set(0); if (e.sb) m.castShadow = true; this.entries[i] = this.entries[this.entries.length - 1]; this.entries.pop(); i--; continue;
+        e.batch.setVisibleAt(e.id, false); e.sb?.setVisibleAt(e.sid!, false); m.layers.set(0); if (e.sb) m.castShadow = true; this.handbacks++; this.entries[i] = this.entries[this.entries.length - 1]; this.entries.pop(); i--; continue;
       }
       let o: THREE.Object3D | null = m, vis = true;
       while (o && o !== scene) { if (!o.visible) { vis = false; break; } o = o.parent; }

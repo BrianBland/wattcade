@@ -28,7 +28,7 @@ export class Wave {
   /** the rider's turret, at the end of the road */
   outpost!: Outpost;
   readonly buildMs: number;
-  readonly batcher: Batcher | null = null; readonly sprites: SpriteBatcher | null = null;
+  readonly batcher: Batcher | null = null; readonly sprites: SpriteBatcher | null = null; private inert: THREE.Object3D[] = []; private roots: THREE.Object3D[] = []; private handbacks = 0;
   /** each material's look as built, before its tower's level and animation moved it (see Batcher.build) */
   private keys = new Map<THREE.Material, string>();
   private R = rng(9);
@@ -53,6 +53,13 @@ export class Wave {
     for (const o of mine) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } });
     this.batcher?.build(mine, this.keys);
     if (opts.batch !== false) this.sprites = new SpriteBatcher(scene, mine); // the towers' glints and flares: one draw per look
+    // ~20,000 nodes now only feed the batches and skins (their meshes sit on a hidden layer): hide those subtrees from
+    // three for the length of each render, so its scene walk (the view, every shadow and reflection pass) skips them
+    this.roots = mine; for (const o of mine) if (collectInert(o, this.inert)) this.inert.push(o);
+    const before0 = scene.onBeforeRender as (...a: unknown[]) => void, after0 = scene.onAfterRender as (...a: unknown[]) => void, inert = this.inert, was: boolean[] = [];
+    const S = scene as unknown as { onBeforeRender: (...a: unknown[]) => void; onAfterRender: (...a: unknown[]) => void };
+    S.onBeforeRender = (...a: unknown[]) => { before0.apply(scene, a); for (let i = 0; i < inert.length; i++) { was[i] = inert[i].visible; inert[i].visible = false; } };
+    S.onAfterRender = (...a: unknown[]) => { for (let i = 0; i < inert.length; i++) inert[i].visible = was[i]; after0.apply(scene, a); };
     // each crowd alien's glow light becomes a pool of its colour on the ground under it: one additive draw for all
     const POOL = new THREE.CanvasTexture((() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c; })());
     this.poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: POOL, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), Math.max(1, this.pools.length));
@@ -135,6 +142,7 @@ export class Wave {
     }
     pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
     if (upload) this.batcher?.sync();
+    if (this.batcher && this.batcher.handbacks !== this.handbacks) { this.handbacks = this.batcher.handbacks; this.inert.length = 0; for (const o of this.roots) if (collectInert(o, this.inert)) this.inert.push(o); }
     for (const sk of this.skins) sk.sync(this.frame);
   }
   update(t: number, dt: number, camera: THREE.Camera, R: () => number) {
@@ -182,6 +190,18 @@ function skipHidden(this: THREE.Object3D, force?: boolean) {
   if (!this.visible || this.userData.still || this.userData.baked) return;
   if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
   base.call(this, force);
+}
+
+/** the largest subtrees under `o` that three would draw nothing from: meshes, sprites and lines only on the hidden
+ *  layer (taken over by the batches and skins), lights switched off. Returns whether `o` itself is such a subtree */
+function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
+  const r = o as THREE.Mesh & THREE.Light & THREE.Sprite;
+  let inert = !(r.isLight && o.visible) && !((r.isMesh || r.isSprite || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && (o.layers.mask & 1));
+  if ((o as THREE.Camera).isCamera) inert = false;
+  const kids = o.children.map((c) => collectInert(c, [])); // first pass: which children are inert
+  if (inert && kids.every(Boolean)) return true;
+  o.children.forEach((c, i) => { if (kids[i]) out.push(c); else collectInert(c, out); });
+  return false;
 }
 
 /** a short version of the page's exercise sweep: turning and firing, so moving parts stay separate. A wave tower

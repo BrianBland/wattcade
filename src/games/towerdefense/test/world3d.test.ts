@@ -16,7 +16,7 @@ const at = (cam: THREE.Camera, W: number, H: number, p: { x: number; y: number }
 const flat = (x: number, z: number) => 0 * x * z;
 function stageFor(W: number, H: number, bottom: number): Stage {
   const L = layout(W, H, { top: 0, right: 0, bottom, left: 0 }, true, level), g = levelGeometry(level);
-  return { field: L.field, W, H, at: (x, y, h = 0) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, h, q.z); }, ground: flat, turret: level.turret, pads: g.pads, ahead: g.road[Math.max(0, g.road.length - 12)] };
+  return { field: L.field, W, H, at: (x, y, h = 0) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, h, q.z); }, ground: flat, turret: level.turret, pads: g.pads, ahead: g.road[Math.max(0, g.road.length - 12)], road: g.road };
 }
 type Snap = Parameters<Director['update']>[0];
 const snap = (o: Partial<Snap> = {}): Snap => ({ phase: 'run', loading: false, padCursor: 0, workshop: null, towers: [], enemies: [], baseHp: 100, baseMaxHp: 100, ...o } as unknown as Snap);
@@ -57,6 +57,20 @@ describe('3D battlefield camera', () => {
     expect(d.pose!.dist).toBeLessThan(ov.dist * 0.85); expect(d.pose!.dist).toBeGreaterThanOrEqual(ov.dist / ZOOM - 1e-6);
     applyPose(cam, d.pose!, W, H, R);
     for (const p of [lead, next]) expect(inBox(cam, st, R, p)).toBe(true);
+  });
+  it('holds key angles along the road and keeps the front in frame as it walks', () => {
+    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st);
+    d.overview(st);
+    expect(d.shots.length).toBeGreaterThan(2);
+    const goals = new Set<string>();
+    for (let k = 0.2; k < 0.9; k += 0.002) {
+      const lead = roadAt(k), s = snap({ enemies: [enemy(1, lead.x, lead.y, k)] as never });
+      for (let i = 0; i < 3; i++) d.update(s, st, 1 / 30);
+      const v = d.actionView(s, st, d.overview(st)); goals.add(`${v.x.toFixed(3)},${v.z.toFixed(3)},${v.yaw.toFixed(3)}`);
+      applyPose(cam, v, W, H, R); expect(inBox(cam, st, R, lead)).toBe(true);
+    }
+    // a handful of angles over the whole walk, not one per step
+    expect(goals.size).toBeLessThanOrEqual(d.shots.length + 1);
   });
   it('shows the whole map while the D-pad steps, then returns to the action', () => {
     const st = stageFor(W, H, bottom), d = new Director(), ov = d.overview(st), lead = roadAt(0.7);

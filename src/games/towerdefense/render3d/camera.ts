@@ -7,8 +7,9 @@
 //  - free: the rider's own pan / pinch / twist / tilt (touch), easing back to the director after FREE_S
 // Yaw stays at the 2D field's orientation (turret left in landscape, at the bottom in portrait) except in the last
 // stand and free modes; the D-pad's pad steps are screen directions, so a D-pad press always returns to the overview,
-// which restores it. Everything eases with exponential springs (fast zoom-out, slow zoom-in) and the goal only moves
-// past a dead zone. Pure: no DOM, unit-tested in test/world3d.test.ts.
+// which restores it. The action view holds key angles (`Shot`s): each frames a stretch of road with its pads, turned to
+// fit the screen; the camera glides to the next one as the wave's front moves on, instead of chasing the lead alien.
+// Everything eases through two exponential stages (the goal, then the pose), with a fast zoom-out and a slow zoom-in. Pure: no DOM, unit-tested in test/world3d.test.ts.
 import * as THREE from 'three';
 import type { FieldView } from '../render/fieldView';
 import { fieldRect } from '../render/fieldView';
@@ -104,7 +105,15 @@ export interface Stage {
   ground(x: number, z: number): number;
   /** game units: the turret, the build pads, and a road point ~30 units up the road from the turret */
   turret: { x: number; y: number }; pads: Array<{ x: number; y: number }>; ahead: { x: number; y: number };
+  /** lane 0's road centre line, from the hive to the turret (game units) */
+  road: ReadonlyArray<{ x: number; y: number }>;
 }
+/** a key angle: the pose that frames lane 0's road from d0 to d1 (game units along it) with the pads beside it */
+export interface Shot { d0: number; d1: number; pose: Pose }
+/** game units of road one key angle frames, and how far the next one starts along (they overlap) */
+export const SHOT_LEN = 46, SHOT_STEP = 23;
+/** turns tried for a key angle either side of the field's own orientation (radians, each way) */
+const SHOT_TURN = Math.PI / 12, SHOT_TURNS = 4;
 /** the rider's own view (touch) */
 export interface Manual { pose: Pose; at: number }
 
@@ -123,6 +132,8 @@ export class Director {
   private lastUntil = -1; private arrivalUntil = -1; private arrivalAt = -99; private arrivalIds: number[] = [];
   private seen = new Set<number>(); private bossId = -1; private lastMode: Mode = 'overview';
   private ov: Pose | null = null; private ovKey = '';
+  /** the level's key angles (built with the overview), the road's cumulative lengths, and the one in use */
+  shots: Shot[] = []; private cum: number[] = []; private shot = -1;
 
   /** forget everything (a new level or run) */
   reset() { this.pose = this.goal = null; this.manual = null; this.seen.clear(); this.bossId = -1; this.cursor = -1; this.overviewUntil = this.buildUntil = this.lastUntil = this.arrivalUntil = -1; this.ovKey = ''; }
@@ -143,8 +154,38 @@ export class Director {
     for (const [x, y] of [[0, 0], [FIELD_W, 0], [0, FIELD_H], [FIELD_W, FIELD_H]]) pts.push(st.at(x, y, 0));
     for (const p of [...st.pads, st.turret]) pts.push(st.at(p.x, p.y, 0.6));
     this.ov = fit(pts, yawOf(st.field), () => PITCH_FAR, focal(st.H), R.w / 2, R.h / 2, st.ground, 1, 60); this.ovKey = key;
+    this.buildShots(st, this.ov); this.shot = -1;
     return this.ov;
   }
+  /** key angles along lane 0's road: each frames SHOT_LEN of road and the pads beside it, at the turn that frames it tightest */
+  private buildShots(st: Stage, ov: Pose) {
+    const road = st.road, cum = this.cum = [0];
+    for (let i = 1; i < road.length; i++) cum.push(cum[i - 1] + Math.hypot(road[i].x - road[i - 1].x, road[i].y - road[i - 1].y));
+    const total = cum[cum.length - 1], on = (p: { x: number; y: number }) => p.x >= 0 && p.x <= FIELD_W && p.y >= 0 && p.y <= FIELD_H;
+    const first = cum[Math.max(0, road.findIndex(on))] ?? 0, base = yawOf(st.field);
+    this.shots = [];
+    for (let d0 = first; d0 < total - SHOT_STEP * 0.5 || !this.shots.length; d0 += SHOT_STEP) {
+      const d1 = Math.min(total, d0 + SHOT_LEN), pts: P3[] = [], near: Array<{ x: number; y: number }> = [];
+      road.forEach((p, i) => { if (cum[i] >= d0 && cum[i] <= d1 && on(p)) { pts.push(st.at(p.x, p.y, 0.4)); near.push(p); } });
+      for (const p of st.pads) if (near.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 11)) pts.push(st.at(p.x, p.y, 0.8));
+      if (d1 >= total - 4) pts.push(st.at(st.turret.x, st.turret.y, 0.8));
+      if (!pts.length) continue;
+      let best: Pose | null = null, score = Infinity;
+      for (let k = -SHOT_TURNS; k <= SHOT_TURNS; k++) {
+        const p = this.fitIn(st, pts, ov, 0.88, undefined, base + k * SHOT_TURN), sc = p.dist * (1 + 0.12 * Math.abs(k) / SHOT_TURNS);
+        if (sc < score) { score = sc; best = p; }
+      }
+      this.shots.push({ d0, d1, pose: best! });
+      if (d1 >= total) break;
+    }
+  }
+  /** how far along lane 0's road a game point is (its nearest road sample) */
+  roadD(x: number, y: number): number {
+    const road = (this.stageRoad ?? []); let bd = Infinity, d = 0;
+    for (let i = 0; i < road.length; i++) { const q = Math.hypot(road[i].x - x, road[i].y - y); if (q < bd) { bd = q; d = this.cum[i] ?? 0; } }
+    return d;
+  }
+  private stageRoad: Stage['road'] | null = null;
   /** elevation for a distance: lower as the camera closes in */
   pitchFor(dist: number, ov: number) {
     const near = ov / ZOOM, k = Math.max(0, Math.min(1, Math.log(dist / near) / Math.log(ov / near)));
@@ -155,11 +196,15 @@ export class Director {
   update(s: TdSnapshot, st: Stage, dt: number): Pose {
     this.now += dt;
     const ov = this.overview(st), goal = this.choose(s, st, ov);
-    // dead zone: the goal moves only when it's off by more than a sliver of the frame (or the mode changed)
-    const g = this.goal, frame = 2 * (g?.dist ?? goal.dist) * Math.tan(LENS / 2);
-    if (!g || this.mode !== this.lastMode || this.mode === 'free' || Math.hypot(goal.x - g.x, goal.z - g.z) > 0.05 * frame || Math.abs(Math.log(goal.dist / g.dist)) > 0.06 || Math.abs(goal.pitch - g.pitch) > 0.03 || Math.abs(wrap(goal.yaw - g.yaw)) > 0.03) this.goal = goal;
+    // first stage: the goal glides toward what this frame wants (so a target that steps never jolts the view)
+    if (!this.goal || this.mode === 'free') this.goal = { ...goal };
+    else {
+      const g = this.goal, k = ease(dt, 0.45);
+      g.x += (goal.x - g.x) * k; g.y += (goal.y - g.y) * k; g.z += (goal.z - g.z) * k; g.pitch += (goal.pitch - g.pitch) * k; g.yaw += wrap(goal.yaw - g.yaw) * k;
+      g.dist = Math.exp(Math.log(g.dist) + (Math.log(goal.dist) - Math.log(g.dist)) * (goal.dist > g.dist ? ease(dt, 0.15) : k));
+    }
     this.lastMode = this.mode;
-    const G = this.goal!;
+    const G = this.goal;
     if (!this.pose || dt <= 0 && !this.pose) this.pose = { ...G };
     const p = this.pose, free = this.mode === 'free';
     if (free) Object.assign(p, G);
@@ -173,7 +218,7 @@ export class Director {
   }
 
   private choose(s: TdSnapshot, st: Stage, ov: Pose): Pose {
-    const now = this.now, run = s.phase === 'run' && !s.loading;
+    const now = this.now, run = s.phase === 'run' && !s.loading; this.stageRoad = st.road;
     // D-pad: the pad cursor stepped (not the first pick after a menu)
     if (s.padCursor >= 0 && this.cursor >= 0 && s.padCursor !== this.cursor) { this.overviewUntil = now + OVERVIEW_S; this.manual = null; this.pinned = false; }
     this.cursor = s.padCursor;
@@ -212,26 +257,28 @@ export class Director {
   }
 
   actionView(s: TdSnapshot, st: Stage, ov: Pose): Pose {
-    // the front of the column: each road's lead alien, the lead Glider and the boss; the turret joins once the front
-    // is near it. The aliens close behind each lead join when the frame stays close enough.
-    const tur = st.turret, must: P3[] = [], nice: P3[] = [], leads: Array<{ x: number; y: number }> = [];
-    const roads = new Map<number, typeof s.enemies>();
-    let flyLead: (typeof s.enemies)[number] | null = null;
+    // the wave's front: the walker furthest along the road (any lane, measured on lane 0) holds a key angle; the
+    // angle changes only once the front nears its far end (or falls behind its start)
+    let front = -1, flyers: P3[] = [];
     for (const e of s.enemies) {
-      if (e.kind === 'boss') { must.push(st.at(e.x, e.y, 1.2)); leads.push(e); }
-      if (e.flying) { if (!flyLead || e.progress > flyLead.progress) flyLead = e; continue; }
-      const l = e.lane ?? 0; if (!roads.has(l)) roads.set(l, []); roads.get(l)!.push(e);
+      if (e.flying) { flyers.push(st.at(e.x, e.y, 1.5)); continue; }
+      front = Math.max(front, this.roadD(e.x, e.y));
     }
-    if (!roads.size && !flyLead) return ov;
-    for (const list of roads.values()) {
-      list.sort((a, b) => b.progress - a.progress);
-      const lead = list[0]; must.push(st.at(lead.x, lead.y, 0.5)); leads.push(lead);
-      for (const e of list.slice(1, 8)) if (Math.hypot(e.x - lead.x, e.y - lead.y) < ACTION_PACK) nice.push(st.at(e.x, e.y, 0.5));
+    if (front < 0) {
+      if (!flyers.length) { this.shot = -1; return ov; }
+      const v = this.fitIn(st, [...flyers, st.at(st.turret.x, st.turret.y, 0.8)], ov, 0.85);
+      return v.dist >= ov.dist * 0.85 ? ov : v;
     }
-    if (flyLead) { must.push(st.at(flyLead.x, flyLead.y, 1.5)); leads.push(flyLead); }
-    if (leads.some((e) => Math.hypot(e.x - tur.x, e.y - tur.y) < ACTION_TURRET)) must.push(st.at(tur.x, tur.y, 0.8));
-    const a = this.fitIn(st, [...must, ...nice], ov, 0.8);
-    const v = a.dist <= ov.dist * 0.6 ? a : this.fitIn(st, must, ov, 0.8);
+    const shots = this.shots; if (!shots.length) return ov;
+    const cur = shots[this.shot];
+    if (!cur || front > cur.d1 - 6 || front < cur.d0 + 2) {
+      // the angle whose stretch has the front about three quarters along it (the pack behind it in view)
+      let bi = 0, bd = Infinity;
+      shots.forEach((sh, i) => { const want = sh.d0 + (sh.d1 - sh.d0) * 0.72, q = Math.abs(front - want); if (front <= sh.d1 - 3 && q < bd) { bd = q; bi = i; } });
+      if (bd === Infinity) bi = shots.length - 1;
+      this.shot = bi;
+    }
+    const v = shots[this.shot].pose;
     return v.dist >= ov.dist * 0.85 ? ov : v;
   }
   buildView(s: TdSnapshot, st: Stage, ov: Pose): Pose {

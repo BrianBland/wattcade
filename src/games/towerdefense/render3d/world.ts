@@ -11,7 +11,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { BikeState } from '../../../contracts';
-import { TOWERS } from '../sim/defs';
+import { LEVEL_RANGE, TOWERS } from '../sim/defs';
 import { levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
 import { FIELD_H, FIELD_W } from '../sim/road';
 import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
@@ -36,6 +36,8 @@ type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3 }
 /** a corpse stays this long (sim seconds) before its alien goes back to the pool */
 const CORPSE_S = 6;
+/** world units from a Flame Tower's pad centre to its nozzle */
+const FLAME_MUZZLE = 0.25;
 const TAU = Math.PI * 2;
 
 /** game field point (and height above the ground) → world */
@@ -194,7 +196,7 @@ export class World3D {
     let i = road.length - 1, d = 0;
     while (i > 0 && d < 30) { d += Math.hypot(road[i].x - road[i - 1].x, road[i].y - road[i - 1].y); i--; }
     const ahead = road.length ? road[i] : { x: tur.x, y: tur.y - 30 };
-    return this.stage = { field: this.field, W: this.W, H: this.H, at: (x, y, h = 0) => worldAt(x, y, h), ground: groundAt, turret: tur, pads: this.geo.pads, ahead };
+    return this.stage = { field: this.field, W: this.W, H: this.H, at: (x, y, h = 0) => worldAt(x, y, h), ground: groundAt, turret: tur, pads: this.geo.pads, ahead, road: this.geo.road };
   }
   /** move the camera: dt seconds of easing toward what the director frames (0: snap to the overview when new) */
   private aim(dt: number, s?: TdSnapshot) {
@@ -343,7 +345,8 @@ export class World3D {
       worldAt(p.x + Math.sin(tv.angle) * range * 0.6, p.y - Math.cos(tv.angle) * range * 0.6, 0.15, e.aim);
       const tw = e.t;
       if (tw instanceof TeslaTower) { if ((e.arcT -= dt) <= 0) { tw.update(t, this.R, e.firing > t); e.arcT = 0.07; } }
-      else if (tw instanceof Flamethrower) tw.update(t, dt, e.aim, this.flaming(tv, s), Math.min(1.6, range * K * 0.6));
+      // the Flame Tower's jet reaches as far as its cone burns (its range at its level, from the pad's centre)
+      else if (tw instanceof Flamethrower) tw.update(t, dt, e.aim, this.flaming(tv, s), Math.max(0.4, range * LEVEL_RANGE[tv.level - 1] * K - FLAME_MUZZLE));
       else if (tw instanceof PrismLens) tw.update(t, dt, this.camera);
       else tw.update(t, dt, e.aim);
     }
@@ -353,8 +356,8 @@ export class World3D {
     for (const [pad, e] of this.towers) {
       if (!(e.t instanceof Flamethrower)) continue;
       const tv = s.towers.find((x) => x.pad === pad); if (!tv || !this.flaming(tv, s)) continue;
-      const m = e.t.muzzle(), reach = Math.min(1.6, TOWERS.flamer.range * K * 0.9);
-      void dt; this.lob.jet(m.p, m.d.clone().setY(0), reach, 0.45 * e.t.spread);
+      const m = e.t.muzzle(), reach = Math.max(0.4, TOWERS.flamer.range * LEVEL_RANGE[tv.level - 1] * K - FLAME_MUZZLE) * 0.92;
+      void dt; this.lob.jet(m.p, m.d.clone().setY(0), reach, (TOWERS.flamer.cone ?? 0.55) * e.t.spread);
     }
   }
 

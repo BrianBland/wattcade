@@ -121,7 +121,7 @@ export class Flamethrower implements Tower {
   private head = new THREE.Group(); private slots: THREE.MeshBasicMaterial; private mouth: THREE.MeshBasicMaterial; private lipGlow!: THREE.MeshBasicMaterial;
   private pilot: THREE.Group; private pilotCore: THREE.Mesh; private pilotTip: THREE.Mesh; private pilotLight = new THREE.PointLight(0x4a8aff, 0.15, 0.2, 2);
   private needles: THREE.Object3D[] = []; private heat = 0; private muzzleLocal = V(0, 0, 0);
-  private fan = new FlameFan(0.42); private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
+  private fan = new FlameFan(Math.tan(0.55)) /* the sim's cone half-angle (TOWERS.flamer.cone) */; private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
   private lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private static HEAD_UP = 0.07; private static HEAD_S = 1.35; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -287,7 +287,7 @@ export class Flamethrower implements Tower {
     this.muzzleLocal.set(0, my, z1 + 0.01);
     this.pilot.position.set(D ? 0 : 0.022 * sx, my - (D ? 0.008 : 0.024), z1 - 0.006);
     this.fan.group.position.copy(this.muzzleLocal).add(V(0, 0, -0.012));
-    this.fanW = [0.7, 0.82, 1, 1.12, 1.18][l - 1]; this.fan.hot = l >= 5 ? 1 : 0;
+    this.fanW = [0.94, 0.97, 1, 1.03, 1.06][l - 1]; // the cone is the same at every level; only its reach grows this.fan.hot = l >= 5 ? 1 : 0;
   }
   /** how wide the jet fans, relative to L3 */
   get spread() { return this.fanW; }

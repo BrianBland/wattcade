@@ -4,7 +4,7 @@ import { play, stopAmbient, type SfxName } from '../../../audio/sfx';
 import { TOWERS, LEVEL_RANGE } from '../sim/defs';
 import { LEVEL_0, levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
 import { BOSS_NAME, BOSS_TRICK } from '../sim/boss';
-import { fieldRect, toScreen, toWorld } from './fieldView';
+import { toScreen, toWorld } from './fieldView';
 import type { EnemyView, Fx, TdSnapshot, TowerView } from '../sim/types';
 import { bossCard, layout, layoutStillFits, type TdLayout } from './layout';
 import { COL, LIGHT, WEAPON_COLOR, drawBase, drawEnemy, drawTower, glowAt, TOWER_ICON_COLOR } from './sprites';
@@ -167,7 +167,7 @@ export class TdRenderer implements GameRenderer {
         if (!this.mounted) return;
         try { this.world = new m.World3D(); } catch (err) { console.warn('3D battlefield unavailable, drawing 2D', err); this.world = null; return; }
         stack.insertBefore(this.world.canvas, stack.firstChild);
-        this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field);
+        this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area); this.sendPadOrder();
       }).catch((err) => console.warn('3D battlefield failed to load, drawing 2D', err));
       stack.appendChild(this.canvas);
       // back to the director's view after a gesture (it also returns on its own)
@@ -241,6 +241,8 @@ export class TdRenderer implements GameRenderer {
    * Lay out for the current size and HUD. While the build menu is open (and briefly after it closes, until the
    * HUD returns) a HUD change keeps the in-play layout when it still fits, so the battlefield never moves.
    */
+  /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field */
+  private sendPadOrder() { this.send?.({ type: 'padOrder', turned: this.world ? true : this.view.turned }); }
   private relayout(force = false) {
     const key = JSON.stringify(this.insets);
     if (!force && this.L && this.menuHold) {
@@ -250,8 +252,8 @@ export class TdRenderer implements GameRenderer {
     this.laidInsets = key; this.insetsDirty = false;
     this.L = layout(this.W, this.H, this.insets, this.hudControls, this.geo.level); this.hud?.resize(this.L, this.W); this.bg = null;
     this.view.turned = this.L.field.turned; this.view.rot = this.L.field.turned ? Math.PI / 2 : 0;
-    this.world?.setView(this.W, this.H, this.dpr, this.L.field);
-    this.send?.({ type: 'padOrder', turned: this.view.turned });
+    this.world?.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
+    this.sendPadOrder();
   }
 
   /**
@@ -351,7 +353,7 @@ export class TdRenderer implements GameRenderer {
     const now = performance.now() / 1000;
     if (!this.padTap(f.x0, f.y0, e) && this.world) {
       // a double tap on open ground: the whole map, or back to the action
-      if (now - this.lastTap.t < 0.35 && Math.hypot(f.x0 - this.lastTap.x, f.y0 - this.lastTap.y) < 40) { this.world.director.toggleOverview(); this.lastTap.t = -1; }
+      if (now - this.lastTap.t < 0.35 && Math.hypot(f.x0 - this.lastTap.x, f.y0 - this.lastTap.y) < 40) { this.world.director.recenter(); this.lastTap.t = -1; }
       else this.lastTap = { t: now, x: f.x0, y: f.y0 };
     }
   }
@@ -701,7 +703,7 @@ export class TdRenderer implements GameRenderer {
       g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike);
       const rc = this.recenter, free = world?.director.mode === 'free';
       if (rc && (rc.style.display !== 'none') !== free) {
-        const R = fieldRect(this.L.field);
+        const R = this.L.area;
         rc.style.display = free ? 'block' : 'none'; rc.style.right = `${Math.max(8, this.W - (R.x + R.w) + 8)}px`; rc.style.top = `${Math.max(8, R.y + 8)}px`;
       }
     }
@@ -876,7 +878,7 @@ export class TdRenderer implements GameRenderer {
     if (this.worldLevel === level) return;
     this.worldLevel = level; this.worldBuilt = null; this.worldProgress = 0;
     const token = ++this.worldToken;
-    if (this.L) world.setView(this.W, this.H, this.dpr, this.L.field);
+    if (this.L) world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
     void world.load(level, () => token !== this.worldToken || !this.mounted, (p) => { if (token === this.worldToken) this.worldProgress = p; })
       .then((ok) => { if (ok && token === this.worldToken) this.worldBuilt = level; })
       .catch((err) => { console.error('3D battlefield failed to build', err); if (token === this.worldToken) this.worldBuilt = level; });

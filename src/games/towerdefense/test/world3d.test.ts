@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { layout } from '../render/layout';
-import { toScreen } from '../render/fieldView';
-import { Director, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
+import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
 import { toWorld } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
 import { want3d, renderPref } from '../render/view3d';
@@ -16,7 +15,7 @@ const at = (cam: THREE.Camera, W: number, H: number, p: { x: number; y: number }
 const flat = (x: number, z: number) => 0 * x * z;
 function stageFor(W: number, H: number, bottom: number): Stage {
   const L = layout(W, H, { top: 0, right: 0, bottom, left: 0 }, true, level), g = levelGeometry(level);
-  return { field: L.field, W, H, at: (x, y, h = 0) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, h, q.z); }, ground: flat, turret: level.turret, pads: g.pads, ahead: g.road[Math.max(0, g.road.length - 12)], road: g.road };
+  return { field: L.field, W, H, at: (x, y, h = 0) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, h, q.z); }, ground: flat, turret: level.turret, pads: g.pads, road: g.road, box: (L as { area: Stage['box'] }).area };
 }
 type Snap = Parameters<Director['update']>[0];
 const snap = (o: Partial<Snap> = {}): Snap => ({ phase: 'run', loading: false, padCursor: 0, workshop: null, towers: [], enemies: [], baseHp: 100, baseMaxHp: 100, ...o } as unknown as Snap);
@@ -26,104 +25,88 @@ const inBox = (cam: THREE.Camera, st: Stage, R: { x: number; y: number; w: numbe
 };
 
 describe('3D battlefield camera', () => {
+  const onMap = (q: { x: number; y: number }) => q.x >= 0 && q.x <= FIELD_W && q.y >= 0 && q.y <= FIELD_H;
   for (const [W, H, bottom] of SIZES) {
-    it(`frames the whole field inside the HUD-clear box at ${W}x${H} (overview)`, () => {
+    it(`frames the whole map inside the HUD-clear play box at ${W}x${H} (the view)`, () => {
       const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st);
-      applyPose(cam, d.overview(st), W, H, R);
+      applyPose(cam, d.view(st), W, H, R);
       // the road's run in from the hive starts off the map (in the cave): only its on-field part counts
-      const pts = [...level.pads, level.turret, ...levelGeometry(level).road.filter((q) => q.x >= 0 && q.x <= FIELD_W && q.y >= 0 && q.y <= FIELD_H)];
+      const pts = [...level.pads, level.turret, ...levelGeometry(level).road.filter(onMap)];
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const p of pts) for (const h of [0, 0.5]) {
         const q = at(cam, W, H, p, h);
-        expect(q.x).toBeGreaterThanOrEqual(0); expect(q.x).toBeLessThanOrEqual(W);
-        expect(q.y).toBeGreaterThanOrEqual(0); expect(q.y).toBeLessThanOrEqual(H - bottom); // nothing important under the HUD
+        expect(inBox(cam, st, R, p, h)).toBe(true);
+        expect(q.y).toBeLessThanOrEqual(H - bottom); // nothing important under the HUD
+        x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
       }
+      // and it fills the box one way or the other
+      expect(Math.max((x1 - x0) / R.w, (y1 - y0) / R.h)).toBeGreaterThan(0.9);
     });
-    it(`keeps the 2D field's orientation at ${W}x${H} (taps and the D-pad's pad steps)`, () => {
+    it(`lays the map turret-left, hive-right and far, at ${W}x${H} (the D-pad steps that way)`, () => {
       const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera();
-      applyPose(cam, d.overview(st), W, H, d.rect(st));
-      const a = { x: 30, y: 40 }, b = { x: 50, y: 70 }, A = at(cam, W, H, a), B = at(cam, W, H, b), A2 = toScreen(st.field, a), B2 = toScreen(st.field, b);
-      expect(Math.sign(B.x - A.x)).toBe(Math.sign(B2.x - A2.x));
-      expect(Math.sign(B.y - A.y)).toBe(Math.sign(B2.y - A2.y));
+      const v = d.view(st); applyPose(cam, v, W, H, d.rect(st));
+      const hive = levelGeometry(level).road.find(onMap)!, T = at(cam, W, H, level.turret), Hv = at(cam, W, H, hive);
+      expect(T.x).toBeLessThan(Hv.x); expect(T.y).toBeGreaterThan(Hv.y);
+      expect(Math.abs(v.yaw)).toBeGreaterThan(0.15); expect(Math.abs(v.yaw)).toBeLessThan(0.75);
     });
   }
-  const [W, H, bottom] = SIZES[1], tur = level.turret, g = levelGeometry(level);
+  const [W, H, bottom] = SIZES[1], g = levelGeometry(level);
   const roadAt = (k: number) => g.road[Math.round((g.road.length - 1) * k)];
-  it('frames the front of the alien column closer than the overview (action)', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st), ov = d.overview(st);
-    const lead = roadAt(0.7), next = roadAt(0.62);
-    const s = snap({ enemies: [enemy(1, lead.x, lead.y, 0.7), enemy(2, next.x, next.y, 0.62)] as never });
-    for (let i = 0; i < 300; i++) d.update(s, st, 1 / 30);
-    expect(d.mode).toBe('action');
-    expect(d.pose!.dist).toBeLessThan(ov.dist * 0.85); expect(d.pose!.dist).toBeGreaterThanOrEqual(ov.dist / ZOOM - 1e-6);
-    applyPose(cam, d.pose!, W, H, R);
-    for (const p of [lead, next]) expect(inBox(cam, st, R, p)).toBe(true);
-  });
-  it('holds key angles along the road and keeps the front in frame as it walks', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st);
-    d.overview(st);
-    expect(d.shots.length).toBeGreaterThan(2);
-    const goals = new Set<string>();
-    for (let k = 0.2; k < 0.9; k += 0.002) {
-      const lead = roadAt(k), s = snap({ enemies: [enemy(1, lead.x, lead.y, k)] as never });
-      for (let i = 0; i < 3; i++) d.update(s, st, 1 / 30);
-      const v = d.actionView(s, st, d.overview(st)); goals.add(`${v.x.toFixed(3)},${v.z.toFixed(3)},${v.yaw.toFixed(3)}`);
-      applyPose(cam, v, W, H, R); expect(inBox(cam, st, R, lead)).toBe(true);
+  it('holds the view while a wave walks (no chasing)', () => {
+    const st = stageFor(W, H, bottom), d = new Director(), v = d.view(st);
+    const kinds = snap({ enemies: [enemy(1, roadAt(0.1).x, roadAt(0.1).y, 0.1)] as never });
+    for (let i = 0; i < 30 * (INTRO_S + 3); i++) d.update(kinds, st, 1 / 30); // its intro comes and goes
+    for (let k = 0.2; k < 0.9; k += 0.01) {
+      const lead = roadAt(k); d.update(snap({ enemies: [enemy(1, lead.x, lead.y, k)] as never }), st, 1 / 30);
+      expect(d.mode).toBe('view');
     }
-    // a handful of angles over the whole walk, not one per step
-    expect(goals.size).toBeLessThanOrEqual(d.shots.length + 1);
+    expect(d.pose!.dist).toBeCloseTo(v.dist, 1); expect(d.pose!.x).toBeCloseTo(v.x, 1);
   });
-  it('shows the whole map while the D-pad steps, then returns to the action', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), ov = d.overview(st), lead = roadAt(0.7);
-    const s = (pad: number) => snap({ padCursor: pad, enemies: [enemy(1, lead.x, lead.y, 0.7)] as never });
-    for (let i = 0; i < 90; i++) d.update(s(0), st, 1 / 30);
-    expect(d.mode).toBe('action');
-    d.update(s(1), st, 1 / 30); expect(d.mode).toBe('overview');
-    for (let i = 0; i < 60; i++) d.update(s(1), st, 1 / 30);
-    expect(d.pose!.dist).toBeGreaterThan(ov.dist * 0.95);
-    for (let i = 0; i < 60; i++) d.update(s(1), st, 1 / 30);
-    expect(d.mode).toBe('action');
+  it('introduces each alien kind once a level, and every boss', () => {
+    const st = stageFor(W, H, bottom), d = new Director(), v = d.view(st), a = roadAt(0.1), b = roadAt(0.3), cam = new THREE.PerspectiveCamera(), R = d.rect(st);
+    const run = (s: Snap, secs: number) => { for (let i = 0; i < secs * 30; i++) d.update(s, st, 1 / 30); };
+    const one = snap({ enemies: [enemy(1, a.x, a.y, 0.1)] as never });
+    d.update(one, st, 1 / 30); expect(d.mode).toBe('intro');
+    run(one, 2); expect(d.pose!.dist).toBeLessThan(v.dist * 0.7);
+    applyPose(cam, d.pose!, W, H, R); expect(inBox(cam, st, R, a)).toBe(true);
+    run(one, INTRO_S + 6); expect(d.mode).toBe('view');
+    // another of the same kind: no intro; a new kind: one
+    run(snap({ enemies: [enemy(2, a.x, a.y, 0.1)] as never }), 1); expect(d.mode).toBe('view');
+    d.update(snap({ enemies: [enemy(2, b.x, b.y, 0.3), enemy(3, a.x, a.y, 0.1, { kind: 'mini' })] as never }), st, 1 / 30); expect(d.mode).toBe('intro');
+    // a boss right after: no wait
+    d.update(snap({ enemies: [enemy(9, a.x, a.y, 0.1, { kind: 'boss' })] as never }), st, 1 / 30);
+    run(snap({ enemies: [enemy(9, a.x, a.y, 0.1, { kind: 'boss' })] as never }), INTRO_S + 1); expect(d.mode).toBe('view');
+    d.update(snap({ enemies: [enemy(10, a.x, a.y, 0.1, { kind: 'boss' })] as never }), st, 1 / 30); expect(d.mode).toBe('intro');
+    // a new level starts over
+    d.reset(); d.update(one, st, 1 / 30); expect(d.mode).toBe('intro');
+  });
+  it('a D-pad step ends an intro', () => {
+    const st = stageFor(W, H, bottom), d = new Director(), a = roadAt(0.1);
+    const s = (pad: number) => snap({ padCursor: pad, enemies: [enemy(1, a.x, a.y, 0.1)] as never });
+    d.update(s(0), st, 1 / 30); expect(d.mode).toBe('intro');
+    d.update(s(1), st, 1 / 30); expect(d.mode).toBe('view');
   });
   it('closes in on the build menu\'s pad, and stays a moment after it closes', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st), ov = d.overview(st), pad = g.pads[3];
+    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st), ov = d.view(st), pad = g.pads[3];
     const open = snap({ padCursor: -1, workshop: { pad: 3, row: 0, rows: [], idleLeft: 10, revision: 1 } as never });
     for (let i = 0; i < 120; i++) d.update(open, st, 1 / 30);
     expect(d.mode).toBe('build'); expect(d.pose!.dist).toBeLessThan(ov.dist * 0.9);
     applyPose(cam, d.pose!, W, H, R); expect(inBox(cam, st, R, pad)).toBe(true);
     d.update(snap({ padCursor: 3 }), st, 1 / 30); expect(d.mode).toBe('build');
     for (let i = 0; i < 60; i++) d.update(snap({ padCursor: 3 }), st, 1 / 30);
-    expect(d.mode).toBe('overview'); // nothing on the field
+    expect(d.mode).toBe('view');
   });
-  it('drops behind the turret when aliens reach the base, facing up the road', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera(), R = d.rect(st);
-    const s = snap({ enemies: [enemy(1, tur.x + 4, tur.y - 6, 0.97)] as never });
-    for (let i = 0; i < 120; i++) d.update(s, st, 1 / 30);
-    expect(d.mode).toBe('last');
-    applyPose(cam, d.pose!, W, H, R);
-    // the turret sits nearer the bottom of the box than the road ahead
-    expect(at(cam, W, H, tur).y).toBeGreaterThan(at(cam, W, H, st.ahead).y);
-    expect(inBox(cam, st, R, tur)).toBe(true);
-    for (let i = 0; i < 150; i++) d.update(snap(), st, 1 / 30);
-    expect(d.mode).toBe('overview');
-  });
-  it('keeps the rider\'s own view for a while after a gesture, and pins the overview on a double tap', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), lead = roadAt(0.7), s = snap({ enemies: [enemy(1, lead.x, lead.y, 0.7)] as never });
+  it('keeps the rider\'s own view for a while after a gesture; Recenter (or a double tap) ends it', () => {
+    const st = stageFor(W, H, bottom), d = new Director(), s = snap();
     for (let i = 0; i < 30; i++) d.update(s, st, 1 / 30);
     const mine = { ...d.pose!, dist: d.pose!.dist * 0.7, yaw: d.pose!.yaw + 0.5 };
     d.setManual(mine); d.update(s, st, 1 / 30);
     expect(d.mode).toBe('free'); expect(d.pose!.yaw).toBeCloseTo(mine.yaw);
-    for (let i = 0; i < 30 * 8; i++) d.update(s, st, 1 / 30);
-    expect(d.mode).toBe('action');
-    d.toggleOverview(); d.update(s, st, 1 / 30); expect(d.mode).toBe('overview');
-    for (let i = 0; i < 300; i++) d.update(s, st, 1 / 30);
-    expect(d.mode).toBe('overview');
-    d.toggleOverview(); d.update(s, st, 1 / 30); expect(d.mode).toBe('action');
-  });
-  it('glances at a boss leaving the hive', () => {
-    const st = stageFor(W, H, bottom), d = new Director(), lead = roadAt(0.5), mouth = roadAt(0.08);
-    const base = [enemy(1, lead.x, lead.y, 0.5)];
-    for (let i = 0; i < 30; i++) d.update(snap({ enemies: base as never }), st, 1 / 30);
-    const s = snap({ enemies: [...base, enemy(9, mouth.x, mouth.y, 0.08, { kind: 'boss' })] as never });
-    d.update(s, st, 1 / 30); expect(d.mode).toBe('arrival');
+    for (let i = 0; i < 30 * FREE_S; i++) d.update(s, st, 1 / 30);
+    expect(d.mode).toBe('view');
+    d.setManual(mine); d.update(s, st, 1 / 30); expect(d.mode).toBe('free');
+    d.recenter(); d.update(s, st, 1 / 30); expect(d.mode).toBe('view');
+    expect(ZOOM).toBeGreaterThan(1);
   });
 });
 

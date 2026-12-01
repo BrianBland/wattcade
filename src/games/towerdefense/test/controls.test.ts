@@ -55,7 +55,7 @@ describe('weapon switching (Y / B / Z)', () => {
     for (let i = 0; i < 30 * 400 && (bot.sim.snapshot() as TdSnapshot).wave < 3; i++) bot.step(1);
     expect(bot.finish().events.some((e) => e.type === 'weaponSwitched')).toBe(true);
   });
-  it('the HUD shows Y / B / Z weapon chips with the mounted one ready and a mount in progress filling', () => {
+  it('the controller legend shows Y / B / Z weapon chips with the mounted one ready and a mount in progress filling', () => {
     const { s, press } = rig();
     const chips = () => s.sim.hud!().controls!.filter((c) => ['y', 'b', 'z'].includes(c.button));
     expect(chips().map((c) => c.shortLabel)).toEqual(['Gatling', 'Fireball', 'Railgun']);
@@ -63,7 +63,7 @@ describe('weapon switching (Y / B / Z)', () => {
     press('b');
     const mounting = chips()[1].indicator;
     expect(mounting).toMatchObject({ status: 'Mounting', ready: false }); expect((mounting as { fill: number }).fill).toBeLessThan(0.1);
-    expect(s.sim.hud!().touchControls).toEqual(['y', 'b', 'z']);
+    expect(s.sim.hud!().touchControls).toEqual([]); // touch switches on the weapon card's icons instead
   });
 });
 

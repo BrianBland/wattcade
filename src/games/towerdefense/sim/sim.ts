@@ -1729,7 +1729,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         gears: false, targetZone: tz, targetCadence: tc, touchControls: [],
         controls: [{ button: 'dpad', label: 'Choose an option or Exit', shortLabel: 'Choose' }, { button: 'a', label: 'Build / upgrade / Exit', shortLabel: 'OK' }, ...weaponHints().map((h) => ({ ...h, indicator: false as const })), ...gearHints()],
       };
-      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: ['y', 'b', 'z'], controls: playControls() };
+      // touch riders switch weapons on the weapon card's icon buttons (render/panels.ts), which leaves the field the room
+      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: [], controls: playControls() };
     },
     snapshot(): TdSnapshot {
       return {

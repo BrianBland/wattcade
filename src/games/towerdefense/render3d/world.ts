@@ -30,7 +30,7 @@ import { Lobber } from './lob';
 import { RailTrace } from './rail';
 import type { Weapon } from './kit';
 import { V, rng } from './util';
-import { Director, ZOOM, applyPose, type Pose, type Stage } from './camera';
+import { Director, ZOOM, applyPose, type Pose, type Rect, type Stage } from './camera';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3 }
@@ -75,7 +75,7 @@ export class World3D {
   /** recent shots by where they landed: which weapon an alien's hit or death came from */
   private recent: Array<{ t: number; kind: Weapon; x: number; y: number; r: number; from: THREE.Vector3; level: number; line?: { x0: number; y0: number; x1: number; y1: number } }> = [];
   private W = 800; private H = 600; private dpr = 1;
-  private field: FieldView | null = null;
+  private field: FieldView | null = null; private box: Rect | undefined;
   /** the level as the director sees it */
   private stage: Stage | null = null;
   private realT = 0;
@@ -182,9 +182,9 @@ export class World3D {
   private dropTower(tw: TowerEntry) { this.scene.remove(tw.t.root); disposeTree(tw.t.root); }
 
   /** the canvas size (css px), pixel ratio and the 2D layout's field box: the camera frames the field in that box */
-  setView(W: number, H: number, dpr: number, field: FieldView) {
+  setView(W: number, H: number, dpr: number, field: FieldView, box?: Rect) {
     const same = W === this.W && H === this.H && dpr === this.dpr;
-    this.W = W; this.H = H; this.dpr = dpr; this.field = field;
+    this.W = W; this.H = H; this.dpr = dpr; this.field = field; this.box = box;
     if (!same) { this.renderer.setPixelRatio(dpr); this.renderer.setSize(W, H, false); this.composer.setPixelRatio(dpr); this.composer.setSize(W, H); }
     this.stage = null; this.aim(0);
   }
@@ -192,17 +192,13 @@ export class World3D {
   private stageNow(): Stage | null {
     if (this.stage) return this.stage;
     if (!this.field || !this.level || !this.geo) return null;
-    const road = this.geo.road, tur = this.level.turret;
-    // a road point ~30 units up the road from the turret: the last stand looks along it
-    let i = road.length - 1, d = 0;
-    while (i > 0 && d < 30) { d += Math.hypot(road[i].x - road[i - 1].x, road[i].y - road[i - 1].y); i--; }
-    const ahead = road.length ? road[i] : { x: tur.x, y: tur.y - 30 };
-    return this.stage = { field: this.field, W: this.W, H: this.H, at: (x, y, h = 0) => worldAt(x, y, h), ground: groundAt, turret: tur, pads: this.geo.pads, ahead, road: this.geo.road };
+    const tur = this.level.turret;
+    return this.stage = { field: this.field, W: this.W, H: this.H, at: (x, y, h = 0) => worldAt(x, y, h), ground: groundAt, turret: tur, pads: this.geo.pads, road: this.geo.road, box: this.box };
   }
-  /** move the camera: dt seconds of easing toward what the director frames (0: snap to the overview when new) */
+  /** move the camera: dt seconds of easing toward what the director frames (0: snap to the view when new) */
   private aim(dt: number, s?: TdSnapshot) {
     const st = this.stageNow(); if (!st || !this.field) return;
-    const pose = s ? this.director.update(s, st, dt) : (this.director.pose ?? this.director.overview(st));
+    const pose = s ? this.director.update(s, st, dt) : (this.director.pose ?? this.director.view(st));
     applyPose(this.camera, pose, this.W, this.H, this.director.rect(st));
   }
   /** the ground point under a screen point for a pose (flat at the aim point's height) */
@@ -218,7 +214,7 @@ export class World3D {
   gesture(a: Array<{ x: number; y: number }>, b: Array<{ x: number; y: number }>) {
     const st = this.stageNow(), cur = this.director.manual?.pose ?? this.director.pose;
     if (!st || !cur || !a.length || a.length !== b.length) return;
-    const ov = this.director.overview(st), lim = Math.max(Math.abs(FIELD_H / 2 * K), Math.abs(FIELD_W / 2 * K)) * 1.05;
+    const ov = this.director.view(st), lim = Math.max(Math.abs(FIELD_H / 2 * K), Math.abs(FIELD_W / 2 * K)) * 1.05;
     let pose: Pose = { ...cur };
     const keep = (g: THREE.Vector3, at: { x: number; y: number }, p: Pose) => { for (let i = 0; i < 2; i++) { const h = this.under(at.x, at.y, p, st); p.x += g.x - h.x; p.z += g.z - h.z; } };
     if (a.length === 1) keep(this.under(a[0].x, a[0].y, pose, st), b[0], pose);

@@ -135,6 +135,8 @@ export class Lobber {
   private decals: Array<{ m: THREE.Mesh; age: number }> = []; private rings: Array<{ m: THREE.Mesh; age: number }> = [];
   private flash = new THREE.PointLight(0xffb060, 0, 4, 1.6); private fireLight = new THREE.PointLight(0xff7a2a, 0, 2.6, 1.6);
   private flashT = 0; private R = rng(909); private now = 0;
+  /** how big the shells and lava bombs (and their trails) are drawn: the game's far camera wants them larger than the close-up test page */
+  munitionScale = 1;
   /** the flash lights cost every lit pixel a light loop even at zero intensity: off while nothing here can fire */
   setLights(on: boolean) { this.flash.visible = this.fireLight.visible = on; }
   private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
@@ -158,6 +160,7 @@ export class Lobber {
     } else {
       mesh = new THREE.Mesh(lavaGeo(0.06, Math.floor(this.R() * 1000)), lavaMat(3)); mesh.castShadow = true;
     }
+    mesh.scale.setScalar(this.munitionScale);
     this.scene.add(mesh);
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     this.shots.push({ kind, a: a.clone(), b: b.clone(), T, t: 0, apex: lobApex(dist), mesh, onHit, trailT: 0, spin: V(this.R() * 9 - 4.5, this.R() * 9 - 4.5, this.R() * 9 - 4.5) });
@@ -198,13 +201,14 @@ export class Lobber {
       s.trailT -= dt;
       if (s.trailT <= 0) {
         s.trailT = 1 / 160;
-        if (s.kind === 'mortar') this.puff(1, p, V((R() - 0.5) * 0.05, 0.05, (R() - 0.5) * 0.05), 0.03, 0.12, 0.9, 2);
+        const S = this.munitionScale;
+        if (s.kind === 'mortar') this.puff(1, p, V((R() - 0.5) * 0.05, 0.05, (R() - 0.5) * 0.05), 0.03 * S, 0.12 * S, 0.9, 2);
         else {
           // orange fire licking off the rock, a thick plume of dark volcanic smoke, and drips of lava falling away
-          const o = () => p.clone().add(V((R() - 0.5) * 0.07, (R() - 0.5) * 0.07, (R() - 0.5) * 0.07));
-          if (R() < 0.7) this.puff(6, o(), V((R() - 0.5) * 0.2, 0.15 + R() * 0.2, (R() - 0.5) * 0.2), 0.1 + R() * 0.06, 0.03, 0.18 + R() * 0.14, 3);
-          if (R() < 0.7) this.puff(9, o(), V((R() - 0.5) * 0.12, 0.18, (R() - 0.5) * 0.12), 0.08, 0.34, 1.6, 1.6, 0.04);
-          if (R() < 0.12) this.puff(8, o(), V((R() - 0.5) * 0.3, 0.1, (R() - 0.5) * 0.3), 0.016, 0.01, 0.9, 0.5, -6);
+          const o = () => p.clone().add(V((R() - 0.5) * 0.07 * S, (R() - 0.5) * 0.07 * S, (R() - 0.5) * 0.07 * S));
+          if (R() < 0.7) this.puff(6, o(), V((R() - 0.5) * 0.2, 0.15 + R() * 0.2, (R() - 0.5) * 0.2), (0.1 + R() * 0.06) * S, 0.03 * S, 0.18 + R() * 0.14, 3);
+          if (R() < 0.7) this.puff(9, o(), V((R() - 0.5) * 0.12, 0.18, (R() - 0.5) * 0.12), 0.08 * S, 0.34 * S, 1.6, 1.6, 0.04);
+          if (R() < 0.12) this.puff(8, o(), V((R() - 0.5) * 0.3, 0.1, (R() - 0.5) * 0.3), 0.016 * S, 0.01 * S, 0.9, 0.5, -6);
         }
       }
       if (s.kind === 'fire') { this.fireLight.position.copy(p); this.fireLight.intensity = 1.8 * (0.8 + 0.2 * R()); }

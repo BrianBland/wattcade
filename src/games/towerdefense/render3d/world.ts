@@ -100,6 +100,7 @@ export class World3D {
     sun.position.set(-10, 6.5, -4); sun.target.position.set(0, 0, 0);
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
+    this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
     // bloom: only HDR-bright pixels spill light; the glow is added in the output pass (see dev/td-3d.ts for why)
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, this.camera));
@@ -440,9 +441,10 @@ export class World3D {
         const start = tw && tw.t instanceof TeslaTower ? tw.t.orbAt : f.pts.length ? worldAt(f.pts[0].x, f.pts[0].y, 0.4) : null;
         if (!start) break;
         if (tw) tw.firing = t + f.life;
-        const pts = [start, ...f.pts.slice(tw ? 0 : 1).map((p) => { const e = s.enemies.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.5); return e ? this.centreOf(e) : worldAt(p.x, p.y, 0.15); })];
+        // pts[0] is the 2D art's muzzle (just off the pad): the 3D arc starts at the orb instead
+        const pts = [start, ...f.pts.slice(1).map((p) => { const e = s.enemies.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.5); return e ? this.centreOf(e) : worldAt(p.x, p.y, 0.15); })];
         for (let i = 0; i + 1 < pts.length; i++) this.bolt(pts[i], pts[i + 1], t + Math.max(0.15, f.life));
-        for (const p of f.pts) this.note('lightning', p.x, p.y, 1.5, start, t, tw ? Math.round(1 + (tw.level - 1) / 2) : 1);
+        for (const p of f.pts.slice(1)) this.note('lightning', p.x, p.y, 1.5, start, t, tw ? Math.round(1 + (tw.level - 1) / 2) : 1);
         break;
       }
       case 'lens': {

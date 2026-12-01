@@ -9,7 +9,7 @@
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
 import * as THREE from './three';
 import { V, rng, smooth } from './util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './kit';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount, rigM } from './kit';
 
 const M = broodMaterials({ dark: 0x1a0a28, light: 0x5c2c80, vein: 0x08030e, glow: [200, 90, 255], membrane: 0x2a1238, memGlow: 0x8a34d0, blade: 0x220e30, bladeGlow: 0x1c0830, eye: 0xe0a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 141);
 const P = broodMaterials({ dark: 0x0a1430, light: 0x2a58aa, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 171);
@@ -184,7 +184,7 @@ export class Broodmother implements Alien {
         fly(L.femur, out.multiplyScalar((0.5 + R() * 0.4) * fling).addScaledVector(dir, 0.3 * fling).setY((0.7 + R() * 0.5) * Math.sqrt(fling)), 7, 0.08);
         this.ichor.spray(L.coxa.position, out, 10, 0.9, 71 + L.pair);
       }
-      for (const g of this.fan) if (R() < 0.45) { this.fanOff.add(g); const w = new THREE.Vector3(); g.getWorldPosition(w); fly(g, w.clone().sub(c).setY(0).normalize().multiplyScalar((0.4 + R() * 0.5) * fling).setY((0.8 + R() * 0.6) * Math.sqrt(fling)), 10, 0.05); }
+      for (const g of this.fan) if (R() < 0.45) { this.fanOff.add(g); const w = new THREE.Vector3(); g.getWorldPosition(w).multiplyScalar(1 / (this.env.unit ?? 1)); fly(g, w.clone().sub(c).setY(0).normalize().multiplyScalar((0.4 + R() * 0.5) * fling).setY((0.8 + R() * 0.6) * Math.sqrt(fling)), 10, 0.05); }
     }
     this.ichor.spray(c.clone().add(V(0, 0.15, 0)), V(0, 1, 0), style === 'intact' ? 30 : big ? 80 : 60, big && !laser ? 1.8 : 1.4, 61); this.ichor.pool(c, big ? 0.95 : 0.75);
     // the brood: three Skitters burst out, staggered, then run for it
@@ -306,7 +306,7 @@ export class Broodmother implements Alien {
     const F = new THREE.Vector3(), knee = new THREE.Vector3(), up = V(0, 1, 0);
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = SEGS[L.seg];
-      const hip = V(L.side * d.W * 0.82, -d.Hb * 0.4, REST[L.pair][3]).applyMatrix4(seg.matrixWorld);
+      const hip = V(L.side * d.W * 0.82, -d.Hb * 0.4, REST[L.pair][3]).applyMatrix4(rigM(this.env, seg.matrixWorld));
       this.foot(L, s, F);
       const out = F.clone().sub(this.centre).setY(0).normalize();
       F.addScaledVector(out, te * 0.04 + dz * 0.07 + kc * 0.14);
@@ -395,12 +395,12 @@ class Skitter {
     const up = V(0, 1, 0).applyQuaternion(this.q), F = new THREE.Vector3(), knee = new THREE.Vector3();
     for (const L of this.legs) {
       const [lat, fwd] = SK_REST[L.pair];
-      const hip = V(L.side * 0.03, -0.01, fwd * 0.45 - 0.01).applyMatrix4(this.body.matrixWorld);
+      const bm = rigM(this.env, this.body.matrixWorld).clone(), hip = V(L.side * 0.03, -0.01, fwd * 0.45 - 0.01).applyMatrix4(bm);
       // a fast alternating tetrapod; curled tight under the body while airborne
       const ph = this.s / 0.05 * Math.PI + (L.pair % 2 === (L.side > 0 ? 1 : 0) ? Math.PI : 0), run = this.state === 'run' ? 1 : 0;
-      const foot = V(L.side * lat, -0.075, fwd + run * Math.cos(ph) * 0.03).applyMatrix4(this.body.matrixWorld);
+      const foot = V(L.side * lat, -0.075, fwd + run * Math.cos(ph) * 0.03).applyMatrix4(bm);
       if (run) foot.y = this.env.ground(foot.x, foot.z) + Math.max(0, Math.sin(ph)) * 0.025;
-      F.copy(foot).lerp(V(L.side * 0.04, -0.04, fwd * 0.3).applyMatrix4(this.body.matrixWorld), curl);
+      F.copy(foot).lerp(V(L.side * 0.04, -0.04, fwd * 0.3).applyMatrix4(bm), curl);
       const s = this.scale;
       ik(hip, F, SK.femur * s, SK.tibia * s, up.clone().addScaledVector(V(L.side, 0, 0).applyQuaternion(this.q), 0.4), knee);
       orient(L.femur, hip, knee.clone().sub(hip), up); L.femur.scale.setScalar(s);

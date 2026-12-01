@@ -29,6 +29,14 @@ class Route {
   ground: (x: number, z: number, q: number) => number;
   constructor(ground: (x: number, z: number, q: number) => number) { this.ground = ground; }
 }
+/**
+ * How much larger than the test page's models the game draws each species, so they fill their sim size (a Warrior's
+ * hit radius is 2.7 game units, its model ~2.5 long). A species lives in its own scaled group: its rig works in that
+ * group's units, and the crowd converts its track, ground and hits.
+ */
+export const SPECIES_SCALE: Partial<Record<Species, number>> = { glider: 1.5, brood: 1.6, tyrant: 1.35, molten: 1.35, storm: 1.35 };
+export const WALKER_SCALE = 1.8;
+export const scaleOf = (s: Species) => SPECIES_SCALE[s] ?? WALKER_SCALE;
 export interface Member {
   readonly a: Alien; readonly species: Species; readonly tops: THREE.Object3D[];
   readonly route: Route;
@@ -36,6 +44,8 @@ export interface Member {
   id: number; diedAt: number; hitT: number;
   /** posed every frame (0) or every other (1, 2) */
   half: number;
+  /** its group's scale: world = S x the rig's units (its centre, drive and hits convert through it) */
+  readonly S: number;
 }
 
 export class Crowd {
@@ -43,9 +53,15 @@ export class Crowd {
   private skins: AlienSkin[] = [];
   private inert: THREE.Object3D[] = [];
   private lights: THREE.Object3D[] = [];
-  private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = [];
+  private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D; S: number }> = [];
   private poolMesh: THREE.InstancedMesh;
   frame = 0;
+  private roots = new Map<number, THREE.Group>();
+  private rootFor(S: number) {
+    let r = this.roots.get(S);
+    if (!r) { r = new THREE.Group(); r.scale.setScalar(S); this.scene.add(r); r.updateMatrixWorld(true); this.roots.set(S, r); }
+    return r;
+  }
   buildMs = 0;
   constructor(private scene: THREE.Scene, private terrain: (x: number, z: number) => number, private detail = 0.3) {
     const POOL = new THREE.CanvasTexture((() => {
@@ -62,14 +78,14 @@ export class Crowd {
   }
   /** add `n` of a species as one chunk (its own skins) */
   grow(species: Species, n: number) {
-    const t0 = performance.now(), scene = this.scene, chunk: Member[] = [];
+    const t0 = performance.now(), S = scaleOf(species), root = this.rootFor(S), scene = root as unknown as THREE.Scene, chunk: Member[] = [];
     withDetail(this.detail, () => {
       for (let i = 0; i < n; i++) {
         const route = new Route((x, z) => this.terrain(x, z));
         const env: AlienEnv = {
-          scene, length: 1e4,
-          path: (q: number) => { lastQ = q; const p = route.track ? route.track.at(q - PAD) : { x: 0, z: 0, tx: 1, tz: 0 }; return { x: p.x - p.tz * route.off, z: p.z + p.tx * route.off, tx: p.tx, tz: p.tz }; },
-          ground: (x: number, z: number) => route.ground(x, z, lastQ - PAD),
+          scene, length: 1e4, unit: S,
+          path: (q: number) => { lastQ = q; const p = route.track ? route.track.at((q - PAD) * S) : { x: 0, z: 0, tx: 1, tz: 0 }; return { x: (p.x - p.tz * route.off) / S, z: (p.z + p.tx * route.off) / S, tx: p.tx, tz: p.tz }; },
+          ground: (x: number, z: number) => route.ground(x * S, z * S, (lastQ - PAD) * S) / S,
         };
         let lastQ = 0;
         const pre = new Set(scene.children), s0 = PAD + 1 + i * 0.3;
@@ -79,7 +95,7 @@ export class Crowd {
         if (a instanceof Glider) { a.crowd = true; a.crowdPhase = k & 1; }
         const half = !(a instanceof Glider) ? 1 + (k & 1) : 0;
         const objs = scene.children.filter((o) => !pre.has(o)), body = objs.find((o) => (o as THREE.Mesh).isMesh || (o as THREE.Group).isGroup);
-        for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body }); });
+        for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body, S }); });
         // bake each part's rigid pieces into one mesh per material; the exercise walks it, jolts it and lets it settle, so
         // anything that moves in any of those stays separate (see wave.ts)
         mergeStaticAll(objs, (check) => {
@@ -92,10 +108,10 @@ export class Crowd {
           }
         });
         a.rebuild();
-        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, half });
+        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, half, S });
       }
     });
-    this.skins.push(new AlienSkin(scene, chunk.map((m) => m.tops), chunk.map((m) => m.half)));
+    this.skins.push(new AlienSkin(this.scene, chunk.map((m) => m.tops), chunk.map((m) => m.half)));
     for (const m of chunk) {
       for (const o of m.tops) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } c.updateMatrixWorld = skipHidden; });
       for (const o of m.tops) if (collectInert(o, this.inert)) this.inert.push(o);
@@ -132,10 +148,10 @@ export class Crowd {
   sync() {
     for (const l of this.lights) l.visible = false;
     const pm = this.poolMesh; let n = 0;
-    for (const { light, body } of this.pools) {
+    for (const { light, body, S } of this.pools) {
       if (!body.visible || light.intensity <= 0 || n >= 160) continue;
       light.getWorldPosition(_pp);
-      const gy = this.terrain(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1, (light.distance || 1.4) * 0.42 + h * 0.3);
+      const gy = this.terrain(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1.8, ((light.distance || 1.4) * 0.42 + h * 0.3 / S) * S);
       _pm.makeScale(r * 2, 1, r * 2).setPosition(_pp.x, gy + 0.012, _pp.z); pm.setMatrixAt(n, _pm);
       pm.setColorAt(n, _pc.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * 0.6 / (1 + h * h * 4)))); n++;
     }

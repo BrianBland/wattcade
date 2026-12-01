@@ -20,6 +20,17 @@ export interface AlienEnv {
   path(s: number): { x: number; z: number; tx: number; tz: number };
   /** road length; walking wraps around inside it */
   length: number;
+  /** world units per rig unit: the game draws a species larger by putting it in a scaled group (crowd.ts); the rig
+   * works in that group's units, so a part's world matrix goes through rigM() before its points are used */
+  unit?: number;
+}
+const _rigPool = Array.from({ length: 8 }, () => new THREE.Matrix4()); let _rigI = 0;
+/** a part's matrix in the rig's own units (its world matrix without the crowd group's scale); a pooled temporary */
+export function rigM(env: AlienEnv, m: THREE.Matrix4): THREE.Matrix4 {
+  const u = env.unit ?? 1; if (u === 1) return m;
+  const r = _rigPool[_rigI = (_rigI + 1) & 7].copy(m), e = r.elements, k = 1 / u;
+  for (let i = 0; i < 16; i++) if (i % 4 !== 3) e[i] *= k; // scale rows x, y, z (the group is a pure scale at the origin)
+  return r;
 }
 /** the API the test page drives every alien through */
 export interface Alien {

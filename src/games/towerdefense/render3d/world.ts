@@ -364,7 +364,7 @@ export class World3D {
 
   /** where an enemy's body is in the world now (its alien's centre, else its sim position) */
   private centreOf(e: EnemyView): THREE.Vector3 {
-    const m = this.slots.get(e.id); if (m) return m.a.centre.clone();
+    const m = this.slots.get(e.id); if (m) return m.a.centre.clone().multiplyScalar(m.S);
     return worldAt(e.x, e.y, e.flying ? 0.6 : 0.15);
   }
   private syncEnemies(s: TdSnapshot) {
@@ -384,11 +384,11 @@ export class World3D {
       const q = e.progress * track.length * K, p = track.at(q), w = toWorld(e);
       const off = flying ? 0 : (w.x - p.x) * -p.tz + (w.z - p.z) * p.tx;
       m.route.off += (off - m.route.off) * 0.2;
-      m.a.drive = q + 2;
+      m.a.drive = q / m.S + 2; // the rig works in its group's units (crowd.ts SPECIES_SCALE)
       if (e.hitT > m.hitT) { // a hit: the alien reacts to what struck it
         m.hitT = e.hitT;
         const src = this.source(e, s.t);
-        m.a.hit(src.from, e.hitCls === 'strong' ? 1 : 0.6, src.kind);
+        m.a.hit(src.from.clone().divideScalar(m.S), e.hitCls === 'strong' ? 1 : 0.6, src.kind);
       }
     }
     // gone without dying (reached the turret): back to the pool
@@ -449,7 +449,7 @@ export class World3D {
       }
       case 'lens': {
         const tw = f.pad !== undefined ? this.towers.get(f.pad) : undefined, end = worldAt(f.x1, f.y1, 0.15);
-        const e = s.enemies.find((q) => Math.hypot(q.x - f.x1, q.y - f.y1) < 3), target = () => (e && this.slots.get(e.id) ? this.slots.get(e.id)!.a.centre.clone() : end);
+        const e = s.enemies.find((q) => Math.hypot(q.x - f.x1, q.y - f.y1) < 3), target = () => { const m = e && this.slots.get(e.id); return m ? m.a.centre.clone().multiplyScalar(m.S) : end; };
         if (tw && tw.t instanceof PrismLens) tw.t.fireNow(target);
         this.note('laser', f.x1, f.y1, 2, tw && tw.t instanceof PrismLens ? tw.t.beamAt : end, t);
         break;
@@ -460,8 +460,8 @@ export class World3D {
         const m = this.slots.get(f.eid); if (!m) break;
         this.slots.delete(f.eid);
         const src = f.fire ? { kind: 'fire' as Weapon, from: worldAt(f.x, f.y, 0.3), level: 1 } : this.source(f, t);
-        m.a.gib(src.from, src.kind, src.level);
-        if (src.kind === 'fire' || src.kind === 'fireball') { const a = m.a; this.lob.ignite(() => (a.isGibbed && m.diedAt >= 0 ? a.centre.clone() : null), 0.08, 3); }
+        m.a.gib(src.from.clone().divideScalar(m.S), src.kind, src.level);
+        if (src.kind === 'fire' || src.kind === 'fireball') { const a = m.a; this.lob.ignite(() => (a.isGibbed && m.diedAt >= 0 ? a.centre.clone().multiplyScalar(m.S) : null), 0.08 * m.S, 3); }
         m.diedAt = t; m.id = -1; this.corpses.push(m);
         break;
       }

@@ -7,7 +7,7 @@
 //   Arms: an optional raptorial pair (socket, upper arm, scythe) held folded and striking forward every few seconds.
 import * as THREE from './three';
 import { V, rng, smooth } from './util';
-import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './kit';
+import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, rigM } from './kit';
 
 export interface Mats {
   shell: THREE.MeshStandardMaterial; leg: THREE.MeshStandardMaterial; plate: THREE.MeshStandardMaterial; membrane: THREE.MeshStandardMaterial;
@@ -354,7 +354,7 @@ export class Insect implements Alien {
     const F = V(0, 0, 0), knee = V(0, 0, 0), up = V(0, 1, 0), Lg = sp.leg, [pu, po] = Lg.pole ?? [1, 0.55];
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = S[L.seg];
-      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
+      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(rigM(this.env, seg.matrixWorld));
       this.foot(L, s, F);
       const out = F.clone().sub(this.centre).setY(0).normalize();
       F.addScaledVector(out, (te * 0.035 + dz * 0.06 + k * (1 - curl) * (0.12 + 0.05 * Math.sin(L.i * 2.3 + this.kills))) * sp.size / 0.16);
@@ -374,7 +374,7 @@ export class Insect implements Alien {
     {
       for (const a of this.arms) {
         // directions in the body's heading frame (x right, y up, z back), so a raised prothorax doesn't tip the arms back
-        const A = a.A, m = this.segs[A.seg].matrixWorld, fr = this.frame(s - this.OFFS[A.seg]);
+        const A = a.A, m = rigM(this.env, this.segs[A.seg].matrixWorld).clone(), fr = this.frame(s - this.OFFS[A.seg]);
         const H = (x: number, y: number, z: number) => fr.right.clone().multiplyScalar(x).add(V(0, y, 0)).addScaledVector(fr.f, -z);
         if (det.has(a.upper) && det.has(a.socket)) continue;
         const sh = V(a.side * A.at[0], A.at[1], A.at[2]).applyMatrix4(m);

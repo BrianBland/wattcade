@@ -8,7 +8,7 @@
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
 import * as THREE from './three';
 import { V, fbm, hex, mix, paint, rng, smooth } from './util';
-import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './kit';
+import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle, rigM } from './kit';
 export type { Weapon } from './kit';
 
 export type WarriorEnv = AlienEnv;
@@ -398,7 +398,7 @@ export class Warrior implements Alien {
     const F = new THREE.Vector3(), knee = new THREE.Vector3();
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = SEGS[L.seg];
-      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
+      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(rigM(this.env, seg.matrixWorld));
       this.foot(L, s, F);
       const up = V(0, 1, 0), body = this.centre, out = F.clone().sub(body).setY(0).normalize();
       // tetany splays the points outward; death lets the feet skate out flat, then the odd twitch
@@ -418,7 +418,7 @@ export class Warrior implements Alien {
       if (!det.has(L.scythe)) orient(L.scythe, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
     }
     // ---- head appendages: mandibles open and snap, palps tap; locked wide open under lightning, slack in death
-    const head = this.segs[0], hm = head.matrixWorld, toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
+    const head = this.segs[0], hm = rigM(this.env, head.matrixWorld).clone(), toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
     const hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const H = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(hq);
     const snap = idle ? Math.max(0, Math.sin(t * 2.6)) ** 8 * act : 0;

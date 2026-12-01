@@ -382,7 +382,7 @@ const MOLTEN: Spec = {
           d.at.set(s * sp.W * (0.85 + R() * 0.15), -sp.Hb * 0.2 + R() * sp.Ht * 0.3, z); d.r = 0.03 + R() * 0.025; d.st = 1; d.t = 0;
         }
         if (d.st === 1) { // swelling and stretching where it hangs
-          const k = Math.min(1, d.t / 0.9); d.p.copy(d.at); segs[d.seg].localToWorld(d.p); d.p.y -= d.r * k * 1.2;
+          const k = Math.min(1, d.t / 0.9); d.p.copy(d.at); segs[d.seg].localToWorld(d.p).multiplyScalar(1 / (env.unit ?? 1)); d.p.y -= d.r * k * 1.2;
           d.m.position.copy(d.p); d.m.scale.set(d.r * (0.4 + 0.6 * k), d.r * (0.6 + 1.4 * k), d.r * (0.4 + 0.6 * k)); d.m.visible = life > 0.05;
           if (k >= 1) { d.st = 2; d.vy = 0; d.t = 0; }
         } else if (d.st === 2) { // falling

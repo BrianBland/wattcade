@@ -18,7 +18,7 @@
 import * as THREE from './three';
 import { seg } from './three';
 import { V, fbm, hex, mix, paint, rng, smooth, worley } from './util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount } from './kit';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount, rigM } from './kit';
 
 // ---------- materials
 // armour: u runs around the body (0 = the spine, 0.5 = the belly), v along it. Segmented gunmetal plates with a
@@ -451,7 +451,7 @@ export class Glider implements Alien {
       this.tailOff = true; this.tailP.copy(this.tailRoot.position); this.tailQ.copy(this.tailRoot.quaternion);
       this.tailV.copy(this.vel).addScaledVector(V(0, 0.3, 1).applyQuaternion(this.q), 0.5 * fling);
       this.tailW.set((R() - 0.5) * 8, (R() - 0.5) * 5, (R() - 0.5) * 6);
-      this.ichor.spray(V(0, 0, HIP.z).applyMatrix4(this.body.matrixWorld), V(0, 0, 1).applyQuaternion(this.q), 10, 0.9, 17);
+      this.ichor.spray(V(0, 0, HIP.z).applyMatrix4(rigM(this.env, this.body.matrixWorld)), V(0, 0, 1).applyQuaternion(this.q), 10, 0.9, 17);
     }
     this.flash = 1.2; this.ichor.spray(this.centre, dir, style === 'intact' ? 5 : style === 'dramatic' ? 22 : 14, 1.1, 9);
   }
@@ -669,9 +669,9 @@ export class Glider implements Alien {
     const test = (pts: THREE.Vector3[], m: THREE.Matrix4, r: (s: number) => number) => pts.forEach((p, i) => {
       w.copy(p).applyMatrix4(m); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - r(i / (pts.length - 1)) * 0.8));
     });
-    this.body.updateMatrixWorld(); test(this.bodyPts, this.body.matrixWorld, outerRy);
-    if (!this.tailOff) { this.tailRoot.updateMatrixWorld(); test(this.tailPts, this.tailRoot.matrixWorld, tailBase); }
-    this.head.getWorldPosition(w); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - 0.02));
+    this.body.updateMatrixWorld(); test(this.bodyPts, rigM(this.env, this.body.matrixWorld), outerRy);
+    if (!this.tailOff) { this.tailRoot.updateMatrixWorld(); test(this.tailPts, rigM(this.env, this.tailRoot.matrixWorld), tailBase); }
+    this.head.getWorldPosition(w).multiplyScalar(1 / (this.env.unit ?? 1)); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - 0.02));
     return pen;
   }
   private pose(t: number, wingPose: (lag: number) => WingPose, mode: string, te: number, heave: number, b: number, psi: number, yawRate: number) {

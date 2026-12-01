@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint } from './td-3d-util';
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from './td-3d-util';
 import { Warrior } from './td-3d-warrior';
 import { Glider } from './td-3d-glider';
 import { Broodmother } from './td-3d-brood';
@@ -14,6 +14,7 @@ import { Lobber, type Munition } from './td-3d-lob';
 import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from './td-3d-towers';
 import { hookShadowOnly } from './td-3d-shadow';
 import { buildCables, type Cables } from './td-3d-cables';
+import { zoneOf, zoneProps } from './td-3d-zones';
 import type { PowerKind } from '../src/games/towerdefense/render/cableArt';
 import type { Alien, AlienEnv } from './td-3d-kit';
 import { Bolt, TeslaTower } from './td-3d-tesla';
@@ -104,10 +105,66 @@ function fitShadow() {
 const GW = EXTENT.x1 - EXTENT.x0, GD = EXTENT.z1 - EXTENT.z0, GX = (EXTENT.x0 + EXTENT.x1) / 2, GZ = (EXTENT.z0 + EXTENT.z1) / 2;
 /** ground mesh vertices a unit (and texture texels a unit) */
 const GRID_N = 15, TEX_N = MAP ? 92 : 114;
+/** the map's environment kit (td-3d-zones.ts): its ground, stones and props; the diorama is the outpost */
+const ZONE = zoneOf(MAP?.level.style);
 const ALIEN_AT = MAP ? (() => { const p = roadAt(ROAD_S[ROAD_S.length - 1] * 0.5); return V(p.x, 0, p.z); })() : V(1.25, 0, -0.08);
 /** the ground's height read off its own mesh (what the feet stand on, and far cheaper than the noise per call) */
 let GRID: Grid | null = null;
 function groundAt(x: number, z: number): number { return GRID ? gridGround(GRID, x, z, groundHeight) : groundHeight(x, z); }
+/** the ground between the roads for a zone with its own pattern (the outpost's is the cracked rock above): its colour,
+ *  its height for the bump map, and how much it glows */
+function zoneGround(x: number, z: number, px: number, py: number, n: number, n2: number, rock: RGB, rockH: number, edgeW: number, crack: number) {
+  const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack), ACC = hex(ZONE.accent);
+  let lava = 0;
+  switch (ZONE.pattern) {
+    case 'plates': { // riveted deck plates and grates, rust bleeding across them
+      const S = 0.85, u = x / S, v = z / S, iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv, id = h2(iu, iv, 71);
+      const seam = Math.min(fu, 1 - fu, fv, 1 - fv), rivet = [[0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92], [0.5, 0.08], [0.5, 0.92]].some(([a, b]) => Math.hypot(fu - a, fv - b) < 0.035);
+      const plate = smooth(0.42, 0.5, fbm(x * 0.35 + 9, z * 0.35, 83)); // patches of deck plate over packed grit and slag
+      rock = mix(A, B, 0.2 + id * 0.5 + (n2 - 0.5) * 0.3);
+      if (id > 0.82) { const gx = (fu * 9) % 1, gy = (fv * 9) % 1; if (gx < 0.3 || gy < 0.3) rock = mix(rock, B, 0.5); else rock = mix(rock, C, 0.85); } // a grate
+      rock = mix(rock, ACC, smooth(0.55, 0.8, fbm(x * 0.9, z * 0.9, 72) + (n2 - 0.5) * 0.4) * 0.5);
+      rock = mix(rock, C, smooth(0.03, 0.01, seam) * 0.75);
+      if (rivet) rock = mix(rock, hex(0x8a8074), 0.6);
+      const grit = mix(mix(hex(0x2a2622), hex(0x4a4038), n2), hex(0x6a3a22), smooth(0.6, 0.8, fbm(x * 1.3, z * 1.3, 84)) * 0.5);
+      rock = mix(mix(grit, C, crack * 0.6), rock, plate);
+      rockH = (0.6 - smooth(0.03, 0.0, seam) * 0.4 + (rivet ? 0.3 : 0) + n2 * 0.05) * plate + (0.45 + n2 * 0.2) * (1 - plate);
+      break;
+    }
+    case 'earth': { // sun-baked earth: fine polygon cracks, pale dust drifts
+      const Wf = worley(x * 3.4, z * 3.4, 73), e = Wf.f2 - Wf.f1, ck = smooth(0.05, 0.012, e);
+      rock = mix(A, B, 0.35 + Wf.id * 0.3 + (n - 0.5) * 0.6);
+      rock = mix(rock, ACC, smooth(0.55, 0.8, fbm(x * 0.5, z * 0.5, 74)) * 0.5);
+      rock = mix(rock, C, ck * 0.75 + crack * 0.2);
+      rockH = 0.55 + Wf.id * 0.1 - ck * 0.4 + n2 * 0.1;
+      break;
+    }
+    case 'basalt': { // black basalt plates, lava in the wider cracks
+      rock = mix(rock, C, crack * 0.4);
+      const flow = smooth(0.58, 0.7, fbm(x * 0.4 + 3, z * 0.4, 75));
+      lava = smooth(0.03, 0.006, edgeW) * flow;
+      rock = mix(rock, mix(hex(0x5a1a06), ACC, lava), lava * 0.9);
+      break;
+    }
+    case 'flags': { // old flagstones, moss in the joints and over the stones in patches
+      const Wf = worley(x * 1.9, z * 1.9, 76), e = Wf.f2 - Wf.f1, joint = smooth(0.09, 0.04, e);
+      rock = mix(A, B, 0.25 + Wf.id * 0.6 + (n2 - 0.5) * 0.3);
+      rock = mix(rock, ACC, Math.max(joint * 0.85, smooth(0.55, 0.75, fbm(x * 0.7, z * 0.7, 77) + (n2 - 0.5) * 0.3) * 0.7));
+      rock = mix(rock, C, smooth(0.04, 0.0, e) * 0.6);
+      rockH = 0.6 + Wf.id * 0.1 - joint * 0.45 + n2 * 0.1;
+      break;
+    }
+    case 'ash': { // grey ash crust, blight veins running through it
+      const Wv = worley(x * 1.4 + (fbm(x, z, 78) - 0.5) * 1.5, z * 1.4 + (fbm(x, z, 79) - 0.5) * 1.5, 80);
+      lava = smooth(0.03, 0.0, Wv.f2 - Wv.f1) * smooth(0.45, 0.7, fbm(x * 0.6, z * 0.6, 81)) * ZONE.blight;
+      rock = mix(rock, hex(0x2a1d30), smooth(0.5, 0.75, fbm(x * 0.5, z * 0.5, 82)) * 0.5);
+      rock = mix(rock, ACC, lava * 0.8);
+      break;
+    }
+  }
+  void px; void py;
+  return { rock, rockH, lava };
+}
 function buildGround(): THREE.Mesh {
   const sx = Math.round(GW * GRID_N), sz = Math.round(GD * GRID_N);
   const geo = new THREE.PlaneGeometry(GW, GD, sx, sz); geo.rotateX(-Math.PI / 2); geo.translate(GX, 0, GZ);
@@ -116,8 +173,10 @@ function buildGround(): THREE.Mesh {
   GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(sx + 1) - pos.getZ(0), nx: sx + 1, nz: sz + 1 };
   geo.computeVertexNormals();
   const TW = MAP ? Math.min(4096, Math.round(GW * TEX_N)) : 2048, TH = MAP ? Math.min(4096, Math.round(GD * TEX_N)) : 1366, kx = GW / TW, kz = GD / TH, X0 = EXTENT.x0, Z0 = EXTENT.z0;
-  const ROCK_A = hex(0x1b1a19), ROCK_B = hex(0x46413b), CRACK = hex(0x0e0d0c), MOSS = hex(0x3a2b44);
-  const DIRT_A = hex(0x6e5136), DIRT_B = hex(0xa98659), RUT = hex(0x4f3a27), GRAVEL = hex(0x7a7168);
+  const ROCK_A = hex(ZONE.rockA), ROCK_B = hex(ZONE.rockB), CRACK = hex(ZONE.crack), MOSS = hex(ZONE.accent);
+  const DIRT_A = hex(ZONE.dirtA), DIRT_B = hex(ZONE.dirtB), RUT = hex(ZONE.rut), GRAVEL = hex(ZONE.gravel);
+  // glowing ground (lava, blight veins) goes in an emissive map, painted alongside
+  const GLOW = ZONE.pattern === 'basalt' || ZONE.blight > 0, glow = GLOW ? new Uint8Array(TW * TH * 3) : null;
   // a coarse distance grid keeps painting fast
   const GS = 6, gw = Math.ceil(TW / GS) + 1, gh = Math.ceil(TH / GS) + 1, dist = new Float32Array(gw * gh);
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) dist[j * gw + i] = roadDist(i * GS * kx + X0, j * GS * kz + Z0).d;
@@ -142,9 +201,10 @@ function buildGround(): THREE.Mesh {
     const fine = smooth(0.025, 0.0, Math.abs(fbm(x * 3.2, z * 3.2, 8) - 0.5)) * 0.6;
     let rock = mix(ROCK_A, ROCK_B, 0.25 + W.id * 0.55 + (n2 - 0.5) * 0.35);
     rock = mix(rock, mix(rock, ROCK_A, 0.6), smooth(0.25, 0.07, edgeW));
-    rock = mix(rock, MOSS, smooth(0.55, 0.8, fbm(x * 0.35 + 7, z * 0.35, 4)) * 0.55 * smooth(2, 7, x));
+    if (ZONE.id === 'outpost') rock = mix(rock, MOSS, smooth(0.55, 0.8, fbm(x * 0.35 + 7, z * 0.35, 4)) * 0.55 * smooth(2, 7, x));
     rock = mix(rock, CRACK, clamp(crack * 0.95 + fine, 0, 0.95));
-    let rockH = 0.55 + W.id * 0.15 + smooth(0.0, 0.25, edgeW) * 0.25 - crack * 0.5 - fine * 0.3 + n2 * 0.1;
+    let rockH = 0.55 + W.id * 0.15 + smooth(0.0, 0.25, edgeW) * 0.25 - crack * 0.5 - fine * 0.3 + n2 * 0.1, lava = 0;
+    if (ZONE.pattern !== 'cracked') ({ rock, rockH, lava } = zoneGround(x, z, px, py, n, n2, rock, rockH, edgeW, crack));
     // road: packed dirt, wheel ruts, scattered grit and small stones
     const P = worley(x * 9, z * 9, 60), stone = smooth(0.26, 0.14, P.f1) * (P.id > 0.8 ? 1 : 0);
     let dirt = mix(DIRT_A, DIRT_B, smooth(0.25, 0.8, fbm(x * 2.2, z * 2.2, 11)) * 0.7 + n2 * 0.3);
@@ -179,13 +239,20 @@ function buildGround(): THREE.Mesh {
       const r = Math.hypot(x - p.x, z - p.z), k = (1 - smooth(0.55, 0.75, r)) * 0.9;
       c = mix(c, mix(hex(0x3b3630), hex(0x57504a), n2), k); hgt += (0.5 - hgt) * k;
     }
+    if (glow) { const k = lava * edge, i3 = (py * TW + px) * 3; glow[i3] = 255 * k; glow[i3 + 1] = (ZONE.pattern === 'basalt' ? 90 : 60) * k; glow[i3 + 2] = (ZONE.pattern === 'basalt' ? 15 : 255) * k; }
     const grit = (h2(px, py, 1) - 0.5) * 12, i4 = (py * TW + px) * 4, hv = clamp(hgt + (h2(px, py, 4) - 0.5) * 0.06, 0, 1) * 255;
     bimg.data[i4] = bimg.data[i4 + 1] = bimg.data[i4 + 2] = hv; bimg.data[i4 + 3] = 255;
     return [c[0] + grit, c[1] + grit, c[2] + grit];
   });
   bctx.putImageData(bimg, 0, 0);
   const bump = new THREE.CanvasTexture(bc); bump.anisotropy = 4;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: 3, roughness: 0.95, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: 3, roughness: ZONE.pattern === 'plates' ? 0.7 : 0.95, metalness: ZONE.pattern === 'plates' ? 0.3 : 0 });
+  if (glow) {
+    const ec = document.createElement('canvas'); ec.width = TW; ec.height = TH; const eg = ec.getContext('2d')!, ei = eg.createImageData(TW, TH);
+    for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { ei.data[j] = glow[i]; ei.data[j + 1] = glow[i + 1]; ei.data[j + 2] = glow[i + 2]; ei.data[j + 3] = 255; }
+    eg.putImageData(ei, 0, 0); const et = new THREE.CanvasTexture(ec); et.colorSpace = THREE.SRGBColorSpace;
+    mat.emissiveMap = et; mat.emissive.set(0xffffff); mat.emissiveIntensity = ZONE.pattern === 'basalt' ? 1.8 : 1.6;
+  }
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
   return m;
 }
@@ -194,7 +261,7 @@ function buildGround(): THREE.Mesh {
 function buildSkirt(): THREE.Mesh {
   const strata = paint(512, 128, (x, y) => {
     const w = y / 128 + (fbm(x / 40, 0, 70) - 0.5) * 0.15, band = Math.floor(w * 7);
-    const base = mix(hex(0x3a332d), hex(0x6a5a48), h2(band, 0, 71)), k = 0.75 + fbm(x / 9, y / 3, 72) * 0.45;
+    const base = mix(hex(ZONE.strataA), hex(ZONE.strataB), h2(band, 0, 71)), k = 0.75 + fbm(x / 9, y / 3, 72) * 0.45;
     return [base[0] * k, base[1] * k, base[2] * k];
   });
   const DEPTH = 1.6, N = 240, pos: number[] = [], uv: number[] = [];
@@ -230,7 +297,7 @@ const MAT = {
   brass: new THREE.MeshStandardMaterial({ map: metalTex(0xb58a45, 3, 0.3), metalness: 0.9, roughness: 0.35 }),
   copper: new THREE.MeshStandardMaterial({ map: metalTex(0xc0683a, 4, 0.2), metalness: 0.9, roughness: 0.3 }),
   rust: new THREE.MeshStandardMaterial({ map: metalTex(0x7a4a2c, 5, 0.1), metalness: 0.4, roughness: 0.75 }),
-  rock: new THREE.MeshStandardMaterial({ map: metalTex(0x4f4841, 9, 0), roughness: 0.95, flatShading: true }),
+  rock: new THREE.MeshStandardMaterial({ map: metalTex(ZONE.stone, 9, 0), roughness: 0.95, flatShading: true }),
   wood: new THREE.MeshStandardMaterial({ map: paint(128, 128, (x, y) => { const k = 0.75 + fbm(x / 40, y / 3, 6) * 0.5 - (y % 32 < 2 ? 0.35 : 0); return [120 * k, 84 * k, 52 * k]; }), roughness: 0.85 }),
 };
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, parent?: THREE.Object3D) {
@@ -322,13 +389,15 @@ const props = new THREE.Group(); scene.add(props);
     const SR = rng(31); for (const [x, z] of [[-3.2, -2.3], [3.2, -3.4], [0.3, 2.6], [-5.8, 1.4], [5.9, 2.4]]) for (let k = 0; k < 3; k++) scrap(props, x + (SR() - 0.5) * 0.6, z + (SR() - 0.5) * 0.6, SR, k === 0 ? Math.floor(SR() * 2) : undefined);
     cog(props, -0.6, -3.3, 0.45, 1.25); cog(props, 6.2, -2.4, 0.38, 1.1); cog(props, -6.4, -2.8, 0.5, 0.95);
     crate(props, 2.9, 1.9, 0.3); crate(props, -3.3, 3.9, -0.4); crate(props, -2.7, -3.6, 0.9);
-  } else { // scrap piles across the map, off the road and pads
-    const SR = rng(32); let piles = 0;
-    for (let i = 0; i < 600 && piles < Math.round(8 * area); i++) {
+  } else { // the zone's props in clusters across the map, off the road and pads (the outpost's and the scrapyard's: scrap piles)
+    const SR = rng(32), scrapPiles = ZONE.id === 'outpost' || ZONE.id === 'scrapyard', want = Math.round((ZONE.id === 'outpost' ? 8 : 14) * area); let piles = 0;
+    for (let i = 0; i < 900 && piles < want; i++) {
       const x = GX + (SR() - 0.5) * (GW - 1), z = GZ + (SR() - 0.5) * (GD - 1);
       if (Math.abs(roadDist(x, z).d) < ROAD_HALF + 0.5 || PADS.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2) || Math.hypot(x - MAP.base.x, z - MAP.base.z) < MAP.baseR + 0.5 || (CAVE && Math.hypot(x - CAVE.x, z - CAVE.z) < 3.8)) continue;
-      for (let k = 0, n = 3 + Math.floor(SR() * 4); k < n; k++) scrap(props, x + (SR() - 0.5) * 0.8, z + (SR() - 0.5) * 0.8, SR);
-      if (SR() < 0.25) cog(props, x + 0.4, z - 0.3, 0.25 + SR() * 0.2, 1 + SR() * 0.3);
+      if (scrapPiles && (ZONE.id === 'outpost' || SR() < 0.5)) {
+        for (let k = 0, n = 3 + Math.floor(SR() * 4); k < n; k++) scrap(props, x + (SR() - 0.5) * 0.8, z + (SR() - 0.5) * 0.8, SR);
+        if (SR() < 0.25) cog(props, x + 0.4, z - 0.3, 0.25 + SR() * 0.2, 1 + SR() * 0.3);
+      } else for (let k = 0, n = 1 + Math.floor(SR() * 2); k < n; k++) zoneProps(ZONE, props, x + (SR() - 0.5) * 0.9, z + (SR() - 0.5) * 0.9, SR, groundHeight);
       piles++;
     }
   }
@@ -370,7 +439,7 @@ function useHead(h: Head) { useTower('outpost'); if (outpost.head !== h) { S.hea
     for (let l = 1; l <= 5; l++) { setLevel(l); check(); for (let i = 0; i < 480; i++) { step(i / 120, i); if (i % 8 === 0) check(); } }
   };
   const stats: string[] = [];
-  const run = (name: string, root: THREE.Object3D, ex: (check: () => void) => void) => { if (Q.get('merge') === 'off') return; const r = mergeStatic(root, ex); stats.push(`${name} ${r.before}→${r.after} ${JSON.stringify(r.reasons)}`); };
+  const run = (name: string, root: THREE.Object3D, ex: (check: () => void) => void) => { if (Q.get('merge') === 'off') return; const r = mergeStatic(root, ex, (o) => !!o.userData.live); stats.push(`${name} ${r.before}→${r.after} ${JSON.stringify(r.reasons)}`); };
   run('tesla', tesla.root, sweep((l) => tesla.setLevel(l), (t, i) => tesla.update(t, R, i % 120 < 60)));
   run('flamer', flamer.root, sweep((l) => flamer.setLevel(l), (t, i) => flamer.update(t, 1 / 120, aims[(i / 120) | 0], i % 120 < 70, 1.2)));
   run('prism', prism.root, sweep((l) => prism.setLevel(l), (t, i) => { if (i === 0) prism.fire(() => aims[0], () => {}); prism.update(t, 1 / 120, camera); }));

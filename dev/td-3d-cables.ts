@@ -104,10 +104,10 @@ export function buildCables(level: TdLevel, built: ReadonlySet<number>, ground: 
     o.castShadow = cast; o.receiveShadow = true; root.add(o); return o;
   };
   mesh(tubes, RUBBER); mesh(steel, M.steel); mesh(dark, M.dark); mesh(brass, M.brass);
-  const lampMesh = mesh(lamps, LAMP, false);
+  const lampMesh = mesh(lamps, LAMP, false); if (lampMesh) lampMesh.userData.live = true; // (not baked: it blinks)
   // pulses: power strokes running out to the towers when overclocked or in overdrive
   const total = runs.reduce((s, r) => s + r.len, 0), N = Math.max(1, Math.ceil(total / 0.9));
-  const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 8, 6), PULSE, N); pulses.castShadow = false; pulses.visible = false; pulses.frustumCulled = false; root.add(pulses);
+  const pulses = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 8, 6), PULSE, N); pulses.castShadow = false; pulses.visible = false; pulses.frustumCulled = false; pulses.userData.live = true; root.add(pulses);
   const m4 = new THREE.Matrix4(), cold = new THREE.Color(), lampHot = new THREE.Color();
   let look = '';
   return {

@@ -23,8 +23,8 @@ const FLAME = paint(128, 128, (x, y) => {
 const VERT = /* glsl */`
   attribute float size; attribute float alpha; attribute vec3 tint; attribute float spin;
   varying float vA; varying vec3 vC; varying float vS;
-  uniform float uScale;
-  void main() { vA = alpha; vC = tint; vS = spin; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = size * uScale; }`;
+  uniform float uScale; uniform float uPersp;
+  void main() { vA = alpha; vC = tint; vS = spin; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = size * uScale / mix(1.0, max(0.05, -mv.z), uPersp); }`;
 const FRAG = /* glsl */`
   uniform sampler2D uTex; varying float vA; varying vec3 vC; varying float vS;
   void main() {
@@ -40,7 +40,7 @@ class Layer {
   constructor(scene: THREE.Scene, additive: boolean, private max: number, tex: THREE.Texture = BLOB) {
     for (const [n, k] of [['position', 3], ['size', 1], ['alpha', 1], ['tint', 3], ['spin', 1]] as const) this.geo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(max * k), k));
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTex: { value: tex }, uScale: { value: 100 } }, transparent: true, depthWrite: false,
+      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTex: { value: tex }, uScale: { value: 100 }, uPersp: { value: 0 } }, transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     this.pts = new THREE.Points(this.geo, this.mat); this.pts.frustumCulled = false; this.pts.renderOrder = additive ? 6 : 5; scene.add(this.pts);
@@ -287,10 +287,11 @@ export class Lobber {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0e0b09, roughness: 1, alphaMap: SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
     m.position.set(p.x, this.ground(p.x, p.z) + 0.005, p.z); m.rotation.y = this.R() * 6; m.receiveShadow = true; this.scene.add(m); this.decals.push({ m, age: 0 });
   }
-  /** points are sized in world units: convert to pixels for the current ortho camera */
-  update(camera: THREE.OrthographicCamera, heightPx: number) {
-    const sc = heightPx / ((camera.top - camera.bottom) / camera.zoom);
-    this.add.mat.uniforms.uScale.value = sc; this.smoke.mat.uniforms.uScale.value = sc; this.fire.mat.uniforms.uScale.value = sc;
+  /** points are sized in world units: convert to pixels for the current camera (perspective: per point's depth) */
+  update(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, heightPx: number) {
+    const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
+    const sc = persp ? heightPx / 2 * camera.projectionMatrix.elements[5] : heightPx / ((camera as THREE.OrthographicCamera).top - (camera as THREE.OrthographicCamera).bottom) * camera.zoom;
+    for (const m of [this.add.mat, this.smoke.mat, this.fire.mat]) { m.uniforms.uScale.value = sc; m.uniforms.uPersp.value = persp; }
     this.add.draw(); this.smoke.draw(); this.fire.draw();
   }
   get busy() { return this.shots.length > 0; }

@@ -186,6 +186,47 @@ function buildSkirt(): THREE.Mesh {
   return m;
 }
 
+/** the dusk haze the land past the play area fades into (also the renderer's clear colour, so the horizon is seamless) */
+export const HAZE = 0x0c0e14;
+/** how far past the play area the land carries on (world units) */
+const OUTER = 26;
+/**
+ * The land past the play area: the map's ground carried on in every direction at lower detail, a little darker, rolling
+ * up into low hills and fading into the haze, so tilted and close cameras never see the slab's cut edge.
+ */
+function buildOuter(): THREE.Mesh {
+  const { x0: ex0, x1: ex1, z0: ez0, z1: ez1 } = EXTENT, STEP = 0.7;
+  const w = ex1 - ex0 + OUTER * 2, d = ez1 - ez0 + OUTER * 2, cx = (ex0 + ex1) / 2, cz = (ez0 + ez1) / 2;
+  const geo = new THREE.PlaneGeometry(w, d, Math.round(w / STEP), Math.round(d / STEP)); geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
+    // inside: just under the battlefield's own ground; outside: its edge height easing into rolling hills
+    const y = out <= 0 ? groundAt(x, z) - 0.06
+      : groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 2.4 * smooth(1, 12, out) + smooth(5, OUTER, out) * 1.4;
+    pos.setY(i, y);
+  }
+  geo.computeVertexNormals();
+  const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack);
+  // one low-resolution texture over the whole ring (world-placed, so nothing tiles)
+  const TX = Math.min(1024, Math.round(w * 9)), TZ = Math.min(1024, Math.round(d * 9));
+  const tile = paint(TX, TZ, (px, py) => {
+    const x = cx - w / 2 + px / TX * w, z = cz - d / 2 + py / TZ * d, W = worley(x * 1.5, z * 1.5, 91), n = fbm(x * 2, z * 2, 92);
+    let c = mix(A, B, 0.2 + W.id * 0.45 + (n - 0.5) * 0.3); c = mix(c, C, smooth(0.07, 0.015, W.f2 - W.f1) * 0.8);
+    return [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
+  });
+  const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 1 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uC = { value: new THREE.Vector2(cx, cz) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
+    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float o = length(max(vec2(0.0), abs(vW.xz - uC) - uH)); gl_FragColor.rgb = mix(gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, o)), uHaze, smoothstep(2.0, uR, o)); }');
+  };
+  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
+  return m;
+}
+
 // ---------- shared materials ----------
 function metalTex(base: number, seed: number, scratch = 0.5) {
   const B = hex(base);
@@ -278,6 +319,8 @@ export interface Terrain {
   /** the ground without its bump map (what reflection cube cameras see: see PrismLens.reflect) */
   groundFlat: THREE.MeshStandardMaterial; groundMat: THREE.MeshStandardMaterial;
   pebbles: THREE.InstancedMesh | null;
+  /** the land past the play area (the game draws it in place of the skirt) */
+  outer: THREE.Mesh;
   /** the ground mesh's heights, and the height under (x, z) read off them */
   grid: Grid; groundAt(x: number, z: number): number;
   zone: Zone;
@@ -339,5 +382,5 @@ export function buildTerrain(opts: { pads?: boolean } = {}): Terrain {
   }
   pebbles = peb; peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
-  return { ground, skirt, props, groundFlat, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
+  return { ground, skirt, outer: buildOuter(), props, groundFlat, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
 }

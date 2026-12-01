@@ -4,7 +4,7 @@ import { play, stopAmbient, type SfxName } from '../../../audio/sfx';
 import { TOWERS, LEVEL_RANGE } from '../sim/defs';
 import { LEVEL_0, levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
 import { BOSS_NAME, BOSS_TRICK } from '../sim/boss';
-import { toScreen, toWorld } from './fieldView';
+import { fieldRect, toScreen, toWorld } from './fieldView';
 import type { EnemyView, Fx, TdSnapshot, TowerView } from '../sim/types';
 import { bossCard, layout, layoutStillFits, type TdLayout } from './layout';
 import { COL, LIGHT, WEAPON_COLOR, drawBase, drawEnemy, drawTower, glowAt, TOWER_ICON_COLOR } from './sprites';
@@ -106,14 +106,29 @@ export class TdRenderer implements GameRenderer {
   private view: View = { P: (x, y) => this.P(x, y), rot: 0, turned: false, k: 1, dpr: 1 };
   private onPointer = (e: PointerEvent) => this.tap(e);
   private heldPointers = new Map<number, { epoch: number; kind: 'rail' | 'boost' }>();
-  private onUp = (e: PointerEvent) => this.releaseHold(e.pointerId, false);
-  private onCancel = (e: PointerEvent) => this.releaseHold(e.pointerId, true);
+  private onUp = (e: PointerEvent) => { this.releaseHold(e.pointerId, false); this.touchUp(e); };
+  private onCancel = (e: PointerEvent) => { this.releaseHold(e.pointerId, true); this.touches.delete(e.pointerId); };
+  /** 3D: fingers on the battlefield (a tap picks a pad when it lifts; a drag, pinch or twist moves the camera) */
+  private touches = new Map<number, { x: number; y: number; x0: number; y0: number; moved: boolean }>();
+  private lastTap = { t: -1, x: 0, y: 0 };
+  private recenter: HTMLButtonElement | null = null;
   private onBlur = () => {
     for (const id of [...this.heldPointers.keys()]) this.releaseHold(id, true);
     this.send?.({ type: 'railCancel' }); this.send?.({ type: 'boostCancel' });
   };
   private onVisibility = () => { if (document.hidden) this.onBlur(); };
   private onMove = (e: PointerEvent) => {
+    const f = this.touches.get(e.pointerId);
+    if (f && this.world) {
+      const q = this.local(e), prev = { x: f.x, y: f.y };
+      if (!f.moved && Math.hypot(q.x - f.x0, q.y - f.y0) < 10 && this.touches.size === 1) return;
+      for (const o of this.touches.values()) o.moved = true;
+      const other = [...this.touches.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      f.x = q.x; f.y = q.y;
+      if (other) this.world.gesture([prev, { x: other.x, y: other.y }], [q, { x: other.x, y: other.y }]);
+      else this.world.gesture([prev], [q]);
+      return;
+    }
     if (!this.heldPointers.has(e.pointerId)) return;
     const r = this.canvas.getBoundingClientRect();
     const px = (e.clientX - r.left) * this.W / r.width, py = (e.clientY - r.top) * this.H / r.height;
@@ -155,6 +170,12 @@ export class TdRenderer implements GameRenderer {
         this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field);
       }).catch((err) => console.warn('3D battlefield failed to load, drawing 2D', err));
       stack.appendChild(this.canvas);
+      // back to the director's view after a gesture (it also returns on its own)
+      const rc = this.recenter = document.createElement('button');
+      rc.textContent = 'Recenter';
+      rc.style.cssText = 'position:absolute;display:none;padding:8px 14px;border-radius:8px;border:1px solid #b58a3c;background:rgba(24,20,14,0.82);color:#f0d28a;font:600 14px system-ui,sans-serif;touch-action:manipulation';
+      rc.addEventListener('click', () => { if (this.world) this.world.director.manual = null; rc.style.display = 'none'; });
+      stack.appendChild(rc);
     } else container.appendChild(this.canvas);
     this.hud = new TdHud(ctx.send);
     this.hud.art = (l, turned, preview) => this.art?.url(l, turned, preview) ?? null;
@@ -311,13 +332,41 @@ export class TdRenderer implements GameRenderer {
       }
     }
     const s = this.snap; if (!s || s.phase !== 'run' || s.over || py > this.L.UH) return;
+    if (this.world && !s.workshop && this.touches.size < 2) { // decide on lift: a tap picks a pad, a drag moves the camera
+      e.preventDefault(); this.canvas.setPointerCapture?.(e.pointerId);
+      this.touches.set(e.pointerId, { x: px, y: py, x0: px, y0: py, moved: false });
+      return;
+    }
+    this.padTap(px, py, e);
+  }
+  private local(e: PointerEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (this.W / r.width), y: (e.clientY - r.top) * (this.H / r.height) };
+  }
+  private touchUp(e: PointerEvent) {
+    const f = this.touches.get(e.pointerId); if (!f) return;
+    this.touches.delete(e.pointerId);
+    if (this.canvas.hasPointerCapture?.(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    if (f.moved || this.touches.size) return;
+    const now = performance.now() / 1000;
+    if (!this.padTap(f.x0, f.y0, e) && this.world) {
+      // a double tap on open ground: the whole map, or back to the action
+      if (now - this.lastTap.t < 0.35 && Math.hypot(f.x0 - this.lastTap.x, f.y0 - this.lastTap.y) < 40) { this.world.director.toggleOverview(); this.lastTap.t = -1; }
+      else this.lastTap = { t: now, x: f.x0, y: f.y0 };
+    }
+  }
+  /** a tap at (px, py) on the field: the build menu of the pad (or base) under it; false when none is */
+  private padTap(px: number, py: number, e: Event): boolean {
+    const s = this.snap; if (!s || s.phase !== 'run' || s.over) return false;
     const w = this.world ? this.world.pick(px, py) : toWorld(this.L.field, { x: px, y: py });
     const targets = [...this.geo.pads, { id: this.geo.basePad, x: this.geo.base.x, y: this.geo.base.y }].map(p => ({ ...p, distance: Math.hypot(w.x - p.x, w.y - p.y) }))
       .sort((a, b) => a.distance - b.distance);
     const closest = targets[0];
     if (closest.distance < Math.max(closest.id === this.geo.basePad ? 10 : 5.5, 22 / this.k)) {
       e.preventDefault(); this.send?.({ type: 'pad', pad: closest.id, epoch: s.inputEpoch });
+      return true;
     }
+    return false;
   }
   private releaseHold(id: number, cancel: boolean) {
     const pointer = this.heldPointers.get(id); if (!pointer) return;
@@ -648,7 +697,14 @@ export class TdRenderer implements GameRenderer {
     if (performance.now() < this.hitStopUntil) return;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.world) { g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike); }
+    if (this.world) {
+      g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike);
+      const rc = this.recenter, free = world?.director.mode === 'free';
+      if (rc && (rc.style.display !== 'none') !== free) {
+        const R = fieldRect(this.L.field);
+        rc.style.display = free ? 'block' : 'none'; rc.style.right = `${Math.max(8, this.W - (R.x + R.w) + 8)}px`; rc.style.top = `${Math.max(8, R.y + 8)}px`;
+      }
+    }
     else g.drawImage(this.bg!, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.hits = [];

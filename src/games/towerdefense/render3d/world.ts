@@ -18,7 +18,7 @@ import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
 import type { FieldView } from '../render/fieldView';
 import { powerState } from '../render/cableArt';
 import { BRIDGES, K, PADS, MAP, groundOn, toWorld, useLevel } from './env';
-import { buildTerrain, groundAt, type Terrain } from './terrain';
+import { HAZE, buildTerrain, groundAt, type Terrain } from './terrain';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly } from './shadow';
 import { mergeStatic } from './merge';
@@ -30,7 +30,7 @@ import { Lobber } from './lob';
 import { RailTrace } from './rail';
 import type { Weapon } from './kit';
 import { V, rng } from './util';
-import { frameField } from './camera';
+import { Director, ZOOM, applyPose, type Pose, type Stage } from './camera';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3 }
@@ -47,7 +47,9 @@ export class World3D {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
+  /** picks what the camera frames (camera.ts) */
+  readonly director = new Director();
   private composer: EffectComposer; private bloom: UnrealBloomPass;
   private hemi = new THREE.HemisphereLight(0x5a6a94, 0x1e1712, 0.42);
   private sun = new THREE.DirectionalLight(0xffb37a, 2.2);
@@ -72,19 +74,21 @@ export class World3D {
   private recent: Array<{ t: number; kind: Weapon; x: number; y: number; r: number; from: THREE.Vector3; level: number; line?: { x0: number; y0: number; x1: number; y1: number } }> = [];
   private W = 800; private H = 600; private dpr = 1;
   private field: FieldView | null = null;
-  /** css px per world unit (the camera's scale) */
-  private S = 1;
+  /** the level as the director sees it */
+  private stage: Stage | null = null;
+  private realT = 0;
   private shadowKey = ''; private shadowTick = 0;
   private head: Head = 'gatling';
-  private _v = new THREE.Vector3();
+  private _v = new THREE.Vector3(); private _cam = new THREE.PerspectiveCamera();
 
   constructor() {
     this.canvas = document.createElement('canvas');
-    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#07090d';
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#0c0e14';
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; hookShadowOnly(r);
     r.transmissionResolutionScale = 0.5; r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMappingExposure = 0.9;
+    r.setClearColor(HAZE); // the land past the play area fades into it
     const scene = this.scene;
     scene.matrixWorldAutoUpdate = false;
     const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
@@ -126,12 +130,12 @@ export class World3D {
   async load(level: TdLevel, cancelled: () => boolean, onStep: (k: number) => void = () => {}): Promise<boolean> {
     const pause = () => new Promise((r) => setTimeout(r, 0));
     this.clearLevel();
-    this.level = level; this.geo = levelGeometry(level);
+    this.level = level; this.geo = levelGeometry(level); this.stage = null; this.director.reset();
     useLevel(level);
     onStep(0.05); await pause(); if (cancelled()) return false;
     const T = this.terrain = buildTerrain();
-    this.scene.add(T.ground, T.skirt, T.props);
-    for (const o of [T.ground, T.skirt, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
+    this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
+    for (const o of [T.ground, T.outer, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
     mergeStatic(T.props);
     onStep(0.45); await pause(); if (cancelled()) return false;
     // the tracks: each lane and Glider flight, sampled by the sim's own distance
@@ -167,7 +171,7 @@ export class World3D {
     this.towers.clear();
     if (this.outpost) { this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
     if (this.cables) { this.scene.remove(this.cables.root); disposeTree(this.cables.root); this.cables = null; this.cablesKey = ''; }
-    if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.skirt, T.props); for (const o of [T.ground, T.skirt, T.props]) disposeTree(o); this.terrain = null; }
+    if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); this.terrain = null; }
     for (const b of this.bolts) b.b.group.visible = false;
     this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1;
     this.level = null;
@@ -179,10 +183,68 @@ export class World3D {
     const same = W === this.W && H === this.H && dpr === this.dpr;
     this.W = W; this.H = H; this.dpr = dpr; this.field = field;
     if (!same) { this.renderer.setPixelRatio(dpr); this.renderer.setSize(W, H, false); this.composer.setPixelRatio(dpr); this.composer.setSize(W, H); }
-    this.S = frameField(this.camera, W, H, field);
+    this.stage = null; this.aim(0);
   }
-  /** css px per game unit at the field */
-  get k() { return this.S * K; }
+  /** the director's view of the level (rebuilt when the level or the view changes) */
+  private stageNow(): Stage | null {
+    if (this.stage) return this.stage;
+    if (!this.field || !this.level || !this.geo) return null;
+    const road = this.geo.road, tur = this.level.turret;
+    // a road point ~30 units up the road from the turret: the last stand looks along it
+    let i = road.length - 1, d = 0;
+    while (i > 0 && d < 30) { d += Math.hypot(road[i].x - road[i - 1].x, road[i].y - road[i - 1].y); i--; }
+    const ahead = road.length ? road[i] : { x: tur.x, y: tur.y - 30 };
+    return this.stage = { field: this.field, W: this.W, H: this.H, at: (x, y, h = 0) => worldAt(x, y, h), ground: groundAt, turret: tur, pads: this.geo.pads, ahead };
+  }
+  /** move the camera: dt seconds of easing toward what the director frames (0: snap to the overview when new) */
+  private aim(dt: number, s?: TdSnapshot) {
+    const st = this.stageNow(); if (!st || !this.field) return;
+    const pose = s ? this.director.update(s, st, dt) : (this.director.pose ?? this.director.overview(st));
+    applyPose(this.camera, pose, this.W, this.H, this.director.rect(st));
+  }
+  /** the ground point under a screen point for a pose (flat at the aim point's height) */
+  private under(px: number, py: number, pose: Pose, st: Stage): THREE.Vector3 {
+    applyPose(this._cam, pose, this.W, this.H, this.director.rect(st));
+    const nx = px / this.W * 2 - 1, ny = 1 - py / this.H * 2, a = V(nx, ny, -1).unproject(this._cam), b = V(nx, ny, 1).unproject(this._cam), d = b.sub(a);
+    return a.addScaledVector(d, Math.abs(d.y) < 1e-6 ? 0 : (pose.y - a.y) / d.y);
+  }
+  /**
+   * A touch gesture moved from `a` to `b` (css px, one or two fingers): one finger pans the ground under it; two pinch
+   * (zoom about their midpoint), twist (turn) and, dragged up or down together, tilt. The view becomes the rider's own.
+   */
+  gesture(a: Array<{ x: number; y: number }>, b: Array<{ x: number; y: number }>) {
+    const st = this.stageNow(), cur = this.director.manual?.pose ?? this.director.pose;
+    if (!st || !cur || !a.length || a.length !== b.length) return;
+    const ov = this.director.overview(st), lim = Math.max(Math.abs(FIELD_H / 2 * K), Math.abs(FIELD_W / 2 * K)) * 1.05;
+    let pose: Pose = { ...cur };
+    const keep = (g: THREE.Vector3, at: { x: number; y: number }, p: Pose) => { for (let i = 0; i < 2; i++) { const h = this.under(at.x, at.y, p, st); p.x += g.x - h.x; p.z += g.z - h.z; } };
+    if (a.length === 1) keep(this.under(a[0].x, a[0].y, pose, st), b[0], pose);
+    else {
+      const mid = (q: typeof a) => ({ x: (q[0].x + q[1].x) / 2, y: (q[0].y + q[1].y) / 2 }), span = (q: typeof a) => Math.max(10, Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y));
+      const ang = (q: typeof a) => Math.atan2(q[1].y - q[0].y, q[1].x - q[0].x);
+      const m0 = mid(a), m1 = mid(b), dA = { x: b[0].x - a[0].x, y: b[0].y - a[0].y }, dB = { x: b[1].x - a[1].x, y: b[1].y - a[1].y };
+      const tilt = dA.y * dB.y > 0 && Math.abs(m1.y - m0.y) > 2 * Math.abs(m1.x - m0.x) && Math.abs(span(b) / span(a) - 1) < 0.04;
+      if (tilt) pose.pitch = Math.max(25 * Math.PI / 180, Math.min(70 * Math.PI / 180, pose.pitch + (m1.y - m0.y) * 0.004));
+      else {
+        const g = this.under(m0.x, m0.y, pose, st), gA = this.under(a[0].x, a[0].y, pose, st), turn = ang(b) - ang(a);
+        pose.dist = Math.max(ov.dist / ZOOM * 0.8, Math.min(ov.dist * 1.3, pose.dist * span(a) / span(b)));
+        // turn whichever way keeps the first finger's ground point under it
+        let best: Pose = pose, err = Infinity;
+        for (const sign of [1, -1]) {
+          const c: Pose = { ...pose, yaw: pose.yaw + sign * turn }; keep(g, m1, c);
+          applyPose(this._cam, c, this.W, this.H, this.director.rect(st));
+          const q = gA.clone().project(this._cam), e = Math.hypot((q.x + 1) / 2 * this.W - b[0].x, (1 - q.y) / 2 * this.H - b[0].y);
+          if (e < err) { err = e; best = c; }
+        }
+        pose = best;
+      }
+    }
+    pose.x = Math.max(-lim, Math.min(lim, pose.x)); pose.z = Math.max(-lim, Math.min(lim, pose.z)); pose.y = groundAt(pose.x, pose.z);
+    this.director.setManual(pose);
+    applyPose(this.camera, pose, this.W, this.H, this.director.rect(st));
+  }
+  /** css px per game unit at the camera's aim point */
+  get k() { return this.director.scale(this.H) * K; }
   /** a game point (h world units above the ground) on screen, css px */
   project(x: number, y: number, h = 0): { x: number; y: number } {
     const p = worldAt(x, y, h, this._v).project(this.camera);
@@ -201,6 +263,9 @@ export class World3D {
     if (!this.level || !this.outpost || !this.crowd) return;
     const t = s.t, dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT)); this.lastT = t;
     const run = s.phase === 'run';
+    // the camera eases on sim time, or real time while the sim stands still (menus, loading)
+    const now = performance.now() / 1000, real = this.realT ? Math.min(0.1, now - this.realT) : 0; this.realT = now;
+    this.aim(dt > 0 ? dt : real, s);
     this.syncTowers(s);
     this.consumeFx(s);
     if (run) this.syncEnemies(s);
@@ -471,7 +536,7 @@ export class World3D {
   }
 
   /** stats for the dev overlay */
-  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, map: MAP?.level.name ?? '' }; }
+  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
   dispose() {
     this.clearLevel();
     this.composer.dispose(); this.renderer.dispose(); this.canvas.remove();

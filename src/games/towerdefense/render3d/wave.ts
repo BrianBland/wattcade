@@ -211,7 +211,7 @@ const base = THREE.Object3D.prototype.updateMatrixWorld;
 /** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's
  *  still subtrees (merge.ts freezeStill) unless an ancestor moved this frame, and still alien parts baked into
  *  the skin bone of the part they ride on (skin.ts) */
-function skipHidden(this: THREE.Object3D, force?: boolean) {
+export function skipHidden(this: THREE.Object3D, force?: boolean) {
   if (!this.visible || this.userData.still || this.userData.baked) return;
   if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
   base.call(this, force);
@@ -219,7 +219,7 @@ function skipHidden(this: THREE.Object3D, force?: boolean) {
 
 /** the largest subtrees under `o` that three would draw nothing from: meshes, sprites and lines only on the hidden
  *  layer (taken over by the batches and skins), lights switched off. Returns whether `o` itself is such a subtree */
-function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
+export function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
   const r = o as THREE.Mesh & THREE.Light & THREE.Sprite;
   let inert = !(r.isLight && o.visible) && !((r.isMesh || r.isSprite || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && (o.layers.mask & 1));
   if ((o as THREE.Camera).isCamera) inert = false;

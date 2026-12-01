@@ -70,6 +70,8 @@ export class Insect implements Alien {
   private tense = 0; private stall = 0; private spasms = new Spasms(); private jolt = 0; private spasmR = rng(1);
   private daze = 0; private burn = 0; private char = 0;
   private ichor: Ichor;
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   private s = 0; readonly s0: number; private extra: ReturnType<NonNullable<Spec['fx']>> | null = null; private lastT = 0;
   /** each pair's foothold out from the body's centre line */ private lat: number[];
   constructor(private env: AlienEnv, sAt: number, private sp: Spec) {
@@ -294,6 +296,7 @@ export class Insect implements Alien {
     const lo = this.OFFS[this.OFFS.length - 1] + 0.8 * sp.size / 0.16, span = this.env.length - 0.8 - lo, wrap = (x: number) => lo + (((x - lo) % span) + span) % span;
     let impact = 0, lunge = 0;
     if (dead) this.s = this.deathS;
+    else if (this.drive !== null) this.s = this.drive;
     else if (!walk) this.s = this.s0;
     else if (G.kind === 'thud') {
       const steps = ((t - this.stall) * G.speed) / (G.stride / 2), n = Math.floor(steps), u = steps - n;

@@ -27,6 +27,8 @@ export interface Alien {
   readonly centre: THREE.Vector3; readonly gibCentre: THREE.Vector3;
   readonly isGibbed: boolean; readonly flying: boolean;
   readonly partCount: number;
+  /** the game drives where along its path it is (world units); null: it walks its own clock */
+  drive: number | null;
   hit(from: THREE.Vector3, power: number, kind: Weapon): void;
   /** `level` is the weapon tier (1-3): a higher-tier tesla kill leaves more and harder death spasms */
   gib(from: THREE.Vector3, kind: Weapon, level?: number): void;

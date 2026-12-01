@@ -603,6 +603,8 @@ export class PrismLens implements Tower {
   get beamAt() { this.root.updateMatrixWorld(true); return this.lv.level >= 5 ? this.focus.getWorldPosition(V(0, 0, 0)) : this.crystal.localToWorld(V(0, 0.03, 0)); }
   /** charge, then fire at the target; `hit` lands when the beam does */
   fire(target: () => THREE.Vector3, hit: () => void) { this.shot = { t: 0, target, hit, fired: false }; }
+  /** the beam now, its charge already spent (the game fires on the sim's schedule) */
+  fireNow(target: () => THREE.Vector3) { this.shot = { t: PRISM_CHARGE, target, hit: () => {}, fired: true }; }
   get busy() { return !!this.shot; }
   update(t: number, dt: number, camera: THREE.Camera) {
     // the glow: a heart that pulses at rest; charging, it swells out through the crystal; firing, it engulfs it and

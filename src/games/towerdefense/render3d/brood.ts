@@ -60,6 +60,8 @@ export class Broodmother implements Alien {
   private legOff = new Set<LegRig>(); private fanOff = new Set<THREE.Group>();
   private spasms = new Spasms(); private spasmR = rng(1); private jolt = 0;
 
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   constructor(private env: AlienEnv, private s0: number) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
     const R = rng(23);
@@ -268,7 +270,7 @@ export class Broodmother implements Alien {
     const walk = mode === 'walk', idle = mode !== 'still';
     const act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.6);
     const lo = SEGS[SEGS.length - 1].off + 0.8, span = this.env.length - 0.8 - lo;
-    this.s = dead ? this.deathS : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
+    this.s = dead ? this.deathS : this.drive !== null ? this.drive : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
     const s = this.s, gaitPh = (s / STRIDE) * Math.PI * 2;
     const jit = (i: number, f: number) => Math.sin(t * f + i * 1.7) * Math.sin(t * f * 0.37 + i);
     // ---- body: heavy roll with the wave gait, the sac sways and jiggles, sagging on death

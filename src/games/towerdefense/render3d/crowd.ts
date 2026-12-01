@@ -1,0 +1,148 @@
+// The game's aliens in 3D: a pool of code-built aliens per species, drawn the way the test page's full wave is (each
+// chunk of the pool one skinned mesh per material, td skin.ts; walkers posed at 30 Hz, eased on the GPU), handed out
+// to the sim's live enemies and taken back a while after they die (their corpses lie where they fell meanwhile).
+// The sim decides where each one is: an alien walks a Track (its lane or Glider flight, sampled from the level's
+// geometry) and the renderer drives its arc position from the enemy's distance along it, so feet plant where the
+// sim's body moves.
+import * as THREE from 'three';
+import { mergeStaticAll } from './merge';
+import { AlienSkin } from './skin';
+import { withDetail } from './three';
+import { Warrior } from './warrior';
+import { Glider } from './glider';
+import { Broodmother } from './brood';
+import { makeSpecies } from './species';
+import { Insect } from './insect';
+import type { Alien, AlienEnv } from './kit';
+import { V } from './util';
+import { collectInert, skipHidden } from './wave';
+
+export { speciesOf, START, Track, type Species } from './track';
+import { START, Track, type Species } from './track';
+const GROW = 4;
+
+/** room behind an alien's arc position for its body and tail (its rig wraps arc positions before this) */
+const PAD = 2;
+/** where a pooled alien walks: its track, its offset across the road (world, + = right of travel) and its ground */
+class Route {
+  track: Track | null = null; off = 0;
+  ground: (x: number, z: number, q: number) => number;
+  constructor(ground: (x: number, z: number, q: number) => number) { this.ground = ground; }
+}
+export interface Member {
+  readonly a: Alien; readonly species: Species; readonly tops: THREE.Object3D[];
+  readonly route: Route;
+  /** the enemy it stands for (-1: free), when it died (sim seconds; -1 alive), its last hit seen */
+  id: number; diedAt: number; hitT: number;
+  /** posed every frame (0) or every other (1, 2) */
+  half: number;
+}
+
+export class Crowd {
+  readonly members: Member[] = [];
+  private skins: AlienSkin[] = [];
+  private inert: THREE.Object3D[] = [];
+  private lights: THREE.Object3D[] = [];
+  private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = [];
+  private poolMesh: THREE.InstancedMesh;
+  frame = 0;
+  buildMs = 0;
+  constructor(private scene: THREE.Scene, private terrain: (x: number, z: number) => number, private detail = 0.3) {
+    const POOL = new THREE.CanvasTexture((() => {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
+    })());
+    this.poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: POOL, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 160);
+    this.poolMesh.frustumCulled = false; this.poolMesh.castShadow = this.poolMesh.receiveShadow = false; this.poolMesh.renderOrder = 1; this.poolMesh.count = 0; scene.add(this.poolMesh);
+    // ~20,000 nodes only feed the skins (their meshes sit on a hidden layer): hide them from three's scene walks
+    const S = scene as unknown as { onBeforeRender: (...a: unknown[]) => void; onAfterRender: (...a: unknown[]) => void };
+    const before0 = S.onBeforeRender, after0 = S.onAfterRender, was: boolean[] = [];
+    S.onBeforeRender = (...a: unknown[]) => { before0.apply(scene, a); const inert = this.inert; for (let i = 0; i < inert.length; i++) { was[i] = inert[i].visible; inert[i].visible = false; } };
+    S.onAfterRender = (...a: unknown[]) => { const inert = this.inert; for (let i = 0; i < inert.length; i++) inert[i].visible = was[i]; after0.apply(scene, a); };
+  }
+  /** add `n` of a species as one chunk (its own skins) */
+  grow(species: Species, n: number) {
+    const t0 = performance.now(), scene = this.scene, chunk: Member[] = [];
+    withDetail(this.detail, () => {
+      for (let i = 0; i < n; i++) {
+        const route = new Route((x, z) => this.terrain(x, z));
+        const env: AlienEnv = {
+          scene, length: 1e4,
+          path: (q: number) => { lastQ = q; const p = route.track ? route.track.at(q - PAD) : { x: 0, z: 0, tx: 1, tz: 0 }; return { x: p.x - p.tz * route.off, z: p.z + p.tx * route.off, tx: p.tx, tz: p.tz }; },
+          ground: (x: number, z: number) => route.ground(x, z, lastQ - PAD),
+        };
+        let lastQ = 0;
+        const pre = new Set(scene.children), s0 = PAD + 1 + i * 0.3;
+        const a: Alien = species === 'warrior' ? new Warrior(env, s0) : species === 'glider' ? new Glider(env, s0) : species === 'brood' ? new Broodmother(env, s0) : makeSpecies(species, env, s0);
+        a.setVisible(true);
+        const k = this.members.length + i;
+        if (a instanceof Glider) { a.crowd = true; a.crowdPhase = k & 1; }
+        const half = !(a instanceof Glider) ? 1 + (k & 1) : 0;
+        const objs = scene.children.filter((o) => !pre.has(o)), body = objs.find((o) => (o as THREE.Mesh).isMesh || (o as THREE.Group).isGroup);
+        for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body }); });
+        // bake each part's rigid pieces into one mesh per material; the exercise walks it, jolts it and lets it settle, so
+        // anything that moves in any of those stays separate (see wave.ts)
+        mergeStaticAll(objs, (check) => {
+          const p = V(0, 0, 0);
+          for (let j = 0; j < 150; j++) {
+            if (j === 40) a.hit(p.copy(a.centre).add(V(0.5, 0.3, 0)), 1, 'lightning');
+            if (j === 70) a.hit(p.copy(a.centre).add(V(-0.5, 0.3, 0)), 1, 'fire');
+            if (j === 100) a.hit(p.copy(a.centre).add(V(0, 0.3, 0.5)), 1, 'kinetic');
+            a.step(1 / 20); a.update(j / 20, 'walk'); if (j % 3 === 0) check();
+          }
+        });
+        a.rebuild();
+        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, half });
+      }
+    });
+    this.skins.push(new AlienSkin(scene, chunk.map((m) => m.tops), chunk.map((m) => m.half)));
+    for (const m of chunk) {
+      for (const o of m.tops) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } c.updateMatrixWorld = skipHidden; });
+      for (const o of m.tops) if (collectInert(o, this.inert)) this.inert.push(o);
+      m.a.setVisible(false);
+      this.members.push(m);
+    }
+    this.buildMs += performance.now() - t0;
+  }
+  /** a free alien of this species (growing the pool if none is), placed on its track */
+  take(species: Species, id: number, track: Track, off: number, ground: (x: number, z: number, q: number) => number): Member {
+    let m = this.members.find((x) => x.species === species && x.id < 0);
+    if (!m) { // a corpse of its kind gives way first, else the pool grows
+      const dead = this.members.filter((x) => x.species === species && x.diedAt >= 0).sort((p, q) => p.diedAt - q.diedAt)[0];
+      if (dead) { this.release(dead); m = dead; } else { this.grow(species, GROW); m = this.members.find((x) => x.species === species && x.id < 0)!; }
+    }
+    m.id = id; m.diedAt = -1; m.hitT = 0; m.route.track = track; m.route.off = off; m.route.ground = ground;
+    m.a.rebuild(); m.a.setVisible(true);
+    for (const o of m.tops) o.userData.still = false;
+    return m;
+  }
+  release(m: Member) { m.id = -1; m.diedAt = -1; m.a.setVisible(false); m.a.drive = null; }
+  /** pose the aliens in use (walkers every other frame, Gliders every frame) */
+  update(t: number, dt: number) {
+    this.frame++;
+    for (const m of this.members) {
+      if (m.id < 0) continue;
+      const still = this.frame > 1 && !!m.half && ((this.frame + m.half) & 1) === 1;
+      for (const o of m.tops) o.userData.still = still;
+      if (still) continue;
+      m.a.step(m.half ? dt * 2 : dt); m.a.update(t, 'walk');
+    }
+  }
+  /** after the scene's world matrices: glow pools under the living, then the skins' bones */
+  sync() {
+    for (const l of this.lights) l.visible = false;
+    const pm = this.poolMesh; let n = 0;
+    for (const { light, body } of this.pools) {
+      if (!body.visible || light.intensity <= 0 || n >= 160) continue;
+      light.getWorldPosition(_pp);
+      const gy = this.terrain(_pp.x, _pp.z), h = Math.max(0.05, _pp.y - gy), r = Math.min(1, (light.distance || 1.4) * 0.42 + h * 0.3);
+      _pm.makeScale(r * 2, 1, r * 2).setPosition(_pp.x, gy + 0.012, _pp.z); pm.setMatrixAt(n, _pm);
+      pm.setColorAt(n, _pc.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * 0.6 / (1 + h * h * 4)))); n++;
+    }
+    pm.count = n; pm.instanceMatrix.needsUpdate = true; if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
+    for (const sk of this.skins) sk.sync(this.frame);
+  }
+  get size() { return this.members.length; }
+}
+const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Color();
+export { Insect };

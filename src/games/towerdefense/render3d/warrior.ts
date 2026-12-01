@@ -96,6 +96,8 @@ export class Warrior implements Alien {
   readonly gibCentre = new THREE.Vector3();
   private s = 0;
 
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   readonly s0: number;
   constructor(private env: WarriorEnv, sAt: number) {
     // start mid-stance for both tripods so a standing alien has every foot down
@@ -345,7 +347,7 @@ export class Warrior implements Alien {
     const dz = Math.min(1, this.daze), act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.7);
     const curl = dead && this.deathKind === 'fire' ? k : 0;
     const lo = OFFS[OFFS.length - 1] + 0.8, span = this.env.length - 0.8 - lo;
-    this.s = dead ? this.deathS : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
+    this.s = dead ? this.deathS : this.drive !== null ? this.drive : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
     const s = this.s, gaitPh = (s / STRIDE) * Math.PI * 2;
     const jit = (i: number, f: number) => Math.sin(t * f + i * 1.7) * Math.sin(t * f * 0.37 + i);
     // ---- body segments: each follows the road at its own offset and moves on its own

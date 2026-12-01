@@ -300,6 +300,8 @@ export class Glider implements Alien {
   private readonly S = seg(SAMPLES, 10);
   // membrane grid (per panel): fewer rows and columns at crowd detail
   private readonly NU = seg(NU0, 5); private readonly NV = seg(NV0, 5); private readonly NU3 = seg(NU30, 6);
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   constructor(private env: AlienEnv, private sAt: number) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; p.add(o); return o; };
     env.scene.add(this.body, this.tailRoot); this.all.push(this.body, this.tailRoot);
@@ -618,8 +620,8 @@ export class Glider implements Alien {
       // a smooth path: a slow drifting loop over its spot, or flying the road with a lazy weave. Heading and bank are
       // worked out analytically, so nothing jitters
       let P: THREE.Vector3, yaw: number, yawRate: number;
-      if (mode === 'walk') {
-        const sp = 0.7, lo = 1, span = this.env.length - 2, s = lo + ((((this.sAt + t * sp - lo) % span) + span) % span), p = this.env.path(s);
+      if (mode === 'walk' || this.drive !== null) {
+        const sp = 0.7, lo = 1, span = this.env.length - 2, s = this.drive ?? lo + ((((this.sAt + t * sp - lo) % span) + span) % span), p = this.env.path(s);
         const head = (q: { tx: number; tz: number }) => Math.atan2(-q.tx, -q.tz), d = 0.08, h1 = head(this.env.path(s - d)), h2 = head(this.env.path(s + d));
         const off = Math.sin(t * 0.7) * 0.2; P = V(p.x - p.tz * off, 0, p.z + p.tx * off);
         yaw = head(p) - Math.cos(t * 0.7) * 0.14; yawRate = (Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)) / (2 * d)) * sp + Math.sin(t * 0.7) * 0.1;

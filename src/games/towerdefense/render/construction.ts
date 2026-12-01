@@ -94,11 +94,12 @@ export function radialLayout(W: number, UH: number, anchor: { x: number; y: numb
   return { body, options, close: { x: body.x, y: body.y + bh - 44, w: bw, h: 44 }, detail: strip };
 }
 
-export function drawConstruction(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, W: number): Hit[] {
+/** `at`: where a field point is on screen (the 3D battlefield's projection), else the 2D field's */
+export function drawConstruction(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, W: number, at?: (p: { x: number; y: number }) => { x: number; y: number }): Hit[] {
   const ws = s.workshop!;
   const geo = geoOf(s), p = ws.pad < geo.basePad ? geo.pads[ws.pad] : { ...geo.base, name: 'Base' };
   const stats = ws.rows.find((row) => row.stats)?.stats ?? null;
-  const r = radialLayout(W, L.UH, toScreen(L.field, p), ws.rows.length, !!stats);
+  const r = radialLayout(W, L.UH, (at ? at(p) : toScreen(L.field, p)), ws.rows.length, !!stats);
   const font = getComputedStyle(g.canvas).fontFamily, cx = r.body.x + r.body.w / 2;
   g.save(); plate(g, { x: r.body.x - 4, y: r.body.y - 4, w: r.body.w + 8, h: r.body.h + 8 }, 7);
   g.fillStyle = TD.brass; g.font = `800 13px ${font}`; g.textAlign = 'center';

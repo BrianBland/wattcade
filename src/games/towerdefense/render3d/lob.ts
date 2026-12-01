@@ -121,6 +121,7 @@ function lavaGeo(r: number, seed: number): THREE.BufferGeometry {
 const lavaMat = (glow: number) => new THREE.MeshStandardMaterial({ map: LAVA_COL, emissiveMap: LAVA_EMI, emissive: 0xffffff, emissiveIntensity: glow, roughness: 0.92, metalness: 0.05 });
 
 export type Munition = 'fire' | 'mortar';
+const MAX_DECALS = 48, MAX_ROCKS = 160, ROCK_LIFE = 8;
 interface Shot { kind: Munition; a: THREE.Vector3; b: THREE.Vector3; T: number; t: number; apex: number; mesh: THREE.Object3D; onHit: (p: THREE.Vector3) => void; trailT: number; spin: THREE.Vector3 }
 interface Burn { at: () => THREE.Vector3 | null; r: number; t: number; T: number; spawn: number; flame: number }
 
@@ -239,6 +240,9 @@ export class Lobber {
     for (const r of this.rings) { r.age += dt; r.m.scale.setScalar(0.05 + smooth(0, 0.35, r.age) * 0.9); (r.m.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - smooth(0.05, 0.4, r.age)); }
     this.rings = this.rings.filter((r) => { if (r.age > 0.45) { this.scene.remove(r.m); return false; } return true; });
     for (const d of this.decals) d.age += dt;
+    // a long fight leaves a capped number of scorch marks and settled chunks: the oldest go first
+    while (this.decals.length > MAX_DECALS) { const d = this.decals.shift()!; this.scene.remove(d.m); d.m.geometry.dispose(); (d.m.material as THREE.Material).dispose(); }
+    while (this.rocks.length > MAX_ROCKS || (this.rocks.length && this.rocks[0].age > ROCK_LIFE)) { const r = this.rocks.shift()!; this.scene.remove(r.m); r.m.geometry.dispose(); }
     this.add.step(dt, this.ground); this.smoke.step(dt, this.ground); this.fire.step(dt, this.ground);
   }
 

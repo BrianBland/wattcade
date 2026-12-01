@@ -24,8 +24,11 @@ export interface MapSpec {
 /** a campaign map by name ('Outpost I') or key */
 export function mapSpec(name: string): MapSpec | null {
   const key = Object.keys(BAKED_LEVELS).find((k) => k === name || BAKED_LEVELS[k].name.toLowerCase() === name.toLowerCase());
-  if (!key) return null;
-  const level = BAKED_LEVELS[key], geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
+  return key ? specOf(BAKED_LEVELS[key], key) : null;
+}
+/** any level (a campaign map, a generated Quick Ride or Endless map) as the 3D world lays it out */
+export function specOf(level: TdLevel, key = level.name): MapSpec {
+  const geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
   const roads = geo.lanes.map((l) => { const pts: THREE.Vector2[] = []; for (let d = 0; d < l.length; d += 0.75) { const q = toWorld(l.at(d)); pts.push(new THREE.Vector2(q.x, q.z)); } const e = toWorld(l.at(l.length)); pts.push(new THREE.Vector2(e.x, e.z)); return pts; });
   const M = 0.7;
   return {
@@ -94,6 +97,15 @@ export let EXTENT = { x0: -9, x1: 9, z0: -6, z1: 6 };
 export function setMap(name: string | null): MapSpec | null {
   MAP = name ? mapSpec(name) : null;
   if (!MAP) return null;
+  return layMap();
+}
+/** switch to a level the game is playing (the 3D game renderer, world.ts) */
+export function useLevel(level: TdLevel): MapSpec {
+  MAP = specOf(level);
+  return layMap();
+}
+function layMap(): MapSpec {
+  if (!MAP) throw new Error('no map');
   ROADS = MAP.roads; ROAD = ROADS[0]; ROAD_S = arcs(ROAD); ROAD_HALF = MAP.level.roadHalfWidth * K * 0.98;
   PADS = MAP.level.pads.map((p) => { const q = toWorld(p); return V(q.x, 0, q.z); });
   TOWER_AT = PADS[0].clone();

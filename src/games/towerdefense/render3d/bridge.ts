@@ -1,9 +1,9 @@
 // A road bridge for the 3D maps: where the road crosses itself, its later pass rides an iron truss deck over the
-// earlier one (the terrain raises the approaches on embankments, td-3d-env.ts). Riveted plate deck on cross girders,
+// earlier one (the terrain raises the approaches on embankments, env.ts). Riveted plate deck on cross girders,
 // a Warren truss down each side with brass rivet bosses at the joints, and masonry abutments capped in iron.
 import * as THREE from 'three';
-import { M } from './td-3d-tesla';
-import { fbm, h2, hex, mix, paint, V } from './td-3d-util';
+import { M } from './tesla';
+import { fbm, h2, hex, mix, paint, V } from './util';
 
 const MASONRY = new THREE.MeshStandardMaterial({
   roughness: 0.92,

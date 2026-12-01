@@ -1,4 +1,4 @@
-// The Flamethrower, Prism Lens and Mortar towers (levels 1-5, td-3d-levels.ts) for the 3D test page, built in code to
+// The Flamethrower, Prism Lens and Mortar towers (levels 1-5, levels.ts) for the 3D test page, built in code to
 // sit beside the Tesla: the same riveted tread-plate plinth, each in its own colour and with its own weapon on top.
 // L2-L4 follow the 2D upgrade art (bottles or side pieces, then cells or capsules, then armour skirts); L5 is the
 // unlock-only capstone, with gilded trim and a new silhouette and firing moment:
@@ -9,12 +9,12 @@
 //     "Lotus": three whorls of crystal petals round a bud, beaming into a floating focus that fires the beam.
 //   Mortar (hazard yellow): a banded barrel on trunnions with a loader arm that drops a shell from the rack into the
 //     muzzle after each shot. L5 "Revolver": five barrels that turn after each shot, fed by a fixed loader.
-import * as THREE from './td-3d-three';
+import * as THREE from './three';
 import { ParametricGeometry } from 'three/examples/jsm/geometries/ParametricGeometry.js';
-import { RoundedBoxGeometry } from './td-3d-three';
-import { Helix, M, chamferPoly, lathe, mesh, metal, ring } from './td-3d-tesla';
-import { V, fbm, paint, smooth } from './td-3d-util';
-import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './td-3d-levels';
+import { RoundedBoxGeometry } from './three';
+import { Helix, M, chamferPoly, lathe, mesh, metal, ring } from './tesla';
+import { V, fbm, paint, smooth } from './util';
+import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './levels';
 
 const hdr = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
 const add = (r: number, g: number, b: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });

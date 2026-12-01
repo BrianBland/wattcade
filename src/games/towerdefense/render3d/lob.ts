@@ -8,7 +8,7 @@
 //           glowing rock chunks that cool to black, with burning patches on the ground and flames that cling to anything
 //           it set alight. All orange to deep red: no white-hot yellow.
 import * as THREE from 'three';
-import { V, fbm, paint, rng, smooth, worley } from './td-3d-util';
+import { V, fbm, paint, rng, smooth, worley } from './util';
 
 // ---------- soft particles ----------
 const BLOB = paint(128, 128, (x, y) => {

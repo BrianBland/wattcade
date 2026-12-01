@@ -1,9 +1,9 @@
 // Shared building blocks for the code-built aliens on the 3D test page: parametric shell and limb geometry,
 // rigid placement and two-bone IK, brood-coloured chitin materials, ichor droplets, and the common enemy API.
-import * as THREE from './td-3d-three';
-import { seg, detail } from './td-3d-three';
+import * as THREE from './three';
+import { seg, detail } from './three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-util';
+import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './util';
 
 /** what hit it. kinetic rounds shove and twist; lightning locks every muscle; fire ignites; blast (mortar) concusses */
 /** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,

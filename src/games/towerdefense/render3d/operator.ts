@@ -5,10 +5,10 @@
 // Outpost passes its angle), the legs follow the pedals by two-bone IK, the hips rock with each stroke and the
 // shoulders counter it, the arms reach the fixed grips by IK, and the head holds steady on the target.
 // Coordinates are the turret's operator frame: +Z toward the gun, saddle top at y 0.145, crank centre (0, 0.06, 0.15).
-import * as THREE from './td-3d-three';
-import { V, paint } from './td-3d-util';
-import { ik } from './td-3d-kit';
-import { M } from './td-3d-tesla';
+import * as THREE from './three';
+import { V, paint } from './util';
+import { ik } from './kit';
+import { M } from './tesla';
 
 // ---------- materials ----------
 const JERSEY = paint(128, 64, (x, y) => {

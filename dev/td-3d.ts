@@ -4,31 +4,31 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from './td-3d-util';
-import { Warrior } from './td-3d-warrior';
-import { Glider } from './td-3d-glider';
-import { Broodmother } from './td-3d-brood';
-import { SPECIES, makeSpecies, type SpeciesId } from './td-3d-species';
-import { Outpost, type Head } from './td-3d-outpost';
-import { Lobber, type Munition } from './td-3d-lob';
-import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from './td-3d-towers';
-import { hookShadowOnly } from './td-3d-shadow';
-import { buildCables, type Cables } from './td-3d-cables';
-import { zoneOf, zoneProps } from './td-3d-zones';
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from '../src/games/towerdefense/render3d/util';
+import { Warrior } from '../src/games/towerdefense/render3d/warrior';
+import { Glider } from '../src/games/towerdefense/render3d/glider';
+import { Broodmother } from '../src/games/towerdefense/render3d/brood';
+import { SPECIES, makeSpecies, type SpeciesId } from '../src/games/towerdefense/render3d/species';
+import { Outpost, type Head } from '../src/games/towerdefense/render3d/outpost';
+import { Lobber, type Munition } from '../src/games/towerdefense/render3d/lob';
+import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from '../src/games/towerdefense/render3d/towers';
+import { hookShadowOnly } from '../src/games/towerdefense/render3d/shadow';
+import { buildCables, type Cables } from '../src/games/towerdefense/render3d/cables';
+import { zoneOf, zoneProps } from '../src/games/towerdefense/render3d/zones';
 import type { PowerKind } from '../src/games/towerdefense/render/cableArt';
-import type { Alien, AlienEnv } from './td-3d-kit';
-import { Bolt, TeslaTower } from './td-3d-tesla';
-import { RailHoles, RailTrace } from './td-3d-rail';
+import type { Alien, AlienEnv } from '../src/games/towerdefense/render3d/kit';
+import { Bolt, TeslaTower } from '../src/games/towerdefense/render3d/tesla';
+import { RailHoles, RailTrace } from '../src/games/towerdefense/render3d/rail';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { mergeStatic } from './td-3d-merge';
-import { Wave } from './td-3d-wave';
-import { AnimLayout } from './td-3d-anim';
-import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from './td-3d-env';
-import { buildBridge } from './td-3d-bridge';
-import { buildHive } from './td-3d-hive';
+import { mergeStatic } from '../src/games/towerdefense/render3d/merge';
+import { Wave } from '../src/games/towerdefense/render3d/wave';
+import { AnimLayout } from '../src/games/towerdefense/render3d/anim';
+import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from '../src/games/towerdefense/render3d/env';
+import { buildBridge } from '../src/games/towerdefense/render3d/bridge';
+import { buildHive } from '../src/games/towerdefense/render3d/hive';
 
 // ---------- params ----------
 const Q = new URLSearchParams(location.search);
@@ -760,7 +760,7 @@ const perf = { n: 0, wall: 0, cpu: 0, worst: 0 };
 const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
 // ---------- the crowd's animation in a worker (td-3d-anim.ts): the page draws, the worker poses ----------
 function startAnim(opts: { detail: number; skin: boolean }) {
-  const w = new Worker(new URL('./td-3d-anim.worker.ts', import.meta.url), { type: 'module' }); ANIM.worker = w;
+  const w = new Worker(new URL('../src/games/towerdefense/render3d/anim.worker.ts', import.meta.url), { type: 'module' }); ANIM.worker = w;
   w.onmessage = (e: MessageEvent) => {
     const m = e.data as { type: 'ready'; sig: string; buildMs: number } | { type: 'pose'; buf: ArrayBuffer; bones: ArrayBuffer | null; ms: number };
     if (m.type === 'ready') {

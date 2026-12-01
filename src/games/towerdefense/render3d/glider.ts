@@ -15,10 +15,10 @@
 // heading and bank all change smoothly. Kinetic hits knock it off line; lightning locks it rigid so it drops. Death:
 // it falls out of the sky and lies broken with its wings draped. The membranes start whole: hits tear holes in them
 // (ragged for rounds, burning for the laser, railgun and fire), and torn wings can come off.
-import * as THREE from './td-3d-three';
-import { seg } from './td-3d-three';
-import { V, fbm, hex, mix, paint, rng, smooth, worley } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount } from './td-3d-kit';
+import * as THREE from './three';
+import { seg } from './three';
+import { V, fbm, hex, mix, paint, rng, smooth, worley } from './util';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount } from './kit';
 
 // ---------- materials
 // armour: u runs around the body (0 = the spine, 0.5 = the belly), v along it. Segmented gunmetal plates with a

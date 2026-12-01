@@ -1,11 +1,11 @@
-// The crowd's animation, run in a worker (td-3d-anim.worker.ts) while the page renders. Both sides build the same
+// The crowd's animation, run in a worker (anim.worker.ts) while the page renders. Both sides build the same
 // Wave from the same seeds, so walking each alien's subtrees in order lists the same nodes, reshaped meshes,
 // materials and lights on both. Each frame the worker poses its copy and packs what the page's drawing reads (world
 // visibility, the world matrices of the parts the skin doesn't carry, the skin's bone matrices, material colours, the Gliders' reshaped tubes and membranes, the glow lights, each alien's
 // centre) into one Float64Array (doubles, so the page gets the very numbers it would have worked out itself); the page copies it into its own copy, which it never poses itself.
 import * as THREE from 'three';
-import type { Alien } from './td-3d-kit';
-import type { AlienSkin } from './td-3d-skin';
+import type { Alien } from './kit';
+import type { AlienSkin } from './skin';
 
 const MAT = 9; // colour rgb, emissive rgb, emissive strength, opacity, sprite rotation
 const LIGHT = 20; // world matrix, intensity, colour rgb

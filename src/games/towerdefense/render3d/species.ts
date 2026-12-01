@@ -1,4 +1,4 @@
-// The rest of the brood for the 3D test page, as specs for the shared insect rig (td-3d-insect.ts), matched to the 2D
+// The rest of the brood for the 3D test page, as specs for the shared insect rig (insect.ts), matched to the 2D
 // cut-out sprites (public/td/aliens):
 //   Ram (red charger): broad and low, head down behind a great ridged horn thrust off the snout and a bossed crest whose
 //     ridge runs the length of its back; thick splayed legs on blunt claws; a thud gait, surging a step at a time.
@@ -9,11 +9,11 @@
 //   Hive Tyrant (gold boss): towering, a broad deep body carried high on long legs planted beneath it, few plates,
 //     armoured shoulders, a crown of spikes, huge scythe arms, mandibles and a short tail with a stinger.
 //   Skitter (blue): the small eight-legged runner the Broodmother carries, here walking the road on its own.
-import * as THREE from './td-3d-three';
-import { detail } from './td-3d-three';
-import { V, fbm, paint, rng, smooth, worley } from './td-3d-util';
-import { type AlienEnv, broodMaterials, podGeo, spikeGeo, surface } from './td-3d-kit';
-import { Insect, type Mats, type Mesher, type SegSpec, type Spec } from './td-3d-insect';
+import * as THREE from './three';
+import { detail } from './three';
+import { V, fbm, paint, rng, smooth, worley } from './util';
+import { type AlienEnv, broodMaterials, podGeo, spikeGeo, surface } from './kit';
+import { Insect, type Mats, type Mesher, type SegSpec, type Spec } from './insect';
 
 /** a pair of glowing eye pits per side, `n` deep, on a head of half-width w */
 function eyes(g: THREE.Object3D, mesh: Mesher, M: Mats, at: [number, number, number], r: number, n: number, step: [number, number, number]) {

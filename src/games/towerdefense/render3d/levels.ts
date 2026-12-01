@@ -2,10 +2,10 @@
 // in groups shown from their level. Shared pieces: L2 pressure bottles, L4 riveted armour skirts on the plinth's
 // diagonal faces, and the L5 "masterwork" trim (a gilded plinth band, gold corner caps and a glowing inlay ring in the
 // tower's colour) that marks the unlock-only final level before the tower's own crowning piece.
-import * as THREE from './td-3d-three';
-import { RoundedBoxGeometry } from './td-3d-three';
-import { lathe, mesh, metal } from './td-3d-tesla';
-import { V, fbm, paint } from './td-3d-util';
+import * as THREE from './three';
+import { RoundedBoxGeometry } from './three';
+import { lathe, mesh, metal } from './tesla';
+import { V, fbm, paint } from './util';
 
 export const MAX_LEVEL = 5;
 /** level-gated groups: each is shown while min <= level <= max */

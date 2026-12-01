@@ -7,13 +7,13 @@
 // stalled; overclocked charges the cables cyan and overdrive makes them hot, both with pulses running to the towers.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { cablePlan, lampLook, type PowerKind } from '../src/games/towerdefense/render/cableArt';
-import { culvertPlates } from '../src/games/towerdefense/render/cables';
-import type { TdLevel } from '../src/games/towerdefense/sim/level';
-import type { Pt } from '../src/games/towerdefense/sim/road';
-import { BRIDGES, K, ROAD_HALF, spanHalf, toWorld } from './td-3d-env';
-import { M } from './td-3d-tesla';
-import { V } from './td-3d-util';
+import { cablePlan, lampLook, type PowerKind } from '../render/cableArt';
+import { culvertPlates } from '../render/cables';
+import type { TdLevel } from '../sim/level';
+import type { Pt } from '../sim/road';
+import { BRIDGES, K, ROAD_HALF, spanHalf, toWorld } from './env';
+import { M } from './tesla';
+import { V } from './util';
 
 const RUBBER = new THREE.MeshStandardMaterial({ color: 0x15191c, roughness: 0.55, metalness: 0.15, emissive: new THREE.Color(0, 0, 0) });
 /** the cable's armour as each power state shows it: cold, charged (overclocked) or hot (overdrive) */

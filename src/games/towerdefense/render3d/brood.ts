@@ -7,9 +7,9 @@
 //   the sac splits, eggs and goo spill, and three Skitters pop out, land, right themselves and run off.
 //   Alive she also gives birth (as in the sim): a vent under the abdomen drops a Skitter that runs ahead.
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
-import * as THREE from './td-3d-three';
-import { V, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './td-3d-kit';
+import * as THREE from './three';
+import { V, rng, smooth } from './util';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount } from './kit';
 
 const M = broodMaterials({ dark: 0x1a0a28, light: 0x5c2c80, vein: 0x08030e, glow: [200, 90, 255], membrane: 0x2a1238, memGlow: 0x8a34d0, blade: 0x220e30, bladeGlow: 0x1c0830, eye: 0xe0a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 141);
 const P = broodMaterials({ dark: 0x0a1430, light: 0x2a58aa, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 171);

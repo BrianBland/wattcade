@@ -1,13 +1,13 @@
 // A configurable walking alien for the 3D test page: the Warrior's body plan and behaviour (segments that each follow
 // the road, IK legs with planted feet, springs that take hits, lightning tetany, burning, concussion, weapon-specific
 // gibs) driven by a species spec, so the Ram, Bulwark, Stalker, Hive Tyrant and the standalone Skitter share one
-// tested rig and differ in anatomy, gait and decoration (td-3d-species.ts).
+// tested rig and differ in anatomy, gait and decoration (species.ts).
 //   Gaits: tripod (alternating), wave (ripples rear to front, most feet down) and thud (the Ram: each step the body
 //   surges while one set of legs swings, then plants with a jolt).
 //   Arms: an optional raptorial pair (socket, upper arm, scythe) held folded and striking forward every few seconds.
-import * as THREE from './td-3d-three';
-import { V, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './td-3d-kit';
+import * as THREE from './three';
+import { V, rng, smooth } from './util';
+import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './kit';
 
 export interface Mats {
   shell: THREE.MeshStandardMaterial; leg: THREE.MeshStandardMaterial; plate: THREE.MeshStandardMaterial; membrane: THREE.MeshStandardMaterial;

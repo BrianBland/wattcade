@@ -1,13 +1,13 @@
 // The test page's road and ground, as the aliens walk them: shared by the page and the animation worker
-// (td-3d-anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
+// (anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
 //
 // Two worlds: the hero diorama (one road across an 18 × 12 slab, the default) and a campaign map (?map=Outpost I),
 // laid out as the game shows it in landscape: the turret on the left, the hive off the right edge.
 import * as THREE from 'three';
-import { V, clamp, smooth, fbm } from './td-3d-util';
-import { BAKED_LEVELS } from '../src/games/towerdefense/sim/baked';
-import { levelGeometry, type TdLevel } from '../src/games/towerdefense/sim/level';
-import { FIELD_H, FIELD_W } from '../src/games/towerdefense/sim/road';
+import { V, clamp, smooth, fbm } from './util';
+import { BAKED_LEVELS } from '../sim/baked';
+import { levelGeometry, type TdLevel } from '../sim/level';
+import { FIELD_H, FIELD_W } from '../sim/road';
 
 /** world units per game unit on a map: the game's road (half width 4) as wide as the diorama's */
 export const K = 0.2;
@@ -177,7 +177,7 @@ function mapHeight(x: number, z: number): number {
   // pads and the turret's deck: level aprons at the hills' height there
   for (const p of PADS) { const r = Math.hypot(x - p.x, z - p.z); if (r < M.padR * 1.6) h = THREE.MathUtils.lerp(padHeight(p.x, p.z), h, smooth(M.padR * 1.05, M.padR * 1.5, r)); }
   const rb = Math.hypot(x - M.base.x, z - M.base.z); if (rb < M.baseR * 1.5) h = THREE.MathUtils.lerp(roadBed(M.base.x, M.base.z) + 0.02, h, smooth(M.baseR * 0.9, M.baseR * 1.4, rb));
-  // the hive's hill: rises behind the cave mouth and around it; the cave's own vault (td-3d-hive.ts) roofs the
+  // the hive's hill: rises behind the cave mouth and around it; the cave's own vault (hive.ts) roofs the
   // cutting the road runs out of
   if (CAVE) {
     const { back, side } = caveFrame(x, z), as = Math.abs(side), bedC = roadBed(CAVE.x, CAVE.z);

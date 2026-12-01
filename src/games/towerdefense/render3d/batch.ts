@@ -10,7 +10,7 @@
 // pass), custom shaders, sprites, lines,
 // and any mesh whose geometry is replaced at runtime (lightning bolts): those draw as they always did.
 import * as THREE from 'three';
-import { SHADOW_ONLY, depthOnly, depthPlain } from './td-3d-shadow';
+import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
 
 const HIDDEN_LAYER = 31;
 const SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', 'needsUpdate']);
@@ -142,7 +142,7 @@ export class Batcher {
     this.buildShadows(groups);
     this.stats.batched = this.entries.length; this.stats.batches = this.batches.length;
   }
-  /** the shadows of every still-shaped, plainly cast batch, one depth-only batch per face side (td-3d-shadow.ts):
+  /** the shadows of every still-shaped, plainly cast batch, one depth-only batch per face side (shadow.ts):
    *  each part gets a second instance there, and its own batch stops casting */
   private buildShadows(groups: Map<string, { mat: THREE.Material; cast: boolean; items: Array<{ mesh: THREE.Mesh; n: { g: THREE.BufferGeometry; hash: string }; dyn: boolean }> }>) {
     const byEntry = new Map<THREE.Mesh, Entry>(); for (const e of this.entries) byEntry.set(e.mesh, e);

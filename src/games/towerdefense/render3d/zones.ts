@@ -8,7 +8,7 @@
 //   overgrown: mossy flagstones, a packed dirt road, mossy boulders, a broken arch, toppled columns, urns, roots
 //   blight: grey ash, a pale road, purple veins everywhere, dead roots, skulls and jaws, blight sacs
 import * as THREE from 'three';
-import { fbm, hex, paint, V } from './td-3d-util';
+import { fbm, hex, paint, V } from './util';
 
 export type ZoneId = 'outpost' | 'scrapyard' | 'badlands' | 'volcanic' | 'overgrown' | 'blight';
 export interface Zone {

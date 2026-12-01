@@ -6,10 +6,10 @@
 // Every piece is its own mesh in world space, posed each frame, so it can recoil on its own and fly off as a gib.
 // Walking is a function of the distance travelled along the road (`s`): an alternating tripod gait with feet
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
-import * as THREE from './td-3d-three';
-import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
-import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './td-3d-kit';
-export type { Weapon } from './td-3d-kit';
+import * as THREE from './three';
+import { V, fbm, hex, mix, paint, rng, smooth } from './util';
+import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './kit';
+export type { Weapon } from './kit';
 
 export type WarriorEnv = AlienEnv;
 

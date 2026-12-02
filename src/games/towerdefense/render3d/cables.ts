@@ -11,7 +11,7 @@ import { cablePlan, lampLook, type PowerKind } from '../render/cableArt';
 import { culvertPlates } from '../render/cables';
 import type { TdLevel } from '../sim/level';
 import type { Pt } from '../sim/road';
-import { BRIDGES, K, ROAD_HALF, spanHalf, toWorld } from './env';
+import { BRIDGES, K, MZ, ROAD_HALF, spanHalf, toWorld } from './env';
 import { M } from './tesla';
 import { V } from './util';
 
@@ -81,19 +81,19 @@ export function buildCables(level: TdLevel, built: ReadonlySet<number>, ground: 
   }
   // splice boxes where a cable branches off another
   for (const s of plan.splices) {
-    const w = toWorld(s.at), y = ground(w.x, w.z), dir = V(-Math.sin(s.dir), 0, Math.cos(s.dir)); // game (cos, sin) → world (-sin, cos)
+    const w = toWorld(s.at), y = ground(w.x, w.z), dir = V(-Math.sin(s.dir), 0, Math.cos(s.dir) * MZ); // game (cos, sin) → world (-sin, cos), mirrored with the map
     dark.push(place(new THREE.BoxGeometry(0.09, 0.06, 0.13), V(w.x, y + 0.03, w.z), dir));
     brass.push(place(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6).rotateX(Math.PI / 2), V(w.x, y + 0.064, w.z), V(0, 1, 0), V(1, 0, 0)));
   }
   // culverts: a steel plate over the road where a cable passes under it
   for (const c of culvertPlates(level)) {
-    const w = toWorld(c), h = V(-Math.sin(c.angle), 0, Math.cos(c.angle));
+    const w = toWorld(c), h = V(-Math.sin(c.angle), 0, Math.cos(c.angle) * MZ);
     steel.push(place(new THREE.BoxGeometry(c.across * K, 0.025, c.along * K * 0.6), V(w.x, ground(w.x, w.z) + 0.012, w.z), h));
   }
   // a socket where each tower's cable enters its clearing, with its lamp
   const lamps: THREE.BufferGeometry[] = [];
   for (const s of plan.sockets) {
-    const w = toWorld(s.at), y = ground(w.x, w.z), dir = V(-Math.sin(s.dir), 0, Math.cos(s.dir));
+    const w = toWorld(s.at), y = ground(w.x, w.z), dir = V(-Math.sin(s.dir), 0, Math.cos(s.dir) * MZ);
     dark.push(place(new THREE.BoxGeometry(0.1, 0.08, 0.08), V(w.x, y + 0.04, w.z), dir));
     lamps.push(new THREE.SphereGeometry(0.022, 8, 6).translate(w.x, y + 0.095, w.z));
     steel.push(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 10).translate(w.x, y + 0.083, w.z));

@@ -241,8 +241,13 @@ export class TdRenderer implements GameRenderer {
    * Lay out for the current size and HUD. While the build menu is open (and briefly after it closes, until the
    * HUD returns) a HUD change keeps the in-play layout when it still fits, so the battlefield never moves.
    */
-  /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field */
-  private sendPadOrder() { this.send?.({ type: 'padOrder', turned: this.world ? true : this.view.turned }); }
+  /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field, mirrored on some levels */
+  private sendPadOrder(force = true) {
+    const turned = this.world ? true : this.view.turned, mirrored = !!this.world?.mirrored, key = `${turned}${mirrored}`;
+    if (!force && key === this.padKey) return;
+    this.padKey = key; this.send?.({ type: 'padOrder', turned, mirrored });
+  }
+  private padKey = '';
   private relayout(force = false) {
     const key = JSON.stringify(this.insets);
     if (!force && this.L && this.menuHold) {
@@ -700,7 +705,7 @@ export class TdRenderer implements GameRenderer {
 
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (this.world) {
-      g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike);
+      g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike); this.sendPadOrder(false);
       const rc = this.recenter, free = world?.director.mode === 'free';
       if (rc && (rc.style.display !== 'none') !== free) {
         const R = this.L.area;

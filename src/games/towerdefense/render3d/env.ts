@@ -12,7 +12,14 @@ import { FIELD_H, FIELD_W } from '../sim/road';
 /** world units per game unit on a map: the game's road (half width 4) as wide as the diorama's */
 export const K = 0.2;
 /** game field point → world (x, z): game y runs right to left (turret left), game x top to bottom */
-export const toWorld = (p: { x: number; y: number }) => ({ x: (FIELD_H / 2 - p.y) * K, z: (p.x - FIELD_W / 2) * K });
+export const toWorld = (p: { x: number; y: number }) => ({ x: (FIELD_H / 2 - p.y) * K, z: (p.x - FIELD_W / 2) * K * MZ });
+/**
+ * -1 while the game's level is mirrored across the map's long axis (game x flips), so its hive lies on the far side of
+ * the 3D view (top right): set by useLevel; game directions turn into world ones through it too (world z × MZ).
+ */
+export let MZ = 1;
+/** whether a level's hive (where its road enters the field) lies on the near half, so the 3D view mirrors it */
+export const mirrors = (level: TdLevel) => { const p = levelGeometry(level).road.find((q) => q.y >= 0 && q.x >= 0 && q.x <= FIELD_W) ?? level.hiveMouth; return p.x > FIELD_W / 2; };
 export interface MapSpec {
   level: TdLevel; key: string;
   /** every route's walk (spawn edge to turret), world (x, z) */
@@ -95,13 +102,13 @@ export let EXTENT = { x0: -9, x1: 9, z0: -6, z1: 6 };
 
 /** switch to a campaign map (the page and the animation worker both call it before building anything) */
 export function setMap(name: string | null): MapSpec | null {
-  MAP = name ? mapSpec(name) : null;
+  MZ = 1; MAP = name ? mapSpec(name) : null;
   if (!MAP) return null;
   return layMap();
 }
 /** switch to a level the game is playing (the 3D game renderer, world.ts) */
 export function useLevel(level: TdLevel): MapSpec {
-  MAP = specOf(level);
+  MZ = mirrors(level) ? -1 : 1; MAP = specOf(level);
   return layMap();
 }
 function layMap(): MapSpec {

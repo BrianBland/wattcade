@@ -17,7 +17,7 @@ import { FIELD_H, FIELD_W } from '../sim/road';
 import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
 import type { FieldView } from '../render/fieldView';
 import { powerState } from '../render/cableArt';
-import { BRIDGES, K, PADS, MAP, groundOn, toWorld, useLevel } from './env';
+import { BRIDGES, K, MZ, PADS, MAP, groundOn, toWorld, useLevel } from './env';
 import { HAZE, buildTerrain, groundAt, type Terrain } from './terrain';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly } from './shadow';
@@ -30,7 +30,7 @@ import { Lobber } from './lob';
 import { RailTrace } from './rail';
 import type { Weapon } from './kit';
 import { V, rng } from './util';
-import { Director, ZOOM, applyPose, type Pose, type Rect, type Stage } from './camera';
+import { Director, ZOOM, applyPose, setLook, type Pose, type Rect, type Stage } from './camera';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3 }
@@ -84,6 +84,7 @@ export class World3D {
   private _v = new THREE.Vector3(); private _cam = new THREE.PerspectiveCamera();
 
   constructor() {
+    { const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search); setLook(Number(q.get('lens')) || undefined, Number(q.get('pitch')) || undefined); }
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#0c0e14';
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
@@ -242,6 +243,8 @@ export class World3D {
     this.director.setManual(pose);
     applyPose(this.camera, pose, this.W, this.H, this.director.rect(st));
   }
+  /** whether this level is drawn mirrored (its hive kept on the far side, env.ts MZ) */
+  get mirrored() { return MZ < 0; }
   /** css px per game unit at the camera's aim point */
   get k() { return this.director.scale(this.H) * K; }
   /** a game point (h world units above the ground) on screen, css px */
@@ -254,7 +257,7 @@ export class World3D {
     const nx = px / this.W * 2 - 1, ny = 1 - py / this.H * 2, a = V(nx, ny, -1).unproject(this.camera), b = V(nx, ny, 1).unproject(this.camera), d = b.sub(a);
     let y = 0, p = a.clone();
     for (let i = 0; i < 4; i++) { p = a.clone().addScaledVector(d, (y - a.y) / d.y); y = groundAt(p.x, p.z); }
-    return { x: p.z / K + FIELD_W / 2, y: FIELD_H / 2 - p.x / K };
+    return { x: p.z * MZ / K + FIELD_W / 2, y: FIELD_H / 2 - p.x / K };
   }
 
   // ---------- the frame ----------

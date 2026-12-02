@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { layout } from '../render/layout';
 import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
-import { toWorld } from '../render3d/env';
+import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
 import { want3d, renderPref } from '../render/view3d';
 import { BAKED_LEVELS } from '../sim/baked';
@@ -107,6 +107,20 @@ describe('3D battlefield camera', () => {
     d.setManual(mine); d.update(s, st, 1 / 30); expect(d.mode).toBe('free');
     d.recenter(); d.update(s, st, 1 / 30); expect(d.mode).toBe('view');
     expect(ZOOM).toBeGreaterThan(1);
+  });
+});
+
+describe('3D map mirroring', () => {
+  it('mirrors exactly the levels whose hive would sit on the near half, putting every hive on the far side', () => {
+    let flipped = 0;
+    for (const lv of Object.values(BAKED_LEVELS)) {
+      useLevel(lv);
+      const hive = levelGeometry(lv).road.find((q) => q.y >= 0 && q.x >= 0 && q.x <= FIELD_W)!;
+      expect(toWorld(hive).z).toBeLessThanOrEqual(1e-9); // world -z: away from the camera
+      if (mirrors(lv)) flipped++;
+    }
+    expect(flipped).toBeGreaterThan(0);
+    setMap(null); // back to the unmirrored mapping the other tests use
   });
 });
 

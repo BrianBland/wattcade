@@ -188,22 +188,31 @@ function buildSkirt(): THREE.Mesh {
 
 /** the dusk haze the land past the play area fades into (also the renderer's clear colour, so the horizon is seamless) */
 export const HAZE = 0x0c0e14;
-/** how far past the play area the land carries on (world units) */
-const OUTER = 26;
+/** how far past the play area the land carries on (world units): to the sides, behind (the canyon wall) and in front */
+const OUTER = 26, BACK = 44, FRONT = 34;
+/** the canyon wall behind the map: how far back it starts rising and how tall it stands (world units) */
+const WALL_AT = 1.5, WALL_H = 14;
 /**
- * The land past the play area: the map's ground carried on in every direction at lower detail, a little darker, rolling
- * up into low hills and fading into the haze, so tilted and close cameras never see the slab's cut edge.
+ * The land past the play area: the map's ground carried on at lower detail, a little darker. In front (world +z, the
+ * camera's side) it runs on as low ground well past the bottom of the view; behind (-z) it rises into a layered canyon
+ * wall that closes off the top of the frame; to the sides it rolls into low hills and fades into the haze, so tilted
+ * and close cameras never see the slab's cut edge or empty corners.
  */
 function buildOuter(): THREE.Mesh {
   const { x0: ex0, x1: ex1, z0: ez0, z1: ez1 } = EXTENT, STEP = 0.7;
-  const w = ex1 - ex0 + OUTER * 2, d = ez1 - ez0 + OUTER * 2, cx = (ex0 + ex1) / 2, cz = (ez0 + ez1) / 2;
+  const w = ex1 - ex0 + OUTER * 2, d = ez1 - ez0 + BACK + FRONT, cx = (ex0 + ex1) / 2, cz = (ez0 - BACK + ez1 + FRONT) / 2;
   const geo = new THREE.PlaneGeometry(w, d, Math.round(w / STEP), Math.round(d / STEP)); geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
     // inside: just under the battlefield's own ground; outside: its edge height easing into rolling hills
+    // behind: a wall of stacked rock ledges, its foot wandering, rising from WALL_AT past the far edge
+    const back = ez0 - z, foot = WALL_AT + (fbm(x * 0.07, 3.1, 93) - 0.5) * 3, rise = smooth(foot, foot + 9, back + 1.2 * smooth(ex0 - 4, ex0 - 14, x));
+    let wall = (rise + smooth(foot + 12, foot + 34, back) * 0.9) * WALL_H * (0.8 + fbm(x * 0.05, z * 0.05, 94) * 0.5); // a cliff, then the plateau above climbing on
+    wall -= Math.sin(wall * 2.3) * 0.32 * rise; // ledges
     const y = out <= 0 ? groundAt(x, z) - 0.06
-      : groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 2.4 * smooth(1, 12, out) + smooth(5, OUTER, out) * 1.4;
+      : groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 2.4 * smooth(1, 12, out) * (z > ez1 ? 0.45 : 1)
+        + smooth(5, OUTER, out) * (z > ez1 ? 0.3 : 1.4) + wall;
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -217,11 +226,11 @@ function buildOuter(): THREE.Mesh {
   });
   const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 1 });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uC = { value: new THREE.Vector2(cx, cz) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
-    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 };
+    sh.uniforms.uC = { value: new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
+    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 }; sh.uniforms.uWall = { value: WALL_H };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR;')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float o = length(max(vec2(0.0), abs(vW.xz - uC) - uH)); gl_FragColor.rgb = mix(gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, o)), uHaze, smoothstep(2.0, uR, o)); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform float uWall;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : e.x * 0.55;\n  float k = smoothstep(1.0, uWall, vW.y); vec3 c = gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, length(e)));\n  c += pow(diffuseColor.rgb, vec3(0.4545)) * vec3(0.5, 0.42, 0.36) * smoothstep(0.3, 4.0, vW.y) * step(vW.z, uC.y - uH.y); // the wall faces the camera, away from the key light: lift it\n  c *= mix(1.0, 0.8 + 0.35 * sin(vW.y * 3.0 + sin(vW.x * 0.7) * 1.5), k);\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
   };
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
   return m;

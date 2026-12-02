@@ -16,9 +16,14 @@ import type { TdSnapshot } from '../sim/types';
 
 const D2R = Math.PI / 180;
 /** vertical field of view across the canvas height */
-export const LENS = 30 * D2R;
+export let LENS = 30 * D2R;
 /** the view's elevation (up to 12° steeper on a tall play box), and the closest intro's */
-export const PITCH_VIEW = 44 * D2R, PITCH_NEAR = 36 * D2R;
+export let PITCH_VIEW = 44 * D2R, PITCH_NEAR = 36 * D2R;
+/** try another lens and view elevation (degrees; dev: `?lens=&pitch=` on the game page) */
+export function setLook(lensDeg?: number, pitchDeg?: number) {
+  if (lensDeg) LENS = lensDeg * D2R;
+  if (pitchDeg) { PITCH_VIEW = pitchDeg * D2R; PITCH_NEAR = (pitchDeg - 8) * D2R; }
+}
 /** the view's turn off the plain side-on map (radians; tried around this, see Director.view) */
 export const TURN = 20 * D2R;
 /** how much closer than the view an intro may get */

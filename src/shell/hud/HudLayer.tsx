@@ -17,6 +17,9 @@ import { RideHistory, ZoneWidget, type ZoneView } from './ZoneWidget';
 import { FakeBikeHelp } from './FakeBikeHelp';
 import { History, boundsFor, effectiveSource, zonePosition, type Bar } from './zoneMath';
 import { HUD_LAYOUT_EVENT } from './insets';
+import '../coach/coach.css';
+import type { CoachShow } from '../coach/coach';
+import { coachCaption, coachCss } from '../coach/hudCue';
 
 /** Fixed SVG bounds keep utility symbols on the same centerline as instruments. */
 function ToolIcon({ kind }: { kind: 'history' | 'controls' | 'menu' }) {
@@ -60,8 +63,10 @@ export function PauseHistory({ ftp, onClose }: { ftp: number; onClose(): void })
 }
 
 /** One instrument bar; controller statuses or floating touch controls above it. */
-export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true }: {
+export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null }: {
   fake?: boolean; session: SessionLike; profile: Profile; paused: boolean; layout?: HudLayout;
+  /** The Coach's active cue (GameHost): pulses its control or the zone rail, and shows its caption when it has earned words. */
+  coach?: CoachShow | null;
   onControls?: () => void;
   /** Menus with their own contextual key hints replace the overworld reminder. */
   showNavigationLegend?: boolean;
@@ -149,7 +154,12 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   };
   const showTouch = !controller && (f.hud.touchControls === undefined || f.hud.touchControls.length > 0);
   const gearControls = !controller && gears && gearShift?.buttons.slice().reverse().map(b => <PadKey key={b.id} b={{ ...b, label: b.glyph === '+' ? 'Gear up' : 'Gear down' }} held={f.held} send={send} disabled={paused} merged />);
+  const cue = paused ? null : coach, cueCss = coachCss(cue), caption = coachCaption(cue);
   return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}`}>
+    {cueCss && <style>{cueCss}</style>}
+    {caption && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
+      {caption.glyph && <b style={{ '--glyph-color': caption.glyph.color }} aria-hidden="true">{caption.glyph.glyph}</b>}<span>{caption.text}</span>
+    </div>}
     <div ref={root} data-hud-occlusion class="hud hud-ribbon hud-status">
       <div class="hud-center">
         <ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} bars={f.bars} gears={gears} command={f.command} history={false}

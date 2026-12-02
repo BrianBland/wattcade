@@ -3,7 +3,7 @@ import { Btn } from '../components/Bits';
 import { MediaTimingStats } from '../media/MediaTimingStats';
 import { BufferProgress } from '../media/BufferProgress';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { GameModule, GameRenderer, Insets, MusicFx, Profile } from '../../contracts';
+import type { CoachRecord, GameModule, GameRenderer, Insets, MusicFx, Profile } from '../../contracts';
 import type { MediaRun, SessionLike } from '../types';
 import { ProgramSync } from '../../media/clock';
 import { canPause, openingPhase, startTarget } from '../countGate';
@@ -19,6 +19,7 @@ import { endingStep, MAX_RECAP_S } from '../game/ending';
 import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
 import { rememberInsets } from '../game/gameInsets';
 import { achievementToast, toast } from '../components/Toasts';
+import { Coach, type CoachShow } from '../coach/coach';
 import { duckAmbient, play, unlockAudio } from '../../audio/sfx';
 import { keepScreenAwake } from '../wakeLock';
 import { live, resolveLiveRun } from '../../live/client';
@@ -38,10 +39,12 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
+  /** The Coach showed a cue or saw it learned: persist this record under `profile.settings.coach[key]`. */
+  onCoach?: (key: string, record: CoachRecord) => void;
 }) {
   // music games: one player for the queue; the sim is locked to it during play (ProgramSync), the session idles while it buffers
   const music = useRef<{ engine: ReturnType<typeof mediaEngine>; sync: ProgramSync } | null>(null);
@@ -81,7 +84,10 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const rendererRef = useRef<GameRenderer | null>(null);
   const left = useRef(false); // leaving (quit/abandon) happens once
   const leave = (fn: () => void) => { if (left.current) return; left.current = true; fn(); };
-  const cb = useRef({ onQuit, onAbandon }); cb.current = { onQuit, onAbandon };
+  const cb = useRef({ onQuit, onAbandon, onCoach }); cb.current = { onQuit, onAbandon, onCoach };
+  const profileNow = useRef(profile); profileNow.current = profile; // the Tips setting can change mid-ride
+  // The Coach (src/shell/coach): reads the sim's cues ~10 times a second during play and shows at most one
+  const [coachShow, setCoachShow] = useState<CoachShow | null>(null);
 
   const setPause = (p: boolean) => {
     if (loadingRef.current) return;
@@ -112,6 +118,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const toEnding = (over: boolean) => {
     if (phaseRef.current === 'ending') return;
     pausedRef.current = false; setPaused(false); setHelp(false); setHistory(false); setVersions(false);
+    setCoachShow(null); try { rendererRef.current?.coach?.(null); } catch { /* best effort */ }
     debugActions.panic(true);
     if (music.current) { music.current.engine.setVolume(0); setTimeout(() => music.current?.engine.stop(), 1500); }
     let hold = 0;
@@ -243,6 +250,21 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
           void host.simSwapped(q.sha, q.mod).then((msg) => { if (msg) toast(msg, 'good'); });
         };
         if (goOnReady) go();
+        const coach = new Coach(game.id, profile.settings?.coach);
+        let coachAcc = 0, coachSig = '', coachRenderer: GameRenderer | null = null;
+        /** One Coach step: budget, memory, then the HUD pulse and the game's own drawing. */
+        const coachStep = () => {
+          const bike = session.ctx.bike(), p = profileNow.current;
+          const { active, events } = coach.tick({ t: T.playS, now: Date.now(), cues: session.sim.hud?.()?.cues, hard: bike.effortZone >= 5 || bike.sprinting,
+            tips: p.settings?.tips, worldDraws: typeof renderer?.coach === 'function' });
+          for (const e of events) { cb.current.onCoach?.(e.key, e.record); if (e.type === 'shown') play('uiTick', { vol: 0.6 }); }
+          const s = active ? JSON.stringify([active.cue.id, active.caption, active.cue.show]) : '';
+          if (s !== coachSig || renderer !== coachRenderer) {
+            if (s !== coachSig) setCoachShow(active);
+            coachSig = s; coachRenderer = renderer;
+            try { renderer?.coach?.(active?.cue ?? null); } catch { /* a game's drawing never stops the ride */ }
+          }
+        };
         let last = performance.now();
         const T = timers.current;
         const loop = (now: number) => {
@@ -279,6 +301,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
               } else session.frame(dt);
               handOver();
               T.playS += dt;
+              coachAcc += dt; if (coachAcc >= 0.1) { coachAcc = 0; coachStep(); }
               if ((T.playS >= seen.nextCheck)) { seen.nextCheck = T.playS + 10; celebrate(); }
               if (session.sim.isOver()) toEnding(true);
             }
@@ -316,7 +339,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         </UiMessage> : <UiPanel><MediaTimingStats timings={media?.timings} /></UiPanel>}
       </div>}
       {error && <div class="game-loading chrome-ui"><UiMessage title="Could not start the ride" tone="error" action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{error}</UiMessage></div>}
-      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()}
+      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null}
         onControls={() => { if (canPause(phaseRef.current)) { setPause(true); setHelp(true); } }} />}
       {session && !loading && !error && phase === 'intro' && (
         <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre" count={null}

@@ -14,7 +14,7 @@ export function actionIndicators(controls: readonly ControlHint[]) {
     });
 }
 export function ActionIndicators({ controls }: { controls: readonly ControlHint[] }) {
-  return <>{actionIndicators(controls).map(item => <div key={item.id} class={`action-indicator${item.ready ? ' ready' : ''}${item.blocked ? ' blocked' : ''}`} style={{ '--action-color': item.color }} title={item.hint}>
+  return <>{actionIndicators(controls).map(item => <div key={item.id} data-control={item.id} class={`action-indicator${item.ready ? ' ready' : ''}${item.blocked ? ' blocked' : ''}`} style={{ '--action-color': item.color }} title={item.hint}>
     <div><b>{item.name}</b><span>{item.status}</span></div>
     {item.fill !== undefined && <div class="indicator-track" role="progressbar" aria-label={`${item.name}: ${item.status}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.fill * 100)}><i style={{ width: `${item.fill * 100}%` }} /></div>}
   </div>)}</>;

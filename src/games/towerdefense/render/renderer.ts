@@ -1,5 +1,7 @@
 // Dynamo Defense renderer (Canvas 2D). Loaded via dynamic import; reads TdSnapshot only.
-import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import { WEAPON_BUTTON, WEAPON_MATCH_CUE } from '../sim/coach';
+import { WEAPONS } from '../sim/defs';
 import { play, stopAmbient, type SfxName } from '../../../audio/sfx';
 import { TOWERS, LEVEL_RANGE } from '../sim/defs';
 import { LEVEL_0, levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
@@ -170,6 +172,11 @@ export class TdRenderer implements GameRenderer {
   // The shell may send the build menu's HUD before the frame that shows the menu: re-lay at the next frame, when
   // the snapshot says whether the menu is open.
   setInsets(i: Insets) { if (JSON.stringify(i) !== JSON.stringify(this.insets)) { this.insets = i; this.insetsDirty = true; } }
+  /** The shell's Coach: the wrong-weapon nudge names the counter on the radar and rings the leading brood's blips. */
+  coach(cue: CoachCue | null) {
+    const button = cue?.id === WEAPON_MATCH_CUE ? cue.show?.button : undefined;
+    if (this.hud) this.hud.coachWeapon = WEAPONS.find((w) => WEAPON_BUTTON[w] === button) ?? null;
+  }
   unmount() {
     this.mounted = false;
     this.art?.stop();

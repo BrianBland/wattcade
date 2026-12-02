@@ -20,6 +20,7 @@ import {
 import { LAP, courses, track, world, winchCut, WIDTH } from '../sim/track';
 import { valley, saddle, passPoint, passRate } from '../sim/pass';
 import { firebox, firingLine } from '../sim/kiln';
+import { bowlLineRate } from '../sim/bowl';
 import { displayRace } from '../render/motion';
 import { playBounds } from '../render/renderer';
 function race(ftp = 200) {
@@ -474,6 +475,8 @@ it('lets a Hotshot carry class effort over the slag gap by lining up the approac
     const bike = r.session.fakeBike!;
     bike.useScript(null);
     bike.manual = { cadence: 86, power: 156, hr: null };
+    let lowestLanding = 0,
+      afterCompression = 0;
     for (let i = 0; i < 30 * 30 && r.snap().at < 293 && !r.snap().falls; i++) {
       const s = r.snap(),
         d = s.at;
@@ -484,7 +487,18 @@ it('lets a Hotshot carry class effort over the slag gap by lining up the approac
       const rival = s.rivals.find((p) => p.windup > 0.22 && p.windup < 0.76);
       if (rival && !s.reload) r.press(rival.x < s.x ? 'a' : 'b');
       else r.session.step(1);
+      if (s.flight && r.snap().jumps > s.jumps) expect(s.lift - r.snap().lift).toBeLessThan(0.6);
+      if (r.snap().jumps) {
+        lowestLanding = Math.min(lowestLanding, r.snap().heave);
+        if (lowestLanding < -0.1) afterCompression = Math.max(afterCompression, r.snap().heave);
+      }
     }
+    if (route === 'pad') {
+      expect(lowestLanding).toBeLessThan(-0.1);
+      expect(lowestLanding).toBeGreaterThan(-0.25);
+      expect(afterCompression).toBeGreaterThan(0);
+    }
+    if (route === 'bridge') expect(lowestLanding).toBe(0);
     return r.snap();
   };
   expect(ride('pad')).toMatchObject({ jumps: 1, falls: 0 });
@@ -591,4 +605,46 @@ it('records a three-lap race without overwriting existing pursuit results', () =
   expect(best.time).toBeGreaterThan(best.lap);
   expect(best.splits[2]).toBe(best.lap);
   r.session.finish();
+});
+
+it('turns the chassis into a paddle correction on Cinder and eases back through release', () => {
+  const r = race();
+  for (const key of ['b', 'b', 'b', 'a'] as const) r.press(key);
+  const bike = r.session.fakeBike!;
+  bike.useScript(null);
+  bike.manual = { cadence: 85, power: 156, hr: null };
+  r.until((s) => s.at > 55);
+  r.paddle(1);
+  r.session.step(12);
+  const s = r.snap();
+  expect(s.heading).toBeGreaterThan(0.4);
+  expect(s.heading).toBeLessThan(0.49);
+  expect(Math.abs(s.heave)).toBeLessThan(0.015);
+  expect(displayRace(s, 0.5).heading).toBeCloseTo((s.heading + s.previous.player.heading) / 2);
+  expect(s.rivals.some((rival) => Math.abs(rival.heading) > 0.025)).toBe(true);
+  r.paddle(0);
+  r.session.step(6);
+  expect(r.snap().heading).toBeGreaterThan(0);
+  expect(r.snap().heading).toBeLessThan(s.heading / 2);
+});
+
+it('follows the Stormglass descent at riding speed', () => {
+  const r = race();
+  for (const key of ['b', 'b', 'a'] as const) r.press(key);
+  r.session.fakeBike!.useScript(null);
+  r.session.fakeBike!.manual = { cadence: 85, power: 156, hr: null };
+  r.until((s) => s.at >= 163);
+  const s = r.snap();
+  expect(s.pitch).toBeCloseTo(-0.2, 1);
+  expect(s.flight).toBe(0);
+});
+
+it('charges for the world distance of a Cinder line only through the far bend', () => {
+  const rate = (x: number) => bowlLineRate(540, x, x, 0.7);
+  expect(rate(0)).toBeCloseTo(1);
+  expect(rate(1)).toBeGreaterThan(rate(0));
+  expect(rate(-1)).toBeLessThan(rate(0));
+  expect(bowlLineRate(540 + LAP, 1, 1, 0.7)).toBeCloseTo(rate(1));
+  expect(bowlLineRate(540, 0, 0.06, 0.7)).toBeLessThan(rate(0));
+  expect(bowlLineRate(55, 1, 1, 0.7)).toBe(1);
 });

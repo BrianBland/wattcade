@@ -9,6 +9,9 @@ export function displayRace(s: RaceView, fraction: number): RaceView {
     at: mix(from.at, to.at),
     x: mix(from.x, to.x),
     lift: mix(from.lift, to.lift),
+    heading: mix(from.heading, to.heading),
+    pitch: mix(from.pitch, to.pitch),
+    heave: mix(from.heave, to.heave),
     lean: mix(from.lean, to.lean),
   });
   const timer = (previous: number, current: number, duration: number) =>

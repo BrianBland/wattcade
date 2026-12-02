@@ -13,7 +13,7 @@ import { venueTextures } from './venueTextures';
 import { districtRelic } from './districtRelic';
 import { valley, saddle, onClimb, passRate } from '../sim/pass';
 import { courses, winchCut } from '../sim/track';
-import { lapAt, LIP, LAUNCH_SPEED, CATCH, DROP, RESCUE, easeBetween } from '../sim/deck';
+import { lapAt, LIP, rises, supported, LAUNCH_SPEED, CATCH, DROP, RESCUE, easeBetween } from '../sim/deck';
 import { buildBike } from './bike';
 import { buildWake } from './wake';
 import { buildCranes } from './crane';
@@ -98,7 +98,7 @@ export class Renderer implements GameRenderer {
   private wakes: ReturnType<typeof buildWake>[] = [];
   private touchdowns = [0, 0, 0, 0];
   private jumpCounts = [0, 0, 0, 0];
-  private shades: T.Mesh[] = [];
+  private shades: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
   private chain: ReturnType<typeof buildChain>[] = [];
   private warning: T.Sprite[] = [];
   private sparks!: T.Points;
@@ -183,7 +183,7 @@ export class Renderer implements GameRenderer {
       this.wakes.push(buildWake(this.scene, [0x8af9ed, 0xff86aa, 0xd3f087, 0x82beff][i]));
       this.scene.add(bike.group);
       const shadow = new T.Mesh(
-        new T.PlaneGeometry(2.4, 4.6),
+        new T.PlaneGeometry(2.4, 4.6).rotateX(-Math.PI / 2),
         new T.MeshBasicMaterial({
           map: glow,
           color: '#221828',
@@ -445,6 +445,10 @@ export class Renderer implements GameRenderer {
         cut: s.cut,
         x: s.x,
         lean: s.lean,
+        heading: s.heading,
+        pitch: s.pitch,
+        deckPitch: s.deckPitch,
+        heave: s.heave,
         stun: s.slow,
         finish: null,
         lift: s.lift,
@@ -464,11 +468,9 @@ export class Renderer implements GameRenderer {
       const rebound = i && r.stun ? Math.sin(r.stun * 17) * Math.min(0.16, r.stun * 0.18) : 0;
       if (r.jumps > this.jumpCounts[i]) this.touchdowns[i] = s.time;
       this.jumpCounts[i] = r.jumps;
-      const age = s.time - this.touchdowns[i];
-      const settle =
-        this.touchdowns[i] && age >= 0 && age < 0.55 ? Math.sin(age * 17) * Math.exp(-age * 7) : 0;
+      const settle = -r.heave * 3;
       obj.visible = r.finish === null;
-      obj.position.set(p.x, p.y + r.lift + 0.26 - settle * 0.34 + Math.sin(s.time * 8 + i) * 0.045, p.z);
+      obj.position.set(p.x, p.y + r.lift + 0.26 + r.heave, p.z);
       if (i > 0 && i - 1 === marked && !r.fall && Math.abs(r.at - s.at) < 85) {
         this.duelMarker.visible = true;
         this.duelMarker.position.copy(obj.position);
@@ -481,21 +483,21 @@ export class Renderer implements GameRenderer {
           easeBetween(ageOfFall, 0, CATCH) *
           (1 - easeBetween(ageOfFall, CATCH, 1.13))
         : 0;
-      obj.rotation.set(
-        (r.flight ? (r.flight - 0.5) * 0.44 : 0) - settle * 0.12 + Math.sin(s.time * 6 + i) * 0.015,
-        -p.yaw,
-        p.bank + r.lean + rebound + tumble,
-        'YXZ',
-      );
+      obj.rotation.set(r.pitch, -p.yaw - r.heading, p.bank + r.lean + rebound + tumble, 'YXZ');
       this.cranes[i](obj, p.yaw, r.fall, r.craneAway);
       const thrust = i ? (r.stun ? 0.52 : 1) : 0.7 + s.speed / 35 + (s.boost ? 1 : 0);
       this.bikes[i].jetTime.value = s.time + i * 0.39;
       this.bikes[i].flame.scale.z = thrust * (1.15 + 0.06 * Math.sin(s.time * 31 + i));
       this.wakes[i](obj, s.time, thrust, obj.visible && !s.menu && !r.fall && !r.grace);
       const shade = this.shades[i];
-      shade.visible = obj.visible && !r.fall && !r.flight;
-      shade.position.set(p.x, p.y + r.lift + 0.063, p.z);
-      shade.rotation.set(-Math.PI / 2, -p.yaw, p.bank, 'YXZ');
+      const deckHeight = s.course === 0 && r.x > 0 ? rises(r.at) : 0;
+      const clearance = Math.max(0, r.lift + r.heave - deckHeight);
+      shade.visible = obj.visible && !r.fall && (s.course !== 0 || supported(r.at, r.x));
+      shade.position.set(p.x, p.y + deckHeight + 0.063, p.z);
+      shade.rotation.set(r.deckPitch, -p.yaw, p.bank, 'YXZ');
+      shade.rotateY(-r.heading);
+      shade.material.opacity = 0.79 / (1 + clearance);
+      shade.scale.setScalar(1 + clearance * 0.12);
       const r2 = s.rivals[i - 1],
         wind = r2?.windup ?? 0;
       const side = i ? r2.side : s.side;

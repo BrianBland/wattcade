@@ -20,7 +20,8 @@ import {
   LAND,
   easeBetween,
 } from './deck';
-import { bikePose, bankBike } from './motion';
+import { bikePose, bankBike, moveChassis } from './motion';
+import { bowlCorner, bowlLineRate } from './bowl';
 import { LAP, courses, flumeCamber, winchCut } from './track';
 import {
   collectorGear,
@@ -348,7 +349,12 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     if (rescuing) s.speed = s.fall ? 0 : target * 0.45;
     else if (s.flight) s.speed = s.launchSpeed;
     const last = s.at;
-    s.at = Math.min(raceLine, s.at + (rescuing ? 0 : s.speed * dt * (pass ? passRate(last, s.cut) : 1)));
+    const playerRate = pass
+      ? passRate(last, s.cut)
+      : bowl
+        ? bowlLineRate(last, previous.player.x, s.x, s.speed * dt)
+        : 1;
+    s.at = Math.min(raceLine, s.at + (rescuing ? 0 : s.speed * dt * playerRate));
     const crossed = (marker: number) => lapAt(last) < marker && last + (marker - lapAt(last)) <= s.at;
     if (pass && crossed(valley)) {
       s.cut = s.x > 0.25;
@@ -378,6 +384,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     }
     if (bowl && crossed(910)) entryPlace = s.place;
     if (!rescuing) crossDeck(s, last, s.speed, dt, solidWidth?.(s.at));
+    moveChassis(s, previous.player, s.course, s.lateralSpeed, dt);
     if (s.fall && !rescuing) {
       if (s.at === raceLine) s.at = last;
       s.boost = 0;
@@ -465,7 +472,11 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     const regrouping = s.time < regroupUntil;
     const lead = regrouping ? pointRider : Math.floor(s.time / 12) % 3;
     rivals.forEach((r, i) => {
-      if (r.finish !== null || recover(r, dt, viaduct)) return;
+      if (r.finish !== null) return;
+      if (recover(r, dt, viaduct)) {
+        moveChassis(r, previous.rivals[i], s.course, 0, dt);
+        return;
+      }
       const oldAt = r.at,
         oldJumps = r.jumps;
       const gap = r.at - s.at,
@@ -514,6 +525,10 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
         const limit = stormWidth(ahead) - 0.18;
         wantedX = clamp(wantedX, -limit, limit);
       }
+      if (bowl && i === 1 && !neutral && !regrouping) {
+        const apex = easeBetween(lapDistance, 468, 539) * (1 - easeBetween(lapDistance, 545, 610));
+        wantedX += (-0.92 + 2.1 * apex - wantedX) * bowlCorner(lapDistance);
+      }
       if (pass && lapDistance < valley && lapDistance > valley - 50)
         wantedX = i === 2 || (i === 1 && Math.floor(r.at / LAP) % 2 === 1) ? 0.95 : -0.66;
       if (pass) wantedX = clamp(wantedX, -1.19, 1.19);
@@ -547,7 +562,9 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
 
       const routeRate = pass
         ? passRate(oldAt, r.cut) / (1 + (climbLoad() * passGrade(oldAt, r.cut) ** 2) / racePace)
-        : 1;
+        : bowl
+          ? bowlLineRate(oldAt, previous.rivals[i].x, r.x, speed * dt)
+          : 1;
       // A neutral convoy rolls with the rider and waits if they stop.
       const stationSpeed = neutral
         ? clamp((s.at - last) / dt + (5 + 3 * i - gap) * 0.48, 0, cruise() * 1.4)
@@ -566,6 +583,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
         }
       }
       crossDeck(r, oldAt, speed, dt, solidWidth?.(r.at));
+      moveChassis(r, previous.rivals[i], s.course, vx, dt);
       if (storm && !r.fall && crossCollector(r.collector, oldAt, r.at, r.x, s.time, dt) === 'clear')
         r.release = 2.4;
       if (kiln && rideSeam(r.firing, oldAt, r.at, r.x, !r.fall && !r.stun)) r.release = 3.8;

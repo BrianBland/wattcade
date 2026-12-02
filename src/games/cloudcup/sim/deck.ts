@@ -6,6 +6,7 @@ export const FORK = 190,
   JOIN = 302;
 export const FLIGHT = 1,
   LAUNCH_SPEED = (LAND - LIP) / FLIGHT;
+const jumpHeight = 3.5;
 export const RESCUE = 2.15;
 export const CATCH = 0.46,
   DROP = 1.94,
@@ -67,6 +68,12 @@ export function prize(gap: number, roll: number): Pickup {
 
 export function chassis() {
   return {
+    heading: 0,
+    pitch: 0,
+    deckPitch: 0,
+    heave: 0,
+    heaveSpeed: 0,
+    verticalSpeed: 0,
     fall: 0,
     fallX: 0,
     fallLift: 0,
@@ -118,10 +125,19 @@ export function crossDeck(b: Bike, previous: number, speed: number, dt: number, 
   if (b.flight) {
     b.flight = Math.max(0, b.flight - dt);
     const elapsed = 1 - b.flight / FLIGHT;
-    b.lift = 1.7 + 3.5 * 4 * elapsed * (1 - elapsed);
-    if (b.flight) return;
     const launch = Math.floor((b.at - LIP) / LAP) * LAP + LIP;
     const landing = launch + b.launchSpeed * FLIGHT;
+    // A fast launch reaches farther down the sloping runout. Bring the arc
+    // to that deck height so contact takes no extra vertical step. Interpolate
+    // across the empty space between branches if the pilot trims in flight.
+    const elevated =
+      forkWidth(landing) > 0
+        ? easeBetween(b.x, deck(landing, false).hi, deck(landing, true).lo)
+        : Number(b.x > 0);
+    const landingHeight = elevated * rises(landing);
+    b.lift =
+      1.7 + jumpHeight * 4 * elapsed * (1 - elapsed) + (landingHeight - 1.7) * easeBetween(elapsed, 0, 1);
+    if (b.flight) return;
     if (landing >= launch + LAND - LIP - 1e-7 && supported(landing, b.x) && supported(b.at, b.x)) {
       b.jumps++;
       b.lift = b.x > 0 ? rises(b.at) : 0;

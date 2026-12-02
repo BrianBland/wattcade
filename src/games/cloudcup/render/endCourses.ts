@@ -216,6 +216,9 @@ export function buildEndCourse(root: T.Group, bowl: boolean, art: VenueArt) {
   const cableLow = new T.Vector3(14, 10, 190),
     cableHigh = new T.Vector3(-16, 29, 190 - (saddle - valley) - 8);
   if (bowl) {
+    // Short painted kerbstones pick out the inside of the far turn.
+    for (let at = 520; at < 560; at += 5)
+      ribbon(course, at, at + 4.8, 1.54, 1.64, 0.035, at % 10 === 0 ? cream : red);
     const cloth = [mat('#b64c36'), mat('#ead2a3')];
     cloth.forEach((m) => (m.side = T.DoubleSide));
     const flag = new T.BufferGeometry();

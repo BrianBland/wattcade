@@ -17,7 +17,9 @@ import { FIELD_H, FIELD_W } from '../sim/road';
 import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
 import type { FieldView } from '../render/fieldView';
 import { powerState } from '../render/cableArt';
-import { BRIDGES, K, MZ, PADS, MAP, groundOn, toWorld, useLevel } from './env';
+import { BRIDGES, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from './env';
+/** the road is carved this far into the ground (world units; owner 2026-12-02: carved structure, not a painted strip) */
+const ROAD_CUT = 0.16;
 import { HAZE, buildTerrain, groundAt, type Terrain } from './terrain';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly } from './shadow';
@@ -37,7 +39,13 @@ interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; f
 /** a corpse stays this long (sim seconds) before its alien goes back to the pool */
 const CORPSE_S = 6;
 /** world units from a Flame Tower's pad centre to its nozzle */
-const FLAME_MUZZLE = 0.25;
+/**
+ * How much larger than the test page's models the game draws the towers and the turret (owner, 2026-12-02: the far
+ * towers read small under the tilted camera): a tower's plinth then about fills its pad, and the turret its deck.
+ * Towers may cover a little road; they are 3D.
+ */
+export const TOWER_S = 1.6, TURRET_S = 1.45;
+const FLAME_MUZZLE = 0.25 * TOWER_S;
 const TAU = Math.PI * 2;
 
 /** game field point (and height above the ground) → world */
@@ -98,7 +106,7 @@ export class World3D {
     scene.environmentIntensity = 0.18;
     // dusk, as the test page shows it
     const sun = this.sun; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
-    sun.position.set(-10, 6.5, -4); sun.target.position.set(0, 0, 0);
+    sun.position.set(-10, 8.5, -4); // ~37° up: the bigger turret and the carved road walls keep their shadows short sun.target.position.set(0, 0, 0);
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
     this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
@@ -135,7 +143,7 @@ export class World3D {
     const pause = () => new Promise((r) => setTimeout(r, 0));
     this.clearLevel();
     this.level = level; this.geo = levelGeometry(level); this.stage = null; this.director.reset();
-    useLevel(level);
+    setInset(ROAD_CUT); useLevel(level);
     onStep(0.05); await pause(); if (cancelled()) return false;
     const T = this.terrain = buildTerrain();
     this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
@@ -148,6 +156,7 @@ export class World3D {
     this.flights = Array.from({ length: geo.routes }, (_, r) => new Track(geo.flightLength(r), (d) => toWorld(geo.flightAt(r, d)), K));
     // the turret, exercised through every head and damage stage so its still parts merge
     const base = worldAt(level.turret.x, level.turret.y, 0.02), o = this.outpost = new Outpost(this.scene, base);
+    o.root.scale.setScalar(TURRET_S); o.root.updateMatrixWorld(true);
     {
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(base));
       mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as Head[]) for (let dmg = 0; dmg <= 2; dmg++) { o.setHead(h); o.setDamage(dmg); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } }, undefined, true);
@@ -318,6 +327,7 @@ export class World3D {
   private makeTower(kind: string, pad: number): TowerEntry {
     const at = PADS[pad].clone(); at.y = groundAt(at.x, at.z) + 0.02;
     const scene = this.scene, t: AnyTower = kind === 'tesla' ? new TeslaTower(scene, at) : kind === 'flamer' ? new Flamethrower(scene, at) : kind === 'lens' ? new PrismLens(scene, at) : new Mortar(scene, at);
+    t.root.scale.setScalar(TOWER_S); t.root.updateMatrixWorld(true);
     if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
     // merge its still parts: run it through every level and its firing cycle so anything that moves stays apart
     const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(at)), cam = this.camera;
@@ -346,7 +356,7 @@ export class World3D {
       const tw = e.t;
       if (tw instanceof TeslaTower) { if ((e.arcT -= dt) <= 0) { tw.update(t, this.R, e.firing > t); e.arcT = 0.07; } }
       // the Flame Tower's jet reaches as far as its cone burns (its range at its level, from the pad's centre)
-      else if (tw instanceof Flamethrower) tw.update(t, dt, e.aim, this.flaming(tv, s), Math.max(0.4, range * LEVEL_RANGE[tv.level - 1] * K - FLAME_MUZZLE));
+      else if (tw instanceof Flamethrower) tw.update(t, dt, e.aim, this.flaming(tv, s), Math.max(0.4, range * LEVEL_RANGE[tv.level - 1] * K - FLAME_MUZZLE) / TOWER_S); // the jet is drawn in the tower's (scaled) units
       else if (tw instanceof PrismLens) tw.update(t, dt, this.camera);
       else tw.update(t, dt, e.aim);
     }

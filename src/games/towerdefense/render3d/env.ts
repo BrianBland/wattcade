@@ -181,6 +181,8 @@ export function setHills(v: number) { HILL = v; }
 /** the road bed: the hills smoothed (wide samples) so it rolls gently, sunk by INSET */
 export let INSET = 0;
 export function setInset(v: number) { INSET = v; }
+/** a sunk road's wall: how far out from the road's edge it climbs to the ground (world units) */
+export const CUT_WALL = 0.07;
 function roadBed(x: number, z: number) {
   let h = 0; for (const [a, b] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [0.85, 0.85], [-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85]]) h += hills(x + a, z + b);
   return h / 9 - INSET;
@@ -188,9 +190,12 @@ function roadBed(x: number, z: number) {
 function mapHeight(x: number, z: number): number {
   const M = MAP!, { d } = roadDist(x, z), ad = Math.abs(d), rough = (fbm(x * 3.1, z * 3.1, 9) - 0.5) * 0.05;
   const bed = roadBed(x, z), half = ROAD_HALF;
-  const road = bed + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((ad - 0.33) ** 2) / 0.004) * 0.015;
-  // the ground beside the road: rises from the bed into the hills over a soft bank (a lip where the road is sunk)
-  const bank = smooth(half - 0.1, half + 0.35 + INSET * 2, ad), lip = INSET > 0 ? Math.exp(-((ad - half - 0.25 - INSET) ** 2) / 0.03) * INSET * 0.5 : Math.exp(-((ad - half - 0.12) ** 2) / 0.02) * 0.05;
+  const road = bed + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((ad - 0.33) ** 2) / 0.004) * (INSET > 0 ? 0.03 : 0.015);
+  // the ground beside the road: rises from the bed into the hills over a soft bank; a sunk road (INSET) is carved
+  // instead: a near-vertical chiselled wall whose line wanders a little, a bevelled lip along its top
+  const ce = INSET > 0 ? (fbm(x * 1.3, z * 1.3, 7) - 0.5) * 0.09 + (fbm(x * 7, z * 7, 13) - 0.5) * 0.02 : 0, ac = ad + ce;
+  const bank = INSET > 0 ? smooth(half - 0.02, half + CUT_WALL, ac) : smooth(half - 0.1, half + 0.35, ad);
+  const lip = INSET > 0 ? Math.exp(-((ac - half - CUT_WALL - 0.05) ** 2) / 0.003) * 0.022 : Math.exp(-((ad - half - 0.12) ** 2) / 0.02) * 0.05;
   const field = THREE.MathUtils.lerp(bed + INSET, hills(x, z), smooth(half + 0.3, half + 2.2, ad)) + rough;
   let h = THREE.MathUtils.lerp(road, field, bank) + lip * bank;
   // pads and the turret's deck: level aprons at the hills' height there

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from './util';
 import { zoneOf, zoneProps, type Zone } from './zones';
-import { ROAD_HALF, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, type Grid } from './env';
+import { CUT_WALL, INSET, ROAD_HALF, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, type Grid } from './env';
 import { buildBridge } from './bridge';
 import { buildHive } from './hive';
 
@@ -116,9 +116,25 @@ function buildGround(): THREE.Mesh {
     dirt = mix(dirt, RUT, rut * 0.75);
     dirt = mix(dirt, mix(hex(0x4a4038), hex(0x7a6c5c), (P.id - 0.8) * 5), stone * 0.7 * (1 - rut * 0.6));
     const shoulder = smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.05, ad) * (1 - smooth(ROAD_HALF + 0.05, ROAD_HALF + 0.4, ad));
-    const g = mix(dirt, GRAVEL, shoulder * smooth(0.45, 0.65, n2 + h2(px, py, 3) * 0.3));
-    const dirtH = 0.4 + n2 * 0.15 - rut * 0.2 + stone * 0.3;
-    const edge = smooth(ROAD_HALF - 0.05 + (n - 0.5) * 0.3, ROAD_HALF + 0.25 + (n - 0.5) * 0.3, ad);
+    let g = mix(dirt, GRAVEL, shoulder * smooth(0.45, 0.65, n2 + h2(px, py, 3) * 0.3));
+    let dirtH = 0.4 + n2 * 0.15 - rut * 0.2 + stone * 0.3;
+    let edge = smooth(ROAD_HALF - 0.05 + (n - 0.5) * 0.3, ROAD_HALF + 0.25 + (n - 0.5) * 0.3, ad);
+    if (INSET > 0) {
+      // a carved road (env.ts mapHeight): worn flagstones cut into the bed with grit in their joints, the wheel ruts
+      // worn through them, shade gathering under the walls; the walls are bare rock and their lip is chiselled pale
+      const ac = ad + (fbm(x * 1.3, z * 1.3, 7) - 0.5) * 0.09 + (fbm(x * 7, z * 7, 13) - 0.5) * 0.02;
+      const F = worley(x * 2.4 + (fbm(x * 3, z * 3, 14) - 0.5) * 0.4, z * 2.4 + (fbm(x * 3, z * 3, 16) - 0.5) * 0.4, 15);
+      const gap = smooth(0.07, 0.025, F.f2 - F.f1), worn = smooth(0.35, 0.75, fbm(x * 1.1, z * 1.1, 17));
+      let flag = mix(mix(DIRT_A, DIRT_B, F.id * 0.8 + n2 * 0.2), hex(0x6b6258), 0.3 - worn * 0.2);
+      flag = mix(flag, mix(flag, hex(0x8a7e70), 0.5), smooth(0.25, 0.05, F.f1) * 0.25); // each stone pale toward its middle
+      g = mix(mix(flag, mix(RUT, CRACK, 0.5), gap * 0.9), RUT, rut * 0.55);
+      g = mix(g, mix(hex(0x4a4038), hex(0x7a6c5c), (P.id - 0.8) * 5), stone * 0.5 * gap);
+      const ao = smooth(ROAD_HALF - 0.35, ROAD_HALF, ac); g = mix(g, CRACK, ao * 0.5);
+      dirtH = 0.55 + smooth(0.0, 0.3, F.f2 - F.f1) * 0.2 - gap * 0.4 - rut * 0.25 + n2 * 0.05;
+      edge = smooth(ROAD_HALF - 0.01, ROAD_HALF + CUT_WALL + 0.02, ac);
+      const lipK = Math.exp(-((ac - ROAD_HALF - CUT_WALL - 0.05) ** 2) / 0.002);
+      rock = mix(rock, mix(rock, hex(0x9a8e80), 0.6), lipK * 0.55); rockH += lipK * 0.15;
+    }
     if (MAP) {
       const h0 = H(x, z), r = 0.45, around = (H(x + r, z) + H(x - r, z) + H(x, z + r) + H(x, z - r)) / 4, cav = clamp((h0 - around) * 9, -1, 1);
       const sx = (H(x + 0.08, z) - H(x - 0.08, z)) / 0.16, sz = (H(x, z + 0.08) - H(x, z - 0.08)) / 0.16, steep = smooth(0.55, 1.2, Math.hypot(sx, sz));
@@ -191,7 +207,7 @@ export const HAZE = 0x0c0e14;
 /** how far past the play area the land carries on (world units): to the sides, behind (the canyon wall) and in front */
 const OUTER = 26, BACK = 44, FRONT = 34;
 /** the canyon wall behind the map: how far back it starts rising and how tall it stands (world units) */
-const WALL_AT = 1.5, WALL_H = 14;
+const WALL_AT = 1.5, WALL_H = 14, WALL_T = 2.3;
 /**
  * The land past the play area: the map's ground carried on at lower detail, a little darker. In front (world +z, the
  * camera's side) it runs on as low ground well past the bottom of the view; behind (-z) it rises into a layered canyon
@@ -207,9 +223,12 @@ function buildOuter(): THREE.Mesh {
     const x = pos.getX(i), z = pos.getZ(i), qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
     // inside: just under the battlefield's own ground; outside: its edge height easing into rolling hills
     // behind: a wall of stacked rock ledges, its foot wandering, rising from WALL_AT past the far edge
-    const back = ez0 - z, foot = WALL_AT + (fbm(x * 0.07, 3.1, 93) - 0.5) * 3, rise = smooth(foot, foot + 9, back + 1.2 * smooth(ex0 - 4, ex0 - 14, x));
-    let wall = (rise + smooth(foot + 12, foot + 34, back) * 0.9) * WALL_H * (0.8 + fbm(x * 0.05, z * 0.05, 94) * 0.5); // a cliff, then the plateau above climbing on
-    wall -= Math.sin(wall * 2.3) * 0.32 * rise; // ledges
+    const back = ez0 - z, foot = WALL_AT + (fbm(x * 0.07, 3.1, 93) - 0.5) * 3 - 1.2 * smooth(ex0 - 4, ex0 - 14, x);
+    // the cliff: a steep climb to WALL_H, then the plateau above climbing on; cut into ledges (tiers of WALL_T, each a
+    // near-vertical face and a shelf), the tiers wandering a little so the shelves are not level lines
+    const climb = (smooth(foot, foot + 6, back) + smooth(foot + 10, foot + 34, back) * 0.8) * WALL_H * (0.85 + fbm(x * 0.05, z * 0.05, 94) * 0.35);
+    const tj = climb + (fbm(x * 0.18, z * 0.18, 95) - 0.5) * 1.1, tier = Math.floor(tj / WALL_T), f = tj / WALL_T - tier;
+    const wall = climb <= 0.01 ? 0 : Math.max(0, tier * WALL_T + smooth(0.62, 0.97, f) * WALL_T - (tj - climb));
     const y = out <= 0 ? groundAt(x, z) - 0.06
       : groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 2.4 * smooth(1, 12, out) * (z > ez1 ? 0.45 : 1)
         + smooth(5, OUTER, out) * (z > ez1 ? 0.3 : 1.4) + wall;
@@ -227,10 +246,21 @@ function buildOuter(): THREE.Mesh {
   const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 1 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uC = { value: new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
-    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 }; sh.uniforms.uWall = { value: WALL_H };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform float uWall;')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : e.x * 0.55;\n  float k = smoothstep(1.0, uWall, vW.y); vec3 c = gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, length(e)));\n  c += pow(diffuseColor.rgb, vec3(0.4545)) * vec3(0.5, 0.42, 0.36) * smoothstep(0.3, 4.0, vW.y) * step(vW.z, uC.y - uH.y); // the wall faces the camera, away from the key light: lift it\n  c *= mix(1.0, 0.8 + 0.35 * sin(vW.y * 3.0 + sin(vW.x * 0.7) * 1.5), k);\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
+    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 }; sh.uniforms.uWall = { value: WALL_H }; sh.uniforms.uRockA = { value: new THREE.Color(ZONE.strataA) }; sh.uniforms.uRockB = { value: new THREE.Color(ZONE.strataB) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform float uWall; uniform vec3 uRockA; uniform vec3 uRockB;')
+      // the cliff's faces: layered rock strata in world space (the ground texture would only stretch down them), each
+      // layer its own shade, a dark seam between layers and vertical joints, pale where a shelf's lip catches the light
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{ float steep = 1.0 - smoothstep(0.45, 0.85, vWN.y), wallSide = step(vW.z, uC.y - uH.y) * smoothstep(0.4, 1.5, vW.y);
+  float b = vW.y * 1.6 + sin(vW.x * 0.23) * 0.3 + sin(vW.x * 1.3 + vW.z * 0.8) * 0.08, layer = floor(b), band = fract(b);
+  float lr = fract(sin(layer * 12.9898) * 43758.5); vec3 st = mix(uRockA, uRockB, lr) * (0.55 + 0.35 * fract(lr * 7.13));
+  st *= 0.45 + 0.55 * smoothstep(0.0, 0.1, band) * smoothstep(1.0, 0.9, band);
+  float jt = abs(sin(vW.x * (0.45 + 0.35 * lr) + sin(vW.x * 0.21 + layer) * 2.5 + layer * 1.9 + vW.y * 0.6)); st *= 1.0 - 0.6 * smoothstep(0.975, 0.998, jt) * step(0.45, fract(lr * 3.7));
+  st *= 0.9 + 0.2 * sin(vW.x * 6.0 + vW.y * 9.0) * sin(vW.y * 4.0 - vW.x * 2.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, st, steep * wallSide);
+  diffuseColor.rgb *= 1.0 + 0.15 * (1.0 - steep) * wallSide; }`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : e.x * 0.55;\n  vec3 c = gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, length(e)));\n  c += pow(diffuseColor.rgb, vec3(0.4545)) * vec3(0.26, 0.22, 0.19) * smoothstep(0.3, 4.0, vW.y) * step(vW.z, uC.y - uH.y); // the wall faces the camera, away from the key light: lift it\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
   };
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
   return m;
@@ -383,7 +413,9 @@ export function buildTerrain(opts: { pads?: boolean } = {}): Terrain {
   let n = 0;
   for (let i = 0; i < 9000 * area && n < N; i++) {
     const x = GX + (R() - 0.5) * GW, z = GZ + (R() - 0.5) * GD, ad = Math.abs(roadDist(x, z).d);
-    const want = ad < ROAD_HALF - 0.25 ? 0.12 : ad < ROAD_HALF + 0.25 ? 0.9 : 0.25;
+    // (a carved road gathers its rubble at the foot of its walls, none on the walls themselves)
+    const want = INSET > 0 ? (ad < ROAD_HALF - 0.22 ? 0.08 : ad < ROAD_HALF - 0.01 ? 0.9 : ad < ROAD_HALF + CUT_WALL + 0.03 ? 0 : 0.25)
+      : ad < ROAD_HALF - 0.25 ? 0.12 : ad < ROAD_HALF + 0.25 ? 0.9 : 0.25;
     if (R() > want || [...PADS, TOWER_AT].some((p) => Math.hypot(p.x - x, p.z - z) < 0.6)) continue;
     const r = 0.015 + R() ** 3 * 0.05;
     m4.compose(V(x, groundHeight(x, z) + r * 0.2, z), q.setFromEuler(e.set(R() * 3, R() * 6, R() * 3)), V(r, r, r));

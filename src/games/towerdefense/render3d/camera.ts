@@ -16,9 +16,9 @@ import type { TdSnapshot } from '../sim/types';
 
 const D2R = Math.PI / 180;
 /** vertical field of view across the canvas height */
-export let LENS = 30 * D2R;
+export let LENS = 40 * D2R;
 /** the view's elevation (up to 12° steeper on a tall play box), and the closest intro's */
-export let PITCH_VIEW = 44 * D2R, PITCH_NEAR = 36 * D2R;
+export let PITCH_VIEW = 38 * D2R, PITCH_NEAR = 30 * D2R;
 /** try another lens and view elevation (degrees; dev: `?lens=&pitch=` on the game page) */
 export function setLook(lensDeg?: number, pitchDeg?: number) {
   if (lensDeg) LENS = lensDeg * D2R;
@@ -160,7 +160,8 @@ export class Director {
     const pts: P3[] = [];
     for (const p of st.road) if (onField(p)) pts.push(st.at(p.x, p.y, 0), st.at(p.x, p.y, 0.6));
     for (const p of st.pads) pts.push(st.at(p.x, p.y, 0), st.at(p.x, p.y, 1));
-    pts.push(st.at(st.turret.x, st.turret.y, 0), st.at(st.turret.x, st.turret.y, 1.2));
+    // the turret's whole deck (drawn larger than its sim radius, world.ts TURRET_S)
+    for (const [dx, dy] of [[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]]) pts.push(st.at(st.turret.x + dx, st.turret.y + dy, 0), st.at(st.turret.x + dx, st.turret.y + dy, 1.2));
     const hive = st.road.find(onField) ?? { x: FIELD_W / 2, y: 0 }, H3 = st.at(hive.x, hive.y), T3 = st.at(st.turret.x, st.turret.y);
     const f = focal(st.H);
     let best: Pose | null = null, score = Infinity;

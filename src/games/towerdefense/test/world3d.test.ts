@@ -39,8 +39,8 @@ describe('3D battlefield camera', () => {
         expect(q.y).toBeLessThanOrEqual(H - bottom); // nothing important under the HUD
         x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
       }
-      // and it fills the box one way or the other
-      expect(Math.max((x1 - x0) / R.w, (y1 - y0) / R.h)).toBeGreaterThan(0.9);
+      // and it fills the box one way or the other (less the room kept for the turret's drawn deck)
+      expect(Math.max((x1 - x0) / R.w, (y1 - y0) / R.h)).toBeGreaterThan(0.82);
     });
     it(`lays the map turret-left, hive-right and far, at ${W}x${H} (the D-pad steps that way)`, () => {
       const st = stageFor(W, H, bottom), d = new Director(), cam = new THREE.PerspectiveCamera();

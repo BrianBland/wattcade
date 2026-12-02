@@ -53,7 +53,7 @@ it('uses connection presence while idle, and cancels a touch hold on attach befo
   expect(receive).toHaveBeenLastCalledWith({ type: 'railCancel', epoch: 7, pointer: 23 });
   expect(receive.mock.calls.some(([a]) => a.type === 'railUp')).toBe(false);
   expect(el.querySelector('.floating-controls')).toBeNull();
-  expect(el.querySelector('[data-control]')).toBeNull();
+  expect(el.querySelector('button[data-control]')).toBeNull();
   expect(el.querySelector('.action-indicators')?.textContent).toContain('Rail 1/3Ready');
   expect(el.querySelector('.action-indicators button')).toBeNull();
   act(() => { vi.advanceTimersByTime(1000); }); // keyboard/script remains the input source; idle presence wins

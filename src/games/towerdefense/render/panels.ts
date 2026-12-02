@@ -1,7 +1,7 @@
 // DOM foreground: the shell's font with the game's own riveted-plate theme (theme.ts). The map stays Canvas 2D.
 import { knownLevel } from '../sim/levelCache';
 import { BOSS_ESCALATION } from '../sim/boss';
-import { WEAPONS, WEAPON_NAME, type Element } from '../sim/defs';
+import { WEAPONS, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
 import type { RadarBlip, RadarView, TdSnapshot } from '../sim/types';
 import { powerState, roman, tierGain } from '../sim/tiers';
 import type { Box, TdLayout } from './layout';
@@ -94,6 +94,9 @@ const CSS = `
 .td-radar-head { display:flex; justify-content:space-between; gap:8px; }
 .td-hud .td-radar-head small { margin:0; font-size:10px; letter-spacing:.08em; }
 .td-radar-head b { font-size:11px; color:var(--td-text); text-transform:uppercase; letter-spacing:.06em; }
+/* Coach: the wrong-weapon nudge names the counter on the radar and rings the leading brood's blips (static: the radar re-renders 4x a second) */
+.td-radar-head b.td-coach { color:#111; background:var(--coach); padding:0 6px; border-radius:3px; box-shadow:0 0 10px var(--coach); white-space:nowrap; }
+.td-radar .td-blip.coach { box-shadow:0 0 0 2px #fff, 0 0 10px 3px var(--coach); }
 .td-radar-well { position:relative; overflow:hidden; background:var(--td-well); border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 5px #000; }
 .td-radar.h { gap:2px; }
 .td-radar.h .td-radar-well { height:28px; }
@@ -306,17 +309,20 @@ export function layoutRadar(r: RadarView, dir: 'h' | 'v', size: ScopeSize = SCOP
  * HP against the recent peak blip and laid out so blips don't overlap. A boss is a gold ringed blip; Stalkers cycle
  * colour. Every blip enters at the far edge.
  */
-export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize): string {
+export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize, coach: Weapon | null = null): string {
   const r = s.radar;
   if (!r) return '';
+  const lead = coachBrood(s), cue = coach && lead ? { el: lead, tint: color(lead) } : null;
   const horizon = r.horizonS, cols = Math.max(1, r.roads), cw = 1 / cols;
   const f3 = (n: number) => n.toFixed(3);
   const lanes = Array.from({ length: cols }, (_, i) => `<i class="td-rlane" style="--x:${f3((i + 0.5) * cw)};--w:${f3(cw * 0.8)}"></i>`).join('');
   const ticks = [30, 60].filter((x) => x < horizon).map((x) => `<i class="td-rtick" style="--p:${f3(x / horizon)}"></i>`).join('');
   const blips = layoutRadar(r, dir, size).sort((a, b) => b.p - a.p).map(({ blip: b, p, x, k }) => b.boss
     ? `<b class="td-blip boss ${b.color}" style="--p:${f3(p)};--x:${f3(x)}" title="Boss"></b>`
-    : `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}"></i>`).join('');
-  const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small><b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${r.lead} leads` : 'Clear'}</b></div>`;
+    : `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}${cue && b.color === cue.el ? ' coach' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}${cue && b.color === cue.el ? `;--coach:${cue.tint}` : ''}"></i>`).join('');
+  const call = cue && coach ? `<b class="td-coach" style="--coach:${cue.tint}">${esc(coachCopy(cue.el, coach))}</b>`
+    : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${r.lead} leads` : 'Clear'}</b>`;
+  const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small>${call}</div>`;
   const axis = `<div class="td-radar-axis"><small>+${horizon}s</small><small>in reach</small></div>`;
   const names = cols > 1 ? `<div class="td-radar-lanes">${Array.from({ length: cols }, (_, i) => `<small>Road ${i + 1}</small>`).join('')}</div>` : '';
   return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${r.lead} leads` : ''}">${head}`
@@ -400,6 +406,8 @@ export class TdHud {
   /** Level pictures for the menus and the loading card (the renderer's LevelArt). */
   art: TdArt | null = null;
   private markup = new WeakMap<HTMLElement, string>();
+  /** The counter weapon while the shell's Coach shows the wrong-weapon nudge (TdRenderer.coach), else null. */
+  coachWeapon: Weapon | null = null;
 
   constructor(private send?: (a: unknown) => void) {
     this.root.className = 'td-hud';
@@ -503,7 +511,7 @@ export class TdHud {
     // The radar sits here (portrait, phones); the landscape column shows it upright in the objective card instead.
     const forecast = incoming
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
-      : L.objective ? '' : radarHtml(s, 'h', this.scope.h);
+      : L.objective ? '' : radarHtml(s, 'h', this.scope.h, this.coachWeapon);
     const counters = { gatling: 'blue', flame: 'red', rail: 'purple' }[s.weapon];
     this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small></div>${run ? tierHtml(s) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
     const boss = s.boss, bn = s.banner;
@@ -524,7 +532,7 @@ export class TdHud {
     this.objective.hidden = !L.objective || !run || !!s.workshop;
     if (L.objective) {
       const o = rideObjective(s);
-      this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v)}`);
+      this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v, this.coachWeapon)}`);
     }
     this.menu.hidden = !s.garage;
     if (s.garage) {
@@ -568,6 +576,13 @@ export function loadingHtml(s: TdSnapshot, art: ArtLookup): string {
     + `<div class="td-loading-bar" role="progressbar" aria-label="Preparing the level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:4%"></i></div>`
     + `<div class="td-loading-status"><b>${loadingStage(0)}…</b><span>0%</span></div></div>`;
 }
+
+/** The brood the turret should answer (the sim's wrong-weapon nudge uses the same rule): a live boss's colour, else the radar's lead. */
+export function coachBrood(s: Pick<TdSnapshot, 'boss' | 'radar'>): Element | null {
+  return s.boss && s.boss.id ? s.boss.color : s.radar?.lead ?? null;
+}
+/** The radar header while the wrong-weapon nudge shows: "RED leads · FIREBALL ✓". */
+export function coachCopy(el: Element, w: Weapon): string { return `${el.toUpperCase()} leads · ${WEAPON_NAME[w].toUpperCase()} ✓`; }
 
 export function matchupCopy(s: Pick<TdSnapshot, 'matchup'>, element: Element): string {
   const strong = WEAPONS.reduce((a, b) => s.matchup[b][element] > s.matchup[a][element] ? b : a);

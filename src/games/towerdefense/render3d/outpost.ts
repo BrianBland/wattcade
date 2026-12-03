@@ -10,13 +10,13 @@
 //   Railgun: twin rails braced by field coils; as it charges the slot fills with light from breech to muzzle and the
 //     coils light in turn, with three charge caps on the breech; the rails flash on a shot.
 // Damage stages (cumulative): 1 scorches and dents the deck and shoots holes in it; 2 tears off a rim plate and breaks a cable boss that hangs sparking.
-import * as THREE from './td-3d-three';
-import { RoundedBoxGeometry } from './td-3d-three';
-import { M, chamferPoly, lathe, mesh } from './td-3d-tesla';
-import { V, fbm, paint, rng } from './td-3d-util';
-import { HAZARD } from './td-3d-levels';
-import { lobPitch } from './td-3d-lob';
-import { Operator } from './td-3d-operator';
+import * as THREE from './three';
+import { RoundedBoxGeometry } from './three';
+import { M, chamferPoly, lathe, mesh } from './tesla';
+import { V, fbm, paint, rng } from './util';
+import { HAZARD } from './levels';
+import { lobPitch } from './lob';
+import { Operator } from './operator';
 
 export type Head = 'gatling' | 'fireball' | 'rail';
 const R0 = 0.9; // deck radius
@@ -162,7 +162,7 @@ export class Outpost {
       mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 8), M.steel, op, s * 0.09, 0.08, 0.18);
       mesh(new THREE.CapsuleGeometry(0.009, 0.035, 4, 8), M.rubber, op, s * 0.09, 0.16, 0.18).rotation.z = Math.PI / 2;
     }
-    // the operator (td-3d-operator.ts): legs follow the crank, hands on the grips
+    // the operator (operator.ts): legs follow the crank, hands on the grips
     this.operator = new Operator(op);
     this.heads = { gatling: this.gatling(), fireball: this.fireball(), rail: this.railgun() };
     // Gatling tracers: blue rounds streaking to the target

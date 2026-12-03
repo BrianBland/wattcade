@@ -1,10 +1,10 @@
 // The hive's exit on a 3D map: a cave cut into a blighted hill where the road begins. A rough rock vault roofs the
-// cutting the road runs out of (the terrain raises the hill around it, td-3d-env.ts); its throat goes black a little
+// cutting the road runs out of (the terrain raises the hill around it, env.ts); its throat goes black a little
 // way in. The blight has grown over it: glossy dark sacs heaped about the mouth, tendrils draped over the lip with
 // glowing veins, and pustules that catch the bloom.
 import * as THREE from 'three';
-import { CAVE, CAVE_DEEP, CAVE_H, CAVE_TOP, caveHalf } from './td-3d-env';
-import { fbm, hex, mix, paint, rng, smooth, V, worley } from './td-3d-util';
+import { CAVE, CAVE_DEEP, CAVE_H, CAVE_TOP, caveHalf } from './env';
+import { fbm, hex, mix, paint, rng, smooth, V, worley } from './util';
 
 // rock as the ground's: dark plates with paler worn edges and grit
 const ROCK = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true, map: paint(256, 256, (x, y) => {

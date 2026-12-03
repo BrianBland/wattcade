@@ -1,18 +1,25 @@
 // The test page's road and ground, as the aliens walk them: shared by the page and the animation worker
-// (td-3d-anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
+// (anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
 //
 // Two worlds: the hero diorama (one road across an 18 × 12 slab, the default) and a campaign map (?map=Outpost I),
 // laid out as the game shows it in landscape: the turret on the left, the hive off the right edge.
 import * as THREE from 'three';
-import { V, clamp, smooth, fbm } from './td-3d-util';
-import { BAKED_LEVELS } from '../src/games/towerdefense/sim/baked';
-import { levelGeometry, type TdLevel } from '../src/games/towerdefense/sim/level';
-import { FIELD_H, FIELD_W } from '../src/games/towerdefense/sim/road';
+import { V, clamp, smooth, fbm } from './util';
+import { BAKED_LEVELS } from '../sim/baked';
+import { levelGeometry, type TdLevel } from '../sim/level';
+import { FIELD_H, FIELD_W } from '../sim/road';
 
 /** world units per game unit on a map: the game's road (half width 4) as wide as the diorama's */
 export const K = 0.2;
 /** game field point → world (x, z): game y runs right to left (turret left), game x top to bottom */
-export const toWorld = (p: { x: number; y: number }) => ({ x: (FIELD_H / 2 - p.y) * K, z: (p.x - FIELD_W / 2) * K });
+export const toWorld = (p: { x: number; y: number }) => ({ x: (FIELD_H / 2 - p.y) * K, z: (p.x - FIELD_W / 2) * K * MZ });
+/**
+ * -1 while the game's level is mirrored across the map's long axis (game x flips), so its hive lies on the far side of
+ * the 3D view (top right): set by useLevel; game directions turn into world ones through it too (world z × MZ).
+ */
+export let MZ = 1;
+/** whether a level's hive (where its road enters the field) lies on the near half, so the 3D view mirrors it */
+export const mirrors = (level: TdLevel) => { const p = levelGeometry(level).road.find((q) => q.y >= 0 && q.x >= 0 && q.x <= FIELD_W) ?? level.hiveMouth; return p.x > FIELD_W / 2; };
 export interface MapSpec {
   level: TdLevel; key: string;
   /** every route's walk (spawn edge to turret), world (x, z) */
@@ -24,8 +31,11 @@ export interface MapSpec {
 /** a campaign map by name ('Outpost I') or key */
 export function mapSpec(name: string): MapSpec | null {
   const key = Object.keys(BAKED_LEVELS).find((k) => k === name || BAKED_LEVELS[k].name.toLowerCase() === name.toLowerCase());
-  if (!key) return null;
-  const level = BAKED_LEVELS[key], geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
+  return key ? specOf(BAKED_LEVELS[key], key) : null;
+}
+/** any level (a campaign map, a generated Quick Ride or Endless map) as the 3D world lays it out */
+export function specOf(level: TdLevel, key = level.name): MapSpec {
+  const geo = levelGeometry(level), w = (p: { x: number; y: number }, y = 0) => { const q = toWorld(p); return V(q.x, y, q.z); };
   const roads = geo.lanes.map((l) => { const pts: THREE.Vector2[] = []; for (let d = 0; d < l.length; d += 0.75) { const q = toWorld(l.at(d)); pts.push(new THREE.Vector2(q.x, q.z)); } const e = toWorld(l.at(l.length)); pts.push(new THREE.Vector2(e.x, e.z)); return pts; });
   const M = 0.7;
   return {
@@ -92,8 +102,17 @@ export let EXTENT = { x0: -9, x1: 9, z0: -6, z1: 6 };
 
 /** switch to a campaign map (the page and the animation worker both call it before building anything) */
 export function setMap(name: string | null): MapSpec | null {
-  MAP = name ? mapSpec(name) : null;
+  MZ = 1; MAP = name ? mapSpec(name) : null;
   if (!MAP) return null;
+  return layMap();
+}
+/** switch to a level the game is playing (the 3D game renderer, world.ts) */
+export function useLevel(level: TdLevel): MapSpec {
+  MZ = mirrors(level) ? -1 : 1; MAP = specOf(level);
+  return layMap();
+}
+function layMap(): MapSpec {
+  if (!MAP) throw new Error('no map');
   ROADS = MAP.roads; ROAD = ROADS[0]; ROAD_S = arcs(ROAD); ROAD_HALF = MAP.level.roadHalfWidth * K * 0.98;
   PADS = MAP.level.pads.map((p) => { const q = toWorld(p); return V(q.x, 0, q.z); });
   TOWER_AT = PADS[0].clone();
@@ -162,6 +181,8 @@ export function setHills(v: number) { HILL = v; }
 /** the road bed: the hills smoothed (wide samples) so it rolls gently, sunk by INSET */
 export let INSET = 0;
 export function setInset(v: number) { INSET = v; }
+/** a sunk road's wall: how far out from the road's edge it climbs to the ground (world units) */
+export const CUT_WALL = 0.07;
 function roadBed(x: number, z: number) {
   let h = 0; for (const [a, b] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [0.85, 0.85], [-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85]]) h += hills(x + a, z + b);
   return h / 9 - INSET;
@@ -169,15 +190,18 @@ function roadBed(x: number, z: number) {
 function mapHeight(x: number, z: number): number {
   const M = MAP!, { d } = roadDist(x, z), ad = Math.abs(d), rough = (fbm(x * 3.1, z * 3.1, 9) - 0.5) * 0.05;
   const bed = roadBed(x, z), half = ROAD_HALF;
-  const road = bed + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((ad - 0.33) ** 2) / 0.004) * 0.015;
-  // the ground beside the road: rises from the bed into the hills over a soft bank (a lip where the road is sunk)
-  const bank = smooth(half - 0.1, half + 0.35 + INSET * 2, ad), lip = INSET > 0 ? Math.exp(-((ad - half - 0.25 - INSET) ** 2) / 0.03) * INSET * 0.5 : Math.exp(-((ad - half - 0.12) ** 2) / 0.02) * 0.05;
+  const road = bed + (fbm(x * 2, z * 2, 5) - 0.5) * 0.02 - Math.exp(-((ad - 0.33) ** 2) / 0.004) * (INSET > 0 ? 0.03 : 0.015);
+  // the ground beside the road: rises from the bed into the hills over a soft bank; a sunk road (INSET) is carved
+  // instead: a near-vertical chiselled wall whose line wanders a little, a bevelled lip along its top
+  const ce = INSET > 0 ? (fbm(x * 1.3, z * 1.3, 7) - 0.5) * 0.09 + (fbm(x * 7, z * 7, 13) - 0.5) * 0.02 : 0, ac = ad + ce;
+  const bank = INSET > 0 ? smooth(half - 0.02, half + CUT_WALL, ac) : smooth(half - 0.1, half + 0.35, ad);
+  const lip = INSET > 0 ? Math.exp(-((ac - half - CUT_WALL - 0.05) ** 2) / 0.003) * 0.022 : Math.exp(-((ad - half - 0.12) ** 2) / 0.02) * 0.05;
   const field = THREE.MathUtils.lerp(bed + INSET, hills(x, z), smooth(half + 0.3, half + 2.2, ad)) + rough;
   let h = THREE.MathUtils.lerp(road, field, bank) + lip * bank;
   // pads and the turret's deck: level aprons at the hills' height there
   for (const p of PADS) { const r = Math.hypot(x - p.x, z - p.z); if (r < M.padR * 1.6) h = THREE.MathUtils.lerp(padHeight(p.x, p.z), h, smooth(M.padR * 1.05, M.padR * 1.5, r)); }
   const rb = Math.hypot(x - M.base.x, z - M.base.z); if (rb < M.baseR * 1.5) h = THREE.MathUtils.lerp(roadBed(M.base.x, M.base.z) + 0.02, h, smooth(M.baseR * 0.9, M.baseR * 1.4, rb));
-  // the hive's hill: rises behind the cave mouth and around it; the cave's own vault (td-3d-hive.ts) roofs the
+  // the hive's hill: rises behind the cave mouth and around it; the cave's own vault (hive.ts) roofs the
   // cutting the road runs out of
   if (CAVE) {
     const { back, side } = caveFrame(x, z), as = Math.abs(side), bedC = roadBed(CAVE.x, CAVE.z);

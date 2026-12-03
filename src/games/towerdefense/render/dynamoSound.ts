@@ -6,6 +6,7 @@ import type { Weapon } from '../sim/defs';
 export interface DynamoIn {
   active: boolean; cadence: number; ftpFraction: number; crankRevs: number; overdrive: boolean;
   weapon: Weapon; /** Gatling shots in the last ~0.2 s (0 = idle) */ gatlingFiring: number;
+  /** (the Fireball has no continuous roar: its launch and impact cues carry it, owner 2026-12-01) */
   flaming: boolean; flamePower: number;
   railCharging: boolean; railProgress: number; railFull: boolean;
 }
@@ -22,8 +23,6 @@ export const strokePulse = (crankRevs: number) => Math.exp(-frac(crankRevs * 2) 
 export const growl = (ftpFraction: number) => clamp((ftpFraction - 0.55) / 0.75, 0, 1);
 /** Gatling spin-up whine follows cadence: ~1.1 kHz at 90 rpm. */
 export const gatlingHz = (cadence: number) => 300 + clamp(cadence, 0, 140) * 9;
-/** Flame roar: brighter and louder with watts (flamePower is power relative to the weapon's nominal). */
-export const flameRoar = (power: number) => { const p = clamp(power, 0, 1.5); return { gain: 0.05 + 0.08 * Math.min(1, p), freq: 380 + 950 * (p / 1.5) }; };
 /** Rail capacitor whine rises as the next charge fills. */
 export const railHz = (progress: number) => 280 + 1500 * clamp(progress, 0, 1);
 
@@ -38,9 +37,6 @@ export function dynamoMix(i: DynamoIn): Record<string, VoiceSpec> {
   };
   const gat = i.weapon === 'gatling' && i.active, firing = clamp(i.gatlingFiring / 3, 0, 1);
   out.gatling = { wave: 'triangle', freq: gatlingHz(i.cadence), gain: gat ? (0.006 + 0.012 * firing) * clamp(spin, 0.2, 1.2) : 0, filter: { type: 'bandpass', freq: gatlingHz(i.cadence) * 1.5, q: 2 }, glide: 0.06 };
-  const roar = flameRoar(i.flamePower), fl = i.flaming && i.active;
-  out.flame = { wave: 'noise', freq: 0, gain: fl ? roar.gain : 0, filter: { type: 'bandpass', freq: roar.freq, q: 0.6 }, glide: 0.08 };
-  out.flameLow = { wave: 'noise', freq: 0, gain: fl ? roar.gain * 0.6 : 0, filter: { type: 'lowpass', freq: 260, q: 0.7 }, glide: 0.1 };
   const rail = i.active && i.railCharging && !i.railFull;
   out.rail = { wave: 'sine', freq: railHz(i.railProgress), gain: rail ? 0.008 + 0.01 * (i.weapon === 'rail' ? 1 : 0.4) : 0, filter: { type: 'highpass', freq: 200 }, glide: 0.1 };
   return out;

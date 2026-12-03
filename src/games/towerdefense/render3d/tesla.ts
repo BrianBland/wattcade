@@ -4,10 +4,10 @@
 //   a blue plasma globe with arcs crawling over it and a corona ring. L2 adds two capacitors with their own discharges,
 //   L3 a spark pair at the back, L4 armour skirts, L5 "Storm Spire": gilded trim, the globe floating on arcs from three pylons.
 // Lightning is a branching, tapered bolt with a white-hot core, a blue sheath, an afterimage and end flares.
-import * as THREE from './td-3d-three';
-import { RoundedBoxGeometry } from './td-3d-three';
-import { V, fbm, h2, hex, paint } from './td-3d-util';
-import { GOLD, Levels, armour, masterwork } from './td-3d-levels';
+import * as THREE from './three';
+import { RoundedBoxGeometry } from './three';
+import { V, fbm, h2, hex, paint } from './util';
+import { GOLD, Levels, armour, masterwork } from './levels';
 
 // ---------- materials ----------
 export function metal(base: number, seed: number, rough: number, metalness: number, scratch = 0.4) {

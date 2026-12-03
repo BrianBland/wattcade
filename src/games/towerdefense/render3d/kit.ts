@@ -1,9 +1,9 @@
 // Shared building blocks for the code-built aliens on the 3D test page: parametric shell and limb geometry,
 // rigid placement and two-bone IK, brood-coloured chitin materials, ichor droplets, and the common enemy API.
-import * as THREE from './td-3d-three';
-import { seg, detail } from './td-3d-three';
+import * as THREE from './three';
+import { seg, detail } from './three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './td-3d-util';
+import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './util';
 
 /** what hit it. kinetic rounds shove and twist; lightning locks every muscle; fire ignites; blast (mortar) concusses */
 /** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,
@@ -20,6 +20,17 @@ export interface AlienEnv {
   path(s: number): { x: number; z: number; tx: number; tz: number };
   /** road length; walking wraps around inside it */
   length: number;
+  /** world units per rig unit: the game draws a species larger by putting it in a scaled group (crowd.ts); the rig
+   * works in that group's units, so a part's world matrix goes through rigM() before its points are used */
+  unit?: number;
+}
+const _rigPool = Array.from({ length: 8 }, () => new THREE.Matrix4()); let _rigI = 0;
+/** a part's matrix in the rig's own units (its world matrix without the crowd group's scale); a pooled temporary */
+export function rigM(env: AlienEnv, m: THREE.Matrix4): THREE.Matrix4 {
+  const u = env.unit ?? 1; if (u === 1) return m;
+  const r = _rigPool[_rigI = (_rigI + 1) & 7].copy(m), e = r.elements, k = 1 / u;
+  for (let i = 0; i < 16; i++) if (i % 4 !== 3) e[i] *= k; // scale rows x, y, z (the group is a pure scale at the origin)
+  return r;
 }
 /** the API the test page drives every alien through */
 export interface Alien {
@@ -27,6 +38,8 @@ export interface Alien {
   readonly centre: THREE.Vector3; readonly gibCentre: THREE.Vector3;
   readonly isGibbed: boolean; readonly flying: boolean;
   readonly partCount: number;
+  /** the game drives where along its path it is (world units); null: it walks its own clock */
+  drive: number | null;
   hit(from: THREE.Vector3, power: number, kind: Weapon): void;
   /** `level` is the weapon tier (1-3): a higher-tier tesla kill leaves more and harder death spasms */
   gib(from: THREE.Vector3, kind: Weapon, level?: number): void;

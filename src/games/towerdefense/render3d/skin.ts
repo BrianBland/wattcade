@@ -6,7 +6,7 @@
 // they just move to a hidden layer. A hidden original gets a zero matrix, so its vertices vanish with it.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SHADOW_ONLY, depthOnly, depthPlain } from './td-3d-shadow';
+import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
 
 const HIDDEN_LAYER = 31;
 

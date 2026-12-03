@@ -6,10 +6,10 @@
 // Every piece is its own mesh in world space, posed each frame, so it can recoil on its own and fly off as a gib.
 // Walking is a function of the distance travelled along the road (`s`): an alternating tripod gait with feet
 // planted on the ground, two-stage IK per leg, and body segments that follow the road and move independently.
-import * as THREE from './td-3d-three';
-import { V, fbm, hex, mix, paint, rng, smooth } from './td-3d-util';
-import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle } from './td-3d-kit';
-export type { Weapon } from './td-3d-kit';
+import * as THREE from './three';
+import { V, fbm, hex, mix, paint, rng, smooth } from './util';
+import { type Alien, bladeGeo, ik, limbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, type AlienEnv, type Weapon, Spasms, gibStyle, rigM } from './kit';
+export type { Weapon } from './kit';
 
 export type WarriorEnv = AlienEnv;
 
@@ -96,6 +96,8 @@ export class Warrior implements Alien {
   readonly gibCentre = new THREE.Vector3();
   private s = 0;
 
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   readonly s0: number;
   constructor(private env: WarriorEnv, sAt: number) {
     // start mid-stance for both tripods so a standing alien has every foot down
@@ -345,7 +347,7 @@ export class Warrior implements Alien {
     const dz = Math.min(1, this.daze), act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.7);
     const curl = dead && this.deathKind === 'fire' ? k : 0;
     const lo = OFFS[OFFS.length - 1] + 0.8, span = this.env.length - 0.8 - lo;
-    this.s = dead ? this.deathS : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
+    this.s = dead ? this.deathS : this.drive !== null ? this.drive : walk ? lo + ((((this.s0 + (t - this.stall) * SPEED - lo) % span) + span) % span) : this.s0;
     const s = this.s, gaitPh = (s / STRIDE) * Math.PI * 2;
     const jit = (i: number, f: number) => Math.sin(t * f + i * 1.7) * Math.sin(t * f * 0.37 + i);
     // ---- body segments: each follows the road at its own offset and moves on its own
@@ -396,7 +398,7 @@ export class Warrior implements Alien {
     const F = new THREE.Vector3(), knee = new THREE.Vector3();
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = SEGS[L.seg];
-      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
+      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(rigM(this.env, seg.matrixWorld));
       this.foot(L, s, F);
       const up = V(0, 1, 0), body = this.centre, out = F.clone().sub(body).setY(0).normalize();
       // tetany splays the points outward; death lets the feet skate out flat, then the odd twitch
@@ -416,7 +418,7 @@ export class Warrior implements Alien {
       if (!det.has(L.scythe)) orient(L.scythe, knee, F.clone().sub(knee), out.clone().multiplyScalar(0.8).addScaledVector(back, 0.6));
     }
     // ---- head appendages: mandibles open and snap, palps tap; locked wide open under lightning, slack in death
-    const head = this.segs[0], hm = head.matrixWorld, toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
+    const head = this.segs[0], hm = rigM(this.env, head.matrixWorld).clone(), toW = (x: number, y: number, z: number) => V(x, y, z).applyMatrix4(hm);
     const hq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(hm));
     const H = (x: number, y: number, z: number) => V(x, y, z).applyQuaternion(hq);
     const snap = idle ? Math.max(0, Math.sin(t * 2.6)) ** 8 * act : 0;

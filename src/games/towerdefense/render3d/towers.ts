@@ -1,4 +1,4 @@
-// The Flamethrower, Prism Lens and Mortar towers (levels 1-5, td-3d-levels.ts) for the 3D test page, built in code to
+// The Flamethrower, Prism Lens and Mortar towers (levels 1-5, levels.ts) for the 3D test page, built in code to
 // sit beside the Tesla: the same riveted tread-plate plinth, each in its own colour and with its own weapon on top.
 // L2-L4 follow the 2D upgrade art (bottles or side pieces, then cells or capsules, then armour skirts); L5 is the
 // unlock-only capstone, with gilded trim and a new silhouette and firing moment:
@@ -9,12 +9,12 @@
 //     "Lotus": three whorls of crystal petals round a bud, beaming into a floating focus that fires the beam.
 //   Mortar (hazard yellow): a banded barrel on trunnions with a loader arm that drops a shell from the rack into the
 //     muzzle after each shot. L5 "Revolver": five barrels that turn after each shot, fed by a fixed loader.
-import * as THREE from './td-3d-three';
+import * as THREE from './three';
 import { ParametricGeometry } from 'three/examples/jsm/geometries/ParametricGeometry.js';
-import { RoundedBoxGeometry } from './td-3d-three';
-import { Helix, M, chamferPoly, lathe, mesh, metal, ring } from './td-3d-tesla';
-import { V, fbm, paint, smooth } from './td-3d-util';
-import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './td-3d-levels';
+import { RoundedBoxGeometry } from './three';
+import { Helix, M, chamferPoly, lathe, mesh, metal, ring } from './tesla';
+import { V, fbm, paint, smooth } from './util';
+import { GOLD, HAZARD, Levels, armour, bottles, masterwork } from './levels';
 
 const hdr = (r: number, g: number, b: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) });
 const add = (r: number, g: number, b: number, o = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -121,7 +121,7 @@ export class Flamethrower implements Tower {
   private head = new THREE.Group(); private slots: THREE.MeshBasicMaterial; private mouth: THREE.MeshBasicMaterial; private lipGlow!: THREE.MeshBasicMaterial;
   private pilot: THREE.Group; private pilotCore: THREE.Mesh; private pilotTip: THREE.Mesh; private pilotLight = new THREE.PointLight(0x4a8aff, 0.15, 0.2, 2);
   private needles: THREE.Object3D[] = []; private heat = 0; private muzzleLocal = V(0, 0, 0);
-  private fan = new FlameFan(0.42); private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
+  private fan = new FlameFan(Math.tan(0.55)) /* the sim's cone half-angle (TOWERS.flamer.cone) */; private fanLen = 0; private fanW = 1; private groundGlow = new THREE.PointLight(0xff6a1a, 0, 2.2, 1.6);
   private lv = new Levels(); private bill = new THREE.Group(); private slots5!: THREE.MeshBasicMaterial; private jawU = new THREE.Group(); private jawL = new THREE.Group(); private palate!: THREE.MeshBasicMaterial; private eyes!: THREE.MeshBasicMaterial; private open = 0; private static JAW = 0.27; private static HEAD_UP = 0.07; private static HEAD_S = 1.35; private inlay!: THREE.MeshBasicMaterial; private static BY = 0.07; private static Z0 = 0.12;
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -287,7 +287,7 @@ export class Flamethrower implements Tower {
     this.muzzleLocal.set(0, my, z1 + 0.01);
     this.pilot.position.set(D ? 0 : 0.022 * sx, my - (D ? 0.008 : 0.024), z1 - 0.006);
     this.fan.group.position.copy(this.muzzleLocal).add(V(0, 0, -0.012));
-    this.fanW = [0.7, 0.82, 1, 1.12, 1.18][l - 1]; this.fan.hot = l >= 5 ? 1 : 0;
+    this.fanW = [0.94, 0.97, 1, 1.03, 1.06][l - 1]; // the cone is the same at every level; only its reach grows this.fan.hot = l >= 5 ? 1 : 0;
   }
   /** how wide the jet fans, relative to L3 */
   get spread() { return this.fanW; }
@@ -603,6 +603,8 @@ export class PrismLens implements Tower {
   get beamAt() { this.root.updateMatrixWorld(true); return this.lv.level >= 5 ? this.focus.getWorldPosition(V(0, 0, 0)) : this.crystal.localToWorld(V(0, 0.03, 0)); }
   /** charge, then fire at the target; `hit` lands when the beam does */
   fire(target: () => THREE.Vector3, hit: () => void) { this.shot = { t: 0, target, hit, fired: false }; }
+  /** the beam now, its charge already spent (the game fires on the sim's schedule) */
+  fireNow(target: () => THREE.Vector3) { this.shot = { t: PRISM_CHARGE, target, hit: () => {}, fired: true }; }
   get busy() { return !!this.shot; }
   update(t: number, dt: number, camera: THREE.Camera) {
     // the glow: a heart that pulses at rest; charging, it swells out through the crystal; firing, it engulfs it and

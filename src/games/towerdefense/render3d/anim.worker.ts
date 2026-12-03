@@ -1,10 +1,10 @@
-// Poses the wave's crowd off the page's thread (see td-3d-anim.ts). The page sends its ground grid once, then a tick
+// Poses the wave's crowd off the page's thread (see anim.ts). The page sends its ground grid once, then a tick
 // per frame; each tick poses the aliens, updates their world matrices and sends one packet back. Packets are
 // recycled: the page returns each one's buffer with a later tick.
 import * as THREE from 'three';
-import { ROAD_S, roadAt, gridGround, groundHeight, setMap, setInset, setHills, type Grid } from './td-3d-env';
-import type { AnimLayout } from './td-3d-anim';
-import type { Wave } from './td-3d-wave';
+import { ROAD_S, roadAt, gridGround, groundHeight, setMap, setInset, setHills, type Grid } from './env';
+import type { AnimLayout } from './anim';
+import type { Wave } from './wave';
 
 let wave: Wave | null = null, layout: AnimLayout | null = null;
 const spare: ArrayBuffer[] = [], spareBones: ArrayBuffer[] = [];
@@ -16,7 +16,7 @@ self.onmessage = async (e: MessageEvent) => {
     // the models paint a few canvas textures while they're built: the worker has no DOM, only OffscreenCanvas
     const g = globalThis as unknown as { document?: unknown };
     g.document ??= { createElement: () => new OffscreenCanvas(1, 1) };
-    const [{ Wave }, { AnimLayout }] = await Promise.all([import('./td-3d-wave'), import('./td-3d-anim')]);
+    const [{ Wave }, { AnimLayout }] = await Promise.all([import('./wave'), import('./anim')]);
     if (m.inset) setInset(Number(m.inset)); if (m.hills) setHills(Number(m.hills));
     setMap(m.map); // the same road as the page's
     const scene = new THREE.Scene(), grid = m.grid;

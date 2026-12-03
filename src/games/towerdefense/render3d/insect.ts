@@ -1,13 +1,13 @@
 // A configurable walking alien for the 3D test page: the Warrior's body plan and behaviour (segments that each follow
 // the road, IK legs with planted feet, springs that take hits, lightning tetany, burning, concussion, weapon-specific
 // gibs) driven by a species spec, so the Ram, Bulwark, Stalker, Hive Tyrant and the standalone Skitter share one
-// tested rig and differ in anatomy, gait and decoration (td-3d-species.ts).
+// tested rig and differ in anatomy, gait and decoration (species.ts).
 //   Gaits: tripod (alternating), wave (ripples rear to front, most feet down) and thud (the Ram: each step the body
 //   surges while one set of legs swings, then plants with a jolt).
 //   Arms: an optional raptorial pair (socket, upper arm, scythe) held folded and striking forward every few seconds.
-import * as THREE from './td-3d-three';
-import { V, rng, smooth } from './td-3d-util';
-import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo } from './td-3d-kit';
+import * as THREE from './three';
+import { V, rng, smooth } from './util';
+import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, rigM } from './kit';
 
 export interface Mats {
   shell: THREE.MeshStandardMaterial; leg: THREE.MeshStandardMaterial; plate: THREE.MeshStandardMaterial; membrane: THREE.MeshStandardMaterial;
@@ -70,6 +70,8 @@ export class Insect implements Alien {
   private tense = 0; private stall = 0; private spasms = new Spasms(); private jolt = 0; private spasmR = rng(1);
   private daze = 0; private burn = 0; private char = 0;
   private ichor: Ichor;
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   private s = 0; readonly s0: number; private extra: ReturnType<NonNullable<Spec['fx']>> | null = null; private lastT = 0;
   /** each pair's foothold out from the body's centre line */ private lat: number[];
   constructor(private env: AlienEnv, sAt: number, private sp: Spec) {
@@ -294,6 +296,7 @@ export class Insect implements Alien {
     const lo = this.OFFS[this.OFFS.length - 1] + 0.8 * sp.size / 0.16, span = this.env.length - 0.8 - lo, wrap = (x: number) => lo + (((x - lo) % span) + span) % span;
     let impact = 0, lunge = 0;
     if (dead) this.s = this.deathS;
+    else if (this.drive !== null) this.s = this.drive;
     else if (!walk) this.s = this.s0;
     else if (G.kind === 'thud') {
       const steps = ((t - this.stall) * G.speed) / (G.stride / 2), n = Math.floor(steps), u = steps - n;
@@ -351,7 +354,7 @@ export class Insect implements Alien {
     const F = V(0, 0, 0), knee = V(0, 0, 0), up = V(0, 1, 0), Lg = sp.leg, [pu, po] = Lg.pole ?? [1, 0.55];
     for (const L of this.legs) {
       const seg = this.segs[L.seg], d = S[L.seg];
-      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(seg.matrixWorld);
+      const hip = V(L.side * d.W * 0.8, -d.Hb * 0.45, 0).applyMatrix4(rigM(this.env, seg.matrixWorld));
       this.foot(L, s, F);
       const out = F.clone().sub(this.centre).setY(0).normalize();
       F.addScaledVector(out, (te * 0.035 + dz * 0.06 + k * (1 - curl) * (0.12 + 0.05 * Math.sin(L.i * 2.3 + this.kills))) * sp.size / 0.16);
@@ -371,7 +374,7 @@ export class Insect implements Alien {
     {
       for (const a of this.arms) {
         // directions in the body's heading frame (x right, y up, z back), so a raised prothorax doesn't tip the arms back
-        const A = a.A, m = this.segs[A.seg].matrixWorld, fr = this.frame(s - this.OFFS[A.seg]);
+        const A = a.A, m = rigM(this.env, this.segs[A.seg].matrixWorld).clone(), fr = this.frame(s - this.OFFS[A.seg]);
         const H = (x: number, y: number, z: number) => fr.right.clone().multiplyScalar(x).add(V(0, y, 0)).addScaledVector(fr.f, -z);
         if (det.has(a.upper) && det.has(a.socket)) continue;
         const sh = V(a.side * A.at[0], A.at[1], A.at[2]).applyMatrix4(m);

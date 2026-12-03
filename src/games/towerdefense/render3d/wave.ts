@@ -1,22 +1,22 @@
 // Full-wave stress scene for the 3D test page (?wave=1): the peak of a real run (a 20-minute headless ride peaks at
 // 66 aliens alive with 13 towers built), so frame rate can be judged against the game's worst case, not one model.
 import * as THREE from 'three';
-import { BRIDGES, groundOn } from './td-3d-env';
-import { mergeStatic, mergeStaticAll } from './td-3d-merge';
-import { SpriteBatcher } from './td-3d-sprites';
-import { Batcher } from './td-3d-batch';
-import { AlienSkin } from './td-3d-skin';
-import { withDetail } from './td-3d-three';
-import { TeslaTower } from './td-3d-tesla';
-import { Flamethrower, Mortar, PrismLens } from './td-3d-towers';
-import { Warrior } from './td-3d-warrior';
-import { Glider } from './td-3d-glider';
-import { Broodmother } from './td-3d-brood';
-import { makeSpecies, type SpeciesId } from './td-3d-species';
-import { Insect } from './td-3d-insect';
-import { Outpost } from './td-3d-outpost';
-import type { Alien, AlienEnv } from './td-3d-kit';
-import { V, rng } from './td-3d-util';
+import { BRIDGES, groundOn } from './env';
+import { mergeStatic, mergeStaticAll } from './merge';
+import { SpriteBatcher } from './sprites';
+import { Batcher } from './batch';
+import { AlienSkin } from './skin';
+import { withDetail } from './three';
+import { TeslaTower } from './tesla';
+import { Flamethrower, Mortar, PrismLens } from './towers';
+import { Warrior } from './warrior';
+import { Glider } from './glider';
+import { Broodmother } from './brood';
+import { makeSpecies, type SpeciesId } from './species';
+import { Insect } from './insect';
+import { Outpost } from './outpost';
+import type { Alien, AlienEnv } from './kit';
+import { V, rng } from './util';
 
 export const WAVE_TOWERS = 13, WAVE_ALIENS = 66;
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
@@ -39,9 +39,9 @@ export class Wave {
    *  make every lit pixel on screen loop over all 70 (that was most of a phone's frame) */
   private lights: THREE.Object3D[] = [];
   private pools: Array<{ light: THREE.PointLight; body: THREE.Object3D }> = []; private poolMesh!: THREE.InstancedMesh;
-  /** each crowd alien drawn as one skinned mesh per material (see td-3d-skin.ts); ?skin=0 batches them instead */
+  /** each crowd alien drawn as one skinned mesh per material (see skin.ts); ?skin=0 batches them instead */
   private skins: AlienSkin[] = []; private half: number[] = []; frame = 0; readonly tops: THREE.Object3D[][] = []; private skinned = true;
-  /** posed elsewhere (the animation worker, td-3d-anim.ts): update() leaves the aliens alone and their world matrices
+  /** posed elsewhere (the animation worker, anim.ts): update() leaves the aliens alone and their world matrices
    *  arrive ready-made */
   posedElsewhere = false;
   readonly merged = { before: 0, after: 0, reasons: {} as Record<string, number> };
@@ -117,7 +117,7 @@ export class Wave {
       a.setVisible(true); this.aliens.push(a);
       if (a instanceof Glider) { a.crowd = true; a.crowdPhase = i & 1; }
       // walkers pose at 30 Hz, half of them each frame; their skins ease between the last two poses on the GPU so
-      // they still move at 60 Hz (td-3d-skin.ts). Gliders pose every frame: their wings aren't skinned
+      // they still move at 60 Hz (skin.ts). Gliders pose every frame: their wings aren't skinned
       this.half.push(this.skinned && !(a instanceof Glider) ? 1 + (i & 1) : a instanceof Insect && a.speed <= 0.3 ? 1 + (i & 1) : 0);
       // bake each part's rigid pieces (plates, scales, spikes, eyes) into one mesh per material: Safari's WebGL runs a
       // batch's multi-draw as one GPU draw per instance, so instances (not triangles) are what a crowd costs a phone.
@@ -209,9 +209,9 @@ const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Colo
 const POOL_K = 0.6;
 const base = THREE.Object3D.prototype.updateMatrixWorld;
 /** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's
- *  still subtrees (td-3d-merge.ts freezeStill) unless an ancestor moved this frame, and still alien parts baked into
- *  the skin bone of the part they ride on (td-3d-skin.ts) */
-function skipHidden(this: THREE.Object3D, force?: boolean) {
+ *  still subtrees (merge.ts freezeStill) unless an ancestor moved this frame, and still alien parts baked into
+ *  the skin bone of the part they ride on (skin.ts) */
+export function skipHidden(this: THREE.Object3D, force?: boolean) {
   if (!this.visible || this.userData.still || this.userData.baked) return;
   if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
   base.call(this, force);
@@ -219,7 +219,7 @@ function skipHidden(this: THREE.Object3D, force?: boolean) {
 
 /** the largest subtrees under `o` that three would draw nothing from: meshes, sprites and lines only on the hidden
  *  layer (taken over by the batches and skins), lights switched off. Returns whether `o` itself is such a subtree */
-function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
+export function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
   const r = o as THREE.Mesh & THREE.Light & THREE.Sprite;
   let inert = !(r.isLight && o.visible) && !((r.isMesh || r.isSprite || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && (o.layers.mask & 1));
   if ((o as THREE.Camera).isCamera) inert = false;

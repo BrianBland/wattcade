@@ -15,10 +15,10 @@
 // heading and bank all change smoothly. Kinetic hits knock it off line; lightning locks it rigid so it drops. Death:
 // it falls out of the sky and lies broken with its wings draped. The membranes start whole: hits tear holes in them
 // (ragged for rounds, burning for the laser, railgun and fire), and torn wings can come off.
-import * as THREE from './td-3d-three';
-import { seg } from './td-3d-three';
-import { V, fbm, hex, mix, paint, rng, smooth, worley } from './td-3d-util';
-import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount } from './td-3d-kit';
+import * as THREE from './three';
+import { seg } from './three';
+import { V, fbm, hex, mix, paint, rng, smooth, worley } from './util';
+import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, gibStyle, orient, surface, triCount, rigM } from './kit';
 
 // ---------- materials
 // armour: u runs around the body (0 = the spine, 0.5 = the belly), v along it. Segmented gunmetal plates with a
@@ -300,6 +300,8 @@ export class Glider implements Alien {
   private readonly S = seg(SAMPLES, 10);
   // membrane grid (per panel): fewer rows and columns at crowd detail
   private readonly NU = seg(NU0, 5); private readonly NV = seg(NV0, 5); private readonly NU3 = seg(NU30, 6);
+  /** where along its path it is, set by the game each frame (world units); null: it walks on its own clock */
+  drive: number | null = null;
   constructor(private env: AlienEnv, private sAt: number) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; p.add(o); return o; };
     env.scene.add(this.body, this.tailRoot); this.all.push(this.body, this.tailRoot);
@@ -449,7 +451,7 @@ export class Glider implements Alien {
       this.tailOff = true; this.tailP.copy(this.tailRoot.position); this.tailQ.copy(this.tailRoot.quaternion);
       this.tailV.copy(this.vel).addScaledVector(V(0, 0.3, 1).applyQuaternion(this.q), 0.5 * fling);
       this.tailW.set((R() - 0.5) * 8, (R() - 0.5) * 5, (R() - 0.5) * 6);
-      this.ichor.spray(V(0, 0, HIP.z).applyMatrix4(this.body.matrixWorld), V(0, 0, 1).applyQuaternion(this.q), 10, 0.9, 17);
+      this.ichor.spray(V(0, 0, HIP.z).applyMatrix4(rigM(this.env, this.body.matrixWorld)), V(0, 0, 1).applyQuaternion(this.q), 10, 0.9, 17);
     }
     this.flash = 1.2; this.ichor.spray(this.centre, dir, style === 'intact' ? 5 : style === 'dramatic' ? 22 : 14, 1.1, 9);
   }
@@ -618,8 +620,8 @@ export class Glider implements Alien {
       // a smooth path: a slow drifting loop over its spot, or flying the road with a lazy weave. Heading and bank are
       // worked out analytically, so nothing jitters
       let P: THREE.Vector3, yaw: number, yawRate: number;
-      if (mode === 'walk') {
-        const sp = 0.7, lo = 1, span = this.env.length - 2, s = lo + ((((this.sAt + t * sp - lo) % span) + span) % span), p = this.env.path(s);
+      if (mode === 'walk' || this.drive !== null) {
+        const sp = 0.7, lo = 1, span = this.env.length - 2, s = this.drive ?? lo + ((((this.sAt + t * sp - lo) % span) + span) % span), p = this.env.path(s);
         const head = (q: { tx: number; tz: number }) => Math.atan2(-q.tx, -q.tz), d = 0.08, h1 = head(this.env.path(s - d)), h2 = head(this.env.path(s + d));
         const off = Math.sin(t * 0.7) * 0.2; P = V(p.x - p.tz * off, 0, p.z + p.tx * off);
         yaw = head(p) - Math.cos(t * 0.7) * 0.14; yawRate = (Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)) / (2 * d)) * sp + Math.sin(t * 0.7) * 0.1;
@@ -667,9 +669,9 @@ export class Glider implements Alien {
     const test = (pts: THREE.Vector3[], m: THREE.Matrix4, r: (s: number) => number) => pts.forEach((p, i) => {
       w.copy(p).applyMatrix4(m); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - r(i / (pts.length - 1)) * 0.8));
     });
-    this.body.updateMatrixWorld(); test(this.bodyPts, this.body.matrixWorld, outerRy);
-    if (!this.tailOff) { this.tailRoot.updateMatrixWorld(); test(this.tailPts, this.tailRoot.matrixWorld, tailBase); }
-    this.head.getWorldPosition(w); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - 0.02));
+    this.body.updateMatrixWorld(); test(this.bodyPts, rigM(this.env, this.body.matrixWorld), outerRy);
+    if (!this.tailOff) { this.tailRoot.updateMatrixWorld(); test(this.tailPts, rigM(this.env, this.tailRoot.matrixWorld), tailBase); }
+    this.head.getWorldPosition(w).multiplyScalar(1 / (this.env.unit ?? 1)); pen = Math.max(pen, this.env.ground(w.x, w.z) - (w.y - 0.02));
     return pen;
   }
   private pose(t: number, wingPose: (lag: number) => WingPose, mode: string, te: number, heave: number, b: number, psi: number, yawRate: number) {

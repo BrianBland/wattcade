@@ -204,66 +204,111 @@ function buildSkirt(): THREE.Mesh {
 
 /** the dusk haze the land past the play area fades into (also the renderer's clear colour, so the horizon is seamless) */
 export const HAZE = 0x0c0e14;
-/** how far past the play area the land carries on (world units): to the sides, behind (the canyon wall) and in front */
-const OUTER = 26, BACK = 44, FRONT = 34;
-/** the canyon wall behind the map: how far back it starts rising and how tall it stands (world units) */
-const WALL_AT = 1.5, WALL_H = 14, WALL_T = 2.3;
+/** how far past the play area the land carries on (world units): to the sides, behind and in front */
+const OUTER = 26, BACK = 30, FRONT = 34;
+/** the rocky rims behind and to the left of the map: their height (base + varying) and terrace step (world units) */
+const RIM_H = 2.8, RIM_VAR = 2.6, RIM_STEP = 1.0;
 /**
- * The land past the play area: the map's ground carried on at lower detail, a little darker. In front (world +z, the
- * camera's side) it runs on as low ground well past the bottom of the view; behind (-z) it rises into a layered canyon
- * wall that closes off the top of the frame; to the sides it rolls into low hills and fades into the haze, so tilted
- * and close cameras never see the slab's cut edge or empty corners.
+ * The land past the play area, as Cinderwatch frames its board: the map's own ground carried on, rising behind it (and
+ * beside the turret) into rocky rims made of the same rock: their foot wanders, their height varies, and they climb in a
+ * few big terrace steps (near-vertical risers, level shelves), their faces the field's cracked rock projected onto them.
+ * Faceted boulders gather at their foot and on the shelves. In front (world +z, the camera's side) low ground runs on
+ * well past the bottom of the view; everything fades into the haze far off.
  */
-function buildOuter(): THREE.Mesh {
-  const { x0: ex0, x1: ex1, z0: ez0, z1: ez1 } = EXTENT, STEP = 0.7;
+function rimHeight(x: number, z: number) {
+  const { x0: ex0, z0: ez0, z1: ez1 } = EXTENT, back = ez0 - z, left = ex0 - x;
+  const db = back + (fbm(x * 0.12 + 1.7, z * 0.05, 93) - 0.5) * 3.2;
+  let c = smooth(0.3, 6.5, db) * (RIM_H + RIM_VAR * fbm(x * 0.09, z * 0.09, 94));
+  const dl = left + (fbm(z * 0.12 + 5.1, x * 0.05, 96) - 0.5) * 2.8;
+  const c2 = smooth(0.4, 6, dl) * (RIM_H * 0.8 + RIM_VAR * fbm(x * 0.1 + 9, z * 0.1, 97)) * smooth(ez1 + 6, ez1 - 2, z);
+  c = Math.max(c, c2) + 1.4 * smooth(9, 1, Math.hypot(Math.max(0, left), Math.max(0, back))) * smooth(-1, 2, Math.min(left, back));
+  c += smooth(6, 26, back) * 2.2 * fbm(x * 0.06, z * 0.06, 98); // high ground climbing on behind
+  if (c > 0.02) { const v = c / RIM_STEP, f = Math.floor(v); c = (f + smooth(0.45, 0.9, v - f)) * RIM_STEP; }
+  return c;
+}
+function buildOuter(): THREE.Group {
+  const { x0: ex0, x1: ex1, z0: ez0, z1: ez1 } = EXTENT, STEP = 0.3;
   const w = ex1 - ex0 + OUTER * 2, d = ez1 - ez0 + BACK + FRONT, cx = (ex0 + ex1) / 2, cz = (ez0 - BACK + ez1 + FRONT) / 2;
   const geo = new THREE.PlaneGeometry(w, d, Math.round(w / STEP), Math.round(d / STEP)); geo.rotateX(-Math.PI / 2); geo.translate(cx, 0, cz);
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
-    // inside: just under the battlefield's own ground; outside: its edge height easing into rolling hills
-    // behind: a wall of stacked rock ledges, its foot wandering, rising from WALL_AT past the far edge
-    const back = ez0 - z, foot = WALL_AT + (fbm(x * 0.07, 3.1, 93) - 0.5) * 3 - 1.2 * smooth(ex0 - 4, ex0 - 14, x);
-    // the cliff: a steep climb to WALL_H, then the plateau above climbing on; cut into ledges (tiers of WALL_T, each a
-    // near-vertical face and a shelf), the tiers wandering a little so the shelves are not level lines
-    const climb = (smooth(foot, foot + 6, back) + smooth(foot + 10, foot + 34, back) * 0.8) * WALL_H * (0.85 + fbm(x * 0.05, z * 0.05, 94) * 0.35);
-    const tj = climb + (fbm(x * 0.18, z * 0.18, 95) - 0.5) * 1.1, tier = Math.floor(tj / WALL_T), f = tj / WALL_T - tier;
-    const wall = climb <= 0.01 ? 0 : Math.max(0, tier * WALL_T + smooth(0.62, 0.97, f) * WALL_T - (tj - climb));
-    const y = out <= 0 ? groundAt(x, z) - 0.06
-      : groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 2.4 * smooth(1, 12, out) * (z > ez1 ? 0.45 : 1)
-        + smooth(5, OUTER, out) * (z > ez1 ? 0.3 : 1.4) + wall;
-    pos.setY(i, y);
-  }
+  const outerY = (x: number, z: number) => {
+    const qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
+    if (out <= 0) return groundAt(x, z) - 0.06;
+    // its edge height easing into rolling ground, and the rims
+    return groundAt(qx, qz) * (1 - smooth(0, 6, out)) + (fbm(x * 0.11, z * 0.11, 90) - 0.4) * 1.6 * smooth(1, 12, out) * (z > ez1 ? 0.45 : 1) + rimHeight(x, z);
+  };
+  for (let i = 0; i < pos.count; i++) pos.setY(i, outerY(pos.getX(i), pos.getZ(i)));
   geo.computeVertexNormals();
   const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack);
-  // one low-resolution texture over the whole ring (world-placed, so nothing tiles)
-  const TX = Math.min(1024, Math.round(w * 9)), TZ = Math.min(1024, Math.round(d * 9));
+  // one texture over the whole ring, world-placed (nothing tiles): the field's cracked rock plates, a touch darker
+  const TX = Math.min(2048, Math.round(w * 14)), TZ = Math.min(2048, Math.round(d * 14));
   const tile = paint(TX, TZ, (px, py) => {
     const x = cx - w / 2 + px / TX * w, z = cz - d / 2 + py / TZ * d, W = worley(x * 1.5, z * 1.5, 91), n = fbm(x * 2, z * 2, 92);
-    let c = mix(A, B, 0.2 + W.id * 0.45 + (n - 0.5) * 0.3); c = mix(c, C, smooth(0.07, 0.015, W.f2 - W.f1) * 0.8);
-    return [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
+    let c = mix(A, B, 0.25 + W.id * 0.5 + (n - 0.5) * 0.3); c = mix(c, mix(c, A, 0.6), smooth(0.25, 0.07, W.f2 - W.f1)); c = mix(c, C, smooth(0.07, 0.015, W.f2 - W.f1) * 0.85);
+    return [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85];
   });
+  tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
   const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 1 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uC = { value: new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
-    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 }; sh.uniforms.uWall = { value: WALL_H }; sh.uniforms.uRockA = { value: new THREE.Color(ZONE.strataA) }; sh.uniforms.uRockB = { value: new THREE.Color(ZONE.strataB) };
+    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 };
+    sh.uniforms.uO = { value: new THREE.Vector2(cx - w / 2, cz - d / 2) }; sh.uniforms.uS = { value: new THREE.Vector2(w, d) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform float uWall; uniform vec3 uRockA; uniform vec3 uRockB;')
-      // the cliff's faces: layered rock strata in world space (the ground texture would only stretch down them), each
-      // layer its own shade, a dark seam between layers and vertical joints, pale where a shelf's lip catches the light
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform vec2 uO; uniform vec2 uS;')
+      // steep faces: the same cracked rock, projected from the side (the top-down texture would only streak down them),
+      // a little darker, so a riser reads as the field's rock broken off
       .replace('#include <map_fragment>', `#include <map_fragment>
-{ float steep = 1.0 - smoothstep(0.45, 0.85, vWN.y), wallSide = step(vW.z, uC.y - uH.y) * smoothstep(0.4, 1.5, vW.y);
-  float b = vW.y * 1.6 + sin(vW.x * 0.23) * 0.3 + sin(vW.x * 1.3 + vW.z * 0.8) * 0.08, layer = floor(b), band = fract(b);
-  float lr = fract(sin(layer * 12.9898) * 43758.5); vec3 st = mix(uRockA, uRockB, lr) * (0.55 + 0.35 * fract(lr * 7.13));
-  st *= 0.45 + 0.55 * smoothstep(0.0, 0.1, band) * smoothstep(1.0, 0.9, band);
-  float jt = abs(sin(vW.x * (0.45 + 0.35 * lr) + sin(vW.x * 0.21 + layer) * 2.5 + layer * 1.9 + vW.y * 0.6)); st *= 1.0 - 0.6 * smoothstep(0.975, 0.998, jt) * step(0.45, fract(lr * 3.7));
-  st *= 0.9 + 0.2 * sin(vW.x * 6.0 + vW.y * 9.0) * sin(vW.y * 4.0 - vW.x * 2.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, st, steep * wallSide);
-  diffuseColor.rgb *= 1.0 + 0.15 * (1.0 - steep) * wallSide; }`)
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : e.x * 0.55;\n  vec3 c = gl_FragColor.rgb * mix(1.0, 0.7, smoothstep(0.0, 3.0, length(e)));\n  c += pow(diffuseColor.rgb, vec3(0.4545)) * vec3(0.26, 0.22, 0.19) * smoothstep(0.3, 4.0, vW.y) * step(vW.z, uC.y - uH.y); // the wall faces the camera, away from the key light: lift it\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
+{ float steep = 1.0 - smoothstep(0.5, 0.85, vWN.y);
+  if (steep > 0.0) {
+    vec2 uvx = vec2((vW.x - uO.x) / uS.x, (vW.y * 1.3 - uO.y) / uS.y), uvz = vec2((vW.z - uO.y) / uS.y, (vW.y * 1.3 - uO.x) / uS.x + 0.37);
+    float ax = abs(vWN.z) / (abs(vWN.x) + abs(vWN.z) + 1e-4);
+    vec3 side = mix(texture2D(map, uvz).rgb, texture2D(map, uvx).rgb, ax);
+    diffuseColor.rgb = mix(diffuseColor.rgb, side * 0.82, steep);
+  } }`)
+      // the risers face the camera, away from the sun: a soft fill so their rock reads
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.22 * (1.0 - smoothstep(0.5, 0.85, vWN.y)) * smoothstep(0.2, 1.0, vW.y);')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : length(vec2(e.x, e.y * 0.25));\n  vec3 c = gl_FragColor.rgb * mix(1.0, 0.8, smoothstep(0.0, 3.0, length(e)));\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
   };
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
-  return m;
+  const root = new THREE.Group(); root.add(m);
+  // boulders: faceted rocks gathered at the rims' foot and resting on their shelves, a few large ones among many small
+  const R = rng(77), N = 260, rk = new THREE.InstancedMesh(rockGeo(12, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler();
+  let n = 0;
+  for (let i = 0; i < 6000 && n < N; i++) {
+    const x = ex0 - 14 + R() * (ex1 - ex0 + 26), z = ez0 - 16 + R() * (ez1 - ez0 + 14);
+    if (x > ex0 - 0.3 && z > ez0 - 0.3) continue; // off the map itself
+    const h = rimHeight(x, z), dx = rimHeight(x + 0.4, z) - rimHeight(x - 0.4, z), dz = rimHeight(x, z + 0.4) - rimHeight(x, z - 0.4);
+    const slope = Math.hypot(dx, dz), shelf = slope < 0.08 && h > 0.3, foot = slope < 0.15 && h < 0.4 && rimHeight(x - 0.8 * Math.sign(x - ex0), z - 0.8) > 0.6;
+    if (!(shelf && R() < 0.25) && !(foot || (slope > 0.15 && slope < 0.5 && R() < 0.15))) continue;
+    const r = R() < 0.15 ? 0.45 + R() * 0.6 : 0.12 + R() ** 2 * 0.3;
+    m4.compose(V(x, outerY(x, z) + r * 0.15, z), q.setFromEuler(eu.set(R() * 0.6, R() * 6.3, R() * 0.6)), V(r * (0.8 + R() * 0.5), r * (0.55 + R() * 0.35), r * (0.8 + R() * 0.5)));
+    rk.setMatrixAt(n++, m4);
+  }
+  rk.count = n; rk.castShadow = rk.receiveShadow = true; root.add(rk);
+  // outcrops: big faceted rock masses heaped along the rims' risers (Cinderwatch's ridges), so the rims read as broken
+  // rock catching the light rather than smooth ground; three shapes, each its own instanced mesh
+  const OUT_N = 90, crops = [31, 32, 33].map((sd) => new THREE.InstancedMesh(rockGeo(sd, 1), MAT.crag, OUT_N)), cn = [0, 0, 0];
+  const R2 = rng(78);
+  const place = (x: number, z: number, r: number) => {
+    const k = Math.floor(R2() * 3); if (cn[k] >= OUT_N) return;
+    m4.compose(V(x, outerY(x, z) - r * 0.25, z), q.setFromEuler(eu.set((R2() - 0.5) * 0.5, R2() * 6.3, (R2() - 0.5) * 0.5)),
+      V(r * (0.9 + R2() * 0.5), r * (1.1 + R2() * 0.9), r * (0.8 + R2() * 0.4)));
+    crops[k].setMatrixAt(cn[k]++, m4);
+  };
+  // along the back: a crest row on the riser and a second row higher up, gaps here and there
+  for (let x = ex0 - 16; x < ex1 + 14; x += 1.1 + R2() * 1.3) {
+    if (R2() < 0.12) continue;
+    const z = ez0 - 1.6 - R2() * 2.6; place(x, z, 0.9 + R2() * 1.3);
+    if (R2() < 0.6) place(x + R2() * 1.2, z - 3 - R2() * 3, 1 + R2() * 1.6);
+  }
+  // along the left, fading out toward the front
+  for (let z = ez0 - 4; z < ez1 + 2; z += 1.1 + R2() * 1.3) {
+    if (R2() < 0.15) continue;
+    const x = ex0 - 1.6 - R2() * 2.4; place(x, z, (0.8 + R2() * 1.2) * smooth(ez1 + 3, ez1 - 3, z) + 0.3);
+    if (R2() < 0.5) place(x - 3 - R2() * 3, z + R2(), 0.9 + R2() * 1.4);
+  }
+  crops.forEach((c, i) => { c.count = cn[i]; c.castShadow = c.receiveShadow = true; root.add(c); });
+  return root;
 }
 
 // ---------- shared materials ----------
@@ -282,6 +327,9 @@ const makeMat = () => ({
   copper: new THREE.MeshStandardMaterial({ map: metalTex(0xc0683a, 4, 0.2), metalness: 0.9, roughness: 0.3 }),
   rust: new THREE.MeshStandardMaterial({ map: metalTex(0x7a4a2c, 5, 0.1), metalness: 0.4, roughness: 0.75 }),
   rock: new THREE.MeshStandardMaterial({ map: metalTex(ZONE.stone, 9, 0), roughness: 0.95, flatShading: true }),
+  // the rims' outcrops: the same stone, a shade lighter, with a soft fill of its own colour so faces turned from the sun
+  // (toward the camera) still show their facets
+  crag: (() => { const t = metalTex(ZONE.stone, 10, 0); return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x3a3a3a, color: new THREE.Color(1.25, 1.22, 1.3), roughness: 0.95, flatShading: true }); })(),
   wood: new THREE.MeshStandardMaterial({ map: paint(128, 128, (x, y) => { const k = 0.75 + fbm(x / 40, y / 3, 6) * 0.5 - (y % 32 < 2 ? 0.35 : 0); return [120 * k, 84 * k, 52 * k]; }), roughness: 0.85 }),
 });
 let MAT = makeMat();
@@ -359,7 +407,7 @@ export interface Terrain {
   groundFlat: THREE.MeshStandardMaterial; groundMat: THREE.MeshStandardMaterial;
   pebbles: THREE.InstancedMesh | null;
   /** the land past the play area (the game draws it in place of the skirt) */
-  outer: THREE.Mesh;
+  outer: THREE.Group;
   /** the ground mesh's heights, and the height under (x, z) read off them */
   grid: Grid; groundAt(x: number, z: number): number;
   zone: Zone;

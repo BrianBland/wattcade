@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Spin-Fu dev</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1a0d33; overflow: hidden; }
+    #app { position: fixed; inset: 0; overflow: hidden; }
+    #hudfake {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: rgba(12, 8, 24, 0.72); color: #fff;
+      font: 600 13px system-ui; padding: 8px 14px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    select, button { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid #ffd836; background: #2b1852; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="hudfake"></div>
+  <script type="module" src="./spinfu.ts"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+import type { GameModule } from '../../contracts';
+import { achievements } from './achievements';
+import { drawCard } from './card';
+import { createSpinFuSim } from './sim/sim';
+import type { SpinFuOpts, SpinFuSave } from './sim/types';
+
+export const module: GameModule = {
+  id: 'spinfu',
+  title: 'Spin-Fu',
+  accent: '#ff3b7d',
+  blurb:
+    'Wacky Japanese game-show workout! Your bike wheel spins absurd weapons 1:1 with your pedals—light gear to slice fast, heavy gear to smash big. Zero buttons, endless show.',
+  tags: ['intervals', 'sprint'],
+  snapshotFormat: 6,
+  liveCheckpoint: 'between waves',
+  achievements,
+  drawCard,
+  progressLine(raw) {
+    const s = raw as Partial<SpinFuSave> | undefined;
+    if (!s?.bestWaves && !s?.bestScore) return null;
+    return `Best ${s.bestWaves ?? 0} waves · ${(s.bestScore ?? 0).toLocaleString()} pts`;
+  },
+  createSim(ctx, opts) {
+    return createSpinFuSim(ctx, opts as SpinFuOpts | undefined);
+  },
+  async loadRenderer() {
+    const { SpinFuRenderer } = await import('./render/renderer');
+    return new SpinFuRenderer();
+  },
+};

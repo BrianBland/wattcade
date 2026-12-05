@@ -638,20 +638,47 @@ function drawTimerTape(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Spi
   g.stroke();
 
   const remS = snap.phase === 'wave' ? Math.max(0, Math.ceil(snap.phaseDuration - snap.phaseT)) : 0;
-  // Color-blind-safe shape/symbol signifier paired with exertion rim glow (never relies on color alone!)
-  const exIcon =
-    snap.rider.exertionState === 'fever'
-      ? '⚡'
-      : snap.rider.exertionState === 'sweet'
-        ? '★'
-        : '▲';
-  const exColor =
-    snap.rider.exertionState === 'fever'
-      ? '#ffd836'
-      : snap.rider.exertionState === 'sweet'
-        ? '#2de2a6'
-        : '#8cc4ff';
-  comicText(g, `${exIcon} ${tag.label}`, x + 20, y + h / 2, Math.max(16, h * 0.72), exColor, {
+  // Color-blind-safe ink-outlined geometric exertion badge paired with rim glow (sharp across all browsers/OS!)
+  const ex = snap.rider.exertionState;
+  const exColor = ex === 'fever' ? '#ffd836' : ex === 'sweet' ? '#2de2a6' : '#8cc4ff';
+  const bx = x + 28;
+  const by = y + h / 2;
+  const br = Math.max(7, h * 0.34);
+  g.save();
+  g.translate(bx, by);
+  g.beginPath();
+  if (ex === 'fever') {
+    // Crisp vector comic lightning bolt!
+    g.moveTo(br * 0.15, -br * 1.12);
+    g.lineTo(-br * 0.72, br * 0.08);
+    g.lineTo(-br * 0.06, br * 0.08);
+    g.lineTo(-br * 0.25, br * 1.12);
+    g.lineTo(br * 0.72, -br * 0.12);
+    g.lineTo(br * 0.06, -br * 0.12);
+  } else if (ex === 'sweet') {
+    // Crisp 5-point comic star!
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 === 0 ? br * 1.05 : br * 0.48;
+      if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+  } else {
+    // Crisp upward chevron ("spin up!")
+    g.moveTo(0, -br * 0.92);
+    g.lineTo(br * 0.92, br * 0.72);
+    g.lineTo(-br * 0.92, br * 0.72);
+  }
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 4;
+  g.strokeStyle = '#120821';
+  g.stroke();
+  g.fillStyle = exColor;
+  g.fill();
+  g.restore();
+
+  comicText(g, tag.label, x + 44, y + h / 2, Math.max(16, h * 0.72), exColor, {
     align: 'left',
     ink: 4,
     shadow: 2,

@@ -470,4 +470,69 @@ describe('Spin-Fu deterministic simulation', () => {
     }
     expect(maxShake).toBe(0);
   });
+
+  it('paces warmup waves to steady/gold_rush structures before introducing double_time or mega_target twists', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const s = makeSession('cadence-follow', seed);
+      const wave1 = s.sim.snapshot() as SpinFuSnapshot;
+      expect(['steady', 'gold_rush']).toContain(
+        (wave1.pairingId === 'fans_airplanes' ||
+          wave1.pairingId === 'noodles_ducks' ||
+          wave1.pairingId === 'dusters_bunnies' ||
+          wave1.pairingId === 'gloves_butts' ||
+          wave1.pairingId === 'toothbrushes_boots')
+          ? 'steady'
+          : 'other',
+      );
+      // Advance into wave 2 (still warmup) and ensure it never picks pans_clocks (double_time)
+      s.step(30 * 55);
+      const wave2 = s.sim.snapshot() as SpinFuSnapshot;
+      if (wave2.waveNumber === 2) {
+        expect(wave2.pairingId).not.toBe('pans_clocks');
+      }
+    }
+  });
+
+  it('hooks the secret 5th Harbor Winch MYSTERY UFO catch, awards SECRET CATCH!!, and persists collections + mid-wave NEW RECORD!!', () => {
+    const profile = testProfile();
+    profile.gameData.spinfu = {
+      v: 1,
+      bestScore: 500,
+      bestWaves: 2,
+      bestCombo: 5,
+      totalKos: 10,
+      bossesDefeated: 0,
+      pairingBests: { winch_catches: 2 },
+    };
+    let saved: { discoveredSecrets?: string[]; pairingsCleared?: string[] } | undefined;
+    const s = createGameSession({
+      game: spinfu,
+      profile,
+      input: new InputHub(),
+      fake: { script: 'sprints' },
+      seed: 149,
+      simOpts: { pairing: 'winch_catches' },
+      onSave: (d) => {
+        saved = d as { discoveredSecrets?: string[]; pairingsCleared?: string[] };
+      },
+    });
+    let sawUfoLabel = false;
+    let sawSecretCatchWord = false;
+    let sawNewRecordWord = false;
+    for (let i = 0; i < 30 * 44; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.conveyor.winchCatchLabel === 'MYSTERY UFO') sawUfoLabel = true;
+      if (snap.impacts.some((im) => im.word === 'SECRET CATCH!!')) sawSecretCatchWord = true;
+      if (snap.impacts.some((im) => im.word === 'NEW RECORD!!')) sawNewRecordWord = true;
+      if (snap.phase === 'grade') break;
+    }
+    s.sim.dispose?.();
+    expect(sawNewRecordWord).toBe(true);
+    expect(sawUfoLabel).toBe(true);
+    expect(sawSecretCatchWord).toBe(true);
+    expect(saved?.discoveredSecrets).toContain('harbor_ufo');
+    expect(saved?.pairingsCleared).toContain('winch_catches');
+    expect(spinfu.progressLine?.(saved)).toContain('★1');
+  });
 });

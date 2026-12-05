@@ -79,6 +79,8 @@ export class SpinFuRenderer implements GameRenderer {
     renderer.setSize(this.width, this.height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -254,7 +256,8 @@ export class SpinFuRenderer implements GameRenderer {
     this.camera.lookAt(inConveyor ? -0.35 : 0, inConveyor ? 1.15 : 0.65, inConveyor ? 1.15 + zShift * 0.3 : zShift * 0.45);
     this.camera.updateMatrixWorld();
 
-    // 2. Unique Living Katamari Diorama Locale
+    // 2. Unique Living Reactive Katamari Diorama Locale
+    const impactPulse = Math.min(1, snap.studio.cameraShake * 1.45 + (snap.studio.impactFrameS > 0 ? 0.9 : 0));
     this.localeStage.update({
       locale: snap.locale,
       turntableAngle: snap.studio.turntableAngle,
@@ -262,6 +265,9 @@ export class SpinFuRenderer implements GameRenderer {
       t: snap.t,
       fever: snap.weapon.fever,
       lastSpurt: snap.studio.lastSpurt,
+      impactPulse,
+      midRushActive: snap.midRush.active || snap.midRush.telegraph,
+      bonked: snap.rider.bonkedS > 0.05,
       scene: this.scene,
     });
 
@@ -576,7 +582,9 @@ export class SpinFuRenderer implements GameRenderer {
       body.scale.set(e.scale * animSx * hitXZ, e.scale * finalSy, e.scale * animSz * hitXZ);
 
       if (shadow) {
-        const shadowScale = Math.max(0.2, 1 - (e.y + hop) * 0.14) * e.scale;
+        const heightFactor = 1 / (1 + Math.max(0, e.y + hop) * 0.42);
+        const squashSpread = 0.72 + Math.min(0.42, (animSx * hitXZ - 1) * 0.65);
+        const shadowScale = Math.max(0.18, heightFactor * (0.28 + squashSpread)) * e.scale;
         shadow.scale.setScalar(shadowScale);
         shadow.visible = Math.hypot(e.x, e.z) < 11.4;
       }

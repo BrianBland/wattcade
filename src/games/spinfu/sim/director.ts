@@ -56,6 +56,7 @@ export function pickNextWave(
     pairing = PAIRING_BY_ID[forcedPairingId];
   } else {
     let wantClass: WeightClass;
+    const isWarmupPick = state.inWarmup;
     if (state.inWarmup) {
       wantClass = WARMUP_CLASSES[state.warmupStep] ?? 'feather';
       state.warmupStep++;
@@ -73,8 +74,14 @@ export function pickNextWave(
     }
 
     const pool = pairingsForClass(wantClass);
-    const fresh = pool.filter((p) => !state.recentIds.includes(p.id));
-    const baseCandidates = fresh.length > 0 ? fresh : pool.length > 0 ? pool : [...ROSTER];
+    // Progressive FTUE disclosure: warmup waves stick to clean steady / gold_rush structures
+    // before Episode 1+ introduces Rhythm-Heaven double_time tempo shifts & mega_target showdowns!
+    const pacedPool = isWarmupPick
+      ? pool.filter((p) => p.structure === 'steady' || p.structure === 'gold_rush')
+      : pool;
+    const activePool = pacedPool.length > 0 ? pacedPool : pool;
+    const fresh = activePool.filter((p) => !state.recentIds.includes(p.id));
+    const baseCandidates = fresh.length > 0 ? fresh : activePool.length > 0 ? activePool : [...ROSTER];
     // Prefer gameplay modes we haven't played recently so Conveyor, Alligator Chomp, & Harbor Winch all shine!
     const modeFresh = baseCandidates.filter((p) => !state.recentModes.includes(p.mode ?? 'orbit'));
     const candidates = modeFresh.length > 0 ? modeFresh : baseCandidates;

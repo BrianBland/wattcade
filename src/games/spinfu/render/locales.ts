@@ -17,6 +17,9 @@ export interface LocaleRig {
     t: number;
     fever: boolean;
     lastSpurt: boolean;
+    impactPulse?: number;
+    midRushActive?: boolean;
+    bonked?: boolean;
     scene: THREE.Scene;
   }): void;
   dispose(): void;
@@ -388,10 +391,18 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
 function buildLocaleScenery(
   locale: LocaleId,
   mats: MatFactory,
-): { group: THREE.Group; spinParts: THREE.Object3D[]; swayParts: Array<{ obj: THREE.Object3D; phase: number }> } {
+): {
+  group: THREE.Group;
+  spinParts: THREE.Object3D[];
+  swayParts: Array<{ obj: THREE.Object3D; phase: number }>;
+  hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>;
+  alertMats: THREE.MeshToonMaterial[];
+} {
   const group = new THREE.Group();
   const spinParts: THREE.Object3D[] = [];
   const swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
+  const hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
+  const alertMats: THREE.MeshToonMaterial[] = [];
 
   const placeRing = (
     count: number,
@@ -1138,9 +1149,15 @@ function buildLocaleScenery(
       const copLid = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 1.4), mats.toon('#5d7294'));
       copLid.position.set(0, 1.96, -0.05);
       copier.add(copLid);
+      const officeAlertMat = new THREE.MeshToonMaterial({
+        color: '#47ffa3',
+        emissive: '#00d977',
+        emissiveIntensity: 0.55,
+      });
+      alertMats.push(officeAlertMat);
       const copLed = new THREE.Mesh(
         new THREE.BoxGeometry(0.55, 0.18, 0.12),
-        mats.toon('#39ff7a', { emissive: '#00e65c', emissiveIntensity: 0.8 }),
+        officeAlertMat,
       );
       copLed.position.set(0.55, 1.62, 0.78);
       copier.add(copLed);
@@ -1194,14 +1211,11 @@ function buildLocaleScenery(
           const desk = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 1.35), mats.toon('#e8c89b'));
           desk.position.set(0, 1.02, 0.72);
           g.add(desk);
-          // Chunky retro beige CRT monitor with glowing green spreadsheet screen!
+          // Chunky retro beige CRT monitor with glowing spreadsheet screen (flashes RED during BOSS AUDIT!!)!
           const crt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.88, 0.75), mats.toon('#ede6d3'));
           crt.position.set(-0.2, 1.55, 0.52);
           g.add(crt);
-          const scr = new THREE.Mesh(
-            new THREE.BoxGeometry(0.84, 0.64, 0.08),
-            mats.toon('#47ffa3', { emissive: '#00d977', emissiveIntensity: 0.55 }),
-          );
+          const scr = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.64, 0.08), officeAlertMat);
           scr.position.set(-0.2, 1.56, 0.9);
           g.add(scr);
           // Red "URGENT" inbox tray + stacked printed memos
@@ -1340,6 +1354,7 @@ function buildLocaleScenery(
               frog.add(pup);
             }
             g.add(frog);
+            hopParts.push({ obj: frog, baseY: 0.25, phase: i * 1.7 });
           }
         } else {
           // Lush Cattail Thicket + Mossy Bayou Rock!
@@ -1373,7 +1388,7 @@ function buildLocaleScenery(
   // Unify EVERY diorama prop with the exact same bold Katamari/arcade comic cel outline as the hero & enemies!
   addToonOutlines(group, mats, 0.044, '#1b162e');
 
-  return { group, spinParts, swayParts };
+  return { group, spinParts, swayParts, hopParts, alertMats };
 }
 
 export function buildLocaleStage(mats: MatFactory): LocaleRig {
@@ -1412,6 +1427,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   let sceneryGroup: THREE.Group | null = null;
   let spinParts: THREE.Object3D[] = [];
   let swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
+  let hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
+  let alertMats: THREE.MeshToonMaterial[] = [];
 
   // Living 3D ambient diorama motes (drifting sakura petals, soap bubbles, sawdust glints, neon stars!)
   const ambientGroup = new THREE.Group();
@@ -1460,6 +1477,13 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     outerGroundMat.needsUpdate = true;
     ambientMat.color.set(AMBIENT_COLOR[locale]);
 
+    if (sceneryGroup) {
+      root.remove(sceneryGroup);
+      disposeObject(sceneryGroup, false);
+    }
+    for (const am of alertMats) am.dispose();
+    alertMats = [];
+
     let tex = floorTexCache.get(locale);
     if (tex === undefined) {
       tex = makeFloorTexture(locale);
@@ -1468,51 +1492,83 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     floorMat.map = tex;
     floorMat.needsUpdate = true;
 
-    if (sceneryGroup) {
-      root.remove(sceneryGroup);
-      disposeObject(sceneryGroup, false);
-    }
     const built = buildLocaleScenery(locale, mats);
     sceneryGroup = built.group;
     spinParts = built.spinParts;
     swayParts = built.swayParts;
+    hopParts = built.hopParts;
+    alertMats = built.alertMats;
     root.add(sceneryGroup);
   }
 
   return {
     root,
     turntable,
-    update({ locale, turntableAngle, propPop, t, fever, lastSpurt, scene }) {
+    update({
+      locale,
+      turntableAngle,
+      propPop,
+      t,
+      fever,
+      lastSpurt,
+      impactPulse = 0,
+      midRushActive = false,
+      bonked = false,
+      scene,
+    }) {
       switchLocale(locale, scene);
       turntable.rotation.y = turntableAngle;
 
       if (sceneryGroup) {
-        // Volume-preserving cartoon squash-and-stretch pop-in + rhythmic Fever/Last-Spurt bounce!
+        // Volume-preserving cartoon squash-and-stretch pop-in + rhythmic Fever/Last-Spurt/Impact shockwave bounce!
         const c1 = 2.1;
         const c3 = c1 + 1;
         const clamped = Math.max(0, Math.min(1, propPop));
         const eased = clamped >= 1 ? 1 : 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
-        const beatFreq = lastSpurt ? 11.5 : 7.8;
+        const beatFreq = lastSpurt || midRushActive ? 12.2 : 7.8;
         const feverGroove =
-          clamped >= 0.99 && (fever || lastSpurt)
-            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt ? 0.1 : 0.07)
+          clamped >= 0.99 && (fever || lastSpurt || midRushActive)
+            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt || midRushActive ? 0.1 : 0.07)
             : 1;
-        const sy = Math.max(0.05, eased * feverGroove);
+        const slamPop = clamped >= 0.99 ? 1 + Math.min(0.08, impactPulse * 0.055) : 1;
+        const sy = Math.max(0.05, eased * feverGroove * slamPop);
         // Preserve prop volume slightly on pop-in & Fever groove so buildings/trees feel delightfully rubbery!
-        const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove);
+        const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove * slamPop);
         sceneryGroup.position.y = -(1 - clamped) * 3.4;
         sceneryGroup.scale.set(xz, sy, xz);
       }
 
-      // Fever / Last-Spurt rim glow pulse
-      rimMat.emissive.set(fever ? '#ffd836' : lastSpurt ? '#ff2442' : '#000000');
-      rimMat.emissiveIntensity = fever ? 0.35 + Math.sin(t * 10) * 0.18 : lastSpurt ? 0.28 + Math.sin(t * 14) * 0.16 : 0;
+      // Reactive Office Monitors / Copier LEDs: cheerful spreadsheet mint -> flashing RED alert during BOSS AUDIT!!
+      for (const am of alertMats) {
+        if (midRushActive || bonked) {
+          const flash = 0.55 + Math.abs(Math.sin(t * 16)) * 0.55;
+          am.color.set('#ff334d');
+          am.emissive.set('#ff0022');
+          am.emissiveIntensity = flash;
+        } else {
+          am.color.set('#47ffa3');
+          am.emissive.set('#00d977');
+          am.emissiveIntensity = 0.55;
+        }
+      }
+
+      // Fever / Last-Spurt / Mid-Rush rim glow pulse
+      rimMat.emissive.set(midRushActive ? '#ff5522' : fever ? '#ffd836' : lastSpurt ? '#ff2442' : '#000000');
+      rimMat.emissiveIntensity =
+        midRushActive
+          ? 0.42 + Math.sin(t * 16) * 0.22
+          : fever
+            ? 0.35 + Math.sin(t * 10) * 0.18
+            : lastSpurt
+              ? 0.28 + Math.sin(t * 14) * 0.16
+              : 0;
 
       // Animate floating ambient diorama particles
       const rising = locale === 'poolside' || locale === 'kitchen' || locale === 'gameshow';
+      const moteBoost = fever || midRushActive ? 1.45 : 1;
       for (const p of ambientMotes) {
-        const ang = p.baseAngle + t * p.speed;
-        const cycle = (t * 0.38 + p.yPhase) % 1;
+        const ang = p.baseAngle + t * p.speed * moteBoost;
+        const cycle = (t * 0.38 * moteBoost + p.yPhase) % 1;
         const y = rising ? 0.8 + cycle * 6.5 : 7.0 - cycle * 6.2;
         p.mesh.position.set(
           Math.cos(ang) * p.radius + Math.sin(t * 2 + p.yPhase) * 0.45,
@@ -1522,17 +1578,32 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         p.mesh.rotation.set(t * 2.1 + p.yPhase, t * 1.4, p.yPhase);
       }
 
-      const spinRate = lastSpurt ? 1.8 : fever ? 1.1 : 0.45;
+      const spinRate = lastSpurt || midRushActive ? 2.1 : fever ? 1.45 : 0.48;
       for (const s of spinParts) {
-        if (s.userData.spinAxis === 'y') s.rotation.y = t * spinRate * 1.4;
+        if (s.userData.spinAxis === 'y') s.rotation.y = t * spinRate * 1.5;
         else s.rotation.z = t * spinRate;
       }
       for (const sw of swayParts) {
-        const swayAmp = fever || lastSpurt ? 0.11 : 0.07;
+        const swayAmp = fever || lastSpurt || midRushActive ? 0.115 : 0.07;
         sw.obj.rotation.z = Math.sin(t * 3.1 + sw.phase) * swayAmp;
-        const bSy = 1 + Math.sin(t * 6.2 + sw.phase) * (fever || lastSpurt ? 0.075 : 0.035);
+        const bSy = 1 + Math.sin(t * 6.2 + sw.phase) * (fever || lastSpurt || midRushActive ? 0.075 : 0.035);
         const bXZ = 1 / Math.sqrt(bSy);
         sw.obj.scale.set(bXZ, bSy, bXZ);
+      }
+      // Reactive Bayou Frogs: gentle breathing normally, excited volume-preserving LEAPS on Fever/Frenzy/Slams!
+      for (const hp of hopParts) {
+        const excited = fever || midRushActive || impactPulse > 0.18;
+        if (excited) {
+          const hop = Math.abs(Math.sin(t * 7.5 + hp.phase));
+          hp.obj.position.y = hp.baseY + hop * (0.95 + impactPulse * 0.55);
+          const fSy = hop < 0.2 ? 0.72 + (hop / 0.2) * 0.28 : 1 + Math.sin(((hop - 0.2) / 0.8) * Math.PI) * 0.32;
+          const fXZ = 1 / Math.sqrt(fSy);
+          hp.obj.scale.set(fXZ, fSy, fXZ);
+        } else {
+          hp.obj.position.y = hp.baseY;
+          const breath = 1 + Math.sin(t * 4.5 + hp.phase) * 0.06;
+          hp.obj.scale.set(1 / Math.sqrt(breath), breath, 1 / Math.sqrt(breath));
+        }
       }
     },
     dispose() {
@@ -1541,6 +1612,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         disposeObject(sceneryGroup, false);
         sceneryGroup = null;
       }
+      for (const am of alertMats) am.dispose();
+      alertMats = [];
       ambientGeo.dispose();
       ambientMat.dispose();
       for (const tex of floorTexCache.values()) tex?.dispose();

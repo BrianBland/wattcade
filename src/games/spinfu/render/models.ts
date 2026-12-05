@@ -2012,8 +2012,8 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
     }
 
     case 'sea_catch': {
-      // 4 high-craft comical Harbor Winch Catches (Welly Boot + Starfish, Open Overflowing Chest, S-Curved Grand Piano, Toy Whale + Fountain)!
-      const v = variant % 4;
+      // 4 high-craft comical Harbor Winch Catches + secret 5th MYSTERY UFO catch!
+      const v = variant % 5;
       if (v === 0) {
         // Colossal Sculpted Rubber Fishing Boot with lugged sole, yellow cuff, strap buckle & clinging orange starfish!
         const bootMat = mats.toon('#258246');
@@ -2175,7 +2175,7 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
           caster.position.set(lx, 0.06, lz);
           body.add(caster);
         }
-      } else {
+      } else if (v === 3) {
         // Giant Chubby Pink Toy Whale with sweeping tail flukes, flippers, ribbed cream belly, rosy cheeks & twin-arc water fountain!
         const whaleMat = mats.toon('#ff5ea8');
         const bellyMat = mats.toon('#ffe5f2');
@@ -2219,6 +2219,56 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
           body.add(arc);
         }
         addEyes(body, mats, 0.94, 1.06, 0.38, 0.14, false);
+      } else {
+        // SECRET RARE 5TH CATCH: Chrome & Neon-Lime Katamari Flying Saucer ("MYSTERY UFO") with cute alien pilot inside!
+        const saucerMat = mats.toon('#d8e6f5', { emissive: '#6ca8ff', emissiveIntensity: 0.2 });
+        const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.32, 0.42, 20), saucerMat);
+        hull.position.y = 0.72;
+        body.add(hull);
+        const belly = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 0.68, 0.28, 20), mats.toon('#5d7294'));
+        belly.position.y = 0.38;
+        body.add(belly);
+        // Glowing neon-lime underside tractor ring!
+        const tractor = new THREE.Mesh(
+          new THREE.TorusGeometry(0.62, 0.11, 8, 18),
+          mats.toon('#7dff42', { emissive: '#44ff00', emissiveIntensity: 0.9 }),
+        );
+        tractor.rotation.x = Math.PI / 2;
+        tractor.position.y = 0.24;
+        body.add(tractor);
+        // Ring of 8 glowing magenta/cyan/gold rim lights!
+        const lightCols = ['#ff2bd6', '#38f2ff', '#ffe033', '#7dff42'];
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI * 2) / 8;
+          const lc = lightCols[i % lightCols.length]!;
+          const bulb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14, 8, 8),
+            mats.toon(lc, { emissive: lc, emissiveIntensity: 0.85 }),
+          );
+          bulb.position.set(Math.cos(a) * 1.18, 0.66, Math.sin(a) * 1.18);
+          body.add(bulb);
+        }
+        // Cute wide-eyed neon-green alien pilot peeking out inside the translucent glass cockpit dome!
+        const alienHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mats.toon('#5ce63c'));
+        alienHead.scale.set(1.05, 1.18, 0.95);
+        alienHead.position.set(0, 1.24, 0.04);
+        body.add(alienHead);
+        for (const sx of [-0.14, 0.14]) {
+          const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 6), mats.toon('#5ce63c'));
+          ant.position.set(sx, 1.62, 0.02);
+          ant.rotation.z = sx * -1.4;
+          body.add(ant);
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), mats.toon('#12121b'));
+          eye.scale.set(0.85, 1.25, 0.6);
+          eye.position.set(sx, 1.26, 0.31);
+          body.add(eye);
+        }
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+          mats.toon('#99ffef', { emissive: '#38f2ff', emissiveIntensity: 0.35, transparent: true, opacity: 0.52 }),
+        );
+        dome.position.y = 0.9;
+        body.add(dome);
       }
       break;
     }
@@ -2226,14 +2276,17 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
 
   enableShadows(body);
   if (isGolden) {
-    // Gleaming solid-gold bonus makeover + spinning star halo so players instantly sprint to snag it!
-    const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
-    body.traverse((c) => {
-      const m = c as THREE.Mesh;
-      if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
-        m.material = goldMat;
-      }
-    });
+    // Gleaming solid-gold bonus makeover + spinning star halo (keep custom neon sci-fi palette on Secret UFO!)
+    const keepCustomMat = kind === 'sea_catch' && variant % 5 === 4;
+    if (!keepCustomMat) {
+      const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
+      body.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
+          m.material = goldMat;
+        }
+      });
+    }
     const halo = new THREE.Group();
     halo.name = 'goldHalo';
     const ring = new THREE.Mesh(

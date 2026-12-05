@@ -18,7 +18,10 @@ export const module: GameModule = {
   progressLine(raw) {
     const s = raw as Partial<SpinFuSave> | undefined;
     if (!s?.bestWaves && !s?.bestScore) return null;
-    return `Best ${s.bestWaves ?? 0} waves · ${(s.bestScore ?? 0).toLocaleString()} pts`;
+    const cleared = s.pairingsCleared?.length ?? 0;
+    const secrets = s.discoveredSecrets?.length ?? 0;
+    const meta = cleared > 0 ? ` · ${cleared}/18 acts${secrets > 0 ? ` · ★${secrets}` : ''}` : '';
+    return `Best ${s.bestWaves ?? 0} waves · ${(s.bestScore ?? 0).toLocaleString()} pts${meta}`;
   },
   createSim(ctx, opts) {
     return createSpinFuSim(ctx, opts as SpinFuOpts | undefined);

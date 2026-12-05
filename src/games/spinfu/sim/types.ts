@@ -440,6 +440,8 @@ export interface SpinFuSave {
   bossesDefeated: number;
   calK?: number;
   pairingBests?: Record<string, number>;
+  discoveredSecrets?: string[];
+  pairingsCleared?: string[];
 }
 
 export interface SpinFuCheckpoint {

@@ -127,6 +127,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     bossesDefeated: 0,
   };
   const pairingBests: Record<string, number> = { ...(saved.pairingBests ?? {}) };
+  const discoveredSecrets = new Set<string>(saved.discoveredSecrets ?? []);
+  const pairingsCleared = new Set<string>(saved.pairingsCleared ?? []);
 
   const calibTuning = () => ({
     ...DEFAULT_CALIB,
@@ -226,7 +228,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let paperShedAccum = 0;
   let facePeltAccum = 0;
   let dustTrailAccum = 0;
-  const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE'] as const;
+  let beatRecordThisWave = false;
+  const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE', 'MYSTERY UFO'] as const;
 
   function activeCadenceBand(): { cueRpm: number; rpmMin: number; rpmMax?: number } {
     const p = currentPairing;
@@ -487,6 +490,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   function spawnWinchCatch(isGolden = false): void {
     const variant = winchCatchIdx % WINCH_CATCHES.length;
+    const isSecretUfo = variant === 4;
+    const gold = isGolden || isSecretUfo;
     winchProgress = 0.14;
     enemies.push({
       id: nextEntityId++,
@@ -503,7 +508,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       state: 'approach',
       deathMode: 'launch',
       moveStyle: 'march',
-      isGolden,
+      isGolden: gold,
       orbitAngle: 0,
       orbitLife: 0,
       vx: 0,
@@ -512,7 +517,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       spinV: 0,
       rotY: Math.PI * 0.34,
       rotX: 0,
-      scale: isGolden ? 1.2 : 1.05,
+      scale: isSecretUfo ? 1.24 : gold ? 1.2 : 1.05,
       squash: 1,
       blush: 0,
       hitFlash: 0,
@@ -524,6 +529,25 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       isBoss: false,
       clusterId: 0,
     });
+  }
+
+  function checkLinearRecordMilestone(x: number, y: number, z: number): void {
+    const prevBest = pairingBests[currentPairing.id] ?? 0;
+    if (!beatRecordThisWave && prevBest > 0 && conveyorCuts > prevBest) {
+      beatRecordThisWave = true;
+      triggerImpactFrame(0.055, '#ffd836');
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
+      spawnImpact(x, y + 0.6, z, 'sparkle', '#38f2ff', {
+        word: 'NEW RECORD!!',
+        accent: '#fff566',
+        ringRadius: 2.6,
+        size: 1.28,
+      });
+      spawnDebrisBurst(x, y + 0.4, z, 12, 'star', ['#38f2ff', '#ffd836', '#ffffff'], 6.8, 1.2);
+      pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
+      pushCue('announce', { text: 'NEW RECORD!', intensity: 0.95 });
+      pushCrowd('cheer', 1.0);
+    }
   }
 
   function startNewWave(isFirst: boolean): void {
@@ -545,6 +569,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     winchTension = 0;
     winchCatchIdx = 0;
     beltSpeed = 0;
+    beatRecordThisWave = false;
     lastSpurtAnnounced = false;
     midRushTriggered = false;
     midRushRemainingS = 0;
@@ -624,6 +649,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       bossesDefeated: (saved.bossesDefeated ?? 0) + bossesDefeated,
       calK: +calK.toFixed(5),
       pairingBests: { ...pairingBests },
+      discoveredSecrets: [...discoveredSecrets],
+      pairingsCleared: [...pairingsCleared],
     };
     ctx.save(next);
   }
@@ -1000,6 +1027,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             const isMega = e.scale >= 1.35;
             conveyorJamPct = 0;
             conveyorCuts += isMega ? 3 : e.isGolden ? 2 : 1;
+            checkLinearRecordMilestone(0.5, 1.65, CONVEYOR_Z);
             waveKos++;
             totalKos++;
             combo++;
@@ -1237,6 +1265,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const snappedInMouth = jawSnapTimer > 0 && e.x >= -0.85 && e.x <= 1.22;
       if (snappedInMouth) {
         conveyorCuts += e.isGolden ? 2 : 1;
+        checkLinearRecordMilestone(0.15, 1.9, CONVEYOR_Z);
         waveKos++;
         totalKos++;
         combo++;
@@ -1360,20 +1389,28 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     if (winchProgress >= 1.0) {
+      const isSecretUfo = catchItem.variant === 4;
       conveyorCuts++;
+      checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
       winchCatchIdx++;
       waveKos++;
       totalKos++;
       combo++;
       if (combo > bestCombo) bestCombo = combo;
-      score += catchItem.isGolden ? 520 : 320;
-      hype = Math.min(100, hype + 16);
-      ratingsPct = Math.min(100, ratingsPct + 3.0);
-      happyS = Math.max(happyS, 0.95);
-      cameraShake = Math.max(cameraShake, 0.44);
-      cameraZoomPunch = Math.max(cameraZoomPunch, 0.78);
-      hitstopS = Math.max(hitstopS, 0.05);
-      triggerImpactFrame(0.065, catchItem.isGolden ? '#ffd836' : '#38e8ff');
+      score += isSecretUfo ? 800 : catchItem.isGolden ? 520 : 320;
+      hype = Math.min(100, hype + (isSecretUfo ? 24 : 16));
+      ratingsPct = Math.min(100, ratingsPct + (isSecretUfo ? 5.0 : 3.0));
+      happyS = Math.max(happyS, isSecretUfo ? 1.2 : 0.95);
+      cameraShake = Math.max(cameraShake, isSecretUfo ? 0.56 : 0.44);
+      cameraZoomPunch = Math.max(cameraZoomPunch, isSecretUfo ? 0.95 : 0.78);
+      hitstopS = Math.max(hitstopS, isSecretUfo ? 0.06 : 0.05);
+      triggerImpactFrame(isSecretUfo ? 0.075 : 0.065, isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff');
+
+      if (isSecretUfo) {
+        discoveredSecrets.add('harbor_ufo');
+        ctx.emit({ type: 'secret-catch', data: { secret: 'harbor_ufo', wave: waveNumber } });
+        pushCue('announce', { text: 'SECRET UFO!!', intensity: 1 });
+      }
 
       // Fling the landed catch triumphantly over the dock!
       catchItem.state = 'knocked';
@@ -1384,14 +1421,23 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       catchItem.spinV = 11;
 
       spawnDebrisBurst(-0.6, 1.5, CONVEYOR_Z, 14, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 7.2, 1.25);
-      spawnDebrisBurst(-0.6, 1.7, CONVEYOR_Z, catchItem.isGolden ? 16 : 9, 'coin', ['#ffd836', '#fff599'], 7.4, 1.25);
-      spawnImpact(-0.4, 2.05, CONVEYOR_Z, 'crash', catchItem.isGolden ? '#ffd836' : '#38e8ff', {
-        word: catchItem.isGolden ? 'JACKPOT!!' : 'LANDED!!',
+      spawnDebrisBurst(
+        -0.6,
+        1.7,
+        CONVEYOR_Z,
+        isSecretUfo ? 20 : catchItem.isGolden ? 16 : 9,
+        'coin',
+        isSecretUfo ? ['#66ff33', '#ffd836', '#38e8ff'] : ['#ffd836', '#fff599'],
+        7.4,
+        1.25,
+      );
+      spawnImpact(-0.4, 2.05, CONVEYOR_Z, 'crash', isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff', {
+        word: isSecretUfo ? 'SECRET CATCH!!' : catchItem.isGolden ? 'JACKPOT!!' : 'LANDED!!',
         accent: '#ffffff',
-        ringRadius: 2.6,
-        size: 1.3,
+        ringRadius: isSecretUfo ? 3.2 : 2.6,
+        size: isSecretUfo ? 1.45 : 1.3,
       });
-      pushCue(catchItem.isGolden ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCue(catchItem.isGolden || isSecretUfo ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       pushCrowd('cheer', 1.8);
 
       // Hook the next comical heavy catch!
@@ -1588,6 +1634,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   function finishWave(): void {
     wavesCleared++;
+    pairingsCleared.add(currentPairing.id);
     const isLinear = currentPairing.mode !== 'orbit';
     const waveMetric = isLinear ? conveyorCuts : waveKos;
     const prevBest = pairingBests[currentPairing.id] ?? 0;

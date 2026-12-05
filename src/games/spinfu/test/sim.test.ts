@@ -346,4 +346,98 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(fastSnap.rider.totalBonks).toBeLessThanOrEqual(1);
     expect(slowSnap.rider.totalBonks).toBeGreaterThan(targetSwarmSnap.rider.totalBonks);
   });
+
+  it('enforces Act-1 rhythm ceiling (TOO FAST! snout bounce) on gator_piranhas, then telegraphs 4-beat count-in into uncapped Feeding Frenzy', () => {
+    // Over-spinning in Act 1 triggers jawChatter and closed-snout TOO FAST! bounce!
+    const tooFast = makeSession('spin', 107, { pairing: 'gator_piranhas' });
+    let sawChatter = false;
+    let sawTooFastWord = false;
+    for (let i = 0; i < 30 * 14; i++) {
+      tooFast.step(1);
+      const snap = tooFast.sim.snapshot() as SpinFuSnapshot;
+      if (snap.conveyor.jawChatter) sawChatter = true;
+      if (snap.impacts.some((im) => im.word === 'TOO FAST!')) sawTooFastWord = true;
+    }
+    expect(sawChatter).toBe(true);
+    expect(sawTooFastWord).toBe(true);
+
+    // Following target cadence chomps Act 1 cleanly, hits 4-beat telegraph (lifting rpmMax immediately!), then enters Act 2 Frenzy!
+    const rhythm = makeSession('target-follow', 107, { pairing: 'gator_piranhas' });
+    const act1Hud = rhythm.sim.hud?.();
+    expect(act1Hud?.targetCadence?.min).toBe(80);
+    expect(act1Hud?.targetCadence?.max).toBe(98);
+
+    let sawTelegraph = false;
+    let telegraphLiftedMax = false;
+    let sawFrenzy = false;
+    const seenBeats = new Set<number>();
+    const seenSeq = new Set<number>();
+    for (let i = 0; i < 30 * 38; i++) {
+      rhythm.step(1);
+      const snap = rhythm.sim.snapshot() as SpinFuSnapshot;
+      if (snap.phase !== 'wave') continue;
+      for (const cue of snap.audioCues) {
+        if (seenSeq.has(cue.seq)) continue;
+        seenSeq.add(cue.seq);
+        if (cue.kind === 'count_in' && cue.beat) seenBeats.add(cue.beat);
+      }
+      if (snap.midRush.telegraph) {
+        sawTelegraph = true;
+        const tHud = rhythm.sim.hud?.();
+        if (tHud?.targetCadence?.max === undefined && (tHud?.targetCadence?.min ?? 0) >= 100) {
+          telegraphLiftedMax = true;
+        }
+      }
+      if (snap.midRush.active && snap.conveyor.frenzy && snap.midRush.label === 'FEEDING FRENZY!!') {
+        sawFrenzy = true;
+        break;
+      }
+    }
+    expect(sawTelegraph).toBe(true);
+    expect(telegraphLiftedMax).toBe(true);
+    expect(seenBeats.size).toBe(4);
+    expect(sawFrenzy).toBe(true);
+  });
+
+  it('delivers genuine meta-variance across wave structures (steady recovery, mega_target audit stack, double_time timber surge)', () => {
+    // 1. Steady recovery wave (fans_airplanes) stays pure uninterrupted flow — never fires a mid-wave rush!
+    const recovery = makeSession('target-follow', 113, { pairing: 'fans_airplanes' });
+    let recoveryInterrupted = false;
+    for (let i = 0; i < 30 * 50; i++) {
+      recovery.step(1);
+      const snap = recovery.sim.snapshot() as SpinFuSnapshot;
+      if (snap.phase === 'grade') break;
+      if (snap.midRush.active || snap.midRush.telegraph) recoveryInterrupted = true;
+    }
+    expect(recoveryInterrupted).toBe(false);
+
+    // 2. Mega-Target wave (shredder_paper) spawns a towering golden BOSS AUDIT!! mega-stack mid-wave!
+    const audit = makeSession('target-follow', 113, { pairing: 'shredder_paper' });
+    let sawMegaStack = false;
+    for (let i = 0; i < 30 * 28; i++) {
+      audit.step(1);
+      const snap = audit.sim.snapshot() as SpinFuSnapshot;
+      if (snap.enemies.some((e) => e.isGolden && e.scale >= 1.35)) {
+        sawMegaStack = true;
+        break;
+      }
+    }
+    expect(sawMegaStack).toBe(true);
+
+    // 3. Double-Time wave (sawmill_logs) shifts its cadence floor up and lifts its ceiling for TIMBER SURGE!!
+    const timber = makeSession('target-follow', 113, { pairing: 'sawmill_logs' });
+    let sawSurgeShift = false;
+    for (let i = 0; i < 30 * 34; i++) {
+      timber.step(1);
+      const snap = timber.sim.snapshot() as SpinFuSnapshot;
+      if (snap.phase === 'wave' && snap.midRush.active && snap.midRush.label === 'TIMBER SURGE!!') {
+        const hud = timber.sim.hud?.();
+        if ((hud?.targetCadence?.min ?? 0) >= 100 && hud?.targetCadence?.max === undefined) {
+          sawSurgeShift = true;
+          break;
+        }
+      }
+    }
+    expect(sawSurgeShift).toBe(true);
+  });
 });

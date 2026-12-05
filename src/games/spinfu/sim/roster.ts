@@ -2,11 +2,12 @@
 import type { WavePairing, WeightClass } from './types';
 
 export const ROSTER: readonly WavePairing[] = [
-  // ===== FEATHER / RECOVERY (45–68s, light resistance, breezy 74–90 RPM) =====
+  // ===== FEATHER / RECOVERY (45–68s, light resistance, breezy 74–90 RPM — pure steady recovery flow!) =====
   {
     id: 'fans_airplanes',
     mode: 'orbit',
     weightClass: 'feather',
+    structure: 'steady',
     weapon: {
       id: 'fans',
       name: 'Hand Fan',
@@ -49,6 +50,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'noodles_ducks',
     mode: 'orbit',
     weightClass: 'feather',
+    structure: 'steady',
     weapon: {
       id: 'noodles',
       name: 'Pool Noodle',
@@ -91,6 +93,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'dusters_bunnies',
     mode: 'orbit',
     weightClass: 'feather',
+    structure: 'steady',
     weapon: {
       id: 'dusters',
       name: 'Feather Duster',
@@ -135,6 +138,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'tacks_balloons',
     mode: 'orbit',
     weightClass: 'swarm',
+    structure: 'gold_rush',
+    twistLabel: 'GOLD RUSH!!',
     weapon: {
       id: 'tacks',
       name: 'Giant Thumbtack',
@@ -176,6 +181,10 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'knives_veggies',
     mode: 'orbit',
     weightClass: 'swarm',
+    structure: 'double_time',
+    sprintCueRpm: 114,
+    sprintRpmMin: 105,
+    twistLabel: 'CHOP FRENZY!!',
     weapon: {
       id: 'knives',
       name: 'Chef Knife',
@@ -205,8 +214,9 @@ export const ROSTER: readonly WavePairing[] = [
     durationMinS: 36,
     durationMaxS: 50,
     targetFtp: 0.84,
-    cueRpm: 106,
-    rpmMin: 95,
+    cueRpm: 102,
+    rpmMin: 92,
+    rpmMax: 108,
     zoneMin: 3,
     zoneMax: 4,
     callout: 'SLICE!',
@@ -219,6 +229,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'gloves_butts',
     mode: 'orbit',
     weightClass: 'cruise',
+    structure: 'gold_rush',
+    twistLabel: 'GOLD RUSH!!',
     weapon: {
       id: 'gloves',
       name: 'Spanking Hand',
@@ -261,6 +273,10 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'pans_clocks',
     mode: 'orbit',
     weightClass: 'cruise',
+    structure: 'double_time',
+    sprintCueRpm: 106,
+    sprintRpmMin: 98,
+    twistLabel: 'ALARM SPRINT!!',
     weapon: {
       id: 'pans',
       name: 'Frying Pan',
@@ -292,7 +308,7 @@ export const ROSTER: readonly WavePairing[] = [
     targetFtp: 0.80,
     cueRpm: 88,
     rpmMin: 78,
-    rpmMax: 102,
+    rpmMax: 98,
     zoneMin: 2,
     zoneMax: 3,
     callout: 'CLANG!',
@@ -303,6 +319,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'toothbrushes_boots',
     mode: 'orbit',
     weightClass: 'cruise',
+    structure: 'steady',
     weapon: {
       id: 'toothbrushes',
       name: 'Toothbrush',
@@ -347,6 +364,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'bowling_pins',
     mode: 'orbit',
     weightClass: 'heavy',
+    structure: 'steady',
     weapon: {
       id: 'bowling',
       name: 'Bowling Ball',
@@ -390,6 +408,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'salmon_piggy',
     mode: 'orbit',
     weightClass: 'heavy',
+    structure: 'mega_target',
+    twistLabel: 'GOLD VAULT!!',
     weapon: {
       id: 'salmon',
       name: 'Frozen Salmon',
@@ -433,6 +453,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'mallet_vending',
     mode: 'orbit',
     weightClass: 'heavy',
+    structure: 'mega_target',
+    twistLabel: 'MEGA VENDER!!',
     weapon: {
       id: 'mallet',
       name: '100t Mallet',
@@ -473,11 +495,15 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'gasp',
   },
 
-  // ===== CONTINUOUS CONVEYOR-BELT SPRINTS (25–36s, Full-Send score rush!) =====
+  // ===== CONTINUOUS CONVEYOR-BELT SPRINTS (25–36s, varied structures: double-time sprint vs. mega audit vs. steady!) =====
   {
     id: 'sawmill_logs',
     mode: 'conveyor',
     weightClass: 'sprint',
+    structure: 'double_time',
+    sprintCueRpm: 108,
+    sprintRpmMin: 100,
+    twistLabel: 'TIMBER SURGE!!',
     weapon: {
       id: 'buzzsaw',
       name: 'Circular Saw',
@@ -507,8 +533,9 @@ export const ROSTER: readonly WavePairing[] = [
     durationMinS: 26,
     durationMaxS: 34,
     targetFtp: 1.12,
-    cueRpm: 92,
+    cueRpm: 90,
     rpmMin: 80,
+    rpmMax: 98,
     zoneMin: 4,
     zoneMax: 5,
     callout: 'SAW IT!',
@@ -520,6 +547,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'shredder_paper',
     mode: 'conveyor',
     weightClass: 'sprint',
+    structure: 'mega_target',
+    twistLabel: 'BOSS AUDIT!!',
     weapon: {
       id: 'shredder',
       name: 'Turbo Shredder',
@@ -562,6 +591,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'grater_cheese',
     mode: 'conveyor',
     weightClass: 'sprint',
+    structure: 'steady',
     weapon: {
       id: 'grater',
       name: 'Rotary Grater',
@@ -601,11 +631,15 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'ooh',
   },
 
-  // ===== CHOMP / RIVER RAPIDS RHYTHM-SPRINT (28–38s, 1 crank rev = 1 alligator jaw snap!) =====
+  // ===== CHOMP / RHYTHM-HEAVEN 2-ACT RIVER RAPIDS (Act 1: 80–98 RPM steady rhythm -> 2s telegraph -> Act 2: 102+ RPM Frenzy!) =====
   {
     id: 'gator_piranhas',
     mode: 'chomp',
     weightClass: 'sprint',
+    structure: 'double_time',
+    sprintCueRpm: 108,
+    sprintRpmMin: 102,
+    twistLabel: 'FEEDING FRENZY!!',
     weapon: {
       id: 'gator_jaw',
       name: 'Alligator Bike',
@@ -625,7 +659,7 @@ export const ROSTER: readonly WavePairing[] = [
       id: 'piranhas',
       name: 'Leaping Piranhas',
       hp: 1,
-      speed: 4.8,
+      speed: 4.5,
       radius: 0.72,
       mass: 0.9,
       formation: 'conveyor',
@@ -634,9 +668,10 @@ export const ROSTER: readonly WavePairing[] = [
     },
     durationMinS: 28,
     durationMaxS: 38,
-    targetFtp: 0.98,
-    cueRpm: 102,
-    rpmMin: 88,
+    targetFtp: 0.96,
+    cueRpm: 88,
+    rpmMin: 80,
+    rpmMax: 98,
     zoneMin: 3,
     zoneMax: 5,
     callout: 'CHOMP!',
@@ -645,11 +680,13 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'cheer',
   },
 
-  // ===== WINCH / HIGH-TORQUE TUG-OF-WAR (30–40s, heavy climb resistance, haul absurd catches onto the dock!) =====
+  // ===== WINCH / HIGH-TORQUE TUG-OF-WAR (30–40s, heavy climb resistance + "THE BIG ONE!!" mega catch climax!) =====
   {
     id: 'winch_catches',
     mode: 'winch',
     weightClass: 'heavy',
+    structure: 'mega_target',
+    twistLabel: 'THE BIG ONE!!',
     weapon: {
       id: 'winch',
       name: 'Harbor Winch Bike',
@@ -690,11 +727,12 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'ooh',
   },
 
-  // ===== BOSS / OVERDRIVE FINALE (26–34s, explosive surge!) =====
+  // ===== BOSS / OVERDRIVE FINALE (26–34s, explosive 3-phase armor-break showdown!) =====
   {
     id: 'boss_duckzilla',
     mode: 'orbit',
     weightClass: 'boss',
+    structure: 'boss',
     weapon: {
       id: 'pinata_bat',
       name: 'Piñata Bat',
@@ -738,6 +776,7 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'boss_clutter',
     mode: 'orbit',
     weightClass: 'boss',
+    structure: 'boss',
     weapon: {
       id: 'wrecking_ball',
       name: 'Wrecking Ball',

@@ -331,17 +331,20 @@ function drawMinimalHud(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
     shadow: 4,
   });
 
-  // Mid-wave WarioWare Twist Ribbon ("GOLD RUSH!!" / "TURBO BELT!!")
-  if (snap.midRush.active) {
+  // Rhythm-Heaven 4-Beat Telegraph Ribbon ("SPEED UP! ● ● ○ ○") OR Active Twist Ribbon ("FEEDING FRENZY!!" / "BOSS AUDIT!!")
+  if (snap.midRush.telegraph || snap.midRush.active) {
     const cx = lay.safe.x + lay.safe.w / 2;
     const cy = lay.header.y + lay.header.h * 0.48;
-    const pulse = 1 + Math.sin(snap.t * 18) * 0.06;
+    const isTelegraph = snap.midRush.telegraph;
+    const beatPulse = isTelegraph ? 1 + Math.abs(Math.sin(snap.t * Math.PI * 2)) * 0.09 : 1 + Math.sin(snap.t * 18) * 0.06;
+    const sx = beatPulse;
+    const sy = 1 / Math.sqrt(beatPulse);
     g.save();
     g.translate(cx, cy);
     g.rotate(-0.04);
-    g.scale(pulse, pulse);
-    const rw = 228;
-    const rh = 34;
+    g.scale(sx, sy);
+    const rw = isTelegraph ? 264 : 236;
+    const rh = isTelegraph ? 42 : 34;
     const sk = 12;
     g.beginPath();
     g.moveTo(-rw / 2 + sk, -rh / 2);
@@ -349,12 +352,30 @@ function drawMinimalHud(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
     g.lineTo(rw / 2 - sk, rh / 2);
     g.lineTo(-rw / 2 - sk, rh / 2);
     g.closePath();
-    g.fillStyle = '#ff2442';
+    g.fillStyle = isTelegraph ? '#ff8c00' : '#ff2442';
     g.fill();
     g.lineWidth = 4;
-    g.strokeStyle = '#ffd836';
+    g.strokeStyle = isTelegraph ? '#ffffff' : '#ffd836';
     g.stroke();
-    comicText(g, snap.midRush.label, 0, 1, 24, '#fff566', { ink: 5, shadow: 3 });
+
+    if (isTelegraph) {
+      const targetRpm = snap.weapon.rpmMin;
+      comicText(g, `SPEED UP! ${targetRpm}+`, 0, -6, 20, '#ffffff', { ink: 4, shadow: 2 });
+      // 4 glowing Rhythm-Heaven beat pips (1 - 2 - 3 - 4!)
+      for (let b = 1; b <= 4; b++) {
+        const px = (b - 2.5) * 24;
+        const lit = b <= snap.midRush.beat;
+        g.beginPath();
+        g.arc(px, 11, lit ? 5.5 : 4, 0, Math.PI * 2);
+        g.fillStyle = lit ? '#fff566' : 'rgba(18, 8, 33, 0.55)';
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = '#120821';
+        g.stroke();
+      }
+    } else {
+      comicText(g, snap.midRush.label, 0, 1, 24, '#fff566', { ink: 5, shadow: 3 });
+    }
     g.restore();
   }
   g.restore();

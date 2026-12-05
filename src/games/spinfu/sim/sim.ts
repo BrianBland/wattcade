@@ -174,6 +174,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let midRushTriggered = false;
   let midRushRemainingS = 0;
   let midRushLabel = '';
+  let subPhase: 'main' | 'telegraph' | 'frenzy' = 'main';
+  let telegraphRemainingS = 0;
+  let countInBeat = 0;
+  let megaTargetSpawned = false;
   let goldenSpawnTimer = 8.5;
   let conveyorSpawnCount = 0;
 
@@ -213,6 +217,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let conveyorJamPct = 0;
   let jawOpen = 0.25;
   let jawSnapTimer = 0;
+  let jawChatter = false;
   let winchProgress = 0.12;
   let winchTension = 0;
   let winchCatchIdx = 0;
@@ -221,6 +226,19 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let facePeltAccum = 0;
   let dustTrailAccum = 0;
   const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE'] as const;
+
+  function activeCadenceBand(): { cueRpm: number; rpmMin: number; rpmMax?: number } {
+    const p = currentPairing;
+    if (p.structure === 'double_time' && (subPhase === 'telegraph' || subPhase === 'frenzy')) {
+      // Lift upper cap IMMEDIATELY on telegraph so speeding up early is never penalized!
+      return {
+        cueRpm: p.sprintCueRpm ?? Math.round(p.cueRpm * 1.18),
+        rpmMin: p.sprintRpmMin ?? Math.round(p.rpmMin * 1.18),
+        rpmMax: undefined,
+      };
+    }
+    return { cueRpm: p.cueRpm, rpmMin: p.rpmMin, rpmMax: p.rpmMax };
+  }
 
   let turntableAngle = 0;
   let turntableStart = 0;
@@ -514,6 +532,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     conveyorJamPct = 0;
     jawOpen = 0.25;
     jawSnapTimer = 0;
+    jawChatter = false;
     winchProgress = 0.14;
     winchTension = 0;
     winchCatchIdx = 0;
@@ -522,6 +541,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     midRushTriggered = false;
     midRushRemainingS = 0;
     midRushLabel = '';
+    subPhase = 'main';
+    telegraphRemainingS = 0;
+    countInBeat = 0;
+    megaTargetSpawned = false;
     goldenSpawnTimer = 7.5 + ctx.rng() * 3.0;
     bossSpawned = false;
     bossDefeatedThisWave = false;
@@ -866,8 +889,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         e.wobble += dt * (24 + cadence * 0.35);
 
         // Stage-tuned output check: require real cadence or wattage for this conveyor stage!
+        const band = activeCadenceBand();
         const paceRatio = Math.max(
-          cadence / Math.max(1, currentPairing.rpmMin),
+          cadence / Math.max(1, band.rpmMin),
           ftpFraction / Math.max(0.2, currentPairing.targetFtp * 0.85),
         );
         const enoughOutput = paceRatio >= 0.90;
@@ -965,19 +989,25 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           }
 
           if (e.hp <= 0) {
+            const isMega = e.scale >= 1.35;
             conveyorJamPct = 0;
-            conveyorCuts += e.isGolden ? 2 : 1;
+            conveyorCuts += isMega ? 3 : e.isGolden ? 2 : 1;
             waveKos++;
             totalKos++;
             combo++;
             if (combo > bestCombo) bestCombo = combo;
             const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
-            score += Math.round((e.isGolden ? 180 : 60) * mult);
-            hype = Math.min(100, hype + (e.isGolden ? 9 : 4.5));
-            ratingsPct = Math.min(100, ratingsPct + 0.8);
-            happyS = Math.max(happyS, e.isGolden ? 0.75 : 0.4);
-            cameraShake = Math.max(cameraShake, e.isGolden ? 0.28 : 0.16);
-            if (e.isGolden) cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
+            score += Math.round((isMega ? 360 : e.isGolden ? 180 : 60) * mult);
+            hype = Math.min(100, hype + (isMega ? 16 : e.isGolden ? 9 : 4.5));
+            ratingsPct = Math.min(100, ratingsPct + (isMega ? 2.5 : 0.8));
+            happyS = Math.max(happyS, isMega ? 0.95 : e.isGolden ? 0.75 : 0.4);
+            cameraShake = Math.max(cameraShake, isMega ? 0.44 : e.isGolden ? 0.28 : 0.16);
+            if (isMega) {
+              cameraZoomPunch = Math.max(cameraZoomPunch, 0.8);
+              landSquashVel = 3.2;
+            } else if (e.isGolden) {
+              cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
+            }
 
             e.state = 'knocked';
             e.knockLife = 0;
@@ -991,7 +1021,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               spawnDebrisBurst(0.45, 1.15, CONVEYOR_Z, 8, 'sawdust', ['#f5cc7a', '#fff0c2', '#d9a04e'], 6.2, 0.28, { vx: 3.2, vz: 0 });
               spawnFloorMess(2.8 + ctx.rng() * 4.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3.8, '#e6b86a', 1.15);
             } else if (e.kind === 'paperwork') {
-              spawnDebrisBurst(0.5, 1.15, CONVEYOR_Z, 12, 'paper_strip', ['#ffffff', '#ff3b5c', '#4bc6ff', '#ffe033'], 6.8, 1.15, { vx: 3.8, vz: 0 });
+              spawnDebrisBurst(0.5, 1.15, CONVEYOR_Z, isMega ? 20 : 12, 'paper_strip', ['#ffffff', '#ff3b5c', '#4bc6ff', '#ffe033'], 6.8, 1.15, { vx: 3.8, vz: 0 });
               spawnFloorMess(2.6 + ctx.rng() * 4.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3.8, '#ffffff', 1.0);
             } else {
               spawnDebrisBurst(0.5, 1.05, CONVEYOR_Z, 12, 'cheese_shred', ['#ffe033', '#ffb700', '#fff699'], 6.4, 1.2, { vx: 3.6, vz: 0 });
@@ -999,12 +1029,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             }
 
             if (e.isGolden) {
-              spawnDebrisBurst(0.5, 1.4, CONVEYOR_Z, 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.2);
+              spawnDebrisBurst(0.5, 1.4, CONVEYOR_Z, isMega ? 16 : 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.2);
               spawnImpact(0.5, 1.6, CONVEYOR_Z, 'sparkle', '#ffd836', {
-                word: 'GOLD!!',
+                word: isMega ? 'AUDITED!!' : 'GOLD!!',
                 accent: '#ffffff',
-                ringRadius: 2.3,
-                size: 1.2,
+                ringRadius: isMega ? 2.8 : 2.3,
+                size: isMega ? 1.35 : 1.2,
               });
               pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
               pushCrowd('cheer', 2.0);
@@ -1031,37 +1061,55 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     conveyorCutProgress = activeCutProgress;
   }
 
-  /** Animatronic Alligator Bike vs. Leaping Piranhas (1 crank rotation = 1 full jaw open -> SNAP chomp!) */
+  /**
+   * Rhythm-Heaven 2-Act Animatronic Alligator Bike vs. Leaping Piranhas!
+   * - Act 1 (80–98 RPM): every bite requires a real 1:1 jaw snap! Inside the band, approaching fish subtly
+   *   phase-assist onto your downstroke snap; too slow (< 80 RPM) lets fish slip past the open jaws;
+   *   too fast (> 98 RPM) chatters the jaws shut early so fish BONK off the closed snout ("TOO FAST!").
+   * - 2s Telegraph Breath Gap: stops spawning so Act 1 clears cleanly, lifts upper RPM cap IMMEDIATELY,
+   *   and counts in 1-2-3-4 to the uncapped Act 2 FEEDING FRENZY!! (102+ RPM).
+   */
   function updateChompSprint(
     dt: Seconds,
     prevAngle: number,
     dAngle: number,
     cadence: number,
-    ftpFraction: number,
+    _ftpFraction: number,
   ): void {
     const def = currentPairing.enemy;
-    const turboBoost = midRushRemainingS > 0 ? 1.32 : 1.0;
+    const band = activeCadenceBand();
+    const inFrenzy = subPhase === 'frenzy';
+    const inTelegraph = subPhase === 'telegraph';
 
-    // River rapids rush continuously left-to-right even if the rider slows down!
-    const targetRiver = (3.85 + (currentPairing.cueRpm / 100) * 1.25 + (cadence / 95) * 0.8 + ftpFraction * 0.65) * turboBoost;
+    // Fixed steady river speed per act so rhythm stays crisp & readable (never rubber-bands with bad cadence!)
+    const targetRiver = inFrenzy ? 6.15 : inTelegraph ? 5.25 : 4.55;
     beltSpeed += (targetRiver - beltSpeed) * Math.min(1, dt * 6);
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
 
-    // 1:1 Mechanical crank-to-jaw coupling: opens wide on upstroke, SNAPS SHUT once per full crank revolution!
-    jawOpen = Math.pow(Math.max(0, 0.5 + 0.5 * Math.sin(weaponAngle)), 1.15);
-    jawSnapTimer = Math.max(0, jawSnapTimer - dt);
+    // Cadence-band evaluation: Act 1 enforces [rpmMin, rpmMax]; telegraph & Act 2 lift the upper cap completely!
+    const tooFast = subPhase === 'main' && band.rpmMax !== undefined && cadence > band.rpmMax + 2;
+    const inBand = cadence >= band.rpmMin - 2 && !tooFast;
+    jawChatter = tooFast;
 
-    // Detect crossing the bite-close angle (3*PI/2 = bottom of sine -> SNAP!)
+    // 1:1 Mechanical crank-to-jaw coupling (when over-spinning in Act 1, jaws chatter tight & refuse to open wide!)
+    jawSnapTimer = Math.max(0, jawSnapTimer - dt);
     const snapAngle = Math.PI * 1.5;
-    if (dAngle > 0.005 && inSweptArc(prevAngle, dAngle, snapAngle, 0.22)) {
-      jawSnapTimer = 0.22;
-      if (cadence >= 35) {
-        pushCue('hit', { hitStyle: 'chomp', combo, rpm: Math.round(spinSpeedRpm) });
+    if (tooFast) {
+      jawOpen = 0.06 + Math.abs(Math.sin(t * 46)) * 0.14;
+      jawSnapTimer = 0;
+    } else {
+      jawOpen = Math.pow(Math.max(0, 0.5 + 0.5 * Math.sin(weaponAngle)), 1.15);
+      // Detect crossing the bite-close angle (3*PI/2 = bottom of sine -> real SNAP!)
+      if (dAngle > 0.005 && inSweptArc(prevAngle, dAngle, snapAngle, 0.24)) {
+        jawSnapTimer = 0.24;
+        if (cadence >= 35) {
+          pushCue('hit', { hitStyle: 'chomp', combo, rpm: Math.round(spinSpeedRpm) });
+        }
       }
     }
 
-    // Periodic river spray into the visor if rider lets cadence sag!
-    if (cadence < currentPairing.rpmMin * 0.85) {
+    // Periodic river spray into the visor if rider lets cadence sag below the floor (skip during telegraph grace)!
+    if (!inTelegraph && cadence < band.rpmMin * 0.88) {
       facePeltAccum += dt * 0.85;
       if (facePeltAccum >= 1) {
         facePeltAccum -= 1;
@@ -1073,17 +1121,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       facePeltAccum = Math.max(0, facePeltAccum - dt * 1.2);
     }
 
-    // Keep river rapids fed with leaping piranhas!
+    // Keep river rapids fed with rhythmic leaping piranhas — PAUSE spawning during the 2s telegraph breath gap!
     const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => b.x - a.x);
     const tailX = approaching.length > 0 ? approaching[approaching.length - 1]!.x : -12;
-    if (approaching.length < 6 && tailX > -9.0) {
+    const desiredSpacing = inFrenzy ? 2.15 : 3.05;
+    if (!inTelegraph && approaching.length < 6 && tailX > -9.2) {
       conveyorSpawnCount++;
-      const isGolden = midRushRemainingS > 0 ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
+      const isGolden = inFrenzy ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
       enemies.push({
         id: nextEntityId++,
         kind: 'piranhas',
         variant: conveyorSpawnCount % Math.max(1, def.variants),
-        x: Math.min(-10.8, tailX - (2.4 + ctx.rng() * 1.1)),
+        x: Math.min(-10.8, tailX - desiredSpacing),
         z: CONVEYOR_Z,
         y: 0.55,
         r: def.radius,
@@ -1117,9 +1166,26 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       });
     }
 
+    const angVel = Math.max(1, (cadence / 60) * TWO_PI * tun.spinRatio());
+    const timeToNextSnap = wrapAngle(snapAngle - weaponAngle) / angVel;
+    const revPeriod = TWO_PI / angVel;
+
     for (const e of approaching) {
-      e.wobble += dt * 14;
-      e.x += beltSpeed * dt;
+      e.wobble += dt * (inFrenzy ? 18 : 14);
+      let stepX = beltSpeed * dt;
+
+      // Subtle Rhythm-Heaven phase-assist ONLY when rider holds the target cadence band:
+      // smoothly aligns approaching fish to dive dead-center onto your closing jaw stroke (works great on 1–2 Hz BLE trainers!)
+      if (inBand && e.x >= -6.2 && e.x <= -0.95) {
+        const distToMouth = 0.2 - e.x;
+        const arrivalS = distToMouth / Math.max(1, beltSpeed);
+        const k = Math.max(0, Math.round((arrivalS - timeToNextSnap) / revPeriod));
+        const targetS = timeToNextSnap + k * revPeriod;
+        const phaseErr = arrivalS - targetS; // >0 = arriving late -> speed up slightly; <0 = early -> ease slightly
+        const nudge = Math.max(-1.45, Math.min(1.45, phaseErr * 4.5));
+        stepX = Math.max(2.0, beltSpeed + nudge) * dt;
+      }
+      e.x += stepX;
 
       // Once a piranha crosses x = -4.5, it LEAPS out of the rapids in an arc diving straight into the open gator jaws!
       if (e.x >= -4.5 && e.x <= 1.25) {
@@ -1131,16 +1197,41 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         e.rotX = 0;
       }
 
-      // Authentic 1:1 bite window right inside the alligator's snapping jaws (x = -0.75..+1.15)!
-      const snappedInMouth = jawSnapTimer > 0 && e.x >= -0.75 && e.x <= 1.15;
-      const fastThroatCatch = cadence >= currentPairing.rpmMin * 0.90 && e.x >= 0.35 && e.x <= 1.2;
-      if (snappedInMouth || fastThroatCatch) {
+      // Over-spinning in Act 1 -> jaws chatter shut early, fish BONKS right off the closed alligator snout!
+      if (tooFast && e.x >= -0.9 && e.x <= 0.45) {
+        e.state = 'knocked';
+        e.knockLife = 0;
+        e.vx = -4.2;
+        e.vy = 7.4;
+        e.vz = (ctx.rng() - 0.5) * 3.5;
+        e.spinV = -16;
+        waveBonks++;
+        totalBonks++;
+        combo = 0;
+        bonkedS = 0.9;
+        landSquash = Math.min(landSquash, 0.78);
+        landSquashVel = -1.8;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 2.0);
+        hype = Math.max(10, hype - 8);
+        cameraShake = Math.max(cameraShake, 0.28);
+        spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff'], 5.2, 1.1);
+        spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 5, 'star', ['#ffd836', '#ffffff'], 4.8, 0.9);
+        spawnImpact(-0.2, 2.25, CONVEYOR_Z, 'crash', '#ff9500', { word: 'TOO FAST!', ringRadius: 1.6, size: 0.95 });
+        pushCue('bonk');
+        pushCrowd('oof', 2.0);
+        continue;
+      }
+
+      // Authentic 1:1 bite ONLY — every single fish must be caught by a real jaw snap (no ghost throat-catch)!
+      const snappedInMouth = jawSnapTimer > 0 && e.x >= -0.85 && e.x <= 1.22;
+      if (snappedInMouth) {
         conveyorCuts += e.isGolden ? 2 : 1;
         waveKos++;
         totalKos++;
         combo++;
         if (combo > bestCombo) bestCombo = combo;
-        const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
+        const mult = (inFrenzy ? 1.5 : 1) * (1 + Math.min(3, Math.floor(combo / 8) * 0.5));
         score += Math.round((e.isGolden ? 200 : 65) * mult);
         hype = Math.min(100, hype + (e.isGolden ? 10 : 4.5));
         ratingsPct = Math.min(100, ratingsPct + 0.8);
@@ -1179,8 +1270,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         continue;
       }
 
-      // Missed a leaping piranha -> it splashes & nips the cyclist's visor!
-      if (e.x > 1.5) {
+      // Missed a leaping piranha (too slow / missed bite!) -> it slips through & splashes the cyclist's visor!
+      if (e.x > 1.48) {
         e.state = 'knocked';
         e.knockLife = 0;
         e.vx = 6.5;
@@ -1191,6 +1282,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         totalBonks++;
         combo = 0;
         bonkedS = 1.2;
+        landSquash = Math.min(landSquash, 0.72);
+        landSquashVel = -2.0;
         faceSplatterKind = 'water';
         faceSplatterS = Math.max(faceSplatterS, 2.4);
         hype = Math.max(10, hype - 10);
@@ -1750,7 +1843,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         }
       }
 
-      const inCadence = bike.cadence3s >= currentPairing.rpmMin - 4;
+      const band = activeCadenceBand();
+      const inCadence = bike.cadence3s >= band.rpmMin - 4;
       const inPower = bike.ftpFraction >= currentPairing.targetFtp * 0.78;
       const heatRate = inCadence && inPower ? 0.24 : inCadence || inPower ? 0.08 : -0.14;
       weaponHeat = Math.max(0, Math.min(1, weaponHeat + heatRate * dt));
@@ -1762,34 +1856,200 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
       feverWasOn = feverOn;
 
-      // Mid-wave WarioWare 6.5-second bonus rush!
-      if (midRushRemainingS > 0) {
-        midRushRemainingS = Math.max(0, midRushRemainingS - dt);
-      } else if (
-        !midRushTriggered &&
-        !currentPairing.enemy.isBoss &&
-        waveDuration >= 24 &&
-        phaseT >= waveDuration * 0.48
-      ) {
-        midRushTriggered = true;
-        midRushRemainingS = 6.5;
-        midRushLabel =
-          currentPairing.mode === 'conveyor'
-            ? 'TURBO BELT!!'
-            : currentPairing.mode === 'chomp'
-              ? 'FEEDING FRENZY!!'
-              : currentPairing.mode === 'winch'
-                ? 'BIG CATCH!!'
-                : 'GOLD RUSH!!';
-        pushCue('mid_rush', { text: midRushLabel });
-        pushCrowd('ooh', 1.2);
-        if (currentPairing.mode === 'orbit') {
-          spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.8), 0, false, 0, true);
+      const remainingS = waveDuration - phaseT;
+      const struct = currentPairing.structure;
+
+      // Meta-variance wave structures: each archetype has its own pacing arc!
+      if (struct === 'double_time') {
+        // 2-Act Rhythm-Heaven Tempo Shift:
+        // Steady Act 1 -> 2.0s Telegraph Breath Gap (upper cap lifts IMMEDIATELY + 4-beat count-in!) -> Uncapped Act 2 Sprint!
+        if (subPhase === 'main' && !midRushTriggered && waveDuration >= 18 && remainingS <= 11.2) {
+          midRushTriggered = true;
+          subPhase = 'telegraph';
+          telegraphRemainingS = 2.0;
+          countInBeat = 1;
+          midRushLabel = currentPairing.twistLabel ?? 'DOUBLE TIME!!';
+          pushCue('count_in', { beat: 1, rpm: activeCadenceBand().cueRpm });
+          pushCrowd('ooh', 1.2);
+        } else if (subPhase === 'telegraph') {
+          telegraphRemainingS = Math.max(0, telegraphRemainingS - dt);
+          const nextBeat = Math.min(4, Math.floor((2.0 - telegraphRemainingS) / 0.5) + 1);
+          if (nextBeat > countInBeat) {
+            countInBeat = nextBeat;
+            pushCue('count_in', { beat: countInBeat, rpm: activeCadenceBand().cueRpm });
+          }
+          if (telegraphRemainingS <= 0) {
+            subPhase = 'frenzy';
+            midRushRemainingS = Math.max(6.0, remainingS);
+            pushCue('mid_rush', { text: midRushLabel });
+            pushCrowd('cheer', 1.2);
+            // Pre-stage a tight golden school far upstream so Act 2 bursts visibly into view on beat 1!
+            if (currentPairing.mode === 'chomp') {
+              const def = currentPairing.enemy;
+              for (let k = 0; k < 3; k++) {
+                conveyorSpawnCount++;
+                enemies.push({
+                  id: nextEntityId++,
+                  kind: 'piranhas',
+                  variant: conveyorSpawnCount % Math.max(1, def.variants),
+                  x: -8.8 - k * 2.1,
+                  z: CONVEYOR_Z,
+                  y: 0.55,
+                  r: def.radius,
+                  hp: 1,
+                  maxHp: 1,
+                  facing: 0,
+                  wobble: ctx.rng() * TWO_PI,
+                  state: 'approach',
+                  deathMode: 'pop',
+                  moveStyle: 'hop',
+                  isGolden: k % 2 === 0,
+                  orbitAngle: 0,
+                  orbitLife: 0,
+                  vx: 0,
+                  vy: 0,
+                  vz: 0,
+                  spinV: 0,
+                  rotY: Math.PI / 2,
+                  rotX: 0,
+                  scale: k % 2 === 0 ? 1.22 : 1.0,
+                  squash: 1,
+                  blush: 0,
+                  hitFlash: 0,
+                  hitCooldown: 0,
+                  armorStage: 1,
+                  scrubbed: false,
+                  knockLife: 0,
+                  clingAngle: 0,
+                  isBoss: false,
+                  clusterId: 0,
+                });
+              }
+            }
+          }
+        } else if (subPhase === 'frenzy') {
+          midRushRemainingS = Math.max(0, remainingS);
+        }
+      } else if (struct === 'mega_target') {
+        // Brief high-torque Mega-Target showdown ("BOSS AUDIT!!", "THE BIG ONE!!", "GOLD VAULT!!", "MEGA VENDER!!")
+        if (midRushRemainingS > 0) {
+          midRushRemainingS = Math.max(0, midRushRemainingS - dt);
+        } else if (!megaTargetSpawned && waveDuration >= 18 && phaseT >= waveDuration * 0.45) {
+          megaTargetSpawned = true;
+          midRushTriggered = true;
+          midRushRemainingS = 6.5;
+          midRushLabel = currentPairing.twistLabel ?? 'MEGA TARGET!!';
+          pushCue('mid_rush', { text: midRushLabel });
+          pushCrowd('gasp', 1.2);
+
+          if (currentPairing.mode === 'conveyor') {
+            const def = currentPairing.enemy;
+            const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => a.x - b.x);
+            const tailX = approaching.length > 0 ? approaching[0]!.x : -6.5;
+            enemies.push({
+              id: nextEntityId++,
+              kind: def.id,
+              variant: 0,
+              x: Math.min(-8.4, tailX - 2.65),
+              z: CONVEYOR_Z,
+              y: 0.52,
+              r: def.radius * 1.28,
+              hp: def.hp * 2.5,
+              maxHp: def.hp * 2.5,
+              facing: 0,
+              wobble: 0,
+              state: 'approach',
+              deathMode: def.deathMode,
+              moveStyle: 'march',
+              isGolden: true,
+              orbitAngle: 0,
+              orbitLife: 0,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              spinV: 0,
+              rotY: Math.PI / 2,
+              rotX: 0,
+              scale: 1.46,
+              squash: 1,
+              blush: 0,
+              hitFlash: 0,
+              hitCooldown: 0,
+              armorStage: 1,
+              scrubbed: false,
+              knockLife: 0,
+              clingAngle: 0,
+              isBoss: false,
+              clusterId: 0,
+            });
+          } else if (currentPairing.mode === 'winch') {
+            // Upgrade the active or next catch into THE BIG ONE (Giant Golden Toy Whale)!
+            const cur = enemies.find((e) => e.state === 'approach');
+            if (cur && winchProgress < 0.55) {
+              cur.variant = 3;
+              cur.isGolden = true;
+              cur.scale = 1.38;
+              winchCatchIdx = 3;
+            }
+          } else if (currentPairing.mode === 'orbit') {
+            // Heavy orbit wave spawns a giant golden armored Mega Target marching straight in!
+            const def = currentPairing.enemy;
+            const a = wrapAngle(weaponAngle + Math.PI);
+            enemies.push({
+              id: nextEntityId++,
+              kind: def.id,
+              variant: 0,
+              x: Math.cos(a) * ARENA_SPAWN_R,
+              z: Math.sin(a) * ARENA_SPAWN_R,
+              y: 0,
+              r: def.radius * 1.35,
+              hp: Math.max(3, def.hp * 2),
+              maxHp: Math.max(3, def.hp * 2),
+              facing: a + Math.PI,
+              wobble: 0,
+              state: 'approach',
+              deathMode: def.deathMode,
+              moveStyle: 'stomp',
+              isGolden: true,
+              orbitAngle: 0,
+              orbitLife: 0,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              spinV: 0,
+              rotY: Math.atan2(-Math.cos(a), -Math.sin(a)),
+              rotX: 0,
+              scale: 1.48,
+              squash: 1,
+              blush: 0,
+              hitFlash: 0,
+              hitCooldown: 0,
+              armorStage: 2,
+              scrubbed: false,
+              knockLife: 0,
+              clingAngle: a,
+              isBoss: false,
+              clusterId: 0,
+            });
+          }
+        }
+      } else if (struct === 'gold_rush') {
+        // Classic 6.5-second Golden Surge Target rush!
+        if (midRushRemainingS > 0) {
+          midRushRemainingS = Math.max(0, midRushRemainingS - dt);
+        } else if (!midRushTriggered && waveDuration >= 24 && phaseT >= waveDuration * 0.48) {
+          midRushTriggered = true;
+          midRushRemainingS = 6.5;
+          midRushLabel = currentPairing.twistLabel ?? 'GOLD RUSH!!';
+          pushCue('mid_rush', { text: midRushLabel });
+          pushCrowd('ooh', 1.2);
+          if (currentPairing.mode === 'orbit') {
+            spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.8), 0, false, 0, true);
+          }
         }
       }
 
-      const remainingS = waveDuration - phaseT;
-      if (!lastSpurtAnnounced && currentPairing.weightClass !== 'feather' && remainingS <= 8 && remainingS > 0) {
+      if (!lastSpurtAnnounced && currentPairing.weightClass !== 'feather' && struct !== 'double_time' && remainingS <= 8 && remainingS > 0) {
         lastSpurtAnnounced = true;
         pushCue('last_spurt');
         pushCue('announce', { text: 'GO FAST!', intensity: 1 });
@@ -2130,7 +2390,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         continue;
       }
 
-      if ((currentPairing.mode === 'conveyor' || currentPairing.mode === 'chomp') && (e.deathMode === 'slice' || e.deathMode === 'pop')) {
+      if ((currentPairing.mode === 'conveyor' || currentPairing.mode === 'chomp') && (e.deathMode === 'slice' || e.deathMode === 'pop') && e.vx >= 0) {
         if (e.knockLife >= 0.07) {
           enemies.splice(i, 1);
           continue;
@@ -2205,6 +2465,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   function hud(): GameHud {
     const p = currentPairing;
+    const band = activeCadenceBand();
     return {
       targetZone: {
         min: p.zoneMin,
@@ -2213,9 +2474,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         source: 'power',
       },
       targetCadence: {
-        min: p.rpmMin,
-        ...(p.rpmMax !== undefined ? { max: p.rpmMax } : {}),
-        label: p.callout,
+        min: band.rpmMin,
+        ...(band.rpmMax !== undefined ? { max: band.rpmMax } : {}),
+        label: subPhase === 'telegraph' || subPhase === 'frenzy' ? (p.twistLabel ?? p.callout) : p.callout,
       },
       controls: [],
       touchControls: [],
@@ -2226,6 +2487,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   function snapshot(): SpinFuSnapshot {
     const bike = ctx.bike();
     const w = currentPairing.weapon;
+    const band = activeCadenceBand();
     const reach = currentWeaponReach(bike.cadence3s, bike.ftpFraction);
     const showBanner = phase === 'intro' || phase === 'transition' || phase === 'grade';
     const bannerProgress = Math.min(1, phaseT / Math.max(0.01, phaseDuration));
@@ -2244,8 +2506,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       bestWaveRecord: pairingBests[currentPairing.id] ?? 0,
       midRush: {
         active: phase === 'wave' && midRushRemainingS > 0,
+        telegraph: phase === 'wave' && subPhase === 'telegraph',
+        beat: phase === 'wave' && subPhase === 'telegraph' ? countInBeat : 0,
         label: midRushLabel,
-        remainingS: +midRushRemainingS.toFixed(1),
+        remainingS: +(subPhase === 'telegraph' ? telegraphRemainingS : midRushRemainingS).toFixed(1),
       },
       weapon: {
         id: w.id,
@@ -2263,9 +2527,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         color: w.color,
         accent: w.accent,
         spinRpm: spinSpeedRpm,
-        cueRpm: currentPairing.cueRpm,
-        rpmMin: currentPairing.rpmMin,
-        rpmMax: currentPairing.rpmMax,
+        cueRpm: band.cueRpm,
+        rpmMin: band.rpmMin,
+        rpmMax: band.rpmMax,
       },
       conveyor: {
         active: currentPairing.mode !== 'orbit',
@@ -2276,6 +2540,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         cutProgress: conveyorCutProgress,
         jamPct: +conveyorJamPct.toFixed(3),
         jawOpen: +jawOpen.toFixed(3),
+        jawChatter,
+        frenzy: subPhase === 'telegraph' || subPhase === 'frenzy',
         winchProgress: +winchProgress.toFixed(3),
         winchTension: +winchTension.toFixed(3),
         winchCatchLabel: WINCH_CATCHES[winchCatchIdx % WINCH_CATCHES.length] ?? 'BIG CATCH',
@@ -2328,7 +2594,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       mess: mess.map((m) => ({ ...m })),
       audioCues: audioCues.map((c) => ({ ...c })),
       hooks: {
-        cadence: currentPairing.cueRpm,
+        cadence: band.cueRpm,
         powerFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),
         seg: currentPairing.weightClass,
         shielded: currentPairing.weightClass === 'boss' || currentPairing.weightClass === 'sprint',

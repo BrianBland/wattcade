@@ -348,6 +348,8 @@ export class SpinFuRenderer implements GameRenderer {
           fever: snap.weapon.fever,
           jamPct: snap.conveyor.jamPct,
           jawOpen: snap.conveyor.jawOpen,
+          jawChatter: snap.conveyor.jawChatter,
+          frenzy: snap.conveyor.frenzy,
           winchTension: snap.conveyor.winchTension,
           catchPos: catchItem ? { x: catchItem.x, y: catchItem.y } : null,
           t: snap.t,

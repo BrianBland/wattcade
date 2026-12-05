@@ -1,6 +1,6 @@
 # spinfu (Spin-Fu)
 
-CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 7`): zero-button 3D Katamari toybox × WarioWare cycling workout.
+CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 8`): zero-button 3D Katamari toybox × WarioWare cycling workout.
 
 ## Architecture
 - `sim/`: deterministic, pure TypeScript (no DOM/Three/Preact).

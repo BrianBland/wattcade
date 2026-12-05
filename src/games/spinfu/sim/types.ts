@@ -96,6 +96,8 @@ export type WaveRank = 'S' | 'A' | 'B' | 'C';
 
 export type CrowdReaction = 'ooh' | 'ah' | 'cheer' | 'boo' | 'oof' | 'gasp' | 'applause';
 
+export type WaveStructure = 'steady' | 'gold_rush' | 'double_time' | 'mega_target' | 'boss';
+
 export type AudioCueKind =
   | 'announce'
   | 'hit'
@@ -110,7 +112,8 @@ export type AudioCueKind =
   | 'fever'
   | 'boss_phase'
   | 'golden'
-  | 'mid_rush';
+  | 'mid_rush'
+  | 'count_in';
 
 export interface AudioCue {
   seq: number;
@@ -122,6 +125,7 @@ export interface AudioCue {
   rank?: WaveRank;
   intensity?: number;
   rpm?: number;
+  beat?: number;
 }
 
 export interface WeaponDef {
@@ -159,6 +163,8 @@ export interface WavePairing {
   id: string;
   mode: WaveMode;
   weightClass: WeightClass;
+  /** Structural pacing archetype so stages have genuine meta-variance instead of identical mid-wave twists. */
+  structure: WaveStructure;
   weapon: WeaponDef;
   enemy: EnemyDef;
   durationMinS: number;
@@ -167,6 +173,11 @@ export interface WavePairing {
   cueRpm: number;
   rpmMin: number;
   rpmMax?: number;
+  /** Act-2 target cadence for 'double_time' waves (uncapped high-cadence final sprint after a 2s telegraph gap). */
+  sprintCueRpm?: number;
+  sprintRpmMin?: number;
+  /** Custom ribbon callout when this wave's structural twist activates (e.g. "FEEDING FRENZY!!", "AUDIT STACK!!"). */
+  twistLabel?: string;
   zoneMin: 1 | 2 | 3 | 4 | 5;
   zoneMax: 1 | 2 | 3 | 4 | 5;
   /** Short 1–2 word WarioWare action command (e.g. "SPANK!", "POP!", "SAW IT!", "CHOMP!", "REEL IT!"). */
@@ -227,6 +238,8 @@ export interface FloorMessItem {
 
 export interface MidRushState {
   active: boolean;
+  telegraph: boolean;
+  beat: number;
   label: string;
   remainingS: number;
 }
@@ -322,6 +335,10 @@ export interface ConveyorState {
   jamPct: number;
   /** 0..1 animatronic alligator jaw open angle (1 full open->snap cycle per crank rev!). */
   jawOpen: number;
+  /** True when over-spinning above Act-1 rhythm cadence ceiling so alligator jaws visibly chatter shut! */
+  jawChatter: boolean;
+  /** True during Rhythm Heaven telegraph / Feeding Frenzy final sprint (golden eyes & faster whitewater!). */
+  frenzy: boolean;
   /** 0..1 harbor winch progress hauling the current giant catch onto the deck. */
   winchProgress: number;
   /** 0..1 harbor winch rope tension glow. */

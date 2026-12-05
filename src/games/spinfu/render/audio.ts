@@ -189,6 +189,9 @@ export class SpinFuAudio {
         this.playMidRushWhistle();
         if (cue.text) this.speakAnnouncer(cue.text, 0.95);
         break;
+      case 'count_in':
+        this.playCountInBeat(cue.beat ?? 1);
+        break;
       case 'bonk':
         this.playBonk();
         break;
@@ -885,6 +888,30 @@ export class SpinFuAudio {
     gain.connect(out);
     o.start(t0);
     o.stop(t0 + 0.4);
+  }
+
+  /** Crisp Rhythm-Heaven 4-beat rising woodblock/cowbell count-in ("1 - 2 - 3 - GO!") before double-time sprints! */
+  private playCountInBeat(beat: number): void {
+    const g = audioOut();
+    if (!g) return;
+    const { ctx, out } = g;
+    const t0 = ctx.currentTime;
+    const freqs = [587.33, 659.25, 783.99, 1046.5];
+    const baseF = freqs[Math.max(0, Math.min(3, beat - 1))]!;
+    for (const [ratio, gainPeak] of [[1, 0.16], [1.505, 0.085]] as const) {
+      const o = ctx.createOscillator();
+      const gain = ctx.createGain();
+      o.type = beat >= 4 ? 'square' : 'triangle';
+      o.frequency.setValueAtTime(baseF * ratio, t0);
+      o.frequency.exponentialRampToValueAtTime(baseF * ratio * 0.92, t0 + 0.11);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + (beat >= 4 ? 0.18 : 0.11));
+      o.connect(gain);
+      gain.connect(out);
+      o.start(t0);
+      o.stop(t0 + (beat >= 4 ? 0.2 : 0.13));
+    }
   }
 
   private noiseBurst(

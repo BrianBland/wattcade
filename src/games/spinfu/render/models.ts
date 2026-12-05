@@ -2303,6 +2303,8 @@ export interface ConveyorRig {
     fever: boolean;
     jamPct?: number;
     jawOpen?: number;
+    jawChatter?: boolean;
+    frenzy?: boolean;
     winchTension?: number;
     catchPos?: { x: number; y: number } | null;
     t?: number;
@@ -2797,6 +2799,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       landSquash = 1,
       jamPct = 0,
       jawOpen = 0,
+      jawChatter = false,
+      frenzy = false,
       winchTension = 0,
       catchPos = null,
       t = 0,
@@ -2809,7 +2813,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
       // Gently animate whitewater foam puffs bobbing at the dock bow!
       if (dockProps.visible) {
-        foamGroup.position.y = Math.sin(t * 9) * 0.06;
+        foamGroup.position.y = Math.sin(t * (frenzy ? 16 : 9)) * (frenzy ? 0.1 : 0.06);
       }
       // Spin the bike's front drive sprocket 1:1 with the pedals!
       frontSprocket.rotation.y = angle;
@@ -2825,25 +2829,27 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       const xzDrop = 1 / Math.sqrt(syDrop);
       frontFork.scale.set(xzDrop, syDrop, xzDrop);
 
-      // Shudder front wheel on paper jam OR heavy winch strain!
+      // Shudder front wheel on paper jam, heavy winch strain, OR over-speed alligator jaw chatter!
       const jamJitter = jamPct > 0.15 ? Math.sin(t * 48) * jamPct * 0.12 : 0;
       const winchJitter = mode === 'winch' && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
-      cutterHub.position.set(0.55 + jamJitter + winchJitter, 1.38 + dropY, 0);
+      const chatterJitter = mode === 'chomp' && jawChatter ? Math.sin(t * 68) * 0.09 : 0;
+      cutterHub.position.set(0.55 + jamJitter + winchJitter + chatterJitter, 1.38 + dropY, 0);
 
       if (mode === 'chomp') {
         // Trigger juicy cartoon bite-snap squash right as the alligator jaws slam shut!
-        if (prevJawOpen > 0.22 && jawOpen <= 0.22) {
+        if (!jawChatter && prevJawOpen > 0.22 && jawOpen <= 0.22) {
           gatorSnapSquash = 1.0;
         }
         prevJawOpen = jawOpen;
         gatorSnapSquash = Math.max(0, gatorSnapSquash - 0.09);
         const snapWave = gatorSnapSquash > 0.01 ? -Math.sin(gatorSnapSquash * Math.PI * 1.6) * gatorSnapSquash * 0.22 : 0;
-        const gatorSy = Math.max(0.72, syDrop + snapWave);
+        const frenzyPulse = frenzy ? 1 + Math.sin(t * 18) * 0.045 : 1;
+        const gatorSy = Math.max(0.72, (syDrop + snapWave) * frenzyPulse);
         const gatorXZ = 1 / Math.sqrt(gatorSy);
         cutterHub.scale.set(gatorXZ, gatorSy, gatorXZ);
 
         // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + extending hydraulic pistons!
-        cutterHub.rotation.z = 0;
+        cutterHub.rotation.z = jawChatter ? Math.sin(t * 55) * 0.06 : 0;
         if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.92;
         if (gatorLowerJaw) gatorLowerJaw.rotation.z = jawOpen * 0.56;
         for (const p of gatorPistons) {

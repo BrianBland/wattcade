@@ -412,6 +412,8 @@ export interface SpinFuSnapshot {
     cameraShake: number;
     cameraZoomPunch: number;
     hitstopS: number;
+    impactFrameS: number;
+    impactFrameColor: string;
     resistanceLevelPct: number;
     targetFtp: number;
   };

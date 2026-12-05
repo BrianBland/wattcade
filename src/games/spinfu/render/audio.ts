@@ -1,10 +1,12 @@
 // Procedural Japanese game-show audio + announcer voice + crowd reactions for Spin-Fu.
 // Routed exclusively through wattcade's shared audioOut() / sfxGraph() (never creates its own AudioContext).
 import { ambientDucked, audioOut, sfxGraph, soundEnabled } from '../../../audio/sfx';
-import type { AudioCue, CrowdReaction, HitStyle, ShowPhase, WaveRank, WeightClass } from '../sim/types';
+import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveRank, WeightClass } from '../sim/types';
 
 // Pentatonic scale ratios for combo-climbing pops & slices!
 const PENTA = [1, 1.125, 1.25, 1.5, 1.667, 2, 2.25, 2.5];
+const MAX_NORMAL_VOICES = 14;
+const MAX_PRIORITY_VOICES = 22;
 
 const BGM_PATTERNS: Record<
   WeightClass,
@@ -51,14 +53,36 @@ const BGM_PATTERNS: Record<
 export class SpinFuAudio {
   private lastSeq = 0;
   private lastHitAt = 0;
+  private lastStyleHitAt = new Map<HitStyle, number>();
+  private voiceReleaseTimes: number[] = [];
   private lastVoiceAt = 0;
   private preferredVoice: SpeechSynthesisVoice | null = null;
   private voicesBound = false;
   private bgmNextNoteTime = 0;
   private bgmStep = 0;
+  private ambNextTime = 0;
+  private ambStep = 0;
 
   constructor() {
     this.initSpeechVoice();
+  }
+
+  /** Rolling voice-budget guard so dense Frenzy/Swarm bursts stay sparkling and never distort! */
+  private claimVoice(now: number, durS: number, priority = false): boolean {
+    let write = 0;
+    for (let i = 0; i < this.voiceReleaseTimes.length; i++) {
+      const end = this.voiceReleaseTimes[i]!;
+      if (end > now) this.voiceReleaseTimes[write++] = end;
+    }
+    this.voiceReleaseTimes.length = write;
+    const cap = priority ? MAX_PRIORITY_VOICES : MAX_NORMAL_VOICES;
+    if (write >= cap) return false;
+    this.voiceReleaseTimes.push(now + durS);
+    return true;
+  }
+
+  private randJitter(spread: number): number {
+    return 1 + (Math.random() * 2 - 1) * spread;
   }
 
   private initSpeechVoice(): void {
@@ -159,6 +183,93 @@ export class SpinFuAudio {
 
       this.bgmStep = (this.bgmStep + 1) % 64;
       this.bgmNextNoteTime += stepDur;
+    }
+  }
+
+  /** Subtle procedural per-locale ambience bed (sawmill breeze, office clicks, bayou crickets/water, harbor surf) routed cleanly through sfxGraph(). */
+  syncAmbience(locale: LocaleId, phase: ShowPhase, fever: boolean): void {
+    if ((phase !== 'wave' && phase !== 'intro') || !soundEnabled() || ambientDucked()) {
+      this.ambNextTime = 0;
+      return;
+    }
+    const g = sfxGraph();
+    if (!g || g.ctx.state !== 'running') return;
+    const { ctx, out, noise } = g;
+    const now = ctx.currentTime;
+    if (this.ambNextTime < now - 0.25 || this.ambNextTime === 0) {
+      this.ambNextTime = now + 0.15;
+    }
+
+    while (this.ambNextTime < now + 0.25) {
+      const st = this.ambNextTime;
+      const step = this.ambStep++;
+      const volScale = fever ? 0.65 : 1.0;
+
+      if (this.claimVoice(now, 0.35, false)) {
+        switch (locale) {
+          case 'swamp': {
+            // Soft marsh water lap + occasional gentle bayou cricket chirp
+            this.noiseBurst(ctx, out, noise, st, 520 + (step % 3) * 110, 0.26, 0.014 * volScale);
+            if (step % 3 === 0) {
+              const cr = ctx.createOscillator();
+              const cg = ctx.createGain();
+              cr.type = 'sine';
+              cr.frequency.setValueAtTime(3400 * this.randJitter(0.04), st + 0.05);
+              cg.gain.setValueAtTime(0.008 * volScale, st + 0.05);
+              cg.gain.exponentialRampToValueAtTime(0.0001, st + 0.16);
+              cr.connect(cg);
+              cg.connect(out);
+              cr.start(st + 0.05);
+              cr.stop(st + 0.17);
+            }
+            break;
+          }
+          case 'harbor':
+          case 'poolside': {
+            // Gentle rolling harbor surf / sunlit poolside shimmer
+            this.noiseBurst(ctx, out, noise, st, 420 + (step % 2) * 160, 0.34, 0.016 * volScale);
+            break;
+          }
+          case 'sawmill': {
+            // Soft woodshop air + subtle distant mill hum
+            this.noiseBurst(ctx, out, noise, st, 980, 0.22, 0.011 * volScale);
+            break;
+          }
+          case 'office': {
+            // Subtle crisp mechanical keyboard / printer clicks in the background
+            if (step % 2 === 0) {
+              this.noiseBurst(ctx, out, noise, st + 0.04, 2900 * this.randJitter(0.1), 0.025, 0.012 * volScale);
+              this.noiseBurst(ctx, out, noise, st + 0.14, 3200 * this.randJitter(0.1), 0.022, 0.01 * volScale);
+            }
+            break;
+          }
+          case 'carnival': {
+            // Distant bright fairground air shimmer
+            if (step % 2 === 1) {
+              const bell = ctx.createOscillator();
+              const bg = ctx.createGain();
+              bell.type = 'triangle';
+              bell.frequency.setValueAtTime([784, 987.77, 1174.66][step % 3]!, st);
+              bg.gain.setValueAtTime(0.009 * volScale, st);
+              bg.gain.exponentialRampToValueAtTime(0.0001, st + 0.22);
+              bell.connect(bg);
+              bg.connect(out);
+              bell.start(st);
+              bell.stop(st + 0.24);
+            }
+            break;
+          }
+          default: {
+            // Light studio room-tone warmth
+            if (step % 3 === 0) {
+              this.noiseBurst(ctx, out, noise, st, 720, 0.28, 0.008 * volScale);
+            }
+            break;
+          }
+        }
+      }
+
+      this.ambNextTime += 0.48 + (step % 3) * 0.14;
     }
   }
 
@@ -425,12 +536,19 @@ export class SpinFuAudio {
     const g = sfxGraph();
     if (!g) return;
     const now = g.ctx.currentTime;
-    // Rate-limit dense swarms so audio stays sparkling & clean
-    if (now - this.lastHitAt < 0.042) return;
+    const isPriority = isKo && (style === 'boss_blast' || style === 'strike' || style === 'smash' || style === 'fish');
+    const lastStyleAt = this.lastStyleHitAt.get(style) ?? 0;
+    // Rate-limit dense swarms & cap concurrent voices so Frenzy/Swarm hits stay sparkling & crisp
+    if (!isPriority && (now - this.lastHitAt < 0.038 || now - lastStyleAt < 0.048)) return;
+    if (!this.claimVoice(now, 0.22, isPriority)) return;
     this.lastHitAt = now;
+    this.lastStyleHitAt.set(style, now);
+
     const { ctx, out, noise } = g;
-    const pitchMult = PENTA[combo % PENTA.length] ?? 1;
-    const rpmMult = 0.78 + Math.min(0.85, Math.max(0, rpm) / 115);
+    const pj = this.randJitter(0.065); // ±6.5% organic pitch variation
+    const vj = this.randJitter(0.1); // ±10% organic volume variation
+    const pitchMult = (PENTA[combo % PENTA.length] ?? 1) * pj;
+    const rpmMult = (0.78 + Math.min(0.85, Math.max(0, rpm) / 115)) * pj;
 
     // Subtle Katamari/Mario pentatonic combo sparkle on streak KOs (combo >= 3)!
     if (isKo && combo >= 3) {
@@ -438,7 +556,7 @@ export class SpinFuAudio {
       const bg = ctx.createGain();
       bell.type = 'sine';
       bell.frequency.setValueAtTime(523.25 * pitchMult, now);
-      bg.gain.setValueAtTime(0.055, now);
+      bg.gain.setValueAtTime(0.055 * vj, now);
       bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
       bell.connect(bg);
       bg.connect(out);
@@ -454,24 +572,24 @@ export class SpinFuAudio {
         o.type = 'sine';
         o.frequency.setValueAtTime(360 * pitchMult, now);
         o.frequency.exponentialRampToValueAtTime(1180 * pitchMult, now + 0.045);
-        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.setValueAtTime(0.18 * vj, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
         o.connect(gain);
         gain.connect(out);
         o.start(now);
         o.stop(now + 0.07);
-        this.noiseBurst(ctx, out, noise, now, 2800, 0.045, 0.14);
+        this.noiseBurst(ctx, out, noise, now, 2800 * pj, 0.045, 0.14 * vj);
         break;
       }
       case 'slice': {
         // Brisk kitchen knife SHING!
-        this.noiseBurst(ctx, out, noise, now, 3600 * Math.min(1.5, pitchMult), 0.06, 0.12);
+        this.noiseBurst(ctx, out, noise, now, 3600 * Math.min(1.5, pitchMult), 0.06, 0.12 * vj);
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'triangle';
         o.frequency.setValueAtTime(1400 * Math.min(1.5, pitchMult), now);
-        o.frequency.exponentialRampToValueAtTime(620, now + 0.07);
-        gain.gain.setValueAtTime(0.09, now);
+        o.frequency.exponentialRampToValueAtTime(620 * pj, now + 0.07);
+        gain.gain.setValueAtTime(0.09 * vj, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
         o.connect(gain);
         gain.connect(out);
@@ -481,14 +599,14 @@ export class SpinFuAudio {
       }
       case 'slap': {
         // Hilarious rubber-glove SLAP + bouncy BOING!
-        this.noiseBurst(ctx, out, noise, now, 1900, 0.055, 0.24);
+        this.noiseBurst(ctx, out, noise, now, 1900 * pj, 0.055, 0.24 * vj);
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'sine';
-        o.frequency.setValueAtTime(190, now + 0.02);
-        o.frequency.exponentialRampToValueAtTime(520, now + 0.13);
-        o.frequency.exponentialRampToValueAtTime(280, now + 0.2);
-        gain.gain.setValueAtTime(0.14, now + 0.02);
+        o.frequency.setValueAtTime(190 * pj, now + 0.02);
+        o.frequency.exponentialRampToValueAtTime(520 * pj, now + 0.13);
+        o.frequency.exponentialRampToValueAtTime(280 * pj, now + 0.2);
+        gain.gain.setValueAtTime(0.14 * vj, now + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
         o.connect(gain);
         gain.connect(out);
@@ -503,8 +621,8 @@ export class SpinFuAudio {
           const o = ctx.createOscillator();
           const gain = ctx.createGain();
           o.type = i === 0 ? 'square' : 'triangle';
-          o.frequency.setValueAtTime(f * (0.95 + (combo % 3) * 0.05), now);
-          gain.gain.setValueAtTime(0.1 / (i + 1), now);
+          o.frequency.setValueAtTime(f * (0.95 + (combo % 3) * 0.05) * pj, now);
+          gain.gain.setValueAtTime((0.1 / (i + 1)) * vj, now);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26 - i * 0.04);
           o.connect(gain);
           gain.connect(out);
@@ -516,13 +634,13 @@ export class SpinFuAudio {
       case 'strike': {
         // Wooden bowling pin CLACK-STRIKE!
         [0, 0.04, 0.09].forEach((d, i) => {
-          this.noiseBurst(ctx, out, noise, now + d, 1400 + i * 500, 0.05, 0.18 - i * 0.04);
+          this.noiseBurst(ctx, out, noise, now + d, (1400 + i * 500) * pj, 0.05, (0.18 - i * 0.04) * vj);
           const o = ctx.createOscillator();
           const gain = ctx.createGain();
           o.type = 'triangle';
-          o.frequency.setValueAtTime(540 + i * 190, now + d);
-          o.frequency.exponentialRampToValueAtTime(220, now + d + 0.08);
-          gain.gain.setValueAtTime(0.16, now + d);
+          o.frequency.setValueAtTime((540 + i * 190) * pj, now + d);
+          o.frequency.exponentialRampToValueAtTime(220 * pj, now + d + 0.08);
+          gain.gain.setValueAtTime(0.16 * vj, now + d);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + d + 0.09);
           o.connect(gain);
           gain.connect(out);
@@ -534,27 +652,27 @@ export class SpinFuAudio {
       case 'fish':
       case 'smash':
       case 'boss_blast': {
-        // Heavy meaty THWACK + sub punch + coin/squeak tail!
+        // Heavy meaty THWACK + deep sub-bass punch + coin/squeak tail!
         const sub = ctx.createOscillator();
         const sg = ctx.createGain();
         sub.type = 'sine';
-        sub.frequency.setValueAtTime(140, now);
-        sub.frequency.exponentialRampToValueAtTime(42, now + 0.22);
-        sg.gain.setValueAtTime(0.32, now);
-        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        sub.frequency.setValueAtTime((style === 'boss_blast' ? 122 : 134) * pj, now);
+        sub.frequency.exponentialRampToValueAtTime(36, now + 0.26);
+        sg.gain.setValueAtTime((style === 'boss_blast' ? 0.36 : 0.33) * vj, now);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
         sub.connect(sg);
         sg.connect(out);
         sub.start(now);
-        sub.stop(now + 0.25);
-        this.noiseBurst(ctx, out, noise, now, style === 'fish' ? 1200 : 800, 0.09, 0.22);
+        sub.stop(now + 0.29);
+        this.noiseBurst(ctx, out, noise, now, (style === 'fish' ? 1200 : 760) * pj, 0.1, 0.23 * vj);
         if (style === 'fish' && isKo) {
           // Coin burst sparkle!
           [1568, 2093].forEach((f, i) => {
             const c = ctx.createOscillator();
             const cg = ctx.createGain();
             c.type = 'square';
-            c.frequency.value = f;
-            cg.gain.setValueAtTime(0.055, now + 0.04 + i * 0.05);
+            c.frequency.value = f * pj;
+            cg.gain.setValueAtTime(0.055 * vj, now + 0.04 + i * 0.05);
             cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14 + i * 0.05);
             c.connect(cg);
             cg.connect(out);
@@ -566,10 +684,10 @@ export class SpinFuAudio {
           const sq = ctx.createOscillator();
           const sqg = ctx.createGain();
           sq.type = 'sine';
-          sq.frequency.setValueAtTime(980, now + 0.02);
-          sq.frequency.exponentialRampToValueAtTime(1750, now + 0.09);
-          sq.frequency.exponentialRampToValueAtTime(840, now + 0.16);
-          sqg.gain.setValueAtTime(0.1, now + 0.02);
+          sq.frequency.setValueAtTime(980 * pj, now + 0.02);
+          sq.frequency.exponentialRampToValueAtTime(1750 * pj, now + 0.09);
+          sq.frequency.exponentialRampToValueAtTime(840 * pj, now + 0.16);
+          sqg.gain.setValueAtTime(0.1 * vj, now + 0.02);
           sqg.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
           sq.connect(sqg);
           sqg.connect(out);
@@ -585,8 +703,8 @@ export class SpinFuAudio {
         o.type = 'sine';
         o.frequency.setValueAtTime(760 * Math.min(1.4, pitchMult), now);
         o.frequency.exponentialRampToValueAtTime(1420 * Math.min(1.4, pitchMult), now + 0.07);
-        o.frequency.exponentialRampToValueAtTime(640, now + 0.15);
-        gain.gain.setValueAtTime(0.13, now);
+        o.frequency.exponentialRampToValueAtTime(640 * pj, now + 0.15);
+        gain.gain.setValueAtTime(0.13 * vj, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
         o.connect(gain);
         gain.connect(out);
@@ -595,13 +713,13 @@ export class SpinFuAudio {
         break;
       }
       case 'scrub': {
-        this.noiseBurst(ctx, out, noise, now, 2200, 0.08, 0.14);
+        this.noiseBurst(ctx, out, noise, now, 2200 * pj, 0.08, 0.14 * vj);
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'sine';
         o.frequency.setValueAtTime(880 * pitchMult, now + 0.03);
         o.frequency.exponentialRampToValueAtTime(1320 * pitchMult, now + 0.11);
-        gain.gain.setValueAtTime(0.08, now + 0.03);
+        gain.gain.setValueAtTime(0.08 * vj, now + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
         o.connect(gain);
         gain.connect(out);
@@ -611,20 +729,20 @@ export class SpinFuAudio {
       }
       case 'chomp': {
         // Snappy animatronic wooden/toothy CHOMP clack + river splash!
-        this.noiseBurst(ctx, out, noise, now, 1850, 0.05, 0.22);
+        this.noiseBurst(ctx, out, noise, now, 1850 * pj, 0.05, 0.22 * vj);
         const clack = ctx.createOscillator();
         const cg = ctx.createGain();
         clack.type = 'square';
         clack.frequency.setValueAtTime(320 * Math.min(1.4, pitchMult), now);
-        clack.frequency.exponentialRampToValueAtTime(95, now + 0.065);
-        cg.gain.setValueAtTime(0.18, now);
+        clack.frequency.exponentialRampToValueAtTime(95 * pj, now + 0.065);
+        cg.gain.setValueAtTime(0.18 * vj, now);
         cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
         clack.connect(cg);
         cg.connect(out);
         clack.start(now);
         clack.stop(now + 0.08);
         if (isKo) {
-          this.noiseBurst(ctx, out, noise, now + 0.035, 3200, 0.11, 0.12);
+          this.noiseBurst(ctx, out, noise, now + 0.035, 3200 * pj, 0.11, 0.12 * vj);
         }
         break;
       }
@@ -634,15 +752,15 @@ export class SpinFuAudio {
         const kg = ctx.createGain();
         click.type = 'triangle';
         click.frequency.setValueAtTime(720 * rpmMult, now);
-        click.frequency.exponentialRampToValueAtTime(280, now + 0.055);
-        kg.gain.setValueAtTime(0.15, now);
+        click.frequency.exponentialRampToValueAtTime(280 * pj, now + 0.055);
+        kg.gain.setValueAtTime(0.15 * vj, now);
         kg.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
         click.connect(kg);
         kg.connect(out);
         click.start(now);
         click.stop(now + 0.07);
         if (isKo) {
-          this.noiseBurst(ctx, out, noise, now, 1400, 0.18, 0.2);
+          this.noiseBurst(ctx, out, noise, now, 1400 * pj, 0.18, 0.2 * vj);
           [523.25, 659.25, 1046.5].forEach((f, i) => {
             const b = ctx.createOscillator();
             const bg = ctx.createGain();
@@ -662,14 +780,14 @@ export class SpinFuAudio {
       case 'shred':
       case 'grate': {
         // RPM-reactive buzzsaw / shredder / grater zip (climbs sharply as you sprint!)
-        this.noiseBurst(ctx, out, noise, now, (style === 'saw' ? 2500 : 3100) * rpmMult, 0.09, 0.16);
+        this.noiseBurst(ctx, out, noise, now, (style === 'saw' ? 2500 : 3100) * rpmMult, 0.09, 0.16 * vj);
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'sawtooth';
         const baseF = (style === 'saw' ? 390 : style === 'shred' ? 620 : 480) * rpmMult;
         o.frequency.setValueAtTime(baseF, now);
         o.frequency.exponentialRampToValueAtTime(baseF * 1.85, now + 0.08);
-        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.setValueAtTime(0.11 * vj, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
         o.connect(gain);
         gain.connect(out);
@@ -679,13 +797,13 @@ export class SpinFuAudio {
       }
       default: {
         // Breezy fan whoosh / feather sparkle
-        this.noiseBurst(ctx, out, noise, now, 1100, 0.11, 0.12);
+        this.noiseBurst(ctx, out, noise, now, 1100 * pj, 0.11, 0.12 * vj);
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'triangle';
         o.frequency.setValueAtTime(620 * pitchMult, now);
         o.frequency.exponentialRampToValueAtTime(980 * pitchMult, now + 0.1);
-        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.setValueAtTime(0.08 * vj, now);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
         o.connect(gain);
         gain.connect(out);

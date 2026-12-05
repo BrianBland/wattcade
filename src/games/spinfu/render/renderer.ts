@@ -10,15 +10,17 @@ import { computeLayout } from './layout';
 import { buildLocaleStage, type LocaleRig } from './locales';
 import {
   buildConveyorRig,
-  buildDebrisMesh,
   buildEnemyMesh,
-  buildMessMesh,
   buildRiderRig,
   buildWeaponRig,
+  createFxGeoBank,
   createMatFactory,
   disposeObject,
+  getDebrisMaterial,
+  getMessMaterial,
   updateWeaponRig,
   type ConveyorRig,
+  type FxGeoBank,
   type MatFactory,
   type RiderRig,
   type WeaponRig,
@@ -34,6 +36,7 @@ export class SpinFuRenderer implements GameRenderer {
   private overlayCtx: CanvasRenderingContext2D | null = null;
 
   private mats: MatFactory | null = null;
+  private fxGeo: FxGeoBank | null = null;
   private localeStage: LocaleRig | null = null;
   private riderRig: RiderRig | null = null;
   private weaponRig: WeaponRig | null = null;
@@ -44,6 +47,13 @@ export class SpinFuRenderer implements GameRenderer {
   private debrisMeshes = new Map<number, THREE.Mesh>();
   private messMeshes = new Map<number, THREE.Mesh>();
   private impactRings = new Map<number, THREE.Mesh>();
+  private debrisPool: THREE.Mesh[] = [];
+  private messPool: THREE.Mesh[] = [];
+  private ringPool: THREE.Mesh[] = [];
+  private activeEnemyIds = new Set<number>();
+  private activeMessIds = new Set<number>();
+  private activeDebrisIds = new Set<number>();
+  private activeImpactIds = new Set<number>();
   private projVec = new THREE.Vector3();
   private camY = 12.4;
   private camZ = 15.0;
@@ -109,6 +119,7 @@ export class SpinFuRenderer implements GameRenderer {
     scene.add(rimLight);
 
     this.mats = createMatFactory();
+    this.fxGeo = createFxGeoBank();
     this.localeStage = buildLocaleStage(this.mats);
     scene.add(this.localeStage.root);
 
@@ -163,6 +174,43 @@ export class SpinFuRenderer implements GameRenderer {
     if (snap?.weapon?.id) {
       this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
     }
+    // Pre-warm pooled FX geometries & shader permutations so the very first hit never hitches!
+    if (this.mats && this.fxGeo && this.debrisPool.length === 0) {
+      const warmMeshes: THREE.Mesh[] = [];
+      const warmKinds = ['star', 'dust_puff', 'paper_sheet', 'water_drop'] as const;
+      for (const k of warmKinds) {
+        const m = new THREE.Mesh(this.fxGeo.debris(k), getDebrisMaterial(k, '#ffd836', this.mats));
+        m.position.set(0, -100, 0);
+        this.scene.add(m);
+        warmMeshes.push(m);
+      }
+      const warmRing = new THREE.Mesh(
+        this.fxGeo.impactRing,
+        new THREE.MeshBasicMaterial({
+          color: '#ffd836',
+          transparent: true,
+          opacity: 0.01,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      warmRing.rotation.x = -Math.PI / 2;
+      warmRing.position.set(0, -100, 0);
+      this.scene.add(warmRing);
+
+      if (typeof this.renderer.compileAsync === 'function') {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      }
+      for (const m of warmMeshes) {
+        m.visible = false;
+        this.scene.remove(m);
+        this.debrisPool.push(m);
+      }
+      warmRing.visible = false;
+      this.scene.remove(warmRing);
+      this.ringPool.push(warmRing);
+      return;
+    }
     if (typeof this.renderer.compileAsync === 'function') {
       await this.renderer.compileAsync(this.scene, this.camera);
     }
@@ -184,10 +232,11 @@ export class SpinFuRenderer implements GameRenderer {
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>): void {
     const snap = snapshot as SpinFuSnapshot;
-    if (!this.renderer || !this.scene || !this.camera || !this.mats || !this.localeStage || !this.riderRig) return;
+    if (!this.renderer || !this.scene || !this.camera || !this.mats || !this.fxGeo || !this.localeStage || !this.riderRig) return;
 
     this.audio?.process(snap.audioCues);
     this.audio?.syncBgm(snap.weightClass, snap.phase, snap.weapon.fever, snap.weapon.spinRpm);
+    this.audio?.syncAmbience(snap.locale, snap.phase, snap.weapon.fever);
     const lay = computeLayout(this.width, this.height, this.insets);
     const inConveyor = snap.conveyor.active;
 
@@ -375,12 +424,13 @@ export class SpinFuRenderer implements GameRenderer {
         this.weaponRig.root.rotation.y = -(w.angle - w.recoil);
         // Weapon drops attached right to the bike hub (riderDropY) — never floats separately at the top of the screen!
         this.weaponRig.root.position.y = 0.72 + riderDropY;
-        updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent, w.recoil);
+        updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent, w.recoil, w.weightClass);
       }
     }
 
     // 5. Sync Enemies (with cel outlines, golden surge halos, move personalities, & Disney squash-stretch!)
-    const activeEnemyIds = new Set<number>();
+    const activeEnemyIds = this.activeEnemyIds;
+    activeEnemyIds.clear();
     for (const e of snap.enemies) {
       activeEnemyIds.add(e.id);
       let entry = this.enemyMeshes.get(e.id);
@@ -574,14 +624,26 @@ export class SpinFuRenderer implements GameRenderer {
       }
     }
 
-    // 5b. Sync Temporary Katamari Floor Mess (sawdust piles, juice splats, confetti, shredded paper!)
-    const activeMessIds = new Set<number>();
+    // 5b. Sync Temporary Katamari Floor Mess (zero-allocation pooled meshes + shared FxGeoBank!)
+    const activeMessIds = this.activeMessIds;
+    activeMessIds.clear();
     for (const ms of snap.mess) {
       activeMessIds.add(ms.id);
       if (!this.messMeshes.has(ms.id)) {
-        const m = buildMessMesh(ms.kind, ms.color, ms.r, this.mats);
+        const geo = this.fxGeo.mess(ms.kind);
+        const mat = getMessMaterial(ms.kind, ms.color, this.mats);
+        let m = this.messPool.pop();
+        if (m) {
+          m.geometry = geo;
+          m.material = mat;
+          m.visible = true;
+        } else {
+          m = new THREE.Mesh(geo, mat);
+          m.receiveShadow = true;
+        }
         m.position.set(ms.x, ms.kind === 'sawdust' || ms.kind === 'cheese' ? ms.r * 0.14 : 0.03, ms.z);
-        m.rotation.y = ms.rot;
+        m.rotation.set(0, ms.rot, 0);
+        m.scale.set(ms.r, ms.kind === 'sawdust' || ms.kind === 'cheese' ? ms.r : 1, ms.r);
         this.scene.add(m);
         this.messMeshes.set(ms.id, m);
       }
@@ -589,18 +651,29 @@ export class SpinFuRenderer implements GameRenderer {
     for (const [id, mesh] of this.messMeshes) {
       if (!activeMessIds.has(id)) {
         this.scene.remove(mesh);
-        mesh.geometry.dispose();
+        mesh.visible = false;
+        this.messPool.push(mesh);
         this.messMeshes.delete(id);
       }
     }
 
-    // 6. Sync Debris
-    const activeDebrisIds = new Set<number>();
+    // 6. Sync Debris (zero-allocation pooled meshes + shared FxGeoBank!)
+    const activeDebrisIds = this.activeDebrisIds;
+    activeDebrisIds.clear();
     for (const d of snap.debris) {
       activeDebrisIds.add(d.id);
       let mesh = this.debrisMeshes.get(d.id);
       if (!mesh) {
-        mesh = buildDebrisMesh(d.kind, d.color, this.mats);
+        const geo = this.fxGeo.debris(d.kind);
+        const mat = getDebrisMaterial(d.kind, d.color, this.mats);
+        mesh = this.debrisPool.pop();
+        if (mesh) {
+          mesh.geometry = geo;
+          mesh.material = mat;
+          mesh.visible = true;
+        } else {
+          mesh = new THREE.Mesh(geo, mat);
+        }
         this.scene.add(mesh);
         this.debrisMeshes.set(d.id, mesh);
       }
@@ -612,30 +685,40 @@ export class SpinFuRenderer implements GameRenderer {
     for (const [id, mesh] of this.debrisMeshes) {
       if (!activeDebrisIds.has(id)) {
         this.scene.remove(mesh);
-        mesh.geometry.dispose();
+        mesh.visible = false;
+        this.debrisPool.push(mesh);
         this.debrisMeshes.delete(id);
       }
     }
 
-    // 7. Expanding 3D Impact Shock-Rings + Project Weapon-Matched Hit FX to 2D!
-    const activeImpactIds = new Set<number>();
+    // 7. Expanding 3D Impact Shock-Rings (pooled + shared RingGeometry) + Project Weapon-Matched Hit FX to 2D!
+    const activeImpactIds = this.activeImpactIds;
+    activeImpactIds.clear();
     const projectedImpacts: ProjectedImpact[] = [];
     for (const im of snap.impacts) {
       activeImpactIds.add(im.id);
       const u = Math.min(1, im.life / Math.max(0.01, im.maxLife));
       let ring = this.impactRings.get(im.id);
       if (!ring) {
-        ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.68, 1.0, 20),
-          new THREE.MeshBasicMaterial({
-            color: im.color,
-            transparent: true,
-            opacity: 0.75,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
+        ring = this.ringPool.pop();
+        if (ring) {
+          const rmat = ring.material as THREE.MeshBasicMaterial;
+          rmat.color.set(im.color);
+          rmat.opacity = 0.75;
+          ring.visible = true;
+        } else {
+          ring = new THREE.Mesh(
+            this.fxGeo.impactRing,
+            new THREE.MeshBasicMaterial({
+              color: im.color,
+              transparent: true,
+              opacity: 0.75,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+        }
         this.scene.add(ring);
         this.impactRings.set(im.id, ring);
       }
@@ -661,8 +744,8 @@ export class SpinFuRenderer implements GameRenderer {
     for (const [id, ring] of this.impactRings) {
       if (!activeImpactIds.has(id)) {
         this.scene.remove(ring);
-        ring.geometry.dispose();
-        (ring.material as THREE.Material).dispose();
+        ring.visible = false;
+        this.ringPool.push(ring);
         this.impactRings.delete(id);
       }
     }
@@ -690,22 +773,25 @@ export class SpinFuRenderer implements GameRenderer {
 
       for (const mesh of this.messMeshes.values()) {
         this.scene.remove(mesh);
-        mesh.geometry.dispose();
       }
       this.messMeshes.clear();
+      this.messPool.length = 0;
 
       for (const mesh of this.debrisMeshes.values()) {
         this.scene.remove(mesh);
-        mesh.geometry.dispose();
       }
       this.debrisMeshes.clear();
+      this.debrisPool.length = 0;
 
       for (const ring of this.impactRings.values()) {
         this.scene.remove(ring);
-        ring.geometry.dispose();
         (ring.material as THREE.Material).dispose();
       }
       this.impactRings.clear();
+      for (const ring of this.ringPool) {
+        (ring.material as THREE.Material).dispose();
+      }
+      this.ringPool.length = 0;
 
       if (this.weaponRig) {
         this.scene.remove(this.weaponRig.root);
@@ -732,6 +818,9 @@ export class SpinFuRenderer implements GameRenderer {
         this.localeStage = null;
       }
     }
+
+    this.fxGeo?.dispose();
+    this.fxGeo = null;
 
     this.mats?.disposeAll();
     this.mats = null;

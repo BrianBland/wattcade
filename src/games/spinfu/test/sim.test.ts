@@ -440,4 +440,34 @@ describe('Spin-Fu deterministic simulation', () => {
     }
     expect(sawSurgeShift).toBe(true);
   });
+
+  it('triggers brief anime impact frames on heavy climaxes and honors shakeScale=0 motion comfort', () => {
+    // Harbor winch catch landing triggers a 1-2 frame impact flash that decays right back to 0!
+    const s = makeSession('sprints', 131, { pairing: 'winch_catches' });
+    let sawImpactFrame = false;
+    let decayedBackToZero = false;
+    for (let i = 0; i < 30 * 18; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.studio.impactFrameS > 0.01) {
+        sawImpactFrame = true;
+      } else if (sawImpactFrame && snap.studio.impactFrameS === 0) {
+        decayedBackToZero = true;
+        break;
+      }
+    }
+    expect(sawImpactFrame).toBe(true);
+    expect(decayedBackToZero).toBe(true);
+
+    // Setting shakeScale=0 suppresses all cameraShake for reduced-motion comfort!
+    const calm = makeSession('sprints', 131, { pairing: 'winch_catches' });
+    calm.tuning.set('spinfu.shakeScale', 0);
+    let maxShake = 0;
+    for (let i = 0; i < 30 * 12; i++) {
+      calm.step(1);
+      const snap = calm.sim.snapshot() as SpinFuSnapshot;
+      maxShake = Math.max(maxShake, snap.studio.cameraShake);
+    }
+    expect(maxShake).toBe(0);
+  });
 });

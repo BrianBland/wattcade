@@ -115,6 +115,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     priorLevel: ctx.tuning.num('priorLevelPct', DEFAULT_CALIB.priorLevelPct, 10, 50, 1, 'Initial resistance % for 78% FTP at 85 RPM'),
     alpha: ctx.tuning.num('cadenceAlpha', DEFAULT_CALIB.alpha, 1.0, 2.0, 0.05, 'Trainer cadence-to-power exponent'),
     calTauS: ctx.tuning.num('calTauS', DEFAULT_CALIB.tauS, 5, 45, 1, 'Seconds to learn trainer resistance calibration'),
+    shakeScale: ctx.tuning.num('shakeScale', 1.0, 0, 1.5, 0.1, 'Camera shake scale (0 for reduced motion comfort)'),
   };
 
   const saved = ctx.load<SpinFuSave>() ?? {
@@ -248,7 +249,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let cameraShake = 0;
   let cameraZoomPunch = 0;
   let hitstopS = 0;
+  let impactFrameS = 0;
+  let impactFrameColor = '#fff7cc';
   let lastRankStamp: SpinFuSnapshot['banner']['stamp'] | undefined;
+
+  function triggerImpactFrame(durS: number, color: string): void {
+    impactFrameS = Math.max(impactFrameS, durS);
+    impactFrameColor = color;
+  }
 
   let nextEntityId = 1;
   let nextDebrisId = 1;
@@ -1004,6 +1012,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             cameraShake = Math.max(cameraShake, isMega ? 0.44 : e.isGolden ? 0.28 : 0.16);
             if (isMega) {
               cameraZoomPunch = Math.max(cameraZoomPunch, 0.8);
+              hitstopS = Math.max(hitstopS, 0.045);
+              triggerImpactFrame(0.065, '#ffd836');
               landSquashVel = 3.2;
             } else if (e.isGolden) {
               cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
@@ -1362,7 +1372,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       happyS = Math.max(happyS, 0.95);
       cameraShake = Math.max(cameraShake, 0.44);
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.78);
-      hitstopS = Math.max(hitstopS, 0.045);
+      hitstopS = Math.max(hitstopS, 0.05);
+      triggerImpactFrame(0.065, catchItem.isGolden ? '#ffd836' : '#38e8ff');
 
       // Fling the landed catch triumphantly over the dock!
       catchItem.state = 'knocked';
@@ -1468,8 +1479,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           if (cl.passes <= 1) {
             clusterWord = 'STRIKE!!';
             score += 250;
-            hitstopS = Math.max(hitstopS, 0.045);
+            hitstopS = Math.max(hitstopS, 0.05);
             cameraZoomPunch = Math.max(cameraZoomPunch, 0.8);
+            triggerImpactFrame(0.06, '#38e8ff');
             pushCue('announce', { text: 'STRIKE!', intensity: 1 });
             pushCrowd('cheer', 1.8);
           } else {
@@ -1563,7 +1575,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       bossesDefeated++;
       cameraShake = Math.max(cameraShake, 0.95);
       cameraZoomPunch = Math.max(cameraZoomPunch, 1.0);
-      hitstopS = Math.max(hitstopS, 0.06);
+      hitstopS = Math.max(hitstopS, 0.065);
+      triggerImpactFrame(0.085, '#fff566');
       spawnDebrisBurst(e.x, 1.5, e.z, 26, 'confetti', CONFETTI_COLORS, 10.0, 1.3);
       spawnDebrisBurst(e.x, 1.8, e.z, 12, 'coin', ['#ffd836'], 8.5, 1.25);
       pushCue('announce', { text: 'K.O.!!', intensity: 1 });
@@ -1684,6 +1697,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     crowdCooldownS = Math.max(0, crowdCooldownS - dt);
     cameraShake = Math.max(0, cameraShake - dt * 2.4);
     cameraZoomPunch = Math.max(0, cameraZoomPunch - dt * 2.6);
+    impactFrameS = Math.max(0, impactFrameS - dt);
     bonkedS = Math.max(0, bonkedS - dt);
     shockwaveT = Math.max(0, shockwaveT - dt);
     happyS = Math.max(0, happyS - dt);
@@ -2317,8 +2331,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     e.hp -= dmg;
     e.hitFlash = 1;
     e.hitCooldown = e.isBoss ? 0.42 : 0.28;
-    e.squash = 0.55;
-    weaponRecoil = Math.min(0.45, weaponRecoil + (w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.28 : 0.08));
+    e.squash = w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.44 : 0.58;
+    weaponRecoil = Math.min(0.54, weaponRecoil + (w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.34 : 0.08));
 
     const outX = e.x / Math.max(0.01, dist);
     const outZ = e.z / Math.max(0.01, dist);
@@ -2329,7 +2343,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     if (e.hp <= 0) {
       if (w.hitstopS > 0) hitstopS = Math.max(hitstopS, w.hitstopS);
-      cameraShake = Math.max(cameraShake, w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.45 : 0.14);
+      cameraShake = Math.max(cameraShake, w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.48 : 0.14);
       defeatEnemy(e, dirX, dirZ, w.hitStyle, w.knockback);
 
       if (!e.isGolden && (w.hitStyle === 'strike' || w.hitStyle === 'smash' || w.hitStyle === 'fish')) {
@@ -2346,6 +2360,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             const oz = (other.z - e.z) / Math.max(0.01, d);
             defeatEnemy(other, ox * 0.7 + dirX * 0.3, oz * 0.7 + dirZ * 0.3, w.hitStyle, w.knockback * 0.85);
           }
+        }
+        if (chained >= 2) {
+          hitstopS = Math.max(hitstopS, 0.048);
+          triggerImpactFrame(0.052, w.hitStyle === 'strike' ? '#38e8ff' : '#ff9500');
         }
       }
     } else {
@@ -2364,8 +2382,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         const nextStage = e.hp <= e.maxHp * 0.34 ? 1 : e.hp <= e.maxHp * 0.67 ? 2 : 3;
         if (nextStage < e.armorStage) {
           e.armorStage = nextStage;
-          hitstopS = Math.max(hitstopS, 0.05);
+          hitstopS = Math.max(hitstopS, 0.055);
           cameraZoomPunch = Math.max(cameraZoomPunch, 0.85);
+          triggerImpactFrame(0.062, '#ff3b5c');
           const propKind: DebrisKind = nextStage === 2 ? 'shades' : 'floatie';
           const stageWord = nextStage === 2 ? 'SHADES OFF!' : 'POPPED!!';
           spawnDebrisBurst(e.x, 2.2, e.z, 1, propKind, ['#111111', '#ff3b8d'], 7.2, 1.3);
@@ -2574,9 +2593,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         hype,
         ratingsPct: Math.round(ratingsPct),
         lastSpurt: phase === 'wave' && waveDuration - phaseT <= 8 && currentPairing.weightClass !== 'feather',
-        cameraShake,
-        cameraZoomPunch,
+        cameraShake: +(cameraShake * tun.shakeScale()).toFixed(3),
+        cameraZoomPunch: +(cameraZoomPunch * Math.min(1, 0.35 + tun.shakeScale() * 0.65)).toFixed(3),
         hitstopS,
+        impactFrameS: +impactFrameS.toFixed(3),
+        impactFrameColor,
         resistanceLevelPct: +currentLevelPct.toFixed(1),
         targetFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),
       },

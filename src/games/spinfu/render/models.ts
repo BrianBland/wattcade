@@ -2,7 +2,7 @@
 // Uses LatheGeometry, ExtrudeGeometry, corrugated pleated BufferGeometry, and illustrated
 // CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
 import * as THREE from 'three';
-import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId } from '../sim/types';
+import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
 import { createTexBank, type TexBank, type TexId } from './textures';
 
 export interface MatFactory {
@@ -1257,19 +1257,22 @@ export function updateWeaponRig(
   t: number,
   accent: string,
   recoil = 0,
+  weightClass: WeightClass = 'cruise',
 ): void {
   const startX = 1.15;
   const span = Math.max(0.6, reach - startX - 0.2);
-  const dragLag = Math.min(0.45, (spinRpm / 110) * 0.25);
-  const rpmSmear = Math.max(0, Math.min(0.24, ((spinRpm - 55) / 70) * 0.18 + (fever ? 0.06 : 0)));
+  const isHeavy = weightClass === 'heavy' || weightClass === 'boss';
+  const dragLag = Math.min(isHeavy ? 0.72 : 0.45, (spinRpm / 110) * (isHeavy ? 0.42 : 0.24));
+  const rpmSmear = Math.max(0, Math.min(0.26, ((spinRpm - 55) / 70) * (isHeavy ? 0.14 : 0.2) + (fever ? 0.06 : 0)));
   // Elastic impact squash & damped wobble when heavy weapons connect!
-  const hitWobble = recoil > 0.01 ? Math.sin(recoil * 28) * recoil * 0.55 - recoil * 0.45 : 0;
+  const recoilGain = isHeavy ? 0.72 : 0.45;
+  const hitWobble = recoil > 0.01 ? Math.sin(recoil * 26) * recoil * recoilGain - recoil * (isHeavy ? 0.52 : 0.36) : 0;
 
   for (const a of rig.arms) {
-    a.head.position.set(reach, 0, a.isChain ? -dragLag : 0);
+    a.head.position.set(reach, 0, a.isChain ? -dragLag : isHeavy ? -dragLag * 0.28 : 0);
     const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
     // Cartoon volume-preserving smear along sweep tangent (+Z) + impact squish rebound!
-    const sz = Math.max(0.68, 1 + rpmSmear + hitWobble);
+    const sz = Math.max(0.62, 1 + rpmSmear + hitWobble);
     const inv = 1 / Math.sqrt(sz);
     a.head.scale.set(feverScale * inv, feverScale * inv, feverScale * sz);
 
@@ -2525,6 +2528,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   let gatorUpperJaw: THREE.Group | null = null;
   let gatorLowerJaw: THREE.Group | null = null;
   let gatorPistons: THREE.Mesh[] = [];
+  const gatorEyeMat = new THREE.MeshToonMaterial({ color: '#fffbe0', emissive: '#000000', emissiveIntensity: 0 });
 
   function setWeapon(id: WeaponId, mode: WaveMode): void {
     if (id === activeWeapon && mode === activeMode) return;
@@ -2695,7 +2699,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         hood.position.set(-0.26, 0.66, sz);
         hood.rotation.z = 0.25;
         upper.add(hood);
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), mats.toon('#fffbe0'));
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), gatorEyeMat);
         eye.position.set(-0.4, 0.66, sz * 1.04);
         upper.add(eye);
         const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mats.toon('#12121b'));
@@ -2783,6 +2787,10 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
   let prevJawOpen = 0.25;
   let gatorSnapSquash = 0;
+  const ropeP0 = new THREE.Vector3();
+  const ropeP1 = new THREE.Vector3();
+  const ropeDir = new THREE.Vector3();
+  const upVec = new THREE.Vector3(0, 1, 0);
 
   return {
     root,
@@ -2848,6 +2856,21 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const gatorXZ = 1 / Math.sqrt(gatorSy);
         cutterHub.scale.set(gatorXZ, gatorSy, gatorXZ);
 
+        // Diegetic alligator eye state: warm cream (steady) -> glowing gold (Frenzy/Telegraph) -> fiery red-orange (TOO FAST!)
+        if (jawChatter) {
+          gatorEyeMat.color.set('#ff5522');
+          gatorEyeMat.emissive.set('#ff1e00');
+          gatorEyeMat.emissiveIntensity = 0.65 + Math.abs(Math.sin(t * 32)) * 0.35;
+        } else if (frenzy) {
+          gatorEyeMat.color.set('#fff04d');
+          gatorEyeMat.emissive.set('#ffaa00');
+          gatorEyeMat.emissiveIntensity = 0.55 + Math.sin(t * 16) * 0.2;
+        } else {
+          gatorEyeMat.color.set('#fffbe0');
+          gatorEyeMat.emissive.set('#000000');
+          gatorEyeMat.emissiveIntensity = 0;
+        }
+
         // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + extending hydraulic pistons!
         cutterHub.rotation.z = jawChatter ? Math.sin(t * 55) * 0.06 : 0;
         if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.92;
@@ -2865,15 +2888,15 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       if (mode === 'winch' && catchPos && showTool) {
         winchRope.visible = true;
         winchHook.visible = true;
-        const p0 = new THREE.Vector3(0.55, 1.65 + dropY, 0);
-        const p1 = new THREE.Vector3(catchPos.x + 0.65, catchPos.y + 0.75, 0);
-        const d = new THREE.Vector3().subVectors(p1, p0);
-        const len = Math.max(0.15, d.length());
-        winchRope.position.copy(p0).addScaledVector(d, 0.5);
+        ropeP0.set(0.55, 1.65 + dropY, 0);
+        ropeP1.set(catchPos.x + 0.65, catchPos.y + 0.75, 0);
+        ropeDir.subVectors(ropeP1, ropeP0);
+        const len = Math.max(0.15, ropeDir.length());
+        winchRope.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
         winchRope.scale.set(1 + winchTension * 0.3, len, 1 + winchTension * 0.3);
-        winchRope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        winchRope.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
         ropeMat.emissiveIntensity = winchTension * 0.85;
-        winchHook.position.copy(p1);
+        winchHook.position.copy(ropeP1);
         winchHook.rotation.z = Math.sin(t * 10) * 0.12;
       } else {
         winchRope.visible = false;
@@ -2890,90 +2913,131 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       }
       disposeObject(root, false);
       beltMat.dispose();
+      gatorEyeMat.dispose();
     },
   };
 }
 
-/** Build temporary playful Katamari floor mess (sawdust piles, juice splats, confetti, shredded paper, grated cheese)! */
-export function buildMessMesh(kind: MessKind, color: string, r: number, mats: MatFactory): THREE.Mesh {
-  const mat = mats.toon(color, { transparent: kind === 'chalk' || kind === 'juice', opacity: kind === 'chalk' ? 0.48 : 0.85 });
-  let geo: THREE.BufferGeometry;
-  switch (kind) {
-    case 'sawdust':
-    case 'cheese':
-      geo = new THREE.ConeGeometry(r * 0.65, r * 0.28, 7);
-      break;
-    case 'paper':
-      geo = new THREE.BoxGeometry(r * 0.85, 0.03, r * 0.22);
-      break;
-    case 'confetti':
-      geo = new THREE.BoxGeometry(r * 0.42, 0.03, r * 0.42);
-      break;
-    default:
-      geo = new THREE.CircleGeometry(r * 0.62, 10);
-      geo.rotateX(-Math.PI / 2);
-      break;
-  }
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  return mesh;
+/** Shared, allocation-free geometry bank for pooled debris, floor mess, and 3D impact shock-rings! */
+export interface FxGeoBank {
+  debris(kind: DebrisKind): THREE.BufferGeometry;
+  mess(kind: MessKind): THREE.BufferGeometry;
+  impactRing: THREE.BufferGeometry;
+  dispose(): void;
 }
 
-export function buildDebrisMesh(kind: DebrisKind, color: string, mats: MatFactory): THREE.Mesh {
+export function createFxGeoBank(): FxGeoBank {
+  const debrisGeos = new Map<DebrisKind, THREE.BufferGeometry>();
+  const messGeos = new Map<MessKind, THREE.BufferGeometry>();
+  const impactRing = new THREE.RingGeometry(0.68, 1.0, 20);
+
+  const buildDebrisGeo = (kind: DebrisKind): THREE.BufferGeometry => {
+    switch (kind) {
+      case 'paper_sheet':
+        return new THREE.PlaneGeometry(0.95, 1.18);
+      case 'coin':
+        return new THREE.CylinderGeometry(0.28, 0.28, 0.07, 12);
+      case 'can':
+        return new THREE.CylinderGeometry(0.15, 0.15, 0.38, 8);
+      case 'slice':
+        return new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10, 1, false, 0, Math.PI);
+      case 'log_half':
+        return new THREE.CylinderGeometry(0.42, 0.44, 0.78, 12);
+      case 'sawdust':
+        return new THREE.BoxGeometry(0.22, 0.12, 0.16);
+      case 'bark_chip':
+        return new THREE.BoxGeometry(0.46, 0.1, 0.28);
+      case 'paper_strip':
+        return new THREE.BoxGeometry(0.55, 0.04, 0.12);
+      case 'cheese_shred':
+        return new THREE.TorusGeometry(0.18, 0.055, 5, 8, Math.PI);
+      case 'fish_bone':
+        return new THREE.BoxGeometry(0.56, 0.12, 0.24);
+      case 'water_drop':
+        return new THREE.SphereGeometry(0.24, 8, 8);
+      case 'kelp':
+        return new THREE.BoxGeometry(0.68, 0.05, 0.18);
+      case 'dust_puff':
+        return new THREE.DodecahedronGeometry(0.34, 1);
+      case 'rubber':
+        return new THREE.TorusGeometry(0.22, 0.06, 5, 10, Math.PI * 1.25);
+      case 'bell':
+        return new THREE.SphereGeometry(0.22, 8, 8);
+      case 'mud':
+        return new THREE.DodecahedronGeometry(0.22, 0);
+      case 'shard':
+        return new THREE.TetrahedronGeometry(0.26, 0);
+      case 'bubble':
+        return new THREE.SphereGeometry(0.26, 8, 8);
+      case 'star':
+        return new THREE.OctahedronGeometry(0.28, 0);
+      case 'floatie':
+        return new THREE.TorusGeometry(0.7, 0.2, 8, 16);
+      case 'shades':
+        return new THREE.BoxGeometry(0.85, 0.26, 0.16);
+      default:
+        return new THREE.BoxGeometry(0.3, 0.06, 0.3);
+    }
+  };
+
+  const buildMessGeo = (kind: MessKind): THREE.BufferGeometry => {
+    switch (kind) {
+      case 'sawdust':
+      case 'cheese':
+        return new THREE.ConeGeometry(0.65, 0.28, 7);
+      case 'paper':
+        return new THREE.BoxGeometry(0.85, 0.03, 0.22);
+      case 'confetti':
+        return new THREE.BoxGeometry(0.42, 0.03, 0.42);
+      default: {
+        const g = new THREE.CircleGeometry(0.62, 10);
+        g.rotateX(-Math.PI / 2);
+        return g;
+      }
+    }
+  };
+
+  return {
+    debris(kind: DebrisKind) {
+      let g = debrisGeos.get(kind);
+      if (!g) {
+        g = buildDebrisGeo(kind);
+        debrisGeos.set(kind, g);
+      }
+      return g;
+    },
+    mess(kind: MessKind) {
+      let g = messGeos.get(kind);
+      if (!g) {
+        g = buildMessGeo(kind);
+        messGeos.set(kind, g);
+      }
+      return g;
+    },
+    impactRing,
+    dispose() {
+      for (const g of debrisGeos.values()) g.dispose();
+      for (const g of messGeos.values()) g.dispose();
+      debrisGeos.clear();
+      messGeos.clear();
+      impactRing.dispose();
+    },
+  };
+}
+
+export function getMessMaterial(kind: MessKind, color: string, mats: MatFactory): THREE.MeshToonMaterial {
+  return mats.toon(color, { transparent: kind === 'chalk' || kind === 'juice', opacity: kind === 'chalk' ? 0.48 : 0.85 });
+}
+
+export function getDebrisMaterial(kind: DebrisKind, color: string, mats: MatFactory): THREE.MeshToonMaterial {
   if (kind === 'paper_sheet') {
-    const sheetMat = mats.toon(color, { tex: 'officeMemo', side: THREE.DoubleSide });
-    return new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.18), sheetMat);
+    return mats.toon(color, { tex: 'officeMemo', side: THREE.DoubleSide });
   }
-  const mat = mats.toon(color, {
+  return mats.toon(color, {
     emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? color : undefined,
     emissiveIntensity: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 0.35 : 0,
     transparent: kind === 'bubble' || kind === 'water_drop' || kind === 'dust_puff',
     opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : kind === 'dust_puff' ? 0.58 : 1,
     tex: kind === 'dust_puff' ? 'dustFuzz' : undefined,
   });
-
-  switch (kind) {
-    case 'coin':
-      return new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.07, 12), mat);
-    case 'can':
-      return new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.38, 8), mat);
-    case 'slice':
-      return new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10, 1, false, 0, Math.PI), mat);
-    case 'log_half':
-      return new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.78, 12), mat);
-    case 'sawdust':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), mat);
-    case 'bark_chip':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.28), mat);
-    case 'paper_strip':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.12), mat);
-    case 'cheese_shred':
-      return new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 5, 8, Math.PI), mat);
-    case 'fish_bone':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.24), mat);
-    case 'water_drop':
-      return new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), mat);
-    case 'kelp':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.18), mat);
-    case 'dust_puff':
-      return new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 1), mat);
-    case 'rubber':
-      return new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 5, 10, Math.PI * 1.25), mat);
-    case 'bell':
-      return new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), mat);
-    case 'mud':
-      return new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), mat);
-    case 'shard':
-      return new THREE.Mesh(new THREE.TetrahedronGeometry(0.26, 0), mat);
-    case 'bubble':
-      return new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mat);
-    case 'star':
-      return new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mat);
-    case 'floatie':
-      return new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.2, 8, 16), mat);
-    case 'shades':
-      return new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.26, 0.16), mat);
-    default:
-      return new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), mat);
-  }
 }

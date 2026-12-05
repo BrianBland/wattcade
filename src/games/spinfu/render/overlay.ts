@@ -101,6 +101,10 @@ export function drawOverlay(
 ): void {
   g.clearRect(0, 0, W, H);
 
+  if (snap.studio.impactFrameS > 0.004) {
+    drawImpactFrame(g, W, H, snap.studio.impactFrameS, snap.studio.impactFrameColor);
+  }
+
   if (snap.studio.curtainClose > 0.01) {
     drawCurtains(g, W, H, snap.studio.curtainClose);
   }
@@ -634,7 +638,20 @@ function drawTimerTape(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Spi
   g.stroke();
 
   const remS = snap.phase === 'wave' ? Math.max(0, Math.ceil(snap.phaseDuration - snap.phaseT)) : 0;
-  comicText(g, tag.label, x + 22, y + h / 2, Math.max(16, h * 0.72), '#ffffff', {
+  // Color-blind-safe shape/symbol signifier paired with exertion rim glow (never relies on color alone!)
+  const exIcon =
+    snap.rider.exertionState === 'fever'
+      ? '⚡'
+      : snap.rider.exertionState === 'sweet'
+        ? '★'
+        : '▲';
+  const exColor =
+    snap.rider.exertionState === 'fever'
+      ? '#ffd836'
+      : snap.rider.exertionState === 'sweet'
+        ? '#2de2a6'
+        : '#8cc4ff';
+  comicText(g, `${exIcon} ${tag.label}`, x + 20, y + h / 2, Math.max(16, h * 0.72), exColor, {
     align: 'left',
     ink: 4,
     shadow: 2,
@@ -645,6 +662,48 @@ function drawTimerTape(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Spi
       ink: 4,
       shadow: 2,
     });
+  }
+  g.restore();
+}
+
+/** Crisp 1-2 frame anime/manga impact frame: radial high-contrast edge speed-lines + bright accent rim pop! */
+function drawImpactFrame(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  remainingS: number,
+  accentColor: string,
+): void {
+  const intensity = Math.min(1, remainingS / 0.065);
+  const cx = W * 0.5;
+  const cy = H * 0.5;
+  const maxR = Math.hypot(cx, cy);
+  const innerR = Math.min(W, H) * 0.34;
+
+  g.save();
+  // Translucent radial accent screen-edge glow (leaves center stage crisp!)
+  const rad = g.createRadialGradient(cx, cy, innerR * 0.85, cx, cy, maxR);
+  rad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  rad.addColorStop(0.68, 'rgba(255, 255, 255, 0.14)');
+  rad.addColorStop(1, accentColor);
+  g.globalAlpha = intensity * 0.42;
+  g.fillStyle = rad;
+  g.fillRect(0, 0, W, H);
+
+  // High-contrast manga impact wedges shooting inward from screen edges!
+  const spikes = 22;
+  g.globalAlpha = intensity * 0.88;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i * Math.PI * 2) / spikes;
+    const tipR = innerR * (0.9 + (i % 3) * 0.12);
+    const halfSpread = i % 2 === 0 ? 0.048 : 0.028;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * tipR, cy + Math.sin(a) * tipR);
+    g.lineTo(cx + Math.cos(a - halfSpread) * maxR * 1.15, cy + Math.sin(a - halfSpread) * maxR * 1.15);
+    g.lineTo(cx + Math.cos(a + halfSpread) * maxR * 1.15, cy + Math.sin(a + halfSpread) * maxR * 1.15);
+    g.closePath();
+    g.fillStyle = i % 2 === 0 ? '#ffffff' : '#120821';
+    g.fill();
   }
   g.restore();
 }

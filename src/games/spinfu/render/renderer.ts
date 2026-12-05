@@ -219,17 +219,33 @@ export class SpinFuRenderer implements GameRenderer {
     // 3. Center Stylized Cartoon Cyclist & 1:1 Spinning Geared Bike Hub
     // In linear battle-bike modes (conveyor/chomp/winch), the cyclist rides DIRECTLY ON THE CONVEYOR / PIER
     // facing LEFT (-X) with the front-wheel saw/shredder/grater/alligator/winch replacing their front wheel!
+    // Right as curtains open, the cyclist + bike + weapon drop cleanly from above into center stage!
     const isWaterDock = inConveyor && (snap.conveyor.mode === 'chomp' || snap.conveyor.mode === 'winch');
+    const riderDropY = snap.rider.dropY;
+    const riderVisible = snap.weapon.visible && riderDropY < 12.5;
+    this.riderRig.root.visible = riderVisible;
     if (inConveyor) {
-      this.riderRig.root.position.set(2.74, isWaterDock ? 0.22 : 0.14, 1.45);
+      this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
       this.riderRig.body.rotation.y = -Math.PI / 2;
       this.riderRig.frontWheel.visible = false;
       this.riderRig.wheelHub.visible = false;
     } else {
-      this.riderRig.root.position.set(0, 0, 0);
+      this.riderRig.root.position.set(0, riderDropY, 0);
       this.riderRig.body.rotation.y = 0;
       this.riderRig.frontWheel.visible = true;
       this.riderRig.wheelHub.visible = true;
+    }
+    const landSq = snap.rider.landSquash;
+    const landXZ = 1 + (1 - landSq) * 0.48;
+    this.riderRig.body.scale.set(landXZ, landSq, landXZ);
+
+    // Sync 3D comedy visor splatter clutter (paper, sawdust, cheese, water, kelp)!
+    const activeSplatter = snap.rider.faceSplatterS > 0 ? snap.rider.faceSplatterKind : 'none';
+    for (const [k, grp] of Object.entries(this.riderRig.faceSplatter)) {
+      grp.visible = k === activeSplatter;
+      if (grp.visible) {
+        grp.rotation.z = Math.sin(snap.t * 18) * 0.05;
+      }
     }
 
     const crankAngle = snap.rider.crankRevs * Math.PI * 2;
@@ -299,10 +315,11 @@ export class SpinFuRenderer implements GameRenderer {
             : null;
         this.conveyorRig.update({
           active: true,
+          visible: snap.weapon.visible,
           mode: snap.conveyor.mode,
           beltOffset: snap.conveyor.beltOffset,
           angle: snap.weapon.angle,
-          dropY: snap.weapon.dropY,
+          dropY: riderDropY,
           fever: snap.weapon.fever,
           jamPct: snap.conveyor.jamPct,
           jawOpen: snap.conveyor.jawOpen,
@@ -315,6 +332,7 @@ export class SpinFuRenderer implements GameRenderer {
       if (this.conveyorRig) {
         this.conveyorRig.update({
           active: false,
+          visible: false,
           mode: 'conveyor',
           beltOffset: 0,
           angle: 0,
@@ -324,10 +342,11 @@ export class SpinFuRenderer implements GameRenderer {
       }
       this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
       if (this.weaponRig) {
-        this.weaponRig.root.visible = true;
+        this.weaponRig.root.visible = riderVisible;
         const w = snap.weapon;
         this.weaponRig.root.rotation.y = -(w.angle - w.recoil);
-        this.weaponRig.root.position.y = 0.72 + w.dropY;
+        // Weapon drops attached right to the bike hub (riderDropY) — never floats separately at the top of the screen!
+        this.weaponRig.root.position.y = 0.72 + riderDropY;
         updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent);
       }
     }
@@ -388,6 +407,16 @@ export class SpinFuRenderer implements GameRenderer {
         const a2 = body.getObjectByName('armor2');
         if (a3) a3.visible = e.armorStage >= 3;
         if (a2) a2.visible = e.armorStage >= 2;
+      }
+
+      if (e.kind === 'paperwork' && e.state === 'approach') {
+        const topSheet = body.getObjectByName('topSheet');
+        if (topSheet) {
+          const flutter = Math.sin(snap.t * 11 + e.id * 1.9);
+          topSheet.position.y = 1.44 + Math.max(0, flutter) * 0.22;
+          topSheet.rotation.x = -Math.PI / 2 + flutter * 0.24;
+          topSheet.rotation.z = Math.cos(snap.t * 8 + e.id) * 0.26;
+        }
       }
 
       if (e.kind === 'butts' && e.blush > 0) {

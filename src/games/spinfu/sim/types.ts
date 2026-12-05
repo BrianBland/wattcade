@@ -231,6 +231,8 @@ export interface MidRushState {
   remainingS: number;
 }
 
+export type FaceSplatterKind = 'none' | 'paper' | 'sawdust' | 'cheese' | 'water' | 'kelp';
+
 export type DebrisKind =
   | 'confetti'
   | 'coin'
@@ -249,9 +251,13 @@ export type DebrisKind =
   | 'sawdust'
   | 'log_half'
   | 'paper_strip'
+  | 'paper_sheet'
+  | 'bark_chip'
   | 'cheese_shred'
   | 'fish_bone'
-  | 'water_drop';
+  | 'water_drop'
+  | 'kelp'
+  | 'dust_puff';
 
 export interface DebrisState {
   id: number;
@@ -349,6 +355,7 @@ export interface SpinFuSnapshot {
     headRadius: number;
     heat: number;
     fever: boolean;
+    visible: boolean;
     dropY: number;
     color: string;
     accent: string;
@@ -360,6 +367,10 @@ export interface SpinFuSnapshot {
   conveyor: ConveyorState;
   rider: {
     crankRevs: number;
+    dropY: number;
+    landSquash: number;
+    faceSplatterS: number;
+    faceSplatterKind: FaceSplatterKind;
     exertionState: ExertionState;
     bonkedS: number;
     clingCount: number;

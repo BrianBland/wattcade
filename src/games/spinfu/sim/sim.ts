@@ -14,6 +14,7 @@ import type {
   EnemyId,
   EnemyState,
   ExertionState,
+  FaceSplatterKind,
   FloorMessItem,
   HitStyle,
   ImpactEvent,
@@ -59,6 +60,7 @@ function moveStyleFor(kind: EnemyId, isBoss: boolean): MoveStyle {
   switch (kind) {
     case 'balloon_animals':
     case 'ducks':
+    case 'dust_bunnies':
       return 'hop';
     case 'airplanes':
       return 'swoop';
@@ -187,7 +189,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let weaponAngle = 0;
   let weaponRecoil = 0;
   let weaponHeat = 0;
-  let weaponDropY = 5.5;
+  let weaponDropY = 0;
+  let weaponVisible = false;
+  let riderDropY = 14;
+  let riderLanded = false;
+  let landSquash = 1;
+  let faceSplatterS = 0;
+  let faceSplatterKind: FaceSplatterKind = 'none';
   let spinSpeedRpm = 0;
 
   let bonkedS = 0;
@@ -208,6 +216,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let winchTension = 0;
   let winchCatchIdx = 0;
   let sawdustEmitAccum = 0;
+  let paperShedAccum = 0;
+  let facePeltAccum = 0;
+  let dustTrailAccum = 0;
   const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE'] as const;
 
   let turntableAngle = 0;
@@ -519,7 +530,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     mess = [];
     clusters.clear();
     lastRankStamp = undefined;
-    weaponDropY = 6.5;
+    weaponDropY = 0;
+    weaponVisible = false;
+    riderDropY = 14;
+    riderLanded = false;
+    landSquash = 1;
+    faceSplatterS = 0;
+    faceSplatterKind = 'none';
+    paperShedAccum = 0;
+    facePeltAccum = 0;
+    dustTrailAccum = 0;
 
     if (currentPairing.mode === 'conveyor') {
       seedConveyorLine();
@@ -535,11 +555,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       phase = 'intro';
       phaseT = 0;
       phaseDuration = INTRO_DUR_S;
-      curtainClose = 0;
-      propPop = 1;
+      curtainClose = 1;
+      propPop = 0.25;
       applyTrainerCommand(currentLevelPct, currentPairing);
       pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
-      pushCue('weapon_drop');
       pushCue('crowd', { crowd: currentPairing.crowdIntro });
     } else {
       phase = 'transition';
@@ -795,6 +814,35 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       });
     }
 
+    // Paper stacks riding the Office Shredder belt periodically shed loose fluttering sheets off the belt!
+    if (def.id === 'paperwork' && approaching.length > 0) {
+      paperShedAccum += dt * (2.6 + beltSpeed * 0.45);
+      while (paperShedAccum >= 1) {
+        paperShedAccum -= 1;
+        const src = approaching[Math.floor(ctx.rng() * approaching.length)]!;
+        const side = ctx.rng() < 0.5 ? -1 : 1;
+        spawnDebrisBurst(
+          src.x + (ctx.rng() - 0.5) * 0.45,
+          1.32 + ctx.rng() * 0.28,
+          CONVEYOR_Z + (ctx.rng() - 0.5) * 0.45,
+          1,
+          'paper_sheet',
+          ['#ffffff', '#fffbe6', '#ffe8ec'],
+          2.4,
+          1.15,
+          { vx: 0.45 + ctx.rng() * 1.1, vz: side * (1.85 + ctx.rng() * 1.6) },
+        );
+        if (ctx.rng() < 0.55) {
+          spawnFloorMess(
+            src.x + (ctx.rng() - 0.5) * 1.4,
+            CONVEYOR_Z + side * (1.25 + ctx.rng() * 1.5),
+            '#ffffff',
+            0.84,
+          );
+        }
+      }
+    }
+
     // Rider sits directly on the conveyor path at x = +2.65; giant front-wheel tool sits at x = +0.55!
     const bladeX = -0.35;
     let activeCutProgress = 0;
@@ -815,19 +863,51 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         itemPressing = true;
         e.wobble += dt * (24 + cadence * 0.35);
 
-        // Output check: if rider isn't outputting enough cadence/watts, the stack jams & pelts their face!
-        const enoughOutput = cadence >= 46 || ftpFraction >= 0.45;
+        // Stage-tuned output check: require real cadence or wattage for this conveyor stage!
+        const paceRatio = Math.max(
+          cadence / Math.max(1, currentPairing.rpmMin),
+          ftpFraction / Math.max(0.2, currentPairing.targetFtp * 0.85),
+        );
+        const enoughOutput = paceRatio >= 0.90;
+        const splatterKind: FaceSplatterKind =
+          e.kind === 'paperwork' ? 'paper' : e.kind === 'cheese' ? 'cheese' : 'sawdust';
+
         if (!enoughOutput) {
-          conveyorJamPct = Math.min(1, conveyorJamPct + dt * 0.62);
+          conveyorJamPct = Math.min(1, conveyorJamPct + dt * 0.52);
+
+          // Periodically scatter loose paperwork / bark chips / cheddar blobs straight onto the rider's face!
+          facePeltAccum += dt * (1.15 + (1 - Math.min(0.9, paceRatio)) * 0.85);
+          if (facePeltAccum >= 1) {
+            facePeltAccum -= 1;
+            faceSplatterKind = splatterKind;
+            faceSplatterS = Math.max(faceSplatterS, 2.2);
+            bonkedS = Math.max(bonkedS, 0.45);
+            cameraShake = Math.max(cameraShake, 0.18);
+            if (e.kind === 'paperwork') {
+              spawnDebrisBurst(0.45, 1.38, CONVEYOR_Z, 4, 'paper_sheet', ['#ffffff', '#fffbe6', '#ffe0e8'], 2.4, 1.25, { vx: 5.5, vz: 0 });
+              spawnDebrisBurst(0.45, 1.3, CONVEYOR_Z, 4, 'paper_strip', ['#ffffff', '#ff3b5c', '#ffe066'], 2.8, 1.1, { vx: 5.0, vz: 0 });
+              pushCue('hit', { hitStyle: 'slap', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            } else if (e.kind === 'logs') {
+              spawnDebrisBurst(0.45, 1.35, CONVEYOR_Z, 4, 'bark_chip', ['#7a451c', '#a86a34', '#d9a04e'], 2.6, 1.2, { vx: 5.4, vz: 0 });
+              spawnDebrisBurst(0.45, 1.3, CONVEYOR_Z, 5, 'sawdust', ['#f5cc7a', '#fff0c2'], 2.8, 1.0, { vx: 5.1, vz: 0 });
+              pushCue('hit', { hitStyle: 'saw', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            } else {
+              spawnDebrisBurst(0.45, 1.35, CONVEYOR_Z, 6, 'cheese_shred', ['#ffe033', '#ffb700', '#fff599'], 2.6, 1.2, { vx: 5.3, vz: 0 });
+              pushCue('hit', { hitStyle: 'grate', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            }
+          }
+
           if (conveyorJamPct >= 1) {
             conveyorJamPct = 0;
             waveBonks++;
             totalBonks++;
             combo = 0;
             bonkedS = 1.35;
+            faceSplatterKind = splatterKind;
+            faceSplatterS = Math.max(faceSplatterS, 2.8);
             hype = Math.max(10, hype - 10);
             ratingsPct = Math.max(52, ratingsPct - 3);
-            cameraShake = Math.max(cameraShake, 0.4);
+            cameraShake = Math.max(cameraShake, 0.42);
 
             // Stack explodes straight into the cyclist's face with scattering debris!
             e.state = 'knocked';
@@ -837,17 +917,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             e.vz = (ctx.rng() - 0.5) * 4.5;
             e.spinV = 16;
 
-            const peltKind: DebrisKind =
-              e.kind === 'paperwork' ? 'paper_strip' : e.kind === 'cheese' ? 'cheese_shred' : 'sawdust';
-            const peltColors =
-              e.kind === 'paperwork'
-                ? ['#ffffff', '#ff3b5c', '#fff2a6']
-                : e.kind === 'cheese'
-                  ? ['#ffe033', '#ffc800']
-                  : ['#d9a04e', '#f5cc7a'];
-            spawnDebrisBurst(2.25, 1.95, CONVEYOR_Z, 24, peltKind, peltColors, 6.8, 1.45, { vx: 3.1, vz: 0 });
+            if (e.kind === 'paperwork') {
+              spawnDebrisBurst(1.9, 1.9, CONVEYOR_Z, 12, 'paper_sheet', ['#ffffff', '#fffbe6', '#ffe0e8'], 4.2, 1.3, { vx: 3.4, vz: 0 });
+              spawnDebrisBurst(2.2, 1.95, CONVEYOR_Z, 16, 'paper_strip', ['#ffffff', '#ff3b5c', '#fff2a6'], 6.2, 1.35, { vx: 3.1, vz: 0 });
+            } else if (e.kind === 'cheese') {
+              spawnDebrisBurst(2.25, 1.95, CONVEYOR_Z, 24, 'cheese_shred', ['#ffe033', '#ffc800', '#fff599'], 6.6, 1.4, { vx: 3.1, vz: 0 });
+            } else {
+              spawnDebrisBurst(2.1, 1.95, CONVEYOR_Z, 10, 'bark_chip', ['#7a451c', '#a86a34', '#d9a04e'], 5.8, 1.3, { vx: 3.2, vz: 0 });
+              spawnDebrisBurst(2.25, 1.95, CONVEYOR_Z, 16, 'sawdust', ['#d9a04e', '#f5cc7a', '#fff0c2'], 6.6, 1.35, { vx: 3.1, vz: 0 });
+            }
             spawnImpact(2.65, 2.75, CONVEYOR_Z, 'crash', '#ff3b5c', {
-              word: e.kind === 'paperwork' ? 'PAPER JAM!' : 'JAMMED!',
+              word: e.kind === 'paperwork' ? 'PAPER JAM!' : e.kind === 'cheese' ? 'CHEESE JAM!' : 'SAW JAM!',
               ringRadius: 1.9,
               size: 0.98,
             });
@@ -857,6 +937,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           }
         } else {
           conveyorJamPct = Math.max(0, conveyorJamPct - dt * 2.2);
+          facePeltAccum = Math.max(0, facePeltAccum - dt * 1.4);
         }
 
         const cutPower = (dRevs * 2.4 + dt * (cadence / 90) * 0.45) * (0.55 + ftpFraction * 0.95) * turboBoost;
@@ -939,6 +1020,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     if (!itemPressing) {
       conveyorJamPct = Math.max(0, conveyorJamPct - dt * 1.8);
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.0);
     }
     conveyorCutProgress = activeCutProgress;
   }
@@ -954,8 +1036,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const def = currentPairing.enemy;
     const turboBoost = midRushRemainingS > 0 ? 1.32 : 1.0;
 
-    // River rapids rush continuously left-to-right!
-    const targetRiver = (3.4 + cadence / 58 + ftpFraction * 1.05) * turboBoost;
+    // River rapids rush continuously left-to-right even if the rider slows down!
+    const targetRiver = (3.85 + (currentPairing.cueRpm / 100) * 1.25 + (cadence / 95) * 0.8 + ftpFraction * 0.65) * turboBoost;
     beltSpeed += (targetRiver - beltSpeed) * Math.min(1, dt * 6);
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
 
@@ -966,10 +1048,23 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // Detect crossing the bite-close angle (3*PI/2 = bottom of sine -> SNAP!)
     const snapAngle = Math.PI * 1.5;
     if (dAngle > 0.005 && inSweptArc(prevAngle, dAngle, snapAngle, 0.22)) {
-      jawSnapTimer = 0.24;
+      jawSnapTimer = 0.22;
       if (cadence >= 35) {
         pushCue('hit', { hitStyle: 'chomp', combo, rpm: Math.round(spinSpeedRpm) });
       }
+    }
+
+    // Periodic river spray into the visor if rider lets cadence sag!
+    if (cadence < currentPairing.rpmMin * 0.85) {
+      facePeltAccum += dt * 0.85;
+      if (facePeltAccum >= 1) {
+        facePeltAccum -= 1;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 1.9);
+        spawnDebrisBurst(0.25, 1.25, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 2.8, 1.15, { vx: 5.2, vz: 0 });
+      }
+    } else {
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.2);
     }
 
     // Keep river rapids fed with leaping piranhas!
@@ -1032,7 +1127,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
       // Authentic 1:1 bite window right inside the alligator's snapping jaws (x = -0.75..+1.15)!
       const snappedInMouth = jawSnapTimer > 0 && e.x >= -0.75 && e.x <= 1.15;
-      const fastThroatCatch = cadence >= 74 && e.x >= 0.35 && e.x <= 1.2;
+      const fastThroatCatch = cadence >= currentPairing.rpmMin * 0.90 && e.x >= 0.35 && e.x <= 1.2;
       if (snappedInMouth || fastThroatCatch) {
         conveyorCuts += e.isGolden ? 2 : 1;
         waveKos++;
@@ -1078,7 +1173,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         continue;
       }
 
-      // Missed a leaping piranha -> it nips the cyclist's helmet with a comedy splash!
+      // Missed a leaping piranha -> it splashes & nips the cyclist's visor!
       if (e.x > 1.5) {
         e.state = 'knocked';
         e.knockLife = 0;
@@ -1090,9 +1185,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         totalBonks++;
         combo = 0;
         bonkedS = 1.2;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 2.4);
         hype = Math.max(10, hype - 10);
         cameraShake = Math.max(cameraShake, 0.35);
-        spawnDebrisBurst(2.4, 1.9, CONVEYOR_Z, 10, 'water_drop', ['#7ceeff', '#ffffff'], 5.5, 1.1);
+        spawnDebrisBurst(2.4, 1.9, CONVEYOR_Z, 12, 'water_drop', ['#7ceeff', '#ffffff'], 5.5, 1.15);
         spawnImpact(2.55, 2.55, CONVEYOR_Z, 'crash', '#ff3b5c', { word: 'YOWCH!', ringRadius: 1.6, size: 0.95 });
         pushCue('bonk');
         pushCrowd('oof', 2.2);
@@ -1112,11 +1209,28 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     // Chewy ~4s heavy-torque tug-of-war: catch pulls back toward the deep ocean; power & cranking reel it in!
-    const catchResistance = 0.085 + (winchCatchIdx % 4) * 0.015;
+    const underPaced = ftpFraction < currentPairing.targetFtp * 0.72 && cadence < currentPairing.rpmMin * 0.85;
+    const catchResistance = 0.088 + (winchCatchIdx % 4) * 0.015;
     const riderPull = (dRevs * 0.145 + ftpFraction * 0.175 * dt + (cadence / 120) * 0.04 * dt) * turboBoost;
-    const netStep = riderPull - (cadence < 22 ? catchResistance * 1.15 : catchResistance * 0.55) * dt;
+    const netStep = riderPull - (underPaced ? catchResistance * 1.18 : catchResistance * 0.55) * dt;
     winchProgress = Math.max(0.08, Math.min(1.02, winchProgress + netStep));
     winchTension = Math.max(0, Math.min(1, ftpFraction * 0.72 + (cadence / 95) * 0.35));
+
+    // When slipping under load, the heavy catch yanks back and flings wet green kelp & sea spray onto your visor!
+    if (underPaced) {
+      facePeltAccum += dt * 1.05;
+      if (facePeltAccum >= 1) {
+        facePeltAccum -= 1;
+        faceSplatterKind = 'kelp';
+        faceSplatterS = Math.max(faceSplatterS, 2.2);
+        bonkedS = Math.max(bonkedS, 0.45);
+        cameraShake = Math.max(cameraShake, 0.18);
+        spawnDebrisBurst(0.25, 1.35, CONVEYOR_Z, 5, 'kelp', ['#2d8a4e', '#46b566', '#1e5c33'], 2.8, 1.25, { vx: 5.2, vz: 0 });
+        spawnDebrisBurst(0.25, 1.3, CONVEYOR_Z, 7, 'water_drop', ['#7ceeff', '#ffffff'], 3.2, 1.1, { vx: 5.0, vz: 0 });
+      }
+    } else {
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.4);
+    }
 
     // Keep dramatic visible stretch of taut 3D braided rope (-7.8 -> -1.45), lifting the catch out of the water!
     catchItem.x = -7.8 + winchProgress * 6.35;
@@ -1317,8 +1431,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       spawnDebrisBurst(e.x, 0.45, e.z, 6, 'mud', ['#4a2d18', '#6e472b'], 5.2);
       spawnDebrisBurst(e.x, 0.9, e.z, 9, 'bubble', ['#9ef6ff', '#ffffff'], 4.8, 1.25);
       spawnFloorMess(e.x, e.z, '#5c3a21', 1.0);
-    } else if (e.kind === 'dust_bunnies' || e.kind === 'airplanes') {
-      spawnDebrisBurst(e.x, 0.9, e.z, 8, 'feather', ['#ffffff', '#ffe57f', '#ff9ae8'], 5.5, 1.1);
+    } else if (e.kind === 'dust_bunnies') {
+      spawnDebrisBurst(e.x, 0.85, e.z, 10, 'dust_puff', ['#b8b0a4', '#948c82', '#d6cfc4', '#e8e2d8'], 4.8, 1.35);
+      spawnDebrisBurst(e.x, 0.9, e.z, 4, 'feather', ['#ff9ae8', '#fff099', '#ffffff'], 5.2, 1.0);
+      spawnFloorMess(e.x, e.z, '#c8c0b4', 0.9);
+    } else if (e.kind === 'airplanes') {
+      spawnDebrisBurst(e.x, 0.9, e.z, 8, 'feather', ['#ffffff', '#ffe57f', '#9ee8ff'], 5.5, 1.1);
       spawnFloorMess(e.x, e.z, '#fff0c2', 0.8);
     } else if (e.kind === 'pins') {
       spawnDebrisBurst(e.x, 0.9, e.z, 5, 'star', ['#ffffff', '#ff2442', '#00f0ff'], 6.8, 1.1);
@@ -1469,6 +1587,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     shockwaveT = Math.max(0, shockwaveT - dt);
     happyS = Math.max(0, happyS - dt);
     weaponRecoil *= Math.exp(-dt * 14);
+    landSquash += (1 - landSquash) * Math.min(1, dt * 12);
+    if (faceSplatterS > 0) {
+      const clearRate =
+        bike.cadence3s >= currentPairing.rpmMin * 0.9 || bike.ftpFraction >= currentPairing.targetFtp * 0.85
+          ? 2.4
+          : 0.75;
+      faceSplatterS = Math.max(0, faceSplatterS - dt * clearRate);
+      if (faceSplatterS <= 0.01) {
+        faceSplatterS = 0;
+        faceSplatterKind = 'none';
+      }
+    }
 
     const dRevs = Math.max(0, bike.crankRevs - lastCrankRevs);
     lastCrankRevs = bike.crankRevs;
@@ -1478,6 +1608,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const instRpm = (dRevs / Math.max(1e-4, dt)) * 60;
     spinSpeedRpm += (Math.max(bike.cadence3s, instRpm) - spinSpeedRpm) * Math.min(1, dt * 8);
 
+    const riderX = currentPairing.mode === 'orbit' ? 0 : 2.65;
+    const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
+
     if (phase === 'transition') {
       const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
       currentLevelPct += (targetLevelPct - currentLevelPct) * Math.min(1, dt * 3.5);
@@ -1486,14 +1619,30 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
       const smoothU = u * u * (3 - 2 * u);
       turntableAngle = turntableStart + (turntableTarget - turntableStart) * smoothU;
-      curtainClose = u < 0.45 ? u / 0.45 : u < 0.58 ? 1 : Math.max(0, (1 - u) / 0.42);
-      propPop = u < 0.45 ? Math.max(0, 1 - u * 2.4) : Math.min(1, (u - 0.52) / 0.35);
+      curtainClose = u < 0.42 ? u / 0.42 : u < 0.56 ? 1 : Math.max(0, (1 - u) / 0.44);
+      propPop = u < 0.42 ? Math.max(0, 1 - u * 2.4) : Math.min(1, (u - 0.52) / 0.35);
 
-      const dropU = Math.max(0, Math.min(1, (u - 0.42) / 0.48));
-      weaponDropY = dropU < 1 ? Math.pow(1 - dropU, 2) * 6.5 : 0;
+      // Keep weapons & rider completely hidden while curtains close/swap — zero floating weapons!
+      if (u < 0.56) {
+        weaponVisible = false;
+        riderDropY = 16;
+        weaponDropY = 0;
+      } else {
+        // Right as the curtains sweep open, drop the rider + bike + mounted weapon into the stage!
+        weaponVisible = true;
+        weaponDropY = 0;
+        const dropU = Math.max(0, Math.min(1, (u - 0.56) / 0.3));
+        riderDropY = dropU < 1 ? Math.pow(1 - dropU, 2) * 14 : 0;
+        if (dropU >= 1 && !riderLanded) {
+          riderLanded = true;
+          landSquash = 0.72;
+          cameraShake = Math.max(cameraShake, 0.28);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 10, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.2, 1.15);
+          pushCue('weapon_drop');
+        }
+      }
 
-      if (phaseT - dt < phaseDuration * 0.48 && phaseT >= phaseDuration * 0.48) {
-        pushCue('weapon_drop');
+      if (phaseT - dt < phaseDuration * 0.56 && phaseT >= phaseDuration * 0.56) {
         pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
         pushCue('crowd', { crowd: currentPairing.crowdIntro });
       }
@@ -1505,18 +1654,39 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         curtainClose = 0;
         propPop = 1;
         weaponDropY = 0;
+        riderDropY = 0;
+        riderLanded = true;
+        weaponVisible = true;
         phase = 'wave';
         phaseT = 0;
         phaseDuration = waveDuration;
       }
     } else if (phase === 'intro') {
       const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
-      weaponDropY = Math.pow(1 - u, 2.2) * 6.2;
-      curtainClose = Math.max(0, 1 - u * 2.4);
-      propPop = Math.min(1, u * 1.6);
+      curtainClose = Math.max(0, 1 - u / 0.42);
+      propPop = Math.min(1, 0.25 + u * 1.4);
+      weaponDropY = 0;
+      if (u < 0.14) {
+        weaponVisible = false;
+        riderDropY = 14;
+      } else {
+        weaponVisible = true;
+        const dropU = Math.max(0, Math.min(1, (u - 0.14) / 0.48));
+        riderDropY = dropU < 1 ? Math.pow(1 - dropU, 2) * 14 : 0;
+        if (dropU >= 1 && !riderLanded) {
+          riderLanded = true;
+          landSquash = 0.72;
+          cameraShake = Math.max(cameraShake, 0.28);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 10, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.2, 1.15);
+          pushCue('weapon_drop');
+        }
+      }
       applyTrainerCommand(currentLevelPct, currentPairing);
       if (phaseT >= phaseDuration) {
         weaponDropY = 0;
+        riderDropY = 0;
+        riderLanded = true;
+        weaponVisible = true;
         curtainClose = 0;
         propPop = 1;
         phase = 'wave';
@@ -1524,10 +1694,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         phaseDuration = waveDuration;
       }
     } else if (phase === 'grade') {
+      weaponVisible = true;
+      riderDropY = 0;
+      weaponDropY = 0;
       if (phaseT >= phaseDuration) {
         startNewWave(false);
       }
     } else if (phase === 'wave') {
+      weaponVisible = true;
+      riderDropY = 0;
+      weaponDropY = 0;
       if (Math.abs(currentLevelPct - targetLevelPct) > 0.2) {
         currentLevelPct += (targetLevelPct - currentLevelPct) * Math.min(1, dt * 4);
         applyTrainerCommand(currentLevelPct, currentPairing);
@@ -1629,12 +1805,35 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   ): void {
     const w = currentPairing.weapon;
     const reach = currentWeaponReach(cadence, ftpFraction);
-    const hitMinR = Math.max(1.2, reach - w.headRadius - 0.35);
-    const hitMaxR = reach + w.headRadius + 0.18;
+    // Calibrated radial sweep window so single-head orbit weapons truly enforce target cadence!
+    const hitMinR = Math.max(1.2, reach - w.headRadius * 0.92);
+    const hitMaxR = reach + w.headRadius * 0.92;
     const angularSweep = Math.max(0.02, dAngle);
     const isMoving = cadence >= 18 || dAngle > 0.008;
 
     let clingCount = 0;
+
+    // Dust bunnies leave subtle drifting dust motes as they hop across the living room!
+    if (currentPairing.enemy.id === 'dust_bunnies') {
+      const liveBunnies = enemies.filter((e) => e.state === 'approach' && e.kind === 'dust_bunnies');
+      if (liveBunnies.length > 0) {
+        dustTrailAccum += dt * (2.4 + liveBunnies.length * 0.45);
+        while (dustTrailAccum >= 1) {
+          dustTrailAccum -= 1;
+          const b = liveBunnies[Math.floor(ctx.rng() * liveBunnies.length)]!;
+          spawnDebrisBurst(
+            b.x + (ctx.rng() - 0.5) * 0.35,
+            0.35 + ctx.rng() * 0.3,
+            b.z + (ctx.rng() - 0.5) * 0.35,
+            1,
+            'dust_puff',
+            ['#b8b0a4', '#9e958a', '#d6cfc4'],
+            1.4,
+            0.85,
+          );
+        }
+      }
+    }
 
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i]!;
@@ -1730,9 +1929,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
       if (isMoving && e.hitCooldown <= 0) {
         const newDist = Math.hypot(e.x, e.z);
-        if (newDist + e.r >= hitMinR && newDist - e.r <= hitMaxR) {
+        if (newDist + e.r * 0.65 >= hitMinR && newDist - e.r * 0.65 <= hitMaxR) {
           const enemyAng = wrapAngle(Math.atan2(e.z, e.x));
-          const pad = Math.atan2(w.headRadius + e.r * 0.85, Math.max(1.5, newDist));
+          const pad = Math.atan2(w.headRadius * 0.85 + e.r * 0.65, Math.max(1.5, newDist));
           let hit = false;
           for (let h = 0; h < w.headCount; h++) {
             const headStart = wrapAngle(prevAngle + (h * TWO_PI) / w.headCount);
@@ -1935,10 +2134,22 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.z += d.vz * dt;
-      d.vy -= (d.kind === 'bubble' || d.kind === 'feather' || d.kind === 'paper_strip' ? 4.2 : 16) * dt;
+      const g =
+        d.kind === 'dust_puff'
+          ? 2.2
+          : d.kind === 'bubble' || d.kind === 'feather' || d.kind === 'paper_strip' || d.kind === 'paper_sheet'
+            ? 3.8
+            : d.kind === 'bark_chip' || d.kind === 'kelp'
+              ? 12.5
+              : 16;
+      d.vy -= g * dt;
+      if (d.kind === 'paper_sheet') {
+        // Gentle lateral flutter as loose office sheets drift to the floor!
+        d.x += Math.sin(d.life * 8 + d.id) * 0.85 * dt;
+      }
       if (d.y < 0.08) {
         d.y = 0.08;
-        d.vy = Math.abs(d.vy) * 0.38;
+        d.vy = Math.abs(d.vy) * (d.kind === 'paper_sheet' || d.kind === 'dust_puff' ? 0.12 : 0.38);
         d.vx *= 0.82;
         d.vz *= 0.82;
       }
@@ -2008,6 +2219,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         headRadius: w.headRadius,
         heat: weaponHeat,
         fever: weaponHeat >= 0.78,
+        visible: weaponVisible,
         dropY: weaponDropY,
         color: w.color,
         accent: w.accent,
@@ -2032,6 +2244,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       },
       rider: {
         crankRevs: bike.crankRevs,
+        dropY: +riderDropY.toFixed(3),
+        landSquash: +landSquash.toFixed(3),
+        faceSplatterS: +faceSplatterS.toFixed(2),
+        faceSplatterKind,
         exertionState,
         bonkedS,
         clingCount: enemies.filter((e) => e.state === 'cling').length,

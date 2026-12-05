@@ -26,7 +26,8 @@ export type TexId =
   | 'pierWood'
   | 'crateWood'
   | 'gatorScales'
-  | 'riverRapids';
+  | 'riverRapids'
+  | 'dustFuzz';
 
 export interface TexBank {
   get(id: TexId): THREE.CanvasTexture | null;
@@ -735,6 +736,53 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
           g.quadraticCurveTo(sx + 22, sy - 6, sx + 44, sy);
           g.stroke();
         }
+      });
+
+    case 'dustFuzz':
+      // Mottled dusty taupe/charcoal lint texture with tangled cobweb fibers, dark lint flecks & pale dust motes!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#9a928a';
+        g.fillRect(0, 0, w, h);
+        // Layered dusty blotches for clumpy wool/lint depth
+        const blotchColors = ['#7c746c', '#b5ada4', '#69625b', '#cbc3ba', '#8a827a'];
+        for (let i = 0; i < 110; i++) {
+          const x = (i * 67 + 19) % w;
+          const y = (i * 113 + 37) % h;
+          const r = 10 + ((i * 23) % 24);
+          g.fillStyle = blotchColors[i % blotchColors.length]!;
+          g.globalAlpha = 0.42;
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Tangled cobweb & stray lint fibers
+        g.globalAlpha = 0.55;
+        for (let i = 0; i < 85; i++) {
+          const x1 = (i * 53) % w;
+          const y1 = (i * 89) % h;
+          const ang = (i * 1.73) % (Math.PI * 2);
+          const len = 14 + (i % 26);
+          g.strokeStyle = i % 3 === 0 ? '#dfd8ce' : i % 3 === 1 ? '#4d4742' : '#aba299';
+          g.lineWidth = i % 4 === 0 ? 2.2 : 1.1;
+          g.beginPath();
+          g.moveTo(x1, y1);
+          g.quadraticCurveTo(
+            x1 + Math.cos(ang + 0.5) * len * 0.55,
+            y1 + Math.sin(ang + 0.5) * len * 0.55,
+            x1 + Math.cos(ang) * len,
+            y1 + Math.sin(ang) * len,
+          );
+          g.stroke();
+        }
+        // Tiny trapped dust specks & crumbs
+        g.globalAlpha = 0.78;
+        for (let i = 0; i < 60; i++) {
+          const x = (i * 97 + 11) % w;
+          const y = (i * 41 + 23) % h;
+          g.fillStyle = i % 7 === 0 ? '#e3b88c' : i % 5 === 0 ? '#f0ece4' : '#3d3834';
+          g.fillRect(x, y, 2 + (i % 3), 2 + ((i + 1) % 3));
+        }
+        g.globalAlpha = 1;
       });
   }
 }

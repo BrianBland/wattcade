@@ -2,7 +2,7 @@
 // Uses LatheGeometry, ExtrudeGeometry, corrugated pleated BufferGeometry, and illustrated
 // CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
 import * as THREE from 'three';
-import type { DebrisKind, EnemyId, MessKind, WaveMode, WeaponId } from '../sim/types';
+import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId } from '../sim/types';
 import { createTexBank, type TexBank, type TexId } from './textures';
 
 export interface MatFactory {
@@ -394,6 +394,7 @@ export interface RiderRig {
   body: THREE.Group;
   stars: THREE.Group;
   shockRing: THREE.Mesh;
+  faceSplatter: Record<Exclude<FaceSplatterKind, 'none'>, THREE.Group>;
 }
 
 export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig {
@@ -585,6 +586,98 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   stripe.position.set(0, 1.86, 0.12);
   body.add(stripe);
 
+  // Comedy 3D visor splatter clutter when under-paced on linear rides (paper, sawdust, cheese, water, kelp)!
+  const makeVisorGroup = (): THREE.Group => {
+    const g = new THREE.Group();
+    g.position.set(0, 1.64, 0.56);
+    g.visible = false;
+    body.add(g);
+    return g;
+  };
+  const splatPaper = makeVisorGroup();
+  const memoSheetMat = mats.toon('#ffffff', { tex: 'officeMemo', side: THREE.DoubleSide });
+  const slapSheet = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), memoSheetMat);
+  slapSheet.position.set(0.02, 0.02, 0.04);
+  slapSheet.rotation.z = -0.14;
+  slapSheet.rotation.x = -0.08;
+  splatPaper.add(slapSheet);
+  const browSheet = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.4), memoSheetMat);
+  browSheet.position.set(-0.18, 0.24, -0.16);
+  browSheet.rotation.set(-0.55, -0.35, 0.28);
+  splatPaper.add(browSheet);
+
+  const splatSawdust = makeVisorGroup();
+  const barkMat = mats.toon('#7a451c');
+  const dustMat = mats.toon('#f5cc7a');
+  for (const [x, y, z, s, isBark] of [
+    [-0.18, 0.05, 0.04, 1.0, true],
+    [0.16, -0.02, 0.05, 0.9, true],
+    [0.02, 0.16, -0.02, 1.15, false],
+    [-0.08, -0.08, 0.06, 0.85, false],
+    [0.24, 0.12, -0.06, 0.95, true],
+  ] as const) {
+    const chip = new THREE.Mesh(
+      isBark ? new THREE.BoxGeometry(0.22 * s, 0.12 * s, 0.06) : new THREE.DodecahedronGeometry(0.11 * s, 0),
+      isBark ? barkMat : dustMat,
+    );
+    chip.position.set(x, y, z);
+    chip.rotation.set(x * 3, y * 4, z * 5);
+    splatSawdust.add(chip);
+  }
+
+  const splatCheese = makeVisorGroup();
+  const cheddarMat = mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.18 });
+  const cheddarBlob = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), cheddarMat);
+  cheddarBlob.scale.set(1.35, 0.72, 0.35);
+  cheddarBlob.position.set(0.04, 0.02, 0.04);
+  splatCheese.add(cheddarBlob);
+  for (const [x, y, z, rz] of [
+    [-0.2, -0.1, 0.05, 0.3],
+    [0.18, -0.12, 0.05, -0.25],
+    [0.0, 0.18, -0.04, 0.15],
+  ] as const) {
+    const drip = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 6), cheddarMat);
+    drip.position.set(x, y, z);
+    drip.rotation.z = rz;
+    splatCheese.add(drip);
+  }
+
+  const splatWater = makeVisorGroup();
+  const dropMat = mats.toon('#66f0ff', { emissive: '#00d4ff', emissiveIntensity: 0.55, transparent: true, opacity: 0.88 });
+  for (const [x, y, z, r] of [
+    [-0.22, 0.08, 0.04, 0.12],
+    [0.18, 0.06, 0.05, 0.14],
+    [0.0, -0.06, 0.06, 0.13],
+    [-0.1, 0.18, -0.02, 0.1],
+    [0.24, -0.08, 0.02, 0.1],
+  ] as const) {
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), dropMat);
+    drop.scale.set(1.0, 1.35, 0.45);
+    drop.position.set(x, y, z);
+    splatWater.add(drop);
+  }
+
+  const splatKelp = makeVisorGroup();
+  const kelpMat = mats.toon('#2d8a4e');
+  const kelpHi = mats.toon('#46b566');
+  for (const [x, y, z, rz, len] of [
+    [-0.18, -0.06, 0.04, 0.18, 0.62],
+    [0.06, -0.02, 0.06, -0.14, 0.58],
+    [0.24, -0.08, 0.02, -0.26, 0.52],
+  ] as const) {
+    const strand = new THREE.Mesh(new THREE.BoxGeometry(0.14, len, 0.04), x > 0 ? kelpHi : kelpMat);
+    strand.position.set(x, y, z);
+    strand.rotation.z = rz;
+    splatKelp.add(strand);
+  }
+  const faceSplatter: RiderRig['faceSplatter'] = {
+    paper: splatPaper,
+    sawdust: splatSawdust,
+    cheese: splatCheese,
+    water: splatWater,
+    kelp: splatKelp,
+  };
+
   // Articulated legs that pedal in a full 3D circle!
   const makeLeg = (sx: number) => {
     const g = new THREE.Group();
@@ -631,7 +724,7 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   enableShadows(root);
   addToonOutlines(body, mats, 0.036);
   addToonOutlines(wheelHub, mats, 0.032);
-  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, body, stars, shockRing };
+  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, body, stars, shockRing, faceSplatter };
 }
 
 /**
@@ -1257,24 +1350,86 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
     }
 
     case 'dust_bunnies': {
-      const puffColors = ['#b2a6c9', '#9da5b8', '#cbb4d4'];
-      const mat = mats.toon(puffColors[variant % puffColors.length]!);
-      const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 1), mat);
-      core.position.y = 0.5;
+      // Genuinely dusty, fluffy, cobwebby lint clouds: warm ash/taupe dustFuzz core + airy translucent outer lint puffs,
+      // delicate pale cobweb wisps, tiny trapped lint specks & floating mini dust-mote halo!
+      const coreTints = ['#b8b0a6', '#a8a29c', '#c2bab0'];
+      const wispTints = ['#dbd4ca', '#cfc9c0', '#e3ddd4'];
+      const coreMat = mats.toon(coreTints[variant % coreTints.length]!, { tex: 'dustFuzz' });
+      const wispMat = mats.toon(wispTints[variant % wispTints.length]!, {
+        tex: 'dustFuzz',
+        transparent: true,
+        opacity: 0.64,
+      });
+      const moteMat = mats.toon('#e6e0d6', { transparent: true, opacity: 0.52 });
+      const webMat = mats.toon('#d8d2c8', { transparent: true, opacity: 0.65 });
+
+      const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), coreMat);
+      core.scale.set(1.08, 0.86, 1.04);
+      core.position.y = 0.46;
       body.add(core);
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI * 2) / 6;
-        const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), mat);
-        tuft.position.set(Math.cos(a) * 0.36, 0.42 + (i % 2) * 0.14, Math.sin(a) * 0.36);
+
+      // Billowy translucent outer lint puffs enveloping the core (skipping hard cel outlines for a truly fuzzy, dusty silhouette!)
+      const lobes: Array<[number, number, number, number, boolean]> = [
+        [0.36, 0.44, 0.16, 0.28, true],
+        [-0.36, 0.46, 0.14, 0.29, true],
+        [0.2, 0.68, -0.22, 0.26, true],
+        [-0.22, 0.64, -0.22, 0.27, true],
+        [0.04, 0.36, -0.38, 0.27, true],
+        [0.32, 0.3, -0.22, 0.24, true],
+        [-0.32, 0.32, -0.2, 0.25, true],
+        [0.0, 0.78, 0.08, 0.26, true],
+        [0.24, 0.62, 0.26, 0.23, true],
+        [-0.24, 0.6, 0.26, 0.23, true],
+        [0.0, 0.3, 0.32, 0.22, true],
+      ];
+      for (const [lx, ly, lz, lr, isWisp] of lobes) {
+        const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(lr, 1), isWisp ? wispMat : coreMat);
+        tuft.position.set(lx, ly, lz);
+        tuft.rotation.set(lx * 4, ly * 3, lz * 5);
         body.add(tuft);
       }
+
+      // Soft, floppy fuzzy bunny ears made of stacked translucent dust puffs!
       for (const sx of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.32, 6, 8), mat);
-        ear.position.set(sx * 0.23, 1.0, -0.04);
-        ear.rotation.z = sx * -0.25;
-        body.add(ear);
+        for (let seg = 0; seg < 3; seg++) {
+          const earPuff = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.16 - seg * 0.02, 1),
+            seg > 0 ? wispMat : coreMat,
+          );
+          earPuff.scale.set(0.95, 1.25, 0.85);
+          earPuff.position.set(sx * (0.2 + seg * 0.07), 0.86 + seg * 0.18, -0.05);
+          earPuff.rotation.z = sx * -0.32;
+          body.add(earPuff);
+        }
       }
-      addEyes(body, mats, 0.6, 0.45, 0.16, 0.085, true);
+
+      // Delicate pale cobweb curl wisps around the outer lint (soft & wispy, never spiky!)
+      for (let w = 0; w < 6; w++) {
+        const a = (w * Math.PI * 2) / 6 + variant * 0.4;
+        const curl = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.014, 5, 10, Math.PI * 1.1), webMat);
+        curl.position.set(Math.cos(a) * 0.56, 0.48 + (w % 3) * 0.14, Math.sin(a) * 0.56);
+        curl.rotation.set(w * 0.7, a, w * 0.5);
+        body.add(curl);
+      }
+
+      // Tiny trapped lint specks (stray pink thread curl + tan crumb!)
+      const thread = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 5, 10, Math.PI * 1.4), mats.toon('#e878a8'));
+      thread.position.set(-0.28, 0.72, 0.34);
+      thread.rotation.set(0.4, 0.6, 0.8);
+      body.add(thread);
+      const crumb = new THREE.Mesh(new THREE.TetrahedronGeometry(0.065, 0), mats.toon('#d9a86c'));
+      crumb.position.set(0.32, 0.38, 0.36);
+      body.add(crumb);
+
+      // Floating wispy halo of mini dust motes hovering around the dust bunny!
+      for (let m = 0; m < 6; m++) {
+        const a = (m * Math.PI * 2) / 6 + 0.3;
+        const mote = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 + (m % 2) * 0.04, 1), moteMat);
+        mote.position.set(Math.cos(a) * 0.74, 0.34 + (m % 3) * 0.24, Math.sin(a) * 0.74);
+        body.add(mote);
+      }
+
+      addEyes(body, mats, 0.54, 0.47, 0.16, 0.09, true);
       break;
     }
 
@@ -1718,6 +1873,15 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
         tab.position.set(t % 2 === 0 ? -0.66 : 0.66, 0.34 + t * 0.3, -0.35 + t * 0.24);
         body.add(tab);
       }
+      // Loose top memo sheet lifting & fluttering off the stack as it rides the belt!
+      const topSheet = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, 1.36),
+        mats.toon('#ffffff', { tex: 'officeMemo', side: THREE.DoubleSide }),
+      );
+      topSheet.name = 'topSheet';
+      topSheet.rotation.x = -Math.PI / 2;
+      topSheet.position.set(0.06, 1.44, 0);
+      body.add(topSheet);
       break;
     }
 
@@ -2123,6 +2287,7 @@ export interface ConveyorRig {
   setWeapon(id: WeaponId, mode: WaveMode): void;
   update(opts: {
     active: boolean;
+    visible?: boolean;
     mode: WaveMode;
     beltOffset: number;
     angle: number;
@@ -2613,6 +2778,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     setWeapon,
     update({
       active,
+      visible = true,
       mode,
       beltOffset,
       angle,
@@ -2636,6 +2802,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       // Spin the bike's front drive sprocket 1:1 with the pedals!
       frontSprocket.rotation.y = angle;
 
+      // Hide & drop front-wheel bike contraption together with the rider as curtains open — zero floating tools!
+      const showTool = visible && dropY < 12.5;
+      frontFork.visible = showTool;
+      cutterHub.visible = showTool;
+      frontFork.position.y = dropY;
+
       // Shudder front wheel on paper jam OR heavy winch strain!
       const jamJitter = jamPct > 0.15 ? Math.sin(t * 48) * jamPct * 0.12 : 0;
       const winchJitter = mode === 'winch' && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
@@ -2655,7 +2827,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         cutterHub.rotation.z = angle;
       }
 
-      if (mode === 'winch' && catchPos) {
+      if (mode === 'winch' && catchPos && showTool) {
         winchRope.visible = true;
         winchHook.visible = true;
         const p0 = new THREE.Vector3(0.55, 1.65 + dropY, 0);
@@ -2713,11 +2885,16 @@ export function buildMessMesh(kind: MessKind, color: string, r: number, mats: Ma
 }
 
 export function buildDebrisMesh(kind: DebrisKind, color: string, mats: MatFactory): THREE.Mesh {
+  if (kind === 'paper_sheet') {
+    const sheetMat = mats.toon(color, { tex: 'officeMemo', side: THREE.DoubleSide });
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.18), sheetMat);
+  }
   const mat = mats.toon(color, {
     emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? color : undefined,
     emissiveIntensity: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 0.35 : 0,
-    transparent: kind === 'bubble' || kind === 'water_drop',
-    opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : 1,
+    transparent: kind === 'bubble' || kind === 'water_drop' || kind === 'dust_puff',
+    opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : kind === 'dust_puff' ? 0.58 : 1,
+    tex: kind === 'dust_puff' ? 'dustFuzz' : undefined,
   });
 
   switch (kind) {
@@ -2731,6 +2908,8 @@ export function buildDebrisMesh(kind: DebrisKind, color: string, mats: MatFactor
       return new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.78, 12), mat);
     case 'sawdust':
       return new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), mat);
+    case 'bark_chip':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.28), mat);
     case 'paper_strip':
       return new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.12), mat);
     case 'cheese_shred':
@@ -2739,6 +2918,10 @@ export function buildDebrisMesh(kind: DebrisKind, color: string, mats: MatFactor
       return new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.24), mat);
     case 'water_drop':
       return new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), mat);
+    case 'kelp':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.18), mat);
+    case 'dust_puff':
+      return new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 1), mat);
     case 'rubber':
       return new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 5, 10, Math.PI * 1.25), mat);
     case 'bell':

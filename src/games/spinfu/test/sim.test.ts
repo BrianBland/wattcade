@@ -250,4 +250,92 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(seenModes.has('orbit')).toBe(true);
     expect(seenModes.size).toBeGreaterThanOrEqual(2);
   });
+
+  it('hides weapons during curtain close and drops the rider into center stage as curtains open', () => {
+    const s = makeSession('target-follow', 73, { pairing: 'gloves_butts' });
+    const startSnap = s.sim.snapshot() as SpinFuSnapshot;
+    expect(startSnap.phase).toBe('intro');
+    expect(startSnap.weapon.visible).toBe(false);
+    expect(startSnap.rider.dropY).toBeGreaterThan(10);
+
+    // Step through intro: rider drops to y=0 with landing squash!
+    let sawMidDrop = false;
+    let sawLandSquash = false;
+    for (let i = 0; i < 30 * 2.2; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.weapon.visible && snap.rider.dropY > 1 && snap.rider.dropY < 12) sawMidDrop = true;
+      if (snap.rider.landSquash < 0.92) sawLandSquash = true;
+    }
+    expect(sawMidDrop).toBe(true);
+    expect(sawLandSquash).toBe(true);
+
+    // Advance into a round transition and verify weapon stays hidden while curtains close, then drops with rider!
+    let sawClosedHidden = false;
+    let sawTransDrop = false;
+    for (let i = 0; i < 30 * 90; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.phase === 'transition') {
+        const u = snap.phaseT / Math.max(0.1, snap.phaseDuration);
+        if (u < 0.54) {
+          expect(snap.weapon.visible).toBe(false);
+          sawClosedHidden = true;
+        } else if (snap.weapon.visible && snap.rider.dropY > 0.5 && snap.rider.dropY < 13) {
+          sawTransDrop = true;
+        }
+      }
+      if (sawClosedHidden && sawTransDrop) break;
+    }
+    expect(sawClosedHidden).toBe(true);
+    expect(sawTransDrop).toBe(true);
+  });
+
+  it('sheds loose paper_sheet pages on shredder_paper and splatters the visor across all under-paced linear rides', () => {
+    const cases: Array<[string, SpinFuSnapshot['rider']['faceSplatterKind']]> = [
+      ['shredder_paper', 'paper'],
+      ['sawmill_logs', 'sawdust'],
+      ['grater_cheese', 'cheese'],
+      ['gator_piranhas', 'water'],
+      ['winch_catches', 'kelp'],
+    ];
+
+    let sawLoosePaperSheet = false;
+    for (const [pairing, expectedSplatter] of cases) {
+      const s = makeSession('idle', 83, { pairing });
+      let sawSplatter = false;
+      for (let i = 0; i < 30 * 14; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (pairing === 'shredder_paper' && snap.debris.some((d) => d.kind === 'paper_sheet')) {
+          sawLoosePaperSheet = true;
+        }
+        if (snap.rider.faceSplatterS > 0 && snap.rider.faceSplatterKind === expectedSplatter) {
+          sawSplatter = true;
+        }
+      }
+      expect(sawSplatter).toBe(true);
+    }
+    expect(sawLoosePaperSheet).toBe(true);
+  });
+
+  it('uses a single spanking hand on gloves_butts and enforces cadence on orbit waves', () => {
+    const fast = makeSession('cadence-follow', 91, { pairing: 'gloves_butts' });
+    const firstSnap = fast.sim.snapshot() as SpinFuSnapshot;
+    expect(firstSnap.weapon.headCount).toBe(1);
+    fast.step(30 * 24);
+    const fastSnap = fast.sim.snapshot() as SpinFuSnapshot;
+
+    const slow = makeSession('grind', 91, { pairing: 'tacks_balloons' });
+    slow.step(30 * 24);
+    const slowSnap = slow.sim.snapshot() as SpinFuSnapshot;
+
+    const targetSwarm = makeSession('cadence-follow', 91, { pairing: 'tacks_balloons' });
+    targetSwarm.step(30 * 24);
+    const targetSwarmSnap = targetSwarm.sim.snapshot() as SpinFuSnapshot;
+
+    expect(fastSnap.rider.totalKos).toBeGreaterThanOrEqual(8);
+    expect(fastSnap.rider.totalBonks).toBeLessThanOrEqual(1);
+    expect(slowSnap.rider.totalBonks).toBeGreaterThan(targetSwarmSnap.rider.totalBonks);
+  });
 });

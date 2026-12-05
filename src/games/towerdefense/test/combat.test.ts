@@ -81,7 +81,7 @@ describe('boss ladder', () => {
     expect(advanceBoss(b, 0.1, 0.01, timing)).not.toContain('phaseAnnounced');
     expect(b.color).toBe('red');
   });
-  it('Swarm Tyrant births bigger packs more often each phase', () => {
+  it('Stormcrown births bigger packs more often each phase', () => {
     const b = createBossState('blue', 3);
     expect(openBoss(b, 300, tricks)).toEqual([]);
     const step = (seconds: number, hp: number) => { const ev: string[] = []; for (let i = 0; i < Math.round(seconds * 10); i++) ev.push(...advanceBoss(b, 0.1, hp, timing, tricks, 300)); return ev; };
@@ -92,7 +92,7 @@ describe('boss ladder', () => {
     expect(swarmPackFor(b, tricks)).toBe(6);
     expect(step(28, 0.6).filter((e) => e === 'swarm')).toHaveLength(3); // every 9 s
   });
-  it('Ram Tyrant warns, then charges; charges last longer in later phases', () => {
+  it('Molten Matriarch warns, then charges; charges last longer in later phases', () => {
     const b = createBossState('red', 3);
     openBoss(b, 300, tricks);
     let seen: string[] = [];
@@ -106,7 +106,7 @@ describe('boss ladder', () => {
     expect(until('charge', 0.6)).toBeCloseTo(2, 0);
     expect(b.chargeS).toBeCloseTo(3); // +0.5 s in phase 2
   });
-  it('Bulwark Tyrant raises plates at the start and each phase; rail shots break them fast', () => {
+  it('Broodmother raises plates at the start and each phase; rail shots break them fast', () => {
     const b = createBossState('purple', 3);
     expect(openBoss(b, 1000, tricks)).toEqual(['shield']);
     expect(b.shield).toBeCloseTo(120);

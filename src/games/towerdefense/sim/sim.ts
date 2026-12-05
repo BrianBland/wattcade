@@ -229,23 +229,23 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const bossClearD = T.num('bossClearD', 25, 0, 60, 1, 'nothing spawns on the road while the boss is within this many units of the entrance');
   const bossScrap = T.num('bossScrap', 500, 0, 2000, 10, 'scrap for killing a boss');
   const bossCrawl = T.num('bossCrawl', 0.35, 0.1, 1, 0.05, 'boss speed multiplier once inside the turret\'s reach (the fight takes ~2.5 min)');
-  const bossFireSlow = T.num('bossFireSlow', 0.45, 0.1, 1, 0.05, 'Ram Tyrant: charge speed multiplier while in tier IV+ Fireball ground fire');
-  const bossPlateTierLow = T.num('bossPlateTierLow', 0.4, 0, 1, 0.05, 'Bulwark Tyrant: share of the rail plate bonus a pulse below tier IV gets');
+  const bossFireSlow = T.num('bossFireSlow', 0.45, 0.1, 1, 0.05, 'Molten Matriarch: charge speed multiplier while in tier IV+ Fireball ground fire');
+  const bossPlateTierLow = T.num('bossPlateTierLow', 0.4, 0, 1, 0.05, 'Broodmother: share of the rail plate bonus a pulse below tier IV gets');
   const bossCountdown = T.num('bossPhaseCountdownS', 3, 1, 8, 0.5);
   const exposedEvery = T.num('bossExposedEveryS', 20, 8, 60, 1);
   const exposedTelegraph = T.num('bossTelegraphS', 3, 1, 6, 0.5);
   const exposedS = T.num('bossExposedS', 5, 1, 10, 0.5);
   const exposedMult = T.num('bossExposedMult', 2, 1, 4, 0.1);
   const exposedSprintMult = T.num('bossExposedSprintMult', 1.5, 1, 3, 0.1);
-  const bossSwarmEvery = T.num('bossSwarmEveryS', 12, 3, 60, 1, 'Swarm Tyrant (blue): seconds between swarm packs in phase 1 (x0.75 each later phase)');
-  const bossSwarmPack = T.num('bossSwarmPack', 4, 1, 12, 1, 'Swarm Tyrant: minis per pack in phase 1 (+2 each later phase)');
-  const bossChargeEvery = T.num('bossChargeEveryS', 14, 4, 60, 1, 'Ram Tyrant (red): seconds between charges in phase 1 (x0.8 each later phase)');
-  const bossChargeWarn = T.num('bossChargeWarnS', 2, 0.5, 6, 0.5, 'Ram Tyrant: warning before each charge');
-  const bossChargeS = T.num('bossChargeS', 2.5, 0.5, 8, 0.5, 'Ram Tyrant: charge length in phase 1 (+0.5 s each later phase)');
-  const bossChargeMult = T.num('bossChargeMult', 2.2, 1, 4, 0.1, 'Ram Tyrant: speed while charging');
-  const bossShieldShare = T.num('bossShieldShare', 0.1, 0, 0.5, 0.01, 'Bulwark Tyrant (purple): shield plates as a share of max HP (+25 % each later phase)');
-  const bossShieldRail = T.num('bossShieldRailMult', 2.5, 0.5, 6, 0.1, 'Bulwark Tyrant: rail shots break plates this much faster');
-  const bossShieldOther = T.num('bossShieldOtherMult', 0.5, 0.1, 2, 0.05, 'Bulwark Tyrant: laser and tower damage to plates');
+  const bossSwarmEvery = T.num('bossSwarmEveryS', 12, 3, 60, 1, 'Stormcrown (blue): seconds between swarm packs in phase 1 (x0.75 each later phase)');
+  const bossSwarmPack = T.num('bossSwarmPack', 4, 1, 12, 1, 'Stormcrown: minis per pack in phase 1 (+2 each later phase)');
+  const bossChargeEvery = T.num('bossChargeEveryS', 14, 4, 60, 1, 'Molten Matriarch (red): seconds between charges in phase 1 (x0.8 each later phase)');
+  const bossChargeWarn = T.num('bossChargeWarnS', 2, 0.5, 6, 0.5, 'Molten Matriarch: warning before each charge');
+  const bossChargeS = T.num('bossChargeS', 2.5, 0.5, 8, 0.5, 'Molten Matriarch: charge length in phase 1 (+0.5 s each later phase)');
+  const bossChargeMult = T.num('bossChargeMult', 2.2, 1, 4, 0.1, 'Molten Matriarch: speed while charging');
+  const bossShieldShare = T.num('bossShieldShare', 0.1, 0, 0.5, 0.01, 'Broodmother (purple): shield plates as a share of max HP (+25 % each later phase)');
+  const bossShieldRail = T.num('bossShieldRailMult', 2.5, 0.5, 6, 0.1, 'Broodmother: rail shots break plates this much faster');
+  const bossShieldOther = T.num('bossShieldOtherMult', 0.5, 0.1, 2, 0.05, 'Broodmother: laser and tower damage to plates');
   const bossTricks = (): BossTricks => ({ swarmEveryS: bossSwarmEvery(), swarmPack: bossSwarmPack(), chargeEveryS: bossChargeEvery(),
     chargeWarnS: bossChargeWarn(), chargeS: bossChargeS(), shieldShare: bossShieldShare() });
   const troughHeal = T.num('troughHeal', 30, 0, 100, 1, 'base HP restored at the end of a clean trough (leaks during the trough scale it down)');
@@ -501,7 +501,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     if (e.kind === 'boss') {
       stats.bosses++; save.totals.bosses++;
       if (e.boss && !save.bossColors.includes(e.boss.color)) save.bossColors.push(e.boss.color);
-      say(`${def.name} destroyed!`, `+${got} scrap`, '#ffd24a', true);
+      say(`${e.boss ? BOSS_NAME[e.boss.color] : def.name} destroyed!`, `+${got} scrap`, '#ffd24a', true);
       ctx.emit({ type: 'bossKilled', data: { wave, phases: e.boss?.phases ?? 0, color: e.boss?.color ?? 'gold', exposedSprinted: exposedBossIds.delete(e.id), topGear: !bossBelowV } });
       addFx({ kind: 'hitStop', life: 0.1, seconds: 0.08 });
       persist();

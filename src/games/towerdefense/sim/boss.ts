@@ -3,11 +3,11 @@ import type { Element } from './defs';
 /**
  * One boss per brood colour. A boss keeps its colour, and so the turret's weapon and the trainer mode, for the
  * whole fight. HP gates still split it into phases; each phase escalates the colour's trick instead of switching:
- * - blue Swarm Tyrant (Gatling): births swarm packs, bigger and more often each phase;
- * - red Ram Tyrant (Fireball): warns, then charges down the road, longer and more often each phase;
- * - purple Bulwark Tyrant (Rail): raises shield plates at the start and at each phase; rail shots and openings break them.
+ * - blue Stormcrown (Gatling): births swarm packs, bigger and more often each phase;
+ * - red Molten Matriarch (Fireball): warns, then charges down the road, longer and more often each phase;
+ * - purple Broodmother (Rail): raises shield plates at the start and at each phase; rail shots and openings break them.
  */
-export const BOSS_NAME: Record<Element, string> = { blue: 'Swarm Tyrant', red: 'Ram Tyrant', purple: 'Bulwark Tyrant' };
+export const BOSS_NAME: Record<Element, string> = { blue: 'Stormcrown', red: 'Molten Matriarch', purple: 'Broodmother' };
 export const BOSS_TRICK: Record<Element, string> = { blue: 'births swarm packs', red: 'charges down the road', purple: 'raises shield plates' };
 /** What the next phase brings, for the phase countdown. */
 export const BOSS_ESCALATION: Record<Element, string> = { blue: 'Bigger swarms', red: 'Longer charges', purple: 'New shield plates' };

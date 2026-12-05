@@ -162,7 +162,7 @@ const lob = new Lobber(scene, groundHeight);
 // launch points: the Fireball turret off the near edge, a Mortar off the far side
 const LAUNCH: Record<Munition, THREE.Vector3> = { fire: V(-2.3, 0.3, 1.5), mortar: V(2.2, 0.2, -1.7) }; // fire now leaves from the turret's launcher
 const FLIGHT: Record<Munition, number> = { fire: 0.8, mortar: 1.5 };
-const SIZE: Record<string, number> = { Warrior: 0.16, Glider: 0.08, Broodmother: 0.24, ...Object.fromEntries(Object.values(SPECIES).map((sp) => [sp.name, sp.size])) };
+const SIZE: Record<string, number> = { Warrior: 0.16, Shriekwing: 0.08, Clutchbearer: 0.24, ...Object.fromEntries(Object.values(SPECIES).map((sp) => [sp.name, sp.size])) };
 const lead = new THREE.Vector3(), prevC = new THREE.Vector3(); let leadReady = false;
 function lobAt(kind: Munition, kill: boolean) {
   if (alien.isGibbed) return;
@@ -248,7 +248,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Glider: 1.2, Broodmother: 1.5, Bulwark: 1.2, 'Hive Tyrant': 2.8, 'Molten Tyrant': 2.4, 'Maw Wyrm': 3, 'Storm Tyrant': 3, Stalker: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Shriekwing: 1.2, Clutchbearer: 1.5, Slagback: 1.2, Broodmother: 2.8, 'Molten Matriarch': 2.4, 'Maw Wyrm': 3, Stormcrown: 3, Reaper: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   if (MAP && S.zoom === 'game') { // the whole slab (as the game shows a map), fitted to the screen
     const e0 = THREE.MathUtils.degToRad(S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55);
@@ -337,7 +337,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
   ['power', 'Power (map cables)', [['ok', 'OK'], ['low', 'Low'], ['off', 'Stalled'], ['over', 'Overclocked'], ['overdrive', 'Overdrive']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Glider'], ['brood', 'Broodmother'], ['ram', 'Ram'], ['bulwark', 'Bulwark'], ['stalker', 'Stalker'], ['tyrant', 'Hive Tyrant'], ['molten', 'Molten Tyrant'], ['hydra', 'Maw Wyrm'], ['storm', 'Storm Tyrant'], ['skitter', 'Skitter']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Shriekwing'], ['brood', 'Clutchbearer'], ['ram', 'Gorehorn'], ['bulwark', 'Slagback'], ['stalker', 'Reaper'], ['tyrant', 'Broodmother'], ['molten', 'Molten Matriarch'], ['hydra', 'Maw Wyrm'], ['storm', 'Stormcrown'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
   ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],

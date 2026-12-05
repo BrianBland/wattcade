@@ -27,7 +27,7 @@ export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey
   { slot: 'jersey', id: 'lh_workshirt', name: 'Island workshirt', source: { achievement: 'lh_foundations' },
     look: { pattern: 'overalls', base: '#526f79', ink: '#d4bf90' } },
   // Dynamo Defense level goals (Nov 2026): recoloured jersey patterns and paints, so they need no new art.
-  { slot: 'paint', id: 'tyrant_hide', name: 'Tyrant Hide', source: { achievement: 'td_brood_hunter' },
+  { slot: 'paint', id: 'tyrant_hide', name: 'Matriarch Hide', source: { achievement: 'td_brood_hunter' },
     look: { frame: '#e8322b', frame2: '#7b3cff', kind: 'fade' } },
   { slot: 'jersey', id: 'road_map', name: 'Road Map', source: { achievement: 'td_cartographer' },
     look: { pattern: 'circuit', base: '#3a4a2a', ink: '#e9d9a6' } },

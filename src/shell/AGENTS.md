@@ -6,9 +6,8 @@ Follow root `AGENTS.md` and `src/shell/NOTES.md`. This guide covers recurring pi
 - `src/shell/services.ts` is the **only** file in `src/shell/` that imports runtime singletons from `core`, `input`, `progression`, or `devices`. Screens, HUD components, and hooks consume props or `services`.
 - UI styling uses `src/ui/` tokens/primitives (`docs/UI_STYLE_GUIDE.md`) and American English in visible copy (`Color`, `Center`, `gray`, `pedaling`).
 
-## HUD Contracts & Color-Blind Readability
-- **Never encode target state by color alone:** Pair green/yellow/red zone or cadence states with unmistakable shape/text cues (`↑`/`↓`, inline checkmark, icons, or numeric floors) readable from 2–3 meters.
-- **Preserve compact `.textContent` contracts:** HUD tests (`ZoneWidget.test.tsx`, `HudLayer.test.tsx`, `compactGames.test.ts`) assert exact compact text (e.g., `'90–100'` when cadence is on-target). Add visual-only signifiers as inline `aria-hidden="true"` SVGs (e.g., `.zw-cad-ok-icon`) rather than injecting extra characters into text nodes.
+## HUD Contracts
+- **Preserve compact `.textContent` contracts:** HUD tests (`ZoneWidget.test.tsx`, `HudLayer.test.tsx`, `compactGames.test.ts`) assert exact compact text (e.g., `'90–100'` when cadence is on-target). Add decorative icons as inline `aria-hidden="true"` SVGs rather than injecting extra characters into text nodes.
 - **Insets & responsive widths:** Verify both phone portrait/compact (`<=700px`) and desktop/iPad landscape layouts, and keep `src/games/insets.test.ts` + `src/shell/hud/` tests green after any HUD height or geometry change.
 
 ## Adding Per-Player `ProfileSettings` Toggles

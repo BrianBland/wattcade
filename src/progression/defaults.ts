@@ -6,6 +6,7 @@ export function defaultSettings(): ProfileSettings {
   return {
     units: 'imperial',
     debugStats: false,
+    reducedMotion: false,
     difficulty: 1.0,
     zoneSource: 'auto',
     aimMode: 'rotate',

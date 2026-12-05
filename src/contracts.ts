@@ -11,6 +11,7 @@ export type AimMode = 'auto' | 'rotate' | 'axes' | 'buttons';
 export interface ProfileSettings {
   debugStats?: boolean; // per-player opt-in for diagnostic stats across the app; absent means off
   liveUpdates?: boolean; // per-player opt-in: follow new versions of games pushed to main and apply them mid-ride (src/live); absent means off
+  reducedMotion?: boolean; // per-player motion comfort: soften camera shake, impact flashes, and aggressive transitions across games
   units?: UnitSystem;      // absent on older profiles: imperial
   difficulty: number;      // 0.5..1.5, default 1.0
   zoneSource: ZoneSource;

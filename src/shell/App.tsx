@@ -60,6 +60,11 @@ export function App() {
   const profileRef = useRef<Profile | null>(null);
   const setProfile = (p: Profile | null) => { profileRef.current = p; setProfileState(p); };
   useEffect(() => live.setEnabled(profile?.settings?.liveUpdates === true), [profile?.settings?.liveUpdates]); // src/live
+  useEffect(() => {
+    const on = profile?.settings?.reducedMotion === true;
+    if (on) document.documentElement.dataset.reducedMotion = 'true';
+    else delete document.documentElement.dataset.reducedMotion;
+  }, [profile?.settings?.reducedMotion]);
   const [draft, setDraft] = useState<Profile | null>(null);
   const [lobby, setLobby] = useState<SessionLike | null>(null);
   const [restartKey, setRestartKey] = useState(0);

@@ -1,12 +1,10 @@
 // Procedural Japanese game-show audio + announcer voice + crowd reactions for Spin-Fu.
 // Routed exclusively through wattcade's shared audioOut() / sfxGraph() (never creates its own AudioContext).
-import { ambientDucked, audioOut, sfxGraph, soundEnabled } from '../../../audio/sfx';
+import { ambientDucked, audioOut, claimAudioVoice, sfxGraph, soundEnabled } from '../../../audio/sfx';
 import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveRank, WeightClass } from '../sim/types';
 
 // Pentatonic scale ratios for combo-climbing pops & slices!
 const PENTA = [1, 1.125, 1.25, 1.5, 1.667, 2, 2.25, 2.5];
-const MAX_NORMAL_VOICES = 14;
-const MAX_PRIORITY_VOICES = 22;
 
 const BGM_PATTERNS: Record<
   WeightClass,
@@ -54,7 +52,6 @@ export class SpinFuAudio {
   private lastSeq = 0;
   private lastHitAt = 0;
   private lastStyleHitAt = new Map<HitStyle, number>();
-  private voiceReleaseTimes: number[] = [];
   private lastVoiceAt = 0;
   private preferredVoice: SpeechSynthesisVoice | null = null;
   private voicesBound = false;
@@ -67,18 +64,9 @@ export class SpinFuAudio {
     this.initSpeechVoice();
   }
 
-  /** Rolling voice-budget guard so dense Frenzy/Swarm bursts stay sparkling and never distort! */
-  private claimVoice(now: number, durS: number, priority = false): boolean {
-    let write = 0;
-    for (let i = 0; i < this.voiceReleaseTimes.length; i++) {
-      const end = this.voiceReleaseTimes[i]!;
-      if (end > now) this.voiceReleaseTimes[write++] = end;
-    }
-    this.voiceReleaseTimes.length = write;
-    const cap = priority ? MAX_PRIORITY_VOICES : MAX_NORMAL_VOICES;
-    if (write >= cap) return false;
-    this.voiceReleaseTimes.push(now + durS);
-    return true;
+  /** Delegate to Wattcade's shared global audio voice-budget guard so custom synths & sfx never saturate! */
+  private claimVoice(_now: number, durS: number, priority = false): boolean {
+    return claimAudioVoice(durS, priority);
   }
 
   private randJitter(spread: number): number {

@@ -44,4 +44,4 @@ Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSess
 ## Gaps
 - None known.
 
-- `settings.debugStats` defaults false (including legacy profiles), persists per player through storage/backup, and never stores timing samples.
+- `settings.debugStats` and `settings.reducedMotion` default false (including legacy profiles) and persist per player through storage/backup; `debugStats` never stores timing samples.

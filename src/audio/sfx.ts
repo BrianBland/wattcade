@@ -146,9 +146,22 @@ const R: Record<SfxName, Tone[]> = {
 };
 
 const KEY = 'wattcade.sound';
+const MAX_NORMAL_VOICES = 20;
+const MAX_PRIORITY_VOICES = 32;
+const PRIORITY_SFX = new Set<SfxName>([
+  'bossStart', 'bossDie', 'gameOver', 'levelup', 'unique', 'unlock',
+  'milestone', 'uiSelect', 'uiBack', 'uiWake', 'go', 'count', 'payoffSting', 'waveClearTd',
+]);
+const JITTER_SFX = new Set<SfxName>([
+  'shoot', 'shootHeavy', 'zap', 'flame', 'hit', 'crit', 'kill', 'hurt',
+  'coin', 'pickup', 'plop', 'croak', 'splash', 'teslaCrack', 'mortarThump',
+  'chitinCrunch', 'chitinCrunchBig', 'clank', 'rivetBuild',
+]);
+
 let ac: AudioContext | null = null, master: GainNode | null = null, noise: AudioBuffer | null = null;
 let enabled = loadFlag(KEY, true);
 const lastPlayed = new Map<SfxName, number>();
+const voiceReleaseTimes: number[] = [];
 
 function ctx(): AudioContext | null {
   if (ac) return ac;
@@ -156,11 +169,53 @@ function ctx(): AudioContext | null {
     ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   ac = new AC();
-  master = ac.createGain(); master.gain.value = 0.6; master.connect(ac.destination);
+  master = ac.createGain(); master.gain.value = 0.6;
+  // Soft master limiter so dense swarms / multi-tower salvos never clip or distort!
+  if (typeof ac.createDynamicsCompressor === 'function') {
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.12;
+    master.connect(limiter);
+    limiter.connect(ac.destination);
+  } else {
+    master.connect(ac.destination);
+  }
   noise = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return ac;
+}
+
+/** Shared rolling voice-budget guard so custom game synths & sfx.play() never saturate the audio graph. */
+export function claimAudioVoice(durS: number, priority = false): boolean {
+  const c = ctx();
+  if (!c) return false;
+  const now = c.currentTime;
+  let write = 0;
+  for (let i = 0; i < voiceReleaseTimes.length; i++) {
+    const end = voiceReleaseTimes[i]!;
+    if (end > now) voiceReleaseTimes[write++] = end;
+  }
+  voiceReleaseTimes.length = write;
+  const cap = priority ? MAX_PRIORITY_VOICES : MAX_NORMAL_VOICES;
+  if (write >= cap) return false;
+  voiceReleaseTimes.push(now + Math.max(0.02, durS));
+  return true;
+}
+
+/** Reset internal audio state (test-only helper). */
+export function _resetAudioForTest(): void {
+  ac = null;
+  master = null;
+  noise = null;
+  lastPlayed.clear();
+  voiceReleaseTimes.length = 0;
+  beds.clear();
+  duckers.clear();
+  enabled = true;
 }
 
 /** The shared audio graph for game-made music (null until audio is unlocked, or when sound is off). Respects the ambient ducker. */
@@ -180,18 +235,34 @@ export function unlockAudio(): void { const c = ctx(); if (c && c.state !== 'run
 export function soundEnabled(): boolean { return enabled; }
 export function setSoundEnabled(v: boolean): void { enabled = v; saveFlag(KEY, v); }
 
-/** Play a named effect. `minGapS` rate-limits spammy sounds (e.g. per-shot). */
-export function play(name: SfxName, opts: { vol?: number; minGapS?: number; pitch?: number } = {}): void {
+/**
+ * Play a named effect.
+ * - `minGapS`: rate-limits spammy sounds (e.g. per-shot).
+ * - `priority`: bypasses the normal concurrent-voice cap (auto-set on bosses/milestones/UI).
+ * - `jitter`: random ±pitch (and ±1.5× volume) spread to avoid robotic repetition (defaults to 0.04 on combat/coin cues, 0 on musical chimes).
+ */
+export function play(
+  name: SfxName,
+  opts: { vol?: number; minGapS?: number; pitch?: number; priority?: boolean; jitter?: number } = {},
+): void {
   if (!enabled) return;
   const c = ctx(); if (!c || !master || c.state !== 'running') return;
   const now = c.currentTime;
   if (opts.minGapS && now - (lastPlayed.get(name) ?? -1) < opts.minGapS) return;
+  const tones = R[name];
+  const priority = opts.priority ?? PRIORITY_SFX.has(name);
+  const maxDur = tones.reduce((acc, tn) => Math.max(acc, (tn.delay ?? 0) + tn.dur), 0.05);
+  if (!claimAudioVoice(maxDur, priority)) return;
+
   lastPlayed.set(name, now);
-  const vol = opts.vol ?? 1, p = opts.pitch ?? 1;
-  for (const tn of R[name]) {
+  const jitter = opts.jitter ?? (JITTER_SFX.has(name) ? 0.04 : 0);
+  const pj = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
+  const vj = jitter > 0 ? 1 + (Math.random() * 2 - 1) * Math.min(0.15, jitter * 1.5) : 1;
+  const vol = (opts.vol ?? 1) * vj, p = (opts.pitch ?? 1) * pj;
+  for (const tn of tones) {
     const t0 = now + (tn.delay ?? 0), g = c.createGain();
-    if (tn.atk) { g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(tn.vol * vol, t0 + tn.atk); }
-    else g.gain.setValueAtTime(tn.vol * vol, t0);
+    if (tn.atk) { g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, tn.vol * vol), t0 + tn.atk); }
+    else g.gain.setValueAtTime(Math.max(0.0002, tn.vol * vol), t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + tn.dur);
     g.connect(master);
     if (tn.type === 'noise') {

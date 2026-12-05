@@ -589,3 +589,20 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .media-timing-stats table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .media-timing-stats th, .media-timing-stats td { padding: 4px 6px; text-align: right; white-space: nowrap; }
 .media-timing-stats th:first-child { text-align: left; }
+
+[data-reduced-motion="true"] .ui-root *,
+[data-reduced-motion="true"] .ui-button,
+[data-reduced-motion="true"] .ui-spinner,
+[data-reduced-motion="true"] .ui-progress > i,
+[data-reduced-motion="true"] .chrome-ui *,
+[data-reduced-motion="true"] .chrome-toasts .toast,
+[data-reduced-motion="true"] .cosmetic-ui *,
+[data-reduced-motion="true"] .hud-ribbon .pk-fill,
+[data-reduced-motion="true"] .indicator-track i,
+[data-reduced-motion="true"] .pk.cd.ready,
+[data-reduced-motion="true"] .pk.cd.hot .pk-fill,
+[data-reduced-motion="true"] .mp-eq i {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

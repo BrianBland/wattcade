@@ -2,6 +2,7 @@
 // and Continuous Conveyor-Belt Sprint waves (Buzzsaw Logs, Office Shredder, Cheese Grater).
 // Pure TypeScript: no DOM, no Three.js, no Preact, no Math.random/Date.now.
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
+import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
 import { PAIRING_BY_ID, ROSTER } from './roster';
@@ -2640,10 +2641,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         hype,
         ratingsPct: Math.round(ratingsPct),
         lastSpurt: phase === 'wave' && waveDuration - phaseT <= 8 && currentPairing.weightClass !== 'feather',
-        cameraShake: +(cameraShake * tun.shakeScale()).toFixed(3),
-        cameraZoomPunch: +(cameraZoomPunch * Math.min(1, 0.35 + tun.shakeScale() * 0.65)).toFixed(3),
+        cameraShake: +(cameraShake * tun.shakeScale() * motionScale(ctx.profile)).toFixed(3),
+        cameraZoomPunch: +(cameraZoomPunch * Math.min(1, 0.35 + tun.shakeScale() * 0.65) * motionScale(ctx.profile)).toFixed(3),
         hitstopS,
-        impactFrameS: +impactFrameS.toFixed(3),
+        impactFrameS: +(impactFrameS * motionScale(ctx.profile)).toFixed(3),
         impactFrameColor,
         resistanceLevelPct: +currentLevelPct.toFixed(1),
         targetFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),

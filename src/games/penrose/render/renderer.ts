@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
+import { isReducedMotion } from '../../../core/feel';
 import { CAMPAIGN } from '../campaign';
 import { getLevelDef, LEVEL_CATALOG } from '../sim/catalog';
 import { clamp } from '../sim/math';
@@ -154,7 +155,7 @@ export class PenroseRenderer implements GameRenderer {
     if (ctx.send) this.send = ctx.send as (a: PenroseAction) => void;
     this.riderColor = ctx.profile.color;
     this.insets = ctx.insets ?? NO_INSETS;
-    this.reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.reduceMotion = isReducedMotion(ctx.profile);
 
     const root = mkEl('div', 'pp-root', container);
     this.root = root;

@@ -34,7 +34,7 @@ export class Telegraphs {
       for (const y of [40, 104]) { g.beginPath(); g.moveTo(10, y); g.lineTo(32, y - 26); g.lineTo(54, y); g.stroke(); }
     });
     chev.wrapS = chev.wrapT = THREE.RepeatWrapping;
-    this.streakMat = new THREE.MeshBasicMaterial({ map: chev, color: new THREE.Color(3.2, 0.55, 0.3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    this.streakMat = new THREE.MeshBasicMaterial({ map: chev, color: new THREE.Color(2.4, 0.18, 0.05), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const geo = new THREE.BufferGeometry();
     this.pos = new Float32Array((SEG + 1) * 2 * 3); this.uv = new Float32Array((SEG + 1) * 2 * 2);
     const idx: number[] = [];
@@ -50,7 +50,7 @@ export class Telegraphs {
     });
     this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.1, 0.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 64).rotateX(-Math.PI / 2), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 2;
-    this.glowMat = new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(4, 2.8, 0.9), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+    this.glowMat = new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(2.2, 1.4, 0.3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
     this.glow = new THREE.Sprite(this.glowMat); this.glow.visible = false; this.glow.renderOrder = 3;
     for (const o of [this.streak, this.ring, this.glow]) { o.matrixAutoUpdate = true; scene.add(o); }
   }
@@ -66,7 +66,7 @@ export class Telegraphs {
     const look = streakLook(e.flying ? null : charge, t), tr = look.alpha > 0 ? track(e) : null;
     this.streak.visible = !!tr;
     if (tr) {
-      const q0 = e.progress * tr.length * K + e.radius * K, len = look.len * K, half = Math.max(0.6, e.radius * 0.9) * K, p = this._p;
+      const q0 = e.progress * tr.length * K + e.radius * K, len = look.len * K, half = Math.max(0.5, e.radius * 0.5) * K, p = this._p;
       for (let i = 0; i <= SEG; i++) {
         const k = i / SEG, q = q0 + len * k; tr.at(q, p);
         const nx = -p.tz, nz = p.tx, w = half * (1 - 0.55 * k), y0 = groundAt(p.x, p.z) + 0.05;
@@ -88,7 +88,7 @@ export class Telegraphs {
     this.glow.visible = e.exposed;
     if (this.glow.visible) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 2.2);
-      this.glow.position.copy(c); this.glow.scale.setScalar(r * (1.6 + 0.35 * pulse)); this.glowMat.opacity = 0.45 + 0.35 * pulse;
+      this.glow.position.copy(c); this.glow.scale.setScalar(e.radius * K * (1.1 + 0.25 * pulse)); this.glowMat.opacity = 0.25 + 0.25 * pulse;
     }
   }
 }

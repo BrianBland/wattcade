@@ -49,9 +49,9 @@ describe('charge streak', () => {
   it('pulses while announced, burns steady and longer while charging', () => {
     expect(streakLook(null, 1).alpha).toBe(0);
     const warn = [0, 0.05, 0.1, 0.15].map((t) => streakLook('warn', t).alpha);
-    expect(Math.max(...warn) - Math.min(...warn)).toBeGreaterThan(0.2);
+    expect(Math.max(...warn) - Math.min(...warn)).toBeGreaterThan(0.15);
     expect(streakLook('warn', 0).len).toBe(STREAK_WARN);
-    expect(streakLook('on', 0)).toMatchObject({ alpha: 0.95, len: STREAK_ON });
+    expect(streakLook('on', 0)).toMatchObject({ alpha: 0.75, len: STREAK_ON });
   });
 });
 

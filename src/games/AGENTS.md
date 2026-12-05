@@ -1,6 +1,6 @@
 # Games — Design, Game Feel, 3D Performance & Testing Guide
 
-Follow root `CLAUDE.md` first (sim purity, determinism, `inMenu()`, ERG parity, HUD insets, live checkpoints). This guide captures lessons specific to building and polishing cycling arcade games under `src/games/`.
+Follow root `AGENTS.md` first (sim purity, determinism, `inMenu()`, ERG parity, HUD insets, live checkpoints). This guide captures lessons specific to building and polishing cycling arcade games under `src/games/`.
 
 ## 1. Cycling-First Game Design & Pacing
 - **Make target cadence/power real, not decorative:** If a wave or stage calls for a specific cadence band, tune encounter counts, spacing, and scoring/ceilings so matching the band actually matters (e.g., fewer simultaneous hitters for rhythmic bands, or a tempo ceiling that rejects frantic over-spinning until a frenzy phase).

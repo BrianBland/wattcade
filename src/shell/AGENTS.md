@@ -1,6 +1,6 @@
 # Shell, HUD & Accessibility Guide
 
-Follow root `CLAUDE.md` and `src/shell/NOTES.md`. This guide covers recurring pitfalls when editing `src/shell/`, `src/styles/main.css`, or shared UI chrome.
+Follow root `AGENTS.md` and `src/shell/NOTES.md`. This guide covers recurring pitfalls when editing `src/shell/`, `src/styles/main.css`, or shared UI chrome.
 
 ## Architecture Seam
 - `src/shell/services.ts` is the **only** file in `src/shell/` that imports runtime singletons from `core`, `input`, `progression`, or `devices`. Screens, HUD components, and hooks consume props or `services`.

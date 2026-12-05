@@ -7,9 +7,9 @@ import { layout } from '../render/layout';
 import type { TdSnapshot } from '../sim/types';
 import { WEAPON_NAME } from '../sim/defs';
 
-it('counts down the quiet start, then shows the mounted weapon and the radar; combat leaves the controls to the shell', () => {
+it('counts down the quiet start, then shows the mounted weapon and the radar; combat puts the weapon icons on the card', () => {
   const session = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { skipGarage: true } });
-  const hud = new TdHud();
+  const hud = new TdHud((a) => session.sim.receive!(a));
   document.body.append(hud.root);
   const draw = () => {
     const s = session.sim.snapshot() as TdSnapshot;
@@ -40,8 +40,14 @@ it('counts down the quiet start, then shows the mounted weapon and the radar; co
     expect(combat.radar!.blips.length).toBeGreaterThan(0);
     expect(radar.querySelectorAll('.td-blip')).toHaveLength(combat.radar!.blips.length);
     expect(hud.root.querySelector('.td-status')?.textContent).toMatch(/ROUND 1|WARM-UP/);
-    // the only buttons over combat are the tier steppers (− / +), for touch riders without shifters
-    expect([...hud.root.querySelectorAll<HTMLElement>('button')].map((b) => b.dataset.command)).toEqual(['tier', 'tier']);
+    // the only buttons over combat are the weapon icons and the tier steppers (− / +), for touch riders without a controller
+    expect([...hud.root.querySelectorAll<HTMLElement>('button')].map((b) => b.dataset.command)).toEqual(['weapon', 'weapon', 'weapon', 'tier', 'tier']);
+    expect(hud.root.querySelector<HTMLElement>('.td-arm.on')?.dataset.weapon).toBe(combat.weapon);
+    // pressing one mounts it
+    const next = hud.root.querySelector<HTMLElement>('.td-arm:not(.on)')!, want = next.dataset.weapon;
+    next.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    session.step(30 * 5);
+    expect(draw().weapon).toBe(want);
   } finally {
     hud.root.remove(); session.sim.dispose?.();
   }

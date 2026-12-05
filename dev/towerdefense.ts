@@ -88,6 +88,8 @@ window.__td = {
       menu: ws ? radialLayout(innerWidth, L.UH, toScreen(L.field, p), ws.rows.length) : null };
   },
   drawnField: () => (r as unknown as { L: ReturnType<typeof layout> }).L.field,
+  // the 3D battlefield: built for the level being played, and its draw stats
+  world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> } | null; worldBuilt: unknown; geo: { level: unknown } }; return x.world ? { built: x.worldBuilt === x.geo.level, ...x.world.info() } : null; },
   legend: (on: boolean) => { legendOn = on; renderHud(); },
   power: (p: Partial<TdSnapshot> | null) => { power = p; paint(); },
   events: () => session.finish().events,
@@ -96,6 +98,6 @@ window.__td = {
 declare global { interface Window { __td: {
   snapshot(): TdSnapshot; advance(seconds: number): void; send(a: unknown): void;
   ui(): { layout: ReturnType<typeof layout>; base: { x: number; y: number }; pads: Array<{ id: number; x: number; y: number }>; menu: ReturnType<typeof radialLayout> | null };
-  drawnField(): ReturnType<typeof layout>['field']; legend(on: boolean): void; power(p: Partial<TdSnapshot> | null): void;
+  drawnField(): ReturnType<typeof layout>['field']; world3d(): ({ built: boolean } & Record<string, unknown>) | null; legend(on: boolean): void; power(p: Partial<TdSnapshot> | null): void;
   events(): ReturnType<typeof session.finish>['events']; dispose(): void;
 } } }

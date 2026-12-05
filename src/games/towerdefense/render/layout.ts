@@ -10,6 +10,8 @@ export interface TdLayout {
   /** Landscape status stays at upper left, with brood/forecast above the controls at lower left. */
   column: boolean;
   field: FieldView;
+  /** The HUD-clear play box the field sits in (the 3D view fills it). */
+  area: Box;
   status: Box; current: Box; workshop: Box; brood: Box; garage: Box;
   /** Persistent landscape objective/crew card; compact screens keep the transient field announcements. */
   objective: Box | null;
@@ -94,7 +96,7 @@ export function layout(W: number, H: number, inset: number | Insets, hudControls
     ? { x: status.x, y: status.y + status.h + pad, w: status.w, h: objectiveH }
     : null;
   return {
-    UH, wide, u, column, field, status, current, dock, workshop, brood, objective,
+    UH, wide, u, column, field, area, status, current, dock, workshop, brood, objective,
     banner: { x: area.x + area.w / 2, y: area.y + area.h / 2, w: area.w },
     bossBar: { x: area.x, y: area.y, w: area.w, h: Math.min(44, Math.max(30, 38 * u)) },
     garage: { x: (W - gw) / 2, y: pad, w: gw, h: Math.max(0, UH - 2 * pad) },

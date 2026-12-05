@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { setVoice, stopVoices, voiceCount, duckVoices } from '../../../audio/voices';
-import { dynamoMix, flameRoar, gatlingHz, growl, humHz, railHz, strokePulse, type DynamoIn } from '../render/dynamoSound';
+import { dynamoMix, gatlingHz, growl, humHz, railHz, strokePulse, type DynamoIn } from '../render/dynamoSound';
 
 const base: DynamoIn = {
   active: true, cadence: 90, ftpFraction: 0.7, crankRevs: 0, overdrive: false, weapon: 'gatling', gatlingFiring: 0,
@@ -24,19 +24,16 @@ describe('dynamo sound mapping', () => {
     expect(growl(0.9)).toBeGreaterThan(0.4);
     expect(growl(1.4)).toBe(1);
   });
-  it('gatling whine, flame roar and rail whine rise with cadence, watts and charge', () => {
+  it('gatling whine and rail whine rise with cadence and charge', () => {
     expect(gatlingHz(100)).toBeGreaterThan(gatlingHz(70));
-    expect(flameRoar(1.2).freq).toBeGreaterThan(flameRoar(0.4).freq);
-    expect(flameRoar(1.2).gain).toBeGreaterThan(flameRoar(0.2).gain);
     expect(railHz(0.9)).toBeGreaterThan(railHz(0.1));
   });
   it('weapon layers only sound for the wave weapon, and everything is silent when inactive', () => {
     const gat = dynamoMix({ ...base, gatlingFiring: 3 });
     expect(gat.gatling.gain).toBeGreaterThan(0);
-    expect(gat.flame.gain).toBe(0);
     const fl = dynamoMix({ ...base, weapon: 'flame', flaming: true, flamePower: 1 });
     expect(fl.gatling.gain).toBe(0);
-    expect(fl.flame.gain).toBeGreaterThan(0);
+    expect(fl.flame).toBeUndefined(); // no continuous Fireball roar: launch and impact cues only
     expect(dynamoMix({ ...base, railCharging: true, railProgress: 0.5 }).rail.gain).toBeGreaterThan(0);
     expect(dynamoMix({ ...base, railCharging: true, railFull: true }).rail.gain).toBe(0);
     for (const v of Object.values(dynamoMix({ ...base, active: false, flaming: true, flamePower: 1, gatlingFiring: 3 }))) expect(v.gain).toBe(0);

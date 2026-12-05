@@ -1,7 +1,7 @@
 // DOM foreground: the shell's font with the game's own riveted-plate theme (theme.ts). The map stays Canvas 2D.
 import { knownLevel } from '../sim/levelCache';
 import { BOSS_ESCALATION } from '../sim/boss';
-import { WEAPONS, WEAPON_NAME, type Element } from '../sim/defs';
+import { WEAPONS, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
 import type { RadarBlip, RadarView, TdSnapshot } from '../sim/types';
 import { powerState, roman, tierGain } from '../sim/tiers';
 import type { Box, TdLayout } from './layout';
@@ -42,6 +42,15 @@ const CSS = `
 .td-key:active { transform:translateY(1px); box-shadow:inset 0 2px 4px #000; }
 .td-key.cue { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 12px #e8b24a99; animation:td-cue 1.2s ease-in-out infinite; }
 @keyframes td-cue { 50% { box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 18px 2px #ffdb8ecc; } }
+.td-arms { display:flex; gap:6px; margin-top:5px; pointer-events:auto; }
+.td-arm { position:relative; flex:none; width:42px; height:34px; display:grid; place-items:center; padding:0; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:var(--td-dim);
+  background:linear-gradient(180deg, #ffffff10, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
+.td-arm svg { position:relative; width:26px; height:22px; }
+.td-arm::after { content:""; position:absolute; left:6px; right:6px; bottom:3px; height:3px; border-radius:2px; background:var(--arm); opacity:.85; }
+.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 30%, transparent); }
+.td-arm.on { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000; }
+.td-arm:active { transform:translateY(1px); }
+.td-hud[data-compact=true] .td-arm { width:36px; height:28px; } .td-hud[data-compact=true] .td-arm svg { width:22px; height:18px; }
 .td-next { grid-area:next; min-width:0; justify-self:end; }
 .td-tier { grid-area:tier; min-width:0; display:flex; flex-direction:column; gap:6px; pointer-events:auto; --v:var(--td-text); }
 .td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
@@ -343,6 +352,20 @@ export function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on'
  * watts. Keep the needle in the lit block: left of it the shots shrink, right of it you belong a tier up. The header
  * holds the − / + keys (the one toward the called tier glows), the tier and a one-word verdict.
  */
+/** what each weapon counters (its button's underline) and its icon */
+const ARM: Record<Weapon, { brood: Element; icon: string }> = {
+  gatling: { brood: 'blue', icon: '<rect x="3" y="6" width="17" height="2.6" rx="1"/><rect x="3" y="10" width="17" height="2.6" rx="1"/><rect x="3" y="14" width="17" height="2.6" rx="1"/><rect x="18" y="4.5" width="4" height="13.5" rx="1.2"/>' },
+  flame: { brood: 'red', icon: '<path d="M13 2c1 4-3 5-3 9a3 3 0 0 0 6 0c0-1.5-.6-2.4-.6-2.4 2.3 1.2 3.6 3.4 3.6 5.9A6 6 0 0 1 7 15c0-6 6-7 6-13z"/>' },
+  rail: { brood: 'purple', icon: '<rect x="2" y="5" width="20" height="2.4" rx="1"/><rect x="2" y="15" width="20" height="2.4" rx="1"/><path d="M5 11.2h14l-3-2.4v1.6H5zM19 11.2H5l3 2.4v-1.6h11z"/>' },
+};
+/** the weapon icons: tap one to mount it (the mounted one lit, a mount in progress filling) */
+export function armsHtml(s: TdSnapshot): string {
+  return `<div class="td-arms" role="group" aria-label="Weapons">${WEAPONS.map((w) => {
+    const on = s.weapon === w, mounting = on && s.swapLeft > 0, fill = mounting ? 1 - s.swapLeft / Math.max(1e-3, s.swapS) : 0;
+    return `<button class="td-arm${on && !mounting ? ' on' : ''}" style="--arm:${color(ARM[w].brood)}" data-command="weapon" data-weapon="${w}" aria-pressed="${on}" aria-label="${WEAPON_NAME[w]}, strong vs ${ARM[w].brood}${mounting ? ', mounting' : ''}">`
+      + `${mounting ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
+  }).join('')}</div>`;
+}
 export function tierHtml(s: TdSnapshot): string {
   const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
   const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
@@ -400,11 +423,22 @@ export class TdHud {
   /** Level pictures for the menus and the loading card (the renderer's LevelArt). */
   art: TdArt | null = null;
   private markup = new WeakMap<HTMLElement, string>();
+  /** the sim's input epoch at the last update (weapon presses carry it, as the shell's buttons did) */
+  private epoch = 0;
 
   constructor(private send?: (a: unknown) => void) {
     this.root.className = 'td-hud';
     const style = document.createElement('style'); style.textContent = CSS + THEME_CSS; this.root.append(style);
     this.root.addEventListener('pointerdown', this.onSwipeStart);
+    // weapons mount on the press (the card redraws often; a click could land on a replaced button)
+    this.root.addEventListener('pointerdown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
+      if (b) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+    });
+    this.root.addEventListener('keydown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
+      if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+    });
     this.root.addEventListener('pointerup', this.onSwipeEnd);
     this.root.addEventListener('pointercancel', () => { this.swipe = null; });
     this.root.addEventListener('keydown', e => { // the cards are role=button divs (they hold ◀ ▶ buttons)
@@ -493,6 +527,7 @@ export class TdHud {
       }
     }
     const run = s.phase === 'run' && !loading, bd = s.brood;
+    this.epoch = s.inputEpoch;
     for (const el of [this.status, this.current]) el.hidden = !run;
     const pct = (n: number) => `${Math.max(0, Math.min(100, n * 100))}%`;
     const f = s.flow, segK = f ? 1 - f.leftS / Math.max(1, f.leftS + s.waveElapsed) : 0;
@@ -505,7 +540,7 @@ export class TdHud {
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
       : L.objective ? '' : radarHtml(s, 'h', this.scope.h);
     const counters = { gatling: 'blue', flame: 'red', rail: 'purple' }[s.weapon];
-    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small></div>${run ? tierHtml(s) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
+    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s) : ''}</div>${run ? tierHtml(s) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
     if (boss) {

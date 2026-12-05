@@ -348,7 +348,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const exposedBossIds = new Set<number>();
   let workshop: { pad: number; row: number; idle: number } | null = null;
   /** The renderer reports its orientation (`padOrder` action) so ◀▶ follow the screen; headless stays portrait. */
-  let padsTurned = false;
+  let padsTurned = false, padsMirrored = false;
   // Live updates: a new version of this sim carrying on in the Garage between runs (see checkpoint())
   const resumed = (opts as { resume?: TdResume } | undefined)?.resume;
   if (resumed?.at === 'garage') {
@@ -1050,7 +1050,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   function padStep(from: number, dir: 'left' | 'right' | 'up' | 'down'): number {
     const at = (i: number) => (i === BASE_PAD ? { x: BASE_X, y: BASE_Y } : PADS[i]);
     const sx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0, sy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
-    const [dx, dy] = padsTurned ? [sy, -sx] : [sx, sy]; // screen direction in field coordinates
+    const [dx, dy] = padsTurned ? [padsMirrored ? -sy : sy, -sx] : [sx, sy]; // screen direction in field coordinates (the 3D view may mirror the map)
     const o = at(from);
     let best = from, bestScore = Infinity;
     for (let i = 0; i <= BASE_PAD; i++) {
@@ -1699,7 +1699,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       ? { at: 'garage', garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, intensity, loadGate, padsTurned } : null,
     receive(action: unknown) {
       const a = action as { type?: unknown } | null;
-      if (a?.type === 'padOrder') { padsTurned = (a as { turned?: unknown }).turned === true; return; }
+      if (a?.type === 'padOrder') { padsTurned = (a as { turned?: unknown }).turned === true; padsMirrored = (a as { mirrored?: unknown }).mirrored === true; return; }
       if (a?.type === 'loadGate') { loadGate = true; return; }
       if (a?.type === 'levelReady') { loading = false; return; }
       if (a?.type === 'inputCancel') { pending.length = 0; inputEpoch++; discardEdges = true; return; }
@@ -1729,7 +1729,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         gears: false, targetZone: tz, targetCadence: tc, touchControls: [],
         controls: [{ button: 'dpad', label: 'Choose an option or Exit', shortLabel: 'Choose' }, { button: 'a', label: 'Build / upgrade / Exit', shortLabel: 'OK' }, ...weaponHints().map((h) => ({ ...h, indicator: false as const })), ...gearHints()],
       };
-      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: ['y', 'b', 'z'], controls: playControls() };
+      // touch riders switch weapons on the weapon card's icon buttons (render/panels.ts), which leaves the field the room
+      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: [], controls: playControls() };
     },
     snapshot(): TdSnapshot {
       return {

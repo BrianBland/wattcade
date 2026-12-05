@@ -1,0 +1,450 @@
+// Pure simulation types for Spin-Fu. No DOM, no Three.js, no Preact.
+
+export type WeightClass = 'feather' | 'swarm' | 'cruise' | 'heavy' | 'boss' | 'sprint';
+
+export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch';
+
+export type WeaponId =
+  | 'fans'
+  | 'noodles'
+  | 'dusters'
+  | 'tacks'
+  | 'knives'
+  | 'gloves'
+  | 'pans'
+  | 'toothbrushes'
+  | 'bowling'
+  | 'salmon'
+  | 'mallet'
+  | 'pinata_bat'
+  | 'wrecking_ball'
+  | 'buzzsaw'
+  | 'shredder'
+  | 'grater'
+  | 'gator_jaw'
+  | 'winch';
+
+export type EnemyId =
+  | 'airplanes'
+  | 'ducks'
+  | 'dust_bunnies'
+  | 'balloon_animals'
+  | 'veggies'
+  | 'butts'
+  | 'clocks'
+  | 'boots'
+  | 'pins'
+  | 'piggy_banks'
+  | 'vending'
+  | 'duckzilla'
+  | 'clutter_king'
+  | 'logs'
+  | 'paperwork'
+  | 'cheese'
+  | 'piranhas'
+  | 'sea_catch';
+
+export type HitStyle =
+  | 'gust'
+  | 'boing'
+  | 'tickle'
+  | 'pop'
+  | 'slice'
+  | 'slap'
+  | 'clang'
+  | 'scrub'
+  | 'strike'
+  | 'fish'
+  | 'smash'
+  | 'boss_blast'
+  | 'saw'
+  | 'shred'
+  | 'grate'
+  | 'chomp'
+  | 'reel';
+
+/** Tailored visual hit effect so cartoon bangs are used selectively, never spammed on pops/slices/gusts! */
+export type ImpactStyle = 'pop_ring' | 'slash' | 'wind' | 'sparkle' | 'splash' | 'slap' | 'crash';
+
+export type DeathMode = 'pop' | 'slice' | 'spank' | 'flatten' | 'launch' | 'vortex' | 'scrub';
+
+export type MoveStyle = 'hop' | 'swoop' | 'waddle' | 'stomp' | 'march' | 'boss';
+
+export type MessKind = 'confetti' | 'juice' | 'chalk' | 'sawdust' | 'paper' | 'cheese' | 'mud';
+
+export type ExertionState = 'under' | 'sweet' | 'fever';
+
+export type FormationKind = 'drift' | 'swarm_ring' | 'conga' | 'march' | 'wedge' | 'phalanx' | 'boss' | 'conveyor';
+
+export type LocaleId =
+  | 'courtyard'
+  | 'poolside'
+  | 'living_room'
+  | 'carnival'
+  | 'kitchen'
+  | 'gameshow'
+  | 'cityscape'
+  | 'alley'
+  | 'harbor'
+  | 'sawmill'
+  | 'office'
+  | 'swamp';
+
+export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
+
+export type WaveRank = 'S' | 'A' | 'B' | 'C';
+
+export type CrowdReaction = 'ooh' | 'ah' | 'cheer' | 'boo' | 'oof' | 'gasp' | 'applause';
+
+export type AudioCueKind =
+  | 'announce'
+  | 'hit'
+  | 'ko'
+  | 'bonk'
+  | 'shockwave'
+  | 'crowd'
+  | 'curtain'
+  | 'weapon_drop'
+  | 'rank'
+  | 'last_spurt'
+  | 'fever'
+  | 'boss_phase'
+  | 'golden'
+  | 'mid_rush';
+
+export interface AudioCue {
+  seq: number;
+  kind: AudioCueKind;
+  text?: string;
+  hitStyle?: HitStyle;
+  crowd?: CrowdReaction;
+  combo?: number;
+  rank?: WaveRank;
+  intensity?: number;
+  rpm?: number;
+}
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  weightClass: WeightClass;
+  headCount: number;
+  orbitRadius: number;
+  headRadius: number;
+  centrifugalReach: number;
+  knockback: number;
+  hitStyle: HitStyle;
+  impactStyle: ImpactStyle;
+  hitstopS: number;
+  color: string;
+  accent: string;
+}
+
+export interface EnemyDef {
+  id: EnemyId;
+  name: string;
+  hp: number;
+  speed: number;
+  radius: number;
+  mass: number;
+  formation: FormationKind;
+  variants: number;
+  deathMode: DeathMode;
+  moveStyle?: MoveStyle;
+  isBoss?: boolean;
+  armorThreshold?: number;
+}
+
+export interface WavePairing {
+  id: string;
+  mode: WaveMode;
+  weightClass: WeightClass;
+  weapon: WeaponDef;
+  enemy: EnemyDef;
+  durationMinS: number;
+  durationMaxS: number;
+  targetFtp: number;
+  cueRpm: number;
+  rpmMin: number;
+  rpmMax?: number;
+  zoneMin: 1 | 2 | 3 | 4 | 5;
+  zoneMax: 1 | 2 | 3 | 4 | 5;
+  /** Short 1–2 word WarioWare action command (e.g. "SPANK!", "POP!", "SAW IT!", "CHOMP!", "REEL IT!"). */
+  callout: string;
+  /** Short unit label for continuous sprints/chomp/winch (e.g. "LOGS", "STACKS", "FISH", "CATCHES"). */
+  sprintUnit?: string;
+  messKind?: MessKind;
+  locale: LocaleId;
+  crowdIntro: CrowdReaction;
+}
+
+export interface EnemyState {
+  id: number;
+  kind: EnemyId;
+  variant: number;
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  hp: number;
+  maxHp: number;
+  facing: number;
+  wobble: number;
+  state: 'approach' | 'cling' | 'knocked';
+  deathMode: DeathMode;
+  moveStyle: MoveStyle;
+  isGolden: boolean;
+  orbitAngle: number;
+  orbitLife: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  spinV: number;
+  rotY: number;
+  rotX: number;
+  scale: number;
+  squash: number;
+  blush: number;
+  hitFlash: number;
+  hitCooldown: number;
+  armorStage: number;
+  scrubbed: boolean;
+  knockLife: number;
+  clingAngle: number;
+  isBoss: boolean;
+  clusterId: number;
+}
+
+export interface FloorMessItem {
+  id: number;
+  kind: MessKind;
+  x: number;
+  z: number;
+  r: number;
+  rot: number;
+  color: string;
+}
+
+export interface MidRushState {
+  active: boolean;
+  label: string;
+  remainingS: number;
+}
+
+export type FaceSplatterKind = 'none' | 'paper' | 'sawdust' | 'cheese' | 'water' | 'kelp';
+
+export type DebrisKind =
+  | 'confetti'
+  | 'coin'
+  | 'can'
+  | 'slice'
+  | 'bubble'
+  | 'sparkle'
+  | 'star'
+  | 'feather'
+  | 'rubber'
+  | 'bell'
+  | 'mud'
+  | 'shard'
+  | 'shades'
+  | 'floatie'
+  | 'sawdust'
+  | 'log_half'
+  | 'paper_strip'
+  | 'paper_sheet'
+  | 'bark_chip'
+  | 'cheese_shred'
+  | 'fish_bone'
+  | 'water_drop'
+  | 'kelp'
+  | 'dust_puff';
+
+export interface DebrisState {
+  id: number;
+  kind: DebrisKind;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rot: number;
+  rotV: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface ImpactEvent {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  style: ImpactStyle;
+  /** Optional callout text (only for special moments like STRIKE!!, SPARE!, GOLD!!, CHOMP!!, LANDED!!, K.O.!!). */
+  word?: string;
+  color: string;
+  accent: string;
+  life: number;
+  maxLife: number;
+  ringRadius: number;
+  size: number;
+  seed: number;
+}
+
+export interface BannerState {
+  visible: boolean;
+  callout: string;
+  accent: string;
+  isBoss: boolean;
+  progress: number;
+  stamp?: {
+    rank: WaveRank;
+    label: string;
+    koCount: number;
+    bonks: number;
+    bonus: number;
+    isNewBest?: boolean;
+    unitLabel?: string;
+  };
+}
+
+export interface ConveyorState {
+  active: boolean;
+  mode: WaveMode;
+  beltOffset: number;
+  beltSpeed: number;
+  cuts: number;
+  /** 0..1 progress chewing through the item currently touching the front-wheel cutter. */
+  cutProgress: number;
+  /** 0..1 paper-jam / face-pelt warning when output drops too low while an item presses the front wheel. */
+  jamPct: number;
+  /** 0..1 animatronic alligator jaw open angle (1 full open->snap cycle per crank rev!). */
+  jawOpen: number;
+  /** 0..1 harbor winch progress hauling the current giant catch onto the deck. */
+  winchProgress: number;
+  /** 0..1 harbor winch rope tension glow. */
+  winchTension: number;
+  /** Current catch label on harbor winch waves. */
+  winchCatchLabel: string;
+  unitLabel: string;
+}
+
+export interface SpinFuSnapshot {
+  t: number;
+  phase: ShowPhase;
+  phaseT: number;
+  phaseDuration: number;
+  waveNumber: number;
+  episodeNumber: number;
+  pairingId: string;
+  waveMode: WaveMode;
+  weightClass: WeightClass;
+  locale: LocaleId;
+  bestWaveRecord: number;
+  midRush: MidRushState;
+  weapon: {
+    id: WeaponId;
+    name: string;
+    weightClass: WeightClass;
+    angle: number;
+    recoil: number;
+    reach: number;
+    headCount: number;
+    headRadius: number;
+    heat: number;
+    fever: boolean;
+    visible: boolean;
+    dropY: number;
+    color: string;
+    accent: string;
+    spinRpm: number;
+    cueRpm: number;
+    rpmMin: number;
+    rpmMax?: number;
+  };
+  conveyor: ConveyorState;
+  rider: {
+    crankRevs: number;
+    dropY: number;
+    landSquash: number;
+    faceSplatterS: number;
+    faceSplatterKind: FaceSplatterKind;
+    exertionState: ExertionState;
+    bonkedS: number;
+    clingCount: number;
+    shockwaveT: number;
+    happyS: number;
+    combo: number;
+    bestCombo: number;
+    score: number;
+    totalKos: number;
+    totalBonks: number;
+    wavesCleared: number;
+    sRanks: number;
+    bossesDefeated: number;
+  };
+  studio: {
+    turntableAngle: number;
+    curtainClose: number;
+    propPop: number;
+    hype: number;
+    ratingsPct: number;
+    lastSpurt: boolean;
+    cameraShake: number;
+    cameraZoomPunch: number;
+    hitstopS: number;
+    resistanceLevelPct: number;
+    targetFtp: number;
+  };
+  banner: BannerState;
+  enemies: EnemyState[];
+  debris: DebrisState[];
+  impacts: ImpactEvent[];
+  mess: FloorMessItem[];
+  audioCues: AudioCue[];
+  hooks: {
+    cadence: number;
+    powerFtp: number;
+    seg: WeightClass;
+    shielded: boolean;
+  };
+}
+
+export interface SpinFuSave {
+  v: 1;
+  bestScore: number;
+  bestWaves: number;
+  bestCombo: number;
+  totalKos: number;
+  bossesDefeated: number;
+  calK?: number;
+  pairingBests?: Record<string, number>;
+}
+
+export interface SpinFuCheckpoint {
+  waveNumber: number;
+  episodeNumber: number;
+  score: number;
+  totalKos: number;
+  totalBonks: number;
+  wavesCleared: number;
+  sRanks: number;
+  bossesDefeated: number;
+  bestCombo: number;
+  hype: number;
+  ratingsPct: number;
+  calK: number;
+  recentIds: string[];
+  actIndex: number;
+  actStep: number;
+  inWarmup: boolean;
+  warmupStep: number;
+}
+
+export interface SpinFuOpts {
+  seed?: number;
+  pairing?: string;
+  resume?: SpinFuCheckpoint;
+}

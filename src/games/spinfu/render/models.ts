@@ -1,0 +1,2973 @@
+// High-craft Katamari-pop procedural 3D models for Spin-Fu!
+// Uses LatheGeometry, ExtrudeGeometry, corrugated pleated BufferGeometry, and illustrated
+// CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
+import * as THREE from 'three';
+import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId } from '../sim/types';
+import { createTexBank, type TexBank, type TexId } from './textures';
+
+export interface MatFactory {
+  toon(
+    color: string | number,
+    opts?: {
+      emissive?: string | number;
+      emissiveIntensity?: number;
+      transparent?: boolean;
+      opacity?: number;
+      tex?: TexId;
+      side?: THREE.Side;
+    },
+  ): THREE.MeshToonMaterial;
+  outline(thickness?: number, color?: string): THREE.ShaderMaterial;
+  swooshTex: THREE.CanvasTexture | null;
+  texBank: TexBank;
+  shadowMat: THREE.MeshBasicMaterial;
+  disposeAll(): void;
+}
+
+function makeCelGradient(): THREE.DataTexture {
+  // Smooth 4-band Katamari cel-shading ramp: rich shadow -> cool mid -> bright body -> highlight
+  const data = new Uint8Array([
+    98, 98, 108, 255,
+    162, 162, 168, 255,
+    224, 224, 224, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeSwooshTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  // Horizontal gradient: u=0 (leading blade edge, bright opaque) -> u=1 (trailing tail, smooth transparent fade)
+  const grad = g.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.6, 'rgba(255,255,255,0.28)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 64);
+
+  // Crisp bright speed-lines inside the ribbon!
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.fillRect(0, 6, 175, 5);
+  g.fillRect(0, 28, 130, 4);
+  g.fillRect(0, 50, 155, 5);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createMatFactory(): MatFactory {
+  const grad = makeCelGradient();
+  const texBank = createTexBank();
+  const swooshTex = makeSwooshTexture();
+  const cache = new Map<string, THREE.MeshToonMaterial>();
+  const outlineCache = new Map<string, THREE.ShaderMaterial>();
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: '#160d2b',
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+
+  return {
+    texBank,
+    swooshTex,
+    shadowMat,
+    toon(color, opts = {}) {
+      const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}`;
+      let m = cache.get(key);
+      if (!m) {
+        m = new THREE.MeshToonMaterial({
+          color,
+          gradientMap: grad,
+          map: opts.tex ? texBank.get(opts.tex) : null,
+          emissive: opts.emissive !== undefined ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
+          emissiveIntensity: opts.emissiveIntensity ?? 0,
+          transparent: Boolean(opts.transparent),
+          opacity: opts.opacity ?? 1,
+          side: opts.side ?? THREE.FrontSide,
+        });
+        cache.set(key, m);
+      }
+      return m;
+    },
+    outline(thickness = 0.042, color = '#1c0f30') {
+      const key = `${thickness.toFixed(3)}|${color}`;
+      let m = outlineCache.get(key);
+      if (!m) {
+        m = new THREE.ShaderMaterial({
+          uniforms: {
+            uThickness: { value: thickness },
+            uColor: { value: new THREE.Color(color) },
+          },
+          vertexShader: `
+            uniform float uThickness;
+            void main() {
+              vec3 inflated = position + normalize(normal) * uThickness;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(inflated, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uColor;
+            void main() {
+              gl_FragColor = vec4(uColor, 1.0);
+            }
+          `,
+          side: THREE.BackSide,
+        });
+        outlineCache.set(key, m);
+      }
+      return m;
+    },
+    disposeAll() {
+      for (const m of cache.values()) m.dispose();
+      cache.clear();
+      for (const m of outlineCache.values()) m.dispose();
+      outlineCache.clear();
+      texBank.disposeAll();
+      swooshTex?.dispose();
+      shadowMat.dispose();
+      grad.dispose();
+    },
+  };
+}
+
+export function disposeObject(obj: THREE.Object3D, disposeMaterials = false): void {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.name === '__outline') return; // outline shares parent geometry & cached material
+    if (mesh.geometry) mesh.geometry.dispose();
+    if (disposeMaterials && mesh.material) {
+      if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+      else mesh.material.dispose();
+    }
+  });
+}
+
+function enableShadows(obj: THREE.Object3D): void {
+  obj.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+  });
+}
+
+/** Add crisp inverted-hull Japanese arcade cel outlines to opaque hero/weapon/enemy/locale meshes! */
+export function addToonOutlines(obj: THREE.Object3D, mats: MatFactory, thickness = 0.042, color = '#1c0f30'): void {
+  const mat = mats.outline(thickness, color);
+  const targets: THREE.Mesh[] = [];
+  obj.traverse((c) => {
+    const m = c as THREE.Mesh;
+    if (!m.isMesh || m.name === 'shadow' || m.name === '__outline' || m.name === 'trail') return;
+    const baseMat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (!baseMat || (baseMat as THREE.MeshToonMaterial).transparent) return;
+    if ((baseMat as THREE.MeshToonMaterial).side === THREE.DoubleSide) return;
+    m.geometry.computeBoundingSphere();
+    const r = m.geometry.boundingSphere?.radius ?? 0;
+    if (r < 0.14) return; // Skip tiny eye pupils, catchlights, rivets
+    targets.push(m);
+  });
+  for (const m of targets) {
+    const hull = new THREE.Mesh(m.geometry, mat);
+    hull.name = '__outline';
+    hull.castShadow = false;
+    hull.receiveShadow = false;
+    m.add(hull);
+  }
+}
+
+function addEyes(
+  parent: THREE.Group,
+  mats: MatFactory,
+  y: number,
+  z: number,
+  spacing = 0.16,
+  radius = 0.08,
+  angry = false,
+): void {
+  const white = mats.toon('#ffffff');
+  const black = mats.toon('#12121b');
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), white);
+    eye.position.set(sx * spacing, y, z);
+    parent.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.56, 8, 6), black);
+    pupil.position.set(sx * spacing, y, z + radius * 0.66);
+    parent.add(pupil);
+    // Tiny cartoon specular catchlight!
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.22, 6, 6), white);
+    glint.position.set(sx * spacing + radius * 0.2, y + radius * 0.24, z + radius * 0.92);
+    parent.add(glint);
+    if (angry) {
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(radius * 2.6, radius * 0.52, radius * 0.48), black);
+      brow.position.set(sx * spacing, y + radius * 1.15, z + radius * 0.55);
+      brow.rotation.z = sx * -0.45;
+      parent.add(brow);
+    }
+  }
+}
+
+/** Build a genuine corrugated accordion-pleated Chinese folding fan geometry with proper UVs! */
+function createPleatedFanGeometry(folds = 14, rInner = 0.36, rOuter = 1.24, spanRad = Math.PI * 0.78, depth = 0.11): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const startA = -spanRad / 2;
+
+  for (let i = 0; i <= folds; i++) {
+    const u = i / folds;
+    const a = startA + u * spanRad;
+    const zRidge = i % 2 === 0 ? depth : -depth;
+    // Inner arc vertex (v = 0, bottom of fan art)
+    positions.push(Math.sin(a) * rInner, Math.cos(a) * rInner, zRidge * 0.45);
+    uvs.push(u, 0);
+    // Outer arc vertex (v = 1, top decorative trim of fan art)
+    positions.push(Math.sin(a) * rOuter, Math.cos(a) * rOuter, zRidge);
+    uvs.push(u, 1);
+  }
+
+  for (let i = 0; i < folds; i++) {
+    const b = i * 2;
+    indices.push(b, b + 1, b + 2);
+    indices.push(b + 2, b + 1, b + 3);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Build a real anatomical sculpted salmon body via beveled ExtrudeGeometry with normalized planar fish-skin UVs! */
+function createSalmonBodyGeometry(): THREE.BufferGeometry {
+  // Side profile in X-Y plane: tail peduncle at x = -0.82 -> plump body -> pointed snout at x = +0.98
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.82, 0.08);
+  // Sweeping dorsal arch up and forward toward the nose
+  shape.bezierCurveTo(-0.45, 0.46, 0.22, 0.56, 0.68, 0.36);
+  shape.quadraticCurveTo(0.95, 0.24, 1.02, 0.02);
+  // Hooked salmon lower jaw + curved silvery belly back to tail wrist
+  shape.quadraticCurveTo(0.88, -0.18, 0.56, -0.34);
+  shape.bezierCurveTo(0.15, -0.46, -0.42, -0.34, -0.82, -0.09);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.26,
+    bevelEnabled: true,
+    bevelSegments: 4,
+    steps: 1,
+    bevelSize: 0.14,
+    bevelThickness: 0.14,
+  });
+  geo.center();
+
+  // Normalize side-profile UVs so frozenSalmon CanvasTexture maps dorsal->belly vertically and tail->head horizontally!
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const w = Math.max(0.01, bb.max.x - bb.min.x);
+  const h = Math.max(0.01, bb.max.y - bb.min.y);
+  for (let i = 0; i < pos.count; i++) {
+    const u = (pos.getX(i) - bb.min.x) / w;
+    const v = 1 - (pos.getY(i) - bb.min.y) / h;
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/** Build a real forked crescent fish tail fin! */
+function createForkedTailGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0.12, 0.12);
+  shape.quadraticCurveTo(-0.22, 0.38, -0.58, 0.62);
+  shape.quadraticCurveTo(-0.34, 0.18, -0.26, 0);
+  shape.quadraticCurveTo(-0.34, -0.18, -0.58, -0.62);
+  shape.quadraticCurveTo(-0.22, -0.38, 0.12, -0.12);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.05,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.02,
+    bevelThickness: 0.02,
+  });
+  geo.translate(0, 0, -0.025);
+  return geo;
+}
+
+/** Build a curved dorsal or pectoral fish fin! */
+function createFinGeometry(w = 0.5, h = 0.35): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(w * 0.45, 0);
+  shape.quadraticCurveTo(0, h * 0.95, -w * 0.55, h);
+  shape.quadraticCurveTo(-w * 0.32, h * 0.35, -w * 0.4, 0);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.04,
+    bevelEnabled: true,
+    bevelSegments: 1,
+    bevelSize: 0.015,
+    bevelThickness: 0.015,
+  });
+  geo.translate(0, 0, -0.02);
+  return geo;
+}
+
+/** Build a real sculpted curved Japanese Chef / Santoku knife blade! */
+function createChefBladeGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.06); // spine heel
+  shape.lineTo(1.08, -0.04); // flat spine
+  shape.quadraticCurveTo(1.36, -0.02, 1.48, 0.22); // graceful sheepsfoot/chef tip curving into +Z edge
+  shape.quadraticCurveTo(0.85, 0.44, 0.06, 0.38); // wide curved slicing belly facing +Z!
+  shape.lineTo(0, 0.18);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.04,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    bevelSize: 0.018,
+    bevelThickness: 0.018,
+  });
+  // Rotate so the flat of the blade lies near horizontal and the sharp belly slices straight into +Z!
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, 0.02, 0);
+  return geo;
+}
+
+/** Build an authentic folded 3D origami paper dart airplane! */
+function createOrigamiPlaneGeometry(): THREE.BufferGeometry {
+  const verts = new Float32Array([
+    // Left wing (nose, left tip, inner crease)
+    0, 0.06, 0.72,   -0.62, 0.14, -0.52,   -0.06, 0.06, -0.45,
+    // Right wing
+    0, 0.06, 0.72,    0.06, 0.06, -0.45,    0.62, 0.14, -0.52,
+    // Left keel fold
+    0, 0.06, 0.72,   -0.06, 0.06, -0.45,    0, -0.22, -0.48,
+    // Right keel fold
+    0, 0.06, 0.72,    0, -0.22, -0.48,      0.06, 0.06, -0.45,
+  ]);
+  const uvs = new Float32Array([
+    0.5, 1,  0, 0,  0.45, 0,
+    0.5, 1,  0.55, 0,  1, 0,
+    0.5, 1,  0.45, 0,  0.5, 0,
+    0.5, 1,  0.5, 0,  0.55, 0,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Center rider perched on a detailed geared bicycle turntable chassis. */
+export interface RiderRig {
+  root: THREE.Group;
+  wheelHub: THREE.Group;
+  crankSet: THREE.Group;
+  frontWheel: THREE.Group;
+  rearWheel: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  scarfA: THREE.Mesh;
+  scarfB: THREE.Mesh;
+  auraRing: THREE.Mesh;
+  body: THREE.Group;
+  stars: THREE.Group;
+  shockRing: THREE.Mesh;
+  faceSplatter: Record<Exclude<FaceSplatterKind, 'none'>, THREE.Group>;
+}
+
+export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig {
+  const root = new THREE.Group();
+
+  // Diegetic exertion glow ring around the geared base (shifts between cool blue / mint sweet-spot / blazing gold Fever!)
+  const auraRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.32, 1.72, 32),
+    new THREE.MeshBasicMaterial({
+      color: '#4de6ff',
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  auraRing.name = 'trail';
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = 0.04;
+  root.add(auraRing);
+
+  const wheelHub = new THREE.Group();
+  wheelHub.position.y = 0.34;
+
+  // Machined steel-and-gold bicycle gear ring driven 1:1 by the cranks!
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.28, 0.28, 28), mats.toon('#23293a'));
+  wheelHub.add(basePlate);
+  const innerDish = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.96, 0.3, 24), mats.toon('#353f59'));
+  wheelHub.add(innerDish);
+  const goldRim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.16, 0.13, 10, 32),
+    mats.toon('#ffd836', { emissive: '#ff9500', emissiveIntensity: 0.14 }),
+  );
+  goldRim.rotation.x = Math.PI / 2;
+  goldRim.position.y = 0.06;
+  wheelHub.add(goldRim);
+
+  const toothMat = mats.toon('#ff9f1c');
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI * 2) / 16;
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.18), toothMat);
+    tooth.position.set(Math.cos(a) * 1.3, 0.02, Math.sin(a) * 1.3);
+    tooth.rotation.y = -a;
+    wheelHub.add(tooth);
+  }
+  for (let i = 0; i < 6; i++) {
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 8), mats.toon('#dce7f5'));
+    spoke.rotation.z = Math.PI / 2;
+    spoke.rotation.y = (i * Math.PI) / 3;
+    spoke.position.y = 0.14;
+    wheelHub.add(spoke);
+  }
+  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.34, 16), mats.toon('#ff3b6b'));
+  hubCap.position.y = 0.08;
+  wheelHub.add(hubCap);
+  root.add(wheelHub);
+
+  // Stylized cartoon bicycle + Katamari hero cyclist!
+  const body = new THREE.Group();
+  body.position.y = 0.56;
+  root.add(body);
+
+  const frameMat = mats.toon('#ff3355');
+  const darkMat = mats.toon('#202636');
+  const chromeMat = mats.toon('#e8f2ff');
+
+  // Chunky cartoon front & rear bicycle wheels!
+  const makeBikeWheel = (zPos: number) => {
+    const wg = new THREE.Group();
+    wg.position.set(0, 0.24, zPos);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.075, 10, 18), darkMat);
+    tire.rotation.y = Math.PI / 2;
+    wg.add(tire);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 16), mats.toon('#ffd836'));
+    rim.rotation.y = Math.PI / 2;
+    wg.add(rim);
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.44, 6), chromeMat);
+      sp.rotation.x = (i * Math.PI) / 3;
+      wg.add(sp);
+    }
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), chromeMat);
+    axle.rotation.z = Math.PI / 2;
+    wg.add(axle);
+    body.add(wg);
+    return wg;
+  };
+  const frontWheel = makeBikeWheel(0.56);
+  const rearWheel = makeBikeWheel(-0.48);
+
+  // Chunky tubular diamond frame + fork + drop handlebars!
+  const seatTube = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.72, 8), frameMat);
+  seatTube.position.set(0, 0.4, -0.18);
+  seatTube.rotation.x = 0.2;
+  body.add(seatTube);
+  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.72, 8), frameMat);
+  downTube.position.set(0, 0.36, 0.18);
+  downTube.rotation.x = -0.78;
+  body.add(downTube);
+  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.62, 8), frameMat);
+  topTube.rotation.x = Math.PI / 2;
+  topTube.position.set(0, 0.64, 0.12);
+  body.add(topTube);
+  const headTube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.78, 8), frameMat);
+  headTube.position.set(0, 0.5, 0.45);
+  headTube.rotation.x = -0.22;
+  body.add(headTube);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.46), darkMat);
+  saddle.position.set(0, 0.78, -0.22);
+  body.add(saddle);
+
+  // Sport drop handlebars with neon grip tape!
+  const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.86, 8), chromeMat);
+  bars.rotation.z = Math.PI / 2;
+  bars.position.set(0, 0.88, 0.52);
+  body.add(bars);
+  for (const sx of [-0.4, 0.4]) {
+    const drop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.048, 8, 12, Math.PI), mats.toon('#00e5ff'));
+    drop.rotation.y = Math.PI / 2;
+    drop.position.set(sx, 0.78, 0.56);
+    body.add(drop);
+  }
+
+  // Spinning golden crankset!
+  const crankSet = new THREE.Group();
+  crankSet.position.set(0, 0.26, -0.02);
+  const chainring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), mats.toon('#ffd836'));
+  chainring.rotation.z = Math.PI / 2;
+  chainring.position.x = 0.14;
+  crankSet.add(chainring);
+  for (const sx of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.06), chromeMat);
+    arm.position.set(sx * 0.2, sx * 0.09, 0);
+    crankSet.add(arm);
+  }
+  body.add(crankSet);
+
+  // Hero cyclist torso with crisp racing bib stripe!
+  const jerseyMat = mats.toon(profileColor || '#2c82ff');
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.4, 8, 14), jerseyMat);
+  torso.position.set(0, 1.08, 0.02);
+  torso.rotation.x = 0.34;
+  body.add(torso);
+  const chestStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.16, 14), mats.toon('#ffffff'));
+  chestStripe.position.set(0, 1.1, 0.03);
+  chestStripe.rotation.x = 0.34;
+  body.add(chestStripe);
+
+  // 2-segment animated flapping hero scarf!
+  const scarfMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.15 });
+  const scarfA = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.56), scarfMat);
+  scarfA.position.set(0, 1.34, -0.34);
+  scarfA.rotation.x = -0.22;
+  body.add(scarfA);
+  const scarfB = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.52), mats.toon('#ff3b6b'));
+  scarfB.position.set(0, 1.38, -0.78);
+  scarfB.rotation.x = -0.1;
+  body.add(scarfB);
+
+  for (const sx of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.4, 6, 8), mats.toon('#ffcca8'));
+    arm.position.set(sx * 0.32, 1.02, 0.29);
+    arm.rotation.x = Math.PI * 0.36;
+    arm.rotation.z = sx * -0.14;
+    body.add(arm);
+    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), mats.toon('#ff3355'));
+    glove.position.set(sx * 0.38, 0.88, 0.52);
+    body.add(glove);
+  }
+
+  // Expressive head + sleek aero helmet + glowing cyan wrap-around racing shades!
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 12), mats.toon('#ffcca8'));
+  head.position.set(0, 1.62, 0.16);
+  body.add(head);
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.37, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    mats.toon('#ffffff'),
+  );
+  helmet.position.set(0, 1.65, 0.14);
+  helmet.scale.set(1, 0.96, 1.15);
+  body.add(helmet);
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.16, 0.24),
+    mats.toon('#141c30', { emissive: '#00e5ff', emissiveIntensity: 0.45 }),
+  );
+  visor.position.set(0, 1.64, 0.41);
+  body.add(visor);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.72), jerseyMat);
+  stripe.position.set(0, 1.86, 0.12);
+  body.add(stripe);
+
+  // Comedy 3D visor splatter clutter when under-paced on linear rides (paper, sawdust, cheese, water, kelp)!
+  const makeVisorGroup = (): THREE.Group => {
+    const g = new THREE.Group();
+    g.position.set(0, 1.64, 0.56);
+    g.visible = false;
+    body.add(g);
+    return g;
+  };
+  const splatPaper = makeVisorGroup();
+  const memoSheetMat = mats.toon('#ffffff', { tex: 'officeMemo', side: THREE.DoubleSide });
+  const slapSheet = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), memoSheetMat);
+  slapSheet.position.set(0.02, 0.02, 0.04);
+  slapSheet.rotation.z = -0.14;
+  slapSheet.rotation.x = -0.08;
+  splatPaper.add(slapSheet);
+  const browSheet = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.4), memoSheetMat);
+  browSheet.position.set(-0.18, 0.24, -0.16);
+  browSheet.rotation.set(-0.55, -0.35, 0.28);
+  splatPaper.add(browSheet);
+
+  const splatSawdust = makeVisorGroup();
+  const barkMat = mats.toon('#7a451c');
+  const dustMat = mats.toon('#f5cc7a');
+  for (const [x, y, z, s, isBark] of [
+    [-0.18, 0.05, 0.04, 1.0, true],
+    [0.16, -0.02, 0.05, 0.9, true],
+    [0.02, 0.16, -0.02, 1.15, false],
+    [-0.08, -0.08, 0.06, 0.85, false],
+    [0.24, 0.12, -0.06, 0.95, true],
+  ] as const) {
+    const chip = new THREE.Mesh(
+      isBark ? new THREE.BoxGeometry(0.22 * s, 0.12 * s, 0.06) : new THREE.DodecahedronGeometry(0.11 * s, 0),
+      isBark ? barkMat : dustMat,
+    );
+    chip.position.set(x, y, z);
+    chip.rotation.set(x * 3, y * 4, z * 5);
+    splatSawdust.add(chip);
+  }
+
+  const splatCheese = makeVisorGroup();
+  const cheddarMat = mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.18 });
+  const cheddarBlob = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), cheddarMat);
+  cheddarBlob.scale.set(1.35, 0.72, 0.35);
+  cheddarBlob.position.set(0.04, 0.02, 0.04);
+  splatCheese.add(cheddarBlob);
+  for (const [x, y, z, rz] of [
+    [-0.2, -0.1, 0.05, 0.3],
+    [0.18, -0.12, 0.05, -0.25],
+    [0.0, 0.18, -0.04, 0.15],
+  ] as const) {
+    const drip = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 6), cheddarMat);
+    drip.position.set(x, y, z);
+    drip.rotation.z = rz;
+    splatCheese.add(drip);
+  }
+
+  const splatWater = makeVisorGroup();
+  const dropMat = mats.toon('#66f0ff', { emissive: '#00d4ff', emissiveIntensity: 0.55, transparent: true, opacity: 0.88 });
+  for (const [x, y, z, r] of [
+    [-0.22, 0.08, 0.04, 0.12],
+    [0.18, 0.06, 0.05, 0.14],
+    [0.0, -0.06, 0.06, 0.13],
+    [-0.1, 0.18, -0.02, 0.1],
+    [0.24, -0.08, 0.02, 0.1],
+  ] as const) {
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), dropMat);
+    drop.scale.set(1.0, 1.35, 0.45);
+    drop.position.set(x, y, z);
+    splatWater.add(drop);
+  }
+
+  const splatKelp = makeVisorGroup();
+  const kelpMat = mats.toon('#2d8a4e');
+  const kelpHi = mats.toon('#46b566');
+  for (const [x, y, z, rz, len] of [
+    [-0.18, -0.06, 0.04, 0.18, 0.62],
+    [0.06, -0.02, 0.06, -0.14, 0.58],
+    [0.24, -0.08, 0.02, -0.26, 0.52],
+  ] as const) {
+    const strand = new THREE.Mesh(new THREE.BoxGeometry(0.14, len, 0.04), x > 0 ? kelpHi : kelpMat);
+    strand.position.set(x, y, z);
+    strand.rotation.z = rz;
+    splatKelp.add(strand);
+  }
+  const faceSplatter: RiderRig['faceSplatter'] = {
+    paper: splatPaper,
+    sawdust: splatSawdust,
+    cheese: splatCheese,
+    water: splatWater,
+    kelp: splatKelp,
+  };
+
+  // Articulated legs that pedal in a full 3D circle!
+  const makeLeg = (sx: number) => {
+    const g = new THREE.Group();
+    g.position.set(sx * 0.25, 0.66, -0.02);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.3, 6, 8), darkMat);
+    thigh.position.set(0, -0.15, 0.08);
+    g.add(thigh);
+    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.16, 8), mats.toon('#ffffff'));
+    sock.position.set(0, -0.28, 0.12);
+    g.add(sock);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.34), mats.toon('#ffd836'));
+    shoe.position.set(0, -0.38, 0.16);
+    g.add(shoe);
+    body.add(g);
+    return g;
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  const stars = new THREE.Group();
+  stars.position.set(0, 2.24, 0.14);
+  stars.visible = false;
+  for (let i = 0; i < 4; i++) {
+    const st = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.14, 0),
+      mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.6 }),
+    );
+    const a = (i * Math.PI) / 2;
+    st.position.set(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55);
+    stars.add(st);
+  }
+  body.add(stars);
+
+  const shockRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.0, 0.16, 8, 28),
+    mats.toon('#4de6ff', { emissive: '#00d4ff', emissiveIntensity: 0.9, transparent: true, opacity: 0.85 }),
+  );
+  shockRing.name = 'trail';
+  shockRing.rotation.x = Math.PI / 2;
+  shockRing.position.y = 0.55;
+  shockRing.visible = false;
+  root.add(shockRing);
+
+  enableShadows(root);
+  addToonOutlines(body, mats, 0.036);
+  addToonOutlines(wheelHub, mats, 0.032);
+  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, body, stars, shockRing, faceSplatter };
+}
+
+/**
+ * Build a high-craft sculpted weapon head mounted at (+reach, 0, 0).
+ * Striking face/edge always points into +Z!
+ */
+function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
+  const g = new THREE.Group();
+
+  switch (id) {
+    case 'fans': {
+      // REAL corrugated 14-pleat Chinese Folding Fan rotated ~90° into a natural air-scooping fanning sweep!
+      // The broad illustrated cherry-blossom & sun silk face pitches ~22° upward so it visibly fans enemies
+      // and showcases the painted pleats cleanly to the camera!
+      const fanGroup = new THREE.Group();
+      fanGroup.position.set(0.05, 0.1, 0);
+      fanGroup.rotation.order = 'YXZ';
+      fanGroup.rotation.x = Math.PI * 0.42; // ~76° from upright -> nearly horizontal fanning paddle!
+      fanGroup.rotation.z = -Math.PI * 0.5; // pivot clamped onto the bamboo arm (-X), fan blades opening outward (+X)!
+
+      const pleatedGeo = createPleatedFanGeometry(14, 0.36, 1.32, Math.PI * 0.8, 0.095);
+      const pleatedMesh = new THREE.Mesh(
+        pleatedGeo,
+        mats.toon('#ffffff', { tex: 'chineseFan', side: THREE.DoubleSide }),
+      );
+      fanGroup.add(pleatedMesh);
+
+      const bambooMat = mats.toon('#5e2d14');
+      const guardMat = mats.toon('#3d1a0a');
+      const span = Math.PI * 0.8;
+      for (let i = 0; i <= 14; i++) {
+        const a = -span / 2 + (i / 14) * span;
+        const isGuard = i === 0 || i === 14;
+        const rib = new THREE.Mesh(
+          new THREE.BoxGeometry(isGuard ? 0.08 : 0.03, isGuard ? 1.34 : 1.08, isGuard ? 0.08 : 0.03),
+          isGuard ? guardMat : bambooMat,
+        );
+        const rMid = isGuard ? 0.67 : 0.55;
+        rib.position.set(Math.sin(a) * rMid, Math.cos(a) * rMid, isGuard ? 0.02 : -0.05);
+        rib.rotation.z = -a;
+        fanGroup.add(rib);
+      }
+
+      const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), mats.toon('#ffd836'));
+      rivet.rotation.x = Math.PI / 2;
+      fanGroup.add(rivet);
+      const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.52, 8), mats.toon('#e62040'));
+      tassel.rotation.x = Math.PI;
+      tassel.position.set(0, -0.32, 0);
+      fanGroup.add(tassel);
+      g.add(fanGroup);
+      break;
+    }
+
+    case 'salmon': {
+      // REAL anatomical sculpted Frozen Salmon (beveled fish silhouette, forked tail, dorsal/pectoral/pelvic fins,
+      // salmon scale & pink-stripe CanvasTexture, icy frost crystal chunks, held by tail in a steel clamp!).
+      const fishGroup = new THREE.Group();
+      fishGroup.position.set(0.32, 0.12, 0);
+
+      // Steel tail clamp gripping the salmon's caudal wrist!
+      const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.26, 12), mats.toon('#343e52'));
+      clamp.rotation.z = Math.PI / 2;
+      clamp.position.set(-0.98, 0, 0);
+      fishGroup.add(clamp);
+
+      // Sculpted salmon body with real fish-skin CanvasTexture
+      const bodyGeo = createSalmonBodyGeometry();
+      const bodyMesh = new THREE.Mesh(bodyGeo, mats.toon('#ffffff', { tex: 'frozenSalmon' }));
+      fishGroup.add(bodyMesh);
+
+      // Forked crescent tail fin!
+      const finMat = mats.toon('#2d7fb8');
+      const tailFin = new THREE.Mesh(createForkedTailGeometry(), finMat);
+      tailFin.position.set(-0.94, 0, 0);
+      fishGroup.add(tailFin);
+
+      // Swept dorsal fin + adipose fin + ventral fin!
+      const dorsal = new THREE.Mesh(createFinGeometry(0.56, 0.36), finMat);
+      dorsal.position.set(-0.08, 0.44, 0);
+      fishGroup.add(dorsal);
+
+      const pelvic = new THREE.Mesh(createFinGeometry(0.38, 0.26), mats.toon('#9fd3eb'));
+      pelvic.rotation.x = Math.PI;
+      pelvic.position.set(-0.18, -0.36, 0);
+      fishGroup.add(pelvic);
+
+      // Paired pectoral side fins
+      for (const sz of [-1, 1]) {
+        const pec = new THREE.Mesh(createFinGeometry(0.42, 0.24), mats.toon('#7ec4e6'));
+        pec.position.set(0.36, -0.18, sz * 0.24);
+        pec.rotation.x = sz * 0.85;
+        pec.rotation.y = sz * -0.35;
+        fishGroup.add(pec);
+      }
+
+      // Expressive salmon eyes on BOTH faces (+Z and -Z) + curved dark gill line!
+      for (const sz of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mats.toon('#ffffff'));
+        eye.position.set(0.68, 0.14, sz * 0.2);
+        fishGroup.add(eye);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mats.toon('#11131c'));
+        pupil.position.set(0.71, 0.14, sz * 0.27);
+        fishGroup.add(pupil);
+        const gill = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 6, 12, Math.PI * 0.85), mats.toon('#1d4b6e'));
+        gill.position.set(0.5, -0.02, sz * 0.24);
+        gill.rotation.z = Math.PI * 0.6;
+        fishGroup.add(gill);
+      }
+
+      // Translucent faceted frost crystal chunks frozen on the salmon's back!
+      const iceMat = mats.toon('#d9f8ff', { emissive: '#6ee2ff', emissiveIntensity: 0.45, transparent: true, opacity: 0.84 });
+      for (const [ix, iy, iz, sc, rz] of [
+        [-0.35, 0.42, 0.1, 0.9, 0.28],
+        [0.26, 0.44, -0.08, 1.1, -0.22],
+        [0.02, 0.5, 0.12, 0.75, 0.1],
+      ] as const) {
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16 * sc, 0), iceMat);
+        crystal.scale.set(0.7, 1.8, 0.7);
+        crystal.position.set(ix, iy, iz);
+        crystal.rotation.z = rz;
+        fishGroup.add(crystal);
+      }
+      g.add(fishGroup);
+      break;
+    }
+
+    case 'knives': {
+      // Sculpted Japanese Santoku / Chef's Knife slicing curved-belly-first into +Z!
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.52, 6, 10), mats.toon('#3b2316'));
+      grip.rotation.z = Math.PI / 2;
+      grip.position.set(-0.36, 0.04, 0);
+      g.add(grip);
+      // 3 gleaming brass handle rivets
+      for (const rx of [-0.52, -0.36, -0.2]) {
+        const riv = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.23, 8), mats.toon('#ffd836'));
+        riv.position.set(rx, 0.04, 0);
+        g.add(riv);
+      }
+      const bolster = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.24), mats.toon('#cfdbe8'));
+      bolster.position.set(-0.04, 0.04, 0.02);
+      g.add(bolster);
+      // Beveled curved chef blade
+      const blade = new THREE.Mesh(
+        createChefBladeGeometry(),
+        mats.toon('#eef6ff', { emissive: '#8cc8ff', emissiveIntensity: 0.18 }),
+      );
+      blade.position.set(0.02, 0.02, 0);
+      g.add(blade);
+      break;
+    }
+
+    case 'tacks': {
+      // Smooth LatheGeometry ergonomic Giant Pushpin pointing razor-sharp chrome needle straight into +Z!
+      const pts = [
+        new THREE.Vector2(0.0, -0.64),
+        new THREE.Vector2(0.46, -0.64),
+        new THREE.Vector2(0.48, -0.46),
+        new THREE.Vector2(0.24, -0.32),
+        new THREE.Vector2(0.26, -0.08),
+        new THREE.Vector2(0.56, 0.0),
+        new THREE.Vector2(0.56, 0.1),
+        new THREE.Vector2(0.16, 0.12),
+      ];
+      const capGeo = new THREE.LatheGeometry(pts, 20);
+      capGeo.rotateX(Math.PI / 2);
+      const cap = new THREE.Mesh(capGeo, mats.toon('#ff245b', { emissive: '#ff0044', emissiveIntensity: 0.15 }));
+      g.add(cap);
+
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.055, 8, 22), mats.toon('#ffef3d'));
+      collar.position.z = 0.05;
+      g.add(collar);
+
+      // Gleaming tapered chrome needle lance aimed into +Z!
+      const needle = new THREE.Mesh(
+        new THREE.ConeGeometry(0.13, 1.22, 16),
+        mats.toon('#f0f7ff', { emissive: '#96d0ff', emissiveIntensity: 0.28 }),
+      );
+      needle.rotation.x = Math.PI / 2;
+      needle.position.z = 0.72;
+      g.add(needle);
+      break;
+    }
+
+    case 'gloves': {
+      // Sculpted ergonomic yellow dishwashing rubber glove with flared gauntlet cuff & slapping palm facing +Z!
+      const gloveMat = mats.toon('#ffe01b', { emissive: '#ff9d00', emissiveIntensity: 0.1 });
+      const cuffPts = [
+        new THREE.Vector2(0.44, -0.65),
+        new THREE.Vector2(0.36, -0.46),
+        new THREE.Vector2(0.32, -0.26),
+      ];
+      const cuffGeo = new THREE.LatheGeometry(cuffPts, 16);
+      cuffGeo.rotateZ(-Math.PI / 2);
+      const cuff = new THREE.Mesh(cuffGeo, mats.toon('#ff3b8d'));
+      cuff.position.y = 0.06;
+      g.add(cuff);
+
+      const roll = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.065, 8, 18), mats.toon('#ffffff'));
+      roll.rotation.y = Math.PI / 2;
+      roll.position.set(-0.65, 0.06, 0);
+      g.add(roll);
+
+      // Contoured upright vertical palm facing +Z!
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.74, 0.26), gloveMat);
+      palm.position.set(0.06, 0.14, 0.05);
+      g.add(palm);
+      // 4 sculpted articulated fingers
+      const fingerLens = [0.36, 0.48, 0.46, 0.34];
+      for (let i = 0; i < 4; i++) {
+        const fl = fingerLens[i]!;
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, fl, 6, 10), gloveMat);
+        finger.rotation.z = Math.PI / 2;
+        finger.position.set(0.44 + fl * 0.5, -0.15 + i * 0.195, 0.07);
+        g.add(finger);
+      }
+      // Sculpted upright thumb
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.34, 6, 10), gloveMat);
+      thumb.rotation.z = -0.36;
+      thumb.position.set(0.2, 0.66, 0.07);
+      g.add(thumb);
+      break;
+    }
+
+    case 'pans': {
+      // Smooth LatheGeometry deep-sided cast-iron frying skillet aimed squarely into +Z!
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.56, 6, 8), mats.toon('#232836'));
+      grip.rotation.z = Math.PI / 2;
+      grip.position.set(-0.54, 0.06, 0);
+      g.add(grip);
+
+      const panPts = [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(0.62, 0),
+        new THREE.Vector2(0.76, 0.26),
+        new THREE.Vector2(0.71, 0.28),
+        new THREE.Vector2(0.58, 0.06),
+        new THREE.Vector2(0, 0.06),
+      ];
+      const skillet = new THREE.Mesh(new THREE.LatheGeometry(panPts, 24), mats.toon('#282e3d'));
+      skillet.position.set(0.24, 0.12, -0.05);
+      skillet.rotation.x = Math.PI * 0.45;
+      g.add(skillet);
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.74, 0.045, 8, 24),
+        mats.toon('#ff9436', { emissive: '#ff5500', emissiveIntensity: 0.2 }),
+      );
+      rim.position.set(0.24, 0.16, 0.18);
+      rim.rotation.x = -0.16;
+      g.add(rim);
+      break;
+    }
+
+    case 'bowling': {
+      // Cosmic swirled marble bowling ball with recessed finger holes & heavy iron swivel shackle!
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.84, 22, 18),
+        mats.toon('#ffffff', { tex: 'bowlingBall' }),
+      );
+      g.add(ball);
+      for (const [hx, hy, hz] of [[0.18, 0.72, 0.18], [-0.18, 0.72, 0.18], [0, 0.77, -0.14]] as const) {
+        const hole = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), mats.toon('#120c1c'));
+        hole.position.set(hx, hy, hz);
+        g.add(hole);
+      }
+      const eyeBolt = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.06, 8, 14), mats.toon('#566178'));
+      eyeBolt.position.set(-0.84, 0, 0);
+      g.add(eyeBolt);
+      break;
+    }
+
+    case 'mallet': {
+      // Colossal 100-Ton crimson & gold barrel hammer with painted "100t" faces!
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 1.48, 20), mats.toon('#e82038'));
+      barrel.rotation.x = Math.PI / 2;
+      g.add(barrel);
+      const centerBand = new THREE.Mesh(new THREE.CylinderGeometry(0.67, 0.67, 0.24, 20), mats.toon('#ffd836'));
+      centerBand.rotation.x = Math.PI / 2;
+      g.add(centerBand);
+      const capMat = mats.toon('#ffffff', { tex: 'malletCap' });
+      for (const sz of [-0.75, 0.75]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.075, 8, 20), mats.toon('#ffd836'));
+        rim.position.z = sz;
+        g.add(rim);
+        const face = new THREE.Mesh(new THREE.CircleGeometry(0.64, 20), capMat);
+        face.position.z = sz + (sz > 0 ? 0.02 : -0.02);
+        if (sz < 0) face.rotation.y = Math.PI;
+        g.add(face);
+      }
+      break;
+    }
+
+    case 'noodles': {
+      const colors = ['#00e5ff', '#ff49d1', '#b4ff39', '#00e5ff'];
+      for (let i = 0; i < 4; i++) {
+        const seg = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.42, 6, 12), mats.toon(colors[i % colors.length]!));
+        seg.rotation.z = Math.PI / 2;
+        seg.rotation.y = -i * 0.22;
+        seg.position.set(-0.45 + i * 0.42, Math.sin(i * 1.1) * 0.12, -i * i * 0.08 + 0.18);
+        g.add(seg);
+      }
+      break;
+    }
+
+    case 'dusters': {
+      const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.36, 12), mats.toon('#ffd836'));
+      ferrule.rotation.z = Math.PI / 2;
+      ferrule.position.x = -0.32;
+      g.add(ferrule);
+      const puffColors = ['#ff7be5', '#fff066', '#69f0ff', '#ffffff', '#ff9ae8'];
+      for (let i = 0; i < 11; i++) {
+        const a = (i * Math.PI * 2) / 11;
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.28 + (i % 3) * 0.06, 10, 8), mats.toon(puffColors[i % puffColors.length]!));
+        puff.position.set(0.18 + (i % 2) * 0.18, Math.cos(a) * 0.34 + 0.08, Math.sin(a) * 0.34);
+        g.add(puff);
+      }
+      break;
+    }
+
+    case 'toothbrushes': {
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.24, 0.16), mats.toon('#4de6ff'));
+      handle.position.set(-0.08, 0.08, -0.05);
+      g.add(handle);
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.19), mats.toon('#ff5ea8'));
+      grip.position.set(-0.46, 0.08, -0.05);
+      g.add(grip);
+      for (let r = 0; r < 4; r++) {
+        const bristle = new THREE.Mesh(
+          new THREE.BoxGeometry(0.13, 0.34, 0.36),
+          mats.toon(r % 2 === 1 ? '#6effb8' : '#ffffff'),
+        );
+        bristle.position.set(0.18 + r * 0.15, 0.08, 0.16);
+        g.add(bristle);
+      }
+      break;
+    }
+
+    case 'pinata_bat': {
+      const colors = ['#ff3b6b', '#ffd836', '#2de2a6', '#4bc6ff', '#c75bff'];
+      for (let i = 0; i < 5; i++) {
+        const seg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22 + i * 0.06, 0.18 + i * 0.05, 0.34, 14),
+          mats.toon(colors[i]!, { emissive: '#ff6600', emissiveIntensity: 0.28 }),
+        );
+        seg.rotation.z = Math.PI / 2;
+        seg.position.x = -0.52 + i * 0.3;
+        g.add(seg);
+      }
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.52, 0.98, 10),
+        mats.toon('#ff9500', { emissive: '#ff4500', emissiveIntensity: 0.85 }),
+      );
+      flame.rotation.z = -Math.PI / 2;
+      flame.position.x = 1.05;
+      g.add(flame);
+      break;
+    }
+
+    case 'wrecking_ball': {
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.92, 20, 16),
+        mats.toon('#ffd000', { emissive: '#ff6600', emissiveIntensity: 0.32 }),
+      );
+      g.add(core);
+      const spikeMat = mats.toon('#ff1f5a', { emissive: '#ff0044', emissiveIntensity: 0.38 });
+      for (let i = 0; i < 8; i++) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.48, 8), spikeMat);
+        const a = (i * Math.PI) / 4;
+        sp.position.set(Math.cos(a) * 0.98, i % 2 === 0 ? 0.25 : -0.25, Math.sin(a) * 0.98);
+        sp.lookAt(Math.cos(a) * 2, 0, Math.sin(a) * 2);
+        sp.rotateX(Math.PI / 2);
+        g.add(sp);
+      }
+      break;
+    }
+  }
+
+  enableShadows(g);
+  addToonOutlines(g, mats, 0.04);
+  return g;
+}
+
+/** Build a smooth tapered 3D crescent swoosh ribbon behind the weapon head (+X -> trailing -Z arc)! */
+function createSwooshRibbonGeometry(): THREE.BufferGeometry {
+  const segs = 28;
+  const arcSpan = Math.PI * 0.62;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs; // 0 = leading edge at weapon head (+X), 1 = fine trailing point
+    const ang = -u * arcSpan; // trails behind +Z motion (since arm rotates around Y by -angle, +Z is forward!)
+    const taper = Math.pow(1 - u, 0.65);
+    const rOuter = 1.03;
+    const rInner = 1.03 - 0.34 * taper;
+    const yLift = 0.04 + Math.sin(u * Math.PI) * 0.06;
+
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    positions.push(ca * rInner, yLift, sa * rInner);
+    uvs.push(u, 0);
+    positions.push(ca * rOuter, yLift, sa * rOuter);
+    uvs.push(u, 1);
+
+    if (i < segs) {
+      const base = i * 2;
+      indices.push(base, base + 1, base + 2);
+      indices.push(base + 1, base + 3, base + 2);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Build a rich thematic attachment arm bolted cleanly onto the rider's geared hub rim! */
+function buildWeaponMount(id: WeaponId, mats: MatFactory): { mount: THREE.Group; links: THREE.Mesh[]; isChain: boolean } {
+  const mount = new THREE.Group();
+  const links: THREE.Mesh[] = [];
+  const isChain = id === 'bowling' || id === 'wrecking_ball';
+  const isFast = id === 'tacks' || id === 'knives';
+  const isBreezy = id === 'fans' || id === 'noodles' || id === 'dusters';
+
+  const bracket = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.34, 0.4),
+    mats.toon(isBreezy ? '#9e5c2c' : '#2a3145'),
+  );
+  bracket.position.set(1.08, 0, 0);
+  mount.add(bracket);
+  const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.4, 10), mats.toon('#ffd836'));
+  bolt.position.set(1.08, 0.02, 0);
+  mount.add(bolt);
+
+  if (isChain) {
+    const chainMat = mats.toon(id === 'wrecking_ball' ? '#ffd000' : '#4a546b');
+    for (let i = 0; i < 9; i++) {
+      const link = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.058, 8, 14), chainMat);
+      link.rotation.x = i % 2 === 0 ? Math.PI / 2 : 0;
+      mount.add(link);
+      links.push(link);
+    }
+  } else if (isFast) {
+    const forkMat = mats.toon('#e8f2ff');
+    for (const sz of [-0.12, 0.12]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1, 0.075, 0.065), forkMat);
+      strut.position.set(0, 0, sz);
+      mount.add(strut);
+      links.push(strut);
+    }
+  } else if (isBreezy) {
+    const bamboo = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 1, 10), mats.toon('#c4883f'));
+    bamboo.rotation.z = Math.PI / 2;
+    mount.add(bamboo);
+    links.push(bamboo);
+  } else {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 0.15, 0.15), mats.toon('#3d465e'));
+    mount.add(beam);
+    links.push(beam);
+    const springMat = mats.toon('#ffd836');
+    for (let i = 0; i < 4; i++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.048, 8, 14), springMat);
+      coil.rotation.y = Math.PI / 2;
+      mount.add(coil);
+      links.push(coil);
+    }
+  }
+
+  enableShadows(mount);
+  return { mount, links, isChain };
+}
+
+export interface WeaponRig {
+  root: THREE.Group;
+  arms: Array<{
+    arm: THREE.Group;
+    mount: THREE.Group;
+    links: THREE.Mesh[];
+    isChain: boolean;
+    head: THREE.Group;
+    trail: THREE.Mesh;
+  }>;
+  weaponId: WeaponId;
+}
+
+export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, mats: MatFactory): WeaponRig {
+  const root = new THREE.Group();
+  const arms: WeaponRig['arms'] = [];
+
+  for (let i = 0; i < headCount; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.y = -(i * Math.PI * 2) / headCount;
+
+    const { mount, links, isChain } = buildWeaponMount(id, mats);
+    arm.add(mount);
+
+    const head = buildWeaponHead(id, mats);
+    arm.add(head);
+
+    const trail = new THREE.Mesh(
+      createSwooshRibbonGeometry(),
+      new THREE.MeshBasicMaterial({
+        color: accent,
+        map: mats.swooshTex,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    trail.name = 'trail';
+    arm.add(trail);
+
+    root.add(arm);
+    arms.push({ arm, mount, links, isChain, head, trail });
+  }
+
+  return { root, arms, weaponId: id };
+}
+
+export function updateWeaponRig(
+  rig: WeaponRig,
+  reach: number,
+  spinRpm: number,
+  fever: boolean,
+  t: number,
+  accent: string,
+  recoil = 0,
+): void {
+  const startX = 1.15;
+  const span = Math.max(0.6, reach - startX - 0.2);
+  const dragLag = Math.min(0.45, (spinRpm / 110) * 0.25);
+  const rpmSmear = Math.max(0, Math.min(0.24, ((spinRpm - 55) / 70) * 0.18 + (fever ? 0.06 : 0)));
+  // Elastic impact squash & damped wobble when heavy weapons connect!
+  const hitWobble = recoil > 0.01 ? Math.sin(recoil * 28) * recoil * 0.55 - recoil * 0.45 : 0;
+
+  for (const a of rig.arms) {
+    a.head.position.set(reach, 0, a.isChain ? -dragLag : 0);
+    const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
+    // Cartoon volume-preserving smear along sweep tangent (+Z) + impact squish rebound!
+    const sz = Math.max(0.68, 1 + rpmSmear + hitWobble);
+    const inv = 1 / Math.sqrt(sz);
+    a.head.scale.set(feverScale * inv, feverScale * inv, feverScale * sz);
+
+    if (a.isChain) {
+      const n = a.links.length;
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n;
+        const link = a.links[i]!;
+        link.position.set(startX + span * u, Math.sin(u * Math.PI) * -0.14, -dragLag * u * u);
+      }
+    } else if (a.links.length === 1) {
+      const l = a.links[0]!;
+      l.scale.set(1, span, 1);
+      l.position.set(startX + span * 0.5, 0, 0);
+    } else if (a.links.length === 2) {
+      for (const l of a.links) {
+        l.scale.set(span, 1, 1);
+        l.position.x = startX + span * 0.5;
+      }
+    } else {
+      const beam = a.links[0]!;
+      beam.scale.set(span, 1, 1);
+      beam.position.set(startX + span * 0.5, 0, 0);
+      for (let i = 1; i < a.links.length; i++) {
+        const u = 0.25 + ((i - 1) / Math.max(1, a.links.length - 2)) * 0.5;
+        a.links[i]!.position.set(startX + span * u, 0, 0);
+      }
+    }
+
+    a.trail.scale.setScalar(reach);
+    const trailMat = a.trail.material as THREE.MeshBasicMaterial;
+    const speedGlow = Math.max(0, Math.min(1, (spinRpm - 32) / 70));
+    trailMat.opacity = speedGlow * (fever ? 0.78 : 0.52);
+    trailMat.color.set(fever ? '#ffe033' : accent);
+  }
+}
+
+/** Build a high-craft Katamari 3D enemy mesh (with optional Golden Surge Halo & cel outlines)! */
+export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory, isGolden = false): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  body.name = 'body';
+  g.add(body);
+
+  switch (kind) {
+    case 'airplanes': {
+      // Real folded 3D origami dart textured with lined school notebook paper!
+      const tints = ['#ffffff', '#e6f7ff', '#fff0f5', '#fffce0'];
+      const mesh = new THREE.Mesh(
+        createOrigamiPlaneGeometry(),
+        mats.toon(tints[variant % tints.length]!, { tex: 'notebookPaper', side: THREE.DoubleSide }),
+      );
+      body.add(mesh);
+      break;
+    }
+
+    case 'ducks': {
+      const bodyColors = ['#ffe02e', '#ff85d5', '#52e5ff'];
+      const duckMat = mats.toon(bodyColors[variant % bodyColors.length]!);
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), duckMat);
+      torso.scale.set(0.95, 0.84, 1.24);
+      torso.position.y = 0.44;
+      body.add(torso);
+      // Cute upturned duck tail + side wings!
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.38, 8), duckMat);
+      tail.rotation.x = -0.8;
+      tail.position.set(0, 0.62, -0.52);
+      body.add(tail);
+      for (const sx of [-0.42, 0.42]) {
+        const wing = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), duckMat);
+        wing.scale.set(0.45, 0.72, 1.35);
+        wing.position.set(sx, 0.48, -0.02);
+        body.add(wing);
+      }
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), duckMat);
+      head.position.set(0, 0.88, 0.22);
+      body.add(head);
+      const bill = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.18, 6, 8), mats.toon('#ff6b1a'));
+      bill.rotation.x = Math.PI / 2;
+      bill.scale.set(1.25, 1, 0.58);
+      bill.position.set(0, 0.82, 0.56);
+      body.add(bill);
+      addEyes(body, mats, 0.94, 0.47, 0.13, 0.065, false);
+      break;
+    }
+
+    case 'dust_bunnies': {
+      // Genuinely dusty, fluffy, cobwebby lint clouds: warm ash/taupe dustFuzz core + airy translucent outer lint puffs,
+      // delicate pale cobweb wisps, tiny trapped lint specks & floating mini dust-mote halo!
+      const coreTints = ['#b8b0a6', '#a8a29c', '#c2bab0'];
+      const wispTints = ['#dbd4ca', '#cfc9c0', '#e3ddd4'];
+      const coreMat = mats.toon(coreTints[variant % coreTints.length]!, { tex: 'dustFuzz' });
+      const wispMat = mats.toon(wispTints[variant % wispTints.length]!, {
+        tex: 'dustFuzz',
+        transparent: true,
+        opacity: 0.64,
+      });
+      const moteMat = mats.toon('#e6e0d6', { transparent: true, opacity: 0.52 });
+      const webMat = mats.toon('#d8d2c8', { transparent: true, opacity: 0.65 });
+
+      const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), coreMat);
+      core.scale.set(1.08, 0.86, 1.04);
+      core.position.y = 0.46;
+      body.add(core);
+
+      // Billowy translucent outer lint puffs enveloping the core (skipping hard cel outlines for a truly fuzzy, dusty silhouette!)
+      const lobes: Array<[number, number, number, number, boolean]> = [
+        [0.36, 0.44, 0.16, 0.28, true],
+        [-0.36, 0.46, 0.14, 0.29, true],
+        [0.2, 0.68, -0.22, 0.26, true],
+        [-0.22, 0.64, -0.22, 0.27, true],
+        [0.04, 0.36, -0.38, 0.27, true],
+        [0.32, 0.3, -0.22, 0.24, true],
+        [-0.32, 0.32, -0.2, 0.25, true],
+        [0.0, 0.78, 0.08, 0.26, true],
+        [0.24, 0.62, 0.26, 0.23, true],
+        [-0.24, 0.6, 0.26, 0.23, true],
+        [0.0, 0.3, 0.32, 0.22, true],
+      ];
+      for (const [lx, ly, lz, lr, isWisp] of lobes) {
+        const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(lr, 1), isWisp ? wispMat : coreMat);
+        tuft.position.set(lx, ly, lz);
+        tuft.rotation.set(lx * 4, ly * 3, lz * 5);
+        body.add(tuft);
+      }
+
+      // Soft, floppy fuzzy bunny ears made of stacked translucent dust puffs!
+      for (const sx of [-1, 1]) {
+        for (let seg = 0; seg < 3; seg++) {
+          const earPuff = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.16 - seg * 0.02, 1),
+            seg > 0 ? wispMat : coreMat,
+          );
+          earPuff.scale.set(0.95, 1.25, 0.85);
+          earPuff.position.set(sx * (0.2 + seg * 0.07), 0.86 + seg * 0.18, -0.05);
+          earPuff.rotation.z = sx * -0.32;
+          body.add(earPuff);
+        }
+      }
+
+      // Delicate pale cobweb curl wisps around the outer lint (soft & wispy, never spiky!)
+      for (let w = 0; w < 6; w++) {
+        const a = (w * Math.PI * 2) / 6 + variant * 0.4;
+        const curl = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.014, 5, 10, Math.PI * 1.1), webMat);
+        curl.position.set(Math.cos(a) * 0.56, 0.48 + (w % 3) * 0.14, Math.sin(a) * 0.56);
+        curl.rotation.set(w * 0.7, a, w * 0.5);
+        body.add(curl);
+      }
+
+      // Tiny trapped lint specks (stray pink thread curl + tan crumb!)
+      const thread = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 5, 10, Math.PI * 1.4), mats.toon('#e878a8'));
+      thread.position.set(-0.28, 0.72, 0.34);
+      thread.rotation.set(0.4, 0.6, 0.8);
+      body.add(thread);
+      const crumb = new THREE.Mesh(new THREE.TetrahedronGeometry(0.065, 0), mats.toon('#d9a86c'));
+      crumb.position.set(0.32, 0.38, 0.36);
+      body.add(crumb);
+
+      // Floating wispy halo of mini dust motes hovering around the dust bunny!
+      for (let m = 0; m < 6; m++) {
+        const a = (m * Math.PI * 2) / 6 + 0.3;
+        const mote = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11 + (m % 2) * 0.04, 1), moteMat);
+        mote.position.set(Math.cos(a) * 0.74, 0.34 + (m % 3) * 0.24, Math.sin(a) * 0.74);
+        body.add(mote);
+      }
+
+      addEyes(body, mats, 0.54, 0.47, 0.16, 0.09, true);
+      break;
+    }
+
+    case 'balloon_animals': {
+      // Glossy twisted-latex balloon dog with pinched knot joints & bright specular shine spots!
+      const party = ['#ff3b6b', '#00d9ff', '#b4ff39', '#ff9900', '#c75bff'];
+      const col = party[variant % party.length]!;
+      const mat = mats.toon(col, { emissive: col, emissiveIntensity: 0.08 });
+      const shineMat = mats.toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.4 });
+
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.48, 8, 12), mat);
+      torso.rotation.x = Math.PI / 2;
+      torso.position.set(0, 0.52, 0);
+      body.add(torso);
+      const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.2, 6, 10), mat);
+      neck.position.set(0, 0.72, 0.22);
+      body.add(neck);
+      const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.28, 8, 12), mat);
+      snout.rotation.x = Math.PI / 2;
+      snout.position.set(0, 0.92, 0.3);
+      body.add(snout);
+      // Balloon nose tip knot!
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.14, 8), mat);
+      nose.rotation.x = -Math.PI / 2;
+      nose.position.set(0, 0.92, 0.58);
+      body.add(nose);
+      // White glossy cartoon highlight on back & snout
+      const gloss = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.28, 4, 6), shineMat);
+      gloss.rotation.x = Math.PI / 2;
+      gloss.position.set(0.08, 0.69, 0);
+      body.add(gloss);
+
+      for (const sx of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.32, 6, 10), mat);
+        ear.position.set(sx * 0.16, 1.26, 0.18);
+        ear.rotation.z = sx * -0.18;
+        body.add(ear);
+      }
+      for (const sx of [-0.16, 0.16]) {
+        for (const sz of [-0.24, 0.24]) {
+          const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.24, 6, 10), mat);
+          leg.position.set(sx, 0.24, sz);
+          body.add(leg);
+        }
+      }
+      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.16, 6, 8), mat);
+      tail.rotation.x = -0.6;
+      tail.position.set(0, 0.68, -0.46);
+      body.add(tail);
+      addEyes(body, mats, 0.96, 0.48, 0.095, 0.05, false);
+      break;
+    }
+
+    case 'veggies': {
+      const v = variant % 4;
+      if (v === 0) {
+        // Sculpted LatheGeometry Carrot with horizontal root-ring texture & lush 5-frond top!
+        const pts = [
+          new THREE.Vector2(0.01, 0.0),
+          new THREE.Vector2(0.12, 0.25),
+          new THREE.Vector2(0.26, 0.65),
+          new THREE.Vector2(0.36, 0.96),
+          new THREE.Vector2(0.28, 1.1),
+          new THREE.Vector2(0.0, 1.12),
+        ];
+        const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), mats.toon('#ffffff', { tex: 'carrot' }));
+        body.add(b);
+        const green = mats.toon('#2ed958');
+        for (let f = 0; f < 5; f++) {
+          const a = (f * Math.PI * 2) / 5;
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.46, 6), green);
+          frond.position.set(Math.cos(a) * 0.12, 1.28, Math.sin(a) * 0.12);
+          frond.rotation.set(Math.sin(a) * 0.42, 0, -Math.cos(a) * 0.42);
+          body.add(frond);
+        }
+        addEyes(body, mats, 0.82, 0.34, 0.13, 0.065, true);
+      } else if (v === 1) {
+        // Pear-shaped LatheGeometry Eggplant with star calyx cap!
+        const pts = [
+          new THREE.Vector2(0.0, 0.04),
+          new THREE.Vector2(0.34, 0.14),
+          new THREE.Vector2(0.42, 0.44),
+          new THREE.Vector2(0.32, 0.82),
+          new THREE.Vector2(0.2, 1.06),
+          new THREE.Vector2(0.0, 1.1),
+        ];
+        const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), mats.toon('#6324c9'));
+        body.add(b);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.26, 6), mats.toon('#2ecc71'));
+        cap.position.y = 1.12;
+        body.add(cap);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.24, 6), mats.toon('#1f8f4c'));
+        stem.position.y = 1.28;
+        body.add(stem);
+        addEyes(body, mats, 0.62, 0.39, 0.14, 0.065, true);
+      } else if (v === 2) {
+        // Crisp red Radish with white root tip & leafy crown!
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 12), mats.toon('#ff265c'));
+        b.position.y = 0.54;
+        body.add(b);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.28, 10), mats.toon('#fff5f7'));
+        tip.rotation.x = Math.PI;
+        tip.position.y = 0.12;
+        body.add(tip);
+        for (let f = 0; f < 4; f++) {
+          const a = (f * Math.PI) / 2;
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mats.toon('#39e663'));
+          leaf.scale.set(0.7, 1.4, 0.4);
+          leaf.position.set(Math.cos(a) * 0.16, 1.06, Math.sin(a) * 0.16);
+          leaf.rotation.z = -Math.cos(a) * 0.35;
+          body.add(leaf);
+        }
+        addEyes(body, mats, 0.58, 0.42, 0.15, 0.065, true);
+      } else {
+        // Striped painted Watermelon!
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 14), mats.toon('#ffffff', { tex: 'watermelon' }));
+        b.scale.set(1.06, 0.94, 1.06);
+        b.position.y = 0.5;
+        body.add(b);
+        addEyes(body, mats, 0.58, 0.48, 0.17, 0.07, true);
+      }
+      break;
+    }
+
+    case 'butts': {
+      // Sculpted cheeky cartoon butts with polka-dot shorts & red-and-white canvas sneakers!
+      const tones = ['#ffb899', '#ffc7ad', '#f5a988'];
+      const cheekMat = mats.toon(tones[variant % tones.length]!);
+      const shoeCol = variant % 2 === 0 ? '#ff3b5c' : '#2b9eff';
+      for (const sx of [-0.26, 0.26]) {
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.41, 16, 14), cheekMat);
+        cheek.name = sx < 0 ? 'cheekL' : 'cheekR';
+        cheek.scale.set(0.96, 1.08, 0.98);
+        cheek.position.set(sx, 0.72, 0);
+        body.add(cheek);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.36, 10), cheekMat);
+        leg.position.set(sx, 0.24, 0);
+        body.add(leg);
+        // Canvas sneaker + white rubber toe cap!
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.28), mats.toon(shoeCol));
+        shoe.position.set(sx, 0.09, 0.04);
+        body.add(shoe);
+        const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mats.toon('#ffffff'));
+        toeCap.scale.set(1.0, 0.7, 1.0);
+        toeCap.position.set(sx, 0.08, 0.18);
+        body.add(toeCap);
+      }
+      const waist = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.55, 0.26, 16),
+        mats.toon('#ffffff', { tex: 'buttShorts' }),
+      );
+      waist.position.y = 1.08;
+      body.add(waist);
+      addEyes(body, mats, 0.78, 0.39, 0.23, 0.07, false);
+      break;
+    }
+
+    case 'clocks': {
+      // Vintage alarm clock with painted analog clock-face CanvasTexture + gleaming chrome bells & hammer bar!
+      const bodyColors = ['#ff2e44', '#ff9500', '#2b9eff'];
+      const mat = mats.toon(bodyColors[variant % bodyColors.length]!);
+      const caseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.36, 22), mat);
+      caseMesh.rotation.x = Math.PI / 2;
+      caseMesh.position.y = 0.62;
+      body.add(caseMesh);
+      const dial = new THREE.Mesh(new THREE.CircleGeometry(0.46, 22), mats.toon('#ffffff', { tex: 'clockFace' }));
+      dial.position.set(0, 0.62, 0.19);
+      body.add(dial);
+
+      const brass = mats.toon('#ffd836');
+      for (const sx of [-0.36, 0.36]) {
+        const bell = new THREE.Mesh(
+          new THREE.SphereGeometry(0.21, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
+          brass,
+        );
+        bell.position.set(sx, 1.12, 0);
+        bell.rotation.z = sx * -0.5;
+        body.add(bell);
+        const foot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), brass);
+        foot.position.set(sx * 0.85, 0.12, 0);
+        body.add(foot);
+      }
+      // Top hammer striker bar between bells
+      const striker = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.32, 8), mats.toon('#dfe8f5'));
+      striker.position.set(0, 1.24, 0);
+      body.add(striker);
+      const strikerHead = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), brass);
+      strikerHead.position.set(0, 1.4, 0);
+      body.add(strikerHead);
+      addEyes(body, mats, 0.72, 0.22, 0.16, 0.065, true);
+      break;
+    }
+
+    case 'boots': {
+      const bootMat = mats.toon('#6e472b');
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.82, 12), bootMat);
+      shaft.position.set(0, 0.58, -0.08);
+      shaft.name = 'bootBody';
+      body.add(shaft);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.06, 8, 14), mats.toon('#ffd836'));
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.set(0, 0.98, -0.08);
+      body.add(cuff);
+      const toe = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.34, 8, 12), bootMat);
+      toe.rotation.x = Math.PI / 2;
+      toe.position.set(0, 0.25, 0.16);
+      toe.name = 'bootToe';
+      body.add(toe);
+      const mud = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.11, 6, 12), mats.toon('#3d2514'));
+      mud.rotation.x = Math.PI / 2;
+      mud.position.set(0, 0.12, 0.08);
+      mud.name = 'mudRing';
+      body.add(mud);
+      addEyes(body, mats, 0.72, 0.27, 0.13, 0.065, true);
+      break;
+    }
+
+    case 'pins': {
+      // Smooth LatheGeometry authentic regulation bowling pin curve!
+      const pts = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.22, 0.0),
+        new THREE.Vector2(0.36, 0.36),
+        new THREE.Vector2(0.38, 0.56),
+        new THREE.Vector2(0.24, 0.82),
+        new THREE.Vector2(0.15, 1.0),
+        new THREE.Vector2(0.22, 1.18),
+        new THREE.Vector2(0.23, 1.3),
+        new THREE.Vector2(0.14, 1.44),
+        new THREE.Vector2(0.0, 1.48),
+      ];
+      const pinMesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 18), mats.toon('#f7f9ff'));
+      body.add(pinMesh);
+      const red = mats.toon('#ff2442');
+      for (const y of [0.93, 1.04]) {
+        const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.032, 8, 16), red);
+        stripe.rotation.x = Math.PI / 2;
+        stripe.position.y = y;
+        body.add(stripe);
+      }
+      addEyes(body, mats, 1.27, 0.22, 0.085, 0.048, true);
+      break;
+    }
+
+    case 'piggy_banks': {
+      // Porcelain pink piggy bank with pointed ears, twin-nostril snout, curly tail & riveted steel pot-helm!
+      const pink = mats.toon(variant % 2 === 0 ? '#ff82b8' : '#ffa2c9');
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.58, 16, 14), pink);
+      torso.scale.set(0.96, 0.88, 1.28);
+      torso.position.y = 0.58;
+      body.add(torso);
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.24, 14), mats.toon('#ff5999'));
+      snout.rotation.x = Math.PI / 2;
+      snout.position.set(0, 0.56, 0.76);
+      body.add(snout);
+      for (const sx of [-0.07, 0.07]) {
+        const nos = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), mats.toon('#6e193d'));
+        nos.position.set(sx, 0.57, 0.88);
+        body.add(nos);
+        // Pointed pig ears!
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.3, 4), pink);
+        ear.position.set(sx * 4.5, 0.98, 0.34);
+        ear.rotation.z = sx * -3.5;
+        body.add(ear);
+      }
+      // Curly tail!
+      const tail = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.038, 6, 12, Math.PI * 1.6), mats.toon('#ff5999'));
+      tail.position.set(0, 0.66, -0.76);
+      body.add(tail);
+      // Gleaming gold coin slot
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.34), mats.toon('#221826'));
+      slot.position.set(0, 1.1, -0.06);
+      body.add(slot);
+      // Riveted medieval steel pot-helm!
+      const helm = new THREE.Mesh(
+        new THREE.SphereGeometry(0.4, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        mats.toon('#b9c9de'),
+      );
+      helm.position.set(0, 0.88, 0.24);
+      body.add(helm);
+      const helmRim = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 8, 16), mats.toon('#ffd836'));
+      helmRim.rotation.x = Math.PI / 2;
+      helmRim.position.set(0, 0.88, 0.24);
+      body.add(helmRim);
+      for (const sx of [-0.27, 0.27]) {
+        for (const sz of [-0.28, 0.28]) {
+          const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.28, 10), pink);
+          foot.position.set(sx, 0.14, sz);
+          body.add(foot);
+        }
+      }
+      addEyes(body, mats, 0.74, 0.58, 0.19, 0.08, true);
+      break;
+    }
+
+    case 'vending': {
+      // Detailed retro soda vending machine with illustrated soda-can window CanvasTexture!
+      const bodyColors = ['#e8243c', '#2684ff', '#00b884'];
+      const sideMat = mats.toon(bodyColors[variant % bodyColors.length]!);
+      const frontMat = mats.toon('#ffffff', { tex: 'vendingFront' });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.5, 0.8), [
+        sideMat, sideMat, sideMat, sideMat, frontMat, sideMat,
+      ]);
+      box.position.y = 0.88;
+      body.add(box);
+      for (const sx of [-0.28, 0.28]) {
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.42), mats.toon('#232634'));
+        foot.position.set(sx, 0.1, 0.08);
+        body.add(foot);
+      }
+      addEyes(body, mats, 1.48, 0.42, 0.22, 0.085, true);
+      break;
+    }
+
+    case 'duckzilla': {
+      const duckMat = mats.toon('#ffe02e', { emissive: '#ffaa00', emissiveIntensity: 0.1 });
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(1.18, 18, 16), duckMat);
+      torso.scale.set(1.0, 0.88, 1.25);
+      torso.position.y = 1.08;
+      body.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.78, 18, 16), duckMat);
+      head.position.set(0, 2.2, 0.56);
+      body.add(head);
+      const bill = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.44, 8, 10), mats.toon('#ff5900'));
+      bill.rotation.x = Math.PI / 2;
+      bill.scale.set(1.25, 1, 0.56);
+      bill.position.set(0, 2.08, 1.42);
+      body.add(bill);
+      addEyes(body, mats, 2.3, 1.18, 0.32, 0.13, true);
+
+      const shades = new THREE.Group();
+      shades.name = 'armor3';
+      const lensMat = mats.toon('#11131c', { emissive: '#ff2bd6', emissiveIntensity: 0.28 });
+      for (const sx of [-0.34, 0.34]) {
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.28, 0.14), lensMat);
+        lens.position.set(sx, 2.3, 1.32);
+        shades.add(lens);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.12), lensMat);
+      bridge.position.set(0, 2.32, 1.32);
+      shades.add(bridge);
+      body.add(shades);
+
+      const floatie = new THREE.Mesh(
+        new THREE.TorusGeometry(1.28, 0.34, 12, 24),
+        mats.toon('#ff3b8d', { emissive: '#ff1a6b', emissiveIntensity: 0.18 }),
+      );
+      floatie.name = 'armor2';
+      floatie.rotation.x = Math.PI / 2;
+      floatie.position.y = 0.98;
+      body.add(floatie);
+
+      const crown = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.5, 0.38, 0.44, 7),
+        mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.4 }),
+      );
+      crown.position.set(0, 3.04, 0.52);
+      body.add(crown);
+      break;
+    }
+
+    case 'clutter_king': {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.55, 1.3), mats.toon('#ffffff', { tex: 'vendingFront' }));
+      base.position.y = 0.85;
+      body.add(base);
+      const mid = new THREE.Mesh(new THREE.SphereGeometry(0.98, 16, 14), mats.toon('#ff82b8'));
+      mid.name = 'armor2';
+      mid.position.y = 2.1;
+      body.add(mid);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.58, 18), mats.toon('#2684ff'));
+      top.rotation.x = Math.PI / 2;
+      top.position.y = 3.16;
+      body.add(top);
+      const coneCrown = new THREE.Mesh(
+        new THREE.ConeGeometry(0.58, 1.08, 12),
+        mats.toon('#ff7b1a', { emissive: '#ff5500', emissiveIntensity: 0.25 }),
+      );
+      coneCrown.name = 'armor3';
+      coneCrown.position.y = 4.12;
+      body.add(coneCrown);
+      addEyes(body, mats, 3.2, 0.36, 0.26, 0.14, true);
+      break;
+    }
+    case 'logs': {
+      // Chunky Katamari timber log with rough bark, wood-ring ends, and cute green pine branch tuft!
+      const barkMat = mats.toon('#ffffff', { tex: 'logBark' });
+      const ringMat = mats.toon('#ffffff', { tex: 'woodRing' });
+      const log = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.58, 0.62, 2.08, 16),
+        [barkMat, ringMat, ringMat],
+      );
+      log.rotation.x = Math.PI / 2; // length runs across the conveyor belt (along Z), ready to be sawed!
+      log.position.y = 0.58;
+      body.add(log);
+      // Natural stubby cut branch + lush sculpted 3-puff cartoon pine bough!
+      const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.52, 7), mats.toon('#6e3f1d'));
+      twig.position.set(0.08, 1.18, 0.34);
+      twig.rotation.z = -0.38;
+      twig.rotation.x = 0.22;
+      body.add(twig);
+      const knot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.24, 7), [barkMat, ringMat, barkMat]);
+      knot.position.set(-0.22, 0.96, -0.45);
+      knot.rotation.z = 0.72;
+      body.add(knot);
+      const boughMat = mats.toon('#28b84c');
+      const boughHi = mats.toon('#44d966');
+      for (const [bx, by, bz, br] of [[0.18, 1.48, 0.38, 0.32], [0.42, 1.42, 0.26, 0.24], [0.02, 1.56, 0.56, 0.23]] as const) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(br, 1), br > 0.25 ? boughMat : boughHi);
+        puff.scale.set(1.2, 0.85, 1.1);
+        puff.position.set(bx, by, bz);
+        body.add(puff);
+      }
+      break;
+    }
+
+    case 'paperwork': {
+      // Towering teetering stack of stamped corporate memos wrapped in red tape with colorful sticky-note tabs & binder clip!
+      const paperCols = ['#ffffff', '#fff9db', '#edf5ff'];
+      const memoMat = mats.toon('#ffffff', { tex: 'officeMemo' });
+      for (let i = 0; i < 4; i++) {
+        const sideMat = mats.toon(paperCols[(variant + i) % paperCols.length]!, { tex: 'notebookPaper' });
+        const ream = new THREE.Mesh(
+          new THREE.BoxGeometry(1.18, 0.32, 1.48),
+          i === 3 ? [sideMat, sideMat, memoMat, sideMat, sideMat, sideMat] : sideMat,
+        );
+        ream.position.set((i % 2 === 0 ? -0.04 : 0.04), 0.17 + i * 0.33, 0);
+        ream.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.11;
+        body.add(ream);
+      }
+      // Red tape ribbon + gleaming brass binder clip on top!
+      const tape = new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.38, 0.22), mats.toon('#ff2442'));
+      tape.position.set(0, 0.7, 0);
+      body.add(tape);
+      const clip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.42), mats.toon('#252d42'));
+      clip.position.set(0.45, 1.42, 0.35);
+      body.add(clip);
+      // Colorful neon sticky-note flags poking out the sides of the paperwork!
+      const tabCols = ['#ffef3d', '#ff4da6', '#38e8ff', '#7dff4d'];
+      for (let t = 0; t < 4; t++) {
+        const tab = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.28), mats.toon(tabCols[(variant + t) % 4]!));
+        tab.position.set(t % 2 === 0 ? -0.66 : 0.66, 0.34 + t * 0.3, -0.35 + t * 0.24);
+        body.add(tab);
+      }
+      // Loose top memo sheet lifting & fluttering off the stack as it rides the belt!
+      const topSheet = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, 1.36),
+        mats.toon('#ffffff', { tex: 'officeMemo', side: THREE.DoubleSide }),
+      );
+      topSheet.name = 'topSheet';
+      topSheet.rotation.x = -Math.PI / 2;
+      topSheet.position.set(0.06, 1.44, 0);
+      body.add(topSheet);
+      break;
+    }
+
+    case 'cheese': {
+      // Sculpted triangular cartoon Swiss Cheese wedge with recessed golden cheese holes!
+      const wedge = new THREE.Shape();
+      wedge.moveTo(-0.78, -0.72);
+      wedge.lineTo(0.88, 0);
+      wedge.lineTo(-0.78, 0.72);
+      wedge.closePath();
+      const geo = new THREE.ExtrudeGeometry(wedge, {
+        depth: 0.96,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.06,
+        bevelThickness: 0.06,
+      });
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(0, 0.06, 0);
+      const cheeseMesh = new THREE.Mesh(geo, mats.toon('#ffd836'));
+      body.add(cheeseMesh);
+      const holeMat = mats.toon('#cc8b00');
+      for (const [hx, hy, hz, r] of [
+        [-0.3, 1.06, -0.2, 0.16],
+        [0.12, 1.06, 0.08, 0.13],
+        [-0.42, 0.56, 0.42, 0.15],
+        [-0.1, 0.44, -0.42, 0.14],
+      ] as const) {
+        const hole = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), holeMat);
+        hole.position.set(hx, hy, hz);
+        body.add(hole);
+      }
+      break;
+    }
+
+    case 'piranhas': {
+      // High-craft fierce tropical Cartoon Piranha swimming & leaping face-first into +Z (rotY=PI/2 -> +X)!
+      const bodyColors = ['#ff2e55', '#10c2b5', '#9c3dff'];
+      const finColors = ['#ff9e1b', '#ffef3d', '#ff5cc8'];
+      const bellyColors = ['#ffe566', '#fff5b8', '#ffaad9'];
+      const pMat = mats.toon(bodyColors[variant % bodyColors.length]!);
+      const fMat = mats.toon(finColors[variant % finColors.length]!);
+      const bMat = mats.toon(bellyColors[variant % bellyColors.length]!);
+
+      // Sculpted sleek fish torso + golden belly keel
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.56, 16, 14), pMat);
+      torso.scale.set(0.62, 0.95, 1.32);
+      torso.position.y = 0.58;
+      body.add(torso);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 10), bMat);
+      belly.scale.set(0.58, 0.48, 1.12);
+      belly.position.set(0, 0.28, 0.12);
+      body.add(belly);
+
+      // 3-spike jagged mohawk dorsal fin!
+      for (let d = 0; d < 3; d++) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.14 - d * 0.02, 0.48 - d * 0.08, 5), fMat);
+        spike.position.set(0, 1.08 - d * 0.08, 0.12 - d * 0.26);
+        spike.rotation.x = -0.42 - d * 0.12;
+        body.add(spike);
+      }
+      // Sculpted forked V-tail fin (upper & lower lobes!)
+      for (const sy of [-1, 1]) {
+        const lobe = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.58, 5), fMat);
+        lobe.scale.set(0.28, 1, 1);
+        lobe.position.set(0, 0.58 + sy * 0.22, -0.92);
+        lobe.rotation.x = sy > 0 ? -Math.PI * 0.34 : -Math.PI * 0.66;
+        body.add(lobe);
+      }
+      // Flapping side pectoral fins!
+      for (const sx of [-1, 1]) {
+        const fin = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.42, 5), fMat);
+        fin.scale.set(0.35, 1, 0.85);
+        fin.position.set(sx * 0.38, 0.44, 0.04);
+        fin.rotation.z = sx * -0.95;
+        fin.rotation.x = -0.35;
+        body.add(fin);
+      }
+
+      // Sculpted curved chompy underbite jaw + dark mouth cavity + sharp staggered fangs!
+      const mouthGap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#470b1e'));
+      mouthGap.scale.set(0.9, 0.65, 0.85);
+      mouthGap.position.set(0, 0.48, 0.56);
+      body.add(mouthGap);
+      const jaw = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.28, 6, 10), bMat);
+      jaw.rotation.z = Math.PI / 2;
+      jaw.position.set(0, 0.34, 0.66);
+      body.add(jaw);
+      const toothMat = mats.toon('#ffffff');
+      for (const [tx, ty, tz] of [
+        [-0.2, 0.5, 0.72],
+        [-0.08, 0.52, 0.78],
+        [0.08, 0.52, 0.78],
+        [0.2, 0.5, 0.72],
+      ] as const) {
+        const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 5), toothMat);
+        tooth.position.set(tx, ty, tz);
+        body.add(tooth);
+      }
+
+      // Furious bulging cartoon eyes with glossy white specular catchlights & thick V-brows!
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mats.toon('#fff9d6'));
+        eye.position.set(sx * 0.25, 0.75, 0.36);
+        body.add(eye);
+        const pup = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), mats.toon('#12121b'));
+        pup.position.set(sx * 0.33, 0.75, 0.43);
+        body.add(pup);
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), mats.toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.7 }));
+        glint.position.set(sx * 0.37, 0.8, 0.48);
+        body.add(glint);
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.32), mats.toon('#12121b'));
+        brow.position.set(sx * 0.3, 0.91, 0.39);
+        brow.rotation.x = 0.42;
+        body.add(brow);
+      }
+      break;
+    }
+
+    case 'sea_catch': {
+      // 4 high-craft comical Harbor Winch Catches (Welly Boot + Starfish, Open Overflowing Chest, S-Curved Grand Piano, Toy Whale + Fountain)!
+      const v = variant % 4;
+      if (v === 0) {
+        // Colossal Sculpted Rubber Fishing Boot with lugged sole, yellow cuff, strap buckle & clinging orange starfish!
+        const bootMat = mats.toon('#258246');
+        const darkRubber = mats.toon('#1b2230');
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 1.5, 16), bootMat);
+        shaft.position.set(0, 0.96, -0.18);
+        body.add(shaft);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.13, 10, 18), mats.toon('#ffd836'));
+        cuff.rotation.x = Math.PI / 2;
+        cuff.position.set(0, 1.72, -0.18);
+        body.add(cuff);
+        const ankle = new THREE.Mesh(new THREE.SphereGeometry(0.52, 14, 12), bootMat);
+        ankle.position.set(0, 0.52, -0.12);
+        body.add(ankle);
+        const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 0.72, 8, 14), bootMat);
+        foot.rotation.x = Math.PI / 2;
+        foot.position.set(0, 0.44, 0.38);
+        body.add(foot);
+        const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), mats.toon('#ffd836'));
+        toeCap.scale.set(1.02, 0.72, 0.85);
+        toeCap.position.set(0, 0.38, 0.72);
+        body.add(toeCap);
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 1.76), darkRubber);
+        sole.position.set(0, 0.11, 0.22);
+        body.add(sole);
+        // Cute 5-point orange cartoon starfish clinging to the side of the boot!
+        const star = new THREE.Group();
+        star.position.set(0.52, 1.05, 0.08);
+        star.rotation.y = Math.PI / 2;
+        const starMat = mats.toon('#ff6b2b');
+        for (let arm = 0; arm < 5; arm++) {
+          const a = (arm * Math.PI * 2) / 5;
+          const leg = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 5), starMat);
+          leg.position.set(Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0);
+          leg.rotation.z = a - Math.PI / 2;
+          star.add(leg);
+        }
+        body.add(star);
+      } else if (v === 1) {
+        // Slatted Pirate Treasure Chest hinged PARTIALLY OPEN overflowing with gold coins & gleaming rubies/emeralds!
+        const woodMat = mats.toon('#8c4a20');
+        const darkWood = mats.toon('#633112');
+        const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.25 });
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.92, 1.9), woodMat);
+        chest.position.y = 0.48;
+        body.add(chest);
+        for (const sz of [-0.72, 0, 0.72]) {
+          const band = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.98, 0.18), goldMat);
+          band.position.set(0, 0.49, sz);
+          body.add(band);
+        }
+        // Brass keyhole lockplate on front
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.36), goldMat);
+        lock.position.set(0.78, 0.72, 0);
+        body.add(lock);
+        // Gleaming pile of coins + ruby & emerald jewels spilling out of the open chest!
+        const coinHeap = new THREE.Mesh(
+          new THREE.SphereGeometry(0.72, 12, 10),
+          mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
+        );
+        coinHeap.scale.set(0.95, 0.55, 1.15);
+        coinHeap.position.set(0.05, 0.98, 0);
+        body.add(coinHeap);
+        const gems: Array<[number, number, number, string]> = [
+          [0.35, 1.24, -0.35, '#ff1f4b'],
+          [0.25, 1.28, 0.32, '#29f07a'],
+          [-0.15, 1.26, 0.05, '#38e8ff'],
+          [0.45, 1.15, 0.02, '#ff1f4b'],
+        ];
+        for (const [gx, gy, gz, gc] of gems) {
+          const gem = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.18, 0),
+            mats.toon(gc, { emissive: gc, emissiveIntensity: 0.5 }),
+          );
+          gem.position.set(gx, gy, gz);
+          body.add(gem);
+        }
+        // Hinged barrel-vaulted lid tilted dramatically open!
+        const lidGroup = new THREE.Group();
+        lidGroup.position.set(-0.74, 0.95, 0);
+        lidGroup.rotation.z = 0.52;
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.9, 14, 1, false, 0, Math.PI), darkWood);
+        lid.rotation.x = Math.PI / 2;
+        lid.rotation.y = Math.PI / 2;
+        lid.position.set(0.74, 0, 0);
+        lidGroup.add(lid);
+        for (const sz of [-0.72, 0.72]) {
+          const lBand = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 6, 14, Math.PI), goldMat);
+          lBand.position.set(0.74, 0, sz);
+          lidGroup.add(lBand);
+        }
+        body.add(lidGroup);
+      } else if (v === 2) {
+        // REAL S-CURVED GLOSSY GRAND PIANO with golden harp, diagonal strings, brass prop rod, crimson felt, keyboard & turned legs!
+        const pianoMat = mats.toon('#1d2233');
+        const harpMat = mats.toon('#ffd026', { emissive: '#ff9900', emissiveIntensity: 0.25 });
+
+        // Curved grand-piano body silhouette extruded smoothly!
+        const pShape = new THREE.Shape();
+        pShape.moveTo(-0.85, -1.0);
+        pShape.lineTo(0.85, -1.0);
+        pShape.lineTo(0.85, 0.1);
+        pShape.bezierCurveTo(0.85, 0.65, 0.25, 0.55, 0.2, 1.0);
+        pShape.bezierCurveTo(0.15, 1.38, -0.85, 1.35, -0.85, 0.85);
+        pShape.closePath();
+
+        const bodyGeo = new THREE.ExtrudeGeometry(pShape, {
+          depth: 0.58,
+          bevelEnabled: true,
+          bevelSegments: 2,
+          bevelSize: 0.04,
+          bevelThickness: 0.04,
+        });
+        bodyGeo.rotateX(-Math.PI / 2);
+        const pianoCase = new THREE.Mesh(bodyGeo, pianoMat);
+        pianoCase.position.set(0, 0.62, 0);
+        body.add(pianoCase);
+
+        // Gleaming golden soundboard harp & diagonal strings visible inside the open case!
+        const harp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.45), harpMat);
+        harp.position.set(-0.08, 1.24, -0.05);
+        body.add(harp);
+
+        // Matching S-curved lid propped open on a brass stick!
+        const lidGeo = new THREE.ExtrudeGeometry(pShape, { depth: 0.09, bevelEnabled: false });
+        lidGeo.rotateX(-Math.PI / 2);
+        const lidPivot = new THREE.Group();
+        lidPivot.position.set(-0.82, 1.26, 0);
+        lidPivot.rotation.z = 0.54;
+        const lidMesh = new THREE.Mesh(lidGeo, pianoMat);
+        lidMesh.position.set(0.82, 0, 0);
+        lidPivot.add(lidMesh);
+        body.add(lidPivot);
+        const propStick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 6), harpMat);
+        propStick.position.set(0.42, 1.62, 0.15);
+        propStick.rotation.z = -0.18;
+        body.add(propStick);
+
+        // Crimson felt trim + crisp white & black keyboard facing forward (+Z)!
+        const felt = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.08, 0.12), mats.toon('#e6223d'));
+        felt.position.set(0, 0.98, 1.02);
+        body.add(felt);
+        const keys = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.18, 0.44), mats.toon('#ffffff'));
+        keys.position.set(0, 0.86, 1.18);
+        body.add(keys);
+        for (let k = -3; k <= 3; k++) {
+          if (k === 0) continue;
+          const bk = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.26), mats.toon('#12131c'));
+          bk.position.set(k * 0.2, 0.98, 1.12);
+          body.add(bk);
+        }
+
+        // 3 turned glossy piano legs with brass caster feet!
+        for (const [lx, lz] of [[-0.65, 0.82], [0.65, 0.82], [-0.45, -0.92]] as const) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.075, 0.65, 8), pianoMat);
+          leg.position.set(lx, 0.34, lz);
+          body.add(leg);
+          const caster = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), harpMat);
+          caster.position.set(lx, 0.06, lz);
+          body.add(caster);
+        }
+      } else {
+        // Giant Chubby Pink Toy Whale with sweeping tail flukes, flippers, ribbed cream belly, rosy cheeks & twin-arc water fountain!
+        const whaleMat = mats.toon('#ff5ea8');
+        const bellyMat = mats.toon('#ffe5f2');
+        const wBody = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 14), whaleMat);
+        wBody.scale.set(0.92, 0.86, 1.32);
+        wBody.position.y = 0.84;
+        body.add(wBody);
+        const wBelly = new THREE.Mesh(new THREE.SphereGeometry(0.84, 14, 12), bellyMat);
+        wBelly.scale.set(0.88, 0.5, 1.18);
+        wBelly.position.set(0, 0.44, 0.14);
+        body.add(wBelly);
+        // Sculpted sweeping tail stalk + twin curved tail flukes!
+        const stalk = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 10), whaleMat);
+        stalk.rotation.x = -Math.PI / 2 - 0.25;
+        stalk.position.set(0, 0.82, -1.18);
+        body.add(stalk);
+        for (const sx of [-1, 1]) {
+          const fluke = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), whaleMat);
+          fluke.scale.set(1.25, 0.24, 0.8);
+          fluke.position.set(sx * 0.44, 1.02, -1.58);
+          fluke.rotation.y = sx * -0.4;
+          body.add(fluke);
+          const flipper = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), whaleMat);
+          flipper.scale.set(1.2, 0.28, 0.65);
+          flipper.position.set(sx * 0.88, 0.56, 0.22);
+          flipper.rotation.z = sx * -0.35;
+          body.add(flipper);
+          // Cute rosy cartoon cheek!
+          const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), mats.toon('#ff94c8'));
+          cheek.position.set(sx * 0.54, 0.72, 0.92);
+          body.add(cheek);
+        }
+        // Sculpted 3D twin-arc sparkling water fountain shooting from blowhole!
+        const spoutMat = mats.toon('#66ecff', { emissive: '#00c8ff', emissiveIntensity: 0.4 });
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.08, 0.62, 8), spoutMat);
+        stem.position.set(0, 1.88, 0.22);
+        body.add(stem);
+        for (const sx of [-1, 1]) {
+          const arc = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.09, 6, 12, Math.PI), spoutMat);
+          arc.position.set(sx * 0.32, 2.12, 0.22);
+          body.add(arc);
+        }
+        addEyes(body, mats, 0.94, 1.06, 0.38, 0.14, false);
+      }
+      break;
+    }
+  }
+
+  enableShadows(body);
+  if (isGolden) {
+    // Gleaming solid-gold bonus makeover + spinning star halo so players instantly sprint to snag it!
+    const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
+    body.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
+        m.material = goldMat;
+      }
+    });
+    const halo = new THREE.Group();
+    halo.name = 'goldHalo';
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.085, 8, 22),
+      mats.toon('#fff580', { emissive: '#ffcc00', emissiveIntensity: 0.85 }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.55;
+    halo.add(ring);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        mats.toon('#ffffff', { emissive: '#ffe033', emissiveIntensity: 0.9 }),
+      );
+      star.position.set(Math.cos(a) * 0.95, 0.55, Math.sin(a) * 0.95);
+      halo.add(star);
+    }
+    g.add(halo);
+    addToonOutlines(body, mats, 0.05, '#8a4800');
+  } else {
+    addToonOutlines(body, mats, 0.036);
+  }
+  return g;
+}
+
+/** Build a real 24-tooth circular saw blade geometry! */
+function createBuzzsawGeometry(): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const teeth = 24;
+  const rInner = 1.42;
+  const rOuter = 1.82;
+  for (let i = 0; i < teeth; i++) {
+    const a0 = (i * Math.PI * 2) / teeth;
+    const aTip = a0 + (Math.PI * 2) / (teeth * 2.8);
+    const aNext = ((i + 1) * Math.PI * 2) / teeth;
+    const x0 = Math.cos(a0) * rInner;
+    const y0 = Math.sin(a0) * rInner;
+    if (i === 0) shape.moveTo(x0, y0);
+    else shape.lineTo(x0, y0);
+    shape.lineTo(Math.cos(aTip) * rOuter, Math.sin(aTip) * rOuter);
+    shape.lineTo(Math.cos(aNext) * rInner, Math.sin(aNext) * rInner);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.14,
+    bevelEnabled: true,
+    bevelSegments: 1,
+    bevelSize: 0.02,
+    bevelThickness: 0.02,
+  });
+  geo.translate(0, 0, -0.07);
+  return geo;
+}
+
+export interface ConveyorRig {
+  root: THREE.Group;
+  beltMat: THREE.MeshToonMaterial;
+  cutterHub: THREE.Group;
+  setWeapon(id: WeaponId, mode: WaveMode): void;
+  update(opts: {
+    active: boolean;
+    visible?: boolean;
+    mode: WaveMode;
+    beltOffset: number;
+    angle: number;
+    dropY: number;
+    landSquash?: number;
+    fever: boolean;
+    jamPct?: number;
+    jawOpen?: number;
+    winchTension?: number;
+    catchPos?: { x: number; y: number } | null;
+    t?: number;
+  }): void;
+  dispose(): void;
+}
+
+/**
+ * Build the Front-Wheel Battle-Bike Linear Contraption!
+ * The cyclist rides DIRECTLY ON THE CONVEYOR / DOCK PATH at local x = +2.65 facing LEFT (-X),
+ * and their bike's front fork extends directly into:
+ *  - conveyor: Giant Front-Wheel Circular Saw Blade / Office Shredder Drum / Cheese Grater Drum!
+ *  - chomp: Giant Articulated Animatronic Alligator Head snapping 1:1 with every pedal stroke over River Rapids!
+ *  - winch: Giant Brass Ship-Winch Drum & taut 3D braided rope hauling absurd catches out of the Harbor!
+ */
+export function buildConveyorRig(mats: MatFactory): ConveyorRig {
+  const root = new THREE.Group();
+  root.position.set(0, 0, 1.45);
+  root.visible = false;
+
+  const beltTex = mats.texBank.get('conveyorBelt');
+  const riverTex = mats.texBank.get('riverRapids');
+  const beltMat = new THREE.MeshToonMaterial({ color: '#ffffff', map: beltTex });
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.34, 2.85), beltMat);
+  belt.position.set(0, 0.34, 0);
+  belt.receiveShadow = true;
+  root.add(belt);
+
+  // Classic Conveyor Side Rails + Steel End Rollers + Left Striped Feed Chute + Right Catch Bin (shown in 'conveyor' mode)
+  const conveyorProps = new THREE.Group();
+  const hazardMat = mats.toon('#ffffff', { tex: 'hazardStripe' });
+  const steelMat = mats.toon('#333c52');
+  const chromeSteel = mats.toon('#d8e6f5');
+  for (const sz of [-1.54, 1.54]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.44, 0.28), hazardMat);
+    rail.position.set(0, 0.38, sz);
+    rail.castShadow = true;
+    rail.receiveShadow = true;
+    conveyorProps.add(rail);
+  }
+  for (let x = -9; x <= 9; x += 4.5) {
+    for (const sz of [-1.45, 1.45]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.34), steelMat);
+      leg.position.set(x, 0.16, sz);
+      conveyorProps.add(leg);
+    }
+    // Visible chrome belt rollers embedded along the side rails!
+    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.25, 10), chromeSteel);
+    roller.rotation.x = Math.PI / 2;
+    roller.position.set(x, 0.34, 0);
+    conveyorProps.add(roller);
+  }
+  const chute = new THREE.Group();
+  chute.position.set(-10.4, 0, 0);
+  const chuteBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 3.4), mats.toon('#d93848'));
+  chuteBody.position.set(0, 1.4, 0);
+  chute.add(chuteBody);
+  const chuteRoof = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.35, 3.7), hazardMat);
+  chuteRoof.position.set(0, 2.88, 0);
+  chute.add(chuteRoof);
+  const chuteMouth = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.1, 2.65), mats.toon('#161826'));
+  chuteMouth.position.set(1.24, 1.25, 0);
+  chute.add(chuteMouth);
+  const beaconMat = mats.toon('#ffaa00', { emissive: '#ff8800', emissiveIntensity: 0.7 });
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.45, 10), beaconMat);
+  beacon.position.set(0.4, 3.25, 0);
+  chute.add(beacon);
+  enableShadows(chute);
+  addToonOutlines(chute, mats, 0.045);
+  conveyorProps.add(chute);
+
+  const bin = new THREE.Group();
+  bin.position.set(10.6, 0, 0);
+  const binBack = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.7, 3.4), mats.toon('#3d4863'));
+  binBack.position.set(0, 0.85, 0);
+  bin.add(binBack);
+  const binRim = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.25, 3.65), mats.toon('#ffd836'));
+  binRim.position.set(0, 1.72, 0);
+  bin.add(binRim);
+  enableShadows(bin);
+  addToonOutlines(bin, mats, 0.045);
+  conveyorProps.add(bin);
+  root.add(conveyorProps);
+
+  // Weathered Nautical Pier Platform, Draping Braided Ropes, Brass Ship Bell & 3D Rolling Whitewater Foam!
+  const dockProps = new THREE.Group();
+  dockProps.visible = false;
+  const dockMat = mats.toon('#ffffff', { tex: 'pierWood' });
+  const darkWood = mats.toon('#5e3718');
+  const ropeTan = mats.toon('#e8c77b');
+  // Textured weathered wooden pier deck sitting under the cyclist at x = +1.7..+10.5!
+  const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.44, 3.35), dockMat);
+  pierDeck.position.set(6.0, 0.42, 0);
+  dockProps.add(pierDeck);
+  const pierFrontBeam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 3.48), darkWood);
+  pierFrontBeam.position.set(1.66, 0.4, 0);
+  dockProps.add(pierFrontBeam);
+  for (let px = 2.0; px <= 9.5; px += 2.5) {
+    for (const sz of [-1.52, 1.52]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, 1.32, 10), darkWood);
+      post.position.set(px, 0.62, sz);
+      dockProps.add(post);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.12, 10), mats.toon('#ffd026'));
+      cap.position.set(px, 1.28, sz);
+      dockProps.add(cap);
+      // Draping braided dock rope linking adjacent pier pilings cleanly above the deck!
+      if (px < 9.5) {
+        const railRope = new THREE.Mesh(new THREE.TorusGeometry(1.28, 0.06, 6, 14, Math.PI * 0.45), ropeTan);
+        railRope.position.set(px + 1.25, 2.12, sz);
+        railRope.rotation.z = Math.PI * 1.275;
+        dockProps.add(railRope);
+      }
+    }
+  }
+  // Coiled nautical rope + shiny Brass Ship Bell mounted on the pier behind the cyclist!
+  for (let r = 0; r < 3; r++) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.38 - r * 0.06, 0.085, 6, 14), ropeTan);
+    coil.rotation.x = Math.PI / 2;
+    coil.position.set(5.2, 0.68 + r * 0.11, -0.78);
+    dockProps.add(coil);
+  }
+  const bellPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.55, 8), darkWood);
+  bellPost.position.set(6.4, 1.35, -1.15);
+  dockProps.add(bellPost);
+  const bellArm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.1, 0.1), darkWood);
+  bellArm.position.set(6.15, 2.05, -1.15);
+  dockProps.add(bellArm);
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 12), mats.toon('#ffd026'));
+  bell.position.set(5.95, 1.82, -1.15);
+  dockProps.add(bell);
+
+  // Sculpted 3D rolling whitewater foam waves right where the river rapids crash against the pier!
+  const foamGroup = new THREE.Group();
+  const foamMat = mats.toon('#f0fdff', { emissive: '#b8f6ff', emissiveIntensity: 0.25 });
+  for (let i = 0; i < 6; i++) {
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.24 + (i % 2) * 0.08, 8, 8), foamMat);
+    puff.scale.set(0.95, 0.55, 1.25);
+    puff.position.set(1.38 - (i % 2) * 0.14, 0.54, -1.15 + i * 0.46);
+    foamGroup.add(puff);
+  }
+  dockProps.add(foamGroup);
+
+  for (const sz of [-1.56, 1.56]) {
+    const bankRail = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.38, 0.28), darkWood);
+    bankRail.position.set(0, 0.44, sz);
+    dockProps.add(bankRail);
+  }
+  enableShadows(dockProps);
+  addToonOutlines(dockProps, mats, 0.036);
+  root.add(dockProps);
+
+  // Extended Twin Chrome Front Bike Fork + 3D Drive-Chain + Curved Red Fender Guard!
+  const frontFork = new THREE.Group();
+  const forkMat = mats.toon('#ff3355');
+  const chromeMat = mats.toon('#e8f2ff');
+  for (const sz of [-0.34, 0.34]) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, 0.12), forkMat);
+    blade.position.set(1.42, 1.5, sz);
+    blade.rotation.z = 0.12;
+    frontFork.add(blade);
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.1, 0.1), chromeMat);
+    strut.position.set(1.42, 1.12, sz);
+    strut.rotation.z = -0.18;
+    frontFork.add(strut);
+  }
+  // Sculpted 3D drive-chain connecting the cyclist's crankset straight forward to the front-wheel sprocket!
+  const driveChain = new THREE.Group();
+  const chainMat = mats.toon('#252d42');
+  const chainTop = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.075), chainMat);
+  chainTop.position.set(1.62, 1.24, 0.32);
+  chainTop.rotation.z = -0.18;
+  driveChain.add(chainTop);
+  const chainBot = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.075), chainMat);
+  chainBot.position.set(1.62, 1.0, 0.32);
+  chainBot.rotation.z = -0.18;
+  driveChain.add(chainBot);
+  const frontSprocket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 12), mats.toon('#ffd836'));
+  frontSprocket.rotation.x = Math.PI / 2;
+  frontSprocket.position.set(0.55, 1.38, 0.38);
+  driveChain.add(frontSprocket);
+  frontFork.add(driveChain);
+
+  const forkAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.08, 10), mats.toon('#ffd836'));
+  forkAxle.rotation.x = Math.PI / 2;
+  forkAxle.position.set(0.55, 1.38, 0);
+  frontFork.add(forkAxle);
+
+  // Sleek curved red safety fender / spark-shield arcing behind the buzzsaw & shredder (hidden on gator/winch)!
+  const sparkFender = new THREE.Mesh(
+    new THREE.TorusGeometry(1.22, 0.14, 8, 16, Math.PI * 0.55),
+    mats.toon('#ff2442'),
+  );
+  sparkFender.position.set(0.55, 1.38, 0);
+  sparkFender.rotation.z = -Math.PI * 0.15;
+  frontFork.add(sparkFender);
+
+  enableShadows(frontFork);
+  addToonOutlines(frontFork, mats, 0.032);
+  root.add(frontFork);
+
+  // Front-Wheel Contraption Hub at x = +0.55 (replaces the bike's front wheel!)
+  const cutterHub = new THREE.Group();
+  cutterHub.position.set(0.55, 1.38, 0);
+  root.add(cutterHub);
+
+  // Taut 3D Braided Winch Rope + Steel Grappling Hook Ring (only visible in 'winch' mode!)
+  const ropeMat = mats.toon('#f0c869', { emissive: '#ffaa00', emissiveIntensity: 0 });
+  const winchRope = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 8), ropeMat);
+  winchRope.visible = false;
+  root.add(winchRope);
+  const winchHook = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 8, 12, Math.PI * 1.4), mats.toon('#ffd026'));
+  winchHook.visible = false;
+  root.add(winchHook);
+
+  let activeWeapon: WeaponId | null = null;
+  let activeMode: WaveMode = 'conveyor';
+  let cutterMesh: THREE.Group | null = null;
+  let gatorUpperJaw: THREE.Group | null = null;
+  let gatorLowerJaw: THREE.Group | null = null;
+  let gatorPistons: THREE.Mesh[] = [];
+
+  function setWeapon(id: WeaponId, mode: WaveMode): void {
+    if (id === activeWeapon && mode === activeMode) return;
+    activeWeapon = id;
+    activeMode = mode;
+    gatorUpperJaw = null;
+    gatorLowerJaw = null;
+    gatorPistons = [];
+
+    if (cutterMesh) {
+      cutterHub.remove(cutterMesh);
+      disposeObject(cutterMesh, false);
+      cutterMesh = null;
+    }
+
+    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier!
+    const isWater = mode === 'chomp' || mode === 'winch';
+    beltMat.map = isWater ? riverTex : beltTex;
+    beltMat.needsUpdate = true;
+    conveyorProps.visible = mode === 'conveyor';
+    dockProps.visible = isWater;
+    sparkFender.visible = mode === 'conveyor';
+    driveChain.visible = mode !== 'chomp';
+    winchRope.visible = mode === 'winch';
+    winchHook.visible = mode === 'winch';
+    cutterHub.rotation.set(0, 0, 0);
+
+    const cg = new THREE.Group();
+    if (id === 'buzzsaw') {
+      // Giant 24-tooth Chrome Circular Saw Blade REPLACING the bike's front wheel!
+      const blade = new THREE.Mesh(
+        createBuzzsawGeometry(),
+        mats.toon('#eef6ff', { emissive: '#94cfff', emissiveIntensity: 0.2 }),
+      );
+      cg.add(blade);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.28, 18), mats.toon('#ff2442'));
+      hub.rotation.x = Math.PI / 2;
+      cg.add(hub);
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.36, 6), mats.toon('#ffd836'));
+      bolt.rotation.x = Math.PI / 2;
+      cg.add(bolt);
+    } else if (id === 'shredder') {
+      // Front-Wheel Industrial Office Shredder Drum with VISIBLE SERRATED TEETH so spinning pops!
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 2.35, 16), mats.toon('#2d364d'));
+      shaft.rotation.x = Math.PI / 2;
+      cg.add(shaft);
+      for (let i = -3; i <= 3; i++) {
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.02, 1.02, 0.14, 14),
+          mats.toon(i % 2 === 0 ? '#eef6ff' : '#3bd8f5'),
+        );
+        disc.rotation.x = Math.PI / 2;
+        disc.position.z = i * 0.3;
+        cg.add(disc);
+      }
+      // Chunky dark-steel & yellow shredder claw teeth around the drum so high-RPM rotation is unmistakable!
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI * 2) / 8;
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.18, 2.15),
+          mats.toon(k % 2 === 0 ? '#1f283b' : '#ffd836'),
+        );
+        bar.position.set(Math.cos(a) * 1.04, Math.sin(a) * 1.04, 0);
+        bar.rotation.z = a;
+        cg.add(bar);
+      }
+    } else if (id === 'grater') {
+      // Front-Wheel Rotary Stainless Cheese Grater Drum!
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 2.3, 20), mats.toon('#e2ecf7'));
+      drum.rotation.x = Math.PI / 2;
+      cg.add(drum);
+      const toothMat = mats.toon('#ffd836');
+      for (let r = 0; r < 10; r++) {
+        const a = (r * Math.PI * 2) / 10;
+        for (const sz of [-0.72, 0, 0.72]) {
+          const t = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 4), toothMat);
+          t.position.set(Math.cos(a) * 1.08, Math.sin(a) * 1.08, sz);
+          t.rotation.z = a - Math.PI / 2;
+          cg.add(t);
+        }
+      }
+    } else if (id === 'gator_jaw') {
+      // HIGH-CRAFT SCULPTED ANIMATRONIC ALLIGATOR HEAD with tapered beveled snout, gatorScales, nostrils, scale ridge,
+      // glossy catchlight eyes, riveted brass jaw hinges, red throat + dangling uvula, & animated steel hydraulic pistons!
+      const scaleMat = mats.toon('#ffffff', { tex: 'gatorScales' });
+      const gatorDark = mats.toon('#188a36');
+      const bellyYellow = mats.toon('#edf582');
+      const brassMat = mats.toon('#ffd026');
+      const toothMat = mats.toon('#fffef5');
+
+      // Sculpted scaly neck collar + riveted brass mechanical hinge discs!
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.74, 0.85, 14), scaleMat);
+      neck.rotation.z = Math.PI / 2;
+      neck.position.set(0.66, 0, 0);
+      cg.add(neck);
+      for (const sz of [-0.66, 0.66]) {
+        const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12), brassMat);
+        hinge.rotation.x = Math.PI / 2;
+        hinge.position.set(0.55, 0, sz);
+        cg.add(hinge);
+        const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.18, 6), mats.toon('#2d364d'));
+        rivet.rotation.x = Math.PI / 2;
+        rivet.position.set(0.55, 0, sz);
+        cg.add(rivet);
+      }
+
+      // Bright red cartoon throat + comical dangling pink uvula inside the maw!
+      const throat = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), mats.toon('#b81840'));
+      throat.position.set(0.28, -0.02, 0);
+      cg.add(throat);
+      const uvula = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), mats.toon('#ff6699'));
+      uvula.scale.set(0.85, 1.35, 0.85);
+      uvula.position.set(-0.08, 0.12, 0);
+      cg.add(uvula);
+
+      // Twin animated steel hydraulic pistons connecting the jaws on both sides!
+      for (const sz of [-0.64, 0.64]) {
+        const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.82, 8), chromeMat);
+        piston.position.set(0.12, 0.04, sz);
+        cg.add(piston);
+        gatorPistons.push(piston);
+      }
+
+      // Sculpted Tapered Crocodilian Snout Shape (wide cheeks -> tapered bridge -> flared bulbous nose!)
+      const snoutShape = new THREE.Shape();
+      snoutShape.moveTo(0.12, -0.68);
+      snoutShape.lineTo(0.12, 0.68);
+      snoutShape.bezierCurveTo(-0.45, 0.72, -1.15, 0.56, -1.62, 0.58);
+      snoutShape.bezierCurveTo(-2.02, 0.56, -2.06, 0.18, -2.06, 0);
+      snoutShape.bezierCurveTo(-2.06, -0.18, -2.02, -0.56, -1.62, -0.58);
+      snoutShape.bezierCurveTo(-1.15, -0.56, -0.45, -0.72, 0.12, -0.68);
+      snoutShape.closePath();
+
+      // Articulated UPPER JAW (pivots at x = +0.55, extends forward to x = -1.51!)
+      const upper = new THREE.Group();
+      upper.position.set(0.55, 0.12, 0);
+      const upperGeo = new THREE.ExtrudeGeometry(snoutShape, {
+        depth: 0.34,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.07,
+        bevelThickness: 0.07,
+      });
+      upperGeo.rotateX(Math.PI / 2);
+      const snoutMesh = new THREE.Mesh(upperGeo, scaleMat);
+      snoutMesh.position.set(0, 0.36, 0);
+      upper.add(snoutMesh);
+
+      // Flared sculpted nostril bosses with dark recessed nostrils + bumpy dorsal osteoderm scale ridge!
+      for (const sz of [-0.26, 0.26]) {
+        const boss = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), scaleMat);
+        boss.scale.set(1.1, 0.85, 0.95);
+        boss.position.set(-1.78, 0.44, sz);
+        upper.add(boss);
+        const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), mats.toon('#142419'));
+        nostril.position.set(-1.92, 0.48, sz * 1.08);
+        upper.add(nostril);
+      }
+      for (let r = 0; r < 3; r++) {
+        const scute = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 5), gatorDark);
+        scute.position.set(-0.78 - r * 0.34, 0.46, 0);
+        upper.add(scute);
+      }
+
+      // Expressive hooded cartoon eyes with glossy white specular catchlights!
+      for (const sz of [-0.44, 0.44]) {
+        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), gatorDark);
+        hood.position.set(-0.26, 0.66, sz);
+        hood.rotation.z = 0.25;
+        upper.add(hood);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), mats.toon('#fffbe0'));
+        eye.position.set(-0.4, 0.66, sz * 1.04);
+        upper.add(eye);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), mats.toon('#12121b'));
+        pupil.position.set(-0.62, 0.68, sz * 1.12);
+        upper.add(pupil);
+        const glint = new THREE.Mesh(
+          new THREE.SphereGeometry(0.055, 6, 6),
+          mats.toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.85 }),
+        );
+        glint.position.set(-0.69, 0.76, sz * 1.16);
+        upper.add(glint);
+      }
+
+      // Slightly outward-splayed interlocking upper fangs!
+      for (let i = 0; i < 4; i++) {
+        const fx = -0.48 - i * 0.4;
+        const fz = 0.54 - (i === 1 ? 0.04 : i === 2 ? 0.05 : 0);
+        for (const sign of [-1, 1]) {
+          const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.115, i === 3 ? 0.38 : 0.32, 6), toothMat);
+          tooth.rotation.x = Math.PI + sign * 0.14;
+          tooth.position.set(fx, -0.1, sign * fz);
+          upper.add(tooth);
+        }
+      }
+      cg.add(upper);
+      gatorUpperJaw = upper;
+
+      // Articulated LOWER JAW (matching tapered beveled silhouette + ridged belly chin + sculpted pink tongue!)
+      const lower = new THREE.Group();
+      lower.position.set(0.55, -0.12, 0);
+      const lowerGeo = new THREE.ExtrudeGeometry(snoutShape, {
+        depth: 0.24,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.05,
+        bevelThickness: 0.05,
+      });
+      lowerGeo.rotateX(Math.PI / 2);
+      const chinMesh = new THREE.Mesh(lowerGeo, bellyYellow);
+      chinMesh.scale.set(0.95, 1, 0.92);
+      chinMesh.position.set(0, -0.02, 0);
+      lower.add(chinMesh);
+      const tongue = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.86, 8, 10), mats.toon('#ff4f8b'));
+      tongue.rotation.z = Math.PI / 2;
+      tongue.scale.set(1, 0.52, 1.15);
+      tongue.position.set(-0.88, 0.08, 0);
+      lower.add(tongue);
+      for (let i = 0; i < 4; i++) {
+        const fx = -0.34 - i * 0.4;
+        for (const sign of [-1, 1]) {
+          const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.3, 6), toothMat);
+          tooth.rotation.x = sign * -0.12;
+          tooth.position.set(fx, 0.12, sign * 0.46);
+          lower.add(tooth);
+        }
+      }
+      cg.add(lower);
+      gatorLowerJaw = lower;
+    } else {
+      // Compact Heavy-Torque Brass Ship-Winch Drum mounted directly on the bike's front fork!
+      const brass = mats.toon('#ffd026', { emissive: '#ff8800', emissiveIntensity: 0.18 });
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 1.25, 16), mats.toon('#e6c47a'));
+      drum.rotation.x = Math.PI / 2;
+      cg.add(drum);
+      for (const sz of [-0.62, 0.62]) {
+        const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.14, 18), brass);
+        flange.rotation.x = Math.PI / 2;
+        flange.position.z = sz;
+        cg.add(flange);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.62, 0.13), mats.toon('#2d364d'));
+        handle.rotation.z = a;
+        handle.position.z = 0.72;
+        cg.add(handle);
+      }
+    }
+
+    enableShadows(cg);
+    addToonOutlines(cg, mats, 0.04);
+    cutterMesh = cg;
+    cutterHub.add(cg);
+  }
+
+  let prevJawOpen = 0.25;
+  let gatorSnapSquash = 0;
+
+  return {
+    root,
+    beltMat,
+    cutterHub,
+    setWeapon,
+    update({
+      active,
+      visible = true,
+      mode,
+      beltOffset,
+      angle,
+      dropY,
+      landSquash = 1,
+      jamPct = 0,
+      jawOpen = 0,
+      winchTension = 0,
+      catchPos = null,
+      t = 0,
+    }) {
+      root.visible = active;
+      if (!active) return;
+      if (beltMat.map) {
+        beltMat.map.offset.x = -beltOffset * 2;
+      }
+
+      // Gently animate whitewater foam puffs bobbing at the dock bow!
+      if (dockProps.visible) {
+        foamGroup.position.y = Math.sin(t * 9) * 0.06;
+      }
+      // Spin the bike's front drive sprocket 1:1 with the pedals!
+      frontSprocket.rotation.y = angle;
+
+      // Hide & drop front-wheel bike contraption together with the rider as curtains open — zero floating tools!
+      const showTool = visible && dropY < 12.5;
+      frontFork.visible = showTool;
+      cutterHub.visible = showTool;
+      frontFork.position.y = dropY;
+
+      // Volume-preserving elastic squash & stretch on drops, landings, & alligator bite snaps!
+      const syDrop = Math.max(0.55, Math.min(1.4, landSquash));
+      const xzDrop = 1 / Math.sqrt(syDrop);
+      frontFork.scale.set(xzDrop, syDrop, xzDrop);
+
+      // Shudder front wheel on paper jam OR heavy winch strain!
+      const jamJitter = jamPct > 0.15 ? Math.sin(t * 48) * jamPct * 0.12 : 0;
+      const winchJitter = mode === 'winch' && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
+      cutterHub.position.set(0.55 + jamJitter + winchJitter, 1.38 + dropY, 0);
+
+      if (mode === 'chomp') {
+        // Trigger juicy cartoon bite-snap squash right as the alligator jaws slam shut!
+        if (prevJawOpen > 0.22 && jawOpen <= 0.22) {
+          gatorSnapSquash = 1.0;
+        }
+        prevJawOpen = jawOpen;
+        gatorSnapSquash = Math.max(0, gatorSnapSquash - 0.09);
+        const snapWave = gatorSnapSquash > 0.01 ? -Math.sin(gatorSnapSquash * Math.PI * 1.6) * gatorSnapSquash * 0.22 : 0;
+        const gatorSy = Math.max(0.72, syDrop + snapWave);
+        const gatorXZ = 1 / Math.sqrt(gatorSy);
+        cutterHub.scale.set(gatorXZ, gatorSy, gatorXZ);
+
+        // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + extending hydraulic pistons!
+        cutterHub.rotation.z = 0;
+        if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.92;
+        if (gatorLowerJaw) gatorLowerJaw.rotation.z = jawOpen * 0.56;
+        for (const p of gatorPistons) {
+          p.scale.y = 0.58 + jawOpen * 0.95;
+          p.position.y = 0.04 + jawOpen * 0.08;
+        }
+      } else {
+        // Front-wheel Saw / Shredder / Grater / Brass Winch spins 1:1 with the pedals + elastic drop squash!
+        cutterHub.scale.set(xzDrop, syDrop, xzDrop);
+        cutterHub.rotation.z = angle;
+      }
+
+      if (mode === 'winch' && catchPos && showTool) {
+        winchRope.visible = true;
+        winchHook.visible = true;
+        const p0 = new THREE.Vector3(0.55, 1.65 + dropY, 0);
+        const p1 = new THREE.Vector3(catchPos.x + 0.65, catchPos.y + 0.75, 0);
+        const d = new THREE.Vector3().subVectors(p1, p0);
+        const len = Math.max(0.15, d.length());
+        winchRope.position.copy(p0).addScaledVector(d, 0.5);
+        winchRope.scale.set(1 + winchTension * 0.3, len, 1 + winchTension * 0.3);
+        winchRope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+        ropeMat.emissiveIntensity = winchTension * 0.85;
+        winchHook.position.copy(p1);
+        winchHook.rotation.z = Math.sin(t * 10) * 0.12;
+      } else {
+        winchRope.visible = false;
+        winchHook.visible = false;
+      }
+
+      beaconMat.emissiveIntensity = 0.35 + Math.max(0, Math.sin(t * 9)) * 0.75;
+    },
+    dispose() {
+      if (cutterMesh) {
+        cutterHub.remove(cutterMesh);
+        disposeObject(cutterMesh, false);
+        cutterMesh = null;
+      }
+      disposeObject(root, false);
+      beltMat.dispose();
+    },
+  };
+}
+
+/** Build temporary playful Katamari floor mess (sawdust piles, juice splats, confetti, shredded paper, grated cheese)! */
+export function buildMessMesh(kind: MessKind, color: string, r: number, mats: MatFactory): THREE.Mesh {
+  const mat = mats.toon(color, { transparent: kind === 'chalk' || kind === 'juice', opacity: kind === 'chalk' ? 0.48 : 0.85 });
+  let geo: THREE.BufferGeometry;
+  switch (kind) {
+    case 'sawdust':
+    case 'cheese':
+      geo = new THREE.ConeGeometry(r * 0.65, r * 0.28, 7);
+      break;
+    case 'paper':
+      geo = new THREE.BoxGeometry(r * 0.85, 0.03, r * 0.22);
+      break;
+    case 'confetti':
+      geo = new THREE.BoxGeometry(r * 0.42, 0.03, r * 0.42);
+      break;
+    default:
+      geo = new THREE.CircleGeometry(r * 0.62, 10);
+      geo.rotateX(-Math.PI / 2);
+      break;
+  }
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function buildDebrisMesh(kind: DebrisKind, color: string, mats: MatFactory): THREE.Mesh {
+  if (kind === 'paper_sheet') {
+    const sheetMat = mats.toon(color, { tex: 'officeMemo', side: THREE.DoubleSide });
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.18), sheetMat);
+  }
+  const mat = mats.toon(color, {
+    emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? color : undefined,
+    emissiveIntensity: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 0.35 : 0,
+    transparent: kind === 'bubble' || kind === 'water_drop' || kind === 'dust_puff',
+    opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : kind === 'dust_puff' ? 0.58 : 1,
+    tex: kind === 'dust_puff' ? 'dustFuzz' : undefined,
+  });
+
+  switch (kind) {
+    case 'coin':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.07, 12), mat);
+    case 'can':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.38, 8), mat);
+    case 'slice':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10, 1, false, 0, Math.PI), mat);
+    case 'log_half':
+      return new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.78, 12), mat);
+    case 'sawdust':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.16), mat);
+    case 'bark_chip':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.28), mat);
+    case 'paper_strip':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.12), mat);
+    case 'cheese_shred':
+      return new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 5, 8, Math.PI), mat);
+    case 'fish_bone':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.24), mat);
+    case 'water_drop':
+      return new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), mat);
+    case 'kelp':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.18), mat);
+    case 'dust_puff':
+      return new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 1), mat);
+    case 'rubber':
+      return new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 5, 10, Math.PI * 1.25), mat);
+    case 'bell':
+      return new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), mat);
+    case 'mud':
+      return new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), mat);
+    case 'shard':
+      return new THREE.Mesh(new THREE.TetrahedronGeometry(0.26, 0), mat);
+    case 'bubble':
+      return new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mat);
+    case 'star':
+      return new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mat);
+    case 'floatie':
+      return new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.2, 8, 16), mat);
+    case 'shades':
+      return new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.26, 0.16), mat);
+    default:
+      return new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), mat);
+  }
+}

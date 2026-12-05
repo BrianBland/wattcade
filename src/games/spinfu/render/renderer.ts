@@ -1,0 +1,752 @@
+// Spin-Fu Three.js + 2D Comic Overlay GameRenderer.
+// Uses 9 distinct Katamari diorama locales, cel-shaded grounded 3D models, expanding 3D impact
+// shock-rings, world-projected comic hit popups, HUD-safe insets, and complete GPU/audio disposal.
+import * as THREE from 'three';
+import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
+import type { SpinFuSnapshot, WeaponId } from '../sim/types';
+import { SpinFuAudio } from './audio';
+import { loadSpinFuFonts } from './fonts';
+import { computeLayout } from './layout';
+import { buildLocaleStage, type LocaleRig } from './locales';
+import {
+  buildConveyorRig,
+  buildDebrisMesh,
+  buildEnemyMesh,
+  buildMessMesh,
+  buildRiderRig,
+  buildWeaponRig,
+  createMatFactory,
+  disposeObject,
+  updateWeaponRig,
+  type ConveyorRig,
+  type MatFactory,
+  type RiderRig,
+  type WeaponRig,
+} from './models';
+import { drawOverlay, type ProjectedImpact } from './overlay';
+
+export class SpinFuRenderer implements GameRenderer {
+  private container: HTMLElement | null = null;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene: THREE.Scene | null = null;
+  private camera: THREE.PerspectiveCamera | null = null;
+  private overlayCanvas: HTMLCanvasElement | null = null;
+  private overlayCtx: CanvasRenderingContext2D | null = null;
+
+  private mats: MatFactory | null = null;
+  private localeStage: LocaleRig | null = null;
+  private riderRig: RiderRig | null = null;
+  private weaponRig: WeaponRig | null = null;
+  private conveyorRig: ConveyorRig | null = null;
+  private audio: SpinFuAudio | null = null;
+
+  private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string }>();
+  private debrisMeshes = new Map<number, THREE.Mesh>();
+  private messMeshes = new Map<number, THREE.Mesh>();
+  private impactRings = new Map<number, THREE.Mesh>();
+  private projVec = new THREE.Vector3();
+  private camY = 12.4;
+  private camZ = 15.0;
+
+  private insets: Insets = NO_INSETS;
+  private width = 800;
+  private height = 600;
+  private profileColor = '#ff4a7e';
+  private ro: ResizeObserver | null = null;
+
+  mount(
+    container: HTMLElement,
+    ctx: { profile: Readonly<Profile>; insets?: Insets },
+  ): void {
+    this.container = container;
+    this.insets = ctx.insets ?? NO_INSETS;
+    this.profileColor = ctx.profile.color || '#ff4a7e';
+    this.width = Math.max(1, container.clientWidth || window.innerWidth || 800);
+    this.height = Math.max(1, container.clientHeight || window.innerHeight || 600);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(this.width, this.height);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    container.appendChild(renderer.domElement);
+    this.renderer = renderer;
+
+    const hud = document.createElement('canvas');
+    hud.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
+    container.appendChild(hud);
+    this.overlayCanvas = hud;
+    this.overlayCtx = hud.getContext('2d');
+    this.resizeOverlay();
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#6ec6ff');
+    this.scene = scene;
+
+    // Lower, more heroic Katamari 3/4 perspective so characters & locale landmarks pop!
+    const camera = new THREE.PerspectiveCamera(42, this.width / this.height, 0.5, 140);
+    camera.position.set(0, 12.4, 15.0);
+    camera.lookAt(0, 0.65, 0.2);
+    this.camera = camera;
+
+    const hemi = new THREE.HemisphereLight(0xfffdf5, 0x5c428a, 1.15);
+    scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xfffaf0, 1.45);
+    key.position.set(9, 19, 11);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 2;
+    key.shadow.camera.far = 48;
+    key.shadow.camera.left = -18;
+    key.shadow.camera.right = 18;
+    key.shadow.camera.top = 18;
+    key.shadow.camera.bottom = -18;
+    key.shadow.bias = -0.0005;
+    scene.add(key);
+    const rimLight = new THREE.DirectionalLight(0xffb5e8, 0.45);
+    rimLight.position.set(-11, 9, -10);
+    scene.add(rimLight);
+
+    this.mats = createMatFactory();
+    this.localeStage = buildLocaleStage(this.mats);
+    scene.add(this.localeStage.root);
+
+    this.riderRig = buildRiderRig(this.profileColor, this.mats);
+    scene.add(this.riderRig.root);
+
+    this.conveyorRig = buildConveyorRig(this.mats);
+    scene.add(this.conveyorRig.root);
+
+    this.audio = new SpinFuAudio();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.ro = new ResizeObserver(() => {
+        if (!this.container) return;
+        this.resize(this.container.clientWidth, this.container.clientHeight);
+      });
+      this.ro.observe(container);
+    }
+  }
+
+  async ready(): Promise<void> {
+    await loadSpinFuFonts();
+  }
+
+  setInsets(insets: Insets): void {
+    this.insets = insets;
+  }
+
+  resize(w: number, h: number): void {
+    if (w <= 0 || h <= 0) return;
+    this.width = w;
+    this.height = h;
+    if (this.renderer && this.camera) {
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    }
+    this.resizeOverlay();
+  }
+
+  private resizeOverlay(): void {
+    if (!this.overlayCanvas || !this.overlayCtx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.overlayCanvas.width = Math.round(this.width * dpr);
+    this.overlayCanvas.height = Math.round(this.height * dpr);
+    this.overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  async prepare(snapshot: unknown): Promise<void> {
+    if (!this.renderer || !this.scene || !this.camera) return;
+    const snap = snapshot as SpinFuSnapshot | undefined;
+    if (snap?.weapon?.id) {
+      this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
+    }
+    if (typeof this.renderer.compileAsync === 'function') {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    }
+  }
+
+  private ensureWeapon(id: WeaponId, headCount: number, accent: string): void {
+    if (!this.scene || !this.mats) return;
+    if (this.weaponRig && this.weaponRig.weaponId === id) return;
+    if (this.weaponRig) {
+      this.scene.remove(this.weaponRig.root);
+      for (const a of this.weaponRig.arms) {
+        (a.trail.material as THREE.Material).dispose();
+      }
+      disposeObject(this.weaponRig.root, false);
+    }
+    this.weaponRig = buildWeaponRig(id, headCount, accent, this.mats);
+    this.scene.add(this.weaponRig.root);
+  }
+
+  render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>): void {
+    const snap = snapshot as SpinFuSnapshot;
+    if (!this.renderer || !this.scene || !this.camera || !this.mats || !this.localeStage || !this.riderRig) return;
+
+    this.audio?.process(snap.audioCues);
+    this.audio?.syncBgm(snap.weightClass, snap.phase, snap.weapon.fever, snap.weapon.spinRpm);
+    const lay = computeLayout(this.width, this.height, this.insets);
+    const inConveyor = snap.conveyor.active;
+
+    // 1. Dynamic Katamari Camera Choreography (tighter hero framing on Linear Battle-Bike modes + zoom-punch!)
+    const shake = snap.studio.cameraShake;
+    const punch = snap.studio.cameraZoomPunch;
+    const sx = shake > 0.01 ? Math.sin(snap.t * 63) * shake * 0.45 : 0;
+    const sy = shake > 0.01 ? Math.cos(snap.t * 79) * shake * 0.35 : 0;
+    const zShift = lay.cameraOffsetY * 7.5;
+    const targetCamY = (inConveyor ? 8.6 : 12.4) - punch * 1.25;
+    const targetCamZ = (inConveyor ? 13.4 : 15.0) + zShift - punch * 1.55;
+    this.camY += (targetCamY - this.camY) * 0.16;
+    this.camZ += (targetCamZ - this.camZ) * 0.16;
+    this.camera.position.set(sx, this.camY + sy, this.camZ);
+    this.camera.lookAt(inConveyor ? -0.35 : 0, inConveyor ? 1.15 : 0.65, inConveyor ? 1.15 + zShift * 0.3 : zShift * 0.45);
+    this.camera.updateMatrixWorld();
+
+    // 2. Unique Living Katamari Diorama Locale
+    this.localeStage.update({
+      locale: snap.locale,
+      turntableAngle: snap.studio.turntableAngle,
+      propPop: snap.studio.propPop,
+      t: snap.t,
+      fever: snap.weapon.fever,
+      lastSpurt: snap.studio.lastSpurt,
+      scene: this.scene,
+    });
+
+    // 3. Center Stylized Cartoon Cyclist & 1:1 Spinning Geared Bike Hub
+    // In linear battle-bike modes (conveyor/chomp/winch), the cyclist rides DIRECTLY ON THE CONVEYOR / PIER
+    // facing LEFT (-X) with the front-wheel saw/shredder/grater/alligator/winch replacing their front wheel!
+    // Right as curtains open, the cyclist + bike + weapon drop cleanly from above into center stage!
+    const isWaterDock = inConveyor && (snap.conveyor.mode === 'chomp' || snap.conveyor.mode === 'winch');
+    const riderDropY = snap.rider.dropY;
+    const riderVisible = snap.weapon.visible && riderDropY < 12.5;
+    this.riderRig.root.visible = riderVisible;
+    if (inConveyor) {
+      this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
+      this.riderRig.body.rotation.y = -Math.PI / 2;
+      this.riderRig.frontWheel.visible = false;
+      this.riderRig.wheelHub.visible = false;
+    } else {
+      this.riderRig.root.position.set(0, riderDropY, 0);
+      this.riderRig.body.rotation.y = 0;
+      this.riderRig.frontWheel.visible = true;
+      this.riderRig.wheelHub.visible = true;
+    }
+    const crankAngle = snap.rider.crankRevs * Math.PI * 2;
+    // Volume-preserving cartoon squash-and-stretch (sx * sy * sz ≈ 1):
+    // combines mid-air drop stretch, underdamped landing bounce, bonk accordion, rhythmic pedal pump, and happy-hop stretch!
+    const volXZ = (sy: number): number => 1 / Math.sqrt(Math.max(0.28, sy));
+    const grounded = riderDropY <= 0.1;
+    const pumpAmp = grounded ? (snap.weapon.fever ? 0.065 : Math.min(0.05, (snap.weapon.spinRpm / 110) * 0.048)) : 0;
+    const pedalPump = 1 + Math.sin(crankAngle * 2) * pumpAmp;
+    const happyPhase = snap.rider.happyS > 0 ? Math.abs(Math.sin(snap.t * 14)) : 0;
+    const happyStretch =
+      snap.rider.happyS > 0
+        ? happyPhase < 0.18
+          ? 0.86 + (happyPhase / 0.18) * 0.14
+          : 1 + Math.sin(Math.min(1, (happyPhase - 0.18) / 0.82) * Math.PI) * 0.18
+        : 1;
+    const riderSy = Math.max(0.46, Math.min(1.44, snap.rider.landSquash * pedalPump * happyStretch));
+    const riderXZ = volXZ(riderSy);
+    this.riderRig.body.scale.set(riderXZ, riderSy, riderXZ);
+
+    // Subtle rubbery wheel-hub squash on landing impact!
+    const hubSy = 1 + (snap.rider.landSquash - 1) * 0.42;
+    const hubXZ = volXZ(hubSy);
+    this.riderRig.wheelHub.scale.set(hubXZ, hubSy, hubXZ);
+
+    // Sync 3D comedy visor splatter clutter (paper, sawdust, cheese, water, kelp)!
+    const activeSplatter = snap.rider.faceSplatterS > 0 ? snap.rider.faceSplatterKind : 'none';
+    for (const [k, grp] of Object.entries(this.riderRig.faceSplatter)) {
+      grp.visible = k === activeSplatter;
+      if (grp.visible) {
+        grp.rotation.z = Math.sin(snap.t * 18) * 0.05;
+      }
+    }
+
+    this.riderRig.wheelHub.rotation.y = -snap.weapon.angle;
+    this.riderRig.crankSet.rotation.x = crankAngle;
+    this.riderRig.frontWheel.rotation.x = crankAngle * 2.2;
+    this.riderRig.rearWheel.rotation.x = crankAngle * 2.2;
+
+    // True circular 3D pedaling stroke!
+    this.riderRig.leftLeg.position.y = 0.64 + Math.sin(crankAngle) * 0.15;
+    this.riderRig.leftLeg.position.z = -0.02 + Math.cos(crankAngle) * 0.13;
+    this.riderRig.rightLeg.position.y = 0.64 - Math.sin(crankAngle) * 0.15;
+    this.riderRig.rightLeg.position.z = -0.02 - Math.cos(crankAngle) * 0.13;
+
+    // Animated hero scarf billows faster with RPM, and whips UPWARD in follow-through during mid-air curtain drops!
+    const scarfSpeed = 6 + Math.min(24, snap.weapon.spinRpm * 0.18);
+    if (riderDropY > 0.25) {
+      this.riderRig.scarfA.rotation.x = 0.78 + Math.sin(snap.t * 22) * 0.14;
+      this.riderRig.scarfB.rotation.x = 1.05 + Math.cos(snap.t * 22) * 0.18;
+      this.riderRig.scarfB.rotation.y = Math.sin(snap.t * 18) * 0.22;
+    } else {
+      this.riderRig.scarfA.rotation.x = -0.22 + Math.sin(snap.t * scarfSpeed) * 0.14;
+      this.riderRig.scarfB.rotation.x = -0.1 + Math.sin(snap.t * scarfSpeed - 0.9) * 0.24;
+      this.riderRig.scarfB.rotation.y = Math.cos(snap.t * scarfSpeed * 0.7) * 0.18;
+    }
+
+    // Diegetic exertion aura ring around the bike!
+    const auraMat = this.riderRig.auraRing.material as THREE.MeshBasicMaterial;
+    const ex = snap.rider.exertionState;
+    if (ex === 'fever') {
+      auraMat.color.set('#ffd836');
+      auraMat.opacity = 0.65 + Math.sin(snap.t * 14) * 0.2;
+      this.riderRig.auraRing.scale.setScalar(1.06 + Math.sin(snap.t * 14) * 0.08);
+    } else if (ex === 'sweet') {
+      auraMat.color.set('#2de2a6');
+      auraMat.opacity = 0.44 + Math.sin(snap.t * 6) * 0.08;
+      this.riderRig.auraRing.scale.setScalar(1.0);
+    } else {
+      auraMat.color.set('#5c7cff');
+      auraMat.opacity = 0.2;
+      this.riderRig.auraRing.scale.setScalar(0.94);
+    }
+
+    if (snap.rider.bonkedS > 0) {
+      this.riderRig.body.rotation.z = Math.sin(snap.t * 28) * 0.22;
+      this.riderRig.stars.visible = true;
+      this.riderRig.stars.rotation.y = snap.t * 6;
+    } else {
+      this.riderRig.body.rotation.z = Math.sin(crankAngle) * 0.07;
+      this.riderRig.stars.visible = false;
+    }
+    const bounce = happyPhase * 0.24;
+    this.riderRig.body.position.y = 0.56 + bounce;
+
+    if (snap.rider.shockwaveT > 0) {
+      const u = 1 - snap.rider.shockwaveT / 0.65;
+      this.riderRig.shockRing.visible = true;
+      const sc = 1 + u * 5.2;
+      this.riderRig.shockRing.scale.set(sc, sc, 1);
+      (this.riderRig.shockRing.material as THREE.MeshToonMaterial).opacity = Math.max(0, 1 - u);
+    } else {
+      this.riderRig.shockRing.visible = false;
+    }
+
+    // 4. Orbit Weapon Rig OR Front-Wheel Battle-Bike Contraption (Conveyor / Gator Chomp / Harbor Winch)!
+    if (inConveyor) {
+      if (this.weaponRig) this.weaponRig.root.visible = false;
+      if (this.conveyorRig) {
+        this.conveyorRig.setWeapon(snap.weapon.id, snap.conveyor.mode);
+        const catchItem =
+          snap.conveyor.mode === 'winch'
+            ? snap.enemies.find((e) => e.state === 'approach') ?? null
+            : null;
+        this.conveyorRig.update({
+          active: true,
+          visible: snap.weapon.visible,
+          mode: snap.conveyor.mode,
+          beltOffset: snap.conveyor.beltOffset,
+          angle: snap.weapon.angle,
+          dropY: riderDropY,
+          landSquash: snap.rider.landSquash,
+          fever: snap.weapon.fever,
+          jamPct: snap.conveyor.jamPct,
+          jawOpen: snap.conveyor.jawOpen,
+          winchTension: snap.conveyor.winchTension,
+          catchPos: catchItem ? { x: catchItem.x, y: catchItem.y } : null,
+          t: snap.t,
+        });
+      }
+    } else {
+      if (this.conveyorRig) {
+        this.conveyorRig.update({
+          active: false,
+          visible: false,
+          mode: 'conveyor',
+          beltOffset: 0,
+          angle: 0,
+          dropY: 0,
+          landSquash: 1,
+          fever: false,
+        });
+      }
+      this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
+      if (this.weaponRig) {
+        this.weaponRig.root.visible = riderVisible;
+        const w = snap.weapon;
+        this.weaponRig.root.rotation.y = -(w.angle - w.recoil);
+        // Weapon drops attached right to the bike hub (riderDropY) — never floats separately at the top of the screen!
+        this.weaponRig.root.position.y = 0.72 + riderDropY;
+        updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent, w.recoil);
+      }
+    }
+
+    // 5. Sync Enemies (with cel outlines, golden surge halos, move personalities, & Disney squash-stretch!)
+    const activeEnemyIds = new Set<number>();
+    for (const e of snap.enemies) {
+      activeEnemyIds.add(e.id);
+      let entry = this.enemyMeshes.get(e.id);
+      if (!entry) {
+        const mesh = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden);
+        this.scene.add(mesh);
+        entry = { mesh, kind: e.kind };
+        this.enemyMeshes.set(e.id, entry);
+      }
+      const m = entry.mesh;
+      const body = m.getObjectByName('body') ?? m;
+      const shadow = m.getObjectByName('shadow');
+      const halo = m.getObjectByName('goldHalo');
+
+      const hop =
+        inConveyor
+          ? (e.hitFlash > 0.1 ? Math.sin(e.wobble) * 0.08 : 0)
+          : e.moveStyle === 'hop' || e.moveStyle === 'swoop' || e.moveStyle === 'stomp' || e.isGolden
+            ? 0 // vertical motion already computed in sim!
+            : e.state === 'approach'
+              ? Math.abs(Math.sin(e.wobble)) * (e.isBoss ? 0.35 : 0.22)
+              : 0;
+      m.position.set(e.x, 0, e.z);
+      body.position.y = e.y + hop;
+      const rollZ =
+        !inConveyor && e.state === 'approach'
+          ? e.moveStyle === 'swoop'
+            ? Math.sin(e.wobble * 0.65) * 0.42
+            : e.moveStyle === 'waddle'
+              ? Math.sin(e.wobble) * 0.28
+              : Math.sin(e.wobble) * 0.14
+          : e.kind === 'paperwork' && e.state === 'approach'
+            ? Math.sin(snap.t * 7 + e.id) * 0.075
+            : 0;
+      const piranhaWag =
+        e.kind === 'piranhas' && e.state === 'approach' ? Math.sin(e.wobble * 1.4) * 0.2 : 0;
+      body.rotation.set(e.rotX, e.rotY + piranhaWag, rollZ);
+
+      if (halo) {
+        halo.position.y = e.y + hop;
+        halo.rotation.y = snap.t * 4.5;
+      }
+
+      // Authentic volume-preserving cartoon squash & stretch per movement style, jump/drop velocity, & cutter compression!
+      let animSx = 1;
+      let animSy = 1;
+      let animSz = 1;
+      if (e.state === 'knocked') {
+        // Flying through the air -> vertical velocity stretch; ground-bounce pancake comes from e.squash!
+        const airStretch = 1 + Math.min(0.32, Math.abs(e.vy) * 0.032);
+        animSy = airStretch;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else if (e.state === 'cling') {
+        // Squishy panicked wiggle while clinging to the bike!
+        animSy = 0.88 + Math.abs(Math.sin(e.wobble)) * 0.24;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else if (inConveyor) {
+        if (e.kind === 'piranhas') {
+          // Leaping piranhas stretch aerodynamically along their forward (+Z local) dive arc!
+          const leapAmt = Math.max(0, Math.min(1, (e.y - 0.65) / 1.1));
+          animSz = 1 + leapAmt * 0.3;
+          const inv = volXZ(animSz);
+          animSx = inv;
+          animSy = inv;
+        } else if (e.kind === 'sea_catch') {
+          // Giant harbor catches stretch elastically along the taut rope under winch tension!
+          const pull = 1 + snap.conveyor.winchTension * 0.18;
+          animSx = pull;
+          animSy = volXZ(pull);
+          animSz = animSy;
+        } else {
+          // Conveyor tunnel pop-in bounce + paperwork teeter + active cutter squish!
+          const entryPop = e.x < -9.2 ? 1 + Math.max(0, (-9.2 - e.x) * 0.12) : 1;
+          const chewSquish = e.hitFlash > 0.05 ? 1 + e.hitFlash * 0.24 : 1;
+          const teeter = e.kind === 'paperwork' ? 0.96 + Math.sin(snap.t * 9 + e.id) * 0.06 : 1;
+          animSy = entryPop * chewSquish * teeter;
+          animSz = e.hitFlash > 0.05 ? Math.max(0.76, 1 - e.hitFlash * 0.26) : volXZ(animSy);
+          animSx = volXZ(animSy);
+        }
+      } else if (e.isBoss) {
+        animSy = 1 + Math.sin(e.wobble * 0.9) * 0.08;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else {
+        switch (e.moveStyle) {
+          case 'hop': {
+            // Classic bouncing-ball anticipation: squash wide on contact, stretch tall on launch & dive!
+            const hp = Math.abs(Math.sin(e.wobble));
+            animSy =
+              hp < 0.2
+                ? 0.72 + (hp / 0.2) * 0.28
+                : hp < 0.82
+                  ? 1 + Math.sin(((hp - 0.2) / 0.62) * Math.PI) * 0.26
+                  : 1.03;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'stomp': {
+            // Heavyfoot lumbering stomp: wide squash on foot plant, tall heave on lift!
+            const st = Math.sin(e.wobble);
+            animSy = st <= -0.15 ? 0.8 : 1 + Math.max(0, st) * 0.15;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'waddle': {
+            animSy = 0.87 + Math.abs(Math.sin(e.wobble)) * 0.24;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'swoop': {
+            // Paper airplanes flex & elongate forward during fast swoop banks!
+            animSz = 1.05 + Math.abs(Math.cos(e.wobble * 0.65)) * 0.18;
+            const inv = volXZ(animSz);
+            animSx = inv;
+            animSy = inv;
+            break;
+          }
+          default: {
+            // Crisp bouncy cartoon march stride!
+            const mp = Math.abs(Math.sin(e.wobble));
+            animSy = mp < 0.18 ? 0.84 + (mp / 0.18) * 0.16 : 1 + (mp - 0.18) * 0.18;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+        }
+      }
+
+      const finalSy = Math.max(0.14, e.squash * animSy);
+      const hitXZ = e.squash < 0.99 ? volXZ(e.squash) : 1;
+      body.scale.set(e.scale * animSx * hitXZ, e.scale * finalSy, e.scale * animSz * hitXZ);
+
+      if (shadow) {
+        const shadowScale = Math.max(0.2, 1 - (e.y + hop) * 0.14) * e.scale;
+        shadow.scale.setScalar(shadowScale);
+        shadow.visible = Math.hypot(e.x, e.z) < 11.4;
+      }
+
+      if (e.isBoss) {
+        const a3 = body.getObjectByName('armor3');
+        const a2 = body.getObjectByName('armor2');
+        if (a3) a3.visible = e.armorStage >= 3;
+        if (a2) a2.visible = e.armorStage >= 2;
+      }
+
+      if (e.kind === 'paperwork' && e.state === 'approach') {
+        const topSheet = body.getObjectByName('topSheet');
+        if (topSheet) {
+          const flutter = Math.sin(snap.t * 11 + e.id * 1.9);
+          topSheet.position.y = 1.44 + Math.max(0, flutter) * 0.22;
+          topSheet.rotation.x = -Math.PI / 2 + flutter * 0.24;
+          topSheet.rotation.z = Math.cos(snap.t * 8 + e.id) * 0.26;
+        }
+      }
+
+      if (e.kind === 'butts' && e.blush > 0) {
+        const blushMat = this.mats.toon('#ff3864', { emissive: '#ff1a4b', emissiveIntensity: 0.25 });
+        const cl = body.getObjectByName('cheekL') as THREE.Mesh | undefined;
+        const cr = body.getObjectByName('cheekR') as THREE.Mesh | undefined;
+        if (cl) cl.material = blushMat;
+        if (cr) cr.material = blushMat;
+      }
+
+      if (e.kind === 'boots' && e.scrubbed) {
+        const mud = body.getObjectByName('mudRing');
+        if (mud) mud.visible = false;
+        const bootBody = body.getObjectByName('bootBody') as THREE.Mesh | undefined;
+        const bootToe = body.getObjectByName('bootToe') as THREE.Mesh | undefined;
+        const cleanMat = this.mats.toon('#4de6ff', { emissive: '#9ef6ff', emissiveIntensity: 0.25 });
+        if (bootBody) bootBody.material = cleanMat;
+        if (bootToe) bootToe.material = cleanMat;
+      }
+    }
+    for (const [id, entry] of this.enemyMeshes) {
+      if (!activeEnemyIds.has(id)) {
+        this.scene.remove(entry.mesh);
+        disposeObject(entry.mesh, false);
+        this.enemyMeshes.delete(id);
+      }
+    }
+
+    // 5b. Sync Temporary Katamari Floor Mess (sawdust piles, juice splats, confetti, shredded paper!)
+    const activeMessIds = new Set<number>();
+    for (const ms of snap.mess) {
+      activeMessIds.add(ms.id);
+      if (!this.messMeshes.has(ms.id)) {
+        const m = buildMessMesh(ms.kind, ms.color, ms.r, this.mats);
+        m.position.set(ms.x, ms.kind === 'sawdust' || ms.kind === 'cheese' ? ms.r * 0.14 : 0.03, ms.z);
+        m.rotation.y = ms.rot;
+        this.scene.add(m);
+        this.messMeshes.set(ms.id, m);
+      }
+    }
+    for (const [id, mesh] of this.messMeshes) {
+      if (!activeMessIds.has(id)) {
+        this.scene.remove(mesh);
+        mesh.geometry.dispose();
+        this.messMeshes.delete(id);
+      }
+    }
+
+    // 6. Sync Debris
+    const activeDebrisIds = new Set<number>();
+    for (const d of snap.debris) {
+      activeDebrisIds.add(d.id);
+      let mesh = this.debrisMeshes.get(d.id);
+      if (!mesh) {
+        mesh = buildDebrisMesh(d.kind, d.color, this.mats);
+        this.scene.add(mesh);
+        this.debrisMeshes.set(d.id, mesh);
+      }
+      mesh.position.set(d.x, d.y, d.z);
+      mesh.rotation.set(d.rot, d.rot * 0.7, d.rot * 1.1);
+      const fade = Math.max(0.01, 1 - d.life / d.maxLife);
+      mesh.scale.setScalar((d.size / 0.24) * fade);
+    }
+    for (const [id, mesh] of this.debrisMeshes) {
+      if (!activeDebrisIds.has(id)) {
+        this.scene.remove(mesh);
+        mesh.geometry.dispose();
+        this.debrisMeshes.delete(id);
+      }
+    }
+
+    // 7. Expanding 3D Impact Shock-Rings + Project Weapon-Matched Hit FX to 2D!
+    const activeImpactIds = new Set<number>();
+    const projectedImpacts: ProjectedImpact[] = [];
+    for (const im of snap.impacts) {
+      activeImpactIds.add(im.id);
+      const u = Math.min(1, im.life / Math.max(0.01, im.maxLife));
+      let ring = this.impactRings.get(im.id);
+      if (!ring) {
+        ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.68, 1.0, 20),
+          new THREE.MeshBasicMaterial({
+            color: im.color,
+            transparent: true,
+            opacity: 0.75,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        this.scene.add(ring);
+        this.impactRings.set(im.id, ring);
+      }
+      ring.position.set(im.x, 0.14 + u * 0.35, im.z);
+      ring.scale.setScalar(0.35 + u * im.ringRadius);
+      (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - u) * 0.72);
+
+      this.projVec.set(im.x, im.y + 0.45, im.z).project(this.camera);
+      if (this.projVec.z < 1) {
+        projectedImpacts.push({
+          x: (this.projVec.x * 0.5 + 0.5) * this.width,
+          y: (-this.projVec.y * 0.5 + 0.5) * this.height,
+          style: im.style,
+          word: im.word,
+          color: im.color,
+          accent: im.accent,
+          size: im.size,
+          seed: im.seed,
+          u,
+        });
+      }
+    }
+    for (const [id, ring] of this.impactRings) {
+      if (!activeImpactIds.has(id)) {
+        this.scene.remove(ring);
+        ring.geometry.dispose();
+        (ring.material as THREE.Material).dispose();
+        this.impactRings.delete(id);
+      }
+    }
+
+    // 8. Render 3D scene + Tailored Comic Overlay
+    this.renderer.render(this.scene, this.camera);
+    if (this.overlayCtx) {
+      drawOverlay(this.overlayCtx, this.width, this.height, lay, snap, projectedImpacts);
+    }
+  }
+
+  unmount(): void {
+    this.ro?.disconnect();
+    this.ro = null;
+
+    this.audio?.dispose();
+    this.audio = null;
+
+    if (this.scene) {
+      for (const entry of this.enemyMeshes.values()) {
+        this.scene.remove(entry.mesh);
+        disposeObject(entry.mesh, false);
+      }
+      this.enemyMeshes.clear();
+
+      for (const mesh of this.messMeshes.values()) {
+        this.scene.remove(mesh);
+        mesh.geometry.dispose();
+      }
+      this.messMeshes.clear();
+
+      for (const mesh of this.debrisMeshes.values()) {
+        this.scene.remove(mesh);
+        mesh.geometry.dispose();
+      }
+      this.debrisMeshes.clear();
+
+      for (const ring of this.impactRings.values()) {
+        this.scene.remove(ring);
+        ring.geometry.dispose();
+        (ring.material as THREE.Material).dispose();
+      }
+      this.impactRings.clear();
+
+      if (this.weaponRig) {
+        this.scene.remove(this.weaponRig.root);
+        for (const a of this.weaponRig.arms) {
+          (a.trail.material as THREE.Material).dispose();
+        }
+        disposeObject(this.weaponRig.root, false);
+        this.weaponRig = null;
+      }
+      if (this.conveyorRig) {
+        this.scene.remove(this.conveyorRig.root);
+        this.conveyorRig.dispose();
+        this.conveyorRig = null;
+      }
+      if (this.riderRig) {
+        this.scene.remove(this.riderRig.root);
+        (this.riderRig.auraRing.material as THREE.Material).dispose();
+        disposeObject(this.riderRig.root, false);
+        this.riderRig = null;
+      }
+      if (this.localeStage) {
+        this.scene.remove(this.localeStage.root);
+        this.localeStage.dispose();
+        this.localeStage = null;
+      }
+    }
+
+    this.mats?.disposeAll();
+    this.mats = null;
+
+    if (this.renderer) {
+      this.renderer.dispose();
+      this.renderer.domElement.remove();
+      this.renderer = null;
+    }
+    if (this.overlayCanvas) {
+      this.overlayCanvas.remove();
+      this.overlayCanvas = null;
+      this.overlayCtx = null;
+    }
+
+    this.scene = null;
+    this.camera = null;
+    this.container = null;
+  }
+}

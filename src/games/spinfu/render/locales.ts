@@ -1487,13 +1487,21 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       turntable.rotation.y = turntableAngle;
 
       if (sceneryGroup) {
-        // Bouncy backOut pop-in easing for WarioWare stage reveals!
-        const c1 = 1.7;
+        // Volume-preserving cartoon squash-and-stretch pop-in + rhythmic Fever/Last-Spurt bounce!
+        const c1 = 2.1;
         const c3 = c1 + 1;
         const clamped = Math.max(0, Math.min(1, propPop));
         const eased = clamped >= 1 ? 1 : 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
+        const beatFreq = lastSpurt ? 11.5 : 7.8;
+        const feverGroove =
+          clamped >= 0.99 && (fever || lastSpurt)
+            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt ? 0.1 : 0.07)
+            : 1;
+        const sy = Math.max(0.05, eased * feverGroove);
+        // Preserve prop volume slightly on pop-in & Fever groove so buildings/trees feel delightfully rubbery!
+        const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove);
         sceneryGroup.position.y = -(1 - clamped) * 3.4;
-        sceneryGroup.scale.set(1, Math.max(0.02, eased), 1);
+        sceneryGroup.scale.set(xz, sy, xz);
       }
 
       // Fever / Last-Spurt rim glow pulse
@@ -1520,7 +1528,11 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         else s.rotation.z = t * spinRate;
       }
       for (const sw of swayParts) {
-        sw.obj.rotation.z = Math.sin(t * 2.8 + sw.phase) * 0.07;
+        const swayAmp = fever || lastSpurt ? 0.11 : 0.07;
+        sw.obj.rotation.z = Math.sin(t * 3.1 + sw.phase) * swayAmp;
+        const bSy = 1 + Math.sin(t * 6.2 + sw.phase) * (fever || lastSpurt ? 0.075 : 0.035);
+        const bXZ = 1 / Math.sqrt(bSy);
+        sw.obj.scale.set(bXZ, bSy, bXZ);
       }
     },
     dispose() {

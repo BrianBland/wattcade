@@ -235,9 +235,28 @@ export class SpinFuRenderer implements GameRenderer {
       this.riderRig.frontWheel.visible = true;
       this.riderRig.wheelHub.visible = true;
     }
-    const landSq = snap.rider.landSquash;
-    const landXZ = 1 + (1 - landSq) * 0.48;
-    this.riderRig.body.scale.set(landXZ, landSq, landXZ);
+    const crankAngle = snap.rider.crankRevs * Math.PI * 2;
+    // Volume-preserving cartoon squash-and-stretch (sx * sy * sz ≈ 1):
+    // combines mid-air drop stretch, underdamped landing bounce, bonk accordion, rhythmic pedal pump, and happy-hop stretch!
+    const volXZ = (sy: number): number => 1 / Math.sqrt(Math.max(0.28, sy));
+    const grounded = riderDropY <= 0.1;
+    const pumpAmp = grounded ? (snap.weapon.fever ? 0.065 : Math.min(0.05, (snap.weapon.spinRpm / 110) * 0.048)) : 0;
+    const pedalPump = 1 + Math.sin(crankAngle * 2) * pumpAmp;
+    const happyPhase = snap.rider.happyS > 0 ? Math.abs(Math.sin(snap.t * 14)) : 0;
+    const happyStretch =
+      snap.rider.happyS > 0
+        ? happyPhase < 0.18
+          ? 0.86 + (happyPhase / 0.18) * 0.14
+          : 1 + Math.sin(Math.min(1, (happyPhase - 0.18) / 0.82) * Math.PI) * 0.18
+        : 1;
+    const riderSy = Math.max(0.46, Math.min(1.44, snap.rider.landSquash * pedalPump * happyStretch));
+    const riderXZ = volXZ(riderSy);
+    this.riderRig.body.scale.set(riderXZ, riderSy, riderXZ);
+
+    // Subtle rubbery wheel-hub squash on landing impact!
+    const hubSy = 1 + (snap.rider.landSquash - 1) * 0.42;
+    const hubXZ = volXZ(hubSy);
+    this.riderRig.wheelHub.scale.set(hubXZ, hubSy, hubXZ);
 
     // Sync 3D comedy visor splatter clutter (paper, sawdust, cheese, water, kelp)!
     const activeSplatter = snap.rider.faceSplatterS > 0 ? snap.rider.faceSplatterKind : 'none';
@@ -248,7 +267,6 @@ export class SpinFuRenderer implements GameRenderer {
       }
     }
 
-    const crankAngle = snap.rider.crankRevs * Math.PI * 2;
     this.riderRig.wheelHub.rotation.y = -snap.weapon.angle;
     this.riderRig.crankSet.rotation.x = crankAngle;
     this.riderRig.frontWheel.rotation.x = crankAngle * 2.2;
@@ -260,11 +278,17 @@ export class SpinFuRenderer implements GameRenderer {
     this.riderRig.rightLeg.position.y = 0.64 - Math.sin(crankAngle) * 0.15;
     this.riderRig.rightLeg.position.z = -0.02 - Math.cos(crankAngle) * 0.13;
 
-    // Animated hero scarf billows faster with RPM!
+    // Animated hero scarf billows faster with RPM, and whips UPWARD in follow-through during mid-air curtain drops!
     const scarfSpeed = 6 + Math.min(24, snap.weapon.spinRpm * 0.18);
-    this.riderRig.scarfA.rotation.x = -0.22 + Math.sin(snap.t * scarfSpeed) * 0.14;
-    this.riderRig.scarfB.rotation.x = -0.1 + Math.sin(snap.t * scarfSpeed - 0.9) * 0.24;
-    this.riderRig.scarfB.rotation.y = Math.cos(snap.t * scarfSpeed * 0.7) * 0.18;
+    if (riderDropY > 0.25) {
+      this.riderRig.scarfA.rotation.x = 0.78 + Math.sin(snap.t * 22) * 0.14;
+      this.riderRig.scarfB.rotation.x = 1.05 + Math.cos(snap.t * 22) * 0.18;
+      this.riderRig.scarfB.rotation.y = Math.sin(snap.t * 18) * 0.22;
+    } else {
+      this.riderRig.scarfA.rotation.x = -0.22 + Math.sin(snap.t * scarfSpeed) * 0.14;
+      this.riderRig.scarfB.rotation.x = -0.1 + Math.sin(snap.t * scarfSpeed - 0.9) * 0.24;
+      this.riderRig.scarfB.rotation.y = Math.cos(snap.t * scarfSpeed * 0.7) * 0.18;
+    }
 
     // Diegetic exertion aura ring around the bike!
     const auraMat = this.riderRig.auraRing.material as THREE.MeshBasicMaterial;
@@ -291,7 +315,7 @@ export class SpinFuRenderer implements GameRenderer {
       this.riderRig.body.rotation.z = Math.sin(crankAngle) * 0.07;
       this.riderRig.stars.visible = false;
     }
-    const bounce = snap.rider.happyS > 0 ? Math.abs(Math.sin(snap.t * 14)) * 0.22 : 0;
+    const bounce = happyPhase * 0.24;
     this.riderRig.body.position.y = 0.56 + bounce;
 
     if (snap.rider.shockwaveT > 0) {
@@ -320,6 +344,7 @@ export class SpinFuRenderer implements GameRenderer {
           beltOffset: snap.conveyor.beltOffset,
           angle: snap.weapon.angle,
           dropY: riderDropY,
+          landSquash: snap.rider.landSquash,
           fever: snap.weapon.fever,
           jamPct: snap.conveyor.jamPct,
           jawOpen: snap.conveyor.jawOpen,
@@ -337,6 +362,7 @@ export class SpinFuRenderer implements GameRenderer {
           beltOffset: 0,
           angle: 0,
           dropY: 0,
+          landSquash: 1,
           fever: false,
         });
       }
@@ -347,11 +373,11 @@ export class SpinFuRenderer implements GameRenderer {
         this.weaponRig.root.rotation.y = -(w.angle - w.recoil);
         // Weapon drops attached right to the bike hub (riderDropY) — never floats separately at the top of the screen!
         this.weaponRig.root.position.y = 0.72 + riderDropY;
-        updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent);
+        updateWeaponRig(this.weaponRig, w.reach, w.spinRpm, w.fever, snap.t, w.accent, w.recoil);
       }
     }
 
-    // 5. Sync Enemies (with cel outlines, golden surge halos, move personalities, & squash-stretch!)
+    // 5. Sync Enemies (with cel outlines, golden surge halos, move personalities, & Disney squash-stretch!)
     const activeEnemyIds = new Set<number>();
     for (const e of snap.enemies) {
       activeEnemyIds.add(e.id);
@@ -384,17 +410,118 @@ export class SpinFuRenderer implements GameRenderer {
             : e.moveStyle === 'waddle'
               ? Math.sin(e.wobble) * 0.28
               : Math.sin(e.wobble) * 0.14
-          : 0;
-      body.rotation.set(e.rotX, e.rotY, rollZ);
+          : e.kind === 'paperwork' && e.state === 'approach'
+            ? Math.sin(snap.t * 7 + e.id) * 0.075
+            : 0;
+      const piranhaWag =
+        e.kind === 'piranhas' && e.state === 'approach' ? Math.sin(e.wobble * 1.4) * 0.2 : 0;
+      body.rotation.set(e.rotX, e.rotY + piranhaWag, rollZ);
 
       if (halo) {
         halo.position.y = e.y + hop;
         halo.rotation.y = snap.t * 4.5;
       }
 
-      const sxE = e.scale * (1 + (1 - e.squash) * 0.65);
-      const syE = e.scale * e.squash;
-      body.scale.set(sxE, syE, sxE);
+      // Authentic volume-preserving cartoon squash & stretch per movement style, jump/drop velocity, & cutter compression!
+      let animSx = 1;
+      let animSy = 1;
+      let animSz = 1;
+      if (e.state === 'knocked') {
+        // Flying through the air -> vertical velocity stretch; ground-bounce pancake comes from e.squash!
+        const airStretch = 1 + Math.min(0.32, Math.abs(e.vy) * 0.032);
+        animSy = airStretch;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else if (e.state === 'cling') {
+        // Squishy panicked wiggle while clinging to the bike!
+        animSy = 0.88 + Math.abs(Math.sin(e.wobble)) * 0.24;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else if (inConveyor) {
+        if (e.kind === 'piranhas') {
+          // Leaping piranhas stretch aerodynamically along their forward (+Z local) dive arc!
+          const leapAmt = Math.max(0, Math.min(1, (e.y - 0.65) / 1.1));
+          animSz = 1 + leapAmt * 0.3;
+          const inv = volXZ(animSz);
+          animSx = inv;
+          animSy = inv;
+        } else if (e.kind === 'sea_catch') {
+          // Giant harbor catches stretch elastically along the taut rope under winch tension!
+          const pull = 1 + snap.conveyor.winchTension * 0.18;
+          animSx = pull;
+          animSy = volXZ(pull);
+          animSz = animSy;
+        } else {
+          // Conveyor tunnel pop-in bounce + paperwork teeter + active cutter squish!
+          const entryPop = e.x < -9.2 ? 1 + Math.max(0, (-9.2 - e.x) * 0.12) : 1;
+          const chewSquish = e.hitFlash > 0.05 ? 1 + e.hitFlash * 0.24 : 1;
+          const teeter = e.kind === 'paperwork' ? 0.96 + Math.sin(snap.t * 9 + e.id) * 0.06 : 1;
+          animSy = entryPop * chewSquish * teeter;
+          animSz = e.hitFlash > 0.05 ? Math.max(0.76, 1 - e.hitFlash * 0.26) : volXZ(animSy);
+          animSx = volXZ(animSy);
+        }
+      } else if (e.isBoss) {
+        animSy = 1 + Math.sin(e.wobble * 0.9) * 0.08;
+        const inv = volXZ(animSy);
+        animSx = inv;
+        animSz = inv;
+      } else {
+        switch (e.moveStyle) {
+          case 'hop': {
+            // Classic bouncing-ball anticipation: squash wide on contact, stretch tall on launch & dive!
+            const hp = Math.abs(Math.sin(e.wobble));
+            animSy =
+              hp < 0.2
+                ? 0.72 + (hp / 0.2) * 0.28
+                : hp < 0.82
+                  ? 1 + Math.sin(((hp - 0.2) / 0.62) * Math.PI) * 0.26
+                  : 1.03;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'stomp': {
+            // Heavyfoot lumbering stomp: wide squash on foot plant, tall heave on lift!
+            const st = Math.sin(e.wobble);
+            animSy = st <= -0.15 ? 0.8 : 1 + Math.max(0, st) * 0.15;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'waddle': {
+            animSy = 0.87 + Math.abs(Math.sin(e.wobble)) * 0.24;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+          case 'swoop': {
+            // Paper airplanes flex & elongate forward during fast swoop banks!
+            animSz = 1.05 + Math.abs(Math.cos(e.wobble * 0.65)) * 0.18;
+            const inv = volXZ(animSz);
+            animSx = inv;
+            animSy = inv;
+            break;
+          }
+          default: {
+            // Crisp bouncy cartoon march stride!
+            const mp = Math.abs(Math.sin(e.wobble));
+            animSy = mp < 0.18 ? 0.84 + (mp / 0.18) * 0.16 : 1 + (mp - 0.18) * 0.18;
+            const inv = volXZ(animSy);
+            animSx = inv;
+            animSz = inv;
+            break;
+          }
+        }
+      }
+
+      const finalSy = Math.max(0.14, e.squash * animSy);
+      const hitXZ = e.squash < 0.99 ? volXZ(e.squash) : 1;
+      body.scale.set(e.scale * animSx * hitXZ, e.scale * finalSy, e.scale * animSz * hitXZ);
 
       if (shadow) {
         const shadowScale = Math.max(0.2, 1 - (e.y + hop) * 0.14) * e.scale;

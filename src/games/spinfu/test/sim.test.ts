@@ -258,17 +258,25 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(startSnap.weapon.visible).toBe(false);
     expect(startSnap.rider.dropY).toBeGreaterThan(10);
 
-    // Step through intro: rider drops to y=0 with landing squash!
+    // Step through intro: rider stretches mid-air, squashes deep on landing, and rebounds elastically past 1.0!
     let sawMidDrop = false;
+    let sawAirStretch = false;
     let sawLandSquash = false;
+    let sawReboundStretch = false;
     for (let i = 0; i < 30 * 2.2; i++) {
       s.step(1);
       const snap = s.sim.snapshot() as SpinFuSnapshot;
-      if (snap.weapon.visible && snap.rider.dropY > 1 && snap.rider.dropY < 12) sawMidDrop = true;
-      if (snap.rider.landSquash < 0.92) sawLandSquash = true;
+      if (snap.weapon.visible && snap.rider.dropY > 1 && snap.rider.dropY < 12) {
+        sawMidDrop = true;
+        if (snap.rider.landSquash > 1.08) sawAirStretch = true;
+      }
+      if (snap.rider.dropY === 0 && snap.rider.landSquash < 0.7) sawLandSquash = true;
+      if (sawLandSquash && snap.rider.dropY === 0 && snap.rider.landSquash > 1.04) sawReboundStretch = true;
     }
     expect(sawMidDrop).toBe(true);
+    expect(sawAirStretch).toBe(true);
     expect(sawLandSquash).toBe(true);
+    expect(sawReboundStretch).toBe(true);
 
     // Advance into a round transition and verify weapon stays hidden while curtains close, then drops with rider!
     let sawClosedHidden = false;

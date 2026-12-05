@@ -194,6 +194,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let riderDropY = 14;
   let riderLanded = false;
   let landSquash = 1;
+  let landSquashVel = 0;
   let faceSplatterS = 0;
   let faceSplatterKind: FaceSplatterKind = 'none';
   let spinSpeedRpm = 0;
@@ -535,6 +536,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     riderDropY = 14;
     riderLanded = false;
     landSquash = 1;
+    landSquashVel = 0;
     faceSplatterS = 0;
     faceSplatterKind = 'none';
     paperShedAccum = 0;
@@ -882,6 +884,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             faceSplatterKind = splatterKind;
             faceSplatterS = Math.max(faceSplatterS, 2.2);
             bonkedS = Math.max(bonkedS, 0.45);
+            landSquash = Math.min(landSquash, 0.76);
+            landSquashVel = -2.0;
             cameraShake = Math.max(cameraShake, 0.18);
             if (e.kind === 'paperwork') {
               spawnDebrisBurst(0.45, 1.38, CONVEYOR_Z, 4, 'paper_sheet', ['#ffffff', '#fffbe6', '#ffe0e8'], 2.4, 1.25, { vx: 5.5, vz: 0 });
@@ -903,6 +907,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             totalBonks++;
             combo = 0;
             bonkedS = 1.35;
+            landSquash = 0.64;
+            landSquashVel = -2.4;
             faceSplatterKind = splatterKind;
             faceSplatterS = Math.max(faceSplatterS, 2.8);
             hype = Math.max(10, hype - 10);
@@ -1224,6 +1230,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         faceSplatterKind = 'kelp';
         faceSplatterS = Math.max(faceSplatterS, 2.2);
         bonkedS = Math.max(bonkedS, 0.45);
+        landSquash = Math.min(landSquash, 0.78);
+        landSquashVel = -1.8;
         cameraShake = Math.max(cameraShake, 0.18);
         spawnDebrisBurst(0.25, 1.35, CONVEYOR_Z, 5, 'kelp', ['#2d8a4e', '#46b566', '#1e5c33'], 2.8, 1.25, { vx: 5.2, vz: 0 });
         spawnDebrisBurst(0.25, 1.3, CONVEYOR_Z, 7, 'water_drop', ['#7ceeff', '#ffffff'], 3.2, 1.1, { vx: 5.0, vz: 0 });
@@ -1587,7 +1595,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     shockwaveT = Math.max(0, shockwaveT - dt);
     happyS = Math.max(0, happyS - dt);
     weaponRecoil *= Math.exp(-dt * 14);
-    landSquash += (1 - landSquash) * Math.min(1, dt * 12);
+    // Underdamped harmonic spring for juicy Disney squash-and-stretch rebound overshoot!
+    if (riderDropY <= 0.05) {
+      const kSpring = 215;
+      const damping = 13.5;
+      landSquashVel += ((1 - landSquash) * kSpring - landSquashVel * damping) * dt;
+      landSquash = Math.max(0.46, Math.min(1.44, landSquash + landSquashVel * dt));
+    }
     if (faceSplatterS > 0) {
       const clearRate =
         bike.cadence3s >= currentPairing.rpmMin * 0.9 || bike.ftpFraction >= currentPairing.targetFtp * 0.85
@@ -1627,17 +1641,27 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         weaponVisible = false;
         riderDropY = 16;
         weaponDropY = 0;
+        landSquash = 1.25;
+        landSquashVel = 0;
       } else {
         // Right as the curtains sweep open, drop the rider + bike + mounted weapon into the stage!
         weaponVisible = true;
         weaponDropY = 0;
         const dropU = Math.max(0, Math.min(1, (u - 0.56) / 0.3));
-        riderDropY = dropU < 1 ? Math.pow(1 - dropU, 2) * 14 : 0;
+        const prevY = riderDropY;
+        // Gravity-accelerated fall (dropU^2): starts near top, accelerates down so vertical stretch builds right into impact!
+        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
+        if (dropU < 1) {
+          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
+          landSquash = 1 + Math.min(0.38, fallSpeed * 0.011);
+          landSquashVel = 0;
+        }
         if (dropU >= 1 && !riderLanded) {
           riderLanded = true;
-          landSquash = 0.72;
-          cameraShake = Math.max(cameraShake, 0.28);
-          spawnDebrisBurst(riderX, 0.28, riderZ, 10, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.2, 1.15);
+          landSquash = 0.56;
+          landSquashVel = 1.4;
+          cameraShake = Math.max(cameraShake, 0.32);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
           pushCue('weapon_drop');
         }
       }
@@ -1669,15 +1693,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (u < 0.14) {
         weaponVisible = false;
         riderDropY = 14;
+        landSquash = 1.25;
+        landSquashVel = 0;
       } else {
         weaponVisible = true;
         const dropU = Math.max(0, Math.min(1, (u - 0.14) / 0.48));
-        riderDropY = dropU < 1 ? Math.pow(1 - dropU, 2) * 14 : 0;
+        const prevY = riderDropY;
+        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
+        if (dropU < 1) {
+          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
+          landSquash = 1 + Math.min(0.38, fallSpeed * 0.012);
+          landSquashVel = 0;
+        }
         if (dropU >= 1 && !riderLanded) {
           riderLanded = true;
-          landSquash = 0.72;
-          cameraShake = Math.max(cameraShake, 0.28);
-          spawnDebrisBurst(riderX, 0.28, riderZ, 10, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.2, 1.15);
+          landSquash = 0.56;
+          landSquashVel = 1.4;
+          cameraShake = Math.max(cameraShake, 0.32);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
           pushCue('weapon_drop');
         }
       }
@@ -1961,6 +1994,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         totalBonks++;
         combo = 0;
         bonkedS = 1.4;
+        landSquash = 0.68;
+        landSquashVel = -2.2;
         hype = Math.max(10, hype - 12);
         ratingsPct = Math.max(52, ratingsPct - 3.5);
         cameraShake = Math.max(cameraShake, 0.35);
@@ -2117,7 +2152,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         e.vy -= 18 * dt;
         if (e.y < 0 && Math.hypot(e.x, e.z) < 10.5) {
           e.y = 0;
-          e.vy = Math.abs(e.vy) * 0.45;
+          e.vy = Math.abs(e.vy) * 0.48;
+          // Cartoon pancake squash right on the floor bounce!
+          e.squash = Math.min(e.squash, 0.46);
+        } else if (e.deathMode !== 'flatten') {
+          e.squash += (1 - e.squash) * Math.min(1, dt * 10);
         }
         e.rotY += e.spinV * dt;
         e.rotX += e.spinV * 0.72 * dt;

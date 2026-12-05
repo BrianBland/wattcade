@@ -454,12 +454,15 @@ function drawComboBurst(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
   const { x, y, w, h } = lay.combo;
   const cx = x + w * 0.62;
   const cy = y + h * 0.35;
-  const pulse = 1 + Math.sin(snap.t * 14) * 0.055;
+  // Playful elastic squash-and-stretch heartbeat (sx and sy breathe out of phase!)
+  const beat = Math.sin(snap.t * 14);
+  const sx = 1 + beat * (snap.weapon.fever ? 0.095 : 0.06);
+  const sy = 1 / Math.max(0.82, sx);
 
   g.save();
   g.translate(cx, cy);
-  g.rotate(0.08);
-  g.scale(pulse, pulse);
+  g.rotate(0.08 + beat * 0.03);
+  g.scale(sx, sy);
 
   drawStarburst(g, 0, 0, w * 0.46, h * 0.56, 11, snap.t * 0.6, 0.72);
   g.fillStyle = snap.weapon.fever ? '#ff2442' : '#ff9500';
@@ -483,24 +486,43 @@ function drawComboBurst(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
 
 function drawActionSplash(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
   const { x, y, w, h } = lay.banner;
-  const cx = x + w / 2;
-  const cy = y + h / 2;
   const b = snap.banner;
+  const cx = x + w / 2;
+  // Keep intro/transition action callouts above center stage so the rider's dramatic drop & landing squash shine unobstructed!
+  const cy = b.stamp ? y + h / 2 : lay.safe.y + Math.max(h * 0.4, lay.safe.h * 0.23);
+  const scaleMod = b.stamp ? 1 : 0.82;
 
   const p = b.progress;
-  const slam =
-    p < 0.14
-      ? 1.75 - (p / 0.14) * 0.75
-      : p > 0.84
-        ? 1 + ((p - 0.84) / 0.16) * 0.25
-        : 1 + Math.sin(snap.t * 28) * 0.025;
+  // Classic WarioWare rubber-stamp squash-and-stretch slam:
+  // plunges in tall & narrow -> slams WIDE & FLAT -> rebounds tall -> settles cleanly!
+  let sx = 1;
+  let sy = 1;
+  if (p < 0.1) {
+    const u = p / 0.1;
+    sx = 0.72 + u * 0.64; // 0.72 -> 1.36 wide slam!
+    sy = 1.65 - u * 0.92; // 1.65 -> 0.73 flat pancake!
+  } else if (p < 0.24) {
+    const u = (p - 0.1) / 0.14;
+    const damp = Math.exp(-u * 3.5);
+    const osc = Math.cos(u * Math.PI * 2.2) * damp;
+    sx = 1 + osc * 0.32;
+    sy = 1 - osc * 0.26;
+  } else if (p > 0.84) {
+    const u = (p - 0.84) / 0.16;
+    sx = 1 + u * 0.35;
+    sy = Math.max(0.2, 1 - u * 0.55);
+  } else {
+    const breathe = Math.sin(snap.t * 20) * 0.032;
+    sx = 1 + breathe;
+    sy = 1 - breathe;
+  }
   const alpha = p > 0.84 ? Math.max(0, 1 - (p - 0.84) / 0.16) : 1;
 
   g.save();
   g.globalAlpha = alpha;
   g.translate(cx, cy);
   g.rotate(b.stamp ? -0.09 : -0.06);
-  g.scale(slam, slam);
+  g.scale(sx * scaleMod, sy * scaleMod);
 
   const label = b.stamp ? b.stamp.label : b.callout;
 

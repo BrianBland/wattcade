@@ -1256,15 +1256,22 @@ export function updateWeaponRig(
   fever: boolean,
   t: number,
   accent: string,
+  recoil = 0,
 ): void {
   const startX = 1.15;
   const span = Math.max(0.6, reach - startX - 0.2);
   const dragLag = Math.min(0.45, (spinRpm / 110) * 0.25);
+  const rpmSmear = Math.max(0, Math.min(0.24, ((spinRpm - 55) / 70) * 0.18 + (fever ? 0.06 : 0)));
+  // Elastic impact squash & damped wobble when heavy weapons connect!
+  const hitWobble = recoil > 0.01 ? Math.sin(recoil * 28) * recoil * 0.55 - recoil * 0.45 : 0;
 
   for (const a of rig.arms) {
     a.head.position.set(reach, 0, a.isChain ? -dragLag : 0);
-    const feverScale = fever ? 1.09 + Math.sin(t * 16) * 0.05 : 1;
-    a.head.scale.setScalar(feverScale);
+    const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
+    // Cartoon volume-preserving smear along sweep tangent (+Z) + impact squish rebound!
+    const sz = Math.max(0.68, 1 + rpmSmear + hitWobble);
+    const inv = 1 / Math.sqrt(sz);
+    a.head.scale.set(feverScale * inv, feverScale * inv, feverScale * sz);
 
     if (a.isChain) {
       const n = a.links.length;
@@ -2292,6 +2299,7 @@ export interface ConveyorRig {
     beltOffset: number;
     angle: number;
     dropY: number;
+    landSquash?: number;
     fever: boolean;
     jamPct?: number;
     jawOpen?: number;
@@ -2771,6 +2779,9 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     cutterHub.add(cg);
   }
 
+  let prevJawOpen = 0.25;
+  let gatorSnapSquash = 0;
+
   return {
     root,
     beltMat,
@@ -2783,6 +2794,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       beltOffset,
       angle,
       dropY,
+      landSquash = 1,
       jamPct = 0,
       jawOpen = 0,
       winchTension = 0,
@@ -2808,12 +2820,28 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       cutterHub.visible = showTool;
       frontFork.position.y = dropY;
 
+      // Volume-preserving elastic squash & stretch on drops, landings, & alligator bite snaps!
+      const syDrop = Math.max(0.55, Math.min(1.4, landSquash));
+      const xzDrop = 1 / Math.sqrt(syDrop);
+      frontFork.scale.set(xzDrop, syDrop, xzDrop);
+
       // Shudder front wheel on paper jam OR heavy winch strain!
       const jamJitter = jamPct > 0.15 ? Math.sin(t * 48) * jamPct * 0.12 : 0;
       const winchJitter = mode === 'winch' && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
       cutterHub.position.set(0.55 + jamJitter + winchJitter, 1.38 + dropY, 0);
 
       if (mode === 'chomp') {
+        // Trigger juicy cartoon bite-snap squash right as the alligator jaws slam shut!
+        if (prevJawOpen > 0.22 && jawOpen <= 0.22) {
+          gatorSnapSquash = 1.0;
+        }
+        prevJawOpen = jawOpen;
+        gatorSnapSquash = Math.max(0, gatorSnapSquash - 0.09);
+        const snapWave = gatorSnapSquash > 0.01 ? -Math.sin(gatorSnapSquash * Math.PI * 1.6) * gatorSnapSquash * 0.22 : 0;
+        const gatorSy = Math.max(0.72, syDrop + snapWave);
+        const gatorXZ = 1 / Math.sqrt(gatorSy);
+        cutterHub.scale.set(gatorXZ, gatorSy, gatorXZ);
+
         // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + extending hydraulic pistons!
         cutterHub.rotation.z = 0;
         if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.92;
@@ -2823,7 +2851,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           p.position.y = 0.04 + jawOpen * 0.08;
         }
       } else {
-        // Front-wheel Saw / Shredder / Grater / Brass Winch spins 1:1 with the pedals!
+        // Front-wheel Saw / Shredder / Grater / Brass Winch spins 1:1 with the pedals + elastic drop squash!
+        cutterHub.scale.set(xzDrop, syDrop, xzDrop);
         cutterHub.rotation.z = angle;
       }
 

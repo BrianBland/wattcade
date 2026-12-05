@@ -31,6 +31,10 @@ import { drawFx, fxStrip, loadFxArt } from './fxArt';
 import { SQUASH, drawBurnFlames, drawBurnGround, fireShares, flameHeat, prepareBurnSprites, trackPatches, type Patch } from './burnFx';
 import type { World3D } from '../render3d/world';
 import { want3d } from './view3d';
+import { SfxBus } from './sfxBus';
+import { Coach } from './coach';
+import { FrameStats, reportLine } from './frameStats';
+import { COMFORT_SCALE, shakeComfort } from '../render3d/shake';
 
 const TAU = Math.PI * 2;
 // cue -> sound, with a rate limit (s) and volume
@@ -85,6 +89,18 @@ export class TdRenderer implements GameRenderer {
   /** Painted cables for the current level and built pads (render/cableArt.ts). */
   private cables: CableBake | null = null; private cablesLevel: TdLevel | null = null;
   private hitStopUntil = 0;
+  /** the first frame of a hit-stop is drawn (hot, in 3D: an impact frame); the rest hold it */
+  private heldFrame = false;
+  /** one-shots go through a bus: priority within a frame, pitch variety */
+  private sfx = new SfxBus(play);
+  /** teaching prompts (render/coach.ts) */
+  private coach = new Coach();
+  /** frame times over the ride (render/frameStats.ts); its one-line report shows on the results with debug stats on */
+  private frames = new FrameStats(); private frameAt = -1; private riding = false; private perfLine = ''; private debugStats = false;
+  /** the rider's shake comfort (render3d/shake.ts) */
+  private comfort = 1;
+  /** the tier last drawn and when the rider last shifted (performance.now ms) */
+  private tierSeen = 0; private shiftAt = -1e9;
   /** 0..1 smoothed Overdrive (sprinting) for cable heat, flame, muzzle and edge shimmer */
   private odBlend = 0;
   private hitFx = new HitFeedback();
@@ -150,6 +166,8 @@ export class TdRenderer implements GameRenderer {
     this.hudControls = !!ctx.hudControls;
     this.insets = ctx.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
     this.color = ctx.profile.color || this.color;
+    this.debugStats = !!ctx.profile.settings?.debugStats;
+    this.comfort = COMFORT_SCALE[shakeComfort()];
     this.aliens = new AlienLayer(import.meta.env.BASE_URL);
     this.battlefield = new Battlefield(import.meta.env.BASE_URL, (baked) => { this.bg = null; if (baked) this.art?.offer(baked, this.view.turned); });
     this.machinery = new Machinery(import.meta.env.BASE_URL);
@@ -167,6 +185,7 @@ export class TdRenderer implements GameRenderer {
         if (!this.mounted) return;
         try { this.world = new m.World3D(); } catch (err) { console.warn('3D battlefield unavailable, drawing 2D', err); this.world = null; return; }
         stack.insertBefore(this.world.canvas, stack.firstChild);
+        this.world.onHitch = (what, ms) => { if (import.meta.env.DEV) console.debug('[td] hitch', what, Math.round(ms)); if (this.riding && ms > 8) this.frames.mark(what, ms, this.frames.frames / 60); };
         this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area); this.sendPadOrder();
       }).catch((err) => console.warn('3D battlefield failed to load, drawing 2D', err));
       stack.appendChild(this.canvas);
@@ -447,7 +466,7 @@ export class TdRenderer implements GameRenderer {
     } else if (h.cls === 'resisted') {
       this.burst(x, y, '#c8ccd2', 3, 24 * k, 0.35 * k, 0.22);
       if (room()) { const a = Math.random() * TAU, v = 60 * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.16, size: 2.2 * k, color: '#eef2f6', kind: 'streak' }); }
-      play('clank', { minGapS: 0.07, vol: 0.55, pitch: 0.9 + Math.random() * 0.2 });
+      this.sfx.want('clank', { minGapS: 0.07, vol: 0.55, pitch: 0.95 });
     }
     if (h.big && h.dmg >= 1) this.particles.push({ x: x + (Math.random() - 0.5) * 2 * k, y: y - 3 * k, vx: 0, vy: -14 * k, age: 0, life: 0.6, size: Math.max(11, 2.2 * k), color: h.cls === 'strong' ? '#ffe9a8' : h.cls === 'resisted' ? '#b8bcc4' : '#ffffff', kind: 'text', text: `${Math.round(h.dmg)}` });
   }
@@ -529,7 +548,7 @@ export class TdRenderer implements GameRenderer {
         glowAt(g, '#ff9a3a', lx, ly, 1.6 * k, 0.9);
       }
       g.restore();
-      if (this.wall - this.alarmAt > ALARM_EVERY_S) { this.alarmAt = this.wall; play('alarm', { vol: 0.4 }); }
+      if (this.wall - this.alarmAt > ALARM_EVERY_S) { this.alarmAt = this.wall; this.sfx.want('alarm', { vol: 0.4 }); }
     }
   }
   /** A fuel-blooded red alien killed by fire bursts into flame: the painted ignition burst. */
@@ -585,16 +604,42 @@ export class TdRenderer implements GameRenderer {
     }
   }
 
+  /** cadence eased over a fraction of a stroke (the 3 s average lags a surge by seconds): the hum follows the legs */
+  private cadenceQ = 0; private cadenceAt = 0;
+  private quickCadence(bike: Readonly<BikeState>): number {
+    const now = performance.now(), dt = this.cadenceAt ? Math.min(0.1, (now - this.cadenceAt) / 1000) : 1; this.cadenceAt = now;
+    const raw = bike.raw?.cadence ?? bike.cadence3s;
+    this.cadenceQ += (raw - this.cadenceQ) * Math.min(1, dt / 0.35);
+    return this.cadenceQ;
+  }
+  /** Frame times while riding; when a ride ends, its report becomes the results' perf line (and the console's). */
+  private trackFrames(s: TdSnapshot, run: boolean, nowMs: number) {
+    if (run) {
+      if (!this.riding) { this.riding = true; this.frames.reset(); this.frameAt = -1; }
+      if (this.frameAt > 0) this.frames.add(nowMs - this.frameAt);
+      this.frameAt = nowMs;
+      return;
+    }
+    this.frameAt = -1;
+    if (s.loading) return; // a level change mid-ride: the ride goes on
+    if (!this.riding) return;
+    this.riding = false;
+    if (this.frames.frames < 600) return; // under ~10 s: nothing to say
+    const r = this.frames.report();
+    this.perfLine = reportLine(r);
+    console.info('[td] frame report', r);
+    try { const k = 'td.perf', list = JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[]; list.unshift({ at: new Date().toISOString(), ...r }); localStorage.setItem(k, JSON.stringify(list.slice(0, 5))); } catch { /* storage unavailable */ }
+  }
   /** New sim fx (by id) become particles / shake / flashes once. */
   private consumeFx(s: TdSnapshot, allowHitStop: boolean) {
     const k = this.k;
     for (const f of s.fx) {
       if (f.id <= this.lastFx) continue;
       this.lastFx = Math.max(this.lastFx, f.id);
-      if (f.kind === 'burst' && allowHitStop) play('ignite', { minGapS: 0.08, vol: 0.8 });
+      if (f.kind === 'burst' && allowHitStop) this.sfx.want('ignite', { minGapS: 0.08, vol: 0.8 });
       if (f.kind === 'death') {
         const c = COL[f.color], { x, y } = this.P(f.x, f.y);
-        if (allowHitStop && !f.big) play('chitinCrunch', { minGapS: 0.05, vol: 0.7, pitch: 0.85 + Math.random() * 0.3 });
+        if (allowHitStop && !f.big) this.sfx.want('chitinCrunch', { minGapS: 0.05, vol: 0.7 });
         if (!this.world) this.burst(x, y, c, f.big ? (this.aliens?.ready ? 10 : 26) : 8, (f.big ? 40 : 26) * k, (f.big && !this.aliens?.ready ? 1 : 0.6) * k, f.big ? 0.6 : 0.45); // puppets: gibs carry heavy deaths
         if (f.big && !this.world) { // (3D: the alien's own gibs, ichor and fire carry its death)
           if (!f.fire) this.ring(x, y, c, 1 * k, 9 * k, 0.45); // a fire death bursts into painted flame instead
@@ -613,7 +658,7 @@ export class TdRenderer implements GameRenderer {
         }
       } else if (f.kind === 'bossIntro') {
         if (!allowHitStop) continue;
-        this.intro = { at: this.wall, wave: f.wave, color: f.color }; this.shake = Math.max(this.shake, 0.55); play('rumble', { vol: 1.2 }); play('roar', { vol: 0.6, pitch: 0.7 });
+        this.intro = { at: this.wall, wave: f.wave, color: f.color }; this.shake = Math.max(this.shake, 0.55); this.sfx.want('rumble', { vol: 1.2 }); this.sfx.want('roar', { vol: 0.6, pitch: 0.7 });
       } else if (f.kind === 'hitStop') {
         if (allowHitStop) this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + Math.min(0.1, f.seconds) * 1000);
       } else if (f.kind === 'boom' && f.mortar) { // a Mortar shell throws gravel and hot shrapnel, not fire
@@ -653,7 +698,7 @@ export class TdRenderer implements GameRenderer {
     for (const c of s.cues) {
       if (c.id <= this.lastCue) continue;
       this.lastCue = c.id;
-      const m = CUES[c.name]; if (m) play(m.s, { minGapS: m.gap, vol: m.vol, pitch: m.pitch });
+      const m = CUES[c.name]; if (m) this.sfx.want(m.s, { minGapS: m.gap, vol: m.vol, pitch: m.pitch });
       this.dynamo.cue(c.name);
     }
   }
@@ -679,7 +724,16 @@ export class TdRenderer implements GameRenderer {
     const waiting = !!s.loading && (this.world ? !world : !this.bgReal);
     if (!s.loading) this.readySent = false;
     else if (!waiting && !this.readySent) { this.readySent = true; cableRoutes(this.geo.level); this.send?.({ type: 'levelReady' }); } // routes are cached: plan them under the loading card
-    this.hud.render(s, this.L, this.W, waiting ? { progress: this.world ? this.worldProgress : this.battlefield.progress(this.geo.level) } : null);
+    const nowMs = performance.now(), run = s.phase === 'run' && !s.over && !s.loading;
+    this.trackFrames(s, run, nowMs);
+    if (run && this.tierSeen && s.tier !== this.tierSeen) { // a shift answers at once: clunk, turret rock, tier flash
+      const dir = Math.sign(s.tier - this.tierSeen);
+      this.sfx.want('clank', { vol: 0.9, pitch: dir > 0 ? 1.3 : 0.8 }, 10); this.shiftAt = nowMs; this.world?.shiftTier(dir);
+    }
+    this.tierSeen = run ? s.tier : 0;
+    const intro = this.world?.director.introduces(s);
+    const extras = { tip: this.coach.tip(s, intro ? { kind: intro.kind, element: intro.element } : null), shiftK: Math.max(0, 1 - (nowMs - this.shiftAt) / 600), perf: this.debugStats ? this.perfLine : '' };
+    this.hud.render(s, this.L, this.W, waiting ? { progress: this.world ? this.worldProgress : this.battlefield.progress(this.geo.level) } : null, extras);
     if (waiting) { this.holdMenuFrame(); return; }
     this.heldDim = false;
     const g = this.g, k = this.k, L = this.L;
@@ -690,22 +744,32 @@ export class TdRenderer implements GameRenderer {
     const t = s.t;
     this.playCues(s);
     this.consumeFx(s, !firstFrame);
-    if (s.phase === 'run') { for (const h of this.hitFx.hits(s.enemies, s.t)) this.hitFeedback(h); for (const c of this.hitFx.callouts(s.fx, s.t)) this.callout(c); }
+    if (s.phase === 'run') {
+      for (const h of this.hitFx.hits(s.enemies, s.t)) this.hitFeedback(h);
+      for (const c of this.hitFx.callouts(s.fx, s.t)) { this.callout(c); if (c.key.startsWith('multi') && !firstFrame) this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + 45); }
+    }
     { // Exposed window: the first hit on the boss lands in slow motion (one short freeze, capped like hit-stop)
       const b = s.enemies.find((e) => e.kind === 'boss'), w = this.exposedWindow;
       if (b?.exposed && !w.open) { w.open = true; w.since = s.t; w.slowed = false; } else if (!b?.exposed) w.open = false;
       if (b && w.open && !w.slowed && b.hitT >= w.since && b.hitT > 0 && !firstFrame) { w.slowed = true; this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + 100); this.flash = { color: COL.gold, a: Math.max(this.flash.a, 0.18) }; }
     }
     this.dynamo.update({
-      active: s.phase === 'run' && !s.over, cadence: bike.cadence3s, ftpFraction: bike.ftpFraction, crankRevs: bike.crankRevs, overdrive: s.overdrive,
+      active: s.phase === 'run' && !s.over, cadence: this.quickCadence(bike), ftpFraction: bike.ftpFraction, crankRevs: bike.crankRevs, overdrive: s.overdrive,
       weapon: s.weapon, gatlingFiring: s.fx.reduce((n, f) => n + (f.kind === 'tracer' && t - f.t0 < 0.2 ? 1 : 0), 0),
       flaming: s.flaming, flamePower: s.flamePower, railCharging: s.railCharging, railProgress: s.railProgress, railFull: s.railCharges >= s.railMaxCharges,
     }, s.t, realDt);
-    if (performance.now() < this.hitStopUntil) return;
+    this.sfx.flush();
+    // hit-stop: the world holds still for a few frames (the DOM HUD and sound carry on); its first frame is drawn hot
+    if (performance.now() < this.hitStopUntil) {
+      if (this.heldFrame) return;
+      this.heldFrame = true; if (this.world) this.world.impact = 1; else this.flash = { color: '#fff6e0', a: Math.max(this.flash.a, 0.1) };
+    } else this.heldFrame = false;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (this.world) {
-      g.clearRect(0, 0, this.canvas.width, this.canvas.height); world?.render(s, bike); this.sendPadOrder(false);
+      g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      if (world) world.shake = this.shake * this.comfort;
+      world?.render(s, bike); this.sendPadOrder(false);
       const rc = this.recenter, free = world?.director.mode === 'free';
       if (rc && (rc.style.display !== 'none') !== free) {
         const R = this.L.area;
@@ -718,7 +782,8 @@ export class TdRenderer implements GameRenderer {
 
     // camera shake (field only)
     this.shake = Math.max(0, this.shake - realDt * 2.5);
-    const sh = this.shake * this.shake * 1.6 * k;
+    // (3D: the world's camera shakes instead, and the overlay follows it through project())
+    const sh = this.world ? 0 : this.shake * this.shake * 1.6 * k * this.comfort;
     g.save(); g.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
 
     const { x: bx, y: by } = this.P(this.geo.base.x, this.geo.base.y), rot = this.view.rot;
@@ -1121,7 +1186,7 @@ export class TdRenderer implements GameRenderer {
       g.restore();
     }
     const charge = s.boss?.id === e.id ? s.boss.charge : null;
-    if (charge) {
+    if (charge && !this.world) { // (3D: the charge streak burns down the road itself, render3d/telegraph.ts)
       const pulse = charge === 'warn' ? 0.5 + 0.5 * Math.sin(t * 16) : 1, len = r * (charge === 'warn' ? 1.6 : 2.4);
       g.save(); g.globalAlpha = 0.35 + 0.5 * pulse; g.strokeStyle = COL.red; g.lineWidth = Math.max(2, this.k * 0.6);
       for (let i = 0; i < 3; i++) { // chevrons along its heading

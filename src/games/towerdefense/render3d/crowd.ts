@@ -5,7 +5,7 @@
 // geometry) and the renderer drives its arc position from the enemy's distance along it, so feet plant where the
 // sim's body moves.
 import * as THREE from 'three';
-import { mergeStaticAll } from './merge';
+import { mergeStaticKind } from './merge';
 import { AlienSkin } from './skin';
 import { withDetail } from './three';
 import { Warrior } from './warrior';
@@ -98,7 +98,8 @@ export class Crowd {
         for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body, S }); });
         // bake each part's rigid pieces into one mesh per material; the exercise walks it, jolts it and lets it settle, so
         // anything that moves in any of those stays separate (see wave.ts)
-        mergeStaticAll(objs, (check) => {
+        // the first of a species exercises; the rest replay it when their trees line up (render3d/merge.ts)
+        mergeStaticKind(`alien:${species}`, objs, (check) => {
           const p = V(0, 0, 0);
           for (let j = 0; j < 150; j++) {
             if (j === 40) a.hit(p.copy(a.centre).add(V(0.5, 0.3, 0)), 1, 'lightning');

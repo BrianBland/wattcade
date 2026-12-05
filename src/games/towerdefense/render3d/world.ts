@@ -23,7 +23,7 @@ const ROAD_CUT = 0.16;
 import { HAZE, buildTerrain, groundAt, type Terrain } from './terrain';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly } from './shadow';
-import { mergeStatic } from './merge';
+import { mergeStatic, mergeStaticKind, planned } from './merge';
 import { Crowd, START, Track, speciesOf, type Member } from './crowd';
 import { Outpost, type Head } from './outpost';
 import { Bolt, TeslaTower } from './tesla';
@@ -33,9 +33,12 @@ import { RailTrace } from './rail';
 import type { Weapon } from './kit';
 import { V, rng } from './util';
 import { Director, ZOOM, applyPose, setLook, type Pose, type Rect, type Stage } from './camera';
+import { shakeOffset } from './shake';
+import { Telegraphs } from './telegraph';
+import { FALL_S } from '../render/structureFx';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
-interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3 }
+interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean }
 /** a corpse stays this long (sim seconds) before its alien goes back to the pool */
 const CORPSE_S = 6;
 /** world units from a Flame Tower's pad centre to its nozzle */
@@ -90,6 +93,17 @@ export class World3D {
   private shadowKey = ''; private shadowTick = 0;
   private head: Head = 'gatling';
   private _v = new THREE.Vector3(); private _cam = new THREE.PerspectiveCamera();
+  /** screen-shake trauma (the renderer's shake, comfort-scaled; world.ts moves the camera by it, so the overlay follows) */
+  shake = 0;
+  /** an impact frame is due: the next frame is drawn hot (exposure and bloom up) before a hit-stop holds it */
+  impact = 0;
+  /** slow work done mid-ride (a tower or alien pool built): name and milliseconds, for the frame report */
+  onHitch: ((what: string, ms: number) => void) | null = null;
+  /** the rider's cadence (rpm) eased over a fraction of a stroke: what the flywheel turns at */
+  private crank = 0;
+  /** this frame is the first of a level (its towers are already standing: no drops) */
+  private fresh = true;
+  private telegraphs: Telegraphs;
 
   constructor() {
     { const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search); setLook(Number(q.get('lens')) || undefined, Number(q.get('pitch')) || undefined); }
@@ -109,6 +123,7 @@ export class World3D {
     sun.position.set(-10, 8.5, -4); // ~37° up: the bigger turret and the carved road walls keep their shadows short sun.target.position.set(0, 0, 0);
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
+    this.telegraphs = new Telegraphs(scene);
     this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
     // bloom: only HDR-bright pixels spill light; the glow is added in the output pass (see dev/td-3d.ts for why)
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
@@ -170,6 +185,11 @@ export class World3D {
         onStep(0.6 + 0.35 * (i + 1) / START.length); await pause(); if (cancelled()) return false;
       }
     }
+    // the first tower of each kind exercises its parts (half a second on a slow device): do it under the loading card,
+    // so a tower built mid-ride replays it (merge.ts mergeStaticKind) and its materials are already compiled
+    for (const kind of Object.keys(TOWERS)) if (!planned(`tower:${kind}`)) { this.dropTower(this.makeTower(kind, 0)); await pause(); if (cancelled()) return false; }
+    // a Tesla's first chain should not build (and compile) its bolts mid-ride
+    while (this.bolts.length < 8) { const bo = new Bolt(0.011, 0.2); bo.group.visible = false; this.scene.add(bo.group); this.bolts.push({ b: bo, until: 0, pts: [], reT: 0 }); }
     this.scene.updateMatrixWorld(true);
     this.renderer.compile(this.scene, this.camera);
     onStep(1);
@@ -186,6 +206,7 @@ export class World3D {
     if (this.cables) { this.scene.remove(this.cables.root); disposeTree(this.cables.root); this.cables = null; this.cablesKey = ''; }
     if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); this.terrain = null; }
     for (const b of this.bolts) b.b.group.visible = false;
+    this.telegraphs.clear();
     this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1;
     this.level = null;
   }
@@ -272,11 +293,15 @@ export class World3D {
   // ---------- the frame ----------
   render(s: TdSnapshot, bike: Readonly<BikeState>) {
     if (!this.level || !this.outpost || !this.crowd) return;
-    const t = s.t, dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT)); this.lastT = t;
+    const t = s.t, dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT)); this.fresh = this.lastT < 0; this.lastT = t;
     const run = s.phase === 'run';
     // the camera eases on sim time, or real time while the sim stands still (menus, loading)
     const now = performance.now() / 1000, real = this.realT ? Math.min(0.1, now - this.realT) : 0; this.realT = now;
     this.aim(dt > 0 ? dt : real, s);
+    if (this.shake > 0.01) { // the shake moves the camera itself, so project() (the overlay, taps) follows it
+      const o = shakeOffset(this.shake, now, this.k), u = 1 / Math.max(1e-3, this.director.scale(this.H));
+      this.camera.translateX(o.x * u); this.camera.translateY(o.y * u); this.camera.rotateZ(o.roll); this.camera.updateMatrixWorld(true);
+    }
     this.syncTowers(s);
     this.consumeFx(s);
     if (run) this.syncEnemies(s);
@@ -288,8 +313,11 @@ export class World3D {
     const hp = s.baseHp / Math.max(1, s.baseMaxHp); this.outpost.setDamage(s.over || hp < 0.4 ? 2 : hp < 0.75 ? 1 : 0);
     const tgt = s.enemies.find((e) => e.id === s.targetId), base = this.level.turret;
     const aimAt = tgt ? this.centreOf(tgt) : worldAt(base.x + Math.sin(s.aimAngle) * 30, base.y - Math.cos(s.aimAngle) * 30, 0.2);
-    this.outpost.update(t, dt, run ? aimAt : null, Math.max(0.2, (bike.cadence3s || 0) / 60));
+    // the flywheel follows the legs within a stroke (the 3 s cadence lags a surge by seconds)
+    const rpm = bike.raw?.cadence ?? bike.cadence3s ?? 0; this.crank += (rpm - this.crank) * Math.min(1, (dt > 0 ? dt : real) / 0.35);
+    this.outpost.update(t, dt, run ? aimAt : null, Math.max(0.2, this.crank / 60));
     this.updateTowers(s, t, dt);
+    this.telegraphs.update(s, now, (e) => this.trackOf(e), (e) => this.centreOf(e));
     // fixed-step effects
     this.physAcc += dt;
     while (this.physAcc >= 1 / 120) { this.lob.step(1 / 120); this.trace.step(1 / 120); this.stepFlames(s, 1 / 120); this.physAcc -= 1 / 120; }
@@ -303,6 +331,9 @@ export class World3D {
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
     this.renderer.shadowMap.needsUpdate = (this.shadowTick & 1) === 0 || dt === 0;
     this.bloom.threshold = 1.25;
+    // impact frame: one frame drawn hot (a hit-stop then holds it)
+    const hot = this.impact > 0; this.impact = 0;
+    this.renderer.toneMappingExposure = hot ? 1.45 : 0.9; this.bloom.strength = hot ? 1.1 : 0.55;
     this.composer.render();
   }
 
@@ -312,8 +343,12 @@ export class World3D {
       live.add(tv.pad);
       let e = this.towers.get(tv.pad);
       if (e && e.kind !== tv.kind) { this.dropTower(e); this.towers.delete(tv.pad); e = undefined; }
-      if (!e) { e = this.makeTower(tv.kind, tv.pad); this.towers.set(tv.pad, e); }
-      if (e.level !== tv.level) { e.level = tv.level; e.t.setLevel(Math.max(1, Math.min(5, tv.level))); }
+      if (!e) {
+        const t0 = performance.now();
+        e = this.makeTower(tv.kind, tv.pad); this.towers.set(tv.pad, e);
+        if (!this.fresh) { e.dropAt = s.t; this.onHitch?.(`tower: ${tv.kind}`, performance.now() - t0); } // built mid-ride: it drops in
+      }
+      if (e.level !== tv.level) { if (!this.fresh && tv.level > e.level && e.dropAt < s.t - 1) { e.dropAt = s.t; e.built = false; } e.level = tv.level; e.t.setLevel(Math.max(1, Math.min(5, tv.level))); }
     }
     for (const [pad, e] of this.towers) if (!live.has(pad)) { this.dropTower(e); this.towers.delete(pad); }
     // the cables run to the built pads
@@ -331,7 +366,8 @@ export class World3D {
     if (t instanceof PrismLens) { t.staticReflections(); t.solidGlass(); }
     // merge its still parts: run it through every level and its firing cycle so anything that moves stays apart
     const R = rng(5), aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6), V(-1.6, 0.1, -0.4)].map((p) => p.add(at)), cam = this.camera;
-    mergeStatic(t.root, (check) => {
+    // (the first of each kind exercises; later ones replay what it showed: building mid-ride must not stall the ride)
+    mergeStaticKind(`tower:${kind}`, t.root, (check) => {
       for (let l = 1; l <= 5; l++) {
         t.setLevel(l); check();
         for (let i = 0; i < 240; i++) {
@@ -346,11 +382,12 @@ export class World3D {
     }, undefined, true);
     t.root.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = false; }); // a field of tower lights would cost every lit pixel
     t.setLevel(1);
-    return { kind, level: 1, t, arcT: 0, firing: -1, aim: at.clone().add(V(0, 0, -1)) };
+    return { kind, level: 1, t, arcT: 0, firing: -1, aim: at.clone().add(V(0, 0, -1)), base: t.root.position.clone(), dropAt: -99, built: true };
   }
   private updateTowers(s: TdSnapshot, t: number, dt: number) {
     for (const [pad, e] of this.towers) {
       const tv = s.towers.find((x) => x.pad === pad); if (!tv) continue;
+      this.dropIn(e, s.t);
       const p = this.geo!.pads[pad], range = TOWERS[tv.kind as keyof typeof TOWERS]?.range ?? 20;
       worldAt(p.x + Math.sin(tv.angle) * range * 0.6, p.y - Math.cos(tv.angle) * range * 0.6, 0.15, e.aim);
       const tw = e.t;
@@ -360,6 +397,21 @@ export class World3D {
       else if (tw instanceof PrismLens) tw.update(t, dt, this.camera);
       else tw.update(t, dt, e.aim);
     }
+  }
+  /** a new tower falls onto its pad and squashes as it lands (an upgrade just bounces); matches the 2D drop's timing */
+  private dropIn(e: TowerEntry, t: number) {
+    const age = t - e.dropAt, settle = 0.22;
+    if (age < 0 || age > FALL_S + settle + 0.05) {
+      if (e.dropAt > -99) { e.t.root.position.copy(e.base); e.t.root.scale.setScalar(TOWER_S); e.t.root.updateMatrixWorld(true); e.dropAt = -99; }
+      return;
+    }
+    const r = e.t.root, f = Math.min(1, age / FALL_S), land = Math.max(0, age - FALL_S) / settle;
+    const lift = e.built ? (1 - f * f) * 4.5 : 0;
+    // squash on landing: flatten and widen, then spring back with a little overshoot
+    const sq = land > 0 && land < 1 ? Math.sin(land * Math.PI) * (1 - land) * (e.built ? 0.28 : 0.16) : 0;
+    r.position.set(e.base.x, e.base.y + lift, e.base.z);
+    r.scale.set(TOWER_S * (1 + sq * 0.5), TOWER_S * (1 - sq), TOWER_S * (1 + sq * 0.5));
+    r.updateMatrixWorld(true);
   }
   private flaming(tv: TdSnapshot['towers'][number], s: TdSnapshot) { return tv.burstAt !== undefined && tv.burstS !== undefined && s.t >= tv.burstAt && s.t < tv.burstAt + tv.burstS; }
   private stepFlames(s: TdSnapshot, dt: number) {
@@ -371,6 +423,10 @@ export class World3D {
     }
   }
 
+  /** the track an enemy walks or flies */
+  private trackOf(e: EnemyView): Track | null {
+    return (e.flying ? this.flights[e.route] ?? this.flights[0] : this.lanes[e.lane ?? 0] ?? this.lanes[0]) ?? null;
+  }
   /** where an enemy's body is in the world now (its alien's centre, else its sim position) */
   private centreOf(e: EnemyView): THREE.Vector3 {
     const m = this.slots.get(e.id); if (m) return m.a.centre.clone().multiplyScalar(m.S);
@@ -385,7 +441,9 @@ export class World3D {
       if (!track) continue;
       if (!m) {
         const lane0 = !flying && (e.lane ?? 0) === 0 && BRIDGES.length > 0;
-        m = crowd.take(speciesOf(e.kind, e.element), e.id, track, 0, lane0 ? (x, z, q) => groundOn(x, z, q, groundAt) : (x, z) => groundAt(x, z));
+        const ms0 = crowd.buildMs, sp = speciesOf(e.kind, e.element);
+        m = crowd.take(sp, e.id, track, 0, lane0 ? (x, z, q) => groundOn(x, z, q, groundAt) : (x, z) => groundAt(x, z));
+        if (crowd.buildMs > ms0) this.onHitch?.(`aliens: ${sp}`, crowd.buildMs - ms0);
         m.hitT = e.hitT;
         this.slots.set(e.id, m);
       }
@@ -549,6 +607,8 @@ export class World3D {
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
 
+  /** the rider shifted a tier: the turret clunks at once (the trainer eases into the new level over a second or two) */
+  shiftTier(dir: number) { this.outpost?.shift(dir); }
   /** stats for the dev overlay */
   info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
   dispose() {

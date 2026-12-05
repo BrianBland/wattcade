@@ -141,6 +141,11 @@ export class Director {
 
   /** forget everything (a new level or run) */
   reset() { this.pose = this.goal = null; this.manual = null; this.introduced.clear(); this.introIds = []; this.cursor = -1; this.buildUntil = this.introUntil = -1; this.introAt = -99; this.ovKey = ''; }
+  /** the alien the camera is introducing now (one of its kind on the field), else null */
+  introduces(s: TdSnapshot): TdSnapshot['enemies'][number] | null {
+    if (this.mode !== 'intro') return null;
+    return s.enemies.find((e) => this.introIds.includes(e.id)) ?? null;
+  }
   /** back to the view (Recenter, a double tap) */
   recenter() { this.manual = null; }
   /** the rider's own view from a gesture */

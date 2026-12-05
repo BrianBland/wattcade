@@ -9,6 +9,10 @@ import { STAGE_NAME, flowLabel, rideObjective } from './objectives';
 import { levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } from './levelSelect';
 import type { TdLevel } from '../sim/level';
 import { THEME_CSS } from './theme';
+import type { CoachTip } from './coach';
+
+/** what the renderer adds to the HUD beyond the snapshot: a coaching tip, the tier-shift flash (1 → 0), the results' frame report */
+export interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string }
 
 export interface Hit extends Box { action: unknown }
 /** Below this width the HUD goes narrow: one column of ride-select cards, with landscape-shaped pictures. */
@@ -56,6 +60,9 @@ const CSS = `
 .td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
 .td-hud:not([data-narrow=true]):not([data-column=true]) .td-tier { width:min(320px, 42vw); }
 .td-tier-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.td-tier-name { --shift:0; display:inline-block; transform:scale(calc(1 + .28 * var(--shift))); text-shadow:0 0 calc(14px * var(--shift)) var(--td-brassHi, #ffd24a); }
+.td-perf { display:block; margin-top:6px; opacity:.7; font-size:12px; font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .td-tier-name { transform:none; } }
 .td-tier-foot { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
 .td-tier-foot > span { flex:none; font-size:14px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--v); }
 .td-tier-head > .td-key { width:36px; height:30px; font-size:20px; }
@@ -366,7 +373,8 @@ export function armsHtml(s: TdSnapshot): string {
       + `${mounting ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
   }).join('')}</div>`;
 }
-export function tierHtml(s: TdSnapshot): string {
+/** `shiftK`: 1 right after a shift, easing to 0 (the tier name flashes and pops so the shift reads before the trainer eases) */
+export function tierHtml(s: TdSnapshot, shiftK = 0): string {
   const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
   const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
   const pct = (ftp: number) => `${(Math.min(1, Math.max(0, (ftp - lo) / span)) * 100).toFixed(1)}%`;
@@ -377,7 +385,7 @@ export function tierHtml(s: TdSnapshot): string {
   }).join('');
   const key = (step: -1 | 1) => `<button class="td-key${(step > 0 ? call > s.tier : call < s.tier) ? ' cue' : ''}" data-command="tier" data-step="${step}" aria-label="Tier ${step > 0 ? 'up' : 'down'}">${step > 0 ? '+' : '−'}</button>`;
   return `<div class="td-tier ${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}${call !== s.tier ? `, the wave calls for ${roman(call)}` : ''}">`
-    + `<div class="td-tier-head">${key(-1)}<b class="td-tier-name">Tier ${roman(s.tier)}</b>${key(1)}</div>`
+    + `<div class="td-tier-head">${key(-1)}<b class="td-tier-name"${shiftK > 0.01 ? ` style="--shift:${shiftK.toFixed(2)}"` : ''}>Tier ${roman(s.tier)}</b>${key(1)}</div>`
     + `<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}`
     + `<b class="td-needle" style="left:${pct(s.power.nowFtp)}"></b></div>`
     + `<div class="td-tier-foot"><strong class="td-verdict">${esc(v.word)}</strong><span>${watts(s, s.power.nowFtp)} W</span></div></div>`;
@@ -511,7 +519,7 @@ export class TdHud {
     for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menu, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
     if (L.objective) this.place(this.objective, L.objective);
   }
-  render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null) {
+  render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
     this.resize(L, W);
     const turned = L.field.turned, art: ArtLookup = (l, preview) => this.art?.(l, turned, preview) ?? null;
     const cardTurned = turned || W < NARROW_W, cardArt: ArtLookup = (l, preview) => this.art?.(l, cardTurned, preview) ?? null;
@@ -540,7 +548,7 @@ export class TdHud {
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
       : L.objective ? '' : radarHtml(s, 'h', this.scope.h);
     const counters = { gatling: 'blue', flame: 'red', rail: 'purple' }[s.weapon];
-    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s) : ''}</div>${run ? tierHtml(s) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
+    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s) : ''}</div>${run ? tierHtml(s, extras.shiftK ?? 0) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
     if (boss) {
@@ -553,12 +561,14 @@ export class TdHud {
       this.bossBar.className = `td-box td-bossbar ${boss.color}${boss.exposed ? ' exposed' : boss.telegraph ? ' telegraph' : ''}`;
       this.html(this.bossBar, bossBarHtml(boss));
     }
+    const tip = extras.tip && s.flow?.stage !== 'boss' ? extras.tip : null;
+    if (!headline && tip) { headline = tip.title; sub = tip.target; }
     if (!headline && bn && s.t - bn.t0 < 4 && !intro) { headline = bn.text; sub = bn.sub; }
     this.event.hidden = !!L.objective || !run || incoming || !!s.workshop || !headline;
     this.html(this.event, `<b>${esc(headline)}</b><span>${esc(sub)}</span>`);
     this.objective.hidden = !L.objective || !run || !!s.workshop;
     if (L.objective) {
-      const o = rideObjective(s);
+      const o = tip ? { label: 'Tip', title: tip.title, target: tip.target, detail: tip.detail, progress: undefined } : rideObjective(s);
       this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v)}`);
     }
     this.menu.hidden = !s.garage;
@@ -572,7 +582,7 @@ export class TdHud {
       const body = gv.page === 'campaign'
         ? `<small>${auto} · ◀▶▲▼ choose · A ride · B back</small>${levelSelectHtml(gv, art, (l, preview) => this.art?.(l, true, preview) ?? null)}`
         : results
-          ? `<small>${auto} · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}`
+          ? `<small>${auto} · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}${extras.perf ? `<small class="td-perf">${esc(extras.perf)}</small>` : ''}`
           : `<small>${auto} · ▲▼ choose · A select · B start</small>${modesHtml(gv, { quick: s.nextMaps?.[0] && knownLevel(s.nextMaps[0]), endless: s.nextMaps?.[1] && knownLevel(s.nextMaps[1]) }, cardArt)}`;
       this.menu.classList.toggle('td-campaign', gv.page === 'campaign');
       this.html(this.menu, head + body);

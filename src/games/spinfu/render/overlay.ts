@@ -1,0 +1,736 @@
+// Punchy WarioWare / Japanese arcade 2D canvas overlay for Spin-Fu!
+// Features weapon-matched impact FX (balloon pop-rings, diagonal anime knife slashes,
+// cartoon wind-gust curls, water splashes, pink glove slaps, and selective tasteful comic bangs),
+// plus a Sprint Cut Counter during continuous Conveyor-Belt Sprint waves.
+import type { ImpactStyle, SpinFuSnapshot, WeightClass } from '../sim/types';
+import { sfFont } from './fonts';
+import type { SpinFuLayout } from './layout';
+
+export interface ProjectedImpact {
+  x: number;
+  y: number;
+  style: ImpactStyle;
+  word?: string;
+  color: string;
+  accent: string;
+  size: number;
+  seed: number;
+  u: number;
+}
+
+const WEIGHT_TAG: Record<WeightClass, { label: string; color: string }> = {
+  feather: { label: 'LIGHT', color: '#2de2a6' },
+  swarm: { label: 'FAST!', color: '#ffef3d' },
+  cruise: { label: 'STEADY', color: '#4bc6ff' },
+  heavy: { label: 'HEAVY!', color: '#ff5c33' },
+  sprint: { label: 'SPRINT!', color: '#ff9500' },
+  boss: { label: 'BOSS!!', color: '#ff1f5a' },
+};
+
+function comicText(
+  g: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  px: number,
+  fill: string | CanvasGradient,
+  opts: { align?: CanvasTextAlign; ink?: number; shadow?: number; sticker?: boolean } = {},
+): void {
+  const align = opts.align ?? 'center';
+  const ink = opts.ink ?? Math.max(5, Math.round(px * 0.14));
+  const sh = opts.shadow ?? Math.max(4, Math.round(px * 0.1));
+
+  g.save();
+  g.font = sfFont(px);
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.miterLimit = 2;
+
+  g.fillStyle = '#120821';
+  g.strokeStyle = '#120821';
+  g.lineWidth = ink + (opts.sticker ? 6 : 0);
+  g.strokeText(text, x + sh, y + sh);
+  g.fillText(text, x + sh, y + sh);
+
+  if (opts.sticker) {
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = ink + 6;
+    g.strokeText(text, x, y);
+  }
+
+  g.strokeStyle = '#120821';
+  g.lineWidth = ink;
+  g.strokeText(text, x, y);
+
+  g.fillStyle = fill;
+  g.fillText(text, x, y);
+  g.restore();
+}
+
+function drawStarburst(
+  g: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  spikes: number,
+  rot: number,
+  valley = 0.64,
+  seed = 0,
+): void {
+  g.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const a = rot + (i * Math.PI) / spikes;
+    const jitter = i % 2 === 0 ? 0.88 + 0.24 * Math.sin(i * 3.7 + seed * 19) : valley;
+    const px = cx + Math.cos(a) * rx * jitter;
+    const py = cy + Math.sin(a) * ry * jitter;
+    if (i === 0) g.moveTo(px, py);
+    else g.lineTo(px, py);
+  }
+  g.closePath();
+}
+
+export function drawOverlay(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  lay: SpinFuLayout,
+  snap: SpinFuSnapshot,
+  projectedImpacts: readonly ProjectedImpact[],
+): void {
+  g.clearRect(0, 0, W, H);
+
+  if (snap.studio.impactFrameS > 0.004) {
+    drawImpactFrame(g, W, H, snap.studio.impactFrameS, snap.studio.impactFrameColor);
+  }
+
+  if (snap.studio.curtainClose > 0.01) {
+    drawCurtains(g, W, H, snap.studio.curtainClose);
+  }
+
+  // Tailored weapon-matched hit FX (NO blanket cartoon bangs!)
+  for (const im of projectedImpacts) {
+    drawImpactFx(g, im, lay);
+  }
+
+  drawMinimalHud(g, lay, snap);
+
+  // Conveyor Sprint live score counter OR Orbit Combo burst
+  if (snap.conveyor.active && snap.phase === 'wave') {
+    drawSprintCounter(g, lay, snap);
+  } else if (snap.rider.combo >= 2) {
+    drawComboBurst(g, lay, snap);
+  }
+
+  if (snap.banner.visible) {
+    drawActionSplash(g, lay, snap);
+  }
+
+  drawTimerTape(g, lay, snap);
+}
+
+function drawCurtains(g: CanvasRenderingContext2D, W: number, H: number, close: number): void {
+  const sideW = W * 0.46 * Math.min(1, close);
+  const pleats = 6;
+  g.save();
+  for (const side of [-1, 1] as const) {
+    const x0 = side < 0 ? 0 : W - sideW;
+    const grad = g.createLinearGradient(x0, 0, x0 + sideW, 0);
+    grad.addColorStop(0, '#780823');
+    grad.addColorStop(0.5, '#d41240');
+    grad.addColorStop(1, '#61061c');
+    g.fillStyle = grad;
+    g.fillRect(x0, 0, sideW, H);
+
+    g.fillStyle = 'rgba(255, 195, 130, 0.14)';
+    for (let i = 0; i < pleats; i++) {
+      g.fillRect(x0 + (i / pleats) * sideW, 0, sideW / (pleats * 2.5), H);
+    }
+
+    const trimX = side < 0 ? sideW - 10 : W - sideW;
+    g.fillStyle = '#ffd836';
+    g.fillRect(trimX, 0, 10, H);
+    g.fillStyle = '#120821';
+    g.fillRect(side < 0 ? sideW : W - sideW - 4, 0, 4, H);
+  }
+  g.restore();
+}
+
+/** Tailored per-weapon impact FX: balloon pop-rings, anime slashes, wind gusts, splashes, pink slaps, or selective comic bangs! */
+function drawImpactFx(g: CanvasRenderingContext2D, im: ProjectedImpact, lay: SpinFuLayout): void {
+  if (im.y > lay.safe.y + lay.safe.h - 20 || im.y < lay.safe.y + 14) return;
+
+  const alpha = im.u > 0.58 ? Math.max(0, 1 - (im.u - 0.58) / 0.42) : 1;
+  const rot = (im.seed - 0.5) * 1.1;
+
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(im.x, im.y - (im.word ? im.u * 28 : im.u * 10));
+
+  switch (im.style) {
+    case 'pop_ring': {
+      // Crisp balloon POP ring + snappy radial pop-ticks in the balloon's own color (NO heavy black bang!)
+      const r = 14 + im.u * 38 * im.size;
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = Math.max(1.5, 5 * (1 - im.u));
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
+      g.stroke();
+
+      g.strokeStyle = im.color;
+      g.lineWidth = Math.max(1.5, 3.5 * (1 - im.u));
+      g.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const a = rot + (i * Math.PI) / 3;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * (r * 0.85), Math.sin(a) * (r * 0.85));
+        g.lineTo(Math.cos(a) * (r * 1.38), Math.sin(a) * (r * 1.38));
+        g.stroke();
+      }
+      break;
+    }
+
+    case 'slash': {
+      // Razor-sharp diagonal anime knife/buzzsaw slash streak!
+      const len = 46 * im.size * (0.6 + im.u * 0.7);
+      const thick = Math.max(1.5, 9 * (1 - im.u));
+      g.rotate(rot * 0.7 - 0.55);
+      g.fillStyle = im.accent;
+      g.beginPath();
+      g.moveTo(-len, 0);
+      g.quadraticCurveTo(0, -thick, len, 0);
+      g.quadraticCurveTo(0, thick, -len, 0);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.moveTo(-len * 0.75, 0);
+      g.quadraticCurveTo(0, -thick * 0.45, len * 0.75, 0);
+      g.quadraticCurveTo(0, thick * 0.45, -len * 0.75, 0);
+      g.closePath();
+      g.fill();
+      break;
+    }
+
+    case 'wind': {
+      // Graceful curving cartoon wind-gust swirl ribbons!
+      const r = 16 + im.u * 30 * im.size;
+      g.rotate(rot + im.u * 1.6);
+      g.lineCap = 'round';
+      for (let i = 0; i < 2; i++) {
+        g.strokeStyle = i === 0 ? '#ffffff' : '#8ce4ff';
+        g.lineWidth = Math.max(2, (5 - i) * (1 - im.u * 0.7));
+        g.beginPath();
+        g.arc(i * 6 - 3, i * 4 - 2, r * (0.7 + i * 0.3), i * 1.4, i * 1.4 + Math.PI * 1.15);
+        g.stroke();
+      }
+      break;
+    }
+
+    case 'splash': {
+      // Bright watery / soapy ripple ring + flying splash droplets!
+      const r = 12 + im.u * 34 * im.size;
+      g.strokeStyle = im.accent;
+      g.lineWidth = Math.max(1.5, 4 * (1 - im.u));
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = '#ffffff';
+      for (let i = 0; i < 5; i++) {
+        const a = rot + (i * Math.PI * 2) / 5;
+        const d = r * 1.15;
+        g.beginPath();
+        g.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(2, 5 * (1 - im.u)), 0, Math.PI * 2);
+        g.fill();
+      }
+      break;
+    }
+
+    case 'sparkle': {
+      // Crisp twinkling 4-point comic diamond stars (clean for dusters, shredder, grater)!
+      const s = 18 * im.size * (0.5 + Math.sin(im.u * Math.PI) * 0.8);
+      for (let i = 0; i < 3; i++) {
+        const ox = Math.cos(rot + i * 2.1) * (10 + im.u * 26);
+        const oy = Math.sin(rot + i * 2.1) * (10 + im.u * 22);
+        const sz = s * (i === 0 ? 1 : 0.65);
+        g.fillStyle = i === 0 ? '#ffffff' : im.color;
+        g.beginPath();
+        g.moveTo(ox, oy - sz);
+        g.quadraticCurveTo(ox, oy, ox + sz, oy);
+        g.quadraticCurveTo(ox, oy, ox, oy + sz);
+        g.quadraticCurveTo(ox, oy, ox - sz, oy);
+        g.quadraticCurveTo(ox, oy, ox, oy - sz);
+        g.closePath();
+        g.fill();
+      }
+      break;
+    }
+
+    case 'slap': {
+      // Cheeky, compact hot-pink & white slap-spark with crisp radial lines!
+      const pop = im.u < 0.2 ? 0.4 + (im.u / 0.2) * 0.75 : 1.15 - ((im.u - 0.2) / 0.8) * 0.35;
+      const r = 24 * im.size;
+      g.scale(pop, pop);
+      drawStarburst(g, 0, 0, r, r * 0.88, 8, rot, 0.42, im.seed);
+      g.fillStyle = '#ff4da6';
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+      drawStarburst(g, 0, 0, r * 0.5, r * 0.44, 6, rot + 0.3, 0.45, im.seed);
+      g.fillStyle = '#fff5fa';
+      g.fill();
+      break;
+    }
+
+    case 'crash': {
+      // Refined, selectively sized flat comic-book crash starburst (ONLY on heavy hits & Strike/Spare/Bosses!)
+      const pop = im.u < 0.18 ? 0.42 + (im.u / 0.18) * 0.72 : 1.14 - ((im.u - 0.18) / 0.82) * 0.34;
+      const r = 28 * im.size;
+      g.scale(pop, pop);
+
+      drawStarburst(g, 0, 0, r, r * 0.88, 9, rot, 0.56, im.seed);
+      g.fillStyle = im.color;
+      g.fill();
+      g.lineWidth = 2.4;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+
+      drawStarburst(g, 0, 0, r * 0.68, r * 0.58, 7, rot + 0.35, 0.52, im.seed + 1);
+      g.fillStyle = im.accent;
+      g.fill();
+
+      drawStarburst(g, 0, 0, r * 0.36, r * 0.3, 6, rot - 0.25, 0.5, im.seed + 2);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      break;
+    }
+  }
+
+  // Special comic callout word ONLY for Strike / Spare / K.O. / Break / Oof!
+  if (im.word) {
+    g.rotate(-0.08);
+    comicText(g, im.word, 0, -4, Math.round(36 * Math.min(1.4, im.size)), '#fff566', {
+      ink: 7,
+      shadow: 5,
+      sticker: true,
+    });
+  }
+
+  g.restore();
+}
+
+function drawMinimalHud(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+  const { x, y, h } = lay.header;
+  g.save();
+  comicText(g, `WAVE ${snap.waveNumber}`, x + 6, y + h * 0.28, Math.max(20, h * 0.42), '#ffd836', {
+    align: 'left',
+    ink: 5,
+    shadow: 3,
+  });
+  comicText(g, `${snap.rider.score.toLocaleString()}`, x + 6, y + h * 0.78, Math.max(28, h * 0.62), '#ffffff', {
+    align: 'left',
+    ink: 6,
+    shadow: 4,
+  });
+
+  // Rhythm-Heaven 4-Beat Telegraph Ribbon ("SPEED UP! ● ● ○ ○") OR Active Twist Ribbon ("FEEDING FRENZY!!" / "BOSS AUDIT!!")
+  if (snap.midRush.telegraph || snap.midRush.active) {
+    const cx = lay.safe.x + lay.safe.w / 2;
+    const cy = lay.header.y + lay.header.h * 0.48;
+    const isTelegraph = snap.midRush.telegraph;
+    const beatPulse = isTelegraph ? 1 + Math.abs(Math.sin(snap.t * Math.PI * 2)) * 0.09 : 1 + Math.sin(snap.t * 18) * 0.06;
+    const sx = beatPulse;
+    const sy = 1 / Math.sqrt(beatPulse);
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(-0.04);
+    g.scale(sx, sy);
+    const rw = isTelegraph ? 264 : 236;
+    const rh = isTelegraph ? 42 : 34;
+    const sk = 12;
+    g.beginPath();
+    g.moveTo(-rw / 2 + sk, -rh / 2);
+    g.lineTo(rw / 2 + sk, -rh / 2);
+    g.lineTo(rw / 2 - sk, rh / 2);
+    g.lineTo(-rw / 2 - sk, rh / 2);
+    g.closePath();
+    g.fillStyle = isTelegraph ? '#ff8c00' : '#ff2442';
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = isTelegraph ? '#ffffff' : '#ffd836';
+    g.stroke();
+
+    if (isTelegraph) {
+      const targetRpm = snap.weapon.rpmMin;
+      comicText(g, `SPEED UP! ${targetRpm}+`, 0, -6, 20, '#ffffff', { ink: 4, shadow: 2 });
+      // 4 glowing Rhythm-Heaven beat pips (1 - 2 - 3 - 4!)
+      for (let b = 1; b <= 4; b++) {
+        const px = (b - 2.5) * 24;
+        const lit = b <= snap.midRush.beat;
+        g.beginPath();
+        g.arc(px, 11, lit ? 5.5 : 4, 0, Math.PI * 2);
+        g.fillStyle = lit ? '#fff566' : 'rgba(18, 8, 33, 0.55)';
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = '#120821';
+        g.stroke();
+      }
+    } else {
+      comicText(g, snap.midRush.label, 0, 1, 24, '#fff566', { ink: 5, shadow: 3 });
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
+function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+  const { x, y, w, h } = lay.combo;
+  const cx = x + w * 0.56;
+  const cy = y + h * 0.42;
+  const bounce = 1 + Math.sin(snap.t * 12) * 0.035;
+
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(0.05);
+  g.scale(bounce, bounce);
+  comicText(g, `${snap.conveyor.cuts}`, 0, -8, Math.max(40, h * 0.86), '#fff566', {
+    ink: 7,
+    shadow: 5,
+    sticker: true,
+  });
+  comicText(g, snap.conveyor.unitLabel, 0, h * 0.42, Math.max(18, h * 0.36), '#ffffff', {
+    ink: 5,
+    shadow: 3,
+  });
+  if (snap.bestWaveRecord > 0) {
+    comicText(g, `BEST ${snap.bestWaveRecord}`, 0, h * 0.78, Math.max(13, h * 0.24), '#8ce4ff', {
+      ink: 4,
+      shadow: 2,
+    });
+  }
+  g.restore();
+
+  // Skewed Paper-Jam / Stall Danger Gauge when output drops while an item presses against the front wheel!
+  if (snap.conveyor.mode === 'conveyor' && snap.conveyor.jamPct > 0.14) {
+    const jx = lay.safe.x + lay.safe.w / 2;
+    const jy = lay.header.y + lay.header.h + 26;
+    const jw = 210;
+    const jh = 26;
+    const sk = 10;
+    const pct = Math.min(1, snap.conveyor.jamPct);
+    const pulse = 1 + Math.sin(snap.t * 28) * 0.06;
+    g.save();
+    g.translate(jx, jy);
+    g.scale(pulse, pulse);
+    g.beginPath();
+    g.moveTo(-jw / 2 + sk, -jh / 2);
+    g.lineTo(jw / 2 + sk, -jh / 2);
+    g.lineTo(jw / 2 - sk, jh / 2);
+    g.lineTo(-jw / 2 - sk, jh / 2);
+    g.closePath();
+    g.fillStyle = '#1b0a24';
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = pct > 0.7 ? '#ff1f4b' : '#ff7b1c';
+    g.fillRect(-jw / 2 - sk, -jh / 2, (jw + sk * 2) * pct, jh);
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffd836';
+    g.stroke();
+    comicText(g, 'SPIN!! JAM!', 0, 1, 20, '#ffffff', { ink: 4, shadow: 2 });
+    g.restore();
+  }
+
+  // Harbor Winch Tug-of-War Catch Label + Progress Bar!
+  if (snap.conveyor.mode === 'winch' && snap.conveyor.winchCatchLabel) {
+    const wx = lay.safe.x + lay.safe.w / 2;
+    const wy = lay.header.y + lay.header.h + 24;
+    const ww = 236;
+    const wh = 24;
+    const sk = 10;
+    const pct = Math.max(0, Math.min(1, snap.conveyor.winchProgress));
+    g.save();
+    g.translate(wx, wy);
+    comicText(g, snap.conveyor.winchCatchLabel, 0, -24, 22, '#ffd836', { ink: 5, shadow: 3 });
+    g.beginPath();
+    g.moveTo(-ww / 2 + sk, -wh / 2);
+    g.lineTo(ww / 2 + sk, -wh / 2);
+    g.lineTo(ww / 2 - sk, wh / 2);
+    g.lineTo(-ww / 2 - sk, wh / 2);
+    g.closePath();
+    g.fillStyle = '#18102e';
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = snap.conveyor.winchTension > 0.65 ? '#ffd836' : '#38e8ff';
+    g.fillRect(-ww / 2 - sk, -wh / 2, (ww + sk * 2) * pct, wh);
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.restore();
+  }
+}
+
+function drawComboBurst(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+  const { x, y, w, h } = lay.combo;
+  const cx = x + w * 0.62;
+  const cy = y + h * 0.35;
+  // Playful elastic squash-and-stretch heartbeat (sx and sy breathe out of phase!)
+  const beat = Math.sin(snap.t * 14);
+  const sx = 1 + beat * (snap.weapon.fever ? 0.095 : 0.06);
+  const sy = 1 / Math.max(0.82, sx);
+
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(0.08 + beat * 0.03);
+  g.scale(sx, sy);
+
+  drawStarburst(g, 0, 0, w * 0.46, h * 0.56, 11, snap.t * 0.6, 0.72);
+  g.fillStyle = snap.weapon.fever ? '#ff2442' : '#ff9500';
+  g.fill();
+  g.lineWidth = 4;
+  g.strokeStyle = '#120821';
+  g.stroke();
+
+  comicText(g, `${snap.rider.combo}x`, 0, -2, Math.max(30, h * 0.68), '#fff566', {
+    ink: 6,
+    shadow: 4,
+  });
+  if (snap.weapon.fever) {
+    comicText(g, 'FEVER!', 0, h * 0.42, Math.max(16, h * 0.32), '#ffffff', {
+      ink: 4,
+      shadow: 3,
+    });
+  }
+  g.restore();
+}
+
+function drawActionSplash(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+  const { x, y, w, h } = lay.banner;
+  const b = snap.banner;
+  const cx = x + w / 2;
+  // Keep intro/transition action callouts above center stage so the rider's dramatic drop & landing squash shine unobstructed!
+  const cy = b.stamp ? y + h / 2 : lay.safe.y + Math.max(h * 0.4, lay.safe.h * 0.23);
+  const scaleMod = b.stamp ? 1 : 0.82;
+
+  const p = b.progress;
+  // Classic WarioWare rubber-stamp squash-and-stretch slam:
+  // plunges in tall & narrow -> slams WIDE & FLAT -> rebounds tall -> settles cleanly!
+  let sx = 1;
+  let sy = 1;
+  if (p < 0.1) {
+    const u = p / 0.1;
+    sx = 0.72 + u * 0.64; // 0.72 -> 1.36 wide slam!
+    sy = 1.65 - u * 0.92; // 1.65 -> 0.73 flat pancake!
+  } else if (p < 0.24) {
+    const u = (p - 0.1) / 0.14;
+    const damp = Math.exp(-u * 3.5);
+    const osc = Math.cos(u * Math.PI * 2.2) * damp;
+    sx = 1 + osc * 0.32;
+    sy = 1 - osc * 0.26;
+  } else if (p > 0.84) {
+    const u = (p - 0.84) / 0.16;
+    sx = 1 + u * 0.35;
+    sy = Math.max(0.2, 1 - u * 0.55);
+  } else {
+    const breathe = Math.sin(snap.t * 20) * 0.032;
+    sx = 1 + breathe;
+    sy = 1 - breathe;
+  }
+  const alpha = p > 0.84 ? Math.max(0, 1 - (p - 0.84) / 0.16) : 1;
+
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(cx, cy);
+  g.rotate(b.stamp ? -0.09 : -0.06);
+  g.scale(sx * scaleMod, sy * scaleMod);
+
+  const label = b.stamp ? b.stamp.label : b.callout;
+
+  drawStarburst(g, 10, 10, w * 0.42, h * 0.58, 16, snap.t * 0.35, 0.72);
+  g.fillStyle = '#120821';
+  g.fill();
+
+  drawStarburst(g, 0, 0, w * 0.42, h * 0.58, 16, snap.t * 0.35, 0.72);
+  g.fillStyle = b.stamp
+    ? b.stamp.rank === 'S'
+      ? '#ff9500'
+      : '#ff2f8e'
+    : b.isBoss
+      ? '#ff1f4b'
+      : '#ffd836';
+  g.fill();
+  g.lineWidth = 6;
+  g.strokeStyle = '#120821';
+  g.stroke();
+
+  drawStarburst(g, 0, 0, w * 0.34, h * 0.44, 16, snap.t * 0.35 + 0.1, 0.72);
+  g.fillStyle = b.stamp ? '#ffe033' : b.isBoss ? '#ffd836' : '#ff3b7d';
+  g.fill();
+
+  const fontSize = Math.max(54, Math.round(h * 0.56));
+  const grad = g.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5);
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.55, '#fff799');
+  grad.addColorStop(1, '#ffcf24');
+  comicText(g, label, 0, b.stamp?.isNewBest ? -12 : 0, fontSize, grad, { ink: 10, shadow: 8, sticker: true });
+
+  if (b.stamp?.isNewBest) {
+    comicText(g, '★ NEW BEST! ★', 0, fontSize * 0.56, Math.max(22, Math.round(fontSize * 0.4)), '#38f2ff', {
+      ink: 6,
+      shadow: 4,
+      sticker: true,
+    });
+  }
+
+  g.restore();
+}
+
+function drawTimerTape(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+  const { x, y, w, h } = lay.waveBar;
+  const tag = WEIGHT_TAG[snap.weightClass];
+  const progress =
+    snap.phase === 'wave'
+      ? Math.min(1, snap.phaseT / Math.max(1, snap.phaseDuration))
+      : snap.phase === 'grade'
+        ? 1
+        : 0;
+  const skew = 12;
+
+  const poly = (ox: number, oy: number, width: number) => {
+    g.beginPath();
+    g.moveTo(x + ox + skew, y + oy);
+    g.lineTo(x + ox + width + skew, y + oy);
+    g.lineTo(x + ox + width, y + oy + h);
+    g.lineTo(x + ox, y + oy + h);
+    g.closePath();
+  };
+
+  g.save();
+  poly(5, 5, w);
+  g.fillStyle = '#120821';
+  g.fill();
+
+  poly(0, 0, w);
+  g.fillStyle = '#1e1238';
+  g.fill();
+
+  g.save();
+  poly(0, 0, w);
+  g.clip();
+  g.fillStyle = snap.studio.lastSpurt ? '#ff2442' : tag.color;
+  g.fillRect(x, y, Math.max(6, (w + skew) * progress), h);
+  g.restore();
+
+  // Diegetic exertion rim glow around the skewed tape!
+  poly(0, 0, w);
+  g.lineWidth = 4;
+  g.strokeStyle =
+    snap.rider.exertionState === 'fever'
+      ? '#ffd836'
+      : snap.rider.exertionState === 'sweet'
+        ? '#2de2a6'
+        : '#120821';
+  g.stroke();
+
+  const remS = snap.phase === 'wave' ? Math.max(0, Math.ceil(snap.phaseDuration - snap.phaseT)) : 0;
+  // Color-blind-safe ink-outlined geometric exertion badge paired with rim glow (sharp across all browsers/OS!)
+  const ex = snap.rider.exertionState;
+  const exColor = ex === 'fever' ? '#ffd836' : ex === 'sweet' ? '#2de2a6' : '#8cc4ff';
+  const bx = x + 28;
+  const by = y + h / 2;
+  const br = Math.max(7, h * 0.34);
+  g.save();
+  g.translate(bx, by);
+  g.beginPath();
+  if (ex === 'fever') {
+    // Crisp vector comic lightning bolt!
+    g.moveTo(br * 0.15, -br * 1.12);
+    g.lineTo(-br * 0.72, br * 0.08);
+    g.lineTo(-br * 0.06, br * 0.08);
+    g.lineTo(-br * 0.25, br * 1.12);
+    g.lineTo(br * 0.72, -br * 0.12);
+    g.lineTo(br * 0.06, -br * 0.12);
+  } else if (ex === 'sweet') {
+    // Crisp 5-point comic star!
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 === 0 ? br * 1.05 : br * 0.48;
+      if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+  } else {
+    // Crisp upward chevron ("spin up!")
+    g.moveTo(0, -br * 0.92);
+    g.lineTo(br * 0.92, br * 0.72);
+    g.lineTo(-br * 0.92, br * 0.72);
+  }
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 4;
+  g.strokeStyle = '#120821';
+  g.stroke();
+  g.fillStyle = exColor;
+  g.fill();
+  g.restore();
+
+  comicText(g, tag.label, x + 44, y + h / 2, Math.max(16, h * 0.72), exColor, {
+    align: 'left',
+    ink: 4,
+    shadow: 2,
+  });
+  if (snap.phase === 'wave') {
+    comicText(g, `${remS}s`, x + w - 12, y + h / 2, Math.max(18, h * 0.78), '#fff599', {
+      align: 'right',
+      ink: 4,
+      shadow: 2,
+    });
+  }
+  g.restore();
+}
+
+/** Crisp 1-2 frame anime/manga impact frame: radial high-contrast edge speed-lines + bright accent rim pop! */
+function drawImpactFrame(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  remainingS: number,
+  accentColor: string,
+): void {
+  const intensity = Math.min(1, remainingS / 0.065);
+  const cx = W * 0.5;
+  const cy = H * 0.5;
+  const maxR = Math.hypot(cx, cy);
+  const innerR = Math.min(W, H) * 0.34;
+
+  g.save();
+  // Translucent radial accent screen-edge glow (leaves center stage crisp!)
+  const rad = g.createRadialGradient(cx, cy, innerR * 0.85, cx, cy, maxR);
+  rad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  rad.addColorStop(0.68, 'rgba(255, 255, 255, 0.14)');
+  rad.addColorStop(1, accentColor);
+  g.globalAlpha = intensity * 0.42;
+  g.fillStyle = rad;
+  g.fillRect(0, 0, W, H);
+
+  // High-contrast manga impact wedges shooting inward from screen edges!
+  const spikes = 22;
+  g.globalAlpha = intensity * 0.88;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i * Math.PI * 2) / spikes;
+    const tipR = innerR * (0.9 + (i % 3) * 0.12);
+    const halfSpread = i % 2 === 0 ? 0.048 : 0.028;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * tipR, cy + Math.sin(a) * tipR);
+    g.lineTo(cx + Math.cos(a - halfSpread) * maxR * 1.15, cy + Math.sin(a - halfSpread) * maxR * 1.15);
+    g.lineTo(cx + Math.cos(a + halfSpread) * maxR * 1.15, cy + Math.sin(a + halfSpread) * maxR * 1.15);
+    g.closePath();
+    g.fillStyle = i % 2 === 0 ? '#ffffff' : '#120821';
+    g.fill();
+  }
+  g.restore();
+}

@@ -130,8 +130,8 @@ it('prioritizes boss phases and sprint windows in a boss peak', () => {
   expect(card.textContent).toContain('Starts in 7s');
   draw({ ...s, boss: { ...boss, telegraph: false, shield: 0.5 } });
   expect(card.textContent).toContain('Shield plates up');
-  draw({ ...s, boss: { ...boss, name: 'Molten Matriarch', color: 'red', weapon: 'flame', telegraph: false, charge: 'warn' } });
-  expect(card.textContent).toContain('Matriarch charge incoming');
+  draw({ ...s, boss: { ...boss, name: 'Emberglut', color: 'red', weapon: 'flame', telegraph: false, charge: 'warn' } });
+  expect(card.textContent).toContain('Emberglut charge incoming');
   draw({ ...s, boss: { ...boss, telegraph: false } });
   expect(card.textContent).toContain('Boss wave');
   expect(card.textContent).not.toMatch(/called effort|ERG push/i);

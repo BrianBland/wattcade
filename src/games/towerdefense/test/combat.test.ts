@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGameSession, makeRng, testProfile, TimelineInput } from '../../../core';
 import type { Button, GameEvent, InputState } from '../../../contracts';
 import { module } from '../index';
-import { advanceBoss, bossHpFloor, createBossState, openBoss, shieldHit, swarmPackFor, type BossTricks } from '../sim/boss';
+import { advanceBoss, bossHpFloor, createBossState, clutchFor, openBoss, shieldHit, swarmPackFor, type BossTricks } from '../sim/boss';
 import { ELEMENTS, MATCHUP, suggestedTower, TOWER_KINDS, TOWER_WEAPON, towerMatch, WEAPONS } from '../sim/defs';
 import { waveRole } from '../sim/waves';
 import type { TdSnapshot } from '../sim/types';
@@ -10,7 +10,7 @@ import { matchupCopy } from '../render/panels';
 
 const snapshot = (s: ReturnType<typeof createGameSession>) => s.sim.snapshot() as TdSnapshot;
 const timing = { phaseCountdownS: 3, exposedEveryS: 20, telegraphS: 3, exposedS: 5 };
-const tricks: BossTricks = { swarmEveryS: 12, swarmPack: 4, chargeEveryS: 14, chargeWarnS: 2, chargeS: 2.5, shieldShare: 0.12 }; // plates: 12 % here, not the tuned default
+const tricks: BossTricks = { swarmEveryS: 12, swarmPack: 4, chargeEveryS: 14, chargeWarnS: 2, chargeS: 2.5, shieldShare: 0.12, broodEveryS: 20, broodClutch: 1 }; // plates: 12 % here, not the tuned default
 
 describe('element matchups', () => {
   it('has exactly one strong, neutral and resisted element per weapon, with towers sharing their row', () => {
@@ -92,7 +92,7 @@ describe('boss ladder', () => {
     expect(swarmPackFor(b, tricks)).toBe(6);
     expect(step(28, 0.6).filter((e) => e === 'swarm')).toHaveLength(3); // every 9 s
   });
-  it('Molten Matriarch warns, then charges; charges last longer in later phases', () => {
+  it('Emberglut warns, then charges; charges last longer in later phases', () => {
     const b = createBossState('red', 3);
     openBoss(b, 300, tricks);
     let seen: string[] = [];
@@ -120,6 +120,17 @@ describe('boss ladder', () => {
     for (let i = 0; i < 40; i++) ev.push(...advanceBoss(b, 0.1, 0.6, timing, tricks, 1000));
     expect(ev).toContain('shield');
     expect(b.shieldMax).toBeCloseTo(150); // +25 % in phase 2
+  });
+  it('Broodmother lays bigger clutches more often each phase', () => {
+    const b = createBossState('purple', 3);
+    openBoss(b, 1000, tricks);
+    const step = (seconds: number, hp: number) => { const ev: string[] = []; for (let i = 0; i < Math.round(seconds * 10); i++) ev.push(...advanceBoss(b, 0.1, hp, timing, tricks, 1000)); return ev; };
+    expect(step(40.5, 1).filter((e) => e === 'brood')).toHaveLength(2); // every 20 s
+    expect(clutchFor(b, tricks)).toBe(1);
+    const opening = step(3.1, 0.6);
+    expect(opening).toContain('phaseStarted'); expect(opening).toContain('brood'); // a new phase opens with a clutch
+    expect(clutchFor(b, tricks)).toBe(2);
+    expect(step(33, 0.6).filter((e) => e === 'brood')).toHaveLength(2); // every 16 s, after the 0.6 s stagger
   });
   it('telegraphs each 5-second Exposed window and repeats at 20-second intervals', () => {
     const b = createBossState('blue', 3);

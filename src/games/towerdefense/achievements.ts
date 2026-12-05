@@ -24,7 +24,7 @@ export const achievements: AchievementDef[] = [
   tally(G, 'threeStars', (r) => num(r, 'campaignThreeStars'), 'max')({ id: 'td_three_stars', name: 'Clean Sweep', desc: 'Earn 3★ on 10 campaign levels', bonusXp: 60, goal: 10, unit: ' levels' }),
   feat(G, { id: 'td_hard', name: 'Hard Line', desc: 'Clear a level on Hard', bonusXp: 120, check: (r) => cleared(r, (d) => d.intensity === 'hard') }),
   feat(G, { id: 'td_double_shift', name: 'Double Shift', desc: 'Clear two levels back to back in one ride', bonusXp: 150, check: (r) => cleared(r, (d) => Number(d.chain) >= 2) }),
-  tally(G, 'bossColors', (r) => num(r, 'bossColors'), 'max')({ id: 'td_brood_hunter', name: 'Brood Hunter', desc: 'Destroy the boss of every brood: Stormcrown, Molten Matriarch and Broodmother', bonusXp: 60, goal: 3, unit: ' colours' }),
+  tally(G, 'bossColors', (r) => num(r, 'bossColors'), 'max')({ id: 'td_brood_hunter', name: 'Brood Hunter', desc: 'Destroy the boss of every brood: Stormcrown, Emberglut and Broodmother', bonusXp: 60, goal: 3, unit: ' colours' }),
   tally(G, 'roadStyles', (r) => num(r, 'roadStyles'), 'max')({ id: 'td_cartographer', name: 'Cartographer', desc: 'Clear a level on all 8 road styles (campaign or Quick Ride)', bonusXp: 100, goal: 8, unit: ' roads' }),
   feat(G, { id: 'td_full_shift', name: 'Full Shift', desc: 'Clear a 40-minute level', bonusXp: 80, check: (r) => cleared(r, (d) => Number(d.minutes) >= 40) }),
   feat(G, { id: 'td_night_watch', name: 'Night Watch', desc: 'Survive 20 waves in Endless', bonusXp: 120, check: (r) => num(r, 'endlessBest') >= 20 }),

@@ -315,7 +315,7 @@ const STORM: Spec = {
   },
 };
 
-// ---------- Molten Matriarch (red): a giant slug of cooling lava ----------
+// ---------- Emberglut (red): a giant slug of cooling lava ----------
 // a basalt crust split by glowing cracks over a molten body, a hump of a mantle, eye stalks with burning bulbs, a
 // glowing foot fringe; it glides without legs and drips molten ooze that pools and cools behind it
 const MOL_B = broodMaterials({ dark: 0x1a0a06, light: 0x4a2418, vein: 0x0a0402, glow: [255, 110, 30], membrane: 0x3a1006, memGlow: 0xff5a10, blade: 0x120806, bladeGlow: 0x2a0802, eye: 0xffc060, ichor: 0xff6a18, ichorGlow: 0xff4a08 }, 311);
@@ -332,7 +332,7 @@ const MOL_M: Mats = { ...MOL_B };
 /** the molten stuff itself: the foot fringe, vents, mouth and the drips */
 const MOLTEN_GLOW = new THREE.MeshStandardMaterial({ color: 0x401002, emissive: new THREE.Color(1.1, 0.3, 0.03), roughness: 0.2 });
 const MOLTEN: Spec = {
-  name: 'Molten Matriarch', seed: 311, M: MOL_M, glow: 0xff6010, eye: 0xffc060, light: 0xff5010, splat: 0x3a0a02, size: 0.42, gap: 0.6,
+  name: 'Emberglut', seed: 311, M: MOL_M, glow: 0xff6010, eye: 0xffc060, light: 0xff5010, splat: 0x3a0a02, size: 0.42, gap: 0.6,
   segs: [
     { name: 'head', kind: 'head', L: 0.405, W: 0.297, Ht: 0.176, Hb: 0.095, lift: 0.101, pitch: 0.06, pod: { nose: 0.7, keel: 0, rim: 0, sq: 0.85 } },
     { name: 'mantle', kind: 'thorax', L: 0.567, W: 0.459, Ht: 0.459, Hb: 0.108, lift: 0.108, pod: { keel: 0.02, rim: 0.05, flare: 0.03, sq: 0.85, kBack: 3 } },

@@ -4,13 +4,14 @@ import type { Element } from './defs';
  * One boss per brood colour. A boss keeps its colour, and so the turret's weapon and the trainer mode, for the
  * whole fight. HP gates still split it into phases; each phase escalates the colour's trick instead of switching:
  * - blue Stormcrown (Gatling): births swarm packs, bigger and more often each phase;
- * - red Molten Matriarch (Fireball): warns, then charges down the road, longer and more often each phase;
- * - purple Broodmother (Rail): raises shield plates at the start and at each phase; rail shots and openings break them.
+ * - red Emberglut (Fireball): warns, then charges down the road, longer and more often each phase;
+ * - purple Broodmother (Rail): raises shield plates at the start and at each phase (rail shots and openings break them),
+ *   and lays clutches of Clutchbearers, bigger and more often each phase.
  */
-export const BOSS_NAME: Record<Element, string> = { blue: 'Stormcrown', red: 'Molten Matriarch', purple: 'Broodmother' };
-export const BOSS_TRICK: Record<Element, string> = { blue: 'births swarm packs', red: 'charges down the road', purple: 'raises shield plates' };
+export const BOSS_NAME: Record<Element, string> = { blue: 'Stormcrown', red: 'Emberglut', purple: 'Broodmother' };
+export const BOSS_TRICK: Record<Element, string> = { blue: 'births swarm packs', red: 'charges down the road', purple: 'raises plates, lays clutches' };
 /** What the next phase brings, for the phase countdown. */
-export const BOSS_ESCALATION: Record<Element, string> = { blue: 'Bigger swarms', red: 'Longer charges', purple: 'New shield plates' };
+export const BOSS_ESCALATION: Record<Element, string> = { blue: 'Bigger swarms', red: 'Longer charges', purple: 'New plates, bigger clutches' };
 
 export interface BossTiming {
   phaseCountdownS: number; exposedEveryS: number; telegraphS: number; exposedS: number;
@@ -22,6 +23,8 @@ export interface BossTricks {
   chargeEveryS: number; chargeWarnS: number; chargeS: number;
   /** purple: shield as a share of max HP, at the start and on each phase (+25 % per phase) */
   shieldShare: number;
+  /** purple: seconds between clutches in phase 1 (x0.8 per later phase) and Clutchbearers per clutch (+1 per phase) */
+  broodEveryS: number; broodClutch: number;
 }
 export interface BossState {
   color: Element; phases: number; phase: number; pending: boolean; countdownS: number;
@@ -31,7 +34,7 @@ export interface BossState {
   /** purple's shield HP, and its size when raised */
   shield: number; shieldMax: number;
 }
-export type BossEvent = 'phaseAnnounced' | 'phaseStarted' | 'telegraph' | 'exposed' | 'swarm' | 'chargeWarn' | 'charge' | 'shield';
+export type BossEvent = 'phaseAnnounced' | 'phaseStarted' | 'telegraph' | 'exposed' | 'swarm' | 'chargeWarn' | 'charge' | 'shield' | 'brood';
 
 export function createBossState(color: Element, phases: number): BossState {
   return { color, phases: Math.max(2, Math.min(3, Math.round(phases))), phase: 0, pending: false, countdownS: 0,
@@ -43,13 +46,15 @@ export function bossHpFloor(s: BossState, maxHp: number): number {
 }
 /** Minis in a blue pack this phase. */
 export const swarmPackFor = (s: BossState, o: BossTricks) => Math.round(o.swarmPack) + 2 * s.phase;
+/** Clutchbearers in a purple clutch this phase. */
+export const clutchFor = (s: BossState, o: BossTricks) => Math.max(1, Math.round(o.broodClutch)) + s.phase;
 const trickEvery = (s: BossState, o: BossTricks) =>
-  s.color === 'blue' ? o.swarmEveryS * Math.pow(0.75, s.phase) : s.color === 'red' ? o.chargeEveryS * Math.pow(0.8, s.phase) : Infinity;
+  s.color === 'blue' ? o.swarmEveryS * Math.pow(0.75, s.phase) : s.color === 'red' ? o.chargeEveryS * Math.pow(0.8, s.phase) : o.broodEveryS * Math.pow(0.8, s.phase);
 /** Raises purple's plates for the current phase. */
 function raiseShield(s: BossState, maxHp: number, o: BossTricks) {
   s.shieldMax = s.shield = maxHp * o.shieldShare * (1 + 0.25 * s.phase);
 }
-/** The fight opens: purple raises its first plates, blue and red start their first trick timer. */
+/** The fight opens: purple raises its first plates; every colour starts its first trick timer. */
 export function openBoss(s: BossState, maxHp: number, o: BossTricks): BossEvent[] {
   s.trickS = trickEvery(s, o);
   if (s.color !== 'purple') return [];
@@ -66,10 +71,10 @@ export function advanceBoss(s: BossState, dt: number, hpFraction: number, o: Bos
       s.phase++; s.pending = false; s.countdownS = 0; s.staggerS = 0.6;
       events.push('phaseStarted');
       if (tricks) {
-        // a new phase opens with its trick: a pack, a charge warning, or fresh plates
+        // a new phase opens with its trick: a pack, a charge warning, or fresh plates and a clutch
         if (s.color === 'blue') { events.push('swarm'); s.trickS = trickEvery(s, tricks); }
         else if (s.color === 'red') s.trickS = 0;
-        else { raiseShield(s, maxHp, tricks); events.push('shield'); }
+        else { raiseShield(s, maxHp, tricks); events.push('shield', 'brood'); s.trickS = trickEvery(s, tricks); }
       }
     }
   } else if (s.phase < s.phases - 1 && hpFraction <= (s.phases - s.phase - 1) / s.phases + 1e-8) {
@@ -87,6 +92,7 @@ export function advanceBoss(s: BossState, dt: number, hpFraction: number, o: Bos
         s.trickS = trickEvery(s, tricks);
         if (s.color === 'blue') events.push('swarm');
         else if (s.color === 'red') { s.warnS = tricks.chargeWarnS; events.push('chargeWarn'); }
+        else events.push('brood');
       }
     }
   }

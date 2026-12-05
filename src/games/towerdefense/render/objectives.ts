@@ -26,7 +26,7 @@ export function rideObjective(s: TdSnapshot): RideObjective {
     if (b.pending) return { label: phase, title: `Phase ${b.phase + 1} next`, target: BOSS_ESCALATION[b.color], detail: `Starts in ${seconds(b.countdownS)}` };
     if (b.exposed) return { label: phase, title: 'Exposed', target: 'Shift to V · damage window open', detail: `${seconds(b.windowLeftS)} left` };
     if (b.telegraph) return { label: phase, title: 'Get ready to sprint', target: 'Shift to V · sprint for ×1.5 damage', detail: `Opening in ${seconds(b.windowLeftS)}` };
-    if (b.charge) return { label: phase, title: b.charge === 'warn' ? 'Matriarch charge incoming' : 'Matriarch charging', target: 'Tier IV+ fire bogs the charge down', detail: 'Fireball counters red' };
+    if (b.charge) return { label: phase, title: b.charge === 'warn' ? 'Emberglut charge incoming' : 'Emberglut charging', target: 'Tier IV+ fire bogs the charge down', detail: 'Fireball counters red' };
     if (b.shield > 0) return { label: phase, title: 'Shield plates up', target: 'Tier IV+ Railgun cracks them', detail: `${Math.round(b.shield * 100)}% plates left` };
     return { label: phase, title: 'Boss wave', target: 'Mount its counter weapon', detail: 'Watch for the sprint window' };
   }

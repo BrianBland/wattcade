@@ -248,7 +248,7 @@ function applyCamera(spinA = 0) {
   const close = S.zoom === 'close';
   // "game" ≈ the real field scale: a tower pad covers ~68 css px, as in the game today
   const macro = S.zoom === 'macro', towerZ = S.zoom === 'tower';
-  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Shriekwing: 1.2, Clutchbearer: 1.5, Slagback: 1.2, Broodmother: 2.8, 'Molten Matriarch': 2.4, 'Maw Wyrm': 3, Stormcrown: 3, Reaper: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
+  let viewH = macro || towerZ ? (aspect < 1 ? 1.6 : 1.05) * (towerZ ? (S.tower === 'outpost' ? 1.9 : 1.15) : ({ Shriekwing: 1.2, Clutchbearer: 1.5, Slagback: 1.2, Broodmother: 2.8, 'Emberglut': 2.4, 'Maw Wyrm': 3, Stormcrown: 3, Reaper: 1.2, Skitter: 0.7 } as Record<string, number>)[alien.name] ?? 1) : close ? (aspect < 1 ? Math.max(5.2, 3.9 / aspect) : 3.4) : h / 68; // portrait: fit the tower and the alien across
   const follow = (close && (S.anim === 'walk' || alien.flying) && !alien.isGibbed) || macro;
   if (MAP && S.zoom === 'game') { // the whole slab (as the game shows a map), fitted to the screen
     const e0 = THREE.MathUtils.degToRad(S.cam === 'top' ? 89.9 : S.cam === 'iso' ? 35.26 : 55);
@@ -337,7 +337,7 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['zoom', 'Zoom', [['game', 'Game size'], ['close', 'Close-up'], ['macro', 'Alien'], ['tower', 'Tower']]],
   ['light', 'Light', [['day', 'Day'], ['dusk', 'Dusk']]],
   ['power', 'Power (map cables)', [['ok', 'OK'], ['low', 'Low'], ['off', 'Stalled'], ['over', 'Overclocked'], ['overdrive', 'Overdrive']]],
-  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Shriekwing'], ['brood', 'Clutchbearer'], ['ram', 'Gorehorn'], ['bulwark', 'Slagback'], ['stalker', 'Reaper'], ['tyrant', 'Broodmother'], ['molten', 'Molten Matriarch'], ['hydra', 'Maw Wyrm'], ['storm', 'Stormcrown'], ['skitter', 'Skitter']]],
+  ['enemy', 'Enemy', [['warrior', 'Warrior'], ['glider', 'Shriekwing'], ['brood', 'Clutchbearer'], ['ram', 'Gorehorn'], ['bulwark', 'Slagback'], ['stalker', 'Reaper'], ['tyrant', 'Broodmother'], ['molten', 'Emberglut'], ['hydra', 'Maw Wyrm'], ['storm', 'Stormcrown'], ['skitter', 'Skitter']]],
   ['tower', 'Tower', [['tesla', 'Tesla'], ['flamer', 'Flamethrower'], ['prism', 'Prism Lens'], ['mortar', 'Mortar'], ['outpost', 'Outpost (turret)']]],
   ['head', 'Turret head', [['gatling', 'Gatling'], ['fireball', 'Fireball'], ['rail', 'Railgun']]],
   ['damage', 'Turret damage', [['0', 'None'], ['1', 'Stage 1'], ['2', 'Stage 2']]],

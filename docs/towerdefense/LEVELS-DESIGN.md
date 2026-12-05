@@ -112,7 +112,7 @@ The selector is an in-game screen that replaces the Garage front page. It uses t
 - As built: six successors take the six freed rewards one for one (every achievement grants one item): Holding the
   Line (5 levels), Fortress (15), Unbreakable (30), Clean Sweep (3★ on 10 levels), Hard Line, Double Shift.
   The remaining goals followed with recoloured jerseys and paints (no new art): Brood Hunter (a boss of every
-  brood colour, Matriarch Hide paint), Cartographer (a clear on all 8 road styles, Road Map jersey), Full Shift (clear
+  brood colour, Ember Hide paint), Cartographer (a clear on all 8 road styles, Road Map jersey), Full Shift (clear
   a 40-minute level, Hi-Vis jersey), Night Watch (20 Endless waves, Night Watch paint). The save keeps
   `bossColors` and `roadsCleared` so the first two count across rides. "Every style" counts road styles, since a
   Quick Ride reaches every road style early while every ground needs most of the campaign (Unbreakable covers that).

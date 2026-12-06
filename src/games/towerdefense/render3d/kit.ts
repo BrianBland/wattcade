@@ -73,7 +73,9 @@ export interface PodOpts { L: number; W: number; Ht: number; Hb: number; keel?: 
 export function podGeo(o: PodOpts, nu = 72, nv = 36): THREE.BufferGeometry {
   const k = o.k ?? 2.4, e = o.sq ?? 0.72;
   return surface(nu, nv, (u, v, out) => {
-    const th = u * Math.PI * 2, sx = Math.sin(th), sy = -Math.cos(th), top = sy > 0;
+    // round the section the way that winds the faces outward (the other way the hull rendered inside out: only its far
+    // inner wall drew, lit backwards, and overlapping segments showed through each other)
+    const th = (1 - u) * Math.PI * 2, sx = Math.sin(th), sy = -Math.cos(th), top = sy > 0;
     const zn = v * 2 - 1, end = zn < 0 ? (o.nose ?? 1) : (o.tail ?? 1);
     const kk = zn > 0 ? (o.kBack ?? k) : k; // a high back exponent gives a squared-off posterior lip that overhangs the next plate
     const prof = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(zn), kk)), 1 / kk) * (1 - (1 - end) * Math.abs(zn));

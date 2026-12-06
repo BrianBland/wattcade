@@ -8,7 +8,7 @@
 //   overgrown: mossy flagstones, a packed dirt road, mossy boulders, a broken arch, toppled columns, urns, roots
 //   blight: grey ash, a pale road, purple veins everywhere, dead roots, skulls and jaws, blight sacs
 import * as THREE from 'three';
-import { fbm, hex, paint, V } from './util';
+import { fbm, hex, paint, V, stoneTex } from './util';
 
 export type ZoneId = 'outpost' | 'scrapyard' | 'badlands' | 'volcanic' | 'overgrown' | 'blight';
 export interface Zone {
@@ -39,7 +39,7 @@ const tex = (base: number, seed: number, grain = 0.45) => {
   const B = hex(base);
   return paint(128, 128, (x, y) => { const k = 0.72 + fbm(x / 18, y / 18, seed) * grain + (fbm(x / 4, y / 4, seed + 1) - 0.5) * 0.15; return [B[0] * k, B[1] * k, B[2] * k]; });
 };
-const std = (base: number, seed: number, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ map: tex(base, seed), roughness: 0.85, ...o });
+const std = (base: number, seed: number, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o, map: o.map ?? tex(base, seed) });
 let MATS: ReturnType<typeof makeMats> | null = null;
 function makeMats() {
   return {
@@ -49,10 +49,10 @@ function makeMats() {
     copper: std(0xb06a3e, 204, { metalness: 0.85, roughness: 0.35 }),
     wood: std(0x6e4e30, 205),
     darkWood: std(0x3a2a1c, 206),
-    sandstone: std(0xb48a58, 207, { flatShading: true, roughness: 0.95 }),
+    sandstone: std(0xb48a58, 207, { map: stoneTex(0xb48a58, 207, 4, 128), flatShading: true, roughness: 0.95 }),
     bone: std(0xd9ccb0, 208, { roughness: 0.6 }),
-    ore: std(0x6a5a4a, 209, { flatShading: true }),
-    basalt: std(0x262423, 210, { flatShading: true, roughness: 0.9 }),
+    ore: std(0x6a5a4a, 209, { map: stoneTex(0x6a5a4a, 209, 4, 128), flatShading: true }),
+    basalt: std(0x262423, 210, { map: stoneTex(0x262423, 210, 4, 128), flatShading: true, roughness: 0.9 }),
     char: std(0x1a1512, 211, { roughness: 0.95 }),
     obsidian: new THREE.MeshPhysicalMaterial({ color: 0x0c0a12, roughness: 0.08, metalness: 0.1, clearcoat: 1, flatShading: true }),
     ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.1, 0.25) }),

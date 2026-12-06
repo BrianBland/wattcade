@@ -1018,13 +1018,43 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
     }
 
     case 'noodles': {
-      const colors = ['#00e5ff', '#ff49d1', '#b4ff39', '#00e5ff'];
-      for (let i = 0; i < 4; i++) {
-        const seg = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.42, 6, 12), mats.toon(colors[i % colors.length]!));
+      // Unmistakable long hollow neon-cyan foam pool noodle built from 6 hierarchical bendable joints!
+      const foamMat = mats.toon('#00e5ff');
+      const gripMat = mats.toon('#ff3b9a');
+      const holeMat = mats.toon('#0a2233');
+      // Mounting foam collar sleeve at the hub bracket
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.42, 16), gripMat);
+      collar.rotation.z = Math.PI / 2;
+      collar.position.set(0.18, 0, 0);
+      g.add(collar);
+
+      // 6 nested joints curving smoothly outward (~2.75 units long!) so updateWeaponRig whips & flops the noodle!
+      const segLen = 0.46;
+      let parent: THREE.Object3D = g;
+      for (let i = 0; i < 6; i++) {
+        const joint = new THREE.Group();
+        joint.name = `noodleJoint${i}`;
+        joint.position.set(i === 0 ? 0.36 : segLen, 0, 0);
+        const seg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22, 0.22, segLen + 0.08, 16, 1, true),
+          foamMat,
+        );
         seg.rotation.z = Math.PI / 2;
-        seg.rotation.y = -i * 0.22;
-        seg.position.set(-0.45 + i * 0.42, Math.sin(i * 1.1) * 0.12, -i * i * 0.08 + 0.18);
-        g.add(seg);
+        seg.position.set(segLen * 0.5, 0, 0);
+        joint.add(seg);
+        // Subtle foam-ring seam highlights & end hollow bore hole on the final tip!
+        if (i === 5) {
+          const tipRing = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.055, 8, 16), foamMat);
+          tipRing.rotation.y = Math.PI / 2;
+          tipRing.position.set(segLen, 0, 0);
+          joint.add(tipRing);
+          const bore = new THREE.Mesh(new THREE.CircleGeometry(0.115, 14), holeMat);
+          bore.rotation.y = Math.PI / 2;
+          bore.position.set(segLen + 0.035, 0, 0);
+          joint.add(bore);
+        }
+        parent.add(joint);
+        parent = joint;
       }
       break;
     }
@@ -1163,7 +1193,9 @@ function buildWeaponMount(id: WeaponId, mats: MatFactory): { mount: THREE.Group;
   bolt.position.set(1.08, 0.02, 0);
   mount.add(bolt);
 
-  if (isChain) {
+  if (id === 'noodles') {
+    // Pool noodle attaches directly to the collar bracket — no rigid shaft!
+  } else if (isChain) {
     const chainMat = mats.toon(id === 'wrecking_ball' ? '#ffd000' : '#4a546b');
     for (let i = 0; i < 9; i++) {
       const link = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.058, 8, 14), chainMat);
@@ -1209,6 +1241,7 @@ export interface WeaponRig {
     links: THREE.Mesh[];
     isChain: boolean;
     head: THREE.Group;
+    flexJoints: THREE.Object3D[];
     trail: THREE.Mesh;
   }>;
   weaponId: WeaponId;
@@ -1228,6 +1261,12 @@ export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, 
     const head = buildWeaponHead(id, mats);
     arm.add(head);
 
+    const flexJoints: THREE.Object3D[] = [];
+    for (let j = 0; j < 6; j++) {
+      const node = head.getObjectByName(`noodleJoint${j}`);
+      if (node) flexJoints.push(node);
+    }
+
     const trail = new THREE.Mesh(
       createSwooshRibbonGeometry(),
       new THREE.MeshBasicMaterial({
@@ -1243,7 +1282,7 @@ export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, 
     arm.add(trail);
 
     root.add(arm);
-    arms.push({ arm, mount, links, isChain, head, trail });
+    arms.push({ arm, mount, links, isChain, head, flexJoints, trail });
   }
 
   return { root, arms, weaponId: id };
@@ -1262,6 +1301,8 @@ export function updateWeaponRig(
   const startX = 1.15;
   const span = Math.max(0.6, reach - startX - 0.2);
   const isHeavy = weightClass === 'heavy' || weightClass === 'boss';
+  const isNoodle = rig.weaponId === 'noodles';
+  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans';
   const dragLag = Math.min(isHeavy ? 0.72 : 0.45, (spinRpm / 110) * (isHeavy ? 0.42 : 0.24));
   const rpmSmear = Math.max(0, Math.min(0.26, ((spinRpm - 55) / 70) * (isHeavy ? 0.14 : 0.2) + (fever ? 0.06 : 0)));
   // Elastic impact squash & damped wobble when heavy weapons connect!
@@ -1269,14 +1310,41 @@ export function updateWeaponRig(
   const hitWobble = recoil > 0.01 ? Math.sin(recoil * 26) * recoil * recoilGain - recoil * (isHeavy ? 0.52 : 0.36) : 0;
 
   for (const a of rig.arms) {
-    a.head.position.set(reach, 0, a.isChain ? -dragLag : isHeavy ? -dragLag * 0.28 : 0);
-    const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
-    // Cartoon volume-preserving smear along sweep tangent (+Z) + impact squish rebound!
-    const sz = Math.max(0.62, 1 + rpmSmear + hitWobble);
-    const inv = 1 / Math.sqrt(sz);
-    a.head.scale.set(feverScale * inv, feverScale * inv, feverScale * sz);
+    if (isNoodle) {
+      // Mount pool noodle root right at hub bracket & scale smoothly to match current centrifugal reach!
+      a.head.position.set(1.12, 0, 0);
+      const lengthScale = Math.max(0.95, (reach + 0.55 - 1.12) / 3.12);
+      const feverPulse = fever ? 1.05 + Math.sin(t * 14) * 0.04 : 1;
+      a.head.scale.set(lengthScale, feverPulse, feverPulse);
+      // Real-time multi-joint floppy foam physics: trailing rotational whip + gravity droop when slow + impact snap!
+      const speedNorm = Math.min(1.25, spinRpm / 90);
+      const droopFactor = Math.max(0, 1 - speedNorm * 0.9);
+      for (let j = 0; j < a.flexJoints.length; j++) {
+        const jNode = a.flexJoints[j]!;
+        const w = (j + 1) / a.flexJoints.length;
+        const flutter = Math.sin(t * (9 + speedNorm * 7) - j * 0.85) * (0.075 + 0.085 * w);
+        const recoilWhip = recoil > 0.01 ? Math.sin(recoil * 22 - j * 0.6) * recoil * 0.55 : 0;
+        // Positive rotation.y curves the +X noodle smoothly backward into trailing -Z!
+        jNode.rotation.y = (0.14 + speedNorm * 0.16) * w + flutter * 0.65 - recoilWhip;
+        // Gentle droop down when slow, bouncy vertical flop wave while spinning!
+        jNode.rotation.z = -droopFactor * 0.15 * w + Math.cos(t * 11 - j * 0.95) * (0.06 + 0.07 * w);
+      }
+    } else {
+      a.head.position.set(reach, 0, a.isChain ? -dragLag : isHeavy ? -dragLag * 0.28 : 0);
+      const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
+      // Cartoon volume-preserving smear along sweep tangent (+Z) + impact squish rebound!
+      const sz = Math.max(0.62, 1 + rpmSmear + hitWobble);
+      const inv = 1 / Math.sqrt(sz);
+      a.head.scale.set(feverScale * inv, feverScale * inv, feverScale * sz);
+      // Subtle flexible wrist/bristle whip-lag on breezy & slapping weapons!
+      a.head.rotation.y = isFlex
+        ? Math.min(0.42, (spinRpm / 110) * 0.28) + Math.sin(t * 14) * 0.05 - recoil * 0.55
+        : 0;
+    }
 
-    if (a.isChain) {
+    if (a.links.length === 0) {
+      // Noodle attaches straight to the hub collar bracket
+    } else if (a.isChain) {
       const n = a.links.length;
       for (let i = 0; i < n; i++) {
         const u = (i + 0.5) / n;
@@ -1494,106 +1562,166 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
     }
 
     case 'veggies': {
+      // Vibrant, ultra-juicy sliceable fruits: Watermelon, Spiky Pineapple, Navel Orange, & Ripe Strawberry!
       const v = variant % 4;
       if (v === 0) {
-        // Sculpted LatheGeometry Carrot with horizontal root-ring texture & lush 5-frond top!
-        const pts = [
-          new THREE.Vector2(0.01, 0.0),
-          new THREE.Vector2(0.12, 0.25),
-          new THREE.Vector2(0.26, 0.65),
-          new THREE.Vector2(0.36, 0.96),
-          new THREE.Vector2(0.28, 1.1),
-          new THREE.Vector2(0.0, 1.12),
-        ];
-        const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), mats.toon('#ffffff', { tex: 'carrot' }));
+        // Plump Striped Watermelon with curly green vine stem!
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.56, 18, 14), mats.toon('#ffffff', { tex: 'watermelon' }));
+        b.scale.set(1.12, 0.96, 1.06);
+        b.position.y = 0.56;
         body.add(b);
-        const green = mats.toon('#2ed958');
-        for (let f = 0; f < 5; f++) {
-          const a = (f * Math.PI * 2) / 5;
-          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.46, 6), green);
-          frond.position.set(Math.cos(a) * 0.12, 1.28, Math.sin(a) * 0.12);
-          frond.rotation.set(Math.sin(a) * 0.42, 0, -Math.cos(a) * 0.42);
+        const stem = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.04, 6, 10, Math.PI * 1.3), mats.toon('#28a745'));
+        stem.position.set(0, 1.12, 0);
+        body.add(stem);
+        addEyes(body, mats, 0.62, 0.55, 0.18, 0.072, true);
+      } else if (v === 1) {
+        // Golden Diamond-Hatched Pineapple with lush spiky 7-frond green crown!
+        const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.39, 0.38, 10, 16), mats.toon('#ffffff', { tex: 'pineappleSkin' }));
+        b.position.y = 0.58;
+        body.add(b);
+        const leafMat = mats.toon('#24c958');
+        for (let f = 0; f < 7; f++) {
+          const a = (f * Math.PI * 2) / 7;
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.56, 5), leafMat);
+          frond.position.set(Math.cos(a) * 0.14, 1.24, Math.sin(a) * 0.14);
+          frond.rotation.set(Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45);
           body.add(frond);
         }
-        addEyes(body, mats, 0.82, 0.34, 0.13, 0.065, true);
-      } else if (v === 1) {
-        // Pear-shaped LatheGeometry Eggplant with star calyx cap!
-        const pts = [
-          new THREE.Vector2(0.0, 0.04),
-          new THREE.Vector2(0.34, 0.14),
-          new THREE.Vector2(0.42, 0.44),
-          new THREE.Vector2(0.32, 0.82),
-          new THREE.Vector2(0.2, 1.06),
-          new THREE.Vector2(0.0, 1.1),
-        ];
-        const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), mats.toon('#6324c9'));
-        body.add(b);
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.26, 6), mats.toon('#2ecc71'));
-        cap.position.y = 1.12;
-        body.add(cap);
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.24, 6), mats.toon('#1f8f4c'));
-        stem.position.y = 1.28;
-        body.add(stem);
-        addEyes(body, mats, 0.62, 0.39, 0.14, 0.065, true);
+        const centerFrond = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.64, 5), mats.toon('#3ae672'));
+        centerFrond.position.y = 1.34;
+        body.add(centerFrond);
+        addEyes(body, mats, 0.68, 0.4, 0.15, 0.068, true);
       } else if (v === 2) {
-        // Crisp red Radish with white root tip & leafy crown!
-        const b = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 12), mats.toon('#ff265c'));
-        b.position.y = 0.54;
+        // Glossy Bright Navel Orange with twin green citrus leaves!
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.49, 16, 14), mats.toon('#ff841a'));
+        b.position.y = 0.52;
         body.add(b);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.28, 10), mats.toon('#fff5f7'));
-        tip.rotation.x = Math.PI;
-        tip.position.y = 0.12;
-        body.add(tip);
-        for (let f = 0; f < 4; f++) {
-          const a = (f * Math.PI) / 2;
-          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mats.toon('#39e663'));
-          leaf.scale.set(0.7, 1.4, 0.4);
-          leaf.position.set(Math.cos(a) * 0.16, 1.06, Math.sin(a) * 0.16);
-          leaf.rotation.z = -Math.cos(a) * 0.35;
+        const calyx = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.14, 6), mats.toon('#1f8f4c'));
+        calyx.position.y = 1.02;
+        body.add(calyx);
+        for (const sign of [-1, 1]) {
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), mats.toon('#2ee062'));
+          leaf.scale.set(1.3, 0.35, 0.72);
+          leaf.position.set(sign * 0.22, 1.06, 0);
+          leaf.rotation.z = sign * 0.38;
           body.add(leaf);
         }
-        addEyes(body, mats, 0.58, 0.42, 0.15, 0.065, true);
+        addEyes(body, mats, 0.58, 0.47, 0.16, 0.068, true);
       } else {
-        // Striped painted Watermelon!
-        const b = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 14), mats.toon('#ffffff', { tex: 'watermelon' }));
-        b.scale.set(1.06, 0.94, 1.06);
-        b.position.y = 0.5;
+        // Ripe Glossy Strawberry with golden seeds & 6-point green leafy calyx!
+        const pts = [
+          new THREE.Vector2(0.01, 0.04),
+          new THREE.Vector2(0.24, 0.18),
+          new THREE.Vector2(0.44, 0.52),
+          new THREE.Vector2(0.48, 0.84),
+          new THREE.Vector2(0.32, 1.04),
+          new THREE.Vector2(0.0, 1.08),
+        ];
+        const b = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), mats.toon('#ffffff', { tex: 'strawberrySkin' }));
         body.add(b);
-        addEyes(body, mats, 0.58, 0.48, 0.17, 0.07, true);
+        for (let f = 0; f < 6; f++) {
+          const a = (f * Math.PI * 2) / 6;
+          const sepal = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.32, 5), mats.toon('#24cc55'));
+          sepal.position.set(Math.cos(a) * 0.2, 1.06, Math.sin(a) * 0.2);
+          sepal.rotation.set(Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1);
+          body.add(sepal);
+        }
+        addEyes(body, mats, 0.72, 0.44, 0.15, 0.065, true);
       }
       break;
     }
 
     case 'butts': {
-      // Sculpted cheeky cartoon butts with polka-dot shorts & red-and-white canvas sneakers!
-      const tones = ['#ffb899', '#ffc7ad', '#f5a988'];
-      const cheekMat = mats.toon(tones[variant % tones.length]!);
-      const shoeCol = variant % 2 === 0 ? '#ff3b5c' : '#2b9eff';
-      for (const sx of [-0.26, 0.26]) {
-        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.41, 16, 14), cheekMat);
-        cheek.name = sx < 0 ? 'cheekL' : 'cheekR';
-        cheek.scale.set(0.96, 1.08, 0.98);
-        cheek.position.set(sx, 0.72, 0);
-        body.add(cheek);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.36, 10), cheekMat);
-        leg.position.set(sx, 0.24, 0);
-        body.add(leg);
-        // Canvas sneaker + white rubber toe cap!
-        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.28), mats.toon(shoeCol));
-        shoe.position.set(sx, 0.09, 0.04);
-        body.add(shoe);
-        const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mats.toon('#ffffff'));
-        toeCap.scale.set(1.0, 0.7, 1.0);
-        toeCap.position.set(sx, 0.08, 0.18);
-        body.add(toeCap);
+      // Full cartoon jogger walking BACKWARDS (butt-first at -Z!) with exaggerated spankable rear & nervous over-shoulder glance!
+      const skinTones = ['#ffd0b0', '#f5bc98', '#e6a57e'];
+      const shirtCols = ['#2b9eff', '#2de2a6', '#ffd836'];
+      const hairCols = ['#2c1d18', '#c94c24', '#ffd036'];
+      const shortCols = ['#ff3b7d', '#5844ff', '#ff7b1a'];
+      const skinMat = mats.toon(skinTones[variant % skinTones.length]!);
+      const shirtMat = mats.toon(shirtCols[variant % shirtCols.length]!);
+      const hairMat = mats.toon(hairCols[variant % hairCols.length]!);
+      const shortsMat = mats.toon(shortCols[variant % shortCols.length]!);
+      const shoeMat = mats.toon(variant % 2 === 0 ? '#ff3b5c' : '#1f2940');
+
+      // Animated walking legs + sneakers
+      for (const sx of [-0.2, 0.2]) {
+        const legGrp = new THREE.Group();
+        legGrp.name = sx < 0 ? 'legL' : 'legR';
+        legGrp.position.set(sx, 0.62, 0.04);
+        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.36, 6, 10), skinMat);
+        leg.position.y = -0.24;
+        legGrp.add(leg);
+        const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 10), mats.toon('#ffffff'));
+        sock.position.y = -0.44;
+        legGrp.add(sock);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.32), shoeMat);
+        shoe.position.set(0, -0.54, 0.06);
+        legGrp.add(shoe);
+        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mats.toon('#ffffff'));
+        toe.scale.set(1, 0.7, 1);
+        toe.position.set(0, -0.55, 0.22);
+        legGrp.add(toe);
+        body.add(legGrp);
       }
-      const waist = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.48, 0.55, 0.26, 16),
-        mats.toon('#ffffff', { tex: 'buttShorts' }),
+
+      // Exaggerated prominent cartoon rear sticking proudly out toward -Z (facing straight into the spanking hand!)
+      const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.32, 14), shortsMat);
+      pelvis.position.set(0, 0.74, 0.02);
+      body.add(pelvis);
+      for (const sx of [-0.23, 0.23]) {
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), shortsMat);
+        cheek.name = sx < 0 ? 'cheekL' : 'cheekR';
+        cheek.scale.set(0.95, 1.05, 1.18);
+        cheek.position.set(sx, 0.72, -0.32);
+        body.add(cheek);
+      }
+
+      // Bent-forward athletic torso (+Z lean accentuates the spankable silhouette!)
+      const torso = new THREE.Group();
+      torso.position.set(0, 0.9, 0.08);
+      torso.rotation.x = 0.24;
+      const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.34, 8, 12), shirtMat);
+      chest.position.y = 0.28;
+      torso.add(chest);
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.1, 14), mats.toon('#ffffff'));
+      stripe.position.y = 0.32;
+      torso.add(stripe);
+
+      // Swinging jogger arms
+      for (const sx of [-0.36, 0.36]) {
+        const armGrp = new THREE.Group();
+        armGrp.name = sx < 0 ? 'armL' : 'armR';
+        armGrp.position.set(sx, 0.44, 0);
+        const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.3, 6, 8), skinMat);
+        upperArm.position.set(0, -0.16, 0.06);
+        upperArm.rotation.x = -0.5;
+        armGrp.add(upperArm);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), skinMat);
+        hand.position.set(0, -0.3, 0.2);
+        armGrp.add(hand);
+        torso.add(armGrp);
+      }
+
+      // Expressive head turned nervously peeking over shoulder toward the rider!
+      const head = new THREE.Group();
+      head.position.set(0, 0.74, 0.04);
+      head.rotation.y = Math.PI * 0.72; // peeking back at the incoming hand!
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), skinMat);
+      head.add(skull);
+      const hair = new THREE.Mesh(
+        new THREE.SphereGeometry(0.295, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        hairMat,
       );
-      waist.position.y = 1.08;
-      body.add(waist);
-      addEyes(body, mats, 0.78, 0.39, 0.23, 0.07, false);
+      hair.position.y = 0.05;
+      head.add(hair);
+      const headband = new THREE.Mesh(new THREE.TorusGeometry(0.275, 0.042, 6, 16), mats.toon('#ff3b7d'));
+      headband.rotation.x = Math.PI / 2;
+      headband.position.y = 0.09;
+      head.add(headband);
+      addEyes(head, mats, 0.02, 0.26, 0.11, 0.055, false);
+      torso.add(head);
+
+      body.add(torso);
       break;
     }
 
@@ -2363,6 +2491,8 @@ export interface ConveyorRig {
     frenzy?: boolean;
     winchTension?: number;
     catchPos?: { x: number; y: number } | null;
+    loadingPct?: number;
+    loadingStalled?: boolean;
     t?: number;
   }): void;
   dispose(): void;
@@ -2566,14 +2696,131 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   cutterHub.position.set(0.55, 1.38, 0);
   root.add(cutterHub);
 
-  // Taut 3D Braided Winch Rope + Steel Grappling Hook Ring (only visible in 'winch' mode!)
-  const ropeMat = mats.toon('#f0c869', { emissive: '#ffaa00', emissiveIntensity: 0 });
-  const winchRope = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1, 8), ropeMat);
+  // Flexing Deep-Sea Fiberglass Fishing Rod mounted to the front fork (only visible in 'winch' mode!)
+  const fishingRodGroup = new THREE.Group();
+  fishingRodGroup.position.set(0.68, 1.68, 0);
+  fishingRodGroup.visible = false;
+  const corkMat = mats.toon('#d9a466');
+  const rodMat = mats.toon('#1982ff');
+  const rodTipMat = mats.toon('#ff5c26', { emissive: '#ff3300', emissiveIntensity: 0.35 });
+  const guideMat = mats.toon('#eef6ff');
+  // Cork split-grip handle & metallic gold reel seat
+  const rodGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.95, 10), corkMat);
+  rodGrip.rotation.z = 0.72;
+  rodGrip.position.set(0.32, -0.22, 0);
+  fishingRodGroup.add(rodGrip);
+  const reelSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.32, 10), mats.toon('#ffd026'));
+  reelSeat.rotation.z = 0.72;
+  reelSeat.position.set(0.05, 0.04, 0);
+  fishingRodGroup.add(reelSeat);
+
+  // 6 hierarchical flexing fiberglass rod segments + chrome line-guide rings!
+  const rodJoints: THREE.Group[] = [];
+  let rodParent: THREE.Object3D = fishingRodGroup;
+  const rodSegLen = 0.72;
+  for (let i = 0; i < 6; i++) {
+    const j = new THREE.Group();
+    j.position.set(i === 0 ? -0.08 : -rodSegLen, i === 0 ? 0.14 : 0, 0);
+    const r0 = 0.092 - i * 0.011;
+    const r1 = 0.081 - i * 0.011;
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(r1, r0, rodSegLen + 0.04, 10),
+      i === 5 ? rodTipMat : rodMat,
+    );
+    seg.rotation.z = Math.PI / 2;
+    seg.position.set(-rodSegLen * 0.5, 0, 0);
+    j.add(seg);
+    // Chrome line-guide ring slung cleanly underneath each segment
+    if (i >= 1) {
+      const guide = new THREE.Mesh(new THREE.TorusGeometry(0.11 - i * 0.01, 0.022, 6, 12), guideMat);
+      guide.rotation.y = Math.PI / 2;
+      guide.position.set(-rodSegLen * 0.85, -0.14 + i * 0.012, 0);
+      j.add(guide);
+    }
+    rodParent.add(j);
+    rodJoints.push(j);
+    rodParent = j;
+  }
+  const rodTipMarker = new THREE.Object3D();
+  rodTipMarker.position.set(-rodSegLen, 0, 0);
+  rodParent.add(rodTipMarker);
+  enableShadows(fishingRodGroup);
+  addToonOutlines(fishingRodGroup, mats, 0.026);
+  root.add(fishingRodGroup);
+
+  // Taut 3D Braided Fishing Line + Classic Red-and-White Bobber + Steel Hook (only visible in 'winch' mode!)
+  const ropeMat = mats.toon('#f5f7ff', { emissive: '#66e0ff', emissiveIntensity: 0 });
+  const winchRope = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8), ropeMat);
   winchRope.visible = false;
   root.add(winchRope);
-  const winchHook = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 8, 12, Math.PI * 1.4), mats.toon('#ffd026'));
+  const winchHook = new THREE.Group();
+  const hookMetal = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 8, 12, Math.PI * 1.4), mats.toon('#ffd026'));
+  winchHook.add(hookMetal);
+  const bobberTop = new THREE.Mesh(
+    new THREE.SphereGeometry(0.26, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    mats.toon('#ff2442'),
+  );
+  bobberTop.position.y = 0.36;
+  winchHook.add(bobberTop);
+  const bobberBot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.26, 12, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+    mats.toon('#ffffff'),
+  );
+  bobberBot.position.y = 0.36;
+  winchHook.add(bobberBot);
   winchHook.visible = false;
   root.add(winchHook);
+
+  // 4th-Wall "LOADING MORE GAME..." 3D Arcade Progress Bar & Giant 3D Spinning Throbber Ring!
+  const loadingProps = new THREE.Group();
+  loadingProps.visible = false;
+  const barFrameMat = mats.toon('#1b254a');
+  const barBorderMat = mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.5 });
+  const barFillMat = new THREE.MeshToonMaterial({ color: '#00f0ff', emissive: '#00d9ff', emissiveIntensity: 0.72 });
+  const barBack = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.05, 0.42), barFrameMat);
+  barBack.position.set(-3.55, 1.95, 0);
+  loadingProps.add(barBack);
+  for (const sy of [-0.56, 0.56]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.14, 0.52), barBorderMat);
+    rail.position.set(-3.55, 1.95 + sy, 0);
+    loadingProps.add(rail);
+  }
+  const barFillPivot = new THREE.Group();
+  barFillPivot.position.set(-6.3, 1.95, 0.22);
+  const barFillMesh = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.74, 0.18), barFillMat);
+  barFillMesh.position.x = 2.75;
+  barFillPivot.add(barFillMesh);
+  loadingProps.add(barFillPivot);
+
+  // Giant 12-dot 3D spinning throbber ring floating above the progress bar!
+  const throbberGroup = new THREE.Group();
+  throbberGroup.position.set(-3.55, 4.15, 0);
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI * 2) / 12;
+    const pip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.52, 0.22),
+      mats.toon(i % 3 === 0 ? '#ffd836' : '#00f0ff', {
+        emissive: i % 3 === 0 ? '#ffaa00' : '#00d9ff',
+        emissiveIntensity: 0.2 + (i / 12) * 0.7,
+      }),
+    );
+    pip.position.set(Math.cos(a) * 1.15, Math.sin(a) * 1.15, 0);
+    pip.rotation.z = a + Math.PI / 2;
+    throbberGroup.add(pip);
+  }
+  loadingProps.add(throbberGroup);
+
+  // Neon power conduit cable from bike dynamo into the progress bar!
+  const conduit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8),
+    mats.toon('#00f0ff', { emissive: '#00aaff', emissiveIntensity: 0.45 }),
+  );
+  conduit.rotation.z = Math.PI / 2;
+  conduit.position.set(-0.2, 1.35, 0);
+  loadingProps.add(conduit);
+  enableShadows(loadingProps);
+  addToonOutlines(loadingProps, mats, 0.03);
+  root.add(loadingProps);
 
   let activeWeapon: WeaponId | null = null;
   let activeMode: WaveMode = 'conveyor';
@@ -2582,6 +2829,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   let gatorLowerJaw: THREE.Group | null = null;
   let gatorPistons: THREE.Mesh[] = [];
   const gatorEyeMat = new THREE.MeshToonMaterial({ color: '#fffbe0', emissive: '#000000', emissiveIntensity: 0 });
+  const loadingTex = mats.texBank.get('loadingGrid');
 
   function setWeapon(id: WeaponId, mode: WaveMode): void {
     if (id === activeWeapon && mode === activeMode) return;
@@ -2597,12 +2845,15 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       cutterMesh = null;
     }
 
-    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier!
+    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier vs 4th-Wall Loading!
     const isWater = mode === 'chomp' || mode === 'winch';
-    beltMat.map = isWater ? riverTex : beltTex;
+    const isLoading = mode === 'loading';
+    beltMat.map = isLoading ? loadingTex : isWater ? riverTex : beltTex;
     beltMat.needsUpdate = true;
     conveyorProps.visible = mode === 'conveyor';
     dockProps.visible = isWater;
+    loadingProps.visible = isLoading;
+    fishingRodGroup.visible = mode === 'winch';
     sparkFender.visible = mode === 'conveyor';
     driveChain.visible = mode !== 'chomp';
     winchRope.visible = mode === 'winch';
@@ -2811,25 +3062,79 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       }
       cg.add(lower);
       gatorLowerJaw = lower;
-    } else {
-      // Compact Heavy-Torque Brass Ship-Winch Drum mounted directly on the bike's front fork!
-      const brass = mats.toon('#ffd026', { emissive: '#ff8800', emissiveIntensity: 0.18 });
-      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 1.25, 16), mats.toon('#e6c47a'));
-      drum.rotation.x = Math.PI / 2;
-      cg.add(drum);
-      for (const sz of [-0.62, 0.62]) {
-        const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.14, 18), brass);
-        flange.rotation.x = Math.PI / 2;
-        flange.position.z = sz;
-        cg.add(flange);
-      }
+    } else if (id === 'loading_crank') {
+      // Glowing Retro Arcade Dynamo Flywheel spinning 1:1 with the pedals!
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.92, 0.14, 10, 24),
+        mats.toon('#00f0ff', { emissive: '#00c8ff', emissiveIntensity: 0.65 }),
+      );
+      cg.add(rim);
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.44, 14),
+        mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
+      );
+      hub.rotation.x = Math.PI / 2;
+      cg.add(hub);
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.62, 0.13), mats.toon('#2d364d'));
-        handle.rotation.z = a;
-        handle.position.z = 0.72;
-        cg.add(handle);
+        const spoke = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 1.72, 0.1),
+          mats.toon(i % 2 === 0 ? '#ffd836' : '#39ff7a', { emissive: '#00ff88', emissiveIntensity: 0.35 }),
+        );
+        spoke.rotation.z = a;
+        cg.add(spoke);
       }
+    } else {
+      // Detailed Deep-Sea Anodized Spinning/Trolling Reel mounted on the bike's front fork!
+      const navyMat = mats.toon('#16386e');
+      const goldMat = mats.toon('#ffd026', { emissive: '#ff9900', emissiveIntensity: 0.2 });
+      const lineSpoolMat = mats.toon('#eef6ff');
+      // Wound white braided-line spool core with subtle ridge bands
+      const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.02, 20), lineSpoolMat);
+      spool.rotation.x = Math.PI / 2;
+      cg.add(spool);
+      for (const sz of [-0.3, 0, 0.3]) {
+        const lineBand = new THREE.Mesh(new THREE.TorusGeometry(0.565, 0.032, 6, 18), mats.toon('#cde8ff'));
+        lineBand.position.z = sz;
+        cg.add(lineBand);
+      }
+      // Perforated metallic navy & gold side-plates
+      for (const sz of [-0.56, 0.56]) {
+        const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.14, 20), navyMat);
+        plate.rotation.x = Math.PI / 2;
+        plate.position.z = sz;
+        cg.add(plate);
+        const trimRing = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.065, 8, 22), goldMat);
+        trimRing.position.z = sz + (sz > 0 ? 0.05 : -0.05);
+        cg.add(trimRing);
+      }
+      // Chrome frame crossbar pillars connecting both reel plates
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.18, 8), chromeMat);
+        bar.rotation.x = Math.PI / 2;
+        bar.position.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0);
+        cg.add(bar);
+      }
+      // 5-point brass star drag wheel + heavy offset reel crank arm + ergonomic cork power knob!
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        const starLeg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.58, 0.08), goldMat);
+        starLeg.rotation.z = a;
+        starLeg.position.z = 0.68;
+        cg.add(starLeg);
+      }
+      const crankArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.12, 0.09), chromeMat);
+      crankArm.position.set(0, 0.42, 0.78);
+      cg.add(crankArm);
+      const knobShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.28, 8), chromeMat);
+      knobShaft.rotation.x = Math.PI / 2;
+      knobShaft.position.set(0, 0.92, 0.9);
+      cg.add(knobShaft);
+      const corkKnob = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.22, 6, 10), corkMat);
+      corkKnob.rotation.x = Math.PI / 2;
+      corkKnob.position.set(0, 0.92, 1.08);
+      cg.add(corkKnob);
     }
 
     enableShadows(cg);
@@ -2864,6 +3169,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       frenzy = false,
       winchTension = 0,
       catchPos = null,
+      loadingPct = 0,
+      loadingStalled = false,
       t = 0,
     }) {
       root.visible = active;
@@ -2883,6 +3190,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       const showTool = visible && dropY < 12.5;
       frontFork.visible = showTool;
       cutterHub.visible = showTool;
+      fishingRodGroup.visible = mode === 'winch' && showTool;
       frontFork.position.y = dropY;
 
       // Volume-preserving elastic squash & stretch on drops, landings, & alligator bite snaps!
@@ -2924,36 +3232,73 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           gatorEyeMat.emissiveIntensity = 0;
         }
 
-        // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + extending hydraulic pistons!
-        cutterHub.rotation.z = jawChatter ? Math.sin(t * 55) * 0.06 : 0;
-        if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.92;
-        if (gatorLowerJaw) gatorLowerJaw.rotation.z = jawOpen * 0.56;
+        // Wide, snappy 1:1 Articulated Animatronic Alligator Jaw + subtle lively head rock + extending hydraulic pistons!
+        cutterHub.rotation.z = jawChatter ? Math.sin(t * 55) * 0.08 : -jawOpen * 0.08;
+        if (gatorUpperJaw) gatorUpperJaw.rotation.z = -jawOpen * 0.98;
+        if (gatorLowerJaw) gatorLowerJaw.rotation.z = jawOpen * 0.62;
         for (const p of gatorPistons) {
           p.scale.y = 0.58 + jawOpen * 0.95;
           p.position.y = 0.04 + jawOpen * 0.08;
         }
       } else {
-        // Front-wheel Saw / Shredder / Grater / Brass Winch spins 1:1 with the pedals + elastic drop squash!
+        // Front-wheel Saw / Shredder / Grater / Deep-Sea Reel / Loading Dynamo spins 1:1 with the pedals!
         cutterHub.scale.set(xzDrop, syDrop, xzDrop);
         cutterHub.rotation.z = angle;
       }
 
-      if (mode === 'winch' && catchPos && showTool) {
-        winchRope.visible = true;
-        winchHook.visible = true;
-        ropeP0.set(0.55, 1.65 + dropY, 0);
-        ropeP1.set(catchPos.x + 0.65, catchPos.y + 0.75, 0);
-        ropeDir.subVectors(ropeP1, ropeP0);
-        const len = Math.max(0.15, ropeDir.length());
-        winchRope.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
-        winchRope.scale.set(1 + winchTension * 0.3, len, 1 + winchTension * 0.3);
-        winchRope.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
-        ropeMat.emissiveIntensity = winchTension * 0.85;
-        winchHook.position.copy(ropeP1);
-        winchHook.rotation.z = Math.sin(t * 10) * 0.12;
+      // Parabolic fighting flex on the deep-sea fishing rod + taut braided line from flexing rod tip to bobber/hook!
+      if (mode === 'winch' && showTool) {
+        fishingRodGroup.position.set(0.68 + winchJitter * 0.5, 1.68 + dropY, 0);
+        const basePitch = -0.68; // angles rod proudly upward & forward (-X)
+        const flexLoad = 0.06 + winchTension * 0.22;
+        const tipVibe = Math.sin(t * (18 + winchTension * 24)) * (0.015 + winchTension * 0.045);
+        for (let i = 0; i < rodJoints.length; i++) {
+          const j = rodJoints[i]!;
+          const w = (i + 1) / rodJoints.length;
+          // Positive rotation.z bends the -X rod DOWNWARD into a fighting arc toward the water catch!
+          j.rotation.z = (i === 0 ? basePitch : 0) + flexLoad * w * 1.45 + tipVibe * w;
+        }
+        if (catchPos) {
+          winchRope.visible = true;
+          winchHook.visible = true;
+          fishingRodGroup.updateMatrixWorld(true);
+          rodTipMarker.getWorldPosition(ropeP0);
+          root.worldToLocal(ropeP0);
+          ropeP1.set(catchPos.x + 0.65, catchPos.y + 0.75, 0);
+          ropeDir.subVectors(ropeP1, ropeP0);
+          const len = Math.max(0.15, ropeDir.length());
+          winchRope.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
+          winchRope.scale.set(1 + winchTension * 0.35, len, 1 + winchTension * 0.35);
+          winchRope.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+          ropeMat.emissiveIntensity = 0.15 + winchTension * 0.75;
+          winchHook.position.copy(ropeP1);
+          winchHook.rotation.z = Math.sin(t * 10) * 0.14;
+        } else {
+          winchRope.visible = false;
+          winchHook.visible = false;
+        }
       } else {
         winchRope.visible = false;
         winchHook.visible = false;
+      }
+
+      // 4th-Wall "LOADING MORE GAME..." 3D Progress Bar & 1:1 Pedal-Powered Throbber Ring!
+      if (mode === 'loading') {
+        const frac = Math.max(0.015, Math.min(1, loadingPct / 100));
+        barFillPivot.scale.x = frac;
+        if (loadingStalled) {
+          const blink = 0.45 + Math.abs(Math.sin(t * 14)) * 0.55;
+          barFillMat.color.set('#ff9500');
+          barFillMat.emissive.set('#ff5500');
+          barFillMat.emissiveIntensity = blink;
+        } else {
+          barFillMat.color.set(frac > 0.92 ? '#39ff7a' : '#00f0ff');
+          barFillMat.emissive.set(frac > 0.92 ? '#00e65c' : '#00c8ff');
+          barFillMat.emissiveIntensity = 0.55 + Math.sin(t * 10) * 0.2;
+        }
+        throbberGroup.rotation.z = -angle * 1.15;
+        const throbPulse = loadingStalled ? 0.94 + Math.sin(t * 18) * 0.06 : 1 + Math.sin(t * 8) * 0.05;
+        throbberGroup.scale.setScalar(throbPulse);
       }
 
       beaconMat.emissiveIntensity = 0.35 + Math.max(0, Math.sin(t * 9)) * 0.75;
@@ -2967,6 +3312,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       disposeObject(root, false);
       beltMat.dispose();
       gatorEyeMat.dispose();
+      barFillMat.dispose();
     },
   };
 }
@@ -2993,7 +3339,12 @@ export function createFxGeoBank(): FxGeoBank {
       case 'can':
         return new THREE.CylinderGeometry(0.15, 0.15, 0.38, 8);
       case 'slice':
-        return new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10, 1, false, 0, Math.PI);
+        // Plump sliced fruit half/wedge showing the juicy seeded cut face!
+        return new THREE.CylinderGeometry(0.46, 0.42, 0.24, 14);
+      case 'juice_drop':
+        return new THREE.SphereGeometry(0.19, 8, 8);
+      case 'data_bit':
+        return new THREE.BoxGeometry(0.28, 0.28, 0.28);
       case 'log_half':
         return new THREE.CylinderGeometry(0.42, 0.44, 0.78, 12);
       case 'sawdust':
@@ -3011,7 +3362,7 @@ export function createFxGeoBank(): FxGeoBank {
       case 'kelp':
         return new THREE.BoxGeometry(0.68, 0.05, 0.18);
       case 'dust_puff':
-        return new THREE.DodecahedronGeometry(0.34, 1);
+        return new THREE.DodecahedronGeometry(0.36, 1);
       case 'rubber':
         return new THREE.TorusGeometry(0.22, 0.06, 5, 10, Math.PI * 1.25);
       case 'bell':
@@ -3042,6 +3393,27 @@ export function createFxGeoBank(): FxGeoBank {
         return new THREE.BoxGeometry(0.85, 0.03, 0.22);
       case 'confetti':
         return new THREE.BoxGeometry(0.42, 0.03, 0.42);
+      case 'juice': {
+        // Organic glossy juice splatter puddle with lobed rim!
+        const shape = new THREE.Shape();
+        const lobes = 7;
+        for (let i = 0; i <= lobes * 4; i++) {
+          const a = (i / (lobes * 4)) * Math.PI * 2;
+          const r = 0.56 + Math.sin(a * lobes) * 0.18 + Math.cos(a * 3) * 0.09;
+          const x = Math.cos(a) * r;
+          const y = Math.sin(a) * r;
+          if (i === 0) shape.moveTo(x, y);
+          else shape.lineTo(x, y);
+        }
+        const g = new THREE.ShapeGeometry(shape);
+        g.rotateX(-Math.PI / 2);
+        return g;
+      }
+      case 'dust': {
+        const g = new THREE.CircleGeometry(0.68, 9);
+        g.rotateX(-Math.PI / 2);
+        return g;
+      }
       default: {
         const g = new THREE.CircleGeometry(0.62, 10);
         g.rotateX(-Math.PI / 2);
@@ -3079,18 +3451,25 @@ export function createFxGeoBank(): FxGeoBank {
 }
 
 export function getMessMaterial(kind: MessKind, color: string, mats: MatFactory): THREE.MeshToonMaterial {
-  return mats.toon(color, { transparent: kind === 'chalk' || kind === 'juice', opacity: kind === 'chalk' ? 0.48 : 0.85 });
+  return mats.toon(color, {
+    transparent: kind === 'chalk' || kind === 'juice' || kind === 'dust',
+    opacity: kind === 'chalk' ? 0.48 : kind === 'dust' ? 0.52 : 0.88,
+    tex: kind === 'dust' ? 'dustFuzz' : undefined,
+  });
 }
 
 export function getDebrisMaterial(kind: DebrisKind, color: string, mats: MatFactory): THREE.MeshToonMaterial {
   if (kind === 'paper_sheet') {
     return mats.toon(color, { tex: 'officeMemo', side: THREE.DoubleSide });
   }
+  if (kind === 'slice') {
+    return mats.toon(color, { tex: 'fruitSlice' });
+  }
   return mats.toon(color, {
-    emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? color : undefined,
-    emissiveIntensity: kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 0.35 : 0,
-    transparent: kind === 'bubble' || kind === 'water_drop' || kind === 'dust_puff',
-    opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : kind === 'dust_puff' ? 0.58 : 1,
+    emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' || kind === 'data_bit' || kind === 'juice_drop' ? color : undefined,
+    emissiveIntensity: kind === 'data_bit' ? 0.72 : kind === 'juice_drop' ? 0.22 : kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 0.35 : 0,
+    transparent: kind === 'bubble' || kind === 'water_drop' || kind === 'dust_puff' || kind === 'juice_drop',
+    opacity: kind === 'bubble' ? 0.72 : kind === 'water_drop' ? 0.82 : kind === 'juice_drop' ? 0.9 : kind === 'dust_puff' ? 0.62 : 1,
     tex: kind === 'dust_puff' ? 'dustFuzz' : undefined,
   });
 }

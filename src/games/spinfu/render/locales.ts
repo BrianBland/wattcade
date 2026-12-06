@@ -38,6 +38,7 @@ const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; groun
   sawmill: { bg: '#7ec8ff', fog: '#bce5ff', rim: '#8c4c1f', ground: '#4ca64f' },
   office: { bg: '#d4e6fa', fog: '#e8f2fc', rim: '#3b4e73', ground: '#7d92b3' },
   swamp: { bg: '#7ce2c8', fog: '#b5f5e2', rim: '#5e3c1e', ground: '#ffffff', groundTex: 'bayouWater' },
+  loading_screen: { bg: '#0c1538', fog: '#162459', rim: '#00f0ff', ground: '#ffffff', groundTex: 'loadingGrid' },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -157,19 +158,30 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
       for (let y = 0; y < size; y += tile) {
         for (let x = 0; x < size; x += tile) {
           const shade = (x * 7 + y * 13) % 3;
-          g.fillStyle = shade === 0 ? '#3fd4f5' : shade === 1 ? '#2bc4eb' : '#57defa';
+          g.fillStyle = shade === 0 ? '#38d0f2' : shade === 1 ? '#22bbe6' : '#52dcf9';
           g.fillRect(x, y, tile - 2, tile - 2);
         }
       }
+      // Sunlit turquoise caustic shimmer rings across the pool water!
+      g.strokeStyle = 'rgba(220, 252, 255, 0.32)';
+      g.lineWidth = 4;
+      for (let i = 0; i < 10; i++) {
+        const rx = cx + Math.cos(i * 1.9) * (50 + (i % 4) * 38);
+        const ry = cy + Math.sin(i * 1.9) * (50 + (i % 4) * 38);
+        g.beginPath();
+        g.ellipse(rx, ry, 34 + (i % 3) * 14, 18 + (i % 2) * 10, i * 0.6, 0, Math.PI * 2);
+        g.stroke();
+      }
+      // Crisp white pool coping rim + classic dark-blue swim-lane T-lines
       g.strokeStyle = '#ffffff';
       g.lineWidth = 28;
       g.beginPath();
-      g.arc(cx, cy, 232, 0, Math.PI * 2);
+      g.arc(cx, cy, 234, 0, Math.PI * 2);
       g.stroke();
-      g.fillStyle = '#106299';
-      g.fillRect(cx - 10, 60, 20, 392);
-      g.fillRect(cx - 46, 60, 92, 16);
-      g.fillRect(cx - 46, 436, 92, 16);
+      g.fillStyle = 'rgba(12, 92, 150, 0.72)';
+      g.fillRect(cx - 8, 72, 16, 368);
+      g.fillRect(cx - 42, 72, 84, 14);
+      g.fillRect(cx - 42, 426, 84, 14);
       break;
     }
 
@@ -380,12 +392,54 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
       }
       break;
     }
+
+    case 'loading_screen': {
+      // Deep retro arcade console grid with glowing concentric ring & scanlines!
+      g.fillStyle = '#0e173d';
+      g.fillRect(0, 0, size, size);
+      g.strokeStyle = 'rgba(0, 240, 255, 0.25)';
+      g.lineWidth = 3;
+      for (let p = 0; p <= size; p += 32) {
+        g.beginPath();
+        g.moveTo(p, 0);
+        g.lineTo(p, size);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(0, p);
+        g.lineTo(size, p);
+        g.stroke();
+      }
+      g.strokeStyle = '#00f0ff';
+      g.lineWidth = 8;
+      g.beginPath();
+      g.arc(cx, cy, 224, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeStyle = 'rgba(255, 216, 54, 0.5)';
+      g.lineWidth = 4;
+      g.setLineDash([18, 12]);
+      g.beginPath();
+      g.arc(cx, cy, 160, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      break;
+    }
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+interface DrifterVignette {
+  obj: THREE.Object3D;
+  radius: number;
+  baseAngle: number;
+  speed: number;
+  bobPhase: number;
+  sipArm?: THREE.Object3D;
+  footL?: THREE.Object3D;
+  footR?: THREE.Object3D;
 }
 
 function buildLocaleScenery(
@@ -396,12 +450,16 @@ function buildLocaleScenery(
   spinParts: THREE.Object3D[];
   swayParts: Array<{ obj: THREE.Object3D; phase: number }>;
   hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>;
+  drifters: DrifterVignette[];
+  caustics: THREE.Mesh[];
   alertMats: THREE.MeshToonMaterial[];
 } {
   const group = new THREE.Group();
   const spinParts: THREE.Object3D[] = [];
   const swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
   const hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
+  const drifters: DrifterVignette[] = [];
+  const caustics: THREE.Mesh[] = [];
   const alertMats: THREE.MeshToonMaterial[] = [];
 
   const placeRing = (
@@ -646,38 +704,239 @@ function buildLocaleScenery(
     }
 
     case 'poolside': {
-      placeRing(12, 14.3, (i) => {
+      // Dynamic translucent water caustic rings shimmering lazily across the pool surface!
+      for (let c = 0; c < 4; c++) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(2.6 + c * 2.1, 2.85 + c * 2.1, 32),
+          new THREE.MeshBasicMaterial({
+            color: '#dffbff',
+            transparent: true,
+            opacity: 0.28,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        ring.name = 'trail';
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.045 + c * 0.004;
+        ring.userData.causticIdx = c;
+        group.add(ring);
+        caustics.push(ring);
+      }
+
+      // Floating red-and-white swim-lane divider buoys circling the outer pool water!
+      for (let b = 0; b < 24; b++) {
+        const a = (b * Math.PI * 2) / 24;
+        const buoy = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.24, 0.65, 10),
+          mats.toon(b % 2 === 0 ? '#ff3355' : '#ffffff'),
+        );
+        buoy.rotation.z = Math.PI / 2;
+        buoy.rotation.y = -a;
+        buoy.position.set(Math.cos(a) * 12.6, 0.14, Math.sin(a) * 12.6);
+        group.add(buoy);
+      }
+
+      // Solid poolside deck structures (lifeguard tower, striped cabanas, diving board — NO jittery wiggling!)
+      placeRing(8, 16.2, (i) => {
         const g = new THREE.Group();
         if (i === 0) {
-          const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.7, 2.1), mats.toon('#ffffff'));
-          base.position.y = 1.35;
-          g.add(base);
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(1.85, 1.15, 4), mats.toon('#ff2e44'));
-          roof.rotation.y = Math.PI / 4;
-          roof.position.y = 3.25;
-          g.add(roof);
+          // Classic Elevated Lifeguard Chair Tower + red rescue buoy!
+          for (const [lx, lz] of [[-0.65, -0.65], [0.65, -0.65], [-0.65, 0.65], [0.65, 0.65]] as const) {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8), mats.toon('#ffffff'));
+            leg.position.set(lx, 1.6, lz);
+            g.add(leg);
+          }
+          const deck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.25, 2.1), mats.toon('#fff5e6'));
+          deck.position.y = 3.1;
+          g.add(deck);
+          const chairBack = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.25, 0.18), mats.toon('#ff2e44'));
+          chairBack.position.set(0, 3.85, -0.75);
+          g.add(chairBack);
+          const lifeRing = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 8, 16), mats.toon('#ff2e44'));
+          lifeRing.position.set(1.12, 2.5, 0);
+          lifeRing.rotation.y = Math.PI / 2;
+          g.add(lifeRing);
         } else if (i % 2 === 0) {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.2, 8), mats.toon('#fff5d6'));
-          pole.position.y = 1.6;
+          // Crisp Striped Poolside Cabana Umbrella + Lounge Chair
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.4, 8), mats.toon('#fff5d6'));
+          pole.position.y = 1.7;
           g.add(pole);
           const top = new THREE.Mesh(
-            new THREE.ConeGeometry(1.9, 0.9, 10),
+            new THREE.ConeGeometry(2.2, 0.95, 10),
             mats.toon(i % 4 === 0 ? '#ff3b6b' : '#ffd836'),
           );
-          top.position.y = 3.25;
+          top.position.y = 3.4;
           g.add(top);
-          swayParts.push({ obj: top, phase: i });
+          const lounger = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 2.2), mats.toon('#ffffff'));
+          lounger.position.set(1.1, 0.45, 0.4);
+          g.add(lounger);
+          const towel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 1.6), mats.toon('#2de2a6'));
+          towel.position.set(1.1, 0.58, 0.45);
+          g.add(towel);
         } else {
-          const ball = new THREE.Mesh(new THREE.SphereGeometry(1.05, 14, 12), mats.toon(i % 3 === 0 ? '#ff49d1' : '#2de2a6'));
-          ball.position.y = 1.05;
-          g.add(ball);
-          const stripe = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.13, 6, 16), mats.toon('#ffffff'));
-          stripe.position.y = 1.05;
-          g.add(stripe);
-          swayParts.push({ obj: ball, phase: i * 0.9 });
+          // Tropical Palm Tree leaning over the pool deck!
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 4.2, 8), mats.toon('#a86832'));
+          trunk.position.y = 2.0;
+          trunk.rotation.z = 0.14;
+          g.add(trunk);
+          for (let f = 0; f < 6; f++) {
+            const fa = (f * Math.PI * 2) / 6;
+            const frond = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.3, 5), mats.toon('#2ed962'));
+            frond.position.set(-0.28 + Math.cos(fa) * 1.05, 4.05, Math.sin(fa) * 1.05);
+            frond.rotation.set(Math.sin(fa) * 1.15, 0, -Math.cos(fa) * 1.15);
+            g.add(frond);
+          }
         }
         return g;
       });
+
+      // STAR BACKGROUND VIGNETTE: Cartoon Swimmer lounging in a giant pink-and-white striped donut floaty,
+      // drifting lazily around the pool water, kicking feet, and periodically sipping a coconut tiki drink!
+      {
+        const loungerGrp = new THREE.Group();
+        const skinMat = mats.toon('#ffc79e');
+        const swimMat = mats.toon('#2b9eff');
+        const floatPink = mats.toon('#ff49a8');
+        const whiteMat = mats.toon('#ffffff');
+
+        // Giant striped donut floaty ring
+        const tube = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.46, 12, 24), floatPink);
+        tube.rotation.x = Math.PI / 2;
+        tube.position.y = 0.38;
+        loungerGrp.add(tube);
+        for (let s = 0; s < 4; s++) {
+          const sa = (s * Math.PI) / 2;
+          const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.075, 8, 12), whiteMat);
+          stripe.position.set(Math.cos(sa) * 1.25, 0.38, Math.sin(sa) * 1.25);
+          stripe.rotation.y = -sa;
+          loungerGrp.add(stripe);
+        }
+
+        // Reclining swimmer torso & trunks nestled right in the floaty ring
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.62, 8, 12), skinMat);
+        torso.rotation.x = -0.78;
+        torso.position.set(0, 0.72, -0.18);
+        loungerGrp.add(torso);
+        const trunks = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 0.42, 12), swimMat);
+        trunks.rotation.x = -0.88;
+        trunks.position.set(0, 0.52, 0.22);
+        loungerGrp.add(trunks);
+
+        // Relaxed head resting back on the tube rim + dark sunglasses + sunhat/hair!
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), skinMat);
+        head.position.set(0, 1.18, -0.62);
+        loungerGrp.add(head);
+        const hair = new THREE.Mesh(
+          new THREE.SphereGeometry(0.38, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          mats.toon('#3b2216'),
+        );
+        hair.position.set(0, 1.24, -0.68);
+        loungerGrp.add(hair);
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.14), mats.toon('#161624'));
+        shades.position.set(0, 1.22, -0.32);
+        loungerGrp.add(shades);
+
+        // Relaxed left arm draped casually over the floaty rim
+        const restArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.58, 6, 8), skinMat);
+        restArm.rotation.z = 1.1;
+        restArm.position.set(-0.78, 0.86, -0.25);
+        loungerGrp.add(restArm);
+
+        // Articulated RIGHT ARM holding a Coconut Tiki Drink (with straw & little yellow umbrella) that raises to SIP!
+        const sipArm = new THREE.Group();
+        sipArm.position.set(0.52, 0.88, -0.22);
+        const upperSip = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.52, 6, 8), skinMat);
+        upperSip.position.set(0.26, 0.08, 0.14);
+        upperSip.rotation.z = -0.75;
+        sipArm.add(upperSip);
+        // Coconut Tiki Cup + striped straw + tiny cocktail umbrella!
+        const coconut = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#7a451c'));
+        coconut.scale.set(1.0, 1.15, 1.0);
+        coconut.position.set(0.42, 0.36, 0.22);
+        sipArm.add(coconut);
+        const tikiRim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), mats.toon('#ffe066'));
+        tikiRim.position.set(0.42, 0.56, 0.22);
+        sipArm.add(tikiRim);
+        const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6), mats.toon('#ff3b7d'));
+        straw.position.set(0.36, 0.72, 0.18);
+        straw.rotation.z = 0.25;
+        sipArm.add(straw);
+        const umbStick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.36, 6), mats.toon('#fff0cc'));
+        umbStick.position.set(0.5, 0.7, 0.24);
+        umbStick.rotation.z = -0.28;
+        sipArm.add(umbStick);
+        const umbTop = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.12, 8), mats.toon('#ffd836'));
+        umbTop.position.set(0.55, 0.86, 0.24);
+        umbTop.rotation.z = -0.28;
+        sipArm.add(umbTop);
+        loungerGrp.add(sipArm);
+
+        // Kicking legs dangling over the front rim of the donut floaty!
+        const footL = new THREE.Group();
+        footL.position.set(-0.24, 0.58, 0.75);
+        const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat);
+        legL.rotation.x = 0.72;
+        legL.position.set(0, -0.05, 0.28);
+        footL.add(legL);
+        loungerGrp.add(footL);
+
+        const footR = new THREE.Group();
+        footR.position.set(0.24, 0.58, 0.75);
+        const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat);
+        legR.rotation.x = 0.72;
+        legR.position.set(0, -0.05, 0.28);
+        footR.add(legR);
+        loungerGrp.add(footR);
+
+        loungerGrp.scale.setScalar(1.22);
+        group.add(loungerGrp);
+        drifters.push({
+          obj: loungerGrp,
+          radius: 13.9,
+          baseAngle: -Math.PI * 0.72,
+          speed: 0.085,
+          bobPhase: 0,
+          sipArm,
+          footL,
+          footR,
+        });
+      }
+
+      // Second drifting companion: Giant Pink Flamingo Pool Floaty drifting on the opposite side!
+      {
+        const flamGrp = new THREE.Group();
+        const flamMat = mats.toon('#ff66b2');
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.36, 10, 20), flamMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.32;
+        flamGrp.add(ring);
+        const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 1.05, 6, 10), flamMat);
+        neck.position.set(0, 1.05, 0.92);
+        neck.rotation.x = 0.25;
+        flamGrp.add(neck);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), flamMat);
+        head.position.set(0, 1.65, 1.12);
+        flamGrp.add(head);
+        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 6), mats.toon('#1a1a24'));
+        beak.rotation.x = Math.PI * 0.72;
+        beak.position.set(0, 1.56, 1.38);
+        flamGrp.add(beak);
+        for (const sx of [-1.05, 1.05]) {
+          const wing = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 8), flamMat);
+          wing.scale.set(0.35, 0.65, 1.1);
+          wing.position.set(sx, 0.56, 0);
+          flamGrp.add(wing);
+        }
+        group.add(flamGrp);
+        drifters.push({
+          obj: flamGrp,
+          radius: 14.2,
+          baseAngle: Math.PI * 0.24,
+          speed: -0.065,
+          bobPhase: 2.2,
+        });
+      }
       break;
     }
 
@@ -1376,6 +1635,51 @@ function buildLocaleScenery(
       });
       break;
     }
+
+    case 'loading_screen': {
+      // Cheeky retro arcade 4th-wall "LOADING MORE GAME..." floating pixel gears, cartridges & neon pillars!
+      placeRing(10, 14.8, (i) => {
+        const g = new THREE.Group();
+        if (i % 2 === 0) {
+          // Floating spinning retro gear / hourglass wheel!
+          const gear = new THREE.Group();
+          gear.position.y = 2.6 + (i % 3) * 0.6;
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(1.1, 0.24, 8, 16),
+            mats.toon(i % 4 === 0 ? '#00f0ff' : '#ffd836', {
+              emissive: i % 4 === 0 ? '#00b8ff' : '#ff9900',
+              emissiveIntensity: 0.48,
+            }),
+          );
+          gear.add(ring);
+          for (let tIdx = 0; tIdx < 8; tIdx++) {
+            const ta = (tIdx * Math.PI) / 4;
+            const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.34), mats.toon('#ffffff'));
+            tooth.position.set(Math.cos(ta) * 1.32, Math.sin(ta) * 1.32, 0);
+            tooth.rotation.z = ta;
+            gear.add(tooth);
+          }
+          g.add(gear);
+          spinParts.push(gear);
+        } else {
+          // Retro Game Cartridge monolith with glowing label stripe!
+          const cart = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.5, 0.42), mats.toon('#27325e'));
+          cart.position.y = 1.65;
+          g.add(cart);
+          const label = new THREE.Mesh(
+            new THREE.BoxGeometry(1.45, 1.35, 0.46),
+            mats.toon(i % 3 === 0 ? '#ff3b7d' : '#39ff7a', {
+              emissive: i % 3 === 0 ? '#ff1f5a' : '#00d964',
+              emissiveIntensity: 0.42,
+            }),
+          );
+          label.position.y = 1.85;
+          g.add(label);
+        }
+        return g;
+      });
+      break;
+    }
   }
 
   group.traverse((c) => {
@@ -1388,7 +1692,7 @@ function buildLocaleScenery(
   // Unify EVERY diorama prop with the exact same bold Katamari/arcade comic cel outline as the hero & enemies!
   addToonOutlines(group, mats, 0.044, '#1b162e');
 
-  return { group, spinParts, swayParts, hopParts, alertMats };
+  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats };
 }
 
 export function buildLocaleStage(mats: MatFactory): LocaleRig {
@@ -1428,6 +1732,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   let spinParts: THREE.Object3D[] = [];
   let swayParts: Array<{ obj: THREE.Object3D; phase: number }> = [];
   let hopParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
+  let drifters: DrifterVignette[] = [];
+  let caustics: THREE.Mesh[] = [];
   let alertMats: THREE.MeshToonMaterial[] = [];
 
   // Living 3D ambient diorama motes (drifting sakura petals, soap bubbles, sawdust glints, neon stars!)
@@ -1462,6 +1768,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     sawmill: '#f5cc7a',
     office: '#d6eaff',
     swamp: '#e8ff7a',
+    loading_screen: '#00f0ff',
   };
 
   function switchLocale(locale: LocaleId, scene: THREE.Scene): void {
@@ -1497,6 +1804,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     spinParts = built.spinParts;
     swayParts = built.swayParts;
     hopParts = built.hopParts;
+    drifters = built.drifters;
+    caustics = built.caustics;
     alertMats = built.alertMats;
     root.add(sceneryGroup);
   }
@@ -1520,22 +1829,61 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       turntable.rotation.y = turntableAngle;
 
       if (sceneryGroup) {
-        // Volume-preserving cartoon squash-and-stretch pop-in + rhythmic Fever/Last-Spurt/Impact shockwave bounce!
+        // Clean cartoon squash-and-stretch pop-in + restrained Fever/Slam groove (no awkward idle jitter!)
         const c1 = 2.1;
         const c3 = c1 + 1;
         const clamped = Math.max(0, Math.min(1, propPop));
         const eased = clamped >= 1 ? 1 : 1 + c3 * Math.pow(clamped - 1, 3) + c1 * Math.pow(clamped - 1, 2);
-        const beatFreq = lastSpurt || midRushActive ? 12.2 : 7.8;
+        const beatFreq = lastSpurt || midRushActive ? 11.2 : 7.2;
         const feverGroove =
           clamped >= 0.99 && (fever || lastSpurt || midRushActive)
-            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt || midRushActive ? 0.1 : 0.07)
+            ? 1 + (Math.abs(Math.sin(t * beatFreq)) - 0.35) * (lastSpurt || midRushActive ? 0.055 : 0.035)
             : 1;
-        const slamPop = clamped >= 0.99 ? 1 + Math.min(0.08, impactPulse * 0.055) : 1;
+        const slamPop = clamped >= 0.99 ? 1 + Math.min(0.05, impactPulse * 0.035) : 1;
         const sy = Math.max(0.05, eased * feverGroove * slamPop);
-        // Preserve prop volume slightly on pop-in & Fever groove so buildings/trees feel delightfully rubbery!
         const xz = clamped < 1 ? 0.55 + 0.45 / Math.sqrt(Math.max(0.25, eased)) : 1 / Math.sqrt(feverGroove * slamPop);
         sceneryGroup.position.y = -(1 - clamped) * 3.4;
         sceneryGroup.scale.set(xz, sy, xz);
+      }
+
+      // Gently animate water & neon grid textures on dynamic outer surfaces!
+      if (outerGroundMat.map && (locale === 'poolside' || locale === 'harbor' || locale === 'swamp' || locale === 'loading_screen')) {
+        outerGroundMat.map.offset.x = (t * (locale === 'loading_screen' ? 0.14 : 0.045)) % 1;
+        outerGroundMat.map.offset.y = Math.sin(t * 0.45) * 0.04;
+      }
+
+      // Animate shimmering pool water caustic rings!
+      for (const ring of caustics) {
+        const idx = (ring.userData.causticIdx as number) ?? 0;
+        const wave = 1 + Math.sin(t * 1.9 + idx * 1.45) * 0.065;
+        ring.scale.set(wave, wave, 1);
+        const mat = ring.material as THREE.MeshBasicMaterial;
+        mat.opacity = 0.16 + Math.abs(Math.sin(t * 1.4 + idx * 1.1)) * 0.22;
+      }
+
+      // Animate purposeful drifting poolside vignettes (floaty swimmer sipping coconut tiki drink + flamingo)!
+      for (const dr of drifters) {
+        const a = dr.baseAngle + t * dr.speed;
+        dr.obj.position.set(
+          Math.cos(a) * dr.radius,
+          Math.sin(t * 2.1 + dr.bobPhase) * 0.12,
+          Math.sin(a) * dr.radius,
+        );
+        dr.obj.rotation.y = -a + Math.PI * 0.5;
+        dr.obj.rotation.z = Math.sin(t * 1.7 + dr.bobPhase) * 0.055;
+        if (dr.footL && dr.footR) {
+          dr.footL.rotation.x = Math.sin(t * 4.4) * 0.24;
+          dr.footR.rotation.x = -Math.sin(t * 4.4) * 0.24;
+        }
+        if (dr.sipArm) {
+          // Relaxed periodic sip cycle every ~5.5 seconds: raise tiki drink up to mouth, hold, then rest!
+          const cycle = (t + dr.bobPhase) % 5.5;
+          const sip =
+            cycle < 0.7 ? cycle / 0.7 : cycle < 1.9 ? 1 : cycle < 2.6 ? (2.6 - cycle) / 0.7 : 0;
+          const smoothSip = sip * sip * (3 - 2 * sip);
+          dr.sipArm.rotation.z = smoothSip * 0.72;
+          dr.sipArm.rotation.x = -smoothSip * 0.48;
+        }
       }
 
       // Reactive Office Monitors / Copier LEDs: cheerful spreadsheet mint -> flashing RED alert during BOSS AUDIT!!
@@ -1564,7 +1912,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
               : 0;
 
       // Animate floating ambient diorama particles
-      const rising = locale === 'poolside' || locale === 'kitchen' || locale === 'gameshow';
+      const rising = locale === 'poolside' || locale === 'kitchen' || locale === 'gameshow' || locale === 'loading_screen';
       const moteBoost = fever || midRushActive ? 1.45 : 1;
       for (const p of ambientMotes) {
         const ang = p.baseAngle + t * p.speed * moteBoost;
@@ -1583,12 +1931,10 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         if (s.userData.spinAxis === 'y') s.rotation.y = t * spinRate * 1.5;
         else s.rotation.z = t * spinRate;
       }
+      // Subtle gentle wind sway on foliage/banners (no exaggerated rubbery prop-wiggling!)
       for (const sw of swayParts) {
-        const swayAmp = fever || lastSpurt || midRushActive ? 0.115 : 0.07;
-        sw.obj.rotation.z = Math.sin(t * 3.1 + sw.phase) * swayAmp;
-        const bSy = 1 + Math.sin(t * 6.2 + sw.phase) * (fever || lastSpurt || midRushActive ? 0.075 : 0.035);
-        const bXZ = 1 / Math.sqrt(bSy);
-        sw.obj.scale.set(bXZ, bSy, bXZ);
+        const swayAmp = fever || lastSpurt || midRushActive ? 0.065 : 0.038;
+        sw.obj.rotation.z = Math.sin(t * 2.2 + sw.phase) * swayAmp;
       }
       // Reactive Bayou Frogs: gentle breathing normally, excited volume-preserving LEAPS on Fever/Frenzy/Slams!
       for (const hp of hopParts) {

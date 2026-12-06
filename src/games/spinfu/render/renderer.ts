@@ -179,7 +179,7 @@ export class SpinFuRenderer implements GameRenderer {
     // Pre-warm pooled FX geometries & shader permutations so the very first hit never hitches!
     if (this.mats && this.fxGeo && this.debrisPool.length === 0) {
       const warmMeshes: THREE.Mesh[] = [];
-      const warmKinds = ['star', 'dust_puff', 'paper_sheet', 'water_drop'] as const;
+      const warmKinds = ['star', 'dust_puff', 'paper_sheet', 'water_drop', 'juice_drop', 'data_bit'] as const;
       for (const k of warmKinds) {
         const m = new THREE.Mesh(this.fxGeo.debris(k), getDebrisMaterial(k, '#ffd836', this.mats));
         m.position.set(0, -100, 0);
@@ -293,13 +293,20 @@ export class SpinFuRenderer implements GameRenderer {
     const crankAngle = snap.rider.crankRevs * Math.PI * 2;
     // Volume-preserving cartoon squash-and-stretch (sx * sy * sz ≈ 1):
     // combines mid-air drop stretch, underdamped landing bounce, bonk accordion, rhythmic pedal pump, and happy-hop stretch!
+    // In linear battle-bike modes (alligator, saw, winch, loading), keep the cyclist+bike firmly planted on the dock/conveyor!
     const volXZ = (sy: number): number => 1 / Math.sqrt(Math.max(0.28, sy));
     const grounded = riderDropY <= 0.1;
-    const pumpAmp = grounded ? (snap.weapon.fever ? 0.065 : Math.min(0.05, (snap.weapon.spinRpm / 110) * 0.048)) : 0;
+    const pumpAmp = grounded
+      ? inConveyor
+        ? Math.min(0.018, (snap.weapon.spinRpm / 110) * 0.016)
+        : snap.weapon.fever
+          ? 0.065
+          : Math.min(0.05, (snap.weapon.spinRpm / 110) * 0.048)
+      : 0;
     const pedalPump = 1 + Math.sin(crankAngle * 2) * pumpAmp;
-    const happyPhase = snap.rider.happyS > 0 ? Math.abs(Math.sin(snap.t * 14)) : 0;
+    const happyPhase = !inConveyor && snap.rider.happyS > 0 ? Math.abs(Math.sin(snap.t * 14)) : 0;
     const happyStretch =
-      snap.rider.happyS > 0
+      !inConveyor && snap.rider.happyS > 0
         ? happyPhase < 0.18
           ? 0.86 + (happyPhase / 0.18) * 0.14
           : 1 + Math.sin(Math.min(1, (happyPhase - 0.18) / 0.82) * Math.PI) * 0.18
@@ -363,14 +370,14 @@ export class SpinFuRenderer implements GameRenderer {
     }
 
     if (snap.rider.bonkedS > 0) {
-      this.riderRig.body.rotation.z = Math.sin(snap.t * 28) * 0.22;
+      this.riderRig.body.rotation.z = Math.sin(snap.t * 28) * (inConveyor ? 0.1 : 0.22);
       this.riderRig.stars.visible = true;
       this.riderRig.stars.rotation.y = snap.t * 6;
     } else {
-      this.riderRig.body.rotation.z = Math.sin(crankAngle) * 0.07;
+      this.riderRig.body.rotation.z = Math.sin(crankAngle) * (inConveyor ? 0.022 : 0.07);
       this.riderRig.stars.visible = false;
     }
-    const bounce = happyPhase * 0.24;
+    const bounce = inConveyor ? 0 : happyPhase * 0.24;
     this.riderRig.body.position.y = 0.56 + bounce;
 
     if (snap.rider.shockwaveT > 0) {
@@ -383,7 +390,7 @@ export class SpinFuRenderer implements GameRenderer {
       this.riderRig.shockRing.visible = false;
     }
 
-    // 4. Orbit Weapon Rig OR Front-Wheel Battle-Bike Contraption (Conveyor / Gator Chomp / Harbor Winch)!
+    // 4. Orbit Weapon Rig OR Front-Wheel Battle-Bike Contraption (Conveyor / Gator Chomp / Harbor Winch / Loading Break)!
     if (inConveyor) {
       if (this.weaponRig) this.weaponRig.root.visible = false;
       if (this.conveyorRig) {
@@ -407,6 +414,8 @@ export class SpinFuRenderer implements GameRenderer {
           frenzy: snap.conveyor.frenzy,
           winchTension: snap.conveyor.winchTension,
           catchPos: catchItem ? { x: catchItem.x, y: catchItem.y } : null,
+          loadingPct: snap.conveyor.loadingPct,
+          loadingStalled: snap.conveyor.loadingStalled,
           t: snap.t,
         });
       }
@@ -606,12 +615,27 @@ export class SpinFuRenderer implements GameRenderer {
         }
       }
 
-      if (e.kind === 'butts' && e.blush > 0) {
-        const blushMat = this.mats.toon('#ff3864', { emissive: '#ff1a4b', emissiveIntensity: 0.25 });
+      if (e.kind === 'butts') {
+        const stride = e.state === 'approach' ? Math.sin(e.wobble * 1.35) * 0.52 : 0;
+        const legL = body.getObjectByName('legL');
+        const legR = body.getObjectByName('legR');
+        const armL = body.getObjectByName('armL');
+        const armR = body.getObjectByName('armR');
+        if (legL) legL.rotation.x = stride;
+        if (legR) legR.rotation.x = -stride;
+        if (armL) armL.rotation.x = -stride * 0.85;
+        if (armR) armR.rotation.x = stride * 0.85;
         const cl = body.getObjectByName('cheekL') as THREE.Mesh | undefined;
         const cr = body.getObjectByName('cheekR') as THREE.Mesh | undefined;
-        if (cl) cl.material = blushMat;
-        if (cr) cr.material = blushMat;
+        if (cl && cr && e.state === 'approach') {
+          cl.position.y = 0.72 + Math.max(0, stride) * 0.08;
+          cr.position.y = 0.72 + Math.max(0, -stride) * 0.08;
+        }
+        if (e.blush > 0) {
+          const blushMat = this.mats.toon('#ff3864', { emissive: '#ff1a4b', emissiveIntensity: 0.25 });
+          if (cl) cl.material = blushMat;
+          if (cr) cr.material = blushMat;
+        }
       }
 
       if (e.kind === 'boots' && e.scrubbed) {

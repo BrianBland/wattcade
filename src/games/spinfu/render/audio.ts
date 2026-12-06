@@ -247,6 +247,21 @@ export class SpinFuAudio {
             }
             break;
           }
+          case 'loading_screen': {
+            // Cheeky retro elevator / 8-bit buffering blips!
+            const notes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46];
+            const b = ctx.createOscillator();
+            const bg = ctx.createGain();
+            b.type = 'square';
+            b.frequency.setValueAtTime(notes[step % notes.length]!, st);
+            bg.gain.setValueAtTime(0.009 * volScale, st);
+            bg.gain.exponentialRampToValueAtTime(0.0001, st + 0.14);
+            b.connect(bg);
+            bg.connect(out);
+            b.start(st);
+            b.stop(st + 0.16);
+            break;
+          }
           default: {
             // Light studio room-tone warmth
             if (step % 3 === 0) {

@@ -2,7 +2,7 @@
 
 export type WeightClass = 'feather' | 'swarm' | 'cruise' | 'heavy' | 'boss' | 'sprint';
 
-export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch';
+export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading';
 
 export type WeaponId =
   | 'fans'
@@ -22,7 +22,8 @@ export type WeaponId =
   | 'shredder'
   | 'grater'
   | 'gator_jaw'
-  | 'winch';
+  | 'winch'
+  | 'loading_crank';
 
 export type EnemyId =
   | 'airplanes'
@@ -42,7 +43,8 @@ export type EnemyId =
   | 'paperwork'
   | 'cheese'
   | 'piranhas'
-  | 'sea_catch';
+  | 'sea_catch'
+  | 'data_packets';
 
 export type HitStyle =
   | 'gust'
@@ -70,7 +72,7 @@ export type DeathMode = 'pop' | 'slice' | 'spank' | 'flatten' | 'launch' | 'vort
 
 export type MoveStyle = 'hop' | 'swoop' | 'waddle' | 'stomp' | 'march' | 'boss';
 
-export type MessKind = 'confetti' | 'juice' | 'chalk' | 'sawdust' | 'paper' | 'cheese' | 'mud';
+export type MessKind = 'confetti' | 'juice' | 'chalk' | 'sawdust' | 'paper' | 'cheese' | 'mud' | 'dust';
 
 export type ExertionState = 'under' | 'sweet' | 'fever';
 
@@ -88,7 +90,8 @@ export type LocaleId =
   | 'harbor'
   | 'sawmill'
   | 'office'
-  | 'swamp';
+  | 'swamp'
+  | 'loading_screen';
 
 export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
 
@@ -270,7 +273,9 @@ export type DebrisKind =
   | 'fish_bone'
   | 'water_drop'
   | 'kelp'
-  | 'dust_puff';
+  | 'dust_puff'
+  | 'juice_drop'
+  | 'data_bit';
 
 export interface DebrisState {
   id: number;
@@ -345,6 +350,12 @@ export interface ConveyorState {
   winchTension: number;
   /** Current catch label on harbor winch waves. */
   winchCatchLabel: string;
+  /** 0..100 progress bar for the 4th-wall "LOADING MORE GAME..." stage. */
+  loadingPct: number;
+  /** Cheeky rotating status quip during the 4th-wall loading stage. */
+  loadingStatus: string;
+  /** True when pedaling stalls during the 4th-wall loading stage ("BUFFERING... PEDAL!"). */
+  loadingStalled: boolean;
   unitLabel: string;
 }
 
@@ -462,6 +473,7 @@ export interface SpinFuCheckpoint {
   actStep: number;
   inWarmup: boolean;
   warmupStep: number;
+  sinceLoadingBreakS?: number;
 }
 
 export interface SpinFuOpts {

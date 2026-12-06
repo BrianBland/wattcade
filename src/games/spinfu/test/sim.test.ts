@@ -278,25 +278,44 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawLandSquash).toBe(true);
     expect(sawReboundStretch).toBe(true);
 
-    // Advance into a round transition and verify weapon stays hidden while curtains close, then drops with rider!
-    let sawClosedHidden = false;
+    // Advance into a round transition and verify strict synchronized order:
+    // 1) curtains close over outgoing stage, 2) swap behind 100%-closed curtains with weapon hidden,
+    // 3) curtains reopen & rider drops in, 4) action banner announces ONLY after curtains reopen!
+    const outgoingId = (s.sim.snapshot() as SpinFuSnapshot).pairingId;
+    let sawClosingOutgoing = false;
+    let sawClosedHiddenSwapped = false;
     let sawTransDrop = false;
+    let sawAnnouncedAfterOpen = false;
     for (let i = 0; i < 30 * 90; i++) {
       s.step(1);
       const snap = s.sim.snapshot() as SpinFuSnapshot;
       if (snap.phase === 'transition') {
         const u = snap.phaseT / Math.max(0.1, snap.phaseDuration);
-        if (u < 0.54) {
+        if (u > 0.05 && u < 0.28) {
+          expect(snap.pairingId).toBe(outgoingId);
+          expect(snap.banner.visible).toBe(false);
+          sawClosingOutgoing = true;
+        } else if (u >= 0.36 && u <= 0.46) {
+          expect(snap.studio.curtainClose).toBe(1);
           expect(snap.weapon.visible).toBe(false);
-          sawClosedHidden = true;
-        } else if (snap.weapon.visible && snap.rider.dropY > 0.5 && snap.rider.dropY < 13) {
+          expect(snap.banner.visible).toBe(false);
+          expect(snap.pairingId).not.toBe(outgoingId);
+          sawClosedHiddenSwapped = true;
+        } else if (u > 0.52 && u < 0.72 && snap.weapon.visible && snap.rider.dropY > 0.5 && snap.rider.dropY < 13) {
+          expect(snap.banner.visible).toBe(false);
           sawTransDrop = true;
+        } else if (u >= 0.78) {
+          expect(snap.studio.curtainClose).toBe(0);
+          expect(snap.banner.visible).toBe(true);
+          sawAnnouncedAfterOpen = true;
         }
       }
-      if (sawClosedHidden && sawTransDrop) break;
+      if (sawClosingOutgoing && sawClosedHiddenSwapped && sawTransDrop && sawAnnouncedAfterOpen) break;
     }
-    expect(sawClosedHidden).toBe(true);
+    expect(sawClosingOutgoing).toBe(true);
+    expect(sawClosedHiddenSwapped).toBe(true);
     expect(sawTransDrop).toBe(true);
+    expect(sawAnnouncedAfterOpen).toBe(true);
   });
 
   it('sheds loose paper_sheet pages on shredder_paper and splatters the visor across all under-paced linear rides', () => {
@@ -567,4 +586,86 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(reduced.maxPunch).toBe(0);
     expect(reduced.maxImpact).toBe(0);
   });
+
+  it('slices juicy fruits cleanly with zero bonks in target cadence and bursts slices + juice_drop + juice floor mess', () => {
+    const s = makeSession('cadence-follow', 173, { pairing: 'knives_veggies' });
+    let sawSlice = false;
+    let sawJuiceDrop = false;
+    let sawJuiceMess = false;
+    for (let i = 0; i < 30 * 24; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.debris.some((d) => d.kind === 'slice')) sawSlice = true;
+      if (snap.debris.some((d) => d.kind === 'juice_drop')) sawJuiceDrop = true;
+      if (snap.mess.some((m) => m.kind === 'juice')) sawJuiceMess = true;
+    }
+    const snap = s.sim.snapshot() as SpinFuSnapshot;
+    expect(snap.rider.totalKos).toBeGreaterThanOrEqual(10);
+    expect(snap.rider.totalBonks).toBe(0);
+    expect(sawSlice).toBe(true);
+    expect(sawJuiceDrop).toBe(true);
+    expect(sawJuiceMess).toBe(true);
+  });
+
+  it('leaves drifting dust_puff debris and dust floor trails behind hopping dust bunnies', () => {
+    const s = makeSession('idle', 181, { pairing: 'dusters_bunnies' });
+    let sawDustPuff = false;
+    let sawDustMess = false;
+    for (let i = 0; i < 30 * 10; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      if (snap.debris.some((d) => d.kind === 'dust_puff')) sawDustPuff = true;
+      if (snap.mess.some((m) => m.kind === 'dust')) sawDustMess = true;
+      if (sawDustPuff && sawDustMess) break;
+    }
+    expect(sawDustPuff).toBe(true);
+    expect(sawDustMess).toBe(true);
+  });
+
+  it('runs the 4th-wall LOADING MORE GAME break stage (pedal to 100%, stalls when idle, and triggers automatically after 15m)', () => {
+    // 1. Direct loading_buffer test: pedal fills 0 -> 100% with data_bit stream and GAME LOADED!!
+    const active = makeSession('cadence-follow', 193, { pairing: 'loading_buffer' });
+    let sawDataBits = false;
+    let sawGameLoaded = false;
+    for (let i = 0; i < 30 * 34; i++) {
+      active.step(1);
+      const snap = active.sim.snapshot() as SpinFuSnapshot;
+      if (snap.debris.some((d) => d.kind === 'data_bit')) sawDataBits = true;
+      if (snap.impacts.some((im) => im.word === 'GAME LOADED!!')) sawGameLoaded = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawDataBits).toBe(true);
+    expect(sawGameLoaded).toBe(true);
+
+    // 2. Idle triggers loadingStalled after spin-up grace
+    const stalled = makeSession('idle', 193, { pairing: 'loading_buffer' });
+    stalled.step(30 * 8);
+    expect((stalled.sim.snapshot() as SpinFuSnapshot).conveyor.loadingStalled).toBe(true);
+
+    // 3. Resuming from a checkpoint past the 15-minute threshold automatically schedules loading_buffer!
+    const resumed = makeSession('cadence-follow', 197, {
+      resume: {
+        waveNumber: 12,
+        episodeNumber: 3,
+        score: 4000,
+        totalKos: 120,
+        totalBonks: 2,
+        wavesCleared: 11,
+        bestCombo: 25,
+        sRanks: 6,
+        bossesDefeated: 2,
+        hype: 80,
+        ratingsPct: 92,
+        calK: 0.0022,
+        recentIds: ['noodles_ducks'],
+        actIndex: 1,
+        actStep: 2,
+        inWarmup: false,
+        warmupStep: 0,
+        sinceLoadingBreakS: 920,
+      } satisfies SpinFuCheckpoint,
+    });
+    expect((resumed.sim.snapshot() as SpinFuSnapshot).pairingId).toBe('loading_buffer');
+  });
 });
+

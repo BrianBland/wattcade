@@ -131,7 +131,8 @@ export function drawOverlay(
 }
 
 function drawCurtains(g: CanvasRenderingContext2D, W: number, H: number, close: number): void {
-  const sideW = W * 0.46 * Math.min(1, close);
+  // 0.515 per side ensures left & right velvet curtains meet and overlap cleanly at center when close === 1!
+  const sideW = W * 0.515 * Math.min(1, close);
   const pleats = 6;
   g.save();
   for (const side of [-1, 1] as const) {
@@ -192,9 +193,10 @@ function drawImpactFx(g: CanvasRenderingContext2D, im: ProjectedImpact, lay: Spi
     }
 
     case 'slash': {
-      // Razor-sharp diagonal anime knife/buzzsaw slash streak!
-      const len = 46 * im.size * (0.6 + im.u * 0.7);
-      const thick = Math.max(1.5, 9 * (1 - im.u));
+      // Razor-sharp diagonal anime knife/buzzsaw slash streak + juicy radial splash droplets!
+      const len = 54 * im.size * (0.62 + im.u * 0.72);
+      const thick = Math.max(1.5, 10 * (1 - im.u));
+      g.save();
       g.rotate(rot * 0.7 - 0.55);
       g.fillStyle = im.accent;
       g.beginPath();
@@ -205,11 +207,30 @@ function drawImpactFx(g: CanvasRenderingContext2D, im: ProjectedImpact, lay: Spi
       g.fill();
       g.fillStyle = '#ffffff';
       g.beginPath();
-      g.moveTo(-len * 0.75, 0);
-      g.quadraticCurveTo(0, -thick * 0.45, len * 0.75, 0);
-      g.quadraticCurveTo(0, thick * 0.45, -len * 0.75, 0);
+      g.moveTo(-len * 0.78, 0);
+      g.quadraticCurveTo(0, -thick * 0.45, len * 0.78, 0);
+      g.quadraticCurveTo(0, thick * 0.45, -len * 0.78, 0);
       g.closePath();
       g.fill();
+      g.restore();
+
+      // Juicy splatter burst & droplets flying out from the cut!
+      const splashR = 14 + im.u * 52 * im.size;
+      for (let i = 0; i < 8; i++) {
+        const a = rot * 2.1 + (i * Math.PI * 2) / 8 + (i % 2) * 0.22;
+        const dist = splashR * (0.65 + (i % 3) * 0.24);
+        const dropR = Math.max(2, (7.5 - (i % 3) * 1.5) * (1 - im.u * 0.72));
+        const dx = Math.cos(a) * dist;
+        const dy = Math.sin(a) * dist + im.u * im.u * 18;
+        g.fillStyle = i % 3 === 0 ? im.accent : im.color;
+        g.beginPath();
+        g.ellipse(dx, dy, dropR * 1.35, dropR * 0.85, a, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.arc(dx - dropR * 0.25, dy - dropR * 0.25, dropR * 0.28, 0, Math.PI * 2);
+        g.fill();
+      }
       break;
     }
 
@@ -390,6 +411,38 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
   const cx = x + w * 0.56;
   const cy = y + h * 0.42;
   const bounce = 1 + Math.sin(snap.t * 12) * 0.035;
+
+  if (snap.conveyor.mode === 'loading') {
+    const pctInt = Math.min(100, Math.round(snap.conveyor.loadingPct));
+    const stalled = snap.conveyor.loadingStalled;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(0.04);
+    g.scale(bounce, bounce);
+    comicText(g, `${pctInt}%`, 0, -8, Math.max(40, h * 0.84), stalled ? '#ff9500' : pctInt >= 100 ? '#39ff7a' : '#00f0ff', {
+      ink: 7,
+      shadow: 5,
+      sticker: true,
+    });
+    comicText(g, stalled ? 'STALLED!' : 'LOADED', 0, h * 0.42, Math.max(17, h * 0.34), '#ffffff', {
+      ink: 5,
+      shadow: 3,
+    });
+    g.restore();
+
+    // Cheeky 4th-wall "LOADING MORE GAME..." marquee & rotating status ticker!
+    const lx = lay.safe.x + lay.safe.w / 2;
+    const ly = lay.header.y + lay.header.h + 18;
+    const pulse = stalled ? 1 + Math.sin(snap.t * 20) * 0.05 : 1 + Math.sin(snap.t * 7) * 0.025;
+    g.save();
+    g.translate(lx, ly);
+    g.scale(pulse, pulse);
+    comicText(g, 'LOADING MORE GAME...', 0, -14, 26, '#00f0ff', { ink: 6, shadow: 4, sticker: true });
+    const statusText = stalled ? 'BUFFERING... PEDAL TO LOAD!!' : snap.conveyor.loadingStatus || 'SPINNING UP HAMSTERS...';
+    comicText(g, statusText, 0, 20, 18, stalled ? '#ff9500' : '#fff566', { ink: 4, shadow: 3 });
+    g.restore();
+    return;
+  }
 
   g.save();
   g.translate(cx, cy);

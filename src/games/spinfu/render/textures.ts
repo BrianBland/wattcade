@@ -27,7 +27,11 @@ export type TexId =
   | 'crateWood'
   | 'gatorScales'
   | 'riverRapids'
-  | 'dustFuzz';
+  | 'dustFuzz'
+  | 'fruitSlice'
+  | 'pineappleSkin'
+  | 'strawberrySkin'
+  | 'loadingGrid';
 
 export interface TexBank {
   get(id: TexId): THREE.CanvasTexture | null;
@@ -784,6 +788,124 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
         }
         g.globalAlpha = 1;
       });
+
+    case 'fruitSlice':
+      // Juicy fruit cross-section: crisp outer rind, white pith ring, radial juicy segments, glossy highlight & seeds!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const cx = w / 2;
+        const cy = h / 2;
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, w, h);
+        // Subtle radial wet segment rays (multiplied by the material's juicy fruit color!)
+        g.fillStyle = '#fff3f0';
+        g.beginPath();
+        g.arc(cx, cy, 120, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        g.lineWidth = 8;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          g.beginPath();
+          g.moveTo(cx, cy);
+          g.lineTo(cx + Math.cos(a) * 112, cy + Math.sin(a) * 112);
+          g.stroke();
+        }
+        // Bright white pith rim
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 18;
+        g.beginPath();
+        g.arc(cx, cy, 114, 0, Math.PI * 2);
+        g.stroke();
+        // Dark glossy fruit seeds arranged cleanly in a ring
+        g.fillStyle = '#221814';
+        for (let i = 0; i < 10; i++) {
+          const a = (i * Math.PI * 2) / 10 + 0.18;
+          g.save();
+          g.translate(cx + Math.cos(a) * 66, cy + Math.sin(a) * 66);
+          g.rotate(a + Math.PI / 2);
+          g.beginPath();
+          g.ellipse(0, 0, 5.5, 10, 0, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+        // Juicy specular shine spot
+        g.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        g.beginPath();
+        g.ellipse(cx - 32, cy - 34, 24, 14, -0.45, 0, Math.PI * 2);
+        g.fill();
+      });
+
+    case 'pineappleSkin':
+      // Golden diamond-hatched pineapple rind with warm amber centers!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#ffbe1a';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#c46f00';
+        g.lineWidth = 6;
+        const step = 32;
+        for (let i = -h; i < w + h; i += step) {
+          g.beginPath();
+          g.moveTo(i, 0);
+          g.lineTo(i + h, h);
+          g.stroke();
+          g.beginPath();
+          g.moveTo(i, h);
+          g.lineTo(i + h, 0);
+          g.stroke();
+        }
+        g.fillStyle = '#9e4c00';
+        for (let y = 16; y < h; y += step) {
+          for (let x = 16; x < w; x += step) {
+            g.beginPath();
+            g.arc(x, y, 3.5, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      });
+
+    case 'strawberrySkin':
+      // Glossy bright ruby strawberry with golden teardrop seeds!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const grad = g.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#ff3355');
+        grad.addColorStop(1, '#d90f38');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = '#ffe566';
+        for (let row = 0; row < 8; row++) {
+          const offset = (row % 2) * 16;
+          for (let col = 0; col < 8; col++) {
+            g.beginPath();
+            g.ellipse(col * 32 + 12 + offset, row * 32 + 14, 3.2, 5.2, 0, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      });
+
+    case 'loadingGrid':
+      // Retro neon cyan/indigo arcade grid for the 4th-wall "LOADING MORE GAME..." stage!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#0c1536';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = 'rgba(0, 240, 255, 0.34)';
+        g.lineWidth = 3;
+        for (let p = 0; p <= w; p += 32) {
+          g.beginPath();
+          g.moveTo(p, 0);
+          g.lineTo(p, h);
+          g.stroke();
+          g.beginPath();
+          g.moveTo(0, p);
+          g.lineTo(w, p);
+          g.stroke();
+        }
+        g.fillStyle = 'rgba(255, 216, 54, 0.5)';
+        for (let y = 0; y < h; y += 64) {
+          for (let x = 0; x < w; x += 64) {
+            g.fillRect(x - 3, y - 3, 6, 6);
+          }
+        }
+      });
   }
 }
 
@@ -793,7 +915,7 @@ export function createTexBank(): TexBank {
     get(id) {
       if (!cache.has(id)) {
         const tex = buildTexture(id);
-        if (tex && (id === 'alleyCarpet' || id === 'oceanWaves' || id === 'bayouWater')) {
+        if (tex && (id === 'alleyCarpet' || id === 'oceanWaves' || id === 'bayouWater' || id === 'loadingGrid')) {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;
           tex.repeat.set(4, 4);

@@ -277,9 +277,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let balanceHoldS = 0;
   let balanceStack = 1;
   let balanceWobbleCd = 0;
+  let windDir: -1 | 0 | 1 = 0;
+  let windTimer = 7.5;
+  let windFlip = 1;
+  let grooveLocked = false;
+  let grooveAnnounced = false;
+  let laundryPhase: 'wash' | 'rinse' | 'spin_dry' = 'wash';
   let launchCharge = 0;
   let launchFlight = 0;
   let launchReloadS = 0;
+  let launchShotIndex = 0;
+  let bossBombTimer = 6.5;
   let climbHeight = 0.08;
   let climbSlipping = false;
   let climbPulleyAccum = 0;
@@ -701,9 +709,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     balanceHoldS = 0;
     balanceStack = 1;
     balanceWobbleCd = 0;
+    windDir = 0;
+    windTimer = 8.0;
+    windFlip = 1;
+    grooveLocked = false;
+    grooveAnnounced = false;
+    laundryPhase = 'wash';
     launchCharge = 0;
     launchFlight = 0;
     launchReloadS = 0;
+    launchShotIndex = 0;
+    bossBombTimer = 6.5;
     climbHeight = 0.08;
     climbSlipping = false;
     climbPulleyAccum = 0;
@@ -1641,17 +1657,64 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     // Gentle chill pacing so cruising at 65–82 RPM fills 0 -> 100% cleanly within ~28-34s!
     const pace = Math.max(cadence / Math.max(1, currentPairing.cueRpm), ftpFraction / Math.max(0.25, currentPairing.targetFtp));
-    const fillRate = active ? (2.6 + Math.min(2.4, pace * 1.45)) : 0;
+    // Vinyl DJ 33⅓ RPM Groove-Lock sweet spot (70–88 RPM) awards smooth golden bonus + extra flow!
+    if (isVinyl) {
+      const nowLocked = active && cadence >= 70 && cadence <= 88;
+      grooveLocked = nowLocked;
+      if (nowLocked && !grooveAnnounced && loadingPct >= 15) {
+        grooveAnnounced = true;
+        score += 180;
+        spawnImpact(-1.8, 2.7, CONVEYOR_Z, 'sparkle', '#ffd836', {
+          word: 'GROOVE LOCK!!',
+          accent: '#ff4da6',
+          ringRadius: 2.3,
+          size: 1.2,
+        });
+        pushCue('golden', { hitStyle: 'vinyl_groove', combo, rpm: Math.round(spinSpeedRpm) });
+      }
+    } else {
+      grooveLocked = false;
+    }
+
+    const grooveMult = isVinyl && grooveLocked ? 1.25 : 1.0;
+    const fillRate = active ? (2.6 + Math.min(2.4, pace * 1.45)) * grooveMult : 0;
     const prevBucket = Math.floor(loadingPct / 10);
     loadingPct = Math.min(100, loadingPct + fillRate * dt);
     conveyorCuts = Math.round(loadingPct);
-    beltSpeed = active ? 2.0 + pace * 2.2 : 0.25;
+
+    // Laundry Spin Cycle 3-stage progression: WASH (0-40%) -> RINSE (40-75%) -> SPIN DRY!! (75-100%)
+    if (isLaundry) {
+      const nextPhase: 'wash' | 'rinse' | 'spin_dry' =
+        loadingPct >= 75 ? 'spin_dry' : loadingPct >= 40 ? 'rinse' : 'wash';
+      if (nextPhase !== laundryPhase) {
+        laundryPhase = nextPhase;
+        const pWord = nextPhase === 'spin_dry' ? 'SPIN DRY!!' : 'RINSE CYCLE!!';
+        spawnDebrisBurst(-1.8, 2.0, CONVEYOR_Z, nextPhase === 'spin_dry' ? 16 : 10, 'bubble', ['#aef7ff', '#ffffff', '#4de6ff'], 6.5, 1.3);
+        spawnImpact(-1.8, 2.6, CONVEYOR_Z, 'splash', '#4de6ff', {
+          word: pWord,
+          accent: '#ffffff',
+          ringRadius: 2.4,
+          size: 1.25,
+        });
+        pushCue('hit', { hitStyle: 'bubble_pop', combo: combo + 2, rpm: Math.round(spinSpeedRpm) });
+      }
+    }
+
+    const spinDryBoost = isLaundry && laundryPhase === 'spin_dry' ? 1.65 : 1.0;
+    beltSpeed = active ? (2.0 + pace * 2.2) * spinDryBoost : 0.25;
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
 
     if (loadingStalled) {
       loadingStatus = stallText;
     } else if (loadingPct >= 99.5) {
       loadingStatus = doneWord;
+    } else if (isLaundry) {
+      const phasePrefix =
+        laundryPhase === 'spin_dry' ? 'SPIN DRY!! ' : laundryPhase === 'rinse' ? 'RINSE CYCLE — ' : 'WASH CYCLE — ';
+      const idx = Math.min(quips.length - 1, Math.floor((loadingPct / 100) * quips.length));
+      loadingStatus = `${phasePrefix}${quips[idx]!}`;
+    } else if (isVinyl && grooveLocked) {
+      loadingStatus = '33⅓ RPM GROOVE LOCKED!!';
     } else {
       const idx = Math.min(quips.length - 1, Math.floor((loadingPct / 100) * quips.length));
       loadingStatus = quips[idx]!;
@@ -1659,7 +1722,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     // Stream themed particles (data_bit for Loading, soap bubbles for Laundry, neon stars for Vinyl DJ)!
     if (active && loadingPct < 100) {
-      loadingPacketAccum += dt * (4.0 + pace * 3.5);
+      const particleRate = (4.0 + pace * 3.5) * (isLaundry && laundryPhase === 'spin_dry' ? 1.9 : isVinyl && grooveLocked ? 1.45 : 1.0);
+      loadingPacketAccum += dt * particleRate;
       while (loadingPacketAccum >= 1) {
         loadingPacketAccum -= 1;
         const pKind: DebrisKind = isLaundry ? 'bubble' : isVinyl ? 'star' : 'data_bit';
@@ -1889,6 +1953,75 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function seedLauncherPins(): void {
+    const setup = launchShotIndex % 3;
+    const makeTarget = (
+      kind: EnemyId,
+      px: number,
+      dz: number,
+      scale: number,
+      variant: number,
+    ): EnemyState => ({
+      id: nextEntityId++,
+      kind,
+      variant,
+      x: px,
+      z: CONVEYOR_Z + dz,
+      y: 0.35,
+      r: 0.55 * scale,
+      hp: 1,
+      maxHp: 1,
+      facing: Math.PI,
+      wobble: ctx.rng() * TWO_PI,
+      state: 'approach',
+      deathMode: 'launch',
+      moveStyle: 'march',
+      isGolden: midRushRemainingS > 0,
+      orbitAngle: 0,
+      orbitLife: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spinV: 0,
+      rotY: -Math.PI / 2,
+      rotX: 0,
+      scale,
+      squash: 0.72,
+      blush: 0,
+      hitFlash: 0,
+      hitCooldown: 0,
+      armorStage: 1,
+      scrubbed: false,
+      knockLife: 0,
+      clingAngle: 0,
+      isBoss: false,
+      clusterId: 0,
+    });
+
+    if (setup === 1) {
+      // Setup 2: 3-Machine Retro Soda Vending Pyramid!
+      const coords = [
+        [4.15, 0, 0],
+        [5.05, -0.82, 1],
+        [5.05, 0.82, 2],
+      ] as const;
+      for (const [px, dz, v] of coords) {
+        if (enemies.length >= MAX_ENEMIES) break;
+        enemies.push(makeTarget('vending', px, dz, 0.78, v));
+      }
+      return;
+    }
+
+    if (setup === 2) {
+      // Setup 3: Cardboard Duckzilla Target flanked by rubber ducks!
+      if (enemies.length < MAX_ENEMIES) enemies.push(makeTarget('duckzilla', 4.75, 0, 0.68, 0));
+      for (const [px, dz, v] of [[4.05, -0.85, 0], [4.05, 0.85, 1]] as const) {
+        if (enemies.length >= MAX_ENEMIES) break;
+        enemies.push(makeTarget('ducks', px, dz, 1.0, v));
+      }
+      return;
+    }
+
+    // Setup 1: Classic 6-Pin Bowling Pyramid!
     const coords = [
       [3.9, 0],
       [4.55, -0.58],
@@ -1899,42 +2032,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     ] as const;
     for (const [px, dz] of coords) {
       if (enemies.length >= MAX_ENEMIES) break;
-      enemies.push({
-        id: nextEntityId++,
-        kind: 'pins',
-        variant: 0,
-        x: px,
-        z: CONVEYOR_Z + dz,
-        y: 0.35,
-        r: 0.55,
-        hp: 1,
-        maxHp: 1,
-        facing: Math.PI,
-        wobble: ctx.rng() * TWO_PI,
-        state: 'approach',
-        deathMode: 'launch',
-        moveStyle: 'march',
-        isGolden: midRushRemainingS > 0,
-        orbitAngle: 0,
-        orbitLife: 0,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        spinV: 0,
-        rotY: -Math.PI / 2,
-        rotX: 0,
-        scale: 1.05,
-        squash: 0.72,
-        blush: 0,
-        hitFlash: 0,
-        hitCooldown: 0,
-        armorStage: 1,
-        scrubbed: false,
-        knockLife: 0,
-        clingAngle: 0,
-        isBoss: false,
-        clusterId: 0,
-      });
+      enemies.push(makeTarget('pins', px, dz, 1.05, 0));
     }
   }
 
@@ -1993,8 +2091,36 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     beltSpeed = cadence >= 25 ? 1.8 + (cadence / 90) * 1.8 : 0.3;
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
 
+    // Mid-wave Circus Wind Gusts! Gently nudges tray tilt left/right so the rider shifts cadence ±5 RPM to counter!
+    if (!inSpinUpGrace) {
+      windTimer -= dt;
+      if (windTimer <= 0) {
+        if (windDir === 0) {
+          windDir = (windFlip > 0 ? 1 : -1) as -1 | 1;
+          windFlip = -windFlip;
+          windTimer = 5.5;
+          spawnImpact(0, 3.8, CONVEYOR_Z, 'wind', '#7ceeff', {
+            word: windDir < 0 ? '← CIRCUS GUST!!' : 'CIRCUS GUST!! →',
+            accent: '#ffffff',
+            ringRadius: 2.3,
+            size: 1.15,
+          });
+          pushCue('hit', { hitStyle: 'gust', combo, rpm: Math.round(spinSpeedRpm) });
+        } else {
+          windDir = 0;
+          windTimer = 6.5;
+        }
+      }
+      if (windDir !== 0 && Math.floor(t * 8) !== Math.floor((t - dt) * 8)) {
+        spawnDebrisBurst(-windDir * 5.2, 2.8 + (ctx.rng() - 0.5) * 1.4, CONVEYOR_Z, 1, 'feather', ['#ffffff', '#aef7ff'], 2.4, 0.9, {
+          vx: windDir * 8.5,
+          vz: 0,
+        });
+      }
+    }
+
     // Target tilt: negative = too slow (leaning left), positive = too fast (leaning right), 0 = dead-center!
-    const sway = Math.sin(t * 1.7) * 0.1;
+    const sway = Math.sin(t * 1.7) * 0.1 + windDir * 0.22;
     const rawTilt = inSpinUpGrace
       ? sway * 0.4
       : Math.max(-1, Math.min(1, (cadence - targetMid) / 22 + sway));
@@ -2080,6 +2206,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         launchFlight = 0;
         launchCharge = 0;
         launchReloadS = 0.85;
+        launchShotIndex++;
         conveyorCuts++;
         checkLinearRecordMilestone(4.6, 2.1, CONVEYOR_Z);
         waveKos += 6;
@@ -2318,10 +2445,35 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
     }
 
-    const calloutWord = e.isBoss ? 'K.O.!!' : e.isGolden ? 'GOLD!!' : clusterWord;
+    const calloutWord = e.isBoss
+      ? 'K.O.!!'
+      : e.isGolden && currentPairing.weightClass === 'boss'
+        ? 'COUNTER!!'
+        : e.isGolden
+          ? 'GOLD!!'
+          : clusterWord;
     if (e.isGolden) {
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.65);
       spawnDebrisBurst(e.x, 1.1, e.z, 14, 'coin', ['#ffd836', '#fff599'], 7.6, 1.25);
+      // Boss Counter-Hit: swatting a boss's lobbed bomb blasts bonus damage straight back into the boss!
+      if (currentPairing.weightClass === 'boss' && !e.isBoss && !bossDefeatedThisWave) {
+        const activeBoss = enemies.find((b) => b.isBoss && b.state === 'approach');
+        if (activeBoss) {
+          activeBoss.hp -= 2;
+          activeBoss.hitFlash = 1;
+          activeBoss.squash = 0.68;
+          score += 350;
+          spawnImpact(activeBoss.x, 2.4, activeBoss.z, 'crash', '#ffd836', {
+            word: 'COUNTER -2!!',
+            accent: '#ff3b7d',
+            ringRadius: 2.9,
+            size: 1.35,
+          });
+          if (activeBoss.hp <= 0) {
+            defeatEnemy(activeBoss, activeBoss.x / Math.max(0.1, Math.hypot(activeBoss.x, activeBoss.z)), activeBoss.z / Math.max(0.1, Math.hypot(activeBoss.x, activeBoss.z)), 'boss_blast', 24);
+          }
+        }
+      }
     }
 
     spawnImpact(
@@ -3136,6 +3288,56 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         e.z += (nz * radialStep + tangentZ * 1.25) * dt;
         e.rotY = Math.atan2(nx, nz);
         e.wobble += dt * 7;
+        // Telegraphed Boss Lob: every ~7.5s the boss lobs a golden Quack-Bomb / Clutter-Bomb you can spin-counter back!
+        bossBombTimer -= dt;
+        if (bossBombTimer <= 0 && enemies.length < MAX_ENEMIES) {
+          bossBombTimer = 7.5;
+          const bAng = Math.atan2(e.z, e.x);
+          const bombKind: EnemyId = e.kind === 'duckzilla' ? 'ducks' : 'clocks';
+          enemies.push({
+            id: nextEntityId++,
+            kind: bombKind,
+            variant: 0,
+            x: e.x + nx * 1.2,
+            z: e.z + nz * 1.2,
+            y: 0.9,
+            r: 0.72,
+            hp: 1,
+            maxHp: 1,
+            facing: bAng + Math.PI,
+            wobble: 0,
+            state: 'approach',
+            deathMode: 'launch',
+            moveStyle: 'hop',
+            isGolden: true,
+            orbitAngle: 0,
+            orbitLife: 0,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            spinV: 0,
+            rotY: Math.atan2(nx, nz),
+            rotX: 0,
+            scale: 1.28,
+            squash: 0.75,
+            blush: 0,
+            hitFlash: 0,
+            hitCooldown: 0,
+            armorStage: 1,
+            scrubbed: false,
+            knockLife: 0,
+            clingAngle: 0,
+            isBoss: false,
+            clusterId: 0,
+          });
+          spawnImpact(e.x, 2.5, e.z, 'wind', '#ffd836', {
+            word: 'SWAT IT BACK!!',
+            accent: '#ff3b7d',
+            ringRadius: 2.4,
+            size: 1.2,
+          });
+          pushCue('mid_rush');
+        }
       } else {
         // Distinct Katamari enemy movement personalities!
         switch (e.moveStyle) {
@@ -3541,8 +3743,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
         balanceTilt: +balanceTilt.toFixed(3),
         balanceStack,
+        windDir,
+        grooveLocked,
+        laundryPhase,
         launchCharge: +launchCharge.toFixed(3),
         launchFlight: +launchFlight.toFixed(3),
+        launchShotIndex,
         climbHeight: +climbHeight.toFixed(3),
         climbSlipping,
         unitLabel: currentPairing.sprintUnit ?? 'CUT',

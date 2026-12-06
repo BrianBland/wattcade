@@ -591,7 +591,8 @@ export const ROSTER: readonly WavePairing[] = [
     id: 'grater_cheese',
     mode: 'conveyor',
     weightClass: 'sprint',
-    structure: 'steady',
+    structure: 'mega_target',
+    twistLabel: 'MEGA WHEEL!!',
     weapon: {
       id: 'grater',
       name: 'Rotary Grater',

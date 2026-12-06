@@ -389,10 +389,18 @@ export interface ConveyorState {
   balanceTilt?: number;
   /** Waiter Tightrope Balance: number of stacked dinner courses currently balanced on the platter. */
   balanceStack?: number;
+  /** Waiter Tightrope Balance: active circus crosswind gust (-1 left, 0 calm, +1 right). */
+  windDir?: -1 | 0 | 1;
+  /** Vinyl DJ Chill Break: true when pedaling inside the golden 33⅓ RPM Groove-Lock sweet spot. */
+  grooveLocked?: boolean;
+  /** Laundry Spin Cycle: current 3-stage wash phase. */
+  laundryPhase?: 'wash' | 'rinse' | 'spin_dry';
   /** Bike Slingshot Launcher: 0..1 elastic draw charge progress. */
   launchCharge?: number;
   /** Bike Slingshot Launcher: 0 when charging, 0..1 flight arc progress toward the target pins. */
   launchFlight?: number;
+  /** Bike Slingshot Launcher: shot counter cycling 5 projectiles & 3 target setups. */
+  launchShotIndex?: number;
   /** Bike Piano Hoist: 0..1 vertical climb progress toward the next floor. */
   climbHeight?: number;
   /** Bike Piano Hoist: true when gravity is pulling the grand piano downward on low effort. */

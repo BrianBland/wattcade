@@ -269,6 +269,7 @@ export class SpinFuRenderer implements GameRenderer {
       impactPulse,
       midRushActive: snap.midRush.active || snap.midRush.telegraph,
       bonked: snap.rider.bonkedS > 0.05,
+      climbHeight: snap.conveyor.climbHeight,
       scene: this.scene,
     });
 
@@ -280,6 +281,7 @@ export class SpinFuRenderer implements GameRenderer {
     const riderDropY = snap.rider.dropY;
     const riderVisible = snap.weapon.visible && riderDropY < 12.5;
     this.riderRig.root.visible = riderVisible;
+    this.riderRig.waiterProps.visible = inConveyor && snap.conveyor.mode === 'balance';
     if (inConveyor) {
       if (snap.conveyor.mode === 'factory') {
         this.riderRig.root.position.set(-4.35, 0.14 + riderDropY, 1.45);
@@ -441,6 +443,7 @@ export class SpinFuRenderer implements GameRenderer {
           balanceStack: snap.conveyor.balanceStack,
           launchCharge: snap.conveyor.launchCharge,
           launchFlight: snap.conveyor.launchFlight,
+          launchShotIndex: snap.conveyor.launchShotIndex,
           climbHeight: snap.conveyor.climbHeight,
           climbSlipping: snap.conveyor.climbSlipping,
           t: snap.t,

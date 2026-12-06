@@ -900,6 +900,63 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(seen.has('bubble_pop')).toBe(true);
     expect(seen.has('vinyl_groove')).toBe(true);
   });
+
+  it('runs PR 2 deepened stage mechanics: Laundry 3-phase, Vinyl Groove-Lock, Tightrope Wind Gusts, Slingshot target rotation, and Boss Counter Bombs', () => {
+    // 1. Laundry 3-phase cycle: wash -> rinse -> spin_dry
+    const wash = makeSession('cadence-follow', 401, { pairing: 'laundry_spin' });
+    const phases = new Set<string>();
+    for (let i = 0; i < 30 * 34; i++) {
+      wash.step(1);
+      const snap = wash.sim.snapshot() as SpinFuSnapshot;
+      if (snap.conveyor.laundryPhase) phases.add(snap.conveyor.laundryPhase);
+      if (snap.phase === 'grade') break;
+    }
+    expect(phases.has('wash')).toBe(true);
+    expect(phases.has('rinse')).toBe(true);
+    expect(phases.has('spin_dry')).toBe(true);
+
+    // 2. Vinyl DJ 33⅓ RPM Groove-Lock sweet spot
+    const vinyl = makeSession('cadence-follow', 409, { pairing: 'vinyl_dj' });
+    let sawGrooveLock = false;
+    for (let i = 0; i < 30 * 24; i++) {
+      vinyl.step(1);
+      if ((vinyl.sim.snapshot() as SpinFuSnapshot).conveyor.grooveLocked) sawGrooveLock = true;
+    }
+    expect(sawGrooveLock).toBe(true);
+
+    // 3. Waiter Tightrope mid-wave Circus Wind Gusts
+    const bal = makeSession('cadence-follow', 419, { pairing: 'waiter_tightrope' });
+    let sawWind = false;
+    for (let i = 0; i < 30 * 22; i++) {
+      bal.step(1);
+      if (((bal.sim.snapshot() as SpinFuSnapshot).conveyor.windDir ?? 0) !== 0) sawWind = true;
+    }
+    expect(sawWind).toBe(true);
+
+    // 4. Bike Slingshot cycles target setups (pins -> vending -> duckzilla) across shots
+    const sling = makeSession('sprints', 421, { pairing: 'bike_slingshot' });
+    const targetKinds = new Set<string>();
+    for (let i = 0; i < 30 * 28; i++) {
+      sling.step(1);
+      const snap = sling.sim.snapshot() as SpinFuSnapshot;
+      for (const e of snap.enemies) targetKinds.add(e.kind);
+      if (snap.phase === 'grade') break;
+    }
+    expect(targetKinds.has('pins')).toBe(true);
+    expect(targetKinds.has('vending')).toBe(true);
+    expect(targetKinds.has('duckzilla')).toBe(true);
+
+    // 5. Boss telegraphed bomb lobs & spin-counter bonus damage
+    const boss = makeSession('target-follow', 431, { pairing: 'boss_duckzilla' });
+    let sawSwatPrompt = false;
+    for (let i = 0; i < 30 * 18; i++) {
+      boss.step(1);
+      const snap = boss.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word === 'SWAT IT BACK!!')) sawSwatPrompt = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawSwatPrompt).toBe(true);
+  });
 });
 
 

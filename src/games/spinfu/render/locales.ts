@@ -21,6 +21,7 @@ export interface LocaleRig {
     impactPulse?: number;
     midRushActive?: boolean;
     bonked?: boolean;
+    climbHeight?: number;
     scene: THREE.Scene;
   }): void;
   dispose(): void;
@@ -681,6 +682,53 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // ANIMATED HERO LANDMARKS: Bubbling Copper Soup Cauldron + Spinning Microwave Roast Chicken!
+      {
+        const cauldron = new THREE.Group();
+        cauldron.position.set(-7.6, 0, -13.2);
+        const pot = new THREE.Mesh(new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, Math.PI * 0.25, Math.PI * 0.75), mats.toon('#d96b27'));
+        pot.position.y = 1.45;
+        cauldron.add(pot);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.16, 8, 18), mats.toon('#ffd836'));
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 2.65;
+        cauldron.add(rim);
+        const soup = new THREE.Mesh(new THREE.CircleGeometry(1.36, 16), mats.toon('#ffbe1a', { emissive: '#ff8800', emissiveIntensity: 0.35 }));
+        soup.rotation.x = -Math.PI / 2;
+        soup.position.y = 2.62;
+        cauldron.add(soup);
+        for (let b = 0; b < 5; b++) {
+          const ba = (b * Math.PI * 2) / 5;
+          const bub = new THREE.Mesh(new THREE.SphereGeometry(0.24 + (b % 2) * 0.08, 10, 8), mats.toon('#fff599', { emissive: '#ffaa00', emissiveIntensity: 0.25 }));
+          bub.position.set(Math.cos(ba) * 0.65, 2.72, Math.sin(ba) * 0.65);
+          cauldron.add(bub);
+          hopParts.push({ obj: bub, baseY: 2.72, phase: b * 1.3 });
+        }
+        group.add(cauldron);
+
+        const mw = new THREE.Group();
+        mw.position.set(7.6, 0, -13.2);
+        mw.rotation.y = -0.45;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.5, 2.2), mats.toon('#f5f7ff'));
+        body.position.y = 1.25;
+        mw.add(body);
+        const doorWin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.75, 0.14), mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }));
+        doorWin.position.set(-0.4, 1.3, 1.08);
+        mw.add(doorWin);
+        const turnPivot = new THREE.Group();
+        turnPivot.position.set(-0.4, 0.72, 1.35);
+        turnPivot.userData.spinAxis = 'y';
+        const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.1, 14), mats.toon('#c8ecff'));
+        turnPivot.add(platter);
+        const roast = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), mats.toon('#d97a2b'));
+        roast.scale.set(1.25, 0.85, 0.9);
+        roast.position.y = 0.36;
+        turnPivot.add(roast);
+        mw.add(turnPivot);
+        spinParts.push(turnPivot);
+        group.add(mw);
+      }
       break;
     }
 
@@ -1068,6 +1116,47 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // ANIMATED HERO LANDMARKS: Flashing Retro STRIKE! Marquee Arch + Rolling Neon Bowling Ball Return Rail!
+      {
+        const marquee = new THREE.Group();
+        marquee.position.set(0, 0, -12.8);
+        for (const sx of [-3.8, 3.8]) {
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 3.0, 10), mats.toon('#252a3f'));
+          pillar.position.set(sx, 1.5, 0);
+          marquee.add(pillar);
+        }
+        const signBoard = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.55, 0.52), mats.toon('#1b1140'));
+        signBoard.position.y = 2.75;
+        marquee.add(signBoard);
+        const glowMat = new THREE.MeshToonMaterial({ color: '#ff2bd6', emissive: '#ff00cc', emissiveIntensity: 0.85 });
+        alertMats.push(glowMat);
+        const signTrim = new THREE.Mesh(new THREE.BoxGeometry(7.7, 1.12, 0.58), glowMat);
+        signTrim.position.y = 2.75;
+        marquee.add(signTrim);
+        for (let b = 0; b < 7; b++) {
+          const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.7 }));
+          star.position.set(-3.15 + b * 1.05, 3.72, 0.25);
+          marquee.add(star);
+          spinParts.push(star);
+        }
+        group.add(marquee);
+
+        // Elevated Neon Ball-Return Rail with a bowling ball bouncing smoothly along the track!
+        const rail = new THREE.Group();
+        rail.position.set(-9.5, 0, -10.5);
+        rail.rotation.y = 0.62;
+        const railBeam = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.26, 0.8), mats.toon('#252a3f'));
+        railBeam.position.y = 1.6;
+        rail.add(railBeam);
+        const rollBall = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 12), mats.toon('#ffffff', { tex: 'bowlingBall' }));
+        rollBall.userData.keepCustomMat = true;
+        rollBall.position.set(0, 2.25, 0);
+        rail.add(rollBall);
+        spinParts.push(rollBall);
+        hopParts.push({ obj: rollBall, baseY: 2.25, phase: 0.8 });
+        group.add(rail);
+      }
       break;
     }
 
@@ -1347,6 +1436,37 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // ANIMATED HERO LANDMARKS: Flashing APPLAUSE! Studio Sign + Twin Sweeping Stage Spotlights!
+      {
+        const sign = new THREE.Group();
+        sign.position.set(0, 0, -12.6);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.85, 0.65), mats.toon('#2b1548'));
+        frame.position.y = 2.65;
+        sign.add(frame);
+        const neonMat = new THREE.MeshToonMaterial({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.85 });
+        alertMats.push(neonMat);
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(7.1, 1.25, 0.72), neonMat);
+        panel.position.y = 2.65;
+        sign.add(panel);
+        for (const sx of [-4.4, 4.4]) {
+          const beamPivot = new THREE.Group();
+          beamPivot.position.set(sx, 0.4, 0.4);
+          const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.85, 10), mats.toon('#1f2333'));
+          beamPivot.add(lamp);
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(1.9, 7.5, 14, 1, true),
+            mats.toon('#fff599', { emissive: '#ffd836', emissiveIntensity: 0.55, transparent: true, opacity: 0.24, side: THREE.DoubleSide }),
+          );
+          cone.position.y = 3.9;
+          cone.rotation.x = Math.PI;
+          cone.name = 'trail';
+          beamPivot.add(cone);
+          sign.add(beamPivot);
+          swayParts.push({ obj: beamPivot, phase: sx < 0 ? 0 : Math.PI });
+        }
+        group.add(sign);
+      }
       break;
     }
 
@@ -2430,50 +2550,60 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       const cornice = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.55, 5.1), mats.toon('#e8684a'));
       cornice.position.y = 8.9;
       towerGrp.add(cornice);
-      // 3 Stacked Stories of Sunlit Windows + Quirky Peeking Cartoon Tenants!
-      const shirtCols = ['#ff3b7d', '#4de6ff', '#39d98a'];
-      for (let floor = 0; floor < 3; floor++) {
-        const fy = 2.1 + floor * 2.35;
+      // 4 Stacked Stories inside a smoothly scrolling facade group so climbing feels like hoisting past real floors!
+      const storiesGrp = new THREE.Group();
+      storiesGrp.name = 'towerStories';
+      const shirtCols = ['#ff3b7d', '#4de6ff', '#39d98a', '#ffd836'];
+      for (let floor = 0; floor < 4; floor++) {
+        const fy = 1.95 + floor * 2.35;
         const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 1.55), mats.toon('#ffffff'));
         winFrame.position.set(2.82, fy, 0);
-        towerGrp.add(winFrame);
+        storiesGrp.add(winFrame);
         const winGlass = new THREE.Mesh(
           new THREE.BoxGeometry(0.22, 1.12, 1.3),
           mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }),
         );
         winGlass.position.set(2.84, fy, 0);
-        towerGrp.add(winGlass);
+        storiesGrp.add(winGlass);
         const sill = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 1.7), mats.toon('#d96b38'));
         sill.position.set(2.96, fy - 0.72, 0);
-        towerGrp.add(sill);
+        storiesGrp.add(sill);
         // Cute cartoon tenant peeking out to watch the dangling Grand Piano!
         const tenant = new THREE.Group();
         tenant.position.set(3.02, fy - 0.12, 0);
         const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#ffdfc4'));
         head.position.y = 0.22;
         tenant.add(head);
-        const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 8), mats.toon(shirtCols[floor]!));
+        const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 8), mats.toon(shirtCols[floor % shirtCols.length]!));
         shirt.position.y = -0.18;
         tenant.add(shirt);
-        towerGrp.add(tenant);
+        storiesGrp.add(tenant);
         hopParts.push({ obj: tenant, baseY: fy - 0.12, phase: floor * 1.4 });
-        // Front-facing (+Z) apartment windows + striped red awnings so the tower facade pops toward the camera!
+        // Front-facing (+Z) apartment windows + striped red awnings + glowing gold floor medallion!
         for (const wx of [-1.25, 1.15]) {
           const fFrame = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.32, 0.18), mats.toon('#ffffff'));
           fFrame.position.set(wx, fy, 2.34);
-          towerGrp.add(fFrame);
+          storiesGrp.add(fFrame);
           const fGlass = new THREE.Mesh(
             new THREE.BoxGeometry(1.12, 1.08, 0.22),
             mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.28 }),
           );
           fGlass.position.set(wx, fy, 2.36);
-          towerGrp.add(fGlass);
+          storiesGrp.add(fGlass);
           const awning = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.34, 0.56), mats.toon('#ff3b5c'));
           awning.position.set(wx, fy + 0.72, 2.52);
           awning.rotation.x = 0.25;
-          towerGrp.add(awning);
+          storiesGrp.add(awning);
         }
+        const badge = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.32, 0.14, 12),
+          mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.4 }),
+        );
+        badge.rotation.x = Math.PI / 2;
+        badge.position.set(-0.05, fy, 2.36);
+        storiesGrp.add(badge);
       }
+      towerGrp.add(storiesGrp);
       group.add(towerGrp);
 
       // Neighboring pastel city skyline silhouette in the back!
@@ -2713,12 +2843,17 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       impactPulse = 0,
       midRushActive = false,
       bonked = false,
+      climbHeight = 0,
       scene,
     }) {
       switchLocale(locale, isLinear, scene);
       turntable.rotation.y = isLinear ? 0 : turntableAngle;
 
       if (sceneryGroup) {
+        const stories = sceneryGroup.getObjectByName('towerStories');
+        if (stories) {
+          stories.position.y = -(Math.max(0, Math.min(1, climbHeight)) * 1.05);
+        }
         // Clean cartoon squash-and-stretch pop-in + restrained Fever/Slam groove (no awkward idle jitter!)
         const c1 = 2.1;
         const c3 = c1 + 1;

@@ -24,12 +24,15 @@ const CHITIN = paint(512, 512, (x, y) => {
 });
 const GLOW = paint(512, 512, (x, y) => {
   const v = fbm(x / 9, y / 55, 22), g = smooth(0.032, 0, Math.abs(v - 0.5)) * 255 * smooth(0.4, 0.7, fbm(x / 40, y / 40, 23));
-  return [g, g * 0.62, g * 0.16]; // soot-black shell, hot wide seams: the volatile brood reads off the dirt road
+  // soot-black shell split by wide molten cracks (about a third of it), so the volatile brood reads off the dirt road
+  // even at full-map zoom, where thin seams average out to road brown
+  const k = Math.min(255, g + smooth(0.06, 0, Math.abs(fbm(x / 22, y / 22, 26) - 0.5)) * 230);
+  return [k, k * 0.62, k * 0.16];
 });
 const BUMP = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, 24) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, 25))) * 0.4) * 255; return [k, k, k]; }, false);
 const chitin = (tint: number, glow = 1) => new THREE.MeshPhysicalMaterial({
   map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xff8a30), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
-  color: new THREE.Color(tint, tint, tint), roughness: 0.34, metalness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.3,
+  color: new THREE.Color(tint, tint, tint), roughness: 0.75, metalness: 0.12, clearcoat: 0.15, clearcoatRoughness: 0.7, // matte soot: no warm sheen
 });
 const M = {
   shell: chitin(1), leg: chitin(0.88, 0.6), plate: chitin(1.15, 1.3),

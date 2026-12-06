@@ -192,7 +192,9 @@ export function ik(a: THREE.Vector3, target: THREE.Vector3, l1: number, l2: numb
 // ---------- brood-coloured chitin ----------
 export interface Palette { dark: number; light: number; vein: number; glow: RGB; membrane: number; memGlow: number; blade: number; bladeGlow: number; eye: number; ichor: number; ichorGlow: number;
   /** glowing seams: how wide (default 0.016) and how bright on the shell (x1); the orange brood runs both hot */
-  veinW?: number; glowK?: number }
+  veinW?: number; glowK?: number;
+  /** molten cracks: a second, wide, unmasked crack network (width; ~0.06 covers about a third) and a matte shell */
+  cracks?: number; matte?: boolean }
 export function broodMaterials(P: Palette, seed: number) {
   const CH = paint(512, 512, (x, y) => {
     const n = fbm(x / 26, y / 26, seed), m = fbm(x / 7, y / 7, seed + 3), v = fbm(x / 9, y / 55, seed + 1);
@@ -203,12 +205,13 @@ export function broodMaterials(P: Palette, seed: number) {
   });
   const GL = paint(512, 512, (x, y) => {
     const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.016, 0, Math.abs(v - 0.5)) * smooth(0.4, 0.7, fbm(x / 40, y / 40, seed + 2));
-    return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
+    const k = P.cracks ? Math.min(1, g + smooth(P.cracks, 0, Math.abs(fbm(x / 22, y / 22, seed + 5) - 0.5)) * 0.9) : g;
+    return [k * P.glow[0], k * P.glow[1], k * P.glow[2]];
   });
   const BU = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, seed + 3) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4))) * 0.4) * 255; return [k, k, k]; }, false);
   const chitin = (tint: number, glow: number) => new THREE.MeshPhysicalMaterial({
     map: CH, emissiveMap: GL, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: glow, bumpMap: BU, bumpScale: 0.6,
-    color: new THREE.Color(tint, tint, tint), roughness: 0.34, metalness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.3,
+    color: new THREE.Color(tint, tint, tint), roughness: P.matte ? 0.75 : 0.34, metalness: 0.12, clearcoat: P.matte ? 0.15 : 0.85, clearcoatRoughness: P.matte ? 0.7 : 0.3,
   });
   return {
     shell: chitin(1, 0.8), leg: chitin(0.88, 0.45), plate: chitin(1.15, 1),

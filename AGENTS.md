@@ -2,6 +2,12 @@
 
 Web "bike arcade" (KICKR CORE + Zwift Ride + Garmin HR) for iPad/Bluefy via Web Bluetooth. **The spec is `docs/SPEC.md`.** Shared types: `src/contracts.ts` (orchestrator-owned; never edit it from a subagent — add a `CONTRACT-REQUEST:` line at the top of your `NOTES.md` instead).
 
+## Scoped subdirectory guides
+Consult the guide matching the area you are editing (each feature folder also keeps a concise `NOTES.md` — trim superseded entries when replacing behavior):
+- **`src/games/AGENTS.md`** — Cycling-first pacing & cadence/power enforcement, meta-variance & telegraphing, cartoon game feel (`core/feel.ts`), FTMS resistance calibration (`core/resistanceCal.ts`), Three.js mobile/iPad pooling (`games/kit/threeFx.ts`), and property/endurance testing.
+- **`src/shell/AGENTS.md`** — Shell `services.ts` seam, HUD text/accessibility contracts, per-player `ProfileSettings` plumbing, and `[data-reduced-motion="true"]` CSS parity.
+- **`src/audio/AGENTS.md`** — Single `AudioContext` + master soft limiter, global voice budget (`claimAudioVoice`), organic jitter vs. musical pitch, and external-media ducking.
+
 ## Ground rules (short form of SPEC §0)
 - TypeScript strict, Vite, Preact (UI), Three.js (3D), Canvas 2D, Vitest, tsx. No game engine, no extra runtime deps without a reason in your `NOTES.md`.
 - Write only inside the folders you own (SPEC §2/§5/§6).
@@ -10,15 +16,17 @@ Web "bike arcade" (KICKR CORE + Zwift Ride + Garmin HR) for iPad/Bluefy via Web 
 - Every bike↔game number is a `ctx.tuning` tunable.
 - Bluetooth byte parsing/encoding lives in pure, unit-tested functions; Web Bluetooth glue is thin and separate.
 - Do not copy code from GPL reference projects; implement from SPEC protocol facts.
-- Before finishing: `npx tsc --noEmit -p .` and `npx vitest run <your folder>` green; keep `<folder>/NOTES.md` concise (trim superseded entries when replacing behavior).
+- Before finishing: `npm run typecheck` (`tsc --noEmit -p .`), `npx vitest run <your folder> src/games/invariants.test.ts src/games/insets.test.ts`, and `npm run build` green (plus `npm run sim:all` when changing game balance or core trainer/session behavior).
 - **Workout preservation (`inMenu()`):** `inMenu()` is pre-ride lobby only (before active pedaling). Never return `true` from an in-ride hub/camp after a run starts, or Pause will abandon the workout instead of finishing to Summary.
 - **ERG + Grade parity:** every power/sprint hook must work in both modes — never award free bonuses merely because `erg` is on (check actual `bike.ftpFraction`), give ERG riders a cadence/surge alternative for sprint-triggered mechanics, and clear combat resistance channels when opening hubs or modal pickers.
 - **Renderer lifecycle & cleanup:** implement `ready()` when loading async assets, bound derived/rotated sprite caches, release offscreen canvases/listeners/audio in `unmount()`, and remove or bypass superseded art/UI paths (plus stale blurbs, roles, and tunable descriptions) in the same PR.
-- **Audio routing:** route game music and custom WebAudio synths through `audioOut()` / `sfxGraph()` in `src/audio/sfx.ts` (never create a standalone `AudioContext`) and stop/dispose them in `unmount()` so global mute and external-media ducking stay intact.
+- **Audio routing & voice budget:** route game music and custom WebAudio synths through `audioOut()` / `sfxGraph()` in `src/audio/sfx.ts` (never create a standalone `AudioContext`), gate burst voices with `claimAudioVoice(durS, priority)` so dense SFX stay clean through the master soft limiter, and stop/dispose them in `unmount()` so global mute and external-media ducking stay intact.
+- **Motion comfort:** honor `isReducedMotion(ctx.profile)` / `motionScale(ctx.profile)` (`src/core/feel.ts`, covers both `profile.settings.reducedMotion` and OS `prefers-reduced-motion: reduce`) to suppress camera shake, zoom punches, impact flashes, and aggressive transitions.
+- **Shared helper purity boundary:** pure, sim-safe helpers live in `src/core/` (`feel.ts`, `resistanceCal.ts`, `cooldown.ts`, `pressGuard.ts`); Canvas/Three renderer-only helpers live in `src/games/kit/` (`actionButton.ts`, `threeFx.ts`). Sims must never import `src/games/kit/`.
 - **HUD honesty & touch controls:** gate `ControlHint.active` and action `usable` on actual usability, and publish `hud().touchControls` (`[]` on directly tappable menus/pickers; only active buttons during play).
 - **HUD insets (every renderer):** the shell HUD floats over the bottom of the render surface. Implement `setInsets()` and honor `insets.bottom` (also from `mount` ctx): lay out ALL foreground content (play focus, UI, panels, tickers, toasts, menus) in the height above it; draw backgrounds full-bleed. Never hard-code a HUD margin. Put pure layout math in a function with a unit test asserting nothing important lands below `H - insets.bottom` (see `hamster/render/layout.ts`). `src/games/insets.test.ts` enforces `setInsets` for every registered game.
 - **Shaped HUD opt-in:** `Insets.occlusions`, when present, supplies the actual occupied HUD rectangles in render-surface CSS pixels. A renderer may reclaim gaps only when its layout tests keep every foreground sprite and control clear of those rectangles. Keep the rectangular edge-inset behavior when shape data is absent; existing renderers need no changes.
-- Tests: Vitest, `environment: node` by default; add `// @vitest-environment jsdom` at the top of a test file that needs the DOM.
+- **Cross-game invariants & tests:** Vitest uses `environment: node` by default (add `// @vitest-environment jsdom` for DOM tests). Every registered game (including `wipGames`) must pass `src/games/invariants.test.ts` (finite HUD/summary/commands, safe resistance/grade/ERG bounds, ERG-only `{ erg: true, resistance: false, sim: false }` fallback, deterministic replay, clean `dispose()`). Pair suppression/negative tests with a positive baseline check so assertions cannot pass vacuously.
 
 Scripts: `npm run dev | dev:ipad | build | test | typecheck | sim | sim:all | deploy`.
 
@@ -32,6 +40,7 @@ These let agents build in parallel. Implement your side exactly; code against th
 **Core (Agent C, `src/core/index.ts` exports):**
 - `interface InputSource { beginTick(dt: Seconds): void; state(): Readonly<InputState> }` (InputHub satisfies it).
 - `TuningRegistry` (`scoped(ns: string): Tuning`, `list()`, `set(key, v)`, `reset(ns?)`), `ResistanceMixer` (implements `ResistanceController`; `setDifficulty`, `panic(on: boolean)`, `tick(dt, input)`, `debug()`), `BikeStateStore`, `DataHub`, `GameLoop`, `FakeBike`, `FakeTrainer`, `SessionRecorder`, `SCRIPTS` (record of script name → script), `makeRng(seed)`.
+- Pure game-feel & calibrator helpers: `feel.ts` (`isReducedMotion`, `motionScale`, `createHitstop`, `createTrauma`, `volumePreservingXZ`, `createSpring`), `resistanceCal.ts` (`DEFAULT_CALIB`, `priorK`, `canObserve`, `observeK`, `levelForTarget`), `cooldown.ts`, `pressGuard.ts`.
 - `createGameSession(opts: { game: GameModule; profile: Profile; input: InputSource; dataHub?: DataHub; fake?: { script?: string } | false; seed?: number; simOpts?: Record<string, unknown>; onEmit?: (e) => void; onSave?: (data: unknown) => void }): GameSession` with `{ ctx, sim, mixer, bikeStore, tuning, recorder, fakeBike?, loop, frame(realDtS: number): void /* steps sim per §2 loop rule */, step(n: number): void, pause(), resume(), finish(): SessionRecord, debugValues(): Record<string, number|string|boolean> }`. Both the shell and the headless runner use this.
 - `runHeadless({ game, script, minutes, seed, simOpts? }) → { game, script, seed, simMinutes, wallMs, summary, stats, mixerCommands: TrainerCommand[], events, isOver }`.
 - Tuning keys: games call `ctx.tuning.num('revsPerShot', …)`; the registry namespaces them as `<gameId>.revsPerShot`. Core uses `core.*` keys.

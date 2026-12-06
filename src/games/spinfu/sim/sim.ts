@@ -1,0 +1,2722 @@
+// Spin-Fu deterministic simulation supporting both 360° Orbit Defense waves
+// and Continuous Conveyor-Belt Sprint waves (Buzzsaw Logs, Office Shredder, Cheese Grater).
+// Pure TypeScript: no DOM, no Three.js, no Preact, no Math.random/Date.now.
+import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
+import { createDirectorState, pickNextWave, type DirectorState } from './director';
+import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
+import { PAIRING_BY_ID, ROSTER } from './roster';
+import type {
+  AudioCue,
+  AudioCueKind,
+  CrowdReaction,
+  DebrisKind,
+  DebrisState,
+  EnemyId,
+  EnemyState,
+  ExertionState,
+  FaceSplatterKind,
+  FloorMessItem,
+  HitStyle,
+  ImpactEvent,
+  ImpactStyle,
+  MessKind,
+  MoveStyle,
+  ShowPhase,
+  SpinFuCheckpoint,
+  SpinFuOpts,
+  SpinFuSave,
+  SpinFuSnapshot,
+  WavePairing,
+  WaveRank,
+} from './types';
+
+const TWO_PI = Math.PI * 2;
+const ARENA_SPAWN_R = 11.2;
+const RIDER_HIT_R = 1.05;
+const INTRO_DUR_S = 2.0;
+const GRADE_DUR_S = 1.75;
+const TRANSITION_DUR_S = 2.2;
+const MAX_ENEMIES = 44;
+const MAX_DEBRIS = 150;
+const MAX_IMPACTS = 16;
+const MAX_MESS = 44;
+const MAX_AUDIO_CUES = 32;
+
+const RANK_LABELS: Record<WaveRank, string> = {
+  S: 'S-RANK!!',
+  A: 'SUPER!!',
+  B: 'GREAT!',
+  C: 'CLEAR!',
+};
+
+const RANK_BONUS: Record<WaveRank, number> = { S: 500, A: 300, B: 150, C: 75 };
+
+const CONFETTI_COLORS = ['#ff3b6b', '#ffd836', '#2de2a6', '#4bc6ff', '#c75bff', '#ff8a2b'];
+const BALLOON_COLORS = ['#ff3b6b', '#00d9ff', '#b4ff39', '#ff9900', '#c75bff'];
+const VEGGIE_COLORS = ['#ff7b1a', '#6c2bd9', '#ff2a5f', '#24b848'];
+
+function moveStyleFor(kind: EnemyId, isBoss: boolean): MoveStyle {
+  if (isBoss) return 'boss';
+  switch (kind) {
+    case 'balloon_animals':
+    case 'ducks':
+    case 'dust_bunnies':
+      return 'hop';
+    case 'airplanes':
+      return 'swoop';
+    case 'butts':
+    case 'boots':
+      return 'waddle';
+    case 'vending':
+    case 'piggy_banks':
+      return 'stomp';
+    default:
+      return 'march';
+  }
+}
+
+function messKindFor(p: WavePairing): MessKind {
+  if (p.messKind) return p.messKind;
+  switch (p.enemy.id) {
+    case 'logs':
+      return 'sawdust';
+    case 'paperwork':
+      return 'paper';
+    case 'cheese':
+      return 'cheese';
+    case 'veggies':
+      return 'juice';
+    case 'pins':
+      return 'chalk';
+    case 'boots':
+      return 'mud';
+    default:
+      return 'confetti';
+  }
+}
+
+function wrapAngle(a: number): number {
+  let r = a % TWO_PI;
+  if (r < 0) r += TWO_PI;
+  return r;
+}
+
+function inSweptArc(a0: number, sweep: number, target: number, pad: number): boolean {
+  const rel = wrapAngle(target - (a0 - pad));
+  return rel <= Math.min(TWO_PI, Math.max(0, sweep) + pad * 2);
+}
+
+export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
+  const tun = {
+    spinRatio: ctx.tuning.num('spinRatio', 1.0, 0.25, 2.0, 0.05, 'Weapon revolutions per crank revolution (1.0 = 1:1 mirror)'),
+    durationScale: ctx.tuning.num('durationScale', 1.0, 0.4, 1.8, 0.1, 'Multiplier on wave lengths'),
+    intensityScale: ctx.tuning.num('intensityScale', 1.0, 0.65, 1.35, 0.05, 'Multiplier on target FTP across all waves'),
+    spawnRate: ctx.tuning.num('spawnRate', 1.0, 0.5, 1.6, 0.1, 'Enemy wave density multiplier'),
+    priorLevel: ctx.tuning.num('priorLevelPct', DEFAULT_CALIB.priorLevelPct, 10, 50, 1, 'Initial resistance % for 78% FTP at 85 RPM'),
+    alpha: ctx.tuning.num('cadenceAlpha', DEFAULT_CALIB.alpha, 1.0, 2.0, 0.05, 'Trainer cadence-to-power exponent'),
+    calTauS: ctx.tuning.num('calTauS', DEFAULT_CALIB.tauS, 5, 45, 1, 'Seconds to learn trainer resistance calibration'),
+    shakeScale: ctx.tuning.num('shakeScale', 1.0, 0, 1.5, 0.1, 'Camera shake scale (0 for reduced motion comfort)'),
+  };
+
+  const saved = ctx.load<SpinFuSave>() ?? {
+    v: 1,
+    bestScore: 0,
+    bestWaves: 0,
+    bestCombo: 0,
+    totalKos: 0,
+    bossesDefeated: 0,
+  };
+  const pairingBests: Record<string, number> = { ...(saved.pairingBests ?? {}) };
+  const discoveredSecrets = new Set<string>(saved.discoveredSecrets ?? []);
+  const pairingsCleared = new Set<string>(saved.pairingsCleared ?? []);
+
+  const calibTuning = () => ({
+    ...DEFAULT_CALIB,
+    priorLevelPct: tun.priorLevel(),
+    alpha: tun.alpha(),
+    tauS: tun.calTauS(),
+  });
+  const k0 = priorK(calibTuning());
+
+  const resume = opts?.resume;
+  const director: DirectorState = resume
+    ? {
+        inWarmup: resume.inWarmup,
+        warmupStep: resume.warmupStep,
+        actIndex: resume.actIndex,
+        actStep: resume.actStep,
+        recentIds: [...resume.recentIds],
+        recentModes: [],
+      }
+    : createDirectorState();
+
+  let calK = resume?.calK ?? (saved.calK && saved.calK > 0 ? saved.calK : k0);
+  let t = 0;
+  let simTick = 0;
+  let waveNumber = resume?.waveNumber ?? 0;
+  let episodeNumber = resume?.episodeNumber ?? 1;
+  let score = resume?.score ?? 0;
+  let totalKos = resume?.totalKos ?? 0;
+  let totalBonks = resume?.totalBonks ?? 0;
+  let wavesCleared = resume?.wavesCleared ?? 0;
+  let sRanks = resume?.sRanks ?? 0;
+  let bossesDefeated = resume?.bossesDefeated ?? 0;
+  let combo = 0;
+  let bestCombo = resume?.bestCombo ?? 0;
+  let hype = resume?.hype ?? 45;
+  let ratingsPct = resume?.ratingsPct ?? 72;
+
+  let phase: ShowPhase = 'intro';
+  let phaseT = 0;
+  let phaseDuration = INTRO_DUR_S;
+  let waveDuration = 45;
+  let waveKos = 0;
+  let waveBonks = 0;
+  let lastSpurtAnnounced = false;
+  let feverWasOn = false;
+  let midRushTriggered = false;
+  let midRushRemainingS = 0;
+  let midRushLabel = '';
+  let subPhase: 'main' | 'telegraph' | 'frenzy' = 'main';
+  let telegraphRemainingS = 0;
+  let countInBeat = 0;
+  let megaTargetSpawned = false;
+  let goldenSpawnTimer = 8.5;
+  let conveyorSpawnCount = 0;
+
+  let currentPairing: WavePairing = ROSTER[0]!;
+  let forcedFirstPairing = opts?.pairing && PAIRING_BY_ID[opts.pairing] ? opts.pairing : undefined;
+
+  let currentLevelPct = 14;
+  let targetLevelPct = 14;
+  let levelSteadyS = 0;
+  let lastAppliedLevel = -1;
+
+  let lastCrankRevs = ctx.bike().crankRevs;
+  let weaponAngle = 0;
+  let weaponRecoil = 0;
+  let weaponHeat = 0;
+  let weaponDropY = 0;
+  let weaponVisible = false;
+  let riderDropY = 14;
+  let riderLanded = false;
+  let landSquash = 1;
+  let landSquashVel = 0;
+  let faceSplatterS = 0;
+  let faceSplatterKind: FaceSplatterKind = 'none';
+  let spinSpeedRpm = 0;
+
+  let bonkedS = 0;
+  let clingRecoverS = 0;
+  let shockwaveT = 0;
+  let happyS = 0;
+  let exertionState: ExertionState = 'sweet';
+
+  // Continuous Linear Mode state (Conveyor Front-Wheel Sprint, Gator Chomp, Harbor Winch!)
+  let beltOffset = 0;
+  let beltSpeed = 0;
+  let conveyorCuts = 0;
+  let conveyorCutProgress = 0;
+  let conveyorJamPct = 0;
+  let jawOpen = 0.25;
+  let jawSnapTimer = 0;
+  let jawChatter = false;
+  let winchProgress = 0.12;
+  let winchTension = 0;
+  let winchCatchIdx = 0;
+  let sawdustEmitAccum = 0;
+  let paperShedAccum = 0;
+  let facePeltAccum = 0;
+  let dustTrailAccum = 0;
+  let beatRecordThisWave = false;
+  const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE', 'MYSTERY UFO'] as const;
+
+  function activeCadenceBand(): { cueRpm: number; rpmMin: number; rpmMax?: number } {
+    const p = currentPairing;
+    if (p.structure === 'double_time' && (subPhase === 'telegraph' || subPhase === 'frenzy')) {
+      // Lift upper cap IMMEDIATELY on telegraph so speeding up early is never penalized!
+      return {
+        cueRpm: p.sprintCueRpm ?? Math.round(p.cueRpm * 1.18),
+        rpmMin: p.sprintRpmMin ?? Math.round(p.rpmMin * 1.18),
+        rpmMax: undefined,
+      };
+    }
+    return { cueRpm: p.cueRpm, rpmMin: p.rpmMin, rpmMax: p.rpmMax };
+  }
+
+  let turntableAngle = 0;
+  let turntableStart = 0;
+  let turntableTarget = 0;
+  let curtainClose = 0;
+  let propPop = 1;
+  let cameraShake = 0;
+  let cameraZoomPunch = 0;
+  let hitstopS = 0;
+  let impactFrameS = 0;
+  let impactFrameColor = '#fff7cc';
+  let lastRankStamp: SpinFuSnapshot['banner']['stamp'] | undefined;
+
+  function triggerImpactFrame(durS: number, color: string): void {
+    impactFrameS = Math.max(impactFrameS, durS);
+    impactFrameColor = color;
+  }
+
+  let nextEntityId = 1;
+  let nextDebrisId = 1;
+  let nextImpactId = 1;
+  let nextMessId = 1;
+  let nextClusterId = 1;
+  const clusters = new Map<number, { total: number; alive: number; passes: number; lastPassTick: number }>();
+
+  let enemies: EnemyState[] = [];
+  let debris: DebrisState[] = [];
+  let impacts: ImpactEvent[] = [];
+  let mess: FloorMessItem[] = [];
+  let spawnTimer = 0.5;
+  let congaAngle = 0;
+  let bossSpawned = false;
+  let bossDefeatedThisWave = false;
+
+  let cueSeq = 0;
+  const audioCues: AudioCue[] = [];
+  let crowdCooldownS = 0;
+  let saveTimerS = 0;
+
+  ctx.resistance.useVirtualGears(false);
+
+  function pushCue(kind: AudioCueKind, extra: Partial<Omit<AudioCue, 'seq' | 'kind'>> = {}): void {
+    audioCues.push({ seq: ++cueSeq, kind, ...extra });
+    if (audioCues.length > MAX_AUDIO_CUES) audioCues.shift();
+  }
+
+  function pushCrowd(crowd: CrowdReaction, minCooldown = 2.0): void {
+    if (crowdCooldownS > 0) return;
+    crowdCooldownS = minCooldown;
+    pushCue('crowd', { crowd });
+  }
+
+  const CONVEYOR_Z = 1.45;
+
+  function spawnFloorMess(x: number, z: number, color: string, radiusScale = 1): void {
+    if (Math.hypot(x, z) > 10.6) return;
+    if (mess.length >= MAX_MESS) mess.shift();
+    mess.push({
+      id: nextMessId++,
+      kind: messKindFor(currentPairing),
+      x: x + (ctx.rng() - 0.5) * 0.7,
+      z: z + (ctx.rng() - 0.5) * 0.7,
+      r: (0.42 + ctx.rng() * 0.44) * radiusScale,
+      rot: ctx.rng() * TWO_PI,
+      color,
+    });
+  }
+
+  function spawnImpact(
+    x: number,
+    y: number,
+    z: number,
+    style: ImpactStyle,
+    color: string,
+    opts: { word?: string; accent?: string; ringRadius?: number; size?: number; maxLife?: number } = {},
+  ): void {
+    // Prevent overlapping crash bangs from stacking into visual clutter (max 1 active non-word crash)
+    if (style === 'crash' && !opts.word) {
+      const crowded = impacts.some((im) => im.style === 'crash' && !im.word && im.life < 0.24);
+      if (crowded) return;
+    }
+    if (impacts.length >= MAX_IMPACTS) impacts.shift();
+    impacts.push({
+      id: nextImpactId++,
+      x,
+      y,
+      z,
+      style,
+      word: opts.word,
+      color,
+      accent: opts.accent ?? '#fff566',
+      life: 0,
+      maxLife: opts.maxLife ?? (opts.word ? 0.68 : style === 'crash' ? 0.3 : 0.4),
+      ringRadius: opts.ringRadius ?? 1.4,
+      size: opts.size ?? (opts.word ? 1.2 : style === 'crash' ? 0.72 : 0.9),
+      seed: ctx.rng(),
+    });
+  }
+
+  function spawnDebrisBurst(
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    kind: DebrisKind,
+    colors: readonly string[],
+    speed = 5.5,
+    sizeScale = 1,
+    dirBias?: { vx: number; vz: number },
+  ): void {
+    for (let i = 0; i < count; i++) {
+      if (debris.length >= MAX_DEBRIS) debris.shift();
+      const ang = ctx.rng() * TWO_PI;
+      const spd = speed * (0.45 + ctx.rng() * 0.9);
+      debris.push({
+        id: nextDebrisId++,
+        kind,
+        x,
+        y,
+        z,
+        vx: Math.cos(ang) * spd + (dirBias?.vx ?? 0),
+        vy: 3.4 + ctx.rng() * 5.6,
+        vz: Math.sin(ang) * spd + (dirBias?.vz ?? 0),
+        rot: ctx.rng() * TWO_PI,
+        rotV: (ctx.rng() - 0.5) * 16,
+        size: (0.2 + ctx.rng() * 0.24) * sizeScale,
+        color: colors[Math.floor(ctx.rng() * colors.length) % colors.length]!,
+        life: 0,
+        maxLife: 0.75 + ctx.rng() * 0.7,
+      });
+    }
+  }
+
+  function computeWaveTargetLevel(p: WavePairing): number {
+    const tFtp = Math.max(0.35, Math.min(1.45, p.targetFtp * tun.intensityScale()));
+    return levelForWave(tFtp, p.cueRpm, p.weightClass, calK, calibTuning());
+  }
+
+  function applyTrainerCommand(levelPct: number, p: WavePairing): void {
+    const caps = ctx.trainerCapabilities?.();
+    const useErgFallback = caps && caps.resistance === false && caps.erg === true;
+    if (useErgFallback) {
+      const ftpF = Math.max(0.4, Math.min(1.45, p.targetFtp * tun.intensityScale()));
+      ctx.resistance.set({ id: 'spinfu', mode: 'erg', ftpFraction: +ftpF.toFixed(3) });
+    } else {
+      const rounded = Math.round(levelPct * 2) / 2;
+      if (Math.abs(rounded - lastAppliedLevel) >= 0.5 || lastAppliedLevel < 0) {
+        lastAppliedLevel = rounded;
+        ctx.resistance.set({ id: 'spinfu', mode: 'resistance', levelPct: rounded });
+      }
+    }
+  }
+
+  function seedConveyorLine(): void {
+    // Pre-populate the left conveyor belt so logs/stacks/cheese are immediately visible!
+    const def = currentPairing.enemy;
+    const spacing = 2.75;
+    conveyorSpawnCount = 0;
+    for (let i = 0; i < 4; i++) {
+      conveyorSpawnCount++;
+      const isGolden = i === 3;
+      enemies.push({
+        id: nextEntityId++,
+        kind: def.id,
+        variant: Math.floor(ctx.rng() * Math.max(1, def.variants)),
+        x: -2.0 - i * spacing,
+        z: CONVEYOR_Z,
+        y: 0.52,
+        r: def.radius,
+        hp: def.hp,
+        maxHp: def.hp,
+        facing: 0,
+        wobble: ctx.rng() * TWO_PI,
+        state: 'approach',
+        deathMode: def.deathMode,
+        moveStyle: 'march',
+        isGolden,
+        orbitAngle: 0,
+        orbitLife: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinV: 0,
+        rotY: Math.PI / 2,
+        rotX: 0,
+        scale: isGolden ? 1.12 : 0.94 + ctx.rng() * 0.14,
+        squash: 1,
+        blush: 0,
+        hitFlash: 0,
+        hitCooldown: 0,
+        armorStage: 1,
+        scrubbed: false,
+        knockLife: 0,
+        clingAngle: 0,
+        isBoss: false,
+        clusterId: 0,
+      });
+    }
+  }
+
+  function seedChompLine(): void {
+    const def = currentPairing.enemy;
+    conveyorSpawnCount = 0;
+    for (let i = 0; i < 4; i++) {
+      conveyorSpawnCount++;
+      const isGolden = i === 3;
+      enemies.push({
+        id: nextEntityId++,
+        kind: 'piranhas',
+        variant: i % Math.max(1, def.variants),
+        x: -3.2 - i * 2.9,
+        z: CONVEYOR_Z,
+        y: 0.55,
+        r: def.radius,
+        hp: 1,
+        maxHp: 1,
+        facing: 0,
+        wobble: ctx.rng() * TWO_PI,
+        state: 'approach',
+        deathMode: 'pop',
+        moveStyle: 'hop',
+        isGolden,
+        orbitAngle: 0,
+        orbitLife: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinV: 0,
+        rotY: Math.PI / 2,
+        rotX: 0,
+        scale: isGolden ? 1.18 : 0.95 + ctx.rng() * 0.16,
+        squash: 1,
+        blush: 0,
+        hitFlash: 0,
+        hitCooldown: 0,
+        armorStage: 1,
+        scrubbed: false,
+        knockLife: 0,
+        clingAngle: 0,
+        isBoss: false,
+        clusterId: 0,
+      });
+    }
+  }
+
+  function spawnWinchCatch(isGolden = false): void {
+    const variant = winchCatchIdx % WINCH_CATCHES.length;
+    const isSecretUfo = variant === 4;
+    const gold = isGolden || isSecretUfo;
+    winchProgress = 0.14;
+    enemies.push({
+      id: nextEntityId++,
+      kind: 'sea_catch',
+      variant,
+      x: -8.2,
+      z: CONVEYOR_Z,
+      y: 0.35,
+      r: 1.15,
+      hp: 1,
+      maxHp: 1,
+      facing: 0,
+      wobble: ctx.rng() * TWO_PI,
+      state: 'approach',
+      deathMode: 'launch',
+      moveStyle: 'march',
+      isGolden: gold,
+      orbitAngle: 0,
+      orbitLife: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spinV: 0,
+      rotY: Math.PI * 0.34,
+      rotX: 0,
+      scale: isSecretUfo ? 1.24 : gold ? 1.2 : 1.05,
+      squash: 1,
+      blush: 0,
+      hitFlash: 0,
+      hitCooldown: 0,
+      armorStage: 1,
+      scrubbed: false,
+      knockLife: 0,
+      clingAngle: 0,
+      isBoss: false,
+      clusterId: 0,
+    });
+  }
+
+  function checkLinearRecordMilestone(x: number, y: number, z: number): void {
+    const prevBest = pairingBests[currentPairing.id] ?? 0;
+    if (!beatRecordThisWave && prevBest > 0 && conveyorCuts > prevBest) {
+      beatRecordThisWave = true;
+      triggerImpactFrame(0.055, '#ffd836');
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
+      spawnImpact(x, y + 0.6, z, 'sparkle', '#38f2ff', {
+        word: 'NEW RECORD!!',
+        accent: '#fff566',
+        ringRadius: 2.6,
+        size: 1.28,
+      });
+      spawnDebrisBurst(x, y + 0.4, z, 12, 'star', ['#38f2ff', '#ffd836', '#ffffff'], 6.8, 1.2);
+      pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
+      pushCue('announce', { text: 'NEW RECORD!', intensity: 0.95 });
+      pushCrowd('cheer', 1.0);
+    }
+  }
+
+  function startNewWave(isFirst: boolean): void {
+    const pick = pickNextWave(director, ctx.rng, tun.durationScale(), forcedFirstPairing);
+    forcedFirstPairing = undefined;
+    currentPairing = pick.pairing;
+    waveNumber++;
+    episodeNumber = pick.episodeNumber;
+    waveDuration = pick.durationS;
+    waveKos = 0;
+    waveBonks = 0;
+    conveyorCuts = 0;
+    conveyorCutProgress = 0;
+    conveyorJamPct = 0;
+    jawOpen = 0.25;
+    jawSnapTimer = 0;
+    jawChatter = false;
+    winchProgress = 0.14;
+    winchTension = 0;
+    winchCatchIdx = 0;
+    beltSpeed = 0;
+    beatRecordThisWave = false;
+    lastSpurtAnnounced = false;
+    midRushTriggered = false;
+    midRushRemainingS = 0;
+    midRushLabel = '';
+    subPhase = 'main';
+    telegraphRemainingS = 0;
+    countInBeat = 0;
+    megaTargetSpawned = false;
+    goldenSpawnTimer = 7.5 + ctx.rng() * 3.0;
+    bossSpawned = false;
+    bossDefeatedThisWave = false;
+    spawnTimer = 0.25;
+    congaAngle = ctx.rng() * TWO_PI;
+    enemies = [];
+    mess = [];
+    clusters.clear();
+    lastRankStamp = undefined;
+    weaponDropY = 0;
+    weaponVisible = false;
+    riderDropY = 14;
+    riderLanded = false;
+    landSquash = 1;
+    landSquashVel = 0;
+    faceSplatterS = 0;
+    faceSplatterKind = 'none';
+    paperShedAccum = 0;
+    facePeltAccum = 0;
+    dustTrailAccum = 0;
+
+    if (currentPairing.mode === 'conveyor') {
+      seedConveyorLine();
+    } else if (currentPairing.mode === 'chomp') {
+      seedChompLine();
+    } else if (currentPairing.mode === 'winch') {
+      spawnWinchCatch(false);
+    }
+
+    targetLevelPct = computeWaveTargetLevel(currentPairing);
+    if (isFirst) {
+      currentLevelPct = targetLevelPct;
+      phase = 'intro';
+      phaseT = 0;
+      phaseDuration = INTRO_DUR_S;
+      curtainClose = 1;
+      propPop = 0.25;
+      applyTrainerCommand(currentLevelPct, currentPairing);
+      pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
+      pushCue('crowd', { crowd: currentPairing.crowdIntro });
+    } else {
+      phase = 'transition';
+      phaseT = 0;
+      phaseDuration = TRANSITION_DUR_S;
+      turntableStart = turntableAngle;
+      turntableTarget = turntableAngle + Math.PI;
+      pushCue('curtain');
+    }
+
+    ctx.emit({
+      type: 'wave-start',
+      data: {
+        wave: waveNumber,
+        pairing: currentPairing.id,
+        mode: currentPairing.mode,
+        weightClass: currentPairing.weightClass,
+        durationS: waveDuration,
+      },
+    });
+  }
+
+  function persistSave(): void {
+    const next: SpinFuSave = {
+      v: 1,
+      bestScore: Math.max(saved.bestScore ?? 0, Math.round(score)),
+      bestWaves: Math.max(saved.bestWaves ?? 0, wavesCleared),
+      bestCombo: Math.max(saved.bestCombo ?? 0, bestCombo),
+      totalKos: (saved.totalKos ?? 0) + totalKos,
+      bossesDefeated: (saved.bossesDefeated ?? 0) + bossesDefeated,
+      calK: +calK.toFixed(5),
+      pairingBests: { ...pairingBests },
+      discoveredSecrets: [...discoveredSecrets],
+      pairingsCleared: [...pairingsCleared],
+    };
+    ctx.save(next);
+  }
+
+  function spawnEnemyAt(
+    angle: number,
+    radiusOffset = 0,
+    isBossMinion = false,
+    clusterId = 0,
+    isGolden = false,
+  ): void {
+    if (enemies.length >= MAX_ENEMIES) return;
+    const def = currentPairing.enemy;
+    const isBoss = Boolean(def.isBoss) && !isBossMinion && !isGolden;
+    const w = currentPairing.weapon;
+    const rSpawn = isGolden ? w.orbitRadius + Math.max(0.28, w.centrifugalReach * 0.92) : ARENA_SPAWN_R + radiusOffset;
+    const variant = Math.floor(ctx.rng() * Math.max(1, def.variants));
+    const hp = isBoss
+      ? Math.round(def.hp * (1 + Math.min(0.4, (episodeNumber - 1) * 0.1)))
+      : isBossMinion || isGolden
+        ? 1
+        : def.hp;
+    const kind = isBossMinion
+      ? (currentPairing.enemy.id === 'duckzilla' ? 'ducks' : 'clocks')
+      : def.id;
+
+    if (clusterId > 0) {
+      const c = clusters.get(clusterId);
+      if (c) {
+        c.total++;
+        c.alive++;
+      } else {
+        clusters.set(clusterId, { total: 1, alive: 1, passes: 0, lastPassTick: -999 });
+      }
+    }
+
+    enemies.push({
+      id: nextEntityId++,
+      kind,
+      variant,
+      x: Math.cos(angle) * rSpawn,
+      z: Math.sin(angle) * rSpawn,
+      y: kind === 'airplanes' ? 1.05 + ctx.rng() * 0.45 : isGolden ? 0.45 : 0,
+      r: isBoss ? def.radius : isBossMinion ? 0.56 : isGolden ? def.radius * 1.18 : def.radius,
+      hp,
+      maxHp: hp,
+      facing: angle + Math.PI,
+      wobble: ctx.rng() * TWO_PI,
+      state: 'approach',
+      deathMode: isBossMinion ? 'launch' : def.deathMode,
+      moveStyle: def.moveStyle ?? moveStyleFor(kind, isBoss),
+      isGolden,
+      orbitAngle: angle,
+      orbitLife: isGolden ? 7.0 : 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spinV: 0,
+      rotY: Math.atan2(-Math.cos(angle), -Math.sin(angle)),
+      rotX: 0,
+      scale: isBoss ? 1.0 : isGolden ? 1.18 : 0.92 + ctx.rng() * 0.18,
+      squash: 1,
+      blush: 0,
+      hitFlash: 0,
+      hitCooldown: 0,
+      armorStage: isBoss ? 3 : hp > 1 ? 2 : 1,
+      scrubbed: false,
+      knockLife: 0,
+      clingAngle: angle,
+      isBoss,
+      clusterId,
+    });
+  }
+
+  function updateSpawning(dt: Seconds): void {
+    const def = currentPairing.enemy;
+    const density = tun.spawnRate() * (1 + Math.min(0.35, (episodeNumber - 1) * 0.06));
+    const lastSpurtBoost = waveDuration - phaseT <= 8 ? 1.35 : 1.0;
+    const rushBoost = midRushRemainingS > 0 ? 1.32 : 1.0;
+
+    // Periodic Golden Surge Target orbiting just outside casual cadence reach!
+    if (!def.isBoss) {
+      goldenSpawnTimer -= dt * (midRushRemainingS > 0 ? 2.2 : 1);
+      if (goldenSpawnTimer <= 0) {
+        goldenSpawnTimer = midRushRemainingS > 0 ? 4.2 : 9.5 + ctx.rng() * 3.5;
+        const alreadyGold = enemies.some((e) => e.isGolden && e.state === 'approach');
+        if (!alreadyGold) {
+          spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.85), 0, false, 0, true);
+        }
+      }
+    }
+
+    if (def.isBoss) {
+      if (!bossSpawned) {
+        bossSpawned = true;
+        spawnEnemyAt(ctx.rng() * TWO_PI, -0.5, false);
+      }
+      spawnTimer -= dt * density;
+      if (spawnTimer <= 0 && !bossDefeatedThisWave) {
+        spawnTimer = 2.1;
+        const base = ctx.rng() * TWO_PI;
+        spawnEnemyAt(base, 0, true);
+        spawnEnemyAt(base + Math.PI, 0.6, true);
+      }
+      return;
+    }
+
+    spawnTimer -= dt * density * lastSpurtBoost * rushBoost;
+    if (spawnTimer > 0) return;
+
+    switch (def.formation) {
+      case 'drift': {
+        spawnTimer = 1.15;
+        const a = ctx.rng() * TWO_PI;
+        spawnEnemyAt(a, 0);
+        if (ctx.rng() < 0.45) spawnEnemyAt(a + 0.42, 1.1);
+        break;
+      }
+      case 'swarm_ring': {
+        spawnTimer = 0.78;
+        const base = ctx.rng() * TWO_PI;
+        const count = 3 + (ctx.rng() < 0.4 ? 1 : 0);
+        for (let i = 0; i < count; i++) {
+          spawnEnemyAt(base + (i * TWO_PI) / count + (ctx.rng() - 0.5) * 0.25, ctx.rng() * 1.4);
+        }
+        break;
+      }
+      case 'conga': {
+        spawnTimer = 0.95;
+        congaAngle = wrapAngle(congaAngle + 0.55);
+        spawnEnemyAt(congaAngle, 0);
+        spawnEnemyAt(congaAngle + 0.14, 1.25);
+        break;
+      }
+      case 'march': {
+        spawnTimer = 1.05;
+        const base = ctx.rng() * TWO_PI;
+        spawnEnemyAt(base - 0.18, 0);
+        spawnEnemyAt(base + 0.18, 0.5);
+        break;
+      }
+      case 'phalanx': {
+        spawnTimer = 2.4;
+        const base = ctx.rng() * TWO_PI;
+        const cid = nextClusterId++;
+        spawnEnemyAt(base, 0, false, cid);
+        spawnEnemyAt(base - 0.1, 0.95, false, cid);
+        spawnEnemyAt(base + 0.1, 0.95, false, cid);
+        spawnEnemyAt(base - 0.19, 1.9, false, cid);
+        spawnEnemyAt(base, 1.9, false, cid);
+        spawnEnemyAt(base + 0.19, 1.9, false, cid);
+        break;
+      }
+      case 'wedge': {
+        spawnTimer = 1.75;
+        const base = ctx.rng() * TWO_PI;
+        spawnEnemyAt(base, 0);
+        spawnEnemyAt(base + 0.24, 1.3);
+        if (ctx.rng() < 0.5) spawnEnemyAt(base - 0.24, 1.3);
+        break;
+      }
+      default:
+        spawnTimer = 1.1;
+        spawnEnemyAt(ctx.rng() * TWO_PI, 0);
+        break;
+    }
+  }
+
+  /** Continuous Front-Wheel Bike Conveyor Sprint physics (Sawmill Logs, Office Paperwork, Swiss Cheese)! */
+  function updateConveyorSprint(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const def = currentPairing.enemy;
+    const w = currentPairing.weapon;
+    const turboBoost = midRushRemainingS > 0 ? 1.34 : 1.0;
+
+    // Belt always rolls steadily toward your front-wheel bike — pedal harder to accelerate feed & shred faster!
+    const targetBelt = (1.65 + (cadence / 44) + ftpFraction * 2.15) * turboBoost;
+    beltSpeed += (targetBelt - beltSpeed) * Math.min(1, dt * 6);
+    beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
+
+    // Keep conveyor fed on the left!
+    const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => b.x - a.x);
+    const tailX = approaching.length > 0 ? approaching[approaching.length - 1]!.x : -12;
+    if (approaching.length < 6 && tailX > -9.2) {
+      conveyorSpawnCount++;
+      const isGolden = midRushRemainingS > 0 ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
+      enemies.push({
+        id: nextEntityId++,
+        kind: def.id,
+        variant: Math.floor(ctx.rng() * Math.max(1, def.variants)),
+        x: Math.min(-10.8, tailX - 2.65),
+        z: CONVEYOR_Z,
+        y: 0.52,
+        r: def.radius,
+        hp: def.hp,
+        maxHp: def.hp,
+        facing: 0,
+        wobble: ctx.rng() * TWO_PI,
+        state: 'approach',
+        deathMode: def.deathMode,
+        moveStyle: 'march',
+        isGolden,
+        orbitAngle: 0,
+        orbitLife: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinV: 0,
+        rotY: Math.PI / 2,
+        rotX: 0,
+        scale: isGolden ? 1.14 : 0.94 + ctx.rng() * 0.14,
+        squash: 1,
+        blush: 0,
+        hitFlash: 0,
+        hitCooldown: 0,
+        armorStage: 1,
+        scrubbed: false,
+        knockLife: 0,
+        clingAngle: 0,
+        isBoss: false,
+        clusterId: 0,
+      });
+    }
+
+    // Paper stacks riding the Office Shredder belt periodically shed loose fluttering sheets off the belt!
+    if (def.id === 'paperwork' && approaching.length > 0) {
+      paperShedAccum += dt * (2.6 + beltSpeed * 0.45);
+      while (paperShedAccum >= 1) {
+        paperShedAccum -= 1;
+        const src = approaching[Math.floor(ctx.rng() * approaching.length)]!;
+        const side = ctx.rng() < 0.5 ? -1 : 1;
+        spawnDebrisBurst(
+          src.x + (ctx.rng() - 0.5) * 0.45,
+          1.32 + ctx.rng() * 0.28,
+          CONVEYOR_Z + (ctx.rng() - 0.5) * 0.45,
+          1,
+          'paper_sheet',
+          ['#ffffff', '#fffbe6', '#ffe8ec'],
+          2.4,
+          1.15,
+          { vx: 0.45 + ctx.rng() * 1.1, vz: side * (1.85 + ctx.rng() * 1.6) },
+        );
+        if (ctx.rng() < 0.55) {
+          spawnFloorMess(
+            src.x + (ctx.rng() - 0.5) * 1.4,
+            CONVEYOR_Z + side * (1.25 + ctx.rng() * 1.5),
+            '#ffffff',
+            0.84,
+          );
+        }
+      }
+    }
+
+    // Rider sits directly on the conveyor path at x = +2.65; giant front-wheel tool sits at x = +0.55!
+    const bladeX = -0.35;
+    let activeCutProgress = 0;
+    let itemPressing = false;
+
+    for (let i = 0; i < approaching.length; i++) {
+      const e = approaching[i]!;
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 6);
+      const ahead = i > 0 ? approaching[i - 1]! : null;
+      const stopX = ahead ? Math.min(bladeX, ahead.x - 2.4) : bladeX;
+
+      if (e.x < stopX) {
+        e.x = Math.min(stopX, e.x + beltSpeed * dt);
+      }
+
+      // Lead item is pressed right into your bike's spinning front-wheel saw / shredder / grater!
+      if (i === 0 && e.x >= bladeX - 0.14) {
+        itemPressing = true;
+        e.wobble += dt * (24 + cadence * 0.35);
+
+        // Stage-tuned output check: require real cadence or wattage for this conveyor stage!
+        const band = activeCadenceBand();
+        const paceRatio = Math.max(
+          cadence / Math.max(1, band.rpmMin),
+          ftpFraction / Math.max(0.2, currentPairing.targetFtp * 0.85),
+        );
+        const enoughOutput = paceRatio >= 0.90;
+        const splatterKind: FaceSplatterKind =
+          e.kind === 'paperwork' ? 'paper' : e.kind === 'cheese' ? 'cheese' : 'sawdust';
+
+        if (!enoughOutput) {
+          conveyorJamPct = Math.min(1, conveyorJamPct + dt * 0.52);
+
+          // Periodically scatter loose paperwork / bark chips / cheddar blobs straight onto the rider's face!
+          facePeltAccum += dt * (1.15 + (1 - Math.min(0.9, paceRatio)) * 0.85);
+          if (facePeltAccum >= 1) {
+            facePeltAccum -= 1;
+            faceSplatterKind = splatterKind;
+            faceSplatterS = Math.max(faceSplatterS, 2.2);
+            bonkedS = Math.max(bonkedS, 0.45);
+            landSquash = Math.min(landSquash, 0.76);
+            landSquashVel = -2.0;
+            cameraShake = Math.max(cameraShake, 0.18);
+            if (e.kind === 'paperwork') {
+              spawnDebrisBurst(0.45, 1.38, CONVEYOR_Z, 4, 'paper_sheet', ['#ffffff', '#fffbe6', '#ffe0e8'], 2.4, 1.25, { vx: 5.5, vz: 0 });
+              spawnDebrisBurst(0.45, 1.3, CONVEYOR_Z, 4, 'paper_strip', ['#ffffff', '#ff3b5c', '#ffe066'], 2.8, 1.1, { vx: 5.0, vz: 0 });
+              pushCue('hit', { hitStyle: 'slap', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            } else if (e.kind === 'logs') {
+              spawnDebrisBurst(0.45, 1.35, CONVEYOR_Z, 4, 'bark_chip', ['#7a451c', '#a86a34', '#d9a04e'], 2.6, 1.2, { vx: 5.4, vz: 0 });
+              spawnDebrisBurst(0.45, 1.3, CONVEYOR_Z, 5, 'sawdust', ['#f5cc7a', '#fff0c2'], 2.8, 1.0, { vx: 5.1, vz: 0 });
+              pushCue('hit', { hitStyle: 'saw', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            } else {
+              spawnDebrisBurst(0.45, 1.35, CONVEYOR_Z, 6, 'cheese_shred', ['#ffe033', '#ffb700', '#fff599'], 2.6, 1.2, { vx: 5.3, vz: 0 });
+              pushCue('hit', { hitStyle: 'grate', combo: 0, rpm: Math.round(spinSpeedRpm) });
+            }
+          }
+
+          if (conveyorJamPct >= 1) {
+            conveyorJamPct = 0;
+            waveBonks++;
+            totalBonks++;
+            combo = 0;
+            bonkedS = 1.35;
+            landSquash = 0.64;
+            landSquashVel = -2.4;
+            faceSplatterKind = splatterKind;
+            faceSplatterS = Math.max(faceSplatterS, 2.8);
+            hype = Math.max(10, hype - 10);
+            ratingsPct = Math.max(52, ratingsPct - 3);
+            cameraShake = Math.max(cameraShake, 0.42);
+
+            // Stack explodes straight into the cyclist's face with scattering debris!
+            e.state = 'knocked';
+            e.knockLife = 0;
+            e.vx = 6.5;
+            e.vy = 4.6;
+            e.vz = (ctx.rng() - 0.5) * 4.5;
+            e.spinV = 16;
+
+            if (e.kind === 'paperwork') {
+              spawnDebrisBurst(1.9, 1.9, CONVEYOR_Z, 12, 'paper_sheet', ['#ffffff', '#fffbe6', '#ffe0e8'], 4.2, 1.3, { vx: 3.4, vz: 0 });
+              spawnDebrisBurst(2.2, 1.95, CONVEYOR_Z, 16, 'paper_strip', ['#ffffff', '#ff3b5c', '#fff2a6'], 6.2, 1.35, { vx: 3.1, vz: 0 });
+            } else if (e.kind === 'cheese') {
+              spawnDebrisBurst(2.25, 1.95, CONVEYOR_Z, 24, 'cheese_shred', ['#ffe033', '#ffc800', '#fff599'], 6.6, 1.4, { vx: 3.1, vz: 0 });
+            } else {
+              spawnDebrisBurst(2.1, 1.95, CONVEYOR_Z, 10, 'bark_chip', ['#7a451c', '#a86a34', '#d9a04e'], 5.8, 1.3, { vx: 3.2, vz: 0 });
+              spawnDebrisBurst(2.25, 1.95, CONVEYOR_Z, 16, 'sawdust', ['#d9a04e', '#f5cc7a', '#fff0c2'], 6.6, 1.35, { vx: 3.1, vz: 0 });
+            }
+            spawnImpact(2.65, 2.75, CONVEYOR_Z, 'crash', '#ff3b5c', {
+              word: e.kind === 'paperwork' ? 'PAPER JAM!' : e.kind === 'cheese' ? 'CHEESE JAM!' : 'SAW JAM!',
+              ringRadius: 1.9,
+              size: 0.98,
+            });
+            pushCue('bonk');
+            pushCrowd('oof', 2.2);
+            continue;
+          }
+        } else {
+          conveyorJamPct = Math.max(0, conveyorJamPct - dt * 2.2);
+          facePeltAccum = Math.max(0, facePeltAccum - dt * 1.4);
+        }
+
+        const cutPower = (dRevs * 2.4 + dt * (cadence / 90) * 0.45) * (0.55 + ftpFraction * 0.95) * turboBoost;
+        if (cutPower > 0.001) {
+          e.hp -= cutPower;
+          e.hitFlash = 0.7;
+          activeCutProgress = Math.max(0, Math.min(1, 1 - e.hp / Math.max(0.1, e.maxHp)));
+
+          sawdustEmitAccum += dt * (8 + cadence * 0.16);
+          if (sawdustEmitAccum >= 1) {
+            sawdustEmitAccum -= 1;
+            if (e.kind === 'logs') {
+              spawnDebrisBurst(0.45, 1.1, CONVEYOR_Z, 2, 'sawdust', e.isGolden ? ['#ffe033', '#fff6a6'] : ['#f5cc7a', '#d9a04e', '#fff0c2'], 4.2, 0.9, { vx: 2.8, vz: 0 });
+            } else if (e.kind === 'paperwork') {
+              spawnDebrisBurst(0.45, 1.1, CONVEYOR_Z, 3, 'paper_strip', e.isGolden ? ['#ffe033', '#ffffff'] : ['#ffffff', '#ff4d6d', '#ffe066'], 4.8, 0.95, { vx: 3.2, vz: 0 });
+            } else {
+              spawnDebrisBurst(0.45, 1.1, CONVEYOR_Z, 3, 'cheese_shred', ['#ffe033', '#ffc800', '#fff599'], 4.5, 0.9, { vx: 3.0, vz: 0 });
+            }
+          }
+
+          if (e.hp <= 0) {
+            const isMega = e.scale >= 1.35;
+            conveyorJamPct = 0;
+            conveyorCuts += isMega ? 3 : e.isGolden ? 2 : 1;
+            checkLinearRecordMilestone(0.5, 1.65, CONVEYOR_Z);
+            waveKos++;
+            totalKos++;
+            combo++;
+            if (combo > bestCombo) bestCombo = combo;
+            const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
+            score += Math.round((isMega ? 360 : e.isGolden ? 180 : 60) * mult);
+            hype = Math.min(100, hype + (isMega ? 16 : e.isGolden ? 9 : 4.5));
+            ratingsPct = Math.min(100, ratingsPct + (isMega ? 2.5 : 0.8));
+            happyS = Math.max(happyS, isMega ? 0.95 : e.isGolden ? 0.75 : 0.4);
+            cameraShake = Math.max(cameraShake, isMega ? 0.44 : e.isGolden ? 0.28 : 0.16);
+            if (isMega) {
+              cameraZoomPunch = Math.max(cameraZoomPunch, 0.8);
+              hitstopS = Math.max(hitstopS, 0.045);
+              triggerImpactFrame(0.065, '#ffd836');
+              landSquashVel = 3.2;
+            } else if (e.isGolden) {
+              cameraZoomPunch = Math.max(cameraZoomPunch, 0.55);
+            }
+
+            e.state = 'knocked';
+            e.knockLife = 0;
+            e.vx = 8.5 + ctx.rng() * 3.5;
+            e.vy = 5.8 + ctx.rng() * 2.5;
+            e.vz = -(2.4 + ctx.rng() * 3.2);
+            e.spinV = (ctx.rng() < 0.5 ? -1 : 1) * 14;
+
+            if (e.kind === 'logs') {
+              spawnDebrisBurst(0.55, 1.1, CONVEYOR_Z, 2, 'log_half', e.isGolden ? ['#ffd836', '#fff299'] : ['#a86a34', '#f2cf8d'], 5.2, 0.36, { vx: 4.5, vz: -2.4 });
+              spawnDebrisBurst(0.45, 1.15, CONVEYOR_Z, 8, 'sawdust', ['#f5cc7a', '#fff0c2', '#d9a04e'], 6.2, 0.28, { vx: 3.2, vz: 0 });
+              spawnFloorMess(2.8 + ctx.rng() * 4.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3.8, '#e6b86a', 1.15);
+            } else if (e.kind === 'paperwork') {
+              spawnDebrisBurst(0.5, 1.15, CONVEYOR_Z, isMega ? 20 : 12, 'paper_strip', ['#ffffff', '#ff3b5c', '#4bc6ff', '#ffe033'], 6.8, 1.15, { vx: 3.8, vz: 0 });
+              spawnFloorMess(2.6 + ctx.rng() * 4.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3.8, '#ffffff', 1.0);
+            } else {
+              spawnDebrisBurst(0.5, 1.05, CONVEYOR_Z, 12, 'cheese_shred', ['#ffe033', '#ffb700', '#fff699'], 6.4, 1.2, { vx: 3.6, vz: 0 });
+              spawnFloorMess(2.6 + ctx.rng() * 4.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3.8, '#ffd836', 1.1);
+            }
+
+            if (e.isGolden) {
+              spawnDebrisBurst(0.5, 1.4, CONVEYOR_Z, isMega ? 16 : 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.2);
+              spawnImpact(0.5, 1.6, CONVEYOR_Z, 'sparkle', '#ffd836', {
+                word: isMega ? 'AUDITED!!' : 'GOLD!!',
+                accent: '#ffffff',
+                ringRadius: isMega ? 2.8 : 2.3,
+                size: isMega ? 1.35 : 1.2,
+              });
+              pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
+              pushCrowd('cheer', 2.0);
+            } else {
+              spawnImpact(0.5, 1.4, CONVEYOR_Z, w.impactStyle, w.accent, {
+                accent: '#ffffff',
+                ringRadius: 1.7,
+                size: 1.05,
+              });
+              pushCue('ko', { hitStyle: w.hitStyle, combo, rpm: Math.round(spinSpeedRpm) });
+            }
+            if (conveyorCuts % 10 === 0) {
+              pushCrowd('cheer', 2.5);
+            }
+          }
+        }
+      }
+    }
+
+    if (!itemPressing) {
+      conveyorJamPct = Math.max(0, conveyorJamPct - dt * 1.8);
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.0);
+    }
+    conveyorCutProgress = activeCutProgress;
+  }
+
+  /**
+   * Rhythm-Heaven 2-Act Animatronic Alligator Bike vs. Leaping Piranhas!
+   * - Act 1 (80–98 RPM): every bite requires a real 1:1 jaw snap! Inside the band, approaching fish subtly
+   *   phase-assist onto your downstroke snap; too slow (< 80 RPM) lets fish slip past the open jaws;
+   *   too fast (> 98 RPM) chatters the jaws shut early so fish BONK off the closed snout ("TOO FAST!").
+   * - 2s Telegraph Breath Gap: stops spawning so Act 1 clears cleanly, lifts upper RPM cap IMMEDIATELY,
+   *   and counts in 1-2-3-4 to the uncapped Act 2 FEEDING FRENZY!! (102+ RPM).
+   */
+  function updateChompSprint(
+    dt: Seconds,
+    prevAngle: number,
+    dAngle: number,
+    cadence: number,
+    _ftpFraction: number,
+  ): void {
+    const def = currentPairing.enemy;
+    const band = activeCadenceBand();
+    const inFrenzy = subPhase === 'frenzy';
+    const inTelegraph = subPhase === 'telegraph';
+
+    // Fixed steady river speed per act so rhythm stays crisp & readable (never rubber-bands with bad cadence!)
+    const targetRiver = inFrenzy ? 6.15 : inTelegraph ? 5.25 : 4.55;
+    beltSpeed += (targetRiver - beltSpeed) * Math.min(1, dt * 6);
+    beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
+
+    // Cadence-band evaluation: Act 1 enforces [rpmMin, rpmMax]; telegraph & Act 2 lift the upper cap completely!
+    const tooFast = subPhase === 'main' && band.rpmMax !== undefined && cadence > band.rpmMax + 2;
+    const inBand = cadence >= band.rpmMin - 2 && !tooFast;
+    jawChatter = tooFast;
+
+    // 1:1 Mechanical crank-to-jaw coupling (when over-spinning in Act 1, jaws chatter tight & refuse to open wide!)
+    jawSnapTimer = Math.max(0, jawSnapTimer - dt);
+    const snapAngle = Math.PI * 1.5;
+    if (tooFast) {
+      jawOpen = 0.06 + Math.abs(Math.sin(t * 46)) * 0.14;
+      jawSnapTimer = 0;
+    } else {
+      jawOpen = Math.pow(Math.max(0, 0.5 + 0.5 * Math.sin(weaponAngle)), 1.15);
+      // Detect crossing the bite-close angle (3*PI/2 = bottom of sine -> real SNAP!)
+      if (dAngle > 0.005 && inSweptArc(prevAngle, dAngle, snapAngle, 0.24)) {
+        jawSnapTimer = 0.24;
+        if (cadence >= 35) {
+          pushCue('hit', { hitStyle: 'chomp', combo, rpm: Math.round(spinSpeedRpm) });
+        }
+      }
+    }
+
+    // Periodic river spray into the visor if rider lets cadence sag below the floor (skip during telegraph grace)!
+    if (!inTelegraph && cadence < band.rpmMin * 0.88) {
+      facePeltAccum += dt * 0.85;
+      if (facePeltAccum >= 1) {
+        facePeltAccum -= 1;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 1.9);
+        spawnDebrisBurst(0.25, 1.25, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 2.8, 1.15, { vx: 5.2, vz: 0 });
+      }
+    } else {
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.2);
+    }
+
+    // Keep river rapids fed with rhythmic leaping piranhas — PAUSE spawning during the 2s telegraph breath gap!
+    const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => b.x - a.x);
+    const tailX = approaching.length > 0 ? approaching[approaching.length - 1]!.x : -12;
+    const desiredSpacing = inFrenzy ? 2.15 : 3.05;
+    if (!inTelegraph && approaching.length < 6 && tailX > -9.2) {
+      conveyorSpawnCount++;
+      const isGolden = inFrenzy ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
+      enemies.push({
+        id: nextEntityId++,
+        kind: 'piranhas',
+        variant: conveyorSpawnCount % Math.max(1, def.variants),
+        x: Math.min(-10.8, tailX - desiredSpacing),
+        z: CONVEYOR_Z,
+        y: 0.55,
+        r: def.radius,
+        hp: 1,
+        maxHp: 1,
+        facing: 0,
+        wobble: ctx.rng() * TWO_PI,
+        state: 'approach',
+        deathMode: 'pop',
+        moveStyle: 'hop',
+        isGolden,
+        orbitAngle: 0,
+        orbitLife: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinV: 0,
+        rotY: Math.PI / 2,
+        rotX: 0,
+        scale: isGolden ? 1.2 : 0.94 + ctx.rng() * 0.16,
+        squash: 1,
+        blush: 0,
+        hitFlash: 0,
+        hitCooldown: 0,
+        armorStage: 1,
+        scrubbed: false,
+        knockLife: 0,
+        clingAngle: 0,
+        isBoss: false,
+        clusterId: 0,
+      });
+    }
+
+    const angVel = Math.max(1, (cadence / 60) * TWO_PI * tun.spinRatio());
+    const timeToNextSnap = wrapAngle(snapAngle - weaponAngle) / angVel;
+    const revPeriod = TWO_PI / angVel;
+
+    for (const e of approaching) {
+      e.wobble += dt * (inFrenzy ? 18 : 14);
+      let stepX = beltSpeed * dt;
+
+      // Subtle Rhythm-Heaven phase-assist ONLY when rider holds the target cadence band:
+      // smoothly aligns approaching fish to dive dead-center onto your closing jaw stroke (works great on 1–2 Hz BLE trainers!)
+      if (inBand && e.x >= -6.2 && e.x <= -0.95) {
+        const distToMouth = 0.2 - e.x;
+        const arrivalS = distToMouth / Math.max(1, beltSpeed);
+        const k = Math.max(0, Math.round((arrivalS - timeToNextSnap) / revPeriod));
+        const targetS = timeToNextSnap + k * revPeriod;
+        const phaseErr = arrivalS - targetS; // >0 = arriving late -> speed up slightly; <0 = early -> ease slightly
+        const nudge = Math.max(-1.45, Math.min(1.45, phaseErr * 4.5));
+        stepX = Math.max(2.0, beltSpeed + nudge) * dt;
+      }
+      e.x += stepX;
+
+      // Once a piranha crosses x = -4.5, it LEAPS out of the rapids in an arc diving straight into the open gator jaws!
+      if (e.x >= -4.5 && e.x <= 1.25) {
+        const leapU = Math.max(0, Math.min(1, (e.x + 4.5) / 5.75));
+        e.y = 0.58 + Math.sin(leapU * Math.PI) * 1.38;
+        e.rotX = -(0.5 - leapU) * 1.0; // nose pitches up on launch, dives straight between the jaws!
+      } else {
+        e.y = 0.55 + Math.sin(e.wobble) * 0.12;
+        e.rotX = 0;
+      }
+
+      // Over-spinning in Act 1 -> jaws chatter shut early, fish BONKS right off the closed alligator snout!
+      if (tooFast && e.x >= -0.9 && e.x <= 0.45) {
+        e.state = 'knocked';
+        e.knockLife = 0;
+        e.vx = -4.2;
+        e.vy = 7.4;
+        e.vz = (ctx.rng() - 0.5) * 3.5;
+        e.spinV = -16;
+        waveBonks++;
+        totalBonks++;
+        combo = 0;
+        bonkedS = 0.9;
+        landSquash = Math.min(landSquash, 0.78);
+        landSquashVel = -1.8;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 2.0);
+        hype = Math.max(10, hype - 8);
+        cameraShake = Math.max(cameraShake, 0.28);
+        spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff'], 5.2, 1.1);
+        spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 5, 'star', ['#ffd836', '#ffffff'], 4.8, 0.9);
+        spawnImpact(-0.2, 2.25, CONVEYOR_Z, 'crash', '#ff9500', { word: 'TOO FAST!', ringRadius: 1.6, size: 0.95 });
+        pushCue('bonk');
+        pushCrowd('oof', 2.0);
+        continue;
+      }
+
+      // Authentic 1:1 bite ONLY — every single fish must be caught by a real jaw snap (no ghost throat-catch)!
+      const snappedInMouth = jawSnapTimer > 0 && e.x >= -0.85 && e.x <= 1.22;
+      if (snappedInMouth) {
+        conveyorCuts += e.isGolden ? 2 : 1;
+        checkLinearRecordMilestone(0.15, 1.9, CONVEYOR_Z);
+        waveKos++;
+        totalKos++;
+        combo++;
+        if (combo > bestCombo) bestCombo = combo;
+        const mult = (inFrenzy ? 1.5 : 1) * (1 + Math.min(3, Math.floor(combo / 8) * 0.5));
+        score += Math.round((e.isGolden ? 200 : 65) * mult);
+        hype = Math.min(100, hype + (e.isGolden ? 10 : 4.5));
+        ratingsPct = Math.min(100, ratingsPct + 0.8);
+        happyS = Math.max(happyS, e.isGolden ? 0.8 : 0.45);
+        cameraShake = Math.max(cameraShake, e.isGolden ? 0.3 : 0.18);
+        if (e.isGolden) cameraZoomPunch = Math.max(cameraZoomPunch, 0.58);
+        else if (combo % 5 === 0) cameraZoomPunch = Math.max(cameraZoomPunch, 0.24);
+
+        e.state = 'knocked';
+        e.knockLife = 0;
+        e.vx = 2.0;
+        e.vy = 3.0;
+        e.vz = 0;
+
+        spawnDebrisBurst(0.15, 1.45, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 5.8, 1.15);
+        spawnDebrisBurst(0.25, 1.4, CONVEYOR_Z, 3, 'fish_bone', ['#ffffff', '#e8f5ff'], 6.2, 1.25, { vx: 3.2, vz: 0 });
+        if (e.isGolden) {
+          spawnDebrisBurst(0.15, 1.6, CONVEYOR_Z, 12, 'coin', ['#ffd836', '#fff599'], 7.0, 1.2);
+          spawnImpact(0.15, 2.05, CONVEYOR_Z, 'sparkle', '#ffd836', {
+            word: 'GOLD!!',
+            accent: '#ffffff',
+            ringRadius: 2.3,
+            size: 1.25,
+          });
+          pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
+          pushCrowd('cheer', 2.0);
+        } else {
+          spawnImpact(0.15, 1.65, CONVEYOR_Z, 'splash', '#4de6ff', {
+            word: combo % 5 === 0 ? 'CHOMP!!' : undefined,
+            accent: '#7ceeff',
+            ringRadius: 1.8,
+            size: 1.05,
+          });
+          pushCue('ko', { hitStyle: 'chomp', combo, rpm: Math.round(spinSpeedRpm) });
+        }
+        continue;
+      }
+
+      // Missed a leaping piranha (too slow / missed bite!) -> it slips through & splashes the cyclist's visor!
+      if (e.x > 1.48) {
+        e.state = 'knocked';
+        e.knockLife = 0;
+        e.vx = 6.5;
+        e.vy = 6.2;
+        e.vz = (ctx.rng() - 0.5) * 4;
+        e.spinV = 15;
+        waveBonks++;
+        totalBonks++;
+        combo = 0;
+        bonkedS = 1.2;
+        landSquash = Math.min(landSquash, 0.72);
+        landSquashVel = -2.0;
+        faceSplatterKind = 'water';
+        faceSplatterS = Math.max(faceSplatterS, 2.4);
+        hype = Math.max(10, hype - 10);
+        cameraShake = Math.max(cameraShake, 0.35);
+        spawnDebrisBurst(2.4, 1.9, CONVEYOR_Z, 12, 'water_drop', ['#7ceeff', '#ffffff'], 5.5, 1.15);
+        spawnImpact(2.55, 2.55, CONVEYOR_Z, 'crash', '#ff3b5c', { word: 'YOWCH!', ringRadius: 1.6, size: 0.95 });
+        pushCue('bonk');
+        pushCrowd('oof', 2.2);
+      }
+    }
+  }
+
+  /** High-Torque Harbor Winch Tug-of-War (heavy watts haul absurd ocean catches onto the pier!) */
+  function updateWinchTug(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const turboBoost = midRushRemainingS > 0 ? 1.28 : 1.0;
+    beltOffset = (beltOffset + dt * (0.35 + winchTension * 0.45)) % 1.0;
+
+    let catchItem = enemies.find((e) => e.state === 'approach');
+    if (!catchItem) {
+      spawnWinchCatch(midRushRemainingS > 0 || (winchCatchIdx > 0 && winchCatchIdx % 3 === 0));
+      catchItem = enemies.find((e) => e.state === 'approach')!;
+    }
+
+    // Chewy ~4s heavy-torque tug-of-war: catch pulls back toward the deep ocean; power & cranking reel it in!
+    const underPaced = ftpFraction < currentPairing.targetFtp * 0.72 && cadence < currentPairing.rpmMin * 0.85;
+    const catchResistance = 0.088 + (winchCatchIdx % 4) * 0.015;
+    const riderPull = (dRevs * 0.145 + ftpFraction * 0.175 * dt + (cadence / 120) * 0.04 * dt) * turboBoost;
+    const netStep = riderPull - (underPaced ? catchResistance * 1.18 : catchResistance * 0.55) * dt;
+    winchProgress = Math.max(0.08, Math.min(1.02, winchProgress + netStep));
+    winchTension = Math.max(0, Math.min(1, ftpFraction * 0.72 + (cadence / 95) * 0.35));
+
+    // When slipping under load, the heavy catch yanks back and flings wet green kelp & sea spray onto your visor!
+    if (underPaced) {
+      facePeltAccum += dt * 1.05;
+      if (facePeltAccum >= 1) {
+        facePeltAccum -= 1;
+        faceSplatterKind = 'kelp';
+        faceSplatterS = Math.max(faceSplatterS, 2.2);
+        bonkedS = Math.max(bonkedS, 0.45);
+        landSquash = Math.min(landSquash, 0.78);
+        landSquashVel = -1.8;
+        cameraShake = Math.max(cameraShake, 0.18);
+        spawnDebrisBurst(0.25, 1.35, CONVEYOR_Z, 5, 'kelp', ['#2d8a4e', '#46b566', '#1e5c33'], 2.8, 1.25, { vx: 5.2, vz: 0 });
+        spawnDebrisBurst(0.25, 1.3, CONVEYOR_Z, 7, 'water_drop', ['#7ceeff', '#ffffff'], 3.2, 1.1, { vx: 5.0, vz: 0 });
+      }
+    } else {
+      facePeltAccum = Math.max(0, facePeltAccum - dt * 1.4);
+    }
+
+    // Keep dramatic visible stretch of taut 3D braided rope (-7.8 -> -1.45), lifting the catch out of the water!
+    catchItem.x = -7.8 + winchProgress * 6.35;
+    catchItem.y = 0.28 + Math.max(0, winchProgress - 0.5) * 2.2 + Math.sin(t * 7) * 0.12;
+    catchItem.wobble += dt * (8 + winchTension * 14);
+
+    // Rhythmic winch ratchet clicks, golden sparks & sea spray while hauling!
+    sawdustEmitAccum += dt * (2.6 + winchTension * 4.5);
+    if (sawdustEmitAccum >= 1 && cadence >= 28) {
+      sawdustEmitAccum -= 1;
+      spawnDebrisBurst(catchItem.x, 0.6, CONVEYOR_Z, 2, 'water_drop', ['#7ceeff', '#ffffff'], 4.2, 1.0, { vx: -1.6, vz: 0 });
+      if (winchTension > 0.65) {
+        spawnDebrisBurst(0.55, 1.55, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ffffff'], 3.8, 0.7);
+      }
+      pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+    }
+
+    if (winchProgress >= 1.0) {
+      const isSecretUfo = catchItem.variant === 4;
+      conveyorCuts++;
+      checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
+      winchCatchIdx++;
+      waveKos++;
+      totalKos++;
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      score += isSecretUfo ? 800 : catchItem.isGolden ? 520 : 320;
+      hype = Math.min(100, hype + (isSecretUfo ? 24 : 16));
+      ratingsPct = Math.min(100, ratingsPct + (isSecretUfo ? 5.0 : 3.0));
+      happyS = Math.max(happyS, isSecretUfo ? 1.2 : 0.95);
+      cameraShake = Math.max(cameraShake, isSecretUfo ? 0.56 : 0.44);
+      cameraZoomPunch = Math.max(cameraZoomPunch, isSecretUfo ? 0.95 : 0.78);
+      hitstopS = Math.max(hitstopS, isSecretUfo ? 0.06 : 0.05);
+      triggerImpactFrame(isSecretUfo ? 0.075 : 0.065, isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff');
+
+      if (isSecretUfo) {
+        discoveredSecrets.add('harbor_ufo');
+        ctx.emit({ type: 'secret-catch', data: { secret: 'harbor_ufo', wave: waveNumber } });
+        pushCue('announce', { text: 'SECRET UFO!!', intensity: 1 });
+      }
+
+      // Fling the landed catch triumphantly over the dock!
+      catchItem.state = 'knocked';
+      catchItem.knockLife = 0;
+      catchItem.vx = 7.2;
+      catchItem.vy = 9.4;
+      catchItem.vz = -4.2;
+      catchItem.spinV = 11;
+
+      spawnDebrisBurst(-0.6, 1.5, CONVEYOR_Z, 14, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 7.2, 1.25);
+      spawnDebrisBurst(
+        -0.6,
+        1.7,
+        CONVEYOR_Z,
+        isSecretUfo ? 20 : catchItem.isGolden ? 16 : 9,
+        'coin',
+        isSecretUfo ? ['#66ff33', '#ffd836', '#38e8ff'] : ['#ffd836', '#fff599'],
+        7.4,
+        1.25,
+      );
+      spawnImpact(-0.4, 2.05, CONVEYOR_Z, 'crash', isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff', {
+        word: isSecretUfo ? 'SECRET CATCH!!' : catchItem.isGolden ? 'JACKPOT!!' : 'LANDED!!',
+        accent: '#ffffff',
+        ringRadius: isSecretUfo ? 3.2 : 2.6,
+        size: isSecretUfo ? 1.45 : 1.3,
+      });
+      pushCue(catchItem.isGolden || isSecretUfo ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCrowd('cheer', 1.8);
+
+      // Hook the next comical heavy catch!
+      spawnWinchCatch(midRushRemainingS > 0 || winchCatchIdx % 3 === 0);
+    }
+  }
+
+  function defeatEnemy(
+    e: EnemyState,
+    knockDirX: number,
+    knockDirZ: number,
+    hitStyle: HitStyle,
+    knockPower: number,
+  ): void {
+    e.state = 'knocked';
+    e.knockLife = 0;
+    const speed = knockPower * (0.88 + ctx.rng() * 0.35);
+    e.vx = knockDirX * speed;
+    e.vz = knockDirZ * speed;
+    e.spinV = (ctx.rng() < 0.5 ? -1 : 1) * (10 + ctx.rng() * 12);
+
+    if (e.deathMode === 'pop' && !e.isBoss) {
+      e.vx *= 0.25;
+      e.vz *= 0.25;
+      e.vy = 2.0;
+      e.squash = 1.48;
+    } else if (e.deathMode === 'slice') {
+      e.vx *= 0.15;
+      e.vz *= 0.15;
+      e.vy = 1.0;
+    } else if (e.deathMode === 'spank') {
+      e.blush = 1;
+      e.squash = 0.42;
+      e.vy = 10.8;
+      e.spinV = (ctx.rng() < 0.5 ? -1 : 1) * 18;
+    } else if (e.deathMode === 'flatten') {
+      e.squash = 0.15;
+      e.vy = 8.2;
+    } else if (e.deathMode === 'vortex') {
+      e.vy = 7.4;
+      e.spinV = 16;
+    } else if (e.deathMode === 'scrub') {
+      e.scrubbed = true;
+      e.vy = 4.5;
+    } else {
+      e.vy = hitStyle === 'strike' || hitStyle === 'boss_blast' ? 7.8 : hitStyle === 'boing' ? 9.2 : 6.0;
+    }
+
+    waveKos++;
+    totalKos++;
+    combo++;
+    if (combo > bestCombo) bestCombo = combo;
+    const mult = 1 + Math.min(3, Math.floor(combo / 10) * 0.5);
+    score += Math.round((e.isBoss ? 1200 : e.isGolden ? 250 : 25) * mult);
+    hype = Math.min(100, hype + (e.isBoss ? 25 : e.isGolden ? 12 : 2.8));
+    ratingsPct = Math.min(100, ratingsPct + (e.isBoss ? 8 : e.isGolden ? 2.5 : 0.45));
+    happyS = Math.max(happyS, e.isGolden ? 0.9 : 0.5);
+
+    const w = currentPairing.weapon;
+    const impactColor = e.isGolden
+      ? '#ffd836'
+      : hitStyle === 'slap'
+        ? '#ff4da6'
+        : hitStyle === 'pop'
+          ? BALLOON_COLORS[e.variant % BALLOON_COLORS.length]!
+          : hitStyle === 'strike'
+            ? '#38e8ff'
+            : hitStyle === 'fish'
+              ? '#5cd6ff'
+              : hitStyle === 'clang'
+                ? '#ffbf36'
+                : hitStyle === 'smash'
+                  ? '#ff5a2b'
+                  : w.accent;
+
+    let clusterWord: string | undefined;
+    if (e.clusterId > 0) {
+      const cl = clusters.get(e.clusterId);
+      if (cl) {
+        if (simTick - cl.lastPassTick > 10) cl.passes++;
+        cl.lastPassTick = simTick;
+        cl.alive = Math.max(0, cl.alive - 1);
+        if (cl.alive === 0 && cl.total >= 3) {
+          clusters.delete(e.clusterId);
+          if (cl.passes <= 1) {
+            clusterWord = 'STRIKE!!';
+            score += 250;
+            hitstopS = Math.max(hitstopS, 0.05);
+            cameraZoomPunch = Math.max(cameraZoomPunch, 0.8);
+            triggerImpactFrame(0.06, '#38e8ff');
+            pushCue('announce', { text: 'STRIKE!', intensity: 1 });
+            pushCrowd('cheer', 1.8);
+          } else {
+            clusterWord = 'SPARE!';
+            score += 125;
+            cameraZoomPunch = Math.max(cameraZoomPunch, 0.45);
+            pushCue('announce', { text: 'SPARE!', intensity: 0.85 });
+            pushCrowd('applause', 1.8);
+          }
+        }
+      }
+    }
+
+    const calloutWord = e.isBoss ? 'K.O.!!' : e.isGolden ? 'GOLD!!' : clusterWord;
+    if (e.isGolden) {
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.65);
+      spawnDebrisBurst(e.x, 1.1, e.z, 14, 'coin', ['#ffd836', '#fff599'], 7.6, 1.25);
+    }
+
+    spawnImpact(
+      e.x,
+      e.isBoss ? 2.2 : 1.0,
+      e.z,
+      e.isGolden ? 'sparkle' : clusterWord || e.isBoss ? 'crash' : w.impactStyle,
+      impactColor,
+      {
+        word: calloutWord,
+        accent: hitStyle === 'fish' ? '#e8fbff' : hitStyle === 'slap' ? '#fff0f7' : '#fff566',
+        ringRadius: e.isBoss ? 3.8 : e.isGolden ? 2.4 : clusterWord ? 2.7 : currentPairing.weightClass === 'heavy' ? 1.85 : 1.4,
+        size: e.isBoss ? 1.65 : e.isGolden ? 1.3 : clusterWord ? 1.35 : w.impactStyle === 'crash' ? 0.72 : 0.95,
+      },
+    );
+
+    // Rich enemy-specific comedy debris bursts + temporary floor mess!
+    if (e.kind === 'balloon_animals') {
+      const col = BALLOON_COLORS[e.variant % BALLOON_COLORS.length]!;
+      spawnDebrisBurst(e.x, 0.85, e.z, 12, 'rubber', [col, '#ffffff'], 8.2, 1.2);
+      spawnDebrisBurst(e.x, 0.9, e.z, 7, 'confetti', [col, '#ffd836', '#ffffff'], 6.8);
+      spawnFloorMess(e.x, e.z, col, 0.9);
+    } else if (e.kind === 'veggies') {
+      const col = VEGGIE_COLORS[e.variant % VEGGIE_COLORS.length]!;
+      spawnDebrisBurst(e.x, 0.75, e.z, 2, 'slice', [col], 6.4, 1.55);
+      spawnDebrisBurst(e.x, 0.85, e.z, 8, 'sparkle', [col, '#33d957', '#fff275'], 6.2);
+      spawnFloorMess(e.x, e.z, col, 1.15);
+    } else if (e.kind === 'butts') {
+      spawnDebrisBurst(e.x, 0.9, e.z, 7, 'star', ['#ff4da6', '#ffd836', '#ffffff'], 7.2, 1.15);
+      spawnFloorMess(e.x, e.z, '#ff69b4', 0.8);
+    } else if (e.kind === 'piggy_banks') {
+      spawnDebrisBurst(e.x, 0.95, e.z, 12, 'coin', ['#ffd836', '#fff275'], 7.5, 1.2);
+      spawnDebrisBurst(e.x, 0.85, e.z, 6, 'shard', ['#ff82b8', '#c8d4e6'], 6.8, 1.1);
+      spawnFloorMess(e.x, e.z, '#ffd836', 0.95);
+    } else if (e.kind === 'vending') {
+      spawnDebrisBurst(e.x, 1.0, e.z, 10, 'can', ['#ff2e55', '#29b6ff', '#4ce85c', '#ffd836'], 7.6, 1.15);
+      spawnDebrisBurst(e.x, 1.1, e.z, 6, 'star', ['#ffd836', '#ffffff'], 5.5);
+      spawnFloorMess(e.x, e.z, '#29b6ff', 1.1);
+    } else if (e.kind === 'clocks') {
+      spawnDebrisBurst(e.x, 0.95, e.z, 3, 'bell', ['#ffd836'], 6.8, 1.25);
+      spawnDebrisBurst(e.x, 0.9, e.z, 6, 'star', ['#ff9436', '#ffffff'], 5.8);
+    } else if (e.kind === 'boots') {
+      spawnDebrisBurst(e.x, 0.45, e.z, 6, 'mud', ['#4a2d18', '#6e472b'], 5.2);
+      spawnDebrisBurst(e.x, 0.9, e.z, 9, 'bubble', ['#9ef6ff', '#ffffff'], 4.8, 1.25);
+      spawnFloorMess(e.x, e.z, '#5c3a21', 1.0);
+    } else if (e.kind === 'dust_bunnies') {
+      spawnDebrisBurst(e.x, 0.85, e.z, 10, 'dust_puff', ['#b8b0a4', '#948c82', '#d6cfc4', '#e8e2d8'], 4.8, 1.35);
+      spawnDebrisBurst(e.x, 0.9, e.z, 4, 'feather', ['#ff9ae8', '#fff099', '#ffffff'], 5.2, 1.0);
+      spawnFloorMess(e.x, e.z, '#c8c0b4', 0.9);
+    } else if (e.kind === 'airplanes') {
+      spawnDebrisBurst(e.x, 0.9, e.z, 8, 'feather', ['#ffffff', '#ffe57f', '#9ee8ff'], 5.5, 1.1);
+      spawnFloorMess(e.x, e.z, '#fff0c2', 0.8);
+    } else if (e.kind === 'pins') {
+      spawnDebrisBurst(e.x, 0.9, e.z, 5, 'star', ['#ffffff', '#ff2442', '#00f0ff'], 6.8, 1.1);
+      spawnFloorMess(e.x, e.z, '#d9f7ff', 0.85);
+    } else {
+      spawnDebrisBurst(e.x, 0.85, e.z, 7, 'confetti', CONFETTI_COLORS, 6.2);
+      spawnFloorMess(e.x, e.z, CONFETTI_COLORS[e.variant % CONFETTI_COLORS.length]!, 0.9);
+    }
+
+    if (e.isGolden) {
+      pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
+      pushCrowd('cheer', 2.0);
+    } else {
+      pushCue('ko', { hitStyle, combo, rpm: Math.round(spinSpeedRpm) });
+    }
+
+    if (combo === 15 || combo === 30 || combo === 50 || (combo > 50 && combo % 30 === 0)) {
+      pushCrowd('cheer', 3.5);
+    }
+
+    if (e.isBoss) {
+      bossDefeatedThisWave = true;
+      bossesDefeated++;
+      cameraShake = Math.max(cameraShake, 0.95);
+      cameraZoomPunch = Math.max(cameraZoomPunch, 1.0);
+      hitstopS = Math.max(hitstopS, 0.065);
+      triggerImpactFrame(0.085, '#fff566');
+      spawnDebrisBurst(e.x, 1.5, e.z, 26, 'confetti', CONFETTI_COLORS, 10.0, 1.3);
+      spawnDebrisBurst(e.x, 1.8, e.z, 12, 'coin', ['#ffd836'], 8.5, 1.25);
+      pushCue('announce', { text: 'K.O.!!', intensity: 1 });
+      pushCrowd('cheer', 0.5);
+      ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: e.kind } });
+      finishWave();
+    }
+  }
+
+  function finishWave(): void {
+    wavesCleared++;
+    pairingsCleared.add(currentPairing.id);
+    const isLinear = currentPairing.mode !== 'orbit';
+    const waveMetric = isLinear ? conveyorCuts : waveKos;
+    const prevBest = pairingBests[currentPairing.id] ?? 0;
+    const isNewBest = waveMetric > prevBest && waveMetric >= 3;
+    if (waveMetric > prevBest) {
+      pairingBests[currentPairing.id] = waveMetric;
+    }
+
+    const rank: WaveRank =
+      currentPairing.mode === 'winch'
+        ? conveyorCuts >= 5
+          ? 'S'
+          : conveyorCuts >= 3
+            ? 'A'
+            : conveyorCuts >= 2
+              ? 'B'
+              : 'C'
+        : isLinear
+          ? conveyorCuts >= 14
+            ? 'S'
+            : conveyorCuts >= 9
+              ? 'A'
+              : conveyorCuts >= 4
+                ? 'B'
+                : 'C'
+          : waveBonks === 0 && (waveKos >= 8 || bossDefeatedThisWave)
+            ? 'S'
+            : waveBonks <= 2
+              ? 'A'
+              : waveBonks <= 5
+                ? 'B'
+                : 'C';
+
+    if (rank === 'S') sRanks++;
+    const bonus = RANK_BONUS[rank] + (isNewBest ? 200 : 0);
+    score += bonus;
+    if (rank === 'S' || rank === 'A') {
+      hype = Math.min(100, hype + 14);
+      ratingsPct = Math.min(100, ratingsPct + 5);
+    } else {
+      ratingsPct = Math.max(55, ratingsPct - 2);
+    }
+
+    lastRankStamp = {
+      rank,
+      label: isLinear ? `${conveyorCuts} ${currentPairing.sprintUnit ?? 'CUT'}!` : RANK_LABELS[rank],
+      koCount: waveKos,
+      bonks: waveBonks,
+      bonus,
+      isNewBest,
+      unitLabel: isLinear ? currentPairing.sprintUnit : 'KOs',
+    };
+
+    for (const e of enemies) {
+      if (e.state !== 'knocked') {
+        const len = Math.hypot(e.x, e.z) || 1;
+        e.state = 'knocked';
+        e.deathMode = 'launch';
+        e.vx = (e.x / len) * 14;
+        e.vz = (e.z / len) * 14;
+        e.vy = 6.5;
+        e.spinV = 10;
+        e.knockLife = 0;
+      }
+    }
+
+    spawnDebrisBurst(0, 1.5, 0, 22, 'confetti', CONFETTI_COLORS, 8.5, 1.2);
+    pushCue('rank', { rank });
+    pushCue('announce', { text: isNewBest ? 'NEW BEST!' : rank === 'S' ? 'PERFECT!' : rank === 'A' ? 'SUPER!' : 'CLEAR!', intensity: 0.9 });
+    pushCue('crowd', { crowd: rank === 'S' || rank === 'A' || isNewBest ? 'cheer' : 'applause' });
+
+    ctx.emit({
+      type: 'wave-clear',
+      data: {
+        wave: waveNumber,
+        pairing: currentPairing.id,
+        mode: currentPairing.mode,
+        rank,
+        kos: waveKos,
+        bonks: waveBonks,
+        score: Math.round(score),
+      },
+    });
+
+    phase = 'grade';
+    phaseT = 0;
+    phaseDuration = GRADE_DUR_S;
+    persistSave();
+  }
+
+  startNewWave(true);
+
+  function currentWeaponReach(cadence: number, ftpF: number): number {
+    const w = currentPairing.weapon;
+    const speedFactor = Math.max(0, Math.min(1, (cadence - 50) / 60));
+    const powerFactor = Math.max(0, Math.min(1, ftpF / 1.12));
+    const extend = w.centrifugalReach * Math.max(speedFactor, powerFactor) * 1.15;
+    const feverBonus = weaponHeat >= 0.72 ? 0.3 : 0;
+    return w.orbitRadius + extend + feverBonus;
+  }
+
+  function update(dt: Seconds): void {
+    const bike = ctx.bike();
+    simTick++;
+    t += dt;
+    phaseT += dt;
+    crowdCooldownS = Math.max(0, crowdCooldownS - dt);
+    cameraShake = Math.max(0, cameraShake - dt * 2.4);
+    cameraZoomPunch = Math.max(0, cameraZoomPunch - dt * 2.6);
+    impactFrameS = Math.max(0, impactFrameS - dt);
+    bonkedS = Math.max(0, bonkedS - dt);
+    shockwaveT = Math.max(0, shockwaveT - dt);
+    happyS = Math.max(0, happyS - dt);
+    weaponRecoil *= Math.exp(-dt * 14);
+    // Underdamped harmonic spring for juicy Disney squash-and-stretch rebound overshoot!
+    if (riderDropY <= 0.05) {
+      const kSpring = 215;
+      const damping = 13.5;
+      landSquashVel += ((1 - landSquash) * kSpring - landSquashVel * damping) * dt;
+      landSquash = Math.max(0.46, Math.min(1.44, landSquash + landSquashVel * dt));
+    }
+    if (faceSplatterS > 0) {
+      const clearRate =
+        bike.cadence3s >= currentPairing.rpmMin * 0.9 || bike.ftpFraction >= currentPairing.targetFtp * 0.85
+          ? 2.4
+          : 0.75;
+      faceSplatterS = Math.max(0, faceSplatterS - dt * clearRate);
+      if (faceSplatterS <= 0.01) {
+        faceSplatterS = 0;
+        faceSplatterKind = 'none';
+      }
+    }
+
+    const dRevs = Math.max(0, bike.crankRevs - lastCrankRevs);
+    lastCrankRevs = bike.crankRevs;
+    const prevAngle = weaponAngle;
+    const dAngle = dRevs * TWO_PI * tun.spinRatio();
+    weaponAngle = wrapAngle(weaponAngle + dAngle);
+    const instRpm = (dRevs / Math.max(1e-4, dt)) * 60;
+    spinSpeedRpm += (Math.max(bike.cadence3s, instRpm) - spinSpeedRpm) * Math.min(1, dt * 8);
+
+    const riderX = currentPairing.mode === 'orbit' ? 0 : 2.65;
+    const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
+
+    if (phase === 'transition') {
+      const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
+      currentLevelPct += (targetLevelPct - currentLevelPct) * Math.min(1, dt * 3.5);
+      applyTrainerCommand(currentLevelPct, currentPairing);
+      levelSteadyS = 0;
+
+      const smoothU = u * u * (3 - 2 * u);
+      turntableAngle = turntableStart + (turntableTarget - turntableStart) * smoothU;
+      curtainClose = u < 0.42 ? u / 0.42 : u < 0.56 ? 1 : Math.max(0, (1 - u) / 0.44);
+      propPop = u < 0.42 ? Math.max(0, 1 - u * 2.4) : Math.min(1, (u - 0.52) / 0.35);
+
+      // Keep weapons & rider completely hidden while curtains close/swap — zero floating weapons!
+      if (u < 0.56) {
+        weaponVisible = false;
+        riderDropY = 16;
+        weaponDropY = 0;
+        landSquash = 1.25;
+        landSquashVel = 0;
+      } else {
+        // Right as the curtains sweep open, drop the rider + bike + mounted weapon into the stage!
+        weaponVisible = true;
+        weaponDropY = 0;
+        const dropU = Math.max(0, Math.min(1, (u - 0.56) / 0.3));
+        const prevY = riderDropY;
+        // Gravity-accelerated fall (dropU^2): starts near top, accelerates down so vertical stretch builds right into impact!
+        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
+        if (dropU < 1) {
+          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
+          landSquash = 1 + Math.min(0.38, fallSpeed * 0.011);
+          landSquashVel = 0;
+        }
+        if (dropU >= 1 && !riderLanded) {
+          riderLanded = true;
+          landSquash = 0.56;
+          landSquashVel = 1.4;
+          cameraShake = Math.max(cameraShake, 0.32);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
+          pushCue('weapon_drop');
+        }
+      }
+
+      if (phaseT - dt < phaseDuration * 0.56 && phaseT >= phaseDuration * 0.56) {
+        pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
+        pushCue('crowd', { crowd: currentPairing.crowdIntro });
+      }
+
+      if (phaseT >= phaseDuration) {
+        currentLevelPct = targetLevelPct;
+        applyTrainerCommand(currentLevelPct, currentPairing);
+        turntableAngle = turntableTarget;
+        curtainClose = 0;
+        propPop = 1;
+        weaponDropY = 0;
+        riderDropY = 0;
+        riderLanded = true;
+        weaponVisible = true;
+        phase = 'wave';
+        phaseT = 0;
+        phaseDuration = waveDuration;
+      }
+    } else if (phase === 'intro') {
+      const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
+      curtainClose = Math.max(0, 1 - u / 0.42);
+      propPop = Math.min(1, 0.25 + u * 1.4);
+      weaponDropY = 0;
+      if (u < 0.14) {
+        weaponVisible = false;
+        riderDropY = 14;
+        landSquash = 1.25;
+        landSquashVel = 0;
+      } else {
+        weaponVisible = true;
+        const dropU = Math.max(0, Math.min(1, (u - 0.14) / 0.48));
+        const prevY = riderDropY;
+        riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
+        if (dropU < 1) {
+          const fallSpeed = Math.max(0, (prevY - riderDropY) / Math.max(1e-4, dt));
+          landSquash = 1 + Math.min(0.38, fallSpeed * 0.012);
+          landSquashVel = 0;
+        }
+        if (dropU >= 1 && !riderLanded) {
+          riderLanded = true;
+          landSquash = 0.56;
+          landSquashVel = 1.4;
+          cameraShake = Math.max(cameraShake, 0.32);
+          spawnDebrisBurst(riderX, 0.28, riderZ, 12, 'dust_puff', ['#f2eee6', '#d9d2c5', '#ffffff'], 4.6, 1.2);
+          pushCue('weapon_drop');
+        }
+      }
+      applyTrainerCommand(currentLevelPct, currentPairing);
+      if (phaseT >= phaseDuration) {
+        weaponDropY = 0;
+        riderDropY = 0;
+        riderLanded = true;
+        weaponVisible = true;
+        curtainClose = 0;
+        propPop = 1;
+        phase = 'wave';
+        phaseT = 0;
+        phaseDuration = waveDuration;
+      }
+    } else if (phase === 'grade') {
+      weaponVisible = true;
+      riderDropY = 0;
+      weaponDropY = 0;
+      if (phaseT >= phaseDuration) {
+        startNewWave(false);
+      }
+    } else if (phase === 'wave') {
+      weaponVisible = true;
+      riderDropY = 0;
+      weaponDropY = 0;
+      if (Math.abs(currentLevelPct - targetLevelPct) > 0.2) {
+        currentLevelPct += (targetLevelPct - currentLevelPct) * Math.min(1, dt * 4);
+        applyTrainerCommand(currentLevelPct, currentPairing);
+        levelSteadyS = 0;
+      } else {
+        levelSteadyS += dt;
+        const caps = ctx.trainerCapabilities?.();
+        const inResistance = !(caps && caps.resistance === false && caps.erg === true);
+        if (inResistance && canObserve(currentLevelPct, bike.cadence3s, bike.ftpFraction, levelSteadyS)) {
+          calK = observeK(calK, k0, currentLevelPct, bike.cadence3s, bike.ftpFraction, dt, calibTuning());
+        }
+      }
+
+      const band = activeCadenceBand();
+      const inCadence = bike.cadence3s >= band.rpmMin - 4;
+      const inPower = bike.ftpFraction >= currentPairing.targetFtp * 0.78;
+      const heatRate = inCadence && inPower ? 0.24 : inCadence || inPower ? 0.08 : -0.14;
+      weaponHeat = Math.max(0, Math.min(1, weaponHeat + heatRate * dt));
+      const feverOn = weaponHeat >= 0.78;
+      exertionState = feverOn ? 'fever' : inCadence || inPower ? 'sweet' : 'under';
+      if (feverOn && !feverWasOn) {
+        pushCue('fever');
+        pushCrowd('cheer', 3.0);
+      }
+      feverWasOn = feverOn;
+
+      const remainingS = waveDuration - phaseT;
+      const struct = currentPairing.structure;
+
+      // Meta-variance wave structures: each archetype has its own pacing arc!
+      if (struct === 'double_time') {
+        // 2-Act Rhythm-Heaven Tempo Shift:
+        // Steady Act 1 -> 2.0s Telegraph Breath Gap (upper cap lifts IMMEDIATELY + 4-beat count-in!) -> Uncapped Act 2 Sprint!
+        if (subPhase === 'main' && !midRushTriggered && waveDuration >= 18 && remainingS <= 11.2) {
+          midRushTriggered = true;
+          subPhase = 'telegraph';
+          telegraphRemainingS = 2.0;
+          countInBeat = 1;
+          midRushLabel = currentPairing.twistLabel ?? 'DOUBLE TIME!!';
+          pushCue('count_in', { beat: 1, rpm: activeCadenceBand().cueRpm });
+          pushCrowd('ooh', 1.2);
+        } else if (subPhase === 'telegraph') {
+          telegraphRemainingS = Math.max(0, telegraphRemainingS - dt);
+          const nextBeat = Math.min(4, Math.floor((2.0 - telegraphRemainingS) / 0.5) + 1);
+          if (nextBeat > countInBeat) {
+            countInBeat = nextBeat;
+            pushCue('count_in', { beat: countInBeat, rpm: activeCadenceBand().cueRpm });
+          }
+          if (telegraphRemainingS <= 0) {
+            subPhase = 'frenzy';
+            midRushRemainingS = Math.max(6.0, remainingS);
+            pushCue('mid_rush', { text: midRushLabel });
+            pushCrowd('cheer', 1.2);
+            // Pre-stage a tight golden school far upstream so Act 2 bursts visibly into view on beat 1!
+            if (currentPairing.mode === 'chomp') {
+              const def = currentPairing.enemy;
+              for (let k = 0; k < 3; k++) {
+                conveyorSpawnCount++;
+                enemies.push({
+                  id: nextEntityId++,
+                  kind: 'piranhas',
+                  variant: conveyorSpawnCount % Math.max(1, def.variants),
+                  x: -8.8 - k * 2.1,
+                  z: CONVEYOR_Z,
+                  y: 0.55,
+                  r: def.radius,
+                  hp: 1,
+                  maxHp: 1,
+                  facing: 0,
+                  wobble: ctx.rng() * TWO_PI,
+                  state: 'approach',
+                  deathMode: 'pop',
+                  moveStyle: 'hop',
+                  isGolden: k % 2 === 0,
+                  orbitAngle: 0,
+                  orbitLife: 0,
+                  vx: 0,
+                  vy: 0,
+                  vz: 0,
+                  spinV: 0,
+                  rotY: Math.PI / 2,
+                  rotX: 0,
+                  scale: k % 2 === 0 ? 1.22 : 1.0,
+                  squash: 1,
+                  blush: 0,
+                  hitFlash: 0,
+                  hitCooldown: 0,
+                  armorStage: 1,
+                  scrubbed: false,
+                  knockLife: 0,
+                  clingAngle: 0,
+                  isBoss: false,
+                  clusterId: 0,
+                });
+              }
+            }
+          }
+        } else if (subPhase === 'frenzy') {
+          midRushRemainingS = Math.max(0, remainingS);
+        }
+      } else if (struct === 'mega_target') {
+        // Brief high-torque Mega-Target showdown ("BOSS AUDIT!!", "THE BIG ONE!!", "GOLD VAULT!!", "MEGA VENDER!!")
+        if (midRushRemainingS > 0) {
+          midRushRemainingS = Math.max(0, midRushRemainingS - dt);
+        } else if (!megaTargetSpawned && waveDuration >= 18 && phaseT >= waveDuration * 0.45) {
+          megaTargetSpawned = true;
+          midRushTriggered = true;
+          midRushRemainingS = 6.5;
+          midRushLabel = currentPairing.twistLabel ?? 'MEGA TARGET!!';
+          pushCue('mid_rush', { text: midRushLabel });
+          pushCrowd('gasp', 1.2);
+
+          if (currentPairing.mode === 'conveyor') {
+            const def = currentPairing.enemy;
+            const approaching = enemies.filter((e) => e.state === 'approach').sort((a, b) => a.x - b.x);
+            const tailX = approaching.length > 0 ? approaching[0]!.x : -6.5;
+            enemies.push({
+              id: nextEntityId++,
+              kind: def.id,
+              variant: 0,
+              x: Math.min(-8.4, tailX - 2.65),
+              z: CONVEYOR_Z,
+              y: 0.52,
+              r: def.radius * 1.28,
+              hp: def.hp * 2.5,
+              maxHp: def.hp * 2.5,
+              facing: 0,
+              wobble: 0,
+              state: 'approach',
+              deathMode: def.deathMode,
+              moveStyle: 'march',
+              isGolden: true,
+              orbitAngle: 0,
+              orbitLife: 0,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              spinV: 0,
+              rotY: Math.PI / 2,
+              rotX: 0,
+              scale: 1.46,
+              squash: 1,
+              blush: 0,
+              hitFlash: 0,
+              hitCooldown: 0,
+              armorStage: 1,
+              scrubbed: false,
+              knockLife: 0,
+              clingAngle: 0,
+              isBoss: false,
+              clusterId: 0,
+            });
+          } else if (currentPairing.mode === 'winch') {
+            // Upgrade the active or next catch into THE BIG ONE (Giant Golden Toy Whale)!
+            const cur = enemies.find((e) => e.state === 'approach');
+            if (cur && winchProgress < 0.55) {
+              cur.variant = 3;
+              cur.isGolden = true;
+              cur.scale = 1.38;
+              winchCatchIdx = 3;
+            }
+          } else if (currentPairing.mode === 'orbit') {
+            // Heavy orbit wave spawns a giant golden armored Mega Target marching straight in!
+            const def = currentPairing.enemy;
+            const a = wrapAngle(weaponAngle + Math.PI);
+            enemies.push({
+              id: nextEntityId++,
+              kind: def.id,
+              variant: 0,
+              x: Math.cos(a) * ARENA_SPAWN_R,
+              z: Math.sin(a) * ARENA_SPAWN_R,
+              y: 0,
+              r: def.radius * 1.35,
+              hp: Math.max(3, def.hp * 2),
+              maxHp: Math.max(3, def.hp * 2),
+              facing: a + Math.PI,
+              wobble: 0,
+              state: 'approach',
+              deathMode: def.deathMode,
+              moveStyle: 'stomp',
+              isGolden: true,
+              orbitAngle: 0,
+              orbitLife: 0,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              spinV: 0,
+              rotY: Math.atan2(-Math.cos(a), -Math.sin(a)),
+              rotX: 0,
+              scale: 1.48,
+              squash: 1,
+              blush: 0,
+              hitFlash: 0,
+              hitCooldown: 0,
+              armorStage: 2,
+              scrubbed: false,
+              knockLife: 0,
+              clingAngle: a,
+              isBoss: false,
+              clusterId: 0,
+            });
+          }
+        }
+      } else if (struct === 'gold_rush') {
+        // Classic 6.5-second Golden Surge Target rush!
+        if (midRushRemainingS > 0) {
+          midRushRemainingS = Math.max(0, midRushRemainingS - dt);
+        } else if (!midRushTriggered && waveDuration >= 24 && phaseT >= waveDuration * 0.48) {
+          midRushTriggered = true;
+          midRushRemainingS = 6.5;
+          midRushLabel = currentPairing.twistLabel ?? 'GOLD RUSH!!';
+          pushCue('mid_rush', { text: midRushLabel });
+          pushCrowd('ooh', 1.2);
+          if (currentPairing.mode === 'orbit') {
+            spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.8), 0, false, 0, true);
+          }
+        }
+      }
+
+      if (!lastSpurtAnnounced && currentPairing.weightClass !== 'feather' && struct !== 'double_time' && remainingS <= 8 && remainingS > 0) {
+        lastSpurtAnnounced = true;
+        pushCue('last_spurt');
+        pushCue('announce', { text: 'GO FAST!', intensity: 1 });
+        pushCrowd('ooh', 1.0);
+      }
+
+      if (hitstopS > 0) {
+        hitstopS = Math.max(0, hitstopS - dt);
+      } else if (currentPairing.mode === 'conveyor') {
+        updateConveyorSprint(dt, dRevs, bike.cadence3s, bike.ftpFraction);
+      } else if (currentPairing.mode === 'chomp') {
+        updateChompSprint(dt, prevAngle, dAngle, bike.cadence3s, bike.ftpFraction);
+      } else if (currentPairing.mode === 'winch') {
+        updateWinchTug(dt, dRevs, bike.cadence3s, bike.ftpFraction);
+      } else {
+        updateSpawning(dt);
+        updateCombat(dt, prevAngle, dAngle, bike.cadence3s, bike.ftpFraction);
+      }
+
+      if (phase === 'wave' && phaseT >= waveDuration) {
+        finishWave();
+      }
+    }
+
+    updateKnockedAndDebris(dt);
+
+    saveTimerS += dt;
+    if (saveTimerS >= 20) {
+      saveTimerS = 0;
+      persistSave();
+    }
+
+    ctx.debug('wave', `${waveNumber} (${currentPairing.id})`);
+    ctx.debug('mode', currentPairing.mode);
+    ctx.debug('locale', currentPairing.locale);
+    ctx.debug('phase', phase);
+    ctx.debug('levelPct', +currentLevelPct.toFixed(1));
+  }
+
+  function updateCombat(
+    dt: Seconds,
+    prevAngle: number,
+    dAngle: number,
+    cadence: number,
+    ftpFraction: number,
+  ): void {
+    const w = currentPairing.weapon;
+    const reach = currentWeaponReach(cadence, ftpFraction);
+    // Calibrated radial sweep window so single-head orbit weapons truly enforce target cadence!
+    const hitMinR = Math.max(1.2, reach - w.headRadius * 0.92);
+    const hitMaxR = reach + w.headRadius * 0.92;
+    const angularSweep = Math.max(0.02, dAngle);
+    const isMoving = cadence >= 18 || dAngle > 0.008;
+
+    let clingCount = 0;
+
+    // Dust bunnies leave subtle drifting dust motes as they hop across the living room!
+    if (currentPairing.enemy.id === 'dust_bunnies') {
+      const liveBunnies = enemies.filter((e) => e.state === 'approach' && e.kind === 'dust_bunnies');
+      if (liveBunnies.length > 0) {
+        dustTrailAccum += dt * (2.4 + liveBunnies.length * 0.45);
+        while (dustTrailAccum >= 1) {
+          dustTrailAccum -= 1;
+          const b = liveBunnies[Math.floor(ctx.rng() * liveBunnies.length)]!;
+          spawnDebrisBurst(
+            b.x + (ctx.rng() - 0.5) * 0.35,
+            0.35 + ctx.rng() * 0.3,
+            b.z + (ctx.rng() - 0.5) * 0.35,
+            1,
+            'dust_puff',
+            ['#b8b0a4', '#9e958a', '#d6cfc4'],
+            1.4,
+            0.85,
+          );
+        }
+      }
+    }
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i]!;
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+      e.hitCooldown = Math.max(0, e.hitCooldown - dt);
+      if (e.state !== 'knocked') e.squash += (1 - e.squash) * Math.min(1, dt * 8);
+
+      if (e.state === 'knocked') continue;
+
+      if (e.state === 'cling') {
+        clingCount++;
+        e.clingAngle = wrapAngle(e.clingAngle + dt * 2.4);
+        e.x = Math.cos(e.clingAngle) * 1.1;
+        e.z = Math.sin(e.clingAngle) * 1.1;
+        e.wobble += dt * 16;
+        continue;
+      }
+
+      const dist = Math.hypot(e.x, e.z) || 0.001;
+      const nx = -e.x / dist;
+      const nz = -e.z / dist;
+      const tangentX = -nz;
+      const tangentZ = nx;
+      const speedMult = e.isBoss ? 1.0 : 1 + Math.min(0.25, (episodeNumber - 1) * 0.05);
+      const baseSpeed = currentPairing.enemy.speed * speedMult;
+
+      // Golden Bonus Targets orbit tantalizingly at the surge rim — surge RPM to whip your weapon out & snag them!
+      if (e.isGolden) {
+        e.orbitLife -= dt;
+        e.orbitAngle = wrapAngle(e.orbitAngle + dt * 0.85);
+        const orbitR = w.orbitRadius + Math.max(0.26, w.centrifugalReach * 0.85);
+        e.x = Math.cos(e.orbitAngle) * orbitR;
+        e.z = Math.sin(e.orbitAngle) * orbitR;
+        e.y = 0.55 + Math.sin(e.wobble * 1.5) * 0.28;
+        e.rotY = -e.orbitAngle;
+        e.wobble += dt * 9;
+        if (e.orbitLife <= 0) {
+          enemies.splice(i, 1);
+          continue;
+        }
+      } else if (e.isBoss) {
+        const desiredDist = Math.max(2.6, reach - 0.25);
+        const radialStep = dist > desiredDist ? baseSpeed : -0.35;
+        e.x += (nx * radialStep + tangentX * 1.25) * dt;
+        e.z += (nz * radialStep + tangentZ * 1.25) * dt;
+        e.rotY = Math.atan2(nx, nz);
+        e.wobble += dt * 7;
+      } else {
+        // Distinct Katamari enemy movement personalities!
+        switch (e.moveStyle) {
+          case 'hop': {
+            e.wobble += dt * 9.5;
+            const hopPhase = Math.abs(Math.sin(e.wobble));
+            const zig = Math.cos(e.wobble * 0.5) * 1.15;
+            e.x += (nx * baseSpeed * (0.7 + hopPhase * 0.6) + tangentX * zig) * dt;
+            e.z += (nz * baseSpeed * (0.7 + hopPhase * 0.6) + tangentZ * zig) * dt;
+            e.y = hopPhase * 0.68;
+            break;
+          }
+          case 'swoop': {
+            e.wobble += dt * 6.5;
+            const bank = Math.sin(e.wobble * 0.65) * 2.15;
+            e.x += (nx * baseSpeed + tangentX * bank) * dt;
+            e.z += (nz * baseSpeed + tangentZ * bank) * dt;
+            e.y = 1.15 + Math.sin(e.wobble) * 0.35;
+            break;
+          }
+          case 'waddle': {
+            e.wobble += dt * 11;
+            const scoot = 0.55 + Math.abs(Math.sin(e.wobble)) * 0.85;
+            const sway = Math.cos(e.wobble) * 0.65;
+            e.x += (nx * baseSpeed * scoot + tangentX * sway) * dt;
+            e.z += (nz * baseSpeed * scoot + tangentZ * sway) * dt;
+            break;
+          }
+          case 'stomp': {
+            e.wobble += dt * 5.8;
+            const stride = Math.sin(e.wobble) > -0.15 ? 1.28 : 0.25;
+            e.x += nx * baseSpeed * stride * dt;
+            e.z += nz * baseSpeed * stride * dt;
+            e.y = Math.max(0, Math.sin(e.wobble)) * 0.22;
+            break;
+          }
+          default: {
+            e.wobble += dt * (currentPairing.weightClass === 'swarm' ? 12 : 8.5);
+            e.x += nx * baseSpeed * dt;
+            e.z += nz * baseSpeed * dt;
+            break;
+          }
+        }
+        e.rotY = Math.atan2(nx, nz);
+      }
+
+      if (isMoving && e.hitCooldown <= 0) {
+        const newDist = Math.hypot(e.x, e.z);
+        if (newDist + e.r * 0.65 >= hitMinR && newDist - e.r * 0.65 <= hitMaxR) {
+          const enemyAng = wrapAngle(Math.atan2(e.z, e.x));
+          const pad = Math.atan2(w.headRadius * 0.85 + e.r * 0.65, Math.max(1.5, newDist));
+          let hit = false;
+          for (let h = 0; h < w.headCount; h++) {
+            const headStart = wrapAngle(prevAngle + (h * TWO_PI) / w.headCount);
+            if (inSweptArc(headStart, angularSweep, enemyAng, pad)) {
+              hit = true;
+              break;
+            }
+          }
+
+          if (hit) {
+            handleWeaponImpact(e, newDist, ftpFraction);
+            continue;
+          }
+        }
+      }
+
+      const dCenter = Math.hypot(e.x, e.z);
+      if (!e.isBoss && !e.isGolden && dCenter <= RIDER_HIT_R + e.r * 0.45) {
+        e.state = 'cling';
+        e.clingAngle = Math.atan2(e.z, e.x);
+        if (e.clusterId > 0) {
+          const cl = clusters.get(e.clusterId);
+          if (cl) cl.alive = Math.max(0, cl.alive - 1);
+          e.clusterId = 0;
+        }
+        waveBonks++;
+        totalBonks++;
+        combo = 0;
+        bonkedS = 1.4;
+        landSquash = 0.68;
+        landSquashVel = -2.2;
+        hype = Math.max(10, hype - 12);
+        ratingsPct = Math.max(52, ratingsPct - 3.5);
+        cameraShake = Math.max(cameraShake, 0.35);
+        spawnImpact(0, 1.8, 0, 'crash', '#ff3b5c', { word: 'OOF!', ringRadius: 1.4, size: 0.9 });
+        pushCue('bonk');
+        pushCrowd(waveBonks % 2 === 1 ? 'oof' : 'boo', 2.4);
+      }
+    }
+
+    if (clingCount > 0) {
+      if (cadence >= 35) {
+        clingRecoverS += dt;
+        if (clingRecoverS >= 0.55) {
+          clingRecoverS = 0;
+          shockwaveT = 0.65;
+          cameraShake = Math.max(cameraShake, 0.45);
+          spawnImpact(0, 1.8, 0, 'crash', '#4de6ff', { word: 'BLAST!', ringRadius: 3.4, size: 1.1 });
+          pushCue('shockwave');
+          pushCrowd('ooh', 2.0);
+          for (const e of enemies) {
+            if (e.state === 'cling') {
+              const ang = e.clingAngle;
+              e.state = 'knocked';
+              e.deathMode = 'launch';
+              e.vx = Math.cos(ang) * 14;
+              e.vz = Math.sin(ang) * 14;
+              e.vy = 6.5;
+              e.spinV = 12;
+              e.knockLife = 0;
+            }
+          }
+          spawnDebrisBurst(0, 1.0, 0, 10, 'star', ['#ffd836', '#4de6ff'], 6.5);
+        }
+      } else {
+        clingRecoverS = Math.max(0, clingRecoverS - dt * 0.5);
+      }
+    } else {
+      clingRecoverS = 0;
+    }
+  }
+
+  function handleWeaponImpact(e: EnemyState, dist: number, ftpFraction: number): void {
+    const w = currentPairing.weapon;
+    const def = currentPairing.enemy;
+
+    const threshold = def.armorThreshold ?? 0;
+    const strongHit =
+      e.isGolden ||
+      threshold <= 0 ||
+      ftpFraction >= threshold * 0.9 * tun.intensityScale() ||
+      weaponHeat >= 0.78;
+
+    const dmg = e.isBoss
+      ? (ftpFraction >= currentPairing.targetFtp * 0.85 ? 2 : 1)
+      : strongHit
+        ? Math.max(1, e.maxHp)
+        : 1;
+
+    e.hp -= dmg;
+    e.hitFlash = 1;
+    e.hitCooldown = e.isBoss ? 0.42 : 0.28;
+    e.squash = w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.44 : 0.58;
+    weaponRecoil = Math.min(0.54, weaponRecoil + (w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.34 : 0.08));
+
+    const outX = e.x / Math.max(0.01, dist);
+    const outZ = e.z / Math.max(0.01, dist);
+    const tanX = -outZ;
+    const tanZ = outX;
+    const dirX = outX * 0.72 + tanX * 0.69;
+    const dirZ = outZ * 0.72 + tanZ * 0.69;
+
+    if (e.hp <= 0) {
+      if (w.hitstopS > 0) hitstopS = Math.max(hitstopS, w.hitstopS);
+      cameraShake = Math.max(cameraShake, w.weightClass === 'heavy' || w.weightClass === 'boss' ? 0.48 : 0.14);
+      defeatEnemy(e, dirX, dirZ, w.hitStyle, w.knockback);
+
+      if (!e.isGolden && (w.hitStyle === 'strike' || w.hitStyle === 'smash' || w.hitStyle === 'fish')) {
+        const maxChain = w.hitStyle === 'strike' ? (strongHit ? 5 : 3) : 3;
+        const chainR = w.hitStyle === 'strike' ? (strongHit ? 2.75 : 2.15) : 2.3;
+        let chained = 0;
+        for (const other of enemies) {
+          if (other === e || other.state !== 'approach' || other.isBoss || other.isGolden) continue;
+          const d = Math.hypot(other.x - e.x, other.z - e.z);
+          if (d < chainR && chained < maxChain) {
+            chained++;
+            other.hp = 0;
+            const ox = (other.x - e.x) / Math.max(0.01, d);
+            const oz = (other.z - e.z) / Math.max(0.01, d);
+            defeatEnemy(other, ox * 0.7 + dirX * 0.3, oz * 0.7 + dirZ * 0.3, w.hitStyle, w.knockback * 0.85);
+          }
+        }
+        if (chained >= 2) {
+          hitstopS = Math.max(hitstopS, 0.048);
+          triggerImpactFrame(0.052, w.hitStyle === 'strike' ? '#38e8ff' : '#ff9500');
+        }
+      }
+    } else {
+      e.x += outX * (e.isBoss ? 1.15 : 1.7);
+      e.z += outZ * (e.isBoss ? 1.15 : 1.7);
+      cameraShake = Math.max(cameraShake, e.isBoss ? 0.35 : 0.18);
+      spawnImpact(e.x, e.isBoss ? 2.0 : 1.0, e.z, 'sparkle', '#ffd836', {
+        accent: '#ffffff',
+        ringRadius: 1.3,
+        size: 0.8,
+      });
+      pushCue('hit', { hitStyle: w.hitStyle, combo, rpm: Math.round(spinSpeedRpm) });
+      spawnDebrisBurst(e.x, 1.0, e.z, 5, 'star', ['#ffd836', '#ffffff'], 4.8);
+
+      if (e.isBoss) {
+        const nextStage = e.hp <= e.maxHp * 0.34 ? 1 : e.hp <= e.maxHp * 0.67 ? 2 : 3;
+        if (nextStage < e.armorStage) {
+          e.armorStage = nextStage;
+          hitstopS = Math.max(hitstopS, 0.055);
+          cameraZoomPunch = Math.max(cameraZoomPunch, 0.85);
+          triggerImpactFrame(0.062, '#ff3b5c');
+          const propKind: DebrisKind = nextStage === 2 ? 'shades' : 'floatie';
+          const stageWord = nextStage === 2 ? 'SHADES OFF!' : 'POPPED!!';
+          spawnDebrisBurst(e.x, 2.2, e.z, 1, propKind, ['#111111', '#ff3b8d'], 7.2, 1.3);
+          spawnDebrisBurst(e.x, 1.8, e.z, 14, 'confetti', CONFETTI_COLORS, 7.8);
+          spawnImpact(e.x, 2.8, e.z, 'crash', '#ff3b5c', { word: stageWord, ringRadius: 3.2, size: 1.35 });
+          pushCue('boss_phase');
+          pushCrowd('ooh', 1.2);
+        }
+      }
+    }
+  }
+
+  function updateKnockedAndDebris(dt: Seconds): void {
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i]!;
+      if (e.state !== 'knocked') continue;
+      e.knockLife += dt;
+
+      if ((e.deathMode === 'pop' || e.deathMode === 'slice') && !e.isBoss && currentPairing.mode === 'orbit') {
+        e.scale *= 1 + dt * 5;
+        if (e.knockLife >= 0.08) enemies.splice(i, 1);
+        continue;
+      }
+
+      if ((currentPairing.mode === 'conveyor' || currentPairing.mode === 'chomp') && (e.deathMode === 'slice' || e.deathMode === 'pop') && e.vx >= 0) {
+        if (e.knockLife >= 0.07) {
+          enemies.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (e.deathMode === 'vortex') {
+        const a = Math.atan2(e.z, e.x) + dt * 5.2;
+        const r = Math.hypot(e.x, e.z) + dt * 6.0;
+        e.x = Math.cos(a) * r;
+        e.z = Math.sin(a) * r;
+        e.y += e.vy * dt;
+        e.rotY += e.spinV * dt;
+        e.rotX += dt * 4;
+      } else {
+        e.x += e.vx * dt;
+        e.z += e.vz * dt;
+        e.y += e.vy * dt;
+        e.vy -= 18 * dt;
+        if (e.y < 0 && Math.hypot(e.x, e.z) < 10.5) {
+          e.y = 0;
+          e.vy = Math.abs(e.vy) * 0.48;
+          // Cartoon pancake squash right on the floor bounce!
+          e.squash = Math.min(e.squash, 0.46);
+        } else if (e.deathMode !== 'flatten') {
+          e.squash += (1 - e.squash) * Math.min(1, dt * 10);
+        }
+        e.rotY += e.spinV * dt;
+        e.rotX += e.spinV * 0.72 * dt;
+      }
+
+      if (e.knockLife > 1.35 || Math.hypot(e.x, e.z) > 22) {
+        enemies.splice(i, 1);
+      }
+    }
+
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const d = debris[i]!;
+      d.life += dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      const g =
+        d.kind === 'dust_puff'
+          ? 2.2
+          : d.kind === 'bubble' || d.kind === 'feather' || d.kind === 'paper_strip' || d.kind === 'paper_sheet'
+            ? 3.8
+            : d.kind === 'bark_chip' || d.kind === 'kelp'
+              ? 12.5
+              : 16;
+      d.vy -= g * dt;
+      if (d.kind === 'paper_sheet') {
+        // Gentle lateral flutter as loose office sheets drift to the floor!
+        d.x += Math.sin(d.life * 8 + d.id) * 0.85 * dt;
+      }
+      if (d.y < 0.08) {
+        d.y = 0.08;
+        d.vy = Math.abs(d.vy) * (d.kind === 'paper_sheet' || d.kind === 'dust_puff' ? 0.12 : 0.38);
+        d.vx *= 0.82;
+        d.vz *= 0.82;
+      }
+      d.rot += d.rotV * dt;
+      if (d.life >= d.maxLife) debris.splice(i, 1);
+    }
+
+    for (let i = impacts.length - 1; i >= 0; i--) {
+      const im = impacts[i]!;
+      im.life += dt;
+      if (im.life >= im.maxLife) impacts.splice(i, 1);
+    }
+  }
+
+  function hud(): GameHud {
+    const p = currentPairing;
+    const band = activeCadenceBand();
+    return {
+      targetZone: {
+        min: p.zoneMin,
+        max: p.zoneMax,
+        label: p.callout.replace(/!+$/, ''),
+        source: 'power',
+      },
+      targetCadence: {
+        min: band.rpmMin,
+        ...(band.rpmMax !== undefined ? { max: band.rpmMax } : {}),
+        label: subPhase === 'telegraph' || subPhase === 'frenzy' ? (p.twistLabel ?? p.callout) : p.callout,
+      },
+      controls: [],
+      touchControls: [],
+      gears: false,
+    };
+  }
+
+  function snapshot(): SpinFuSnapshot {
+    const bike = ctx.bike();
+    const w = currentPairing.weapon;
+    const band = activeCadenceBand();
+    const reach = currentWeaponReach(bike.cadence3s, bike.ftpFraction);
+    const showBanner = phase === 'intro' || phase === 'transition' || phase === 'grade';
+    const bannerProgress = Math.min(1, phaseT / Math.max(0.01, phaseDuration));
+
+    return {
+      t,
+      phase,
+      phaseT,
+      phaseDuration,
+      waveNumber,
+      episodeNumber,
+      pairingId: currentPairing.id,
+      waveMode: currentPairing.mode,
+      weightClass: currentPairing.weightClass,
+      locale: currentPairing.locale,
+      bestWaveRecord: pairingBests[currentPairing.id] ?? 0,
+      midRush: {
+        active: phase === 'wave' && midRushRemainingS > 0,
+        telegraph: phase === 'wave' && subPhase === 'telegraph',
+        beat: phase === 'wave' && subPhase === 'telegraph' ? countInBeat : 0,
+        label: midRushLabel,
+        remainingS: +(subPhase === 'telegraph' ? telegraphRemainingS : midRushRemainingS).toFixed(1),
+      },
+      weapon: {
+        id: w.id,
+        name: w.name,
+        weightClass: w.weightClass,
+        angle: weaponAngle,
+        recoil: weaponRecoil,
+        reach,
+        headCount: w.headCount,
+        headRadius: w.headRadius,
+        heat: weaponHeat,
+        fever: weaponHeat >= 0.78,
+        visible: weaponVisible,
+        dropY: weaponDropY,
+        color: w.color,
+        accent: w.accent,
+        spinRpm: spinSpeedRpm,
+        cueRpm: band.cueRpm,
+        rpmMin: band.rpmMin,
+        rpmMax: band.rpmMax,
+      },
+      conveyor: {
+        active: currentPairing.mode !== 'orbit',
+        mode: currentPairing.mode,
+        beltOffset,
+        beltSpeed,
+        cuts: conveyorCuts,
+        cutProgress: conveyorCutProgress,
+        jamPct: +conveyorJamPct.toFixed(3),
+        jawOpen: +jawOpen.toFixed(3),
+        jawChatter,
+        frenzy: subPhase === 'telegraph' || subPhase === 'frenzy',
+        winchProgress: +winchProgress.toFixed(3),
+        winchTension: +winchTension.toFixed(3),
+        winchCatchLabel: WINCH_CATCHES[winchCatchIdx % WINCH_CATCHES.length] ?? 'BIG CATCH',
+        unitLabel: currentPairing.sprintUnit ?? 'CUT',
+      },
+      rider: {
+        crankRevs: bike.crankRevs,
+        dropY: +riderDropY.toFixed(3),
+        landSquash: +landSquash.toFixed(3),
+        faceSplatterS: +faceSplatterS.toFixed(2),
+        faceSplatterKind,
+        exertionState,
+        bonkedS,
+        clingCount: enemies.filter((e) => e.state === 'cling').length,
+        shockwaveT,
+        happyS,
+        combo,
+        bestCombo,
+        score: Math.round(score),
+        totalKos,
+        totalBonks,
+        wavesCleared,
+        sRanks,
+        bossesDefeated,
+      },
+      studio: {
+        turntableAngle,
+        curtainClose,
+        propPop,
+        hype,
+        ratingsPct: Math.round(ratingsPct),
+        lastSpurt: phase === 'wave' && waveDuration - phaseT <= 8 && currentPairing.weightClass !== 'feather',
+        cameraShake: +(cameraShake * tun.shakeScale()).toFixed(3),
+        cameraZoomPunch: +(cameraZoomPunch * Math.min(1, 0.35 + tun.shakeScale() * 0.65)).toFixed(3),
+        hitstopS,
+        impactFrameS: +impactFrameS.toFixed(3),
+        impactFrameColor,
+        resistanceLevelPct: +currentLevelPct.toFixed(1),
+        targetFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),
+      },
+      banner: {
+        visible: showBanner,
+        callout: currentPairing.callout,
+        accent: w.accent,
+        isBoss: Boolean(currentPairing.enemy.isBoss),
+        progress: bannerProgress,
+        stamp: phase === 'grade' ? lastRankStamp : undefined,
+      },
+      enemies: enemies.map((e) => ({ ...e })),
+      debris: debris.map((d) => ({ ...d })),
+      impacts: impacts.map((im) => ({ ...im })),
+      mess: mess.map((m) => ({ ...m })),
+      audioCues: audioCues.map((c) => ({ ...c })),
+      hooks: {
+        cadence: band.cueRpm,
+        powerFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),
+        seg: currentPairing.weightClass,
+        shielded: currentPairing.weightClass === 'boss' || currentPairing.weightClass === 'sprint',
+      },
+    };
+  }
+
+  function checkpoint(): SpinFuCheckpoint | null {
+    if (phase !== 'transition') return null;
+    return {
+      waveNumber,
+      episodeNumber,
+      score: Math.round(score),
+      totalKos,
+      totalBonks,
+      wavesCleared,
+      sRanks,
+      bossesDefeated,
+      bestCombo,
+      hype,
+      ratingsPct,
+      calK,
+      recentIds: [...director.recentIds],
+      actIndex: director.actIndex,
+      actStep: director.actStep,
+      inWarmup: director.inWarmup,
+      warmupStep: director.warmupStep,
+    };
+  }
+
+  function summary(): Record<string, number | string> {
+    return {
+      score: Math.round(score),
+      waves: wavesCleared,
+      kos: totalKos,
+      bestCombo,
+      sRanks,
+      bosses: bossesDefeated,
+      ratings: `${Math.round(ratingsPct)}%`,
+    };
+  }
+
+  function dispose(): void {
+    persistSave();
+    ctx.resistance.clear('spinfu');
+  }
+
+  return {
+    update,
+    hud,
+    snapshot,
+    isOver: () => false,
+    checkpoint,
+    summary,
+    dispose,
+  };
+}

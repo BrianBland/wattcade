@@ -5,7 +5,7 @@ import { module } from '../index';
 import { LEVEL_0 } from '../sim/level';
 import { MATCHUP, WEAPON_ELEMENT, type Element, type Weapon } from '../sim/defs';
 import { BROOD_TINT, LEARNED_HOLD_S, WEAPON_BUTTON, WEAPON_MATCH_CUE, WeaponCoach, type WeaponCoachView } from '../sim/coach';
-import { coachBrood, coachCopy, radarHtml } from '../render/panels';
+import { armsHtml, coachBrood, coachCopy, radarHtml } from '../render/panels';
 import type { TdSnapshot } from '../sim/types';
 
 const strongVs = (el: Element): Weapon => (Object.keys(MATCHUP) as Weapon[]).reduce((a, b) => MATCHUP[b][el] > MATCHUP[a][el] ? b : a);
@@ -80,6 +80,9 @@ describe('Dynamo Defense publishes the nudge through hud().cues', () => {
     expect(WEAPON_ELEMENT[counter]).toBe(coachBrood(snap));
     // the radar names the counter while the Coach shows it
     expect(radarHtml(snap, 'h', undefined, counter)).toContain(coachCopy(coachBrood(snap)!, counter));
+    // and lights the counter's weapon button (touch riders mount it there)
+    expect(armsHtml(snap, counter)).toMatch(new RegExp(`class="td-arm coach"[^>]*data-weapon="${counter}"`));
+    expect(armsHtml(snap)).not.toContain(' coach');
     pad.tap(cue!.show!.button as Button); s.step(1);
     expect(cueOf()).toMatchObject({ learned: true });
     expect(cueOf()?.show).toBeUndefined();

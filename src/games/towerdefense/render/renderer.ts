@@ -31,6 +31,12 @@ import { levelKey } from './ground/bake';
 import { Blasts, FLAME_REACH_S, prepareBlastSprites } from './blastFx';
 import { drawFx, fxStrip, loadFxArt } from './fxArt';
 import { SQUASH, drawBurnFlames, drawBurnGround, fireShares, flameHeat, prepareBurnSprites, trackPatches, type Patch } from './burnFx';
+import type { World3D } from '../render3d/world';
+import { want3d } from './view3d';
+import { SfxBus } from './sfxBus';
+import { Coach } from './coach';
+import { FrameStats, reportLine } from './frameStats';
+import { COMFORT_SCALE, shakeComfort } from '../render3d/shake';
 
 const TAU = Math.PI * 2;
 // cue -> sound, with a rate limit (s) and volume
@@ -58,6 +64,8 @@ export class TdRenderer implements GameRenderer {
   private W = 800; private H = 600; private dpr = 1;
   private L!: TdLayout;
   private bg: HTMLCanvasElement | null = null;
+  /** 3D mode: the box holding the 3D canvas under this one */
+  private stack: HTMLDivElement | null = null;
   /** The background holds the level's real ground (not the vector stand-in). */
   private bgReal = false;
   /** Menu and loading-card pictures of the levels. */
@@ -83,6 +91,18 @@ export class TdRenderer implements GameRenderer {
   /** Painted cables for the current level and built pads (render/cableArt.ts). */
   private cables: CableBake | null = null; private cablesLevel: TdLevel | null = null;
   private hitStopUntil = 0;
+  /** the first frame of a hit-stop is drawn (hot, in 3D: an impact frame); the rest hold it */
+  private heldFrame = false;
+  /** one-shots go through a bus: priority within a frame, pitch variety */
+  private sfx = new SfxBus(play);
+  /** teaching prompts (render/coach.ts) */
+  private tips = new Coach();
+  /** frame times over the ride (render/frameStats.ts); its one-line report shows on the results with debug stats on */
+  private frames = new FrameStats(); private frameAt = -1; private riding = false; private perfLine = ''; private debugStats = false;
+  /** the rider's shake comfort (render3d/shake.ts) */
+  private comfort = 1;
+  /** the tier last drawn and when the rider last shifted (performance.now ms) */
+  private tierSeen = 0; private shiftAt = -1e9;
   /** 0..1 smoothed Overdrive (sprinting) for cable heat, flame, muzzle and edge shimmer */
   private odBlend = 0;
   private hitFx = new HitFeedback();
@@ -104,14 +124,29 @@ export class TdRenderer implements GameRenderer {
   private view: View = { P: (x, y) => this.P(x, y), rot: 0, turned: false, k: 1, dpr: 1 };
   private onPointer = (e: PointerEvent) => this.tap(e);
   private heldPointers = new Map<number, { epoch: number; kind: 'rail' | 'boost' }>();
-  private onUp = (e: PointerEvent) => this.releaseHold(e.pointerId, false);
-  private onCancel = (e: PointerEvent) => this.releaseHold(e.pointerId, true);
+  private onUp = (e: PointerEvent) => { this.releaseHold(e.pointerId, false); this.touchUp(e); };
+  private onCancel = (e: PointerEvent) => { this.releaseHold(e.pointerId, true); this.touches.delete(e.pointerId); };
+  /** 3D: fingers on the battlefield (a tap picks a pad when it lifts; a drag, pinch or twist moves the camera) */
+  private touches = new Map<number, { x: number; y: number; x0: number; y0: number; moved: boolean }>();
+  private lastTap = { t: -1, x: 0, y: 0 };
+  private recenter: HTMLButtonElement | null = null;
   private onBlur = () => {
     for (const id of [...this.heldPointers.keys()]) this.releaseHold(id, true);
     this.send?.({ type: 'railCancel' }); this.send?.({ type: 'boostCancel' });
   };
   private onVisibility = () => { if (document.hidden) this.onBlur(); };
   private onMove = (e: PointerEvent) => {
+    const f = this.touches.get(e.pointerId);
+    if (f && this.world) {
+      const q = this.local(e), prev = { x: f.x, y: f.y };
+      if (!f.moved && Math.hypot(q.x - f.x0, q.y - f.y0) < 10 && this.touches.size === 1) return;
+      for (const o of this.touches.values()) o.moved = true;
+      const other = [...this.touches.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      f.x = q.x; f.y = q.y;
+      if (other) this.world.gesture([prev, { x: other.x, y: other.y }], [q, { x: other.x, y: other.y }]);
+      else this.world.gesture([prev], [q]);
+      return;
+    }
     if (!this.heldPointers.has(e.pointerId)) return;
     const r = this.canvas.getBoundingClientRect();
     const px = (e.clientX - r.left) * this.W / r.width, py = (e.clientY - r.top) * this.H / r.height;
@@ -120,11 +155,21 @@ export class TdRenderer implements GameRenderer {
   };
 
   private hudControls = false;
+  /**
+   * The battlefield in 3D (render3d/world.ts) under this canvas, which then keeps only the HUD, menus and world-space
+   * UI (pads, cursor, reticles, hit sparks, callouts). Null: the 2D battlefield (a setting, or no WebGL2).
+   */
+  private world: World3D | null = null;
+  private worldLoad: Promise<unknown> | null = null;
+  /** the level the 3D world holds or is building, the build's progress, and a token that cancels a superseded build */
+  private worldLevel: TdLevel | null = null; private worldBuilt: TdLevel | null = null; private worldProgress = 0; private worldToken = 0;
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
     this.mounted = true;
     this.hudControls = !!ctx.hudControls;
     this.insets = ctx.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
     this.color = ctx.profile.color || this.color;
+    this.debugStats = !!ctx.profile.settings?.debugStats;
+    this.comfort = COMFORT_SCALE[shakeComfort()];
     this.aliens = new AlienLayer(import.meta.env.BASE_URL);
     this.battlefield = new Battlefield(import.meta.env.BASE_URL, (baked) => { this.bg = null; if (baked) this.art?.offer(baked, this.view.turned); });
     this.machinery = new Machinery(import.meta.env.BASE_URL);
@@ -134,7 +179,25 @@ export class TdRenderer implements GameRenderer {
     this.dpr = Math.min(2, (globalThis as { devicePixelRatio?: number }).devicePixelRatio ?? 1);
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;background:#0a0e16;touch-action:none';
-    container.appendChild(this.canvas);
+    if (want3d()) { // the 3D battlefield underneath; this canvas goes see-through over it
+      const stack = document.createElement('div'); stack.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden';
+      this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:transparent;touch-action:none';
+      container.appendChild(stack); this.stack = stack;
+      this.worldLoad = import('../render3d/world').then((m) => {
+        if (!this.mounted) return;
+        try { this.world = new m.World3D(); } catch (err) { console.warn('3D battlefield unavailable, drawing 2D', err); this.world = null; return; }
+        stack.insertBefore(this.world.canvas, stack.firstChild);
+        this.world.onHitch = (what, ms) => { if (import.meta.env.DEV) console.debug('[td] hitch', what, Math.round(ms)); if (this.riding && ms > 8) this.frames.mark(what, ms, this.frames.frames / 60); };
+        this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area); this.sendPadOrder();
+      }).catch((err) => console.warn('3D battlefield failed to load, drawing 2D', err));
+      stack.appendChild(this.canvas);
+      // back to the director's view after a gesture (it also returns on its own)
+      const rc = this.recenter = document.createElement('button');
+      rc.textContent = 'Recenter';
+      rc.style.cssText = 'position:absolute;display:none;padding:8px 14px;border-radius:8px;border:1px solid #b58a3c;background:rgba(24,20,14,0.82);color:#f0d28a;font:600 14px system-ui,sans-serif;touch-action:manipulation';
+      rc.addEventListener('click', () => { if (this.world) this.world.director.manual = null; rc.style.display = 'none'; });
+      stack.appendChild(rc);
+    } else container.appendChild(this.canvas);
     this.hud = new TdHud(ctx.send);
     this.hud.art = (l, turned, preview) => this.art?.url(l, turned, preview) ?? null;
     container.appendChild(this.hud.root);
@@ -151,10 +214,11 @@ export class TdRenderer implements GameRenderer {
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
   async ready() {
+    await this.worldLoad;
     await Promise.all([this.battlefield.loaded, this.machinery.loaded, this.aliens!.loaded, prepareBurnSprites(() => !this.mounted), Promise.resolve().then(prepareBlastSprites), loadFxArt(import.meta.env.BASE_URL)]);
     if (!this.mounted) return;
     let scale: number;
-    do {
+    if (!this.world) do {
       scale = this.k; this.view.k = scale; this.view.dpr = this.dpr;
       await this.aliens!.prepare(this.view, () => !this.mounted);
     } while (this.mounted && this.k !== scale);
@@ -172,7 +236,7 @@ export class TdRenderer implements GameRenderer {
   // The shell may send the build menu's HUD before the frame that shows the menu: re-lay at the next frame, when
   // the snapshot says whether the menu is open.
   setInsets(i: Insets) { if (JSON.stringify(i) !== JSON.stringify(this.insets)) { this.insets = i; this.insetsDirty = true; } }
-  /** The shell's Coach: the wrong-weapon nudge names the counter on the radar and rings the leading brood's blips. */
+  /** The shell's Coach: the wrong-weapon nudge lights the counter's weapon button, names it on the radar and rings the leading brood's blips. */
   coach(cue: CoachCue | null) {
     const button = cue?.id === WEAPON_MATCH_CUE ? cue.show?.button : undefined;
     if (this.hud) this.hud.coachWeapon = WEAPONS.find((w) => WEAPON_BUTTON[w] === button) ?? null;
@@ -188,6 +252,7 @@ export class TdRenderer implements GameRenderer {
     this.canvas?.removeEventListener('lostpointercapture', this.onCancel);
     this.canvas?.removeEventListener('pointermove', this.onMove);
     this.canvas?.remove();
+    this.worldToken++; this.world?.dispose(); this.world = null; this.stack?.remove();
     this.hud?.root.remove();
     stopAmbient(); this.dynamo.stop();
   }
@@ -202,6 +267,13 @@ export class TdRenderer implements GameRenderer {
    * Lay out for the current size and HUD. While the build menu is open (and briefly after it closes, until the
    * HUD returns) a HUD change keeps the in-play layout when it still fits, so the battlefield never moves.
    */
+  /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field, mirrored on some levels */
+  private sendPadOrder(force = true) {
+    const turned = this.world ? true : this.view.turned, mirrored = !!this.world?.mirrored, key = `${turned}${mirrored}`;
+    if (!force && key === this.padKey) return;
+    this.padKey = key; this.send?.({ type: 'padOrder', turned, mirrored });
+  }
+  private padKey = '';
   private relayout(force = false) {
     const key = JSON.stringify(this.insets);
     if (!force && this.L && this.menuHold) {
@@ -211,7 +283,8 @@ export class TdRenderer implements GameRenderer {
     this.laidInsets = key; this.insetsDirty = false;
     this.L = layout(this.W, this.H, this.insets, this.hudControls, this.geo.level); this.hud?.resize(this.L, this.W); this.bg = null;
     this.view.turned = this.L.field.turned; this.view.rot = this.L.field.turned ? Math.PI / 2 : 0;
-    this.send?.({ type: 'padOrder', turned: this.view.turned });
+    this.world?.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
+    this.sendPadOrder();
   }
 
   /**
@@ -270,8 +343,8 @@ export class TdRenderer implements GameRenderer {
   }
 
   // ---------- coordinates ----------
-  private P(x: number, y: number) { return toScreen(this.L.field, { x, y }); }
-  private get k() { return this.L.field.k; }
+  private P(x: number, y: number) { return this.world ? this.world.project(x, y) : toScreen(this.L.field, { x, y }); }
+  private get k() { return this.world ? this.world.k : this.L.field.k; }
 
   // ---------- taps ----------
   private tap(e: PointerEvent) {
@@ -292,13 +365,41 @@ export class TdRenderer implements GameRenderer {
       }
     }
     const s = this.snap; if (!s || s.phase !== 'run' || s.over || py > this.L.UH) return;
-    const w = toWorld(this.L.field, { x: px, y: py });
+    if (this.world && !s.workshop && this.touches.size < 2) { // decide on lift: a tap picks a pad, a drag moves the camera
+      e.preventDefault(); this.canvas.setPointerCapture?.(e.pointerId);
+      this.touches.set(e.pointerId, { x: px, y: py, x0: px, y0: py, moved: false });
+      return;
+    }
+    this.padTap(px, py, e);
+  }
+  private local(e: PointerEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (this.W / r.width), y: (e.clientY - r.top) * (this.H / r.height) };
+  }
+  private touchUp(e: PointerEvent) {
+    const f = this.touches.get(e.pointerId); if (!f) return;
+    this.touches.delete(e.pointerId);
+    if (this.canvas.hasPointerCapture?.(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    if (f.moved || this.touches.size) return;
+    const now = performance.now() / 1000;
+    if (!this.padTap(f.x0, f.y0, e) && this.world) {
+      // a double tap on open ground: the whole map, or back to the action
+      if (now - this.lastTap.t < 0.35 && Math.hypot(f.x0 - this.lastTap.x, f.y0 - this.lastTap.y) < 40) { this.world.director.recenter(); this.lastTap.t = -1; }
+      else this.lastTap = { t: now, x: f.x0, y: f.y0 };
+    }
+  }
+  /** a tap at (px, py) on the field: the build menu of the pad (or base) under it; false when none is */
+  private padTap(px: number, py: number, e: Event): boolean {
+    const s = this.snap; if (!s || s.phase !== 'run' || s.over) return false;
+    const w = this.world ? this.world.pick(px, py) : toWorld(this.L.field, { x: px, y: py });
     const targets = [...this.geo.pads, { id: this.geo.basePad, x: this.geo.base.x, y: this.geo.base.y }].map(p => ({ ...p, distance: Math.hypot(w.x - p.x, w.y - p.y) }))
       .sort((a, b) => a.distance - b.distance);
     const closest = targets[0];
     if (closest.distance < Math.max(closest.id === this.geo.basePad ? 10 : 5.5, 22 / this.k)) {
       e.preventDefault(); this.send?.({ type: 'pad', pad: closest.id, epoch: s.inputEpoch });
+      return true;
     }
+    return false;
   }
   private releaseHold(id: number, cancel: boolean) {
     const pointer = this.heldPointers.get(id); if (!pointer) return;
@@ -340,6 +441,12 @@ export class TdRenderer implements GameRenderer {
     const b = this.P(this.geo.base.x, this.geo.base.y);
     g.fillStyle = '#2a2620'; g.beginPath(); g.arc(b.x, b.y, (this.geo.level.turretR + 1) * k, 0, TAU); g.fill();
   }
+  /** a regular polygon (n sides, radius r game units) lying on the 3D ground around (x, y), as a path */
+  private groundPoly(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, a0: number) {
+    g.beginPath();
+    for (let i = 0; i < n; i++) { const a = a0 + i / n * TAU, q = this.P(x + Math.cos(a) * r, y + Math.sin(a) * r); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }
+    g.closePath();
+  }
   private hex(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
     g.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + Math.PI / 6; i ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath();
   }
@@ -366,7 +473,7 @@ export class TdRenderer implements GameRenderer {
     } else if (h.cls === 'resisted') {
       this.burst(x, y, '#c8ccd2', 3, 24 * k, 0.35 * k, 0.22);
       if (room()) { const a = Math.random() * TAU, v = 60 * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.16, size: 2.2 * k, color: '#eef2f6', kind: 'streak' }); }
-      play('clank', { minGapS: 0.07, vol: 0.55, pitch: 0.9 + Math.random() * 0.2 });
+      this.sfx.want('clank', { minGapS: 0.07, vol: 0.55, pitch: 0.95 });
     }
     if (h.big && h.dmg >= 1) this.particles.push({ x: x + (Math.random() - 0.5) * 2 * k, y: y - 3 * k, vx: 0, vy: -14 * k, age: 0, life: 0.6, size: Math.max(11, 2.2 * k), color: h.cls === 'strong' ? '#ffe9a8' : h.cls === 'resisted' ? '#b8bcc4' : '#ffffff', kind: 'text', text: `${Math.round(h.dmg)}` });
   }
@@ -448,7 +555,7 @@ export class TdRenderer implements GameRenderer {
         glowAt(g, '#ff9a3a', lx, ly, 1.6 * k, 0.9);
       }
       g.restore();
-      if (this.wall - this.alarmAt > ALARM_EVERY_S) { this.alarmAt = this.wall; play('alarm', { vol: 0.4 }); }
+      if (this.wall - this.alarmAt > ALARM_EVERY_S) { this.alarmAt = this.wall; this.sfx.want('alarm', { vol: 0.4 }); }
     }
   }
   /** A fuel-blooded red alien killed by fire bursts into flame: the painted ignition burst. */
@@ -504,18 +611,44 @@ export class TdRenderer implements GameRenderer {
     }
   }
 
+  /** cadence eased over a fraction of a stroke (the 3 s average lags a surge by seconds): the hum follows the legs */
+  private cadenceQ = 0; private cadenceAt = 0;
+  private quickCadence(bike: Readonly<BikeState>): number {
+    const now = performance.now(), dt = this.cadenceAt ? Math.min(0.1, (now - this.cadenceAt) / 1000) : 1; this.cadenceAt = now;
+    const raw = bike.raw?.cadence ?? bike.cadence3s;
+    this.cadenceQ += (raw - this.cadenceQ) * Math.min(1, dt / 0.35);
+    return this.cadenceQ;
+  }
+  /** Frame times while riding; when a ride ends, its report becomes the results' perf line (and the console's). */
+  private trackFrames(s: TdSnapshot, run: boolean, nowMs: number) {
+    if (run) {
+      if (!this.riding) { this.riding = true; this.frames.reset(); this.frameAt = -1; }
+      if (this.frameAt > 0) this.frames.add(nowMs - this.frameAt);
+      this.frameAt = nowMs;
+      return;
+    }
+    this.frameAt = -1;
+    if (s.loading) return; // a level change mid-ride: the ride goes on
+    if (!this.riding) return;
+    this.riding = false;
+    if (this.frames.frames < 600) return; // under ~10 s: nothing to say
+    const r = this.frames.report();
+    this.perfLine = reportLine(r);
+    console.info('[td] frame report', r);
+    try { const k = 'td.perf', list = JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[]; list.unshift({ at: new Date().toISOString(), ...r }); localStorage.setItem(k, JSON.stringify(list.slice(0, 5))); } catch { /* storage unavailable */ }
+  }
   /** New sim fx (by id) become particles / shake / flashes once. */
   private consumeFx(s: TdSnapshot, allowHitStop: boolean) {
     const k = this.k;
     for (const f of s.fx) {
       if (f.id <= this.lastFx) continue;
       this.lastFx = Math.max(this.lastFx, f.id);
-      if (f.kind === 'burst' && allowHitStop) play('ignite', { minGapS: 0.08, vol: 0.8 });
+      if (f.kind === 'burst' && allowHitStop) this.sfx.want('ignite', { minGapS: 0.08, vol: 0.8 });
       if (f.kind === 'death') {
         const c = COL[f.color], { x, y } = this.P(f.x, f.y);
-        if (allowHitStop && !f.big) play('chitinCrunch', { minGapS: 0.05, vol: 0.7, pitch: 0.85 + Math.random() * 0.3 });
-        this.burst(x, y, c, f.big ? (this.aliens?.ready ? 10 : 26) : 8, (f.big ? 40 : 26) * k, (f.big && !this.aliens?.ready ? 1 : 0.6) * k, f.big ? 0.6 : 0.45); // puppets: gibs carry heavy deaths
-        if (f.big) {
+        if (allowHitStop && !f.big) this.sfx.want('chitinCrunch', { minGapS: 0.05, vol: 0.7 });
+        if (!this.world) this.burst(x, y, c, f.big ? (this.aliens?.ready ? 10 : 26) : 8, (f.big ? 40 : 26) * k, (f.big && !this.aliens?.ready ? 1 : 0.6) * k, f.big ? 0.6 : 0.45); // puppets: gibs carry heavy deaths
+        if (f.big && !this.world) { // (3D: the alien's own gibs, ichor and fire carry its death)
           if (!f.fire) this.ring(x, y, c, 1 * k, 9 * k, 0.45); // a fire death bursts into painted flame instead
           // Killed in the fire: the smoke climbs away with the fire's soot instead of parking a grey cloud over the flames.
           for (let i = 0; i < 4; i++) this.particles.push(f.fire
@@ -532,15 +665,16 @@ export class TdRenderer implements GameRenderer {
         }
       } else if (f.kind === 'bossIntro') {
         if (!allowHitStop) continue;
-        this.intro = { at: this.wall, wave: f.wave, color: f.color }; this.shake = Math.max(this.shake, 0.55); play('rumble', { vol: 1.2 }); play('roar', { vol: 0.6, pitch: 0.7 });
+        this.intro = { at: this.wall, wave: f.wave, color: f.color }; this.shake = Math.max(this.shake, 0.55); this.sfx.want('rumble', { vol: 1.2 }); this.sfx.want('roar', { vol: 0.6, pitch: 0.7 });
       } else if (f.kind === 'hitStop') {
         if (allowHitStop) this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + Math.min(0.1, f.seconds) * 1000);
       } else if (f.kind === 'boom' && f.mortar) { // a Mortar shell throws gravel and hot shrapnel, not fire
         const { x, y } = this.P(f.x, f.y);
-        this.blasts.mortar(x, y, f.x, f.y, f.r, k, s.t);
+        if (!this.world) this.blasts.mortar(x, y, f.x, f.y, f.r, k, s.t);
         this.shake = Math.max(this.shake, 0.3);
       } else if (f.kind === 'boom' || f.kind === 'burst') {
         const { x, y } = this.P(f.x, f.y);
+        if (this.world) { this.shake = Math.max(this.shake, 0.25); continue; } // 3D: the lava bomb's own burst and burning ground
         if (f.kind === 'burst') this.blasts.ignite(x, y, f.r * k * 2.6); // a red alien's ignition splashes its neighbours
         else this.blasts.fireball(x, y, f.r, k);
         // A fireball splashes burning embers outward; the ground fire (burnFx) and a hot flash (drawFx) do the rest.
@@ -571,7 +705,7 @@ export class TdRenderer implements GameRenderer {
     for (const c of s.cues) {
       if (c.id <= this.lastCue) continue;
       this.lastCue = c.id;
-      const m = CUES[c.name]; if (m) play(m.s, { minGapS: m.gap, vol: m.vol, pitch: m.pitch });
+      const m = CUES[c.name]; if (m) this.sfx.want(m.s, { minGapS: m.gap, vol: m.vol, pitch: m.pitch });
       this.dynamo.cue(c.name);
     }
   }
@@ -589,13 +723,24 @@ export class TdRenderer implements GameRenderer {
     if (!this.L) this.relayout();
     if (s.garage) this.readyMenu(s);
     else if (this.artWish) { this.artWish = ''; this.art?.want([]); } // no menu art baking during play
-    if (!this.bg) this.bg = this.buildBg();
-    // A new level waits (sim `loading`) until its real ground is drawable; meanwhile the menu frame stays up under
-    // the loading card. Usually the menu already baked it, and the level appears at once.
-    const waiting = !!s.loading && !this.bgReal;
+    if (this.world) this.ensureWorld();
+    else if (!this.bg) this.bg = this.buildBg();
+    // A new level waits (sim `loading`) until its real ground is drawable (3D: its world is built); meanwhile the menu
+    // frame stays up under the loading card. Usually the menu already baked it (2D), and the level appears at once.
+    const world = this.world && this.worldBuilt === this.geo.level ? this.world : null;
+    const waiting = !!s.loading && (this.world ? !world : !this.bgReal);
     if (!s.loading) this.readySent = false;
     else if (!waiting && !this.readySent) { this.readySent = true; cableRoutes(this.geo.level); this.send?.({ type: 'levelReady' }); } // routes are cached: plan them under the loading card
-    this.hud.render(s, this.L, this.W, waiting ? { progress: this.battlefield.progress(this.geo.level) } : null);
+    const nowMs = performance.now(), run = s.phase === 'run' && !s.over && !s.loading;
+    this.trackFrames(s, run, nowMs);
+    if (run && this.tierSeen && s.tier !== this.tierSeen) { // a shift answers at once: clunk, turret rock, tier flash
+      const dir = Math.sign(s.tier - this.tierSeen);
+      this.sfx.want('clank', { vol: 0.9, pitch: dir > 0 ? 1.3 : 0.8 }, 10); this.shiftAt = nowMs; this.world?.shiftTier(dir);
+    }
+    this.tierSeen = run ? s.tier : 0;
+    const intro = this.world?.director.introduces(s);
+    const extras = { tip: this.tips.tip(s, intro ? { kind: intro.kind, element: intro.element } : null), shiftK: Math.max(0, 1 - (nowMs - this.shiftAt) / 600), perf: this.debugStats ? this.perfLine : '' };
+    this.hud.render(s, this.L, this.W, waiting ? { progress: this.world ? this.worldProgress : this.battlefield.progress(this.geo.level) } : null, extras);
     if (waiting) { this.holdMenuFrame(); return; }
     this.heldDim = false;
     const g = this.g, k = this.k, L = this.L;
@@ -606,31 +751,52 @@ export class TdRenderer implements GameRenderer {
     const t = s.t;
     this.playCues(s);
     this.consumeFx(s, !firstFrame);
-    if (s.phase === 'run') { for (const h of this.hitFx.hits(s.enemies, s.t)) this.hitFeedback(h); for (const c of this.hitFx.callouts(s.fx, s.t)) this.callout(c); }
+    if (s.phase === 'run') {
+      for (const h of this.hitFx.hits(s.enemies, s.t)) this.hitFeedback(h);
+      for (const c of this.hitFx.callouts(s.fx, s.t)) { this.callout(c); if (c.key.startsWith('multi') && !firstFrame) this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + 45); }
+    }
     { // Exposed window: the first hit on the boss lands in slow motion (one short freeze, capped like hit-stop)
       const b = s.enemies.find((e) => e.kind === 'boss'), w = this.exposedWindow;
       if (b?.exposed && !w.open) { w.open = true; w.since = s.t; w.slowed = false; } else if (!b?.exposed) w.open = false;
       if (b && w.open && !w.slowed && b.hitT >= w.since && b.hitT > 0 && !firstFrame) { w.slowed = true; this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + 100); this.flash = { color: COL.gold, a: Math.max(this.flash.a, 0.18) }; }
     }
     this.dynamo.update({
-      active: s.phase === 'run' && !s.over, cadence: bike.cadence3s, ftpFraction: bike.ftpFraction, crankRevs: bike.crankRevs, overdrive: s.overdrive,
+      active: s.phase === 'run' && !s.over, cadence: this.quickCadence(bike), ftpFraction: bike.ftpFraction, crankRevs: bike.crankRevs, overdrive: s.overdrive,
       weapon: s.weapon, gatlingFiring: s.fx.reduce((n, f) => n + (f.kind === 'tracer' && t - f.t0 < 0.2 ? 1 : 0), 0),
       flaming: s.flaming, flamePower: s.flamePower, railCharging: s.railCharging, railProgress: s.railProgress, railFull: s.railCharges >= s.railMaxCharges,
     }, s.t, realDt);
-    if (performance.now() < this.hitStopUntil) return;
+    this.sfx.flush();
+    // hit-stop: the world holds still for a few frames (the DOM HUD and sound carry on); its first frame is drawn hot
+    if (performance.now() < this.hitStopUntil) {
+      if (this.heldFrame) return;
+      this.heldFrame = true; if (this.world) this.world.impact = 1; else this.flash = { color: '#fff6e0', a: Math.max(this.flash.a, 0.1) };
+    } else this.heldFrame = false;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.bg, 0, 0);
+    if (this.world) {
+      g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      if (world) world.shake = this.shake * this.comfort;
+      world?.render(s, bike); this.sendPadOrder(false);
+      const rc = this.recenter, free = world?.director.mode === 'free';
+      if (rc && (rc.style.display !== 'none') !== free) {
+        const R = this.L.area;
+        rc.style.display = free ? 'block' : 'none'; rc.style.right = `${Math.max(8, this.W - (R.x + R.w) + 8)}px`; rc.style.top = `${Math.max(8, R.y + 8)}px`;
+      }
+    }
+    else g.drawImage(this.bg!, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.hits = [];
 
     // camera shake (field only)
     this.shake = Math.max(0, this.shake - realDt * 2.5);
-    const sh = this.shake * this.shake * 1.6 * k;
+    // (3D: the world's camera shakes instead, and the overlay follows it through project())
+    const sh = this.world ? 0 : this.shake * this.shake * 1.6 * k * this.comfort;
     g.save(); g.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
 
     const { x: bx, y: by } = this.P(this.geo.base.x, this.geo.base.y), rot = this.view.rot;
     this.view.k = k; this.view.dpr = this.dpr;
+    if (this.world) this.overlay3d(g, s, t, realDt, firstFrame, bx, by);
+    else {
     this.battlefield.hive(g, this.view, s);
     // Shade and light the ground before actors: coloured silhouettes retain their contrast.
     this.battlefield.lighting(g, this.view, s, this.W, this.H);
@@ -702,6 +868,7 @@ export class TdRenderer implements GameRenderer {
       this.drawPads(g, s, t);
       if (!this.machinery.base(g, this.view, s, bike)) drawBase(g, { x: bx, y: by, k, t, spin: bike.crankRevs * TAU * 0.5, grid: 0.5, color: this.color, hpFrac: 1, hurt: 99, weapon: 'gatling', aim: Math.sin(t * 0.5) * 0.6 + rot, swapK: 1, muzzle: 0, overdrive: false, railCharge: 0, flaming: false });
     }
+    }
     this.stepParticles(realDt);
     this.blasts.step(realDt, k);
     g.restore();
@@ -714,7 +881,7 @@ export class TdRenderer implements GameRenderer {
     // foreground UI (never under the HUD band)
     if (s.phase === 'run') {
       if (!this.hudControls) this.hits.push(...drawDock(g, s, L, bike.powerZone));
-      if (s.workshop) this.hits.push(...drawConstruction(g, s, L, this.W));
+      if (s.workshop) this.hits.push(...drawConstruction(g, s, L, this.W, this.world ? (p) => this.P(p.x, p.y) : undefined));
     }
 
     { // boss arrival name card: slams in, holds, fades (2.8 s), centred where the event banner sits
@@ -751,6 +918,48 @@ export class TdRenderer implements GameRenderer {
     if (s.over) { g.fillStyle = 'rgba(5,6,10,0.5)'; g.fillRect(0, 0, this.W, this.H); }
   }
 
+  /**
+   * The 3D battlefield's overlay (the world itself is drawn underneath, render3d/world.ts): the aim line, enemy
+   * markers, hit sparks and callouts, pads and the D-pad cursor, tower level pips, base damage sparks and the Railgun's
+   * charge ring. Everything the 3D scene shows itself (ground, cables, towers, aliens, turret, shots, fire) is left out.
+   */
+  private overlay3d(g: CanvasRenderingContext2D, s: TdSnapshot, t: number, realDt: number, firstFrame: boolean, bx: number, by: number) {
+    const k = this.k;
+    if (s.phase !== 'run') { this.drawPads(g, s, t); return; }
+    this.odBlend = stepBlend(this.odBlend, s.overdrive && !s.over, realDt);
+    this.trackDrops(s, firstFrame);
+    const aim = s.aimAngle, tip = this.geo.base, reach = s.weapon === 'flame' ? s.flameRange : 100;
+    const end = this.P(tip.x + Math.sin(aim) * reach, tip.y - Math.cos(aim) * reach);
+    g.strokeStyle = WEAPON_COLOR[s.weapon]; g.globalAlpha = s.targetId ? 0.18 : 0; g.lineWidth = Math.max(1, k * 0.3); g.setLineDash([2 * k, 2 * k]);
+    g.beginPath(); g.moveTo(bx, by); g.lineTo(end.x, end.y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    const live = new Set<number>(), marks: Array<() => void> = [];
+    for (const e of s.enemies) {
+      live.add(e.id);
+      const { x, y } = this.P(e.x, e.y), lift = (e.flying ? 3 : 1) * k, prev = this.heading.get(e.id);
+      let h = prev?.h ?? Math.atan2(by - y, bx - x);
+      if (prev && Math.hypot(x - prev.x, y - prev.y) > 0.3) { const nh = Math.atan2(y - prev.y, x - prev.x); h = prev.h + angleLerp(prev.h, nh, 0.3); }
+      this.heading.set(e.id, { x, y, h });
+      if (e.kind === 'boss') marks.push(() => this.bossTrick(g, e, s, x, y - lift, h, t));
+      if (e.id === s.targetId || e.id === s.lock?.id) marks.push(() => this.reticle(g, e, x, y - lift, t, e.id === s.lock?.id));
+      if (e.dazed) marks.push(() => this.daze(g, e, x, y - lift, t));
+    }
+    for (const id of this.heading.keys()) if (!live.has(id)) this.heading.delete(id);
+    this.drawParticles(g);
+    this.drawWorldUi(g, s, t, marks);
+    this.baseDamage(g, s, bx, by);
+    if (s.weapon === 'rail' && s.swapLeft <= 0) this.railRing(g, s, bx, by, k, t);
+  }
+  /** Build the 3D world for the level the sim is on (once per level; a newer level cancels an older build). */
+  private ensureWorld() {
+    const world = this.world!, level = this.geo.level;
+    if (this.worldLevel === level) return;
+    this.worldLevel = level; this.worldBuilt = null; this.worldProgress = 0;
+    const token = ++this.worldToken;
+    if (this.L) world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
+    void world.load(level, () => token !== this.worldToken || !this.mounted, (p) => { if (token === this.worldToken) this.worldProgress = p; })
+      .then((ok) => { if (ok && token === this.worldToken) this.worldBuilt = level; })
+      .catch((err) => { console.error('3D battlefield failed to build', err); if (token === this.worldToken) this.worldBuilt = level; });
+  }
   /**
    * Power cables from under the deck to each built tower (routes: render/cables.ts; painted bitmaps and the power
    * indicator: render/cableArt.ts). At ordinary power the cables are quiet with a steady green socket lamp per tower;
@@ -905,15 +1114,22 @@ export class TdRenderer implements GameRenderer {
         const kind = built?.kind ?? ws!.rows[ws!.row]?.tower, lv = built ? Math.min(5, built.level + (ws!.rows[ws!.row]?.kind === 'upgrade' ? 1 : 0)) : 1;
         if (kind) {
           const rr = TOWERS[kind].range * LEVEL_RANGE[lv - 1] * k;
-          g.fillStyle = TOWER_ICON_COLOR[kind] + '14'; g.beginPath(); g.arc(x, y, rr, 0, TAU); g.fill();
+          const ring = () => this.world ? this.groundPoly(g, p.x, p.y, rr / k, 48, 0) : (g.beginPath(), g.arc(x, y, rr, 0, TAU));
+          g.fillStyle = TOWER_ICON_COLOR[kind] + '14'; ring(); g.fill();
           g.strokeStyle = TOWER_ICON_COLOR[kind] + '88'; g.lineWidth = Math.max(1, k * 0.3); g.setLineDash([1.5 * k, 1.5 * k]);
-          g.beginPath(); g.arc(x, y, rr, 0, TAU); g.stroke(); g.setLineDash([]);
+          ring(); g.stroke(); g.setLineDash([]);
         }
         g.strokeStyle = '#ffd24a'; g.lineWidth = Math.max(2, k * 0.5);
-        this.hex(g, x, y, (5.2 + Math.sin(t * 6) * 0.3) * k); g.stroke();
-        if (!built && kind) { g.globalAlpha = 0.45; drawTower(g, { pad: p.id, kind, level: 1, angle: 0, charge: 1, firedAt: -9 }, x, y, k, t, 1); g.globalAlpha = 1; }
+        if (this.world) this.groundPoly(g, p.x, p.y, 3.4 + Math.sin(t * 6) * 0.2, 6, Math.PI / 6); else this.hex(g, x, y, (5.2 + Math.sin(t * 6) * 0.3) * k);
+        g.stroke();
+        if (!built && kind && !this.world) { g.globalAlpha = 0.45; drawTower(g, { pad: p.id, kind, level: 1, angle: 0, charge: 1, firedAt: -9 }, x, y, k, t, 1); g.globalAlpha = 1; }
       } else if (!built && s.phase === 'run') {
-        // The build marker: a hex outline, brighter when a tower is affordable.
+        // The build marker: a hex outline, brighter when a tower is affordable (3D: on the pad's own plate, only then)
+        if (this.world) {
+          if (s.scrap < 60) continue;
+          g.strokeStyle = `rgba(255,210,74,${0.3 + 0.2 * Math.sin(t * 3 + p.id)})`; g.lineWidth = Math.max(1.5, k * 0.25);
+          this.groundPoly(g, p.x, p.y, 2.75, 6, Math.PI / 6); g.stroke(); continue;
+        }
         g.strokeStyle = s.scrap >= 60 ? `rgba(255,210,74,${0.45 + 0.25 * Math.sin(t * 3 + p.id)})` : 'rgba(255,255,255,0.18)';
         g.lineWidth = Math.max(1.5, k * 0.3); this.hex(g, x, y, 3.6 * k); g.stroke();
       }
@@ -977,7 +1193,7 @@ export class TdRenderer implements GameRenderer {
       g.restore();
     }
     const charge = s.boss?.id === e.id ? s.boss.charge : null;
-    if (charge) {
+    if (charge && !this.world) { // (3D: the charge streak burns down the road itself, render3d/telegraph.ts)
       const pulse = charge === 'warn' ? 0.5 + 0.5 * Math.sin(t * 16) : 1, len = r * (charge === 'warn' ? 1.6 : 2.4);
       g.save(); g.globalAlpha = 0.35 + 0.5 * pulse; g.strokeStyle = COL.red; g.lineWidth = Math.max(2, this.k * 0.6);
       for (let i = 0; i < 3; i++) { // chevrons along its heading

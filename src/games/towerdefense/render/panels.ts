@@ -9,6 +9,10 @@ import { STAGE_NAME, flowLabel, rideObjective } from './objectives';
 import { levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } from './levelSelect';
 import type { TdLevel } from '../sim/level';
 import { THEME_CSS } from './theme';
+import type { CoachTip } from './coach';
+
+/** what the renderer adds to the HUD beyond the snapshot: a coaching tip, the tier-shift flash (1 → 0), the results' frame report */
+export interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string }
 
 export interface Hit extends Box { action: unknown }
 /** Below this width the HUD goes narrow: one column of ride-select cards, with landscape-shaped pictures. */
@@ -42,11 +46,24 @@ const CSS = `
 .td-key:active { transform:translateY(1px); box-shadow:inset 0 2px 4px #000; }
 .td-key.cue { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 12px #e8b24a99; animation:td-cue 1.2s ease-in-out infinite; }
 @keyframes td-cue { 50% { box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 18px 2px #ffdb8ecc; } }
+.td-arms { display:flex; gap:6px; margin-top:5px; pointer-events:auto; }
+.td-arm { position:relative; flex:none; width:42px; height:34px; display:grid; place-items:center; padding:0; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:var(--td-dim);
+  background:linear-gradient(180deg, #ffffff10, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
+.td-arm svg { position:relative; width:26px; height:22px; }
+.td-arm::after { content:""; position:absolute; left:6px; right:6px; bottom:3px; height:3px; border-radius:2px; background:var(--arm); opacity:.85; }
+.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 30%, transparent); }
+.td-arm.on { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000; }
+.td-arm:active { transform:translateY(1px); }
+.td-arm.coach { color:var(--arm); border-color:var(--arm); box-shadow:0 0 0 2px var(--arm), 0 0 12px 3px var(--arm); }
+.td-hud[data-compact=true] .td-arm { width:36px; height:28px; } .td-hud[data-compact=true] .td-arm svg { width:22px; height:18px; }
 .td-next { grid-area:next; min-width:0; justify-self:end; }
 .td-tier { grid-area:tier; min-width:0; display:flex; flex-direction:column; gap:6px; pointer-events:auto; --v:var(--td-text); }
 .td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
 .td-hud:not([data-narrow=true]):not([data-column=true]) .td-tier { width:min(320px, 42vw); }
 .td-tier-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.td-tier-name { --shift:0; display:inline-block; transform:scale(calc(1 + .28 * var(--shift))); text-shadow:0 0 calc(14px * var(--shift)) var(--td-brassHi, #ffd24a); }
+.td-perf { display:block; margin-top:6px; opacity:.7; font-size:12px; font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .td-tier-name { transform:none; } }
 .td-tier-foot { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
 .td-tier-foot > span { flex:none; font-size:14px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--v); }
 .td-tier-head > .td-key { width:36px; height:30px; font-size:20px; }
@@ -349,7 +366,22 @@ export function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on'
  * watts. Keep the needle in the lit block: left of it the shots shrink, right of it you belong a tier up. The header
  * holds the − / + keys (the one toward the called tier glows), the tier and a one-word verdict.
  */
-export function tierHtml(s: TdSnapshot): string {
+/** what each weapon counters (its button's underline) and its icon */
+const ARM: Record<Weapon, { brood: Element; icon: string }> = {
+  gatling: { brood: 'blue', icon: '<rect x="3" y="6" width="17" height="2.6" rx="1"/><rect x="3" y="10" width="17" height="2.6" rx="1"/><rect x="3" y="14" width="17" height="2.6" rx="1"/><rect x="18" y="4.5" width="4" height="13.5" rx="1.2"/>' },
+  flame: { brood: 'red', icon: '<path d="M13 2c1 4-3 5-3 9a3 3 0 0 0 6 0c0-1.5-.6-2.4-.6-2.4 2.3 1.2 3.6 3.4 3.6 5.9A6 6 0 0 1 7 15c0-6 6-7 6-13z"/>' },
+  rail: { brood: 'purple', icon: '<rect x="2" y="5" width="20" height="2.4" rx="1"/><rect x="2" y="15" width="20" height="2.4" rx="1"/><path d="M5 11.2h14l-3-2.4v1.6H5zM19 11.2H5l3 2.4v-1.6h11z"/>' },
+};
+/** the weapon icons: tap one to mount it (the mounted one lit, a mount in progress filling; `coach`: the counter the shell's Coach points at) */
+export function armsHtml(s: TdSnapshot, coach: Weapon | null = null): string {
+  return `<div class="td-arms" role="group" aria-label="Weapons">${WEAPONS.map((w) => {
+    const on = s.weapon === w, mounting = on && s.swapLeft > 0, fill = mounting ? 1 - s.swapLeft / Math.max(1e-3, s.swapS) : 0;
+    return `<button class="td-arm${on && !mounting ? ' on' : ''}${coach === w && !on ? ' coach' : ''}" style="--arm:${color(ARM[w].brood)}" data-command="weapon" data-weapon="${w}" aria-pressed="${on}" aria-label="${WEAPON_NAME[w]}, strong vs ${ARM[w].brood}${mounting ? ', mounting' : ''}">`
+      + `${mounting ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
+  }).join('')}</div>`;
+}
+/** `shiftK`: 1 right after a shift, easing to 0 (the tier name flashes and pops so the shift reads before the trainer eases) */
+export function tierHtml(s: TdSnapshot, shiftK = 0): string {
   const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
   const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
   const pct = (ftp: number) => `${(Math.min(1, Math.max(0, (ftp - lo) / span)) * 100).toFixed(1)}%`;
@@ -360,7 +392,7 @@ export function tierHtml(s: TdSnapshot): string {
   }).join('');
   const key = (step: -1 | 1) => `<button class="td-key${(step > 0 ? call > s.tier : call < s.tier) ? ' cue' : ''}" data-command="tier" data-step="${step}" aria-label="Tier ${step > 0 ? 'up' : 'down'}">${step > 0 ? '+' : '−'}</button>`;
   return `<div class="td-tier ${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}${call !== s.tier ? `, the wave calls for ${roman(call)}` : ''}">`
-    + `<div class="td-tier-head">${key(-1)}<b class="td-tier-name">Tier ${roman(s.tier)}</b>${key(1)}</div>`
+    + `<div class="td-tier-head">${key(-1)}<b class="td-tier-name"${shiftK > 0.01 ? ` style="--shift:${shiftK.toFixed(2)}"` : ''}>Tier ${roman(s.tier)}</b>${key(1)}</div>`
     + `<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}`
     + `<b class="td-needle" style="left:${pct(s.power.nowFtp)}"></b></div>`
     + `<div class="td-tier-foot"><strong class="td-verdict">${esc(v.word)}</strong><span>${watts(s, s.power.nowFtp)} W</span></div></div>`;
@@ -408,11 +440,22 @@ export class TdHud {
   private markup = new WeakMap<HTMLElement, string>();
   /** The counter weapon while the shell's Coach shows the wrong-weapon nudge (TdRenderer.coach), else null. */
   coachWeapon: Weapon | null = null;
+  /** the sim's input epoch at the last update (weapon presses carry it, as the shell's buttons did) */
+  private epoch = 0;
 
   constructor(private send?: (a: unknown) => void) {
     this.root.className = 'td-hud';
     const style = document.createElement('style'); style.textContent = CSS + THEME_CSS; this.root.append(style);
     this.root.addEventListener('pointerdown', this.onSwipeStart);
+    // weapons mount on the press (the card redraws often; a click could land on a replaced button)
+    this.root.addEventListener('pointerdown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
+      if (b) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+    });
+    this.root.addEventListener('keydown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
+      if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+    });
     this.root.addEventListener('pointerup', this.onSwipeEnd);
     this.root.addEventListener('pointercancel', () => { this.swipe = null; });
     this.root.addEventListener('keydown', e => { // the cards are role=button divs (they hold ◀ ▶ buttons)
@@ -485,7 +528,7 @@ export class TdHud {
     for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menu, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
     if (L.objective) this.place(this.objective, L.objective);
   }
-  render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null) {
+  render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
     this.resize(L, W);
     const turned = L.field.turned, art: ArtLookup = (l, preview) => this.art?.(l, turned, preview) ?? null;
     const cardTurned = turned || W < NARROW_W, cardArt: ArtLookup = (l, preview) => this.art?.(l, cardTurned, preview) ?? null;
@@ -501,6 +544,7 @@ export class TdHud {
       }
     }
     const run = s.phase === 'run' && !loading, bd = s.brood;
+    this.epoch = s.inputEpoch;
     for (const el of [this.status, this.current]) el.hidden = !run;
     const pct = (n: number) => `${Math.max(0, Math.min(100, n * 100))}%`;
     const f = s.flow, segK = f ? 1 - f.leftS / Math.max(1, f.leftS + s.waveElapsed) : 0;
@@ -513,11 +557,11 @@ export class TdHud {
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
       : L.objective ? '' : radarHtml(s, 'h', this.scope.h, this.coachWeapon);
     const counters = { gatling: 'blue', flame: 'red', rail: 'purple' }[s.weapon];
-    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small></div>${run ? tierHtml(s) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
+    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s, this.coachWeapon) : ''}</div>${run ? tierHtml(s, extras.shiftK ?? 0) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
     if (boss) {
-      headline = boss.pending ? `Phase ${boss.phase + 1} in ${Math.ceil(boss.countdownS)}s` : boss.charge === 'warn' ? 'Ram charge incoming' : boss.charge === 'on' ? 'Ram charging' : boss.exposed ? `Exposed · ${Math.ceil(boss.windowLeftS)}s` : boss.telegraph ? `Sprint in ${Math.ceil(boss.windowLeftS)}s` : '';
+      headline = boss.pending ? `Phase ${boss.phase + 1} in ${Math.ceil(boss.countdownS)}s` : boss.charge === 'warn' ? 'Emberglut charge incoming' : boss.charge === 'on' ? 'Emberglut charging' : boss.exposed ? `Exposed · ${Math.ceil(boss.windowLeftS)}s` : boss.telegraph ? `Sprint in ${Math.ceil(boss.windowLeftS)}s` : '';
       sub = boss.pending ? BOSS_ESCALATION[boss.color] : boss.charge ? 'Tier IV+ fire bogs the charge down' : 'Shift to V or sprint for ×1.5 damage';
     }
     const intro = s.fx.some((f) => f.kind === 'bossIntro' && s.t - f.t0 < f.life); // the canvas name card owns this moment
@@ -526,12 +570,14 @@ export class TdHud {
       this.bossBar.className = `td-box td-bossbar ${boss.color}${boss.exposed ? ' exposed' : boss.telegraph ? ' telegraph' : ''}`;
       this.html(this.bossBar, bossBarHtml(boss));
     }
+    const tip = extras.tip && s.flow?.stage !== 'boss' ? extras.tip : null;
+    if (!headline && tip) { headline = tip.title; sub = tip.target; }
     if (!headline && bn && s.t - bn.t0 < 4 && !intro) { headline = bn.text; sub = bn.sub; }
     this.event.hidden = !!L.objective || !run || incoming || !!s.workshop || !headline;
     this.html(this.event, `<b>${esc(headline)}</b><span>${esc(sub)}</span>`);
     this.objective.hidden = !L.objective || !run || !!s.workshop;
     if (L.objective) {
-      const o = rideObjective(s);
+      const o = tip ? { label: 'Tip', title: tip.title, target: tip.target, detail: tip.detail, progress: undefined } : rideObjective(s);
       this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v, this.coachWeapon)}`);
     }
     this.menu.hidden = !s.garage;
@@ -545,7 +591,7 @@ export class TdHud {
       const body = gv.page === 'campaign'
         ? `<small>${auto} · ◀▶▲▼ choose · A ride · B back</small>${levelSelectHtml(gv, art, (l, preview) => this.art?.(l, true, preview) ?? null)}`
         : results
-          ? `<small>${auto} · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}`
+          ? `<small>${auto} · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}${extras.perf ? `<small class="td-perf">${esc(extras.perf)}</small>` : ''}`
           : `<small>${auto} · ▲▼ choose · A select · B start</small>${modesHtml(gv, { quick: s.nextMaps?.[0] && knownLevel(s.nextMaps[0]), endless: s.nextMaps?.[1] && knownLevel(s.nextMaps[1]) }, cardArt)}`;
       this.menu.classList.toggle('td-campaign', gv.page === 'campaign');
       this.html(this.menu, head + body);

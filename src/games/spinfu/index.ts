@@ -11,7 +11,7 @@ export const module: GameModule = {
   blurb:
     'Wacky Japanese game-show workout! Your bike wheel spins absurd weapons 1:1 with your pedals—light gear to slice fast, heavy gear to smash big. Zero buttons, endless show.',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 10,
+  snapshotFormat: 11,
   liveCheckpoint: 'between waves',
   achievements,
   drawCard,
@@ -20,7 +20,11 @@ export const module: GameModule = {
     if (!s?.bestWaves && !s?.bestScore) return null;
     const cleared = s.pairingsCleared?.length ?? 0;
     const secrets = s.discoveredSecrets?.length ?? 0;
-    const meta = cleared > 0 ? ` · ${cleared}/18 acts${secrets > 0 ? ` · ★${secrets}` : ''}` : '';
+    const catches = s.caughtSpecies?.length ?? 0;
+    const meta =
+      cleared > 0
+        ? ` · ${cleared}/18 acts${catches > 0 ? ` · ${catches} catches` : ''}${secrets > 0 ? ` · ★${secrets}` : ''}`
+        : '';
     return `Best ${s.bestWaves ?? 0} waves · ${(s.bestScore ?? 0).toLocaleString()} pts${meta}`;
   },
   createSim(ctx, opts) {

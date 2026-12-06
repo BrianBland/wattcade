@@ -497,17 +497,32 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.restore();
   }
 
-  // Harbor Winch Tug-of-War Catch Label + Progress Bar!
+  // Harbor Winch Tug-of-War Catch Label + Progress Bar with Rarity-Tier Styling!
   if (snap.conveyor.mode === 'winch' && snap.conveyor.winchCatchLabel) {
     const wx = lay.safe.x + lay.safe.w / 2;
     const wy = lay.header.y + lay.header.h + 24;
-    const ww = 236;
+    const ww = 248;
     const wh = 24;
     const sk = 10;
     const pct = Math.max(0, Math.min(1, snap.conveyor.winchProgress));
+    const tier = snap.conveyor.winchCatchTier ?? 'common';
+    const isRare = tier === 'rare';
+    const isUncommon = tier === 'uncommon';
+    const labelColor = isRare ? '#ff5cff' : isUncommon ? '#ffd836' : '#ffffff';
+    const barColor = isRare
+      ? '#ff3bff'
+      : snap.conveyor.winchTension > 0.65 || isUncommon
+        ? '#ffd836'
+        : '#38e8ff';
     g.save();
     g.translate(wx, wy);
-    comicText(g, snap.conveyor.winchCatchLabel, 0, -24, 22, '#ffd836', { ink: 5, shadow: 3 });
+    if (isRare) {
+      const pulse = 1 + Math.sin(snap.t * 14) * 0.06;
+      g.scale(pulse, pulse);
+      comicText(g, `★ RARE! ${snap.conveyor.winchCatchLabel} ★`, 0, -25, 22, labelColor, { ink: 5, shadow: 3, sticker: true });
+    } else {
+      comicText(g, snap.conveyor.winchCatchLabel, 0, -24, 22, labelColor, { ink: 5, shadow: 3 });
+    }
     g.beginPath();
     g.moveTo(-ww / 2 + sk, -wh / 2);
     g.lineTo(ww / 2 + sk, -wh / 2);
@@ -518,11 +533,11 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.fill();
     g.save();
     g.clip();
-    g.fillStyle = snap.conveyor.winchTension > 0.65 ? '#ffd836' : '#38e8ff';
+    g.fillStyle = barColor;
     g.fillRect(-ww / 2 - sk, -wh / 2, (ww + sk * 2) * pct, wh);
     g.restore();
     g.lineWidth = 4;
-    g.strokeStyle = '#120821';
+    g.strokeStyle = isRare ? '#ffd836' : isUncommon ? '#ffaa00' : '#120821';
     g.stroke();
     g.restore();
   }

@@ -512,7 +512,8 @@ describe('Spin-Fu deterministic simulation', () => {
     }
   });
 
-  it('hooks the secret 5th Harbor Winch MYSTERY UFO catch, awards SECRET CATCH!!, and persists collections + mid-wave NEW RECORD!!', () => {
+  it('rolls a diverse 16-item Harbor Winch loot table with true rare legendaries and persists caughtSpecies + SECRET CATCH!! + NEW RECORD!!', () => {
+    // 1. Verify rare MYSTERY UFO awards SECRET CATCH!!, persists discoveredSecrets & caughtSpecies, and beats record!
     const profile = testProfile();
     profile.gameData.spinfu = {
       v: 1,
@@ -523,25 +524,29 @@ describe('Spin-Fu deterministic simulation', () => {
       bossesDefeated: 0,
       pairingBests: { winch_catches: 2 },
     };
-    let saved: { discoveredSecrets?: string[]; pairingsCleared?: string[] } | undefined;
+    let saved: { discoveredSecrets?: string[]; pairingsCleared?: string[]; caughtSpecies?: string[] } | undefined;
     const s = createGameSession({
       game: spinfu,
       profile,
       input: new InputHub(),
       fake: { script: 'sprints' },
       seed: 149,
-      simOpts: { pairing: 'winch_catches' },
+      simOpts: { pairing: 'winch_catches', winchCatch: 'mystery_ufo' },
       onSave: (d) => {
-        saved = d as { discoveredSecrets?: string[]; pairingsCleared?: string[] };
+        saved = d as { discoveredSecrets?: string[]; pairingsCleared?: string[]; caughtSpecies?: string[] };
       },
     });
     let sawUfoLabel = false;
+    let sawRareTier = false;
     let sawSecretCatchWord = false;
     let sawNewRecordWord = false;
     for (let i = 0; i < 30 * 44; i++) {
       s.step(1);
       const snap = s.sim.snapshot() as SpinFuSnapshot;
-      if (snap.conveyor.winchCatchLabel === 'MYSTERY UFO') sawUfoLabel = true;
+      if (snap.conveyor.winchCatchLabel === 'MYSTERY UFO') {
+        sawUfoLabel = true;
+        if (snap.conveyor.winchCatchTier === 'rare') sawRareTier = true;
+      }
       if (snap.impacts.some((im) => im.word === 'SECRET CATCH!!')) sawSecretCatchWord = true;
       if (snap.impacts.some((im) => im.word === 'NEW RECORD!!')) sawNewRecordWord = true;
       if (snap.phase === 'grade') break;
@@ -549,10 +554,35 @@ describe('Spin-Fu deterministic simulation', () => {
     s.sim.dispose?.();
     expect(sawNewRecordWord).toBe(true);
     expect(sawUfoLabel).toBe(true);
+    expect(sawRareTier).toBe(true);
     expect(sawSecretCatchWord).toBe(true);
     expect(saved?.discoveredSecrets).toContain('harbor_ufo');
+    expect(saved?.caughtSpecies).toContain('mystery_ufo');
     expect(saved?.pairingsCleared).toContain('winch_catches');
     expect(spinfu.progressLine?.(saved)).toContain('★1');
+
+    // 2. Verify weighted distribution across 15 seeds: diverse species & UFO is genuinely rare (NOT every 5th catch)!
+    const seenIds = new Set<string>();
+    let totalCatches = 0;
+    let ufoCount = 0;
+    for (let seed = 1; seed <= 15; seed++) {
+      const r = makeSession('sprints', seed * 17, { pairing: 'winch_catches' });
+      let prevCuts = 0;
+      for (let i = 0; i < 30 * 36; i++) {
+        r.step(1);
+        const snap = r.sim.snapshot() as SpinFuSnapshot;
+        if (snap.conveyor.winchCatchId) seenIds.add(snap.conveyor.winchCatchId);
+        if (snap.conveyor.cuts > prevCuts) {
+          prevCuts = snap.conveyor.cuts;
+          totalCatches++;
+          if (snap.conveyor.winchCatchId === 'mystery_ufo') ufoCount++;
+        }
+        if (snap.phase === 'grade') break;
+      }
+    }
+    expect(totalCatches).toBeGreaterThanOrEqual(40);
+    expect(seenIds.size).toBeGreaterThanOrEqual(10);
+    expect(ufoCount / Math.max(1, totalCatches)).toBeLessThan(0.18);
   });
 
   it('honors profile.settings.reducedMotion by suppressing cameraShake, cameraZoomPunch, and impactFrameS', () => {
@@ -607,7 +637,7 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawJuiceMess).toBe(true);
   });
 
-  it('leaves drifting dust_puff debris and dust floor trails behind hopping dust bunnies', () => {
+  it('leaves drifting dust trails behind dust bunnies, muddy prints behind boots, and icy frost shards off the frozen salmon', () => {
     const s = makeSession('idle', 181, { pairing: 'dusters_bunnies' });
     let sawDustPuff = false;
     let sawDustMess = false;
@@ -620,6 +650,28 @@ describe('Spin-Fu deterministic simulation', () => {
     }
     expect(sawDustPuff).toBe(true);
     expect(sawDustMess).toBe(true);
+
+    const boots = makeSession('idle', 182, { pairing: 'toothbrushes_boots' });
+    let sawMudMess = false;
+    for (let i = 0; i < 30 * 10; i++) {
+      boots.step(1);
+      if ((boots.sim.snapshot() as SpinFuSnapshot).mess.some((m) => m.kind === 'mud')) {
+        sawMudMess = true;
+        break;
+      }
+    }
+    expect(sawMudMess).toBe(true);
+
+    const salmon = makeSession('cadence-follow', 183, { pairing: 'salmon_piggy' });
+    let sawFrostShard = false;
+    for (let i = 0; i < 30 * 8; i++) {
+      salmon.step(1);
+      if ((salmon.sim.snapshot() as SpinFuSnapshot).debris.some((d) => d.kind === 'shard')) {
+        sawFrostShard = true;
+        break;
+      }
+    }
+    expect(sawFrostShard).toBe(true);
   });
 
   it('runs the 4th-wall LOADING MORE GAME break stage (pedal to 100%, stalls when idle, and triggers automatically after 15m)', () => {

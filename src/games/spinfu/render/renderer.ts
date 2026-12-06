@@ -260,6 +260,7 @@ export class SpinFuRenderer implements GameRenderer {
     const impactPulse = Math.min(1, snap.studio.cameraShake * 1.45 + (snap.studio.impactFrameS > 0 ? 0.9 : 0));
     this.localeStage.update({
       locale: snap.locale,
+      isLinear: inConveyor,
       turntableAngle: snap.studio.turntableAngle,
       propPop: snap.studio.propPop,
       t: snap.t,
@@ -482,7 +483,11 @@ export class SpinFuRenderer implements GameRenderer {
             : 0;
       const piranhaWag =
         e.kind === 'piranhas' && e.state === 'approach' ? Math.sin(e.wobble * 1.4) * 0.2 : 0;
-      body.rotation.set(e.rotX, e.rotY + piranhaWag, rollZ);
+      const clockRattle =
+        e.kind === 'clocks' && e.state === 'approach'
+          ? Math.sin(snap.t * (snap.midRush.active ? 54 : 26) + e.id) * (snap.midRush.active ? 0.22 : 0.08)
+          : 0;
+      body.rotation.set(e.rotX, e.rotY + piranhaWag, rollZ + clockRattle);
 
       if (halo) {
         halo.position.y = e.y + hop;

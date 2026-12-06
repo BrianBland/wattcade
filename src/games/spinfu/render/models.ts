@@ -1302,7 +1302,7 @@ export function updateWeaponRig(
   const span = Math.max(0.6, reach - startX - 0.2);
   const isHeavy = weightClass === 'heavy' || weightClass === 'boss';
   const isNoodle = rig.weaponId === 'noodles';
-  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans';
+  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans' || rig.weaponId === 'salmon';
   const dragLag = Math.min(isHeavy ? 0.72 : 0.45, (spinRpm / 110) * (isHeavy ? 0.42 : 0.24));
   const rpmSmear = Math.max(0, Math.min(0.26, ((spinRpm - 55) / 70) * (isHeavy ? 0.14 : 0.2) + (fever ? 0.06 : 0)));
   // Elastic impact squash & damped wobble when heavy weapons connect!
@@ -2140,263 +2140,608 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
     }
 
     case 'sea_catch': {
-      // 4 high-craft comical Harbor Winch Catches + secret 5th MYSTERY UFO catch!
-      const v = variant % 5;
-      if (v === 0) {
-        // Colossal Sculpted Rubber Fishing Boot with lugged sole, yellow cuff, strap buckle & clinging orange starfish!
-        const bootMat = mats.toon('#258246');
-        const darkRubber = mats.toon('#1b2230');
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 1.5, 16), bootMat);
-        shaft.position.set(0, 0.96, -0.18);
-        body.add(shaft);
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.13, 10, 18), mats.toon('#ffd836'));
-        cuff.rotation.x = Math.PI / 2;
-        cuff.position.set(0, 1.72, -0.18);
-        body.add(cuff);
-        const ankle = new THREE.Mesh(new THREE.SphereGeometry(0.52, 14, 12), bootMat);
-        ankle.position.set(0, 0.52, -0.12);
-        body.add(ankle);
-        const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 0.72, 8, 14), bootMat);
-        foot.rotation.x = Math.PI / 2;
-        foot.position.set(0, 0.44, 0.38);
-        body.add(foot);
-        const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), mats.toon('#ffd836'));
-        toeCap.scale.set(1.02, 0.72, 0.85);
-        toeCap.position.set(0, 0.38, 0.72);
-        body.add(toeCap);
-        const sole = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 1.76), darkRubber);
-        sole.position.set(0, 0.11, 0.22);
-        body.add(sole);
-        // Cute 5-point orange cartoon starfish clinging to the side of the boot!
-        const star = new THREE.Group();
-        star.position.set(0.52, 1.05, 0.08);
-        star.rotation.y = Math.PI / 2;
-        const starMat = mats.toon('#ff6b2b');
-        for (let arm = 0; arm < 5; arm++) {
-          const a = (arm * Math.PI * 2) / 5;
-          const leg = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 5), starMat);
-          leg.position.set(Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0);
-          leg.rotation.z = a - Math.PI / 2;
-          star.add(leg);
+      // 16 rich, detailed Harbor Winch catches: 6 ocean classics, 8 Spin-Fu crossovers/treasures, & 2 rare legendaries!
+      const v = variant % 16;
+      switch (v) {
+        case 0: {
+          // 0: Colossal Rubber Fishing Boot with lugged sole, yellow cuff, laces & clinging orange starfish!
+          const bootMat = mats.toon('#258246');
+          const darkRubber = mats.toon('#1b2230');
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.5, 1.5, 16), bootMat);
+          shaft.position.set(0, 0.96, -0.18);
+          body.add(shaft);
+          const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.13, 10, 18), mats.toon('#ffd836'));
+          cuff.rotation.x = Math.PI / 2;
+          cuff.position.set(0, 1.72, -0.18);
+          body.add(cuff);
+          const ankle = new THREE.Mesh(new THREE.SphereGeometry(0.52, 14, 12), bootMat);
+          ankle.position.set(0, 0.52, -0.12);
+          body.add(ankle);
+          const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 0.72, 8, 14), bootMat);
+          foot.rotation.x = Math.PI / 2;
+          foot.position.set(0, 0.44, 0.38);
+          body.add(foot);
+          const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), mats.toon('#ffd836'));
+          toeCap.scale.set(1.02, 0.72, 0.85);
+          toeCap.position.set(0, 0.38, 0.72);
+          body.add(toeCap);
+          const sole = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 1.76), darkRubber);
+          sole.position.set(0, 0.11, 0.22);
+          body.add(sole);
+          const star = new THREE.Group();
+          star.position.set(0.54, 1.05, 0.08);
+          star.rotation.y = Math.PI / 2;
+          const starMat = mats.toon('#ff6b2b');
+          for (let arm = 0; arm < 5; arm++) {
+            const a = (arm * Math.PI * 2) / 5;
+            const leg = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 5), starMat);
+            leg.position.set(Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0);
+            leg.rotation.z = a - Math.PI / 2;
+            star.add(leg);
+          }
+          body.add(star);
+          break;
         }
-        body.add(star);
-      } else if (v === 1) {
-        // Slatted Pirate Treasure Chest hinged PARTIALLY OPEN overflowing with gold coins & gleaming rubies/emeralds!
-        const woodMat = mats.toon('#8c4a20');
-        const darkWood = mats.toon('#633112');
-        const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.25 });
-        const chest = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.92, 1.9), woodMat);
-        chest.position.y = 0.48;
-        body.add(chest);
-        for (const sz of [-0.72, 0, 0.72]) {
-          const band = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.98, 0.18), goldMat);
-          band.position.set(0, 0.49, sz);
-          body.add(band);
+        case 1: {
+          // 1: Trophy Metallic Bluefin Tuna with silver belly, golden dorsal finlets & crescent tail!
+          const backMat = mats.toon('#18489c');
+          const bellyMat = mats.toon('#d9eeff');
+          const finMat = mats.toon('#ffd836');
+          const torso = new THREE.Mesh(new THREE.SphereGeometry(0.68, 18, 14), backMat);
+          torso.scale.set(0.75, 0.92, 1.65);
+          torso.position.set(0, 0.88, 0.05);
+          body.add(torso);
+          const belly = new THREE.Mesh(new THREE.SphereGeometry(0.6, 14, 12), bellyMat);
+          belly.scale.set(0.72, 0.56, 1.48);
+          belly.position.set(0, 0.62, 0.08);
+          body.add(belly);
+          // Tall swept dorsal fin + 4 golden tuna finlets along tail!
+          const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.75, 5), backMat);
+          dorsal.scale.set(0.32, 1, 1.1);
+          dorsal.position.set(0, 1.66, 0.08);
+          dorsal.rotation.x = -0.45;
+          body.add(dorsal);
+          for (let f = 0; f < 4; f++) {
+            const finlet = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.24, 4), finMat);
+            finlet.position.set(0, 1.32 - f * 0.08, -0.48 - f * 0.2);
+            body.add(finlet);
+          }
+          for (const sy of [-1, 1]) {
+            const lobe = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.84, 5), backMat);
+            lobe.scale.set(0.25, 1, 1);
+            lobe.position.set(0, 0.88 + sy * 0.34, -1.28);
+            lobe.rotation.x = sy > 0 ? -0.95 : -2.18;
+            body.add(lobe);
+          }
+          for (const sx of [-1, 1]) {
+            const pec = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.65, 5), finMat);
+            pec.scale.set(0.28, 1, 0.8);
+            pec.position.set(sx * 0.52, 0.72, 0.28);
+            pec.rotation.z = sx * -1.05;
+            body.add(pec);
+          }
+          addEyes(body, mats, 0.98, 0.74, 0.36, 0.14, false);
+          break;
         }
-        // Brass keyhole lockplate on front
-        const lock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.36), goldMat);
-        lock.position.set(0.78, 0.72, 0);
-        body.add(lock);
-        // Gleaming pile of coins + ruby & emerald jewels spilling out of the open chest!
-        const coinHeap = new THREE.Mesh(
-          new THREE.SphereGeometry(0.72, 12, 10),
-          mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
-        );
-        coinHeap.scale.set(0.95, 0.55, 1.15);
-        coinHeap.position.set(0.05, 0.98, 0);
-        body.add(coinHeap);
-        const gems: Array<[number, number, number, string]> = [
-          [0.35, 1.24, -0.35, '#ff1f4b'],
-          [0.25, 1.28, 0.32, '#29f07a'],
-          [-0.15, 1.26, 0.05, '#38e8ff'],
-          [0.45, 1.15, 0.02, '#ff1f4b'],
-        ];
-        for (const [gx, gy, gz, gc] of gems) {
-          const gem = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.18, 0),
-            mats.toon(gc, { emissive: gc, emissiveIntensity: 0.5 }),
+        case 2: {
+          // 2: Grumpy Giant Crimson King Crab with oversized raised snapping claws & jointed legs!
+          const crabMat = mats.toon('#ff2f3d');
+          const clawTip = mats.toon('#ffe066');
+          const shell = new THREE.Mesh(new THREE.SphereGeometry(0.86, 16, 12), crabMat);
+          shell.scale.set(1.25, 0.64, 0.95);
+          shell.position.set(0, 0.72, 0);
+          body.add(shell);
+          // 6 jointed sideways crab legs
+          for (const sx of [-1, 1]) {
+            for (let l = -1; l <= 1; l++) {
+              const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.68, 5, 8), crabMat);
+              leg.position.set(sx * 1.05, 0.38, l * 0.34);
+              leg.rotation.z = sx * 0.82;
+              body.add(leg);
+            }
+            // Giant raised snapping pincer claws!
+            const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.55, 6, 8), crabMat);
+            arm.position.set(sx * 0.78, 1.08, 0.45);
+            arm.rotation.set(0.45, 0, sx * -0.45);
+            body.add(arm);
+            const pincer = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), crabMat);
+            pincer.scale.set(0.82, 1.15, 0.75);
+            pincer.position.set(sx * 0.86, 1.54, 0.62);
+            body.add(pincer);
+            const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 6), clawTip);
+            jaw.position.set(sx * 0.66, 1.66, 0.72);
+            jaw.rotation.z = sx * 0.55;
+            body.add(jaw);
+            // Eye stalks!
+            const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.38, 8), crabMat);
+            stalk.position.set(sx * 0.28, 1.32, 0.52);
+            body.add(stalk);
+          }
+          addEyes(body, mats, 1.52, 0.56, 0.28, 0.13, true);
+          break;
+        }
+        case 3: {
+          // 3: Heavy Forged-Iron Ship Anchor with wooden cross-stock, swept flukes & brass chain ring!
+          const ironMat = mats.toon('#3c485e');
+          const woodStock = mats.toon('#8c4f24');
+          const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.75, 10), ironMat);
+          shank.position.y = 1.05;
+          body.add(shank);
+          const stock = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.24, 0.26), woodStock);
+          stock.position.y = 1.62;
+          body.add(stock);
+          const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.085, 8, 16), mats.toon('#ffd026'));
+          shackle.position.y = 2.08;
+          body.add(shackle);
+          const crown = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.16, 8, 18, Math.PI), ironMat);
+          crown.rotation.z = Math.PI;
+          crown.position.y = 0.92;
+          body.add(crown);
+          for (const sx of [-1, 1]) {
+            const fluke = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.56, 4), ironMat);
+            fluke.position.set(sx * 0.86, 1.02, 0);
+            fluke.rotation.z = sx * 0.35;
+            body.add(fluke);
+          }
+          break;
+        }
+        case 4: {
+          // 4: Sunken Chrome Shopping Cart with red push-bar, wire grid basket, 4 wheels & draped kelp!
+          const chrome = mats.toon('#dce8f7');
+          const redGrip = mats.toon('#ff2442');
+          const basket = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.78, 1.02), mats.toon('#9cb4cf', { transparent: true, opacity: 0.55 }));
+          basket.position.set(0, 1.06, 0);
+          body.add(basket);
+          // Crisp wireframe rails along top & bottom of basket
+          for (const sy of [0.68, 1.06, 1.44]) {
+            const railF = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.07, 0.07), chrome);
+            railF.position.set(0, sy, 0.52);
+            body.add(railF);
+            const railB = railF.clone();
+            railB.position.z = -0.52;
+            body.add(railB);
+          }
+          const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.12, 8), redGrip);
+          handle.rotation.x = Math.PI / 2;
+          handle.position.set(-0.84, 1.62, 0);
+          body.add(handle);
+          for (const sz of [-0.46, 0.46]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.38, 8), chrome);
+            post.position.set(-0.74, 0.94, sz);
+            post.rotation.z = 0.14;
+            body.add(post);
+            const frontLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.65, 8), chrome);
+            frontLeg.position.set(0.58, 0.46, sz);
+            body.add(frontLeg);
+          }
+          for (const [wx, wz] of [[-0.64, -0.46], [-0.64, 0.46], [0.58, -0.46], [0.58, 0.46]] as const) {
+            const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 10), mats.toon('#1f2636'));
+            wh.rotation.x = Math.PI / 2;
+            wh.position.set(wx, 0.16, wz);
+            body.add(wh);
+          }
+          const kelp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.36), mats.toon('#2eb85c'));
+          kelp.position.set(0.2, 1.5, 0.15);
+          kelp.rotation.z = -0.25;
+          body.add(kelp);
+          break;
+        }
+        case 5: {
+          // 5: Chunky Treaded Barnacle Tire encrusted with bright coral starfish & cream barnacles!
+          const rubber = mats.toon('#232938');
+          const tire = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.32, 12, 22), rubber);
+          tire.position.y = 0.98;
+          body.add(tire);
+          for (let tIdx = 0; tIdx < 10; tIdx++) {
+            const a = (tIdx * Math.PI * 2) / 10;
+            const lug = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.48), mats.toon('#141821'));
+            lug.position.set(Math.cos(a) * 1.06, 0.98 + Math.sin(a) * 1.06, 0);
+            lug.rotation.z = a;
+            body.add(lug);
+          }
+          for (const [bx, by, bz] of [[-0.55, 1.42, 0.3], [0.65, 0.72, 0.28], [0.22, 1.66, 0.24]] as const) {
+            const barnacle = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.24, 6), mats.toon('#f0e8d5'));
+            barnacle.position.set(bx, by, bz);
+            barnacle.rotation.x = Math.PI / 2;
+            body.add(barnacle);
+          }
+          const pinkStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), mats.toon('#ff4da6'));
+          pinkStar.scale.set(1.2, 1.2, 0.4);
+          pinkStar.position.set(-0.56, 0.72, 0.32);
+          body.add(pinkStar);
+          break;
+        }
+        case 6: {
+          // 6: UNMISTAKABLE FRONT-FACING PIRATE TREASURE CHEST!
+          // Front face (+Z) displays brass padlock, riveted bands, glowing gold coin mound, gems & spilling pearls!
+          const woodMat = mats.toon('#8c4619');
+          const darkWood = mats.toon('#5e2d0e');
+          const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.3 });
+          const ironMat = mats.toon('#2d3548');
+          // Base box (wider in X, facing +Z!)
+          const chest = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.95, 1.38), woodMat);
+          chest.position.y = 0.52;
+          body.add(chest);
+          // Heavy riveted brass/iron vertical bands wrapping front, bottom, & sides
+          for (const sx of [-0.74, 0.74]) {
+            const band = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.02, 1.46), goldMat);
+            band.position.set(sx, 0.52, 0);
+            body.add(band);
+          }
+          const baseRim = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.14, 1.46), ironMat);
+          baseRim.position.y = 0.1;
+          body.add(baseRim);
+          // Oversized gleaming golden keyhole lockplate facing straight at the camera (+Z)!
+          const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.16), goldMat);
+          lockPlate.position.set(0, 0.72, 0.72);
+          body.add(lockPlate);
+          const keyhole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.2, 10), ironMat);
+          keyhole.rotation.x = Math.PI / 2;
+          keyhole.position.set(0, 0.74, 0.75);
+          body.add(keyhole);
+          // Radiant overflowing mountain of gold coins + giant ruby, emerald, & sapphire jewels!
+          const coinHeap = new THREE.Mesh(
+            new THREE.SphereGeometry(0.86, 14, 12),
+            mats.toon('#ffe033', { emissive: '#ffaa00', emissiveIntensity: 0.55 }),
           );
-          gem.position.set(gx, gy, gz);
-          body.add(gem);
-        }
-        // Hinged barrel-vaulted lid tilted dramatically open!
-        const lidGroup = new THREE.Group();
-        lidGroup.position.set(-0.74, 0.95, 0);
-        lidGroup.rotation.z = 0.52;
-        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.9, 14, 1, false, 0, Math.PI), darkWood);
-        lid.rotation.x = Math.PI / 2;
-        lid.rotation.y = Math.PI / 2;
-        lid.position.set(0.74, 0, 0);
-        lidGroup.add(lid);
-        for (const sz of [-0.72, 0.72]) {
-          const lBand = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 6, 14, Math.PI), goldMat);
-          lBand.position.set(0.74, 0, sz);
-          lidGroup.add(lBand);
-        }
-        body.add(lidGroup);
-      } else if (v === 2) {
-        // REAL S-CURVED GLOSSY GRAND PIANO with golden harp, diagonal strings, brass prop rod, crimson felt, keyboard & turned legs!
-        const pianoMat = mats.toon('#1d2233');
-        const harpMat = mats.toon('#ffd026', { emissive: '#ff9900', emissiveIntensity: 0.25 });
-
-        // Curved grand-piano body silhouette extruded smoothly!
-        const pShape = new THREE.Shape();
-        pShape.moveTo(-0.85, -1.0);
-        pShape.lineTo(0.85, -1.0);
-        pShape.lineTo(0.85, 0.1);
-        pShape.bezierCurveTo(0.85, 0.65, 0.25, 0.55, 0.2, 1.0);
-        pShape.bezierCurveTo(0.15, 1.38, -0.85, 1.35, -0.85, 0.85);
-        pShape.closePath();
-
-        const bodyGeo = new THREE.ExtrudeGeometry(pShape, {
-          depth: 0.58,
-          bevelEnabled: true,
-          bevelSegments: 2,
-          bevelSize: 0.04,
-          bevelThickness: 0.04,
-        });
-        bodyGeo.rotateX(-Math.PI / 2);
-        const pianoCase = new THREE.Mesh(bodyGeo, pianoMat);
-        pianoCase.position.set(0, 0.62, 0);
-        body.add(pianoCase);
-
-        // Gleaming golden soundboard harp & diagonal strings visible inside the open case!
-        const harp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.45), harpMat);
-        harp.position.set(-0.08, 1.24, -0.05);
-        body.add(harp);
-
-        // Matching S-curved lid propped open on a brass stick!
-        const lidGeo = new THREE.ExtrudeGeometry(pShape, { depth: 0.09, bevelEnabled: false });
-        lidGeo.rotateX(-Math.PI / 2);
-        const lidPivot = new THREE.Group();
-        lidPivot.position.set(-0.82, 1.26, 0);
-        lidPivot.rotation.z = 0.54;
-        const lidMesh = new THREE.Mesh(lidGeo, pianoMat);
-        lidMesh.position.set(0.82, 0, 0);
-        lidPivot.add(lidMesh);
-        body.add(lidPivot);
-        const propStick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 6), harpMat);
-        propStick.position.set(0.42, 1.62, 0.15);
-        propStick.rotation.z = -0.18;
-        body.add(propStick);
-
-        // Crimson felt trim + crisp white & black keyboard facing forward (+Z)!
-        const felt = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.08, 0.12), mats.toon('#e6223d'));
-        felt.position.set(0, 0.98, 1.02);
-        body.add(felt);
-        const keys = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.18, 0.44), mats.toon('#ffffff'));
-        keys.position.set(0, 0.86, 1.18);
-        body.add(keys);
-        for (let k = -3; k <= 3; k++) {
-          if (k === 0) continue;
-          const bk = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.26), mats.toon('#12131c'));
-          bk.position.set(k * 0.2, 0.98, 1.12);
-          body.add(bk);
-        }
-
-        // 3 turned glossy piano legs with brass caster feet!
-        for (const [lx, lz] of [[-0.65, 0.82], [0.65, 0.82], [-0.45, -0.92]] as const) {
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.075, 0.65, 8), pianoMat);
-          leg.position.set(lx, 0.34, lz);
-          body.add(leg);
-          const caster = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), harpMat);
-          caster.position.set(lx, 0.06, lz);
-          body.add(caster);
-        }
-      } else if (v === 3) {
-        // Giant Chubby Pink Toy Whale with sweeping tail flukes, flippers, ribbed cream belly, rosy cheeks & twin-arc water fountain!
-        const whaleMat = mats.toon('#ff5ea8');
-        const bellyMat = mats.toon('#ffe5f2');
-        const wBody = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 14), whaleMat);
-        wBody.scale.set(0.92, 0.86, 1.32);
-        wBody.position.y = 0.84;
-        body.add(wBody);
-        const wBelly = new THREE.Mesh(new THREE.SphereGeometry(0.84, 14, 12), bellyMat);
-        wBelly.scale.set(0.88, 0.5, 1.18);
-        wBelly.position.set(0, 0.44, 0.14);
-        body.add(wBelly);
-        // Sculpted sweeping tail stalk + twin curved tail flukes!
-        const stalk = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 10), whaleMat);
-        stalk.rotation.x = -Math.PI / 2 - 0.25;
-        stalk.position.set(0, 0.82, -1.18);
-        body.add(stalk);
-        for (const sx of [-1, 1]) {
-          const fluke = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), whaleMat);
-          fluke.scale.set(1.25, 0.24, 0.8);
-          fluke.position.set(sx * 0.44, 1.02, -1.58);
-          fluke.rotation.y = sx * -0.4;
-          body.add(fluke);
-          const flipper = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), whaleMat);
-          flipper.scale.set(1.2, 0.28, 0.65);
-          flipper.position.set(sx * 0.88, 0.56, 0.22);
-          flipper.rotation.z = sx * -0.35;
-          body.add(flipper);
-          // Cute rosy cartoon cheek!
-          const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), mats.toon('#ff94c8'));
-          cheek.position.set(sx * 0.54, 0.72, 0.92);
-          body.add(cheek);
-        }
-        // Sculpted 3D twin-arc sparkling water fountain shooting from blowhole!
-        const spoutMat = mats.toon('#66ecff', { emissive: '#00c8ff', emissiveIntensity: 0.4 });
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.08, 0.62, 8), spoutMat);
-        stem.position.set(0, 1.88, 0.22);
-        body.add(stem);
-        for (const sx of [-1, 1]) {
-          const arc = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.09, 6, 12, Math.PI), spoutMat);
-          arc.position.set(sx * 0.32, 2.12, 0.22);
-          body.add(arc);
-        }
-        addEyes(body, mats, 0.94, 1.06, 0.38, 0.14, false);
-      } else {
-        // SECRET RARE 5TH CATCH: Chrome & Neon-Lime Katamari Flying Saucer ("MYSTERY UFO") with cute alien pilot inside!
-        const saucerMat = mats.toon('#d8e6f5', { emissive: '#6ca8ff', emissiveIntensity: 0.2 });
-        const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.32, 0.42, 20), saucerMat);
-        hull.position.y = 0.72;
-        body.add(hull);
-        const belly = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 0.68, 0.28, 20), mats.toon('#5d7294'));
-        belly.position.y = 0.38;
-        body.add(belly);
-        // Glowing neon-lime underside tractor ring!
-        const tractor = new THREE.Mesh(
-          new THREE.TorusGeometry(0.62, 0.11, 8, 18),
-          mats.toon('#7dff42', { emissive: '#44ff00', emissiveIntensity: 0.9 }),
-        );
-        tractor.rotation.x = Math.PI / 2;
-        tractor.position.y = 0.24;
-        body.add(tractor);
-        // Ring of 8 glowing magenta/cyan/gold rim lights!
-        const lightCols = ['#ff2bd6', '#38f2ff', '#ffe033', '#7dff42'];
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI * 2) / 8;
-          const lc = lightCols[i % lightCols.length]!;
-          const bulb = new THREE.Mesh(
-            new THREE.SphereGeometry(0.14, 8, 8),
-            mats.toon(lc, { emissive: lc, emissiveIntensity: 0.85 }),
+          coinHeap.scale.set(1.12, 0.58, 0.76);
+          coinHeap.position.set(0, 1.04, 0.06);
+          body.add(coinHeap);
+          for (const [gx, gy, gz, gc] of [
+            [-0.42, 1.36, 0.22, '#ff1f4b'],
+            [0.38, 1.42, 0.18, '#29f07a'],
+            [0.02, 1.46, 0.28, '#38e8ff'],
+            [-0.18, 1.24, 0.52, '#ff1f4b'],
+          ] as const) {
+            const gem = new THREE.Mesh(
+              new THREE.OctahedronGeometry(0.22, 0),
+              mats.toon(gc, { emissive: gc, emissiveIntensity: 0.6 }),
+            );
+            gem.position.set(gx, gy, gz);
+            body.add(gem);
+          }
+          // Spilling white pearl necklace draped over the front lip!
+          for (let p = 0; p < 5; p++) {
+            const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), mats.toon('#fff9f0'));
+            pearl.position.set(0.32 + p * 0.11, 1.02 - p * 0.12, 0.74);
+            body.add(pearl);
+          }
+          // Classic arched domed pirate chest lid hinged at BACK (-Z) tilted wide open toward camera!
+          const lidPivot = new THREE.Group();
+          lidPivot.position.set(0, 0.98, -0.68);
+          lidPivot.rotation.x = -0.68;
+          const lidMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.68, 0.68, 2.05, 14, 1, false, 0, Math.PI),
+            darkWood,
           );
-          bulb.position.set(Math.cos(a) * 1.18, 0.66, Math.sin(a) * 1.18);
-          body.add(bulb);
+          lidMesh.rotation.z = Math.PI / 2;
+          lidMesh.position.set(0, 0, 0.68);
+          lidPivot.add(lidMesh);
+          for (const sx of [-0.74, 0.74]) {
+            const lBand = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.09, 6, 14, Math.PI), goldMat);
+            lBand.rotation.y = Math.PI / 2;
+            lBand.position.set(sx, 0, 0.68);
+            lidPivot.add(lBand);
+          }
+          body.add(lidPivot);
+          break;
         }
-        // Cute wide-eyed neon-green alien pilot peeking out inside the translucent glass cockpit dome!
-        const alienHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mats.toon('#5ce63c'));
-        alienHead.scale.set(1.05, 1.18, 0.95);
-        alienHead.position.set(0, 1.24, 0.04);
-        body.add(alienHead);
-        for (const sx of [-0.14, 0.14]) {
-          const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 6), mats.toon('#5ce63c'));
-          ant.position.set(sx, 1.62, 0.02);
-          ant.rotation.z = sx * -1.4;
-          body.add(ant);
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), mats.toon('#12121b'));
-          eye.scale.set(0.85, 1.25, 0.6);
-          eye.position.set(sx, 1.26, 0.31);
-          body.add(eye);
+        case 7: {
+          // 7: Glossy S-Curved Grand Piano with golden harp, propped lid, crimson felt & crisp keyboard!
+          const pianoMat = mats.toon('#1d2233');
+          const harpMat = mats.toon('#ffd026', { emissive: '#ff9900', emissiveIntensity: 0.25 });
+          const pShape = new THREE.Shape();
+          pShape.moveTo(-0.85, -1.0);
+          pShape.lineTo(0.85, -1.0);
+          pShape.lineTo(0.85, 0.1);
+          pShape.bezierCurveTo(0.85, 0.65, 0.25, 0.55, 0.2, 1.0);
+          pShape.bezierCurveTo(0.15, 1.38, -0.85, 1.35, -0.85, 0.85);
+          pShape.closePath();
+          const bodyGeo = new THREE.ExtrudeGeometry(pShape, {
+            depth: 0.58,
+            bevelEnabled: true,
+            bevelSegments: 2,
+            bevelSize: 0.04,
+            bevelThickness: 0.04,
+          });
+          bodyGeo.rotateX(-Math.PI / 2);
+          const pianoCase = new THREE.Mesh(bodyGeo, pianoMat);
+          pianoCase.position.set(0, 0.62, 0);
+          body.add(pianoCase);
+          const harp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.45), harpMat);
+          harp.position.set(-0.08, 1.24, -0.05);
+          body.add(harp);
+          const lidGeo = new THREE.ExtrudeGeometry(pShape, { depth: 0.09, bevelEnabled: false });
+          lidGeo.rotateX(-Math.PI / 2);
+          const lidPivot = new THREE.Group();
+          lidPivot.position.set(-0.82, 1.26, 0);
+          lidPivot.rotation.z = 0.54;
+          const lidMesh = new THREE.Mesh(lidGeo, pianoMat);
+          lidMesh.position.set(0.82, 0, 0);
+          lidPivot.add(lidMesh);
+          body.add(lidPivot);
+          const propStick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.88, 6), harpMat);
+          propStick.position.set(0.42, 1.62, 0.15);
+          propStick.rotation.z = -0.18;
+          body.add(propStick);
+          const felt = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.08, 0.12), mats.toon('#e6223d'));
+          felt.position.set(0, 0.98, 1.02);
+          body.add(felt);
+          const keys = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.18, 0.44), mats.toon('#ffffff'));
+          keys.position.set(0, 0.86, 1.18);
+          body.add(keys);
+          for (let k = -3; k <= 3; k++) {
+            if (k === 0) continue;
+            const bk = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.26), mats.toon('#12131c'));
+            bk.position.set(k * 0.2, 0.98, 1.12);
+            body.add(bk);
+          }
+          for (const [lx, lz] of [[-0.65, 0.82], [0.65, 0.82], [-0.45, -0.92]] as const) {
+            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.075, 0.65, 8), pianoMat);
+            leg.position.set(lx, 0.34, lz);
+            body.add(leg);
+            const caster = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), harpMat);
+            caster.position.set(lx, 0.06, lz);
+            body.add(caster);
+          }
+          break;
         }
-        const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
-          mats.toon('#99ffef', { emissive: '#38f2ff', emissiveIntensity: 0.35, transparent: true, opacity: 0.52 }),
-        );
-        dome.position.y = 0.9;
-        body.add(dome);
+        case 8: {
+          // 8: CROSSOVER — Sunken Glowing Vending Machine (from mallet_vending) draped with kelp!
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.98, 1.02), mats.toon('#ff2442'));
+          cab.position.y = 1.02;
+          body.add(cab);
+          const glass = new THREE.Mesh(
+            new THREE.BoxGeometry(0.84, 1.12, 0.08),
+            mats.toon('#aef7ff', { emissive: '#38e8ff', emissiveIntensity: 0.45 }),
+          );
+          glass.position.set(-0.14, 1.24, 0.52);
+          body.add(glass);
+          const canCols = ['#ffd836', '#2de2a6', '#ff4da6', '#4bc6ff'];
+          for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 3; c++) {
+              const can = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.2, 8), mats.toon(canCols[(r + c) % canCols.length]!));
+              can.position.set(-0.38 + c * 0.24, 0.88 + r * 0.34, 0.54);
+              body.add(can);
+            }
+          }
+          const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.48, 0.08), mats.toon('#22283a'));
+          keypad.position.set(0.46, 1.18, 0.52);
+          body.add(keypad);
+          const chute = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.3, 0.1), mats.toon('#191f2e'));
+          chute.position.set(-0.14, 0.36, 0.51);
+          body.add(chute);
+          const kelp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.5), mats.toon('#2d9e52'));
+          kelp.position.set(0.15, 2.04, 0.1);
+          kelp.rotation.z = -0.18;
+          body.add(kelp);
+          break;
+        }
+        case 9: {
+          // 9: CROSSOVER — Giant Scuba Rubber Duck (from noodles_ducks) with cyan diving goggles & orange snorkel!
+          const duckMat = mats.toon('#ffe026');
+          const dBody = new THREE.Mesh(new THREE.SphereGeometry(0.82, 16, 12), duckMat);
+          dBody.scale.set(1.0, 0.82, 1.24);
+          dBody.position.set(0, 0.7, 0);
+          body.add(dBody);
+          const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), duckMat);
+          dHead.position.set(0, 1.48, 0.38);
+          body.add(dHead);
+          const beak = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mats.toon('#ff6a1a'));
+          beak.scale.set(1.12, 0.48, 1.2);
+          beak.position.set(0, 1.38, 0.94);
+          body.add(beak);
+          // Neon-cyan scuba mask + bright orange snorkel tube!
+          const maskFrame = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.34, 0.22), mats.toon('#00d4ff'));
+          maskFrame.position.set(0, 1.62, 0.82);
+          body.add(maskFrame);
+          const maskLens = new THREE.Mesh(
+            new THREE.BoxGeometry(0.72, 0.22, 0.25),
+            mats.toon('#c7ffff', { emissive: '#38f2ff', emissiveIntensity: 0.4 }),
+          );
+          maskLens.position.set(0, 1.62, 0.84);
+          body.add(maskLens);
+          const snorkel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.98, 8), mats.toon('#ff551a'));
+          snorkel.position.set(0.54, 1.88, 0.56);
+          body.add(snorkel);
+          break;
+        }
+        case 10: {
+          // 10: CROSSOVER — Giant Ice-Encrusted Frozen Salmon (from salmon_piggy)!
+          const salmonMat = mats.toon('#56b6e8');
+          const sBody = new THREE.Mesh(new THREE.SphereGeometry(0.64, 16, 12), salmonMat);
+          sBody.scale.set(0.65, 0.88, 1.85);
+          sBody.position.set(0, 0.9, 0);
+          body.add(sBody);
+          for (const sy of [-1, 1]) {
+            const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 5), mats.toon('#2d7fb8'));
+            tail.scale.set(0.28, 1, 1);
+            tail.position.set(0, 0.9 + sy * 0.32, -1.36);
+            tail.rotation.x = sy > 0 ? -0.95 : -2.2;
+            body.add(tail);
+          }
+          const iceMat = mats.toon('#d9f8ff', { emissive: '#6ee2ff', emissiveIntensity: 0.55, transparent: true, opacity: 0.85 });
+          for (const [ix, iy, iz, sc] of [[0, 1.56, 0.2, 1.2], [0.22, 1.48, -0.35, 1.0], [-0.18, 1.42, 0.65, 0.85]] as const) {
+            const cry = new THREE.Mesh(new THREE.OctahedronGeometry(0.28 * sc, 0), iceMat);
+            cry.scale.set(0.7, 1.75, 0.7);
+            cry.position.set(ix, iy, iz);
+            body.add(cry);
+          }
+          addEyes(body, mats, 1.0, 0.82, 0.32, 0.14, false);
+          break;
+        }
+        case 11: {
+          // 11: CROSSOVER — Wooden Piranha Barrel (from gator_piranhas) overflowing with snapping piranhas!
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.68, 1.45, 14), mats.toon('#9c5628'));
+          barrel.position.y = 0.74;
+          body.add(barrel);
+          for (const sy of [0.34, 0.76, 1.18]) {
+            const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.065, 6, 16), mats.toon('#2d364a'));
+            hoop.rotation.x = Math.PI / 2;
+            hoop.position.y = sy;
+            body.add(hoop);
+          }
+          const fishCols = ['#ff2b4a', '#26d9b8', '#b83bff'];
+          for (let p = 0; p < 3; p++) {
+            const a = (p * Math.PI * 2) / 3 + 0.3;
+            const fish = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), mats.toon(fishCols[p]!));
+            fish.scale.set(0.82, 1.22, 0.9);
+            fish.position.set(Math.cos(a) * 0.32, 1.56 + (p % 2) * 0.14, Math.sin(a) * 0.32);
+            body.add(fish);
+            const fang = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 4), mats.toon('#ffffff'));
+            fang.position.set(Math.cos(a) * 0.32, 1.88 + (p % 2) * 0.14, Math.sin(a) * 0.32 + 0.12);
+            body.add(fang);
+          }
+          break;
+        }
+        case 12: {
+          // 12: CROSSOVER — Giant Sunken Red Alarm Clock (from pans_clocks) with brass twin bells!
+          const caseMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.56, 22), mats.toon('#ff2e44'));
+          caseMesh.rotation.x = Math.PI / 2;
+          caseMesh.position.y = 0.96;
+          body.add(caseMesh);
+          const dial = new THREE.Mesh(new THREE.CircleGeometry(0.72, 22), mats.toon('#ffffff', { tex: 'clockFace' }));
+          dial.position.set(0, 0.96, 0.3);
+          body.add(dial);
+          const brass = mats.toon('#ffd836');
+          for (const sx of [-0.56, 0.56]) {
+            const bell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65), brass);
+            bell.position.set(sx, 1.74, 0);
+            bell.rotation.z = sx * -0.55;
+            body.add(bell);
+            const foot = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), brass);
+            foot.position.set(sx * 0.85, 0.2, 0);
+            body.add(foot);
+          }
+          const hammer = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), brass);
+          hammer.position.set(0, 2.02, 0);
+          body.add(hammer);
+          break;
+        }
+        case 13: {
+          // 13: CROSSOVER — Soggy Tax Filing Cabinet (from shredder_paper) overflowing with wet memos!
+          const cabMat = mats.toon('#5d708c');
+          const drawerMat = mats.toon('#798fad');
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.92, 1.1), cabMat);
+          cab.position.y = 0.98;
+          body.add(cab);
+          for (let d = 0; d < 3; d++) {
+            const pullOut = d === 2 ? 0.34 : 0.04;
+            const dr = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.5, 0.24), drawerMat);
+            dr.position.set(0, 0.4 + d * 0.58, 0.48 + pullOut);
+            body.add(dr);
+            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.12), mats.toon('#ffd836'));
+            handle.position.set(0, 0.42 + d * 0.58, 0.64 + pullOut);
+            body.add(handle);
+          }
+          // Overflowing soggy office memo sheets sticking out of the open top drawer!
+          const memoMat = mats.toon('#ffffff', { tex: 'officeMemo', side: THREE.DoubleSide });
+          for (let m = 0; m < 4; m++) {
+            const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.68), memoMat);
+            sheet.position.set(-0.22 + m * 0.15, 1.98 + (m % 2) * 0.12, 0.56 + m * 0.06);
+            sheet.rotation.set(-0.2 + m * 0.1, (m - 1.5) * 0.25, (m - 1.5) * 0.18);
+            body.add(sheet);
+          }
+          break;
+        }
+        case 14: {
+          // 14: RARE LEGENDARY — Chrome & Neon-Lime Katamari Flying Saucer ("MYSTERY UFO") with alien pilot!
+          const saucerMat = mats.toon('#d8e6f5', { emissive: '#6ca8ff', emissiveIntensity: 0.22 });
+          const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.32, 0.42, 20), saucerMat);
+          hull.position.y = 0.72;
+          body.add(hull);
+          const belly = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 0.68, 0.28, 20), mats.toon('#5d7294'));
+          belly.position.y = 0.38;
+          body.add(belly);
+          const tractor = new THREE.Mesh(
+            new THREE.TorusGeometry(0.62, 0.11, 8, 18),
+            mats.toon('#7dff42', { emissive: '#44ff00', emissiveIntensity: 0.9 }),
+          );
+          tractor.rotation.x = Math.PI / 2;
+          tractor.position.y = 0.24;
+          body.add(tractor);
+          const lightCols = ['#ff2bd6', '#38f2ff', '#ffe033', '#7dff42'];
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI * 2) / 8;
+            const lc = lightCols[i % lightCols.length]!;
+            const bulb = new THREE.Mesh(
+              new THREE.SphereGeometry(0.14, 8, 8),
+              mats.toon(lc, { emissive: lc, emissiveIntensity: 0.85 }),
+            );
+            bulb.position.set(Math.cos(a) * 1.18, 0.66, Math.sin(a) * 1.18);
+            body.add(bulb);
+          }
+          const alienHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mats.toon('#5ce63c'));
+          alienHead.scale.set(1.05, 1.18, 0.95);
+          alienHead.position.set(0, 1.24, 0.04);
+          body.add(alienHead);
+          for (const sx of [-0.14, 0.14]) {
+            const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 6), mats.toon('#5ce63c'));
+            ant.position.set(sx, 1.62, 0.02);
+            ant.rotation.z = sx * -1.4;
+            body.add(ant);
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), mats.toon('#12121b'));
+            eye.scale.set(0.85, 1.25, 0.6);
+            eye.position.set(sx, 1.26, 0.31);
+            body.add(eye);
+          }
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+            mats.toon('#99ffef', { emissive: '#38f2ff', emissiveIntensity: 0.35, transparent: true, opacity: 0.52 }),
+          );
+          dome.position.y = 0.9;
+          body.add(dome);
+          break;
+        }
+        default: {
+          // 15: RARE LEGENDARY — Classic Yellow Submarine with red trim, conning tower, periscope & brass propeller!
+          const subYellow = mats.toon('#ffd826', { emissive: '#ffaa00', emissiveIntensity: 0.15 });
+          const subRed = mats.toon('#ff2b4a');
+          const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.18, 10, 16), subYellow);
+          hull.rotation.x = Math.PI / 2;
+          hull.position.set(0, 0.86, 0);
+          body.add(hull);
+          const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.2, 16), subRed);
+          stripe.rotation.x = Math.PI / 2;
+          stripe.position.set(0, 0.86, 0.35);
+          body.add(stripe);
+          const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.66, 14), subYellow);
+          tower.position.set(0, 1.56, 0.15);
+          body.add(tower);
+          const towerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 14), subRed);
+          towerCap.position.set(0, 1.88, 0.15);
+          body.add(towerCap);
+          const periStem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.55, 8), mats.toon('#dce8f7'));
+          periStem.position.set(0, 2.16, 0.18);
+          body.add(periStem);
+          const periEye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.24), mats.toon('#00f0ff', { emissive: '#00c8ff', emissiveIntensity: 0.6 }));
+          periEye.position.set(0, 2.38, 0.26);
+          body.add(periEye);
+          // 3 glowing porthole windows on each side
+          for (const sx of [-1, 1]) {
+            for (const pz of [-0.36, 0.04, 0.44]) {
+              const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 6, 12), subRed);
+              ring.rotation.y = Math.PI / 2;
+              ring.position.set(sx * 0.61, 0.92, pz);
+              body.add(ring);
+              const glass = new THREE.Mesh(
+                new THREE.CircleGeometry(0.14, 10),
+                mats.toon('#99f6ff', { emissive: '#38e8ff', emissiveIntensity: 0.55 }),
+              );
+              glass.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+              glass.position.set(sx * 0.63, 0.92, pz);
+              body.add(glass);
+            }
+          }
+          // Rear brass propeller
+          for (let b = 0; b < 3; b++) {
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.08), mats.toon('#ffaa1a'));
+            blade.position.set(0, 0.86, -1.26);
+            blade.rotation.z = (b * Math.PI) / 3;
+            body.add(blade);
+          }
+          break;
+        }
       }
       break;
     }
@@ -2404,8 +2749,8 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
 
   enableShadows(body);
   if (isGolden) {
-    // Gleaming solid-gold bonus makeover + spinning star halo (keep custom neon sci-fi palette on Secret UFO!)
-    const keepCustomMat = kind === 'sea_catch' && variant % 5 === 4;
+    // Gleaming solid-gold bonus makeover + spinning star halo (preserve custom materials on detailed sea_catch items!)
+    const keepCustomMat = kind === 'sea_catch';
     if (!keepCustomMat) {
       const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
       body.traverse((c) => {

@@ -10,6 +10,7 @@ import {
   DECOR, DECOR_IDS, DECOR_MIN_BUILDINGS, FESTIVALS, SEASON_NAME, VISITOR_KINDS, VISITORS, decorMax, pickWeather, seasonFor,
   type DecorId, type GiftId, type Season, type VisitorKind, type Weather,
 } from './extras';
+import { LhCoach, type BuildSuggestion } from './coach';
 
 export { BUILDING_TYPES, PLOT_COUNT, type BuildingType };
 export type ShipKind = 'smack' | 'schooner' | 'steamer' | VisitorKind;
@@ -159,9 +160,9 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let mode: Mode = 'watch';
   let sel = 1, cursorPlot = 0, idleS = 0, view = 0, logOpen = false, tab: Tab = 'build', decorSel = 0;
   const pending: LighthouseAction[] = [];
-  let nudgeAt = -999, scanIn = 0, canAny = false;
-  const nudged = new Set<RowKey>();
-  let nudgedDecor = false;
+  // the build nudge is a Coach cue (sim/coach.ts); the scan finds what the build menu would open on
+  let scanIn = 0, canAny = false, suggestion: BuildSuggestion | null = null, decorReady = false;
+  const coach = new LhCoach();
 
   // cues / toasts for the renderer
   const cues: Array<{ name: string; id: number }> = [];
@@ -304,7 +305,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     fb = { text: `Built a ${BUILDINGS[b].names[0]}`, ok: true, at: t };
     toast(`${BUILDINGS[b].names[0]} built!`, '#9cf59c');
     cue('build');
-    nudged.clear();
+    scanIn = 0;
     ctx.emit({ type: 'built', data: { building: b, plot } });
     checkDistricts();
     persist();
@@ -317,7 +318,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     coin -= c.coin; timber -= c.timber; levels[plot]++;
     stat.upgrades++;
     toast(`${BUILDINGS[b].names[levels[plot] - 2]} is now a ${BUILDINGS[b].names[levels[plot] - 1]}!`, '#9cf59c');
-    cue('upgrade'); nudged.clear();
+    cue('upgrade'); scanIn = 0;
     ctx.emit({ type: 'upgraded', data: { building: b, plot, level: levels[plot] } });
     persist();
     return true;
@@ -328,7 +329,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     coin -= LENS[lens].cost.coin; timber -= LENS[lens].cost.timber; lens++;
     stat.upgrades++;
     toast(`The lighthouse now has a ${LENS[lens - 1].name}!`, '#ffe9a0');
-    cue('upgrade'); nudged.clear();
+    cue('upgrade'); scanIn = 0;
     ctx.emit({ type: 'lensUpgraded', data: { tier: lens } });
     persist();
     return true;
@@ -347,6 +348,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     toast(`${DECOR[d].icon} ${DECOR[d].names[decor[d] - 1]} added!`, '#ffb3e6');
     cue('build');
     ctx.emit({ type: 'decorated', data: { decor: d, level: decor[d] } });
+    scanIn = 0;
     persist();
     return true;
   }
@@ -370,7 +372,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     coin += r.coin; timber += r.timber;
     buildings[plot] = null; levels[plot] = 0; grow[plot] = 0;
     toast(`${name} demolished  +${r.coin} coin  +${r.timber} timber`, '#ffb199');
-    cue('build'); nudged.clear();
+    cue('build'); scanIn = 0;
     ctx.emit({ type: 'demolished', data: { building: b, plot } });
     persist();
     return true;
@@ -458,8 +460,8 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       cue('select');
     } else if (a.type === 'build') {
       if (mode !== 'build') { openBuild(); return; }
-      if (tab === 'decor') buyDecor(DECOR_IDS[decorSel]); // stay open: decorating is often several buys in a row
-      else if (act(ROWS[sel], cursorPlot)) mode = 'watch';
+      if (tab === 'decor') { if (buyDecor(DECOR_IDS[decorSel])) coach.decorated(t); } // stay open: decorating is often several buys in a row
+      else if (act(ROWS[sel], cursorPlot)) { if (ROWS[sel] !== 'demolish') coach.built(t); mode = 'watch'; }
     }
   }
 
@@ -489,23 +491,21 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     if (p.has('a')) apply({ type: 'build' });
     if (p.has('b') || idleS >= buildIdleS()) mode = 'watch';
   }
-  function nudge(dt: Seconds) {
+  /** Once a second (sooner after a purchase): what's affordable, and what the build menu would open on (as openBuild picks). */
+  function scan(dt: Seconds) {
     scanIn -= dt;
     if (scanIn > 0) return;
     scanIn = 1; // the affordability scan is the expensive part; once a second is plenty
     const can = affordable();
     canAny = can.length > 0;
-    if (mode !== 'watch' || t - nudgeAt < 45) return;
-    const k = can.find((x) => !nudged.has(x));
-    if (!k) {
-      if (!nudgedDecor && decorAffordable().length && coin > 120) { nudgedDecor = true; nudgeAt = t; toast('Coin to spare? Open the build menu and press Y to decorate the town', '#ffb3e6'); cue('chime'); }
-      return;
+    const k = can.includes(ROWS[sel]) && ROWS[sel] !== 'demolish' ? ROWS[sel] : can.find((x) => x !== 'upgrade' && x !== 'lens') ?? can[0];
+    if (!k) suggestion = null;
+    else {
+      const plot = suggestPlot(k), b = plot >= 0 ? buildings[plot] : null;
+      const name = k === 'upgrade' ? (b ? BUILDINGS[b].names[levels[plot] - 1] : '') : k === 'lens' ? 'lens' : BUILDINGS[k as BuildingType].names[0];
+      suggestion = { row: k, name, plot };
     }
-    nudged.add(k); nudgeAt = t;
-    const plot = suggestPlot(k);
-    const what = k === 'upgrade' ? `upgrade your ${BUILDINGS[buildings[plot]!].names[levels[plot] - 1]}` : k === 'lens' ? 'upgrade the lighthouse lens' : k === 'demolish' ? 'demolish' : `build a ${BUILDINGS[k].names[0]}`;
-    toast(`You can ${what} - press A`, '#ffd84a');
-    cue('chime');
+    decorReady = !k && coin > 120 && decorAffordable().length > 0;
   }
   function autopilot() {
     const order: BuildingType[] = ['garden', 'cottage', 'cottage', 'pier', 'cottage', 'garden', 'cottage', 'cottage', 'bell', 'market', 'lamp2', 'pier',
@@ -864,7 +864,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       }
       if (c) earn(c * dt);
       timber += tb * dt;
-      nudge(dt);
+      scan(dt);
 
       sinceSave += dt;
       if (sinceSave >= 60) { sinceSave = 0; persist(); }
@@ -915,6 +915,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
         }),
         cursor: { plot: cursorPlot, row: k, building: k === 'upgrade' || k === 'demolish' ? cb : k === 'lens' ? null : k, confirming: confirming(), level: cursorPlot >= 0 ? levels[cursorPlot] : lens, canBuild: whyNot(k, cursorPlot) === null, links: pv.links, bonus: pv.text },
         canBuildAny: canAny,
+        coachPlot: suggestion?.plot ?? null,
         options: ROWS.map((r, i) => {
           const plot = r === 'lens' ? LIGHTHOUSE_PLOT : cursorPlot;
           let label = rowName(r), effect: string, owned = 0, max = 0;
@@ -958,7 +959,8 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
         : [{ button: 'a' as const, label: 'Build menu', shortLabel: 'Build' }, { button: 'y' as const, label: 'Camera' }, { button: 'z' as const, label: "Keeper's Log", shortLabel: 'Log', active: logOpen },
           ...(logOpen ? [{ button: 'b' as const, label: 'Close log', shortLabel: 'Close' }] : [])];
       const targetCadence = wind ? { min: Math.round(windRpm()), label: 'Wind the clockwork' } : undefined;
-      return { targetZone, targetCadence, controls: [...controls, { button: 'shiftersL', label: 'Gears' }, { button: 'shiftersR', label: 'Gears' }], gears: true };
+      const cues = coach.cues({ t, watching: mode === 'watch' && !opts?.autopilot, build: suggestion, decor: decorReady });
+      return { targetZone, targetCadence, controls: [...controls, { button: 'shiftersL', label: 'Gears' }, { button: 'shiftersR', label: 'Gears' }], gears: true, cues };
     },
     isOver: () => false,
     summary() {

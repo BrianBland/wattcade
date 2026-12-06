@@ -4,6 +4,7 @@ import { CHASER_REACH, chaserFor, MEDAL_FTP, pieceTitle, TOUR_IDS, TOURS, tourMi
 import { AIR_CELL, airItemAt, kickerLip, bumpH, MEGA, megaSlope, takesOff, windAt, type AirKind } from './track';
 import { landingGrade, type Landing } from './physics';
 import { powerCurve } from '../../../progression/powerProfile';
+import { FsCoach, type FsCoachView } from './coach';
 import { freshRockets, isRocket, ROCKETS, selectedRocket, unlockedRockets, type RocketId } from '../rockets';
 import { leapRange, MEDAL_NAMES, medalFor, powerZone, smashCount, spool, targetSpeed, type Medal } from './physics';
 
@@ -60,7 +61,7 @@ export interface PieceView {
 }
 /** What Full Send keeps in profile.gameData.fullsend. */
 export interface FullSendSave {
-  ver: 1; lastTour?: string; reducedFlash?: boolean; rides?: number; tipsSeen?: string[];
+  ver: 1; lastTour?: string; reducedFlash?: boolean; rides?: number; /** Old one-time tips (now Coach cues); kept so older saves still parse. */ tipsSeen?: string[];
   best?: Record<string, { golds: number; medals: string; topKph: number; longestChain: number; rings: number; score?: number }>;
   moonVisits?: number; maxAltM?: number;
   /** The rocket on the rack (`rockets.ts`), and the unlocked rockets the setup sign has already shown (the rest are NEW). */
@@ -139,8 +140,6 @@ export interface FullSendSnapshot {
   /** The rocket on the rack (missing from older sims = the starter). */
   rocket?: RocketId;
   reducedFlash: boolean;
-  /** A one-time tip (first ride only), and how long it's been up. */
-  tip: { id: string; text: string; age: number } | null;
   /** Wind on the cruise (−1 headwind … +1 tailwind), when the last bad landing threw you, and smash hits for shake. */
   wind: number; crashAt: number;
   /** Started from the overworld (the renderer eases in from its framing). */
@@ -310,6 +309,9 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     descentMoonS: T.num('descentMoonS', 16, 5, 40, 1, 'Seconds before the next approach that the moon throws you off (re-entry), for the same reason'),
     riddenFrac: T.num('riddenFrac', 0.5, 0, 1, 0.05, 'Share of the ride you must pedal (≥ 0.3 FTP) for the tour to count as finished'),
     seamM: T.num('seamM', 450, 150, 1500, 25, 'Most metres ahead the next biome begins (its gateway) once the fork closes; closer if the phase would end first'),
+    coachGear: T.num('coachGear', 8, 1, 11, 1, 'Tips: on a sprint approach, a virtual gear below this pulses gear-up (neutral is 6)'),
+    coachBadLandings: T.num('coachBadLandings', 3, 1, 10, 1, 'Tips: bad landings since the last perfect one that bring back the landing tip'),
+    coachLift: T.num('coachLift', 0.25, 0, 1, 0.05, 'Tips: lift above this on the road explains what lift is for'),
   };
   const th: Record<PieceKind, () => [number, number, number]> = {} as never;
   for (const k of Object.keys(MEDAL_FTP) as PieceKind[]) {
@@ -332,8 +334,9 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   let menu = opts.menu !== false && opts.tour === undefined;
   let menuRow = 0, menuT = 0, reducedFlash = !!save.reducedFlash;
   const actions: Array<{ type: string; value?: unknown }> = [];
-  const tipsSeen = new Set(save.tipsSeen ?? []);
-  let tip: { id: string; text: string; at: number } | null = null, lastTipEnd = -99;
+  // tips are Coach cues (sim/coach.ts): the shell's Coach decides when the rider sees one
+  const coach = new FsCoach({ gear: tun.coachGear, badLandings: tun.coachBadLandings, lift: tun.coachLift });
+  let coachView: FsCoachView | null = null, forkPicked = -1;
   let wind = 0, crashAt = -99;
   const terrainSeed = opts.terrainSeed ?? Math.floor(ctx.rng() * 1e9);
   let maxGrade = tun.maxGrade();
@@ -463,7 +466,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   const visited: BiomeId[] = [];
   const visit = (b: BiomeId) => { if (visited[visited.length - 1] !== b) visited.push(b); };
 
-  // ---- setup screen, saves and first-ride tips ----
+  // ---- setup screen and saves ----
   const MENU_ROWS = 4; // tour · rocket · fewer flashes · start
   const ROW = { tour: 0, rocket: 1, flash: 2, start: 3 } as const;
   const rocketsOpen = unlockedRockets(ctx.profile);
@@ -500,12 +503,6 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     if (inp.pressed.has('a')) { if (menuRow === ROW.flash) reducedFlash = !reducedFlash; else { startRide(); return; } }
     menuT += dt;
     if (menuT >= tun.menuAutoS()) startRide();
-  }
-  /** Show a tip once per rider (saved as soon as it's shown), one at a time. */
-  function offerTip(id: string, text: string, now: number) {
-    if (tipsSeen.has(id) || tip || now - lastTipEnd < 3) return;
-    tip = { id, text, at: now }; tipsSeen.add(id);
-    save.tipsSeen = [...tipsSeen]; ctx.save(save);
   }
   function finishRide() {
     const sm = sim.summary();
@@ -878,9 +875,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       // a fork in the road: ◀ / ▶ picks the branch while it's open (the plan is the default)
       const fs = forkSet(), fw = forkWindow();
       if (fs >= 0 && tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1]) {
-        offerTip('fork', 'Fork ahead! On the road, press ◀ or ▶ to pick your next set piece and scenery.', now);
-        if (mode === 'road' && input.pressed.has('left')) route[fs] = 0; // on the road only: in the air, ◀ ▶ lean
-        if (mode === 'road' && input.pressed.has('right')) route[fs] = 1;
+        if (mode === 'road' && input.pressed.has('left')) { route[fs] = 0; forkPicked = fs; } // on the road only: in the air, ◀ ▶ lean
+        if (mode === 'road' && input.pressed.has('right')) { route[fs] = 1; forkPicked = fs; }
       }
       // the next biome: once the fork closes, its gateway goes up on the road ahead; you change biome riding through it
       if (seam && x >= seam.x && cur !== seam.to) { cur = seam.to; if (tier === 'ground' && !toTier) ctx.emit({ type: 'biomeReached', data: { biome: cur } }); }
@@ -1137,17 +1133,11 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       ctx.resistance.set({ id: 'terrain', mode: 'sim', gradePct: grade });
 
       if (!toTier) visit(tier === 'ground' ? cur : shown());
-      // first-ride tips
-      if (tip && now - tip.at > 7) { tip = null; lastTipEnd = now; }
-      if (phase === 'approach' && phaseT < 6) offerTip('gears', 'Sprint coming: shift up a few gears now, then go all out when it says GO.', now);
-      if (mode === 'hop' && now - hopT0 > 0.5 && !toTier) offerTip('lean', 'Airtime! Lean with the paddles or ◀ ▶ so you land parallel to the slope.', now);
-      if (landGrade === 'perfect' || landGrade === 'good') offerTip('landing', 'Clean landing: that adds FLOW, free speed for the same watts. Land crossed up and you bounce.', now);
-      if (tier === 'ground' && lift > 0.25) offerTip('lift', 'Keep the flow going to fill LIFT. When it\'s full, your next jump launches you into the sky.', now);
-      if (tier === 'sky' && !toTier) offerTip('sky', `Sky Islands! Hold B and spin above ${Math.round(tun.jetRpm())} rpm to jet up to the rings: ${Math.round(tun.moonRings())} rings and a full meter open the Moon.`, now);
-      if (plunging && !gliding && tierT > 0.3) offerTip('glide', 'Falling! Hold the left paddle (or ◀) to pull back and glide down to the road instead of the sea.', now);
-      if (tier === 'moon' && !toTier) offerTip('moon', 'The Moon: low gravity and limited time. Rings give you more moon time.', now);
-      if (tier === 'sea' && !toTier) offerTip('sea', 'Splashdown! Keep pedalling: you\'ll breach back up to the road.', now);
-      if (wind < -0.3) offerTip('wind', 'Headwind: it\'s heavier for a while. A tailwind gives it back.', now);
+      // tips (Coach cues): what the rider is doing now, for sim/coach.ts
+      const forkOpen = fs >= 0 && !!tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1];
+      coachView = { t: now, phase, mode, hopAge: now - hopT0, tier, toTier, plunging, gliding, tierT, lift, lean: leanInput(), perfects, bads, jet, wind,
+        gear: bike.gear, gearsWork: ctx.trainerCapabilities?.()?.sim !== false, forkOpen, forkPicked: forkOpen && forkPicked === fs };
+      coach.update(coachView);
       top = Math.max(top, v);
       ctx.debug('fullsend.phase', phase); ctx.debug('fullsend.kph', +(v * 3.6).toFixed(0)); ctx.debug('fullsend.grade', grade);
       if (piece) ctx.debug('fullsend.live', +piece.live.toFixed(2));
@@ -1163,7 +1153,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         { button: 'b', label: `Jet (sky and moon): hold and spin above ${Math.round(tun.jetRpm())} rpm to climb to the rings`, shortLabel: 'Jet', active: (tier === 'sky' || tier === 'moon') && !toTier },
       ];
       if (menu) return { gears: false, controls: [{ button: 'dpad', label: 'Choose tour / options' }, { button: 'a', label: 'Start the ride', shortLabel: 'Start' }], playControls: controls };
-      const base = { gears: true, controls, touchControls: ['left', 'right', 'a', 'b'] as GameHud['touchControls'] };
+      const base = { gears: true, controls, touchControls: ['left', 'right', 'a', 'b'] as GameHud['touchControls'], cues: coachView ? coach.cues(coachView) : [] };
       if (phase === 'effort' && s && piece) {
         return { ...base, targetZone: { min: powerZone(piece.th[0]), max: 5, label: piece.title, source: 'power' } };
       }
@@ -1214,7 +1204,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
             const best = b ? `${b.medals} · ${b.golds} gold${b.score ? ` · best ${b.score} pts` : ''}` : lw ? `last week ${lw.score} pts` : null;
             return { id, name: t.name, minutes: tourMinutes(t, tun.approachS()), best, focus: t.intent.focus, why: t.intent.why };
           }) } : null,
-        rocket, reducedFlash, tip: tip ? { id: tip.id, text: tip.text, age: now - tip.at } : null, wind, crashAt,
+        rocket, reducedFlash, wind, crashAt,
         fromTier, splashAt, jet, jetRpm: tun.jetRpm(), airH: airH(), got: got.map((g) => ({ ...g })), rings, stars, chain,
         skyRings, moonRings: Math.round(tun.moonRings()), gliding,
         fromLobby: !!lobbyBiome, loopV: mode === 'loop' ? loopV : 0,

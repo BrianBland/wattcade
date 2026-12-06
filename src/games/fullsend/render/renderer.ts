@@ -1,4 +1,6 @@
-import type { BikeState, GameRenderer, InputState, Insets, Profile, UnitSystem } from '../../../contracts';
+import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile, UnitSystem } from '../../../contracts';
+import { fsTipOf, type FsTipId } from '../sim/coach';
+import { plateAlpha, tipPlate } from './tips';
 import { formatSpeed, unitsFor } from '../../../units';
 import { drawRider } from '../../../cosmetics/draw/rider';
 import { riderLook } from '../../../cosmetics/unlocks';
@@ -70,6 +72,8 @@ export class FullSendRenderer implements GameRenderer {
   /** Overworld hand-off: when we first drew, when the ride ended (s), and the rider's buffer position. */
   private handIn = NaN; private handOut: number | null = null; private riderBuf = { x: 0, y: 0 };
   private sound = new FullSendSound();
+  /** The Coach's tip on the caution plate: shown at / taken down at (ride seconds; NaN = stamp on the next frame). */
+  private plate: { tip: FsTipId; at: number; goneAt: number | null } | null = null;
   /** Boards to draw this frame: spec + bottom-centre anchor in CSS px. */
   private signs: Array<{ sp: SignSpec; x: number; y: number }> = [];
   private cd = new MonotoneCountdown();
@@ -101,6 +105,12 @@ export class FullSendRenderer implements GameRenderer {
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
   setInsets(i: Insets) { this.insets = i; this.L = layout(this.cssW, this.cssH, i.bottom, i.top); }
+  /** The shell's Coach: Full Send's tips go on the caution plate while the Coach shows them. */
+  coach(cue: CoachCue | null) {
+    const tip = fsTipOf(cue?.id);
+    if (tip) { if (this.plate?.tip !== tip || this.plate.goneAt != null) this.plate = { tip, at: NaN, goneAt: null }; }
+    else if (this.plate && this.plate.goneAt == null) this.plate.goneAt = NaN;
+  }
   resize(w: number, h: number) {
     this.cssW = w; this.cssH = h;
     this.dpr = Math.min(2, globalThis.devicePixelRatio || 1);
@@ -609,15 +619,19 @@ export class FullSendRenderer implements GameRenderer {
     const slant = (x: number, y: number, w: number, h: number, sk: number) => { // a racing plate: a parallelogram
       m.beginPath(); m.moveTo((x + sk) * d, y * d); m.lineTo((x + w) * d, y * d); m.lineTo((x + w - sk) * d, (y + h) * d); m.lineTo(x * d, (y + h) * d); m.closePath();
     };
-    if (s.tip) { // first-ride tip: a yellow caution plate with hazard stripes, above the shell HUD
-      const T = L.tip, a = Math.max(0, Math.min(1, s.tip.age * 3, (7 - s.tip.age) * 2));
+    const P = this.plate;
+    if (P) { if (Number.isNaN(P.at)) P.at = s.t; if (P.goneAt != null && Number.isNaN(P.goneAt)) P.goneAt = s.t; }
+    const plateA = P ? plateAlpha(s.t - P.at, P.goneAt == null ? null : s.t - P.goneAt) : 0;
+    if (P && P.goneAt != null && plateA <= 0) this.plate = null;
+    if (P && plateA > 0) { // a Coach tip: a yellow caution plate with hazard stripes, above the shell HUD
+      const T = L.tip, a = plateA;
       m.globalAlpha = a;
       slant(T.x, T.y, T.w, T.h, 14); m.fillStyle = '#ffd23b'; m.fill(); m.lineWidth = 3 * d; m.strokeStyle = '#1a1a1a'; m.stroke();
       m.save(); slant(T.x, T.y, 46, T.h, 14); m.clip();
       for (let i = -2; i < 8; i++) { m.fillStyle = i % 2 ? '#1a1a1a' : '#ffd23b'; m.beginPath(); m.moveTo((T.x + i * 10) * d, (T.y + T.h) * d); m.lineTo((T.x + i * 10 + 10) * d, (T.y + T.h) * d); m.lineTo((T.x + i * 10 + 24) * d, T.y * d); m.lineTo((T.x + i * 10 + 14) * d, T.y * d); m.fill(); }
       m.restore();
       m.textAlign = 'left'; m.fillStyle = '#1a1a1a'; m.font = font(800, 14);
-      wrap(m, s.tip.text, (T.x + 56) * d, (T.y + T.h / 2) * d, (T.w - 76) * d, 17 * d);
+      wrap(m, tipPlate(P.tip, s), (T.x + 56) * d, (T.y + T.h / 2) * d, (T.w - 76) * d, 17 * d);
       m.globalAlpha = 1;
     }
 

@@ -31,6 +31,7 @@
 
 ## Controls (bike-first)
 - Watch: A = build menu, Y = camera, Z = Keeper's Log (B closes). Build tab: Upgrade, 10 buildings, Lighthouse lens; left/right = next valid plot, up/down = row, A = act. Y = Decorate tab (D-pad = row, A = buy, stays open). B = close.
+- Build nudge = Coach cues (`sim/coach.ts`, src/shell/coach): while watching, `lh.build` names what the build menu would open on (the `scan` once a second, as `openBuild` picks) and the renderer's `coach()` rings that plot (`snapshot.coachPlot`) in gold while the HUD pulses A; with nothing to build, coin > 120 and decor affordable, `lh.decorate`. A rider's build/upgrade/lens, or decor buy, is `learned` (the autopilot never is, and lists no cues). The shell's Coach owns timing and mastery (no more 45 s toasts).
 - The overlay draws no buttons: prompts live only in the shell's controller legend (its hoods are touch buttons). Taps: plots, lighthouse, a row (tap the selected row again to build), the log (closes it).
 
 ## Testing

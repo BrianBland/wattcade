@@ -3,7 +3,7 @@ import { Btn } from '../components/Bits';
 import { MediaTimingStats } from '../media/MediaTimingStats';
 import { BufferProgress } from '../media/BufferProgress';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CoachRecord, GameModule, GameRenderer, Insets, MusicFx, Profile } from '../../contracts';
+import type { CoachRecord, GameModule, GameRenderer, Insets, MusicFx, Profile, TipsLevel } from '../../contracts';
 import type { MediaRun, SessionLike } from '../types';
 import { ProgramSync } from '../../media/clock';
 import { canPause, openingPhase, startTarget } from '../countGate';
@@ -13,7 +13,7 @@ import { HudLayer, PauseHistory } from '../hud/HudLayer';
 import { HUD_LAYOUT_EVENT, readHudInsets } from '../hud/insets';
 import { loadHudLayout, resolveHudLayout, saveHudLayout } from '../hud/layout';
 import { controlsSignature, needsControls, playControls } from '../game/controlsSeen';
-import { PauseMenu } from './PauseMenu';
+import { PauseMenu, pauseTailStart } from './PauseMenu';
 import { GameIntro, IntroHelp } from '../game/GameIntro';
 import { endingStep, MAX_RECAP_S } from '../game/ending';
 import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
@@ -39,12 +39,14 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
   /** The Coach showed a cue or saw it learned: persist this record under `profile.settings.coach[key]`. */
   onCoach?: (key: string, record: CoachRecord) => void;
+  /** The rider changed Tips from the Pause menu: persist it as `profile.settings.tips` (the profile editor's setting). */
+  onTips?: (v: TipsLevel) => void;
 }) {
   // music games: one player for the queue; the sim is locked to it during play (ProgramSync), the session idles while it buffers
   const music = useRef<{ engine: ReturnType<typeof mediaEngine>; sync: ProgramSync } | null>(null);
@@ -57,6 +59,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const [versions, setVersions] = useState(false);
   const [liveHost, setLiveHost] = useState<LiveHost | null>(null);
   const [pauseFocus, setPauseFocus] = useState(0);
+  const tail = pauseTailStart(!!onTips); // Controls' focus index: Help/History/Versions return focus to their own button
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   // The overworld's last frame stays up while the game loads; the "Preparing" card only appears if loading is slow.
@@ -351,8 +354,9 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       {paused && versions && liveHost && <LiveVersions host={liveHost} onClose={() => setVersions(false)} />}
       <LiveChip host={liveHost} hidden={loading || phase === 'intro' || phase === 'ending' || paused} />
       {paused && !help && !history && !versions && (
-        <PauseMenu tuning={session?.tuning} fake={isFake()} onVersions={liveHost ? () => { setPauseFocus(8); setVersions(true); } : undefined} onHistory={() => { setPauseFocus(6); setHistory(true); }} layout={layout} onLayout={(v) => { setLayout(v); saveHudLayout(v); }}
-          onResume={() => setPause(false)} onHelp={() => { setPauseFocus(5); setHelp(true); }} initial={pauseFocus} onRestart={onRestart}
+        <PauseMenu tuning={session?.tuning} fake={isFake()} onVersions={liveHost ? () => { setPauseFocus(tail + 3); setVersions(true); } : undefined} onHistory={() => { setPauseFocus(tail + 1); setHistory(true); }} layout={layout} onLayout={(v) => { setLayout(v); saveHudLayout(v); }}
+          onResume={() => setPause(false)} onHelp={() => { setPauseFocus(tail); setHelp(true); }} initial={pauseFocus} onRestart={onRestart}
+          tips={profile.settings?.tips ?? 'on'} onTips={onTips}
           extensions={session?.sim.menuActions?.() ?? []} onExtension={(action) => { session?.sim.receive?.(action); setPause(false); }}
           {...(phase === 'menu' || (session?.sim.inMenu?.() && (session.ctx.bike().activeSeconds ?? 0) <= 0)
             ? { quitLabel: 'Exit game', onQuit: () => leave(onAbandon) }

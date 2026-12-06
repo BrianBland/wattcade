@@ -710,7 +710,7 @@ export const ROSTER: readonly WavePairing[] = [
       radius: 1.1,
       mass: 4.0,
       formation: 'conveyor',
-      variants: 4,
+      variants: 16,
       deathMode: 'launch',
     },
     durationMinS: 30,

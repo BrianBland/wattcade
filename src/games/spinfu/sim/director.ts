@@ -74,17 +74,18 @@ export function pickNextWave(
     }
 
     const pool = pairingsForClass(wantClass);
-    // Progressive FTUE disclosure: warmup waves stick to clean steady / gold_rush structures
-    // before Episode 1+ introduces Rhythm-Heaven double_time tempo shifts & mega_target showdowns!
+    // Progressive FTUE disclosure: warmup waves stick to classic orbit steady/gold_rush acts
+    // before Episode 1+ weaves in chill recovery breaks (Loading, Laundry, Vinyl DJ), double_time, mega_target, & factory siege!
     const pacedPool = isWarmupPick
-      ? pool.filter((p) => p.structure === 'steady' || p.structure === 'gold_rush')
+      ? pool.filter((p) => p.mode === 'orbit' && (p.structure === 'steady' || p.structure === 'gold_rush'))
       : pool;
     const activePool = pacedPool.length > 0 ? pacedPool : pool;
     const fresh = activePool.filter((p) => !state.recentIds.includes(p.id));
     const baseCandidates = fresh.length > 0 ? fresh : activePool.length > 0 ? activePool : [...ROSTER];
-    // Prefer gameplay modes we haven't played recently so Conveyor, Alligator Chomp, & Harbor Winch all shine!
-    const modeFresh = baseCandidates.filter((p) => !state.recentModes.includes(p.mode ?? 'orbit'));
-    const candidates = modeFresh.length > 0 ? modeFresh : baseCandidates;
+    // Encourage structural mode variety without starving classic orbit stages!
+    const lastMode = state.recentModes[state.recentModes.length - 1];
+    const modeFresh = lastMode ? baseCandidates.filter((p) => (p.mode ?? 'orbit') !== lastMode) : baseCandidates;
+    const candidates = modeFresh.length > 0 && rng() < 0.65 ? modeFresh : baseCandidates;
     pairing = candidates[Math.floor(rng() * candidates.length) % candidates.length]!;
   }
 
@@ -92,7 +93,7 @@ export function pickNextWave(
   if (state.recentIds.length > 7) state.recentIds.shift();
   const pickedMode = pairing.mode ?? 'orbit';
   state.recentModes.push(pickedMode);
-  if (state.recentModes.length > 3) state.recentModes.shift();
+  if (state.recentModes.length > 2) state.recentModes.shift();
 
   // Slightly shorter first warm-up wave so the show gets into the action fast, then natural mixed lengths.
   const baseDur =

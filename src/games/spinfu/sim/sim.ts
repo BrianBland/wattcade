@@ -5,7 +5,7 @@ import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts'
 import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
-import { LOADING_PAIRING, PAIRING_BY_ID, ROSTER } from './roster';
+import { PAIRING_BY_ID, ROSTER } from './roster';
 import type {
   AudioCue,
   AudioCueKind,
@@ -65,6 +65,22 @@ const LOADING_QUIPS = [
   'SQUEEZING EXTRA JUICE...',
   'INSERT WATTS TO CONTINUE...',
   'ALMOST LOADED — KEEP SPINNING!',
+] as const;
+const LAUNDRY_QUIPS = [
+  'SORTING MYSTERY SOCKS...',
+  'ADDING EXTRA SUDS...',
+  'TUMBLING RUBBER DUCKS...',
+  'GENTLE RINSE CYCLE...',
+  'FLUFFING BEACH TOWELS...',
+  'SPIN-DRYING TO PERFECTION...',
+] as const;
+const VINYL_QUIPS = [
+  'DROPPING THE NEEDLE...',
+  'WARM ANALOG GROOVES...',
+  'CRUISING AT 76 RPM...',
+  'LAYING DOWN THE FUNK...',
+  'SMOOTH STUDIO VIBES...',
+  'PRESSING PLATINUM WAX...',
 ] as const;
 
 function moveStyleFor(kind: EnemyId, isBoss: boolean): MoveStyle {
@@ -250,6 +266,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let loadingStatus: string = LOADING_QUIPS[0];
   let loadingStalled = false;
   let loadingPacketAccum = 0;
+  let rivalAngle = 0;
+  let rivalBonkedS = 0;
+  let rivalSwingCd = 0;
+  let factoryCharge = 0;
+  let factoryPowerAccum = 0;
+  let factoryPowerSamples = 0;
   let sawdustEmitAccum = 0;
   let paperShedAccum = 0;
   let facePeltAccum = 0;
@@ -657,6 +679,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     loadingStatus = LOADING_QUIPS[0];
     loadingStalled = false;
     loadingPacketAccum = 0;
+    rivalAngle = 0;
+    rivalBonkedS = 0;
+    rivalSwingCd = 0;
+    factoryCharge = 0;
+    factoryPowerAccum = 0;
+    factoryPowerSamples = 0;
     beltSpeed = 0;
     beatRecordThisWave = false;
     lastSpurtAnnounced = false;
@@ -710,26 +738,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function startNewWave(isFirst: boolean): void {
-    const dueForLoading =
-      (!isFirst || waveNumber > 0) &&
-      !forcedFirstPairing &&
-      currentPairing.id !== LOADING_PAIRING.id &&
-      sinceLoadingBreakS >= tun.loadingBreakS();
-    let pick: { pairing: WavePairing; durationS: number; episodeNumber: number };
-    if (dueForLoading) {
-      sinceLoadingBreakS = 0;
-      const dur = Math.max(
-        18,
-        Math.round(
-          (LOADING_PAIRING.durationMinS + ctx.rng() * (LOADING_PAIRING.durationMaxS - LOADING_PAIRING.durationMinS)) *
-            tun.durationScale(),
-        ),
-      );
-      pick = { pairing: LOADING_PAIRING, durationS: dur, episodeNumber };
-    } else {
-      pick = pickNextWave(director, ctx.rng, tun.durationScale(), forcedFirstPairing);
-      forcedFirstPairing = undefined;
-    }
+    const pick = pickNextWave(director, ctx.rng, tun.durationScale(), forcedFirstPairing);
+    forcedFirstPairing = undefined;
 
     announcedThisWave = false;
     if (isFirst) {
@@ -1583,53 +1593,68 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   /**
-   * Cheeky 4th-wall intermission stage ("LOADING MORE GAME..."):
-   * Pedaling spins the giant 3D loading throbber & pumps glowing data packets into the progress bar (0 -> 100%).
+   * Chill Recovery Break rides (`loading_buffer`, `laundry_spin`, `vinyl_dj`):
+   * Gentle, zero-bonk recovery pedaling spins the 3D Dynamo / Washing Drum / Vinyl Deck & fills progress 0 -> 100%!
    */
   function updateLoadingBreak(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const isLaundry = currentPairing.id === 'laundry_spin';
+    const isVinyl = currentPairing.id === 'vinyl_dj';
+    const quips = isLaundry ? LAUNDRY_QUIPS : isVinyl ? VINYL_QUIPS : LOADING_QUIPS;
+    const accentCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : '#00f0ff';
+    const doneWord = isLaundry ? 'SPARKLING CLEAN!!' : isVinyl ? 'PLATINUM MIX!!' : 'GAME LOADED!!';
+    const stallText = isLaundry
+      ? 'CYCLE PAUSED — PEDAL!!'
+      : isVinyl
+        ? 'RECORD SLOW — KEEP GROOVING!!'
+        : 'CONNECTION SLOW — PEDAL!!';
+
     const inSpinUpGrace = phaseT < tun.spinUpGraceS();
-    const active = cadence >= 42 || dRevs > 0.008;
+    const active = cadence >= 36 || dRevs > 0.008;
     loadingStalled = !inSpinUpGrace && !active && loadingPct < 100;
 
-    // Rate tuned so cruising near cueRpm reaches 100% cleanly within ~24-28s!
+    // Gentle chill pacing so cruising at 65–82 RPM fills 0 -> 100% cleanly within ~28-34s!
     const pace = Math.max(cadence / Math.max(1, currentPairing.cueRpm), ftpFraction / Math.max(0.25, currentPairing.targetFtp));
-    const fillRate = active ? (3.4 + Math.min(2.8, pace * 1.9)) : 0;
+    const fillRate = active ? (2.6 + Math.min(2.4, pace * 1.45)) : 0;
     const prevBucket = Math.floor(loadingPct / 10);
     loadingPct = Math.min(100, loadingPct + fillRate * dt);
     conveyorCuts = Math.round(loadingPct);
-    beltSpeed = active ? 2.4 + pace * 2.5 : 0.25;
+    beltSpeed = active ? 2.0 + pace * 2.2 : 0.25;
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
 
-    // Rotate cheeky 4th-wall status quips as the bar fills!
     if (loadingStalled) {
-      loadingStatus = 'CONNECTION SLOW — PEDAL!!';
+      loadingStatus = stallText;
     } else if (loadingPct >= 99.5) {
-      loadingStatus = 'GAME LOADED!!';
+      loadingStatus = doneWord;
     } else {
-      const idx = Math.min(LOADING_QUIPS.length - 1, Math.floor((loadingPct / 100) * LOADING_QUIPS.length));
-      loadingStatus = LOADING_QUIPS[idx]!;
+      const idx = Math.min(quips.length - 1, Math.floor((loadingPct / 100) * quips.length));
+      loadingStatus = quips[idx]!;
     }
 
-    // Stream glowing data_bit particles from the bike's dynamo crank into the floating 3D loading bar!
+    // Stream themed particles (data_bit for Loading, soap bubbles for Laundry, neon stars for Vinyl DJ)!
     if (active && loadingPct < 100) {
-      loadingPacketAccum += dt * (4.5 + pace * 4.0);
+      loadingPacketAccum += dt * (4.0 + pace * 3.5);
       while (loadingPacketAccum >= 1) {
         loadingPacketAccum -= 1;
+        const pKind: DebrisKind = isLaundry ? 'bubble' : isVinyl ? 'star' : 'data_bit';
+        const pCols = isLaundry
+          ? ['#aef7ff', '#ffffff', '#66e0ff']
+          : isVinyl
+            ? ['#ff4da6', '#ffd836', '#c75bff']
+            : ['#00f0ff', '#ffd836', '#39ff7a', '#ff49d1'];
         spawnDebrisBurst(
           0.6,
-          1.55 + (ctx.rng() - 0.5) * 0.4,
+          1.55 + (ctx.rng() - 0.5) * 0.45,
           CONVEYOR_Z + (ctx.rng() - 0.5) * 0.5,
           1,
-          'data_bit',
-          ['#00f0ff', '#ffd836', '#39ff7a', '#ff49d1'],
-          1.4,
+          pKind,
+          pCols,
+          1.5,
           1.15,
-          { vx: -5.8 - ctx.rng() * 2.2, vz: (ctx.rng() - 0.5) * 0.8 },
+          { vx: -5.4 - ctx.rng() * 2.0, vz: (ctx.rng() - 0.5) * 0.8 },
         );
       }
     }
 
-    // Celebrate every 10% loading milestone with a snappy sparkle + point pop!
     const nextBucket = Math.floor(loadingPct / 10);
     if (nextBucket > prevBucket && nextBucket < 10) {
       waveKos++;
@@ -1639,36 +1664,200 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       score += 80;
       hype = Math.min(100, hype + 4);
       ratingsPct = Math.min(100, ratingsPct + 0.8);
-      spawnImpact(-2.2, 2.5, CONVEYOR_Z, 'sparkle', '#00f0ff', {
+      spawnImpact(-2.2, 2.5, CONVEYOR_Z, isLaundry ? 'splash' : 'sparkle', accentCol, {
         word: `${nextBucket * 10}%`,
         accent: '#ffd836',
         ringRadius: 1.8,
         size: 1.0,
       });
-      pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCue('hit', { hitStyle: currentPairing.weapon.hitStyle, combo, rpm: Math.round(spinSpeedRpm) });
     }
 
-    // 100% LOADED!! Burst confetti + fanfare and transition seamlessly back into the show!
     if (loadingPct >= 100) {
       waveKos += 5;
       totalKos += 5;
       score += 600;
       hype = Math.min(100, hype + 18);
       ratingsPct = Math.min(100, ratingsPct + 4);
-      cameraShake = Math.max(cameraShake, 0.35);
-      cameraZoomPunch = Math.max(cameraZoomPunch, 0.72);
-      triggerImpactFrame(0.06, '#00f0ff');
+      cameraShake = Math.max(cameraShake, 0.32);
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.68);
+      triggerImpactFrame(0.055, accentCol);
       spawnDebrisBurst(-1.5, 2.3, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 7.8, 1.3);
-      spawnImpact(-1.5, 2.7, CONVEYOR_Z, 'crash', '#00f0ff', {
-        word: 'GAME LOADED!!',
+      spawnImpact(-1.5, 2.7, CONVEYOR_Z, 'crash', accentCol, {
+        word: doneWord,
         accent: '#ffd836',
         ringRadius: 3.2,
         size: 1.4,
       });
       pushCue('golden', { combo, rpm: Math.round(spinSpeedRpm) });
-      pushCue('announce', { text: 'GAME LOADED!', intensity: 1 });
+      pushCue('announce', { text: doneWord, intensity: 1 });
       pushCrowd('cheer', 2.0);
       finishWave();
+    }
+  }
+
+  /**
+   * Inverted Factory Siege (`factory_ducks` swarm flood, `factory_vending` heavy mega-units):
+   * You pedal a stamping factory on the LEFT sending enemies down a belt into a defensive Rival Cyclist on the RIGHT!
+   * Only high quantity (fast cadence swarm) or armored mega-units (high wattage torque) breach the rival's spinning defense!
+   */
+  function updateFactorySiege(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const isHeavy = currentPairing.weightClass === 'heavy';
+    const def = currentPairing.enemy;
+    const inFrenzy = subPhase === 'frenzy' || midRushRemainingS > 0;
+
+    rivalBonkedS = Math.max(0, rivalBonkedS - dt);
+    rivalSwingCd = Math.max(0, rivalSwingCd - dt);
+    const rivalSpinRate = rivalBonkedS > 0 ? 1.4 : isHeavy ? 6.8 : 5.4;
+    rivalAngle = wrapAngle(rivalAngle + dt * rivalSpinRate);
+
+    const active = cadence >= 28 || dRevs > 0.008;
+    beltSpeed = active ? 2.6 + Math.min(3.4, (cadence / 90) * 2.2) : 0.6;
+    beltOffset = (beltOffset - beltSpeed * dt + 10) % 1.0;
+
+    // Charge factory stamp press: swarm rewards high RPM (superlinear flood!); heavy rewards high wattage!
+    if (active) {
+      const chargeRate = isHeavy
+        ? 0.24 + Math.min(0.62, ftpFraction * 0.42) + (cadence / 180) * 0.14
+        : Math.max(0.45, Math.pow(cadence / 78, 1.55) * (inFrenzy ? 1.35 : 1.0) * 1.18);
+      factoryCharge += chargeRate * dt;
+      factoryPowerAccum += ftpFraction;
+      factoryPowerSamples++;
+    }
+
+    if (factoryCharge >= 1.0) {
+      factoryCharge -= 1.0;
+      const avgFtp = factoryPowerSamples > 0 ? factoryPowerAccum / factoryPowerSamples : ftpFraction;
+      factoryPowerAccum = 0;
+      factoryPowerSamples = 0;
+      const isMega = isHeavy && (avgFtp >= currentPairing.targetFtp * 0.82 || inFrenzy);
+      conveyorSpawnCount++;
+      if (enemies.length < MAX_ENEMIES) {
+        enemies.push({
+          id: nextEntityId++,
+          kind: def.id,
+          variant: conveyorSpawnCount % Math.max(1, def.variants),
+          x: -2.05,
+          z: CONVEYOR_Z + (isHeavy ? 0 : ((conveyorSpawnCount % 3) - 1) * 0.42),
+          y: 0.48,
+          r: def.radius * (isMega ? 1.25 : 0.9),
+          hp: isMega ? 2 : 1,
+          maxHp: isMega ? 2 : 1,
+          facing: 0,
+          wobble: ctx.rng() * TWO_PI,
+          state: 'approach',
+          deathMode: def.deathMode,
+          moveStyle: isHeavy ? 'stomp' : 'hop',
+          isGolden: isMega,
+          orbitAngle: 0,
+          orbitLife: 0,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          spinV: 0,
+          rotY: Math.PI / 2,
+          rotX: 0,
+          scale: isHeavy ? (isMega ? 1.32 : 0.78) : inFrenzy ? 1.02 : 0.92,
+          squash: 0.65, // snappy factory stamp-out pop!
+          blush: 0,
+          hitFlash: 0,
+          hitCooldown: 0,
+          armorStage: 1,
+          scrubbed: false,
+          knockLife: 0,
+          clingAngle: 0,
+          isBoss: false,
+          clusterId: 0,
+        });
+        spawnDebrisBurst(-2.05, 1.05, CONVEYOR_Z, isMega ? 8 : 4, 'sparkle', ['#ffd836', '#ffffff'], 4.2, 0.9);
+        pushCue('hit', { hitStyle: isHeavy ? 'clang' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+      }
+    }
+
+    // Advance player-built units rightward (+X) into the Rival Cyclist's defense zone (x ≈ +2.7) -> Rival core (x ≈ +4.7)!
+    const defenseX = 2.65;
+    const rivalCoreX = 4.65;
+    for (const e of enemies) {
+      if (e.state !== 'approach') continue;
+      e.hitCooldown = Math.max(0, e.hitCooldown - dt);
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+      e.squash += (1 - e.squash) * Math.min(1, dt * 8);
+      e.wobble += dt * (isHeavy ? 8 : 13);
+      e.x += def.speed * (e.isGolden ? 1.05 : 1.0) * dt;
+      e.y = 0.48 + (isHeavy ? Math.max(0, Math.sin(e.wobble)) * 0.14 : Math.abs(Math.sin(e.wobble)) * 0.35);
+
+      // Rival's defensive spinning weapon intercepts units at x ≈ +2.65 when off cooldown & not bonked!
+      if (rivalBonkedS <= 0 && rivalSwingCd <= 0 && e.hitCooldown <= 0 && e.x >= defenseX - 0.35 && e.x <= defenseX + 0.55) {
+        rivalSwingCd = isHeavy ? 0.68 : 0.92;
+        e.hitCooldown = 0.65;
+        e.hp -= 1;
+        e.hitFlash = 1;
+        if (e.hp <= 0) {
+          // Blocked by the rival's defense!
+          e.state = 'knocked';
+          e.knockLife = 0;
+          e.vx = -5.5;
+          e.vy = 7.8;
+          e.vz = (ctx.rng() - 0.5) * 5.0;
+          e.spinV = -14;
+          spawnImpact(e.x, 1.35, e.z, isHeavy ? 'slash' : 'slap', '#ff3b5c', {
+            word: 'BLOCKED!',
+            accent: '#ffffff',
+            ringRadius: 1.5,
+            size: 0.9,
+          });
+          pushCue('bonk');
+          continue;
+        } else {
+          // Armored Mega Unit shrugs off the rival's weapon and keeps barreling forward!
+          e.squash = 0.68;
+          cameraShake = Math.max(cameraShake, 0.2);
+          spawnDebrisBurst(e.x, 1.2, e.z, 6, 'can', ['#ff2e55', '#29b6ff', '#ffd836'], 5.8, 1.0);
+          spawnImpact(e.x, 1.5, e.z, 'sparkle', '#ffd836', {
+            word: 'ARMOR!!',
+            accent: '#ffffff',
+            ringRadius: 1.9,
+            size: 1.05,
+          });
+          pushCue('hit', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
+        }
+      }
+
+      // BREACHED!! Unit slipped past or smashed through the rival's defense and BONKED the Rival Cyclist!
+      if (e.x >= rivalCoreX) {
+        e.state = 'knocked';
+        e.knockLife = 0;
+        e.vx = 5.5;
+        e.vy = 9.2;
+        e.vz = (ctx.rng() - 0.5) * 4.5;
+        e.spinV = 16;
+
+        conveyorCuts++;
+        checkLinearRecordMilestone(rivalCoreX, 2.2, CONVEYOR_Z);
+        waveKos++;
+        totalKos++;
+        combo++;
+        if (combo > bestCombo) bestCombo = combo;
+        score += e.isGolden ? 420 : 240;
+        hype = Math.min(100, hype + 14);
+        ratingsPct = Math.min(100, ratingsPct + 2.5);
+        happyS = Math.max(happyS, 0.85);
+        rivalBonkedS = Math.max(rivalBonkedS, isHeavy ? 1.4 : 0.95);
+        cameraShake = Math.max(cameraShake, isHeavy ? 0.52 : 0.34);
+        cameraZoomPunch = Math.max(cameraZoomPunch, isHeavy ? 0.85 : 0.55);
+        hitstopS = Math.max(hitstopS, isHeavy ? 0.05 : 0.03);
+        triggerImpactFrame(isHeavy ? 0.065 : 0.045, '#ffd836');
+        spawnDebrisBurst(rivalCoreX, 1.45, CONVEYOR_Z, 12, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.2, 1.2);
+        spawnDebrisBurst(rivalCoreX, 1.6, CONVEYOR_Z, 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.1);
+        spawnImpact(rivalCoreX, 2.1, CONVEYOR_Z, 'crash', '#ffd836', {
+          word: isHeavy ? 'CRUSHED!!' : 'BREACHED!!',
+          accent: '#ff3b7d',
+          ringRadius: 2.8,
+          size: 1.35,
+        });
+        pushCue('golden', { hitStyle: isHeavy ? 'smash' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+        pushCrowd('cheer', 1.6);
+      }
     }
   }
 
@@ -1874,9 +2063,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   function finishWave(): void {
     wavesCleared++;
-    if (currentPairing.mode !== 'loading') {
-      pairingsCleared.add(currentPairing.id);
-    }
+    pairingsCleared.add(currentPairing.id);
     const isLinear = currentPairing.mode !== 'orbit';
     const waveMetric = isLinear ? conveyorCuts : waveKos;
     const prevBest = pairingBests[currentPairing.id] ?? 0;
@@ -1902,21 +2089,29 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               : conveyorCuts >= 2
                 ? 'B'
                 : 'C'
-          : isLinear
-            ? conveyorCuts >= 14
+          : currentPairing.mode === 'factory'
+            ? conveyorCuts >= 6
               ? 'S'
-              : conveyorCuts >= 9
+              : conveyorCuts >= 4
                 ? 'A'
-                : conveyorCuts >= 4
+                : conveyorCuts >= 2
                   ? 'B'
                   : 'C'
-            : waveBonks === 0 && (waveKos >= 8 || bossDefeatedThisWave)
-              ? 'S'
-              : waveBonks <= 2
-                ? 'A'
-                : waveBonks <= 5
-                  ? 'B'
-                  : 'C';
+            : isLinear
+              ? conveyorCuts >= 14
+                ? 'S'
+                : conveyorCuts >= 9
+                  ? 'A'
+                  : conveyorCuts >= 4
+                    ? 'B'
+                    : 'C'
+              : waveBonks === 0 && (waveKos >= 8 || bossDefeatedThisWave)
+                ? 'S'
+                : waveBonks <= 2
+                  ? 'A'
+                  : waveBonks <= 5
+                    ? 'B'
+                    : 'C';
 
     if (rank === 'S') sRanks++;
     const bonus = RANK_BONUS[rank] + (isNewBest ? 200 : 0);
@@ -2030,7 +2225,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     liveRpm += (rawCad - liveRpm) * Math.min(1, dt * 12);
     spinSpeedRpm += (Math.max(liveRpm, instRpm) - spinSpeedRpm) * Math.min(1, dt * 10);
 
-    const riderX = currentPairing.mode === 'orbit' ? 0 : 2.65;
+    const riderX = currentPairing.mode === 'orbit' ? 0 : currentPairing.mode === 'factory' ? -4.35 : 2.65;
     const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
 
     if (phase === 'transition') {
@@ -2072,7 +2267,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         weaponDropY = 0;
         const dropU = Math.max(0, Math.min(1, (u - 0.50) / 0.24));
         const prevY = riderDropY;
-        const dropRiderX = currentPairing.mode === 'orbit' ? 0 : 2.65;
+        const dropRiderX = currentPairing.mode === 'orbit' ? 0 : currentPairing.mode === 'factory' ? -4.35 : 2.65;
         const dropRiderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
         riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
         if (dropU < 1) {
@@ -2432,6 +2627,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         updateWinchTug(dt, dRevs, liveRpm, bike.ftpFraction);
       } else if (currentPairing.mode === 'loading') {
         updateLoadingBreak(dt, dRevs, liveRpm, bike.ftpFraction);
+      } else if (currentPairing.mode === 'factory') {
+        updateFactorySiege(dt, dRevs, liveRpm, bike.ftpFraction);
       } else {
         updateSpawning(dt);
         updateCombat(dt, prevAngle, dAngle, liveRpm, bike.ftpFraction);
@@ -2972,6 +3169,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         loadingPct: +loadingPct.toFixed(1),
         loadingStatus,
         loadingStalled,
+        rivalAngle: +rivalAngle.toFixed(3),
+        rivalBonkedS: +rivalBonkedS.toFixed(2),
+        factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
         unitLabel: currentPairing.sprintUnit ?? 'CUT',
       },
       rider: {

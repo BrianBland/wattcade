@@ -2750,7 +2750,7 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
   enableShadows(body);
   if (isGolden) {
     // Gleaming solid-gold bonus makeover + spinning star halo (preserve custom materials on detailed sea_catch items!)
-    const keepCustomMat = kind === 'sea_catch';
+    const keepCustomMat = kind === 'sea_catch' || kind === 'vending';
     if (!keepCustomMat) {
       const goldMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.45 });
       body.traverse((c) => {
@@ -2838,6 +2838,9 @@ export interface ConveyorRig {
     catchPos?: { x: number; y: number } | null;
     loadingPct?: number;
     loadingStalled?: boolean;
+    rivalAngle?: number;
+    rivalBonkedS?: number;
+    factoryCharge?: number;
     t?: number;
   }): void;
   dispose(): void;
@@ -3116,28 +3119,30 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   winchHook.visible = false;
   root.add(winchHook);
 
-  // 4th-Wall "LOADING MORE GAME..." 3D Arcade Progress Bar & Giant 3D Spinning Throbber Ring!
+  // Chill Recovery Break 3D Props (toggled per weapon: Retro Loading Bar, Front-Load Washer, or Hi-Fi Vinyl Deck!)
   const loadingProps = new THREE.Group();
   loadingProps.visible = false;
+
+  // 1) Retro Arcade "LOADING MORE GAME..." 3D Progress Bar & 12-dot Throbber Ring
+  const arcadeSub = new THREE.Group();
   const barFrameMat = mats.toon('#1b254a');
   const barBorderMat = mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.5 });
   const barFillMat = new THREE.MeshToonMaterial({ color: '#00f0ff', emissive: '#00d9ff', emissiveIntensity: 0.72 });
   const barBack = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.05, 0.42), barFrameMat);
   barBack.position.set(-3.55, 1.95, 0);
-  loadingProps.add(barBack);
+  arcadeSub.add(barBack);
   for (const sy of [-0.56, 0.56]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.14, 0.52), barBorderMat);
     rail.position.set(-3.55, 1.95 + sy, 0);
-    loadingProps.add(rail);
+    arcadeSub.add(rail);
   }
   const barFillPivot = new THREE.Group();
   barFillPivot.position.set(-6.3, 1.95, 0.22);
   const barFillMesh = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.74, 0.18), barFillMat);
   barFillMesh.position.x = 2.75;
   barFillPivot.add(barFillMesh);
-  loadingProps.add(barFillPivot);
+  arcadeSub.add(barFillPivot);
 
-  // Giant 12-dot 3D spinning throbber ring floating above the progress bar!
   const throbberGroup = new THREE.Group();
   throbberGroup.position.set(-3.55, 4.15, 0);
   for (let i = 0; i < 12; i++) {
@@ -3153,9 +3158,115 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     pip.rotation.z = a + Math.PI / 2;
     throbberGroup.add(pip);
   }
-  loadingProps.add(throbberGroup);
+  arcadeSub.add(throbberGroup);
+  loadingProps.add(arcadeSub);
 
-  // Neon power conduit cable from bike dynamo into the progress bar!
+  // 2) Bike-Powered Front-Load Washing Machine with Tumbling Socks, Suds & Rubber Duck!
+  const laundrySub = new THREE.Group();
+  laundrySub.visible = false;
+  const washerCab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.85, 2.35), mats.toon('#f7fbff'));
+  washerCab.position.set(-3.35, 2.25, -0.1);
+  laundrySub.add(washerCab);
+  const washerTopPanel = new THREE.Mesh(new THREE.BoxGeometry(3.46, 0.72, 2.42), mats.toon('#7ce8ff'));
+  washerTopPanel.position.set(-3.35, 3.85, -0.1);
+  laundrySub.add(washerTopPanel);
+  const soapDrawer = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.36, 0.14), mats.toon('#ffffff'));
+  soapDrawer.position.set(-4.35, 3.85, 1.14);
+  laundrySub.add(soapDrawer);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.18, 12), mats.toon('#ffd836'));
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(-3.2, 3.85, 1.16);
+  laundrySub.add(dial);
+  const portRim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.19, 10, 24), mats.toon('#d8e6f5'));
+  portRim.position.set(-3.35, 2.02, 1.12);
+  laundrySub.add(portRim);
+  const drumBack = new THREE.Mesh(new THREE.CircleGeometry(1.12, 20), mats.toon('#1f5a8c'));
+  drumBack.position.set(-3.35, 2.02, 1.06);
+  laundrySub.add(drumBack);
+  const laundryDrumSpin = new THREE.Group();
+  laundryDrumSpin.position.set(-3.35, 2.02, 1.12);
+  const sockCols = ['#ff3b7d', '#ffd836', '#39ff7a', '#ff8822', '#c75bff'];
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI * 2) / 6;
+    const item = new THREE.Mesh(
+      i === 0 ? new THREE.SphereGeometry(0.28, 10, 8) : new THREE.CapsuleGeometry(0.16, 0.36, 5, 8),
+      mats.toon(i === 0 ? '#ffe01b' : sockCols[i % sockCols.length]!),
+    );
+    item.position.set(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.04);
+    item.rotation.z = a + 0.6;
+    laundryDrumSpin.add(item);
+  }
+  for (let b = 0; b < 5; b++) {
+    const ba = (b * Math.PI * 2) / 5 + 0.3;
+    const bubble = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      mats.toon('#ffffff', { transparent: true, opacity: 0.78 }),
+    );
+    bubble.position.set(Math.cos(ba) * 0.38, Math.sin(ba) * 0.38, 0.14);
+    laundryDrumSpin.add(bubble);
+  }
+  laundrySub.add(laundryDrumSpin);
+  const portGlass = new THREE.Mesh(
+    new THREE.CircleGeometry(1.1, 20),
+    mats.toon('#aef7ff', { transparent: true, opacity: 0.28 }),
+  );
+  portGlass.position.set(-3.35, 2.02, 1.24);
+  laundrySub.add(portGlass);
+  loadingProps.add(laundrySub);
+
+  // 3) Bike-Powered Giant Hi-Fi Vinyl Turntable Deck with Spinning LP & Chrome Tonearm!
+  const vinylSub = new THREE.Group();
+  vinylSub.visible = false;
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.88, 3.65), mats.toon('#8c4f24'));
+  plinth.position.set(-3.45, 0.96, -0.05);
+  vinylSub.add(plinth);
+  const deckTop = new THREE.Mesh(new THREE.BoxGeometry(5.32, 0.14, 3.38), mats.toon('#25283a'));
+  deckTop.position.set(-3.45, 1.44, -0.05);
+  vinylSub.add(deckTop);
+  const vinylSpin = new THREE.Group();
+  vinylSpin.position.set(-3.85, 1.62, -0.05);
+  const platterRim = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 1.56, 0.16, 28), mats.toon('#d8e6f5'));
+  vinylSpin.add(platterRim);
+  const lpRecord = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.08, 28), mats.toon('#161622'));
+  lpRecord.position.y = 0.09;
+  vinylSpin.add(lpRecord);
+  for (const gr of [0.78, 1.05, 1.28]) {
+    const groove = new THREE.Mesh(new THREE.TorusGeometry(gr, 0.018, 6, 24), mats.toon('#333852'));
+    groove.rotation.x = Math.PI / 2;
+    groove.position.y = 0.135;
+    vinylSpin.add(groove);
+  }
+  const lpLabel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.52, 0.52, 0.1, 20),
+    mats.toon('#ff3b8d', { emissive: '#ff1f6b', emissiveIntensity: 0.4 }),
+  );
+  lpLabel.position.y = 0.1;
+  vinylSpin.add(lpLabel);
+  const labelStripe = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.14), mats.toon('#ffd836'));
+  labelStripe.position.y = 0.11;
+  vinylSpin.add(labelStripe);
+  const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.28, 10), mats.toon('#ffd836'));
+  spindle.position.y = 0.2;
+  vinylSpin.add(spindle);
+  vinylSub.add(vinylSpin);
+  // Chrome S-shaped Tonearm pivoting onto the spinning LP!
+  const tonePivot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.36, 12), mats.toon('#d8e6f5'));
+  tonePivot.position.set(-1.35, 1.68, -0.95);
+  vinylSub.add(tonePivot);
+  const toneArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.95, 8), mats.toon('#eef6ff'));
+  toneArm.rotation.z = Math.PI / 2;
+  toneArm.rotation.y = -0.36;
+  toneArm.position.set(-2.22, 1.82, -0.62);
+  vinylSub.add(toneArm);
+  const headshell = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.16, 0.22),
+    mats.toon('#00f0ff', { emissive: '#00b8ff', emissiveIntensity: 0.45 }),
+  );
+  headshell.position.set(-3.08, 1.78, -0.28);
+  vinylSub.add(headshell);
+  loadingProps.add(vinylSub);
+
+  // Neon power conduit cable from bike dynamo into the chill machine!
   const conduit = new THREE.Mesh(
     new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8),
     mats.toon('#00f0ff', { emissive: '#00aaff', emissiveIntensity: 0.45 }),
@@ -3166,6 +3277,131 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   enableShadows(loadingProps);
   addToonOutlines(loadingProps, mats, 0.03);
   root.add(loadingProps);
+
+  // 4) INVERTED FACTORY SIEGE RIG: Left Bike-Powered Stamping Press -> Belt -> Right Rival Cyclist Defensive Arena!
+  const factoryProps = new THREE.Group();
+  factoryProps.visible = false;
+  const factoryBelt = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 2.85), beltMat);
+  factoryBelt.position.set(0.15, 0.34, 0);
+  factoryBelt.receiveShadow = true;
+  factoryProps.add(factoryBelt);
+  // Yellow-and-black industrial belt rails
+  for (const sz of [-1.54, 1.54]) {
+    const fRail = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.42, 0.26), hazardMat);
+    fRail.position.set(0.15, 0.38, sz);
+    factoryProps.add(fRail);
+  }
+  // Bike-powered drive conduit from player bike on the LEFT (x = -4.35) into the Stamping Press (x = -2.1)
+  const factoryDriveShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 2.2, 10),
+    mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.35 }),
+  );
+  factoryDriveShaft.rotation.z = Math.PI / 2;
+  factoryDriveShaft.position.set(-3.15, 0.95, 0);
+  factoryProps.add(factoryDriveShaft);
+
+  // Heavy Cartoon Industrial Stamping Press Arch at x = -2.05!
+  const pressArch = new THREE.Group();
+  pressArch.position.set(-2.05, 0, 0);
+  for (const sz of [-1.45, 1.45]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 3.65, 0.56), mats.toon('#2d364d'));
+    pillar.position.set(0, 1.82, sz);
+    pressArch.add(pillar);
+  }
+  const pressHeader = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.88, 3.55), hazardMat);
+  pressHeader.position.set(0, 3.72, 0);
+  pressArch.add(pressHeader);
+  const pressGear = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.24, 14), mats.toon('#ffd836'));
+  pressGear.rotation.x = Math.PI / 2;
+  pressGear.position.set(0, 3.72, 1.86);
+  pressArch.add(pressGear);
+  const factoryRam = new THREE.Group();
+  factoryRam.position.set(0, 2.65, 0);
+  const ramShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.4, 10), chromeSteel);
+  ramShaft.position.y = 0.55;
+  factoryRam.add(ramShaft);
+  const ramPlate = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 2.25), mats.toon('#ff3355'));
+  factoryRam.add(ramPlate);
+  pressArch.add(factoryRam);
+  factoryProps.add(pressArch);
+
+  // Rival Cyclist Mini-Turntable Arena on the RIGHT at x = +4.65!
+  const rivalArena = new THREE.Group();
+  rivalArena.position.set(4.65, 0, 0);
+  const rivalPad = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.48, 0.42, 24), mats.toon('#2b1540'));
+  rivalPad.position.y = 0.24;
+  rivalArena.add(rivalPad);
+  const rivalRim = new THREE.Mesh(
+    new THREE.TorusGeometry(2.38, 0.14, 8, 28),
+    mats.toon('#ff2442', { emissive: '#ff1f4b', emissiveIntensity: 0.45 }),
+  );
+  rivalRim.rotation.x = Math.PI / 2;
+  rivalRim.position.y = 0.46;
+  rivalArena.add(rivalRim);
+
+  // Stylized Rival Cyclist sitting on a crimson/purple battle-bike facing LEFT (-X) toward incoming player units!
+  const rivalRider = new THREE.Group();
+  rivalRider.position.set(0, 0.55, 0);
+  rivalRider.rotation.y = -Math.PI / 2;
+  const rFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 1.45), mats.toon('#8f1d45'));
+  rFrame.position.set(0, 0.52, 0);
+  rivalRider.add(rFrame);
+  for (const wz of [-0.62, 0.62]) {
+    const rw = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 8, 14), mats.toon('#1c1b29'));
+    rw.rotation.y = Math.PI / 2;
+    rw.position.set(0, 0.42, wz);
+    rivalRider.add(rw);
+  }
+  const rTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.45, 6, 10), mats.toon('#ff2455'));
+  rTorso.position.set(0, 1.25, -0.1);
+  rTorso.rotation.x = 0.24;
+  rivalRider.add(rTorso);
+  const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), mats.toon('#2d1647'));
+  rHead.position.set(0, 1.85, 0.05);
+  rivalRider.add(rHead);
+  const rVisor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.18, 0.24),
+    mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.65 }),
+  );
+  rVisor.position.set(0, 1.84, 0.32);
+  rivalRider.add(rVisor);
+  const rCrest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 6), mats.toon('#ff2442'));
+  rCrest.position.set(0, 2.34, -0.02);
+  rivalRider.add(rCrest);
+  // Dizzy spinning gold stars when the player breaches & bonks the Rival Cyclist!
+  const rivalStars = new THREE.Group();
+  rivalStars.position.set(0, 2.55, 0);
+  rivalStars.visible = false;
+  for (let s = 0; s < 3; s++) {
+    const a = (s * Math.PI * 2) / 3;
+    const st = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18, 0),
+      mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.65 }),
+    );
+    st.position.set(Math.cos(a) * 0.58, 0, Math.sin(a) * 0.58);
+    rivalStars.add(st);
+  }
+  rivalRider.add(rivalStars);
+  rivalArena.add(rivalRider);
+
+  // Rival's Spinning Defensive Weapon Arm (sweeps at radius ~2.0 to swat incoming units!)
+  const rivalWeaponPivot = new THREE.Group();
+  rivalWeaponPivot.position.set(0, 1.15, 0);
+  const rivalArmBar = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.14, 0.14), mats.toon('#3d465e'));
+  rivalArmBar.position.set(0.98, 0, 0);
+  rivalWeaponPivot.add(rivalArmBar);
+  const rivalShieldHead = new THREE.Mesh(
+    new THREE.BoxGeometry(0.55, 0.85, 0.72),
+    mats.toon('#ff2e55', { emissive: '#ff1f4b', emissiveIntensity: 0.25 }),
+  );
+  rivalShieldHead.position.set(1.98, 0, 0);
+  rivalWeaponPivot.add(rivalShieldHead);
+  rivalArena.add(rivalWeaponPivot);
+
+  factoryProps.add(rivalArena);
+  enableShadows(factoryProps);
+  addToonOutlines(factoryProps, mats, 0.036);
+  root.add(factoryProps);
 
   let activeWeapon: WeaponId | null = null;
   let activeMode: WaveMode = 'conveyor';
@@ -3190,17 +3426,23 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       cutterMesh = null;
     }
 
-    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier vs 4th-Wall Loading!
+    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier vs Chill Breaks vs Factory Siege!
     const isWater = mode === 'chomp' || mode === 'winch';
     const isLoading = mode === 'loading';
+    const isFactory = mode === 'factory';
     beltMat.map = isLoading ? loadingTex : isWater ? riverTex : beltTex;
     beltMat.needsUpdate = true;
+    belt.visible = !isFactory && !(isLoading && id !== 'loading_crank');
     conveyorProps.visible = mode === 'conveyor';
     dockProps.visible = isWater;
     loadingProps.visible = isLoading;
+    arcadeSub.visible = isLoading && id === 'loading_crank';
+    laundrySub.visible = isLoading && id === 'laundry_drum';
+    vinylSub.visible = isLoading && id === 'vinyl_deck';
+    factoryProps.visible = isFactory;
     fishingRodGroup.visible = mode === 'winch';
     sparkFender.visible = mode === 'conveyor';
-    driveChain.visible = mode !== 'chomp';
+    driveChain.visible = mode !== 'chomp' && !isFactory;
     winchRope.visible = mode === 'winch';
     winchHook.visible = mode === 'winch';
     cutterHub.rotation.set(0, 0, 0);
@@ -3407,11 +3649,13 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       }
       cg.add(lower);
       gatorLowerJaw = lower;
-    } else if (id === 'loading_crank') {
-      // Glowing Retro Arcade Dynamo Flywheel spinning 1:1 with the pedals!
+    } else if (id === 'loading_crank' || id === 'laundry_drum' || id === 'vinyl_deck') {
+      // Glowing Pedal-Powered Flywheel tailored per chill break (Neon Arcade / Sudsy Washer / Gold Vinyl Strobe)!
+      const rimCol = id === 'laundry_drum' ? '#66e0ff' : id === 'vinyl_deck' ? '#ff3b8d' : '#00f0ff';
+      const spokeCol = id === 'laundry_drum' ? '#ffffff' : id === 'vinyl_deck' ? '#ffd836' : '#39ff7a';
       const rim = new THREE.Mesh(
         new THREE.TorusGeometry(0.92, 0.14, 10, 24),
-        mats.toon('#00f0ff', { emissive: '#00c8ff', emissiveIntensity: 0.65 }),
+        mats.toon(rimCol, { emissive: rimCol, emissiveIntensity: 0.55 }),
       );
       cg.add(rim);
       const hub = new THREE.Mesh(
@@ -3424,11 +3668,13 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const a = (i * Math.PI) / 3;
         const spoke = new THREE.Mesh(
           new THREE.BoxGeometry(0.12, 1.72, 0.1),
-          mats.toon(i % 2 === 0 ? '#ffd836' : '#39ff7a', { emissive: '#00ff88', emissiveIntensity: 0.35 }),
+          mats.toon(i % 2 === 0 ? '#ffd836' : spokeCol, { emissive: spokeCol, emissiveIntensity: 0.28 }),
         );
         spoke.rotation.z = a;
         cg.add(spoke);
       }
+    } else if (id === 'factory_belt' || id === 'factory_press') {
+      // Factory mode keeps the player's own intact front wheel on the left — no front-fork replacement needed!
     } else {
       // Detailed Deep-Sea Anodized Spinning/Trolling Reel mounted on the bike's front fork!
       const navyMat = mats.toon('#16386e');
@@ -3516,6 +3762,9 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       catchPos = null,
       loadingPct = 0,
       loadingStalled = false,
+      rivalAngle = 0,
+      rivalBonkedS = 0,
+      factoryCharge = 0,
       t = 0,
     }) {
       root.visible = active;
@@ -3532,7 +3781,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       frontSprocket.rotation.y = angle;
 
       // Hide & drop front-wheel bike contraption together with the rider as curtains open — zero floating tools!
-      const showTool = visible && dropY < 12.5;
+      const isFactory = mode === 'factory';
+      const showTool = visible && dropY < 12.5 && !isFactory;
       frontFork.visible = showTool;
       cutterHub.visible = showTool;
       fishingRodGroup.visible = mode === 'winch' && showTool;
@@ -3586,7 +3836,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           p.position.y = 0.04 + jawOpen * 0.08;
         }
       } else {
-        // Front-wheel Saw / Shredder / Grater / Deep-Sea Reel / Loading Dynamo spins 1:1 with the pedals!
+        // Front-wheel Saw / Shredder / Grater / Deep-Sea Reel / Chill Flywheels spin 1:1 with the pedals!
         cutterHub.scale.set(xzDrop, syDrop, xzDrop);
         cutterHub.rotation.z = angle;
       }
@@ -3627,7 +3877,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         winchHook.visible = false;
       }
 
-      // 4th-Wall "LOADING MORE GAME..." 3D Progress Bar & 1:1 Pedal-Powered Throbber Ring!
+      // Chill Recovery Break 3D Props: Loading Progress Bar / Laundromat Drum / Hi-Fi Vinyl LP!
       if (mode === 'loading') {
         const frac = Math.max(0.015, Math.min(1, loadingPct / 100));
         barFillPivot.scale.x = frac;
@@ -3644,6 +3894,28 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         throbberGroup.rotation.z = -angle * 1.15;
         const throbPulse = loadingStalled ? 0.94 + Math.sin(t * 18) * 0.06 : 1 + Math.sin(t * 8) * 0.05;
         throbberGroup.scale.setScalar(throbPulse);
+        // Tumbling front-load washing machine drum + gentle spin-cycle cabinet vibration!
+        laundryDrumSpin.rotation.z = -angle * 1.45;
+        laundrySub.position.x = loadingStalled ? 0 : Math.sin(t * 28) * 0.03;
+        // Smooth 33/78 RPM Hi-Fi Vinyl LP platter spin!
+        vinylSpin.rotation.y = -angle * 0.9;
+      }
+
+      // Inverted Factory Siege Animation: Stamping Press Ram + Gear + Rival Cyclist & Spinning Defensive Weapon!
+      if (isFactory) {
+        const ch = Math.max(0, Math.min(1, factoryCharge));
+        // Ram lifts smoothly as charge builds, then plunges down sharply right before stamping out an enemy!
+        const plunge = ch > 0.85 ? ((ch - 0.85) / 0.15) * 1.35 : (1 - ch) * 0.22;
+        factoryRam.position.y = 2.65 - plunge;
+        pressGear.rotation.z = -angle * 1.25;
+        rivalWeaponPivot.rotation.y = -rivalAngle;
+        rivalStars.visible = rivalBonkedS > 0.02;
+        if (rivalStars.visible) {
+          rivalStars.rotation.y = t * 7.5;
+          rivalRider.rotation.z = Math.sin(t * 28) * 0.18;
+        } else {
+          rivalRider.rotation.z = Math.sin(t * 9) * 0.04;
+        }
       }
 
       beaconMat.emissiveIntensity = 0.35 + Math.max(0, Math.sin(t * 9)) * 0.75;

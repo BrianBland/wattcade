@@ -2,7 +2,7 @@
 
 export type WeightClass = 'feather' | 'swarm' | 'cruise' | 'heavy' | 'boss' | 'sprint';
 
-export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading';
+export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading' | 'factory';
 
 export type WeaponId =
   | 'fans'
@@ -23,7 +23,11 @@ export type WeaponId =
   | 'grater'
   | 'gator_jaw'
   | 'winch'
-  | 'loading_crank';
+  | 'loading_crank'
+  | 'laundry_drum'
+  | 'vinyl_deck'
+  | 'factory_belt'
+  | 'factory_press';
 
 export type EnemyId =
   | 'airplanes'
@@ -91,7 +95,10 @@ export type LocaleId =
   | 'sawmill'
   | 'office'
   | 'swamp'
-  | 'loading_screen';
+  | 'loading_screen'
+  | 'laundry'
+  | 'lounge'
+  | 'factory';
 
 export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
 
@@ -358,8 +365,14 @@ export interface ConveyorState {
   loadingPct: number;
   /** Cheeky rotating status quip during the 4th-wall loading stage. */
   loadingStatus: string;
-  /** True when pedaling stalls during the 4th-wall loading stage ("BUFFERING... PEDAL!"). */
+  /** True when pedaling stalls during a chill break stage ("BUFFERING... PEDAL!"). */
   loadingStalled: boolean;
+  /** Inverted Factory Siege: rival cyclist's spinning defensive weapon angle (rad). */
+  rivalAngle?: number;
+  /** Inverted Factory Siege: seconds remaining on rival cyclist's bonk stars/squash. */
+  rivalBonkedS?: number;
+  /** Inverted Factory Siege: 0..1 factory stamping press charge progress. */
+  factoryCharge?: number;
   unitLabel: string;
 }
 

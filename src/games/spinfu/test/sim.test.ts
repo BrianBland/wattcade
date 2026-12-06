@@ -674,12 +674,12 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawFrostShard).toBe(true);
   });
 
-  it('runs the 4th-wall LOADING MORE GAME break stage (pedal to 100%, stalls when idle, and triggers automatically after 15m)', () => {
+  it('runs chill recovery breaks (loading_buffer, laundry_spin, vinyl_dj) in ordinary feather rotation without bonks', () => {
     // 1. Direct loading_buffer test: pedal fills 0 -> 100% with data_bit stream and GAME LOADED!!
     const active = makeSession('cadence-follow', 193, { pairing: 'loading_buffer' });
     let sawDataBits = false;
     let sawGameLoaded = false;
-    for (let i = 0; i < 30 * 34; i++) {
+    for (let i = 0; i < 30 * 38; i++) {
       active.step(1);
       const snap = active.sim.snapshot() as SpinFuSnapshot;
       if (snap.debris.some((d) => d.kind === 'data_bit')) sawDataBits = true;
@@ -694,7 +694,26 @@ describe('Spin-Fu deterministic simulation', () => {
     stalled.step(30 * 8);
     expect((stalled.sim.snapshot() as SpinFuSnapshot).conveyor.loadingStalled).toBe(true);
 
-    // 3. Resuming from a checkpoint past the 15-minute threshold automatically schedules loading_buffer!
+    // 3. Laundry Spin Cycle & Vinyl DJ Groove chill breaks stream bubbles/stars and hit 100% cleanly!
+    for (const [id, debrisKind, doneWord] of [
+      ['laundry_spin', 'bubble', 'SPARKLING CLEAN!!'],
+      ['vinyl_dj', 'star', 'PLATINUM MIX!!'],
+    ] as const) {
+      const s = makeSession('cadence-follow', 211, { pairing: id });
+      let sawDebris = false;
+      let sawDone = false;
+      for (let i = 0; i < 30 * 38; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.debris.some((d) => d.kind === debrisKind)) sawDebris = true;
+        if (snap.impacts.some((im) => im.word === doneWord)) sawDone = true;
+        if (snap.phase === 'grade') break;
+      }
+      expect(sawDebris).toBe(true);
+      expect(sawDone).toBe(true);
+    }
+
+    // 4. Checkpoint resume remains valid with zero forced 15m override
     const resumed = makeSession('cadence-follow', 197, {
       resume: {
         waveNumber: 12,
@@ -714,10 +733,39 @@ describe('Spin-Fu deterministic simulation', () => {
         actStep: 2,
         inWarmup: false,
         warmupStep: 0,
-        sinceLoadingBreakS: 920,
       } satisfies SpinFuCheckpoint,
     });
-    expect((resumed.sim.snapshot() as SpinFuSnapshot).pairingId).toBe('loading_buffer');
+    expect((resumed.sim.snapshot() as SpinFuSnapshot).waveNumber).toBe(13);
+  });
+
+  it('runs Inverted Factory Siege: high cadence floods Rival Cyclist in factory_ducks and high torque stamps armored Mega Venders in factory_vending', () => {
+    // 1. Swarm flood (factory_ducks): fast cadence overwhelms Rival Cyclist's defense and scores BREACHED!!
+    const swarm = makeSession('sprints', 223, { pairing: 'factory_ducks' });
+    let sawBreach = false;
+    for (let i = 0; i < 30 * 32; i++) {
+      swarm.step(1);
+      const snap = swarm.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word === 'BREACHED!!')) sawBreach = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawBreach).toBe(true);
+    expect((swarm.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(4);
+
+    // 2. Heavy armored siege (factory_vending): high wattage stamps Mega Venders that shrug off defense (ARMOR!!) & CRUSHED!!
+    const heavy = makeSession('target-follow', 227, { pairing: 'factory_vending' });
+    let sawArmor = false;
+    let sawCrushed = false;
+    for (let i = 0; i < 30 * 32; i++) {
+      heavy.step(1);
+      const snap = heavy.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word === 'ARMOR!!')) sawArmor = true;
+      if (snap.impacts.some((im) => im.word === 'CRUSHED!!')) sawCrushed = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawArmor).toBe(true);
+    expect(sawCrushed).toBe(true);
+    expect((heavy.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
   });
 });
+
 

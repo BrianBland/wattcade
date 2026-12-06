@@ -43,7 +43,7 @@ interface Spring { p: THREE.Vector3; v: THREE.Vector3 }
 interface Flier { obj: THREE.Object3D; vel: THREE.Vector3; ang: THREE.Vector3; r: number }
 
 export class Broodmother implements Alien {
-  readonly name = 'Broodmother'; readonly flying = false;
+  readonly name = 'Clutchbearer'; readonly flying = false;
   readonly centre = new THREE.Vector3(); readonly gibCentre = new THREE.Vector3();
   readonly glow = new THREE.PointLight(0xb050ff, 0.6, 2, 2);
   private segs: THREE.Group[] = []; private springs: Spring[] = []; private legs: LegRig[] = [];

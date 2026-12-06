@@ -119,9 +119,9 @@ it('the radar places blips by arrival and road, sizes them against the recent pe
 it('prioritizes boss phases and sprint windows in a boss peak', () => {
   const { snapshot: s0, draw, card, hud } = hudFixture();
   const s: TdSnapshot = { ...s0, flow: { ...s0.flow!, stage: 'boss' } };
-  const boss: NonNullable<TdSnapshot['boss']> = { id: 1, name: 'Bulwark Tyrant', phase: 1, phaseCount: 3, color: 'purple', weapon: 'rail', pending: false, countdownS: 0, telegraph: true, exposed: false, windowLeftS: 4, sprintBoost: false, charge: null, shield: 0, hp: 0.8, escapeS: 150 };
+  const boss: NonNullable<TdSnapshot['boss']> = { id: 1, name: 'Broodmother', phase: 1, phaseCount: 3, color: 'purple', weapon: 'rail', pending: false, countdownS: 0, telegraph: true, exposed: false, windowLeftS: 4, sprintBoost: false, charge: null, shield: 0, hp: 0.8, escapeS: 150 };
   draw({ ...s, boss });
-  expect(card.textContent).toContain('Bulwark Tyrant · phase 1/3');
+  expect(card.textContent).toContain('Broodmother · phase 1/3');
   expect(card.textContent).toContain('Shift to V');
   draw({ ...s, boss: { ...boss, exposed: true, telegraph: false } });
   expect(card.textContent).toContain('Exposed');
@@ -130,8 +130,8 @@ it('prioritizes boss phases and sprint windows in a boss peak', () => {
   expect(card.textContent).toContain('Starts in 7s');
   draw({ ...s, boss: { ...boss, telegraph: false, shield: 0.5 } });
   expect(card.textContent).toContain('Shield plates up');
-  draw({ ...s, boss: { ...boss, name: 'Ram Tyrant', color: 'red', weapon: 'flame', telegraph: false, charge: 'warn' } });
-  expect(card.textContent).toContain('Ram charge incoming');
+  draw({ ...s, boss: { ...boss, name: 'Emberglut', color: 'red', weapon: 'flame', telegraph: false, charge: 'warn' } });
+  expect(card.textContent).toContain('Emberglut charge incoming');
   draw({ ...s, boss: { ...boss, telegraph: false } });
   expect(card.textContent).toContain('Boss wave');
   expect(card.textContent).not.toMatch(/called effort|ERG push/i);
@@ -140,7 +140,7 @@ it('prioritizes boss phases and sprint windows in a boss peak', () => {
   const hb = hud.root.querySelector<HTMLElement>('.td-bossbar')!;
   expect(hb.hidden).toBe(false);
   expect(hb.classList.contains('purple')).toBe(true);
-  expect(hb.textContent).toContain('Bulwark Tyrant');
+  expect(hb.textContent).toContain('Broodmother');
   expect(hb.textContent).toContain('Phase 1/3 · breaks through in 2:30');
   expect(hb.querySelector<HTMLElement>('.td-bb-track > i')!.style.getPropertyValue('--k')).toBe('0.8000');
   expect(hb.querySelectorAll('.td-bb-track > s')).toHaveLength(2);

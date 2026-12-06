@@ -7,7 +7,7 @@ trainer modes and called efforts; the sections below are updated to match it.
 
 ## 1. Levels
 
-- A **level** is a generated map (road, pads, turret, hive, Glider spawns, ground style) plus a **wave plan** with
+- A **level** is a generated map (road, pads, turret, hive, Shriekwing spawns, ground style) plus a **wave plan** with
   a **fixed length**. Every level comes from a seed, and the same seed always gives the same level.
 - Structure: **warm-up → sets → done**, as one continuous stream of segments ("waves" in code) that roll into
   each other with no lulls. A set is 2–3 build segments (`segmentS` 120, pressure ramps from `buildPressure` 0.75
@@ -108,11 +108,11 @@ The selector is an in-game screen that replaces the Garage front page. It uses t
   - clear a 40-min level, and clear one on Hard
   - chain two levels in one ride
   - one Endless depth goal
-- Keep the lifetime tallies: kills, scrap, hours, Tyrants, calls.
+- Keep the lifetime tallies: kills, scrap, hours, bosses, calls.
 - As built: six successors take the six freed rewards one for one (every achievement grants one item): Holding the
   Line (5 levels), Fortress (15), Unbreakable (30), Clean Sweep (3★ on 10 levels), Hard Line, Double Shift.
-  The remaining goals followed with recoloured jerseys and paints (no new art): Brood Hunter (a Tyrant of every
-  brood colour, Tyrant Hide paint), Cartographer (a clear on all 8 road styles, Road Map jersey), Full Shift (clear
+  The remaining goals followed with recoloured jerseys and paints (no new art): Brood Hunter (a boss of every
+  brood colour, Ember Hide paint), Cartographer (a clear on all 8 road styles, Road Map jersey), Full Shift (clear
   a 40-minute level, Hi-Vis jersey), Night Watch (20 Endless waves, Night Watch paint). The save keeps
   `bossColors` and `roadsCleared` so the first two count across rides. "Every style" counts road styles, since a
   Quick Ride reaches every road style early while every ground needs most of the campaign (Unbreakable covers that).

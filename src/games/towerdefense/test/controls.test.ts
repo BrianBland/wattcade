@@ -28,19 +28,19 @@ function rig(stars = 99, guard = false) {
   return { s, pad, press };
 }
 
-describe('weapon switching (Y / B / Z)', () => {
+describe('weapon switching (Y / Z / B)', () => {
   it('a face button mounts its weapon; the turret holds fire while it mounts; the mounted one is a no-op', () => {
     const { s, press } = rig();
     s.step(30 * 50); // the first wave is on the road
     expect(snap(s).weapon).toBe('gatling');
-    press('z');
+    press('b');
     expect(snap(s).weapon).toBe('rail'); expect(snap(s).swapLeft).toBeGreaterThan(2.9);
     const dealt = () => Number(s.debugValues().dealt_rail ?? 0);
     const before = dealt();
     s.step(30 * 2.8); expect(dealt()).toBe(before); // silent while mounting (3 s)
     s.step(30 * 3); expect(snap(s).swapLeft).toBe(0);
-    press('z'); expect(snap(s).swapLeft).toBe(0); // already mounted
-    press('b'); expect(snap(s).weapon).toBe('flame');
+    press('b'); expect(snap(s).swapLeft).toBe(0); // already mounted
+    press('z'); expect(snap(s).weapon).toBe('flame');
     press('y'); expect(snap(s).weapon).toBe('gatling'); // a change of mind restarts the mount
     expect(snap(s).swapLeft).toBeGreaterThan(2.9);
     const switched = s.finish().events.filter((e) => e.type === 'weaponSwitched').map((e) => e.data?.weapon);
@@ -55,12 +55,12 @@ describe('weapon switching (Y / B / Z)', () => {
     for (let i = 0; i < 30 * 400 && (bot.sim.snapshot() as TdSnapshot).wave < 3; i++) bot.step(1);
     expect(bot.finish().events.some((e) => e.type === 'weaponSwitched')).toBe(true);
   });
-  it('the controller legend shows Y / B / Z weapon chips with the mounted one ready and a mount in progress filling', () => {
+  it('the controller legend shows Y / Z / B weapon chips with the mounted one ready and a mount in progress filling', () => {
     const { s, press } = rig();
     const chips = () => s.sim.hud!().controls!.filter((c) => ['y', 'b', 'z'].includes(c.button));
     expect(chips().map((c) => c.shortLabel)).toEqual(['Gatling', 'Fireball', 'Railgun']);
     expect(chips()[0].indicator).toMatchObject({ status: 'Mounted', ready: true });
-    press('b');
+    press('z');
     const mounting = chips()[1].indicator;
     expect(mounting).toMatchObject({ status: 'Mounting', ready: false }); expect((mounting as { fill: number }).fill).toBeLessThan(0.1);
     expect(s.sim.hud!().touchControls).toEqual([]); // touch switches on the weapon card's icons instead
@@ -106,7 +106,7 @@ describe('pad cursor and build menu', () => {
     const { s, press } = rig();
     press('a');
     const pad = snap(s).workshop!.pad, row = snap(s).workshop!.row;
-    press('z'); expect(snap(s).weapon).toBe('rail'); expect(snap(s).workshop).not.toBeNull();
+    press('b'); expect(snap(s).weapon).toBe('rail'); expect(snap(s).workshop).not.toBeNull();
     press('a');
     expect(snap(s).towers.find((t) => t.pad === pad)?.kind).toBe(snap(s).workshop!.rows.length ? ['tesla', 'flamer', 'lens', 'mortar'][row] : undefined);
   });
@@ -139,8 +139,8 @@ describe('pad cursor and build menu', () => {
   it('pause discards queued taps and the button that resumes play', () => {
     const { s, pad } = rig();
     s.sim.receive!({ type: 'weapon', weapon: 'rail', epoch: snap(s).inputEpoch }); s.sim.receive!({ type: 'inputCancel' });
-    pad.tap('b'); s.step(1);
+    pad.tap('z'); s.step(1);
     expect(snap(s).weapon).toBe('gatling');
-    pad.tap('b'); s.step(1); expect(snap(s).weapon).toBe('flame');
+    pad.tap('z'); s.step(1); expect(snap(s).weapon).toBe('flame');
   });
 });

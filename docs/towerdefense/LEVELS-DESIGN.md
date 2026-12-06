@@ -33,7 +33,7 @@ trainer modes and called efforts; the sections below are updated to match it.
   together. All factors are `towerdefense.*` tunables.
 - The rider sets the effort: the shifters pick tier I–V (0.45–1.05 FTP at 85 rpm on Steady), the trainer stays in
   resistance mode and the game is the gearbox. The flow suggests a tier (warm-up I, trough II, build III, peak
-  and boss IV, boss openings V). Any weapon can be mounted at any tier (Y / B / Z, 3 s swap); sprinting is
+  and boss IV, boss openings V). Any weapon can be mounted at any tier (Y / Z / B, 3 s swap); sprinting is
   Overdrive. There are no called efforts.
 
 ## 3. Selector and modes

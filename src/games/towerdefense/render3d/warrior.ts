@@ -17,9 +17,9 @@ export type WarriorEnv = AlienEnv;
 const CHITIN = paint(512, 512, (x, y) => {
   const n = fbm(x / 26, y / 26, 21), m = fbm(x / 7, y / 7, 24), v = fbm(x / 9, y / 55, 22);
   const pit = smooth(0.62, 0.7, fbm(x / 3, y / 3, 25)) * 0.35;
-  const c = mix(hex(0x240c0d), hex(0x7a2a24), smooth(0.3, 0.8, n) * 0.75 + (m - 0.5) * 0.25);
+  const c = mix(hex(0x34160a), hex(0xb2581b), smooth(0.3, 0.8, n) * 0.75 + (m - 0.5) * 0.25);
   const vein = smooth(0.02, 0, Math.abs(v - 0.5)) * 0.7;
-  const o = mix(c, hex(0x120505), vein * 0.6 + pit);
+  const o = mix(c, hex(0x140903), vein * 0.6 + pit);
   return [o[0], o[1], o[2]];
 });
 const GLOW = paint(512, 512, (x, y) => {
@@ -28,20 +28,20 @@ const GLOW = paint(512, 512, (x, y) => {
 });
 const BUMP = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, 24) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, 25))) * 0.4) * 255; return [k, k, k]; }, false);
 const chitin = (tint: number, glow = 1) => new THREE.MeshPhysicalMaterial({
-  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xff2a10), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
+  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xffa761), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
   color: new THREE.Color(tint, tint, tint), roughness: 0.34, metalness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.3,
 });
 const M = {
   shell: chitin(1), leg: chitin(0.88, 0.6), plate: chitin(1.15, 1.3),
-  membrane: new THREE.MeshStandardMaterial({ color: 0x24100e, roughness: 0.5, metalness: 0, emissive: 0x8a1406, emissiveIntensity: 0.3, emissiveMap: GLOW, bumpMap: BUMP, bumpScale: 0.4 }),
-  eyeGlow: new THREE.MeshBasicMaterial({ color: 0xff6a30 }),
-  blade: new THREE.MeshPhysicalMaterial({ color: 0x2a0c0c, roughness: 0.22, metalness: 0.35, clearcoat: 1, emissive: 0x3a0505, bumpMap: BUMP, bumpScale: 0.3 }),
-  eye: new THREE.MeshPhysicalMaterial({ color: 0x140404, roughness: 0.12, clearcoat: 1, emissive: 0xff2a0a, emissiveIntensity: 0.12, flatShading: true }),
-  ichor: new THREE.MeshStandardMaterial({ color: 0x6a0d08, roughness: 0.25, emissive: 0x5a0a02 }),
+  membrane: new THREE.MeshStandardMaterial({ color: 0x341e0d, roughness: 0.5, metalness: 0, emissive: 0xbb5200, emissiveIntensity: 0.3, emissiveMap: GLOW, bumpMap: BUMP, bumpScale: 0.4 }),
+  eyeGlow: new THREE.MeshBasicMaterial({ color: 0xffd28b }),
+  blade: new THREE.MeshPhysicalMaterial({ color: 0x3d1a09, roughness: 0.22, metalness: 0.35, clearcoat: 1, emissive: 0x521b00, bumpMap: BUMP, bumpScale: 0.3 }),
+  eye: new THREE.MeshPhysicalMaterial({ color: 0x170801, roughness: 0.12, clearcoat: 1, emissive: 0xffa65a, emissiveIntensity: 0.12, flatShading: true }),
+  ichor: new THREE.MeshStandardMaterial({ color: 0x943900, roughness: 0.25, emissive: 0x783300 }),
 };
 const SHELL_MATS = [M.shell, M.leg, M.plate];
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane].map((m) => [m, m.emissive.clone()]));
-const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xff6a30), EMBER = new THREE.Color(0xff8a2a);
+const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xffd28b), EMBER = new THREE.Color(0xff8a2a);
 const BASE_COLOR = new Map(SHELL_MATS.map((m) => [m, m.color.clone()]));
 
 // ---------- anatomy ----------
@@ -89,7 +89,7 @@ export class Warrior implements Alien {
   private daze = 0; private burn = 0; private char = 0; private deathKind: Weapon = 'kinetic';
   private drops: THREE.InstancedMesh; private dropState: Array<{ p: THREE.Vector3; v: THREE.Vector3; r: number; landed: boolean; live: boolean }> = [];
   private splat: THREE.Mesh;
-  readonly glow = new THREE.PointLight(0xff3018, 0.5, 1.4, 2);
+  readonly glow = new THREE.PointLight(0xffac6c, 0.5, 1.4, 2);
   /** world position of the thorax, for camera follow and aiming */
   readonly centre = new THREE.Vector3();
   /** where the body burst, so a camera can stay on the gibs */
@@ -144,7 +144,7 @@ export class Warrior implements Alien {
     // ichor droplets and the splat they leave
     this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), M.ichor, 90); this.drops.count = 0; this.drops.castShadow = false; this.drops.layers.set(31); env.scene.add(this.drops); // drawn only while it holds drops
     const splatTex = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 9, y / 9, 99) - 0.5) * 0.5; const a = smooth(0.85, 0.55, r) * 255; return [a, a, a]; }, false);
-    this.splat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a0604, roughness: 0.2, alphaMap: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.splat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x511e00, roughness: 0.2, alphaMap: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.splat.visible = false; this.splat.receiveShadow = true; env.scene.add(this.splat);
     env.scene.add(this.glow);
     this.registerSmallParts();
@@ -392,7 +392,7 @@ export class Warrior implements Alien {
     });
     this.centre.copy(this.segs[3].position);
     this.glow.position.set(this.centre.x, this.env.ground(this.centre.x, this.centre.z) + 0.05, this.centre.z);
-    this.glow.color.setHex(0xff3018).lerp(SHOCK, te);
+    this.glow.color.setHex(0xffac6c).lerp(SHOCK, te);
     this.glow.intensity = (0.35 + (idle ? 0.1 * Math.sin(t * 4.3) * act : 0) + this.flash + shock * 0.8) * life;
     // ---- legs: coxa swings toward the foot, then two-bone IK: femur to the knee, scythe from the knee to its point
     const F = new THREE.Vector3(), knee = new THREE.Vector3();

@@ -57,7 +57,7 @@ export const UI = {
   },
   controller: {
     a: '#2bd96b',
-    b: '#ff4d4d',
+    b: '#ff3d7f',
     y: '#3b82ff',
     z: '#ff9a2b',
     direction: '#a7bdc6'

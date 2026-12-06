@@ -2480,7 +2480,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     let clingCount = 0;
 
-    // Dust bunnies leave a visible trail of drifting dust puffs AND dusty floor lint behind them as they hop!
+    // Dust bunnies leave dust trails; muddy boots leave muddy footprints; frozen salmon sheds icy frost glints!
     if (currentPairing.enemy.id === 'dust_bunnies') {
       const liveBunnies = enemies.filter((e) => e.state === 'approach' && e.kind === 'dust_bunnies');
       if (liveBunnies.length > 0) {
@@ -2489,23 +2489,37 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           dustTrailAccum -= 1;
           const b = liveBunnies[Math.floor(ctx.rng() * liveBunnies.length)]!;
           const bd = Math.hypot(b.x, b.z) || 1;
-          // Drop trail slightly BEHIND the bunny's movement direction (outward from center)
           const tx = b.x + (b.x / bd) * 0.42 + (ctx.rng() - 0.5) * 0.25;
           const tz = b.z + (b.z / bd) * 0.42 + (ctx.rng() - 0.5) * 0.25;
-          spawnDebrisBurst(
-            tx,
-            0.22 + ctx.rng() * 0.28,
-            tz,
-            2,
-            'dust_puff',
-            ['#c2b9ac', '#a69d91', '#ded8ce'],
-            1.2,
-            0.95,
-          );
+          spawnDebrisBurst(tx, 0.22 + ctx.rng() * 0.28, tz, 2, 'dust_puff', ['#c2b9ac', '#a69d91', '#ded8ce'], 1.2, 0.95);
           if (ctx.rng() < 0.65) {
             spawnFloorMess(tx, tz, '#c4bbb0', 0.62 + ctx.rng() * 0.22);
           }
         }
+      }
+    } else if (currentPairing.enemy.id === 'boots') {
+      const liveBoots = enemies.filter((e) => e.state === 'approach' && e.kind === 'boots');
+      if (liveBoots.length > 0) {
+        dustTrailAccum += dt * (3.2 + liveBoots.length * 0.55);
+        while (dustTrailAccum >= 1) {
+          dustTrailAccum -= 1;
+          const b = liveBoots[Math.floor(ctx.rng() * liveBoots.length)]!;
+          const bd = Math.hypot(b.x, b.z) || 1;
+          const tx = b.x + (b.x / bd) * 0.45 + (ctx.rng() - 0.5) * 0.2;
+          const tz = b.z + (b.z / bd) * 0.45 + (ctx.rng() - 0.5) * 0.2;
+          spawnDebrisBurst(tx, 0.16, tz, 1, 'mud', ['#5c3a21', '#3d2514'], 1.4, 0.85);
+          if (ctx.rng() < 0.7) {
+            spawnFloorMess(tx, tz, '#5c3a21', 0.58 + ctx.rng() * 0.22);
+          }
+        }
+      }
+    } else if (currentPairing.weapon.id === 'salmon' && isMoving) {
+      dustTrailAccum += dt * (4.5 + (cadence / 80) * 3.5);
+      while (dustTrailAccum >= 1) {
+        dustTrailAccum -= 1;
+        const fx = Math.cos(weaponAngle) * reach;
+        const fz = Math.sin(weaponAngle) * reach;
+        spawnDebrisBurst(fx, 0.78, fz, 1, 'shard', ['#d9f8ff', '#8ce8ff', '#ffffff'], 2.4, 0.72);
       }
     }
 
@@ -2748,6 +2762,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       });
       pushCue('hit', { hitStyle: w.hitStyle, combo, rpm: Math.round(spinSpeedRpm) });
       spawnDebrisBurst(e.x, 1.0, e.z, 5, 'star', ['#ffd836', '#ffffff'], 4.8);
+      if (e.kind === 'piggy_banks') {
+        spawnDebrisBurst(e.x, 1.05, e.z, 6, 'coin', ['#ffd836', '#fff599'], 6.2, 1.05);
+      } else if (e.kind === 'vending') {
+        spawnDebrisBurst(e.x, 1.15, e.z, 5, 'can', ['#ff2e55', '#29b6ff', '#4ce85c', '#ffd836'], 6.4, 1.05);
+      }
 
       if (e.isBoss) {
         const nextStage = e.hp <= e.maxHp * 0.34 ? 1 : e.hp <= e.maxHp * 0.67 ? 2 : 3;

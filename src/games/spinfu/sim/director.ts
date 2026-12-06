@@ -10,18 +10,19 @@ export interface DirectorState {
   actStep: number;
   recentIds: string[];
   recentModes: string[];
+  playCounts: Record<string, number>;
 }
 
 /**
  * Each endless Episode ("Act") is a structured cycling block alternating high-dopamine
- * hard efforts (25–42s) with longer steady/recovery waves (45–80s), showcasing all 4
- * Spin-Fu gameplay modes (Orbit, Front-Wheel Conveyor, Alligator Chomp, Harbor Winch):
- *   Act A: Sprint (Conveyor/Gator) -> Feather -> Heavy (Winch/Bowling/Salmon) -> Cruise -> Swarm -> Boss -> Feather
- *   Act B: Swarm -> Cruise -> Heavy -> Feather -> Sprint -> Boss -> Feather
+ * hard efforts (26–42s) with longer steady/recovery waves (44–78s).
+ * Boss finales fire once every 2 Acts (~10–12 min) so bosses feel special and never repeat excessively in a 45m ride:
+ *   Act A: Sprint -> Feather -> Heavy -> Cruise -> Swarm -> Feather
+ *   Act B: Cruise -> Heavy -> Feather -> Sprint -> Swarm -> Boss
  */
 const ACT_PATTERNS: readonly (readonly WeightClass[])[] = [
-  ['sprint', 'feather', 'heavy', 'cruise', 'swarm', 'boss', 'feather'],
-  ['swarm', 'cruise', 'heavy', 'feather', 'sprint', 'boss', 'feather'],
+  ['sprint', 'feather', 'heavy', 'cruise', 'swarm', 'feather'],
+  ['cruise', 'heavy', 'feather', 'sprint', 'swarm', 'boss'],
 ];
 
 const WARMUP_CLASSES: readonly WeightClass[] = ['feather', 'cruise'];
@@ -34,6 +35,7 @@ export function createDirectorState(): DirectorState {
     actStep: 0,
     recentIds: [],
     recentModes: [],
+    playCounts: {},
   };
 }
 
@@ -75,22 +77,35 @@ export function pickNextWave(
 
     const pool = pairingsForClass(wantClass);
     // Progressive FTUE disclosure: warmup waves stick to classic orbit steady/gold_rush acts
-    // before Episode 1+ weaves in chill recovery breaks (Loading, Laundry, Vinyl DJ), double_time, mega_target, & factory siege!
+    // before Episode 1+ weaves in chill recovery breaks, twists, factory siege, tightrope, slingshot, & piano hoist!
     const pacedPool = isWarmupPick
       ? pool.filter((p) => p.mode === 'orbit' && (p.structure === 'steady' || p.structure === 'gold_rush'))
       : pool;
-    const activePool = pacedPool.length > 0 ? pacedPool : pool;
-    const fresh = activePool.filter((p) => !state.recentIds.includes(p.id));
-    const baseCandidates = fresh.length > 0 ? fresh : activePool.length > 0 ? activePool : [...ROSTER];
-    // Encourage structural mode variety without starving classic orbit stages!
+    const activePool = pacedPool.length > 0 ? pacedPool : pool.length > 0 ? pool : [...ROSTER];
+
+    // True per-class least-played shuffle bag: every stage in a class plays before any repeats!
+    const lastId = state.recentIds[state.recentIds.length - 1];
+    const nonImmediate = activePool.filter((p) => p.id !== lastId);
+    const eligible = nonImmediate.length > 0 ? nonImmediate : activePool;
+    let minPlays = Infinity;
+    for (const p of eligible) {
+      const c = state.playCounts[p.id] ?? 0;
+      if (c < minPlays) minPlays = c;
+    }
+    const leastPlayed = eligible.filter((p) => (state.playCounts[p.id] ?? 0) === minPlays);
+    const notRecent = leastPlayed.filter((p) => !state.recentIds.includes(p.id));
+    const bag = notRecent.length > 0 ? notRecent : leastPlayed;
+
+    // Break ties within the least-played bag by contrasting against the previous mode (never skews repeat counts!).
     const lastMode = state.recentModes[state.recentModes.length - 1];
-    const modeFresh = lastMode ? baseCandidates.filter((p) => (p.mode ?? 'orbit') !== lastMode) : baseCandidates;
-    const candidates = modeFresh.length > 0 && rng() < 0.65 ? modeFresh : baseCandidates;
+    const modeFresh = lastMode ? bag.filter((p) => (p.mode ?? 'orbit') !== lastMode) : bag;
+    const candidates = modeFresh.length > 0 ? modeFresh : bag;
     pairing = candidates[Math.floor(rng() * candidates.length) % candidates.length]!;
   }
 
+  state.playCounts[pairing.id] = (state.playCounts[pairing.id] ?? 0) + 1;
   state.recentIds.push(pairing.id);
-  if (state.recentIds.length > 7) state.recentIds.shift();
+  if (state.recentIds.length > 8) state.recentIds.shift();
   const pickedMode = pairing.mode ?? 'orbit';
   state.recentModes.push(pickedMode);
   if (state.recentModes.length > 2) state.recentModes.shift();

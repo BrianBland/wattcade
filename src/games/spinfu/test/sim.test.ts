@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, testProfile } from '../../../core';
+import { createGameSession, makeRng, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
-import type { SpinFuCheckpoint, SpinFuSnapshot } from '../sim/types';
+import { createDirectorState, pickNextWave } from '../sim/director';
+import { pairingsForClass, ROSTER } from '../sim/roster';
+import type { SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
 
 function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<string, unknown>) {
   return createGameSession({
@@ -825,6 +827,78 @@ describe('Spin-Fu deterministic simulation', () => {
     hoistSlip.step(30 * 10);
     // Idle starts near bottom; verify it never climbs and stays low
     expect((hoistSlip.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBe(0);
+  });
+
+  it('uses least-played-first shuffle bags so every class cycles fairly across a 45m ride and checkpoints playCounts', () => {
+    const dir = createDirectorState();
+    const rng = makeRng(313);
+    const counts = new Map<string, number>();
+    const bossWaves: number[] = [];
+    let totalS = 0;
+    let wave = 0;
+
+    while (totalS < 45 * 60) {
+      wave++;
+      const pick = pickNextWave(dir, rng);
+      const p = pick.pairing;
+      counts.set(p.id, (counts.get(p.id) ?? 0) + 1);
+      if (p.weightClass === 'boss') bossWaves.push(wave);
+      totalS += pick.durationS + 8.5;
+    }
+
+    // Every single stage in the roster should be visited in a 45-minute ride,
+    // and within each weight class play counts must stay tightly balanced (max - min <= 1)!
+    expect(counts.size).toBe(ROSTER.length);
+    for (const wc of ['feather', 'cruise', 'swarm', 'sprint', 'heavy', 'boss'] as WeightClass[]) {
+      const classCounts = pairingsForClass(wc).map((p) => counts.get(p.id) ?? 0);
+      const min = Math.min(...classCounts);
+      const max = Math.max(...classCounts);
+      expect(max - min).toBeLessThanOrEqual(1);
+    }
+    // 2-Act boss cadence spaces bosses cleanly (~12 waves apart, never back-to-back)
+    expect(bossWaves.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < bossWaves.length; i++) {
+      expect(bossWaves[i]! - bossWaves[i - 1]!).toBeGreaterThanOrEqual(10);
+    }
+
+    // Verify playCounts persists across checkpoint() -> resume!
+    const s = makeSession('cadence-follow', 317);
+    let cp: SpinFuCheckpoint | null = null;
+    for (let i = 0; i < 30 * 90; i++) {
+      s.step(1);
+      const got = s.sim.checkpoint?.() as SpinFuCheckpoint | null;
+      if (got) {
+        cp = got;
+        break;
+      }
+    }
+    expect(cp).not.toBeNull();
+    expect(cp?.playCounts && Object.keys(cp.playCounts).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('emits bespoke HitStyle audio cues across factory, balance, launcher, and chill break modes', () => {
+    const seen = new Set<string>();
+    const collect = (script: string, pairing: string, seconds: number) => {
+      const s = makeSession(script, 331, { pairing });
+      for (let i = 0; i < 30 * seconds; i++) {
+        s.step(1);
+        for (const c of (s.sim.snapshot() as SpinFuSnapshot).audioCues) {
+          if (c.hitStyle) seen.add(c.hitStyle);
+        }
+      }
+    };
+
+    collect('sprints', 'factory_ducks', 12);
+    collect('idle', 'waiter_tightrope', 12);
+    collect('sprints', 'bike_slingshot', 15);
+    collect('cadence-follow', 'laundry_spin', 12);
+    collect('cadence-follow', 'vinyl_dj', 12);
+
+    expect(seen.has('stamp')).toBe(true);
+    expect(seen.has('plate_smash')).toBe(true);
+    expect(seen.has('twang')).toBe(true);
+    expect(seen.has('bubble_pop')).toBe(true);
+    expect(seen.has('vinyl_groove')).toBe(true);
   });
 });
 

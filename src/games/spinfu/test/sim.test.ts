@@ -535,4 +535,36 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(saved?.pairingsCleared).toContain('winch_catches');
     expect(spinfu.progressLine?.(saved)).toContain('★1');
   });
+
+  it('honors profile.settings.reducedMotion by suppressing cameraShake, cameraZoomPunch, and impactFrameS', () => {
+    const runWith = (reducedMotion: boolean) => {
+      const profile = testProfile();
+      profile.settings = { ...profile.settings, reducedMotion };
+      const s = createGameSession({
+        game: spinfu,
+        profile,
+        input: new InputHub(),
+        fake: { script: 'sprints' },
+        seed: 42,
+      });
+      let maxShake = 0;
+      let maxPunch = 0;
+      let maxImpact = 0;
+      for (let i = 0; i < 30 * 25; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        maxShake = Math.max(maxShake, snap.studio.cameraShake);
+        maxPunch = Math.max(maxPunch, snap.studio.cameraZoomPunch);
+        maxImpact = Math.max(maxImpact, snap.studio.impactFrameS);
+      }
+      s.sim.dispose?.();
+      return { maxShake, maxPunch, maxImpact };
+    };
+    const normal = runWith(false);
+    expect(normal.maxShake).toBeGreaterThan(0);
+    const reduced = runWith(true);
+    expect(reduced.maxShake).toBe(0);
+    expect(reduced.maxPunch).toBe(0);
+    expect(reduced.maxImpact).toBe(0);
+  });
 });

@@ -79,6 +79,7 @@ it('replaces the cadence unit with directional target guidance without hiding th
     expect(el.querySelector('.zw-cad b')?.textContent).toBe(String(rpm));
     expect(el.querySelector('.zw-cad-guide')?.textContent).toBe(text);
     expect(el.querySelector('.zw-cad')?.classList.contains(status)).toBe(true);
+    expect(Boolean(el.querySelector('.zw-cad-ok-icon'))).toBe(status === 'ok');
   }
   show(88);
   expect(el.querySelector('.zw-cad-guide')).toBeNull();

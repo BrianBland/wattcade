@@ -1,5 +1,6 @@
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { play, unlockAudio, type SfxName } from '../../../audio/sfx';
+import { isReducedMotion } from '../../../core/feel';
 import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
@@ -89,8 +90,10 @@ export class HamsterRenderer implements GameRenderer {
     e.preventDefault(); this.scrollBy(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.listRect.h : 1));
   };
 
+  private reducedMotion = false;
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
     this.send = ctx.send;
+    this.reducedMotion = isReducedMotion(ctx.profile);
     this.insetB = ctx.insets?.bottom ?? 0;
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;background:#0b0812;touch-action:none';
@@ -141,8 +144,11 @@ export class HamsterRenderer implements GameRenderer {
 
     // ---------- scene ----------
     g.save();
-    if (this.shake > 0) { this.shake -= dt; const a = this.shake * 30; g.translate((Math.random() - 0.5) * a, (Math.random() - 0.5) * a); }
-    if (s.effects.some((e) => e.id === 'pre') || s.rage) g.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
+    if (this.shake > 0) {
+      this.shake -= dt;
+      if (!this.reducedMotion) { const a = this.shake * 30; g.translate((Math.random() - 0.5) * a, (Math.random() - 0.5) * a); }
+    }
+    if (!this.reducedMotion && (s.effects.some((e) => e.id === 'pre') || s.rage)) g.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
     g.beginPath(); g.rect(scene.x, scene.y, scene.w, scene.h); g.clip();
     const st: SceneState = { delivery: Math.max(0, 1 - (this.time - this.deliveredAt) / 2.5), s, time: this.time, spin: this.spin, speed, vibes, strikeOn: s.strike?.phase === 'active', stopped, hue: this.hue };
     const tr = this.trans && this.time - this.trans.t0 < 2.4 ? this.trans : null;

@@ -29,6 +29,7 @@ export const EDITOR_FIELDS: FieldDef[] = [
   { id: 'zoneSource', label: 'Zones from', kind: 'choice', options: ZONE_OPTS, hint: 'For long holds; short sprints always use power (HR lags 30–60 s)', ...(S('zoneSource') as { get(p: Profile): string; set(p: Profile, v: string): Profile }) },
   { id: 'tips', label: 'In-game tips', kind: 'choice', options: TIPS_OPTS, hint: 'Nudges when a game sees you repeat a mistake; Fewer keeps only the urgent ones', get: (p) => p.settings.tips ?? 'on', set: (p, v) => ({ ...p, settings: { ...p.settings, tips: v === 'off' || v === 'fewer' ? v : 'on' } }) },
   { id: 'paddleDeadzone', label: 'Paddle deadzone', kind: 'num', step: 1, min: 0, max: 60, ...S('paddleDeadzone') },
+  { id: 'reducedMotion', label: 'Reduced motion', kind: 'bool', hint: 'Soften camera shake, flashes, and motion effects across games', get: p => p.settings.reducedMotion === true, set: (p, v) => ({ ...p, settings: { ...p.settings, reducedMotion: v } }) },
   { id: 'liveUpdates', label: 'Live updates', kind: 'bool', hint: 'Offer new game versions as they are pushed, mid-ride', get: p => p.settings.liveUpdates === true, set: (p, v) => ({ ...p, settings: { ...p.settings, liveUpdates: v } }) },
   { id: 'debugStats', label: 'Debug stats', kind: 'bool', get: p => p.settings.debugStats === true, set: (p, v) => ({ ...p, settings: { ...p.settings, debugStats: v } }) },
   { id: 'maxGradePct', label: 'Max grade', kind: 'num', step: 0.5, min: 0, max: 20, unit: '%', digits: 1, hint: 'Safety cap on any grade sent to the trainer', ...S('maxGradePct') },

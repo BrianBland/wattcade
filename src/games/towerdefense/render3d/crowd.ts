@@ -6,6 +6,7 @@
 // sim's body moves.
 import * as THREE from 'three';
 import { mergeStaticKind } from './merge';
+import { isFree, isPosed } from './pool';
 import { AlienSkin } from './skin';
 import { withDetail } from './three';
 import { Warrior } from './warrior';
@@ -123,10 +124,10 @@ export class Crowd {
   }
   /** a free alien of this species (growing the pool if none is), placed on its track */
   take(species: Species, id: number, track: Track, off: number, ground: (x: number, z: number, q: number) => number): Member {
-    let m = this.members.find((x) => x.species === species && x.id < 0);
+    let m = this.members.find((x) => x.species === species && isFree(x));
     if (!m) { // a corpse of its kind gives way first, else the pool grows
       const dead = this.members.filter((x) => x.species === species && x.diedAt >= 0).sort((p, q) => p.diedAt - q.diedAt)[0];
-      if (dead) { this.release(dead); m = dead; } else { this.grow(species, GROW); m = this.members.find((x) => x.species === species && x.id < 0)!; }
+      if (dead) { this.release(dead); m = dead; } else { this.grow(species, GROW); m = this.members.find((x) => x.species === species && isFree(x))!; }
     }
     m.id = id; m.diedAt = -1; m.hitT = 0; m.route.track = track; m.route.off = off; m.route.ground = ground;
     m.a.rebuild(); m.a.setVisible(true);
@@ -138,7 +139,7 @@ export class Crowd {
   update(t: number, dt: number) {
     this.frame++;
     for (const m of this.members) {
-      if (m.id < 0) continue;
+      if (!isPosed(m)) continue;
       const still = this.frame > 1 && !!m.half && ((this.frame + m.half) & 1) === 1;
       for (const o of m.tops) o.userData.still = still;
       if (still) continue;

@@ -70,6 +70,7 @@ if (composeBg) {
   const k = await drawCompose(own, composeBg, innerWidth, innerHeight, L.field, Math.min(2, devicePixelRatio || 1), composeBg.includes('landscape') ? 'landscape' : 'portrait');
   document.body.dataset.compose = JSON.stringify({ k, hud: hudInset(), top: L.current.y + L.current.h + 12 });
 }
+const L0 = () => layout(innerWidth, innerHeight, insets(), useHud).field;
 let raf = 0;
 if (q.get('manual') !== '1') {
   let last = performance.now();
@@ -90,13 +91,16 @@ window.__td = {
   drawnField: () => (r as unknown as { L: ReturnType<typeof layout> }).L.field,
   // the 3D battlefield: built for the level being played, and its draw stats
   world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> } | null; worldBuilt: unknown; geo: { level: unknown } }; return x.world ? { built: x.worldBuilt === x.geo.level, ...x.world.info() } : null; },
+  /** a game point on screen (css px), through the 3D camera when the battlefield is 3D */
+  project: (x: number, y: number, h = 0) => { const w = (r as unknown as { world: { project(x: number, y: number, h?: number): { x: number; y: number } } | null }).world; return w ? w.project(x, y, h) : toScreen(L0(), { x, y }); },
+  tune: (key: string, v: number) => session.tuning.set(key, v),
   legend: (on: boolean) => { legendOn = on; renderHud(); },
   power: (p: Partial<TdSnapshot> | null) => { power = p; paint(); },
   events: () => session.finish().events,
   dispose: () => { cancelAnimationFrame(raf); observer.disconnect(); render(null, hudRoot); offKeys(); window.removeEventListener('resize', resize); window.removeEventListener(HUD_LAYOUT_EVENT, resize); r.unmount(); session.sim.dispose?.(); },
 };
 declare global { interface Window { __td: {
-  snapshot(): TdSnapshot; advance(seconds: number): void; send(a: unknown): void;
+  snapshot(): TdSnapshot; advance(seconds: number): void; send(a: unknown): void; project(x: number, y: number, h?: number): { x: number; y: number }; tune(key: string, v: number): void;
   ui(): { layout: ReturnType<typeof layout>; base: { x: number; y: number }; pads: Array<{ id: number; x: number; y: number }>; menu: ReturnType<typeof radialLayout> | null };
   drawnField(): ReturnType<typeof layout>['field']; world3d(): ({ built: boolean } & Record<string, unknown>) | null; legend(on: boolean): void; power(p: Partial<TdSnapshot> | null): void;
   events(): ReturnType<typeof session.finish>['events']; dispose(): void;

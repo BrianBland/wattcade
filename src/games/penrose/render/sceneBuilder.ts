@@ -716,8 +716,6 @@ export function buildLevelScene(
     snap.machines.filter((m) => m.key).map((m) => m.capPos),
     frameCenter,
   );
-  const bounds = yawFrames[0].bounds;
-
   const boundsAtYaw = (yawRad: number): [number, number, number, number] => {
     if (yawFrames.length === 1) return yawFrames[0].bounds;
     if (yawRad <= yawFrames[0].yawRad) return yawFrames[0].bounds;
@@ -735,8 +733,9 @@ export function buildLevelScene(
         ];
       }
     }
-    return bounds;
+    return yawFrames[0].bounds;
   };
+  const bounds = boundsAtYaw(0);
 
   // 9. Gentle Sky Clouds & Theme Drift Particles (honors prefers-reduced-motion)
   if (!reduceMotion && def.ambient !== false) {

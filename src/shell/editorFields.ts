@@ -1,5 +1,5 @@
 import { LB_PER_KG, unitsFor } from '../units';
-import type { Profile, ProfileSettings, ZoneSource } from '../contracts';
+import type { Profile, ProfileSettings, TipsLevel, ZoneSource } from '../contracts';
 import { powerCurve } from '../progression/powerProfile';
 
 export const COLORS = ['#00f0ff', '#ff2bd6', '#b6ff3b', '#ffb020', '#7a5cff', '#ff4d6d', '#2de2a6', '#ffffff'];
@@ -15,6 +15,7 @@ export type FieldDef =
 const S = <K extends keyof ProfileSettings>(k: K) => ({
   get: (p: Profile) => p.settings[k], set: (p: Profile, v: ProfileSettings[K]) => ({ ...p, settings: { ...p.settings, [k]: v } }),
 });
+const TIPS_OPTS: Opt<TipsLevel> = [{ value: 'on', label: 'On' }, { value: 'fewer', label: 'Fewer' }, { value: 'off', label: 'Off' }];
 const ZONE_OPTS: Opt<ZoneSource> = [{ value: 'auto', label: 'Auto (HR if on)' }, { value: 'power', label: 'Power' }, { value: 'hr', label: 'Heart rate' }];
 
 /** Profile editor rows, in D-pad order. */
@@ -26,6 +27,7 @@ export const EDITOR_FIELDS: FieldDef[] = [
   { id: 'maxHr', label: 'Max HR', kind: 'num', step: 1, min: 100, max: 230, unit: 'bpm', get: (p) => p.maxHr, set: (p, v) => ({ ...p, maxHr: v }) },
   { id: 'weightKg', label: 'Weight', kind: 'num', step: 0.5, min: 30, max: 200, unit: 'kg', digits: 1, get: (p) => p.weightKg, set: (p, v) => ({ ...p, weightKg: v }) },
   { id: 'zoneSource', label: 'Zones from', kind: 'choice', options: ZONE_OPTS, hint: 'For long holds; short sprints always use power (HR lags 30–60 s)', ...(S('zoneSource') as { get(p: Profile): string; set(p: Profile, v: string): Profile }) },
+  { id: 'tips', label: 'In-game tips', kind: 'choice', options: TIPS_OPTS, hint: 'Nudges when a game sees you repeat a mistake; Fewer keeps only the urgent ones', get: (p) => p.settings.tips ?? 'on', set: (p, v) => ({ ...p, settings: { ...p.settings, tips: v === 'off' || v === 'fewer' ? v : 'on' } }) },
   { id: 'paddleDeadzone', label: 'Paddle deadzone', kind: 'num', step: 1, min: 0, max: 60, ...S('paddleDeadzone') },
   { id: 'liveUpdates', label: 'Live updates', kind: 'bool', hint: 'Offer new game versions as they are pushed, mid-ride', get: p => p.settings.liveUpdates === true, set: (p, v) => ({ ...p, settings: { ...p.settings, liveUpdates: v } }) },
   { id: 'debugStats', label: 'Debug stats', kind: 'bool', get: p => p.settings.debugStats === true, set: (p, v) => ({ ...p, settings: { ...p.settings, debugStats: v } }) },

@@ -20,7 +20,14 @@ export interface ProfileSettings {
   ergCapFtpFraction: number; // default 1.5
   /** Game id -> controls signature the rider last saw on the full controls card (shell-owned; absent = never seen). */
   controlsSeen?: Record<string, string>;
+  /** In-game tips from the shell's Coach (src/shell/coach): 'fewer' = only cues that cost the run now (priority 3). Absent = 'on'. */
+  tips?: TipsLevel;
+  /** Coach memory, keyed `<gameId>/<cueId>` (shell-owned; absent = nothing shown or learned yet). */
+  coach?: Record<string, CoachRecord>;
 }
+export type TipsLevel = 'on' | 'fewer' | 'off';
+/** How often a rider has seen a Coach cue and done the right thing (mastered at 3 learned); `last` = epoch ms. */
+export interface CoachRecord { shown: number; learned: number; last: number }
 export interface Profile {
   id: string; name: string; color: string;           // color = hex, used for the player avatar in all games
   ftp: Watts; maxHr: Bpm; weightKg: number;
@@ -212,6 +219,28 @@ export interface GameHud {
   /** Keep a compact controller guide visible where there is no pregame controls popup. */
   persistentLegend?: boolean;
   gears?: boolean;                 // true if shifters change virtual gears in this game right now
+  /** Teaching cues the sim detects (a repeated mistake, a stall). The shell's Coach shows at most one, rate-limited and remembered per rider. */
+  cues?: CoachCue[];
+}
+/**
+ * A teaching cue (src/shell/coach). The sim lists it in `hud().cues` while its condition holds and never decides
+ * whether the rider sees it: the shell's Coach applies the budget (grace, gaps, cooldowns, mastery, hard efforts, the
+ * rider's Tips setting). Show, don't tell: the shell pulses `show.button` / the zone rail and hands the cue to
+ * `GameRenderer.coach` to draw in the world; `text` (8 words at most, naming no button letter) is a fallback caption
+ * the Coach adds only once the cue has been ignored.
+ */
+export interface CoachCue {
+  /** Stable lesson id, namespaced by game: 'td.weapon-match'. */
+  id: string;
+  kind: 'teach' | 'nudge' | 'praise';
+  /** 3 = the mistake costs the run now (shown during the start grace and with Tips: fewer). */
+  priority: 1 | 2 | 3;
+  show?: { button?: ControlTarget; zone?: boolean; /** CSS colour for the pulse, e.g. the brood's. */ tint?: string; text?: string };
+  /**
+   * The rider just did the right thing. List the cue with `learned: true` for about a second after the action (the
+   * Coach samples the HUD at ~10 Hz and counts each rising edge once); 3 learned retire the cue for good.
+   */
+  learned?: boolean;
 }
 /** Additional pause-menu action supplied by a game; the shell resumes after dispatching it. */
 export interface GameMenuAction { id: string; label: string; action: unknown }
@@ -260,6 +289,8 @@ export interface GameRenderer {
   /** Optional: the ride just ended (quit or game over). Return seconds of the game's own recap to play before the
    *  rider rides back out to the overworld (capped at 15; A skips). The sim no longer steps, so animate on wall-clock time. */
   ending?(info: { over: boolean }): number | void;
+  /** Optional: the Coach cue being shown now (null when it ends), so the game can point at it in the world. Draw only; never feed it back to the sim. */
+  coach?(cue: CoachCue | null): void;
   unmount(): void;
 }
 export interface GameModule {

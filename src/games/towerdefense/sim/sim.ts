@@ -16,6 +16,7 @@ import { BOSS_ESCALATION, BOSS_NAME, BOSS_TRICK, advanceBoss, bossHpFloor, clutc
 import { canObserve, levelFor as gearboxLevelFor, observeK, priorK, type FireballLevelTuning } from './fireballLevel';
 import { TIER_FTP_DEFAULT, beamHits, powerState, powerZoneOf, clampTier, effortFactor, fireballPeriod as fireballPeriodAt, fireballShape, gatlingShape, railShape, riderTier, roman, type Tier } from './tiers';
 import { specKey } from './baked';
+import { WEAPON_BUTTON, WeaponCoach, type WeaponCoachView } from './coach';
 import { levelFor } from './levelCache';
 import { UNLOCKS, VETERAN_STARS, isUnlocked, maxTowerLevel, nextUnlock, quickGrounds, starTotal } from './unlocks';
 import { chooseTarget, stepTarget, type Lock, type TargetCand } from './targeting';
@@ -109,7 +110,7 @@ interface Burn { x: number; y: number; r: number; left: number; total: number; d
 
 const WORKSHOP_IDLE_S = 10;
 /** Face buttons mount the turret's weapons. */
-const WEAPON_BUTTONS = [['y', 'gatling'], ['b', 'flame'], ['z', 'rail']] as const satisfies ReadonlyArray<readonly [Button, Weapon]>;
+const WEAPON_BUTTONS = (['gatling', 'flame', 'rail'] as const).map((w) => [WEAPON_BUTTON[w], w] as const) satisfies ReadonlyArray<readonly [Button, Weapon]>;
 const REPAIR_HP = 25;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const angDiff = (a: number, b: number) => Math.abs(a - b);
@@ -179,6 +180,13 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const targetStick = T.num('targetStickS', 3, 0, 20, 0.5, 'keep the current target while it arrives within this many seconds of the best one');
   const match = Object.fromEntries(WEAPONS.map((w) => [w, Object.fromEntries(ELEMENTS.map((e) =>
     [e, T.num(`match_${w}_${e}`, MATCHUP[w][e], 0, 3, 0.05)]))])) as Record<Weapon, Record<Element, () => number>>;
+  // Coach (src/shell/coach): the wrong-weapon nudge's trigger
+  const weaponCoach = new WeaponCoach({
+    windowHits: T.num('coachWindowHits', 20, 4, 100, 1, 'wrong-weapon nudge: turret hits remembered on each brood since the last mount'),
+    minHits: T.num('coachMinHits', 12, 1, 100, 1, 'wrong-weapon nudge: fewest of those before it can show'),
+    resistedShare: T.num('coachResistedShare', 0.6, 0.1, 1, 0.05, 'wrong-weapon nudge: share of those hits the leading brood resisted'),
+    learnS: T.num('coachLearnS', 10, 1, 60, 1, 'mounting the counter this soon after the lead brood changes counts as knowing the matchup'),
+  });
   const matchup = (): Matchup => Object.fromEntries(WEAPONS.map((w) => [w,
     Object.fromEntries(ELEMENTS.map((e) => [e, match[w][e]()])),
   ])) as Matchup;
@@ -466,6 +474,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     e.hp -= damage;
     e.hurt = 0.12; e.lastEl = el;
     const cls: HitClass = mult > 1.001 ? 'strong' : mult < 0.999 ? 'resisted' : 'neutral';
+    if (src === 'player' && el != null) weaponCoach.hit(element, cls === 'resisted');
     if (e.hitT === t) { e.hitDmg += damage; if (cls !== 'neutral') e.hitCls = cls; } else { e.hitT = t; e.hitDmg = damage; e.hitCls = cls; }
     if (e.hp <= 0) {
       kill(e, src, cls);
@@ -778,13 +787,22 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   /** Bots mount the incoming brood's weapon at its lull; riders pick with Y / B / Z. */
   const autoWeapon = opts?.weapon === 'auto' || (opts?.weapon == null && autopilot);
   /** Mounts a weapon: the turret is silent for `swapS` while it changes (asking for the one being mounted does nothing). */
-  function selectWeapon(w: Weapon) {
+  function selectWeapon(w: Weapon, byRider = false) {
     if (w === weapon || phase !== 'run') return;
+    if (byRider) weaponCoach.mounted(w, coachView()); else weaponCoach.reset();
     weaponSwitches++;
     weapon = w; swapTotal = swapLeft = swapS(); revAcc = 0;
     cue('swap');
     ctx.emit({ type: 'weaponSwitched', data: { weapon: w, wave } });
   }
+  /** The brood the turret should answer: a live boss's colour, else the radar's lead. */
+  function coachTarget(): Element | null {
+    const boss = enemies.find((e) => !e.dead && e.boss);
+    return boss ? elementOf(boss) : radar?.lead ?? null;
+  }
+  const strongVs = (el: Element): Weapon => WEAPONS.reduce((a, b) => match[b][el]() > match[a][el]() ? b : a);
+  const coachView = (): WeaponCoachView => ({ t, target: coachTarget(), weapon, strongVs, mult: (w, el) => match[w][el](),
+    quiet: phase !== 'run' || loading || !!workshop || swapLeft > 0 || lull > 0 || autoWeapon });
   const stalled = () => phase === 'run' && stallT >= stallGrace();
   const odMult = () => (overdrive ? overdriveMult() : 1);
   /** Share of the current tier's rated output the rider is delivering (mostly cadence on a real trainer). */
@@ -1277,7 +1295,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     weapon = 'gatling'; swapLeft = 0; swapTotal = 1; aim = 0; targetId = 0;
     revAcc = 0; railBank = 0; gearLevel = 0; gearRelief = 1;
     tier = clampTier(typeof opts?.tier === 'number' ? opts.tier : startTier());
-    highTierS = 0; bossBelowV = false; radar = null; radarPeak = 1; botWeaponT = 0;
+    highTierS = 0; bossBelowV = false; radar = null; radarPeak = 1; botWeaponT = 0; weaponCoach.restart();
     flaming = false; flamePower = 0; grid = 0; overdrive = false;
     wavesSurvived = 0; runSpotless = 0; waveElapsed = 0; lull = 0; segOverAt = -1; miniTimer = 2;
     baseHurt = 99;
@@ -1374,7 +1392,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       if (a.type === 'bail') { endRun('bail'); return; }
       if (a.epoch != null && a.epoch !== inputEpoch) continue;
       if (a.type === 'weapon') {
-        if (!mounted && WEAPONS.includes(a.weapon as Weapon)) { mounted = true; selectWeapon(a.weapon as Weapon); }
+        if (!mounted && WEAPONS.includes(a.weapon as Weapon)) { mounted = true; selectWeapon(a.weapon as Weapon, true); }
       } else if (a.type === 'pad' && Number.isInteger(a.pad) && (a.pad as number) >= -1 && (a.pad as number) <= BASE_PAD) {
         menuHandled = true;
         if (!commit()) continue;
@@ -1579,7 +1597,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     // the radar is a 10 s-bucket picture: four refreshes a second are plenty
     radarAge += dt;
     if (phase !== 'run' || !plan) radar = null;
-    else if (!radar || radarAge >= 0.25) { radar = radarView(radarAge); radarAge = 0; }
+    else if (!radar || radarAge >= 0.25) { radar = radarView(radarAge); radarAge = 0; weaponCoach.observe(t, coachTarget()); }
 
     if (baseHp <= 0) { baseHp = 0; endRun('fell'); }
   }
@@ -1734,12 +1752,13 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         : lull > 0 ? { min: 1, max: 2, label: `Get ready · tier ${roman(want)}` }
         : { min: powerZoneOf(rated), max: powerZoneOf(rated * effortCap() * 0.98), label, source: 'power' };
       const tc: GameHud['targetCadence'] = phase === 'run' && lull <= 0 ? { min: gearRefRpm() - 5, max: gearRefRpm() + 15, label: `${gearRefRpm()} rpm` } : undefined;
+      const cues = weaponCoach.cues(coachView());
       if (workshop) return {
-        gears: false, targetZone: tz, targetCadence: tc, touchControls: [],
+        gears: false, targetZone: tz, targetCadence: tc, touchControls: [], cues,
         controls: [{ button: 'dpad', label: 'Choose an option or Exit', shortLabel: 'Choose' }, { button: 'a', label: 'Build / upgrade / Exit', shortLabel: 'OK' }, ...weaponHints().map((h) => ({ ...h, indicator: false as const })), ...gearHints()],
       };
       // touch riders switch weapons on the weapon card's icon buttons (render/panels.ts), which leaves the field the room
-      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: [], controls: playControls() };
+      return { gears: false, targetZone: tz, targetCadence: tc, touchControls: [], controls: playControls(), cues };
     },
     snapshot(): TdSnapshot {
       return {
@@ -1788,6 +1807,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         turretDamage: Math.round(dealt.player), towerDamage: Math.round(dealt.tower),
         scrapEarned: stats.scrapEarned,
         weaponSwitches, highTierSeconds: Math.round(highTierS),
+        turretHits: weaponCoach.turretHits, resistedHits: weaponCoach.resistedHits,
         ignitionBursts: stats.ignitionBursts, bestChain, bestMaxedTowers,
         strongKills, exposedSprinted: exposedSprinted ? 1 : 0,
         spotlessWaves, bestRunSpotless,

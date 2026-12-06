@@ -1,5 +1,6 @@
 # shell + debug (Agent E; no open contract requests)
 ## Layout
+- Coach (`shell/coach/`, plan "teaching by doing" phase 1): sims list `hud().cues` (CoachCue); GameHost ticks the pure `Coach` ~10 Hz and it picks at most one (20 s grace except priority 3, 45 s gap, repeats after 1/3/10 min, retired after 3 learned edges, quiet this ride after 3 ignored shows, none in zone 5/sprint, Tips on/fewer/off in the profile editor). It shows by `renderer.coach(cue)` + a pulse on the HUD key (`data-control`) or zone rail; the caption chip only from the second unlearned show. Records live in `settings.coach` (`<gameId>/<cueId>`), saved like controlsSeen. Pure tests: `coach.test.ts`, `hudCue.test.ts`.
 - HUD Insets retain the conservative bottom band; optional measured child rectangles update on content/legend changes, including in warmup. TD alone opts into shaped coverage. `hud/insets.test.ts` and GameHost tests cover offset/clipping/fallback and same-envelope shape changes.
 - Locker groups: Ride, Rider, Company & effects, Identity; independent wardrobe slots and only the current catalog. Ships are selected in Cadenza. Controller grid columns follow the phone/desktop layout.
 - `src/main.tsx` -> `shell/App.tsx` (screen state machine) + `debug/DebugOverlay.tsx`. CSS in `src/styles/main.css`.

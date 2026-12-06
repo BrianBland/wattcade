@@ -1,0 +1,22 @@
+/* Coach cues (src/shell/coach): a pulsing glow on the control to use, and a small caption chip above the HUD. */
+@keyframes coach-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--coach-color), 0 0 8px 1px var(--coach-color); }
+  50% { box-shadow: 0 0 0 3px var(--coach-color), 0 0 22px 6px var(--coach-color); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--coach-color), 0 0 14px 3px var(--coach-color); } }
+}
+.coach-caption {
+  position: absolute; left: 50%; bottom: calc(var(--hud-h, 64px) + 10px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 6px 12px 6px 8px;
+  border-radius: 999px; background: color-mix(in srgb, var(--ui-color-surface, #111) 92%, transparent);
+  border: 2px solid var(--coach-color, #ffd24a); box-shadow: 0 4px 14px #0007;
+  color: var(--ui-color-text, #fff); font: 600 14px/1.2 system-ui; white-space: nowrap; pointer-events: none;
+  animation: coach-in 240ms ease-out;
+}
+.coach-caption b {
+  display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 999px;
+  background: var(--glyph-color); color: #111; font: 800 13px/1 system-ui;
+}
+.coach-caption span { overflow: hidden; text-overflow: ellipsis; }
+@keyframes coach-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }

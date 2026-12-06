@@ -6,7 +6,7 @@ import { FrameStats, reportLine } from '../render/frameStats';
 import { shakeOffset, SHAKE_PX_PER_UNIT, SHAKE_ROLL } from '../render3d/shake';
 import { streakLook, STREAK_ON, STREAK_WARN } from '../render3d/telegraphLook';
 import { jitterPitch, pickVoices, SfxBus, JITTER, type SfxReq } from '../render/sfxBus';
-import { Coach, LEARN_AFTER, WRONG_S, SHOW_S, type Learned } from '../render/coach';
+import { Coach, type Learned } from '../render/coach';
 import type { TdSnapshot } from '../sim/types';
 
 describe('frame report', () => {
@@ -84,24 +84,13 @@ describe('coach', () => {
     expect(tip).toMatchObject({ title: 'Warrior' });
     expect(tip!.target).toContain('Fireball');
   });
-  it('prompts the counter weapon after a few wrong seconds, and stops once the colour is learned', () => {
+  it('leaves the wrong weapon to the shell Coach (no counter prompt of its own)', () => {
     const session = ride();
     session.step(30 * 40);
     const s0 = session.sim.snapshot() as TdSnapshot;
-    const wrongWeapon = s0.brood.weapon === 'gatling' ? 'rail' : 'gatling';
-    const at = (t: number): TdSnapshot => ({ ...s0, t, lull: 0, weapon: wrongWeapon, swapLeft: 0, workshop: null, brood: { ...s0.brood, countdownS: 0 }, flow: s0.flow && { ...s0.flow, stage: 'build' } });
+    const wrongWeapon: TdSnapshot['weapon'] = s0.brood.weapon === 'gatling' ? 'rail' : 'gatling';
+    const wrong: TdSnapshot = { ...s0, lull: 0, weapon: wrongWeapon, swapLeft: 0, workshop: null, towers: [{}] as TdSnapshot['towers'], brood: { ...s0.brood, countdownS: 0 }, flow: s0.flow && { ...s0.flow, stage: 'build' as const } };
     const c = new Coach(memory());
-    expect(c.tip(at(100))).toBeNull();
-    expect(c.tip(at(100 + WRONG_S + 0.1))?.key).toBe(`counter:${s0.brood.color}`);
-    expect(c.tip(at(100 + WRONG_S + SHOW_S + 1))).toBeNull(); // shown long enough: rests
-    const learned = new Coach(memory({ [s0.brood.color]: LEARN_AFTER }));
-    learned.tip(at(100)); expect(learned.tip(at(100 + WRONG_S + 1))).toBeNull();
-  });
-  it('counts a mounted counter once per ride', () => {
-    const session = ride(); session.step(30 * 40);
-    const s0 = session.sim.snapshot() as TdSnapshot, store = memory(), c = new Coach(store);
-    const right = { ...s0, lull: 0, weapon: s0.brood.weapon, swapLeft: 0, workshop: null, brood: { ...s0.brood, countdownS: 0 } };
-    c.tip(right); c.tip({ ...right, t: right.t + 1 });
-    expect(store.load()[s0.brood.color]).toBe(1);
+    for (const t of [100, 104, 120]) expect(c.tip({ ...wrong, t })).toBeNull();
   });
 });

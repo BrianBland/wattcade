@@ -109,3 +109,34 @@ it('offers touch changes, clamps numeric settings and keeps stepped threshold av
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Paddle deadzone"]')!.value).toBe('60');
   } finally { await act(async () => render(null, container)); container.remove(); }
 });
+
+it('shows Tips under Sound when the host passes onTips, cycles it by controller and click, and keeps the utility buttons reachable', async () => {
+  const container = document.createElement('div'); document.body.append(container);
+  const onTips = vi.fn(), onHistory = vi.fn();
+  const show = (tips: 'on' | 'fewer' | 'off') => act(async () => render(<PauseMenu layout="auto" onLayout={() => {}} onResume={() => {}} onQuit={() => {}} onHelp={() => {}} onRestart={() => {}}
+    onHistory={onHistory} onExtension={() => {}} tips={tips} onTips={(v) => { onTips(v); void show(v); }} />, container));
+  const press = async (button: Button) => { await act(async () => deliverMenuPresses(new Set([button]))); };
+  try {
+    await show('on');
+    expect(container.textContent).toContain('Tips');
+    for (let i = 0; i < 4; i++) await press('down'); // Difficulty, layout, Sound, Tips
+    await press('right'); expect(onTips).toHaveBeenLastCalledWith('fewer');
+    await press('right'); expect(onTips).toHaveBeenLastCalledWith('off');
+    await press('left'); expect(onTips).toHaveBeenLastCalledWith('fewer');
+    await press('a'); expect(onTips).toHaveBeenLastCalledWith('off');
+    const tipsChoice = [...container.querySelectorAll('.ui-choice')].at(-1)!; // after the layout choice
+    expect(tipsChoice.querySelector('b')?.textContent).toBe('Off');
+    const next = tipsChoice.querySelector<HTMLButtonElement>('[aria-label="Next option"]')!;
+    await act(async () => next.click()); expect(onTips).toHaveBeenLastCalledWith('on');
+    await press('down'); await press('down'); await press('a'); // Controls, then History
+    expect(onHistory).toHaveBeenCalledOnce();
+  } finally { await act(async () => render(null, container)); container.remove(); }
+});
+
+it('leaves Tips out when the host gives no onTips', () => {
+  const el = document.createElement('div');
+  try {
+    act(() => render(<PauseMenu layout="auto" onLayout={() => {}} onResume={() => {}} onQuit={() => {}} onHelp={() => {}} onRestart={() => {}} onExtension={() => {}} />, el));
+    expect(el.textContent).not.toContain('Tips');
+  } finally { act(() => render(null, el)); }
+});

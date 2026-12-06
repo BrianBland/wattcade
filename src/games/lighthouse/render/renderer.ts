@@ -1,6 +1,7 @@
 // Keeper's Light renderer: low-poly island in three.js, plus a DOM HUD. Reads only the sim snapshot.
 import * as THREE from 'three';
-import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import { BUILD_CUE, BUILD_TINT } from '../sim/coach';
 import type { SfxName } from '../../../audio/sfx';
 import { playIsland as play } from './audio';
 import { BRIDGE, HARBOUR, islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, MOORING, PIER_LEN, PLOTS, PLOT_COUNT, plotHeight } from '../sim/layout';
@@ -245,9 +246,13 @@ export class LighthouseRenderer implements GameRenderer {
     boat.rotation.set(0, Math.atan2(-d.z, d.x) - g.rotation.y, 0);
   }
 
+  /** The shell's Coach: while the build nudge shows, the plot the build menu would open on glows (the A key pulses in the HUD). */
+  coach(cue: CoachCue | null) { this.coachBuild = cue?.id === BUILD_CUE; }
+  private coachBuild = false;
   private updateCursor(s: Snap) {
     const on = s.mode === 'build' && s.tab !== 'decor';
-    this.cursor.visible = on;
+    const glow = !on && this.coachBuild && s.mode === 'watch' && s.coachPlot != null && s.coachPlot < PLOT_COUNT;
+    this.cursor.visible = on || glow;
     const row = s.cursor.row;
     const open = new Set(s.districts.filter((d) => d.open).map((d) => d.id));
     const shoreOnly = SHORE_KINDS.has(row);
@@ -259,7 +264,16 @@ export class LighthouseRenderer implements GameRenderer {
       mat.color.set(links.has(i) ? 0xffd84a : 0xffffff); mat.opacity = links.has(i) ? 0.9 : 0.35;
     }
     const ghostOff = () => { if (this.ghost) { this.scene.remove(this.ghost); this.ghost = undefined; this.ghostKey = ''; } };
-    if (!on) { ghostOff(); this.links.visible = false; this.range.visible = false; return; }
+    if (!on) {
+      ghostOff(); this.links.visible = false; this.range.visible = false;
+      if (glow) { // the nudge's plot: the build ring in the nudge's gold, breathing a little wider than the cursor
+        const i = s.coachPlot!, cx = i < 0 ? LIGHTHOUSE.x : PLOTS[i].x, cz = i < 0 ? LIGHTHOUSE.z : PLOTS[i].z, cy = i < 0 ? LIGHTHOUSE_Y : plotHeight(i);
+        this.cursor.position.set(cx, cy + 0.12, cz);
+        const pulse = (i < 0 ? 1.6 : 1) * (1.05 + Math.sin(s.t * 3.5) * 0.12); this.ring.scale.set(pulse, pulse, pulse);
+        (this.ring.material as THREE.MeshBasicMaterial).color.set(BUILD_TINT);
+      }
+      return;
+    }
     const i = s.cursor.plot;
     const cx = i < 0 ? LIGHTHOUSE.x : PLOTS[i].x, cz = i < 0 ? LIGHTHOUSE.z : PLOTS[i].z, cy = i < 0 ? LIGHTHOUSE_Y : plotHeight(i);
     this.cursor.position.set(cx, cy + 0.12, cz);

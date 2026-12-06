@@ -27,6 +27,8 @@ export interface Snap {
   decorOptions: Array<{ type: DecorId; icon: string; label: string; cost: number | null; effect: string; owned: number; max: number; selected: boolean; reason: string | null }>;
   cursor: { plot: number; row: RowKey; building: BuildingType | null; level: number; canBuild: boolean; links: number[]; bonus: string; confirming: boolean };
   canBuildAny: boolean;
+  /** Where the build menu would open (the Coach's build nudge glows it; -1 = the lighthouse), or null when nothing is affordable. */
+  coachPlot?: number | null;
   options: Array<{ type: RowKey; icon: string; label: string; cost: { coin: number; timber: number } | null; refund: { coin: number; timber: number } | null; effect: string; owned: number; max: number; selected: boolean; reason: string | null }>;
   toasts: Array<{ id: number; text: string; color: string; age: number }>;
   cues: Array<{ name: string; id: number }>;

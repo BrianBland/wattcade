@@ -205,8 +205,11 @@ export function broodMaterials(P: Palette, seed: number) {
   });
   const GL = paint(512, 512, (x, y) => {
     const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.016, 0, Math.abs(v - 0.5)) * smooth(0.4, 0.7, fbm(x / 40, y / 40, seed + 2));
-    const k = P.cracks ? Math.min(1, g + smooth(P.cracks, 0, Math.abs(fbm(x / 22, y / 22, seed + 5) - 0.5)) * 0.9) : g;
-    return [k * P.glow[0], k * P.glow[1], k * P.glow[2]];
+    if (!P.cracks) return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
+    // sparse molten cracks, a little hotter at the core, so the shell stays dark between them
+    const c = smooth(P.cracks, 0, Math.abs(fbm(x / 22, y / 22, seed + 5) - 0.5)) * smooth(0.38, 0.6, fbm(x / 60, y / 60, seed + 6));
+    const k = Math.min(1, g + c), w = k * k;
+    return [k * P.glow[0], k * P.glow[1] * (0.7 + 0.3 * w), k * P.glow[2] * (0.7 + 0.6 * w)];
   });
   const BU = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, seed + 3) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4))) * 0.4) * 255; return [k, k, k]; }, false);
   const chitin = (tint: number, glow: number) => new THREE.MeshPhysicalMaterial({

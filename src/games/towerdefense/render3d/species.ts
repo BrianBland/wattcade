@@ -32,7 +32,7 @@ const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, b
 
 // ---------- Ram ----------
 // the orange brood is volatile: soot-black chitin cracked with hot, wide seams that bloom (reads off the dirt road)
-const RAM_M = broodMaterials({ dark: 0x0e0604, light: 0x3a1a0e, vein: 0x050202, glow: [255, 120, 24], veinW: 0.032, glowK: 2.6, cracks: 0.06, matte: true, membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
+const RAM_M = broodMaterials({ dark: 0x0a0504, light: 0x1e0f08, vein: 0x050202, glow: [255, 92, 16], veinW: 0.022, glowK: 2.2, cracks: 0.022, matte: true, membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
 const RAM: Spec = {
   name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff6739, eye: 0xffa969, light: 0xff6c42, splat: 0x470a00, size: 0.16,
   segs: [

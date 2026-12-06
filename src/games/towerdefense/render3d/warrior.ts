@@ -17,21 +17,22 @@ export type WarriorEnv = AlienEnv;
 const CHITIN = paint(512, 512, (x, y) => {
   const n = fbm(x / 26, y / 26, 21), m = fbm(x / 7, y / 7, 24), v = fbm(x / 9, y / 55, 22);
   const pit = smooth(0.62, 0.7, fbm(x / 3, y / 3, 25)) * 0.35;
-  const c = mix(hex(0x0e0604), hex(0x3c1a0c), smooth(0.3, 0.8, n) * 0.75 + (m - 0.5) * 0.25);
+  const c = mix(hex(0x0a0504), hex(0x1e0f08), smooth(0.3, 0.8, n) * 0.75 + (m - 0.5) * 0.25);
   const vein = smooth(0.02, 0, Math.abs(v - 0.5)) * 0.7;
   const o = mix(c, hex(0x050202), vein * 0.6 + pit);
   return [o[0], o[1], o[2]];
 });
 const GLOW = paint(512, 512, (x, y) => {
-  const v = fbm(x / 9, y / 55, 22), g = smooth(0.032, 0, Math.abs(v - 0.5)) * 255 * smooth(0.4, 0.7, fbm(x / 40, y / 40, 23));
-  // soot-black shell split by wide molten cracks (about a third of it), so the volatile brood reads off the dirt road
-  // even at full-map zoom, where thin seams average out to road brown
-  const k = Math.min(255, g + smooth(0.06, 0, Math.abs(fbm(x / 22, y / 22, 26) - 0.5)) * 230);
-  return [k, k * 0.62, k * 0.16];
+  const v = fbm(x / 9, y / 55, 22), g = smooth(0.022, 0, Math.abs(v - 0.5)) * 255 * smooth(0.4, 0.7, fbm(x / 40, y / 40, 23));
+  // soot-black shell with sparse molten cracks, deep orange: dark value against the dirt road, bright accents
+  // that bloom (a wide, flat glow read as neon at full-map zoom)
+  const c = smooth(0.022, 0, Math.abs(fbm(x / 22, y / 22, 26) - 0.5)) * smooth(0.38, 0.6, fbm(x / 60, y / 60, 27));
+  const k = Math.min(1, g / 255 + c), w = k * k; // a little hotter at the core
+  return [k * 255, k * 255 * (0.3 + 0.15 * w), k * 255 * (0.05 + 0.08 * w)];
 });
 const BUMP = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, 24) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, 25))) * 0.4) * 255; return [k, k, k]; }, false);
 const chitin = (tint: number, glow = 1) => new THREE.MeshPhysicalMaterial({
-  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xff8a30), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
+  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xffffff), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
   color: new THREE.Color(tint, tint, tint), roughness: 0.75, metalness: 0.12, clearcoat: 0.15, clearcoatRoughness: 0.7, // matte soot: no warm sheen
 });
 const M = {
@@ -43,7 +44,7 @@ const M = {
   ichor: new THREE.MeshStandardMaterial({ color: 0x831400, roughness: 0.25, emissive: 0x6a1400 }),
 };
 const SHELL_MATS = [M.shell, M.leg, M.plate];
-const HEAT = 3.5;
+const HEAT = 2.4;
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane].map((m) => [m, m.emissive.clone()]));
 const SHOCK = new THREE.Color(0x58b8ff), EYE = new THREE.Color(0xff9b5d), EMBER = new THREE.Color(0xff8a2a);
 const BASE_COLOR = new Map(SHELL_MATS.map((m) => [m, m.color.clone()]));

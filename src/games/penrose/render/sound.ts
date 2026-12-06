@@ -4,7 +4,7 @@
  * so global mute, iOS unlock, and external-media ducking work seamlessly.
  */
 
-import { audioOut, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
+import { audioOut, claimAudioVoice, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
 import type { SimEvent, ThemeId } from '../sim/types';
 
 /** Per-theme modal pentatonic frequency tables (Hz) so every chapter has its own musical voice. */
@@ -39,10 +39,11 @@ function tone(
   freq: number,
   dur: number,
   vol: number,
-  opts: { type?: OscillatorType; delay?: number; f1?: number; atk?: number } = {},
+  opts: { type?: OscillatorType; delay?: number; f1?: number; atk?: number; priority?: boolean } = {},
 ): void {
   const g = audioOut();
   if (!g) return;
+  if (!claimAudioVoice(dur + (opts.delay ?? 0), opts.priority)) return;
   const { ctx, out } = g;
   const t0 = ctx.currentTime + (opts.delay ?? 0);
   const gain = ctx.createGain();
@@ -68,6 +69,7 @@ function tone(
 function noiseBurst(freq: number, dur: number, vol: number, q = 1.5, delay = 0, f1?: number): void {
   const g = sfxGraph();
   if (!g) return;
+  if (!claimAudioVoice(dur + delay, false)) return;
   const { ctx, out, noise } = g;
   const t0 = ctx.currentTime + delay;
   const src = ctx.createBufferSource();

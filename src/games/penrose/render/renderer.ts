@@ -45,7 +45,7 @@ const CSS = `
 .pp-root { position: absolute; inset: 0; overflow: hidden; font-family: "Atkinson Hyperlegible", "Helvetica Neue", Arial, sans-serif; color: #23263A; -webkit-user-select: none; user-select: none }
 .pp-sky { position: absolute; inset: 0; transition: background .55s ease }
 .pp-stage { position: absolute; overflow: hidden }
-.pp-stage canvas { display: block }
+.pp-stage canvas { display: block; width: 100%; height: 100% }
 
 .pp-badges { position: absolute; inset: 0; pointer-events: none }
 .pp-badges .badge { position: absolute; left: 0; top: 0; margin: -24px 0 0 -24px; width: 48px; height: 48px; border: 0; padding: 0; background: transparent; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent }
@@ -139,6 +139,8 @@ export class PenroseRenderer implements GameRenderer {
   private ro: ResizeObserver | null = null;
   private cssW = 800;
   private cssH = 600;
+  private lastRootW = 0;
+  private lastRootH = 0;
 
   private lastT = 0;
   private elapsed = 0;
@@ -232,14 +234,16 @@ export class PenroseRenderer implements GameRenderer {
     this.applyLayout();
   }
 
-  resize(): void {
-    this.applyLayout();
+  resize(w?: number, h?: number): void {
+    this.applyLayout(w, h);
   }
 
-  private applyLayout(): void {
+  private applyLayout(overrideW?: number, overrideH?: number): void {
     if (!this.root || !this.stageEl || !this.topOverlayEl) return;
-    const W = this.root.clientWidth || 800;
-    const H = this.root.clientHeight || 600;
+    const W = (overrideW && overrideW > 0 ? overrideW : this.root.clientWidth) || 800;
+    const H = (overrideH && overrideH > 0 ? overrideH : this.root.clientHeight) || 600;
+    this.lastRootW = W;
+    this.lastRootH = H;
     const { stage, status } = layout(W, H, this.insets);
     placeBox(this.stageEl, stage);
     placeBox(this.topOverlayEl, { x: status.x, y: status.y, w: status.w, h: Math.max(120, status.h) });
@@ -247,8 +251,11 @@ export class PenroseRenderer implements GameRenderer {
 
     this.cssW = stage.w;
     this.cssH = stage.h;
-    if (this.R3) this.R3.setSize(stage.w, stage.h, false);
-    this.fitCamera();
+    if (this.R3) {
+      this.R3.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+      this.R3.setSize(stage.w, stage.h, true);
+    }
+    this.fitCamera(Number.isNaN(this.lastFitYaw) ? 0 : this.lastFitYaw);
   }
 
   private fitCamera(yawRad = 0): void {
@@ -330,7 +337,7 @@ export class PenroseRenderer implements GameRenderer {
       this.titleUntil = this.elapsed + 1.35;
     }
 
-    this.fitCamera();
+    this.fitCamera(snap.yawRad);
   }
 
   private clearBadges(): void {
@@ -447,6 +454,14 @@ export class PenroseRenderer implements GameRenderer {
     const dt = this.lastT ? clamp((now - this.lastT) / 1000, 0.001, 0.05) : 1 / 60;
     this.lastT = now;
     this.elapsed += dt;
+
+    if (this.root) {
+      const rw = this.root.clientWidth;
+      const rh = this.root.clientHeight;
+      if (rw > 0 && rh > 0 && (rw !== this.lastRootW || rh !== this.lastRootH)) {
+        this.applyLayout(rw, rh);
+      }
+    }
 
     if (snap.loadSeq !== this.lastLoadSeq) {
       this.lastLoadSeq = snap.loadSeq;

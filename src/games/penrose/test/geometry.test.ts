@@ -62,4 +62,12 @@ describe('penrose art, alignment & occlusion geometry', () => {
     expect(loopMesh.geometry.attributes.position.count).toBeGreaterThan(24);
     D.dispose();
   });
+
+  it('keeps HiDPI canvas CSS size locked to stage (prevents 2x Retina zoom regression)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const src = fs.readFileSync(path.resolve(__dirname, '../render/renderer.ts'), 'utf8');
+    expect(src).toMatch(/\.pp-stage canvas\s*\{[^}]*width:\s*100%[^}]*height:\s*100%/);
+    expect(src).not.toMatch(/setSize\([^)]*,\s*false\s*\)/);
+  });
 });

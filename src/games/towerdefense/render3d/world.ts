@@ -610,7 +610,7 @@ export class World3D {
   /** the rider shifted a tier: the turret clunks at once (the trainer eases into the new level over a second or two) */
   shiftTier(dir: number) { this.outpost?.shift(dir); }
   /** stats for the dev overlay */
-  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
+  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, corpses: this.corpses.length, gibbed: this.corpses.filter((m) => m.a.isGibbed).length, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
   dispose() {
     this.clearLevel();
     this.composer.dispose(); this.renderer.dispose(); this.canvas.remove();

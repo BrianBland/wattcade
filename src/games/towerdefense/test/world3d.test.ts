@@ -80,6 +80,42 @@ describe('3D battlefield camera', () => {
     // a new level starts over
     d.reset(); d.update(one, st, 1 / 30); expect(d.mode).toBe('intro');
   });
+  it('keeps every intro on its aliens over uneven ground, flyers at the map edge included (no runaway aim)', () => {
+    // rims and bumps like the real terrain: the aim point rides them while the framing settles
+    const rough = (x: number, z: number) => Math.sin(x * 1.3) * Math.cos(z * 1.1) * 0.6 + Math.max(0, Math.abs(z) - 5) * 1.4 + Math.max(0, x - 9) * 1.2;
+    const H3 = (x: number, y: number, h: number) => { const q = toWorld({ x, y }); return new THREE.Vector3(q.x, rough(q.x, q.z) + h, q.z); };
+    let checked = 0;
+    for (const lv of Object.values(BAKED_LEVELS).slice(0, 4)) {
+      useLevel(lv);
+      for (const [W2, H2, b2] of [SIZES[0], SIZES[3]]) {
+        const L = layout(W2, H2, { top: 0, right: 0, bottom: b2, left: 0 }, true, lv), lg = levelGeometry(lv);
+        const st: Stage = { field: L.field, W: W2, H: H2, at: H3, ground: rough, turret: lv.turret, pads: lg.pads, road: lg.road, box: (L as { area: Stage['box'] }).area };
+        const d = new Director(), R = d.rect(st), ov = d.view(st), cam = new THREE.PerspectiveCamera();
+        // a pack of Shriekwings along each flight (from its spawn just off the map to the turret), walkers and a boss on the road
+        const packs: Array<Array<{ x: number; y: number; flying: boolean; kind: string }>> = [];
+        for (const a of lv.flyerSpawns) for (const k of [0, 0.06, 0.15, 0.3, 0.6]) {
+          const x = a.x + (lv.turret.x - a.x) * k, y = a.y + (lv.turret.y - a.y) * k;
+          packs.push([0, 1, 2].map((i) => ({ x: x + i * 1.5, y: y + i * 2, flying: true, kind: 'dart' })));
+        }
+        for (const k of [0, 0.1, 0.5, 0.9]) { const p = lg.road[Math.round((lg.road.length - 1) * k)]; packs.push([{ ...p, flying: false, kind: 'brute' }], [{ ...p, flying: false, kind: 'boss' }]); }
+        for (const pack of packs) {
+          const s = snap({ enemies: pack.map((e, i) => enemy(i + 1, e.x, e.y, 0.1, { kind: e.kind, flying: e.flying, route: e.flying ? 0 : -1 })) as never });
+          (d as unknown as { introIds: number[] }).introIds = pack.map((_, i) => i + 1);
+          const goal = d.introView(s, st, ov)!;
+          expect(Number.isFinite(goal.x + goal.z + goal.dist)).toBe(true);
+          applyPose(cam, goal, W2, H2, R);
+          for (const e of pack) {
+            const q = toScreen3(cam, W2, H2, H3(e.x, e.y, e.flying ? 1.5 : 0.8));
+            expect(q.x).toBeGreaterThanOrEqual(R.x - 1); expect(q.x).toBeLessThanOrEqual(R.x + R.w + 1);
+            expect(q.y).toBeGreaterThanOrEqual(R.y - 1); expect(q.y).toBeLessThanOrEqual(R.y + R.h + 1);
+          }
+          checked++;
+        }
+      }
+    }
+    setMap(null);
+    expect(checked).toBeGreaterThan(100);
+  }, 30000);
   it('a D-pad step ends an intro', () => {
     const st = stageFor(W, H, bottom), d = new Director(), a = roadAt(0.1);
     const s = (pad: number) => snap({ padCursor: pad, enemies: [enemy(1, a.x, a.y, 0.1)] as never });

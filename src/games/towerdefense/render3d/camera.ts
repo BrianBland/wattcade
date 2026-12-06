@@ -64,21 +64,30 @@ export function fit(pts: P3[], yaw: number, pitch: (dist: number) => number, f: 
   const pose: Pose = { x: (x0 + x1) / 2, y: 0, z: (z0 + z1) / 2, dist: dist0, pitch: pitch(dist0), yaw };
   pose.y = ground(pose.x, pose.z);
   const { r } = axes(yaw, 0), gf = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+  // a point closer than the near plane (applyPose: dist × 0.2) or behind the camera has no sensible offset: back off
+  const tooNear = () => { const { b } = axes(yaw, pose.pitch); return pts.some((p) => pose.dist - ((p.x - pose.x) * b.x + (p.y - pose.y) * b.y + (p.z - pose.z) * b.z) < pose.dist * 0.25); };
   for (let it = 0; it < 40; it++) {
     pose.pitch = pitch(pose.dist);
+    if (tooNear()) { pose.dist *= 1.3; continue; }
     let a = Infinity, bx = -Infinity, c = Infinity, d = -Infinity;
     for (const p of pts) { const o = offsetOf(pose, f, p); a = Math.min(a, o.x); bx = Math.max(bx, o.x); c = Math.min(c, o.y); d = Math.max(d, o.y); }
     const s = Math.max((bx - a) / (2 * hw * margin), (d - c) / (2 * hh * margin), 1e-3), cx = (a + bx) / 2, cy = (c + d) / 2;
+    // centre by half the linear estimate, at most a quarter of the distance a pass: the full step overshoots under
+    // strong perspective and on uneven ground (the aim point rides the terrain), and swings ever wider (an intro once
+    // aimed hundreds of units off the map)
     const depth = pose.dist, sp = Math.max(0.2, Math.sin(pose.pitch));
-    pose.x += r.x * cx * depth / f - gf.x * cy * depth / (f * sp); pose.z += r.z * cx * depth / f - gf.z * cy * depth / (f * sp);
+    let mx = r.x * cx * depth / f - gf.x * cy * depth / (f * sp), mz = r.z * cx * depth / f - gf.z * cy * depth / (f * sp);
+    const m = Math.hypot(mx, mz), cap = depth * 0.25, k = 0.5 * (m * 0.5 > cap ? cap / (m * 0.5) : 1);
+    mx *= k; mz *= k;
+    pose.x += mx; pose.z += mz;
     pose.y = ground(pose.x, pose.z);
     // the last passes only grow, so the points end inside the box
-    pose.dist *= it < 30 ? Math.pow(s, 0.7) : Math.max(1, s);
+    pose.dist *= it < 30 ? Math.max(0.75, Math.min(1.5, Math.pow(s, 0.7))) : Math.max(1, s);
   }
   // then back off until every point is inside its own side of the box (the centring can stop short under strong perspective)
-  for (let it = 0; it < 30; it++) {
+  for (let it = 0; it < 40; it++) {
     pose.pitch = pitch(pose.dist);
-    let o = 0;
+    let o = tooNear() ? 1.25 : 0;
     for (const p of pts) { const q = offsetOf(pose, f, p); o = Math.max(o, Math.abs(q.x) / (hw * margin), Math.abs(q.y) / (hh * margin)); }
     if (o <= 1.0005) break;
     pose.dist *= Math.min(1.25, o);

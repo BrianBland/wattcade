@@ -43,13 +43,13 @@ export interface KindDef {
 // speed in field units / s (the road is ~245 units long; Gliders fly ~100 straight to the turret)
 export const KINDS: Record<Kind, KindDef> = {
   mini:    { name: 'Skitter', hp: 10,  speed: 4.6, dmg: 1,  color: 'blue',   radius: 1.4, scrap: 1,  heavy: false },
-  dart:    { name: 'Glider',        hp: 7,   speed: 8.5, dmg: 1,  color: 'blue',   radius: 1.2, scrap: 1,  heavy: false },
+  dart:    { name: 'Shriekwing',        hp: 7,   speed: 8.5, dmg: 1,  color: 'blue',   radius: 1.2, scrap: 1,  heavy: false },
   brute:   { name: 'Warrior',       hp: 70,  speed: 3.5, dmg: 5,  color: 'red',    radius: 2.7, scrap: 5,  heavy: true },
-  charger: { name: 'Ram',     hp: 55,  speed: 2.8, dmg: 6,  color: 'red',    radius: 2.4, scrap: 6,  heavy: true },
-  armor:   { name: 'Bulwark',     hp: 95,  speed: 2.3, dmg: 8,  color: 'purple', radius: 3.2, scrap: 8,  heavy: true },
-  carrier: { name: 'Broodmother',     hp: 150, speed: 1.9, dmg: 10, color: 'purple', radius: 3.6, scrap: 12, heavy: true },
-  prism:   { name: 'Stalker',       hp: 90,  speed: 3.0, dmg: 6,  color: 'prism',  radius: 2.6, scrap: 10, heavy: true },
-  boss:    { name: 'Hive Tyrant',     hp: 260, speed: 1.6, dmg: 30, color: 'gold',   radius: 5.2, scrap: 60, heavy: true },
+  charger: { name: 'Gorehorn',     hp: 55,  speed: 2.8, dmg: 6,  color: 'red',    radius: 2.4, scrap: 6,  heavy: true },
+  armor:   { name: 'Slagback',     hp: 95,  speed: 2.3, dmg: 8,  color: 'purple', radius: 3.2, scrap: 8,  heavy: true },
+  carrier: { name: 'Clutchbearer',     hp: 150, speed: 1.9, dmg: 10, color: 'purple', radius: 3.6, scrap: 12, heavy: true },
+  prism:   { name: 'Reaper',       hp: 90,  speed: 3.0, dmg: 6,  color: 'prism',  radius: 2.6, scrap: 10, heavy: true },
+  boss:    { name: 'Hive Boss',     hp: 260, speed: 1.6, dmg: 30, color: 'gold',   radius: 5.2, scrap: 60, heavy: true },
 };
 /** First wave each kind can appear in. */
 export const KIND_FROM: Record<Kind, number> = { mini: 1, dart: 2, brute: 1, charger: 3, armor: 2, carrier: 4, prism: 6, boss: 4 };

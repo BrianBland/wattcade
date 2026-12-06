@@ -64,7 +64,7 @@ export class Outpost {
   private railFlash!: THREE.Mesh; private heat = 0; private needle = new THREE.Group(); private pilot!: THREE.Mesh;
   private tornAt = V(0, 0, 0); private dmg: THREE.Group[] = []; private spark!: THREE.Mesh; private looseBoss = new THREE.Group(); private torn!: THREE.Object3D;
   private crank = new THREE.Group(); private operator!: Operator;
-  private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private charge = 3; private railT = 0; private damage = 0;
+  private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private lurchDir = 0; private lurchAge = 9; private charge = 3; private railT = 0; private damage = 0;
   private R = rng(3);
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -306,6 +306,8 @@ export class Outpost {
       this.tracers.slice(0, 4).forEach((tr, i) => { const k = (i + 0.5) / 4; tr.m.position.copy(p).addScaledVector(m.d, 0.08 + k * this.range); tr.v.copy(m.d).multiplyScalar(14); tr.life = (1 - k) * this.range / 14; tr.m.quaternion.setFromUnitVectors(V(0, 0, 1), m.d); tr.m.visible = true; });
     }
     this.fireT = this.head === 'gatling' ? 0.6 : 0.25; if (this.head === 'fireball') this.recoil = 1; if (this.head === 'rail') { this.charge = 0; this.railT = 0.12; } }
+  /** the rider shifted a tier (dir +1 up, -1 down): the head clunks over and rocks back, like a gearbox taking up */
+  shift(dir: number) { this.lurchDir = Math.sign(dir) || 1; this.lurchAge = 0; }
   /** muzzle point and direction in world space */
   muzzle(): { p: THREE.Vector3; d: THREE.Vector3 } {
     this.root.updateMatrixWorld(true);
@@ -332,6 +334,8 @@ export class Outpost {
       }
     }
     this.fireT = Math.max(0, this.fireT - dt);
+    // a shift's clunk: a damped rock of the head about its forward axis
+    this.lurchAge += dt; this.aim.rotation.z = this.lurchAge < 1 ? this.lurchDir * 0.14 * Math.exp(-this.lurchAge * 5) * Math.cos(this.lurchAge * 26) : 0;
     // gatling: barrels roll up to speed while firing and coast down after; blue flash and tracers while the burst lasts
     const gat = this.fireT > 0 && this.head === 'gatling';
     this.rollV += ((gat ? 40 : 0) - this.rollV) * Math.min(1, dt * (this.fireT > 0 ? 8 : 1.5));

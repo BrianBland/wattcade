@@ -102,7 +102,7 @@ export function tierGain(weapon: 'gatling' | 'flame' | 'rail', from: number, to:
   }
   if (weapon === 'flame') {
     const a = fireballShape(from), b = fireballShape(to);
-    return [`${pct(a.radius, b.radius)} blast`, `${b.burnS}s burn`, ...(to >= 4 && from < 4 ? ['slows the Ram'] : [])].join(' · ');
+    return [`${pct(a.radius, b.radius)} blast`, `${b.burnS}s burn`, ...(to >= 4 && from < 4 ? ['slows the Emberglut\'s charge'] : [])].join(' · ');
   }
   const a = railShape(from), b = railShape(to);
   return [`${pct(a.dmg, b.dmg)} damage`, Number.isFinite(b.pierce) ? `pierce ${b.pierce}` : 'pierces all', ...(to >= 4 && from < 4 ? ['cracks plates'] : [])].join(' · ');

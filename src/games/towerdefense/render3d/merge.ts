@@ -111,7 +111,46 @@ function freezeStill(root: THREE.Object3D, moved: Set<THREE.Object3D>) {
 /** the same for a model made of several top-level objects that move together (an alien's segments, legs and parts):
  *  one exercise for all of them, each merged under its own root */
 export function mergeStaticAll(roots: THREE.Object3D[], exercise: (check: () => void) => void = () => {}, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
-  const { moved, live } = watch(roots, exercise), prints = new Map<THREE.Material, string>();
+  const { moved, live } = watch(roots, exercise);
+  return mergeWith(roots, moved, live, skip, freeze);
+}
+
+/** what an exercise showed for one kind of model, by traversal index: replayed for the next model of the same kind */
+interface Plan { n: number; moved: number[]; live: Array<[number, number]> }
+const PLANS = new Map<string, Plan | null>();
+const nodesOf = (roots: THREE.Object3D[]) => { const a: THREE.Object3D[] = []; for (const r of roots) r.traverse((o) => { a.push(o); }); return a; };
+const matsAt = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return !m ? [] : Array.isArray(m) ? m : [m]; };
+/**
+ * mergeStatic for models built many times from the same code (a tower kind): the first of a `kind` runs the exercise
+ * and remembers which nodes moved and which materials animated; later ones of that kind replay it without exercising
+ * (the exercise is most of a tower's build time, a visible hitch when a rider builds mid-ride). Only kinds whose
+ * exercise adds or removes no nodes are remembered (the tree must line up node for node); others always exercise.
+ */
+export function mergeStaticKind(kind: string, root: THREE.Object3D | THREE.Object3D[], exercise: (check: () => void) => void, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
+  const roots = Array.isArray(root) ? root : [root], plan = PLANS.get(kind), list = nodesOf(roots);
+  if (plan && plan.n === list.length) {
+    const moved = new Set(plan.moved.map((i) => list[i])), live = new Set<THREE.Material>();
+    for (const [i, j] of plan.live) { const m = matsAt(list[i])[j]; if (m) live.add(m); }
+    return mergeWith(roots, moved, live, skip, freeze);
+  }
+  const { moved, live } = watch(roots, exercise), after = nodesOf(roots);
+  if (plan === undefined) {
+    const same = after.length === list.length && after.every((o, i) => o === list[i]);
+    if (!same) PLANS.set(kind, null);
+    else {
+      const index = new Map(list.map((o, i) => [o, i] as const)), lv: Array<[number, number]> = [];
+      list.forEach((o, i) => matsAt(o).forEach((m, j) => { if (live.has(m)) lv.push([i, j]); }));
+      PLANS.set(kind, { n: list.length, moved: [...moved].map((o) => index.get(o)!).filter((i) => i !== undefined), live: lv });
+    }
+  }
+  return mergeWith(roots, moved, live, skip, freeze);
+}
+
+/** whether a kind's exercise is already remembered (or known not to replay) */
+export const planned = (kind: string) => PLANS.has(kind);
+
+function mergeWith(roots: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Set<THREE.Material>, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
+  const prints = new Map<THREE.Material, string>();
   for (const o of moved) o.userData.moves = true; // the skin binds a still part to the moving part it rides on
   const total: MergeStats = { before: 0, after: 0, reasons: {} };
   for (const root of roots) {

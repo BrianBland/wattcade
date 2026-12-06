@@ -33,7 +33,7 @@ const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, b
 // ---------- Ram ----------
 const RAM_M = broodMaterials({ dark: 0x2a0c08, light: 0x7e3424, vein: 0x140504, glow: [255, 70, 24], membrane: 0x2a100c, memGlow: 0x9a1c08, blade: 0x2c0e0a, bladeGlow: 0x3a0806, eye: 0xff7a3a, ichor: 0x6a0d08, ichorGlow: 0x5a0a02 }, 211);
 const RAM: Spec = {
-  name: 'Ram', seed: 211, M: RAM_M, glow: 0xff3010, eye: 0xff7a3a, light: 0xff3418, splat: 0x3a0604, size: 0.16,
+  name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff3010, eye: 0xff7a3a, light: 0xff3418, splat: 0x3a0604, size: 0.16,
   segs: [
     { name: 'head', kind: 'head', L: 0.15, W: 0.12, Ht: 0.075, Hb: 0.06, lift: 0.13, pitch: -0.22 },
     { name: 'prothorax', kind: 'thorax', L: 0.17, W: 0.19, Ht: 0.12, Hb: 0.07, lift: 0.165, pitch: -0.12, pod: { keel: 0.03, flare: 0.02 } },
@@ -131,7 +131,7 @@ function scaleRows(g: THREE.Object3D, mesh: Mesher, M: Mats, d: SegSpec, rows: n
 // the core sits just inside the scales (an ellipse section, slightly smaller), so only the seams between them show it
 const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { W: W * 0.84, Ht: Ht * 0.84, Hb: Ht * 0.45 * 0.84, keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 1, nose: 0.9, lumps: 0.3 } });
 const BULWARK: Spec = {
-  name: 'Bulwark', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.92,
+  name: 'Slagback', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.92,
   segs: [
     { name: 'head', kind: 'head', L: 0.11, W: 0.1, Ht: 0.06, Hb: 0.04, lift: 0.12, pitch: -0.25, pod: { keel: 0.02 } },
     core(0.19, 0.2, 0.09, 0.15, 'carapace 1', 'thorax'),
@@ -168,7 +168,7 @@ const BROODS = [
 ];
 const _c = new THREE.Color(), _g = new THREE.Color(), _e = new THREE.Color(), _b = new THREE.Color();
 const STALKER: Spec = {
-  name: 'Stalker', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.17,
+  name: 'Reaper', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xc060ff, splat: 0x24083a, size: 0.17,
   // a naga: the torso reared nearly upright on a snake's body that slithers along the road on its belly
   segs: [
     { name: 'head', kind: 'head', L: 0.1, W: 0.065, Ht: 0.05, Hb: 0.04, lift: 0.56, pitch: -0.3, pod: { nose: 0.55 } },
@@ -216,7 +216,7 @@ const STALKER: Spec = {
 // ---------- Hive Tyrant ----------
 const TYR_M = broodMaterials({ dark: 0x2a1240, light: 0x8a5ac0, vein: 0x0a0414, glow: [200, 110, 255], membrane: 0x2a1040, memGlow: 0x9a40e0, blade: 0x1e0c30, bladeGlow: 0x2a0a44, eye: 0xe0b0ff, ichor: 0x6a2aa0, ichorGlow: 0x4a0a80 }, 281);
 const TYRANT: Spec = {
-  name: 'Hive Tyrant', seed: 281, M: TYR_M, glow: 0xb050ff, eye: 0xe0b0ff, light: 0xa040ff, splat: 0x2a0844, size: 0.42,
+  name: 'Broodmother', seed: 281, M: TYR_M, glow: 0xb050ff, eye: 0xe0b0ff, light: 0xa040ff, splat: 0x2a0844, size: 0.42,
   // towering: a broad, deep body carried high on long legs planted close in beneath it, few plates, a short tail
   segs: [
     { name: 'head', kind: 'head', L: 0.3, W: 0.25, Ht: 0.17, Hb: 0.13, lift: 0.98, pitch: -0.18 },
@@ -261,7 +261,7 @@ const TYRANT: Spec = {
   },
 };
 
-// ---------- Storm Tyrant (blue): the Gliders' queen ----------
+// ---------- Stormcrown (blue): the Gliders' queen ----------
 // the Hive Tyrant's towering body in the Gliders' gunmetal and blue light, with two great bat wings it never flies on:
 // they stay mantled over its back like a cloak, flexing and half-flaring in threat. It walks the road like any
 // ground alien (so every tower can hit it); the wings are look and menace, not flight
@@ -288,7 +288,7 @@ function membraneGeo(wr: THREE.Vector3, tips: THREE.Vector3[]): THREE.BufferGeom
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g;
 }
 const STORM: Spec = {
-  ...TYRANT, name: 'Storm Tyrant', seed: 351, M: STO_M, glow: 0x3a90ff, eye: 0x9fe8ff, light: 0x3a8cff, splat: 0x0a1c48,
+  ...TYRANT, name: 'Stormcrown', seed: 351, M: STO_M, glow: 0x3a90ff, eye: 0x9fe8ff, light: 0x3a8cff, splat: 0x0a1c48,
   decorate(i, d, g, mesh, M) {
     TYRANT.decorate!(i, d, g, mesh, M);
     if (d.name !== 'prothorax') return;
@@ -317,7 +317,7 @@ const STORM: Spec = {
   },
 };
 
-// ---------- Molten Tyrant (red; shown to players as Emberglut): a giant slug of cooling lava ----------
+// ---------- Emberglut (red): a giant slug of cooling lava ----------
 // one long, heavy body (its segments overlap deeply, so it reads as a single hull) under big basalt plates, split by a
 // few deep fissures that glow and pulse while the rest of the seams have cooled dark; a hood over the head, ember-tipped
 // eye stalks, a glowing mouth slit, and a molten foot of lava floes spreading where it meets the ground. A slow
@@ -369,7 +369,7 @@ const EMBER_EYE = new THREE.MeshStandardMaterial({ color: 0x2a0a02, emissive: ne
 /** the blowholes on the hump: a deep red glow, not a bright spot */
 const VENT = new THREE.MeshStandardMaterial({ color: 0x200500, emissive: new THREE.Color(0.5, 0.08, 0.0), roughness: 0.4 });
 const MOLTEN: Spec = {
-  name: 'Molten Tyrant', seed: 311, M: MOL_M, glow: 0xff6010, eye: 0xffc060, light: 0xff5010, splat: 0x3a0a02, size: 0.42, gap: 0.6,
+  name: 'Emberglut', seed: 311, M: MOL_M, glow: 0xff6010, eye: 0xffc060, light: 0xff5010, splat: 0x3a0a02, size: 0.42, gap: 0.6,
   // every segment's hull is a long ellipsoid about twice its length, so neighbours overlap deeply and the hull's
   // outline barely dips between them: the plates read as one body; the cross-sections step down gently from the mantle hump to the tail
   segs: [

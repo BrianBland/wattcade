@@ -271,7 +271,7 @@ interface Leg { side: number; thigh: THREE.Mesh; shin: THREE.Mesh; toes: THREE.M
 interface Spike { m: THREE.Mesh; s: number; tail: boolean; side?: number }
 
 export class Glider implements Alien {
-  readonly name = 'Glider'; readonly flying = true;
+  readonly name = 'Shriekwing'; readonly flying = true;
   readonly centre = new THREE.Vector3(); readonly gibCentre = new THREE.Vector3();
   readonly glow = new THREE.PointLight(0x4aa0ff, 0.6, 1.4, 2);
   private body = new THREE.Group(); private bodyTube: Tube; private tailRoot = new THREE.Group(); private tailTube: Tube;

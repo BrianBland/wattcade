@@ -17,7 +17,7 @@ export function speciesOf(kind: string, element: string): Species {
   }
 }
 /** how many of each the pool starts with (a late wave fields about this mix; a species that runs out grows by GROW) */
-export const START: Array<[Species, number]> = [['warrior', 10], ['glider', 10], ['skitter', 12], ['ram', 6], ['bulwark', 5], ['stalker', 5], ['brood', 3], ['tyrant', 1], ['molten', 1], ['storm', 1]];
+export const START: Array<[Species, number]> = [['warrior', 10], ['glider', 10], ['skitter', 20], ['ram', 6], ['bulwark', 5], ['stalker', 5], ['brood', 3], ['tyrant', 1], ['molten', 1], ['storm', 1]];
 
 /** a path sampled by distance: world (x, z) at q = d * K for the level's distance d along a lane or flight */
 export class Track {

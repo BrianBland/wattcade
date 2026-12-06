@@ -5,6 +5,7 @@ import { AIR_CELL, airItemAt, kickerLip, bumpH, MEGA, megaSlope, takesOff, windA
 import { landingGrade, type Landing } from './physics';
 import { powerCurve } from '../../../progression/powerProfile';
 import { FsCoach, type FsCoachView } from './coach';
+import { freshRockets, isRocket, ROCKETS, selectedRocket, unlockedRockets, type RocketId } from '../rockets';
 import { leapRange, MEDAL_NAMES, medalFor, powerZone, smashCount, spool, targetSpeed, type Medal } from './physics';
 
 export interface FullSendOpts {
@@ -63,6 +64,8 @@ export interface FullSendSave {
   ver: 1; lastTour?: string; reducedFlash?: boolean; rides?: number; /** Old one-time tips (now Coach cues); kept so older saves still parse. */ tipsSeen?: string[];
   best?: Record<string, { golds: number; medals: string; topKph: number; longestChain: number; rings: number; score?: number }>;
   moonVisits?: number; maxAltM?: number;
+  /** The rocket on the rack (`rockets.ts`), and the unlocked rockets the setup sign has already shown (the rest are NEW). */
+  rocket?: string; rocketsSeen?: string[];
   /** Your best ride of each recent weekly tour (newest last, the last 8 weeks): what this week's ride is raced against. */
   weeks?: Array<{ week: number; focus: string; score: number; golds: number }>;
   /** Personal bests: best mean power (FTP fraction) for a sprint of each length (seconds), which sets your medal targets. */
@@ -129,7 +132,13 @@ export interface FullSendSnapshot {
   /** Biomes you've been through this ride, in order. */
   visited: BiomeId[];
   /** The setup screen (before the ride), or null once riding. */
-  menu: { row: number; tour: string; tours: Array<{ id: string; name: string; minutes: number; best: string | null; focus: string; why: string }>; reducedFlash: boolean; left: number } | null;
+  menu: {
+    row: number; tour: string; tours: Array<{ id: string; name: string; minutes: number; best: string | null; focus: string; why: string }>; reducedFlash: boolean; left: number;
+    /** The rocket row (missing from older sims): every rocket, locked or not, with how to earn it and whether it's new. */
+    rocket?: RocketId; rockets?: Array<{ id: RocketId; name: string; locked: boolean; hint: string; fresh: boolean }>;
+  } | null;
+  /** The rocket on the rack (missing from older sims = the starter). */
+  rocket?: RocketId;
   reducedFlash: boolean;
   /** Wind on the cruise (−1 headwind … +1 tailwind), when the last bad landing threw you, and smash hits for shake. */
   wind: number; crashAt: number;
@@ -458,7 +467,12 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   const visit = (b: BiomeId) => { if (visited[visited.length - 1] !== b) visited.push(b); };
 
   // ---- setup screen and saves ----
-  const MENU_ROWS = 3; // tour · fewer flashes · start
+  const MENU_ROWS = 4; // tour · rocket · fewer flashes · start
+  const ROW = { tour: 0, rocket: 1, flash: 2, start: 3 } as const;
+  const rocketsOpen = unlockedRockets(ctx.profile);
+  let rocket: RocketId = selectedRocket(ctx.profile, save.rocket);
+  const fresh = new Set(freshRockets(ctx.profile, save.rocketsSeen));
+  const cycleRocket = (d: number) => { const i = rocketsOpen.findIndex((r) => r.id === rocket); rocket = rocketsOpen[(i + d + rocketsOpen.length) % rocketsOpen.length].id; };
   function chooseTour(id: string) {
     tour = ALL[id] ?? TOURS.classic;
     cur = lobbyBiome ?? tour.sets[0].biome; seam = null;
@@ -466,13 +480,16 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   }
   function startRide() {
     menu = false;
-    save.lastTour = tour.id; save.reducedFlash = reducedFlash; ctx.save(save);
+    save.lastTour = tour.id; save.reducedFlash = reducedFlash; save.rocket = rocket;
+    save.rocketsSeen = rocketsOpen.filter((r) => r.achievement).map((r) => r.id); fresh.clear();
+    ctx.save(save);
   }
   function updateMenu(dt: Seconds) {
     const inp = ctx.input();
     for (const a of actions.splice(0)) {
       if (a.type === 'tour' && typeof a.value === 'string') chooseTour(a.value);
       else if (a.type === 'flash') reducedFlash = !reducedFlash;
+      else if (a.type === 'rocket') { if (isRocket(a.value) && rocketsOpen.some((r) => r.id === a.value)) rocket = a.value; else cycleRocket(1); }
       else if (a.type === 'start') { startRide(); return; }
       menuT = 0;
     }
@@ -480,9 +497,10 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     if (inp.pressed.has('up')) menuRow = (menuRow + MENU_ROWS - 1) % MENU_ROWS;
     if (inp.pressed.has('down')) menuRow = (menuRow + 1) % MENU_ROWS;
     const dir = inp.pressed.has('left') || inp.pressed.has('shiftDnL') || inp.pressed.has('shiftDnR') ? -1 : inp.pressed.has('right') || inp.pressed.has('shiftUpL') || inp.pressed.has('shiftUpR') ? 1 : 0;
-    if (dir && menuRow === 0) { const i = IDS.indexOf(tour.id); chooseTour(IDS[(i + dir + IDS.length) % IDS.length]); }
-    if (dir && menuRow === 1) reducedFlash = !reducedFlash;
-    if (inp.pressed.has('a')) { if (menuRow === 1) reducedFlash = !reducedFlash; else { startRide(); return; } }
+    if (dir && menuRow === ROW.tour) { const i = IDS.indexOf(tour.id); chooseTour(IDS[(i + dir + IDS.length) % IDS.length]); }
+    if (dir && menuRow === ROW.rocket) cycleRocket(dir);
+    if (dir && menuRow === ROW.flash) reducedFlash = !reducedFlash;
+    if (inp.pressed.has('a')) { if (menuRow === ROW.flash) reducedFlash = !reducedFlash; else { startRide(); return; } }
     menuT += dt;
     if (menuT >= tun.menuAutoS()) startRide();
   }
@@ -1180,12 +1198,13 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         tier, lift, alt: y - roadH(x), toTier, warp, edgeX, mega: megaX,
         fork, visited: [...visited],
         menu: menu ? { row: menuRow, tour: tour.id, reducedFlash, left: Math.max(0, tun.menuAutoS() - menuT),
+          rocket, rockets: ROCKETS.map((r) => ({ id: r.id, name: r.name, hint: r.hint, locked: !rocketsOpen.includes(r), fresh: fresh.has(r.id) })),
           tours: IDS.map((id) => {
             const t = ALL[id], b = save.best?.[keyOf(t)], lw = id === 'weekly' ? lastWeek() : null;
             const best = b ? `${b.medals} · ${b.golds} gold${b.score ? ` · best ${b.score} pts` : ''}` : lw ? `last week ${lw.score} pts` : null;
             return { id, name: t.name, minutes: tourMinutes(t, tun.approachS()), best, focus: t.intent.focus, why: t.intent.why };
           }) } : null,
-        reducedFlash, wind, crashAt,
+        rocket, reducedFlash, wind, crashAt,
         fromTier, splashAt, jet, jetRpm: tun.jetRpm(), airH: airH(), got: got.map((g) => ({ ...g })), rings, stars, chain,
         skyRings, moonRings: Math.round(tun.moonRings()), gliding,
         fromLobby: !!lobbyBiome, loopV: mode === 'loop' ? loopV : 0,

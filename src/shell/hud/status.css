@@ -14,6 +14,7 @@
 .ride-hud .hud-ribbon .zw-reading { height:28px; min-height:28px; justify-content:flex-start; }
 .ride-hud .hud-ribbon .zw-reading b { font:700 26px/1 var(--ui-font-numeric); font-variant-numeric:tabular-nums; letter-spacing:0; }
 .ride-hud .hud-ribbon .zw-unit,.ride-hud .hud-ribbon .zw-cad-guide { display:block; height:12px; margin:4px 0 0 19px; padding:0; font:550 10px/12px system-ui; text-align:left; }
+.zw-cad-ok-icon { display:inline-block; width:9px; height:9px; margin-right:3px; vertical-align:-1px; }
 .ride-hud .hud-ribbon .zw-gear { align-items:start; }
 .ride-hud .hud-ribbon .zw-gear-metric { display:block; }
 /* Touch gear adjustment is a single stepper: minus / value / plus. */

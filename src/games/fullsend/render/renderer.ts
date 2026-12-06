@@ -26,7 +26,9 @@ import { cardHeadline, cardRows, cardVisible, ghostCall, horizonPreview, paceCal
 import { fsFont, loadFonts } from './fonts';
 import { HANDOFF, handoffMix, handoffRect, speedZoom } from './handoff';
 import { drawMegaRamp } from './mega';
-import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawRocket, drawSlipstream } from './props';
+import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawSlipstream } from './props';
+import { drawRocket, drawRocketArt, mountFor } from './rockets';
+import { BIKES } from '../../../cosmetics/draw/bikes';
 
 const PPM = 5.2;          // low-res px per metre: the bike sprite is ~5 m long, so the ground has to fly past to read as 80+ mph
 /** `?hour=21` previews a time of day (the overworld reads the same parameter). */
@@ -439,9 +441,9 @@ export class FullSendRenderer implements GameRenderer {
     if (crash >= 0 && crash < 0.9) rot += Math.sin(crash * 22) * 0.5 * (1 - crash / 0.9);
     const gearL = LOOKS[s.biome].rider;
     g.save(); g.translate(Math.round(rx + shake), Math.round(ryy)); g.rotate(-rot);
-    drawRocket(g, cross && cross !== 'dive' && hop.slope > 0 ? 2.4 : rocketThrust(s), t, s.v);
+    drawRocket(g, cross && cross !== 'dive' && hop.slope > 0 ? 2.4 : rocketThrust(s), t, s.v, s.rocket, mountFor(BIKES[look.bike]));
     if (s.trick) { g.translate(0, -Math.sin(Math.min(1, s.trick.age / 0.9) * Math.PI) * 4); }
-    drawRider(g, look, bike.crankRevs, s.x, { t, speed: Math.min(s.v, 20), gear: gearL === 'road' ? null : gearL });
+    drawRider(g, look.bike === 'rocket' ? { ...look, bike: 'road' } : look, bike.crankRevs, s.x, { t, speed: Math.min(s.v, 20), gear: gearL === 'road' ? null : gearL }); // the Rocket Bike's own booster would sit on top of this one
     drawSlipstream(g, s.v, t);
     if (s.gliding) drawCanopy(g, t);
     if (s.hay > 0.02 || s.mode === 'smash') drawHayOnRider(g, Math.max(s.hay, s.mode === 'smash' ? 0.3 : 0), t);
@@ -792,24 +794,37 @@ export class FullSendRenderer implements GameRenderer {
     m.font = font(900, 32, true); m.fillStyle = '#ffffff';
     m.fillText('FULL SEND', (M.x + M.w / 2) * d, (M.y + 34) * d);
     const tours = menu.tours, ti = Math.max(0, tours.findIndex((q) => q.id === menu.tour)), tr = tours[ti];
-    const rowH = (M.h - 70) / 3;
-    const rows: Array<{ label: string; sub: string; why?: string; act: () => void }> = [
-      { label: `◀  ${tr.name.toUpperCase()} · ~${tr.minutes} MIN  ▶`, sub: `${tr.focus.toUpperCase()} · ${tr.best ? `Best: ${tr.best}` : 'Not ridden yet'}`, why: tr.why, act: () => this.send?.({ type: 'tour', value: tours[(ti + 1) % tours.length].id }) },
-      { label: `FEWER FLASHES: ${menu.reducedFlash ? 'ON' : 'OFF'}`, sub: 'No screen shake or flashing', act: () => this.send?.({ type: 'flash' }) },
-      { label: 'START ▸', sub: `A to start · starts by itself in ${Math.ceil(menu.left)} s`, act: () => this.send?.({ type: 'start' }) },
+    const rk = menuRocket(menu);
+    const rows: Array<{ label: string; sub: string; why?: string; w: number; rocket?: boolean; act: () => void }> = [
+      { label: `◀  ${tr.name.toUpperCase()} · ~${tr.minutes} MIN  ▶`, sub: `${tr.focus.toUpperCase()} · ${tr.best ? `Best: ${tr.best}` : 'Not ridden yet'}`, why: tr.why, w: 1.25, act: () => this.send?.({ type: 'tour', value: tours[(ti + 1) % tours.length].id }) },
+      ...(rk ? [{ label: rk.label, sub: rk.sub, w: 1.05, rocket: true, act: () => this.send?.({ type: 'rocket' }) }] : []),
+      { label: `FEWER FLASHES: ${menu.reducedFlash ? 'ON' : 'OFF'}`, sub: 'No screen shake or flashing', w: 0.85, act: () => this.send?.({ type: 'flash' }) },
+      { label: 'START ▸', sub: `A to start · starts by itself in ${Math.ceil(menu.left)} s`, w: 0.85, act: () => this.send?.({ type: 'start' }) },
     ];
-    rows.forEach((r, i) => {
-      const y = M.y + 60 + i * rowH, on = menu.row === i;
+    const total = rows.reduce((a, r) => a + r.w, 0), unit = (M.h - 70) / total;
+    let y = M.y + 60;
+    rows.forEach((r, i) => { // row i is the sim's row i (an older sim without rockets has no rocket row either)
+      const rowH = r.w * unit, on = menu.row === i;
       const box = { x: M.x + 16, y: y + 3, w: M.w - 32, h: rowH - 6 };
       if (i) { m.fillStyle = 'rgba(255,255,255,0.35)'; m.fillRect((box.x + 10) * d, (y - 1) * d, (box.w - 20) * d, 1 * d); }
       if (on) { m.fillStyle = '#ffd23b'; m.fillRect(box.x * d, (box.y + 4) * d, 6 * d, (box.h - 8) * d); m.fillRect((box.x + box.w - 6) * d, (box.y + 4) * d, 6 * d, (box.h - 8) * d); }
-      const k = r.why ? [0.2, 0.55, 0.83] : [0.4, 0.76, 0];
+      const k = r.why ? [0.2, 0.55, 0.83] : [0.34, 0.78, 0];
+      const pv = r.rocket ? Math.min(110, box.w * 0.3) : 0, cx = M.x + M.w / 2 - pv / 2; // the rocket row leaves room on the right for the preview
       m.fillStyle = on ? '#ffd23b' : '#ffffff'; m.font = font(900, 18, true);
-      m.fillText(r.label, (M.x + M.w / 2) * d, (box.y + box.h * k[0]) * d);
+      m.fillText(r.label, cx * d, (box.y + box.h * k[0]) * d, (box.w - pv - 24) * d);
       m.fillStyle = '#cfe8d8'; m.font = font(r.why ? 800 : 600, 12);
-      m.fillText(r.sub, (M.x + M.w / 2) * d, (box.y + box.h * k[1]) * d);
-      if (r.why) { m.fillStyle = '#a9d6bb'; m.font = font(600, 11); m.fillText(r.why, (M.x + M.w / 2) * d, (box.y + box.h * k[2]) * d, (box.w - 24) * d); }
+      m.fillText(r.sub, cx * d, (box.y + box.h * k[1]) * d, (box.w - pv - 24) * d);
+      if (r.why) { m.fillStyle = '#a9d6bb'; m.font = font(600, 11); m.fillText(r.why, cx * d, (box.y + box.h * k[2]) * d, (box.w - 24) * d); }
+      if (r.rocket && rk) {
+        if (rk.fresh) { m.fillStyle = '#ff4d6d'; m.font = font(900, 11, true); m.fillText('NEW!', (box.x + 30) * d, (box.y + 12) * d); }
+        const t = performance.now() / 1000, sc = Math.min(2.2, pv / 46);
+        m.save(); m.beginPath(); m.rect((box.x + box.w - pv - 6) * d, box.y * d, (pv + 6) * d, box.h * d); m.clip(); // the plume and smoke stay in the preview
+        m.translate((box.x + box.w - 14) * d, (box.y + box.h * 0.5) * d); m.scale(sc * d, sc * d); m.translate(1, 13);
+        drawRocketArt(m, rk.id, 1.1 + 0.7 * Math.sin(t * 1.3), t, 10); // the plume breathes so you can see its whole range
+        m.restore();
+      }
       this.menuHits.push({ ...box, act: r.act });
+      y += rowH;
     });
   }
 
@@ -1081,4 +1096,16 @@ function wrap(m: CanvasRenderingContext2D, text: string, x: number, y: number, m
   if (cur) lines.push(cur);
   const ls = lines.slice(0, 3), y0 = y - ((ls.length - 1) * lineH) / 2;
   ls.forEach((l, i) => m.fillText(l, x, y0 + i * lineH));
+}
+
+/** The setup sign's rocket row: name, how many you have and what unlocks the next one (null for an older sim with no rockets). */
+export function menuRocket(menu: NonNullable<FullSendSnapshot['menu']>) {
+  const all = menu.rockets;
+  if (!all?.length) return null;
+  const cur = all.find((r) => r.id === menu.rocket) ?? all[0], open = all.filter((r) => !r.locked), next = all.find((r) => r.locked);
+  const many = open.length > 1;
+  return {
+    id: cur.id, fresh: all.some((r) => r.fresh), label: many ? `◀  ${cur.name.toUpperCase()}  ▶` : cur.name.toUpperCase(),
+    sub: next ? `${open.length} of ${all.length} rockets · next: ${next.name} (${next.hint})` : `All ${all.length} rockets unlocked`,
+  };
 }

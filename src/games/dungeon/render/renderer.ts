@@ -1,4 +1,5 @@
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import { isReducedMotion } from '../../../core/feel';
 import type { DungeonSnapshot, EnemyView, BulletView, DropView, Fx, EliteMod, CampView } from '../sim/types';
 import { runLayout, bossHudLayout, playerHudLayout } from './layout';
 import { createPlayerHudState, drawPlayerHud } from './playerHud';
@@ -385,9 +386,10 @@ export function createRenderer(): GameRenderer {
     }
   }
 
+  let reducedMotion = false;
   return {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
-      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; void loadArt();
+      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; reducedMotion = isReducedMotion(c.profile); void loadArt();
       hudOcclusions = c.insets?.occlusions;
       canvas = document.createElement('canvas');
       canvas.style.cssText = 'width:100%;height:100%;display:block;background:#07060b;touch-action:none';
@@ -449,7 +451,8 @@ export function createRenderer(): GameRenderer {
       const fx0 = bossE ? p.x + (bossE.x - p.x) * 0.45 : p.x, fy0 = bossE ? p.y + (bossE.y - p.y) * 0.45 : p.y;
       if (camFor !== w || !Number.isFinite(camX)) { camX = fx0; camY = fy0; camFor = w; }
       else { const kf = 1 - Math.exp(-dtR * 6); camX += (fx0 - camX) * kf; camY += (fy0 - camY) * kf; }
-      const cx = camX * TS - W / 2 + juice.shakeX, cy = camY * TS - VH / 2 + juice.shakeY;
+      const shakeX = reducedMotion ? 0 : juice.shakeX, shakeY = reducedMotion ? 0 : juice.shakeY;
+      const cx = camX * TS - W / 2 + shakeX, cy = camY * TS - VH / 2 + shakeY;
       gg.save(); gg.translate(-Math.round(cx), -Math.round(cy));
       const k = TS / BT;
       const sx = Math.max(0, cx / k), sy = Math.max(0, cy / k), sw = Math.min(w.w * BT - sx, W / k + 1), sh = Math.min(w.h * BT - sy, H / k + 1);

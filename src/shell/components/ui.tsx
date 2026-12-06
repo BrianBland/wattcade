@@ -27,7 +27,10 @@ export function CountUp({ to, from = 0, ms = 900, delayMs = 0, format = (n: numb
   const [v, setV] = useState(from);
   const lastTick = useRef(0);
   useEffect(() => {
-    if (!Number.isFinite(to) || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) { setV(to); return; }
+    const reduced =
+      (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') ||
+      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!Number.isFinite(to) || reduced) { setV(to); return; }
     let raf = 0; const t0 = performance.now() + delayMs;
     const step = (now: number) => {
       const k = Math.min(1, Math.max(0, (now - t0) / ms)), e = 1 - Math.pow(1 - k, 3);

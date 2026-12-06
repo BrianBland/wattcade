@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { ChromePeek, PEEK_IN_S, PEEK_OUT_S, chromeMode, offTarget } from './chrome';
+import { describe, expect, it } from 'vitest';
+import { ChromePeek, PEEK_IN_S, PEEK_OUT_S, PEEK_PILL_MAX, PEEK_PILL_MIN, chromeMode, offTarget, peekSlot } from './chrome';
 import type { ZoneView } from './ZoneWidget';
 
 const view = (zone: number, source: 'power' | 'hr' = 'power'): ZoneView => ({ source, pos: { zone, pos: (zone - .5) / 5 } as ZoneView['pos'] });
@@ -46,4 +46,26 @@ it('slides in after five seconds off target and out after three back on', () => 
   expect(p.visible).toBe(false);
   run(PEEK_IN_S, true); expect(p.visible).toBe(true);
   p.reset(); expect(p.visible).toBe(false);
+});
+
+describe('peekSlot: the returning pill shares the bottom row with the buttons', () => {
+  it('centres in an empty row, capped at the pill width', () => {
+    expect(peekSlot(1180, 12, 1120)).toEqual({ left: 380, width: PEEK_PILL_MAX, above: false });
+  });
+  it('sits left of right-anchored controller statuses, as near the middle as it can', () => {
+    const s = peekSlot(1180, 12, 1120, { l: 800, r: 1110 });
+    expect(s.above).toBe(false);
+    expect(s.left + s.width).toBeLessThanOrEqual(792);
+    expect(s.left).toBe(372);
+  });
+  it('hugs centred touch keys from the wider side', () => {
+    const s = peekSlot(1180, 12, 1120, { l: 340, r: 840 });
+    expect(s).toEqual({ left: 12, width: 320, above: false });
+  });
+  it('moves one row up only when no span beside the keys fits', () => {
+    const s = peekSlot(390, 12, 320, { l: 20, r: 370 });
+    expect(s.above).toBe(true);
+    expect(s.width).toBe(308);
+    expect(s.width).toBeGreaterThanOrEqual(PEEK_PILL_MIN);
+  });
 });

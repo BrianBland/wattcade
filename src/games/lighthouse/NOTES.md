@@ -46,4 +46,4 @@ an Island workshirt. It also recognizes already-established islands on their nex
 eligible ride. Existing achievements, thresholds and rewards remain unchanged.
 A fresh steady 35-minute autopilot ride earns this one game-specific reward.
 - Power profile: the lightning surge holds while `ftpFraction ≥ profileSurgeShare` 0.55 × best for `surgeS`, clamped 1.06–1.6 FTP (HUD shows the watts); else `surgeZone` as before.
-- Variable chrome: `hud().chrome = 'none'` hides the shell's power bar (it slides back over the game while the rider is off target; the rider can choose Always/Never in Pause): the lamp and the Fog/Seas gauges carry the zone. With the bar hidden `insets.bottom` is 0 and the build panel rises over the corner Menu button (`--lh-corner`).
+- Variable chrome: `hud().chrome = 'none'` hides the shell's power bar (a short zone / power / cadence pill slides back into the bottom row while the rider is off target; the rider can choose Always/Never in Pause): the lamp and the Fog/Seas gauges carry the zone. With the bar hidden `insets.bottom` is 0 and the build panel rises over the corner Menu button (`--lh-corner`).

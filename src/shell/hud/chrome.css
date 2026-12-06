@@ -1,6 +1,6 @@
 /* Variable chrome (chrome.ts): a game that shows the effort in its own world hides the instrument bar. The measured
    bar collapses (so --hud-h and the game's bottom inset go to 0), a corner Menu button stays reachable by touch, and the
-   bar slides back over the game as an overlay while the rider is off target. */
+   bar's essentials slide back in as a pill in the button row while the rider is off target. */
 .ride-hud.chrome-none > .hud[data-hud-occlusion] { display:none; }
 
 .ride-hud .hud-corner {
@@ -23,13 +23,30 @@
 .ride-hud .hud-corner-menu svg { width:20px; height:20px; }
 .ride-hud .hud-corner-menu:focus-visible { outline:2px solid #57e2ca; outline-offset:0; }
 
-/* The returning bar sits above any floating row (touch keys, controller statuses) and leaves the corner button free. */
-.ride-hud .hud.hud-chrome-peek {
-  z-index:22; bottom:var(--hud-floating-h,0px); padding-right:calc(var(--hud-corner-w,44px) + 16px + env(safe-area-inset-right,0px));
-  transform:translateY(calc(100% + var(--hud-floating-h,0px))); visibility:hidden; pointer-events:none;
-  transition:transform .35s ease-in, visibility 0s linear .35s;
+/* The returning bar is one short pill in the bottom row, beside the buttons (left/width from chrome.ts peekSlot). Only
+   when the row has no room (a narrow phone full of touch keys) does it sit one row up. */
+.ride-hud .hud-chrome-peek {
+  position:absolute; z-index:22; left:12px; width:min(420px,calc(100% - 24px)); height:44px; box-sizing:border-box;
+  bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  display:flex; align-items:center; gap:12px; padding:0 12px; border-radius:3px;
+  background:color-mix(in srgb,var(--ui-color-background) 90%,transparent); color:#f4f0e5; box-shadow:0 3px 10px #0003;
+  opacity:0; transform:translateY(10px); visibility:hidden; pointer-events:none;
+  transition:opacity .25s ease-in, transform .25s ease-in, visibility 0s linear .25s;
 }
-.ride-hud .hud.hud-chrome-peek.is-in { transform:none; visibility:visible; transition:transform .35s ease-out, visibility 0s; }
+.ride-hud .hud-chrome-peek.above { bottom:calc(var(--hud-floating-h,0px) + 8px + env(safe-area-inset-bottom,0px)); }
+.ride-hud .hud-chrome-peek.is-in { opacity:1; transform:none; visibility:visible; transition:opacity .25s ease-out, transform .25s ease-out, visibility 0s; }
+.ride-hud .hud-chrome-peek .pp-read { display:flex; flex-direction:column; flex:none; min-width:36px; }
+.ride-hud .hud-chrome-peek .pp-read b { font:700 18px/20px var(--ui-font-numeric); font-variant-numeric:tabular-nums; }
+.ride-hud .hud-chrome-peek .pp-read span,.ride-hud .hud-chrome-peek .pp-status { font:550 10px/12px system-ui; color:#afc1c9; white-space:nowrap; }
+.ride-hud .hud-chrome-peek .pp-cad.low b,.ride-hud .hud-chrome-peek .pp-cad.high b,
+.ride-hud .hud-chrome-peek .pp-cad.low span,.ride-hud .hud-chrome-peek .pp-cad.high span,
+.ride-hud .hud-chrome-peek .pp-zone.off-target .pp-status { color:#ffd23b; }
+.ride-hud .hud-chrome-peek .pp-zone { display:flex; flex-direction:column; gap:6px; flex:1; min-width:80px; }
+.ride-hud .hud-chrome-peek .pp-zone .zw-bar { height:8px; margin:6px 0 0; border-radius:2px; }
+.ride-hud .hud-chrome-peek .pp-zone .zw-bar>i { font-size:0; }
+.ride-hud .hud-chrome-peek .pp-zone .zw-target { top:-3px; bottom:-3px; border-width:1.5px; border-radius:2px; }
+.ride-hud .hud-chrome-peek .pp-zone .zw-marker { top:-5px; bottom:-4px; }
+.ride-hud .hud-chrome-peek .pp-status { overflow:hidden; text-overflow:ellipsis; }
 
 /* Floating rows keep clear of the corner button. */
 .ride-hud.chrome-none .floating-controls,.ride-hud.chrome-none .controller-navigation { max-width:calc(100% - 136px); }
@@ -38,8 +55,9 @@
   .ride-hud.chrome-none .action-indicators { right:64px; }
 }
 /* The Coach's caption rides above the returning bar. */
-.ride-hud.chrome-peeking .coach-caption { bottom:calc(var(--hud-floating-h,0px) + 72px); }
+.ride-hud.chrome-none .coach-caption { bottom:calc(max(var(--hud-floating-h,0px),52px) + 10px + env(safe-area-inset-bottom,0px)); }
+.ride-hud.chrome-none.peek-above .coach-caption { bottom:calc(var(--hud-floating-h,0px) + 62px + env(safe-area-inset-bottom,0px)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ride-hud .hud.hud-chrome-peek,.ride-hud .hud.hud-chrome-peek.is-in { transition:none; }
+  .ride-hud .hud-chrome-peek,.ride-hud .hud-chrome-peek.is-in { transition:none; }
 }

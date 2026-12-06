@@ -45,3 +45,28 @@ export class ChromePeek {
   }
   reset() { this.off = 0; this.on = 0; this.showing = false; }
 }
+
+/** The returning bar is one short pill (zone rail, power, cadence) in the bottom row, never a band above it. */
+export const PEEK_PILL_MIN = 200;
+export const PEEK_PILL_MAX = 420;
+
+/** Where the pill sits, in px from the HUD's left edge; `above` when the row has no room beside its buttons. */
+export interface PeekSlot { left: number; width: number; above: boolean }
+
+/**
+ * Pure: place the pill in the bottom row beside any floating buttons. The row runs from rowL to rowR (the corner Menu
+ * button already excluded); `float` is the floating button row's horizontal extent. The pill takes the wider free span,
+ * as close to the middle of the screen as that span allows. Only when neither span fits PEEK_PILL_MIN does it sit one
+ * row up, centred.
+ */
+export function peekSlot(hostW: number, rowL: number, rowR: number, float?: { l: number; r: number }, gap = 8): PeekSlot {
+  const spans: [number, number][] = float ? [[rowL, float.l - gap], [float.r + gap, rowR]] : [[rowL, rowR]];
+  const [a, b] = spans.reduce((best, s) => (s[1] - s[0] > best[1] - best[0] ? s : best));
+  if (b - a >= PEEK_PILL_MIN) {
+    const width = Math.floor(Math.min(PEEK_PILL_MAX, b - a));
+    const left = Math.min(b - width, Math.max(a, hostW / 2 - width / 2));
+    return { left: Math.round(left), width, above: false };
+  }
+  const width = Math.max(0, Math.floor(Math.min(PEEK_PILL_MAX, rowR - rowL)));
+  return { left: Math.round(rowL + (rowR - rowL - width) / 2), width, above: true };
+}

@@ -18,7 +18,8 @@ import { FakeBikeHelp } from './FakeBikeHelp';
 import { History, boundsFor, effectiveSource, zonePosition, type Bar } from './zoneMath';
 import { HUD_LAYOUT_EVENT } from './insets';
 import './chrome.css';
-import { ChromePeek, chromeMode, offTarget } from './chrome';
+import { ChromePeek, chromeMode, offTarget, peekSlot, type PeekSlot } from './chrome';
+import { PeekPill } from './PeekPill';
 import '../coach/coach.css';
 import type { CoachShow } from '../coach/coach';
 import { coachCaption, coachCss } from '../coach/hudCue';
@@ -97,6 +98,7 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const mode = chromeMode(f.hud.chrome, powerBar);
   const peekTimer = useRef(new ChromePeek()), powerBarNow = useRef(powerBar); powerBarNow.current = powerBar;
   const [peeking, setPeeking] = useState(false);
+  const [slot, setSlot] = useState<PeekSlot | null>(null);
   // Measure instruments and floating actions separately; optional peeks never reserve space.
   useLayoutEffect(() => {
     const el = root.current; if (!el) return;
@@ -106,11 +108,17 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
       const floatHeight = floating.current ? Math.ceil(floating.current.getBoundingClientRect().height) + 8 : 0;
       document.documentElement.style.setProperty('--hud-content-h', height);
       document.documentElement.style.setProperty('--hud-floating-h', `${floatHeight}px`);
-      document.documentElement.style.setProperty('--hud-corner-w', `${corner.current ? Math.ceil(corner.current.getBoundingClientRect().width) : 0}px`);
+      // The returning pill shares the bottom row with the buttons: place it in the free span beside them.
+      const host = el.parentElement?.getBoundingClientRect();
+      if (mode.hidden && host && host.width > 0) {
+        const c = corner.current?.getBoundingClientRect(), fl = floating.current?.getBoundingClientRect();
+        const rowR = (c && c.width > 0 ? c.left - host.left : host.width) - 8;
+        setSlot(peekSlot(host.width, 12, rowR, fl && fl.width > 0 ? { l: fl.left - host.left, r: fl.right - host.left } : undefined));
+      } else setSlot(null);
       window.dispatchEvent(new Event(HUD_LAYOUT_EVENT));
     };
-    const observer = new ResizeObserver(measure); observer.observe(el); if (floating.current) observer.observe(floating.current); if (corner.current) observer.observe(corner.current); measure();
-    return () => { observer.disconnect(); document.documentElement.style.removeProperty('--hud-content-h'); document.documentElement.style.removeProperty('--hud-floating-h'); document.documentElement.style.removeProperty('--hud-corner-w'); window.dispatchEvent(new Event(HUD_LAYOUT_EVENT)); };
+    const observer = new ResizeObserver(measure); observer.observe(el); if (el.parentElement) observer.observe(el.parentElement); if (floating.current) observer.observe(floating.current); if (corner.current) observer.observe(corner.current); measure();
+    return () => { observer.disconnect(); document.documentElement.style.removeProperty('--hud-content-h'); document.documentElement.style.removeProperty('--hud-floating-h'); window.dispatchEvent(new Event(HUD_LAYOUT_EVENT)); };
   }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join(), mode.hidden, !!gearControlsShown(controller, f.hud)]);
   useLayoutEffect(() => {
     last.current = performance.now();
@@ -174,7 +182,7 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   // A zone cue from the Coach needs the rail it pulses, so it brings the bar back too.
   const peekIn = mode.hidden && mode.peeks && !paused && (peeking || !!cue?.cue.show?.zone);
   const openMenu = () => { close(); (mb?.onClick ?? (() => input.system('pause')))(); };
-  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${mode.hidden ? ' chrome-none' : ''}${peekIn ? ' chrome-peeking' : ''}`}>
+  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${mode.hidden ? ' chrome-none' : ''}${peekIn ? ` chrome-peeking${slot?.above ? ' peek-above' : ''}` : ''}`}>
     {cueCss && <style>{cueCss}</style>}
     {caption && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
       {caption.glyph && <b style={{ '--glyph-color': caption.glyph.color }} aria-hidden="true">{caption.glyph.glyph}</b>}<span>{caption.text}</span>
@@ -203,9 +211,10 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
         {gearControls && <div class="hud-corner-gears" aria-label="Virtual gears"><span>Gear {f.bike.gear}</span>{gearControls}</div>}
         <button type="button" class="hud-corner-menu" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={openMenu}><ToolIcon kind="menu" /></button>
       </div>
-      {/* The bar's return: an overlay, so it never changes the game's insets (no relayout while it comes and goes). */}
-      <div class={`hud hud-ribbon hud-status hud-chrome-peek${peekIn ? ' is-in' : ''}`} aria-hidden={!peekIn}>
-        <div class="hud-center"><ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} bars={f.bars} gears={gears} command={f.command} history={false} /></div>
+      {/* The bar's return: a short pill in the button row, an overlay, so it never changes the game's insets. */}
+      <div class={`hud-chrome-peek${peekIn ? ' is-in' : ''}${slot?.above ? ' above' : ''}`} aria-hidden={!peekIn}
+        style={slot ? { left: `${slot.left}px`, width: `${slot.width}px` } : undefined}>
+        <PeekPill bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} />
       </div>
     </>}
     {showTouch && <div ref={floating} data-hud-occlusion class="hud-control-row hud-ribbon no-pad floating-controls" key="touch">

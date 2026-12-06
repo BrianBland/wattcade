@@ -255,6 +255,77 @@ export const BIKES: Record<string, BikeDef> = {
     },
     front: (c) => { rect(c.g, '#c6ccd6', -12, -15.4, 8, 2.8); poly(c.g, '#e8322b', [-4, -15.4], [-1.6, -14], [-4, -12.6]); rect(c.g, '#e8322b', -12.4, -15.6, 1.2, 3.2); },
   },
+  moonrover: {
+    hip: [-3.2, -14.4], hand: [6.2, -14], bb: [0, -5.6], cr: 2.6, lean: 0.6, legs: 'pedal', hitch: -8.5,
+    back: (c) => { // high-gain dish on a mast, and a pennant in the rider's colour
+      const g = c.g, sway = Math.sin(c.t * 1.3) * 0.15;
+      line(g, '#9aa3b2', 0.6, [-6.8, -10.2], [-7.4, -19.6]);
+      g.save(); g.translate(-7.4, -21.2); g.rotate(-0.45 + sway * 0.2);
+      g.fillStyle = '#e9ebf1'; g.beginPath(); g.ellipse(0, 0, 4.6, 2.4, 0, 0, Math.PI); g.closePath(); g.fill(); // the bowl
+      g.fillStyle = '#c3c9d6'; g.beginPath(); g.ellipse(0, 0, 4.6, 0.9, 0, 0, Math.PI * 2); g.fill(); // its open face
+      g.strokeStyle = '#9aa3b2'; g.lineWidth = 0.25; for (const k of [-0.6, 0, 0.6]) { g.beginPath(); g.moveTo(k * 4.4, 0); g.quadraticCurveTo(k * 3, 2, 0, 2.4); g.stroke(); }
+      line(g, '#7c8597', 0.3, [-2.6, -0.3], [0, -2.6], [2.6, -0.3]); circle(g, '#d9a93a', 0, -2.6, 0.5); // feed horn on its struts
+      g.restore();
+      line(g, '#c6ccd6', 0.4, [-9.8, -10.2], [-10.6, -19.4]);
+      poly(g, c.color, [-10.6, -19.4], [-7.4 + Math.sin(c.t * 5) * 0.4, -18.6], [-10.5, -17.6]);
+    },
+    frameDraw: (c) => {
+      const g = c.g;
+      for (const x of [-8.5, 8.5]) { // woven zinc mesh tyres with titanium chevrons, under a fender in the paint
+        const y = -5.4, r = 5.2;
+        g.save(); g.globalAlpha *= 0.55; for (let i = 0; i < 4; i++) { const a = c.spin + (i * Math.PI) / 4; line(g, '#b7a676', 0.35, [x - Math.cos(a) * r, y - Math.sin(a) * r], [x + Math.cos(a) * r, y + Math.sin(a) * r]); } g.restore();
+        ring(g, '#7b6c46', 1.9, x, y, r); ring(g, '#d8c58a', 0.4, x, y, r - 0.5); ring(g, '#d8c58a', 0.3, x, y, r + 0.55);
+        for (let i = 0; i < 10; i++) {
+          const a = c.spin + (i * TAU) / 10, ca = Math.cos(a), sa = Math.sin(a), tx = -sa, ty = ca, R = r + 0.15;
+          line(g, '#3c3f48', 0.45, [x + ca * (R + 0.5) - tx * 0.8, y + sa * (R + 0.5) - ty * 0.8], [x + ca * (R - 0.3), y + sa * (R - 0.3)], [x + ca * (R + 0.5) + tx * 0.8, y + sa * (R + 0.5) + ty * 0.8]);
+        }
+        circle(g, '#d9a93a', x, y, 1.1); circle(g, '#7a5a1a', x, y, 0.4);
+        g.strokeStyle = c.frame(x < 0 ? 0.15 : 0.85); g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, r + 1.6, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+      }
+      c.tube([-8.5, -5.4], [-5, -9.4]); c.tube([8.5, -5.4], [5.4, -9.4]); c.tube([0, -5.6], [0, -9.4]); c.tube([-3.2, -9.6], [-3.2, -13.2]); c.tube([5.4, -9.6], [6, -13.6]);
+      // the chassis deck in crinkled gold foil
+      rect(g, '#c8962e', -10, -10.6, 20, 1.6);
+      for (let i = 0; i < 10; i++) rect(g, i % 3 === 0 ? '#f2d27a' : i % 3 === 1 ? '#a87a22' : '#e0b44c', -10 + i * 2 + (i % 2) * 0.4, -10.6 + (i % 2) * 0.6, 1.2, 0.6);
+      rect(g, '#e9ebf1', -9.4, -9.2, 3.6, 1.4); rect(g, '#b5bccb', -9.4, -8.2, 3.6, 0.4); // battery box
+      saddle(g, -3.2, -13.9, 3); line(g, '#273043', 1, [6, -13.6], [6.8, -14.6], [7.6, -13.4]);
+      line(g, '#9aa3b2', 0.5, [8.6, -10.6], [9, -12.6]); rect(g, '#2a2e3a', 8.2, -14, 2.2, 1.5); rect(g, '#7ad0ff', 10, -13.6, 0.5, 0.7); // TV camera
+      crank(c, [0, -5.6], 2.6);
+    },
+  },
+  streamliner: {
+    hip: [-3.4, -13.2], hand: [7.2, -11.4], bb: [0, -5.2], cr: 2.4, lean: 1.05, legs: 'pedal', hitch: -9,
+    back: (c) => { // the tail fin and the drag-chute pack (it pops out behind you flat out)
+      const g = c.g, col = c.frame(0.1);
+      poly(g, shade(col, 0.8), [-18, -7.6], [-16.4, -16.6], [-14, -16.6], [-12.8, -8.2]);
+      line(g, shade(col, 1.35), 0.4, [-16.4, -16.4], [-14.2, -16.4]); rect(g, '#ffffff', -15.6, -14.4, 1.8, 0.6);
+      oval(g, '#2a2a33', -19.8, -4.4, 1.2, 1.1);
+      const out = Math.max(0, Math.min(1, (c.speed - 14) / 6));
+      if (out > 0) {
+        const wob = Math.sin(c.t * 9) * 0.6;
+        g.save(); g.globalAlpha *= out; line(g, '#c6ccd6', 0.25, [-20.4, -4.4], [-27, -7.2 + wob], [-20.4, -4.4], [-27, -1.6 + wob]);
+        oval(g, '#f5f5fa', -27.6, -4.4 + wob, 1.4, 3.4); poly(g, '#e8322b', [-27.4, -6.6 + wob], [-26.6, -4.4 + wob], [-27.4, -2.2 + wob]); g.restore();
+      }
+    },
+    frameDraw: (c) => {
+      const g = c.g;
+      c.wheel(-8, -4.4, 4.4, { tyre: 1 }); c.wheel(8, -4.4, 4.4, { tyre: 1 }); // only their bottoms show under the shell
+      crank(c, [0, -5.2], 2.4);
+      g.fillStyle = c.frame(0.5); g.beginPath(); g.moveTo(-19.8, -4.6); g.quadraticCurveTo(-17, -8.4, -9, -8.6); g.lineTo(4, -8.8);
+      g.quadraticCurveTo(14, -8.4, 18.6, -4.2); g.quadraticCurveTo(17.4, -2, 12, -1.9); g.lineTo(-14, -1.9); g.quadraticCurveTo(-18.6, -2.2, -19.8, -4.6); g.closePath(); g.fill();
+      if (c.paint.kind === 'glow') { g.save(); g.globalAlpha *= 0.3; g.strokeStyle = c.frame(0.5); g.lineWidth = 1.4; g.stroke(); g.restore(); }
+      quad(g, shade(c.frame(0.5), 1.35), 0.5, [-17, -7.6], [-8, -8.6], [6, -8.6]); // top highlight
+      quad(g, shade(c.frame(0.5), 0.7), 0.6, [-17.6, -2.8], [0, -2.2], [16.4, -2.6]); // underbelly
+      line(g, '#ffffff', 0.8, [-18.6, -5.4], [17.4, -5.4]); line(g, '#e8322b', 0.4, [-18.2, -4.8], [17, -4.8]); // racing stripes
+      circle(g, '#ffffff', 2, -5.2, 2); line(g, '#15151c', 0.5, [1.6, -6], [2.2, -6.4], [2.2, -4]); // number roundel
+      for (const x of [-8, 8]) oval(g, shade(c.frame(0.5), 0.55), x, -2.1, 3.4, 0.5); // wheel slots
+    },
+    front: (c) => { // nose cowl and the bubble screen in front of the hands
+      const g = c.g;
+      g.fillStyle = c.frame(0.8); g.beginPath(); g.moveTo(5, -8.7); g.quadraticCurveTo(12, -8.4, 15, -6.6); g.lineTo(6, -7.6); g.closePath(); g.fill();
+      g.fillStyle = '#bfefff55'; g.strokeStyle = '#e8f6ffaa'; g.lineWidth = 0.5;
+      g.beginPath(); g.moveTo(5.4, -8.6); g.quadraticCurveTo(8.6, -13.8, 12.6, -8.2); g.closePath(); g.fill(); g.stroke();
+    },
+  },
   tallbike: {
     hip: [-3, -24], hand: [6.8, -23.6], bb: [0, -15], cr: 2.8, lean: 0.8, legs: 'pedal', hitch: -7,
     frameDraw: (c) => {

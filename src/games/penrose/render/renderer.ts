@@ -16,6 +16,7 @@ import { clamp } from '../sim/math';
 import type { FaceKey, PenroseAction, PenroseSnapshot, SimEvent } from '../sim/types';
 import { layout } from './layout';
 import { buildLevelScene, type BuiltScene, eventSparkColor } from './sceneBuilder';
+import { PenroseAudio } from './sound';
 import {
   createHazeUniforms,
   createSharedTextures,
@@ -128,6 +129,7 @@ export class PenroseRenderer implements GameRenderer {
   private depthOnlyMat: THREE.MeshBasicMaterial | null = null;
   private textures: SharedTextures | null = null;
   private haze = createHazeUniforms();
+  private audio = new PenroseAudio();
   private built: BuiltScene | null = null;
 
   private send: (a: PenroseAction) => void = () => {};
@@ -141,6 +143,7 @@ export class PenroseRenderer implements GameRenderer {
   private lastT = 0;
   private elapsed = 0;
   private lastLoadSeq = -1;
+  private lastFitYaw = Number.NaN;
   private lastEventId = 0;
   private toastUntil = 0;
   private titleUntil = 0;
@@ -248,9 +251,10 @@ export class PenroseRenderer implements GameRenderer {
     this.fitCamera();
   }
 
-  private fitCamera(): void {
+  private fitCamera(yawRad = 0): void {
     if (!this.camera || !this.built) return;
-    let [x0, x1, y0, y1] = this.built.bounds;
+    this.lastFitYaw = yawRad;
+    let [x0, x1, y0, y1] = this.built.boundsAtYaw(yawRad);
     const pad = this.built.pad;
     x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
     const bw = Math.max(1, x1 - x0);
@@ -292,6 +296,7 @@ export class PenroseRenderer implements GameRenderer {
     this.built = buildLevelScene(snap, this.haze, this.textures, this.riderColor, this.reduceMotion);
     const th = THEMES[snap.theme] ?? THEMES.dusk;
     if (this.skyEl) this.skyEl.style.background = skyCss(th);
+    this.audio.setThemeAmbient(snap.theme);
 
     // Create direct 3D cap tap buttons for every interactive machine
     if (this.badgesEl) {
@@ -344,6 +349,7 @@ export class PenroseRenderer implements GameRenderer {
     for (const ev of snap.events) {
       if (ev.id <= this.lastEventId) continue;
       this.lastEventId = ev.id;
+      this.audio.handleEvent(ev, snap.theme);
 
       if (ev.pos && this.built && (
         ev.kind === 'perspJoin' || ev.kind === 'latch' || ev.kind === 'key' ||
@@ -448,7 +454,10 @@ export class PenroseRenderer implements GameRenderer {
     }
     if (!this.built) return;
 
-    // 1. Aim camera (level yaw + subtle paddle peek + roll)
+    // 1. Fit per-yaw bounds if camera turned, then aim camera (level yaw + subtle paddle peek + roll)
+    if (Math.abs(snap.yawRad - this.lastFitYaw) > 1e-4 || Number.isNaN(this.lastFitYaw)) {
+      this.fitCamera(snap.yawRad);
+    }
     this.aimCamera(snap.yawRad + snap.peekYawRad, snap.rollRad);
 
     // 2. Sync 3D diorama & portals
@@ -513,11 +522,14 @@ export class PenroseRenderer implements GameRenderer {
     this.syncPicker(snap);
   }
 
-  ending(): void {}
+  ending(): void {
+    this.audio.dispose();
+  }
 
   unmount(): void {
     this.ro?.disconnect();
     this.ro = null;
+    this.audio.dispose();
     this.built?.dispose();
     this.built = null;
     this.depthOnlyMat?.dispose();

@@ -1302,7 +1302,7 @@ export function updateWeaponRig(
   const span = Math.max(0.6, reach - startX - 0.2);
   const isHeavy = weightClass === 'heavy' || weightClass === 'boss';
   const isNoodle = rig.weaponId === 'noodles';
-  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans';
+  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans' || rig.weaponId === 'salmon';
   const dragLag = Math.min(isHeavy ? 0.72 : 0.45, (spinRpm / 110) * (isHeavy ? 0.42 : 0.24));
   const rpmSmear = Math.max(0, Math.min(0.26, ((spinRpm - 55) / 70) * (isHeavy ? 0.14 : 0.2) + (fever ? 0.06 : 0)));
   // Elastic impact squash & damped wobble when heavy weapons connect!

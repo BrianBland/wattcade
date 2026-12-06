@@ -609,6 +609,32 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // Elevated Skyline Monorail Train gliding smoothly around the pastel city perimeter!
+      {
+        const train = new THREE.Group();
+        const coachCols = ['#00d9ff', '#ffffff', '#ff4da6'];
+        for (let c = 0; c < 3; c++) {
+          const car = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.92, 2.2), mats.toon(coachCols[c]!));
+          car.position.set(0, 0, (c - 1) * 2.45);
+          train.add(car);
+          const win = new THREE.Mesh(
+            new THREE.BoxGeometry(1.0, 0.36, 1.75),
+            mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.6 }),
+          );
+          win.position.set(0, 0.14, (c - 1) * 2.45);
+          train.add(win);
+        }
+        train.userData.baseY = 4.6;
+        group.add(train);
+        drifters.push({
+          obj: train,
+          radius: 13.4,
+          baseAngle: -Math.PI * 0.4,
+          speed: 0.24,
+          bobPhase: 0.5,
+        });
+      }
       break;
     }
 
@@ -701,6 +727,59 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // Tranquil Zen Koi Pond with 2 bright orange/white Koi fish circling smoothly + waving Calico Cat!
+      {
+        const pond = new THREE.Group();
+        pond.position.set(-10.4, 0.08, -10.8);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.34, 8, 18), mats.toon('#8c929e'));
+        rim.rotation.x = Math.PI / 2;
+        pond.add(rim);
+        const water = new THREE.Mesh(
+          new THREE.CircleGeometry(2.25, 18),
+          mats.toon('#29c8e6', { emissive: '#0088aa', emissiveIntensity: 0.2 }),
+        );
+        water.rotation.x = -Math.PI / 2;
+        water.position.y = 0.06;
+        pond.add(water);
+        const koiPivot = new THREE.Group();
+        koiPivot.userData.spinAxis = 'y';
+        for (const [ang, col] of [[0, '#ff6a1a'], [Math.PI, '#ffffff']] as const) {
+          const koi = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.56, 6, 8), mats.toon(col));
+          koi.rotation.x = Math.PI / 2;
+          koi.position.set(Math.cos(ang) * 1.15, 0.14, Math.sin(ang) * 1.15);
+          koi.rotation.y = -ang;
+          koiPivot.add(koi);
+        }
+        pond.add(koiPivot);
+        spinParts.push(koiPivot);
+
+        // Cute Maneki-Neko Calico Cat perched beside the pond waving its paw!
+        const cat = new THREE.Group();
+        cat.position.set(2.55, 0.15, 0.9);
+        const cBody = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), mats.toon('#fff5e6'));
+        cBody.scale.set(0.95, 1.15, 0.95);
+        cBody.position.y = 0.65;
+        cat.add(cBody);
+        const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), mats.toon('#fff5e6'));
+        cHead.position.y = 1.48;
+        cat.add(cHead);
+        for (const sx of [-0.28, 0.28]) {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.36, 4), mats.toon(sx < 0 ? '#ff7b2b' : '#262028'));
+          ear.position.set(sx, 1.96, 0);
+          cat.add(ear);
+        }
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.08, 6, 12), mats.toon('#ff2442'));
+        collar.rotation.x = Math.PI / 2;
+        collar.position.y = 1.12;
+        cat.add(collar);
+        const paw = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.36, 6, 8), mats.toon('#ff7b2b'));
+        paw.position.set(0.45, 1.38, 0.32);
+        cat.add(paw);
+        swayParts.push({ obj: paw, phase: 0.4 });
+        pond.add(cat);
+        group.add(pond);
+      }
       break;
     }
 
@@ -1192,6 +1271,36 @@ function buildLocaleScenery(
         }
         return g;
       });
+
+      // Cozy Sleeping Orange Tabby Cat curled on a plush teal cushion with a lazily twitching tail!
+      {
+        const pet = new THREE.Group();
+        pet.position.set(-5.8, 0.06, -12.6);
+        const cushion = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.65, 0.42, 16), mats.toon('#2de2a6'));
+        cushion.position.y = 0.21;
+        pet.add(cushion);
+        const catBody = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), mats.toon('#ff8c2b'));
+        catBody.scale.set(1.15, 0.68, 0.92);
+        catBody.position.set(0, 0.72, 0);
+        pet.add(catBody);
+        const catHead = new THREE.Mesh(new THREE.SphereGeometry(0.54, 12, 10), mats.toon('#ff8c2b'));
+        catHead.position.set(0.76, 0.85, 0.28);
+        pet.add(catHead);
+        for (const sz of [-0.22, 0.22]) {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 4), mats.toon('#e86812'));
+          ear.position.set(0.84, 1.38, 0.28 + sz);
+          pet.add(ear);
+        }
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(-0.92, 0.65, -0.1);
+        const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.95, 6, 8), mats.toon('#e86812'));
+        tail.rotation.z = Math.PI / 3;
+        tail.position.set(-0.35, 0.25, 0);
+        tailPivot.add(tail);
+        swayParts.push({ obj: tailPivot, phase: 1.7 });
+        pet.add(tailPivot);
+        group.add(pet);
+      }
       break;
     }
 

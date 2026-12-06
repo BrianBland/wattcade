@@ -637,7 +637,7 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawJuiceMess).toBe(true);
   });
 
-  it('leaves drifting dust_puff debris and dust floor trails behind hopping dust bunnies', () => {
+  it('leaves drifting dust trails behind dust bunnies, muddy prints behind boots, and icy frost shards off the frozen salmon', () => {
     const s = makeSession('idle', 181, { pairing: 'dusters_bunnies' });
     let sawDustPuff = false;
     let sawDustMess = false;
@@ -650,6 +650,28 @@ describe('Spin-Fu deterministic simulation', () => {
     }
     expect(sawDustPuff).toBe(true);
     expect(sawDustMess).toBe(true);
+
+    const boots = makeSession('idle', 182, { pairing: 'toothbrushes_boots' });
+    let sawMudMess = false;
+    for (let i = 0; i < 30 * 10; i++) {
+      boots.step(1);
+      if ((boots.sim.snapshot() as SpinFuSnapshot).mess.some((m) => m.kind === 'mud')) {
+        sawMudMess = true;
+        break;
+      }
+    }
+    expect(sawMudMess).toBe(true);
+
+    const salmon = makeSession('cadence-follow', 183, { pairing: 'salmon_piggy' });
+    let sawFrostShard = false;
+    for (let i = 0; i < 30 * 8; i++) {
+      salmon.step(1);
+      if ((salmon.sim.snapshot() as SpinFuSnapshot).debris.some((d) => d.kind === 'shard')) {
+        sawFrostShard = true;
+        break;
+      }
+    }
+    expect(sawFrostShard).toBe(true);
   });
 
   it('runs the 4th-wall LOADING MORE GAME break stage (pedal to 100%, stalls when idle, and triggers automatically after 15m)', () => {

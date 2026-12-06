@@ -43,6 +43,9 @@ const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; groun
   laundry: { bg: '#b8f2ff', fog: '#def8ff', rim: '#4de6ff', ground: '#dff7f0' },
   lounge: { bg: '#261438', fog: '#3b1e54', rim: '#ff4da6', ground: '#4a2c24' },
   factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#4e5870' },
+  bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#c42b45' },
+  range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#64c968' },
+  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#a6aebf' },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -2345,6 +2348,149 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       break;
     }
 
+    case 'bigtop': {
+      // Grand Crimson & Cream Circus Big-Top Tent interior: striped curtains, swaying pennants & warm center spotlights!
+      for (let i = 0; i < 11; i++) {
+        const x = -15 + i * 3.0;
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(2.96, 8.8, 0.55),
+          mats.toon(i % 2 === 0 ? '#d91e3b' : '#fff5e0'),
+        );
+        stripe.position.set(x, 4.4, -7.8);
+        group.add(stripe);
+      }
+      // Festive glowing golden pennant bunting string arching overhead!
+      const pennantCols = ['#ffd836', '#00f0ff', '#ff4da6', '#39ff7a'];
+      for (let i = 0; i < 11; i++) {
+        const px = -11 + i * 2.2;
+        const py = 6.2 - Math.cos((i - 5) * 0.25) * 0.85;
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.05, 3), mats.toon(pennantCols[i % pennantCols.length]!));
+        flag.rotation.z = Math.PI;
+        flag.position.set(px, py, -5.6);
+        group.add(flag);
+        swayParts.push({ obj: flag, phase: i * 0.65 });
+      }
+      // Glowing warm Circus Spotlight Beam illuminating the Tightrope Waiter at center!
+      const spot = new THREE.Mesh(
+        new THREE.ConeGeometry(3.2, 8.6, 18, 1, true),
+        mats.toon('#fff599', { emissive: '#ffd836', emissiveIntensity: 0.5, transparent: true, opacity: 0.18, side: THREE.DoubleSide }),
+      );
+      spot.name = 'trail';
+      spot.position.set(0, 4.6, 1.45);
+      group.add(spot);
+      break;
+    }
+
+    case 'range': {
+      // Sunlit Carnival Slingshot Shooting Range: striped fairground fence, spinning giant bullseyes & red-white tents!
+      for (let i = 0; i < 10; i++) {
+        const x = -13.5 + i * 3.0;
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(2.8, 2.2, 0.35),
+          mats.toon(i % 2 === 0 ? '#ff3b5c' : '#fff6e0'),
+        );
+        panel.position.set(x, 1.1, -6.2);
+        group.add(panel);
+      }
+      // 3 Giant Spinning Carnival Bullseye Targets along the back horizon!
+      for (const [tx, ty] of [[-7.2, 4.4], [0.2, 4.8], [7.6, 4.4]] as const) {
+        const tgt = new THREE.Group();
+        tgt.position.set(tx, ty, -6.8);
+        for (const [r, c, z] of [[1.6, '#ff2442', 0], [1.1, '#ffffff', 0.08], [0.55, '#ffd836', 0.16]] as const) {
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.16, 20), mats.toon(c));
+          disc.rotation.x = Math.PI / 2;
+          disc.position.z = z;
+          tgt.add(disc);
+        }
+        group.add(tgt);
+        spinParts.push(tgt);
+      }
+      // Classic Carnival Tent Pavilions on the far left & right!
+      for (const sx of [-12.2, 12.2]) {
+        const tent = new THREE.Group();
+        tent.position.set(sx, 0, -8.5);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 3.2, 10), mats.toon('#fff5e0'));
+        body.position.y = 1.6;
+        tent.add(body);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(3.0, 2.4, 10), mats.toon('#ff2442'));
+        roof.position.y = 4.3;
+        tent.add(roof);
+        group.add(tent);
+      }
+      break;
+    }
+
+    case 'tower': {
+      // Quirky Pastel Cartoon Apartment Tower on the left + Peeking Window Tenants + Sidewalk Hydrant!
+      const towerGrp = new THREE.Group();
+      towerGrp.position.set(-6.4, 0, 1.45);
+      const bldg = new THREE.Mesh(new THREE.BoxGeometry(5.6, 8.8, 4.6), mats.toon('#ffd199'));
+      bldg.position.y = 4.4;
+      towerGrp.add(bldg);
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.55, 5.1), mats.toon('#e8684a'));
+      cornice.position.y = 8.9;
+      towerGrp.add(cornice);
+      // 3 Stacked Stories of Sunlit Windows + Quirky Peeking Cartoon Tenants!
+      const shirtCols = ['#ff3b7d', '#4de6ff', '#39d98a'];
+      for (let floor = 0; floor < 3; floor++) {
+        const fy = 2.1 + floor * 2.35;
+        const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 1.55), mats.toon('#ffffff'));
+        winFrame.position.set(2.82, fy, 0);
+        towerGrp.add(winFrame);
+        const winGlass = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 1.12, 1.3),
+          mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }),
+        );
+        winGlass.position.set(2.84, fy, 0);
+        towerGrp.add(winGlass);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 1.7), mats.toon('#d96b38'));
+        sill.position.set(2.96, fy - 0.72, 0);
+        towerGrp.add(sill);
+        // Cute cartoon tenant peeking out to watch the dangling Grand Piano!
+        const tenant = new THREE.Group();
+        tenant.position.set(3.02, fy - 0.12, 0);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#ffdfc4'));
+        head.position.y = 0.22;
+        tenant.add(head);
+        const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 8), mats.toon(shirtCols[floor]!));
+        shirt.position.y = -0.18;
+        tenant.add(shirt);
+        towerGrp.add(tenant);
+        hopParts.push({ obj: tenant, baseY: fy - 0.12, phase: floor * 1.4 });
+        // Front-facing (+Z) apartment windows + striped red awnings so the tower facade pops toward the camera!
+        for (const wx of [-1.25, 1.15]) {
+          const fFrame = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.32, 0.18), mats.toon('#ffffff'));
+          fFrame.position.set(wx, fy, 2.34);
+          towerGrp.add(fFrame);
+          const fGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(1.12, 1.08, 0.22),
+            mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.28 }),
+          );
+          fGlass.position.set(wx, fy, 2.36);
+          towerGrp.add(fGlass);
+          const awning = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.34, 0.56), mats.toon('#ff3b5c'));
+          awning.position.set(wx, fy + 0.72, 2.52);
+          awning.rotation.x = 0.25;
+          towerGrp.add(awning);
+        }
+      }
+      group.add(towerGrp);
+
+      // Neighboring pastel city skyline silhouette in the back!
+      const bgCols = ['#74b9ff', '#ff9ff3', '#ffeaa7', '#a29bfe'];
+      for (let i = 0; i < 6; i++) {
+        const bh = 4.8 + (i % 3) * 2.1;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(3.8, bh, 2.8), mats.toon(bgCols[i % bgCols.length]!));
+        b.position.set(-10 + i * 4.6, bh * 0.5, -8.8);
+        group.add(b);
+      }
+      // Classic red fire hydrant on the sidewalk right!
+      const hydrant = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.95, 10), mats.toon('#ff2442'));
+      hydrant.position.set(6.4, 0.48, -1.6);
+      group.add(hydrant);
+      break;
+    }
+
     case 'loading_screen':
     default: {
       // Widescreen Infinite Retro Cyberspace Corridor (NO circular ring!)
@@ -2488,6 +2634,9 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     laundry: '#b8f7ff',
     lounge: '#ff66b2',
     factory: '#ffd836',
+    bigtop: '#ffe066',
+    range: '#fff599',
+    tower: '#ffffff',
   };
 
   function switchLocale(locale: LocaleId, isLinear: boolean, scene: THREE.Scene): void {

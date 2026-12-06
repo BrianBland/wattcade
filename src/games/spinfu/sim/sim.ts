@@ -272,6 +272,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let factoryCharge = 0;
   let factoryPowerAccum = 0;
   let factoryPowerSamples = 0;
+  let balanceTilt = 0;
+  let balanceHoldS = 0;
+  let balanceStack = 1;
+  let balanceWobbleCd = 0;
+  let launchCharge = 0;
+  let launchFlight = 0;
+  let launchReloadS = 0;
+  let climbHeight = 0.08;
+  let climbSlipping = false;
+  let climbPulleyAccum = 0;
   let sawdustEmitAccum = 0;
   let paperShedAccum = 0;
   let facePeltAccum = 0;
@@ -685,6 +695,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     factoryCharge = 0;
     factoryPowerAccum = 0;
     factoryPowerSamples = 0;
+    balanceTilt = 0;
+    balanceHoldS = 0;
+    balanceStack = 1;
+    balanceWobbleCd = 0;
+    launchCharge = 0;
+    launchFlight = 0;
+    launchReloadS = 0;
+    climbHeight = 0.08;
+    climbSlipping = false;
+    climbPulleyAccum = 0;
     beltSpeed = 0;
     beatRecordThisWave = false;
     lastSpurtAnnounced = false;
@@ -722,6 +742,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       seedChompLine();
     } else if (currentPairing.mode === 'winch') {
       spawnWinchCatch(false);
+    } else if (currentPairing.mode === 'launcher') {
+      seedLauncherPins();
+    } else if (currentPairing.mode === 'climb') {
+      spawnClimbPiano();
     }
 
     targetLevelPct = computeWaveTargetLevel(currentPairing);
@@ -1861,6 +1885,332 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
+  function seedLauncherPins(): void {
+    const coords = [
+      [3.9, 0],
+      [4.55, -0.58],
+      [4.55, 0.58],
+      [5.2, -1.12],
+      [5.2, 0],
+      [5.2, 1.12],
+    ] as const;
+    for (const [px, dz] of coords) {
+      if (enemies.length >= MAX_ENEMIES) break;
+      enemies.push({
+        id: nextEntityId++,
+        kind: 'pins',
+        variant: 0,
+        x: px,
+        z: CONVEYOR_Z + dz,
+        y: 0.35,
+        r: 0.55,
+        hp: 1,
+        maxHp: 1,
+        facing: Math.PI,
+        wobble: ctx.rng() * TWO_PI,
+        state: 'approach',
+        deathMode: 'launch',
+        moveStyle: 'march',
+        isGolden: midRushRemainingS > 0,
+        orbitAngle: 0,
+        orbitLife: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        spinV: 0,
+        rotY: -Math.PI / 2,
+        rotX: 0,
+        scale: 1.05,
+        squash: 0.72,
+        blush: 0,
+        hitFlash: 0,
+        hitCooldown: 0,
+        armorStage: 1,
+        scrubbed: false,
+        knockLife: 0,
+        clingAngle: 0,
+        isBoss: false,
+        clusterId: 0,
+      });
+    }
+  }
+
+  function spawnClimbPiano(): void {
+    // Reuse the detailed 3D Grand Piano model (sea_catch variant 7) dangling on the hoist cable at x = -2.25!
+    const pianoVariant = WINCH_CATCH_CATALOG.findIndex((c) => c.id === 'grand_piano');
+    enemies = enemies.filter((e) => e.state === 'knocked');
+    enemies.push({
+      id: nextEntityId++,
+      kind: 'sea_catch',
+      variant: pianoVariant >= 0 ? pianoVariant : 7,
+      x: -2.35,
+      z: CONVEYOR_Z,
+      y: 0.45,
+      r: 1.05,
+      hp: 1,
+      maxHp: 1,
+      facing: 0,
+      wobble: 0,
+      state: 'approach',
+      deathMode: 'launch',
+      moveStyle: 'stomp',
+      isGolden: false,
+      orbitAngle: 0,
+      orbitLife: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spinV: 0,
+      rotY: 0.28,
+      rotX: 0,
+      scale: 1.15,
+      squash: 1,
+      blush: 0,
+      hitFlash: 0,
+      hitCooldown: 0,
+      armorStage: 1,
+      scrubbed: false,
+      knockLife: 0,
+      clingAngle: 0,
+      isBoss: false,
+      clusterId: 0,
+    });
+  }
+
+  /**
+   * Waiter on a Bike Tightrope (`waiter_tightrope`):
+   * Steady Z2/Z3 precision cadence (76–94 RPM) keeps the towering dinner platter dead-level on the circus high-wire!
+   */
+  function updateBalanceTightrope(dt: Seconds, dRevs: number, cadence: number, _ftpFraction: number): void {
+    const band = activeCadenceBand();
+    const targetMid = band.cueRpm;
+    const inSpinUpGrace = phaseT < tun.spinUpGraceS();
+    balanceWobbleCd = Math.max(0, balanceWobbleCd - dt);
+
+    beltSpeed = cadence >= 25 ? 1.8 + (cadence / 90) * 1.8 : 0.3;
+    beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
+
+    // Target tilt: negative = too slow (leaning left), positive = too fast (leaning right), 0 = dead-center!
+    const sway = Math.sin(t * 1.7) * 0.1;
+    const rawTilt = inSpinUpGrace
+      ? sway * 0.4
+      : Math.max(-1, Math.min(1, (cadence - targetMid) / 22 + sway));
+    balanceTilt += (rawTilt - balanceTilt) * Math.min(1, dt * 4.5);
+
+    const inSweet = Math.abs(balanceTilt) <= 0.48 && (cadence >= band.rpmMin - 4 || dRevs > 0.01);
+    if (inSweet) {
+      balanceHoldS += dt;
+      sawdustEmitAccum += dt * 3.2;
+      if (sawdustEmitAccum >= 1) {
+        sawdustEmitAccum -= 1;
+        spawnDebrisBurst(0, 3.2 + balanceStack * 0.22, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ffffff'], 2.4, 0.8);
+      }
+      // Every 3.4s of smooth tightrope balance stacks another fancy course!
+      if (balanceHoldS >= 3.4) {
+        balanceHoldS -= 3.4;
+        balanceStack = Math.min(6, balanceStack + 1);
+        conveyorCuts++;
+        checkLinearRecordMilestone(0, 3.3, CONVEYOR_Z);
+        waveKos++;
+        totalKos++;
+        combo++;
+        if (combo > bestCombo) bestCombo = combo;
+        score += 240 + balanceStack * 40;
+        hype = Math.min(100, hype + 10);
+        ratingsPct = Math.min(100, ratingsPct + 2.2);
+        happyS = Math.max(happyS, 0.85);
+        cameraZoomPunch = Math.max(cameraZoomPunch, 0.38);
+        spawnDebrisBurst(0, 3.3, CONVEYOR_Z, 10, 'star', ['#ffd836', '#ffffff', '#ff4da6'], 5.8, 1.1);
+        spawnImpact(0, 3.4, CONVEYOR_Z, 'sparkle', '#ffd836', {
+          word: balanceStack >= 5 ? 'PERFECT BALANCE!!' : 'COURSE UP!!',
+          accent: '#ffffff',
+          ringRadius: 2.2,
+          size: 1.15,
+        });
+        pushCue('golden', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
+        pushCrowd('applause', 1.8);
+      }
+    } else if (!inSpinUpGrace && Math.abs(balanceTilt) >= 0.82 && balanceWobbleCd <= 0) {
+      // Strayed too far slow or fast — a porcelain plate tumbles off with comedy clatter (no Game Over!)
+      balanceWobbleCd = 2.1;
+      balanceHoldS = Math.max(0, balanceHoldS - 1.2);
+      balanceStack = Math.max(1, balanceStack - 1);
+      combo = 0;
+      bonkedS = Math.max(bonkedS, 0.45);
+      cameraShake = Math.max(cameraShake, 0.25);
+      const side = balanceTilt < 0 ? -1 : 1;
+      spawnDebrisBurst(side * 0.65, 3.1, CONVEYOR_Z, 8, 'shard', ['#ffffff', '#e8f2ff', '#ffd836'], 6.2, 1.1, {
+        vx: side * 4.5,
+        vz: 0,
+      });
+      spawnImpact(side * 0.5, 3.2, CONVEYOR_Z, 'crash', '#ff5c26', {
+        word: balanceTilt < 0 ? 'TOO SLOW!!' : 'TOO FAST!!',
+        accent: '#ffffff',
+        ringRadius: 1.8,
+        size: 1.0,
+      });
+      pushCue('bonk');
+      pushCrowd('oof', 1.4);
+    }
+  }
+
+  /**
+   * Bike-Powered Carnival Slingshot (`bike_slingshot`):
+   * Pedal hard to draw the elastic slingshot bands 0 -> 100%, auto-launching giant comic projectiles downrange into bowling pins!
+   */
+  function updateBikeLauncher(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const turboBoost = midRushRemainingS > 0 ? 1.3 : 1.0;
+
+    if (launchReloadS > 0) {
+      launchReloadS = Math.max(0, launchReloadS - dt);
+      if (launchReloadS <= 0) {
+        seedLauncherPins();
+      }
+      return;
+    }
+
+    if (launchFlight > 0) {
+      launchFlight = Math.min(1, launchFlight + dt * 2.1);
+      if (launchFlight >= 1) {
+        // BOOM!! Giant projectile obliterates the pin cluster on the right (x ≈ +4.6)!
+        launchFlight = 0;
+        launchCharge = 0;
+        launchReloadS = 0.85;
+        conveyorCuts++;
+        checkLinearRecordMilestone(4.6, 2.1, CONVEYOR_Z);
+        waveKos += 6;
+        totalKos += 6;
+        combo++;
+        if (combo > bestCombo) bestCombo = combo;
+        score += midRushRemainingS > 0 ? 640 : 420;
+        hype = Math.min(100, hype + 18);
+        ratingsPct = Math.min(100, ratingsPct + 3.5);
+        happyS = Math.max(happyS, 0.95);
+        cameraShake = Math.max(cameraShake, 0.52);
+        cameraZoomPunch = Math.max(cameraZoomPunch, 0.85);
+        hitstopS = Math.max(hitstopS, 0.05);
+        triggerImpactFrame(0.065, '#ffd836');
+        for (const e of enemies) {
+          if (e.state === 'approach') {
+            e.state = 'knocked';
+            e.knockLife = 0;
+            e.vx = 9 + ctx.rng() * 5;
+            e.vy = 8.5 + ctx.rng() * 4.5;
+            e.vz = (ctx.rng() - 0.5) * 9;
+            e.spinV = (ctx.rng() < 0.5 ? -1 : 1) * 18;
+          }
+        }
+        spawnDebrisBurst(4.6, 1.4, CONVEYOR_Z, 18, 'confetti', CONFETTI_COLORS, 9.2, 1.25);
+        spawnDebrisBurst(4.6, 1.6, CONVEYOR_Z, 10, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.6, 1.15);
+        spawnImpact(4.6, 2.2, CONVEYOR_Z, 'crash', '#ffd836', {
+          word: midRushRemainingS > 0 ? 'MEGA SHOT!!' : 'STRIKE!!',
+          accent: '#ff3b5c',
+          ringRadius: 3.4,
+          size: 1.45,
+        });
+        pushCue('golden', { hitStyle: 'strike', combo, rpm: Math.round(spinSpeedRpm) });
+        pushCrowd('cheer', 1.8);
+      }
+      return;
+    }
+
+    // Wind back the slingshot elastic bands on active pedaling!
+    const active = cadence >= 30 || dRevs > 0.008;
+    if (active) {
+      const chargeRate = (0.14 + (cadence / 100) * 0.16 + ftpFraction * 0.12) * turboBoost;
+      launchCharge = Math.min(1, launchCharge + chargeRate * dt);
+      sawdustEmitAccum += dt * (2.5 + launchCharge * 4.5);
+      if (sawdustEmitAccum >= 1) {
+        sawdustEmitAccum -= 1;
+        spawnDebrisBurst(-2.4, 1.5, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ff5c26'], 3.2, 0.75);
+        pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      }
+      if (launchCharge >= 1) {
+        // AUTO-FIRE!!
+        launchFlight = 0.02;
+        cameraShake = Math.max(cameraShake, 0.22);
+        spawnImpact(-1.8, 2.1, CONVEYOR_Z, 'wind', '#00f0ff', {
+          word: 'FIRE!!',
+          accent: '#ffd836',
+          ringRadius: 2.0,
+          size: 1.1,
+        });
+        pushCue('hit', { hitStyle: 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+      }
+    } else {
+      // Elastic tension relaxes gently if you coast completely
+      launchCharge = Math.max(0, launchCharge - dt * 0.12);
+    }
+  }
+
+  /**
+   * Bike-Powered Piano Hoist Climb (`piano_hoist`):
+   * Heavy torque grind hauling a dangling Grand Piano vertically up a cartoon apartment tower!
+   */
+  function updatePianoHoist(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const piano = enemies.find((e) => e.state === 'approach');
+    if (!piano) {
+      spawnClimbPiano();
+      return;
+    }
+
+    const inSpinUpGrace = phaseT < tun.spinUpGraceS();
+    const pullPower = Math.max(ftpFraction / Math.max(0.4, currentPairing.targetFtp), cadence / 78 * 0.72);
+    const active = cadence >= 24 || dRevs > 0.006;
+
+    if (active && pullPower >= 0.45) {
+      climbSlipping = false;
+      const climbRate = 0.12 + Math.min(0.28, pullPower * 0.16);
+      climbHeight = Math.min(1, climbHeight + climbRate * dt);
+      winchTension = Math.min(1, 0.35 + pullPower * 0.55);
+      climbPulleyAccum += dt * (2.4 + pullPower * 3.5);
+      if (climbPulleyAccum >= 1) {
+        climbPulleyAccum -= 1;
+        spawnDebrisBurst(0.55, 1.55, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ffffff'], 3.2, 0.7);
+        pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      }
+    } else {
+      climbSlipping = !inSpinUpGrace && climbHeight > 0.1;
+      winchTension = Math.max(0.1, winchTension - dt * 1.4);
+      if (climbSlipping) {
+        climbHeight = Math.max(0.06, climbHeight - dt * 0.14);
+      }
+    }
+
+    // Position the dangling Grand Piano smoothly along the hoist shaft (y: 0.45 -> 5.2)!
+    piano.x = -2.35 + Math.sin(t * 3.4) * (climbSlipping ? 0.22 : 0.08);
+    piano.y = 0.45 + climbHeight * 4.75;
+    piano.wobble += dt * (climbSlipping ? 14 : 6);
+
+    if (climbHeight >= 1.0) {
+      conveyorCuts++;
+      checkLinearRecordMilestone(-2.2, 4.6, CONVEYOR_Z);
+      waveKos++;
+      totalKos++;
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      score += 360 + conveyorCuts * 60;
+      hype = Math.min(100, hype + 16);
+      ratingsPct = Math.min(100, ratingsPct + 3.2);
+      happyS = Math.max(happyS, 0.9);
+      cameraShake = Math.max(cameraShake, 0.38);
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.72);
+      hitstopS = Math.max(hitstopS, 0.045);
+      triggerImpactFrame(0.055, '#ffd836');
+      spawnDebrisBurst(-2.35, 4.8, CONVEYOR_Z, 14, 'star', ['#ffd836', '#ffffff', '#7ceeff'], 7.4, 1.2);
+      spawnDebrisBurst(-2.35, 4.6, CONVEYOR_Z, 12, 'confetti', CONFETTI_COLORS, 7.2, 1.15);
+      spawnImpact(-2.2, 4.9, CONVEYOR_Z, 'crash', '#ffd836', {
+        word: conveyorCuts >= 5 ? 'PENTHOUSE!!' : `FLOOR ${conveyorCuts}!!`,
+        accent: '#7ceeff',
+        ringRadius: 2.8,
+        size: 1.35,
+      });
+      pushCue('golden', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCrowd('cheer', 1.8);
+      climbHeight = 0.08;
+    }
+  }
+
   function defeatEnemy(
     e: EnemyState,
     knockDirX: number,
@@ -2089,7 +2439,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               : conveyorCuts >= 2
                 ? 'B'
                 : 'C'
-          : currentPairing.mode === 'factory'
+          : currentPairing.mode === 'factory' || currentPairing.mode === 'balance' || currentPairing.mode === 'launcher' || currentPairing.mode === 'climb'
             ? conveyorCuts >= 6
               ? 'S'
               : conveyorCuts >= 4
@@ -2225,7 +2575,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     liveRpm += (rawCad - liveRpm) * Math.min(1, dt * 12);
     spinSpeedRpm += (Math.max(liveRpm, instRpm) - spinSpeedRpm) * Math.min(1, dt * 10);
 
-    const riderX = currentPairing.mode === 'orbit' ? 0 : currentPairing.mode === 'factory' ? -4.35 : 2.65;
+    const linearRiderX = (m: WavePairing['mode']): number =>
+      m === 'orbit' || m === 'balance' ? 0 : m === 'factory' ? -4.35 : m === 'launcher' ? -4.2 : 2.65;
+    const riderX = linearRiderX(currentPairing.mode);
     const riderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
 
     if (phase === 'transition') {
@@ -2267,7 +2619,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         weaponDropY = 0;
         const dropU = Math.max(0, Math.min(1, (u - 0.50) / 0.24));
         const prevY = riderDropY;
-        const dropRiderX = currentPairing.mode === 'orbit' ? 0 : currentPairing.mode === 'factory' ? -4.35 : 2.65;
+        const dropRiderX = linearRiderX(currentPairing.mode);
         const dropRiderZ = currentPairing.mode === 'orbit' ? 0 : CONVEYOR_Z;
         riderDropY = dropU < 1 ? (1 - dropU * dropU) * 14 : 0;
         if (dropU < 1) {
@@ -2629,6 +2981,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         updateLoadingBreak(dt, dRevs, liveRpm, bike.ftpFraction);
       } else if (currentPairing.mode === 'factory') {
         updateFactorySiege(dt, dRevs, liveRpm, bike.ftpFraction);
+      } else if (currentPairing.mode === 'balance') {
+        updateBalanceTightrope(dt, dRevs, liveRpm, bike.ftpFraction);
+      } else if (currentPairing.mode === 'launcher') {
+        updateBikeLauncher(dt, dRevs, liveRpm, bike.ftpFraction);
+      } else if (currentPairing.mode === 'climb') {
+        updatePianoHoist(dt, dRevs, liveRpm, bike.ftpFraction);
       } else {
         updateSpawning(dt);
         updateCombat(dt, prevAngle, dAngle, liveRpm, bike.ftpFraction);
@@ -3172,6 +3530,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         rivalAngle: +rivalAngle.toFixed(3),
         rivalBonkedS: +rivalBonkedS.toFixed(2),
         factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
+        balanceTilt: +balanceTilt.toFixed(3),
+        balanceStack,
+        launchCharge: +launchCharge.toFixed(3),
+        launchFlight: +launchFlight.toFixed(3),
+        climbHeight: +climbHeight.toFixed(3),
+        climbSlipping,
         unitLabel: currentPairing.sprintUnit ?? 'CUT',
       },
       rider: {

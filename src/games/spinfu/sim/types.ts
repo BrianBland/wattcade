@@ -2,7 +2,7 @@
 
 export type WeightClass = 'feather' | 'swarm' | 'cruise' | 'heavy' | 'boss' | 'sprint';
 
-export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading' | 'factory';
+export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading' | 'factory' | 'balance' | 'launcher' | 'climb';
 
 export type WeaponId =
   | 'fans'
@@ -27,7 +27,10 @@ export type WeaponId =
   | 'laundry_drum'
   | 'vinyl_deck'
   | 'factory_belt'
-  | 'factory_press';
+  | 'factory_press'
+  | 'waiter_tray'
+  | 'slingshot'
+  | 'piano_pulley';
 
 export type EnemyId =
   | 'airplanes'
@@ -98,7 +101,10 @@ export type LocaleId =
   | 'loading_screen'
   | 'laundry'
   | 'lounge'
-  | 'factory';
+  | 'factory'
+  | 'bigtop'
+  | 'range'
+  | 'tower';
 
 export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
 
@@ -373,6 +379,18 @@ export interface ConveyorState {
   rivalBonkedS?: number;
   /** Inverted Factory Siege: 0..1 factory stamping press charge progress. */
   factoryCharge?: number;
+  /** Waiter Tightrope Balance: -1 (too slow/left) .. 0 (level) .. +1 (too fast/right) tray tilt. */
+  balanceTilt?: number;
+  /** Waiter Tightrope Balance: number of stacked dinner courses currently balanced on the platter. */
+  balanceStack?: number;
+  /** Bike Slingshot Launcher: 0..1 elastic draw charge progress. */
+  launchCharge?: number;
+  /** Bike Slingshot Launcher: 0 when charging, 0..1 flight arc progress toward the target pins. */
+  launchFlight?: number;
+  /** Bike Piano Hoist: 0..1 vertical climb progress toward the next floor. */
+  climbHeight?: number;
+  /** Bike Piano Hoist: true when gravity is pulling the grand piano downward on low effort. */
+  climbSlipping?: boolean;
   unitLabel: string;
 }
 

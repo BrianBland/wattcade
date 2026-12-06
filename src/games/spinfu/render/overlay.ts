@@ -533,6 +533,118 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.restore();
   }
 
+  // Waiter on a Bike Tightrope: Live Spirit-Level Balance Meter (centered green sweet-spot + wobbling golden needle!)
+  if (snap.conveyor.mode === 'balance') {
+    const bx = lay.safe.x + lay.safe.w / 2;
+    const by = lay.header.y + lay.header.h + 24;
+    const bw = 260;
+    const bh = 22;
+    const tilt = Math.max(-1, Math.min(1, snap.conveyor.balanceTilt ?? 0));
+    const inSweet = Math.abs(tilt) <= 0.48;
+    g.save();
+    g.translate(bx, by);
+    comicText(
+      g,
+      inSweet ? 'SWEET SPOT — HOLD STEADY!' : tilt < 0 ? 'SPEED UP! →' : '← EASE OFF!',
+      0,
+      -23,
+      19,
+      inSweet ? '#39ff7a' : '#ff9500',
+      { ink: 4, shadow: 3 },
+    );
+    g.fillStyle = '#18102e';
+    g.fillRect(-bw / 2, -bh / 2, bw, bh);
+    // Glowing green center sweet-spot band (-0.48..+0.48)
+    g.fillStyle = 'rgba(57, 255, 122, 0.36)';
+    g.fillRect(-bw * 0.24, -bh / 2, bw * 0.48, bh);
+    g.strokeStyle = inSweet ? '#39ff7a' : '#ffd836';
+    g.lineWidth = 4;
+    g.strokeRect(-bw / 2, -bh / 2, bw, bh);
+    // Live sliding golden tray needle!
+    const nx = tilt * (bw * 0.46);
+    g.fillStyle = inSweet ? '#fff566' : '#ff3b5c';
+    g.beginPath();
+    g.arc(nx, 0, 11, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.restore();
+  }
+
+  // Bike-Powered Carnival Slingshot: Elastic Tension Charge Bar!
+  if (snap.conveyor.mode === 'launcher') {
+    const lx = lay.safe.x + lay.safe.w / 2;
+    const ly = lay.header.y + lay.header.h + 24;
+    const lw = 236;
+    const lh = 22;
+    const sk = 10;
+    const flying = (snap.conveyor.launchFlight ?? 0) > 0;
+    const pct = flying ? 1 : Math.max(0, Math.min(1, snap.conveyor.launchCharge ?? 0));
+    g.save();
+    g.translate(lx, ly);
+    comicText(g, flying ? 'LAUNCHING!!' : 'SLINGSHOT TENSION', 0, -23, 19, flying ? '#39ff7a' : '#ffd836', {
+      ink: 4,
+      shadow: 3,
+    });
+    g.beginPath();
+    g.moveTo(-lw / 2 + sk, -lh / 2);
+    g.lineTo(lw / 2 + sk, -lh / 2);
+    g.lineTo(lw / 2 - sk, lh / 2);
+    g.lineTo(-lw / 2 - sk, lh / 2);
+    g.closePath();
+    g.fillStyle = '#18102e';
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = flying ? '#39ff7a' : pct > 0.78 ? '#ff2442' : '#ffd836';
+    g.fillRect(-lw / 2 - sk, -lh / 2, (lw + sk * 2) * pct, lh);
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffd836';
+    g.stroke();
+    g.restore();
+  }
+
+  // Bike-Powered Piano Hoist Climb: Vertical Floor Hoist Gauge!
+  if (snap.conveyor.mode === 'climb') {
+    const cx2 = lay.safe.x + lay.safe.w / 2;
+    const cy2 = lay.header.y + lay.header.h + 24;
+    const cw = 236;
+    const ch = 22;
+    const sk = 10;
+    const pct = Math.max(0, Math.min(1, snap.conveyor.climbHeight ?? 0));
+    const slip = Boolean(snap.conveyor.climbSlipping);
+    g.save();
+    g.translate(cx2, cy2);
+    comicText(
+      g,
+      slip ? 'SLIPPING! PEDAL HARD!' : `HOISTING TO FLOOR ${snap.conveyor.cuts + 1}`,
+      0,
+      -23,
+      19,
+      slip ? '#ff5c26' : '#7ceeff',
+      { ink: 4, shadow: 3 },
+    );
+    g.beginPath();
+    g.moveTo(-cw / 2 + sk, -ch / 2);
+    g.lineTo(cw / 2 + sk, -ch / 2);
+    g.lineTo(cw / 2 - sk, ch / 2);
+    g.lineTo(-cw / 2 - sk, ch / 2);
+    g.closePath();
+    g.fillStyle = '#18102e';
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = slip ? '#ff3b5c' : '#ffd836';
+    g.fillRect(-cw / 2 - sk, -ch / 2, (cw + sk * 2) * pct, ch);
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = slip ? '#ff5c26' : '#ffd836';
+    g.stroke();
+    g.restore();
+  }
+
   // Harbor Winch Tug-of-War Catch Label + Progress Bar with Rarity-Tier Styling!
   if (snap.conveyor.mode === 'winch' && snap.conveyor.winchCatchLabel) {
     const wx = lay.safe.x + lay.safe.w / 2;

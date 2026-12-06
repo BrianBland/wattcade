@@ -94,15 +94,15 @@ function assertSnapshotInvariants(snap: SpinFuSnapshot): void {
 }
 
 describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
-  it('director pickNextWave honors FTUE warmup, avoids immediate repeats, and visits all 6 gameplay modes across 60 seeds', () => {
+  it('director pickNextWave honors FTUE warmup, avoids immediate repeats, and visits all 9 gameplay modes across 80 seeds', () => {
     const seenModes = new Set<string>();
     const seenPairings = new Set<string>();
 
-    for (let seed = 1; seed <= 60; seed++) {
+    for (let seed = 1; seed <= 80; seed++) {
       const rng = mulberry32(seed * 9973);
       const dir = createDirectorState();
       let prevId = '';
-      for (let wave = 0; wave < 14; wave++) {
+      for (let wave = 0; wave < 16; wave++) {
         const pick = pickNextWave(dir, rng, 1.0);
         expect(pick.durationS).toBeGreaterThanOrEqual(15);
         expect(pick.durationS).toBeLessThanOrEqual(95);
@@ -117,7 +117,7 @@ describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
       }
     }
 
-    expect(seenModes).toEqual(new Set(['orbit', 'conveyor', 'chomp', 'winch', 'loading', 'factory']));
+    expect(seenModes).toEqual(new Set(['orbit', 'conveyor', 'chomp', 'winch', 'loading', 'factory', 'balance', 'launcher', 'climb']));
     expect(seenPairings.size).toBe(ROSTER.length);
   });
 

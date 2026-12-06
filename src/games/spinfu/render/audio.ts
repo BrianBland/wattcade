@@ -290,6 +290,56 @@ export class SpinFuAudio {
             this.noiseBurst(ctx, out, noise, st, 1250 + (step % 3) * 180, 0.16, 0.012 * volScale);
             break;
           }
+          case 'bigtop': {
+            // Playful circus big-top calliope trill!
+            if (step % 2 === 0) {
+              const notes = [523.25, 659.25, 783.99, 1046.5];
+              const cal = ctx.createOscillator();
+              const cg = ctx.createGain();
+              cal.type = 'triangle';
+              cal.frequency.setValueAtTime(notes[step % notes.length]!, st);
+              cg.gain.setValueAtTime(0.01 * volScale, st);
+              cg.gain.exponentialRampToValueAtTime(0.0001, st + 0.24);
+              cal.connect(cg);
+              cg.connect(out);
+              cal.start(st);
+              cal.stop(st + 0.26);
+            }
+            break;
+          }
+          case 'range': {
+            // Bright fairground breeze & carnival target bell!
+            if (step % 3 === 1) {
+              const b = ctx.createOscillator();
+              const bg = ctx.createGain();
+              b.type = 'sine';
+              b.frequency.setValueAtTime(1174.66, st);
+              bg.gain.setValueAtTime(0.009 * volScale, st);
+              bg.gain.exponentialRampToValueAtTime(0.0001, st + 0.18);
+              b.connect(bg);
+              bg.connect(out);
+              b.start(st);
+              b.stop(st + 0.2);
+            }
+            break;
+          }
+          case 'tower': {
+            // Crisp city breeze + occasional whimsical dangling grand-piano chord note!
+            if (step % 3 === 0) {
+              const keys = [261.63, 329.63, 392.0, 523.25];
+              const p = ctx.createOscillator();
+              const pg = ctx.createGain();
+              p.type = 'triangle';
+              p.frequency.setValueAtTime(keys[step % keys.length]!, st);
+              pg.gain.setValueAtTime(0.011 * volScale, st);
+              pg.gain.exponentialRampToValueAtTime(0.0001, st + 0.3);
+              p.connect(pg);
+              pg.connect(out);
+              p.start(st);
+              p.stop(st + 0.32);
+            }
+            break;
+          }
           default: {
             // Light studio room-tone warmth
             if (step % 3 === 0) {

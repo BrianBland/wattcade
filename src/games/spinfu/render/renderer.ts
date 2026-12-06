@@ -286,6 +286,16 @@ export class SpinFuRenderer implements GameRenderer {
         this.riderRig.body.rotation.y = Math.PI / 2;
         this.riderRig.frontWheel.visible = true;
         this.riderRig.wheelHub.visible = false;
+      } else if (snap.conveyor.mode === 'launcher') {
+        this.riderRig.root.position.set(-4.2, 0.14 + riderDropY, 1.45);
+        this.riderRig.body.rotation.y = Math.PI / 2;
+        this.riderRig.frontWheel.visible = true;
+        this.riderRig.wheelHub.visible = false;
+      } else if (snap.conveyor.mode === 'balance') {
+        this.riderRig.root.position.set(0, 1.45 + riderDropY, 1.45);
+        this.riderRig.body.rotation.y = Math.PI / 2;
+        this.riderRig.frontWheel.visible = true;
+        this.riderRig.wheelHub.visible = false;
       } else {
         this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
         this.riderRig.body.rotation.y = -Math.PI / 2;
@@ -427,6 +437,12 @@ export class SpinFuRenderer implements GameRenderer {
           rivalAngle: snap.conveyor.rivalAngle,
           rivalBonkedS: snap.conveyor.rivalBonkedS,
           factoryCharge: snap.conveyor.factoryCharge,
+          balanceTilt: snap.conveyor.balanceTilt,
+          balanceStack: snap.conveyor.balanceStack,
+          launchCharge: snap.conveyor.launchCharge,
+          launchFlight: snap.conveyor.launchFlight,
+          climbHeight: snap.conveyor.climbHeight,
+          climbSlipping: snap.conveyor.climbSlipping,
           t: snap.t,
         });
       }

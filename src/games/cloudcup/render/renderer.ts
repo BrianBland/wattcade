@@ -19,6 +19,7 @@ import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYard } from './yard';
 import './rally.css';
+import { cornerLiftRight } from '../../kit/hudCorner';
 
 export function playBounds(w: number, h: number, i: Insets) {
   return {
@@ -350,6 +351,8 @@ export class Renderer implements GameRenderer {
       height: b.h + 'px',
     });
     this.gl.setSize(b.w, b.h);
+    // the speed dial sits in the stage's bottom-right corner; keep it above a corner HUD shape outside insets.bottom
+    this.stage.style.setProperty('--sj-corner', `${cornerLiftRight(this.insets, this.width, this.height, 0, Math.max(160, this.width * 0.35))}px`);
     this.camera.aspect = b.w / b.h;
     this.camera.updateProjectionMatrix();
   }

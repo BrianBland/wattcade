@@ -124,7 +124,7 @@ export class WatershedRenderer implements GameRenderer {
 
     this.hud = new Hud(container);
     this.hud.setSend(ctx.send);
-    this.hud.setInsetBottom(this.insetB);
+    this.hud.setInsets(ctx.insets ?? { top: 0, right: 0, left: 0, bottom: this.insetB });
     this.hud.onResetView(() => { this.homing = true; this.focus = null; });
     this.hud.onLandmark((id) => this.focusOn(id));
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
@@ -616,7 +616,7 @@ export class WatershedRenderer implements GameRenderer {
     this.frameCamera(); this.applyView();
   }
 
-  setInsets(i: Insets) { this.insetB = i.bottom; this.hud?.setInsetBottom(i.bottom); this.frameCamera(); this.applyView(); }
+  setInsets(i: Insets) { this.insetB = i.bottom; this.hud?.setInsets(i); this.frameCamera(); this.applyView(); }
 
   /** Render edge-to-edge, but shift the view so the valley is centred above the shell HUD. */
   private applyView() {

@@ -1,5 +1,5 @@
 import { valley, saddle, onClimb, passGrade, passRate } from './pass';
-import type { GameContext, GameSim } from '../../../contracts';
+import type { ControlHint, GameContext, GameSim } from '../../../contracts';
 import {
   chassis,
   recover,
@@ -57,6 +57,14 @@ export type Rival = ReturnType<typeof chassis> & {
   cooldown: number;
   finish: number | null;
 };
+/** The race mapping, also shown on the controls card while the setup sign is open (`playControls`). */
+const RACE_CONTROLS: ControlHint[] = [
+  { button: 'paddles', label: 'Lean' },
+  { button: 'left', label: 'Left' },
+  { button: 'right', label: 'Right' },
+  { button: 'a', label: 'Sweep left' },
+  { button: 'b', label: 'Sweep right' },
+];
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const cupOrder: readonly number[] = [3, 0, 1, 2, 4];
 type CupEntry = { stage: number; tier: number; points: number[]; lastPlace: number };
@@ -665,6 +673,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     inMenu: () => s.menu,
     isOver: () => s.at >= s.finishAt,
     hud: () => ({
+      chrome: 'none', // its own gauge (FTP gates) and the car's speed carry the effort
       controls: [
         { button: 'paddles', label: s.menu ? 'Choose class' : 'Lean' },
         { button: 'left', label: 'Left' },
@@ -674,6 +683,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
         ...(s.menu && s.cupStage < 0 ? [{ button: 'up' as const, label: 'Race distance' }] : []),
         ...(s.menu && s.cupStage <= 0 ? [{ button: 'down' as const, label: 'Toggle Breaker Cup' }] : []),
       ],
+      ...(s.menu ? { playControls: RACE_CONTROLS } : {}),
       touchControls: s.menu
         ? s.cupStage > 0
           ? ['a']

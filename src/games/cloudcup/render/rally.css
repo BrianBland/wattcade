@@ -57,7 +57,8 @@
   color: #f2ce8e;
 }
 .sj-speed {
-  bottom: 5%;
+  /* --sj-corner: lift over the shell's corner Menu button while the bar is hidden (games/kit/hudCorner.ts) */
+  bottom: calc(5% + var(--sj-corner, 0px));
   right: 3%;
   text-align: right;
 }

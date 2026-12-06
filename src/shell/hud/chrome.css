@@ -1,0 +1,45 @@
+/* Variable chrome (chrome.ts): a game that shows the effort in its own world hides the instrument bar. The measured
+   bar collapses (so --hud-h and the game's bottom inset go to 0), a corner Menu button stays reachable by touch, and the
+   bar slides back over the game as an overlay while the rider is off target. */
+.ride-hud.chrome-none > .hud[data-hud-occlusion] { display:none; }
+
+.ride-hud .hud-corner {
+  position:absolute; z-index:24; right:max(8px,env(safe-area-inset-right)); bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  display:flex; align-items:stretch; gap:6px; pointer-events:none;
+}
+/* Touch riders shift here while the bar is hidden: the same minus/plus keys as the bar's gear stepper. */
+.ride-hud .hud-corner-gears {
+  display:flex; align-items:center; gap:4px; padding:0 4px 0 8px; border-radius:3px; pointer-events:auto;
+  background:color-mix(in srgb,var(--ui-color-background) 78%,transparent); color:#f4f0e5; font:650 11px/1 system-ui;
+}
+.ride-hud .hud-corner-gears span { order:-1; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ride-hud .hud-corner-gears .pk { min-width:44px; min-height:44px; height:44px; }
+.ride-hud .hud-corner-menu {
+  display:flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0;
+  border:0; border-radius:3px; background:color-mix(in srgb,var(--ui-color-background) 78%,transparent); color:#d6e2e4;
+  box-shadow:0 3px 10px #0003; pointer-events:auto; cursor:pointer;
+}
+.ride-hud .hud-corner-menu b { display:flex; }
+.ride-hud .hud-corner-menu svg { width:20px; height:20px; }
+.ride-hud .hud-corner-menu:focus-visible { outline:2px solid #57e2ca; outline-offset:0; }
+
+/* The returning bar sits above any floating row (touch keys, controller statuses) and leaves the corner button free. */
+.ride-hud .hud.hud-chrome-peek {
+  z-index:22; bottom:var(--hud-floating-h,0px); padding-right:calc(var(--hud-corner-w,44px) + 16px + env(safe-area-inset-right,0px));
+  transform:translateY(calc(100% + var(--hud-floating-h,0px))); visibility:hidden; pointer-events:none;
+  transition:transform .35s ease-in, visibility 0s linear .35s;
+}
+.ride-hud .hud.hud-chrome-peek.is-in { transform:none; visibility:visible; transition:transform .35s ease-out, visibility 0s; }
+
+/* Floating rows keep clear of the corner button. */
+.ride-hud.chrome-none .floating-controls,.ride-hud.chrome-none .controller-navigation { max-width:calc(100% - 136px); }
+.ride-hud.chrome-none .action-indicators { max-width:calc(100% - 136px); }
+@media (min-width:701px) and (min-height:501px) and (orientation:landscape) {
+  .ride-hud.chrome-none .action-indicators { right:64px; }
+}
+/* The Coach's caption rides above the returning bar. */
+.ride-hud.chrome-peeking .coach-caption { bottom:calc(var(--hud-floating-h,0px) + 72px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ride-hud .hud.hud-chrome-peek,.ride-hud .hud.hud-chrome-peek.is-in { transition:none; }
+}

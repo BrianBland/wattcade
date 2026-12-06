@@ -766,6 +766,67 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawCrushed).toBe(true);
     expect((heavy.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
   });
+
+  it('runs bike-powered PR D modes: Waiter Tightrope Balance, Bike Carnival Slingshot, and Bike Piano Hoist', () => {
+    // 1. Waiter Tightrope Balance: cadence-follow stacks courses & scores COURSE UP!!; idle tilts & wobbles TOO SLOW!!
+    const bal = makeSession('cadence-follow', 239, { pairing: 'waiter_tightrope' });
+    let sawCourseUp = false;
+    let maxStack = 1;
+    for (let i = 0; i < 30 * 24; i++) {
+      bal.step(1);
+      const snap = bal.sim.snapshot() as SpinFuSnapshot;
+      maxStack = Math.max(maxStack, snap.conveyor.balanceStack ?? 1);
+      if (snap.impacts.some((im) => im.word === 'COURSE UP!!' || im.word === 'PERFECT BALANCE!!')) {
+        sawCourseUp = true;
+      }
+    }
+    expect(sawCourseUp).toBe(true);
+    expect(maxStack).toBeGreaterThanOrEqual(4);
+
+    const balIdle = makeSession('idle', 239, { pairing: 'waiter_tightrope' });
+    let sawTooSlow = false;
+    for (let i = 0; i < 30 * 12; i++) {
+      balIdle.step(1);
+      if ((balIdle.sim.snapshot() as SpinFuSnapshot).impacts.some((im) => im.word === 'TOO SLOW!!')) {
+        sawTooSlow = true;
+        break;
+      }
+    }
+    expect(sawTooSlow).toBe(true);
+
+    // 2. Bike Carnival Slingshot: sprints wind up & auto-fire into pins (STRIKE!! / MEGA SHOT!!)
+    const sling = makeSession('sprints', 241, { pairing: 'bike_slingshot' });
+    let sawFlight = false;
+    let sawStrike = false;
+    for (let i = 0; i < 30 * 24; i++) {
+      sling.step(1);
+      const snap = sling.sim.snapshot() as SpinFuSnapshot;
+      if ((snap.conveyor.launchFlight ?? 0) > 0) sawFlight = true;
+      if (snap.impacts.some((im) => im.word === 'STRIKE!!' || im.word === 'MEGA SHOT!!')) sawStrike = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawFlight).toBe(true);
+    expect(sawStrike).toBe(true);
+    expect((sling.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
+
+    // 3. Bike Piano Hoist: target-follow hoists Grand Piano up multiple floors; idle slips downward!
+    const hoist = makeSession('target-follow', 251, { pairing: 'piano_hoist' });
+    let sawFloorUp = false;
+    for (let i = 0; i < 30 * 28; i++) {
+      hoist.step(1);
+      const snap = hoist.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word?.startsWith('FLOOR ') || im.word === 'PENTHOUSE!!')) sawFloorUp = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawFloorUp).toBe(true);
+    expect((hoist.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
+
+    const hoistSlip = makeSession('idle', 251, { pairing: 'piano_hoist' });
+    hoistSlip.step(30 * 10);
+    // Idle starts near bottom; verify it never climbs and stays low
+    expect((hoistSlip.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBe(0);
+  });
 });
+
 
 

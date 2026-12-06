@@ -2841,6 +2841,12 @@ export interface ConveyorRig {
     rivalAngle?: number;
     rivalBonkedS?: number;
     factoryCharge?: number;
+    balanceTilt?: number;
+    balanceStack?: number;
+    launchCharge?: number;
+    launchFlight?: number;
+    climbHeight?: number;
+    climbSlipping?: boolean;
     t?: number;
   }): void;
   dispose(): void;
@@ -3403,6 +3409,187 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   addToonOutlines(factoryProps, mats, 0.036);
   root.add(factoryProps);
 
+  // 5) WAITER ON A BIKE TIGHTROPE RIG: High-Wire Cable + Circus End Towers + Towering Wobbling Silver Platter!
+  const balanceProps = new THREE.Group();
+  balanceProps.visible = false;
+  // Taut glowing steel high-wire spanning x = -11 -> +11 at y = 1.42!
+  const tightrope = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.065, 22, 8),
+    mats.toon('#eef6ff', { emissive: '#a8d8ff', emissiveIntensity: 0.35 }),
+  );
+  tightrope.rotation.z = Math.PI / 2;
+  tightrope.position.set(0, 1.42, 0);
+  balanceProps.add(tightrope);
+  // Crimson-and-gold Circus Tightrope End Towers flanking left & right
+  for (const tx of [-9.4, 9.4]) {
+    const tower = new THREE.Group();
+    tower.position.set(tx, 0, 0);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 4.2, 12), mats.toon('#e82038'));
+    pole.position.y = 2.1;
+    tower.add(pole);
+    const plat = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.0, 0.36, 16), mats.toon('#ffd836'));
+    plat.position.y = 1.38;
+    tower.add(plat);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), mats.toon('#ffd836'));
+    finial.position.y = 4.35;
+    tower.add(finial);
+    balanceProps.add(tower);
+  }
+  // Safety net stretched underneath the high-wire!
+  const safetyNet = new THREE.Mesh(
+    new THREE.BoxGeometry(17.5, 0.12, 3.2),
+    mats.toon('#fff5e0', { transparent: true, opacity: 0.55 }),
+  );
+  safetyNet.position.set(0, 0.32, 0);
+  balanceProps.add(safetyNet);
+  // Towering Waiter's Silver Platter Pivot held proudly forward above the cyclist's hand!
+  const platterPivot = new THREE.Group();
+  platterPivot.position.set(0.75, 3.45, 0);
+  // Raised waiter forearm holding the tray!
+  const waiterArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.65, 6, 8), mats.toon('#ffffff'));
+  waiterArm.position.set(0, -0.4, 0);
+  platterPivot.add(waiterArm);
+  const silverTray = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.06, 0.92, 0.12, 24),
+    mats.toon('#eef6ff', { emissive: '#94cfff', emissiveIntensity: 0.2 }),
+  );
+  platterPivot.add(silverTray);
+  const trayRim = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.055, 8, 24), mats.toon('#ffd836'));
+  trayRim.rotation.x = Math.PI / 2;
+  trayRim.position.y = 0.05;
+  platterPivot.add(trayRim);
+  // 6 Stackable Fancy Courses (porcelain plates, clinking glasses & crowning silver cloche dome!)
+  const platterCourses: THREE.Group[] = [];
+  for (let i = 0; i < 6; i++) {
+    const c = new THREE.Group();
+    c.position.y = 0.1 + i * 0.31;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.74 - i * 0.05, 0.62 - i * 0.04, 0.1, 18), mats.toon('#ffffff'));
+    c.add(plate);
+    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.7 - i * 0.05, 0.028, 6, 18), mats.toon('#ffd836'));
+    goldBand.rotation.x = Math.PI / 2;
+    goldBand.position.y = 0.04;
+    c.add(goldBand);
+    if (i % 2 === 0) {
+      // Shiny silver cloche dome with gold handle knob!
+      const cloche = new THREE.Mesh(
+        new THREE.SphereGeometry(0.46 - i * 0.03, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        mats.toon('#d8e6f5'),
+      );
+      cloche.position.y = 0.05;
+      c.add(cloche);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), mats.toon('#ffd836'));
+      knob.position.y = 0.52 - i * 0.03;
+      c.add(knob);
+    } else {
+      // Twin golden champagne flutes balancing on the plate!
+      for (const gx of [-0.24, 0.24]) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.05, 0.2, 8), mats.toon('#eef6ff'));
+        stem.position.set(gx, 0.15, 0);
+        c.add(stem);
+        const cup = new THREE.Mesh(
+          new THREE.ConeGeometry(0.12, 0.22, 10),
+          mats.toon('#fff599', { emissive: '#ffd836', emissiveIntensity: 0.35 }),
+        );
+        cup.rotation.x = Math.PI;
+        cup.position.set(gx, 0.3, 0);
+        c.add(cup);
+      }
+    }
+    platterPivot.add(c);
+    platterCourses.push(c);
+  }
+  balanceProps.add(platterPivot);
+  enableShadows(balanceProps);
+  addToonOutlines(balanceProps, mats, 0.032);
+  root.add(balanceProps);
+
+  // 6) BIKE-POWERED CARNIVAL SLINGSHOT RIG: Giant Y-Frame + Stretchy Neon Elastic Bands + Flying Projectile + Bullseye!
+  const launcherProps = new THREE.Group();
+  launcherProps.visible = false;
+  // Wooden Carnival Range Lane + Target Bullseye Pad on the right (x = +4.65)!
+  const lanePlank = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.28, 4.4), mats.toon('#c48440'));
+  lanePlank.position.set(0.6, 0.18, 0);
+  lanePlank.receiveShadow = true;
+  launcherProps.add(lanePlank);
+  for (const [br, bc] of [[2.1, '#ff2442'], [1.4, '#ffffff'], [0.7, '#ff2442']] as const) {
+    const bull = new THREE.Mesh(new THREE.CylinderGeometry(br, br, 0.08, 24), mats.toon(bc));
+    bull.position.set(4.65, 0.35 + (2.2 - br) * 0.02, 0);
+    launcherProps.add(bull);
+  }
+  // Giant Crimson & Gold Y-Frame Slingshot anchored at x = -1.65!
+  const slingPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 1.35, 10), mats.toon('#ff2442'));
+  slingPost.position.set(-1.65, 0.85, 0);
+  launcherProps.add(slingPost);
+  for (const sz of [-1, 1]) {
+    const forkArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 1.3, 6, 10), mats.toon('#ff2442'));
+    forkArm.rotation.x = sz * -0.52;
+    forkArm.position.set(-1.65, 2.02, sz * 0.52);
+    launcherProps.add(forkArm);
+    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), mats.toon('#ffd836'));
+    tipCap.position.set(-1.65, 2.62, sz * 0.94);
+    launcherProps.add(tipCap);
+  }
+  // Stretchy Neon-Yellow Elastic Slingshot Bands + Leather Pouch + Giant Cannonball/Duck Projectile!
+  const bandMat = new THREE.MeshToonMaterial({ color: '#ffd836', emissive: '#ffaa00', emissiveIntensity: 0.35 });
+  const bandL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), bandMat);
+  const bandR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 8), bandMat);
+  launcherProps.add(bandL, bandR);
+  const slingPouch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.65), mats.toon('#6b3f20'));
+  slingPouch.position.set(-1.85, 2.1, 0);
+  launcherProps.add(slingPouch);
+  const launchProj = new THREE.Group();
+  const projBall = new THREE.Mesh(
+    new THREE.SphereGeometry(0.58, 16, 14),
+    mats.toon('#ffe01b', { emissive: '#ffaa00', emissiveIntensity: 0.25 }),
+  );
+  launchProj.add(projBall);
+  const projBeak = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.48, 8), mats.toon('#ff6b1a'));
+  projBeak.rotation.z = -Math.PI / 2;
+  projBeak.position.set(0.62, 0.04, 0);
+  launchProj.add(projBeak);
+  for (const sz of [-0.22, 0.22]) {
+    const pEye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), mats.toon('#12121b'));
+    pEye.position.set(0.42, 0.24, sz);
+    launchProj.add(pEye);
+  }
+  launcherProps.add(launchProj);
+  enableShadows(launcherProps);
+  addToonOutlines(launcherProps, mats, 0.034);
+  root.add(launcherProps);
+
+  // 7) BIKE-POWERED PIANO HOIST CLIMB RIG: Overhead Tower Roof Crane Beam + Spinning Pulley Wheel + Taut Steel Cable!
+  const climbProps = new THREE.Group();
+  climbProps.visible = false;
+  const craneBeam = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.38, 0.45), mats.toon('#e82038'));
+  craneBeam.position.set(-3.6, 6.85, 0);
+  climbProps.add(craneBeam);
+  const craneWheel = new THREE.Group();
+  craneWheel.position.set(-2.35, 6.65, 0);
+  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.11, 8, 18), mats.toon('#ffd026'));
+  craneWheel.add(wheelRim);
+  for (let s = 0; s < 4; s++) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.96, 0.08), mats.toon('#ffd026'));
+    sp.rotation.z = (s * Math.PI) / 4;
+    craneWheel.add(sp);
+  }
+  climbProps.add(craneWheel);
+  const climbCableMat = new THREE.MeshToonMaterial({ color: '#eef6ff', emissive: '#ffd836', emissiveIntensity: 0.2 });
+  // Diagonal haul cable from bike front pulley (x = +0.55, y = 1.38) up to roof crane wheel (x = -2.35, y = 6.65)
+  const climbCableDiag = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8), climbCableMat);
+  const diagP0 = new THREE.Vector3(0.55, 1.38, 0);
+  const diagP1 = new THREE.Vector3(-2.35, 6.65, 0);
+  const diagSpan = new THREE.Vector3().subVectors(diagP1, diagP0);
+  climbCableDiag.position.copy(diagP0).addScaledVector(diagSpan, 0.5);
+  climbCableDiag.scale.set(1, diagSpan.length(), 1);
+  climbCableDiag.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), diagSpan.clone().normalize());
+  climbProps.add(climbCableDiag);
+  // Vertical drop cable from roof crane wheel straight down to the Grand Piano!
+  const climbCableVert = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), climbCableMat);
+  climbProps.add(climbCableVert);
+  enableShadows(climbProps);
+  addToonOutlines(climbProps, mats, 0.032);
+  root.add(climbProps);
+
   let activeWeapon: WeaponId | null = null;
   let activeMode: WaveMode = 'conveyor';
   let cutterMesh: THREE.Group | null = null;
@@ -3426,13 +3613,21 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       cutterMesh = null;
     }
 
-    // Swap track surface & props cleanly for Conveyor vs Swamp Rapids vs Harbor Pier vs Chill Breaks vs Factory Siege!
+    // Swap track surface & props cleanly for every linear battle-bike mode!
     const isWater = mode === 'chomp' || mode === 'winch';
     const isLoading = mode === 'loading';
     const isFactory = mode === 'factory';
+    const isBalance = mode === 'balance';
+    const isLauncher = mode === 'launcher';
+    const isClimb = mode === 'climb';
     beltMat.map = isLoading ? loadingTex : isWater ? riverTex : beltTex;
     beltMat.needsUpdate = true;
-    belt.visible = !isFactory && !(isLoading && id !== 'loading_crank');
+    belt.visible =
+      !isFactory &&
+      !isBalance &&
+      !isLauncher &&
+      !isClimb &&
+      !(isLoading && id !== 'loading_crank');
     conveyorProps.visible = mode === 'conveyor';
     dockProps.visible = isWater;
     loadingProps.visible = isLoading;
@@ -3440,9 +3635,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     laundrySub.visible = isLoading && id === 'laundry_drum';
     vinylSub.visible = isLoading && id === 'vinyl_deck';
     factoryProps.visible = isFactory;
+    balanceProps.visible = isBalance;
+    launcherProps.visible = isLauncher;
+    climbProps.visible = isClimb;
     fishingRodGroup.visible = mode === 'winch';
     sparkFender.visible = mode === 'conveyor';
-    driveChain.visible = mode !== 'chomp' && !isFactory;
+    driveChain.visible = mode !== 'chomp' && !isFactory && !isBalance && !isLauncher;
     winchRope.visible = mode === 'winch';
     winchHook.visible = mode === 'winch';
     cutterHub.rotation.set(0, 0, 0);
@@ -3673,11 +3871,11 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         spoke.rotation.z = a;
         cg.add(spoke);
       }
-    } else if (id === 'factory_belt' || id === 'factory_press') {
-      // Factory mode keeps the player's own intact front wheel on the left — no front-fork replacement needed!
+    } else if (id === 'factory_belt' || id === 'factory_press' || id === 'waiter_tray' || id === 'slingshot') {
+      // Intact-bike modes keep the player's own front wheel — no front-fork replacement needed!
     } else {
-      // Detailed Deep-Sea Anodized Spinning/Trolling Reel mounted on the bike's front fork!
-      const navyMat = mats.toon('#16386e');
+      // Detailed Deep-Sea Anodized Spinning/Trolling Reel (used on Harbor Winch & Heavy Piano Hoist Pulley!)
+      const navyMat = mats.toon(id === 'piano_pulley' ? '#5e2c14' : '#16386e');
       const goldMat = mats.toon('#ffd026', { emissive: '#ff9900', emissiveIntensity: 0.2 });
       const lineSpoolMat = mats.toon('#eef6ff');
       // Wound white braided-line spool core with subtle ridge bands
@@ -3689,7 +3887,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         lineBand.position.z = sz;
         cg.add(lineBand);
       }
-      // Perforated metallic navy & gold side-plates
+      // Perforated metallic navy/brass & gold side-plates
       for (const sz of [-0.56, 0.56]) {
         const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.14, 20), navyMat);
         plate.rotation.x = Math.PI / 2;
@@ -3765,6 +3963,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       rivalAngle = 0,
       rivalBonkedS = 0,
       factoryCharge = 0,
+      balanceTilt = 0,
+      balanceStack = 1,
+      launchCharge = 0,
+      launchFlight = 0,
+      climbHeight = 0.08,
+      climbSlipping = false,
       t = 0,
     }) {
       root.visible = active;
@@ -3782,7 +3986,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
       // Hide & drop front-wheel bike contraption together with the rider as curtains open — zero floating tools!
       const isFactory = mode === 'factory';
-      const showTool = visible && dropY < 12.5 && !isFactory;
+      const isIntactBike = isFactory || mode === 'balance' || mode === 'launcher';
+      const showTool = visible && dropY < 12.5 && !isIntactBike;
       frontFork.visible = showTool;
       cutterHub.visible = showTool;
       fishingRodGroup.visible = mode === 'winch' && showTool;
@@ -3795,7 +4000,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
       // Shudder front wheel on paper jam, heavy winch strain, OR over-speed alligator jaw chatter!
       const jamJitter = jamPct > 0.15 ? Math.sin(t * 48) * jamPct * 0.12 : 0;
-      const winchJitter = mode === 'winch' && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
+      const winchJitter = (mode === 'winch' || mode === 'climb') && winchTension > 0.65 ? Math.sin(t * 52) * 0.055 : 0;
       const chatterJitter = mode === 'chomp' && jawChatter ? Math.sin(t * 68) * 0.09 : 0;
       cutterHub.position.set(0.55 + jamJitter + winchJitter + chatterJitter, 1.38 + dropY, 0);
 
@@ -3836,7 +4041,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           p.position.y = 0.04 + jawOpen * 0.08;
         }
       } else {
-        // Front-wheel Saw / Shredder / Grater / Deep-Sea Reel / Chill Flywheels spin 1:1 with the pedals!
+        // Front-wheel Saw / Shredder / Grater / Deep-Sea Reel / Chill Flywheels / Piano Pulley spin 1:1 with the pedals!
         cutterHub.scale.set(xzDrop, syDrop, xzDrop);
         cutterHub.rotation.z = angle;
       }
@@ -3904,7 +4109,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       // Inverted Factory Siege Animation: Stamping Press Ram + Gear + Rival Cyclist & Spinning Defensive Weapon!
       if (isFactory) {
         const ch = Math.max(0, Math.min(1, factoryCharge));
-        // Ram lifts smoothly as charge builds, then plunges down sharply right before stamping out an enemy!
         const plunge = ch > 0.85 ? ((ch - 0.85) / 0.15) * 1.35 : (1 - ch) * 0.22;
         factoryRam.position.y = 2.65 - plunge;
         pressGear.rotation.z = -angle * 1.25;
@@ -3915,6 +4119,75 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
           rivalRider.rotation.z = Math.sin(t * 28) * 0.18;
         } else {
           rivalRider.rotation.z = Math.sin(t * 9) * 0.04;
+        }
+      }
+
+      // Waiter on a Bike Tightrope Animation: Wobbling Silver Platter & Stacking Courses!
+      if (mode === 'balance') {
+        const showPlatter = visible && dropY < 12.5;
+        platterPivot.visible = showPlatter;
+        platterPivot.position.set(0.78, 3.45 + dropY, 0);
+        // Dramatic comedy platter lean responding directly to balanceTilt!
+        const wobbleJiggle = Math.abs(balanceTilt) > 0.55 ? Math.sin(t * 24) * 0.08 : Math.sin(t * 5) * 0.025;
+        platterPivot.rotation.z = -balanceTilt * 0.56 + wobbleJiggle;
+        for (let i = 0; i < platterCourses.length; i++) {
+          const c = platterCourses[i]!;
+          c.visible = i < balanceStack;
+          // Higher stacked plates sway with playful cascading lag!
+          c.position.x = Math.sin(t * 7 + i * 0.7) * (0.02 + Math.abs(balanceTilt) * 0.06) * (i + 1);
+        }
+      }
+
+      // Bike-Powered Carnival Slingshot Animation: Stretchy Elastic Bands + Parabolic Duck Cannonball Flight!
+      if (mode === 'launcher') {
+        const ch = Math.max(0, Math.min(1, launchCharge));
+        const fl = Math.max(0, Math.min(1, launchFlight));
+        const drawBack = fl > 0 ? Math.max(0, 1 - fl * 6) : ch;
+        const pouchX = -1.75 - drawBack * 1.55;
+        const pouchY = 2.45 - drawBack * 0.35;
+        slingPouch.position.set(pouchX, pouchY, 0);
+        // Stretch both elastic bands cleanly from the Y-fork tips to the sliding pouch!
+        const placeBand = (band: THREE.Mesh, tipZ: number) => {
+          ropeP0.set(-1.65, 2.62, tipZ);
+          ropeP1.set(pouchX, pouchY, tipZ * 0.25);
+          ropeDir.subVectors(ropeP1, ropeP0);
+          const len = Math.max(0.1, ropeDir.length());
+          band.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
+          band.scale.set(1 - drawBack * 0.25, len, 1 - drawBack * 0.25);
+          band.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+        };
+        placeBand(bandL, -0.94);
+        placeBand(bandR, 0.94);
+        bandMat.emissiveIntensity = 0.25 + drawBack * 0.75;
+        if (fl > 0) {
+          launchProj.visible = true;
+          const px = -1.6 + fl * 6.3;
+          const py = 2.3 + Math.sin(fl * Math.PI) * 3.1 - fl * 0.95;
+          launchProj.position.set(px, py, 0);
+          launchProj.rotation.z = -fl * Math.PI * 5;
+        } else {
+          launchProj.visible = true;
+          launchProj.position.set(pouchX + 0.38, pouchY + 0.1, 0);
+          launchProj.rotation.z = Math.sin(t * 24) * drawBack * 0.12;
+        }
+      }
+
+      // Bike-Powered Piano Hoist Climb Animation: Overhead Crane Pulley + Dynamic Vertical Hoist Cable!
+      if (mode === 'climb') {
+        craneWheel.rotation.z = angle * 1.1;
+        const pianoTopY = 1.65 + climbHeight * 4.75;
+        const craneY = 6.65;
+        const cableLen = Math.max(0.25, craneY - pianoTopY);
+        climbCableVert.position.set(-2.35, pianoTopY + cableLen * 0.5, 0);
+        climbCableVert.scale.set(1, cableLen, 1);
+        if (climbSlipping) {
+          climbCableMat.color.set('#ff6b2b');
+          climbCableMat.emissive.set('#ff2442');
+          climbCableMat.emissiveIntensity = 0.55 + Math.abs(Math.sin(t * 22)) * 0.45;
+        } else {
+          climbCableMat.color.set('#eef6ff');
+          climbCableMat.emissive.set('#ffd836');
+          climbCableMat.emissiveIntensity = 0.2 + winchTension * 0.5;
         }
       }
 
@@ -3930,6 +4203,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       beltMat.dispose();
       gatorEyeMat.dispose();
       barFillMat.dispose();
+      bandMat.dispose();
+      climbCableMat.dispose();
     },
   };
 }

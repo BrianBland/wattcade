@@ -281,10 +281,17 @@ export class SpinFuRenderer implements GameRenderer {
     const riderVisible = snap.weapon.visible && riderDropY < 12.5;
     this.riderRig.root.visible = riderVisible;
     if (inConveyor) {
-      this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
-      this.riderRig.body.rotation.y = -Math.PI / 2;
-      this.riderRig.frontWheel.visible = false;
-      this.riderRig.wheelHub.visible = false;
+      if (snap.conveyor.mode === 'factory') {
+        this.riderRig.root.position.set(-4.35, 0.14 + riderDropY, 1.45);
+        this.riderRig.body.rotation.y = Math.PI / 2;
+        this.riderRig.frontWheel.visible = true;
+        this.riderRig.wheelHub.visible = false;
+      } else {
+        this.riderRig.root.position.set(2.74, (isWaterDock ? 0.22 : 0.14) + riderDropY, 1.45);
+        this.riderRig.body.rotation.y = -Math.PI / 2;
+        this.riderRig.frontWheel.visible = false;
+        this.riderRig.wheelHub.visible = false;
+      }
     } else {
       this.riderRig.root.position.set(0, riderDropY, 0);
       this.riderRig.body.rotation.y = 0;
@@ -417,6 +424,9 @@ export class SpinFuRenderer implements GameRenderer {
           catchPos: catchItem ? { x: catchItem.x, y: catchItem.y } : null,
           loadingPct: snap.conveyor.loadingPct,
           loadingStalled: snap.conveyor.loadingStalled,
+          rivalAngle: snap.conveyor.rivalAngle,
+          rivalBonkedS: snap.conveyor.rivalBonkedS,
+          factoryCharge: snap.conveyor.factoryCharge,
           t: snap.t,
         });
       }

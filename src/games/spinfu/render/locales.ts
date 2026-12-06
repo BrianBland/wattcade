@@ -40,6 +40,9 @@ const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; groun
   office: { bg: '#d4e6fa', fog: '#e8f2fc', rim: '#3b4e73', ground: '#7d92b3' },
   swamp: { bg: '#7ce2c8', fog: '#b5f5e2', rim: '#5e3c1e', ground: '#ffffff', groundTex: 'bayouWater' },
   loading_screen: { bg: '#0c1538', fog: '#162459', rim: '#00f0ff', ground: '#ffffff', groundTex: 'loadingGrid' },
+  laundry: { bg: '#b8f2ff', fog: '#def8ff', rim: '#4de6ff', ground: '#dff7f0' },
+  lounge: { bg: '#261438', fog: '#3b1e54', rim: '#ff4da6', ground: '#4a2c24' },
+  factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#4e5870' },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -2201,6 +2204,147 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       break;
     }
 
+    case 'laundry': {
+      // Pastel Sunlit Laundromat: mint tiled back wall, row of stacked front-load washers, oversized detergent jugs & colorful clothesline!
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(42, 6.4, 0.55), mats.toon('#e8fbff'));
+      wall.position.set(0, 3.2, -7.8);
+      group.add(wall);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(42, 0.55, 0.62), mats.toon('#66e0ff'));
+      stripe.position.set(0, 2.2, -7.75);
+      group.add(stripe);
+      for (const wx of [-9.6, -5.2, -0.8, 3.6, 8.0]) {
+        const cab = new THREE.Group();
+        cab.position.set(wx, 0, -6.2);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 2.1), mats.toon('#ffffff'));
+        box.position.y = 1.7;
+        cab.add(box);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.52, 2.15), mats.toon('#8cecff'));
+        top.position.y = 3.25;
+        cab.add(top);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.14, 8, 18), mats.toon('#c8d9eb'));
+        ring.position.set(0, 1.55, 1.06);
+        cab.add(ring);
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.82, 16), mats.toon('#44a8e8'));
+        glass.position.set(0, 1.55, 1.04);
+        cab.add(glass);
+        // Giant colorful detergent jug perched on top of every other washer!
+        if (Math.abs(wx) > 2) {
+          const jug = new THREE.Mesh(
+            new THREE.BoxGeometry(0.68, 0.95, 0.48),
+            mats.toon(wx < 0 ? '#ff6b35' : '#39d98a'),
+          );
+          jug.position.set(0.65, 3.98, 0);
+          cab.add(jug);
+        }
+        group.add(cab);
+      }
+      // Swaying overhead clothesline strung with pastel tees & socks!
+      const line = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 26, 6), mats.toon('#ffffff'));
+      line.rotation.z = Math.PI / 2;
+      line.position.set(0, 5.5, -5.6);
+      group.add(line);
+      const shirtCols = ['#ff5ea8', '#ffd836', '#4de6ff', '#78f08a', '#c75bff'];
+      for (let i = 0; i < 7; i++) {
+        const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.14), mats.toon(shirtCols[i % shirtCols.length]!));
+        cloth.position.set(-9 + i * 3.0, 4.82, -5.6);
+        group.add(cloth);
+        swayParts.push({ obj: cloth, phase: i * 0.9 });
+      }
+      break;
+    }
+
+    case 'lounge': {
+      // Warm Retro Hi-Fi Vinyl Lounge: walnut paneling, glowing neon equalizer bars, vinyl shelves & groovy lava lamps!
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(42, 6.8, 0.55), mats.toon('#3d2247'));
+      wall.position.set(0, 3.4, -7.8);
+      group.add(wall);
+      const wainscot = new THREE.Mesh(new THREE.BoxGeometry(42, 2.2, 0.65), mats.toon('#7d4623'));
+      wainscot.position.set(0, 1.1, -7.75);
+      group.add(wainscot);
+      // Glowing Neon Equalizer Columns across the back wall!
+      const eqCols = ['#ff3b8d', '#ff9436', '#ffd836', '#39ff7a', '#00f0ff', '#c75bff'];
+      for (let i = 0; i < 9; i++) {
+        const col = eqCols[i % eqCols.length]!;
+        const barH = 1.6 + (i % 3) * 0.95;
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, barH, 0.45),
+          mats.toon(col, { emissive: col, emissiveIntensity: 0.68 }),
+        );
+        bar.position.set(-8 + i * 2.0, 2.4 + barH * 0.5, -7.2);
+        group.add(bar);
+        hopParts.push({ obj: bar, baseY: 2.4 + barH * 0.5, phase: i * 0.7 });
+      }
+      // Record Crates + Tall Retro Hi-Fi Speakers flanking left & right!
+      for (const sx of [-11.4, 11.4]) {
+        const spk = new THREE.Group();
+        spk.position.set(sx, 0, -5.8);
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 4.6, 1.9), mats.toon('#63371c'));
+        cab.position.y = 2.3;
+        spk.add(cab);
+        for (const [wy, wr] of [[1.45, 0.85], [3.25, 0.55]] as const) {
+          const cone = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr * 0.72, 0.18, 16), mats.toon('#1c1b29'));
+          cone.rotation.x = Math.PI / 2;
+          cone.position.set(0, wy, 0.96);
+          spk.add(cone);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(wr, 0.08, 8, 18),
+            mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
+          );
+          ring.position.set(0, wy, 1.02);
+          spk.add(ring);
+        }
+        group.add(spk);
+      }
+      break;
+    }
+
+    case 'factory': {
+      // Industrial Cartoon Toy Factory Floor: hazard-stripe back wall, giant overhead spinning gears, steam pipes & Rival spotlight!
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(44, 7.2, 0.6), mats.toon('#333d54'));
+      wall.position.set(0, 3.6, -7.8);
+      group.add(wall);
+      const stripeBand = new THREE.Mesh(
+        new THREE.BoxGeometry(44, 0.72, 0.68),
+        mats.toon('#ffffff', { tex: 'hazardStripe' }),
+      );
+      stripeBand.position.set(0, 0.55, -7.74);
+      group.add(stripeBand);
+      // Giant Spinning Overhead Factory Gear Wheels along the back wall!
+      for (const [gx, gy, gr, col] of [
+        [-9.2, 4.6, 1.85, '#ffd836'],
+        [-5.2, 3.6, 1.35, '#ff5c26'],
+        [0.4, 4.8, 2.0, '#4de6ff'],
+        [6.8, 4.2, 1.65, '#ff3b7d'],
+      ] as const) {
+        const gear = new THREE.Group();
+        gear.position.set(gx, gy, -7.1);
+        gear.add(new THREE.Mesh(new THREE.TorusGeometry(gr, 0.28, 8, 18), mats.toon(col)));
+        gear.add(new THREE.Mesh(new THREE.CylinderGeometry(gr * 0.35, gr * 0.35, 0.38, 12), mats.toon('#252d42')));
+        for (let tIdx = 0; tIdx < 8; tIdx++) {
+          const ta = (tIdx * Math.PI) / 4;
+          const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.48, 0.36), mats.toon(col));
+          tooth.position.set(Math.cos(ta) * (gr + 0.32), Math.sin(ta) * (gr + 0.32), 0);
+          tooth.rotation.z = ta;
+          gear.add(tooth);
+        }
+        group.add(gear);
+        spinParts.push(gear);
+      }
+      // Overhead Industrial Steam Pipes + Glowing Overhead Spotlight over the Rival Arena on the right!
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 34, 12), mats.toon('#6c7a96'));
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(0, 6.3, -6.5);
+      group.add(pipe);
+      const spotCone = new THREE.Mesh(
+        new THREE.ConeGeometry(2.7, 6.2, 16, 1, true),
+        mats.toon('#ff5577', { emissive: '#ff2442', emissiveIntensity: 0.45, transparent: true, opacity: 0.16, side: THREE.DoubleSide }),
+      );
+      spotCone.name = 'trail';
+      spotCone.position.set(4.65, 3.6, 1.45);
+      group.add(spotCone);
+      break;
+    }
+
     case 'loading_screen':
     default: {
       // Widescreen Infinite Retro Cyberspace Corridor (NO circular ring!)
@@ -2341,6 +2485,9 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     office: '#d6eaff',
     swamp: '#e8ff7a',
     loading_screen: '#00f0ff',
+    laundry: '#b8f7ff',
+    lounge: '#ff66b2',
+    factory: '#ffd836',
   };
 
   function switchLocale(locale: LocaleId, isLinear: boolean, scene: THREE.Scene): void {

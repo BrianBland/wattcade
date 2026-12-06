@@ -1,6 +1,7 @@
 import type { GameModule } from '../../contracts';
 import { achievements } from './achievements';
 import { drawCard } from './card';
+import { ROSTER } from './sim/roster';
 import { createSpinFuSim } from './sim/sim';
 import type { SpinFuOpts, SpinFuSave } from './sim/types';
 
@@ -11,7 +12,7 @@ export const module: GameModule = {
   blurb:
     'Wacky Japanese game-show workout! Your bike wheel spins absurd weapons 1:1 with your pedals—light gear to slice fast, heavy gear to smash big. Zero buttons, endless show.',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 11,
+  snapshotFormat: 12,
   liveCheckpoint: 'between waves',
   achievements,
   drawCard,
@@ -23,7 +24,7 @@ export const module: GameModule = {
     const catches = s.caughtSpecies?.length ?? 0;
     const meta =
       cleared > 0
-        ? ` · ${cleared}/18 acts${catches > 0 ? ` · ${catches} catches` : ''}${secrets > 0 ? ` · ★${secrets}` : ''}`
+        ? ` · ${cleared}/${ROSTER.length} acts${catches > 0 ? ` · ${catches} catches` : ''}${secrets > 0 ? ` · ★${secrets}` : ''}`
         : '';
     return `Best ${s.bestWaves ?? 0} waves · ${(s.bestScore ?? 0).toLocaleString()} pts${meta}`;
   },

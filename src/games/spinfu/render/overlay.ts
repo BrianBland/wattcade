@@ -415,30 +415,35 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
   if (snap.conveyor.mode === 'loading') {
     const pctInt = Math.min(100, Math.round(snap.conveyor.loadingPct));
     const stalled = snap.conveyor.loadingStalled;
+    const isLaundry = snap.pairingId === 'laundry_spin';
+    const isVinyl = snap.pairingId === 'vinyl_dj';
+    const mainCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : '#00f0ff';
+    const badgeText = stalled ? 'STALLED!' : isLaundry ? 'CLEAN' : isVinyl ? 'GROOVY' : 'LOADED';
+    const headerTitle = isLaundry ? 'SPIN CYCLE...' : isVinyl ? 'VINYL GROOVE...' : 'LOADING MORE GAME...';
     g.save();
     g.translate(cx, cy);
     g.rotate(0.04);
     g.scale(bounce, bounce);
-    comicText(g, `${pctInt}%`, 0, -8, Math.max(40, h * 0.84), stalled ? '#ff9500' : pctInt >= 100 ? '#39ff7a' : '#00f0ff', {
+    comicText(g, `${pctInt}%`, 0, -8, Math.max(40, h * 0.84), stalled ? '#ff9500' : pctInt >= 100 ? '#39ff7a' : mainCol, {
       ink: 7,
       shadow: 5,
       sticker: true,
     });
-    comicText(g, stalled ? 'STALLED!' : 'LOADED', 0, h * 0.42, Math.max(17, h * 0.34), '#ffffff', {
+    comicText(g, badgeText, 0, h * 0.42, Math.max(17, h * 0.34), '#ffffff', {
       ink: 5,
       shadow: 3,
     });
     g.restore();
 
-    // Cheeky 4th-wall "LOADING MORE GAME..." marquee & rotating status ticker!
+    // Chill recovery marquee & rotating status ticker!
     const lx = lay.safe.x + lay.safe.w / 2;
     const ly = lay.header.y + lay.header.h + 18;
     const pulse = stalled ? 1 + Math.sin(snap.t * 20) * 0.05 : 1 + Math.sin(snap.t * 7) * 0.025;
     g.save();
     g.translate(lx, ly);
     g.scale(pulse, pulse);
-    comicText(g, 'LOADING MORE GAME...', 0, -14, 26, '#00f0ff', { ink: 6, shadow: 4, sticker: true });
-    const statusText = stalled ? 'BUFFERING... PEDAL TO LOAD!!' : snap.conveyor.loadingStatus || 'SPINNING UP HAMSTERS...';
+    comicText(g, headerTitle, 0, -14, 26, mainCol, { ink: 6, shadow: 4, sticker: true });
+    const statusText = stalled ? 'PEDAL TO KEEP SPINNING!!' : snap.conveyor.loadingStatus || 'SPINNING UP...';
     comicText(g, statusText, 0, 20, 18, stalled ? '#ff9500' : '#fff566', { ink: 4, shadow: 3 });
     g.restore();
     return;
@@ -494,6 +499,37 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.strokeStyle = '#ffd836';
     g.stroke();
     comicText(g, 'SPIN!! JAM!', 0, 1, 20, '#ffffff', { ink: 4, shadow: 2 });
+    g.restore();
+  }
+
+  // Inverted Factory Siege: Stamping Press Charge Bar!
+  if (snap.conveyor.mode === 'factory') {
+    const fx = lay.safe.x + lay.safe.w / 2;
+    const fy = lay.header.y + lay.header.h + 24;
+    const fw = 236;
+    const fh = 22;
+    const sk = 10;
+    const pct = Math.max(0, Math.min(1, snap.conveyor.factoryCharge ?? 0));
+    const isHeavy = snap.weightClass === 'heavy';
+    g.save();
+    g.translate(fx, fy);
+    comicText(g, isHeavy ? 'MEGA PRESS CHARGE' : 'DUCK FACTORY STAMP', 0, -23, 19, '#ffd836', { ink: 4, shadow: 3 });
+    g.beginPath();
+    g.moveTo(-fw / 2 + sk, -fh / 2);
+    g.lineTo(fw / 2 + sk, -fh / 2);
+    g.lineTo(fw / 2 - sk, fh / 2);
+    g.lineTo(-fw / 2 - sk, fh / 2);
+    g.closePath();
+    g.fillStyle = '#18102e';
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = isHeavy ? '#ff5c26' : '#00f0ff';
+    g.fillRect(-fw / 2 - sk, -fh / 2, (fw + sk * 2) * pct, fh);
+    g.restore();
+    g.lineWidth = 4;
+    g.strokeStyle = '#ffd836';
+    g.stroke();
     g.restore();
   }
 

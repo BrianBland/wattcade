@@ -262,6 +262,34 @@ export class SpinFuAudio {
             b.stop(st + 0.16);
             break;
           }
+          case 'laundry': {
+            // Gentle sloshing soap suds & soft spin hum!
+            this.noiseBurst(ctx, out, noise, st, 460 + (step % 2) * 140, 0.28, 0.013 * volScale);
+            break;
+          }
+          case 'lounge': {
+            // Warm vinyl crackle pop + mellow lo-fi Rhodes chord ping!
+            if (step % 2 === 0) {
+              this.noiseBurst(ctx, out, noise, st + 0.03, 4200, 0.015, 0.007 * volScale);
+              const chord = [261.63, 329.63, 392.0, 493.88][step % 4]!;
+              const rh = ctx.createOscillator();
+              const rg = ctx.createGain();
+              rh.type = 'sine';
+              rh.frequency.setValueAtTime(chord, st);
+              rg.gain.setValueAtTime(0.011 * volScale, st);
+              rg.gain.exponentialRampToValueAtTime(0.0001, st + 0.36);
+              rh.connect(rg);
+              rg.connect(out);
+              rh.start(st);
+              rh.stop(st + 0.38);
+            }
+            break;
+          }
+          case 'factory': {
+            // Rhythmic industrial steam hiss & distant piston thump!
+            this.noiseBurst(ctx, out, noise, st, 1250 + (step % 3) * 180, 0.16, 0.012 * volScale);
+            break;
+          }
           default: {
             // Light studio room-tone warmth
             if (step % 3 === 0) {

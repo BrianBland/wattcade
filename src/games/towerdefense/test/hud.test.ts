@@ -74,7 +74,7 @@ it('the landscape card shows the round, the wave, what leads and an upright rada
   expect(card.hidden).toBe(false);
   expect(hud.root.querySelector('.td-status')?.textContent).toContain('ROUND 2/4');
   expect(card.textContent).toContain('Rising wave');
-  expect(card.textContent).toContain('Red leads');
+  expect(card.textContent).toContain('Orange leads');
   expect(card.textContent).toContain('64s · then a heavier wave');
   expect(card.textContent).not.toMatch(/trough|peak|build any time/i);
   const radar = card.querySelector('.td-radar.v')!;

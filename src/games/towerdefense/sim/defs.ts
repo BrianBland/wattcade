@@ -10,6 +10,11 @@ export const ELEMENTS: Element[] = ['blue', 'red', 'purple'];
 export const WEAPONS: Weapon[] = ['gatling', 'flame', 'rail'];
 export const WEAPON_ELEMENT: Record<Weapon, Element> = { gatling: 'blue', flame: 'red', rail: 'purple' };
 export const ELEMENT_WEAPON: Record<Element, Weapon> = { blue: 'gatling', red: 'flame', purple: 'rail' };
+/**
+ * What the rider calls each brood. The ids are the old colour names; the colours now follow the Zwift Ride's face keys
+ * (Y blue = Gatling, Z orange = Fireball, B magenta = Railgun), so 'red' is drawn orange and 'purple' magenta.
+ */
+export const ELEMENT_NAME: Record<Element, string> = { blue: 'blue', red: 'orange', purple: 'magenta' };
 export type Matchup = Record<Weapon, Record<Element, number>>;
 /** Crystal shatters under bullets, fuel bladders ignite, sealed plates need piercing. */
 export const MATCHUP: Matchup = {

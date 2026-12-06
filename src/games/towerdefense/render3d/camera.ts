@@ -137,6 +137,8 @@ export class Director {
   private introUntil = -1; private introAt = -99; private introIds: number[] = [];
   /** the kinds (and bosses) already introduced this level */
   private introduced = new Set<string>();
+  /** dev: `?intros=0` on the game page keeps the view (screenshots) */
+  intros = true;
   private ov: Pose | null = null; private ovKey = '';
 
   /** forget everything (a new level or run) */
@@ -218,7 +220,7 @@ export class Director {
     if (s.padCursor >= 0 && this.cursor >= 0 && s.padCursor !== this.cursor) { this.manual = null; this.introUntil = -1; }
     this.cursor = s.padCursor;
     if (s.workshop) { this.buildPad = s.workshop.pad; this.buildUntil = now + BUILD_S; this.introUntil = -1; }
-    if (run) this.watchIntros(s, now);
+    if (run && this.intros) this.watchIntros(s, now);
     if (this.manual && now - this.manual.at < FREE_S && run) { this.mode = 'free'; return this.manual.pose; }
     this.manual = null;
     if (!run) { this.mode = 'view'; return ov; }

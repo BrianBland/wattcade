@@ -57,7 +57,7 @@ function button(g: CanvasRenderingContext2D, b: Box, label: string, sub: string,
   g.restore();
 }
 
-const WEAPON_KEYS = [['Y', 'gatling', 'Gatling', '#55baff'], ['B', 'flame', 'Fireball', '#ff7855'], ['Z', 'rail', 'Railgun', '#c790ff']] as const;
+const WEAPON_KEYS = [['Y', 'gatling', 'Gatling', '#55baff'], ['Z', 'flame', 'Fireball', '#ff9440'], ['B', 'rail', 'Railgun', '#ff5a92']] as const;
 
 export function drawDock(g: CanvasRenderingContext2D, s: TdSnapshot, L: TdLayout, powerZone: number): Hit[] {
   const hits: Hit[] = [], d = L.dock;

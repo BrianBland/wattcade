@@ -11,10 +11,10 @@ import * as THREE from './three';
 import { V, rng, smooth } from './util';
 import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount, rigM } from './kit';
 
-const M = broodMaterials({ dark: 0x1a0a28, light: 0x5c2c80, vein: 0x08030e, glow: [200, 90, 255], membrane: 0x2a1238, memGlow: 0x8a34d0, blade: 0x220e30, bladeGlow: 0x1c0830, eye: 0xe0a0ff, ichor: 0x5a1a8a, ichorGlow: 0x3a0a66 }, 141);
+const M = broodMaterials({ dark: 0x280a17, light: 0x802c4d, vein: 0x0e0309, glow: [255, 90, 139], membrane: 0x38121f, memGlow: 0xd03475, blade: 0x300e1b, bladeGlow: 0x30081b, eye: 0xffa0bc, ichor: 0x8a1a46, ichorGlow: 0x660a33 }, 141);
 const P = broodMaterials({ dark: 0x0a1430, light: 0x2a58aa, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 171);
-const SAC = new THREE.MeshPhysicalMaterial({ color: 0x5a2a7a, emissive: 0x9a3ae0, emissiveMap: M.tex.GL, emissiveIntensity: 1.4, roughness: 0.25, clearcoat: 1, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
-const EGG = new THREE.MeshPhysicalMaterial({ color: 0x12081a, roughness: 0.15, clearcoat: 1, emissive: 0x5a1a90, emissiveIntensity: 0.5 });
+const SAC = new THREE.MeshPhysicalMaterial({ color: 0x7a2a47, emissive: 0xe03a7a, emissiveMap: M.tex.GL, emissiveIntensity: 1.4, roughness: 0.25, clearcoat: 1, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+const EGG = new THREE.MeshPhysicalMaterial({ color: 0x1a080f, roughness: 0.15, clearcoat: 1, emissive: 0x901a4c, emissiveIntensity: 0.5 });
 const PETAL = M.plate.clone(); PETAL.side = THREE.DoubleSide;
 const SHELL_MATS = [M.shell, M.leg, M.plate, PETAL];
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane, SAC].map((m) => [m, m.emissive.clone()]));
@@ -45,7 +45,7 @@ interface Flier { obj: THREE.Object3D; vel: THREE.Vector3; ang: THREE.Vector3; r
 export class Broodmother implements Alien {
   readonly name = 'Clutchbearer'; readonly flying = false;
   readonly centre = new THREE.Vector3(); readonly gibCentre = new THREE.Vector3();
-  readonly glow = new THREE.PointLight(0xb050ff, 0.6, 2, 2);
+  readonly glow = new THREE.PointLight(0xff5099, 0.6, 2, 2);
   private segs: THREE.Group[] = []; private springs: Spring[] = []; private legs: LegRig[] = [];
   private petals: Array<{ g: THREE.Group; side: number; open: number }> = []; private eggs: Array<{ m: THREE.Mesh; base: THREE.Vector3; ph: number }> = [];
   private ribs: Array<{ m: THREE.Mesh; base: THREE.Vector3; scale: THREE.Vector3 }> = []; private sacTorn!: THREE.Mesh;
@@ -88,11 +88,11 @@ export class Broodmother implements Alien {
       const rig = { pair, side, seg: REST[pair][2], coxa: mesh(coxaG, M.plate, env.scene), femur: mesh(femurG, M.leg, env.scene), claw: mesh(clawG, M.blade, env.scene) };
       this.legs.push(rig); this.all.push(rig.coxa, rig.femur, rig.claw);
     }
-    this.ichor = new Ichor(env, M.ichor, 0x2a0a40, 160);
+    this.ichor = new Ichor(env, M.ichor, 0x400a1e, 160);
     this.sac = this.segs[CHEST].children.find((c) => (c as THREE.Mesh).material === SAC) as THREE.Mesh;
     this.shreds = new THREE.Group(); this.segs[CHEST].add(this.shreds); this.shreds.visible = false;
     for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2, sh = mesh(spikeGeo(0.03, 0.08 + R() * 0.05, 0.8, 0.2), SAC, this.shreds); sh.position.set(Math.cos(a) * 0.2, 0.02, Math.sin(a) * 0.17); sh.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); }
-    this.goo = mesh(new THREE.CircleGeometry(0.2, 32).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x1c0630, emissive: 0x3a0a66, emissiveIntensity: 0.5, roughness: 0.08, clearcoat: 1 }), this.segs[CHEST]);
+    this.goo = mesh(new THREE.CircleGeometry(0.2, 32).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x300619, emissive: 0x660a33, emissiveIntensity: 0.5, roughness: 0.08, clearcoat: 1 }), this.segs[CHEST]);
     this.goo.scale.set(1.42, 1, 1.08); this.goo.position.y = 0.012; this.goo.visible = false;
     for (let i = 0; i < 4; i++) { const p = new Skitter(env, 300 + i); p.hide(); this.pups.push(p); }
     env.scene.add(this.glow);
@@ -266,7 +266,7 @@ export class Broodmother implements Alien {
     for (const [m, c] of BASE_EMISSIVE) m.emissive.copy(c).lerp(EMBER, bu * 0.7).lerp(SHOCK, te * 0.8);
     for (const m of SHELL_MATS) { m.color.copy(BASE_COLOR.get(m)!).multiplyScalar(1 - this.char * 0.8); m.emissiveIntensity = (m === M.leg ? 0.45 : 0.85) * (1 + this.flash * 2.5 + te * 1.2) * life; }
     SAC.emissiveIntensity = (1.3 + 0.35 * Math.sin(t * 2.2) + this.flash * 1.5) * life; M.membrane.emissiveIntensity = (1 + 0.3 * Math.sin(t * 2.7)) * life;
-    M.eyeGlow.color.setHex(0xe0a0ff).lerp(SHOCK, te * 0.6).multiplyScalar(life);
+    M.eyeGlow.color.setHex(0xffa0bc).lerp(SHOCK, te * 0.6).multiplyScalar(life);
     const walk = mode === 'walk', idle = mode !== 'still';
     const act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.6);
     const lo = SEGS[SEGS.length - 1].off + 0.8, span = this.env.length - 0.8 - lo;

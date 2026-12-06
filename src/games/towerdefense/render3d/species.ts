@@ -82,8 +82,9 @@ const BUL_M: Mats = { ...BUL_B };
     return [255 * Math.min(1, k * 0.85), 120 * k, 255 * Math.min(1, k * 1.1)];
   });
   const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.82, roughness: r, emissive: 0x000000 });
-  BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(2.2, 0.7, 4), emissiveMap: MAG });
-  BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(1.5, 0.45, 2.8), emissiveMap: MAG });
+  // (the core draws its outer face now that pods wind outward: a dimmer glow keeps the purple to the seams)
+  BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(0.6, 0.18, 1.1), emissiveMap: MAG });
+  BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0828, roughness: 0.55, emissive: new THREE.Color(0.55, 0.16, 1.0), emissiveMap: MAG });
   // near-black forged scales: brushed grain along each scale, and the magma glowing through along the outline and
   // up into the pointed tip (u runs round the scale's section, so its rims are u = 0, ½, 1; v runs base to tip)
   const SCALE_MAP = paint(64, 128, (x, y) => { const k = 0.75 + (fbm(x / 3, y / 24, 251) - 0.5) * 0.5; return [24 * k, 21 * k, 30 * k]; });
@@ -127,7 +128,8 @@ function scaleRows(g: THREE.Object3D, mesh: Mesher, M: Mats, d: SegSpec, rows: n
     }
   }
 }
-const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 0.85, nose: 0.9 } });
+// the core sits just inside the scales (an ellipse section, slightly smaller), so only the seams between them show it
+const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { W: W * 0.84, Ht: Ht * 0.84, Hb: Ht * 0.45 * 0.84, keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 1, nose: 0.9, lumps: 0.3 } });
 const BULWARK: Spec = {
   name: 'Bulwark', seed: 241, M: BUL_M, glow: 0xa040ff, eye: 0xd7a0ff, light: 0x9a40ff, splat: 0x2a0844, size: 0.2, gap: 0.92,
   segs: [
@@ -315,65 +317,109 @@ const STORM: Spec = {
   },
 };
 
-// ---------- Molten Tyrant (red): a giant slug of cooling lava ----------
-// a basalt crust split by glowing cracks over a molten body, a hump of a mantle, eye stalks with burning bulbs, a
-// glowing foot fringe; it glides without legs and drips molten ooze that pools and cools behind it
+// ---------- Molten Tyrant (red; shown to players as Emberglut): a giant slug of cooling lava ----------
+// one long, heavy body (its segments overlap deeply, so it reads as a single hull) under big basalt plates, split by a
+// few deep fissures that glow and pulse while the rest of the seams have cooled dark; a hood over the head, ember-tipped
+// eye stalks, a glowing mouth slit, and a molten foot of lava floes spreading where it meets the ground. A slow
+// peristaltic wave rolls back along it as it glides, and it drips ooze that pools and cools behind it.
 const MOL_B = broodMaterials({ dark: 0x1a0a06, light: 0x4a2418, vein: 0x0a0402, glow: [255, 110, 30], membrane: 0x3a1006, memGlow: 0xff5a10, blade: 0x120806, bladeGlow: 0x2a0802, eye: 0xffc060, ichor: 0xff6a18, ichorGlow: 0xff4a08 }, 311);
 const MOL_M: Mats = { ...MOL_B };
+/** Voronoi plates for the crust, laid out on a pod's (around, along) UVs: about 8 plates round the body and 4 along a
+ *  segment, so on the hull they come out roughly square. `hot` marks the few fissures that glow (the rest cooled). */
+const crustCell = (x: number, y: number) => {
+  const wx = x + (fbm(x / 40, y / 40, 317) - 0.5) * 28, wy = y + (fbm(x / 40 + 7, y / 40, 318) - 0.5) * 28; // warped: no two plates alike
+  const c = worley(wx / 60, wy / 66, 312), e = c.f2 - c.f1, hot = smooth(0.48, 0.7, fbm(x / 150, y / 110, 315));
+  return { c, e, hot };
+};
 {
-  const CRUST = paint(256, 256, (x, y) => { const c = worley(x / 22, y / 22, 312), k = 0.5 + fbm(x / 9, y / 9, 313) * 0.5; return [52 * k, 40 * k, 36 * k]; });
-  const CRACK = paint(256, 256, (x, y) => { const c = worley(x / 22, y / 22, 312), e = smooth(0.05, 0.0, c.f2 - c.f1), k = e * (0.7 + fbm(x / 6, y / 6, 314) * 0.6); return [255 * Math.min(1, k * 1.2), 110 * k, 24 * k]; });
-  MOL_M.shell = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.9, 0.6, 0.12), roughness: 0.85, bumpMap: CRUST, bumpScale: 2 });
-  MOL_M.plate = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.1, 0.3, 0.06), roughness: 0.9, bumpMap: CRUST, bumpScale: 2 });
-  // the folds between plates are crust too, with brighter cracks (the rig pulses them)
-  MOL_M.membrane = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.2, 0.36, 0.06), roughness: 0.8 });
+  const W = 512, H = 256, sx = 1, sy = 1;
+  const CRUST = paint(W, H, (px, py) => {
+    const x = px * sx, y = py * sy, { c, e, hot } = crustCell(x, y), n = fbm(x / 12, y / 12, 313);
+    // dark basalt, each plate its own shade, paler and ashen toward its cooled edges, reddened beside a hot fissure
+    let r = 50 + c.id * 18, g = 38 + c.id * 12, b = 34 + c.id * 10; const k = 0.7 + n * 0.5, ash = smooth(0.22, 0.04, e) * (1 - hot) * 0.5;
+    r = (r + ash * 40) * k; g = (g + ash * 34) * k; b = (b + ash * 30) * k;
+    const heat = smooth(0.2, 0.02, e) * hot; r += heat * 70; g += heat * 10;
+    const groove = smooth(0.03, 0, e) * (1 - hot); return [r * (1 - groove * 0.7), g * (1 - groove * 0.7), b * (1 - groove * 0.7)];
+  });
+  const CRACK = paint(W, H, (px, py) => {
+    const x = px * sx, y = py * sy, { e, hot } = crustCell(x, y), f = fbm(x / 6, y / 6, 314);
+    // a thin white-hot core in the hot fissures, a wider red halo bleeding into the plates beside them
+    const core = smooth(0.045, 0.0, e) * hot * (0.7 + f * 0.6), halo = smooth(0.16, 0.0, e) * hot * 0.35;
+    return [255 * Math.min(1, core * 1.3 + halo), 255 * Math.min(1, core * 0.55 + halo * 0.25), 255 * core * 0.12];
+  });
+  const BUMP = paint(W, H, (px, py) => { const { e } = crustCell(px * sx, py * sy), k = smooth(0, 0.14, e) * 0.8 + fbm(px * sx / 5, py * sy / 5, 316) * 0.2; return [255 * k, 255 * k, 255 * k]; }, false);
+  MOL_M.shell = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.6, 0.55, 0.12), roughness: 0.9, bumpMap: BUMP, bumpScale: 3 });
+  MOL_M.plate = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.2, 0.4, 0.08), roughness: 0.92, bumpMap: BUMP, bumpScale: 3 });
+  // the folds between plates (hidden inside the hull now) and the feelers: crust too
+  MOL_M.membrane = new THREE.MeshStandardMaterial({ map: CRUST, emissiveMap: CRACK, emissive: new THREE.Color(1.0, 0.3, 0.05), roughness: 0.85 });
   MOL_M.leg = MOL_M.membrane;
 }
-/** the molten stuff itself: the foot fringe, vents, mouth and the drips */
-const MOLTEN_GLOW = new THREE.MeshStandardMaterial({ color: 0x401002, emissive: new THREE.Color(1.1, 0.3, 0.03), roughness: 0.2 });
+/** the molten stuff itself: vents, mouth and the drips */
+const MOLTEN_GLOW = new THREE.MeshStandardMaterial({ color: 0x401002, emissive: new THREE.Color(0.85, 0.17, 0.015), roughness: 0.2 });
+/** the molten foot: dark floes of crust drifting on bright lava, the lava showing more toward the rim */
+const LAVA_FOOT = (() => {
+  const W = 256, s = 1;
+  const F = (x: number, y: number) => { const c = worley(x / 18, y / 26, 318); return smooth(0.02, 0.12, c.f2 - c.f1) * (0.55 + c.id * 0.45); };
+  const col = paint(W, W, (px, py) => { const k = F(px * s, py * s); return [60 - k * 40, 18 - k * 12, 6 - k * 4]; });
+  const em = paint(W, W, (px, py) => { const x = px * s, y = py * s, k = 1 - F(x, y), f = 0.6 + fbm(x / 10, y / 10, 319) * 0.6; return [255 * Math.min(1, k * f), 120 * k * f, 20 * k * f]; });
+  return new THREE.MeshStandardMaterial({ map: col, emissiveMap: em, emissive: new THREE.Color(1.0, 0.42, 0.1), roughness: 0.35 });
+})();
+/** the ember eyes: small, hot, with a dark collar under each */
+const EMBER_EYE = new THREE.MeshStandardMaterial({ color: 0x2a0a02, emissive: new THREE.Color(0.95, 0.22, 0.02), roughness: 0.3 });
+/** the blowholes on the hump: a deep red glow, not a bright spot */
+const VENT = new THREE.MeshStandardMaterial({ color: 0x200500, emissive: new THREE.Color(0.5, 0.08, 0.0), roughness: 0.4 });
 const MOLTEN: Spec = {
   name: 'Molten Tyrant', seed: 311, M: MOL_M, glow: 0xff6010, eye: 0xffc060, light: 0xff5010, splat: 0x3a0a02, size: 0.42, gap: 0.6,
+  // every segment's hull is a long ellipsoid about twice its length, so neighbours overlap deeply and the hull's
+  // outline barely dips between them: the plates read as one body; the cross-sections step down gently from the mantle hump to the tail
   segs: [
-    { name: 'head', kind: 'head', L: 0.405, W: 0.297, Ht: 0.176, Hb: 0.095, lift: 0.101, pitch: 0.06, pod: { nose: 0.7, keel: 0, rim: 0, sq: 0.85 } },
-    { name: 'mantle', kind: 'thorax', L: 0.567, W: 0.459, Ht: 0.459, Hb: 0.108, lift: 0.108, pod: { keel: 0.02, rim: 0.05, flare: 0.03, sq: 0.85, kBack: 3 } },
-    { name: 'body 1', kind: 'abdomen', L: 0.54, W: 0.486, Ht: 0.365, Hb: 0.108, lift: 0.108, pod: { keel: 0.015, rim: 0.03, sq: 0.85, kBack: 3 } },
-    { name: 'body 2', kind: 'abdomen', L: 0.486, W: 0.419, Ht: 0.27, Hb: 0.101, lift: 0.101, pod: { keel: 0.01, rim: 0.03, sq: 0.85, kBack: 3 } },
-    { name: 'body 3', kind: 'abdomen', L: 0.432, W: 0.324, Ht: 0.189, Hb: 0.088, lift: 0.088, pod: { rim: 0.02, sq: 0.85, kBack: 3 } },
-    { name: 'tail', kind: 'tail', L: 0.432, W: 0.203, Ht: 0.108, Hb: 0.068, lift: 0.068, pod: { tail: 0.15, sq: 0.85 } },
+    { name: 'head', kind: 'head', L: 0.405, W: 0.3, Ht: 0.19, Hb: 0.095, lift: 0.101, pitch: 0.04, pod: { L: 0.62, nose: 0.75, k: 2.2, kBack: 2, keel: 0, rim: 0, sq: 0.82 } },
+    { name: 'mantle', kind: 'thorax', L: 0.567, W: 0.45, Ht: 0.43, Hb: 0.108, lift: 0.108, pod: { L: 1.1, k: 2, kBack: 2, nose: 1, tail: 1, keel: 0, rim: 0, flare: 0.02, sq: 0.8 } },
+    { name: 'body 1', kind: 'abdomen', L: 0.54, W: 0.46, Ht: 0.38, Hb: 0.108, lift: 0.108, pod: { L: 1.08, k: 2, kBack: 2, nose: 1, tail: 1, keel: 0, rim: 0, sq: 0.8 } },
+    { name: 'body 2', kind: 'abdomen', L: 0.486, W: 0.41, Ht: 0.3, Hb: 0.101, lift: 0.101, pod: { L: 0.98, k: 2, kBack: 2, nose: 1, tail: 1, keel: 0, rim: 0, sq: 0.8 } },
+    { name: 'body 3', kind: 'abdomen', L: 0.432, W: 0.34, Ht: 0.22, Hb: 0.088, lift: 0.088, pod: { L: 0.88, k: 3, kBack: 1.8, nose: 1, tail: 0.8, keel: 0, rim: 0, sq: 0.82 } },
+    { name: 'tail', kind: 'tail', L: 0.432, W: 0.24, Ht: 0.13, Hb: 0.068, lift: 0.068, pod: { L: 0.8, k: 2, nose: 1, tail: 0.2, keel: 0, rim: 0, sq: 0.85 } },
   ],
   legs: [],
   leg: { coxa: 0.04, femur: 0.1, foot: 0.1, w: 0.02, foot3: 'stub' },
   gait: { kind: 'wave', stride: 0.3, duty: 0.5, lift: 0, speed: 0.08 },
-  wave: 0.25,
+  wave: 0.2,
   head(g0, mesh, M) {
     const g = new THREE.Group(); g.scale.setScalar(1.35); g0.add(g);
-    // two eye stalks rising off the brow, burning bulbs on the ends, and a pair of short feelers at the mouth
+    // the hood: a broad crust shield over the brow, flaring past the head's sides like a slug's mantle
+    mesh(podGeo({ L: 0.3, W: 0.25, Ht: 0.085, Hb: 0.015, seed: 341, k: 2.2, kBack: 3, nose: 0.8, sq: 0.8, rim: 0.06 }, 48, 16), M.plate, g, 0, 0.075, 0.03);
+    // two eye stalks rising through the hood's front, ember bulbs on dark collars, and short feelers at the mouth
     for (const s of [-1, 1]) {
-      const c = new THREE.CatmullRomCurve3([V(s * 0.06, 0.08, -0.02), V(s * 0.09, 0.2, -0.06), V(s * 0.12, 0.3, -0.04)]);
-      mesh(new THREE.TubeGeometry(c, 20, 0.018, 10), M.plate, g);
-      const bulb = mesh(new THREE.SphereGeometry(0.032, 16, 12), M.eyeGlow, g, s * 0.12, 0.31, -0.04); bulb.castShadow = false;
-      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(s * 0.08, -0.01, -0.13), V(s * 0.13, 0.0, -0.2), V(s * 0.15, -0.03, -0.25)]), 12, 0.012, 8), M.plate, g);
+      const c = new THREE.CatmullRomCurve3([V(s * 0.06, 0.1, -0.07), V(s * 0.085, 0.19, -0.11), V(s * 0.1, 0.27, -0.1)]);
+      mesh(new THREE.TubeGeometry(c, 16, 0.014, 8), M.plate, g);
+      mesh(new THREE.TorusGeometry(0.019, 0.007, 8, 16), M.plate, g, s * 0.1, 0.27, -0.1).rotation.x = Math.PI / 2;
+      const bulb = mesh(new THREE.SphereGeometry(0.019, 14, 10), EMBER_EYE, g, s * 0.1, 0.283, -0.1); bulb.castShadow = false;
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(s * 0.07, -0.02, -0.15), V(s * 0.12, -0.02, -0.21), V(s * 0.14, -0.05, -0.25)]), 12, 0.011, 8), M.plate, g);
     }
-    const mouth = mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 24), MOLTEN_GLOW, g, 0, -0.03, -0.16); mouth.scale.set(1.6, 0.6, 1); mouth.castShadow = false;
+    // the mouth: a wide glowing slit under the nose, between two heavy crust lips
+    const mouth = mesh(new THREE.SphereGeometry(1, 20, 10), MOLTEN_GLOW, g, 0, -0.045, -0.17); mouth.scale.set(0.09, 0.012, 0.035); mouth.castShadow = false;
+    for (const s of [-1, 1]) { const lip = mesh(new THREE.SphereGeometry(1, 16, 8), M.plate, g, 0, -0.045 + s * 0.018, -0.165); lip.scale.set(0.1, 0.014, 0.04); }
   },
   decorate(i, d, g, mesh, M) {
     if (d.kind === 'head') return;
-    // the foot fringe: a molten skirt where it meets the ground
-    const skirt = mesh(podGeo({ L: d.L * 1.25, W: d.W * 1.14, Ht: 0.02, Hb: 0.012, seed: 320 + i, sq: 0.9 }, 40, 10), MOLTEN_GLOW, g, 0, -d.Hb * 0.7, 0); skirt.castShadow = false;
-    // crust boulders and glowing blowholes on the back
-    const R = (k: number) => Math.sin(i * 12.9898 + k * 78.233) * 0.5 + 0.5;
-    for (let k = 0; k < 3; k++) {
-      const a = (R(k) - 0.5) * 1.6, z = (R(k + 5) - 0.5) * d.L * 0.8;
-      const b = mesh(podGeo({ L: d.L * 0.3, W: d.W * 0.22, Ht: d.Ht * 0.18, Hb: d.Ht * 0.05, seed: 330 + i * 3 + k, sq: 0.8, keel: 0.01 }, 24, 10), M.plate, g, Math.sin(a) * d.W * 0.8, Math.cos(a) * d.Ht * 0.9, z); b.rotation.z = -a;
-    }
-    if (i === 1 || i === 2) { const v = mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.04, 16), MOLTEN_GLOW, g, 0, d.Ht * 0.98, d.L * 0.05); v.castShadow = false; }
+    // the molten foot: a low sheet of lava floes under the whole hull, showing as a glowing rim past its sides
+    const L = (d.pod?.L ?? d.L * 1.3) * 1.02;
+    const foot = mesh(podGeo({ L, W: d.W * 1.12, Ht: 0.022, Hb: 0.01, seed: 320 + i, k: 3, kBack: 3, nose: 1, tail: d.kind === 'tail' ? 0.3 : 1, sq: 0.9, lumps: 0.4 }, 40, 10), LAVA_FOOT, g, 0, -d.Hb * 0.75, 0); foot.castShadow = false;
+    // a glowing blowhole on the hump
+    if (i === 1 || i === 2) { const v = mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.035, 16), VENT, g, 0, d.Ht * 0.97, d.L * 0.05); v.castShadow = false; }
   },
-  fx({ segs, env }) {
+  fx({ segs, env, M }) {
     // molten ooze: drops swell on the flanks, stretch, fall and spread into puddles that cool and shrink away
     const root = new THREE.Group(), geo = new THREE.SphereGeometry(1, 12, 8), N = 22, R = rng(317);
     const drops = Array.from({ length: N }, (_, k) => { const m = new THREE.Mesh(geo, MOLTEN_GLOW); m.castShadow = false; root.add(m); return { m, st: 0, t: -k * 0.35, seg: 1, at: V(0, 0, 0), p: V(0, 0, 0), vy: 0, r: 0.02 }; });
     const SEG = [1, 2, 3, 4];
-    return { root, update(t, dt, life) {
+    return { root, update(t, dt, life, walk) {
+      // peristalsis: a slow swell rolling back along the hull (absolute scale, so nothing compounds), and the fissures
+      // breathing brighter as it passes (the rig set their base glow this frame)
+      const w = (walk ? 1 : 0.4) * life;
+      segs.forEach((g, i) => { if (i === 0) return; const q = Math.sin(t * 2.2 - i * 0.95) * w; g.scale.set(1 + 0.035 * q, 1 + 0.07 * q, 1 - 0.02 * q); });
+      const pulse = 0.8 + 0.35 * Math.max(0, Math.sin(t * 2.2 - 1.9));
+      for (const m of [M.shell, M.plate]) m.emissiveIntensity *= pulse;
       for (const d of drops) {
         d.t += dt;
         if (d.st === 0) { // pick a spot low on a flank

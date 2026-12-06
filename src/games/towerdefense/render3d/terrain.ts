@@ -2,7 +2,7 @@
 // the slab's cut edge, rocks, scrap and the zone's props, the hive's cave, bridges, build pads and loose gravel.
 // Shared by the game (world.ts) and the 3D test page (dev/td-3d.ts). Reads the map env.ts holds (setMap/useLevel).
 import * as THREE from 'three';
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from './util';
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, stoneTex, type RGB } from './util';
 import { zoneOf, zoneProps, type Zone } from './zones';
 import { CUT_WALL, INSET, ROAD_HALF, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, type Grid } from './env';
 import { buildBridge } from './bridge';
@@ -326,10 +326,10 @@ const makeMat = () => ({
   brass: new THREE.MeshStandardMaterial({ map: metalTex(0xb58a45, 3, 0.3), metalness: 0.9, roughness: 0.35 }),
   copper: new THREE.MeshStandardMaterial({ map: metalTex(0xc0683a, 4, 0.2), metalness: 0.9, roughness: 0.3 }),
   rust: new THREE.MeshStandardMaterial({ map: metalTex(0x7a4a2c, 5, 0.1), metalness: 0.4, roughness: 0.75 }),
-  rock: new THREE.MeshStandardMaterial({ map: metalTex(ZONE.stone, 9, 0), roughness: 0.95, flatShading: true }),
+  rock: new THREE.MeshStandardMaterial({ map: stoneTex(ZONE.stone, 9), roughness: 0.95, flatShading: true }),
   // the rims' outcrops: the same stone, a shade lighter, with a soft fill of its own colour so faces turned from the sun
   // (toward the camera) still show their facets
-  crag: (() => { const t = metalTex(ZONE.stone, 10, 0); return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x3a3a3a, color: new THREE.Color(1.25, 1.22, 1.3), roughness: 0.95, flatShading: true }); })(),
+  crag: (() => { const t = stoneTex(ZONE.stone, 10, 5); return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x3a3a3a, color: new THREE.Color(1.25, 1.22, 1.3), roughness: 0.95, flatShading: true }); })(),
   wood: new THREE.MeshStandardMaterial({ map: paint(128, 128, (x, y) => { const k = 0.75 + fbm(x / 40, y / 3, 6) * 0.5 - (y % 32 < 2 ? 0.35 : 0); return [120 * k, 84 * k, 52 * k]; }), roughness: 0.85 }),
 });
 let MAT = makeMat();

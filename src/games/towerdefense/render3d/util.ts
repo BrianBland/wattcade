@@ -47,3 +47,23 @@ export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, s
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
   return t;
 }
+/** weathered stone as Voronoi patches instead of plain noise: each patch its own shade (some warmer, some ashen),
+ *  hairline cracks along the patch borders with pale worn lips beside them, a fine grain over all. `cells` patches
+ *  across the texture (it tiles, since the cell grid wraps). */
+export function stoneTex(base: number, seed: number, cells = 6, size = 256): THREE.CanvasTexture {
+  const B = hex(base), s = cells / size;
+  const cell = (x: number, y: number) => { // wrap the cell grid so the texture tiles
+    const xi = Math.floor(x), yi = Math.floor(y); let f1 = 9, f2 = 9, id = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = xi + i, cy = yi + j, wx = ((cx % cells) + cells) % cells, wy = ((cy % cells) + cells) % cells;
+      const px = cx + h2(wx, wy, seed), py = cy + h2(wx, wy, seed + 1), d = Math.hypot(x - px, y - py);
+      if (d < f1) { f2 = f1; f1 = d; id = h2(wx, wy, seed + 2); } else if (d < f2) f2 = d;
+    }
+    return { e: f2 - f1, id };
+  };
+  return paint(size, size, (px, py) => {
+    const { e, id } = cell(px * s, py * s), g = (h2(px, py, seed + 3) - 0.5) * 0.08 + (vnoise(px / 5, py / 5, seed + 4) - 0.5) * 0.14;
+    const k = 0.78 + id * 0.36 + g + smooth(0.12, 0.03, e) * 0.18 - smooth(0.035, 0.0, e) * 0.55, warm = (id - 0.5) * 0.08;
+    return [B[0] * k * (1 + warm), B[1] * k, B[2] * k * (1 - warm)];
+  });
+}

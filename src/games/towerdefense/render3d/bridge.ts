@@ -3,16 +3,16 @@
 // a Warren truss down each side with brass rivet bosses at the joints, and masonry abutments capped in iron.
 import * as THREE from 'three';
 import { M } from './tesla';
-import { fbm, h2, hex, mix, paint, V } from './util';
+import { fbm, hex, mix, paint, smooth, V, worley } from './util';
 
 const MASONRY = new THREE.MeshStandardMaterial({
   roughness: 0.92,
   map: paint(256, 256, (x, y) => {
-    // coursed stone blocks, each its own shade, dark mortar between
-    const row = Math.floor(y / 32), bx = (x + (row % 2) * 24) % 48, by = y % 32, id = h2(Math.floor((x + (row % 2) * 24) / 48), row, 91);
-    const mortar = bx < 3 || by < 3 ? 1 : 0, n = fbm(x / 14, y / 14, 92);
-    const c = mix(hex(0x4d463e), hex(0x7a6f61), 0.3 + id * 0.5 + (n - 0.5) * 0.4);
-    return mortar ? [34, 30, 27] : c;
+    // fitted fieldstone (Voronoi patches, wider than tall so they read as laid courses), each its own shade, pale worn
+    // edges and dark mortar between: the same hand as the carved road's flagstones, not a grid of bricks
+    const W = worley(x / 34 + (fbm(x / 60, y / 60, 93) - 0.5) * 0.6, y / 22, 91), e = W.f2 - W.f1, n = fbm(x / 14, y / 14, 92);
+    const c = mix(mix(hex(0x4d463e), hex(0x7a6f61), 0.3 + W.id * 0.5 + (n - 0.5) * 0.4), hex(0x8a7f70), smooth(0.14, 0.05, e) * 0.35);
+    return e < 0.05 ? mix([34, 30, 27], c, smooth(0.02, 0.05, e)) : c;
   }),
 });
 

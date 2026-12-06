@@ -32,7 +32,7 @@ import {
   stripCentre,
 } from './stormglass';
 import { firebox, firingGear, firingLine, kilnWidth, pressureCells, rideSeam } from './kiln';
-import { drawnPhase, rivalSwing, swingConnects, SWING } from './chain';
+import { chainRecovery, drawnPhase, rivalSwing, swingConnects, SWING } from './chain';
 export { swingConnects } from './chain';
 export { LAP };
 export const FINISH = LAP * 3;
@@ -149,6 +149,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     impactX: 0,
     purge: 0,
     message: '',
+    messageInWorld: false,
     notice: 0,
     next: 0,
     rivals,
@@ -184,7 +185,8 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
   let regroupUntil = 0,
     pointRider = 0,
     exitLine = 0;
-  function say(message: string) {
+  function say(message: string, inWorld = false) {
+    s.messageInWorld = inWorld;
     s.message = message;
     s.notice = 1.35;
   }
@@ -276,7 +278,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     if (!neutral && attack && !s.reload && !rescuing && !s.flight) {
       s.side = attack;
       s.swing = SWING;
-      s.reload = 3.2;
+      s.reload = chainRecovery;
       s.contact = false;
       s.swings++;
     }
@@ -396,7 +398,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
       ctx.resistance.clear('overload');
       ctx.resistance.clear('cablehead');
       s.grade = 0;
-      say('Recovery magnet');
+      say('Recovery magnet', true);
     }
     if (storm && !s.fall && !rescuing) {
       const event = crossCollector(s.collector, last, s.at, s.x, s.time, dt);
@@ -419,7 +421,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     }
     if (s.jumps > previousJumps) {
       s.boost = 2.8;
-      say('Gap cleared · landing boost');
+      say('Gap cleared · landing boost', true);
     }
     const finishTime = s.time - dt + (raceLine - last) / Math.max(0.001, s.speed);
     s.lap = Math.min(pursuit ? Infinity : s.laps, 1 + Math.floor(s.at / LAP));
@@ -445,7 +447,7 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
       if (!s.fall && Math.abs(s.x - pad.x) < 0.31) {
         s.boost = 2.8;
         s.boosts++;
-        say('Afterburner');
+        say('Afterburner', true);
       }
     }
     const cells = kiln ? pressureCells : salvage;

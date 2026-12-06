@@ -63,14 +63,6 @@
 .sj-speed b {
   font-size: 2.8em;
 }
-.sj-combat {
-  left: 3%;
-  bottom: 5.5%;
-  padding: 0.6em 0.9em;
-  background: #251d2bc9;
-  color: #baf5e5;
-  border-bottom: 2px solid #87d6c6;
-}
 .sj-map {
   position: absolute;
   right: 1%;
@@ -213,22 +205,6 @@
 .sj-grid small:first-child { letter-spacing: .2em; color: #e9bd83; }
 .sj-grid span { font: 750 .9em/1.35 system-ui,sans-serif; padding: .4em 0; border-top: 1px solid #b8cfcd44; }
 
-.sj-threat {
-  position: absolute;
-  top: 48%; right: 3%;
-  padding: .5em .7em .62em;
-  font: 800 clamp(10px,1.5vw,17px)/1 system-ui,sans-serif;
-  letter-spacing: .06em;
-  color: #ffe3aa; background: #33251de8;
-  border-right: .24em solid #ffbc6a;
-}
-.sj-threat.left { left: 3%; right: auto; border-right: 0; border-left: .24em solid #ffbc6a; }
-.sj-threat::after {
-  content:''; position:absolute; inset: auto 0 0 auto; height:.17em;
-  width:var(--wind); background: #ffbd6c;
-}
-.sj-threat.left::after { left:0; right:auto; }
-
 .scrapjet-stage.storm-shelf, .scrapjet-world.storm-night {
   background-color: #363a59;
 }
@@ -331,4 +307,86 @@
 
 .sj-pursuit.complete .sj-range {
   display: none;
+}
+
+/* The same three steel links mark the weapon on the rack and in the periphery. */
+.sj-combat, .sj-threat {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  background: #18202bf2;
+  color: #fff0c9;
+  font: 800 clamp(13px, 1.6vw, 18px)/1 system-ui, sans-serif;
+}
+.sj-combat[hidden], .sj-threat[hidden] { display: none; }
+.sj-combat {
+  left: 3%;
+  bottom: 5%;
+  padding: 0.55em 0.65em 0.7em;
+  box-shadow: inset 0.17em 0 #698981;
+}
+.sj-links { display: inline-flex; align-items: center; padding: 0.16em; }
+.sj-links i {
+  box-sizing: border-box;
+  width: 1.2em;
+  height: 0.68em;
+  border: 0.17em solid currentColor;
+  border-radius: 0.55em;
+  transform: rotate(-24deg);
+}
+.sj-links i + i { margin-left: -0.32em; }
+.sj-links i:nth-child(2) { transform: rotate(20deg); }
+.sj-combat .sj-links { color: #879394; }
+.sj-combat.ready .sj-links { color: #c4ffee; }
+.sj-combat kbd { color: #e8e3cf; font: 700 0.74em system-ui,sans-serif; }
+.sj-rearm { position: absolute; bottom: 0; left: 0; right: 0; height: 0.22em; background: #5c6263; }
+.sj-rearm i { display: block; width: var(--rearm); height: 100%; background: #b8f3dc; }
+.sj-combat small { font: 700 .73em/1.2 system-ui,sans-serif; }
+.sj-combat small:empty { display: none; }
+.sj-threat {
+  position: absolute;
+  top: 45%;
+  right: 2%;
+  padding: .5em .68em .66em;
+  gap: .24em;
+  color: #ffe2a8;
+  background: #34281ff5;
+  border-right: .23em solid #ffb364;
+  flex-direction: row-reverse;
+  border-radius: .75em 0 0 .75em;
+}
+.sj-threat b { transform: scaleX(-1); font-size: 1.28em; }
+.sj-threat[data-side='left'] {
+  left: 2%; right: auto; flex-direction: row;
+  border: 0; border-left: .23em solid #ffb364; border-radius: 0 .75em .75em 0;
+}
+.sj-threat[data-side='left'] b { transform: none; }
+.sj-threat::after {
+  content: ''; position: absolute; bottom: 0; right: 0;
+  height: .23em; width: var(--wind); background: #ffc772;
+}
+.sj-threat[data-side='left']::after { left: 0; right: auto; }
+
+.sj-cue.sj-world-caption {
+  width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0;
+}
+.sj-target::before {
+  display: inline-block; margin-right: .35em;
+  color: #ffddab; font-weight: 900; content: '↑';
+}
+.sj-pursuit[data-zone='Ease'] .sj-target::before { content: '↓'; }
+.sj-pursuit[data-zone='Hold'] .sj-target::before { content: '◆'; color: #a7f2da; }
+.sj-pursuit.complete .sj-target::before { display: none; }
+.sj-range {
+  margin: .42em 0 .16em; height: .42em;
+  background: #555d5e;
+}
+.sj-range::before {
+  content: ''; position: absolute; left: 30%; right: 30%; top: -.12em; bottom: 0;
+  border: solid #d2efdb; border-width: 0 2px; background: #538e7a;
+}
+.sj-range i {
+  transform: translateX(-50%); bottom: -.1em; height: .7em; width: .32em;
+  background: #fff5dc; box-shadow: 0 0 0 1px #292d2e;
 }

@@ -15,7 +15,8 @@ import { valley, saddle, onClimb, passRate } from '../sim/pass';
 import { courses, winchCut } from '../sim/track';
 import { lapAt, LIP, rises, supported, LAUNCH_SPEED, CATCH, DROP, RESCUE, easeBetween } from '../sim/deck';
 import { buildBike } from './bike';
-import { buildWake } from './wake';
+import { ChainHud } from './chainHud';
+import { buildDraftFlow, buildWake } from './wake';
 import { buildCranes } from './crane';
 import { timingLine } from './timingLine';
 import { buildCauseway } from './causeway';
@@ -73,6 +74,27 @@ function courseCue(s: RaceView, d: number) {
   return '';
 }
 
+// Each caption names its visual source. Passive states keep a text equivalent
+// while leaving the middle of the track clear for decisions and results.
+export function raceCaption(s: RaceView) {
+  if (s.finished)
+    return { cue: s.pursuit ? 'PURSUIT COMPLETE' : places[s.place - 1] + ' · FINISH', inWorld: false };
+  if (s.slow)
+    return {
+      cue: 'OVERLOAD · ' + Math.ceil(s.slow) + 's  /  ' + Math.ceil(s.ftp * s.purgeFtp) + ' W clears early',
+      inWorld: false,
+    };
+  if (s.fall) {
+    const age = RESCUE - s.fall;
+    return { cue: age < CATCH ? 'MAGNET INBOUND' : age < DROP ? 'ON THE WINCH' : 'RELEASING', inWorld: true };
+  }
+  if (s.flight) return { cue: 'AIRBORNE', inWorld: true };
+  if (s.notice > 0) return { cue: s.message, inWorld: s.messageInWorld };
+  const route = courseCue(s, lapAt(s.at));
+  if (route) return { cue: route, inWorld: false };
+  return { cue: s.draft > 0.7 ? 'IN THE SLIPSTREAM' : '', inWorld: true };
+}
+
 export class Renderer implements GameRenderer {
   private splitBoard!: HTMLDivElement;
   private pursuitBoard!: PursuitBoard;
@@ -115,8 +137,8 @@ export class Renderer implements GameRenderer {
   private lastHud = '';
   private label!: HTMLElement;
   private lap!: HTMLElement;
-  private combat!: HTMLElement;
-  private threat!: HTMLElement;
+  private chainHud!: ChainHud;
+  private draftFlow!: ReturnType<typeof buildDraftFlow>;
   private gauge!: HTMLElement;
   private cue!: HTMLElement;
   private menu!: HTMLElement;
@@ -180,6 +202,7 @@ export class Renderer implements GameRenderer {
     for (let i = 0; i < 4; i++) {
       const bike = buildBike(i, skins[i]);
       this.bikes.push(bike);
+      if (i === 0) this.draftFlow = buildDraftFlow(bike.group);
       this.wakes.push(buildWake(this.scene, [0x8af9ed, 0xff86aa, 0xd3f087, 0x82beff][i]));
       this.scene.add(bike.group);
       const shadow = new T.Mesh(
@@ -239,7 +262,7 @@ export class Renderer implements GameRenderer {
     this.info = document.createElement('div');
     this.info.className = 'scrapjet-dash';
     this.info.innerHTML =
-      '<div class="sj-rank"><b></b><span></span></div><canvas class="sj-map" width="180" height="114"></canvas><div class="sj-combat"></div><div class="sj-threat"></div><div class="sj-speed"><div><b>0</b><small>KM/H</small></div><div class="sj-dial"><i></i><em></em></div><span></span></div><div class="sj-cue"></div><div class="sj-grid"><small>SCRAPJET RALLY</small><strong></strong><p></p><span></span><small>Paddles · class &nbsp; B · course &nbsp; ↑ · distance &nbsp; A · race</small></div>';
+      '<div class="sj-rank"><b></b><span></span></div><canvas class="sj-map" width="180" height="114"></canvas><div class="sj-speed"><div><b>0</b><small>KM/H</small></div><div class="sj-dial"><i></i><em></em></div><span></span></div><div class="sj-cue"></div><div class="sj-grid"><small>SCRAPJET RALLY</small><strong></strong><p></p><span></span><small>Paddles · class &nbsp; B · course &nbsp; ↑ · distance &nbsp; A · race</small></div>';
     this.splitBoard = document.createElement('div');
     this.splitBoard.className = 'sj-split';
     this.pursuitBoard = new PursuitBoard();
@@ -277,11 +300,10 @@ export class Renderer implements GameRenderer {
 
     this.label = this.info.querySelector('b')!;
     this.lap = this.info.querySelector('.sj-rank span')!;
-    this.combat = this.info.querySelector('.sj-combat')!;
+    this.chainHud = new ChainHud(this.info);
     this.gauge = this.info.querySelector('.sj-speed')!;
     this.cue = this.info.querySelector('.sj-cue')!;
     this.menu = this.info.querySelector('.sj-grid')!;
-    this.threat = this.info.querySelector('.sj-threat')!;
     this.map = this.info.querySelector('canvas')!;
     this.routeMap = document.createElement('canvas');
     this.routeMap.width = 180;
@@ -460,6 +482,7 @@ export class Renderer implements GameRenderer {
       },
       ...s.rivals,
     ];
+    this.draftFlow(s.time, s.menu || s.fall || s.flight || s.finished ? 0 : s.draft);
     const marked = s.pursuit && !s.menu && !s.finished ? pursuitPhases[s.pursuit.phase].rival : -1;
     this.duelMarker.visible = false;
     actors.forEach((r, i) => {
@@ -610,39 +633,11 @@ export class Renderer implements GameRenderer {
       );
       g.fill();
     }
-    const danger = s.rivals.find((r) => r.windup > 0);
     const d = lapAt(s.at);
     const kiln = s.course === 1;
     const run = kiln ? firebox(s.at) : undefined;
-    const routeCue = courseCue(s, d);
-    this.threat.hidden = !danger || !!s.fall || s.menu;
-    if (danger) {
-      const left = danger.x < s.x;
-      this.threat.textContent = left ? '‹  CHAIN LEFT' : 'CHAIN RIGHT  ›';
-      this.threat.classList.toggle('left', left);
-      this.threat.style.setProperty('--wind', (100 * (1 - danger.windup / 1.15)).toFixed(0) + '%');
-    }
-    const cue = s.finished
-      ? s.pursuit
-        ? 'PURSUIT COMPLETE'
-        : places[s.place - 1] + ' · FINISH'
-      : s.fall
-        ? RESCUE - s.fall < CATCH
-          ? 'MAGNET INBOUND'
-          : RESCUE - s.fall < DROP
-            ? 'ON THE WINCH'
-            : 'RELEASING'
-        : s.flight
-          ? 'AIRBORNE'
-          : s.slow
-            ? 'OVERLOAD · ' + Math.ceil(s.slow) + 's  /  ' + Math.ceil(s.ftp * s.purgeFtp) + ' W clears early'
-            : s.notice > 0
-              ? s.message
-              : routeCue
-                ? routeCue
-                : s.draft > 0.7
-                  ? 'IN THE SLIPSTREAM'
-                  : '';
+    this.chainHud.update(s);
+    const { cue, inWorld } = raceCaption(s);
     const speed = Math.round(s.speed * 3.6);
     const ramp = s.course === 0 && d >= 145 && d < LIP && s.x > 0.1 && !s.fall;
     const enough = s.speed >= LAUNCH_SPEED;
@@ -665,11 +660,9 @@ export class Renderer implements GameRenderer {
       s.lap,
       cue,
       speed,
-      Math.ceil(s.reload),
+      inWorld,
       !!s.pursuit,
       s.pursuit?.phase,
-      !!s.shield,
-      Math.ceil(s.tow),
       !!run,
       s.firing.onSeam,
       s.seamPowered,
@@ -769,21 +762,10 @@ export class Renderer implements GameRenderer {
             : 'ALIGN WITH SEAM'
       : ramp
         ? Math.ceil(LAUNCH_SPEED * 3.6) + ' KM/H TO CLEAR'
-        : s.boost
-          ? 'AFTERBURNER'
-          : '';
+        : '';
     this.cue.textContent = cue;
+    this.cue.classList.toggle('sj-world-caption', inWorld);
     this.cue.classList.toggle('danger', s.slow > 0);
-    this.combat.textContent =
-      s.pursuit && pursuitPhases[s.pursuit.phase].rival < 0
-        ? 'NEUTRAL ROLL'
-        : s.shield
-          ? 'SCRAP ARMOUR'
-          : s.tow
-            ? 'TOW CELL  ·  ' + Math.ceil(s.tow) + 's'
-            : s.reload
-              ? 'CHAIN · ' + Math.ceil(s.reload) + 's'
-              : 'A ‹   CHAIN   › B';
   }
   unmount() {
     this.disposed = true;

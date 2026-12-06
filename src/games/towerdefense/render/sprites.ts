@@ -2,9 +2,9 @@
 import type { Element, TowerKind, Weapon } from '../sim/defs';
 import type { EnemyView, TowerView } from '../sim/types';
 
-export const COL: Record<Element | 'gold', string> = { blue: '#4aa8ff', red: '#ff8a2e', purple: '#f0457f', gold: '#ffd24a' };
-export const DARK: Record<Element | 'gold', string> = { blue: '#123a66', red: '#5e300a', purple: '#5e1030', gold: '#5e4a10' };
-export const LIGHT: Record<Element | 'gold', string> = { blue: '#bfe0ff', red: '#ffd6b0', purple: '#ffc8dc', gold: '#fff2b0' };
+export const COL: Record<Element | 'gold', string> = { blue: '#4aa8ff', red: '#f0602e', purple: '#d83c9e', gold: '#ffd24a' };
+export const DARK: Record<Element | 'gold', string> = { blue: '#123a66', red: '#5e220a', purple: '#5a1040', gold: '#5e4a10' };
+export const LIGHT: Record<Element | 'gold', string> = { blue: '#bfe0ff', red: '#ffc8b0', purple: '#ffc4e6', gold: '#fff2b0' };
 export const WEAPON_COLOR: Record<Weapon, string> = { gatling: COL.blue, flame: COL.red, rail: COL.purple };
 const TAU = Math.PI * 2;
 

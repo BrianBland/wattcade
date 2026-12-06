@@ -6,7 +6,7 @@ export const TD = {
   edge: '#6e5130', edgeDim: '#43321f', brass: '#e8b24a', brassHi: '#ffdb8e', brassLo: '#9a6a28', copper: '#c8743c',
   text: '#f2e7d0', dim: '#b9a685', mute: '#7d6e58', ink: '#140f08',
   hp: '#9ccf45', hpHi: '#cdf27a', bad: '#ff5a3a',
-  blue: '#5cc8ff', red: '#ff9440', purple: '#ff5a92', yellow: '#f6ea62',
+  blue: '#5cc8ff', red: '#ff7040', purple: '#ec4cb0', yellow: '#f6ea62',
 } as const;
 
 /** Each tower's colour in the workshop: its brood colour, and hazard yellow for the neutral Mortar. */

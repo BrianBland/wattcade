@@ -134,8 +134,8 @@ export class Battlefield {
       if (f.kind === 'tracer') lights.push({ x: f.x0, y: f.y0, r: 7, color: '#9bdcff', strength });
       else if (f.kind === 'boom' || f.kind === 'burst') lights.push({ x: f.x, y: f.y, r: Math.max(7, f.r * 1.5), color: '#ff9b50', strength });
       else if (f.kind === 'zap') for (const p of f.pts) lights.push({ ...p, r: 7, color: '#7cecff', strength });
-      else if (f.kind === 'lens') lights.push({ x: f.x1, y: f.y1, r: 9, color: '#ff94c9', strength });
-      else if (f.kind === 'beam') for (let i = 1; i <= 4; i++) lights.push({ x: BASE_X + Math.sin(f.angle) * i * 22, y: BASE_Y - Math.cos(f.angle) * i * 22, r: 12, color: '#ff91ce', strength });
+      else if (f.kind === 'lens') lights.push({ x: f.x1, y: f.y1, r: 9, color: '#ffa8e8', strength });
+      else if (f.kind === 'beam') for (let i = 1; i <= 4; i++) lights.push({ x: BASE_X + Math.sin(f.angle) * i * 22, y: BASE_Y - Math.cos(f.angle) * i * 22, r: 12, color: '#ffa5ec', strength });
     }
     const selected = boundedLights(lights);
     // Cache the punched ambient map until structures or layout change. Transient weapon light

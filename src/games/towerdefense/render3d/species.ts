@@ -31,9 +31,9 @@ function hornGeo(r: number, l: number, bend: number, ridges: number) {
 const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, bend: number, flat: number, p: [number, number, number], rot: [number, number, number]) => { const o = mesh(spikeGeo(r, l, bend, flat), M.blade, g, ...p); o.rotation.set(...rot); return o; };
 
 // ---------- Ram ----------
-const RAM_M = broodMaterials({ dark: 0x3e1e03, light: 0xb86b1a, vein: 0x170a01, glow: [255, 186, 108], membrane: 0x3d2109, memGlow: 0xd36300, blade: 0x412005, bladeGlow: 0x531f00, eye: 0xffdc98, ichor: 0x943900, ichorGlow: 0x783300 }, 211);
+const RAM_M = broodMaterials({ dark: 0x341005, light: 0x9b421f, vein: 0x160602, glow: [255, 122, 66], membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x371208, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
 const RAM: Spec = {
-  name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xffab61, eye: 0xffdc98, light: 0xffaf6c, splat: 0x511e00, size: 0.16,
+  name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff6739, eye: 0xffa969, light: 0xff6c42, splat: 0x470a00, size: 0.16,
   segs: [
     { name: 'head', kind: 'head', L: 0.15, W: 0.12, Ht: 0.075, Hb: 0.06, lift: 0.13, pitch: -0.22 },
     { name: 'prothorax', kind: 'thorax', L: 0.17, W: 0.19, Ht: 0.12, Hb: 0.07, lift: 0.165, pitch: -0.12, pod: { keel: 0.03, flare: 0.02 } },
@@ -73,7 +73,7 @@ const RAM: Spec = {
 // ---------- Bulwark ----------
 // armour over a molten core: dark gunmetal plates (a crown plate and two flank plates on each segment, a skirt below)
 // with the core's purple magma glowing up through every seam between them
-const BUL_B = broodMaterials({ dark: 0x260a18, light: 0x7a3053, vein: 0x0c0308, glow: [255, 90, 149], membrane: 0x3a1025, memGlow: 0xd02e7f, blade: 0x2e0e1d, bladeGlow: 0x2a0819, eye: 0xffa0c5, ichor: 0x8a1a46, ichorGlow: 0x660a33 }, 241);
+const BUL_B = broodMaterials({ dark: 0x280a20, light: 0x803269, vein: 0x0c030a, glow: [255, 107, 195], membrane: 0x3d1131, memGlow: 0xd338a9, blade: 0x300f26, bladeGlow: 0x2c0822, eye: 0xffb5e3, ichor: 0x911b65, ichorGlow: 0x6b0a4c }, 241);
 const BUL_M: Mats = { ...BUL_B };
 {
   // magma: bright veins in a cooler crust, so the seams show texture rather than a flat glow
@@ -83,8 +83,8 @@ const BUL_M: Mats = { ...BUL_B };
   });
   const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, metalness: 0.82, roughness: r, emissive: 0x000000 });
   // (the core draws its outer face now that pods wind outward: a dimmer glow keeps the purple to the seams)
-  BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x280815, roughness: 0.55, emissive: new THREE.Color(1.1, 0.18, 0.65), emissiveMap: MAG });
-  BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x280815, roughness: 0.55, emissive: new THREE.Color(1, 0.16, 0.58), emissiveMap: MAG });
+  BUL_M.shell = new THREE.MeshStandardMaterial({ color: 0x2a081e, roughness: 0.55, emissive: new THREE.Color(1.1, 0.24, 0.88), emissiveMap: MAG });
+  BUL_M.membrane = new THREE.MeshStandardMaterial({ color: 0x2a081e, roughness: 0.55, emissive: new THREE.Color(1, 0.22, 0.79), emissiveMap: MAG });
   // near-black forged scales: brushed grain along each scale, and the magma glowing through along the outline and
   // up into the pointed tip (u runs round the scale's section, so its rims are u = 0, ½, 1; v runs base to tip)
   const SCALE_MAP = paint(64, 128, (x, y) => { const k = 0.75 + (fbm(x / 3, y / 24, 251) - 0.5) * 0.5; return [24 * k, 21 * k, 30 * k]; });
@@ -93,7 +93,7 @@ const BUL_M: Mats = { ...BUL_B };
     const rim = Math.exp(-((du / 0.045) ** 2)) * smooth(0.25, 0.75, v), tip = smooth(0.8, 1, v), k = Math.max(rim, tip) * (0.75 + 0.5 * fbm(x / 6, y / 6, 252));
     return [200 * k, 70 * k, 255 * Math.min(1, k * 1.1)];
   });
-  BUL_M.plate = new THREE.MeshStandardMaterial({ color: 0xffffff, map: SCALE_MAP, metalness: 0.75, roughness: 0.45, emissive: new THREE.Color(3.6, 0.8, 2.11), emissiveMap: SCALE_GLOW });
+  BUL_M.plate = new THREE.MeshStandardMaterial({ color: 0xffffff, map: SCALE_MAP, metalness: 0.75, roughness: 0.45, emissive: new THREE.Color(3.6, 1.02, 2.83), emissiveMap: SCALE_GLOW });
   // thick pebbled hide for the legs, a lizard's or an elephant's
   const HIDE = paint(128, 128, (x, y) => { const c = worley(x / 7, y / 7, 247), k = 0.55 + 0.45 * smooth(0, 0.35, c.f2 - c.f1) + (fbm(x / 20, y / 20, 248) - 0.5) * 0.3; return [40 * k, 34 * k, 50 * k]; });
   HIDE.wrapS = HIDE.wrapT = THREE.RepeatWrapping; HIDE.repeat.set(3, 2);
@@ -131,7 +131,7 @@ function scaleRows(g: THREE.Object3D, mesh: Mesher, M: Mats, d: SegSpec, rows: n
 // the core sits just inside the scales (an ellipse section, slightly smaller), so only the seams between them show it
 const core = (L: number, W: number, Ht: number, lift: number, name: string, kind: SegSpec['kind']): SegSpec => ({ name, kind, L, W, Ht, Hb: Ht * 0.45, lift, pod: { W: W * 0.84, Ht: Ht * 0.84, Hb: Ht * 0.45 * 0.84, keel: 0, rim: 0, flare: 0, k: 2.4, kBack: 2.4, sq: 1, nose: 0.9, lumps: 0.3 } });
 const BULWARK: Spec = {
-  name: 'Slagback', seed: 241, M: BUL_M, glow: 0xff4099, eye: 0xffa0c5, light: 0xff409f, splat: 0x440820, size: 0.2, gap: 0.92,
+  name: 'Slagback', seed: 241, M: BUL_M, glow: 0xff50ca, eye: 0xffb5e3, light: 0xff50d0, splat: 0x470830, size: 0.2, gap: 0.92,
   segs: [
     { name: 'head', kind: 'head', L: 0.11, W: 0.1, Ht: 0.06, Hb: 0.04, lift: 0.12, pitch: -0.25, pod: { keel: 0.02 } },
     core(0.19, 0.2, 0.09, 0.15, 'carapace 1', 'thorax'),
@@ -160,15 +160,15 @@ const BULWARK: Spec = {
 
 // ---------- Stalker ----------
 // built grey and white-glowing, then tinted every frame: red, blue and purple broods in turn
-const STK_M = broodMaterials({ dark: 0x3c3c3c, light: 0xb4b4b4, vein: 0x141414, glow: [255, 255, 255], membrane: 0x303030, memGlow: 0xffffff, blade: 0x2a2a2a, bladeGlow: 0x202020, eye: 0xffffff, ichor: 0x6a1a47, ichorGlow: 0x500a2e }, 261);
+const STK_M = broodMaterials({ dark: 0x3c3c3c, light: 0xb4b4b4, vein: 0x141414, glow: [255, 255, 255], membrane: 0x303030, memGlow: 0xffffff, blade: 0x2a2a2a, bladeGlow: 0x202020, eye: 0xffffff, ichor: 0x6f1b5e, ichorGlow: 0x540a41 }, 261);
 const BROODS = [
-  { col: new THREE.Color(1.15, 0.94, 0.79), glow: new THREE.Color(1, 0.68, 0.38), eye: new THREE.Color(1, 0.84, 0.56), blade: new THREE.Color(1, 0.72, 0.53) },
+  { col: new THREE.Color(1.15, 0.68, 0.56), glow: new THREE.Color(1, 0.41, 0.22), eye: new THREE.Color(1, 0.64, 0.38), blade: new THREE.Color(0.97, 0.48, 0.39) },
   { col: new THREE.Color(0.34, 0.58, 1.2), glow: new THREE.Color(0.2, 0.55, 1), eye: new THREE.Color(0.55, 0.9, 1), blade: new THREE.Color(0.32, 0.5, 1) },
-  { col: new THREE.Color(1.15, 0.45, 0.78), glow: new THREE.Color(1, 0.3, 0.58), eye: new THREE.Color(1, 0.62, 0.73), blade: new THREE.Color(0.95, 0.4, 0.67) },
+  { col: new THREE.Color(1.15, 0.53, 0.96), glow: new THREE.Color(1, 0.37, 0.76), eye: new THREE.Color(1, 0.7, 0.86), blade: new THREE.Color(0.96, 0.46, 0.82) },
 ];
 const _c = new THREE.Color(), _g = new THREE.Color(), _e = new THREE.Color(), _b = new THREE.Color();
 const STALKER: Spec = {
-  name: 'Reaper', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xff609a, splat: 0x3a081c, size: 0.17,
+  name: 'Reaper', seed: 261, M: STK_M, glow: 0xffffff, eye: 0xffffff, light: 0xff72c6, splat: 0x3d082a, size: 0.17,
   // a naga: the torso reared nearly upright on a snake's body that slithers along the road on its belly
   segs: [
     { name: 'head', kind: 'head', L: 0.1, W: 0.065, Ht: 0.05, Hb: 0.04, lift: 0.56, pitch: -0.3, pod: { nose: 0.55 } },
@@ -214,9 +214,9 @@ const STALKER: Spec = {
 };
 
 // ---------- Hive Tyrant ----------
-const TYR_M = broodMaterials({ dark: 0x401226, light: 0xc05a8d, vein: 0x14040d, glow: [255, 110, 160], membrane: 0x401024, memGlow: 0xe04081, blade: 0x300c1d, bladeGlow: 0x440a22, eye: 0xffb0cc, ichor: 0xa02a5c, ichorGlow: 0x800a3c }, 281);
+const TYR_M = broodMaterials({ dark: 0x431334, light: 0xc464aa, vein: 0x140411, glow: [255, 128, 202], membrane: 0x431132, memGlow: 0xe24cac, blade: 0x320d27, bladeGlow: 0x470b32, eye: 0xffc6e8, ichor: 0xa82c7e, ichorGlow: 0x860a5c }, 281);
 const TYRANT: Spec = {
-  name: 'Broodmother', seed: 281, M: TYR_M, glow: 0xff5099, eye: 0xffb0cc, light: 0xff4099, splat: 0x440820, size: 0.42,
+  name: 'Broodmother', seed: 281, M: TYR_M, glow: 0xff61c8, eye: 0xffc6e8, light: 0xff50ca, splat: 0x470830, size: 0.42,
   // towering: a broad, deep body carried high on long legs planted close in beneath it, few plates, a short tail
   segs: [
     { name: 'head', kind: 'head', L: 0.3, W: 0.25, Ht: 0.17, Hb: 0.13, lift: 0.98, pitch: -0.18 },
@@ -447,7 +447,7 @@ const MOLTEN: Spec = {
 // a vast worm reared high, its body tapering smoothly up the neck into the head, which is simply the body's open end:
 // five armoured jaw petals that flower open round a round maw lined with needle teeth in counter-rotating rings,
 // like a lamprey's; its colours shift between the broods as the Stalker's do
-const HYD_M = broodMaterials({ dark: 0x3c3c3c, light: 0xb4b4b4, vein: 0x141414, glow: [255, 255, 255], membrane: 0x303030, memGlow: 0xffffff, blade: 0x2a2a2a, bladeGlow: 0x202020, eye: 0xffffff, ichor: 0x6a1a47, ichorGlow: 0x500a2e }, 331);
+const HYD_M = broodMaterials({ dark: 0x3c3c3c, light: 0xb4b4b4, vein: 0x141414, glow: [255, 255, 255], membrane: 0x303030, memGlow: 0xffffff, blade: 0x2a2a2a, bladeGlow: 0x202020, eye: 0xffffff, ichor: 0x6f1b5e, ichorGlow: 0x540a41 }, 331);
 /** a round maw facing −Z at the body's open end: a deep glowing throat, two rings of needle teeth pointing inward
  *  (spinning against each other, see fx), and `n` jaw petals hinged round the rim that open and close */
 function maw(g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, z: number, n = 5) {
@@ -472,7 +472,7 @@ function maw(g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, z: number, n =
   return m;
 }
 const HYDRA: Spec = {
-  name: 'Maw Wyrm', seed: 331, M: HYD_M, glow: 0xffffff, eye: 0xffffff, light: 0xff609a, splat: 0x3a081c, size: 0.45,
+  name: 'Maw Wyrm', seed: 331, M: HYD_M, glow: 0xffffff, eye: 0xffffff, light: 0xff72c6, splat: 0x3d082a, size: 0.45,
   segs: [
     // the head continues the neck's taper (no bulb): the maw is the body's open front end
     { name: 'head', kind: 'head', L: 0.24, W: 0.21, Ht: 0.2, Hb: 0.2, lift: 1.02, pitch: 0.25, pod: { nose: 1, tail: 0.6, sq: 0.95, keel: 0.015 } },

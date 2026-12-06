@@ -7,7 +7,7 @@ export function progressLine(save: unknown): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
-const COLS = ['#4aa8ff', '#ff8a2e', '#f0457f'];
+const COLS = ['#4aa8ff', '#f0602e', '#d83c9e'];
 type P = [number, number];
 const LANES: Array<[P, P, P, P]> = [
   [[-10, 20], [70, 10], [60, 80], [115, 88]],

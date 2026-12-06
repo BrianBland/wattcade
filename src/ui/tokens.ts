@@ -56,10 +56,10 @@ export const UI = {
     normal: 200
   },
   controller: {
-    a: '#2bd96b',
-    b: '#ff3d7f',
-    y: '#3b82ff',
-    z: '#ff9a2b',
+    a: '#3cc062',
+    b: '#e23ca4',
+    y: '#23aee0',
+    z: '#f0602e',
     direction: '#a7bdc6'
   },
   zone: ['#8a8aa0', '#3b82ff', '#2de26a', '#ffd23b', '#ff4d4d']

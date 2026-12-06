@@ -357,14 +357,14 @@ function facets(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 /** fresnel glow: bright where the surface turns away from the eye, so it outlines and swells around the crystal */
 const auraMat = () => new THREE.ShaderMaterial({
-  uniforms: { uK: { value: 0 }, uCol: { value: new THREE.Color(2.4, 0.3, 1.53) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+  uniforms: { uK: { value: 0 }, uCol: { value: new THREE.Color(2.4, 0.44, 2.04) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
   vertexShader: `varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main() { float f = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 2.0); float a = (0.25 + f) * uK; gl_FragColor = vec4(uCol * a, a); }`,
 });
 /** light held inside the crystal: additive, brightest where we look straight through the glass and fading at its
  *  edges, so the crystal glows a rich violet without hiding what is refracted through it */
 const innerMat = () => new THREE.ShaderMaterial({
-  uniforms: { uK: { value: 0.3 }, uCol: { value: new THREE.Color(1.5, 0.16, 0.92) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uK: { value: 0.3 }, uCol: { value: new THREE.Color(1.5, 0.24, 1.24) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = position.y; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; varying float vY; void main() { float f = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.6); float a = f * uK * (0.75 + 0.5 * (1.0 - smoothstep(-0.15, 0.25, vY))); gl_FragColor = vec4(uCol * a, a); }`,
 });
@@ -378,7 +378,7 @@ const BEAM_FRAG = /* glsl */`
     float x = abs(vUv.x * 2.0 - 1.0), s = vUv.y * uLen;
     float flow = 0.75 + 0.25 * n(s * 9.0 - uT * 40.0) + 0.2 * n(s * 23.0 - uT * 70.0);
     float core = exp(-x * x * 90.0), body = exp(-x * x * 14.0), haze = exp(-x * x * 3.2);
-    vec3 col = vec3(2.2, 1.4, 1.97) * core * 1.6 + vec3(2.2, 0.25, 1.08) * body * flow + vec3(0.9, 0.06, 0.48) * haze * 0.6;
+    vec3 col = vec3(2.2, 1.58, 2.17) * core * 1.6 + vec3(2.2, 0.37, 1.58) * body * flow + vec3(0.94, 0.07, 0.71) * haze * 0.6;
     float ends = smoothstep(0.0, 0.02, vUv.y) * smoothstep(1.0, 0.97, vUv.y);
     float a = clamp((core + body * 0.7 + haze * 0.35) * uK * ends, 0.0, 1.0);
     gl_FragColor = vec4(col * uK * ends, a);
@@ -386,15 +386,15 @@ const BEAM_FRAG = /* glsl */`
 class PrismBeam {
   readonly group = new THREE.Group(); private ribbon: THREE.Mesh; private mat: THREE.ShaderMaterial; private strands: THREE.Mesh[] = [];
   width = 1;
-  private flareA: THREE.Sprite; private flareB: THREE.Sprite; private starB: THREE.Sprite; readonly light = new THREE.PointLight(0xff70aa, 0, 2.5, 1.5);
+  private flareA: THREE.Sprite; private flareB: THREE.Sprite; private starB: THREE.Sprite; readonly light = new THREE.PointLight(0xff82d2, 0, 2.5, 1.5);
   constructor() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(4 * 3), 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2)); g.setIndex([0, 2, 1, 1, 2, 3]);
     this.mat = new THREE.ShaderMaterial({ vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, fragmentShader: BEAM_FRAG, uniforms: { uT: { value: 0 }, uK: { value: 0 }, uLen: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     this.ribbon = new THREE.Mesh(g, this.mat); this.ribbon.frustumCulled = false; this.ribbon.renderOrder = 8;
-    for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(new THREE.BufferGeometry(), add(2.6, 0.5, 1.63, 0.8)); m.frustumCulled = false; m.renderOrder = 8; this.strands.push(m); }
+    for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(new THREE.BufferGeometry(), add(2.6, 0.66, 2.16, 0.8)); m.frustumCulled = false; m.renderOrder = 8; this.strands.push(m); }
     const spr = (tex: THREE.Texture, c: THREE.Color) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.renderOrder = 9; return s; };
-    this.flareA = spr(GLOW, new THREE.Color(2.8, 0.6, 1.73)); this.flareB = spr(GLOW, new THREE.Color(3, 0.7, 1.82)); this.starB = spr(STAR, new THREE.Color(3, 1.6, 2.55));
+    this.flareA = spr(GLOW, new THREE.Color(2.8, 0.77, 2.28)); this.flareB = spr(GLOW, new THREE.Color(3, 0.89, 2.41)); this.starB = spr(STAR, new THREE.Color(3, 1.83, 2.9));
     this.group.add(this.ribbon, ...this.strands, this.flareA, this.flareB, this.starB, this.light); this.group.visible = false;
   }
   set(t: number, a: THREE.Vector3, b: THREE.Vector3, k: number, camera: THREE.Camera) {
@@ -420,7 +420,7 @@ class PrismBeam {
 }
 export const PRISM_CHARGE = 0.7, PRISM_FIRE = 0.45;
 export class PrismLens implements Tower {
-  readonly root = new THREE.Group(); readonly light = new THREE.PointLight(0xff60aa, 0.6, 3, 1.6);
+  readonly root = new THREE.Group(); readonly light = new THREE.PointLight(0xff72d4, 0.6, 3, 1.6);
   private heart: THREE.MeshBasicMaterial; private heartMesh: THREE.Mesh; private aura: THREE.ShaderMaterial; private auraMesh: THREE.Mesh; private halo: THREE.Sprite;
   private runes: THREE.Mesh; private runeMat: THREE.MeshBasicMaterial; private slots: THREE.MeshBasicMaterial; private cells: THREE.MeshBasicMaterial;
   private glints: Array<{ s: THREE.Sprite; p: number; f: number }> = []; private motes: Array<{ s: THREE.Sprite; a: number; r: number; y: number; v: number }> = [];
@@ -432,7 +432,7 @@ export class PrismLens implements Tower {
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r); scene.add(this.beam.group);
     plinth(r, hdr(1.4, 0.25, 2.4));
-    const violetSteel = metal(0x38262f, 48, 0.32, 0.85, 0.2);
+    const violetSteel = metal(0x3b2836, 48, 0.32, 0.85, 0.2);
     mesh(chamferPoly(8, 0.3, 0.07, 0.012), violetSteel, r, 0, 0.13, 0);
     ring(r, new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6), M.brass, 0.265, 0.205, 16);
     // the socket: a tall octagonal housing with violet-lit slots in its faces and brass bolts at its corners, as in the art
@@ -440,7 +440,7 @@ export class PrismLens implements Tower {
     mesh(chamferPoly(8, 0.15, 0.2, 0.012), violetSteel, sock);
     mesh(chamferPoly(8, 0.17, 0.035, 0.01), M.brass, sock, 0, 0.19, 0);
     mesh(chamferPoly(8, 0.165, 0.03, 0.008), M.brass, sock, 0, 0.0, 0);
-    this.slots = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.2, 1.33) });
+    this.slots = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.33, 1.87) });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8, ap = 0.15 * Math.cos(Math.PI / 8) + 0.001, sl = mesh(new THREE.BoxGeometry(0.022, 0.12, 0.004), this.slots, sock, Math.cos(a) * ap, 0.1, Math.sin(a) * ap);
       sl.rotation.y = -a + Math.PI / 2; sl.castShadow = false;
@@ -458,13 +458,13 @@ export class PrismLens implements Tower {
     this.cube = new THREE.CubeCamera(0.02, 40, new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
     scene.add(this.cube);
     const glass = this.glass = new THREE.MeshPhysicalMaterial({
-      color: 0xff90c3, metalness: 0, roughness: 0.0, transmission: 1, thickness: 0.08, ior: 1.55, dispersion: 2.5, iridescence: 0.4, iridescenceIOR: 1.5,
-      emissive: 0xd82088, emissiveIntensity: 0.03, attenuationColor: new THREE.Color(0xff4899), attenuationDistance: 0.25, specularIntensity: 1, specularColor: new THREE.Color(1, 0.95, 0.95),
+      color: 0xffa4e3, metalness: 0, roughness: 0.0, transmission: 1, thickness: 0.08, ior: 1.55, dispersion: 2.5, iridescence: 0.4, iridescenceIOR: 1.5,
+      emissive: 0xdf26b9, emissiveIntensity: 0.03, attenuationColor: new THREE.Color(0xff58c9), attenuationDistance: 0.25, specularIntensity: 1, specularColor: new THREE.Color(1, 0.84, 0.87),
       clearcoat: 1, clearcoatRoughness: 0, envMap: this.cube.renderTarget.texture, envMapIntensity: 1.3, flatShading: true,
     });
     mesh(crystalGeo(0.085, 0.2, 0.18, 0.4), glass, this.crystal).castShadow = false;
     this.inner = innerMat(); const inn = mesh(crystalGeo(0.078, 0.18, 0.165, 0.37), this.inner, this.crystal); inn.castShadow = false; inn.renderOrder = 4;
-    this.heart = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 0.35, 1.67) });
+    this.heart = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 0.51, 2.28) });
     this.heartMesh = mesh(crystalGeo(0.04, 0.1, 0.08, 0.2), this.heart, this.crystal); this.heartMesh.castShadow = false;
     // two smaller shards growing from the foot
     for (const [ax, az, s] of [[0.06, 0.02, 0.45], [-0.05, -0.04, 0.38]]) {
@@ -472,20 +472,20 @@ export class PrismLens implements Tower {
     }
     // the aura: a fresnel shell that grows from the heart to engulf the crystal as it charges, and a halo beyond it
     this.aura = auraMat(); this.auraMesh = mesh(crystalGeo(0.1, 0.23, 0.2, 0.45), this.aura, this.crystal); this.auraMesh.castShadow = false; this.auraMesh.renderOrder = 5;
-    this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(2.2, 0.3, 1.44), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); this.halo.renderOrder = 6; this.crystal.add(this.halo);
+    this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(2.2, 0.42, 1.9), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); this.halo.renderOrder = 6; this.crystal.add(this.halo);
     // arcane glints that wink on the facets, and motes drifting up round the crystal
     for (let i = 0; i < 9; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: STAR, color: new THREE.Color(3, 1.6, 2.35), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: STAR, color: new THREE.Color(3, 1.83, 2.73), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       const a = (i / 9) * Math.PI * 2 * 2.3, y = -0.12 + (i / 9) * 0.38, rr = 0.088 * (y > 0.18 ? 1 - (y - 0.18) / 0.25 : 1);
       s.position.set(Math.cos(a) * rr, y, Math.sin(a) * rr); s.renderOrder = 7; this.crystal.add(s); this.glints.push({ s, p: i * 1.37, f: 0.7 + (i % 3) * 0.35 });
     }
-    for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(2.6, 0.4, 1.73), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.renderOrder = 7; r.add(s); this.motes.push({ s, a: i * 2.4, r: 0.14 + (i % 4) * 0.03, y: (i / 14), v: 0.6 + (i % 5) * 0.15 }); }
+    for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(2.6, 0.55, 2.26), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.renderOrder = 7; r.add(s); this.motes.push({ s, a: i * 2.4, r: 0.14 + (i % 4) * 0.03, y: (i / 14), v: 0.6 + (i % 5) * 0.15 }); }
     // a ring of glyphs turning round the crystal's foot
-    this.runeMat = new THREE.MeshBasicMaterial({ map: RUNES, color: new THREE.Color(2.2, 0.3, 1.44), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.runeMat = new THREE.MeshBasicMaterial({ map: RUNES, color: new THREE.Color(2.2, 0.42, 1.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.runes = mesh(new THREE.PlaneGeometry(0.46, 0.46).rotateX(-Math.PI / 2), this.runeMat, this.lv.at(r, 2), 0, 0.44, 0); this.runes.castShadow = false; this.runes.renderOrder = 5;
     // L2: two small crystals on pedestals at the flanks, each with a lit heart
     const L2 = this.lv.at(r, 2);
-    this.cells = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.25, 1.47) });
+    this.cells = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.39, 2.06) });
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(s * 0.35, 0.13, -0.04); L2.add(g);
       mesh(chamferPoly(6, 0.055, 0.06, 0.008), violetSteel, g);
@@ -498,7 +498,7 @@ export class PrismLens implements Tower {
     }
     // L3: two capacitor cells at the front corners, glass tubes with glowing violet filaments, copper bands and steel caps
     const L3 = this.lv.at(r, 3);
-    const cellGlass = new THREE.MeshPhysicalMaterial({ color: 0xffc8e5, transmission: 0.9, thickness: 0.02, roughness: 0.05, ior: 1.4, transparent: true, opacity: 0.85 });
+    const cellGlass = new THREE.MeshPhysicalMaterial({ color: 0xffd6f5, transmission: 0.9, thickness: 0.02, roughness: 0.05, ior: 1.4, transparent: true, opacity: 0.85 });
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(s * 0.25, 0.13, 0.26); L3.add(g);
       mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.03, 20), violetSteel, g, 0, 0.015, 0);
@@ -522,7 +522,7 @@ export class PrismLens implements Tower {
     // L5 (unlock-only): gilded trim; a tall and a short copper coil capacitor at the back; five crystal shards orbiting the
     // crystal that draw in as it charges; and a crown of glyphs floating above its tip, turning against the lower ring
     const L5 = this.lv.at(r, 5);
-    this.inlay = masterwork(L5, new THREE.Color(2.6, 0.25, 1.57));
+    this.inlay = masterwork(L5, new THREE.Color(2.6, 0.39, 2.15));
     for (const [s, hgt] of [[-1, 0.3], [1, 0.18]]) {
       const g = new THREE.Group(); g.position.set(s * 0.27, 0.13, -0.27); L5.add(g);
       mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.03, 20), violetSteel, g, 0, 0.015, 0);
@@ -536,8 +536,8 @@ export class PrismLens implements Tower {
     // it charges, each petal throws a ray up into a focus that hangs over the bud, and the attack beam leaves from there
     this.lotus.position.y = 0.45; L5.add(this.lotus);
     // petals: the same clear crystal, tinted deeper and lit a little from within so the thin blades still read violet
-    const petalGlass = glass.clone(); petalGlass.color.set(0xffa4ca); petalGlass.emissiveIntensity = 0.1; petalGlass.attenuationDistance = 0.12; this.petalGlass = petalGlass;
-    this.rayCore = add(2.8, 0.7, 1.83, 0); this.rayHaze = add(1.6, 0.12, 0.97, 0);
+    const petalGlass = glass.clone(); petalGlass.color.set(0xffb9e7); petalGlass.emissiveIntensity = 0.1; petalGlass.attenuationDistance = 0.12; this.petalGlass = petalGlass;
+    this.rayCore = add(2.8, 0.88, 2.36, 0); this.rayHaze = add(1.6, 0.21, 1.33, 0);
     const ray = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), F = V(0, PrismLens.FOCUS, 0);
     const whorl = (n: number, tilt: number, len: number, w: number, phase: number) => {
       for (let i = 0; i < n; i++) {
@@ -555,8 +555,8 @@ export class PrismLens implements Tower {
     this.focus.position.y = PrismLens.FOCUS; this.lotus.add(this.focus);
     this.focusCore = mesh(new THREE.IcosahedronGeometry(0.02, 1), this.heart, this.focus); this.focusCore.castShadow = false;
     const spr = (tex: THREE.Texture, c: THREE.Color) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); o.renderOrder = 9; this.focus.add(o); return o; };
-    this.focusGlow = spr(GLOW, new THREE.Color(2.6, 0.35, 1.68)); this.focusStar = spr(STAR, new THREE.Color(3, 1.4, 2.35));
-    this.crownMat = new THREE.MeshBasicMaterial({ map: RUNES, color: new THREE.Color(2.2, 0.3, 1.44), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.focusGlow = spr(GLOW, new THREE.Color(2.6, 0.5, 2.23)); this.focusStar = spr(STAR, new THREE.Color(3, 1.62, 2.76));
+    this.crownMat = new THREE.MeshBasicMaterial({ map: RUNES, color: new THREE.Color(2.2, 0.42, 1.9), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.crown = mesh(new THREE.PlaneGeometry(0.3, 0.3).rotateX(-Math.PI / 2), this.crownMat, this.focus, 0, 0, 0); this.crown.castShadow = false; this.crown.renderOrder = 5;
     this.setLevel(3);
     this.light.position.copy(C); r.add(this.light);

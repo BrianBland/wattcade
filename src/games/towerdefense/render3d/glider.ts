@@ -382,7 +382,7 @@ export class Glider implements Alien {
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   diffuseColor.rgb *= 1.0 - 0.75 * tearRim;
   float tearH = abs(tearHeat);
-  vec3 tearHot = (tearHeat > 0.0 ? mix(vec3(0.95, 0.05, 0.57), vec3(2.6, 0.55, 1.78), smoothstep(0.55, 1.0, tearH)) : mix(vec3(1.1, 0.25, 0.04), vec3(3.2, 1.3, 0.3), smoothstep(0.55, 1.0, tearH))) * smoothstep(0.02, 0.45, tearH);
+  vec3 tearHot = (tearHeat > 0.0 ? mix(vec3(0.95, 0.1, 0.79), vec3(2.6, 0.71, 2.29), smoothstep(0.55, 1.0, tearH)) : mix(vec3(1.1, 0.25, 0.04), vec3(3.2, 1.3, 0.3), smoothstep(0.55, 1.0, tearH))) * smoothstep(0.02, 0.45, tearH);
   totalEmissiveRadiance = mix(totalEmissiveRadiance * (1.0 - 0.6 * tearRim), tearHot * 1.4, smoothstep(0.5, 1.0, tearRim) * step(0.01, tearH));`);
       };
       mat.customProgramCacheKey = () => 'gliderwing4';

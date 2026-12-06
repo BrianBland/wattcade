@@ -7,7 +7,7 @@ export const WEAPON_MATCH_CUE = 'td.weapon-match';
 /** Face buttons that mount each weapon (Y / B / Z). */
 export const WEAPON_BUTTON: Record<Weapon, Button> = { gatling: 'y', flame: 'z', rail: 'b' };
 /** Brood colours for the pulse (match the renderer's theme). */
-export const BROOD_TINT: Record<Element, string> = { blue: '#5cc8ff', red: '#ff9440', purple: '#ff5a92' };
+export const BROOD_TINT: Record<Element, string> = { blue: '#5cc8ff', red: '#ff7040', purple: '#ec4cb0' };
 
 export interface WeaponCoachTuning {
   /** Turret hits remembered per brood (since the current weapon was mounted). */

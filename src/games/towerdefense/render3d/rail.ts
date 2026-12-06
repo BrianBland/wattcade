@@ -78,12 +78,12 @@ export class RailHoles {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   if (holeIn > 0.0 || holeRim > 0.0) {
     // violet like the slug: white-hot violet when fresh, deep purple as it cools, then a dark cauterized carapace
-    vec3 hot = mix(vec3(0.95, 0.05, 0.57), vec3(2.6, 0.55, 1.78), smoothstep(0.6, 1.0, holeHeat)) * smoothstep(0.03, 0.45, holeHeat);
+    vec3 hot = mix(vec3(0.95, 0.1, 0.79), vec3(2.6, 0.71, 2.29), smoothstep(0.6, 1.0, holeHeat)) * smoothstep(0.03, 0.45, holeHeat);
     vec3 seared = vec3(0.04, 0.025, 0.03);
     if (holeIn > 0.0 && holeRim < 0.5) {
       float deep = exp(-holeDepth * 10.0);
       diffuseColor.rgb = seared;
-      totalEmissiveRadiance = hot * (0.12 + 0.55 * (1.0 - deep)) + vec3(0.04, 0, 0.02) * (1.0 - holeHeat);
+      totalEmissiveRadiance = hot * (0.12 + 0.55 * (1.0 - deep)) + vec3(0.04, 0, 0.03) * (1.0 - holeHeat);
     } else {
       float ring = smoothstep(0.0, 0.4, holeRim), lip = smoothstep(0.8, 1.0, holeRim);
       diffuseColor.rgb = mix(diffuseColor.rgb, seared, ring * 0.92);
@@ -125,7 +125,7 @@ export class RailTrace {
   constructor() {
     const add = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.5), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
     const tube = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
-    this.core = new THREE.Mesh(tube, add(0xffeaf4, 1)); this.halo = new THREE.Mesh(tube, add(0xff60ba, 0.3));
+    this.core = new THREE.Mesh(tube, add(0xffd6f4, 1)); this.halo = new THREE.Mesh(tube, add(0xff72e2, 0.3));
     this.group.add(this.core, this.halo); this.group.visible = false;
   }
   fire(a: THREE.Vector3, b: THREE.Vector3) {

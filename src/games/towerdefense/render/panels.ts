@@ -82,12 +82,12 @@ const CSS = `
 .td-guide { grid-area:guide; min-width:0; display:flex; flex-direction:column; gap:4px; }
 .td-hud .td-gain b { color:var(--td-text); font-weight:700; }
 .td-hud .td-gain { margin:0; font-size:12px; color:var(--td-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.td-charge { position:relative; height:16px; border-radius:2px; background:#220d18; box-shadow:inset 0 1px 3px #000; overflow:hidden; }
-.td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #ff90c4, #d03f90); }
-.td-charge.ready > i { box-shadow:0 0 10px #ff90c4; animation:td-charge-pulse 0.9s ease-in-out infinite alternate; }
+.td-charge { position:relative; height:16px; border-radius:2px; background:#240e1f; box-shadow:inset 0 1px 3px #000; overflow:hidden; }
+.td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #ffa4e4, #d34ab6); }
+.td-charge.ready > i { box-shadow:0 0 10px #ffa4e4; animation:td-charge-pulse 0.9s ease-in-out infinite alternate; }
 @keyframes td-charge-pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
 .td-hud:not([data-column=true]) .td-charge { height:6px; } .td-hud:not([data-column=true]) .td-charge > span { display:none; }
-.td-charge > span { position:relative; display:block; padding-left:6px; font-size:10px; line-height:16px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#ffe8f3; text-shadow:0 1px 2px #000; }
+.td-charge > span { position:relative; display:block; padding-left:6px; font-size:10px; line-height:16px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#ffd6f4; text-shadow:0 1px 2px #000; }
 .td-next { color:var(--dim); font-size:15px; text-align:right; }
 .td-next > .td-radar { width:min(260px, 100%); margin-left:auto; text-align:left; }
 .td-next > span { display:block; }
@@ -134,11 +134,11 @@ const CSS = `
 .td-radar.v .td-blip { --bmax:36px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
 .td-radar.h .td-blip { --bmax:20px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
 /* the enemies' own body colours (sprites COL), not the lighter UI tints: orange and magenta match the Z and B keys */
-.td-blip.red { --c:#ff8a2e; } .td-blip.purple { --c:#f0457f; }
+.td-blip.red { --c:#f0602e; } .td-blip.purple { --c:#d83c9e; }
 /* Stalkers rotate through the three colours, like the aliens themselves */
 @property --c { syntax:'<color>'; inherits:false; initial-value:#4aa8ff; }
 .td-blip.prism { animation:td-prism 12s linear infinite; }
-@keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#ff8a2e; } 66%, 94% { --c:#f0457f; } 100% { --c:#4aa8ff; } }
+@keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#f0602e; } 66%, 94% { --c:#d83c9e; } 100% { --c:#4aa8ff; } }
 @media (prefers-reduced-motion: reduce) { .td-blip.prism { animation-duration:36s; } }
 .td-blip.air { opacity:.8; background:radial-gradient(circle, color-mix(in srgb, var(--c) 35%, transparent) 0, transparent 65%); }
 .td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; border:solid #cfeefc; border-width:1.5px 0 0 1.5px; }

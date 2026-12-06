@@ -15,7 +15,7 @@ export class PursuitBoard {
     this.el.className = 'sj-pursuit';
     this.el.hidden = true;
     this.el.innerHTML =
-      '<header><b></b><time></time></header><div class="sj-power"><strong></strong><span></span></div><div class="sj-range"><i></i></div><footer></footer>';
+      '<header><b></b><time></time></header><div class="sj-power"><strong></strong><span class="sj-target" role="img"></span></div><div class="sj-range"><i></i></div><footer></footer>';
   }
   update(s: RaceView) {
     const p = s.pursuit;
@@ -70,9 +70,12 @@ export class PursuitBoard {
     this.el.querySelector('b')!.textContent = title;
     this.el.querySelector('time')!.textContent = p.complete ? '18:00' : time;
     this.el.querySelector('strong')!.textContent = p.complete ? p.flags + '/3 flags' : s.watts + ' W';
-    this.el.querySelector('span')!.textContent = p.complete
-      ? 'Finished'
-      : direction + ' · ' + low + '–' + high + ' W';
+    const target = this.el.querySelector('.sj-target')!;
+    target.textContent = p.complete ? 'Finished' : low + '–' + high + ' W';
+    target.setAttribute(
+      'aria-label',
+      p.complete ? 'Finished' : direction + ' · target ' + target.textContent,
+    );
     this.el.querySelector('footer')!.textContent = status;
     this.el.dataset.zone = direction;
     this.el.classList.toggle('complete', p.complete);

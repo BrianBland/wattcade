@@ -5,6 +5,7 @@ import { WIDTH } from './track';
 
 export const linkCount = 16;
 const pitch = 0.195;
+export const chainRecovery = 3.2;
 export const SWING = 0.6;
 export const rivalSwing = 0.4;
 export const drawnPhase = 0.22;

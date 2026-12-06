@@ -56,7 +56,7 @@ const CSS = `
 .lh-coach { position:absolute; left:12px; bottom:12px; padding:10px 16px; font-size:22px; border-left: 6px solid #7dff9a; max-width: 52%; }
 .lh-toasts { position:absolute; left:50%; bottom:72px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; }
 .lh-toast { padding:6px 14px; border-radius:18px; background: rgba(12,22,36,0.72); font-size:16px; white-space:nowrap; transition: opacity .6s; }
-.lh-build { position:absolute; right:12px; bottom:12px; width: 330px; padding:12px; pointer-events:auto; }
+.lh-build { position:absolute; right:12px; bottom:calc(12px + var(--lh-corner, 0px)); width: 330px; padding:12px; pointer-events:auto; }
 .lh-build h3 { margin:0 0 2px; font-size:18px } .lh-build .sub { font-size:12px; opacity:.75; margin-bottom:8px }
 .lh-opt { display:grid; grid-template-columns: 30px 1fr auto; gap:2px 8px; align-items:center; padding:7px 8px; border-radius:10px; cursor:pointer; border:2px solid transparent; }
 .lh-opt.sel { background: rgba(255,255,255,0.12); border-color:#ffd84a }
@@ -65,7 +65,7 @@ const CSS = `
 .lh-opt .why { color:#ff9a8a }
 .lh-opt.sel.go { border-color:#7dff9a; box-shadow: 0 0 12px rgba(125,255,154,.35) }
 .lh-hint { font-size:12px; opacity:.75; margin-top:6px; text-align:center }
-.lh-build { display:flex; flex-direction:column; max-height: calc(100% - 24px); box-sizing:border-box } .lh-list { min-height:0; overflow:hidden }
+.lh-build { display:flex; flex-direction:column; max-height: calc(100% - 24px - var(--lh-corner, 0px)); box-sizing:border-box } .lh-list { min-height:0; overflow:hidden }
 .lh-opt.boom.sel { border-color:#ff6a5a; box-shadow: 0 0 12px rgba(255,106,90,.4) } .lh-opt.boom.sel.arm { background: rgba(255,90,70,.28) }
 .lh-bonus { margin-top:8px; padding:6px 8px; border-radius:8px; background: rgba(255,216,74,0.14); color:#ffe9a0; font-size:13px }
 .lh-streak { margin-top:6px; font-size:13px } .lh-streak b { color:#ffe9a0 }
@@ -98,7 +98,8 @@ export class Hud {
   }
   private lastT = -1;
 
-  setInsetBottom(px: number) { this.root.style.setProperty('--lh-inset', `${px}px`); }
+  /** `cornerPx`: extra lift for the bottom-right build panel (games/kit/hudCorner.ts). */
+  setInsetBottom(px: number, cornerPx = 0) { this.root.style.setProperty('--lh-inset', `${px}px`); this.root.style.setProperty('--lh-corner', `${cornerPx}px`); }
 
   constructor(container: HTMLElement, private send?: (a: unknown) => void) {
     const style = document.createElement('style'); style.textContent = CSS + POSTCARD_CSS;

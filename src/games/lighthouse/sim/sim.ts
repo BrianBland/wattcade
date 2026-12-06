@@ -960,7 +960,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
           ...(logOpen ? [{ button: 'b' as const, label: 'Close log', shortLabel: 'Close' }] : [])];
       const targetCadence = wind ? { min: Math.round(windRpm()), label: 'Wind the clockwork' } : undefined;
       const cues = coach.cues({ t, watching: mode === 'watch' && !opts?.autopilot, build: suggestion, decor: decorReady });
-      return { targetZone, targetCadence, controls: [...controls, { button: 'shiftersL', label: 'Gears' }, { button: 'shiftersR', label: 'Gears' }], gears: true, cues };
+      return { chrome: 'none', targetZone, targetCadence, controls: [...controls, { button: 'shiftersL', label: 'Gears' }, { button: 'shiftersR', label: 'Gears' }], gears: true, cues };
     },
     isOver: () => false,
     summary() {

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { BUILD_CUE, BUILD_TINT } from '../sim/coach';
+import { cornerLiftRight } from '../../kit/hudCorner';
 import type { SfxName } from '../../../audio/sfx';
 import { playIsland as play } from './audio';
 import { BRIDGE, HARBOUR, islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, MOORING, PIER_LEN, PLOTS, PLOT_COUNT, plotHeight } from '../sim/layout';
@@ -72,7 +73,7 @@ export class LighthouseRenderer implements GameRenderer {
   private send?: (a: unknown) => void;
   private lastCue = -1; private lastT = -1; private beamAngle = 0; private nextGull = 8;
   private aspect = 4 / 3;
-  private insetB = 0; private size: [number, number] = [800, 600];
+  private insetB = 0; private size: [number, number] = [800, 600]; private insets: Insets | null = null;
   private ray = new THREE.Raycaster();
   private onDown = (e: PointerEvent) => this.pick(e);
   private tmp = new THREE.Vector3(); private tmp2 = new THREE.Vector3();
@@ -127,7 +128,7 @@ export class LighthouseRenderer implements GameRenderer {
     this.hud = new Hud(container, ctx.send);
     this.profileId = ctx.profile.id;
     void loadAlbum(this.profileId).then((l) => this.hud?.setAlbum(l));
-    this.hud.setInsetBottom(this.insetB);
+    this.insets = ctx.insets ?? null; this.placeHud();
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
@@ -594,10 +595,12 @@ export class LighthouseRenderer implements GameRenderer {
   resize(w: number, h: number) {
     this.renderer?.setSize(w, h, false);
     this.aspect = w / Math.max(1, h); this.size = [w, h];
-    this.camera.aspect = this.aspect; this.applyView();
+    this.camera.aspect = this.aspect; this.applyView(); this.placeHud();
   }
 
-  setInsets(i: Insets) { this.insetB = i.bottom; this.hud?.setInsetBottom(i.bottom); this.applyView(); }
+  setInsets(i: Insets) { this.insetB = i.bottom; this.insets = i; this.placeHud(); this.applyView(); }
+  /** Panels sit above the shell HUD; the build panel (bottom-right, 330 px) also clears a corner Menu button while the bar is hidden. */
+  private placeHud() { this.hud?.setInsetBottom(this.insetB, cornerLiftRight(this.insets, this.size[0], this.size[1], 12, 330)); }
   /** Render edge-to-edge, but shift the view up so the framed island is centred above the controller HUD. */
   private applyView() {
     const [w, h] = this.size, b = Math.min(this.insetB, h / 2);

@@ -3,7 +3,7 @@ import { Btn } from '../components/Bits';
 import { MediaTimingStats } from '../media/MediaTimingStats';
 import { BufferProgress } from '../media/BufferProgress';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CoachRecord, GameModule, GameRenderer, Insets, MusicFx, Profile, TipsLevel } from '../../contracts';
+import type { CoachRecord, GameModule, GameRenderer, Insets, MusicFx, PowerBarPref, Profile, TipsLevel } from '../../contracts';
 import type { MediaRun, SessionLike } from '../types';
 import { ProgramSync } from '../../media/clock';
 import { canPause, openingPhase, startTarget } from '../countGate';
@@ -39,7 +39,7 @@ const isFake = () => getFake() || !!(activeSession() as any)?.fakeBike;
  * (trainer held neutral) -> GO: resistance ramps in at once, no countdown -> play (pause menu, mid-ride toasts) ->
  * optional recap -> onQuit (the rider rides out onto the overworld, then the summary).
  */
-export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips }: {
+export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, onSave, onControlsSeen, onCoach, onTips, onPowerBar }: {
   game: GameModule; profile: Profile; media?: MediaRun; onQuit: () => void; onAbandon: () => void; onRestart: () => void; onSave: (d: unknown) => void;
   /** The rider started from the full controls card: remember this signature so it isn't shown again. */
   onControlsSeen?: (signature: string) => void;
@@ -47,6 +47,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   onCoach?: (key: string, record: CoachRecord) => void;
   /** The rider changed Tips from the Pause menu: persist it as `profile.settings.tips` (the profile editor's setting). */
   onTips?: (v: TipsLevel) => void;
+  /** The rider changed this game's Power bar choice in Pause: persist it under `profile.settings.powerBar[game.id]`. */
+  onPowerBar?: (v: PowerBarPref) => void;
 }) {
   // music games: one player for the queue; the sim is locked to it during play (ProgramSync), the session idles while it buffers
   const music = useRef<{ engine: ReturnType<typeof mediaEngine>; sync: ProgramSync } | null>(null);
@@ -59,7 +61,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const [versions, setVersions] = useState(false);
   const [liveHost, setLiveHost] = useState<LiveHost | null>(null);
   const [pauseFocus, setPauseFocus] = useState(0);
-  const tail = pauseTailStart(!!onTips); // Controls' focus index: Help/History/Versions return focus to their own button
+  const tail = pauseTailStart(!!onTips, !!onPowerBar);
+  const powerBar = profile.settings?.powerBar?.[game.id] ?? 'game'; // Controls' focus index: Help/History/Versions return focus to their own button
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   // The overworld's last frame stays up while the game loads; the "Preparing" card only appears if loading is slow.
@@ -342,7 +345,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         </UiMessage> : <UiPanel><MediaTimingStats timings={media?.timings} /></UiPanel>}
       </div>}
       {error && <div class="game-loading chrome-ui"><UiMessage title="Could not start the ride" tone="error" action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{error}</UiMessage></div>}
-      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null}
+      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null} powerBar={powerBar}
         onControls={() => { if (canPause(phaseRef.current)) { setPause(true); setHelp(true); } }} />}
       {session && !loading && !error && phase === 'intro' && (
         <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre" count={null}
@@ -356,7 +359,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       {paused && !help && !history && !versions && (
         <PauseMenu tuning={session?.tuning} fake={isFake()} onVersions={liveHost ? () => { setPauseFocus(tail + 3); setVersions(true); } : undefined} onHistory={() => { setPauseFocus(tail + 1); setHistory(true); }} layout={layout} onLayout={(v) => { setLayout(v); saveHudLayout(v); }}
           onResume={() => setPause(false)} onHelp={() => { setPauseFocus(tail); setHelp(true); }} initial={pauseFocus} onRestart={onRestart}
-          tips={profile.settings?.tips ?? 'on'} onTips={onTips}
+          tips={profile.settings?.tips ?? 'on'} onTips={onTips} powerBar={powerBar} onPowerBar={onPowerBar} gameHidesBar={liveHud.chrome === 'none'}
           extensions={session?.sim.menuActions?.() ?? []} onExtension={(action) => { session?.sim.receive?.(action); setPause(false); }}
           {...(phase === 'menu' || (session?.sim.inMenu?.() && (session.ctx.bike().activeSeconds ?? 0) <= 0)
             ? { quitLabel: 'Exit game', onQuit: () => leave(onAbandon) }

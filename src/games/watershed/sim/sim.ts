@@ -558,8 +558,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
           ...(boostT > 0 ? { indicator: { status: 'Active' } } : {}) }, { button: 'y', label: view === 'follow' ? 'Overview' : 'Follow', shortLabel: view === 'follow' ? 'Map' : 'Follow' },
         { button: 'z', label: 'Look at a landmark', shortLabel: 'Look' },
       ];
-      if (menu) return { gears: false, controls: [{ button: 'dpad', label: 'Choose a level (▲▼: Free Ride length)', shortLabel: 'Level' }, { button: 'y', label: skipWarmup ? 'Include warm-up' : 'Skip warm-up', shortLabel: 'Warm-up' }, { button: 'a', label: 'Start' }], playControls: controls };
+      if (menu) return { chrome: 'none', gears: false, controls: [{ button: 'dpad', label: 'Choose a level (▲▼: Free Ride length)', shortLabel: 'Level' }, { button: 'y', label: skipWarmup ? 'Include warm-up' : 'Skip warm-up', shortLabel: 'Warm-up' }, { button: 'a', label: 'Start' }], playControls: controls };
       return {
+        chrome: 'none', // the water and the HEAVY / LIGHT meter carry the effort; the shell bar returns while off target
         targetCadence: fish && salmon.needLeap ? { min: DEFAULT_SALMON.leapRpm, label } : b.rpm ? { ...b.rpm, label } : undefined,
         gears: false,
         controls,

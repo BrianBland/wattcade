@@ -4,7 +4,7 @@ import { UiButton } from '../../ui';
 import './status.css';
 import '../game/controls.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { BikeState, GameHud, Profile, TrainerCommand } from '../../contracts';
+import type { BikeState, GameHud, PowerBarPref, Profile, TrainerCommand } from '../../contracts';
 import type { SessionLike } from '../types';
 import { hasConnectedController, input } from '../services';
 import { useMenuNav } from '../useMenuNav';
@@ -17,6 +17,9 @@ import { RideHistory, ZoneWidget, type ZoneView } from './ZoneWidget';
 import { FakeBikeHelp } from './FakeBikeHelp';
 import { History, boundsFor, effectiveSource, zonePosition, type Bar } from './zoneMath';
 import { HUD_LAYOUT_EVENT } from './insets';
+import './chrome.css';
+import { ChromePeek, chromeMode, offTarget, peekSlot, type PeekSlot } from './chrome';
+import { PeekPill } from './PeekPill';
 import '../coach/coach.css';
 import type { CoachShow } from '../coach/coach';
 import { coachCaption, coachCss } from '../coach/hudCue';
@@ -29,6 +32,9 @@ function ToolIcon({ kind }: { kind: 'history' | 'controls' | 'menu' }) {
       : <path d="M4 6h16M4 12h16M4 18h16" />}
   </svg></b>;
 }
+
+/** Touch riders get gear keys (in the bar, or by the corner Menu button while it is hidden). */
+const gearControlsShown = (controller: boolean, hud: GameHud) => !controller && !!hud.gears;
 
 /** Readouts stay compact on phones, including short landscape viewports. */
 function useCompactInstruments() {
@@ -63,7 +69,9 @@ export function PauseHistory({ ftp, onClose }: { ftp: number; onClose(): void })
 }
 
 /** One instrument bar; controller statuses or floating touch controls above it. */
-export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null }: {
+export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null, powerBar }: {
+  /** The rider's Pause choice for this game's bar; combined with the game's `hud().chrome`. */
+  powerBar?: PowerBarPref;
   fake?: boolean; session: SessionLike; profile: Profile; paused: boolean; layout?: HudLayout;
   /** The Coach's active cue (GameHost): pulses its control or the zone rail, and shows its caption when it has earned words. */
   coach?: CoachShow | null;
@@ -81,30 +89,46 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const toolsButton = useRef<HTMLButtonElement>(null), tools = useRef<HTMLElement>(null);
   const [panel, setPanel] = useState<'history' | 'controls' | null>(null);
   const [pinned, setPinned] = useState(false);
-  const root = useRef<HTMLDivElement>(null), floating = useRef<HTMLDivElement>(null), peek = useRef<HTMLElement>(null);
+  const root = useRef<HTMLDivElement>(null), corner = useRef<HTMLDivElement>(null), floating = useRef<HTMLDivElement>(null), peek = useRef<HTMLElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null), controlsButton = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<ReturnType<typeof setTimeout> | null>(null);
   const close = () => { setPanel(null); setPinned(false); setToolsOpen(false); };
   const last = useRef(performance.now());
+  // Variable chrome: a game whose world shows the effort hides the bar; it slides back in while the rider is off target.
+  const mode = chromeMode(f.hud.chrome, powerBar);
+  const peekTimer = useRef(new ChromePeek()), powerBarNow = useRef(powerBar); powerBarNow.current = powerBar;
+  const [peeking, setPeeking] = useState(false);
+  const [slot, setSlot] = useState<PeekSlot | null>(null);
   // Measure instruments and floating actions separately; optional peeks never reserve space.
   useLayoutEffect(() => {
     const el = root.current; if (!el) return;
     const measure = () => {
-      const height = `${Math.ceil(el.getBoundingClientRect().height)}px`;
+      // With the bar hidden only the home-indicator band stays reserved (0 on most screens).
+      const height = mode.hidden ? 'env(safe-area-inset-bottom, 0px)' : `${Math.ceil(el.getBoundingClientRect().height)}px`;
       const floatHeight = floating.current ? Math.ceil(floating.current.getBoundingClientRect().height) + 8 : 0;
       document.documentElement.style.setProperty('--hud-content-h', height);
       document.documentElement.style.setProperty('--hud-floating-h', `${floatHeight}px`);
+      // The returning pill shares the bottom row with the buttons: place it in the free span beside them.
+      const host = el.parentElement?.getBoundingClientRect();
+      if (mode.hidden && host && host.width > 0) {
+        const c = corner.current?.getBoundingClientRect(), fl = floating.current?.getBoundingClientRect();
+        const rowR = (c && c.width > 0 ? c.left - host.left : host.width) - 8;
+        setSlot(peekSlot(host.width, 12, rowR, fl && fl.width > 0 ? { l: fl.left - host.left, r: fl.right - host.left } : undefined));
+      } else setSlot(null);
       window.dispatchEvent(new Event(HUD_LAYOUT_EVENT));
     };
-    const observer = new ResizeObserver(measure); observer.observe(el); if (floating.current) observer.observe(floating.current); measure();
+    const observer = new ResizeObserver(measure); observer.observe(el); if (el.parentElement) observer.observe(el.parentElement); if (floating.current) observer.observe(floating.current); if (corner.current) observer.observe(corner.current); measure();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--hud-content-h'); document.documentElement.style.removeProperty('--hud-floating-h'); window.dispatchEvent(new Event(HUD_LAYOUT_EVENT)); };
-  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join()]);
+  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join(), mode.hidden, !!gearControlsShown(controller, f.hud)]);
   useLayoutEffect(() => {
     last.current = performance.now();
     const id = setInterval(() => {
       const next = readFrame(session, profile);
       const now = performance.now(), dt = (now - last.current) / 1000; last.current = now;
       if (!paused) rideHistory.push(dt, next.bike.power3s, next.bike.hr5s, next.view.pos.zone);
+      const m = chromeMode(next.hud.chrome, powerBarNow.current), timer = peekTimer.current;
+      if (!m.peeks) timer.reset(); else if (!paused) timer.tick(dt, offTarget(next.view, next.hud, next.bike));
+      setPeeking(timer.visible);
       next.bars = rideHistory.bars.slice(); setF(next);
     }, 100);
     return () => clearInterval(id);
@@ -155,7 +179,10 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const showTouch = !controller && (f.hud.touchControls === undefined || f.hud.touchControls.length > 0);
   const gearControls = !controller && gears && gearShift?.buttons.slice().reverse().map(b => <PadKey key={b.id} b={{ ...b, label: b.glyph === '+' ? 'Gear up' : 'Gear down' }} held={f.held} send={send} disabled={paused} merged />);
   const cue = paused ? null : coach, cueCss = coachCss(cue), caption = coachCaption(cue);
-  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}`}>
+  // A zone cue from the Coach needs the rail it pulses, so it brings the bar back too.
+  const peekIn = mode.hidden && mode.peeks && !paused && (peeking || !!cue?.cue.show?.zone);
+  const openMenu = () => { close(); (mb?.onClick ?? (() => input.system('pause')))(); };
+  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${mode.hidden ? ' chrome-none' : ''}${peekIn ? ` chrome-peeking${slot?.above ? ' peek-above' : ''}` : ''}`}>
     {cueCss && <style>{cueCss}</style>}
     {caption && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
       {caption.glyph && <b style={{ '--glyph-color': caption.glyph.color }} aria-hidden="true">{caption.glyph.glyph}</b>}<span>{caption.text}</span>
@@ -163,21 +190,33 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
     <div ref={root} data-hud-occlusion class="hud hud-ribbon hud-status">
       <div class="hud-center">
         <ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} bars={f.bars} gears={gears} command={f.command} history={false}
-          gearControls={!compact && gearControls} />
+          gearControls={!compact && !mode.hidden && gearControls} />
         <nav ref={tools} class={`hud-utilities${toolsOpen ? ' tools-open' : ''}`} aria-label="Ride tools">
           {compact && <button ref={toolsButton} type="button" class="hud-tools-toggle" aria-label="Ride tools" aria-expanded={toolsOpen} aria-controls="ride-tools-list" onClick={() => { setPanel(null); setToolsOpen(!toolsOpen); }}><ToolIcon kind="menu" /></button>}
           <div id="ride-tools-list" class="hud-tools-list" hidden={compact && !toolsOpen}>
-          {compact && toolsOpen && gearControls && <div class="hud-tools-gears" aria-label="Virtual gears"><span>Gear {f.bike.gear}</span>{gearControls}</div>}
+          {compact && toolsOpen && !mode.hidden && gearControls && <div class="hud-tools-gears" aria-label="Virtual gears"><span>Gear {f.bike.gear}</span>{gearControls}</div>}
           <button ref={historyButton} type="button" aria-label="Recent effort history" aria-expanded={panel === 'history'}
             onPointerEnter={e => { if (e.pointerType === 'mouse' && !paused && !compact) { cancelDismiss(); setPanel('history'); } }} onPointerLeave={scheduleDismiss}
             onFocus={e => { if (e.currentTarget.matches(':focus-visible') && !paused && !compact) setPanel('history'); }} onBlur={scheduleDismiss}
             onClick={e => { setToolsOpen(false); cancelDismiss(); if (panel === 'history' && (('pointerType' in e && e.pointerType === 'mouse') || e.detail === 0)) setPinned(true); else { setPinned(false); setPanel(panel === 'history' ? null : 'history'); } }}><ToolIcon kind="history" /><span>History</span></button>
           <button ref={controlsButton} type="button" aria-label="Controller guide" aria-expanded={panel === 'controls'} onClick={() => { setToolsOpen(false); if (onControls) { close(); onControls(); } else { setPinned(false); setPanel(panel === 'controls' ? null : 'controls'); } }}><ToolIcon kind="controls" /><span>Controls</span></button>
-          <button type="button" class="hud-menu-hit" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={() => { close(); (mb?.onClick ?? (() => input.system('pause')))(); }}><ToolIcon kind="menu" /><span>Menu</span></button>
+          <button type="button" class="hud-menu-hit" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={openMenu}><ToolIcon kind="menu" /><span>Menu</span></button>
           </div>
         </nav>
       </div>
     </div>
+    {mode.hidden && <>
+      {/* Listed in the occlusions but not in the rectangular inset: games keep their bottom-right UI clear of it (games/kit/hudCorner.ts). */}
+      <div ref={corner} data-hud-occlusion="corner" class="hud-corner">
+        {gearControls && <div class="hud-corner-gears" aria-label="Virtual gears"><span>Gear {f.bike.gear}</span>{gearControls}</div>}
+        <button type="button" class="hud-corner-menu" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={openMenu}><ToolIcon kind="menu" /></button>
+      </div>
+      {/* The bar's return: a short pill in the button row, an overlay, so it never changes the game's insets. */}
+      <div class={`hud-chrome-peek${peekIn ? ' is-in' : ''}${slot?.above ? ' above' : ''}`} aria-hidden={!peekIn}
+        style={slot ? { left: `${slot.left}px`, width: `${slot.width}px` } : undefined}>
+        <PeekPill bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} />
+      </div>
+    </>}
     {showTouch && <div ref={floating} data-hud-occlusion class="hud-control-row hud-ribbon no-pad floating-controls" key="touch">
       {!f.hud.touchControls ? <Hood side="L" model={pad.left} held={f.held} paddle={f.paddles[0]} send={send} disabled={paused} compact /> : touchSide('L')}
       {!f.hud.touchControls ? <Hood side="R" model={pad.right} held={f.held} paddle={f.paddles[1]} send={send} disabled={paused} compact /> : touchSide('R')}

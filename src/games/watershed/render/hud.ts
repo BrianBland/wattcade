@@ -1,4 +1,6 @@
 // DOM overlay for Watershed: current block, ride timeline, water-style meter (heavy ↔ light), gorge/delta stats.
+import { NO_INSETS, type Insets } from '../../../contracts';
+import { cornerLiftRight } from '../../kit/hudCorner';
 import type { WatershedSnapshot } from '../sim/sim';
 import type { Style } from '../sim/plan';
 import { layout, type Box } from './layout';
@@ -165,10 +167,14 @@ export class Hud {
 
   setRpmRange(lo: number, hi: number) { this.rpmLow = lo; this.rpmHigh = hi; }
   setSize(w: number, h: number) { this.size = [w, h]; this.place(); }
-  setInsetBottom(b: number) { this.insetB = b; this.place(); }
+  setInsetBottom(b: number) { this.setInsets({ top: 0, right: 0, left: 0, bottom: b }); }
+  /** The shell HUD's insets; a corner shape outside `bottom` (the Menu button with the bar hidden) lifts the landmark column. */
+  setInsets(i: Insets) { this.insets = i; this.insetB = i.bottom; this.place(); }
+  private insets: Insets = NO_INSETS;
+  private cornerB() { return cornerLiftRight(this.insets, this.size[0], this.size[1], 12, 132); }
 
   private place() {
-    const L = layout(this.size[0], this.size[1], this.insetB);
+    const L = layout(this.size[0], this.size[1], this.insetB, this.cornerB());
     const put = (el: HTMLElement, b: Box) => Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, minHeight: '0' });
     put(this.block, L.block); put(this.stats, L.stats); put(this.plan, L.plan); put(this.meter, L.meter); put(this.pop, L.popup); put(this.cam, L.camChip); put(this.look, L.look); this.look.style.height = `${L.look.h}px`;
   }

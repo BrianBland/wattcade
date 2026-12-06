@@ -190,7 +190,9 @@ export function ik(a: THREE.Vector3, target: THREE.Vector3, l1: number, l2: numb
 
 
 // ---------- brood-coloured chitin ----------
-export interface Palette { dark: number; light: number; vein: number; glow: RGB; membrane: number; memGlow: number; blade: number; bladeGlow: number; eye: number; ichor: number; ichorGlow: number }
+export interface Palette { dark: number; light: number; vein: number; glow: RGB; membrane: number; memGlow: number; blade: number; bladeGlow: number; eye: number; ichor: number; ichorGlow: number;
+  /** glowing seams: how wide (default 0.016) and how bright on the shell (x1); the orange brood runs both hot */
+  veinW?: number; glowK?: number }
 export function broodMaterials(P: Palette, seed: number) {
   const CH = paint(512, 512, (x, y) => {
     const n = fbm(x / 26, y / 26, seed), m = fbm(x / 7, y / 7, seed + 3), v = fbm(x / 9, y / 55, seed + 1);
@@ -200,7 +202,7 @@ export function broodMaterials(P: Palette, seed: number) {
     return [o[0], o[1], o[2]];
   });
   const GL = paint(512, 512, (x, y) => {
-    const v = fbm(x / 9, y / 55, seed + 1), g = smooth(0.016, 0, Math.abs(v - 0.5)) * smooth(0.4, 0.7, fbm(x / 40, y / 40, seed + 2));
+    const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.016, 0, Math.abs(v - 0.5)) * smooth(0.4, 0.7, fbm(x / 40, y / 40, seed + 2));
     return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
   });
   const BU = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, seed + 3) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4))) * 0.4) * 255; return [k, k, k]; }, false);
@@ -214,6 +216,8 @@ export function broodMaterials(P: Palette, seed: number) {
     blade: new THREE.MeshPhysicalMaterial({ color: P.blade, roughness: 0.22, metalness: 0.35, clearcoat: 1, emissive: P.bladeGlow, bumpMap: BU, bumpScale: 0.3 }),
     eyeGlow: new THREE.MeshBasicMaterial({ color: P.eye }),
     ichor: new THREE.MeshStandardMaterial({ color: P.ichor, roughness: 0.2, emissive: P.ichorGlow }),
+    /** how hot the seams burn (the shells' glow multiplier), smouldering in and out */
+    heat: P.glowK ?? 1,
     tex: { CH, GL, BU },
   };
 }

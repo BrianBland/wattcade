@@ -31,7 +31,8 @@ function hornGeo(r: number, l: number, bend: number, ridges: number) {
 const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, bend: number, flat: number, p: [number, number, number], rot: [number, number, number]) => { const o = mesh(spikeGeo(r, l, bend, flat), M.blade, g, ...p); o.rotation.set(...rot); return o; };
 
 // ---------- Ram ----------
-const RAM_M = broodMaterials({ dark: 0x341005, light: 0x9b421f, vein: 0x160602, glow: [255, 122, 66], membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x371208, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
+// the orange brood is volatile: soot-black chitin cracked with hot, wide seams that bloom (reads off the dirt road)
+const RAM_M = broodMaterials({ dark: 0x0e0604, light: 0x3a1a0e, vein: 0x050202, glow: [255, 120, 24], veinW: 0.032, glowK: 2.6, membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
 const RAM: Spec = {
   name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff6739, eye: 0xffa969, light: 0xff6c42, splat: 0x470a00, size: 0.16,
   segs: [

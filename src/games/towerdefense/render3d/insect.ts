@@ -10,6 +10,8 @@ import { V, rng, smooth } from './util';
 import { type Alien, type AlienEnv, type PodOpts, type Weapon, Ichor, Spasms, bladeGeo, gibStyle, ik, fleshLimbGeo, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, rigM } from './kit';
 
 export interface Mats {
+  /** how hot the seams burn (shell glow multiplier; the orange brood runs hot) */
+  heat?: number;
   shell: THREE.MeshStandardMaterial; leg: THREE.MeshStandardMaterial; plate: THREE.MeshStandardMaterial; membrane: THREE.MeshStandardMaterial;
   blade: THREE.MeshStandardMaterial; eyeGlow: THREE.MeshBasicMaterial; ichor: THREE.MeshStandardMaterial;
 }
@@ -287,7 +289,8 @@ export class Insect implements Alien {
     for (const [m, c] of B.col) if (m !== M.membrane && m !== M.blade) { if (!sp.tint) m.color.copy(c); m.color.multiplyScalar(1 - this.char * 0.8); }
     if (!sp.tint) M.eyeGlow.color.copy(B.eye); M.eyeGlow.color.lerp(SHOCK, te * 0.7).multiplyScalar(life);
     M.membrane.emissiveIntensity = (0.9 + 0.4 * Math.sin(t * 3.1) + this.flash * 2 + shock * 1.1) * life;
-    for (const m of [M.shell, M.leg, M.plate]) m.emissiveIntensity = ((m === M.plate ? 0.8 : m === M.leg ? 0.4 : 0.7) * (1 + this.flash * 3 + shock * 0.9) + (mode !== 'still' ? 0.1 * Math.sin(t * 4.3) : 0)) * life;
+    const heat = (M.heat ?? 1) > 1 ? (M.heat ?? 1) * (0.85 + 0.15 * Math.sin(t * 1.7 + this.s0 * 5)) : 1; // a hot brood smoulders
+    for (const m of [M.shell, M.leg, M.plate]) m.emissiveIntensity = ((m === M.plate ? 0.8 : m === M.leg ? 0.4 : 0.7) * heat * (1 + this.flash * 3 + shock * 0.9) + (mode !== 'still' ? 0.1 * Math.sin(t * 4.3) : 0)) * life;
     this.ichor.draw();
     const walk = mode === 'walk', idle = mode !== 'still';
     const dz = Math.min(1, this.daze), act = (1 - Math.min(1, kc * 1.5)) * (1 - te) * (1 - dz * 0.7);

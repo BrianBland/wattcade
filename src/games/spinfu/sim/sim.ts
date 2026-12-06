@@ -145,6 +145,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   const pairingBests: Record<string, number> = { ...(saved.pairingBests ?? {}) };
   const discoveredSecrets = new Set<string>(saved.discoveredSecrets ?? []);
   const pairingsCleared = new Set<string>(saved.pairingsCleared ?? []);
+  const caughtSpecies = new Set<string>(saved.caughtSpecies ?? []);
 
   const calibTuning = () => ({
     ...DEFAULT_CALIB,
@@ -254,7 +255,41 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let facePeltAccum = 0;
   let dustTrailAccum = 0;
   let beatRecordThisWave = false;
-  const WINCH_CATCHES = ['GIANT BOOT', 'TREASURE CHEST', 'GRAND PIANO', 'TOY WHALE', 'MYSTERY UFO'] as const;
+  interface WinchCatchDef {
+    id: string;
+    label: string;
+    tier: 'common' | 'uncommon' | 'rare';
+    weight: number;
+    pullMass: number;
+    rotY: number;
+    scale: number;
+    debrisKind: DebrisKind;
+    debrisColors: readonly string[];
+  }
+  const WINCH_CATCH_CATALOG: readonly WinchCatchDef[] = [
+    // Common (~56% total)
+    { id: 'giant_boot', label: 'GIANT BOOT', tier: 'common', weight: 10, pullMass: 0.92, rotY: Math.PI * 0.3, scale: 1.05, debrisKind: 'kelp', debrisColors: ['#2d8a4e', '#46b566'] },
+    { id: 'bluefin_tuna', label: 'BLUEFIN TUNA', tier: 'common', weight: 12, pullMass: 1.0, rotY: Math.PI * 0.5, scale: 1.12, debrisKind: 'water_drop', debrisColors: ['#38e8ff', '#ffffff', '#1e78d4'] },
+    { id: 'king_crab', label: 'GRUMPY KING CRAB', tier: 'common', weight: 11, pullMass: 0.96, rotY: 0.15, scale: 1.08, debrisKind: 'bubble', debrisColors: ['#ff4242', '#ffd836', '#ffffff'] },
+    { id: 'ship_anchor', label: 'SHIP ANCHOR', tier: 'common', weight: 10, pullMass: 1.15, rotY: 0.25, scale: 1.08, debrisKind: 'sparkle', debrisColors: ['#cfd8e6', '#7ceeff'] },
+    { id: 'shopping_cart', label: 'SHOPPING CART', tier: 'common', weight: 9, pullMass: 1.04, rotY: 0.35, scale: 1.05, debrisKind: 'kelp', debrisColors: ['#2d8a4e', '#e8f2ff'] },
+    { id: 'barnacle_tire', label: 'BARNACLE TIRE', tier: 'common', weight: 9, pullMass: 0.94, rotY: 0.3, scale: 1.05, debrisKind: 'bubble', debrisColors: ['#ff6b2b', '#7ceeff'] },
+    // Uncommon & Spin-Fu Universe Crossovers (~36% total)
+    { id: 'treasure_chest', label: 'TREASURE CHEST', tier: 'uncommon', weight: 7, pullMass: 1.12, rotY: 0.22, scale: 1.16, debrisKind: 'coin', debrisColors: ['#ffd836', '#fff599', '#ff1f4b'] },
+    { id: 'grand_piano', label: 'GRAND PIANO', tier: 'uncommon', weight: 5, pullMass: 1.22, rotY: 0.28, scale: 1.12, debrisKind: 'star', debrisColors: ['#ffffff', '#ffd836'] },
+    { id: 'soggy_vending', label: 'SUNKEN VENDING', tier: 'uncommon', weight: 6, pullMass: 1.18, rotY: 0.24, scale: 1.12, debrisKind: 'can', debrisColors: ['#ff2e55', '#29b6ff', '#4ce85c', '#ffd836'] },
+    { id: 'scuba_duck', label: 'SCUBA DUCK', tier: 'uncommon', weight: 6, pullMass: 0.98, rotY: 0.32, scale: 1.15, debrisKind: 'bubble', debrisColors: ['#ffd836', '#00f0ff', '#ffffff'] },
+    { id: 'frozen_salmon', label: 'MEGA SALMON', tier: 'uncommon', weight: 6, pullMass: 1.08, rotY: Math.PI * 0.5, scale: 1.18, debrisKind: 'shard', debrisColors: ['#b8f2ff', '#4bc6ff', '#ffffff'] },
+    { id: 'piranha_barrel', label: 'PIRANHA BARREL', tier: 'uncommon', weight: 5, pullMass: 1.12, rotY: 0.2, scale: 1.1, debrisKind: 'fish_bone', debrisColors: ['#ffffff', '#ff3b5c', '#38e8ff'] },
+    { id: 'sunken_clock', label: 'SUNKEN ALARM', tier: 'uncommon', weight: 5, pullMass: 1.05, rotY: 0.22, scale: 1.12, debrisKind: 'bell', debrisColors: ['#ffd836', '#ff2e44'] },
+    { id: 'tax_cabinet', label: 'TAX CABINET', tier: 'uncommon', weight: 5, pullMass: 1.16, rotY: 0.25, scale: 1.12, debrisKind: 'paper_sheet', debrisColors: ['#ffffff', '#fffbe6', '#ffe8ec'] },
+    // Rare / Legendary (~7.5% total — genuinely exciting when hooked!)
+    { id: 'mystery_ufo', label: 'MYSTERY UFO', tier: 'rare', weight: 2.0, pullMass: 1.24, rotY: 0.25, scale: 1.22, debrisKind: 'star', debrisColors: ['#66ff33', '#00f0ff', '#ffd836'] },
+    { id: 'yellow_sub', label: 'YELLOW SUBMARINE', tier: 'rare', weight: 2.0, pullMass: 1.22, rotY: Math.PI * 0.5, scale: 1.2, debrisKind: 'bubble', debrisColors: ['#ffd836', '#ff3b5c', '#00f0ff'] },
+  ];
+  let currentWinchVariant = 0;
+  let lastWinchVariant = -1;
+  let forcedFirstWinchCatch = opts?.winchCatch;
 
   function activeCadenceBand(): { cueRpm: number; rpmMin: number; rpmMax?: number } {
     const p = currentPairing;
@@ -513,10 +548,37 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
+  function pickWinchCatchIndex(preferUncommon = false): number {
+    if (forcedFirstWinchCatch) {
+      const idx = WINCH_CATCH_CATALOG.findIndex((c) => c.id === forcedFirstWinchCatch);
+      forcedFirstWinchCatch = undefined;
+      if (idx >= 0) return idx;
+    }
+    let totalW = 0;
+    const weights: number[] = [];
+    for (let i = 0; i < WINCH_CATCH_CATALOG.length; i++) {
+      const c = WINCH_CATCH_CATALOG[i]!;
+      let w = i === lastWinchVariant ? c.weight * 0.05 : c.weight;
+      if (preferUncommon && c.tier === 'uncommon') w *= 1.8;
+      if (preferUncommon && c.tier === 'rare') w *= 1.5;
+      weights.push(w);
+      totalW += w;
+    }
+    let r = ctx.rng() * totalW;
+    for (let i = 0; i < weights.length; i++) {
+      r -= weights[i]!;
+      if (r <= 0) return i;
+    }
+    return 0;
+  }
+
   function spawnWinchCatch(isGolden = false): void {
-    const variant = winchCatchIdx % WINCH_CATCHES.length;
-    const isSecretUfo = variant === 4;
-    const gold = isGolden || isSecretUfo;
+    const variant = pickWinchCatchIndex(isGolden);
+    currentWinchVariant = variant;
+    lastWinchVariant = variant;
+    const def = WINCH_CATCH_CATALOG[variant]!;
+    const isRare = def.tier === 'rare';
+    const gold = isGolden || isRare;
     winchProgress = 0.14;
     enemies.push({
       id: nextEntityId++,
@@ -524,7 +586,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       variant,
       x: -8.2,
       z: CONVEYOR_Z,
-      y: 0.35,
+      y: 0.32,
       r: 1.15,
       hp: 1,
       maxHp: 1,
@@ -540,9 +602,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       vy: 0,
       vz: 0,
       spinV: 0,
-      rotY: Math.PI * 0.34,
+      rotY: def.rotY,
       rotX: 0,
-      scale: isSecretUfo ? 1.24 : gold ? 1.2 : 1.05,
+      scale: def.scale,
       squash: 1,
       blush: 0,
       hitFlash: 0,
@@ -691,7 +753,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       phaseDuration = TRANSITION_DUR_S;
       curtainClose = 0;
       turntableStart = turntableAngle;
-      turntableTarget = turntableAngle + Math.PI;
+      const useTurntableSpin = currentPairing.mode === 'orbit' || pick.pairing.mode === 'orbit';
+      turntableTarget = useTurntableSpin ? turntableAngle + Math.PI : turntableAngle;
       pushCue('curtain');
     }
   }
@@ -708,6 +771,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pairingBests: { ...pairingBests },
       discoveredSecrets: [...discoveredSecrets],
       pairingsCleared: [...pairingsCleared],
+      caughtSpecies: [...caughtSpecies],
     };
     ctx.save(next);
   }
@@ -1407,8 +1471,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     // Chewy ~4s heavy-torque tug-of-war: catch pulls back toward the deep ocean; power & cranking reel it in!
+    const catchDef = WINCH_CATCH_CATALOG[catchItem.variant % WINCH_CATCH_CATALOG.length]!;
     const underPaced = ftpFraction < currentPairing.targetFtp * 0.72 && cadence < currentPairing.rpmMin * 0.85;
-    const catchResistance = 0.088 + (winchCatchIdx % 4) * 0.015;
+    const catchResistance = 0.088 * catchDef.pullMass;
     const riderPull = (dRevs * 0.145 + ftpFraction * 0.175 * dt + (cadence / 120) * 0.04 * dt) * turboBoost;
     const netStep = riderPull - (underPaced ? catchResistance * 1.18 : catchResistance * 0.55) * dt;
     winchProgress = Math.max(0.08, Math.min(1.02, winchProgress + netStep));
@@ -1434,7 +1499,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     // Keep dramatic visible stretch of taut 3D braided rope (-7.8 -> -1.45), lifting the catch out of the water!
     catchItem.x = -7.8 + winchProgress * 6.35;
-    catchItem.y = 0.28 + Math.max(0, winchProgress - 0.5) * 2.2 + Math.sin(t * 7) * 0.12;
+    catchItem.y = 0.18 + Math.max(0, winchProgress - 0.35) * 1.9 + Math.sin(t * 7) * 0.12;
     catchItem.wobble += dt * (8 + winchTension * 14);
 
     // Rhythmic winch ratchet clicks, golden sparks & sea spray while hauling!
@@ -1449,7 +1514,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     if (winchProgress >= 1.0) {
-      const isSecretUfo = catchItem.variant === 4;
+      const isRare = catchDef.tier === 'rare';
+      const isUncommon = catchDef.tier === 'uncommon';
+      const isNewSpecies = !caughtSpecies.has(catchDef.id);
+      caughtSpecies.add(catchDef.id);
       conveyorCuts++;
       checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
       winchCatchIdx++;
@@ -1457,19 +1525,25 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       totalKos++;
       combo++;
       if (combo > bestCombo) bestCombo = combo;
-      score += isSecretUfo ? 800 : catchItem.isGolden ? 520 : 320;
-      hype = Math.min(100, hype + (isSecretUfo ? 24 : 16));
-      ratingsPct = Math.min(100, ratingsPct + (isSecretUfo ? 5.0 : 3.0));
-      happyS = Math.max(happyS, isSecretUfo ? 1.2 : 0.95);
-      cameraShake = Math.max(cameraShake, isSecretUfo ? 0.56 : 0.44);
-      cameraZoomPunch = Math.max(cameraZoomPunch, isSecretUfo ? 0.95 : 0.78);
-      hitstopS = Math.max(hitstopS, isSecretUfo ? 0.06 : 0.05);
-      triggerImpactFrame(isSecretUfo ? 0.075 : 0.065, isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff');
+      score += isRare ? 900 : isUncommon ? 520 : 320;
+      if (isNewSpecies) score += 150;
+      hype = Math.min(100, hype + (isRare ? 24 : isUncommon ? 18 : 14));
+      ratingsPct = Math.min(100, ratingsPct + (isRare ? 5.0 : 3.0));
+      happyS = Math.max(happyS, isRare ? 1.2 : 0.95);
+      cameraShake = Math.max(cameraShake, isRare ? 0.56 : 0.44);
+      cameraZoomPunch = Math.max(cameraZoomPunch, isRare ? 0.95 : 0.78);
+      hitstopS = Math.max(hitstopS, isRare ? 0.06 : 0.05);
+      const flashCol = isRare ? '#ff3bff' : isUncommon ? '#ffd836' : '#38e8ff';
+      triggerImpactFrame(isRare ? 0.075 : 0.065, flashCol);
 
-      if (isSecretUfo) {
+      if (catchDef.id === 'mystery_ufo') {
         discoveredSecrets.add('harbor_ufo');
         ctx.emit({ type: 'secret-catch', data: { secret: 'harbor_ufo', wave: waveNumber } });
         pushCue('announce', { text: 'SECRET UFO!!', intensity: 1 });
+      } else if (catchDef.id === 'yellow_sub') {
+        discoveredSecrets.add('harbor_sub');
+        ctx.emit({ type: 'secret-catch', data: { secret: 'harbor_sub', wave: waveNumber } });
+        pushCue('announce', { text: 'LEGENDARY SUB!!', intensity: 1 });
       }
 
       // Fling the landed catch triumphantly over the dock!
@@ -1481,26 +1555,29 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       catchItem.spinV = 11;
 
       spawnDebrisBurst(-0.6, 1.5, CONVEYOR_Z, 14, 'water_drop', ['#7ceeff', '#ffffff', '#29d4ff'], 7.2, 1.25);
-      spawnDebrisBurst(
-        -0.6,
-        1.7,
-        CONVEYOR_Z,
-        isSecretUfo ? 20 : catchItem.isGolden ? 16 : 9,
-        'coin',
-        isSecretUfo ? ['#66ff33', '#ffd836', '#38e8ff'] : ['#ffd836', '#fff599'],
-        7.4,
-        1.25,
-      );
-      spawnImpact(-0.4, 2.05, CONVEYOR_Z, 'crash', isSecretUfo ? '#66ff33' : catchItem.isGolden ? '#ffd836' : '#38e8ff', {
-        word: isSecretUfo ? 'SECRET CATCH!!' : catchItem.isGolden ? 'JACKPOT!!' : 'LANDED!!',
+      spawnDebrisBurst(-0.6, 1.7, CONVEYOR_Z, isRare ? 16 : 11, catchDef.debrisKind, catchDef.debrisColors, 7.2, 1.2);
+      if (isRare || isUncommon) {
+        spawnDebrisBurst(-0.6, 1.85, CONVEYOR_Z, isRare ? 16 : 10, 'coin', ['#ffd836', '#fff599'], 7.4, 1.2);
+      }
+      const word = isRare
+        ? catchDef.id === 'mystery_ufo'
+          ? 'SECRET CATCH!!'
+          : 'LEGENDARY!!'
+        : isNewSpecies && caughtSpecies.size > 1
+          ? 'NEW CATCH!!'
+          : isUncommon
+            ? 'JACKPOT!!'
+            : 'LANDED!!';
+      spawnImpact(-0.4, 2.05, CONVEYOR_Z, 'crash', flashCol, {
+        word,
         accent: '#ffffff',
-        ringRadius: isSecretUfo ? 3.2 : 2.6,
-        size: isSecretUfo ? 1.45 : 1.3,
+        ringRadius: isRare ? 3.2 : 2.6,
+        size: isRare ? 1.45 : 1.3,
       });
-      pushCue(catchItem.isGolden || isSecretUfo ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCue(isRare || isUncommon ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       pushCrowd('cheer', 1.8);
 
-      // Hook the next comical heavy catch!
+      // Hook the next weighted catch!
       spawnWinchCatch(midRushRemainingS > 0 || winchCatchIdx % 3 === 0);
     }
   }
@@ -2870,7 +2947,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         frenzy: subPhase === 'telegraph' || subPhase === 'frenzy',
         winchProgress: +winchProgress.toFixed(3),
         winchTension: +winchTension.toFixed(3),
-        winchCatchLabel: WINCH_CATCHES[winchCatchIdx % WINCH_CATCHES.length] ?? 'BIG CATCH',
+        winchCatchLabel: WINCH_CATCH_CATALOG[currentWinchVariant]?.label ?? 'BIG CATCH',
+        winchCatchId: WINCH_CATCH_CATALOG[currentWinchVariant]?.id,
+        winchCatchTier: WINCH_CATCH_CATALOG[currentWinchVariant]?.tier,
         loadingPct: +loadingPct.toFixed(1),
         loadingStatus,
         loadingStalled,

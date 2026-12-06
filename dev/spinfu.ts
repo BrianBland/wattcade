@@ -11,6 +11,7 @@ const q = new URLSearchParams(location.search);
 const inset = Number(q.get('inset') ?? 72);
 const script = q.get('script') ?? 'cadence-follow';
 let pairing = q.get('pairing') ?? undefined;
+const winchCatch = q.get('winchCatch') ?? undefined;
 
 const hub = new InputHub();
 hub.attachKeyboard(window);
@@ -21,13 +22,14 @@ const app = document.getElementById('app')!;
 const bar = document.getElementById('hudfake')!;
 bar.style.height = `${inset}px`;
 
+const simOpts = pairing || winchCatch ? { ...(pairing ? { pairing } : {}), ...(winchCatch ? { winchCatch } : {}) } : undefined;
 let session = createGameSession({
   game: spinfu,
   profile,
   input: hub,
   fake: { script },
   seed: 1,
-  simOpts: pairing ? { pairing } : undefined,
+  simOpts,
 });
 
 const r = await spinfu.loadRenderer();

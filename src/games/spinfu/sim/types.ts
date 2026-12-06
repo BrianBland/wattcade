@@ -350,6 +350,10 @@ export interface ConveyorState {
   winchTension: number;
   /** Current catch label on harbor winch waves. */
   winchCatchLabel: string;
+  /** Current catch species ID on harbor winch waves. */
+  winchCatchId?: string;
+  /** Rarity tier of the current harbor winch catch. */
+  winchCatchTier?: 'common' | 'uncommon' | 'rare';
   /** 0..100 progress bar for the 4th-wall "LOADING MORE GAME..." stage. */
   loadingPct: number;
   /** Cheeky rotating status quip during the 4th-wall loading stage. */
@@ -453,6 +457,7 @@ export interface SpinFuSave {
   pairingBests?: Record<string, number>;
   discoveredSecrets?: string[];
   pairingsCleared?: string[];
+  caughtSpecies?: string[];
 }
 
 export interface SpinFuCheckpoint {
@@ -479,5 +484,6 @@ export interface SpinFuCheckpoint {
 export interface SpinFuOpts {
   seed?: number;
   pairing?: string;
+  winchCatch?: string;
   resume?: SpinFuCheckpoint;
 }

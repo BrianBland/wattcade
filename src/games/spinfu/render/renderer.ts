@@ -260,6 +260,7 @@ export class SpinFuRenderer implements GameRenderer {
     const impactPulse = Math.min(1, snap.studio.cameraShake * 1.45 + (snap.studio.impactFrameS > 0 ? 0.9 : 0));
     this.localeStage.update({
       locale: snap.locale,
+      isLinear: inConveyor,
       turntableAngle: snap.studio.turntableAngle,
       propPop: snap.studio.propPop,
       t: snap.t,

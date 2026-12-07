@@ -65,3 +65,18 @@ describe('watershed rain cloud altitude', () => {
     expect(alt - 0.55 * 10).toBeGreaterThan(30);
   });
 });
+
+describe('watershed layout with the shell bar hidden', () => {
+  for (const [W, H] of [[1180, 820], [1366, 1024], [820, 1180], [390, 844]] as const) {
+    it(`${W}x${H}: the landmark column clears the corner Menu button`, async () => {
+      const { cornerLiftRight } = await import('../../kit/hudCorner');
+      const menu = { x: W - 52, y: H - 52, w: 44, h: 52 };
+      const insets = { top: 0, left: 0, right: 0, bottom: 0, occlusions: [menu] };
+      const base = layout(W, H, 0), L = layout(W, H, 0, cornerLiftRight(insets, W, H, 12, 132));
+      expect(base.look.y + base.look.h).toBeGreaterThan(menu.y); // without the lift it would sit on the button
+      expect(L.look.y + L.look.h).toBeLessThanOrEqual(menu.y);
+      expect(L.look.y).toBeGreaterThanOrEqual(0);
+      expect(L.UH).toBe(H); // the bottom edge is the game's: nothing else moves
+    });
+  }
+});

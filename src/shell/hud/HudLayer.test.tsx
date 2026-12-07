@@ -153,3 +153,60 @@ it('keeps the overworld reminder only while a controller is present and measures
   expect(el.querySelector('.controller-navigation')).toBeNull();
   expect(el.querySelector('.floating-controls')).toBeNull();
 });
+
+it('hides the bar for a game that asks, keeps a corner Menu, and slides the bar back while the rider is off target', () => {
+  const system = vi.spyOn(services.input, 'system');
+  const hud: GameHud = { chrome: 'none', targetZone: { min: 1, max: 2 } }, session = make(hud); // 84% FTP is Z3: off target
+  const show = (powerBar?: 'game' | 'always' | 'never', paused = false) => act(() => render(<HudLayer session={session} profile={profile} paused={paused} layout="controller" powerBar={powerBar} />, el));
+  show();
+  const host = el.querySelector('.ride-hud')!, peek = () => el.querySelector('.hud-chrome-peek')!;
+  expect(host.classList.contains('chrome-none')).toBe(true);
+  expect(el.querySelector('.hud-corner')?.getAttribute('data-hud-occlusion')).toBe('corner');
+  expect(peek().classList.contains('is-in')).toBe(false);
+  expect(peek().getAttribute('aria-hidden')).toBe('true');
+  act(() => el.querySelector<HTMLButtonElement>('.hud-corner-menu')!.click());
+  expect(system).toHaveBeenCalledExactlyOnceWith('pause');
+  act(() => { vi.advanceTimersByTime(4500); });
+  expect(peek().classList.contains('is-in')).toBe(false);
+  act(() => { vi.advanceTimersByTime(700); });
+  expect(peek().classList.contains('is-in')).toBe(true);
+  expect(peek().querySelector('.zw-bar')).not.toBeNull();
+  hud.targetZone = { min: 3, max: 4 }; // back on target
+  act(() => { vi.advanceTimersByTime(2500); });
+  expect(peek().classList.contains('is-in')).toBe(true);
+  act(() => { vi.advanceTimersByTime(700); });
+  expect(peek().classList.contains('is-in')).toBe(false);
+  // Pause freezes the timer: no peek while the rider is in the menu
+  hud.targetZone = { min: 1, max: 2 };
+  show('game', true); act(() => { vi.advanceTimersByTime(8000); });
+  expect(peek().classList.contains('is-in')).toBe(false);
+  // Always brings the bar back for good; Never hides it with no peek
+  show('always');
+  expect(el.querySelector('.ride-hud')!.classList.contains('chrome-none')).toBe(false);
+  expect(el.querySelector('.hud-corner')).toBeNull();
+  show('never'); act(() => { vi.advanceTimersByTime(8000); });
+  expect(el.querySelector('.ride-hud')!.classList.contains('chrome-none')).toBe(true);
+  expect(peek().classList.contains('is-in')).toBe(false);
+});
+
+it('keeps the full bar for games that do not opt out, unless the rider picks Never', () => {
+  const session = make({ targetZone: { min: 1, max: 2 } });
+  act(() => render(<HudLayer session={session} profile={profile} paused={false} layout="controller" />, el));
+  act(() => { vi.advanceTimersByTime(8000); });
+  expect(el.querySelector('.ride-hud')!.classList.contains('chrome-none')).toBe(false);
+  expect(el.querySelector('.hud-chrome-peek')).toBeNull();
+  act(() => render(<HudLayer session={session} profile={profile} paused={false} layout="controller" powerBar="never" />, el));
+  expect(el.querySelector('.ride-hud')!.classList.contains('chrome-none')).toBe(true);
+});
+
+it('moves touch gear keys beside the corner Menu while the bar is hidden, and peeks for a zone cue', () => {
+  const hud: GameHud = { chrome: 'none', gears: true, targetZone: { min: 3, max: 3 }, controls: [{ button: 'shiftersL', label: 'Gears' }] }, session = make(hud);
+  const coach = { cue: { id: 'x.zone', kind: 'nudge' as const, priority: 2 as const, show: { zone: true } }, caption: false };
+  act(() => render(<HudLayer session={session} profile={profile} paused={false} layout="touch" />, el));
+  expect(el.querySelectorAll('[aria-label="Gear up"]')).toHaveLength(1);
+  expect(el.querySelector('.hud-corner [aria-label="Gear up"]')).not.toBeNull();
+  expect(el.querySelector('.hud-chrome-peek')!.classList.contains('is-in')).toBe(false); // on target
+  act(() => render(<HudLayer session={session} profile={profile} paused={false} layout="touch" coach={coach as never} />, el));
+  expect(el.querySelector('.hud-chrome-peek')!.classList.contains('is-in')).toBe(true);
+  expect(el.querySelector('style')?.textContent).toContain('.zw-bar');
+});

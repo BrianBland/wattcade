@@ -16,7 +16,11 @@ export interface Layout {
   recap: Box;    // end-of-song recap card
 }
 
-export function layout(W: number, H: number, insetB: number): Layout {
+/**
+ * `lift(x, w)`: extra px a bottom box spanning [x, x + w] must rise above HUD shapes outside `insetB` (the shell's
+ * corner Menu button while the bar is hidden; `games/kit/hudCorner.ts`). Only the launch meter sits that low.
+ */
+export function layout(W: number, H: number, insetB: number, lift: (x: number, w: number) => number = () => 0): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
   const UH = Math.max(160, H - b);
   const pad = 12, narrow = W < 720;
@@ -32,7 +36,7 @@ export function layout(W: number, H: number, insetB: number): Layout {
   const mw = Math.min(W - 2 * pad, 460);
   const menu: Box = { x: (W - mw) / 2, y: pad, w: mw, h: UH - 2 * pad };
   const lw = Math.min(W - 2 * pad, 420), lh = 64;
-  const launch: Box = { x: (W - lw) / 2, y: UH - lh - pad, w: lw, h: lh };
+  const launch: Box = { x: (W - lw) / 2, y: UH - lh - pad - lift((W - lw) / 2, lw), w: lw, h: lh };
   const rw = Math.min(W - 2 * pad, 300), rh = Math.min(250, UH - 2 * pad);
   const recapTop = narrow ? Math.max(pad, (UH - rh) / 2) : Math.min(UH - rh - pad, zone.y + zone.h + 10);
   const recap: Box = { x: narrow ? (W - rw) / 2 : W - pad - rw, y: Math.max(pad, recapTop), w: rw, h: rh };

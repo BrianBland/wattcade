@@ -17,6 +17,7 @@ import { newFrame, Path } from './path';
 import { Post } from './post';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
+import { cornerLift } from '../../kit/hudCorner';
 
 /**
  * Wipeout HD Zone meets Tron / Blade Runner 2049: a neon ribbon through a smoggy megacity whose towers stretch with
@@ -31,7 +32,7 @@ export class CadenzaRenderer implements GameRenderer {
   private camera = new THREE.PerspectiveCamera(70, 4 / 3, 0.3, 2000);
   private musicFx?: (fx: MusicFx) => void;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
-  private size: [number, number] = [800, 600]; private insetB = 0;
+  private size: [number, number] = [800, 600]; private insetB = 0; private insets: Insets | null = null;
   private color = '#00f0ff';
   private windowBucket = -1; private track?: Track; private path?: Path; private world = new THREE.Group();
   private blocks?: Blocks; private city?: City; private craft?: Craft; private gauge?: Gauge;
@@ -50,7 +51,7 @@ export class CadenzaRenderer implements GameRenderer {
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
     this.musicFx = ctx.musicFx;
-    this.insetB = ctx.insets?.bottom ?? 0;
+    this.insetB = ctx.insets?.bottom ?? 0; this.insets = ctx.insets ?? null;
     this.color = ctx.profile.color;
     const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
@@ -73,13 +74,13 @@ export class CadenzaRenderer implements GameRenderer {
     if (typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600)); this.ro.observe(container); }
   }
 
-  setInsets(insets: Insets) { this.insetB = insets.bottom; this.resize(...this.size); }
+  setInsets(insets: Insets) { this.insetB = insets.bottom; this.insets = insets; this.resize(...this.size); }
   resize(w: number, h: number) {
     this.size = [w, h];
     if (!this.renderer) return;
     this.renderer.setSize(w, h, false); this.post?.setSize(w, h);
     this.camera.aspect = w / h;
-    const L = layout(w, h, this.insetB);
+    const L = layout(w, h, this.insetB, (x, bw) => cornerLift(this.insets, h, x, bw));
     this.camera.setViewOffset(w, h, 0, L.viewOffsetY, w, h);
     this.camera.updateProjectionMatrix();
     this.hud?.place(L);

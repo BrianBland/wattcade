@@ -140,3 +140,32 @@ it('leaves Tips out when the host gives no onTips', () => {
     expect(el.textContent).not.toContain('Tips');
   } finally { act(() => render(null, el)); }
 });
+
+it('shows Power bar after Tips when the host passes onPowerBar, cycles it, and keeps the utility buttons reachable', async () => {
+  const container = document.createElement('div'); document.body.append(container);
+  const onBar = vi.fn(), onHelp = vi.fn();
+  const show = (bar: 'game' | 'always' | 'never') => act(async () => render(<PauseMenu layout="auto" onLayout={() => {}} onResume={() => {}} onQuit={() => {}} onHelp={onHelp} onRestart={() => {}}
+    onExtension={() => {}} tips="on" onTips={() => {}} powerBar={bar} gameHidesBar onPowerBar={(v) => { onBar(v); void show(v); }} />, container));
+  const press = async (button: Button) => { await act(async () => deliverMenuPresses(new Set([button]))); };
+  try {
+    await show('game');
+    expect(container.textContent).toContain('Power bar');
+    expect(container.textContent).toContain('back when you drift off target');
+    for (let i = 0; i < 5; i++) await press('down'); // Difficulty, layout, Sound, Tips, Power bar
+    await press('right'); expect(onBar).toHaveBeenLastCalledWith('always');
+    await press('right'); expect(onBar).toHaveBeenLastCalledWith('never');
+    await press('left'); expect(onBar).toHaveBeenLastCalledWith('always');
+    await press('a'); expect(onBar).toHaveBeenLastCalledWith('never');
+    expect([...container.querySelectorAll('.ui-choice')].at(-1)!.querySelector('b')?.textContent).toBe('Never');
+    await press('down'); await press('a'); // Controls
+    expect(onHelp).toHaveBeenCalledOnce();
+  } finally { await act(async () => render(null, container)); container.remove(); }
+});
+
+it('leaves Power bar out when the host gives no onPowerBar', () => {
+  const el = document.createElement('div');
+  try {
+    act(() => render(<PauseMenu layout="auto" onLayout={() => {}} onResume={() => {}} onQuit={() => {}} onHelp={() => {}} onRestart={() => {}} onExtension={() => {}} />, el));
+    expect(el.textContent).not.toContain('Power bar');
+  } finally { act(() => render(null, el)); }
+});

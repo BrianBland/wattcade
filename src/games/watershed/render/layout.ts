@@ -24,7 +24,11 @@ export interface Layout {
   look: Box;
 }
 
-export function layout(W: number, H: number, insetB: number): Layout {
+/**
+ * `cornerB`: extra px the bottom-right corner is covered beyond `insetB` (the shell's corner Menu button while the bar
+ * is hidden; `games/kit/hudCorner.ts`). The landmark column rises above it.
+ */
+export function layout(W: number, H: number, insetB: number, cornerB = 0): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
   const UH = Math.max(120, H - b);
   const pad = 12, colW = Math.min(W - 2 * pad, 290);
@@ -42,7 +46,7 @@ export function layout(W: number, H: number, insetB: number): Layout {
   const popup: Box = { x: (W - pw) / 2, y: Math.min(Math.max(below, UH * 0.3), UH - ph - pad), w: pw, h: ph };
   const camChip: Box = { x: W - pad - 120, y: Math.max(pad, Math.min(UH - 40 - pad, stats.y + stats.h + 8)), w: 120, h: 40 };
   const lookH = 5 * 34 + 2 * 6;
-  const look: Box = { x: W - pad - 132, y: Math.max(camChip.y + camChip.h + 8, UH - pad - lookH), w: 132, h: lookH };
+  const look: Box = { x: W - pad - 132, y: Math.max(camChip.y + camChip.h + 8, UH - pad - lookH - Math.max(0, cornerB)), w: 132, h: lookH };
   // the overview's band: below the top strip when wide; otherwise up to the top (the column only covers sky/peaks)
   const off = b / 2, top = wide ? block.y + block.h + 4 : 0;
   const ndc = (row: number) => 1 - (2 * (row + off)) / H;

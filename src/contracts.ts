@@ -25,7 +25,10 @@ export interface ProfileSettings {
   tips?: TipsLevel;
   /** Coach memory, keyed `<gameId>/<cueId>` (shell-owned; absent = nothing shown or learned yet). */
   coach?: Record<string, CoachRecord>;
+  /** The rider's choice per game id for the shell's power bar (Pause menu): 'game' follows `GameHud.chrome`, 'always' keeps the bar, 'never' hides it with no peek. Absent = 'game'. */
+  powerBar?: Record<string, PowerBarPref>;
 }
+export type PowerBarPref = 'game' | 'always' | 'never';
 export type TipsLevel = 'on' | 'fewer' | 'off';
 /** How often a rider has seen a Coach cue and done the right thing (mastered at 3 learned); `last` = epoch ms. */
 export interface CoachRecord { shown: number; learned: number; last: number }
@@ -224,6 +227,13 @@ export interface GameHud {
   gears?: boolean;                 // true if shifters change virtual gears in this game right now
   /** Teaching cues the sim detects (a repeated mistake, a stall). The shell's Coach shows at most one, rate-limited and remembered per rider. */
   cues?: CoachCue[];
+  /**
+   * How much of the shell's instrument bar (power, zone rail, HR, cadence, time) the game wants. 'full' (default) is
+   * today's bar. 'none' is for games whose own world already shows the effort they ask for: the bar goes, leaving a
+   * corner Menu button (an `Insets.occlusions` entry outside the rectangular `insets.bottom`), and the bar slides back
+   * over the game while the rider is off `targetZone`/`targetCadence` for a few seconds. The rider can override it in Pause.
+   */
+  chrome?: 'full' | 'none';
 }
 /**
  * A teaching cue (src/shell/coach). The sim lists it in `hud().cues` while its condition holds and never decides

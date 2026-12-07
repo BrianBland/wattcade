@@ -235,7 +235,8 @@ export function App() {
         onSave={(d) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, gameData: { ...cur.gameData, [screen.game.id]: d } }); void saveGameData(cur.id, screen.game.id, d); }}
         onControlsSeen={(sig) => { const cur = profileRef.current; if (!cur) return; const next = markControlsSeen(cur, screen.game.id, sig); setProfile(next); void saveSettings(cur.id, { controlsSeen: next.settings.controlsSeen }); }}
         onCoach={(key, record) => { const cur = profileRef.current; if (!cur) return; const next = rememberCoach(cur, key, record); setProfile(next); void saveSettings(cur.id, { coach: next.settings.coach }); }}
-        onTips={(tips) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, settings: { ...cur.settings, tips } }); void saveSettings(cur.id, { tips }); }} />; break;
+        onTips={(tips) => { const cur = profileRef.current; if (!cur) return; setProfile({ ...cur, settings: { ...cur.settings, tips } }); void saveSettings(cur.id, { tips }); }}
+        onPowerBar={(v) => { const cur = profileRef.current; if (!cur) return; const powerBar = { ...cur.settings.powerBar, [screen.game.id]: v }; setProfile({ ...cur, settings: { ...cur.settings, powerBar } }); void saveSettings(cur.id, { powerBar }); }} />; break;
     case 'summary': body = <Delayed key={screen.record.startedAt} ms={screen.delayMs ?? 0}><Summary record={screen.record} award={screen.award} xpAfter={profile?.xp ?? 0} ftp={profile?.ftp ?? 200} profile={profile} onDone={() => screen.award.newItems.length ? go({name:'unlocks',award:screen.award}) : screen.award.picks > 0 ? go({ name: 'pick' }) : home()} /></Delayed>; break;
     case 'unlocks': body = profile && <UnlockReveal profile={profile} items={screen.award.newItems} onProfile={updateProfile} onDone={()=>screen.award.picks>0?go({name:'pick'}):home()}/>; break;
   }

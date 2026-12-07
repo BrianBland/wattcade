@@ -46,3 +46,16 @@ it('includes floating status/touch bounds in the conservative envelope but exclu
   bounds(host.children[1] as HTMLElement,0,0,0,0);
   expect(readHudInsets(surface,probe).bottom).toBe(59);
 });
+
+it('lists a corner shape without counting it in the rectangular inset, also when the bar is hidden', () => {
+  const surface=document.createElement('div'),probe=document.createElement('div'),host=document.createElement('div');
+  host.className='ride-hud chrome-none';host.innerHTML='<div class="hud hud-ribbon" data-hud-occlusion></div><div data-hud-occlusion="corner"></div><div data-hud-occlusion></div>';document.body.append(surface,probe,host);
+  Object.defineProperty(probe,'offsetHeight',{value:0});bounds(surface,0,0,1180,820);
+  bounds(host.children[0] as HTMLElement,0,0,0,0); // the hidden bar
+  bounds(host.children[1] as HTMLElement,1128,768,44,44);
+  bounds(host.children[2] as HTMLElement,0,0,0,0);
+  expect(readHudInsets(surface,probe)).toEqual({top:0,right:0,left:0,bottom:0,occlusions:[{x:1128,y:768,w:44,h:44}]});
+  // a touch row still counts in the rectangle
+  bounds(host.children[2] as HTMLElement,400,768,300,44);
+  expect(readHudInsets(surface,probe).bottom).toBe(52);
+});

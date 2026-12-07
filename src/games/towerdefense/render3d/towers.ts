@@ -577,6 +577,15 @@ export class PrismLens implements Tower {
     const tex = this.cube.renderTarget.texture;
     this.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined; if (m && !Array.isArray(m) && m.envMap === tex) { m.envMap = null; m.needsUpdate = true; } });
   }
+  disposeExtras() {
+    this.cube.removeFromParent(); this.cube.renderTarget.dispose();
+    this.beam.group.removeFromParent();
+    this.beam.group.traverse(o => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) mesh.geometry.dispose();
+      if (mesh.material && !Array.isArray(mesh.material)) mesh.material.dispose();
+    });
+  }
   private face = 0; private cubeReady = false;
   /** `all` redraws every face now (stills); otherwise one face per call */
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, all = false) {

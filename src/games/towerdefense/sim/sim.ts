@@ -29,7 +29,7 @@ export type { TdSnapshot } from './types';
 /** What a new version of the sim needs to carry on in the Garage (live updates); the rest is in the save. */
 export interface TdResume {
   at: 'garage'; garageSel: number; menuPage: 'modes' | 'campaign'; levelSel: number; campaignSel: number; chain: number;
-  lastEndless: boolean; result: { spec: LevelSpec; stars: number; failed: boolean } | null; intensity: Intensity; loadGate: boolean; padsTurned: boolean;
+  lastEndless: boolean; result: { spec: LevelSpec; stars: number; failed: boolean } | null; intensity: Intensity; loadGate: boolean; untilReady?: boolean; padsTurned: boolean;
 }
 
 export interface TdOpts {
@@ -311,8 +311,8 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const hpK = () => intensity === 'easy' ? intensityEasyHp() : intensity === 'hard' ? intensityHardHp() : 1;
   let started = false;
   // Load gate: a renderer that sends `loadGate` holds each new level/run (time, trainer, input) until it sends
-  // `levelReady`, so the level appears fully drawn; capped at levelLoadMaxS. Headless runs never gate.
-  let loadGate = false, loading = false, loadingS = 0;
+  // `levelReady`. Older renderers use the timed gate. Headless sessions start immediately.
+  let loadGate = false, untilReady = false, loading = false, loadingS = 0;
   let garageSel = 0, garageT = 0, garageBreather = 0;
   let menuPage: 'modes' | 'campaign' = 'modes', levelSel = 0;
   let t = 0, nextId = 1, fxId = 0, cueId = 0;
@@ -363,7 +363,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   // Live updates: a new version of this sim carrying on in the Garage between runs (see checkpoint())
   const resumed = (opts as { resume?: TdResume } | undefined)?.resume;
   if (resumed?.at === 'garage') {
-    ({ garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, loadGate, padsTurned } = resumed);
+    ({ garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, loadGate, untilReady = false, padsTurned } = resumed);
     intensity = resumed.intensity;
   }
   const PAD_ORDER = () => PAD_ORDERS[padsTurned ? 'landscape' : 'portrait'];
@@ -397,7 +397,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
    * that makes its rated watts at the reference cadence for this rider and trainer; cadence moves watts from there.
    */
   function trainerSync(dt = 0) {
-    if (phase !== 'run') { ctx.resistance.useVirtualGears(true); ctx.resistance.set({ id: 'weapon', mode: 'sim', gradePct: 0 }); return; }
+    if (phase !== 'run' || loading) { ctx.resistance.useVirtualGears(true); ctx.resistance.set({ id: 'weapon', mode: 'sim', gradePct: 0 }); return; }
     ctx.resistance.useVirtualGears(false);
     const want = gearTarget(), tau = gearShiftTau();
     gearLevel = gearLevel <= 0 || tau <= 0 || dt <= 0 ? want : gearLevel + (want - gearLevel) * (1 - Math.exp(-dt / tau));
@@ -758,6 +758,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     exposedBossIds.clear(); grid = 0; overdrive = false; flaming = false; flamePower = 0; targetId = 0;
     railBank = 0;
     resetCombat();
+    loading = loadGate && (untilReady || levelLoadMaxS() > 0); loadingS = 0;
     trainerSync();
     if (reason === 'done') say(`${result!.spec.name} cleared`, `${'★'.repeat(result!.stars)}${'☆'.repeat(3 - result!.stars)}`, '#ffd24a', true);
     else say(reason === 'fell' ? 'Base fell' : 'Back to the ride select', 'take a breather', '#ffd24a', true);
@@ -1300,6 +1301,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     wavesSurvived = 0; runSpotless = 0; waveElapsed = 0; lull = 0; segOverAt = -1; miniTimer = 2;
     baseHurt = 99;
     resetCombat();
+    loading = loadGate && (untilReady || levelLoadMaxS() > 0); loadingS = 0;
     trainerSync();
     baseMaxHp = baseHpMax(); baseHp = baseMaxHp; levelDmg = 0;
     wave = play ? 1 : Math.max(1, Math.round(opts?.startWave ?? 1));
@@ -1308,7 +1310,6 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     persist();
     cue('go');
     startWave(true);
-    loading = loadGate && levelLoadMaxS() > 0; loadingS = 0;
   }
 
   /** Announces a boss's events and carries out its tricks. */
@@ -1613,9 +1614,10 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       else if (!resumed && (opts?.skipGarage || autopilot)) startRun();
     }
     if (phase === 'run' && loading) { // waiting for the renderer: the level holds still, the trainer stays neutral
+      if (pending.some(a => a.type === 'bail')) { loading = false; endRun('bail'); return; }
       loadingS += dt; pending.length = 0; discardEdges = true; lastRevs = ctx.bike().crankRevs;
       ctx.resistance.set({ id: 'weapon', mode: 'sim', gradePct: 0 });
-      if (loadingS >= levelLoadMaxS()) { loading = false; trainerSync(); }
+      if (!untilReady && loadingS >= levelLoadMaxS()) { loading = false; trainerSync(); }
       ctx.debug('phase', 'loading');
       return;
     }
@@ -1723,12 +1725,12 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     menuActions: () => phase === 'run' ? [{ id: 'garage', label: play ? 'Quit level · back to the level select' : 'End the run · back to the ride select', action: { type: 'bail' } }] : [],
     inMenu: () => phase === 'garage' && (started || !!resumed || !(opts?.skipGarage || autopilot)),
     checkpoint: (): TdResume | null => phase === 'garage' && !loading
-      ? { at: 'garage', garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, intensity, loadGate, padsTurned } : null,
+      ? { at: 'garage', garageSel, menuPage, levelSel, campaignSel, chain, lastEndless, result, intensity, loadGate, untilReady, padsTurned } : null,
     receive(action: unknown) {
       const a = action as { type?: unknown } | null;
       if (a?.type === 'padOrder') { padsTurned = (a as { turned?: unknown }).turned === true; padsMirrored = (a as { mirrored?: unknown }).mirrored === true; return; }
-      if (a?.type === 'loadGate') { loadGate = true; return; }
-      if (a?.type === 'levelReady') { loading = false; return; }
+      if (a?.type === 'loadGate') { loadGate = true; untilReady = (a as { untilReady?: boolean }).untilReady === true; return; }
+      if (a?.type === 'levelReady') { if (loading) { loading = false; trainerSync(); } return; }
       if (a?.type === 'inputCancel') { pending.length = 0; inputEpoch++; discardEdges = true; return; }
       if (a && typeof a.type === 'string' && pending.length < 32) pending.push({ ...a } as { type: string });
     },

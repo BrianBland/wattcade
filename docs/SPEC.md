@@ -410,7 +410,7 @@ Until core lands, test the sims with a local minimal stub context. Keep it in `t
   - `storm-ready`, 30 min → stormsWeathered ≥ 2
   - `z2`, 30 min (no storm response) → at least one storm failed (the lamp went out)
 
-### §6.3 Agent H — "Dynamo Defense" (tower defense, 2D Canvas) · owns `src/games/towerdefense/`
+### §6.3 Agent H — "Dynamo Defense" (tower defense, Three.js) · owns `src/games/towerdefense/`
 
 Continuous combat (owner, 2026-11-18; design doc https://claude.ai/artifact/YQ8rHrAopkk4YWDhvCzf4E). Levels, campaign, stars and unlocks: `docs/towerdefense/LEVELS-DESIGN.md`; balance: `docs/towerdefense/BALANCE.md`.
 

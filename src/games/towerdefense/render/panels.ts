@@ -1,4 +1,4 @@
-// DOM foreground: the shell's font with the game's own riveted-plate theme (theme.ts). The map stays Canvas 2D.
+// DOM foreground: the shell's font with the game's own riveted-plate theme (theme.ts). World-space markers are drawn over the WebGL battlefield.
 import { knownLevel } from '../sim/levelCache';
 import { BOSS_ESCALATION } from '../sim/boss';
 import { ELEMENT_NAME, WEAPONS, WEAPON_ELEMENT, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
@@ -7,7 +7,6 @@ import { powerState, roman, tierGain } from '../sim/tiers';
 import type { Box, TdLayout } from './layout';
 import { STAGE_NAME, flowLabel, rideObjective } from './objectives';
 import { levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } from './levelSelect';
-import type { TdLevel } from '../sim/level';
 import { THEME_CSS } from './theme';
 import type { CoachTip } from './coach';
 
@@ -18,9 +17,7 @@ export interface Hit extends Box { action: unknown }
 /** Below this width the HUD goes narrow: one column of ride-select cards, with landscape-shaped pictures. */
 export const NARROW_W = 560;
 /** The loading card's live parts: how far the level's art is (0..1) and its picture. */
-export interface LoadingView { progress: number }
-/** A level's picture for one orientation (`preview`: the big one when it exists). */
-export type TdArt = (level: TdLevel, turned: boolean, preview: boolean) => string | null;
+export interface LoadingView { progress: number; failed?: boolean }
 
 const CSS = `
 .td-hud { position:absolute; inset:0; pointer-events:none; color:var(--fg); font:inherit; }
@@ -183,11 +180,9 @@ const CSS = `
 .td-menu .btn small { display:block; font-size:12px; text-transform:none; letter-spacing:0; }
 .td-menu .selected { border-color:var(--neon); }
 .td-map { display:block; width:100%; height:100%; border-radius:6px; object-fit:cover; }
-.td-map-wait { background:linear-gradient(100deg, transparent 30%, rgba(255,255,255,.08) 50%, transparent 70%) 0 0 / 250% 100%, var(--ground, #2b2d30); animation:td-shimmer 1.4s linear infinite; }
-@keyframes td-shimmer { from { background-position:100% 0, 0 0; } to { background-position:-150% 0, 0 0; } }
 .td-loading { display:grid; place-items:center; pointer-events:auto; }
 .td-loading-card { width:min(440px, 100%); max-height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; padding:14px; overflow:hidden; animation:td-rise .3s ease-out; }
-.td-loading-art { position:relative; overflow:hidden; border-radius:10px; aspect-ratio:var(--map-aspect); max-height:46vh; box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px var(--glass-line); }
+.td-loading-art { position:relative; overflow:hidden; border-radius:10px; aspect-ratio:8 / 5; max-height:46vh; box-shadow:0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px var(--glass-line); }
 .td-loading-art .td-map { position:absolute; inset:0; border-radius:0; animation:td-drift 9s ease-in-out infinite alternate; }
 .td-loading-art::after { content:''; position:absolute; inset:0; background:linear-gradient(115deg, transparent 35%, rgba(130,240,255,.18) 50%, transparent 65%) 0 0 / 300% 100%; animation:td-sweep 2.2s ease-in-out infinite; }
 .td-loading-card small { color:var(--dim); }
@@ -203,30 +198,28 @@ const CSS = `
 @keyframes td-sweep { from { background-position:100% 0; } to { background-position:-100% 0; } }
 @keyframes td-glint { from { background-position:-40% 0; } to { background-position:140% 0; } }
 .td-hud[data-wide="true"] .td-loading-card { width:min(620px, 100%); display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:center; column-gap:16px; }
-.td-hud[data-wide="true"] .td-loading-art { grid-row:span 5; max-height:none; }
-@media (prefers-reduced-motion: reduce) { .td-loading-art .td-map, .td-loading-art::after, .td-loading-bar > i::after, .td-map-wait { animation:none; } }
+.td-hud[data-wide="true"] .td-loading-art { grid-row:span 6; max-height:none; }
+@media (prefers-reduced-motion: reduce) { .td-loading-art .td-map, .td-loading-art::after, .td-loading-bar > i::after { animation:none; } }
 .td-cards { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; flex-shrink:0; }
 .td-hud[data-narrow="true"] .td-cards { grid-template-columns:1fr; }
 .td-menu .td-card { flex-direction:column; justify-content:flex-start; gap:8px; padding:8px; cursor:pointer; }
 .td-card-pic, .td-preview-pic { position:relative; touch-action:pan-y; }
 .td-card-pic { width:100%; }
-.td-card-pic > .td-map, .td-card-pic > .td-card-art { width:100%; }
-.td-hud[data-narrow="true"] .td-card-pic > .td-map, .td-hud[data-narrow="true"] .td-card-pic > .td-card-art { aspect-ratio:112 / 80; }
+.td-card-pic > .td-map { width:100%; }
+.td-hud[data-narrow="true"] .td-card-pic > .td-map { aspect-ratio:8 / 5; }
 .td-card[data-swipe] { touch-action:pan-y; }
 .td-step { position:absolute; top:50%; width:44px; height:44px; margin-top:-22px; display:grid; place-items:center; padding:0 0 3px; border-radius:50%; border:1px solid var(--glass-line); background:rgba(8,10,18,.62); color:var(--fg); font:700 30px/1 system-ui, sans-serif; cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); box-shadow:0 2px 8px rgba(0,0,0,.4); pointer-events:auto; }
 .td-step.prev { left:6px; } .td-step.next { right:6px; }
 .td-step:active { background:var(--neon); color:#05101a; }
 .td-reroll { position:absolute; top:6px; right:6px; min-height:36px; padding:0 12px; border-radius:99px; border:1px solid var(--glass-line); background:rgba(8,10,18,.62); color:var(--fg); font:700 13px/1 inherit; cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
 .td-reroll:active { background:var(--neon); color:#05101a; }
-.td-card .td-map, .td-card-art { width:100%; aspect-ratio:var(--map-aspect); height:auto; }
-.td-card-art { display:grid; place-items:center; border-radius:6px; background:#1b1d26; font-size:44px; font-weight:800; color:var(--dim); }
-.td-endless { color:var(--pink); } .td-quick { color:var(--neon); }
+.td-card .td-map { width:100%; aspect-ratio:8 / 5; height:auto; }
 /* Campaign page: the selected level's picture and facts on top, the ground × level grid filling the rest. The tiles
    take the largest size that fits the grid's box (container units), so neither axis is left mostly empty. */
 .td-menu.td-campaign { overflow:auto; }
 .td-levels { flex:1 1 auto; min-height:420px; display:flex; flex-direction:column; gap:12px; container-type:size; }
 .td-preview { flex:0 0 auto; height:clamp(150px, 36cqh, 460px); display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:14px; align-items:stretch; }
-.td-preview-pic { height:100%; min-height:0; aspect-ratio:var(--map-aspect); max-width:58cqw; justify-self:start; overflow:hidden; border-radius:3px; }
+.td-preview-pic { height:100%; min-height:0; aspect-ratio:8 / 5; max-width:58cqw; justify-self:start; overflow:hidden; border-radius:3px; }
 .td-preview-pic > .td-map { width:100%; height:100%; }
 .td-preview h3 { margin:0 0 4px; color:var(--neon); font-size:20px; }
 .td-preview-text { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
@@ -246,12 +239,12 @@ const CSS = `
 .td-hud[data-narrow="true"] .td-ground > span { font-size:9px; letter-spacing:0; }
 .td-ground > span { font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
 .td-tile { position:relative; padding:3px; border-radius:8px; border:1px solid var(--glass-line); background:var(--panel-solid); color:var(--fg); font:inherit; cursor:pointer; min-height:44px; }
-.td-tile .td-map { aspect-ratio:112 / 80; height:auto; }
+.td-tile .td-map { aspect-ratio:8 / 5; height:auto; }
 .td-tile b { position:absolute; left:6px; top:5px; font-size:11px; text-shadow:0 1px 2px #000; }
 .td-tile i { position:absolute; left:3px; right:3px; bottom:3px; padding:8px 0 2px; border-radius:0 0 3px 3px; background:linear-gradient(transparent, #000c); font-style:normal; font-size:11px; line-height:1; color:#ffd24a; text-align:center; pointer-events:none; }
 .td-tile.selected { border-color:var(--neon); box-shadow:0 0 0 2px var(--neon); }
 .td-tile.next:not(.selected) { border-color:#ffd24a; }
-.td-tile.locked .td-map { opacity:.35; filter:grayscale(.8); }
+.td-tile.locked .td-map { opacity:.65; filter:saturate(.65); }
 .td-tile.locked i { color:var(--dim); }
 .td-hud[data-narrow=true] .td-stat small { display:block; margin:0; font-size:10px; letter-spacing:0; }
 .td-hud[data-narrow=true] .td-status { gap:12px; }
@@ -436,14 +429,14 @@ export class TdHud {
   private menu = this.box('td-menu panel');
   private loadingCard = this.box('td-loading');
   /** Level pictures for the menus and the loading card (the renderer's LevelArt). */
-  art: TdArt | null = null;
+  art?: ArtLookup;
   private markup = new WeakMap<HTMLElement, string>();
   /** The counter weapon while the shell's Coach shows the wrong-weapon nudge (TdRenderer.coach), else null. */
   coachWeapon: Weapon | null = null;
   /** the sim's input epoch at the last update (weapon presses carry it, as the shell's buttons did) */
   private epoch = 0;
 
-  constructor(private send?: (a: unknown) => void) {
+  constructor(private send?: (a: unknown) => void, retry?: () => void) {
     this.root.className = 'td-hud';
     const style = document.createElement('style'); style.textContent = CSS + THEME_CSS; this.root.append(style);
     this.root.addEventListener('pointerdown', this.onSwipeStart);
@@ -467,6 +460,8 @@ export class TdHud {
       const button = (e.target as HTMLElement).closest<HTMLElement>('[data-command]');
       if (!button || (button as HTMLButtonElement).disabled) return;
       const index = Number(button.dataset.index);
+      if (button.dataset.command === 'retryLoad') retry?.();
+      if (button.dataset.command === 'bail') this.send?.({ type: 'bail' });
       if (button.dataset.command === 'garageRow') this.send?.({ type: 'garageRow', row: index });
       if (button.dataset.command === 'quickReroll') this.send?.({ type: 'quickReroll' });
       if (button.dataset.command === 'garageStep') this.send?.({ type: 'garageStep', row: index, step: Number(button.dataset.step) });
@@ -521,8 +516,7 @@ export class TdHud {
   resize(L: TdLayout, W: number) {
     this.root.dataset.narrow = String(W < NARROW_W);
     this.root.dataset.wide = String(L.field.turned);
-    this.root.style.setProperty('--map-aspect', L.field.turned ? '112 / 80' : '80 / 112');
-        this.root.dataset.column = String(L.column);
+    this.root.dataset.column = String(L.column);
     this.root.dataset.compact = String(L.column && L.UH < 360);
     this.root.dataset.objectiveCompact = String(!!L.objective && L.objective.h < 280);
     for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menu, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
@@ -530,11 +524,12 @@ export class TdHud {
   }
   render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
     this.resize(L, W);
-    const turned = L.field.turned, art: ArtLookup = (l, preview) => this.art?.(l, turned, preview) ?? null;
-    const cardTurned = turned || W < NARROW_W, cardArt: ArtLookup = (l, preview) => this.art?.(l, cardTurned, preview) ?? null;
+    const art = this.art;
     this.loadingCard.hidden = !loading;
     if (loading) {
-      this.html(this.loadingCard, loadingHtml(s, art));
+      this.html(this.loadingCard, loading.failed
+        ? `<div class="td-loading-card panel" role="alert"><p>The battlefield could not load.</p><button class="btn" data-command="retryLoad">Retry</button><button class="btn" data-command="bail">Back to ride select</button></div>`
+        : loadingHtml(s, art));
       const p = Math.max(0, Math.min(1, loading.progress)), bar = this.loadingCard.querySelector<HTMLElement>('.td-loading-bar');
       if (bar) {
         bar.setAttribute('aria-valuenow', String(Math.round(p * 100)));
@@ -589,12 +584,14 @@ export class TdHud {
       const head = `<header><h2>${esc(gv.title)}</h2><b>${gv.stars}★</b></header><p>${esc(gv.subtitle)}</p>`;
       const results = gv.rows.some((r) => r.kind === 'next' || r.kind === 'finish');
       const body = gv.page === 'campaign'
-        ? `<small>${auto} · ◀▶▲▼ choose · A ride · B back</small>${levelSelectHtml(gv, art, (l, preview) => this.art?.(l, true, preview) ?? null)}`
+        ? `<small><span data-countdown></span> · ◀▶▲▼ choose · A ride · B back</small>${levelSelectHtml(gv, art)}`
         : results
-          ? `<small>${auto} · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}${extras.perf ? `<small class="td-perf">${esc(extras.perf)}</small>` : ''}`
-          : `<small>${auto} · ▲▼ choose · A select · B start</small>${modesHtml(gv, { quick: s.nextMaps?.[0] && knownLevel(s.nextMaps[0]), endless: s.nextMaps?.[1] && knownLevel(s.nextMaps[1]) }, cardArt)}`;
+          ? `<small><span data-countdown></span> · ▲▼ choose · A select · B start</small>${gv.rows.map((r, i) => `<button class="btn ${i === gv.sel ? 'selected' : ''}" data-command="garageRow" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.desc)}</small></span></button>`).join('')}${extras.perf ? `<small class="td-perf">${esc(extras.perf)}</small>` : ''}`
+          : `<small><span data-countdown></span> · ▲▼ choose · A select · B start</small>${modesHtml(gv, { quick: s.nextMaps?.[0] && knownLevel(s.nextMaps[0]), endless: s.nextMaps?.[1] && knownLevel(s.nextMaps[1]) }, art)}`;
       this.menu.classList.toggle('td-campaign', gv.page === 'campaign');
       this.html(this.menu, head + body);
+      const countdown = this.menu.querySelector('[data-countdown]')!;
+      if (countdown.textContent !== auto) countdown.textContent = auto;
       const now = gv.page === 'campaign' ? `L${gv.levelSel}` : String(gv.sel);
       if (previous !== now) this.menu.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
     }
@@ -608,19 +605,19 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
 
 /** What the loading card says about where the work is. */
 export function loadingStage(progress: number): string {
-  return progress < 0.12 ? 'Unpacking the ground kit' : progress < 0.8 ? 'Laying the road' : progress < 1 ? 'Raising the outpost' : 'Waking the hive';
+  return progress < 0.4 ? 'Preparing the terrain and aliens' : progress < 0.6 ? 'Raising the outpost' : progress < 1 ? 'Preparing weapons and lighting' : 'Waking the hive';
 }
 /** The card over the menu while a level's art is made: its picture, name, facts and a progress bar (set live by render). */
-export function loadingHtml(s: TdSnapshot, art: ArtLookup): string {
+export function loadingHtml(s: TdSnapshot, art?: ArtLookup): string {
   const l = s.level, run = s.run;
   const kicker = run ? (run.kind === 'campaign' ? 'Campaign' : 'Quick Ride') : 'Endless';
   const facts = run ? `${run.minutes} min · ${run.waves} waves · ${l.pads.length} pads · ${styleName(l.roadStyle ?? '')} road`
     : `Sets forever · ${l.pads.length} pads${l.roadStyle ? ` · ${styleName(l.roadStyle)} road` : ''}`;
   const name = run?.name ?? l.name;
-  return `<div class="td-loading-card panel" role="status" aria-live="polite"><div class="td-loading-art">${levelImage(l, art, true)}</div>`
+  return `<div class="td-loading-card panel" role="status" aria-live="polite"><div class="td-loading-art">${levelImage(l, art)}</div>`
     + `<small>${esc(kicker)} · next up</small><h2>${esc(name)}</h2><p>${esc(facts)}</p>`
     + `<div class="td-loading-bar" role="progressbar" aria-label="Preparing the level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="width:4%"></i></div>`
-    + `<div class="td-loading-status"><b>${loadingStage(0)}…</b><span>0%</span></div></div>`;
+    + `<div class="td-loading-status"><b>${loadingStage(0)}…</b><span>0%</span></div><button class="btn" data-command="bail">Back to ride select</button></div>`;
 }
 
 /** The brood the turret should answer (the sim's wrong-weapon nudge uses the same rule): a live boss's colour, else the radar's lead. */

@@ -53,8 +53,6 @@ export const THEME_CSS = `
 .td-hud .td-menu .btn.selected > span { color:var(--td-brassHi); }
 .td-hud .td-menu .btn.selected small { color:var(--td-text); }
 .td-hud .td-map { border-radius:3px; box-shadow:inset 0 0 0 1px #000; outline:1px solid #ffdca01a; outline-offset:-1px; }
-.td-hud .td-card-art { background:${PLATE}; color:var(--td-mute); border-radius:3px; }
-.td-hud .td-endless { color:var(--td-purple); } .td-hud .td-quick { color:var(--td-brass); }
 .td-hud .td-preview h3 { color:var(--td-brass); text-transform:uppercase; letter-spacing:.05em; }
 .td-hud .td-ground > span { color:var(--td-brass); opacity:.8; }
 .td-hud .td-tile b { color:var(--td-text); }

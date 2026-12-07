@@ -4,7 +4,6 @@ import { layout } from '../render/layout';
 import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
 import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
-import { want3d, renderPref } from '../render/view3d';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
 import { FIELD_H, FIELD_W } from '../sim/road';
@@ -175,12 +174,5 @@ describe('3D aliens', () => {
     expect(tr.at(1).x).toBeCloseTo(1); expect(tr.at(1).tx).toBeCloseTo(1);
     expect(tr.at(3).x).toBeCloseTo(3); // past the end (2 world units)
     expect(tr.at(-1).x).toBeCloseTo(-1);
-  });
-});
-
-describe('render choice', () => {
-  it('defaults to 3D and stays 2D outside a browser', () => {
-    expect(renderPref()).toBe('3d');
-    expect(want3d()).toBe(false);
   });
 });

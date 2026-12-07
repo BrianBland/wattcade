@@ -2,7 +2,7 @@
 // the slab's cut edge, rocks, scrap and the zone's props, the hive's cave, bridges, build pads and loose gravel.
 // Shared by the game (world.ts) and the 3D test page (dev/td-3d.ts). Reads the map env.ts holds (setMap/useLevel).
 import * as THREE from 'three';
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, stoneTex, type RGB } from './util';
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, textureCanvas, stoneTex, type RGB } from './util';
 import { zoneOf, zoneProps, type Zone } from './zones';
 import { CUT_WALL, INSET, ROAD_HALF, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, type Grid } from './env';
 import { buildBridge } from './bridge';
@@ -69,13 +69,46 @@ function zoneGround(x: number, z: number, px: number, py: number, n: number, n2:
   void px; void py;
   return { rock, rockH, lava };
 }
-function buildGround(): THREE.Mesh {
+export interface GroundPixels {
+  heights: Float32Array;
+  color: ImageData;
+  bump: ImageData;
+  glow?: ImageData;
+}
+
+function pixelTexture(pixels: ImageData, color: boolean) {
+  const t = new THREE.DataTexture(pixels.data, pixels.width, pixels.height);
+  t.flipY = true; t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+
+function groundMaterial(map: THREE.Texture, bumpMap: THREE.Texture, glow?: THREE.Texture) {
+  const plates = ZONE.pattern === 'plates';
+  const mat = new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: 3, roughness: plates ? 0.7 : 0.95, metalness: plates ? 0.3 : 0 });
+  if (glow) {
+    mat.emissiveMap = glow; mat.emissive.set(0xffffff);
+    mat.emissiveIntensity = ZONE.pattern === 'basalt' ? 1.8 : 1.6;
+  }
+  return mat;
+}
+
+function buildGround(prepared?: GroundPixels): THREE.Mesh {
   const sx = Math.round(GW * GRID_N), sz = Math.round(GD * GRID_N);
   const geo = new THREE.PlaneGeometry(GW, GD, sx, sz); geo.rotateX(-Math.PI / 2); geo.translate(GX, 0, GZ);
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)));
-  GRID = { y: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(sx + 1) - pos.getZ(0), nx: sx + 1, nz: sz + 1 };
+  for (let i = 0; i < pos.count; i++) pos.setY(i, prepared ? prepared.heights[i] : groundHeight(pos.getX(i), pos.getZ(i)));
+  GRID = { y: prepared?.heights ?? Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)), x0: pos.getX(0), z0: pos.getZ(0), dx: pos.getX(1) - pos.getX(0), dz: pos.getZ(sx + 1) - pos.getZ(0), nx: sx + 1, nz: sz + 1 };
   geo.computeVertexNormals();
+  if (prepared) {
+    const map = pixelTexture(prepared.color, true);
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    const mesh = new THREE.Mesh(geo, groundMaterial(map, pixelTexture(prepared.bump, false), prepared.glow && pixelTexture(prepared.glow, true)));
+    mesh.receiveShadow = true;
+    return mesh;
+  }
   const TW = MAP ? Math.min(4096, Math.round(GW * TEX_N)) : 2048, TH = MAP ? Math.min(4096, Math.round(GD * TEX_N)) : 1366, kx = GW / TW, kz = GD / TH, X0 = EXTENT.x0, Z0 = EXTENT.z0;
   const ROCK_A = hex(ZONE.rockA), ROCK_B = hex(ZONE.rockB), CRACK = hex(ZONE.crack), MOSS = hex(ZONE.accent);
   const DIRT_A = hex(ZONE.dirtA), DIRT_B = hex(ZONE.dirtB), RUT = hex(ZONE.rut), GRAVEL = hex(ZONE.gravel);
@@ -90,11 +123,12 @@ function buildGround(): THREE.Mesh {
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
   // colour and a matching height map (for bump) are painted in one pass
-  const bc = document.createElement('canvas'); bc.width = TW; bc.height = TH;
+  const bc = textureCanvas(TW, TH);
   const bctx = bc.getContext('2d')!, bimg = bctx.createImageData(TW, TH);
   // a map's relief, read off the mesh: hollows gather dark grit and crests weather pale (cavity, like baked AO), and
   // steep faces show bare banded rock
   const H = (x: number, z: number) => gridGround(GRID!, clamp(x, EXTENT.x0 + 0.01, EXTENT.x1 - 0.01), clamp(z, EXTENT.z0 + 0.01, EXTENT.z1 - 0.01), () => 0);
+  const aprons = [...PADS, TOWER_AT];
   const tex = paint(TW, TH, (px, py) => {
     const x = px * kx + X0, z = py * kz + Z0, d = D(px, py), ad = Math.abs(d);
     const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
@@ -155,7 +189,8 @@ function buildGround(): THREE.Mesh {
       }
     }
     // build-pad aprons are swept flat
-    for (const p of [...PADS, TOWER_AT]) {
+    for (const p of aprons) {
+      if (Math.abs(x - p.x) >= 0.75 || Math.abs(z - p.z) >= 0.75) continue;
       const r = Math.hypot(x - p.x, z - p.z), k = (1 - smooth(0.55, 0.75, r)) * 0.9;
       c = mix(c, mix(hex(0x3b3630), hex(0x57504a), n2), k); hgt += (0.5 - hgt) * k;
     }
@@ -166,14 +201,14 @@ function buildGround(): THREE.Mesh {
   });
   bctx.putImageData(bimg, 0, 0);
   const bump = new THREE.CanvasTexture(bc); bump.anisotropy = 4;
-  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: bump, bumpScale: 3, roughness: ZONE.pattern === 'plates' ? 0.7 : 0.95, metalness: ZONE.pattern === 'plates' ? 0.3 : 0 });
+  let emissive: THREE.Texture | undefined;
   if (glow) {
-    const ec = document.createElement('canvas'); ec.width = TW; ec.height = TH; const eg = ec.getContext('2d')!, ei = eg.createImageData(TW, TH);
+    const ec = textureCanvas(TW, TH); const eg = ec.getContext('2d')!, ei = eg.createImageData(TW, TH);
     for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { ei.data[j] = glow[i]; ei.data[j + 1] = glow[i + 1]; ei.data[j + 2] = glow[i + 2]; ei.data[j + 3] = 255; }
     eg.putImageData(ei, 0, 0); const et = new THREE.CanvasTexture(ec); et.colorSpace = THREE.SRGBColorSpace;
-    mat.emissiveMap = et; mat.emissive.set(0xffffff); mat.emissiveIntensity = ZONE.pattern === 'basalt' ? 1.8 : 1.6;
+    emissive = et;
   }
-  const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
+  const m = new THREE.Mesh(geo, groundMaterial(tex, bump, emissive)); m.receiveShadow = true;
   return m;
 }
 
@@ -332,7 +367,7 @@ const makeMat = () => ({
   crag: (() => { const t = stoneTex(ZONE.stone, 10, 5); return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x3a3a3a, color: new THREE.Color(1.25, 1.22, 1.3), roughness: 0.95, flatShading: true }); })(),
   wood: new THREE.MeshStandardMaterial({ map: paint(128, 128, (x, y) => { const k = 0.75 + fbm(x / 40, y / 3, 6) * 0.5 - (y % 32 < 2 ? 0.35 : 0); return [120 * k, 84 * k, 52 * k]; }), roughness: 0.85 }),
 });
-let MAT = makeMat();
+let MAT: ReturnType<typeof makeMat>;
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, parent?: THREE.Object3D) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   parent?.add(m); return m;
@@ -402,6 +437,7 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
 
 
 export interface Terrain {
+  disposeMaterials(): void;
   ground: THREE.Mesh; skirt: THREE.Mesh; props: THREE.Group;
   /** the ground without its bump map (what reflection cube cameras see: see PrismLens.reflect) */
   groundFlat: THREE.MeshStandardMaterial; groundMat: THREE.MeshStandardMaterial;
@@ -414,11 +450,26 @@ export interface Terrain {
 }
 /** the ground's height read off its own mesh (what the feet stand on, and far cheaper than the noise per call) */
 export function groundAt(x: number, z: number): number { return GRID ? gridGround(GRID, x, z, groundHeight) : groundHeight(x, z); }
-/** build the terrain for the map env.ts holds now. `pads` false: no build-pad plates */
-export function buildTerrain(opts: { pads?: boolean } = {}): Terrain {
+function setupGround(texelsPerUnit?: number) {
   GW = EXTENT.x1 - EXTENT.x0; GD = EXTENT.z1 - EXTENT.z0; GX = (EXTENT.x0 + EXTENT.x1) / 2; GZ = (EXTENT.z0 + EXTENT.z1) / 2;
-  TEX_N = MAP ? 92 : 114; ZONE = zoneOf(MAP?.level.style); MAT = makeMat(); GRID = null;
-  const ground = buildGround(), skirt = buildSkirt();
+  TEX_N = texelsPerUnit ?? (MAP ? 92 : 114); ZONE = zoneOf(MAP?.level.style); GRID = null;
+}
+
+/** The CPU-heavy heightfield and paint, transferred once from a level worker. */
+export function bakeGroundPixels(): GroundPixels {
+  setupGround();
+  const ground = buildGround(), mat = ground.material as THREE.MeshStandardMaterial;
+  const pixels = (texture: THREE.Texture) => {
+    const canvas = texture.image as OffscreenCanvas;
+    return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+  };
+  return { heights: GRID!.y, color: pixels(mat.map!), bump: pixels(mat.bumpMap!), glow: mat.emissiveMap ? pixels(mat.emissiveMap) : undefined };
+}
+
+/** Build the scenery for the current map. A prepared surface skips painting it on the UI thread. */
+export function buildTerrain(opts: { pads?: boolean; texelsPerUnit?: number; prepared?: GroundPixels } = {}): Terrain {
+  setupGround(opts.texelsPerUnit); MAT = makeMat();
+  const ground = buildGround(opts.prepared), skirt = buildSkirt();
 // the ground's bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera
 // sees the plane edge-on: it captures the reflections with a bump-free copy
   const groundMat = ground.material as THREE.MeshStandardMaterial, groundFlat = groundMat.clone(); groundFlat.bumpMap = null;
@@ -471,5 +522,16 @@ export function buildTerrain(opts: { pads?: boolean } = {}): Terrain {
   }
   pebbles = peb; peb.count = n; peb.castShadow = true; peb.receiveShadow = true; props.add(peb);
 }
-  return { ground, skirt, outer: buildOuter(), props, groundFlat, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
+  const outer = buildOuter();
+  const materials = new Set([groundMat, groundFlat, skirt.material as THREE.MeshStandardMaterial,
+    (outer.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, ...Object.values(MAT)]);
+  function disposeMaterials() {
+    const textures = new Set<THREE.Texture>();
+    for (const mat of materials) {
+      for (const value of [mat.map, mat.bumpMap, mat.emissiveMap]) if (value) textures.add(value);
+      mat.dispose();
+    }
+    for (const texture of textures) texture.dispose();
+  }
+  return { ground, skirt, outer, disposeMaterials, props, groundFlat, groundMat, pebbles, grid: GRID!, groundAt, zone: ZONE };
 }

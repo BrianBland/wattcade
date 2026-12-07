@@ -1,3 +1,5 @@
+import workerUrl from './levelWorker?worker&url';
+import { openWorker } from './worker';
 import { MAX_ATTEMPTS, pickAttempt, planLevel, type Generated } from '../sim/generator';
 import type { LevelSpec } from '../sim/campaign';
 import { specKey } from '../sim/baked';
@@ -51,10 +53,14 @@ let nextId = 1;
 /** Workers to use: leave a core for the main thread, at most 4 (the slow maps need about 11 attempts). */
 export const poolSize = () => Math.max(1, Math.min(4, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1));
 
+let workerFailed = false;
 function pool() {
-  if (workers || typeof Worker === 'undefined') return workers;
-  workers = Array.from({ length: poolSize() }, () => {
-    const slot = { w: new Worker(new URL('./levelWorker.ts', import.meta.url), { type: 'module' }), busy: false };
+  if (workerFailed || workers || typeof Worker === 'undefined') return workers;
+  workers = [];
+  for (let i = 0; i < poolSize(); i++) {
+    let w: Worker;
+    try { w = openWorker(workerUrl); } catch { if (!workers.length) workerFailed = true; break; }
+    const slot = { w, busy: false };
     slot.w.onmessage = (e: MessageEvent<LevelWorkerReply>) => {
       const p = waiting.get(e.data.id); if (!p) return;
       waiting.delete(e.data.id); slot.busy = false;
@@ -62,12 +68,20 @@ function pool() {
       pump();
     };
     slot.w.onerror = (e) => {
-      for (const [id, p] of waiting) if (p.slot === slot) { waiting.delete(id); p.reject(new Error(e.message || 'level worker failed')); }
-      slot.busy = false; pump();
+      workerFailed = true;
+      const error = new Error(e.message || 'level worker failed');
+      for (const pending of waiting.values()) pending.reject(error);
+      for (const queued of queue.splice(0)) queued.reject(error);
+      waiting.clear();
+      releasePool();
     };
-    return slot;
-  });
+    workers.push(slot);
+  }
   return workers;
+}
+function releasePool() {
+  for (const slot of workers ?? []) slot.w.terminate();
+  workers = null;
 }
 function pump() {
   for (const slot of workers ?? []) {
@@ -88,10 +102,18 @@ export function prefetchLevel(spec: MapSpec): Promise<void> | null {
   const key = specKey(spec);
   if (knownLevel(spec)) return null;
   const busy = inFlight.get(key); if (busy) return busy;
-  const ws = pool(); if (!ws) return null;
+  const ws = pool(); if (!ws?.length) return null;
   const p = generateParallel(spec, workerRunner, ws.length)
     .then(g => primeLevel(spec, g.level), e => console.warn('level prefetch failed', e))
-    .finally(() => inFlight.delete(key));
+    .finally(() => {
+      inFlight.delete(key);
+      if (!inFlight.size) {
+        // All requested maps have settled. Ignore speculative attempts beyond the winning seed.
+        queue.length = 0;
+        for (const job of waiting.values()) job.resolve(null);
+        waiting.clear(); releasePool();
+      }
+    });
   inFlight.set(key, p);
   return p;
 }

@@ -1,35 +1,7 @@
-# Battlefield integration (#133), on PR #139
-- Art direction: retain the textured painted terrain, brass/steel machinery and all eight cut-out alien rigs.
-- Brood outlines plus cached ground auras separate aliens from the terrain; bosses use a stronger gold aura.
-- The registered painting draws once, full bleed behind the HUD; runtime uses the single-road `PAINT_BOXES` registration.
-- Old three-lane material references live in `docs/towerdefense/art-reference/environment/`, outside shipped assets.
-- Single road: `fieldView.ts` is the one world↔screen transform (uniform scale; landscape turned 90°, turret left). Sprites stay upright; aims add `view.rot`.
-- Ground: `td/environment/road/{portrait,landscape}.webp` via `PAINT_BOXES`; landscape falls back to the turned portrait painting, then vector ground.
-- DOM status/current-brood rows reserve space above the portrait field; landscape places status upper left, objective/crew in the middle and brood/forecast lower left above actual controls; field scale/position stay unchanged.
-- Fire and blast art is painted animation strips in `public/td/fx/` (`fxArt.ts` loads them in the loading hold; picked from Codex rounds 2026-11-21..24, packed by `docs/towerdefense/art-briefs/fx/pack.py` straight from the candidate commits). Flamethrower burst = start/sustain/out strips (`flameFrame`: races out, holds, recedes into the mouth); Fireball = ball over trail, `fireball-impact` crown; Mortar = tumbling shell, `mortar-impact` (flash, shockwave, dirt), crater decals, a few painted gravel/shrapnel chunks; red-brood fire deaths and ignition chains = `ignite-burst`; embers = `ember` sprites.
-- Fireball ground fire (`burnFx.ts`): noise-painted crust and molten cracks (`fireTex.ts`), plus painted tufts (`ground-tuft-0..3`) placed by `tongues()`, a `ground-flare` as it catches and `ground-dying-*` as it goes out. Small flame puffs (burner idle licks, fuse sparks, smoke) stay baked from `blastTex.puffSprite`.
-- Rejected looks: chunky pixel art, vector rings/glow blobs/teardrop flames, napalm puff sprays, a thin ribbon jet. Keep new fire effects painted and see-through toward the edges.
-- The hive mouth breathes in the incoming brood colour; brood-tinted splats remain independent of the painting.
-- Brood-tinted splats and curled husks remain for the wave, then fade; both are capped at 160 decals.
-- Power cables (`cables.ts`, `cableArt.ts`): a tree from under the deck (each pad's cable splices off the nearest laid cable, so neighbours share a trunk drawn as a strapped loom); never on bare road, crossing only clamped along a bridge deck's outside edge (drawn after the decks) or through a culvert. Painted once per built-tower set into world bitmaps at ~sprite texel density (cold / cyan charged / white-hot, the last two lazily). Indicator: ok = steady green socket lamp, no pulses; low = amber blink (faster deeper), stalled = red; overclocked (grid > 1.08) = cyan cables + stroke pulses; Overdrive = gold. Dev: `__td.power({ grid, stalled, overdrive })`.
-- Outpost: crank-driven flywheel, cosmetic rider through the masked cab, six-phase Gatling, sequential rail caps.
-- Selected weapon head aims; HP thresholds enable cumulative damage overlays and shot effects light the muzzle.
-- Towers: Tesla, duckbill Flamethrower (Round 1 concept revived; tiers L1-2/L3-4/L5 swap via `maxLevel`, `glowByLevel` heats each level), Prism and the Mortar (its original rig restored from 44514c3: barrel recoil, no effect strips; shells and the concussion sparks are drawn in code). All production rigs must decode before gameplay.
-- Tower colours: `TOWER_ICON_COLOR` (field rings, pad lights) and `theme.ts` `TOWER_TINT` (workshop rows: lamp strip, wash, rim, name). Mortar = hazard yellow, kept paler/greener than boss gold and the brass trim. Review: `/dev/td-battlefield.html?ws=1&rich=1&row=3`.
-- Part pixels, nozzle flare strips and muzzle anchors share parent aim/recoil transforms (`puppetPose.ts`); tier coordinates select the highest unlocked L1/L3/L5 tip/flare offset, including L2/L4.
-- Frame emission follows manifest animation keys; fixed sockets and cab do not inherit flywheel motion.
-- Ground lighting before actors preserves silhouette contrast; cached quarter-resolution ambient darkness
-  changes only with layout/structures. Transient additive lights are capped at 32 sources.
-- Machinery/alien assets load at mount, so renderer construction remains safe in the Node inset checks.
-- The loading screen holds simulation/countdown until all manifests, images and glows decode and initial poses bake.
-- Asset failure offers Back; leaving cancels pose preparation and prevents a late gameplay loop.
-- Alien frame sets bake incrementally, round-robin; future resize poses still publish rest poses first.
-- Live boss outlines reuse canvases and unchanged sampled poses; its independent scythe strike remains.
-- Balance measurements belong to the single-road first-run sweep, rather than the retired three-lane baseline.
-- Review harness: dev/td-battlefield.html?sec=619&inset=110; manual=1 exposes __advance(ms).
-- stress=150 uses swarm-heavy mixed species plus one boss; weapon=flame/rail and damage=1 exercise effects.
-- Checks: typecheck, towerdefense/inset Vitest, build, td-check-assets.py and layout/objective browser smokes; review images stay under /tmp, outside Git.
-- Real iPad/Bluefy frame-rate validation remains a hardware check; Chromium timings are not an iPad claim.
-- Merge #141: retain shared HUD actions/radial construction; reserve the fallback dock only without shell controls.
-- Merge #143: adopt DOM status/announcements while retaining painted registration and padded outpost clearance.
-- objectives.ts picks the ride's current job from the flow stage and the boss (suggested tier, Exposed openings, set progress); the landscape card also holds the upright radar. Compact screens keep transient announcements.
+# Dynamo Defense renderer
+
+- The ride, workshop and garage battlefield use `render3d/world.ts`. The canvas overlay projects touch targets, weapon indicators and pad markers through the same camera. DOM menus, the radar and the shell HUD carry ride information.
+- Campaign tiles, mode cards and the loading view share one image per map. The images in `public/td/previews/` come from the terrain, outpost and overview camera used in play. Regenerate them with Vite running and `node scripts/td-bake-previews.mjs http://localhost:5173`. Quick Ride and Endless rerolls render their own stills in a worker.
+- The garage starts preparing the playable selection while the rider browses. Ground painting runs in a worker alongside alien pool preparation. A change of selection cancels obsolete terrain work. Starting or retrying the same map reuses its prepared world.
+- A ride that still needs preparation holds the simulation clock and trainer until the world has drawn its first frame. The loading view shows progress and offers Back. A failed build also offers Retry. Headless simulations run independently.
+- For visual checks, open `/dev/towerdefense.html?manual=1&select=3`. Compare the mode cards, level grid and selected battlefield in landscape and portrait. Use `window.__td.advance(seconds)` to drive the ride.

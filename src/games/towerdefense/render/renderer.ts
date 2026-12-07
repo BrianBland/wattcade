@@ -1,4 +1,4 @@
-// Dynamo Defense renderer (Canvas 2D). Loaded via dynamic import; reads TdSnapshot only.
+// The WebGL battlefield, with a canvas for projected markers and DOM ride controls.
 import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { WEAPON_BUTTON, WEAPON_MATCH_CUE } from '../sim/coach';
 import { WEAPONS } from '../sim/defs';
@@ -6,33 +6,21 @@ import { play, stopAmbient, type SfxName } from '../../../audio/sfx';
 import { TOWERS, LEVEL_RANGE } from '../sim/defs';
 import { LEVEL_0, levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
 import { BOSS_NAME, BOSS_TRICK } from '../sim/boss';
-import { toScreen, toWorld } from './fieldView';
-import type { EnemyView, Fx, TdSnapshot, TowerView } from '../sim/types';
+import type { EnemyView, TdSnapshot } from '../sim/types';
 import { bossCard, layout, layoutStillFits, type TdLayout } from './layout';
-import { COL, LIGHT, WEAPON_COLOR, drawBase, drawEnemy, drawTower, glowAt, TOWER_ICON_COLOR } from './sprites';
+import { COL, LIGHT, WEAPON_COLOR, glowAt, TOWER_ICON_COLOR } from './sprites';
 import { TD } from './theme';
-import { NARROW_W, TdHud, type Hit } from './panels';
+import { TdHud, type Hit } from './panels';
 import { drawConstruction, drawDock } from './construction';
-import { AlienLayer, type View } from './aliens/layer';
-import { Battlefield } from './battlefield';
-import { decks, onDeck, underDeck } from './ground/deck';
-import { Machinery } from './machinery';
-import { along, cableRoutes, culvertPlates, strokeCrossings } from './cables';
 import { DynamoSound } from './dynamoSound';
-import { cableHeat, mixHex, shimmerBands, stepBlend } from './overdrive';
-import { bakeCables, blitCables, lampLook, lightFor, powerState, type CableBake, type PowerState } from './cableArt';
+import { shimmerBands, stepBlend } from './overdrive';
 import { HitFeedback, type Callout, type HitEvent } from './hitFeedback';
-import { ALARM_EVERY_S, FALL_S, HEAD_DELAY_S, damageState, dropDone, pipFlash } from './structureFx';
+import { ALARM_EVERY_S, FALL_S, HEAD_DELAY_S, damageState, pipFlash } from './structureFx';
 import { prefetchLevel } from './levelPool';
 import { BAKED_LEVELS, specKey } from '../sim/baked';
 import { knownLevel } from '../sim/levelCache';
-import { LevelArt, type ArtWish } from './levelArt';
-import { levelKey } from './ground/bake';
-import { Blasts, FLAME_REACH_S, prepareBlastSprites } from './blastFx';
-import { drawFx, fxStrip, loadFxArt } from './fxArt';
-import { SQUASH, drawBurnFlames, drawBurnGround, fireShares, flameHeat, prepareBurnSprites, trackPatches, type Patch } from './burnFx';
+import { battlefieldKey, LevelArt } from './levelArt';
 import type { World3D } from '../render3d/world';
-import { want3d } from './view3d';
 import { SfxBus } from './sfxBus';
 import { Coach } from './coach';
 import { FrameStats, reportLine } from './frameStats';
@@ -51,45 +39,28 @@ const CUES: Record<string, { s: SfxName; gap?: number; vol?: number; pitch?: num
 };
 
 interface Particle { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; color: string; kind: 'spark' | 'ember' | 'smoke' | 'ring' | 'text' | 'shard' | 'streak'; text?: string; grow?: number; rot?: number; spin?: number; key?: string }
-const hash = (n: number) => { let h = (n * 374761393) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-
 export class TdRenderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
   private mounted = false;
   /** The next Quick Ride and Endless maps last handed to the background pool. */
   private prefetched = '';
   private g!: CanvasRenderingContext2D;
-  private color = '#4cc9f0';
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private W = 800; private H = 600; private dpr = 1;
   private L!: TdLayout;
-  private bg: HTMLCanvasElement | null = null;
-  /** 3D mode: the box holding the 3D canvas under this one */
   private stack: HTMLDivElement | null = null;
-  /** The background holds the level's real ground (not the vector stand-in). */
-  private bgReal = false;
-  /** Menu and loading-card pictures of the levels. */
-  private art: LevelArt | null = null;
-  /** The menu's wish list last handed to `art`, the loading episode's levelReady sent, the held menu frame dimmed. */
-  private artWish = ''; private readySent = false; private heldDim = false;
+  private art = new LevelArt();
+  private readySent = false;
+  private heldDim = false;
   /** Insets the current layout was made for, and (after the build menu closes) when to stop waiting for the HUD to return. */
   private laidInsets = ''; private menuHold = false; private holdUntil = 0; private insetsDirty = false;
   private send?: (a: unknown) => void;
   private hits: Hit[] = [];
   private hud!: TdHud;
   private dynamo = new DynamoSound();
-  /** Burning-road patches being drawn, including cooling scars. */
-  private patches: Patch[] = [];
   private particles: Particle[] = [];
-  /** Pixel-art shells and blasts: the Fireball's molten ball and burst, Mortar gravel/shrapnel, dust and craters. */
-  private blasts = new Blasts();
   private lastCue = -1; private lastFx = 0;
-  private heading = new Map<number, { x: number; y: number; h: number }>();
   private shake = 0; private flash = { color: '#fff', a: 0 }; private lastT = -1; private wall = 0;
-  /** Power pulses: sim time of each pedal half-stroke still travelling down the cables. */
-  private pulses: number[] = []; private pulseRevs: number | null = null;
-  /** Painted cables for the current level and built pads (render/cableArt.ts). */
-  private cables: CableBake | null = null; private cablesLevel: TdLevel | null = null;
   private hitStopUntil = 0;
   /** the first frame of a hit-stop is drawn (hot, in 3D: an impact frame); the rest hold it */
   private heldFrame = false;
@@ -117,11 +88,6 @@ export class TdRenderer implements GameRenderer {
   private snap: TdSnapshot | null = null;
   /** The level being drawn (from the snapshot; level 0 until the first frame). */
   private geo: TdGeometry = levelGeometry(LEVEL_0);
-  /** cut-out alien puppets (falls back to the vector sprites until their frames are built) */
-  private aliens: AlienLayer | null = null;
-  private battlefield!: Battlefield;
-  private machinery!: Machinery;
-  private view: View = { P: (x, y) => this.P(x, y), rot: 0, turned: false, k: 1, dpr: 1 };
   private onPointer = (e: PointerEvent) => this.tap(e);
   private heldPointers = new Map<number, { epoch: number; kind: 'rail' | 'boost' }>();
   private onUp = (e: PointerEvent) => { this.releaseHold(e.pointerId, false); this.touchUp(e); };
@@ -155,54 +121,46 @@ export class TdRenderer implements GameRenderer {
   };
 
   private hudControls = false;
-  /**
-   * The battlefield in 3D (render3d/world.ts) under this canvas, which then keeps only the HUD, menus and world-space
-   * UI (pads, cursor, reticles, hit sparks, callouts). Null: the 2D battlefield (a setting, or no WebGL2).
-   */
-  private world: World3D | null = null;
-  private worldLoad: Promise<unknown> | null = null;
-  /** the level the 3D world holds or is building, the build's progress, and a token that cancels a superseded build */
-  private worldLevel: TdLevel | null = null; private worldBuilt: TdLevel | null = null; private worldProgress = 0; private worldToken = 0;
+  private world!: World3D;
+  private worldLoad?: Promise<void>;
+  private worldBuilt: TdLevel | null = null;
+  private worldKey = '';
+  private worldProgress = 0;
+  private worldToken = 0;
+  private build: Promise<void> = Promise.resolve();
+  private loadFailed = false;
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
     this.mounted = true;
     this.hudControls = !!ctx.hudControls;
     this.insets = ctx.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
-    this.color = ctx.profile.color || this.color;
     this.debugStats = !!ctx.profile.settings?.debugStats;
     this.comfort = COMFORT_SCALE[shakeComfort()];
-    this.aliens = new AlienLayer(import.meta.env.BASE_URL);
-    this.battlefield = new Battlefield(import.meta.env.BASE_URL, (baked) => { this.bg = null; if (baked) this.art?.offer(baked, this.view.turned); });
-    this.machinery = new Machinery(import.meta.env.BASE_URL);
-    this.art = new LevelArt(import.meta.env.BASE_URL, this.machinery, () => {});
-    this.machinery.profile = ctx.profile;
     this.send = ctx.send;
     this.dpr = Math.min(2, (globalThis as { devicePixelRatio?: number }).devicePixelRatio ?? 1);
     this.canvas = document.createElement('canvas');
-    this.canvas.style.cssText = 'width:100%;height:100%;display:block;background:#0a0e16;touch-action:none';
-    if (want3d()) { // the 3D battlefield underneath; this canvas goes see-through over it
-      const stack = document.createElement('div'); stack.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden';
-      this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:transparent;touch-action:none';
-      container.appendChild(stack); this.stack = stack;
-      this.worldLoad = import('../render3d/world').then((m) => {
-        if (!this.mounted) return;
-        try { this.world = new m.World3D(); } catch (err) { console.warn('3D battlefield unavailable, drawing 2D', err); this.world = null; return; }
-        stack.insertBefore(this.world.canvas, stack.firstChild);
-        this.world.onHitch = (what, ms) => { if (import.meta.env.DEV) console.debug('[td] hitch', what, Math.round(ms)); if (this.riding && ms > 8) this.frames.mark(what, ms, this.frames.frames / 60); };
-        this.bg = null; if (this.L) this.world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area); this.sendPadOrder();
-      }).catch((err) => console.warn('3D battlefield failed to load, drawing 2D', err));
-      stack.appendChild(this.canvas);
-      // back to the director's view after a gesture (it also returns on its own)
-      const rc = this.recenter = document.createElement('button');
-      rc.textContent = 'Recenter';
-      rc.style.cssText = 'position:absolute;display:none;padding:8px 14px;border-radius:8px;border:1px solid #b58a3c;background:rgba(24,20,14,0.82);color:#f0d28a;font:600 14px system-ui,sans-serif;touch-action:manipulation';
-      rc.addEventListener('click', () => { if (this.world) this.world.director.manual = null; rc.style.display = 'none'; });
-      stack.appendChild(rc);
-    } else container.appendChild(this.canvas);
-    this.hud = new TdHud(ctx.send);
-    this.hud.art = (l, turned, preview) => this.art?.url(l, turned, preview) ?? null;
+    const stack = this.stack = document.createElement('div');
+    stack.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;background:#0c0e14';
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+    this.worldLoad = import('../render3d/world').then(({ World3D }) => {
+      if (!this.mounted) return;
+      try { this.world = new World3D(); }
+      catch (e) { throw new Error('Dynamo Defense could not open its 3D battlefield. Check that WebGL 2 is available and reopen the game.', { cause: e }); }
+      this.world.onHitch = (what, ms) => { if (this.riding && ms > 8) this.frames.mark(what, ms, this.frames.frames / 60); };
+      stack.prepend(this.world.canvas);
+      this.world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
+    });
+    stack.appendChild(this.canvas);
+    container.appendChild(stack);
+    const rc = this.recenter = document.createElement('button');
+    rc.textContent = 'Recenter';
+    rc.style.cssText = 'position:absolute;display:none;padding:8px 14px;border-radius:8px;border:1px solid #b58a3c;background:rgba(24,20,14,0.82);color:#f0d28a;font:600 14px system-ui,sans-serif;touch-action:manipulation';
+    rc.addEventListener('click', () => { this.world.director.manual = null; rc.style.display = 'none'; });
+    stack.appendChild(rc);
+    this.hud = new TdHud(ctx.send, () => { this.worldKey = ''; });
+    this.hud.art = l => this.art.url(l);
     container.appendChild(this.hud.root);
     // hold each new level until its art is drawn (the sim waits for levelReady; see render)
-    ctx.send?.({ type: 'loadGate' });
+    ctx.send?.({ type: 'loadGate', untilReady: true });
     this.g = this.canvas.getContext('2d')!;
     this.canvas.addEventListener('pointerdown', this.onPointer);
     this.canvas.addEventListener('pointerup', this.onUp);
@@ -213,16 +171,19 @@ export class TdRenderer implements GameRenderer {
     document.addEventListener('visibilitychange', this.onVisibility);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
-  async ready() {
-    await this.worldLoad;
-    await Promise.all([this.battlefield.loaded, this.machinery.loaded, this.aliens!.loaded, prepareBurnSprites(() => !this.mounted), Promise.resolve().then(prepareBlastSprites), loadFxArt(import.meta.env.BASE_URL)]);
+  async ready() { await this.worldLoad; }
+
+  async prepare(snapshot: unknown) {
+    await this.ready();
     if (!this.mounted) return;
-    let scale: number;
-    if (!this.world) do {
-      scale = this.k; this.view.k = scale; this.view.dpr = this.dpr;
-      await this.aliens!.prepare(this.view, () => !this.mounted);
-    } while (this.mounted && this.k !== scale);
-    this.bg = null;
+    const s = snapshot as TdSnapshot;
+    this.prefetchMaps(s);
+    const target = s.garage ? this.menuLevel(s) : s.level;
+    if (!target) return;
+    this.setLevel(target);
+    const build = this.ensureWorld(target);
+    // The selector already has its pictures and accepts input while the field warms.
+    if (!s.garage) await build;
   }
   resize(w: number, h: number) {
     for (const id of [...this.heldPointers.keys()]) this.releaseHold(id, true);
@@ -243,7 +204,7 @@ export class TdRenderer implements GameRenderer {
   }
   unmount() {
     this.mounted = false;
-    this.art?.stop();
+    this.art.stop();
     this.onBlur(); window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.canvas?.removeEventListener('pointerdown', this.onPointer);
@@ -252,14 +213,13 @@ export class TdRenderer implements GameRenderer {
     this.canvas?.removeEventListener('lostpointercapture', this.onCancel);
     this.canvas?.removeEventListener('pointermove', this.onMove);
     this.canvas?.remove();
-    this.worldToken++; this.world?.dispose(); this.world = null; this.stack?.remove();
+    this.worldToken++; this.world?.dispose(); this.stack?.remove();
     this.hud?.root.remove();
     stopAmbient(); this.dynamo.stop();
   }
   /** A new map: geometry, ground, machinery positions and the field layout (its HUD clearance) all follow it. */
   private setLevel(level: TdLevel) {
     this.geo = levelGeometry(level);
-    this.battlefield.geo = this.geo; this.machinery.geo = this.geo;
     this.drops.clear();
     if (this.canvas) this.relayout(true);
   }
@@ -269,7 +229,8 @@ export class TdRenderer implements GameRenderer {
    */
   /** the D-pad steps pads as the map lies on screen: the 3D view always lies turret-left like the 2D landscape field, mirrored on some levels */
   private sendPadOrder(force = true) {
-    const turned = this.world ? true : this.view.turned, mirrored = !!this.world?.mirrored, key = `${turned}${mirrored}`;
+    if (!this.world) return;
+    const turned = true, mirrored = this.world.mirrored, key = `${turned}${mirrored}`;
     if (!force && key === this.padKey) return;
     this.padKey = key; this.send?.({ type: 'padOrder', turned, mirrored });
   }
@@ -281,8 +242,7 @@ export class TdRenderer implements GameRenderer {
       if (layoutStillFits(this.L, this.W, this.H, this.insets, this.geo.level)) return;
     }
     this.laidInsets = key; this.insetsDirty = false;
-    this.L = layout(this.W, this.H, this.insets, this.hudControls, this.geo.level); this.hud?.resize(this.L, this.W); this.bg = null;
-    this.view.turned = this.L.field.turned; this.view.rot = this.L.field.turned ? Math.PI / 2 : 0;
+    this.L = layout(this.W, this.H, this.insets, this.hudControls, this.geo.level); this.hud?.resize(this.L, this.W);
     this.world?.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
     this.sendPadOrder();
   }
@@ -308,43 +268,31 @@ export class TdRenderer implements GameRenderer {
     const g = this.g; g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = 'rgba(6,8,14,0.55)'; g.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
-  /** The view a level would be drawn in now (its own layout clearance), for baking it ahead of time. */
-  private viewFor(level: TdLevel): View {
-    const f = layout(this.W, this.H, this.insets, this.hudControls, level).field;
-    return { P: (x, y) => toScreen(f, { x, y }), rot: f.turned ? Math.PI / 2 : 0, turned: f.turned, k: f.k, dpr: this.dpr };
-  }
-  /**
-   * In the menus: bake the level that A (or the auto-start) would start, at its in-game size, so it appears at once;
-   * and make the menu pictures, the ones on screen first.
-   */
-  private readyMenu(s: TdSnapshot) {
-    const gv = s.garage!, turned = this.view.turned;
-    const tile = (i: number) => { const t = gv.levels[i]; return t ? BAKED_LEVELS[t.key] ?? null : null; };
-    const quick = s.nextMaps?.[0] ? knownLevel(s.nextMaps[0]) : null, endless = s.nextMaps?.[1] ? knownLevel(s.nextMaps[1]) : null;
-    if (gv.nextMap) void prefetchLevel(gv.nextMap);
-    const next = gv.nextMap ? knownLevel(gv.nextMap) : null, campaign = tile(gv.campaignSel);
-    const row = gv.rows[gv.sel]?.kind;
-    const primary = gv.nextMap ? next
-      : gv.page === 'campaign' ? (gv.levels[gv.levelSel]?.locked ? campaign : tile(gv.levelSel))
-      : row === 'quick' ? quick : row === 'start' ? endless : campaign;
-    if (primary) this.battlefield.prepare(primary, this.viewFor(primary), this.W, this.H);
-    const centre = gv.page === 'campaign' ? gv.levelSel : gv.campaignSel;
-    const order = [...gv.levels.keys()].sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre)).map(tile);
-    // the ride-select cards get card-sized pictures (landscape-shaped on a narrow screen's one-column cards)
-    const cardTurned = turned || this.W < NARROW_W;
-    const cards = gv.page === 'modes' ? [campaign, quick, endless].filter((l): l is TdLevel => !!l).map((level) => ({ level, turned: cardTurned, big: true })) : [];
-    const tiles = [primary, next, campaign, quick, endless].filter((l): l is TdLevel => !!l).map((level) => ({ level, turned }));
-    // the campaign grid's tiles are landscape-shaped in every orientation
-    const grid = order.filter((l): l is TdLevel => !!l).map((level) => ({ level, turned: true }));
-    if (gv.page !== 'campaign') grid.length = 0;
-    const wish: ArtWish[] = gv.page === 'campaign' ? [...tiles.slice(0, 1), ...grid, ...tiles.slice(1)] : [...cards, ...tiles, ...order.filter((l): l is TdLevel => !!l).map((level) => ({ level, turned }))];
-    const key = wish.map((w) => `${levelKey(w.level)}${w.turned ? 'L' : 'P'}${w.big ? 'B' : ''}`).join(',');
-    if (key !== this.artWish) { this.artWish = key; this.art?.want(wish); }
+  private prefetchMaps(s: TdSnapshot) {
+    if (s.garage?.page !== 'modes' || !s.garage.rows.some(r => r.kind === 'quick') || !s.nextMaps) return;
+    const key = s.nextMaps.map(specKey).join(',');
+    if (key === this.prefetched) return;
+    this.prefetched = key;
+    for (const spec of s.nextMaps) void prefetchLevel(spec);
   }
 
-  // ---------- coordinates ----------
-  private P(x: number, y: number) { return this.world ? this.world.project(x, y) : toScreen(this.L.field, { x, y }); }
-  private get k() { return this.world ? this.world.k : this.L.field.k; }
+  private menuLevel(s: TdSnapshot): TdLevel | null {
+    const g = s.garage;
+    if (!g) return null;
+    if (g.nextMap) {
+      void prefetchLevel(g.nextMap);
+      return knownLevel(g.nextMap);
+    }
+    const row = g.rows[g.sel]?.kind;
+    if (g.page === 'modes' && (row === 'quick' || row === 'start')) {
+      const spec = s.nextMaps?.[row === 'quick' ? 0 : 1];
+      return spec ? knownLevel(spec) : null;
+    }
+    return BAKED_LEVELS[g.levels[g.campaignSel]?.key] ?? null;
+  }
+
+  private P(x: number, y: number) { return this.world.project(x, y); }
+  private get k() { return this.world.k; }
 
   // ---------- taps ----------
   private tap(e: PointerEvent) {
@@ -364,7 +312,7 @@ export class TdRenderer implements GameRenderer {
         return;
       }
     }
-    const s = this.snap; if (!s || s.phase !== 'run' || s.over || py > this.L.UH) return;
+    const s = this.snap; if (!s || s.phase !== 'run' || s.loading || !this.worldBuilt || s.over || py > this.L.UH) return;
     if (this.world && !s.workshop && this.touches.size < 2) { // decide on lift: a tap picks a pad, a drag moves the camera
       e.preventDefault(); this.canvas.setPointerCapture?.(e.pointerId);
       this.touches.set(e.pointerId, { x: px, y: py, x0: px, y0: py, moved: false });
@@ -391,7 +339,7 @@ export class TdRenderer implements GameRenderer {
   /** a tap at (px, py) on the field: the build menu of the pad (or base) under it; false when none is */
   private padTap(px: number, py: number, e: Event): boolean {
     const s = this.snap; if (!s || s.phase !== 'run' || s.over) return false;
-    const w = this.world ? this.world.pick(px, py) : toWorld(this.L.field, { x: px, y: py });
+    const w = this.world.pick(px, py);
     const targets = [...this.geo.pads, { id: this.geo.basePad, x: this.geo.base.x, y: this.geo.base.y }].map(p => ({ ...p, distance: Math.hypot(w.x - p.x, w.y - p.y) }))
       .sort((a, b) => a.distance - b.distance);
     const closest = targets[0];
@@ -408,49 +356,12 @@ export class TdRenderer implements GameRenderer {
     if (this.canvas.hasPointerCapture?.(id)) this.canvas.releasePointerCapture(id);
   }
 
-  // ---------- background (cached per size) ----------
-  private buildBg(): HTMLCanvasElement {
-    const c = document.createElement('canvas'); c.width = this.canvas.width; c.height = this.canvas.height;
-    const g = c.getContext('2d')!; g.scale(this.dpr, this.dpr);
-    this.view.k = this.k; this.view.dpr = this.dpr;
-    this.bgReal = this.battlefield.paint(g, this.view, this.W, this.H);
-    if (!this.bgReal) this.vectorGround(g);
-    return c;
-  }
-  /** Stand-in ground until a painting loads: rock, the road from the hive mouth, pad clearings and the turret apron. */
-  private vectorGround(g: CanvasRenderingContext2D) {
-    const W = this.W, H = this.H, k = this.k, mid = this.P(40, 56);
-    const gr = g.createRadialGradient(mid.x, mid.y, 0, mid.x, mid.y, Math.max(W, H) * 0.75);
-    gr.addColorStop(0, '#1d2230'); gr.addColorStop(0.6, '#141923'); gr.addColorStop(1, '#090c12');
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 320; i++) { // rocks and scorch
-      const x = hash(i * 3 + 1) * W, y = hash(i * 3 + 2) * H, r = hash(i * 3 + 3);
-      g.fillStyle = r < 0.6 ? 'rgba(0,0,0,0.25)' : 'rgba(150,160,190,0.05)';
-      g.beginPath(); g.ellipse(x, y, (1.5 + r * 4) * k, (1 + r * 2.5) * k, r * 6, 0, TAU); g.fill();
-    }
-    const hive = this.P(this.geo.level.hiveMouth.x, this.geo.level.hiveMouth.y), hg = g.createRadialGradient(hive.x, hive.y, 0, hive.x, hive.y, 60 * k);
-    hg.addColorStop(0, 'rgba(70,24,100,0.7)'); hg.addColorStop(1, 'rgba(70,24,100,0)');
-    g.fillStyle = hg; g.fillRect(0, 0, W, H);
-    const path = () => { g.beginPath(); for (const line of this.geo.roads) line.forEach((p, i) => { const q = this.P(p.x, p.y); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }); };
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    path(); g.strokeStyle = '#3b3328'; g.lineWidth = (this.geo.level.roadHalfWidth + this.geo.level.shoulder) * 2 * k; g.stroke();
-    path(); g.strokeStyle = '#7a6448'; g.lineWidth = this.geo.level.roadHalfWidth * 2 * k; g.stroke();
-    g.fillStyle = '#12080f'; g.beginPath(); g.arc(hive.x, hive.y, 8 * k, 0, TAU); g.fill();
-    for (const lane of this.geo.lanes.slice(1)) { const m = this.P(lane.mouth.x, lane.mouth.y); g.beginPath(); g.arc(m.x, m.y, 8 * k, 0, TAU); g.fill(); }
-    for (const p of this.geo.pads) { const q = this.P(p.x, p.y); g.fillStyle = '#4a3f33'; g.beginPath(); g.arc(q.x, q.y, 4.8 * k, 0, TAU); g.fill(); }
-    const b = this.P(this.geo.base.x, this.geo.base.y);
-    g.fillStyle = '#2a2620'; g.beginPath(); g.arc(b.x, b.y, (this.geo.level.turretR + 1) * k, 0, TAU); g.fill();
-  }
   /** a regular polygon (n sides, radius r game units) lying on the 3D ground around (x, y), as a path */
   private groundPoly(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, a0: number) {
     g.beginPath();
     for (let i = 0; i < n; i++) { const a = a0 + i / n * TAU, q = this.P(x + Math.cos(a) * r, y + Math.sin(a) * r); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }
     g.closePath();
   }
-  private hex(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
-    g.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + Math.PI / 6; i ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath();
-  }
-
   // ---------- particles ----------
   private burst(x: number, y: number, color: string, n: number, speed: number, size: number, life = 0.6) {
     for (let i = 0; i < n && this.particles.length < 600; i++) {
@@ -466,7 +377,7 @@ export class TdRenderer implements GameRenderer {
         const a = Math.random() * TAU, v = (14 + Math.random() * 22) * k;
         this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.35 + Math.random() * 0.2, size: (0.5 + Math.random() * 0.5) * k, color: Math.random() < 0.5 ? '#bfefff' : COL.blue, kind: 'shard', rot: a, spin: (Math.random() - 0.5) * 20 });
       } else if (h.element === 'red') { // fuel spatters out as burning embers
-        for (let i = 0; i < 5 && room(); i++) { const a = Math.random() * TAU, v = (8 + Math.random() * 12) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * SQUASH - 4 * k, age: 0, life: 0.35 + Math.random() * 0.2, size: (0.3 + Math.random() * 0.25) * k, color: '', kind: 'ember', spin: Math.random() * TAU }); }
+        for (let i = 0; i < 5 && room(); i++) { const a = Math.random() * TAU, v = (8 + Math.random() * 12) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.82 - 4 * k, age: 0, life: 0.35 + Math.random() * 0.2, size: (0.3 + Math.random() * 0.25) * k, color: '', kind: 'ember', spin: Math.random() * TAU }); }
       } else { // armour plate chips
         for (let i = 0; i < 4 && room(); i++) { const a = Math.random() * TAU, v = (10 + Math.random() * 16) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.4, size: (0.6 + Math.random() * 0.4) * k, color: Math.random() < 0.5 ? '#612c57' : COL.purple, kind: 'shard', rot: a, spin: (Math.random() - 0.5) * 14 }); }
       }
@@ -558,11 +469,6 @@ export class TdRenderer implements GameRenderer {
       if (this.wall - this.alarmAt > ALARM_EVERY_S) { this.alarmAt = this.wall; this.sfx.want('alarm', { vol: 0.4 }); }
     }
   }
-  /** A fuel-blooded red alien killed by fire bursts into flame: the painted ignition burst. */
-  private fireBurst(x: number, y: number, size: number) {
-    this.blasts.ignite(x, y, size * 2.4);
-    this.shake = Math.max(this.shake, 0.3);
-  }
   private ring(x: number, y: number, color: string, r0: number, grow: number, life: number) {
     this.particles.push({ x, y, vx: 0, vy: 0, age: 0, life, size: r0, grow, color, kind: 'ring' });
   }
@@ -596,9 +502,6 @@ export class TdRenderer implements GameRenderer {
         g.globalAlpha = Math.min(1, f * 2); g.font = `800 ${Math.round(p.size)}px system-ui, sans-serif`; g.textAlign = 'center';
         g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.strokeText(p.text ?? '', p.x, p.y); g.fillStyle = p.color; g.fillText(p.text ?? '', p.x, p.y);
         g.textAlign = 'left'; g.globalAlpha = 1;
-      } else if (p.kind === 'ember' && fxStrip('ember')) { // painted ember sprites, twinkling as they drift and cool
-        const tw = 0.6 + 0.4 * Math.sin(p.age * 23 + (p.spin ?? 0)), w = p.size * 5;
-        g.globalAlpha = f * tw; drawFx(g, 'ember', ((p.spin ?? 0) * 10) % 6, p.x - w / 2, p.y - w / 2, w, w); g.globalAlpha = 1;
       } else if (p.kind === 'ember') {
         g.globalCompositeOperation = 'lighter';
         const tw = 0.6 + 0.4 * Math.sin(p.age * 23 + (p.spin ?? 0));
@@ -645,16 +548,8 @@ export class TdRenderer implements GameRenderer {
       this.lastFx = Math.max(this.lastFx, f.id);
       if (f.kind === 'burst' && allowHitStop) this.sfx.want('ignite', { minGapS: 0.08, vol: 0.8 });
       if (f.kind === 'death') {
-        const c = COL[f.color], { x, y } = this.P(f.x, f.y);
+        const { x, y } = this.P(f.x, f.y);
         if (allowHitStop && !f.big) this.sfx.want('chitinCrunch', { minGapS: 0.05, vol: 0.7 });
-        if (!this.world) this.burst(x, y, c, f.big ? (this.aliens?.ready ? 10 : 26) : 8, (f.big ? 40 : 26) * k, (f.big && !this.aliens?.ready ? 1 : 0.6) * k, f.big ? 0.6 : 0.45); // puppets: gibs carry heavy deaths
-        if (f.big && !this.world) { // (3D: the alien's own gibs, ichor and fire carry its death)
-          if (!f.fire) this.ring(x, y, c, 1 * k, 9 * k, 0.45); // a fire death bursts into painted flame instead
-          // Killed in the fire: the smoke climbs away with the fire's soot instead of parking a grey cloud over the flames.
-          for (let i = 0; i < 4; i++) this.particles.push(f.fire
-            ? { x: x + (Math.random() - 0.5) * 3 * k, y, vx: (Math.random() - 0.5) * 4 * k, vy: -(5 + Math.random() * 4) * k, age: 0, life: 1.1, size: 1.4 * k, color: 'soot', kind: 'smoke' }
-            : { x, y, vx: (Math.random() - 0.5) * 8 * k, vy: (Math.random() - 0.5) * 8 * k, age: 0, life: 1.2, size: 2 * k, color: '', kind: 'smoke' });
-        }
         if (f.color === 'gold') { // the Hive Tyrant comes apart in a gold shard shower
           this.shake = Math.max(this.shake, 1.2); this.flash = { color: COL.gold, a: 0.5 };
           for (let i = 0; i < 46 && this.particles.length < 600; i++) {
@@ -669,21 +564,8 @@ export class TdRenderer implements GameRenderer {
       } else if (f.kind === 'hitStop') {
         if (allowHitStop) this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + Math.min(0.1, f.seconds) * 1000);
       } else if (f.kind === 'boom' && f.mortar) { // a Mortar shell throws gravel and hot shrapnel, not fire
-        const { x, y } = this.P(f.x, f.y);
-        if (!this.world) this.blasts.mortar(x, y, f.x, f.y, f.r, k, s.t);
         this.shake = Math.max(this.shake, 0.3);
       } else if (f.kind === 'boom' || f.kind === 'burst') {
-        const { x, y } = this.P(f.x, f.y);
-        if (this.world) { this.shake = Math.max(this.shake, 0.25); continue; } // 3D: the lava bomb's own burst and burning ground
-        if (f.kind === 'burst') this.blasts.ignite(x, y, f.r * k * 2.6); // a red alien's ignition splashes its neighbours
-        else this.blasts.fireball(x, y, f.r, k);
-        // A fireball splashes burning embers outward; the ground fire (burnFx) and a hot flash (drawFx) do the rest.
-        for (let i = 0; i < 10 && this.particles.length < 600; i++) {
-          const a = Math.random() * TAU, v = (8 + Math.random() * 16) * k;
-          this.particles.push({ x, y: y - k, vx: Math.cos(a) * v, vy: Math.sin(a) * v * SQUASH - 6 * k, age: 0, life: 0.45 + Math.random() * 0.35, size: (0.25 + Math.random() * 0.25) * k, color: '', kind: 'ember', spin: Math.random() * TAU });
-        }
-        // The impact throws up a little soot that climbs away, so it doesn't park a grey disc over the burning road.
-        for (let i = 0; i < 2; i++) this.particles.push({ x: x + (Math.random() - 0.5) * 3 * k, y: y - k, vx: (Math.random() - 0.5) * 4 * k, vy: -(6 + Math.random() * 4) * k, age: 0, life: 0.9, size: 1.3 * k, color: 'soot', kind: 'smoke' });
         this.shake = Math.max(this.shake, 0.25);
       } else if (f.kind === 'baseHit') {
         this.shake = Math.max(this.shake, Math.min(1, 0.2 + f.dmg / 15));
@@ -715,22 +597,30 @@ export class TdRenderer implements GameRenderer {
     const s = snapshot as TdSnapshot;
     for (const [id, pointer] of this.heldPointers) if (s.inputEpoch !== pointer.epoch || s.phase !== 'run' || s.over ||
       (pointer.kind === 'boost' && (s.workshop || s.boss?.weapon !== 'rail' || !(s.boss.telegraph || s.boss.exposed)))) this.releaseHold(id, true);
+    if (!this.world) return;
+    if (s.garage && this.snap?.phase === 'run') {
+      this.world.resetRun(); this.dynamo.stop();
+      this.lastT = -1; this.particles.length = this.baseFx.length = 0;
+      this.drops.clear(); this.intro.at = -99; this.shake = this.flash.a = this.hitStopUntil = 0;
+    }
     this.snap = s;
-    if (s.level && s.level !== this.geo.level) this.setLevel(s.level);
+
     this.holdForMenu(!!s.workshop);
     if (this.insetsDirty) { this.insetsDirty = false; this.relayout(); }
-    if (s.nextMaps) { const k = s.nextMaps.map(specKey).join(','); if (k !== this.prefetched) { this.prefetched = k; for (const m of s.nextMaps) void prefetchLevel(m); } }
+    this.prefetchMaps(s);
     if (!this.L) this.relayout();
-    if (s.garage) this.readyMenu(s);
-    else if (this.artWish) { this.artWish = ''; this.art?.want([]); } // no menu art baking during play
-    if (this.world) this.ensureWorld();
-    else if (!this.bg) this.bg = this.buildBg();
-    // A new level waits (sim `loading`) until its real ground is drawable (3D: its world is built); meanwhile the menu
-    // frame stays up under the loading card. Usually the menu already baked it (2D), and the level appears at once.
-    const world = this.world && this.worldBuilt === this.geo.level ? this.world : null;
-    const waiting = !!s.loading && (this.world ? !world : !this.bgReal);
+    const target = s.garage ? this.menuLevel(s) : s.level;
+    if (s.garage?.page === 'modes' && s.garage.rows.some(r => r.kind === 'quick')) {
+      this.art.want((s.nextMaps ?? []).map(knownLevel).filter((l): l is TdLevel => !!l));
+    } else this.art.pause();
+    if (target) {
+      if (this.geo.level !== target) this.setLevel(target);
+      void this.ensureWorld(target);
+    }
+    const world = this.worldBuilt && target && this.worldKey === battlefieldKey(target) ? this.world : null;
+    const waiting = s.phase === 'run' && !world;
     if (!s.loading) this.readySent = false;
-    else if (!waiting && !this.readySent) { this.readySent = true; cableRoutes(this.geo.level); this.send?.({ type: 'levelReady' }); } // routes are cached: plan them under the loading card
+    else if (world && !this.readySent) { this.readySent = true; this.send?.({ type: 'levelReady' }); }
     const nowMs = performance.now(), run = s.phase === 'run' && !s.over && !s.loading;
     this.trackFrames(s, run, nowMs);
     if (run && this.tierSeen && s.tier !== this.tierSeen) { // a shift answers at once: clunk, turret rock, tier flash
@@ -740,12 +630,19 @@ export class TdRenderer implements GameRenderer {
     this.tierSeen = run ? s.tier : 0;
     const intro = this.world?.director.introduces(s);
     const extras = { tip: this.tips.tip(s, intro ? { kind: intro.kind, element: intro.element } : null), shiftK: Math.max(0, 1 - (nowMs - this.shiftAt) / 600), perf: this.debugStats ? this.perfLine : '' };
-    this.hud.render(s, this.L, this.W, waiting ? { progress: this.world ? this.worldProgress : this.battlefield.progress(this.geo.level) } : null, extras);
-    if (waiting) { this.holdMenuFrame(); return; }
+    this.hud.render(s, this.L, this.W, waiting ? { progress: this.worldProgress, failed: this.loadFailed } : null, extras);
+    if (!world) { this.hits = []; this.holdMenuFrame(); this.playCues(s); this.sfx.flush(); return; }
     this.heldDim = false;
-    const g = this.g, k = this.k, L = this.L;
+    if (s.garage) {
+      this.world.overview();
+      this.g.setTransform(1, 0, 0, 1, 0, 0);
+      this.g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.hits = []; this.recenter!.style.display = 'none';
+      this.playCues(s); this.sfx.flush();
+      return;
+    }
+    const g = this.g, L = this.L;
     const firstFrame = this.lastT < 0;
-    const dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, s.t - this.lastT));
     const realDt = 1 / 60;
     this.lastT = s.t; this.wall += realDt;
     const t = s.t;
@@ -769,108 +666,28 @@ export class TdRenderer implements GameRenderer {
     // hit-stop: the world holds still for a few frames (the DOM HUD and sound carry on); its first frame is drawn hot
     if (performance.now() < this.hitStopUntil) {
       if (this.heldFrame) return;
-      this.heldFrame = true; if (this.world) this.world.impact = 1; else this.flash = { color: '#fff6e0', a: Math.max(this.flash.a, 0.1) };
+      this.heldFrame = true; this.world.impact = 1;
     } else this.heldFrame = false;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.world) {
-      g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-      if (world) world.shake = this.shake * this.comfort;
-      world?.render(s, bike); this.sendPadOrder(false);
-      const rc = this.recenter, free = world?.director.mode === 'free';
-      if (rc && (rc.style.display !== 'none') !== free) {
-        const R = this.L.area;
-        rc.style.display = free ? 'block' : 'none'; rc.style.right = `${Math.max(8, this.W - (R.x + R.w) + 8)}px`; rc.style.top = `${Math.max(8, R.y + 8)}px`;
-      }
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    world.shake = this.shake * this.comfort;
+    world.render(s, bike);
+    this.sendPadOrder(false);
+    const rc = this.recenter, free = world.director.mode === 'free';
+    if (rc && (rc.style.display !== 'none') !== free) {
+      const R = this.L.area;
+      rc.style.display = free ? 'block' : 'none'; rc.style.right = `${Math.max(8, this.W - (R.x + R.w) + 8)}px`; rc.style.top = `${Math.max(8, R.y + 8)}px`;
     }
-    else g.drawImage(this.bg!, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.hits = [];
 
     // camera shake (field only)
     this.shake = Math.max(0, this.shake - realDt * 2.5);
-    // (3D: the world's camera shakes instead, and the overlay follows it through project())
-    const sh = this.world ? 0 : this.shake * this.shake * 1.6 * k * this.comfort;
-    g.save(); g.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
-
-    const { x: bx, y: by } = this.P(this.geo.base.x, this.geo.base.y), rot = this.view.rot;
-    this.view.k = k; this.view.dpr = this.dpr;
-    if (this.world) this.overlay3d(g, s, t, realDt, firstFrame, bx, by);
-    else {
-    this.battlefield.hive(g, this.view, s);
-    // Shade and light the ground before actors: coloured silhouettes retain their contrast.
-    this.battlefield.lighting(g, this.view, s, this.W, this.H);
-    if (s.phase === 'run') {
-      this.drawCables(g, s, bike);
-      this.drawCulverts(g);
-      this.drawBurns(g, s, dt);
-      this.blasts.drawGround(g, this.view.P, k, s.t);
-      this.aliens?.update(s, this.view, dt, (x, y, size) => this.fireBurst(x, y, size));
-      this.aliens?.drawGround(g, this.view, t);
-      this.odBlend = stepBlend(this.odBlend, s.overdrive && !s.over, realDt);
-      this.trackDrops(s, firstFrame);
-      for (const tw of s.towers) {
-        const p = this.P(this.geo.pads[tw.pad].x, this.geo.pads[tw.pad].y), d = this.drops.get(tw.pad)!, age = s.t - d.at;
-        const drop = dropDone(age, d.built ? HEAD_DELAY_S : 0) ? undefined : { level: d.level, from: d.from, built: d.built, age };
-        this.contactShadow(g, p.x, p.y, k);
-        if (!this.machinery.tower(g, tw, this.view, s, drop)) drawTower(g, { ...tw, angle: tw.angle + rot }, p.x, p.y, k, t, s.grid);
-      }
-      this.drawTowerFlames(g, s, t, dt);
-      // aim line, from the muzzle along the turret's screen heading
-      const muzzle = this.machinery.muzzle(this.view, s), aim = s.aimAngle + rot;
-      g.strokeStyle = WEAPON_COLOR[s.weapon]; g.globalAlpha = s.targetId ? 0.18 : 0; g.lineWidth = Math.max(1, k * 0.3); g.setLineDash([2 * k, 2 * k]);
-      const reach = (s.weapon === 'flame' ? s.flameRange : 100) * k;
-      g.beginPath(); g.moveTo(muzzle.x, muzzle.y); g.lineTo(bx + Math.sin(aim) * reach, by - Math.cos(aim) * reach); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-      // enemies, back to front: cut-out puppets, or the vector sprites until their frames exist
-      const puppets = this.aliens?.ready ? this.aliens : null;
-      if (puppets) puppets.draw(g, s, this.view, t, (e, h) => { const q = this.P(e.x, e.y); drawEnemy(g, e, q.x, q.y, k, h + rot, t); });
-      puppets?.drawGibs(g, this.view, t);
-      const live = new Set<number>(), marks: Array<() => void> = [];
-      for (const e of [...s.enemies].sort((a, b) => a.y - b.y)) {
-        live.add(e.id);
-        const { x, y } = this.P(e.x, e.y);
-        const prev = this.heading.get(e.id);
-        let h = prev?.h ?? Math.atan2(by - y, bx - x);
-        if (prev && Math.hypot(x - prev.x, y - prev.y) > 0.3) { const nh = Math.atan2(y - prev.y, x - prev.x); h = prev.h + angleLerp(prev.h, nh, 0.3); }
-        this.heading.set(e.id, { x, y, h });
-        if (!puppets) drawEnemy(g, e, x, y, k, h, t);
-        // Markers wait for the world-UI pass, so a bridge deck never hides them.
-        if (e.kind === 'boss') marks.push(() => this.bossTrick(g, e, s, x, y, h, t));
-        if (e.id === s.targetId || e.id === s.lock?.id) marks.push(() => this.reticle(g, e, x, y, t, e.id === s.lock?.id));
-        if (e.dazed) marks.push(() => this.daze(g, e, x, y, t));
-      }
-      for (const id of this.heading.keys()) if (!live.has(id)) this.heading.delete(id);
-      drawBurnFlames(g, this.patches, this.view.P, k, s.t);
-      this.drawDecks(g, s, t, puppets);
-      this.drawBridgeCables(g, s);
-      this.drawFx(g, s, muzzle, t);
-      this.drawParticles(g);
-      this.blasts.draw(g, k);
-      this.drawWorldUi(g, s, t, marks);
-      this.contactShadow(g, bx, by, k * 2.4);
-      if (!this.machinery.base(g, this.view, s, bike)) drawBase(g, {
-        x: bx, y: by, k, t, spin: bike.crankRevs * TAU * 0.5, grid: s.grid, color: this.color, hpFrac: s.baseHp / s.baseMaxHp, hurt: s.baseHurt,
-        weapon: s.weapon, aim, swapK: s.swapLeft > 0 ? 1 - s.swapLeft / s.swapS : 1, muzzle: s.fx.some((f) => f.kind === 'tracer' && t - f.t0 < 0.05) ? 1 : 0, overdrive: s.overdrive,
-        railCharge: s.railCharges / Math.max(1, s.railMaxCharges), flaming: s.flaming,
-      });
-      this.baseDamage(g, s, bx, by);
-      if (s.weapon === 'rail' && s.swapLeft <= 0) this.railRing(g, s, bx, by, k, t);
-      // Fireballs arc over everything, from the launcher.
-      this.drawShells(g, s, muzzle);
-      if (this.odBlend > 0.02) { // Overdrive: a white-hot muzzle that flares with each shot
-        const shot = s.fx.some((f) => f.kind === 'tracer' && t - f.t0 < 0.05) ? 1 : 0, fl = 0.75 + 0.25 * Math.sin(t * 37);
-        g.globalCompositeOperation = 'lighter';
-        glowAt(g, '#ff8a2a', muzzle.x, muzzle.y, (5 + 4 * shot) * k * this.odBlend, 0.55 * fl);
-        glowAt(g, '#fff4d0', muzzle.x, muzzle.y, (2 + 2 * shot) * k * this.odBlend, 0.8 * fl);
-        g.globalCompositeOperation = 'source-over';
-      }
-    } else {
-      this.drawPads(g, s, t);
-      if (!this.machinery.base(g, this.view, s, bike)) drawBase(g, { x: bx, y: by, k, t, spin: bike.crankRevs * TAU * 0.5, grid: 0.5, color: this.color, hpFrac: 1, hurt: 99, weapon: 'gatling', aim: Math.sin(t * 0.5) * 0.6 + rot, swapK: 1, muzzle: 0, overdrive: false, railCharge: 0, flaming: false });
-    }
-    }
+    const { x: bx, y: by } = this.P(this.geo.base.x, this.geo.base.y);
+    g.save();
+    this.overlay3d(g, s, t, realDt, firstFrame, bx, by);
     this.stepParticles(realDt);
-    this.blasts.step(realDt, k);
     g.restore();
     if (s.phase === 'run') for (const b of shimmerBands(this.wall, this.W, L.UH, this.odBlend)) { // heat haze at the edges
       const gr = b.x === 0 ? g.createLinearGradient(0, 0, b.w, 0) : b.y === 0 ? g.createLinearGradient(0, 0, 0, b.h) : g.createLinearGradient(b.x + b.w, 0, b.x, 0);
@@ -881,7 +698,7 @@ export class TdRenderer implements GameRenderer {
     // foreground UI (never under the HUD band)
     if (s.phase === 'run') {
       if (!this.hudControls) this.hits.push(...drawDock(g, s, L, bike.powerZone));
-      if (s.workshop) this.hits.push(...drawConstruction(g, s, L, this.W, this.world ? (p) => this.P(p.x, p.y) : undefined));
+      if (s.workshop) this.hits.push(...drawConstruction(g, s, L, this.W, (p) => this.P(p.x, p.y)));
     }
 
     { // boss arrival name card: slams in, holds, fades (2.8 s), centred where the event banner sits
@@ -932,206 +749,57 @@ export class TdRenderer implements GameRenderer {
     const end = this.P(tip.x + Math.sin(aim) * reach, tip.y - Math.cos(aim) * reach);
     g.strokeStyle = WEAPON_COLOR[s.weapon]; g.globalAlpha = s.targetId ? 0.18 : 0; g.lineWidth = Math.max(1, k * 0.3); g.setLineDash([2 * k, 2 * k]);
     g.beginPath(); g.moveTo(bx, by); g.lineTo(end.x, end.y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-    const live = new Set<number>(), marks: Array<() => void> = [];
+    const marks: Array<() => void> = [];
     for (const e of s.enemies) {
-      live.add(e.id);
-      const { x, y } = this.P(e.x, e.y), lift = (e.flying ? 3 : 1) * k, prev = this.heading.get(e.id);
-      let h = prev?.h ?? Math.atan2(by - y, bx - x);
-      if (prev && Math.hypot(x - prev.x, y - prev.y) > 0.3) { const nh = Math.atan2(y - prev.y, x - prev.x); h = prev.h + angleLerp(prev.h, nh, 0.3); }
-      this.heading.set(e.id, { x, y, h });
-      if (e.kind === 'boss') marks.push(() => this.bossTrick(g, e, s, x, y - lift, h, t));
+      const { x, y } = this.P(e.x, e.y), lift = (e.flying ? 3 : 1) * k;
+      if (e.kind === 'boss') marks.push(() => this.bossTrick(g, e, x, y - lift, t));
       if (e.id === s.targetId || e.id === s.lock?.id) marks.push(() => this.reticle(g, e, x, y - lift, t, e.id === s.lock?.id));
       if (e.dazed) marks.push(() => this.daze(g, e, x, y - lift, t));
     }
-    for (const id of this.heading.keys()) if (!live.has(id)) this.heading.delete(id);
     this.drawParticles(g);
     this.drawWorldUi(g, s, t, marks);
     this.baseDamage(g, s, bx, by);
     if (s.weapon === 'rail' && s.swapLeft <= 0) this.railRing(g, s, bx, by, k, t);
   }
   /** Build the 3D world for the level the sim is on (once per level; a newer level cancels an older build). */
-  private ensureWorld() {
-    const world = this.world!, level = this.geo.level;
-    if (this.worldLevel === level) return;
-    this.worldLevel = level; this.worldBuilt = null; this.worldProgress = 0;
+  private ensureWorld(level: TdLevel): Promise<void> {
+    const key = battlefieldKey(level);
+    if (key === this.worldKey) return this.build;
+    this.worldKey = key;
+    this.worldBuilt = null;
+    this.worldProgress = 0;
+    this.loadFailed = false;
     const token = ++this.worldToken;
-    if (this.L) world.setView(this.W, this.H, this.dpr, this.L.field, this.L.area);
-    void world.load(level, () => token !== this.worldToken || !this.mounted, (p) => { if (token === this.worldToken) this.worldProgress = p; })
-      .then((ok) => { if (ok && token === this.worldToken) this.worldBuilt = level; })
-      .catch((err) => { console.error('3D battlefield failed to build', err); if (token === this.worldToken) this.worldBuilt = level; });
-  }
-  /**
-   * Power cables from under the deck to each built tower (routes: render/cables.ts; painted bitmaps and the power
-   * indicator: render/cableArt.ts). At ordinary power the cables are quiet with a steady green socket lamp per tower;
-   * under power the lamps blink amber (red when the dynamo stalls); overclocked, cyan pulses run down the cables
-   * with every pedal half-stroke; in Overdrive the cables go white-hot with gold pulses.
-   */
-  private drawCables(g: CanvasRenderingContext2D, s: TdSnapshot, bike: Readonly<BikeState>) {
-    const k = this.k, speed = 55, H = cableHeat(this.odBlend), power = powerState(s.grid, s.stalled, s.overdrive);
-    const n = this.pulseRevs === null ? 0 : strokeCrossings(this.pulseRevs, bike.crankRevs);
-    this.pulseRevs = bike.crankRevs;
-    if (lampLook(power, s.t).pulses) for (let i = 0; i < n; i++) this.pulses.push(s.t);
-    this.pulses = this.pulses.filter((t0) => s.t >= t0 && (s.t - t0) * speed < 160).slice(-16);
-    const bake = this.cableArt(s);
-    if (!bake) return;
-    if (bake.ground) blitCables(g, this.view, bake.ground, power, this.odBlend);
-    const routes = cableRoutes(this.geo.level);
-    g.save(); g.globalCompositeOperation = 'lighter';
-    const pulseColor = power.kind === 'over' && this.odBlend < 0.5 ? '#7ff2ff' : H.pulseColor;
-    const pulseA = power.kind === 'over' ? 0.3 + 0.4 * power.amount : 0.75;
-    for (const tw of s.towers) {
-      const c = routes.find((r) => r.pad === tw.pad); if (!c) continue;
-      for (const t0 of this.pulses) {
-        const f = (s.t - t0) * speed * H.pulseSpeed / c.length; if (f > 1) continue;
-        const q = along(c.pts, c.length, f), p = this.P(q.x, q.y);
-        glowAt(g, pulseColor, p.x, p.y, 1.3 * k * H.pulseSize, pulseA);
-      }
-    }
-    g.restore();
-    this.drawLamps(g, s, bake, power);
-  }
-  /** The socket lamp where each tower's cable enters its clearing. */
-  private drawLamps(g: CanvasRenderingContext2D, s: TdSnapshot, bake: CableBake, power: PowerState) {
-    const k = this.k, look = lampLook(power, s.t);
-    for (const so of bake.sockets) {
-      const p = this.P(so.at.x, so.at.y), on = look.on;
-      // ok: a small steady pilot light; anything else throws a halo onto the ground around the socket
-      const halo = power.kind === 'ok' ? 1.1 : 2.6;
-      g.save(); g.globalCompositeOperation = 'lighter'; glowAt(g, look.color, p.x, p.y, halo * k * (0.6 + 0.4 * on), (power.kind === 'ok' ? 0.35 : 0.75) * on); g.restore();
-      g.fillStyle = on > 0.3 ? mixHex(look.color, '#ffffff', 0.35 * on) : '#2a2622';
-      g.beginPath(); g.arc(p.x, p.y, Math.max(1.2, (power.kind === 'ok' ? 0.24 : 0.36) * k), 0, TAU); g.fill();
-    }
-  }
-  /** The painted cables for the built pads, re-painted when a tower is built or sold or the view changes. */
-  private cableArt(s: TdSnapshot): CableBake | null {
-    if (!s.towers.length) return null;
-    const K = Math.max(8, Math.min(14, Math.round(this.k * this.dpr))), pads = s.towers.map((t) => t.pad).sort((a, b) => a - b);
-    const key = `${this.geo.level.id}|${this.view.turned}|${K}|${pads.join(',')}`;
-    if (this.cables?.key !== key || this.cablesLevel !== this.geo.level) {
-      this.cables = bakeCables(this.geo.level, new Set(pads), K, lightFor(this.view.turned), key);
-      this.cablesLevel = this.geo.level;
-    }
-    return this.cables;
-  }
-  /** Cables clamped along a bridge deck's side cross over the road below it, so they draw after the decks. */
-  private drawBridgeCables(g: CanvasRenderingContext2D, s: TdSnapshot) {
-    const b = this.cables?.bridge;
-    if (!b || this.cablesLevel !== this.geo.level) return;
-    blitCables(g, this.view, b, powerState(s.grid, s.stalled, s.overdrive), this.odBlend);
-  }
-  /** Steel covers where cables run under the road (forks and merges): drawn over the cables, so they pass beneath. */
-  private drawCulverts(g: CanvasRenderingContext2D) {
-    const plates = culvertPlates(this.geo.level);
-    if (!plates.length) return;
-    const k = this.k, rot = this.view.rot;
-    for (const c of plates) {
-      const q = this.P(c.x, c.y), a = c.across * k, l = c.along * k;
-      g.save(); g.translate(q.x, q.y); g.rotate(c.angle + rot);
-      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-l / 2 + 0.4 * k, -a / 2 + 0.6 * k, l, a);
-      g.fillStyle = '#3a3f44'; g.fillRect(-l / 2, -a / 2, l, a);
-      g.strokeStyle = '#1b1e21'; g.lineWidth = Math.max(1, 0.3 * k);
-      for (let i = 1; i < 5; i++) { const y = -a / 2 + a * i / 5; g.beginPath(); g.moveTo(-l / 2 + 0.4 * k, y); g.lineTo(l / 2 - 0.4 * k, y); g.stroke(); }
-      g.strokeStyle = '#80868c'; g.lineWidth = Math.max(1, 0.25 * k); g.strokeRect(-l / 2, -a / 2, l, a);
-      g.restore();
-    }
-  }
-  /**
-   * Bridge decks over the walkers below them: those show through as an x-ray outline in their brood colour, and
-   * whatever is on the deck (walkers on the upper pass, gliders) is drawn again on top of it.
-   */
-  private drawDecks(g: CanvasRenderingContext2D, s: TdSnapshot, t: number, puppets: AlienLayer | null) {
-    const ds = decks(this.geo.level);
-    if (!ds.length || !this.battlefield.deck(g, this.view)) return;
-    const k = this.k, top: EnemyView[] = [];
-    for (const e of s.enemies) {
-      if (!onDeck(ds, e, e.radius)) continue;
-      if (e.flying || (e.lane ?? 0) > 0 || !underDeck(ds, e.progress * this.geo.roadLength)) { top.push(e); continue; }
-      const q = this.P(e.x, e.y), pulse = 0.55 + 0.2 * Math.sin(t * 6 + e.id);
-      g.save(); g.globalAlpha = pulse; g.strokeStyle = COL[e.element]; g.lineWidth = Math.max(1, 0.35 * k); g.setLineDash([0.9 * k, 0.6 * k]);
-      g.beginPath(); g.arc(q.x, q.y, e.radius * k, 0, TAU); g.stroke(); g.restore();
-    }
-    if (!top.length) return;
-    const rot = this.view.rot;
-    if (puppets) puppets.drawLive(g, top, this.view, t, (e, h) => { const q = this.P(e.x, e.y); drawEnemy(g, e, q.x, q.y, k, h + rot, t); });
-    else for (const e of top) { const q = this.P(e.x, e.y), h = this.heading.get(e.id)?.h ?? 0; drawEnemy(g, e, q.x, q.y, k, h, t); }
-  }
-
-  /** Burning road left by the fireballs: a charred scorch with glowing coals (layered flames draw over the actors). */
-  private drawBurns(g: CanvasRenderingContext2D, s: TdSnapshot, dt: number) {
-    this.patches = trackPatches(this.patches, s.burns, s.t);
-    drawBurnGround(g, this.patches, this.view.P, this.k, s.t);
-    // Embers spark up and drift; smoke rises as the fire dies. Rates are per second, so frame rate doesn't matter.
-    const k = this.k;
-    const shares = fireShares(this.patches);
-    for (const [i, p] of this.patches.entries()) {
-      const share = shares[i], heat = p.outT == null ? flameHeat(p.k) : 0, { x, y } = this.P(p.x, p.y), r = p.r * k;
-      const embers = heat * share * 7 * dt, smoke = (p.outT == null ? (0.2 + 0.8 * (1 - p.k)) * share : Math.max(0, 0.8 - (s.t - p.outT) * 0.4)) * dt;
-      if (Math.random() < embers && this.particles.length < 600) {
-        const a = Math.random() * TAU, d = r * 0.6 * Math.sqrt(Math.random());
-        this.particles.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * SQUASH - r * 0.3, vx: (Math.random() - 0.5) * 4 * k, vy: -(5 + Math.random() * 7) * k, age: 0, life: 0.8 + Math.random() * 0.8, size: (0.18 + Math.random() * 0.2) * k, color: '', kind: 'ember', spin: Math.random() * TAU });
-      }
-      if (Math.random() < smoke && this.particles.length < 560) {
-        const a = Math.random() * TAU, d = r * 0.5 * Math.sqrt(Math.random());
-        this.particles.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d * SQUASH - r * 0.5, vx: (Math.random() - 0.5) * 1.5 * k, vy: -(4 + 2 * Math.random()) * k, age: 0, life: 1.4 + Math.random() * 0.8, size: r * 0.2, color: 'soot', kind: 'smoke' });
-      }
-    }
-  }
-  /** A soft shadow under machinery, falling downward with the top light, so towers sit in their clearings. */
-  private contactShadow(g: CanvasRenderingContext2D, x: number, y: number, k: number) {
-    const r = 4.4 * k, gr = g.createRadialGradient(x, y + r * 0.35, r * 0.2, x, y + r * 0.35, r * 1.15);
-    gr.addColorStop(0, 'rgba(0,0,0,0.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.beginPath(); g.ellipse(x, y + r * 0.35, r * 1.15, r * 0.9, 0, 0, TAU); g.fill();
-  }
-  /** Flame towers spray a short cone from the nozzle while they burn something. */
-  private drawTowerFlames(g: CanvasRenderingContext2D, s: TdSnapshot, t: number, dt: number) {
-    const k = this.k;
-    for (const tw of s.towers) {
-      if (tw.kind !== 'flamer' || s.grid <= 0) continue;
-      const m = this.machinery.towerMuzzle(tw as TowerView, this.view, t), a = tw.angle + this.view.rot, L = tw.level;
-      // Bursts: aim locked while it fires (sim), then a short cool-off; the fire travels out, then recedes into the mouth (blastFx).
-      const age = tw.burstAt != null ? s.t - tw.burstAt : -1, dur = tw.burstS ?? 0;
-      const firing = age >= 0 && age <= dur, range = TOWERS.flamer.range * LEVEL_RANGE[L - 1] * k, half = TOWERS.flamer.cone ?? 0.5;
-      // The mouth's heat lights the pad and road around it: wider and hotter every level, flaring while it fires.
-      const fl = 0.85 + 0.15 * Math.sin(t * 13 + tw.pad) * Math.sin(t * 7.3 + tw.pad * 2);
-      g.save(); g.globalCompositeOperation = 'lighter';
-      glowAt(g, L >= 5 ? '#ffd27a' : '#ff8a3a', m.x, m.y, (1.6 + 0.45 * L + (firing ? 2 : 0)) * k, (0.12 + 0.07 * L + (firing ? 0.2 : 0)) * fl * Math.min(1, s.grid));
-      if (firing) { // a faint light under the jet; the flame itself is painted (blastFx)
-        const lit = range * Math.min(1, age / FLAME_REACH_S), gr = g.createRadialGradient(m.x, m.y, 0, m.x, m.y, lit);
-        gr.addColorStop(0, 'rgba(255,150,60,0.14)'); gr.addColorStop(1, 'rgba(255,60,20,0)');
-        g.fillStyle = gr; g.beginPath(); g.moveTo(m.x, m.y); g.arc(m.x, m.y, lit, a - Math.PI / 2 - half, a - Math.PI / 2 + half); g.closePath(); g.fill();
-      }
-      g.restore();
-      // The duckbill mouth is about 80 px of the 224 px rig, drawn at 8.4k per 136 px.
-      this.blasts.burner(m.x, m.y, a, 80 * 8.4 * k / 136, L, k, dt > 0 ? Math.min(dt, 0.05) : 0, age >= 0 ? { age, dur, range } : undefined, tw.pad);
-    }
+    const stale = () => token !== this.worldToken || !this.mounted;
+    this.build = this.world.load(level, stale, progress => { if (!stale()) this.worldProgress = progress; })
+      .then(ok => { if (ok && !stale()) this.worldBuilt = level; })
+      .catch(error => {
+        if (stale()) return;
+        console.error('Dynamo Defense battlefield preparation failed', error);
+        this.loadFailed = true;
+      });
+    return this.build;
   }
 
   private drawPads(g: CanvasRenderingContext2D, s: TdSnapshot, t: number) {
     const k = this.k, ws = s.workshop;
     for (const p of this.geo.pads) {
-      const { x, y } = this.P(p.x, p.y), sel = ws?.pad === p.id, built = s.towers.find((q) => q.pad === p.id);
+      const sel = ws?.pad === p.id, built = s.towers.find((q) => q.pad === p.id);
       if (sel) {
         const kind = built?.kind ?? ws!.rows[ws!.row]?.tower, lv = built ? Math.min(5, built.level + (ws!.rows[ws!.row]?.kind === 'upgrade' ? 1 : 0)) : 1;
         if (kind) {
           const rr = TOWERS[kind].range * LEVEL_RANGE[lv - 1] * k;
-          const ring = () => this.world ? this.groundPoly(g, p.x, p.y, rr / k, 48, 0) : (g.beginPath(), g.arc(x, y, rr, 0, TAU));
+          const ring = () => this.groundPoly(g, p.x, p.y, rr / k, 48, 0);
           g.fillStyle = TOWER_ICON_COLOR[kind] + '14'; ring(); g.fill();
           g.strokeStyle = TOWER_ICON_COLOR[kind] + '88'; g.lineWidth = Math.max(1, k * 0.3); g.setLineDash([1.5 * k, 1.5 * k]);
           ring(); g.stroke(); g.setLineDash([]);
         }
         g.strokeStyle = '#ffd24a'; g.lineWidth = Math.max(2, k * 0.5);
-        if (this.world) this.groundPoly(g, p.x, p.y, 3.4 + Math.sin(t * 6) * 0.2, 6, Math.PI / 6); else this.hex(g, x, y, (5.2 + Math.sin(t * 6) * 0.3) * k);
+        this.groundPoly(g, p.x, p.y, 3.4 + Math.sin(t * 6) * 0.2, 6, Math.PI / 6);
         g.stroke();
-        if (!built && kind && !this.world) { g.globalAlpha = 0.45; drawTower(g, { pad: p.id, kind, level: 1, angle: 0, charge: 1, firedAt: -9 }, x, y, k, t, 1); g.globalAlpha = 1; }
-      } else if (!built && s.phase === 'run') {
-        // The build marker: a hex outline, brighter when a tower is affordable (3D: on the pad's own plate, only then)
-        if (this.world) {
-          if (s.scrap < 60) continue;
-          g.strokeStyle = `rgba(255,210,74,${0.3 + 0.2 * Math.sin(t * 3 + p.id)})`; g.lineWidth = Math.max(1.5, k * 0.25);
-          this.groundPoly(g, p.x, p.y, 2.75, 6, Math.PI / 6); g.stroke(); continue;
-        }
-        g.strokeStyle = s.scrap >= 60 ? `rgba(255,210,74,${0.45 + 0.25 * Math.sin(t * 3 + p.id)})` : 'rgba(255,255,255,0.18)';
-        g.lineWidth = Math.max(1.5, k * 0.3); this.hex(g, x, y, 3.6 * k); g.stroke();
+      } else if (!built && s.phase === 'run' && s.scrap >= 60) {
+        g.strokeStyle = `rgba(255,210,74,${0.3 + 0.2 * Math.sin(t * 3 + p.id)})`; g.lineWidth = Math.max(1.5, k * 0.25);
+        this.groundPoly(g, p.x, p.y, 2.75, 6, Math.PI / 6); g.stroke();
       }
     }
     if (ws?.pad === this.geo.basePad) { const b = this.P(this.geo.base.x, this.geo.base.y); g.strokeStyle = '#ffd24a'; g.lineWidth = Math.max(2, k * 0.5); g.beginPath(); g.arc(b.x, b.y, (this.geo.level.turretR + 1) * k, 0, TAU); g.stroke(); }
@@ -1180,7 +848,7 @@ export class TdRenderer implements GameRenderer {
 
   /** The turret's target gets a white reticle; a rider's lock gets a gold one that holds still. */
   /** Purple's shield plates ring the boss and fall away as they break; red's charge warning flashes ahead of it. */
-  private bossTrick(g: CanvasRenderingContext2D, e: EnemyView, s: TdSnapshot, x: number, y: number, heading: number, t: number) {
+  private bossTrick(g: CanvasRenderingContext2D, e: EnemyView, x: number, y: number, t: number) {
     const r = (e.radius + 2.2) * this.k;
     if (e.shield > 0) {
       const plates = 8, lit = Math.ceil(e.shield * plates);
@@ -1189,20 +857,6 @@ export class TdRenderer implements GameRenderer {
         const a = t * 0.6 + i * TAU / plates;
         g.strokeStyle = i < lit ? COL.purple : 'rgba(240,140,210,0.15)'; g.globalAlpha = i < lit ? 0.85 : 1;
         g.beginPath(); g.arc(x, y, r, a + 0.08, a + TAU / plates - 0.08); g.stroke();
-      }
-      g.restore();
-    }
-    const charge = s.boss?.id === e.id ? s.boss.charge : null;
-    if (charge && !this.world) { // (3D: the charge streak burns down the road itself, render3d/telegraph.ts)
-      const pulse = charge === 'warn' ? 0.5 + 0.5 * Math.sin(t * 16) : 1, len = r * (charge === 'warn' ? 1.6 : 2.4);
-      g.save(); g.globalAlpha = 0.35 + 0.5 * pulse; g.strokeStyle = COL.red; g.lineWidth = Math.max(2, this.k * 0.6);
-      for (let i = 0; i < 3; i++) { // chevrons along its heading
-        const d = r + len * (i / 3), cx = x + Math.cos(heading) * d, cy = y + Math.sin(heading) * d, w = r * 0.45;
-        g.beginPath();
-        g.moveTo(cx - Math.cos(heading) * w + Math.sin(heading) * w, cy - Math.sin(heading) * w - Math.cos(heading) * w);
-        g.lineTo(cx, cy);
-        g.lineTo(cx - Math.cos(heading) * w - Math.sin(heading) * w, cy - Math.sin(heading) * w + Math.cos(heading) * w);
-        g.stroke();
       }
       g.restore();
     }
@@ -1225,89 +879,4 @@ export class TdRenderer implements GameRenderer {
   }
 
   /** Fireballs climb from the launcher's mouth and drop onto their road point; Mortar rounds arc high from their barrel's mouth. */
-  private drawShells(g: CanvasRenderingContext2D, s: TdSnapshot, muzzle: { x: number; y: number }) {
-    const k = this.k, dt = 1 / 60;
-    for (const sh of s.shells) {
-      if (sh.tower) {
-        // Launch from the barrel's mouth (the art's `muzzle` anchor at rest, so the barrel's recoil doesn't drag it).
-        const a = this.towerOrigin(s, sh.pad, Infinity) ?? this.P(sh.x0, sh.y0), end = this.P(sh.x1, sh.y1), x = a.x + (end.x - a.x) * sh.k, y0 = a.y + (end.y - a.y) * sh.k;
-        const lift = Math.sin(Math.PI * sh.k) * 20 * k, sc = 1 + 0.5 * Math.sin(Math.PI * sh.k);
-        this.blasts.drawShell(g, x, y0, lift, sc, k, dt);
-        continue;
-      }
-      const end = this.P(sh.x1, sh.y1), x = muzzle.x + (end.x - muzzle.x) * sh.k, y0 = muzzle.y + (end.y - muzzle.y) * sh.k;
-      const lift = Math.sin(Math.PI * sh.k) * 12 * k, dLift = Math.cos(Math.PI * sh.k) * 12 * k * Math.PI; // d(lift)/dk
-      g.save(); g.globalCompositeOperation = 'lighter'; glowAt(g, '#ff8a3a', x, y0 - lift, 2.6 * k, 0.45); g.restore(); // its light, under the pixels
-      this.blasts.drawFireball(g, x, y0, lift, end.x - muzzle.x, end.y - muzzle.y - dLift, k, s.t);
-    }
-  }
-
-  /** Where a tower's shot leaves its art (the manifest `muzzle` anchor), or null so the caller uses the sim's point. */
-  private towerOrigin(s: TdSnapshot, pad: number | undefined, t: number) {
-    const tw = pad === undefined ? undefined : s.towers.find((q) => q.pad === pad);
-    return tw ? this.machinery.towerAnchor(tw as TowerView, this.view, t) : null;
-  }
-  /** Turret shots start at the muzzle; tower shots at their art's muzzle anchor (Prism crystal, Tesla orb). */
-  private drawFx(g: CanvasRenderingContext2D, s: TdSnapshot, muzzle: { x: number; y: number }, t: number) {
-    const k = this.k, rot = this.view.rot;
-    g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    for (const f of s.fx as Fx[]) {
-      const age = t - f.t0, life = 1 - age / f.life;
-      if (life <= 0) continue;
-      if (f.kind === 'tracer') {
-        g.strokeStyle = COL.blue; g.globalAlpha = life; g.lineWidth = Math.max(1, k * 0.45);
-        const end = this.P(f.x1, f.y1), x0 = muzzle.x, y0 = muzzle.y, q = Math.min(1, age / f.life + 0.3);
-        g.beginPath(); g.moveTo(x0 + (end.x - x0) * (q - 0.3), y0 + (end.y - y0) * (q - 0.3)); g.lineTo(x0 + (end.x - x0) * q, y0 + (end.y - y0) * q); g.stroke();
-        g.globalAlpha = 1;
-      } else if (f.kind === 'beam') {
-        const a = f.angle + rot, ex = muzzle.x + Math.sin(a) * 160 * k, ey = muzzle.y - Math.cos(a) * 160 * k;
-        // the pulse is as wide as the tier's beam (field units)
-        g.strokeStyle = COL.purple; g.globalAlpha = life * 0.6; g.lineWidth = Math.max(2.5, (f.width ?? 1.5) * k) * life;
-        g.beginPath(); g.moveTo(muzzle.x, muzzle.y); g.lineTo(ex, ey); g.stroke();
-        g.strokeStyle = '#ffffff'; g.globalAlpha = life; g.lineWidth = 1.2 * k * life;
-        g.beginPath(); g.moveTo(muzzle.x, muzzle.y); g.lineTo(ex, ey); g.stroke(); g.globalAlpha = 1;
-      } else if (f.kind === 'zap') {
-        g.strokeStyle = LIGHT.blue; g.globalAlpha = life; g.lineWidth = Math.max(1, k * 0.4);
-        g.beginPath();
-        const pts = f.pts.map((p, i) => i ? this.P(p.x, p.y) : this.towerOrigin(s, f.pad, t) ?? this.P(p.x, p.y));
-        pts.forEach(({ x, y }, i) => {
-          if (!i) { g.moveTo(x, y); return; }
-          const pr = pts[i - 1];
-          for (let j = 1; j < 5; j++) g.lineTo(pr.x + (x - pr.x) * j / 5 + (Math.random() - 0.5) * 2.2 * k, pr.y + (y - pr.y) * j / 5 + (Math.random() - 0.5) * 2.2 * k);
-          g.lineTo(x, y);
-        });
-        g.stroke();
-        for (const q of pts.slice(1)) glowAt(g, COL.blue, q.x, q.y, 2.5 * k, life);
-        g.globalAlpha = 1;
-      } else if (f.kind === 'lens') {
-        const a = this.towerOrigin(s, f.pad, t) ?? this.P(f.x0, f.y0), b = this.P(f.x1, f.y1);
-        g.strokeStyle = COL.purple; g.globalAlpha = life * 0.7; g.lineWidth = 2 * k * life;
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
-        g.strokeStyle = '#fff'; g.globalAlpha = life; g.lineWidth = 0.6 * k;
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.globalAlpha = 1;
-        glowAt(g, COL.purple, b.x, b.y, 3 * k, life);
-      } else if (f.kind === 'boom' || f.kind === 'burst') { // the blast lights the ground around it (the shapes are painted sprites)
-        const q = this.P(f.x, f.y), mortar = f.kind === 'boom' && f.mortar, hot = Math.max(0, 1 - age / (mortar ? 0.18 : 0.35));
-        if (hot > 0) glowAt(g, mortar ? '#f4e65c' : '#ff7a2a', q.x, q.y, f.r * k * (mortar ? 0.9 : 1.1), hot * (mortar ? 0.35 : 0.4));
-      }
-    }
-    // rail targeting laser
-    if (s.laserId) {
-      const e = s.enemies.find((q) => q.id === s.laserId);
-      if (e) {
-        const { x, y } = this.P(e.x, e.y), fl = 0.6 + 0.4 * Math.sin(t * 40);
-        g.strokeStyle = COL.purple; g.globalAlpha = 0.5 * fl; g.lineWidth = Math.max(1, 0.6 * k);
-        g.beginPath(); g.moveTo(muzzle.x, muzzle.y); g.lineTo(x, y); g.stroke(); g.globalAlpha = 1;
-        glowAt(g, COL.purple, x, y, 2.4 * k, fl);
-      }
-    }
-    g.globalCompositeOperation = 'source-over';
-  }
-}
-
-function angleLerp(a: number, b: number, f: number) {
-  let d = b - a;
-  while (d > Math.PI) d -= TAU;
-  while (d < -Math.PI) d += TAU;
-  return d * f;
 }

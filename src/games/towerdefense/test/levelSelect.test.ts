@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { battlefieldKey, bakedPicture } from '../render/levelArt';
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
 import { CAMPAIGN } from '../sim/campaign';
-import { BAKED_LEVELS, specKey } from '../sim/baked';
+import { BAKED_LEVELS, OPENING_MAPS, specKey } from '../sim/baked';
 import { generateLevel } from '../sim/generator';
 import { levelImage, levelSelectHtml, modesHtml } from '../render/levelSelect';
 import { loadingHtml, loadingStage, swipeStep } from '../render/panels';
@@ -20,6 +23,15 @@ const menu = (cleared: number, input = new TimelineInput([])) => {
 describe('baked campaign maps', () => {
   it('cover every campaign level under its spec key', () => {
     for (const c of CAMPAIGN) expect(BAKED_LEVELS[specKey(c)], c.name).toMatchObject({ seed: c.seed, roadStyle: c.roadStyle, style: c.ground, name: c.name });
+  });
+  it('ships each 3D preview and reuses the same battlefield when the sim renames it', () => {
+    for (const level of Object.values(OPENING_MAPS)) {
+      const copy = { ...structuredClone(level), name: 'Quick Ride' };
+      expect(battlefieldKey(copy)).toBe(battlefieldKey(level));
+      expect(bakedPicture(copy)).toBe(`/td/previews/${level.id}.webp`);
+      expect(existsSync(resolve('public', bakedPicture(copy)!.slice(1)))).toBe(true);
+      expect(bakedPicture({ ...level, pads: [] })).toBeNull();
+    }
   });
   it('match the generator (rebake with scripts/td-bake-campaign.ts when this fails)', () => {
     for (const i of [0, 4, 10, 24]) {
@@ -59,30 +71,25 @@ describe('level select', () => {
     const s = menu(3);
     s.sim.receive!({ type: 'levelTile', index: 3 }); s.step(1);
     const g: GarageView = snap(s).garage!;
-    const art = (l: { id: string }, preview: boolean) => l.id === BAKED_LEVELS[specKey(CAMPAIGN[3])].id ? `blob:${preview ? 'big' : 'tile'}` : null;
+    const art = (l: { id: string }) => l.id === BAKED_LEVELS[specKey(CAMPAIGN[3])].id ? 'blob:map' : null;
     const html = levelSelectHtml(g, art);
     expect(html.match(/class="td-tile[^"]*" data-command="levelTile"/g)).toHaveLength(CAMPAIGN.length);
     expect(html).toContain(CAMPAIGN[3].name);
     expect(html).toContain(`${CAMPAIGN[3].minutes} min`);
     expect(html.match(/class="td-tile[^"]*locked/g)!.length).toBe(CAMPAIGN.length - 4);
-    // real art where it is made (the big preview uses the big image), a waiting tile in the ground colour elsewhere
-    expect(html).toContain('src="blob:big"'); expect(html).toContain('src="blob:tile"');
-    expect(html.match(/td-map-wait/g)).toHaveLength(CAMPAIGN.length - 1);
+    // The tile and the large preview use exactly the same picture.
+    expect(html.match(/src="blob:map"/g)).toHaveLength(2);
+    expect(html.match(/outpost-cover.webp/g)).toHaveLength(CAMPAIGN.length - 1);
     expect(html).not.toContain('<svg');
-    // the grid can take its own pictures (landscape-shaped in portrait) while the big preview keeps the page's
-    const split = levelSelectHtml(g, art, () => 'blob:grid');
-    expect(split.match(/src="blob:grid"/g)).toHaveLength(CAMPAIGN.length);
-    expect(split).toContain('src="blob:big"'); expect(split).not.toContain('src="blob:tile"');
     expect(modesHtml({ ...g, page: 'modes' })).toContain('td-card');
     const level = BAKED_LEVELS[specKey(CAMPAIGN[0])];
-    expect(levelImage(level, undefined)).toContain('--ground:#3d4038');
+    expect(levelImage(level, undefined)).toContain('outpost-cover.webp');
     expect(levelImage(level, () => 'blob:x')).toBe('<img class="td-map" src="blob:x" alt="" draggable="false">');
     // once the next Quick Ride and Endless maps are built, their cards show them instead of a placeholder
     const modes = { ...g, page: 'modes' as const };
-    expect(modesHtml(modes)).toContain('td-quick');
+    expect(modesHtml(modes)).toContain('outpost-cover.webp');
     const withMaps = modesHtml(modes, { quick: level, endless: BAKED_LEVELS[specKey(CAMPAIGN[1])] }, () => 'blob:card');
-    expect(withMaps).not.toContain('td-quick');
-    expect(withMaps).not.toContain('td-endless');
+    expect(withMaps).not.toContain('outpost-cover.webp');
     expect(withMaps.match(/<img class="td-map"/g)).toHaveLength(3);
   });
 });
@@ -114,13 +121,27 @@ describe('level loading', () => {
     free.sim.receive!({ type: 'levelStart' }); free.step(1);
     expect(snap(free).loading).toBe(false);
   });
+  it('holds a slow 3D start until ready, and lets the rider leave during preparation', () => {
+    for (const finish of ['levelReady', 'bail']) {
+      const s = menu(3);
+      s.sim.receive!({ type: 'loadGate', untilReady: true });
+      s.sim.receive!({ type: 'levelTile', index: 0 }); s.step(1);
+      s.sim.receive!({ type: 'levelStart' }); s.step(1);
+      const before = snap(s);
+      s.step(30 * 15);
+      expect(snap(s)).toMatchObject({ loading: true, t: before.t, lull: before.lull });
+      s.sim.receive!({ type: finish }); s.step(1);
+      expect(snap(s).loading).toBe(false);
+      expect(snap(s).phase).toBe(finish === 'bail' ? 'garage' : 'run');
+    }
+  });
   it('the loading card names the level and shows its picture and a progress bar', () => {
     const s = menu(3);
     s.sim.receive!({ type: 'levelTile', index: 2 }); s.step(1);
     s.sim.receive!({ type: 'levelStart' }); s.step(1);
-    const html = loadingHtml(snap(s), (_l, preview) => (preview ? 'blob:big' : null));
+    const html = loadingHtml(snap(s), () => 'blob:big');
     expect(html).toContain(CAMPAIGN[2].name); expect(html).toContain('Campaign');
-    expect(html).toContain('src="blob:big"'); expect(html).toContain('role="progressbar"');
+    expect(html).toContain('src="blob:big"'); expect(html).toContain('role="progressbar"'); expect(html).toContain('data-command="bail"');
     expect(loadingStage(0)).not.toBe(loadingStage(0.5)); expect(loadingStage(1)).toBe('Waking the hive');
   });
 });

@@ -40,6 +40,12 @@ def main():
 
         walk(json.loads(path.read_text()))
 
+    campaign = json.loads((ROOT / 'src/games/towerdefense/sim/campaignLevels.json').read_text())
+    campaign.update(json.loads((ROOT / 'src/games/towerdefense/sim/starterLevels.json').read_text()))
+    use(KIT / 'previews/outpost-cover.webp')
+    for level in campaign.values():
+        use(KIT / 'previews' / (level['id'] + '.webp'))
+    # The old painted kits remain source references for the developer art tools.
     manifest(KIT / 'outpost/manifest.json')
     use(KIT / 'outpost/masks/cab_window.png')
     index = KIT / 'towers/manifest.json'

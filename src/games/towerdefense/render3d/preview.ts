@@ -1,0 +1,63 @@
+// A still of the playable map, using the game's terrain, outpost and overview camera.
+// Campaign stills ship as WebP. Generated maps use the same shot in a menu worker.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { levelGeometry, type TdLevel } from '../sim/level';
+import { applyPose, Director } from './camera';
+import { setInset, toWorld, useLevel } from './env';
+import { Outpost } from './outpost';
+import { buildTerrain, groundAt, HAZE } from './terrain';
+import { withDetail } from './three';
+
+export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpostCover = false) {
+  const W = 560, H = 350;
+  renderer.setSize(W, H, false);
+  renderer.setClearColor(HAZE);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  setInset(0.16);
+  useLevel(level);
+  const terrain = buildTerrain({ texelsPerUnit: 24 });
+  const scene = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+  const env = pm.fromScene(room, 0.04);
+  room.dispose(); pm.dispose();
+  scene.environment = env.texture; scene.environmentIntensity = 0.18;
+  const sun = new THREE.DirectionalLight(0xffb37a, 2.2);
+  sun.position.set(-10, 8.5, -4); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -19, right: 19, top: 20, bottom: -20, near: 0.1, far: 60 });
+  sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+  scene.add(new THREE.HemisphereLight(0x5a6a94, 0x1e1712, 0.42), sun, terrain.ground, terrain.props, terrain.outer);
+  const at = (x: number, y: number, h = 0) => {
+    const p = toWorld({ x, y });
+    return new THREE.Vector3(p.x, groundAt(p.x, p.z) + h, p.z);
+  };
+  const outpost = withDetail(0.35, () => new Outpost(scene, at(level.turret.x, level.turret.y, 0.02)));
+  outpost.root.scale.setScalar(1.45);
+  const director = new Director(), geo = levelGeometry(level);
+  const box = { x: 0, y: 0, w: W, h: H };
+  const pose = director.view({ W, H, box, field: { x: 0, y: 0, k: 1, turned: true }, turret: geo.base, pads: geo.pads, road: geo.road, at, ground: groundAt });
+  if (outpostCover) {
+    const target = at(level.turret.x, level.turret.y, 0.85);
+    Object.assign(pose, { x: target.x, y: target.y, z: target.z, yaw: -0.7, pitch: 0.38, dist: 6 });
+  }
+  const camera = new THREE.PerspectiveCamera();
+  applyPose(camera, pose, W, H, box);
+  try {
+    renderer.render(scene, camera);
+  } finally {
+    scene.add(terrain.skirt);
+    scene.traverse(o => {
+      const mesh = o as THREE.Mesh;
+      mesh.geometry?.dispose();
+      if (mesh.material) for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+        mat.dispose();
+      }
+    });
+    terrain.groundFlat.dispose(); sun.shadow.dispose(); env.dispose();
+  }
+}

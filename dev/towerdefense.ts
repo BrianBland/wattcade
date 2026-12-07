@@ -57,19 +57,8 @@ const observer = new ResizeObserver(resize); if (useHud) observer.observe(probe)
 window.addEventListener('resize', resize); resize();
 window.addEventListener(HUD_LAYOUT_EVENT, resize);
 await r.ready?.();
+await r.prepare?.(session.sim.snapshot());
 paint();
-// ?compose=/path/painting.webp: hide the game canvas and show the single-road painting with real sprites under the
-// real status rows and shell HUD, laid out as the new field will be.
-const composeBg = q.get('compose');
-if (composeBg) {
-  const { drawCompose } = await import('./td-paint-guide');
-  const gameCanvas = app.querySelector('canvas')!; gameCanvas.style.opacity = '0';
-  const own = document.createElement('canvas'); own.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
-  app.prepend(own);
-  const L = layout(innerWidth, innerHeight, insets(), useHud);
-  const k = await drawCompose(own, composeBg, innerWidth, innerHeight, L.field, Math.min(2, devicePixelRatio || 1), composeBg.includes('landscape') ? 'landscape' : 'portrait');
-  document.body.dataset.compose = JSON.stringify({ k, hud: hudInset(), top: L.current.y + L.current.h + 12 });
-}
 const L0 = () => layout(innerWidth, innerHeight, insets(), useHud).field;
 let raf = 0;
 if (q.get('manual') !== '1') {
@@ -90,7 +79,7 @@ window.__td = {
   },
   drawnField: () => (r as unknown as { L: ReturnType<typeof layout> }).L.field,
   // the 3D battlefield: built for the level being played, and its draw stats
-  world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> } | null; worldBuilt: unknown; geo: { level: unknown } }; return x.world ? { built: x.worldBuilt === x.geo.level, ...x.world.info() } : null; },
+  world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> } | null; worldBuilt: unknown; geo: { level: unknown } }; return x.world ? { built: !!x.worldBuilt, ...x.world.info() } : null; },
   /** a game point on screen (css px), through the 3D camera when the battlefield is 3D */
   project: (x: number, y: number, h = 0) => { const w = (r as unknown as { world: { project(x: number, y: number, h?: number): { x: number; y: number } } | null }).world; return w ? w.project(x, y, h) : toScreen(L0(), { x, y }); },
   tune: (key: string, v: number) => session.tuning.set(key, v),

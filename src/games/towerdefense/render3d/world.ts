@@ -4,6 +4,8 @@
 // what the sim fired (tracers, lightning, prism beams, railgun slugs, lobbed fireballs and mortar shells, burning
 // road, flamethrower bursts). The camera matches the 2D layout's field (same orientation, same box), so taps, the
 // D-pad's pad steps and the HUD's clearances keep working; the overlay maps world to screen through project().
+import workerUrl from './ground.worker?worker&url';
+import { openWorker } from '../render/worker';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -16,14 +18,15 @@ import { levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
 import { FIELD_H, FIELD_W } from '../sim/road';
 import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
 import type { FieldView } from '../render/fieldView';
+import { cableRoutes } from '../render/cables';
 import { powerState } from '../render/cableArt';
 import { BRIDGES, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from './env';
 /** the road is carved this far into the ground (world units; owner 2026-12-02: carved structure, not a painted strip) */
 const ROAD_CUT = 0.16;
-import { HAZE, buildTerrain, groundAt, type Terrain } from './terrain';
+import { HAZE, buildTerrain, groundAt, type GroundPixels, type Terrain } from './terrain';
 import { buildCables, type Cables } from './cables';
-import { hookShadowOnly } from './shadow';
-import { mergeStatic, mergeStaticKind, planned } from './merge';
+import { hookShadowOnly, SHADOW_ONLY } from './shadow';
+import { mergeStatic, mergeStaticKind } from './merge';
 import { Crowd, START, Track, speciesOf, type Member } from './crowd';
 import { Outpost, type Head } from './outpost';
 import { Bolt, TeslaTower } from './tesla';
@@ -66,6 +69,7 @@ export class World3D {
   readonly camera = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
   /** picks what the camera frames (camera.ts) */
   readonly director = new Director();
+  private environment: THREE.WebGLRenderTarget;
   private composer: EffectComposer; private bloom: UnrealBloomPass;
   private hemi = new THREE.HemisphereLight(0x5a6a94, 0x1e1712, 0.42);
   private sun = new THREE.DirectionalLight(0xffb37a, 2.2);
@@ -75,10 +79,13 @@ export class World3D {
   private lanes: Track[] = []; private flights: Track[] = [];
   private terrain: Terrain | null = null;
   private cables: Cables | null = null; private cablesKey = '';
+  private stopGroundJob?: () => void;
+  private warmedSpecies = 0;
   private crowd: Crowd | null = null;
   private slots = new Map<number, Member>();
   private corpses: Member[] = [];
   private towers = new Map<number, TowerEntry>();
+  private spareTowers = new Map<string, TowerEntry>();
   private outpost: Outpost | null = null;
   private lob: Lobber; private trace = new RailTrace(); private scorches: Scorches;
   private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number }> = [];
@@ -119,7 +126,9 @@ export class World3D {
     r.setClearColor(HAZE); // the land past the play area fades into it
     const scene = this.scene;
     scene.matrixWorldAutoUpdate = false;
-    const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+    const pm = new THREE.PMREMGenerator(r), room = new RoomEnvironment();
+    this.environment = pm.fromScene(room, 0.04); scene.environment = this.environment.texture;
+    room.dispose(); pm.dispose();
     scene.environmentIntensity = 0.18;
     // dusk, as the test page shows it
     const sun = this.sun; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
@@ -154,6 +163,23 @@ export class World3D {
     sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); base(lights, sc, cam); if (on) syncGpu(gl as WebGL2RenderingContext); };
   }
 
+  private prepareGround(level: TdLevel): Promise<GroundPixels | undefined> {
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(undefined);
+    return new Promise(resolve => {
+      let worker: Worker | undefined;
+      const finish = (pixels?: GroundPixels) => {
+        worker?.terminate(); this.stopGroundJob = undefined; resolve(pixels);
+      };
+      try {
+        worker = openWorker(workerUrl);
+        this.stopGroundJob = () => finish();
+        worker.onmessage = ({ data }: MessageEvent<GroundPixels | { error: string }>) => finish('error' in data ? undefined : data);
+        worker.onerror = () => finish();
+        worker.postMessage({ level, inset: ROAD_CUT });
+      } catch { finish(); }
+    });
+  }
+
   /**
    * Build a level's world: terrain, the turret, and (the first time) the alien pool. Runs in steps that yield, so the
    * loading card keeps drawing; `onStep` reports progress 0..1. Returns false if cancelled.
@@ -164,7 +190,18 @@ export class World3D {
     this.level = level; this.geo = levelGeometry(level); this.stage = null; this.director.reset();
     setInset(ROAD_CUT); useLevel(level);
     onStep(0.05); await pause(); if (cancelled()) return false;
-    const T = this.terrain = buildTerrain();
+    const groundJob = this.prepareGround(level);
+    {
+      const crowd = this.crowd ??= new Crowd(this.scene, (x, z) => this.terrain ? groundAt(x, z) : 0);
+      for (let i = this.warmedSpecies; i < START.length; i++) {
+        crowd.grow(START[i][0], START[i][1]);
+        this.warmedSpecies = i + 1;
+        onStep(0.05 + 0.3 * (i + 1) / START.length); await pause(); if (cancelled()) return false;
+      }
+    }
+    const prepared = await groundJob;
+    if (cancelled()) return false;
+    const T = this.terrain = buildTerrain({ prepared });
     this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
     for (const o of [T.ground, T.outer, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
     mergeStatic(T.props);
@@ -178,50 +215,72 @@ export class World3D {
     o.root.scale.setScalar(TURRET_S); o.root.updateMatrixWorld(true);
     {
       const aims = [V(1.2, 0.1, 0), V(-0.5, 0.1, 1.4), V(0.3, 0.6, -1.6)].map((q) => q.add(base));
-      mergeStatic(o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as Head[]) for (let dmg = 0; dmg <= 2; dmg++) { o.setHead(h); o.setDamage(dmg); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } }, undefined, true);
+      mergeStaticKind('outpost', o.root, (check) => { for (const h of ['gatling', 'fireball', 'rail'] as Head[]) for (let dmg = 0; dmg <= 2; dmg++) { o.setHead(h); o.setDamage(dmg); check(); for (let i = 0; i < 270; i++) { o.update(i / 120, 1 / 120, aims[(i / 90) | 0]); if (i % 120 === 5) o.fire(); if (i % 8 === 0) check(); } } }, undefined, true);
       o.setHead('gatling'); o.setDamage(0); this.head = 'gatling';
     }
     onStep(0.6); await pause(); if (cancelled()) return false;
-    if (!this.crowd) {
-      const crowd = this.crowd = new Crowd(this.scene, (x, z) => groundAt(x, z));
-      for (let i = 0; i < START.length; i++) {
-        crowd.grow(START[i][0], START[i][1]);
-        onStep(0.6 + 0.35 * (i + 1) / START.length); await pause(); if (cancelled()) return false;
-      }
+    // Keep the first model of each kind ready for placement during the ride.
+    for (const kind of Object.keys(TOWERS)) {
+      if (this.spareTowers.has(kind)) continue;
+      const tower = this.makeTower(kind, 0);
+      tower.t.root.visible = false;
+      this.spareTowers.set(kind, tower);
+      await pause(); if (cancelled()) return false;
     }
-    // the first tower of each kind exercises its parts (half a second on a slow device): do it under the loading card,
-    // so a tower built mid-ride replays it (merge.ts mergeStaticKind) and its materials are already compiled
-    for (const kind of Object.keys(TOWERS)) if (!planned(`tower:${kind}`)) { this.dropTower(this.makeTower(kind, 0)); await pause(); if (cancelled()) return false; }
     // a Tesla's first chain should not build (and compile) its bolts mid-ride
     while (this.bolts.length < 8) { const bo = new Bolt(0.011, 0.2); bo.group.visible = false; this.scene.add(bo.group); this.bolts.push({ b: bo, until: 0, pts: [], reT: 0 }); }
     this.scene.updateMatrixWorld(true);
-    this.renderer.compile(this.scene, this.camera);
+    cableRoutes(level);
+    this.stage = null; this.director.reset(); this.aim(0);
+    await this.renderer.compileAsync(this.scene, this.camera);
+    if (cancelled()) return false;
+    this.overview();
     onStep(1);
     return true;
   }
   /** take down the level's own objects (the alien pool stays for the next level) */
   private clearLevel() {
+    this.stopGroundJob?.();
+    this.resetRun();
+    if (this.outpost) { this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
+    if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); T.disposeMaterials(); this.terrain = null; }
+    this.level = null;
+  }
+  private dropTower(tw: TowerEntry) {
+    if (tw.t instanceof PrismLens) tw.t.disposeExtras();
+    this.scene.remove(tw.t.root); disposeTree(tw.t.root);
+  }
+
+  private overviewDrawn = false;
+  overview() {
+    if (this.overviewDrawn || !this.terrain || !this.outpost) return;
+    this.aim(0); this.scene.updateMatrixWorld(true);
+    this.crowd?.sync(); this.fitShadow(); this.renderer.shadowMap.needsUpdate = true;
+    this.composer.render();
+    this.overviewDrawn = true;
+  }
+
+  /** Clear the previous combat even when a retry will reuse this level's scenery. */
+  resetRun() {
     for (const m of this.slots.values()) this.crowd?.release(m);
     for (const m of this.corpses) this.crowd?.release(m);
     this.slots.clear(); this.corpses.length = 0;
     for (const tw of this.towers.values()) this.dropTower(tw);
     this.towers.clear();
-    if (this.outpost) { this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
     if (this.cables) { this.scene.remove(this.cables.root); disposeTree(this.cables.root); this.cables = null; this.cablesKey = ''; }
-    if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); this.terrain = null; }
-    for (const b of this.bolts) b.b.group.visible = false;
+    for (const b of this.bolts) { b.b.group.visible = false; b.until = -1; }
     this.telegraphs.clear();
     this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1; this.scorches.clear();
-    this.level = null;
+    this.physAcc = 0; this.trace.step(1); this.director.reset(); this.overviewDrawn = false;
+    this.head = 'gatling'; this.outpost?.setHead(this.head); this.outpost?.setDamage(0);
   }
-  private dropTower(tw: TowerEntry) { this.scene.remove(tw.t.root); disposeTree(tw.t.root); }
 
   /** the canvas size (css px), pixel ratio and the 2D layout's field box: the camera frames the field in that box */
   setView(W: number, H: number, dpr: number, field: FieldView, box?: Rect) {
     const same = W === this.W && H === this.H && dpr === this.dpr;
     this.W = W; this.H = H; this.dpr = dpr; this.field = field; this.box = box;
     if (!same) { this.renderer.setPixelRatio(dpr); this.renderer.setSize(W, H, false); this.composer.setPixelRatio(dpr); this.composer.setSize(W, H); }
-    this.stage = null; this.aim(0);
+    this.stage = null; this.overviewDrawn = false; if (this.terrain) this.aim(0);
   }
   /** the director's view of the level (rebuilt when the level or the view changes) */
   private stageNow(): Stage | null {
@@ -306,6 +365,7 @@ export class World3D {
       const o = shakeOffset(this.shake, now, this.k), u = 1 / Math.max(1e-3, this.director.scale(this.H));
       this.camera.translateX(o.x * u); this.camera.translateY(o.y * u); this.camera.rotateZ(o.roll); this.camera.updateMatrixWorld(true);
     }
+    this.overviewDrawn = false;
     this.syncTowers(s);
     this.consumeFx(s);
     if (run) this.syncEnemies(s);
@@ -350,7 +410,14 @@ export class World3D {
       if (e && e.kind !== tv.kind) { this.dropTower(e); this.towers.delete(tv.pad); e = undefined; }
       if (!e) {
         const t0 = performance.now();
-        e = this.makeTower(tv.kind, tv.pad); this.towers.set(tv.pad, e);
+        e = this.spareTowers.get(tv.kind);
+        if (e) {
+          this.spareTowers.delete(tv.kind);
+          e.base.copy(PADS[tv.pad]); e.base.y = groundAt(e.base.x, e.base.z) + 0.02;
+          e.t.root.position.copy(e.base); e.t.root.visible = true;
+          e.t.root.updateMatrixWorld(true);
+        } else e = this.makeTower(tv.kind, tv.pad);
+        this.towers.set(tv.pad, e);
         if (!this.fresh) { e.dropAt = s.t; this.onHitch?.(`tower: ${tv.kind}`, performance.now() - t0); } // built mid-ride: it drops in
       }
       if (e.level !== tv.level) { if (!this.fresh && tv.level > e.level && e.dropAt < s.t - 1) { e.dropAt = s.t; e.built = false; } e.level = tv.level; e.t.setLevel(Math.max(1, Math.min(5, tv.level))); }
@@ -386,6 +453,7 @@ export class World3D {
       }
     }, undefined, true);
     t.root.traverse((o) => { if ((o as THREE.PointLight).isPointLight) o.visible = false; }); // a field of tower lights would cost every lit pixel
+    t.root.matrixAutoUpdate = true;
     t.setLevel(1);
     return { kind, level: 1, t, arcT: 0, firing: -1, aim: at.clone().add(V(0, 0, -1)), base: t.root.position.clone(), dropAt: -99, built: true };
   }
@@ -629,7 +697,12 @@ export class World3D {
   info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, corpses: this.corpses.length, scorches: this.scorches.count, gibbed: this.corpses.filter((m) => m.a.isGibbed).length, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
   dispose() {
     this.clearLevel(); this.scorches.dispose();
-    this.composer.dispose(); this.renderer.dispose(); this.canvas.remove();
+    for (const tw of this.spareTowers.values()) this.dropTower(tw);
+    this.spareTowers.clear();
+    this.scene.traverse(o => SHADOW_ONLY.delete(o));
+    this.environment.dispose(); this.sun.shadow.dispose();
+    for (const pass of this.composer.passes) pass.dispose();
+    this.composer.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.canvas.remove();
   }
 }
 
@@ -640,17 +713,18 @@ function segDist(x: number, y: number, l: { x0: number; y0: number; x1: number; 
 function disposeTree(o: THREE.Object3D) {
   o.traverse((c) => { const m = c as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
 }
-let SYNC_FB: WebGLFramebuffer | null = null; const PX = new Uint8Array(4);
+const syncTargets = new WeakMap<WebGL2RenderingContext, WebGLFramebuffer>(); const PX = new Uint8Array(4);
 /** wait for the GPU (a one-pixel read of a tiny target of its own, so the canvas isn't resolved) */
 function syncGpu(gl: WebGL2RenderingContext) {
   const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-  if (!SYNC_FB) {
+  let target = syncTargets.get(gl);
+  if (!target) {
     const was = gl.getParameter(gl.TEXTURE_BINDING_2D), tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    SYNC_FB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB);
+    target = gl.createFramebuffer()!; syncTargets.set(gl, target); gl.bindFramebuffer(gl.FRAMEBUFFER, target);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.bindTexture(gl.TEXTURE_2D, was);
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
 }

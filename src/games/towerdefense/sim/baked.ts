@@ -1,5 +1,6 @@
 import type { LevelSpec } from './campaign';
 import type { TdLevel } from './level';
+import STARTERS from './starterLevels.json';
 import BAKED_JSON from './campaignLevels.json';
 
 /**
@@ -10,3 +11,6 @@ import BAKED_JSON from './campaignLevels.json';
 export const specKey = (spec: Pick<LevelSpec, 'seed' | 'roadStyle' | 'ground' | 'pads'>) =>
   `${spec.seed}|${spec.roadStyle}|${spec.ground}|${spec.pads}`;
 export const BAKED_LEVELS = BAKED_JSON as unknown as Readonly<Record<string, TdLevel>>;
+
+/** Maps available as soon as the ride selector opens on a fresh profile. */
+export const OPENING_MAPS: Readonly<Record<string, TdLevel>> = { ...BAKED_LEVELS, ...STARTERS as unknown as Record<string, TdLevel> };

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
+import { PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { computeLayout } from './layout';
@@ -387,6 +388,25 @@ export class SpinFuRenderer implements GameRenderer {
       auraMat.color.set('#5c7cff');
       auraMat.opacity = 0.2;
       this.riderRig.auraRing.scale.setScalar(0.94);
+    }
+
+    // Diegetic golden outer surge ring — shows the rider the exact outer orbit to whip their weapon into!
+    const goldenOrbit =
+      !inConveyor && riderVisible
+        ? snap.enemies.find((e) => e.state === 'approach' && e.isGolden && e.orbitLife > 0)
+        : undefined;
+    if (goldenOrbit) {
+      const pairing = PAIRING_BY_ID[snap.pairingId];
+      const surgeR = pairing ? surgeOrbitRadius(pairing.weapon) : Math.hypot(goldenOrbit.x, goldenOrbit.z);
+      const surgeMat = this.riderRig.surgeRing.material as THREE.MeshBasicMaterial;
+      const inSurgeReach = snap.weapon.reach + snap.weapon.headRadius * 1.05 >= surgeR - goldenOrbit.r * 0.72;
+      const exitFade = Math.min(1, goldenOrbit.orbitLife / 1.1);
+      this.riderRig.surgeRing.visible = true;
+      this.riderRig.surgeRing.scale.setScalar(surgeR);
+      surgeMat.color.set(inSurgeReach ? '#fff699' : '#ffd836');
+      surgeMat.opacity = (inSurgeReach ? 0.82 : 0.54 + Math.sin(snap.t * 8) * 0.14) * exitFade;
+    } else {
+      this.riderRig.surgeRing.visible = false;
     }
 
     if (snap.rider.bonkedS > 0) {
@@ -875,6 +895,7 @@ export class SpinFuRenderer implements GameRenderer {
       if (this.riderRig) {
         this.scene.remove(this.riderRig.root);
         (this.riderRig.auraRing.material as THREE.Material).dispose();
+        (this.riderRig.surgeRing.material as THREE.Material).dispose();
         disposeObject(this.riderRig.root, false);
         this.riderRig = null;
       }

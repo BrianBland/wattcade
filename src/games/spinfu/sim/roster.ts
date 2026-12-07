@@ -1,5 +1,5 @@
 // Data-driven roster of wacky orbit-defense waves + continuous conveyor-belt sprint waves!
-import type { WavePairing, WeightClass } from './types';
+import type { WavePairing, WeaponDef, WeightClass } from './types';
 
 export const ROSTER: readonly WavePairing[] = [
   // ===== FEATHER / RECOVERY (45–68s, light resistance, breezy 74–90 RPM — pure steady recovery flow!) =====
@@ -1554,4 +1554,13 @@ export const PAIRING_BY_ID: Readonly<Record<string, WavePairing>> = Object.fromE
 
 export function pairingsForClass(wc: WeightClass): WavePairing[] {
   return ROSTER.filter((p) => p.weightClass === wc);
+}
+
+/**
+ * Outer golden surge ring radius for orbiting Golden Surge Runners.
+ * Intentionally placed cleanly beyond steady-cruise weapon reach so the rider sees the
+ * golden target arrive from the outer rim and intentionally surges cadence or power to snag it.
+ */
+export function surgeOrbitRadius(w: Pick<WeaponDef, 'orbitRadius' | 'headRadius'>): number {
+  return w.orbitRadius + w.headRadius + 1.65;
 }

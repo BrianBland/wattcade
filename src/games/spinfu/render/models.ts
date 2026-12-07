@@ -391,6 +391,7 @@ export interface RiderRig {
   scarfA: THREE.Mesh;
   scarfB: THREE.Mesh;
   auraRing: THREE.Mesh;
+  surgeRing: THREE.Mesh;
   body: THREE.Group;
   stars: THREE.Group;
   shockRing: THREE.Mesh;
@@ -416,6 +417,23 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   auraRing.rotation.x = -Math.PI / 2;
   auraRing.position.y = 0.04;
   root.add(auraRing);
+
+  // Diegetic golden outer surge ring — lights up ONLY when an orbiting Golden Surge Runner circles beyond cruise reach!
+  const surgeRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.962, 1.038, 64),
+    new THREE.MeshBasicMaterial({
+      color: '#ffd836',
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  surgeRing.name = 'trail';
+  surgeRing.rotation.x = -Math.PI / 2;
+  surgeRing.position.y = 0.05;
+  surgeRing.visible = false;
+  root.add(surgeRing);
 
   const wheelHub = new THREE.Group();
   wheelHub.position.y = 0.34;
@@ -760,7 +778,7 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   enableShadows(root);
   addToonOutlines(body, mats, 0.036);
   addToonOutlines(wheelHub, mats, 0.032);
-  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, body, stars, shockRing, faceSplatter, waiterProps };
+  return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, surgeRing, body, stars, shockRing, faceSplatter, waiterProps };
 }
 
 /**

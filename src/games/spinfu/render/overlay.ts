@@ -569,6 +569,16 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.lineWidth = 3;
     g.strokeStyle = '#120821';
     g.stroke();
+    // Telegraphed Circus Crosswind Gust indicator!
+    const windDir = snap.conveyor.windDir ?? 0;
+    if (windDir !== 0) {
+      const gustPulse = 1 + Math.sin(snap.t * 14) * 0.08;
+      g.save();
+      g.translate(windDir < 0 ? -bw / 2 - 74 : bw / 2 + 74, 0);
+      g.scale(gustPulse, gustPulse);
+      comicText(g, windDir < 0 ? '← WIND' : 'WIND →', 0, 2, 18, '#7ceeff', { ink: 4, shadow: 3 });
+      g.restore();
+    }
     g.restore();
   }
 

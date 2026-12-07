@@ -31,9 +31,24 @@ function hornGeo(r: number, l: number, bend: number, ridges: number) {
 const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, bend: number, flat: number, p: [number, number, number], rot: [number, number, number]) => { const o = mesh(spikeGeo(r, l, bend, flat), M.blade, g, ...p); o.rotation.set(...rot); return o; };
 
 // ---------- Ram ----------
-// the orange brood is volatile: soot-black chitin cracked with hot, wide seams that bloom (reads off the dirt road)
-const RAM_M = broodMaterials({ dark: 0x0a0504, light: 0x1e0f08, vein: 0x050202, glow: [255, 92, 16], veinW: 0.022, glowK: 2.2, cracks: 0.022, matte: true, membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
+// the orange brood is volatile. The Gorehorn is armoured like the Slagback: near-black forged plates with the
+// molten core glowing only through the seams between them (the Warrior stays cracked chitin, so the two differ)
+const RAM_B = broodMaterials({ dark: 0x0a0504, light: 0x1e0f08, vein: 0x050202, glow: [255, 92, 16], membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
+const RAM_M: Mats = { ...RAM_B };
+{
+  // magma: bright veins in a cooler crust, so the seams show texture rather than a flat glow
+  const MAG = paint(256, 256, (x, y) => {
+    const n = fbm(x / 18, y / 18, 215), v = 1 - Math.abs(fbm(x / 11, y / 30, 216) - 0.5) * 2, k = 0.35 + 0.65 * smooth(0.55, 0.95, v) + (n - 0.5) * 0.3;
+    return [255 * Math.min(1, k * 1.05), 105 * k, 18 * k];
+  });
+  // forged plate: brushed near-black metal, a faint ember edge only where a plate's seam cracks open
+  const FORGE = paint(256, 256, (x, y) => { const k = 0.75 + (fbm(x / 3, y / 30, 217) - 0.5) * 0.5; return [30 * k, 25 * k, 22 * k]; });
+  const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, map: FORGE, metalness: 0.8, roughness: r, emissive: new THREE.Color(1.6, 0.45, 0.06), emissiveMap: RAM_B.tex.GL });
+  RAM_M.shell = metal(0xffffff, 0.42); RAM_M.plate = metal(0xffffff, 0.36); RAM_M.leg = metal(0xd8d8d8, 0.5);
+  RAM_M.membrane = new THREE.MeshStandardMaterial({ color: 0x2a0c04, roughness: 0.55, emissive: new THREE.Color(2.4, 0.62, 0.08), emissiveMap: MAG });
+}
 const RAM: Spec = {
+  gap: 0.86, // the joints part a little, so the magma between the plates shows
   name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff6739, eye: 0xffa969, light: 0xff6c42, splat: 0x470a00, size: 0.16,
   segs: [
     { name: 'head', kind: 'head', L: 0.15, W: 0.12, Ht: 0.075, Hb: 0.06, lift: 0.13, pitch: -0.22 },

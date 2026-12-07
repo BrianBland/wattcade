@@ -11,6 +11,8 @@ out
 .ci-metrics/
 # Arcade card clips are build output: CI records them on deploy (npm run capture:cards).
 /public/cards/
+# Dynamo level previews are emitted by Vite from the 3D renderer.
+/public/td/previews/
 
 # Tower Defense review output is reproducible; approved nested source cutouts stay tracked.
 /docs/towerdefense/art-briefs/flamer-rounds/*/*.png

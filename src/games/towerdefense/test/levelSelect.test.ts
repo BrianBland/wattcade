@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { battlefieldKey, bakedPicture } from '../render/levelArt';
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile, TimelineInput } from '../../../core';
@@ -24,12 +22,11 @@ describe('baked campaign maps', () => {
   it('cover every campaign level under its spec key', () => {
     for (const c of CAMPAIGN) expect(BAKED_LEVELS[specKey(c)], c.name).toMatchObject({ seed: c.seed, roadStyle: c.roadStyle, style: c.ground, name: c.name });
   });
-  it('ships each 3D preview and reuses the same battlefield when the sim renames it', () => {
+  it('uses each generated preview URL and reuses the same battlefield when the sim renames it', () => {
     for (const level of Object.values(OPENING_MAPS)) {
       const copy = { ...structuredClone(level), name: 'Quick Ride' };
       expect(battlefieldKey(copy)).toBe(battlefieldKey(level));
       expect(bakedPicture(copy)).toBe(`/td/previews/${level.id}.webp`);
-      expect(existsSync(resolve('public', bakedPicture(copy)!.slice(1)))).toBe(true);
       expect(bakedPicture({ ...level, pads: [] })).toBeNull();
     }
   });

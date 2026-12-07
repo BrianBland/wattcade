@@ -9,8 +9,9 @@ BASE=${1:-$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)}
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
 start=$SECONDS
 step "typecheck"; npm run -s typecheck
-step "Tower Defense assets"; python3 scripts/td-check-assets.py >/dev/null
+step "generated media"; scripts/ci/check-generated-media.sh
 step "build"; npm run -s build >/dev/null 2>&1 || npm run -s build # quiet unless it fails
+step "Tower Defense assets and built previews"; python3 scripts/td-check-assets.py --build-dir dist >/dev/null
 step "cross-game invariants"; npx vitest run src/games/invariants.test.ts src/games/insets.test.ts
 step "tests reached from changes since $(git rev-parse --short "$BASE")" # (file filters would narrow --changed, so a run of its own)
 npx vitest run --changed "$BASE"

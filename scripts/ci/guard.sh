@@ -48,7 +48,13 @@ cat > "$WORK/check.sh" <<CHECK
 # exit 125 = can't tell (install failed): git bisect skips the commit
 h=\$(sha256sum package-lock.json | cut -c1-16)
 if [ "\$(cat "$WORK/lock" 2>/dev/null)" != "\$h" ]; then npm ci --no-audit --no-fund >/dev/null 2>&1 || exit 125; echo "\$h" > "$WORK/lock"; fi
-npm run -s typecheck && python3 scripts/td-check-assets.py >/dev/null && npm run -s build >/dev/null 2>&1 || exit 1
+# Bisects can cross the transition from tracked previews to build output.
+asset_args=()
+if [ -x scripts/ci/check-generated-media.sh ]; then
+  scripts/ci/check-generated-media.sh || exit 1
+  asset_args=(--build-dir dist)
+fi
+npm run -s typecheck && npm run -s build >/dev/null 2>&1 && python3 scripts/td-check-assets.py "\${asset_args[@]}" >/dev/null || exit 1
 $( [ -n "$FILES" ] && echo "npx vitest run $FILES" || echo "true" )
 CHECK
 chmod +x "$WORK/check.sh"

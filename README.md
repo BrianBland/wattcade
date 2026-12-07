@@ -42,6 +42,8 @@ npm run snap:watershed -- --script grind --minutes 15 --every 5   # top-down PNG
 npm run capture:cards -- [--only hamster]   # record the arcade clips into public/cards (CI does this on deploy; needs ffmpeg, Playwright's Chromium)
 ```
 
+Dynamo Defense’s level previews are generated on the first build or when requested in dev. The generator uses Playwright’s Chromium headless shell (downloaded on first use), or a local Chromium supplied through `CHROMIUM_PATH`. Subsequent builds reuse `.cache/td-previews/`. CI uses the runner’s Chrome and shares the preview cache with deployments.
+
 Dev pages (with `npm run dev`): `/probe.html` (Bluetooth probe), `/media-lab.html` (Music Lab), `/dev/watershed.html?script=spin&min=20&autopilot=1` (Watershed on the fake bike, fast-forwarded, without the shell), `/dev/cadenza.html?autopilot=1` (Cadenza on a synth set), `/dev/squadron.html?sec=375&craft=escort` (Squadron on a silent synth timeline; `menu=1` opens craft selection), `/dev/capture.html?game=<id>&sec=600&opts={"autopilot":true}` (any game's renderer, fast-forwarded, no HUD; what `capture:cards` records).
 
 ## Controls

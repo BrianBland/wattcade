@@ -1,0 +1,14 @@
+name: Cache Dynamo level previews
+description: Reuse the 3D stills generated from this version of the maps and renderer
+runs:
+  using: composite
+  steps:
+    - id: inputs
+      shell: bash
+      run: |
+        key=$(node --import tsx scripts/td-previews.ts)
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: .cache/td-previews/${{ steps.inputs.outputs.key }}
+        key: td-previews-${{ runner.os }}-${{ steps.inputs.outputs.key }}

@@ -43,12 +43,16 @@ jobs:
           path: .cache/cards
           key: cards-${{ github.run_id }}
           restore-keys: cards-
+      - name: Install
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npm ci
+      - uses: ./.github/actions/cache-td-previews
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - name: Build and create the Preview
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         id: upload
         run: |
           set -euo pipefail
-          npm ci
           npm run capture:cards -- --cache .cache/cards --cached-only
           npm run build
           npx wrangler preview --name "$PREVIEW_NAME" \

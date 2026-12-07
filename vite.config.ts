@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { tdPreviews } from './scripts/td-previews';
 import preact from '@preact/preset-vite';
 import { resolve } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ export default defineConfig({
   define: { 'import.meta.env.VITE_BUILD_SHA': JSON.stringify(process.env.LIVE_SHA ?? process.env.GITHUB_SHA ?? '') },
   ...(LIVE_BASE ? { base: LIVE_BASE } : {}),
   server: { proxy: { '/media-resolver': { target: 'http://127.0.0.1:8788', rewrite: (path) => path.replace(/^\/media-resolver/, '') } } },
-  plugins: [preact(), ...(LIVE_BASE ? [liveBuildPlugin({ root: __dirname, base: LIVE_BASE, gameIds: liveGames, sharedExports })] : [])],
+  plugins: [preact(), tdPreviews(), ...(LIVE_BASE ? [liveBuildPlugin({ root: __dirname, base: LIVE_BASE, gameIds: liveGames, sharedExports })] : [])],
   build: {
     target: 'es2022',
     rollupOptions: {

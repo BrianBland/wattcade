@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # allow a cold software-WebGL preview bake before the full simulation suite
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,12 +23,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: ./.github/actions/cache-td-previews
       - name: Typecheck
         run: python3 scripts/ci/measure.py .ci-metrics/typecheck.json -- npm run typecheck
-      - name: Validate Tower Defense assets
-        run: python3 scripts/ci/measure.py .ci-metrics/assets.json -- python3 scripts/td-check-assets.py
+      - name: Check for tracked generated media
+        run: scripts/ci/check-generated-media.sh
       - name: Build
         run: python3 scripts/ci/measure.py .ci-metrics/build.json -- npm run build
+      - name: Validate Tower Defense assets
+        run: python3 scripts/ci/measure.py .ci-metrics/assets.json -- python3 scripts/td-check-assets.py --build-dir dist
       - name: Full test suite
         # Includes every game's headless scenarios (sim:all is the same set, for local use).
         # The JSON report names failing files for main-guard's bisect.

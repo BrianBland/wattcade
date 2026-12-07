@@ -70,6 +70,8 @@ jobs:
           path: .cache/prod-assets
           key: prod-assets-${{ github.run_id }}
           restore-keys: prod-assets-
+      - uses: ./.github/actions/cache-td-previews
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - name: Build and deploy
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
@@ -164,6 +166,8 @@ jobs:
           path: .cache/prod-assets
           key: prod-assets-${{ github.run_id }}-clips
           restore-keys: prod-assets-
+      - uses: ./.github/actions/cache-td-previews
+        if: steps.head.outputs.latest == 'true'
       - name: Build and deploy with the new clips
         if: steps.head.outputs.latest == 'true'
         run: |

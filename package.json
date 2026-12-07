@@ -11,12 +11,14 @@
     "test": "vitest run",
     "test:balance": "BALANCE=1 vitest run src/games/dungeon/test/balance.test.ts",
     "typecheck": "tsc --noEmit -p .",
+    "check:fast": "scripts/ci/check-fast.sh",
     "sim": "tsx scripts/sim.ts",
     "sim:all": "tsx scripts/sim.ts --all",
     "deploy": "vite build && wrangler deploy",
     "snap:watershed": "tsx scripts/watershed-snap.ts",
     "capture:cards": "tsx scripts/capture-cards.ts",
-    "media:resolver": "tsx scripts/media-resolver/main.ts"
+    "media:resolver": "tsx scripts/media-resolver/main.ts",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",

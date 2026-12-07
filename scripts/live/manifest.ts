@@ -42,7 +42,8 @@ function main() {
   const prevPath = process.env.LIVE_PREV_FEED;
   let prev: LiveFeed = { versions: [] };
   if (prevPath && existsSync(prevPath)) { try { prev = JSON.parse(readFileSync(prevPath, 'utf8')); } catch { console.warn('live: previous feed unreadable, starting a new one'); } }
-  const { tuning: _t, ...entry } = manifest;
+  const { tuning: _t, ...rest } = manifest;
+  const entry = { ...rest, checks: 'pending' as const }; // scripts/live/checks.ts fills in CI's result
   writeFileSync(`${dist}/live/manifest.json`, JSON.stringify(manifest));
   writeFileSync(`${dist}/live/feed.json`, JSON.stringify(appendToFeed(prev, entry)));
   console.log(`live: ${manifest.short} with ${Object.keys(manifest.games).length} games, feed ${appendToFeed(prev, entry).versions.length} versions, digest ${createHash('sha256').update(JSON.stringify(manifest)).digest('hex').slice(0, 8)}`);

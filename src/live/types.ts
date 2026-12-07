@@ -22,7 +22,15 @@ export interface LiveVersion {
   /** Hash of everything outside the games (shell, core, devices, shared audio): a change needs a reload. */
   shell: string;
   games: Record<string, LiveGameEntry>;
+  /**
+   * CI on main for this commit (scripts/live/checks.ts, refreshed on every publish and after each CI run):
+   * pass, fail (red CI, or reverted by main-guard), or pending (not checked yet; absent in older feeds).
+   * The chip never offers a failed version; pending ones are marked unchecked.
+   */
+  checks?: Checks;
 }
+
+export type Checks = 'pass' | 'fail' | 'pending';
 
 /** live/feed.json on the `live` alias: recent versions, oldest first. */
 export interface LiveFeed { versions: LiveVersion[] }

@@ -13,3 +13,10 @@
   ordering was checked for identity preservation, unknown files, cached failures,
   live timings, empty input and multiple projects.
 - Baselines, qualification limits and rollback: `../../docs/CI_AUDIT.md`.
+- `check-fast.sh` (`npm run check:fast`): the pre-push check (`.githooks/pre-push`, installed by `npm ci` via
+  `prepare`, only for pushes to main). `vitest --changed` reruns everything when package.json or test config change.
+- `guard.sh` (main-guard.yml): on red CI on main, re-runs only what failed (typecheck/assets/build plus failing test
+  files from the CI JSON report), re-runs CI once if it doesn't reproduce, else bisects from the last green commit,
+  reverts the first bad one on top of main, re-checks and pushes, then starts CI and Live (workflow-token pushes start
+  nothing). Anything else files a `main-red` issue. Try it on local commits with `DRY_RUN=1 GUARD_BASE=<tip>`.
+- CI on main doesn't cancel superseded runs (one waits, the rest fold into it); PR runs still cancel.

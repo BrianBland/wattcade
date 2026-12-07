@@ -18,6 +18,8 @@
 .live-mark { font-size:10.5px; font-weight:900; letter-spacing:.5px; text-transform:uppercase; padding:1px 7px; border-radius:99px; background:var(--lime); color:#001; }
 .live-mark.queued { background:none; color:var(--lime); border:1px dashed var(--lime); }
 .live-mark.built { background:#ffffff1f; color:var(--fg); }
+.live-mark.unchecked { background:none; color:var(--dim); border:1px dashed currentColor; }
+.live-mark.failed { background:var(--bad); color:#001; }
 .live-note { margin:0; font-size:13px; color:var(--dim); line-height:1.4; }
 .live-versions { width:min(720px, 94vw); max-height:92dvh; overflow-y:auto; }
 .live-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }

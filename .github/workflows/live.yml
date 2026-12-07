@@ -6,10 +6,21 @@ name: Live
 #
 #   c-<sha8>  alias: this version, at https://c-<sha8>-wattcade.<subdomain>.workers.dev/ (its game chunks, manifest, a full app)
 #   live      alias: the newest version, whose live/feed.json lists the recent ones
+#
+# Each version in the feed carries CI's result for it (checks: pass / fail / pending, scripts/live/checks.ts): the app
+# never offers a failed version. A finished CI run on main republishes the feed so its result shows up.
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
   group: live-feed # one at a time, so each version appends to the feed the previous one published
@@ -22,6 +33,7 @@ env:
 
 jobs:
   publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,6 +42,8 @@ jobs:
         run: echo "::notice title=Live publish skipped::Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets."
       - uses: actions/checkout@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        with:
+          fetch-depth: 300 # checks.ts reads recent reverts from the log
       - uses: actions/setup-node@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
@@ -44,8 +58,10 @@ jobs:
           export LIVE_BASE="https://${ALIAS}-${WORKERS_HOST}/"
           export LIVE_SHA="$GITHUB_SHA" LIVE_MESSAGE="$(git log -1 --format=%s)" LIVE_TIME="$(git log -1 --format=%ct)" LIVE_PREV_FEED=prev-feed.json
           curl -fsS "https://live-${WORKERS_HOST}/live/feed.json" -o prev-feed.json || echo '{"versions":[]}' > prev-feed.json
+          npm run typecheck # a version that doesn't compile never reaches the feed
           npx vite build
           npx tsx scripts/live/manifest.ts dist
+          GH_TOKEN="${{ github.token }}" npx tsx scripts/live/checks.ts dist/live/feed.json
           npx wrangler versions upload --preview-alias "$ALIAS" --message "live ${GITHUB_SHA::8}: ${LIVE_MESSAGE:0:80}"
           npx wrangler versions upload --preview-alias live --message "live feed at ${GITHUB_SHA::8}"
           echo "::notice title=Live version::${LIVE_BASE}"

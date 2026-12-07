@@ -105,7 +105,7 @@ export function pickNextWave(
 
   state.playCounts[pairing.id] = (state.playCounts[pairing.id] ?? 0) + 1;
   state.recentIds.push(pairing.id);
-  if (state.recentIds.length > 8) state.recentIds.shift();
+  if (state.recentIds.length > 12) state.recentIds.shift();
   const pickedMode = pairing.mode ?? 'orbit';
   state.recentModes.push(pickedMode);
   if (state.recentModes.length > 2) state.recentModes.shift();

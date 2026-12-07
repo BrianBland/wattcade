@@ -1,10 +1,10 @@
 # spinfu (Spin-Fu)
 
-CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 15`): zero-button 3D Katamari toybox × WarioWare cycling workout.
+CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 16`): zero-button 3D Katamari toybox × WarioWare cycling workout.
 
 ## Architecture
 - `sim/`: deterministic, pure TypeScript (no DOM/Three/Preact).
-  - `roster.ts`: data-driven catalog of 26 pairings across **9 distinct bike-powered gameplay modes** (`orbit`, `conveyor`, `chomp`, `winch`, `loading`, `factory`, `balance`, `launcher`, `climb`), 5 `WaveStructure` archetypes (`steady`, `gold_rush`, `double_time`, `mega_target`, `boss`), and 6 weight classes (`feather`, `swarm`, `cruise`, `sprint`, `heavy`, `boss`).
+  - `roster.ts`: data-driven catalog of **34 pairings** across **9 distinct bike-powered gameplay modes** (`orbit`, `conveyor`, `chomp`, `winch`, `loading`, `factory`, `balance`, `launcher`, `climb`), 5 `WaveStructure` archetypes (`steady`, `gold_rush`, `double_time`, `mega_target`, `boss`), and 6 weight classes (8 `feather`, 6 `cruise`, 6 `heavy`, 5 `sprint`, 5 `swarm`, 4 `boss` — guaranteeing 34/34 unique stages, ≤ 2× max repeats, 15+ wave repeat spacing, and 4 unique 1× bosses across 45-minute rides).
   - `resistance.ts`: FTP-calibrated FTMS resistance curve (`ftpFraction ≈ k · level% · (rpm / 85)^alpha`), learned in log-space from `cadence3s` and persisted in `profile.gameData.spinfu.calK`. Falls back to ERG only when a trainer lacks resistance mode.
   - `director.ts`: endless workout director with 2-Act boss cadence (boss every 12 waves), progressive FTUE warmup pacing, and a **true per-class least-played-first shuffle bag** (`playCounts` persisted in `checkpoint()`/`resume`) so every stage in a class plays before any repeats while contrasting modes on ties.
   - `sim.ts`: point-in-time cadence (`bike.raw.cadence` fast-smoothed `liveRpm`), 1:1 crank-to-weapon spin mirroring, generous spin-up grace, synchronized curtain choreography, swept-arc orbit defense, front-wheel conveyor cutting (`MEGA WHEEL!!` on `grater_cheese`), 2-act alligator chomping, 16-item weighted Harbor Winch fishing (`caughtSpecies[]`), deepened chill recovery breaks (Laundry 3-phase `wash`/`rinse`/`spin_dry`, Vinyl DJ 33⅓ RPM `GROOVE LOCK!!`), Inverted Factory Siege, Waiter Tightrope Balance with mid-wave Circus Wind Gusts, Bike Carnival Slingshot (cycling 5 projectiles & 3 target setups), Bike Piano Hoist, and Boss Counter Bombs (`SWAT IT BACK!!` → `COUNTER -2!!`).

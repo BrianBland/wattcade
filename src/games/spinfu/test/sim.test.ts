@@ -3,7 +3,7 @@ import { createGameSession, makeRng, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import { createDirectorState, pickNextWave } from '../sim/director';
-import { pairingsForClass, ROSTER } from '../sim/roster';
+import { PAIRING_BY_ID, pairingsForClass, ROSTER } from '../sim/roster';
 import type { SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
 
 function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<string, unknown>) {
@@ -496,15 +496,9 @@ describe('Spin-Fu deterministic simulation', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const s = makeSession('cadence-follow', seed);
       const wave1 = s.sim.snapshot() as SpinFuSnapshot;
-      expect(['steady', 'gold_rush']).toContain(
-        (wave1.pairingId === 'fans_airplanes' ||
-          wave1.pairingId === 'noodles_ducks' ||
-          wave1.pairingId === 'dusters_bunnies' ||
-          wave1.pairingId === 'gloves_butts' ||
-          wave1.pairingId === 'toothbrushes_boots')
-          ? 'steady'
-          : 'other',
-      );
+      const p1 = PAIRING_BY_ID[wave1.pairingId];
+      expect(p1?.mode).toBe('orbit');
+      expect(['steady', 'gold_rush']).toContain(p1?.structure);
       // Advance into wave 2 (still warmup) and ensure it never picks pans_clocks (double_time)
       s.step(30 * 55);
       const wave2 = s.sim.snapshot() as SpinFuSnapshot;
@@ -956,6 +950,66 @@ describe('Spin-Fu deterministic simulation', () => {
       if (snap.phase === 'grade') break;
     }
     expect(sawSwatPrompt).toBe(true);
+  });
+
+  it('runs all 8 PR 3 expansion stages (34 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
+    expect(ROSTER.length).toBe(34);
+
+    // 1. boss_rival_mech: stamps heavy siege units and cracks shields -> boss-defeated / breaches
+    const bossMech = makeSession('target-follow', 501, { pairing: 'boss_rival_mech' });
+    let sawShieldCrack = false;
+    for (let i = 0; i < 30 * 32; i++) {
+      bossMech.step(1);
+      const snap = bossMech.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word === 'SHIELD CRACKED!!' || im.word === 'EMPEROR K.O.!!')) sawShieldCrack = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawShieldCrack).toBe(true);
+
+    // 2. slingshot_balloons: rapid swarm launcher fires into 7-balloon clusters
+    const slingBal = makeSession('sprints', 509, { pairing: 'slingshot_balloons' });
+    let sawBalloons = false;
+    for (let i = 0; i < 30 * 18; i++) {
+      slingBal.step(1);
+      const snap = slingBal.sim.snapshot() as SpinFuSnapshot;
+      if (snap.enemies.some((e) => e.kind === 'balloon_animals')) sawBalloons = true;
+    }
+    expect(sawBalloons).toBe(true);
+    expect((slingBal.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(2);
+
+    // 3. espresso_press: hoists Cafe Espresso Cart up floors smoothly
+    const esp = makeSession('cadence-follow', 521, { pairing: 'espresso_press' });
+    let sawVending = false;
+    for (let i = 0; i < 30 * 24; i++) {
+      esp.step(1);
+      const snap = esp.sim.snapshot() as SpinFuSnapshot;
+      if (snap.enemies.some((e) => e.kind === 'vending')) sawVending = true;
+    }
+    expect(sawVending).toBe(true);
+    expect((esp.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(2);
+
+    // 4. sky_cablecar: zero-bonk alpine chill break reaches SUMMIT REACHED!!
+    const cable = makeSession('cadence-follow', 523, { pairing: 'sky_cablecar' });
+    let sawSummit = false;
+    for (let i = 0; i < 30 * 44; i++) {
+      cable.step(1);
+      const snap = cable.sim.snapshot() as SpinFuSnapshot;
+      if (snap.impacts.some((im) => im.word === 'SUMMIT REACHED!!')) sawSummit = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(sawSummit).toBe(true);
+
+    // 5. Smoke-check remaining 4 new pairings score KOs cleanly
+    for (const [id, script] of [
+      ['boss_gator_king', 'cadence-follow'],
+      ['factory_butts', 'sprints'],
+      ['tightrope_teacups', 'cadence-follow'],
+      ['bubble_parade', 'cadence-follow'],
+    ] as const) {
+      const s = makeSession(script, 541, { pairing: id });
+      s.step(30 * 22);
+      expect((s.sim.snapshot() as SpinFuSnapshot).rider.totalKos).toBeGreaterThan(0);
+    }
   });
 });
 

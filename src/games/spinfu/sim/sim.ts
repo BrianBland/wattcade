@@ -82,6 +82,14 @@ const VINYL_QUIPS = [
   'SMOOTH STUDIO VIBES...',
   'PRESSING PLATINUM WAX...',
 ] as const;
+const CABLECAR_QUIPS = [
+  'GLIDING UP PINE RIDGE...',
+  'PASSING SQUIRREL STATION...',
+  'FRESH MOUNTAIN AIR...',
+  'BREWING ALPINE COCOA...',
+  'SCENIC SUMMIT VIEW...',
+  'COASTING TO THE PEAK...',
+] as const;
 
 function moveStyleFor(kind: EnemyId, isBoss: boolean): MoveStyle {
   if (isBoss) return 'boss';
@@ -1642,14 +1650,23 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   function updateLoadingBreak(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
     const isLaundry = currentPairing.id === 'laundry_spin';
     const isVinyl = currentPairing.id === 'vinyl_dj';
-    const quips = isLaundry ? LAUNDRY_QUIPS : isVinyl ? VINYL_QUIPS : LOADING_QUIPS;
-    const accentCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : '#00f0ff';
-    const doneWord = isLaundry ? 'SPARKLING CLEAN!!' : isVinyl ? 'PLATINUM MIX!!' : 'GAME LOADED!!';
+    const isCable = currentPairing.id === 'sky_cablecar';
+    const quips = isLaundry ? LAUNDRY_QUIPS : isVinyl ? VINYL_QUIPS : isCable ? CABLECAR_QUIPS : LOADING_QUIPS;
+    const accentCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : isCable ? '#39d98a' : '#00f0ff';
+    const doneWord = isLaundry
+      ? 'SPARKLING CLEAN!!'
+      : isVinyl
+        ? 'PLATINUM MIX!!'
+        : isCable
+          ? 'SUMMIT REACHED!!'
+          : 'GAME LOADED!!';
     const stallText = isLaundry
       ? 'CYCLE PAUSED — PEDAL!!'
       : isVinyl
         ? 'RECORD SLOW — KEEP GROOVING!!'
-        : 'CONNECTION SLOW — PEDAL!!';
+        : isCable
+          ? 'CABLE PAUSED — PEDAL!!'
+          : 'CONNECTION SLOW — PEDAL!!';
 
     const inSpinUpGrace = phaseT < tun.spinUpGraceS();
     const active = cadence >= 36 || dRevs > 0.008;
@@ -1676,8 +1693,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       grooveLocked = false;
     }
 
-    const grooveMult = isVinyl && grooveLocked ? 1.25 : 1.0;
-    const fillRate = active ? (2.6 + Math.min(2.4, pace * 1.45)) * grooveMult : 0;
+    const grooveMult = isVinyl && grooveLocked ? 1.2 : 1.0;
+    const fillRate = active ? (2.15 + Math.min(1.65, pace * 1.05)) * grooveMult : 0;
     const prevBucket = Math.floor(loadingPct / 10);
     loadingPct = Math.min(100, loadingPct + fillRate * dt);
     conveyorCuts = Math.round(loadingPct);
@@ -1793,7 +1810,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
    * Only high quantity (fast cadence swarm) or armored mega-units (high wattage torque) breach the rival's spinning defense!
    */
   function updateFactorySiege(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
-    const isHeavy = currentPairing.weightClass === 'heavy';
+    const isBossSiege = currentPairing.weightClass === 'boss';
+    const isHeavy = currentPairing.weightClass === 'heavy' || isBossSiege;
     const def = currentPairing.enemy;
     const inFrenzy = subPhase === 'frenzy' || midRushRemainingS > 0;
 
@@ -1941,13 +1959,31 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         spawnDebrisBurst(rivalCoreX, 1.45, CONVEYOR_Z, 12, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.2, 1.2);
         spawnDebrisBurst(rivalCoreX, 1.6, CONVEYOR_Z, 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.1);
         spawnImpact(rivalCoreX, 2.1, CONVEYOR_Z, 'crash', '#ffd836', {
-          word: isHeavy ? 'CRUSHED!!' : 'BREACHED!!',
+          word: isBossSiege && (conveyorCuts === 3 || conveyorCuts === 6)
+            ? 'SHIELD CRACKED!!'
+            : isBossSiege && conveyorCuts >= 8
+              ? 'EMPEROR K.O.!!'
+              : isHeavy
+                ? 'CRUSHED!!'
+                : 'BREACHED!!',
           accent: '#ff3b7d',
-          ringRadius: 2.8,
-          size: 1.35,
+          ringRadius: isBossSiege ? 3.4 : 2.8,
+          size: isBossSiege ? 1.5 : 1.35,
         });
-        pushCue('golden', { hitStyle: isHeavy ? 'smash' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+        if (isBossSiege && (conveyorCuts === 3 || conveyorCuts === 6)) {
+          pushCue('boss_phase');
+        } else {
+          pushCue('golden', { hitStyle: isHeavy ? 'smash' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+        }
         pushCrowd('cheer', 1.6);
+        if (isBossSiege && conveyorCuts >= 8 && !bossDefeatedThisWave) {
+          bossDefeatedThisWave = true;
+          bossesDefeated++;
+          pushCue('announce', { text: 'EMPEROR K.O.!!', intensity: 1 });
+          ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: currentPairing.id } });
+          finishWave();
+          return;
+        }
       }
     }
   }
@@ -1997,6 +2033,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       clusterId: 0,
     });
 
+    if (currentPairing.id === 'slingshot_balloons') {
+      // Rapid-Fire Swarm Balloon Blitz: 7 festive rainbow balloon targets!
+      const coords = [
+        [3.95, 0, 0],
+        [4.45, -0.78, 1],
+        [4.45, 0.78, 2],
+        [4.95, -1.25, 3],
+        [4.95, 0, 4],
+        [4.95, 1.25, 0],
+        [5.45, 0, 1],
+      ] as const;
+      for (const [px, dz, v] of coords) {
+        if (enemies.length >= MAX_ENEMIES) break;
+        enemies.push(makeTarget('balloon_animals', px, dz, 1.0, (v + launchShotIndex) % 5));
+      }
+      return;
+    }
+
     if (setup === 1) {
       // Setup 2: 3-Machine Retro Soda Vending Pyramid!
       const coords = [
@@ -2037,17 +2091,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function spawnClimbPiano(): void {
-    // Reuse the detailed 3D Grand Piano model (sea_catch variant 7) dangling on the hoist cable at x = -2.25!
+    const isEspresso = currentPairing.id === 'espresso_press';
+    // Hoist the detailed 3D Grand Piano (piano_hoist) or gleaming Cafe Espresso Cart (espresso_press)!
     const pianoVariant = WINCH_CATCH_CATALOG.findIndex((c) => c.id === 'grand_piano');
     enemies = enemies.filter((e) => e.state === 'knocked');
     enemies.push({
       id: nextEntityId++,
-      kind: 'sea_catch',
-      variant: pianoVariant >= 0 ? pianoVariant : 7,
+      kind: isEspresso ? 'vending' : 'sea_catch',
+      variant: isEspresso ? 2 : pianoVariant >= 0 ? pianoVariant : 7,
       x: -2.35,
       z: CONVEYOR_Z,
       y: 0.45,
-      r: 1.05,
+      r: isEspresso ? 0.92 : 1.05,
       hp: 1,
       maxHp: 1,
       facing: 0,
@@ -2062,9 +2117,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       vy: 0,
       vz: 0,
       spinV: 0,
-      rotY: 0.28,
+      rotY: isEspresso ? 0.45 : 0.28,
       rotX: 0,
-      scale: 1.15,
+      scale: isEspresso ? 0.95 : 1.15,
       squash: 1,
       blush: 0,
       hitFlash: 0,
@@ -2108,7 +2163,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           pushCue('hit', { hitStyle: 'gust', combo, rpm: Math.round(spinSpeedRpm) });
         } else {
           windDir = 0;
-          windTimer = 6.5;
+          windTimer = currentPairing.id === 'tightrope_teacups' ? 4.4 : 6.5;
         }
       }
       if (windDir !== 0 && Math.floor(t * 8) !== Math.floor((t - dt) * 8)) {
@@ -2248,7 +2303,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // Wind back the slingshot elastic bands on active pedaling!
     const active = cadence >= 30 || dRevs > 0.008;
     if (active) {
-      const chargeRate = (0.14 + (cadence / 100) * 0.16 + ftpFraction * 0.12) * turboBoost;
+      const swarmMult = currentPairing.weightClass === 'swarm' ? 1.45 : 1.0;
+      const chargeRate = (0.14 + (cadence / 100) * 0.16 + ftpFraction * 0.12) * turboBoost * swarmMult;
       launchCharge = Math.min(1, launchCharge + chargeRate * dt);
       sawdustEmitAccum += dt * (2.5 + launchCharge * 4.5);
       if (sawdustEmitAccum >= 1) {
@@ -2575,6 +2631,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   function finishWave(): void {
     wavesCleared++;
     pairingsCleared.add(currentPairing.id);
+    if (
+      currentPairing.weightClass === 'boss' &&
+      currentPairing.mode !== 'orbit' &&
+      !bossDefeatedThisWave &&
+      (conveyorCuts >= 4 || waveKos >= 6)
+    ) {
+      bossDefeatedThisWave = true;
+      bossesDefeated++;
+      ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: currentPairing.id } });
+    }
     const isLinear = currentPairing.mode !== 'orbit';
     const waveMetric = isLinear ? conveyorCuts : waveKos;
     const prevBest = pairingBests[currentPairing.id] ?? 0;

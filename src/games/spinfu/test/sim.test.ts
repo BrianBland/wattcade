@@ -3,7 +3,7 @@ import { createGameSession, makeRng, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import { createDirectorState, pickNextWave } from '../sim/director';
-import { PAIRING_BY_ID, pairingsForClass, ROSTER } from '../sim/roster';
+import { PAIRING_BY_ID, pairingsForClass, ROSTER, surgeOrbitRadius } from '../sim/roster';
 import type { SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
 
 function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<string, unknown>) {
@@ -1009,6 +1009,178 @@ describe('Spin-Fu deterministic simulation', () => {
       const s = makeSession(script, 541, { pairing: id });
       s.step(30 * 22);
       expect((s.sim.snapshot() as SpinFuSnapshot).rider.totalKos).toBeGreaterThan(0);
+    }
+  });
+
+  it('spawns orbit Golden Surge Runners from the outer rim outside cruise reach and requires an intentional cadence or power surge (ERG + Grade parity)', () => {
+    const pairing = PAIRING_BY_ID['gloves_butts']!;
+    const expectedSurgeR = surgeOrbitRadius(pairing.weapon);
+    const ftp = testProfile().ftp;
+
+    const runManual = (cadence: number, ftpMult: number, seconds = 26) => {
+      const s = createGameSession({
+        game: spinfu,
+        profile: testProfile(),
+        input: new InputHub(),
+        fake: false,
+        seed: 701,
+        simOpts: { pairing: 'gloves_butts' },
+      });
+      const goldenFirstDist = new Map<number, number>();
+      let sawSettledOutsideReach = false;
+      let surgeGoldHits = 0;
+      let maxReach = 0;
+      const seenImpacts = new Set<number>();
+      for (let i = 0; i < 30 * seconds; i++) {
+        s.bikeStore.ingestTrainer({
+          power: Math.round(ftp * pairing.targetFtp * ftpMult),
+          cadence,
+        });
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.phase === 'wave') {
+          if (snap.weapon.reach > maxReach) maxReach = snap.weapon.reach;
+          for (const e of snap.enemies) {
+            if (e.isGolden && e.orbitLife > 0 && e.state === 'approach') {
+              const d = Math.hypot(e.x, e.z);
+              if (!goldenFirstDist.has(e.id)) goldenFirstDist.set(e.id, d);
+              if (Math.abs(d - expectedSurgeR) < 0.25 && snap.weapon.reach + snap.weapon.headRadius * 1.05 < d - e.r * 0.72) {
+                sawSettledOutsideReach = true;
+              }
+            }
+          }
+          for (const im of snap.impacts) {
+            if (seenImpacts.has(im.id)) continue;
+            seenImpacts.add(im.id);
+            if (im.word === 'SURGE GOLD!!') surgeGoldHits++;
+          }
+        }
+        if (snap.phase === 'grade') break;
+      }
+      s.sim.dispose?.();
+      return { goldenFirstDist: [...goldenFirstDist.values()], sawSettledOutsideReach, surgeGoldHits, maxReach };
+    };
+
+    // Negative baseline: steady target cruise NEVER accidentally kills orbiting Golden Surge Runners!
+    const cruise = runManual(pairing.cueRpm, 1.0);
+    expect(cruise.goldenFirstDist.length).toBeGreaterThanOrEqual(1);
+    expect(cruise.goldenFirstDist.every((d) => d > 9.5)).toBe(true);
+    expect(cruise.sawSettledOutsideReach).toBe(true);
+    expect(cruise.surgeGoldHits).toBe(0);
+
+    // Positive (Grade/Cadence Surge): surging +15 RPM above cue whips weapon outward and earns SURGE GOLD!!
+    const cadenceSurge = runManual(pairing.cueRpm + 15, 1.0);
+    expect(cadenceSurge.maxReach).toBeGreaterThan(cruise.maxReach + 0.8);
+    expect(cadenceSurge.surgeGoldHits).toBeGreaterThanOrEqual(1);
+
+    // Positive (ERG/Power Surge): keeping steady cruise cadence while pushing 1.32x target FTP earns SURGE GOLD!!
+    const powerSurge = runManual(pairing.cueRpm, 1.32);
+    expect(powerSurge.maxReach).toBeGreaterThan(cruise.maxReach + 0.8);
+    expect(powerSurge.surgeGoldHits).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never spawns golden surge targets during feather Z1-Z2 recovery orbit waves', () => {
+    for (const id of ['fans_airplanes', 'noodles_ducks', 'dusters_bunnies'] as const) {
+      const s = makeSession('cadence-follow', 709, { pairing: id });
+      let sawGolden = false;
+      for (let i = 0; i < 30 * 55; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.enemies.some((e) => e.isGolden)) sawGolden = true;
+        if (snap.phase === 'grade') break;
+      }
+      s.sim.dispose?.();
+      expect(sawGolden).toBe(false);
+    }
+  });
+
+  it('keeps Heavy Orbit Mega-Targets and Boss Counter Bombs alive across visible outer approaches instead of frame-1 deletion', () => {
+    // 1. Heavy orbit mega_target (salmon_piggy GOLD VAULT!!): spawns at outer rim, survives >1.5s approaching, takes multi-hit torque!
+    const heavy = makeSession('target-follow', 719, { pairing: 'salmon_piggy' });
+    let megaId = -1;
+    let megaFirstDist = 0;
+    let megaTicksAlive = 0;
+    let sawMegaGold = false;
+    for (let i = 0; i < 30 * 44; i++) {
+      heavy.step(1);
+      const snap = heavy.sim.snapshot() as SpinFuSnapshot;
+      const mega = snap.enemies.find((e) => e.isGolden && e.orbitLife === 0 && e.maxHp >= 4 && e.state === 'approach');
+      if (mega) {
+        if (megaId < 0) {
+          megaId = mega.id;
+          megaFirstDist = Math.hypot(mega.x, mega.z);
+        }
+        if (mega.id === megaId) megaTicksAlive++;
+      }
+      if (snap.impacts.some((im) => im.word === 'MEGA GOLD!!')) sawMegaGold = true;
+      if (snap.phase === 'grade') break;
+    }
+    heavy.sim.dispose?.();
+    expect(megaId).toBeGreaterThan(0);
+    expect(megaFirstDist).toBeGreaterThan(9.5);
+    expect(megaTicksAlive).toBeGreaterThan(45); // >1.5s visible approach (not deleted on frame 1!)
+    expect(sawMegaGold).toBe(true);
+
+    // 2. Boss Counter Bombs (boss_duckzilla SWAT IT BACK!!): spawn outside weapon reach, hop visibly inward, and trigger COUNTER -2!!
+    const boss = makeSession('target-follow', 727, { pairing: 'boss_duckzilla' });
+    let bombId = -1;
+    let bombFirstDist = 0;
+    let bombTicksAlive = 0;
+    let sawCounter = false;
+    for (let i = 0; i < 30 * 28; i++) {
+      boss.step(1);
+      const snap = boss.sim.snapshot() as SpinFuSnapshot;
+      const bomb = snap.enemies.find((e) => e.isGolden && !e.isBoss && e.orbitLife === 0 && e.state === 'approach');
+      if (bomb) {
+        if (bombId < 0) {
+          bombId = bomb.id;
+          bombFirstDist = Math.hypot(bomb.x, bomb.z);
+        }
+        if (bomb.id === bombId) bombTicksAlive++;
+      }
+      if (snap.impacts.some((im) => im.word === 'COUNTER -2!!')) sawCounter = true;
+      if (snap.phase === 'grade') break;
+    }
+    boss.sim.dispose?.();
+    expect(bombId).toBeGreaterThan(0);
+    expect(bombFirstDist).toBeGreaterThan(7.5);
+    expect(bombTicksAlive).toBeGreaterThan(20); // visibly approaches from outer arc before impact!
+    expect(sawCounter).toBe(true);
+  });
+
+  it('replaces free random gold on Conveyor and Chomp with earned Streak Gold after 6 clean cuts or bites', () => {
+    for (const id of ['sawmill_logs', 'gator_piranhas'] as const) {
+      // Negative: zero golden freebies at wave start and zero golden spawns when stalling/bonking
+      const stalled = makeSession('idle', 733, { pairing: id });
+      let sawGoldIdle = false;
+      for (let i = 0; i < 30 * 14; i++) {
+        stalled.step(1);
+        const snap = stalled.sim.snapshot() as SpinFuSnapshot;
+        if (snap.enemies.some((e) => e.isGolden)) sawGoldIdle = true;
+      }
+      stalled.sim.dispose?.();
+      expect(sawGoldIdle).toBe(false);
+
+      // Positive: steady clean cuts/bites earn a STREAK GOLD!! target entering visibly from far left (x < -9)
+      const active = makeSession('target-follow', 733, { pairing: id });
+      let goldFirstX = 0;
+      let sawStreakGold = false;
+      const seenGoldIds = new Set<number>();
+      for (let i = 0; i < 30 * 28; i++) {
+        active.step(1);
+        const snap = active.sim.snapshot() as SpinFuSnapshot;
+        for (const e of snap.enemies) {
+          if (e.isGolden && !seenGoldIds.has(e.id)) {
+            seenGoldIds.add(e.id);
+            if (goldFirstX === 0) goldFirstX = e.x;
+          }
+        }
+        if (snap.impacts.some((im) => im.word === 'STREAK GOLD!!')) sawStreakGold = true;
+        if (snap.phase === 'grade') break;
+      }
+      active.sim.dispose?.();
+      expect(goldFirstX).toBeLessThan(-8.5);
+      expect(sawStreakGold).toBe(true);
     }
   });
 });

@@ -5,7 +5,7 @@ import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts'
 import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
-import { PAIRING_BY_ID, ROSTER } from './roster';
+import { PAIRING_BY_ID, ROSTER, surgeOrbitRadius } from './roster';
 import type {
   AudioCue,
   AudioCueKind,
@@ -156,6 +156,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     shakeScale: ctx.tuning.num('shakeScale', 1.0, 0, 1.5, 0.1, 'Camera shake scale (0 for reduced motion comfort)'),
     spinUpGraceS: ctx.tuning.num('spinUpGraceS', 3.5, 0, 8, 0.5, 'Seconds at wave start to spin up/down before penalties apply'),
     loadingBreakS: ctx.tuning.num('loadingBreakS', 900, 60, 1800, 60, 'Active seconds between 4th-wall LOADING MORE GAME intermissions'),
+    surgeRpmDelta: ctx.tuning.num('surgeRpmDelta', 12, 6, 24, 1, 'RPM above cue needed to whip weapon into the outer golden surge ring'),
+    surgeFtpMult: ctx.tuning.num('surgeFtpMult', 1.22, 1.1, 1.5, 0.02, 'Target FTP multiplier needed to whip weapon into the outer golden surge ring'),
+    streakGoldInterval: ctx.tuning.num('streakGoldInterval', 6, 3, 12, 1, 'Clean streak cuts or bites required to earn a golden streak target'),
   };
 
   const saved = ctx.load<SpinFuSave>() ?? {
@@ -225,6 +228,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let megaTargetSpawned = false;
   let goldenSpawnTimer = 8.5;
   let conveyorSpawnCount = 0;
+  let cleanStreak = 0;
+  let pendingStreakGold = 0;
+  let pendingBigCatch = false;
+  let surgeReach = 0;
 
   let currentPairing: WavePairing = ROSTER[0]!;
   let forcedFirstPairing = opts?.pairing && PAIRING_BY_ID[opts.pairing] ? opts.pairing : undefined;
@@ -507,13 +514,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function seedConveyorLine(): void {
-    // Pre-populate the left conveyor belt so logs/stacks/cheese are immediately visible!
+    // Pre-populate the left conveyor belt so logs/stacks/cheese are immediately visible (earned gold comes from clean streaks!)
     const def = currentPairing.enemy;
     const spacing = 2.75;
     conveyorSpawnCount = 0;
     for (let i = 0; i < 4; i++) {
       conveyorSpawnCount++;
-      const isGolden = i === 3;
       enemies.push({
         id: nextEntityId++,
         kind: def.id,
@@ -529,7 +535,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         state: 'approach',
         deathMode: def.deathMode,
         moveStyle: 'march',
-        isGolden,
+        isGolden: false,
         orbitAngle: 0,
         orbitLife: 0,
         vx: 0,
@@ -538,7 +544,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         spinV: 0,
         rotY: Math.PI / 2,
         rotX: 0,
-        scale: isGolden ? 1.12 : 0.94 + ctx.rng() * 0.14,
+        scale: 0.94 + ctx.rng() * 0.14,
         squash: 1,
         blush: 0,
         hitFlash: 0,
@@ -558,7 +564,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     conveyorSpawnCount = 0;
     for (let i = 0; i < 4; i++) {
       conveyorSpawnCount++;
-      const isGolden = i === 3;
       enemies.push({
         id: nextEntityId++,
         kind: 'piranhas',
@@ -574,7 +579,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         state: 'approach',
         deathMode: 'pop',
         moveStyle: 'hop',
-        isGolden,
+        isGolden: false,
         orbitAngle: 0,
         orbitLife: 0,
         vx: 0,
@@ -583,7 +588,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         spinV: 0,
         rotY: Math.PI / 2,
         rotX: 0,
-        scale: isGolden ? 1.18 : 0.95 + ctx.rng() * 0.16,
+        scale: 0.95 + ctx.rng() * 0.16,
         squash: 1,
         blush: 0,
         hitFlash: 0,
@@ -598,19 +603,26 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
-  function pickWinchCatchIndex(preferUncommon = false): number {
+  function pickWinchCatchIndex(isBigOne = false): number {
     if (forcedFirstWinchCatch) {
       const idx = WINCH_CATCH_CATALOG.findIndex((c) => c.id === forcedFirstWinchCatch);
       forcedFirstWinchCatch = undefined;
       if (idx >= 0) return idx;
     }
+    if (isBigOne) {
+      // Pick an oversized uncommon showpiece (Treasure Chest, Grand Piano, Sunken Vending, etc.) so Rare UFO/Sub stay genuinely rare!
+      const showpieces = WINCH_CATCH_CATALOG.map((c, idx) => ({ c, idx })).filter(
+        ({ c, idx }) => idx !== lastWinchVariant && c.tier === 'uncommon',
+      );
+      if (showpieces.length > 0) {
+        return showpieces[Math.floor(ctx.rng() * showpieces.length) % showpieces.length]!.idx;
+      }
+    }
     let totalW = 0;
     const weights: number[] = [];
     for (let i = 0; i < WINCH_CATCH_CATALOG.length; i++) {
       const c = WINCH_CATCH_CATALOG[i]!;
-      let w = i === lastWinchVariant ? c.weight * 0.05 : c.weight;
-      if (preferUncommon && c.tier === 'uncommon') w *= 1.8;
-      if (preferUncommon && c.tier === 'rare') w *= 1.5;
+      const w = i === lastWinchVariant ? c.weight * 0.05 : c.weight;
       weights.push(w);
       totalW += w;
     }
@@ -622,13 +634,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     return 0;
   }
 
-  function spawnWinchCatch(isGolden = false): void {
-    const variant = pickWinchCatchIndex(isGolden);
+  function spawnWinchCatch(isBigOne = false): void {
+    const variant = pickWinchCatchIndex(isBigOne);
     currentWinchVariant = variant;
     lastWinchVariant = variant;
     const def = WINCH_CATCH_CATALOG[variant]!;
     const isRare = def.tier === 'rare';
-    const gold = isGolden || isRare;
+    const gold = isBigOne || isRare;
     winchProgress = 0.14;
     enemies.push({
       id: nextEntityId++,
@@ -654,7 +666,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       spinV: 0,
       rotY: def.rotY,
       rotX: 0,
-      scale: def.scale,
+      scale: isBigOne ? def.scale * 1.16 : def.scale,
       squash: 1,
       blush: 0,
       hitFlash: 0,
@@ -727,7 +739,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     launchFlight = 0;
     launchReloadS = 0;
     launchShotIndex = 0;
-    bossBombTimer = 6.5;
+    bossBombTimer = 4.2;
     climbHeight = 0.08;
     climbSlipping = false;
     climbPulleyAccum = 0;
@@ -743,6 +755,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     countInBeat = 0;
     megaTargetSpawned = false;
     goldenSpawnTimer = 7.5 + ctx.rng() * 3.0;
+    cleanStreak = 0;
+    pendingStreakGold = 0;
+    pendingBigCatch = false;
+    surgeReach = 0;
     bossSpawned = false;
     bossDefeatedThisWave = false;
     spawnTimer = 0.45;
@@ -847,8 +863,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     if (enemies.length >= MAX_ENEMIES) return;
     const def = currentPairing.enemy;
     const isBoss = Boolean(def.isBoss) && !isBossMinion && !isGolden;
-    const w = currentPairing.weapon;
-    const rSpawn = isGolden ? w.orbitRadius + Math.max(0.28, w.centrifugalReach * 0.92) : ARENA_SPAWN_R + radiusOffset;
+    // Golden Surge Runners always glide in visibly from the outer arena rim (never popping inside weapon reach!)
+    const rSpawn = ARENA_SPAWN_R + radiusOffset;
     const variant = Math.floor(ctx.rng() * Math.max(1, def.variants));
     const hp = isBoss
       ? Math.round(def.hp * (1 + Math.min(0.4, (episodeNumber - 1) * 0.1)))
@@ -869,13 +885,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
     }
 
+    const sx = Math.cos(angle) * rSpawn;
+    const sz = Math.sin(angle) * rSpawn;
     enemies.push({
       id: nextEntityId++,
       kind,
       variant,
-      x: Math.cos(angle) * rSpawn,
-      z: Math.sin(angle) * rSpawn,
-      y: kind === 'airplanes' ? 1.05 + ctx.rng() * 0.45 : isGolden ? 0.45 : 0,
+      x: sx,
+      z: sz,
+      y: kind === 'airplanes' ? 1.05 + ctx.rng() * 0.45 : isGolden ? 0.55 : 0,
       r: isBoss ? def.radius : isBossMinion ? 0.56 : isGolden ? def.radius * 1.18 : def.radius,
       hp,
       maxHp: hp,
@@ -886,7 +904,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       moveStyle: def.moveStyle ?? moveStyleFor(kind, isBoss),
       isGolden,
       orbitAngle: angle,
-      orbitLife: isGolden ? 7.0 : 0,
+      orbitLife: isGolden ? 9.5 : 0,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -897,7 +915,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       squash: 1,
       blush: 0,
       hitFlash: 0,
-      hitCooldown: 0,
+      hitCooldown: isGolden ? 0.65 : 0,
       armorStage: isBoss ? 3 : hp > 1 ? 2 : 1,
       scrubbed: false,
       knockLife: 0,
@@ -905,6 +923,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       isBoss,
       clusterId,
     });
+    if (isGolden) {
+      spawnDebrisBurst(sx * 0.85, 1.1, sz * 0.85, 8, 'sparkle', ['#ffd836', '#fff599', '#ffffff'], 4.5, 1.1);
+    }
   }
 
   function updateSpawning(dt: Seconds): void {
@@ -913,12 +934,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const lastSpurtBoost = waveDuration - phaseT <= 8 ? 1.35 : 1.0;
     const rushBoost = midRushRemainingS > 0 ? 1.32 : 1.0;
 
-    // Periodic Golden Surge Target orbiting just outside casual cadence reach!
-    if (!def.isBoss) {
-      goldenSpawnTimer -= dt * (midRushRemainingS > 0 ? 2.2 : 1);
+    // Periodic Golden Surge Runner gliding in from the outer rim to orbit cleanly OUTSIDE cruise reach!
+    // Never spawn on 'feather' recovery waves (keep Z1-Z2 recovery chill — no sprint bait!).
+    if (!def.isBoss && currentPairing.weightClass !== 'feather') {
+      goldenSpawnTimer -= dt * (midRushRemainingS > 0 ? 1.8 : 1);
       if (goldenSpawnTimer <= 0) {
-        goldenSpawnTimer = midRushRemainingS > 0 ? 4.2 : 9.5 + ctx.rng() * 3.5;
-        const alreadyGold = enemies.some((e) => e.isGolden && e.state === 'approach');
+        goldenSpawnTimer = midRushRemainingS > 0 ? 5.2 : 10.5 + ctx.rng() * 3.5;
+        const alreadyGold = enemies.some((e) => e.isGolden && e.orbitLife > 0 && e.state === 'approach');
         if (!alreadyGold) {
           spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.85), 0, false, 0, true);
         }
@@ -1017,7 +1039,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const tailX = approaching.length > 0 ? approaching[approaching.length - 1]!.x : -12;
     if (approaching.length < 6 && tailX > -9.2) {
       conveyorSpawnCount++;
-      const isGolden = midRushRemainingS > 0 ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
+      const isGolden = pendingStreakGold > 0;
+      if (isGolden) pendingStreakGold--;
       enemies.push({
         id: nextEntityId++,
         kind: def.id,
@@ -1148,6 +1171,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             waveBonks++;
             totalBonks++;
             combo = 0;
+            cleanStreak = 0;
             bonkedS = 1.35;
             landSquash = 0.64;
             landSquashVel = -2.4;
@@ -1214,6 +1238,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             waveKos++;
             totalKos++;
             combo++;
+            cleanStreak++;
+            const streakInterval = Math.max(3, Math.round(tun.streakGoldInterval()));
+            if (cleanStreak % streakInterval === 0) {
+              pendingStreakGold++;
+            }
             if (combo > bestCombo) bestCombo = combo;
             const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
             score += Math.round((isMega ? 360 : e.isGolden ? 180 : 60) * mult);
@@ -1252,7 +1281,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             if (e.isGolden) {
               spawnDebrisBurst(0.5, 1.4, CONVEYOR_Z, isMega ? 16 : 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.2);
               spawnImpact(0.5, 1.6, CONVEYOR_Z, 'sparkle', '#ffd836', {
-                word: isMega ? 'AUDITED!!' : 'GOLD!!',
+                word: isMega ? 'AUDITED!!' : 'STREAK GOLD!!',
                 accent: '#ffffff',
                 ringRadius: isMega ? 2.8 : 2.3,
                 size: isMega ? 1.35 : 1.2,
@@ -1350,7 +1379,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const desiredSpacing = inFrenzy ? 2.15 : 3.05;
     if (!inTelegraph && approaching.length < 6 && tailX > -9.2) {
       conveyorSpawnCount++;
-      const isGolden = inFrenzy ? conveyorSpawnCount % 2 === 0 : conveyorSpawnCount % 5 === 0;
+      const isGolden = pendingStreakGold > 0;
+      if (isGolden) pendingStreakGold--;
       enemies.push({
         id: nextEntityId++,
         kind: 'piranhas',
@@ -1431,6 +1461,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         waveBonks++;
         totalBonks++;
         combo = 0;
+        cleanStreak = 0;
         bonkedS = 0.9;
         landSquash = Math.min(landSquash, 0.78);
         landSquashVel = -1.8;
@@ -1454,6 +1485,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         waveKos++;
         totalKos++;
         combo++;
+        cleanStreak++;
+        const streakInterval = Math.max(3, Math.round(tun.streakGoldInterval()));
+        if (cleanStreak % streakInterval === 0) {
+          pendingStreakGold++;
+        }
         if (combo > bestCombo) bestCombo = combo;
         const mult = (inFrenzy ? 1.5 : 1) * (1 + Math.min(3, Math.floor(combo / 8) * 0.5));
         score += Math.round((e.isGolden ? 200 : 65) * mult);
@@ -1475,7 +1511,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (e.isGolden) {
           spawnDebrisBurst(0.15, 1.6, CONVEYOR_Z, 12, 'coin', ['#ffd836', '#fff599'], 7.0, 1.2);
           spawnImpact(0.15, 2.05, CONVEYOR_Z, 'sparkle', '#ffd836', {
-            word: 'GOLD!!',
+            word: 'STREAK GOLD!!',
             accent: '#ffffff',
             ringRadius: 2.3,
             size: 1.25,
@@ -1505,6 +1541,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         waveBonks++;
         totalBonks++;
         combo = 0;
+        cleanStreak = 0;
         bonkedS = 1.2;
         landSquash = Math.min(landSquash, 0.72);
         landSquashVel = -2.0;
@@ -1527,7 +1564,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     let catchItem = enemies.find((e) => e.state === 'approach');
     if (!catchItem) {
-      spawnWinchCatch(midRushRemainingS > 0 || (winchCatchIdx > 0 && winchCatchIdx % 3 === 0));
+      const big = pendingBigCatch;
+      pendingBigCatch = false;
+      spawnWinchCatch(big);
       catchItem = enemies.find((e) => e.state === 'approach')!;
     }
 
@@ -1638,8 +1677,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pushCue(isRare || isUncommon ? 'golden' : 'ko', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       pushCrowd('cheer', 1.8);
 
-      // Hook the next weighted catch!
-      spawnWinchCatch(midRushRemainingS > 0 || winchCatchIdx % 3 === 0);
+      // Hook the next weighted catch (only THE BIG ONE!! or natural rares glow gold)!
+      const nextBig = pendingBigCatch;
+      pendingBigCatch = false;
+      spawnWinchCatch(nextBig);
     }
   }
 
@@ -1839,7 +1880,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const avgFtp = factoryPowerSamples > 0 ? factoryPowerAccum / factoryPowerSamples : ftpFraction;
       factoryPowerAccum = 0;
       factoryPowerSamples = 0;
-      const isMega = isHeavy && (avgFtp >= currentPairing.targetFtp * 0.82 || inFrenzy);
+      const isMega = isHeavy && avgFtp >= currentPairing.targetFtp * (inFrenzy ? 0.76 : 0.84);
       conveyorSpawnCount++;
       if (enemies.length < MAX_ENEMIES) {
         enemies.push({
@@ -2449,7 +2490,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     combo++;
     if (combo > bestCombo) bestCombo = combo;
     const mult = 1 + Math.min(3, Math.floor(combo / 10) * 0.5);
-    score += Math.round((e.isBoss ? 1200 : e.isGolden ? 250 : 25) * mult);
+    const goldPts = e.orbitLife > 0 ? 350 : e.maxHp > 1 ? 320 : 250;
+    score += Math.round((e.isBoss ? 1200 : e.isGolden ? goldPts : 25) * mult);
     hype = Math.min(100, hype + (e.isBoss ? 25 : e.isGolden ? 12 : 2.8));
     ratingsPct = Math.min(100, ratingsPct + (e.isBoss ? 8 : e.isGolden ? 2.5 : 0.45));
     happyS = Math.max(happyS, e.isGolden ? 0.9 : 0.5);
@@ -2505,9 +2547,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       ? 'K.O.!!'
       : e.isGolden && currentPairing.weightClass === 'boss'
         ? 'COUNTER!!'
-        : e.isGolden
-          ? 'GOLD!!'
-          : clusterWord;
+        : e.isGolden && e.orbitLife > 0
+          ? 'SURGE GOLD!!'
+          : e.isGolden && e.maxHp > 1
+            ? 'MEGA GOLD!!'
+            : e.isGolden
+              ? 'GOLD!!'
+              : clusterWord;
     if (e.isGolden) {
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.65);
       spawnDebrisBurst(e.x, 1.1, e.z, 14, 'coin', ['#ffd836', '#fff599'], 7.6, 1.25);
@@ -2753,9 +2799,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const w = currentPairing.weapon;
     const speedFactor = Math.max(0, Math.min(1, (cadence - 50) / 60));
     const powerFactor = Math.max(0, Math.min(1, ftpF / 1.12));
-    const extend = w.centrifugalReach * Math.max(speedFactor, powerFactor) * 1.15;
-    const feverBonus = weaponHeat >= 0.72 ? 0.3 : 0;
-    return w.orbitRadius + extend + feverBonus;
+    // Keep steady-cruise reach cleanly inside surgeOrbitRadius(w) so orbiting Golden Surge Runners
+    // require an intentional cadence OR power surge to whip the weapon outward and snag them!
+    const cruiseExtend = Math.min(0.28, w.centrifugalReach * 0.5) * Math.max(speedFactor, powerFactor);
+    const feverBonus = weaponHeat >= 0.72 ? 0.12 : 0;
+    const surgeExtend = surgeReach * 1.48;
+    return w.orbitRadius + cruiseExtend + feverBonus + surgeExtend;
   }
 
   function update(dt: Seconds): void {
@@ -2801,6 +2850,23 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const rawCad = bike.raw.cadence > 0 ? bike.raw.cadence : instRpm > 0 ? instRpm : 0;
     liveRpm += (rawCad - liveRpm) * Math.min(1, dt * 12);
     spinSpeedRpm += (Math.max(liveRpm, instRpm) - spinSpeedRpm) * Math.min(1, dt * 10);
+
+    // Smooth intentional centrifugal surge reach (ERG + Grade parity: triggers on +RPM surge OR +FTP/sprint surge!)
+    const surgeBand = activeCadenceBand();
+    const surgeDelta = Math.max(6, tun.surgeRpmDelta());
+    const surgeCadStart = surgeBand.cueRpm + surgeDelta * 0.45;
+    const cadenceSurge = Math.max(0, Math.min(1, (liveRpm - surgeCadStart) / (surgeDelta * 0.55)));
+    const waveTargetFtp = Math.max(0.35, currentPairing.targetFtp * tun.intensityScale());
+    const surgeMult = Math.max(1.1, tun.surgeFtpMult());
+    const surgeFtpStart = waveTargetFtp * (1 + (surgeMult - 1) * 0.45);
+    const surgeFtpSpan = Math.max(0.05, waveTargetFtp * (surgeMult - 1) * 0.55);
+    const powerSurge = Math.max(
+      Math.max(0, Math.min(1, (bike.ftpFraction - surgeFtpStart) / surgeFtpSpan)),
+      bike.sprinting ? 0.92 : 0,
+    );
+    const targetSurge =
+      phase === 'wave' && currentPairing.mode === 'orbit' ? Math.max(cadenceSurge, powerSurge) : 0;
+    surgeReach += (targetSurge - surgeReach) * Math.min(1, dt * (targetSurge > surgeReach ? 7.5 : 4.2));
 
     const linearRiderX = (m: WavePairing['mode']): number =>
       m === 'orbit' || m === 'balance' ? 0 : m === 'factory' ? -4.35 : m === 'launcher' ? -4.2 : 2.65;
@@ -3016,11 +3082,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             midRushRemainingS = Math.max(6.0, remainingS);
             pushCue('mid_rush', { text: midRushLabel });
             pushCrowd('cheer', 1.2);
-            // Pre-stage a tight golden school far upstream so Act 2 bursts visibly into view on beat 1!
+            // Pre-stage a tight school far upstream so Act 2 bursts visibly into view on beat 1 (lead fish glows gold if earned by Act 1 streak!)
             if (currentPairing.mode === 'chomp') {
               const def = currentPairing.enemy;
+              const earnedAct1Gold = cleanStreak >= 4;
               for (let k = 0; k < 3; k++) {
                 conveyorSpawnCount++;
+                const isGoldFish = earnedAct1Gold && k === 2;
                 enemies.push({
                   id: nextEntityId++,
                   kind: 'piranhas',
@@ -3036,7 +3104,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
                   state: 'approach',
                   deathMode: 'pop',
                   moveStyle: 'hop',
-                  isGolden: k % 2 === 0,
+                  isGolden: isGoldFish,
                   orbitAngle: 0,
                   orbitLife: 0,
                   vx: 0,
@@ -3045,7 +3113,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
                   spinV: 0,
                   rotY: Math.PI / 2,
                   rotX: 0,
-                  scale: k % 2 === 0 ? 1.22 : 1.0,
+                  scale: isGoldFish ? 1.22 : 1.0,
                   squash: 1,
                   blush: 0,
                   hitFlash: 0,
@@ -3116,14 +3184,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               clusterId: 0,
             });
           } else if (currentPairing.mode === 'winch') {
-            // Upgrade the active or next catch into THE BIG ONE (Giant Golden Toy Whale)!
-            const cur = enemies.find((e) => e.state === 'approach');
-            if (cur && winchProgress < 0.55) {
-              cur.variant = 3;
-              cur.isGolden = true;
-              cur.scale = 1.38;
-              winchCatchIdx = 3;
-            }
+            // Queue THE BIG ONE!! so the next fresh catch hooked from the deep is a gleaming golden showpiece (no mid-haul morph!)
+            pendingBigCatch = true;
           } else if (currentPairing.mode === 'orbit') {
             // Heavy orbit wave spawns a giant golden armored Mega Target marching straight in!
             const def = currentPairing.enemy;
@@ -3331,19 +3393,29 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       // During the opening spin-up grace window, hold enemies gently outside the inner ring so riders can spin up!
       const graceSlow = inSpinUpGrace && dist < hitMaxR + 1.2 ? 0.28 : 1.0;
       const underPaceBoost = !e.isBoss && cadenceDeficit > 0.08 ? 1 + Math.min(0.65, cadenceDeficit * 1.8) : 1.0;
-      const baseSpeed = currentPairing.enemy.speed * speedMult * graceSlow * underPaceBoost;
+      const baseSpeed =
+        !e.isBoss && e.isGolden && currentPairing.weightClass === 'boss'
+          ? Math.max(2.6, currentPairing.enemy.speed * 2.1)
+          : currentPairing.enemy.speed * speedMult * graceSlow * underPaceBoost;
 
-      // Golden Bonus Targets orbit tantalizingly at the surge rim — surge RPM to whip your weapon out & snag them!
-      if (e.isGolden) {
+      // Golden Surge Runners glide in visibly from the outer rim to orbit cleanly OUTSIDE cruise reach!
+      // Only orbiting surge runners (orbitLife > 0) use this branch — marching Heavy Mega-Targets & Boss Counter Bombs use standard approach!
+      if (e.isGolden && e.orbitLife > 0) {
         e.orbitLife -= dt;
-        e.orbitAngle = wrapAngle(e.orbitAngle + dt * 0.85);
-        const orbitR = w.orbitRadius + Math.max(0.26, w.centrifugalReach * 0.85);
-        e.x = Math.cos(e.orbitAngle) * orbitR;
-        e.z = Math.sin(e.orbitAngle) * orbitR;
+        e.orbitAngle = wrapAngle(e.orbitAngle + dt * 0.92);
+        const targetOrbitR = surgeOrbitRadius(w);
+        const nextR =
+          e.orbitLife < 1.1
+            ? dist + 7.2 * dt
+            : dist > targetOrbitR
+              ? Math.max(targetOrbitR, dist - 5.8 * dt)
+              : targetOrbitR;
+        e.x = Math.cos(e.orbitAngle) * nextR;
+        e.z = Math.sin(e.orbitAngle) * nextR;
         e.y = 0.55 + Math.sin(e.wobble * 1.5) * 0.28;
         e.rotY = -e.orbitAngle;
         e.wobble += dt * 9;
-        if (e.orbitLife <= 0) {
+        if (e.orbitLife <= 0 || nextR > ARENA_SPAWN_R + 1.8) {
           enemies.splice(i, 1);
           continue;
         }
@@ -3354,23 +3426,28 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         e.z += (nz * radialStep + tangentZ * 1.25) * dt;
         e.rotY = Math.atan2(nx, nz);
         e.wobble += dt * 7;
-        // Telegraphed Boss Lob: every ~7.5s the boss lobs a golden Quack-Bomb / Clutter-Bomb you can spin-counter back!
+        // Telegraphed Boss Lob: every ~7.5s the boss hurls a golden Quack-Bomb / Clutter-Bomb out to an outer lob arc
+        // so the rider sees "SWAT IT BACK!!" and watches it bounce in from outside weapon reach to counter-hit!
         bossBombTimer -= dt;
         if (bossBombTimer <= 0 && enemies.length < MAX_ENEMIES) {
           bossBombTimer = 7.5;
           const bAng = Math.atan2(e.z, e.x);
+          const lobAngle = wrapAngle(bAng + 0.55);
+          const lobR = Math.min(9.4, Math.max(dist + 2.8, 8.2));
+          const bx = Math.cos(lobAngle) * lobR;
+          const bz = Math.sin(lobAngle) * lobR;
           const bombKind: EnemyId = e.kind === 'duckzilla' ? 'ducks' : 'clocks';
           enemies.push({
             id: nextEntityId++,
             kind: bombKind,
             variant: 0,
-            x: e.x + nx * 1.2,
-            z: e.z + nz * 1.2,
-            y: 0.9,
+            x: bx,
+            z: bz,
+            y: 2.4,
             r: 0.72,
             hp: 1,
             maxHp: 1,
-            facing: bAng + Math.PI,
+            facing: lobAngle + Math.PI,
             wobble: 0,
             state: 'approach',
             deathMode: 'launch',
@@ -3382,13 +3459,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             vy: 0,
             vz: 0,
             spinV: 0,
-            rotY: Math.atan2(nx, nz),
+            rotY: Math.atan2(-Math.cos(lobAngle), -Math.sin(lobAngle)),
             rotX: 0,
             scale: 1.28,
             squash: 0.75,
             blush: 0,
             hitFlash: 0,
-            hitCooldown: 0,
+            hitCooldown: 0.75,
             armorStage: 1,
             scrubbed: false,
             knockLife: 0,
@@ -3396,6 +3473,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             isBoss: false,
             clusterId: 0,
           });
+          spawnDebrisBurst(bx, 2.2, bz, 8, 'sparkle', ['#ffd836', '#ff3b7d', '#ffffff'], 5.2, 1.15);
           spawnImpact(e.x, 2.5, e.z, 'wind', '#ffd836', {
             word: 'SWAT IT BACK!!',
             accent: '#ff3b7d',
@@ -3413,7 +3491,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             const zig = Math.cos(e.wobble * 0.5) * 1.15;
             e.x += (nx * baseSpeed * (0.7 + hopPhase * 0.6) + tangentX * zig) * dt;
             e.z += (nz * baseSpeed * (0.7 + hopPhase * 0.6) + tangentZ * zig) * dt;
-            e.y = hopPhase * 0.68;
+            e.y = Math.max(hopPhase * 0.68, e.y - dt * 2.2);
             break;
           }
           case 'swoop': {
@@ -3473,7 +3551,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
 
       const dCenter = Math.hypot(e.x, e.z);
-      if (!inSpinUpGrace && !e.isBoss && !e.isGolden && dCenter <= RIDER_HIT_R + e.r * 0.45) {
+      if (!inSpinUpGrace && !e.isBoss && !(e.isGolden && e.orbitLife > 0) && dCenter <= RIDER_HIT_R + e.r * 0.45) {
         e.state = 'cling';
         e.clingAngle = Math.atan2(e.z, e.x);
         if (e.clusterId > 0) {
@@ -3534,16 +3612,20 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     const threshold = def.armorThreshold ?? 0;
     const strongHit =
-      e.isGolden ||
+      (e.isGolden && e.maxHp <= 1) ||
       threshold <= 0 ||
       ftpFraction >= threshold * 0.9 * tun.intensityScale() ||
       weaponHeat >= 0.78;
 
     const dmg = e.isBoss
       ? (ftpFraction >= currentPairing.targetFtp * 0.85 ? 2 : 1)
-      : strongHit
-        ? Math.max(1, e.maxHp)
-        : 1;
+      : e.isGolden && e.maxHp > 2
+        ? strongHit
+          ? 2
+          : 1
+        : strongHit
+          ? Math.max(1, e.maxHp)
+          : 1;
 
     e.hp -= dmg;
     e.hitFlash = 1;

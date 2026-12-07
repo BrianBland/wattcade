@@ -20,6 +20,7 @@ This file is both the product spec and the execution plan for Claude Code. **Orc
 - **Handoff:** each agent finishes by writing `<folder>/NOTES.md`, at most 40 lines: public API, how to test, known gaps, CONTRACT-REQUESTs. The orchestrator integrates from `NOTES.md` files and test output, not by reading all the source.
 - **Licensing:** the reference projects below are GPL-3.0. Implement from the protocol facts written in this spec; **do not copy code** from them.
 - **Bluetooth is untestable in CI.** Put all byte parsing and encoding in pure functions, with unit tests built from the test vectors in this spec. Keep the thin Web Bluetooth glue separate from them.
+- **Git & commits (trunk-based development):** every commit goes straight to `main` using **Conventional Commits** (`<type>(<scope>): <description>`, imperative lowercase, no trailing period; types `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`, `build`, `style`, `revert`; `!` / `BREAKING CHANGE:` for breaking changes). Keep `main` always green with small, one-game commits and rider-facing subjects (see `AGENTS.md`).
 
 ## §1 Hardware and protocol facts (source of truth)
 

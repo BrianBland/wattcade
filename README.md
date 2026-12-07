@@ -148,3 +148,7 @@ Enable **Connect → Media server**, then search YouTube/SoundCloud or paste a t
 windows for buffered playback and JIT analysis (180s ahead by default, adjustable from 120–240s).
 Online automix uses estimated crossfades.
 See [setup and deployment instructions](docs/CADENZA_STREAMING.md).
+
+## Commits & workflow
+
+This repo uses **trunk-based development** straight to `main` and **Conventional Commits** (`<type>(<scope>): <description>`, e.g. `feat(dungeon): gel slime hops leave a goo trail`, `fix(td): aim mortar barrel at landing point`). Keep `main` green with small, single-area commits and player-facing subjects; see [`AGENTS.md`](AGENTS.md) for the full shipping rules.

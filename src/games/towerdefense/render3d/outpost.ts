@@ -34,9 +34,9 @@ const beltMat = new THREE.MeshStandardMaterial({ map: BELT_TEX, roughness: 0.85,
 const ember = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.2, 0.25) });
 const emberGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.45, 0.08), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
 const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 0.9), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const COIL_ON = new THREE.Color(1.2, 0.55, 3.6), COIL_OFF = new THREE.Color(0.1, 0.05, 0.25);
+const COIL_ON = new THREE.Color(3.6, 0.76, 3.56), COIL_OFF = new THREE.Color(0.26, 0.05, 0.25);
 const coilMats = Array.from({ length: RAIL_COILS }, () => new THREE.MeshBasicMaterial({ color: COIL_OFF.clone() }));
-const railFillMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.7, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+const railFillMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.94, 3.96), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 // the Gatling fires blue: an electric-blue muzzle flash and blue tracers
 const gatFlash = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.8, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.6, 4.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -45,7 +45,7 @@ const HEAT_OFF = new THREE.Color(0.05, 0.045, 0.04), HEAT_ON = new THREE.Color(2
 const heatMat = new THREE.MeshBasicMaterial({ color: HEAT_OFF.clone() });
 const gaugeFace = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 0.8, 0.65) });
 const pilotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.2, 3.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-const CAP_ON = new THREE.Color(1.5, 0.7, 4), CAP_OFF = new THREE.Color(0.06, 0.03, 0.12);
+const CAP_ON = new THREE.Color(4, 0.94, 3.87), CAP_OFF = new THREE.Color(0.13, 0.03, 0.11);
 const capMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: CAP_OFF.clone() }));
 const SCORCH = paint(128, 128, (x, y) => { const r = Math.hypot(x - 64, y - 64) / 64 + (fbm(x / 10, y / 10, 31) - 0.5) * 0.6; const a = Math.max(0, Math.min(1, (1 - r) * 1.6)) * 255; return [a, a, a]; }, false);
 const scorchMat = new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 0.95, alphaMap: SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -370,7 +370,7 @@ export class Outpost {
       const p = px(381.73, 417.18); this.looseBoss.position.set(p.x * 0.06, -0.05, p.z * 0.06); this.looseBoss.rotation.set(0.35 + Math.sin(t * 2.1) * 0.05, 0, 0.2);
       const on = Math.sin(t * 23) * Math.sin(t * 7.3) > 0.55; this.spark.visible = on; this.spark.position.set(p.x * 0.97, 0.12, p.z * 0.97); this.spark.scale.setScalar(0.5 + this.R());
     }
-    this.light.color.setHex(gat ? 0x5aa0ff : this.head === 'rail' ? 0xa070ff : 0xffb050); this.light.intensity = 0.6 + (this.fireT > 0 ? 1.5 : 0) + this.recoil;
+    this.light.color.setHex(gat ? 0x5aa0ff : this.head === 'rail' ? 0xff82ee : 0xffb050); this.light.intensity = 0.6 + (this.fireT > 0 ? 1.5 : 0) + this.recoil;
   }
 }
 

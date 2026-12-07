@@ -1,13 +1,13 @@
 // Dynamo's wrong-weapon nudge (the shell's Coach decides whether the rider sees it). Pure and deterministic: it keeps
 // the turret's recent hits on each brood and the rider's mounts, against sim time. No DOM, no rng.
 import type { Button, CoachCue } from '../../../contracts';
-import { ELEMENTS, WEAPON_NAME, type Element, type Weapon } from './defs';
+import { ELEMENTS, ELEMENT_NAME, WEAPON_NAME, type Element, type Weapon } from './defs';
 
 export const WEAPON_MATCH_CUE = 'td.weapon-match';
 /** Face buttons that mount each weapon (Y / B / Z). */
-export const WEAPON_BUTTON: Record<Weapon, Button> = { gatling: 'y', flame: 'b', rail: 'z' };
+export const WEAPON_BUTTON: Record<Weapon, Button> = { gatling: 'y', flame: 'z', rail: 'b' };
 /** Brood colours for the pulse (match the renderer's theme). */
-export const BROOD_TINT: Record<Element, string> = { blue: '#5cc8ff', red: '#ff6a3d', purple: '#cf7dff' };
+export const BROOD_TINT: Record<Element, string> = { blue: '#5cc8ff', red: '#ff7040', purple: '#ec4cb0' };
 
 export interface WeaponCoachTuning {
   /** Turret hits remembered per brood (since the current weapon was mounted). */
@@ -88,7 +88,7 @@ export class WeaponCoach {
     const w = this.wrong(v);
     if (!w) return [];
     return [{ id: WEAPON_MATCH_CUE, kind: 'nudge', priority: 3,
-      show: { button: WEAPON_BUTTON[w.strong], tint: BROOD_TINT[w.el], text: `${cap(w.el)} leads · mount the ${WEAPON_NAME[w.strong]}` } }];
+      show: { button: WEAPON_BUTTON[w.strong], tint: BROOD_TINT[w.el], text: `${cap(ELEMENT_NAME[w.el])} leads · mount the ${WEAPON_NAME[w.strong]}` } }];
   }
 }
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

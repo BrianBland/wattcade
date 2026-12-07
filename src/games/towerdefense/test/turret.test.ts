@@ -83,7 +83,7 @@ describe('input map (#120)', () => {
     expect(hints.get('shiftersL')).toBe('Tier III'); expect(hints.get('shiftersR')).toBe('Tier III');
     expect(hints.get('paddles')).toBe('Step target');
     expect(hints.get('a')).toBe('Build menu at the selected pad'); expect(hints.get('dpad')).toBe('Select a pad');
-    expect(hints.get('y')).toBe('Mount the Gatling'); expect(hints.get('b')).toBe('Mount the Fireball'); expect(hints.get('z')).toBe('Mount the Railgun');
+    expect(hints.get('y')).toBe('Mount the Gatling'); expect(hints.get('z')).toBe('Mount the Fireball'); expect(hints.get('b')).toBe('Mount the Railgun');
   });
   it('the paddles step a target lock along the queue; it decays, and a held paddle keeps it fresh', () => {
     const pad = new Pad(), s = session(pad, 'idle'); // a rider at rest: the turret doesn't fire, so locked aliens live on

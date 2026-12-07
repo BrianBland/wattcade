@@ -468,7 +468,7 @@ export class TdRenderer implements GameRenderer {
       } else if (h.element === 'red') { // fuel spatters out as burning embers
         for (let i = 0; i < 5 && room(); i++) { const a = Math.random() * TAU, v = (8 + Math.random() * 12) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * SQUASH - 4 * k, age: 0, life: 0.35 + Math.random() * 0.2, size: (0.3 + Math.random() * 0.25) * k, color: '', kind: 'ember', spin: Math.random() * TAU }); }
       } else { // armour plate chips
-        for (let i = 0; i < 4 && room(); i++) { const a = Math.random() * TAU, v = (10 + Math.random() * 16) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.4, size: (0.6 + Math.random() * 0.4) * k, color: Math.random() < 0.5 ? '#3d2a5c' : COL.purple, kind: 'shard', rot: a, spin: (Math.random() - 0.5) * 14 }); }
+        for (let i = 0; i < 4 && room(); i++) { const a = Math.random() * TAU, v = (10 + Math.random() * 16) * k; this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.4, size: (0.6 + Math.random() * 0.4) * k, color: Math.random() < 0.5 ? '#612c57' : COL.purple, kind: 'shard', rot: a, spin: (Math.random() - 0.5) * 14 }); }
       }
     } else if (h.cls === 'resisted') {
       this.burst(x, y, '#c8ccd2', 3, 24 * k, 0.35 * k, 0.22);
@@ -1187,7 +1187,7 @@ export class TdRenderer implements GameRenderer {
       g.save(); g.lineWidth = Math.max(2, this.k * 0.7); g.lineCap = 'round';
       for (let i = 0; i < plates; i++) {
         const a = t * 0.6 + i * TAU / plates;
-        g.strokeStyle = i < lit ? COL.purple : 'rgba(198,148,255,0.15)'; g.globalAlpha = i < lit ? 0.85 : 1;
+        g.strokeStyle = i < lit ? COL.purple : 'rgba(240,140,210,0.15)'; g.globalAlpha = i < lit ? 0.85 : 1;
         g.beginPath(); g.arc(x, y, r, a + 0.08, a + TAU / plates - 0.08); g.stroke();
       }
       g.restore();

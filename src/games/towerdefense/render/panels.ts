@@ -1,7 +1,7 @@
 // DOM foreground: the shell's font with the game's own riveted-plate theme (theme.ts). The map stays Canvas 2D.
 import { knownLevel } from '../sim/levelCache';
 import { BOSS_ESCALATION } from '../sim/boss';
-import { WEAPONS, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
+import { ELEMENT_NAME, WEAPONS, WEAPON_ELEMENT, WEAPON_NAME, type Element, type Weapon } from '../sim/defs';
 import type { RadarBlip, RadarView, TdSnapshot } from '../sim/types';
 import { powerState, roman, tierGain } from '../sim/tiers';
 import type { Box, TdLayout } from './layout';
@@ -82,12 +82,12 @@ const CSS = `
 .td-guide { grid-area:guide; min-width:0; display:flex; flex-direction:column; gap:4px; }
 .td-hud .td-gain b { color:var(--td-text); font-weight:700; }
 .td-hud .td-gain { margin:0; font-size:12px; color:var(--td-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.td-charge { position:relative; height:16px; border-radius:2px; background:#160d22; box-shadow:inset 0 1px 3px #000; overflow:hidden; }
-.td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #c790ff, #7a3fd0); }
-.td-charge.ready > i { box-shadow:0 0 10px #c790ff; animation:td-charge-pulse 0.9s ease-in-out infinite alternate; }
+.td-charge { position:relative; height:16px; border-radius:2px; background:#240e1f; box-shadow:inset 0 1px 3px #000; overflow:hidden; }
+.td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #ffa4e4, #d34ab6); }
+.td-charge.ready > i { box-shadow:0 0 10px #ffa4e4; animation:td-charge-pulse 0.9s ease-in-out infinite alternate; }
 @keyframes td-charge-pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
 .td-hud:not([data-column=true]) .td-charge { height:6px; } .td-hud:not([data-column=true]) .td-charge > span { display:none; }
-.td-charge > span { position:relative; display:block; padding-left:6px; font-size:10px; line-height:16px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#f3e8ff; text-shadow:0 1px 2px #000; }
+.td-charge > span { position:relative; display:block; padding-left:6px; font-size:10px; line-height:16px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#ffd6f4; text-shadow:0 1px 2px #000; }
 .td-next { color:var(--dim); font-size:15px; text-align:right; }
 .td-next > .td-radar { width:min(260px, 100%); margin-left:auto; text-align:left; }
 .td-next > span { display:block; }
@@ -133,12 +133,12 @@ const CSS = `
   background:radial-gradient(circle, var(--c) 0 16%, color-mix(in srgb, var(--c) 50%, transparent) 34%, color-mix(in srgb, var(--c) 12%, transparent) 54%, transparent 70%); }
 .td-radar.v .td-blip { --bmax:36px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
 .td-radar.h .td-blip { --bmax:20px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
-/* the enemies' own body colours (sprites COL), not the lighter UI tints: purple has to read as violet, not pink */
-.td-blip.red { --c:#ff5a3c; } .td-blip.purple { --c:#a95cff; }
+/* the enemies' own body colours (sprites COL), not the lighter UI tints: orange and magenta match the Z and B keys */
+.td-blip.red { --c:#f0602e; } .td-blip.purple { --c:#d83c9e; }
 /* Stalkers rotate through the three colours, like the aliens themselves */
 @property --c { syntax:'<color>'; inherits:false; initial-value:#4aa8ff; }
 .td-blip.prism { animation:td-prism 12s linear infinite; }
-@keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#ff5a3c; } 66%, 94% { --c:#a95cff; } 100% { --c:#4aa8ff; } }
+@keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#f0602e; } 66%, 94% { --c:#d83c9e; } 100% { --c:#4aa8ff; } }
 @media (prefers-reduced-motion: reduce) { .td-blip.prism { animation-duration:36s; } }
 .td-blip.air { opacity:.8; background:radial-gradient(circle, color-mix(in srgb, var(--c) 35%, transparent) 0, transparent 65%); }
 .td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; border:solid #cfeefc; border-width:1.5px 0 0 1.5px; }
@@ -338,11 +338,11 @@ export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize, coach
     ? `<b class="td-blip boss ${b.color}" style="--p:${f3(p)};--x:${f3(x)}" title="Boss"></b>`
     : `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}${cue && b.color === cue.el ? ' coach' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}${cue && b.color === cue.el ? `;--coach:${cue.tint}` : ''}"></i>`).join('');
   const call = cue && coach ? `<b class="td-coach" style="--coach:${cue.tint}">${esc(coachCopy(cue.el, coach))}</b>`
-    : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${r.lead} leads` : 'Clear'}</b>`;
+    : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${ELEMENT_NAME[r.lead]} leads` : 'Clear'}</b>`;
   const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small>${call}</div>`;
   const axis = `<div class="td-radar-axis"><small>+${horizon}s</small><small>in reach</small></div>`;
   const names = cols > 1 ? `<div class="td-radar-lanes">${Array.from({ length: cols }, (_, i) => `<small>Road ${i + 1}</small>`).join('')}</div>` : '';
-  return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${r.lead} leads` : ''}">${head}`
+  return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${ELEMENT_NAME[r.lead]} leads` : ''}">${head}`
     + `${dir === 'v' ? axis : ''}<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${blips}</div></div>${dir === 'v' ? names : ''}</div>`;
 }
 // Snapshot strings are game-owned, but garage descriptions may contain a profile-derived value.
@@ -376,7 +376,7 @@ const ARM: Record<Weapon, { brood: Element; icon: string }> = {
 export function armsHtml(s: TdSnapshot, coach: Weapon | null = null): string {
   return `<div class="td-arms" role="group" aria-label="Weapons">${WEAPONS.map((w) => {
     const on = s.weapon === w, mounting = on && s.swapLeft > 0, fill = mounting ? 1 - s.swapLeft / Math.max(1e-3, s.swapS) : 0;
-    return `<button class="td-arm${on && !mounting ? ' on' : ''}${coach === w && !on ? ' coach' : ''}" style="--arm:${color(ARM[w].brood)}" data-command="weapon" data-weapon="${w}" aria-pressed="${on}" aria-label="${WEAPON_NAME[w]}, strong vs ${ARM[w].brood}${mounting ? ', mounting' : ''}">`
+    return `<button class="td-arm${on && !mounting ? ' on' : ''}${coach === w && !on ? ' coach' : ''}" style="--arm:${color(ARM[w].brood)}" data-command="weapon" data-weapon="${w}" aria-pressed="${on}" aria-label="${WEAPON_NAME[w]}, strong vs ${ELEMENT_NAME[ARM[w].brood]}${mounting ? ', mounting' : ''}">`
       + `${mounting ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
   }).join('')}</div>`;
 }
@@ -556,7 +556,7 @@ export class TdHud {
     const forecast = incoming
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
       : L.objective ? '' : radarHtml(s, 'h', this.scope.h, this.coachWeapon);
-    const counters = { gatling: 'blue', flame: 'red', rail: 'purple' }[s.weapon];
+    const counters = ELEMENT_NAME[WEAPON_ELEMENT[s.weapon]];
     this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s, this.coachWeapon) : ''}</div>${run ? tierHtml(s, extras.shiftK ?? 0) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
@@ -627,11 +627,11 @@ export function loadingHtml(s: TdSnapshot, art: ArtLookup): string {
 export function coachBrood(s: Pick<TdSnapshot, 'boss' | 'radar'>): Element | null {
   return s.boss && s.boss.id ? s.boss.color : s.radar?.lead ?? null;
 }
-/** The radar header while the wrong-weapon nudge shows: "RED leads · FIREBALL ✓". */
-export function coachCopy(el: Element, w: Weapon): string { return `${el.toUpperCase()} leads · ${WEAPON_NAME[w].toUpperCase()} ✓`; }
+/** The radar header while the wrong-weapon nudge shows: "ORANGE leads · FIREBALL ✓". */
+export function coachCopy(el: Element, w: Weapon): string { return `${ELEMENT_NAME[el].toUpperCase()} leads · ${WEAPON_NAME[w].toUpperCase()} ✓`; }
 
 export function matchupCopy(s: Pick<TdSnapshot, 'matchup'>, element: Element): string {
   const strong = WEAPONS.reduce((a, b) => s.matchup[b][element] > s.matchup[a][element] ? b : a);
   const resisted = WEAPONS.reduce((a, b) => s.matchup[b][element] < s.matchup[a][element] ? b : a);
-  return `${element.toUpperCase()} BROOD · ${WEAPON_NAME[strong].toUpperCase()} ✓ · ${WEAPON_NAME[resisted].toUpperCase()} ✗`;
+  return `${ELEMENT_NAME[element].toUpperCase()} BROOD · ${WEAPON_NAME[strong].toUpperCase()} ✓ · ${WEAPON_NAME[resisted].toUpperCase()} ✗`;
 }

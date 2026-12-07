@@ -21,7 +21,7 @@ describe('WeaponCoach (the wrong-weapon trigger)', () => {
     const [cue] = c.cues(view());
     expect(cue).toMatchObject({ id: WEAPON_MATCH_CUE, kind: 'nudge', priority: 3, show: { button: WEAPON_BUTTON.rail, tint: BROOD_TINT.purple } });
     expect(cue.show!.text!.split(/\s+/).length).toBeLessThanOrEqual(8);
-    expect(cue.show!.text).toBe('Purple leads · mount the Railgun');
+    expect(cue.show!.text).toBe('Magenta leads · mount the Railgun');
   });
   it('stays quiet for a neutral or strong weapon, a mount in progress, menus and bots, and when the share is low', () => {
     const c = new WeaponCoach(tuning);

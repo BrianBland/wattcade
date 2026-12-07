@@ -6,7 +6,7 @@ export interface Cluster { kind: 'dpad' | 'face' | 'shift'; buttons: PadButton[]
 export interface HoodModel { paddle: { label?: string; shortLabel?: string; mapped: boolean }; shift: Cluster | null; stick: Cluster }
 export interface PadModel { left: HoodModel; right: HoodModel }
 
-export const FACE_COLOR: Partial<Record<Button, string>> = { y: '#3b82ff', b: '#ff4d4d', z: '#ff9a2b', a: '#2bd96b' };
+export const FACE_COLOR: Partial<Record<Button, string>> = { y: '#23aee0', b: '#e23ca4', z: '#f0602e', a: '#3cc062' };
 const DPAD_COLOR = '#8a84b8', SHIFT_COLOR = '#b07cff';
 
 type Def = Array<[Button, string]>;

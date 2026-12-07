@@ -8,7 +8,7 @@ import { suggestBuild, type BuildSuggestion } from './construction';
 import { LEVEL_0, levelGeometry, type TdLevel } from './level';
 import { CAMPAIGN, INTENSITIES, LEVELS_PER_STYLE, INTENSITY_NAME, QUICK_MINUTES, bossCount, campaignOpen, estimateMinutes, levelWaves, quickRide, endlessMap, starsFor, type Intensity, type LevelSpec, type LevelWave } from './campaign';
 import {
-  AIM_LIMIT, ELEMENTS, ELEMENT_WEAPON, KINDS, LEVEL_DMG, LEVEL_RANGE, MATCHUP, upgradeStats,
+  AIM_LIMIT, ELEMENTS, ELEMENT_NAME, ELEMENT_WEAPON, KINDS, LEVEL_DMG, LEVEL_RANGE, MATCHUP, upgradeStats,
   TOWERS, TOWER_KINDS, TOWER_MAX_LEVEL, TOWER_WEAPON, WEAPON_ELEMENT, towerMatch, WEAPON_NAME, WEAPONS, towerBuildCost, towerUpgradeCost,
   type Element, type Matchup, type Kind, type TowerKind, type Weapon,
 } from './defs';
@@ -573,7 +573,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     if (botBuild && !workshop) for (let i = 0; i < 12 && botBuildOnce(); i++); // bots spend their scrap as each segment starts
     ctx.emit({ type: 'waveStart', data: { wave } });
     if (plan.boss) { ctx.emit({ type: 'bossPhaseStarted', data: { wave, phase: 1, color: plan.brood, weapon } }); bossBelowV = false; }
-    const { set } = setView(wave), stage = stageOf(wave), lead = `${plan.brood.toUpperCase()} leads`;
+    const { set } = setView(wave), stage = stageOf(wave), lead = `${ELEMENT_NAME[plan.brood].toUpperCase()} leads`;
     const sets = play ? play.waves.reduce((n, w) => Math.max(n, w.set), 0) : 0;
     const of = sets ? ` of ${sets}` : '';
     const want = roman(suggestedTier());

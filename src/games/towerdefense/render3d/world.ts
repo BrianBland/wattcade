@@ -109,7 +109,7 @@ export class World3D {
   private telegraphs: Telegraphs;
 
   constructor() {
-    { const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search); setLook(Number(q.get('lens')) || undefined, Number(q.get('pitch')) || undefined); }
+    { const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search); setLook(Number(q.get('lens')) || undefined, Number(q.get('pitch')) || undefined); if (q.get('intros') === '0') this.director.intros = false; }
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#0c0e14';
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });

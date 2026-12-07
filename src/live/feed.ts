@@ -102,10 +102,13 @@ export function planApply(feed: LiveFeed, gameId: string, pins: Layers, builtInS
   return plan;
 }
 
-/** Newer versions this game hasn't taken yet (newest first), honouring a skipped sim hash. */
+/** A version whose checks failed on main (red CI, or reverted): kept in the feed for rollback, never offered as an update. */
+export const failedChecks = (v: LiveVersion): boolean => v.checks === 'fail';
+
+/** Newer versions this game hasn't taken yet (newest first), honouring a skipped sim hash. Failed versions are left out. */
 export function pendingFor(feed: LiveFeed, gameId: string, running: Layers, builtInSha: string | null, skippedSim: string | null) {
   const cur = runningEntries(feed, gameId, running, builtInSha);
-  const latest = [...feed.versions].reverse().find((v) => v.games[gameId]);
+  const latest = [...feed.versions].reverse().find((v) => v.games[gameId] && !failedChecks(v));
   if (!latest) return [];
   const t = latest.games[gameId];
   const behind = (!cur.render || cur.render.render !== t.render) || (!cur.tuning || cur.tuning.tuning !== t.tuning)
@@ -115,14 +118,23 @@ export function pendingFor(feed: LiveFeed, gameId: string, running: Layers, buil
   const shas = [running.sim, running.render, running.tuning, builtInSha];
   let from = -1;
   feed.versions.forEach((v, i) => { if (shas.includes(v.sha)) from = Math.max(from, i); });
-  return gameHistory({ versions: feed.versions.slice(Math.max(0, from)) }, gameId).filter((h) => feed.versions.indexOf(h.v) > from).reverse();
+  const idx = (x: LiveVersion) => feed.versions.indexOf(x);
+  const out: Array<{ v: LiveVersion; kinds: Set<Kind> }> = [];
+  let carried = new Set<Kind>(); // a failed version's changes ride along with the next good one, so "Apply" says what it moves
+  for (const h of gameHistory({ versions: feed.versions.slice(Math.max(0, from)) }, gameId)) {
+    if (idx(h.v) <= from) continue;
+    if (failedChecks(h.v)) { h.kinds.forEach((k) => carried.add(k)); continue; }
+    out.push({ v: h.v, kinds: new Set([...carried, ...h.kinds]) });
+    carried = new Set();
+  }
+  return out.reverse();
 }
 
 /** Shell (app-wide) versions newer than the app's own build: they need a reload. */
 export function shellPending(feed: LiveFeed, builtInSha: string | null): LiveVersion[] {
   const self = findVersion(feed, builtInSha);
   if (!self) return [];
-  const latest = feed.versions[feed.versions.length - 1];
+  const latest = [...feed.versions].reverse().find((v) => !failedChecks(v));
   return latest && latest.shell !== self.shell ? [latest] : [];
 }
 

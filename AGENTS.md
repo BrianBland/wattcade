@@ -8,6 +8,15 @@ Consult the guide matching the area you are editing (each feature folder also ke
 - **`src/shell/AGENTS.md`** — Shell `services.ts` seam, HUD text/accessibility contracts, per-player `ProfileSettings` plumbing, and `[data-reduced-motion="true"]` CSS parity.
 - **`src/audio/AGENTS.md`** — Single `AudioContext` + master soft limiter, global voice budget (`claimAudioVoice`), organic jitter vs. musical pitch, and external-media ducking.
 
+## Shipping: straight to main
+Every commit goes straight to `main` (no PRs; until main's "Require PR" ruleset is lifted, only admins can, so others open a PR as before) and is a version the app can load mid-ride (Live updates below), so keep `main` playable at every commit.
+- **Push rule:** `git fetch origin main && git rebase origin/main`, then `git push origin HEAD:main`. The pre-push hook (installed by `npm ci`) runs `npm run check:fast` (typecheck, assets, build, invariants, tests your changes reach; ~1-2 min, longer for core/shell changes). Rejected because main moved? Rebase and push again (up to 3 times). Never force-push, never rewrite main, never `--no-verify` except to push a revert.
+- **Red main comes first.** Before pushing, check the newest CI run on main (`gh api 'repos/BrianBland/wattcade/actions/workflows/ci.yml/runs?branch=main&per_page=1' --jq '.workflow_runs[0].conclusion'`, or an open `main-red` issue). If it's red and not yours, don't push on top unless your commit is the fix. `main-guard` bisects a red run, reverts the culprit and files a `main-red` issue; if your commit was reverted, re-land it with the fix (`git revert <revert sha>`, fix, push).
+- **Small commits, one game each.** One game per commit, and shell/core/shared code in commits of their own: the feed sorts versions by game, and a shell change makes the rider reload. Commit whenever the game is playable again; don't sit on unpushed work for more than a day.
+- **The subject is release notes.** The first line of each commit is what the rider sees in the in-ride Versions list: say what changed for the player, prefixed with the game (`Purgatour: Gel Slime hops leave a goo trail`).
+- **Unfinished work ships dark.** A new game stays in `wipGames` until it's done. Bigger work inside a shipped game (an art pass, a new mode) lands behind a check that's off by default, with old and new paths side by side; the commit that turns it on also deletes the old path. Balance numbers stay in tunables, so they ship as live tuning.
+- Multi-day work that truly can't be split goes on a branch less than a day old, rebased onto main every morning.
+
 ## Ground rules (short form of SPEC §0)
 - TypeScript strict, Vite, Preact (UI), Three.js (3D), Canvas 2D, Vitest, tsx. No game engine, no extra runtime deps without a reason in your `NOTES.md`.
 - Write only inside the folders you own (SPEC §2/§5/§6).
@@ -16,7 +25,7 @@ Consult the guide matching the area you are editing (each feature folder also ke
 - Every bike↔game number is a `ctx.tuning` tunable.
 - Bluetooth byte parsing/encoding lives in pure, unit-tested functions; Web Bluetooth glue is thin and separate.
 - Do not copy code from GPL reference projects; implement from SPEC protocol facts.
-- Before finishing: `npm run typecheck` (`tsc --noEmit -p .`), `npx vitest run <your folder> src/games/invariants.test.ts src/games/insets.test.ts`, and `npm run build` green (plus `npm run sim:all` when changing game balance or core trainer/session behavior).
+- Before finishing: `npm run check:fast` green (typecheck, assets, build, invariants and the tests your changes reach), plus `npm run sim:all` when changing game balance or core trainer/session behavior.
 - **Workout preservation (`inMenu()`):** `inMenu()` is pre-ride lobby only (before active pedaling). Never return `true` from an in-ride hub/camp after a run starts, or Pause will abandon the workout instead of finishing to Summary.
 - **ERG + Grade parity:** every power/sprint hook must work in both modes — never award free bonuses merely because `erg` is on (check actual `bike.ftpFraction`), give ERG riders a cadence/surge alternative for sprint-triggered mechanics, and clear combat resistance channels when opening hubs or modal pickers.
 - **Renderer lifecycle & cleanup:** implement `ready()` when loading async assets, bound derived/rotated sprite caches, release offscreen canvases/listeners/audio in `unmount()`, and remove or bypass superseded art/UI paths (plus stale blurbs, roles, and tunable descriptions) in the same PR.
@@ -28,7 +37,7 @@ Consult the guide matching the area you are editing (each feature folder also ke
 - **Shaped HUD opt-in:** `Insets.occlusions`, when present, supplies the actual occupied HUD rectangles in render-surface CSS pixels. A renderer may reclaim gaps only when its layout tests keep every foreground sprite and control clear of those rectangles. Keep the rectangular edge-inset behavior when shape data is absent; existing renderers need no changes.
 - **Cross-game invariants & tests:** Vitest uses `environment: node` by default (add `// @vitest-environment jsdom` for DOM tests). Every registered game (including `wipGames`) must pass `src/games/invariants.test.ts` (finite HUD/summary/commands, safe resistance/grade/ERG bounds, ERG-only `{ erg: true, resistance: false, sim: false }` fallback, deterministic replay, clean `dispose()`). Pair suppression/negative tests with a positive baseline check so assertions cannot pass vacuously.
 
-Scripts: `npm run dev | dev:ipad | build | test | typecheck | sim | sim:all | deploy`.
+Scripts: `npm run dev | dev:ipad | build | test | typecheck | check:fast | sim | sim:all | deploy`.
 
 ## Integration seams (agreed APIs between parallel agents)
 These let agents build in parallel. Implement your side exactly; code against the other side structurally (local interface types) if it doesn't exist yet.

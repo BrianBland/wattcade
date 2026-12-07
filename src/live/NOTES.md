@@ -9,6 +9,11 @@ of each game's sim side (static imports, tunable defaults blanked), renderer sid
 writes `live/manifest.json`, and appends the version to `live/feed.json` (last 60). Uploaded twice: alias `c-<sha8>` (the
 version) and alias `live` (the feed). `public/_headers` makes it all CORS-readable from the prod origin.
 
+**Checks**: each feed version carries `checks` (pass / fail / pending) from CI on main (`scripts/live/checks.ts`: a later
+green run covers commits whose own run was cancelled; a main-guard revert fails the reverted commit). live.yml also runs
+after every CI run on main to republish the feed with the result. `pendingFor`/`shellPending` never offer a failed
+version (its changes count toward the next good one); the chip and Versions list mark unchecked and failed ones.
+
 **Client** (Settings → Live updates, per profile): `client.ts` polls the feed every 20 s and `import()`s a version's game
 chunk from its URL (absolute base, so chunks/assets/workers resolve there; module workers get a same-origin blob shim).
 Each game has three layers pinned per profile in localStorage (`store.ts`): sim, render, tuning (null = built-in).

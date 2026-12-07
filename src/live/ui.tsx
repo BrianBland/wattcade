@@ -15,6 +15,13 @@ function useHost(host: LiveHost | null) {
   useEffect(() => host?.subscribe(() => tick((n) => n + 1)), [host]);
 }
 
+/** CI on main for a version: nothing when it passed (or the feed predates checks). */
+export function ChecksMark({ v }: { v: LiveVersion }) {
+  if (v.checks === 'pending') return <span class="live-mark unchecked" title="CI on main hasn't finished for this version">unchecked</span>;
+  if (v.checks === 'fail') return <span class="live-mark failed" title="CI failed on main, or this commit was reverted">failed checks</span>;
+  return null;
+}
+
 export function Kinds({ kinds }: { kinds: Set<Kind> }) {
   return <>{KIND_ORDER.filter((k) => kinds.has(k)).map((k) => <span key={k} class={`live-kind ${k}`}>{kindLabel[k]}</span>)}</>;
 }
@@ -44,7 +51,7 @@ export function LiveChip({ host, hidden }: { host: LiveHost | null; hidden?: boo
         return <div class="live-row" key={v.sha}>
           <span class="live-sha">{v.short}</span>
           <span class="live-msg">{v.message || '(no message)'}</span>
-          <span class="live-meta"><Kinds kinds={kinds} />{ago(v.time, now)}{i < pending.length - 1 ? ` · with ${pending.length - 1 - i} earlier` : ''}</span>
+          <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{ago(v.time, now)}{i < pending.length - 1 ? ` · with ${pending.length - 1 - i} earlier` : ''}</span>
           <span class="live-acts">
             <Btn small primary onClick={() => { setOpen(false); void run(host, v); }}>{logic ? 'Apply all' : 'Apply'}</Btn>
             {logic && <Btn small onClick={() => { setOpen(false); void run(host, v, true); }}>Skip logic</Btn>}
@@ -95,7 +102,7 @@ export function LiveVersions({ host, onClose }: { host: LiveHost; onClose: () =>
           return <li key={v.sha} class={shas.some((x) => host.marks(x).length) ? 'on' : ''}>
             <span class="live-sha">{v.short}</span>
             <span class="live-msg">{v.message || '(no message)'}</span>
-            <span class="live-meta"><Kinds kinds={kinds} />{ago(v.time, now)}{isBuiltIn ? <span class="live-mark built">built in</span> : null}{marks(shas)}</span>
+            <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{ago(v.time, now)}{isBuiltIn ? <span class="live-mark built">built in</span> : null}{marks(shas)}</span>
             {use(i)}
           </li>;
         })}

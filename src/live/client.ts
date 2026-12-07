@@ -41,7 +41,7 @@ class LiveClient {
         const r = await fetch(FEED_URL, { cache: 'no-store' });
         if (!r.ok) throw new Error(`feed ${r.status}`);
         const feed = await r.json() as LiveFeed;
-        const changed = JSON.stringify(feed.versions.map((v) => v.sha)) !== JSON.stringify(this.feed?.versions.map((v) => v.sha));
+        const changed = JSON.stringify(feed.versions.map((v) => [v.sha, v.checks])) !== JSON.stringify(this.feed?.versions.map((v) => [v.sha, v.checks])); // checks change after CI
         this.feed = feed; this.error = '';
         if (changed) this.emit();
       } catch (e) { const msg = e instanceof Error ? e.message : String(e); if (msg !== this.error) { this.error = msg; this.emit(); } }

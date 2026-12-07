@@ -85,6 +85,20 @@ describe('planApply', () => {
     expect(shellPending({ versions: [v('base'), v('new')] }, 'base')).toEqual([]);
     expect(shellPending({ versions: [v('new', {}, 'sh2')] }, 'unknown')).toEqual([]);
   });
+
+  it('never offers a version whose checks failed, and carries its changes to the next good one', () => {
+    const bad = { ...v('bad', { sim: 's2' }), checks: 'fail' as const };
+    const good = { ...v('good', { sim: 's2', render: 'r2' }), checks: 'pass' as const };
+    // baseline: unchecked or passing versions are offered
+    expect(pendingFor({ versions: [v('base'), { ...bad, checks: 'pending' }] }, 'td', BUILT_IN, 'base', null).map((h) => h.v.sha)).toEqual(['bad']);
+    expect(pendingFor({ versions: [v('base'), bad] }, 'td', BUILT_IN, 'base', null)).toEqual([]);
+    const both = pendingFor({ versions: [v('base'), bad, good] }, 'td', BUILT_IN, 'base', null);
+    expect(both.map((h) => h.v.sha)).toEqual(['good']);
+    expect([...both[0].kinds].sort()).toEqual(['art', 'logic']);
+    // a failed shell change isn't announced either
+    expect(shellPending({ versions: [v('base'), { ...v('new', {}, 'sh2'), checks: 'fail' }] }, 'base')).toEqual([]);
+    expect(shellPending({ versions: [v('base'), { ...v('new', {}, 'sh2'), checks: 'pending' }] }, 'base').map((x) => x.sha)).toEqual(['new']);
+  });
 });
 
 describe('the running build\'s own published copy', () => {

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs `npm run check:fast` before a push that updates main (installed by `npm ci`/`npm install`: core.hooksPath).
+# Other branches push without it. An emergency push (a revert of a red main) can skip it: git push --no-verify.
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+base=""
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/main ] && [ "$local_sha" != "$zero" ] || continue
+  if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then base=$remote_sha
+  else base=$(git merge-base "$local_sha" origin/main 2>/dev/null || echo "$local_sha"); fi
+done
+[ -n "$base" ] || exit 0
+echo "pre-push: main is about to move; running check:fast (skip with --no-verify)"
+exec scripts/ci/check-fast.sh "$base"

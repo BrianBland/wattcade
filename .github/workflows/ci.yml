@@ -4,10 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # main-guard starts CI after pushing a revert (pushes by the workflow token start nothing)
 
+# PRs: a new push cancels the old run. main: runs queue instead, so every run finishes and a red main points at a
+# small batch (GitHub keeps one waiting run; pushes in between are covered by it). main-guard.yml bisects a red batch.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -28,7 +31,8 @@ jobs:
         run: python3 scripts/ci/measure.py .ci-metrics/build.json -- npm run build
       - name: Full test suite
         # Includes every game's headless scenarios (sim:all is the same set, for local use).
-        run: python3 scripts/ci/measure.py .ci-metrics/tests.json -- npm test
+        # The JSON report names failing files for main-guard's bisect.
+        run: python3 scripts/ci/measure.py .ci-metrics/tests.json -- npm test -- --reporter=default --reporter=json --outputFile.json=.ci-metrics/vitest.json
       - name: Retain CI measurements
         if: always()
         continue-on-error: true # Diagnostic storage must not replace the check results above.

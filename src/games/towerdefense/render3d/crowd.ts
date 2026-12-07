@@ -43,6 +43,8 @@ export interface Member {
   readonly route: Route;
   /** the enemy it stands for (-1: free), when it died (sim seconds; -1 alive), its last hit seen */
   id: number; diedAt: number; hitT: number;
+  /** bumped each time the body is handed to a new enemy (marks left on the last one fall away) */
+  gen: number;
   /** posed every frame (0) or every other (1, 2) */
   half: number;
   /** its group's scale: world = S x the rig's units (its centre, drive and hits convert through it) */
@@ -110,7 +112,7 @@ export class Crowd {
           }
         });
         a.rebuild();
-        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, half, S });
+        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, gen: 0, half, S });
       }
     });
     this.skins.push(new AlienSkin(this.scene, chunk.map((m) => m.tops), chunk.map((m) => m.half)));
@@ -129,7 +131,7 @@ export class Crowd {
       const dead = this.members.filter((x) => x.species === species && x.diedAt >= 0).sort((p, q) => p.diedAt - q.diedAt)[0];
       if (dead) { this.release(dead); m = dead; } else { this.grow(species, GROW); m = this.members.find((x) => x.species === species && isFree(x))!; }
     }
-    m.id = id; m.diedAt = -1; m.hitT = 0; m.route.track = track; m.route.off = off; m.route.ground = ground;
+    m.id = id; m.diedAt = -1; m.hitT = 0; m.gen++; m.route.track = track; m.route.off = off; m.route.ground = ground;
     m.a.rebuild(); m.a.setVisible(true);
     for (const o of m.tops) o.userData.still = false;
     return m;

@@ -30,6 +30,9 @@ import { Bolt, TeslaTower } from './tesla';
 import { Flamethrower, Mortar, PrismLens } from './towers';
 import { Lobber } from './lob';
 import { RailTrace } from './rail';
+import { Scorches } from './scorch';
+import { SCORCHED } from './scorchMath';
+import { isPosed } from './pool';
 import type { Weapon } from './kit';
 import { V, rng } from './util';
 import { Director, ZOOM, applyPose, setLook, type Pose, type Rect, type Stage } from './camera';
@@ -77,7 +80,7 @@ export class World3D {
   private corpses: Member[] = [];
   private towers = new Map<number, TowerEntry>();
   private outpost: Outpost | null = null;
-  private lob: Lobber; private trace = new RailTrace();
+  private lob: Lobber; private trace = new RailTrace(); private scorches: Scorches;
   private bolts: Array<{ b: Bolt; until: number; pts: THREE.Vector3[]; reT: number }> = [];
   private R = rng(77);
   private lastFx = -1; private lastT = -1; private physAcc = 0;
@@ -124,6 +127,7 @@ export class World3D {
     scene.add(this.hemi, sun, sun.target, this.trace.group);
     this.lob = new Lobber(scene, (x, z) => groundAt(x, z));
     this.telegraphs = new Telegraphs(scene);
+    this.scorches = new Scorches(scene);
     this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
     // bloom: only HDR-bright pixels spill light; the glow is added in the output pass (see dev/td-3d.ts for why)
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
@@ -207,7 +211,7 @@ export class World3D {
     if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); this.terrain = null; }
     for (const b of this.bolts) b.b.group.visible = false;
     this.telegraphs.clear();
-    this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1;
+    this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1; this.scorches.clear();
     this.level = null;
   }
   private dropTower(tw: TowerEntry) { this.scene.remove(tw.t.root); disposeTree(tw.t.root); }
@@ -326,6 +330,7 @@ export class World3D {
     this.crowd.update(t, dt);
     this.lob.update(this.camera, this.H * this.dpr);
     this.scene.updateMatrixWorld();
+    this.scorches.update(t, (o) => isPosed(o as Member));
     this.crowd.sync();
     this.fitShadow(); this.shadowTick++;
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
@@ -500,7 +505,14 @@ export class World3D {
         o.fire(); const m = o.muzzle(), base = this.level!.turret, reach = 120;
         const x1 = base.x + Math.sin(f.angle) * reach, y1 = base.y - Math.cos(f.angle) * reach;
         this.trace.fire(m.p, worldAt(x1, y1, 0.15));
-        this.note('rail', 0, 0, (f.width ?? 3) / 2, m.p, t, 1, { x0: base.x, y0: base.y, x1, y1 });
+        const line = { x0: base.x, y0: base.y, x1, y1 };
+        this.note('rail', 0, 0, (f.width ?? 3) / 2, m.p, t, 1, line);
+        // a boss on the slug's line wears where it went in and came out (render3d/scorch.ts)
+        for (const e of s.enemies) {
+          const b = this.slots.get(e.id);
+          if (!b || !SCORCHED.has(b.species) || segDist(e.x, e.y, line) > e.radius + (f.width ?? 3) / 2) continue;
+          this.scorches.strike(b, b.tops, m.p, b.a.centre.clone().multiplyScalar(b.S), t);
+        }
         break;
       }
       case 'zap': { // a Tesla's chain: from the tower's orb to each alien in turn
@@ -609,10 +621,14 @@ export class World3D {
 
   /** the rider shifted a tier: the turret clunks at once (the trainer eases into the new level over a second or two) */
   shiftTier(dir: number) { this.outpost?.shift(dir); }
+  /** the railgun scorches on screen (css px) and their heat: for the dev page's captures */
+  scorchesOnScreen() {
+    return this.scorches.points(this.lastT).map(({ p, heat }) => { const q = p.clone().project(this.camera); return { x: (q.x + 1) / 2 * this.W, y: (1 - q.y) / 2 * this.H, heat }; });
+  }
   /** stats for the dev overlay */
-  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, corpses: this.corpses.length, gibbed: this.corpses.filter((m) => m.a.isGibbed).length, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
+  info() { const r = this.renderer.info.render; return { calls: r.calls, tris: r.triangles, aliens: this.crowd?.size ?? 0, live: this.slots.size, corpses: this.corpses.length, scorches: this.scorches.count, gibbed: this.corpses.filter((m) => m.a.isGibbed).length, map: MAP?.level.name ?? '', camera: this.director.mode, dist: +(this.director.pose?.dist ?? 0).toFixed(1) }; }
   dispose() {
-    this.clearLevel();
+    this.clearLevel(); this.scorches.dispose();
     this.composer.dispose(); this.renderer.dispose(); this.canvas.remove();
   }
 }

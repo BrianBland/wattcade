@@ -32,9 +32,10 @@ const spike = (g: THREE.Object3D, mesh: Mesher, M: Mats, r: number, l: number, b
 
 // ---------- Ram ----------
 // the orange brood is volatile. The Gorehorn is armoured like the Slagback: near-black forged plates with the
-// molten core glowing only through the seams between them (the Warrior stays cracked chitin, so the two differ)
+// molten core glowing only along the horn and crest (the Warrior stays cracked chitin, so the two differ)
 const RAM_B = broodMaterials({ dark: 0x0a0504, light: 0x1e0f08, vein: 0x050202, glow: [255, 92, 16], membrane: 0x34140a, memGlow: 0xba2c00, blade: 0x140806, bladeGlow: 0x490b01, eye: 0xffa969, ichor: 0x831400, ichorGlow: 0x6a1400 }, 211);
 const RAM_M: Mats = { ...RAM_B };
+let RAM_HORN: THREE.MeshStandardMaterial;
 {
   // magma: bright veins in a cooler crust, so the seams show texture rather than a flat glow
   const MAG = paint(256, 256, (x, y) => {
@@ -45,10 +46,18 @@ const RAM_M: Mats = { ...RAM_B };
   const FORGE = paint(256, 256, (x, y) => { const k = 0.75 + (fbm(x / 3, y / 30, 217) - 0.5) * 0.5; return [30 * k, 25 * k, 22 * k]; });
   const metal = (c: number, r: number) => new THREE.MeshStandardMaterial({ color: c, map: FORGE, metalness: 0.8, roughness: r, emissive: new THREE.Color(1.6, 0.45, 0.06), emissiveMap: RAM_B.tex.GL });
   RAM_M.shell = metal(0xffffff, 0.42); RAM_M.plate = metal(0xffffff, 0.36); RAM_M.leg = metal(0xd8d8d8, 0.5);
-  RAM_M.membrane = new THREE.MeshStandardMaterial({ color: 0x2a0c04, roughness: 0.55, emissive: new THREE.Color(2.4, 0.62, 0.08), emissiveMap: MAG });
+  // the joints only smoulder (the open one behind the head read as a glowing neck ring)
+  RAM_M.membrane = new THREE.MeshStandardMaterial({ color: 0x1a0804, roughness: 0.55, emissive: new THREE.Color(0.35, 0.09, 0.012), emissiveMap: MAG });
+  // the battering horn and crest carry the heat: magma glowing in the grooves between the ridge rings, hottest at
+  // the root and fading toward the tip (v runs root to tip on the horn)
+  const HORN_GLOW = paint(64, 256, (x, y) => {
+    const v = 1 - y / 255, f = (v * 6) % 1, groove = Math.exp(-(((f - 0.5) / 0.11) ** 2)), k = groove * (1 - 0.75 * v) * (0.7 + 0.6 * fbm(x / 5, y / 9, 218));
+    return [255 * Math.min(1, k), 92 * k, 14 * k];
+  });
+  RAM_HORN = new THREE.MeshStandardMaterial({ color: 0xffffff, map: FORGE, metalness: 0.8, roughness: 0.36, emissive: new THREE.Color(2.6, 0.7, 0.1), emissiveMap: HORN_GLOW });
 }
 const RAM: Spec = {
-  gap: 0.86, // the joints part a little, so the magma between the plates shows
+  // the heat shows on the horn and crest (Brian: there, not a neck ring), so the joints stay closed
   name: 'Gorehorn', seed: 211, M: RAM_M, glow: 0xff6739, eye: 0xffa969, light: 0xff6c42, splat: 0x470a00, size: 0.16,
   segs: [
     { name: 'head', kind: 'head', L: 0.15, W: 0.12, Ht: 0.075, Hb: 0.06, lift: 0.13, pitch: -0.22 },
@@ -66,11 +75,11 @@ const RAM: Spec = {
   wave: 0.4,
   head(g, mesh, M) {
     // the battering crest: a bossed wedge over the brow, sloping down in front of the face, ridged down its middle
-    const crest = mesh(podGeo({ L: 0.26, W: 0.085, Ht: 0.07, Hb: 0.02, keel: 0.035, seed: 221, k: 2.2, kBack: 3, nose: 0.55, tail: 0.6, sq: 0.85, rim: 0.08 }, 60, 28), M.plate, g, 0, 0.045, -0.03);
+    const crest = mesh(podGeo({ L: 0.26, W: 0.085, Ht: 0.07, Hb: 0.02, keel: 0.035, seed: 221, k: 2.2, kBack: 3, nose: 0.55, tail: 0.6, sq: 0.85, rim: 0.08 }, 60, 28), RAM_HORN, g, 0, 0.045, -0.03);
     crest.rotation.x = 0.32;
     // the great horn: thrust forward off the snout from a bossed collar, ridged, its tip sweeping up
     const collar = mesh(new THREE.SphereGeometry(0.058, 20, 14), M.plate, g, 0, 0.04, -0.075); collar.scale.set(1, 0.75, 1.1);
-    const horn = mesh(hornGeo(0.06, 0.4, 0.38, 6), M.plate, g, 0, 0.05, -0.085); horn.rotation.x = -1.1;
+    const horn = mesh(hornGeo(0.06, 0.4, 0.38, 6), RAM_HORN, g, 0, 0.05, -0.085); horn.rotation.x = -1.1;
     for (const s of [-1, 1]) { // brow bosses and short side horns curling forward and down
       const boss = mesh(new THREE.SphereGeometry(0.03, 16, 12), M.plate, g, s * 0.055, 0.03, -0.06); boss.scale.set(1, 0.8, 1.2);
       spike(g, mesh, M, 0.016, 0.07, -0.7, 0.6, [s * 0.07, 0.02, -0.05], [-1.9, 0, -s * 0.45]);

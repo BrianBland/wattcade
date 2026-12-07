@@ -180,6 +180,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         actStep: resume.actStep,
         recentIds: [...resume.recentIds],
         recentModes: [],
+        playCounts: resume.playCounts ? { ...resume.playCounts } : {},
       }
     : createDirectorState();
 
@@ -282,6 +283,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let climbHeight = 0.08;
   let climbSlipping = false;
   let climbPulleyAccum = 0;
+  let climbSlipCueCd = 0;
   let sawdustEmitAccum = 0;
   let paperShedAccum = 0;
   let facePeltAccum = 0;
@@ -705,6 +707,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     climbHeight = 0.08;
     climbSlipping = false;
     climbPulleyAccum = 0;
+    climbSlipCueCd = 0;
     beltSpeed = 0;
     beatRecordThisWave = false;
     lastSpurtAnnounced = false;
@@ -1794,7 +1797,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           clusterId: 0,
         });
         spawnDebrisBurst(-2.05, 1.05, CONVEYOR_Z, isMega ? 8 : 4, 'sparkle', ['#ffd836', '#ffffff'], 4.2, 0.9);
-        pushCue('hit', { hitStyle: isHeavy ? 'clang' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+        pushCue('hit', { hitStyle: 'stamp', combo, rpm: Math.round(spinSpeedRpm) });
       }
     }
 
@@ -2049,6 +2052,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         ringRadius: 1.8,
         size: 1.0,
       });
+      pushCue('hit', { hitStyle: 'plate_smash', combo: 0, rpm: Math.round(spinSpeedRpm) });
       pushCue('bonk');
       pushCrowd('oof', 1.4);
     }
@@ -2135,7 +2139,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           ringRadius: 2.0,
           size: 1.1,
         });
-        pushCue('hit', { hitStyle: 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+        pushCue('hit', { hitStyle: 'twang', combo, rpm: Math.round(spinSpeedRpm) });
       }
     } else {
       // Elastic tension relaxes gently if you coast completely
@@ -2157,6 +2161,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const inSpinUpGrace = phaseT < tun.spinUpGraceS();
     const pullPower = Math.max(ftpFraction / Math.max(0.4, currentPairing.targetFtp), cadence / 78 * 0.72);
     const active = cadence >= 24 || dRevs > 0.006;
+    climbSlipCueCd = Math.max(0, climbSlipCueCd - dt);
 
     if (active && pullPower >= 0.45) {
       climbSlipping = false;
@@ -2174,6 +2179,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       winchTension = Math.max(0.1, winchTension - dt * 1.4);
       if (climbSlipping) {
         climbHeight = Math.max(0.06, climbHeight - dt * 0.14);
+        if (climbSlipCueCd <= 0) {
+          climbSlipCueCd = 1.45;
+          pushCue('hit', { hitStyle: 'piano_slip', combo, rpm: Math.round(spinSpeedRpm) });
+        }
       }
     }
 
@@ -3611,6 +3620,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       ratingsPct,
       calK,
       recentIds: [...director.recentIds],
+      playCounts: { ...director.playCounts },
       actIndex: director.actIndex,
       actStep: director.actStep,
       inWarmup: director.inWarmup,

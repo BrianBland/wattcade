@@ -70,7 +70,13 @@ export type HitStyle =
   | 'shred'
   | 'grate'
   | 'chomp'
-  | 'reel';
+  | 'reel'
+  | 'stamp'
+  | 'plate_smash'
+  | 'twang'
+  | 'piano_slip'
+  | 'bubble_pop'
+  | 'vinyl_groove';
 
 /** Tailored visual hit effect so cartoon bangs are used selectively, never spammed on pops/slices/gusts! */
 export type ImpactStyle = 'pop_ring' | 'slash' | 'wind' | 'sparkle' | 'splash' | 'slap' | 'crash';
@@ -505,6 +511,7 @@ export interface SpinFuCheckpoint {
   ratingsPct: number;
   calK: number;
   recentIds: string[];
+  playCounts?: Record<string, number>;
   actIndex: number;
   actStep: number;
   inWarmup: boolean;

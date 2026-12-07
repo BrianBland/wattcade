@@ -36,16 +36,16 @@ const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; groun
   harbor: { bg: '#66c2ff', fog: '#9cdbff', rim: '#784b2a', ground: '#ffffff', groundTex: 'oceanWaves' },
   living_room: { bg: '#f5d7b0', fog: '#fae6ca', rim: '#8f5b34', ground: '#c48d56' },
   gameshow: { bg: '#260d4d', fog: '#3a1570', rim: '#ffd836', ground: '#1a0936' },
-  sawmill: { bg: '#7ec8ff', fog: '#bce5ff', rim: '#8c4c1f', ground: '#4ca64f' },
-  office: { bg: '#d4e6fa', fog: '#e8f2fc', rim: '#3b4e73', ground: '#7d92b3' },
+  sawmill: { bg: '#7ec8ff', fog: '#bce5ff', rim: '#8c4c1f', ground: '#ffffff', groundTex: 'sawmillYard' },
+  office: { bg: '#d4e6fa', fog: '#e8f2fc', rim: '#3b4e73', ground: '#ffffff', groundTex: 'officeCarpet' },
   swamp: { bg: '#7ce2c8', fog: '#b5f5e2', rim: '#5e3c1e', ground: '#ffffff', groundTex: 'bayouWater' },
   loading_screen: { bg: '#0c1538', fog: '#162459', rim: '#00f0ff', ground: '#ffffff', groundTex: 'loadingGrid' },
-  laundry: { bg: '#b8f2ff', fog: '#def8ff', rim: '#4de6ff', ground: '#dff7f0' },
-  lounge: { bg: '#261438', fog: '#3b1e54', rim: '#ff4da6', ground: '#4a2c24' },
-  factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#4e5870' },
-  bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#c42b45' },
-  range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#64c968' },
-  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#a6aebf' },
+  laundry: { bg: '#b8f2ff', fog: '#def8ff', rim: '#4de6ff', ground: '#ffffff', groundTex: 'laundryTile' },
+  lounge: { bg: '#261438', fog: '#3b1e54', rim: '#ff4da6', ground: '#ffffff', groundTex: 'loungeWood' },
+  factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#ffffff', groundTex: 'factoryFloor' },
+  bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#ffffff', groundTex: 'bigtopFloor' },
+  range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#ffffff', groundTex: 'rangeGrass' },
+  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet' },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -2678,12 +2678,9 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       if (palette.groundTex) {
         linearFloorMat.color.set('#ffffff');
         linearFloorMat.map = mats.texBank.get(palette.groundTex);
-      } else if (locale === 'kitchen') {
+      } else if (tex) {
         linearFloorMat.color.set('#ffffff');
         linearFloorMat.map = tex;
-      } else if (locale === 'office') {
-        linearFloorMat.color.set('#587096');
-        linearFloorMat.map = null;
       } else {
         linearFloorMat.color.set(palette.ground);
         linearFloorMat.map = null;

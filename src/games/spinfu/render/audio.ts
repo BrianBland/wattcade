@@ -1,19 +1,33 @@
 // Procedural Japanese game-show audio + announcer voice + crowd reactions for Spin-Fu.
 // Routed exclusively through wattcade's shared audioOut() / sfxGraph() (never creates its own AudioContext).
 import { ambientDucked, audioOut, claimAudioVoice, sfxGraph, soundEnabled } from '../../../audio/sfx';
-import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveRank, WeightClass } from '../sim/types';
+import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveMode, WaveRank, WeightClass } from '../sim/types';
 
 // Pentatonic scale ratios for combo-climbing pops & slices!
 const PENTA = [1, 1.125, 1.25, 1.5, 1.667, 2, 2.25, 2.5];
 
+type BgmMood = WeightClass | 'lounge' | 'circus';
+
 const BGM_PATTERNS: Record<
-  WeightClass,
+  BgmMood,
   { bpm: number; bass: readonly number[]; lead: readonly number[]; leadWave: OscillatorType }
 > = {
   feather: {
     bpm: 112,
     bass: [130.81, 0, 196, 0, 146.83, 0, 196, 0],
     lead: [523.25, 0, 659.25, 783.99, 0, 659.25, 880, 0],
+    leadWave: 'triangle',
+  },
+  lounge: {
+    bpm: 96,
+    bass: [110, 0, 164.81, 0, 130.81, 0, 146.83, 0],
+    lead: [329.63, 0, 392, 493.88, 0, 440, 392, 0],
+    leadWave: 'sine',
+  },
+  circus: {
+    bpm: 128,
+    bass: [130.81, 196, 130.81, 196, 146.83, 196, 164.81, 196],
+    lead: [523.25, 659.25, 783.99, 659.25, 880, 783.99, 659.25, 587.33],
     leadWave: 'triangle',
   },
   cruise: {
@@ -93,7 +107,14 @@ export class SpinFuAudio {
   }
 
   /** Advance the reactive game-show WebAudio BGM step-sequencer cleanly inside the render loop (zero timer leaks). */
-  syncBgm(mood: WeightClass, phase: ShowPhase, fever: boolean, spinRpm: number): void {
+  syncBgm(
+    mood: WeightClass,
+    phase: ShowPhase,
+    fever: boolean,
+    spinRpm: number,
+    waveMode?: WaveMode,
+    locale?: LocaleId,
+  ): void {
     if (phase !== 'wave' || !soundEnabled() || ambientDucked()) {
       this.bgmNextNoteTime = 0;
       return;
@@ -106,7 +127,13 @@ export class SpinFuAudio {
       this.bgmNextNoteTime = now + 0.04;
     }
 
-    const pat = BGM_PATTERNS[mood];
+    const effectiveMood: BgmMood =
+      waveMode === 'loading'
+        ? 'lounge'
+        : waveMode === 'balance' || waveMode === 'launcher' || locale === 'bigtop'
+          ? 'circus'
+          : mood;
+    const pat = BGM_PATTERNS[effectiveMood];
     const feverTempo = fever ? 1.07 : 1.0;
     const stepDur = 60 / (pat.bpm * feverTempo) / 2; // 8th notes
 
@@ -730,24 +757,23 @@ export class SpinFuAudio {
         });
         break;
       }
-      case 'fish':
-      case 'smash':
-      case 'boss_blast': {
-        // Heavy meaty THWACK + deep sub-bass punch + coin/squeak tail!
+      case 'fish': {
+        // Icy frozen-salmon frost crunch + deep wet slap + coin sparkle on piggy-bank KO!
         const sub = ctx.createOscillator();
         const sg = ctx.createGain();
         sub.type = 'sine';
-        sub.frequency.setValueAtTime((style === 'boss_blast' ? 122 : 134) * pj, now);
-        sub.frequency.exponentialRampToValueAtTime(36, now + 0.26);
-        sg.gain.setValueAtTime((style === 'boss_blast' ? 0.36 : 0.33) * vj, now);
-        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+        sub.frequency.setValueAtTime(165 * pj, now);
+        sub.frequency.exponentialRampToValueAtTime(44, now + 0.22);
+        sg.gain.setValueAtTime(0.32 * vj, now);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
         sub.connect(sg);
         sg.connect(out);
         sub.start(now);
-        sub.stop(now + 0.29);
-        this.noiseBurst(ctx, out, noise, now, (style === 'fish' ? 1200 : 760) * pj, 0.1, 0.23 * vj);
-        if (style === 'fish' && isKo) {
-          // Coin burst sparkle!
+        sub.stop(now + 0.25);
+        // High crispy ice-crystal crackle!
+        this.noiseBurst(ctx, out, noise, now, 3400 * pj, 0.065, 0.2 * vj);
+        this.noiseBurst(ctx, out, noise, now + 0.02, 1350 * pj, 0.09, 0.18 * vj);
+        if (isKo) {
           [1568, 2093].forEach((f, i) => {
             const c = ctx.createOscillator();
             const cg = ctx.createGain();
@@ -760,8 +786,25 @@ export class SpinFuAudio {
             c.start(now + 0.04 + i * 0.05);
             c.stop(now + 0.16 + i * 0.05);
           });
-        } else if (style === 'smash') {
-          // Giant squeaky hammer squeak!
+        }
+        break;
+      }
+      case 'smash':
+      case 'boss_blast': {
+        // Heavy meaty THWACK + deep sub-bass punch + giant squeaky hammer tail!
+        const sub = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime((style === 'boss_blast' ? 122 : 134) * pj, now);
+        sub.frequency.exponentialRampToValueAtTime(36, now + 0.26);
+        sg.gain.setValueAtTime((style === 'boss_blast' ? 0.36 : 0.33) * vj, now);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+        sub.connect(sg);
+        sg.connect(out);
+        sub.start(now);
+        sub.stop(now + 0.29);
+        this.noiseBurst(ctx, out, noise, now, 760 * pj, 0.1, 0.23 * vj);
+        if (style === 'smash') {
           const sq = ctx.createOscillator();
           const sqg = ctx.createGain();
           sq.type = 'sine';
@@ -806,6 +849,155 @@ export class SpinFuAudio {
         gain.connect(out);
         o.start(now + 0.03);
         o.stop(now + 0.13);
+        break;
+      }
+      case 'gust': {
+        // Sweeping breezy hand-fan wind whoosh + soft bamboo flute lift!
+        const s = ctx.createBufferSource();
+        s.buffer = noise;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 2.4;
+        bp.frequency.setValueAtTime(520 * pj, now);
+        bp.frequency.exponentialRampToValueAtTime(1950 * pj, now + 0.13);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.001, now);
+        ng.gain.linearRampToValueAtTime(0.16 * vj, now + 0.035);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+        s.connect(bp);
+        bp.connect(ng);
+        ng.connect(out);
+        s.start(now);
+        s.stop(now + 0.17);
+        const fl = ctx.createOscillator();
+        const fg = ctx.createGain();
+        fl.type = 'sine';
+        fl.frequency.setValueAtTime(587.33 * Math.min(1.5, pitchMult), now + 0.02);
+        fl.frequency.exponentialRampToValueAtTime(880 * Math.min(1.5, pitchMult), now + 0.12);
+        fg.gain.setValueAtTime(0.065 * vj, now + 0.02);
+        fg.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        fl.connect(fg);
+        fg.connect(out);
+        fl.start(now + 0.02);
+        fl.stop(now + 0.15);
+        break;
+      }
+      case 'tickle': {
+        // Playful fluttering feather-duster sparkle trill!
+        [0, 0.038, 0.076].forEach((dt, i) => {
+          const o = ctx.createOscillator();
+          const gain = ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime((784 + i * 260) * Math.min(1.4, pitchMult), now + dt);
+          gain.gain.setValueAtTime(0.08 * vj, now + dt);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.085);
+          o.connect(gain);
+          gain.connect(out);
+          o.start(now + dt);
+          o.stop(now + dt + 0.095);
+        });
+        break;
+      }
+      case 'stamp': {
+        // Industrial pneumatic factory press: sharp steam hiss + heavy hydraulic metal thump!
+        this.noiseBurst(ctx, out, noise, now, 3200 * pj, 0.06, 0.16 * vj);
+        const thud = ctx.createOscillator();
+        const tg = ctx.createGain();
+        thud.type = 'triangle';
+        thud.frequency.setValueAtTime(190 * pj, now + 0.015);
+        thud.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+        tg.gain.setValueAtTime(0.24 * vj, now + 0.015);
+        tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+        thud.connect(tg);
+        tg.connect(out);
+        thud.start(now + 0.015);
+        thud.stop(now + 0.17);
+        break;
+      }
+      case 'plate_smash': {
+        // Bright porcelain dinner-plate shatter clatter!
+        this.noiseBurst(ctx, out, noise, now, 4400 * pj, 0.11, 0.2 * vj);
+        [1820, 2490, 3120, 1460].forEach((f, i) => {
+          const o = ctx.createOscillator();
+          const gain = ctx.createGain();
+          o.type = 'triangle';
+          const st = now + i * 0.028;
+          o.frequency.setValueAtTime(f * pj, st);
+          o.frequency.exponentialRampToValueAtTime(f * 0.82 * pj, st + 0.09);
+          gain.gain.setValueAtTime((0.09 - i * 0.015) * vj, st);
+          gain.gain.exponentialRampToValueAtTime(0.0001, st + 0.1);
+          o.connect(gain);
+          gain.connect(out);
+          o.start(st);
+          o.stop(st + 0.11);
+        });
+        break;
+      }
+      case 'twang': {
+        // Elastic carnival slingshot TWANG snap!
+        const o = ctx.createOscillator();
+        const gain = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(155 * pj, now);
+        o.frequency.exponentialRampToValueAtTime(640 * pj, now + 0.065);
+        o.frequency.exponentialRampToValueAtTime(290 * pj, now + 0.18);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(2100, now);
+        gain.gain.setValueAtTime(0.18 * vj, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+        o.connect(lp);
+        lp.connect(gain);
+        gain.connect(out);
+        o.start(now);
+        o.stop(now + 0.24);
+        break;
+      }
+      case 'piano_slip': {
+        // Descending cartoon dangling-piano dissonance glissando!
+        [523.25, 466.16, 415.3, 349.23].forEach((f, i) => {
+          const o = ctx.createOscillator();
+          const gain = ctx.createGain();
+          o.type = 'triangle';
+          const st = now + i * 0.042;
+          o.frequency.setValueAtTime(f * pj, st);
+          gain.gain.setValueAtTime(0.1 * vj, st);
+          gain.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+          o.connect(gain);
+          gain.connect(out);
+          o.start(st);
+          o.stop(st + 0.14);
+        });
+        break;
+      }
+      case 'bubble_pop': {
+        // Aquatic soap-bubble bloop-pop!
+        const o = ctx.createOscillator();
+        const gain = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(290 * Math.min(1.5, pitchMult), now);
+        o.frequency.exponentialRampToValueAtTime(980 * Math.min(1.5, pitchMult), now + 0.075);
+        gain.gain.setValueAtTime(0.14 * vj, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+        o.connect(gain);
+        gain.connect(out);
+        o.start(now);
+        o.stop(now + 0.105);
+        break;
+      }
+      case 'vinyl_groove': {
+        // Warm lo-fi vinyl needle chirp + mellow Rhodes bell ping!
+        this.noiseBurst(ctx, out, noise, now, 3800 * pj, 0.025, 0.08 * vj);
+        const o = ctx.createOscillator();
+        const gain = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(440 * Math.min(1.6, pitchMult), now);
+        gain.gain.setValueAtTime(0.11 * vj, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+        o.connect(gain);
+        gain.connect(out);
+        o.start(now);
+        o.stop(now + 0.24);
         break;
       }
       case 'chomp': {
@@ -877,8 +1069,7 @@ export class SpinFuAudio {
         break;
       }
       default: {
-        // Breezy fan whoosh / feather sparkle
-        this.noiseBurst(ctx, out, noise, now, 1100 * pj, 0.11, 0.12 * vj);
+        // Fallback chime (exhaustive safeguard)
         const o = ctx.createOscillator();
         const gain = ctx.createGain();
         o.type = 'triangle';

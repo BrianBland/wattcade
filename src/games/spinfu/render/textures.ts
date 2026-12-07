@@ -31,7 +31,15 @@ export type TexId =
   | 'fruitSlice'
   | 'pineappleSkin'
   | 'strawberrySkin'
-  | 'loadingGrid';
+  | 'loadingGrid'
+  | 'laundryTile'
+  | 'loungeWood'
+  | 'factoryFloor'
+  | 'bigtopFloor'
+  | 'rangeGrass'
+  | 'towerStreet'
+  | 'officeCarpet'
+  | 'sawmillYard';
 
 export interface TexBank {
   get(id: TexId): THREE.CanvasTexture | null;
@@ -906,8 +914,232 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
           }
         }
       });
+
+    case 'laundryTile':
+      // Crisp mint-and-cream laundromat checkerboard tiles with grout & chrome floor drains!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const tile = 64;
+        for (let y = 0; y < h; y += tile) {
+          for (let x = 0; x < w; x += tile) {
+            const even = ((x / tile + y / tile) | 0) % 2 === 0;
+            g.fillStyle = even ? '#f4fffc' : '#a8ebd8';
+            g.fillRect(x, y, tile, tile);
+            g.strokeStyle = '#7ec7b4';
+            g.lineWidth = 3;
+            g.strokeRect(x + 1.5, y + 1.5, tile - 3, tile - 3);
+          }
+        }
+        // Subtle glossy floor drain in center tile
+        g.fillStyle = '#9db3bf';
+        g.beginPath();
+        g.arc(w / 2, h / 2, 16, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#4c6270';
+        g.lineWidth = 3;
+        g.stroke();
+        for (let i = -9; i <= 9; i += 6) {
+          g.fillStyle = '#334652';
+          g.fillRect(w / 2 + i - 1.5, h / 2 - 10, 3, 20);
+        }
+      });
+
+    case 'loungeWood':
+      // Warm mid-century walnut herringbone/parquet planks with soft neon-magenta sheen!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#4f2c22';
+        g.fillRect(0, 0, w, h);
+        const plankW = 64;
+        const plankH = 32;
+        const shades = ['#63382b', '#562e23', '#704132', '#4a261c'];
+        for (let row = 0; row < h / plankH; row++) {
+          const offset = (row % 2) * (plankW / 2);
+          for (let col = -1; col <= w / plankW; col++) {
+            const x = col * plankW + offset;
+            const y = row * plankH;
+            g.fillStyle = shades[(row * 3 + col + 4) % shades.length]!;
+            g.fillRect(x, y, plankW - 2, plankH - 2);
+            // Warm grain streak
+            g.fillStyle = 'rgba(255, 210, 170, 0.08)';
+            g.fillRect(x + 4, y + 8, plankW - 12, 3);
+            g.fillStyle = 'rgba(20, 8, 12, 0.35)';
+            g.fillRect(x, y + plankH - 2, plankW, 2);
+          }
+        }
+        // Subtle warm disco-lounge gold border inlay line
+        g.strokeStyle = 'rgba(255, 212, 92, 0.22)';
+        g.lineWidth = 3;
+        g.strokeRect(4, 4, w - 8, h - 8);
+      });
+
+    case 'factoryFloor':
+      // Industrial slate-concrete factory slabs with bolted seams & safety-yellow conveyor lane stripes!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#475166';
+        g.fillRect(0, 0, w, h);
+        // Concrete slab grid
+        g.strokeStyle = '#2d3445';
+        g.lineWidth = 4;
+        g.strokeRect(2, 2, w - 4, h - 4);
+        g.beginPath();
+        g.moveTo(w / 2, 0); g.lineTo(w / 2, h);
+        g.moveTo(0, h / 2); g.lineTo(w, h / 2);
+        g.stroke();
+        // Subtle concrete speckle & steel floor bolts
+        g.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        for (let i = 0; i < 42; i++) {
+          g.fillRect((i * 59) % w, (i * 97) % h, 5, 5);
+        }
+        g.fillStyle = '#222836';
+        for (const bx of [14, w / 2 - 14, w / 2 + 14, w - 14]) {
+          for (const by of [14, h / 2 - 14, h / 2 + 14, h - 14]) {
+            g.beginPath();
+            g.arc(bx, by, 3.5, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+        // Crisp painted safety-yellow lane strips!
+        g.fillStyle = '#ffd836';
+        g.fillRect(0, 22, w, 10);
+        g.fillRect(0, h - 32, w, 10);
+      });
+
+    case 'bigtopFloor':
+      // Circus crimson & golden-sawdust striped ring floor with bright star medallions!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const stripe = 64;
+        for (let x = 0; x < w; x += stripe) {
+          g.fillStyle = (x / stripe) % 2 === 0 ? '#b82542' : '#d93855';
+          g.fillRect(x, 0, stripe, h);
+        }
+        // Golden sawdust specks
+        g.fillStyle = 'rgba(255, 224, 112, 0.35)';
+        for (let i = 0; i < 65; i++) {
+          g.fillRect((i * 71) % w, (i * 113) % h, 4, 4);
+        }
+        // Gold circus trim bands + star emblem
+        g.fillStyle = '#ffd836';
+        g.fillRect(0, 12, w, 8);
+        g.fillRect(0, h - 20, w, 8);
+        g.save();
+        g.translate(w / 2, h / 2);
+        g.fillStyle = 'rgba(255, 216, 54, 0.42)';
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 32 : 14;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          if (i === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        g.closePath();
+        g.fill();
+        g.restore();
+      });
+
+    case 'rangeGrass':
+      // Sunlit mowed-stripe carnival fairground lawn with crisp white chalk range yardage lines!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const stripe = 64;
+        for (let x = 0; x < w; x += stripe) {
+          g.fillStyle = (x / stripe) % 2 === 0 ? '#5bc75e' : '#4cb852';
+          g.fillRect(x, 0, stripe, h);
+        }
+        // Subtle clover/grass tufts
+        g.fillStyle = 'rgba(32, 118, 42, 0.28)';
+        for (let i = 0; i < 48; i++) {
+          g.fillRect((i * 53) % w, (i * 89) % h, 4, 9);
+        }
+        // Crisp white chalk range yard lines!
+        g.fillStyle = 'rgba(255, 255, 245, 0.78)';
+        g.fillRect(w / 2 - 3, 0, 6, h);
+        g.fillStyle = 'rgba(255, 255, 245, 0.35)';
+        for (let y = 16; y < h; y += 32) {
+          g.fillRect(w / 2 - 14, y, 28, 4);
+        }
+      });
+
+    case 'towerStreet':
+      // City apartment sidewalk slabs + dark charcoal asphalt street + white crosswalk stripes!
+      return makeCanvas(256, 256, (g, w, h) => {
+        // Upper sidewalk slabs
+        g.fillStyle = '#c8cfd9';
+        g.fillRect(0, 0, w, 96);
+        g.strokeStyle = '#9aa4b5';
+        g.lineWidth = 4;
+        for (let x = 0; x <= w; x += 64) {
+          g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 96); g.stroke();
+        }
+        g.fillStyle = '#adb6c4';
+        g.fillRect(0, 88, w, 10);
+        // Asphalt road below
+        g.fillStyle = '#474f63';
+        g.fillRect(0, 98, w, h - 98);
+        // Painted yellow double center line + crisp white crosswalk stripes
+        g.fillStyle = '#ffd836';
+        g.fillRect(0, 174, w, 5);
+        g.fillRect(0, 183, w, 5);
+        g.fillStyle = 'rgba(245, 248, 255, 0.85)';
+        for (let y = 112; y < h - 14; y += 28) {
+          g.fillRect(28, y, 52, 14);
+        }
+      });
+
+    case 'officeCarpet':
+      // Corporate slate-blue modular carpet tiles with subtle woven flecks & crisp tile grid!
+      return makeCanvas(256, 256, (g, w, h) => {
+        const tile = 64;
+        for (let y = 0; y < h; y += tile) {
+          for (let x = 0; x < w; x += tile) {
+            const even = ((x / tile + y / tile) | 0) % 2 === 0;
+            g.fillStyle = even ? '#5b7399' : '#50678c';
+            g.fillRect(x, y, tile, tile);
+            g.strokeStyle = '#3d5173';
+            g.lineWidth = 2;
+            g.strokeRect(x + 1, y + 1, tile - 2, tile - 2);
+          }
+        }
+        // Fine woven carpet flecks
+        g.fillStyle = 'rgba(220, 236, 255, 0.14)';
+        for (let i = 0; i < 80; i++) {
+          g.fillRect((i * 47) % w, (i * 83) % h, 4, 2);
+        }
+      });
+
+    case 'sawmillYard':
+      // Sunlit timber-mill yard: warm mossy grass border, dirt/woodchip yard & golden sawdust scatter!
+      return makeCanvas(256, 256, (g, w, h) => {
+        g.fillStyle = '#6ab85c';
+        g.fillRect(0, 0, w, h);
+        // Packed woodchip dirt yard stripes
+        g.fillStyle = '#b8844c';
+        g.fillRect(0, 48, w, 160);
+        g.fillStyle = '#a3703c';
+        for (let x = 0; x < w; x += 64) {
+          g.fillRect(x, 54, 34, 148);
+        }
+        // Scattered bright golden wood shavings & sawdust flecks
+        const chips = ['#f5d27a', '#e8b654', '#7a4b24', '#ffe599'];
+        for (let i = 0; i < 95; i++) {
+          g.fillStyle = chips[i % chips.length]!;
+          g.fillRect((i * 61) % w, 52 + ((i * 37) % 152), 6, 3);
+        }
+      });
   }
 }
+
+const FLOOR_REPEAT_TEX: ReadonlySet<TexId> = new Set([
+  'alleyCarpet',
+  'oceanWaves',
+  'bayouWater',
+  'loadingGrid',
+  'laundryTile',
+  'loungeWood',
+  'factoryFloor',
+  'bigtopFloor',
+  'rangeGrass',
+  'towerStreet',
+  'officeCarpet',
+  'sawmillYard',
+]);
 
 export function createTexBank(): TexBank {
   const cache = new Map<TexId, THREE.CanvasTexture | null>();
@@ -915,10 +1147,10 @@ export function createTexBank(): TexBank {
     get(id) {
       if (!cache.has(id)) {
         const tex = buildTexture(id);
-        if (tex && (id === 'alleyCarpet' || id === 'oceanWaves' || id === 'bayouWater' || id === 'loadingGrid')) {
+        if (tex && FLOOR_REPEAT_TEX.has(id)) {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;
-          tex.repeat.set(4, 4);
+          tex.repeat.set(id === 'towerStreet' ? 5 : 6, id === 'towerStreet' ? 2 : 4);
         } else if (tex && (id === 'conveyorBelt' || id === 'hazardStripe' || id === 'riverRapids')) {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;

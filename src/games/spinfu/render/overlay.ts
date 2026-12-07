@@ -417,9 +417,16 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const stalled = snap.conveyor.loadingStalled;
     const isLaundry = snap.pairingId === 'laundry_spin';
     const isVinyl = snap.pairingId === 'vinyl_dj';
-    const mainCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : '#00f0ff';
-    const badgeText = stalled ? 'STALLED!' : isLaundry ? 'CLEAN' : isVinyl ? 'GROOVY' : 'LOADED';
-    const headerTitle = isLaundry ? 'SPIN CYCLE...' : isVinyl ? 'VINYL GROOVE...' : 'LOADING MORE GAME...';
+    const isCable = snap.pairingId === 'sky_cablecar';
+    const mainCol = isLaundry ? '#4de6ff' : isVinyl ? '#ff4da6' : isCable ? '#39d98a' : '#00f0ff';
+    const badgeText = stalled ? 'STALLED!' : isLaundry ? 'CLEAN' : isVinyl ? 'GROOVY' : isCable ? 'SUMMIT' : 'LOADED';
+    const headerTitle = isLaundry
+      ? 'SPIN CYCLE...'
+      : isVinyl
+        ? 'VINYL GROOVE...'
+        : isCable
+          ? 'ALPINE CABLE CAR...'
+          : 'LOADING MORE GAME...';
     g.save();
     g.translate(cx, cy);
     g.rotate(0.04);
@@ -510,10 +517,18 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const fh = 22;
     const sk = 10;
     const pct = Math.max(0, Math.min(1, snap.conveyor.factoryCharge ?? 0));
-    const isHeavy = snap.weightClass === 'heavy';
+    const isBoss = snap.weightClass === 'boss';
+    const isHeavy = snap.weightClass === 'heavy' || isBoss;
+    const factoryLabel = isBoss
+      ? 'EMPEROR SIEGE PRESS'
+      : snap.pairingId === 'factory_butts'
+        ? 'JOGGER FACTORY STAMP'
+        : isHeavy
+          ? 'MEGA PRESS CHARGE'
+          : 'DUCK FACTORY STAMP';
     g.save();
     g.translate(fx, fy);
-    comicText(g, isHeavy ? 'MEGA PRESS CHARGE' : 'DUCK FACTORY STAMP', 0, -23, 19, '#ffd836', { ink: 4, shadow: 3 });
+    comicText(g, factoryLabel, 0, -23, 19, '#ffd836', { ink: 4, shadow: 3 });
     g.beginPath();
     g.moveTo(-fw / 2 + sk, -fh / 2);
     g.lineTo(fw / 2 + sk, -fh / 2);
@@ -629,7 +644,11 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.translate(cx2, cy2);
     comicText(
       g,
-      slip ? 'SLIPPING! PEDAL HARD!' : `HOISTING TO FLOOR ${snap.conveyor.cuts + 1}`,
+      slip
+        ? 'SLIPPING! PEDAL HARD!'
+        : snap.pairingId === 'espresso_press'
+          ? `BREWING FLOOR ${snap.conveyor.cuts + 1}`
+          : `HOISTING TO FLOOR ${snap.conveyor.cuts + 1}`,
       0,
       -23,
       19,

@@ -51,22 +51,26 @@ const CSS = `
 .sq-actions { display:flex; gap:8px; align-items:center; pointer-events:auto; }
 .sq-actions .btn { pointer-events:auto; }
 .sq-actions .btn.ready { border-color:var(--neon,#00f0ff); box-shadow:0 0 18px #00f0ff88; }
-.sq-menu { position:absolute; display:none; align-items:flex-start; justify-content:center; padding:12px; box-sizing:border-box; background:#07060fb3; pointer-events:auto; overflow:auto; }
-.sq-menu .panel { width:min(620px,100%); text-align:center; margin-block:auto; } /* auto margins centre without clipping the top when it overflows */
+.sq-menu { position:absolute; display:none; align-items:flex-start; justify-content:center; padding:12px; box-sizing:border-box; background:#07060fb3; pointer-events:auto; overflow:hidden; }
+.sq-menu .panel { width:min(620px,100%); max-height:100%; display:flex; flex-direction:column; text-align:center; padding:12px 16px; box-sizing:border-box; overflow:hidden; }
 /* Hangar showcase: the turning craft takes the free side (right in landscape, bottom in portrait). */
-.sq-menu.wide { justify-content:flex-start; padding-left:max(12px, 3%); background:linear-gradient(90deg,#07060fd9 0%,#07060f99 52%,transparent 72%); } .sq-menu.wide .panel { width:min(560px, 54%); }
-.sq-menu.tall { align-items:flex-start; padding-top:max(12px, 4%); background:linear-gradient(180deg,#07060fd9 0%,#07060f99 55%,transparent 75%); }
-.sq-grow { margin:-6px 0 12px; font:800 11px system-ui; letter-spacing:2px; text-transform:uppercase; color:var(--neon,#00f0ff); }
-.sq-menu h2 { margin:0; font-size:var(--t-l,26px); font-style:italic; letter-spacing:5px; text-transform:uppercase; color:var(--neon,#00f0ff); text-shadow:0 0 14px #00f0ff99, 0 2px 0 #000; }
-.sq-menu .sub { margin:6px 0 16px; color:var(--dim,#a29dcc); }
-.sq-crafts { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); margin-bottom:16px; text-align:left; }
-.sq-crafts .card { font:inherit; color:inherit; }
+.sq-menu.wide { justify-content:flex-start; align-items:center; padding-left:max(12px, 2.5%); background:linear-gradient(90deg,#07060fd9 0%,#07060f99 50%,transparent 68%); } .sq-menu.wide .panel { width:min(540px, 52%); }
+.sq-menu.tall { align-items:flex-start; padding-top:12px; background:linear-gradient(180deg,#07060fd9 0%,#07060f99 50%,transparent 68%); } .sq-menu.tall .panel { width:min(640px,100%); max-height:58%; }
+.sq-grow { margin:0 0 8px; font:800 11px system-ui; letter-spacing:2px; text-transform:uppercase; color:var(--neon,#00f0ff); }
+.sq-menu h2 { margin:0; font-size:clamp(20px,2.2vw,24px); font-style:italic; letter-spacing:4px; text-transform:uppercase; color:var(--neon,#00f0ff); text-shadow:0 0 14px #00f0ff99, 0 2px 0 #000; }
+.sq-menu .sub { margin:4px 0 8px; font-size:13px; line-height:1.3; color:var(--dim,#a29dcc); }
+.sq-crafts { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:10px; text-align:left; overflow-y:auto; min-height:0; padding:3px; }
+.sq-crafts .card { font:inherit; color:inherit; padding:10px 12px; }
+.sq-crafts .card h3 { font-size:clamp(15px,1.6vw,18px); margin:0 0 4px; line-height:1.15; }
+.sq-crafts .card .tag { font-size:10px; padding:1px 7px; margin:0 4px 3px 0; }
 .sq-crafts .card:disabled { opacity:.45; cursor:default; }
-.sq-crafts .card p { margin:6px 0; color:var(--dim,#a29dcc); font-size:13px; }
+.sq-crafts .card p { margin:4px 0 6px; color:var(--dim,#a29dcc); font-size:12px; line-height:1.3; }
 .sq-crafts .card small { font-weight:800; letter-spacing:1px; text-transform:uppercase; font-size:11px; }
-.sq-lvl { display:flex; align-items:center; gap:8px; margin:8px 0 4px; font:800 12px system-ui; letter-spacing:1px; text-transform:uppercase; }
-.sq-lvl .bar { flex:1; height:8px; }
-.sq-next { font-size:12px; color:var(--dim,#a29dcc); }
+.sq-lvl { display:flex; align-items:center; gap:8px; margin:4px 0 2px; font:800 11px system-ui; letter-spacing:1px; text-transform:uppercase; }
+.sq-lvl .bar { flex:1; height:7px; }
+.sq-next { font-size:11px; color:var(--dim,#a29dcc); margin-bottom:2px; }
+.sq-launch { flex:none; display:flex; flex-direction:column; align-items:center; gap:5px; padding-top:2px; }
+.sq-launch .btn.primary { min-height:44px; padding:10px 24px; font-size:16px; }
 .sq-locks { position:relative; }
 .sq-pop { position:absolute; right:0; top:100%; margin-top:6px; white-space:nowrap; font:900 italic 13px system-ui; letter-spacing:2px; text-transform:uppercase; color:#fff36b; text-shadow:0 0 10px #fff36b; opacity:0; transition:opacity .2s; }
 .sq-pop.on { opacity:1; }
@@ -80,7 +84,8 @@ const CSS = `
 .sq-score h4 { margin:0 0 4px; font:900 13px system-ui; letter-spacing:3px; text-transform:uppercase; color:var(--dim,#a29dcc); text-align:left; max-width:260px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .sq-score .r { display:flex; justify-content:space-between; gap:18px; font:800 13px system-ui; letter-spacing:1px; text-transform:uppercase; color:#cfcaf3; min-width:200px; }
 .sq-score .r b { color:#fff; font-variant-numeric:tabular-nums; }
-.sq-menu .hint { margin:12px 0 0; font-size:13px; color:var(--dim,#a29dcc); }
+.sq-menu .hint { margin:0; font-size:12px; color:var(--dim,#a29dcc); }
+@media (max-width: 520px) { .sq-crafts { grid-template-columns:1fr; } }
 .sq-hud.hangar > .sq-box { visibility:hidden; }
 @media (max-width: 560px) { .sq-title b { font-size:13px; letter-spacing:2px; } .sq-title span { font-size:10px; letter-spacing:1px; display:block; } .sq-stats { gap:10px; } .sq-stat b { font-size:18px; } .sq-stat span { font-size:9px; letter-spacing:1px; } .sq-locks div, .sq-long { display:none; } .sq-shield { min-width:0; } .sq-shield .sq-bar { width:90px; } }
 @media (min-width: 561px) { .sq-short { display:none; } }
@@ -212,7 +217,7 @@ export class SquadronHud {
     };
     this.menu.innerHTML = `<div class="panel">${s.tester ? '<span class="tag sq-tester" style="color:var(--warn,#ffb020)">Tester · everything unlocked</span>' : ''}<h2>Sprocket Squadron</h2><div class="sub">Hold the groove to paint targets. Your squadron flies itself — pick the flank, and it hits what's there.</div>`
       + `<div class="sq-grow">Arsenal grows to tier ${s.crafts[s.craft].arsenalCap} each ride</div><div class="sq-crafts">${CRAFTS.map(card).join('')}</div>`
-      + `<button class="btn primary" data-action="launch">Launch squadron</button><p class="hint">${countdown}</p></div>`;
+      + `<div class="sq-launch"><button class="btn primary" data-action="launch">Launch squadron</button><p class="hint">${countdown}</p></div></div>`;
   }
 }
 /** Full-screen PERFECT only for the first in a run of perfects and at streak milestones; the rest pop by the lock pips. */

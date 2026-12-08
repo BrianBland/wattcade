@@ -6,7 +6,7 @@ import type { SfSnapshot } from '../sim/types';
 import { batteryModel, bossModel, disposeModel, isSharedGeometry, geometries, heavyModel, shipModel } from './models';
 import { FLAGSHIPS, flagshipClock, updateFlagship } from './flagships';
 import { BOSS_MAIN_AT } from './blast';
-import { layout } from './layout';
+import { hangarLayout, layout } from './layout';
 import { createSpace } from './space';
 import { createCombat } from './combat';
 import { createBullets } from './bullets';
@@ -30,7 +30,7 @@ export class SfRenderer implements GameRenderer {
   private starfield?: THREE.Points; private shieldColor = new THREE.Color(); private space?: ReturnType<typeof createSpace>;
   private lastFxId = 0;
   private matrix = new THREE.Object3D(); private lastMenu = ''; private last?: SfSnapshot;
-  private cameraBase = new THREE.Vector3(); private turnRoll = 0;
+  private cameraBase = new THREE.Vector3(); private showPos = new THREE.Vector3(); private turnRoll = 0;
   /** Terrain lift (the ship flies lower in pushes and burns) and the speed FOV widening, both eased. */
   private lift = 0; private fovAdd = 0; private tilt = 0; private altT = -1;
   /** Blizzard strength (arctic only): light when cruising, heavy in pushes, a whiteout-ish burn, with gusts. */
@@ -131,15 +131,15 @@ export class SfRenderer implements GameRenderer {
       this.liveryKey = '';
     }
     const craft = this.craft!, hangar = s.phase === 'hangar', level = s.crafts[s.craft].level;
-    // Hangar: show the craft large and turning, wearing its livery and the arsenal it grows into each ride.
-    const tier = hangar ? s.crafts[s.craft].arsenalCap : s.gunLevel, wide = this.w > this.h * 1.1, spin = performance.now() / 1000;
-    // Showcase spot: the free side of the hangar, pulled most of the way toward the camera along the same sight line.
-    const show = hangar ? new THREE.Vector3(wide ? 27 : 0, 16, wide ? 6 : 34).lerp(this.cameraBase, wide ? 0.5 : 0.22) : null;
+    // Hangar: show the craft large and turning in the free zone (right in landscape, bottom in portrait).
+    const tier = hangar ? s.crafts[s.craft].arsenalCap : s.gunLevel, spin = performance.now() / 1000;
+    const hl = hangar ? hangarLayout(this.w, this.h, this.insets) : null;
+    const show = hl ? this.showPos.set(hl.showcaseAnchor[0], hl.showcaseAnchor[1], hl.showcaseAnchor[2]).lerp(this.cameraBase, hl.showcaseLerp) : null;
     const hx = show ? show.x : s.shipX, hz = show ? show.z : s.shipY - 50, hy = show ? show.y : 10;
     // Barrel roll: a full turn over two beats (smootherstep), wingmen following a beat apart.
     const rollAt = (delay: number) => { const r = s.roll; if (!r || hangar) return 0; const u = (s.t - r.at - delay) / r.dur; if (u <= 0 || u >= 1) return 0; return r.dir * Math.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); };
     craft.position.set(hx, hy + (hangar ? 0 : s.lift), hz); craft.rotation.set(hangar ? 0.5 : 0, hangar ? spin * 0.45 : 0, hangar ? 0 : s.bank + this.turnRoll * 4 + rollAt(0));
-    craft.scale.setScalar(hangar ? 3.1 : 1.55 + (tier - 1) * 0.055);
+    craft.scale.setScalar(hl ? hl.showcaseScale : 1.55 + (tier - 1) * 0.055);
     if (tier > this.tierSeen) { for (let k = this.tierSeen + 1; k <= tier; k++) this.tierAt.set(k, this.tierSeen && !hangar ? s.t : -99); this.tierSeen = tier; }
     if (tier < this.tierSeen) { this.tierSeen = tier; }
     craft.traverse(o => {

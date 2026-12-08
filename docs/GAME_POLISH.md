@@ -9,7 +9,7 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
 1. **Pick.** Bias toward the game polished least recently:
    `for g in src/games/*/; do echo "$(git log -1 --format=%cs -- $g/sim $g/render) $(basename $g)"; done | sort | head -5`
    and read its `NOTES.md` `## Polish log` (start from its backlog). One agent per game at a time.
-2. **Look before you judge.** Read `NOTES.md`; run `npm run sim -- --all --game <id>` plus `npm run sim -- --game <id> --script <idle|intervals|sprints> --minutes 10 --seed 1` (scenarios cover ERG-only); capture the renderer with `node scripts/capture-polish.mjs --game <id> --out /tmp/<id>-polish` (or `--url /dev/<id>.html?...` for games with dedicated dev pages; shoots both 1180×820 and 820×1180 with a 92 px shell HUD guide bar) across: pre-ride menu (if any), first 10 s, first minute, a climax, a setback, and a live toast/recap transition. Inspect every image.
+2. **Look before you judge.** Read `NOTES.md`; run `npm run sim -- --all --game <id>` (use `--scenario <pattern>` while iterating on one scenario) plus `npm run sim -- --game <id> --script <idle|intervals|sprints> --minutes 10 --seed 1` (scenarios cover ERG-only); capture the renderer with `node scripts/capture-polish.mjs --game <id> --out /tmp/<id>-polish` (supports `--shot 'name:script:sec:{"key":val}'`, `--reduced-motion`, `--advance-frames N`, or `--url /dev/<id>.html?...`; shoots both 1180×820 and 820×1180 with a 92 px shell HUD guide bar) across: pre-ride menu (if any), first 10 s, first minute, a climax, a setback, and a live toast/recap transition. Inspect every image.
 3. **Audit** with the lenses below. One line per finding: `lens: what the rider sees → change (impact H/M/L, cost S/M/L)`.
    Skip lenses that don't apply; don't pad.
 4. **Choose 1–3 changes** a rider would feel in the first 5 minutes. Prefer, in order: broken/unfair/illegible >
@@ -120,8 +120,7 @@ screen position, ambience beds per locale, audio LOD, Doppler on pass-bys, and a
 
 ### Production
 - **Kill switches / feature flags:** ship dark; the commit that turns it on deletes the old path.
-- **A/B captures** for every visual change; **blind review** for subjective calls (a fresh reviewer compares
-  unlabeled before/after captures); **reference matching / look development** on dev pages.
+- **A/B captures** for every visual and HUD/CSS change (CSS specificity bugs evade pure DOM/layout tests); **blind review** for subjective calls (a fresh reviewer compares unlabeled before/after captures); **reference matching / look development** on dev pages.
 - **Telemetry & playtesting:** headless sims and `SessionRecorder` stats show where scripted riders fail or idle;
   list what only a real rider can judge under "device pass" in the polish log.
 - **Bisecting & visual regression:** `main-guard` bisects red CI; captures catch what unit tests miss.

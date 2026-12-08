@@ -30,17 +30,19 @@ async function loadScenarios(game: GameModule): Promise<Scenario[] | null> {
   return mod.scenarios as Scenario[];
 }
 
-export async function runAll(log: (s: string) => void = console.log, gameId?: string): Promise<number> {
+export async function runAll(log: (s: string) => void = console.log, gameId?: string, scenarioPattern?: string): Promise<number> {
   const targets = gameId ? allGames.filter((g) => g.id === gameId) : allGames;
   if (gameId && targets.length === 0) {
     console.error(`sim:all: unknown game "${gameId}" (valid: ${allGames.map((g) => g.id).join('|')})`);
     return 2;
   }
+  const needle = scenarioPattern?.toLowerCase();
   let failed = 0, ran = 0;
   for (const g of targets) {
     const scs = await loadScenarios(g);
     if (!scs) { console.error(`sim:all: skipping ${g.id} (no scenarios.ts yet)`); continue; }
     for (const sc of scs) {
+      if (needle && !sc.name.toLowerCase().includes(needle)) continue;
       ran++;
       let failures: string[] = [];
       let line: Record<string, unknown> = { game: g.id, scenario: sc.name, script: sc.script, seed: sc.seed };
@@ -60,7 +62,13 @@ export async function runAll(log: (s: string) => void = console.log, gameId?: st
 
 async function main() {
   const a = args(process.argv.slice(2));
-  if (a.all) { process.exit(await runAll(console.log, typeof a.game === 'string' ? a.game : undefined)); }
+  if (a.all) {
+    process.exit(await runAll(
+      console.log,
+      typeof a.game === 'string' ? a.game : undefined,
+      typeof a.scenario === 'string' ? a.scenario : undefined,
+    ));
+  }
   const id = String(a.game ?? ''), script = String(a.script ?? 'z2');
   const game = getGame(id);
   if (!game) { console.error(`usage: npm run sim -- --game <${allGames.map((g) => g.id).join('|')}> --script <${Object.keys(SCRIPTS).join('|')}> --minutes N --seed S [--autopilot]`); process.exit(2); }

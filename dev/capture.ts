@@ -13,6 +13,7 @@ const baseProfile = testProfile({ color: q.get('color') ?? '#ff2bd6' });
 const profile = q.get('reducedMotion') === '1'
   ? { ...baseProfile, settings: { ...baseProfile.settings, reducedMotion: true } }
   : baseProfile;
+if (q.get('reducedMotion') === '1') document.documentElement.dataset.reducedMotion = 'true';
 const insetB = Math.max(0, Number(q.get('insetB') ?? 0) || 0);
 const insets = { top: 0, right: 0, bottom: insetB, left: 0 };
 const media = q.get('media') ? { timeline: synthTimeline({ style: q.get('media') as 'edm', songs: 2, seed: 1, mix: 'automix' }) } : undefined;

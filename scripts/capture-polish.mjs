@@ -17,7 +17,7 @@ const require = createRequire(resolve(import.meta.dirname, '..', 'package.json')
 const { chromium } = require('playwright-core');
 
 function parseArgs(argv) {
-  const out = { shots: [], urls: [], insetB: 92, hudGuide: true, settleMs: 600, advanceFrames: 12 };
+  const out = { shots: [], urls: [], insetB: 92, hudGuide: true, settleMs: 600, advanceFrames: 4 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--game') out.game = argv[++i];
@@ -28,6 +28,7 @@ function parseArgs(argv) {
     else if (a === '--no-guide') out.hudGuide = false;
     else if (a === '--reduced-motion') out.reducedMotion = true;
     else if (a === '--settle-ms') out.settleMs = Number(argv[++i]);
+    else if (a === '--advance-frames') out.advanceFrames = Math.max(1, Number(argv[++i]) || 4);
     else if (a === '--shot') out.shots.push(argv[++i]);
     else if (a === '--url') out.urls.push(argv[++i]);
   }
@@ -76,14 +77,17 @@ function buildJobs(cfg) {
   for (let i = 0; i < cfg.urls.length; i++) {
     const raw = cfg.urls[i];
     const [name, path] = raw.includes('=') && !raw.startsWith('/') ? raw.split(/=(.*)/s) : [`url_${i + 1}`, raw];
-    jobs.push({ name, path, manual: path.includes('manual=1') });
+    // Only /dev/capture.html exposes window.__advance; game-specific dev pages may use manual=1 with their own hooks.
+    jobs.push({ name, path, manual: path.startsWith('/dev/capture.html') && path.includes('manual=1') });
   }
   if (cfg.game) {
     const specs = cfg.shots.length
       ? cfg.shots
       : ['start:z2:1', 'first-min:z2:55', 'intervals:intervals:90', 'sprints:sprints:75'];
     for (const s of specs) {
-      const [name, script = 'z2', sec = '10', extraOpts] = s.split(':');
+      const parts = s.split(':');
+      const [name, script = 'z2', sec = '10'] = parts;
+      const extraOpts = parts.length > 3 ? parts.slice(3).join(':') : undefined;
       const params = new URLSearchParams({
         game: cfg.game, script, sec, manual: '1',
         insetB: String(cfg.insetB), hudGuide: cfg.hudGuide ? '1' : '0',
@@ -131,17 +135,36 @@ try {
         if (loc.endsWith('/favicon.ico')) return;
         errors.push(`[${tag}] console.error: ${m.text()}${loc ? ` (${loc})` : ''}`);
       });
-      await page.goto(`${vite.origin}${job.path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      if (job.manual) {
-        await page.waitForFunction(() => typeof window.__advance === 'function', { timeout: 25000 });
-        await page.evaluate((n) => { for (let i = 0; i < n; i++) window.__advance(33); }, cfg.advanceFrames);
-      } else {
-        await page.waitForTimeout(cfg.settleMs);
+      try {
+        if (job.manual) {
+          await page.addInitScript(() => {
+            let now = 0;
+            const orig = performance.now.bind(performance);
+            performance.now = () => now;
+            window.__vclock = (ms) => { now += ms; };
+            window.__origNow = orig;
+          });
+        }
+        await page.goto(`${vite.origin}${job.path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (job.manual) {
+          await page.waitForFunction(() => typeof window.__advance === 'function', { timeout: 25000 });
+          await page.evaluate(async (n) => {
+            for (let i = 0; i < n; i++) {
+              window.__advance(33);
+              await new Promise((r) => requestAnimationFrame(r));
+            }
+          }, cfg.advanceFrames);
+        } else {
+          await page.waitForTimeout(cfg.settleMs);
+        }
+        const file = join(cfg.out, `${tag}.png`);
+        await page.screenshot({ path: file, timeout: 60000 });
+        console.log(`captured ${file}`);
+      } catch (e) {
+        errors.push(`[${tag}] capture failed: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        await page.close().catch(() => {});
       }
-      const file = join(cfg.out, `${tag}.png`);
-      await page.screenshot({ path: file });
-      console.log(`captured ${file}`);
-      await page.close();
     }
   }
   if (errors.length) {

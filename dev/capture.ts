@@ -7,8 +7,14 @@ import { synthTimeline } from '../src/media/synth/queue';
 import { getGame } from '../src/games/registry';
 
 const q = new URLSearchParams(location.search);
+if (q.get('hudGuide') === '1') await import('../src/styles/main.css');
 const game = getGame(q.get('game') ?? '')!;
-const profile = testProfile({ color: q.get('color') ?? '#ff2bd6' });
+const baseProfile = testProfile({ color: q.get('color') ?? '#ff2bd6' });
+const profile = q.get('reducedMotion') === '1'
+  ? { ...baseProfile, settings: { ...baseProfile.settings, reducedMotion: true } }
+  : baseProfile;
+const insetB = Math.max(0, Number(q.get('insetB') ?? 0) || 0);
+const insets = { top: 0, right: 0, bottom: insetB, left: 0 };
 const media = q.get('media') ? { timeline: synthTimeline({ style: q.get('media') as 'edm', songs: 2, seed: 1, mix: 'automix' }) } : undefined;
 const session = createGameSession({
   game, profile, input: new NullInput(), fake: { script: q.get('script') ?? 'z2' }, seed: Number(q.get('seed') ?? 1),
@@ -16,10 +22,17 @@ const session = createGameSession({
 });
 session.step(Math.round(Number(q.get('sec') ?? 0) * 30));
 const r = await game.loadRenderer();
-r.mount(document.getElementById('app')!, { profile, send: (a) => session.sim.receive?.(a), insets: { top: 0, right: 0, bottom: 0, left: 0 } });
+const app = document.getElementById('app')!;
+r.mount(app, { profile, send: (a) => session.sim.receive?.(a), insets });
 await r.ready?.();
 await r.prepare?.(session.sim.snapshot());
-r.setInsets?.({ top: 0, right: 0, bottom: 0, left: 0 });
+r.setInsets?.(insets);
+if (insetB > 0 && q.get('hudGuide') === '1') {
+  const guide = document.createElement('div');
+  guide.id = 'hud-inset-guide';
+  guide.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${insetB}px;background:rgba(10,16,30,0.42);border-top:2px dashed rgba(255,215,90,0.85);pointer-events:none;z-index:9999;box-sizing:border-box;`;
+  document.body.appendChild(guide);
+}
 type W = { __frames?: number; __advance?: (ms: number) => void; __vclock?: (ms: number) => void };
 const w = window as unknown as W;
 const frame = (fraction: number) => { r.render(session.sim.snapshot(), session.bikeStore.get(), session.ctx.input(), fraction); w.__frames = (w.__frames ?? 0) + 1; };

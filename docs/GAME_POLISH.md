@@ -9,9 +9,7 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
 1. **Pick.** Bias toward the game polished least recently:
    `for g in src/games/*/; do echo "$(git log -1 --format=%cs -- $g/sim $g/render) $(basename $g)"; done | sort | head -5`
    and read its `NOTES.md` `## Polish log` (start from its backlog). One agent per game at a time.
-2. **Look before you judge.** Read `NOTES.md`; run `npm run sim -- <id>` on `idle`, `intervals`, `sprints` (scenarios
-   cover ERG-only); capture the renderer (Playwright, `/dev/<id>.html?manual=1` or the game's dev page/smoke script)
-   at 1180×820 and 820×1180 for: first 10 s, first minute, a climax, a setback, the summary. Inspect the images.
+2. **Look before you judge.** Read `NOTES.md`; run `npm run sim -- --all --game <id>` plus `npm run sim -- --game <id> --script <idle|intervals|sprints> --minutes 10 --seed 1` (scenarios cover ERG-only); capture the renderer with `node scripts/capture-polish.mjs --game <id> --out /tmp/<id>-polish` (or `--url /dev/<id>.html?...` for games with dedicated dev pages; shoots both 1180×820 and 820×1180 with a 92 px shell HUD guide bar) across: pre-ride menu (if any), first 10 s, first minute, a climax, a setback, and a live toast/recap transition. Inspect every image.
 3. **Audit** with the lenses below. One line per finding: `lens: what the rider sees → change (impact H/M/L, cost S/M/L)`.
    Skip lenses that don't apply; don't pad.
 4. **Choose 1–3 changes** a rider would feel in the first 5 minutes. Prefer, in order: broken/unfair/illegible >
@@ -39,8 +37,8 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
   Drive wheels, cranks and legs from the real signal (no foot sliding — the cycling form of foot planting); prefer
   procedural animation to baked clips.
 - **Impact:** hitstop, impact frame, trauma shake, feedback layering (sound + visual + trainer); all scaled by `motionScale`.
-- **Camera:** frame-rate-independent damping (`1 - Math.exp(-k * dt)`), look-ahead along travel, play focus always
-  above the HUD inset.
+- **Camera:** frame-rate-independent damping (`damp()` in `core/feel.ts`), look-ahead along travel, play focus always
+  above the HUD inset (test both landscape 1180×820 and portrait 820×1180, including climbs/banks and menus).
 - **The trainer is the haptic channel:** a short `ResistanceEffect` with `ttl` (grade bump for cobbles, a landing)
   can be felt, but the mixer sends at most every 0.75 s and the flywheel lags ~1 s, so use ≥ 2 s effects, never as
   the only cue, and give ERG riders the audio/visual version.

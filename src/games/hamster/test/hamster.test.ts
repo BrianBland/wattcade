@@ -6,6 +6,7 @@ import { scenarios } from '../scenarios';
 import { SPECIALS } from '../sim/data';
 import { equivalence, fmtJ, genCost, kardashev, DEFAULT_ECON } from '../sim/econ';
 import type { HamsterSave, HamsterSnapshot } from '../sim/sim';
+import { burstEventCopy } from '../render/renderer';
 
 class Pad implements InputSource {
   private queue: Button[] = [];
@@ -210,6 +211,41 @@ describe('hamster zone & cadence targets', () => {
     expect(easy.caught).toBe(false);
     expect(easy.label).toContain('320 W+');
     expect(go(1.7).caught).toBe(true);
+  });
+  it('golden event snapshot and card copy reflect personal watt targets and live on-target status', () => {
+    const effort = (w: number) => ({ allTime: { w, at: 1, gameId: 'x' }, recent: [{ w, at: 1, gameId: 'x' }] });
+    const sprinter: Profile['power'] = { v: 1, rides: 1, lastRideAt: 1, bests: { '5': effort(700), '15': effort(600) } };
+    // Positive baseline without a power profile: Z4 (1.0 FTP) counts as on-target with Z4+ copy.
+    const base = ride(90, 1.0, 100, ['golden']);
+    base.s.step(secs(42));
+    const baseG = base.snap().golden!;
+    expect(baseG).toBeTruthy();
+    expect(baseG.targetW).toBeNull();
+    expect(baseG.active).toBe(true);
+    expect(burstEventCopy('golden', baseG, base.snap().hardZone)).toMatchObject({ onTarget: true });
+    expect(burstEventCopy('golden', { ...baseG, active: false }, 2).sub).toContain('Power Z4+');
+
+    // With sprinter power profile: Z4 (1.0 FTP = 200 W) is NOT on target for 320 W+, so card shows 320 W+ instead of ON TARGET!
+    const below = ride(90, 1.0, 100, ['golden'], sprinter);
+    below.s.step(secs(42));
+    const belowG = below.snap().golden!;
+    expect(below.snap().hardZone).toBe(4);
+    expect(belowG.targetW).toBe(320);
+    expect(belowG.active).toBe(false);
+    const belowCard = burstEventCopy('golden', belowG, below.snap().hardZone);
+    expect(belowCard.onTarget).toBe(false);
+    expect(belowCard.sub).toContain('320 W+');
+    expect(belowCard.sub).toContain('0/6s');
+
+    // Above personal target (1.7 FTP = 340 W): onTarget flips true and progress advances.
+    const above = ride(90, 1.7, 100, ['golden'], sprinter);
+    above.s.step(secs(42));
+    const aboveG = above.snap().golden!;
+    expect(aboveG.targetW).toBe(320);
+    expect(aboveG.active).toBe(true);
+    const aboveCard = burstEventCopy('golden', aboveG, above.snap().hardZone);
+    expect(aboveCard.onTarget).toBe(true);
+    expect(aboveCard.sub).toContain('ON TARGET');
   });
   it('the Z2 grind keeps the profile zone source', () => {
     const { s } = ride(90, 0.65, 130, []);

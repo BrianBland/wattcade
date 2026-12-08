@@ -29,10 +29,10 @@ export interface HamsterSnapshot {
   tabs: Array<{ id: TabId; label: string; badge: boolean }>; tab: TabId; row: number; items: ShopItem[];
   toasts: Toast[]; cues: Cue[]; news: { id: number; text: string };
   effects: EffectView[];
-  golden: { left: number; progress: number; need: number; x: number } | null;
+  golden: { left: number; progress: number; need: number; x: number; targetW: number | null; active: boolean } | null;
   strike: { phase: 'warn' | 'active'; left: number; progress: number; need: number } | null;
   trial: { phase: 'offer' | 'active'; left: number; compliance: number; duration: number; ftpFraction: number } | null;
-  rage: { left: number; progress: number; need: number } | null;
+  rage: { left: number; progress: number; need: number; targetW: number | null; active: boolean } | null;
   spin: { left: number; progress: number; need: number; rpm: number } | null;
   cadence: number; power: number; zone: number; hardZone: number; unionOn: boolean;
   pepUses: number; giant: boolean; glow: boolean; vibesOn: string[]; buySeq: number; rebirths: number; seeds: number;
@@ -94,12 +94,14 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   /** Personal sprint target (FTP fraction) for a `durS` burst, or null to judge on power Z4+ as before. */
   const burstFtp = (durS: number): number | null => !tun.profileBursts() ? null
     : personalFtp(curve, ctx.profile.ftp, durS, { share: tun.burstShare(), minFtp: tun.burstMinFtp(), maxFtp: Math.max(tun.burstMinFtp(), tun.burstMaxFtp()) });
+  /** Personal sprint target in watts for a `durS` burst, or null when using power Z4+. */
+  const burstTargetW = (durS: number): number | null => { const f = burstFtp(durS); return f === null ? null : Math.round(f * ctx.profile.ftp); };
   /** Is this burst being ridden: your personal target when the profile has one, else Z4+ (power or effort). */
   const bursting = (durS: number, hard: number, ftpFraction: number) => { const f = burstFtp(durS); return f === null ? hard >= 4 : ftpFraction >= f; };
   /** What a burst asks for, in words: your watts when it's personal, else the zone. */
-  const burstAsk = (durS: number) => { const f = burstFtp(durS); return f === null ? 'power Z4+' : `${Math.round(f * ctx.profile.ftp)} W+`; };
+  const burstAsk = (durS: number) => { const w = burstTargetW(durS); return w === null ? 'power Z4+' : `${w} W+`; };
   /** HUD label for a burst, with the watts when it's personal. */
-  const burstLabel = (durS: number, text: string) => { const f = burstFtp(durS); return f === null ? text : `${text} ${Math.round(f * ctx.profile.ftp)} W+`; };
+  const burstLabel = (durS: number, text: string) => { const w = burstTargetW(durS); return w === null ? text : `${text} ${w} W+`; };
   const econ = (): EconParams => ({ out0: tun.out0(), outStep: tun.outStep(), cost0: tun.cost0(), costStep: tun.costStep(), growth: tun.growth() });
 
   // ---------- persistent state ----------
@@ -378,7 +380,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   function updateEvents(dt: Seconds, zone: number, cadence: number, ftpFraction: number) {
     // golden hamster
     if (unlocks.has('golden')) {
-      if (!golden && t >= nextGolden && !strike && !trial && !rage && !spin) { golden = { until: t + tun.goldenStayS(), progress: 0, x: ctx.rng() }; toast(`🌟 A GOLDEN HAMSTER appeared! Sprint (${burstAsk(tun.goldenCatchS())}) to catch it!`, 'event'); cue('unique'); }
+      if (!golden && t >= nextGolden && !strike && !trial && !rage && !spin) { golden = { until: t + tun.goldenStayS(), progress: 0, x: ctx.rng() }; toast(`🌟 A GOLDEN HAMSTER appeared! Sprint (${burstAsk(tun.goldenCatchS())}) to catch it!`, 'event'); cue('chime'); }
       if (golden) {
         if (bursting(tun.goldenCatchS(), zone, ftpFraction)) golden.progress += dt;
         if (golden.progress >= tun.goldenCatchS()) { catchGolden(); golden = null; nextGolden = t + randIn(tun.goldenMinS(), tun.goldenMaxS()) * (has('seedsub') ? 0.7 : 1); }
@@ -400,7 +402,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       }
     }
     // clinical trial
-    if (!trial && t >= nextTrial && !strike) { trial = { phase: 'offer', until: t + 30, ok: 0, total: 0 }; toast('💉 A pharma rep offers a CLINICAL TRIAL. Press Z to accept (ERG block).', 'event'); cue('select'); }
+    if (!trial && t >= nextTrial && !strike) { trial = { phase: 'offer', until: t + 30, ok: 0, total: 0 }; toast('💉 A pharma rep offers a CLINICAL TRIAL. Press Z to accept (ERG block).', 'event'); cue('chime'); }
     if (trial) {
       if (trial.phase === 'offer') {
         if (autopilot) acceptTrial();
@@ -425,7 +427,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     if (unlocks.has('spin')) {
       if (!spin && t >= nextSpin && !golden && !strike && !trial && !rage) {
         spin = { until: t + tun.spinS(), progress: 0 };
-        toast(`🚴 SPIN CLASS! The instructor wants ${Math.round(tun.spinRpm())}+ rpm. Drop a gear and spin!`, 'event'); cue('select');
+        toast(`🚴 SPIN CLASS! The instructor wants ${Math.round(tun.spinRpm())}+ rpm. Drop a gear and spin!`, 'event'); cue('bell');
       }
       if (spin) {
         if (cadence >= tun.spinRpm()) spin.progress += dt;
@@ -612,6 +614,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     if (t >= badgeAt) { badgeAt = t + 0.5; badges = {}; for (const id of tl) if (id !== 'gens') badges[id] = items(id).some((x) => x.can && x.owned !== true); }
     const list = items(tab);
     row = clamp(row, 0, Math.max(0, list.length - 1));
+    const hard = Math.max(b.effortZone, Math.min(5, b.powerZone));
     return {
       t, bank: S.bank, rate, hamRate, legRate, k: kardashev(rate), equiv: equivalence(rate),
       mono, monoCap: monoCap(), monoTrend, era: e, eraName: ERAS[e].name, eraBlurb: ERAS[e].blurb,
@@ -620,12 +623,12 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       tab, row, items: list,
       toasts: toasts.filter((x) => t - x.t < 7), cues: cues.slice(), news,
       effects: effects.filter((x) => t >= x.from).map((x) => ({ id: x.id, label: x.label, left: x.until - t, total: x.until - x.from, kind: x.kind, mult: x.mult })),
-      golden: golden ? { left: golden.until - t, progress: golden.progress, need: tun.goldenCatchS(), x: golden.x } : null,
+      golden: golden ? { left: golden.until - t, progress: golden.progress, need: tun.goldenCatchS(), x: golden.x, targetW: burstTargetW(tun.goldenCatchS()), active: bursting(tun.goldenCatchS(), hard, b.ftpFraction) } : null,
       strike: strike ? { phase: strike.phase, left: strike.until - t, progress: strike.progress, need: tun.strikeNeedS() } : null,
       trial: trial ? { phase: trial.phase, left: trial.until - t, duration: tun.trialS(), ftpFraction: tun.trialFtp(), compliance: trial.total > 0 ? trial.ok / trial.total : 1 } : null,
-      rage: rage ? { left: rage.until - t, progress: rage.progress, need: tun.rageNeedS() } : null,
+      rage: rage ? { left: rage.until - t, progress: rage.progress, need: tun.rageNeedS(), targetW: burstTargetW(tun.rageNeedS()), active: bursting(tun.rageNeedS(), hard, b.ftpFraction) } : null,
       spin: spin ? { left: spin.until - t, progress: spin.progress, need: tun.spinNeedS(), rpm: tun.spinRpm() } : null,
-      cadence: b.cadence3s, power: b.power3s, zone: b.effortZone, hardZone: Math.max(b.effortZone, Math.min(5, b.powerZone)), unionOn,
+      cadence: b.cadence3s, power: b.power3s, zone: b.effortZone, hardZone: hard, unionOn,
       pepUses: S.pepUses, giant: effects.some((x) => x.id === 'mk'), glow: effects.some((x) => x.id === 'stack' || x.id === 'frenzy'),
       vibesOn: [...vibesOn], buySeq, rebirths: S.rebirths, seeds: S.seeds, potentialSeeds: potentialSeeds(), armed: t < armedUntil,
       hooks: { storm: !!(strike || golden || rage), golden: !!golden },

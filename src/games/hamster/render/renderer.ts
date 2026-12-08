@@ -22,6 +22,27 @@ const EFFECT_ICON: Record<string, string> = { seeds: '🌻', bpc: '🩹', tb: '�
 const monoFace = (m: number) => (m < 1.5 ? '🙂' : m < 3 ? '😐' : m < 5 ? '😑' : m < 8 ? '😶' : '🫥');
 const ease = (k: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
 
+/** Honest subtitle + on-target state for Golden Hamster and Roid Rage event cards (matches personal power profile targets). */
+export function burstEventCopy(
+  kind: 'golden' | 'rage',
+  ev: { progress: number; need: number; targetW?: number | null; active?: boolean },
+  hardZone: number,
+): { sub: string; onTarget: boolean } {
+  const onTarget = ev.active ?? (hardZone >= 4);
+  const prog = `${Math.floor(ev.progress)}/${ev.need}s`;
+  const target = ev.targetW != null ? `${ev.targetW} W+` : 'Power Z4+';
+  if (kind === 'golden') {
+    return {
+      onTarget,
+      sub: onTarget ? `ON TARGET! Keep sprinting!  ·  ${prog}` : `Sprint ${target} for ${ev.need}s  ·  ${prog}`,
+    };
+  }
+  return {
+    onTarget,
+    sub: onTarget ? `ON TARGET! Out-pedal Gerald!  ·  ${prog}` : `Sprint ${target} for ${ev.need}s  ·  ${prog}  ·  Gerald found reverse.`,
+  };
+}
+
 export class HamsterRenderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
   private g!: CanvasRenderingContext2D;
@@ -415,8 +436,14 @@ export class HamsterRenderer implements GameRenderer {
       if (frac != null) this.bar(g, x + 62, y + 76, w - 78, 9, frac, accent, accent);
       const r = { x, y, w, h }; y += h + 8; return r;
     };
-    if (s.rage) card('rgb(255,70,90)', '😡', `ROID RAGE — ${Math.ceil(s.rage.left)}s`, `Power Z4+ for ${s.rage.need}s. Gerald has found reverse.`, s.rage.progress / s.rage.need, true);
-    if (s.golden) card('rgb(255,207,74)', '🌟', `GOLDEN HAMSTER — ${Math.ceil(s.golden.left)}s`, s.hardZone >= 4 ? 'GO GO GO! Keep sprinting!' : `Power Z4+ for ${s.golden.need}s. Catch the golden freeloader!`, s.golden.progress / s.golden.need, true);
+    if (s.rage) {
+      const { sub, onTarget } = burstEventCopy('rage', s.rage, s.hardZone);
+      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,70,90)', '😡', `ROID RAGE — ${Math.ceil(s.rage.left)}s`, sub, s.rage.progress / s.rage.need, !onTarget);
+    }
+    if (s.golden) {
+      const { sub, onTarget } = burstEventCopy('golden', s.golden, s.hardZone);
+      card(onTarget ? 'rgb(109,255,176)' : 'rgb(255,207,74)', '🌟', `GOLDEN HAMSTER — ${Math.ceil(s.golden.left)}s`, sub, s.golden.progress / s.golden.need, !onTarget);
+    }
     if (s.spin) {
       const on = s.cadence >= s.spin.rpm;
       card('rgb(120,220,255)', '🚴', `SPIN CLASS — ${Math.ceil(s.spin.left)}s`, on ? `That's it! Keep spinning  ·  ${Math.floor(s.spin.progress)}/${s.spin.need}s` : `Easy gear, spin ${s.spin.rpm}+ rpm (you're at ${Math.round(s.cadence)})`, s.spin.progress / s.spin.need, !on);

@@ -5,7 +5,7 @@ import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
 import { SCENES, type Box, type SceneState } from './scenes';
-import { layout } from './layout';
+import { layout, TICKER_H } from './layout';
 import { inventoryArt } from './art';
 import { NewsTicker } from './ticker';
 
@@ -500,7 +500,7 @@ export class HamsterRenderer implements GameRenderer {
     g.globalAlpha = 1;
   }
   private drawTicker(g: CanvasRenderingContext2D, s: HamsterSnapshot, b: Box, F: Font, dt: number) {
-    const h = 44, y = b.y + b.h - h, badge = b.w < 480 ? 106 : 116;
+    const h = TICKER_H, y = b.y + b.h - h, badge = b.w < 480 ? 106 : 116;
     this.tickerRect = { x: b.x, y, w: b.w, h };
     g.fillStyle = '#171323'; g.fillRect(b.x, y, b.w, h);
     g.fillStyle = '#786039'; g.fillRect(b.x, y, b.w, 1);
@@ -614,7 +614,7 @@ export class HamsterRenderer implements GameRenderer {
       const ix = x + 10, iy = y + 13, is = 52;
       g.fillStyle = sel ? '#46364f' : '#2c2336'; rr(g, ix, iy, is, is, 10); g.fill();
       if (it.locked) { g.fillStyle = C.dim; g.font = F(28, 800); g.fillText('?', ix + 18, iy + 36); }
-      else inventoryArt(g, it.key, ix, iy, is);
+      else { g.save(); rr(g, ix, iy, is, is, 10); g.clip(); inventoryArt(g, it.key, ix, iy, is); g.restore(); }
       if (typeof it.owned === 'number' && it.owned > 0) {
         g.font = F(11, 800); g.fillStyle = '#decfae'; g.textAlign = 'center'; g.fillText(`${it.owned} owned`, ix + is / 2, y + 81); g.textAlign = 'left';
       }

@@ -84,5 +84,5 @@ export function ferretRun(g: G, x: number, w: number, ty: number, tw: number, t:
 
 /** Shop icon: one coiled pipe segment with a ferret in it and an inline turbine (56-unit box). */
 export function ferretRunIcon(g: G, t: number) {
-  ferretRun(g, -6, 70, 34, 18, t, 1, false, 0, 0.25);
+  ferretRun(g, 3, 46, 33, 12, t, 1, false, 0, 0.25);
 }

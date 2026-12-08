@@ -6,6 +6,7 @@ import type { HamsterSnapshot } from '../sim/sim';
 import { gerbil, guineaPig, treadmill } from './critters';
 import { gymStation, mirror, type GymKind } from './gym';
 import { ferretRun } from './turbine';
+import { garageStage, geraldStage, sceneFloorMaxY } from './layout';
 import { quirk, varyFur } from './draw';
 import { FONT, FURS, STEEL, TAU, glow, hamster, hash, rr, shadow, wheelWith, type Fur, type Look, type WheelStyle } from './draw';
 
@@ -200,8 +201,8 @@ function shoebox(g: G, b: Box, st: SceneState) {
     return { x: x + w * (0.5 + col * (row ? 0.075 : 0.062) + (row ? -0.01 : 0.02)), y: row ? y + h * 0.84 - r * 1.12 : floorY + h * 0.03 - r * 1.12, r };
   }, 12);
   plusMore(g, x + w * 0.7, floorY - h * 0.1, total - drawn);
-  const R = Math.min(w, h) * 0.21;
-  geraldWheel(g, x + w * 0.26, y + h * 0.9 - R * 1.12, R, st);
+  const gw = geraldStage(b, 0);
+  geraldWheel(g, gw.x, gw.y, gw.r, st);
   motes(g, b, st.time, 30);
 }
 
@@ -234,14 +235,15 @@ function garage(g: G, b: Box, st: SceneState) {
     if (!own(st, 3)) placard(g, x + w * .77, y + h * .65, Math.min(180, w * .29), 'PERMITS: PENDING', 'The inspector ate the paperwork.', -.025);
   }
   // shelves of small wheels (the shoebox crew moved in)
-  for (let sh = 0; sh < 2; sh++) { const sy = y + h * (0.3 + sh * 0.2); g.fillStyle = '#7a5a3a'; g.fillRect(x + w * 0.03, sy, w * 0.52, 8); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + w * 0.03, sy + 8, w * 0.52, 5); }
+  const gs = garageStage(b);
+  for (const sy of gs.shelfYs) { g.fillStyle = '#7a5a3a'; g.fillRect(x + w * 0.03, sy, w * 0.52, 8); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + w * 0.03, sy + 8, w * 0.52, 5); }
   const crewList: Array<[number, Fur]> = [[0, FURS.gerald], [1, FURS.gerbil], [2, FURS.guinea]];
   const total = own(st, 0) + own(st, 1) + own(st, 2);
   const drawn = crowd(g, crewList, st, (k) => {
     const row = Math.floor(k / 8), col = k % 8; if (row > 1) return null;
-    const r = h * 0.035; return { x: x + w * (0.07 + col * 0.063), y: y + h * (0.3 + row * 0.2) - r * 1.12, r };
+    const r = h * 0.035; return { x: x + w * (0.07 + col * 0.063), y: gs.shelfYs[row] - r * 1.12, r };
   }, 16);
-  plusMore(g, x + w * 0.3, y + h * 0.56, total - drawn);
+  plusMore(g, x + w * 0.42, gs.shelfYs[1] + 28, total - drawn);
   // ferret turbines: full-width coiled pipes, each with an inline turbine
   const tw = Math.max(14, h * 0.025);
   for (let k = Math.min(4, own(st, 4)) - 1; k >= 0; k--) ferretRun(g, x - tw, w + tw * 2, y + h * (0.6 + k * 0.03), tw, st.time, st.speed > 0 ? Math.min(1.6, 0.6 + st.speed * 0.4) : 0, st.stopped, k);
@@ -266,8 +268,7 @@ function garage(g: G, b: Box, st: SceneState) {
     }
     for (let s2 = 0; s2 < 6; s2++) { const p = (st.time * 0.3 + s2 / 6) % 1; g.fillStyle = `rgba(255,255,255,${0.25 * (1 - p)})`; g.beginPath(); g.arc(tx + tw * (0.15 + hash(s2) * 0.7) + Math.sin(p * 6) * 6, ty - 30 - p * 60, 6 + p * 12, 0, TAU); g.fill(); }
   }
-  const R = Math.min(w, h) * 0.19;
-  geraldWheel(g, x + w * 0.24, y + h * 0.93 - R * 1.12, R, st);
+  geraldWheel(g, gs.wheelX, gs.wheelY, gs.wheelR, st);
   motes(g, b, st.time, 20, '220,230,255');
 }
 
@@ -318,12 +319,12 @@ function startup(g: G, b: Box, st: SceneState) {
     minion(g, dx, dy - r * 1.12, r, st, k, k % 3 === 1 ? FURS.white : k % 3 === 2 ? FURS.grey : FURS.gerald, { shades: k % 4 === 0 });
   }
   // plant
-  const px = x + w * 0.95, py = y + h * 0.95;
+  const px = x + w * 0.95, py = Math.min(y + h * 0.93, sceneFloorMaxY(b, 2));
   for (let i = 0; i < 7; i++) { g.save(); g.translate(px, py - 30); g.rotate(-1.2 + i * 0.4 + Math.sin(st.time + i) * 0.05); g.fillStyle = i % 2 ? '#3a9a5a' : '#2a7a4a'; g.beginPath(); g.ellipse(0, -26, 7, 26, 0, 0, TAU); g.fill(); g.restore(); }
   g.fillStyle = '#c8b8e0'; rr(g, px - 16, py - 30, 32, 30, 4); g.fill();
   if (w > 480) {
-    placard(g, x + w * .18, y + h * .30, w * .30, 'RUNWAY: 3 SEEDS', 'Our burn rate is mostly cardio.', -.025);
-    dispatchDesk(g, x + w * .29, y + h * .52, Math.min(1, w / 650), st.spin, !st.stopped, st.delivery);
+    placard(g, x + w * .18, y + h * .28, w * .30, 'RUNWAY: 3 SEEDS', 'Our burn rate is mostly cardio.', -.025);
+    dispatchDesk(g, x + w * .33, y + h * .46, Math.min(1, w / 650), st.spin, !st.stopped, st.delivery);
   }
   // influencer + ring light
   if (own(st, 7)) {
@@ -333,9 +334,9 @@ function startup(g: G, b: Box, st: SceneState) {
     g.strokeStyle = '#555'; g.lineWidth = 3; g.beginPath(); g.moveTo(ix, iy + 34); g.lineTo(ix, fy + 10); g.stroke();
     hamster(g, ix - 8, iy + 18, 30, 0, { shades: true, fur: FURS.pink, noShadow: true }, st.time);
   }
-  const R = Math.min(w, h) * 0.17;
-  geraldWheel(g, x + w * 0.24, y + h * 0.95 - R * 1.12, R, st);
-  deliveryCrate(g, x + w * .46, y + h * .91, Math.min(1, w / 650), st.delivery ?? 0);
+  const gw = geraldStage(b, 2);
+  geraldWheel(g, gw.x, gw.y, gw.r, st);
+  deliveryCrate(g, x + w * .46, Math.min(y + h * .91, sceneFloorMaxY(b)), Math.min(1, w / 650), st.delivery ?? 0);
 }
 
 // ---------- era 3: the utility ----------
@@ -429,8 +430,8 @@ function mega(g: G, b: Box, st: SceneState) {
     g.restore();
     for (let k = 0; k < 5; k++) { const a = st.spin * 3 + (k * TAU) / 5; hamster(g, cx + Math.cos(a) * 80, cy + Math.sin(a) * 30 + 6, 16, st.spin * 6, { fur: FURS.pink, noShadow: true }, st.time); }
   } else { g.fillStyle = '#ffd86a'; g.font = `800 14px ${FONT}`; g.textAlign = 'center'; g.fillText('SITE OF FUTURE TOKAMAK', cx, cy + 5); g.textAlign = 'left'; }
-  const R = Math.min(w, h) * 0.14;
-  geraldWheel(g, x + w * 0.18, y + h * 0.94 - R * 1.12, R, st);
+  const gw = geraldStage(b, 4);
+  geraldWheel(g, gw.x, gw.y, gw.r, st);
   if (w > 480) {
     switchboard(g, x + w * .84, y + h * .76, .7, st.spin, !st.stopped);
     shippingLabel(g, x + w * .08, y + h * .24, w * .39, 'CERN HAS LEFT 14 MESSAGES', 'Gerald has put his phone on silent.');

@@ -101,6 +101,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   const bellMul = tn.num('bellFogMult', 0.6, 0.1, 1, 0.05);
   const lamp2Mul = tn.num('lamp2Mult', 1.5, 1, 3, 0.1);
   const graceS = tn.num('zoneGraceS', 4, 0, 15, 0.5, 'Seconds a new zone must hold before the lamp reacts');
+  const warmupGraceS = tn.num('warmupGraceS', 60, 0, 180, 5, 'Opening seconds where pedaling in power Zone 2 counts as in-zone while HR climbs');
   const stormGraceS = tn.num('stormZoneGraceS', 1.5, 0, 15, 0.5, 'Zone debounce during storms (power-judged, so shorter)');
   const dayLen = tn.num('dayLengthS', 1800, 60, 7200, 30, 'Length of a full day/night cycle');
   const growPerMin = tn.num('growPerMin', 0.03, 0, 1, 0.005, 'Greenery growth around a building per in-zone minute');
@@ -145,7 +146,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
 
   let t = 0;
   let fog = 0.4, chop = 0.3, lamp = 0.5;
-  let zone = 1, rawZone = 1, zoneCand = 1, zoneCandS = 0;
+  let zone = 1, rawZone = 1, zoneCand = 1, zoneCandS = 0, hrReachedZone = false;
   let fb = { text: '', ok: true, at: -99 };
   let satisfied = false, above = false, below = true;
   const ships: Ship[] = [];
@@ -760,7 +761,10 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       // storms are 60-90 s pushes with a 15 s surge: judge them on power, since HR takes 30-60 s to climb.
       // The calm Z2 hold uses the profile's zone source (HR-aware).
       const stormy = phase !== 'calm';
-      rawZone = stormy ? Math.min(5, bike.powerZone) : bike.effortZone;
+      if (!stormy && bike.effortZone >= zoneTarget()) hrReachedZone = true;
+      // Opening HR warm-up grace: steady power-Z2 pedaling warms the lamp while resting HR catches up.
+      const warmingUp = !stormy && !hrReachedZone && t < warmupGraceS() && bike.powerZone === zoneTarget() && bike.effortZone < zoneTarget();
+      rawZone = stormy ? Math.min(5, bike.powerZone) : warmingUp ? zoneTarget() : bike.effortZone;
       if (rawZone === zone) { zoneCand = zone; zoneCandS = 0; }
       else {
         if (rawZone !== zoneCand) { zoneCand = rawZone; zoneCandS = 0; }

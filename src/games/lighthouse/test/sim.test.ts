@@ -400,6 +400,30 @@ describe('beach plots are kept for the docks', () => {
   });
 });
 
+describe('opening HR warm-up grace', () => {
+  it('holds the lamp bright during minute 1 of steady Z2 pedaling while HR warms up, without forgiving idle', () => {
+    // Positive baseline: with warmupGraceS = 0, resting HR (Z1) lets fog climb and the lamp dim during the first 45 s.
+    const noGrace = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1 });
+    noGrace.tuning.set('lighthouse.warmupGraceS', 0);
+    noGrace.step(30 * 45);
+    expect(snap(noGrace).fog).toBeGreaterThan(0.75);
+    expect(snap(noGrace).lamp).toBeLessThan(0.25);
+
+    // Default warmupGraceS: steady Z2 power clears fog and keeps the lamp bright from the opening minute.
+    const withGrace = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1 });
+    withGrace.step(30 * 45);
+    expect(snap(withGrace).inZone).toBe(true);
+    expect(snap(withGrace).fog).toBeLessThan(0.15);
+    expect(snap(withGrace).lamp).toBeGreaterThan(0.9);
+
+    // Idle riders (powerZone 1) do not get warm-up grace.
+    const idle = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'idle' }, seed: 1 });
+    idle.step(30 * 45);
+    expect(snap(idle).inZone).toBe(false);
+    expect(snap(idle).fog).toBeGreaterThan(0.75);
+  });
+});
+
 describe('lightning surge from the shared power profile', () => {
   it('asks a rider with a hard 15 s on record for their own watts', () => {
     const effort = (w: number) => ({ allTime: { w, at: 1, gameId: 'x' }, recent: [{ w, at: 1, gameId: 'x' }] });

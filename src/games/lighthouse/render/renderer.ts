@@ -14,6 +14,7 @@ import { Sky } from './sky';
 import type { ShipView, Snap } from './snap';
 import { box, cyl, disposeShared, lam, mergeStatic, mesh, planks } from './util';
 import { Fx } from './fx';
+import { fogDensityForCamera } from './fog';
 import { Wildlife, type WildFrame } from './wildlife';
 import { Keeper } from './keeper';
 import { Decor } from './decor';
@@ -502,7 +503,7 @@ export class LighthouseRenderer implements GameRenderer {
     this.scene.background = sky.horizon;
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(sky.horizon);
-    fog.density = 0.0025 + s.fog * s.fog * 0.03 + storm * 0.004;
+    fog.density = fogDensityForCamera(s.fog, storm, this.camera.position.distanceTo(this.camTgt));
 
     // light
     const sunUp = sky.sunI > 0.02;

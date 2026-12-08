@@ -49,7 +49,8 @@ export function createSea(): Sea {
           return uAmp * vec2(0.088 * ca + 0.0245 * cb + 0.0666 * cc, 0.0275 * ca + 0.0735 * cb + 0.0666 * cc);
         }`)
       .replace('#include <beginnormal_vertex>', `
-        float damp = 1.0 - 0.6 * aShore;
+        float edgeFade = 1.0 - smoothstep(140.0, 215.0, length(position.xz));
+        float damp = (1.0 - 0.6 * aShore) * edgeFade;
         vec2 dH = waveD(position.xz) * damp;
         vec3 objectNormal = normalize(vec3(-dH.x, 1.0, -dH.y));`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>

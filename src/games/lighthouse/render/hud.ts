@@ -3,7 +3,7 @@
 // Button prompts live in the shell's controller legend (GameSim.hud().controls), which doubles as touch buttons, so this
 // overlay draws no buttons of its own: tap a build row to choose it, tap it again to build.
 import type { Snap } from './snap';
-import { hudLayout, rowWindow } from './panel';
+import { formatStormHud, hudLayout, rowWindow } from './panel';
 
 const DISTRICT_NAME: Record<string, string> = { harbour: 'the harbour', hillside: 'the hillside', hilltop: 'the hilltop', headland: 'the headland', islet: 'Gull Rock' };
 const RANKS = ['Apprentice Keeper', 'Keeper', 'Senior Keeper', 'Harbourmaster', 'Master of the Light', 'Admiral of the Light'];
@@ -192,11 +192,11 @@ export class Hud {
     this.storm.style.maxWidth = `${preLayout.stormMaxW}px`;
 
     // storm banner
+    const stormUi = st.phase === 'storm' ? formatStormHud({ zone: s.zone, requirement: s.requirement, ...st }) : null;
     if (st.phase === 'warning') { this.storm.className = 'lh-panel lh-storm warn'; this.set(this.storm, `⚠️ Storm in ${Math.ceil(st.warnS - st.timeInPhase)}s - build up to power Zone 3+`); }
-    else if (st.phase === 'storm') {
-      this.storm.className = `lh-panel lh-storm ${st.surge ? 'surge' : 'on'}`;
-      const head = st.failed ? '🌑 Lamp out - ride it out' : st.surge ? '⚡ LIGHTNING SURGE - power Zone 5!' : '⛈️ STORM - hold power Zone 3+';
-      this.set(this.storm, `${head} <span style="opacity:.8">${Math.ceil(st.duration - st.timeInPhase)}s</span><div class="bar"><i style="width:${pct(st.integrity)}%;background:${st.integrity > 0.4 ? '#ffd84a' : '#ff6b5a'}"></i></div>`);
+    else if (stormUi) {
+      this.storm.className = `lh-panel lh-storm ${stormUi.pulse ? 'surge' : 'on'}`;
+      this.set(this.storm, `${stormUi.bannerHead} <span style="opacity:.8">${stormUi.bannerTime}</span><div class="bar"><i style="width:${stormUi.barPct}%;background:${stormUi.barColor}"></i></div>`);
     } else if (s.wind) {
       this.storm.className = 'lh-panel lh-storm wind';
       this.set(this.storm, `⚙️ Wind the clockwork - spin ${s.wind.rpm}+ rpm <span style="opacity:.8">${Math.ceil(s.wind.left)}s</span><div class="bar"><i style="width:${pct(s.wind.held / s.wind.need)}%;background:#8fd8ff"></i></div>`);
@@ -213,11 +213,8 @@ export class Hud {
 
     // coaching line
     let msg: string, col: string;
-    if (st.phase === 'storm') {
-      if (st.failed) { msg = 'The lamp is out. Spin easy until the storm passes.'; col = '#ff8a7a'; }
-      else if (s.zone >= s.requirement) { msg = st.surge ? 'Hold it! The surge salvage is yours.' : 'Strong! The lamp is holding.'; col = '#7dff9a'; }
-      else { msg = `Push harder - power Zone ${s.requirement}+ keeps the lamp alive`; col = '#ff8a7a'; }
-    } else if (st.phase === 'warning') { msg = s.zone >= 3 ? 'Good - stay strong for the storm' : 'Storm coming - start building effort'; col = '#ffb347'; }
+    if (stormUi) { msg = stormUi.coachMsg; col = stormUi.coachColor; }
+    else if (st.phase === 'warning') { msg = s.zone >= 3 ? 'Good - stay strong for the storm' : 'Storm coming - start building effort'; col = '#ffb347'; }
     else if (s.wind) { msg = `Light gear, quick legs - spin ${s.wind.rpm}+ rpm ⚙️`; col = '#8fd8ff'; }
     else if (s.whale.age < 25) { msg = 'Look - a whale! 🐋 Keep it steady'; col = '#bfe8ff'; }
     else if (s.above && s.calmAfterS > 0) { msg = st.lastWeathered ? 'Storm beaten! 🌈 Ease back to Zone 2' : 'Storm passed - ease back to Zone 2'; col = '#7dff9a'; }

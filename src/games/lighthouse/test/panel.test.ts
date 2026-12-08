@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHROME_PX, EDGE_PX, hudLayout, ROW_PX, rowWindow } from '../render/panel';
+import { CHROME_PX, EDGE_PX, formatStormHud, hudLayout, ROW_PX, rowWindow } from '../render/panel';
 
 interface Rect { x: number; y: number; w: number; h: number }
 const overlaps = (a: Rect, b: Rect) =>
@@ -59,5 +59,30 @@ describe('HUD panel layout above insets', () => {
       // Portrait stacks storm banner; landscape keeps it inline on the top row.
       expect(l.stormStacked).toBe(c.viewW < 1020);
     }
+  });
+});
+
+describe('storm and lightning surge HUD copy', () => {
+  it('shows lamp danger only below stormZone, and displays personal watt target + bonus framing during surges', () => {
+    const base = { duration: 75, timeInPhase: 36, integrity: 0.9, failed: false, requirement: 3 };
+    // Positive baseline: dropping below Zone 3 during a surge still warns truthfully that Zone 3+ keeps the lamp alive.
+    const danger = formatStormHud({ ...base, zone: 2, surge: true, surgeLeft: 12, surgeProgress: 0, surgeHit: false, surgeTargetW: 264, surgeZone: 5 });
+    expect(danger.coachMsg).toContain('Zone 3+');
+    expect(danger.coachColor).toBe('#ff8a7a');
+
+    // Holding Zone 3 during a surge is lamp-safe: coach shows gold optional bonus prompt, banner shows personal watts & surge countdown.
+    const safe = formatStormHud({ ...base, zone: 3, surge: true, surgeLeft: 12, surgeProgress: 0.25, surgeHit: false, surgeTargetW: 264, surgeZone: 5 });
+    expect(safe.bannerHead).toContain('264 W+');
+    expect(safe.bannerTime).toBe('12s');
+    expect(safe.barPct).toBe(25);
+    expect(safe.coachMsg).toContain('Lamp safe');
+    expect(safe.coachColor).toBe('#ffd84a');
+
+    // Completing surge salvage celebrates and stops pulsing.
+    const won = formatStormHud({ ...base, zone: 4, surge: true, surgeLeft: 3, surgeProgress: 1, surgeHit: true, surgeTargetW: 264, surgeZone: 5 });
+    expect(won.bannerHead).toContain('SALVAGE WON');
+    expect(won.pulse).toBe(false);
+    expect(won.barPct).toBe(100);
+    expect(won.coachColor).toBe('#7dff9a');
   });
 });

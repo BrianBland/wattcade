@@ -46,3 +46,12 @@ an Island workshirt. It also recognizes already-established islands on their nex
 eligible ride. Existing achievements, thresholds and rewards remain unchanged.
 A fresh steady 35-minute autopilot ride earns this one game-specific reward.
 - Power profile: the lightning surge holds while `ftpFraction ≥ profileSurgeShare` 0.55 × best for `surgeS`, clamped 1.06–1.6 FTP (HUD shows the watts); else `surgeZone` as before.
+
+## Polish log
+- **2026-12-07** — Lenses: Feel, Fun, Responsiveness, Interface, Look, Performance, Audio, Correctness.
+- **Shipped:**
+  1. Camera-distance-normalized fog (`render/fog.ts`), horizon wave damping (`sea.ts`), and opening HR warm-up grace (`warmupGraceS` = 60 s) so minute 1 never whiteouts portrait screens or punishes steady Z2 power while HR climbs.
+  2. Responsive non-overlapping HUD layout (`render/panel.ts` `hudLayout`) stacking storm banners on portrait viewports, sizing Build/Decorate below Ships, shifting toasts clear of Build/Coach, and eliminating 100 ms HUD input lag.
+  3. Honest storm/surge HUD (`formatStormHud`, `surgeHoldFrac` tunable): lamp survival stays at `stormZone` (Z3+), surge banner shows personal watt target, countdown, and salvage fill bar.
+- **Top-3 backlog:** (1) Honor `isReducedMotion`/`motionScale` across lightning flashes, banner pulse, camera drift, and flying coins + clear `setTimeout` handles in `unmount()`. (2) Cache build-cursor neighbour-link geometry (`linksKey`) and hoist per-frame scratch vectors/colors in `renderer.ts`. (3) Drive clockwork wind-up cadence from `bike.raw.cadence` (with light dip smoothing) instead of 3 s-lagged `cadence3s`.
+- **Device pass:** Real iPad/Bluefy WebGL 45-min thermal check (1% lows in full town + storm), audio mix by ear (waltz-shanty vs surf/thunder/gulls), and portrait touch-target tap comfort in build mode while riding.

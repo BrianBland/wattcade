@@ -72,3 +72,76 @@ export function rowWindow(total: number, sel: number, availH: number): { start: 
   const start = Math.max(0, Math.min(total - count, sel - Math.floor(count / 2)));
   return { start, count };
 }
+
+export interface StormHudView {
+  bannerHead: string;
+  bannerTime: string;
+  barPct: number;
+  barColor: string;
+  coachMsg: string;
+  coachColor: string;
+  pulse: boolean;
+}
+
+/** Pure storm banner & coaching formatter: separates mandatory lamp survival (Zone 3+) from optional bonus surge salvage. */
+export function formatStormHud(input: {
+  zone: number;
+  requirement: number;
+  duration: number;
+  timeInPhase: number;
+  integrity: number;
+  failed: boolean;
+  surge: boolean;
+  surgeLeft?: number;
+  surgeProgress?: number;
+  surgeHit?: boolean;
+  surgeTargetW?: number | null;
+  surgeZone?: number;
+}): StormHudView {
+  const clampPct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
+  const stormLeft = Math.ceil(Math.max(0, input.duration - input.timeInPhase));
+  const lampSafe = input.zone >= input.requirement;
+  if (input.failed) {
+    return {
+      bannerHead: '🌑 Lamp out - ride it out',
+      bannerTime: `${stormLeft}s`,
+      barPct: 0,
+      barColor: '#ff6b5a',
+      coachMsg: 'The lamp is out. Spin easy until the storm passes.',
+      coachColor: '#ff8a7a',
+      pulse: false,
+    };
+  }
+  if (input.surge) {
+    const target = input.surgeTargetW != null ? `${input.surgeTargetW} W+` : `power Zone ${input.surgeZone ?? 5}+`;
+    const prog = input.surgeProgress ?? 0;
+    const won = prog >= 1;
+    const sLeft = Math.ceil(Math.max(0, input.surgeLeft ?? stormLeft));
+    const coachMsg = !lampSafe
+      ? `Push harder - power Zone ${input.requirement}+ keeps the lamp alive`
+      : won
+        ? `Salvage won! Hold Zone ${input.requirement}+ to weather the storm`
+        : input.surgeHit
+          ? `Surge on! Hold ${target} for bonus salvage ⚡`
+          : `Lamp safe — sprint ${target} for bonus salvage ⚡`;
+    const coachColor = !lampSafe ? '#ff8a7a' : won || input.surgeHit ? '#7dff9a' : '#ffd84a';
+    return {
+      bannerHead: won ? '⚡ SURGE SALVAGE WON!' : `⚡ SURGE ${target}`,
+      bannerTime: won ? `storm ${stormLeft}s` : `${sLeft}s`,
+      barPct: won ? 100 : clampPct(prog),
+      barColor: won || input.surgeHit ? '#7dff9a' : '#ffd84a',
+      coachMsg,
+      coachColor,
+      pulse: !won,
+    };
+  }
+  return {
+    bannerHead: `⛈️ STORM - hold power Zone ${input.requirement}+`,
+    bannerTime: `${stormLeft}s`,
+    barPct: clampPct(input.integrity),
+    barColor: input.integrity > 0.4 ? '#ffd84a' : '#ff6b5a',
+    coachMsg: lampSafe ? 'Strong! The lamp is holding.' : `Push harder - power Zone ${input.requirement}+ keeps the lamp alive`,
+    coachColor: lampSafe ? '#7dff9a' : '#ff8a7a',
+    pulse: false,
+  };
+}

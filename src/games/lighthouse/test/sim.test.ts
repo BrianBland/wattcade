@@ -437,4 +437,33 @@ describe('lightning surge from the shared power profile', () => {
     for (let i = 0; i < 60 * 30 && !plainLabel; i++) { plain.step(30); const tz = plain.sim.hud!().targetZone; if (tz?.label?.startsWith('Lightning surge')) plainLabel = tz.label; }
     expect(plainLabel).toBe('Lightning surge');
   });
+
+  it('keeps lamp requirement at stormZone during a surge and tracks personal watt target, countdown, and progress', () => {
+    const effort = (w: number) => ({ allTime: { w, at: 1, gameId: 'x' }, recent: [{ w, at: 1, gameId: 'x' }] });
+    const profile = testProfile({ power: { v: 1, rides: 1, lastRideAt: 1, bests: { '15': effort(480) } } });
+    const events: string[] = [];
+    const s = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: 'storm-ready' }, seed: 1, onEmit: (e) => events.push(e.type) });
+    // Advance until lightning surge begins
+    while (!snap(s).storm.surge) s.step(15);
+    const atStart = snap(s);
+    // Positive baseline: surge is active with personal watt target and countdown <= surgeS (15s), while holding Z3/Z4 keeps lamp requirement at 3 (safe).
+    expect(atStart.requirement).toBe(3);
+    expect(atStart.inZone).toBe(true);
+    expect(atStart.storm.surgeTargetW).toBe(Math.round(0.55 * 480));
+    expect(atStart.storm.surgeLeft).toBeGreaterThan(0);
+    expect(atStart.storm.surgeLeft).toBeLessThanOrEqual(15);
+    expect(atStart.storm.surgeHit).toBe(false);
+    expect(atStart.storm.surgeProgress).toBe(0);
+
+    // Sprint above personal watt target: surgeHit turns true mid-surge and surgeProgress fills to 1, awarding surgeSalvage at storm end.
+    s.fakeBike!.useScript(null);
+    s.fakeBike!.manual = { cadence: 95, power: Math.round(0.55 * 480) + 35, hr: 155 };
+    s.step(30 * 4);
+    expect(snap(s).storm.surgeHit).toBe(true);
+    expect(snap(s).storm.surgeProgress).toBeGreaterThan(0);
+    s.step(30 * 10);
+    expect(snap(s).storm.surgeProgress).toBeGreaterThanOrEqual(1);
+    while (snap(s).storm.phase === 'storm') s.step(30);
+    expect(events).toContain('surgeSalvage');
+  });
 });

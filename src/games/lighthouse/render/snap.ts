@@ -33,7 +33,11 @@ export interface Snap {
   toasts: Array<{ id: number; text: string; color: string; age: number }>;
   cues: Array<{ name: string; id: number }>;
   coin: number; timber: number;
-  storm: { phase: StormPhase; timeInPhase: number; warnS: number; duration: number; integrity: number; intensity: number; surge: boolean; nextInS: number; lightningAge: number; failed: boolean; sinceEnd: number; lastWeathered: boolean };
+  storm: {
+    phase: StormPhase; timeInPhase: number; warnS: number; duration: number; integrity: number; intensity: number;
+    surge: boolean; surgeLeft?: number; surgeProgress?: number; surgeHit?: boolean; surgeTargetW?: number | null; surgeZone?: number;
+    nextInS: number; lightningAge: number; failed: boolean; sinceEnd: number; lastWeathered: boolean;
+  };
   bellAge: number;
   wind: { left: number; held: number; need: number; rpm: number } | null;
   totals: { shipsDockedTotal: number; stormsWeatheredTotal: number };

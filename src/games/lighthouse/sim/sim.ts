@@ -74,6 +74,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   const stormSlack = tn.num('stormSlackS', 25, 5, 120, 1, 'Seconds below storm zone before lamp goes out');
   const surgeZone = tn.num('surgeZone', 5, 1, 5, 1);
   const surgeS = tn.num('surgeS', 15, 5, 60, 1);
+  const surgeHoldFrac = tn.num('surgeHoldFrac', 0.7, 0.3, 1, 0.05, 'Fraction of the surge window held to win surge salvage');
   const profileSurge = tn.bool('profileSurge', true, 'The lightning surge asks for a real sprint from the shared power profile (else surgeZone)');
   const surgeShare = tn.num('profileSurgeShare', 0.55, 0.3, 0.9, 0.01, 'Power profile: the surge asks for this share of your best mean power for its length');
   const surgeMinFtp = tn.num('profileSurgeMinFtp', 1.06, 0.6, 1.5, 0.01, 'Power profile: surge target never below this (FTP fraction, Z5)');
@@ -180,7 +181,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let stormDur = 75;
   let integrity = 1;
   let intensity = 0;
-  let surgeAt = 0, surgeHeldS = 0, surgeNow = false, surgeDone = false;
+  let surgeAt = 0, surgeHeldS = 0, surgeNow = false, surgeDone = false, surgeHit = false;
   let stormFailedThis = false;
   let lightningAt = -99, nextLightning = 0, bellAt = -99, nextBell = 0;
   // clockwork wind-up: a calm-weather cadence drill (spin fast in an easy gear; watts stay in Z2)
@@ -589,7 +590,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
 
   function endStorm(weathered: boolean) {
     ctx.resistance.clear('storm');
-    phase = 'calm'; phaseT = 0; intensity = 0; surgeNow = false; stormEndedAt = t; lastStorm = weathered;
+    phase = 'calm'; phaseT = 0; intensity = 0; surgeNow = false; surgeHit = false; stormEndedAt = t; lastStorm = weathered;
     calmLeft = stormMinS() + ctx.rng() * Math.max(0, stormMaxS() - stormMinS());
     if (weathered) {
       stat.stormsWeathered++; totals.stormsWeatheredTotal++;
@@ -599,7 +600,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       toast('Storm weathered! +40 coin +8 timber', '#9cf59c');
       if (ships.some((x) => x.state === 'sailing')) toast('The seas are calm - ships are making for harbour', '#8fd3ff');
       cue('reward');
-      const bonus = surgeDone && surgeHeldS >= surgeS() * 0.7;
+      const bonus = surgeDone && surgeHeldS >= surgeS() * surgeHoldFrac();
       if (bonus) { earn(30); timber += 6; ctx.emit({ type: 'surgeSalvage' }); toast('Surge salvage! +30 coin +6 timber', '#ffd84a'); }
       checkDistricts();
     } else toast('The storm has passed', '#bcd');
@@ -616,7 +617,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       if (phaseT >= warnS()) {
         phase = 'storm'; phaseT = 0; integrity = 1; stormFailedThis = false;
         stormDur = stormDurMin() + ctx.rng() * Math.max(0, stormDurMax() - stormDurMin());
-        surgeAt = stormDur / 2 - surgeS() / 2; surgeHeldS = 0; surgeNow = false; surgeDone = false;
+        surgeAt = stormDur / 2 - surgeS() / 2; surgeHeldS = 0; surgeNow = false; surgeDone = false; surgeHit = false;
         nextLightning = 2;
         ctx.resistance.set({ id: 'storm', mode: 'sim', gradePct: stormGrade(), priority: 0 });
         ctx.emit({ type: 'stormStart', data: { durationS: stormDur } });
@@ -627,8 +628,14 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       const wasSurge = surgeNow;
       surgeNow = phaseT >= surgeAt && phaseT < surgeAt + surgeS();
       if (surgeNow && !wasSurge) cue('surge');
-      if (surgeNow) { const f = surgeFtp(); if (f === null ? zone >= surgeZone() : ctx.bike().ftpFraction >= f) surgeHeldS += dt; }
-      else if (phaseT >= surgeAt + surgeS()) surgeDone = true;
+      if (surgeNow) {
+        const f = surgeFtp();
+        surgeHit = f === null ? zone >= surgeZone() : ctx.bike().ftpFraction >= f;
+        if (surgeHit) surgeHeldS += dt;
+      } else {
+        surgeHit = false;
+        if (phaseT >= surgeAt + surgeS()) surgeDone = true;
+      }
       nextLightning -= dt;
       if (nextLightning <= 0) { lightningAt = t; cue('thunder'); nextLightning = (surgeNow ? 1.5 : 4) + ctx.rng() * (surgeNow ? 2 : 6); }
       if (!stormFailedThis) {
@@ -887,9 +894,11 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       const k = ROWS[sel];
       const cb = cursorPlot >= 0 ? buildings[cursorPlot] : null;
       const pv = k !== 'upgrade' && k !== 'lens' && k !== 'demolish' && cursorPlot >= 0 && buildings[cursorPlot] === null ? preview(buildings, k, cursorPlot) : { links: [] as number[], text: '' };
+      const sf = surgeFtp();
+      const surgeNeed = Math.max(0.1, surgeS() * surgeHoldFrac());
       return {
         t, fog, chop: effChop(), baseChop: chop, lamp, zone, rawZone,
-        requirement: phase === 'storm' ? (surgeNow ? surgeZone() : stormZone()) : zoneTarget(),
+        requirement: phase === 'storm' ? stormZone() : zoneTarget(),
         inZone: satisfied, above, below,
         limits: { fog: dockFog() + tol + lensFog(), chop: dockChop() + tol, lamp: dockLamp() },
         day: ((t / dayLen()) + 0.82) % 1, // 0 = noon, 0.5 = midnight; sessions start mid-morning
@@ -943,7 +952,16 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
         toasts: toasts.map((x) => ({ ...x, age: t - x.t })),
         cues: cues.slice(),
         coin, timber,
-        storm: { phase, timeInPhase: phaseT, warnS: warnS(), duration: stormDur, integrity, intensity, surge: surgeNow, nextInS: phase === 'calm' ? calmLeft : 0, lightningAge: t - lightningAt, failed: stormFailedThis, sinceEnd: t - stormEndedAt, lastWeathered: lastStorm },
+        storm: {
+          phase, timeInPhase: phaseT, warnS: warnS(), duration: stormDur, integrity, intensity,
+          surge: surgeNow,
+          surgeLeft: surgeNow ? Math.max(0, surgeAt + surgeS() - phaseT) : 0,
+          surgeProgress: Math.min(1, surgeHeldS / surgeNeed),
+          surgeHit,
+          surgeTargetW: sf !== null ? Math.round(sf * ctx.profile.ftp) : null,
+          surgeZone: surgeZone(),
+          nextInS: phase === 'calm' ? calmLeft : 0, lightningAge: t - lightningAt, failed: stormFailedThis, sinceEnd: t - stormEndedAt, lastWeathered: lastStorm,
+        },
         bellAge: t - bellAt,
         wind: wind ? { left: wind.until - t, held: wind.held, need: windNeedS(), rpm: Math.round(windRpm()) } : null,
         hooks: { storm: phase === 'storm' || phase === 'warning' },

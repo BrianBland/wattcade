@@ -118,10 +118,14 @@ export class Hud {
     const L = s.menu ? null : s.launch;
     this.launch.classList.toggle('on', !!L);
     if (!L) { this.launchKey = ''; return; }
+    const erg = s.effort.erg;
+    const targetRpm = s.effort.ergLaunchRpm ?? 90;
     if (L.active) {
-      if (this.launchKey !== 'live') {
-        this.launchKey = 'live';
-        this.launch.innerHTML = `<div class="lbl">PUNCH IT!</div><div class="bar"><i></i>${MARKS.map((m) => `<u style="left:${(100 * m) / METER_MAX}%"></u>`).join('')}<s></s></div>`;
+      const liveKey = erg ? `live-erg-${targetRpm}` : 'live';
+      if (this.launchKey !== liveKey) {
+        this.launchKey = liveKey;
+        const prompt = erg ? `SPIN ${targetRpm}+ RPM!` : 'PUNCH IT!';
+        this.launch.innerHTML = `<div class="lbl">${prompt}</div><div class="bar"><i></i>${MARKS.map((m) => `<u style="left:${(100 * m) / METER_MAX}%"></u>`).join('')}<s></s></div>`;
       }
       const bar = this.launch.querySelector('.bar')!;
       (bar.querySelector('i') as HTMLElement).style.width = `${Math.min(100, (100 * L.ratio) / METER_MAX)}%`;
@@ -129,7 +133,8 @@ export class Hud {
     } else if (L.rating && this.launchKey !== L.rating) {
       this.launchKey = L.rating;
       const r = RATING[L.rating];
-      this.launch.innerHTML = `<div class="res" style="color:${r.color}">${r.label}<small>${L.bonus ? `+${L.bonus.toLocaleString()}` : 'push harder through the roll'}</small></div>`;
+      const tip = erg ? 'spin faster through the roll' : 'push harder through the roll';
+      this.launch.innerHTML = `<div class="res" style="color:${r.color}">${r.label}<small>${L.bonus ? `+${L.bonus.toLocaleString()}` : tip}</small></div>`;
     }
   }
 

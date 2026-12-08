@@ -20,11 +20,11 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a
 viscous wall and ooze back in the craft's frame; mine-hit shards; `firework`), `city.ts` + `cityPlacement.ts` (grounded towers; horizontal offsets and full road footprint clearance),
-`ships.ts` owns Triad/Lancer/Manta unlocks (Encore/Launch Pad) and lanes (`shipLanes`: 3/3/5; same steerRate for all); the game menu previews/selects/saves hulls and reads old shared ship selections. `craft.ts` (triad/lancer/manta, < ¾ lane; bells, beams; flash, knockback, ghost, arcs, sputter; shockwave
+`ships.ts` owns Triad/Lancer/Manta unlocks (Encore/Launch Pad) and lanes (`shipLanes`: 3/3/5; same steerRate for all); the game menu previews/selects/saves hulls and reads old shared ship selections. `craft.ts` (triad/lancer/manta, < ¾ lane; bells, beams; flash, knockback, ghost, arcs, sputter; spring punch scaled by `motionScale`; shockwave
 `ring`; chain-tier trail gold / rainbow / wide rainbow), `gauge.ts` (power bar on the inside of both walls filling forward,
-white wall target posts 16 m ahead, red ceiling posts; `gaugeMarks` tested; rpm vs 55 in ERG), `post.ts` (bloom + lens + `gray`),
-`renderer.ts` + `steering.ts` (display-rate steering interpolation; camera rolls with banks; launch punch-in + fling-out, streak burst, fireworks on clean zones / perfect launches),
-`hud.ts`: effort callout 3 s / Break 4 s, band/watts/lead-in subline; silent countdown pops, persistent coaching/dropout, `--acc-t` accents. `layout.ts` owns bounds.
+amber under / lime ok / red over; white wall target posts 16 m ahead, red ceiling posts, null ticks collapsed; `gaugeMarks` tested; fast-smoothed rpm vs `ergFloorRpm` in ERG), `post.ts` (bloom + lens + `gray`),
+`renderer.ts` + `camera.ts` + `steering.ts` (display-rate steering interpolation; climb/helix-safe chase camera; `createTrauma` + `motionScale` reduced-motion parity; launch punch-in + fling-out, tuned 3-2-1 countdown chimes, pentatonic pickups, streak burst, fireworks on clean zones / perfect launches),
+`hud.ts`: effort callout 3 s / Break 4 s, band/watts/lead-in subline; 3-2-1 countdown pops, persistent coaching/dropout, dark backing scrims, ERG launch RPM prompt, `--acc-t` accents. `layout.ts` owns non-overlapping bounds (`pop` clear of `song`, `recap` clear of `callout`).
 Recovery calms pulses, bloom, shake, streaks, rings (`uMotion`), no fireworks. AV penalty: 3 s grace, 10 s ramp, capped 0.75.
 ## Dev / tests
 `/dev/cadenza.html?script=target-follow&sec=40&autopilot=1&songs=2` (synth/no audio); `sec=49.4&speed=0` = launch, `script=z2&sec=44` = under, `script=intervals&sec=86` = over, `sec=174.3` = recap. `/dev/craft.html?ship=lancer` = ship/mine states.
@@ -39,3 +39,9 @@ Touch HUD uses Z Left / A Right; duplicate arrows remain in help. Nearby road/ci
 ## Achievement correctness
 Overdrive requires `setDone`. Unbroken uses `maxCleanChain`, reset by misses, gray hits or dropouts; catches during dropout do not build it. Scoring combo stays unchanged. Sharpshooter also requires zero dropouts. Existing rewards and block-count gates stay; automated accuracy is not evidence for raising human thresholds.
 - Power profile (`sim/personal.ts`): sprint-phase `floorFtp` (Overdrive, launches) × `shapeRatio` at `sprintS`, between 1 and `profileSprintMaxK` 1.5. Only raises it: typical or weaker sprinters keep the zone floor. `profileSprints` off = zone floor.
+
+## Polish log
+- **2026-12-08** · Lenses: Camera/Insets, Look/Bloom, Interface (2–3 m legibility & collisions), Feel/ReducedMotion, ERG parity, Performance, Audio.
+- **Shipped:** (1) Climb/helix-safe chase camera above HUD inset, tamed launch/climb bloom, amber under-power gauge, collapsed null-tick ghost posts, allocation-free frame updates & 30 s window gauge/recap retention; (2) Dedicated `pop` box clear of `song`, portrait `recap`/`callout` separation, dark HUD backing scrims, and full `motionScale`/`createTrauma` reduced-motion compliance; (3) Fast-smoothed `bike.raw.cadence` for 2.6 s ERG launches (`ergFloorRpm`/`ergLaunchRpm`/`ergCadenceSmoothS`) with `SPIN 90+ RPM!` HUD, tuned 3-2-1 countdown chimes, pentatonic block pickups, and elastic craft spring punch.
+- **Backlog (top 3):** (1) Subtle audio/visual cue on missed colored blocks (without cluttering dense Elite runs); (2) Reuse/pool `City` sky/ring/beams & `Blocks` shards across 30 s window slides to remove the remaining 30 s rebuild hitch; (3) Grounding shadow/warning ring beneath mines and cleaner non-interactive styling for the locked `Mode: Mono` menu row.
+- **Device pass:** Verify Zwift Ride paddle feel, 3-2-1 countdown chime mix against external music on iPad/Bluefy, and ERG cadence spin-up timing on KICKR CORE.

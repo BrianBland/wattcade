@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, MusicFx, Profile } from '../../../contracts';
 import { play } from '../../../audio/sfx';
-import { createTrauma } from '../../../core/feel';
+import { createTrauma, motionScale } from '../../../core/feel';
 import type { CadenzaSnapshot } from '../sim/sim';
 import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
 import { Blocks } from './blocks';
@@ -26,6 +26,8 @@ import { buildTrackMeshes } from './trackMesh';
  * (or shatter), acid colour in drops. All shaders share the uniforms in look.ts; this file just drives them.
  */
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+/** Major pentatonic ratios so chain pickups stay crisp and in tune (zero random pitch jitter). */
+const PICKUP_SCALE = [1, 1.122, 1.26, 1.498, 1.682] as const;
 
 export class CadenzaRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer; private post?: Post;
@@ -45,7 +47,7 @@ export class CadenzaRenderer implements GameRenderer {
   private hue = 200; private hueTarget = 200; private lastZone = -1; private lastCue = -1; private lastT = now(); private lastX = 0; private bank = 0;
   private degradation: Degradation = { belowS: 0, level: 0 }; private lastP = 0;
   private steering = new SteeringInterpolation();
-  private trauma = createTrauma(2.2); private hurt = 0; private down = 0; private lastDown = -1;
+  private trauma = createTrauma(2.2); private hurt = 0; private down = 0; private lastDown = -1; private lastCountdown: number | null = null;
   private motion = 0.6;
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camUp = new THREE.Vector3(0, 1, 0); private camInit = false;
   private camTarget = new THREE.Vector3(); private camLookTarget = new THREE.Vector3(); private camUpTarget = new THREE.Vector3();
@@ -182,6 +184,15 @@ export class CadenzaRenderer implements GameRenderer {
       else if (c.type === 'menuMove') play('uiMove');
     }
 
+    // 3-2-1 sprint countdown audio telegraph (ascending tuned chimes, no TTS dependency)
+    const cd = s.menu ? null : s.effort.countdown;
+    if (cd !== this.lastCountdown) {
+      if (cd !== null && cd >= 1 && cd <= 3 && !seek) {
+        play('uiMove', { vol: 0.36, pitch: 0.88 + (4 - cd) * 0.14, jitter: 0 });
+      }
+      this.lastCountdown = cd;
+    }
+
     // music-driven uniforms
     const zone = t.zones[zoneIndexAt(t, p)], drop = s.effort.phase === 'sprint';
     if (s.zone.index !== this.lastZone) { this.lastZone = s.zone.index; this.hueTarget = s.zone.hue; if (s.menu) this.hue = s.zone.hue; }
@@ -219,19 +230,24 @@ export class CadenzaRenderer implements GameRenderer {
     this.degradation = advanceDegradation(this.degradation, s.menu ? 0 : s.effort.under, dt);
     const under = this.degradation.level, over = s.menu ? 0 : s.effort.over * this.motion;
     const tier = s.chain >= 100 ? 3 : s.chain >= 50 ? 2 : s.chain >= 25 ? 1 : 0;
-    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier }, this.fr.r, this.fr.u);
+    const ms = motionScale(this.profile);
+    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms }, this.fr.r, this.fr.u);
     this.musicFx?.({ degrade: under });
 
     // blocks
     const speed = s.menu ? 0 : sampleAt(t.speed, t.hz, p);
     this.blocks!.update(s.blockState, this.craft.group.position, dCraft, this.fr.f, speed, dt, tNow, {
-      absorb: (c) => { this.craft!.absorb(c); play('coin', { vol: 0.14, minGapS: 0.05, pitch: 0.9 + 0.3 * Math.random() }); },
+      absorb: (c) => {
+        this.craft!.absorb(c);
+        const step = PICKUP_SCALE[s.chain % PICKUP_SCALE.length];
+        play('coin', { vol: 0.14, minGapS: 0.05, pitch: step, jitter: 0 });
+      },
       greyHit: () => { this.craft!.greyHit(); this.trauma.add(0.95); this.hurt = 1; },
     });
 
-    // the power gauge on the track edges (rpm against 55 in ERG, where the trainer holds the watts)
+    // the power gauge on the track edges (rpm against ergFloorRpm in ERG, where the trainer holds the watts)
     const ef = s.effort;
-    const gm = ef.erg ? gaugeMarks(ef.cadence, ef.phase === 'recover' ? 0 : 55, 0) : gaugeMarks(ef.ftp, ef.floorFtp, ef.ceilingFtp);
+    const gm = ef.erg ? gaugeMarks(ef.cadence, ef.phase === 'recover' ? 0 : (ef.ergFloorRpm ?? 55), 0) : gaugeMarks(ef.ftp, ef.floorFtp, ef.ceilingFtp);
     this.gauge!.update(dCraft, gm, tNow, dt, s.menu || s.launch?.active ? 0 : 1);
     // fireworks (clean zones, perfect launches): bursts high over the track ahead, on a stagger
     this.fireworks = this.fireworks.filter((f) => {

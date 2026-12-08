@@ -60,7 +60,7 @@ export interface CadenzaSnapshot {
     /** 0..1, eased: how far (and how long) the rider has been under the floor / over the zone's ceiling. Drives the fade and the overcharge. */
     under: number; over: number; ceilingWatts: number;
     /** For the track gauge: phase floor / ceiling as FTP fractions (0 = none) and rpm. */
-    floorFtp: number; ceilingFtp: number; cadence: number };
+    floorFtp: number; ceilingFtp: number; cadence: number; ergFloorRpm?: number; ergLaunchRpm?: number };
   song: { title: string; artist: string; credit?: string } | null;
   difficulty: Difficulty; mode: Mode; reducedFlash: boolean;
   cues: Cue[];
@@ -97,6 +97,9 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     underGrace: t.num('underGraceS', 1.5, 0, 6, 0.25, 'Seconds under target before the shield starts draining'),
     profileSprint: t.bool('profileSprints', true, 'Raise the sprint floor for strong sprinters, from the shared power profile'),
     profileSprintMaxK: t.num('profileSprintMaxK', 1.5, 1, 2.5, 0.05, 'Power profile: a sprint floor rises at most this many times the zone floor'),
+    ergFloorRpm: t.num('ergFloorRpm', 55, 40, 80, 1, 'Minimum cadence (rpm) to hold shield in ERG mode'),
+    ergLaunchRpm: t.num('ergLaunchRpm', 90, 70, 115, 5, 'Target cadence (rpm) for a Great launch in ERG mode (1.15× = Perfect)'),
+    ergCadenceSmoothS: t.num('ergCadenceSmoothS', 0.4, 0, 2, 0.05, 'ERG cadence smoothing window (s; faster than 3 s average for 2.6 s launches)'),
   };
   /** Sprint floor scale from the shared power profile, per sprint length (it only changes between rides). */
   const sprintK = new Map<string, number>();
@@ -140,7 +143,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
   let collected = 0, missed = 0, greysHit = 0, greysDodged = 0, dropouts = 0, overdriveS = 0, cleanZones = 0;
   let zoneIdx = -1, zoneClean = true, zoneBlocks = 0, zoneOd = 0, zoneDur = 0, dropsHeld = 0, drops = 0, songsDone = 0;
   let ok = false, overdrive = false, ftp = 0, zoneSprint = 0;
-  let under = 0, over = 0, underS = 0, ceiling = 0, underDrainS = 0, cadence = 0;
+  let under = 0, over = 0, underS = 0, ceiling = 0, underDrainS = 0, cadence = 0, cadenceInit = false;
   let coaching = freshCoaching(), effortIdx = -1, trainerGrade = 0;
   let nextLaunch = 0, launchSum = 0, launchT = 0, launchActive = false, launchResult: { rating: LaunchRating; bonus: number; ratio: number; at: number } | null = null;
   let launches = 0, perfectLaunches = 0, launchBonus = 0;
@@ -301,9 +304,13 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       const e = effortNow(p);
       const ei = rideIndexAt(track.rideBlocks, p);
       if (ei !== effortIdx) { effortIdx = ei; coaching = freshCoaching(); cue('effort', { phase: e.phase }); }
-      ftp = bike.ftpFraction; cadence = bike.cadence3s;
+      ftp = bike.ftpFraction;
+      const rawCad = bike.raw.cadence;
+      const cadTau = tun.ergCadenceSmoothS();
+      if (!cadenceInit) { cadence = rawCad; cadenceInit = true; }
+      else cadence = cadTau <= 0.01 ? rawCad : ease(cadence, rawCad, dt, cadTau);
       const erg = trainer === 'erg';
-      ok = e.phase === 'recover' || (erg ? bike.cadence3s >= 55 : bike.ftpFraction >= e.floorFtp - 0.02);
+      ok = e.phase === 'recover' || (erg ? cadence >= tun.ergFloorRpm() : bike.ftpFraction >= e.floorFtp - 0.02);
       const wasOd = overdrive;
       overdrive = e.phase === 'sprint' && ok && dropoutLeft < 0;
       if (overdrive && !wasOd) cue('overdrive', undefined, false);
@@ -322,7 +329,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       // launches: the drop's block-free roll — punch it; average effort over the roll is rated and paid out
       const ls = launchList(), L = ls[nextLaunch];
       launchActive = !!L && p >= L.t0 && p < L.t1;
-      if (launchActive) { launchSum += (erg ? bike.cadence3s / 90 : ftp / Math.max(0.3, e.floorFtp)) * dt; launchT += dt; }
+      if (launchActive) { launchSum += (erg ? cadence / tun.ergLaunchRpm() : ftp / Math.max(0.3, e.floorFtp)) * dt; launchT += dt; }
       if (L && p >= L.t1) {
         const ratio = launchT > 0 ? launchSum / launchT : 0, rt = rateLaunch(ratio), z = track.zones[L.zone];
         const bonus = dropoutLeft >= 0 ? 0 : Math.round(500 * rt.x * (1 + 0.1 * (z.n - 1)));
@@ -436,6 +443,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
           coaching: lastEffort.countdown || lastEffort.transition ? null : coaching.direction,
           under, over, ceilingWatts: trainer === 'erg' || lastEffort.band.max >= 5 ? 0 : Math.round(zoneCeiling(lastEffort.band.max) * ctx.profile.ftp),
           floorFtp: lastEffort.phase === 'recover' ? 0 : lastEffort.floorFtp, ceilingFtp: ceiling, cadence: Math.round(cadence),
+          ergFloorRpm: tun.ergFloorRpm(), ergLaunchRpm: tun.ergLaunchRpm(),
         },
         song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}) } : null,
         difficulty, mode, reducedFlash, cues, recaps,

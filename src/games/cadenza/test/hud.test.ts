@@ -91,3 +91,18 @@ it('places popups outside the score box and mirrors reducedMotion on the HUD roo
   expect(document.querySelector('.ws-hud')!.getAttribute('data-reduced-motion')).toBe('true');
   hud.dispose();
 });
+
+it('shows RPM guidance on the launch meter in ERG mode and PUNCH IT in grade mode', () => {
+  const tl = rideTimeline([[0, 50, 'verse'], [50, 90, 'drop']]);
+  const hud = new Hud(document.body);
+  const grade = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'target-follow' }, media: { timeline: tl }, simOpts: { difficulty: 'pro', trainer: 'grade' } });
+  grade.step(51 * 30);
+  hud.update(grade.sim.snapshot() as CadenzaSnapshot, '#00f0ff', 51);
+  expect(document.querySelector('.ws-launch .lbl')!.textContent).toBe('PUNCH IT!');
+
+  const erg = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'target-follow' }, media: { timeline: tl }, simOpts: { difficulty: 'pro', trainer: 'erg' } });
+  erg.step(51 * 30);
+  hud.update(erg.sim.snapshot() as CadenzaSnapshot, '#00f0ff', 51);
+  expect(document.querySelector('.ws-launch .lbl')!.textContent).toBe('SPIN 90+ RPM!');
+  hud.dispose();
+});

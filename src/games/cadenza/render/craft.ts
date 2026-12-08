@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createSpring, volumePreservingXZ } from '../../../core/feel';
 
 function glowTexture(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -179,7 +180,7 @@ const TRAIL = 48, ARCS = 10, ARC_PTS = 6, BEAM = 2.4; // BEAM: exhaust length (m
 const HOT = new THREE.Color('#ff3b12'), WHITE_HOT = new THREE.Color('#ffd2b0'), HURT = new THREE.Color('#ff1020'), OD = new THREE.Color('#ff2bd6');
 
 /** `tier` = chain flourish level: 0 none, 1 (25+) gold trail, 2 (50+) rainbow trail, 3 (100+) wide rainbow trail + sparkle. */
-export interface CraftState { overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number }
+export interface CraftState { overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number }
 const GOLD = new THREE.Color('#ffd23d');
 
 /**
@@ -199,6 +200,7 @@ export class Craft {
   private shock: THREE.Mesh; private shockT = 9; private shockK = 0;
   private trail: THREE.Mesh; private trailPos = new Float32Array(TRAIL * 4 * 3); private trailCol = new Float32Array(TRAIL * 4 * 4); private trailInit = false;
   private base: THREE.Color; private flashC = new THREE.Color(); private flash = 0; private kick = 0; private hurt = 0; private knock = 0; private sputter = 1;
+  private punch = createSpring(240, 14, 0.76, 1.24);
   private trailW = 0.09; private tipHalf: number;
   private tmp = new THREE.Vector3(); private col = new THREE.Color(); private hot = new THREE.Color();
   constructor(color: string, kind: CraftKind = 'triad') {
@@ -246,10 +248,10 @@ export class Craft {
   }
   get trailMesh() { return this.trail; }
 
-  absorb(c: THREE.Color) { this.flashC.copy(c); this.flash = 1; this.kick = Math.min(1.6, this.kick + 0.5); }
-  greyHit() { this.hurt = 1; this.knock = 1; }
+  absorb(c: THREE.Color) { this.flashC.copy(c); this.flash = 1; this.kick = Math.min(1.6, this.kick + 0.5); this.punch.impulse(1.1); }
+  greyHit() { this.hurt = 1; this.knock = 1; this.punch.impulse(-2.8); }
   /** A shockwave ring; k 0..1 sets its size and brightness. */
-  ring(k: number) { if (k <= 0) return; this.shockT = 0; this.shockK = k; }
+  ring(k: number) { if (k <= 0) return; this.shockT = 0; this.shockK = k; this.punch.impulse(2.2 * k); }
 
   /** Per frame: state, world frame (right/up/forward) and world position for the trail. */
   update(dt: number, t: number, s: CraftState, right: THREE.Vector3, up: THREE.Vector3) {
@@ -292,9 +294,14 @@ export class Craft {
     this.shock.scale.setScalar(1 + sa * (6 + 10 * this.shockK)); sm.opacity = this.shockT < 0.6 ? (1 - sa) * (0.5 + 0.5 * this.shockK) : 0;
     sm.color.copy(accent).lerp(WHITE_HOT, 0.6);
     // knockback: jolt back and shake sideways; bob on the hover field (sagging and wobbling when underpowered); bank into lane changes
-    const sag = under * (0.35 + 0.15 * Math.sin(t * 7)), shiver = over * 0.04 * Math.sin(t * 70);
-    this.ship.position.set(Math.sin(t * 60) * 0.35 * this.knock + shiver, 0.12 * Math.sin(t * 3) + 0.3 * this.knock - sag, 1.8 * this.knock);
-    this.ship.rotation.set(-0.25 * this.knock + 0.08 * under * Math.sin(t * 5), 0, s.bank + Math.sin(t * 45) * 0.2 * this.knock + 0.07 * under * Math.sin(t * 3.3));
+    const ms = s.motionScale ?? 1;
+    this.punch.step(dt);
+    const sy = 1 + (this.punch.value - 1) * ms;
+    const sxz = volumePreservingXZ(sy);
+    this.ship.scale.set(SCALE * sxz, SCALE * sy, SCALE * sxz);
+    const sag = under * (0.35 + 0.15 * Math.sin(t * 7)), shiver = over * 0.04 * Math.sin(t * 70) * ms;
+    this.ship.position.set(Math.sin(t * 60) * 0.35 * this.knock * ms + shiver, 0.12 * Math.sin(t * 3) + 0.3 * this.knock * ms - sag, 1.8 * this.knock * ms);
+    this.ship.rotation.set(-0.25 * this.knock * ms + 0.08 * under * Math.sin(t * 5), 0, s.bank + Math.sin(t * 45) * 0.2 * this.knock * ms + 0.07 * under * Math.sin(t * 3.3));
     // trail: a ribbon from the pod tips, fading out behind
     const wp = this.group.position, half = this.tipHalf;
     const wantW = (s.tier ?? 0) >= 3 ? 0.22 : (s.tier ?? 0) >= 1 ? 0.13 : 0.09;

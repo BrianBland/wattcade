@@ -185,6 +185,27 @@ describe('Cadenza controls', () => {
     expect(r.mixerCommands.some((c) => c.mode === 'sim' && c.gradePct > 1)).toBe(false);
     expect(r.summary.trainer).toBe('erg');
   });
+
+  it('rates 2.6 s ERG launches from responsive smoothed raw cadence rather than 3 s lagged cadence3s', () => {
+    const tl = rideTimeline([[0, 50, 'verse'], [50, 90, 'drop'], [90, 120, 'break']]);
+    const runErgLaunch = (launchRpm: number) => {
+      const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: false, media: { timeline: tl }, simOpts: { difficulty: 'pro', trainer: 'erg', autopilot: true } });
+      for (let i = 0; i < 54 * 30; i++) {
+        const p = s.media!.positionS();
+        s.bikeStore.ingestTrainer({ power: 200, cadence: p >= 50 ? launchRpm : 68 });
+        s.step(1);
+      }
+      return s.sim.snapshot() as CadenzaSnapshot;
+    };
+    // Positive baseline: staying at 68 rpm through the launch rates weak with 0 bonus.
+    const weak = runErgLaunch(68);
+    expect(weak.launch?.rating).toBe('weak');
+    expect(weak.launch?.bonus).toBe(0);
+    // Spinning up to 112 rpm right at launch start earns a perfect launch despite 3 s cadence3s lag.
+    const spun = runErgLaunch(112);
+    expect(spun.launch?.rating).toBe('perfect');
+    expect(spun.launch?.bonus).toBeGreaterThan(0);
+  });
 });
 
 it('applies rolling timeline revisions without resetting score or collected blocks', () => {

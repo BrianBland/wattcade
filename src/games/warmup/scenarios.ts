@@ -35,4 +35,14 @@ export const scenarios: Array<{
       return f;
     },
   },
+  {
+    name: 'intervals build top speed across biomes', script: 'intervals', minutes: 10, seed: 2,
+    assert(s, _st, run) {
+      const f: string[] = [];
+      if (run.isOver) f.push('warm-up never ends');
+      if (!(Number(s.topKph) > 35)) f.push(`topKph ${s.topKph} <= 35`);
+      if (!(Number(s.biomes) >= 3)) f.push(`biomes ${s.biomes} < 3`);
+      return f;
+    },
+  },
 ];

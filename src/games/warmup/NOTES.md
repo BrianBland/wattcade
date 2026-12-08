@@ -36,3 +36,9 @@ Moon; Globetrotter needs every biome on three rides each. Both require ten activ
 minutes per ride, and duplicate biome events within a ride count only once.
 Globetrotter uses a new packed, saturating per-biome ride counter; the old bitmap
 cannot establish repeated visits. Existing earned rewards remain unlocked.
+
+## Polish log
+- **2026-12-08 (Loop 3)** — Audited Feel, Fun/World, Interface, Look, Accessibility, Audio, Performance, Correctness at 1180×820 & 820×1180 (day/night/reducedMotion).
+- **Shipped:** (1) Pure `profileChipPlot()` fixing elevation-bar/dot overlap into header text, clipping rounded corners, honoring bottom/right insets, and marking the upcoming biome on the 1.5 km graph; (2) Full `reducedMotion` parity (`motionScale`) suppressing portal full-screen flashes, shimmer, Drive-In 24 Hz/9 Hz flicker, star twinkle, confetti and bob + offscreen canvas cleanup in `unmount()`; (3) Elevation-coupled rider contact shadows, soft gradient night headlight, sky-matched night crescent, `damp()` bike pitch (`warmup.tiltRate`), tunable sprint wind streaks (`warmup.windKph`), gateway arrival chime + accented title, and `intervals` scenario coverage.
+- **Top-3 backlog:** (1) Scale fixed-height biome backdrops relative to `UH` so portrait (`820×1180`) can increase logical width (`LW >= 240`) for better gateway/portal look-ahead; (2) Gently dim the rider grade chip while parked behind shell menus; (3) Add optional subtle cadence/draft cue when passing local peer riders.
+- **Device pass:** Verify gateway chime balance behind external music/TTS on iPad Bluefy speakers, and confirm night headlight gradient + contact shadows look crisp at DPR 2 on Retina displays.

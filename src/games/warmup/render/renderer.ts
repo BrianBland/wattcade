@@ -11,8 +11,8 @@ import { daylight } from './daylight';
 import { layerAlphas, mixColor } from './blend';
 import { coverage, drawSoft, drawSpans, drawVeil, horizonSwap, seamKind, visibleSeams, layerSpans, ownerAt, roadSeams, SEAM, softValue, softWeights, type Span } from './seam';
 import { drawPortal, drawPortalFlash, PORTAL, portalOpen } from './portal';
-import { marqueeAlpha, portalFlashStrength, riderBob, starTwinkle } from './motion';
-import { motionScale } from '../../../core/feel';
+import { contactShadowParams, marqueeAlpha, portalFlashStrength, riderBob, shouldPlayGatewayChime, starTwinkle, windStreakIntensity } from './motion';
+import { damp, motionScale } from '../../../core/feel';
 import { boardCentre, drawGateway, GATEWAYS } from './gateway';
 import { ART, drawConfetti, drawStartGate, entranceOpen, ENTRANCE, GATE_BOARD, paintArt, type LobbyEntrance } from './entrance';
 import { DRIVE_IN, drawProjectorBeam, drawScreenFrame, type BufRect } from './driveIn';
@@ -59,7 +59,8 @@ export class WarmupRenderer implements GameRenderer {
   private distanceSample = NaN; private distanceSampleAt = 0;
   private weeds: Weed[] = []; private nextWeedAt = 0; private weedRng: (() => number) | null = null;
   private lastD: number | null = null; private portalAt = -99; private portalTo: BiomeId = 'underwater';
-  private lastBiome: string | null = null; private lastDriveIn = false; private titleAt = -99; private title = '';
+  private lastBiome: BiomeId | null = null; private lastDriveIn = false; private titleAt = -99; private title = ''; private titleAccent = '#ffffff';
+  private riderTilt = 0; private riderTiltInit = false;
   private texts: Text[] = [];
   private lastNow = 0;
   private sounds: Soundscape | null = null;
@@ -122,6 +123,8 @@ export class WarmupRenderer implements GameRenderer {
     this.profileCache = null;
     this.sounds = null;
     this.profileRef = null;
+    this.riderTilt = 0;
+    this.riderTiltInit = false;
   }
 
   private terr(s: WarmupSnapshot): Terrain {
@@ -198,8 +201,14 @@ export class WarmupRenderer implements GameRenderer {
     const bandOf = (id: BiomeId, k: 'mid' | 'ground' | 'groundDark' | 'road' | 'roadEdge') => (di > 0 ? mixColor(LOOKS[id][k], DRIVE_IN[k], di) : LOOKS[id][k]);
     this.texts = [];
 
-    if (s.biome !== this.lastBiome) { if (this.lastBiome) { this.titleAt = t; this.title = BIOME_NAMES[s.biome]; } this.lastBiome = s.biome; }
-    if ((di > 0.5) !== this.lastDriveIn) { this.lastDriveIn = di > 0.5; this.titleAt = t; this.title = di > 0.5 ? 'Drive-In' : BIOME_NAMES[s.biome]; }
+    if (s.biome !== this.lastBiome) {
+      if (this.lastBiome) {
+        this.titleAt = t; this.title = BIOME_NAMES[s.biome]; this.titleAccent = GATEWAYS[s.biome].trim;
+        if (shouldPlayGatewayChime(this.lastBiome, s.biome, di, ambientDucked())) play('chime', { vol: 0.35 });
+      }
+      this.lastBiome = s.biome;
+    }
+    if ((di > 0.5) !== this.lastDriveIn) { this.lastDriveIn = di > 0.5; this.titleAt = t; this.title = di > 0.5 ? 'Drive-In' : BIOME_NAMES[s.biome]; this.titleAccent = di > 0.5 ? '#ff7ae8' : GATEWAYS[s.biome].trim; }
 
     // ---- sky: changes along a soft weather front that travels with the far seam ----
     const now2 = new Date();
@@ -227,7 +236,12 @@ export class WarmupRenderer implements GameRenderer {
       g.fillStyle = '#fff'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
     g.globalAlpha = 1;
-    g.globalAlpha = night; if (night > 0.02) { g.fillStyle = '#f4f1dc'; g.beginPath(); g.arc(W * 0.8, 24, 7, 0, Math.PI * 2); g.fill(); g.fillStyle = '#0a0f2a'; g.beginPath(); g.arc(W * 0.8 + 3, 22, 6, 0, Math.PI * 2); g.fill(); }
+    g.globalAlpha = night;
+    if (night > 0.02) {
+      const moonSky = mixColor(dom.sky[0], '#0a0f2a', day.night * (dom.outdoor ? 1 : 0) * 0.92);
+      g.fillStyle = '#f4f1dc'; g.beginPath(); g.arc(W * 0.8, 24, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = moonSky; g.beginPath(); g.arc(W * 0.8 + 3, 22, 6, 0, Math.PI * 2); g.fill();
+    }
     g.globalAlpha = 1;
     this.clouds(g, W, UH, t, s.d, (x) => at(skySp, x, (l) => (l.stars < 0.5 && l.rider !== 'scuba' ? 1 : 0)) * (1 - night * 0.92));
 
@@ -364,29 +378,49 @@ export class WarmupRenderer implements GameRenderer {
       const fade = Math.max(0, Math.min(1, r.age / 1.2, (RIDER_LIFETIME_S - r.age) / 3));
       const b = biomeAt(r.d, biomeM, start), peerLook = di > 0.5 ? DRIVE_IN : LOOKS[b.dom], gear = peerLook.rider;
       const bob = riderBob(b.dom, gear, r.v, di, t, motion, r.crankRevs, 1.6);
-      const y = roadY(r.d) - 1 + bob;
+      const roadBaseY = roadY(r.d) - 1;
+      const peerTilt = Math.atan(terr.grade(r.d) / 100 * s.hill * s.exaggeration);
+      const peerSh = contactShadowParams(bob, 0.82);
+      g.save(); g.globalAlpha = fade * peerSh.alpha;
+      g.translate(x, roadBaseY + 1); g.rotate(-peerTilt);
+      g.fillStyle = '#05040d'; g.beginPath(); g.ellipse(0, 0, peerSh.rx, peerSh.ry, 0, 0, Math.PI * 2); g.fill();
+      g.restore();
+      const y = roadBaseY + bob;
       g.save(); g.globalAlpha = fade;
       g.translate(x, y); g.scale(0.82, 0.82);
-      g.rotate(-Math.atan(terr.grade(r.d) / 100 * s.hill * s.exaggeration));
+      g.rotate(-peerTilt);
       drawRider(g, r.look, r.crankRevs, r.d, { t, speed: r.v, gear: gear === 'road' ? null : gear });
       g.restore();
       this.texts.push({ s: r.name, x, y: y - 31, size: 3.6, color: '#ffffff', align: 'center', alpha: fade });
     }
 
     // ---- rider (towing the projector in the Drive-In) ----
-    const slope = (s.grade / 100) * s.exaggeration;   // drawn slope (exaggerated like the road)
+    const targetTilt = Math.atan((s.grade / 100) * s.exaggeration); // drawn slope (exaggerated like the road)
+    if (!this.riderTiltInit) { this.riderTilt = targetTilt; this.riderTiltInit = true; }
+    else this.riderTilt = damp(this.riderTilt, targetTilt, s.tiltRate ?? 10, dt);
     const gear = dom.rider, look = this.look ?? riderLook({ level: 1, achievements: [], color: this.color });
     const bob = riderBob(s.biome, gear, s.v, di, t, motion, 0, 2);
     if (screenBuf && di > 0.5) { // light beam from the trailer's lens (rotated with the road under the rider)
-      const c = Math.cos(-Math.atan(slope)), sn = Math.sin(-Math.atan(slope));
+      const c = Math.cos(-this.riderTilt), sn = Math.sin(-this.riderTilt);
       g.globalAlpha = Math.min(1, (di - 0.5) * 2);
       const lens = lensFor(look.bike);
       drawProjectorBeam(g, RX + lens[0] * c - lens[1] * sn, roadY0 + bob + lens[0] * sn + lens[1] * c, screenBuf, t, motion);
       g.globalAlpha = 1;
     }
-    g.save(); g.translate(RX, roadY0 + 0.5 + bob); g.rotate(-Math.atan(slope));
-    if (lights > 0.3) { // headlight
-      g.fillStyle = `rgba(255,244,200,${0.18 * lights})`; g.beginPath(); g.moveTo(8, -10); g.lineTo(60, -18); g.lineTo(60, 4); g.closePath(); g.fill();
+    const sh = contactShadowParams(bob, 1);
+    g.save(); g.translate(RX, roadY0 + 1.5); g.rotate(-this.riderTilt);
+    g.globalAlpha = sh.alpha; g.fillStyle = '#05040d';
+    g.beginPath(); g.ellipse(0, 0, sh.rx, sh.ry, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+
+    g.save(); g.translate(RX, roadY0 + 0.5 + bob); g.rotate(-this.riderTilt);
+    if (lights > 0.3) { // soft fading headlight beam + warm handlebar lamp
+      const beam = g.createLinearGradient(8, -10, 68, -7);
+      beam.addColorStop(0, `rgba(255,244,200,${0.24 * lights})`);
+      beam.addColorStop(0.55, `rgba(255,244,200,${0.1 * lights})`);
+      beam.addColorStop(1, 'rgba(255,244,200,0)');
+      g.fillStyle = beam; g.beginPath(); g.moveTo(8, -11); g.lineTo(68, -19); g.lineTo(68, 4); g.lineTo(8, -9); g.closePath(); g.fill();
+      g.fillStyle = `rgba(255,248,215,${0.85 * lights})`; g.fillRect(7, -11, 2, 2);
     }
     // Trainer samples arrive at the fixed sim rate. Extrapolate at most one
     // tick using raw cadence so a 60 Hz display doesn't repeat every pose twice.
@@ -399,6 +433,18 @@ export class WarmupRenderer implements GameRenderer {
     const wheelDistance = s.d + Math.min(1 / 30, Math.max(0, t - this.distanceSampleAt)) * s.v;
     drawRider(g, look, crank, wheelDistance, { t, speed: s.v, gear: gear === 'road' ? null : gear, trailer: di > 0.5 });
     g.restore();
+    const wind = windStreakIntensity(s.v * 3.6, s.windKph ?? 32, motion);
+    if (wind > 0.02) {
+      g.fillStyle = '#ffffff';
+      for (let i = 0; i < 5; i++) {
+        const span = 90, len = 6 + (i % 3) * 4;
+        const wx = RX + 32 - wrap(t * (75 + i * 14) + hash01(i * 19 + 7) * span, span);
+        const wy = roadY0 - 24 + hash01(i * 23 + 3) * 22;
+        g.globalAlpha = 0.24 * wind * (0.6 + 0.4 * hash01(i * 11));
+        g.fillRect(Math.round(wx), Math.round(wy), len, 1);
+      }
+      g.globalAlpha = 1;
+    }
     weedAtLane('near');
     const en = this.entrance;
     if (motion > 0 && en?.e.style === 'gate' && en.e.kind === 'exit') drawConfetti(g, RX, roadY0 - 18, t - en.since, roadY0 + 2, en.e.color);
@@ -669,10 +715,16 @@ export class WarmupRenderer implements GameRenderer {
     const age = t - this.titleAt, title = (this.title || BIOME_NAMES[s.biome]).toUpperCase();
     if (age < 4.5) {
       const maxTitleW = Math.max(120 * dpr, this.canvas.width - 36 * dpr);
+      const ty = UH * px * 0.42;
       m.globalAlpha = Math.min(1, age * 2, (4.5 - age) / 1.2);
       m.font = `900 ${Math.round(40 * dpr)}px system-ui, sans-serif`; m.textAlign = 'center';
-      m.fillStyle = '#000a'; m.fillText(title, this.canvas.width / 2 + 3 * dpr, UH * px * 0.42 + 3 * dpr, maxTitleW);
-      m.fillStyle = '#fff'; m.fillText(title, this.canvas.width / 2, UH * px * 0.42, maxTitleW);
+      m.fillStyle = '#000a'; m.fillText(title, this.canvas.width / 2 + 3 * dpr, ty + 3 * dpr, maxTitleW);
+      m.fillStyle = '#fff'; m.fillText(title, this.canvas.width / 2, ty, maxTitleW);
+      const barW = Math.min(maxTitleW * 0.5, 72 * dpr);
+      m.fillStyle = '#0008';
+      m.fillRect(this.canvas.width / 2 - barW / 2 + 2 * dpr, ty + 26 * dpr, barW, 3 * dpr);
+      m.fillStyle = this.titleAccent;
+      m.fillRect(this.canvas.width / 2 - barW / 2, ty + 24 * dpr, barW, 3 * dpr);
       m.globalAlpha = 1;
     }
   }

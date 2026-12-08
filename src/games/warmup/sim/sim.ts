@@ -29,6 +29,7 @@ export interface WarmupSnapshot {
   hill: number;         // 0..1 hills fade (0 = flat road)
   hillsOn: boolean;
   maxGrade: number; exaggeration: number; biomeM: number; blendM: number;
+  tiltRate?: number; windKph?: number;
   terrainSeed: number; startBiome: number;
   /** The biome you are in (flips at the gateway), the one after it, and the pair being blended right now. */
   biome: BiomeId; nextBiome: BiomeId; from: BiomeId; to: BiomeId; mix: number; toNextM: number;
@@ -51,6 +52,8 @@ export function createWarmupSim(ctx: GameContext, opts: WarmupOpts = {}): GameSi
     hillFadeS: ctx.tuning.num('hillFadeS', 3, 0.5, 15, 0.5, 'Seconds to flatten/raise the road when hills are toggled'),
     blendM: ctx.tuning.num('blendM', 300, 60, 800, 20, 'Meters over which one biome\'s ambient sound hands over to the next (the scenery changes at the gateway)'),
     driveInS: ctx.tuning.num('driveInS', 8, 1, 30, 1, 'Seconds to blend into / out of the Drive-In biome'),
+    tiltRate: ctx.tuning.num('tiltRate', 10, 2, 30, 1, 'How quickly bike pitch follows grade changes (1/s)'),
+    windKph: ctx.tuning.num('windKph', 32, 20, 50, 2, 'Speed above which subtle wind streaks appear on screen (kph)'),
   };
   const terrainSeed = opts.terrainSeed ?? Math.floor(ctx.rng() * 1e9);
   const startBiome = opts.startBiome ?? Math.floor(ctx.rng() * BIOMES.length);
@@ -110,7 +113,7 @@ export function createWarmupSim(ctx: GameContext, opts: WarmupOpts = {}): GameSi
       const b = at(d);
       return {
         t: ctx.clock.now(), d, v, grade, hill, hillsOn: tun.hills(),
-        maxGrade, exaggeration: tun.exaggeration(), biomeM, blendM: tun.blendM(), terrainSeed, startBiome,
+        maxGrade, exaggeration: tun.exaggeration(), biomeM, blendM: tun.blendM(), tiltRate: tun.tiltRate(), windKph: tun.windKph(), terrainSeed, startBiome,
         biome: b.dom, nextBiome: biomeAt(d + b.toNextM + 1, biomeM, startBiome, 1).dom, from: b.cur, to: b.next, mix: b.mix, toNextM: b.toNextM,
         driveIn, driveInOn,
         rodeM: d - d0, climbM: climb, topKph: top * 3.6, hooks: {},

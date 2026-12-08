@@ -56,13 +56,14 @@ function scratch(w: number, h: number) {
  * coordinates; it lands only inside the oval), so the destination shows through before you ride in; without one the
  * oval is a swirl of the portal's own colours. `swirl` (0..1) is how strongly the swirl shows over the window.
  */
-export function drawPortal(g: G, x: number, y: number, t: number, k: number, to: BiomeId | PortalColors, window: ((g: G) => void) | null, swirl = 0.3) {
+export function drawPortal(g: G, x: number, y: number, t: number, k: number, to: BiomeId | PortalColors, window: ((g: G) => void) | null, swirl = 0.3, motion = 1) {
   if (k <= 0.02) return;
   const rx = Math.max(1, Math.round(PORTAL.rx * k)), ry = Math.max(1, Math.round(PORTAL.ry * k));
   const cx = Math.round(x), cy = Math.round(y) - ry - 1, { rim, glow } = portalColors(to);
   const R = rgb(rim), GL = rgb(glow), white = [255, 255, 255], black = [8, 10, 20];
+  const m = Math.max(0, Math.min(1, motion)), tAnim = t * m;
   // dithered glow: three rings outside the oval, every other pixel, fading out and shimmering
-  const phase = Math.floor(t * 6);
+  const phase = Math.floor(tAnim * 6);
   g.fillStyle = glow;
   for (let i = 1; i <= 3; i++) {
     g.globalAlpha = 0.55 - i * 0.13;
@@ -88,7 +89,7 @@ export function drawPortal(g: G, x: number, y: number, t: number, k: number, to:
         const q = (j * w + i) * 4, dx = i - rx;
         if (half < 0 || Math.abs(dx) > half) { px[q + 3] = 0; continue; }
         const nx = dx / rx, ny = dy / ry, r = Math.sqrt(nx * nx + ny * ny);
-        const arm = (((Math.atan2(ny, nx) / (Math.PI * 2)) * 3 + r * 1.7 - t * 0.55) % 1 + 1) % 1;
+        const arm = (((Math.atan2(ny, nx) / (Math.PI * 2)) * 3 + r * 1.7 - tAnim * 0.55) % 1 + 1) % 1;
         if (!window || px[q + 3] === 0) { // no far side: the portal's own colours, in hard bands
           const c = arm < 0.3 ? mid : deep;
           px[q] = c[0]; px[q + 1] = c[1]; px[q + 2] = c[2]; px[q + 3] = 255;
@@ -110,13 +111,13 @@ export function drawPortal(g: G, x: number, y: number, t: number, k: number, to:
   // running lights around the rim
   const n = 18;
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + t * 1.6, px = Math.round(cx + Math.cos(a) * rx), py = Math.round(cy + Math.sin(a) * ry);
+    const a = (i / n) * Math.PI * 2 + tAnim * 1.6, px = Math.round(cx + Math.cos(a) * rx), py = Math.round(cy + Math.sin(a) * ry);
     g.fillStyle = i % 3 === 0 ? '#ffffff' : hex(mix(GL, white, 0.3));
     g.fillRect(px - (i % 3 === 0 ? 1 : 0), py - (i % 3 === 0 ? 1 : 0), i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
   }
   // sparks drifting off the rim
-  for (let i = 0; i < 10; i++) {
-    const ph = (t * 0.8 + i * 0.137) % 1, a = i * 2.4 + t * 0.3;
+  if (m > 0) for (let i = 0; i < 10; i++) {
+    const ph = (tAnim * 0.8 + i * 0.137) % 1, a = i * 2.4 + tAnim * 0.3;
     if (ph > 0.75) continue;
     g.fillStyle = i % 2 ? rim : '#ffffff';
     g.fillRect(Math.round(cx + Math.cos(a) * (rx + 2 + ph * 10)), Math.round(cy + Math.sin(a) * (ry + 2 + ph * 10)), 1, 1);

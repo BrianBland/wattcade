@@ -1,6 +1,7 @@
 // The Drive-In biome: a desert drive-in at dusk (a lobby mode, not in the biome loop). The big screen itself is a DOM
 // <video> placed by the shell; the canvas draws the frame, poles, marquee and the glow around the screen.
 import { hash01 } from '../sim/terrain';
+import { projectorFlicker } from './motion';
 import { saguaro } from './biomesMore';
 import { DUSK_MESA, drawMesaRange } from './mesa';
 import { disc, rect, tri, type BiomeLook, type G } from './paint';
@@ -72,8 +73,8 @@ export function drawScreenFrame(g: G, r: BufRect, foot: number, t: number) {
 }
 
 /** Faint flickering light cone from the projector trailer's lens to the screen's lower corners (buffer px). */
-export function drawProjectorBeam(g: G, lx: number, ly: number, r: BufRect, t: number) {
-  const flick = 0.05 + 0.025 * Math.sin(t * 24) + 0.02 * hash01(Math.floor(t * 12));
+export function drawProjectorBeam(g: G, lx: number, ly: number, r: BufRect, t: number, motion = 1) {
+  const flick = projectorFlicker(t, motion);
   g.fillStyle = `rgba(210,230,255,${flick})`;
   g.beginPath(); g.moveTo(lx, ly); g.lineTo(r.x + r.w * 0.3, r.y + r.h); g.lineTo(r.x + r.w * 0.7, r.y + r.h); g.closePath(); g.fill();
 }

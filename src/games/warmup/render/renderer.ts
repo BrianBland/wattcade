@@ -10,7 +10,9 @@ import type { RiderLook } from '../../../cosmetics/types';
 import { daylight } from './daylight';
 import { layerAlphas, mixColor } from './blend';
 import { coverage, drawSoft, drawSpans, drawVeil, horizonSwap, seamKind, visibleSeams, layerSpans, ownerAt, roadSeams, SEAM, softValue, softWeights, type Span } from './seam';
-import { drawPortal, drawPortalFlash, PORTAL, portalFlash, portalOpen } from './portal';
+import { drawPortal, drawPortalFlash, PORTAL, portalOpen } from './portal';
+import { marqueeAlpha, portalFlashStrength, riderBob, starTwinkle } from './motion';
+import { motionScale } from '../../../core/feel';
 import { boardCentre, drawGateway, GATEWAYS } from './gateway';
 import { ART, drawConfetti, drawStartGate, entranceOpen, ENTRANCE, GATE_BOARD, paintArt, type LobbyEntrance } from './entrance';
 import { DRIVE_IN, drawProjectorBeam, drawScreenFrame, type BufRect } from './driveIn';
@@ -48,6 +50,7 @@ export class WarmupRenderer implements GameRenderer {
   private dpr = 1; private px = 3; private LW = 300; private LH = 200;
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private color = '#00f0ff';
+  private profileRef: Readonly<Profile> | null = null;
   private look: RiderLook | null = null;
   private send?: (action: unknown) => void;
   private terrain: { key: string; t: Terrain } | null = null;
@@ -70,6 +73,7 @@ export class WarmupRenderer implements GameRenderer {
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; insets?: Insets; send?: (action: unknown) => void }) {
     this.send = ctx.send;
+    this.profileRef = ctx.profile;
     this.units = unitsFor(ctx.profile);
     this.color = ctx.profile.color;
     this.look = riderLook({ ...ctx.profile, level: ctx.profile.level ?? 1, achievements: ctx.profile.achievements ?? [] }); // the guest lobby passes a bare { color }
@@ -107,7 +111,18 @@ export class WarmupRenderer implements GameRenderer {
     this.LW = Math.ceil(this.canvas.width / this.px); this.LH = Math.ceil(this.canvas.height / this.px);
     this.buf.width = this.scratch.width = this.LW; this.buf.height = this.scratch.height = this.LH;
   }
-  unmount() { this.canvas?.remove(); }
+  unmount() {
+    this.canvas?.remove();
+    if (this.buf) { this.buf.width = 0; this.buf.height = 0; }
+    if (this.scratch) { this.scratch.width = 0; this.scratch.height = 0; }
+    if (this.art) { this.art.c.width = 0; this.art.c.height = 0; this.art = null; }
+    this.actors.length = 0;
+    this.weeds.length = 0;
+    this.texts.length = 0;
+    this.profileCache = null;
+    this.sounds = null;
+    this.profileRef = null;
+  }
 
   private terr(s: WarmupSnapshot): Terrain {
     const key = `${s.terrainSeed}:${s.maxGrade}`;
@@ -146,6 +161,7 @@ export class WarmupRenderer implements GameRenderer {
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, now - (this.lastNow || now)); this.lastNow = now;
     const g = this.b, W = this.LW, H = this.LH, t = now;
+    const motion = motionScale(this.profileRef);
     const UH = Math.max(80, H - this.insets.bottom * this.dpr / this.px); // usable height above the HUD
     const terr = this.terr(s);
     const vscale = s.hill * s.exaggeration * PPM;      // screen px per metre of climb
@@ -207,7 +223,7 @@ export class WarmupRenderer implements GameRenderer {
       const x = hash01(i * 3 + 1) * W, y = hash01(i * 3 + 2) * UH * 0.6;
       const stars = Math.max(at(skySp, x, (l) => l.stars), day.night * at(skySp, x, (l) => (l.outdoor ? 1 : 0)));
       if (stars <= 0.02) continue;
-      g.globalAlpha = stars * (0.5 + 0.5 * Math.sin(t * (1 + hash01(i) * 2) + i));
+      g.globalAlpha = stars * starTwinkle(t, i, hash01(i), motion);
       g.fillStyle = '#fff'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
     g.globalAlpha = 1;
@@ -251,7 +267,7 @@ export class WarmupRenderer implements GameRenderer {
       screenBuf = { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k };
       g.globalAlpha = di; drawScreenFrame(g, screenBuf, Math.round(UH * 0.7), t); g.globalAlpha = 1;
       const fade = Math.min(1, di * 2);
-      this.texts.push({ s: 'WATTCADE DRIVE-IN', x: screenBuf.x + screenBuf.w / 2, y: screenBuf.y - 9, size: Math.max(4, Math.min(8, screenBuf.w / 70)), color: '#ff7ae8', align: 'center', alpha: fade * (0.85 + 0.15 * Math.sin(t * 9) * (Math.sin(t * 0.7) > 0.8 ? 1 : 0)), glow: '#ff2bd6' });
+      this.texts.push({ s: 'WATTCADE DRIVE-IN', x: screenBuf.x + screenBuf.w / 2, y: screenBuf.y - 9, size: Math.max(4, Math.min(8, screenBuf.w / 70)), color: '#ff7ae8', align: 'center', alpha: marqueeAlpha(t, fade, motion), glow: '#ff2bd6' });
     }
 
     // ---- mid layer: ground band + props (each prop belongs wholly to the biome it stands in) ----
@@ -329,7 +345,7 @@ export class WarmupRenderer implements GameRenderer {
           gg.fillStyle = l.mid; gg.fillRect(0, Math.round(sy) - 12, W, H); // the far side, seen close up
           gg.fillStyle = l.ground; gg.fillRect(0, Math.round(sy) + 2, W, H);
           gg.fillStyle = l.road; gg.fillRect(0, Math.round(sy) - 4, W, 5);
-        });
+        }, 0.3, motion);
         const clear = Math.min(1, Math.max(0, (sx - RX - 12) / 14)) * (1 - di);
         if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', align: 'center', alpha: clear, glow: st.trim });
         continue;
@@ -338,7 +354,7 @@ export class WarmupRenderer implements GameRenderer {
       const [bx, by] = boardCentre(), clear = Math.min(1, Math.max(0, (Math.abs(sx - RX) - 12) / 14)) * (1 - di);
       if (clear > 0) this.texts.push({ s: BIOME_NAMES[to], x: sx + bx, y: sy + by + 0.5, size: 4.4, color: st.text, align: 'center', alpha: clear });
     }
-    this.drawEntrance(g, t, s.d, roadX, roadY);
+    this.drawEntrance(g, t, s.d, roadX, roadY, motion);
     weedAtLane('road');
 
     // ---- local riders, in the farther lane and behind the player's silhouette ----
@@ -347,7 +363,7 @@ export class WarmupRenderer implements GameRenderer {
       if (x < -100 || x > W + 40) continue;
       const fade = Math.max(0, Math.min(1, r.age / 1.2, (RIDER_LIFETIME_S - r.age) / 3));
       const b = biomeAt(r.d, biomeM, start), peerLook = di > 0.5 ? DRIVE_IN : LOOKS[b.dom], gear = peerLook.rider;
-      const bob = r.v > 1 ? (b.dom === 'moon' && di < 0.5 ? -Math.abs(Math.sin(t * 2.2 + r.crankRevs)) * 1.6 : gear === 'scuba' ? Math.sin(t * 1.4 + r.crankRevs) : 0) : 0;
+      const bob = riderBob(b.dom, gear, r.v, di, t, motion, r.crankRevs, 1.6);
       const y = roadY(r.d) - 1 + bob;
       g.save(); g.globalAlpha = fade;
       g.translate(x, y); g.scale(0.82, 0.82);
@@ -360,12 +376,12 @@ export class WarmupRenderer implements GameRenderer {
     // ---- rider (towing the projector in the Drive-In) ----
     const slope = (s.grade / 100) * s.exaggeration;   // drawn slope (exaggerated like the road)
     const gear = dom.rider, look = this.look ?? riderLook({ level: 1, achievements: [], color: this.color });
-    const bob = s.v > 1 ? (s.biome === 'moon' && di < 0.5 ? -Math.abs(Math.sin(t * 2.2)) * 2 : gear === 'scuba' ? Math.sin(t * 1.4) * 1 : 0) : 0;
+    const bob = riderBob(s.biome, gear, s.v, di, t, motion, 0, 2);
     if (screenBuf && di > 0.5) { // light beam from the trailer's lens (rotated with the road under the rider)
       const c = Math.cos(-Math.atan(slope)), sn = Math.sin(-Math.atan(slope));
       g.globalAlpha = Math.min(1, (di - 0.5) * 2);
       const lens = lensFor(look.bike);
-      drawProjectorBeam(g, RX + lens[0] * c - lens[1] * sn, roadY0 + bob + lens[0] * sn + lens[1] * c, screenBuf, t);
+      drawProjectorBeam(g, RX + lens[0] * c - lens[1] * sn, roadY0 + bob + lens[0] * sn + lens[1] * c, screenBuf, t, motion);
       g.globalAlpha = 1;
     }
     g.save(); g.translate(RX, roadY0 + 0.5 + bob); g.rotate(-Math.atan(slope));
@@ -385,7 +401,7 @@ export class WarmupRenderer implements GameRenderer {
     g.restore();
     weedAtLane('near');
     const en = this.entrance;
-    if (en?.e.style === 'gate' && en.e.kind === 'exit') drawConfetti(g, RX, roadY0 - 18, t - en.since, roadY0 + 2, en.e.color);
+    if (motion > 0 && en?.e.style === 'gate' && en.e.kind === 'exit') drawConfetti(g, RX, roadY0 - 18, t - en.since, roadY0 + 2, en.e.color);
 
     // ---- foreground bits ----
     const fu = s.d * PPM * FORE_PARALLAX;
@@ -398,8 +414,8 @@ export class WarmupRenderer implements GameRenderer {
     };
     this.props(di, (gg) => foreProps(gg, null), (gg) => foreProps(gg, DRIVE_IN));
     // riding through a portal: the whole scene has already swapped behind this flash
-    if (di < 0.5) drawPortalFlash(g, W, H, RX, roadY0 - 20, portalFlash(t - this.portalAt), this.portalTo);
-    if (en?.e.style === 'portal' && en.through != null) drawPortalFlash(g, W, H, RX, roadY0 - 20, portalFlash(t - en.through), { rim: en.e.color, glow: en.e.color });
+    if (di < 0.5) drawPortalFlash(g, W, H, RX, roadY0 - 20, portalFlashStrength(t - this.portalAt, motion), this.portalTo);
+    if (en?.e.style === 'portal' && en.through != null) drawPortalFlash(g, W, H, RX, roadY0 - 20, portalFlashStrength(t - en.through, motion), { rim: en.e.color, glow: en.e.color });
 
     this.particles(g, W, H, t, s, midSp, soft, di, night);
     this.updateActors(g, W, UH, t, dt, s, dom);
@@ -416,7 +432,7 @@ export class WarmupRenderer implements GameRenderer {
   }
 
   /** The game entrance standing on the road (portal or start gate), with its name over it. */
-  private drawEntrance(g: G, t: number, d: number, roadX: (x: number) => number, roadY: (x: number) => number) {
+  private drawEntrance(g: G, t: number, d: number, roadX: (x: number) => number, roadY: (x: number) => number, motion = 1) {
     const en = this.entrance; if (!en) return;
     const { e } = en;
     if (e.kind === 'enter' && en.through == null && d >= e.x) { // ridden through: the game takes over behind the flash
@@ -437,7 +453,7 @@ export class WarmupRenderer implements GameRenderer {
     drawPortal(g, sx, sy, t, k, { rim: e.color, glow: e.color }, art ? (gg) => {
       const rx = Math.round(PORTAL.rx * k), ry = Math.round(PORTAL.ry * k), cy = sy - ry - 1;
       gg.drawImage(art, sx - rx, cy - ry, rx * 2 + 1, ry * 2 + 1);
-    } : null, art ? 0.12 : 0.3);
+    } : null, art ? 0.12 : 0.3, motion);
     const clear = Math.min(1, Math.max(0, (sx - this.LW * 0.3 - 12) / 14)) * k;
     if (e.label && clear > 0) this.texts.push({ s: e.label, x: sx, y: sy - PORTAL.ry * 2 - 7, size: 4.4, color: '#ffffff', align: 'center', alpha: clear, glow: e.color });
   }

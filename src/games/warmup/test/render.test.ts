@@ -3,6 +3,8 @@ import { blendColors, layerAlphas, mixColor, rgb } from '../render/blend';
 import { makeMesa, mesaSlot, mesaThemeAt, DESERT_MESA } from '../render/mesa';
 import { hop, makeWeed, weedAt, weedGone } from '../render/tumbleweed';
 import { landmarkNear, SOUNDSCAPE, Soundscape, speedFactor } from '../render/soundscape';
+import { marqueeAlpha, portalFlashStrength, projectorFlicker, riderBob, starTwinkle } from '../render/motion';
+import { motionScale } from '../../../core/feel';
 import { makeRng } from '../../../core/rng';
 import { BIOMES } from '../sim/terrain';
 
@@ -110,5 +112,36 @@ describe('soundscape', () => {
     expect(shots(near, 1)).toContain('waterfall');
     expect(shots(far, 0)).not.toContain('waterfall');
     expect(shots(new Soundscape(makeRng(1)), 0)).toContain('birdTrill');
+  });
+});
+
+describe('motion comfort', () => {
+  it('suppresses portal flashes, Moon/scuba bob, star twinkle and Drive-In flicker under reducedMotion', () => {
+    const normal = motionScale({ settings: { reducedMotion: false } as never });
+    const reduced = motionScale({ settings: { reducedMotion: true } as never });
+    expect(normal).toBe(1);
+    expect(reduced).toBe(0);
+
+    // Positive baselines prove each mechanism is active at normal motion before suppression.
+    expect(portalFlashStrength(0.05, normal)).toBeGreaterThan(0.5);
+    expect(portalFlashStrength(0.05, reduced)).toBe(0);
+
+    expect(Math.abs(riderBob('moon', 'bubble', 8, 0, 0.7, normal))).toBeGreaterThan(0.5);
+    expect(riderBob('moon', 'bubble', 8, 0, 0.7, reduced)).toBe(0);
+    expect(Math.abs(riderBob('underwater', 'scuba', 8, 0, 1.1, normal))).toBeGreaterThan(0.5);
+    expect(riderBob('underwater', 'scuba', 8, 0, 1.1, reduced)).toBe(0);
+
+    const sampleRange = (f: (t: number) => number) => {
+      const vals = Array.from({ length: 40 }, (_, k) => f(k * 0.17));
+      return Math.max(...vals) - Math.min(...vals);
+    };
+    expect(sampleRange((t) => starTwinkle(t, 3, 0.4, normal))).toBeGreaterThan(0.5);
+    expect(sampleRange((t) => starTwinkle(t, 3, 0.4, reduced))).toBe(0);
+
+    expect(sampleRange((t) => projectorFlicker(t, normal))).toBeGreaterThan(0.03);
+    expect(sampleRange((t) => projectorFlicker(t, reduced))).toBe(0);
+
+    expect(sampleRange((t) => marqueeAlpha(t, 1, normal))).toBeGreaterThan(0.1);
+    expect(sampleRange((t) => marqueeAlpha(t, 1, reduced))).toBe(0);
   });
 });

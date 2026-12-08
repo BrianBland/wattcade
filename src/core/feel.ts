@@ -56,6 +56,8 @@ export interface TraumaShake {
   tick(dt: Seconds): void;
   trauma(): number;
   intensity(scale?: number): number;
+  /** Deterministic multi-frequency shake offset in [-1, 1] scaled by `intensity(scale)` (zero when `scale === 0`). */
+  offset(timeS: Seconds, scale?: number): { x: number; y: number; z: number };
   reset(): void;
 }
 
@@ -71,6 +73,15 @@ export function createTrauma(decayPerSec = 1.8): TraumaShake {
     trauma: () => tr,
     intensity(scale = 1): number {
       return tr * tr * Math.max(0, scale);
+    },
+    offset(timeS: Seconds, scale = 1): { x: number; y: number; z: number } {
+      const amp = tr * tr * Math.max(0, scale);
+      if (amp <= 0 || !Number.isFinite(timeS)) return { x: 0, y: 0, z: 0 };
+      return {
+        x: amp * Math.sin(timeS * 47.3 + 0.4),
+        y: amp * Math.cos(timeS * 39.7 + 1.1),
+        z: amp * Math.sin(timeS * 53.1 + 2.3),
+      };
     },
     reset() {
       tr = 0;

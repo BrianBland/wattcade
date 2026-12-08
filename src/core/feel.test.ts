@@ -39,6 +39,10 @@ describe('core/feel primitives', () => {
     tr.add(0.5);
     expect(tr.intensity()).toBeCloseTo(0.25, 5);
     expect(tr.intensity(0)).toBe(0);
+    const active = tr.offset(1.25, 1);
+    expect(Math.hypot(active.x, active.y, active.z)).toBeGreaterThan(0.05);
+    expect(tr.offset(1.25, 1)).toEqual(active); // deterministic
+    expect(tr.offset(1.25, 0)).toEqual({ x: 0, y: 0, z: 0 }); // suppressed when motionScale = 0
     tr.add(0.8);
     expect(tr.trauma()).toBe(1);
     expect(tr.intensity()).toBe(1);

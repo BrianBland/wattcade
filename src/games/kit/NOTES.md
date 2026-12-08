@@ -6,5 +6,5 @@ CONTRACT-REQUESTs: none (no `src/contracts.ts` change; plain functions and local
 - Pair with `core/cooldown.ts` (pure, sim-safe): `refillRate(powerZone)`, `tickCooldown`, `completeCooldown` (sprint), `readyFrac`.
 - First user: dungeon (#86). Candidates: Starfighter missiles/nova, Tower Defense railgun charges, Watershed tools.
 
-- `threeFx.ts` (Three.js renderer-only; never imported by sims): `configureThreeRenderer` (ACESFilmic tone mapping, sRGB, DPR cap), zero-allocation `createMeshPool<TKey>` for pooled 3D meshes/FX, and `fogDensityForDistance` for portrait-safe `FogExp2` scaling.
+- `threeFx.ts` (Three.js renderer-only; never imported by sims): `configureThreeRenderer` (ACESFilmic tone mapping, sRGB, DPR cap), zero-allocation `createMeshPool<TKey>` for pooled 3D meshes/FX, and `fogDensityForDistance` / `fogRangeForDistance` for portrait-safe `FogExp2` & linear `Fog` scaling.
 - This is the legacy glowing helper. New widgets should use `src/ui/canvas.ts` and `docs/UI_STYLE_GUIDE.md`; existing game-owned menus will migrate in a separate follow-up.

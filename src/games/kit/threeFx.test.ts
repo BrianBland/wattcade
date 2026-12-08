@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { createMeshPool, fogDensityForDistance } from './threeFx';
+import { createMeshPool, fogDensityForDistance, fogRangeForDistance } from './threeFx';
 
 describe('games/kit/threeFx MeshPool', () => {
   it('caches geometries per key, reuses released meshes without allocating new ones, and disposes cleanly', () => {
@@ -45,5 +45,14 @@ describe('games/kit/threeFx MeshPool', () => {
     // Optional cap keeps heavy fog silhouettes legible
     const capped = fogDensityForDistance(0.05, 68, 108.8, 1.4);
     expect(capped * 108.8).toBeCloseTo(1.4, 5);
+  });
+
+  it('fogRangeForDistance() shifts linear fog outward by camera pullback while keeping span intact', () => {
+    const land = fogRangeForDistance(380, 1150, 145, 145);
+    const port = fogRangeForDistance(380, 1150, 145, 200);
+    expect(land).toEqual({ near: 380, far: 1150 });
+    expect(port).toEqual({ near: 435, far: 1205 });
+    expect(port.near - 200).toBe(land.near - 145);
+    expect(port.far - port.near).toBe(land.far - land.near);
   });
 });

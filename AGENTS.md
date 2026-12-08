@@ -4,9 +4,10 @@ Web "bike arcade" (KICKR CORE + Zwift Ride + Garmin HR) for iPad/Bluefy via Web 
 
 ## Scoped subdirectory guides
 Consult the guide matching the area you are editing (each feature folder also keeps a concise `NOTES.md` — trim superseded entries when replacing behavior):
-- **`src/games/AGENTS.md`** — Cycling-first pacing & cadence/power enforcement, meta-variance & telegraphing, cartoon game feel (`core/feel.ts`), FTMS resistance calibration (`core/resistanceCal.ts`), Three.js mobile/iPad pooling (`games/kit/threeFx.ts`), and property/endurance testing.
-- **`src/shell/AGENTS.md`** — Shell `services.ts` seam, HUD text/accessibility contracts, per-player `ProfileSettings` plumbing, and `[data-reduced-motion="true"]` CSS parity.
-- **`src/audio/AGENTS.md`** — Single `AudioContext` + master soft limiter, global voice budget (`claimAudioVoice`), organic jitter vs. musical pitch, and external-media ducking.
+- **`src/games/AGENTS.md`** — Cycling-first pacing & cadence/power enforcement, meta-variance & telegraphing, cartoon game feel (`core/feel.ts`), FTMS resistance calibration (`core/resistanceCal.ts`), Three.js mobile/iPad pooling (`games/kit/threeFx.ts`), BLE-sized forgiveness windows, fill-rate-first performance, and property/endurance testing.
+- **`src/shell/AGENTS.md`** — Shell `services.ts` seam, HUD text/accessibility contracts, per-player `ProfileSettings` plumbing, `[data-reduced-motion="true"]` CSS parity, and interface/responsiveness rules (Hick/Fitts, controller focus, instant feedback, graceful degradation).
+- **`src/audio/AGENTS.md`** — Single `AudioContext` + master soft limiter, global voice budget (`claimAudioVoice`), organic jitter vs. musical pitch, external-media ducking, adaptive music and audio LOD.
+- **`docs/GAME_POLISH.md`** — The polish loop (pick the least-recently-polished game, capture, audit, ship 1–3 small commits, log in its `NOTES.md`, promote lessons into these guides) and the game-dev vocabulary as audit lenses, with an explicit out-of-scope list for iPad WebGL.
 
 ## Shipping: straight to main
 Every commit goes straight to `main` (no PRs; until main's "Require PR" ruleset is lifted, only admins can, so others open a PR as before) and is a version the app can load mid-ride (Live updates below), so keep `main` playable at every commit.

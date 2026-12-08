@@ -10,10 +10,11 @@ const STYLE_WORD: Record<Style, string> = { grind: 'GRIND', spin: 'SPIN', steady
 const CSS = `
 .ws-ui { position:absolute; inset:0; pointer-events:none; font: 600 15px/1.25 system-ui, -apple-system, sans-serif; color:#fff; text-shadow: 0 1px 2px #0008; -webkit-user-select:none; user-select:none; }
 .ws-panel { position:absolute; box-sizing:border-box; background: rgba(10,26,40,0.6); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 9px 12px; }
-.ws-block .nm { font-size: 21px; display:flex; justify-content:space-between; gap:8px; align-items:baseline }
+.ws-block { padding: 8px 11px; overflow: hidden }
+.ws-block .nm { font-size: 19px; line-height: 1.15; display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .ws-block .nm b { font-size: 15px; font-variant-numeric: tabular-nums; opacity:.85 }
-.ws-block .st { display:inline-block; font-size:12px; letter-spacing:.08em; padding:1px 8px; border-radius:9px; color:#0a1a28; margin:4px 0 3px; text-shadow:none }
-.ws-block .hint { font-size: 14px; opacity: .9 }
+.ws-block .st { display:inline-block; font-size:12px; letter-spacing:.08em; padding:1px 8px; border-radius:9px; color:#0a1a28; margin:3px 0 2px; text-shadow:none }
+.ws-block .hint { font-size: 13px; line-height: 1.25; opacity: .9 }
 .ws-stats { display:grid; grid-template-columns: 1fr auto; gap:3px 10px; font-size:14px }
 .ws-stats b { font-variant-numeric: tabular-nums; text-align:right; font-size: 17px }
 .ws-plan { padding: 6px 8px }
@@ -28,9 +29,9 @@ const CSS = `
 .ws-meter .band { position:absolute; top:-3px; bottom:-3px; border:2px solid #fff; border-radius:6px; box-sizing:border-box }
 .ws-meter .dot { position:absolute; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; box-shadow:0 0 6px #000a; transition: left .25s }
 .ws-meter .dot.ok { background:#7dff9a }
-.ws-block .obj { margin-top:4px; font-size:14px }
+.ws-block .obj { margin-top:3px; font-size:13px; line-height:1.2 }
 .ws-block .obj.done b { color:#7dff9a } .ws-block .obj.failed b { color:#ff9a8a }
-.ws-block .pbar { height:7px; border-radius:4px; background:rgba(255,255,255,.18); margin-top:4px; overflow:hidden }
+.ws-block .pbar { height:6px; border-radius:3px; background:rgba(255,255,255,.18); margin-top:3px; overflow:hidden }
 .ws-block .pbar i { display:block; height:100%; background:linear-gradient(90deg,#ffd23f,#7dff9a) }
 .ws-pop { position:absolute; box-sizing:border-box; text-align:center; padding: 12px 18px; border-radius: 18px; background: rgba(10,26,40,0.72); border:1px solid rgba(255,255,255,.18);
   opacity:0; transform: translateY(-8px) scale(.97); transition: opacity .35s, transform .35s; }
@@ -38,13 +39,15 @@ const CSS = `
 .ws-pop .t { font-size: 26px; font-weight: 800; letter-spacing:.01em }
 .ws-pop .s { font-size: 16px; opacity:.92; margin-top:4px }
 .ws-pop.salmon { border-color: #ff8a8a } .ws-pop.warn { background: rgba(110,30,20,0.8) }
-.ws-cam { pointer-events:auto; cursor:pointer; display:none; text-align:center; padding:9px 10px; font-size:15px; touch-action:manipulation }
-.ws-cam.on { display:block }
+.ws-cam { pointer-events:auto; cursor:pointer; display:none; align-items:center; justify-content:center; text-align:center; padding:0 12px; height:44px; font-size:15px; touch-action:manipulation }
+.ws-cam.on { display:flex }
 .ws-look { pointer-events:none; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; padding:0; background:none; border:none; backdrop-filter:none; -webkit-backdrop-filter:none }
-.ws-look .lk { pointer-events:auto; cursor:pointer; touch-action:manipulation; height:34px; box-sizing:border-box; display:flex; align-items:center; gap:6px; padding:0 10px; border-radius:17px; font-size:14px;
+.ws-look .lk { pointer-events:auto; cursor:pointer; touch-action:manipulation; height:44px; box-sizing:border-box; display:flex; align-items:center; gap:7px; padding:0 12px; border-radius:22px; font-size:14px;
   background: rgba(10,26,40,0.6); border:1px solid rgba(255,255,255,0.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space:nowrap; overflow:hidden }
 .ws-look .lk.on { background: rgba(255,210,63,0.28); border-color:#ffd23f }
 .ws-stats .fish { grid-column: 1 / 3; font-size: 12px; letter-spacing: .08em; opacity:.8; text-transform: uppercase }
+[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-menu .opt, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
+[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-menu .opt.sel, [data-reduced-motion="true"] .ws-menu .lv.sel { transform: none !important; }
 `;
 
 const PHASE_COLOR: Record<string, string> = { evaporate: '#ffd76a', cloud: '#e8f4ff', rain: '#7fb6e0', river: '#3d8fd1', salmon: '#ff8a8a' };
@@ -73,7 +76,7 @@ const MENU_CSS = `
 .ws-menu .lens { display:flex; gap:8px; justify-content:center; margin-top:10px; flex-wrap:wrap }
 .ws-menu .ln { cursor:pointer; padding:6px 12px; border-radius:10px; background:rgba(255,255,255,.07); border:2px solid transparent; font-size:14px }
 .ws-menu .ln.sel { border-color:#ffd23f; background:rgba(255,210,63,.14) }
-.ws-block .lvl { margin-top:5px; font-size:12px; opacity:.92; display:flex; flex-wrap:wrap; gap:2px 10px }
+.ws-block .lvl { margin-top:3px; font-size:12px; line-height:1.2; opacity:.92; display:flex; flex-wrap:wrap; gap:1px 8px }
 .ws-block .lvl .got { color:#7dff9a }
 `;
 /** The stats panel's label for a level's goal number. */
@@ -170,7 +173,8 @@ export class Hud {
   private place() {
     const L = layout(this.size[0], this.size[1], this.insetB);
     const put = (el: HTMLElement, b: Box) => Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, minHeight: '0' });
-    put(this.block, L.block); put(this.stats, L.stats); put(this.plan, L.plan); put(this.meter, L.meter); put(this.pop, L.popup); put(this.cam, L.camChip); put(this.look, L.look); this.look.style.height = `${L.look.h}px`;
+    put(this.block, L.block); this.block.style.maxHeight = `${L.block.h}px`;
+    put(this.stats, L.stats); put(this.plan, L.plan); put(this.meter, L.meter); put(this.pop, L.popup); put(this.cam, L.camChip); put(this.look, L.look); this.look.style.height = `${L.look.h}px`;
   }
 
   /** A one-or-two-line instruction popup for `seconds`. */

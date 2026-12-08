@@ -140,4 +140,14 @@ describe('watershed ride length', () => {
     s.step(24 * 30); expect(s.sim.inMenu?.()).toBe(true);
     s.step(2 * 30); expect(s.sim.inMenu?.()).toBe(false);
   });
+  it('hides virtual touch hoods on the tappable menu and publishes active play touchControls once started', async () => {
+    const { createGameSession, NullInput, testProfile } = await import('../../../core');
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 3 });
+    expect(s.sim.inMenu?.()).toBe(true);
+    expect(s.sim.hud!().touchControls).toEqual([]);
+    s.sim.receive?.({ type: 'start' });
+    s.step(2);
+    expect(s.sim.inMenu?.()).toBe(false);
+    expect(s.sim.hud!().touchControls).toEqual(['left', 'right', 'a', 'y']);
+  });
 });

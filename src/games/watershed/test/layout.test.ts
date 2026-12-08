@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cloudAltitude, layout } from '../render/layout';
+import { CHIP_GAP, CHIP_H, cloudAltitude, layout, MAX_LANDMARKS } from '../render/layout';
 import { fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
 
 describe('watershed layout', () => {
@@ -14,10 +14,20 @@ describe('watershed layout', () => {
       }
       expect(L.focusY).toBeLessThan(limit);
       expect(L.viewOffsetY).toBeCloseTo(Math.min(b, H / 2) / 2);
+      // Campaign block cards have room for bonus goals + levee %; touch chips meet the 44 px Fitts floor for all 5 landmarks.
+      expect(L.block.h).toBeGreaterThanOrEqual(L.wide ? 114 : 132);
+      if (L.wide) expect(L.block.w).toBeGreaterThanOrEqual(360);
+      expect(L.camChip.h).toBeGreaterThanOrEqual(44);
+      expect(L.look.h).toBeGreaterThanOrEqual(MAX_LANDMARKS * CHIP_H + (MAX_LANDMARKS - 1) * CHIP_GAP);
       // the HUD cards never overlap each other
       const boxes = [L.block, L.stats, L.meter, L.plan, L.camChip, L.look];
       for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
         const p = boxes[i], q = boxes[j];
+        expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
+      }
+      // live instruction/level popups stay clear of top HUD panels
+      for (const q of [L.block, L.stats, L.meter, L.plan]) {
+        const p = L.popup;
         expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
       }
     });

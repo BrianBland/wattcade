@@ -24,25 +24,35 @@ export interface Layout {
   look: Box;
 }
 
+/** Fitts-compliant touch target height for in-ride HUD chips (CSS px). */
+export const CHIP_H = 44;
+export const CHIP_GAP = 6;
+/** Max concurrent landmark chips (Spring, Grist mill, Sawmill, Millbrook, Dam). */
+export const MAX_LANDMARKS = 5;
+
 export function layout(W: number, H: number, insetB: number): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
   const UH = Math.max(120, H - b);
-  const pad = 12, colW = Math.min(W - 2 * pad, 290);
+  const pad = 12, colW = Math.min(W - 2 * pad, W >= 700 ? 310 : 290);
   // Wide (landscape iPad): block · timeline/meter · stats in one strip across the top, so the sideways overview gets
   // the whole width below it. Otherwise a left column (block card, ride timeline, water meter) with stats top-right;
   // the top-centre stays clear: in the upright view that's where the spring and the head of the valley are.
   const wide = W >= 860 && W / UH >= 1.2;
-  const block: Box = { x: pad, y: pad, w: colW, h: 96 };
-  const plan: Box = wide ? { x: block.x + block.w + 8, y: pad, w: colW, h: 34 } : { x: pad, y: block.y + block.h + 6, w: colW, h: 34 };
-  const meter: Box = { x: plan.x, y: plan.y + plan.h + 6, w: colW, h: 44 };
+  // Reserve full height for campaign cards (title + badge + objective bar + bonus drops + levee %) so block never collides with plan.
+  // On wide viewports, widen the block card into the spare top-strip width so hints and bonuses stay single-line and compact.
+  const statsW = 210, planW = wide ? Math.min(280, colW) : colW;
+  const blockW = wide ? Math.min(410, Math.max(colW, W - 2 * pad - statsW - planW - 24)) : colW;
+  const block: Box = { x: pad, y: pad, w: blockW, h: wide ? 116 : 136 };
+  const plan: Box = wide ? { x: block.x + block.w + 8, y: pad, w: planW, h: 34 } : { x: pad, y: block.y + block.h + 6, w: planW, h: 34 };
+  const meter: Box = { x: plan.x, y: plan.y + plan.h + 6, w: planW, h: 44 };
   const narrow = W < 700;
-  const stats: Box = narrow ? { x: pad, y: meter.y + meter.h + 6, w: colW, h: 70 } : { x: W - pad - 210, y: pad, w: 210, h: 96 };
+  const stats: Box = narrow ? { x: pad, y: meter.y + meter.h + 6, w: colW, h: 70 } : { x: W - pad - statsW, y: pad, w: statsW, h: 96 };
   const pw = Math.min(W - 2 * pad, 600), ph = 92;
-  const below = narrow ? stats.y + stats.h + 12 : wide ? block.y + block.h + 12 : pad;
+  const below = narrow ? stats.y + stats.h + 12 : wide ? block.y + block.h + 12 : meter.y + meter.h + 12;
   const popup: Box = { x: (W - pw) / 2, y: Math.min(Math.max(below, UH * 0.3), UH - ph - pad), w: pw, h: ph };
-  const camChip: Box = { x: W - pad - 120, y: Math.max(pad, Math.min(UH - 40 - pad, stats.y + stats.h + 8)), w: 120, h: 40 };
-  const lookH = 5 * 34 + 2 * 6;
-  const look: Box = { x: W - pad - 132, y: Math.max(camChip.y + camChip.h + 8, UH - pad - lookH), w: 132, h: lookH };
+  const camChip: Box = { x: W - pad - 140, y: Math.max(pad, Math.min(UH - CHIP_H - pad, stats.y + stats.h + 8)), w: 140, h: CHIP_H };
+  const lookH = MAX_LANDMARKS * CHIP_H + (MAX_LANDMARKS - 1) * CHIP_GAP;
+  const look: Box = { x: W - pad - 144, y: Math.max(camChip.y + camChip.h + 8, UH - pad - lookH), w: 144, h: lookH };
   // the overview's band: below the top strip when wide; otherwise up to the top (the column only covers sky/peaks)
   const off = b / 2, top = wide ? block.y + block.h + 4 : 0;
   const ndc = (row: number) => 1 - (2 * (row + off)) / H;

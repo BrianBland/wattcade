@@ -98,3 +98,23 @@ export function createMeshPool<TKey extends string>(
     },
   };
 }
+
+/**
+ * Scale a Three.js `FogExp2` density inversely when a camera pulls back (e.g. portrait aspect ratio or wide zoom)
+ * so optical depth `density * camDist` stays constant instead of collapsing into a whiteout.
+ */
+export function fogDensityForDistance(
+  baseDensity: number,
+  baseDist: number,
+  camDist: number,
+  maxOpticalDepth?: number,
+): number {
+  if (!(baseDensity > 0)) return 0;
+  const dist = Math.max(1e-3, camDist);
+  const scale = baseDist > 0 ? baseDist / Math.max(baseDist, dist) : 1;
+  let density = baseDensity * scale;
+  if (maxOpticalDepth !== undefined && maxOpticalDepth > 0) {
+    density = Math.min(density, maxOpticalDepth / dist);
+  }
+  return density;
+}

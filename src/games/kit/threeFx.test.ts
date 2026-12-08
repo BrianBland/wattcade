@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { createMeshPool } from './threeFx';
+import { createMeshPool, fogDensityForDistance } from './threeFx';
 
 describe('games/kit/threeFx MeshPool', () => {
   it('caches geometries per key, reuses released meshes without allocating new ones, and disposes cleanly', () => {
@@ -33,5 +33,17 @@ describe('games/kit/threeFx MeshPool', () => {
     expect(pool.freeCount).toBe(0);
     matA.dispose();
     matB.dispose();
+  });
+
+  it('fogDensityForDistance() preserves optical depth on portrait pullback and enforces optional cap', () => {
+    const base = 0.02;
+    const land = fogDensityForDistance(base, 68, 68);
+    const port = fogDensityForDistance(base, 68, 108.8); // 1.6x portrait pullback
+    expect(land).toBeCloseTo(base, 6);
+    expect(port).toBeLessThan(land);
+    expect(port * 108.8).toBeCloseTo(land * 68, 5);
+    // Optional cap keeps heavy fog silhouettes legible
+    const capped = fogDensityForDistance(0.05, 68, 108.8, 1.4);
+    expect(capped * 108.8).toBeCloseTo(1.4, 5);
   });
 });

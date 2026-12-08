@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { testProfile } from './testProfile';
-import { createHitstop, createSpring, createTrauma, isReducedMotion, motionScale, volumePreservingXZ } from './feel';
+import { createHitstop, createSpring, createTrauma, damp, fastCadence, isReducedMotion, motionScale, volumePreservingXZ } from './feel';
 import { canObserve, DEFAULT_CALIB, levelForTarget, observeK, priorK } from './resistanceCal';
 
 describe('core/feel primitives', () => {
@@ -57,6 +57,24 @@ describe('core/feel primitives', () => {
     }
     expect(peakedAboveOne).toBe(true);
     expect(sp.value).toBeCloseTo(1, 1);
+  });
+
+  it('damp() is frame-rate independent across 60 Hz and 20 Hz steps', () => {
+    let at60 = 0;
+    for (let i = 0; i < 60; i++) at60 = damp(at60, 10, 4, 1 / 60);
+    let at20 = 0;
+    for (let i = 0; i < 20; i++) at20 = damp(at20, 10, 4, 1 / 20);
+    expect(at60).toBeGreaterThan(9.5);
+    expect(at60).toBeCloseTo(at20, 6);
+    expect(damp(5, 10, 4, 0)).toBe(5);
+  });
+
+  it('fastCadence() tracks sprints quickly while bridging single-packet zero dips', () => {
+    let c = 75;
+    for (let i = 0; i < 30; i++) c = fastCadence(c, 100, 1 / 30, 0.35);
+    expect(c).toBeGreaterThan(97); // reaches >97 RPM within 1 s
+    const afterDip = fastCadence(c, 0, 1 / 30, 0.35);
+    expect(afterDip).toBeGreaterThan(85); // single dropped packet does not tank cadence
   });
 });
 

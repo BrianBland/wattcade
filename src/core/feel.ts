@@ -130,3 +130,23 @@ export function createSpring(stiffness = 215, damping = 13.5, min = 0.45, max = 
     },
   };
 }
+
+/**
+ * Frame-rate-independent exponential damping from `current` toward `target`.
+ * Equivalent to `lerp(current, target, 1 - exp(-rate * dt))`, avoiding frame-rate-dependent `dt * k` smoothing.
+ */
+export function damp(current: number, target: number, rate: number, dt: Seconds): number {
+  if (!Number.isFinite(current) || !Number.isFinite(target)) return Number.isFinite(target) ? target : 0;
+  if (!(rate > 0) || !(dt > 0)) return current;
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+/**
+ * Fast light smoothing for instantaneous `bike.raw.cadence` (default time constant 0.35 s).
+ * Bridges single-packet BLE dips without the 3 s lag of `bike.cadence3s` during ERG bursts or rhythm gates.
+ */
+export function fastCadence(prev: number, rawCadence: number, dt: Seconds, tauS = 0.35): number {
+  const target = Number.isFinite(rawCadence) ? Math.max(0, rawCadence) : 0;
+  const start = Number.isFinite(prev) ? Math.max(0, prev) : target;
+  return damp(start, target, 1 / Math.max(1e-3, tauS), dt);
+}

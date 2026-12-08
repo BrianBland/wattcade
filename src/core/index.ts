@@ -15,5 +15,5 @@ export { testProfile } from './testProfile';
 export { RENAMED_GAMES, currentGameId, migrateProfile, migrateSessionRecord, migrateTuning } from './renames';
 export { PressGuard, COMMIT_GUARD_S } from './pressGuard';
 export { DEFAULT_ZONE_REFILL, clampZone, refillRate, startCooldown, tickCooldown, completeCooldown, readyFrac, isReady, type Cooldown } from './cooldown';
-export { isReducedMotion, motionScale, createHitstop, createTrauma, volumePreservingXZ, createSpring, type Hitstop, type TraumaShake, type SquashSpring } from './feel';
+export { isReducedMotion, motionScale, createHitstop, createTrauma, volumePreservingXZ, createSpring, damp, fastCadence, type Hitstop, type TraumaShake, type SquashSpring } from './feel';
 export { REF_RPM, REF_FTP, DEFAULT_CALIB, priorK, canObserve, observeK, levelForTarget, type CalibTuning } from './resistanceCal';

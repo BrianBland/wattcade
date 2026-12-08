@@ -3,7 +3,7 @@
 // Button prompts live in the shell's controller legend (GameSim.hud().controls), which doubles as touch buttons, so this
 // overlay draws no buttons of its own: tap a build row to choose it, tap it again to build.
 import type { Snap } from './snap';
-import { rowWindow } from './panel';
+import { hudLayout, rowWindow } from './panel';
 
 const DISTRICT_NAME: Record<string, string> = { harbour: 'the harbour', hillside: 'the hillside', hilltop: 'the hilltop', headland: 'the headland', islet: 'Gull Rock' };
 const RANKS = ['Apprentice Keeper', 'Keeper', 'Senior Keeper', 'Harbourmaster', 'Master of the Light', 'Admiral of the Light'];
@@ -43,7 +43,7 @@ const CSS = `
 .lh-ship .prog i { display:block; height:100%; border-radius:3px; background:#8fd3ff }
 .lh-chip { font-size:12px; padding:1px 7px; border-radius:9px; }
 .lh-chip.ok { background:#1f7a3e } .lh-chip.bad { background:#9a2b25 } .lh-chip.done { background:#5a4a1a } .lh-chip.wait { background:#3d4f66 }
-.lh-storm { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:10px 18px; text-align:center; font-size:20px; min-width: 300px; }
+.lh-storm { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:10px 18px; text-align:center; font-size:20px; min-width: 260px; box-sizing:border-box; }
 .lh-storm.warn { background: rgba(120,70,10,0.75) } .lh-storm.on { background: rgba(70,20,30,0.8) } .lh-storm.surge { background: rgba(120,90,10,0.85); animation: lh-pulse .5s infinite alternate }
 .lh-storm.wind { background: rgba(20,70,100,0.8) } .lh-storm.fest { background: rgba(140,50,110,0.8) }
 .lh-fly { position:absolute; font-size:22px; pointer-events:none; transition: transform .75s cubic-bezier(.45,-0.45,.7,1), opacity .75s; z-index:5 }
@@ -54,8 +54,8 @@ const CSS = `
 .lh-storm .bar { height:8px; border-radius:4px; background:rgba(255,255,255,.2); margin-top:6px; overflow:hidden } .lh-storm .bar i { display:block; height:100%; background:#ffd84a }
 @keyframes lh-pulse { from { transform:translateX(-50%) scale(1) } to { transform:translateX(-50%) scale(1.05) } }
 .lh-coach { position:absolute; left:12px; bottom:12px; padding:10px 16px; font-size:22px; border-left: 6px solid #7dff9a; max-width: 52%; }
-.lh-toasts { position:absolute; left:50%; bottom:72px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; }
-.lh-toast { padding:6px 14px; border-radius:18px; background: rgba(12,22,36,0.72); font-size:16px; white-space:nowrap; transition: opacity .6s; }
+.lh-toasts { position:absolute; left:50%; bottom:72px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; box-sizing:border-box; }
+.lh-toast { padding:6px 14px; border-radius:18px; background: rgba(12,22,36,0.72); font-size:16px; max-width:100%; text-align:center; transition: opacity .6s; }
 .lh-build { position:absolute; right:12px; bottom:12px; width: 330px; padding:12px; pointer-events:auto; }
 .lh-build h3 { margin:0 0 2px; font-size:18px } .lh-build .sub { font-size:12px; opacity:.75; margin-bottom:8px }
 .lh-opt { display:grid; grid-template-columns: 30px 1fr auto; gap:2px 8px; align-items:center; padding:7px 8px; border-radius:10px; cursor:pointer; border:2px solid transparent; }
@@ -97,6 +97,7 @@ export class Hud {
     }
   }
   private lastT = -1;
+  private lastUiKey = '';
 
   setInsetBottom(px: number) { this.root.style.setProperty('--lh-inset', `${px}px`); }
 
@@ -142,8 +143,11 @@ export class Hud {
   }
 
   update(s: Snap) {
-    if (Math.abs(s.t - this.lastT) < 0.1) return; // ~10 Hz
+    const decIdx = Math.max(0, s.decorOptions.findIndex((o) => o.selected));
+    const uiKey = `${s.mode}|${s.tab}|${s.logOpen}|${s.cursor.plot}|${s.cursor.row}|${s.cursor.confirming}|${decIdx}`;
+    if (uiKey === this.lastUiKey && Math.abs(s.t - this.lastT) < 0.1) return; // ~10 Hz steady, 0-frame lag on UI input
     this.lastT = s.t;
+    this.lastUiKey = uiKey;
     // the counter ticks up (after flying coins land) and drops at once when you spend, with a little "-N"
     if (this.coinShown < 0) this.coinShown = s.coin;
     if (s.coin < this.coinShown - 0.5) {
@@ -178,6 +182,15 @@ export class Hud {
     if (!sailing.length) ships += `<div class="lh-ship" style="opacity:.8">Sail sighted in ~${Math.ceil(s.nextShipS)}s</div>`;
     this.set(this.tr, ships);
 
+    // responsive non-overlapping layout for storm banner, build menu, and coaching bar
+    const viewW = this.root.clientWidth || 1180, viewH = this.root.clientHeight || 728;
+    const tlW = this.tl.offsetWidth || undefined, tlH = this.tl.offsetHeight || undefined;
+    const trW = this.tr.offsetWidth || undefined, trH = this.tr.offsetHeight || undefined;
+    const stormActive = st.phase === 'warning' || st.phase === 'storm' || !!s.wind || !!s.festival;
+    const preLayout = hudLayout({ viewW, viewH, tlW, tlH, trW, trH, stormActive, buildOpen: s.mode === 'build' });
+    this.storm.style.top = `${preLayout.stormTop}px`;
+    this.storm.style.maxWidth = `${preLayout.stormMaxW}px`;
+
     // storm banner
     if (st.phase === 'warning') { this.storm.className = 'lh-panel lh-storm warn'; this.set(this.storm, `⚠️ Storm in ${Math.ceil(st.warnS - st.timeInPhase)}s - build up to power Zone 3+`); }
     else if (st.phase === 'storm') {
@@ -192,6 +205,11 @@ export class Hud {
       const m = Math.floor(s.festival.left / 60), sec = Math.floor(s.festival.left % 60);
       this.set(this.storm, `🎉 ${s.festival.name}! <span style="opacity:.8">${m}:${String(sec).padStart(2, '0')}</span>`);
     } else this.set(this.storm, '', false);
+
+    const stormH = stormActive ? (this.storm.offsetHeight || undefined) : 0;
+    const layout = hudLayout({ viewW, viewH, tlW, tlH, trW, trH, stormActive, stormH, buildOpen: s.mode === 'build' });
+    this.coach.style.maxWidth = `${layout.coachMaxW}px`;
+    this.build.style.maxHeight = `${layout.buildMaxH}px`;
 
     // coaching line
     let msg: string, col: string;
@@ -209,24 +227,31 @@ export class Hud {
     this.coach.style.borderLeftColor = col;
     this.set(this.coach, msg);
 
-    // toasts (newest at the bottom, fade after 5 s)
+    // toasts (newest at the bottom, fade after 5 s; positioned above coach bar and clear of build panel)
+    const coachH = this.coach.offsetHeight || undefined;
+    const toastLayout = hudLayout({ viewW, viewH, tlW, tlH, trW, trH, stormActive, stormH, buildOpen: s.mode === 'build', coachH });
+    this.toasts.style.left = `${toastLayout.toastCenterX}px`;
+    this.toasts.style.bottom = `${toastLayout.toastBottom}px`;
+    this.toasts.style.maxWidth = `${toastLayout.toastMaxW}px`;
     this.set(this.toasts, s.toasts.filter((x) => x.age < 5.5).map((x) => `<div class="lh-toast" style="color:${x.color};opacity:${x.age > 4.5 ? Math.max(0, 5.5 - x.age) : 1}">${x.text}</div>`).join(''));
 
     // build panel / buttons / log
     if (s.mode === 'build' && s.tab === 'decor') {
       const tabs = `<div class="lh-tabs"><div class="lh-tab" data-act="tab:build">🔨 Build</div><div class="lh-tab on">🎀 Decorate</div></div>`;
-      const rows = s.decorOptions.map((o) => `<div class="lh-opt ${o.selected ? 'sel' : ''} ${o.selected && !o.reason ? 'go' : ''} ${o.reason && !o.selected ? 'dim' : ''}" data-act="dec:${o.type}">
+      const { start, count: WIN } = rowWindow(s.decorOptions.length, decIdx, layout.buildMaxH);
+      const rows = s.decorOptions.slice(start, start + WIN).map((o) => `<div class="lh-opt ${o.selected ? 'sel' : ''} ${o.selected && !o.reason ? 'go' : ''} ${o.reason && !o.selected ? 'dim' : ''}" data-act="dec:${o.type}">
           <span class="ic">${o.icon}</span><span class="nm">${o.label} <span style="opacity:.6;font-size:12px">${o.owned}/${o.max}</span></span>
           <span class="cost">${o.cost != null ? `🪙${o.cost}` : ''}</span>
           <span class="ef">${o.selected && o.reason && o.owned < o.max ? `<span class="why">${o.reason}</span>` : o.effect}</span></div>`).join('');
+      const more = (n: number, up: boolean) => (n > 0 ? `<div class="lh-hint">${up ? '▲' : '▼'} ${n} more</div>` : '');
       const gifts = s.gifts.length ? `<div class="lh-hint">Gifts: ${s.gifts.map((g) => GIFT_NAME[g]).join(' · ')}</div>` : '';
-      this.set(this.build, `${tabs}<h3>Decorate the town</h3><div class="lh-list" style="max-height:none">${rows}</div>${gifts}`);
+      this.set(this.build, `${tabs}<h3>Decorate the town</h3>${more(start, true)}<div class="lh-list">${rows}</div>${more(s.decorOptions.length - start - WIN, false)}${gifts}`);
     } else if (s.mode === 'build') {
       const sel = s.options.find((o) => o.selected)!;
       const where = s.cursor.plot < 0 ? 'the lighthouse' : DISTRICT_NAME[PLOTS[s.cursor.plot].district] + (PLOTS[s.cursor.plot].shore ? ' beach' : '');
       const title = sel.type === 'demolish' ? `Demolish on ${where}` : sel.type === 'lens' ? 'Upgrade the lighthouse' : sel.type === 'upgrade' ? `Upgrade on ${where}` : `Build on ${where}`;
-      // show a window of rows around the selection so the panel fits on an iPad
-      const idx = s.options.indexOf(sel), { start, count: WIN } = rowWindow(s.options.length, idx, this.root.clientHeight);
+      // show a window of rows around the selection so the panel fits below the Ships panel and above the HUD inset
+      const idx = s.options.indexOf(sel), { start, count: WIN } = rowWindow(s.options.length, idx, layout.buildMaxH);
       const rows = s.options.slice(start, start + WIN).map((o) => {
         const c = o.cost;
         const boom = o.type === 'demolish', arm = boom && o.selected && s.cursor.confirming;

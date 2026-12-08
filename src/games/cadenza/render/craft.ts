@@ -269,7 +269,7 @@ export class Craft {
     const ghost = s.ghost ? 0.25 + 0.15 * Math.sin(t * 20) : 1;
     this.body.opacity = ghost; this.edge.opacity = s.ghost ? 0.45 : 1; this.glass.opacity = s.ghost ? 0.2 : 0.85;
     // engines: plumes kick on pickups and beats, roar when overcharged, cough and cut out when underpowered
-    if (under > 0.05) { if (Math.random() < dt * (3 + 10 * under)) this.sputter = Math.random() < under ? 0.05 : 0.5; this.sputter += (1 - this.sputter) * Math.min(1, dt * 6); } else this.sputter = 1;
+    if (under > 0.05) { if (Math.random() < dt * (3 + 10 * under)) this.sputter = Math.random() < under ? 0.05 : 0.5; this.sputter += (1 - this.sputter) * (1 - Math.exp(-6 * dt)); } else this.sputter = 1;
     // engine cores: white-hot, flaring on pickups and beats, going dark as the engines cough
     this.core.color.copy(WHITE_HOT).lerp(accent, 0.25).multiplyScalar((1.0 + 1.0 * this.kick + 0.3 * s.beat + 0.5 * over) * this.sputter);
     this.core.opacity = this.nozzle.opacity = s.ghost ? 0.35 : 1;
@@ -298,7 +298,7 @@ export class Craft {
     // trail: a ribbon from the pod tips, fading out behind
     const wp = this.group.position, half = this.tipHalf;
     const wantW = (s.tier ?? 0) >= 3 ? 0.22 : (s.tier ?? 0) >= 1 ? 0.13 : 0.09;
-    this.trailW += (wantW - this.trailW) * Math.min(1, dt * 3);
+    this.trailW += (wantW - this.trailW) * (1 - Math.exp(-3 * dt));
     if (!this.trailInit) { for (let i = 0; i < TRAIL; i++) this.writeTrail(i, wp, right, up, half); this.trailInit = true; }
     this.trailPos.copyWithin(12, 0, (TRAIL - 1) * 12);
     this.writeTrail(0, wp, right, up, half);
@@ -335,8 +335,13 @@ export class Craft {
   }
   private writeTrail(i: number, p: THREE.Vector3, r: THREE.Vector3, u: THREE.Vector3, half: number) {
     this.tmp.copy(p).addScaledVector(u, 0.05);
-    const w = this.trailW, out: number[] = [];
-    for (const side of [-1, 1]) for (const e of [-w, w]) { const k = side * half + e; out.push(this.tmp.x + r.x * k, this.tmp.y + r.y * k, this.tmp.z + r.z * k); }
-    this.trailPos.set(out, i * 12);
+    const w = this.trailW;
+    let o = i * 12;
+    for (const side of [-1, 1]) for (const e of [-w, w]) {
+      const k = side * half + e;
+      this.trailPos[o++] = this.tmp.x + r.x * k;
+      this.trailPos[o++] = this.tmp.y + r.y * k;
+      this.trailPos[o++] = this.tmp.z + r.z * k;
+    }
   }
 }

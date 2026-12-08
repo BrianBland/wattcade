@@ -39,7 +39,7 @@ export class Post {
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(400, 300), 0.8, 0.45, 0.55);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(400, 300), 0.72, 0.42, 0.68);
     this.composer.addPass(this.bloom);
     this.lens = new ShaderPass(LENS);
     this.composer.addPass(this.lens);

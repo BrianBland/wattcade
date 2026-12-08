@@ -4,6 +4,7 @@ import { play } from '../../../audio/sfx';
 import type { CadenzaSnapshot } from '../sim/sim';
 import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
 import { Blocks } from './blocks';
+import { createChaseCameraScratch, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
 import { City } from './city';
@@ -45,8 +46,10 @@ export class CadenzaRenderer implements GameRenderer {
   private shake = 0; private hurt = 0; private down = 0; private lastDown = -1;
   private motion = 0.6;
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camUp = new THREE.Vector3(0, 1, 0); private camInit = false;
+  private camTarget = new THREE.Vector3(); private camLookTarget = new THREE.Vector3(); private camUpTarget = new THREE.Vector3();
+  private camScratch = createChaseCameraScratch();
   private fr = newFrame(); private fc = newFrame(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private m = new THREE.Matrix4();
-  private white = new THREE.Color('#ffffff'); private worldUp = new THREE.Vector3(0, 1, 0);
+  private white = new THREE.Color('#ffffff');
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
     this.musicFx = ctx.musicFx;
@@ -105,16 +108,17 @@ export class CadenzaRenderer implements GameRenderer {
   }
 
   private build(t: Track, p: number) {
-    if (t !== this.track) this.path = new Path(t);
+    const trackChanged = t !== this.track;
+    if (trackChanged) { this.path = new Path(t); this.lastRecap = -2; }
     this.track = t;
+    const prevGauge = this.gauge?.currentFill ?? 0;
     this.windowBucket = Math.floor(p / 30);
     const fromS = Math.max(0, this.windowBucket * 30 - 20), toS = Math.min(t.durationS, (this.windowBucket + 1) * 30 + 90);
     disposeObjects(this.world); this.world.clear();
     this.world.add(buildTrackMeshes(this.path!, fromS, toS));
     this.blocks = new Blocks(this.path!, fromS, toS);
-    this.gauge = new Gauge(this.path!);
+    this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
-    this.lastRecap = -2;
     this.city?.removeFrom(this.scene);
     this.city = new City(this.path!, 1, fromS, toS);
     this.city.addTo(this.scene);
@@ -173,10 +177,10 @@ export class CadenzaRenderer implements GameRenderer {
     // music-driven uniforms
     const zone = t.zones[zoneIndexAt(t, p)], drop = s.effort.phase === 'sprint';
     if (s.zone.index !== this.lastZone) { this.lastZone = s.zone.index; this.hueTarget = s.zone.hue; if (s.menu) this.hue = s.zone.hue; }
-    const bands = [0, 1, 2].map((b) => sampleAt(t.bands[b], t.hz, p));
-    const drift = (18 * Math.sin(tNow * 0.35) + 22 * bands[1]) * fx;
+    const b0 = sampleAt(t.bands[0], t.hz, p), b1 = sampleAt(t.bands[1], t.hz, p), b2 = sampleAt(t.bands[2], t.hz, p);
+    const drift = (18 * Math.sin(tNow * 0.35) + 22 * b1) * fx;
     const dh = ((this.hueTarget - this.hue + 540) % 360) - 180;
-    this.hue = (this.hue + dh * Math.min(1, dt * (reduced ? 2 : 10)) + 360) % 360;
+    this.hue = (this.hue + dh * (1 - Math.exp(-dt * (reduced ? 2 : 10))) + 360) % 360;
     const h = (((this.hue + drift) % 360) + 360) % 360 / 360;
     U.uAcc.value.setHSL(h, 1, 0.5); U.uAcc2.value.setHSL((h + 0.5) % 1, 1, 0.55);
     U.uFog.value.setHSL(h, 0.65, drop ? 0.03 : 0.013).lerp(U.uWarm.value, 0.04);
@@ -187,7 +191,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.down = Math.max(0, this.down - dt * 3);
     const beat = s.menu ? 0 : Math.exp(-(p - lastBeat) * 7);
     U.uBeat.value = beat * fx; U.uDown.value = this.down * fx; U.uBeatAge.value = s.menu ? 9 : p - lastBeat;
-    U.uBands.value.set(bands[0], bands[1], bands[2]).multiplyScalar(s.menu ? 0.3 : fx);
+    U.uBands.value.set(b0, b1, b2).multiplyScalar(s.menu ? 0.3 : fx);
     U.uTime.value = tNow % 1000;
     const buildProg = s.effort.phase === 'climb' && zone.kind === 'build' ? (p - zone.t0) / Math.max(1, zone.t1 - zone.t0) : 0;
     U.uAcid.value = (drop ? 0.85 : s.overdrive ? 0.6 : buildProg * 0.35) * fx;
@@ -197,7 +201,7 @@ export class CadenzaRenderer implements GameRenderer {
     U.uCraftM.value = dCraft;
     path.at(dCraft, this.fr);
     const vx = (shipX - this.lastX) / Math.max(dt, 1e-3); this.lastX = shipX;
-    this.bank += (THREE.MathUtils.clamp(-vx * 0.035, -0.3, 0.3) - this.bank) * Math.min(1, dt * 8);
+    this.bank += (THREE.MathUtils.clamp(-vx * 0.035, -0.3, 0.3) - this.bank) * (1 - Math.exp(-8 * dt));
     path.point(dCraft, shipX, 0.9, this.fr, this.v);
     this.craft.group.position.copy(this.v);
     this.m.makeBasis(this.fr.r, this.fr.u, this.s.copy(this.fr.f).negate());
@@ -244,24 +248,23 @@ export class CadenzaRenderer implements GameRenderer {
 
     // chase camera, rolling with the bank. A launch punches in close for the roll, then flings back out wide.
     const roll = s.launch?.active ? Math.sin(Math.PI * Math.min(1, s.launch.progress * 1.15)) : 0;
-    path.at(dCraft - 9.5 + 3.5 * roll, this.fc);
-    const camTarget = this.fc.p.clone().addScaledVector(this.fc.r, shipX * 3.2 * 0.6).addScaledVector(this.fc.u, 4.6);
-    path.at(dCraft + 24, this.fc);
-    const look = this.fc.p.clone().addScaledVector(this.fc.r, shipX * 3.2 * 0.3).addScaledVector(this.fc.u, 0.6);
-    if (!this.camInit) { this.camPos.copy(camTarget); this.camLook.copy(look); this.camUp.copy(this.fr.u); this.camInit = true; }
-    this.camPos.lerp(camTarget, Math.min(1, dt * 8)); this.camLook.lerp(look, Math.min(1, dt * 10));
-    this.camUp.lerp(this.v.copy(this.fr.u).lerp(this.worldUp, 0.12), Math.min(1, dt * 5)).normalize();
+    solveChaseCamera(path, dCraft, shipX, roll, this.camTarget, this.camLookTarget, this.camUpTarget, this.camScratch);
+    if (!this.camInit) { this.camPos.copy(this.camTarget); this.camLook.copy(this.camLookTarget); this.camUp.copy(this.camUpTarget); this.camInit = true; }
+    this.camPos.lerp(this.camTarget, 1 - Math.exp(-8 * dt));
+    this.camLook.lerp(this.camLookTarget, 1 - Math.exp(-10 * dt));
+    this.camUp.lerp(this.camUpTarget, 1 - Math.exp(-5 * dt)).normalize();
     this.shake = Math.max(0, this.shake - dt * 2.5); this.hurt = Math.max(0, this.hurt - dt * 2);
     const sh = this.shake * 0.9 * fx;
     this.camera.position.copy(this.camPos).add(this.s.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.camLook);
-    const fov = 70 + (drop ? 7 : 0) + (s.overdrive ? 6 : 0) + 3 * bands[0] * fx - 14 * roll + 16 * this.launchKick;
-    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * (roll > 0 ? 9 : 4)); this.camera.updateProjectionMatrix(); }
+    const fov = 70 + (drop ? 7 : 0) + (s.overdrive ? 6 : 0) + 3 * b0 * fx - 14 * roll + 16 * this.launchKick;
+    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
     this.city!.follow(this.camera, this.fr.f, tNow);
 
+    const launchDamp = 1 - 0.35 * roll;
     this.post.set({
-      bloom: (0.32 + 0.3 * this.motion + (drop ? 0.25 : 0) + 0.3 * beat * fx + (s.overdrive ? 0.2 : 0)) * 0.85,
+      bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
       aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * fx,
       hurt: this.hurt * fx, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),
     });

@@ -25,9 +25,9 @@ void main() {
   // tunnel reflections of the ring lights (every 12 m), glossy
   float refl = vTun * pow(clamp(0.5 + 0.5 * cos(m * 6.2831853 / 12.0), 0.0, 1.0), 16.0) * (0.15 + 0.35 * uMotion + 0.9 * uBeat);
   float sheen = vTun * 0.25 * pow(clamp(0.5 + 0.5 * cos(m * 6.2831853 / 4.0 + u * 2.0), 0.0, 1.0), 30.0);
-  vec3 base = uFog * 0.6 + vec3(0.006);
-  vec3 c = base + acc * (edge * (1.3 + uBands.x * 1.2) + line * (0.22 + 0.5 * uBands.z) + chev * (0.08 + 0.2 * uBeat) + grid * 0.08 + wave * 1.1)
-         + uAcc2 * (refl * 1.2 + sheen) + uWarm * 0.05 * (1.0 - au);
+  vec3 base = uFog * 0.55 + vec3(0.005);
+  vec3 c = base + acc * (edge * (0.85 + uBands.x * 0.55) + line * (0.26 + 0.38 * uBands.z) + chev * (0.07 + 0.14 * uBeat) + grid * 0.07 + wave * 0.55)
+         + uAcc2 * (refl * 1.0 + sheen) + uWarm * 0.04 * (1.0 - au);
   gl_FragColor = vec4(mix(c, uFog, fogF(vDepth)), 1.0);
 }`;
 
@@ -97,7 +97,7 @@ export function buildTrackMeshes(path: Path, fromS = 0, toS = path.track.duratio
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(wp, 3)); wg.setAttribute('uv', new THREE.BufferAttribute(wuv, 2)); wg.setIndex(widx);
   const walls = new THREE.Mesh(wg, shader(TUBE_VS, /* glsl */ `varying vec2 vUv; varying float vDepth;
     void main() { float h = vUv.x; float band = pow(clamp(0.5 + 0.5 * cos(vUv.y * 0.6 - uTime * 6.0), 0.0, 1.0), 8.0);
-      vec3 c = uAcc * ((1.0 - h) * 0.9 + band * 0.25 * (1.0 - h)); gl_FragColor = vec4(c * (1.0 - fogF(vDepth)), (1.0 - h) * 0.55); }`,
+      vec3 c = uAcc * ((1.0 - h) * 0.55 + band * 0.18 * (1.0 - h)); gl_FragColor = vec4(c * (1.0 - fogF(vDepth)), (1.0 - h) * 0.42); }`,
   {}, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   ribbon.frustumCulled = false; walls.frustumCulled = false;
   g.add(ribbon, walls);

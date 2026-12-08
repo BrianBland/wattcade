@@ -17,8 +17,8 @@ export function blockColor(color: number, out = new THREE.Color()): THREE.Color 
   const t = blockTier(color);
   return out.copy(U.uAcc.value).lerp(WHITE, BLOCK_WHITE * t * t);
 }
-/** Hazards are the only monochrome thing on the track: black glass mines with white-hot spikes. */
-const MINE_HOT = new THREE.Color('#ffffff'), MINE_DARK = new THREE.Color('#34343f');
+/** Hazards are dark obsidian spiked mines with high-contrast strobing white/crimson tips. */
+const MINE_HOT = new THREE.Color('#ffffff'), MINE_DARK = new THREE.Color('#14141e');
 
 const CUBE_VS = /* glsl */ `
 attribute float aPhase;
@@ -42,7 +42,7 @@ void main() {
   vec3 acc = mix(uAcc, hue2rgb(fract(vDepth * 0.004 + uTime * 0.12 + vTier * 0.2)), uAcid * 0.6);
   vec3 col = mix(acc, vec3(1.0), uWhite * vTier * vTier);
   // glassy: a dim tinted core and a saturated neon rim, so the hue survives bloom; value lifts the glow
-  vec3 c = col * (0.16 + 0.3 * core + (0.75 + 0.35 * vTier) * rim) * (0.85 + 0.3 * vTier) * (1.0 + 0.3 * uBeat);
+  vec3 c = col * (0.18 + 0.28 * core + (0.85 + 0.35 * vTier) * rim) * (0.85 + 0.3 * vTier) * (1.0 + 0.25 * uBeat);
   gl_FragColor = vec4(mix(c, uFog, smoothstep(uNear, uFar, vDepth) * 0.9), 1.0);
 }`;
 
@@ -67,9 +67,10 @@ void main() {
   float edge = 1.0 - smoothstep(0.0, 0.06, min(vBary.x, min(vBary.y, vBary.z)));
   float strobe = step(0.5, fract(uTime * 6.0 + vPhase));                    // a hard 6 Hz warning blink
   float sheen = pow(max(0.0, 1.0 - abs(vN.z)), 3.0);
-  vec3 c = uDark * (0.25 + 0.75 * sheen);
-  c += uHot * edge * (vTip > 0.01 ? 0.5 + 0.9 * vTip : 0.22);                // white wire edges: faint on the core, hot up the spikes
-  c += uHot * pow(clamp(vTip, 0.0, 1.0), 6.0) * (1.4 + 2.2 * strobe);                         // white-hot tips
+  vec3 c = uDark * (0.18 + 0.65 * sheen);
+  vec3 tipCol = mix(uHot, vec3(1.0, 0.22, 0.22), 0.4 * strobe);
+  c += tipCol * edge * (vTip > 0.01 ? 0.55 + 0.9 * vTip : 0.18);             // crisp wire edges: faint on dark core, hot up spikes
+  c += tipCol * pow(clamp(vTip, 0.0, 1.0), 5.0) * (1.3 + 2.0 * strobe);      // strobing hazard tips
   gl_FragColor = vec4(mix(c, uFog, smoothstep(uNear, uFar, vDepth) * 0.85), 1.0);
 }`;
 

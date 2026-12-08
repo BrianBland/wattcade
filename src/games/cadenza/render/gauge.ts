@@ -17,14 +17,15 @@ export function gaugeMarks(value: number, target: number, ceiling: number): Gaug
 }
 
 const SEG = 28;
-const COL: Record<GaugeState, THREE.Color> = { under: new THREE.Color('#ffffff'), ok: new THREE.Color('#b6ff3b'), over: new THREE.Color('#ff4a1c'), free: new THREE.Color('#5fd7ff') };
+const COL: Record<GaugeState, THREE.Color> = { under: new THREE.Color('#ffb020'), ok: new THREE.Color('#a8ff2e'), over: new THREE.Color('#ff3b1c'), free: new THREE.Color('#5fd7ff') };
 const TARGET = new THREE.Color('#ffffff'), CEIL = new THREE.Color('#ff2a10');
 
 export class Gauge {
   readonly mesh: THREE.Mesh;
   private pos: Float32Array; private col: Float32Array; private fr = newFrame(); private c = new THREE.Color(); private shown = 0;
   // 2 edge strips × (SEG+1) rows × 2 verts, then 2 ticks × 2 sides × 4 verts
-  constructor(private path: Path) {
+  constructor(private path: Path, initialShown = 0) {
+    this.shown = initialShown;
     const nStrip = 2 * (SEG + 1) * 2, n = nStrip + 16;
     this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
     const idx: number[] = [];
@@ -37,11 +38,15 @@ export class Gauge {
     this.mesh.frustumCulled = false;
   }
 
+  get currentFill() { return this.shown; }
+
   /** Per frame. `dCraft` = craft distance; `visible` 0..1 (fades out in menus). */
   update(dCraft: number, g: GaugeMarks, t: number, dt: number, visible: number) {
-    this.shown += (g.fill - this.shown) * Math.min(1, dt * 10); // glide, don't jitter with every watt
-    const wall = this.path.halfWidth - 0.06, base = COL[g.state];
-    const pulse = g.state === 'under' ? 0.55 + 0.45 * Math.sin(t * 9) : 1;
+    this.shown += (g.fill - this.shown) * (1 - Math.exp(-10 * dt)); // glide frame-rate-independently
+    this.mesh.visible = visible > 1e-4;
+    if (!this.mesh.visible) return;
+    const wall = this.path.halfWidth - 0.08, base = COL[g.state];
+    const pulse = g.state === 'under' ? 0.65 + 0.35 * Math.sin(t * 9) : 1;
     let v = 0;
     const put = (d: number, x: number, h: number, c: THREE.Color, a: number) => {
       this.path.at(d, this.fr);
@@ -52,18 +57,20 @@ export class Gauge {
     const len = GAUGE.backM + this.shown;
     for (const side of [-1, 1]) for (let i = 0; i <= SEG; i++) {
       const u = i / SEG, d = dCraft - GAUGE.backM + u * len;
-      const a = visible * pulse * (0.45 + 0.55 * u) * (u > 0.97 ? 1.5 : 1); // brightest at the leading edge
-      for (const h of [0.08, 0.95]) put(d, side * wall, h, base, a);
+      const a = visible * pulse * (0.55 + 0.45 * u) * (u > 0.97 ? 1.35 : 1); // brightest at the leading edge
+      for (const h of [0.08, 1.05]) put(d, side * wall, h, base, a);
     }
     const tick = (at: number | null, c: THREE.Color, k: number) => {
       for (const side of [-1, 1]) {
         const a = at === null ? 0 : visible * k, d = dCraft + (at ?? 0);
-        for (const dd of [-0.3, 0.3]) for (const h of [0, 2.4]) put(d + dd, side * wall, h, c, a);
+        const show = at !== null && a > 1e-4;
+        const hw = show ? 0.38 : 0, top = show ? 2.8 : 0;
+        for (const dd of [-hw, hw]) for (const h of [0, top]) put(d + dd, side * wall, h, c, a);
       }
     };
-    const hit = g.state === 'ok' ? 1.4 : 1, ta = (0.9 + 0.3 * Math.sin(t * 6)) * hit;
+    const hit = g.state === 'ok' ? 1.2 : 0.95, ta = (0.85 + 0.2 * Math.sin(t * 6)) * hit;
     tick(g.target, this.c.copy(TARGET), ta);
-    tick(g.ceil, CEIL, g.state === 'over' ? 1.4 + 0.6 * Math.sin(t * 14) : 0.7);
+    tick(g.ceil, CEIL, g.state === 'over' ? 1.3 + 0.5 * Math.sin(t * 14) : 0.75);
     (this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     (this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }

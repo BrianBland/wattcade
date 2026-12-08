@@ -66,6 +66,7 @@ export class City {
   readonly group = new THREE.Group();
   readonly sky: THREE.Mesh; readonly ring: THREE.Mesh;
   private beams: THREE.Mesh[] = [];
+  private flat = new THREE.Vector3(); private right = new THREE.Vector3();
   constructor(path: Path, seed: number, fromS = 0, toS = path.track.durationS) {
     const fr = newFrame(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
     const W = path.halfWidth;
@@ -112,18 +113,21 @@ export class City {
     }
   }
 
-  /** Keep the sky, ring and searchlights around the camera; sweep the lights. */
+  /** Keep the sky, ring and searchlights around the camera; sweep the lights (allocation-free). */
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t: number) {
     this.sky.position.copy(camera.position);
-    const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
-    this.ring.position.copy(camera.position).addScaledVector(flat, 700).add(new THREE.Vector3(0, 120, 0));
+    this.flat.set(fwd.x, 0, fwd.z);
+    if (this.flat.lengthSq() > 1e-6) this.flat.normalize(); else this.flat.set(0, 0, -1);
+    this.ring.position.copy(camera.position).addScaledVector(this.flat, 700);
+    this.ring.position.y += 120;
     this.ring.lookAt(camera.position);
-    const right = new THREE.Vector3(-flat.z, 0, flat.x);
-    this.beams.forEach((b, i) => {
-      const side = i % 2 ? 1 : -1, ahead = 200 + (i >> 1) * 140;
-      b.position.copy(camera.position).addScaledVector(flat, ahead).addScaledVector(right, side * (140 + 30 * (i >> 1))).add(new THREE.Vector3(0, -60, 0));
+    this.right.set(-this.flat.z, 0, this.flat.x);
+    for (let i = 0; i < this.beams.length; i++) {
+      const b = this.beams[i], side = i % 2 ? 1 : -1, ahead = 200 + (i >> 1) * 140;
+      b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * (140 + 30 * (i >> 1)));
+      b.position.y -= 60;
       b.rotation.set(0.45 * Math.sin(t * 0.5 + i), 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side);
-    });
+    }
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }
   removeFrom(scene: THREE.Scene) { scene.remove(this.group, this.sky, this.ring, ...this.beams); disposeObjects(this.group, this.sky, this.ring, ...this.beams); }

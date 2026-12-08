@@ -3,6 +3,7 @@ import { runHeadless } from '../../../core';
 import { module } from '../index';
 import { makePlan, PLAN, PLAN_MINUTES, planAt, planMinutes, RIDE_LENGTHS } from '../sim/plan';
 import { makeTerrain, NX, NY, SEA } from '../sim/terrain';
+import { Jobs } from '../sim/objectives';
 import { LEVELS, levelPlan } from '../sim/levels';
 import { DEFAULT_WATER, Water, type Emit } from '../sim/water';
 import { makeRng } from '../../../core';
@@ -149,5 +150,25 @@ describe('watershed ride length', () => {
     s.step(2);
     expect(s.sim.inMenu?.()).toBe(false);
     expect(s.sim.hud!().touchControls).toEqual(['left', 'right', 'a', 'y']);
+  });
+  it('places all crop fields dry above sea level and non-overlapping across terrain seeds', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const t = makeTerrain(seed);
+      const jobs = new Jobs(t);
+      expect(jobs.fields.length).toBe(5);
+      for (let a = 0; a < jobs.fields.length; a++) {
+        const f = jobs.fields[a];
+        for (const dy of [-f.r, 0, f.r]) for (const dx of [-f.r, 0, f.r]) {
+          const i = Math.min(t.nx - 1, Math.max(0, Math.round(f.x + dx)));
+          const j = Math.min(t.ny - 1, Math.max(0, Math.round(f.y + dy)));
+          expect(t.h[j * t.nx + i], `seed ${seed} field ${a} corner (${i},${j})`).toBeGreaterThanOrEqual(SEA + 0.3);
+        }
+        expect(Math.hypot(f.x - jobs.village.x, f.y - jobs.village.y)).toBeGreaterThanOrEqual(jobs.village.r + f.r);
+        for (let b = a + 1; b < jobs.fields.length; b++) {
+          const g = jobs.fields[b];
+          expect(Math.abs(f.x - g.x) >= f.r + g.r || Math.abs(f.y - g.y) >= f.r + g.r, `seed ${seed} fields ${a}/${b}`).toBe(true);
+        }
+      }
+    }
   });
 });

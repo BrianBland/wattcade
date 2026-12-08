@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { CHIP_GAP, CHIP_H, cloudAltitude, layout, MAX_LANDMARKS } from '../render/layout';
 import { fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
+import { Forest } from '../render/scenery';
+import { createGameSession, NullInput, testProfile } from '../../../core';
+import { module } from '../index';
+import type { WatershedSnapshot } from '../sim/sim';
 
 describe('watershed layout', () => {
   for (const [W, H, b] of [[1180, 820, 160], [820, 1180, 200], [390, 844, 180], [1366, 1024, 0]]) {
@@ -73,5 +78,26 @@ describe('watershed rain cloud altitude', () => {
   it('clears a ridge at the edge of its footprint', () => {
     const alt = cloudAltitude(valley, 30, 13, 10, 0);
     expect(alt - 0.55 * 10).toBeGreaterThan(30);
+  });
+});
+
+describe('watershed forest initial seating', () => {
+  it('seats valley trees onto terrain coordinates immediately on construction (frame 0 / menu)', () => {
+    const session = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1 });
+    try {
+      const snap = session.sim.snapshot() as WatershedSnapshot;
+      const forest = new Forest(snap, (j) => j - snap.ny / 2, (i) => i - snap.nx / 2);
+      expect(forest.count).toBeGreaterThan(100);
+      const pineMesh = forest.group.children[0] as THREE.InstancedMesh;
+      expect(pineMesh.count).toBeGreaterThan(50);
+      const mat = new THREE.Matrix4(), pos = new THREE.Vector3();
+      let placed = 0;
+      for (let i = 0; i < Math.min(40, pineMesh.count); i++) {
+        pineMesh.getMatrixAt(i, mat);
+        pos.setFromMatrixPosition(mat);
+        if (pos.lengthSq() > 1) placed++;
+      }
+      expect(placed).toBeGreaterThan(30);
+    } finally { session.sim.dispose?.(); }
   });
 });

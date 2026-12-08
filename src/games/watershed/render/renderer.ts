@@ -193,6 +193,11 @@ export class WatershedRenderer implements GameRenderer {
     this.current = new CurrentLayer(this.color, this.wx, this.wz);
 
     this.scene.add(this.terrainView.mesh, this.water.mesh, this.outer.group, this.sea.mesh, this.drops, this.spring, this.forest.group, this.bank.group, this.skyLayer.group, this.jobs.group, this.fields.group, this.geo.group, this.clouds.group, this.salmon.group, this.current.group);
+    // Seat terrain, water surface, and valley forest immediately so frame 0 (including the pre-game menu) never renders a bald valley.
+    this.water.absorb(s);
+    this.terrainView.update(s, this.water.depth);
+    this.water.update(this.terrainView.fh);
+    this.forest.update(s, 0, (x, y) => this.terrainView!.heightAt(x, y));
     this.frameCamera();
   }
 
@@ -640,6 +645,7 @@ export class WatershedRenderer implements GameRenderer {
     if (this.scene.background instanceof THREE.Texture) this.scene.background.dispose();
     this.renderer?.dispose();
     this.renderer?.domElement.remove();
+    this.renderer = undefined;
     this.vignette?.remove();
   }
 }

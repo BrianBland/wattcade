@@ -71,6 +71,8 @@ export class Forest {
     this.meshes.forEach((m, k) => { m.count = counts[k]; });
     this.trunks.count = counts[0] + counts[1];
     for (const m of [...this.meshes, this.trunks]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); }
+    // Seat all instances on initial terrain heights immediately so frame 0 / menu never shows a bald valley.
+    this.update(s, 0, (x, y) => sample(s.h, s.nx, s.ny, x, y));
   }
 
   /** Re-seat on the drawn terrain and kill trees whose ground was eroded, flooded or buried. */

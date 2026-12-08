@@ -136,6 +136,7 @@ export class TerrainView {
   private hPrev: Float32Array | null = null; readonly fresh: Float32Array;
   /** Fixed macro noise per cell (lush / dry patches) and the fine water depth (normal-map alpha). */
   private macro: Float32Array; private fwet: Float32Array; private occ: Float32Array;
+  private tmpCol = new THREE.Color();
   /** Shader clock for the trickling crumbs on fresh cuts. */
   readonly time: { value: number };
 
@@ -200,7 +201,7 @@ export class TerrainView {
   }
 
   update(s: WatershedSnapshot, wet: Float32Array): void {
-    const { nx, ny, h, h0, hard } = s, cc = this.ccol, c = new THREE.Color();
+    const { nx, ny, h, h0, hard } = s, cc = this.ccol, c = this.tmpCol;
     // fresh cuts: wherever the ground dropped since the last update (rivers biting into banks, slumps), decaying
     const fr = this.fresh;
     if (!this.hPrev) this.hPrev = h.slice();

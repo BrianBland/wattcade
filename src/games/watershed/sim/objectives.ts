@@ -8,7 +8,7 @@
 //  - Fields around the side basin and on the coastal plain: grow while water runs beside them, ruined if drowned.
 //  - Beavers dam a slow stretch during the still pools; fast water erodes the dam (it is real terrain).
 
-import type { Terrain } from './terrain';
+import { SEA, type Terrain } from './terrain';
 import type { GoalKind } from './levels';
 
 export type ObjectiveKind = 'grist' | 'saw' | 'village' | 'dam' | 'fields';
@@ -58,10 +58,47 @@ export class Jobs {
     ];
     const vSide = side.x < nx / 2 ? 1 : -1;
     this.village = { x: Math.round(nx / 2 + vSide * 15), y: Math.round(ny * 0.66), r: 5, wet: 0, floodS: 0, floodBlockS: 0 };
-    this.fields = [
+    const r = 3.5;
+    const minH = (cx: number, cy: number) => {
+      let lo = Infinity;
+      for (const dy of [-r, 0, r]) for (const dx of [-r, 0, r]) {
+        const i = Math.min(nx - 1, Math.max(0, Math.round(cx + dx)));
+        const j = Math.min(ny - 1, Math.max(0, Math.round(cy + dy)));
+        lo = Math.min(lo, t.h[j * nx + i]);
+      }
+      return lo;
+    };
+    const r2Saddles = saddles.filter((s) => s.ridge === ridges[1]);
+    const placed: Field[] = [];
+    const clashes = (cx: number, cy: number) => {
+      if (Math.hypot(cx - this.village.x, cy - this.village.y) < this.village.r + r + 1.5) return true;
+      if (r2Saddles.some((s) => Math.abs(cx - s.x) < r + 2.5 && cy < ridges[1] + 28)) return true;
+      return placed.some((p) => Math.abs(cx - p.x) < 2 * r + 0.6 && Math.abs(cy - p.y) < 2 * r + 0.6);
+    };
+    const minY = ridges[1] + 6;
+    const seeds = [
       { x: side.x - 7, y: side.y - 6 }, { x: side.x + 7, y: side.y - 4 }, { x: side.x, y: side.y + 8 },
       { x: Math.round(nx * 0.3), y: Math.round(ny * 0.76) }, { x: Math.round(nx * 0.7), y: Math.round(ny * 0.76) },
-    ].map((f) => ({ ...f, r: 3.5, growth: 0, wet: false, drowned: false, harvests: 0 }));
+    ];
+    const dryH = SEA + 0.35;
+    for (const cand of seeds) {
+      let bestX = Math.min(nx - 8, Math.max(8, cand.x)), bestY = Math.min(ny - 8, Math.max(minY, cand.y));
+      if (minH(bestX, bestY) < dryH || clashes(bestX, bestY)) {
+        // Pick the closest coastal-plain spot whose footprint clears sea surf and doesn't overlap another field or Millbrook,
+        // softly preferring spots that don't step inward into the central river channel.
+        let bestScore = Infinity;
+        const candCenterDist = Math.abs(cand.x - nx / 2);
+        for (let dy = -16; dy <= 4; dy++) for (let dx = -16; dx <= 16; dx++) {
+          const fx = Math.min(nx - 8, Math.max(8, cand.x + dx)), fy = Math.min(ny - 8, Math.max(minY, cand.y + dy));
+          const inward = Math.max(0, candCenterDist - Math.abs(fx - nx / 2));
+          const sc = (fx - cand.x) ** 2 + (fy - cand.y) ** 2 + inward * inward * 4;
+          if (sc >= bestScore) continue;
+          if (minH(fx, fy) >= dryH && !clashes(fx, fy)) { bestScore = sc; bestX = fx; bestY = fy; }
+        }
+      }
+      placed.push({ x: bestX, y: bestY, r, growth: 0, wet: false, drowned: false, harvests: 0 });
+    }
+    this.fields = placed;
   }
 
   /** Start the objective for a river block (null for blocks without one). `blockS` = block length in seconds. */

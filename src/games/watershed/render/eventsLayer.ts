@@ -14,6 +14,7 @@ export class EventsLayer {
   private fireball = new THREE.Group(); private vent: THREE.Mesh; private glow = new THREE.PointLight(0xff7a2a, 0, 60, 1.5);
   private flash = new THREE.PointLight(0xffe0a0, 0, 160, 1.2);
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private sc = new THREE.Vector3();
+  private at = new THREE.Vector3(); private from = new THREE.Vector3(); private tmpP = new THREE.Vector3(); private tmpV = new THREE.Vector3();
   private seen = new Map<string, string>();
   private shakeAmt = 0;
 
@@ -38,19 +39,20 @@ export class EventsLayer {
     let shake = 0;
     this.fireball.visible = false; this.glow.intensity = 0;
     this.flash.intensity *= Math.exp(-dt * 6);
+    const at = this.at;
     for (const e of s.events) {
       const key = `${e.kind}:${e.block}`;
       if (this.seen.get(key) !== e.state) { this.seen.set(key, e.state); cue(e.kind, e.state); }
-      const at = new THREE.Vector3(this.wx(e.y), this.heightAt(e.x, e.y), this.wz(e.x));
+      at.set(this.wx(e.y), this.heightAt(e.x, e.y), this.wz(e.x));
       if (e.state === 'warning') {
         shake = Math.max(shake, 0.12);
         if (e.kind === 'meteor') {
           // streak in from high up-valley, arriving as the warning ends
           const k = 1 + e.age / e.warnS;                     // 0 → 1 over the warning
-          const from = at.clone().add(new THREE.Vector3(-160, 140, 40));
-          this.fireball.position.lerpVectors(from, at, k * k); this.fireball.visible = true;
+          this.from.copy(at).add(this.tmpV.set(-160, 140, 40));
+          this.fireball.position.lerpVectors(this.from, at, k * k); this.fireball.visible = true;
           this.fireball.scale.setScalar(1 + k);
-          if (Math.random() < 0.9) this.emit(this.fireball.position, new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2), 1.2, 1.4, 1);
+          if (Math.random() < 0.9) this.emit(this.fireball.position, this.tmpV.set((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2), 1.2, 1.4, 1);
         }
       }
       if (e.state === 'active' || (e.state === 'done' && e.age < 90)) {
@@ -61,7 +63,7 @@ export class EventsLayer {
           shake = Math.max(shake, 2.4 * (1 - a / 1.6));
           if (a < dt * 2 + 0.05) {
             this.flash.position.copy(at).setY(at.y + 6); this.flash.intensity = 60;
-            for (let n = 0; n < 60; n++) this.emit(at.clone().setY(at.y + 1), new THREE.Vector3((Math.random() - 0.5) * 30, 10 + Math.random() * 25, (Math.random() - 0.5) * 30), 1.4, 0.5, 1);
+            for (let n = 0; n < 60; n++) this.emit(this.tmpP.copy(at).setY(at.y + 1), this.tmpV.set((Math.random() - 0.5) * 30, 10 + Math.random() * 25, (Math.random() - 0.5) * 30), 1.4, 0.5, 1);
             for (let n = 0; n < 30; n++) this.dustAround(at, 7);
           }
         }
@@ -69,8 +71,8 @@ export class EventsLayer {
           this.vent.visible = true; this.vent.position.copy(at).setY(at.y + 1.2);
           const hot = Math.max(0, 1 - a / 50);
           this.glow.position.copy(at).setY(at.y + 5); this.glow.intensity = 25 * hot * (0.8 + 0.2 * Math.sin(time * 9));
-          if (e.state === 'active' && a < 6) { shake = Math.max(shake, 0.5); this.emit(at.clone().setY(at.y + 4), new THREE.Vector3((Math.random() - 0.5) * 14, 14 + Math.random() * 14, (Math.random() - 0.5) * 14), 1.8, 0.45, 1); }
-          if (Math.random() < 0.6 * Math.max(0.15, hot)) this.emit(at.clone().setY(at.y + 4), new THREE.Vector3((Math.random() - 0.5) * 1.5, 5 + Math.random() * 2, (Math.random() - 0.5) * 1.5), 6, 1.6, 0);
+          if (e.state === 'active' && a < 6) { shake = Math.max(shake, 0.5); this.emit(this.tmpP.copy(at).setY(at.y + 4), this.tmpV.set((Math.random() - 0.5) * 14, 14 + Math.random() * 14, (Math.random() - 0.5) * 14), 1.8, 0.45, 1); }
+          if (Math.random() < 0.6 * Math.max(0.15, hot)) this.emit(this.tmpP.copy(at).setY(at.y + 4), this.tmpV.set((Math.random() - 0.5) * 1.5, 5 + Math.random() * 2, (Math.random() - 0.5) * 1.5), 6, 1.6, 0);
         }
       }
     }
@@ -79,12 +81,13 @@ export class EventsLayer {
   }
 
   private dustAround(at: THREE.Vector3, r: number) {
-    const p = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * r * 2, 0.5, (Math.random() - 0.5) * r * 2));
-    this.emit(p, new THREE.Vector3((Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2), 2.5, 1.4, 2);
+    this.tmpP.set(at.x + (Math.random() - 0.5) * r * 2, at.y + 0.5, at.z + (Math.random() - 0.5) * r * 2);
+    this.tmpV.set((Math.random() - 0.5) * 2, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 2);
+    this.emit(this.tmpP, this.tmpV, 2.5, 1.4, 2);
   }
   private emit(p: THREE.Vector3, v: THREE.Vector3, max: number, size: number, kind: 0 | 1 | 2) {
     if (this.parts.length >= MAX_P * 3) return;
-    this.parts.push({ p: p.clone(), v, life: 0, max, size, kind });
+    this.parts.push({ p: p.clone(), v: v.clone(), life: 0, max, size, kind });
   }
   private step(dt: number) {
     this.parts = this.parts.filter((q) => q.life < q.max);

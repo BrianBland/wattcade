@@ -87,5 +87,7 @@ export interface SfSnapshot {
   scorecard: { title: string; grade: 'S' | 'A' | 'B' | 'C' | 'D'; score: number; clearPct: number; onTargetPct: number; perfects: number; elites: string; boss: string; at: number } | null;
   /** Tempo Striker's latest strike: the swept span along the ship's row (x0 → x1) and its window (sim time). */
   strike: { x0: number; x1: number; from: number; until: number } | null;
+  /** Optional tunable camera impact shake multiplier (0 = off; also gated by reducedMotion in renderer). */
+  shakeScale?: number;
   hooks: { powerFtp: number; cadence: number; boss: boolean; drive: Drive };
 }

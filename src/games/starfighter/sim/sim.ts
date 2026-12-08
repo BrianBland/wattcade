@@ -53,6 +53,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     evadeS: ctx.tuning.num('evadeRollS', 0.4, 0.2, 1.2, 0.02, 'Seconds for a rider flank move (one flank; two flanks take ~45% longer)'),
     evadeCool: ctx.tuning.num('evadeCooldownS', 0.5, 0, 3, 0.05, 'After an evasive roll, seconds before the next move protects again'),
     cadSmooth: ctx.tuning.num('cadenceSmoothS', 0.35, 0.1, 1.5, 0.05, 'Fast cadence smoothing (s) for responsive spin-up detection'),
+    shake: ctx.tuning.num('cameraShake', 1, 0, 2, 0.1, 'Camera impact shake scale (0 = off; suppressed by Reduced Motion)'),
     tester: ctx.tuning.num('testerUnlockAll', 0, 0, 1, 1), tierLock: ctx.tuning.num('tierLockScale', 0.95, 0.7, 1, 0.01), weave: ctx.tuning.num('weave', 1, 0, 1.5, 0.05, 'Music-locked sway of the ship around its lane (0 = lane changes only)'), pace: ctx.tuning.num('arsenalPace', 1, 0.25, 20, 0.25),
   };
   const timeline: MediaTimeline | undefined = ctx.media?.timeline;
@@ -835,7 +836,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         segment: (() => { const cur = seg ?? segmenter.at(p).segment, next = segmenter.peek();
           return { index: cur.index, title: cur.title, biome: cur.biome, seed: cur.seed, nextBiome: next?.biome ?? cur.biome, nextSeed: next?.seed ?? cur.seed, switchIn: Math.max(0, cur.t1 - p), breather: cur.t1 - cur.t0 > 60 && p >= cur.t1 - 14 }; })(),
         scorecard,
-        banner: t < bannerUntil ? banner : '', strike: strikeTrail && t - strikeTrail.until < 0.6 ? { ...strikeTrail } : null, hooks: { powerFtp: craft === 'escort' ? targetFtp : protectedTarget(), cadence: rpmAsk !== null ? rpmAsk + 3 : Math.round(cadBase), boss: !!boss, drive: level } };
+        banner: t < bannerUntil ? banner : '', strike: strikeTrail && t - strikeTrail.until < 0.6 ? { ...strikeTrail } : null, shakeScale: tun.shake(), hooks: { powerFtp: craft === 'escort' ? targetFtp : protectedTarget(), cadence: rpmAsk !== null ? rpmAsk + 3 : Math.round(cadBase), boss: !!boss, drive: level } };
     },
     hud(): GameHud {
       const hard = craft === 'striker' && level !== 'cruise' && coverLeft <= 0 && rejoinLeft <= 0;

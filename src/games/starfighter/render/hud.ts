@@ -89,6 +89,8 @@ const CSS = `
 .sq-menu .hint { margin:0; font-size:12px; color:var(--dim,#a29dcc); }
 @media (max-width: 520px) { .sq-crafts { grid-template-columns:1fr; } }
 .sq-hud.hangar > .sq-box { visibility:hidden; }
+.sq-hud[data-reduced-motion="true"] .sq-callout, .sq-hud[data-reduced-motion="true"] .sq-score, .sq-hud[data-reduced-motion="true"] .sq-pop, .sq-hud[data-reduced-motion="true"] .sq-bar i, .sq-hud[data-reduced-motion="true"] .card, .sq-hud[data-reduced-motion="true"] .btn { transition:none !important; }
+@media (prefers-reduced-motion: reduce) { .sq-callout, .sq-score, .sq-pop, .sq-bar i { transition:none !important; } }
 @media (max-width: 560px) { .sq-title b { font-size:13px; letter-spacing:2px; } .sq-title span { font-size:10px; letter-spacing:1px; display:block; } .sq-stats { gap:10px; } .sq-stat b { font-size:18px; } .sq-stat span { font-size:9px; letter-spacing:1px; } .sq-locks div, .sq-long { display:none; } .sq-shield { min-width:0; } .sq-shield .sq-bar { width:90px; } }
 @media (min-width: 561px) { .sq-short { display:none; } }
 `;
@@ -138,8 +140,9 @@ export class SquadronHud {
   private shield!: HTMLElement; private song!: HTMLElement; private nova!: HTMLButtonElement;
   private menuKey = ''; private callUntil = 0; private lastClearAt = -1; private lastBanner = '';
 
-  constructor(sharedControls = false) {
+  constructor(sharedControls = false, reducedMotion = false) {
     this.root.className = 'sq-hud';
+    if (reducedMotion) this.root.dataset.reducedMotion = 'true';
     const style = document.createElement('style'); style.textContent = CSS; this.root.appendChild(style);
     this.foot.innerHTML = `<div class="sq-shield"><span>Shield</span><div class="sq-bar"><i></i></div></div><div class="sq-song"></div>`
       + `<div class="sq-actions"><button class="btn small" data-action="flank" data-direction="-1" aria-label="Flank left">‹</button>`
@@ -153,6 +156,10 @@ export class SquadronHud {
   private box(cls: string) { return this.part(this.root, `sq-box ${cls}`); }
   private part(parent: HTMLElement, cls: string) { const el = document.createElement('div'); el.className = cls; parent.appendChild(el); return el; }
 
+  setReducedMotion(on: boolean) {
+    if (on) this.root.dataset.reducedMotion = 'true';
+    else delete this.root.dataset.reducedMotion;
+  }
   place(l: ReturnType<typeof layout>) {
     const { safe } = l, pad = 16, place = (el: HTMLElement, x: number, y: number, w: number, h?: number) =>
       Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(0, w)}px`, ...(h !== undefined ? { height: `${Math.max(0, h)}px` } : {}) });

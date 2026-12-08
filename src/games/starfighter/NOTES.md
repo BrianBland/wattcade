@@ -55,3 +55,9 @@ Depth rewards now use the defeated flagship's sector (5 / 10), stored under a ne
 Combo Breaker requires 1,500; Full Spectrum requires tier six (beyond the starter
 craft ceiling); Flawless requires three rides with six flagship victories and no
 ship losses. Existing achievement IDs and earned rewards are preserved.
+
+## Polish log
+- **2026-12-08 (Loop 2)** — Lenses: Interface, Feel, Responsiveness, Look, Performance, Audio, Correctness.
+- **Shipped:** (1) Compact hangar layout + disjoint 3D craft showcase (`hangarLayout`) keeping Launch CTA and craft clear of shell insets in landscape & portrait; (2) Effort-first `statusPresentation`, stacked elite cue, Push/Burn `--acc` colors, song scrim, explicit `hud().touchControls`, and `fastCadence` spin-up detection (`cadenceSmoothS`); (3) Quadratic impact trauma (`cameraFeel.ts`, `cameraShake`), `damp()` frame-rate independence, full `reducedMotion`/`motionScale` parity, hit/Nova/bossDie SFX, softer bloom, and dead pool removal.
+- **Backlog (top 3):** (1) Mid-ride live-update `checkpoint()`/`resume` + `snapshotFormat`; (2) Portrait camera-distance fog scaling for Arctic/Ocean horizon parity; (3) Subtle screen-x stereo pan on weapon/kill SFX.
+- **Device pass:** Real-trainer `cadenceSmoothS` spin-up feel, `cameraShake` comfort at 2–3 m on iPad, and 45-min thermal 1% lows with bloom enabled.

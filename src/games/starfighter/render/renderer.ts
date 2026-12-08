@@ -2,11 +2,13 @@ import { play } from '../../../audio/sfx';
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
+import { isReducedMotion, motionScale } from '../../../core/feel';
 import type { SfSnapshot } from '../sim/types';
-import { batteryModel, bossModel, disposeModel, isSharedGeometry, geometries, heavyModel, shipModel } from './models';
+import { batteryModel, bossModel, disposeModel, isSharedGeometry, heavyModel, shipModel } from './models';
 import { FLAGSHIPS, flagshipClock, updateFlagship } from './flagships';
 import { BOSS_MAIN_AT } from './blast';
 import { hangarLayout, layout } from './layout';
+import { createCameraFeel } from './cameraFeel';
 import { createSpace } from './space';
 import { createCombat } from './combat';
 import { createBullets } from './bullets';
@@ -23,20 +25,19 @@ export class SfRenderer implements GameRenderer {
   private scene = new THREE.Scene(); // Far plane beyond the fog's end (1150), so a lowered camera never sees past the drawn world.
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1600);
   private insets: Insets = NO_INSETS; private w = 800; private h = 600; private observer?: ResizeObserver;
+  private profile?: Readonly<Profile>;
   private craft?: THREE.Group; private craftKind = ''; private color = '#5b8cff'; private send?: (a: unknown) => void;
   private enemies = new Map<number, THREE.Group>(); private wings: THREE.Group[] = [];
-  private enemyFire?: ReturnType<typeof createBullets>; private effects?: THREE.InstancedMesh;
+  private enemyFire?: ReturnType<typeof createBullets>;
   private combat?: ReturnType<typeof createCombat>; private ghosts: THREE.Group[] = [];
   private starfield?: THREE.Points; private shieldColor = new THREE.Color(); private space?: ReturnType<typeof createSpace>;
   private lastFxId = 0;
-  private matrix = new THREE.Object3D(); private lastMenu = ''; private last?: SfSnapshot;
-  private cameraBase = new THREE.Vector3(); private showPos = new THREE.Vector3(); private turnRoll = 0;
-  /** Terrain lift (the ship flies lower in pushes and burns) and the speed FOV widening, both eased. */
-  private lift = 0; private fovAdd = 0; private tilt = 0; private altT = -1;
-  /** Blizzard strength (arctic only): light when cruising, heavy in pushes, a whiteout-ish burn, with gusts. */
-  private blizzard = 0; private post?: SquadronPost;
+  private last?: SfSnapshot;
+  private cameraBase = new THREE.Vector3(); private showPos = new THREE.Vector3();
+  private camFeel = createCameraFeel(); private lastFrameT = -1;
+  private lift = 0; private fovAdd = 0; private blizzard = 0; private turnRoll = 0; private post?: SquadronPost;
   private lastScoreAt = -1; private tierSeen = 0; private tierAt = new Map<number, number>(); private liveryKey = '';
-  private heavy?: THREE.Group; private beams?: THREE.InstancedMesh;
+  private heavy?: THREE.Group;
   private hud!: SquadronHud; private lastGrazeId = 0; private lastEvadeAt = -99; private lastPerfectAt = -1;
   private controls = (event: Event) => {
     const el = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
@@ -46,7 +47,7 @@ export class SfRenderer implements GameRenderer {
     if (el?.dataset.action === 'craft') this.send?.({ type: 'craft', craft: el.dataset.craft });
   };
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
-    this.container = container; this.color = ctx.profile.color; this.send = ctx.send; this.insets = ctx.insets ?? NO_INSETS;
+    this.container = container; this.profile = ctx.profile; this.color = ctx.profile.color; this.send = ctx.send; this.insets = ctx.insets ?? NO_INSETS;
     const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     gl.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); gl.setClearColor('#050917', 0); gl.info.autoReset = false;
     gl.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
@@ -55,7 +56,7 @@ export class SfRenderer implements GameRenderer {
     overlay.style.cssText = 'position:absolute;inset:0;color:#eaf5ff;font:14px system-ui;pointer-events:none;background:radial-gradient(ellipse at 70% 35%,#22456044,transparent 50%),radial-gradient(ellipse at 20% 70%,#6b235333,transparent 55%);';
     // Backdrop beneath the transparent Three.js surface, HUD above it.
     container.insertBefore(overlay, gl.domElement);
-    this.hud = new SquadronHud(ctx.hudControls); const hud = this.hud.root; overlay.style.zIndex = '0'; gl.domElement.style.zIndex = '1';
+    this.hud = new SquadronHud(ctx.hudControls, isReducedMotion(ctx.profile)); const hud = this.hud.root; overlay.style.zIndex = '0'; gl.domElement.style.zIndex = '1';
     container.appendChild(hud); hud.style.zIndex = '2'; this.overlay = hud;
     hud.addEventListener('click', this.controls);
     this.scene.add(new THREE.HemisphereLight('#c6e9ff', '#142035', 2.7));
@@ -76,13 +77,7 @@ export class SfRenderer implements GameRenderer {
       ghost.traverse(o=>{if(o instanceof THREE.Mesh) for(const m of Array.isArray(o.material)?o.material:[o.material]) {m.transparent=true;m.opacity=0.14;m.depthWrite=false;} });
       ghost.visible=false;this.ghosts.push(ghost);this.scene.add(ghost);
     }
-    const makePool = (geo: THREE.BufferGeometry, color: string, count: number) => {
-      const pool = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }), count);
-      pool.count = 0; pool.frustumCulled = false; this.scene.add(pool); return pool;
-    };
     this.enemyFire = createBullets(this.scene);
-    this.effects = makePool(geometries.ring, '#ffcc8a', 160);
-    this.beams = makePool(geometries.box, '#b98bff', 4); const beamMat = this.beams.material as THREE.MeshBasicMaterial; beamMat.blending = THREE.AdditiveBlending; beamMat.depthWrite = false; beamMat.opacity = 0.55;
     this.observer = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)); this.observer.observe(container);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
@@ -108,14 +103,25 @@ export class SfRenderer implements GameRenderer {
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as SfSnapshot;
-    if (this.last && s.t > this.last.t && s.t-this.last.t < 0.2) {
-      if (s.locks.length > this.last.locks.length) play('uiTick',{vol:0.5,pitch:0.7+s.locks.length*0.09,minGapS:0.12});
-      if (s.volleyFlash > this.last.volleyFlash) play('whoosh',{vol:0.35,minGapS:0.5});
-      if (s.selectedId !== this.last.selectedId && _input.pressed.size) play('uiMove',{vol:0.6});
+    const reduced = isReducedMotion(this.profile), mScale = motionScale(this.profile);
+    this.hud?.setReducedMotion(reduced);
+    if (this.last && s.t > this.last.t && s.t - this.last.t < 0.2) {
+      if (s.locks.length > this.last.locks.length) play('uiTick', { vol: 0.5, pitch: 0.7 + s.locks.length * 0.09, minGapS: 0.12 });
+      if (s.volleyFlash > this.last.volleyFlash) play('whoosh', { vol: 0.35, minGapS: 0.5 });
+      if (s.selectedId !== this.last.selectedId && _input.pressed.size) play('uiMove', { vol: 0.6 });
+      if (s.deaths > this.last.deaths) { this.camFeel.impulse(0.9); play('explode', { vol: 0.4, priority: true, minGapS: 1 }); }
+      else if (s.shield < this.last.shield - 0.5) { this.camFeel.impulse(0.42); play('hurt', { vol: 0.28, minGapS: 0.25 }); }
     }
-    const recentBoom = s.fx.some(f=>f.id>this.lastFxId && f.kind==='boom' && s.t-f.at<0.15);
-    if(recentBoom) play('kill',{vol:0.25,minGapS:0.2});
-    this.lastFxId=Math.max(this.lastFxId,...s.fx.map(f=>f.id));
+    let recentBoom = false, bossBoom = false, novaBlast = false;
+    for (const f of s.fx) {
+      if (f.id <= this.lastFxId || s.t - f.at >= 0.15) continue;
+      if (f.kind === 'boom') { recentBoom = true; if ((f.size ?? 1) >= 2.5) bossBoom = true; }
+      if (f.kind === 'nova') novaBlast = true;
+    }
+    if (bossBoom) { this.camFeel.impulse(0.85); play('bossDie', { vol: 0.45, priority: true, minGapS: 1 }); }
+    else if (recentBoom) play('kill', { vol: 0.25, minGapS: 0.2 });
+    if (novaBlast) { this.camFeel.impulse(0.55); play('emp', { vol: 0.4, priority: true, minGapS: 1 }); }
+    this.lastFxId = Math.max(this.lastFxId, ...s.fx.map(f => f.id));
     this.last = { ...s, locks: [...s.locks] };
     const grazes = s.fx.filter(f => f.kind === 'graze' && f.id > this.lastGrazeId);
     // Evasive roll: a quick rising whoosh the moment the rider steers, so the move is felt even before it is seen.
@@ -132,13 +138,13 @@ export class SfRenderer implements GameRenderer {
     }
     const craft = this.craft!, hangar = s.phase === 'hangar', level = s.crafts[s.craft].level;
     // Hangar: show the craft large and turning in the free zone (right in landscape, bottom in portrait).
-    const tier = hangar ? s.crafts[s.craft].arsenalCap : s.gunLevel, spin = performance.now() / 1000;
+    const tier = hangar ? s.crafts[s.craft].arsenalCap : s.gunLevel, spin = reduced ? 1.2 : performance.now() / 1000;
     const hl = hangar ? hangarLayout(this.w, this.h, this.insets) : null;
     const show = hl ? this.showPos.set(hl.showcaseAnchor[0], hl.showcaseAnchor[1], hl.showcaseAnchor[2]).lerp(this.cameraBase, hl.showcaseLerp) : null;
     const hx = show ? show.x : s.shipX, hz = show ? show.z : s.shipY - 50, hy = show ? show.y : 10;
-    // Barrel roll: a full turn over two beats (smootherstep), wingmen following a beat apart.
-    const rollAt = (delay: number) => { const r = s.roll; if (!r || hangar) return 0; const u = (s.t - r.at - delay) / r.dur; if (u <= 0 || u >= 1) return 0; return r.dir * Math.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); };
-    craft.position.set(hx, hy + (hangar ? 0 : s.lift), hz); craft.rotation.set(hangar ? 0.5 : 0, hangar ? spin * 0.45 : 0, hangar ? 0 : s.bank + this.turnRoll * 4 + rollAt(0));
+    // Barrel roll: a full turn over two beats (smootherstep), wingmen following a beat apart (suppressed under reducedMotion).
+    const rollAt = (delay: number) => { const r = s.roll; if (!r || hangar || reduced) return 0; const u = (s.t - r.at - delay) / r.dur; if (u <= 0 || u >= 1) return 0; return r.dir * Math.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); };
+    craft.position.set(hx, hy + (hangar ? 0 : s.lift * mScale), hz); craft.rotation.set(hangar ? 0.5 : 0, hangar ? spin * 0.45 : 0, hangar ? 0 : s.bank + this.turnRoll * 4 + rollAt(0));
     craft.scale.setScalar(hl ? hl.showcaseScale : 1.55 + (tier - 1) * 0.055);
     if (tier > this.tierSeen) { for (let k = this.tierSeen + 1; k <= tier; k++) this.tierAt.set(k, this.tierSeen && !hangar ? s.t : -99); this.tierSeen = tier; }
     if (tier < this.tierSeen) { this.tierSeen = tier; }
@@ -164,7 +170,7 @@ export class SfRenderer implements GameRenderer {
       u.plume.color.copy(level >= 7 ? rider.clone().lerp(new THREE.Color('#ffffff'), 0.5) : new THREE.Color('#7ff4ff'));
       u.white.color.set(level >= 10 ? '#ffe08a' : '#eaf6ff'); u.white.metalness = level >= 10 ? 0.85 : 0.4;
     }
-    craft.visible = s.rejoinLeft <= 0 || Math.sin(s.t * 4) > 0;
+    craft.visible = reduced || s.rejoinLeft <= 0 || Math.sin(s.t * 4) > 0;
     while (this.wings.length < s.wingmen) {
       // Wingmen fly in the rider's colours, without the lead craft's arsenal or livery parts.
       const wing = shipModel(new THREE.Color(this.color).lerp(new THREE.Color('#658dc5'), 0.35).getStyle(), 'player'); wing.scale.setScalar(0.5);
@@ -209,33 +215,30 @@ export class SfRenderer implements GameRenderer {
       }
       this.scene.remove(model); disposeModel(model); this.enemies.delete(id);
     }
-    const mat = this.matrix;
     // Player pulse shots are drawn by the combat layer as glowing bolts (render/vfx.ts).
     this.enemyFire!.update(s.bolts, s.beat);
-    // Shock rings (full lock, perfect, nova, upgrade) are soft particles in the combat layer now.
-    this.effects!.count = 0;
-    // Escort phrase plasma beam: a violet column sweeping up the ship's lane, narrowing as it fades.
-    // The Escort's plasma beam column is drawn by the combat layer.
-    this.beams!.count = 0;
     this.starfield!.position.z = (s.t * 1.5) % 30;
     // The world passes beneath through the ship's route pose; the next biome takes over at its frame line.
     this.space?.update(s.t, s.intensity, SECTORS[(s.sector - 1) % 5].accent, s.beat, s.bar, s.bar > 0.0005 ? -Math.log(s.bar) / 3 : 9,
       { pose: s.world, f0: s.frames.cur, f1: s.frames.next, routeAhead: s.routeAhead },
       s.enemies.filter(e => e.ground && e.hp > 0).map(e => ({ x: e.x, z: e.y - 50 })), { beatIndex: s.beatIndex, bands: s.bands });
-    // A barely-there settle of the camera on each bar line, and a gentle roll into turns.
-    this.turnRoll += (s.world.turn * 2.2 - this.turnRoll) * 0.04;
-    // Lower and faster in pushes and burns: the terrain rises toward the ship and the view widens a touch with speed.
-    const k = this.altT < 0 || s.t < this.altT ? 1 : Math.min(1, (s.t - this.altT) / 0.9); this.altT = s.t;
-    this.lift += ((hangar ? 0 : s.drive.dip) - this.lift) * k; this.space?.setLift(this.lift);
-    const fov = hangar ? 0 : s.drive.fov; if (Math.abs(fov - this.fovAdd) > 0.01) { this.fovAdd += (fov - this.fovAdd) * k; this.camera.fov = 48 + this.fovAdd; this.camera.updateProjectionMatrix(); }
-    // A lower camera (pulled back a little, same aim) reads as flying lower and faster.
-    this.tilt += ((hangar ? 0 : s.drive.tilt) - this.tilt) * k;
-    { const arctic = !hangar && s.frames.cur.biome === 4, dt = Math.min(0.1, k * 0.9), gust = 0.12 * (0.5 + 0.5 * Math.sin(s.t * 0.37) * Math.sin(s.t * 0.13 + 1));
-      const want = arctic ? Math.min(1, 0.35 + (s.drive.level === 'burn' ? 0.55 : s.drive.level === 'push' ? 0.3 : 0) + gust) : 0;
-      this.blizzard += (want - this.blizzard) * Math.min(1, dt / 2.5); this.space?.setWeather(this.blizzard); }
-    this.camera.position.set(this.cameraBase.x, this.cameraBase.y * (1 - this.tilt) - s.bar * 0.45, this.cameraBase.z * (1 + this.tilt * 0.35) - s.bar * 0.3);
-    this.camera.up.set(Math.sin(this.turnRoll), Math.cos(this.turnRoll), 0); this.camera.lookAt(0, 0, -6);
-    this.webgl.setViewport(0, 0, this.w, this.h); this.post!.grade(s.section, s.intensity); this.post!.render(this.scene, this.camera, s.bar, performance.now());
+    // Frame-rate-independent camera damping, quadratic impact trauma, and reduced-motion comfort.
+    const dt = this.lastFrameT < 0 || s.t < this.lastFrameT ? 1 / 60 : Math.min(0.1, Math.max(0, s.t - this.lastFrameT));
+    this.lastFrameT = s.t;
+    const cf = this.camFeel.step({
+      dt, t: s.t, hangar, turn: s.world.turn, dip: s.drive.dip, fov: s.drive.fov, tilt: s.drive.tilt, bar: s.bar,
+      arctic: s.frames.cur.biome === 4, driveLevel: s.drive.level, motionScale: mScale, shakeScale: s.shakeScale ?? 1,
+    });
+    this.turnRoll = cf.turnRoll; this.lift = cf.lift; this.blizzard = cf.blizzard;
+    this.space?.setLift(this.lift); this.space?.setWeather(this.blizzard);
+    if (Math.abs(cf.fovAdd - this.fovAdd) > 0.005) { this.fovAdd = cf.fovAdd; this.camera.fov = 48 + this.fovAdd; this.camera.updateProjectionMatrix(); }
+    this.camera.position.set(
+      this.cameraBase.x + cf.shakeX,
+      this.cameraBase.y * (1 - cf.tilt) - cf.barBobY + cf.shakeY,
+      this.cameraBase.z * (1 + cf.tilt * 0.35) - cf.barBobZ,
+    );
+    this.camera.up.set(Math.sin(this.turnRoll), Math.cos(this.turnRoll), 0); this.camera.lookAt(cf.shakeX * 0.35, cf.shakeY * 0.35, -6);
+    this.webgl.setViewport(0, 0, this.w, this.h); this.post!.grade(s.section, s.intensity, dt); this.post!.render(this.scene, this.camera, cf.bloomPulse, performance.now());
     this.hud?.update(s);
   }
   /** Dev only: toggles the per-frame building audit and returns the last frame's list. */
@@ -248,7 +251,7 @@ export class SfRenderer implements GameRenderer {
     for (const m of mats) m.dispose();
     // Shared model geometry lives for the module lifetime and supports repeated renderer mounts.
     for (const g of geos) if (!isSharedGeometry(g) && !isKitGeometry(g)) g.dispose();
-    for (const pool of [this.effects, this.beams]) pool?.dispose(); this.enemyFire?.dispose();
+    this.enemyFire?.dispose();
     for (const w of this.warm) disposeModel(w); this.warm = [];
     this.combat?.dispose(); this.space?.dispose();
     this.post?.dispose(); this.webgl?.dispose(); this.webgl?.domElement.remove(); this.overlay?.remove();

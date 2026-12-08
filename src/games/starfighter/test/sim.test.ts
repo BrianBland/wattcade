@@ -478,6 +478,39 @@ describe('craft selection and save migration', () => {
     const s = createGameSession({ game: module, profile, input, fake: { script: 'z2' } }); s.step(30);
     expect((s.sim.snapshot() as SfSnapshot).craft).toBe('escort'); expect(s.sim.inMenu!()).toBe(false);
   });
+  it('publishes explicit touchControls: empty in the tappable hangar, active buttons in flight, plus z on elite wings', () => {
+    const r = rig({ skipHangar: false }, 'z2', longMusic());
+    expect(r.s.sim.hud!().touchControls).toEqual([]);
+    r.s.sim.receive!({ type: 'launch' }); r.seconds(1);
+    expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right', 'a']);
+    let sawEliteZ = false;
+    for (let i = 0; i < 180 && !sawEliteZ; i++) {
+      r.seconds(1);
+      if (r.snap().eliteHint !== 0) {
+        expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right', 'a', 'z']);
+        sawEliteZ = true;
+      }
+    }
+    expect(sawEliteZ).toBe(true);
+  });
+  it('detects Push/Burn spin-up promptly via fastCadence before the 3s cadence average catches up', () => {
+    const profile = testProfile();
+    const hub = new DataHub(), trainer = new FakeTrainer(); hub.attachTrainer(trainer);
+    const s = createGameSession({ game: module, profile, input: new NullInput(), dataHub: hub, fake: false, simOpts: { skipHangar: true }, media: { timeline: longMusic() } });
+    // Cruise at 130 W / 86 RPM until a Push or Burn begins and asks for a higher spin.
+    let pushed = false;
+    for (let i = 0; i < 30 * 120; i++) {
+      s.bikeStore.ingestTrainer({ power: 130, cadence: 86 }); s.step(1);
+      const snap = s.sim.snapshot() as SfSnapshot;
+      if (snap.drive.level !== 'cruise' && snap.drive.rpm !== null && !snap.drive.met) { pushed = true; break; }
+    }
+    expect(pushed).toBe(true);
+    const ask = (s.sim.snapshot() as SfSnapshot).drive.rpm!;
+    // Step instantaneous cadence above the ask for 0.6s: fastCadence meets it while cadence3s still lags below ask - 2.
+    for (let i = 0; i < 18; i++) { s.bikeStore.ingestTrainer({ power: 135, cadence: ask + 4 }); s.step(1); }
+    expect(s.ctx.bike().cadence3s).toBeLessThan(ask - 2);
+    expect((s.sim.snapshot() as SfSnapshot).drive.met).toBe(true);
+  });
 });
 describe('music director revisions and rhythm', () => {
   it('keeps announced timing and section, consumes new beats once', () => {

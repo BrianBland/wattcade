@@ -19,9 +19,9 @@ const CSS = `
 .sq-title { min-width:0; flex:1; }
 .sq-title span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .sq-chip { display:inline-flex; align-items:baseline; gap:8px; }
-.sq-chip b { color:var(--neon,#00f0ff); font:900 13px system-ui; letter-spacing:1.5px; text-transform:uppercase; }
+.sq-chip b { color:var(--acc,var(--neon,#00f0ff)); font:900 13px system-ui; letter-spacing:1.5px; text-transform:uppercase; }
 .sq-chip span { font:700 12px system-ui; color:#d8d4f5; }
-.sq-title b { display:block; font-size:clamp(15px,2vw,20px); font-weight:900; font-style:italic; letter-spacing:3px; text-transform:uppercase; color:var(--neon,#00f0ff); text-shadow:0 0 14px #00f0ff88, 0 2px 0 #000; }
+.sq-title b { display:block; font-size:clamp(15px,2vw,20px); font-weight:900; font-style:italic; letter-spacing:3px; text-transform:uppercase; color:var(--acc,var(--neon,#00f0ff)); text-shadow:0 0 14px color-mix(in srgb,var(--acc,var(--neon,#00f0ff)) 55%,transparent), 0 2px 0 #000; }
 .sq-title span { font:800 12px system-ui; letter-spacing:2px; text-transform:uppercase; color:var(--dim,#a29dcc); }
 .sq-stats { flex:none; display:flex; gap:clamp(12px,2.4vw,26px); justify-content:flex-end; text-align:right; }
 .sq-stat b { display:block; font:900 clamp(18px,2.6vw,26px) system-ui; color:#fff; letter-spacing:0.5px; font-variant-numeric:tabular-nums; line-height:1.05; }
@@ -31,7 +31,8 @@ const CSS = `
 .sq-locks i.on { background:#fff36b; box-shadow:0 0 8px #fff36b; }
 .sq-status { text-align:center; font:800 13px system-ui; letter-spacing:2px; text-transform:uppercase; }
 .sq-status > span { display:inline-block; padding:2px 14px; background:linear-gradient(90deg,transparent,#07060f99 20%,#07060f99 80%,transparent); }
-.sq-status .sq-elite { display:inline-block; padding:2px 14px; background:linear-gradient(90deg,transparent,#07060f99 20%,#07060f99 80%,transparent); }
+.sq-status .sq-elite { display:block; width:fit-content; margin:4px auto 0; padding:2px 14px; background:linear-gradient(90deg,transparent,#07060fb3 20%,#07060fb3 80%,transparent); }
+.sq-status .sq-subwarn { display:block; width:fit-content; margin:4px auto 0; padding:2px 14px; color:var(--warn,#ffb020); background:linear-gradient(90deg,transparent,#07060fb3 20%,#07060fb3 80%,transparent); }
 .sq-elite { margin-top:4px; color:#ffd34d; font:900 italic 13px system-ui; letter-spacing:3px; text-shadow:0 0 calc(4px + var(--b,0) * 10px) #ffd34d, 0 1px 2px #000; }
 .sq-status.warn { color:var(--warn,#ffb020); }
 .sq-bar { height:10px; margin:6px auto 0; max-width:360px; border:2px solid var(--pink,#ff2bd6); border-radius:3px; background:#0009; transform:skewX(-20deg); overflow:hidden; }
@@ -46,8 +47,9 @@ const CSS = `
 .sq-shield .sq-bar { margin:4px 0 0; width:clamp(110px,18vw,180px); border-color:var(--neon,#00f0ff); }
 .sq-shield .sq-bar i { background:linear-gradient(90deg,var(--neon,#00f0ff),#fff); }
 .sq-shield.low .sq-bar i { background:linear-gradient(90deg,var(--bad,#ff4d6d),var(--warn,#ffb020)); }
-.sq-song { flex:1; min-width:0; text-align:center; font:700 12px system-ui; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.sq-song small { display:block; font-weight:800; letter-spacing:2px; text-transform:uppercase; color:var(--dim,#a29dcc); }
+.sq-song { flex:1; min-width:0; text-align:center; font:700 12px system-ui; opacity:.95; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sq-song > span { display:inline-block; max-width:100%; padding:3px 16px; border-radius:14px; background:radial-gradient(ellipse at center,#07060fb0 0%,#07060f70 68%,transparent 100%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sq-song small { display:block; font-weight:800; letter-spacing:2px; text-transform:uppercase; color:#cfcaf3; }
 .sq-actions { display:flex; gap:8px; align-items:center; pointer-events:auto; }
 .sq-actions .btn { pointer-events:auto; }
 .sq-actions .btn.ready { border-color:var(--neon,#00f0ff); box-shadow:0 0 18px #00f0ff88; }
@@ -94,6 +96,40 @@ const CSS = `
 const STATUS: Record<SfSnapshot['effort']['status'], string> = {
   on: '', settling: 'Find your rhythm', under: 'Keep the pedals turning', over: 'Ease off · back to Zone 2', recover: 'Escort cover · easy spin',
 };
+
+export interface StatusView {
+  text: string;
+  warn: boolean;
+  bossSubWarn: string;
+}
+
+/**
+ * Pure status banner priority: critical effort corrections (`under` / `over`) always override routine
+ * drive countdowns or spin-up prompts so an idle or over-target rider never receives conflicting advice.
+ */
+export function statusPresentation(
+  s: Pick<SfSnapshot, 'boss' | 'bossIn' | 'upcoming' | 'drive' | 'effort' | 'quality'>,
+): StatusView {
+  const effortOff = s.effort.status === 'under' || s.effort.status === 'over';
+  if (s.boss) {
+    return {
+      text: `${s.boss.name} · ${s.boss.stage} · ${Math.ceil(s.boss.left)}s`,
+      warn: effortOff || s.quality < 0.6 || s.drive.exposed,
+      bossSubWarn: effortOff ? STATUS[s.effort.status] : '',
+    };
+  }
+  if (effortOff) return { text: STATUS[s.effort.status], warn: true, bossSubWarn: '' };
+  if (s.bossIn !== null) return { text: `Flagship inbound · ${Math.ceil(s.bossIn)}s`, warn: s.quality < 0.6, bossSubWarn: '' };
+  if (s.upcoming) {
+    const cue = s.upcoming.watts ? ` · ${s.upcoming.watts} W` : s.upcoming.rpm ? ` · spin ${s.upcoming.rpm} RPM` : '';
+    return { text: `${s.upcoming.label} in ${Math.ceil(s.upcoming.left)}s${cue}`, warn: s.quality < 0.6 || s.drive.exposed, bossSubWarn: '' };
+  }
+  if (s.drive.level !== 'cruise' && !s.drive.met) {
+    const base = s.drive.rpm ? `Spin up · ${s.drive.rpm} RPM` : 'Hold the push';
+    return { text: base + (s.drive.exposed ? ' · shots getting through' : ''), warn: s.drive.exposed || s.quality < 0.6, bossSubWarn: '' };
+  }
+  return { text: STATUS[s.effort.status], warn: s.quality < 0.6, bossSubWarn: '' };
+}
 
 export class SquadronHud {
   readonly root = document.createElement('div');
@@ -142,14 +178,11 @@ export class SquadronHud {
       + `<div class="sq-stat sq-locks" style="--acc:#fff36b">${s.weapon === 'missiles' ? `<b><em>${s.locks.length}</em>/${s.lockCapacity}</b><span>Locks</span><div>${pips}</div>`
         : `<b><em>${WEAPON_LABEL[s.weapon]}</em></b><span>On the beat</span>`}`
       + `<em class="sq-pop${s.fullLock > 0 ? ' on' : ''}">Full lock</em><em class="sq-pop${s.clear.streak > 1 && s.clear.last?.perfect && s.t - s.clear.last.at < 3 ? ' on' : ''}">Perfect ×${s.clear.streak}</em></div>`;
-    const warn = s.effort.status !== 'on' && s.effort.status !== 'recover' && s.effort.status !== 'settling' || s.quality < 0.6 || s.drive.exposed;
-    this.status.classList.toggle('warn', warn);
+    const st = statusPresentation(s);
+    this.status.classList.toggle('warn', st.warn);
     this.status.innerHTML = s.boss
-      ? `<span>${s.boss.name} · ${s.boss.stage} · ${Math.ceil(s.boss.left)}s</span><div class="sq-bar"><i style="width:${Math.max(0, s.boss.hp / s.boss.maxHp * 100)}%"></i></div>`
-      : s.bossIn !== null ? `Flagship inbound · ${Math.ceil(s.bossIn)}s`
-      : s.upcoming ? `${s.upcoming.label} in ${Math.ceil(s.upcoming.left)}s${s.upcoming.watts ? ` · ${s.upcoming.watts} W` : s.upcoming.rpm ? ` · spin ${s.upcoming.rpm} RPM` : ''}`
-      : s.drive.level !== 'cruise' && !s.drive.met ? (s.drive.rpm ? `Spin up · ${s.drive.rpm} RPM` : 'Hold the push') + (s.drive.exposed ? ' · shots getting through' : '') : STATUS[s.effort.status];
-    if (!s.boss && this.status.innerHTML) this.status.innerHTML = `<span>${this.status.innerHTML}</span>`;
+      ? `<span>${st.text}</span><div class="sq-bar"><i style="width:${Math.max(0, s.boss.hp / s.boss.maxHp * 100)}%"></i></div>${st.bossSubWarn ? `<div class="sq-subwarn">${st.bossSubWarn}</div>` : ''}`
+      : st.text ? `<span>${st.text}</span>` : '';
     if (s.eliteHint) this.status.insertAdjacentHTML('beforeend', `<div class="sq-elite" style="--b:${s.beat.toFixed(2)}">${s.eliteHint < 0 ? '◀ Elite wing' : 'Elite wing ▶'}</div>`);
     // Callouts: perfect formations take priority over banners.
     const last = s.clear.last;
@@ -165,7 +198,7 @@ export class SquadronHud {
     this.callout.classList.toggle('on', s.t < this.callUntil);
     this.shield.classList.toggle('low', s.shield < 35);
     this.shield.querySelector<HTMLElement>('i')!.style.width = `${Math.max(0, s.shield)}%`;
-    this.song.innerHTML = `<small>${s.section === 'drop' ? 'Full spectrum' : s.sectorName}</small>${escapeHtml(s.song)}`;
+    this.song.innerHTML = `<span><small>${s.section === 'drop' ? 'Full spectrum' : s.sectorName}</small>${escapeHtml(s.song)}</span>`;
     const ready = s.charge >= 100 && s.coverLeft <= 0 && s.rejoinLeft <= 0;
     const nova = s.coverLeft > 0 ? `Cover ${Math.ceil(s.coverLeft)}s` : ready ? 'Nova · take a breather' : `Nova ${Math.floor(s.charge)}%`;
     if (this.nova.getAttribute('aria-label') !== nova) {

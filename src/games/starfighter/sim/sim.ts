@@ -1,4 +1,5 @@
-import type { ControlHint, GameContext, GameHud, GameSim, MediaTimeline } from '../../../contracts';
+import type { Button, ControlHint, GameContext, GameHud, GameSim, MediaTimeline } from '../../../contracts';
+import { fastCadence } from '../../../core/feel';
 import { after, clamp, createDirector } from './director';
 import { createDrive, rank, DRIVES, spanDistance, timeAtDistance, type Drive, type DriveSpan } from './drive';
 import { craftName, escortAvailable, gunshipAvailable, strikerAvailable, migrateSave } from './save';
@@ -51,6 +52,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     // Evasive roll: a rider's flank move starts at once, flies fast, and rolls through enemy fire untouched.
     evadeS: ctx.tuning.num('evadeRollS', 0.4, 0.2, 1.2, 0.02, 'Seconds for a rider flank move (one flank; two flanks take ~45% longer)'),
     evadeCool: ctx.tuning.num('evadeCooldownS', 0.5, 0, 3, 0.05, 'After an evasive roll, seconds before the next move protects again'),
+    cadSmooth: ctx.tuning.num('cadenceSmoothS', 0.35, 0.1, 1.5, 0.05, 'Fast cadence smoothing (s) for responsive spin-up detection'),
     tester: ctx.tuning.num('testerUnlockAll', 0, 0, 1, 1), tierLock: ctx.tuning.num('tierLockScale', 0.95, 0.7, 1, 0.01), weave: ctx.tuning.num('weave', 1, 0, 1.5, 0.05, 'Music-locked sway of the ship around its lane (0 = lane changes only)'), pace: ctx.tuning.num('arsenalPace', 1, 0.25, 20, 0.25),
   };
   const timeline: MediaTimeline | undefined = ctx.media?.timeline;
@@ -115,7 +117,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   const drive = createDrive(timeline, calmFrom);
   let driveNow: ReturnType<typeof drive.step> = { level: 'cruise', next: null, changed: false, span: { t0: 0, t1: 0, level: 'cruise' } };
   /** Effective level (protection and the breather cruise), whether its demand is met, and the Cruiser's spin ask. */
-  let level: Drive = 'cruise', driveMet = true, rpmAsk: number | null = null, cadBase = 88;
+  let level: Drive = 'cruise', driveMet = true, rpmAsk: number | null = null, cadBase = 88, cadFast = 0;
   /** Missing a push/burn (after a short grace) leaves some volleys aimed: hits, but fewer than riding below the band. */
   let missS = 0, exposed = false, driveHits = 0, hits = 0;
   let burn: { t: number; kills: number; elites: number; held: number; total: number } | null = null, burnS = 0, burnHeldS = 0, burns = 0;
@@ -295,13 +297,13 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     const began = commandMove(route, startAt, dur, stationX(station));
     // Striker signature: a flank move in a push or burn is a strike, rolled, hitting everything it passes under.
     if (craft === 'striker' && level !== 'cruise') { strikeRun = { from: began, until: began + dur, hit: new Set() }; strikeTrail = null; }
-    if ((level === 'burn' || craft === 'striker' && level === 'push') && tun.weave() && quality >= 0.8 && ctx.bike().cadence3s >= tun.cadence()) { roll = { at: began, dur, dir: dir > 0 ? -1 : 1 }; lastRoll = t; emit('barrelRoll'); }
+    if ((level === 'burn' || craft === 'striker' && level === 'push') && tun.weave() && quality >= 0.8 && Math.max(cadFast, ctx.bike().cadence3s) >= tun.cadence()) { roll = { at: began, dur, dir: dir > 0 ? -1 : 1 }; lastRoll = t; emit('barrelRoll'); }
     emit('flank', { station, rider }); reauthor();
   };
   const goTo = (st: number, rider = true) => { for (let k = 0; k < 2 && station !== st; k++) flankMove(Math.sign(st - station), rider); };
   /** After a route change: shots and warned beams that would now connect with an on-band ship are spent as grazes. */
   const reauthor = () => {
-    if (!(quality >= 0.8 && ctx.bike().cadence3s >= tun.cadence())) return;
+    if (!(quality >= 0.8 && Math.max(cadFast, ctx.bike().cadence3s) >= tun.cadence())) return;
     for (const b of bolts) if (!b.open && b.vy > 0.5 && !b.evaded && missDistance(route, t, b.x, b.y, b, SHIP_Y) < ROUTE.clearance) { effect('graze', b.x, b.y); b.y = 200; }
     for (let i = beams.length - 1; i >= 0; i--) { const bm = beams[i]; if (!bm.fired && !bm.open && [0, 0.08, 0.16, 0.24].some(d => Math.abs(routeX(route, bm.fireAt + d) - bm.x) < ROUTE.clearance)) beams.splice(i, 1); }
   };
@@ -353,6 +355,9 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     update(dt) {
       if (done) return;
       const bike = ctx.bike(), pressed = ctx.input().pressed;
+      // Fast-smoothed instantaneous cadence responds to spin-ups within ~0.35s instead of waiting on the 3s average.
+      cadFast = fastCadence(cadFast, bike.raw.cadence, dt, tun.cadSmooth());
+      const liveCadence = Math.max(cadFast, bike.cadence3s);
       if (menu) {
         // Left / up go back through the flyable craft, right / down forward.
         const step = pressed.has('left') || pressed.has('up') ? -1 : pressed.has('right') || pressed.has('down') ? 1 : 0;
@@ -362,7 +367,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
           if (a.type === 'craft' && a.craft && CRAFTS.includes(a.craft) && canFly(a.craft)) craft = a.craft;
           if (a.type === 'launch') launch();
         }
-        if (bike.cadence3s > 30) menuT += dt;
+        if (liveCadence > 30) menuT += dt;
         if (menuT >= 20) launch();
         return;
       }
@@ -402,7 +407,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const lift0 = erg ? 0 : rank(level), sBand = STRIKER_SIM[level];
       const floor = protectedRide ? 0 : erg ? scaled * 0.85 : striker ? sBand[0] : tun.floor() + lift0 * 0.02;
       const ceiling = protectedRide ? 0 : erg ? scaled * 1.15 : striker ? sBand[1] : tun.ceiling() + lift0 * 0.015;
-      const pedalling = bike.cadence3s >= tun.cadence();
+      const pedalling = liveCadence >= tun.cadence();
       const under = !pedalling || bike.ftpFraction < floor;
       const over = ceiling > 0 && bike.ftpFraction > ceiling;
       settleLeft = Math.max(0, settleLeft - dt);
@@ -418,7 +423,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       // The spin ask is relative to the rider's own cruising cadence (learned slowly while cruising); the Escort has none.
       if (craft !== 'escort' && level === 'cruise' && pedalling && !protectedRide && t > tun.start()) cadBase = clamp(cadBase + (bike.cadence3s - cadBase) * (1 - Math.exp(-dt / 90)), 75, 98);
       rpmAsk = craft !== 'escort' && level !== 'cruise' ? spinAsk(level) : null;
-      driveMet = level === 'cruise' || pedalling && !under && (rpmAsk === null || bike.cadence3s >= rpmAsk - 2);
+      driveMet = level === 'cruise' || pedalling && !under && (rpmAsk === null || liveCadence >= rpmAsk - 2);
       if (level !== 'cruise') held[level] += (Number(driveMet) - held[level]) * (1 - Math.exp(-dt / 20));
       missS = level !== 'cruise' && !driveMet ? missS + dt : 0; exposed = missS > tun.driveGrace();
       // Ground speed: earned. Missing a push or burn falls back one level; cruising speed never depends on effort.
@@ -834,7 +839,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     },
     hud(): GameHud {
       const hard = craft === 'striker' && level !== 'cruise' && coverLeft <= 0 && rejoinLeft <= 0;
-      return { gears: gears(), targetZone: { min: coverLeft > 0 || rejoinLeft > 0 ? 1 : hard ? 3 : 2, max: hard ? 3 : 2, source: 'power', label: menu ? 'Choose your craft' : effort.status === 'recover' ? 'Easy spin' : level === 'burn' ? 'Burn' : level === 'push' ? 'Push' : 'Hold Zone 2' },
+      const touchControls: Button[] = menu ? [] : ['left', 'right', 'a', ...(eliteHint !== 0 ? ['z' as const] : [])];
+      return { gears: gears(), touchControls, targetZone: { min: coverLeft > 0 || rejoinLeft > 0 ? 1 : hard ? 3 : 2, max: hard ? 3 : 2, source: 'power', label: menu ? 'Choose your craft' : effort.status === 'recover' ? 'Easy spin' : level === 'burn' ? 'Burn' : level === 'push' ? 'Push' : 'Hold Zone 2' },
         ...(rpmAsk !== null ? { targetCadence: { min: rpmAsk, max: rpmAsk + 15, label: level === 'burn' ? 'Burn · spin up' : 'Push · spin up' } } : {}),
         ...(menu ? { playControls: flightControls() } : {}),
         controls: menu ? [{ button: 'dpad', label: 'Craft' }, { button: 'a', label: 'Launch' }] : flightControls() };

@@ -83,7 +83,7 @@ export function WarmupStage({ profile, profiles, hud, restartKey, driveInVisible
       renderer.current = r;
     });
     return () => { disposed = true; renderer.current?.unmount(); renderer.current = null; };
-  }, [profile?.id, lookKey, profile?.settings.units]);
+  }, [profile?.id, lookKey, profile?.settings.units, profile?.settings.reducedMotion]);
   useEffect(() => { renderer.current?.setInsets?.(readInsets()); }, [hud]);
 
   // frame loop, input, screen kept awake

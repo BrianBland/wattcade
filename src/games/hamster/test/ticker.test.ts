@@ -45,3 +45,12 @@ it('clamps to a narrower strip and restarts for a fresh session', () => {
   expect(t.frame(long, 0, 100, measure).offset).toBe(100);
   expect(t.frame({ id: 0, text: 'A fresh box.' }, 0, 100, measure)).toEqual({ text: 'A fresh box.', offset: 100 });
 });
+
+it('stays static at offset 0 in reduced-motion mode and updates immediately to new headlines', () => {
+  const t = new NewsTicker();
+  // Positive baseline: normal mode crawls from the right edge.
+  expect(t.frame(long, 1, 200, measure, false).offset).toBe(200 - TICKER_SPEED);
+  // Reduced-motion mode: static at left edge, immediately displays latest headline.
+  expect(t.frame(long, 2, 200, measure, true)).toEqual({ text: long.text, offset: 0 });
+  expect(t.frame(short, 2, 200, measure, true)).toEqual({ text: short.text, offset: 0 });
+});

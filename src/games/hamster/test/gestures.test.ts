@@ -62,3 +62,36 @@ it('pauses and resumes the news without sending a game action', () => {
   pointer('pointerdown', 500, 420); expect(ticker.paused).toBe(false);
   expect(send).not.toHaveBeenCalled();
 });
+
+it('spawns panel buy sparks into uiParts and suppresses camera trauma under reducedMotion', () => {
+  const mkSnap = (buySeq: number) => ({
+    t: 1, bank: 1000, rate: 100, hamRate: 10, legRate: 90, k: -0.4, equiv: '', mono: 1, monoCap: 2, monoTrend: 0,
+    era: 0, eraName: 'The Shoebox', eraBlurb: '', gens: [{ name: 'Hamster', owned: 1 }], totalOwned: buySeq,
+    tabs: [{ id: 'gens', label: 'Hamsters', badge: false }], tab: 'gens', row: 0, items: [],
+    toasts: [], cues: [], news: { id: 0, text: 'hi' }, effects: [], golden: null, strike: null, trial: null, rage: null, spin: null,
+    cadence: 85, power: 130, zone: 2, hardZone: 2, unionOn: true, pepUses: 0, giant: false, glow: false,
+    vibesOn: ['shake'], buySeq, rebirths: 0, seeds: 0, potentialSeeds: 0, armed: false, hooks: { storm: false, golden: false },
+  });
+  type FeelState = {
+    uiParts: unknown[]; motion: number; trauma: { offset(t: number, s?: number): { x: number; y: number } };
+    spawn(s: unknown, scene: { x: number; y: number; w: number; h: number }, panel: { x: number; y: number; w: number; h: number }, vibes: Set<string>, stopped: boolean, dt: number): void;
+  };
+  const run = (reducedMotion: boolean) => {
+    const r = new HamsterRenderer();
+    const h = document.createElement('div'); document.body.append(h);
+    r.mount(h, { profile: { settings: { reducedMotion } } as Profile, send });
+    const st = r as unknown as FeelState;
+    const box = { x: 0, y: 0, w: 400, h: 400 };
+    st.spawn(mkSnap(0), box, box, new Set(['shake']), false, 0.016);
+    st.spawn(mkSnap(1), box, box, new Set(['shake']), false, 0.016);
+    const out = { uiSparks: st.uiParts.length, offset: st.trauma.offset(1.23, st.motion) };
+    r.unmount(); h.remove();
+    return out;
+  };
+  const normal = run(false);
+  expect(normal.uiSparks).toBeGreaterThan(0);
+  expect(Math.hypot(normal.offset.x, normal.offset.y)).toBeGreaterThan(0);
+  const reduced = run(true);
+  expect(reduced.uiSparks).toBeGreaterThan(0);
+  expect(reduced.offset).toEqual({ x: 0, y: 0, z: 0 });
+});

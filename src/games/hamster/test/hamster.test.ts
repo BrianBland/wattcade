@@ -77,6 +77,18 @@ describe('hamster sim', () => {
     expect(snap().rate).toBe(0);
     expect(snap().unionOn).toBe(false);
   });
+  it('fast cadence wakes hamsters within 0.5 s of pedaling instead of waiting on 3 s cadence smoothing', () => {
+    const { s, snap } = session({ script: 'idle', gameData: { v: 1, gens: [10], bank: 0 } });
+    s.step(secs(5));
+    expect(snap().unionOn).toBe(false);
+    // Start pedaling abruptly from 0 -> 85 rpm: cadence3s lags behind, but fastCadence wakes unionOn quickly.
+    s.fakeBike!.useScript({ name: 'go', description: '', cadence: () => 85, powerFtp: () => 0.65 });
+    s.step(secs(0.5));
+    expect(s.ctx.bike().cadence3s).toBeLessThan(35);
+    expect(snap().unionOn).toBe(true);
+    expect(snap().cadence).toBeGreaterThanOrEqual(35);
+    expect(snap().hamRate).toBeGreaterThan(0);
+  });
   it('Mind-Numbing builds in steady Z2', () => {
     const { s, snap } = session();
     s.step(secs(240));

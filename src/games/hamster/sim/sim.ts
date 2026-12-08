@@ -1,4 +1,5 @@
 import type { ControlHint, GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
+import { damp, fastCadence } from '../../../core/feel';
 import { personalFtp, powerCurve } from '../../../progression/powerProfile';
 import {
   ERAS, GENS, LEGS, MONOS, NEWS, PEPTIDES, PEPTIDE_NEWS, SPECIALS, UPG_TIERS, VIBES, eraOfGen,
@@ -55,6 +56,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     costStep: T.num('costStep', 13.8, 2, 40, 0.1, 'Cost ratio between generator tiers'),
     growth: T.num('growth', 1.22, 1.01, 1.5, 0.01, 'Per-owned cost growth'),
     unionCadence: T.num('unionCadence', 35, 0, 90, 1, 'Hamsters only run while your cadence is at least this (rpm)'),
+    cadenceTauS: T.num('cadenceTauS', 0.35, 0.05, 2, 0.05, 'Fast cadence smoothing time constant (s)'),
     zone1Eff: T.num('zone1Eff', 0.5, 0, 1, 0.05, 'Hamster efficiency in Zone 1'),
     monoBase: T.num('monoBase', 2, 1, 10, 0.5, 'Base Mind-Numbing cap'),
     monoGainPerMin: T.num('monoGainPerMin', 0.4, 0.05, 5, 0.05, 'Mind-Numbing gain per minute in Zone 2'),
@@ -120,7 +122,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   const autopilot = !!opts.autopilot;
 
   // ---------- transient ----------
-  let t = 0, mono = 1, monoTrend = 0, cadEma = 0, rate = 0, hamRate = 0, legRate = 0, unionOn = false;
+  let t = 0, mono = 1, monoTrend = 0, cadEma = 0, fastCad = 0, rate = 0, hamRate = 0, legRate = 0, unionOn = false;
   let milesAt = 0, badgeAt = -1, badges: Partial<Record<TabId, boolean>> = {};
   let tab: TabId = 'gens', row = 0, armedUntil = -1, buySeq = 0, saveAt = 30, autoAt = 2, apAt = 1;
   const effects: Effect[] = [];
@@ -161,8 +163,8 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   const upgCost = (i: number, k: number) => genBaseCost(econ(), i) * UPG_TIERS[k].costX;
   const potentialSeeds = () => Math.floor(Math.cbrt(S.life / tun.seedUnitJ()));
 
-  function computeRate(b: Readonly<{ power3s: number; cadence3s: number; effortZone: number }>) {
-    unionOn = b.cadence3s >= tun.unionCadence() && b.cadence3s > 0;
+  function computeRate(b: Readonly<{ power3s: number; effortZone: number }>, cadence: number) {
+    unionOn = cadence >= tun.unionCadence() && cadence > 0;
     const zoneEff = b.effortZone <= 1 ? tun.zone1Eff() : 1;
     const strikeMult = strike?.phase === 'active' ? 0.1 : 1;
     const rageMult = rage ? -0.25 : 1;
@@ -480,7 +482,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
 
   // ---------- monotony ----------
   function updateMono(dt: Seconds, zone: number, hard: number, cadence: number) {
-    cadEma += (cadence - cadEma) * Math.min(1, dt / 20);
+    cadEma = damp(cadEma, cadence, 1 / 20, dt);
     const cap = monoCap();
     const frozen = !!(strike?.phase === 'active' || trial?.phase === 'active' || rage || (golden && bursting(tun.goldenCatchS(), hard, ctx.bike().ftpFraction))) || effects.some((e) => e.kind === 'nodecay' && t >= e.from);
     const prev = mono;
@@ -578,14 +580,16 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   function update(dt: Seconds) {
     t += dt;
     const b = ctx.bike();
-    const zone = b.effortZone, cadence = b.cadence3s;
+    const zone = b.effortZone;
+    fastCad = fastCadence(fastCad, b.raw.cadence, dt, tun.cadenceTauS());
+    const cadence = fastCad;
     // short efforts (golden hamster, strikes, rage) also count power zone: HR lags far too much for a 6 s sprint
     const hard = Math.max(zone, Math.min(5, b.powerZone));
     handleInput();
     for (let i = effects.length - 1; i >= 0; i--) if (t >= effects[i].until) effects.splice(i, 1);
     for (const k of Object.keys(tol)) tol[k] = Math.max(0, tol[k] - dt / 480);
     updateEvents(dt, hard, cadence, b.ftpFraction);
-    computeRate(b);
+    computeRate(b, cadence);
     updateMono(dt, zone, hard, cadence);
     const gain = rate * dt;
     S.bank = Math.max(0, S.bank + gain);
@@ -628,7 +632,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       trial: trial ? { phase: trial.phase, left: trial.until - t, duration: tun.trialS(), ftpFraction: tun.trialFtp(), compliance: trial.total > 0 ? trial.ok / trial.total : 1 } : null,
       rage: rage ? { left: rage.until - t, progress: rage.progress, need: tun.rageNeedS(), targetW: burstTargetW(tun.rageNeedS()), active: bursting(tun.rageNeedS(), hard, b.ftpFraction) } : null,
       spin: spin ? { left: spin.until - t, progress: spin.progress, need: tun.spinNeedS(), rpm: tun.spinRpm() } : null,
-      cadence: b.cadence3s, power: b.power3s, zone: b.effortZone, hardZone: hard, unionOn,
+      cadence: t > 0 ? fastCad : b.raw.cadence, power: b.power3s, zone: b.effortZone, hardZone: hard, unionOn,
       pepUses: S.pepUses, giant: effects.some((x) => x.id === 'mk'), glow: effects.some((x) => x.id === 'stack' || x.id === 'frenzy'),
       vibesOn: [...vibesOn], buySeq, rebirths: S.rebirths, seeds: S.seeds, potentialSeeds: potentialSeeds(), armed: t < armedUntil,
       hooks: { storm: !!(strike || golden || rage), golden: !!golden },

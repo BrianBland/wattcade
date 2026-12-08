@@ -15,12 +15,16 @@ export class NewsTicker {
   private seen = -1;
   private x = 0;
 
-  frame(news: Headline, dt: number, width: number, measure: (text: string) => number) {
+  frame(news: Headline, dt: number, width: number, measure: (text: string) => number, staticMode = false) {
     width = Math.max(1, width);
     if (!this.current || news.id < this.seen) {
       this.current = { ...news }; this.pending = null; this.x = width;
     } else if (news.id !== this.seen) this.pending = { ...news };
     this.seen = news.id;
+    if (staticMode) {
+      if (this.pending) { this.current = this.pending; this.pending = null; }
+      return { text: this.current.text, offset: 0 };
+    }
     if (!this.paused) {
       this.x -= Math.max(0, dt) * TICKER_SPEED;
       if (this.x < -measure(this.current.text)) {

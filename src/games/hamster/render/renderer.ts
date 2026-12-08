@@ -1,6 +1,6 @@
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { play, unlockAudio, type SfxName } from '../../../audio/sfx';
-import { isReducedMotion } from '../../../core/feel';
+import { createSpring, createTrauma, damp, isReducedMotion, motionScale } from '../../../core/feel';
 import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
@@ -50,9 +50,10 @@ export class HamsterRenderer implements GameRenderer {
   private send?: (a: unknown) => void;
   private last = 0; private time = 0; private spin = 0; private hue = 0;
   private parts: Particle[] = [];
+  private uiParts: Particle[] = [];
   private lastCue = -1; private lastBuy = -1; private deliveredAt = -Infinity; private lastOwned = -1; private lastToast = -1; private textAcc = 0;
   private prevEra = -1; private trans: { from: number; t0: number } | null = null; private eraBanner: { text: string; sub: string; t0: number } | null = null;
-  private shake = 0; private scroll = 0; private shownBank = 0; private bankPulse = 0;
+  private trauma = createTrauma(2.4); private bankSpring = createSpring(240, 14, 0.85, 1.2); private scroll = 0; private shownBank = 0;
   private ticker = new NewsTicker();
   private tickerRect: Rect | null = null;
   private tabRects: Array<Rect & { i: number }> = [];
@@ -112,9 +113,11 @@ export class HamsterRenderer implements GameRenderer {
   };
 
   private reducedMotion = false;
+  private motion = 1;
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
     this.send = ctx.send;
     this.reducedMotion = isReducedMotion(ctx.profile);
+    this.motion = motionScale(ctx.profile);
     this.insetB = ctx.insets?.bottom ?? 0;
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;background:#0b0812;touch-action:none';
@@ -146,13 +149,14 @@ export class HamsterRenderer implements GameRenderer {
     const now = performance.now() / 1000, dt = this.last ? Math.min(0.1, now - this.last) : 0.016; this.last = now;
     this.time += dt; this.hue = (this.hue + dt * 90) % 360;
     const vibes = new Set(s.vibesOn), stopped = !s.unionOn;
-    const speed = bike.cadence3s / 60;
+    const speed = (s.t > 0 ? s.cadence : bike.raw.cadence) / 60;
     this.spin += speed * TAU * dt;
     this.audio(s);
     // the counter eases toward the real bank (in log space so big jumps still feel smooth)
     if (this.shownBank <= 0 || s.bank < this.shownBank * 0.5 || s.bank <= 0) this.shownBank = s.bank;
-    else this.shownBank = Math.exp(Math.log(this.shownBank) + (Math.log(Math.max(1e-9, s.bank)) - Math.log(this.shownBank)) * Math.min(1, dt * 10));
-    this.bankPulse = Math.max(0, this.bankPulse - dt * 3);
+    else this.shownBank = Math.exp(damp(Math.log(this.shownBank), Math.log(Math.max(1e-9, s.bank)), 10, dt));
+    this.bankSpring.step(dt);
+    this.trauma.tick(dt);
 
     const W = this.W, H = this.H;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -165,18 +169,24 @@ export class HamsterRenderer implements GameRenderer {
 
     // ---------- scene ----------
     g.save();
-    if (this.shake > 0) {
-      this.shake -= dt;
-      if (!this.reducedMotion) { const a = this.shake * 30; g.translate((Math.random() - 0.5) * a, (Math.random() - 0.5) * a); }
+    const sh = this.trauma.offset(this.time, this.motion);
+    let sx = sh.x * 16, sy = sh.y * 16;
+    if (this.motion > 0 && (s.effects.some((e) => e.id === 'pre') || s.rage)) {
+      sx += Math.sin(this.time * 53.7) * 1.6; sy += Math.cos(this.time * 41.3) * 1.6;
     }
-    if (!this.reducedMotion && (s.effects.some((e) => e.id === 'pre') || s.rage)) g.translate((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3);
+    if (sx !== 0 || sy !== 0) g.translate(sx, sy);
     g.beginPath(); g.rect(scene.x, scene.y, scene.w, scene.h); g.clip();
     const st: SceneState = { delivery: Math.max(0, 1 - (this.time - this.deliveredAt) / 2.5), s, time: this.time, spin: this.spin, speed, vibes, strikeOn: s.strike?.phase === 'active', stopped, hue: this.hue };
     const tr = this.trans && this.time - this.trans.t0 < 2.4 ? this.trans : null;
     if (tr) {
       const p = (this.time - tr.t0) / 2.4, e = p * p * (3 - 2 * p), cx = scene.x + scene.w / 2, cy = scene.y + scene.h / 2;
-      g.save(); g.translate(cx, cy); g.scale(3 - 2 * e, 3 - 2 * e); g.translate(-cx, -cy); SCENES[s.era](g, scene, st); g.restore();
-      g.save(); g.globalAlpha = 1 - e; g.translate(cx, cy); const k = 1 - 0.92 * e; g.scale(k, k); g.rotate(e * 1.5); g.translate(-cx, -cy); SCENES[tr.from](g, scene, st); g.restore();
+      if (this.reducedMotion) {
+        SCENES[s.era](g, scene, st);
+        g.save(); g.globalAlpha = 1 - e; SCENES[tr.from](g, scene, st); g.restore();
+      } else {
+        g.save(); g.translate(cx, cy); g.scale(3 - 2 * e, 3 - 2 * e); g.translate(-cx, -cy); SCENES[s.era](g, scene, st); g.restore();
+        g.save(); g.globalAlpha = 1 - e; g.translate(cx, cy); const k = 1 - 0.92 * e; g.scale(k, k); g.rotate(e * 1.5); g.translate(-cx, -cy); SCENES[tr.from](g, scene, st); g.restore();
+      }
     } else SCENES[s.era](g, scene, st);
     this.vibeOverlays(g, scene, s, vibes);
     this.pepOverlays(g, scene, s);
@@ -185,7 +195,7 @@ export class HamsterRenderer implements GameRenderer {
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)'); g.fillStyle = vg; g.fillRect(scene.x, scene.y, scene.w, scene.h);
     if (stopped) this.breakOverlay(g, scene, F);
     if (s.golden) this.drawGolden(g, s, scene);
-    this.drawParticles(g, dt, F);
+    this.parts = this.drawParticles(g, this.parts, dt, F);
     this.drawHeader(g, s, scene, F);
     this.drawEvents(g, s, scene, F);
     this.drawToasts(g, s, scene, F);
@@ -194,6 +204,11 @@ export class HamsterRenderer implements GameRenderer {
     g.restore();
 
     this.drawPanel(g, s, panel, F, dt);
+    if (this.uiParts.length) {
+      g.save(); g.beginPath(); g.rect(panel.x, panel.y, panel.w, panel.h); g.clip();
+      this.uiParts = this.drawParticles(g, this.uiParts, dt, F);
+      g.restore();
+    }
 
     // keep backgrounds full-bleed: stretch the last rows above the HUD down over the band it covers
     const band = H - UH;
@@ -211,18 +226,24 @@ export class HamsterRenderer implements GameRenderer {
   }
   private spawn(s: HamsterSnapshot, scene: Box, panel: Box, vibes: Set<string>, stopped: boolean, dt: number) {
     if (this.lastBuy < 0) this.lastBuy = s.buySeq;
-    if (this.lastOwned >= 0 && s.totalOwned > this.lastOwned) this.deliveredAt = this.time;
+    const hired = this.lastOwned >= 0 && s.totalOwned > this.lastOwned;
+    if (hired) this.deliveredAt = this.time;
     this.lastOwned = s.totalOwned;
     if (s.buySeq > this.lastBuy) {
-      this.lastBuy = s.buySeq; this.bankPulse = 1;
-      if (vibes.has('shake')) this.shake = 0.3;
-      const row = this.rowRects.find((r) => r.i === s.row), cx = row ? row.x + 32 : panel.x + 40, cy = row ? row.y + row.h / 2 : panel.y + 120;
-      for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, v = 80 + Math.random() * 220; this.parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: 0, max: 0.7, kind: 'spark', color: i % 2 ? C.gold : '#fff', size: 3, rot: 0 }); }
-      if (vibes.has('confetti')) for (let i = 0; i < 80; i++) this.parts.push({ x: scene.x + Math.random() * scene.w, y: scene.y - 10, vx: (Math.random() - 0.5) * 80, vy: 40 + Math.random() * 160, life: 0, max: 3, kind: 'confetti', color: `hsl(${Math.random() * 360},90%,60%)`, size: 7, rot: Math.random() * 6 });
+      this.lastBuy = s.buySeq;
+      this.bankSpring.impulse(1.8);
+      if (vibes.has('shake')) this.trauma.add(0.75);
+      const row = this.rowRects.find((r) => r.i === s.row), cx = row ? row.x + 36 : panel.x + 40, cy = row ? row.y + row.h / 2 : panel.y + 120;
+      for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, v = 70 + Math.random() * 200; this.uiParts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70, life: 0, max: 0.65, kind: 'spark', color: i % 2 ? C.gold : '#fff', size: 3.2, rot: 0 }); }
+      if (hired) for (let i = 0; i < 10; i++) { const a = Math.random() * TAU, v = 50 + Math.random() * 140; this.parts.push({ x: scene.x + scene.w * 0.26, y: scene.y + scene.h * 0.65, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70, life: 0, max: 0.75, kind: 'spark', color: i % 2 ? C.gold : C.green, size: 3, rot: 0 }); }
+      if (vibes.has('confetti') && !this.reducedMotion) for (let i = 0; i < 80; i++) this.parts.push({ x: scene.x + Math.random() * scene.w, y: scene.y - 10, vx: (Math.random() - 0.5) * 80, vy: 40 + Math.random() * 160, life: 0, max: 3, kind: 'confetti', color: `hsl(${Math.random() * 360},90%,60%)`, size: 7, rot: Math.random() * 6 });
     }
     for (const t of s.toasts) if (t.id > this.lastToast) {
       this.lastToast = t.id;
-      if (t.kind === 'milestone' || t.kind === 'era') this.firework(scene.x + scene.w * (0.2 + Math.random() * 0.6), scene.y + scene.h * (0.25 + Math.random() * 0.2), t.kind === 'era' ? 80 : 36);
+      if (t.kind === 'milestone' || t.kind === 'era') {
+        this.trauma.add(t.kind === 'era' ? 0.65 : 0.25);
+        this.firework(scene.x + scene.w * (0.2 + Math.random() * 0.6), scene.y + scene.h * (0.25 + Math.random() * 0.2), t.kind === 'era' ? 80 : 36);
+      }
     }
     if (this.prevEra >= 0 && s.era !== this.prevEra) {
       this.trans = { from: this.prevEra, t0: this.time };
@@ -244,9 +265,9 @@ export class HamsterRenderer implements GameRenderer {
     const hue = Math.random() * 360;
     for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = 60 + Math.random() * 220; this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 1.2 + Math.random() * 0.6, kind: 'fw', color: `hsl(${hue + Math.random() * 60},95%,65%)`, size: 2.6, rot: 0 }); }
   }
-  private drawParticles(g: CanvasRenderingContext2D, dt: number, F: Font) {
+  private drawParticles(g: CanvasRenderingContext2D, list: Particle[], dt: number, F: Font): Particle[] {
     const keep: Particle[] = [];
-    for (const p of this.parts) {
+    for (const p of list) {
       p.life += dt; if (p.life >= p.max) continue;
       p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 5;
       if (p.kind === 'fw' || p.kind === 'spark') { p.vy += 160 * dt; p.vx *= 0.99; }
@@ -262,7 +283,7 @@ export class HamsterRenderer implements GameRenderer {
       keep.push(p);
     }
     g.globalAlpha = 1;
-    this.parts = keep.length > 900 ? keep.slice(-900) : keep;
+    return keep.length > 900 ? keep.slice(-900) : keep;
   }
 
   // ---------- scene overlays ----------
@@ -329,10 +350,10 @@ export class HamsterRenderer implements GameRenderer {
   }
   private pepOverlays(g: CanvasRenderingContext2D, b: Box, s: HamsterSnapshot) {
     const has = (id: string) => s.effects.some((e) => e.id === id);
-    if (has('pre')) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; for (let i = 0; i < 16; i++) { const y = b.y + ((i * 97 + this.time * 30) % b.h), x = b.x + b.w - ((this.time * 1400 + i * 211) % (b.w + 300)); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 120, y); g.stroke(); } }
+    if (has('pre') && !this.reducedMotion) { g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; for (let i = 0; i < 16; i++) { const y = b.y + ((i * 97 + this.time * 30) % b.h), x = b.x + b.w - ((this.time * 1400 + i * 211) % (b.w + 300)); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 120, y); g.stroke(); } }
     if (has('crash')) { g.fillStyle = 'rgba(60,60,70,0.4)'; g.fillRect(b.x, b.y, b.w, b.h); }
     if (has('tren') || s.rage) {
-      const p = 0.35 + 0.25 * Math.sin(this.time * (s.rage ? 12 : 5));
+      const p = this.reducedMotion ? 0.3 : 0.35 + 0.25 * Math.sin(this.time * (s.rage ? 12 : 5));
       const vg = g.createRadialGradient(b.x + b.w / 2, b.y + b.h / 2, Math.min(b.w, b.h) * 0.3, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) * 0.7);
       vg.addColorStop(0, 'rgba(255,0,0,0)'); vg.addColorStop(1, `rgba(220,0,0,${p})`); g.fillStyle = vg; g.fillRect(b.x, b.y, b.w, b.h);
     }
@@ -361,7 +382,7 @@ export class HamsterRenderer implements GameRenderer {
     const lw = narrow ? b.w - pad * 2 : Math.min(360, b.w * 0.5 - pad * 1.5), lx = b.x + pad, ly = b.y + pad;
     // bank card
     this.glass(g, lx, ly, lw, 92);
-    const scale = 1 + this.bankPulse * 0.06;
+    const scale = 1 + (this.bankSpring.value - 1) * this.motion;
     g.save(); g.translate(lx + 16, ly + 44); g.scale(scale, scale);
     const bankTxt = fmtJ(this.shownBank);
     g.font = F(Math.min(36, lw / 9), 900);
@@ -428,7 +449,7 @@ export class HamsterRenderer implements GameRenderer {
       g.save(); rr(g, x, y, w, h, 16); g.clip();
       const ag = g.createLinearGradient(x, 0, x + w * 0.5, 0); ag.addColorStop(0, accent.replace(')', ',0.28)').replace('rgb', 'rgba')); ag.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = ag; g.fillRect(x, y, w, h); g.restore();
-      const sc = pulse ? 1 + 0.08 * Math.sin(this.time * 8) : 1;
+      const sc = pulse && !this.reducedMotion ? 1 + 0.08 * Math.sin(this.time * 8) : 1;
       g.save(); g.translate(x + 32, y + 36); g.scale(sc, sc); g.font = F(30); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(icon, 0, 10); g.restore();
       g.textAlign = 'left';
       g.font = F(15, 900); g.fillStyle = C.text; this.wrap(g, title, x + 62, y + 26, w - 78, 16, 1);
@@ -487,26 +508,30 @@ export class HamsterRenderer implements GameRenderer {
     g.fillStyle = '#302538'; g.font = F(b.w < 480 ? 9 : 10, 900);
     g.fillText(this.ticker.paused ? 'NEWS PAUSED' : 'HAMSTER NEWS', b.x + 12, y + 20);
     g.font = F(8, 700); g.fillText(this.ticker.paused ? 'TAP TO RESUME' : 'TRUTH, AS BUDGETED', b.x + 12, y + 32);
-    const x = b.x + badge + 10, width = Math.max(1, b.w - badge - 64);
+    const x = b.x + badge + 10, width = Math.max(1, b.w - badge - (this.reducedMotion ? 20 : 64));
     g.font = F(13, 600);
-    const frame = this.ticker.frame(s.news, dt, width, text => g.measureText(text).width);
+    const frame = this.ticker.frame(s.news, dt, width, text => g.measureText(text).width, this.reducedMotion);
     g.save(); g.beginPath(); g.rect(x, y, width, h); g.clip();
     g.fillStyle = '#ffe8a8'; g.fillText(frame.text, x + frame.offset, y + 27);
     g.restore();
-    const cx = b.x + b.w - 22;
-    g.fillStyle = this.ticker.paused ? C.gold : C.dim;
-    if (this.ticker.paused) { g.beginPath(); g.moveTo(cx - 4, y + 15); g.lineTo(cx + 6, y + 22); g.lineTo(cx - 4, y + 29); g.closePath(); g.fill(); }
-    else { g.fillRect(cx - 5, y + 16, 3, 12); g.fillRect(cx + 2, y + 16, 3, 12); }
+    if (!this.reducedMotion) {
+      const cx = b.x + b.w - 22;
+      g.fillStyle = this.ticker.paused ? C.gold : C.dim;
+      if (this.ticker.paused) { g.beginPath(); g.moveTo(cx - 4, y + 15); g.lineTo(cx + 6, y + 22); g.lineTo(cx - 4, y + 29); g.closePath(); g.fill(); }
+      else { g.fillRect(cx - 5, y + 16, 3, 12); g.fillRect(cx + 2, y + 16, 3, 12); }
+    }
   }
   private drawEraBanner(g: CanvasRenderingContext2D, b: Box, F: Font) {
     if (!this.eraBanner || this.time - this.eraBanner.t0 > 4.5) return;
     const p = (this.time - this.eraBanner.t0) / 4.5, a = p < 0.08 ? p / 0.08 : p > 0.8 ? (1 - p) * 5 : 1;
     const cx = b.x + b.w / 2, cy = b.y + b.h * 0.45;
     g.save(); g.globalAlpha = a;
-    g.save(); g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 16; i++) { const an = this.time * 0.4 + (i / 16) * TAU; g.fillStyle = `hsla(${(this.hue + i * 22) % 360},100%,60%,0.12)`; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, b.w, an, an + 0.12); g.closePath(); g.fill(); }
-    g.restore();
-    const sc = 0.7 + 0.3 * ease(p * 6);
+    if (!this.reducedMotion) {
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 16; i++) { const an = this.time * 0.4 + (i / 16) * TAU; g.fillStyle = `hsla(${(this.hue + i * 22) % 360},100%,60%,0.12)`; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, b.w, an, an + 0.12); g.closePath(); g.fill(); }
+      g.restore();
+    }
+    const sc = this.reducedMotion ? 1 : 0.7 + 0.3 * ease(p * 6);
     g.translate(cx, cy); g.scale(sc, sc); g.textAlign = 'center';
     g.font = F(14, 900); g.fillStyle = C.dim; g.fillText('NEW ERA UNLOCKED', 0, -44);
     g.font = F(Math.min(54, b.w / 11), 900);
@@ -572,7 +597,7 @@ export class HamsterRenderer implements GameRenderer {
     else if (this.selected.row !== s.row && this.tappedRow !== s.row) this.manualScroll = false;
     this.selected = { tab: s.tab, row: s.row }; this.tappedRow = null;
     this.scroll = Math.max(0, Math.min(this.maxScroll, this.scroll));
-    if (!this.manualScroll) this.scroll += (Math.max(0, target) - this.scroll) * Math.min(1, dt * 12);
+    if (!this.manualScroll) this.scroll = damp(this.scroll, Math.max(0, target), 12, dt);
     this.rowRects = [];
     g.save(); g.beginPath(); g.rect(p.x, listY, p.w, listH); g.clip();
     const cheap = s.effects.some((e) => e.kind === 'cheap');

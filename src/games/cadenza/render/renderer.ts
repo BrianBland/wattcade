@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, MusicFx, Profile } from '../../../contracts';
 import { play } from '../../../audio/sfx';
+import { createTrauma } from '../../../core/feel';
 import type { CadenzaSnapshot } from '../sim/sim';
 import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
 import { Blocks } from './blocks';
-import { createChaseCameraScratch, solveChaseCamera } from './camera';
+import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
 import { City } from './city';
@@ -33,6 +34,7 @@ export class CadenzaRenderer implements GameRenderer {
   private musicFx?: (fx: MusicFx) => void;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insetB = 0;
+  private profile?: Readonly<Profile>;
   private color = '#00f0ff';
   private windowBucket = -1; private track?: Track; private path?: Path; private world = new THREE.Group();
   private blocks?: Blocks; private city?: City; private craft?: Craft; private gauge?: Gauge;
@@ -43,7 +45,7 @@ export class CadenzaRenderer implements GameRenderer {
   private hue = 200; private hueTarget = 200; private lastZone = -1; private lastCue = -1; private lastT = now(); private lastX = 0; private bank = 0;
   private degradation: Degradation = { belowS: 0, level: 0 }; private lastP = 0;
   private steering = new SteeringInterpolation();
-  private shake = 0; private hurt = 0; private down = 0; private lastDown = -1;
+  private trauma = createTrauma(2.2); private hurt = 0; private down = 0; private lastDown = -1;
   private motion = 0.6;
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camUp = new THREE.Vector3(0, 1, 0); private camInit = false;
   private camTarget = new THREE.Vector3(); private camLookTarget = new THREE.Vector3(); private camUpTarget = new THREE.Vector3();
@@ -52,6 +54,7 @@ export class CadenzaRenderer implements GameRenderer {
   private white = new THREE.Color('#ffffff');
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
+    this.profile = ctx.profile;
     this.musicFx = ctx.musicFx;
     this.insetB = ctx.insets?.bottom ?? 0;
     this.color = ctx.profile.color;
@@ -143,10 +146,15 @@ export class CadenzaRenderer implements GameRenderer {
     const t = this.track!, path = this.path!;
     const tNow = now(), dt = Math.min(0.1, tNow - this.lastT); this.lastT = tNow;
     const shipX = this.steering.sample(s, tNow, seek || !!s.menu);
-    const reduced = s.reducedFlash;
     const motionTarget = s.effort.phase === 'recover' ? 0.12 : s.effort.phase === 'cruise' ? 0.55 : 1;
     this.motion += (motionTarget - this.motion) * (1 - Math.exp(-dt / 1.2));
-    const fx = (reduced ? 0.35 : 1) * this.motion;
+    const preFx = cameraMotionFx({
+      profile: this.profile, reducedFlash: s.reducedFlash, motion: this.motion,
+      traumaIntensity: this.trauma.intensity(), roll: 0, launchKick: this.launchKick,
+      drop: s.effort.phase === 'sprint', overdrive: s.overdrive, bass: 0,
+    });
+    const reduced = preFx.reduced, fx = preFx.fx;
+    this.hud.setReducedMotion(reduced);
     U.uMotion.value = fx;
 
     // cues → sounds and callouts (never replay history on mount)
@@ -154,14 +162,14 @@ export class CadenzaRenderer implements GameRenderer {
     for (const c of s.cues) {
       if (c.id <= this.lastCue) continue;
       this.lastCue = c.id;
-      if (c.type === 'effort' && c.data?.phase === 'sprint') { this.flashOnce(0.25 * fx); this.shake = Math.max(this.shake, 0.35); }
+      if (c.type === 'effort' && c.data?.phase === 'sprint') { this.flashOnce(0.25 * preFx.flashScale); this.trauma.add(0.45); }
       else if (c.type === 'dropout') play('lampOut');
       else if (c.type === 'reboot') { play('railReady'); this.hud.pop('REBOOTED', tNow); }
       else if (c.type === 'cleanZone') { play('reward', { vol: 0.6 }); this.hud.pop(`+${c.data?.bonus ?? ''}`, tNow); if (s.effort.phase !== 'recover') this.queueFireworks(tNow, 5); }
       else if (c.type === 'launch' && c.data) {
         const k = ({ perfect: 1, great: 0.66, good: 0.33, weak: 0 } as Record<string, number>)[String(c.data.rating)] ?? 0;
-        this.launchKick = k; this.shake = Math.max(this.shake, 0.7 * k); this.craft.absorb(this.white); this.craft.ring(k);
-        if (k > 0) this.flashOnce(0.3 * fx * k);
+        this.launchKick = k; this.trauma.add(0.75 * k); this.craft.absorb(this.white); this.craft.ring(k);
+        if (k > 0) this.flashOnce(0.3 * preFx.flashScale * k);
         play(k >= 1 ? 'levelup' : k > 0 ? 'reward' : 'deny', { vol: 0.7 });
         if (k >= 1) this.queueFireworks(tNow, 6);
       }
@@ -218,7 +226,7 @@ export class CadenzaRenderer implements GameRenderer {
     const speed = s.menu ? 0 : sampleAt(t.speed, t.hz, p);
     this.blocks!.update(s.blockState, this.craft.group.position, dCraft, this.fr.f, speed, dt, tNow, {
       absorb: (c) => { this.craft!.absorb(c); play('coin', { vol: 0.14, minGapS: 0.05, pitch: 0.9 + 0.3 * Math.random() }); },
-      greyHit: () => { this.craft!.greyHit(); this.shake = 1; this.hurt = 1; },
+      greyHit: () => { this.craft!.greyHit(); this.trauma.add(0.95); this.hurt = 1; },
     });
 
     // the power gauge on the track edges (rpm against 55 in ERG, where the trainer holds the watts)
@@ -253,20 +261,24 @@ export class CadenzaRenderer implements GameRenderer {
     this.camPos.lerp(this.camTarget, 1 - Math.exp(-8 * dt));
     this.camLook.lerp(this.camLookTarget, 1 - Math.exp(-10 * dt));
     this.camUp.lerp(this.camUpTarget, 1 - Math.exp(-5 * dt)).normalize();
-    this.shake = Math.max(0, this.shake - dt * 2.5); this.hurt = Math.max(0, this.hurt - dt * 2);
-    const sh = this.shake * 0.9 * fx;
+    this.trauma.tick(dt); this.hurt = Math.max(0, this.hurt - dt * 2);
+    const camFx = cameraMotionFx({
+      profile: this.profile, reducedFlash: s.reducedFlash, motion: this.motion,
+      traumaIntensity: this.trauma.intensity(), roll, launchKick: this.launchKick,
+      drop, overdrive: s.overdrive, bass: b0,
+    });
+    const sh = camFx.shakeAmp;
     this.camera.position.copy(this.camPos).add(this.s.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.camLook);
-    const fov = 70 + (drop ? 7 : 0) + (s.overdrive ? 6 : 0) + 3 * b0 * fx - 14 * roll + 16 * this.launchKick;
-    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
+    if (Math.abs(this.camera.fov - camFx.fov) > 0.05) { this.camera.fov += (camFx.fov - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
     this.city!.follow(this.camera, this.fr.f, tNow);
 
     const launchDamp = 1 - 0.35 * roll;
     this.post.set({
       bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
-      aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * fx,
-      hurt: this.hurt * fx, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),
+      aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * camFx.aberrScale,
+      hurt: this.hurt * camFx.flashScale, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),
     });
     if (this.lastRecap === -2) this.lastRecap = s.recaps.length - 1;
     else if (s.recaps.length - 1 > this.lastRecap) { this.lastRecap = s.recaps.length - 1; this.hud.recap(s.recaps[this.lastRecap], tNow); }

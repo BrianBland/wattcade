@@ -6,16 +6,17 @@ import { drawShip } from '../../../cosmetics/draw/ships';
 /** Wipeout-flavoured DOM HUD: score, target card, shield, now playing, coaching callout + countdown, launch meter, recaps, pre-game menu. */
 const CSS = `
 .ws-hud { position:absolute; inset:0; pointer-events:none; font-family:'Eurostile','Michroma','Orbitron','Avenir Next Condensed','Arial Narrow',sans-serif; color:#fff; text-transform:uppercase; --acc-t:color-mix(in srgb, var(--acc) 62%, #fff); }
-.ws-box { position:absolute; }
-.ws-score > div > b { display:block; font-size:34px; font-weight:900; font-style:italic; letter-spacing:2px; text-shadow:0 0 12px var(--acc), 0 2px 0 #000; }
-.ws-score > div > span { font:800 14px system-ui; letter-spacing:2px; color:var(--acc-t); text-shadow:0 1px 2px #000; }
-.ws-zone { text-align:right; }
-.ws-zone b { display:block; font-size:28px; font-weight:900; font-style:italic; letter-spacing:3px; color:var(--acc-t); text-shadow:0 0 14px var(--acc), 0 2px 0 #000; }
-.ws-zone span { display:block; font:800 13px system-ui; letter-spacing:2px; text-shadow:0 1px 2px #000; }
-.ws-zone .ok { color:#b6ff3b; } .ws-zone .low { color:#ffb020; }
-.ws-song { font:700 12px system-ui; text-transform:none; text-shadow:0 1px 2px #000; opacity:.9; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.ws-song small { display:block; opacity:.7; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
-.ws-shield { border:2px solid var(--acc); border-radius:4px; background:#0008; transform:skewX(-20deg); overflow:hidden; }
+.ws-box { position:absolute; box-sizing:border-box; }
+.ws-score { padding:6px 12px; border-radius:6px; background:rgba(5,4,12,.58); border:1px solid color-mix(in srgb, var(--acc) 35%, transparent); }
+.ws-score > div > b { display:block; font-size:32px; font-weight:900; font-style:italic; letter-spacing:2px; line-height:1.05; text-shadow:0 0 12px var(--acc), 0 2px 0 #000; }
+.ws-score > div > span { display:block; margin-top:2px; font:800 14px system-ui; letter-spacing:0.8px; color:var(--acc-t); text-shadow:0 1px 2px #000; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ws-zone { text-align:right; padding:6px 12px; border-radius:6px; background:rgba(5,4,12,.58); border:1px solid color-mix(in srgb, var(--acc) 35%, transparent); }
+.ws-zone b { display:block; font-size:28px; font-weight:900; font-style:italic; letter-spacing:3px; line-height:1.05; color:var(--acc-t); text-shadow:0 0 14px var(--acc), 0 2px 0 #000; }
+.ws-zone span { display:block; font:800 15px system-ui; letter-spacing:1.5px; text-shadow:0 1px 2px #000; }
+.ws-zone .ok { color:#b6ff3b; font-size:16px; } .ws-zone .low { color:#ffb020; font-size:16px; }
+.ws-song { padding:4px 10px; border-radius:4px; background:rgba(5,4,12,.5); font:700 13px system-ui; text-transform:none; text-shadow:0 1px 2px #000; opacity:.95; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.ws-song small { display:block; opacity:.75; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+.ws-shield { border:2px solid var(--acc); border-radius:4px; background:#000a; transform:skewX(-20deg); overflow:hidden; }
 .ws-shield i { display:block; height:100%; background:linear-gradient(90deg, var(--acc), #fff); transition:width .2s; }
 .ws-shield.low i { background:linear-gradient(90deg,#ff3d5a,#ffb020); }
 .ws-callout { text-align:center; opacity:0; transition:opacity .35s, transform .35s; transform:scale(.9); }
@@ -33,9 +34,13 @@ const CSS = `
 .ws-row canvas { width:72px; height:48px; flex:none; }
 .ws-row.go { justify-content:center; background:var(--acc); color:#000; font-size:20px; }
 .ws-row.go.f { box-shadow:0 0 20px var(--acc); border-color:#fff; }
-.ws-menu small { font:600 12px system-ui; text-transform:none; opacity:.7; text-align:center; }
-.ws-pop { position:absolute; left:0; top:100%; font-size:26px; font-weight:900; font-style:italic; letter-spacing:3px; white-space:nowrap; color:#fff; text-shadow:0 0 16px var(--acc), 0 2px 0 #000; opacity:0; transform:translateY(6px) scale(.8); transition:opacity .25s, transform .25s; }
+.ws-menu small { font:600 13px system-ui; text-transform:none; opacity:.78; text-align:center; }
+.ws-pop { font-size:26px; font-weight:900; font-style:italic; letter-spacing:3px; line-height:36px; white-space:nowrap; color:#fff; text-shadow:0 0 16px var(--acc), 0 2px 0 #000; opacity:0; transform:translateY(6px) scale(.85); transition:opacity .25s, transform .25s; }
 .ws-pop.on { opacity:1; transform:none; } .ws-pop.bad { color:#9aa0b4; text-shadow:0 2px 0 #000; }
+.ws-hud[data-reduced-motion="true"] .ws-callout b.tick { animation:none; }
+.ws-hud[data-reduced-motion="true"] .ws-callout,
+.ws-hud[data-reduced-motion="true"] .ws-recap,
+.ws-hud[data-reduced-motion="true"] .ws-pop { transition:none; }
 .ws-launch { text-align:center; opacity:0; transition:opacity .2s; }
 .ws-launch.on { opacity:1; }
 .ws-launch .lbl { font-size:22px; font-weight:900; font-style:italic; letter-spacing:5px; text-shadow:0 0 14px var(--acc), 0 2px 0 #000; }
@@ -71,7 +76,7 @@ export class Hud {
   private root: HTMLDivElement;
   private score = this.el('ws-box ws-score'); private zone = this.el('ws-box ws-zone'); private song = this.el('ws-box ws-song');
   private shield = this.el('ws-box ws-shield'); private callout = this.el('ws-box ws-callout'); private menu = this.el('ws-box ws-menu');
-  private launch = this.el('ws-box ws-launch'); private recapEl = this.el('ws-box ws-recap'); private popEl = document.createElement('div');
+  private launch = this.el('ws-box ws-launch'); private recapEl = this.el('ws-box ws-recap'); private popEl = this.el('ws-box ws-pop');
   private scoreText = document.createElement('div');
   private popUntil = 0; private recapUntil = 0; private launchKey = '';
   private send?: (a: unknown) => void;
@@ -80,22 +85,23 @@ export class Hud {
   constructor(container: HTMLElement) {
     if (!document.getElementById('ws-hud-css')) { const st = document.createElement('style'); st.id = 'ws-hud-css'; st.textContent = CSS; document.head.appendChild(st); }
     this.root = document.createElement('div'); this.root.className = 'ws-hud';
-    for (const e of [this.score, this.zone, this.song, this.shield, this.callout, this.menu, this.launch, this.recapEl]) this.root.appendChild(e);
-    this.popEl.className = 'ws-pop'; this.score.append(this.scoreText, this.popEl);
+    for (const e of [this.score, this.zone, this.song, this.shield, this.popEl, this.callout, this.menu, this.launch, this.recapEl]) this.root.appendChild(e);
+    this.score.appendChild(this.scoreText);
     this.shield.appendChild(document.createElement('i'));
     container.appendChild(this.root);
   }
   private el(cls: string) { const d = document.createElement('div'); d.className = cls; return d; }
   setSend(s?: (a: unknown) => void) { this.send = s; }
+  setReducedMotion(on: boolean) { this.root.dataset.reducedMotion = on ? 'true' : 'false'; }
   place(L: Layout) {
     const put = (e: HTMLElement, b: Box) => Object.assign(e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
-    put(this.score, L.score); put(this.zone, L.zone); put(this.song, L.song); put(this.shield, L.shield); put(this.callout, L.callout);
+    put(this.score, L.score); put(this.zone, L.zone); put(this.song, L.song); put(this.shield, L.shield); put(this.popEl, L.pop); put(this.callout, L.callout);
     Object.assign(this.menu.style, { left: `${L.menu.x}px`, width: `${L.menu.w}px`, height: 'auto', maxHeight: `${L.menu.h}px`,
       top: `${L.menu.y + L.menu.h / 2}px`, transform: 'translateY(-50%)' }); put(this.launch, L.launch); put(this.recapEl, L.recap);
   }
   dispose() { this.root.remove(); }
-  /** A short flourish under the score (chain milestones; `bad` = greyed, e.g. a broken chain). */
-  pop(text: string, now: number, bad = false) { this.popEl.textContent = text; this.popEl.className = `ws-pop on${bad ? ' bad' : ''}`; this.popUntil = now + 1.4; }
+  /** A short flourish below the song bar (chain milestones; `bad` = greyed, e.g. a broken chain). */
+  pop(text: string, now: number, bad = false) { this.popEl.textContent = text; this.popEl.className = `ws-box ws-pop on${bad ? ' bad' : ''}`; this.popUntil = now + 1.4; }
   /** End-of-song recap card (shown ~9 s). */
   recap(r: SongRecap, now: number) {
     const ls = r.launches.length ? r.launches.map((x) => `<span style="color:${RATING[x].color}">${RATING[x].icon}</span>`).join(' ') : '—';
@@ -136,12 +142,12 @@ export class Hud {
       this.callout.classList.remove('on');
       this.effortKey = ''; this.calloutUntil = 0;
       this.menu.style.display = 'flex';
-      for (const e of [this.score, this.zone, this.song, this.shield]) e.style.display = 'none';
+      for (const e of [this.score, this.zone, this.song, this.shield, this.popEl]) e.style.display = 'none';
       const m = s.menu, key = JSON.stringify({ ...m, left: Math.ceil(m.left) });
       if (key !== this.lastKey) {
         this.lastKey = key;
         const row = (i: number, label: string, val: string, cls = '') => `<div class="ws-row${m.row === i ? ' f' : ''} ${cls}" data-i="${i}">${label}${val ? `<em>◀ ${val} ▶</em>` : ''}</div>`;
-        this.menu.innerHTML = `<h2>CADENZA</h2><div class="ws-row${m.row === 0 ? ' f' : ''}" data-i="0">Mode<em>Mono</em></div>${row(1, 'Difficulty', m.difficulty)}${row(2, 'Trainer', m.trainer === 'erg' ? 'ERG (holds the watts)' : 'Grade (climbs)')}${row(3, 'Reduced flashing', m.reducedFlash ? 'On' : 'Off')}${row(4, 'Ship<canvas width="144" height="96" aria-label="Ship preview"></canvas>', shipLabel(m.ships.find(s => s.id === m.ship)))}${m.ships.filter(s => s.locked).map(s => `<small>${esc(s.name)} · ${esc(s.hint)}</small>`).join('')}${row(5, `Ride · ${Math.ceil(m.left)}`, '', 'go')}<small>◀▶ / Z A / paddles: steer · follow the target, sprint on the 3-2-1 · casual rests more, elite sprints more</small>`;
+        this.menu.innerHTML = `<h2>CADENZA</h2><div class="ws-row${m.row === 0 ? ' f' : ''}" data-i="0">Mode<em>Mono</em></div>${row(1, 'Difficulty', m.difficulty)}${row(2, 'Trainer', m.trainer === 'erg' ? 'ERG (holds the watts)' : 'Grade (climbs)')}${row(3, 'Reduced flashing', m.reducedFlash ? 'On' : 'Off')}${row(4, 'Ship<canvas width="144" height="96" aria-label="Ship preview"></canvas>', shipLabel(m.ships.find(s => s.id === m.ship)))}${m.ships.filter(s => s.locked).map(s => `<small>${esc(s.name)} · ${esc(s.hint)}</small>`).join('')}${row(5, `Ride · ${Math.ceil(m.left)}`, '', 'go')}<small>◀ ▶ / Z A / paddles: steer · follow target, sprint on 3-2-1</small>`;
         const canvas=this.menu.querySelector<HTMLCanvasElement>('canvas');
         const preview=canvas&&typeof CanvasRenderingContext2D!=='undefined'?canvas.getContext('2d'):null;
         if(preview){preview.translate(72,30);preview.scale(64,64);drawShip(preview,m.ship,accent,now);}
@@ -159,7 +165,7 @@ export class Hud {
       return;
     }
     this.menu.style.display = 'none';
-    for (const e of [this.score, this.zone, this.song, this.shield]) e.style.display = '';
+    for (const e of [this.score, this.zone, this.song, this.shield, this.popEl]) e.style.display = '';
     this.scoreText.innerHTML = `<b>${s.score.toLocaleString()}</b><span>×${s.mult.toFixed(1)}${s.overdrive ? ' · OVERDRIVE' : ''}${s.chain >= 8 ? ` · chain ${s.chain}` : ''}</span>`;
     const fmt = (x: number) => { const l = Math.max(0, Math.ceil(x - 1e-6)); return `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')}`; };
     const e = s.effort;

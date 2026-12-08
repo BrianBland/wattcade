@@ -77,3 +77,17 @@ it('labels the ship row with its lane perk only when it changes the road', () =>
   expect(shipLabel({ name: 'Lancer', lanes: 3 })).toBe('Lancer');
   expect(shipLabel(undefined)).toBe('Triad');
 });
+
+it('places popups outside the score box and mirrors reducedMotion on the HUD root', () => {
+  const hud = new Hud(document.body);
+  hud.pop('CHAIN 50', 10);
+  const pop = document.querySelector('.ws-pop')!;
+  const score = document.querySelector('.ws-score')!;
+  expect(pop.textContent).toBe('CHAIN 50');
+  expect(score.contains(pop)).toBe(false);
+  hud.setReducedMotion(false);
+  expect(document.querySelector('.ws-hud')!.getAttribute('data-reduced-motion')).toBe('false');
+  hud.setReducedMotion(true);
+  expect(document.querySelector('.ws-hud')!.getAttribute('data-reduced-motion')).toBe('true');
+  hud.dispose();
+});

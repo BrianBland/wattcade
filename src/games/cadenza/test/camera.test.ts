@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { testProfile } from '../../../core';
 import { synthTimeline } from '../../../media/synth/queue';
 import { buildTrack } from '../sim/track';
 import { Path, LW, newFrame } from '../render/path';
 import { layout } from '../render/layout';
-import { createChaseCameraScratch, solveChaseCamera } from '../render/camera';
+import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from '../render/camera';
 import { Gauge } from '../render/gauge';
 
 function projectCraftScreenY(
@@ -73,11 +74,39 @@ describe('Cadenza chase camera framing', () => {
     }
   });
 
+  it('keeps the menu camera (dCraft = 0) looking down the road instead of pitching down at the floor', () => {
+    const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3();
+    solveChaseCamera(path3, 0, 0, 0, pos, look, up, createChaseCameraScratch());
+    const dir = look.clone().sub(pos).normalize();
+    // Looking down the road: mostly horizontal (y > -0.3), not pitched straight at the floor.
+    expect(dir.y).toBeGreaterThan(-0.3);
+  });
+
   it('preserves smoothed gauge fill across 30s track window rebuilds', () => {
     const g1 = new Gauge(path3);
     g1.update(100, { fill: 16, target: 16, ceil: null, state: 'ok' }, 1, 0.5, 1);
     expect(g1.currentFill).toBeGreaterThan(10);
     const g2 = new Gauge(path3, g1.currentFill);
     expect(g2.currentFill).toBeCloseTo(g1.currentFill, 5);
+  });
+
+  it('suppresses camera shake, FOV punches, screen flashes, and aberration under reducedMotion', () => {
+    const normalProfile = testProfile();
+    const reducedProfile = testProfile({ settings: { ...normalProfile.settings, reducedMotion: true } });
+    const inputs = { reducedFlash: false, motion: 1, traumaIntensity: 0.8, roll: 0.5, launchKick: 1, drop: true, overdrive: true, bass: 0.9 };
+    // Positive baseline: normal profile produces active shake, flash, aberration, and dynamic FOV.
+    const normal = cameraMotionFx({ ...inputs, profile: normalProfile });
+    expect(normal.reduced).toBe(false);
+    expect(normal.shakeAmp).toBeGreaterThan(0.5);
+    expect(normal.flashScale).toBeGreaterThan(0.5);
+    expect(normal.aberrScale).toBeGreaterThan(0.5);
+    expect(normal.fov).not.toBe(70);
+    // Suppressed under profile reducedMotion.
+    const suppressed = cameraMotionFx({ ...inputs, profile: reducedProfile });
+    expect(suppressed.reduced).toBe(true);
+    expect(suppressed.shakeAmp).toBe(0);
+    expect(suppressed.flashScale).toBe(0);
+    expect(suppressed.aberrScale).toBe(0);
+    expect(suppressed.fov).toBe(70);
   });
 });

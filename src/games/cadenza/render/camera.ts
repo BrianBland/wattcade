@@ -1,7 +1,35 @@
 import * as THREE from 'three';
+import type { Profile } from '../../../contracts';
+import { isReducedMotion, motionScale } from '../../../core/feel';
 import { LW, newFrame, type Frame, type Path } from './path';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Pure motion-comfort gate for Cadenza's camera FX (shake, FOV punches, screen flashes, chromatic aberration).
+ * Honors both `profile.settings.reducedMotion` / OS `prefers-reduced-motion` (`motionScale`) and Cadenza's
+ * in-game `reducedFlash` toggle.
+ */
+export function cameraMotionFx(o: {
+  profile?: Readonly<Pick<Profile, 'settings'>> | null;
+  reducedFlash: boolean;
+  motion: number;
+  traumaIntensity: number;
+  roll: number;
+  launchKick: number;
+  drop: boolean;
+  overdrive: boolean;
+  bass: number;
+}): { reduced: boolean; fx: number; shakeAmp: number; fov: number; flashScale: number; aberrScale: number } {
+  const ms = motionScale(o.profile);
+  const reduced = o.reducedFlash || isReducedMotion(o.profile);
+  const fx = (reduced ? 0.35 : 1) * o.motion;
+  const flashScale = ms === 0 || o.reducedFlash ? 0 : o.motion;
+  const shakeAmp = o.traumaIntensity * 1.15 * ms * (o.reducedFlash ? 0.25 : 1) * o.motion;
+  const fov = 70 + ((o.drop ? 7 : 0) + (o.overdrive ? 6 : 0) + 3 * o.bass * fx - 14 * o.roll + 16 * o.launchKick) * ms;
+  const aberrScale = ms * fx;
+  return { reduced, fx, shakeAmp, fov, flashScale, aberrScale };
+}
 
 /**
  * Maximum downward tangent (`-craftUp / craftFwd`) allowed for the craft in camera view space.
@@ -76,7 +104,8 @@ export function solveChaseCamera(
   sc.toCraft.subVectors(sc.craftPos, outPos);
   const craftFwd = sc.toCraft.dot(sc.viewF);
   const craftUp = sc.toCraft.dot(sc.viewU);
-  if (craftFwd <= 0.5) return;
+  // Skip near track start (p = 0 menu) where dCraft - 9.5 clamps to 0 and the camera sits directly above the ship.
+  if (craftFwd <= 4.0) return;
 
   const maxDrop = roll > 0.05 ? MAX_LAUNCH_DROP_TAN : MAX_CRAFT_DROP_TAN;
   const minCraftUp = -maxDrop * craftFwd;

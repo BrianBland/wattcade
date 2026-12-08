@@ -10,10 +10,21 @@ const q = new URLSearchParams(location.search);
 if (q.get('hudGuide') === '1') await import('../src/styles/main.css');
 const game = getGame(q.get('game') ?? '')!;
 const baseProfile = testProfile({ color: q.get('color') ?? '#ff2bd6' });
-const profile = q.get('reducedMotion') === '1'
-  ? { ...baseProfile, settings: { ...baseProfile.settings, reducedMotion: true } }
+const profilePatch = q.get('profile') ? JSON.parse(q.get('profile')!) as Record<string, unknown> : null;
+const mergedProfile = profilePatch
+  ? {
+      ...baseProfile,
+      ...profilePatch,
+      settings: { ...baseProfile.settings, ...((profilePatch.settings as Record<string, unknown> | undefined) ?? {}) },
+      gameData: { ...baseProfile.gameData, ...((profilePatch.gameData as Record<string, unknown> | undefined) ?? {}) },
+    }
   : baseProfile;
-if (q.get('reducedMotion') === '1') document.documentElement.dataset.reducedMotion = 'true';
+const profile = q.get('reducedMotion') === '1'
+  ? { ...mergedProfile, settings: { ...mergedProfile.settings, reducedMotion: true } }
+  : mergedProfile;
+if (q.get('reducedMotion') === '1' || profile.settings.reducedMotion) {
+  document.documentElement.dataset.reducedMotion = 'true';
+}
 const insetB = Math.max(0, Number(q.get('insetB') ?? 0) || 0);
 const insets = { top: 0, right: 0, bottom: insetB, left: 0 };
 const media = q.get('media') ? { timeline: synthTimeline({ style: q.get('media') as 'edm', songs: 2, seed: 1, mix: 'automix' }) } : undefined;

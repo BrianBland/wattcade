@@ -9,7 +9,7 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
 1. **Pick.** Bias toward the game polished least recently:
    `for g in src/games/*/; do echo "$(git log -1 --format=%cs -- $g/sim $g/render) $(basename $g)"; done | sort | head -5`
    and read its `NOTES.md` `## Polish log` (start from its backlog). One agent per game at a time.
-2. **Look before you judge.** Read `NOTES.md`; run `npm run sim -- --all --game <id>` (use `--scenario <pattern>` while iterating on one scenario) plus `npm run sim -- --game <id> --script <idle|intervals|sprints> --minutes 10 --seed 1` (scenarios cover ERG-only); capture the renderer with `node scripts/capture-polish.mjs --game <id> --out /tmp/<id>-polish` (supports `--shot 'name:script:sec:{"key":val}'`, `--reduced-motion`, `--advance-frames N`, or `--url /dev/<id>.html?...`; shoots both 1180×820 and 820×1180 with a 92 px shell HUD guide bar) across: pre-ride menu (if any), first 10 s, first minute, a climax, a setback, and a live toast/recap transition. Inspect every image.
+2. **Look before you judge.** Read `NOTES.md` and check cross-game imports (`grep -rn "games/<id>" src/ --exclude-dir=<id>`) before changing shared helper signatures; run `npm run sim -- --all --game <id>` (use `--scenario <pattern>` while iterating on one scenario) plus `npm run sim -- --game <id> --script <idle|intervals|sprints> --minutes 10 --seed 1` (scenarios cover ERG-only); capture the renderer with `node scripts/capture-polish.mjs --game <id> --out /tmp/<id>-polish` (supports `--shot 'name:script:sec:{"key":val}'`, `--profile JSON`, `--param key=val`, `--reduced-motion`, `--advance-frames N`, or `--url /dev/<id>.html?...`; shoots both 1180×820 and 820×1180 with a 92 px shell HUD guide bar) across: pre-ride menu (if any), first 10 s, first minute, a climax, a setback, and a live toast/recap transition. Inspect every image.
 3. **Audit** with the lenses below. One line per finding: `lens: what the rider sees → change (impact H/M/L, cost S/M/L)`.
    Skip lenses that don't apply; don't pad.
 4. **Choose 1–3 changes** a rider would feel in the first 5 minutes. Prefer, in order: broken/unfair/illegible >
@@ -71,6 +71,7 @@ iPad WebKit/WebGL2, a sweating rider 2–3 m away who is pedaling for 20–60 mi
 
 ### Interface (in-game)
 - **Visual hierarchy:** one focal point; legible at 2–3 m; bold 1–2 word callouts; Gestalt grouping of related readouts.
+- **Internal chrome clearance:** export shared constants for in-scene bars/tickers/shelves and assert foreground focal art clears both the outer shell HUD inset and internal chrome at landscape and portrait.
 - **Hick's law:** few simultaneous choices, progressive disclosure. **Fitts's law:** ≥ 44 CSS px touch targets, bigger
   for in-ride touch.
 - **Recognition over recall & consistency:** show the button glyph next to every action via honest `ControlHint`s;

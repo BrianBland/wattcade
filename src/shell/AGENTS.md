@@ -21,5 +21,5 @@ Whenever you add a new per-rider preference (like `debugStats`, `liveUpdates`, o
 1. `src/contracts.ts` — add the optional property to `ProfileSettings` (older saved profiles omit it; document its absent/default meaning).
 2. `src/progression/defaults.ts` — add the safe default in `defaultSettings()`.
 3. `src/shell/editorFields.ts` & `src/shell/editorFields.test.ts` — add the editor row and a unit test verifying default, per-player isolation, and toggle/adjust behavior.
-4. `src/shell/App.tsx` — sync any document/runtime side effect in `useEffect` (e.g., `document.documentElement.dataset.reducedMotion`), and **always clean up** when switching profiles or returning to the picker (`profile = null`).
+4. `src/shell/App.tsx` (and `src/shell/warmup/WarmupStage.tsx` if the lobby renderer reads it) — sync any document/runtime side effect in `useEffect` (e.g., `document.documentElement.dataset.reducedMotion`), and **always clean up** when switching profiles or returning to the picker (`profile = null`).
 5. **Reduced motion CSS parity:** Any new `@media (prefers-reduced-motion: reduce)` rule in `src/styles/main.css`, `src/ui/`, `src/shell/chrome/`, or `src/shell/hud/` should also have a matching `[data-reduced-motion="true"]` selector in `src/styles/main.css` so the per-rider toggle and OS setting behave identically.

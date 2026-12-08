@@ -17,13 +17,15 @@ const require = createRequire(resolve(import.meta.dirname, '..', 'package.json')
 const { chromium } = require('playwright-core');
 
 function parseArgs(argv) {
-  const out = { shots: [], urls: [], insetB: 92, hudGuide: true, settleMs: 600, advanceFrames: 4 };
+  const out = { shots: [], urls: [], params: [], insetB: 92, hudGuide: true, settleMs: 600, advanceFrames: 4 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--game') out.game = argv[++i];
     else if (a === '--out') out.out = argv[++i];
     else if (a === '--media') out.media = argv[++i];
     else if (a === '--opts') out.opts = argv[++i];
+    else if (a === '--profile') out.profile = argv[++i];
+    else if (a === '--param') out.params.push(argv[++i]);
     else if (a === '--insetB') out.insetB = Number(argv[++i]);
     else if (a === '--no-guide') out.hudGuide = false;
     else if (a === '--reduced-motion') out.reducedMotion = true;
@@ -94,6 +96,11 @@ function buildJobs(cfg) {
       });
       if (cfg.media) params.set('media', cfg.media);
       if (cfg.reducedMotion) params.set('reducedMotion', '1');
+      if (cfg.profile) params.set('profile', cfg.profile);
+      for (const kv of cfg.params) {
+        const idx = kv.indexOf('=');
+        if (idx > 0) params.set(kv.slice(0, idx), kv.slice(idx + 1));
+      }
       if (extraOpts ?? cfg.opts) params.set('opts', extraOpts ?? cfg.opts);
       jobs.push({ name, path: `/dev/capture.html?${params.toString()}`, manual: true });
     }
@@ -149,10 +156,8 @@ try {
         if (job.manual) {
           await page.waitForFunction(() => typeof window.__advance === 'function', { timeout: 25000 });
           await page.evaluate(async (n) => {
-            for (let i = 0; i < n; i++) {
-              window.__advance(33);
-              await new Promise((r) => requestAnimationFrame(r));
-            }
+            for (let i = 0; i < n; i++) window.__advance(33);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           }, cfg.advanceFrames);
         } else {
           await page.waitForTimeout(cfg.settleMs);

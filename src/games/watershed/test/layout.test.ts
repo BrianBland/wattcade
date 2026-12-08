@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { CHIP_GAP, CHIP_H, cloudAltitude, layout, MAX_LANDMARKS } from '../render/layout';
-import { fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
+import { cameraMotionOffsets, fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
 import { Forest } from '../render/scenery';
-import { createGameSession, NullInput, testProfile } from '../../../core';
+import { createGameSession, motionScale, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
 import type { WatershedSnapshot } from '../sim/sim';
 
@@ -99,5 +99,20 @@ describe('watershed forest initial seating', () => {
       }
       expect(placed).toBeGreaterThan(30);
     } finally { session.sim.dispose?.(); }
+  });
+});
+
+describe('watershed camera motion & reducedMotion', () => {
+  it('applies sway and trauma/geo shake normally, and suppresses both completely when reducedMotion is enabled', () => {
+    const normal = testProfile();
+    const reduced = { ...normal, settings: { ...normal.settings, reducedMotion: true } };
+    // Positive baseline: normal profile produces measurable camera sway and impact shake
+    const active = cameraMotionOffsets(12.3, 0.9, 0.5, motionScale(normal));
+    expect(Math.hypot(active.sway.x, active.sway.y)).toBeGreaterThan(0.5);
+    expect(Math.hypot(active.shake.x, active.shake.y, active.shake.z)).toBeGreaterThan(0.5);
+    // Reduced motion suppresses both completely
+    const calm = cameraMotionOffsets(12.3, 0.9, 0.5, motionScale(reduced));
+    expect(Math.hypot(calm.sway.x, calm.sway.y, calm.sway.z)).toBe(0);
+    expect(Math.hypot(calm.shake.x, calm.shake.y, calm.shake.z)).toBe(0);
   });
 });

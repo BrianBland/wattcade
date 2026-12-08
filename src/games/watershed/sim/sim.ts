@@ -1,4 +1,5 @@
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
+import { damp, fastCadence } from '../../../core/feel';
 import { bandMid, makePlan, planAt, planMinutes, RIDE_BLURB, RIDE_LENGTHS, type Block, type Phase, type Style } from './plan';
 import { DEFAULT_SKY, Sky, type Puff, type SunSpot } from './sky';
 import type { WatershedSave } from '../card';
@@ -119,6 +120,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     leveeBandS: tn.num('leveeBandS', 150, 20, 600, 5, 'Levee: seconds in the band to build it fully'),
     logDamHeight: tn.num('logDamHeight', 2.4, 0.5, 6, 0.1, 'Old log dam: tallest it stands (its crest stays under the next saddle)'),
     logDamHard: tn.num('logDamHard', 0.2, 0.05, 1, 0.05, 'Old log dam: erodibility (lower = tougher)'),
+    cadenceTau: tn.num('cadenceTau', 0.35, 0.05, 2, 0.05, 'Cadence smoothing time constant (s) for meter, band lock and waterfall leaps'),
+    boostDuration: tn.num('boostDuration', 3, 1, 8, 0.5, 'Duration of the A-button boost (s)'),
+    boostCooldown: tn.num('boostCooldown', 10, 4, 30, 1, 'Cooldown of the A-button boost (s)'),
   };
   const params = (): WaterParams => ({
     ...DEFAULT_WATER,
@@ -150,12 +154,11 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   let levelRun: LevelRun | null = null;
 
   let t = 0, sourceX = NX / 2, bandS = 0, bonus = 0, lastBlock = -1;
-  let cadence = 0, cadNorm = 0.5, dropVol = 0.3, inBand = false;
+  let cadence = 0, cadenceInit = false, cadNorm = 0.5, dropVol = 0.3, inBand = false;
   let carved = 0, delta = 0, deepestCut = 0, statAcc = 1;
   const cutMarks = [2, 4, 6, 8, 10], deltaMarks = [25, 50, 100, 200, 400];
   let cutIdx = 0, deltaIdx = 0, saved = false;
   const salmon = new SalmonRun(terrain, ctx.rng);
-  const BOOST_S = 3, BOOST_CD = 10;
   let boostT = 0, boostCd = 0, view: 'overview' | 'follow' = 'overview', look = 0;
   /** The rider's current marker (river blocks): grid position, seconds since the last steering input, passes made. */
   const cur = { x: NX / 2, y: 4, idle: 99, passes: 0 };
@@ -385,12 +388,16 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       }
 
       const bike = ctx.bike(), input = ctx.input();
-      cadence = bike.cadence3s;
+      const rawCad = bike.raw.cadence > 0 || bike.cadence3s <= 0 ? bike.raw.cadence : bike.cadence3s;
+      if (!cadenceInit) { cadence = rawCad; cadenceInit = true; }
+      else cadence = fastCadence(cadence, rawCad, dt, tun.cadenceTau());
       const lo = tun.rpmLow(), hi = tun.rpmHigh();
       cadNorm = clamp((cadence - lo) / Math.max(1, hi - lo), 0, 1);
-      dropVol = tun.volHeavy() + (tun.volLight() - tun.volHeavy()) * cadNorm;
+      // Hydraulic parcel sizing keeps the 3 s physical inertia of river discharge; HUD meter, band lock and salmon leaps use fastCadence.
+      const waterCadNorm = clamp((bike.cadence3s - lo) / Math.max(1, hi - lo), 0, 1);
+      dropVol = tun.volHeavy() + (tun.volLight() - tun.volHeavy()) * waterCadNorm;
       inBand = !!b.rpm && cadence >= b.rpm.min && (b.rpm.max === undefined || cadence <= b.rpm.max);
-      bonus += ((inBand ? 1 : 0) - bonus) * (1 - Math.exp(-dt / 1.5));
+      bonus = damp(bonus, inBand ? 1 : 0, 1 / 1.5, dt);
       if (inBand) bandS += dt;
       if (b.rpm) lm.bandSoFar += dt;
       if (b.phase === 'river') lm.riverS += dt;
@@ -421,9 +428,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         else if (p === 'y') { view = view === 'follow' ? 'overview' : 'follow'; cue('view', { view }, false); }
         else if (p === 'z') { look++; cue('look', { n: look }, false); }
         else if (p === 'a' && tools.includes('gate') && river && !at.done) placeGate(cur.x, cur.y);
-        else if (p === 'a' && boostCd <= 0 && !at.done) { boostT = BOOST_S; boostCd = BOOST_CD; cue('boost', { phase: b.phase }); }
+        else if (p === 'a' && boostCd <= 0 && !at.done) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
       }
-      if (opts.autopilot && boostCd <= 0 && (b.phase === 'salmon' || b.phase === 'cloud')) { boostT = BOOST_S; boostCd = BOOST_CD; cue('boost', { phase: b.phase }); }
+      if (opts.autopilot && boostCd <= 0 && (b.phase === 'salmon' || b.phase === 'cloud')) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
       boostT = Math.max(0, boostT - dt); boostCd = Math.max(0, boostCd - dt);
       const boosting = boostT > 0;
       const powerFrac = clamp(bike.power3s / ctx.profile.ftp, 0, 2);
@@ -472,7 +479,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         }
         sourceX += clamp(goal - sourceX, -tun.steerRate() * dt, tun.steerRate() * dt);
         if (b.phase === 'river') { cur.x += clamp(goal - cur.x, -tun.steerRate() * dt, tun.steerRate() * dt); cur.idle = 0; }
-        if (o && o.kind === 'dam' && o.state === 'active' && boostCd <= 0) { boostT = BOOST_S; boostCd = BOOST_CD; cue('boost', { phase: b.phase }); }
+        if (o && o.kind === 'dam' && o.state === 'active' && boostCd <= 0) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
       }
       else if (b.phase === 'river') {
         // river blocks: the rider steers the current marker at the river's head; near the top it carries the spring
@@ -505,8 +512,8 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       const emit: Emit = {
         flow, area, sources: area ? undefined : [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)],
         dropVol,
-        speed: tun.speedLow() + (tun.speedHigh() - tun.speedLow()) * cadNorm,
-        sourceX, spread: 1 + 3 * cadNorm,
+        speed: tun.speedLow() + (tun.speedHigh() - tun.speedLow()) * waterCadNorm,
+        sourceX, spread: 1 + 3 * waterCadNorm,
         erodeMul: 1 + tun.bandBonus() * bonus,
         pull,
       };
@@ -554,7 +561,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         { button: 'paddles', label: b.phase === 'evaporate' ? 'Steer the vapor' : b.phase === 'cloud' || b.phase === 'rain' ? 'Steer the cloud' : fish ? 'Steer the school' : 'Steer the current', shortLabel: 'Steer' },
         { button: 'left', label: 'Steer left' }, { button: 'right', label: 'Steer right' }, { button: 'shiftersL', label: 'Dart left' }, { button: 'shiftersR', label: 'Dart right' },
         gateMode ? { button: 'a', label: 'Beaver gate: dam the saddle by the current', shortLabel: 'Gate', active: true } : { button: 'a', label: BOOST_LABEL[b.phase], shortLabel: b.phase === 'evaporate' ? 'Heat' : b.phase === 'rain' ? 'Burst' : BOOST_LABEL[b.phase], active: boostCd <= 0,
-          cooldown: { fill: Math.max(0, 1 - boostCd / BOOST_CD), ready: boostCd <= 0 },
+          cooldown: { fill: Math.max(0, 1 - boostCd / Math.max(0.1, tun.boostCooldown())), ready: boostCd <= 0 },
           ...(boostT > 0 ? { indicator: { status: 'Active' } } : {}) }, { button: 'y', label: view === 'follow' ? 'Overview' : 'Follow', shortLabel: view === 'follow' ? 'Map' : 'Follow' },
         { button: 'z', label: 'Look at a landmark', shortLabel: 'Look' },
       ];
@@ -589,7 +596,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
           options: RIDE_LENGTHS.map((m) => { const p = makePlan(m, skipWarmup); return { length: m, minutes: planMinutes(p), blurb: RIDE_BLURB[m], blocks: p.map((b) => ({ phase: b.phase, minutes: b.minutes })) }; }),
         } : null,
         events: geo.events.map(({ edits, marks, ...e }) => (void edits, void marks, e)), mat: geo.mat,
-        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: boostCd <= 0, cd: boostCd, total: BOOST_CD },
+        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: boostCd <= 0, cd: boostCd, total: tun.boostCooldown() },
         sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, rained: sky.rained, raining, springX: sky.springX() },
         jobs: {
           mills: jobs.mills, village: jobs.village, fields: jobs.fields, objective: jobs.objective ?? levelObjective(),

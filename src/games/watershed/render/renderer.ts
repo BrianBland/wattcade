@@ -4,13 +4,14 @@
 // motion stays smooth at any frame rate. Forest, clouds, sea swell, the salmon run, cue-driven sound and popups.
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
+import { createTrauma, damp, motionScale } from '../../../core/feel';
 import { play, setAmbient, stopAmbient } from '../../../audio/sfx';
 import type { Cue, WatershedSnapshot } from '../sim/sim';
 import { SEA, sample } from '../sim/terrain';
 import { SalmonLayer } from './creatures';
 import { Hud } from './hud';
 import { layout } from './layout';
-import { fitOverhead, overheadPitch, valleyOutline, type V3 } from './camFit';
+import { cameraMotionOffsets, fitOverhead, overheadPitch, valleyOutline, type V3 } from './camFit';
 import { applyFreeCam, easeHome, easeToward, focusState, FreeCamGestures, freeCamActive, freeCamHome, inwardYaw } from './freeCam';
 import { landmarks, nextLandmark, type LandmarkId } from './landmarks';
 import { Clouds, Forest, SKY, skyTexture } from './scenery';
@@ -75,6 +76,8 @@ export class WatershedRenderer implements GameRenderer {
   private size: [number, number] = [800, 600]; private insetB = 0;
   private nx = 0; private ny = 0; private lastVersion = -1; private versionAt = 0; private lastFrame = 0; private lastCue = -1;
   private color = '#d64545';
+  private profile?: Readonly<Profile>;
+  private trauma = createTrauma(1.9);
   private camBase = { pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
   private camPos = new THREE.Vector3(); private camTgt = new THREE.Vector3(); private camInit = false;
   private camMode: 'overhead' | 'intro' | 'chase' = 'overhead'; private introRun = 0;
@@ -95,6 +98,7 @@ export class WatershedRenderer implements GameRenderer {
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets }) {
     this.insetB = ctx.insets?.bottom ?? 0;
+    this.profile = ctx.profile;
     this.color = ctx.profile.color;
     const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
@@ -272,7 +276,7 @@ export class WatershedRenderer implements GameRenderer {
       pos.y = Math.max(pos.y, ground + 3);
       // a low landmark view must not look through a hillside: rise (smoothly) until the line of sight clears
       const need = lm ? this.clearHeight(pos, tgt) - pos.y : 0;
-      this.focusRaise += (Math.max(0, need) - this.focusRaise) * (1 - Math.exp(-dt * 4));
+      this.focusRaise = damp(this.focusRaise, Math.max(0, need), 4, dt);
       pos.y += this.focusRaise;
       this.camera.position.set(pos.x, pos.y, pos.z);
       this.camera.lookAt(tgt.x, tgt.y, tgt.z);
@@ -329,7 +333,8 @@ export class WatershedRenderer implements GameRenderer {
       this.camMode = 'overhead';
       const k = 1 - Math.exp(-dt * (f ? 1.6 : 1.2));
       this.camPos.lerp(this.camBase.pos, k); this.camTgt.lerp(this.camBase.tgt, k);
-      this.camera.position.set(this.camPos.x + Math.sin(t * 0.05) * 3, this.camPos.y + Math.sin(t * 0.07) * 1.5, this.camPos.z);
+      const { sway } = cameraMotionOffsets(t, 0, 0, motionScale(this.profile));
+      this.camera.position.set(this.camPos.x + sway.x, this.camPos.y + sway.y, this.camPos.z);
       this.camera.lookAt(this.camTgt);
       return;
     }
@@ -390,7 +395,7 @@ export class WatershedRenderer implements GameRenderer {
       const k = 1 - Math.exp(-dt * 3);
       this.camPos.lerp(chasePos, k); this.camTgt.lerp(chaseTgt, k);
     }
-    this.liftClear(this.camPos, L);
+    this.liftClear(this.camPos, L, dt);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTgt);
   }
@@ -413,7 +418,7 @@ export class WatershedRenderer implements GameRenderer {
     return need;
   }
 
-  private liftClear(cam: THREE.Vector3, look: THREE.Vector3) {
+  private liftClear(cam: THREE.Vector3, look: THREE.Vector3, dt: number) {
     const tv = this.terrainView!, hAt = (wx: number, wz: number) => tv.heightAt(wz + this.nx / 2, wx + this.ny / 2);
     let need = hAt(cam.x, cam.z) + 3;
     for (const t of [0.2, 0.4, 0.6, 0.75]) {
@@ -422,7 +427,7 @@ export class WatershedRenderer implements GameRenderer {
     }
     const floor = hAt(cam.x, cam.z) + 2;
     if (cam.y < floor) cam.y = floor;                     // never inside the ground
-    if (cam.y < need) cam.y += (need - cam.y) * 0.25;   // ease up above that so it doesn't pop
+    if (cam.y < need) cam.y = damp(cam.y, need, 10, dt);  // frame-rate-independent ease above ridges
   }
 
   /** Place drops, extrapolated `ahead` seconds along their velocity (smooth between 30 Hz sim ticks). */
@@ -484,11 +489,11 @@ export class WatershedRenderer implements GameRenderer {
         case 'objectiveDone': this.hud?.popup('Done! ✓', JOB_DONE[String(d.kind)] ?? 'Nice work', 3, 'salmon'); play('reward'); break;
         case 'objectiveFailed': this.hud?.popup('Missed it', JOB_MISS[String(d.kind)] ?? 'Next time', 3, 'warn'); play('deny', { vol: 0.5 }); break;
         case 'beavers': this.hud?.popup('Beavers!', 'They are damming the river. Spin to flush the dam away', 4, 'warn'); play('plop'); break;
-        case 'damBroken': this.hud?.popup('Dam broken!', 'The river runs free', 2.5, 'salmon'); play('explode', { vol: 0.4 }); play('splash'); break;
+        case 'damBroken': this.hud?.popup('Dam broken!', 'The river runs free', 2.5, 'salmon'); this.trauma.add(0.68); play('explode', { vol: 0.4 }); play('splash'); break;
         case 'flooding': this.hud?.popup('Millbrook is flooding!', 'Steer the current away, grind a deeper channel', 2.5, 'warn'); play('bell', { vol: 0.6 }); break;
         case 'millTurning': play('chime', { vol: 0.5, minGapS: 3 }); break;
         case 'harvest': play('coin', { vol: 0.4, minGapS: 1 }); break;
-        case 'boost': play('surge', { vol: 0.5 }); this.hud?.popup(BOOST_TEXT[String(d.phase)] ?? 'Boost!', '', 1.6); break;
+        case 'boost': this.trauma.add(0.28); play('surge', { vol: 0.5 }); this.hud?.popup(BOOST_TEXT[String(d.phase)] ?? 'Boost!', '', 1.6); break;
         case 'sunlit': play('chime', { vol: 0.35, minGapS: 2 }); break;
         case 'salmonRun':
           if (s.salmon?.run === 1) this.popup('salmonRun'); else this.hud?.popup(`Salmon run ${s.salmon?.run ?? ''}`, 'A new school sets off from the sea', 3, 'salmon');
@@ -499,14 +504,14 @@ export class WatershedRenderer implements GameRenderer {
         case 'salmonHome': this.hud?.popup(`${d.fish} salmon home!`, 'They made it to the spring', 3, 'salmon'); play('reward'); break;
         case 'salmonStuck': this.popup('salmonStuck'); play('deny', { vol: 0.6 }); break;
         case 'fork': this.hud?.popup('Fork ahead!', 'Steer ◀ or ▶ to choose a branch', 2.5, 'salmon'); play('uiMove'); break;
-        case 'salmonLeap': play('whoosh'); play('splash', { vol: 0.6 }); break;
+        case 'salmonLeap': this.trauma.add(0.22); play('whoosh'); play('splash', { vol: 0.6 }); break;
         case 'predatorWarn': play(d.kind === 'bear' ? 'roar' : 'screech', { vol: 0.8 }); break;
         case 'predatorStrike':
           play('splash', { vol: 0.8 });
-          if (Number(d.caught) > 0) { play('hurt', { vol: 0.5 }); this.hud?.popup(`${d.kind === 'bear' ? 'Bear' : 'Eagle'} took ${d.caught}!`, 'Dodge to the far side', 2, 'warn'); }
+          if (Number(d.caught) > 0) { this.trauma.add(0.45); play('hurt', { vol: 0.5 }); this.hud?.popup(`${d.kind === 'bear' ? 'Bear' : 'Eagle'} took ${d.caught}!`, 'Dodge to the far side', 2, 'warn'); }
           else play('plop');
           break;
-        case 'gorge': play('milestone'); this.hud?.popup(`Gorge ${Number(d.depth) * 4} m deep`, 'Heavy water cuts deep', 2.5); break;
+        case 'gorge': this.trauma.add(0.2); play('milestone'); this.hud?.popup(`Gorge ${Number(d.depth) * 4} m deep`, 'Heavy water cuts deep', 2.5); break;
         case 'deltaGrew': play('chime', { vol: 0.6 }); break;
         case 'rideDone': play('unique'); break;
         default: this.levelCue(c.type, d);
@@ -572,12 +577,13 @@ export class WatershedRenderer implements GameRenderer {
       if (this.treeAcc > 0.25) { this.forest!.update(s, this.treeAcc, (x, y) => this.terrainView!.heightAt(x, y)); this.treeAcc = 0; }
     }
     // during the salmon run the river becomes the backdrop: smaller drops so the school stands out
-    this.dropK += ((s.salmon ? (this.camMode === 'overhead' ? 0.55 : 0.38) : 1) - this.dropK) * (1 - Math.exp(-dt * 2));
+    this.dropK = damp(this.dropK, s.salmon ? (this.camMode === 'overhead' ? 0.55 : 0.38) : 1, 2, dt);
     this.updateDrops(s, Math.min(1 / 20, (tNow - this.versionAt) / 1000));
-    const t = s.t;
+    const t = s.t, mScale = motionScale(this.profile);
     this.spring.position.set(this.wx(2), sample(s.h, s.nx, s.ny, s.sourceX, 2), this.wz(s.sourceX));
-    const ph = (t * 0.8) % 1;
-    this.springRing!.scale.setScalar(1 + 0.25 * ph); (this.springRing!.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - ph);
+    const ph = (t * (s.boost.active ? 1.6 : 0.8)) % 1;
+    this.springRing!.scale.setScalar((1 + (s.boost.active ? 0.65 : 0.25) * ph) * (s.boost.active ? 1.25 : 1));
+    (this.springRing!.material as THREE.MeshBasicMaterial).opacity = (s.boost.active ? 0.9 : 0.6) * (1 - ph);
     this.spring.visible = !s.salmon && (s.phase === 'river');
     this.extraSprings.forEach((g, k) => {
       const sp = s.springs[k + 1];
@@ -591,21 +597,22 @@ export class WatershedRenderer implements GameRenderer {
     this.forest!.wind.value = tNow / 1000;
     this.bank!.update(s, this.water!, (x, y) => this.terrainView!.heightAt(x, y), dt, tNow / 1000);
     this.skyLayer!.update(s, dt, tNow / 1000, (x, y) => this.terrainView!.heightAt(x, y));
-    this.jobs!.update(s, dt, tNow / 1000);
+    this.jobs!.update(s, dt, tNow / 1000, mScale);
     this.fields!.update(s, dt);
     this.geo!.update(s, dt, tNow / 1000, (kind, state) => this.eventCue(kind, state));
     this.salmon!.update(s, s.salmon, dt, tNow / 1000);
     this.current!.update(s, this.water!.depth, (x, y) => this.terrainView!.heightAt(x, y), dt, tNow / 1000);
     this.updateCamera(s, dt, tNow / 1000);
     this.applyFreeCamera(s, dt);
-    const shake = this.geo!.shake;
-    if (shake > 0.01) this.camera.position.add(this.cA.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
+    this.cues(s);
+    this.trauma.tick(dt);
+    const { shake } = cameraMotionOffsets(tNow / 1000, this.trauma.intensity(1.8), this.geo!.shake, mScale);
+    if (shake.x || shake.y || shake.z) this.camera.position.add(this.cA.set(shake.x, shake.y, shake.z));
     // the boundary fence lights up near whatever the rider is steering
     const sky = s.phase === 'evaporate' || s.phase === 'cloud' || s.phase === 'rain';
     const focus = sky ? this.skyLayer!.focus : s.salmon ? (this.salmon!.leaderWorld(this.cD) ?? this.spring.position) : this.spring.position;
     this.outer!.setFocus(focus);
     this.updateAtmosphere();
-    this.cues(s);
     this.sound(s);
     this.hud?.setRpmRange(s.rpmLow, s.rpmHigh);
     this.hud?.update(s);

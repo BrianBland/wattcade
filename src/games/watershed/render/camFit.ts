@@ -88,3 +88,29 @@ export function project(p: V3, pos: V3, tgt: V3, fovY: number, aspect: number): 
   const tanV = Math.tan(fovY / 2);
   return { x: (dx * rx + dz * rz) / (zc * tanV * aspect), y: (dx * ux + dy * uy + dz * uz) / (zc * tanV) };
 }
+
+/**
+ * Pure camera motion offsets (overhead idle sway + trauma/geological shake), scaled by `motionScale`
+ * (0 when reduced motion is enabled, 1 otherwise). Deterministic multi-frequency trig avoids raw frame noise.
+ */
+export function cameraMotionOffsets(
+  timeS: number,
+  traumaAmp: number,
+  geoShake: number,
+  mScale: number,
+): { sway: V3; shake: V3 } {
+  const s = Math.max(0, mScale);
+  const amp = Math.max(0, traumaAmp + geoShake) * s;
+  return {
+    sway: {
+      x: Math.sin(timeS * 0.05) * 3 * s,
+      y: Math.sin(timeS * 0.07) * 1.5 * s,
+      z: 0,
+    },
+    shake: amp > 1e-4 ? {
+      x: Math.sin(timeS * 47.3) * amp,
+      y: Math.cos(timeS * 61.7) * amp * 0.85,
+      z: Math.sin(timeS * 53.1 + 1.3) * amp,
+    } : { x: 0, y: 0, z: 0 },
+  };
+}

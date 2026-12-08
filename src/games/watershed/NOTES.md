@@ -38,3 +38,9 @@ Autopilot: 6/8 objectives, ~80+ salmon home; clears all 8 levels. No steering: ~
 - Salmon/sky/job params are constants, not ctx.tuning yet. Renderer cost (55k-vertex meshes, riverbank) unprofiled
   on iPad. Terrain maps upload ~440 KB at 10 Hz. Levels use the session's valley (a per-level seed needs a renderer rebuild).
 - Achievement thresholds in `achievements.ts` (500 salmon, 200 harvests, 3 rides ≥ 20 min; campaign: clear 1 / 3 drops / all 8).
+
+## Polish log
+- **2026-12-08 (Loop 2)** — Lenses audited: Interface, Look, Feel, Responsiveness, Performance, Correctness.
+- **Shipped:** (1) Campaign HUD card clearance & 44 px Fitts landmark chips + honest `touchControls` (`[]` on tappable menu, `['left','right','a','y']` in play); (2) frame-0 valley forest seating, dry non-overlapping coastal farm placement, `unmount()` race fix & scratch-vector reuse in `EventsLayer`/`TerrainView`; (3) `fastCadence()` (`cadenceTau`) + tunable `boostDuration`/`boostCooldown`, `createTrauma()` + `damp()` + boost pulse + full `reducedMotion` parity.
+- **Top-3 backlog:** (1) Expose `DEFAULT_SALMON`/`DEFAULT_SKY` constants in `ctx.tuning` + add live-update `checkpoint()`/`resume` at block boundaries; (2) soften the faint valley-edge height-texture seam in `sea.ts` / shadow frustum; (3) profile & budget 55k-vertex `TerrainView`/`WaterView` uploads and instanced `Riverbank` cost over 45 min on iPad.
+- **Device pass:** Verify 44 px landmark chip tap ergonomics & virtual touch strip on iPad landscape/portrait, `fastCadence` waterfall-leap feel on real BLE trainer, and sustained 45-min thermal frame pacing.

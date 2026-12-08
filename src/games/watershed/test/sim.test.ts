@@ -171,4 +171,37 @@ describe('watershed ride length', () => {
       }
     }
   });
+  it('tracks rapid cadence jumps via fastCadence instead of lagging behind cadence3s, and honors boost tunables', async () => {
+    const { createGameSession, DataHub, NullInput, TimelineInput, testProfile } = await import('../../../core');
+    const hub = new DataHub();
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), dataHub: hub, fake: false, seed: 3, simOpts: { level: 'first-spring', skipWarmup: true } });
+    // Hold 65 rpm for 4 s so both cadence3s and fastCadence settle at 65 rpm
+    for (let k = 0; k < 4 * 30; k++) {
+      hub.store.ingestTrainer({ power: 160, cadence: 65, speedKph: 28 });
+      s.step(1);
+    }
+    expect((s.sim.snapshot() as { cadence: number }).cadence).toBeCloseTo(65, 0);
+    // Sudden sprint jump to 105 rpm for 0.5 s (15 ticks)
+    for (let k = 0; k < 15; k++) {
+      hub.store.ingestTrainer({ power: 200, cadence: 105, speedKph: 34 });
+      s.step(1);
+    }
+    const bike3s = s.bikeStore.get().cadence3s;
+    const simCad = (s.sim.snapshot() as { cadence: number }).cadence;
+    expect(bike3s).toBeLessThan(80);        // positive baseline: 3s average is still lagging badly
+    expect(simCad).toBeGreaterThan(92);     // fastCadence (tau=0.35 s) already climbed past 92 rpm
+    s.sim.dispose?.();
+
+    // Boost duration & cooldown come from ctx.tuning
+    const bSess = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 0.5, press: 'a' }, { t: 0.7, release: 'a' }]), fake: { script: 'z2' }, seed: 3, simOpts: { menu: false } });
+    bSess.tuning.set('watershed.boostDuration', 5);
+    bSess.tuning.set('watershed.boostCooldown', 16);
+    bSess.step(30); // t=1 s, boost triggered at 0.5 s
+    const bSnap = bSess.sim.snapshot() as { boost: { active: boolean; cd: number; total: number } };
+    expect(bSnap.boost.active).toBe(true);
+    expect(bSnap.boost.total).toBe(16);
+    bSess.step(3 * 30); // t=4 s: default 3 s boost would have ended, tuned 5 s boost stays active
+    expect((bSess.sim.snapshot() as { boost: { active: boolean } }).boost.active).toBe(true);
+    bSess.sim.dispose?.();
+  });
 });

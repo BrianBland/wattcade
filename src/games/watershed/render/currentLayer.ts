@@ -2,6 +2,7 @@
 // The marker is a glowing chevron riding the water, pointing downstream; the line is a trail of soft dots that pulse
 // downhill along the steepest-descent trace (sim/flowLine.ts), so the saddle the river will take is visible ahead.
 import * as THREE from 'three';
+import { damp } from '../../../core/feel';
 import type { WatershedSnapshot } from '../sim/sim';
 import { traceFlow } from '../sim/flowLine';
 import { SEA, sample } from '../sim/terrain';
@@ -10,14 +11,14 @@ const DOTS = 90;
 
 export class CurrentLayer {
   readonly group = new THREE.Group();
-  private marker = new THREE.Group(); private ripple: THREE.Mesh;
+  private marker = new THREE.Group(); private ripple: THREE.Mesh; private glowMat: THREE.MeshStandardMaterial;
   private dots: THREE.InstancedMesh;
   private path: Array<[number, number]> = []; private acc = 1;
   private shown = new THREE.Vector3(); private init = false;
   private m = new THREE.Matrix4(); private v = new THREE.Vector3();
 
   constructor(color: string, private wx: (j: number) => number, private wz: (i: number) => number) {
-    const glow = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3 });
+    const glow = this.glowMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3 });
     // a chevron (two slanted bars) pointing downstream (+X)
     for (const side of [1, -1]) {
       const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 2.2, 4, 10), glow);
@@ -40,13 +41,17 @@ export class CurrentLayer {
     const tx = this.wx(c.y), tz = this.wz(c.x), ty = surf(c.x, c.y) + 0.3;
     // smooth, but snap when it jumps back to the spring
     if (!this.init || Math.abs(tx - this.shown.x) > 20) { this.shown.set(tx, ty, tz); this.init = true; }
-    const k = 1 - Math.exp(-dt * 8);
-    this.shown.x += (tx - this.shown.x) * k; this.shown.y += (ty - this.shown.y) * k; this.shown.z += (tz - this.shown.z) * k;
+    this.shown.x = damp(this.shown.x, tx, 8, dt);
+    this.shown.y = damp(this.shown.y, ty, 8, dt);
+    this.shown.z = damp(this.shown.z, tz, 8, dt);
     this.marker.position.copy(this.shown);
-    this.marker.position.y += 0.25 * Math.sin(time * 3);
-    const ph = (time * 0.9) % 1;
-    this.ripple.scale.setScalar(0.8 + ph * 0.8); (this.ripple.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - ph);
-    this.marker.scale.setScalar(c.steering ? 2 : 1.6);   // readable from the overview
+    const boostK = s.boost.active ? 1.32 : 1;
+    this.marker.position.y += 0.25 * Math.sin(time * (s.boost.active ? 7 : 3));
+    const ph = (time * (s.boost.active ? 1.8 : 0.9)) % 1;
+    this.ripple.scale.setScalar((0.8 + ph * (s.boost.active ? 1.4 : 0.8)) * boostK);
+    (this.ripple.material as THREE.MeshBasicMaterial).opacity = (s.boost.active ? 0.85 : 0.55) * (1 - ph);
+    this.glowMat.emissiveIntensity = s.boost.active ? 1.45 : 0.7;
+    this.marker.scale.setScalar((c.steering ? 2 : 1.6) * boostK);   // readable from the overview, pops on Surge
     // the line: re-traced a few times a second (the ground and water change slowly)
     this.acc += dt;
     if (this.acc > 0.25) { this.acc = 0; this.path = traceFlow(s.h, depth, s.nx, s.ny, c.x, c.y, { maxSteps: 260 }); }

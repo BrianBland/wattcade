@@ -92,7 +92,7 @@ export class JobsLayer {
     arrow.scale.setScalar(2); this.marker.add(arrow, ring); this.group.add(this.marker);
   }
 
-  update(s: WatershedSnapshot, dt: number, time: number): void {
+  update(s: WatershedSnapshot, dt: number, time: number, mScale = 1): void {
     const J = s.jobs, river = s.phase === 'river' || s.phase === 'salmon';
     this.group.visible = true;
     this.smoke.update(time);
@@ -104,7 +104,7 @@ export class JobsLayer {
     const v = J.village, flooded = v.wet > 0.12 && river;
     this.houses.forEach((g, k) => {
       g.position.y = this.heightAt(v.x + Math.cos((k / 6) * Math.PI * 2) * (k === 0 ? 0 : 4.2), v.y + Math.sin((k / 6) * Math.PI * 2) * (k === 0 ? 0 : 4.2));
-      g.rotation.z = flooded ? Math.sin(time * 9 + k) * 0.04 : 0;
+      g.rotation.z = flooded ? Math.sin(time * 9 + k) * 0.04 * mScale : 0;
     });
     const d = J.dam;
     this.dam.visible = !!d && (!d.broken || d.health > 0.05) && river;

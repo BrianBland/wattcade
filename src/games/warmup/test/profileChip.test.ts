@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP_GAP, CHIP_PAD, CHIP_W, profileChipPlan, type ChipLine } from '../render/profileChip';
+import { CHIP_DOT_R, CHIP_GAP, CHIP_PAD, CHIP_W, profileChipPlan, profileChipPlot, type ChipLine } from '../render/profileChip';
 
 /** Fixed advance, in CSS px per character. The known failing pair uses a real 11px measure instead. */
 const advance = (px: number) => (text: string) => text.length * px;
@@ -64,5 +64,54 @@ describe('profileChipPlan', () => {
     expect(plan.right.text.endsWith('…')).toBe(true);
     expect(measure(plan.right.text)).toBeLessThanOrEqual(CHIP_W - CHIP_PAD * 2);
     expect(plan.right.align).toBe('left');
+  });
+});
+
+describe('profileChipPlot', () => {
+  it('keeps summit bars and the rider dot strictly below header text for both 1-line and 2-line layouts', () => {
+    const oneLine = profileChipPlan('0.44 mi · ▲20 ft', 'Seaside in 1600 ft', CHIP_W, CHIP_PAD, advance(5.5));
+    const twoLine = profileChipPlan('0.44 mi · ▲20 ft', 'Marsh Boardwalk in 3910 ft', CHIP_W, CHIP_PAD, advance(7));
+    expect(oneLine.lines).toBe(1);
+    expect(twoLine.lines).toBe(2);
+
+    for (const plan of [oneLine, twoLine]) {
+      const plot = profileChipPlot(plan, 1180, 820, { top: 0, right: 0, bottom: 92, left: 0 });
+      // Positive baseline: graph actually uses vertical range between valley and summit.
+      const valleyY = plot.yForElev(0, 0, 20);
+      const summitY = plot.yForElev(20, 0, 20);
+      expect(valleyY).toBeGreaterThan(summitY);
+      expect(valleyY - summitY).toBeGreaterThanOrEqual(20);
+      // Even at the summit (and slightly overshot), bars and the rider dot never collide with header text.
+      expect(summitY).toBeGreaterThanOrEqual(plot.plotTop);
+      expect(plot.dotY(20, 0, 20) - CHIP_DOT_R).toBeGreaterThanOrEqual(plot.headerBottom + 2);
+      expect(plot.dotY(25, 0, 20) - CHIP_DOT_R).toBeGreaterThanOrEqual(plot.headerBottom + 2);
+      expect(valleyY).toBeLessThanOrEqual(plot.plotBottom);
+    }
+  });
+
+  it('clears bottom and right HUD insets at both iPad landscape and portrait', () => {
+    const plan = profileChipPlan('0.44 mi · ▲20 ft', 'Autumn Woodland in 3520 ft', CHIP_W, CHIP_PAD, advance(7));
+    const insets = { top: 20, right: 16, bottom: 92, left: 16 };
+    for (const [w, h] of [[1180, 820], [820, 1180]] as const) {
+      const plot = profileChipPlot(plan, w, h, insets);
+      expect(plot.y0 + plot.h).toBeLessThanOrEqual(h - insets.bottom);
+      expect(plot.x0 + plot.w).toBeLessThanOrEqual(w - insets.right);
+      expect(plot.x0).toBeGreaterThanOrEqual(insets.left);
+      expect(plot.y0).toBeGreaterThanOrEqual(insets.top);
+    }
+  });
+
+  it('places the upcoming biome marker inside the plot when within look-ahead and omits it when out of range', () => {
+    const plan = profileChipPlan('0.23 mi · ▲6 ft', 'Seaside in 2700 ft', CHIP_W, CHIP_PAD, advance(5.5));
+    const plot = profileChipPlot(plan, 1180, 820);
+    const nearX = plot.biomeMarkerX(120, 150, 1500);
+    const farX = plot.biomeMarkerX(1200, 150, 1500);
+    expect(nearX).not.toBeNull();
+    expect(farX).not.toBeNull();
+    expect(nearX!).toBeGreaterThan(plot.plotLeft);
+    expect(farX!).toBeGreaterThan(nearX!);
+    expect(farX!).toBeLessThanOrEqual(plot.plotLeft + plot.plotW);
+    expect(plot.biomeMarkerX(0, 150, 1500)).toBeNull();
+    expect(plot.biomeMarkerX(1600, 150, 1500)).toBeNull();
   });
 });

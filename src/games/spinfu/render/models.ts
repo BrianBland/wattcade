@@ -3065,6 +3065,7 @@ export interface ConveyorRig {
     launchCharge?: number;
     launchFlight?: number;
     launchShotIndex?: number;
+    laundryPhase?: 'wash' | 'rinse' | 'spin_dry';
     t?: number;
   }): void;
   dispose(): void;
@@ -3078,6 +3079,229 @@ export interface ConveyorRig {
  *  - chomp: Giant Articulated Animatronic Alligator Head snapping 1:1 with every pedal stroke over River Rapids!
  *  - winch: Giant Brass Ship-Winch Drum & taut 3D braided rope hauling absurd catches out of the Harbor!
  */
+const LAUNDRY_DRUM_R = 1.3;
+const LAUNDRY_DRUM_Y = 1.98;
+const LAUNDRY_WATER_SEGS = 28;
+/** Drum turns slower than the crank while washing so the clothes tumble instead of pinning to the wall. */
+const LAUNDRY_TUMBLE_FACTOR = 0.36;
+const LAUNDRY_SPIN_FACTOR = 1.45;
+const LAUNDRY_G = 14;
+const LAUNDRY_WATER_LEVEL = { wash: -0.12, rinse: -0.42, spin_dry: -1.45 } as const;
+
+interface LaundryItem {
+  obj: THREE.Object3D;
+  size: number;
+  grip: number;
+  floats: boolean;
+  riding: boolean;
+  theta: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  rotV: number;
+}
+
+function buildLaundryItems(mats: MatFactory): LaundryItem[] {
+  const items: LaundryItem[] = [];
+  const add = (obj: THREE.Object3D, size: number, grip: number, theta: number, z: number, floats = false): void => {
+    obj.position.z = z;
+    items.push({ obj, size, grip, floats, riding: true, theta, x: 0, y: 0, vx: 0, vy: 0, rot: theta, rotV: 0 });
+  };
+  const sockCols = ['#ff3b7d', '#39ff7a', '#c75bff'];
+  sockCols.forEach((c, i) => {
+    const sock = new THREE.Group();
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.3, 4, 8), mats.toon(c));
+    sock.add(leg);
+    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.14, 4, 8), mats.toon(c));
+    foot.rotation.z = Math.PI / 2;
+    foot.position.set(0.1, -0.2, 0);
+    sock.add(foot);
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), mats.toon('#ffffff'));
+    toe.position.set(0.22, -0.2, 0);
+    sock.add(toe);
+    add(sock, 0.22, 0.05 + i * 0.12, -1.9 + i * 0.55, 0.1 + i * 0.08);
+  });
+  // T-shirt
+  const shirt = new THREE.Group();
+  const shirtMat = mats.toon('#ff8822');
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.08), shirtMat);
+  shirt.add(torso);
+  for (const sx of [-1, 1]) {
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.08), shirtMat);
+    sleeve.position.set(sx * 0.3, 0.16, 0);
+    sleeve.rotation.z = sx * -0.5;
+    shirt.add(sleeve);
+  }
+  const star = new THREE.Mesh(new THREE.CircleGeometry(0.1, 5), mats.toon('#ffd836'));
+  star.position.z = 0.045;
+  shirt.add(star);
+  add(shirt, 0.3, 0.22, -1.2, 0.04);
+  // Jeans
+  const jeans = new THREE.Group();
+  const denim = mats.toon('#2e6fd8');
+  const waist = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.1), denim);
+  waist.position.y = 0.24;
+  jeans.add(waist);
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.5, 0.09), denim);
+    leg.position.set(sx * 0.11, -0.06, 0);
+    leg.rotation.z = sx * 0.12;
+    jeans.add(leg);
+  }
+  add(jeans, 0.32, 0.3, -2.4, 0.02);
+  // Striped towel
+  const towel = new THREE.Group();
+  const towelBody = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.3, 0.07), mats.toon('#ffe01b'));
+  towel.add(towelBody);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.08, 0.075), mats.toon('#ff3b7d'));
+  towel.add(stripe);
+  add(towel, 0.3, 0.14, -0.9, 0.14);
+  // Tennis ball (to fluff the duvet)
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mats.toon('#d4ff3a'));
+  add(ball, 0.16, 0.0, -2.1, 0.24);
+  // Rubber duck: floats on the wash water, rides the wall on spin dry.
+  const duck = new THREE.Group();
+  const duckMat = mats.toon('#ffd836');
+  const dBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), duckMat);
+  dBody.scale.set(1.2, 0.85, 0.9);
+  duck.add(dBody);
+  const dHead = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), duckMat);
+  dHead.position.set(0.12, 0.2, 0);
+  duck.add(dHead);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.14, 6), mats.toon('#ff8822'));
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(0.27, 0.18, 0);
+  duck.add(beak);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), mats.toon('#11131c'));
+  eye.position.set(0.18, 0.25, 0.1);
+  duck.add(eye);
+  add(duck, 0.22, 0.1, -1.5, 0.3, true);
+  return items;
+}
+
+function setWaterSegment(geo: THREE.BufferGeometry, level: number): void {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const r = LAUNDRY_DRUM_R - 0.06;
+  const h = Math.max(-r, Math.min(r * 0.9, level));
+  const a = Math.asin(h / r);
+  const a0 = Math.PI - a;
+  const a1 = 2 * Math.PI + a;
+  pos.setXYZ(0, 0, (h - r) * 0.5, 0);
+  for (let i = 0; i <= LAUNDRY_WATER_SEGS; i++) {
+    const th = a0 + ((a1 - a0) * i) / LAUNDRY_WATER_SEGS;
+    pos.setXYZ(i + 1, Math.cos(th) * r, Math.sin(th) * r, 0);
+  }
+  pos.needsUpdate = true;
+  geo.computeBoundingSphere();
+}
+
+/**
+ * Tumble the wash: the drum turns from the crank (slowly while washing, fast on spin dry). Each garment rides the
+ * wall until gravity beats its grip + centrifugal pull, then flies free and lands back on the wall. On spin dry the
+ * pull wins everywhere, so everything pins to the drum and the water drains.
+ */
+function updateLaundryTumble(
+  st: { lastT: number; lastAngle: number; drumAngle: number; factor: number; level: number; swirl: number },
+  items: LaundryItem[],
+  suds: THREE.Mesh[],
+  waterGeo: THREE.BufferGeometry,
+  water: THREE.Mesh,
+  drum: THREE.Group,
+  angle: number,
+  t: number,
+  phase: 'wash' | 'rinse' | 'spin_dry',
+): void {
+  const fresh = st.lastT < 0 || t < st.lastT || t - st.lastT > 1;
+  const dt = fresh ? 0 : Math.min(0.05, t - st.lastT);
+  const dAngle = fresh ? 0 : angle - st.lastAngle;
+  st.lastT = t;
+  st.lastAngle = angle;
+  const targetFactor = phase === 'spin_dry' ? LAUNDRY_SPIN_FACTOR : LAUNDRY_TUMBLE_FACTOR;
+  st.factor += (targetFactor - st.factor) * Math.min(1, dt * 1.5);
+  const dDrum = -dAngle * st.factor;
+  st.drumAngle += dDrum;
+  drum.rotation.z = st.drumAngle;
+  const omega = dt > 0 ? dDrum / dt : 0;
+  const targetLevel = LAUNDRY_WATER_LEVEL[phase];
+  st.level += (targetLevel - st.level) * Math.min(1, dt * 0.8);
+  st.swirl += (Math.max(-0.35, Math.min(0.35, omega * 0.07)) - st.swirl) * Math.min(1, dt * 3);
+  setWaterSegment(waterGeo, st.level);
+  water.rotation.z = st.swirl + Math.sin(t * 3.1) * 0.03;
+  water.visible = st.level > -LAUNDRY_DRUM_R + 0.05;
+  const g = LAUNDRY_G;
+  for (const it of items) {
+    const r = LAUNDRY_DRUM_R - 0.1 - it.size;
+    // Waterline at this item's x, in the (tilted) water's frame.
+    const wl = st.level + it.x * Math.tan(st.swirl);
+    const inWater = water.visible && it.y < wl;
+    if (it.riding) {
+      it.theta += omega * dt;
+      const sinT = Math.sin(it.theta);
+      const pinned = omega * omega * r;
+      if (it.floats && inWater && phase !== 'spin_dry') {
+        it.riding = false;
+        it.vx = -Math.sin(it.theta) * omega * r;
+        it.vy = Math.cos(it.theta) * omega * r;
+      } else if (g * sinT > pinned + it.grip * g) {
+        // Gravity wins: leave the wall with the drum's tangential velocity.
+        it.riding = false;
+        it.vx = -Math.sin(it.theta) * omega * r;
+        it.vy = Math.cos(it.theta) * omega * r;
+        it.rotV = (omega < 0 ? 1 : -1) * (3 + it.grip * 6);
+      } else if (Math.abs(omega) < 0.6 && sinT > -0.98) {
+        // Slow drum: slide back down to the bottom.
+        it.theta += (Math.cos(it.theta) > 0 ? -1 : 1) * dt * 1.4;
+      }
+      it.x = Math.cos(it.theta) * r;
+      it.y = Math.sin(it.theta) * r;
+      it.rot += ((it.theta + Math.PI / 2) - it.rot) * Math.min(1, dt * 6);
+    } else {
+      it.vy -= g * dt;
+      if (inWater) {
+        if (it.floats) it.vy += g * 2.2 * dt * Math.min(1, (wl - it.y) / 0.15 + 0.3);
+        const drag = Math.max(0, 1 - dt * 3.5);
+        it.vx *= drag;
+        it.vy *= drag;
+        it.vx += omega * 0.25 * dt * -(it.y < 0 ? 1 : -1);
+      }
+      it.x += it.vx * dt;
+      it.y += it.vy * dt;
+      it.rot += it.rotV * dt;
+      const d = Math.hypot(it.x, it.y);
+      if (d >= r) {
+        it.theta = Math.atan2(it.y, it.x);
+        it.x = Math.cos(it.theta) * r;
+        it.y = Math.sin(it.theta) * r;
+        if (!(it.floats && phase !== 'spin_dry' && water.visible && it.y < st.level + 0.1)) {
+          it.riding = true;
+        } else {
+          const vr = (it.vx * it.x + it.vy * it.y) / r;
+          it.vx -= (vr * it.x) / r;
+          it.vy -= (vr * it.y) / r;
+        }
+      }
+    }
+    it.obj.position.x = it.x;
+    it.obj.position.y = it.y + (it.floats && !it.riding && inWater ? Math.sin(t * 4) * 0.03 : 0);
+    it.obj.rotation.z = it.floats && !it.riding ? Math.sin(t * 2.2) * 0.2 : it.rot;
+  }
+  // Suds float on the waterline (full in wash, thin in rinse, gone on spin dry).
+  const sudsAmt = phase === 'wash' ? 1 : phase === 'rinse' ? 0.45 : 0;
+  const halfChord = Math.sqrt(Math.max(0, (LAUNDRY_DRUM_R - 0.1) ** 2 - st.level * st.level));
+  for (let i = 0; i < suds.length; i++) {
+    const b = suds[i]!;
+    const u = ((i / suds.length) * 2 - 1 + Math.sin(t * 0.7 + i * 1.9) * 0.08) * 0.92;
+    const x = u * halfChord;
+    const show = water.visible && i / suds.length < sudsAmt;
+    b.visible = show;
+    if (!show) continue;
+    b.position.set(x, st.level + x * Math.tan(st.swirl) + Math.sin(t * 3 + i * 2.3) * 0.04 + 0.04, 0.32 + (i % 3) * 0.04);
+    b.scale.setScalar(0.85 + Math.sin(t * 2 + i) * 0.15);
+  }
+}
+
 export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const root = new THREE.Group();
   root.position.set(0, 0, 1.45);
@@ -3401,40 +3625,67 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   dial.rotation.x = Math.PI / 2;
   dial.position.set(-3.2, 3.85, 1.16);
   laundrySub.add(dial);
-  const portRim = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.19, 10, 24), mats.toon('#d8e6f5'));
-  portRim.position.set(-3.35, 2.02, 1.12);
+  const portRim = new THREE.Mesh(new THREE.TorusGeometry(LAUNDRY_DRUM_R + 0.08, 0.19, 10, 28), mats.toon('#d8e6f5'));
+  portRim.position.set(-3.35, LAUNDRY_DRUM_Y, 1.3);
   laundrySub.add(portRim);
-  const drumBack = new THREE.Mesh(new THREE.CircleGeometry(1.12, 20), mats.toon('#1f5a8c'));
-  drumBack.position.set(-3.35, 2.02, 1.06);
+  const drumBack = new THREE.Mesh(new THREE.CircleGeometry(LAUNDRY_DRUM_R + 0.02, 28), mats.toon('#2b6694'));
+  drumBack.position.set(-3.35, LAUNDRY_DRUM_Y, 1.085);
   laundrySub.add(drumBack);
+  // Spinning steel drum: inner ring, perforation dots and three lifter paddles that carry the clothes up the wall.
   const laundryDrumSpin = new THREE.Group();
-  laundryDrumSpin.position.set(-3.35, 2.02, 1.12);
-  const sockCols = ['#ff3b7d', '#ffd836', '#39ff7a', '#ff8822', '#c75bff'];
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI * 2) / 6;
-    const item = new THREE.Mesh(
-      i === 0 ? new THREE.SphereGeometry(0.28, 10, 8) : new THREE.CapsuleGeometry(0.16, 0.36, 5, 8),
-      mats.toon(i === 0 ? '#ffe01b' : sockCols[i % sockCols.length]!),
-    );
-    item.position.set(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.04);
-    item.rotation.z = a + 0.6;
-    laundryDrumSpin.add(item);
+  laundryDrumSpin.position.set(-3.35, LAUNDRY_DRUM_Y, 1.095);
+  const drumRing = new THREE.Mesh(new THREE.RingGeometry(LAUNDRY_DRUM_R - 0.08, LAUNDRY_DRUM_R + 0.02, 32), mats.toon('#b9cce0'));
+  laundryDrumSpin.add(drumRing);
+  const holeMat = mats.toon('#163f66');
+  for (let ring = 0; ring < 2; ring++) {
+    const rr = ring === 0 ? LAUNDRY_DRUM_R * 0.55 : LAUNDRY_DRUM_R * 0.82;
+    const n = ring === 0 ? 8 : 14;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ring * 0.2;
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(0.045, 6), holeMat);
+      hole.position.set(Math.cos(a) * rr, Math.sin(a) * rr, 0.005);
+      laundryDrumSpin.add(hole);
+    }
   }
-  for (let b = 0; b < 5; b++) {
-    const ba = (b * Math.PI * 2) / 5 + 0.3;
-    const bubble = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 8, 8),
-      mats.toon('#ffffff', { transparent: true, opacity: 0.78 }),
-    );
-    bubble.position.set(Math.cos(ba) * 0.38, Math.sin(ba) * 0.38, 0.14);
-    laundryDrumSpin.add(bubble);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const lifter = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.3), mats.toon('#dfe9f5'));
+    lifter.position.set(Math.cos(a) * (LAUNDRY_DRUM_R - 0.14), Math.sin(a) * (LAUNDRY_DRUM_R - 0.14), 0.16);
+    lifter.rotation.z = a;
+    laundryDrumSpin.add(lifter);
   }
   laundrySub.add(laundryDrumSpin);
+  // Wash water: a circular segment whose chord sits at the phase's water line; it tilts with the drum's swirl.
+  const waterGeo = new THREE.BufferGeometry();
+  const waterPos = new Float32Array((LAUNDRY_WATER_SEGS + 2) * 3);
+  waterGeo.setAttribute('position', new THREE.BufferAttribute(waterPos, 3));
+  const waterIdx: number[] = [];
+  for (let i = 0; i <= LAUNDRY_WATER_SEGS - 1; i++) waterIdx.push(0, i + 1, i + 2);
+  waterGeo.setIndex(waterIdx);
+  const water = new THREE.Mesh(waterGeo, mats.toon('#5fe0ff', { transparent: true, opacity: 0.62, emissive: '#1aa8e0', emissiveIntensity: 0.35 }));
+  water.position.set(-3.35, LAUNDRY_DRUM_Y, 1.47);
+  water.renderOrder = 2;
+  laundrySub.add(water);
+  // Free-tumbling laundry (not parented to the drum: each piece rides a lifter up the wall, then drops).
+  const tumble = new THREE.Group();
+  tumble.position.set(-3.35, LAUNDRY_DRUM_Y, 1.14);
+  laundrySub.add(tumble);
+  const laundryItems = buildLaundryItems(mats);
+  for (const it of laundryItems) tumble.add(it.obj);
+  const suds: THREE.Mesh[] = [];
+  const sudsMat = mats.toon('#ffffff', { transparent: true, opacity: 0.85 });
+  for (let b = 0; b < 9; b++) {
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.1 + (b % 3) * 0.05, 8, 6), sudsMat);
+    tumble.add(bubble);
+    suds.push(bubble);
+  }
+  const tumbleState = { lastT: -1, lastAngle: 0, drumAngle: 0, factor: LAUNDRY_TUMBLE_FACTOR, level: -0.35, swirl: 0 };
   const portGlass = new THREE.Mesh(
-    new THREE.CircleGeometry(1.1, 20),
-    mats.toon('#aef7ff', { transparent: true, opacity: 0.28 }),
+    new THREE.CircleGeometry(LAUNDRY_DRUM_R + 0.04, 28),
+    mats.toon('#aef7ff', { transparent: true, opacity: 0.22 }),
   );
-  portGlass.position.set(-3.35, 2.02, 1.24);
+  portGlass.position.set(-3.35, LAUNDRY_DRUM_Y, 1.56);
+  portGlass.renderOrder = 3;
   laundrySub.add(portGlass);
   loadingProps.add(laundrySub);
 
@@ -4319,6 +4570,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       launchCharge = 0,
       launchFlight = 0,
       launchShotIndex = 0,
+      laundryPhase = 'wash',
       t = 0,
     }) {
       root.visible = active;
@@ -4450,7 +4702,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         const throbPulse = loadingStalled ? 0.94 + Math.sin(t * 18) * 0.06 : 1 + Math.sin(t * 8) * 0.05;
         throbberGroup.scale.setScalar(throbPulse);
         // Tumbling front-load washing machine drum + gentle spin-cycle cabinet vibration!
-        laundryDrumSpin.rotation.z = -angle * 1.45;
+        updateLaundryTumble(tumbleState, laundryItems, suds, waterGeo, water, laundryDrumSpin, angle, t, laundryPhase);
         laundrySub.position.x = loadingStalled ? 0 : Math.sin(t * 28) * 0.03;
         // Smooth 33/78 RPM Hi-Fi Vinyl LP platter spin!
         vinylSpin.rotation.y = -angle * 0.9;

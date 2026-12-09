@@ -548,6 +548,7 @@ export class SpinFuRenderer implements GameRenderer {
           launchCharge: snap.conveyor.launchCharge,
           launchFlight: snap.conveyor.launchFlight,
           launchShotIndex: snap.conveyor.launchShotIndex,
+          laundryPhase: snap.conveyor.laundryPhase,
           t: snap.t,
         });
       }

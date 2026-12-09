@@ -64,7 +64,7 @@ export interface WatershedSnapshot {
   /** Bumped each time the rider presses Z (the renderer flies the camera to the next landmark). */
   look: number;
   /** The rider's current marker during river blocks (grid coords), else null. */
-  current: { x: number; y: number; steering: boolean } | null;
+  current: { x: number; y: number; steering: boolean; /** heading (rad): 0 = straight down the valley, + = toward +x */ head: number } | null;
 }
 
 export interface SkyView {
@@ -86,6 +86,8 @@ export interface SalmonView {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+const DEG = Math.PI / 180;
 
 export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): GameSim & { snapshot(): WatershedSnapshot } {
   const tn = ctx.tuning;
@@ -115,6 +117,13 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     currentRows: tn.num('currentRows', 8, 2, 20, 1, 'Current marker: rows above/below it that feel the pull'),
     currentMinSpeed: tn.num('currentMinSpeed', 0.6, 0.1, 5, 0.1, 'Current marker: slowest drift downstream (rows/s, e.g. across a lake)'),
     currentMaxSpeed: tn.num('currentMaxSpeed', 4, 0.5, 12, 0.5, 'Current marker: fastest drift downstream (rows/s)'),
+    turnLight: tn.num('turnLight', 110, 20, 300, 5, 'Current: turn rate with light water (top of the cadence range, deg/s)'),
+    turnHeavy: tn.num('turnHeavy', 55, 10, 300, 5, 'Current: turn rate with heavy water (bottom of the cadence range, deg/s)'),
+    maxHead: tn.num('maxHead', 70, 20, 89, 1, 'Current: sharpest heading across the valley (deg)'),
+    dartTurn: tn.num('dartTurn', 25, 0, 60, 1, 'Current: heading kick per hood click (deg; small click = 35 %)'),
+    currentSide: tn.num('currentSide', 14, 1, 30, 0.5, 'Current: sideways speed when turned fully across (cells/s)'),
+    currentPush: tn.num('currentPush', 4, 0, 15, 0.5, 'Current: push on the water along its heading (cells/s²)'),
+    headRelax: tn.num('headRelax', 14, 0, 90, 1, 'Current: left alone, its heading eases back to the water\'s own (deg/s)'),
     talus: tn.num('talus', DEFAULT_WATER.talus, 0.2, 4, 0.05, 'Banks: steepest soil step before it slumps'),
     gateHeight: tn.num('gateHeight', 2.6, 0.5, 6, 0.1, 'Beaver gate: height of the finished dam'),
     gateBandS: tn.num('gateBandS', 20, 5, 120, 1, 'Beaver gate: seconds to build while cadence is in the band'),
@@ -168,7 +177,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   /** Cadence surge: your recent cadence (slow follower), seconds settled near it (arms the next surge), armed. */
   let baseCad = 0, settledS = 0, surgeArmed = false;
   /** The rider's current marker (river blocks): grid position, seconds since the last steering input, passes made. */
-  const cur = { x: NX / 2, y: 4, idle: 99, passes: 0 };
+  const cur = { x: NX / 2, y: 4, idle: 99, passes: 0, head: 0 };
   const sky = new Sky(terrain.nx, terrain.ny, terrain.coastY, ctx.rng);
   let raining = 0;
   /** The springs (largest first). The first is the one the rider steers; the others stay where the rain put them. */
@@ -409,6 +418,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       if (b.rpm) lm.bandSoFar += dt;
       if (b.phase === 'river') lm.riverS += dt;
       const tools = levelDef?.tools ?? [];
+      const maxHead = tun.maxHead() * DEG, turnRate = (tun.turnHeavy() + (tun.turnLight() - tun.turnHeavy()) * cadNorm) * DEG;
       const river = b.phase === 'river' && !salmon.active;
       // campaign tools: the beaver crew builds a gate fast while you're in the band; the villagers raise the levee
       // between surges while you're in the band
@@ -496,33 +506,46 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
           if (Math.abs(s.x - jobs.mills[0].x) > 6) placeGate(s.x, terrain.ridges[0] - 6);
         }
         sourceX += clamp(goal - sourceX, -tun.steerRate() * dt, tun.steerRate() * dt);
-        if (b.phase === 'river') { cur.x += clamp(goal - cur.x, -tun.steerRate() * dt, tun.steerRate() * dt); cur.idle = 0; }
+        if (b.phase === 'river') {
+          // turn the current toward the goal, as a rider would (aim at it from a few rows upstream)
+          const want = clamp(Math.atan2(goal - cur.x, 10), -maxHead, maxHead);
+          cur.head += clamp(want - cur.head, -turnRate * dt, turnRate * dt); cur.idle = 0;
+        }
       }
       else if (b.phase === 'river') {
-        // river blocks: the rider steers the current marker at the river's head; near the top it carries the spring
-        const move = steer * tun.steerRate() * dt + dart * tun.shiftStep();
-        cur.x -= move;
+        // river blocks: the rider turns the current (its heading), not a pointer; light water turns sharp, heavy wide
+        cur.head -= steer * turnRate * dt + dart * DEG * tun.dartTurn();
         cur.idle = Math.abs(steer) > 0.05 || dart !== 0 ? 0 : cur.idle + dt;
       }
       else sourceX -= steer * tun.steerRate() * dt + dart * tun.shiftStep();
       let pull: Emit['pull'];
       if (b.phase === 'river' && !salmon.active) {
+        cur.head = clamp(cur.head, -maxHead, maxHead);
         // the marker rides the water down the valley at (a damped) local flow speed, so it lingers where the river
         // pools and decides (lakes behind the ridges), then starts again at the spring once it reaches the coast
-        let n = 0, vy = 0, cx = 0;
+        let n = 0, vx = 0, vy = 0, cx = 0;
         for (let q = 0; q < water.n; q++) {
           const dx = water.x[q] - cur.x, dy = water.y[q] - cur.y;
-          if (dy * dy < 16 && dx * dx < 144) { n++; vy += water.vy[q]; cx += water.x[q]; }
+          if (dy * dy < 16 && dx * dx < 144) { n++; vx += water.vx[q]; vy += water.vy[q]; cx += water.x[q]; }
         }
         const v = n >= 3 ? clamp((vy / n) * 0.6, tun.currentMinSpeed(), tun.currentMaxSpeed()) : tun.currentMaxSpeed() * 0.5;
         cur.y += v * dt;
-        // left alone for a while, the marker relaxes onto the water it's riding (so an idle rider doesn't drag the river)
+        // it runs across the valley along its heading (even over a still lake), pulling the river after it
+        cur.x += Math.sin(cur.head) * tun.currentSide() * dt;
+        // left alone, its heading eases back to the river it rides (aimed a few rows down the water around it, or
+        // straight down the valley over dry ground), and after a while it settles onto that water, so an idle rider
+        // doesn't drag the river
+        if (cur.idle > 1.5) {
+          const own = n >= 3 ? clamp(Math.atan2(cx / n - cur.x + (vx / n) * 0.5, 6), -maxHead, maxHead) : 0, r = tun.headRelax() * DEG * dt;
+          cur.head += clamp(own - cur.head, -r, r);
+        }
         if (cur.idle > 4 && n >= 3) cur.x += clamp(cx / n - cur.x, -2 * dt, 2 * dt);
-        cur.x = clamp(cur.x, 6, NX - 6);
-        if (cur.y >= terrain.coastY - 3) { cur.y = 4; cur.x = sourceX; cur.passes++; cue('currentTop', { passes: cur.passes }, false); }
+        // a valley wall turns it back down the valley
+        if (cur.x < 6 || cur.x > NX - 6) { cur.x = clamp(cur.x, 6, NX - 6); cur.head = damp(cur.head, 0, 3, dt); }
+        if (cur.y >= terrain.coastY - 3) { cur.y = 4; cur.x = sourceX; cur.head = 0; cur.passes++; cue('currentTop', { passes: cur.passes }, false); }
         if (cur.y < 12) sourceX = cur.x;
-        pull = { x: cur.x, y: cur.y, r: tun.currentRows(), reach: 30, k: tun.currentK(), max: tun.currentMax() };
-      } else { cur.y = 4; cur.x = sourceX; }
+        pull = { x: cur.x, y: cur.y, r: tun.currentRows(), reach: 30, k: tun.currentK(), max: tun.currentMax(), push: tun.currentPush() * Math.sin(cur.head) };
+      } else { cur.y = 4; cur.x = sourceX; cur.head = 0; }
       sourceX = clamp(sourceX, 12, NX - 12);
       if (b.phase === 'river' || b.phase === 'salmon') flow = !flowing ? 0 : area ? raining : tun.flowPerFtp() * powerFrac * (boosting && b.phase === 'river' ? 1.5 : 1);
 
@@ -575,8 +598,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       const gateMode = !!levelDef?.tools?.includes('gate') && b.phase === 'river' && !fish;
       const label = { grind: 'Grind', spin: 'Spin', steady: b.phase === 'evaporate' ? 'Spin' : 'Steady', salmon: salmon.needLeap ? 'Leap: 95+' : 'Swim', free: 'Easy' }[b.style];
       const controls: NonNullable<GameHud['controls']> = [
-        { button: 'paddles', label: b.phase === 'evaporate' ? 'Steer the vapor' : b.phase === 'cloud' || b.phase === 'rain' ? 'Steer the cloud' : fish ? 'Steer the school' : 'Steer the current', shortLabel: 'Steer' },
-        { button: 'left', label: 'Steer left' }, { button: 'right', label: 'Steer right' }, { button: 'shiftersL', label: 'Dart left' }, { button: 'shiftersR', label: 'Dart right' },
+        { button: 'paddles', label: b.phase === 'evaporate' ? 'Steer the vapor' : b.phase === 'cloud' || b.phase === 'rain' ? 'Steer the cloud' : fish ? 'Steer the school' : 'Turn the current', shortLabel: b.phase === 'river' && !fish ? 'Turn' : 'Steer' },
+        { button: 'left', label: b.phase === 'river' && !fish ? 'Turn left' : 'Steer left' }, { button: 'right', label: b.phase === 'river' && !fish ? 'Turn right' : 'Steer right' },
+        { button: 'shiftersL', label: b.phase === 'river' && !fish ? 'Kick left' : 'Dart left' }, { button: 'shiftersR', label: b.phase === 'river' && !fish ? 'Kick right' : 'Dart right' },
         ...(gateMode ? [{ button: 'a' as const, label: 'Beaver gate: dam the saddle by the current', shortLabel: 'Gate', active: true }] : []),
         { button: 'y', label: view === 'follow' ? 'Overview' : 'Follow', shortLabel: view === 'follow' ? 'Map' : 'Follow' },
         { button: 'z', label: 'Look at a landmark', shortLabel: 'Look' },
@@ -624,7 +648,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         cues,
         hooks: { cadence: salmon.active && salmon.needLeap ? 102 : bandMid(at.block) },
         look,
-        current: at.block.phase === 'river' && !salmon.active && !menu ? { x: cur.x, y: cur.y, steering: cur.idle < 4 } : null,
+        current: at.block.phase === 'river' && !salmon.active && !menu ? { x: cur.x, y: cur.y, steering: cur.idle < 4, head: cur.head } : null,
       };
     },
     isOver: () => !menu && t >= rideS,

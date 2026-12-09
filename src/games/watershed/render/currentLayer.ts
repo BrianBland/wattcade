@@ -1,6 +1,7 @@
 // The rider's current marker (river blocks) and the "where the water will go" line from it to the sea.
-// The marker is a glowing chevron riding the water, pointing downstream; the line is a trail of soft dots that pulse
-// downhill along the steepest-descent trace (sim/flowLine.ts), so the saddle the river will take is visible ahead.
+// The marker is a glowing chevron riding the water, pointing along the current's heading (the rider turns it); the line
+// is a trail of soft dots that leaves along that heading and then pulses downhill along the steepest-descent trace
+// (sim/flowLine.ts), so the bend and the saddle the river will take are visible ahead.
 import * as THREE from 'three';
 import { damp } from '../../../core/feel';
 import type { WatershedSnapshot } from '../sim/sim';
@@ -14,7 +15,7 @@ export class CurrentLayer {
   private marker = new THREE.Group(); private ripple: THREE.Mesh; private glowMat: THREE.MeshStandardMaterial;
   private dots: THREE.InstancedMesh;
   private path: Array<[number, number]> = []; private acc = 1;
-  private shown = new THREE.Vector3(); private init = false;
+  private shown = new THREE.Vector3(); private init = false; private head = 0;
   private m = new THREE.Matrix4(); private v = new THREE.Vector3();
 
   constructor(color: string, private wx: (j: number) => number, private wz: (i: number) => number) {
@@ -40,7 +41,10 @@ export class CurrentLayer {
     const surf = (x: number, y: number) => Math.max(heightAt(x, y), SEA) + sample(depth, s.nx, s.ny, x, y) * 0.9;
     const tx = this.wx(c.y), tz = this.wz(c.x), ty = surf(c.x, c.y) + 0.3;
     // smooth, but snap when it jumps back to the spring
-    if (!this.init || Math.abs(tx - this.shown.x) > 20) { this.shown.set(tx, ty, tz); this.init = true; }
+    if (!this.init || Math.abs(tx - this.shown.x) > 20) { this.shown.set(tx, ty, tz); this.head = c.head; this.init = true; }
+    this.head = damp(this.head, c.head, 10, dt);
+    // the chevron points +X (down the valley); heading + = toward +grid x = world +Z, so turn by −head about Y
+    this.marker.rotation.y = -this.head;
     this.shown.x = damp(this.shown.x, tx, 8, dt);
     this.shown.y = damp(this.shown.y, ty, 8, dt);
     this.shown.z = damp(this.shown.z, tz, 8, dt);
@@ -54,7 +58,7 @@ export class CurrentLayer {
     this.marker.scale.setScalar((c.steering ? 2 : 1.6) * boostK);   // readable from the overview, pops on Surge
     // the line: re-traced a few times a second (the ground and water change slowly)
     this.acc += dt;
-    if (this.acc > 0.25) { this.acc = 0; this.path = traceFlow(s.h, depth, s.nx, s.ny, c.x, c.y, { maxSteps: 260 }); }
+    if (this.acc > 0.25) { this.acc = 0; this.path = traceFlow(s.h, depth, s.nx, s.ny, c.x, c.y, { maxSteps: 260, head: c.head, lead: 8 }); }
     const P = this.path, every = 3, flow = (time * 4) % every;
     let n = 0;
     for (let i = every; i < P.length && n < DOTS; i += every, n++) {

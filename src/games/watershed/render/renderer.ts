@@ -38,7 +38,7 @@ const POPUPS: Record<string, [string, string, number, '' | 'salmon' | 'warn']> =
   evaporate: ['Rise from the sea.', 'Spin to lift vapor · steer into the sunlight (paddles, ◀▶, shifters) · spin up hard for a heat wave', 6, ''],
   cloud: ['Gather your cloud.', 'Drift inland and steer into the cloudlets · spin up hard to inhale · a bigger cloud means more rain', 5, ''],
   rain: ['Rain on the mountains!', 'Grind for a downpour, spin for drizzle · your spring rises where it rains most', 6, ''],
-  intro: ['You are the river.', 'Grind to carve deep · spin to carry silt · steer the glowing current ◀▶ to choose the river\'s path · Z: look at landmarks', 7, ''],
+  intro: ['You are the river.', 'Grind to carve deep · spin to carry silt · turn the glowing current ◀▶ to bend the river (spin turns sharp, grind turns wide) · Z: look at landmarks', 7, ''],
   salmonRun: ['The salmon are running!', 'Follow them home up the river you carved', 5, 'salmon'],
   salmonGo: ['Dodge the bears and eagles!', 'Steer with the paddles, ◀▶ or the shifters · spin up hard to sprint · past 95 rpm to leap falls', 6, 'salmon'],
   salmonStuck: ['Falls ahead!', 'Spin past 95 rpm to leap', 3, 'warn'],

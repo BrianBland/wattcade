@@ -54,9 +54,10 @@ export interface Emit {
   sources?: Array<{ x: number; share: number }>;
   /**
    * The rider's current: water within `r` rows of row `y` (and `reach` cells across) is pulled across the valley
-   * toward column `x` with accel `k`·dx, capped at `max` (cells/s²), fading with distance in rows.
+   * toward column `x` with accel `k`·dx, capped at `max` (cells/s²), fading with distance in rows; `push` (cells/s²,
+   * signed across the valley) bends it along the current's heading.
    */
-  pull?: { x: number; y: number; r: number; reach: number; k: number; max: number };
+  pull?: { x: number; y: number; r: number; reach: number; k: number; max: number; push?: number };
 }
 
 export const REF_VOL = 0.35;
@@ -177,7 +178,7 @@ export class Water {
       const pl = this.pull;
       if (pl && !inSea) {
         const fy = 1 - Math.abs(y - pl.y) / pl.r, dx = pl.x - x;
-        if (fy > 0 && Math.abs(dx) < pl.reach) px = Math.max(-pl.max, Math.min(pl.max, pl.k * dx)) * fy;
+        if (fy > 0 && Math.abs(dx) < pl.reach) px = (Math.max(-pl.max, Math.min(pl.max, pl.k * dx)) + (pl.push ?? 0)) * fy;
       }
       vx += (ax + px) * dt; vy += ay * dt + (inSea ? p.seaDrift * dt : 0);
       const drag = (p.friction + p.shallowDrag / (depth + 0.1) + (inSea ? 0.6 : 0)) * this.kDrag[q];

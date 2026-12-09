@@ -816,6 +816,40 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(coast.minGuard).toBe(1);
   });
 
+  it('keeps the tightrope going as an encore until the plates fall, getting harder', () => {
+    const run = (script: string) => {
+      const s = makeSession(script, 7, { pairing: 'waiter_tightrope' });
+      const words = new Set<string>();
+      let encoreAt = -1;
+      let endT = 0;
+      let firstSweet = 0;
+      let lastSweet = 0;
+      for (let i = 0; i < 30 * 200; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.pairingId !== 'waiter_tightrope') break;
+        for (const im of snap.impacts) if (im.word) words.add(im.word);
+        if (snap.phase === 'grade') break;
+        if (snap.phase !== 'wave') continue;
+        if (snap.conveyor.balanceEncore && encoreAt < 0) encoreAt = snap.t;
+        if (!firstSweet) firstSweet = snap.conveyor.balanceSweet ?? 0;
+        lastSweet = snap.conveyor.balanceSweet ?? 0;
+        endT = snap.t;
+      }
+      return { words, encoreAt, endT, firstSweet, lastSweet };
+    };
+    const steady = run('z2');
+    expect(steady.encoreAt).toBeGreaterThan(30);
+    expect(steady.words.has('ENCORE!! KEEP THEM UP!')).toBe(true);
+    expect(steady.words.has('PLATTER DOWN!!')).toBe(true);
+    expect(steady.endT).toBeGreaterThan(steady.encoreAt + 10);
+    expect(steady.lastSweet).toBeLessThan(steady.firstSweet - 0.1);
+    // Positive baseline: a wobbling rider who never keeps 2 plates up gets no encore and ends on time.
+    const spin = run('spin');
+    expect(spin.encoreAt).toBe(-1);
+    expect(spin.words.has('PLATTER DOWN!!')).toBe(false);
+  });
+
   it('runs bike-powered PR D modes: Waiter Tightrope Balance, Bike Carnival Slingshot, and Bike Piano Hoist', () => {
     // 1. Waiter Tightrope Balance: cadence-follow stacks courses & scores COURSE UP!!; idle tilts & wobbles TOO SLOW!!
     const bal = makeSession('cadence-follow', 239, { pairing: 'waiter_tightrope' });

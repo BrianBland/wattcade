@@ -575,9 +575,19 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const bw = 260;
     const bh = 22;
     const tilt = Math.max(-1, Math.min(1, snap.conveyor.balanceTilt ?? 0));
-    const inSweet = Math.abs(tilt) <= 0.48;
+    const sweet = Math.max(0.1, Math.min(0.6, snap.conveyor.balanceSweet ?? 0.48));
+    const inSweet = Math.abs(tilt) <= sweet;
+    const encore = !!snap.conveyor.balanceEncore;
     g.save();
     g.translate(bx, by);
+    if (encore) {
+      const pulse = 1 + Math.sin(snap.t * 6) * 0.05;
+      g.save();
+      g.translate(0, 36);
+      g.scale(pulse, pulse);
+      comicText(g, `ENCORE! ${snap.conveyor.balanceStack ?? 0} PLATES UP`, 0, 0, 18, '#ffd836', { ink: 4, shadow: 3 });
+      g.restore();
+    }
     comicText(
       g,
       inSweet ? 'SWEET SPOT — HOLD STEADY!' : tilt < 0 ? 'SPEED UP! →' : '← EASE OFF!',
@@ -589,9 +599,9 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     );
     g.fillStyle = '#18102e';
     g.fillRect(-bw / 2, -bh / 2, bw, bh);
-    // Glowing green center sweet-spot band (-0.48..+0.48)
+    // Glowing green center sweet-spot band (narrows as the act gets harder; needle spans ±0.46·bw)
     g.fillStyle = 'rgba(57, 255, 122, 0.36)';
-    g.fillRect(-bw * 0.24, -bh / 2, bw * 0.48, bh);
+    g.fillRect(-bw * 0.46 * sweet, -bh / 2, bw * 0.92 * sweet, bh);
     g.strokeStyle = inSweet ? '#39ff7a' : '#ffd836';
     g.lineWidth = 4;
     g.strokeRect(-bw / 2, -bh / 2, bw, bh);

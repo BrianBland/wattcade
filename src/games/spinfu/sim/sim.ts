@@ -6,6 +6,7 @@ import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
 import {
+  BALANCE_MAX_STACK,
   climbLoadY,
   FACTORY_GLOVE_R,
   FACTORY_PRESS_X,
@@ -188,6 +189,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     streakGoldInterval: ctx.tuning.num('streakGoldInterval', 6, 3, 12, 1, 'Clean streak cuts or bites required to earn a golden streak target'),
     factoryRivalSpin: ctx.tuning.num('factoryRivalSpin', 4.6, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on swarm stages'),
     factoryHeavyRivalSpin: ctx.tuning.num('factoryHeavyRivalSpin', 3.8, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on heavy/boss stages'),
+    balanceEncoreMaxS: ctx.tuning.num('balanceEncoreMaxS', 60, 0, 180, 5, 'Tightrope: longest overtime encore once the normal wave time is up (ends earlier when the last plate falls)'),
+    balanceEncoreRampS: ctx.tuning.num('balanceEncoreRampS', 20, 5, 120, 1, 'Tightrope: encore seconds per extra step of difficulty'),
+    balanceRamp: ctx.tuning.num('balanceRamp', 1, 0, 2, 0.1, 'Tightrope: how fast the act gets harder (narrower sweet spot, stronger sway and gusts)'),
     factoryGuardBreakS: ctx.tuning.num('factoryGuardBreakS', 3.2, 1, 6, 0.2, 'Factory siege: seconds the rival stays stunned after its guard breaks'),
     factoryLaneRivalSpin: ctx.tuning.num('factoryLaneRivalSpin', 2.4, 1, 8, 0.2, 'Duck tug-of-war: rival glove spin (rad/s)'),
     factoryLaneRivalGapS: ctx.tuning.num('factoryLaneRivalGapS', 1.0, 0.5, 2.5, 0.05, 'Duck tug-of-war: seconds between rival ducks at wave start'),
@@ -336,6 +340,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let balanceHoldS = 0;
   let balanceStack = 1;
   let balanceWobbleCd = 0;
+  let balanceEncore = false;
+  let balanceBaseS = 45;
+  let balanceSweet = 0.48;
   let windDir: -1 | 0 | 1 = 0;
   let windTimer = 7.5;
   let windFlip = 1;
@@ -781,6 +788,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     balanceHoldS = 0;
     balanceStack = 1;
     balanceWobbleCd = 0;
+    balanceEncore = false;
+    balanceBaseS = pick.durationS;
+    balanceSweet = 0.48;
     windDir = 0;
     windTimer = 8.0;
     windFlip = 1;
@@ -2414,6 +2424,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const targetMid = band.cueRpm;
     const inSpinUpGrace = phaseT < tun.spinUpGraceS();
     balanceWobbleCd = Math.max(0, balanceWobbleCd - dt);
+    // The act gets harder the longer it runs: 0 at the start, 1 when the normal wave time is up, then +1 every
+    // `balanceEncoreRampS` of encore, so gusts eventually beat a rider who doesn't counter them with cadence.
+    const mainRamp = Math.min(1, phaseT / Math.max(1, balanceBaseS));
+    const encoreRamp = balanceEncore ? Math.max(0, phaseT - balanceBaseS) / tun.balanceEncoreRampS() : 0;
+    const ramp = Math.min(4, (mainRamp + encoreRamp) * tun.balanceRamp());
+    balanceSweet = 0.48 - ramp * 0.07;
+    const dropAt = 0.82 - ramp * 0.07;
 
     beltSpeed = cadence >= 25 ? 1.8 + (cadence / 90) * 1.8 : 0.3;
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
@@ -2435,7 +2452,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           pushCue('hit', { hitStyle: 'gust', combo, rpm: Math.round(spinSpeedRpm) });
         } else {
           windDir = 0;
-          windTimer = currentPairing.id === 'tightrope_teacups' ? 4.4 : 6.5;
+          windTimer = (currentPairing.id === 'tightrope_teacups' ? 4.4 : 6.5) * Math.max(0.45, 1 - ramp * 0.15);
         }
       }
       if (windDir !== 0 && Math.floor(t * 8) !== Math.floor((t - dt) * 8)) {
@@ -2447,13 +2464,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     // Target tilt: negative = too slow (leaning left), positive = too fast (leaning right), 0 = dead-center!
-    const sway = Math.sin(t * 1.7) * 0.1 + windDir * 0.22;
+    const sway = Math.sin(t * (1.7 + ramp * 0.5)) * (0.1 + ramp * 0.05) + windDir * (0.22 + ramp * 0.07);
     const rawTilt = inSpinUpGrace
       ? sway * 0.4
       : Math.max(-1, Math.min(1, (cadence - targetMid) / 22 + sway));
     balanceTilt += (rawTilt - balanceTilt) * Math.min(1, dt * 4.5);
 
-    const inSweet = Math.abs(balanceTilt) <= 0.48 && (cadence >= band.rpmMin - 4 || dRevs > 0.01);
+    const inSweet = Math.abs(balanceTilt) <= balanceSweet && (cadence >= band.rpmMin - 4 || dRevs > 0.01);
     if (inSweet) {
       balanceHoldS += dt;
       sawdustEmitAccum += dt * 3.2;
@@ -2462,9 +2479,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         spawnDebrisBurst(0, 3.2 + balanceStack * 0.22, CONVEYOR_Z, 1, 'sparkle', ['#ffd836', '#ffffff'], 2.4, 0.8);
       }
       // Every 3.4s of smooth tightrope balance stacks another fancy course!
-      if (balanceHoldS >= 3.4) {
-        balanceHoldS -= 3.4;
-        balanceStack = Math.min(6, balanceStack + 1);
+      // Encore courses take longer to earn, so a slipping act can't simply re-stack its way out.
+      const holdForCourse = 3.4 * (1 + encoreRamp * 0.6);
+      if (balanceHoldS >= holdForCourse) {
+        balanceHoldS -= holdForCourse;
+        balanceStack = Math.min(balanceEncore ? BALANCE_MAX_STACK : 6, balanceStack + 1);
         conveyorCuts++;
         checkLinearRecordMilestone(0, 3.3, CONVEYOR_Z);
         waveKos++;
@@ -2486,11 +2505,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCue('golden', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
         pushCrowd('applause', 1.8);
       }
-    } else if (!inSpinUpGrace && Math.abs(balanceTilt) >= 0.82 && balanceWobbleCd <= 0) {
+    } else if (!inSpinUpGrace && Math.abs(balanceTilt) >= dropAt && balanceWobbleCd <= 0) {
       // Strayed too far slow or fast — a porcelain plate tumbles off with comedy clatter (no Game Over!)
-      balanceWobbleCd = 2.1;
+      balanceWobbleCd = balanceEncore ? 1.5 : 2.1;
       balanceHoldS = Math.max(0, balanceHoldS - 1.2);
-      balanceStack = Math.max(1, balanceStack - 1);
+      // Main act: the last plate is glued on (no game over). Encore: drop the last one and the act is over.
+      balanceStack = Math.max(balanceEncore ? 0 : 1, balanceStack - 1);
       combo = 0;
       bonkedS = Math.max(bonkedS, 0.45);
       cameraShake = Math.max(cameraShake, 0.25);
@@ -2508,7 +2528,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pushCue('hit', { hitStyle: 'plate_smash', combo: 0, rpm: Math.round(spinSpeedRpm) });
       pushCue('bonk');
       pushCrowd('oof', 1.4);
+      if (balanceEncore && balanceStack <= 0) {
+        spawnImpact(0, 3.6, CONVEYOR_Z, 'crash', '#ff3b5c', { word: 'PLATTER DOWN!!', accent: '#ffffff', ringRadius: 2.6, size: 1.3 });
+        pushCrowd('applause', 1.2);
+        finishWave();
+      }
     }
+  }
+
+  /** Normal wave time is up on the tightrope: with plates still up, the show goes on until they fall. */
+  function startBalanceEncore(): boolean {
+    if (balanceEncore || balanceStack < 2 || tun.balanceEncoreMaxS() <= 0) return false;
+    balanceEncore = true;
+    waveDuration = phaseT + tun.balanceEncoreMaxS();
+    phaseDuration = waveDuration;
+    spawnImpact(0, 3.8, CONVEYOR_Z, 'sparkle', '#ffd836', { word: 'ENCORE!! KEEP THEM UP!', accent: '#ffffff', ringRadius: 2.6, size: 1.25 });
+    pushCue('announce', { text: 'ENCORE!', intensity: 0.9 });
+    pushCrowd('cheer', 1.6);
+    return true;
   }
 
   /**
@@ -3520,7 +3557,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
 
       if (phase === 'wave' && phaseT >= waveDuration) {
-        finishWave();
+        if (!(currentPairing.mode === 'balance' && startBalanceEncore())) finishWave();
       }
     }
 
@@ -4131,6 +4168,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
         balanceTilt: +balanceTilt.toFixed(3),
         balanceStack,
+        balanceSweet: +balanceSweet.toFixed(3),
+        balanceEncore,
         windDir,
         grooveLocked,
         laundryPhase,

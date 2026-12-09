@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
-import { FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
+import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
 import { createTexBank, type TexBank, type TexId } from './textures';
 
 export interface MatFactory {
@@ -3988,25 +3988,30 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   platterPivot.add(trayRim);
   // 6 Stackable Fancy Courses (porcelain plates, clinking glasses & crowning silver cloche dome!)
   const platterCourses: THREE.Group[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < BALANCE_MAX_STACK; i++) {
     const c = new THREE.Group();
     c.position.y = 0.1 + i * 0.31;
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.74 - i * 0.05, 0.62 - i * 0.04, 0.1, 18), mats.toon('#ffffff'));
+    // Encore courses (7+) are smaller and alternate dessert colours so the tower reads as getting sillier.
+    const shrink = Math.min(i, 7) * 0.05;
+    const plate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.74 - shrink, 0.62 - shrink * 0.8, 0.1, 18),
+      mats.toon(i >= 6 ? (i % 2 === 0 ? '#ffd1ec' : '#d9f4ff') : '#ffffff'),
+    );
     c.add(plate);
-    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.7 - i * 0.05, 0.028, 6, 18), mats.toon('#ffd836'));
+    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.7 - shrink, 0.028, 6, 18), mats.toon('#ffd836'));
     goldBand.rotation.x = Math.PI / 2;
     goldBand.position.y = 0.04;
     c.add(goldBand);
     if (i % 2 === 0) {
       // Shiny silver cloche dome with gold handle knob!
       const cloche = new THREE.Mesh(
-        new THREE.SphereGeometry(0.46 - i * 0.03, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        new THREE.SphereGeometry(0.46 - Math.min(i, 7) * 0.03, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
         mats.toon('#d8e6f5'),
       );
       cloche.position.y = 0.05;
       c.add(cloche);
       const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), mats.toon('#ffd836'));
-      knob.position.y = 0.52 - i * 0.03;
+      knob.position.y = 0.52 - Math.min(i, 7) * 0.03;
       c.add(knob);
     } else {
       // Twin golden champagne flutes balancing on the plate!

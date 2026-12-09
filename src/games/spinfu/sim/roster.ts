@@ -1606,6 +1606,8 @@ export const FACTORY_GLOVE_R = 2.05;
 /** Piano Hoist skyscraper: storey height (world units) and how many storeys stand below the roof crane. */
 export const CLIMB_FLOOR_H = 2.4;
 export const CLIMB_TOWER_FLOORS = 22;
+/** Tightrope: courses the platter can hold (6 in the main act, more in the encore). */
+export const BALANCE_MAX_STACK = 10;
 /** Piano/cart rest height above the street at floor 0. */
 export const CLIMB_BASE_Y = 0.45;
 

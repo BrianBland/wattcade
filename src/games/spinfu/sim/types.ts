@@ -399,6 +399,10 @@ export interface ConveyorState {
   balanceTilt?: number;
   /** Waiter Tightrope Balance: number of stacked dinner courses currently balanced on the platter. */
   balanceStack?: number;
+  /** Waiter Tightrope Balance: current sweet-spot half-width on the -1..1 tilt scale (narrows as the act goes on). */
+  balanceSweet?: number;
+  /** Waiter Tightrope Balance: overtime encore — runs until the last plate falls (or the encore cap). */
+  balanceEncore?: boolean;
   /** Waiter Tightrope Balance: active circus crosswind gust (-1 left, 0 calm, +1 right). */
   windDir?: -1 | 0 | 1;
   /** Vinyl DJ Chill Break: true when pedaling inside the golden 33⅓ RPM Groove-Lock sweet spot. */

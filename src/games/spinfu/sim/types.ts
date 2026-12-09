@@ -297,7 +297,10 @@ export type DebrisKind =
   | 'kelp'
   | 'dust_puff'
   | 'juice_drop'
-  | 'data_bit';
+  | 'data_bit'
+  | 'melon_half'
+  | 'pineapple_half'
+  | 'pineapple_ring';
 
 export interface DebrisState {
   id: number;

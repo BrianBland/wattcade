@@ -13,6 +13,7 @@ export type TexId =
   | 'notebookPaper'
   | 'officeMemo'
   | 'watermelon'
+  | 'fruitCuts'
   | 'carrot'
   | 'buttShorts'
   | 'alleyCarpet'
@@ -341,6 +342,87 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
         g.strokeStyle = '#ff7b8a';
         g.lineWidth = 4;
         g.beginPath(); g.moveTo(42, 0); g.lineTo(42, h); g.stroke();
+      });
+
+    case 'fruitCuts':
+      // 3x2 atlas for fruit-specific slice debris (cells are 256px; see fruitCutGeo in models.ts):
+      // row 0: melon flesh disk | melon rind stripes | pineapple skin; row 1: pineapple ring face | pineapple long face.
+      return makeCanvas(768, 512, (g) => {
+        const C = 256;
+        // (0,0) watermelon cut face: green rind edge, pale pith, red flesh, black seeds.
+        g.fillStyle = '#1b8a35';
+        g.fillRect(0, 0, C, C);
+        const disk = (cx: number, cy: number, r: number, col: string): void => {
+          g.fillStyle = col;
+          g.beginPath();
+          g.arc(cx, cy, r, 0, Math.PI * 2);
+          g.fill();
+        };
+        disk(128, 128, 120, '#5fd35a');
+        disk(128, 128, 110, '#e9ffd8');
+        disk(128, 128, 100, '#ff3355');
+        disk(128, 128, 62, '#ff4a66');
+        g.fillStyle = '#1a1210';
+        for (const [rr, n, off] of [[72, 11, 0], [40, 6, 0.4]] as const) {
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + off;
+            g.save();
+            g.translate(128 + Math.cos(a) * rr, 128 + Math.sin(a) * rr);
+            g.rotate(a);
+            g.beginPath();
+            g.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
+            g.fill();
+            g.restore();
+          }
+        }
+        // (1,0) watermelon rind stripes.
+        g.fillStyle = '#2ec455';
+        g.fillRect(C, 0, C, C);
+        g.fillStyle = '#0f6626';
+        for (let x = 0; x < C; x += 36) {
+          g.beginPath();
+          g.moveTo(C + x, 0);
+          for (let y = 0; y <= C; y += 24) g.lineTo(C + x + 12 + Math.sin(y * 0.12) * 5, y);
+          for (let y = C; y >= 0; y -= 24) g.lineTo(C + x + Math.cos(y * 0.12) * 4, y);
+          g.closePath();
+          g.fill();
+        }
+        // (2,0) pineapple skin: amber diamonds.
+        g.fillStyle = '#ffbe1a';
+        g.fillRect(2 * C, 0, C, C);
+        g.save();
+        g.beginPath();
+        g.rect(2 * C, 0, C, C);
+        g.clip();
+        g.strokeStyle = '#c46f00';
+        g.lineWidth = 6;
+        for (let i = -C; i < 2 * C; i += 32) {
+          g.beginPath(); g.moveTo(2 * C + i, 0); g.lineTo(2 * C + i + C, C); g.stroke();
+          g.beginPath(); g.moveTo(2 * C + i, C); g.lineTo(2 * C + i + C, 0); g.stroke();
+        }
+        g.restore();
+        // (0,1) pineapple ring face: rind, juicy rays, pale core.
+        g.fillStyle = '#c46f00';
+        g.fillRect(0, C, C, C);
+        disk(128, C + 128, 116, '#ffd23a');
+        g.strokeStyle = 'rgba(255, 246, 190, 0.8)';
+        g.lineWidth = 5;
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(128 + Math.cos(a) * 40, C + 128 + Math.sin(a) * 40);
+          g.lineTo(128 + Math.cos(a) * 108, C + 128 + Math.sin(a) * 108);
+          g.stroke();
+        }
+        disk(128, C + 128, 34, '#fff1a8');
+        // (1,1) pineapple lengthwise face: flesh with a pale core stripe, rind on both edges.
+        g.fillStyle = '#ffd23a';
+        g.fillRect(C, C, C, C);
+        g.fillStyle = '#fff1a8';
+        g.fillRect(C + 100, C, 56, C);
+        g.fillStyle = '#c46f00';
+        g.fillRect(C, C, 14, C);
+        g.fillRect(2 * C - 14, C, 14, C);
       });
 
     case 'watermelon':

@@ -2837,14 +2837,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const col = VEGGIE_COLORS[e.variant % VEGGIE_COLORS.length]!;
       const perpX = -knockDirZ;
       const perpZ = knockDirX;
-      spawnDebrisBurst(e.x + perpX * 0.22, 0.82, e.z + perpZ * 0.22, 1, 'slice', [col], 2.2, 0.78, {
-        vx: knockDirX * 4.5 + perpX * 4.8,
-        vz: knockDirZ * 4.5 + perpZ * 4.8,
-      });
-      spawnDebrisBurst(e.x - perpX * 0.22, 0.82, e.z - perpZ * 0.22, 1, 'slice', [col], 2.2, 0.78, {
-        vx: knockDirX * 4.5 - perpX * 4.8,
-        vz: knockDirZ * 4.5 - perpZ * 4.8,
-      });
+      // Fruit-true pieces: melon halves keep their rind; pineapples split lengthwise or into rings (alternating).
+      const fruit = e.variant % 4;
+      const pieceKind: DebrisKind =
+        fruit === 0 ? 'melon_half' : fruit === 1 ? (e.id % 2 === 0 ? 'pineapple_ring' : 'pineapple_half') : 'slice';
+      const pieceScale = fruit === 0 ? 1.4 : fruit === 1 ? (pieceKind === 'pineapple_ring' ? 1.15 : 1.3) : 0.78;
+      const offsets = pieceKind === 'pineapple_ring' ? [-1, 0, 1] : [1, -1];
+      for (const side of offsets) {
+        spawnDebrisBurst(e.x + perpX * 0.22 * side, 0.82, e.z + perpZ * 0.22 * side, 1, pieceKind, [col], 2.2, pieceScale, {
+          vx: knockDirX * 4.5 + perpX * 4.8 * side,
+          vz: knockDirZ * 4.5 + perpZ * 4.8 * side,
+        });
+      }
       spawnDebrisBurst(e.x, 0.9, e.z, 14, 'juice_drop', [col, '#ffffff', '#fff275'], 7.6, 1.25);
       spawnFloorMess(e.x, e.z, col, 1.45);
       spawnFloorMess(e.x + (ctx.rng() - 0.5) * 1.15, e.z + (ctx.rng() - 0.5) * 1.15, col, 0.85);

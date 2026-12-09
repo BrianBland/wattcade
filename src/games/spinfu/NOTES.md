@@ -1,6 +1,6 @@
 # spinfu (Spin-Fu)
 
-CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 17`): zero-button 3D Katamari toybox × WarioWare cycling workout.
+CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 18`): zero-button 3D Katamari toybox × WarioWare cycling workout.
 
 ## Architecture
 - `sim/`: deterministic, pure TypeScript (no DOM/Three/Preact).
@@ -15,6 +15,7 @@ CONTRACT-REQUEST: none. Under-construction game (`wipGames`, `snapshotFormat: 17
   - `camera.ts`: pure fit-to-content framing. Each stage returns the world box it needs (`stageFraming`); `fitCamera` sizes the shot to the HUD-safe aspect and `hudViewOffset` centers the projection above the shell HUD (works in portrait). Growing stages widen their box and the renderer eases toward it (dynamic zoom).
   - Frozen Salmon weapon: no shaft; the fish is held by its tail clamp on the hub bracket and stretched/fattened (`updateWeaponRig` salmon branch) so its nose spans the whole hit reach, lagging and sagging about the tail.
   - Laundry drum (`updateLaundryTumble` in models.ts): the drum turns slowly from the crank while washing so garments (socks, shirt, jeans, towel, tennis ball, floating rubber duck) ride the lifters up the wall and fall back when gravity beats grip + centrifugal pull; water level and suds follow `conveyor.laundryPhase`, and on spin dry the drum speeds up, drains, and pins everything to the wall.
+  - Fruit slices: watermelons split into rind-and-flesh halves (`melon_half`), pineapples alternate lengthwise halves and three rings (`pineapple_half`/`pineapple_ring`), all drawn from the `fruitCuts` texture atlas (`fruitCutGeo` remaps UVs into its cells). Oranges/strawberries keep the generic `slice` disc.
   - `cablecar.ts`: Alpine Cable Car diorama (`alpine` locale): open gondola on an inclined haul cable, crank chain to the roof drive wheel, pines/pylons/return car stream downhill at pedaling speed (stop on stall), skiers slalom past, a yeti chases one on ~1 in 3 rides, summit station docks at 100%.
   - `skyscraper.ts`: Piano Hoist tower (`climb` mode). The load ratchets up storey after storey (`climbLoadY` in roster.ts, shared by sim + renderer; reached floors never slip) and the camera steps out one floor at a time to reveal window gags (cat, fish tank, bike neighbour, chef fire, disco, bubble bath, window washer, party dog), King Kong vs. biplanes near floor 18, clouds, a blimp, and the rooftop hot tub under the hoist crane.
   - `overlay.ts` + `fonts.ts`: self-hosted `Barlow Condensed ExtraBold Italic`, seamless stage curtains, anime impact frames, weapon-matched hit VFX, mode gauges (including Circus Wind indicators), and HUD-safe insets (`layout.ts`).

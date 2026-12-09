@@ -2,6 +2,7 @@
 // Uses LatheGeometry, ExtrudeGeometry, corrugated pleated BufferGeometry, and illustrated
 // CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
 import { FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
 import { createTexBank, type TexBank, type TexId } from './textures';
@@ -4831,6 +4832,45 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   };
 }
 
+/** Remap a geometry's UVs (optionally only one draw group) into a cell of the 3x2 `fruitCuts` atlas. */
+function atlasCell(geo: THREE.BufferGeometry, col: number, row: number, group?: number): THREE.BufferGeometry {
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  const verts = new Set<number>();
+  const idx = geo.index;
+  if (group !== undefined && idx) {
+    const gr = geo.groups[group]!;
+    for (let i = gr.start; i < gr.start + gr.count; i++) verts.add(idx.getX(i));
+  } else {
+    for (let i = 0; i < uv.count; i++) verts.add(i);
+  }
+  for (const i of verts) uv.setXY(i, (col + uv.getX(i)) / 3, (1 - row + uv.getY(i)) / 2);
+  return geo;
+}
+
+/** Fruit-specific slice debris: a melon half keeps its green rind; a pineapple splits lengthwise or into rings. */
+function fruitCutGeo(kind: 'melon_half' | 'pineapple_half' | 'pineapple_ring'): THREE.BufferGeometry {
+  if (kind === 'melon_half') {
+    const dome = atlasCell(new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 1, 0);
+    dome.scale(1.08, 0.92, 1);
+    const face = atlasCell(new THREE.CircleGeometry(0.5, 20), 0, 0);
+    face.rotateX(Math.PI / 2);
+    face.scale(1.08, 1, 1);
+    return mergeGeometries([dome, face])!;
+  }
+  if (kind === 'pineapple_half') {
+    const shell = atlasCell(new THREE.CylinderGeometry(0.36, 0.36, 0.9, 14, 1, true, 0, Math.PI), 2, 0);
+    const face = atlasCell(new THREE.PlaneGeometry(0.72, 0.9), 1, 1);
+    face.rotateY(-Math.PI / 2);
+    return mergeGeometries([shell, face])!;
+  }
+  const ring = new THREE.CylinderGeometry(0.42, 0.42, 0.14, 20);
+  atlasCell(ring, 2, 0, 0);
+  atlasCell(ring, 0, 1, 1);
+  atlasCell(ring, 0, 1, 2);
+  ring.clearGroups();
+  return ring;
+}
+
 /** Shared, allocation-free geometry bank for pooled debris, floor mess, and 3D impact shock-rings! */
 export interface FxGeoBank {
   debris(kind: DebrisKind): THREE.BufferGeometry;
@@ -4855,6 +4895,10 @@ export function createFxGeoBank(): FxGeoBank {
       case 'slice':
         // Plump sliced fruit half/wedge showing the juicy seeded cut face!
         return new THREE.CylinderGeometry(0.46, 0.42, 0.24, 14);
+      case 'melon_half':
+      case 'pineapple_half':
+      case 'pineapple_ring':
+        return fruitCutGeo(kind);
       case 'juice_drop':
         return new THREE.SphereGeometry(0.19, 8, 8);
       case 'data_bit':
@@ -4978,6 +5022,9 @@ export function getDebrisMaterial(kind: DebrisKind, color: string, mats: MatFact
   }
   if (kind === 'slice') {
     return mats.toon(color, { tex: 'fruitSlice' });
+  }
+  if (kind === 'melon_half' || kind === 'pineapple_half' || kind === 'pineapple_ring') {
+    return mats.toon('#ffffff', { tex: 'fruitCuts', side: THREE.DoubleSide });
   }
   return mats.toon(color, {
     emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' || kind === 'data_bit' || kind === 'juice_drop' ? color : undefined,

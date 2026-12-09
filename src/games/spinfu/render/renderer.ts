@@ -210,7 +210,7 @@ export class SpinFuRenderer implements GameRenderer {
     // Pre-warm pooled FX geometries & shader permutations so the very first hit never hitches!
     if (this.mats && this.fxGeo && this.debrisPool.length === 0) {
       const warmMeshes: THREE.Mesh[] = [];
-      const warmKinds = ['star', 'dust_puff', 'paper_sheet', 'water_drop', 'juice_drop', 'data_bit'] as const;
+      const warmKinds = ['star', 'dust_puff', 'paper_sheet', 'water_drop', 'juice_drop', 'data_bit', 'melon_half'] as const;
       for (const k of warmKinds) {
         const m = new THREE.Mesh(this.fxGeo.debris(k), getDebrisMaterial(k, '#ffd836', this.mats));
         m.position.set(0, -100, 0);

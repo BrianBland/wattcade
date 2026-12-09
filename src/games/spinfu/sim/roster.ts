@@ -1546,6 +1546,19 @@ export const ROSTER: readonly WavePairing[] = [
   },
 ];
 
+/** Piano Hoist skyscraper: storey height (world units) and how many storeys stand below the roof crane. */
+export const CLIMB_FLOOR_H = 2.4;
+export const CLIMB_TOWER_FLOORS = 22;
+/** Piano/cart rest height above the street at floor 0. */
+export const CLIMB_BASE_Y = 0.45;
+
+/** World height of the hoisted load for a floor count + 0..1 progress toward the next floor. */
+export function climbLoadY(floors: number, progress: number): number {
+  const f = Math.max(0, Math.min(CLIMB_TOWER_FLOORS - 1, floors));
+  const p = floors >= CLIMB_TOWER_FLOORS - 1 ? 0 : Math.max(0, Math.min(1, progress));
+  return CLIMB_BASE_Y + (f + p) * CLIMB_FLOOR_H;
+}
+
 export const LOADING_PAIRING: WavePairing = ROSTER.find((p) => p.id === 'loading_buffer')!;
 
 export const PAIRING_BY_ID: Readonly<Record<string, WavePairing>> = Object.fromEntries(

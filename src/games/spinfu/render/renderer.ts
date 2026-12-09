@@ -4,10 +4,12 @@
 import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
-import { PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
+import { climbLoadY, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { buildCableCarRig, type CableCarRig } from './cablecar';
+import { buildSkyscraperRig, type SkyscraperRig } from './skyscraper';
+import { fogRangeForDistance } from '../../kit/threeFx';
 import { computeLayout } from './layout';
 import { easeFraming, fitCamera, hudViewOffset, stageFraming, type StageFraming } from './camera';
 import { buildLocaleStage, type LocaleRig } from './locales';
@@ -30,8 +32,8 @@ import {
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
 
-/** Keep the camera's content clear of the TV header strip drawn by overlay.ts (score / wave / meters). */
-const HEADER_SAFE_PX = 56;
+/** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
+const HEADER_SAFE_PX = 96;
 
 export class SpinFuRenderer implements GameRenderer {
   private container: HTMLElement | null = null;
@@ -48,6 +50,10 @@ export class SpinFuRenderer implements GameRenderer {
   private weaponRig: WeaponRig | null = null;
   private conveyorRig: ConveyorRig | null = null;
   private cableRig: CableCarRig | null = null;
+  private towerRig: SkyscraperRig | null = null;
+  private fogRef: THREE.Fog | null = null;
+  private fogBase = { near: 28, far: 60 };
+  private readonly bikePulley = new THREE.Vector3(0.55, 1.38, 1.45);
   private audio: SpinFuAudio | null = null;
 
   private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string }>();
@@ -141,6 +147,8 @@ export class SpinFuRenderer implements GameRenderer {
     scene.add(this.conveyorRig.root);
     this.cableRig = buildCableCarRig(this.mats);
     scene.add(this.cableRig.root);
+    this.towerRig = buildSkyscraperRig(this.mats);
+    scene.add(this.towerRig.root);
 
     this.audio = new SpinFuAudio();
 
@@ -286,6 +294,17 @@ export class SpinFuRenderer implements GameRenderer {
     );
     this.camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
     this.camera.updateMatrixWorld();
+    // Push linear fog back as the shot pulls out so zoomed-out stages (portrait, skyscraper) never wash out.
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.Fog) {
+      if (fog !== this.fogRef) {
+        this.fogRef = fog;
+        this.fogBase = { near: fog.near, far: fog.far };
+      }
+      const fr = fogRangeForDistance(this.fogBase.near, this.fogBase.far, 18, pose.dist * zoomK);
+      fog.near = fr.near;
+      fog.far = fr.far;
+    }
 
     // 2. Unique Living Reactive Katamari Diorama Locale
     const impactPulse = Math.min(1, snap.studio.cameraShake * 1.45 + (snap.studio.impactFrameS > 0 ? 0.9 : 0));
@@ -300,7 +319,6 @@ export class SpinFuRenderer implements GameRenderer {
       impactPulse,
       midRushActive: snap.midRush.active || snap.midRush.telegraph,
       bonked: snap.rider.bonkedS > 0.05,
-      climbHeight: snap.conveyor.climbHeight,
       scene: this.scene,
     });
 
@@ -322,6 +340,17 @@ export class SpinFuRenderer implements GameRenderer {
       speed: snap.conveyor.loadingStalled ? 0 : snap.conveyor.beltSpeed * 1.15,
       pct: snap.conveyor.loadingPct,
       stalled: snap.conveyor.loadingStalled,
+    });
+    const inClimb = inConveyor && snap.conveyor.mode === 'climb';
+    this.bikePulley.set(0.55, 1.38 + riderDropY, 1.45);
+    this.towerRig?.update({
+      active: inClimb,
+      t: snap.t,
+      angle: snap.weapon.angle,
+      loadY: climbLoadY(snap.conveyor.cuts, snap.conveyor.climbHeight ?? 0),
+      slipping: Boolean(snap.conveyor.climbSlipping),
+      tension: snap.conveyor.winchTension,
+      bikePulley: this.bikePulley,
     });
     this.riderRig.root.rotation.z = 0;
     if (inCable && this.cableRig) {
@@ -517,8 +546,6 @@ export class SpinFuRenderer implements GameRenderer {
           launchCharge: snap.conveyor.launchCharge,
           launchFlight: snap.conveyor.launchFlight,
           launchShotIndex: snap.conveyor.launchShotIndex,
-          climbHeight: snap.conveyor.climbHeight,
-          climbSlipping: snap.conveyor.climbSlipping,
           t: snap.t,
         });
       }
@@ -939,6 +966,11 @@ export class SpinFuRenderer implements GameRenderer {
         }
         disposeObject(this.weaponRig.root, false);
         this.weaponRig = null;
+      }
+      if (this.towerRig) {
+        this.scene.remove(this.towerRig.root);
+        this.towerRig.dispose();
+        this.towerRig = null;
       }
       if (this.cableRig) {
         this.scene.remove(this.cableRig.root);

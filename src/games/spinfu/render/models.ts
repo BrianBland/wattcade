@@ -3029,8 +3029,6 @@ export interface ConveyorRig {
     launchCharge?: number;
     launchFlight?: number;
     launchShotIndex?: number;
-    climbHeight?: number;
-    climbSlipping?: boolean;
     t?: number;
   }): void;
   dispose(): void;
@@ -3848,39 +3846,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   addToonOutlines(launcherProps, mats, 0.034);
   root.add(launcherProps);
 
-  // 7) BIKE-POWERED PIANO HOIST CLIMB RIG: Overhead Tower Roof Crane Beam + Spinning Pulley Wheel + Taut Steel Cable!
-  const climbProps = new THREE.Group();
-  climbProps.visible = false;
-  const craneBeam = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.38, 0.45), mats.toon('#e82038'));
-  craneBeam.position.set(-3.6, 6.85, 0);
-  climbProps.add(craneBeam);
-  const craneWheel = new THREE.Group();
-  craneWheel.position.set(-2.35, 6.65, 0);
-  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.11, 8, 18), mats.toon('#ffd026'));
-  craneWheel.add(wheelRim);
-  for (let s = 0; s < 4; s++) {
-    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.96, 0.08), mats.toon('#ffd026'));
-    sp.rotation.z = (s * Math.PI) / 4;
-    craneWheel.add(sp);
-  }
-  climbProps.add(craneWheel);
-  const climbCableMat = new THREE.MeshToonMaterial({ color: '#eef6ff', emissive: '#ffd836', emissiveIntensity: 0.2 });
-  // Diagonal haul cable from bike front pulley (x = +0.55, y = 1.38) up to roof crane wheel (x = -2.35, y = 6.65)
-  const climbCableDiag = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8), climbCableMat);
-  const diagP0 = new THREE.Vector3(0.55, 1.38, 0);
-  const diagP1 = new THREE.Vector3(-2.35, 6.65, 0);
-  const diagSpan = new THREE.Vector3().subVectors(diagP1, diagP0);
-  climbCableDiag.position.copy(diagP0).addScaledVector(diagSpan, 0.5);
-  climbCableDiag.scale.set(1, diagSpan.length(), 1);
-  climbCableDiag.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), diagSpan.clone().normalize());
-  climbProps.add(climbCableDiag);
-  // Vertical drop cable from roof crane wheel straight down to the Grand Piano!
-  const climbCableVert = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 8), climbCableMat);
-  climbProps.add(climbCableVert);
-  enableShadows(climbProps);
-  addToonOutlines(climbProps, mats, 0.032);
-  root.add(climbProps);
-
   let activeWeapon: WeaponId | null = null;
   let activeMode: WaveMode = 'conveyor';
   let cutterMesh: THREE.Group | null = null;
@@ -3910,14 +3875,13 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     const isFactory = mode === 'factory';
     const isBalance = mode === 'balance';
     const isLauncher = mode === 'launcher';
-    const isClimb = mode === 'climb';
     beltMat.map = isLoading ? loadingTex : isWater ? riverTex : beltTex;
     beltMat.needsUpdate = true;
     belt.visible =
       !isFactory &&
       !isBalance &&
       !isLauncher &&
-      !isClimb &&
+      mode !== 'climb' &&
       !(isLoading && id !== 'loading_crank');
     conveyorProps.visible = mode === 'conveyor';
     dockProps.visible = isWater;
@@ -3928,7 +3892,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     factoryProps.visible = isFactory;
     balanceProps.visible = isBalance;
     launcherProps.visible = isLauncher;
-    climbProps.visible = isClimb;
     fishingRodGroup.visible = mode === 'winch';
     sparkFender.visible = mode === 'conveyor';
     driveChain.visible = mode !== 'chomp' && !isFactory && !isBalance && !isLauncher;
@@ -4295,8 +4258,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       launchCharge = 0,
       launchFlight = 0,
       launchShotIndex = 0,
-      climbHeight = 0.08,
-      climbSlipping = false,
       t = 0,
     }) {
       root.visible = active;
@@ -4534,25 +4495,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         }
       }
 
-      // Bike-Powered Piano Hoist Climb Animation: Overhead Crane Pulley + Dynamic Vertical Hoist Cable!
-      if (mode === 'climb') {
-        craneWheel.rotation.z = angle * 1.1;
-        const pianoTopY = 1.65 + climbHeight * 4.75;
-        const craneY = 6.65;
-        const cableLen = Math.max(0.25, craneY - pianoTopY);
-        climbCableVert.position.set(-2.35, pianoTopY + cableLen * 0.5, 0);
-        climbCableVert.scale.set(1, cableLen, 1);
-        if (climbSlipping) {
-          climbCableMat.color.set('#ff6b2b');
-          climbCableMat.emissive.set('#ff2442');
-          climbCableMat.emissiveIntensity = 0.55 + Math.abs(Math.sin(t * 22)) * 0.45;
-        } else {
-          climbCableMat.color.set('#eef6ff');
-          climbCableMat.emissive.set('#ffd836');
-          climbCableMat.emissiveIntensity = 0.2 + winchTension * 0.5;
-        }
-      }
-
       beaconMat.emissiveIntensity = 0.35 + Math.max(0, Math.sin(t * 9)) * 0.75;
     },
     dispose() {
@@ -4566,7 +4508,6 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       gatorEyeMat.dispose();
       barFillMat.dispose();
       bandMat.dispose();
-      climbCableMat.dispose();
     },
   };
 }

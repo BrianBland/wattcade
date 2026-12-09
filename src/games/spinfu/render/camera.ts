@@ -5,6 +5,7 @@
 // `HudViewOffset` recenters the projection on the area above the shell HUD instead of nudging the look
 // target. Stages that grow (piano tower floors, plate stacks, orbit swarms) just widen their box and the
 // renderer eases toward it, which is the "dynamic zoom".
+import { climbLoadY } from '../sim/roster';
 
 export interface StageFraming {
   /** World-space center of the content the rider must see. */
@@ -141,8 +142,21 @@ export function stageFraming(s: FramingInput): StageFraming {
     }
     case 'launcher':
       return { cx: 0.9, cy: 1.6, cz: 1.45, halfW: 6.6, halfH: 3.0, pitch: 0.48 };
-    case 'climb':
-      return { cx: -1.2, cy: 3.4, cz: 1.45, halfW: 5.6, halfH: 3.9, pitch: 0.3 };
+    case 'climb': {
+      // Step out one storey at a time: frame the street (rider) up to one floor above the hoisted load,
+      // drifting left onto the skyscraper's facade so the higher-floor gags come into view.
+      const top = climbLoadY((s.conveyor.cuts ?? 0) + 1, 0) + 3.8;
+      const halfH = Math.max(3.9, top / 2 + 0.7);
+      const grow = Math.max(0, halfH - 3.9);
+      return {
+        cx: -1.2 - Math.min(4.2, grow * 0.3),
+        cy: top / 2 - 0.1,
+        cz: 1.45,
+        halfW: 5.6 + grow * 0.25,
+        halfH,
+        pitch: 0.3 - Math.min(0.12, grow * 0.008),
+      };
+    }
     case 'loading':
       if (s.pairingId === 'sky_cablecar') {
         // Gondola hanging from the inclined haul cable, with the mountainside streaming below (cablecar.ts).

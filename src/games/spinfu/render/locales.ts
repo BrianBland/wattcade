@@ -21,7 +21,6 @@ export interface LocaleRig {
     impactPulse?: number;
     midRushActive?: boolean;
     bonked?: boolean;
-    climbHeight?: number;
     scene: THREE.Scene;
   }): void;
   dispose(): void;
@@ -49,7 +48,7 @@ const LOCALE_SKY: Record<
   factory: { bg: '#242c40', fog: '#343f5c', rim: '#ffd836', ground: '#ffffff', groundTex: 'factoryFloor' },
   bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#ffffff', groundTex: 'bigtopFloor' },
   range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#ffffff', groundTex: 'rangeGrass' },
-  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet' },
+  tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet', fogFar: 110 },
   // The cable car diorama (cablecar.ts) brings its own tilted mountainside instead of a flat floor.
   alpine: { bg: '#8fd3ff', fog: '#c8e9ff', rim: '#ffffff', ground: '#f4fbff', hideLinearFloor: true, fogFar: 150 },
 };
@@ -2546,77 +2545,22 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'tower': {
-      // Quirky Pastel Cartoon Apartment Tower on the left + Peeking Window Tenants + Sidewalk Hydrant!
-      const towerGrp = new THREE.Group();
-      towerGrp.position.set(-6.4, 0, 1.45);
-      const bldg = new THREE.Mesh(new THREE.BoxGeometry(5.6, 8.8, 4.6), mats.toon('#ffd199'));
-      bldg.position.y = 4.4;
-      towerGrp.add(bldg);
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.55, 5.1), mats.toon('#e8684a'));
-      cornice.position.y = 8.9;
-      towerGrp.add(cornice);
-      // 4 Stacked Stories inside a smoothly scrolling facade group so climbing feels like hoisting past real floors!
-      const storiesGrp = new THREE.Group();
-      storiesGrp.name = 'towerStories';
-      const shirtCols = ['#ff3b7d', '#4de6ff', '#39d98a', '#ffd836'];
-      for (let floor = 0; floor < 4; floor++) {
-        const fy = 1.95 + floor * 2.35;
-        const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 1.55), mats.toon('#ffffff'));
-        winFrame.position.set(2.82, fy, 0);
-        storiesGrp.add(winFrame);
-        const winGlass = new THREE.Mesh(
-          new THREE.BoxGeometry(0.22, 1.12, 1.3),
-          mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.3 }),
-        );
-        winGlass.position.set(2.84, fy, 0);
-        storiesGrp.add(winGlass);
-        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 1.7), mats.toon('#d96b38'));
-        sill.position.set(2.96, fy - 0.72, 0);
-        storiesGrp.add(sill);
-        // Cute cartoon tenant peeking out to watch the dangling Grand Piano!
-        const tenant = new THREE.Group();
-        tenant.position.set(3.02, fy - 0.12, 0);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mats.toon('#ffdfc4'));
-        head.position.y = 0.22;
-        tenant.add(head);
-        const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 8), mats.toon(shirtCols[floor % shirtCols.length]!));
-        shirt.position.y = -0.18;
-        tenant.add(shirt);
-        storiesGrp.add(tenant);
-        hopParts.push({ obj: tenant, baseY: fy - 0.12, phase: floor * 1.4 });
-        // Front-facing (+Z) apartment windows + striped red awnings + glowing gold floor medallion!
-        for (const wx of [-1.25, 1.15]) {
-          const fFrame = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.32, 0.18), mats.toon('#ffffff'));
-          fFrame.position.set(wx, fy, 2.34);
-          storiesGrp.add(fFrame);
-          const fGlass = new THREE.Mesh(
-            new THREE.BoxGeometry(1.12, 1.08, 0.22),
-            mats.toon('#7ceeff', { emissive: '#38c8ff', emissiveIntensity: 0.28 }),
-          );
-          fGlass.position.set(wx, fy, 2.36);
-          storiesGrp.add(fGlass);
-          const awning = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.34, 0.56), mats.toon('#ff3b5c'));
-          awning.position.set(wx, fy + 0.72, 2.52);
-          awning.rotation.x = 0.25;
-          storiesGrp.add(awning);
-        }
-        const badge = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.32, 0.32, 0.14, 12),
-          mats.toon('#ffd836', { emissive: '#ffaa00', emissiveIntensity: 0.4 }),
-        );
-        badge.rotation.x = Math.PI / 2;
-        badge.position.set(-0.05, fy, 2.36);
-        storiesGrp.add(badge);
-      }
-      towerGrp.add(storiesGrp);
-      group.add(towerGrp);
-
+      // The skyscraper itself is render/skyscraper.ts (it grows with the hoist); this is just the street.
       // Neighboring pastel city skyline silhouette in the back!
       const bgCols = ['#74b9ff', '#ff9ff3', '#ffeaa7', '#a29bfe'];
       for (let i = 0; i < 6; i++) {
         const bh = 4.8 + (i % 3) * 2.1;
         const b = new THREE.Mesh(new THREE.BoxGeometry(3.8, bh, 2.8), mats.toon(bgCols[i % bgCols.length]!));
         b.position.set(-10 + i * 4.6, bh * 0.5, -8.8);
+        group.add(b);
+      }
+      // Taller downtown further back, only seen once the hoist zooms out up the skyscraper.
+      const farCols = ['#8fb3d9', '#b8a6e0', '#9fd1c4', '#d9b3c7'];
+      for (let i = 0; i < 9; i++) {
+        const bh = 14 + ((i * 7) % 5) * 5.5;
+        const bw = 5 + (i % 3) * 1.5;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 5), mats.toon(farCols[i % farCols.length]!));
+        b.position.set(-44 + i * 11, bh * 0.5, -30 - (i % 2) * 8);
         group.add(b);
       }
       // Classic red fire hydrant on the sidewalk right!
@@ -2867,17 +2811,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       impactPulse = 0,
       midRushActive = false,
       bonked = false,
-      climbHeight = 0,
       scene,
     }) {
       switchLocale(locale, isLinear, scene);
       turntable.rotation.y = isLinear ? 0 : turntableAngle;
 
       if (sceneryGroup) {
-        const stories = sceneryGroup.getObjectByName('towerStories');
-        if (stories) {
-          stories.position.y = -(Math.max(0, Math.min(1, climbHeight)) * 1.05);
-        }
         // Clean cartoon squash-and-stretch pop-in + restrained Fever/Slam groove (no awkward idle jitter!)
         const c1 = 2.1;
         const c3 = c1 + 1;

@@ -5,7 +5,7 @@ import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts'
 import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
-import { PAIRING_BY_ID, ROSTER, surgeOrbitRadius } from './roster';
+import { climbLoadY, PAIRING_BY_ID, ROSTER, surgeOrbitRadius } from './roster';
 import type {
   AudioCue,
   AudioCueKind,
@@ -82,6 +82,15 @@ const VINYL_QUIPS = [
   'SMOOTH STUDIO VIBES...',
   'PRESSING PLATINUM WAX...',
 ] as const;
+/** Callouts for landmark storeys on the Piano Hoist skyscraper (matches the window gags in render/skyscraper.ts). */
+const CLIMB_FLOOR_WORDS: Readonly<Record<number, string>> = {
+  6: 'ABOVE THE TREES!!',
+  10: 'DISCO FLOOR!!',
+  14: 'CLOUD LEVEL!!',
+  17: 'KONG SPOTTED!!',
+  21: 'PENTHOUSE!!',
+};
+
 const CABLECAR_QUIPS = [
   'GLIDING UP PINE RIDGE...',
   'PASSING SQUIRREL STATION...',
@@ -2407,10 +2416,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       }
     } else {
-      climbSlipping = !inSpinUpGrace && climbHeight > 0.1;
+      // Floors already reached are kept (the load catches on that floor's ledge); only the current storey slips.
+      climbSlipping = !inSpinUpGrace && climbHeight > 0.02;
       winchTension = Math.max(0.1, winchTension - dt * 1.4);
       if (climbSlipping) {
-        climbHeight = Math.max(0.06, climbHeight - dt * 0.14);
+        climbHeight = Math.max(0, climbHeight - dt * 0.14);
         if (climbSlipCueCd <= 0) {
           climbSlipCueCd = 1.45;
           pushCue('hit', { hitStyle: 'piano_slip', combo, rpm: Math.round(spinSpeedRpm) });
@@ -2418,14 +2428,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
     }
 
-    // Position the dangling Grand Piano smoothly along the hoist shaft (y: 0.45 -> 5.2)!
+    // The load keeps rising storey after storey up the skyscraper (render/skyscraper.ts draws the tower).
     piano.x = -2.35 + Math.sin(t * 3.4) * (climbSlipping ? 0.22 : 0.08);
-    piano.y = 0.45 + climbHeight * 4.75;
+    piano.y = climbLoadY(conveyorCuts, climbHeight);
     piano.wobble += dt * (climbSlipping ? 14 : 6);
 
     if (climbHeight >= 1.0) {
       conveyorCuts++;
-      checkLinearRecordMilestone(-2.2, 4.6, CONVEYOR_Z);
+      const py = climbLoadY(conveyorCuts, 0);
+      const floorWord = CLIMB_FLOOR_WORDS[conveyorCuts] ?? `FLOOR ${conveyorCuts}!!`;
+      checkLinearRecordMilestone(-2.2, py + 1.2, CONVEYOR_Z);
       waveKos++;
       totalKos++;
       combo++;
@@ -2438,17 +2450,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.72);
       hitstopS = Math.max(hitstopS, 0.045);
       triggerImpactFrame(0.055, '#ffd836');
-      spawnDebrisBurst(-2.35, 4.8, CONVEYOR_Z, 14, 'star', ['#ffd836', '#ffffff', '#7ceeff'], 7.4, 1.2);
-      spawnDebrisBurst(-2.35, 4.6, CONVEYOR_Z, 12, 'confetti', CONFETTI_COLORS, 7.2, 1.15);
-      spawnImpact(-2.2, 4.9, CONVEYOR_Z, 'crash', '#ffd836', {
-        word: conveyorCuts >= 5 ? 'PENTHOUSE!!' : `FLOOR ${conveyorCuts}!!`,
+      spawnDebrisBurst(-2.35, py + 1.4, CONVEYOR_Z, 14, 'star', ['#ffd836', '#ffffff', '#7ceeff'], 7.4, 1.2);
+      spawnDebrisBurst(-2.35, py + 1.2, CONVEYOR_Z, 12, 'confetti', CONFETTI_COLORS, 7.2, 1.15);
+      spawnImpact(-2.2, py + 1.6, CONVEYOR_Z, 'crash', '#ffd836', {
+        word: floorWord,
         accent: '#7ceeff',
         ringRadius: 2.8,
         size: 1.35,
       });
       pushCue('golden', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
       pushCrowd('cheer', 1.8);
-      climbHeight = 0.08;
+      climbHeight = 0;
     }
   }
 

@@ -27,7 +27,10 @@ export interface LocaleRig {
   dispose(): void;
 }
 
-const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; ground: string; groundTex?: TexId }> = {
+const LOCALE_SKY: Record<
+  LocaleId,
+  { bg: string; fog: string; rim: string; ground: string; groundTex?: TexId; hideLinearFloor?: boolean; fogFar?: number }
+> = {
   carnival: { bg: '#6ec6ff', fog: '#94dbff', rim: '#ff2e55', ground: '#59c964' },
   cityscape: { bg: '#7ac7f5', fog: '#a8dfff', rim: '#475066', ground: '#c4bfb4' },
   kitchen: { bg: '#ffe7c7', fog: '#fff1db', rim: '#e8684a', ground: '#f2d3a8' },
@@ -47,6 +50,8 @@ const LOCALE_SKY: Record<LocaleId, { bg: string; fog: string; rim: string; groun
   bigtop: { bg: '#3b0d2e', fog: '#5c1444', rim: '#ffd836', ground: '#ffffff', groundTex: 'bigtopFloor' },
   range: { bg: '#72ccff', fog: '#a8e2ff', rim: '#ff3b5c', ground: '#ffffff', groundTex: 'rangeGrass' },
   tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet' },
+  // The cable car diorama (cablecar.ts) brings its own tilted mountainside instead of a flat floor.
+  alpine: { bg: '#8fd3ff', fog: '#c8e9ff', rim: '#ffffff', ground: '#f4fbff', hideLinearFloor: true, fogFar: 150 },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -2621,6 +2626,24 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       break;
     }
 
+    case 'alpine': {
+      // Distant snow-capped range behind the cable car's mountainside (the slope itself lives in cablecar.ts).
+      for (const [mx, my, mz, mr, mh] of [
+        [-46, -14, -80, 18, 34], [-14, -16, -90, 22, 42], [20, -14, -84, 17, 32], [50, -16, -78, 16, 28],
+      ] as const) {
+        const mtn = new THREE.Group();
+        mtn.position.set(mx, my, mz);
+        const body = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mats.toon('#7f9fc4'));
+        body.position.y = mh / 2;
+        mtn.add(body);
+        const snow = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.42, mh * 0.42, 6), mats.toon('#ffffff'));
+        snow.position.y = mh * 0.79;
+        mtn.add(snow);
+        group.add(mtn);
+      }
+      break;
+    }
+
     case 'loading_screen':
     default: {
       // Widescreen Infinite Retro Cyberspace Corridor (NO circular ring!)
@@ -2767,6 +2790,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     bigtop: '#ffe066',
     range: '#fff599',
     tower: '#ffffff',
+    alpine: '#ffffff',
   };
 
   function switchLocale(locale: LocaleId, isLinear: boolean, scene: THREE.Scene): void {
@@ -2776,7 +2800,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
 
     const palette = LOCALE_SKY[locale];
     scene.background = new THREE.Color(palette.bg);
-    scene.fog = new THREE.Fog(palette.fog, 28, 60);
+    scene.fog = new THREE.Fog(palette.fog, palette.fogFar ? palette.fogFar * 0.4 : 28, palette.fogFar ?? 60);
     rimMat.color.set(palette.rim);
     outerGroundMat.color.set(palette.ground);
     outerGroundMat.map = palette.groundTex ? mats.texBank.get(palette.groundTex) : null;
@@ -2787,7 +2811,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     turntable.visible = !isLinear;
     rim.visible = !isLinear;
     outerGround.visible = !isLinear;
-    linearFloor.visible = isLinear;
+    linearFloor.visible = isLinear && !palette.hideLinearFloor;
 
     if (sceneryGroup) {
       root.remove(sceneryGroup);

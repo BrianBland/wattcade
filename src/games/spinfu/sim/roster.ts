@@ -1541,7 +1541,7 @@ export const ROSTER: readonly WavePairing[] = [
     zoneMax: 2,
     callout: 'CRUISE!',
     sprintUnit: '%',
-    locale: 'sawmill',
+    locale: 'alpine',
     crowdIntro: 'ah',
   },
 ];

@@ -1784,6 +1784,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       loadingPacketAccum += dt * particleRate;
       while (loadingPacketAccum >= 1) {
         loadingPacketAccum -= 1;
+        if (isCable) {
+          // Snowflakes streaming downhill past the climbing gondola.
+          spawnDebrisBurst(-7 + ctx.rng() * 12, 7.5 + ctx.rng() * 1.5, CONVEYOR_Z + (ctx.rng() - 0.5) * 3, 1, 'feather', ['#ffffff', '#e8f6ff'], 0.8, 1.6, {
+            vx: 2.2 + ctx.rng() * 1.5,
+            vz: (ctx.rng() - 0.5) * 0.6,
+          });
+          continue;
+        }
         const pKind: DebrisKind = isLaundry ? 'bubble' : isVinyl ? 'star' : 'data_bit';
         const pCols = isLaundry
           ? ['#aef7ff', '#ffffff', '#66e0ff']

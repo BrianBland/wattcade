@@ -12,7 +12,7 @@ export const module: GameModule = {
   blurb:
     'Wacky Japanese game-show workout! Your bike wheel spins absurd weapons 1:1 with your pedals—light gear to slice fast, heavy gear to smash big. Zero buttons, endless show.',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 16,
+  snapshotFormat: 17,
   liveCheckpoint: 'between waves',
   achievements,
   drawCard,

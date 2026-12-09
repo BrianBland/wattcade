@@ -7,6 +7,7 @@ import type { SpinFuSnapshot, WeaponId } from '../sim/types';
 import { PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
+import { buildCableCarRig, type CableCarRig } from './cablecar';
 import { computeLayout } from './layout';
 import { easeFraming, fitCamera, hudViewOffset, stageFraming, type StageFraming } from './camera';
 import { buildLocaleStage, type LocaleRig } from './locales';
@@ -46,6 +47,7 @@ export class SpinFuRenderer implements GameRenderer {
   private riderRig: RiderRig | null = null;
   private weaponRig: WeaponRig | null = null;
   private conveyorRig: ConveyorRig | null = null;
+  private cableRig: CableCarRig | null = null;
   private audio: SpinFuAudio | null = null;
 
   private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string }>();
@@ -137,6 +139,8 @@ export class SpinFuRenderer implements GameRenderer {
 
     this.conveyorRig = buildConveyorRig(this.mats);
     scene.add(this.conveyorRig.root);
+    this.cableRig = buildCableCarRig(this.mats);
+    scene.add(this.cableRig.root);
 
     this.audio = new SpinFuAudio();
 
@@ -309,7 +313,26 @@ export class SpinFuRenderer implements GameRenderer {
     const riderVisible = snap.weapon.visible && riderDropY < 12.5;
     this.riderRig.root.visible = riderVisible;
     this.riderRig.waiterProps.visible = inConveyor && snap.conveyor.mode === 'balance';
-    if (inConveyor) {
+    const inCable = inConveyor && snap.pairingId === 'sky_cablecar';
+    this.cableRig?.update({
+      active: inCable,
+      t: snap.t,
+      dt: frameDt,
+      angle: snap.rider.crankRevs * Math.PI * 2,
+      speed: snap.conveyor.loadingStalled ? 0 : snap.conveyor.beltSpeed * 1.15,
+      pct: snap.conveyor.loadingPct,
+      stalled: snap.conveyor.loadingStalled,
+    });
+    this.riderRig.root.rotation.z = 0;
+    if (inCable && this.cableRig) {
+      // Bike bolted inside the gondola, facing uphill (-X); the whole bike stays intact.
+      const a = this.cableRig.riderAnchor;
+      this.riderRig.root.position.set(a.x, a.y + riderDropY, a.z);
+      this.riderRig.root.rotation.z = this.cableRig.riderTilt;
+      this.riderRig.body.rotation.y = -Math.PI / 2;
+      this.riderRig.frontWheel.visible = true;
+      this.riderRig.wheelHub.visible = false;
+    } else if (inConveyor) {
       if (snap.conveyor.mode === 'factory') {
         this.riderRig.root.position.set(-4.35, 0.14 + riderDropY, 1.45);
         this.riderRig.body.rotation.y = Math.PI / 2;
@@ -403,6 +426,7 @@ export class SpinFuRenderer implements GameRenderer {
     // Diegetic exertion aura ring around the bike!
     const auraMat = this.riderRig.auraRing.material as THREE.MeshBasicMaterial;
     const ex = snap.rider.exertionState;
+    this.riderRig.auraRing.visible = !inCable;
     if (ex === 'fever') {
       auraMat.color.set('#ffd836');
       auraMat.opacity = 0.65 + Math.sin(snap.t * 14) * 0.2;
@@ -460,7 +484,9 @@ export class SpinFuRenderer implements GameRenderer {
     // 4. Orbit Weapon Rig OR Front-Wheel Battle-Bike Contraption (Conveyor / Gator Chomp / Harbor Winch / Loading Break)!
     if (inConveyor) {
       if (this.weaponRig) this.weaponRig.root.visible = false;
-      if (this.conveyorRig) {
+      if (this.conveyorRig && inCable) {
+        this.conveyorRig.update({ active: false, visible: false, mode: 'loading', beltOffset: 0, angle: 0, dropY: 0, fever: false });
+      } else if (this.conveyorRig) {
         this.conveyorRig.setWeapon(snap.weapon.id, snap.conveyor.mode);
         const catchItem =
           snap.conveyor.mode === 'winch'
@@ -913,6 +939,11 @@ export class SpinFuRenderer implements GameRenderer {
         }
         disposeObject(this.weaponRig.root, false);
         this.weaponRig = null;
+      }
+      if (this.cableRig) {
+        this.scene.remove(this.cableRig.root);
+        this.cableRig.dispose();
+        this.cableRig = null;
       }
       if (this.conveyorRig) {
         this.scene.remove(this.conveyorRig.root);

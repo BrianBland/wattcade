@@ -245,6 +245,11 @@ export class SpinFuAudio {
             this.noiseBurst(ctx, out, noise, st, 420 + (step % 2) * 160, 0.34, 0.016 * volScale);
             break;
           }
+          case 'alpine': {
+            // High mountain wind rushing past the gondola
+            this.noiseBurst(ctx, out, noise, st, 640 + (step % 2) * 90, 0.42, 0.014 * volScale);
+            break;
+          }
           case 'sawmill': {
             // Soft woodshop air + subtle distant mill hum
             this.noiseBurst(ctx, out, noise, st, 980, 0.22, 0.011 * volScale);

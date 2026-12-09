@@ -144,6 +144,10 @@ export function stageFraming(s: FramingInput): StageFraming {
     case 'climb':
       return { cx: -1.2, cy: 3.4, cz: 1.45, halfW: 5.6, halfH: 3.9, pitch: 0.3 };
     case 'loading':
+      if (s.pairingId === 'sky_cablecar') {
+        // Gondola hanging from the inclined haul cable, with the mountainside streaming below (cablecar.ts).
+        return { cx: -1.2, cy: 4.1, cz: 1.45, halfW: 6.6, halfH: 3.6, pitch: 0.24 };
+      }
       return { cx: -0.6, cy: 1.8, cz: 1.45, halfW: 6.4, halfH: 2.9, pitch: 0.42 };
     default:
       // Conveyor / gator chomp / harbor winch: front-wheel tool + the incoming lane.

@@ -110,7 +110,8 @@ export type LocaleId =
   | 'factory'
   | 'bigtop'
   | 'range'
-  | 'tower';
+  | 'tower'
+  | 'alpine';
 
 export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
 

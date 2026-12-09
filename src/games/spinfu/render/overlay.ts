@@ -704,6 +704,61 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.restore();
   }
 
+  // Rope Tug-of-War: rope meter (left end = rival in the mud) + heave telegraph + round score.
+  if (snap.conveyor.mode === 'tug') {
+    const tx = lay.safe.x + lay.safe.w / 2;
+    const ty = lay.header.y + lay.header.h + 24;
+    const tw = 280;
+    const th = 22;
+    const pos = Math.max(-1, Math.min(1, snap.conveyor.tugPos ?? 0));
+    const heave = snap.conveyor.tugHeave ?? 0;
+    const splash = snap.conveyor.tugSplash ?? null;
+    const gaining = (snap.conveyor.tugRiderForce ?? 0) > (snap.conveyor.tugRivalForce ?? 0) + 0.02;
+    const label = splash === 'rival'
+      ? 'SPLAT! INTO THE MUD THEY GO!'
+      : splash === 'rider'
+        ? 'MUD BATH... NEXT ROUND!'
+        : heave === 1
+          ? 'BRACE! HEAVE INCOMING!'
+          : heave === 2
+            ? 'HEAVE!! PULL HARDER!'
+            : gaining
+              ? 'GAINING! KEEP PULLING!'
+              : 'PULL! DRAG THEM IN!';
+    const labelCol = splash === 'rival' ? '#39ff7a' : splash === 'rider' || heave === 2 ? '#ff3b5c' : heave === 1 ? '#ff9500' : gaining ? '#39ff7a' : '#ffd836';
+    g.save();
+    g.translate(tx, ty);
+    comicText(g, label, 0, -23, 19, labelCol, { ink: 4, shadow: 3 });
+    g.fillStyle = '#18102e';
+    g.fillRect(-tw / 2, -th / 2, tw, th);
+    // Win zone (left, rival dragged in) and danger zone (right, you dragged in).
+    g.fillStyle = 'rgba(57, 255, 122, 0.4)';
+    g.fillRect(-tw / 2, -th / 2, tw * 0.12, th);
+    g.fillStyle = 'rgba(255, 59, 92, 0.4)';
+    g.fillRect(tw / 2 - tw * 0.12, -th / 2, tw * 0.12, th);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, -th / 2);
+    g.lineTo(0, th / 2);
+    g.stroke();
+    g.strokeStyle = labelCol;
+    g.lineWidth = 4;
+    g.strokeRect(-tw / 2, -th / 2, tw, th);
+    const nx = pos * (tw / 2 - 10);
+    g.fillStyle = '#ff3b5c';
+    g.beginPath();
+    g.arc(nx, 0, 11, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    comicText(g, 'YOU', -tw / 2 - 26, 2, 16, '#7ceeff', { ink: 3, shadow: 2 });
+    comicText(g, 'THEM', tw / 2 + 30, 2, 16, '#ff8fa3', { ink: 3, shadow: 2 });
+    comicText(g, `ROUNDS ${snap.conveyor.cuts} – ${snap.conveyor.tugLosses ?? 0}`, 0, 36, 16, '#ffffff', { ink: 3, shadow: 2 });
+    g.restore();
+  }
+
   // Harbor Winch Tug-of-War Catch Label + Progress Bar with Rarity-Tier Styling!
   if (snap.conveyor.mode === 'winch' && snap.conveyor.winchCatchLabel) {
     const wx = lay.safe.x + lay.safe.w / 2;

@@ -2,7 +2,7 @@
 
 export type WeightClass = 'feather' | 'swarm' | 'cruise' | 'heavy' | 'boss' | 'sprint';
 
-export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading' | 'factory' | 'balance' | 'launcher' | 'climb';
+export type WaveMode = 'orbit' | 'conveyor' | 'chomp' | 'winch' | 'loading' | 'factory' | 'balance' | 'launcher' | 'climb' | 'tug';
 
 export type WeaponId =
   | 'fans'
@@ -111,7 +111,8 @@ export type LocaleId =
   | 'bigtop'
   | 'range'
   | 'tower'
-  | 'alpine';
+  | 'alpine'
+  | 'fair';
 
 export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
 
@@ -269,7 +270,7 @@ export interface MidRushState {
   remainingS: number;
 }
 
-export type FaceSplatterKind = 'none' | 'paper' | 'sawdust' | 'cheese' | 'water' | 'kelp';
+export type FaceSplatterKind = 'none' | 'paper' | 'sawdust' | 'cheese' | 'water' | 'kelp' | 'mud';
 
 export type DebrisKind =
   | 'confetti'
@@ -393,6 +394,21 @@ export interface ConveyorState {
   rivalGuard?: number;
   /** Duck tug-of-war: world X of your foremost duck (the front line). */
   laneFront?: number;
+  /** Rope tug-of-war: rope offset -1 (rival dragged into the mud, you win the round) .. +1 (you're in the mud). */
+  tugPos?: number;
+  /** Rope tug-of-war: 0 calm, 1 rival winding up a heave (telegraph), 2 rival heaving. */
+  tugHeave?: 0 | 1 | 2;
+  /** Rope tug-of-war: who is in the mud during the between-rounds reset. */
+  tugSplash?: 'rival' | 'rider' | null;
+  /** Rope tug-of-war: seconds left in the between-rounds reset (0 while pulling). */
+  tugResetS?: number;
+  /** Rope tug-of-war: your pull vs. the rival's (same units; whoever is bigger gains rope). */
+  tugRiderForce?: number;
+  tugRivalForce?: number;
+  /** Rope tug-of-war: who's on the other end (0 rubber-duck conga, 1 piggy-bank team, 2 Duckzilla, 3 golden Duckzilla). */
+  tugFoe?: number;
+  /** Rope tug-of-war: rounds lost (rounds won are `cuts`). */
+  tugLosses?: number;
   /** Inverted Factory Siege: 0..1 factory stamping press charge progress. */
   factoryCharge?: number;
   /** Waiter Tightrope Balance: -1 (too slow/left) .. 0 (level) .. +1 (too fast/right) tray tilt. */

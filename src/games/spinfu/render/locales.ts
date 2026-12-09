@@ -51,6 +51,7 @@ const LOCALE_SKY: Record<
   tower: { bg: '#7ac7f5', fog: '#b5e3ff', rim: '#ffd836', ground: '#ffffff', groundTex: 'towerStreet', fogFar: 110 },
   // The cable car diorama (cablecar.ts) brings its own tilted mountainside instead of a flat floor.
   alpine: { bg: '#8fd3ff', fog: '#c8e9ff', rim: '#ffffff', ground: '#f4fbff', hideLinearFloor: true, fogFar: 150 },
+  fair: { bg: '#7fd0ff', fog: '#b8e6ff', rim: '#c2410c', ground: '#72c95a', fogFar: 90 },
 };
 
 function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
@@ -135,6 +136,23 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
       g.strokeStyle = '#a86b32';
       g.lineWidth = 10;
       g.stroke();
+      break;
+    }
+
+    case 'fair': {
+      // Mowed fairground grass: soft alternating stripes with clover flecks (no sports-field lines).
+      for (let i = 0; i < 8; i++) {
+        g.fillStyle = i % 2 === 0 ? '#74c95b' : '#66bb50';
+        g.fillRect(0, (i * size) / 8, size, size / 8);
+      }
+      g.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      for (let i = 0; i < 40; i++) {
+        const x = (i * 97) % size;
+        const y = (i * 193) % size;
+        g.beginPath();
+        g.arc(x, y, 3, 0, Math.PI * 2);
+        g.fill();
+      }
       break;
     }
 
@@ -2588,6 +2606,97 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       break;
     }
 
+    case 'fair': {
+      // County fair: red barn, hay bales, bleachers of cheering blobs, bunting and a distant Ferris wheel.
+      const barn = new THREE.Group();
+      barn.position.set(-10.5, 0, -8.5);
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 4, 4), mats.toon('#c8322b'));
+      walls.position.y = 2;
+      barn.add(walls);
+      const roof = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 4.3, 3, 1), mats.toon('#5b2a1e'));
+      roof.rotation.x = Math.PI / 2;
+      roof.rotation.y = Math.PI / 2;
+      roof.scale.set(1, 1, 0.55);
+      roof.position.y = 4.85;
+      barn.add(roof);
+      const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 0.1), mats.toon('#f7f2e6'));
+      door.position.set(0, 1.3, 2.02);
+      barn.add(door);
+      for (const r of [-1, 1]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.3, 0.12), mats.toon('#c8322b'));
+        brace.position.set(0, 1.3, 2.08);
+        brace.rotation.z = r * 0.7;
+        barn.add(brace);
+      }
+      group.add(barn);
+      // Hay bales stacked at the arena corners.
+      const hay = mats.toon('#f2c94c');
+      for (const [hx, hz, hy] of [[-7.6, -2.6, 0], [-6.4, -2.9, 0], [-7.0, -2.75, 0.9], [7.2, -2.6, 0], [8.4, -2.8, 0], [7.8, -2.7, 0.9]] as const) {
+        const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12), hay);
+        bale.rotation.z = Math.PI / 2;
+        bale.position.set(hx, 0.55 + hy, hz);
+        group.add(bale);
+      }
+      // Bleachers with a crowd of cheering blobs behind the pit.
+      const crowdCols = ['#ff6b6b', '#ffd836', '#4dabf7', '#69db7c', '#f783ac', '#ffa94d', '#9775fa'];
+      for (let row = 0; row < 3; row++) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 1.1), mats.toon('#b07a45'));
+        plank.position.set(0, 0.5 + row * 0.75, -5.4 - row * 1.1);
+        group.add(plank);
+        for (let i = 0; i < 12; i++) {
+          const fan = new THREE.Group();
+          fan.position.set(-6.2 + i * 1.12 + (row % 2) * 0.5, 0.95 + row * 0.75, -5.4 - row * 1.1);
+          const blob = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.32, 4, 8), mats.toon(crowdCols[(i * 3 + row) % crowdCols.length]!));
+          blob.position.y = 0.3;
+          fan.add(blob);
+          const headM = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), mats.toon('#ffd7b5'));
+          headM.position.y = 0.82;
+          fan.add(headM);
+          group.add(fan);
+          hopParts.push({ obj: fan, phase: i * 0.7 + row, baseY: fan.position.y });
+        }
+      }
+      // Bunting strung over the arena.
+      const buntCols = ['#ff3b5c', '#ffd836', '#2d8bff', '#ffffff'];
+      for (let i = 0; i < 22; i++) {
+        const u = i / 21;
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 3), mats.toon(buntCols[i % buntCols.length]!));
+        flag.rotation.x = Math.PI;
+        flag.position.set(-10 + u * 20, 5.6 - Math.sin(u * Math.PI) * 0.9, -3.2);
+        group.add(flag);
+        swayParts.push({ obj: flag, phase: i * 0.5 });
+      }
+      for (const px of [-10.2, 10.2]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6, 8), mats.toon('#f7f2e6'));
+        pole.position.set(px, 3, -3.2);
+        group.add(pole);
+      }
+      // Distant Ferris wheel.
+      const wheel = new THREE.Group();
+      wheel.position.set(12, 8.5, -22);
+      wheel.add(new THREE.Mesh(new THREE.TorusGeometry(6, 0.22, 8, 32), mats.toon('#ffffff')));
+      for (let s = 0; s < 8; s++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 12, 0.14), mats.toon('#f7f2e6'));
+        spoke.rotation.z = (s * Math.PI) / 8;
+        wheel.add(spoke);
+        const car = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.7), mats.toon(buntCols[s % 3]!));
+        const a = (s * Math.PI) / 4;
+        car.position.set(Math.cos(a) * 6, Math.sin(a) * 6, 0);
+        wheel.add(car);
+      }
+      group.add(wheel);
+      spinParts.push(wheel);
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.5, 0.3), mats.toon('#f7f2e6'));
+      legL.position.set(9.6, 4.2, -22);
+      legL.rotation.z = -0.25;
+      group.add(legL);
+      const legR = legL.clone();
+      legR.position.x = 14.4;
+      legR.rotation.z = 0.25;
+      group.add(legR);
+      break;
+    }
+
     case 'loading_screen':
     default: {
       // Widescreen Infinite Retro Cyberspace Corridor (NO circular ring!)
@@ -2735,6 +2844,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     range: '#fff599',
     tower: '#ffffff',
     alpine: '#ffffff',
+    fair: '#fff3d6',
   };
 
   function switchLocale(locale: LocaleId, isLinear: boolean, scene: THREE.Scene): void {

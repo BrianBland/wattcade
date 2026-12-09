@@ -691,7 +691,23 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
     strand.rotation.z = rz;
     splatKelp.add(strand);
   }
+  const splatMud = makeVisorGroup();
+  const mudSplatMat = mats.toon('#5c3a21');
+  const mudSplatHi = mats.toon('#7a5030');
+  for (const [x, y, z, r] of [
+    [-0.2, 0.06, 0.05, 0.16],
+    [0.16, 0.1, 0.05, 0.13],
+    [0.02, -0.08, 0.06, 0.15],
+    [0.26, -0.06, 0.03, 0.1],
+    [-0.08, 0.2, 0.02, 0.1],
+  ] as const) {
+    const blob = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), x > 0 ? mudSplatHi : mudSplatMat);
+    blob.scale.set(1.25, 1.0, 0.45);
+    blob.position.set(x, y, z);
+    splatMud.add(blob);
+  }
   const faceSplatter: RiderRig['faceSplatter'] = {
+    mud: splatMud,
     paper: splatPaper,
     sawdust: splatSawdust,
     cheese: splatCheese,

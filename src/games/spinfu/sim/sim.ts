@@ -7,6 +7,9 @@ import { createDirectorState, pickNextWave, type DirectorState } from './directo
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
 import {
   BALANCE_MAX_STACK,
+  TUG_PIT_HALF,
+  TUG_RIVAL_HOME_X,
+  TUG_TRAVEL,
   climbLoadY,
   FACTORY_GLOVE_R,
   FACTORY_PRESS_X,
@@ -198,6 +201,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     factoryLaneRivalMinGapS: ctx.tuning.num('factoryLaneRivalMinGapS', 0.85, 0.4, 2, 0.02, 'Duck tug-of-war: fastest rival duck spawn gap late in the wave'),
     factoryLaneRivalSpeed: ctx.tuning.num('factoryLaneRivalSpeed', 0.85, 0.4, 1.5, 0.05, 'Duck tug-of-war: rival duck speed relative to yours'),
     factoryLanePressureDps: ctx.tuning.num('factoryLanePressureDps', 0.034, 0.005, 0.12, 0.002, 'Duck tug-of-war: tower damage per second with your front line at the rival gate'),
+    tugRate: ctx.tuning.num('tugRate', 0.55, 0.1, 2, 0.05, 'Rope tug: rope travel per second per unit of pull difference'),
+    tugRivalPull: ctx.tuning.num('tugRivalPull', 0.8, 0.4, 1.4, 0.02, 'Rope tug: rival steady pull (your pull is ~1 at target power and cue cadence)'),
+    tugHeavePull: ctx.tuning.num('tugHeavePull', 1.32, 0.8, 2, 0.02, 'Rope tug: rival pull during a HEAVE (answer it with a surge)'),
+    tugHeaveGapS: ctx.tuning.num('tugHeaveGapS', 7.5, 3, 20, 0.5, 'Rope tug: seconds between rival heaves'),
+    tugHeaveS: ctx.tuning.num('tugHeaveS', 2.4, 0.5, 5, 0.1, 'Rope tug: length of a rival heave'),
+    tugFoeStep: ctx.tuning.num('tugFoeStep', 0.05, 0, 0.15, 0.01, 'Rope tug: extra steady pull for each bigger foe (ducks → piggy banks → Duckzilla → golden Duckzilla)'),
     factoryLaneTowerDmg: ctx.tuning.num('factoryLaneTowerDmg', 0.08, 0.01, 0.2, 0.005, 'Duck tug-of-war: tower damage per duck that reaches the rival'),
   };
 
@@ -333,6 +342,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let laneJams = 0;
   let laneClashWins = 0;
   let laneFront = 0;
+  // Rope tug-of-war state (see updateRopeTug).
+  let tugPos = 0;
+  let tugVel = 0;
+  let tugHeave: 0 | 1 | 2 = 0;
+  let tugHeaveT = 0;
+  let tugHeaveCd = 0;
+  let tugSplash: 'rival' | 'rider' | null = null;
+  let tugResetS = 0;
+  let tugRiderForce = 0;
+  let tugRivalForce = 0;
+  let tugLosses = 0;
+  let tugCreakAccum = 0;
   let factoryCharge = 0;
   let factoryPowerAccum = 0;
   let factoryPowerSamples = 0;
@@ -781,6 +802,17 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     laneJams = 0;
     laneClashWins = 0;
     laneFront = 0;
+    tugPos = 0;
+    tugVel = 0;
+    tugHeave = 0;
+    tugHeaveT = 0;
+    tugHeaveCd = 6;
+    tugSplash = null;
+    tugResetS = 0;
+    tugRiderForce = 0;
+    tugRivalForce = 0;
+    tugLosses = 0;
+    tugCreakAccum = 0;
     factoryCharge = 0;
     factoryPowerAccum = 0;
     factoryPowerSamples = 0;
@@ -2643,6 +2675,154 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
    * Bike-Powered Piano Hoist Climb (`piano_hoist`):
    * Heavy torque grind hauling a dangling Grand Piano vertically up a cartoon apartment tower!
    */
+  /** Rope tug foes, one bigger per round you win (the last one repeats). */
+  const TUG_FOES = [
+    { heave: 'QUACK-HEAVE!!', splash: 'DUCK PILE-UP!!', next: 'NEXT UP: PIGGY BANKS!' },
+    { heave: 'OINK-HEAVE!!', splash: 'PIGS IN MUD!! (THEY LOVE IT)', next: 'NEXT UP: DUCKZILLA!!' },
+    { heave: 'KAIJU HEAVE!!', splash: 'DUCKZILLA DOWN!!', next: 'GOLDEN DUCKZILLA?!' },
+    { heave: 'GOLDEN HEAVE!!', splash: 'SOLID GOLD MUD BATH!!', next: 'IT CAME BACK!!' },
+  ] as const;
+  const tugFoe = (): number => Math.min(TUG_FOES.length - 1, conveyorCuts);
+
+  /**
+   * Rope Tug-of-War (`rope_tug`): you pull a rope over a county-fair mud pit against an escalating card of foes
+   * (rubber-duck conga → piggy-bank team → Duckzilla → golden Duckzilla). Your pull mixes power
+   * (vs. the stage target) with cadence (vs. the cue), so ERG riders can still surge with cadence. The rival pulls
+   * steadily and telegraphs HEAVEs. Drag the foe into the pit to win a round (a bigger foe steps up); get dragged
+   * in and you eat mud (no game over).
+   */
+  function updateRopeTug(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
+    const inSpinUpGrace = phaseT < tun.spinUpGraceS();
+    beltSpeed = 0;
+    rivalAngle = wrapAngle(rivalAngle + dt * (4 + tugRivalForce * 6 + (tugHeave === 2 ? 5 : 0)));
+
+    if (tugResetS > 0) {
+      // Between rounds: the loser climbs out of the mud while the rope eases back to the middle.
+      tugResetS = Math.max(0, tugResetS - dt);
+      tugPos += (0 - tugPos) * Math.min(1, dt * 1.6);
+      tugVel = 0;
+      tugRiderForce = 0;
+      tugRivalForce = 0;
+      winchTension = Math.max(0, winchTension - dt * 2);
+      if (tugResetS === 0) {
+        const wonLast = tugSplash === 'rival';
+        tugSplash = null;
+        tugPos = 0;
+        tugHeaveCd = Math.max(tugHeaveCd, 3);
+        const intro = wonLast && conveyorCuts > 0 ? TUG_FOES[Math.min(TUG_FOES.length - 1, conveyorCuts - 1)]!.next : 'PULL!';
+        spawnImpact(0, 3.2, CONVEYOR_Z, 'sparkle', '#ffd836', { word: intro, accent: '#ffffff', ringRadius: 1.8, size: 1.1 });
+        pushCue('announce', { text: 'PULL!', intensity: 0.7 });
+      }
+      return;
+    }
+
+    // Rider pull: ~1 at target power and cue cadence; ERG riders surge with cadence, grade riders with both.
+    const powerTerm = ftpFraction / Math.max(0.3, currentPairing.targetFtp);
+    const cadTerm = cadence / Math.max(30, currentPairing.cueRpm);
+    const pedaling = cadence >= 20 || dRevs > 0.004;
+    tugRiderForce = pedaling ? Math.min(1.9, powerTerm * 0.55 + cadTerm * 0.45) : 0;
+
+    // Rival heaves: wind-up telegraph (1.4 s) -> heave -> recover.
+    if (!inSpinUpGrace) {
+      if (tugHeave === 0) {
+        tugHeaveCd -= dt;
+        if (tugHeaveCd <= 0) {
+          tugHeave = 1;
+          tugHeaveT = 1.4;
+          spawnImpact(TUG_RIVAL_HOME_X, 3.4, CONVEYOR_Z, 'crash', '#ff9500', { word: 'BRACE!', accent: '#ffffff', ringRadius: 1.6, size: 1.0 });
+          pushCue('announce', { text: 'BRACE!', intensity: 0.75 });
+          pushCrowd('ooh', 1.5);
+        }
+      } else {
+        tugHeaveT -= dt;
+        if (tugHeaveT <= 0) {
+          if (tugHeave === 1) {
+            tugHeave = 2;
+            tugHeaveT = tun.tugHeaveS();
+            cameraShake = Math.max(cameraShake, 0.22);
+            spawnImpact(TUG_RIVAL_HOME_X + tugPos * TUG_TRAVEL, 3.0, CONVEYOR_Z, 'slap', '#ff3b5c', {
+              word: TUG_FOES[tugFoe()]!.heave,
+              accent: '#ffffff',
+              ringRadius: 2.0,
+              size: 1.25,
+            });
+            pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+          } else {
+            tugHeave = 0;
+            tugHeaveCd = tun.tugHeaveGapS() * (0.8 + ctx.rng() * 0.4);
+          }
+        }
+      }
+    }
+    const foeBonus = tugFoe() * tun.tugFoeStep();
+    const steady = tun.tugRivalPull() + foeBonus;
+    const heaving = tugHeave === 2 ? tun.tugHeavePull() + foeBonus : tugHeave === 1 ? steady * 0.9 : steady;
+    tugRivalForce = inSpinUpGrace ? Math.min(heaving, tugRiderForce) : heaving + Math.sin(t * 2.3) * 0.03;
+
+    // Rope travel: the bigger pull wins ground; a little inertia so it reads as heavy.
+    const target = (tugRivalForce - tugRiderForce) * tun.tugRate();
+    tugVel += (target - tugVel) * Math.min(1, dt * 3);
+    tugPos = Math.max(-1, Math.min(1, tugPos + tugVel * dt));
+    winchTension = Math.max(0, Math.min(1, (tugRiderForce + tugRivalForce) * 0.42));
+
+    // Creaks, rope strain and mud flecks from the rear wheels while the rope is tight.
+    tugCreakAccum += dt * (1.5 + winchTension * 3);
+    if (tugCreakAccum >= 1 && pedaling) {
+      tugCreakAccum -= 1;
+      const riderRearX = -TUG_RIVAL_HOME_X + tugPos * TUG_TRAVEL + 0.85;
+      spawnDebrisBurst(riderRearX - 1.6, 0.25, CONVEYOR_Z, 1, 'mud', ['#5c3a21', '#7a5030'], 2.2, 0.7, { vx: -2.5, vz: 0 });
+      if (Math.abs(tugVel) > 0.06) pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
+    }
+
+    if (tugPos <= -1) {
+      // The foe slides into the pit: round won!
+      const splashWord = TUG_FOES[tugFoe()]!.splash;
+      conveyorCuts++;
+      checkLinearRecordMilestone(TUG_PIT_HALF * 0.3, 2.4, CONVEYOR_Z);
+      waveKos++;
+      totalKos++;
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      score += 420 + conveyorCuts * 80;
+      hype = Math.min(100, hype + 16);
+      ratingsPct = Math.min(100, ratingsPct + 3.5);
+      happyS = Math.max(happyS, 1.1);
+      cameraShake = Math.max(cameraShake, 0.4);
+      cameraZoomPunch = Math.max(cameraZoomPunch, 0.7);
+      hitstopS = Math.max(hitstopS, 0.05);
+      triggerImpactFrame(0.06, '#ffd836');
+      spawnDebrisBurst(TUG_PIT_HALF * 0.4, 0.5, CONVEYOR_Z, 18, 'mud', ['#5c3a21', '#3d2514', '#7a5030'], 7.5, 1.3);
+      spawnFloorMess(TUG_PIT_HALF * 0.4, CONVEYOR_Z + 1.2, '#5c3a21', 1.3);
+      spawnImpact(TUG_PIT_HALF * 0.4, 2.6, CONVEYOR_Z, 'splash', '#8a5a33', {
+        word: splashWord,
+        accent: '#ffffff',
+        ringRadius: 2.6,
+        size: 1.35,
+      });
+      pushCue('golden', { hitStyle: 'bubble_pop', combo, rpm: Math.round(spinSpeedRpm) });
+      pushCrowd('cheer', 1.2);
+      tugSplash = 'rival';
+      tugResetS = 2.8;
+      tugHeave = 0;
+    } else if (tugPos >= 1) {
+      // You get dragged in: mud in the face, rope resets. No game over.
+      tugLosses++;
+      combo = 0;
+      bonkedS = Math.max(bonkedS, 0.6);
+      cameraShake = Math.max(cameraShake, 0.35);
+      faceSplatterKind = 'mud';
+      faceSplatterS = Math.max(faceSplatterS, 2.6);
+      spawnDebrisBurst(-TUG_PIT_HALF * 0.4, 0.5, CONVEYOR_Z, 16, 'mud', ['#5c3a21', '#3d2514', '#7a5030'], 7, 1.25);
+      spawnFloorMess(-TUG_PIT_HALF * 0.4, CONVEYOR_Z + 1.2, '#5c3a21', 1.2);
+      spawnImpact(-TUG_PIT_HALF * 0.4, 2.6, CONVEYOR_Z, 'crash', '#8a5a33', { word: 'FACEFUL OF MUD!!', accent: '#ffffff', ringRadius: 2.2, size: 1.2 });
+      pushCue('bonk');
+      pushCrowd('oof', 1.2);
+      tugSplash = 'rider';
+      tugResetS = 2.8;
+      tugHeave = 0;
+    }
+  }
+
   function updatePianoHoist(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
     const piano = enemies.find((e) => e.state === 'approach');
     if (!piano) {
@@ -2979,6 +3159,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             : loadingPct >= 50
               ? 'B'
               : 'C'
+        : currentPairing.mode === 'tug'
+          ? conveyorCuts >= 4 && tugLosses === 0
+            ? 'S'
+            : conveyorCuts >= 3
+              ? 'A'
+              : conveyorCuts >= 1
+                ? 'B'
+                : 'C'
         : currentPairing.mode === 'winch'
           ? conveyorCuts >= 5
             ? 'S'
@@ -3551,6 +3739,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         updateBikeLauncher(dt, dRevs, liveRpm, bike.ftpFraction);
       } else if (currentPairing.mode === 'climb') {
         updatePianoHoist(dt, dRevs, liveRpm, bike.ftpFraction);
+      } else if (currentPairing.mode === 'tug') {
+        updateRopeTug(dt, dRevs, liveRpm, bike.ftpFraction);
       } else {
         updateSpawning(dt);
         updateCombat(dt, prevAngle, dAngle, liveRpm, bike.ftpFraction);
@@ -4165,6 +4355,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         rivalBonkedS: +rivalBonkedS.toFixed(2),
         rivalGuard: +rivalGuard.toFixed(3),
         laneFront: +laneFront.toFixed(2),
+        tugPos: +tugPos.toFixed(3),
+        tugHeave,
+        tugSplash,
+        tugResetS: +tugResetS.toFixed(2),
+        tugRiderForce: +tugRiderForce.toFixed(3),
+        tugRivalForce: +tugRivalForce.toFixed(3),
+        tugLosses,
+        tugFoe: tugSplash === 'rival' ? Math.min(3, Math.max(0, conveyorCuts - 1)) : tugFoe(),
         factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
         balanceTilt: +balanceTilt.toFixed(3),
         balanceStack,

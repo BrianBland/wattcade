@@ -1593,7 +1593,61 @@ export const ROSTER: readonly WavePairing[] = [
     locale: 'alpine',
     crowdIntro: 'ah',
   },
+
+  // ===== ROPE TUG-OF-WAR (Heavy pull against a rival cyclist over a county-fair mud pit!) =====
+  {
+    id: 'rope_tug',
+    mode: 'tug',
+    weightClass: 'heavy',
+    structure: 'steady',
+    twistLabel: 'HEAVE!!',
+    weapon: {
+      id: 'winch',
+      name: 'Tug Rope',
+      weightClass: 'heavy',
+      headCount: 1,
+      orbitRadius: 2.0,
+      headRadius: 1.2,
+      centrifugalReach: 0,
+      knockback: 14,
+      hitStyle: 'reel',
+      impactStyle: 'splash',
+      hitstopS: 0.04,
+      color: '#c8a063',
+      accent: '#ff3b5c',
+    },
+    enemy: {
+      id: 'data_packets',
+      name: 'Rival Puller',
+      hp: 1,
+      speed: 0,
+      radius: 0.8,
+      mass: 2.0,
+      formation: 'conveyor',
+      variants: 1,
+      deathMode: 'pop',
+    },
+    durationMinS: 40,
+    durationMaxS: 52,
+    targetFtp: 0.92,
+    cueRpm: 72,
+    rpmMin: 62,
+    rpmMax: 86,
+    zoneMin: 3,
+    zoneMax: 4,
+    callout: 'PULL!',
+    sprintUnit: 'ROUNDS',
+    locale: 'fair',
+    crowdIntro: 'cheer',
+  },
 ];
+
+/** Rope tug-of-war (world X): you on the left pulling left, the rival on the right pulling right, mud pit between. */
+export const TUG_RIDER_HOME_X = -3.6;
+export const TUG_RIVAL_HOME_X = 3.6;
+/** How far the whole rope (and both bikes) can shift before someone's rear wheel goes into the pit. */
+export const TUG_TRAVEL = 1.75;
+export const TUG_PIT_HALF = 1.3;
 
 /** Factory siege belt (world X): your stamping press on the left, the rival cyclist's arena on the right. */
 export const FACTORY_PRESS_X = -6.6;

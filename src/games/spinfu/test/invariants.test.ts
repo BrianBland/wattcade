@@ -117,7 +117,7 @@ describe('Spin-Fu property-based & fuzz invariants (P2)', () => {
       }
     }
 
-    expect(seenModes).toEqual(new Set(['orbit', 'conveyor', 'chomp', 'winch', 'loading', 'factory', 'balance', 'launcher', 'climb']));
+    expect(seenModes).toEqual(new Set(['orbit', 'conveyor', 'chomp', 'winch', 'loading', 'factory', 'balance', 'launcher', 'climb', 'tug']));
     expect(seenPairings.size).toBe(ROSTER.length);
   });
 

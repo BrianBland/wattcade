@@ -42,7 +42,7 @@ describe('Spin-Fu fit-to-content camera', () => {
     { name: 'iPad portrait', W: 820, H: 1180, top: 56, bottom: 92 },
     { name: 'big HUD', W: 1024, H: 768, top: 80, bottom: 200 },
   ];
-  const modes = ['orbit', 'conveyor', 'factory', 'balance', 'launcher', 'climb', 'loading'];
+  const modes = ['orbit', 'conveyor', 'factory', 'balance', 'launcher', 'climb', 'loading', 'tug'];
 
   for (const vp of viewports) {
     for (const mode of modes) {

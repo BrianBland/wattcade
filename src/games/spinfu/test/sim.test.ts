@@ -816,6 +816,33 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(coast.minGuard).toBe(1);
   });
 
+  it('runs the rope tug-of-war: pulling at target drags bigger and bigger foes into the mud; coasting eats mud', () => {
+    const run = (script: string) => {
+      const s = makeSession(script, 7, { pairing: 'rope_tug' });
+      const words = new Set<string>();
+      let maxFoe = 0;
+      for (let i = 0; i < 30 * 60; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.pairingId !== 'rope_tug') break;
+        for (const im of snap.impacts) if (im.word) words.add(im.word);
+        maxFoe = Math.max(maxFoe, snap.conveyor.tugFoe ?? 0);
+        if (snap.phase === 'grade') break;
+      }
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      return { words, maxFoe, won: snap.conveyor.cuts, lost: snap.conveyor.tugLosses ?? 0 };
+    };
+    const strong = run('target-follow');
+    expect(strong.won).toBeGreaterThanOrEqual(2);
+    expect(strong.words.has('DUCK PILE-UP!!')).toBe(true);
+    expect(strong.maxFoe).toBeGreaterThanOrEqual(2);
+    expect(strong.lost).toBe(0);
+    const coast = run('idle');
+    expect(coast.won).toBe(0);
+    expect(coast.lost).toBeGreaterThan(2);
+    expect(coast.words.has('FACEFUL OF MUD!!')).toBe(true);
+  });
+
   it('keeps the tightrope going as an encore until the plates fall, getting harder', () => {
     const run = (script: string) => {
       const s = makeSession(script, 7, { pairing: 'waiter_tightrope' });
@@ -1039,8 +1066,8 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawSwatPrompt).toBe(true);
   });
 
-  it('runs all 8 PR 3 expansion stages (35 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
-    expect(ROSTER.length).toBe(35);
+  it('runs all 8 PR 3 expansion stages (36 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
+    expect(ROSTER.length).toBe(36);
 
     // 1. boss_rival_mech: stamps heavy siege units and cracks shields -> boss-defeated / breaches
     const bossMech = makeSession('target-follow', 501, { pairing: 'boss_rival_mech' });

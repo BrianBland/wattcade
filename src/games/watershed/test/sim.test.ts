@@ -149,7 +149,7 @@ describe('watershed ride length', () => {
     s.sim.receive?.({ type: 'start' });
     s.step(2);
     expect(s.sim.inMenu?.()).toBe(false);
-    expect(s.sim.hud!().touchControls).toEqual(['left', 'right', 'a', 'y']);
+    expect(s.sim.hud!().touchControls).toEqual(['left', 'right', 'y']);   // no A outside gate levels: the boost is a cadence surge
   });
   it('places all crop fields dry above sea level and non-overlapping across terrain seeds', () => {
     for (let seed = 1; seed <= 30; seed++) {
@@ -171,7 +171,7 @@ describe('watershed ride length', () => {
       }
     }
   });
-  it('tracks rapid cadence jumps via fastCadence instead of lagging behind cadence3s, and honors boost tunables', async () => {
+  it('tracks rapid cadence jumps via fastCadence instead of lagging behind cadence3s, and surges on a cadence jump, not a button', async () => {
     const { createGameSession, DataHub, NullInput, TimelineInput, testProfile } = await import('../../../core');
     const hub = new DataHub();
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), dataHub: hub, fake: false, seed: 3, simOpts: { level: 'first-spring', skipWarmup: true } });
@@ -192,16 +192,33 @@ describe('watershed ride length', () => {
     expect(simCad).toBeGreaterThan(92);     // fastCadence (tau=0.35 s) already climbed past 92 rpm
     s.sim.dispose?.();
 
-    // Boost duration & cooldown come from ctx.tuning
-    const bSess = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 0.5, press: 'a' }, { t: 0.7, release: 'a' }]), fake: { script: 'z2' }, seed: 3, simOpts: { menu: false } });
-    bSess.tuning.set('watershed.boostDuration', 5);
-    bSess.tuning.set('watershed.boostCooldown', 16);
-    bSess.step(30); // t=1 s, boost triggered at 0.5 s
-    const bSnap = bSess.sim.snapshot() as { boost: { active: boolean; cd: number; total: number } };
-    expect(bSnap.boost.active).toBe(true);
-    expect(bSnap.boost.total).toBe(16);
-    bSess.step(3 * 30); // t=4 s: default 3 s boost would have ended, tuned 5 s boost stays active
-    expect((bSess.sim.snapshot() as { boost: { active: boolean } }).boost.active).toBe(true);
-    bSess.sim.dispose?.();
+    // The boost is a cadence surge, not a button: A does nothing outside gate levels; spinning up past your recent
+    // cadence + surgeRpm sets it off, it lasts while you hold it (up to boostDuration), easing off ends it
+    const surgeRide = () => {
+      const h = new DataHub();
+      const sess = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 7, press: 'a' }, { t: 7.2, release: 'a' }]), dataHub: h, fake: false, seed: 3, simOpts: { menu: false, skipWarmup: true } });
+      const ride = (rpm: number, sec: number) => { for (let k = 0; k < sec * 30; k++) { h.store.ingestTrainer({ power: 160, cadence: rpm, speedKph: 28 }); sess.step(1); } };
+      const boost = () => (sess.sim.snapshot() as { boost: { active: boolean; ready: boolean; at: number } }).boost;
+      return { sess, ride, boost };
+    };
+    const a = surgeRide();
+    a.ride(75, 8);                                   // settled: armed, and the A press at 7 s set nothing off
+    expect(a.boost().ready).toBe(true);
+    expect(a.boost().active).toBe(false);
+    expect(a.boost().at).toBeCloseTo(75 + 12, 0);
+    a.ride(92, 1);                                   // surge
+    expect(a.boost().active).toBe(true);
+    expect(a.boost().ready).toBe(false);
+    a.ride(75, 1);                                   // easing off ends it early
+    expect(a.boost().active).toBe(false);
+    a.sess.sim.dispose?.();
+    // duration comes from ctx.tuning
+    const b2 = surgeRide();
+    b2.sess.tuning.set('watershed.boostDuration', 6);
+    b2.ride(75, 8); b2.ride(92, 5);
+    expect(b2.boost().active).toBe(true);            // the default 4 s surge would have ended
+    b2.ride(92, 2);
+    expect(b2.boost().active).toBe(false);           // capped, and holding the high cadence doesn't re-arm it
+    b2.sess.sim.dispose?.();
   });
 });

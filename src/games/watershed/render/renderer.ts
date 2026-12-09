@@ -35,12 +35,12 @@ const C = {
 
 /** Popup copy for cues: title, sub line, seconds, tone. */
 const POPUPS: Record<string, [string, string, number, '' | 'salmon' | 'warn']> = {
-  evaporate: ['Rise from the sea.', 'Spin to lift vapor · steer into the sunlight (paddles, ◀▶, shifters) · A: heat wave', 6, ''],
-  cloud: ['Gather your cloud.', 'Drift inland and steer into the cloudlets · a bigger cloud means more rain', 5, ''],
+  evaporate: ['Rise from the sea.', 'Spin to lift vapor · steer into the sunlight (paddles, ◀▶, shifters) · spin up hard for a heat wave', 6, ''],
+  cloud: ['Gather your cloud.', 'Drift inland and steer into the cloudlets · spin up hard to inhale · a bigger cloud means more rain', 5, ''],
   rain: ['Rain on the mountains!', 'Grind for a downpour, spin for drizzle · your spring rises where it rains most', 6, ''],
   intro: ['You are the river.', 'Grind to carve deep · spin to carry silt · steer the glowing current ◀▶ to choose the river\'s path · Z: look at landmarks', 7, ''],
   salmonRun: ['The salmon are running!', 'Follow them home up the river you carved', 5, 'salmon'],
-  salmonGo: ['Dodge the bears and eagles!', 'Steer with the paddles, ◀▶ or the shifters · A: sprint · spin past 95 rpm to leap falls', 6, 'salmon'],
+  salmonGo: ['Dodge the bears and eagles!', 'Steer with the paddles, ◀▶ or the shifters · spin up hard to sprint · past 95 rpm to leap falls', 6, 'salmon'],
   salmonStuck: ['Falls ahead!', 'Spin past 95 rpm to leap', 3, 'warn'],
 };
 const EVENT_TEXT: Record<string, { warn: [string, string]; hit: [string, string] }> = {
@@ -51,7 +51,7 @@ const EVENT_TEXT: Record<string, { warn: [string, string]; hit: [string, string]
 };
 const JOB_DONE: Record<string, string> = { grist: 'The grist mill is grinding flour', saw: 'The sawmill is cutting planks', village: 'Millbrook stayed dry', dam: 'The beavers move on', fields: 'The fields are thriving',
   carve: 'You carved a valley', harvest: 'The barns are full', salmon: 'The salmon are home', delta: 'There\'s room for a harbour town' };
-const JOB_MISS: Record<string, string> = { grist: 'Carve through to the mill and grind for heavy water', saw: 'The sawmill wants fast water: spin', village: 'The flood reached the houses', dam: 'Spin harder (A: surge) to wear the dam down', fields: 'Run the river beside the fields',
+const JOB_MISS: Record<string, string> = { grist: 'Carve through to the mill and grind for heavy water', saw: 'The sawmill wants fast water: spin', village: 'The flood reached the houses', dam: 'Spin up hard (surge) to wear the dam down', fields: 'Run the river beside the fields',
   carve: 'Grind: heavy water carves', harvest: 'Run the river beside the fields, not over them', salmon: 'Dodge the bears and eagles', delta: 'Spin to carry more silt to the coast' };
 const BOOST_TEXT: Record<string, string> = { evaporate: 'Heat wave!', cloud: 'Inhale!', rain: 'Cloudburst!', river: 'Surge!', salmon: 'Sprint!' };
 const BLOCK_SUB: Record<string, string> = {

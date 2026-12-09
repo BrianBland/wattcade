@@ -49,7 +49,11 @@ export interface WatershedSnapshot {
   phase: Phase;
   view: 'overview' | 'follow';
   springs: Array<{ x: number; share: number }>;
-  boost: { active: boolean; ready: boolean; cd: number; total: number };
+  /**
+   * The cadence surge (the phase's boost): spin `surgeRpm` above your recent cadence (`base`) to set it off. `ready` once
+   * you've settled back near your cadence for `boostCooldown` s (`fill` 0..1 toward that).
+   */
+  boost: { active: boolean; ready: boolean; cd: number; total: number; base: number; at: number; fill: number };
   sky: SkyView;
   jobs: { mills: Mill[]; village: Jobs['village']; fields: Field[]; dam: Omit<Dam, 'added' | 'base' | 'cells'> | null; objective: Objective | null;
     /** Millbrook's levee (campaign level 5): 0..1 built. */ levee: number | null };
@@ -82,7 +86,6 @@ export interface SalmonView {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const BOOST_LABEL: Record<Phase, string> = { evaporate: 'Heat wave', cloud: 'Inhale', rain: 'Cloudburst', river: 'Surge', salmon: 'Sprint' };
 
 export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): GameSim & { snapshot(): WatershedSnapshot } {
   const tn = ctx.tuning;
@@ -121,8 +124,10 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     logDamHeight: tn.num('logDamHeight', 2.4, 0.5, 6, 0.1, 'Old log dam: tallest it stands (its crest stays under the next saddle)'),
     logDamHard: tn.num('logDamHard', 0.2, 0.05, 1, 0.05, 'Old log dam: erodibility (lower = tougher)'),
     cadenceTau: tn.num('cadenceTau', 0.35, 0.05, 2, 0.05, 'Cadence smoothing time constant (s) for meter, band lock and waterfall leaps'),
-    boostDuration: tn.num('boostDuration', 3, 1, 8, 0.5, 'Duration of the A-button boost (s)'),
-    boostCooldown: tn.num('boostCooldown', 10, 4, 30, 1, 'Cooldown of the A-button boost (s)'),
+    boostDuration: tn.num('boostDuration', 4, 1, 8, 0.5, 'Longest cadence surge (s); it ends sooner if you ease off'),
+    boostCooldown: tn.num('boostCooldown', 4, 1, 30, 1, 'Seconds settled back near your cadence before the next surge'),
+    surgeRpm: tn.num('surgeRpm', 12, 5, 30, 1, 'Spin this far above your recent cadence to set off a surge (rpm)'),
+    surgeTau: tn.num('surgeTau', 20, 5, 60, 1, 'How slowly "your recent cadence" follows you (s)'),
   };
   const params = (): WaterParams => ({
     ...DEFAULT_WATER,
@@ -159,7 +164,9 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   const cutMarks = [2, 4, 6, 8, 10], deltaMarks = [25, 50, 100, 200, 400];
   let cutIdx = 0, deltaIdx = 0, saved = false;
   const salmon = new SalmonRun(terrain, ctx.rng);
-  let boostT = 0, boostCd = 0, view: 'overview' | 'follow' = 'overview', look = 0;
+  let boostT = 0, view: 'overview' | 'follow' = 'overview', look = 0;
+  /** Cadence surge: your recent cadence (slow follower), seconds settled near it (arms the next surge), armed. */
+  let baseCad = 0, settledS = 0, surgeArmed = false;
   /** The rider's current marker (river blocks): grid position, seconds since the last steering input, passes made. */
   const cur = { x: NX / 2, y: 4, idle: 99, passes: 0 };
   const sky = new Sky(terrain.nx, terrain.ny, terrain.coastY, ctx.rng);
@@ -417,7 +424,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
 
       // controls (every view looks up the valley, so screen right = −x across the valley):
       //   ◀▶ held / paddles (analog) steer; left hood darts left (up = big, down = small), right hood darts right;
-      //   Y toggles overview/follow; A = the phase's boost (on a cooldown)
+      //   Y toggles overview/follow; A = beaver gate (gate levels). The phase's boost is a cadence surge, not a button.
       let steer = 0, dart = 0;
       if (input.held.has('right')) steer += 1;
       if (input.held.has('left')) steer -= 1;
@@ -428,10 +435,21 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         else if (p === 'y') { view = view === 'follow' ? 'overview' : 'follow'; cue('view', { view }, false); }
         else if (p === 'z') { look++; cue('look', { n: look }, false); }
         else if (p === 'a' && tools.includes('gate') && river && !at.done) placeGate(cur.x, cur.y);
-        else if (p === 'a' && boostCd <= 0 && !at.done) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
       }
-      if (opts.autopilot && boostCd <= 0 && (b.phase === 'salmon' || b.phase === 'cloud')) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
-      boostT = Math.max(0, boostT - dt); boostCd = Math.max(0, boostCd - dt);
+      // the boost is a cadence surge: spin well above your recent cadence (ERG holds the watts, so it's your legs that
+      // change), it lasts while you hold it (up to boostDuration), and re-arms once you've settled back for a few seconds
+      const surgeRpm = tun.surgeRpm(), cadOk = cadence > 30 && !at.done;
+      if (baseCad <= 0 || !cadOk) baseCad = cadence;
+      else if (boostT <= 0) baseCad += (cadence - baseCad) * (1 - Math.exp(-dt / tun.surgeTau()));
+      const over = cadence - baseCad;
+      settledS = cadOk && Math.abs(over) < surgeRpm * 0.5 ? settledS + dt : 0;
+      if (!surgeArmed && boostT <= 0 && settledS >= tun.boostCooldown()) surgeArmed = true;
+      const surge = (on: boolean) => { if (on && surgeArmed) { surgeArmed = false; settledS = 0; boostT = tun.boostDuration(); cue('boost', { phase: b.phase }); } };
+      surge(cadOk && over >= surgeRpm);
+      // autopilot stands in for a rider who surges when it pays (the fake bike's script can't)
+      if (opts.autopilot) { const o = jobs.objective ?? levelObjective(); surge(b.phase === 'salmon' || b.phase === 'cloud' || (o?.kind === 'dam' && o.state === 'active')); }
+      if (boostT > 0 && (over < surgeRpm * 0.5 && !opts.autopilot)) boostT = 0;
+      boostT = Math.max(0, boostT - dt);
       const boosting = boostT > 0;
       const powerFrac = clamp(bike.power3s / ctx.profile.ftp, 0, 2);
       const flowing = cadence > 20 && !at.done;
@@ -479,7 +497,6 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         }
         sourceX += clamp(goal - sourceX, -tun.steerRate() * dt, tun.steerRate() * dt);
         if (b.phase === 'river') { cur.x += clamp(goal - cur.x, -tun.steerRate() * dt, tun.steerRate() * dt); cur.idle = 0; }
-        if (o && o.kind === 'dam' && o.state === 'active' && boostCd <= 0) { boostT = tun.boostDuration(); boostCd = tun.boostCooldown(); cue('boost', { phase: b.phase }); }
       }
       else if (b.phase === 'river') {
         // river blocks: the rider steers the current marker at the river's head; near the top it carries the spring
@@ -560,16 +577,15 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       const controls: NonNullable<GameHud['controls']> = [
         { button: 'paddles', label: b.phase === 'evaporate' ? 'Steer the vapor' : b.phase === 'cloud' || b.phase === 'rain' ? 'Steer the cloud' : fish ? 'Steer the school' : 'Steer the current', shortLabel: 'Steer' },
         { button: 'left', label: 'Steer left' }, { button: 'right', label: 'Steer right' }, { button: 'shiftersL', label: 'Dart left' }, { button: 'shiftersR', label: 'Dart right' },
-        gateMode ? { button: 'a', label: 'Beaver gate: dam the saddle by the current', shortLabel: 'Gate', active: true } : { button: 'a', label: BOOST_LABEL[b.phase], shortLabel: b.phase === 'evaporate' ? 'Heat' : b.phase === 'rain' ? 'Burst' : BOOST_LABEL[b.phase], active: boostCd <= 0,
-          cooldown: { fill: Math.max(0, 1 - boostCd / Math.max(0.1, tun.boostCooldown())), ready: boostCd <= 0 },
-          ...(boostT > 0 ? { indicator: { status: 'Active' } } : {}) }, { button: 'y', label: view === 'follow' ? 'Overview' : 'Follow', shortLabel: view === 'follow' ? 'Map' : 'Follow' },
+        ...(gateMode ? [{ button: 'a' as const, label: 'Beaver gate: dam the saddle by the current', shortLabel: 'Gate', active: true }] : []),
+        { button: 'y', label: view === 'follow' ? 'Overview' : 'Follow', shortLabel: view === 'follow' ? 'Map' : 'Follow' },
         { button: 'z', label: 'Look at a landmark', shortLabel: 'Look' },
       ];
       if (menu) return { gears: false, touchControls: [], controls: [{ button: 'dpad', label: 'Choose a level (▲▼: Free Ride length)', shortLabel: 'Level' }, { button: 'y', label: skipWarmup ? 'Include warm-up' : 'Skip warm-up', shortLabel: 'Warm-up' }, { button: 'a', label: 'Start' }], playControls: controls };
       return {
         targetCadence: fish && salmon.needLeap ? { min: DEFAULT_SALMON.leapRpm, label } : b.rpm ? { ...b.rpm, label } : undefined,
         gears: false,
-        touchControls: ['left', 'right', 'a', 'y'],
+        touchControls: gateMode ? ['left', 'right', 'a', 'y'] : ['left', 'right', 'y'],
         controls,
       };
     },
@@ -596,7 +612,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
           options: RIDE_LENGTHS.map((m) => { const p = makePlan(m, skipWarmup); return { length: m, minutes: planMinutes(p), blurb: RIDE_BLURB[m], blocks: p.map((b) => ({ phase: b.phase, minutes: b.minutes })) }; }),
         } : null,
         events: geo.events.map(({ edits, marks, ...e }) => (void edits, void marks, e)), mat: geo.mat,
-        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: boostCd <= 0, cd: boostCd, total: tun.boostCooldown() },
+        phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: surgeArmed, cd: surgeArmed ? 0 : Math.max(0, tun.boostCooldown() - settledS), total: tun.boostCooldown(), base: baseCad, at: baseCad + tun.surgeRpm(), fill: surgeArmed ? 1 : Math.min(1, settledS / Math.max(0.1, tun.boostCooldown())) },
         sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, rained: sky.rained, raining, springX: sky.springX() },
         jobs: {
           mills: jobs.mills, village: jobs.village, fields: jobs.fields, objective: jobs.objective ?? levelObjective(),

@@ -1,0 +1,152 @@
+// Pure fit-to-content camera framing for Spin-Fu. No DOM, no Three.js.
+//
+// Each stage describes the world-space box it needs on screen (`StageFraming`); `fitCamera` places the
+// camera so that box fills the HUD-safe area at any aspect ratio (iPad landscape AND portrait), and
+// `HudViewOffset` recenters the projection on the area above the shell HUD instead of nudging the look
+// target. Stages that grow (piano tower floors, plate stacks, orbit swarms) just widen their box and the
+// renderer eases toward it, which is the "dynamic zoom".
+
+export interface StageFraming {
+  /** World-space center of the content the rider must see. */
+  cx: number;
+  cy: number;
+  cz: number;
+  /** Half extents of that content (world units) across the screen and up the screen. */
+  halfW: number;
+  halfH: number;
+  /** Camera elevation above the horizon, radians (0 = side-on, PI/2 = top-down). */
+  pitch: number;
+  /** Optional yaw around the vertical axis, radians (0 = looking toward -Z). */
+  yaw?: number;
+}
+
+export interface CameraPose {
+  x: number;
+  y: number;
+  z: number;
+  lookX: number;
+  lookY: number;
+  lookZ: number;
+  /** Distance from look target to camera. */
+  dist: number;
+}
+
+/** Vertical field of view the safe (above-HUD) area should get, degrees. */
+export const SAFE_FOV_DEG = 42;
+/** Extra breathing room around the content box. */
+const MARGIN = 1.1;
+
+/**
+ * Shell HUD view offset: render a virtual frame of height H + b and show its rows [b, b + H) so the
+ * frustum's optical center sits in the middle of the safe area [0, H - b]. Returns the full camera fov
+ * that gives the safe area exactly `SAFE_FOV_DEG`.
+ */
+export interface HudViewOffset {
+  fullW: number;
+  fullH: number;
+  offX: number;
+  offY: number;
+  w: number;
+  h: number;
+  fovDeg: number;
+  safeAspect: number;
+}
+
+export function hudViewOffset(W: number, H: number, insetTop: number, insetBottom: number): HudViewOffset {
+  const w = Math.max(1, W);
+  const h = Math.max(1, H);
+  const top = Math.max(0, Math.min(h * 0.45, insetTop));
+  const bottom = Math.max(0, Math.min(h * 0.45, insetBottom));
+  // Virtual frame symmetric around the safe band: pad the top by `bottom` and the bottom by `top`.
+  const fullH = h + top + bottom;
+  const safeH = h - top - bottom;
+  const tanSafe = Math.tan((SAFE_FOV_DEG * Math.PI) / 360);
+  const fovDeg = (Math.atan(tanSafe * (fullH / safeH)) * 360) / Math.PI;
+  return { fullW: w, fullH, offX: 0, offY: bottom, w, h, fovDeg, safeAspect: w / safeH };
+}
+
+/** Distance needed to fit a box of half extents (halfW, halfH) into a view with the given safe aspect. */
+export function fitDistance(halfW: number, halfH: number, safeAspect: number): number {
+  const tanV = Math.tan((SAFE_FOV_DEG * Math.PI) / 360);
+  const tanH = tanV * Math.max(0.2, safeAspect);
+  return Math.max(halfH / tanV, halfW / tanH) * MARGIN;
+}
+
+export function fitCamera(f: StageFraming, safeAspect: number): CameraPose {
+  const dist = fitDistance(f.halfW, f.halfH, safeAspect);
+  const yaw = f.yaw ?? 0;
+  const cp = Math.cos(f.pitch);
+  return {
+    x: f.cx + Math.sin(yaw) * cp * dist,
+    y: f.cy + Math.sin(f.pitch) * dist,
+    z: f.cz + Math.cos(yaw) * cp * dist,
+    lookX: f.cx,
+    lookY: f.cy,
+    lookZ: f.cz,
+    dist,
+  };
+}
+
+/** Exponential ease of one framing toward another (frame-rate independent). */
+export function easeFraming(cur: StageFraming, target: StageFraming, dt: number, rate = 3.2): StageFraming {
+  const k = 1 - Math.exp(-Math.max(0, dt) * rate);
+  const lerp = (a: number, b: number) => a + (b - a) * k;
+  return {
+    cx: lerp(cur.cx, target.cx),
+    cy: lerp(cur.cy, target.cy),
+    cz: lerp(cur.cz, target.cz),
+    halfW: lerp(cur.halfW, target.halfW),
+    halfH: lerp(cur.halfH, target.halfH),
+    pitch: lerp(cur.pitch, target.pitch),
+    yaw: lerp(cur.yaw ?? 0, target.yaw ?? 0),
+  };
+}
+
+/** The slice of the sim snapshot the framing reads (kept structural so tests can build it by hand). */
+export interface FramingInput {
+  waveMode: string;
+  pairingId: string;
+  conveyor: { active: boolean; mode: string; climbHeight?: number; balanceStack?: number; cuts?: number };
+  weapon: { reach: number };
+  enemies: ReadonlyArray<{ x: number; z: number; r: number; state: string }>;
+}
+
+const ORBIT_MIN_R = 7.5;
+const ORBIT_MAX_R = 10.8;
+/** Enemies further out than this are still walking in from the spawn ring and don't widen the shot. */
+const ORBIT_SPAWN_IGNORE_R = 10.9;
+
+/** Where the camera should look for the current stage. Pure: same snapshot slice -> same framing. */
+export function stageFraming(s: FramingInput): StageFraming {
+  if (!s.conveyor.active) {
+    // Orbit arena: widen to keep every incoming enemy (and the weapon's reach) in shot.
+    let far = s.weapon.reach + 3.2;
+    for (const e of s.enemies) {
+      if (e.state !== 'approach') continue;
+      const d = Math.hypot(e.x, e.z) + e.r;
+      if (d < ORBIT_SPAWN_IGNORE_R && d > far) far = d;
+    }
+    const R = Math.max(ORBIT_MIN_R, Math.min(ORBIT_MAX_R, far + 0.6));
+    const pitch = 0.68;
+    return { cx: 0, cy: 0.6, cz: 0.4, halfW: R, halfH: R * Math.sin(pitch) + 1.1, pitch };
+  }
+  switch (s.conveyor.mode) {
+    case 'factory':
+      // Player press on the left (x ≈ -4.4) to the rival arena on the right (x ≈ +7.1).
+      return { cx: 1.1, cy: 1.5, cz: 1.45, halfW: 6.9, halfH: 3.2, pitch: 0.52 };
+    case 'balance': {
+      const stack = Math.max(1, s.conveyor.balanceStack ?? 1);
+      const top = 3.6 + stack * 0.32;
+      return { cx: 0, cy: top * 0.5 + 0.3, cz: 1.45, halfW: 5.6, halfH: top * 0.5 + 1.2, pitch: 0.34 };
+    }
+    case 'launcher':
+      return { cx: 0.9, cy: 1.6, cz: 1.45, halfW: 6.6, halfH: 3.0, pitch: 0.48 };
+    case 'climb':
+      return { cx: -1.2, cy: 3.4, cz: 1.45, halfW: 5.6, halfH: 3.9, pitch: 0.3 };
+    case 'loading':
+      return { cx: -0.6, cy: 1.8, cz: 1.45, halfW: 6.4, halfH: 2.9, pitch: 0.42 };
+    default:
+      // Conveyor / gator chomp / harbor winch: front-wheel tool + the incoming lane.
+      return { cx: -0.6, cy: 1.3, cz: 1.45, halfW: 6.8, halfH: 2.7, pitch: 0.54 };
+  }
+}

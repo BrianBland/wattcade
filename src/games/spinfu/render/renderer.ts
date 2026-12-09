@@ -8,6 +8,7 @@ import { PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { computeLayout } from './layout';
+import { easeFraming, fitCamera, hudViewOffset, stageFraming, type StageFraming } from './camera';
 import { buildLocaleStage, type LocaleRig } from './locales';
 import {
   buildConveyorRig,
@@ -27,6 +28,9 @@ import {
   type WeaponRig,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
+
+/** Keep the camera's content clear of the TV header strip drawn by overlay.ts (score / wave / meters). */
+const HEADER_SAFE_PX = 56;
 
 export class SpinFuRenderer implements GameRenderer {
   private container: HTMLElement | null = null;
@@ -56,8 +60,10 @@ export class SpinFuRenderer implements GameRenderer {
   private activeDebrisIds = new Set<number>();
   private activeImpactIds = new Set<number>();
   private projVec = new THREE.Vector3();
-  private camY = 12.4;
-  private camZ = 15.0;
+  private framing: StageFraming | null = null;
+  private framingKey = '';
+  private lastFrameT = 0;
+  private viewKey = '';
 
   private insets: Insets = NO_INSETS;
   private width = 800;
@@ -97,8 +103,8 @@ export class SpinFuRenderer implements GameRenderer {
     scene.background = new THREE.Color('#6ec6ff');
     this.scene = scene;
 
-    // Lower, more heroic Katamari 3/4 perspective so characters & locale landmarks pop!
-    const camera = new THREE.PerspectiveCamera(42, this.width / this.height, 0.5, 140);
+    // Pose, fov and HUD view offset are set every frame by the fit-to-content framing (camera.ts).
+    const camera = new THREE.PerspectiveCamera(42, this.width / this.height, 0.5, 320);
     camera.position.set(0, 12.4, 15.0);
     camera.lookAt(0, 0.65, 0.2);
     this.camera = camera;
@@ -156,11 +162,23 @@ export class SpinFuRenderer implements GameRenderer {
     this.width = w;
     this.height = h;
     if (this.renderer && this.camera) {
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      this.applyViewOffset();
     }
     this.resizeOverlay();
+  }
+
+  /** Center the projection on the area between the TV header strip and the shell HUD (camera.ts). */
+  private applyViewOffset(): void {
+    if (!this.camera) return;
+    const vo = hudViewOffset(this.width, this.height, this.insets.top + HEADER_SAFE_PX, this.insets.bottom);
+    const key = `${vo.fullW}x${vo.fullH}:${vo.offY}:${vo.h}`;
+    if (key === this.viewKey) return;
+    this.viewKey = key;
+    this.camera.fov = vo.fovDeg;
+    this.camera.aspect = vo.fullW / vo.fullH;
+    this.camera.setViewOffset(vo.fullW, vo.fullH, vo.offX, vo.offY, vo.w, vo.h);
+    this.camera.updateProjectionMatrix();
   }
 
   private resizeOverlay(): void {
@@ -240,21 +258,29 @@ export class SpinFuRenderer implements GameRenderer {
     this.audio?.process(snap.audioCues);
     this.audio?.syncBgm(snap.weightClass, snap.phase, snap.weapon.fever, snap.weapon.spinRpm, snap.waveMode, snap.locale);
     this.audio?.syncAmbience(snap.locale, snap.phase, snap.weapon.fever);
-    const lay = computeLayout(this.width, this.height, this.insets);
     const inConveyor = snap.conveyor.active;
 
-    // 1. Dynamic Katamari Camera Choreography (tighter hero framing on Linear Battle-Bike modes + zoom-punch!)
+    // 1. Fit-to-content camera: each stage frames the box it needs inside the HUD-safe area (landscape AND
+    // portrait), easing as that box grows (tower floors, plate stacks, orbit swarms) — see camera.ts.
+    this.applyViewOffset();
+    const target = stageFraming(snap);
+    const fKey = `${snap.pairingId}:${snap.conveyor.active ? snap.conveyor.mode : 'orbit'}`;
+    const frameDt = Math.max(0, Math.min(0.1, snap.t - this.lastFrameT));
+    this.lastFrameT = snap.t;
+    this.framing = !this.framing || fKey !== this.framingKey ? target : easeFraming(this.framing, target, frameDt);
+    this.framingKey = fKey;
+    const pose = fitCamera(this.framing, hudViewOffset(this.width, this.height, this.insets.top + HEADER_SAFE_PX, this.insets.bottom).safeAspect);
     const shake = snap.studio.cameraShake;
     const punch = snap.studio.cameraZoomPunch;
     const sx = shake > 0.01 ? Math.sin(snap.t * 63) * shake * 0.45 : 0;
     const sy = shake > 0.01 ? Math.cos(snap.t * 79) * shake * 0.35 : 0;
-    const zShift = lay.cameraOffsetY * 7.5;
-    const targetCamY = (inConveyor ? 8.6 : 12.4) - punch * 1.25;
-    const targetCamZ = (inConveyor ? 13.4 : 15.0) + zShift - punch * 1.55;
-    this.camY += (targetCamY - this.camY) * 0.16;
-    this.camZ += (targetCamZ - this.camZ) * 0.16;
-    this.camera.position.set(sx, this.camY + sy, this.camZ);
-    this.camera.lookAt(inConveyor ? -0.35 : 0, inConveyor ? 1.15 : 0.65, inConveyor ? 1.15 + zShift * 0.3 : zShift * 0.45);
+    const zoomK = 1 - Math.min(0.12, punch * 0.07);
+    this.camera.position.set(
+      pose.lookX + (pose.x - pose.lookX) * zoomK + sx,
+      pose.lookY + (pose.y - pose.lookY) * zoomK + sy,
+      pose.lookZ + (pose.z - pose.lookZ) * zoomK,
+    );
+    this.camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
     this.camera.updateMatrixWorld();
 
     // 2. Unique Living Reactive Katamari Diorama Locale
@@ -840,7 +866,7 @@ export class SpinFuRenderer implements GameRenderer {
     // 8. Render 3D scene + Tailored Comic Overlay
     this.renderer.render(this.scene, this.camera);
     if (this.overlayCtx) {
-      drawOverlay(this.overlayCtx, this.width, this.height, lay, snap, projectedImpacts);
+      drawOverlay(this.overlayCtx, this.width, this.height, computeLayout(this.width, this.height, this.insets), snap, projectedImpacts);
     }
   }
 

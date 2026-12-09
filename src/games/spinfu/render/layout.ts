@@ -19,8 +19,6 @@ export interface SpinFuLayout {
   waveBar: Box;
   /** Combo / Fever badge tucked in upper-right safe zone. */
   combo: Box;
-  /** Normalized vertical camera look-offset [0..0.3] so the 3D turntable centers in the visible area above the HUD. */
-  cameraOffsetY: number;
 }
 
 export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayout {
@@ -39,9 +37,6 @@ export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayou
 
   const comboW = Math.min(190, Math.round(w * 0.25));
   const comboH = Math.min(68, Math.round(h * 0.12));
-
-  // Shift 3D framing slightly upward when bottom HUD eats vertical space
-  const cameraOffsetY = H > 0 ? Math.min(0.28, (bottom - top) / (2 * H)) : 0;
 
   return {
     safe: { x: left, y: top, w, h },
@@ -69,6 +64,5 @@ export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayou
       w: comboW,
       h: comboH,
     },
-    cameraOffsetY,
   };
 }

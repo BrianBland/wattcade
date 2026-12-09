@@ -3,12 +3,14 @@
 // Plus the diorama skirt that follows the edge.
 import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
-import { SEA, fbm } from '../sim/terrain';
+import { SEA, fbm, sample } from '../sim/terrain';
 import { CLOUD_SHADOW_GLSL, NOISE_GLSL } from './glsl';
 import { fine, upsample2 } from './upsample';
 import { encodeH, heightTexture } from './sea';
 
 export const BASE = -10;   // diorama floor
+/** Cells along the valley's edge that blend into the outer land's colouring. */
+const RIM = 6;
 
 const C = {
   grass: new THREE.Color(0x467f33), meadow: new THREE.Color(0x93b552), lush: new THREE.Color(0x35702d), dry: new THREE.Color(0xa9a35a),
@@ -17,6 +19,27 @@ const C = {
   silt: new THREE.Color(0xccb688), seabed: new THREE.Color(0xd8c48e), wet: new THREE.Color(0x34482c),
   lavaHot: new THREE.Color(0xff6a1a), basalt: new THREE.Color(0x2e2a28), scorch: new THREE.Color(0x3a2e26), debris: new THREE.Color(0x8a7350),
 };
+
+const LAND = {
+  seabed: new THREE.Color(0xd2bf8e), sand: new THREE.Color(0xe2cf98), meadow: new THREE.Color(0x93b552), grass: new THREE.Color(0x467f33),
+  lush: new THREE.Color(0x35702d), dry: new THREE.Color(0xa9a35a), rock: new THREE.Color(0x7d756b), scree: new THREE.Color(0x9a9286), snow: new THREE.Color(0xf2f6fa),
+};
+
+/** Land colour by height, slope (0 flat … 1 vertical) and a macro noise value in about [−1, 1]. */
+export function landColor(z: number, out: THREE.Color, slope = 0, mac = 0): THREE.Color {
+  if (z < SEA) return out.copy(LAND.seabed).multiplyScalar(Math.max(0.45, 1 + z * 0.06));
+  if (z < 1.2) return out.copy(LAND.sand).lerp(LAND.meadow, Math.max(0, (z - 0.7) / 0.5));
+  out.copy(LAND.meadow).lerp(LAND.grass, Math.min(1, z / 10));
+  if (mac < 0) out.lerp(LAND.lush, Math.min(1, -mac * 2)); else out.lerp(LAND.dry, Math.min(0.6, mac * 1.5));
+  out.lerp(LAND.scree, Math.min(0.7, Math.max(0, (z - 36) / 14)));
+  out.lerp(LAND.rock, Math.min(1, Math.max(0, (slope - 0.5) * 2.2, (z - 46) / 10)));
+  const snowLine = 52 + mac * 6 + slope * 14;
+  if (z > snowLine) out.lerp(LAND.snow, Math.min(1, (z - snowLine) / 4));
+  return out;
+}
+
+/** Outer-land macro noise at world (X, Z): shared so the valley's rim matches the land around it. */
+export const landMacro = (X: number, Z: number) => fbm(X * 0.02, Z * 0.02, 4242, 3);
 
 /**
  * The terrain material. With `maps`, colour and the surface normal come per pixel from fine-grid textures (bilinear),
@@ -136,6 +159,8 @@ export class TerrainView {
   private hPrev: Float32Array | null = null; readonly fresh: Float32Array;
   /** Fixed macro noise per cell (lush / dry patches) and the fine water depth (normal-map alpha). */
   private macro: Float32Array; private fwet: Float32Array; private occ: Float32Array;
+  /** Blend toward the outer land's colouring near the edge (1 at the edge → 0 `RIM` cells in), and its macro noise. */
+  private rimW: Float32Array; private rimMac: Float32Array; private rimCol = new THREE.Color();
   private tmpCol = new THREE.Color();
   /** Shader clock for the trickling crumbs on fresh cuts. */
   readonly time: { value: number };
@@ -148,6 +173,13 @@ export class TerrainView {
     this.fresh = new Float32Array(nx * ny); this.occ = new Float32Array(nx * ny); this.fwet = new Float32Array(FX * FY);
     this.macro = new Float32Array(nx * ny);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) this.macro[j * nx + i] = fbm(i * 0.09, j * 0.09, 4242, 3);
+    // the last few cells before the edge take on the outer land's colouring, so the rim has no seam
+    this.rimW = new Float32Array(nx * ny); this.rimMac = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const e = Math.min(i, nx - 1 - i, j, ny - 1 - j), k = j * nx + i;
+      const u = Math.max(0, 1 - e / RIM); this.rimW[k] = u * u * (3 - 2 * u);
+      this.rimMac[k] = landMacro(wx(j), wz(i));
+    }
     const tex = (srgb: boolean) => {
       const t = new THREE.DataTexture(new Uint8Array(FX * FY * 4), FX, FY, THREE.RGBAFormat, THREE.UnsignedByteType);
       t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
@@ -188,6 +220,8 @@ export class TerrainView {
     for (let n = 0; n < ring.length - 1; n++) { const a = n * 2, b = a + 1, c = a + 2, d = a + 3; sidx.push(a, b, c, b, d, c); }
     sg.setIndex(sidx); sg.computeVertexNormals();
     this.skirt = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+    // a cut bank where the valley's edge drops below the outer land (the spring end once the river bites in)
+    this.mesh.add(this.skirt);
   }
 
   dispose(): void { this.colTex.dispose(); this.norTex.dispose(); this.hTex.dispose(); this.rockTex.dispose(); }
@@ -227,6 +261,8 @@ export class TerrainView {
         const snowLine = 38 + mac * 6 + Math.max(0, slope - 0.8) * 8;
         if (z > snowLine) c.lerp(C.snow, Math.min(1, (z - snowLine) / 4));
       }
+      const rw = this.rimW[k];
+      if (rw > 0) c.lerp(landColor(z, this.rimCol, 1 - 1 / Math.hypot(1, slope), this.rimMac[k]), rw);
       const d = z - h0[k];
       if (d < -0.15) c.lerp(-d > 3 ? C.canyon : C.earth, Math.min(1, -d / 2.5));
       else if (d > 0.1) {
@@ -240,8 +276,8 @@ export class TerrainView {
       else if (mat === 2) c.lerp(C.scorch, 0.8);
       else if (mat === 3) c.lerp(C.debris, 0.7);
       // baked relief: hollows and gullies darken, crests catch a little light (cheap ambient occlusion)
-      const o = this.occ[k], lit = mat === 1 && lavaAge < 30 ? 1 : o > 0 ? 1 - Math.min(0.36, o) : 1 + Math.min(0.12, -o * 0.5);
-      this.crock[k] = z < 0.7 || d < -0.15 || d > 0.1 || mat ? 0 : Math.min(1, Math.max(0, (0.8 - hard[k]) * 2.4, (z - 30) / 10));
+      const o = this.occ[k] * (1 - rw), lit = mat === 1 && lavaAge < 30 ? 1 : o > 0 ? 1 - Math.min(0.36, o) : 1 + Math.min(0.12, -o * 0.5);
+      this.crock[k] = (1 - rw) * (z < 0.7 || d < -0.15 || d > 0.1 || mat ? 0 : Math.min(1, Math.max(0, (0.8 - hard[k]) * 2.4, (z - 30) / 10)));
       cc[k * 4] = c.r * lit; cc[k * 4 + 1] = c.g * lit; cc[k * 4 + 2] = c.b * lit; cc[k * 4 + 3] = z >= SEA ? fr[k] : 0;
     }
     const { FX, FY, fh, fcol } = this;
@@ -275,7 +311,12 @@ export class TerrainView {
     this.colTex.needsUpdate = true; this.norTex.needsUpdate = true; this.hTex.needsUpdate = true; this.rockTex.needsUpdate = true;
     g.computeBoundingSphere();
     const sp = this.skirt.geometry.getAttribute('position') as THREE.BufferAttribute, SP = sp.array as Float32Array;
-    this.ring.forEach(([I, J], n) => { SP[n * 6 + 1] = Math.max(fh[J * FX + I], BASE + 0.5); });
+    // the skirt spans the edge and the outer land's rim (laid at the starting surface): a cut bank where the river bit
+    // below the rim, never a wall down into the sea
+    this.ring.forEach(([I, J], n) => {
+      const edge = fh[J * FX + I], rim = sample(h0, nx, ny, I / 2, J / 2);
+      SP[n * 6 + 1] = Math.max(edge, rim); SP[n * 6 + 4] = Math.max(BASE, Math.min(edge, rim) - 1.5);
+    });
     sp.needsUpdate = true;
   }
 }

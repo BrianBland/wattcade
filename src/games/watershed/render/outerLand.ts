@@ -3,28 +3,10 @@
 // player's focus (spring, cloud or salmon) nears the edge. Render-only; the sim grid stays the playable area.
 import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
-import { SEA, fbm, hash2, sample } from '../sim/terrain';
+import { fbm, hash2, sample } from '../sim/terrain';
 import { broadleafGeometry2, foliageMaterial, pineGeometry2 } from './flora';
-import { terrainMaterial } from './terrainView';
+import { landColor, landMacro, terrainMaterial } from './terrainView';
 import { encodeH, heightTexture } from './sea';
-
-const C = {
-  seabed: new THREE.Color(0xd2bf8e), sand: new THREE.Color(0xe2cf98), meadow: new THREE.Color(0x93b552), grass: new THREE.Color(0x467f33),
-  lush: new THREE.Color(0x35702d), dry: new THREE.Color(0xa9a35a), rock: new THREE.Color(0x7d756b), scree: new THREE.Color(0x9a9286), snow: new THREE.Color(0xf2f6fa),
-};
-
-/** Land colour by height, slope (0 flat … 1 vertical) and a macro noise value in about [−1, 1]. */
-export function landColor(z: number, out: THREE.Color, slope = 0, mac = 0): THREE.Color {
-  if (z < SEA) return out.copy(C.seabed).multiplyScalar(Math.max(0.45, 1 + z * 0.06));
-  if (z < 1.2) return out.copy(C.sand).lerp(C.meadow, Math.max(0, (z - 0.7) / 0.5));
-  out.copy(C.meadow).lerp(C.grass, Math.min(1, z / 10));
-  if (mac < 0) out.lerp(C.lush, Math.min(1, -mac * 2)); else out.lerp(C.dry, Math.min(0.6, mac * 1.5));
-  out.lerp(C.scree, Math.min(0.7, Math.max(0, (z - 36) / 14)));
-  out.lerp(C.rock, Math.min(1, Math.max(0, (slope - 0.5) * 2.2, (z - 46) / 10)));
-  const snowLine = 52 + mac * 6 + slope * 14;
-  if (z > snowLine) out.lerp(C.snow, Math.min(1, (z - snowLine) / 4));
-  return out;
-}
 
 /** Axis samples: dense (≈`fine`) over [a, b] around the valley, growing geometrically out to [lo, hi]. */
 function axis(lo: number, a: number, b: number, hi: number, fine: number, inner: number): number[] {
@@ -39,7 +21,7 @@ function axis(lo: number, a: number, b: number, hi: number, fine: number, inner:
 export class OuterLand {
   readonly group = new THREE.Group();
   readonly fenceUniforms: Record<string, THREE.IUniform>;
-  /** World height of the outer land at (X, Z) (inside the valley: just under the real terrain). */
+  /** World height of the outer land at (X, Z) (inside the valley: its starting surface; not drawn there). */
   readonly heightAt: (X: number, Z: number) => number;
   /** Height texture over `rect` (see sea.ts encodeH), for shading the sea by depth. */
   readonly hTex: THREE.DataTexture;
@@ -53,7 +35,7 @@ export class OuterLand {
       const cy = Math.min(ny - 1, Math.max(0, gy)), cx = Math.min(nx - 1, Math.max(0, gx));
       const hb = sample(h0, nx, ny, cx, cy);
       const d = Math.hypot(gx - cx, gy - cy);
-      if (d === 0) return hb - 0.6;                                         // just under the real terrain (no seam cliffs)
+      if (d === 0) return hb - 0.05;                                        // the valley's rim: its starting surface
       const k = Math.min(1, d / 50), kk = k * k * (3 - 2 * k);
       // rolling foothills, then ridged ranges that grow with distance (and much more so upstream, behind the spring)
       const roll = fbm(X * 0.016, Z * 0.016, 77) * 7 + fbm(X * 0.05, Z * 0.05, 78) * 2;
@@ -66,19 +48,27 @@ export class OuterLand {
       const sea = hb + kk * (-6 - Math.min(14, d * 0.05) - hb * 0.6);
       return land * (1 - seaward) + sea * seaward;
     };
-    const xs = axis(X0, wx(0) - 2, wx(ny - 1) + 2, X1, 2.2, 6), zs = axis(Z0, wz(0) - 2, wz(nx - 1) + 2, Z1, 2.2, 6);
+    // the inner samples run exactly edge to edge, one per cell, so the land stops at the valley's rim (see the hole
+    // below) and its rim follows the terrain's edge without gaps where a ridge meets it
+    const xs = axis(X0, wx(0), wx(ny - 1), X1, 2.2, 1), zs = axis(Z0, wz(0), wz(nx - 1), Z1, 2.2, 1);
     const SX = xs.length, SZ = zs.length;
     const pos = new Float32Array(SX * SZ * 3), col = new Float32Array(SX * SZ * 3), c = new THREE.Color();
     for (let j = 0; j < SZ; j++) for (let i = 0; i < SX; i++) pos.set([xs[i], heightAt(xs[i], zs[j]), zs[j]], (j * SX + i) * 3);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const idx: number[] = [];
-    for (let j = 0; j < SZ - 1; j++) for (let i = 0; i < SX - 1; i++) { const a = j * SX + i; idx.push(a, a + SX, a + 1, a + 1, a + SX, a + SX + 1); }
+    // no land under the valley itself: a static copy of the starting surface there would bury the river as soon as it
+    // cuts below it (the live terrain mesh and its skirt cover the valley)
+    const inX = (X: number) => X >= wx(0) - 1e-3 && X <= wx(ny - 1) + 1e-3, inZ = (Z: number) => Z >= Math.min(wz(0), wz(nx - 1)) - 1e-3 && Z <= Math.max(wz(0), wz(nx - 1)) + 1e-3;
+    for (let j = 0; j < SZ - 1; j++) for (let i = 0; i < SX - 1; i++) {
+      if (inX(xs[i]) && inX(xs[i + 1]) && inZ(zs[j]) && inZ(zs[j + 1])) continue;
+      const a = j * SX + i; idx.push(a, a + SX, a + 1, a + 1, a + SX, a + SX + 1);
+    }
     g.setIndex(idx); g.computeVertexNormals();
     const nor = g.getAttribute('normal') as THREE.BufferAttribute;
     for (let v = 0; v < SX * SZ; v++) {
       const X = pos[v * 3], y = pos[v * 3 + 1], Z = pos[v * 3 + 2];
-      landColor(y, c, 1 - Math.abs(nor.getY(v)), fbm(X * 0.02, Z * 0.02, 4242, 3));
+      landColor(y, c, 1 - Math.abs(nor.getY(v)), landMacro(X, Z));
       col.set([c.r, c.g, c.b], v * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

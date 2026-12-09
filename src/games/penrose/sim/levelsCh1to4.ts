@@ -87,25 +87,24 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const line = new SimRoad(L3([-7, 0, 0], [3, 0, 0], UP_SKETCH), { id: 'line' });
       roads.push(line);
       for (const x of [-5.5, -2.5, 0.5]) visuals.push({ kind: 'cyl', x, y: 0, r: 0.14, z0: -2.4, z1: -0.25, pal: 'deck', seg: 10 });
-      kit.pocket('w', -7, 0, 180);
+      kit.siding('w', -7, 0, 180);
       const pts = createPeelSwitch({ id: 'pts', line, s: 7.5, dir: -1, side: -1, key: 'y', name: 'North points', text: 'Peeled off north' });
       roads.push(pts.leaf);
       const st = turtle(pts.end[0], pts.end[1], pts.end[3], 0).arc(1.5, -45).fwd(2.4);
       const spur = new SimRoad(st.pts, { id: 'spur' }); roads.push(spur);
-      const sp1 = kit.pocket('sp1', st.x, st.y, 90, 0, true);
+      const sp1 = kit.siding('sp1', st.x, st.y, 90, 0, true);
       const hub = createTurntable({ id: 'hub', key: 'a', name: 'Hub', pivot: [3, 0, 0], len: 3, base: 0, open: 90, detents: [-90, 0, 90] });
       roads.push(hub.road);
       visuals.push({ kind: 'turntableVisual', machineId: hub.m.id, pivot: [3, 0, 0], rad: 0.8, baseDeg: 0 });
-      const pE = kit.pocket('pE', 6, 0, 0, 0, true);
-      const pN = kit.pocket('pN', 3, 3, 90, 0, true);
+      const pE = kit.siding('pE', 6, 0, 0, 0, true);
+      const pN = kit.siding('pN', 3, 3, 90, 0, true);
       const sArm = new SimRoad(L3([3, -3, 0], [3, -7.5, 0], UP_SKETCH), { id: 'sArm' }); roads.push(sArm);
-      const pS = kit.pocket('pS', 3, -7.5, 270);
-      const home = kit.homeGate('home', sArm, 1);
+      const home = kit.gatedExit('home', sArm);
       visuals.push(
         { kind: 'box', x0: -10.4, y0: -10.4, z0: -2.4, x1: -8.6, y1: -8.6, z1: 1.6, pal: 'stone' },
         { kind: 'dome', x: -9.5, y: -9.5, z: 1.6, r: 0.85, pal: 'mech' },
       );
-      const hubRoads = [hub.road, pE.road, pN.road, sArm, pS.road, home];
+      const hubRoads = [hub.road, pE.road, pN.road, sArm, home];
       const spurRoads = [pts.leaf, spur, sp1.road];
       const hubPivotW = V(3, 0, 0);
       return {
@@ -142,14 +141,14 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       visuals.push({ kind: 'crossDiscVisual', machineId: D.m.id, center: [0, 0, 0], rad: 2, baseDeg: 0 });
       const len: Record<Compass, number> = { W: 6, N: 4.5, E: 4.5, S: 5.5 };
       const arms = {} as Record<Compass, SimRoad>;
-      const pockets = {} as Record<Compass, ReturnType<typeof kit.pocket>>;
+      const pockets = {} as Record<Exclude<Compass, 'S'>, ReturnType<typeof kit.siding>>;
       for (const k of ['W', 'N', 'E', 'S'] as Compass[]) {
         const [dx, dy] = COMPASS_DIRS[k];
         const a: Vec3 = [2 * dx, 2 * dy, 0], b: Vec3 = [(2 + len[k]) * dx, (2 + len[k]) * dy, 0];
         arms[k] = kit.arm(`arm_${k}`, a, b);
-        pockets[k] = kit.pocket(`pk_${k}`, b[0], b[1], Math.atan2(dy, dx) / DEG, 0, k === 'N' || k === 'E');
+        if (k !== 'S') pockets[k] = kit.siding(`pk_${k}`, b[0], b[1], Math.atan2(dy, dx) / DEG, 0, k === 'N' || k === 'E');
       }
-      const home = kit.homeGate('home', arms.S, 1);
+      const home = kit.gatedExit('home', arms.S);
       visuals.push(
         { kind: 'box', x0: -10.4, y0: -9.4, z0: -2.4, x1: -8.6, y1: -7.6, z1: 1.6, pal: 'stone' },
         { kind: 'dome', x: -9.5, y: -8.5, z: 1.6, r: 0.85, pal: 'mech' },
@@ -162,13 +161,13 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
           const T: Compass = !pockets.N.key!.got ? 'N' : !pockets.E.key!.got ? 'E' : 'S';
           let X: Compass | null = null;
           for (const k of ['W', 'N', 'E', 'S'] as Compass[]) {
-            if (wheel.road === arms[k] || wheel.road === pockets[k].road || (k === 'S' && wheel.road === home)) X = k;
+            if (wheel.road === arms[k] || (k !== 'S' && wheel.road === pockets[k].road) || (k === 'S' && wheel.road === home)) X = k;
           }
           if (!X) { D.driveToState(null); return; }
           const want = crossWant(X, T, D.state());
           const d = v3Dist(wheel.pos, D.centerW) - D.R;
           const inward = wheel.road === arms[X] && wheel.dir < 0;
-          const safe = wheel.road === pockets[X].road || !inward || d > 4.5 || (D.m.on && d > 1.2);
+          const safe = (X !== 'S' && wheel.road === pockets[X].road) || !inward || d > 4.5 || (D.m.on && d > 1.2);
           D.driveToState(want !== null && safe ? want : null);
         },
       };
@@ -191,21 +190,21 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       visuals.push({ kind: 'crossDiscVisual', machineId: D.m.id, center: [0, 0, 0], rad: 2, baseDeg: 0 });
       const len = { W: 6, N: 4.5, S: 5.5 };
       const arms = {} as Record<Compass, SimRoad>;
-      const pockets = {} as Record<'W' | 'N' | 'S', ReturnType<typeof kit.pocket>>;
+      const pockets = {} as Record<'W' | 'N', ReturnType<typeof kit.siding>>;
       for (const k of ['W', 'N', 'S'] as const) {
         const [dx, dy] = COMPASS_DIRS[k];
         const a: Vec3 = [2 * dx, 2 * dy, 0], b: Vec3 = [(2 + len[k]) * dx, (2 + len[k]) * dy, 0];
         arms[k] = kit.arm(`arm_${k}`, a, b);
-        pockets[k] = kit.pocket(`pk_${k}`, b[0], b[1], Math.atan2(dy, dx) / DEG, 0, k === 'N');
+        if (k !== 'S') pockets[k] = kit.siding(`pk_${k}`, b[0], b[1], Math.atan2(dy, dx) / DEG, 0, k === 'N');
       }
       arms.E = kit.arm('arm_E', [2, 0, 0], [5.5, 0, 0]);
       const hub = createTurntable({ id: 'hub', key: 'a', name: 'Hub', pivot: [5.5, 0, 0], len: 3, base: 0, open: 90, detents: [-90, 0, 90] });
       roads.push(hub.road);
       visuals.push({ kind: 'turntableVisual', machineId: hub.m.id, pivot: [5.5, 0, 0], rad: 0.8, baseDeg: 0 });
-      const pE = kit.pocket('pE', 8.5, 0, 0);
-      const pN = kit.pocket('pN', 5.5, 3, 90, 0, true);
-      const pS = kit.pocket('pS', 5.5, -3, 270, 0, true);
-      const home = kit.homeGate('home', arms.S, 1);
+      const pE = kit.siding('pE', 8.5, 0, 0);
+      const pN = kit.siding('pN', 5.5, 3, 90, 0, true);
+      const pS = kit.siding('pS', 5.5, -3, 270, 0, true);
+      const home = kit.gatedExit('home', arms.S);
       const hubRoads = [hub.road, pE.road, pN.road, pS.road];
       const hubPivotW = V(5.5, 0, 0);
       visuals.push(
@@ -219,7 +218,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
           out.cad = 85;
           const goal = !pockets.N.key!.got ? { port: 'N' as Compass } : !pN.key!.got ? { port: 'E' as Compass, hub: 90 } : !pS.key!.got ? { port: 'E' as Compass, hub: -90 } : { port: 'S' as Compass };
           let X: Compass | null = null;
-          for (const q of ['W', 'N', 'S'] as const) if (wheel.road === arms[q] || wheel.road === pockets[q].road || (q === 'S' && wheel.road === home)) X = q;
+          for (const q of ['W', 'N', 'S'] as const) if (wheel.road === arms[q] || (q !== 'S' && wheel.road === pockets[q].road) || (q === 'S' && wheel.road === home)) X = q;
           if (wheel.road === arms.E || hubRoads.includes(wheel.road)) X = 'E';
           const onHub = hubRoads.includes(wheel.road);
           const hubFar = v3Dist(wheel.pos, hubPivotW) > 5.5;
@@ -228,7 +227,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
           const want = crossWant(X, goal.port, D.state());
           const d = v3Dist(wheel.pos, D.centerW) - D.R;
           const inward = wheel.road === arms[X] && wheel.dir < 0;
-          const parked = X === 'E' ? onHub : wheel.road === pockets[X].road;
+          const parked = X === 'E' ? onHub : (X !== 'S' && wheel.road === pockets[X].road);
           const safe = parked || (!inward && X !== 'E') || (X === 'E' && wheel.road === arms.E && wheel.dir > 0) || d > 4.5 || (D.m.on && d > 1.2);
           D.driveToState(want !== null && safe ? want : null);
         },
@@ -243,7 +242,7 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
     theme: 'garden', yaws: [0], cruise: [50, 92],
     hints: {
       nudge: 'No button: ease around 55 rpm to bring the lift to the ground, ride on, then spin ~85 rpm to reach the second floor.',
-      explain: 'Your cadence fills the lift column continuously: ~55 rpm = ground, ~70 rpm = 1st floor, ~85 rpm = 2nd floor. Lower it to board, then spin up while lapping the deck.',
+      explain: 'Your cadence fills the lift column continuously: ~55 rpm = ground, ~70 rpm = 1st floor, ~85 rpm = 2nd floor. Lower it to board, then spin up while lapping the deck. Follow the arrow when it points onto the exit rail.',
     },
     center: [2, 0, 1.6],
     pts: [[-6.1, -1.5, 0], [10.4, -1.5, 0], [10.4, -0.5, 3.6], [4.3, 2.3, 6], [-0.5, -1.7, 6], [-6.1, 2.1, -2.4], [10.4, -0.5, -2.6], [4.3, 2.3, -2.6]],
@@ -251,12 +250,12 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const step = 1.8;
       const lift = createCadenceLift({ id: 'lift', step, floors: 3, cadLo: 55, cadSpan: 45, rate: 1.35, snapBand: 0.5 });
       const G = new SimRoad(loopPts(-5.6, -1, -0.9, 1.6, 0, 0.6), { id: 'G', closed: true, palHex: '#E9D7AE' });
-      const armW = new SimRoad(L3([-1.5, -1, 0.006], [1.8, -1, 0.006], UP_SKETCH), { id: 'armW', transform: lift.m.transform, groupId: lift.groupId, palHex: '#F3E6C4' });
+      const armW = new SimRoad(L3([-1.5, -1, 0.006], [1.2, -1, 0.006], UP_SKETCH), { id: 'armW', transform: lift.m.transform, groupId: lift.groupId, palHex: '#F3E6C4' });
       const D = new SimRoad(loopPts(0.4, -1, 3.6, 1.6, 0, 0.8), { id: 'D', closed: true, transform: lift.m.transform, groupId: lift.groupId, palHex: '#F3E6C4' });
-      armW.joins.push({ k: 1, to: D, s: sAt(D, [2, -1, 0]) + 0.02, dir: 1 });
+      armW.joins.push({ k: 1, to: D, s: sAt(D, [1.2, -1, 0]), dir: 1 });
       const armE = new SimRoad(L3([2.8, -1, 0.006], [5, -1, 0.006], UP_SKETCH), { id: 'armE', transform: lift.m.transform, groupId: lift.groupId, palHex: '#F3E6C4' });
-      G.forks.push({ s: sAt(G, [-1.5, -1, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0, text: 'Deck on the ground — boarding' });
-      D.forks.push({ s: sAt(D, [2.8, -1, 0]), dir: 1, to: armE, toK: 0, when: () => lift.z() === 2 * step, text: 'Second floor — rolling home' });
+      G.forks.push({ marked: true, s: sAt(G, [-1.5, -1, 0]), dir: 1, to: armW, toK: 0, when: () => lift.z() === 0, text: 'Deck on the ground — boarding' });
+      D.forks.push({ marked: true, s: sAt(D, [2.8, -1, 0]), dir: 1, to: armE, toK: 0, when: () => lift.z() === 2 * step, text: 'Second floor — rolling home' });
       const f2 = new SimRoad(L3([5, -1, 2 * step], [10, -1, 2 * step], UP_SKETCH), { id: 'f2', goal: true });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -6.1, y0: -1.5, x1: -0.4, y1: 2.1, z: -0.5, w: 0.9, pal: 'turf' },
@@ -294,9 +293,10 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
     },
     center: [0, 3, 1], pts: [[-10.5, 2.3, -2.4], [13, 3.5, 0], [2.4, 9, 5.5], [-2.4, 4.2, 5.5]],
     build(): BuiltSimLevel {
+      const deckThickness = 0.75;
       const lift = createCadenceLift({
         id: 'curt', step: 2.4, floors: 2, cadLo: 55, cadSpan: 30, rate: 2.0, snapBand: 0.4,
-        occluderLocal: { min: V(-2.4, 4.2, -0.75), max: V(2.4, 9, 0) },
+        occluderLocal: { min: V(-2.4, 4.2, -deckThickness), max: V(2.4, 9, 0) },
       });
       const G = new SimRoad(loopPts(7.5, 0, 12.5, 3, 0, 0.6), { id: 'G', closed: true, palHex: '#E9D7AE' });
       const R = L3([8.2, 3, 0], [-10, 3, 0], UP_SKETCH);
@@ -307,11 +307,11 @@ export const CH1_TO_4_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const getViewD = () => makeIsoBasis([0, 0, 0], 0, 0).D;
       const h1 = addLiveGap(R1, 1, R2, 0, () => [lift.occluder!], getViewD, { text: 'Behind the deck — first hole vanished' });
       const h2 = addLiveGap(R2, 1, R3, 0, () => [lift.occluder!], getViewD, { text: 'Behind the deck — second hole vanished' });
-      G.forks.push({ s: sAt(G, [8.2, 3, 0]), dir: 1, to: R1, toK: 0, when: () => h1.hidden(), text: 'Road ahead looks whole' });
+      G.forks.push({ marked: true, s: sAt(G, [8.2, 3, 0]), dir: 1, to: R1, toK: 0, when: () => h1.hidden(), text: 'Road ahead looks whole' });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: 7, y0: -0.5, x1: 13, y1: 3.5, z: -0.5, w: 0.9, pal: 'turf' },
         { kind: 'box', x0: -10.5, y0: 2.3, z0: -2.4, x1: -8.6, y1: 3.7, z1: -0.5, pal: 'stone' },
-        { kind: 'liftColumn', machineId: lift.m.id, x: 0, y: 6.6, zBase: -3, step: 2.4, floors: 2, deckBox: [-2.4, 4.2, 2.4, 9], trees: [[-1.7, 8.3], [1.7, 8.3], [-1.7, 4.9]] },
+        { kind: 'liftColumn', machineId: lift.m.id, x: 0, y: 6.6, zBase: -3, step: 2.4, floors: 2, deckBox: [-2.4, 4.2, 2.4, 9], deckThickness, trees: [[-1.7, 8.3], [1.7, 8.3], [-1.7, 4.9]] },
       ];
       return {
         roads: [G, R1, R2, R3], machines: [lift.m], keys: [], gates: [], occluders: [lift.occluder!], visuals,

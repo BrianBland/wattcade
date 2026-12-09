@@ -15,7 +15,13 @@ An isometric Monument Valley-style cycling puzzle ride. Holding loops keep the w
 - `render/`: purely reactive Three.js diorama renderer (disposes every geometry, material, texture, and render target on level change and `unmount()`):
   - `themes.ts`: 7 theme palettes, three-tone camera-yaw-compensated shader + atmospheric `HAZE`, `LevelDisposer`, shared canvas textures.
   - `blooms.ts`: 7 procedural 3D blooms, themed wheel incorporating `profile.color`, standing pennant+shaft goal beacon, `makeRibbon`.
-  - `sceneBuilder.ts`: declarative `VisualProp` builder, one-time `wheelOnTop` layer tagging, throttled half-res portal `WebGLRenderTarget`s, reflection pools, diegetic cues (hidden-gap ghost bridges, conveyor live lane highlight, lift floor beacons, clutch catch glow & recoil, hint focus halos, spark bursts), and `prefers-reduced-motion`-aware sky life.
+  - `sceneBuilder.ts`: declarative `VisualProp` builder, shared scene depth for the wheel and scenery, throttled half-res portal `WebGLRenderTarget`s, reflection pools, diegetic cues (hidden-gap ghost bridges, conveyor live lane highlight, lift floor beacons, clutch catch glow & recoil, hint focus halos, spark bursts), and `prefers-reduced-motion`-aware sky life.
   - `sound.ts`: Monument Valley-inspired modal pentatonic WebAudio soundscape routed exclusively through `src/audio/sfx.ts`.
   - `renderer.ts`: mounts WebGL view inside `layout(W, H, insets)`, renders auto-fading micro-toasts, 2-tier hints, direct 3D cap tap targets, and the Chapters & Levels picker modal.
 - `scenarios.ts`: Node headless scenarios (`autopilot-tour`, `idle-safe-z2`, `intervals-effort-level`), verified alongside all 42 levels in `test/campaign.test.ts`.
+
+
+## Polish log
+- 2026-12-08 · First Turns and the cadence lift. Machine buttons follow their 3D anchors with shell styles loaded. End stops mark return sidings, the south gate sits directly across the goal road, and turnout arrows show the selected lane.
+- The wheel, roads and curtain now share scene depth. The curtain deck matches its simulated masking thickness. Cadence-driven machines use lightly filtered current RPM.
+- Real-device follow-up: check turnout arrow readability and elevator response on iPad with the trainer connected.

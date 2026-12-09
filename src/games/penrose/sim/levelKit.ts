@@ -13,6 +13,8 @@ export interface StudyKit {
   gates: SimGate[];
   arm(id: string, a: Vec3, b: Vec3): SimRoad;
   pocket(id: string, x: number, y: number, hDeg: number, z?: number, hasKey?: boolean): { road: SimRoad; key?: SimKey };
+  siding: StudyKit['pocket'];
+  gatedExit(id: string, arm: SimRoad): SimRoad;
   homeGate(id: string, r: SimRoad, sg: 1 | -1): SimRoad;
 }
 
@@ -51,6 +53,37 @@ export function createStudyKit(roads: SimRoad[], visuals: VisualProp[]): StudyKi
         keys.push(key);
       }
       return { road, key };
+    },
+    siding(id, x, y, hDeg, z = 0, hasKey = false) {
+      // A single rail and a raised end stop read as a return siding from either direction.
+      const td = turtle(x, y, hDeg, z).fwd(3.2);
+      const road = new SimRoad(td.pts, { id, bounce: true });
+      roads.push(road);
+      pier(td.x, td.y, z);
+      const hr = hDeg * DEG;
+      const bx = td.x + 0.15 * Math.cos(hr), by = td.y + 0.15 * Math.sin(hr);
+      const hw = 0.14 + 0.34 * Math.abs(Math.sin(hr));
+      const hh = 0.14 + 0.34 * Math.abs(Math.cos(hr));
+      visuals.push({ kind: 'box', x0: bx - hw, x1: bx + hw, y0: by - hh, y1: by + hh,
+        z0: z - 0.25, z1: z + 0.35, pal: 'mech' });
+      let key: SimKey | undefined;
+      if (hasKey) {
+        const p = road.at(road.L - 0.8).p;
+        key = { id: `key_${id}`, pos: p, got: false, anim: 0 };
+        keys.push(key);
+      }
+      return { road, key };
+    },
+    gatedExit(id, arm) {
+      const f = arm.at(arm.L);
+      const h = Math.atan2(f.d[2], f.d[0]) / DEG;
+      const track = turtle(f.p[0], f.p[2], h, f.p[1]).fwd(2.6);
+      const goal = new SimRoad(track.pts, { id, goal: true, turnBack: 'Gate closed',
+        solid: () => keys.every((key) => key.got) });
+      roads.push(goal);
+      pier(track.x, track.y, track.z);
+      gates.push({ id: `gate_${id}`, pos: f.p, dir: f.d, open: false, angle: 0 });
+      return goal;
     },
     homeGate(id, r, sg) {
       const sG = r.L - 1.6;

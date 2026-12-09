@@ -1,7 +1,7 @@
 /**
  * Penrose Pedals Three.js Renderer (`GameRenderer`).
  * Purely reactive to `PenroseSnapshot` — never mutates simulation state locally.
- * Handles WebGL rendering (`wheelOnTop` pass), procedural Monument Valley soundscape,
+ * Handles WebGL rendering with shared scene depth, procedural Monument Valley soundscape,
  * visible auto-fading micro-toasts, 2-tier hints, direct 3D cap tap buttons,
  * and an in-game Chapter & Level Picker modal, all strictly honoring `insets`.
  */
@@ -48,10 +48,10 @@ const CSS = `
 .pp-stage canvas { display: block; width: 100%; height: 100% }
 
 .pp-badges { position: absolute; inset: 0; pointer-events: none }
-.pp-badges .badge { position: absolute; left: 0; top: 0; margin: -24px 0 0 -24px; width: 48px; height: 48px; border: 0; padding: 0; background: transparent; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent }
-.pp-badges .badge .disc { display: grid; place-items: center; width: 26px; height: 26px; margin: 11px; border-radius: 50%; background: var(--c); color: #fff; font: 800 13px/1 "Atkinson Hyperlegible", "Helvetica Neue", Arial, sans-serif; box-shadow: 0 0 0 2.5px rgba(255,255,255,.92), 0 2px 6px rgba(0,0,0,.32); transition: transform .16s ease, box-shadow .16s ease }
-.pp-badges .badge.on .disc { transform: scale(1.22); box-shadow: 0 0 0 3px #fff, 0 0 14px var(--c) }
-.pp-badges .badge.ready:not(.on) .disc { box-shadow: 0 0 0 2.5px #FFE25A, 0 2px 6px rgba(0,0,0,.32) }
+.pp-badges .pp-machine-button { position: absolute; left: 0; top: 0; margin: -24px 0 0 -24px; width: 48px; height: 48px; border: 0; padding: 0; background: transparent; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent }
+.pp-badges .pp-machine-button .disc { display: grid; place-items: center; width: 26px; height: 26px; margin: 11px; border-radius: 50%; background: var(--c); color: #fff; font: 800 13px/1 "Atkinson Hyperlegible", "Helvetica Neue", Arial, sans-serif; box-shadow: 0 0 0 2.5px rgba(255,255,255,.92), 0 2px 6px rgba(0,0,0,.32); transition: transform .16s ease, box-shadow .16s ease }
+.pp-badges .pp-machine-button.on .disc { transform: scale(1.22); box-shadow: 0 0 0 3px #fff, 0 0 14px var(--c) }
+.pp-badges .pp-machine-button.ready:not(.on) .disc { box-shadow: 0 0 0 2.5px #FFE25A, 0 2px 6px rgba(0,0,0,.32) }
 
 .pp-overlay-top { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 16px 0; pointer-events: none }
 .pp-toast { font: 600 13px/1.3 "Atkinson Hyperlegible", "Helvetica Neue", Arial, sans-serif; color: #1E2235; background: rgba(255,255,255,.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 999px; padding: 5px 14px; box-shadow: 0 3px 12px rgba(0,0,0,.12); opacity: 0; transform: translateY(-6px); transition: opacity .24s ease, transform .24s ease; max-width: 92%; text-align: center }
@@ -126,7 +126,6 @@ export class PenroseRenderer implements GameRenderer {
 
   private R3: THREE.WebGLRenderer | null = null;
   private camera: THREE.OrthographicCamera | null = null;
-  private depthOnlyMat: THREE.MeshBasicMaterial | null = null;
   private textures: SharedTextures | null = null;
   private haze = createHazeUniforms();
   private audio = new PenroseAudio();
@@ -180,7 +179,6 @@ export class PenroseRenderer implements GameRenderer {
     this.stageEl.appendChild(R3.domElement);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
-    this.depthOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.textures = createSharedTextures();
 
     // Direct 3D cap tap targets sit over the canvas inside stage
@@ -310,7 +308,7 @@ export class PenroseRenderer implements GameRenderer {
       for (const cap of this.built.caps) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'badge';
+        btn.className = 'pp-machine-button';
         btn.style.setProperty('--c', FACE_COLORS[cap.key]);
         btn.setAttribute('aria-label', `${cap.key.toUpperCase()}: ${cap.name}`);
         btn.title = `${cap.key.toUpperCase()} — ${cap.name}`;
@@ -478,24 +476,7 @@ export class PenroseRenderer implements GameRenderer {
     // 2. Sync 3D diorama & portals
     this.built.sync(snap, dt, this.elapsed, this.camera, this.R3);
 
-    // 3. Render base diorama + `wheelOnTop` depth-masked pass
     this.R3.render(this.built.scene, this.camera);
-    if (this.built.hasOverlay && this.depthOnlyMat) {
-      const prevAC = this.R3.autoClear;
-      const prevBg = this.built.scene.background;
-      this.R3.autoClear = false;
-      this.R3.clearDepth();
-      this.built.scene.background = null;
-      this.built.scene.overrideMaterial = this.depthOnlyMat;
-      this.camera.layers.set(2);
-      this.R3.render(this.built.scene, this.camera);
-      this.built.scene.overrideMaterial = null;
-      this.camera.layers.set(1);
-      this.R3.render(this.built.scene, this.camera);
-      this.camera.layers.set(0);
-      this.built.scene.background = prevBg;
-      this.R3.autoClear = prevAC;
-    }
 
     // 4. Sync projected 3D cap tap targets
     this.syncBadges();
@@ -547,8 +528,6 @@ export class PenroseRenderer implements GameRenderer {
     this.audio.dispose();
     this.built?.dispose();
     this.built = null;
-    this.depthOnlyMat?.dispose();
-    this.depthOnlyMat = null;
     this.textures?.dispose();
     this.textures = null;
     if (this.R3) {

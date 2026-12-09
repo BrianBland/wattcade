@@ -396,7 +396,7 @@ export function createPeelSwitch(opts: {
 
   const leaf = new SimRoad(leafPts, { id: `${opts.id}_leaf`, transform: getMat, groupId, th: 0.18 });
   leaf.joins.push({ k: 0, to: opts.line, s: opts.s, dir: (opts.dir * -1) as 1 | -1 });
-  opts.line.forks.push({ s: opts.s, dir: opts.dir, to: leaf, toK: 0, when: () => stepper.ang < 1, text: opts.text ?? '' });
+  opts.line.forks.push({ marked: true, s: opts.s, dir: opts.dir, to: leaf, toK: 0, when: () => stepper.ang < 1, text: opts.text ?? '' });
 
   const hr = h * DEG;
   const C0: Vec3 = [f.p[0] - Math.sin(hr) * opts.side * 0.95, f.p[2] + Math.cos(hr) * opts.side * 0.95, f.p[1]];

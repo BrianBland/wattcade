@@ -443,8 +443,8 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const cam = createCameraCrank({ id: 'cam', key: 'y', name: 'Camera', at: [-2.2, -1.6, 0], detents: [0, 90] });
       const visuals: VisualProp[] = [
         { kind: 'loopSlab', x0: -0.5, y0: -0.5, x1: 4.5, y1: 3.5, z: -0.5, w: 0.9, pal: 'stone' },
-        { kind: 'box', x0: 4.6, y0: -0.45, z0: -0.72, x1: 11.9, y1: 0.45, z1: -0.48, pal: 'idle', roadLike: true, groupId: lift.groupId },
-        { kind: 'box', x0: p1[0] - 0.45, y0: p2[1] - 0.6, z0: H0[2] + 0.48, x1: p1[0] + 0.45, y1: p1[1] + 0.2, z1: H0[2] + 0.72, pal: 'idle', roadLike: true },
+        { kind: 'box', x0: 4.6, y0: -0.45, z0: -0.72, x1: 11.9, y1: 0.45, z1: -0.48, pal: 'idle', groupId: lift.groupId },
+        { kind: 'box', x0: p1[0] - 0.45, y0: p2[1] - 0.6, z0: H0[2] + 0.48, x1: p1[0] + 0.45, y1: p1[1] + 0.2, z1: H0[2] + 0.72, pal: 'idle' },
         { kind: 'cyl', x: 12.3, y: 1.4, r: 0.18, z0: -4, z1: step + 1.2, pal: 'deck', seg: 12 },
         { kind: 'cameraDial', machineId: cam.m.id, pos: [-2.2, -1.6, 0], detents: [0, 90] },
       ];
@@ -552,7 +552,7 @@ export const CH5_TO_8_LEVELS: Record<string, (chapter: string, chapterIndex: num
       const home = new SimRoad(u2.pts, { id: 'home', goal: true, palHex: '#F6C8E0' });
       const cam = createCameraCrank({ id: 'cam', key: 'y', name: 'Camera', at: [-2.5, -5, 0], detents: [0, 90] });
       const visuals: VisualProp[] = [
-        { kind: 'box', x0: H0[0] - 0.2, y0: H0[1] - 0.6, z0: H0[2] + 0.48, x1: p2[0] + 0.1, y1: H0[1] + 0.6, z1: H0[2] + 0.72, pal: 'idle', roadLike: true },
+        { kind: 'box', x0: H0[0] - 0.2, y0: H0[1] - 0.6, z0: H0[2] + 0.48, x1: p2[0] + 0.1, y1: H0[1] + 0.6, z1: H0[2] + 0.72, pal: 'idle' },
         { kind: 'windSockVisual', machineId: wind.m.id, x: 6, y: -5.2, z: 0 },
         { kind: 'cameraDial', machineId: cam.m.id, pos: [-2.5, -5, 0], detents: [0, 90] },
       ];

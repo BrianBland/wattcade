@@ -28,6 +28,8 @@ export interface RoadJoin {
 }
 
 export interface RoadFork {
+  /** Mark the outgoing lane at a flat, directional turnout. */
+  marked?: boolean;
   s: number;
   dir: 1 | -1;
   to: SimRoad | (() => SimRoad);

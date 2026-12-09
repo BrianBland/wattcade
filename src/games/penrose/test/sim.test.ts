@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { InputState } from '../../../contracts';
 import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '..';
@@ -65,6 +65,18 @@ describe('penrose pure-TS sim', () => {
     press('y'); // engages turntable
     expect(snap().machines[0].on).toBe(true);
     expect(s.sim.hud!().controls?.[0].active).toBe(true);
+  });
+
+  it('moves the lift on a cadence change while the trailing average still reads ground floor', () => {
+    const { s, snap } = mk(undefined, { level: 4 });
+    const bike = s.ctx.bike();
+    const raw = { ...bike.raw, cadence: 55 };
+    vi.spyOn(s.ctx, 'bike').mockReturnValue({ ...bike, raw, cadence3s: 55 });
+    s.sim.update(1 / 30);
+    expect(snap().machines[0].value).toBe(0);
+    raw.cadence = 85;
+    for (let i = 0; i < 30; i++) s.sim.update(1 / 30);
+    expect(snap().machines[0].value).toBeGreaterThan(0.5);
   });
 
   it('D-pad Up cycles 2-tier hints (0 -> nudge -> explain -> 0)', () => {

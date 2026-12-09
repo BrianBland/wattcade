@@ -9,6 +9,7 @@ import type {
   Button, ControlHint, GameContext, GameHud, GameMenuAction, GameSim,
 } from '../../../contracts';
 import { CHAPTER_LEVEL_IDS, getLevelDef, LEVEL_COUNT, wrapLevelIndex } from './catalog';
+import { fastCadence } from '../../../core/feel';
 import { clamp } from './math';
 import {
   FACE_KEYS,
@@ -219,8 +220,10 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
     }
   }
 
-  function buildBikeInput(): { bike: BikeInput; nudge: -1 | 0 | 1; peekRad: number } {
+  let cadence = NaN;
+  function buildBikeInput(dt: number): { bike: BikeInput; nudge: -1 | 0 | 1; peekRad: number } {
     const b = ctx.bike();
+    cadence = fastCadence(cadence, b.raw.cadence, dt);
     const inp = ctx.input();
     const native = ctx.trainerCapabilities?.()?.nativeShifting === true;
     const neutral = native ? 12 : 6;
@@ -235,7 +238,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
 
     return {
       bike: {
-        cadence: b.cadence3s,
+        cadence,
         ftpFraction: b.ftpFraction,
         sprinting: b.sprinting,
         gearScale,
@@ -291,7 +294,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
   return {
     update(dt) {
       const tun = readTunables();
-      const { bike, nudge, peekRad } = buildBikeInput();
+      const { bike, nudge, peekRad } = buildBikeInput(dt);
       const inp = ctx.input();
 
       // Drain renderer actions (3D cap taps, pause menu actions, chapter picker)

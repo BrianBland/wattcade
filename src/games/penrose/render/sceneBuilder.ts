@@ -2,7 +2,6 @@
  * Strict-TS Three.js diorama builder for Penrose Pedals.
  * Builds a complete, leak-free Three.js scene from a `PenroseSnapshot`, with:
  * - Seamless open-cap optical perspective joins + golden seam glints
- * - Smart road-over-road `wheelOnTop` occlusion (passes under overpasses, never clips at joins)
  * - Exact wall-frame alignment for The Cube's awning, sail bridge, wall lift & rails, and tip blocks
  * - Zero z-fighting via polygonOffset on flush support masonry & clean turntable/disc drums
  * - Procedural Monument Valley stepped stone piers & terrace grounding into atmospheric haze
@@ -83,12 +82,10 @@ function addBox(
   x1: number, y1: number, z1: number,
   mat: THREE.Material,
   D: LevelDisposer,
-  roadLike = false,
 ): THREE.Mesh {
   const m = new THREE.Mesh(D.unitBox, mat);
   m.scale.set(Math.max(0.01, x1 - x0), Math.max(0.01, z1 - z0), Math.max(0.01, y1 - y0));
   m.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2);
-  if (roadLike) m.userData.isRoad = true;
   parent.add(m);
   return m;
 }
@@ -169,7 +166,6 @@ export interface BuiltScene {
   center: THREE.Vector3;
   bounds: [number, number, number, number];
   pad: number;
-  hasOverlay: boolean;
   caps: CapAnchor[];
   /** Smoothly interpolated framing bounds for any camera yaw (prevents cropping on camera-crank levels). */
   boundsAtYaw: (yawRad: number) => [number, number, number, number];
@@ -261,8 +257,6 @@ interface RoadRig {
   variants: Map<CapKey, THREE.Mesh>;
   activeKey: CapKey;
   activeMesh: THREE.Mesh;
-  worldBox: THREE.Box3;
-  hasDynamicTransform: boolean;
 }
 
 export function buildLevelScene(
@@ -308,14 +302,12 @@ export function buildLevelScene(
   const dynamicRoadMats = new Map<string, THREE.ShaderMaterial>();
 
   const roadRigs: RoadRig[] = [];
-  const roadRigById = new Map<string, RoadRig>();
 
   const getOrBuildRoadVariant = (rig: RoadRig, key: CapKey): THREE.Mesh => {
     const existing = rig.variants.get(key);
     if (existing) return existing;
     const open: [boolean, boolean] = [key[0] === '1', key[1] === '1'];
     const mesh = makeRibbon(rig.road, rig.w, rig.th, rig.mat, D, { cull: rig.cull, open });
-    mesh.userData.isRoad = true;
     mesh.visible = false;
     rig.parent.add(mesh);
     rig.variants.set(key, mesh);
@@ -327,6 +319,7 @@ export function buildLevelScene(
     for (const s of r.localS) {
       if (s.p[1] < minRoadY) minRoadY = s.p[1];
     }
+    if (r.noDeck && r.noLane) continue;
     const parent = getGroup(r.groupId);
     let mat: THREE.Material = r.goal ? goalRoadMat : r.isReflection ? waterRoadMat : roadMatDefault;
     if (r.groupId && r.groupId.startsWith('g_')) {
@@ -343,14 +336,9 @@ export function buildLevelScene(
     const rth = r.th ?? 0.24;
     const cull = !r.isReflection;
     const slab = makeRibbon(r, rw, rth, mat, D, { cull });
-    slab.userData.isRoad = true;
     parent.add(slab);
 
     const variants = new Map<CapKey, THREE.Mesh>([['00', slab]]);
-    const worldBox = new THREE.Box3();
-    for (const p of r.wp.length ? r.wp : r.localS.map((s) => s.p)) {
-      worldBox.expandByPoint(new THREE.Vector3(p[0], p[1], p[2]));
-    }
     const rig: RoadRig = {
       road: r,
       parent,
@@ -361,16 +349,44 @@ export function buildLevelScene(
       variants,
       activeKey: '00',
       activeMesh: slab,
-      worldBox,
-      hasDynamicTransform: !!r.transform,
     };
     roadRigs.push(rig);
-    roadRigById.set(r.id, rig);
 
     if (!r.isReflection && !r.noLane) {
       const dash = makeRibbon(r, 0.048, 0, laneMat, D, { lift: 0.015, dash: [0.38, 0.18] });
-      dash.userData.isRoad = true;
       parent.add(dash);
+    }
+  }
+
+  // Each marked turnout shows one arrow, on the lane the wheel will actually take.
+  const routeCues: Array<() => void> = [];
+  const arrowShape = new THREE.Shape();
+  arrowShape.moveTo(0.38, 0);
+  arrowShape.lineTo(-0.25, 0.34);
+  arrowShape.lineTo(-0.10, 0);
+  arrowShape.lineTo(-0.25, -0.34);
+  arrowShape.closePath();
+  const arrowGeo = D.geo(new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI / 2));
+  const arrowMat = D.basic('#295568', { side: true });
+  const laneArrow = (road: SimRoad, distance: number, dir: number) => {
+    const i = road.cum.findIndex((s) => s >= distance);
+    const sample = road.localS[i < 0 ? road.localS.length - 1 : i];
+    const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+    arrow.position.fromArray(sample.p);
+    arrow.position.y += 0.035;
+    arrow.rotation.y = Math.atan2(-dir * sample.d[2], dir * sample.d[0]);
+    getGroup(road.groupId).add(arrow);
+    return arrow;
+  };
+  for (const road of built.roads) {
+    for (const fork of road.forks) {
+      if (!fork.marked || typeof fork.to === 'function') continue;
+      const stay = laneArrow(road, fork.s + fork.dir * 0.95, fork.dir);
+      const exit = laneArrow(fork.to, 0.95, 1);
+      routeCues.push(() => {
+        exit.visible = fork.when();
+        stay.visible = !exit.visible;
+      });
     }
   }
 
@@ -446,7 +462,6 @@ export function buildLevelScene(
       const hub = new THREE.Mesh(D.geo(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 24)), D.tri(th.mechDark ?? th.idle));
       hub.quaternion.setFromUnitVectors(upVec, nW);
       hub.position.copy(nW).multiplyScalar(-0.03);
-      hub.userData.isRoad = true;
       g.add(hub);
 
       // Sail plate on Wall 5 (`cube_sail`): exact match with `sailOcc` OBB in sim/cube.ts!
@@ -491,7 +506,6 @@ export function buildLevelScene(
       const plate = new THREE.Mesh(D.unitBox, plateMat);
       plate.matrixAutoUpdate = false;
       plate.matrix.copy(makeOrientedBoxMatrix(uW, upVec, nW, w + 0.5, h + 0.5, 0.06, cPos));
-      plate.userData.isRoad = true;
       g.add(plate);
 
       // Twin vertical guide rails mounted on `cube_body` so they rotate & sink with the tower
@@ -659,7 +673,6 @@ export function buildLevelScene(
     mesh.rotation.x = -Math.PI / 2;
     const dir = b.clone().sub(a);
     mesh.rotation.z = -Math.atan2(dir.z, dir.x);
-    mesh.userData.isRoad = true;
     root.add(mesh);
     ghostGaps.push({ mesh, mat });
   }
@@ -777,13 +790,10 @@ export function buildLevelScene(
     }
   }
 
-  // 10. Atmospheric Haze & Initial Layer Tagging for `wheelOnTop`
   updateHazeForScene(haze, root, minRoadY, th);
-  tagStaticWheelLayers(root, wheelRig.root);
 
-  // State for dirty-flagged open-cap perspective join swapping & smart road occlusion
+  // Rebuild seam caps only as projection or machine positions change.
   let lastCapSig = '';
-  const perspNeighbors = new Map<string, Set<string>>();
   const activeGlintPositions: THREE.Vector3[] = [];
 
   const updateOpticalSeamCaps = (yawRad: number, s: PenroseSnapshot, elapsed: number) => {
@@ -794,7 +804,6 @@ export function buildLevelScene(
     }
     if (sig !== lastCapSig) {
       lastCapSig = sig;
-      perspNeighbors.clear();
       activeGlintPositions.length = 0;
 
       // Build camera right/up/dir axes for exact orthographic projection
@@ -813,11 +822,6 @@ export function buildLevelScene(
       const ends: OpenEnd[] = [];
       for (const rig of roadRigs) {
         if (rig.road.closed || rig.road.isReflection || rig.road.localS.length < 2) continue;
-        // Refresh world AABB for dynamic roads
-        if (rig.hasDynamicTransform) {
-          rig.worldBox.makeEmpty();
-          for (const p of rig.road.wp) rig.worldBox.expandByPoint(new THREE.Vector3(p[0], p[1], p[2]));
-        }
         for (const k of [0, 1] as const) {
           const e = rig.road.end(k);
           const p = new THREE.Vector3(e.p[0], e.p[1], e.p[2]);
@@ -853,17 +857,9 @@ export function buildLevelScene(
           sb[B.k] = true;
           openState.set(B.rig, sb);
 
-          // Record perspective neighbor pair & visual seam glint for true optical depth-separated joins
+          // Glint only on a true depth-separated join.
           const dist3D = A.p.distanceTo(B.p);
           if (dist3D > 0.35) {
-            const na = perspNeighbors.get(A.rig.road.id) ?? new Set<string>();
-            na.add(B.rig.road.id);
-            perspNeighbors.set(A.rig.road.id, na);
-            const nb = perspNeighbors.get(B.rig.road.id) ?? new Set<string>();
-            nb.add(A.rig.road.id);
-            perspNeighbors.set(B.rig.road.id, nb);
-
-            // Pick the closer-to-camera endpoint for the subtle glint
             if (activeGlintPositions.length < joinGlints.length) {
               activeGlintPositions.push(A.p.clone().lerp(B.p, 0.5));
             }
@@ -898,27 +894,6 @@ export function buildLevelScene(
     }
   };
 
-  // Smart road-over-road occlusion: distant elevated overpasses occlude the wheel (layer 2),
-  // while the wheel's current road, adjacent roads (<1.25m), and optical perspective-joined roads never clip the wheel!
-  const wheelPtScratch = new THREE.Vector3();
-  const updateRoadOcclusion = (s: PenroseSnapshot) => {
-    const curId = s.wheel.roadId;
-    const neighbors = perspNeighbors.get(curId);
-    wheelPtScratch.set(s.wheel.pos[0], s.wheel.pos[1], s.wheel.pos[2]);
-
-    for (const rig of roadRigs) {
-      if (rig.road.isReflection) continue;
-      const isCurrent = rig.road.id === curId;
-      const isPerspJoined = !!neighbors?.has(rig.road.id);
-      const isNearWheel = isCurrent || isPerspJoined || rig.worldBox.distanceToPoint(wheelPtScratch) < 1.25;
-      if (isNearWheel) {
-        rig.activeMesh.layers.disable(2);
-      } else {
-        rig.activeMesh.layers.enable(2);
-      }
-    }
-  };
-
   // Wheel orientation scratch vectors
   const wX = new THREE.Vector3(), wY = new THREE.Vector3(), wZ = new THREE.Vector3(), wM = new THREE.Matrix4();
   const camDir = new THREE.Vector3();
@@ -949,9 +924,9 @@ export function buildLevelScene(
       if (grp) applyMat4(grp, mat);
     }
 
-    // Update seamless open-cap perspective joins & smart road-over-road occlusion
+    // Update projected seams and turnout markings.
     updateOpticalSeamCaps(s.yawRad, s, elapsed);
-    updateRoadOcclusion(s);
+    for (const updateCue of routeCues) updateCue();
 
     // Sync machines, blooms, dynamic road colors, and cap anchors
     const machById = new Map<string, MachineSnapshot>();
@@ -1019,7 +994,7 @@ export function buildLevelScene(
     for (const gt of s.gates) {
       const gm = gateMeshes.get(gt.id);
       if (!gm) continue;
-      const rad = gt.angle * DEG;
+      const rad = gt.angle;
       gm.left.rotation.y = rad;
       gm.right.rotation.y = -rad;
     }
@@ -1095,7 +1070,6 @@ export function buildLevelScene(
     center,
     bounds,
     pad,
-    hasOverlay: true,
     caps,
     boundsAtYaw,
     sync,
@@ -1105,25 +1079,6 @@ export function buildLevelScene(
       D.dispose();
     },
   };
-}
-
-/**
- * One-time static layer assignment for `wheelOnTop`:
- * Layer 1 = wheel.
- * Layer 2 = opaque non-road occluders (towers, walls, awnings, sail bridges, companion blocks).
- * Road meshes are dynamically toggled on/off layer 2 per active wheel road in `updateRoadOcclusion`.
- */
-function tagStaticWheelLayers(worldRoot: THREE.Object3D, wheelRoot: THREE.Object3D): void {
-  wheelRoot.traverse((o) => {
-    o.layers.set(1);
-  });
-  worldRoot.traverse((o) => {
-    if (!(o as THREE.Mesh).isMesh) return;
-    if (o.userData.isRoad || o.userData.rideThrough) return;
-    const mat = (o as THREE.Mesh).material;
-    if (Array.isArray(mat) ? mat.some((m) => m.transparent) : mat?.transparent) return;
-    o.layers.enable(2);
-  });
 }
 
 /* ---------- Procedural Monument Valley Grounding Piers & Terraces ---------- */
@@ -1179,7 +1134,7 @@ function buildArchitecturalGrounding(
     const hh = Math.max(0.9, (y1 - y0) / 2 + 0.52);
 
     // Subtle coping cap cleanly beneath the road's underside (-0.25)
-    addBox(root, cx - hw, cy - hh, zAvg - 0.65, cx + hw, cy + hh, zAvg - 0.25, plinthMat, D, true);
+    addBox(root, cx - hw, cy - hh, zAvg - 0.65, cx + hw, cy + hh, zAvg - 0.25, plinthMat, D);
     placedCenters.push([cx, cy]);
 
     // Drop a stepped stone pier down into the haze if clear of any lower roads
@@ -1234,7 +1189,7 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const parent = getGroup(prop.groupId);
       const pal = resolvePalette(th, prop.pal);
       // Slight polygonOffset pushes support masonry cleanly behind flush road decks/walls
-      addBox(parent, prop.x0, prop.y0, prop.z0, prop.x1, prop.y1, prop.z1, D.tri(pal, { polyOff: 1 }), D, !!prop.roadLike);
+      addBox(parent, prop.x0, prop.y0, prop.z0, prop.x1, prop.y1, prop.z1, D.tri(pal, { polyOff: 1 }), D);
       break;
     }
 
@@ -1296,10 +1251,10 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const pal = resolvePalette(th, prop.pal ?? 'stone');
       const mat = D.tri(pal, { polyOff: 1 });
       const z0 = prop.z, z1 = prop.z + 0.46;
-      addBox(root, prop.x0, prop.y0, z0, prop.x1, prop.y0 + w, z1, mat, D, true);
-      addBox(root, prop.x0, prop.y1 - w, z0, prop.x1, prop.y1, z1, mat, D, true);
-      addBox(root, prop.x0, prop.y0 + w, z0, prop.x0 + w, prop.y1 - w, z1, mat, D, true);
-      addBox(root, prop.x1 - w, prop.y0 + w, z0, prop.x1, prop.y1 - w, z1, mat, D, true);
+      addBox(root, prop.x0, prop.y0, z0, prop.x1, prop.y0 + w, z1, mat, D);
+      addBox(root, prop.x0, prop.y1 - w, z0, prop.x1, prop.y1, z1, mat, D);
+      addBox(root, prop.x0, prop.y0 + w, z0, prop.x0 + w, prop.y1 - w, z1, mat, D);
+      addBox(root, prop.x1 - w, prop.y0 + w, z0, prop.x1, prop.y1 - w, z1, mat, D);
       break;
     }
 
@@ -1378,7 +1333,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const plane = new THREE.Mesh(D.geo(new THREE.PlaneGeometry(sx, sy)), seaMat);
       plane.rotation.x = -Math.PI / 2;
       plane.position.copy(V3((prop.x0 + prop.x1) / 2, (prop.y0 + prop.y1) / 2, 0));
-      plane.userData.isRoad = true;
       root.add(plane);
 
       addCyl(root, prop.gaugeX, prop.gaugeY, 0.11, -0.4, prop.hi + 0.55, D.tri(th.stone), D, 12);
@@ -1394,12 +1348,11 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
     case 'pool': {
       const [x0, y0, x1, y1] = prop.pool;
       const w = x1 - x0, h = y1 - y0;
-      addBox(root, x0 - 0.14, y0 - 0.14, prop.wz - 0.36, x1 + 0.14, y1 + 0.14, prop.wz - 0.02, D.tri(th.stone, { polyOff: 1 }), D, true);
+      addBox(root, x0 - 0.14, y0 - 0.14, prop.wz - 0.36, x1 + 0.14, y1 + 0.14, prop.wz - 0.02, D.tri(th.stone, { polyOff: 1 }), D);
       const waterMat = D.basic('#88CFE8', { opacity: 0.65, side: true });
       const water = new THREE.Mesh(D.geo(new THREE.PlaneGeometry(w, h)), waterMat);
       water.rotation.x = -Math.PI / 2;
       water.position.copy(V3((x0 + x1) / 2, (y0 + y1) / 2, prop.wz));
-      water.userData.isRoad = true;
       root.add(water);
 
       const ripples = Array.from({ length: 3 }, (_, i) => {
@@ -1409,7 +1362,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         );
         r.rotation.x = -Math.PI / 2;
         r.position.copy(V3(x0 + w * (0.28 + i * 0.22), y0 + h * (0.35 + (i % 2) * 0.3), prop.wz + 0.015));
-        r.userData.isRoad = true;
         root.add(r);
         return r;
       });
@@ -1435,7 +1387,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
           reflSeg.scale.set(len + 0.04, 0.04, 0.88);
           reflSeg.position.copy(V3(mx, my, prop.wz + 0.01));
           reflSeg.rotation.y = ang;
-          reflSeg.userData.isRoad = true;
           root.add(reflSeg);
         }
       }
@@ -1454,7 +1405,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         const refBar = new THREE.Mesh(D.unitBox, gateReflMat);
         refBar.scale.set(alongX ? 0.26 : 1.4, 0.06, alongX ? 1.4 : 0.26);
         refBar.position.copy(V3(gp[0], gp[1], prop.wz + 0.03));
-        refBar.userData.isRoad = true;
         root.add(refBar);
       }
 
@@ -1482,7 +1432,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         const grp = new THREE.Group();
         grp.position.copy(V3(pos[0], pos[1], pos[2]));
         grp.rotation.y = ang;
-        grp.userData.rideThrough = true;
         root.add(grp);
 
         const stone = D.tri(sp(th, 0));
@@ -1490,7 +1439,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
           const b = new THREE.Mesh(D.unitBox, mat);
           b.scale.set(sx, sy, sz);
           b.position.set(px, py, pz);
-          b.userData.rideThrough = true;
           grp.add(b);
           return b;
         };
@@ -1522,7 +1470,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         const portal = new THREE.Mesh(D.geo(new THREE.PlaneGeometry(1.12, 1.46)), pm);
         portal.rotation.y = Math.PI / 2;
         portal.position.set(0, 0.745, 0);
-        portal.userData.rideThrough = true;
         grp.add(portal);
         return { grp, bannerM, portal, pm };
       };
@@ -1608,7 +1555,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       if (prop.axis === 'y') bar.scale.set(0.16, 0.08, 1.05);
       else bar.scale.set(1.05, 0.08, 0.16);
       bar.position.copy(V3(prop.pos[0], prop.pos[1], prop.pos[2]));
-      bar.userData.isRoad = true;
       root.add(bar);
       addMachUpd(prop.machineId, (ms) => {
         mat.color.set(ms.on ? '#FFD15C' : '#94A3C8');
@@ -1626,7 +1572,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       plank.scale.set(0.1, 0.24, 0.9);
       plank.position.copy(a);
       plank.rotation.y = ang;
-      plank.userData.isRoad = true;
       root.add(plank);
 
       const dockMat = D.basic('#FFD84D', { opacity: 0.35, side: true });
@@ -1635,7 +1580,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       dock.position.copy(b);
       dock.position.y += 0.03;
       dock.rotation.y = ang;
-      dock.userData.isRoad = true;
       root.add(dock);
 
       const warnPos = a.clone().addScaledVector(dir, prop.maxLen);
@@ -1671,14 +1615,13 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const midY = prop.y0 + signY * (beltLen / 2);
 
       const bedMat = D.tri(th.mechDark ?? th.idle, { polyOff: 1 });
-      addBox(root, prop.x - 0.52, Math.min(prop.y0, prop.y0 + signY * beltLen), -0.26, prop.x + 0.52, Math.max(prop.y0, prop.y0 + signY * beltLen), -0.02, bedMat, D, true);
+      addBox(root, prop.x - 0.52, Math.min(prop.y0, prop.y0 + signY * beltLen), -0.26, prop.x + 0.52, Math.max(prop.y0, prop.y0 + signY * beltLen), -0.02, bedMat, D);
 
       const slatCount = Math.max(5, Math.round(beltLen / 0.6));
       const slatMat = D.tri(th.mech);
       const slats = Array.from({ length: slatCount }, () => {
         const m = new THREE.Mesh(D.unitBox, slatMat);
         m.scale.set(0.84, 0.04, 0.14);
-        m.userData.isRoad = true;
         root.add(m);
         return m;
       });
@@ -1687,7 +1630,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const hl = new THREE.Mesh(D.unitBox, hlMat);
       hl.scale.set(1.16, 0.05, 0.96);
       hl.position.copy(V3(prop.x, midY, 0.02));
-      hl.userData.isRoad = true;
       root.add(hl);
 
       addMachUpd(prop.machineId, (ms, _snap, _dt, t) => {
@@ -1756,7 +1698,8 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       const liftG = getGroup(`g_${prop.machineId}`);
       if (prop.deckBox) {
         const [bx0, by0, bx1, by1] = prop.deckBox;
-        addBox(liftG, bx0, by0, -0.38, bx1, by1, -0.04, D.tri(th.mech, { polyOff: 1 }), D, true);
+        // Match the solid curtain used for gap visibility in the simulation.
+        addBox(liftG, bx0, by0, -(prop.deckThickness ?? 0.75), bx1, by1, 0, D.tri(th.mech, { polyOff: 1 }), D);
       }
       if (prop.trees) {
         for (const [tx, ty] of prop.trees) {
@@ -1784,7 +1727,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         D.tri(th.mechDark ?? th.mech, { polyOff: 1 }),
       );
       disc.position.y = -0.33;
-      disc.userData.isRoad = true;
       grp.add(disc);
       break;
     }
@@ -1799,7 +1741,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
         D.tri(th.mechDark ?? th.mech, { polyOff: 1 }),
       );
       disc.position.y = -0.34;
-      disc.userData.isRoad = true;
       grp.add(disc);
       break;
     }

@@ -159,7 +159,7 @@ export interface SimEvent {
 // ---- Declarative Visual Specs for Three.js Renderer ----
 
 export type VisualProp =
-  | { kind: 'box'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pal?: 'stone' | 'deck' | 'accent' | 'idle' | 'turf' | 'roof' | 'mech' | 'mechDark' | string; keep?: boolean; roadLike?: boolean; groupId?: string }
+  | { kind: 'box'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pal?: 'stone' | 'deck' | 'accent' | 'idle' | 'turf' | 'roof' | 'mech' | 'mechDark' | string; keep?: boolean; groupId?: string }
   | { kind: 'cyl'; x: number; y: number; r: number; z0: number; z1: number; pal?: string; seg?: number; rTop?: number; groupId?: string; rotX?: number; rotZ?: number }
   | { kind: 'dome'; x: number; y: number; z: number; r: number; pal?: string; groupId?: string }
   | { kind: 'roof'; x0: number; y0: number; x1: number; y1: number; z: number; h: number; pal?: string; groupId?: string }
@@ -176,7 +176,7 @@ export type VisualProp =
   | { kind: 'clutchVisual'; machineId: string; from: Vec3; to: Vec3; maxLen: number }
   | { kind: 'conveyorVisual'; machineId: string; x: number; y0: number; dy: number; laneCount: number }
   | { kind: 'companionVisual'; machineId: string; a: Vec3; b: Vec3; markDist?: number }
-  | { kind: 'liftColumn'; machineId: string; x: number; y: number; zBase: number; step: number; floors: number; deckBox?: [number, number, number, number]; trees?: Array<[number, number]> }
+  | { kind: 'liftColumn'; machineId: string; x: number; y: number; zBase: number; step: number; floors: number; deckBox?: [number, number, number, number]; deckThickness?: number; trees?: Array<[number, number]> }
   | { kind: 'turntableVisual'; machineId: string; pivot: Vec3; rad: number; baseDeg: number }
   | { kind: 'crossDiscVisual'; machineId: string; center: Vec3; rad: number; baseDeg: number }
   | { kind: 'seesawVisual'; machineId: string; pivot: Vec3; baseDeg: number; side: number }

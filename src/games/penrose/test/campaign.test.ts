@@ -66,6 +66,26 @@ describe('penrose headless scenarios', () => {
 });
 
 describe('penrose bike physics & ergonomics (Phase 1)', () => {
+  it('turns the wheel back at the south gate until the last key opens it', () => {
+    const def = getLevelDef(2);
+    const built = def.build();
+    const world = new SimWorld(def, built, { onWon() {}, onFell() {} });
+    const approach = built.roads.find((road) => road.id === 'arm_S')!;
+    const bike: BikeInput = { cadence: 80, ftpFraction: 0.7, sprinting: false, gearScale: 1, ergMode: false, nudge: 0 };
+    const reachGate = () => {
+      Object.assign(world.wheel, { mode: 'road', road: approach, s: approach.L - 0.005, dir: 1 });
+      world.step(FIXED_DT, bike, 0, DEFAULT_TUN);
+    };
+    built.keys[0].got = true;
+    reachGate();
+    expect(world.wheel.road).toBe(approach);
+    expect(world.wheel.dir).toBe(-1);
+    built.keys[1].got = true;
+    reachGate();
+    expect(world.wheel.road.goal).toBe(true);
+    expect(built.gates[0].open).toBe(true);
+  });
+
   it('auto-latches 2-position turntable and drops resistance on lock', () => {
     const def = getLevelDef(0); // turntable
     const world = new SimWorld(def, def.build(), { onWon: () => {}, onFell: () => {} });

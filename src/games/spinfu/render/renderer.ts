@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
-import { climbLoadY, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
+import { climbLoadY, FACTORY_PRESS_X, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { buildCableCarRig, type CableCarRig } from './cablecar';
@@ -363,7 +363,7 @@ export class SpinFuRenderer implements GameRenderer {
       this.riderRig.wheelHub.visible = false;
     } else if (inConveyor) {
       if (snap.conveyor.mode === 'factory') {
-        this.riderRig.root.position.set(-4.35, 0.14 + riderDropY, 1.45);
+        this.riderRig.root.position.set(FACTORY_PRESS_X - 2.3, 0.14 + riderDropY, 1.45);
         this.riderRig.body.rotation.y = Math.PI / 2;
         this.riderRig.frontWheel.visible = true;
         this.riderRig.wheelHub.visible = false;
@@ -540,6 +540,8 @@ export class SpinFuRenderer implements GameRenderer {
           loadingStalled: snap.conveyor.loadingStalled,
           rivalAngle: snap.conveyor.rivalAngle,
           rivalBonkedS: snap.conveyor.rivalBonkedS,
+          rivalGuard: snap.conveyor.rivalGuard,
+          laneWar: snap.pairingId === 'duck_lanewar',
           factoryCharge: snap.conveyor.factoryCharge,
           balanceTilt: snap.conveyor.balanceTilt,
           balanceStack: snap.conveyor.balanceStack,
@@ -580,7 +582,7 @@ export class SpinFuRenderer implements GameRenderer {
       activeEnemyIds.add(e.id);
       let entry = this.enemyMeshes.get(e.id);
       if (!entry) {
-        const mesh = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden);
+        const mesh = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden, e.side);
         this.scene.add(mesh);
         entry = { mesh, kind: e.kind };
         this.enemyMeshes.set(e.id, entry);

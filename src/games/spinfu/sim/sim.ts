@@ -5,7 +5,16 @@ import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts'
 import { motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
-import { climbLoadY, PAIRING_BY_ID, ROSTER, surgeOrbitRadius } from './roster';
+import {
+  climbLoadY,
+  FACTORY_GLOVE_R,
+  FACTORY_PRESS_X,
+  FACTORY_RIVAL_GATE_X,
+  FACTORY_RIVAL_X,
+  PAIRING_BY_ID,
+  ROSTER,
+  surgeOrbitRadius,
+} from './roster';
 import type {
   AudioCue,
   AudioCueKind,
@@ -148,6 +157,15 @@ function wrapAngle(a: number): number {
   return r;
 }
 
+/** Distance from point (px, pz) to the segment (ax, az)-(bx, bz). */
+function segmentPointDist(ax: number, az: number, bx: number, bz: number, px: number, pz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const u = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
+  return Math.hypot(ax + dx * u - px, az + dz * u - pz);
+}
+
 function inSweptArc(a0: number, sweep: number, target: number, pad: number): boolean {
   const rel = wrapAngle(target - (a0 - pad));
   return rel <= Math.min(TWO_PI, Math.max(0, sweep) + pad * 2);
@@ -168,6 +186,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     surgeRpmDelta: ctx.tuning.num('surgeRpmDelta', 12, 6, 24, 1, 'RPM above cue needed to whip weapon into the outer golden surge ring'),
     surgeFtpMult: ctx.tuning.num('surgeFtpMult', 1.22, 1.1, 1.5, 0.02, 'Target FTP multiplier needed to whip weapon into the outer golden surge ring'),
     streakGoldInterval: ctx.tuning.num('streakGoldInterval', 6, 3, 12, 1, 'Clean streak cuts or bites required to earn a golden streak target'),
+    factoryRivalSpin: ctx.tuning.num('factoryRivalSpin', 4.6, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on swarm stages'),
+    factoryHeavyRivalSpin: ctx.tuning.num('factoryHeavyRivalSpin', 3.8, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on heavy/boss stages'),
+    factoryGuardBreakS: ctx.tuning.num('factoryGuardBreakS', 3.2, 1, 6, 0.2, 'Factory siege: seconds the rival stays stunned after its guard breaks'),
+    factoryLaneRivalSpin: ctx.tuning.num('factoryLaneRivalSpin', 2.4, 1, 8, 0.2, 'Duck tug-of-war: rival glove spin (rad/s)'),
+    factoryLaneRivalGapS: ctx.tuning.num('factoryLaneRivalGapS', 1.0, 0.5, 2.5, 0.05, 'Duck tug-of-war: seconds between rival ducks at wave start'),
+    factoryLaneRivalMinGapS: ctx.tuning.num('factoryLaneRivalMinGapS', 0.85, 0.4, 2, 0.02, 'Duck tug-of-war: fastest rival duck spawn gap late in the wave'),
+    factoryLaneRivalSpeed: ctx.tuning.num('factoryLaneRivalSpeed', 0.85, 0.4, 1.5, 0.05, 'Duck tug-of-war: rival duck speed relative to yours'),
+    factoryLanePressureDps: ctx.tuning.num('factoryLanePressureDps', 0.034, 0.005, 0.12, 0.002, 'Duck tug-of-war: tower damage per second with your front line at the rival gate'),
+    factoryLaneTowerDmg: ctx.tuning.num('factoryLaneTowerDmg', 0.08, 0.01, 0.2, 0.005, 'Duck tug-of-war: tower damage per duck that reaches the rival'),
   };
 
   const saved = ctx.load<SpinFuSave>() ?? {
@@ -293,7 +320,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let loadingPacketAccum = 0;
   let rivalAngle = 0;
   let rivalBonkedS = 0;
-  let rivalSwingCd = 0;
+  let rivalFlinchS = 0;
+  let rivalGuard = 1;
+  let rivalSpawnCd = 0;
+  let rivalSpawnCount = 0;
+  let rivalBlocks = 0;
+  let factoryWordCd = 0;
+  let laneJams = 0;
+  let laneClashWins = 0;
+  let laneFront = 0;
   let factoryCharge = 0;
   let factoryPowerAccum = 0;
   let factoryPowerSamples = 0;
@@ -730,7 +765,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     loadingPacketAccum = 0;
     rivalAngle = 0;
     rivalBonkedS = 0;
-    rivalSwingCd = 0;
+    rivalFlinchS = 0;
+    rivalGuard = 1;
+    rivalSpawnCd = 1.2;
+    rivalSpawnCount = 0;
+    rivalBlocks = 0;
+    factoryWordCd = 0;
+    laneJams = 0;
+    laneClashWins = 0;
+    laneFront = 0;
     factoryCharge = 0;
     factoryPowerAccum = 0;
     factoryPowerSamples = 0;
@@ -1862,20 +1905,87 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
   }
 
+  function makeFactoryUnit(side: 'player' | 'rival', x: number, lane: number, isMega: boolean, isHeavy: boolean): EnemyState {
+    const def = currentPairing.enemy;
+    const inFrenzy = subPhase === 'frenzy' || midRushRemainingS > 0;
+    // Tug-of-war units brawl over several bumps so the front line is visible; siege units die to one swat.
+    const hp = currentPairing.id === 'duck_lanewar' ? (isMega ? 5 : 3) : isMega ? 2 : 1;
+    return {
+      id: nextEntityId++,
+      kind: def.id,
+      variant: conveyorSpawnCount % Math.max(1, def.variants),
+      x,
+      z: CONVEYOR_Z + (isHeavy ? 0 : lane * 0.42),
+      y: 0.48,
+      r: def.radius * (isMega ? 1.25 : 0.9),
+      hp,
+      maxHp: hp,
+      facing: 0,
+      wobble: ctx.rng() * TWO_PI,
+      state: 'approach',
+      deathMode: def.deathMode,
+      moveStyle: isHeavy ? 'stomp' : 'hop',
+      isGolden: side === 'player' && isMega,
+      orbitAngle: 0,
+      orbitLife: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      spinV: 0,
+      rotY: side === 'rival' ? -Math.PI / 2 : Math.PI / 2,
+      rotX: 0,
+      scale: isHeavy ? (isMega ? 1.32 : 0.78) : inFrenzy ? 1.02 : 0.92,
+      squash: 0.65, // snappy factory stamp-out pop!
+      blush: 0,
+      hitFlash: 0,
+      hitCooldown: 0,
+      armorStage: 1,
+      scrubbed: false,
+      knockLife: 0,
+      clingAngle: 0,
+      isBoss: false,
+      clusterId: 0,
+      side,
+    };
+  }
+
+  function knockFactoryUnit(e: EnemyState, dir: -1 | 1): void {
+    e.state = 'knocked';
+    e.knockLife = 0;
+    e.vx = dir * (5 + ctx.rng() * 1.5);
+    e.vy = 7.2 + ctx.rng() * 1.6;
+    e.vz = (ctx.rng() - 0.5) * 5.0;
+    e.spinV = dir * 14;
+  }
+
   /**
-   * Inverted Factory Siege (`factory_ducks` swarm flood, `factory_vending` heavy mega-units):
-   * You pedal a stamping factory on the LEFT sending enemies down a belt into a defensive Rival Cyclist on the RIGHT!
-   * Only high quantity (fast cadence swarm) or armored mega-units (high wattage torque) breach the rival's spinning defense!
+   * Inverted Factory Siege (`factory_ducks`, `factory_vending`, `factory_butts`, `boss_rival_mech`) and the
+   * Duck Tug-of-War lane battle (`duck_lanewar`).
+   * You pedal a stamping press on the LEFT that sends units down a long belt toward a Rival Cyclist on the RIGHT.
+   * The rival sweeps a glove arc that can swat several units per pass and has a guard meter: breaches wear it
+   * down, and only a broken guard stuns the rival (big payoff) — so it keeps fighting back instead of being
+   * bonked by every unit. In the tug-of-war the rival also stamps its own units; they clash with yours mid-belt
+   * and your output pushes the front line until the rival's tower falls.
    */
   function updateFactorySiege(dt: Seconds, dRevs: number, cadence: number, ftpFraction: number): void {
     const isBossSiege = currentPairing.weightClass === 'boss';
     const isHeavy = currentPairing.weightClass === 'heavy' || isBossSiege;
+    const isLaneWar = currentPairing.id === 'duck_lanewar';
     const def = currentPairing.enemy;
     const inFrenzy = subPhase === 'frenzy' || midRushRemainingS > 0;
 
     rivalBonkedS = Math.max(0, rivalBonkedS - dt);
-    rivalSwingCd = Math.max(0, rivalSwingCd - dt);
-    const rivalSpinRate = rivalBonkedS > 0 ? 1.4 : isHeavy ? 6.8 : 5.4;
+    rivalFlinchS = Math.max(0, rivalFlinchS - dt);
+    factoryWordCd = Math.max(0, factoryWordCd - dt);
+    if (!isLaneWar && rivalBonkedS <= 0 && rivalGuard <= 0) {
+      rivalGuard = 1;
+      spawnImpact(FACTORY_RIVAL_X, 2.6, CONVEYOR_Z, 'sparkle', '#ff3b5c', { word: 'GUARD UP!', accent: '#ffffff', ringRadius: 1.8, size: 0.95 });
+    }
+    // The rival pedals harder as its guard drops; a broken guard (stars) slows it right down.
+    const baseSpin = isLaneWar ? tun.factoryLaneRivalSpin() : isHeavy ? tun.factoryHeavyRivalSpin() : tun.factoryRivalSpin();
+    const rivalSpinRate =
+      rivalBonkedS > 0 ? 1.0 : rivalFlinchS > 0 ? baseSpin * 0.45 : baseSpin * (1 + (1 - rivalGuard) * 0.55);
+    const prevRivalAngle = rivalAngle;
     rivalAngle = wrapAngle(rivalAngle + dt * rivalSpinRate);
 
     const active = cadence >= 28 || dRevs > 0.008;
@@ -1884,9 +1994,13 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     // Charge factory stamp press: swarm rewards high RPM (superlinear flood!); heavy rewards high wattage!
     if (active) {
+      const cadenceRate = Math.max(0.45, Math.pow(cadence / 78, 1.55) * (inFrenzy ? 1.35 : 1.0) * 1.18);
       const chargeRate = isHeavy
         ? 0.24 + Math.min(0.62, ftpFraction * 0.42) + (cadence / 180) * 0.14
-        : Math.max(0.45, Math.pow(cadence / 78, 1.55) * (inFrenzy ? 1.35 : 1.0) * 1.18);
+        : isLaneWar
+          ? // Grade parity: torque riders push the line too, not only spinners.
+            Math.max(cadenceRate, (ftpFraction / Math.max(0.3, currentPairing.targetFtp)) * 1.15)
+          : cadenceRate;
       factoryCharge += chargeRate * dt;
       factoryPowerAccum += ftpFraction;
       factoryPowerSamples++;
@@ -1897,143 +2011,243 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const avgFtp = factoryPowerSamples > 0 ? factoryPowerAccum / factoryPowerSamples : ftpFraction;
       factoryPowerAccum = 0;
       factoryPowerSamples = 0;
-      const isMega = isHeavy && avgFtp >= currentPairing.targetFtp * (inFrenzy ? 0.76 : 0.84);
+      // Mega units: heavy stages on wattage; the tug-of-war on a hard surge (ERG riders: cadence surge).
+      const isMega = isLaneWar
+        ? conveyorSpawnCount % 2 === 1 &&
+          (avgFtp >= currentPairing.targetFtp * 1.25 || cadence >= (currentPairing.sprintRpmMin ?? 999))
+        : isHeavy && avgFtp >= currentPairing.targetFtp * (inFrenzy ? 0.76 : 0.84);
       conveyorSpawnCount++;
       if (enemies.length < MAX_ENEMIES) {
-        enemies.push({
-          id: nextEntityId++,
-          kind: def.id,
-          variant: conveyorSpawnCount % Math.max(1, def.variants),
-          x: -2.05,
-          z: CONVEYOR_Z + (isHeavy ? 0 : ((conveyorSpawnCount % 3) - 1) * 0.42),
-          y: 0.48,
-          r: def.radius * (isMega ? 1.25 : 0.9),
-          hp: isMega ? 2 : 1,
-          maxHp: isMega ? 2 : 1,
-          facing: 0,
-          wobble: ctx.rng() * TWO_PI,
-          state: 'approach',
-          deathMode: def.deathMode,
-          moveStyle: isHeavy ? 'stomp' : 'hop',
-          isGolden: isMega,
-          orbitAngle: 0,
-          orbitLife: 0,
-          vx: 0,
-          vy: 0,
-          vz: 0,
-          spinV: 0,
-          rotY: Math.PI / 2,
-          rotX: 0,
-          scale: isHeavy ? (isMega ? 1.32 : 0.78) : inFrenzy ? 1.02 : 0.92,
-          squash: 0.65, // snappy factory stamp-out pop!
-          blush: 0,
-          hitFlash: 0,
-          hitCooldown: 0,
-          armorStage: 1,
-          scrubbed: false,
-          knockLife: 0,
-          clingAngle: 0,
-          isBoss: false,
-          clusterId: 0,
-        });
-        spawnDebrisBurst(-2.05, 1.05, CONVEYOR_Z, isMega ? 8 : 4, 'sparkle', ['#ffd836', '#ffffff'], 4.2, 0.9);
+        enemies.push(makeFactoryUnit('player', FACTORY_PRESS_X, (conveyorSpawnCount % 3) - 1, isMega, isHeavy));
+        spawnDebrisBurst(FACTORY_PRESS_X, 1.05, CONVEYOR_Z, isMega ? 8 : 4, 'sparkle', ['#ffd836', '#ffffff'], 4.2, 0.9);
         pushCue('hit', { hitStyle: 'stamp', combo, rpm: Math.round(spinSpeedRpm) });
       }
     }
 
-    // Advance player-built units rightward (+X) into the Rival Cyclist's defense zone (x ≈ +2.7) -> Rival core (x ≈ +4.7)!
-    const defenseX = 2.65;
-    const rivalCoreX = 4.65;
+    // Tug-of-war: the rival stamps its own units on a steady, slowly quickening beat.
+    if (isLaneWar && phaseT > tun.spinUpGraceS()) {
+      rivalSpawnCd -= dt;
+      if (rivalSpawnCd <= 0) {
+        // It gets desperate (spawns faster) once its tower is under half.
+        const desperate = rivalGuard < 0.5 ? 0.9 : 1;
+        rivalSpawnCd = Math.max(tun.factoryLaneRivalMinGapS(), tun.factoryLaneRivalGapS() - phaseT * 0.006) * desperate;
+        rivalSpawnCount++;
+        if (enemies.length < MAX_ENEMIES) {
+          const mega = rivalSpawnCount % 7 === 0;
+          enemies.push(makeFactoryUnit('rival', FACTORY_RIVAL_GATE_X, (rivalSpawnCount % 3) - 1, mega, false));
+          spawnDebrisBurst(FACTORY_RIVAL_GATE_X, 1.05, CONVEYOR_Z, 3, 'sparkle', ['#ff3b5c', '#ffffff'], 3.6, 0.8);
+        }
+      }
+    }
+
+    // Tug-of-war pressure: the closer your front line sits to the rival's gate, the faster its tower crumbles.
+    if (isLaneWar) {
+      let front = -Infinity;
+      for (const e of enemies) if (e.state === 'approach' && e.side !== 'rival' && e.x > front) front = e.x;
+      const mid = (FACTORY_PRESS_X + FACTORY_RIVAL_GATE_X) / 2;
+      laneFront = Number.isFinite(front) ? front : FACTORY_PRESS_X;
+      const pressure = Math.max(0, Math.min(1, (laneFront - mid) / (FACTORY_RIVAL_GATE_X - 0.6 - mid)));
+      if (rivalBonkedS <= 0 && pressure > 0) {
+        rivalGuard = Math.max(0, rivalGuard - dt * tun.factoryLanePressureDps() * pressure);
+        if (rivalGuard <= 0) {
+          rivalBonkedS = 3;
+          score += 600;
+          hype = Math.min(100, hype + 18);
+          ratingsPct = Math.min(100, ratingsPct + 4);
+          happyS = Math.max(happyS, 1);
+          cameraShake = Math.max(cameraShake, 0.55);
+          cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
+          hitstopS = Math.max(hitstopS, 0.06);
+          triggerImpactFrame(0.07, '#ffd836');
+          spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
+          spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word: 'OVERPOWERED!!', accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
+          pushCue('announce', { text: 'OVERPOWERED!!', intensity: 1 });
+          pushCrowd('cheer', 0.5);
+          for (const o of enemies) if (o.state === 'approach' && o.side === 'rival') knockFactoryUnit(o, 1);
+          finishWave();
+          return;
+        }
+      }
+    }
+
+    // Glove position this tick and last tick (for a swept hit test, so fast spins never tunnel through units).
+    const gx0 = FACTORY_RIVAL_X + Math.cos(prevRivalAngle) * FACTORY_GLOVE_R;
+    const gz0 = CONVEYOR_Z + Math.sin(prevRivalAngle) * FACTORY_GLOVE_R;
+    const gx1 = FACTORY_RIVAL_X + Math.cos(rivalAngle) * FACTORY_GLOVE_R;
+    const gz1 = CONVEYOR_Z + Math.sin(rivalAngle) * FACTORY_GLOVE_R;
+    const gloveLive = rivalBonkedS <= 0;
+
     for (const e of enemies) {
       if (e.state !== 'approach') continue;
+      const isRivalUnit = e.side === 'rival';
       e.hitCooldown = Math.max(0, e.hitCooldown - dt);
       e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
       e.squash += (1 - e.squash) * Math.min(1, dt * 8);
       e.wobble += dt * (isHeavy ? 8 : 13);
-      e.x += def.speed * (e.isGolden ? 1.05 : 1.0) * dt;
+      const speed = def.speed * (isRivalUnit ? tun.factoryLaneRivalSpeed() : e.isGolden ? 1.05 : 1.0);
+      let step = (isRivalUnit ? -speed : speed) * dt;
+      if (isLaneWar) {
+        // Recoil after a bump, and queue up behind the unit ahead in the same lane (creep-wave look).
+        if (e.hitCooldown > 0.15) step = 0;
+        for (const o of enemies) {
+          if (o === e || o.state !== 'approach' || o.side !== e.side || Math.abs(o.z - e.z) > 0.3) continue;
+          const gap = isRivalUnit ? e.x - o.x : o.x - e.x;
+          if (gap > 0 && gap < 1.05) step = 0;
+        }
+      }
+      e.x += step;
       e.y = 0.48 + (isHeavy ? Math.max(0, Math.sin(e.wobble)) * 0.14 : Math.abs(Math.sin(e.wobble)) * 0.35);
 
-      // Rival's defensive spinning weapon intercepts units at x ≈ +2.65 when off cooldown & not bonked!
-      if (rivalBonkedS <= 0 && rivalSwingCd <= 0 && e.hitCooldown <= 0 && e.x >= defenseX - 0.35 && e.x <= defenseX + 0.55) {
-        rivalSwingCd = isHeavy ? 0.68 : 0.92;
-        e.hitCooldown = 0.65;
-        e.hp -= 1;
-        e.hitFlash = 1;
-        if (e.hp <= 0) {
-          // Blocked by the rival's defense!
-          e.state = 'knocked';
-          e.knockLife = 0;
-          e.vx = -5.5;
-          e.vy = 7.8;
-          e.vz = (ctx.rng() - 0.5) * 5.0;
-          e.spinV = -14;
-          spawnImpact(e.x, 1.35, e.z, isHeavy ? 'slash' : 'slap', '#ff3b5c', {
-            word: 'BLOCKED!',
-            accent: '#ffffff',
-            ringRadius: 1.5,
-            size: 0.9,
-          });
+      if (isRivalUnit) {
+        // Rival unit reached your press: it jams the stamp (setback, never a game over).
+        if (e.x <= FACTORY_PRESS_X + 0.4) {
+          knockFactoryUnit(e, 1);
+          factoryCharge = Math.max(0, factoryCharge - 0.35);
+          laneJams++;
+          combo = 0;
+          cameraShake = Math.max(cameraShake, 0.22);
+          if (factoryWordCd <= 0) {
+            factoryWordCd = 0.8;
+            spawnImpact(FACTORY_PRESS_X, 2.0, CONVEYOR_Z, 'crash', '#ff3b5c', { word: 'JAMMED!', accent: '#ffffff', ringRadius: 1.6, size: 0.95 });
+          }
           pushCue('bonk');
-          continue;
-        } else {
+        }
+        continue;
+      }
+
+      // Lane clash: your unit meets a rival unit on the belt and both take a hit.
+      if (isLaneWar) {
+        for (const o of enemies) {
+          if (o.state !== 'approach' || o.side !== 'rival' || o.hitCooldown > 0) continue;
+          if (Math.abs(o.x - e.x) > (o.r + e.r) * 0.95 || Math.abs(o.z - e.z) > 1.0) continue;
+          e.hp -= 1;
+          o.hp -= 1;
+          e.hitFlash = 1;
+          o.hitFlash = 1;
+          e.hitCooldown = 0.38;
+          o.hitCooldown = 0.38;
+          const mx = (e.x + o.x) / 2;
+          spawnDebrisBurst(mx, 1.0, e.z, 4, 'feather', ['#ffffff', '#ffe02e', '#ff3b5c'], 4.2, 0.8);
+          if (o.hp <= 0) {
+            knockFactoryUnit(o, 1);
+            laneClashWins++;
+            score += 40;
+          } else {
+            o.x += 0.4;
+            o.squash = 0.7;
+          }
+          if (e.hp <= 0) {
+            knockFactoryUnit(e, -1);
+          } else {
+            e.x -= 0.4;
+            e.squash = 0.7;
+          }
+          if (factoryWordCd <= 0) {
+            factoryWordCd = 0.7;
+            spawnImpact(mx, 1.8, e.z, 'slap', '#ffd836', { word: 'CLASH!', accent: '#ff3b5c', ringRadius: 1.2, size: 0.8 });
+          }
+          pushCue('hit', { hitStyle: 'boing', combo, rpm: Math.round(spinSpeedRpm) });
+          break;
+        }
+        if (e.state !== 'approach') continue;
+      }
+
+      // The rival's glove sweeps across the front of its arena and swats whatever it passes.
+      if (gloveLive && e.hitCooldown <= 0 && e.x >= FACTORY_RIVAL_X - FACTORY_GLOVE_R - 0.9) {
+        const reach = e.r + 0.75;
+        if (segmentPointDist(gx0, gz0, gx1, gz1, e.x, e.z) <= reach) {
+          e.hitCooldown = 0.5;
+          e.hp -= isLaneWar ? 3 : 1;
+          e.hitFlash = 1;
+          if (e.hp <= 0) {
+            knockFactoryUnit(e, -1);
+            rivalBlocks++;
+            if (factoryWordCd <= 0) {
+              factoryWordCd = 0.6;
+              spawnImpact(e.x, 1.35, e.z, isHeavy ? 'slash' : 'slap', '#ff3b5c', { word: 'BLOCKED!', accent: '#ffffff', ringRadius: 1.5, size: 0.9 });
+            }
+            pushCue('bonk');
+            continue;
+          }
           // Armored Mega Unit shrugs off the rival's weapon and keeps barreling forward!
           e.squash = 0.68;
           cameraShake = Math.max(cameraShake, 0.2);
           spawnDebrisBurst(e.x, 1.2, e.z, 6, 'can', ['#ff2e55', '#29b6ff', '#ffd836'], 5.8, 1.0);
-          spawnImpact(e.x, 1.5, e.z, 'sparkle', '#ffd836', {
-            word: 'ARMOR!!',
-            accent: '#ffffff',
-            ringRadius: 1.9,
-            size: 1.05,
-          });
+          spawnImpact(e.x, 1.5, e.z, 'sparkle', '#ffd836', { word: 'ARMOR!!', accent: '#ffffff', ringRadius: 1.9, size: 1.05 });
           pushCue('hit', { hitStyle: 'clang', combo, rpm: Math.round(spinSpeedRpm) });
         }
       }
 
-      // BREACHED!! Unit slipped past or smashed through the rival's defense and BONKED the Rival Cyclist!
-      if (e.x >= rivalCoreX) {
-        e.state = 'knocked';
-        e.knockLife = 0;
-        e.vx = 5.5;
-        e.vy = 9.2;
-        e.vz = (ctx.rng() - 0.5) * 4.5;
-        e.spinV = 16;
-
+      // BREACHED!! The unit got past the glove and smashed into the rival.
+      if (e.x >= FACTORY_RIVAL_X - 0.5) {
+        knockFactoryUnit(e, 1);
         conveyorCuts++;
-        checkLinearRecordMilestone(rivalCoreX, 2.2, CONVEYOR_Z);
+        checkLinearRecordMilestone(FACTORY_RIVAL_X, 2.2, CONVEYOR_Z);
         waveKos++;
         totalKos++;
         combo++;
         if (combo > bestCombo) bestCombo = combo;
-        score += e.isGolden ? 420 : 240;
-        hype = Math.min(100, hype + 14);
-        ratingsPct = Math.min(100, ratingsPct + 2.5);
-        happyS = Math.max(happyS, 0.85);
-        rivalBonkedS = Math.max(rivalBonkedS, isHeavy ? 1.4 : 0.95);
-        cameraShake = Math.max(cameraShake, isHeavy ? 0.52 : 0.34);
-        cameraZoomPunch = Math.max(cameraZoomPunch, isHeavy ? 0.85 : 0.55);
-        hitstopS = Math.max(hitstopS, isHeavy ? 0.05 : 0.03);
-        triggerImpactFrame(isHeavy ? 0.065 : 0.045, '#ffd836');
-        spawnDebrisBurst(rivalCoreX, 1.45, CONVEYOR_Z, 12, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 7.2, 1.2);
-        spawnDebrisBurst(rivalCoreX, 1.6, CONVEYOR_Z, 10, 'coin', ['#ffd836', '#fff599'], 6.8, 1.1);
-        spawnImpact(rivalCoreX, 2.1, CONVEYOR_Z, 'crash', '#ffd836', {
-          word: isBossSiege && (conveyorCuts === 3 || conveyorCuts === 6)
+        const stunned = rivalBonkedS > 0;
+        score += (e.isGolden ? 420 : 240) + (stunned ? 120 : 0);
+        hype = Math.min(100, hype + 8);
+        ratingsPct = Math.min(100, ratingsPct + 1.6);
+        happyS = Math.max(happyS, 0.6);
+        if (!stunned) {
+          const dmg = isLaneWar
+            ? (e.isGolden ? 1.4 : 1) * tun.factoryLaneTowerDmg()
+            : (isHeavy ? (e.isGolden ? 0.34 : 0.22) : 0.085) * (inFrenzy ? 1.2 : 1);
+          rivalGuard = Math.max(0, rivalGuard - dmg);
+          rivalFlinchS = 0.18;
+        }
+        cameraShake = Math.max(cameraShake, isHeavy ? 0.4 : 0.18);
+        cameraZoomPunch = Math.max(cameraZoomPunch, isHeavy ? 0.6 : 0.25);
+        spawnDebrisBurst(FACTORY_RIVAL_X, 1.45, CONVEYOR_Z, 6, 'star', ['#ffd836', '#ff3b7d', '#ffffff'], 6.2, 1.0);
+        spawnDebrisBurst(FACTORY_RIVAL_X, 1.6, CONVEYOR_Z, 5, 'coin', ['#ffd836', '#fff599'], 5.8, 1.0);
+        const bossWord =
+          isBossSiege && (conveyorCuts === 3 || conveyorCuts === 6)
             ? 'SHIELD CRACKED!!'
             : isBossSiege && conveyorCuts >= 8
               ? 'EMPEROR K.O.!!'
-              : isHeavy
-                ? 'CRUSHED!!'
-                : 'BREACHED!!',
-          accent: '#ff3b7d',
-          ringRadius: isBossSiege ? 3.4 : 2.8,
-          size: isBossSiege ? 1.5 : 1.35,
-        });
-        if (isBossSiege && (conveyorCuts === 3 || conveyorCuts === 6)) {
+              : null;
+        if (bossWord || factoryWordCd <= 0) {
+          factoryWordCd = 0.45;
+          spawnImpact(FACTORY_RIVAL_X, 2.1, CONVEYOR_Z, 'crash', '#ffd836', {
+            word: bossWord ?? (isHeavy ? 'CRUSHED!!' : 'BREACHED!!'),
+            accent: '#ff3b7d',
+            ringRadius: isBossSiege ? 3.4 : 2.2,
+            size: isBossSiege ? 1.5 : 1.1,
+          });
+        }
+        if (bossWord === 'SHIELD CRACKED!!') {
           pushCue('boss_phase');
         } else {
           pushCue('golden', { hitStyle: isHeavy ? 'smash' : 'boing', combo, rpm: Math.round(spinSpeedRpm) });
         }
         pushCrowd('cheer', 1.6);
+
+        // Guard (or tower) broken: the big payoff moment.
+        if (!stunned && rivalGuard <= 0) {
+          rivalBonkedS = isLaneWar ? 3 : tun.factoryGuardBreakS();
+          score += 600;
+          hype = Math.min(100, hype + 18);
+          ratingsPct = Math.min(100, ratingsPct + 4);
+          happyS = Math.max(happyS, 1);
+          cameraShake = Math.max(cameraShake, 0.55);
+          cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
+          hitstopS = Math.max(hitstopS, 0.06);
+          triggerImpactFrame(0.07, '#ffd836');
+          spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
+          const word = isLaneWar ? 'OVERPOWERED!!' : 'GUARD BROKEN!!';
+          spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word, accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
+          pushCue('announce', { text: word, intensity: 1 });
+          pushCrowd('cheer', 0.5);
+          if (isLaneWar) {
+            // The rival's tower is down: clear its units off the belt and bank the win.
+            for (const o of enemies) if (o.state === 'approach' && o.side === 'rival') knockFactoryUnit(o, 1);
+            finishWave();
+            return;
+          }
+        }
         if (isBossSiege && conveyorCuts >= 8 && !bossDefeatedThisWave) {
           bossDefeatedThisWave = true;
           bossesDefeated++;
@@ -3908,6 +4122,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         loadingStalled,
         rivalAngle: +rivalAngle.toFixed(3),
         rivalBonkedS: +rivalBonkedS.toFixed(2),
+        rivalGuard: +rivalGuard.toFixed(3),
+        laneFront: +laneFront.toFixed(2),
         factoryCharge: +Math.min(1, factoryCharge).toFixed(3),
         balanceTilt: +balanceTilt.toFixed(3),
         balanceStack,

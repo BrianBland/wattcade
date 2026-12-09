@@ -519,9 +519,12 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     const pct = Math.max(0, Math.min(1, snap.conveyor.factoryCharge ?? 0));
     const isBoss = snap.weightClass === 'boss';
     const isHeavy = snap.weightClass === 'heavy' || isBoss;
+    const isLaneWar = snap.pairingId === 'duck_lanewar';
     const factoryLabel = isBoss
       ? 'EMPEROR SIEGE PRESS'
-      : snap.pairingId === 'factory_butts'
+      : isLaneWar
+        ? 'DUCK TUG-OF-WAR'
+        : snap.pairingId === 'factory_butts'
         ? 'JOGGER FACTORY STAMP'
         : isHeavy
           ? 'MEGA PRESS CHARGE'
@@ -544,6 +547,23 @@ function drawSprintCounter(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap:
     g.restore();
     g.lineWidth = 4;
     g.strokeStyle = '#ffd836';
+    g.stroke();
+
+    // Rival guard (tug-of-war: tower HP) — what you're wearing down. Sits on the rival's side of the screen.
+    const guard = Math.max(0, Math.min(1, snap.conveyor.rivalGuard ?? 1));
+    const stunned = (snap.conveyor.rivalBonkedS ?? 0) > 0.02;
+    const gw = 150;
+    const gh = 14;
+    const gx = Math.min(lay.safe.w / 2 - gw / 2 - 16, fw / 2 + gw / 2 + 36);
+    comicText(g, stunned ? 'STUNNED!' : isLaneWar ? 'RIVAL TOWER' : 'RIVAL GUARD', gx, -21, 15, stunned ? '#ffd836' : '#ff6b8a', { ink: 3, shadow: 2 });
+    g.beginPath();
+    g.rect(gx - gw / 2, -gh / 2 + 2, gw, gh);
+    g.fillStyle = '#18102e';
+    g.fill();
+    g.fillStyle = stunned ? '#ffd836' : guard < 0.35 ? '#ff7a3d' : '#ff3b5c';
+    g.fillRect(gx - gw / 2, -gh / 2 + 2, gw * (stunned ? 1 : guard), gh);
+    g.lineWidth = 3;
+    g.strokeStyle = '#ffffff';
     g.stroke();
     g.restore();
   }

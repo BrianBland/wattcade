@@ -5,7 +5,7 @@
 // `HudViewOffset` recenters the projection on the area above the shell HUD instead of nudging the look
 // target. Stages that grow (piano tower floors, plate stacks, orbit swarms) just widen their box and the
 // renderer eases toward it, which is the "dynamic zoom".
-import { climbLoadY } from '../sim/roster';
+import { climbLoadY, FACTORY_PRESS_X, FACTORY_RIVAL_X } from '../sim/roster';
 
 export interface StageFraming {
   /** World-space center of the content the rider must see. */
@@ -133,8 +133,15 @@ export function stageFraming(s: FramingInput): StageFraming {
   }
   switch (s.conveyor.mode) {
     case 'factory':
-      // Player press on the left (x ≈ -4.4) to the rival arena on the right (x ≈ +7.1).
-      return { cx: 1.1, cy: 1.5, cz: 1.45, halfW: 6.9, halfH: 3.2, pitch: 0.52 };
+      // The whole long belt: your bike + press on the left to the rival's arena on the right.
+      return {
+        cx: (FACTORY_PRESS_X - 3.2 + FACTORY_RIVAL_X + 2.6) / 2,
+        cy: 1.4,
+        cz: 1.45,
+        halfW: (FACTORY_RIVAL_X + 2.6 - (FACTORY_PRESS_X - 3.2)) / 2,
+        halfH: 3.0,
+        pitch: 0.55,
+      };
     case 'balance': {
       const stack = Math.max(1, s.conveyor.balanceStack ?? 1);
       const top = 3.6 + stack * 0.32;

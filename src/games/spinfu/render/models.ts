@@ -3,6 +3,7 @@
 // CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
 import * as THREE from 'three';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
+import { FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
 import { createTexBank, type TexBank, type TexId } from './textures';
 
 export interface MatFactory {
@@ -1433,7 +1434,13 @@ export function updateWeaponRig(
 }
 
 /** Build a high-craft Katamari 3D enemy mesh (with optional Golden Surge Halo & cel outlines)! */
-export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory, isGolden = false): THREE.Group {
+export function buildEnemyMesh(
+  kind: EnemyId,
+  variant: number,
+  mats: MatFactory,
+  isGolden = false,
+  side: 'player' | 'rival' = 'player',
+): THREE.Group {
   const g = new THREE.Group();
   const body = new THREE.Group();
   body.name = 'body';
@@ -1452,8 +1459,10 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
     }
 
     case 'ducks': {
+      // Tug-of-war rival ducks are crimson with a black bandana and angry brows.
       const bodyColors = ['#ffe02e', '#ff85d5', '#52e5ff'];
-      const duckMat = mats.toon(bodyColors[variant % bodyColors.length]!);
+      const isRivalDuck = side === 'rival';
+      const duckMat = mats.toon(isRivalDuck ? '#e8384f' : bodyColors[variant % bodyColors.length]!);
       const torso = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), duckMat);
       torso.scale.set(0.95, 0.84, 1.24);
       torso.position.y = 0.44;
@@ -1477,7 +1486,13 @@ export function buildEnemyMesh(kind: EnemyId, variant: number, mats: MatFactory,
       bill.scale.set(1.25, 1, 0.58);
       bill.position.set(0, 0.82, 0.56);
       body.add(bill);
-      addEyes(body, mats, 0.94, 0.47, 0.13, 0.065, false);
+      addEyes(body, mats, 0.94, 0.47, 0.13, 0.065, isRivalDuck);
+      if (isRivalDuck) {
+        const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 14), mats.toon('#1c1b29'));
+        bandana.rotation.x = Math.PI / 2;
+        bandana.position.set(0, 1.0, 0.2);
+        body.add(bandana);
+      }
       break;
     }
 
@@ -3023,6 +3038,8 @@ export interface ConveyorRig {
     loadingStalled?: boolean;
     rivalAngle?: number;
     rivalBonkedS?: number;
+    rivalGuard?: number;
+    laneWar?: boolean;
     factoryCharge?: number;
     balanceTilt?: number;
     balanceStack?: number;
@@ -3469,14 +3486,17 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   // 4) INVERTED FACTORY SIEGE RIG: Left Bike-Powered Stamping Press -> Belt -> Right Rival Cyclist Defensive Arena!
   const factoryProps = new THREE.Group();
   factoryProps.visible = false;
-  const factoryBelt = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.34, 2.85), beltMat);
-  factoryBelt.position.set(0.15, 0.34, 0);
+  // Long belt from the press (FACTORY_PRESS_X) to the front of the rival's glove sweep.
+  const beltX0 = FACTORY_PRESS_X + 0.3;
+  const beltX1 = FACTORY_RIVAL_X - FACTORY_GLOVE_R - 0.2;
+  const factoryBelt = new THREE.Mesh(new THREE.BoxGeometry(beltX1 - beltX0, 0.34, 2.85), beltMat);
+  factoryBelt.position.set((beltX0 + beltX1) / 2, 0.34, 0);
   factoryBelt.receiveShadow = true;
   factoryProps.add(factoryBelt);
   // Yellow-and-black industrial belt rails
   for (const sz of [-1.54, 1.54]) {
-    const fRail = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.42, 0.26), hazardMat);
-    fRail.position.set(0.15, 0.38, sz);
+    const fRail = new THREE.Mesh(new THREE.BoxGeometry(beltX1 - beltX0 + 0.2, 0.42, 0.26), hazardMat);
+    fRail.position.set((beltX0 + beltX1) / 2, 0.38, sz);
     factoryProps.add(fRail);
   }
   // Bike-powered drive conduit from player bike on the LEFT (x = -4.35) into the Stamping Press (x = -2.1)
@@ -3485,12 +3505,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
     mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.35 }),
   );
   factoryDriveShaft.rotation.z = Math.PI / 2;
-  factoryDriveShaft.position.set(-3.15, 0.95, 0);
+  factoryDriveShaft.position.set(FACTORY_PRESS_X - 1.1, 0.95, 0);
   factoryProps.add(factoryDriveShaft);
 
   // Heavy Cartoon Industrial Stamping Press Arch at x = -2.05!
   const pressArch = new THREE.Group();
-  pressArch.position.set(-2.05, 0, 0);
+  pressArch.position.set(FACTORY_PRESS_X, 0, 0);
   for (const sz of [-1.45, 1.45]) {
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 3.65, 0.56), mats.toon('#2d364d'));
     pillar.position.set(0, 1.82, sz);
@@ -3515,7 +3535,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
   // Rival Cyclist Mini-Turntable Arena on the RIGHT at x = +4.65!
   const rivalArena = new THREE.Group();
-  rivalArena.position.set(4.65, 0, 0);
+  rivalArena.position.set(FACTORY_RIVAL_X, 0, 0);
   const rivalPad = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.48, 0.42, 24), mats.toon('#2b1540'));
   rivalPad.position.y = 0.24;
   rivalArena.add(rivalPad);
@@ -3624,9 +3644,29 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   rivalWeaponPivot.add(rivalGlove);
   rivalArena.add(rivalWeaponPivot);
 
+  // Tug-of-war: the rival's own little duck gate, just outside its glove sweep.
+  const rivalGate = new THREE.Group();
+  rivalGate.position.set(FACTORY_RIVAL_GATE_X + 0.35, 0, 0);
+  // Back post + cantilevered beam only, so the gate never hides the clash at the front line.
+  const gatePost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.6, 0.45), mats.toon('#8f1d45'));
+  gatePost.position.set(0, 1.3, -1.6);
+  rivalGate.add(gatePost);
+  const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 2.6), mats.toon('#ff2442'));
+  gateBeam.position.set(0, 2.75, -0.6);
+  rivalGate.add(gateBeam);
+  rivalGate.visible = false;
+  factoryProps.add(rivalGate);
+
   factoryProps.add(rivalArena);
   enableShadows(factoryProps);
   addToonOutlines(factoryProps, mats, 0.036);
+
+  // Rival guard dome (diegetic guard meter): fades and flickers as breaches wear it down, gone while stunned.
+  const guardMat = new THREE.MeshBasicMaterial({ color: '#ff4d7a', transparent: true, opacity: 0.22, depthWrite: false });
+  const guardDome = new THREE.Mesh(new THREE.SphereGeometry(1.0, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), guardMat);
+  guardDome.scale.set(FACTORY_GLOVE_R + 0.5, 2.6, FACTORY_GLOVE_R + 0.5);
+  guardDome.position.y = 0.45;
+  rivalArena.add(guardDome);
   root.add(factoryProps);
 
   // 5) WAITER ON A BIKE TIGHTROPE RIG: Dynamic Sagging High-Wire Cable + Circus End Towers + Towering Wobbling Silver Platter!
@@ -4252,6 +4292,8 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       loadingStalled = false,
       rivalAngle = 0,
       rivalBonkedS = 0,
+      rivalGuard = 1,
+      laneWar = false,
       factoryCharge = 0,
       balanceTilt = 0,
       balanceStack = 1,
@@ -4405,6 +4447,11 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
         for (const rw of rivalWheels) rw.rotation.x = rivalAngle * 2.2;
         if (rivalLegs[0]) rivalLegs[0].rotation.x = Math.sin(rivalAngle * 2.2) * 0.65;
         if (rivalLegs[1]) rivalLegs[1].rotation.x = Math.sin(rivalAngle * 2.2 + Math.PI) * 0.65;
+        rivalGate.visible = laneWar;
+        const g = Math.max(0, Math.min(1, rivalGuard));
+        guardDome.visible = rivalBonkedS <= 0.02 && g > 0.01;
+        guardMat.opacity = (0.08 + g * 0.2) * (g < 0.35 ? 0.6 + Math.abs(Math.sin(t * 18)) * 0.4 : 1);
+        guardMat.color.set(g < 0.35 ? '#ff7a3d' : '#ff4d7a');
         rivalStars.visible = rivalBonkedS > 0.02;
         if (rivalStars.visible) {
           rivalStars.rotation.y = t * 7.5;
@@ -4508,6 +4555,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
       gatorEyeMat.dispose();
       barFillMat.dispose();
       bandMat.dispose();
+      guardMat.dispose();
     },
   };
 }

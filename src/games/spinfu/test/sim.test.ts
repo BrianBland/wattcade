@@ -763,6 +763,59 @@ describe('Spin-Fu deterministic simulation', () => {
     expect((heavy.sim.snapshot() as SpinFuSnapshot).conveyor.cuts).toBeGreaterThanOrEqual(3);
   });
 
+  it('makes the factory rival fight back: it blocks units and only a broken guard stuns it', () => {
+    const s = makeSession('cadence-follow', 223, { pairing: 'factory_ducks' });
+    let blocked = 0;
+    let breached = 0;
+    let broke = false;
+    let stunnedWithGuardLeft = false;
+    const seen = new Set<number>();
+    for (let i = 0; i < 30 * 34; i++) {
+      s.step(1);
+      const snap = s.sim.snapshot() as SpinFuSnapshot;
+      for (const im of snap.impacts) {
+        if (seen.has(im.id)) continue;
+        seen.add(im.id);
+        if (im.word === 'BLOCKED!') blocked++;
+        if (im.word === 'BREACHED!!') breached++;
+        if (im.word === 'GUARD BROKEN!!') broke = true;
+      }
+      if ((snap.conveyor.rivalBonkedS ?? 0) > 0 && (snap.conveyor.rivalGuard ?? 1) > 0.5) stunnedWithGuardLeft = true;
+      if (snap.phase === 'grade') break;
+    }
+    expect(blocked).toBeGreaterThan(0);
+    expect(breached).toBeGreaterThan(blocked);
+    expect(broke).toBe(true);
+    expect(stunnedWithGuardLeft).toBe(false);
+  });
+
+  it('runs the duck tug-of-war: cruising pushes the line and overpowers the rival tower; coasting gets jammed', () => {
+    const run = (script: string) => {
+      const s = makeSession(script, 7, { pairing: 'duck_lanewar' });
+      const words = new Set<string>();
+      let sawRivalDuck = false;
+      let minGuard = 1;
+      for (let i = 0; i < 30 * 50; i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as SpinFuSnapshot;
+        if (snap.pairingId !== 'duck_lanewar') break;
+        for (const im of snap.impacts) if (im.word) words.add(im.word);
+        if (snap.enemies.some((e) => e.side === 'rival')) sawRivalDuck = true;
+        minGuard = Math.min(minGuard, snap.conveyor.rivalGuard ?? 1);
+        if (snap.phase === 'grade') break;
+      }
+      return { words, sawRivalDuck, minGuard };
+    };
+    const cruise = run('cadence-follow');
+    expect(cruise.sawRivalDuck).toBe(true);
+    expect(cruise.words.has('CLASH!')).toBe(true);
+    expect(cruise.words.has('OVERPOWERED!!')).toBe(true);
+    const coast = run('idle');
+    expect(coast.sawRivalDuck).toBe(true);
+    expect(coast.words.has('JAMMED!')).toBe(true);
+    expect(coast.minGuard).toBe(1);
+  });
+
   it('runs bike-powered PR D modes: Waiter Tightrope Balance, Bike Carnival Slingshot, and Bike Piano Hoist', () => {
     // 1. Waiter Tightrope Balance: cadence-follow stacks courses & scores COURSE UP!!; idle tilts & wobbles TOO SLOW!!
     const bal = makeSession('cadence-follow', 239, { pairing: 'waiter_tightrope' });
@@ -952,8 +1005,8 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(sawSwatPrompt).toBe(true);
   });
 
-  it('runs all 8 PR 3 expansion stages (34 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
-    expect(ROSTER.length).toBe(34);
+  it('runs all 8 PR 3 expansion stages (35 total) cleanly with boss shield cracks, balloon blitz, espresso hoist, and alpine cablecar', () => {
+    expect(ROSTER.length).toBe(35);
 
     // 1. boss_rival_mech: stamps heavy siege units and cracks shields -> boss-defeated / breaches
     const bossMech = makeSession('target-follow', 501, { pairing: 'boss_rival_mech' });

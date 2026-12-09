@@ -1458,6 +1458,55 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'ooh',
   },
   {
+    // Duck Tug-of-War: both presses stamp ducks that clash mid-belt; out-pedal the rival to push the front
+    // line into its tower (sim.ts updateFactorySiege, isLaneWar). Hard surges stamp armored mega ducks.
+    id: 'duck_lanewar',
+    mode: 'factory',
+    weightClass: 'cruise',
+    structure: 'steady',
+    sprintCueRpm: 104,
+    sprintRpmMin: 98,
+    twistLabel: 'PUSH THE LINE!!',
+    weapon: {
+      id: 'factory_belt',
+      name: 'Duck Tug-of-War',
+      weightClass: 'cruise',
+      headCount: 1,
+      orbitRadius: 2.0,
+      headRadius: 1.2,
+      centrifugalReach: 0,
+      knockback: 12,
+      hitStyle: 'boing',
+      impactStyle: 'splash',
+      hitstopS: 0.025,
+      color: '#ffd836',
+      accent: '#ff3b5c',
+    },
+    enemy: {
+      id: 'ducks',
+      name: 'Duck Brigade',
+      hp: 1,
+      speed: 3.6,
+      radius: 0.62,
+      mass: 0.8,
+      formation: 'conveyor',
+      variants: 3,
+      deathMode: 'launch',
+    },
+    durationMinS: 40,
+    durationMaxS: 50,
+    targetFtp: 0.72,
+    cueRpm: 90,
+    rpmMin: 80,
+    rpmMax: 104,
+    zoneMin: 2,
+    zoneMax: 3,
+    callout: 'PUSH!',
+    sprintUnit: 'BREACHES',
+    locale: 'factory',
+    crowdIntro: 'cheer',
+  },
+  {
     id: 'bubble_parade',
     mode: 'orbit',
     weightClass: 'feather',
@@ -1545,6 +1594,14 @@ export const ROSTER: readonly WavePairing[] = [
     crowdIntro: 'ah',
   },
 ];
+
+/** Factory siege belt (world X): your stamping press on the left, the rival cyclist's arena on the right. */
+export const FACTORY_PRESS_X = -6.6;
+export const FACTORY_RIVAL_X = 7.2;
+/** Duck tug-of-war: where the rival's own units pop out (just outside its glove sweep). */
+export const FACTORY_RIVAL_GATE_X = 4.4;
+/** Radius of the rival's spinning glove arm. */
+export const FACTORY_GLOVE_R = 2.05;
 
 /** Piano Hoist skyscraper: storey height (world units) and how many storeys stand below the roof crane. */
 export const CLIMB_FLOOR_H = 2.4;

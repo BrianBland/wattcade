@@ -247,6 +247,8 @@ export interface EnemyState {
   clingAngle: number;
   isBoss: boolean;
   clusterId: number;
+  /** Factory tug-of-war: which press stamped this unit (absent = player / not a factory unit). */
+  side?: 'player' | 'rival';
 }
 
 export interface FloorMessItem {
@@ -384,6 +386,10 @@ export interface ConveyorState {
   rivalAngle?: number;
   /** Inverted Factory Siege: seconds remaining on rival cyclist's bonk stars/squash. */
   rivalBonkedS?: number;
+  /** Inverted Factory Siege: 0..1 rival guard (tug-of-war: tower HP); breaking it stuns the rival. */
+  rivalGuard?: number;
+  /** Duck tug-of-war: world X of your foremost duck (the front line). */
+  laneFront?: number;
   /** Inverted Factory Siege: 0..1 factory stamping press charge progress. */
   factoryCharge?: number;
   /** Waiter Tightrope Balance: -1 (too slow/left) .. 0 (level) .. +1 (too fast/right) tray tilt. */

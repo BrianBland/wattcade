@@ -1248,8 +1248,8 @@ function buildWeaponMount(id: WeaponId, mats: MatFactory): { mount: THREE.Group;
   bolt.position.set(1.08, 0.02, 0);
   mount.add(bolt);
 
-  if (id === 'noodles') {
-    // Pool noodle attaches directly to the collar bracket — no rigid shaft!
+  if (id === 'noodles' || id === 'salmon') {
+    // Pool noodle / giant salmon (held by its tail clamp) attach straight to the collar bracket — no rigid shaft!
   } else if (isChain) {
     const chainMat = mats.toon(id === 'wrecking_ball' ? '#ffd000' : '#4a546b');
     for (let i = 0; i < 9; i++) {
@@ -1343,6 +1343,11 @@ export function buildWeaponRig(id: WeaponId, headCount: number, accent: string, 
   return { root, arms, weaponId: id };
 }
 
+/** Salmon head-space geometry: tail clamp at -0.66 (fishGroup x 0.32 + clamp -0.98), nose ≈ +1.22. */
+const SALMON_CLAMP_OFFSET = 0.66;
+const SALMON_LEN = 1.88;
+const SALMON_TAIL_X = 1.12;
+
 export function updateWeaponRig(
   rig: WeaponRig,
   reach: number,
@@ -1357,7 +1362,8 @@ export function updateWeaponRig(
   const span = Math.max(0.6, reach - startX - 0.2);
   const isHeavy = weightClass === 'heavy' || weightClass === 'boss';
   const isNoodle = rig.weaponId === 'noodles';
-  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans' || rig.weaponId === 'salmon';
+  const isSalmon = rig.weaponId === 'salmon';
+  const isFlex = rig.weaponId === 'dusters' || rig.weaponId === 'gloves' || rig.weaponId === 'fans';
   const dragLag = Math.min(isHeavy ? 0.72 : 0.45, (spinRpm / 110) * (isHeavy ? 0.42 : 0.24));
   const rpmSmear = Math.max(0, Math.min(0.26, ((spinRpm - 55) / 70) * (isHeavy ? 0.14 : 0.2) + (fever ? 0.06 : 0)));
   // Elastic impact squash & damped wobble when heavy weapons connect!
@@ -1384,6 +1390,19 @@ export function updateWeaponRig(
         // Gentle droop down when slow, bouncy vertical flop wave while spinning!
         jNode.rotation.z = -droopFactor * 0.15 * w + Math.cos(t * 11 - j * 0.95) * (0.06 + 0.07 * w);
       }
+    } else if (isSalmon) {
+      // One huge frozen fish swung by the tail: clamp sits on the hub bracket, nose reaches past the hit radius.
+      // Its girth grows with its length so the visual heft matches the heavy resistance.
+      const sx = Math.max(1, (reach + 0.55 - SALMON_TAIL_X) / SALMON_LEN);
+      const girth = Math.min(2.3, Math.max(1.45, sx * 0.8)) * (fever ? 1.05 + Math.sin(t * 14) * 0.04 : 1);
+      const squash = 1 + hitWobble * 0.5;
+      a.head.scale.set(sx * squash, girth / Math.sqrt(squash), girth / Math.sqrt(squash));
+      // Lags behind the sweep and sags when slow; pivots about the tail clamp, not its middle.
+      const lag = Math.min(0.32, (spinRpm / 110) * 0.22) + Math.sin(t * 9) * 0.03 - recoil * 0.4;
+      const sag = Math.max(0, 1 - spinRpm / 70) * 0.12;
+      a.head.rotation.set(0, lag, -sag);
+      const d = SALMON_CLAMP_OFFSET * sx;
+      a.head.position.set(SALMON_TAIL_X + d * Math.cos(lag) * Math.cos(sag), -d * Math.sin(sag), -d * Math.sin(lag));
     } else {
       a.head.position.set(reach, 0, a.isChain ? -dragLag : isHeavy ? -dragLag * 0.28 : 0);
       const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;

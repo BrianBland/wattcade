@@ -193,7 +193,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     factoryRivalSpin: ctx.tuning.num('factoryRivalSpin', 4.6, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on swarm stages'),
     factoryHeavyRivalSpin: ctx.tuning.num('factoryHeavyRivalSpin', 3.8, 2, 9, 0.2, 'Factory siege: rival glove spin (rad/s) on heavy/boss stages'),
     balanceEncoreMaxS: ctx.tuning.num('balanceEncoreMaxS', 60, 0, 180, 5, 'Tightrope: longest overtime encore once the normal wave time is up (ends earlier when the last plate falls)'),
-    balanceEncoreRampS: ctx.tuning.num('balanceEncoreRampS', 20, 5, 120, 1, 'Tightrope: encore seconds per extra step of difficulty'),
+    balanceEncoreRampS: ctx.tuning.num('balanceEncoreRampS', 12, 2, 120, 1, 'Tightrope: encore seconds per extra step of difficulty'),
+    balanceEncoreGust: ctx.tuning.num('balanceEncoreGust', 0.4, 0, 1, 0.02, 'Tightrope: extra gust push in the encore (an uncountered gust knocks plates off)'),
+    balanceEncoreJitter: ctx.tuning.num('balanceEncoreJitter', 0.012, 0, 0.1, 0.002, 'Tightrope: unpredictable platter wobble added per encore second (so nobody balances forever)'),
     balanceRamp: ctx.tuning.num('balanceRamp', 1, 0, 2, 0.1, 'Tightrope: how fast the act gets harder (narrower sweet spot, stronger sway and gusts)'),
     factoryGuardBreakS: ctx.tuning.num('factoryGuardBreakS', 3.2, 1, 6, 0.2, 'Factory siege: seconds the rival stays stunned after its guard breaks'),
     factoryLaneRivalSpin: ctx.tuning.num('factoryLaneRivalSpin', 2.4, 1, 8, 0.2, 'Duck tug-of-war: rival glove spin (rad/s)'),
@@ -364,6 +366,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let balanceEncore = false;
   let balanceBaseS = 45;
   let balanceSweet = 0.48;
+  let balanceJitter = 0;
+  let balanceJitterTarget = 0;
+  let balanceJitterT = 0;
   let windDir: -1 | 0 | 1 = 0;
   let windTimer = 7.5;
   let windFlip = 1;
@@ -823,6 +828,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     balanceEncore = false;
     balanceBaseS = pick.durationS;
     balanceSweet = 0.48;
+    balanceJitter = 0;
+    balanceJitterTarget = 0;
+    balanceJitterT = 0;
     windDir = 0;
     windTimer = 8.0;
     windFlip = 1;
@@ -2459,10 +2467,19 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // The act gets harder the longer it runs: 0 at the start, 1 when the normal wave time is up, then +1 every
     // `balanceEncoreRampS` of encore, so gusts eventually beat a rider who doesn't counter them with cadence.
     const mainRamp = Math.min(1, phaseT / Math.max(1, balanceBaseS));
-    const encoreRamp = balanceEncore ? Math.max(0, phaseT - balanceBaseS) / tun.balanceEncoreRampS() : 0;
-    const ramp = Math.min(4, (mainRamp + encoreRamp) * tun.balanceRamp());
-    balanceSweet = 0.48 - ramp * 0.07;
-    const dropAt = 0.82 - ramp * 0.07;
+    const encoreS = balanceEncore ? Math.max(0, phaseT - balanceBaseS) : 0;
+    const encoreRamp = encoreS / tun.balanceEncoreRampS();
+    const ramp = Math.min(9, (mainRamp + encoreRamp) * tun.balanceRamp());
+    balanceSweet = Math.max(0.1, 0.48 - ramp * 0.06);
+    const dropAt = Math.max(0.24, 0.82 - ramp * 0.07);
+    // Encore wobble: a random lurch picked every ~0.6 s that grows with encore time. Reaction lag means even a
+    // rider who counters every gust perfectly eventually loses the platter.
+    balanceJitterT -= dt;
+    if (balanceJitterT <= 0) {
+      balanceJitterT = 0.45 + ctx.rng() * 0.35;
+      balanceJitterTarget = (ctx.rng() * 2 - 1) * encoreS * tun.balanceEncoreJitter();
+    }
+    balanceJitter += (balanceJitterTarget - balanceJitter) * Math.min(1, dt * 3);
 
     beltSpeed = cadence >= 25 ? 1.8 + (cadence / 90) * 1.8 : 0.3;
     beltOffset = (beltOffset + beltSpeed * dt) % 1.0;
@@ -2474,7 +2491,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (windDir === 0) {
           windDir = (windFlip > 0 ? 1 : -1) as -1 | 1;
           windFlip = -windFlip;
-          windTimer = 5.5;
+          windTimer = balanceEncore ? 4 + ctx.rng() * 2.5 : 5.5;
           spawnImpact(0, 3.8, CONVEYOR_Z, 'wind', '#7ceeff', {
             word: windDir < 0 ? '← CIRCUS GUST!!' : 'CIRCUS GUST!! →',
             accent: '#ffffff',
@@ -2496,7 +2513,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     // Target tilt: negative = too slow (leaning left), positive = too fast (leaning right), 0 = dead-center!
-    const sway = Math.sin(t * (1.7 + ramp * 0.5)) * (0.1 + ramp * 0.05) + windDir * (0.22 + ramp * 0.07);
+    const sway = Math.sin(t * (1.7 + Math.min(4, ramp) * 0.5)) * (0.1 + ramp * 0.05) + windDir * (0.22 + ramp * 0.07 + (balanceEncore ? tun.balanceEncoreGust() : 0)) + balanceJitter;
     const rawTilt = inSpinUpGrace
       ? sway * 0.4
       : Math.max(-1, Math.min(1, (cadence - targetMid) / 22 + sway));
@@ -2512,7 +2529,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
       // Every 3.4s of smooth tightrope balance stacks another fancy course!
       // Encore courses take longer to earn, so a slipping act can't simply re-stack its way out.
-      const holdForCourse = 3.4 * (1 + encoreRamp * 0.6);
+      const holdForCourse = 3.4 * (1 + encoreRamp);
       if (balanceHoldS >= holdForCourse) {
         balanceHoldS -= holdForCourse;
         balanceStack = Math.min(balanceEncore ? BALANCE_MAX_STACK : 6, balanceStack + 1);
@@ -2539,7 +2556,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
     } else if (!inSpinUpGrace && Math.abs(balanceTilt) >= dropAt && balanceWobbleCd <= 0) {
       // Strayed too far slow or fast — a porcelain plate tumbles off with comedy clatter (no Game Over!)
-      balanceWobbleCd = balanceEncore ? 1.5 : 2.1;
+      balanceWobbleCd = balanceEncore ? 1.0 : 2.1;
       balanceHoldS = Math.max(0, balanceHoldS - 1.2);
       // Main act: the last plate is glued on (no game over). Encore: drop the last one and the act is over.
       balanceStack = Math.max(balanceEncore ? 0 : 1, balanceStack - 1);

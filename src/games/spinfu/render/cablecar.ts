@@ -20,6 +20,8 @@ const GROUND_BELOW_CABLE = 6.4;
 const WRAP = 48;
 const PYLON_SPACING = 24;
 const RETURN_Z = -3.0;
+/** Share of rides up the mountain that meet the yeti. */
+const YETI_CHANCE = 0.33;
 
 export interface CableCarRig {
   root: THREE.Group;
@@ -325,6 +327,95 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
   }
   root.add(station);
 
+  // --- Skiers carving down the slope, and (rarely) a yeti chasing one of them ---
+  const jacketCols = ['#ff3b7d', '#ffd836', '#2c82ff', '#ff8822'];
+  const makeSkier = (col: string) => {
+    const g = new THREE.Group();
+    const lean = new THREE.Group();
+    lean.rotation.z = -0.35; // tuck forward, downhill is +X
+    g.add(lean);
+    for (const sz of [-0.16, 0.16]) {
+      const ski = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.12), mats.toon('#1c1b29'));
+      ski.position.set(0.1, 0.03, sz);
+      g.add(ski);
+    }
+    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.42, 4, 8), mats.toon('#3a2a4d'));
+    legs.position.y = 0.42;
+    lean.add(legs);
+    const jacket = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.36, 4, 8), mats.toon(col));
+    jacket.position.y = 0.98;
+    lean.add(jacket);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), mats.toon('#ffdfc4'));
+    head.position.y = 1.46;
+    lean.add(head);
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mats.toon(col));
+    beanie.position.y = 1.5;
+    lean.add(beanie);
+    for (const sz of [-0.3, 0.3]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 5), mats.toon('#d8e6f5'));
+      pole.position.set(-0.25, 0.6, sz);
+      pole.rotation.z = 0.6;
+      lean.add(pole);
+    }
+    g.rotation.z = -CABLE_SLOPE;
+    return g;
+  };
+  interface Skier {
+    obj: THREE.Group;
+    base: number;
+    z: number;
+    speed: number;
+    phase: number;
+  }
+  const skiers: Skier[] = [
+    // Lanes sit behind the haul line (z < 0) so they read on the slope above the HUD and never clip the cabin.
+    { obj: makeSkier(jacketCols[0]!), base: 10, z: -4.2, speed: 2.6, phase: 0 },
+    { obj: makeSkier(jacketCols[1]!), base: -6, z: -7.0, speed: 3.4, phase: 1.7 },
+    { obj: makeSkier(jacketCols[2]!), base: 22, z: 1.2, speed: 2.1, phase: 3.1 },
+    { obj: makeSkier(jacketCols[3]!), base: 4, z: -10.0, speed: 2.8, phase: 4.4 },
+  ];
+  for (const sk of skiers) root.add(sk.obj);
+
+  const yeti = new THREE.Group();
+  {
+    const furMat = mats.toon('#dde9ff');
+    const bodyY = new THREE.Mesh(new THREE.SphereGeometry(1.0, 14, 12), furMat);
+    bodyY.scale.set(1, 1.25, 0.9);
+    bodyY.position.y = 1.5;
+    yeti.add(bodyY);
+    const headY = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), furMat);
+    headY.position.y = 2.9;
+    yeti.add(headY);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), mats.toon('#6aa8d8'));
+    face.scale.set(1, 0.9, 0.5);
+    face.position.set(0, 2.82, 0.42);
+    yeti.add(face);
+    for (const sx of [-0.14, 0.14]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), mats.toon('#12121b'));
+      eye.position.set(sx, 2.92, 0.6);
+      yeti.add(eye);
+    }
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.06), mats.toon('#3a1a2e'));
+    mouth.position.set(0, 2.68, 0.6);
+    yeti.add(mouth);
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Group();
+      arm.name = sx < 0 ? 'armL' : 'armR';
+      arm.position.set(sx * 0.95, 2.1, 0);
+      const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.9, 4, 8), furMat);
+      limb.position.y = 0.55;
+      arm.add(limb);
+      yeti.add(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.5, 4, 8), furMat);
+      leg.position.set(sx * 0.45, 0.4, 0);
+      yeti.add(leg);
+    }
+  }
+  yeti.visible = false;
+  root.add(yeti);
+  const yetiArmL = yeti.getObjectByName('armL');
+  const yetiArmR = yeti.getObjectByName('armR');
+
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
@@ -338,6 +429,12 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
   const tmp = new THREE.Vector3();
   let dist = 0;
   let riderTilt = 0;
+  // Rare yeti: rolled once per ride up (renderer-only flavor, so Math.random is fine here).
+  let lastPct = 0;
+  let yetiAtPct = -1;
+  let yetiS = 0; // slope position of the yeti once it appears
+  let yetiOn = false;
+  let quarry: Skier | null = null;
   const flag = station.getObjectByName('flag');
 
   function place(p: Prop): void {
@@ -365,8 +462,51 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
     update({ active, t, dt, angle, speed, pct, stalled }) {
       root.visible = active;
       if (!active) return;
-      dist += Math.max(0, speed) * Math.max(0, Math.min(0.1, dt));
+      const step = Math.max(0, Math.min(0.1, dt));
+      dist += Math.max(0, speed) * step;
       for (const p of props) place(p);
+
+      // Skiers carve slaloms downhill on top of the scroll, so they pass even while we stall.
+      for (const sk of skiers) {
+        const sPos = wrapS(sk.base - dist - t * sk.speed);
+        onSnow(sPos, 0, tmp);
+        const slalom = Math.sin(t * 1.6 + sk.phase);
+        sk.obj.position.set(tmp.x, snowYAt(tmp.x) + 0.02, sk.z + slalom * 0.9);
+        sk.obj.rotation.y = -slalom * 0.45;
+      }
+
+      // A new ride up (progress reset) rolls the yeti: ~1 in 3 rides, somewhere mid-climb.
+      if (pct + 5 < lastPct || (lastPct === 0 && pct > 0 && yetiAtPct < 0)) {
+        yetiAtPct = Math.random() < YETI_CHANCE ? 25 + Math.random() * 45 : 999;
+        yetiOn = false;
+      }
+      lastPct = pct;
+      if (!yetiOn && pct >= yetiAtPct) {
+        yetiOn = true;
+        yetiS = 13;
+        // Recruit whichever skier is furthest off screen as the yeti's (very startled) quarry, just downhill
+        // of it, so nobody visibly teleports.
+        let best = 0;
+        for (let i = 1; i < skiers.length; i++) {
+          const si = Math.abs(wrapS(skiers[i]!.base - dist - t * skiers[i]!.speed));
+          if (si > Math.abs(wrapS(skiers[best]!.base - dist - t * skiers[best]!.speed))) best = i;
+        }
+        quarry = skiers[best]!;
+        quarry.base = yetiS + 2.4 + dist + t * quarry.speed;
+        quarry.z = -4.2;
+      }
+      if (yetiOn && quarry) {
+        yetiS -= step * (Math.max(0, speed) + quarry.speed);
+        yeti.visible = yetiS > -16;
+        onSnow(yetiS, 0, tmp);
+        const bound = Math.abs(Math.sin(t * 7));
+        yeti.position.set(tmp.x, snowYAt(tmp.x) + bound * 0.5, quarry.z - 0.4);
+        yeti.rotation.y = 0.5;
+        if (yetiArmL) yetiArmL.rotation.z = 0.55 + Math.sin(t * 9) * 0.4;
+        if (yetiArmR) yetiArmR.rotation.z = -0.55 - Math.sin(t * 9 + 1) * 0.4;
+      } else {
+        yeti.visible = false;
+      }
 
       // Station rides in from up the hill during the last ~30% and docks right at 100%.
       const sStation = Math.max(0, (100 - pct) * 0.42) + 3.4;

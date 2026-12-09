@@ -146,7 +146,7 @@ export function stageFraming(s: FramingInput): StageFraming {
     case 'loading':
       if (s.pairingId === 'sky_cablecar') {
         // Gondola hanging from the inclined haul cable, with the mountainside streaming below (cablecar.ts).
-        return { cx: -1.2, cy: 4.1, cz: 1.45, halfW: 6.6, halfH: 3.6, pitch: 0.24 };
+        return { cx: -1.2, cy: 3.0, cz: 1.45, halfW: 6.8, halfH: 4.0, pitch: 0.26 };
       }
       return { cx: -0.6, cy: 1.8, cz: 1.45, halfW: 6.4, halfH: 2.9, pitch: 0.42 };
     default:

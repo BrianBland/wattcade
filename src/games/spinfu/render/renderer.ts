@@ -355,11 +355,12 @@ export class SpinFuRenderer implements GameRenderer {
     this.riderRig.frontWheel.rotation.x = crankAngle * 2.2;
     this.riderRig.rearWheel.rotation.x = crankAngle * 2.2;
 
-    // True circular 3D pedaling stroke!
-    this.riderRig.leftLeg.position.y = 0.64 + Math.sin(crankAngle) * 0.15;
-    this.riderRig.leftLeg.position.z = -0.02 + Math.cos(crankAngle) * 0.13;
-    this.riderRig.rightLeg.position.y = 0.64 - Math.sin(crankAngle) * 0.15;
-    this.riderRig.rightLeg.position.z = -0.02 - Math.cos(crankAngle) * 0.13;
+    // Circular pedal stroke that follows the crank arms: crankSet.rotation.x = +a rolls the bike forward
+    // (+Z local), so the right pedal starts at the top and sweeps forward (y = cos a, z = sin a).
+    this.riderRig.rightLeg.position.y = 0.64 + Math.cos(crankAngle) * 0.15;
+    this.riderRig.rightLeg.position.z = -0.02 + Math.sin(crankAngle) * 0.13;
+    this.riderRig.leftLeg.position.y = 0.64 - Math.cos(crankAngle) * 0.15;
+    this.riderRig.leftLeg.position.z = -0.02 - Math.sin(crankAngle) * 0.13;
 
     // Animated hero scarf billows faster with RPM, and whips UPWARD in follow-through during mid-air curtain drops!
     const scarfSpeed = 6 + Math.min(24, snap.weapon.spinRpm * 0.18);

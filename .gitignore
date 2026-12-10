@@ -25,3 +25,9 @@ out
 /docs/visual-polish/dungeon/*.png
 /docs/visual-polish/dungeon/*.gif
 __pycache__/
+
+# Art Lab studies are local iteration scratch (docs/ART_LAB.md): only the bundled examples are tracked.
+# Keep a study's rounds on an art branch with `git add -f`; land only the chosen asset on main.
+/dev/art-lab/studies/*
+!/dev/art-lab/studies/_examples/
+/dev/art-lab/studies/_examples/*/feedback.jsonl

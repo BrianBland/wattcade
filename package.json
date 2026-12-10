@@ -14,6 +14,7 @@
     "check:fast": "scripts/ci/check-fast.sh",
     "sim": "tsx scripts/sim.ts",
     "sim:all": "tsx scripts/sim.ts --all",
+    "art": "tsx scripts/art-lab/cli.ts",
     "deploy": "vite build && wrangler deploy",
     "snap:watershed": "tsx scripts/watershed-snap.ts",
     "capture:cards": "tsx scripts/capture-cards.ts",

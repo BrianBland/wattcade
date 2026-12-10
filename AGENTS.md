@@ -7,6 +7,7 @@ Consult the guide matching the area you are editing (each feature folder also ke
 - **`src/games/AGENTS.md`** — Cycling-first pacing & cadence/power enforcement, meta-variance & telegraphing, cartoon game feel (`core/feel.ts`), FTMS resistance calibration (`core/resistanceCal.ts`), Three.js mobile/iPad pooling (`games/kit/threeFx.ts`), BLE-sized forgiveness windows, fill-rate-first performance, and property/endurance testing.
 - **`src/shell/AGENTS.md`** — Shell `services.ts` seam, HUD text/accessibility contracts, per-player `ProfileSettings` plumbing, `[data-reduced-motion="true"]` CSS parity, and interface/responsiveness rules (Hick/Fitts, controller focus, instant feedback, graceful degradation).
 - **`src/audio/AGENTS.md`** — Single `AudioContext` + master soft limiter, global voice budget (`claimAudioVoice`), organic jitter vs. musical pitch, external-media ducking, adaptive music and audio LOD.
+- **`docs/ART_LAB.md`** — Art iteration (2D and 3D): variant studies with axes/rounds, grid/compare/focus viewer with lighting presets and layer toggles (desktop + phone), verdicts, attribute votes and pinned notes saved with their exact view, `npm run art -- new|capture|digest|resolve`. Studies are local scratch; only the chosen asset lands on main (skill: `.claude/skills/art-lab`).
 - **`docs/GAME_POLISH.md`** — The polish loop (pick the least-recently-polished game, capture, audit, ship 1–3 small commits, log in its `NOTES.md`, promote lessons into these guides) and the game-dev vocabulary as audit lenses, with an explicit out-of-scope list for iPad WebGL.
 
 ## Shipping: straight to main
@@ -42,7 +43,7 @@ Every commit goes straight to `main` (no PRs; until main's "Require PR" ruleset 
 - **Visual QA for renderers:** Whenever adding or changing 3D models, dioramas, or HUD overlays, capture and visually inspect headless Playwright WebGL screenshots (`playwright-core` loaded via `createRequire` from repo `package.json`, targeting `/dev/<game>.html?manual=1` when available; always wrap in `try/catch/finally` so errors are never swallowed). Visual inspection catches overlapping meshes, belt/prop bleeds, blank facades, and HUD collisions that unit tests miss.
 - **Git & stacked PR workflow (single-branch clones):** Keep `git` and `gh` in separate commands and pass `--head <branch>` to `gh pr create`. After squash-merging a base PR into `main`, rebase stacked branches cleanly with `git rebase --onto origin/main <merged-parent> --update-refs`. Because `remote.origin.fetch` is single-branch, fetch remote refs explicitly (`git fetch origin +<branch>:refs/remotes/origin/<branch>`) and pass explicit lease OIDs (`--force-with-lease=<branch>:<oid>`) when force-pushing rebased stacks.
 
-Scripts: `npm run dev | dev:ipad | build | test | typecheck | check:fast | sim | sim:all | deploy`.
+Scripts: `npm run dev | dev:ipad | build | test | typecheck | check:fast | sim | sim:all | art | deploy`.
 
 ## Integration seams (agreed APIs between parallel agents)
 These let agents build in parallel. Implement your side exactly; code against the other side structurally (local interface types) if it doesn't exist yet.

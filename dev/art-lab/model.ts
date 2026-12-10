@@ -164,6 +164,8 @@ export function viewQuery(study: string, v: ViewState | undefined, variant?: str
   const q = new URLSearchParams({ study });
   if (!v) { if (variant) { q.set('mode', 'focus'); q.set('a', variant); } return q.toString(); }
   q.set('mode', v.mode);
+  if (v.round != null) q.set('round', String(v.round));
+  if (v.pixelated != null) q.set('px', v.pixelated ? '1' : '0');
   const a = v.mode === 'focus' ? (variant ?? v.a) : v.a;
   if (a) q.set('a', a);
   if (v.b) q.set('b', v.b);

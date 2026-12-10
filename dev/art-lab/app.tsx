@@ -5,7 +5,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CameraView, Study, Variant } from './api';
 import { fetchLog, fetchSummary, flushQueue, loadStudy, onLogChange, post, queued, studyIds } from './client';
-import { agentVerdicts, attrVotes, comments, fmtCost, tally, describeView, QUICK_TAGS, repliesTo, resolvedIds, verdicts, type Entry, type Pin, type Verdict, type ViewState } from './model';
+import { agentVerdicts, attrVotes, comments, fmtCost, tally, describeView, QUICK_TAGS, repliesTo, resolvedIds, verdicts, viewQuery, type Entry, type Pin, type Verdict, type ViewState } from './model';
 import { BG2D, Stage2D } from './stage2d';
 import { LIGHT_LABELS, Stage3D, type Tile } from './stage3d';
 import './app.css';
@@ -253,7 +253,12 @@ function Lab({ id, study }: { id: string; study: Study }) {
       t: ui.paused ? ui.t : undefined, paused: ui.paused, screen: [innerWidth, innerHeight],
     };
   };
-  const restore = (v?: ViewState, variant?: string) => {
+  const restore = (entry: Entry) => {
+    const { view: v, variant, revision } = entry;
+    if (import.meta.env.ART_REVISION && revision && revision !== import.meta.env.ART_REVISION) {
+      location.assign(`/review/${id}/${encodeURIComponent(revision)}/dev/art-lab.html?${viewQuery(id, v, variant)}`);
+      return;
+    }
     if (!v) { if (variant) setUi({ mode: 'focus', a: variant }); return; }
     const ids = stage.current?.contextIds() ?? [];
     setUi({
@@ -461,7 +466,7 @@ function Lab({ id, study }: { id: string; study: Study }) {
           )}
           {sheet === 'thread' && thread && (() => {
             const e = log.find((x) => x.id === thread); if (!e) return null;
-            return <Thread entry={e} no={noteNo(e)} replies={repliesTo(log, e.id)} resolved={done.has(e.id)} onRestore={() => restore(e.view, e.variant)}
+            return <Thread entry={e} no={noteNo(e)} replies={repliesTo(log, e.id)} resolved={done.has(e.id)} onRestore={() => restore(e)}
               onReply={(text, resolve) => send({ kind: resolve ? 'resolve' : 'reply', ref: e.id, variant: e.variant, text })} />;
           })()}
         </aside>

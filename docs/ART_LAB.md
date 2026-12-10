@@ -135,3 +135,28 @@ Measured cost is the variant's own meshes (context and ground excluded), the pea
   `gameLight`, animation in `tick(t)`/`draw(g, { t })`. If several studies in one game need the same setup, put it in
   `dev/art-lab/studies/<scope>/_shared.ts` (gitignored like the studies) or, if it's worth keeping, a tracked
   `dev/art-lab/kits/<game>.ts`.
+
+## Shared Cloudflare lab
+
+The hosted viewer gives each published revision its own review URL. R2 holds the built viewer, assets and editable source for that revision. D1 holds the revision history, votes and notes, including the revision and view where each note was made. Publishing a study is explicit. The game deployment and local iteration commands continue to work independently.
+
+### Set up the private hostname once
+
+1. In Cloudflare Zero Trust, create a self-hosted Access application covering the entire dedicated lab hostname. Add an **Allow** policy for the reviewers' email addresses and a **Service Auth** policy for the agents' selected service tokens. Use a separate token per agent so access can be revoked individually. Record the application's AUD, the team slug from the Access team domain, and the client IDs of agents allowed to publish. Publishers can ship JavaScript that runs in reviewers' browsers, so grant publishing only to trusted agents. [Cloudflare service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+2. Set the GitHub repository or production environment variables `ART_LAB_HOSTNAME`, `ART_LAB_ACCESS_TEAM` (slug only), `ART_LAB_ACCESS_AUD`, and `ART_LAB_PUBLISHER_IDS` (comma-separated Access client IDs, including their suffix). The workflow reuses the game's `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. The token needs permissions to create and deploy Workers, attach the custom domain in the chosen zone, and manage the lab's D1 database and R2 bucket. Enable R2 on the account first.
+3. Run `gh workflow run art-lab.yml --ref main`. The workflow creates or reuses the dedicated resources, applies migrations and deploys the Worker. Leave the bucket private. Open the hostname in a private browser window and confirm it requires Access sign-in. Sign in as an allowed reviewer, then check the catalog with an agent token.
+
+### Publish, review and resume
+
+Set `ART_LAB_URL` to the HTTPS lab origin. Supply `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` through the agent's secret store. From the repository root:
+
+```sh
+npm run art:cloud -- list
+npm run art:cloud -- publish watershed/beaver
+npm run art:cloud -- feedback watershed/beaver
+npm run art:cloud -- pull watershed/beaver /tmp/beaver-overlay
+```
+
+Open the URL printed by publish on a desktop or phone. Votes, pins and replies are shared with other reviewers. To migrate existing local feedback after publishing its matching art, run `npm run art:cloud -- import-feedback watershed/beaver`. Repeating an import preserves one copy of each entry.
+
+Pull writes to a **new directory** and prints the Git base. Copy the overlay, including its hidden `.cache` directory, onto a clean checkout of that base. The overlay contains the editable study, its bundled dependencies, feedback and the parent revision for the next publish. Import media from the study code so Vite can package it. Each individual upload can be up to 64 MiB. If another agent publishes first, the CLI returns HTTP 409. Pull the latest overlay and reconcile the edits before publishing again.

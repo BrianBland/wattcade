@@ -35,6 +35,8 @@ export interface Pin {
 }
 
 export interface Entry {
+  /** Hosted review revision on which this feedback was recorded. */
+  revision?: string;
   id: string;
   at: string;
   author: Author;

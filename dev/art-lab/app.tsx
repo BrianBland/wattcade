@@ -332,7 +332,7 @@ function Lab({ id, study }: { id: string; study: Study }) {
     <div class={`al-lab ${ui.chrome ? "" : "al-bare"} ${sheet ? "al-has-sheet" : ""}`}>
       {ui.chrome && (
         <header class="al-top">
-          <a class="al-btn al-icon" href="?" aria-label="All studies">‹</a>
+          <a class="al-btn al-icon" href={import.meta.env.ART_REVISION ? "/" : "?"} aria-label="All studies">‹</a>
           <div class="al-title">
             <b>{study.title}</b>
             <span class="al-muted">{study.scope} · {study.kind.toUpperCase()} {study.layer} · round {latest}</span>
@@ -663,7 +663,7 @@ async function boot() {
   const app = document.getElementById('app')!, id = q.get('study');
   if (!id) { render(<Index />, app); return; }
   const study = await loadStudy(id).catch((e) => { console.error(e); return null; });
-  if (!study) { app.innerHTML = `<p style="color:#fff;padding:16px">No study “${id}”. <a href="?">All studies</a></p>`; return; }
+  if (!study) { render(<p>No study “{id}”. <a href={import.meta.env.ART_REVISION ? "/" : "?"}>All studies</a></p>, app); return; }
   document.title = `${study.title} · Art Lab`;
   render(<Lab id={id} study={study} />, app);
 }

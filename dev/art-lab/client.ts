@@ -5,7 +5,9 @@ import type { Study, Variant } from './api';
 import { newId, type Entry } from './model';
 
 const API = '/__art-lab';
+const revision = import.meta.env.ART_REVISION as string | undefined;
 const QUEUE = 'art-lab:queue';
+type Pending = { study: string; entry: Entry; revision?: string };
 
 export const studyModules = import.meta.glob<{ default: Study }>('./studies/*/*/study.{ts,tsx}');
 
@@ -37,10 +39,10 @@ export async function loadStudy(id: string): Promise<Study | null> {
   return { ...study, variants: merged } as Study;
 }
 
-function readQueue(): Array<{ study: string; entry: Entry }> {
+function readQueue(): Pending[] {
   try { return JSON.parse(localStorage.getItem(QUEUE) ?? '[]'); } catch { return []; }
 }
-function writeQueue(q: Array<{ study: string; entry: Entry }>) {
+function writeQueue(q: Pending[]) {
   try { localStorage.setItem(QUEUE, JSON.stringify(q)); } catch { /* private mode: best effort */ }
 }
 
@@ -48,16 +50,17 @@ export function queued(study?: string): Entry[] {
   return readQueue().filter((x) => !study || x.study === study).map((x) => x.entry);
 }
 
-async function send(study: string, entry: Entry): Promise<boolean> {
+async function send(study: string, entry: Entry, viewedRevision = revision): Promise<boolean> {
   try {
-    const r = await fetch(`${API}/feedback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ study, entry }) });
-    return r.ok;
+    const r = await fetch(`${API}/feedback`, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ study, entry, revision: viewedRevision }) });
+    return r.ok && (await r.json()).id === entry.id;
   } catch { return false; }
 }
 
 export async function flushQueue(): Promise<number> {
-  const q = readQueue(), left: typeof q = [];
-  for (const item of q) if (!(await send(item.study, item.entry))) left.push(item);
+  const sent = new Set<string>();
+  for (const item of readQueue()) if (await send(item.study, item.entry, item.revision)) sent.add(item.entry.id);
+  const left = readQueue().filter(item => !sent.has(item.entry.id));
   writeQueue(left);
   return left.length;
 }
@@ -65,7 +68,7 @@ export async function flushQueue(): Promise<number> {
 export async function post(study: string, e: Omit<Entry, 'id' | 'at' | 'author'> & { author?: Entry['author'] }): Promise<Entry> {
   const entry: Entry = { id: newId(), at: new Date().toISOString(), author: 'human', ...e };
   await flushQueue();
-  if (!(await send(study, entry))) writeQueue([...readQueue(), { study, entry }]);
+  if (!(await send(study, entry))) writeQueue([...readQueue(), { study, entry, revision }]);
   return entry;
 }
 
@@ -84,6 +87,11 @@ export async function fetchSummary(): Promise<Record<string, { open: number; tot
 
 /** Called when anyone (phone, desktop, an agent via the CLI) appends to a study's log. */
 export function onLogChange(cb: (study: string) => void): () => void {
+  if (revision) {
+    const study = new URLSearchParams(location.search).get('study');
+    const timer = setInterval(() => { if (study && !document.hidden) cb(study); }, 8000);
+    return () => clearInterval(timer);
+  }
   const h = (d: { study: string }) => cb(d.study);
   import.meta.hot?.on('art-lab:feedback', h);
   return () => import.meta.hot?.off('art-lab:feedback', h);

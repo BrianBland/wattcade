@@ -31,3 +31,5 @@ __pycache__/
 /dev/art-lab/studies/*
 !/dev/art-lab/studies/_examples/
 /dev/art-lab/studies/_examples/*/feedback.jsonl
+
+/scripts/art-lab/cloud/wrangler.generated.json

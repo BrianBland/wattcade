@@ -18,7 +18,7 @@ jobs:
       - run: node scripts/art-lab/cloud/deploy.mjs
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ART_LAB_CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           ART_LAB_ACCESS_TEAM: ${{ vars.ART_LAB_ACCESS_TEAM }}
           ART_LAB_ACCESS_AUD: ${{ vars.ART_LAB_ACCESS_AUD }}
           ART_LAB_REVIEWER_EMAIL: ${{ vars.ART_LAB_REVIEWER_EMAIL }}

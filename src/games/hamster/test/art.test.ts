@@ -67,9 +67,9 @@ function snapshotAt(era: number, owned: number): HamsterSnapshot {
 }
 
 describe('era scenes', () => {
-  it('draw utility through galaxy with finite geometry: empty, owned and maxed, riding and stopped, with vibes', () => {
+  it('draw startup through galaxy with finite geometry: empty, owned and maxed, riding and stopped, with vibes', () => {
     const { g, bad } = fakeCtx();
-    for (let era = 3; era < 8; era++) for (const owned of [1, 3, 40]) {
+    for (let era = 2; era < 8; era++) for (const owned of [1, 3, 40]) {
       const s = snapshotAt(era, owned);
       for (const stopped of [false, true]) for (const vibes of [[], ['rgb', 'hypno'], ['vapor']]) for (const [w, h] of [[636, 666], [390, 300]]) {
         const st: SceneState = { s, time: 37.3, spin: 123.4, speed: stopped ? 0 : 1.2, vibes: new Set(vibes), strikeOn: false, stopped, hue: 200, delivery: 0.5 };
@@ -80,6 +80,6 @@ describe('era scenes', () => {
   });
 
   it('reaches every late era in the fixtures (no vacuous pass)', () => {
-    expect([3, 4, 5, 6, 7].map((e) => snapshotAt(e, 3).era)).toEqual([3, 4, 5, 6, 7]);
+    expect([2, 3, 4, 5, 6, 7].map((e) => snapshotAt(e, 3).era)).toEqual([2, 3, 4, 5, 6, 7]);
   });
 });

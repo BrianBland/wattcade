@@ -3,6 +3,7 @@ import { satellite, shippingLabel, cargoArrival } from './orbital';
 import { switchboard, dispatchDesk, deliveryCrate } from './machinery';
 import { duskBackdrop, hamsterDam, pylon, substation, windTurbine, wire } from './utility';
 import { armPoint, bigSpin, blackHole, collector, continentalWheel, coreCutaway, deepSpace, globe, mercury, moonColony, spiralGalaxy, sun, swarm } from './cosmos';
+import { beanbag, geraldTV, hedgeRoom, influencerSet, kombuchaBar, neonSign, officeShell, wheelDesk } from './startup';
 import { alps, accessShaft, collider, cone, coolingTower, floodlight, magnetCrew, reactorBlock, signpost, steam, tokamak, tokamakSite, towerCrane } from './mega';
 import { placard } from './art';
 import type { HamsterSnapshot } from '../sim/sim';
@@ -276,70 +277,44 @@ function garage(g: G, b: Box, st: SceneState) {
 }
 
 // ---------- era 2: the startup ----------
-function skyline(g: G, x: number, w: number, base: number, h: number, n: number, color: string, lit: number, seed: number) {
-  for (let i = 0; i < n; i++) {
-    const bw2 = w / n * (0.7 + hash(i + seed) * 0.5), bh = h * (0.3 + hash(i * 3 + seed) * 0.7), bx = x + (i / n) * w;
-    g.fillStyle = color; g.fillRect(bx, base - bh, bw2, bh);
-    if (lit > 0) for (let k = 0; k < bh / 14 - 1; k++) for (let c = 0; c < bw2 / 9 - 1; c++) {
-      if (hash(i * 31 + k * 7 + c * 3 + seed) > lit) continue;
-      g.fillStyle = 'rgba(255,214,120,0.85)'; g.fillRect(bx + 4 + c * 9, base - bh + 6 + k * 14, 4, 6);
-    }
-  }
-}
 function startup(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  const vib = sky(g, b, ['#070a1a', '#141c3a', '#2a2050'], st);
-  if (!vib) { stars(g, { x, y, w, h: h * 0.3 }, 40, st.time, 2); skyline(g, x, w, y + h * 0.62, h * 0.35, 14, '#10142a', 0, 3); skyline(g, x, w, y + h * 0.62, h * 0.25, 20, '#181c38', 0.35, 9); }
-  g.fillStyle = 'rgba(160,200,255,0.06)'; g.fillRect(x, y, w, h * 0.62);
-  g.fillStyle = '#0c0f1e'; for (let i = 0; i <= 5; i++) g.fillRect(x + (i / 5) * w - 4, y, 8, h * 0.62);
-  const fy = y + h * 0.62;
-  const fl = g.createLinearGradient(0, fy, 0, y + h); fl.addColorStop(0, '#2a2438'); fl.addColorStop(1, '#3a3050');
-  g.fillStyle = fl; g.fillRect(x, fy, w, h - h * 0.62);
-  g.fillStyle = 'rgba(255,79,216,0.07)'; g.fillRect(x, fy, w, h * 0.1);
-  // neon sign
-  g.save(); g.font = `900 ${Math.round(h * 0.075)}px ${FONT}`; g.textAlign = 'center';
-  const flick = st.stopped ? 0.35 : hash(Math.floor(st.time * 8)) > 0.97 ? 0.4 : 1;
-  g.shadowColor = '#ff4fd8'; g.shadowBlur = 24; g.fillStyle = `rgba(255,160,240,${flick})`; g.fillText('WheelWork™', x + w * 0.62, y + h * 0.3);
-  g.shadowBlur = 0; g.font = `700 ${Math.round(h * 0.025)}px ${FONT}`; g.fillStyle = '#ffb0f0aa'; g.fillText('disrupting the circle since this morning', x + w * 0.62, y + h * 0.35);
-  g.restore();
-  // wall monitor with $GERALD chart
-  const mx = x + w * 0.5, my = y + h * 0.39, mw = w * 0.3, mh = h * 0.17;
-  g.fillStyle = '#05060c'; rr(g, mx - 6, my - 6, mw + 12, mh + 12, 6); g.fill();
-  g.fillStyle = '#0a1a14'; g.fillRect(mx, my, mw, mh);
-  g.strokeStyle = 'rgba(58,255,138,0.15)'; g.lineWidth = 1; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(mx, my + (i / 4) * mh); g.lineTo(mx + mw, my + (i / 4) * mh); g.stroke(); }
-  g.beginPath(); const N = 40;
-  for (let i = 0; i <= N; i++) { const px = mx + (i / N) * mw, py = my + mh * (0.9 - (i / N) * 0.7 - 0.08 * Math.sin(i * 1.3 + st.time * 2) * hash(i)); if (i) g.lineTo(px, py); else g.moveTo(px, py); }
-  g.strokeStyle = '#3aff8a'; g.lineWidth = 2.5; g.stroke();
-  g.lineTo(mx + mw, my + mh); g.lineTo(mx, my + mh); g.closePath(); const cg = g.createLinearGradient(0, my, 0, my + mh); cg.addColorStop(0, 'rgba(58,255,138,0.35)'); cg.addColorStop(1, 'rgba(58,255,138,0)'); g.fillStyle = cg; g.fill();
-  g.fillStyle = '#3aff8a'; g.font = `800 ${Math.round(h * 0.03)}px ${FONT}`; g.fillText(`$GERALD ▲ ${420 + Math.floor(st.time * 7) % 600}%`, mx + 10, my + 24);
-  // desks with wheels
-  const n = Math.min(12, own(st, 6) * 2 + own(st, 7) + own(st, 8));
-  for (let k = 0; k < n; k++) {
-    const row = Math.floor(k / 6), col = k % 6, r = h * (row ? 0.055 : 0.045);
-    const dx = x + w * (0.45 + col * 0.088), dy = row ? y + h * 0.93 : y + h * 0.73;
-    g.fillStyle = '#624d5f'; g.fillRect(dx - r * 1.1, dy + 2, r * 2.2, 5);
-    g.fillStyle = '#a78071'; g.fillRect(dx - r, dy + 7, 3, 13); g.fillRect(dx + r - 3, dy + 7, 3, 13);
-    minion(g, dx, dy - r * 1.12, r, st, k, k % 3 === 1 ? FURS.white : k % 3 === 2 ? FURS.grey : FURS.gerald, { shades: k % 4 === 0 });
+  const { x, y, w, h } = b, run = !st.stopped;
+  const wallY = y + h * 0.56;
+  if (!sky(g, { x, y, w, h: wallY - y + 4 }, ['#060818', '#121a3a', '#2a2050'], st)) stars(g, { x, y, w, h: h * 0.3 }, 40, st.time, 2);
+  officeShell(g, b, wallY, run);
+  const wide = w > 480;
+  neonSign(g, x + w * 0.56, y + h * 0.235, Math.min(h * 0.05, w * 0.055), wallY, st.time, run);
+  geraldTV(g, x + w * 0.35, y + h * 0.32, w * 0.21, h * 0.1, st.time, run);
+  // hedge fund behind glass, back right
+  const hx = x + w * 0.64, hy = y + h * 0.3, hw = w * 0.34, hh = h * 0.3, funds = own(st, 8);
+  if (funds) hedgeRoom(g, hx, hy, hw, hh, funds, st.time, run);
+  else {
+    g.save(); g.strokeStyle = 'rgba(232,238,248,0.3)'; g.lineWidth = 2; g.setLineDash([6, 7]); g.strokeRect(hx, hy, hw, hh); g.restore();
+    g.fillStyle = 'rgba(232,238,248,0.55)'; g.font = `800 11px ${FONT}`; g.textAlign = 'center'; g.fillText('FUTURE HEDGE FUND', hx + hw / 2, hy + hh / 2, hw - 10); g.textAlign = 'left';
   }
+  kombuchaBar(g, x + w * 0.33, y + h * 0.62, w * 0.16, st.time, run);
+  if (wide) dispatchDesk(g, x + w * .575, y + h * .6, Math.min(.7, w / 900), st.spin, run, st.delivery);
+  // influencer set, back left
+  const inf = own(st, 7);
+  if (inf) influencerSet(g, x + w * 0.15, y + h * 0.585, h * 0.062, 412 * inf, st.time, run);
+  if (wide) placard(g, x + w * .18, y + h * .24, Math.min(170, w * .28), 'RUNWAY: 3 SEEDS', 'Our burn rate is mostly cardio.', -.025);
+  // the open plan: treadmill desks, two rows
+  const n = Math.min(10, own(st, 6) * 2), floorMax = sceneFloorMaxY(b, 4);
+  for (let k = 0; k < n; k++) {
+    const row = k < 5 ? 0 : 1, col = row ? k - 5 : k, r = h * (row ? 0.05 : 0.04);
+    const floor = row ? Math.min(y + h * 0.92, floorMax) : y + h * 0.76, dx = x + w * (row ? 0.5 + col * 0.1 : 0.47 + col * 0.1);
+    const wy = floor - r * 1.12;
+    minion(g, dx, wy, r, st, k, k % 3 === 1 ? FURS.white : k % 3 === 2 ? FURS.grey : FURS.gerald, { shades: k % 4 === 0 });
+    wheelDesk(g, dx, wy - r * 1.02, r, st.time, run, k);
+  }
+  beanbag(g, x + w * 0.97, y + h * 0.8, h * 0.045, '#ff7a3a');
   // plant
   const px = x + w * 0.95, py = Math.min(y + h * 0.93, sceneFloorMaxY(b, 2));
   for (let i = 0; i < 7; i++) { g.save(); g.translate(px, py - 30); g.rotate(-1.2 + i * 0.4 + Math.sin(st.time + i) * 0.05); g.fillStyle = i % 2 ? '#3a9a5a' : '#2a7a4a'; g.beginPath(); g.ellipse(0, -26, 7, 26, 0, 0, TAU); g.fill(); g.restore(); }
   g.fillStyle = '#c8b8e0'; rr(g, px - 16, py - 30, 32, 30, 4); g.fill();
-  if (w > 480) {
-    placard(g, x + w * .18, y + h * .28, w * .30, 'RUNWAY: 3 SEEDS', 'Our burn rate is mostly cardio.', -.025);
-    dispatchDesk(g, x + w * .33, y + h * .46, Math.min(1, w / 650), st.spin, !st.stopped, st.delivery);
-  }
-  // influencer + ring light
-  if (own(st, 7)) {
-    const ix = x + w * 0.1, iy = y + h * 0.5;
-    g.save(); g.globalCompositeOperation = 'lighter'; glow(g, ix, iy, 90, 'rgba(255,250,230,A)', 0.25); g.restore();
-    g.save(); g.strokeStyle = '#fffbe8'; g.lineWidth = 7; g.shadowColor = '#fff'; g.shadowBlur = 18; g.beginPath(); g.arc(ix, iy, 34, 0, TAU); g.stroke(); g.restore();
-    g.strokeStyle = '#555'; g.lineWidth = 3; g.beginPath(); g.moveTo(ix, iy + 34); g.lineTo(ix, fy + 10); g.stroke();
-    hamster(g, ix - 8, iy + 18, 30, 0, { shades: true, fur: FURS.pink, noShadow: true }, st.time);
-  }
   const gw = geraldStage(b, 2);
   geraldWheel(g, gw.x, gw.y, gw.r, st);
-  deliveryCrate(g, x + w * .46, Math.min(y + h * .91, sceneFloorMaxY(b)), Math.min(1, w / 650), st.delivery ?? 0);
+  deliveryCrate(g, x + w * .44, Math.min(y + h * .91, sceneFloorMaxY(b)), Math.min(1, w / 650), st.delivery ?? 0);
 }
 
 // ---------- era 3: the utility ----------

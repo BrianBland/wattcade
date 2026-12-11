@@ -8,7 +8,7 @@ Completed across all eight eras, keeping the existing 2D cartoon style, purple s
 
 - Shoebox: cardboard fibers, packing tape, Gerald's employee plaque, cadence-driven Squeak-o-meter, fur strokes and wheel hardware.
 - Garage: concrete texture, patched conduit, questionable management signage and clearer equipment details.
-- Startup: furnished wheel desks, animated seed analyst, paperwork stamping and a three-seed financial runway.
+- Startup: an open-plan office behind a night-city window wall: treadmill standing desks with laptops, the Gerald Capital glass room (ticker wall, monitors, a suited trader yelling BUY), an influencer set with ring light and rising hearts, a kombucha bar, the $GERALD TV, the seed analyst and a three-seed runway.
 - Utility: dusk skyline, an arch Hamster Dam with hamsters tumbling down the spillway, ridge turbines, a fenced Gerbil-to-Grid substation, lattice pylons carrying pulses from Gerald's station, switchboard and dispatch desk.
 - Megaproject: snow-capped Alps over a valley, banded cooling towers with lit steam and a "hamsters split today" counter, the Large Hadron Wheel as a glass tube with blue magnets, brass collars and hamsters running inside, a D-coil tokamak with a plasma window, a tower crane lowering a coil, floodlights and a hard-hat crew wheeling a spare magnet. CERN still has 14 messages.
 - Planet: a shaded, rotating globe (terminator, city lights, clouds, ice caps) with continental wheels on the land, a core cutaway with a wheel at the centre, and Moon colony domes.
@@ -29,7 +29,7 @@ Hamster News uses a brass-colored masthead ("TRUTH, AS BUDGETED") and a 44 px to
 
 ## Current captures
 
-The Utility–Galaxy captures below predate the 2026-12-10 late-era redraw; regenerate them with `node scripts/review-hamster-complete.mjs`.
+The Startup–Galaxy captures below predate the 2026-12-10 late-era redraw; regenerate them with `node scripts/review-hamster-complete.mjs`.
 
 | Era | Capture |
 | --- | --- |

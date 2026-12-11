@@ -475,6 +475,8 @@ interface DrifterVignette {
   sipArm?: THREE.Object3D;
   footL?: THREE.Object3D;
   footR?: THREE.Object3D;
+  /** Rides a fixed circular track centred on the stage: no bob, roll or offset, and faces along the track. */
+  onTrack?: boolean;
 }
 
 function buildLocaleScenery(
@@ -644,8 +646,26 @@ function buildLocaleScenery(
         return g;
       });
 
-      // Elevated Skyline Monorail Train gliding smoothly around the pastel city perimeter!
+      // Elevated Skyline Monorail gliding around a track on pylons behind the skyline (outside the play area).
       {
+        const TRACK_R = 17.4;
+        const TRACK_Y = 9.3;
+        const track = new THREE.Mesh(new THREE.TorusGeometry(TRACK_R, 0.22, 6, 96), mats.toon('#e8f2ff', { gloss: 0.5 }));
+        track.rotation.x = Math.PI / 2;
+        track.scale.z = 1.6;
+        track.position.y = TRACK_Y;
+        group.add(track);
+        const pylonMat = mats.toon('#5c428a');
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2 + 0.11;
+          const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, TRACK_Y, 8), pylonMat);
+          pylon.position.set(Math.cos(a) * TRACK_R, TRACK_Y / 2, Math.sin(a) * TRACK_R);
+          group.add(pylon);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.3, 0.9), pylonMat);
+          cap.position.set(Math.cos(a) * TRACK_R, TRACK_Y - 0.05, Math.sin(a) * TRACK_R);
+          cap.rotation.y = -a;
+          group.add(cap);
+        }
         const train = new THREE.Group();
         const coachCols = ['#00d9ff', '#ffffff', '#ff4da6'];
         for (let c = 0; c < 3; c++) {
@@ -659,14 +679,15 @@ function buildLocaleScenery(
           win.position.set(0, 0.14, (c - 1) * 2.45);
           train.add(win);
         }
-        train.userData.baseY = 4.6;
+        train.userData.baseY = TRACK_Y + 0.68;
         group.add(train);
         drifters.push({
           obj: train,
-          radius: 13.4,
+          radius: TRACK_R,
           baseAngle: -Math.PI * 0.4,
-          speed: 0.24,
+          speed: 0.18,
           bobPhase: 0.5,
+          onTrack: true,
         });
       }
       break;
@@ -3032,6 +3053,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       for (const dr of drifters) {
         const a = dr.baseAngle + t * dr.speed;
         const baseY = (dr.obj.userData.baseY as number | undefined) ?? 0;
+        if (dr.onTrack) {
+          // Cars are built along local +Z, so face the direction of travel (the circle's tangent).
+          dr.obj.position.set(Math.cos(a) * dr.radius, baseY, Math.sin(a) * dr.radius);
+          dr.obj.rotation.set(0, Math.atan2(-Math.sin(a), Math.cos(a)), 0);
+          continue;
+        }
         dr.obj.position.set(
           Math.cos(a) * dr.radius,
           baseY + Math.sin(t * 2.1 + dr.bobPhase) * (baseY > 1 ? 0.35 : 0.12),

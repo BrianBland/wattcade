@@ -26,7 +26,7 @@ const GRIND = { min: 60, max: 72 }, SPIN = { min: 98 }, STEADY = { min: 82, max:
 const SURGE = { min: 65, max: 78 };
 const B = {
   evap: { name: 'Evaporation', hint: 'Warm up. Spin to lift vapor off the sea, and chase the sunlight.', minutes: 4, ftpFrom: 0.5, ftpTo: 0.58, phase: 'evaporate', style: 'steady', rpm: { min: 80 } },
-  cloud: { name: 'Gathering cloud', hint: 'Drift inland. Steer into the cloudlets to grow your cloud.', minutes: 4, ftpFrom: 0.62, ftpTo: 0.66, phase: 'cloud', style: 'steady', rpm: STEADY },
+  cloud: { name: 'Gathering cloud', hint: 'Chase the drifting cloudlets to grow your cloud. You can\'t catch them all!', minutes: 4, ftpFrom: 0.62, ftpTo: 0.66, phase: 'cloud', style: 'steady', rpm: STEADY },
   rain: { name: 'Rain on the peaks', hint: 'Grind for a downpour, spin for drizzle. Where you rain, the spring rises.', minutes: 3, ftpFrom: 0.7, ftpTo: 0.72, phase: 'rain', style: 'free' },
   carve: { name: 'Carve the gorge', hint: 'Grind! Heavy water cuts deep.', minutes: 4, ftpFrom: 0.8, ftpTo: 0.8, phase: 'river', job: 'grist', style: 'grind', rpm: GRIND },
   beavers: { name: 'Still pool', hint: 'Ease off.', minutes: 2, ftpFrom: 0.55, ftpTo: 0.55, phase: 'river', beavers: true, style: 'free' },

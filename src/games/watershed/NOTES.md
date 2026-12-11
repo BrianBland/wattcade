@@ -16,9 +16,15 @@ CONTRACT-REQUEST: none. `requires: { erg: true }` (arcade gate: `src/shell/servi
   blocks), `logDam` (lowest ridge-1 crest). Save `levels: {id: drops}`, `lastLevel`. Picker: ◀▶ level, ▲▼ Free Ride length.
 - `plan.ts`: `makePlan(20|30|45|60, skipWarmup?)` (pre-game menu; `PLAN` = 45 min, 16 blocks), each block with a `phase`, opt. `job`/`beavers`;
   menu Y/tap skips the warm-up (drops evaporate+cloud; rain starts from a `warmCloud`-size cloud).
-- `sim.ts`: ERG effect `flow`; controls (◀▶/paddles steer — in river blocks the *current marker* (`Emit.pull`, `current*` tunables),
-  hoods dart L/R, Y view, Z landmark, A boost); `flowLine.ts` traces where water goes; cues ring for the renderer;
+- `sim.ts`: ERG effect `flow`; controls (◀▶/paddles steer; in river blocks they *turn the current's heading*: `turnLight`/`turnHeavy`
+  (light water turns sharp, heavy wide), it runs across at `currentSide`·sin(head), pulls (`Emit.pull`) and pushes (`currentPush`)
+  the water; idle, the heading eases back onto the river (`headRelax`); hoods kick the heading; Y view, Z landmark, A = gate only).
+  Boost = *cadence surge*: spin `surgeRpm` over your recent cadence (`surgeTau` follower), lasts while held (≤ `boostDuration`),
+  re-arms after `boostCooldown` s settled; HUD meter shows the SURGE mark. Autopilot fakes surges (scripts can't).
+  `flowLine.ts` traces where water goes (leaves along the heading); cues ring for the renderer;
   score; save `{rides, bestCarved, …}`; `opts.level` skips the picker. Mills sit by saddle crest height (not notch depth).
+- `sky.ts` cloud phase: cloudlets blow down-valley at the cloud (`puffFall`), wander (`puffDrift`), often in pairs on opposite
+  sides (`puffPair`); caught on 2D overlap (`catchK`·radius + `puffRadius`). Autopilot ≈ 80 %, hands-off ≈ 20 % (seed 1).
 
 ## Render (`render/`)
 `renderer.ts` (drops as spray only, cameras per phase/view, cues → sound/popups), `camFit.ts` (overview fitted to the screen;
@@ -26,8 +32,10 @@ wide = sideways, spring left, HUD strip on top), `freeCam.ts` (pinch/drag/twist/
 `focusState`/`easeToward` fly to a landmark, close + tilted low), `landmarks.ts` (spring, mills, Millbrook, dam: Z cycles, HUD chips tap),
 `terrainView.ts` (2× mesh; colour/normal per pixel from fine textures: colour alpha = fresh cuts, normal alpha = water depth → caustics;
 baked `relief` AO; cliffs, cloud shadows, close-up grain), `waterView.ts`, `sea.ts` (GPU sea shaded by depth from land height textures),
-`flora.ts` (crisp trees/rocks + leaf/rock shaders), `fields.ts`, `outerLand.ts` (hills, ranges, fence); low warm sun, fog scaled to camera distance, CSS vignette,
-`skyLayer.ts` (cloud clears the highest ground under its footprint: `layout.ts#cloudAltitude`), `jobsLayer.ts` (+ `buildings.ts`: cottages, mills, dam sticks; chimney smoke), `eventsLayer.ts`, `creatures.ts` (no target markers;
+`flora.ts` (crisp trees/rocks + leaf/rock shaders), `fields.ts`, `outerLand.ts` (hills, ranges, fence; *no land under the valley*: a static copy of h0 buried deep-cut rivers; rim sampled per cell;
+the valley's last `RIM` cells blend into `landColor`, and the terrain skirt fills cut banks at the edge); low warm sun, fog scaled to camera distance, CSS vignette,
+`skyLayer.ts` (cloud clears the highest ground under its footprint: `layout.ts#cloudAltitude`; cloudlets fly at the cloud's height
+so screen overlap = sim overlap, one instanced mesh), `jobsLayer.ts` (+ `buildings.ts`: cottages, mills, dam sticks; chimney smoke), `eventsLayer.ts`, `creatures.ts` (no target markers;
 bears walk/rear/swipe, eagles spiral/bank/dive with a water shadow; spray), `wildlife.ts` (articulated bear, eagle, beaver + pose fns), `riverbank.ts`, `scenery.ts`, `models.ts`, `hud.ts`, pure `layout.ts`, `upsample.ts` (tested).
 ## Tools
 - `npm run snap:watershed -- --script spin --minutes 15 --every 5 [--autopilot]` → PNGs in `out/watershed/`.
@@ -37,7 +45,7 @@ Autopilot: 6/8 objectives, ~80+ salmon home; clears all 8 levels. No steering: ~
 ## Gaps / next
 - Salmon/sky/job params are constants, not ctx.tuning yet. Renderer cost (55k-vertex meshes, riverbank) unprofiled
   on iPad. Terrain maps upload ~440 KB at 10 Hz. Levels use the session's valley (a per-level seed needs a renderer rebuild).
-- Achievement thresholds in `achievements.ts` (500 salmon, 200 harvests, 3 rides ≥ 20 min; campaign: clear 1 / 3 drops / all 8).
+- Achievement thresholds in `achievements.ts` (500 salmon, 200 harvests, 1,500 cloudlets, 3 rides ≥ 20 min; campaign: clear 1 / 3 drops / all 8).
 
 ## Polish log
 - **2026-12-08 (Loop 2)** — Lenses audited: Interface, Look, Feel, Responsiveness, Performance, Correctness.

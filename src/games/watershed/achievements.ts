@@ -8,7 +8,7 @@ const completedRide = (r: Readonly<SessionRecord>) => hasEvent(r, 'rideDone') &&
 
 export const achievements: AchievementDef[] = [
   feat(G, { id: 'ws_cycle', name: 'The Water Cycle', desc: 'Finish a Watershed ride, sea to sky to sea', bonusXp: 50, check: (r) => hasEvent(r, 'rideDone') }),
-  tally(G, 'cloudlets', (r) => num(r, 'cloudlets'))({ id: 'ws_cloud', name: 'Head in the Clouds', desc: 'Soak up 250 cloudlets in Watershed', bonusXp: 60, goal: 250, unit: ' cloudlets' }),
+  tally(G, 'cloudlets', (r) => num(r, 'cloudlets'))({ id: 'ws_cloud', name: 'Head in the Clouds', desc: 'Soak up 1,500 cloudlets in Watershed', bonusXp: 60, goal: 1500, unit: ' cloudlets' }),
   feat(G, { id: 'ws_canyon', name: 'Grand Canyon', desc: 'Carve a 48 m gorge', bonusXp: 60, check: (r) => num(r, 'deepestCut') >= 12 }),
   feat(G, { id: 'ws_delta', name: 'Delta Builder', desc: 'Build a big delta (8,000+) in one ride', bonusXp: 40, check: (r) => num(r, 'delta') >= 8000 }),
   tally(G, 'salmonHome', r => num(r, 'salmonHome'))({ id: 'ws_salmon', name: 'Salmon Shepherd', desc: 'Bring 500 salmon home across Watershed rides', bonusXp: 60, goal: 500, unit: ' salmon' }),

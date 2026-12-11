@@ -56,7 +56,7 @@ const SURGE = { min: 65, max: 78 }, SPRINT = { min: 100 };
 /** The shared warm-up: evaporation and cloud (skippable), then the rain that decides where the spring rises. */
 export const WARMUP: Block[] = [
   { name: 'Evaporation', hint: 'Warm up. Spin to lift vapor off the sea, and chase the sunlight.', minutes: 2.5, ftpFrom: 0.5, ftpTo: 0.58, phase: 'evaporate', style: 'steady', rpm: { min: 80 } },
-  { name: 'Gathering cloud', hint: 'Drift inland. Steer into the cloudlets to grow your cloud.', minutes: 2, ftpFrom: 0.62, ftpTo: 0.65, phase: 'cloud', style: 'steady', rpm: STEADY },
+  { name: 'Gathering cloud', hint: 'Chase the drifting cloudlets to grow your cloud. You can\'t catch them all!', minutes: 2, ftpFrom: 0.62, ftpTo: 0.65, phase: 'cloud', style: 'steady', rpm: STEADY },
   { name: 'Rain on the peaks', hint: 'Where you rain, the spring rises.', minutes: 2, ftpFrom: 0.68, ftpTo: 0.7, phase: 'rain', style: 'free' },
 ];
 

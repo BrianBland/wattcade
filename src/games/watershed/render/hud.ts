@@ -30,7 +30,8 @@ const CSS = `
 .ws-meter .dot { position:absolute; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; box-shadow:0 0 6px #000a; transition: left .25s }
 .ws-meter .dot.ok { background:#7dff9a }
 .ws-meter .surge { position:absolute; top:-7px; bottom:-7px; width:0; border-left:2px dashed #ffd36e; opacity:.35; transition: left .4s, opacity .2s }
-.ws-meter .surge b { position:absolute; bottom:100%; left:-1px; transform:translateX(-50%); font-size:9px; letter-spacing:.08em; color:#ffd36e; white-space:nowrap }
+.ws-meter .sg { color:#ffd36e; opacity:0; transition: opacity .2s }
+.ws-meter .sg.ready, .ws-meter .sg.on { opacity:1 }
 .ws-meter .surge.ready { opacity:1 }
 .ws-meter .surge.on { opacity:1; border-left-style:solid; filter: drop-shadow(0 0 4px #ffd36e) }
 .ws-block .obj { margin-top:3px; font-size:13px; line-height:1.2 }
@@ -50,7 +51,7 @@ const CSS = `
   background: rgba(10,26,40,0.6); border:1px solid rgba(255,255,255,0.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space:nowrap; overflow:hidden }
 .ws-look .lk.on { background: rgba(255,210,63,0.28); border-color:#ffd23f }
 .ws-stats .fish { grid-column: 1 / 3; font-size: 12px; letter-spacing: .08em; opacity:.8; text-transform: uppercase }
-[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-meter .surge, [data-reduced-motion="true"] .ws-menu .opt, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
+[data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-meter .surge, [data-reduced-motion="true"] .ws-meter .sg, [data-reduced-motion="true"] .ws-menu .opt, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
 [data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-menu .opt.sel, [data-reduced-motion="true"] .ws-menu .lv.sel { transform: none !important; }
 `;
 
@@ -116,7 +117,7 @@ export class Hud {
     const mk = (cls: string) => { const d = document.createElement('div'); d.className = `ws-panel ${cls}`; this.root.appendChild(d); return d; };
     this.block = mk('ws-block'); this.stats = mk('ws-stats'); this.plan = mk('ws-plan'); this.meter = mk('ws-meter');
     this.pop.className = 'ws-pop'; this.pop.innerHTML = '<div class="t"></div><div class="s"></div>'; this.root.appendChild(this.pop);
-    this.meter.innerHTML = '<div class="row"><span>HEAVY · CARVES</span><span>LIGHT · CARRIES</span></div><div class="track"><div class="band"></div><div class="surge"><b>SURGE</b></div><div class="dot"></div></div>';
+    this.meter.innerHTML = '<div class="row"><span>HEAVY · CARVES</span><span class="sg"></span><span>LIGHT · CARRIES</span></div><div class="track"><div class="band"></div><div class="surge"></div><div class="dot"></div></div>';
     this.cam.className = 'ws-panel ws-cam'; this.cam.textContent = '⟲ Reset view'; this.root.appendChild(this.cam);
     this.cam.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.resetView?.(); });
     this.look.className = 'ws-panel ws-look'; this.root.appendChild(this.look);
@@ -240,6 +241,9 @@ export class Hud {
     surge.style.display = s.boost.base > 30 ? 'block' : 'none';
     surge.style.left = `${pos(s.boost.at)}%`;
     surge.classList.toggle('ready', s.boost.ready); surge.classList.toggle('on', s.boost.active);
+    const sg = this.meter.querySelector('.sg') as HTMLElement;
+    sg.textContent = s.boost.active ? 'SURGING' : `SURGE ${Math.round(s.boost.at)}`;
+    sg.classList.toggle('ready', s.boost.ready && s.boost.base > 30); sg.classList.toggle('on', s.boost.active);
     dot.classList.toggle('ok', f?.needLeap ? s.cadence >= 95 : s.inBand);
   }
 

@@ -69,7 +69,7 @@ export interface WatershedSnapshot {
 
 export interface SkyView {
   vapor: number; x: number; y: number; size: number; radius: number; seaY: number; inSun: boolean;
-  sun: SunSpot[]; puffs: Puff[]; caught: number; rained: number; raining: number; springX: number;
+  sun: SunSpot[]; puffs: Puff[]; caught: number; missed: number; rained: number; raining: number; springX: number;
 }
 export interface Cue { id: number; type: string; data?: Record<string, number | string | boolean> }
 export interface SalmonView {
@@ -300,7 +300,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     cue('gate', { x: Math.round(gx), y: Math.round(gy) });
   };
   /** The ride score: every phase of the cycle counts. */
-  const score = () => Math.max(0, Math.round(sky.vapor * 2 + sky.puffsCaught * 20 + sky.rained * 0.05 + carved / 20 + delta / 20
+  const score = () => Math.max(0, Math.round(sky.vapor * 2 + sky.puffsCaught * 3 + sky.rained * 0.05 + carved / 20 + delta / 20
     + salmon.home * 20 + (100 * bandS / Math.max(1, bandedS)) * 5
     + jobs.objectivesDone * 250 + jobs.harvests * 40 + jobs.damsBroken * 100 + (jobs.mills[0].output + jobs.mills[1].output) * 2 - jobs.village.floodS * 2));
 
@@ -637,7 +637,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         } : null,
         events: geo.events.map(({ edits, marks, ...e }) => (void edits, void marks, e)), mat: geo.mat,
         phase: at.block.phase, view, springs: [{ x: sourceX, share: springs[0].share }, ...springs.slice(1)], boost: { active: boostT > 0, ready: surgeArmed, cd: surgeArmed ? 0 : Math.max(0, tun.boostCooldown() - settledS), total: tun.boostCooldown(), base: baseCad, at: baseCad + tun.surgeRpm(), fill: surgeArmed ? 1 : Math.min(1, settledS / Math.max(0.1, tun.boostCooldown())) },
-        sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, rained: sky.rained, raining, springX: sky.springX() },
+        sky: { vapor: sky.vapor, x: sky.x, y: sky.y, size: sky.size, radius: sky.radius, seaY: sky.seaY, inSun: sky.inSun, sun: sky.sun, puffs: sky.puffs, caught: sky.puffsCaught, missed: sky.puffsMissed, rained: sky.rained, raining, springX: sky.springX() },
         jobs: {
           mills: jobs.mills, village: jobs.village, fields: jobs.fields, objective: jobs.objective ?? levelObjective(),
           dam: jobs.dam ? { kind: jobs.dam.kind, x: jobs.dam.x, y: jobs.dam.y, build: jobs.dam.build, height: jobs.dam.height, rate: jobs.dam.rate, health: jobs.dam.health, broken: jobs.dam.broken } : null,

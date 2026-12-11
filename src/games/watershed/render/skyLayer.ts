@@ -2,10 +2,13 @@
 // cloud with a face that grows as it soaks up cloudlets, and rain streaks under it on the peaks. Render-only.
 import * as THREE from 'three';
 import type { WatershedSnapshot } from '../sim/sim';
+import { puffRadius } from '../sim/sky';
 import { SEA } from '../sim/terrain';
 import { cloudAltitude } from './layout';
 
-const MAX_WISPS = 260, MAX_RAIN = 420;
+const MAX_WISPS = 260, MAX_RAIN = 420, MAX_PUFFS = 40;
+/** Cloudlet lobes: offset (x, y, z) and radius, as in the big cloud. */
+const LOBES = [[0, 0, 0, 1], [0.7, 0.15, 0.55, 0.75], [-0.75, 0.05, 0.45, 0.78], [0.2, 0.45, -0.2, 0.8], [-0.4, -0.05, -0.65, 0.7], [0.65, -0.1, -0.55, 0.68], [-0.1, 0.65, 0.35, 0.6]];
 
 function glowTexture(): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
@@ -21,8 +24,7 @@ function glowTexture(): THREE.Texture | null {
 function cloudModel(face: boolean, seed = 0): THREE.Group {
   const g = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, emissive: 0x8a9aa8, emissiveIntensity: 0.35 });
-  const lobes = [[0, 0, 0, 1], [0.7, 0.15, 0.55, 0.75], [-0.75, 0.05, 0.45, 0.78], [0.2, 0.45, -0.2, 0.8], [-0.4, -0.05, -0.65, 0.7], [0.65, -0.1, -0.55, 0.68], [-0.1, 0.65, 0.35, 0.6]];
-  lobes.forEach(([x, y, z, r], k) => {
+  LOBES.forEach(([x, y, z, r], k) => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), white); m.userData.k = k;
     m.position.set(x + Math.sin(seed + k) * 0.05, y, z); m.castShadow = true; m.name = 'lobe'; g.add(m);
   });
@@ -50,7 +52,8 @@ export class SkyLayer {
   private wisps: Wisp[] = []; private wispMesh: THREE.InstancedMesh;
   private cloud = cloudModel(true);
   private cloudMats: THREE.MeshStandardMaterial[] = [];
-  private puffs = new Map<number, { g: THREE.Group; t: number }>();
+  /** Cloudlets: drawn position/scale per id (smoothed toward the sim), all lobes in one instanced mesh. */
+  private puffs = new Map<number, { p: THREE.Vector3; s: number; t: number }>(); private puffMesh: THREE.InstancedMesh;
   private rain: Drop[] = []; private rainMesh: THREE.InstancedMesh;
   private lastVapor = 0; private alt = 18; private size = 1;
   private pulse = 0; private pulseT = 9; private lastCaught = -1; private blinkIn = 3; private vx = 0; private lastZ = 0; private wispPulse = 0;
@@ -88,7 +91,9 @@ export class SkyLayer {
     this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0;
     this.shaft = new THREE.Mesh(new THREE.CylinderGeometry(3, 5, 1, 24, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.shaft.renderOrder = 4;
-    this.group.add(this.wispMesh, this.rainMesh, this.cloud, this.sparkMesh, this.shaft);
+    this.puffMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, emissive: 0x8a9aa8, emissiveIntensity: 0.35 }), MAX_PUFFS * LOBES.length);
+    this.puffMesh.frustumCulled = false; this.puffMesh.count = 0; this.puffMesh.castShadow = true;
+    this.group.add(this.wispMesh, this.rainMesh, this.cloud, this.sparkMesh, this.shaft, this.puffMesh);
   }
 
   update(s: WatershedSnapshot, dt: number, time: number, heightAt: (x: number, y: number) => number): void {
@@ -171,25 +176,35 @@ export class SkyLayer {
     });
     this.wispMesh.count = this.wisps.length; this.wispMesh.instanceMatrix.needsUpdate = true;
 
-    // cloudlets
+    // cloudlets fly at the cloud's own height (clear of the ground under them), so what lines up on screen lines up in
+    // the sim: no parallax between a high cloud and low cloudlets under the tilted camera
     const live = new Set<number>();
+    let n = 0;
     for (const pf of sky.puffs) {
+      if (!skyPhase || n >= MAX_PUFFS) break;
       live.add(pf.id);
       let o = this.puffs.get(pf.id);
-      if (!o) { o = { g: cloudModel(false, pf.id), t: 0 }; this.puffs.set(pf.id, o); this.group.add(o.g); }
+      const tx = this.wx(pf.y), tz = this.wz(pf.x), ty = Math.max(this.alt, Math.max(SEA, heightAt(pf.x, pf.y)) + 6);
+      if (!o) { o = { p: new THREE.Vector3(tx, ty, tz), s: 0, t: 0 }; this.puffs.set(pf.id, o); }
       o.t += dt;
-      const base = this.p.set(this.wx(pf.y), Math.max(SEA, heightAt(pf.x, pf.y)) + 12, this.wz(pf.x));
-      const sz = Math.sqrt(pf.size) * 0.9;
       if (pf.state === 'caught') {
-        o.g.position.lerp(this.cloud.position, 1 - Math.exp(-dt * 5));
-        o.g.scale.multiplyScalar(Math.exp(-dt * 4));
+        o.p.lerp(this.cloud.position, 1 - Math.exp(-dt * 6));
+        o.s *= Math.exp(-dt * 5);
       } else {
-        o.g.position.copy(base).setY(base.y + Math.sin(time + pf.id) * 0.5);
-        o.g.scale.setScalar(sz * Math.min(1, o.t) * (pf.state === 'missed' ? Math.max(0, 1 - pf.age * 0.05) : 1));
+        const k = 1 - Math.exp(-dt * 12);
+        o.p.x += (tx - o.p.x) * k; o.p.y += (ty + Math.sin(time * 1.7 + pf.id) * 0.4 - o.p.y) * k; o.p.z += (tz - o.p.z) * k;
+        o.s = puffRadius(pf.size) * Math.min(1, o.t * 2) * (pf.state === 'missed' ? Math.max(0, 1 - pf.done / 3) : 1);
       }
-      o.g.visible = skyPhase;
+      if (o.s < 0.02) continue;
+      LOBES.forEach(([lx, ly, lz, r], j) => {
+        const wob = 1 + 0.08 * Math.sin(time * 2.3 + pf.id + j);
+        this.m.compose(this.p.set(o!.p.x + lx * o!.s, o!.p.y + ly * o!.s, o!.p.z + lz * o!.s), this.q.identity(), this.sc.setScalar(r * o!.s * wob));
+        this.puffMesh.setMatrixAt(n * LOBES.length + j, this.m);
+      });
+      n++;
     }
-    for (const [id, o] of this.puffs) if (!live.has(id)) { this.group.remove(o.g); o.g.traverse((x) => (x as THREE.Mesh).geometry?.dispose()); this.puffs.delete(id); }
+    this.puffMesh.count = n * LOBES.length; this.puffMesh.instanceMatrix.needsUpdate = true;
+    for (const id of this.puffs.keys()) if (!live.has(id)) this.puffs.delete(id);
 
     // rain streaks: count follows the rain rate, length/weight follow cadence (grind = downpour, spin = drizzle)
     // the valley-wide rain at the start of the salmon run falls over the whole head of the valley

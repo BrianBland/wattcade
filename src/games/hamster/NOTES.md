@@ -6,7 +6,7 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 - `sim/data.ts`: content (24 generators in 8 eras, 5 upgrades each, legs, boredom upgrades, specials, peptides, vibes, news, units).
 - `sim/econ.ts`: pure math: generator i outputs `out0·outStep^i` W and costs `cost0·costStep^i·growth^owned`. Also `fmtJ/fmtW`, Kardashev rating `(log10 W − 6)/10`, and "≈ N toasters".
 - `sim/sim.ts`: `createHamsterSim(ctx, { autopilot?, preset?: { gens, bank } })`. The renderer gets `send({type:'tab'|'row'|'accept'|'inject', i})`.
-- `render/draw.ts`: primitives (rounded rects, shaded hamster with run cycle, 3D-ish wheel). `render/scenes.ts`: one scene per era plus Gerald Cam. `render/renderer.ts`: glass HUD cards, shop panel (icons, cost pills, ETA, afford bars), events, toasts, ticker, particles, vibes, sfx cues.
+- `render/draw.ts`: primitives (rounded rects, shaded hamster with run cycle, 3D-ish wheel). `render/scenes.ts`: one scene per era plus Gerald Cam; late-era hardware lives in `render/utility.ts` (dam, turbines, substation, pylons), `render/mega.ts` (Alps, cooling towers, glass-tube collider, tokamak, crane, crew) and `render/cosmos.ts` (rotating globe, core cutaway, Moon colony, Sun, Dyson swarm, Mercury, spiral galaxy, black hole, Big Spin). `render/backdrop.ts` caches static layers (`layer`) and transformable sprites (`blit`) in offscreen canvases; `clearLayers()` runs on unmount. `render/renderer.ts`: glass HUD cards, shop panel (icons, cost pills, ETA, afford bars), events, toasts, ticker, particles, vibes, sfx cues.
 
 ## Rules (all numbers are `hamster.*` tunables)
 - Output = (hamsters × zoneEff × union gate + your watts × 2^legs) × Mind-Numbing × milestones (+1% each) × karmic seeds (+5% each) × active effects.
@@ -49,6 +49,8 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 
 - Props that stand for a generator (turbines, towers, collider ring, Dyson panels, orbital ring, stations, dam, tokamak) are drawn only once it is owned; never pad a count with a baseline. A dashed `planned()` outline may mark the spot.
 
+- Late-era art pass (2026-12-10): Utility through Galaxy redrawn. Static scenery (mountains, skyline, starfields, sun disk, galaxy) is painted once per size into an offscreen canvas, so the scenes carry more detail at the same frame cost as Garage/Startup. Every generator has its own prop, drawn only once owned: substation yard, Hamster Dam (hamsters tumble down the spillway), ridge turbines; cooling towers + reactor counter, the LHW glass tube with hamsters in it, the tokamak (plasma window); continental wheels on a real rotating globe, the core cutaway, Moon domes; Earth's orbital ring, chomped Mercury with tugs, hex Dyson collectors; arm stations, a Kerr black hole with a wheel on the ergosphere, and the Big Spin rim with ghost Gerald.
+- `hamster()`, wheels and critters restore the caller's `globalAlpha` (they used to reset to 1), so faded runners stay faded.
 - Generator rows show `×10 · price` under the single price once ten are affordable (`ShopItem.ten`, the same number B charges).
 
 ## Polish log

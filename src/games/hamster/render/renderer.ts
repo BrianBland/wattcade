@@ -5,6 +5,7 @@ import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
 import { SCENES, type Box, type SceneState } from './scenes';
+import { clearLayers } from './backdrop';
 import { layout, TICKER_H } from './layout';
 import { inventoryArt } from './art';
 import { NewsTicker } from './ticker';
@@ -142,6 +143,7 @@ export class HamsterRenderer implements GameRenderer {
     this.canvas?.removeEventListener('pointercancel', this.onCancel); this.canvas?.removeEventListener('lostpointercapture', this.onCancel);
     this.canvas?.removeEventListener('wheel', this.onWheel); window.removeEventListener('blur', this.cancelGesture);
     document.removeEventListener('visibilitychange', this.onVisibility); this.canvas?.remove();
+    clearLayers();
   }
 
   render(snapshot: unknown, bike: Readonly<BikeState>, _input: Readonly<InputState>) {

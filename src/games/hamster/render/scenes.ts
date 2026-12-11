@@ -1,6 +1,9 @@
 // Era scenes. Pure Canvas 2D drawing; all state comes in via SceneState.
 import { satellite, shippingLabel, cargoArrival } from './orbital';
 import { switchboard, dispatchDesk, deliveryCrate } from './machinery';
+import { duskBackdrop, hamsterDam, pylon, substation, windTurbine, wire } from './utility';
+import { armPoint, bigSpin, blackHole, collector, continentalWheel, coreCutaway, deepSpace, globe, mercury, moonColony, spiralGalaxy, sun, swarm } from './cosmos';
+import { alps, accessShaft, collider, cone, coolingTower, floodlight, magnetCrew, reactorBlock, signpost, steam, tokamak, tokamakSite, towerCrane } from './mega';
 import { placard } from './art';
 import type { HamsterSnapshot } from '../sim/sim';
 import { gerbil, guineaPig, treadmill } from './critters';
@@ -341,62 +344,63 @@ function startup(g: G, b: Box, st: SceneState) {
 
 // ---------- era 3: the utility ----------
 function city(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  const vib = sky(g, b, ['#060a22', '#1a1a4a', '#5a2a5a', '#c8604a'], st);
+  const { x, y, w, h } = b, run = !st.stopped;
+  const hz = y + h * 0.6;
+  const vib = sky(g, { x, y, w, h: hz - y + 6 }, ['#080a24', '#22194a', '#5e3266', '#c86a5a'], st);
   if (!vib) {
-    stars(g, { x, y, w, h: h * 0.45 }, 70, st.time);
-    glow(g, x + w * 0.82, y + h * 0.16, 60, 'rgba(255,250,230,A)', 0.4); g.fillStyle = '#fff8e0'; g.beginPath(); g.arc(x + w * 0.82, y + h * 0.16, 18, 0, TAU); g.fill();
+    stars(g, { x, y, w, h: h * 0.35 }, 70, st.time);
+    const mx = x + w * 0.84, my = y + h * 0.2;
+    glow(g, mx, my, 70, 'rgba(255,250,230,A)', 0.35);
+    const mg = g.createRadialGradient(mx - 6, my - 6, 2, mx, my, 20); mg.addColorStop(0, '#fffdf0'); mg.addColorStop(1, '#e8dcb8');
+    g.fillStyle = mg; g.beginPath(); g.arc(mx, my, 20, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(180,160,120,0.35)'; for (const [dx, dy, r] of [[-6, -4, 4], [5, 5, 3], [7, -7, 2]]) { g.beginPath(); g.arc(mx + dx, my + dy, r, 0, TAU); g.fill(); }
   }
-  const base = y + h * 0.78;
-  skyline(g, x, w, base, h * 0.45, 18, '#1a1636', 0.2, 1);
-  skyline(g, x, w, base, h * 0.32, 26, '#0e0c22', st.stopped ? 0.05 : 0.45, 7);
-  const farms = own(st, 11);
-  for (let k = 0; k < (farms ? Math.min(6, farms + 2) : 0); k++) {
-    const tx = x + w * (0.6 + k * 0.065), ty = y + h * (0.32 + (k % 2) * 0.05), L = h * 0.085;
-    g.strokeStyle = '#e8eef8'; g.lineWidth = 3; g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx, base); g.stroke();
-    g.fillStyle = '#e8eef8';
-    for (let a = 0; a < 3; a++) { const an = st.spin * 1.2 + k + (a * TAU) / 3; g.save(); g.translate(tx, ty); g.rotate(an); g.beginPath(); g.moveTo(0, -2); g.quadraticCurveTo(L * 0.5, -6, L, 0); g.quadraticCurveTo(L * 0.5, 3, 0, 2); g.fill(); g.restore(); }
-    if (Math.sin(st.time * 3 + k) > 0.6) { g.fillStyle = '#ff3a3a'; g.beginPath(); g.arc(tx, ty - 3, 2, 0, TAU); g.fill(); }
+  duskBackdrop(g, b, hz, run);
+  // wind farm on the ridge behind the city
+  const farms = Math.min(7, own(st, 11));
+  for (let pass = 0; pass < 2; pass++) for (let k = 0; k < farms; k++) {
+    const far = k % 2 === 1; if (far !== (pass === 0)) continue;
+    const tx = x + w * (0.3 + k * 0.052), H = h * (far ? 0.12 : 0.17), base = hz - h * (far ? 0.12 : 0.07);
+    g.save(); if (far) g.globalAlpha = 0.72;
+    windTurbine(g, tx, base, H, st.spin * 1.1 + k * 0.9, st.time, k);
+    g.restore();
   }
-  if (own(st, 10)) {
-    const dx = x, dw = w * 0.16, dt = base - h * 0.26;
-    g.fillStyle = '#2a5aa0'; g.fillRect(dx, dt - 8, dw * 0.7, 10);
-    const dg = g.createLinearGradient(dx, 0, dx + dw, 0); dg.addColorStop(0, '#8a90a0'); dg.addColorStop(1, '#5a6070');
-    g.fillStyle = dg; g.beginPath(); g.moveTo(dx, dt); g.lineTo(dx + dw * 0.7, dt); g.lineTo(dx + dw, base); g.lineTo(dx, base); g.fill();
-    for (let i = 0; i < 8; i++) { g.fillStyle = `rgba(140,200,255,${0.4 + 0.3 * hash(i)})`; g.fillRect(dx + dw * (0.72 + i * 0.03), dt + ((st.time * 90 + i * 23) % (base - dt)), 3, 14); }
+  // Hamster Dam across the gorge on the right
+  const dam = own(st, 10), dx0 = x + w * 0.64, dx1 = x + w * 1.0, crest = hz - h * 0.17, foot = hz + h * 0.1;
+  if (dam) hamsterDam(g, dx0, dx1, crest, foot, st.time, run ? Math.min(1.6, 0.5 + st.speed * 0.5) : 0, run, Math.min(9, dam * 2));
+  else { g.save(); g.strokeStyle = 'rgba(232,238,248,0.28)'; g.lineWidth = 2; g.setLineDash([6, 7]); g.beginPath(); g.moveTo(dx0, crest); g.quadraticCurveTo((dx0 + dx1) / 2, crest + (foot - crest) * 0.16, dx1, crest); g.lineTo(dx1 - w * 0.02, foot); g.lineTo(dx0 + w * 0.02, foot); g.closePath(); g.stroke(); g.restore(); }
+  // transmission line: Gerald's station → pylons → the grid
+  const R = Math.min(w, h) * 0.155, floor = Math.min(y + h * 0.86, sceneFloorMaxY(b, 30)), cx = x + w * 0.22, cy = floor - R * 1.12;
+  const p1 = pylon(g, x + w * 0.42, hz + h * 0.05, h * 0.27), p2 = pylon(g, x + w * 0.6, hz + h * 0.02, h * 0.22);
+  // a wooden service pole behind Gerald takes his output up to the line
+  const px0 = cx + R * 1.18, ptop = cy - R * 1.05;
+  g.strokeStyle = '#4a3428'; g.lineWidth = 4; g.beginPath(); g.moveTo(px0, floor); g.lineTo(px0, ptop - 6); g.stroke();
+  g.lineWidth = 3; g.beginPath(); g.moveTo(px0 - R * 0.28, ptop); g.lineTo(px0 + R * 0.28, ptop); g.moveTo(px0 - R * 0.22, ptop + 12); g.lineTo(px0 + R * 0.22, ptop + 12); g.stroke();
+  g.strokeStyle = '#2a2638'; g.lineWidth = 2; g.beginPath(); g.moveTo(px0, floor - R * 0.4); g.quadraticCurveTo(cx + R * 0.6, floor - R * 0.1, cx + R * 0.2, floor - 6); g.stroke();
+  const src: Array<[number, number]> = [[px0 - R * 0.24, ptop - 3], [px0 + R * 0.24, ptop - 3], [px0 - R * 0.18, ptop + 9], [px0 + R * 0.18, ptop + 9]];
+  for (let i = 0; i < 4; i++) {
+    wire(g, src[i][0], src[i][1], p1[i][0], p1[i][1], 16, st.time, run, i * 0.21);
+    wire(g, p1[i][0], p1[i][1], p2[i][0], p2[i][1], 12, st.time, run, i * 0.17 + 0.4);
+    wire(g, p2[i][0], p2[i][1], dam ? dx0 + w * 0.06 : x + w * 0.7, dam ? crest + 6 + i * 3 : hz - 6 + i * 2, 10, st.time, run, i * 0.13 + 0.7);
   }
-  const towerX = [x + w * 0.38, x + w * 0.62, x + w * 0.86];
-  for (const tx of towerX) { g.strokeStyle = '#5a5a6a'; g.lineWidth = 2; g.beginPath(); g.moveTo(tx - 10, base); g.lineTo(tx, base - h * 0.34); g.lineTo(tx + 10, base); g.moveTo(tx - 16, base - h * 0.3); g.lineTo(tx + 16, base - h * 0.3); g.stroke(); }
-  const pts = [[x + w * 0.26, base - h * 0.34], ...towerX.map((tx) => [tx, base - h * 0.3]), [x + w, base - h * 0.28]];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, ay] = pts[i], [bx, by] = pts[i + 1], my = Math.max(ay, by) + 24;
-    g.strokeStyle = '#3a3a48'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo((ax + bx) / 2, my, bx, by); g.stroke();
-    if (!st.stopped) for (let k = 0; k < 3; k++) {
-      const p = (st.time * 0.8 + k / 3 + i * 0.13) % 1, q = 1 - p;
-      const px = q * q * ax + 2 * q * p * (ax + bx) / 2 + p * p * bx, py = q * q * ay + 2 * q * p * my + p * p * by;
-      g.save(); g.globalCompositeOperation = 'lighter'; glow(g, px, py, 10, 'rgba(120,180,255,A)', 0.9); g.restore();
-    }
-  }
-  const gg = g.createLinearGradient(0, base, 0, y + h); gg.addColorStop(0, '#12101e'); gg.addColorStop(1, '#06050c');
-  g.fillStyle = gg; g.fillRect(x, base, w, y + h - base);
-  const R = Math.min(w, h) * 0.2, cx = x + w * 0.26, cy = base - R * 1.12;
-  g.fillStyle = '#2a2a3a'; rr(g, cx - R * 1.2, base - 6, R * 2.4, 34, 6); g.fill();
+  // substation in the foreground
+  const sub = own(st, 9), sx = x + w * 0.38, sy = hz + h * 0.1, sw = w * 0.28, sh = h * 0.17;
+  if (sub) substation(g, sx, sy, sw, sh, Math.min(3, sub), st.time, run);
+  else { g.save(); g.strokeStyle = 'rgba(232,238,248,0.28)'; g.lineWidth = 2; g.setLineDash([6, 7]); g.strokeRect(sx, sy + sh * 0.35, sw, sh * 0.65); g.restore(); }
+  // Gerald's generating station: plinth, wheel, neon
+  g.fillStyle = '#2a2638'; rr(g, cx - R * 1.25, floor - 4, R * 2.5, 30, 6); g.fill();
+  g.fillStyle = '#3a3448'; g.fillRect(cx - R * 1.25, floor - 4, R * 2.5, 4);
   g.save(); g.globalCompositeOperation = 'lighter'; glow(g, cx, cy, R * 1.6, 'rgba(120,170,255,A)', st.stopped ? 0.05 : 0.18); g.restore();
   geraldWheel(g, cx, cy, R, st);
-  g.save(); g.font = `900 ${Math.round(h * 0.028)}px ${FONT}`; g.textAlign = 'center';
+  g.save(); g.font = `900 ${Math.round(Math.min(h * 0.026, w * 0.032))}px ${FONT}`; g.textAlign = 'center';
   g.shadowColor = '#ffd86a'; g.shadowBlur = st.stopped ? 0 : 12; g.fillStyle = st.stopped ? '#6a5a30' : '#ffd86a';
-  g.fillText('GERALD GENERATING STATION', cx, base + 20); g.restore();
+  g.fillText('GERALD GENERATING STATION', cx, floor + 17, R * 2.4); g.restore();
   if (w > 480) {
-    // Inspection walkway and hazard striping ground the equipment in the city.
-    const deckY = y + h * .93;
-    g.fillStyle = '#45404c'; g.fillRect(x + w * .53, deckY, w * .43, 9);
-    g.save(); g.beginPath(); g.rect(x + w * .53, deckY, w * .43, 9); g.clip();
-    g.strokeStyle = '#ba9a5d'; g.lineWidth = 7; for (let i = 0; i < 20; i++) { const xx = x + w * .53 + i * 18; g.beginPath(); g.moveTo(xx, deckY + 10); g.lineTo(xx + 10, deckY); g.stroke(); } g.restore();
-    switchboard(g, x + w * .79, y + h * .73, Math.min(.95, w / 680), st.spin, !st.stopped);
-    dispatchDesk(g, x + w * .56, y + h * .86, Math.min(.8, w / 800), st.spin, !st.stopped, st.delivery);
-    placard(g, x + w * .30, y + h * .31, Math.min(205, w * .34), 'RENEWABLE. QUESTIONABLE.', 'Please report unscheduled squeaks.', -.025);
+    switchboard(g, x + w * .9, y + h * .74, Math.min(.6, w / 900), st.spin, run);
+    dispatchDesk(g, x + w * .74, Math.min(y + h * .89, sceneFloorMaxY(b, 44)), Math.min(.7, w / 900), st.spin, run, st.delivery);
+    placard(g, x + w * .22, y + h * .24, Math.min(205, w * .33), 'RENEWABLE. QUESTIONABLE.', 'Please report unscheduled squeaks.', -.025);
   }
-  deliveryCrate(g, x + w * .44, y + h * .94, Math.min(.85, w / 700), st.delivery ?? 0);
+  deliveryCrate(g, x + w * .5, Math.min(y + h * .94, sceneFloorMaxY(b)), Math.min(.85, w / 700), st.delivery ?? 0);
 }
 
 /** Dashed outline where something not yet bought will go. */
@@ -405,212 +409,155 @@ function planned(g: G, cx: number, cy: number, rx: number, ry: number, from: num
   g.beginPath(); g.ellipse(cx, cy, rx, ry, tilt, from, to); g.stroke(); g.restore();
 }
 /** Earth wearing the Orbital Ring Wheel, seen from out by the star. */
-function ringedEarth(g: G, cx: number, cy: number, r: number, spin: number) {
-  const band = (from: number, to: number, color: string) => { g.strokeStyle = color; g.lineWidth = Math.max(2, r * 0.14); g.beginPath(); g.ellipse(cx, cy, r * 1.7, r * 0.5, -0.32, from, to); g.stroke(); };
-  g.save();
-  band(Math.PI, TAU, '#8a94b0');
-  const eg = g.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
-  eg.addColorStop(0, '#5ab8ff'); eg.addColorStop(1, '#0a2a60');
-  g.fillStyle = eg; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill();
-  band(0, Math.PI, '#e8eef8');
-  const a = spin * 0.4, c = Math.cos(-0.32), s = Math.sin(-0.32), ex = Math.cos(a) * r * 1.7, ey = Math.sin(a) * r * 0.5;
-  if (ey > 0) { g.fillStyle = '#ffd86a'; g.beginPath(); g.arc(cx + ex * c - ey * s, cy + ex * s + ey * c, r * 0.14, 0, TAU); g.fill(); }
-  g.restore();
+function ringedEarth(g: G, cx: number, cy: number, r: number, st: SceneState) {
+  const tilt = -0.32, band = (from: number, to: number, front: boolean) => {
+    g.save(); g.translate(cx, cy); g.rotate(tilt);
+    g.strokeStyle = front ? '#e8eef8' : '#6a7490'; g.lineWidth = Math.max(3, r * 0.16); g.beginPath(); g.ellipse(0, 0, r * 1.75, r * 0.5, 0, from, to); g.stroke();
+    g.strokeStyle = front ? '#c99a4a' : '#4a4a5a'; g.lineWidth = 1;
+    for (let k = 0; k < 36; k++) { const a = st.spin * 0.05 + (k / 36) * TAU; if ((Math.sin(a) > 0) !== front) continue; const px = Math.cos(a) * r * 1.75, py = Math.sin(a) * r * 0.5; g.beginPath(); g.moveTo(px, py - r * 0.08); g.lineTo(px, py + r * 0.08); g.stroke(); }
+    if (front) { const a = st.spin * 0.4, px = Math.cos(a) * r * 1.75, py = Math.sin(a) * r * 0.5; if (Math.sin(a) > 0) hamster(g, px, py - r * 0.06, Math.max(7, r * 0.3), st.spin * 6, { fur: FURS.gerald, noShadow: true, sleep: st.stopped }, st.time); }
+    g.restore();
+  };
+  band(Math.PI, TAU, false);
+  globe(g, { cx, cy, R: r, rot: st.spin * 0.008, tilt: 0.35 }, st.time, 0.3);
+  band(0, Math.PI, true);
+}
+/** Space backdrop unless a vibe replaces it; twinkling stars on top either way. */
+function spaceSky(g: G, b: Box, st: SceneState, seed: number, tint: string, tint2: string) {
+  if (st.vibes.has('vapor')) vapor(g, b, st.time); else deepSpace(g, b, seed, tint, tint2);
+  if (st.vibes.has('hypno')) hypno(g, b, st.time);
+  stars(g, b, 50, st.time, seed);
+}
+const SPACE_LABELS = [
+  ['EARTH: NOW UNDER MANAGEMENT', 'Please keep all continents inside the wheel.'],
+  ['THE SUN IS ON THE PAYROLL', 'Benefits include unlimited daylight.'],
+  ['REGIONAL OFFICE: EVERYWHERE', 'Head office is still a cardboard box.'],
+];
+function spaceLabels(g: G, b: Box, st: SceneState, sat: 'station' | 'solar' | null) {
+  const { x, y, w, h } = b;
+  if (w <= 480) return;
+  const [t, sub] = SPACE_LABELS[Math.max(0, Math.min(2, st.s.era - 5))];
+  shippingLabel(g, x + w * .48, y + h * .79, w * .48 - 14, t, sub);
+  const a = st.spin * .035;
+  if (sat) satellite(g, x + w * (.2 + Math.cos(a) * .05), y + h * (.3 + Math.sin(a) * .03), 46, -.3, sat);
+  cargoArrival(g, x + w * .60, y + h * .74, st.delivery ?? 0);
 }
 
 // ---------- era 4: the megaproject ----------
 function mega(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  const vib = sky(g, b, ['#04060e', '#0a1a22', '#123028'], st);
-  if (!vib) stars(g, { x, y, w, h: h * 0.4 }, 60, st.time, 4);
-  const hz = y + h * 0.42;
-  const ground = g.createLinearGradient(0, hz, 0, y + h); ground.addColorStop(0, '#0e2a1e'); ground.addColorStop(1, '#1a3a24');
-  g.fillStyle = ground; g.fillRect(x, hz, w, y + h - hz);
-  g.strokeStyle = 'rgba(80,255,160,0.06)'; g.lineWidth = 1;
-  for (let i = 0; i < 14; i++) { const ly = hz + Math.pow(i / 14, 2) * (y + h - hz); g.beginPath(); g.moveTo(x, ly); g.lineTo(x + w, ly); g.stroke(); }
-  const cx = x + w * 0.55, cy = y + h * 0.62, rx = w * 0.4, ry = h * 0.2;
-  const collider = own(st, 13) > 0;
-  if (collider) {
-  g.save(); g.shadowColor = '#4ad0ff'; g.shadowBlur = 20; g.strokeStyle = '#2a9ad0'; g.lineWidth = 9; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); g.stroke(); g.restore();
-  g.strokeStyle = '#a8f0ff'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, TAU); g.stroke();
-  if (!st.stopped) for (let k = 0; k < 8; k++) {
-    const a = st.spin * 2.2 + (k * TAU) / 8;
-    g.save(); g.globalCompositeOperation = 'lighter'; glow(g, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 14, 'rgba(160,240,255,A)', 1); g.restore();
+  const { x, y, w, h } = b, run = !st.stopped;
+  const hz = y + h * 0.4;
+  const vib = sky(g, { x, y, w, h: hz - y + 6 }, ['#04070f', '#0c1730', '#262a4a', '#6a4a5e'], st);
+  if (!vib) stars(g, { x, y, w, h: h * 0.3 }, 70, st.time, 4);
+  alps(g, b, hz);
+  const cx = x + w * 0.54, cy = y + h * 0.64, rx = w * 0.41, ry = h * 0.135, tube = Math.max(7, h * 0.026);
+  // fission: towers along the far bank, the reactor and its counter in front of them
+  const reactors = own(st, 12), towers = Math.min(4, reactors);
+  const tw = w * 0.075, th = h * 0.2;
+  const towerAt = (k: number) => ({ tx: x + w * (0.735 + k * 0.077), base: hz + h * (0.035 + (k % 2) * 0.012) });
+  if (!towers) {
+    const { tx, base } = towerAt(1);
+    g.save(); g.strokeStyle = 'rgba(232,238,248,0.28)'; g.lineWidth = 2; g.setLineDash([6, 7]);
+    g.beginPath(); g.moveTo(tx - tw * 0.52, base); g.bezierCurveTo(tx - tw * 0.3, base - th * 0.45, tx - tw * 0.34, base - th * 0.8, tx - tw * 0.4, base - th); g.lineTo(tx + tw * 0.4, base - th); g.bezierCurveTo(tx + tw * 0.34, base - th * 0.8, tx + tw * 0.3, base - th * 0.45, tx + tw * 0.52, base); g.stroke(); g.restore();
   }
+  for (let k = 0; k < towers; k++) { const { tx, base } = towerAt(k); coolingTower(g, tx, base, tw, th); }
+  for (let k = 0; k < towers; k++) { const { tx, base } = towerAt(k); steam(g, tx, base - th, tw, st.time, k, run); }
+  if (reactors) reactorBlock(g, x + w * 0.6, hz + h * 0.06, h * 0.11, reactors * 2, run, st.time);
+  // the crane is lowering another coil toward the tokamak
+  towerCrane(g, x + w * 0.42, hz + h * 0.07, y + h * 0.2, w * 0.34, st.time, run, 0.36);
+  // Large Hadron Wheel: shafts and back half, then the infield, then the near half with its runners
+  const collider_ = own(st, 13);
+  if (collider_) {
+    [3.55, 4.25, 5.05, 5.85].forEach((a, i) => accessShaft(g, cx + Math.cos(a) * (rx + w * 0.03), cy + Math.sin(a) * (ry + h * 0.025), Math.max(10, w * 0.022), i + 1, st.time, run));
+    collider(g, cx, cy, rx, ry, tube, st.spin, st.time, run, false, 0);
   } else planned(g, cx, cy, rx, ry, 0, TAU, 'rgba(168,240,255,0.22)');
-  const reactors = own(st, 12);
-  for (let k = 0; k < (reactors ? Math.min(4, reactors + 1) : 0); k++) {
-    const tx = x + w * (0.66 + k * 0.085), ty = y + h * 0.58, tw = w * 0.032, th = h * 0.22;
-    for (let s = 0; s < 5; s++) { const p = (st.time * 0.15 + s / 5 + k * 0.17) % 1; g.fillStyle = `rgba(230,236,245,${0.45 * (1 - p)})`; g.beginPath(); g.arc(tx + p * 30, ty - th - p * h * 0.25, 12 + p * 30, 0, TAU); g.fill(); }
-    const tg = g.createLinearGradient(tx - tw, 0, tx + tw, 0); tg.addColorStop(0, '#8a909c'); tg.addColorStop(0.4, '#e8ecf2'); tg.addColorStop(1, '#7a808c');
-    g.fillStyle = tg; g.beginPath(); g.moveTo(tx - tw * 1.3, ty); g.quadraticCurveTo(tx - tw * 0.5, ty - th * 0.6, tx - tw * 0.85, ty - th); g.lineTo(tx + tw * 0.85, ty - th); g.quadraticCurveTo(tx + tw * 0.5, ty - th * 0.6, tx + tw * 1.3, ty); g.fill();
-  }
+  const kR = Math.min(w * 0.11, h * 0.12), ky = cy - h * 0.015;
   if (own(st, 14)) {
-    const pulse = 0.75 + 0.25 * Math.sin(st.time * 6);
-    g.strokeStyle = '#3a404c'; g.lineWidth = 30; g.beginPath(); g.ellipse(cx, cy, 80, 30, 0, 0, TAU); g.stroke();
-    g.strokeStyle = '#5a6270'; g.lineWidth = 2; for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; g.beginPath(); g.ellipse(cx + Math.cos(a) * 80, cy + Math.sin(a) * 30, 4, 15, 0, 0, TAU); g.stroke(); }
-    g.save(); g.globalCompositeOperation = 'lighter';
-    g.strokeStyle = `rgba(255,110,255,${pulse})`; g.lineWidth = 10; g.shadowColor = '#f6f'; g.shadowBlur = 26; g.beginPath(); g.ellipse(cx, cy, 80, 30, 0, 0, TAU); g.stroke();
-    g.restore();
-    for (let k = 0; k < 5; k++) { const a = st.spin * 3 + (k * TAU) / 5; hamster(g, cx + Math.cos(a) * 80, cy + Math.sin(a) * 30 + 6, 16, st.spin * 6, { fur: FURS.pink, noShadow: true }, st.time); }
-  } else { g.fillStyle = '#ffd86a'; g.font = `800 14px ${FONT}`; g.textAlign = 'center'; g.fillText('SITE OF FUTURE TOKAMAK', cx, cy + 5); g.textAlign = 'left'; }
+    tokamak(g, cx, ky, kR, st.spin, st.time, run);
+    floodlight(g, cx - rx * 0.62, cy + ry * 0.2, cy - h * 0.14, cx - kR * 0.4, ky, run);
+    floodlight(g, cx + rx * 0.64, cy + ry * 0.1, cy - h * 0.15, cx + kR * 0.3, ky, run);
+  } else tokamakSite(g, cx, ky, kR);
+  if (collider_) collider(g, cx, cy, rx, ry, tube, st.spin, st.time, run, true, Math.min(12, 4 + collider_));
+  // the near road: a crew wheeling a spare magnet, cones, the visitor notice
+  const road = Math.min(y + h * 0.9, sceneFloorMaxY(b, 10));
+  if (w > 480) {
+    if (collider_) {
+      signpost(g, x + w * 0.46, road - 2, 118, 'LHW · 27 km OF WHEEL', 'Please do not tap the glass');
+      magnetCrew(g, x + w * 0.52, x + w * 0.76, road, h * 0.03, st.time, st.spin * 2, run, 7);
+    }
+    cone(g, x + w * 0.38, road, 14); cone(g, x + w * 0.77, road, 14);
+    switchboard(g, x + w * .86, y + h * .74, .66, st.spin, run);
+  }
   const gw = geraldStage(b, 4);
   geraldWheel(g, gw.x, gw.y, gw.r, st);
-  if (w > 480) {
-    switchboard(g, x + w * .84, y + h * .76, .7, st.spin, !st.stopped);
-  }
-  if (w > 480 && collider) {
-    shippingLabel(g, x + w * .08, y + h * .24, w * .39, 'CERN HAS LEFT 14 MESSAGES', 'Gerald has put his phone on silent.');
-    // Maintenance carts and access gantries show the scale of the ring.
-    g.strokeStyle = '#8c968f'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + w * .36, y + h * .74); g.lineTo(x + w * .70, y + h * .82); g.stroke();
-    for (let i = 0; i < 7; i++) { const xx = x + w * (.36 + i * .056), yy = y + h * (.74 + i * .013); g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx, yy - 16); g.stroke(); }
-  }
-  deliveryCrate(g, x + w * .48, y + h * .88, .85, st.delivery ?? 0);
+  if (w > 480 && collider_) shippingLabel(g, x + w * .04, y + h * .18, Math.min(w * .36, 240), 'CERN HAS LEFT 14 MESSAGES', 'Gerald has put his phone on silent.');
+  deliveryCrate(g, x + w * .52, road, .85, st.delivery ?? 0);
 }
 
 // ---------- era 5: the planet ----------
 function planet(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  sky(g, b, ['#010208', '#05081a'], st);
-  stars(g, b, 160, st.time, 3);
-  const cx = x + w * 0.52, cy = y + h * 0.54, R = Math.min(w, h) * 0.26, tilt = -0.32;
-  const ring = (front: boolean) => planned(g, cx, cy, R * 1.45, R * 0.36, front ? 0 : Math.PI, front ? Math.PI : TAU, front ? 'rgba(232,238,248,0.35)' : 'rgba(232,238,248,0.18)', tilt);
+  const { x, y, w, h } = b, run = !st.stopped;
+  spaceSky(g, b, st, 3, '90,120,255', '255,120,200');
+  const o = { cx: x + w * 0.5, cy: y + h * 0.5, R: Math.min(w, h) * 0.27, rot: 0.4 + st.spin * 0.008, tilt: 0.38 };
+  const ring = (front: boolean) => planned(g, o.cx, o.cy, o.R * 1.45, o.R * 0.36, front ? 0 : Math.PI, front ? Math.PI : TAU, front ? 'rgba(232,238,248,0.3)' : 'rgba(232,238,248,0.15)', -0.32);
   ring(false);
-  glow(g, cx, cy, R * 1.25, 'rgba(90,170,255,A)', 0.35);
-  const eg = g.createRadialGradient(cx - R * 0.35, cy - R * 0.35, R * 0.1, cx, cy, R);
-  eg.addColorStop(0, '#5ab8ff'); eg.addColorStop(0.7, '#1a5ab0'); eg.addColorStop(1, '#0a2a60');
-  g.fillStyle = eg; g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.fill();
-  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.clip();
-  for (let k = 0; k < 8; k++) {
-    const px = cx - R * 1.4 + ((hash(k) * R * 2.8 + st.spin * R * 0.05) % (R * 2.8)), py = cy + (hash(k + 4) * 2 - 1) * R * 0.7;
-    g.fillStyle = k % 3 ? '#78a47b' : '#bea777'; g.beginPath();
-    for (let j = 0; j < 18; j++) { const a = j / 18 * TAU, edge = .65 + hash(k * 37 + j) * .35; const xx = px + Math.cos(a) * R * .28 * edge, yy = py + Math.sin(a) * R * .17 * edge; if (!j) g.moveTo(xx, yy); else g.lineTo(xx, yy); }
-    g.closePath(); g.fill();
-  }
-  g.fillStyle = 'rgba(255,255,255,0.5)';
-  for (let k = 0; k < 10; k++) { const px = cx - R * 1.4 + ((hash(k + 20) * R * 2.8 + st.time * R * 0.03) % (R * 2.8)), py = cy + (hash(k + 24) * 2 - 1) * R * 0.85; g.beginPath(); g.ellipse(px, py, R * 0.18, R * 0.04, 0, 0, TAU); g.fill(); }
-  const ng = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R); ng.addColorStop(0.45, 'rgba(0,0,20,0)'); ng.addColorStop(0.75, 'rgba(0,0,20,0.75)');
-  g.fillStyle = ng; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-  for (let k = 0; k < 40; k++) { const a = hash(k) * TAU, d = Math.sqrt(hash(k + 3)) * R; const px = cx + Math.cos(a) * d, py = cy + Math.sin(a) * d; if (px + py - cx - cy < R * 0.5) continue; g.fillStyle = 'rgba(255,210,120,0.8)'; g.fillRect(px, py, 1.5, 1.5); }
-  g.restore();
+  globe(g, o, st.time);
+  const wheels = Math.min(3, own(st, 15));
+  for (let k = 0; k < wheels; k++) { const [lon, lat] = [[0.35, 0.62], [-1.75, 0.7], [2.3, -0.42]][k]; continentalWheel(g, o, lon, lat, 0.4, st.spin, st.time, run); }
+  if (own(st, 16)) coreCutaway(g, o, st.spin, st.speed, st.time, run, style(st, 2));
   ring(true);
-  const ma = st.time * 0.25, mx = cx + Math.cos(ma) * R * 2.05, my = cy + Math.sin(ma) * R * 0.55, mr = R * 0.2;
-  const mg = g.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, 1, mx, my, mr); mg.addColorStop(0, '#f0f0e8'); mg.addColorStop(1, '#8a8a84');
-  g.fillStyle = mg; g.beginPath(); g.arc(mx, my, mr, 0, TAU); g.fill();
-  g.fillStyle = 'rgba(0,0,0,0.15)'; for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(mx + (hash(k) - 0.5) * mr, my + (hash(k + 1) - 0.5) * mr, mr * 0.15 * (0.5 + hash(k + 2)), 0, TAU); g.fill(); }
-  if (own(st, 17)) wheelWith(g, mx, my - mr * 1.35, mr * 0.45, st.spin * 2, style(st, 3), st.speed, undefined, false);
-  if (w > 480) {
-    const labels = [
-      ['EARTH: NOW UNDER MANAGEMENT', 'Please keep all continents inside the wheel.'],
-      ['THE SUN IS ON THE PAYROLL', 'Benefits include unlimited daylight.'],
-      ['REGIONAL OFFICE: EVERYWHERE', 'Head office is still a cardboard box.'],
-    ][st.s.era - 5];
-    shippingLabel(g, x + w * .48, y + h * .79, w * .48 - 14, labels[0], labels[1]);
-    const a = st.spin * .035;
-    satellite(g, x + w * (.73 + Math.cos(a) * .08), y + h * (.27 + Math.sin(a) * .04), 52, -.3, st.s.era === 5 ? 'station' : 'solar');
-    cargoArrival(g, x + w * .60, y + h * .74, st.delivery ?? 0);
-  }
+  const mr = o.R * 0.24, mx = x + w * 0.85, my = y + h * 0.3 + Math.sin(st.time * 0.2) * 4;
+  moonColony(g, mx, my, mr, Math.min(4, own(st, 17)), st.spin, st.speed, st.time, run, style(st, 3));
+  spaceLabels(g, b, st, 'station');
   gerCam(g, b, st);
 }
 
 // ---------- era 6: the star ----------
 function star(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  sky(g, b, ['#040108', '#0a0412'], st);
-  stars(g, b, 180, st.time, 5);
-  const cx = x + w * 0.5, cy = y + h * 0.5, R = Math.min(w, h) * 0.12;
-  const dyson = own(st, 20) > 0;
-  const n = dyson ? Math.min(700, 60 + (own(st, 18) + own(st, 19) + own(st, 20) * 4) * 3) : 0;
-  const swarm = (front: boolean) => {
-    for (let k = 0; k < n; k++) {
-      const r2 = R * (1.7 + hash(k) * 2.3), tilt = (hash(k + 3) - 0.5) * 1.6, sp = 0.5 / Math.sqrt(r2 / R), a = st.time * sp + hash(k + 7) * TAU;
-      if ((Math.sin(a) > 0) !== front) continue;
-      const ex = Math.cos(a) * r2, ey = Math.sin(a) * r2 * 0.3, c = Math.cos(tilt), s = Math.sin(tilt);
-      const px = cx + ex * c - ey * s, py = cy + ex * s + ey * c;
-      const glint = Math.max(0, Math.cos(a * 3 + st.time)) ** 8;
-      g.strokeStyle = st.vibes.has('rgb') ? `hsl(${(st.hue + k * 3) % 360},90%,65%)` : `rgba(${Math.round(200 + glint * 55)},${Math.round(210 + glint * 45)},255,${front ? 0.9 : 0.4})`;
-      g.lineWidth = 1; g.beginPath(); g.arc(px, py, front ? 2.6 : 2, 0, TAU); g.stroke();
-      if (glint > 0.5 && front) { g.fillStyle = '#fff'; g.fillRect(px - 0.5, py - 4, 1, 8); g.fillRect(px - 4, py - 0.5, 8, 1); }
+  const { x, y, w, h } = b, run = !st.stopped, rgb = st.vibes.has('rgb');
+  spaceSky(g, b, st, 5, '255,120,80', '200,90,255');
+  const cx = x + w * 0.5, cy = y + h * 0.48, R = Math.min(w, h) * 0.12;
+  const dyson = own(st, 20);
+  const n = dyson ? Math.min(520, 80 + (own(st, 18) + own(st, 19) + dyson * 4) * 4) : 0;
+  const cols = Math.min(5, dyson);
+  const col = (front: boolean) => {
+    for (let k = 0; k < cols; k++) {
+      const a = st.spin * 0.006 + (k / cols) * TAU + 0.5, sa = Math.sin(a); if ((sa > 0) !== front) continue;
+      const px = cx + Math.cos(a) * R * 2.9, py = cy + sa * R * 0.9;
+      g.save(); if (!front) g.globalAlpha = 0.55;
+      collector(g, px, py, R * (front ? 0.3 : 0.22), a * 0.3, st.spin, st.speed, st.time, run, style(st, k));
+      g.restore();
     }
   };
-  swarm(false);
-  g.save(); g.globalCompositeOperation = 'lighter';
-  glow(g, cx, cy, R * 4, 'rgba(255,140,40,A)', 0.35); glow(g, cx, cy, R * 2, 'rgba(255,220,120,A)', 0.6);
-  for (let i = 0; i < 12; i++) {
-    const a = st.time * 0.1 + (i / 12) * TAU, L = R * (1.6 + hash(i) * 0.8), wob = Math.sin(st.time + i) * R * 0.3;
-    g.save(); g.translate(cx, cy); g.rotate(a);
-    const fl = g.createLinearGradient(R, 0, L, 0); fl.addColorStop(0, 'rgba(255,200,100,0.22)'); fl.addColorStop(1, 'rgba(255,120,40,0)');
-    g.fillStyle = fl; g.beginPath(); g.moveTo(R * 0.8, -R * 0.15); g.quadraticCurveTo(R * 2, wob, L, 0); g.quadraticCurveTo(R * 2, -wob, R * 0.8, R * 0.15); g.fill(); g.restore();
-  }
-  g.restore();
-  const sg = g.createRadialGradient(cx - R * 0.2, cy - R * 0.2, 1, cx, cy, R); sg.addColorStop(0, '#ffffff'); sg.addColorStop(0.6, '#fff0a0'); sg.addColorStop(1, '#ffb030');
-  g.fillStyle = sg; g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.fill();
-  swarm(true);
-  for (let k = 0; k < (dyson ? 5 : 0); k++) {
-    const a = st.spin * .03 + k / 5 * TAU;
-    satellite(g, cx + Math.cos(a) * R * 2.7, cy + Math.sin(a) * R * 1.7, 24 + k % 2 * 7, a + .4);
-  }
-  if (own(st, 18)) ringedEarth(g, x + w * 0.17, y + h * 0.36, Math.min(w, h) * 0.045, st.spin);
-  if (own(st, 19)) { const a = st.time * 0.7, mx = cx + Math.cos(a) * R * 1.4, my = cy + Math.sin(a) * R * 0.4; g.fillStyle = '#a08070'; g.beginPath(); g.arc(mx, my, 8, 0.7, TAU - 0.7); g.lineTo(mx, my); g.fill(); for (let k = 0; k < 6; k++) g.fillRect(mx + 8 + k * 6, my + Math.sin(k + st.time * 3) * 3, 2, 2); }
-  if (w > 480) {
-    const labels = [
-      ['EARTH: NOW UNDER MANAGEMENT', 'Please keep all continents inside the wheel.'],
-      ['THE SUN IS ON THE PAYROLL', 'Benefits include unlimited daylight.'],
-      ['REGIONAL OFFICE: EVERYWHERE', 'Head office is still a cardboard box.'],
-    ][st.s.era - 5];
-    shippingLabel(g, x + w * .48, y + h * .79, w * .48 - 14, labels[0], labels[1]);
-    const a = st.spin * .035;
-    if (dyson) satellite(g, x + w * (.73 + Math.cos(a) * .08), y + h * (.27 + Math.sin(a) * .04), 52, -.3, 'solar');
-    cargoArrival(g, x + w * .60, y + h * .74, st.delivery ?? 0);
-  }
+  swarm(g, cx, cy, R, n, st.time, false, rgb, st.hue); col(false);
+  sun(g, cx, cy, R, st.time, run);
+  swarm(g, cx, cy, R, n, st.time, true, rgb, st.hue);
+  if (own(st, 19)) mercury(g, x + w * 0.82, y + h * 0.27, R * 0.32, cx + R * 1.7, cy - R * 0.4, st.time, run, Math.min(3, own(st, 19)));
+  col(true);
+  if (own(st, 18)) ringedEarth(g, x + w * 0.17, y + h * 0.33, Math.min(w, h) * 0.05, st);
+  spaceLabels(g, b, st, dyson ? 'solar' : null);
   gerCam(g, b, st);
 }
 
 // ---------- era 7: the galaxy ----------
 function galaxy(g: G, b: Box, st: SceneState) {
-  const { x, y, w, h } = b;
-  sky(g, b, ['#020104', '#06020c'], st);
-  stars(g, b, 140, st.time, 8);
-  const cx = x + w * 0.5, cy = y + h * 0.5, R = Math.min(w, h) * 0.44;
-  g.save(); g.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 6; i++) glow(g, x + w * hash(i + 40), y + h * hash(i + 41), 120, i % 2 ? 'rgba(120,60,200,A)' : 'rgba(40,120,200,A)', 0.12);
-  glow(g, cx, cy, R * 0.45, 'rgba(255,200,120,A)', 0.45);
-  for (let k = 0; k < 1600; k++) {
-    const arm = k % 3, d = 0.05 + 0.95 * Math.pow(hash(k), 0.7), spread = (hash(k + 1) - 0.5) * (0.25 + 0.6 * (1 - d));
-    const a = st.spin * 0.12 + arm * (TAU / 3) + Math.log(1 + d * 8) * 2.2 + spread, r2 = d * R * (1 + (hash(k + 2) - 0.5) * 0.12);
-    g.fillStyle = st.vibes.has('rgb') ? `hsla(${(st.hue + d * 300) % 360},90%,70%,0.8)` : d < 0.25 ? 'rgba(255,230,180,0.8)' : arm === 0 ? 'rgba(160,190,255,0.7)' : 'rgba(220,170,255,0.7)';
-    g.fillRect(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2 * 0.55, 1.7, 1.7);
+  const { x, y, w, h } = b, run = !st.stopped, rgb = st.vibes.has('rgb');
+  spaceSky(g, b, st, 8, '120,60,220', '40,140,220');
+  const cx = x + w * 0.5, cy = y + h * 0.47, R = Math.min(w, h) * 0.44, squash = 0.5, ang = st.spin * 0.02;
+  if (own(st, 23)) bigSpin(g, cx, cy, R * 1.05, st.spin, st.time, run, rgb, st.hue);
+  spiralGalaxy(g, cx, cy, R, ang, squash);
+  if (rgb) { g.save(); g.globalCompositeOperation = 'color'; g.fillStyle = `hsla(${st.hue % 360},90%,60%,0.45)`; g.beginPath(); g.ellipse(cx, cy, R, R * squash, 0, 0, TAU); g.fill(); g.restore(); }
+  // galactic arm wheels: stations along the arms, piped to the core
+  const stations = Math.min(4, own(st, 22));
+  for (let k = 0; k < stations; k++) {
+    const p = armPoint(cx, cy, R, ang, squash, k % 2, 0.88 - Math.floor(k / 2) * 0.34);
+    g.save(); g.strokeStyle = 'rgba(209,189,146,.35)'; g.lineWidth = 1; g.setLineDash([3, 5]); g.lineDashOffset = -st.spin * 2;
+    g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo((cx + p.x) / 2, p.y, p.x, p.y); g.stroke(); g.restore();
+    g.save(); g.globalCompositeOperation = 'lighter'; glow(g, p.x, p.y, 26, 'rgba(255,210,140,A)', run ? 0.35 : 0.1); g.restore();
+    wheelWith(g, p.x, p.y, 11, st.spin * 1.4 + k, style(st, k), st.speed, (fx, fy) => hamster(g, fx, fy, 8, st.spin * 6, { fur: FURS.gerald, noShadow: true, sleep: st.stopped }, st.time), false);
   }
-  g.restore();
-  g.save(); g.strokeStyle = 'rgba(209,189,146,.25)'; g.lineWidth = 1; g.setLineDash([3, 6]);
-  for (let k = 0; k < (own(st, 22) ? 3 : 0); k++) {
-    const a = st.spin * .12 + k / 3 * TAU, px = cx + Math.cos(a) * R * .72, py = cy + Math.sin(a) * R * .4;
-    g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(cx, py, px, py); g.stroke();
-    satellite(g, px, py, 28, -.2, 'station');
-  }
-  g.restore();
-  if (own(st, 21)) {
-    const bx = cx + R * 0.55, by = cy - R * 0.35;
-    g.save(); g.globalCompositeOperation = 'lighter'; glow(g, bx, by, 50, 'rgba(255,150,60,A)', 0.4); g.restore();
-    g.strokeStyle = '#ffb05a'; g.lineWidth = 5; g.beginPath(); g.ellipse(bx, by, 36, 9, 0.2, 0, TAU); g.stroke();
-    g.fillStyle = '#000'; g.beginPath(); g.arc(bx, by, 13, 0, TAU); g.fill();
-    g.strokeStyle = '#ffd09a'; g.lineWidth = 2; g.beginPath(); g.ellipse(bx, by, 36, 9, 0.2, Math.PI * 0.05, Math.PI * 0.95); g.stroke();
-  }
-  if (own(st, 23)) {
-    g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, R * 1.12, 0, TAU); g.stroke();
-    for (let k = 0; k < 12; k++) { const a = st.spin * 0.05 + (k * TAU) / 12; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R * 1.12, cy + Math.sin(a) * R * 1.12); g.stroke(); }
-  }
-  if (w > 480) {
-    const labels = [
-      ['EARTH: NOW UNDER MANAGEMENT', 'Please keep all continents inside the wheel.'],
-      ['THE SUN IS ON THE PAYROLL', 'Benefits include unlimited daylight.'],
-      ['REGIONAL OFFICE: EVERYWHERE', 'Head office is still a cardboard box.'],
-    ][st.s.era - 5];
-    shippingLabel(g, x + w * .48, y + h * .79, w * .48 - 14, labels[0], labels[1]);
-    const a = st.spin * .035;
-    satellite(g, x + w * (.73 + Math.cos(a) * .08), y + h * (.27 + Math.sin(a) * .04), 52, -.3, st.s.era === 5 ? 'station' : 'solar');
-    cargoArrival(g, x + w * .60, y + h * .74, st.delivery ?? 0);
-  }
+  if (own(st, 21)) blackHole(g, cx + R * 0.6, cy - R * 0.4, Math.max(10, R * 0.055), st.spin, st.speed, st.time, run, style(st, 5));
+  spaceLabels(g, b, st, null);
   gerCam(g, b, st);
 }
 

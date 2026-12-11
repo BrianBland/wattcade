@@ -9,11 +9,11 @@ Completed across all eight eras, keeping the existing 2D cartoon style, purple s
 - Shoebox: cardboard fibers, packing tape, Gerald's employee plaque, cadence-driven Squeak-o-meter, fur strokes and wheel hardware.
 - Garage: concrete texture, patched conduit, questionable management signage and clearer equipment details.
 - Startup: furnished wheel desks, animated seed analyst, paperwork stamping and a three-seed financial runway.
-- Utility: riveted switchboard, moving gauges, inspection walkway and dispatch desk.
-- Megaproject: maintenance gantries, controls and unanswered calls from CERN.
-- Planet: irregular coastlines, an orbital station and industrial shipping labels.
-- Star: recognizable solar collectors mixed into the Dyson swarm.
-- Galaxy: connected utility stations and the reminder that head office is still a cardboard box.
+- Utility: dusk skyline, an arch Hamster Dam with hamsters tumbling down the spillway, ridge turbines, a fenced Gerbil-to-Grid substation, lattice pylons carrying pulses from Gerald's station, switchboard and dispatch desk.
+- Megaproject: snow-capped Alps over a valley, banded cooling towers with lit steam and a "hamsters split today" counter, the Large Hadron Wheel as a glass tube with blue magnets, brass collars and hamsters running inside, a D-coil tokamak with a plasma window, a tower crane lowering a coil, floodlights and a hard-hat crew wheeling a spare magnet. CERN still has 14 messages.
+- Planet: a shaded, rotating globe (terminator, city lights, clouds, ice caps) with continental wheels on the land, a core cutaway with a wheel at the centre, and Moon colony domes.
+- Star: a granulated Sun with prominences, a banded Dyson swarm with hex hamster-wheel collectors, a chomped Mercury feeding the swarm, and Earth wearing the orbital ring.
+- Galaxy: a tilted spiral with dust lanes and star-forming knots, arm stations, a Kerr black hole with a wheel on the ergosphere, and the Big Spin rim with a ghostly Gerald running behind everything. Head office is still a cardboard box.
 - Gerald Cam stays visible in the cosmic eras. New hires trigger brief crates in Startup/Utility/Megaproject and cargo arrivals in space. Machinery follows the wheel clock; incidental effects such as stars and blinking remain animated.
 - Custom shop illustrations cover rodents, machinery, cosmic generators, supplier packaging and Vibes. Related upgrades share the parent generator's art.
 
@@ -28,6 +28,8 @@ Trial offers show configured duration and FTP target before acceptance. The expl
 Hamster News uses a brass-colored masthead ("TRUTH, AS BUDGETED") and a 44 px touch strip. Headlines side-scroll as a classic crawl: each enters from the right at 55 px/second and leaves on the left before the next starts. New bulletins wait for the current crawl to finish; only the latest pending bulletin is kept, and with nothing new the current one loops. Tap the strip to pause/resume. Gameplay events still appear in their dedicated cards immediately. Sixteen additional era-specific bulletins give the company newsroom a deadpan voice: regulatory capture, creative accounting, compulsory optimism and an expanding definition of company property.
 
 ## Current captures
+
+The Utility–Galaxy captures below predate the 2026-12-10 late-era redraw; regenerate them with `node scripts/review-hamster-complete.mjs`.
 
 | Era | Capture |
 | --- | --- |

@@ -640,6 +640,8 @@ export class HamsterRenderer implements GameRenderer {
         if (!usable && it.cost > 0 && it.cost > s.bank && eta < 86400) {
           g.font = F(10.5, 700); g.fillStyle = C.faint; g.textAlign = 'right';
           g.fillText(`⏳ ${fmtDur(eta)}`, cx2 + costW, y + (it.benefit ? 70 : rh - 2)); g.textAlign = 'left';
+        } else if (usable && it.ten?.can) {
+          g.font = F(11, 800); g.fillStyle = C.green; g.textAlign = 'right'; g.fillText(`×10 · ${it.ten.costLabel}`, cx2 + costW, y + (it.benefit ? 70 : rh - 2), costW); g.textAlign = 'left';
         } else if (usable && it.key.startsWith('gen:') && sel) { g.font = F(10, 800); g.fillStyle = C.green; g.textAlign = 'right'; g.fillText('Buy 1', cx2 + costW, y + (it.benefit ? 70 : rh - 2)); g.textAlign = 'left'; }
       }
       // progress toward affordability

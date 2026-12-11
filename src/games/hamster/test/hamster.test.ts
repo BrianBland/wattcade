@@ -127,6 +127,26 @@ describe('hamster sim', () => {
   });
 });
 
+describe('buy ×10 price', () => {
+  it('quotes what B actually charges, and only says affordable when it is', () => {
+    const { s, pad, snap } = session({ gameData: { v: 1, gens: [3], bank: 1e7, upg: ['sp:wholesale'] } });
+    s.step(1);
+    s.sim.receive!({ type: 'tab', i: 0 }); s.step(1);
+    if (snap().row !== 0) { s.sim.receive!({ type: 'row', i: 0 }); s.step(1); }
+    const owned = snap().gens[0].owned;
+    const ten = snap().items[0].ten!;
+    expect(ten.cost).toBeCloseTo(genCost(DEFAULT_ECON, 0, owned, 10, 0.9));
+    expect(ten.can).toBe(true);
+    const bank = snap().bank;
+    pad.press('b'); s.step(1);
+    expect(snap().gens[0].owned).toBe(owned + 10);
+    expect(bank - snap().bank).toBeCloseTo(ten.cost, -2); // less the energy earned that tick
+    const poor = session({ gameData: { v: 1, gens: [3], bank: 0 } });
+    poor.s.step(1);
+    expect(poor.snap().items[0].ten!.can).toBe(false);
+  });
+});
+
 describe('wholesale seed contract', () => {
   it('retires Middle Manager and offers Wholesale Seed Contract in era 1', () => {
     expect(SPECIALS.map((sp) => sp.id)).not.toContain('manager');

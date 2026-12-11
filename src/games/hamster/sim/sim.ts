@@ -19,6 +19,7 @@ export type TabId = 'gens' | 'upgrades' | 'market' | 'vibes' | 'rebirth';
 export interface ShopItem {
   key: string; name: string; desc: string; cost: number; costLabel: string; can: boolean;
   benefit?: string; flavor?: string; owned?: number | boolean; tag?: string; locked?: boolean; on?: boolean;
+  ten?: { cost: number; costLabel: string; can: boolean }; // generators only: the B (×10) price
 }
 export interface Toast { id: number; t: number; text: string; kind: 'info' | 'milestone' | 'era' | 'event' | 'bad' }
 export interface Cue { id: number; name: string }
@@ -258,8 +259,8 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       for (let i = 0; i < GENS.length; i++) {
         if (!revealed(i)) { out.push({ key: `gen:${i}`, name: '???', desc: 'Keep pedaling.', cost: 0, costLabel: '???', can: false, locked: true }); break; }
         const c = genCost(e, i, S.gens[i], 1, discount());
-        const each = genOut(e, i) * genMult(i) * globalMult();
-        out.push({ key: `gen:${i}`, name: GENS[i].name, desc: `${GENS[i].flavor}  · ${fmtW(each)} each`, benefit: `${fmtW(each)} each`, flavor: GENS[i].flavor, cost: c, costLabel: fmtJ(c), can: S.bank >= c, owned: S.gens[i] });
+        const each = genOut(e, i) * genMult(i) * globalMult(), c10 = tenCost(i);
+        out.push({ key: `gen:${i}`, name: GENS[i].name, desc: `${GENS[i].flavor}  · ${fmtW(each)} each`, benefit: `${fmtW(each)} each`, flavor: GENS[i].flavor, cost: c, costLabel: fmtJ(c), can: S.bank >= c, owned: S.gens[i], ten: { cost: c10, costLabel: fmtJ(c10), can: S.bank >= c10 } });
       }
       return out;
     }
@@ -280,14 +281,14 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     }];
   }
 
+  const tenCost = (i: number) => genCost(econ(), i, S.gens[i], 10, discount() * (has('wholesale') ? 0.9 : 1));
   function spend(c: number) { S.bank -= c; buySeq++; }
   function buy(key: string, n = 1): boolean {
     const e = econ();
     const [kind, a, b] = key.split(':');
     if (kind === 'gen') {
       const i = +a; if (!revealed(i)) return false;
-      const bulk = n === 10 && has('wholesale') ? 0.9 : 1;
-      const c = genCost(e, i, S.gens[i], n, discount() * bulk);
+      const c = n === 10 ? tenCost(i) : genCost(e, i, S.gens[i], n, discount());
       if (S.bank < c) return false;
       spend(c); S.gens[i] += n; sess.gens += n;
       ctx.emit({ type: 'buy', data: { gen: GENS[i].id, n } });

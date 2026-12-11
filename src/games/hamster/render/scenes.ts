@@ -350,7 +350,8 @@ function city(g: G, b: Box, st: SceneState) {
   const base = y + h * 0.78;
   skyline(g, x, w, base, h * 0.45, 18, '#1a1636', 0.2, 1);
   skyline(g, x, w, base, h * 0.32, 26, '#0e0c22', st.stopped ? 0.05 : 0.45, 7);
-  for (let k = 0; k < Math.min(6, own(st, 11) + 2); k++) {
+  const farms = own(st, 11);
+  for (let k = 0; k < (farms ? Math.min(6, farms + 2) : 0); k++) {
     const tx = x + w * (0.6 + k * 0.065), ty = y + h * (0.32 + (k % 2) * 0.05), L = h * 0.085;
     g.strokeStyle = '#e8eef8'; g.lineWidth = 3; g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx, base); g.stroke();
     g.fillStyle = '#e8eef8';
@@ -415,7 +416,8 @@ function mega(g: G, b: Box, st: SceneState) {
     const a = st.spin * 2.2 + (k * TAU) / 8;
     g.save(); g.globalCompositeOperation = 'lighter'; glow(g, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 14, 'rgba(160,240,255,A)', 1); g.restore();
   }
-  for (let k = 0; k < Math.min(4, own(st, 12) + 1); k++) {
+  const reactors = own(st, 12);
+  for (let k = 0; k < (reactors ? Math.min(4, reactors + 1) : 0); k++) {
     const tx = x + w * (0.66 + k * 0.085), ty = y + h * 0.58, tw = w * 0.032, th = h * 0.22;
     for (let s = 0; s < 5; s++) { const p = (st.time * 0.15 + s / 5 + k * 0.17) % 1; g.fillStyle = `rgba(230,236,245,${0.45 * (1 - p)})`; g.beginPath(); g.arc(tx + p * 30, ty - th - p * h * 0.25, 12 + p * 30, 0, TAU); g.fill(); }
     const tg = g.createLinearGradient(tx - tw, 0, tx + tw, 0); tg.addColorStop(0, '#8a909c'); tg.addColorStop(0.4, '#e8ecf2'); tg.addColorStop(1, '#7a808c');

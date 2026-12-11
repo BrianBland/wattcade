@@ -47,6 +47,8 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 - Energy values never animate their size (no bank-counter bounce on purchase, no grow-in on the `+J` popups): riders read it as flicker.
 - Canvas labels on props pass `maxWidth` to `fillText` and sit on a plate at least that wide.
 
+- Props that stand for a generator (turbines, cooling towers, dam, tokamak) are drawn only once it is owned; never pad a count with a baseline.
+
 ## Polish log
 - **2026-12-08 (Loop 3)** — Lenses: Feel, Interface, Look, Audio, Resilience, Testing.
 - **Shipped:** (1) Honest personal watt targets, live `X/Ys` progress & ON TARGET state on Golden/Rage event cards + distinct spin/trial/golden audio cues; (2) `fastCadence()` (`hamster.cadenceTauS`) wake-up & wheel feel, visible panel buy sparks (`uiParts`), `damp()`/`createSpring()`/`createTrauma().offset()`, and full `reducedMotion` parity (static ticker, crossfade era swap, steady rage vignette); (3) Clipped shop icon frames + `ferretRunIcon` framing, and ticker/shelf-safe `garageStage`/`geraldStage` geometry.

@@ -1,4 +1,4 @@
-/** Renderer-safe source of truth. Run `npx tsx scripts/generate-ui-tokens.ts` after edits. */
+/** Renderer-safe source of truth. Run `pnpm tsx scripts/generate-ui-tokens.ts` after edits. */
 export const UI = {
   color: {
     background: '#102631',

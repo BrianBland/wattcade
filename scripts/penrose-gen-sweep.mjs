@@ -3,7 +3,7 @@
 //   node scripts/penrose-gen-sweep.mjs tiers                 list the main generator's tiers
 //   node scripts/penrose-gen-sweep.mjs gen <tier> <from> <to>  main generator (gen9.ts)
 //   node scripts/penrose-gen-sweep.mjs curtain <from> <to>     curtain generator (curtain.ts)
-// Needs `npm run dev` running.
+// Needs `pnpm dev` running.
 import { openEngine } from './penrose-lib.mjs';
 const [mode, ...args] = process.argv.slice(2);
 const { browser, page, errors } = await openEngine();

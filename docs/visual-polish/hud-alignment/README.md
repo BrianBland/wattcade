@@ -45,9 +45,9 @@ Reproduce with Vite running (HMR disabled while writing screenshots):
 ```sh
 REVIEW_URL=http://127.0.0.1:5220 node scripts/check-hud-alignment.mjs /tmp/hud-alignment
 REVIEW_URL=http://127.0.0.1:5220 node scripts/check-compact-hud.mjs /tmp/hud-matrix
-npm run typecheck
-npx vitest run src/shell src/ui
-npm run build
+pnpm typecheck
+pnpm vitest run src/shell src/ui
+pnpm build
 ```
 
 The alignment script checks ten viewport/input permutations, normal and long values,

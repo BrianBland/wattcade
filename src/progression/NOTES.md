@@ -40,7 +40,7 @@ Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSess
 - Afterglow (`afterglow`) grants the separate Light Cycle Trail. `ride.arcadeTenMinutes` sums arcade sessions with at least 600 active-cadence samples; Warm-up Ride and shorter/idle sessions do not count. This new counter starts with future qualifying rides; it does not guess historical durations from lifetime totals.
 
 ## Test
-`npx vitest run src/progression` (`scenarios.test.ts` runs headless rides, ~10 s)
+`pnpm vitest run src/progression` (`scenarios.test.ts` runs headless rides, ~10 s)
 
 ## Gaps
 - None known.

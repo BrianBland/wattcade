@@ -1,4 +1,4 @@
-// Run against npm run dev. Override CADENZA_TEST_URL / CHROMIUM_PATH as needed.
+// Run against pnpm dev. Override CADENZA_TEST_URL / CHROMIUM_PATH as needed.
 import { chromium } from 'playwright-core';
 const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH ?? '/usr/bin/chromium', headless:true, args:['--no-sandbox','--enable-unsafe-swiftshader'] });
 try {

@@ -1,8 +1,8 @@
 // Records the arcade card clips from the real game renderers (dev/capture.html), frame by frame on a virtual clock.
 // The clips are build output, not source: CI records them on deploy (deploy.yml) and caches them per game, keyed on
 // everything that can change the picture (scripts/cards-key.ts), so only games that changed are re-recorded.
-//   npm run capture:cards                      # all games, into public/cards (gitignored); starts its own Vite server
-//   npm run capture:cards -- --only hamster    # one game
+//   pnpm capture:cards                      # all games, into public/cards (gitignored); starts its own Vite server
+//   pnpm capture:cards --only hamster    # one game
 //   --cache <dir>   reuse <dir>/<id>.{mp4,webp,key} when the key matches; record into it otherwise
 //   --cached-only   publish whatever the cache has (even if out of date) and record nothing (the fast first deploy, PR
 //                   previews). Games whose clip is out of date or missing go to $GITHUB_OUTPUT as `stale=<ids>`.

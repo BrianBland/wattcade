@@ -1,4 +1,4 @@
-// Balance probe: npx tsx src/games/hamster/test/balance.ts [hours] [script]
+// Balance probe: pnpm tsx src/games/hamster/test/balance.ts [hours] [script]
 import { runHeadless } from '../../../core';
 import { module } from '../index';
 

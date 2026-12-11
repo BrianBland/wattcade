@@ -53,8 +53,11 @@ function listFiles(dir: string): string[] {
 /** Installed versions of the runtime dependencies (three's renderer output is part of the clip). */
 function depVersions(root: string): Record<string, string> {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
-  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string }> };
-  return Object.fromEntries(Object.keys(pkg.dependencies ?? {}).sort().map((d) => [d, lock.packages?.[`node_modules/${d}`]?.version ?? '?']));
+  const installed = (d: string) => {
+    const file = join(root, 'node_modules', d, 'package.json');
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { version?: string }).version ?? '?' : '?';
+  };
+  return Object.fromEntries(Object.keys(pkg.dependencies ?? {}).sort().map((d) => [d, installed(d)]));
 }
 
 /** The key for `id`'s clip, recorded with `shot`. */

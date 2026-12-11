@@ -1,6 +1,6 @@
 // Screen-space audit of Penrose Pedals levels: per camera angle, roads that overlap on screen without meeting,
 // road samples hidden behind something else, and the perspective joins. Pass campaign numbers (1-based) or items
-// ('turntable', '3:11', 'cg:297'); no arguments audits the whole campaign. Needs `npm run dev` running.
+// ('turntable', '3:11', 'cg:297'); no arguments audits the whole campaign. Needs `pnpm dev` running.
 import { openEngine } from './penrose-lib.mjs';
 const want = process.argv.slice(2);
 const { browser, page, errors } = await openEngine();

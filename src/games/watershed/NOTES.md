@@ -30,7 +30,7 @@ baked `relief` AO; cliffs, cloud shadows, close-up grain), `waterView.ts`, `sea.
 `skyLayer.ts` (cloud clears the highest ground under its footprint: `layout.ts#cloudAltitude`), `jobsLayer.ts` (+ `buildings.ts`: cottages, mills, dam sticks; chimney smoke), `eventsLayer.ts`, `creatures.ts` (no target markers;
 bears walk/rear/swipe, eagles spiral/bank/dive with a water shadow; spray), `wildlife.ts` (articulated bear, eagle, beaver + pose fns), `riverbank.ts`, `scenery.ts`, `models.ts`, `hud.ts`, pure `layout.ts`, `upsample.ts` (tested).
 ## Tools
-- `npm run snap:watershed -- --script spin --minutes 15 --every 5 [--autopilot]` → PNGs in `out/watershed/`.
+- `pnpm snap:watershed --script spin --minutes 15 --every 5 [--autopilot]` → PNGs in `out/watershed/`.
 - `/dev/watershed.html?script=grind&min=10&autopilot=1&inset=120[&level=dam-buster|&menu=1&progress={"first-spring":3}]`.
 ## Numbers (seed 1, 46 min, testProfile FTP 200)
 Autopilot: 6/8 objectives, ~80+ salmon home; clears all 8 levels. No steering: ~2 objectives, fails levels 2-8. ~0.4 ms/step.

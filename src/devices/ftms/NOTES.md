@@ -16,7 +16,7 @@ CONTRACT-REQUEST: none.
 - Reconnect reuses the same BluetoothDevice (`gattserverdisconnected`), status via `onStatus` with bounded backoff and progress detail.
 - Trainer/HR use shared `../bluetooth/lifecycle`: serialized setup, cancellation, one bounded recovery task.
 ## Test
-`npx vitest run src/devices/ftms src/devices/hr`
+`pnpm vitest run src/devices/ftms src/devices/hr`
 ## Gaps
 - Glue failure/cancel/recovery paths have mock tests; real BLE remains a hardware check.
 - Machine Status (0x2ADA) is not subscribed; Feature (0x2ACC) is not read (capabilities assumed sim/erg true).

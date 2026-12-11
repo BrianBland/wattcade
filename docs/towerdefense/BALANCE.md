@@ -7,7 +7,7 @@ wave model, calls and combat actions) is in git history with [balance-2026-10-17
 
 ## Method
 
-`npx tsx scripts/td-balance.ts` (fixed 30 Hz session, 200 W FTP test profile, fresh save with every unlock,
+`pnpm tsx scripts/td-balance.ts` (fixed 30 Hz session, 200 W FTP test profile, fresh save with every unlock,
 headless build bot and weapon bot). Riders:
 
 - `onNN`: `follow-power` at NN % of the suggested tier's rated power. It shifts with the suggestion (warm-up I,

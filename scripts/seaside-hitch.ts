@@ -1,6 +1,6 @@
 // Main-thread cost of streaming during a real-time ride (30 fps, no rendering): how long each frame's pose + stream +
 // swap blocks while tiles build on the worker pool. Acceptance (#185): no frame over 33 ms in a 10 min ride.
-//   npx tsx scripts/seaside-hitch.ts ["world=coast" …] [--minutes 10]
+//   pnpm tsx scripts/seaside-hitch.ts ["world=coast" …] [--minutes 10]
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 

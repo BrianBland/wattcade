@@ -1,7 +1,7 @@
 # warmup — Warm-up Ride (lobby)
 CONTRACT-REQUEST: none.
 The free ride the shell runs behind its menus (`lobbyGame` in `games/registry.ts`; not in the picker,
-but in `allGames` so `npm run sim:all` runs its scenarios). Never ends.
+but in `allGames` so `pnpm sim:all` runs its scenarios). Never ends.
 ## Sim (`sim/`)
 - `terrain.ts` (pure, seeded): `makeTerrain(seed, maxGrade)` -> `grade(d)` % and `elev(d)` m (analytic integral of grade, three interfering waves, |grade| <= maxGrade). `biomeAt(d, biomeM, start, blendM)` loops `BIOMES`; a `blendM` (tunable `warmup.blendM`, 300) window centred on each boundary gives `cur -> next` (`mix`), now used only for the ambient sound hand-over; `dom` flips at the boundary.
 - `sim.ts`: grade under the wheels = `hill * terrain.grade(d)`, sent as ResistanceEffect `terrain` (sim mode), virtual gears on. On-screen speed from `bike.raw.power` with a simple drag + rolling + slope model (`physics.ts`). Emits `biomeReached`.
@@ -22,7 +22,7 @@ but in `allGames` so `npm run sim:all` runs its scenarios). Never ends.
 - Local riders draw at 82% scale in the farther lane, before the player's silhouette, with their names and biome gear. Renderer sends its visible road range through `mount.send`, including when a fresh lobby session resets its view.
 - The shared rider uses a binary-alpha solid-art pass plus separate translucent gear/effects. A bounded one-tick cadence extrapolation smooths fixed-rate samples; raw zero cadence stops the feet immediately. Motion/biome proof pages and capture scripts are in `docs/visual-polish/player/README.md`.
 ## Tests
-`npx vitest run src/games/warmup` (terrain integral/bounds, biome loop, determinism, flat toggle, startDistance, scenarios).
+`pnpm vitest run src/games/warmup` (terrain integral/bounds, biome loop, determinism, flat toggle, startDistance, scenarios).
 ## Drive-In, mesas, tumbleweeds, sounds
 - Sim: `receive({ type: 'driveIn', on })`, opt `driveIn`, tunable `driveInS`; snapshot `driveIn` (0..1), `from/to/mix`, `blendM`. Renderer treats the Drive-In as one more weighted look (`render/driveIn.ts`: look, screen frame, projector beam, trailer in `rider.ts`). The shell calls `renderer.setScreen(rect)` (CSS px) every frame; the frame is drawn after the ridge, before the ground.
 - `mesa.ts`: seeded buttes (stepped tiers, jagged cliffs, talus, strata, sun-side shading, 3 depths with haze). Pure shape tests.

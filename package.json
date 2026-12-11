@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "vite",
     "dev:ipad": "node -e \"console.log('\\nFor HTTPS on iPad/Bluefy run in another terminal:\\n  cloudflared tunnel --url http://localhost:5173\\n')\" && vite --host",

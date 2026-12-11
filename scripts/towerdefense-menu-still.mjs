@@ -1,5 +1,5 @@
 // The battlefield must not move when the build menu opens or closes (the shell HUD changes shape under it).
-// `npm run dev -- --port 5203`, then `node scripts/towerdefense-menu-still.mjs`.
+// `pnpm dev --port 5203`, then `node scripts/towerdefense-menu-still.mjs`.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 

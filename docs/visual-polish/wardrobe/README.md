@@ -16,7 +16,7 @@ The [rotation and unlock proposal](UNLOCK-PROPOSAL.md) lists proposed retirement
 
 ## Review
 
-Start `npm run dev -- --host 0.0.0.0 --port 5199 --strictPort` and open `/dev/wardrobe-review.html?seed=42`. The page supports pedaling, repeatable random outfit shuffles, day/night backgrounds, group navigation, and small rider views. `/dev/wardrobe-review.html?seed=42&overview=1` shows the contact sheet.
+Start `pnpm dev --host 0.0.0.0 --port 5199 --strictPort` and open `/dev/wardrobe-review.html?seed=42`. The page supports pedaling, repeatable random outfit shuffles, day/night backgrounds, group navigation, and small rider views. `/dev/wardrobe-review.html?seed=42&overview=1` shows the contact sheet.
 
 Each detailed card pairs the starter outfit with a seeded random selection of existing bikes, hats, jerseys, paints, and occasional pets and trails. Full-face headwear is excluded from these random mixes so eyewear can be judged; occlusion is checked separately. The final row combines all five new slots, once with vanilla and once with an existing outfit.
 
@@ -35,10 +35,10 @@ With Vite on port 5199, Chromium at `/usr/bin/chromium`, and ffmpeg installed, r
 
 ```sh
 node scripts/capture-wardrobe-review.mjs docs/visual-polish/wardrobe
-npm run typecheck
-npx vitest run src/cosmetics src/shell/components/RiderAvatar.test.tsx
+pnpm typecheck
+pnpm vitest run src/cosmetics src/shell/components/RiderAvatar.test.tsx
 node scripts/check-rider-style.mjs /tmp/wattcade-wardrobe-regression
-npm run build
+pnpm build
 ```
 
 The capture script checks that every concept changes visible pixels, exercises the complete wacky outfit on every bike at four crank phases, checks helmet occlusion, biome gear, and stopped rocket flames, and verifies shuffle/animation controls and phone overflow. It captures six detailed boards, a contact sheet, night and phone views, and a three-second motion clip. Pass `--stills` after the output directory to skip video encoding. Use `REVIEW_URL` for a different dev server.

@@ -2,7 +2,7 @@
 // (renderers, workers, images) after it. Every deploy replaces the whole asset set on Cloudflare; without this an open
 // app's next game start 404s on a renderer chunk ("Importing a module script failed").
 //
-//   npx tsx scripts/deploy/keepAssets.ts dist/assets .cache/prod-assets [days=10] [maxFiles=6000]
+//   pnpm tsx scripts/deploy/keepAssets.ts dist/assets .cache/prod-assets [days=10] [maxFiles=6000]
 //
 // The cache dir (saved by deploy.yml between runs) holds the files plus index.json: file name -> last deploy it shipped in.
 // Files no deploy has shipped for `days`, or the oldest past `maxFiles`, are dropped. Names are content-hashed, so a kept

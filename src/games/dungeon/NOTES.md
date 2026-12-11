@@ -23,7 +23,7 @@ CONTRACT-REQUESTs: none.
 - Fresh hero: ~9-11 floors/hour, rare deaths (enemyDamageScale 1.3). With auto-invest over 6 hourly runs: floor 11 -> 13 -> 15 -> 19 -> 24 -> 26. ~2-4 uniques/hour.
 
 ## Testing
-`npx vitest run src/games/dungeon` (world connectivity, meta, camp purchase, archetypes, 3-branch skill trees, mutually exclusive forks, mid-ride pace control, scenarios incl. 60-min z2-hour).
+`pnpm vitest run src/games/dungeon` (world connectivity, meta, camp purchase, archetypes, 3-branch skill trees, mutually exclusive forks, mid-ride pace control, scenarios incl. 60-min z2-hour).
 
 ## Known gaps
 - Renderer verified via throwaway Playwright screenshots only. Pit visuals not screenshot-checked. The hero always auto-moves; there is no manual-move mode to balance-test.
@@ -52,7 +52,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
 - `styleBonus` 0.05 (was 0.08): the harder game amplified the Ranger's in-band edge past 10% on long rides.
 - Tests: the gating stance-parity test is deterministic (invulnerable hero, shared 40 s prefix, then 76/86/96 rpm;
   compares weapon-normalised `stats.output / stats.fireT`). Long bot rides live in `test/balance.test.ts`
-  (`npm run test:balance`, skipped unless BALANCE=1).
+  (`pnpm test:balance`, skipped unless BALANCE=1).
 - Dock: one stance card (left) = active stance name (✓ when in style), its weapon (name, level, power, count, element)
   and gear pips, plus small chips for the other stances (weapon icon + weapon level; the D-pad pick fills, the AI
   suggestion pulses). The active stance's cadence band is published as `hud().targetCadence` ("<Stance> style"), shown

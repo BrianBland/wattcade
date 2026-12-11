@@ -1,5 +1,5 @@
 // Top-down PNG snapshots of a headless Watershed ride, for tuning the water/erosion sim without a browser.
-//   npm run snap:watershed -- --script cadence-follow --minutes 45 --every 5 --seed 1 [--autopilot] [--out out/watershed]
+//   pnpm snap:watershed --script cadence-follow --minutes 45 --every 5 --seed 1 [--autopilot] [--out out/watershed]
 // Each PNG: top = shaded terrain + water depth + particles (downstream → right); bottom = change map (red carved, yellow deposited).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';

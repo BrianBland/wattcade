@@ -44,6 +44,9 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 - Workforce art: `render/critters.ts` (gerbil with tail, tricolour guinea pig on a treadmill, bounding ferret; gerbils wear hard hats/vests, guinea pigs sweatbands), `render/gym.ts` (upright front-facing lifters: press/squat/deadlift/curl cycle per gym, mirror strip + 24H sign; bars rest on floor/rack when stopped), `render/turbine.ts` (full-width coiled glass pipes with brass collars and an inline turbine). Animals vary per slot via `quirk(seed)` in `draw.ts` (coat shade, size, ears, markings; guinea pig palettes, ferret coats). Smoke-tested in `test/art.test.ts`. Capture: `docs/visual-polish/hamster/complete/garage-workforce.png`.
 - Power profile: golden hamster / roid rage count while `ftpFraction ≥ profileBurstShare` 0.55 × your best for `goldenCatchS`/`rageNeedS`, clamped 0.91–1.6 FTP; toasts and HUD show the watts. Without a hard effort near the length (or `profileBursts` off): power/effort Z4+ as before.
 
+- Energy values never animate their size (no bank-counter bounce on purchase, no grow-in on the `+J` popups): riders read it as flicker.
+- Canvas labels on props pass `maxWidth` to `fillText` and sit on a plate at least that wide.
+
 ## Polish log
 - **2026-12-08 (Loop 3)** — Lenses: Feel, Interface, Look, Audio, Resilience, Testing.
 - **Shipped:** (1) Honest personal watt targets, live `X/Ys` progress & ON TARGET state on Golden/Rage event cards + distinct spin/trial/golden audio cues; (2) `fastCadence()` (`hamster.cadenceTauS`) wake-up & wheel feel, visible panel buy sparks (`uiParts`), `damp()`/`createSpring()`/`createTrauma().offset()`, and full `reducedMotion` parity (static ticker, crossfade era swap, steady rage vignette); (3) Clipped shop icon frames + `ferretRunIcon` framing, and ticker/shelf-safe `garageStage`/`geraldStage` geometry.

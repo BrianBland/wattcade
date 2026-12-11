@@ -26,8 +26,8 @@ export function switchboard(g: G, x: number, y: number, scale: number, phase: nu
     g.strokeStyle = '#272332'; g.lineWidth = 5; g.beginPath(); g.moveTo(xx, 72); g.lineTo(xx, 83); g.stroke();
     g.fillStyle = '#c4b6a0'; rr(g, xx - 4, running ? 71 : 78, 8, 5, 2); g.fill();
   }
-  g.fillStyle = '#ddc28c'; g.fillRect(-44, 96, 88, 17);
-  g.fillStyle = '#5d4544'; g.font = `900 8px ${FONT}`; g.textAlign = 'center'; g.fillText('DO NOT UNPLUG GERALD', 0, 107);
+  g.fillStyle = '#ddc28c'; g.fillRect(-60, 96, 120, 17);
+  g.fillStyle = '#5d4544'; g.font = `900 8px ${FONT}`; g.textAlign = 'center'; g.fillText('DO NOT UNPLUG GERALD', 0, 107, 112);
   g.restore();
 }
 
@@ -57,7 +57,7 @@ export function deliveryCrate(g: G, x: number, y: number, scale: number, progres
   g.globalAlpha *= Math.min(1, progress * 5);
   g.fillStyle = '#9b704c'; rr(g, -39, -32, 78, 37, 3); g.fill();
   g.fillStyle = '#c99a64'; g.fillRect(-37, -30, 74, 5); g.fillRect(-37, -1, 74, 5);
-  g.fillStyle = '#e8d3a7'; g.save(); g.rotate(-.07); g.fillRect(-30, -24, 60, 21);
-  g.textAlign = 'center'; g.fillStyle = '#6b5345'; g.font = `900 8px ${FONT}`; g.fillText('NEW EMPLOYEE', 0, -15); g.font = `600 7px ${FONT}`; g.fillText('some assembly required', 0, -7); g.restore();
+  g.fillStyle = '#e8d3a7'; g.save(); g.rotate(-.07); g.fillRect(-36, -24, 72, 21);
+  g.textAlign = 'center'; g.fillStyle = '#6b5345'; g.font = `900 8px ${FONT}`; g.fillText('NEW EMPLOYEE', 0, -15, 68); g.font = `600 7px ${FONT}`; g.fillText('some assembly required', 0, -7, 68); g.restore();
   g.restore();
 }

@@ -1,6 +1,6 @@
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { play, unlockAudio, type SfxName } from '../../../audio/sfx';
-import { createSpring, createTrauma, damp, isReducedMotion, motionScale } from '../../../core/feel';
+import { createTrauma, damp, isReducedMotion, motionScale } from '../../../core/feel';
 import { fmtDur, fmtJ, fmtW } from '../sim/econ';
 import type { HamsterSnapshot } from '../sim/sim';
 import { COMIC, FONT, FURS, TAU, glow, hamster, rr } from './draw';
@@ -53,7 +53,7 @@ export class HamsterRenderer implements GameRenderer {
   private uiParts: Particle[] = [];
   private lastCue = -1; private lastBuy = -1; private deliveredAt = -Infinity; private lastOwned = -1; private lastToast = -1; private textAcc = 0;
   private prevEra = -1; private trans: { from: number; t0: number } | null = null; private eraBanner: { text: string; sub: string; t0: number } | null = null;
-  private trauma = createTrauma(2.4); private bankSpring = createSpring(240, 14, 0.85, 1.2); private scroll = 0; private shownBank = 0;
+  private trauma = createTrauma(2.4); private scroll = 0; private shownBank = 0;
   private ticker = new NewsTicker();
   private tickerRect: Rect | null = null;
   private tabRects: Array<Rect & { i: number }> = [];
@@ -155,7 +155,6 @@ export class HamsterRenderer implements GameRenderer {
     // the counter eases toward the real bank (in log space so big jumps still feel smooth)
     if (this.shownBank <= 0 || s.bank < this.shownBank * 0.5 || s.bank <= 0) this.shownBank = s.bank;
     else this.shownBank = Math.exp(damp(Math.log(this.shownBank), Math.log(Math.max(1e-9, s.bank)), 10, dt));
-    this.bankSpring.step(dt);
     this.trauma.tick(dt);
 
     const W = this.W, H = this.H;
@@ -231,7 +230,6 @@ export class HamsterRenderer implements GameRenderer {
     this.lastOwned = s.totalOwned;
     if (s.buySeq > this.lastBuy) {
       this.lastBuy = s.buySeq;
-      this.bankSpring.impulse(1.8);
       if (vibes.has('shake')) this.trauma.add(0.75);
       const row = this.rowRects.find((r) => r.i === s.row), cx = row ? row.x + 36 : panel.x + 40, cy = row ? row.y + row.h / 2 : panel.y + 120;
       for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, v = 70 + Math.random() * 200; this.uiParts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70, life: 0, max: 0.65, kind: 'spark', color: i % 2 ? C.gold : '#fff', size: 3.2, rot: 0 }); }
@@ -274,8 +272,7 @@ export class HamsterRenderer implements GameRenderer {
       const a = 1 - p.life / p.max;
       g.globalAlpha = Math.max(0, a);
       if (p.kind === 'text') {
-        const k = Math.min(1, p.life * 6), sz = p.size * (0.6 + 0.4 * ease(k));
-        g.font = F(sz, 800); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(p.text ?? '', p.x, p.y);
+        g.font = F(p.size, 800); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(p.text ?? '', p.x, p.y);
         g.fillStyle = p.color; g.fillText(p.text ?? '', p.x, p.y);
       } else if (p.kind === 'confetti') { g.save(); g.translate(p.x + Math.sin(p.rot) * 10, p.y); g.rotate(p.rot); g.scale(1, Math.cos(p.rot * 1.7)); g.fillStyle = p.color; g.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); g.restore(); }
       else if (p.kind === 'seed') { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.fillStyle = '#333'; g.beginPath(); g.ellipse(0, 0, 3, 6, 0, 0, TAU); g.fill(); g.strokeStyle = '#ddd'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, -5); g.lineTo(0, 5); g.stroke(); g.restore(); }
@@ -382,8 +379,7 @@ export class HamsterRenderer implements GameRenderer {
     const lw = narrow ? b.w - pad * 2 : Math.min(360, b.w * 0.5 - pad * 1.5), lx = b.x + pad, ly = b.y + pad;
     // bank card
     this.glass(g, lx, ly, lw, 92);
-    const scale = 1 + (this.bankSpring.value - 1) * this.motion;
-    g.save(); g.translate(lx + 16, ly + 44); g.scale(scale, scale);
+    g.save(); g.translate(lx + 16, ly + 44);
     const bankTxt = fmtJ(this.shownBank);
     g.font = F(Math.min(36, lw / 9), 900);
     const tg = g.createLinearGradient(0, -30, 0, 4); tg.addColorStop(0, '#fff6c8'); tg.addColorStop(1, C.gold);

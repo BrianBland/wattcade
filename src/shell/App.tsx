@@ -31,7 +31,7 @@ import { FullscreenButton } from './components/FullscreenButton';
 import { setMenuGate } from './menuInput';
 import { handleChannelPress, loadDriveIn, setDriveInVisible } from './drivein/store';
 import { formatDuration } from './format';
-import { play as sfx, unlockAudio } from '../audio/sfx';
+import { installAudioUnlock, play as sfx } from '../audio/sfx';
 import {
   abandonSession, bindDebugInput, createProfile, creditRide, deleteProfile, finishSession, listProfiles, lobbyActiveSeconds, lobbyIsReal,
   captureLobbyFrame, lastProfileId, saveSettings, rememberProfile, restoreSavedSetup, saveGameData, saveProfile, stopLobby, takePendingRide, unlockMedia, WARMUP_CREDIT_S, lobbySession,
@@ -96,11 +96,11 @@ export function App() {
   useEffect(() => {
     const touch = () => { lastActive.current = performance.now(); };
     const onAct = (e: Event) => {
-      unlockAudio(); unlockMedia(); // iOS: audio can only start from a gesture
       if ((e.target as Element | null)?.closest?.('.hud, .drivein')) return; // riding controls and the channel bar don't count
       touch();
       if (asleepRef.current) { setAsleep(false); sfx('uiWake'); e.stopPropagation(); e.preventDefault(); }
     };
+    const detachAudio = installAudioUnlock(window, unlockMedia); // iOS: audio can only start from a gesture
     window.addEventListener('pointerdown', onAct, true); window.addEventListener('keydown', onAct, true);
     setMenuGate((p) => {
       // Y / Z flip Drive-In channels without waking the menus
@@ -110,7 +110,7 @@ export function App() {
       if (asleepRef.current) { setAsleep(false); sfx('uiWake'); return false; }
       return true;
     });
-    return () => { window.removeEventListener('pointerdown', onAct, true); window.removeEventListener('keydown', onAct, true); setMenuGate(null); };
+    return () => { detachAudio(); window.removeEventListener('pointerdown', onAct, true); window.removeEventListener('keydown', onAct, true); setMenuGate(null); };
   }, []);
   useEffect(() => {
     lastActive.current = performance.now();

@@ -142,9 +142,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     const detachPad = input.attachGamepad();
     const detachTouch = mount.current ? input.attachTouch(mount.current) : () => {};
     const detachFakeKeys = attachFakeKeys();
-    unlockAudio(); // GameHost mounts from a menu press, which counts as a user gesture
-    const unlock = () => unlockAudio();
-    window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
+    unlockAudio(); // GameHost mounts from a menu press, which counts as a user gesture (App keeps unlocking on later ones)
     const offSys = onSystem((a) => { if (a === 'pause') setPause(!pausedRef.current); else if (a === 'panic') debugActions.panic(true); });
     const releaseWake = keepScreenAwake(); // re-acquired after the page hides; video fallback on iOS
     const seen = { ach: new Set<string>(), level: profile.level, milestone: 0, nextCheck: 10 };
@@ -320,7 +318,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       } catch (e) { if (!disposed) { setLoading(false); setError(e instanceof Error ? e.message : String(e)); } }
     })();
     return () => {
-      disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachFakeKeys(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
+      disposed = true; window.removeEventListener(HUD_LAYOUT_EVENT, hudLayout); detachFakeKeys(); cancelAnimationFrame(raf); ro?.disconnect(); offSys(); detachKeys(); detachPad(); detachTouch();
       renderer?.unmount(); rendererRef.current = null; releaseWake(); setLiveHost(null);
       music.current?.engine.setFx({ degrade: 0 }); music.current?.engine.stop(); music.current = null; duckAmbient('music', false);
     };

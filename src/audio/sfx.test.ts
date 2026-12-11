@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _resetAudioForTest, claimAudioVoice, play } from './sfx';
+import { _resetAudioForTest, claimAudioVoice, installAudioUnlock, play, unlockAudio } from './sfx';
 
 interface MockOsc {
   type: string;
@@ -52,7 +52,7 @@ function makeFakeAudioContext() {
       oscs.push(o);
       return o;
     },
-    resume: vi.fn(),
+    resume: vi.fn(() => Promise.resolve()),
   };
   return { ctx, oscs, didCreateCompressor: () => compressorCreated };
 }
@@ -113,5 +113,63 @@ describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', 
     play('uiMove');
     const uiFreq = fake.oscs[0]!.frequency.setValueAtTime.mock.calls[0]![0] as number;
     expect(uiFreq).toBe(1046);
+  });
+});
+
+describe('audio unlock (iOS / Bluefy relaunch)', () => {
+  const origAC = (globalThis as { AudioContext?: unknown }).AudioContext;
+  let made: Array<ReturnType<typeof makeFakeAudioContext>>;
+  const sources: Array<{ start: ReturnType<typeof vi.fn> }> = [];
+
+  beforeEach(() => {
+    _resetAudioForTest(); made = []; sources.length = 0;
+    (globalThis as { AudioContext?: unknown }).AudioContext = function () {
+      const f = makeFakeAudioContext();
+      f.ctx.state = 'suspended';
+      const mk = f.ctx.createBufferSource;
+      f.ctx.createBufferSource = () => { const s = mk(); sources.push(s); return s; };
+      made.push(f); return f.ctx;
+    };
+  });
+  afterEach(() => { _resetAudioForTest(); (globalThis as { AudioContext?: unknown }).AudioContext = origAC; });
+
+  it('resumes and starts a silent source inside the gesture, even when the context already says running', () => {
+    unlockAudio();
+    expect(made[0]!.ctx.resume).toHaveBeenCalledTimes(1);
+    const kicked = sources.length;
+    expect(kicked).toBeGreaterThan(0);
+    made[0]!.ctx.state = 'running';
+    unlockAudio();
+    expect(made[0]!.ctx.resume).toHaveBeenCalledTimes(1); // no resume needed
+    expect(sources.length).toBe(kicked + 1);              // but the output still gets kicked
+  });
+
+  it('rebuilds the graph when the browser closed the context', () => {
+    unlockAudio();
+    made[0]!.ctx.state = 'closed';
+    unlockAudio();
+    expect(made.length).toBe(2);
+    made[1]!.ctx.state = 'running';
+    const before = made[1]!.oscs.length;
+    play('uiSelect');
+    expect(made[1]!.oscs.length).toBeGreaterThan(before);
+  });
+
+  it('unlocks on touchend/click (iOS gestures) and resumes when the page is shown again', () => {
+    const t = new EventTarget() as EventTarget & { document: EventTarget & { visibilityState: string } };
+    t.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const media = vi.fn();
+    const detach = installAudioUnlock(t as unknown as Window, media);
+    t.dispatchEvent(new Event('touchend'));
+    expect(made.length).toBe(1);
+    expect(media).toHaveBeenCalledTimes(1);
+    t.dispatchEvent(new Event('click'));
+    expect(media).toHaveBeenCalledTimes(2);
+    const resumes = made[0]!.ctx.resume.mock.calls.length;
+    t.document.dispatchEvent(new Event('visibilitychange'));
+    expect(made[0]!.ctx.resume.mock.calls.length).toBe(resumes + 1);
+    detach();
+    t.dispatchEvent(new Event('click'));
+    expect(media).toHaveBeenCalledTimes(2);
   });
 });

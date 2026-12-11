@@ -230,8 +230,58 @@ export function sfxGraph(): { ctx: AudioContext; out: AudioNode; noise: AudioBuf
   return { ctx: c, out: master, noise };
 }
 
-/** Call from any user gesture (iOS needs it before audio can start). */
-export function unlockAudio(): void { const c = ctx(); if (c && c.state !== 'running') void c.resume(); }
+/** Ask WebKit (Safari 16.4+) for the media-playback session so SFX play like the music does (through the silent switch). */
+function playbackSession(): void {
+  try { const s = (globalThis.navigator as { audioSession?: { type: string } } | undefined)?.audioSession; if (s && s.type !== 'playback') s.type = 'playback'; } catch { /* unsupported */ }
+}
+
+/** Drop a dead context (closed by the browser) so the next ctx() builds a fresh graph. */
+function dropClosedContext(): void {
+  if (!ac || ac.state !== 'closed') return;
+  ac = null; master = null; noise = null; beds.clear(); voiceReleaseTimes.length = 0;
+}
+
+/** Resume without a gesture (page shown again, app refocused). Works once the context has been unlocked; harmless otherwise. */
+function resumeQuietly(): void {
+  dropClosedContext();
+  if (ac) tryResume(ac);
+}
+function tryResume(c: AudioContext): void {
+  if (c.state === 'running') return;
+  try { void c.resume()?.catch?.(() => {}); } catch { /* not allowed yet */ }
+}
+
+/**
+ * Call from any user gesture (iOS needs it before audio can start). Besides resume(), this starts a one-sample silent
+ * buffer inside the gesture: WebKit can report a context created outside a gesture as unlocked yet keep it silent until
+ * a source starts from one (after a Bluefy relaunch or tab reopen), and resume() alone also leaves an 'interrupted' one dead.
+ */
+export function unlockAudio(): void {
+  playbackSession();
+  dropClosedContext();
+  const c = ctx(); if (!c) return;
+  tryResume(c);
+  try { const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, c.sampleRate); s.connect(c.destination); s.start(); } catch { /* not ready */ }
+}
+
+/**
+ * Keeps the shared context alive for the page's lifetime: unlocks on every event iOS accepts as a gesture (touchend /
+ * pointerup / click, not just pointerdown, which iOS does not count) and resumes when the page comes back.
+ * `onGesture` runs too (e.g. the music engine's own unlock). Returns a detach function.
+ */
+export function installAudioUnlock(target: Window, onGesture?: () => void): () => void {
+  const gesture = () => { unlockAudio(); onGesture?.(); };
+  const back = () => { if (target.document?.visibilityState !== 'hidden') resumeQuietly(); };
+  const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
+  for (const e of gestures) target.addEventListener(e, gesture, { capture: true });
+  target.addEventListener('pageshow', back); target.addEventListener('focus', back);
+  target.document?.addEventListener('visibilitychange', back);
+  return () => {
+    for (const e of gestures) target.removeEventListener(e, gesture, { capture: true });
+    target.removeEventListener('pageshow', back); target.removeEventListener('focus', back);
+    target.document?.removeEventListener('visibilitychange', back);
+  };
+}
 export function soundEnabled(): boolean { return enabled; }
 export function setSoundEnabled(v: boolean): void { enabled = v; saveFlag(KEY, v); }
 

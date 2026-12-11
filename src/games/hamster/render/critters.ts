@@ -18,9 +18,10 @@ function whiskers(g: G, x: number, y: number, len: number, s: number, color = 'r
   for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + len * (-0.05 + i * 0.3)); g.stroke(); }
 }
 function zzz(g: G, x: number, y: number, s: number, time: number) {
+  const a0 = g.globalAlpha;
   g.fillStyle = '#fff'; g.font = `700 ${s * 0.2}px ${FONT}`;
-  const k = time % 1.5 / 1.5; g.globalAlpha = 1 - k;
-  g.fillText('z', x, y - k * s * 0.3); g.fillText('Z', x + s * 0.12, y - s * 0.16 - k * s * 0.3); g.globalAlpha = 1;
+  const k = time % 1.5 / 1.5; g.globalAlpha = a0 * (1 - k);
+  g.fillText('z', x, y - k * s * 0.3); g.fillText('Z', x + s * 0.12, y - s * 0.16 - k * s * 0.3); g.globalAlpha = a0;
 }
 function hardhat(g: G, x: number, y: number, r: number, tilt: number) {
   g.save(); g.translate(x, y); g.rotate(tilt);
@@ -44,6 +45,7 @@ function picket(g: G, px: number, s: number, text: string, time: number) {
 export const GERBIL = { light: '#f7e9cc', mid: '#d2a467', dark: '#9b6d3c', line: '#5c3e20', tip: '#4a3220' };
 /** Slim agouti body, long tufted tail, big hind feet, upright ears. */
 export function gerbil(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
+  const a0 = g.globalAlpha;
   const q = quirk(seed + 101), sh = (h: string, k = 1) => shiftColor(h, q.hue, q.light * k);
   const f = { light: sh(GERBIL.light, 0.5), mid: sh(GERBIL.mid), dark: sh(GERBIL.dark), line: GERBIL.line, tip: sh(GERBIL.tip) }, hi = sh('#e6c28c'), hhi = sh('#ecd09e'), still = !!look.sleep;
   g.save(); g.translate(x, y);
@@ -67,7 +69,7 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   const bg = g.createRadialGradient(bx - brx * 0.2, by - bry * 0.8, s * 0.02, bx, by, brx * 1.1);
   bg.addColorStop(0, hi); bg.addColorStop(0.6, f.mid); bg.addColorStop(1, f.dark);
   g.fillStyle = bg; g.beginPath(); g.ellipse(bx, by, brx, bry, -0.1, 0, TAU); g.fill();
-  g.strokeStyle = f.line; g.globalAlpha = 0.45; g.lineWidth = lw(s, 0.016, 1); g.stroke(); g.globalAlpha = 1;
+  g.strokeStyle = f.line; g.globalAlpha = a0 * (0.45); g.lineWidth = lw(s, 0.016, 1); g.stroke(); g.globalAlpha = a0;
   // white belly and a big hind haunch
   g.save(); g.beginPath(); g.ellipse(bx, by, brx, bry, -0.1, 0, TAU); g.clip();
   g.fillStyle = 'rgba(255,250,238,0.95)'; g.beginPath(); g.ellipse(s * 0.04, -s * 0.1, s * 0.34, s * 0.09, -0.05, 0, TAU); g.fill();
@@ -105,6 +107,7 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
 export const GUINEA = { base: '#fbf3e6', shade: '#e4d3bd', ginger: '#dc8b3e', brown: '#4f321d', line: '#3f2715' };
 /** A tailless loaf: tricolour patches, petal ears, almost no visible legs. */
 export function guineaPig(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
+  const a0 = g.globalAlpha;
   const q = quirk(seed + 211), pal = [['#dc8b3e', '#4f321d'], ['#e6b06a', '#7a5a3a'], ['#4a3a32', '#2a1d16'], ['#c9643a', '#f1e6d4'], ['#b9a58e', '#5d5048']][seed % 5];
   const c = { ...GUINEA, ginger: shiftColor(pal[0], q.hue * 0.5, q.light * 0.5), brown: shiftColor(pal[1], q.hue * 0.5, q.light * 0.5) }, still = !!look.sleep;
   const j = (k: number) => (q.size - 1) * k * s * 2.5;
@@ -133,9 +136,9 @@ export function guineaPig(g: G, x: number, y: number, s: number, p: number, look
   g.strokeStyle = 'rgba(80,40,15,0.18)'; g.lineWidth = lw(s, 0.008, 0.6);
   for (let i = 0; i < 10; i++) { const fx = -s * 0.45 + i * s * 0.08; g.beginPath(); g.moveTo(fx, -s * 0.5 + (i % 3) * s * 0.03); g.quadraticCurveTo(fx - s * 0.03, -s * 0.38, fx - s * 0.05, -s * 0.3); g.stroke(); }
   g.restore();
-  g.strokeStyle = c.line; g.globalAlpha = 0.4; g.lineWidth = lw(s, 0.016, 1);
+  g.strokeStyle = c.line; g.globalAlpha = a0 * (0.4); g.lineWidth = lw(s, 0.016, 1);
   g.beginPath(); g.ellipse(-s * 0.04, -s * 0.27, s * 0.48, s * 0.27, -0.03, Math.PI * 0.55, Math.PI * 2.08); g.stroke();
-  g.beginPath(); g.ellipse(s * 0.33, -s * 0.28, s * 0.22, s * 0.21, 0.1, -1.7, 1.4); g.stroke(); g.globalAlpha = 1;
+  g.beginPath(); g.ellipse(s * 0.33, -s * 0.28, s * 0.22, s * 0.21, 0.1, -1.7, 1.4); g.stroke(); g.globalAlpha = a0;
   if (look.sweatband) { g.fillStyle = '#ff4f7a'; g.save(); g.translate(s * 0.33, -s * 0.44); g.rotate(0.1); rr(g, -s * 0.2, -s * 0.03, s * 0.36, s * 0.07, s * 0.03); g.fill(); g.restore(); }
   // petal ear
   g.fillStyle = '#c98a72'; g.beginPath(); g.ellipse(s * 0.2, -s * 0.46, s * 0.075, s * 0.045, 0.7, 0, TAU); g.fill();
@@ -165,6 +168,7 @@ const FERRET_MORPHS = [FERRET,
 ];
 /** `seed` picks a coat: sable, champagne, black sable or a nearly white "albino". */
 export function ferret(g: G, x: number, y: number, s: number, p: number, look: Look = {}, time = 0, seed = 0) {
+  const a0 = g.globalAlpha;
   const c = FERRET_MORPHS[seed % FERRET_MORPHS.length], still = !!look.sleep;
   g.save(); g.translate(x, y);
   if (!look.noShadow) shadow(g, 0, 0, s * 0.5, s * 0.05, 0.28);
@@ -200,7 +204,7 @@ export function ferret(g: G, x: number, y: number, s: number, p: number, look: L
   g.beginPath(); g.ellipse(hx + s * 0.1, hy + s * 0.03, s * 0.08, s * 0.06, 0.2, 0, TAU); g.fill();
   g.fillStyle = c.mask; g.beginPath(); g.ellipse(hx + s * 0.02, hy - s * 0.015, s * 0.085, s * 0.045, 0.25, 0, TAU); g.fill();
   g.fillStyle = c.sable; g.beginPath(); g.ellipse(hx - s * 0.06, hy - s * 0.06, s * 0.08, s * 0.04, -0.2, 0, TAU); g.fill();
-  g.strokeStyle = c.line; g.globalAlpha = 0.4; g.lineWidth = lw(s, 0.012, 1); g.beginPath(); g.ellipse(hx, hy, s * 0.15, s * 0.1, 0.12, -2.4, 1.6); g.stroke(); g.globalAlpha = 1;
+  g.strokeStyle = c.line; g.globalAlpha = a0 * (0.4); g.lineWidth = lw(s, 0.012, 1); g.beginPath(); g.ellipse(hx, hy, s * 0.15, s * 0.1, 0.12, -2.4, 1.6); g.stroke(); g.globalAlpha = a0;
   // ear
   g.fillStyle = c.cream; g.beginPath(); g.arc(hx - s * 0.09, hy - s * 0.08, s * 0.045, 0, TAU); g.fill();
   g.strokeStyle = c.sable; g.lineWidth = lw(s, 0.012); g.stroke();

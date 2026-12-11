@@ -61,6 +61,7 @@ export interface Look {
 }
 /** A hamster in side view facing right with feet at (x, y). `s` ≈ body length. `p` = run-cycle phase (radians). */
 export function hamster(g: G, x: number, y: number, s: number, p: number, look: Look = {}, time = 0) {
+  const a0 = g.globalAlpha;
   const fur = look.fur ?? FURS.gerald, sw = look.swole ?? 0, still = !!look.sleep;
   g.save(); g.translate(x, y);
   if (!look.noShadow) shadow(g, 0, 0, s * 0.42, s * 0.07, 0.3);
@@ -83,7 +84,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   const bg = g.createRadialGradient(bx - brx * 0.3, by - bry * 0.6, s * 0.03, bx, by, brx * 1.1);
   bg.addColorStop(0, fur.light); bg.addColorStop(0.55, fur.mid); bg.addColorStop(1, fur.dark);
   g.fillStyle = bg; g.beginPath(); g.ellipse(bx, by, brx, bry, -0.06, 0, TAU); g.fill();
-  g.strokeStyle = fur.line; g.globalAlpha = 0.45; g.lineWidth = Math.max(1, s * 0.018); g.stroke(); g.globalAlpha = 1;
+  g.strokeStyle = fur.line; g.globalAlpha = a0 * (0.45); g.lineWidth = Math.max(1, s * 0.018); g.stroke(); g.globalAlpha = a0;
   // Short directional fur strokes add a drawn surface without changing the silhouette.
   if (s > 24) {
     g.save(); g.beginPath(); g.ellipse(bx, by, brx * .94, bry * .94, -.06, 0, TAU); g.clip();
@@ -97,7 +98,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   }
   // belly
   g.save(); g.beginPath(); g.ellipse(bx, by, brx, bry, -0.06, 0, TAU); g.clip();
-  if (look.mark === 2) { g.fillStyle = fur.dark; g.globalAlpha = 0.7; g.beginPath(); g.ellipse(bx - s * 0.02, by - bry * 0.95, brx * 0.9, bry * 0.32, -0.06, 0, TAU); g.fill(); g.globalAlpha = 1; }
+  if (look.mark === 2) { g.fillStyle = fur.dark; g.globalAlpha = a0 * (0.7); g.beginPath(); g.ellipse(bx - s * 0.02, by - bry * 0.95, brx * 0.9, bry * 0.32, -0.06, 0, TAU); g.fill(); g.globalAlpha = a0; }
   if (look.mark === 3) { g.fillStyle = 'rgba(255,248,236,0.92)'; g.beginPath(); g.ellipse(s * 0.22, by, s * 0.08, bry * 1.1, 0.15, 0, TAU); g.fill(); }
   g.fillStyle = 'rgba(255,248,236,0.92)'; g.beginPath(); g.ellipse(s * 0.06, -s * 0.07, s * 0.36, s * 0.14, -0.05, 0, TAU); g.fill();
   if (sw > 0.05) { // abs
@@ -112,7 +113,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
     const ag = g.createRadialGradient(ax - br * 0.4, ay - br * 0.5, 1, ax, ay, br);
     ag.addColorStop(0, fur.light); ag.addColorStop(1, fur.mid);
     g.fillStyle = ag; g.beginPath(); g.arc(ax, ay, br, 0, TAU); g.fill();
-    g.strokeStyle = fur.line; g.globalAlpha = 0.4; g.lineWidth = Math.max(1, s * 0.015); g.stroke(); g.globalAlpha = 1;
+    g.strokeStyle = fur.line; g.globalAlpha = a0 * (0.4); g.lineWidth = Math.max(1, s * 0.015); g.stroke(); g.globalAlpha = a0;
     if (sw > 0.5 || look.rage) {
       g.strokeStyle = '#c0204a'; g.lineWidth = Math.max(0.8, s * 0.012);
       g.beginPath(); g.moveTo(ax - br * 0.5, ay - br * 0.3); g.quadraticCurveTo(ax, ay - br * 0.7, ax + br * 0.4, ay - br * 0.2); g.quadraticCurveTo(ax + br * 0.2, ay + br * 0.2, ax + br * 0.5, ay + br * 0.4); g.stroke();
@@ -125,7 +126,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   const hg = g.createRadialGradient(hx - hr * 0.35, hy - hr * 0.45, 1, hx, hy, hr * 1.1);
   hg.addColorStop(0, fur.light); hg.addColorStop(0.6, fur.mid); hg.addColorStop(1, fur.dark);
   g.fillStyle = hg; g.beginPath(); g.ellipse(hx, hy, hr * 1.05, hr * 0.95, 0.15, 0, TAU); g.fill();
-  g.strokeStyle = fur.line; g.globalAlpha = 0.45; g.lineWidth = Math.max(1, s * 0.018); g.stroke(); g.globalAlpha = 1;
+  g.strokeStyle = fur.line; g.globalAlpha = a0 * (0.45); g.lineWidth = Math.max(1, s * 0.018); g.stroke(); g.globalAlpha = a0;
   // cheek pouch + blush
   g.fillStyle = 'rgba(255,246,234,0.95)'; g.beginPath(); g.ellipse(hx + hr * 0.35, hy + hr * 0.45, hr * 0.5, hr * 0.38, 0.2, 0, TAU); g.fill();
   g.fillStyle = 'rgba(255,120,150,0.35)'; g.beginPath(); g.arc(hx + hr * 0.1, hy + hr * 0.35, hr * 0.18, 0, TAU); g.fill();
@@ -133,7 +134,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   const er = look.ear ?? 1;
   g.fillStyle = fur.mid; g.beginPath(); g.arc(hx - hr * 0.45, hy - hr * 0.8, hr * 0.36 * er, 0, TAU); g.fill();
   g.fillStyle = '#f7a8b8'; g.beginPath(); g.arc(hx - hr * 0.42, hy - hr * 0.76, hr * 0.22 * er, 0, TAU); g.fill();
-  if (look.mark === 4) { g.fillStyle = fur.dark; g.globalAlpha = 0.75; g.beginPath(); g.ellipse(hx + hr * 0.36, hy - hr * 0.16, hr * 0.42, hr * 0.36, 0.2, 0, TAU); g.fill(); g.globalAlpha = 1; }
+  if (look.mark === 4) { g.fillStyle = fur.dark; g.globalAlpha = a0 * (0.75); g.beginPath(); g.ellipse(hx + hr * 0.36, hy - hr * 0.16, hr * 0.42, hr * 0.36, 0.2, 0, TAU); g.fill(); g.globalAlpha = a0; }
   if (look.mark === 1) { g.fillStyle = 'rgba(255,248,236,0.9)'; g.beginPath(); g.ellipse(hx + hr * 0.55, hy - hr * 0.35, hr * 0.5, hr * 0.13, 0.55, 0, TAU); g.fill(); }
   // eye
   const ex = hx + hr * 0.38, ey = hy - hr * 0.15;
@@ -164,7 +165,7 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
     g.save(); g.strokeStyle = '#fff6a0'; g.lineWidth = Math.max(1.5, s * 0.035); g.shadowColor = '#fff6a0'; g.shadowBlur = 12;
     g.beginPath(); g.ellipse(hx - hr * 0.1, hy - hr * (look.bigHead ? 2.8 : 1.6), hr * 0.75, hr * 0.22, 0, 0, TAU); g.stroke(); g.restore();
   }
-  if (look.sweat && !still) { g.fillStyle = '#9ad8ff'; for (let i = 0; i < 2; i++) { const k = (time * 1.6 + i * 0.5) % 1; g.globalAlpha = 1 - k; g.beginPath(); g.ellipse(hx - hr * (0.6 + k), hy - hr * (0.6 - k * 0.8), s * 0.02, s * 0.03, 0, 0, TAU); g.fill(); } g.globalAlpha = 1; }
+  if (look.sweat && !still) { g.fillStyle = '#9ad8ff'; for (let i = 0; i < 2; i++) { const k = (time * 1.6 + i * 0.5) % 1; g.globalAlpha = a0 * (1 - k); g.beginPath(); g.ellipse(hx - hr * (0.6 + k), hy - hr * (0.6 - k * 0.8), s * 0.02, s * 0.03, 0, 0, TAU); g.fill(); } g.globalAlpha = a0; }
   if (look.sign) {
     g.strokeStyle = '#8a6440'; g.lineWidth = Math.max(1.5, s * 0.035); g.beginPath(); g.moveTo(s * 0.16, -s * 0.28); g.lineTo(s * 0.16, -s * 1.15); g.stroke();
     g.save(); g.translate(s * 0.16, -s * 1.33); g.rotate(Math.sin(time * 4) * 0.08);
@@ -175,8 +176,8 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   }
   if (still) {
     g.fillStyle = '#fff'; g.font = `700 ${s * 0.22}px ${FONT}`;
-    const k = time % 1.5 / 1.5; g.globalAlpha = 1 - k;
-    g.fillText('z', hx + hr, hy - hr - k * s * 0.3); g.fillText('Z', hx + hr * 1.6, hy - hr * 1.8 - k * s * 0.3); g.globalAlpha = 1;
+    const k = time % 1.5 / 1.5; g.globalAlpha = a0 * (1 - k);
+    g.fillText('z', hx + hr, hy - hr - k * s * 0.3); g.fillText('Z', hx + hr * 1.6, hy - hr * 1.8 - k * s * 0.3); g.globalAlpha = a0;
   }
   g.restore();
 }
@@ -186,6 +187,7 @@ export interface WheelStyle { rim: string; rimDark: string; glow?: string; motio
 export const STEEL: WheelStyle = { rim: '#e8eef8', rimDark: '#7a849c' };
 /** The back half of a hamster wheel (drawn behind the runner). Depth is faked by offsetting the back rim. */
 export function wheelBack(g: G, x: number, y: number, r: number, ang: number, st: WheelStyle, speed = 1) {
+  const a0 = g.globalAlpha;
   const d = r * 0.16, bx = x - d * 0.7, by = y - d * 0.5;
   // back disc (mesh)
   const dg = g.createRadialGradient(bx, by, r * 0.1, bx, by, r);
@@ -197,9 +199,9 @@ export function wheelBack(g: G, x: number, y: number, r: number, ang: number, st
   // Dense repeated detail can alias into apparent reverse motion. On Gerald's
   // wheel, fade it as speed rises and let the unique rim marker carry motion.
   const detail = st.motionDirection === undefined ? 1 : 1 / (1 + speed * speed * 2);
-  g.globalAlpha = (1 - blur * 0.6) * detail;
+  g.globalAlpha = a0 * ((1 - blur * 0.6) * detail);
   for (let i = 0; i < 6; i++) { const a = ang + (i / 6) * TAU; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + Math.cos(a) * r, by + Math.sin(a) * r); g.stroke(); }
-  g.globalAlpha = 1;
+  g.globalAlpha = a0;
   if (blur > 0.2) { g.strokeStyle = `rgba(200,210,230,${blur * 0.12})`; g.lineWidth = r * 0.9; g.beginPath(); g.arc(bx, by, r * 0.5, 0, TAU); g.stroke(); }
   g.strokeStyle = st.rimDark; g.lineWidth = Math.max(1, r * 0.06);
   g.beginPath(); g.arc(bx, by, r, 0, TAU); g.stroke();
@@ -208,10 +210,10 @@ export function wheelBack(g: G, x: number, y: number, r: number, ang: number, st
   g.lineWidth = Math.max(0.8, r * 0.028); g.strokeStyle = st.rimDark;
   for (let i = 0; i < n; i++) {
     const a = ang + (i / n) * TAU, c = Math.cos(a), s = Math.sin(a);
-    g.globalAlpha = (0.55 + 0.45 * Math.max(0, s)) * detail;
+    g.globalAlpha = a0 * ((0.55 + 0.45 * Math.max(0, s)) * detail);
     g.beginPath(); g.moveTo(bx + c * r, by + s * r); g.lineTo(x + c * r, y + s * r); g.stroke();
   }
-  g.globalAlpha = 1;
+  g.globalAlpha = a0;
 }
 /** The front rim + hub (drawn over the runner). */
 export function wheelFront(g: G, x: number, y: number, r: number, st: WheelStyle) {
@@ -249,6 +251,7 @@ export function hub(g: G, x: number, y: number, r: number, st: WheelStyle) {
 }
 /** A complete wheel with a runner. `runner` draws the hamster with its feet at the wheel's bottom. */
 export function wheelWith(g: G, x: number, y: number, r: number, ang: number, st: WheelStyle, speed: number, runner?: (fx: number, fy: number) => void, stand = true) {
+  const a0 = g.globalAlpha;
   if (stand) wheelStand(g, x, y, r, st);
   wheelBack(g, x, y, r, ang, st, speed);
   runner?.(x, y + r * 0.94);
@@ -261,10 +264,10 @@ export function wheelWith(g: G, x: number, y: number, r: number, ang: number, st
     const trail = Math.min(TAU / 4, speed * TAU / 12);
     for (let i = 8; i >= 1; i--) {
       const a = ang - st.motionDirection * trail * i / 8;
-      g.globalAlpha = (1 - i / 9) * 0.35;
+      g.globalAlpha = a0 * ((1 - i / 9) * 0.35);
       g.beginPath(); g.arc(x, y, r, a - 0.045, a + 0.045); g.stroke();
     }
-    g.globalAlpha = 1;
+    g.globalAlpha = a0;
     g.beginPath(); g.arc(x, y, r, ang - 0.06, ang + 0.06); g.stroke();
     g.restore();
   }

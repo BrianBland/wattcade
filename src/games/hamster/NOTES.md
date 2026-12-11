@@ -47,7 +47,7 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 - Energy values never animate their size (no bank-counter bounce on purchase, no grow-in on the `+J` popups): riders read it as flicker.
 - Canvas labels on props pass `maxWidth` to `fillText` and sit on a plate at least that wide.
 
-- Props that stand for a generator (turbines, cooling towers, dam, tokamak) are drawn only once it is owned; never pad a count with a baseline.
+- Props that stand for a generator (turbines, towers, collider ring, Dyson panels, orbital ring, stations, dam, tokamak) are drawn only once it is owned; never pad a count with a baseline. A dashed `planned()` outline may mark the spot.
 
 ## Polish log
 - **2026-12-08 (Loop 3)** — Lenses: Feel, Interface, Look, Audio, Resilience, Testing.

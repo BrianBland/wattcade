@@ -20,7 +20,7 @@ All pixels outside the seven edit regions, including pad 5, match round 2; no cl
 The listed machinery previews, guide mocks and HUD sketches were inspected for scale, lighting and readability.
 Camera is orthographic from above; soft light comes from the top of the portrait frame.
 Upscaled with ImageMagick: convert painting.png -filter Lanczos -resize 2560x3840! -quality 85 portrait.webp.
-Reviewed using pnpm dev --port 5203 --host 127.0.0.1, then node scripts/td-paint-guide.mjs.
+Reviewed using npm run dev -- --port 5203 --host 127.0.0.1, then node scripts/td-paint-guide.mjs.
 The check follows the fixed road/shoulders; the empty clearings/apron and all three HUD previews were reviewed.
 See each round's NOTES.md for its readability review and pending owner feedback.
 The previous painting and sprite preview remain unchanged in docs/towerdefense/art-reference/environment/.

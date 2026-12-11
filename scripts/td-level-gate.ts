@@ -2,7 +2,7 @@
  * Headless balance gate for generated levels: plays each level with passive riders and flags levels whose depth (median
  * waves survived) sits more than `band` waves from the generated levels' median. Level 0 at the narrow-road sizes is
  * printed for reference: searched pads cover the road better than level 0's, so generated levels run deeper.
- * npx tsx scripts/td-level-gate.ts [--seeds=1,2,3,4] [--styles=zigzag,trident,lasso,ring] [--riders=z2,hook-responsive]
+ * pnpm tsx scripts/td-level-gate.ts [--seeds=1,2,3,4] [--styles=zigzag,trident,lasso,ring] [--riders=z2,hook-responsive]
  *   [--minutes=60] [--band=2]
  */
 import { runHeadless } from '../src/core';

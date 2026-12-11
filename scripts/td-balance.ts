@@ -1,9 +1,9 @@
 /** Dynamo Defense balance sweeps (continuous combat). Fresh save, autopilot builds and weapon picks.
  *
  * Endless (first fall, never counts auto-restarts):
- *   npx tsx scripts/td-balance.ts [--seeds=1,2,3,4] [--minutes=120] [--riders=z2,on100] [--level=0|narrow] [--json]
+ *   pnpm tsx scripts/td-balance.ts [--seeds=1,2,3,4] [--minutes=120] [--riders=z2,on100] [--level=0|narrow] [--json]
  * Campaign grid (stars per rider strength × intensity × level):
- *   npx tsx scripts/td-balance.ts --campaign=0,2,4,12 [--riders=on70,on85,on100,on115] [--intensities=easy,steady,hard] [--seeds=1,2]
+ *   pnpm tsx scripts/td-balance.ts --campaign=0,2,4,12 [--riders=on70,on85,on100,on115] [--intensities=easy,steady,hard] [--seeds=1,2]
  *
  * Riders: `z2` holds 0.65 FTP and never shifts; `onNN` rides `follow-power` (the suggested tier's power) at NN %.
  */

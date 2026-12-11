@@ -1,4 +1,4 @@
-// Art Lab CLI (npm run art -- <command>): the agent/human side of the iteration loop. See docs/ART_LAB.md.
+// Art Lab CLI (pnpm art <command>): the agent/human side of the iteration loop. See docs/ART_LAB.md.
 //   serve                         dev server on the LAN (phone) + study links
 //   list                          studies with open-note counts
 //   new <scope>/<name> --kind 2d|3d [--layer object|background|fx|ui] [--title "…"]
@@ -134,7 +134,7 @@ async function main() {
     case 'list': {
       const s = summary(ROOT);
       for (const id of listStudies(ROOT)) console.log(`${id.padEnd(36)} ${s[id].open} open / ${s[id].total} entries`);
-      if (!listStudies(ROOT).length) console.log('No studies. npm run art -- new <scope>/<name> --kind 2d|3d');
+      if (!listStudies(ROOT).length) console.log('No studies. pnpm art new <scope>/<name> --kind 2d|3d');
       return;
     }
     case 'new': {
@@ -191,7 +191,7 @@ async function main() {
 }
 
 function readHelp(): string {
-  return `npm run art -- <serve|list|new|digest|reply|resolve|note|vote|jam|capture> …  (see scripts/art-lab/cli.ts header and docs/ART_LAB.md)`;
+  return `pnpm art <serve|list|new|digest|reply|resolve|note|vote|jam|capture> …  (see scripts/art-lab/cli.ts header and docs/ART_LAB.md)`;
 }
 
 /**
@@ -259,14 +259,14 @@ ${fb}`;
    \`import type { Variant3D } from '../../../../api'\` (or Variant2D) and \`export default [ … ] satisfies Variant3D[]\`.
    Use what the study file (and a scope kit.ts) exports, import game code read-only, and keep your own helpers in your file.
    Other agents write their own files at the same time: a typecheck error in someone else's file is not yours to fix.`;
-    const captureCmd = `npm run art -- capture ${id} --each --variants ${ids.join(',')} --sheet`;
+    const captureCmd = `pnpm art capture ${id} --each --variants ${ids.join(',')} --sheet`;
     const build = `## Your job (build)
 1. ${fileRules}
 2. Make ${count} variants: ids ${ids.map((x) => `\`${x}\``).join(', ')}, \`round: ${round}\`, \`by: '${a}'\`, a concrete value for EVERY axis in
    \`attrs\`, and \`notes\` saying what it tests.${round > 1 ? ` Set \`from\` (any agent's ids) and say which feedback or agent note it answers.
    Build on the strongest ideas from any agent; drop what was rejected or voted 👎.` : ''}
    Your variants must differ from each other on at least one axis, and must honour the settled direction and 👎 votes above.
-3. \`npx tsc --noEmit -p .\` (fix errors in your file only).
+3. \`pnpm tsc --noEmit -p .\` (fix errors in your file only).
 4. Self-review: \`${captureCmd}\` (add \`--times a,b\` for animated moments,
    \`--query view=<camera view label>\` for a named camera, \`--light game,harsh\`), then Read the sheet PNG. Judge it from the game's
    camera at game size: silhouette, legibility against sky and ground, cohesion with the anchor/context, and the measured
@@ -281,16 +281,16 @@ ${assignment ? `\n**Your assignment from the director:** ${assignment}\nStay ins
    EVERY axis in \`attrs\`, and one-line \`notes\` naming the idea. Each sketch must differ from your other sketches AND from
    every variant in Coverage on at least two axes. Honour the settled direction and 👎 votes. Rough is fine (no tuning
    passes); broken, invisible or off-camera is not.
-3. \`npx tsc --noEmit -p .\` (fix errors in your file only).
+3. \`pnpm tsc --noEmit -p .\` (fix errors in your file only).
 4. One self-review: \`${captureCmd}\`, Read the sheet, fix only what fails to read
    (invisible, clipped, off-camera, errors). Keep it under ~15 minutes total.
 5. Reply with: each id, one line on its idea, its measured cost, the sheet path.`;
     const review = `## Your job (review round ${round}${sketchRound ? ': triage sketches for the director' : ''})
-1. Capture this round: \`npm run art -- capture ${id} --each --round ${round} --sheet\` plus any views/times that matter, and Read the sheets.
+1. Capture this round: \`pnpm art capture ${id} --each --round ${round} --sheet\` plus any views/times that matter, and Read the sheets.
    The capture prints each variant's measured cost (draw calls, triangles); use those numbers, not guesses.
    Look at every variant from ${others.join(', ')} (not your own).
-2. For each of their round-${round} variants: \`npm run art -- vote ${id} <variant> love|keep|reject --by ${a}\` (love at most one
-   per agent's set; reject what breaks the brief or the settled direction), and \`npm run art -- note ${id} <variant> "<concrete
+2. For each of their round-${round} variants: \`pnpm art vote ${id} <variant> love|keep|reject --by ${a}\` (love at most one
+   per agent's set; reject what breaks the brief or the settled direction), and \`pnpm art note ${id} <variant> "<concrete
    critique: what reads, what doesn't, what to change, at which view/time>" --by ${a}\`. Be specific and visual; no praise padding.${sketchRound ? `
    These are rough sketches: judge the IDEA. Name the one part worth keeping (a silhouette, a motion, a catch beat, a
    palette move) even on sketches you reject, so the director can combine parts across sketches.` : ''}

@@ -16,7 +16,7 @@ This file is both the product spec and the execution plan for Claude Code. **Orc
 - **Sim/render split is mandatory:** game logic (`sim/`) must never import DOM APIs, `three`, Preact, or anything under `render/`. The headless runner imports sims in Node. Renderers are loaded with dynamic `import()`.
 - **Determinism:** sims use only `ctx.rng()` (seeded) and `ctx.clock` for randomness and time. Never use `Math.random()`, `Date.now()`, or `performance.now()` inside a sim.
 - **Tunables, not constants:** every gameplay number that ties the bike to the game (rates, thresholds, grades, multipliers) is registered through `ctx.tuning` so it shows up as a live slider in the debug overlay.
-- **Tests:** each agent adds Vitest tests next to its code and runs `npx tsc --noEmit -p .` plus `npx vitest run <your folder>` until both are green before finishing.
+- **Tests:** each agent adds Vitest tests next to its code and runs `pnpm tsc --noEmit -p .` plus `pnpm vitest run <your folder>` until both are green before finishing.
 - **Handoff:** each agent finishes by writing `<folder>/NOTES.md`, at most 40 lines: public API, how to test, known gaps, CONTRACT-REQUESTs. The orchestrator integrates from `NOTES.md` files and test output, not by reading all the source.
 - **Licensing:** the reference projects below are GPL-3.0. Implement from the protocol facts written in this spec; **do not copy code** from them.
 - **Bluetooth is untestable in CI.** Put all byte parsing and encoding in pure functions, with unit tests built from the test vectors in this spec. Keep the thin Web Bluetooth glue separate from them.
@@ -133,7 +133,7 @@ src/
   games/dungeon/          ← Agent F   (sim/, render/, index.ts, test/)
   games/lighthouse/       ← Agent G
   games/towerdefense/     ← Agent H
-scripts/sim.ts            ← Agent C: `npm run sim -- --game X --script Y --minutes N --seed S`
+scripts/sim.ts            ← Agent C: `pnpm sim --game X --script Y --minutes N --seed S`
 ```
 
 **Data flow:** devices (or the fake devices) → `core.DataHub` → `BikeStateStore` (ticked at the fixed sim rate) → `GameContext.bike()`. Inputs → `input.InputHub` → `GameContext.input()` (with pressed/released edges computed per sim tick). The game writes `ResistanceEffect`s → `ResistanceMixer` → a `TrainerCommand` (rate-limited) → `TrainerDevice.apply()`.
@@ -167,12 +167,12 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
 
 ## §4 Definition of done (demo)
 
-1. `npm run dev` works on desktop Chrome with **Fake bike** mode, and all three games are playable with the keyboard.
-2. `npm test` is green. `npm run typecheck` is clean. `npm run build` succeeds.
-3. `npm run sim:all` runs every game headless under all of its scenario scripts at max speed and prints one JSON line per run. Each game's scenario assertions pass (defined in its section).
+1. `pnpm dev` works on desktop Chrome with **Fake bike** mode, and all three games are playable with the keyboard.
+2. `pnpm test` is green. `pnpm typecheck` is clean. `pnpm build` succeeds.
+3. `pnpm sim:all` runs every game headless under all of its scenario scripts at max speed and prints one JSON line per run. Each game's scenario assertions pass (defined in its section).
 4. On the iPad with Bluefy over HTTPS, the three devices connect from the Connect screen. The debug overlay then shows live raw trainer data, paddle bars, the button grid, and the mixer's commands and results.
 5. Profiles, XP, levels, and achievements persist across reloads, and the session summary shows XP gained.
-6. `npm run deploy` (a Worker with static assets, via wrangler) is ready. The human runs it and sets up the domain.
+6. `pnpm run deploy` (a Worker with static assets, via wrangler) is ready. The human runs it and sets up the domain.
 7. `HARDWARE_TEST.md` gives a 15-minute manual checklist for the first real ride.
 
 ---
@@ -235,7 +235,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - cadence-led scripts for ERG games: `grind` (0.7 FTP at ~65 rpm), `spin` (0.7 FTP at ~105 rpm), and `cadence-follow` (rpm follows `snapshot().hooks.cadence`, default 90). `Script.cadence(t, env)` receives the hooks.
   - Scripts may read a `hooks` object the game exposes via `snapshot()` so they can react (for example, to storms), and can carry a paired `ScriptedInput` timeline.
 - `SessionRecorder`: 1 Hz samples, events, stats → `SessionRecord`. Saving is done by progression.
-- **Headless runner** `scripts/sim.ts` (`npm run sim`, `npm run sim:all`):
+- **Headless runner** `scripts/sim.ts` (`pnpm sim`, `pnpm sim:all`):
   - builds a GameContext with FakeBike, FakeTrainer, ScriptedInput, and a default test profile (FTP 200, maxHr 185, 75 kg)
   - runs `N` sim-minutes as fast as possible, rendering nothing
   - prints `{game, script, seed, simMinutes, wallMs, summary, stats, mixerCommands}` as one JSON line
@@ -483,7 +483,7 @@ Continuous combat (owner, 2026-11-18; design doc https://claude.ai/artifact/YQ8r
   - **Landmarks:** Z (or the landmark chips, bottom-right above the shell HUD) flies the camera to the spring, either mill, Millbrook or the beaver dam: close in and tilted to a low three-quarter view. Pressing Z again moves to the next one; tapping the active chip, dragging, or Reset view returns to the auto camera.
   - **Terrain shading:** colour and normals are sampled per pixel from fine-grid textures, so the mesh's triangles don't show. Ground the water has just cut (it dropped in the last few seconds) is drawn as dark, wet, glistening earth with crumbs trickling downhill, fading as it settles. The terrain mesh follows the heightfield (colored for carved earth/canyon, deposited silt, rock strata, snow), a translucent river surface follows the blurred depth grid, and a sea slab sits over the coast. Each parcel is an exaggerated glossy instanced drop, stretched along its velocity and tinted muddy by its silt load. Drops are extrapolated along their velocity between 30 Hz sim ticks; the river surface is a 3×3 blur plus a time EMA of the depth grid; fast drops whiten into foam; drops shrink during the salmon run so the school stands out. The camera breathes slowly and follows the school closely during the run. The DOM HUD shows the block, the ride timeline, a heavy↔light meter with the cadence band (95+ while falls are ahead), gorge/delta stats or school/home/lost, and one-or-two-line instruction popups ("You are the river." at the start, "The salmon are running!" with the steering line, "Falls ahead! Spin past 95 rpm to leap", block changes).
 - **Sound:** a filtered-noise river bed that follows cadence (low rumble when grinding, bright hiss when spinning) and flow, a surf bed, and one-shots for block changes, gorge milestones, salmon home, leaps, bear roars, eagle screeches and strikes.
-- **Dev tools:** `npm run snap:watershed -- --script grind --minutes 15 --every 5` writes top-down PNGs (terrain + water + particles, plus a carved/deposited change map) to `out/watershed/`. `/dev/watershed.html?script=…&min=…&autopilot=1` runs the renderer on the fake bike without the shell.
+- **Dev tools:** `pnpm snap:watershed --script grind --minutes 15 --every 5` writes top-down PNGs (terrain + water + particles, plus a carved/deposited change map) to `out/watershed/`. `/dev/watershed.html?script=…&min=…&autopilot=1` runs the renderer on the fake bike without the shell.
 - **Score and achievements:** the summary leads with a ride `score` (vapor, cloudlets, rainfall, valley carved, delta, salmon home and time in the cadence band all count). The best score is saved and shown on the arcade card. Achievements: The Water Cycle, Head in the Clouds, Grand Canyon, Delta Builder, Salmon Shepherd, No Fish Left Behind, Cadence Maestro, Miller, Dry Feet, Dam Buster, Breadbasket.
 - **Scenarios:** `cadence-follow` 45 min with autopilot finishes all 16 blocks, keeps bandPct ≥ 85, gathers vapor and ≥ 15 cloudlets, rains, raises the spring, carves, builds a delta, reaches the sea, and brings ≥ 40 salmon home. `grind` 26 min → gorge ≥ 8. `spin` 26 min → silt to sea ≥ 100. `idle` → no water.
 - **Geological events** (`sim/events.ts`): a seeded deck per ride (from the terrain seed; 25 % none / 50 % one / 25 % two of earthquake, landslide, volcano, plus a ~6 % meteor; `simOpts.events` forces it). Each warns (rumble + popup) a few seconds ahead, then edits the heightfield, applied to `h` and `h0` alike so it never counts as carving:
@@ -540,8 +540,8 @@ Continuous combat (owner, 2026-11-18; design doc https://claude.ai/artifact/YQ8r
 
 ## §7 Wave 2 — integration and QA
 
-- **Orchestrator:** wire everything; resolve CONTRACT-REQUESTs (update `contracts.ts` minimally, then fix call sites); register games in `src/games/registry.ts`; make `npm test`, `npm run typecheck`, `npm run build`, and `npm run sim:all` pass.
-- **Agent Q (Sonnet) — QA and balance:** run `npm run sim:all`. For each failing or implausible result, check tunables first, then fix the game logic minimally. Also do a manual Playwright-free sanity pass: run each game for 2 sim-minutes per script and check that the snapshots contain no NaN or Infinity. Report a table of `game × script → key summary numbers` in `docs/QA.md`.
+- **Orchestrator:** wire everything; resolve CONTRACT-REQUESTs (update `contracts.ts` minimally, then fix call sites); register games in `src/games/registry.ts`; make `pnpm test`, `pnpm typecheck`, `pnpm build`, and `pnpm sim:all` pass.
+- **Agent Q (Sonnet) — QA and balance:** run `pnpm sim:all`. For each failing or implausible result, check tunables first, then fix the game logic minimally. Also do a manual Playwright-free sanity pass: run each game for 2 sim-minutes per script and check that the snapshots contain no NaN or Infinity. Report a table of `game × script → key summary numbers` in `docs/QA.md`.
 - **Orchestrator:** write `HARDWARE_TEST.md`. Suggested steps:
   1. Deploy.
   2. Open the site in Bluefy.
@@ -553,7 +553,7 @@ Continuous combat (owner, 2026-11-18; design doc https://claude.ai/artifact/YQ8r
   8. Check the summary and XP.
 
   Add that "Trainer test" button (Agent E owns the UI, the orchestrator wires it).
-- Write `README.md`: quick start, fake mode keys, iPad/Bluefy setup, Cloudflare deploy (`npx wrangler login`, `npm run deploy`, then add a custom domain like `wattcade.brianb.land` in `wrangler.jsonc` `routes`; optionally protect it with Cloudflare Access for two emails, which is free), and a "make a new game" guide (copy a game folder, implement GameModule, add scenarios, register).
+- Write `README.md`: quick start, fake mode keys, iPad/Bluefy setup, Cloudflare deploy (`pnpm wrangler login`, `pnpm run deploy`, then add a custom domain like `wattcade.brianb.land` in `wrangler.jsonc` `routes`; optionally protect it with Cloudflare Access for two emails, which is free), and a "make a new game" guide (copy a game folder, implement GameModule, add scenarios, register).
 
 ## §8 Out of scope for this demo (don't build)
 

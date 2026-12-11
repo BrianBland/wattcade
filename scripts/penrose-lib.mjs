@@ -1,5 +1,5 @@
 // Shared by the Penrose Pedals level-design scripts: open dev/penrose.html headless and expose the engine to page code.
-// Needs `npm run dev` running (PENROSE_BASE overrides the URL, CHROMIUM_PATH the browser).
+// Needs `pnpm dev` running (PENROSE_BASE overrides the URL, CHROMIUM_PATH the browser).
 import { chromium } from 'playwright-core';
 
 export async function openEngine() {

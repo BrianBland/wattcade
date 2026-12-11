@@ -25,26 +25,28 @@ The full spec is in [`docs/SPEC.md`](docs/SPEC.md), QA results are in [`docs/QA.
 
 ## Quick start
 
+The repo uses [pnpm](https://pnpm.io); `package.json`'s `packageManager` pins the version. With Node 22, `corepack enable pnpm` sets it up (or `npm install -g pnpm`).
+
 ```sh
-npm install
-npm run dev          # http://localhost:5173 — desktop Chrome
+pnpm install
+pnpm dev          # http://localhost:5173 — desktop Chrome
 ```
 
 With no devices connected, every game runs on the **fake bike**: a scripted or manually controlled power, cadence and HR source driving a simulated trainer.
 
 ```sh
-npm test             # Vitest
-npm run typecheck
-npm run build
-npm run sim -- --game dungeon --script sprints --minutes 20 --seed 1 --autopilot
-npm run sim:all      # every game × scenario headless; exits non-zero on failure
-npm run snap:watershed -- --script grind --minutes 15 --every 5   # top-down PNGs of the river sim in out/watershed/
-npm run capture:cards -- [--only hamster]   # record the arcade clips into public/cards (CI does this on deploy; needs ffmpeg, Playwright's Chromium)
+pnpm test         # Vitest
+pnpm typecheck
+pnpm build
+pnpm sim --game dungeon --script sprints --minutes 20 --seed 1 --autopilot
+pnpm sim:all      # every game × scenario headless; exits non-zero on failure
+pnpm snap:watershed --script grind --minutes 15 --every 5   # top-down PNGs of the river sim in out/watershed/
+pnpm capture:cards [--only hamster]   # record the arcade clips into public/cards (CI does this on deploy; needs ffmpeg, Playwright's Chromium)
 ```
 
 Dynamo Defense’s level previews are generated on the first build or when requested in dev. The generator uses Playwright’s Chromium headless shell (downloaded on first use), or a local Chromium supplied through `CHROMIUM_PATH`. Subsequent builds reuse `.cache/td-previews/`. CI uses the runner’s Chrome and shares the preview cache with deployments.
 
-Dev pages (with `npm run dev`): `/probe.html` (Bluetooth probe), `/media-lab.html` (Music Lab), `/dev/watershed.html?script=spin&min=20&autopilot=1` (Watershed on the fake bike, fast-forwarded, without the shell), `/dev/cadenza.html?autopilot=1` (Cadenza on a synth set), `/dev/squadron.html?sec=375&craft=escort` (Squadron on a silent synth timeline; `menu=1` opens craft selection), `/dev/capture.html?game=<id>&sec=600&opts={"autopilot":true}` (any game's renderer, fast-forwarded, no HUD; what `capture:cards` records).
+Dev pages (with `pnpm dev`): `/probe.html` (Bluetooth probe), `/media-lab.html` (Music Lab), `/dev/watershed.html?script=spin&min=20&autopilot=1` (Watershed on the fake bike, fast-forwarded, without the shell), `/dev/cadenza.html?autopilot=1` (Cadenza on a synth set), `/dev/squadron.html?sec=375&craft=escort` (Squadron on a silent synth timeline; `menu=1` opens craft selection), `/dev/capture.html?game=<id>&sec=600&opts={"autopilot":true}` (any game's renderer, fast-forwarded, no HUD; what `capture:cards` records).
 
 ## Controls
 
@@ -75,7 +77,7 @@ Touch: triple-tap the top-left corner to toggle the debug overlay. While the ove
 ## iPad / Bluefy setup
 
 1. Install **Bluefy** from the App Store. Web Bluetooth requires **HTTPS**.
-2. To test on the iPad from your dev machine, run `npm run dev:ipad` and then, in a second terminal, `cloudflared tunnel --url http://localhost:5173`. Open the printed `https://…trycloudflare.com` URL in Bluefy.
+2. To test on the iPad from your dev machine, run `pnpm dev:ipad` and then, in a second terminal, `cloudflared tunnel --url http://localhost:5173`. Open the printed `https://…trycloudflare.com` URL in Bluefy.
 3. Close Zwift first, because only one app can control the trainer. Device setup opens before player selection. Pick each device once; Wattcade saves the setup locally and automatically connects authorized devices on later launches using `getDevices()`. HR supports multiple saved watches shared by all players: automatic connection tries the last-used watch first, then other saved watches. Use the saved-watch buttons when both are broadcasting, and **Add watch** to authorize another without forgetting existing watches. If Bluefy does not retain permission, or a device is unavailable, select it manually. Use the same HTTPS hostname for subsequent rides (temporary tunnel URLs have different permissions).
 4. On the Garmin, enable **Broadcast Heart Rate**. Recording an Indoor Bike activity on the watch gives you the Garmin/Strava record for now; wattcade does not upload anything.
 5. Don't update the Ride controller firmware through Zwift. Firmware 1.3+ is locked to Zwift.
@@ -92,7 +94,7 @@ Bluefy does not use Chrome flags. Its App Store release notes advertise `getDevi
 The site is static, so it ships as a Worker with no script: `wrangler.jsonc` points `assets` at `dist/`.
 
 **One-time setup**
-1. `npx wrangler login`, then `npm run deploy` for the first deploy. It lands at `https://wattcade.<your-subdomain>.workers.dev`, which is HTTPS and works in Bluefy. A local deploy ships whatever is in `public/cards` (run `npm run capture:cards` first, or the arcade cards show their art until the next CI deploy).
+1. `pnpm wrangler login`, then `pnpm run deploy` for the first deploy. It lands at `https://wattcade.<your-subdomain>.workers.dev`, which is HTTPS and works in Bluefy. A local deploy ships whatever is in `public/cards` (run `pnpm capture:cards` first, or the arcade cards show their art until the next CI deploy).
 2. The custom domain `wattcade.brianb.land` is declared in `routes` in `wrangler.jsonc` (the zone must be on your Cloudflare account). Edit it there rather than in the dashboard, since deploys treat the file as the source of truth.
 3. Optional gate: Zero Trust → Access → self-hosted application on that hostname, with an email allow-list (free).
 
@@ -139,9 +141,9 @@ Games never talk to devices. They read `ctx.bike()` and `ctx.input()`, and set *
 5. **Events and saves:**
    - `ctx.emit({ type: 'bossDefeated' })` feeds the session log and achievements (see `src/progression`).
    - `ctx.save(data)` / `ctx.load()` persist per-profile game data.
-6. **Scenarios:** in `scenarios.ts`, export `scenarios = [{ name, script, minutes, seed, simOpts, assert(summary, stats, run) }]`. Then `npm run sim:all` checks your balance headlessly, and an `autopilot` flag in `simOpts` lets the sim steer itself.
+6. **Scenarios:** in `scenarios.ts`, export `scenarios = [{ name, script, minutes, seed, simOpts, assert(summary, stats, run) }]`. Then `pnpm sim:all` checks your balance headlessly, and an `autopilot` flag in `simOpts` lets the sim steer itself.
 7. **Register** the module in `src/games/registry.ts` (its position there is the picker's tie-break order).
-8. **Card clip:** add a shot to `CARD_SHOTS` in `src/shell/cards/shots.ts` (script, how far to fast-forward, crop); `shots.test.ts` checks every arcade game has one. The deploy workflow records the clip (and re-records it whenever the game's code changes, keyed by `scripts/cards-key.ts`); `npm run capture:cards -- --only mygame` records it locally. Without a clip the card shows `drawCard`.
+8. **Card clip:** add a shot to `CARD_SHOTS` in `src/shell/cards/shots.ts` (script, how far to fast-forward, crop); `shots.test.ts` checks every arcade game has one. The deploy workflow records the clip (and re-records it whenever the game's code changes, keyed by `scripts/cards-key.ts`); `pnpm capture:cards --only mygame` records it locally. Without a clip the card shows `drawCard`.
 
 ## Cadenza online music
 

@@ -1,5 +1,5 @@
 // Chapter 3c review stills (#194), from the real game renderer on the fake bike: re-entry, the wings, the landing.
-//   npx tsx scripts/seaside-flight-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
+//   pnpm tsx scripts/seaside-flight-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
 // Stills go to $OUT (default /tmp/seaside-flight; never committed). CHROMIUM_PATH selects a local browser.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

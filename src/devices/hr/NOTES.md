@@ -4,7 +4,7 @@
 - `id` exposes the selected device ID for browser-local saved setup.
 - Both entry points use shared serialized setup and a cancelable, bounded recovery lifecycle.
 - Validate on Garmin broadcast / iPad Bluefy.
-- Tests: `npx vitest run src/devices/hr`.
+- Tests: `pnpm vitest run src/devices/hr`.
 - `bluetoothDevice` exposes the authorized object for saved-watch switching.
 - Initial setup cleanup does not trigger reconnect; final failure stops/removes listeners so the next saved watch can be attempted safely.
 - `monitor.test.ts` verifies failed setup leaves no reconnect timer/listener.

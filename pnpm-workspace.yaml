@@ -1,0 +1,5 @@
+# Single-package repo: this file only holds pnpm settings.
+# Dependencies whose install scripts run (pnpm skips the rest): esbuild and workerd check or fetch their native binaries.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd

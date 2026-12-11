@@ -88,7 +88,7 @@ function Index() {
   return (
     <div class="al-index">
       <h1>Art Lab</h1>
-      <p class="al-muted">Variant studies for game art. New study: <code>npm run art -- new &lt;game&gt;/&lt;name&gt; --kind 2d|3d</code> · guide: docs/ART_LAB.md</p>
+      <p class="al-muted">Variant studies for game art. New study: <code>pnpm art new &lt;game&gt;/&lt;name&gt; --kind 2d|3d</code> · guide: docs/ART_LAB.md</p>
       {!studies.length && <p class="al-muted">No studies yet.</p>}
       {scopes.map((scope) => (
         <section key={scope}>

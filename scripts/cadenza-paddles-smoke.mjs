@@ -1,4 +1,4 @@
-// Run against npm run dev. Exercises the real pause menu, InputHub and simulation together.
+// Run against pnpm dev. Exercises the real pause menu, InputHub and simulation together.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';

@@ -6,7 +6,7 @@ The preview and capture script show implemented game artwork. Generated images s
 - `bosses.png`: all six bosses, idle and wind-up, drawn at the same native pixel size.
 - `gameplay.png`: a real Slime Monarch warning window, with pixel projectiles, target markers, terrain and torch flames.
 
-Preview with `npm run dev`, then open `/dev/dungeon.html`. The Armory tier selector shows the three silhouettes per family. The Terrain tab compares four dungeon palettes; Effects previews four animation phases.
+Preview with `pnpm dev`, then open `/dev/dungeon.html`. The Armory tier selector shows the three silhouettes per family. The Terrain tab compares four dungeon palettes; Effects previews four animation phases.
 Normal weapons use steel/silver with no elemental on-hit effect. Other modifiers color the weapon inlay, projectile and hit effect; rarity colors its fittings. Uniques and shrine upgrades add runes.
 
 Daggers join Skirmisher loot, axes join Vanguard loot, and spears join Ranger loot. Each new type has distinct speed,

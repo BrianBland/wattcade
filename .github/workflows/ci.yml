@@ -18,24 +18,25 @@ jobs:
     timeout-minutes: 25 # allow a cold software-WebGL preview bake before the full simulation suite
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/cache-td-previews
       - name: Typecheck
-        run: python3 scripts/ci/measure.py .ci-metrics/typecheck.json -- npm run typecheck
+        run: python3 scripts/ci/measure.py .ci-metrics/typecheck.json -- pnpm typecheck
       - name: Check for tracked generated media
         run: scripts/ci/check-generated-media.sh
       - name: Build
-        run: python3 scripts/ci/measure.py .ci-metrics/build.json -- npm run build
+        run: python3 scripts/ci/measure.py .ci-metrics/build.json -- pnpm build
       - name: Validate Tower Defense assets
         run: python3 scripts/ci/measure.py .ci-metrics/assets.json -- python3 scripts/td-check-assets.py --build-dir dist
       - name: Full test suite
         # Includes every game's headless scenarios (sim:all is the same set, for local use).
         # The JSON report names failing files for main-guard's bisect.
-        run: python3 scripts/ci/measure.py .ci-metrics/tests.json -- npm test -- --reporter=default --reporter=json --outputFile.json=.ci-metrics/vitest.json
+        run: python3 scripts/ci/measure.py .ci-metrics/tests.json -- pnpm test --reporter=default --reporter=json --outputFile.json=.ci-metrics/vitest.json
       - name: Retain CI measurements
         if: always()
         continue-on-error: true # Diagnostic storage must not replace the check results above.

@@ -4,7 +4,7 @@ Gear: iPad with **Bluefy**, KICKR CORE on the Zwift Ride frame, Zwift Ride contr
 Keep a note open and write down anything marked **record**.
 
 ## 0. Before you start (2 min)
-- [ ] `npm run deploy` has run and the site loads over **HTTPS** (the workers.dev URL or the custom domain).
+- [ ] `pnpm run deploy` has run and the site loads over **HTTPS** (the workers.dev URL or the custom domain).
 - [ ] **Close Zwift** (and any other trainer app) on the iPad and every other nearby device. FTMS control is single-owner.
 - [ ] Do **not** update the Ride controller firmware through Zwift. Firmware ≥ 1.3 locks the controller to Zwift.
 - [ ] Garmin: enable **Broadcast Heart Rate**. If you want a Garmin/Strava record, also start an Indoor Bike activity on the watch.

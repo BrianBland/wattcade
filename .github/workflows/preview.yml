@@ -30,11 +30,13 @@ jobs:
         run: echo "::notice title=Preview skipped::Cloudflare secrets are not set."
       - uses: actions/checkout@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - uses: actions/setup-node@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       # Card clips: the latest ones recorded by a deploy (main), not re-recorded here, so previews stay quick.
       - name: Restore card clips
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
@@ -45,7 +47,7 @@ jobs:
           restore-keys: cards-
       - name: Install
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/cache-td-previews
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - name: Build and create the Preview
@@ -53,9 +55,9 @@ jobs:
         id: upload
         run: |
           set -euo pipefail
-          npm run capture:cards -- --cache .cache/cards --cached-only
-          npm run build
-          npx wrangler preview --name "$PREVIEW_NAME" \
+          pnpm capture:cards --cache .cache/cards --cached-only
+          pnpm build
+          pnpm exec wrangler preview --name "$PREVIEW_NAME" \
             --message "PR #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}" \
             | tee preview.log
           URL=$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev[^" ]*' preview.log | head -1 || true)
@@ -84,14 +86,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - uses: actions/setup-node@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Delete the Preview
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
-          npm ci
-          npx wrangler preview delete --worker-name wattcade --name "$PREVIEW_NAME" \
+          pnpm install --frozen-lockfile
+          pnpm exec wrangler preview delete --worker-name wattcade --name "$PREVIEW_NAME" \
             || echo "::notice title=Preview cleanup::No Preview named $PREVIEW_NAME to delete."

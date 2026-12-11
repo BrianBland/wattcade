@@ -1,4 +1,4 @@
-// Reproducible browser checks and uncommitted PR stills: npx tsx scripts/seaside-shop-review.ts
+// Reproducible browser checks and uncommitted PR stills: pnpm tsx scripts/seaside-shop-review.ts
 // OUT defaults to /tmp/seaside-shop-review. CHROMIUM_PATH selects a local browser when needed.
 import { createServer } from 'vite';
 import { chromium, type Page } from 'playwright-core';

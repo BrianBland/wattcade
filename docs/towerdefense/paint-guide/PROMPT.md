@@ -133,7 +133,7 @@ branch from current `main` and target `main`, as specified in the current handof
 1. `painting.png`: the 1024×1536 (or 1536×1024) generation, before upscaling.
 2. A copy of the upscaled production file, also at `public/td/environment/road/<orientation>.webp`:
    portrait 2.5× (2560×3840), landscape 3× (4608×3072, because its box is larger), WebP quality about 85.
-3. `check.png`: run `npm run dev -- --port 5203` and then `node scripts/td-paint-guide.mjs`
+3. `check.png`: run `pnpm dev --port 5203` and then `node scripts/td-paint-guide.mjs`
    (set `CHROMIUM_PATH` if Chromium is not at `/usr/bin/chromium`). The script writes
    these files in `docs/towerdefense/paint-guide/`. Copy them into the round folder:
    - `<orientation>-check.png`: the game's road edges (cyan), shoulder edges (dashed cyan), clearings (magenta),

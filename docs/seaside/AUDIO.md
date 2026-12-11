@@ -48,7 +48,7 @@ Five cues only. Each is a short generative score in `render/musicScore.ts`, and 
 | `earth` | The fall, from the moment the Earth starts to grow, into re-entry | Slow and wide, with a choir |
 | `liftoff` | The angel's climb, through the title, easing at the white | The title's key, with a tune at last |
 
-`npx tsx scripts/seaside-sound-review.ts` renders each cue to a WAV (in `/tmp/seaside-sound`, not committed) and rides a
+`pnpm tsx scripts/seaside-sound-review.ts` renders each cue to a WAV (in `/tmp/seaside-sound`, not committed) and rides a
 few scenes with audio on.
 
 ## Licences

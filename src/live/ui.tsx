@@ -38,12 +38,17 @@ export function LiveChip({ host, hidden }: { host: LiveHost | null; hidden?: boo
   if (!host || !live.isEnabled() || hidden) return null;
   const pending = host.pending();
   const shell = host.shellPending();
-  if (!pending.length && !shell.length && !open) return null;
+  const appNews = shell.length > 0 && !live.shellDismissed;
+  if (!pending.length && !appNews && !open) return null;
   const now = Date.now();
   return <div class="live-anchor chrome-ui">
-    <button class={`live-chip${pending.length ? ' has' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)} disabled={host.busy}>
-      <span class="live-count">{host.busy ? '…' : pending.length}</span>{host.busy ? 'Applying' : pending.length === 1 ? 'update' : pending.length ? 'updates' : 'app update'}
-    </button>
+    <div class="live-bar">
+      <button class={`live-chip${pending.length ? ' has' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)} disabled={host.busy}>
+        <span class="live-count">{host.busy ? '…' : pending.length}</span>{host.busy ? 'Applying' : pending.length === 1 ? 'update' : pending.length ? 'updates' : 'app update'}
+      </button>
+      {/* only the app notice: game updates can be applied here, an app update just waits for a reload */}
+      {!pending.length && appNews && !host.busy && <button class="live-dismiss" aria-label="Dismiss app update" onClick={() => { setOpen(false); live.dismissShell(); }}>✕</button>}
+    </div>
     {open && <div class="live-tray" role="dialog" aria-label="New versions">
       <h3>New for {host.game.title}</h3>
       {pending.map(({ v, kinds }, i) => {

@@ -21,6 +21,8 @@ class LiveClient {
   private manifests = new Map<string, Promise<LiveManifest>>();
   private modules = new Map<string, Promise<GameModule>>();
   private inflight: Promise<LiveFeed | null> | null = null;
+  /** The rider closed the "app update" notice: it stays closed until the page reloads (which takes the update). */
+  shellDismissed = false;
 
   isEnabled() { return this.enabled; }
   /** Follow the profile's setting: start or stop polling. */
@@ -31,6 +33,7 @@ class LiveClient {
     if (on) { void this.poll(); this.timer = setInterval(() => { if (typeof document === 'undefined' || !document.hidden) void this.poll(); }, POLL_MS); }
     this.emit();
   }
+  dismissShell() { this.shellDismissed = true; this.emit(); }
   subscribe(cb: Listener): () => void { this.listeners.add(cb); return () => this.listeners.delete(cb); }
   private emit() { this.listeners.forEach((l) => l()); }
 

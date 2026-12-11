@@ -23,7 +23,8 @@ Each game has three layers pinned per profile in localStorage (`store.ts`): sim,
   between runs): the save is backed up, `session.swapSim(mod, state)` starts the new sim with `{resume: state}`, and the
   renderer follows if its pin or `snapshotFormat` needs it. Games without checkpoints take it on the next start.
   "Skip logic" leaves the sim where it is (skipped hash kept).
-- shell changes: flagged in the tray; they need a reload (not offered mid-ride).
+- shell changes: flagged in the tray; they need a reload (not offered mid-ride). With no game updates waiting, the
+  "app update" chip has a ✕ that hides the notice until the page reloads.
 `feed.ts` holds the pure rules (`planApply`, `pendingFor`, `gameHistory`); `host.ts` applies them to a running game;
 `ui.tsx` is the chip (top right while riding) and the pause menu's Versions list (rollback, "Built-in copy", save backups).
 When the sim layer changes between starts, the game's save is backed up first (last 5); "Restore next start" brings one back.

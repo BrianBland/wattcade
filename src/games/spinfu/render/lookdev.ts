@@ -169,7 +169,7 @@ export const LOCALE_LOOK: Record<LocaleId, LocaleLook> = {
     motes: { kind: 'snow', colors: ['#ffffff', '#f2f8ff', '#e8f2ff'] }, apron: '#e9f4fb',
   },
   fair: {
-    zenith: '#3aa4f0', art: 'clouds', far: 'hills', farColor: '#7cc65a', glow: '#fff4c2',
+    zenith: '#3aa4f0', art: 'clouds', far: 'none', farColor: '#7cc65a', glow: '#fff4c2',
     sun: { color: '#fff1d6', intensity: 1.5 }, fill: DAY_FILL, rim: { color: '#ffc9a0', intensity: 0.5 }, exposure: 1.12,
     motes: { kind: 'sawdust', colors: ['#f2c94c', '#ffe08a', '#d9a441'] }, apron: '#72c95a',
   },

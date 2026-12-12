@@ -933,7 +933,7 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   const tongueMat = mats.toon('#ff5c86');
   const mouthPlate = (): THREE.Group => {
     const g = new THREE.Group();
-    g.position.set(0, 1.36, 0.42);
+    g.position.set(0, 1.39, 0.42);
     g.rotation.x = -0.3;
     return g;
   };
@@ -968,13 +968,13 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   dizzy.add(flat(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wave), 24, 0.016, 5, false), mouthMat, 0, 0, 0));
   // Cheer: a huge open "O" with a pink tongue.
   const cheer = mouthPlate();
-  const cheerOpen = flat(new THREE.CircleGeometry(0.085, 20), mouthMat, 0, -0.012, 0);
+  const cheerOpen = flat(new THREE.CircleGeometry(0.085, 20), mouthMat, 0, -0.022, 0);
   cheerOpen.scale.set(1.05, 1.1, 1);
   cheer.add(cheerOpen);
-  const tongue = flat(new THREE.CircleGeometry(0.055, 14, Math.PI, Math.PI), tongueMat, 0, -0.05, 0.004);
+  const tongue = flat(new THREE.CircleGeometry(0.055, 14, Math.PI, Math.PI), tongueMat, 0, -0.06, 0.004);
   tongue.scale.set(1.1, 0.8, 1);
   cheer.add(tongue);
-  cheer.add(flat(new THREE.PlaneGeometry(0.1, 0.024), mouthToothMat, 0, 0.055, 0.004));
+  cheer.add(flat(new THREE.PlaneGeometry(0.1, 0.024), mouthToothMat, 0, 0.045, 0.004));
   const mouths: Record<RiderExpression, THREE.Object3D> = { grin, effort, dizzy, cheer };
   for (const m of Object.values(mouths)) {
     m.visible = m === grin;

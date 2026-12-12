@@ -30,12 +30,14 @@ export type MoteKind =
 export type MoteMotion = 'fall' | 'rise' | 'hover';
 
 export interface LocaleLook {
-  /** Top of the sky dome. The horizon is always the locale's fog colour so the floor melts into it. */
+  /** Top of the sky dome. Below it the locale's candy sky colour, then a thin fog strip at the seam. */
   zenith: string;
   art: SkyArt;
   far: FarArt;
   /** Colour of the far silhouette before it is hazed toward the fog colour. */
   farColor: string;
+  /** Paint the high row of clouds (default true). Off where the camera looks up and clips their undersides. */
+  highClouds?: boolean;
   /** Accent glows for studio/interior skies, and the moon/sun tint for others. */
   glow: string;
   sun: { color: string; intensity: number };
@@ -53,7 +55,7 @@ const DAY_FILL = { sky: '#f2f8ff', ground: '#5c428a', intensity: 1.12 };
 
 export const LOCALE_LOOK: Record<LocaleId, LocaleLook> = {
   carnival: {
-    zenith: '#2f9cf0', art: 'clouds', far: 'hills', farColor: '#3fa45c', glow: '#fff4c2',
+    zenith: '#2f9cf0', art: 'clouds', far: 'hills', farColor: '#5cbf63', glow: '#fff4c2',
     sun: DAY_SUN, fill: DAY_FILL, rim: { color: '#ffb0cf', intensity: 0.5 }, exposure: 1.12,
     motes: { kind: 'confetti', colors: ['#ffd836', '#ff3b7d', '#4de6ff'] }, apron: '#59c964',
   },
@@ -69,7 +71,7 @@ export const LOCALE_LOOK: Record<LocaleId, LocaleLook> = {
     motes: { kind: 'steam', colors: ['#ffffff', '#fff6e8', '#f2fbff'] }, apron: '#e9d8bf',
   },
   courtyard: {
-    zenith: '#3fa6f2', art: 'clouds', far: 'hills', farColor: '#4f9e63', glow: '#fff4c2',
+    zenith: '#3fa6f2', art: 'clouds', far: 'hills', farColor: '#62bb68', glow: '#fff4c2',
     sun: DAY_SUN, fill: DAY_FILL, rim: { color: '#ffc4dc', intensity: 0.52 }, exposure: 1.12,
     motes: { kind: 'petal', colors: ['#ffb7d5', '#ffd6e7', '#ff8fbf'] }, apron: '#78c464',
   },
@@ -151,7 +153,7 @@ export const LOCALE_LOOK: Record<LocaleId, LocaleLook> = {
     motes: { kind: 'confetti', colors: ['#ffd836', '#ff3b5c', '#ffffff'] }, apron: '#6b2a3a',
   },
   range: {
-    zenith: '#2e9ff0', art: 'clouds', far: 'hills', farColor: '#4ea35e', glow: '#fff4c2',
+    zenith: '#2e9ff0', art: 'clouds', far: 'hills', farColor: '#66c064', glow: '#fff4c2',
     sun: DAY_SUN, fill: DAY_FILL, rim: { color: '#ffb8c4', intensity: 0.5 }, exposure: 1.12,
     motes: { kind: 'confetti', colors: ['#ff3b5c', '#ffd836', '#ffffff'] }, apron: '#6bbf5a',
   },
@@ -161,13 +163,13 @@ export const LOCALE_LOOK: Record<LocaleId, LocaleLook> = {
     motes: { kind: 'paper', colors: ['#ffffff', '#ffd836', '#4de6ff'] }, apron: '#9aa3b4',
   },
   alpine: {
-    zenith: '#4aa8f2', art: 'clouds', far: 'none', farColor: '#9fbfe0', glow: '#ffffff',
+    zenith: '#4aa8f2', art: 'clouds', far: 'none', farColor: '#9fbfe0', glow: '#ffffff', highClouds: false,
     sun: { color: '#fffaf0', intensity: 1.5 }, fill: { sky: '#f4fbff', ground: '#5a5a9a', intensity: 1.15 },
     rim: { color: '#dff2ff', intensity: 0.55 }, exposure: 1.1,
     motes: { kind: 'snow', colors: ['#ffffff', '#f2f8ff', '#e8f2ff'] }, apron: '#e9f4fb',
   },
   fair: {
-    zenith: '#3aa4f0', art: 'clouds', far: 'hills', farColor: '#5aa452', glow: '#fff4c2',
+    zenith: '#3aa4f0', art: 'clouds', far: 'hills', farColor: '#7cc65a', glow: '#fff4c2',
     sun: { color: '#fff1d6', intensity: 1.5 }, fill: DAY_FILL, rim: { color: '#ffc9a0', intensity: 0.5 }, exposure: 1.12,
     motes: { kind: 'sawdust', colors: ['#f2c94c', '#ffe08a', '#d9a441'] }, apron: '#72c95a',
   },

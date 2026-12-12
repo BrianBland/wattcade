@@ -2938,7 +2938,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     // The flat clear colour is the horizon too, so nothing ever shows a seam even before the dome paints.
     scene.background = new THREE.Color(palette.fog);
     scene.fog = new THREE.Fog(palette.fog, palette.fogFar ? palette.fogFar * 0.4 : 28, palette.fogFar ?? 60);
-    sky.setLocale(locale, palette.fog);
+    sky.setLocale(locale, palette.fog, palette.bg);
     rimMat.color.set(palette.rim);
     outerGroundMat.color.set(palette.ground);
     outerGroundMat.map = palette.groundTex ? mats.texBank.get(palette.groundTex) : null;

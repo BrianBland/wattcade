@@ -1,7 +1,8 @@
 // Painted sky dome for Spin-Fu's dioramas.
 //
-// One camera-centred sphere with a hand-painted CanvasTexture per locale: a zenith-to-horizon gradient
-// whose horizon is exactly the fog colour (so floors melt into the sky with no seam), plus cel-shaded
+// One camera-centred sphere with a hand-painted CanvasTexture per locale: the locale's own candy sky
+// colour fills the low band the gameplay camera actually sees, rising to a deeper zenith, with only a thin
+// fog-coloured strip right at the horizon (so floors melt into the sky with no seam), plus cel-shaded
 // puffy clouds, a night star field, game-show glow pools or a dim interior ceiling. It is unlit, ignores
 // fog and tone mapping, and draws after the opaque scene so only uncovered sky pixels are shaded.
 import * as THREE from 'three';
@@ -11,10 +12,14 @@ import { LOCALE_LOOK, type LocaleLook } from './lookdev';
 const W = 2048;
 const H = 512;
 const HORIZON = H / 2;
+/** Gradient stops as a fraction of the way from zenith (0) to horizon (1); one row is ~0.35 degrees. */
+export const SKY_REACHED = 0.94;
+export const HAZE_START = 0.978;
 
 export interface SkyDome {
   mesh: THREE.Mesh;
-  setLocale(locale: LocaleId, horizon: string): void;
+  /** `horizon` is the fog colour at the seam; `sky` is the locale's candy sky colour just above it. */
+  setLocale(locale: LocaleId, horizon: string, sky: string): void;
   update(camera: THREE.Camera, t: number): void;
   dispose(): void;
 }
@@ -83,8 +88,9 @@ function drawCloud(g: CanvasRenderingContext2D, cx: number, cy: number, w: numbe
 
 function drawFar(g: CanvasRenderingContext2D, look: LocaleLook, horizon: string, r: () => number): void {
   if (look.far === 'none') return;
-  const near = mixHex(look.farColor, horizon, 0.45);
-  const far = mixHex(look.farColor, horizon, 0.7);
+  // Light aerial haze only: the silhouettes keep their own hue instead of greying out against the sky.
+  const near = mixHex(look.farColor, horizon, 0.22);
+  const far = mixHex(look.farColor, horizon, 0.42);
   const layer = (color: string, maxH: number, step: number, kind: FarKind) => {
     g.fillStyle = color;
     g.beginPath();
@@ -125,7 +131,7 @@ function drawFar(g: CanvasRenderingContext2D, look: LocaleLook, horizon: string,
 }
 
 /** Paint the dome texture for one locale. Returns null where there is no DOM (tests, workers). */
-export function paintSky(locale: LocaleId, horizon: string): THREE.CanvasTexture | null {
+export function paintSky(locale: LocaleId, horizon: string, sky: string = horizon): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = W;
@@ -135,11 +141,14 @@ export function paintSky(locale: LocaleId, horizon: string): THREE.CanvasTexture
   const look = LOCALE_LOOK[locale];
   const r = rand(seedOf(locale));
 
-  // Zenith -> horizon gradient, most of the change near the horizon like a real sky.
+  // Zenith -> candy sky -> fog. The gameplay camera only ever sees the first few degrees above the
+  // horizon, so the locale's saturated sky colour is reached within ~5 degrees and the fog colour is
+  // kept to a ~2 degree strip that hides the floor seam.
   const grad = g.createLinearGradient(0, 0, 0, HORIZON);
   grad.addColorStop(0, look.zenith);
-  grad.addColorStop(0.55, mixHex(look.zenith, horizon, 0.55));
-  grad.addColorStop(0.88, mixHex(look.zenith, horizon, 0.9));
+  grad.addColorStop(SKY_REACHED * 0.6, mixHex(look.zenith, sky, 0.6));
+  grad.addColorStop(SKY_REACHED, sky);
+  grad.addColorStop(HAZE_START, mixHex(sky, horizon, 0.35));
   grad.addColorStop(1, horizon);
   g.fillStyle = grad;
   g.fillRect(0, 0, W, HORIZON);
@@ -155,9 +164,12 @@ export function paintSky(locale: LocaleId, horizon: string): THREE.CanvasTexture
       sun.addColorStop(1, `${look.glow}00`);
       g.fillStyle = sun;
       g.fillRect(sx - 220, HORIZON - 340, 440, 440);
-      for (let i = 0; i < 9; i++) {
-        const cx = ((i + r() * 0.6) / 9) * W;
-        drawCloud(g, cx, HORIZON - 70 - r() * 60, 150 + r() * 90, horizon, r);
+      // High clouds are skipped where the camera looks up a slope and would only catch their undersides.
+      if (look.highClouds !== false) {
+        for (let i = 0; i < 9; i++) {
+          const cx = ((i + r() * 0.6) / 9) * W;
+          drawCloud(g, cx, HORIZON - 70 - r() * 60, 150 + r() * 90, horizon, r);
+        }
       }
       for (let i = 0; i < 7; i++) {
         const cx = ((i + r()) / 7) * W;
@@ -295,12 +307,12 @@ export function buildSkyDome(): SkyDome {
 
   return {
     mesh,
-    setLocale(locale, horizon) {
-      const key = `${locale}|${horizon}`;
+    setLocale(locale, horizon, sky) {
+      const key = `${locale}|${horizon}|${sky}`;
       if (key === active) return;
       active = key;
       tex?.dispose();
-      tex = paintSky(locale, horizon);
+      tex = paintSky(locale, horizon, sky);
       mat.map = tex;
       // With no painted texture (no DOM) the dome is the plain horizon colour.
       mat.color.set(tex ? '#ffffff' : horizon);

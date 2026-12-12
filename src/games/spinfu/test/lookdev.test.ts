@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { EnemyId, LocaleId } from '../sim/types';
 import { LOCALE_LOOK, luminance, moteMotion, stageIllumination } from '../render/lookdev';
+import { HAZE_START, SKY_REACHED } from '../render/sky';
 import { buildLocaleStage } from '../render/locales';
 import {
   TOON_PROGRAM_KEY,
+  TOON_RIM_GLSL,
+  TOON_RIM_TUNING,
+  toonRimLight,
   buildEnemyMesh,
   buildRiderRig,
   createMatFactory,
@@ -95,5 +99,29 @@ describe('Spin-Fu look development', () => {
       }
     }
     disposeObject(rider.root);
+  });
+  it('keeps the cel rim band on curved edges and off big flat or dark faces', () => {
+    const lum = ([r, g, b]: readonly [number, number, number]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const goldRim = [1, 0.79, 0.35] as const; // tower's #ffe6a0, linear
+    const blackLacquer = [0.012, 0.016, 0.033] as const; // the grand piano's #1d2233, linear
+    const white = [1, 1, 1] as const;
+    // A big flat face seen at a grazing angle: the normal never changes across it, so no band at all.
+    expect(lum(toonRimLight(white, goldRim, 0.95, 0))).toBe(0);
+    // Black lacquer on a curved edge stays near black instead of washing toward the rim colour.
+    expect(lum(toonRimLight(blackLacquer, goldRim, 0.95, 0.2))).toBeLessThan(0.02);
+    // A white curved silhouette still gets the full band, and the inside of the curve gets none.
+    expect(lum(toonRimLight(white, goldRim, 0.9, 0.2))).toBeGreaterThan(0.75);
+    expect(lum(toonRimLight(white, goldRim, 0.3, 0.2))).toBe(0);
+    // The shader uses the same thresholds as its CPU twin, and adds no constant floor.
+    expect(TOON_RIM_GLSL).toContain(`step( ${TOON_RIM_TUNING.FRES_EDGE}, sfFres )`);
+    expect(TOON_RIM_GLSL).toContain(`smoothstep( ${TOON_RIM_TUNING.CURVE_MIN}, ${TOON_RIM_TUNING.CURVE_MAX}, length( fwidth( normal ) ) )`);
+    expect(TOON_RIM_GLSL).toContain('uSfRimColor * sfBand * diffuseColor.rgb;');
+  });
+
+  it('reaches the candy sky colour within a few degrees of the horizon', () => {
+    const rowsPerDegree = 256 / 90;
+    expect((1 - SKY_REACHED) * 256).toBeLessThan(6 * rowsPerDegree);
+    expect((1 - HAZE_START) * 256).toBeLessThan(2.5 * rowsPerDegree);
+    expect(HAZE_START).toBeGreaterThan(SKY_REACHED);
   });
 });

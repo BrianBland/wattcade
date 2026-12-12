@@ -66,7 +66,18 @@ function makeCelGradient(): THREE.DataTexture {
 }
 
 /** Every patched toon material shares one program: the shader text is identical, only uniforms differ. */
-export const TOON_PROGRAM_KEY = 'spinfu-toon-rim-v1';
+export const TOON_PROGRAM_KEY = 'spinfu-toon-rim-v2';
+
+/**
+ * Cel rim band tuning, shared by the GLSL below and by `toonRimLight` (its CPU twin, used by tests).
+ * - FRES_EDGE: how far round the silhouette a pixel must be before it joins the band.
+ * - CURVE_MIN/MAX: screen-space normal change per pixel (length of fwidth(normal)) over which the band
+ *   fades in. Flat faces have a constant normal (0), so a big flat face seen edge-on never floods with rim
+ *   light; only genuinely curved silhouettes (heads, limbs, balls, rounded props) get the band.
+ */
+export const TOON_RIM_TUNING = { FRES_EDGE: 0.62, CURVE_MIN: 0.004, CURVE_MAX: 0.02 } as const;
+
+const glslFloat = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
 
 const TOON_PARS = /* glsl */ `
 uniform vec3 uSfRimColor;
@@ -76,16 +87,18 @@ uniform vec3 uSfUpDir;
 uniform float uSfGloss;
 `;
 
-// Injected right before <opaque_fragment>: a crisp cel rim band on silhouette edges that face the back rim
-// light (never across floors or tops seen edge-on), plus an opt-in hard toon glint from the key light.
+// Injected right before <opaque_fragment>: a crisp cel rim band on curved silhouette edges that face the
+// back rim light (never across floors, tops or big flat faces seen edge-on), scaled by the surface's own
+// albedo so dark lacquer stays dark, plus an opt-in hard toon glint from the key light.
 const TOON_RIM = /* glsl */ `
 {
   vec3 sfV = normalize( vViewPosition );
   float sfFres = 1.0 - clamp( dot( normal, sfV ), 0.0, 1.0 );
   float sfFacing = smoothstep( -0.2, 0.3, dot( normal, uSfRimDir ) );
   float sfNotUp = 1.0 - smoothstep( 0.82, 0.96, dot( normal, uSfUpDir ) );
-  float sfBand = step( 0.62, sfFres ) * sfFacing * sfNotUp;
-  outgoingLight += uSfRimColor * sfBand * ( 0.35 + 0.65 * diffuseColor.rgb );
+  float sfCurved = smoothstep( ${glslFloat(TOON_RIM_TUNING.CURVE_MIN)}, ${glslFloat(TOON_RIM_TUNING.CURVE_MAX)}, length( fwidth( normal ) ) );
+  float sfBand = step( ${glslFloat(TOON_RIM_TUNING.FRES_EDGE)}, sfFres ) * sfFacing * sfNotUp * sfCurved;
+  outgoingLight += uSfRimColor * sfBand * diffuseColor.rgb;
   if ( uSfGloss > 0.0 ) {
     vec3 sfH = normalize( uSfKeyDir + sfV );
     float sfSpec = step( 0.955, dot( normal, sfH ) );
@@ -93,6 +106,29 @@ const TOON_RIM = /* glsl */ `
   }
 }
 `;
+
+/** The GLSL injected into every toon material (exported so tests can check it matches the tuning). */
+export const TOON_RIM_GLSL = TOON_RIM;
+
+function smoothstep01(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * CPU twin of the rim band in TOON_RIM, for one pixel already facing the rim light and not facing up:
+ * the light it adds for a given albedo, rim colour, Fresnel term and screen-space curvature.
+ */
+export function toonRimLight(
+  albedo: readonly [number, number, number],
+  rim: readonly [number, number, number],
+  fres: number,
+  curvature: number,
+): [number, number, number] {
+  const band =
+    (fres >= TOON_RIM_TUNING.FRES_EDGE ? 1 : 0) * smoothstep01(TOON_RIM_TUNING.CURVE_MIN, TOON_RIM_TUNING.CURVE_MAX, curvature);
+  return [rim[0] * band * albedo[0], rim[1] * band * albedo[1], rim[2] * band * albedo[2]];
+}
 
 function patchToon(mat: THREE.MeshToonMaterial, look: ToonLook, gloss: number): THREE.MeshToonMaterial {
   mat.userData.sfGloss = gloss;
@@ -886,44 +922,59 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
     headInner.add(blush);
   }
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), mats.toon('#ffb390'));
-  nose.position.set(0, 1.44, 0.44);
+  nose.position.set(0, 1.47, 0.44);
   nose.name = 'noInk';
   headInner.add(nose);
-  // Swappable mouths: confident grin, gritted effort, dizzy wobble and an open cheer.
-  const mouthMat = mats.toon('#5a1a2e');
-  const grin = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.022, 6, 14, Math.PI), mouthMat);
-  grin.rotation.set(0.7, 0, Math.PI);
-  grin.position.set(0, 1.36, 0.37);
-  grin.name = 'noInk';
-  const effort = new THREE.Group();
-  effort.position.set(0, 1.35, 0.36);
-  effort.rotation.x = 0.7;
-  const effortLips = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.12, 4, 8), mouthMat);
-  effortLips.rotation.z = Math.PI / 2;
-  effortLips.scale.set(1, 1, 0.5);
-  effortLips.name = 'noInk';
-  effort.add(effortLips);
-  const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.02), mats.toon('#ffffff'));
-  teeth.position.z = 0.016;
-  teeth.name = 'noInk';
-  effort.add(teeth);
-  const dizzy = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.018, 6, 12), mouthMat);
-  dizzy.position.set(0.03, 1.35, 0.36);
-  dizzy.rotation.x = 0.7;
-  dizzy.name = 'noInk';
-  const cheer = new THREE.Group();
-  cheer.position.set(0, 1.35, 0.35);
-  cheer.rotation.x = 0.7;
-  const cheerOpen = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mouthMat);
-  cheerOpen.rotation.x = -Math.PI / 2 + 0.15;
-  cheerOpen.scale.set(1.2, 1, 0.6);
-  cheerOpen.name = 'noInk';
+  // Swappable mouths, built as big flat cartoon shapes so they read at gameplay distance: a white toothy
+  // grin, a gritted tooth bar, a wobbly dizzy line and a huge open "O" cheer. Each sits on a plate just in
+  // front of the lower face, tipped up toward the usual high camera.
+  const mouthMat = mats.toon('#2a0a1c');
+  const mouthToothMat = mats.toon('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.35 });
+  const tongueMat = mats.toon('#ff5c86');
+  const mouthPlate = (): THREE.Group => {
+    const g = new THREE.Group();
+    g.position.set(0, 1.36, 0.42);
+    g.rotation.x = -0.3;
+    return g;
+  };
+  const flat = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.name = 'noInk';
+    m.castShadow = false;
+    m.userData.noShadow = true;
+    return m;
+  };
+  // Grin: a wide "D" (flat top) of white teeth in a dark lip line, corners tucked up.
+  const grin = mouthPlate();
+  const grinLip = flat(new THREE.CircleGeometry(0.12, 18, Math.PI, Math.PI), mouthMat, 0, 0.035, 0);
+  grinLip.scale.set(1, 0.8, 1);
+  grin.add(grinLip);
+  const grinTeeth = flat(new THREE.CircleGeometry(0.098, 18, Math.PI, Math.PI), mouthToothMat, 0, 0.027, 0.004);
+  grinTeeth.scale.set(1, 0.62, 1);
+  grin.add(grinTeeth);
+  // Effort: clenched teeth, a white bar boxed in dark lips with two tooth gaps.
+  const effort = mouthPlate();
+  effort.add(flat(new THREE.PlaneGeometry(0.22, 0.085), mouthMat, 0, 0, 0));
+  effort.add(flat(new THREE.PlaneGeometry(0.19, 0.055), mouthToothMat, 0, 0, 0.004));
+  for (const gx of [-0.035, 0.035]) effort.add(flat(new THREE.PlaneGeometry(0.012, 0.055), mouthMat, gx, 0, 0.008));
+  // Dizzy: a thick wavy squiggle.
+  const dizzy = mouthPlate();
+  const wave: THREE.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const u = i / 16;
+    wave.push(new THREE.Vector3((u - 0.5) * 0.22, Math.sin(u * Math.PI * 3) * 0.022, 0));
+  }
+  dizzy.add(flat(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wave), 24, 0.016, 5, false), mouthMat, 0, 0, 0));
+  // Cheer: a huge open "O" with a pink tongue.
+  const cheer = mouthPlate();
+  const cheerOpen = flat(new THREE.CircleGeometry(0.085, 20), mouthMat, 0, -0.012, 0);
+  cheerOpen.scale.set(1.05, 1.1, 1);
   cheer.add(cheerOpen);
-  const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), mats.toon('#ff6b8b'));
-  tongue.position.set(0, -0.03, 0.005);
-  tongue.scale.set(1.1, 0.6, 0.6);
-  tongue.name = 'noInk';
+  const tongue = flat(new THREE.CircleGeometry(0.055, 14, Math.PI, Math.PI), tongueMat, 0, -0.05, 0.004);
+  tongue.scale.set(1.1, 0.8, 1);
   cheer.add(tongue);
+  cheer.add(flat(new THREE.PlaneGeometry(0.1, 0.024), mouthToothMat, 0, 0.055, 0.004));
   const mouths: Record<RiderExpression, THREE.Object3D> = { grin, effort, dizzy, cheer };
   for (const m of Object.values(mouths)) {
     m.visible = m === grin;

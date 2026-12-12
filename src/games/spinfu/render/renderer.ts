@@ -24,6 +24,8 @@ import {
   disposeObject,
   getDebrisMaterial,
   getMessMaterial,
+  poseRiderRig,
+  setRiderExpression,
   updateWeaponRig,
   type ConveyorRig,
   type FxGeoBank,
@@ -32,6 +34,9 @@ import {
   type WeaponRig,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
+import { LOCALE_LOOK } from './lookdev';
+
+const FEVER_RIM = new THREE.Color('#ffd836');
 
 /** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
 const HEADER_SAFE_PX = 96;
@@ -54,11 +59,17 @@ export class SpinFuRenderer implements GameRenderer {
   private tugRig: TugRig | null = null;
   private towerRig: SkyscraperRig | null = null;
   private fogRef: THREE.Fog | null = null;
+  private hemi: THREE.HemisphereLight | null = null;
+  private keyLight: THREE.DirectionalLight | null = null;
+  private rimLight: THREE.DirectionalLight | null = null;
+  private lookLocale = '';
+  private readonly rimBase = new THREE.Color();
+  private readonly scratchDir = new THREE.Vector3();
   private fogBase = { near: 28, far: 60 };
   private readonly bikePulley = new THREE.Vector3(0.55, 1.38, 1.45);
   private audio: SpinFuAudio | null = null;
 
-  private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string }>();
+  private enemyMeshes = new Map<number, { mesh: THREE.Group; kind: string; blinkers: THREE.Object3D[] }>();
   private debrisMeshes = new Map<number, THREE.Mesh>();
   private messMeshes = new Map<number, THREE.Mesh>();
   private impactRings = new Map<number, THREE.Mesh>();
@@ -121,6 +132,7 @@ export class SpinFuRenderer implements GameRenderer {
 
     const hemi = new THREE.HemisphereLight(0xfffdf5, 0x5c428a, 1.15);
     scene.add(hemi);
+    this.hemi = hemi;
     const key = new THREE.DirectionalLight(0xfffaf0, 1.45);
     key.position.set(9, 19, 11);
     key.castShadow = true;
@@ -133,9 +145,11 @@ export class SpinFuRenderer implements GameRenderer {
     key.shadow.camera.bottom = -18;
     key.shadow.bias = -0.0005;
     scene.add(key);
+    this.keyLight = key;
     const rimLight = new THREE.DirectionalLight(0xffb5e8, 0.45);
     rimLight.position.set(-11, 9, -10);
     scene.add(rimLight);
+    this.rimLight = rimLight;
 
     this.mats = createMatFactory();
     this.fxGeo = createFxGeoBank();
@@ -253,6 +267,38 @@ export class SpinFuRenderer implements GameRenderer {
     }
   }
 
+  /**
+   * Per-locale stage lighting (lookdev.ts) plus the view-space light directions the toon shader's cel rim
+   * band and gloss read. Colours only change on a locale switch; the directions follow the camera.
+   */
+  private applyLook(locale: SpinFuSnapshot['locale'], fever: boolean, t: number): void {
+    if (!this.renderer || !this.camera || !this.mats || !this.hemi || !this.keyLight || !this.rimLight) return;
+    const look = LOCALE_LOOK[locale];
+    if (this.lookLocale !== locale) {
+      this.lookLocale = locale;
+      this.hemi.color.set(look.fill.sky);
+      this.hemi.groundColor.set(look.fill.ground);
+      this.hemi.intensity = look.fill.intensity;
+      this.keyLight.color.set(look.sun.color);
+      this.keyLight.intensity = look.sun.intensity;
+      this.rimLight.color.set(look.rim.color);
+      this.rimLight.intensity = look.rim.intensity;
+      this.renderer.toneMappingExposure = look.exposure;
+      this.rimBase.set(look.rim.color).multiplyScalar(0.32 + look.rim.intensity * 0.42);
+    }
+    const u = this.mats.look;
+    // Fever warms the rim band toward gold and lets it breathe with the beat.
+    if (fever) {
+      u.rimColor.value.copy(this.rimBase).lerp(FEVER_RIM, 0.55).multiplyScalar(1.15 + Math.sin(t * 10) * 0.2);
+    } else {
+      u.rimColor.value.copy(this.rimBase);
+    }
+    const view = this.camera.matrixWorldInverse;
+    u.rimDir.value.copy(this.scratchDir.copy(this.rimLight.position).normalize()).transformDirection(view);
+    u.keyDir.value.copy(this.scratchDir.copy(this.keyLight.position).normalize()).transformDirection(view);
+    u.upDir.value.set(0, 1, 0).transformDirection(view);
+  }
+
   private ensureWeapon(id: WeaponId, headCount: number, accent: string): void {
     if (!this.scene || !this.mats) return;
     if (this.weaponRig && this.weaponRig.weaponId === id) return;
@@ -325,6 +371,8 @@ export class SpinFuRenderer implements GameRenderer {
       bonked: snap.rider.bonkedS > 0.05,
       scene: this.scene,
     });
+    this.applyLook(snap.locale, snap.weapon.fever, snap.t);
+    this.localeStage.sky.update(this.camera, snap.t);
 
     // 3. Center Stylized Cartoon Cyclist & 1:1 Spinning Geared Bike Hub
     // In linear battle-bike modes (conveyor/chomp/winch), the cyclist rides DIRECTLY ON THE CONVEYOR / PIER
@@ -459,12 +507,20 @@ export class SpinFuRenderer implements GameRenderer {
     this.riderRig.frontWheel.rotation.x = crankAngle * 2.2;
     this.riderRig.rearWheel.rotation.x = crankAngle * 2.2;
 
-    // Circular pedal stroke that follows the crank arms: crankSet.rotation.x = +a rolls the bike forward
-    // (+Z local), so the right pedal starts at the top and sweeps forward (y = cos a, z = sin a).
-    this.riderRig.rightLeg.position.y = 0.64 + Math.cos(crankAngle) * 0.15;
-    this.riderRig.rightLeg.position.z = -0.02 + Math.sin(crankAngle) * 0.13;
-    this.riderRig.leftLeg.position.y = 0.64 - Math.cos(crankAngle) * 0.15;
-    this.riderRig.leftLeg.position.z = -0.02 - Math.sin(crankAngle) * 0.13;
+    // Pedalling pose: two-bone IK keeps the shoes on the pedals; the face follows how the ride is going.
+    const effort = snap.weapon.fever ? 1 : snap.studio.lastSpurt ? 0.7 : Math.min(0.6, snap.weapon.spinRpm / 180);
+    poseRiderRig(this.riderRig, crankAngle, snap.t, effort);
+    setRiderExpression(
+      this.riderRig,
+      snap.rider.bonkedS > 0
+        ? 'dizzy'
+        : snap.rider.happyS > 0
+          ? 'cheer'
+          : snap.weapon.fever || snap.studio.lastSpurt
+            ? 'effort'
+            : 'grin',
+    );
+    if (snap.rider.bonkedS > 0) this.riderRig.head.rotation.z = Math.sin(snap.t * 11) * 0.16;
 
     // Animated hero scarf billows faster with RPM, and whips UPWARD in follow-through during mid-air curtain drops!
     const scarfSpeed = 6 + Math.min(24, snap.weapon.spinRpm * 0.18);
@@ -611,8 +667,18 @@ export class SpinFuRenderer implements GameRenderer {
       if (!entry) {
         const mesh = buildEnemyMesh(e.kind, e.variant, this.mats, e.isGolden, e.side);
         this.scene.add(mesh);
-        entry = { mesh, kind: e.kind };
+        const blinkers: THREE.Object3D[] = [];
+        mesh.traverse((o) => {
+          if (o.name === 'blink') blinkers.push(o);
+        });
+        entry = { mesh, kind: e.kind, blinkers };
         this.enemyMeshes.set(e.id, entry);
+      }
+      // Idle blinks on a per-enemy rhythm; a hit squeezes the eyes shut.
+      if (entry.blinkers.length > 0) {
+        const blinkPhase = (snap.t + e.id * 1.37) % (3.2 + (e.id % 5) * 0.35);
+        const eyeOpen = e.hitFlash > 0.2 ? 0.15 : blinkPhase < 0.13 ? 0.12 + (Math.abs(blinkPhase - 0.065) / 0.065) * 0.5 : 1;
+        for (const b of entry.blinkers) b.scale.y = eyeOpen;
       }
       const m = entry.mesh;
       const body = m.getObjectByName('body') ?? m;
@@ -1050,5 +1116,9 @@ export class SpinFuRenderer implements GameRenderer {
     this.scene = null;
     this.camera = null;
     this.container = null;
+    this.hemi = null;
+    this.keyLight = null;
+    this.rimLight = null;
+    this.lookLocale = '';
   }
 }

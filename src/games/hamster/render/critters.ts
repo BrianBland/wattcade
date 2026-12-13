@@ -1,6 +1,6 @@
 // The rest of Gerald's workforce: gerbils, guinea pigs and ferrets, each with its own silhouette.
 // Same conventions as `hamster()`: side view facing right, feet at (x, y), `s` ≈ body length, `p` = gait phase.
-import { FONT, TAU, haunch, limb, paw, quirk, rr, shadow, shiftColor, type Look } from './draw';
+import { FONT, TAU, haunch, limb, paw, quirk, rodentLeg, rr, shadow, shiftColor, type LegSpec, type Look } from './draw';
 type G = CanvasRenderingContext2D;
 
 export interface Gear { hardhat?: boolean; vest?: boolean; sweatband?: boolean }
@@ -42,6 +42,8 @@ function picket(g: G, px: number, s: number, text: string, time: number) {
 }
 
 // ---------- gerbil ----------
+const GERBIL_HIND: LegSpec = { hind: true, foot: 0.22, h: 0.035, l1: 0.11, l2: 0.11, w: [0.11, 0.065, 0.045], reach: 0.1, stride: 0.12, lift: 0.08 };
+const GERBIL_FORE: LegSpec = { hind: false, foot: 0.075, h: 0.028, l1: 0.075, l2: 0.07, w: [0.06, 0.045, 0.035], reach: 0.04, stride: 0.1, lift: 0.06 };
 export const GERBIL = { light: '#f7e9cc', mid: '#d2a467', dark: '#9b6d3c', line: '#5c3e20', tip: '#4a3220' };
 /** Slim agouti body, long tufted tail, big hind feet, upright ears. */
 export function gerbil(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
@@ -58,15 +60,9 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.strokeStyle = f.mid; g.lineWidth = lw(s, 0.045);
   g.beginPath(); g.moveTo(-s * 0.34, -s * 0.24); g.bezierCurveTo(-s * 0.62, -s * 0.16 + sway, -s * 0.78, -s * 0.06 + sway, -s * 0.98, -s * 0.2 + sway * 1.6); g.stroke();
   g.fillStyle = f.tip; g.beginPath(); g.ellipse(-s * 1.0, -s * 0.21 + sway * 1.6, s * 0.08, s * 0.035, 0.5, 0, TAU); g.fill();
-  // Long hind feet under a big haunch, slim forelegs; both hang from the body so they never come apart.
-  const leg = (ax: number, k: number, near: boolean, hind: boolean) => {
-    const ph = p + k, dx = still ? 0 : Math.sin(ph) * s * 0.12, lift = still ? 0 : Math.max(0, Math.cos(ph)) * s * 0.07;
-    const fx = ax + dx, fy = bob - lift - s * 0.03, skin = near ? hhi : f.mid;
-    if (hind) { limb(g, ax, -s * 0.17, fx - s * 0.05, fy, s * 0.08, s * 0.04, skin, f.line); paw(g, fx, fy + s * 0.008, s * 0.2, s * 0.03, near, s); }
-    else { limb(g, ax - s * 0.02, -s * 0.16, fx, fy, s * 0.055, s * 0.035, skin, f.line); paw(g, fx + s * 0.01, fy + s * 0.008, s * 0.07, s * 0.025, near, s); }
-    return dx;
-  };
-  leg(-s * 0.14, Math.PI, false, true); leg(s * 0.22, 0, false, false);
+  // Strong jointed hind legs on long feet, slim forelegs; both hang from the bobbing body.
+  const leg = (ax: number, ay: number, k: number, near: boolean, L: LegSpec) => rodentLeg(g, ax, ay, bob, p + k, still, near, L, near ? hhi : f.mid, f.line, s);
+  leg(-s * 0.12, -s * 0.17, Math.PI, false, GERBIL_HIND); leg(s * 0.21, -s * 0.15, 0, false, GERBIL_FORE);
   // body
   const bx = -s * 0.04, by = -s * 0.28, brx = s * 0.36, bry = s * 0.2;
   const bg = g.createRadialGradient(bx - brx * 0.2, by - bry * 0.8, s * 0.02, bx, by, brx * 1.1);
@@ -98,9 +94,9 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.fillStyle = '#e07a8e'; g.beginPath(); g.arc(hx + s * 0.225, hy + s * 0.08, s * 0.022, 0, TAU); g.fill();
   whiskers(g, hx + s * 0.2, hy + s * 0.09, s * 0.17, s);
   if (look.hardhat) hardhat(g, hx - s * 0.01, hy - s * 0.1, s * 0.11, 0.25);
-  leg(s * 0.18, Math.PI, true, false);
-  const swing = leg(-s * 0.19, 0, true, true);
-  haunch(g, -s * 0.19 + swing * 0.15, -s * 0.24, s * 0.15, s * 0.13, { light: hi, mid: f.mid, dark: f.dark, line: f.line }, s);
+  leg(s * 0.17, -s * 0.15, Math.PI, true, GERBIL_FORE);
+  const swing = leg(-s * 0.2, -s * 0.18, 0, true, GERBIL_HIND);
+  haunch(g, -s * 0.19 + swing * 0.12, -s * 0.22, s * 0.15, s * 0.13, bg, f.line, s);
   if (look.sign) picket(g, s * 0.05, s, look.sign, time);
   if (still) zzz(g, hx + s * 0.2, hy - s * 0.2, s, time);
   g.restore();

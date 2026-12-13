@@ -1,6 +1,6 @@
 // The rest of Gerald's workforce: gerbils, guinea pigs and ferrets, each with its own silhouette.
 // Same conventions as `hamster()`: side view facing right, feet at (x, y), `s` ≈ body length, `p` = gait phase.
-import { FONT, TAU, quirk, rr, shadow, shiftColor, type Look } from './draw';
+import { FONT, TAU, haunch, limb, paw, quirk, rr, shadow, shiftColor, type Look } from './draw';
 type G = CanvasRenderingContext2D;
 
 export interface Gear { hardhat?: boolean; vest?: boolean; sweatband?: boolean }
@@ -46,7 +46,7 @@ export const GERBIL = { light: '#f7e9cc', mid: '#d2a467', dark: '#9b6d3c', line:
 /** Slim agouti body, long tufted tail, big hind feet, upright ears. */
 export function gerbil(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
   const a0 = g.globalAlpha;
-  const q = quirk(seed + 101), sh = (h: string, k = 1) => shiftColor(h, q.hue, q.light * k);
+  const q = quirk(seed + 101), sh = (h: string, k = 1) => shiftColor(h, q.hue * 0.3, q.light * k);
   const f = { light: sh(GERBIL.light, 0.5), mid: sh(GERBIL.mid), dark: sh(GERBIL.dark), line: GERBIL.line, tip: sh(GERBIL.tip) }, hi = sh('#e6c28c'), hhi = sh('#ecd09e'), still = !!look.sleep;
   g.save(); g.translate(x, y);
   if (!look.noShadow) shadow(g, 0, 0, s * 0.4, s * 0.06, 0.3);
@@ -58,12 +58,15 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.strokeStyle = f.mid; g.lineWidth = lw(s, 0.045);
   g.beginPath(); g.moveTo(-s * 0.34, -s * 0.24); g.bezierCurveTo(-s * 0.62, -s * 0.16 + sway, -s * 0.78, -s * 0.06 + sway, -s * 0.98, -s * 0.2 + sway * 1.6); g.stroke();
   g.fillStyle = f.tip; g.beginPath(); g.ellipse(-s * 1.0, -s * 0.21 + sway * 1.6, s * 0.08, s * 0.035, 0.5, 0, TAU); g.fill();
-  const foot = (fx: number, k: number, near: boolean, hind: boolean) => {
+  // Long hind feet under a big haunch, slim forelegs; both hang from the body so they never come apart.
+  const leg = (ax: number, k: number, near: boolean, hind: boolean) => {
     const ph = p + k, dx = still ? 0 : Math.sin(ph) * s * 0.12, lift = still ? 0 : Math.max(0, Math.cos(ph)) * s * 0.07;
-    g.fillStyle = near ? '#f3bcc2' : '#d39aa5';
-    g.beginPath(); g.ellipse(fx + dx, bob - lift - s * 0.02, s * (hind ? 0.11 : 0.05), s * 0.028, 0, 0, TAU); g.fill();
+    const fx = ax + dx, fy = bob - lift - s * 0.03, skin = near ? hhi : f.mid;
+    if (hind) { limb(g, ax, -s * 0.17, fx - s * 0.05, fy, s * 0.08, s * 0.04, skin, f.line); paw(g, fx, fy + s * 0.008, s * 0.2, s * 0.03, near, s); }
+    else { limb(g, ax - s * 0.02, -s * 0.16, fx, fy, s * 0.055, s * 0.035, skin, f.line); paw(g, fx + s * 0.01, fy + s * 0.008, s * 0.07, s * 0.025, near, s); }
+    return dx;
   };
-  foot(-s * 0.16, Math.PI, false, true); foot(s * 0.22, 0, false, false);
+  leg(-s * 0.14, Math.PI, false, true); leg(s * 0.22, 0, false, false);
   // body
   const bx = -s * 0.04, by = -s * 0.28, brx = s * 0.36, bry = s * 0.2;
   const bg = g.createRadialGradient(bx - brx * 0.2, by - bry * 0.8, s * 0.02, bx, by, brx * 1.1);
@@ -74,8 +77,6 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.save(); g.beginPath(); g.ellipse(bx, by, brx, bry, -0.1, 0, TAU); g.clip();
   g.fillStyle = 'rgba(255,250,238,0.95)'; g.beginPath(); g.ellipse(s * 0.04, -s * 0.1, s * 0.34, s * 0.09, -0.05, 0, TAU); g.fill();
   g.restore();
-  g.fillStyle = 'rgba(255,236,200,0.35)'; g.beginPath(); g.ellipse(-s * 0.2, -s * 0.25, s * 0.15, s * 0.13, 0, 0, TAU); g.fill();
-  g.strokeStyle = 'rgba(92,62,32,0.35)'; g.lineWidth = lw(s, 0.01); g.beginPath(); g.arc(-s * 0.2, -s * 0.25, s * 0.14, -1.2, 1.6); g.stroke();
   if (look.vest) {
     g.save(); g.beginPath(); g.ellipse(bx, by, brx, bry, -0.1, 0, TAU); g.clip();
     g.fillStyle = '#ff8a1e'; g.fillRect(s * 0.02, by - bry, s * 0.24, bry * 2);
@@ -97,7 +98,9 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.fillStyle = '#e07a8e'; g.beginPath(); g.arc(hx + s * 0.225, hy + s * 0.08, s * 0.022, 0, TAU); g.fill();
   whiskers(g, hx + s * 0.2, hy + s * 0.09, s * 0.17, s);
   if (look.hardhat) hardhat(g, hx - s * 0.01, hy - s * 0.1, s * 0.11, 0.25);
-  foot(-s * 0.2, 0, true, true); foot(s * 0.18, Math.PI, true, false);
+  leg(s * 0.18, Math.PI, true, false);
+  const swing = leg(-s * 0.19, 0, true, true);
+  haunch(g, -s * 0.19 + swing * 0.15, -s * 0.24, s * 0.15, s * 0.13, { light: hi, mid: f.mid, dark: f.dark, line: f.line }, s);
   if (look.sign) picket(g, s * 0.05, s, look.sign, time);
   if (still) zzz(g, hx + s * 0.2, hy - s * 0.2, s, time);
   g.restore();
@@ -115,12 +118,13 @@ export function guineaPig(g: G, x: number, y: number, s: number, p: number, look
   if (!look.noShadow) shadow(g, 0, 0, s * 0.48, s * 0.07, 0.3);
   if (look.flip) g.scale(-1, 1);
   const bob = still ? 0 : Math.abs(Math.sin(p * 1.5)) * s * 0.03; g.translate(0, -bob);
+  // Stubby legs tucked under the loaf: only their lower half and the paw show.
   const foot = (fx: number, k: number, near: boolean) => {
     const ph = p * 1.5 + k, dx = still ? 0 : Math.sin(ph) * s * 0.06, lift = still ? 0 : Math.max(0, Math.cos(ph)) * s * 0.04;
-    g.fillStyle = near ? '#f0b0b8' : '#c98e98';
-    g.beginPath(); g.ellipse(fx + dx, bob - lift - s * 0.02, s * 0.06, s * 0.03, 0, 0, TAU); g.fill();
+    const px = fx + dx, py = bob - lift - s * 0.025;
+    limb(g, fx, -s * 0.1, px, py, s * 0.1, s * 0.075, near ? c.shade : '#b8a690', c.line);
+    paw(g, px + s * 0.015, py + s * 0.01, s * 0.1, s * 0.03, near, s);
   };
-  foot(-s * 0.22, Math.PI, false); foot(s * 0.22, 0, false);
   // loaf body (head merged at the front)
   const body = () => { g.beginPath(); g.ellipse(-s * 0.04, -s * 0.27, s * 0.48, s * 0.27, -0.03, 0, TAU); g.ellipse(s * 0.33, -s * 0.28, s * 0.22, s * 0.21, 0.1, 0, TAU); };
   g.fillStyle = c.base; body(); g.fill();

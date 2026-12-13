@@ -59,6 +59,42 @@ export interface Look {
   fur?: Fur; swole?: number; shades?: boolean; rage?: boolean; halo?: boolean; bigHead?: boolean;
   sign?: string; sleep?: boolean; flip?: boolean; noShadow?: boolean; sweat?: boolean;
 }
+/** A tapered, round-ended limb from (ax, ay) to (bx, by), widths wa → wb, with a thin outline. */
+export function limb(g: G, ax: number, ay: number, bx: number, by: number, wa: number, wb: number, fill: string, line?: string) {
+  const a0 = g.globalAlpha, dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  const shape = (o: number) => {
+    const ra = wa / 2 + o, rb = wb / 2 + o;
+    g.beginPath();
+    g.moveTo(ax + ra, ay); g.arc(ax, ay, ra, 0, TAU);
+    g.moveTo(bx + rb, by); g.arc(bx, by, rb, 0, TAU);
+    // Wind the joining quad the same way as the arcs so nonzero fill unions them.
+    const q = [[ax + nx * ra, ay + ny * ra], [bx + nx * rb, by + ny * rb], [bx - nx * rb, by - ny * rb], [ax - nx * ra, ay - ny * ra]];
+    let area = 0; for (let i = 0; i < 4; i++) { const [x0, y0] = q[i], [x1, y1] = q[(i + 1) % 4]; area += x0 * y1 - x1 * y0; }
+    if (area < 0) q.reverse();
+    g.moveTo(q[0][0], q[0][1]); for (let i = 1; i < 4; i++) g.lineTo(q[i][0], q[i][1]); g.closePath();
+  };
+  if (line) { g.fillStyle = line; g.globalAlpha = a0 * 0.4; shape(Math.max(0.5, wb * 0.12)); g.fill(); g.globalAlpha = a0; }
+  g.fillStyle = fill; shape(0); g.fill();
+}
+/** A pink side-view paw: sole pointing right from the heel at x − len/2, toe bumps at the front. */
+export function paw(g: G, x: number, y: number, len: number, h: number, near: boolean, s: number) {
+  g.fillStyle = near ? '#f6aebb' : '#d58c9b';
+  g.beginPath(); g.ellipse(x, y - h * 0.5, len / 2, h, 0, 0, TAU); g.fill();
+  if (s < 30) return;
+  g.fillStyle = near ? '#ffd0d8' : '#e8a5b2';
+  g.beginPath(); g.ellipse(x - len * 0.08, y - h * 0.85, len * 0.3, h * 0.35, 0, 0, TAU); g.fill();
+  g.strokeStyle = near ? '#c46a7e' : '#a85a6c'; g.lineWidth = Math.max(0.6, s * 0.006);
+  for (let i = 0; i < 2; i++) { const tx = x + len * (0.26 + i * 0.12); g.beginPath(); g.moveTo(tx, y - h * 0.9); g.lineTo(tx - len * 0.02, y - h * 0.1); g.stroke(); }
+}
+/** The hind haunch: a soft swell of the body's own fur with a crease line where the thigh meets the belly. */
+export function haunch(g: G, x: number, y: number, rx: number, ry: number, fur: Fur, s: number) {
+  const a0 = g.globalAlpha;
+  const hg = g.createRadialGradient(x - rx * 0.3, y - ry * 0.6, rx * 0.1, x, y, rx * 1.1);
+  hg.addColorStop(0, fur.mid); hg.addColorStop(0.6, fur.mid); hg.addColorStop(1, fur.dark);
+  g.fillStyle = hg; g.beginPath(); g.ellipse(x, y, rx, ry, -0.2, 0, TAU); g.fill();
+  g.strokeStyle = fur.line; g.globalAlpha = a0 * 0.4; g.lineWidth = Math.max(0.8, s * 0.012); g.lineCap = 'round';
+  g.beginPath(); g.ellipse(x, y, rx, ry, -0.2, -1.2, 1.7); g.stroke(); g.globalAlpha = a0;
+}
 /** A hamster in side view facing right with feet at (x, y). `s` ≈ body length. `p` = run-cycle phase (radians). */
 export function hamster(g: G, x: number, y: number, s: number, p: number, look: Look = {}, time = 0) {
   const a0 = g.globalAlpha;
@@ -68,13 +104,21 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   if (look.flip) g.scale(-1, 1);
   const bob = still ? 0 : Math.abs(Math.sin(p)) * s * 0.045;
   g.translate(0, -bob);
-  const foot = (fx: number, k: number, near: boolean) => {
+  // Legs hang from the bobbing body down to paws planted on the ground, so they never come apart.
+  const leg = (ax: number, k: number, near: boolean, hind: boolean) => {
     const ph = p + k, dx = still ? 0 : Math.sin(ph) * s * 0.11, lift = still ? 0 : Math.max(0, Math.cos(ph)) * s * 0.06;
-    g.fillStyle = near ? '#f7b3bf' : '#d98d9c';
-    g.beginPath(); g.ellipse(fx + dx, bob - lift - s * 0.02, s * 0.065, s * 0.035, 0, 0, TAU); g.fill();
+    const fx = ax + dx, fy = bob - lift - s * 0.03, skin = near ? fur.light : fur.mid;
+    if (hind) {
+      limb(g, ax, -s * 0.1, fx - s * 0.03, fy, s * 0.1, s * 0.06, skin, fur.line);
+      paw(g, fx + s * 0.005, fy + s * 0.008, s * 0.15, s * 0.038, near, s);
+    } else {
+      limb(g, ax - s * 0.01, -s * 0.1, fx, fy, s * 0.085, s * 0.05, skin, fur.line);
+      paw(g, fx + s * 0.012, fy + s * 0.01, s * 0.085, s * 0.03, near, s);
+    }
+    return dx;
   };
-  // far feet
-  foot(-s * 0.2, Math.PI, false); foot(s * 0.2, 0, false);
+  // far legs
+  leg(-s * 0.18, Math.PI, false, true); leg(s * 0.22, 0, false, false);
   // tail
   g.fillStyle = fur.mid; g.beginPath(); g.ellipse(-s * 0.44, -s * 0.26, s * 0.06, s * 0.035, -0.5, 0, TAU); g.fill();
   // far ear (behind head)
@@ -159,8 +203,10 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
     g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.moveTo(ex - hr * 0.25, ey - hr * 0.22); g.lineTo(ex - hr * 0.05, ey - hr * 0.22); g.lineTo(ex - hr * 0.2, ey + hr * 0.08); g.closePath(); g.fill();
   }
   g.restore();
-  // near feet
-  foot(-s * 0.24, 0, true); foot(s * 0.16, Math.PI, true);
+  // near legs: the front arm, then the hind leg under a round haunch that belongs to the body
+  leg(s * 0.17, Math.PI, true, false);
+  const swing = leg(-s * 0.23, 0, true, true);
+  haunch(g, -s * 0.21 + swing * 0.15, -s * 0.15, s * 0.14, s * 0.11, fur, s);
   if (look.halo) {
     g.save(); g.strokeStyle = '#fff6a0'; g.lineWidth = Math.max(1.5, s * 0.035); g.shadowColor = '#fff6a0'; g.shadowBlur = 12;
     g.beginPath(); g.ellipse(hx - hr * 0.1, hy - hr * (look.bigHead ? 2.8 : 1.6), hr * 0.75, hr * 0.22, 0, 0, TAU); g.stroke(); g.restore();

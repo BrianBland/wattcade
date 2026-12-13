@@ -163,7 +163,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   {
     const g = room(10, 1, '#c75bff');
     const back = g.children[0] as THREE.Mesh;
-    const discoMat = new THREE.MeshToonMaterial({ color: '#c75bff', emissive: '#c75bff', emissiveIntensity: 0.6 });
+    const discoMat = mats.ownToon({ color: '#c75bff', emissive: '#c75bff', emissiveIntensity: 0.6 });
     back.material = discoMat;
     disposables.push(discoMat);
     const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), mats.toon('#eef6ff', { emissive: '#ffffff', emissiveIntensity: 0.4 }));
@@ -490,7 +490,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   }
 
   // --- Hoist cables (live) ---
-  const cableMat = new THREE.MeshToonMaterial({ color: '#eef6ff', emissive: '#ffd836', emissiveIntensity: 0.2 });
+  const cableMat = mats.ownToon({ color: '#eef6ff', emissive: '#ffd836', emissiveIntensity: 0.2 });
   disposables.push(cableMat);
   const cableGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 6);
   const haul = new THREE.Mesh(cableGeo, cableMat);

@@ -76,7 +76,9 @@ export function cut(sheet: string, name: string): HTMLCanvasElement | null {
   const rects = sheet === 'chars' ? ATLAS.chars.rects : sheet === 'arsenal' ? ATLAS.arsenal.rects : ATLAS.zones[sheet]?.rects;
   const r = rects?.[name], im = imgs[sheet];
   if (!r || !im || !artReady()) return null;
-  const c = canvas(r[2], r[3]); c.getContext('2d')!.drawImage(im, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  // frames get read back (rotations, flashes, wicks): keep them in CPU memory, where a read costs nothing, instead of a
+  // GPU readback per frame (~200 ms of them on the first camp frame, while the rider is still on the overworld)
+  const c = canvas(r[2], r[3]); c.getContext('2d', { willReadFrequently: true })!.drawImage(im, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
   baseCache.set(key, c); return c;
 }
 export const sheetImage = (sheet: string) => (artReady() ? imgs[sheet] : undefined);
@@ -93,7 +95,7 @@ export const anim = (name: string): AnimMeta | undefined => ATLAS.chars.anims[na
 export function flashOf(src: HTMLCanvasElement): HTMLCanvasElement {
   const key = 'flash|' + cacheId(src), hit = getDerived(key);
   if (hit) return hit;
-  const c = canvas(src.width, src.height), g = c.getContext('2d')!;
+  const c = canvas(src.width, src.height), g = c.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(src, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
   for (let i = 0; i < p.length; i += 4) if (p[i + 3]) {

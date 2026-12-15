@@ -53,6 +53,9 @@ export class DungeonSound {
   private lastShotSfxT = -9;
   private nextDetailAt = 0;
 
+  /** Build the audio rack (impulse responses, pluck bank) now rather than on the first frame. */
+  warm(): void { this.ensureRack(); }
+
   private ensureRack(): DungeonAudioBus | null {
     const a = audioOut(), sg = sfxGraph();
     if (!a || !sg) return null;

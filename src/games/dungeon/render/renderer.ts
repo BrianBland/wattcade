@@ -405,6 +405,8 @@ export function createRenderer(): GameRenderer {
       this.resize?.(container.clientWidth || 800, container.clientHeight || 600);
     },
     ready() { return loadArt(); },
+    // the audio rack takes ~40 ms to build: do it a frame before the first render, not inside it
+    async prepare() { sound.warm(); },
     setInsets(i) { insetCss = i.bottom; hudOcclusions = i.occlusions; },
     resize(w, h) { if (canvas) { clearPinch(); canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); } },
     render(snapshot: unknown, bike: Readonly<BikeState>, input: Readonly<InputState>) {

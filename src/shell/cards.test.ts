@@ -17,6 +17,7 @@ const SAVES: Record<string, unknown> = {
   watershed: { rides: 3, bestCarved: 1400, bestDelta: 900 },
   cadenza: { plays: 2, bestScore: 123456 },
   fullsend: { ver: 1, best: { quick: { golds: 3, medals: 'GGSBG', topKph: 140, longestChain: 4, rings: 2 } }, moonVisits: 1 },
+  spinfu: { bestWaves: 24, bestScore: 280830, actsS2: ['dusters_bunnies', 'mallet_vending'], caughtSpecies: ['giant_boot', 'frozen_salmon'], discoveredSecrets: ['harbor_ufo'] },
 };
 
 describe('arcade card hooks', () => {

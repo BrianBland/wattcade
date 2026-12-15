@@ -62,6 +62,22 @@ export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey
   { slot: 'jersey', id: 'ws_raindrop', name: 'Raindrop', source: { achievement: 'ws_level_clear' }, look: { pattern: 'hoops', base: '#2f7fb8', ink: '#bfeaff' } },
   { slot: 'paint', id: 'ws_full_bucket', name: 'Full Bucket', source: { achievement: 'ws_full_bucket' }, look: { frame: '#2de2a6', frame2: '#3d97d3', kind: 'fade' } },
   { slot: 'jersey', id: 'ws_keeper', name: 'Watershed Keeper', source: { achievement: 'ws_campaign' }, look: { pattern: 'stars', base: '#1f5e4a', ink: '#bfeaff' } },
+  // Spin-Fu (Dec 2026): nine recolours in the show palette (Art Lab recolours study, r1a "spec palette"), a title, and five flagships.
+  { slot: 'jersey', id: 'fu_showtime', name: 'Showtime', source: { achievement: 'fu_premiere' }, look: { pattern: 'stars', base: '#ff3b7d', ink: '#ffd23b' } },
+  { slot: 'feet', id: 'fu_duck_slippers', name: 'Duck slippers', source: { achievement: 'fu_quack_down' }, look: { kind: 'ducks', base: '#ffd23b', ink: '#ff8a1a', accent: '#15151c' } },
+  { slot: 'paint', id: 'fu_golden_surge', name: 'Golden Surge', source: { achievement: 'fu_surge' }, look: { frame: '#ffd23b', frame2: '#ff3b7d', kind: 'fade' } },
+  { slot: 'hands', id: 'fu_rival_mitts', name: "Rival's mitts", source: { achievement: 'fu_guard' }, look: { kind: 'mitts', base: '#e8322b', ink: '#ffffff' } },
+  { slot: 'back', id: 'fu_salmon_katana', name: 'Salmon Katana', source: { achievement: 'fu_boss_rush' }, look: { kind: 'katana', base: '#e2593c', ink: '#d6f3ff', accent: '#c8a26a' } },
+  { slot: 'jersey', id: 'fu_title_belt', name: 'Title Belt', source: { achievement: 'fu_heavyweight' }, look: { pattern: 'band', base: '#5b2a8c', ink: '#ffd23b' } },
+  { slot: 'eyewear', id: 'fu_spin_shades', name: 'Spin shades', source: { achievement: 'fu_spin_doctor' }, look: { kind: 'stars', base: '#38e8ff', ink: '#ff3b7d' } },
+  { slot: 'hat', id: 'fu_teacup_tower', name: 'Teacup Tower', source: { achievement: 'fu_encore' } },
+  { slot: 'pet', id: 'fu_mini_duckzilla', name: 'Mini Duckzilla', source: { achievement: 'fu_wrangler' } },
+  // 'confetti' is already the Sessions 200 trail, so this one is `fu_confetti`
+  { slot: 'trail', id: 'fu_confetti', name: 'Showtime confetti', source: { achievement: 'fu_prime_time' } },
+  { slot: 'paint', id: 'fu_harbor', name: 'Harbor', source: { achievement: 'fu_aquarium' }, look: { frame: '#2b5fd9', frame2: '#38e8ff', kind: 'fade' } },
+  { slot: 'bike', id: 'fu_spin_fu_bike', name: 'Spin-Fu bike', source: { achievement: 'fu_kos' } },
+  { slot: 'title', id: 't_showstopper', name: 'Showstopper', source: { achievement: 'fu_showstopper' } },
+  { slot: 'jersey', id: 'fu_abducted', name: 'Abducted', source: { achievement: 'fu_ufo' }, look: { pattern: 'galaxy', base: '#123d24', ink: '#5cff6b' } },
   { slot: 'hat', id: 'none', name: 'No headwear', source: { default: true } },
   ...(['bottoms', 'hands', 'feet', 'eyewear', 'back'] as const).map(slot => ({
     slot, id: 'none', name: ({bottoms: 'Classic shorts', hands: 'Bare hands', feet: 'Basic shoes', eyewear: 'No eyewear', back: 'No back item'})[slot],

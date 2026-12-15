@@ -10,7 +10,8 @@ import { awardSession, defaultProfile } from './index';
  * event names the achievements read against renames in the sims.
  */
 // Each (game, scenario) ride is deterministic, so run it once and share it between the unlock and counter checks.
-const rides = new Map<string, Promise<{ ids: string[]; counters: Record<string, number> }>>();
+type Ride = { ids: string[]; counters: Record<string, number>; records: SessionRecord[] };
+const rides = new Map<string, Promise<Ride>>();
 /** Keep the real recording, including cadence samples used by award eligibility. */
 function recordedRide(o: Omit<HeadlessOpts, 'tuning'>): SessionRecord {
   const session = createGameSession({
@@ -21,25 +22,26 @@ function recordedRide(o: Omit<HeadlessOpts, 'tuning'>): SessionRecord {
   return session.finish();
 }
 
-function ride(gameId: string, scenarioName: string): Promise<{ ids: string[]; counters: Record<string, number> }> {
+function ride(gameId: string, scenarioName: string): Promise<Ride> {
   const key = `${gameId}/${scenarioName}`;
   if (!rides.has(key)) rides.set(key, rideOnce(gameId, scenarioName));
   return rides.get(key)!;
 }
-async function rideOnce(gameId: string, scenarioName: string): Promise<{ ids: string[]; counters: Record<string, number> }> {
+async function rideOnce(gameId: string, scenarioName: string): Promise<Ride> {
   const game = getGame(gameId)!;
   const { scenarios } = await import(`../games/${gameId}/scenarios.ts`) as { scenarios: Array<{ name: string; script: string; minutes: number; seed: number; seeds?: number[]; simOpts?: Record<string, unknown>; media?: never }> };
   const sc = scenarios.find((s) => s.name === scenarioName)!;
   // multi-seed scenarios count as consecutive rides on one profile (tallies add up; robust to one unlucky seed)
-  let profile = defaultProfile(); const ids: string[] = [];
+  let profile = defaultProfile(); const ids: string[] = []; const records: SessionRecord[] = [];
   for (const [i, seed] of (sc.seeds ?? [sc.seed]).entries()) {
     const r = recordedRide({ game, script: sc.script, minutes: sc.minutes, seed, simOpts: sc.simOpts, media: sc.media });
     const record: SessionRecord = {
       ...r, id: `h${i}`, profileId: 'x', startedAt: new Date(2026, 4, 13 + i, 12).getTime(),
     };
     const res = awardSession(profile, record); profile = res.profile; ids.push(...res.newAchievements.map((a) => a.id));
+    records.push(record);
   }
-  return { ids, counters: profile.counters ?? {} };
+  return { ids, counters: profile.counters ?? {}, records };
 }
 const unlocked = async (gameId: string, scenarioName: string) => (await ride(gameId, scenarioName)).ids;
 /** Lifetime tallies the ride moved (they unlock over many rides, so check the counter instead). */
@@ -102,5 +104,23 @@ describe('headless rides unlock game achievements', () => {
   it('full send', async () => {
     expect(await unlocked('fullsend', 'sprinting every set piece earns medals')).toEqual(expect.arrayContaining(['fs_first_tour', 'fs_loop']));
     await counted('fullsend', 'sprinting every set piece earns medals', ['golds', 'hours']);
+  }, RIDE_TIMEOUT);
+  it('spin-fu', async () => {
+    const SC = 'follow-cue-s-rank-floor';
+    expect(await unlocked('spinfu', SC)).toEqual(expect.arrayContaining(['fu_premiere', 'fu_quack_down']));
+    await counted('spinfu', SC, ['guardBreaks', 'bossesBeaten', 'surgeKos', 'kos', 'species']);
+    // Showstopper counts acts S-ranked on two different shows: none after a first ride.
+    expect((await ride('spinfu', SC)).counters['spinfu.actsS2'] ?? 0).toBe(0);
+    // Every summary key an achievement reads must exist in a real ride that plays every kind of act.
+    // (Prime Time reads sRankPct only past 45 active minutes, so list it explicitly too.)
+    const [record] = (await ride('spinfu', SC)).records;
+    const read = new Set<string>(['sRankPct']);
+    const spy: SessionRecord = { ...record, gameSummary: new Proxy(record.gameSummary, { get: (o, k) => { if (typeof k === 'string') read.add(k); return Reflect.get(o, k); } }) };
+    for (const a of getGame('spinfu')!.achievements ?? []) { a.check?.(defaultProfile(), spy, []); a.count?.of(spy, defaultProfile()); }
+    expect(read.size).toBeGreaterThan(5);
+    for (const k of read) expect(record.gameSummary, k).toHaveProperty(k);
+    expect(record.events.some((e) => e.type === 'boss-defeated')).toBe(true);
+    expect(record.events.some((e) => e.type === 'winch-catch')).toBe(true);
+    expect(Number(record.gameSummary.actsSCount)).toBeGreaterThan(20);
   }, RIDE_TIMEOUT);
 });

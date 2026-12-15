@@ -29,6 +29,7 @@ export const CARD_SHOTS: Record<string, CardShot> = {
   towerdefense: { script: 'sprints', sec: 418, opts: AP, crop: [152, 0, 656, 369] }, // mid-wave
   starfighter: { script: 'z2', sec: 137, media: 'edm', opts: AP }, // a busy formation, not the level report
   fullsend: { script: 'hook-responsive', sec: 265, opts: { tour: 'quick', autolean: true }, crop: [0, 0, 800, 450] }, // a sprint into a set-piece smash
+  spinfu: { script: 'follow-cue', sec: 203, seed: 12, opts: { backstage: false } }, // a heavy wave: the 100t Mallet smashing a MEGA VENDER
 };
 
 /** The shot's query for dev/capture.html. */

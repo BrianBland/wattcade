@@ -32,6 +32,8 @@ import { bellyHud, endCredits, END_TITLE, endTitle, inside, layout, type Box } f
 import { musicCredits } from './musicScore';
 import { SeasideSound } from './sound';
 import { DUSK, FONT_DESC, FONT_H, PAPER, PAPER_DIM, pixelBubble, pixelChevron, pixelLabel, pixelPanel, pixelText, SIGN, textCells, unitFor, wrapCells, type PanelStyle } from './pixelHud';
+import * as THREE from 'three';
+import { withoutDrawing } from '../../kit/warmScene';
 import titleFontUrl from './fonts/bodoni-moda-800-italic.woff2?url';
 
 const PARTS_PLAN_S = STORY.find((x) => x.id === 'spareParts')!.planS;
@@ -527,6 +529,15 @@ export class SeasideRenderer implements GameRenderer {
       const u = Math.max(1, Math.min(unitFor(r.h, 0.34), Math.floor((r.w - 24) / (textCells(label) + 6))));
       pixelLabel(g, label, pixelPanel(g, r, Math.max(2, u), on ? PAPER : PAPER_DIM), u, PAPER.ink);
     });
+  }
+
+  /** Build the first snapshot's world (a frame with drawing switched off), then warm its shaders a few per frame. */
+  async prepare(snapshot: unknown): Promise<void> {
+    const s = snapshot as SeasideSnapshot | null;
+    if (!s || !this.g || !this.W) return;
+    withoutDrawing(THREE.WebGLRenderer.prototype, () => this.render(s, null as never, null as never));
+    const view = this.view;
+    if (view && this.worldCanvas?.style.display !== 'none') await view.warm(() => this.view !== view);
   }
 
   unmount(): void {

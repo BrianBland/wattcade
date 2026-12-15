@@ -13,6 +13,7 @@ import { applyLookState, LookDirector } from './looks';
 import { PerfGovernor, type PixelSetting } from './perf';
 import { PostFX } from './post';
 import { rowToCameraY, viewLayout } from './viewLayout';
+import { warmScene } from '../../kit/warmScene';
 
 export interface WorldViewOpts {
   /** Drawing-buffer pixels per CSS pixel (default min(devicePixelRatio, 1.5)). */ pixelRatio?: number;
@@ -178,6 +179,11 @@ export class WorldView {
     if (f.post) Object.assign(this.post.p, f.post);
     this.post.render(this.stage.scene, this.stage.camera, f.t);
     this.overlay(realDt);
+  }
+
+  /** Draw the world a material at a time over a few frames (post passes included), so the next frame compiles nothing. */
+  warm(cancelled: () => boolean): Promise<number> {
+    return warmScene(this.stage.scene, () => this.post.render(this.stage.scene, this.stage.camera, Math.max(0, this.lastT)), { cancelled });
   }
 
   /** Per-frame fog / sky / light / swell overrides, back to the world's own when omitted. */

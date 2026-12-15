@@ -17,6 +17,7 @@ import type { FaceKey, PenroseAction, PenroseSnapshot, SimEvent } from '../sim/t
 import { layout } from './layout';
 import { buildLevelScene, type BuiltScene, eventSparkColor } from './sceneBuilder';
 import { PenroseAudio } from './sound';
+import { warmScene } from '../../kit/warmScene';
 import {
   createHazeUniforms,
   createSharedTextures,
@@ -225,6 +226,18 @@ export class PenroseRenderer implements GameRenderer {
   /** Instant readiness — no multi-second startup build stall. */
   ready(): Promise<void> {
     return Promise.resolve();
+  }
+
+  /** Build the first snapshot's diorama, then draw it a material at a time over a few frames so every shader is ready. */
+  async prepare(snapshot: unknown): Promise<void> {
+    const snap = snapshot as PenroseSnapshot | null;
+    const R3 = this.R3, camera = this.camera;
+    if (!snap || !R3 || !camera) return;
+    if (snap.loadSeq !== this.lastLoadSeq) { this.lastLoadSeq = snap.loadSeq; this.rebuildForSnapshot(snap); }
+    const built = this.built;
+    if (!built) return;
+    this.fitCamera(snap.yawRad); this.aimCamera(snap.yawRad + snap.peekYawRad, snap.rollRad);
+    await warmScene(built.scene, () => R3.render(built.scene, camera), { cancelled: () => this.R3 !== R3 || this.built !== built || !R3.domElement.isConnected });
   }
 
   setInsets(insets: Insets): void {

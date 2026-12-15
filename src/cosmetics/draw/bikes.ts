@@ -56,8 +56,46 @@ const road: BikeDef = {
   },
 };
 
+// Spin-Fu bike: a buzzsaw rear wheel and a pool-noodle prop up front, ink-outlined pink tubes, chasing marquee bulbs.
+const FU = { ink: '#15151c', pink: '#ff3b7d', gold: '#ffd23b', cyan: '#38e8ff', white: '#f4f6fa' };
+const FR: P = [-8, -5.5], FF: P = [8, -5.5], FBB: P = [0, -5.5], FS: P = [-3.6, -12.8], FH: P = [5.5, -12.3];
+const arm = (at: P, r: number, a: number): P => [at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r];
+/** Tubes with an ink outline underneath, so the frame holds up against dark stages at 1:1. */
+function fuTubes(c: BikeCtx, list: Array<[P, P]>, col: string, w = 1.4) {
+  for (const [a, b] of list) line(c.g, FU.ink, w + 1.1, a, b);
+  for (const [a, b] of list) line(c.g, col, w, a, b);
+}
+/** Chrome buzzsaw: 8 teeth, ink edge, with a pink slot and a gold stud so the spin is obvious. */
+function fuSaw(c: BikeCtx, at: P) {
+  const g = c.g;
+  for (const [r0, r1, col] of [[4.2, 6.0, FU.ink], [4.2, 5.2, '#e6ebf2']] as Array<[number, number, string]>)
+    for (let i = 0; i < 8; i++) { const a = c.spin + (i / 8) * TAU, b = a + 0.5; poly(g, col, arm(at, r0, a - 0.05), arm(at, r1, a + 0.12), arm(at, r0, b)); }
+  circle(g, FU.ink, at[0], at[1], 4.9); circle(g, '#c3cad4', at[0], at[1], 4.4); circle(g, '#8791a0', at[0], at[1], 3.0);
+  poly(g, FU.ink, at, arm(at, 4.3, c.spin - 0.6), arm(at, 4.3, c.spin + 0.6)); poly(g, FU.pink, at, arm(at, 4.1, c.spin - 0.5), arm(at, 4.1, c.spin + 0.5));
+  circle(g, FU.gold, ...arm(at, 2.3, c.spin + Math.PI), 0.8); circle(g, FU.ink, at[0], at[1], 1.1); circle(g, '#8e98a6', at[0], at[1], 0.6);
+}
+/** Pool-noodle propeller: three ink-edged noodle blades with ball tips; one gold tip marks the turn. */
+function fuProp(c: BikeCtx, at: P) {
+  const g = c.g;
+  ring(g, FU.ink, 1.7, at[0], at[1], 4.7); ring(g, FU.gold, 0.95, at[0], at[1], 4.7);
+  const tips: P[] = [];
+  for (let i = 0; i < 3; i++) tips.push(arm(at, 3.5, c.spin * 1.6 + (i / 3) * TAU));
+  for (const p of tips) line(g, FU.ink, 2.5, at, p);
+  tips.forEach((p, i) => { line(g, i ? FU.cyan : '#7af1ff', 1.5, at, p); circle(g, FU.ink, p[0], p[1], 1.25); circle(g, i ? FU.pink : FU.gold, p[0], p[1], 0.85); });
+  circle(g, FU.ink, at[0], at[1], 1.1); circle(g, FU.white, at[0], at[1], 0.6);
+}
+function fuSpinFuFrame(c: BikeCtx) {
+  fuSaw(c, FR); fuProp(c, FF);
+  fuTubes(c, [[FR, FBB], [FBB, FS], [FS, FR], [FBB, FH], [FH, FF]], FU.pink, 1.5);
+  line(c.g, FU.ink, 2.7, FS, FH); line(c.g, FU.gold, 1.6, FS, FH);
+  for (let i = 0; i < 4; i++) { const u = (i + 0.5) / 4, on = (Math.floor(c.t * 8) + i) % 2 === 0; circle(c.g, on ? '#fff6c8' : '#a8862a', FS[0] + (FH[0] - FS[0]) * u, FS[1] + (FH[1] - FS[1]) * u - 0.1, 0.45); }
+  line(c.g, '#333', 1.4, [-5, -13.3], [-2.2, -13.3]); line(c.g, '#273043', 1, FH, [7.2, -13.7], [7.7, -12.2]);
+  crank(c, FBB, 2.5);
+}
+
 export const BIKES: Record<string, BikeDef> = {
   road,
+  fu_spin_fu_bike: { ...road, frameDraw: fuSpinFuFrame },
   bmx: {
     hip: [-2.8, -12.6], hand: [5.4, -14.2], bb: [0, -3.8], cr: 2.6, lean: 0.55, legs: 'pedal', hitch: -5.5,
     frameDraw: (c) => {

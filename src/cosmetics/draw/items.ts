@@ -14,10 +14,10 @@ export function itemBox(it: Item) {
     case 'hands': return {x0:-8,x1:9,y0:-11,y1:3};
     case 'feet': return {x0:-9,x1:10,y0:-8,y1:3};
     case 'eyewear': return {x0:-11,x1:11,y0:-14,y1:8};
-    case 'back': return {x0:-17,x1:13,y0:-17,y1:8};
+    case 'back': return it.id==='fu_salmon_katana'?{x0:-17,x1:13,y0:-19,y1:8}:{x0:-17,x1:13,y0:-17,y1:8};
     case 'hat': return {x0:-9,x1:9,y0:-13,y1:3};
     case 'jersey': return {x0:-9,x1:9,y0:-12,y1:2};
-    case 'pet': return {x0:-7,x1:8,y0:-11,y1:3};
+    case 'pet': return it.id==='fu_mini_duckzilla'?{x0:-11,x1:10,y0:-17,y1:2}:{x0:-7,x1:8,y0:-11,y1:3};
     case 'trail': return {x0:-52,x1:4,y0:-14,y1:4};
     default: return {x0:-20,x1:20,y0:-34,y1:3};
   }

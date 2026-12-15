@@ -24,8 +24,59 @@ const roadHelmet = (g: G, col: string, shell = '#f5f5fa') => {
 const dome = (g: G, c: string, rx = 2.7, ry = 2.2, y = -0.9) => oval(g, c, -0.2, y, rx, ry, -0.1, true);
 const brim = (g: G, c: string, x0: number, x1: number, y: number, w = 0.8) => line(g, c, w, [x0, y], [x1, y]);
 
+// Teacup Tower (Spin-Fu): ink-edged pieces, each touching the next so the sprite cutout never shows gaps.
+const TT = { ink: '#15151c', porcelain: '#f6f2ea', willow: '#2b5fd9', gold: '#ffd23b', silver: '#c9d3dc', pot: '#ff8fb8', tea: '#b5652b' };
+/** Ink-edged fill: stroke the path in ink 1 unit wide (half a unit shows outside), then fill. */
+function inked(g: G, fill: string, path: (g: G) => void, w = 1) {
+  g.beginPath(); path(g); g.lineJoin = 'round'; g.lineCap = 'round'; g.strokeStyle = TT.ink; g.lineWidth = w; g.stroke(); g.fillStyle = fill; g.fill();
+}
+const ell = (x: number, y: number, rx: number, ry: number) => (g: G) => g.ellipse(x, y, rx, ry, 0, 0, TAU);
+const trap = (...p: Array<[number, number]>) => (g: G) => { g.moveTo(p[0][0], p[0][1]); for (const q of p.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); };
+/** Ink-edged stroke (handles, spouts). */
+function bar(g: G, col: string, w: number, ...p: Array<[number, number]>) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const [c, lw] of [[TT.ink, w + 0.9], [col, w]] as const) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(p[0][0], p[0][1]); for (const q of p.slice(1)) g.lineTo(q[0], q[1]); g.stroke(); }
+}
+const teaRest = (c: HatCtx) => c.speed < 0.6;
+const ttSaucer = (g: G) => { inked(g, TT.porcelain, ell(0, -0.55, 2.5, 0.6)); g.fillStyle = TT.willow; g.fillRect(-2.2, -0.75, 4.4, 0.45); };
+const ttCup = (g: G) => {
+  bar(g, TT.porcelain, 0.5, [1.4, -2.1], [2.3, -1.9], [2.1, -0.9], [1.2, -0.8]);
+  inked(g, TT.porcelain, trap([-1.2, -0.1], [1.2, -0.1], [1.75, -2.5], [-1.75, -2.5]));
+  g.fillStyle = TT.willow; g.fillRect(-1.45, -1.75, 2.9, 0.55);
+};
+function ttTeapot(g: G, c: HatCtx) {
+  bar(g, TT.pot, 0.8, [1.5, -1.3], [2.6, -2.2], [3.1, -3.1]); // spout
+  bar(g, TT.pot, 0.45, [-1.7, -2.4], [-2.7, -1.9], [-1.8, -0.8]); // handle
+  inked(g, TT.pot, ell(0, -1.6, 2.1, 1.5));
+  inked(g, TT.pot, ell(0, -3, 1.1, 0.5)); inked(g, TT.gold, ell(0, -3.6, 0.5, 0.45));
+  // face: wide eyes on the go, content closed eyes when parked
+  if (teaRest(c)) { line(g, TT.ink, 0.35, [0.2, -1.9], [0.8, -1.8]); line(g, TT.ink, 0.35, [1.1, -1.8], [1.6, -1.9]); }
+  else { circle(g, TT.ink, 0.5, -1.9, 0.35); circle(g, TT.ink, 1.35, -1.9, 0.35); }
+  circle(g, '#ff5c95', 0.9, -1.2, 0.3);
+}
+/** Five stacked pieces on a silver tray; one bending column that sloshes at sprint and steams when parked. */
+function teacupTower(g: G, c: HatCtx) {
+  inked(g, TT.silver, ell(0, -3.2, 4.5, 0.75)); g.fillStyle = '#f5fbff'; g.fillRect(-3.6, -3.55, 7.2, 0.4);
+  const total = 10, rest = teaRest(c), amp = rest ? 0.2 : 0.9 + c.speed * 0.12, freq = rest ? 1.2 : 2.6 + c.speed * 0.2;
+  const bend = (u: number) => amp * Math.pow(u, 1.6) * Math.sin(c.t * freq - u * 1.8) + (c.speed > 8 ? Math.sin(c.t * 23) * 0.12 * u : 0);
+  const rise = [0, 0.9, 3.2, 4.1, 6.4]; // bottom of saucer, cup, saucer, cup, teapot above the tray
+  for (let i = 0; i < 5; i++) {
+    const u = rise[i] / total, x = bend(u), tilt = (bend(Math.min(1, u + 0.1)) - x) * 0.6;
+    g.save(); g.translate(x, -3.5 - rise[i]); g.rotate(tilt);
+    if (i === 4) ttTeapot(g, c); else if (i % 2) ttCup(g); else ttSaucer(g);
+    g.restore();
+  }
+  if (c.speed > 7) for (let i = 0; i < 3; i++) { // tea sloshes off the top cup at sprint
+    const a = (c.t * 2.5 + i / 3) % 1; circle(g, TT.tea, bend(0.65) - 1.5 - a * 4, -3.5 - 6.4 - 0.6 + a * a * 4 - (1 - a) * 1.2, 0.45);
+  }
+  if (rest) for (let i = 0; i < 3; i++) { // steam from the spout
+    const a = (c.t * 0.6 + i / 3) % 1; circle(g, '#ffffff', bend(1) + 3.2 + Math.sin(a * 6 + i) * 0.5, -3.5 - 10 - a * 3.5, 0.55 * (1 - a * 0.5));
+  }
+}
+
 export const HATS: Record<string, (g: G, c: HatCtx, col: string) => void> = {
   none: () => {},
+  fu_teacup_tower: teacupTower,
   road: (g, _c, col) => roadHelmet(g, col),
   cap: (g, _c, col) => {
     poly(g, col, [-3,-1],[-3,-2.3],[-1.7,-3.7],[1,-3.7],[2.6,-2.2],[2.6,-1]);

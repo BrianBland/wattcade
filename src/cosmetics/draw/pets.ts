@@ -1,3 +1,4 @@
+import { fillCells, Px, type Cells } from './pixels';
 import { circle, line, oval, poly, rect, TAU, type G } from './prims';
 
 /** What a pet animates with: `gait` = stride phase (radians, from distance), `speed` m/s, `color` the rider's. */
@@ -33,7 +34,97 @@ const flap = (c: PetCtx) => Math.sin(c.t * (14 + c.speed * 2));
 const hover = (c: PetCtx) => Math.sin(c.t * 2.3) * 1.1;
 const eye = (g: G, x: number, y: number) => circle(g, '#15151c', x, y, 0.32);
 
+// ---- Mini Duckzilla (Spin-Fu): the golden tug-of-war boss in the rider's 0.5-unit pixel idiom (Art Lab r3o2) ----
+const DZ = { body: '#f5a914', shade: '#a8560a', hi: '#ffe9a0', beak: '#ff5a1a', beakDk: '#b8420a', feet: '#ff6a1a', spike: '#ff3b7d', hot: '#38e8ff', tail: 10 };
+const DZ_INK = '#15151c', DZ_MOUTH = '#c2183f', DZ_CROWN = '#ffd23b', DZ_GEM = '#ff3b7d', DZ_DUST = '#d9cfee';
+/** Roar every 2.5 s at speed: 0 shut, 1 opening/closing, 2 wide open; `charge` = the 0.3 s before (spikes flash cyan). */
+function dzRoar(c: PetCtx) {
+  if (c.speed <= 3) return { open: 0, charge: false, u: 0 };
+  const u = (c.t * 0.4) % 1;
+  return { open: u < 0.03 || (u > 0.13 && u < 0.16) ? 1 : u < 0.16 ? 2 : 0, charge: u > 0.88, u: u < 0.16 ? u / 0.16 : 0 };
+}
+function dzSpike(p: Px, x: number, y: number, nx: number, ny: number, h: number, b: number, col: string) {
+  const tx = -ny, ty = nx;
+  p.tri([x - tx * b / 2 - nx, y - ty * b / 2 - ny], [x + tx * b / 2 - nx, y + ty * b / 2 - ny], [x + nx * h, y + ny * h], col);
+}
+function dzHead(p: Px, hx: number, hy: number, r: number, open: number, happy: boolean) {
+  p.ell(hx, hy, r, r, (dx, dy, x, y) => (dy > 0.25 && Math.hypot(dx, dy) > 1 - 1 / r && p.has(x, y) ? DZ_INK
+    : dy > 0.6 && dx < 0.4 ? DZ.shade : dx < -0.05 && dy < -0.3 && dx > -0.65 ? DZ.hi : DZ.body));
+  const bx = Math.round(hx + r) - 1, by = Math.round(hy) + 1, up = open === 0 ? 0 : open === 1 ? 1 : 2, drop = Math.max(0, open - 1);
+  p.rect(bx, by - 1 - up, 4, 1, DZ.beak); p.rect(bx, by - up, 5, 1, DZ.beak);
+  if (open) p.rect(bx, by - up + 1, 3, up + drop, DZ_MOUTH);
+  p.rect(bx, by + 1 + drop, 4, 1, DZ.beakDk);
+  const ex = Math.round(hx + r * 0.3), ey = Math.round(hy - r * 0.45);
+  if (!happy) { p.set(ex, ey, DZ_INK); p.set(ex, ey + 1, DZ_INK); p.set(ex - 1, ey - 2, DZ_INK); p.set(ex, ey - 2, DZ_INK); p.set(ex + 1, ey - 1, DZ_INK); }
+  else { p.set(ex - 1, ey + 1, DZ_INK); p.set(ex, ey, DZ_INK); p.set(ex + 1, ey + 1, DZ_INK); }
+  const x = Math.round(hx) - 1, y = Math.round(hy - r) - 1; // crown with a pink gem
+  p.rect(x - 2, y, 5, 1, DZ_CROWN); for (const i of [-2, 0, 2]) p.set(x + i, y - 1, DZ_CROWN); p.set(x, y, DZ_GEM);
+}
+/** One animation frame: stomping (`f` 0 back foot up, 1 stomp, 2 front foot up, 3 stomp; roar `open`/`charge`/spark phase `ph`) or parked (`kick`, squeak `sq`). */
+function dzFrame(rest: boolean, f: number, open: number, charge: boolean, ph: number, kick: number, sq: boolean): Cells {
+  const p = new Px(), rx = 6, ry = 4.2, hr = 3.6, spikeCol = charge || open ? DZ.hot : DZ.spike;
+  const bodyFill = (dx: number, dy: number) => (dy > 0.55 || (dy > 0.1 && dx < -0.6) ? DZ.shade : dx > -0.5 && dx < 0.1 && dy < -0.5 ? DZ.hi : DZ.body);
+  const tailSpikes = (root: [number, number], tip: [number, number], n: number, col: string) => {
+    const len = Math.hypot(tip[0] - root[0], tip[1] - root[1]), nx = (tip[1] - root[1]) / len, ny = -(tip[0] - root[0]) / len;
+    for (let i = 0; i < n; i++) {
+      const u = 0.2 + i * (0.6 / Math.max(1, n - 1)), half = (3.8 - u * 2.6) / 2;
+      dzSpike(p, root[0] + (tip[0] - root[0]) * u + nx * half, root[1] + (tip[1] - root[1]) * u + ny * half, nx, ny, 2.4 - u, 3, col);
+    }
+    p.bar(root, tip, 3.8, 1.2, (_u, side) => (side < -0.3 ? DZ.shade : DZ.body));
+  };
+  if (!rest) {
+    const oy = f === 1 || f === 3 ? 1 : 0, cy = -7.5 + oy;
+    tailSpikes([-rx + 2.5, cy + 1], [-DZ.tail, -1], 3, spikeCol);
+    p.set(-DZ.tail - 1, -1, DZ.shade);
+    for (const [lx, up] of [[-3, f === 0], [1, f === 2]] as const) { // stubby legs; the lifted one steps forward
+      const fx = lx + (up ? 1 : 0), fy = up ? -3 : -1, top = Math.round(cy + ry) - 1;
+      p.rect(fx, top, 2, fy - top, DZ.feet); p.rect(fx - 1, fy, 4, 1, DZ.feet);
+      if (!up && (f === 1 || f === 3)) for (const [dx, dy] of [[-3, -1], [-4, -2], [4, -1], [5, -2]]) p.spark(fx + dx, dy, DZ_DUST);
+    }
+    for (const a of [105, 132, 158]) { const r = (a * Math.PI) / 180; dzSpike(p, rx * Math.cos(r), cy - ry * Math.sin(r), Math.cos(r), -Math.sin(r), a === 132 ? 3.2 : 2.6, 3, spikeCol); }
+    p.ell(0, cy, rx, ry, bodyFill);
+    const hx = 3.5, hy = cy - ry - 1.8;
+    dzHead(p, hx, hy, hr, open, false);
+    p.outline(DZ_INK);
+    if (open === 2) { // sound bars
+      const bx = Math.round(hx + hr) + 5, by = Math.round(hy) + 1;
+      for (const [dy, col] of [[-1, '#ffffff'], [0, DZ_GEM], [1, '#ffffff']] as const) for (let i = 0; i < 2; i++) p.spark(bx + ph + i, by + dy * (2 + i), col);
+    }
+  } else { // parked: sits facing you (mirrored by the caller), kicks, squeaks
+    const cy = -6.5, srx = rx - 0.5, sry = 4.5, tipX = -DZ.tail;
+    tailSpikes([-srx + 2, cy + 2.5], [tipX, -1], 2, DZ.spike);
+    p.set(tipX - 1, -2, DZ.body); p.set(tipX - 1, -3, DZ.body); // the tip curls up
+    for (const a of [118, 150]) { const r = (a * Math.PI) / 180; dzSpike(p, srx * Math.cos(r), cy - sry * Math.sin(r), Math.cos(r), -Math.sin(r), 2.6, 3, DZ.spike); }
+    p.rect(-3, -2, 5, 1, DZ.shade); // rump on the floor
+    p.ell(0, cy, srx, sry, bodyFill);
+    for (const i of [1, 0]) { // legs stick out toward you and kick in turn
+      const up = (kick + i) % 2, ly = i ? -4 : -2, x0 = Math.round(srx) - 2, fx = x0 + 4 + i;
+      p.rect(x0, ly + (up ? -1 : 0), fx - x0, 1, i ? DZ.beakDk : DZ.feet);
+      p.rect(fx, ly - 2 - (up ? 2 : 0), 2, 3, i ? DZ.beakDk : DZ.feet);
+    }
+    const hx = 1.5, hy = cy - sry - 2;
+    dzHead(p, hx, hy, hr, sq ? 1 : 0, true);
+    p.outline(DZ_INK);
+    if (sq) { const bx = Math.round(hx + hr) + 5, by = Math.round(hy); for (const [dx, dy] of [[0, -3], [1, -4], [1, 0], [2, 0], [0, 3], [1, 4]]) p.spark(bx + dx, by + dy, '#ffffff'); }
+  }
+  return p.bake();
+}
+const dzCache = new Map<string, Cells>();
+function miniDuckzilla(g: G, c: PetCtx, rest: boolean) {
+  let key: string, args: [boolean, number, number, boolean, number, number, boolean];
+  if (rest) {
+    const kick = Math.floor(c.t * 4) % 2, sq = (c.t % 1.6) < 0.3;
+    key = `r${kick}${sq ? 1 : 0}`; args = [true, 0, 0, false, 0, kick, sq];
+  } else {
+    const f = Math.floor((((c.gait / TAU) % 1) + 1) % 1 * 4), r = dzRoar(c), ph = r.open === 2 ? Math.floor(r.u * 3) : 0;
+    key = `s${f}${r.open}${r.charge ? 1 : 0}${ph}`; args = [false, f, r.open, r.charge, ph, 0, false];
+  }
+  let cells = dzCache.get(key); if (!cells) { cells = dzFrame(...args); dzCache.set(key, cells); }
+  g.save(); if (rest) g.scale(-1, 1); fillCells(g, cells); g.restore();
+}
+
 const PETS: Record<string, (g: G, c: PetCtx, rest: boolean) => void> = {
+  fu_mini_duckzilla: miniDuckzilla,
   corgi: (g, c, rest) => {
     const y=(rest?.6:0)-(rest?0:Math.abs(Math.sin(c.gait))*.3);
     legs(g,'#c37a36',-2.7,1.2,-1.5+y,c,rest);

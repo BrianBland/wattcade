@@ -1,4 +1,5 @@
 import type { OutfitLook, WearLook, WearSlot } from '../types';
+import { fillCells, Px, type Cells } from './pixels';
 import { circle, line, oval, poly, rect, ring, shade, SKIN, TAU, type G, type P } from './prims';
 
 type WearValue = OutfitLook[keyof OutfitLook];
@@ -149,6 +150,80 @@ export function drawEyewear(g: G, value: OutfitLook['eyewear']) {
   }
 }
 
+// ---- Salmon Katana (Spin-Fu): a greatsalmon worn as a sword, tail-wrapped hilt over the shoulder, head down at the hip.
+// Pixel idiom (Art Lab r3o2): 0.5-unit cells, flat tones, one-cell ink; rasterised once per pose and cached.
+const FISH_INK = '#15151c', FISH_ROPE_DK = '#7a5429', FISH_ICE = '#d6f3ff', FISH_RIM = '#86c9ea';
+const fishHash = (i: number, j: number) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+interface FishCache { cells: Cells; spots: Array<[number, number]> }
+const fishCache = new Map<string, FishCache>();
+function bakeSalmon(back: string, crust: string, rope: string, hip: P, sh: P): FishCache {
+  const p = new Px(), tail: P = [sh[0] - 2.4, sh[1] - 10.2], nose: P = [hip[0] - 6.4, hip[1] + 1.8], ry = 3;
+  const dx = nose[0] - tail[0], dy = nose[1] - tail[1], L = Math.hypot(dx, dy), d: P = [dx / L, dy / L];
+  let n: P = [-d[1], d[0]]; if (n[0] * -1 + n[1] * -0.3 < 0) n = [-n[0], -n[1]]; // the back faces away from the rider
+  const world = (u: number, v: number): P => [tail[0] + d[0] * L * u + n[0] * v, tail[1] + d[1] * L * u + n[1] * v];
+  const half = (u: number) => u < 0.16 ? 0 : u < 0.3 ? 0.8 : u < 0.55 ? 0.5 + (ry - 0.5) * Math.sin(((u - 0.16) / 0.39) * Math.PI / 2) : u > 1 ? 0 : ry * Math.pow(1 - Math.pow((u - 0.55) / 0.45, 2.2), 0.5);
+  const mid = '#ff8f6b', belly = '#ffe3d2', fin = '#ff6a50', gill = '#b83a2c', speck = '#ffffff';
+  const frost = new Set<number>();
+  const ext = ry + 2, i0 = Math.floor((Math.min(tail[0], nose[0]) - ext) * 2), i1 = Math.ceil((Math.max(tail[0], nose[0]) + ext) * 2);
+  const j0 = Math.floor((Math.min(tail[1], nose[1]) - ext) * 2), j1 = Math.ceil((Math.max(tail[1], nose[1]) + ext) * 2);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const rx = (i + 0.5) / 2 - tail[0], rY = (j + 0.5) / 2 - tail[1], u = (rx * d[0] + rY * d[1]) / L, v = rx * n[0] + rY * n[1];
+    if (u >= 0 && u < 0.16) { // forked tail fin, under the rope
+      const fw = ry * 1.05 * (1 - u / 0.16) + 0.4, notch = u < 0.08 && Math.abs(v) < ry * 0.45 * (1 - u / 0.08);
+      if (Math.abs(v) <= fw && !notch) p.set(i, j, fin);
+      continue;
+    }
+    const h = half(u); if (h <= 0 || Math.abs(v) > h) continue;
+    const vn = v / h;
+    if (u < 0.3) { p.set(i, j, Math.floor(u * L * 2.5) % 2 ? FISH_ROPE_DK : rope); continue; } // tsuka-ito wrap bands
+    let col = vn > 0.35 ? back : vn < -0.3 ? belly : mid;
+    if (Math.abs(u - 0.76) * L < 0.3 && Math.abs(vn) < 0.85) col = gill;
+    else if (u > 0.2 && u < 0.83) { // frost crust sits ON the body, heaviest on the back and the head end
+      const blob = 0.8 * fishHash(Math.floor(i / 3), Math.floor(j / 3)) + 0.2 * fishHash(i, j);
+      if (blob + 0.55 * (vn * 0.5 + 0.5) + 0.35 * u > 1.3) { col = fishHash(i + 3, j) > 0.93 ? speck : crust; frost.add(i * 4096 + j); }
+    }
+    p.set(i, j, col);
+  }
+  for (const k of frost) { // a darker rim where the crust meets bare fish
+    const i = Math.floor(k / 4096), j = k - i * 4096;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !frost.has((i + a) * 4096 + j + b) && p.has(i + a, j + b))) p.set(i, j, FISH_RIM);
+  }
+  for (let s = -(ry + 1.1); s <= ry + 1.1; s += 0.25) for (const du of [0, 0.25]) { // ice tsuba at the top of the grip
+    const q = world(0.31 + du / L, s); p.set(Math.floor(q[0] * 2), Math.floor(q[1] * 2), Math.abs(s) > ry + 0.5 ? FISH_RIM : '#38e8ff');
+  }
+  const e = world(0.88, half(0.88) * 0.3), ei = Math.floor(e[0] * 2), ej = Math.floor(e[1] * 2); // X eye (knocked out) and a flat mouth
+  for (const [a, b] of [[-1, -1], [1, 1], [0, 0], [-1, 1], [1, -1]]) p.set(ei + a, ej + b, FISH_INK);
+  const m = world(0.975, -half(0.975) * 0.2); p.set(Math.floor(m[0] * 2), Math.floor(m[1] * 2), FISH_INK);
+  { // three icicles hang straight down off the head end; kept short and clear of the rear wheel
+    const cands: P[] = [];
+    for (let k = 0; k <= 12; k++) { const u = 0.62 + k * 0.03, h = half(u); for (const s of [-1, 1]) cands.push(world(u, s * h * 0.92)); }
+    cands.push(world(0.995, 0)); cands.sort((a, b) => b[1] - a[1]);
+    const picked: P[] = [];
+    for (const c of cands) if (picked.length < 3 && picked.every((q) => Math.abs(q[0] - c[0]) > 1.1)) picked.push(c);
+    picked.forEach(([x, y], k) => {
+      const len = FISH_ICICLE[k] ?? 1.6, ci = Math.floor(x * 2), cj = Math.floor(y * 2) - 1;
+      p.tri([ci - 1, cj], [ci + 2, cj], [ci + 0.5, cj + len * 2], '#d8f6ff');
+      for (let r = 0; r < len * 2 - 2; r++) p.set(ci, cj + r, r < 1 ? '#d8f6ff' : '#ffffff');
+    });
+  }
+  p.outline(FISH_INK);
+  const spots = [...frost].filter((k) => fishHash(k, 1) > 0.9).slice(0, 3).map((k): [number, number] => { const i = Math.floor(k / 4096); return [i, k - i * 4096]; });
+  return { cells: p.bake(), spots };
+}
+const FISH_ICICLE = [2.2, 1.3, 1.8]; // units; r3o2 had 3.2/3.0/2.2 and brushed the rear wheel
+function drawSalmonKatana(g: G, back: string, crust: string, rope: string, hip: P, sh: P, t: number) {
+  const key = `${back}${crust}${rope}${hip}${sh}`;
+  let f = fishCache.get(key);
+  if (!f) { if (fishCache.size > 48) fishCache.clear(); f = bakeSalmon(back, crust, rope, hip, sh); fishCache.set(key, f); }
+  fillCells(g, f.cells);
+  g.fillStyle = '#ffffff'; // crisp on/off twinkles over the crust
+  f.spots.forEach(([i, j], s) => {
+    if (Math.sin(t * 4.5 + s * 2.1) < 0.35) return;
+    g.fillRect(i / 2, j / 2, 0.5, 0.5);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.fillRect((i + a) / 2, (j + b) / 2, 0.5, 0.5);
+  });
+}
+
 export function drawBack(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t: number, speed: number) {
   const w = resolveWear(value); if (inactive(w)) return;
   const { kind, base, ink, accent = ink } = w!;
@@ -157,6 +232,7 @@ export function drawBack(g: G, value: OutfitLook['back'], hip: P, shoulder: P, t
     poly(g,base,shoulder,[shoulder[0]-length,shoulder[1]+2+wave],[shoulder[0]-length+1,shoulder[1]+(kind==='cape'?10:4)+wave],[shoulder[0]-2,shoulder[1]+5]);
     line(g,ink,.7,[shoulder[0]-2,shoulder[1]+3],[shoulder[0]-length+2,shoulder[1]+4+wave]);return;
   }
+  if (kind === 'katana') { drawSalmonKatana(g, base, ink, accent, hip, shoulder, t); return; }
   if (kind === 'jetwings') { drawJetWings(g, base, ink, accent, hip, shoulder, t, speed); return; }
   g.save();g.translate(...hip);g.rotate(Math.atan2(shoulder[1]-hip[1],shoulder[0]-hip[0]));
   if (kind === 'dyson') {

@@ -1,4 +1,4 @@
-import { circle, line, oval, poly, rect, type G } from './prims';
+import { circle, line, oval, poly, rect, ring, type G, type P } from './prims';
 
 /** What a trail animates with: `speed` m/s (intensity), `color` the rider's, `x0` where it starts (behind the rear wheel). */
 export interface TrailCtx { t: number; speed: number; color: string; x0: number }
@@ -28,6 +28,39 @@ function stream(c: TrailCtx, k: number, rate: number, len: number, each: (i: num
 }
 const alpha = (g: G, a: number, k: number) => { g.globalAlpha = Math.max(0, (1 - a) * k); };
 
+// Showtime confetti (Spin-Fu): a party-cannon burst pops at the wheel every 0.9 s; pieces and a streamer land on the floor.
+const SHOW = ['#ff3b7d', '#ffd23b', '#38e8ff', '#ffffff', '#7dffb0'], SHOW_FLOOR = -0.4;
+/** A tumbling paper rectangle centred at (x, y); `turn` ∈ 0..1 squashes it as it flips. */
+function paper(g: G, col: string, x: number, y: number, s: number, rot: number, turn: number) {
+  const w = s, h = s * (0.25 + 0.75 * turn), c = Math.cos(rot), sn = Math.sin(rot);
+  const p = (a: number, b: number): P => [x + a * c - b * sn, y + a * sn + b * c];
+  poly(g, col, p(-w, -h), p(w, -h), p(w, h), p(-w, h));
+}
+/** Ballistic arc that always lands on the floor at u = 1: start (x0, y0), horizontal travel dx, up-impulse vy < 0. */
+function lob(x0: number, y0: number, dx: number, vy: number, u: number): P {
+  const e = 1 - (1 - u) * (1 - u); // drag: fast out, slows down
+  return [x0 + dx * e, Math.min(SHOW_FLOOR, y0 + vy * u + (-vy + (-y0 + SHOW_FLOOR)) * u * u)];
+}
+const fadeOut = (u: number) => (u < 0.75 ? 1 : (1 - u) / 0.25);
+function showtimeConfetti(g: G, c: TrailCtx, k: number) {
+  const x0 = c.x0, period = 0.9, life = 1.5, now = c.t / period;
+  for (let b = Math.floor(now); b > Math.floor(now) - 2; b--) {
+    const age = c.t - b * period; if (age < 0 || age > life) continue;
+    const u = age / life, pal = [SHOW[0], SHOW[1], SHOW[2], SHOW[4]], i1 = Math.floor(hash(b) * 4), c1 = pal[i1], c2 = pal[(i1 + 1 + Math.floor(hash(b + 9) * 3)) % 4];
+    if (age < 0.18) { g.globalAlpha = (1 - age / 0.18) * 0.9 * k; ring(g, '#ffffff', 0.5, x0 - 0.5, -6, 0.8 + (age / 0.18) * 3); circle(g, c1, x0 - 0.5, -6, (1 - age / 0.18) * 1.1); }
+    for (let i = 0; i < 6; i++) {
+      const h = hash(i + b * 13), [x, y] = lob(x0 - 0.5, -6, -(7 + 15 * h) * (0.55 + 0.45 * k), -(6 + hash(i + b * 3) * 5), u);
+      g.globalAlpha = fadeOut(u) * k; paper(g, i % 2 ? c1 : c2, x, y, 1.5, c.t * 7 + i * 2.1 + b, Math.abs(Math.sin(c.t * 9 + i * 1.7 + b)));
+    }
+    { // streamer: head on a ballistic path, earlier samples as its curling tail, alternating dashes
+      const head = (v: number) => lob(x0 - 0.5, -6, -(22 + 6 * k), -14, Math.max(0, v)), pts: P[] = [];
+      for (let j = 0; j < 6; j++) { const q = head(u - j * 0.045); pts.push([q[0], q[1] + Math.sin(c.t * 14 - j * 1.4) * 0.9 * (j / 5)]); }
+      g.globalAlpha = fadeOut(u) * k; line(g, '#15151c', 1.6, ...pts);
+      for (let j = 0; j < 5; j++) line(g, j % 2 ? c1 : c2, 0.9, pts[j], pts[j + 1]);
+    }
+  }
+}
+
 const TRAILS: Record<string, (g: G, c: TrailCtx, k: number) => void> = {
   lightcycle: (g, c, k) => {
     const len = 18 + k * 28;
@@ -38,6 +71,7 @@ const TRAILS: Record<string, (g: G, c: TrailCtx, k: number) => void> = {
       g.globalAlpha = fade; rect(g, '#e6ffff', c.x0 - i - 2, -5, 2, .5);
     }
   },
+  fu_confetti: showtimeConfetti,
   sparks: (g, c, k) => stream(c, k, 1.6, 22, (i, a, x, y) => { alpha(g, a, k); rect(g, i % 3 ? '#ffd23b' : '#ff8a1a', x, y + a * a * 6, 0.7, 0.7); }),
   bubbles: (g, c, k) => stream(c, k, 0.8, 18, (i, a, x, y) => { alpha(g, a, k); g.strokeStyle = '#bfefff'; g.lineWidth = 0.35; g.beginPath(); g.arc(x, y - a * 5, 0.5 + (i % 3) * 0.3, 0, Math.PI * 2); g.stroke(); }),
   confetti: (g, c, k) => stream(c, k, 1, 20, (i, a, x, y) => { alpha(g, a, k); g.save(); g.translate(x, y + a * 4); g.rotate(c.t * 6 + i); rect(g, ['#ff2e93', '#ffd23b', '#00e5ff', '#7dffb0', '#a046ff'][i % 5], -0.5, -0.3, 1, 0.6); g.restore(); }),

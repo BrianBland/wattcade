@@ -37,11 +37,12 @@ import { Scorches } from './scorch';
 import { SCORCHED } from './scorchMath';
 import { isPosed } from './pool';
 import type { Weapon } from './kit';
-import { V, rng } from './util';
+import { V, deferPaints, endImportPaints, paintsDone, rng } from './util';
 import { Director, ZOOM, applyPose, setLook, type Pose, type Rect, type Stage } from './camera';
 import { shakeOffset } from './shake';
 import { Telegraphs } from './telegraph';
 import { FALL_S } from '../render/structureFx';
+import { warmScene } from '../../kit/warmScene';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean }
@@ -185,11 +186,16 @@ export class World3D {
    * loading card keeps drawing; `onStep` reports progress 0..1. Returns false if cancelled.
    */
   async load(level: TdLevel, cancelled: () => boolean, onStep: (k: number) => void = () => {}): Promise<boolean> {
+    const release = deferPaints(); // textures painted while loading fill in between frames
+    try { return await this.loadLevel(level, cancelled, onStep); } finally { release(); endImportPaints(); }
+  }
+  private async loadLevel(level: TdLevel, cancelled: () => boolean, onStep: (k: number) => void): Promise<boolean> {
     const pause = () => new Promise((r) => setTimeout(r, 0));
     this.clearLevel();
     this.level = level; this.geo = levelGeometry(level); this.stage = null; this.director.reset();
     setInset(ROAD_CUT); useLevel(level);
     onStep(0.05); await pause(); if (cancelled()) return false;
+    await paintsDone(); if (cancelled()) return false; // the models' textures, painted a slice at a time since import
     const groundJob = this.prepareGround(level);
     {
       const crowd = this.crowd ??= new Crowd(this.scene, (x, z) => this.terrain ? groundAt(x, z) : 0);
@@ -232,7 +238,9 @@ export class World3D {
     this.scene.updateMatrixWorld(true);
     cableRoutes(level);
     this.stage = null; this.director.reset(); this.aim(0);
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await paintsDone(); if (cancelled()) return false;
+    // every shader (shadow, bloom and render-target variants included) a few per frame, so the page keeps moving
+    await warmScene(this.scene, () => { this.renderer.shadowMap.needsUpdate = true; this.composer.render(); }, { cancelled });
     if (cancelled()) return false;
     this.overview();
     onStep(1);

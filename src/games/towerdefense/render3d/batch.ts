@@ -11,6 +11,7 @@
 // and any mesh whose geometry is replaced at runtime (lightning bolts): those draw as they always did.
 import * as THREE from 'three';
 import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
+import { painted } from './util';
 
 const HIDDEN_LAYER = 31;
 const SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', 'needsUpdate']);
@@ -45,6 +46,7 @@ export class Batcher {
   private textureKey(t: THREE.Texture): string {
     let k = this.texKey.get(t);
     if (k) return k;
+    painted(t); // its pixels are the key: finish it if it is still being painted
     const img = t.image as HTMLCanvasElement | undefined;
     if (img && typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
       const d = img.getContext('2d')?.getImageData(0, 0, img.width, img.height).data;

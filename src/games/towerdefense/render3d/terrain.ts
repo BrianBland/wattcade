@@ -2,7 +2,7 @@
 // the slab's cut edge, rocks, scrap and the zone's props, the hive's cave, bridges, build pads and loose gravel.
 // Shared by the game (world.ts) and the 3D test page (dev/td-3d.ts). Reads the map env.ts holds (setMap/useLevel).
 import * as THREE from 'three';
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, textureCanvas, stoneTex, type RGB } from './util';
+import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, painted, textureCanvas, stoneTex, type RGB } from './util';
 import { zoneOf, zoneProps, type Zone } from './zones';
 import { CUT_WALL, INSET, ROAD_HALF, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, type Grid } from './env';
 import { buildBridge } from './bridge';
@@ -460,6 +460,7 @@ export function bakeGroundPixels(): GroundPixels {
   setupGround();
   const ground = buildGround(), mat = ground.material as THREE.MeshStandardMaterial;
   const pixels = (texture: THREE.Texture) => {
+    painted(texture);
     const canvas = texture.image as OffscreenCanvas;
     return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
   };

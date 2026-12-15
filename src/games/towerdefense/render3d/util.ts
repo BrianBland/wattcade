@@ -40,17 +40,66 @@ export function textureCanvas(w: number, h: number) {
   return c;
 }
 
+// Painting a texture is a few hundred milliseconds of noise per 512² canvas, and the 3D modules paint dozens as they
+// load: done at once, that froze the page (the overworld the rider is still riding) for seconds. While loading (the
+// modules' import, until the first World3D.load ends, and every World3D.load), `paint` hands back the texture at once
+// and fills it a few rows at a time in short tasks between frames; `paintsDone()` resolves when every queued texture is
+// filled (World3D.load waits for it), and `painted(t)` finishes one now for code that reads its pixels. Otherwise
+// (mid-ride, so a model never shows blank) and in a worker (no document) it paints straight away.
+const PAINT_SLICE_MS = 6;
+let paintHolds = 1, importHold = true;
+/** Defer paints until the returned release is called (World3D.load). */
+export function deferPaints(): () => void {
+  paintHolds++;
+  let held = true;
+  return () => { if (held) { held = false; paintHolds--; } };
+}
+/** The 3D modules have loaded (the first World3D.load ended): paints made from now on, outside a load, are immediate. */
+export function endImportPaints() { if (importHold) { importHold = false; paintHolds--; } }
+const paintJobs = new Map<THREE.Texture, (until: number) => boolean>();
+let paintTimer: ReturnType<typeof setTimeout> | null = null;
+let paintWaiters: Array<() => void> = [];
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+function pumpPaints() {
+  paintTimer = null;
+  const until = clock() + PAINT_SLICE_MS;
+  for (const [t, job] of paintJobs) {
+    if (job(until)) paintJobs.delete(t);
+    if (clock() >= until) break;
+  }
+  if (paintJobs.size) paintTimer = setTimeout(pumpPaints, 0);
+  else { const w = paintWaiters; paintWaiters = []; for (const r of w) r(); }
+}
+/** Resolves once every texture `paint` has queued is filled. */
+export function paintsDone(): Promise<void> {
+  return paintJobs.size ? new Promise((r) => paintWaiters.push(r)) : Promise.resolve();
+}
+/** Fill `t` now if `paint` is still working on it (for code that reads its pixels). */
+export function painted(t: THREE.Texture) {
+  const job = paintJobs.get(t);
+  if (job) { job(Infinity); paintJobs.delete(t); }
+}
+
 export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, srgb = true) {
   const c = textureCanvas(w, h);
   const g = c.getContext('2d')!; const img = g.createImageData(w, h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = fn(x, y), i = (y * w + x) * 4;
-    img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  let y = 0;
+  const rows = (until: number) => {
+    for (; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = fn(x, y), i = (y * w + x) * 4;
+        img.data[i] = p[0]; img.data[i + 1] = p[1]; img.data[i + 2] = p[2]; img.data[i + 3] = 255;
+      }
+      if (y + 1 < h && clock() >= until) { y++; return false; }
+    }
+    g.putImageData(img, 0, 0); t.needsUpdate = true;
+    return true;
+  };
+  if (typeof document === 'undefined' || paintHolds <= 0) rows(Infinity);
+  else { paintJobs.set(t, rows); paintTimer ??= setTimeout(pumpPaints, 0); }
   return t;
 }
 /** weathered stone as Voronoi patches instead of plain noise: each patch its own shade (some warmer, some ashen),

@@ -282,8 +282,8 @@ export interface GameRenderer {
   setInsets?(insets: Insets): void;
   /** Await after mount before advancing the simulation or countdown. */
   ready?(): Promise<void>;
-  /** Optional: get everything the first frame of `snapshot` needs (scene built, shaders compiled, e.g. three's
-   *  `compileAsync`) without blocking the page for long, so the shell can load the game while the overworld keeps
+  /** Optional: get everything the first frame of `snapshot` needs (scene built, shaders compiled, e.g. with
+   *  `games/kit/warmScene.ts`) without blocking the page for long, so the shell can load the game while the overworld keeps
    *  moving. Called after ready(), before the first render. */
   prepare?(snapshot: unknown): Promise<void>;
   /** frameFraction, when supplied, is the fixed-step accumulator remainder in ticks. */

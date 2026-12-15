@@ -114,7 +114,23 @@ export type LocaleId =
   | 'alpine'
   | 'fair';
 
-export type ShowPhase = 'intro' | 'wave' | 'grade' | 'transition';
+/** `lobby`: backstage before the show (the Studio Wall; `inMenu()`), only on a fresh start. */
+export type ShowPhase = 'lobby' | 'intro' | 'wave' | 'grade' | 'transition';
+
+/** Backstage lobby (snapshot `lobby`, only while `phase === 'lobby'`): the Studio Wall and the pedal-to-start meter. */
+export interface SpinFuLobby {
+  /** Seconds backstage (the renderer's animation clock while the show hasn't started). */
+  t: number;
+  /** Start meter 0..1: fills while the rider spins at `minRpm` or more, drains when they stop. */
+  fill: number;
+  /** Smoothed live cadence. */
+  rpm: number;
+  minRpm: number;
+  /** First show ever (nothing on the wall yet): a simple welcome card instead of the wall. */
+  first: boolean;
+  /** The save's wall fields as the show starts (what render/studioWall.ts draws). */
+  wall: Pick<SpinFuSave, 'actsS' | 'actsS2' | 'pairingsCleared' | 'caughtSpecies'>;
+}
 
 export type WaveRank = 'S' | 'A' | 'B' | 'C';
 
@@ -351,7 +367,39 @@ export interface BannerState {
     bonus: number;
     isNewBest?: boolean;
     unitLabel?: string;
+    /** 0..1 share of the wave's judged time spent on cue (caps the rank, shown as "ON CUE 82%"). */
+    cuePct?: number;
+    /** The boss was still standing at the buzzer and bowed out ("SEE YOU NEXT ACT!"). */
+    bossBowed?: boolean;
   };
+}
+
+/** What the rider must change to get back on cue. */
+/** What the rider should change. `grind` = heavy act spun out: shift up, lower rpm, more force. */
+export type CueFix = 'none' | 'spin_up' | 'slow_down' | 'grind' | 'push' | 'ease_off';
+
+/** Live on-cue meter (PROMOTION.md §3.1). */
+export interface CueState {
+  /** True during a wave's active part (not the telegraph, count-in or curtains). */
+  active: boolean;
+  /** on = judged on cue; grace = not judged (just after a cue change) or a short dropout; off = judged off cue. */
+  state: 'on' | 'grace' | 'off';
+  fix: CueFix;
+  /** Live (fast-smoothed) cadence the meter judges. */
+  rpm: number;
+  /** Cadence band that counts (lo/hi absent = open-ended). */
+  lo?: number;
+  hi?: number;
+  cueRpm: number;
+  /** Power the rider is judged against (FTP fractions); absent = not judged on power (e.g. ERG-only). */
+  powerMin?: number;
+  powerMax?: number;
+  /** Running on-cue share of this wave's judged time, 0..1. */
+  pct: number;
+  /** Trainer is ERG-only: the meter judges cadence alone. */
+  erg: boolean;
+  /** A live cue call (HEAVE!, PUSH!!, SURGE!): the cue is asking for a surge right now. */
+  call?: string;
 }
 
 export interface ConveyorState {
@@ -443,6 +491,8 @@ export interface SpinFuSnapshot {
   phase: ShowPhase;
   phaseT: number;
   phaseDuration: number;
+  /** Present only backstage (`phase === 'lobby'`). */
+  lobby?: SpinFuLobby;
   waveNumber: number;
   episodeNumber: number;
   pairingId: string;
@@ -513,6 +563,8 @@ export interface SpinFuSnapshot {
   impacts: ImpactEvent[];
   mess: FloorMessItem[];
   audioCues: AudioCue[];
+  /** Live on-cue meter; absent in older sims. */
+  cue?: CueState;
   hooks: {
     cadence: number;
     powerFtp: number;
@@ -533,6 +585,12 @@ export interface SpinFuSave {
   discoveredSecrets?: string[];
   pairingsCleared?: string[];
   caughtSpecies?: string[];
+  /** Pairing ids ever S-ranked (the Studio Wall). */
+  actsS?: string[];
+  /** Pairing ids S-ranked on at least two different shows (Showstopper). */
+  actsS2?: string[];
+  /** Boss pairing ids ever KO'd (Boss Rush). */
+  bossesBeaten?: string[];
 }
 
 export interface SpinFuCheckpoint {
@@ -555,11 +613,33 @@ export interface SpinFuCheckpoint {
   inWarmup: boolean;
   warmupStep: number;
   sinceLoadingBreakS?: number;
+  /** Sum of graded waves' on-cue shares and how many waves were graded (for the ride's mean on-cue %). */
+  cueSum?: number;
+  cueWaves?: number;
+  /** Ride stats for achievements (PROMOTION.md §4). */
+  heavyS?: number;
+  spinS?: number;
+  /** S ranks on sprint waves (a subset of spinS). */
+  sprintS?: number;
+  surgeKos?: number;
+  guardBreaks?: number;
+  bestEncoreS?: number;
+  tugBestFoe?: number;
+  /** Pairing ids started this ride (act-specific summary keys show only for played acts). */
+  playedActs?: string[];
+  /** Pairing ids first S-ranked this ride (a second S on the same show doesn't count toward actsS2). */
+  actsSNewRide?: string[];
 }
 
 export interface SpinFuOpts {
   seed?: number;
   pairing?: string;
   winchCatch?: string;
+  /** Resume from a live checkpoint (skips the backstage lobby). */
   resume?: SpinFuCheckpoint;
+  /**
+   * Backstage lobby before the show (default true). False starts the curtains at once (card clips, timing tests).
+   * (Not `lobby`: the shell passes `simOpts.lobby` for the overworld hand-off.)
+   */
+  backstage?: boolean;
 }

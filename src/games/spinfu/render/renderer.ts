@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { NO_INSETS, type BikeState, type GameRenderer, type InputState, type Insets, type Profile } from '../../../contracts';
 import type { SpinFuSnapshot, WeaponId } from '../sim/types';
 import { climbLoadY, FACTORY_PRESS_X, PAIRING_BY_ID, surgeOrbitRadius } from '../sim/roster';
+import { motionScale } from '../../../core/feel';
 import { SpinFuAudio } from './audio';
 import { loadSpinFuFonts } from './fonts';
 import { buildCableCarRig, type CableCarRig } from './cablecar';
@@ -80,6 +81,8 @@ export class SpinFuRenderer implements GameRenderer {
   private width = 800;
   private height = 600;
   private profileColor = '#ff4a7e';
+  /** motionScale(profile): damps the off-cue sticker pulse for reduced-motion riders. */
+  private motion = 1;
   private ro: ResizeObserver | null = null;
 
   mount(
@@ -89,6 +92,7 @@ export class SpinFuRenderer implements GameRenderer {
     this.container = container;
     this.insets = ctx.insets ?? NO_INSETS;
     this.profileColor = ctx.profile.color || '#ff4a7e';
+    this.motion = motionScale(ctx.profile);
     this.width = Math.max(1, container.clientWidth || window.innerWidth || 800);
     this.height = Math.max(1, container.clientHeight || window.innerHeight || 600);
 
@@ -952,9 +956,10 @@ export class SpinFuRenderer implements GameRenderer {
     }
 
     // 8. Render 3D scene + Tailored Comic Overlay
-    this.renderer.render(this.scene, this.camera);
+    // Backstage the overlay covers everything with the Studio Wall: skip the 3D draw (fill rate).
+    if (snap.phase !== 'lobby') this.renderer.render(this.scene, this.camera);
     if (this.overlayCtx) {
-      drawOverlay(this.overlayCtx, this.width, this.height, computeLayout(this.width, this.height, this.insets), snap, projectedImpacts);
+      drawOverlay(this.overlayCtx, this.width, this.height, computeLayout(this.width, this.height, this.insets), snap, projectedImpacts, this.motion);
     }
   }
 

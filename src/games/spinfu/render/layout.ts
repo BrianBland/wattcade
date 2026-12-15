@@ -19,6 +19,16 @@ export interface SpinFuLayout {
   waveBar: Box;
   /** Combo / Fever badge tucked in upper-right safe zone. */
   combo: Box;
+  /** Live on-cue half-dial (needle + band wedge + state sticker + wave share), lower-left above the wave bar. */
+  cue: Box;
+  /** Dial radius inside `cue` (the art scales from a 112 px reference dial). */
+  cueR: number;
+}
+
+/** On-cue dial size from its radius: dial body (R + 14) above the hub, sticker + wave share (96) below, at R = 112. */
+export function cueBoxSize(r: number): { w: number; h: number } {
+  const s = r / 112;
+  return { w: Math.ceil(258 * s), h: Math.ceil(222 * s) };
 }
 
 export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayout {
@@ -38,6 +48,14 @@ export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayou
   const comboW = Math.min(190, Math.round(w * 0.25));
   const comboH = Math.min(68, Math.round(h * 0.12));
 
+  const waveBarY = top + h - pad - waveBarH;
+  const headerBottom = top + pad + headerH;
+  // Dial radius: fits the width beside nothing else (lower-left) and the height between header and wave bar.
+  let cueR = Math.round(Math.max(44, Math.min(104, Math.min(w, h) * 0.12)));
+  while (cueR > 30 && cueBoxSize(cueR).h > waveBarY - 12 - (headerBottom + 10)) cueR -= 2;
+  while (cueR > 30 && cueBoxSize(cueR).w > w * 0.45) cueR -= 2;
+  const cueSize = cueBoxSize(cueR);
+
   return {
     safe: { x: left, y: top, w, h },
     header: {
@@ -54,7 +72,7 @@ export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayou
     },
     waveBar: {
       x: left + Math.round(w * 0.14),
-      y: top + h - pad - waveBarH,
+      y: waveBarY,
       w: Math.max(120, Math.round(w * 0.72)),
       h: waveBarH,
     },
@@ -64,5 +82,12 @@ export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayou
       w: comboW,
       h: comboH,
     },
+    cue: {
+      x: left + pad,
+      y: Math.max(headerBottom + 10, waveBarY - 12 - cueSize.h),
+      w: cueSize.w,
+      h: cueSize.h,
+    },
+    cueR,
   };
 }

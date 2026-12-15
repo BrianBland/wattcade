@@ -50,11 +50,53 @@ export const scenarios: Array<{
       return fail;
     },
   },
+  // Phase 0 (docs/spinfu/PROMOTION.md §3): the show judges effort. A flat zone-2 rider earns S only on feather and
+  // on-band cruise waves; a rider who answers every cue earns S almost everywhere and KOs every boss.
   {
+    name: 'z2-s-rank-ceiling',
+    script: 'z2',
+    minutes: 30,
+    seed: 1,
+    assert(summary, _stats, run) {
+      const fail: string[] = [];
+      const waves = run.events.filter((e) => e.type === 'wave-clear');
+      // Positive baseline: the ride ran a full show and z2 still earns some S ranks (the cap isn't blanket).
+      if (waves.length < 30) fail.push(`expected >= 30 graded waves, got ${waves.length}`);
+      if (Number(summary.sRanks) < 3) fail.push(`z2 should still S some feather/cruise waves, got ${summary.sRanks}`);
+      if (!(Number(summary.cuePct) > 0)) fail.push(`expected a positive mean on-cue %, got ${summary.cuePct}`);
+      // Ceiling: zone 2 doesn't earn S on effort waves.
+      if (Number(summary.sRankPct) > 45) fail.push(`z2 S-rank share should be <= 45%, got ${summary.sRankPct}%`);
+      const hardS = waves.filter((e) => e.data?.rank === 'S' && ['heavy', 'sprint', 'boss'].includes(String(e.data?.weightClass))).length;
+      if (hardS > 0) fail.push(`z2 should earn no S on heavy/sprint/boss waves, got ${hardS}`);
+      if (Number(summary.bosses) > 1) fail.push(`z2 should KO at most 1 boss, got ${summary.bosses}`);
+      return fail;
+    },
+  },
+  {
+    name: 'follow-cue-s-rank-floor',
+    script: 'follow-cue',
+    minutes: 30,
+    seed: 1,
+    assert(summary, _stats, run) {
+      const fail: string[] = [];
+      const waves = run.events.filter((e) => e.type === 'wave-clear');
+      // Positive baseline: a full show with bosses in it, so the floor below isn't vacuous.
+      if (waves.length < 30) fail.push(`expected >= 30 graded waves, got ${waves.length}`);
+      const bossWaves = waves.filter((e) => e.data?.weightClass === 'boss').length;
+      if (bossWaves < 2) fail.push(`expected >= 2 boss waves in 30 min, got ${bossWaves}`);
+      if (Number(summary.sRankPct) < 85) fail.push(`follow-cue S-rank share should be >= 85%, got ${summary.sRankPct}%`);
+      if (Number(summary.cuePct) < 90) fail.push(`follow-cue should be on cue >= 90%, got ${summary.cuePct}%`);
+      if (Number(summary.bosses) < bossWaves) fail.push(`follow-cue should KO every boss (${summary.bosses}/${bossWaves})`);
+      return fail;
+    },
+  },
+  {
+    // An idle rider never leaves the backstage lobby (test/lobby.test.ts); this checks a stalled rider mid-show.
     name: 'idle-no-gameover',
     script: 'idle',
     minutes: 2,
     seed: 3,
+    simOpts: { backstage: false },
     assert(summary, _stats, run) {
       const fail: string[] = [];
       if (run.isOver) fail.push('idle riding should never trigger game over');

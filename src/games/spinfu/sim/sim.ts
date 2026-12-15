@@ -2,12 +2,13 @@
 // and Continuous Conveyor-Belt Sprint waves (Buzzsaw Logs, Office Shredder, Cheese Grater).
 // Pure TypeScript: no DOM, no Three.js, no Preact, no Math.random/Date.now.
 import type { GameContext, GameHud, GameSim, Seconds } from '../../../contracts';
-import { motionScale } from '../../../core/feel';
+import { fastCadence, motionScale } from '../../../core/feel';
 import { createDirectorState, pickNextWave, type DirectorState } from './director';
 import { canObserve, DEFAULT_CALIB, levelForWave, observeK, priorK } from './resistance';
 import {
   BALANCE_MAX_STACK,
   TUG_PIT_HALF,
+  TUG_RIDER_HOME_X,
   TUG_RIVAL_HOME_X,
   TUG_TRAVEL,
   climbLoadY,
@@ -23,6 +24,8 @@ import type {
   AudioCue,
   AudioCueKind,
   CrowdReaction,
+  CueFix,
+  CueState,
   DebrisKind,
   DebrisState,
   EnemyId,
@@ -65,6 +68,10 @@ const RANK_LABELS: Record<WaveRank, string> = {
 };
 
 const RANK_BONUS: Record<WaveRank, number> = { S: 500, A: 300, B: 150, C: 75 };
+const RANK_ORDER: Record<WaveRank, number> = { S: 3, A: 2, B: 1, C: 0 };
+function worseRank(a: WaveRank, b: WaveRank): WaveRank {
+  return RANK_ORDER[a] <= RANK_ORDER[b] ? a : b;
+}
 
 const CONFETTI_COLORS = ['#ff3b6b', '#ffd836', '#2de2a6', '#4bc6ff', '#c75bff', '#ff8a2b'];
 const BALLOON_COLORS = ['#ff3b6b', '#00d9ff', '#b4ff39', '#ff9900', '#c75bff'];
@@ -195,21 +202,58 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     balanceEncoreMaxS: ctx.tuning.num('balanceEncoreMaxS', 60, 0, 180, 5, 'Tightrope: longest overtime encore once the normal wave time is up (ends earlier when the last plate falls)'),
     balanceEncoreRampS: ctx.tuning.num('balanceEncoreRampS', 12, 2, 120, 1, 'Tightrope: encore seconds per extra step of difficulty'),
     balanceEncoreGust: ctx.tuning.num('balanceEncoreGust', 0.4, 0, 1, 0.02, 'Tightrope: extra gust push in the encore (an uncountered gust knocks plates off)'),
-    balanceEncoreJitter: ctx.tuning.num('balanceEncoreJitter', 0.012, 0, 0.1, 0.002, 'Tightrope: unpredictable platter wobble added per encore second (so nobody balances forever)'),
+    balanceEncoreJitter: ctx.tuning.num('balanceEncoreJitter', 0.034, 0, 0.1, 0.002, 'Tightrope: unpredictable platter wobble added per encore second (so nobody balances forever)'),
     balanceRamp: ctx.tuning.num('balanceRamp', 1, 0, 2, 0.1, 'Tightrope: how fast the act gets harder (narrower sweet spot, stronger sway and gusts)'),
     factoryGuardBreakS: ctx.tuning.num('factoryGuardBreakS', 3.2, 1, 6, 0.2, 'Factory siege: seconds the rival stays stunned after its guard breaks'),
     factoryLaneRivalSpin: ctx.tuning.num('factoryLaneRivalSpin', 2.4, 1, 8, 0.2, 'Duck tug-of-war: rival glove spin (rad/s)'),
     factoryLaneRivalGapS: ctx.tuning.num('factoryLaneRivalGapS', 1.0, 0.5, 2.5, 0.05, 'Duck tug-of-war: seconds between rival ducks at wave start'),
     factoryLaneRivalMinGapS: ctx.tuning.num('factoryLaneRivalMinGapS', 0.85, 0.4, 2, 0.02, 'Duck tug-of-war: fastest rival duck spawn gap late in the wave'),
     factoryLaneRivalSpeed: ctx.tuning.num('factoryLaneRivalSpeed', 0.85, 0.4, 1.5, 0.05, 'Duck tug-of-war: rival duck speed relative to yours'),
-    factoryLanePressureDps: ctx.tuning.num('factoryLanePressureDps', 0.034, 0.005, 0.12, 0.002, 'Duck tug-of-war: tower damage per second with your front line at the rival gate'),
-    tugRate: ctx.tuning.num('tugRate', 0.55, 0.1, 2, 0.05, 'Rope tug: rope travel per second per unit of pull difference'),
+    factoryLanePressureDps: ctx.tuning.num('factoryLanePressureDps', 0.012, 0.004, 0.12, 0.002, 'Duck tug-of-war: tower damage per second with your front line at the rival gate'),
+    tugRate: ctx.tuning.num('tugRate', 0.8, 0.1, 2, 0.05, 'Rope tug: rope travel per second per unit of pull difference'),
     tugRivalPull: ctx.tuning.num('tugRivalPull', 0.8, 0.4, 1.4, 0.02, 'Rope tug: rival steady pull (your pull is ~1 at target power and cue cadence)'),
     tugHeavePull: ctx.tuning.num('tugHeavePull', 1.32, 0.8, 2, 0.02, 'Rope tug: rival pull during a HEAVE (answer it with a surge)'),
     tugHeaveGapS: ctx.tuning.num('tugHeaveGapS', 7.5, 3, 20, 0.5, 'Rope tug: seconds between rival heaves'),
     tugHeaveS: ctx.tuning.num('tugHeaveS', 2.4, 0.5, 5, 0.1, 'Rope tug: length of a rival heave'),
-    tugFoeStep: ctx.tuning.num('tugFoeStep', 0.05, 0, 0.15, 0.01, 'Rope tug: extra steady pull for each bigger foe (ducks → piggy banks → Duckzilla → golden Duckzilla)'),
+    tugFoeStep: ctx.tuning.num('tugFoeStep', 0.05, 0, 0.15, 0.0025, 'Rope tug: extra steady pull for each bigger foe (ducks → piggy banks → Duckzilla → golden Duckzilla)'),
     factoryLaneTowerDmg: ctx.tuning.num('factoryLaneTowerDmg', 0.08, 0.01, 0.2, 0.005, 'Duck tug-of-war: tower damage per duck that reaches the rival'),
+    // On-cue grading (PROMOTION.md §3): the show judges effort, not just pedalling.
+    cueEasyCap: ctx.tuning.num('cueEasyCap', 1.3, 1, 2, 0.05, 'On cue: feather waves are on cue up to this multiple of the target power (rewards easing off)'),
+    cuePowerFrac: ctx.tuning.num('cuePowerFrac', 0.8, 0.5, 1.1, 0.01, 'On cue: cruise and swarm waves need at least this share of the target power'),
+    cueHeavyFrac: ctx.tuning.num('cueHeavyFrac', 0.9, 0.5, 1.1, 0.01, 'On cue: heavy, sprint and boss waves need at least this share of the target power'),
+    cueGraceS: ctx.tuning.num('cueGraceS', 2.5, 0, 8, 0.5, 'On cue: seconds not judged after each cue change (wave start, tempo shift)'),
+    cueDropoutS: ctx.tuning.num('cueDropoutS', 1, 0, 3, 0.1, 'On cue: off-cue blips shorter than this still count as on cue (BLE dropouts)'),
+    sprintCueRpm: ctx.tuning.num('sprintCueRpm', 95, 70, 130, 1, 'On cue (ERG-only trainers): sprint waves need at least this cadence, since ERG holds the watts'),
+    rankCueS: ctx.tuning.num('rankCueS', 0.8, 0, 1, 0.01, 'Wave rank: on-cue share needed for an S'),
+    rankCueA: ctx.tuning.num('rankCueA', 0.6, 0, 1, 0.01, 'Wave rank: on-cue share needed for an A'),
+    rankCueB: ctx.tuning.num('rankCueB', 0.35, 0, 1, 0.01, 'Wave rank: on-cue share needed for a B'),
+    bossEffortMin: ctx.tuning.num('bossEffortMin', 0.45, 0.1, 1, 0.05, 'Bosses: least damage multiplier (effort = power / target, ERG: cadence / cue)'),
+    bossEffortMax: ctx.tuning.num('bossEffortMax', 1.0, 1, 2, 0.05, 'Bosses: most damage multiplier (1 = riding over the target earns nothing extra)'),
+    bossEffortPow: ctx.tuning.num('bossEffortPow', 2, 1, 3, 0.25, 'Bosses: damage scales with effort to this power (2 = riding at 70% of the target deals about half damage)'),
+    bossHpScale: ctx.tuning.num('bossHpScale', 1.3, 0.5, 3, 0.05, 'Bosses: orbit boss HP multiplier (with effort-scaled damage, sets how hard a KO is)'),
+    bossSiegeKoCuts: ctx.tuning.num('bossSiegeKoCuts', 7, 2, 12, 0.5, 'Rival Mech boss: effort-weighted breaches (cuts × effort) that KO it by the buzzer'),
+    bossChompKoCuts: ctx.tuning.num('bossChompKoCuts', 50, 4, 80, 1, 'Gator King boss: effort-weighted chomps (cuts × effort) that KO it by the buzzer'),
+    comboOffCueS: ctx.tuning.num('comboOffCueS', 3, 1, 10, 0.5, 'Seconds off cue that break the combo'),
+    // Cue calls (PROMOTION.md §5, tuned 2026-12-13): moments where the cue itself asks for a surge.
+    cueCallGraceS: ctx.tuning.num('cueCallGraceS', 1.2, 0, 4, 0.1, 'On cue: seconds not judged when a cue call (HEAVE!, PUSH!!) starts or ends'),
+    surgeRunnerGapS: ctx.tuning.num('surgeRunnerGapS', 35, 6, 90, 1, 'Orbit: least seconds between SURGE! calls (each brings one Golden Surge Runner)'),
+    surgeRunnerGapJitterS: ctx.tuning.num('surgeRunnerGapJitterS', 10, 0, 30, 1, 'Orbit: random extra seconds between SURGE! calls'),
+    tugAnswerFtp: ctx.tuning.num('tugAnswerFtp', 1.3, 1, 1.8, 0.02, 'Rope tug: power the HEAVE! call asks for, as a multiple of the stage target'),
+    tugAnswerRpm: ctx.tuning.num('tugAnswerRpm', 14, 4, 30, 1, 'Rope tug (ERG-only): rpm over the cue the HEAVE! call asks for'),
+    tugHoldS: ctx.tuning.num('tugHoldS', 0.8, 0.2, 5, 0.1, 'Rope tug: your pull follows your effort over about this many seconds (spikes count less than held power)'),
+    tugPullMax: ctx.tuning.num('tugPullMax', 1.35, 1, 2, 0.05, 'Rope tug: most pull (effort = power / target) a surge can add'),
+    tugSlip: ctx.tuning.num('tugSlip', 0.6, 0.2, 1, 0.05, 'Rope tug: pull multiplier while spinning out over the grind band'),
+    tugErgGain: ctx.tuning.num('tugErgGain', 1.6, 1, 3, 0.1, 'Rope tug (ERG-only): pull gained per unit of cadence over the cue (ERG holds the watts)'),
+    lanePushGapS: ctx.tuning.num('lanePushGapS', 7, 3, 20, 0.5, 'Duck tug-of-war: least seconds between PUSH!! calls'),
+    lanePushJitterS: ctx.tuning.num('lanePushJitterS', 3, 0, 10, 0.5, 'Duck tug-of-war: random extra seconds between PUSH!! calls'),
+    lanePushS: ctx.tuning.num('lanePushS', 6, 2, 12, 0.5, 'Duck tug-of-war: length of a PUSH!! call (megas only stamp during one)'),
+    lanePushFtp: ctx.tuning.num('lanePushFtp', 1.3, 1.05, 1.8, 0.02, 'Duck tug-of-war: power the PUSH!! call asks for, as a multiple of the stage target'),
+    balanceCueTol: ctx.tuning.num('balanceCueTol', 8, 3, 20, 1, 'Tightrope: rpm either side of the lean cue that counts as on cue'),
+    balanceCueGain: ctx.tuning.num('balanceCueGain', 1, 0, 1.5, 0.05, 'Tightrope: share of the sway and gusts the lean cue counters (1 = all of the visible push)'),
+    // Backstage lobby (the Studio Wall before the show): the rider starts the show by pedalling (or A / Start show).
+    lobbyStartRpm: ctx.tuning.num('lobbyStartRpm', 50, 20, 90, 1, 'Backstage: cadence that fills the start meter'),
+    lobbyStartS: ctx.tuning.num('lobbyStartS', 10, 0.5, 20, 0.5, 'Backstage: seconds of pedalling at the start cadence that begin the show'),
+    lobbyFirstStartS: ctx.tuning.num('lobbyFirstStartS', 4, 0.5, 20, 0.5, "Backstage: the same on a rider's first show (a short welcome card, nothing on the wall yet)"),
   };
 
   const saved = ctx.load<SpinFuSave>() ?? {
@@ -224,6 +268,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   const discoveredSecrets = new Set<string>(saved.discoveredSecrets ?? []);
   const pairingsCleared = new Set<string>(saved.pairingsCleared ?? []);
   const caughtSpecies = new Set<string>(saved.caughtSpecies ?? []);
+  // Lifetime sets (achievements read their sizes with `max`, so re-adding after a checkpoint/resume never double counts).
+  const actsS = new Set<string>(saved.actsS ?? []);
+  const actsS2 = new Set<string>(saved.actsS2 ?? []);
+  // Acts first S-ranked on this show (carried through live checkpoints): only an S on a later show adds to actsS2.
+  const actsSNewRide = new Set<string>(opts?.resume?.actsSNewRide ?? []);
+  const bossesBeaten = new Set<string>(saved.bossesBeaten ?? []);
 
   const calibTuning = () => ({
     ...DEFAULT_CALIB,
@@ -259,6 +309,20 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let bossesDefeated = resume?.bossesDefeated ?? 0;
   let combo = 0;
   let bestCombo = resume?.bestCombo ?? 0;
+  // Ride stats for achievements (docs/spinfu/PROMOTION.md §4); carried through live checkpoints.
+  let heavyS = resume?.heavyS ?? 0;
+  let spinS = resume?.spinS ?? 0;
+  let sprintS = resume?.sprintS ?? 0;
+  let surgeKos = resume?.surgeKos ?? 0;
+  let guardBreaks = resume?.guardBreaks ?? 0;
+  let bestEncoreS = resume?.bestEncoreS ?? 0;
+  let tugBestFoe = resume?.tugBestFoe ?? 0;
+  // Acts started this ride: niche stats only reach the summary when their act was played.
+  const playedActs = new Set<string>(resume?.playedActs ?? []);
+  // A live swap disposes the old sim first, which already banked this ride's KOs/boss KOs into the save:
+  // take them back out of the baseline so the resumed sim doesn't add them twice.
+  const baseTotalKos = Math.max(0, (saved.totalKos ?? 0) - (resume?.totalKos ?? 0));
+  const baseBossesDefeated = Math.max(0, (saved.bossesDefeated ?? 0) - (resume?.bossesDefeated ?? 0));
   let hype = resume?.hype ?? 45;
   let ratingsPct = resume?.ratingsPct ?? 72;
 
@@ -356,6 +420,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let tugRivalForce = 0;
   let tugLosses = 0;
   let tugCreakAccum = 0;
+  let tugSlipWordCd = 0;
+  // Duck tug-of-war PUSH!! calls (megas only stamp during one).
+  let lanePushLeftS = 0;
+  let lanePushCd = 0;
   let factoryCharge = 0;
   let factoryPowerAccum = 0;
   let factoryPowerSamples = 0;
@@ -369,6 +437,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let balanceJitter = 0;
   let balanceJitterTarget = 0;
   let balanceJitterT = 0;
+  /** The part of the platter sway a rider can see coming (sine sway + gusts); the lean cue counters it. */
+  let balanceVisibleSway = 0;
   let windDir: -1 | 0 | 1 = 0;
   let windTimer = 7.5;
   let windFlip = 1;
@@ -417,9 +487,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     { id: 'piranha_barrel', label: 'PIRANHA BARREL', tier: 'uncommon', weight: 5, pullMass: 1.12, rotY: 0.2, scale: 1.1, debrisKind: 'fish_bone', debrisColors: ['#ffffff', '#ff3b5c', '#38e8ff'] },
     { id: 'sunken_clock', label: 'SUNKEN ALARM', tier: 'uncommon', weight: 5, pullMass: 1.05, rotY: 0.22, scale: 1.12, debrisKind: 'bell', debrisColors: ['#ffd836', '#ff2e44'] },
     { id: 'tax_cabinet', label: 'TAX CABINET', tier: 'uncommon', weight: 5, pullMass: 1.16, rotY: 0.25, scale: 1.12, debrisKind: 'paper_sheet', debrisColors: ['#ffffff', '#fffbe6', '#ffe8ec'] },
-    // Rare / Legendary (~7.5% total — genuinely exciting when hooked!)
-    { id: 'mystery_ufo', label: 'MYSTERY UFO', tier: 'rare', weight: 2.0, pullMass: 1.24, rotY: 0.25, scale: 1.22, debrisKind: 'star', debrisColors: ['#66ff33', '#00f0ff', '#ffd836'] },
-    { id: 'yellow_sub', label: 'YELLOW SUBMARINE', tier: 'rare', weight: 2.0, pullMass: 1.22, rotY: Math.PI * 0.5, scale: 1.2, debrisKind: 'bubble', debrisColors: ['#ffd836', '#ff3b5c', '#00f0ff'] },
+    // Rare / Legendary (~1.9% total, ~1% each: about one ride in nine lands a given rare; tuned 2026-12-13)
+    { id: 'mystery_ufo', label: 'MYSTERY UFO', tier: 'rare', weight: 1.0, pullMass: 1.24, rotY: 0.25, scale: 1.22, debrisKind: 'star', debrisColors: ['#66ff33', '#00f0ff', '#ffd836'] },
+    { id: 'yellow_sub', label: 'YELLOW SUBMARINE', tier: 'rare', weight: 1.0, pullMass: 1.22, rotY: Math.PI * 0.5, scale: 1.2, debrisKind: 'bubble', debrisColors: ['#ffd836', '#ff3b5c', '#00f0ff'] },
   ];
   let currentWinchVariant = 0;
   let lastWinchVariant = -1;
@@ -436,6 +506,242 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       };
     }
     return { cueRpm: p.cueRpm, rpmMin: p.rpmMin, rpmMax: p.rpmMax };
+  }
+
+  // ---------------------------------------------------------------- On-cue meter (PROMOTION.md §3.1)
+  // Each tick of a wave's active part judges whether the rider is riding the cue: cadence band and power by class.
+  // ERG-only trainers hold the watts, so there the meter judges cadence alone.
+  type CueRule = 'easy' | 'band' | 'spin' | 'heavy' | 'sprint';
+  interface CueSpec {
+    rule: CueRule;
+    lo?: number;
+    hi?: number;
+    cueRpm: number;
+    powerMin?: number;
+    powerMax?: number;
+    erg: boolean;
+  }
+  function ergOnlyTrainer(): boolean {
+    const caps = ctx.trainerCapabilities?.();
+    return Boolean(caps && caps.resistance === false && caps.erg === true);
+  }
+  function waveTargetFtpNow(): number {
+    return Math.max(0.35, currentPairing.targetFtp * tun.intensityScale());
+  }
+  function cueRule(): CueRule {
+    switch (currentPairing.weightClass) {
+      case 'feather': return 'easy';
+      case 'cruise': return 'band';
+      case 'swarm': return 'spin';
+      case 'heavy': return 'heavy';
+      case 'sprint': return 'sprint';
+      // Boss sub-phases: a capped band is a grind (heavy rules), an open-ended one a sprint.
+      default: return activeCadenceBand().rpmMax !== undefined ? 'heavy' : 'sprint';
+    }
+  }
+  /**
+   * A cue call: a moment where the cue asks for a surge (PROMOTION.md §5, tuned 2026-12-13). Grade/resistance riders
+   * answer with power (`ftpMult` × target), ERG-only riders with cadence (`rpm`). Judged calls (HEAVE!, PUSH!!) are
+   * part of the on-cue spec; an optional one (SURGE! for a Golden Surge Runner) only lifts the band so answering it
+   * never reads as off cue.
+   */
+  interface CueCall {
+    word: string;
+    ftpMult: number;
+    rpm: number;
+    rpmLo: number;
+    /** ERG-only cap while the call is live (absent = open-ended). */
+    rpmHi?: number;
+    judged: boolean;
+  }
+  /** A Golden Surge Runner is orbiting out on the rim (its SURGE! call is live until it starts to flee). */
+  function surgeCallLive(): boolean {
+    return enemies.some((e) => e.isGolden && e.orbitLife > 1.1 && e.state === 'approach');
+  }
+  function cueCall(): CueCall | null {
+    if (phase !== 'wave' || subPhase === 'telegraph') return null;
+    const p = currentPairing;
+    if (p.mode === 'tug') {
+      if (tugResetS > 0 || tugHeave === 0) return null;
+      const rpm = p.cueRpm + Math.round(tun.tugAnswerRpm());
+      return { word: 'HEAVE!', ftpMult: tun.tugAnswerFtp(), rpm, rpmLo: rpm - 4, rpmHi: rpm + 6, judged: true };
+    }
+    if (p.id === 'duck_lanewar') {
+      if (lanePushLeftS <= 0) return null;
+      const rpm = p.sprintCueRpm ?? p.cueRpm + 14;
+      return { word: 'PUSH!!', ftpMult: tun.lanePushFtp(), rpm, rpmLo: p.sprintRpmMin ?? rpm - 6, judged: true };
+    }
+    if (p.mode === 'orbit' && surgeCallLive()) {
+      const delta = Math.max(6, tun.surgeRpmDelta());
+      const rpm = activeCadenceBand().cueRpm + delta + 2;
+      return { word: 'SURGE!', ftpMult: Math.max(1.1, tun.surgeFtpMult()) + 0.04, rpm, rpmLo: rpm - 4, judged: false };
+    }
+    return null;
+  }
+  /** Tightrope lean cue: the cadence that counters the visible sway and gusts (tilt = (rpm - cue) / 22 + sway). */
+  function balanceLeanRpm(): number {
+    const band = activeCadenceBand();
+    const lean = band.cueRpm - 22 * balanceVisibleSway * tun.balanceCueGain();
+    return Math.round(Math.max(band.rpmMin - 16, Math.min((band.rpmMax ?? band.cueRpm + 20) + 16, lean)));
+  }
+  function cueSpec(): CueSpec {
+    const base = baseCueSpec();
+    const call = cueCall();
+    if (call) {
+      if (base.erg) {
+        if (call.judged) return { ...base, lo: call.rpmLo, hi: call.rpmHi, cueRpm: call.rpm };
+        // Optional surge: lift the cap so answering it never reads as spinning out.
+        return { ...base, ...(base.hi !== undefined ? { hi: Math.max(base.hi, call.rpm + 8) } : {}), cueRpm: base.cueRpm };
+      }
+      if (call.judged) return { ...base, powerMin: waveTargetFtpNow() * call.ftpMult * tun.cueHeavyFrac() };
+      return base;
+    }
+    if (currentPairing.mode === 'balance' && phase === 'wave') {
+      // Lean against the sway: the cue moves with the gusts so a rider who reads them can keep the platter level.
+      const lean = balanceLeanRpm();
+      const tol = Math.round(tun.balanceCueTol());
+      return { ...base, lo: lean - tol, hi: lean + tol, cueRpm: lean };
+    }
+    return base;
+  }
+  /** Judge key: what counts as a cue change (grace). Moving cues (the tightrope lean) key on the gust, not the rpm. */
+  function cueKeyOf(spec: CueSpec): string {
+    const call = cueCall();
+    if (currentPairing.mode === 'balance') return `bal|${windDir}|${balanceEncore ? 1 : 0}`;
+    return `${spec.rule}|${call?.judged ? call.word : ''}|${spec.lo ?? ''}|${spec.hi ?? ''}|${spec.powerMin?.toFixed(3) ?? ''}|${spec.powerMax?.toFixed(3) ?? ''}`;
+  }
+  function baseCueSpec(): CueSpec {
+    const band = activeCadenceBand();
+    const rule = cueRule();
+    const target = waveTargetFtpNow();
+    if (ergOnlyTrainer()) {
+      if (rule === 'spin') return { rule, lo: band.rpmMin, cueRpm: band.cueRpm, erg: true };
+      if (rule === 'sprint') {
+        // A rhythm-capped act (e.g. Gator Act 1) keeps the raised floor under its ceiling.
+        const cap = band.rpmMax;
+        const lo = Math.min(Math.max(band.rpmMin, Math.round(tun.sprintCueRpm())), cap !== undefined ? cap - 4 : Infinity);
+        const cueRpm = cap !== undefined ? Math.min(Math.max(band.cueRpm, lo + 2), cap - 1) : Math.max(band.cueRpm, lo + 5);
+        return { rule, lo, cueRpm, erg: true };
+      }
+      return { rule, lo: band.rpmMin, hi: band.rpmMax, cueRpm: band.cueRpm, erg: true };
+    }
+    switch (rule) {
+      case 'easy':
+        return { rule, lo: band.rpmMin, hi: band.rpmMax, cueRpm: band.cueRpm, powerMax: target * tun.cueEasyCap(), erg: false };
+      case 'band':
+        return { rule, lo: band.rpmMin, hi: band.rpmMax, cueRpm: band.cueRpm, powerMin: target * tun.cuePowerFrac(), erg: false };
+      case 'spin':
+        return { rule, lo: band.rpmMin, cueRpm: band.cueRpm, powerMin: target * tun.cuePowerFrac(), erg: false };
+      case 'heavy':
+        return { rule, hi: band.rpmMax, cueRpm: band.cueRpm, powerMin: target * tun.cueHeavyFrac(), erg: false };
+      case 'sprint':
+        return { rule, lo: band.rpmMin, cueRpm: band.cueRpm, powerMin: target * tun.cueHeavyFrac(), erg: false };
+    }
+  }
+  function cueFixFor(spec: CueSpec, rpm: number, ftp: number): CueFix {
+    if (spec.lo !== undefined && rpm < spec.lo) return 'spin_up';
+    if (spec.hi !== undefined && rpm > spec.hi) return spec.rule === 'heavy' ? 'grind' : 'slow_down';
+    if (spec.powerMin !== undefined && ftp < spec.powerMin) return 'push';
+    if (spec.powerMax !== undefined && ftp > spec.powerMax) return 'ease_off';
+    return 'none';
+  }
+  /** Boss effort multiplier: power / target (ERG-only: cadence / cue), clamped. */
+  function bossEffort(rpm: number, ftp: number): number {
+    const raw = ergOnlyTrainer() ? rpm / Math.max(1, activeCadenceBand().cueRpm) : ftp / waveTargetFtpNow();
+    const eff = Math.pow(Math.max(0, Number.isFinite(raw) ? raw : 0), tun.bossEffortPow());
+    return Math.max(tun.bossEffortMin(), Math.min(tun.bossEffortMax(), eff));
+  }
+  function bossEffortMean(): number {
+    return bossEffortT > 0 ? bossEffortSum / bossEffortT : tun.bossEffortMin();
+  }
+  let cueRpmLive = 0;
+  let cueKey = '';
+  let cueBaseKey = '';
+  let cueGraceLeftS = 0;
+  let cueOnS = 0;
+  let cueJudgedS = 0;
+  let cueOffStreakS = 0;
+  let cueComboBroken = false;
+  let cueStateNow: CueState['state'] = 'grace';
+  let cueFixNow: CueFix = 'none';
+  let cueActive = false;
+  // Mean effort over boss-wave active time (non-orbit bosses fall to cuts × effort).
+  let bossEffortSum = 0;
+  let bossEffortT = 0;
+  let cueSum = resume?.cueSum ?? 0;
+  let cueWaves = resume?.cueWaves ?? 0;
+  function waveCuePct(): number {
+    return cueJudgedS > 0 ? Math.max(0, Math.min(1, cueOnS / cueJudgedS)) : 1;
+  }
+  function resetWaveCue(): void {
+    cueKey = '';
+    cueBaseKey = '';
+    cueGraceLeftS = 0;
+    cueOnS = 0;
+    cueJudgedS = 0;
+    cueOffStreakS = 0;
+    cueComboBroken = false;
+    cueStateNow = 'grace';
+    cueFixNow = 'none';
+    cueActive = false;
+    bossEffortSum = 0;
+    bossEffortT = 0;
+  }
+  function judgeCue(dt: Seconds, ftp: number): void {
+    cueActive = true;
+    const spec = cueSpec();
+    const base = baseCueSpec();
+    const baseKey = `${base.rule}|${base.lo ?? ''}|${base.hi ?? ''}|${base.powerMin?.toFixed(3) ?? ''}|${base.powerMax?.toFixed(3) ?? ''}`;
+    const key = cueKeyOf(spec);
+    if (baseKey !== cueBaseKey) {
+      // The wave's own cue changed (wave start, tempo shift): full grace.
+      cueBaseKey = baseKey;
+      cueKey = key;
+      cueGraceLeftS = tun.cueGraceS();
+      cueOffStreakS = 0;
+    } else if (key !== cueKey) {
+      // A call started or ended (HEAVE!, PUSH!!, a gust): a short reaction window.
+      cueKey = key;
+      cueGraceLeftS = Math.max(cueGraceLeftS, tun.cueCallGraceS());
+      cueOffStreakS = 0;
+    }
+    const fix = cueFixFor(spec, cueRpmLive, ftp);
+    cueFixNow = fix;
+    if (currentPairing.weightClass === 'boss') {
+      bossEffortSum += bossEffort(cueRpmLive, ftp) * dt;
+      bossEffortT += dt;
+    }
+    if (cueGraceLeftS > 0) {
+      cueGraceLeftS = Math.max(0, cueGraceLeftS - dt);
+      cueStateNow = 'grace';
+      return;
+    }
+    cueJudgedS += dt;
+    if (fix === 'none') {
+      cueOnS += dt;
+      cueOffStreakS = 0;
+      cueComboBroken = false;
+      cueStateNow = 'on';
+      return;
+    }
+    const prevStreak = cueOffStreakS;
+    cueOffStreakS += dt;
+    const dropout = tun.cueDropoutS();
+    if (cueOffStreakS < dropout) {
+      // A short blip (BLE dropout, a missed packet) still counts as on cue.
+      cueOnS += dt;
+      cueStateNow = 'grace';
+      return;
+    }
+    // The blip turned into real off-cue riding: take back the time it was given.
+    if (prevStreak < dropout) cueOnS = Math.max(0, cueOnS - prevStreak);
+    cueStateNow = 'off';
+    if (cueOffStreakS > tun.comboOffCueS()) {
+      // Off cue too long: the combo breaks (like a bonk) and can't rebuild until the rider is back on cue.
+      if (!cueComboBroken && combo > 0) pushCrowd('oof', 2.0);
+      cueComboBroken = true;
+      combo = 0;
+    }
   }
 
   let turntableAngle = 0;
@@ -818,6 +1124,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     tugRivalForce = 0;
     tugLosses = 0;
     tugCreakAccum = 0;
+    tugSlipWordCd = 0;
+    lanePushLeftS = 0;
+    lanePushCd = 6.5;
     factoryCharge = 0;
     factoryPowerAccum = 0;
     factoryPowerSamples = 0;
@@ -831,6 +1140,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     balanceJitter = 0;
     balanceJitterTarget = 0;
     balanceJitterT = 0;
+    balanceVisibleSway = 0;
     windDir = 0;
     windTimer = 8.0;
     windFlip = 1;
@@ -856,13 +1166,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     telegraphRemainingS = 0;
     countInBeat = 0;
     megaTargetSpawned = false;
-    goldenSpawnTimer = 7.5 + ctx.rng() * 3.0;
+    // First SURGE! call lands anywhere from 8 s in to one full gap, so short acts don't all get one.
+    goldenSpawnTimer = 8 + ctx.rng() * Math.max(0, tun.surgeRunnerGapS() - 8);
     cleanStreak = 0;
     pendingStreakGold = 0;
     pendingBigCatch = false;
     surgeReach = 0;
     bossSpawned = false;
     bossDefeatedThisWave = false;
+    resetWaveCue();
     spawnTimer = 0.45;
     congaAngle = ctx.rng() * TWO_PI;
     enemies = [];
@@ -894,6 +1206,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     targetLevelPct = computeWaveTargetLevel(currentPairing);
+    playedActs.add(currentPairing.id);
     ctx.emit({
       type: 'wave-start',
       data: {
@@ -944,13 +1257,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       bestScore: Math.max(saved.bestScore ?? 0, Math.round(score)),
       bestWaves: Math.max(saved.bestWaves ?? 0, wavesCleared),
       bestCombo: Math.max(saved.bestCombo ?? 0, bestCombo),
-      totalKos: (saved.totalKos ?? 0) + totalKos,
-      bossesDefeated: (saved.bossesDefeated ?? 0) + bossesDefeated,
+      totalKos: baseTotalKos + totalKos,
+      bossesDefeated: baseBossesDefeated + bossesDefeated,
       calK: +calK.toFixed(5),
       pairingBests: { ...pairingBests },
       discoveredSecrets: [...discoveredSecrets],
       pairingsCleared: [...pairingsCleared],
       caughtSpecies: [...caughtSpecies],
+      actsS: [...actsS],
+      actsS2: [...actsS2],
+      bossesBeaten: [...bossesBeaten],
     };
     ctx.save(next);
   }
@@ -969,7 +1285,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const rSpawn = ARENA_SPAWN_R + radiusOffset;
     const variant = Math.floor(ctx.rng() * Math.max(1, def.variants));
     const hp = isBoss
-      ? Math.round(def.hp * (1 + Math.min(0.4, (episodeNumber - 1) * 0.1)))
+      ? Math.round(def.hp * tun.bossHpScale() * (1 + Math.min(0.4, (episodeNumber - 1) * 0.1)))
       : isBossMinion || isGolden
         ? 1
         : def.hp;
@@ -1041,7 +1357,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     if (!def.isBoss && currentPairing.weightClass !== 'feather') {
       goldenSpawnTimer -= dt * (midRushRemainingS > 0 ? 1.8 : 1);
       if (goldenSpawnTimer <= 0) {
-        goldenSpawnTimer = midRushRemainingS > 0 ? 5.2 : 10.5 + ctx.rng() * 3.5;
+        // Each runner is a SURGE! call (cueCall): rare enough that catching them is a choice to surge, not luck.
+        goldenSpawnTimer = midRushRemainingS > 0 ? 5.2 : tun.surgeRunnerGapS() + ctx.rng() * tun.surgeRunnerGapJitterS();
         const alreadyGold = enemies.some((e) => e.isGolden && e.orbitLife > 0 && e.state === 'approach');
         if (!alreadyGold) {
           spawnEnemyAt(wrapAngle(weaponAngle + Math.PI * 0.85), 0, false, 0, true);
@@ -1720,6 +2037,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const isUncommon = catchDef.tier === 'uncommon';
       const isNewSpecies = !caughtSpecies.has(catchDef.id);
       caughtSpecies.add(catchDef.id);
+      ctx.emit({ type: 'winch-catch', data: { species: catchDef.id, tier: catchDef.tier, wave: waveNumber, first: isNewSpecies } });
       conveyorCuts++;
       checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
       winchCatchIdx++;
@@ -2061,10 +2379,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const avgFtp = factoryPowerSamples > 0 ? factoryPowerAccum / factoryPowerSamples : ftpFraction;
       factoryPowerAccum = 0;
       factoryPowerSamples = 0;
-      // Mega units: heavy stages on wattage; the tug-of-war on a hard surge (ERG riders: cadence surge).
+      // Mega units: heavy stages on wattage; the tug-of-war only on a PUSH!! call answered with a surge
+      // (grade: power, ERG-only: cadence), so the cue decides when surging pays.
+      const call = isLaneWar ? cueCall() : null;
       const isMega = isLaneWar
-        ? conveyorSpawnCount % 2 === 1 &&
-          (avgFtp >= currentPairing.targetFtp * 1.25 || cadence >= (currentPairing.sprintRpmMin ?? 999))
+        ? !!call &&
+          (ergOnlyTrainer() ? cadence >= call.rpmLo : avgFtp >= waveTargetFtpNow() * call.ftpMult * tun.cueHeavyFrac())
         : isHeavy && avgFtp >= currentPairing.targetFtp * (inFrenzy ? 0.76 : 0.84);
       conveyorSpawnCount++;
       if (enemies.length < MAX_ENEMIES) {
@@ -2074,6 +2394,21 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
     }
 
+    // Tug-of-war PUSH!! calls: the cue asks for a surge; megas only stamp while one is live.
+    if (isLaneWar && phaseT > tun.spinUpGraceS()) {
+      if (lanePushLeftS > 0) {
+        lanePushLeftS = Math.max(0, lanePushLeftS - dt);
+      } else {
+        lanePushCd -= dt;
+        if (lanePushCd <= 0 && waveDuration - phaseT > tun.lanePushS()) {
+          lanePushLeftS = tun.lanePushS();
+          lanePushCd = tun.lanePushGapS() + ctx.rng() * tun.lanePushJitterS();
+          spawnImpact(FACTORY_PRESS_X + 1.5, 2.6, CONVEYOR_Z, 'crash', '#ffd836', { word: 'PUSH!!', accent: '#ff3b5c', ringRadius: 2.0, size: 1.15 });
+          pushCue('announce', { text: 'PUSH!!', intensity: 0.85 });
+          pushCrowd('ooh', 1.5);
+        }
+      }
+    }
     // Tug-of-war: the rival stamps its own units on a steady, slowly quickening beat.
     if (isLaneWar && phaseT > tun.spinUpGraceS()) {
       rivalSpawnCd -= dt;
@@ -2288,6 +2623,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           triggerImpactFrame(0.07, '#ffd836');
           spawnDebrisBurst(FACTORY_RIVAL_X, 1.8, CONVEYOR_Z, 22, 'confetti', CONFETTI_COLORS, 8.4, 1.3);
           const word = isLaneWar ? 'OVERPOWERED!!' : 'GUARD BROKEN!!';
+          if (!isLaneWar) guardBreaks++;
           spawnImpact(FACTORY_RIVAL_X, 2.8, CONVEYOR_Z, 'crash', '#ffd836', { word, accent: '#ff3b5c', ringRadius: 3.4, size: 1.5 });
           pushCue('announce', { text: word, intensity: 1 });
           pushCrowd('cheer', 0.5);
@@ -2298,11 +2634,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             return;
           }
         }
-        if (isBossSiege && conveyorCuts >= 8 && !bossDefeatedThisWave) {
-          bossDefeatedThisWave = true;
-          bossesDefeated++;
+        if (isBossSiege && conveyorCuts * bossEffortMean() >= 8 && !bossDefeatedThisWave) {
+          markBossDefeated();
           pushCue('announce', { text: 'EMPEROR K.O.!!', intensity: 1 });
-          ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: currentPairing.id } });
           finishWave();
           return;
         }
@@ -2468,6 +2802,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // `balanceEncoreRampS` of encore, so gusts eventually beat a rider who doesn't counter them with cadence.
     const mainRamp = Math.min(1, phaseT / Math.max(1, balanceBaseS));
     const encoreS = balanceEncore ? Math.max(0, phaseT - balanceBaseS) : 0;
+    if (encoreS > bestEncoreS) bestEncoreS = encoreS;
     const encoreRamp = encoreS / tun.balanceEncoreRampS();
     const ramp = Math.min(9, (mainRamp + encoreRamp) * tun.balanceRamp());
     balanceSweet = Math.max(0.1, 0.48 - ramp * 0.06);
@@ -2513,7 +2848,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     // Target tilt: negative = too slow (leaning left), positive = too fast (leaning right), 0 = dead-center!
-    const sway = Math.sin(t * (1.7 + Math.min(4, ramp) * 0.5)) * (0.1 + ramp * 0.05) + windDir * (0.22 + ramp * 0.07 + (balanceEncore ? tun.balanceEncoreGust() : 0)) + balanceJitter;
+    // The sine sway and gusts are visible (the lean cue counters them, see balanceLeanRpm); the encore jitter isn't.
+    balanceVisibleSway = Math.sin(t * (1.7 + Math.min(4, ramp) * 0.5)) * (0.1 + ramp * 0.05) + windDir * (0.22 + ramp * 0.07 + (balanceEncore ? tun.balanceEncoreGust() : 0));
+    const sway = balanceVisibleSway + balanceJitter;
     const rawTilt = inSpinUpGrace
       ? sway * 0.4
       : Math.max(-1, Math.min(1, (cadence - targetMid) / 22 + sway));
@@ -2718,7 +3055,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       tugResetS = Math.max(0, tugResetS - dt);
       tugPos += (0 - tugPos) * Math.min(1, dt * 1.6);
       tugVel = 0;
-      tugRiderForce = 0;
+      // The rider keeps pulling between rounds (held effort carries into the next round); only the rival resets.
       tugRivalForce = 0;
       winchTension = Math.max(0, winchTension - dt * 2);
       if (tugResetS === 0) {
@@ -2733,11 +3070,28 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       return;
     }
 
-    // Rider pull: ~1 at target power and cue cadence; ERG riders surge with cadence, grade riders with both.
-    const powerTerm = ftpFraction / Math.max(0.3, currentPairing.targetFtp);
-    const cadTerm = cadence / Math.max(30, currentPairing.cueRpm);
+    // Rider pull = held effort: power / target (ERG-only: cadence over the cue, since ERG holds the watts), capped at
+    // `tugPullMax` and followed over `tugHoldS`, so a brief spike counts for less than power held through a HEAVE.
+    // Spinning out over the grind band slips the rope (heavy act: shift up and grind).
+    const erg = ergOnlyTrainer();
     const pedaling = cadence >= 20 || dRevs > 0.004;
-    tugRiderForce = pedaling ? Math.min(1.9, powerTerm * 0.55 + cadTerm * 0.45) : 0;
+    const cap = cueSpec().hi;
+    const slipping = pedaling && cap !== undefined && cadence > cap + 2;
+    // ERG-only (ERG holds the target watts): riding the band is a full on-target pull; cadence over the cue only
+    // counts as a surge while the HEAVE! call is live.
+    const ergCue = currentPairing.cueRpm;
+    const effortRaw = erg
+      ? tugHeave > 0
+        ? 1 + (cadence / Math.max(30, ergCue) - 1) * tun.tugErgGain()
+        : cadence >= currentPairing.rpmMin ? 1.03 : 1.03 * cadence / Math.max(30, currentPairing.rpmMin)
+      : ftpFraction / waveTargetFtpNow();
+    const effort = !pedaling ? 0 : slipping ? Math.min(1, Math.max(0, effortRaw)) * tun.tugSlip() : Math.max(0, Math.min(tun.tugPullMax(), effortRaw));
+    tugRiderForce += (effort - tugRiderForce) * (1 - Math.exp(-dt / Math.max(0.05, tun.tugHoldS())));
+    tugSlipWordCd = Math.max(0, tugSlipWordCd - dt);
+    if (slipping && tugSlipWordCd <= 0 && !inSpinUpGrace) {
+      tugSlipWordCd = 3.5;
+      spawnImpact(TUG_RIDER_HOME_X + tugPos * TUG_TRAVEL, 2.6, CONVEYOR_Z, 'slap', '#ff9500', { word: 'SLIPPING! GRIND!', accent: '#ffffff', ringRadius: 1.4, size: 0.9 });
+    }
 
     // Rival heaves: wind-up telegraph (1.4 s) -> heave -> recover.
     if (!inSpinUpGrace) {
@@ -2793,7 +3147,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     if (tugPos <= -1) {
       // The foe slides into the pit: round won!
-      const splashWord = TUG_FOES[tugFoe()]!.splash;
+      const foe = tugFoe();
+      const splashWord = TUG_FOES[foe]!.splash;
+      tugBestFoe = Math.max(tugBestFoe, foe + 1);
       conveyorCuts++;
       checkLinearRecordMilestone(TUG_PIT_HALF * 0.3, 2.4, CONVEYOR_Z);
       waveKos++;
@@ -2955,6 +3311,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     waveKos++;
     totalKos++;
+    if (e.isGolden && e.orbitLife > 0) surgeKos++;
     combo++;
     if (combo > bestCombo) bestCombo = combo;
     const mult = 1 + Math.min(3, Math.floor(combo / 10) * 0.5);
@@ -3029,7 +3386,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (currentPairing.weightClass === 'boss' && !e.isBoss && !bossDefeatedThisWave) {
         const activeBoss = enemies.find((b) => b.isBoss && b.state === 'approach');
         if (activeBoss) {
-          activeBoss.hp -= 2;
+          activeBoss.hp -= 2 * bossEffort(cueRpmLive, ctx.bike().ftpFraction);
           activeBoss.hitFlash = 1;
           activeBoss.squash = 0.68;
           score += 350;
@@ -3131,8 +3488,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
 
     if (e.isBoss) {
-      bossDefeatedThisWave = true;
-      bossesDefeated++;
+      markBossDefeated();
       cameraShake = Math.max(cameraShake, 0.95);
       cameraZoomPunch = Math.max(cameraZoomPunch, 1.0);
       hitstopS = Math.max(hitstopS, 0.065);
@@ -3141,9 +3497,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       spawnDebrisBurst(e.x, 1.8, e.z, 12, 'coin', ['#ffd836'], 8.5, 1.25);
       pushCue('announce', { text: 'K.O.!!', intensity: 1 });
       pushCrowd('cheer', 0.5);
-      ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: e.kind } });
       finishWave();
     }
+  }
+
+  /** Boss KO bookkeeping: `boss` is always the pairing id (boss_duckzilla, boss_clutter, boss_rival_mech, boss_gator_king). */
+  function markBossDefeated(): void {
+    bossDefeatedThisWave = true;
+    bossesDefeated++;
+    bossesBeaten.add(currentPairing.id);
+    ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: currentPairing.id } });
   }
 
   function finishWave(): void {
@@ -3153,11 +3516,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       currentPairing.weightClass === 'boss' &&
       currentPairing.mode !== 'orbit' &&
       !bossDefeatedThisWave &&
-      (conveyorCuts >= 4 || waveKos >= 6)
+      // Bosses take the effort they ask for: cuts and KOs count × the wave's mean effort.
+      conveyorCuts * bossEffortMean() >= (currentPairing.mode === 'chomp' ? tun.bossChompKoCuts() : tun.bossSiegeKoCuts())
     ) {
-      bossDefeatedThisWave = true;
-      bossesDefeated++;
-      ctx.emit({ type: 'boss-defeated', data: { wave: waveNumber, boss: currentPairing.id } });
+      markBossDefeated();
     }
     const isLinear = currentPairing.mode !== 'orbit';
     const waveMetric = isLinear ? conveyorCuts : waveKos;
@@ -3167,7 +3529,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       pairingBests[currentPairing.id] = waveMetric;
     }
 
-    const rank: WaveRank =
+    const modeRank: WaveRank =
       currentPairing.mode === 'loading'
         ? loadingPct >= 99.5
           ? 'S'
@@ -3216,7 +3578,35 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
                     ? 'B'
                     : 'C';
 
-    if (rank === 'S') sRanks++;
+    // Rank = min(mode rank, cue rank): S needs the rider on cue for rankCueS of the judged time.
+    const cuePct = waveCuePct();
+    const cueRank: WaveRank =
+      cuePct >= tun.rankCueS() ? 'S' : cuePct >= tun.rankCueA() ? 'A' : cuePct >= tun.rankCueB() ? 'B' : 'C';
+    // A boss still standing at the buzzer bows out: the wave clears, no KO, at most an A.
+    const bossBowed = currentPairing.weightClass === 'boss' && !bossDefeatedThisWave;
+    let rank = worseRank(modeRank, cueRank);
+    if (bossBowed) rank = worseRank(rank, 'A');
+    cueSum += cuePct;
+    cueWaves++;
+
+    let newSeal = 0;
+    if (rank === 'S') {
+      sRanks++;
+      const id = currentPairing.id;
+      if (!actsS.has(id)) {
+        actsS.add(id);
+        actsSNewRide.add(id);
+        newSeal = 1;
+      } else if (!actsSNewRide.has(id)) {
+        if (!actsS2.has(id)) newSeal = 2;
+        actsS2.add(id);
+      }
+      if (currentPairing.weightClass === 'heavy') heavyS++;
+      else if (currentPairing.weightClass === 'sprint' || currentPairing.weightClass === 'swarm') {
+        spinS++;
+        if (currentPairing.weightClass === 'sprint') sprintS++;
+      }
+    }
     const bonus = RANK_BONUS[rank] + (isNewBest ? 200 : 0);
     score += bonus;
     if (rank === 'S' || rank === 'A') {
@@ -3234,6 +3624,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       bonus,
       isNewBest,
       unitLabel: isLinear ? currentPairing.sprintUnit : 'KOs',
+      cuePct: +cuePct.toFixed(3),
+      ...(bossBowed ? { bossBowed: true } : {}),
     };
 
     for (const e of enemies) {
@@ -3251,7 +3643,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     spawnDebrisBurst(0, 1.5, 0, 22, 'confetti', CONFETTI_COLORS, 8.5, 1.2);
     pushCue('rank', { rank });
-    pushCue('announce', { text: isNewBest ? 'NEW BEST!' : rank === 'S' ? 'PERFECT!' : rank === 'A' ? 'SUPER!' : 'CLEAR!', intensity: 0.9 });
+    pushCue('announce', {
+      text: bossBowed ? 'SEE YOU NEXT ACT!' : isNewBest ? 'NEW BEST!' : rank === 'S' ? 'PERFECT!' : rank === 'A' ? 'SUPER!' : 'CLEAR!',
+      intensity: 0.9,
+    });
     pushCue('crowd', { crowd: rank === 'S' || rank === 'A' || isNewBest ? 'cheer' : 'applause' });
 
     ctx.emit({
@@ -3260,7 +3655,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         wave: waveNumber,
         pairing: currentPairing.id,
         mode: currentPairing.mode,
+        weightClass: currentPairing.weightClass,
         rank,
+        modeRank,
+        // Which Studio Wall seal this S added (1 = first S, 2 = S on a second show; 0 = none): the summary highlights them.
+        newSeal,
+        cuePct: +cuePct.toFixed(3),
         kos: waveKos,
         bonks: waveBonks,
         score: Math.round(score),
@@ -3275,6 +3675,53 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
   startNewWave(true);
 
+  // Backstage lobby (PROMOTION.md §7 item 7): a fresh show opens on the Studio Wall with the curtains shut, the first
+  // act already picked behind them, and no resistance until the rider pedals (or presses A). Resume skips it.
+  const lobbyWall = {
+    actsS: [...actsS],
+    actsS2: [...actsS2],
+    pairingsCleared: [...pairingsCleared],
+    caughtSpecies: [...caughtSpecies],
+  };
+  const lobbyFirst = !resume && pairingsCleared.size === 0 && caughtSpecies.size === 0 && actsS.size === 0 && (saved.bestWaves ?? 0) === 0;
+  let lobbyT = 0;
+  let lobbyHoldS = 0;
+  let lobbyRpm = 0;
+  if (!resume && opts?.backstage !== false) {
+    phase = 'lobby';
+    ctx.resistance.clear('spinfu');
+    lastAppliedLevel = -1;
+  }
+
+  function lobbyStartS(): number {
+    return Math.max(0.1, lobbyFirst ? tun.lobbyFirstStartS() : tun.lobbyStartS());
+  }
+
+  /** Backstage: the start meter fills while the rider spins at lobbyStartRpm or more (drains twice as fast), A starts at once. */
+  function updateLobby(dt: Seconds): void {
+    const bike = ctx.bike();
+    lobbyT += dt;
+    lastCrankRevs = bike.crankRevs;
+    lobbyRpm = fastCadence(lobbyRpm, bike.raw.cadence > 0 ? bike.raw.cadence : 0, dt);
+    liveRpm = lobbyRpm;
+    cueRpmLive = lobbyRpm;
+    ctx.resistance.clear('spinfu');
+    lobbyHoldS = lobbyRpm >= tun.lobbyStartRpm()
+      ? Math.min(lobbyStartS(), lobbyHoldS + dt)
+      : Math.max(0, lobbyHoldS - dt * 2);
+    if (lobbyHoldS >= lobbyStartS() || ctx.input().pressed.has('a')) startShow();
+  }
+
+  function startShow(): void {
+    phase = 'intro';
+    phaseT = 0;
+    phaseDuration = INTRO_DUR_S;
+    curtainClose = 1;
+    lastAppliedLevel = -1;
+    applyTrainerCommand(currentLevelPct, currentPairing);
+    pushCue('curtain');
+  }
+
   function currentWeaponReach(cadence: number, ftpF: number): number {
     const w = currentPairing.weapon;
     const speedFactor = Math.max(0, Math.min(1, (cadence - 50) / 60));
@@ -3288,6 +3735,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function update(dt: Seconds): void {
+    if (phase === 'lobby') {
+      updateLobby(dt);
+      return;
+    }
     const bike = ctx.bike();
     simTick++;
     t += dt;
@@ -3329,21 +3780,26 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     // instead of 3-second rolling cadence3s so spinning up/down feels immediately responsive!
     const rawCad = bike.raw.cadence > 0 ? bike.raw.cadence : instRpm > 0 ? instRpm : 0;
     liveRpm += (rawCad - liveRpm) * Math.min(1, dt * 12);
+    cueRpmLive = fastCadence(cueRpmLive, bike.raw.cadence > 0 ? bike.raw.cadence : rawCad, dt);
     spinSpeedRpm += (Math.max(liveRpm, instRpm) - spinSpeedRpm) * Math.min(1, dt * 10);
 
     // Smooth intentional centrifugal surge reach (ERG + Grade parity: triggers on +RPM surge OR +FTP/sprint surge!)
     const surgeBand = activeCadenceBand();
     const surgeDelta = Math.max(6, tun.surgeRpmDelta());
     const surgeCadStart = surgeBand.cueRpm + surgeDelta * 0.45;
-    const cadenceSurge = Math.max(0, Math.min(1, (liveRpm - surgeCadStart) / (surgeDelta * 0.55)));
+    // ERG-only riders surge with cadence (ERG holds the watts), but spinning out far past the call doesn't count;
+    // grade/resistance riders surge with power (spinning out over a grind band isn't a surge).
+    const ergSurge = ergOnlyTrainer();
+    const cadenceSurge = !ergSurge || liveRpm > surgeBand.cueRpm + surgeDelta * 1.6
+      ? 0
+      : Math.max(0, Math.min(1, (liveRpm - surgeCadStart) / (surgeDelta * 0.55)));
     const waveTargetFtp = Math.max(0.35, currentPairing.targetFtp * tun.intensityScale());
     const surgeMult = Math.max(1.1, tun.surgeFtpMult());
     const surgeFtpStart = waveTargetFtp * (1 + (surgeMult - 1) * 0.45);
     const surgeFtpSpan = Math.max(0.05, waveTargetFtp * (surgeMult - 1) * 0.55);
-    const powerSurge = Math.max(
-      Math.max(0, Math.min(1, (bike.ftpFraction - surgeFtpStart) / surgeFtpSpan)),
-      bike.sprinting ? 0.92 : 0,
-    );
+    const powerSurge = ergSurge
+      ? 0
+      : Math.max(Math.max(0, Math.min(1, (bike.ftpFraction - surgeFtpStart) / surgeFtpSpan)), bike.sprinting ? 0.92 : 0);
     const targetSurge =
       phase === 'wave' && currentPairing.mode === 'orbit' ? Math.max(cadenceSurge, powerSurge) : 0;
     surgeReach += (targetSurge - surgeReach) * Math.min(1, dt * (targetSurge > surgeReach ? 7.5 : 4.2));
@@ -3738,6 +4194,14 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCrowd('ooh', 1.0);
       }
 
+      if (subPhase === 'telegraph') {
+        // The count-in is a breather to change tempo: not judged.
+        cueActive = false;
+        cueStateNow = 'grace';
+      } else {
+        judgeCue(dt, bike.ftpFraction);
+      }
+
       if (hitstopS > 0) {
         hitstopS = Math.max(0, hitstopS - dt);
       } else if (currentPairing.mode === 'conveyor') {
@@ -3885,7 +4349,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (e.isGolden && e.orbitLife > 0) {
         e.orbitLife -= dt;
         e.orbitAngle = wrapAngle(e.orbitAngle + dt * 0.92);
-        const targetOrbitR = surgeOrbitRadius(w);
+        // GOLD RUSH!! (gold_rush acts) brings the runners down into reach for everyone; otherwise they orbit out where only a surge reaches.
+        const goldRush = currentPairing.structure === 'gold_rush' && midRushRemainingS > 0;
+        const targetOrbitR = goldRush ? w.orbitRadius + 0.1 : surgeOrbitRadius(w);
         const nextR =
           e.orbitLife < 1.1
             ? dist + 7.2 * dt
@@ -4100,7 +4566,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       weaponHeat >= 0.78;
 
     const dmg = e.isBoss
-      ? (ftpFraction >= currentPairing.targetFtp * 0.85 ? 2 : 1)
+      ? (ftpFraction >= currentPairing.targetFtp * 0.85 ? 2 : 1) * bossEffort(cueRpmLive, ftpFraction)
       : e.isGolden && e.maxHp > 2
         ? strongHit
           ? 2
@@ -4273,8 +4739,21 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   }
 
   function hud(): GameHud {
+    if (phase === 'lobby') {
+      return {
+        targetZone: { min: 1, max: 2, label: 'Backstage · pedal to start' },
+        targetCadence: { min: tun.lobbyStartRpm(), label: 'Pedal to start' },
+        controls: [{ button: 'a', label: 'Start the show', shortLabel: 'Start show' }],
+        // The show itself has no buttons: the controls card stays the same as before the lobby.
+        playControls: [],
+        touchControls: ['a'],
+        gears: false,
+      };
+    }
     const p = currentPairing;
     const band = activeCadenceBand();
+    const cue = cueSpec();
+    const call = cueCall();
     return {
       targetZone: {
         min: p.zoneMin,
@@ -4282,10 +4761,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         label: p.callout.replace(/!+$/, ''),
         source: 'power',
       },
+      // The cue the meter judges (ERG-only sprints raise the floor to sprintCueRpm).
       targetCadence: {
-        min: band.rpmMin,
-        ...(band.rpmMax !== undefined ? { max: band.rpmMax } : {}),
-        label: subPhase === 'telegraph' || subPhase === 'frenzy' ? (p.twistLabel ?? p.callout) : p.callout,
+        min: cue.lo ?? band.rpmMin,
+        // The judged cap (a call or the tightrope lean moves it), else the act's own rhythm ceiling.
+        ...((cue.hi ?? band.rpmMax) !== undefined ? { max: cue.hi ?? band.rpmMax } : {}),
+        label: call ? call.word.replace(/!+$/, '') : subPhase === 'telegraph' || subPhase === 'frenzy' ? (p.twistLabel ?? p.callout) : p.callout,
       },
       controls: [],
       touchControls: [],
@@ -4298,6 +4779,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const w = currentPairing.weapon;
     const band = activeCadenceBand();
     const reach = currentWeaponReach(liveRpm, bike.ftpFraction);
+    const cueNow = cueSpec();
+    const callNow = cueCall();
     // Show rank stamp during grade, and show the new action callout ONLY AFTER curtains have opened & announced!
     const showBanner =
       phase === 'grade' ||
@@ -4315,6 +4798,18 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       phase,
       phaseT,
       phaseDuration,
+      ...(phase === 'lobby'
+        ? {
+            lobby: {
+              t: +lobbyT.toFixed(3),
+              fill: +(lobbyHoldS / lobbyStartS()).toFixed(3),
+              rpm: +lobbyRpm.toFixed(1),
+              minRpm: tun.lobbyStartRpm(),
+              first: lobbyFirst,
+              wall: lobbyWall,
+            },
+          }
+        : {}),
       waveNumber,
       episodeNumber,
       pairingId: currentPairing.id,
@@ -4443,9 +4938,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       impacts: impacts.map((im) => ({ ...im })),
       mess: mess.map((m) => ({ ...m })),
       audioCues: audioCues.map((c) => ({ ...c })),
-      hooks: {
-        cadence: band.cueRpm,
-        powerFtp: +(currentPairing.targetFtp * tun.intensityScale()).toFixed(2),
+      cue: {
+        active: phase === 'wave' && cueActive,
+        state: cueStateNow,
+        fix: cueFixNow,
+        rpm: +cueRpmLive.toFixed(1),
+        ...(cueNow.lo !== undefined ? { lo: cueNow.lo } : {}),
+        ...(cueNow.hi !== undefined ? { hi: cueNow.hi } : {}),
+        cueRpm: cueNow.cueRpm,
+        ...(cueNow.powerMin !== undefined ? { powerMin: +cueNow.powerMin.toFixed(3) } : {}),
+        ...(cueNow.powerMax !== undefined ? { powerMax: +cueNow.powerMax.toFixed(3) } : {}),
+        pct: +waveCuePct().toFixed(3),
+        erg: cueNow.erg,
+        ...(callNow ? { call: callNow.word } : {}),
+      },
+      hooks: phase === 'lobby' ? { cadence: 85, powerFtp: 0.5, seg: currentPairing.weightClass, shielded: false } : {
+        // What the cue asks for right now, including calls (HEAVE!, PUSH!!, SURGE!) and the tightrope lean.
+        cadence: callNow && cueNow.erg ? callNow.rpm : cueNow.cueRpm,
+        powerFtp: +(currentPairing.targetFtp * tun.intensityScale() * (callNow ? callNow.ftpMult : 1)).toFixed(2),
         seg: currentPairing.weightClass,
         shielded: currentPairing.weightClass === 'boss' || currentPairing.weightClass === 'sprint',
       },
@@ -4474,19 +4984,58 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       inWarmup: director.inWarmup,
       warmupStep: director.warmupStep,
       sinceLoadingBreakS: Math.round(sinceLoadingBreakS),
+      cueSum: +cueSum.toFixed(4),
+      cueWaves,
+      heavyS,
+      spinS,
+      sprintS,
+      surgeKos,
+      guardBreaks,
+      bestEncoreS: +bestEncoreS.toFixed(2),
+      tugBestFoe,
+      playedActs: [...playedActs],
+      actsSNewRide: [...actsSNewRide],
     };
   }
 
+  /** True when an act matching `pred` started this ride. */
+  const played = (pred: (p: WavePairing) => boolean): boolean => [...playedActs].some((id) => {
+    const p = PAIRING_BY_ID[id];
+    return !!p && pred(p);
+  });
+
+  /**
+   * The Summary screen lists every key in order (docs/spinfu/PROMOTION.md §7.4): the headline grades first, then
+   * act-specific bests only when that act was played. Achievements read these keys (achievements.ts); a missing
+   * key reads as 0, so a skipped act-specific key means the same as 0.
+   */
   function summary(): Record<string, number | string> {
-    return {
+    const out: Record<string, number | string> = {
       score: Math.round(score),
+      sRankPct: wavesCleared > 0 ? Math.round((100 * sRanks) / wavesCleared) : 0,
+      cuePct: cueWaves > 0 ? Math.round((100 * cueSum) / cueWaves) : 0,
       waves: wavesCleared,
+      bosses: bossesDefeated,
+    };
+    if (played((p) => p.mode === 'balance')) out.bestEncoreS = Math.round(bestEncoreS);
+    if (played((p) => p.mode === 'tug')) out.tugBestFoe = tugBestFoe;
+    if (played((p) => p.mode === 'factory' && p.id !== 'duck_lanewar')) out.guardBreaks = guardBreaks;
+    Object.assign(out, {
+      sRanks,
+      heavyS,
+      spinS,
+      sprintS,
+      surgeKos,
       kos: totalKos,
       bestCombo,
-      sRanks,
-      bosses: bossesDefeated,
       ratings: `${Math.round(ratingsPct)}%`,
-    };
+      // Lifetime sets from the save, as the ride ends (achievements take the max, so each counts once).
+      actsSCount: actsS.size,
+      actsS2Count: actsS2.size,
+      bossesBeatenCount: bossesBeaten.size,
+      speciesCount: caughtSpecies.size,
+    });
+    return out;
   }
 
   function dispose(): void {
@@ -4499,6 +5048,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     hud,
     snapshot,
     isOver: () => false,
+    // Pre-ride lobby only: never true once the show has started (Pause would abandon the workout).
+    inMenu: () => phase === 'lobby',
     checkpoint,
     summary,
     dispose,

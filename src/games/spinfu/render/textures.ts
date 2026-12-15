@@ -142,50 +142,35 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
       });
 
     case 'frozenSalmon':
-      // Realistic cartoon salmon skin: blue-teal dorsal back, cross-hatched scales, pink lateral stripe, silver belly!
+      // Steelhead skin (Art Lab spinfu/salmon-weapon r2o4): steel-blue back on top (the body's UVs put the canvas top
+      // on the dorsal side), warm salmon flank, pink lateral stripe, pale peach belly, scale arcs, dark back spots.
       return makeCanvas(512, 256, (g, w, h) => {
         const bg = g.createLinearGradient(0, 0, 0, h);
-        bg.addColorStop(0, '#1e5b8c');
-        bg.addColorStop(0.28, '#368ac2');
-        bg.addColorStop(0.46, '#ff8aa8'); // signature salmon pink stripe!
-        bg.addColorStop(0.62, '#d8ebf7');
-        bg.addColorStop(1, '#f4fbff');
+        bg.addColorStop(0, '#1f4f78');
+        bg.addColorStop(0.26, '#3d78a6');
+        bg.addColorStop(0.44, '#f07650');
+        bg.addColorStop(0.53, '#ff5578');
+        bg.addColorStop(0.62, '#f07650');
+        bg.addColorStop(0.8, '#ffe0d0');
+        bg.addColorStop(1, '#ffe0d0');
         g.fillStyle = bg;
         g.fillRect(0, 0, w, h);
 
-        // Shimmering cross-hatched salmon scales
-        g.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-        g.lineWidth = 2;
-        for (let row = 0; row < 10; row++) {
+        g.strokeStyle = 'rgba(230, 245, 255, 0.34)';
+        g.lineWidth = 3;
+        for (let row = 0; row < 7; row++) {
           for (let col = 0; col < 24; col++) {
-            const x = col * 22 + (row % 2) * 11;
-            const y = 18 + row * 22;
             g.beginPath();
-            g.arc(x, y, 11, -Math.PI * 0.4, Math.PI * 0.4);
+            g.arc(col * 22 + (row % 2) * 11, 16 + row * 22, 12, -Math.PI * 0.4, Math.PI * 0.4);
             g.stroke();
           }
         }
 
-        // Dark salmon dorsal spots
-        g.fillStyle = 'rgba(18, 42, 72, 0.55)';
-        for (let i = 0; i < 26; i++) {
-          const sx = 35 + ((i * 47) % (w - 90));
-          const sy = 16 + ((i * 23) % 68);
+        g.fillStyle = '#10263e';
+        for (let i = 0; i < 22; i++) {
           g.beginPath();
-          g.ellipse(sx, sy, 6, 3.5, 0.2, 0, Math.PI * 2);
+          g.ellipse(36 + ((i * 82) % 440), 12 + ((i * 34) % 60), 6, 4, 0.2, 0, Math.PI * 2);
           g.fill();
-        }
-
-        // Icy frost glaze streaks!
-        g.strokeStyle = 'rgba(220, 248, 255, 0.65)';
-        g.lineWidth = 4;
-        for (let i = 0; i < 9; i++) {
-          const fx = 40 + i * 52;
-          g.beginPath();
-          g.moveTo(fx, 10);
-          g.lineTo(fx - 18, 70);
-          g.lineTo(fx + 6, 120);
-          g.stroke();
         }
       });
 

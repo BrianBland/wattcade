@@ -2,9 +2,13 @@
 // Uses LatheGeometry, ExtrudeGeometry, corrugated pleated BufferGeometry, and illustrated
 // CanvasTextures from textures.ts, with real shadow casting and +Z striking orientations.
 import * as THREE from 'three';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
 import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
+import {
+  emitMerged, riderBodyParts, riderCrankParts, riderHeadParts, riderHubParts, riderLegParts, riderWheelParts,
+} from './riderKit';
 import { createTexBank, type TexBank, type TexId } from './textures';
 
 export interface MatFactory {
@@ -17,9 +21,15 @@ export interface MatFactory {
       opacity?: number;
       tex?: TexId;
       side?: THREE.Side;
+      /** Multiply by per-vertex `color` (merged multi-colour meshes; use a white base). */
+      vertexColors?: boolean;
     },
   ): THREE.MeshToonMaterial;
   outline(thickness?: number, color?: string): THREE.ShaderMaterial;
+  /** Transparent line material (facet edges). */
+  lineMat(color: string, opacity?: number): THREE.LineBasicMaterial;
+  /** Unlit, double-sided, transparent sparkle material that never writes depth. */
+  glintMat(color: string, opacity?: number): THREE.MeshBasicMaterial;
   swooshTex: THREE.CanvasTexture | null;
   texBank: TexBank;
   shadowMat: THREE.MeshBasicMaterial;
@@ -76,6 +86,7 @@ export function createMatFactory(): MatFactory {
   const swooshTex = makeSwooshTexture();
   const cache = new Map<string, THREE.MeshToonMaterial>();
   const outlineCache = new Map<string, THREE.ShaderMaterial>();
+  const basicCache = new Map<string, THREE.Material>();
   const shadowMat = new THREE.MeshBasicMaterial({
     color: '#160d2b',
     transparent: true,
@@ -88,7 +99,7 @@ export function createMatFactory(): MatFactory {
     swooshTex,
     shadowMat,
     toon(color, opts = {}) {
-      const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}`;
+      const key = `${color}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${opts.tex ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}`;
       let m = cache.get(key);
       if (!m) {
         m = new THREE.MeshToonMaterial({
@@ -100,6 +111,7 @@ export function createMatFactory(): MatFactory {
           transparent: Boolean(opts.transparent),
           opacity: opts.opacity ?? 1,
           side: opts.side ?? THREE.FrontSide,
+          vertexColors: Boolean(opts.vertexColors),
         });
         cache.set(key, m);
       }
@@ -133,9 +145,29 @@ export function createMatFactory(): MatFactory {
       }
       return m;
     },
+    lineMat(color, opacity = 1) {
+      const key = `line|${color}|${opacity}`;
+      let m = basicCache.get(key) as THREE.LineBasicMaterial | undefined;
+      if (!m) {
+        m = new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
+        basicCache.set(key, m);
+      }
+      return m;
+    },
+    glintMat(color, opacity = 1) {
+      const key = `glint|${color}|${opacity}`;
+      let m = basicCache.get(key) as THREE.MeshBasicMaterial | undefined;
+      if (!m) {
+        m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+        basicCache.set(key, m);
+      }
+      return m;
+    },
     disposeAll() {
       for (const m of cache.values()) m.dispose();
       cache.clear();
+      for (const m of basicCache.values()) m.dispose();
+      basicCache.clear();
       for (const m of outlineCache.values()) m.dispose();
       outlineCache.clear();
       texBank.disposeAll();
@@ -161,7 +193,7 @@ export function disposeObject(obj: THREE.Object3D, disposeMaterials = false): vo
 function enableShadows(obj: THREE.Object3D): void {
   obj.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline') {
+    if (m.isMesh && m.name !== 'shadow' && m.name !== '__outline' && !m.userData.noShadow) {
       m.castShadow = true;
       m.receiveShadow = true;
     }
@@ -256,15 +288,17 @@ function createPleatedFanGeometry(folds = 14, rInner = 0.36, rOuter = 1.24, span
   return geo;
 }
 
-/** Build a real anatomical sculpted salmon body via beveled ExtrudeGeometry with normalized planar fish-skin UVs! */
+/**
+ * Sculpted salmon body (beveled extruded side profile) with planar side UVs: u tail -> nose, v belly -> back, so the
+ * frozenSalmon canvas (dorsal at its top, flipY texture) puts the dark back on top and the pale belly underneath.
+ */
 function createSalmonBodyGeometry(): THREE.BufferGeometry {
   // Side profile in X-Y plane: tail peduncle at x = -0.82 -> plump body -> pointed snout at x = +0.98
   const shape = new THREE.Shape();
   shape.moveTo(-0.82, 0.08);
-  // Sweeping dorsal arch up and forward toward the nose
   shape.bezierCurveTo(-0.45, 0.46, 0.22, 0.56, 0.68, 0.36);
   shape.quadraticCurveTo(0.95, 0.24, 1.02, 0.02);
-  // Hooked salmon lower jaw + curved silvery belly back to tail wrist
+  // Hooked salmon lower jaw + curved belly back to tail wrist
   shape.quadraticCurveTo(0.88, -0.18, 0.56, -0.34);
   shape.bezierCurveTo(0.15, -0.46, -0.42, -0.34, -0.82, -0.09);
   shape.closePath();
@@ -272,14 +306,14 @@ function createSalmonBodyGeometry(): THREE.BufferGeometry {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: 0.26,
     bevelEnabled: true,
-    bevelSegments: 4,
+    bevelSegments: 3,
     steps: 1,
     bevelSize: 0.14,
     bevelThickness: 0.14,
+    curveSegments: 8,
   });
   geo.center();
 
-  // Normalize side-profile UVs so frozenSalmon CanvasTexture maps dorsal->belly vertically and tail->head horizontally!
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   geo.computeBoundingBox();
@@ -287,15 +321,13 @@ function createSalmonBodyGeometry(): THREE.BufferGeometry {
   const w = Math.max(0.01, bb.max.x - bb.min.x);
   const h = Math.max(0.01, bb.max.y - bb.min.y);
   for (let i = 0; i < pos.count; i++) {
-    const u = (pos.getX(i) - bb.min.x) / w;
-    const v = 1 - (pos.getY(i) - bb.min.y) / h;
-    uv.setXY(i, u, v);
+    uv.setXY(i, (pos.getX(i) - bb.min.x) / w, (pos.getY(i) - bb.min.y) / h);
   }
   uv.needsUpdate = true;
   return geo;
 }
 
-/** Build a real forked crescent fish tail fin! */
+/** Forked crescent fish tail fin. */
 function createForkedTailGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0.12, 0.12);
@@ -305,32 +337,80 @@ function createForkedTailGeometry(): THREE.BufferGeometry {
   shape.quadraticCurveTo(-0.22, -0.38, 0.12, -0.12);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.05,
+    depth: 0.06,
     bevelEnabled: true,
-    bevelSegments: 2,
+    bevelSegments: 1,
     bevelSize: 0.02,
     bevelThickness: 0.02,
+    curveSegments: 6,
   });
-  geo.translate(0, 0, -0.025);
+  geo.translate(0, 0, -0.03);
   return geo;
 }
 
-/** Build a curved dorsal or pectoral fish fin! */
+/** Curved dorsal / pelvic fish fin. */
 function createFinGeometry(w = 0.5, h = 0.35): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(w * 0.45, 0);
   shape.quadraticCurveTo(0, h * 0.95, -w * 0.55, h);
   shape.quadraticCurveTo(-w * 0.32, h * 0.35, -w * 0.4, 0);
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.04,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    bevelSize: 0.015,
-    bevelThickness: 0.015,
-  });
-  geo.translate(0, 0, -0.02);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false, curveSegments: 5 });
+  geo.translate(0, 0, -0.025);
   return geo;
+}
+
+/** Bake a placement into a geometry (build time only). */
+function placeGeo(geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
+  return geo.applyMatrix4(new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1),
+  ));
+}
+
+/** Non-indexed position + normal only, so differently built geometries merge. Disposes the input. */
+function plainGeo(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = geo.index ? geo.toNonIndexed() : geo;
+  if (out !== geo) geo.dispose();
+  for (const k of Object.keys(out.attributes)) if (k !== 'position' && k !== 'normal') out.deleteAttribute(k);
+  return out;
+}
+
+/** Frozen Salmon glaze outline (fish-group space, tail wrist -> back -> nose -> belly). */
+const SALMON_GLAZE_PROFILE: ReadonlyArray<readonly [number, number]> = [
+  [-0.82, 0.12], [-0.5, 0.48], [-0.05, 0.66], [0.4, 0.62], [0.8, 0.44], [1.16, 0.08],
+  [1.0, -0.3], [0.6, -0.52], [0.05, -0.6], [-0.45, -0.46], [-0.82, -0.14],
+];
+
+/** Fish-group lift over the shipped pose (head space), so the belly and its icicles clear the deck. */
+const SALMON_LIFT = 0.12;
+
+/** Lowest y of the glaze (fish-group space) at x, from its profile's belly points (unjittered). */
+export function salmonGlazeBottom(x: number): number {
+  const belly = SALMON_GLAZE_PROFILE.slice(5).map(([px, py]) => [px * 1.08, py * 1.12] as const).sort((p, q) => p[0] - q[0]);
+  if (x <= belly[0]![0]) return belly[0]![1];
+  for (let i = 1; i < belly.length; i++) {
+    const [x1, y1] = belly[i]!;
+    const [x0, y0] = belly[i - 1]!;
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return belly[belly.length - 1]![1];
+}
+
+/** Icicles under the glaze: [x, length, base radius, z]. Varied lengths; tips stay above the deck (tested). */
+export const SALMON_ICICLES: ReadonlyArray<readonly [number, number, number, number]> = [
+  [-0.7, 0.36, 0.07, 0.12],
+  [-0.48, 0.24, 0.065, -0.1],
+  [-0.22, 0.15, 0.05, 0.16],
+  [0.08, 0.09, 0.045, -0.06],
+  [0.38, 0.13, 0.05, 0.1],
+  [0.68, 0.19, 0.06, -0.14],
+  [0.94, 0.28, 0.06, 0.06],
+];
+
+/** World y of an icicle tip at cruise (girth 1.45, weapon root 0.72, no sag), for the deck-clearance test. */
+export function salmonIcicleTipWorldY(i: number, girth = 1.45, rootY = 0.72): number {
+  const [x, len] = SALMON_ICICLES[i]!;
+  return rootY + (0.12 + SALMON_LIFT + salmonGlazeBottom(x) + 0.05 - len) * girth;
 }
 
 /** Build a real sculpted curved Japanese Chef / Santoku knife blade! */
@@ -437,175 +517,47 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   surgeRing.visible = false;
   root.add(surgeRing);
 
-  const wheelHub = new THREE.Group();
+  // Merged per moving part (Art Lab spinfu/cyclist r2c + r2d): each group is a few vertex-coloured toon meshes with
+  // one ink hull, so the whole rider costs ~30 draw calls instead of ~130. Toggled props stay separate below.
+  const wheelHub = emitMerged(riderHubParts(), mats, 0.032, 'turntable hub');
   wheelHub.position.y = 0.34;
-
-  // Machined steel-and-gold bicycle gear ring driven 1:1 by the cranks!
-  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.28, 0.28, 28), mats.toon('#23293a'));
-  wheelHub.add(basePlate);
-  const innerDish = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.96, 0.3, 24), mats.toon('#353f59'));
-  wheelHub.add(innerDish);
-  const goldRim = new THREE.Mesh(
-    new THREE.TorusGeometry(1.16, 0.13, 10, 32),
-    mats.toon('#ffd836', { emissive: '#ff9500', emissiveIntensity: 0.14 }),
-  );
-  goldRim.rotation.x = Math.PI / 2;
-  goldRim.position.y = 0.06;
-  wheelHub.add(goldRim);
-
-  const toothMat = mats.toon('#ff9f1c');
-  for (let i = 0; i < 16; i++) {
-    const a = (i * Math.PI * 2) / 16;
-    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.18), toothMat);
-    tooth.position.set(Math.cos(a) * 1.3, 0.02, Math.sin(a) * 1.3);
-    tooth.rotation.y = -a;
-    wheelHub.add(tooth);
-  }
-  for (let i = 0; i < 6; i++) {
-    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 8), mats.toon('#dce7f5'));
-    spoke.rotation.z = Math.PI / 2;
-    spoke.rotation.y = (i * Math.PI) / 3;
-    spoke.position.y = 0.14;
-    wheelHub.add(spoke);
-  }
-  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.34, 16), mats.toon('#ff3b6b'));
-  hubCap.position.y = 0.08;
-  wheelHub.add(hubCap);
   root.add(wheelHub);
 
-  // Stylized cartoon bicycle + Katamari hero cyclist!
+  // Stylized cartoon bicycle + round cartoon athlete (pink profile jersey, white helmet, wrap visor, two-tone scarf).
   const body = new THREE.Group();
   body.position.y = 0.56;
   root.add(body);
+  body.add(emitMerged(riderBodyParts(profileColor || '#2c82ff').take(riderHeadParts(profileColor || '#2c82ff')), mats, 0.036, 'rider body'));
 
-  const frameMat = mats.toon('#ff3355');
-  const darkMat = mats.toon('#202636');
-  const chromeMat = mats.toon('#e8f2ff');
-
-  // Chunky cartoon front & rear bicycle wheels!
   const makeBikeWheel = (zPos: number) => {
-    const wg = new THREE.Group();
+    const wg = emitMerged(riderWheelParts(), mats, 0.036, 'wheel');
     wg.position.set(0, 0.24, zPos);
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.075, 10, 18), darkMat);
-    tire.rotation.y = Math.PI / 2;
-    wg.add(tire);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 16), mats.toon('#ffd836'));
-    rim.rotation.y = Math.PI / 2;
-    wg.add(rim);
-    for (let i = 0; i < 3; i++) {
-      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.44, 6), chromeMat);
-      sp.rotation.x = (i * Math.PI) / 3;
-      wg.add(sp);
-    }
-    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), chromeMat);
-    axle.rotation.z = Math.PI / 2;
-    wg.add(axle);
     body.add(wg);
     return wg;
   };
   const frontWheel = makeBikeWheel(0.56);
   const rearWheel = makeBikeWheel(-0.48);
 
-  // Chunky tubular diamond frame + fork + drop handlebars!
-  const seatTube = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.72, 8), frameMat);
-  seatTube.position.set(0, 0.4, -0.18);
-  seatTube.rotation.x = 0.2;
-  body.add(seatTube);
-  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.72, 8), frameMat);
-  downTube.position.set(0, 0.36, 0.18);
-  downTube.rotation.x = -0.78;
-  body.add(downTube);
-  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.62, 8), frameMat);
-  topTube.rotation.x = Math.PI / 2;
-  topTube.position.set(0, 0.64, 0.12);
-  body.add(topTube);
-  const headTube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.78, 8), frameMat);
-  headTube.position.set(0, 0.5, 0.45);
-  headTube.rotation.x = -0.22;
-  body.add(headTube);
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.46), darkMat);
-  saddle.position.set(0, 0.78, -0.22);
-  body.add(saddle);
-
-  // Sport drop handlebars with neon grip tape!
-  const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.86, 8), chromeMat);
-  bars.rotation.z = Math.PI / 2;
-  bars.position.set(0, 0.88, 0.52);
-  body.add(bars);
-  for (const sx of [-0.4, 0.4]) {
-    const drop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.048, 8, 12, Math.PI), mats.toon('#00e5ff'));
-    drop.rotation.y = Math.PI / 2;
-    drop.position.set(sx, 0.78, 0.56);
-    body.add(drop);
-  }
-
-  // Spinning golden crankset!
-  const crankSet = new THREE.Group();
+  const crankSet = emitMerged(riderCrankParts(), mats, 0.036, 'crankset');
   crankSet.position.set(0, 0.26, -0.02);
-  const chainring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), mats.toon('#ffd836'));
-  chainring.rotation.z = Math.PI / 2;
-  chainring.position.x = 0.14;
-  crankSet.add(chainring);
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.06), chromeMat);
-    arm.position.set(sx * 0.2, sx * 0.09, 0);
-    crankSet.add(arm);
-  }
   body.add(crankSet);
 
-  // Hero cyclist torso with crisp racing bib stripe!
-  const jerseyMat = mats.toon(profileColor || '#2c82ff');
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.4, 8, 14), jerseyMat);
-  torso.position.set(0, 1.08, 0.02);
-  torso.rotation.x = 0.34;
-  body.add(torso);
-  const chestStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.16, 14), mats.toon('#ffffff'));
-  chestStripe.position.set(0, 1.1, 0.03);
-  chestStripe.rotation.x = 0.34;
-  body.add(chestStripe);
-
-  // 2-segment animated flapping hero scarf!
-  const scarfMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.15 });
-  const scarfA = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.56), scarfMat);
-  scarfA.position.set(0, 1.34, -0.34);
+  // 2-segment animated flapping hero scarf (each pivots about its own centre)!
+  const scarfMesh = (geo: THREE.BufferGeometry, mat: THREE.MeshToonMaterial, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    const hull = new THREE.Mesh(geo, mats.outline(0.036));
+    hull.name = '__outline';
+    m.add(hull);
+    body.add(m);
+    return m;
+  };
+  const scarfA = scarfMesh(new THREE.BoxGeometry(0.32, 0.09, 0.56), mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.15 }), 0, 1.34, -0.34);
   scarfA.rotation.x = -0.22;
-  body.add(scarfA);
-  const scarfB = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.52), mats.toon('#ff3b6b'));
-  scarfB.position.set(0, 1.38, -0.78);
+  const scarfB = scarfMesh(new THREE.BoxGeometry(0.28, 0.08, 0.52), mats.toon('#ff3b6b'), 0, 1.38, -0.78);
   scarfB.rotation.x = -0.1;
-  body.add(scarfB);
-
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.4, 6, 8), mats.toon('#ffcca8'));
-    arm.position.set(sx * 0.32, 1.02, 0.29);
-    arm.rotation.x = Math.PI * 0.36;
-    arm.rotation.z = sx * -0.14;
-    body.add(arm);
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), mats.toon('#ff3355'));
-    glove.position.set(sx * 0.38, 0.88, 0.52);
-    body.add(glove);
-  }
-
-  // Expressive head + sleek aero helmet + glowing cyan wrap-around racing shades!
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 12), mats.toon('#ffcca8'));
-  head.position.set(0, 1.62, 0.16);
-  body.add(head);
-  const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.37, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
-    mats.toon('#ffffff'),
-  );
-  helmet.position.set(0, 1.65, 0.14);
-  helmet.scale.set(1, 0.96, 1.15);
-  body.add(helmet);
-  const visor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.16, 0.24),
-    mats.toon('#141c30', { emissive: '#00e5ff', emissiveIntensity: 0.45 }),
-  );
-  visor.position.set(0, 1.64, 0.41);
-  body.add(visor);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.72), jerseyMat);
-  stripe.position.set(0, 1.86, 0.12);
-  body.add(stripe);
 
   // Comedy 3D visor splatter clutter when under-paced on linear rides (paper, sawdust, cheese, water, kelp)!
   const makeVisorGroup = (): THREE.Group => {
@@ -717,17 +669,8 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
 
   // Articulated legs that pedal in a full 3D circle!
   const makeLeg = (sx: number) => {
-    const g = new THREE.Group();
+    const g = emitMerged(riderLegParts(), mats, 0.036, sx < 0 ? 'left leg' : 'right leg');
     g.position.set(sx * 0.25, 0.66, -0.02);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.3, 6, 8), darkMat);
-    thigh.position.set(0, -0.15, 0.08);
-    g.add(thigh);
-    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.16, 8), mats.toon('#ffffff'));
-    sock.position.set(0, -0.28, 0.12);
-    g.add(sock);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.34), mats.toon('#ffd836'));
-    shoe.position.set(0, -0.38, 0.16);
-    g.add(shoe);
     body.add(g);
     return g;
   };
@@ -793,9 +736,11 @@ export function buildRiderRig(profileColor: string, mats: MatFactory): RiderRig 
   waiterProps.add(hatBand);
   body.add(waiterProps);
 
-  enableShadows(root);
-  addToonOutlines(body, mats, 0.036);
-  addToonOutlines(wheelHub, mats, 0.032);
+  // Only the toggled props are built mesh by mesh; the merged parts carry their own shadows and ink.
+  for (const g of [...Object.values(faceSplatter), stars, waiterProps]) {
+    enableShadows(g);
+    addToonOutlines(g, mats, 0.036);
+  }
   return { root, wheelHub, crankSet, frontWheel, rearWheel, leftLeg, rightLeg, scarfA, scarfB, auraRing, surgeRing, body, stars, shockRing, faceSplatter, waiterProps };
 }
 
@@ -852,74 +797,90 @@ function buildWeaponHead(id: WeaponId, mats: MatFactory): THREE.Group {
     }
 
     case 'salmon': {
-      // REAL anatomical sculpted Frozen Salmon (beveled fish silhouette, forked tail, dorsal/pectoral/pelvic fins,
-      // salmon scale & pink-stripe CanvasTexture, icy frost crystal chunks, held by tail in a steel clamp!).
+      // Frozen Salmon (Art Lab spinfu/salmon-weapon r2o4 "Glazed" + r3o1): the sculpted steelhead (steel-blue back,
+      // warm salmon flank, pink stripe), a thin faceted ice glaze hugging it, icicles dripping off the glaze's lower
+      // edge (they point down: the arm only turns about Y, so fish-local -Y is the ground), two twinkles, held by its
+      // tail in the small steel cylinder clamp.
+      // The fish rides SALMON_LIFT higher than it used to (its belly skimmed the deck, so the icicles had no room);
+      // the clamp stays put on the hub bracket and grips the lower half of the tail wrist.
       const fishGroup = new THREE.Group();
-      fishGroup.position.set(0.32, 0.12, 0);
+      fishGroup.position.set(0.32, 0.12 + SALMON_LIFT, 0);
 
-      // Steel tail clamp gripping the salmon's caudal wrist!
       const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.26, 12), mats.toon('#343e52'));
       clamp.rotation.z = Math.PI / 2;
-      clamp.position.set(-0.98, 0, 0);
+      clamp.position.set(-0.98, -SALMON_LIFT, 0);
       fishGroup.add(clamp);
 
-      // Sculpted salmon body with real fish-skin CanvasTexture
-      const bodyGeo = createSalmonBodyGeometry();
-      const bodyMesh = new THREE.Mesh(bodyGeo, mats.toon('#ffffff', { tex: 'frozenSalmon' }));
+      const bodyMesh = new THREE.Mesh(createSalmonBodyGeometry(), mats.toon('#ffffff', { tex: 'frozenSalmon' }));
+      bodyMesh.name = 'salmon body';
       fishGroup.add(bodyMesh);
 
-      // Forked crescent tail fin!
-      const finMat = mats.toon('#2d7fb8');
-      const tailFin = new THREE.Mesh(createForkedTailGeometry(), finMat);
-      tailFin.position.set(-0.94, 0, 0);
-      fishGroup.add(tailFin);
+      const fins = mergeGeometries([
+        plainGeo(placeGeo(createForkedTailGeometry(), -0.94, 0, 0)),
+        plainGeo(placeGeo(createFinGeometry(0.56, 0.36), -0.08, 0.44, 0)),
+        plainGeo(placeGeo(createFinGeometry(0.38, 0.26), -0.18, -0.36, 0, Math.PI)),
+      ])!;
+      fishGroup.add(new THREE.Mesh(fins, mats.toon('#2d6f9e')));
 
-      // Swept dorsal fin + adipose fin + ventral fin!
-      const dorsal = new THREE.Mesh(createFinGeometry(0.56, 0.36), finMat);
-      dorsal.position.set(-0.08, 0.44, 0);
-      fishGroup.add(dorsal);
-
-      const pelvic = new THREE.Mesh(createFinGeometry(0.38, 0.26), mats.toon('#9fd3eb'));
-      pelvic.rotation.x = Math.PI;
-      pelvic.position.set(-0.18, -0.36, 0);
-      fishGroup.add(pelvic);
-
-      // Paired pectoral side fins
+      const whites: THREE.BufferGeometry[] = [];
+      const darks: THREE.BufferGeometry[] = [];
       for (const sz of [-1, 1]) {
-        const pec = new THREE.Mesh(createFinGeometry(0.42, 0.24), mats.toon('#7ec4e6'));
-        pec.position.set(0.36, -0.18, sz * 0.24);
-        pec.rotation.x = sz * 0.85;
-        pec.rotation.y = sz * -0.35;
-        fishGroup.add(pec);
+        whites.push(plainGeo(placeGeo(new THREE.SphereGeometry(0.11, 10, 8), 0.66, 0.12, sz * 0.2)));
+        darks.push(plainGeo(placeGeo(new THREE.SphereGeometry(0.065, 8, 6), 0.7, 0.12, sz * 0.27)));
+        darks.push(plainGeo(placeGeo(new THREE.TorusGeometry(0.22, 0.022, 4, 10, Math.PI * 0.8), 0.48, -0.02, sz * 0.27, 0, 0, Math.PI * 0.62)));
       }
+      fishGroup.add(new THREE.Mesh(mergeGeometries(whites)!, mats.toon('#ffffff')));
+      fishGroup.add(new THREE.Mesh(mergeGeometries(darks)!, mats.toon('#1a0d18')));
 
-      // Expressive salmon eyes on BOTH faces (+Z and -Z) + curved dark gill line!
-      for (const sz of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), mats.toon('#ffffff'));
-        eye.position.set(0.68, 0.14, sz * 0.2);
-        fishGroup.add(eye);
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mats.toon('#11131c'));
-        pupil.position.set(0.71, 0.14, sz * 0.27);
-        fishGroup.add(pupil);
-        const gill = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 6, 12, Math.PI * 0.85), mats.toon('#1d4b6e'));
-        gill.position.set(0.5, -0.02, sz * 0.24);
-        gill.rotation.z = Math.PI * 0.6;
-        fishGroup.add(gill);
+      // Icicles drip from the glaze's underside, rooted just inside its bottom edge: longest toward the tail and the
+      // jaw where the belly rises, short under the deepest part so their tips clear the deck.
+      const icicleGeos: THREE.BufferGeometry[] = [];
+      for (const [x, len, r, z] of SALMON_ICICLES) {
+        const root = salmonGlazeBottom(x) + 0.05;
+        icicleGeos.push(plainGeo(placeGeo(new THREE.ConeGeometry(r, len, 5), x, root - len / 2, z, Math.PI, x * 2.1)));
       }
+      const icicleGeo = mergeGeometries(icicleGeos)!;
+      icicleGeo.computeVertexNormals();
+      const icicles = new THREE.Mesh(icicleGeo, mats.toon('#c9f1ff', { emissive: '#5cc8f0', emissiveIntensity: 0.25 }));
+      icicles.name = 'icicles';
+      fishGroup.add(icicles);
 
-      // Translucent faceted frost crystal chunks frozen on the salmon's back!
-      const iceMat = mats.toon('#d9f8ff', { emissive: '#6ee2ff', emissiveIntensity: 0.45, transparent: true, opacity: 0.84 });
-      for (const [ix, iy, iz, sc, rz] of [
-        [-0.35, 0.42, 0.1, 0.9, 0.28],
-        [0.26, 0.44, -0.08, 1.1, -0.22],
-        [0.02, 0.5, 0.12, 0.75, 0.1],
-      ] as const) {
-        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16 * sc, 0), iceMat);
-        crystal.scale.set(0.7, 1.8, 0.7);
-        crystal.position.set(ix, iy, iz);
-        crystal.rotation.z = rz;
-        fishGroup.add(crystal);
+      // Thin faceted glaze: a low-poly hull of the fish profile pushed out (tail and clamp outside), clear, no ink,
+      // with its facet edges drawn as white lines.
+      const pts: THREE.Vector3[] = [];
+      let seed = 7;
+      const jitter = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+      for (const [x, y] of SALMON_GLAZE_PROFILE) {
+        for (const z of [-0.38, 0.38]) pts.push(new THREE.Vector3(x * 1.08 + jitter() * 0.08, y * 1.12 + jitter() * 0.08, z * (1 - Math.abs(x) * 0.15)));
       }
+      const glazeGeo = new ConvexGeometry(pts);
+      const glazeMat = mats.toon('#a6e6ff', { emissive: '#3aa6d8', emissiveIntensity: 0.12, transparent: true, opacity: 0.3 });
+      glazeMat.depthWrite = false;
+      const glaze = new THREE.Mesh(glazeGeo, glazeMat);
+      glaze.name = 'ice glaze';
+      glaze.renderOrder = 2;
+      glaze.userData.noShadow = true;
+      fishGroup.add(glaze);
+      const facets = new THREE.LineSegments(new THREE.EdgesGeometry(glazeGeo, 20), mats.lineMat('#f4feff', 0.85));
+      facets.name = 'ice facets';
+      facets.renderOrder = 3;
+      fishGroup.add(facets);
+
+      // Two blinking 4-point twinkles (animated in updateWeaponRig).
+      const twinkles: THREE.Mesh[] = [];
+      for (const [x, y, z] of [[1.1, 0.5, 0.4], [-0.4, 0.66, 0.42]] as const) {
+        const star = new THREE.Mesh(
+          mergeGeometries([new THREE.PlaneGeometry(0.42, 0.07), new THREE.PlaneGeometry(0.07, 0.42)])!,
+          mats.glintMat('#ffffff', 0.95),
+        );
+        star.name = 'twinkle';
+        star.renderOrder = 4;
+        star.userData.noShadow = true;
+        star.position.set(x, y, z);
+        fishGroup.add(star);
+        twinkles.push(star);
+      }
+      g.userData.twinkles = twinkles;
       g.add(fishGroup);
       break;
     }
@@ -1420,6 +1381,15 @@ export function updateWeaponRig(
       a.head.rotation.set(0, lag, -sag);
       const d = SALMON_CLAMP_OFFSET * sx;
       a.head.position.set(SALMON_TAIL_X + d * Math.cos(lag) * Math.cos(sag), -d * Math.sin(sag), -d * Math.sin(lag));
+      const twinkles = a.head.userData.twinkles as THREE.Mesh[] | undefined;
+      if (twinkles) {
+        for (let i = 0; i < twinkles.length; i++) {
+          const tw = twinkles[i]!;
+          const k = Math.max(0, Math.sin(t * 3.1 + i * 2.3));
+          tw.scale.setScalar(0.15 + 0.85 * k * k);
+          tw.rotation.set(0, -0.4, t * 0.6 + i);
+        }
+      }
     } else {
       a.head.position.set(reach, 0, a.isChain ? -dragLag : isHeavy ? -dragLag * 0.28 : 0);
       const feverScale = fever ? 1.07 + Math.sin(t * 16) * 0.05 : 1;
@@ -1522,7 +1492,7 @@ export function buildEnemyMesh(
       bill.scale.set(1.25, 1, 0.58);
       bill.position.set(0, 0.82, 0.56);
       body.add(bill);
-      addEyes(body, mats, 0.94, 0.47, 0.13, 0.065, isRivalDuck);
+      addEyes(body, mats, 0.94, 0.47, 0.135, 0.078, isRivalDuck);
       if (isRivalDuck) {
         const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 14), mats.toon('#1c1b29'));
         bandana.rotation.x = Math.PI / 2;

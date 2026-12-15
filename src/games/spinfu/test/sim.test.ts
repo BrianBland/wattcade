@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, makeRng, testProfile } from '../../../core';
+import { createGameSession, DataHub, makeRng, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import { createDirectorState, pickNextWave } from '../sim/director';
 import { PAIRING_BY_ID, pairingsForClass, ROSTER, surgeOrbitRadius } from '../sim/roster';
 import type { SpinFuCheckpoint, SpinFuSnapshot, WeightClass } from '../sim/types';
 
+// These tests time the show itself, so they skip the backstage lobby (test/lobby.test.ts covers it).
 function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<string, unknown>) {
   return createGameSession({
     game: spinfu,
@@ -13,7 +14,7 @@ function makeSession(script = 'cadence-follow', seed = 42, simOpts?: Record<stri
     input: new InputHub(),
     fake: { script },
     seed,
-    simOpts,
+    simOpts: { backstage: false, ...simOpts },
   });
 }
 
@@ -527,7 +528,7 @@ describe('Spin-Fu deterministic simulation', () => {
       input: new InputHub(),
       fake: { script: 'sprints' },
       seed: 149,
-      simOpts: { pairing: 'winch_catches', winchCatch: 'mystery_ufo' },
+      simOpts: { pairing: 'winch_catches', winchCatch: 'mystery_ufo', backstage: false },
       onSave: (d) => {
         saved = d as { discoveredSecrets?: string[]; pairingsCleared?: string[]; caughtSpecies?: string[] };
       },
@@ -591,6 +592,7 @@ describe('Spin-Fu deterministic simulation', () => {
         input: new InputHub(),
         fake: { script: 'sprints' },
         seed: 42,
+        simOpts: { backstage: false },
       });
       let maxShake = 0;
       let maxPunch = 0;
@@ -795,21 +797,31 @@ describe('Spin-Fu deterministic simulation', () => {
       const words = new Set<string>();
       let sawRivalDuck = false;
       let minGuard = 1;
-      for (let i = 0; i < 30 * 50; i++) {
+      const megaIds = new Set<number>();
+      for (let i = 0; i < 30 * 60; i++) {
         s.step(1);
         const snap = s.sim.snapshot() as SpinFuSnapshot;
         if (snap.pairingId !== 'duck_lanewar') break;
         for (const im of snap.impacts) if (im.word) words.add(im.word);
         if (snap.enemies.some((e) => e.side === 'rival')) sawRivalDuck = true;
+        for (const e of snap.enemies) if (e.side !== 'rival' && e.isGolden) megaIds.add(e.id);
         minGuard = Math.min(minGuard, snap.conveyor.rivalGuard ?? 1);
         if (snap.phase === 'grade') break;
       }
-      return { words, sawRivalDuck, minGuard };
+      return { words, sawRivalDuck, minGuard, megas: megaIds.size };
     };
-    const cruise = run('cadence-follow');
+    // Answering the PUSH!! calls (megas only stamp during one) overpowers the tower.
+    const cruise = run('follow-cue');
     expect(cruise.sawRivalDuck).toBe(true);
     expect(cruise.words.has('CLASH!')).toBe(true);
+    expect(cruise.words.has('PUSH!!')).toBe(true);
+    expect(cruise.megas).toBeGreaterThan(0);
     expect(cruise.words.has('OVERPOWERED!!')).toBe(true);
+    // A steady rider who ignores the calls stamps no megas and can't topple it in time.
+    const steady = run('z2');
+    expect(steady.words.has('PUSH!!')).toBe(true);
+    expect(steady.megas).toBe(0);
+    expect(steady.words.has('OVERPOWERED!!')).toBe(false);
     const coast = run('idle');
     expect(coast.sawRivalDuck).toBe(true);
     expect(coast.words.has('JAMMED!')).toBe(true);
@@ -832,11 +844,16 @@ describe('Spin-Fu deterministic simulation', () => {
       const snap = s.sim.snapshot() as SpinFuSnapshot;
       return { words, maxFoe, won: snap.conveyor.cuts, lost: snap.conveyor.tugLosses ?? 0 };
     };
-    const strong = run('target-follow');
-    expect(strong.won).toBeGreaterThanOrEqual(2);
+    // Grinding on cue and answering every HEAVE! call drags foe after foe into the mud.
+    const strong = run('follow-cue');
+    expect(strong.won).toBeGreaterThanOrEqual(3);
     expect(strong.words.has('DUCK PILE-UP!!')).toBe(true);
-    expect(strong.maxFoe).toBeGreaterThanOrEqual(2);
+    expect(strong.maxFoe).toBeGreaterThanOrEqual(3);
     expect(strong.lost).toBe(0);
+    // The right power spun out over the grind band slips the rope.
+    const spunOut = run('target-follow');
+    expect(spunOut.words.has('SLIPPING! GRIND!')).toBe(true);
+    expect(spunOut.won).toBeLessThan(strong.won);
     const coast = run('idle');
     expect(coast.won).toBe(0);
     expect(coast.lost).toBeGreaterThan(2);
@@ -1126,26 +1143,34 @@ describe('Spin-Fu deterministic simulation', () => {
     }
   });
 
-  it('spawns orbit Golden Surge Runners from the outer rim outside cruise reach and requires an intentional cadence or power surge (ERG + Grade parity)', () => {
-    const pairing = PAIRING_BY_ID['gloves_butts']!;
-    const expectedSurgeR = surgeOrbitRadius(pairing.weapon);
-    const ftp = testProfile().ftp;
-
-    const runManual = (cadence: number, ftpMult: number, seconds = 26) => {
+  it('spawns orbit Golden Surge Runners from the outer rim outside cruise reach; only a surge on the SURGE! call catches them (grade: power, ERG-only: cadence)', () => {
+    const runManual = (id: string, cadence: number, ftpMult: number, opts: { ergOnly?: boolean; seconds?: number } = {}) => {
+      const pairing = PAIRING_BY_ID[id]!;
+      const expectedSurgeR = surgeOrbitRadius(pairing.weapon);
+      const ftp = testProfile().ftp;
+      let dataHub: DataHub | undefined;
+      if (opts.ergOnly) {
+        dataHub = new DataHub();
+        dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
+      }
       const s = createGameSession({
         game: spinfu,
         profile: testProfile(),
         input: new InputHub(),
         fake: false,
         seed: 701,
-        simOpts: { pairing: 'gloves_butts' },
+        ...(dataHub ? { dataHub } : {}),
+        simOpts: { pairing: id, backstage: false },
       });
       const goldenFirstDist = new Map<number, number>();
       let sawSettledOutsideReach = false;
+      let sawCall = false;
+      let callPower = 0;
+      let callCadence = 0;
       let surgeGoldHits = 0;
       let maxReach = 0;
       const seenImpacts = new Set<number>();
-      for (let i = 0; i < 30 * seconds; i++) {
+      for (let i = 0; i < 30 * (opts.seconds ?? 50); i++) {
         s.bikeStore.ingestTrainer({
           power: Math.round(ftp * pairing.targetFtp * ftpMult),
           cadence,
@@ -1154,6 +1179,12 @@ describe('Spin-Fu deterministic simulation', () => {
         const snap = s.sim.snapshot() as SpinFuSnapshot;
         if (snap.phase === 'wave') {
           if (snap.weapon.reach > maxReach) maxReach = snap.weapon.reach;
+          if (snap.cue?.call === 'SURGE!') {
+            sawCall = true;
+            const hooks = snap.hooks as { powerFtp: number; cadence: number };
+            callPower = Math.max(callPower, hooks.powerFtp);
+            callCadence = Math.max(callCadence, hooks.cadence);
+          }
           for (const e of snap.enemies) {
             if (e.isGolden && e.orbitLife > 0 && e.state === 'approach') {
               const d = Math.hypot(e.x, e.z);
@@ -1172,25 +1203,38 @@ describe('Spin-Fu deterministic simulation', () => {
         if (snap.phase === 'grade') break;
       }
       s.sim.dispose?.();
-      return { goldenFirstDist: [...goldenFirstDist.values()], sawSettledOutsideReach, surgeGoldHits, maxReach };
+      return { goldenFirstDist: [...goldenFirstDist.values()], sawSettledOutsideReach, sawCall, callPower, callCadence, surgeGoldHits, maxReach };
     };
+    const id = 'toothbrushes_boots';
+    const p = PAIRING_BY_ID[id]!;
 
-    // Negative baseline: steady target cruise NEVER accidentally kills orbiting Golden Surge Runners!
-    const cruise = runManual(pairing.cueRpm, 1.0);
+    // Negative baseline: steady target cruise never kills orbiting Golden Surge Runners, though the cue calls SURGE!.
+    const cruise = runManual(id, p.cueRpm, 1.0);
     expect(cruise.goldenFirstDist.length).toBeGreaterThanOrEqual(1);
     expect(cruise.goldenFirstDist.every((d) => d > 9.5)).toBe(true);
     expect(cruise.sawSettledOutsideReach).toBe(true);
+    expect(cruise.sawCall).toBe(true);
+    expect(cruise.callPower).toBeGreaterThan(p.targetFtp * 1.2);
     expect(cruise.surgeGoldHits).toBe(0);
 
-    // Positive (Grade/Cadence Surge): surging +15 RPM above cue whips weapon outward and earns SURGE GOLD!!
-    const cadenceSurge = runManual(pairing.cueRpm + 15, 1.0);
-    expect(cadenceSurge.maxReach).toBeGreaterThan(cruise.maxReach + 0.8);
-    expect(cadenceSurge.surgeGoldHits).toBeGreaterThanOrEqual(1);
-
-    // Positive (ERG/Power Surge): keeping steady cruise cadence while pushing 1.32x target FTP earns SURGE GOLD!!
-    const powerSurge = runManual(pairing.cueRpm, 1.32);
+    // Grade/resistance: a power surge answers the call; spinning up at the same power doesn't.
+    const powerSurge = runManual(id, p.cueRpm, 1.32);
     expect(powerSurge.maxReach).toBeGreaterThan(cruise.maxReach + 0.8);
     expect(powerSurge.surgeGoldHits).toBeGreaterThanOrEqual(1);
+    const spinOnly = runManual(id, p.cueRpm + 15, 1.0);
+    expect(spinOnly.surgeGoldHits).toBe(0);
+
+    // ERG-only (the trainer holds the watts): the call asks for cadence, and a cadence surge catches them.
+    const ergCruise = runManual(id, p.cueRpm, 1.0, { ergOnly: true });
+    expect(ergCruise.callCadence).toBeGreaterThan(p.cueRpm + 10);
+    expect(ergCruise.surgeGoldHits).toBe(0);
+    const ergSurge = runManual(id, p.cueRpm + 15, 1.0, { ergOnly: true });
+    expect(ergSurge.maxReach).toBeGreaterThan(ergCruise.maxReach + 0.8);
+    expect(ergSurge.surgeGoldHits).toBeGreaterThanOrEqual(1);
+
+    // GOLD RUSH!! (gold_rush acts) brings the runners down into reach: a steady rider catches some there.
+    const rush = runManual('gloves_butts', PAIRING_BY_ID['gloves_butts']!.cueRpm, 1.0, { seconds: 80 });
+    expect(rush.surgeGoldHits).toBeGreaterThanOrEqual(1);
   });
 
   it('never spawns golden surge targets during feather Z1-Z2 recovery orbit waves', () => {

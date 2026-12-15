@@ -2,7 +2,8 @@
 // Features weapon-matched impact FX (balloon pop-rings, diagonal anime knife slashes,
 // cartoon wind-gust curls, water splashes, pink glove slaps, and selective tasteful comic bangs),
 // plus a Sprint Cut Counter during continuous Conveyor-Belt Sprint waves.
-import type { ImpactStyle, SpinFuSnapshot, WeightClass } from '../sim/types';
+import { drawBackstage } from './backstage';
+import type { CueFix, CueState, ImpactStyle, SpinFuSnapshot, WeightClass } from '../sim/types';
 import { sfFont } from './fonts';
 import type { SpinFuLayout } from './layout';
 
@@ -98,8 +99,15 @@ export function drawOverlay(
   lay: SpinFuLayout,
   snap: SpinFuSnapshot,
   projectedImpacts: readonly ProjectedImpact[],
+  motion = 1,
 ): void {
   g.clearRect(0, 0, W, H);
+
+  // Backstage before the show: the Studio Wall covers the whole surface (the stage isn't drawn underneath).
+  if (snap.phase === 'lobby' && snap.lobby) {
+    drawBackstage(g, W, H, lay.safe, snap.lobby, motion);
+    return;
+  }
 
   if (snap.studio.impactFrameS > 0.004) {
     drawImpactFrame(g, W, H, snap.studio.impactFrameS, snap.studio.impactFrameColor);
@@ -124,10 +132,151 @@ export function drawOverlay(
   }
 
   if (snap.banner.visible) {
-    drawActionSplash(g, lay, snap);
+    drawActionSplash(g, lay, snap, motion);
   }
 
   drawTimerTape(g, lay, snap);
+  if (snap.cue?.active && snap.phase === 'wave') drawCueDial(g, lay, snap.cue, snap.t, motion);
+}
+
+const CUE_COL: Record<CueState['state'], string> = { on: '#39ff7a', grace: '#ffd23b', off: '#ff3b7d' };
+const CUE_WORD: Record<CueFix, string> = {
+  none: 'ON CUE!',
+  spin_up: 'SPIN UP!',
+  slow_down: 'SLOW SPIN!',
+  grind: 'GRIND!',
+  push: 'PUSH!',
+  ease_off: 'EASE OFF!',
+};
+/** Dial travel in rpm (left end → right end of the half-dial). */
+const DIAL_MIN = 45;
+const DIAL_MAX = 130;
+
+/** Sticker glyph so the state reads without colour: check when on cue, up / down arrow for the fix. */
+function cueGlyph(g: CanvasRenderingContext2D, fix: CueFix, x: number, y: number, r: number): void {
+  g.save();
+  g.translate(x, y);
+  g.beginPath();
+  if (fix === 'none') {
+    g.moveTo(-r * 0.8, 0);
+    g.lineTo(-r * 0.2, r * 0.6);
+    g.lineTo(r * 0.9, -r * 0.6);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.lineWidth = r * 0.7;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.lineWidth = r * 0.36;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+  } else {
+    const d = fix === 'spin_up' || fix === 'push' ? -1 : 1;
+    g.moveTo(0, d * r);
+    g.lineTo(r * 0.9, -d * r * 0.5);
+    g.lineTo(r * 0.35, -d * r * 0.5);
+    g.lineTo(r * 0.35, -d * r);
+    g.lineTo(-r * 0.35, -d * r);
+    g.lineTo(-r * 0.35, -d * r * 0.5);
+    g.lineTo(-r * 0.9, -d * r * 0.5);
+    g.closePath();
+    g.lineJoin = 'round';
+    g.lineWidth = Math.max(3, r * 0.36);
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.fill();
+  }
+  g.restore();
+}
+
+/** Live on-cue meter (Art Lab study spinfu/cue-gauge, r1b): a half-dial with a needle, the band as a green wedge,
+ *  a state sticker that flips to SPIN UP! / PUSH! / GRIND! / SLOW SPIN! with an arrow, and the wave's running on-cue share. */
+function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueState, t: number, motion: number): void {
+  const R = lay.cueR;
+  const k = R / 112;
+  const cx = lay.cue.x + lay.cue.w / 2 - 3 * k;
+  const cy = lay.cue.y + (R + 14 * k) + 2;
+  const col = CUE_COL[cue.state];
+  const u = (rpm: number) => Math.max(0, Math.min(1, (rpm - DIAL_MIN) / (DIAL_MAX - DIAL_MIN)));
+  const ang = (rpm: number) => Math.PI + u(rpm) * Math.PI;
+  g.save();
+  // Body: ink drop shadow, stage-purple face, state-coloured rim.
+  g.beginPath();
+  g.arc(cx + 6 * k, cy + 6 * k, R + 14 * k, Math.PI, 0);
+  g.closePath();
+  g.fillStyle = '#120821';
+  g.fill();
+  g.beginPath();
+  g.arc(cx, cy, R + 14 * k, Math.PI, 0);
+  g.closePath();
+  g.fillStyle = '#1e1238';
+  g.fill();
+  g.lineWidth = Math.max(3, 6 * k);
+  g.strokeStyle = col;
+  g.stroke();
+  // Band wedge.
+  const lo = cue.lo ?? DIAL_MIN;
+  const hi = cue.hi ?? DIAL_MAX;
+  g.beginPath();
+  g.arc(cx, cy, R, ang(lo), ang(hi));
+  g.lineWidth = 26 * k;
+  g.strokeStyle = cue.state === 'on' ? '#39ff7a' : 'rgba(57,255,122,0.55)';
+  g.stroke();
+  // Ticks every 5 rpm, long every 20.
+  for (let r = 50; r <= DIAL_MAX; r += 5) {
+    const a = ang(r);
+    const big = r % 20 === 0;
+    const r0 = R - 20 * k;
+    const r1 = R - (big ? 34 : 27) * k;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.lineWidth = big ? 4 * k : 2 * k;
+    g.strokeStyle = 'rgba(255,255,255,0.6)';
+    g.stroke();
+  }
+  // Needle.
+  const a = ang(cue.rpm);
+  g.beginPath();
+  g.moveTo(cx + Math.cos(a) * (R + 6 * k), cy + Math.sin(a) * (R + 6 * k));
+  g.lineTo(cx + Math.cos(a + 1.5) * 12 * k, cy + Math.sin(a + 1.5) * 12 * k);
+  g.lineTo(cx + Math.cos(a - 1.5) * 12 * k, cy + Math.sin(a - 1.5) * 12 * k);
+  g.closePath();
+  g.fillStyle = '#ffffff';
+  g.fill();
+  g.lineWidth = 3 * k;
+  g.strokeStyle = '#120821';
+  g.stroke();
+  // Centre readout.
+  comicText(g, `${Math.round(cue.rpm)}`, cx, cy - 34 * k, 52 * k, col, { ink: 7 * k, shadow: 4 * k });
+  comicText(g, 'RPM', cx, cy - 2 * k, 18 * k, '#ffffff', { ink: 4 * k, shadow: 2 * k });
+  // State sticker: flips to the fix (with an arrow) when you drift off cue.
+  const fix: CueFix = cue.state === 'on' ? 'none' : cue.fix;
+  g.save();
+  g.translate(cx, cy + 38 * k);
+  g.rotate(-0.05);
+  const sc = cue.state === 'off' ? 1 + 0.08 * motion * (0.5 + 0.5 * Math.sin(t * Math.PI * 6)) : 1;
+  g.scale(sc, sc);
+  const sw = 220 * k;
+  const sh = 46 * k;
+  const skew = 10 * k;
+  g.beginPath();
+  g.moveTo(-sw / 2 + skew, -sh / 2);
+  g.lineTo(sw / 2 + skew, -sh / 2);
+  g.lineTo(sw / 2 - skew, sh / 2);
+  g.lineTo(-sw / 2 - skew, sh / 2);
+  g.closePath();
+  g.fillStyle = col;
+  g.fill();
+  g.lineWidth = 4 * k;
+  g.strokeStyle = '#120821';
+  g.stroke();
+  cueGlyph(g, fix, -82 * k, 0, 14 * k);
+  // A live call (HEAVE!, PUSH!!, SURGE!) replaces "ON CUE!" so the sticker says what the cue wants now.
+  comicText(g, fix === 'none' && cue.call ? cue.call : CUE_WORD[fix], 14 * k, 0, 32 * k, '#ffffff', { ink: 6 * k, shadow: 3 * k });
+  g.restore();
+  comicText(g, `WAVE ON CUE ${Math.round(cue.pct * 100)}%`, cx, cy + 84 * k, 22 * k, '#fff599', { ink: 4 * k, shadow: 2 * k });
+  g.restore();
 }
 
 function drawCurtains(g: CanvasRenderingContext2D, W: number, H: number, close: number): void {
@@ -839,7 +988,12 @@ function drawComboBurst(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: Sp
   g.restore();
 }
 
-function drawActionSplash(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: SpinFuSnapshot): void {
+function drawActionSplash(
+  g: CanvasRenderingContext2D,
+  lay: SpinFuLayout,
+  snap: SpinFuSnapshot,
+  motion = 1,
+): void {
   const { x, y, w, h } = lay.banner;
   const b = snap.banner;
   const cx = x + w / 2;
@@ -870,6 +1024,11 @@ function drawActionSplash(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: 
     const breathe = Math.sin(snap.t * 20) * 0.032;
     sx = 1 + breathe;
     sy = 1 - breathe;
+  }
+  // Reduced motion: no squash slam, just the settled stamp (fade only).
+  if (motion < 0.5) {
+    sx = 1;
+    sy = 1;
   }
   const alpha = p > 0.84 ? Math.max(0, 1 - (p - 0.84) / 0.16) : 1;
 
@@ -907,16 +1066,98 @@ function drawActionSplash(g: CanvasRenderingContext2D, lay: SpinFuLayout, snap: 
   grad.addColorStop(0, '#ffffff');
   grad.addColorStop(0.55, '#fff799');
   grad.addColorStop(1, '#ffcf24');
-  comicText(g, label, 0, b.stamp?.isNewBest ? -12 : 0, fontSize, grad, { ink: 10, shadow: 8, sticker: true });
-
-  if (b.stamp?.isNewBest) {
-    comicText(g, '★ NEW BEST! ★', 0, fontSize * 0.56, Math.max(22, Math.round(fontSize * 0.4)), '#38f2ff', {
+  const st = b.stamp;
+  const lift = st?.isNewBest ? 12 : 0;
+  comicText(g, label, 0, -lift, fontSize, grad, { ink: 10, shadow: 8, sticker: true });
+  if (st?.isNewBest) {
+    comicText(g, '★ NEW BEST! ★', 0, -lift + fontSize * 0.56, Math.max(22, Math.round(fontSize * 0.4)), '#38f2ff', {
       ink: 6,
       shadow: 4,
       sticker: true,
     });
   }
 
+  g.restore();
+  if (st) drawWhyRibbon(g, lay, st, p, alpha, cx, cy + h * 0.5 * scaleMod, motion);
+}
+
+/**
+ * Art Lab `spinfu/rank-stamp` r1b: the "why" ribbon under the rank burst. It slides in flat (not squashed) after the
+ * slam so the numbers stay crisp, explains the grade ("ON CUE 82%") and, when a boss bowed out, adds a sub-tag.
+ * Stays above the shell HUD (`lay.safe` already excludes insets).
+ */
+function drawWhyRibbon(
+  g: CanvasRenderingContext2D,
+  lay: SpinFuLayout,
+  st: NonNullable<SpinFuSnapshot['banner']['stamp']>,
+  p: number,
+  alpha: number,
+  cx: number,
+  burstBottom: number,
+  motion: number,
+): void {
+  const cueLine = st.cuePct !== undefined ? `ON CUE ${Math.round(st.cuePct * 100)}%` : undefined;
+  const bowed = st.bossBowed ? 'SEE YOU NEXT ACT!' : undefined;
+  const main = cueLine ?? bowed;
+  if (!main) return;
+  const sub = cueLine ? bowed : undefined;
+  const u = Math.min(1, Math.max(0, (p - 0.22) / 0.14));
+  if (u <= 0) return;
+  const e = u * u * (3 - 2 * u);
+  const k = Math.min(1, (lay.safe.w * 0.86) / 470);
+  const rw = 470 * k;
+  const rh = 62 * k;
+  const tagH = sub ? 34 * k : 0;
+  const pad = 8;
+  const bottomLimit = lay.safe.y + lay.safe.h - pad - (sub ? rh / 2 + 22 * k + tagH / 2 : rh / 2);
+  const cy = Math.min(burstBottom + rh * 0.3, bottomLimit);
+  const good = (st.cuePct ?? 0) >= 0.8;
+  const slide = motion < 0.5 ? 0 : (1 - e) * -260 * k;
+  const skew = 16 * k;
+  const quad = (w: number, h: number, sk: number) => {
+    g.beginPath();
+    g.moveTo(-w / 2 + sk, -h / 2);
+    g.lineTo(w / 2 + sk, -h / 2);
+    g.lineTo(w / 2 - sk, h / 2);
+    g.lineTo(-w / 2 - sk, h / 2);
+    g.closePath();
+  };
+
+  g.save();
+  g.globalAlpha = alpha * e;
+  g.translate(cx + slide, cy);
+  g.rotate(-0.04);
+  g.save();
+  g.translate(6, 6);
+  quad(rw, rh, skew);
+  g.fillStyle = '#120821';
+  g.fill();
+  g.restore();
+  quad(rw, rh, skew);
+  g.fillStyle = cueLine ? (good ? '#22c266' : '#ff2f8e') : '#ff9500';
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = '#120821';
+  g.stroke();
+  const fs = Math.round((cueLine ? 40 : 34) * k);
+  comicText(g, main, cueLine ? -rw / 2 + 36 * k : 0, 0, fs, '#ffffff', {
+    align: cueLine ? 'left' : 'center',
+    ink: 6,
+    shadow: 3,
+  });
+  if (cueLine && good) comicText(g, '✔', rw / 2 - 52 * k, 0, fs, '#ffffff', { ink: 6, shadow: 3 });
+  if (sub) {
+    g.translate(rw / 2 - 120 * k, rh / 2 + 22 * k);
+    g.rotate(0.04);
+    quad(250 * k, tagH, 8 * k);
+    g.fillStyle = '#120821';
+    g.fill();
+    g.font = sfFont(Math.round(20 * k));
+    g.fillStyle = '#ffd836';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(sub, 0, 1);
+  }
   g.restore();
 }
 

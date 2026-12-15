@@ -16,12 +16,23 @@ describe('Spin-Fu layout honors HUD insets', () => {
       const maxBottom = c.h - c.insets.bottom;
       const maxRight = c.w - c.insets.right;
 
-      for (const box of [lay.header, lay.banner, lay.waveBar, lay.combo]) {
+      for (const box of [lay.header, lay.banner, lay.waveBar, lay.combo, lay.cue]) {
         expect(box.y).toBeGreaterThanOrEqual(c.insets.top);
         expect(box.y + box.h).toBeLessThanOrEqual(maxBottom);
         expect(box.x).toBeGreaterThanOrEqual(c.insets.left);
         expect(box.x + box.w).toBeLessThanOrEqual(maxRight);
       }
+    });
+  }
+
+  const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (const c of [...cases, { name: 'iPad landscape (Bluefy)', w: 1180, h: 820, insets: { top: 0, right: 0, bottom: 88, left: 0 } }, { name: 'iPad portrait', w: 820, h: 1180, insets: { top: 0, right: 0, bottom: 160, left: 0 } }]) {
+    it(`keeps the on-cue dial clear of the header, wave bar and combo badge (${c.name})`, () => {
+      const lay = computeLayout(c.w, c.h, c.insets);
+      expect(lay.cueR).toBeGreaterThanOrEqual(30);
+      for (const other of [lay.header, lay.waveBar, lay.combo]) expect(overlaps(lay.cue, other)).toBe(false);
+      expect(lay.cue.y + lay.cue.h).toBeLessThanOrEqual(c.h - c.insets.bottom);
     });
   }
 });

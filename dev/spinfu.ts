@@ -1,5 +1,6 @@
 // Standalone dev harness for Spin-Fu without the shell:
 //   /dev/spinfu.html?script=cadence-follow&inset=80&pairing=gloves_butts
+//   &save=<json> plays with that Spin-Fu save (the backstage Studio Wall); &backstage=0 skips the backstage lobby.
 import { unlockAudio } from '../src/audio/sfx';
 import { createGameSession, testProfile } from '../src/core';
 import { InputHub } from '../src/input';
@@ -17,12 +18,15 @@ const hub = new InputHub();
 hub.attachKeyboard(window);
 window.addEventListener('pointerdown', () => unlockAudio(), { once: true });
 
-const profile = testProfile();
+const save = q.get('save');
+const base = testProfile();
+const profile = save ? { ...base, gameData: { ...base.gameData, spinfu: JSON.parse(save) } } : base;
+const backstage = q.get('backstage') === '0' ? { backstage: false } : {};
 const app = document.getElementById('app')!;
 const bar = document.getElementById('hudfake')!;
 bar.style.height = `${inset}px`;
 
-const simOpts = pairing || winchCatch ? { ...(pairing ? { pairing } : {}), ...(winchCatch ? { winchCatch } : {}) } : undefined;
+const simOpts = { ...backstage, ...(pairing ? { pairing } : {}), ...(winchCatch ? { winchCatch } : {}) };
 let session = createGameSession({
   game: spinfu,
   profile,
@@ -57,7 +61,7 @@ sel.addEventListener('change', () => {
     input: hub,
     fake: { script },
     seed: 1,
-    simOpts: pairing ? { pairing } : undefined,
+    simOpts: { ...backstage, ...(pairing ? { pairing } : {}) },
   });
 });
 

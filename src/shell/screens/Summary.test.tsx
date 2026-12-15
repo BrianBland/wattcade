@@ -90,3 +90,27 @@ it('lists the power bests a ride set', async () => {
     host.remove();
   }
 });
+it("shows the game's detail panel under the stats only for a game that has one", async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const rec = (gameId: string): SessionRecord => ({ id: gameId, profileId: 'rider', gameId, startedAt: 0, durationS: 600, samples: [], events: [],
+    stats: { avgPower: 180, maxPower: 300, kj: 100, avgHr: null, zoneSeconds: [0, 0, 0, 0, 0], sprints: 0 }, gameSummary: { score: 10 } });
+  const award = { xpGained: 10, levelBefore: 1, levelAfter: 1, newAchievements: [], newItems: [], picks: 0 };
+  const profile = { ...defaultProfile('Mika'), gameData: { spinfu: { v: 1, bestScore: 10, bestWaves: 3, bestCombo: 1, totalKos: 4, bossesDefeated: 0, actsS2: ['dusters_bunnies'] } } };
+  try {
+    await act(() => render(<Summary record={rec('spinfu')} award={award} xpAfter={10} ftp={200} profile={profile} onDone={() => {}} />, host));
+    const panel = host.querySelector('.game-detail');
+    expect(panel?.querySelector('h2')?.textContent).toBe('Studio Wall');
+    expect(panel?.querySelector('canvas')?.getAttribute('aria-label')).toContain('Spin-Fu Studio Wall');
+    // below the stats, never focusable: Continue keeps the controller focus
+    expect(host.querySelector('.summary-grid')!.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel!.querySelector('button, [tabindex]')).toBeNull();
+    await act(() => render(null, host));
+    await act(() => render(<Summary record={rec('warmup')} award={award} xpAfter={10} ftp={200} profile={profile} onDone={() => {}} />, host));
+    expect(host.querySelector('.summary')).not.toBeNull();
+    expect(host.querySelector('.game-detail')).toBeNull();
+  } finally {
+    await act(() => render(null, host));
+    host.remove();
+  }
+});

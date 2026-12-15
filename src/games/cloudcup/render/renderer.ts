@@ -21,6 +21,7 @@ import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYard } from './yard';
 import './rally.css';
+import { warmScene } from '../../kit/warmScene';
 
 export function playBounds(w: number, h: number, i: Insets) {
   return {
@@ -370,6 +371,12 @@ export class Renderer implements GameRenderer {
   }
   async ready() {
     await this.assets;
+  }
+  /** Build the first snapshot's course, then draw it a material at a time over a few frames so every shader is ready. */
+  async prepare(snapshot: unknown) {
+    if (snapshot) this.setCourse(displayRace(snapshot as RaceView, 1).course);
+    const gl = this.gl;
+    await warmScene(this.scene, () => gl.render(this.scene, this.camera), { cancelled: () => this.disposed || this.gl !== gl });
   }
   resize(w: number, h: number) {
     this.width = w;

@@ -32,6 +32,7 @@ import {
   type WeaponRig,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
+import { warmScene, withoutDrawing } from '../../kit/warmScene';
 
 /** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
 const HEADER_SAFE_PX = 96;
@@ -211,6 +212,8 @@ export class SpinFuRenderer implements GameRenderer {
     if (snap?.weapon?.id) {
       this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
     }
+    // build what the first frame builds lazily (enemies, rigs) so warming covers its shaders too
+    if (snap) withoutDrawing(this.renderer, () => this.render(snap, undefined as never, undefined as never));
     // Pre-warm pooled FX geometries & shader permutations so the very first hit never hitches!
     if (this.mats && this.fxGeo && this.debrisPool.length === 0) {
       const warmMeshes: THREE.Mesh[] = [];
@@ -235,9 +238,7 @@ export class SpinFuRenderer implements GameRenderer {
       warmRing.position.set(0, -100, 0);
       this.scene.add(warmRing);
 
-      if (typeof this.renderer.compileAsync === 'function') {
-        await this.renderer.compileAsync(this.scene, this.camera);
-      }
+      await this.warm();
       for (const m of warmMeshes) {
         m.visible = false;
         this.scene.remove(m);
@@ -248,9 +249,14 @@ export class SpinFuRenderer implements GameRenderer {
       this.ringPool.push(warmRing);
       return;
     }
-    if (typeof this.renderer.compileAsync === 'function') {
-      await this.renderer.compileAsync(this.scene, this.camera);
-    }
+    await this.warm();
+  }
+
+  /** Draw the scene a material at a time over a few frames, so every shader is ready before the first real frame. */
+  private async warm(): Promise<void> {
+    const r = this.renderer, scene = this.scene, camera = this.camera;
+    if (!r || !scene || !camera) return;
+    await warmScene(scene, () => r.render(scene, camera), { cancelled: () => this.renderer !== r || !r.domElement.isConnected });
   }
 
   private ensureWeapon(id: WeaponId, headCount: number, accent: string): void {

@@ -23,6 +23,7 @@ import { IslandMusic } from './music';
 import { IslandAmbience } from './ambience';
 import { addToAlbum, loadAlbum, popSchedule, postcardLines, snapshot } from './postcard';
 import { createLighthouse, createScenery, createTerrain, REEFS, type Lighthouse, type Terrain } from './world';
+import { warmScene } from '../../kit/warmScene';
 
 const VISIT: Record<string, true> = { circus: true, royal: true, research: true };
 const CUE_GAP: Partial<Record<SfxName, number>> = { select: 0.05, thunder: 0.8, bell: 2, chime: 1 };
@@ -476,8 +477,8 @@ export class LighthouseRenderer implements GameRenderer {
     return Math.min(14, shotAt + 4.5);
   }
 
-  /** Compile the scene's shaders without blocking the page where the browser can (parallel shader compile). */
-  async prepare() { if (this.renderer) await this.renderer.compileAsync(this.scene, this.camera); }
+  /** Warm the scene's shaders a few per frame, so the page keeps moving while it loads. */
+  async prepare() { if (this.renderer) await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled: () => !this.renderer?.domElement.isConnected }); }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     let s = snapshot as Snap;

@@ -1,0 +1,10 @@
+/* A game's detail panel on the post-ride Summary (GameDetailSection): heading + caption over the game's Canvas art. */
+.summary .game-detail { padding:24px; min-width:0; margin-top:24px; border-top:1px solid var(--ui-color-line); }
+.game-detail-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin-bottom:12px; }
+.game-detail-head h2 { margin:0; }
+.game-detail-caption { font:600 13px/1.35 var(--ui-font-family,system-ui); color:var(--ui-color-muted); font-variant-numeric:tabular-nums; }
+.game-detail-art { position:relative; width:100%; min-height:0; }
+.game-detail-art canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.game-detail-art canvas[hidden] { display:none; }
+.game-detail-wait { position:absolute; inset:0; display:grid; place-items:center; color:var(--ui-color-muted); font:600 14px var(--ui-font-family,system-ui); background:color-mix(in srgb,var(--ui-color-surface) 60%,transparent); }
+@media(max-width:700px){ .summary .game-detail { padding:16px; margin-top:16px; } }

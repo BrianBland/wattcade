@@ -12,7 +12,10 @@ import type { AwardView } from '../types';
 import { UiPanel, UiProgress } from '../../ui';
 import { Btn, Stat, ZoneBar } from '../components/Bits';
 import { CountUp } from '../components/ui';
-import { downsample, formatDuration, rideMetricValue, rideMetricLabel } from '../format';
+import { downsample, formatDuration } from '../format';
+import { summaryRows, type SummaryDisplay } from '../summaryDisplay';
+import { gameDetail } from '../gameDetail';
+import { GameDetailSection } from '../game/GameDetailView';
 import { levelView } from '../services';
 import { durationLabel, powerCurve } from '../../progression/powerProfile';
 import { getGame } from '../../games/registry';
@@ -49,9 +52,10 @@ export function Summary({ record, award, xpAfter, ftp, profile, onDone }: { reco
   useEffect(()=>onMenuPress(p=>{const el=scroller.current;if(!el)return;if(p.has('down'))el.scrollBy({top:el.clientHeight*.6,behavior:'smooth'});if(p.has('up'))el.scrollBy({top:-el.clientHeight*.6,behavior:'smooth'});}),[]);
   const s = record.stats;
   const units = unitsFor(profile);
-  const summaryValue=(key:string,value:number|string|boolean)=>rideMetricValue(key,value,units);
-  const summaryLabel=rideMetricLabel;
   const game = getGame(record.gameId);
+  const gameRows = summaryRows(record.gameSummary, (game as { summaryDisplay?: SummaryDisplay } | undefined)?.summaryDisplay, units);
+  // The game's own detail panel (e.g. Spin-Fu's Studio Wall), from the save as the ride ended, under the stats.
+  const detail = gameDetail(game);
   const warm = record.gameId === 'warmup';
   const leveled = award.levelAfter > award.levelBefore;
   const before = levelView(Math.max(0, xpAfter - award.xpGained)), after = levelView(xpAfter);
@@ -90,9 +94,9 @@ export function Summary({ record, award, xpAfter, ftp, profile, onDone }: { reco
             <div class="stats compact power-bests">{award.powerBests!.map((b, i) => <Stat label={`${b.allTime ? 'Best ever' : 'Best lately'} · ${durationLabel(b.durationS)}`} value={b.prevW > 0 ? `${b.w} W (+${b.w - b.prevW})` : `${b.w} W`} delayMs={650 + i * 60} />)}</div>
             {ftpHint && <div class="dim small">{ftpHint}</div>}
           </>}
-          {Object.keys(record.gameSummary).length > 0 && <>
+          {gameRows.length > 0 && <>
             <h2 class="gap-top">{warm ? 'Route' : 'Game'}</h2>
-            <div class="stats compact">{Object.entries(record.gameSummary).map(([k, v], i) => <Stat label={summaryLabel(k)} value={summaryValue(k, v)} delayMs={700 + i * 60} />)}</div>
+            <div class="stats compact">{gameRows.map((r, i) => <Stat label={r.label} value={r.value} delayMs={700 + i * 60} />)}</div>
           </>}
         </UiPanel>
         <UiPanel class="panel rewards reveal" style={{ animationDelay: '1100ms' }}>
@@ -114,6 +118,7 @@ export function Summary({ record, award, xpAfter, ftp, profile, onDone }: { reco
           {award.picks > 0 && <div class="levelup reveal" style={{ animationDelay: `${gearAt + 300}ms` }}>A reward pick is waiting.</div>}
         </UiPanel>
       </div>
+      {detail && game && <GameDetailSection game={game} detail={detail} gameData={profile?.gameData?.[game.id]} ride={record} delayMs={900} />}
       <ChromeHints hints={[['a', 'Continue']]} />
     </div>
   );

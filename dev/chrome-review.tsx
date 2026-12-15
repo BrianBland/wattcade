@@ -23,10 +23,13 @@ import '../src/styles/main.css';
 const q = new URLSearchParams(location.search), view = q.get('view') ?? 'connect';
 const profiles = [['Mika','#64e4c3',12],['Jules','#e8bb68',7],['Rowan','#9daee5',3]].map(([name,color,level],i) => ({ ...defaultProfile(String(name)), id:`review-${i}`, color:String(color), level:Number(level), xp:xpForLevel(Number(level))+80, lastPlayed:{warmup:Date.now()-86400000*(i+1)}, cosmetics:{picks:{},loadout:{}} }));
 if(q.has('proof'))profiles[0].xp=xpForLevel(12)+(xpForLevel(13)-xpForLevel(12))*.62;
+// ?play=<gameId>[&save=<json>][&events=<json>][&summary=<json>]: that game is selected in the arcade (most recently played)
+// with this save; view=summary reviews that game's post-ride Summary (its detail panel, e.g. Spin-Fu's Studio Wall).
+const playId=q.get('play');if(playId){profiles[0].lastPlayed={...profiles[0].lastPlayed,[playId]:Date.now()};const save=q.get('save');if(save)profiles[0].gameData={...profiles[0].gameData,[playId]:JSON.parse(save)};}
 const root=document.createElement('div');root.className='screens with-hud';root.style.zIndex='40';document.querySelector('#app')!.append(root);
 const notice=document.createElement('div');document.body.append(notice);render(<Toasts/>,notice);
 const on=()=>{};
-const record:SessionRecord={id:'review',profileId:profiles[0].id,gameId:'warmup',startedAt:Date.now()-1200000,durationS:1200,events:[],stats:{avgPower:176,maxPower:342,kj:211,avgHr:138,zoneSeconds:[60,720,300,90,30],sprints:4},gameSummary:{distanceKm:8.4,climbM:106},samples:Array.from({length:120},(_,i)=>({t:i*10,power:140+60*Math.sin(i*.15)+i*.4,hr:125+i*.2,cadence:85,grade:0,mode:'erg' as const}))};
+const record:SessionRecord={id:'review',profileId:profiles[0].id,gameId:playId??'warmup',startedAt:Date.now()-1200000,durationS:1200,events:JSON.parse(q.get('events')??'[]'),stats:{avgPower:176,maxPower:342,kj:211,avgHr:138,zoneSeconds:[60,720,300,90,30],sprints:4},gameSummary:JSON.parse(q.get('summary')??'null')??{distanceKm:8.4,climbM:106},samples:Array.from({length:120},(_,i)=>({t:i*10,power:140+60*Math.sin(i*.15)+i*.4,hr:125+i*.2,cadence:85,grade:0,mode:'erg' as const}))};
 const award={xpGained:280,levelBefore:11,levelAfter:12,newAchievements:[{id:'first_ride',name:'First ride'}],newItems:[],picks:1};
 
 if(view==='connect'){

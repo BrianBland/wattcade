@@ -46,5 +46,14 @@ export const SCRIPTS: Record<string, Script> = {
   /** A rider who rides whatever power the game asks for (`hooks.powerFtp`), 0.65 FTP when it asks for nothing. */
   'follow-power': mk('follow-power', 'rides hooks.powerFtp (default 0.65 FTP) at 90 rpm',
     (_t, e) => { const f = Number((e.hooks as { powerFtp?: number } | undefined)?.powerFtp); return Number.isFinite(f) && f > 0 ? f : 0.65; }, { usesHooks: true }),
+  /** A rider who answers every cue: power = hooks.powerFtp + 3 % (0.65 FTP when none), rpm = hooks.cadence (default 90). */
+  'follow-cue': mk('follow-cue', 'power = hooks.powerFtp + 3 % (default 0.65 FTP); rpm = hooks.cadence (default 90)',
+    (_t, e) => { const f = Number((e.hooks as { powerFtp?: number } | undefined)?.powerFtp); return Number.isFinite(f) && f > 0 ? f + 0.03 : 0.65; }, {
+      usesHooks: true,
+      cadence: (t, e) => {
+        const c = Number((e?.hooks as { cadence?: number } | undefined)?.cadence);
+        return (Number.isFinite(c) && c > 0 ? c : 90) + 2 * Math.sin(t / 5);
+      },
+    }),
   mash: mk('mash', 'random 0.4..1.6 FTP, changes every 2 s', (t, e) => 0.4 + 1.2 * hash01(Math.floor(t / 2) + e.seed * 7919)),
 };

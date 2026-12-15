@@ -19,6 +19,7 @@ import { newFrame, Path } from './path';
 import { Post } from './post';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
+import { warmScene } from '../../kit/warmScene';
 
 /**
  * Wipeout HD Zone meets Tron / Blade Runner 2049: a neon ribbon through a smoggy megacity whose towers stretch with
@@ -129,22 +130,33 @@ export class CadenzaRenderer implements GameRenderer {
     this.city.addTo(this.scene);
   }
 
-  /** Compile the scene's shaders without blocking the page where the browser can (parallel shader compile). */
-  async prepare() { if (this.renderer) await this.renderer.compileAsync(this.scene, this.camera); }
+  /** Warm the scene's shaders (bloom chain included) a few per frame, so the page keeps moving while it loads. */
+  async prepare(snapshot: unknown) {
+    const s = snapshot as CadenzaSnapshot | undefined;
+    if (!this.renderer || !this.post) return;
+    if (s?.track) this.syncWorld(s, s.menu ? 0 : Math.max(0, s.p)); // the track and ship the first frame shows
+    await warmScene(this.scene, () => this.post?.render(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
+  }
 
-  render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
-    const s = snapshot as CadenzaSnapshot;
-    if (!this.renderer || !this.post || !this.hud || !this.craft) return;
+  /** The ship model and the stretch of track around `p` for this snapshot. */
+  private syncWorld(s: CadenzaSnapshot, p: number) {
+    if (!this.craft) return;
     if (s.ship && s.ship !== this.craftKind) {
       this.scene.remove(this.craft.group, this.craft.trailMesh);
       disposeObjects(this.craft.group); disposeObjects(this.craft.trailMesh);
       this.craftKind = s.ship; this.craft = new Craft(this.color, s.ship);
       this.scene.add(this.craft.group, this.craft.trailMesh);
     }
+    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket) this.build(s.track, p);
+  }
+
+  render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
+    const s = snapshot as CadenzaSnapshot;
+    if (!this.renderer || !this.post || !this.hud || !this.craft) return;
     const p = s.menu ? 0 : Math.max(0, s.p);
     const seek = Math.abs(p - this.lastP) > 3;
     if (seek) this.camInit = false; // seeks snap the chase camera to the new road
-    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket) this.build(s.track, p);
+    this.syncWorld(s, p);
     const t = this.track!, path = this.path!;
     const tNow = now(), dt = Math.min(0.1, tNow - this.lastT); this.lastT = tNow;
     const shipX = this.steering.sample(s, tNow, seek || !!s.menu);

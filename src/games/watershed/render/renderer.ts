@@ -25,6 +25,7 @@ import { JobsLayer } from './jobsLayer';
 import { EventsLayer } from './eventsLayer';
 import { WaterView } from './waterView';
 import { CurrentLayer } from './currentLayer';
+import { warmScene } from '../../kit/warmScene';
 
 const DROP_SCALE = 0.85;   // drop radius per cbrt(volume): exaggerated on purpose
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -550,14 +551,14 @@ export class WatershedRenderer implements GameRenderer {
     setAmbient('surf', 0.07, 420, 0.5);
   }
 
-  /** Build the world for the first snapshot and compile its shaders off the main thread where the browser can. */
+  /** Build the world for the first snapshot and warm its shaders a few per frame. */
   async prepare(snapshot: unknown) {
     const s = snapshot as WatershedSnapshot;
     if (!this.renderer || !s || !s.h) return;
     if (!this.terrainView) this.build(s);
     await new Promise((r) => setTimeout(r, 0)); // let the page draw a frame between building and compiling
     if (!this.renderer) return;
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled: () => !this.renderer?.domElement.isConnected });
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {

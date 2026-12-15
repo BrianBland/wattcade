@@ -17,6 +17,7 @@ import { isKitGeometry } from './kit';
 import { SECTORS } from '../sim/content';
 import { SquadronHud, bigPerfect } from './hud';
 import { WING_OFFSETS } from '../sim/progression';
+import { warmScene } from '../../kit/warmScene';
 
 export class SfRenderer implements GameRenderer {
   private container?: HTMLElement; private webgl?: THREE.WebGLRenderer; private overlay?: HTMLDivElement;
@@ -92,12 +93,14 @@ export class SfRenderer implements GameRenderer {
     this.camera.setViewOffset(fw, fh, -l.field.x, -l.field.y, this.w, this.h); this.camera.updateProjectionMatrix();
     this.hud?.place(l);
   }
-  /** Compile every scenery shader (all biomes, plus a flagship and a battery) before the ride, without blocking the
-   *  page where the browser can (parallel shader compile), not mid-ride when one first appears. */
+  /** Warm every scenery shader (all biomes, plus a flagship and a battery) before the ride, a few per frame so the
+   *  page keeps moving, not mid-ride when one first appears. */
   async prepare() {
     if (!this.webgl || this.compiled) return;
     for (const w of this.warm) this.scene.add(w);
-    try { await this.webgl.compileAsync(this.scene, this.camera); } finally { for (const w of this.warm) this.scene.remove(w); }
+    try {
+      await warmScene(this.scene, () => { this.webgl!.setViewport(0, 0, this.w, this.h); this.post!.warmDraw(); }, { cancelled: () => !this.webgl?.domElement.isConnected || !this.post });
+    } finally { for (const w of this.warm) this.scene.remove(w); }
     this.compiled = true;
   }
 

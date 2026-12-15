@@ -49,5 +49,7 @@ export class SquadronPost {
     if (!this.enabled) this.fade = Math.max(0, this.fade - 1 / 30);
     this.bloom.enabled = this.fade > 0; this.bloom.strength = (0.34 + pulse * 0.08) * this.fade; this.composer.render();
   }
+  /** One plain frame through the whole chain (bloom on), for warming shaders before the ride. */
+  warmDraw() { const b = this.bloom.enabled; this.bloom.enabled = true; try { this.composer.render(); } finally { this.bloom.enabled = b; } }
   dispose() { for (const pass of this.composer.passes) pass.dispose(); this.composer.dispose(); }
 }

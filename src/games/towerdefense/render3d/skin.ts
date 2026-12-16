@@ -4,6 +4,7 @@
 // per material: its vertices are bound with weight 1 to the mesh they came from, and each frame the bone matrices are
 // the original meshes' own world matrices. The originals keep running the animation (and gibs, which only move them);
 // they just move to a hidden layer. A hidden original gets a zero matrix, so its vertices vanish with it.
+import { finish, type Work } from '../../kit/sliced';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SHADOW_ONLY, depthOnly, depthPlain } from './shadow';
@@ -48,12 +49,18 @@ export class AlienSkin {
   private byGroup: Array<THREE.SkinnedMesh | null> = []; private shown = true; private live: boolean[] = [];
   /** take over drawing the eligible meshes under each alien's top-level objects (`aliens[i]`), adding the skinned
    *  meshes to `scene`. `half[i]`: 0 if alien i is posed every frame, else 1 or 2, posed when (frame + half) is even */
-  constructor(scene: THREE.Scene, aliens: THREE.Object3D[][], private half: number[]) {
+  /** The build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  readonly work: Work;
+  constructor(scene: THREE.Scene, aliens: THREE.Object3D[][], private half: number[], defer = false) {
+    this.work = this.build(scene, aliens, half);
+    if (!defer) finish(this.work);
+  }
+  private *build(scene: THREE.Scene, aliens: THREE.Object3D[][], half: number[]): Work {
     const groups: Groups = new Map();
     const _s = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
     aliens.forEach((roots, ai) => { for (const root of roots) root.updateWorldMatrix(false, true); });
     const anchorBone = new Map<THREE.Object3D, number>(), _rel = new THREE.Matrix4(), _inv = new THREE.Matrix4();
-    aliens.forEach((roots, ai) => { const q = half[ai] ? (half[ai] & 1) + 1 : 0; for (const root of roots) root.traverse((o) => {
+    for (let ai = 0; ai < aliens.length; ai++) { const roots = aliens[ai]!, q = half[ai] ? (half[ai] & 1) + 1 : 0; for (const root of roots) root.traverse((o) => {
       const m = o as THREE.Mesh; if (!eligible(m)) return;
       m.updateMatrix();
       // a part that never moves on the one it rides on (mergeStatic's exercise marks the ones that do) is baked into
@@ -78,7 +85,7 @@ export class AlienSkin {
       const g = prep(m.geometry, uniform ? null : new THREE.Matrix4().makeScale(_s.x, _s.y, _s.z), bi, q, m.matrixWorld.determinant() < 0); if (!g) return;
       this.bones.push({ o: m, inv: uniform ? null : new THREE.Matrix4().makeScale(1 / _s.x, 1 / _s.y, 1 / _s.z), mesh: [], alien: ai, vis: false });
       this.add(groups, m, g, bi);
-    }); });
+    }); yield; }
     if (!this.bones.length) return;
     const slots = 1 + 2 * this.bones.length, dummy = new THREE.Bone(), ident = new THREE.Matrix4();
     this.skeleton = new THREE.Skeleton(new Array(slots).fill(dummy), new Array(slots).fill(ident));
@@ -90,6 +97,7 @@ export class AlienSkin {
       sm.bind(this.skeleton, new THREE.Matrix4()); sm.frustumCulled = false; sm.castShadow = gr.cast; sm.receiveShadow = !gr.shadow;
       sm.matrixAutoUpdate = false; scene.add(sm); this.byGroup.push(sm);
       if (gr.shadow) { sm.visible = false; sm.userData.on = true; SHADOW_ONLY.add(sm); } else this.meshes.push(sm);
+      yield;
     }
     for (const gr of groups.values()) gr.geos.forEach((x) => x.dispose());
   }

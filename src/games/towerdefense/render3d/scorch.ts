@@ -6,6 +6,7 @@
 // in it, so it still reads on a dark shell); the char stays until the boss's body goes back to the pool. All marks are two instanced draws: char, then glow.
 import * as THREE from 'three';
 import { scorchHeat } from './scorchMath';
+import { paintClock, queuePaint } from './util';
 
 export { scorchHeat };
 const MAX = 64;
@@ -36,9 +37,24 @@ function sheets(): { char: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
   const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = S; return c; };
   const cc = mk(), gc = mk(), cg = cc.getContext('2d')!, gg = gc.getContext('2d')!;
   const ci = cg.createImageData(W, S), gi = gg.createImageData(W, S);
-  for (let v = 0; v < N; v++) {
-    const n = noise2(11 + v * 7), crack = noise2(97 + v * 13);
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+  const noises = Array.from({ length: N }, (_, v) => [noise2(11 + v * 7), noise2(97 + v * 13)] as const);
+  const tex = (c: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const char = tex(cc, true), glow = tex(gc, false);
+  // a row of all four variants per step, between frames while the game loads (see util queuePaint)
+  let y = 0;
+  queuePaint(char, (until) => {
+    for (; y < S; y++) {
+      if (y > 0 && paintClock() >= until) return false;
+      for (let v = 0; v < N; v++) row(v, y);
+    }
+    cg.putImageData(ci, 0, 0); gg.putImageData(gi, 0, 0);
+    char.needsUpdate = true; glow.needsUpdate = true;
+    return true;
+  });
+  return { char, glow };
+  function row(v: number, y: number) {
+    const [n, crack] = noises[v]!;
+    for (let x = 0; x < S; x++) {
       const u = (x + 0.5) / S * 2 - 1, w = (y + 0.5) / S * 2 - 1, a = Math.atan2(w, u);
       // a ragged rim: the radius wanders with angle, the edge frays with fine noise
       const rim = 0.62 + 0.16 * (n(Math.cos(a) * 1.6 + 3, Math.sin(a) * 1.6 + 3) - 0.5) * 2;
@@ -56,9 +72,6 @@ function sheets(): { char: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
       gi.data[i] = 255 * g; gi.data[i + 1] = 255 * g; gi.data[i + 2] = 255 * g; gi.data[i + 3] = 255;
     }
   }
-  cg.putImageData(ci, 0, 0); gg.putImageData(gi, 0, 0);
-  const tex = (c: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  return { char: tex(cc, true), glow: tex(gc, false) };
 }
 
 const VARIANT = `

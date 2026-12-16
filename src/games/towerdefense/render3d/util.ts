@@ -98,10 +98,17 @@ export function paint(w: number, h: number, fn: (x: number, y: number) => RGB, s
     g.putImageData(img, 0, 0); t.needsUpdate = true;
     return true;
   };
-  if (typeof document === 'undefined' || paintHolds <= 0) rows(Infinity);
-  else { paintJobs.set(t, rows); paintTimer ??= setTimeout(pumpPaints, 0); }
+  queuePaint(t, rows);
   return t;
 }
+/** Fill `t` with `job` (paints rows until the clock passes `until`; true once done) between frames while paints are
+ *  held, as `paint` does, else at once. For textures `paint` can't make (alpha, several sheets from one pass). */
+export function queuePaint(t: THREE.Texture, job: (until: number) => boolean) {
+  if (typeof document === 'undefined' || paintHolds <= 0) job(Infinity);
+  else { paintJobs.set(t, job); paintTimer ??= setTimeout(pumpPaints, 0); }
+}
+/** The clock `queuePaint` jobs compare `until` against. */
+export const paintClock = clock;
 /** weathered stone as Voronoi patches instead of plain noise: each patch its own shade (some warmer, some ashen),
  *  hairline cracks along the patch borders with pale worn lips beside them, a fine grain over all. `cells` patches
  *  across the texture (it tiles, since the cell grid wraps). */

@@ -43,6 +43,7 @@ import { shakeOffset } from './shake';
 import { Telegraphs } from './telegraph';
 import { FALL_S } from '../render/structureFx';
 import { warmScene } from '../../kit/warmScene';
+import { sliced } from '../../kit/sliced';
 
 type AnyTower = TeslaTower | Flamethrower | PrismLens | Mortar;
 interface TowerEntry { kind: string; level: number; t: AnyTower; arcT: number; firing: number; aim: THREE.Vector3; base: THREE.Vector3; dropAt: number; built: boolean }
@@ -200,7 +201,7 @@ export class World3D {
     {
       const crowd = this.crowd ??= new Crowd(this.scene, (x, z) => this.terrain ? groundAt(x, z) : 0);
       for (let i = this.warmedSpecies; i < START.length; i++) {
-        crowd.grow(START[i][0], START[i][1]);
+        if (!(await sliced(crowd.growWork(START[i][0], START[i][1]), { cancelled }))) return false;
         this.warmedSpecies = i + 1;
         onStep(0.05 + 0.3 * (i + 1) / START.length); await pause(); if (cancelled()) return false;
       }

@@ -4,6 +4,7 @@
 // The sim decides where each one is: an alien walks a Track (its lane or Glider flight, sampled from the level's
 // geometry) and the renderer drives its arc position from the enemy's distance along it, so feet plant where the
 // sim's body moves.
+import { finish, type Work } from '../../kit/sliced';
 import * as THREE from 'three';
 import { mergeStaticKind } from './merge';
 import { isFree, isPosed } from './pool';
@@ -80,10 +81,14 @@ export class Crowd {
     S.onAfterRender = (...a: unknown[]) => { const inert = this.inert; for (let i = 0; i < inert.length; i++) inert[i].visible = was[i]; after0.apply(scene, a); };
   }
   /** add `n` of a species as one chunk (its own skins) */
-  grow(species: Species, n: number) {
-    const t0 = performance.now(), S = scaleOf(species), root = this.rootFor(S), scene = root as unknown as THREE.Scene, chunk: Member[] = [];
-    withDetail(this.detail, () => {
-      for (let i = 0; i < n; i++) {
+  grow(species: Species, n: number) { finish(this.growWork(species, n)); }
+  /** `grow` in pieces (see kit/sliced): an alien per piece, then their skins */
+  *growWork(species: Species, n: number): Work {
+    const S = scaleOf(species), root = this.rootFor(S), scene = root as unknown as THREE.Scene, chunk: Member[] = [];
+    let built = 0;
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now();
+      withDetail(this.detail, () => {
         const route = new Route((x, z) => this.terrain(x, z));
         const env: AlienEnv = {
           scene, length: 1e4, unit: S,
@@ -113,16 +118,21 @@ export class Crowd {
         });
         a.rebuild();
         chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, gen: 0, half, S });
-      }
-    });
-    this.skins.push(new AlienSkin(this.scene, chunk.map((m) => m.tops), chunk.map((m) => m.half)));
+      });
+      built += performance.now() - t0;
+      yield;
+    }
+    const t0 = performance.now();
+    const skin = new AlienSkin(this.scene, chunk.map((m) => m.tops), chunk.map((m) => m.half), true);
+    yield* skin.work;
+    this.skins.push(skin);
     for (const m of chunk) {
       for (const o of m.tops) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight) { c.visible = false; this.lights.push(c); } c.updateMatrixWorld = skipHidden; });
       for (const o of m.tops) if (collectInert(o, this.inert)) this.inert.push(o);
       m.a.setVisible(false);
       this.members.push(m);
     }
-    this.buildMs += performance.now() - t0;
+    this.buildMs += built + performance.now() - t0;
   }
   /** a free alien of this species (growing the pool if none is), placed on its track */
   take(species: Species, id: number, track: Track, off: number, ground: (x: number, z: number, q: number) => number): Member {

@@ -31,6 +31,7 @@ export default defineConfig({
         mediaLab: resolve(__dirname, 'media-lab.html'),
         tdPreview: resolve(__dirname, 'dev/towerdefense.html'),
         td3d: resolve(__dirname, 'dev/td-3d.html'),
+        prewarmProbe: resolve(__dirname, 'dev/prewarm-probe.html'),
         seasidePlay: resolve(__dirname, 'dev/seaside-play.html'),
         seasideRide: resolve(__dirname, 'dev/seaside-ride.html'),
         seasideFishing: resolve(__dirname, 'dev/seaside-fishing.html'),

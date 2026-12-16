@@ -282,9 +282,9 @@ export interface GameRenderer {
   setInsets?(insets: Insets): void;
   /** Await after mount before advancing the simulation or countdown. */
   ready?(): Promise<void>;
-  /** Optional: get everything the first frame of `snapshot` needs (scene built, shaders compiled, e.g. with
-   *  `games/kit/warmScene.ts`) without blocking the page for long, so the shell can load the game while the overworld keeps
-   *  moving. Called after ready(), before the first render. */
+  /** Optional: get everything the first frame of `snapshot` needs (scene built a piece per frame with
+   *  `games/kit/sliced.ts`, shaders compiled with `games/kit/warmScene.ts`) without blocking the page for long, so the
+   *  shell can load the game while the overworld keeps moving. Called after ready(), before the first render. */
   prepare?(snapshot: unknown): Promise<void>;
   /** frameFraction, when supplied, is the fixed-step accumulator remainder in ticks. */
   render(snapshot: unknown, bike: Readonly<BikeState>, input: Readonly<InputState>, frameFraction?: number): void;

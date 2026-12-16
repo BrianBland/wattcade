@@ -10,6 +10,7 @@
 // too, so they don't stall the ride when they first appear), and spreads those draws over frames within a time
 // budget. Each draw compiles exactly what a real frame will need, and the first real frame finds everything ready.
 import type * as THREE from 'three';
+import { nextFrame as defaultNextFrame } from './sliced';
 
 export interface WarmSceneOpts {
   /** Milliseconds of warming per frame before yielding to the page (default 8; at least one draw per frame). */
@@ -63,13 +64,6 @@ export function warmGroups(root: THREE.Object3D): THREE.Object3D[][] {
   return [...groups.values()];
 }
 
-const defaultNextFrame = () => new Promise<void>((resolve) => {
-  let done = false;
-  const go = () => { if (!done) { done = true; resolve(); } };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(go, 0));
-  setTimeout(go, 50);
-});
-
 /**
  * Draw `roots` with `draw` (the game's own render call: composer, extra passes and all) once with nothing on, then
  * once per program group with only that group's first object showing, a draw or two per frame.
@@ -100,6 +94,7 @@ export async function warmScene(roots: THREE.Object3D | THREE.Object3D[], draw: 
   }
   // pass 0 draws nothing but the background and post-processing; then one group per pass
   const passes: Array<THREE.Object3D | null> = [null, ...reps];
+  await nextFrame(); // whatever the caller just built had this frame already
   let frameStart = now(), drawn = 0, inFrame = 0;
   for (const rep of passes) {
     if (cancelled()) return drawn;
@@ -126,7 +121,8 @@ export async function warmScene(roots: THREE.Object3D | THREE.Object3D[], draw: 
 
 /**
  * Run `frame` (the game's own render of the first snapshot) with `renderer`'s draws switched off, so whatever it builds
- * lazily on its first frame (enemies, rigs, effects) exists before `warmScene` looks at the scene.
+ * lazily on its first frame (enemies, rigs, effects) exists before `warmScene` looks at the scene. Pass the renderer
+ * instance itself: three's WebGLRenderer defines `render` on each instance, so stubbing its prototype does nothing.
  */
 export function withoutDrawing(renderer: { render: (...args: never[]) => void }, frame: () => void): void {
   const own = Object.prototype.hasOwnProperty.call(renderer, 'render'), draw = renderer.render;

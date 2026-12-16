@@ -70,10 +70,10 @@ describe('games/kit/warmScene', () => {
     let frames = 0, draws = 0;
     await warmScene(s, () => { draws++; }, { nextFrame: async () => { frames++; }, maxPerFrame: 2, budgetMs: 1e9, now: () => 0 });
     expect(draws).toBe(5);
-    expect(frames).toBe(2); // 2 + 2 + 1
+    expect(frames).toBe(3); // first a frame for whatever the caller built, then 2 + 2 + 1
     let t = 0; frames = 0;
     await warmScene(s, () => { t += 20; }, { nextFrame: async () => { frames++; }, maxPerFrame: 99, budgetMs: 10, now: () => t });
-    expect(frames).toBe(5); // each draw blows the budget
+    expect(frames).toBe(6); // the caller's frame, then each draw blows the budget
     draws = 0;
     let stop = false;
     const n = await warmScene(s, () => { draws++; stop = draws >= 2; }, { nextFrame: async () => {}, cancelled: () => stop });
@@ -87,7 +87,7 @@ describe('games/kit/warmScene', () => {
     expect(drawnNow(s)).toEqual(before);
   });
 
-  it('withoutDrawing runs a frame with render switched off, on an instance or a prototype', () => {
+  it('withoutDrawing runs a frame with render switched off, on a class method or an own property (as three has)', () => {
     class R { calls = 0; render() { this.calls++; } }
     const r = new R();
     let inside = -1;
@@ -96,9 +96,11 @@ describe('games/kit/warmScene', () => {
     expect(Object.prototype.hasOwnProperty.call(r, 'render')).toBe(false);
     r.render();
     expect(r.calls).toBe(1); // baseline: drawing works again
-    withoutDrawing(R.prototype, () => { new R().render(); r.render(); });
-    expect(r.calls).toBe(1);
-    r.render();
-    expect(r.calls).toBe(2);
+    class Three { calls = 0; render: () => void; constructor() { this.render = () => { this.calls++; }; } }
+    const t = new Three();
+    withoutDrawing(t, () => t.render());
+    expect(t.calls).toBe(0);
+    t.render();
+    expect(t.calls).toBe(1);
   });
 });

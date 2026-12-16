@@ -59,8 +59,13 @@ describe('Dynamo Defense layout vs HUD inset', () => {
     expect(L.field.k).toBeGreaterThan(layout(1180, 820, 168, false).field.k);
     const P = layout(820, 1180, 188, true);
     expect(P.field.turned).toBe(false); expect(P.column).toBe(false);
+    expect(P.current.h).toBeGreaterThanOrEqual(120); // fits weapon card + Railgun charge bar without overflowing
     expect(P.field.y + (BASE_Y + TURRET_R) * P.field.k).toBeCloseTo(fieldRect(P.field).y + fieldRect(P.field).h); // turret just above the HUD
     expect(BASE_X).toBe(40);
+    // workshop popover clears the centered pad so the rider can inspect the pad and its range ring
+    const ws = radialLayout(1180, L.UH, { x: 700, y: L.UH / 2 }, 4, false);
+    const padInside = 700 >= ws.body.x && 700 <= ws.body.x + ws.body.w && L.UH / 2 >= ws.body.y && L.UH / 2 <= ws.body.y + ws.body.h;
+    expect(padInside).toBe(false);
   });
   it('balances tablet landscape with brood/forecast at lower left above either control layout', () => {
     for (const [W, H] of [[1180, 820], [1366, 1024], [1024, 768]]) for (const inset of [90, 160]) for (const controls of [false, true]) {

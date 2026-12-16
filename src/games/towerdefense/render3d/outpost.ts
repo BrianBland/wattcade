@@ -308,6 +308,18 @@ export class Outpost {
     this.fireT = this.head === 'gatling' ? 0.6 : 0.25; if (this.head === 'fireball') this.recoil = 1; if (this.head === 'rail') { this.charge = 0; this.railT = 0.12; } }
   /** the rider shifted a tier (dir +1 up, -1 down): the head clunks over and rocks back, like a gearbox taking up */
   shift(dir: number) { this.lurchDir = Math.sign(dir) || 1; this.lurchAge = 0; }
+  /** immediately snap yaw and elevation onto `target` (used on instant railgun shots so the slug leaves the bore dead-straight) */
+  snapAim(target: THREE.Vector3) {
+    this.aim.parent!.updateWorldMatrix(true, false);
+    const p = this.aim.parent!.worldToLocal(target.clone());
+    this.aim.rotation.y = Math.atan2(p.x, p.z);
+    const piv = V(0, HUB_Y + 0.12, 0), dist = Math.hypot(p.x, p.z);
+    this.range = Math.max(0.3, Math.hypot(dist, p.y - piv.y));
+    const pitch = this.head === 'fireball' ? lobPitch(piv, p) : Math.atan2(p.y - piv.y, Math.max(0.2, dist));
+    const e = this.elev[this.head];
+    if (e) e.rotation.x = -Math.min(1.25, Math.max(-0.4, pitch));
+    this.root.updateMatrixWorld(true);
+  }
   /** muzzle point and direction in world space */
   muzzle(): { p: THREE.Vector3; d: THREE.Vector3 } {
     this.root.updateMatrixWorld(true);

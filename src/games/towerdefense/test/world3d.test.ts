@@ -4,6 +4,7 @@ import { layout } from '../render/layout';
 import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
 import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
+import { zoneOf, type ZoneId } from '../render3d/zones';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
 import { FIELD_H, FIELD_W } from '../sim/road';
@@ -174,5 +175,21 @@ describe('3D aliens', () => {
     expect(tr.at(1).x).toBeCloseTo(1); expect(tr.at(1).tx).toBeCloseTo(1);
     expect(tr.at(3).x).toBeCloseTo(3); // past the end (2 world units)
     expect(tr.at(-1).x).toBeCloseTo(-1);
+  });
+});
+
+describe('3D biome lighting', () => {
+  it('gives each of the six biomes a distinct, finite lighting and haze profile', () => {
+    const ids: ZoneId[] = ['outpost', 'scrapyard', 'badlands', 'volcanic', 'overgrown', 'blight'];
+    const hazes = new Set<number>();
+    for (const id of ids) {
+      const L = zoneOf(id).lighting;
+      hazes.add(L.haze);
+      expect(L.sunInt).toBeGreaterThan(1.5);
+      expect(L.hemiInt).toBeGreaterThan(0.4);
+      expect(L.exposure).toBeGreaterThan(0.8);
+      expect(L.bloomThreshold).toBeGreaterThan(1);
+    }
+    expect(hazes.size).toBe(ids.length);
   });
 });

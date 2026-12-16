@@ -77,7 +77,9 @@ describe('level select', () => {
     // The tile and the large preview use exactly the same picture.
     expect(html.match(/src="blob:map"/g)).toHaveLength(2);
     expect(html.match(/outpost-cover.webp/g)).toHaveLength(CAMPAIGN.length - 1);
-    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('<svg class="td-map"');
+    expect(html).not.toContain('🔒');
+    expect(html).toContain('td-ico-lock');
     expect(modesHtml({ ...g, page: 'modes' })).toContain('td-card');
     const level = BAKED_LEVELS[specKey(CAMPAIGN[0])];
     expect(levelImage(level, undefined)).toContain('outpost-cover.webp');

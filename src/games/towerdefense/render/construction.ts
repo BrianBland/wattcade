@@ -23,37 +23,103 @@ export function plate(g: CanvasRenderingContext2D, b: Box, r: number, rivets = t
   }
 }
 
+import type { TowerKind } from '../sim/defs';
+
+/** Crisp procedural tower silhouette icons inside workshop build buttons. */
+function drawTowerGlyph(g: CanvasRenderingContext2D, kind: TowerKind, cx: number, cy: number, color: string) {
+  g.save();
+  g.translate(cx, cy);
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1.6; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'tesla') {
+    // Coil spire + plasma orb + spark
+    g.beginPath(); g.arc(0, -6, 3.6, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(0, -2.5); g.lineTo(0, 7); g.moveTo(-4, 0.5); g.lineTo(4, 0.5); g.moveTo(-5, 3.5); g.lineTo(5, 3.5); g.moveTo(-6, 7); g.lineTo(6, 7); g.stroke();
+    g.beginPath(); g.moveTo(-7, -7); g.lineTo(-4.5, -5.5); g.moveTo(7, -7); g.lineTo(4.5, -5.5); g.stroke();
+  } else if (kind === 'flamer') {
+    // Roaring multi-tongue flame with bright inner core (unmistakably fire, not a droplet)
+    g.beginPath();
+    g.moveTo(0, 7.5);
+    g.bezierCurveTo(-4.8, 7.5, -7.2, 3.6, -6.4, -0.4);
+    g.quadraticCurveTo(-5.8, -3.2, -4.4, -4.6);
+    g.quadraticCurveTo(-4.2, -2.0, -2.5, -1.5);
+    g.bezierCurveTo(-2.8, -5.2, -0.4, -7.6, 1.2, -8.8);
+    g.bezierCurveTo(0.8, -5.6, 3.0, -4.2, 2.7, -1.8);
+    g.quadraticCurveTo(4.2, -2.5, 5.2, -4.2);
+    g.bezierCurveTo(7.2, -1.2, 6.8, 3.8, 4.2, 6.2);
+    g.quadraticCurveTo(2.4, 7.5, 0, 7.5);
+    g.closePath();
+    g.fill();
+    // Bright hot inner flame tongue
+    g.fillStyle = '#ffe08a';
+    g.beginPath();
+    g.moveTo(0, 6.2);
+    g.bezierCurveTo(-2.8, 6.0, -3.6, 3.0, -2.4, 0.2);
+    g.quadraticCurveTo(-1.4, 1.4, -0.6, 1.0);
+    g.quadraticCurveTo(-0.4, -1.8, 0.9, -3.4);
+    g.bezierCurveTo(1.8, -0.8, 3.6, 1.8, 2.6, 4.4);
+    g.quadraticCurveTo(1.8, 6.0, 0, 6.2);
+    g.closePath();
+    g.fill();
+  } else if (kind === 'lens') {
+    // Faceted prism diamond + halo
+    g.beginPath(); g.moveTo(0, -8.5); g.lineTo(5.5, 0); g.lineTo(0, 8.5); g.lineTo(-5.5, 0); g.closePath(); g.stroke();
+    g.beginPath(); g.moveTo(0, -4.5); g.lineTo(2.8, 0); g.lineTo(0, 4.5); g.lineTo(-2.8, 0); g.closePath(); g.fill();
+  } else {
+    // Angled mortar barrel + base carriage
+    g.beginPath(); g.moveTo(-6, 6.5); g.lineTo(6, 6.5); g.stroke();
+    g.save(); g.translate(-1, 3); g.rotate(-0.72);
+    g.fillRect(-3.2, -9.5, 6.4, 10.5);
+    g.restore();
+    g.beginPath(); g.arc(-2.5, 4.5, 2.4, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
 /**
  * A workshop plate. `tint` colour-codes a tower's rows: a lit lamp strip down the left edge, a wash of that colour
- * behind the label, a tinted rim and a tinted name, so each tower reads by colour before its name is read.
+ * behind the label, a tinted rim, a crisp tower icon and a tinted name, so each tower reads by silhouette and colour.
  */
-function button(g: CanvasRenderingContext2D, b: Box, label: string, sub: string, selected = false, enabled = true, tint?: string) {
+function button(g: CanvasRenderingContext2D, b: Box, label: string, sub: string, selected = false, enabled = true, tint?: string, tower?: TowerKind) {
   const font = getComputedStyle(g.canvas).fontFamily;
-  g.save(); g.globalAlpha = enabled ? 1 : 0.5;
+  g.save();
   const fill = g.createLinearGradient(0, b.y, 0, b.y + b.h);
-  fill.addColorStop(0, selected ? '#3a2d18' : '#211c16'); fill.addColorStop(1, TD.plateLo);
+  fill.addColorStop(0, selected ? '#3a2d18' : enabled ? '#231e17' : '#181410'); fill.addColorStop(1, TD.plateLo);
   if (selected) { g.shadowColor = tint ? tint + '99' : '#e8b24a88'; g.shadowBlur = 14; }
   g.fillStyle = fill; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 5); g.fill(); g.shadowBlur = 0;
-  const lamp = tint ? 6 : 0;
+  const lamp = tint ? 5 : 0;
   if (tint) {
     g.save(); g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 5); g.clip();
     const wash = g.createLinearGradient(b.x, 0, b.x + b.w, 0);
-    wash.addColorStop(0, tint + (selected ? '40' : '2a')); wash.addColorStop(0.7, tint + '00');
+    wash.addColorStop(0, tint + (selected ? '44' : enabled ? '2c' : '1a')); wash.addColorStop(0.75, tint + '00');
     g.fillStyle = wash; g.fillRect(b.x, b.y, b.w, b.h);
     const bar = g.createLinearGradient(0, b.y, 0, b.y + b.h);
-    bar.addColorStop(0, tint); bar.addColorStop(1, tint + 'aa');
-    g.shadowColor = tint; g.shadowBlur = 8; g.fillStyle = bar; g.fillRect(b.x, b.y, lamp, b.h);
+    bar.addColorStop(0, enabled ? tint : tint + '88'); bar.addColorStop(1, enabled ? tint + 'aa' : tint + '44');
+    if (enabled) { g.shadowColor = tint; g.shadowBlur = 8; }
+    g.fillStyle = bar; g.fillRect(b.x, b.y, lamp, b.h);
     g.restore();
   }
-  g.strokeStyle = selected ? TD.brass : tint ? tint + '77' : TD.edgeDim; g.lineWidth = selected ? 2 : 1;
+  g.strokeStyle = selected ? TD.brassHi : tint ? tint + (enabled ? '88' : '44') : TD.edgeDim; g.lineWidth = selected ? 2 : 1;
   g.beginPath(); g.roundRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 5); g.stroke();
-  g.strokeStyle = '#ffdca014'; g.lineWidth = 1; g.beginPath(); g.moveTo(b.x + 5 + lamp, b.y + 1.5); g.lineTo(b.x + b.w - 5, b.y + 1.5); g.stroke();
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  const cx = b.x + (b.w + lamp) / 2, room = b.w - 12 - lamp;
-  g.font = `bold 13px ${font}`; g.fillStyle = tint ?? (selected ? TD.brassHi : TD.text);
+  g.strokeStyle = '#ffdca018'; g.lineWidth = 1; g.beginPath(); g.moveTo(b.x + 5 + lamp, b.y + 1.5); g.lineTo(b.x + b.w - 5, b.y + 1.5); g.stroke();
+  let leftPad = lamp + 8;
+  if (tower) {
+    g.globalAlpha = enabled ? 1 : 0.72;
+    drawTowerGlyph(g, tower, b.x + lamp + 17, b.y + b.h / 2, tint ?? TD.brass);
+    leftPad = lamp + 32;
+  }
+  g.textBaseline = 'middle';
+  g.textAlign = tower ? 'left' : 'center';
+  const tx = tower ? b.x + leftPad : b.x + (b.w + lamp) / 2;
+  const room = tower ? b.w - leftPad - 8 : b.w - 12 - lamp;
+  g.globalAlpha = enabled ? 1 : 0.82;
+  g.font = `bold 13px ${font}`; g.fillStyle = enabled ? (tint ?? (selected ? TD.brassHi : TD.text)) : TD.text;
   if (tint) { g.shadowColor = '#000'; g.shadowOffsetY = 1; }
-  g.fillText(label, cx, b.y + b.h * (sub ? 0.35 : 0.5), room); g.shadowColor = '#0000'; g.shadowOffsetY = 0;
-  if (sub) { g.font = `11px ${font}`; g.fillStyle = selected ? TD.text : TD.dim; g.fillText(sub, cx, b.y + b.h * 0.73, room); }
+  g.fillText(label, tx, b.y + b.h * (sub ? 0.35 : 0.5), room); g.shadowColor = '#0000'; g.shadowOffsetY = 0;
+  if (sub) {
+    g.globalAlpha = enabled ? 1 : 0.72;
+    g.font = `11px ${font}`; g.fillStyle = selected ? TD.text : TD.dim;
+    g.fillText(sub, tx, b.y + b.h * 0.72, room);
+  }
   g.restore();
 }
 
@@ -85,7 +151,14 @@ export function radialLayout(W: number, UH: number, anchor: { x: number; y: numb
   const rows = Math.ceil(count / 2), bw = w * 2 + gap, plain = 48 + rows * (h + gap) + 48;
   if (detail && plain + DETAIL_H + gap > UH - 2 * gap) detail = false; // short screens keep the plain menu
   const bh = plain + (detail ? DETAIL_H + gap : 0);
-  const body = { x: Math.max(gap, Math.min(W - gap - bw, anchor.x - bw / 2)), y: Math.max(gap, Math.min(UH - gap - bh, anchor.y - bh / 2)), w: bw, h: bh };
+  // Offset the popover beside or above/below the pad so the pad itself and its range ring stay visible while choosing
+  const padGap = 44;
+  let wantX = anchor.x - bw / 2, wantY = anchor.y - bh / 2;
+  if (anchor.y - padGap - bh >= gap) wantY = anchor.y - padGap - bh;
+  else if (anchor.y + padGap + bh <= UH - gap) wantY = anchor.y + padGap;
+  else if (anchor.x + padGap + bw <= W - gap) wantX = anchor.x + padGap;
+  else if (anchor.x - padGap - bw >= gap) wantX = anchor.x - padGap - bw;
+  const body = { x: Math.max(gap, Math.min(W - gap - bw, wantX)), y: Math.max(gap, Math.min(UH - gap - bh, wantY)), w: bw, h: bh };
   const options = Array.from({ length: count }, (_, i) => ({
     x: body.x + (i === count - 1 && count % 2 ? (w + gap) / 2 : (i % 2) * (w + gap)),
     y: body.y + 48 + Math.floor(i / 2) * (h + gap), w, h,
@@ -109,7 +182,7 @@ export function drawConstruction(g: CanvasRenderingContext2D, s: TdSnapshot, L: 
   // Swallow the body before adding actionable targets; hits are searched front-to-back.
   const hits: Hit[] = [{ ...r.body, action: null }];
   ws.rows.forEach((row, i) => {
-    button(g, r.options[i], row.label, row.cost ? `${row.cost} scrap${row.affordable ? '' : ' · need more'}` : row.desc, ws.row === i, row.affordable, row.tower && TOWER_TINT[row.tower]);
+    button(g, r.options[i], row.label, row.cost ? `${row.cost} scrap${row.affordable ? '' : ' · need more'}` : row.desc, ws.row === i, row.affordable, row.tower && TOWER_TINT[row.tower], row.tower);
     hits.push({ ...r.options[i], action: row.affordable ? { type: 'row', row: i, pad: ws.pad, revision: ws.revision, epoch: s.inputEpoch } : null });
   });
   if (r.detail && stats) drawStats(g, r.detail, stats, ws.rows[ws.row]?.kind === 'upgrade', font);

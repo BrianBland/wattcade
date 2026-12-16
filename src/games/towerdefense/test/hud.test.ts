@@ -214,3 +214,18 @@ it('under the ladder: the tier target, what the next tier adds, and the Railgun 
   el.innerHTML = guideHtml({ ...base, weapon: 'rail', railProgress: 1 });
   expect(el.querySelector('.td-charge')!.classList.contains('ready')).toBe(true);
 });
+
+it('vertical radar places the far-horizon label above the scope and the in-reach label below it', () => {
+  const { snapshot } = hudFixture();
+  const el = document.createElement('div');
+  el.innerHTML = radarHtml(snapshot, 'v');
+  expect(el.querySelector('.td-radar-axis')?.textContent).toContain('+90s');
+  expect(el.querySelector('.td-radar-axis')?.textContent).not.toContain('in reach');
+  expect(el.querySelector('.td-radar-foot .td-radar-reach')?.textContent).toContain('in reach');
+});
+
+it('warm-up objective card avoids repeating the Warm-up heading from the status plate', () => {
+  const { snapshot, draw, card } = hudFixture();
+  draw({ ...snapshot, flow: { stage: 'warm-up', set: 0, sets: 4, leftS: 30 } });
+  expect(card.querySelector('h3')?.textContent).toBe('Build defenses');
+});

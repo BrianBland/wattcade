@@ -24,6 +24,7 @@ import { BRIDGES, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from
 /** the road is carved this far into the ground (world units; owner 2026-12-02: carved structure, not a painted strip) */
 const ROAD_CUT = 0.16;
 import { HAZE, buildTerrain, groundAt, type GroundPixels, type Terrain } from './terrain';
+import { zoneOf, type ZoneLighting } from './zones';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
 import { mergeStatic, mergeStaticKind } from './merge';
@@ -73,8 +74,9 @@ export class World3D {
   readonly director = new Director();
   private environment: THREE.WebGLRenderTarget;
   private composer: EffectComposer; private bloom: UnrealBloomPass;
-  private hemi = new THREE.HemisphereLight(0x5a6a94, 0x1e1712, 0.42);
-  private sun = new THREE.DirectionalLight(0xffb37a, 2.2);
+  private hemi = new THREE.HemisphereLight(0x7286b4, 0x2e231a, 0.64);
+  private sun = new THREE.DirectionalLight(0xffbc82, 2.35);
+  private lighting: ZoneLighting = zoneOf(undefined).lighting;
   /** the level built (null: none yet), its geometry and the tracks its aliens walk */
   level: TdLevel | null = null;
   private geo: TdGeometry | null = null;
@@ -104,6 +106,7 @@ export class World3D {
   private realT = 0;
   private shadowKey = ''; private shadowTick = 0;
   private head: Head = 'gatling';
+  private railHold: { until: number; target: THREE.Vector3 } | null = null;
   private _v = new THREE.Vector3(); private _cam = new THREE.PerspectiveCamera();
   /** screen-shake trauma (the renderer's shake, comfort-scaled; world.ts moves the camera by it, so the overlay follows) */
   shake = 0;
@@ -209,6 +212,7 @@ export class World3D {
     const prepared = await groundJob;
     if (cancelled()) return false;
     const T = this.terrain = buildTerrain({ prepared });
+    this.applyLighting(T.zone.lighting);
     this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
     for (const o of [T.ground, T.outer, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
     mergeStatic(T.props);
@@ -260,6 +264,18 @@ export class World3D {
     this.scene.remove(tw.t.root); disposeTree(tw.t.root);
   }
 
+  private applyLighting(L: ZoneLighting) {
+    this.lighting = L;
+    this.renderer.setClearColor(L.haze);
+    this.canvas.style.background = `#${L.haze.toString(16).padStart(6, '0')}`;
+    this.hemi.color.setHex(L.hemiSky); this.hemi.groundColor.setHex(L.hemiGround); this.hemi.intensity = L.hemiInt;
+    this.sun.color.setHex(L.sunColor); this.sun.intensity = L.sunInt; this.sun.position.set(...L.sunPos);
+    this.scene.environmentIntensity = L.envInt;
+    this.renderer.toneMappingExposure = L.exposure;
+    this.bloom.strength = L.bloomStrength; this.bloom.threshold = L.bloomThreshold;
+    this.shadowKey = '';
+  }
+
   private overviewDrawn = false;
   overview() {
     if (this.overviewDrawn || !this.terrain || !this.outpost) return;
@@ -281,7 +297,7 @@ export class World3D {
     this.telegraphs.clear();
     this.lob.clear(); this.shells.clear(); this.burns.clear(); this.recent.length = 0; this.lastFx = -1; this.lastT = -1; this.scorches.clear();
     this.physAcc = 0; this.trace.step(1); this.director.reset(); this.overviewDrawn = false;
-    this.head = 'gatling'; this.outpost?.setHead(this.head); this.outpost?.setDamage(0);
+    this.head = 'gatling'; this.railHold = null; this.outpost?.setHead(this.head); this.outpost?.setDamage(0);
   }
 
   /** the canvas size (css px), pixel ratio and the 2D layout's field box: the camera frames the field in that box */
@@ -375,17 +391,19 @@ export class World3D {
       this.camera.translateX(o.x * u); this.camera.translateY(o.y * u); this.camera.rotateZ(o.roll); this.camera.updateMatrixWorld(true);
     }
     this.overviewDrawn = false;
+    // keep the mounted weapon head in sync before consuming FX so shots read the active muzzle
+    const want: Head = s.weapon === 'flame' ? 'fireball' : s.weapon === 'rail' ? 'rail' : 'gatling';
+    if (want !== this.head && (s.swapLeft <= 0 || s.swapLeft < s.swapS * 0.5)) { this.head = want; this.outpost.setHead(want); }
     this.syncTowers(s);
     this.consumeFx(s);
     if (run) this.syncEnemies(s);
     else for (const m of this.slots.values()) this.crowd.release(m), this.slots.clear();
     this.syncShells(s); this.syncBurns(s);
-    // the turret: its head follows the mounted weapon, it turns to the target (or along its aim) and shows its damage
-    const want: Head = s.weapon === 'flame' ? 'fireball' : s.weapon === 'rail' ? 'rail' : 'gatling';
-    if (want !== this.head && (s.swapLeft <= 0 || s.swapLeft < s.swapS * 0.5)) { this.head = want; this.outpost.setHead(want); }
+    // the turret: it turns to the target (or holds the railgun shot line briefly) and shows its damage
     const hp = s.baseHp / Math.max(1, s.baseMaxHp); this.outpost.setDamage(s.over || hp < 0.4 ? 2 : hp < 0.75 ? 1 : 0);
     const tgt = s.enemies.find((e) => e.id === s.targetId), base = this.level.turret;
-    const aimAt = tgt ? this.centreOf(tgt) : worldAt(base.x + Math.sin(s.aimAngle) * 30, base.y - Math.cos(s.aimAngle) * 30, 0.2);
+    const hold = this.railHold && t < this.railHold.until ? this.railHold.target : null;
+    const aimAt = hold ?? (tgt ? this.centreOf(tgt) : worldAt(base.x + Math.sin(s.aimAngle) * 30, base.y - Math.cos(s.aimAngle) * 30, 0.2));
     // the flywheel follows the legs within a stroke (the 3 s cadence lags a surge by seconds)
     const rpm = bike.raw?.cadence ?? bike.cadence3s ?? 0; this.crank += (rpm - this.crank) * Math.min(1, (dt > 0 ? dt : real) / 0.35);
     this.outpost.update(t, dt, run ? aimAt : null, Math.max(0.2, this.crank / 60));
@@ -404,10 +422,11 @@ export class World3D {
     this.fitShadow(); this.shadowTick++;
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
     this.renderer.shadowMap.needsUpdate = (this.shadowTick & 1) === 0 || dt === 0;
-    this.bloom.threshold = 1.25;
+    this.bloom.threshold = this.lighting.bloomThreshold;
     // impact frame: one frame drawn hot (a hit-stop then holds it)
     const hot = this.impact > 0; this.impact = 0;
-    this.renderer.toneMappingExposure = hot ? 1.45 : 0.9; this.bloom.strength = hot ? 1.1 : 0.55;
+    this.renderer.toneMappingExposure = hot ? this.lighting.exposure * 1.48 : this.lighting.exposure;
+    this.bloom.strength = hot ? Math.min(1.15, this.lighting.bloomStrength * 1.95) : this.lighting.bloomStrength;
     this.composer.render();
   }
 
@@ -578,10 +597,17 @@ export class World3D {
         this.note('kinetic', f.x1, f.y1, 2, o.muzzle().p, t);
         break;
       }
-      case 'beam': { // the railgun's slug: a trace from the muzzle along the aim, through everything on the line
-        o.fire(); const m = o.muzzle(), base = this.level!.turret, reach = 120;
+      case 'beam': { // the railgun's slug: snap the barrel onto the shot line so the trace leaves the muzzle dead-straight
+        const base = this.level!.turret, reach = 165;
         const x1 = base.x + Math.sin(f.angle) * reach, y1 = base.y - Math.cos(f.angle) * reach;
-        this.trace.fire(m.p, worldAt(x1, y1, 0.15));
+        const far = toWorld({ x: x1, y: y1 });
+        const end = V(far.x, Math.max(o.root.position.y + 0.65, groundAt(far.x, far.z) + 0.3), far.z);
+        o.snapAim(end);
+        o.fire();
+        const m = o.muzzle();
+        const origin = m.p.clone().addScaledVector(m.d, -0.06);
+        this.trace.fire(origin, end);
+        this.railHold = { until: t + 0.34, target: end };
         const line = { x0: base.x, y0: base.y, x1, y1 };
         this.note('rail', 0, 0, (f.width ?? 3) / 2, m.p, t, 1, line);
         // a boss on the slug's line wears where it went in and came out (render3d/scorch.ts)

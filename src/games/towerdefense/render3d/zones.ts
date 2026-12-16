@@ -11,6 +11,18 @@ import * as THREE from 'three';
 import { fbm, hex, paint, V, stoneTex } from './util';
 
 export type ZoneId = 'outpost' | 'scrapyard' | 'badlands' | 'volcanic' | 'overgrown' | 'blight';
+export interface ZoneLighting {
+  /** Renderer clear colour and distant horizon haze */
+  haze: number;
+  /** Hemisphere ambient sky/ground bounce and intensity */
+  hemiSky: number; hemiGround: number; hemiInt: number;
+  /** Key directional sun colour, intensity, and world position */
+  sunColor: number; sunInt: number; sunPos: [number, number, number];
+  /** ACES toneMappingExposure and RoomEnvironment IBL intensity */
+  exposure: number; envInt: number;
+  /** Bloom pass strength and threshold */
+  bloomStrength: number; bloomThreshold: number;
+}
 export interface Zone {
   id: ZoneId;
   /** the ground between the roads: two shades, its cracks, and an accent (moss, lava, veins) */
@@ -23,14 +35,40 @@ export interface Zone {
   strataA: number; strataB: number; stone: number;
   /** cave-side blight reaching further over the whole map (0..1) */
   blight: number;
+  /** biome-specific sun, ambient bounce, haze, exposure and bloom */
+  lighting: ZoneLighting;
 }
 const Z: Record<ZoneId, Zone> = {
-  outpost: { id: 'outpost', rockA: 0x1b1a19, rockB: 0x46413b, crack: 0x0e0d0c, accent: 0x3a2b44, accentAmt: 0.55, pattern: 'cracked', dirtA: 0x6e5136, dirtB: 0xa98659, rut: 0x4f3a27, gravel: 0x7a7168, strataA: 0x3a332d, strataB: 0x6a5a48, stone: 0x4f4841, blight: 0 },
-  scrapyard: { id: 'scrapyard', rockA: 0x2c2724, rockB: 0x5a4e44, crack: 0x100e0d, accent: 0x7a4a2c, accentAmt: 0.6, pattern: 'plates', dirtA: 0x4a4744, dirtB: 0x6f6a63, rut: 0x302d2a, gravel: 0x85796b, strataA: 0x33302c, strataB: 0x5c544b, stone: 0x5a534b, blight: 0 },
-  badlands: { id: 'badlands', rockA: 0x8a6436, rockB: 0xc99b5e, crack: 0x4a3018, accent: 0xd9b27a, accentAmt: 0.4, pattern: 'earth', dirtA: 0xb59a74, dirtB: 0xe0caa0, rut: 0x8f7652, gravel: 0xa88d68, strataA: 0x7a5530, strataB: 0xc08a50, stone: 0x9c7a52, blight: 0 },
-  volcanic: { id: 'volcanic', rockA: 0x0d0d0e, rockB: 0x262524, crack: 0x050505, accent: 0xff6a18, accentAmt: 1, pattern: 'basalt', dirtA: 0x3e3c3a, dirtB: 0x6a6662, rut: 0x262422, gravel: 0x4d4844, strataA: 0x1e1c1b, strataB: 0x3d3632, stone: 0x2a2826, blight: 0 },
-  overgrown: { id: 'overgrown', rockA: 0x4a4a42, rockB: 0x7a796c, crack: 0x1d2214, accent: 0x4d6b23, accentAmt: 0.8, pattern: 'flags', dirtA: 0x7d6a4a, dirtB: 0xb39e74, rut: 0x5a4a33, gravel: 0x7f7a66, strataA: 0x3f3a2c, strataB: 0x6a6450, stone: 0x6c6a5c, blight: 0 },
-  blight: { id: 'blight', rockA: 0x3e3c3d, rockB: 0x6c696a, crack: 0x1b181c, accent: 0xb05ce8, accentAmt: 0.6, pattern: 'ash', dirtA: 0x8e8a86, dirtB: 0xc4bfb8, rut: 0x6a6662, gravel: 0x8a8584, strataA: 0x2f2a30, strataB: 0x5a5058, stone: 0x5a5658, blight: 0.55 },
+  outpost: {
+    id: 'outpost', rockA: 0x1b1a19, rockB: 0x46413b, crack: 0x0e0d0c, accent: 0x3a2b44, accentAmt: 0.55, pattern: 'cracked',
+    dirtA: 0x6e5136, dirtB: 0xa98659, rut: 0x4f3a27, gravel: 0x7a7168, strataA: 0x3a332d, strataB: 0x6a5a48, stone: 0x4f4841, blight: 0,
+    lighting: { haze: 0x10131c, hemiSky: 0x7286b4, hemiGround: 0x2e231a, hemiInt: 0.64, sunColor: 0xffbc82, sunInt: 2.35, sunPos: [-9, 9.5, -3.5], exposure: 0.96, envInt: 0.25, bloomStrength: 0.52, bloomThreshold: 1.25 },
+  },
+  scrapyard: {
+    id: 'scrapyard', rockA: 0x2c2724, rockB: 0x5a4e44, crack: 0x100e0d, accent: 0x7a4a2c, accentAmt: 0.6, pattern: 'plates',
+    dirtA: 0x4a4744, dirtB: 0x6f6a63, rut: 0x302d2a, gravel: 0x85796b, strataA: 0x33302c, strataB: 0x5c544b, stone: 0x5a534b, blight: 0,
+    lighting: { haze: 0x1a1410, hemiSky: 0x9c8870, hemiGround: 0x30241b, hemiInt: 0.7, sunColor: 0xffc98c, sunInt: 2.45, sunPos: [-8, 10, -4], exposure: 0.98, envInt: 0.35, bloomStrength: 0.48, bloomThreshold: 1.3 },
+  },
+  badlands: {
+    id: 'badlands', rockA: 0x8a6436, rockB: 0xc99b5e, crack: 0x4a3018, accent: 0xd9b27a, accentAmt: 0.4, pattern: 'earth',
+    dirtA: 0xb59a74, dirtB: 0xe0caa0, rut: 0x8f7652, gravel: 0xa88d68, strataA: 0x7a5530, strataB: 0xc08a50, stone: 0x9c7a52, blight: 0,
+    lighting: { haze: 0x2c1d13, hemiSky: 0xbcd0e4, hemiGround: 0x6e4928, hemiInt: 0.78, sunColor: 0xffe2b0, sunInt: 2.7, sunPos: [-7, 11.5, -3], exposure: 1.0, envInt: 0.28, bloomStrength: 0.42, bloomThreshold: 1.5 },
+  },
+  volcanic: {
+    id: 'volcanic', rockA: 0x0d0d0e, rockB: 0x262524, crack: 0x050505, accent: 0xff6a18, accentAmt: 1, pattern: 'basalt',
+    dirtA: 0x3e3c3a, dirtB: 0x6a6662, rut: 0x262422, gravel: 0x4d4844, strataA: 0x1e1c1b, strataB: 0x3d3632, stone: 0x2a2826, blight: 0,
+    lighting: { haze: 0x180b08, hemiSky: 0x625066, hemiGround: 0x64240b, hemiInt: 0.7, sunColor: 0xff9858, sunInt: 2.2, sunPos: [-10, 9.2, -4], exposure: 0.96, envInt: 0.23, bloomStrength: 0.58, bloomThreshold: 1.2 },
+  },
+  overgrown: {
+    id: 'overgrown', rockA: 0x4a4a42, rockB: 0x7a796c, crack: 0x1d2214, accent: 0x4d6b23, accentAmt: 0.8, pattern: 'flags',
+    dirtA: 0x7d6a4a, dirtB: 0xb39e74, rut: 0x5a4a33, gravel: 0x7f7a66, strataA: 0x3f3a2c, strataB: 0x6a6450, stone: 0x6c6a5c, blight: 0,
+    lighting: { haze: 0x111c17, hemiSky: 0x8bb8a8, hemiGround: 0x2f3a20, hemiInt: 0.76, sunColor: 0xffe8b4, sunInt: 2.55, sunPos: [-8, 11, -3.5], exposure: 0.98, envInt: 0.26, bloomStrength: 0.46, bloomThreshold: 1.35 },
+  },
+  blight: {
+    id: 'blight', rockA: 0x3e3c3d, rockB: 0x6c696a, crack: 0x1b181c, accent: 0xb05ce8, accentAmt: 0.6, pattern: 'ash',
+    dirtA: 0x8e8a86, dirtB: 0xc4bfb8, rut: 0x6a6662, gravel: 0x8a8584, strataA: 0x2f2a30, strataB: 0x5a5058, stone: 0x5a5658, blight: 0.55,
+    lighting: { haze: 0x150e1d, hemiSky: 0x846ea4, hemiGround: 0x2c1932, hemiInt: 0.68, sunColor: 0xdec9ee, sunInt: 2.25, sunPos: [-9, 10, -4], exposure: 0.98, envInt: 0.25, bloomStrength: 0.54, bloomThreshold: 1.25 },
+  },
 };
 export const zoneOf = (style: string | undefined): Zone => Z[(style as ZoneId)] ?? Z.outpost;
 

@@ -16,15 +16,15 @@ const GRID_N = 15; let TEX_N = 114;
 let ZONE: Zone = zoneOf(undefined);
 let GRID: Grid | null = null;
 /** the ground between the roads for a zone with its own pattern (the outpost's is the cracked rock above): its colour,
- *  its height for the bump map, and how much it glows */
-function zoneGround(x: number, z: number, px: number, py: number, n: number, n2: number, rock: RGB, rockH: number, edgeW: number, crack: number) {
+ *  its height for the bump map, and how much it glows. `plateFade` (0..1) eases Scrapyard deck plates into slag past the map edge. */
+function zoneGround(x: number, z: number, px: number, py: number, n: number, n2: number, rock: RGB, rockH: number, edgeW: number, crack: number, plateFade = 1, lavaFade = 1) {
   const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack), ACC = hex(ZONE.accent);
   let lava = 0;
   switch (ZONE.pattern) {
     case 'plates': { // riveted deck plates and grates, rust bleeding across them
       const S = 0.85, u = x / S, v = z / S, iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv, id = h2(iu, iv, 71);
       const seam = Math.min(fu, 1 - fu, fv, 1 - fv), rivet = [[0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92], [0.5, 0.08], [0.5, 0.92]].some(([a, b]) => Math.hypot(fu - a, fv - b) < 0.035);
-      const plate = smooth(0.42, 0.5, fbm(x * 0.35 + 9, z * 0.35, 83)); // patches of deck plate over packed grit and slag
+      const plate = smooth(0.42, 0.5, fbm(x * 0.35 + 9, z * 0.35, 83)) * plateFade; // patches of deck plate over packed grit and slag
       rock = mix(A, B, 0.2 + id * 0.5 + (n2 - 0.5) * 0.3);
       if (id > 0.82) { const gx = (fu * 9) % 1, gy = (fv * 9) % 1; if (gx < 0.3 || gy < 0.3) rock = mix(rock, B, 0.5); else rock = mix(rock, C, 0.85); } // a grate
       rock = mix(rock, ACC, smooth(0.55, 0.8, fbm(x * 0.9, z * 0.9, 72) + (n2 - 0.5) * 0.4) * 0.5);
@@ -46,7 +46,7 @@ function zoneGround(x: number, z: number, px: number, py: number, n: number, n2:
     case 'basalt': { // black basalt plates, lava in the wider cracks
       rock = mix(rock, C, crack * 0.4);
       const flow = smooth(0.58, 0.7, fbm(x * 0.4 + 3, z * 0.4, 75));
-      lava = smooth(0.03, 0.006, edgeW) * flow;
+      lava = smooth(0.03, 0.006, edgeW) * flow * lavaFade;
       rock = mix(rock, mix(hex(0x5a1a06), ACC, lava), lava * 0.9);
       break;
     }
@@ -60,7 +60,7 @@ function zoneGround(x: number, z: number, px: number, py: number, n: number, n2:
     }
     case 'ash': { // grey ash crust, blight veins running through it
       const Wv = worley(x * 1.4 + (fbm(x, z, 78) - 0.5) * 1.5, z * 1.4 + (fbm(x, z, 79) - 0.5) * 1.5, 80);
-      lava = smooth(0.03, 0.0, Wv.f2 - Wv.f1) * smooth(0.45, 0.7, fbm(x * 0.6, z * 0.6, 81)) * ZONE.blight;
+      lava = smooth(0.03, 0.0, Wv.f2 - Wv.f1) * smooth(0.45, 0.7, fbm(x * 0.6, z * 0.6, 81)) * ZONE.blight * lavaFade;
       rock = mix(rock, hex(0x2a1d30), smooth(0.5, 0.75, fbm(x * 0.5, z * 0.5, 82)) * 0.5);
       rock = mix(rock, ACC, lava * 0.8);
       break;
@@ -68,6 +68,32 @@ function zoneGround(x: number, z: number, px: number, py: number, n: number, n2:
   }
   void px; void py;
   return { rock, rockH, lava };
+}
+/** Shared biome surface evaluation used by both the playable ground and outer ring so map edges stay seamless. */
+function zoneRockAt(x: number, z: number, px: number, py: number, n: number, n2: number, ROCK_A: RGB, ROCK_B: RGB, CRACK: RGB, MOSS: RGB, plateFade = 1, lavaFade = 1) {
+  const wx = x * 1.5 + (fbm(x * 2, z * 2, 40) - 0.5) * 0.5, wz = z * 1.5 + (fbm(x * 2, z * 2, 41) - 0.5) * 0.5;
+  const W = worley(wx, wz, 50), edgeW = W.f2 - W.f1;
+  const crack = smooth(0.07, 0.015, edgeW);
+  const fine = smooth(0.025, 0.0, Math.abs(fbm(x * 3.2, z * 3.2, 8) - 0.5)) * 0.6;
+  let rock = mix(ROCK_A, ROCK_B, 0.25 + W.id * 0.55 + (n2 - 0.5) * 0.35);
+  rock = mix(rock, mix(rock, ROCK_A, 0.6), smooth(0.25, 0.07, edgeW));
+  if (ZONE.id === 'outpost') rock = mix(rock, MOSS, smooth(0.55, 0.8, fbm(x * 0.35 + 7, z * 0.35, 4)) * 0.55 * smooth(2, 7, x));
+  rock = mix(rock, CRACK, clamp(crack * 0.95 + fine, 0, 0.95));
+  let rockH = 0.55 + W.id * 0.15 + smooth(0.0, 0.25, edgeW) * 0.25 - crack * 0.5 - fine * 0.3 + n2 * 0.1, lava = 0;
+  if (ZONE.pattern !== 'cracked') ({ rock, rockH, lava } = zoneGround(x, z, px, py, n, n2, rock, rockH, edgeW, crack, plateFade, lavaFade));
+  return { rock, rockH, lava };
+}
+/** Shared hive cave blight (purple-black crust + glowing veins) applied on both inner ground and outer terrain so the map edge never clips it. */
+function caveBlightAt(x: number, z: number, n2: number, c: RGB, hgt: number, fade = 1): { c: RGB; hgt: number } {
+  const f = caveFrame(x, z), dm = Math.hypot(f.back < 0 ? f.back * 0.75 : f.back * 0.25, f.side * 0.85) + (fbm(x * 0.9, z * 0.9, 63) - 0.5) * 1.6;
+  const cr = smooth(3.6, 1.2, dm) * fade;
+  if (cr <= 0) return { c, hgt };
+  const Wv = worley(x * 2.2 + (fbm(x * 1.3, z * 1.3, 64) - 0.5) * 2.5, z * 2.2 + (fbm(x * 1.3, z * 1.3, 66) - 0.5) * 2.5, 65);
+  const vein = smooth(0.03 + 0.05 * cr, 0.0, Wv.f2 - Wv.f1) * smooth(0.25, 0.8, cr) * smooth(0.35, 0.6, fbm(x * 1.6, z * 1.6, 67) + cr * 0.3);
+  c = mix(c, mix(hex(0x1c0f22), hex(0x3a1c44), Wv.id * 0.6 + n2 * 0.3), cr * 0.85);
+  c = mix(c, hex(0xb05ce8), vein * 0.85);
+  hgt = hgt * (1 - cr) + (0.35 + (1 - Wv.f1) * 0.3 + vein * 0.2) * cr;
+  return { c, hgt };
 }
 export interface GroundPixels {
   heights: Float32Array;
@@ -132,17 +158,7 @@ function buildGround(prepared?: GroundPixels): THREE.Mesh {
   const tex = paint(TW, TH, (px, py) => {
     const x = px * kx + X0, z = py * kz + Z0, d = D(px, py), ad = Math.abs(d);
     const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
-    // rock: cracked plates (cellular), each plate its own shade, worn toward its edges, fine cracks inside
-    const wx = x * 1.5 + (fbm(x * 2, z * 2, 40) - 0.5) * 0.5, wz = z * 1.5 + (fbm(x * 2, z * 2, 41) - 0.5) * 0.5;
-    const W = worley(wx, wz, 50), edgeW = W.f2 - W.f1;
-    const crack = smooth(0.07, 0.015, edgeW);
-    const fine = smooth(0.025, 0.0, Math.abs(fbm(x * 3.2, z * 3.2, 8) - 0.5)) * 0.6;
-    let rock = mix(ROCK_A, ROCK_B, 0.25 + W.id * 0.55 + (n2 - 0.5) * 0.35);
-    rock = mix(rock, mix(rock, ROCK_A, 0.6), smooth(0.25, 0.07, edgeW));
-    if (ZONE.id === 'outpost') rock = mix(rock, MOSS, smooth(0.55, 0.8, fbm(x * 0.35 + 7, z * 0.35, 4)) * 0.55 * smooth(2, 7, x));
-    rock = mix(rock, CRACK, clamp(crack * 0.95 + fine, 0, 0.95));
-    let rockH = 0.55 + W.id * 0.15 + smooth(0.0, 0.25, edgeW) * 0.25 - crack * 0.5 - fine * 0.3 + n2 * 0.1, lava = 0;
-    if (ZONE.pattern !== 'cracked') ({ rock, rockH, lava } = zoneGround(x, z, px, py, n, n2, rock, rockH, edgeW, crack));
+    let { rock, rockH, lava } = zoneRockAt(x, z, px, py, n, n2, ROCK_A, ROCK_B, CRACK, MOSS);
     // road: packed dirt, wheel ruts, scattered grit and small stones
     const P = worley(x * 9, z * 9, 60), stone = smooth(0.26, 0.14, P.f1) * (P.id > 0.8 ? 1 : 0);
     let dirt = mix(DIRT_A, DIRT_B, smooth(0.25, 0.8, fbm(x * 2.2, z * 2.2, 11)) * 0.7 + n2 * 0.3);
@@ -177,24 +193,16 @@ function buildGround(prepared?: GroundPixels): THREE.Mesh {
       rock = mix(rock, mix(hex(0x342e29), hex(0x4f463e), band), steep * 0.6); rockH = rockH * (1 - steep) + band * steep;
     }
     let c = mix(g, rock, edge), hgt = dirtH + (rockH - dirtH) * edge;
-    if (MAP && CAVE) { // the hive's blight creeping out of the cave: purple-black crust with glowing veins
-      const f = caveFrame(x, z), dm = Math.hypot(f.back < 0 ? f.back * 0.75 : f.back * 0.25, f.side * 0.85) + (fbm(x * 0.9, z * 0.9, 63) - 0.5) * 1.6;
-      const cr = smooth(3.6, 1.2, dm);
-      if (cr > 0) {
-        // veins: a warped cell network, thick near the mouth, broken up and thinning outward
-        const Wv = worley(x * 2.2 + (fbm(x * 1.3, z * 1.3, 64) - 0.5) * 2.5, z * 2.2 + (fbm(x * 1.3, z * 1.3, 66) - 0.5) * 2.5, 65);
-        const vein = smooth(0.03 + 0.05 * cr, 0.0, Wv.f2 - Wv.f1) * smooth(0.25, 0.8, cr) * smooth(0.35, 0.6, fbm(x * 1.6, z * 1.6, 67) + cr * 0.3);
-        c = mix(c, mix(hex(0x1c0f22), hex(0x3a1c44), Wv.id * 0.6 + n2 * 0.3), cr * 0.85); c = mix(c, hex(0xb05ce8), vein * 0.85);
-        hgt = hgt * (1 - cr) + (0.35 + (1 - Wv.f1) * 0.3 + vein * 0.2) * cr;
-      }
-    }
-    // build-pad aprons are swept flat
+    if (MAP && CAVE) ({ c, hgt } = caveBlightAt(x, z, n2, c, hgt));
+    // build-pad aprons are swept flat and keep glowing cracks clear of the foundation socket
+    let padClear = 1;
     for (const p of aprons) {
-      if (Math.abs(x - p.x) >= 0.75 || Math.abs(z - p.z) >= 0.75) continue;
-      const r = Math.hypot(x - p.x, z - p.z), k = (1 - smooth(0.55, 0.75, r)) * 0.9;
+      if (Math.abs(x - p.x) >= 0.82 || Math.abs(z - p.z) >= 0.82) continue;
+      const r = Math.hypot(x - p.x, z - p.z), k = (1 - smooth(0.56, 0.8, r)) * 0.92;
       c = mix(c, mix(hex(0x3b3630), hex(0x57504a), n2), k); hgt += (0.5 - hgt) * k;
+      padClear = Math.min(padClear, smooth(0.58, 0.8, r));
     }
-    if (glow) { const k = lava * edge, i3 = (py * TW + px) * 3; glow[i3] = 255 * k; glow[i3 + 1] = (ZONE.pattern === 'basalt' ? 90 : 60) * k; glow[i3 + 2] = (ZONE.pattern === 'basalt' ? 15 : 255) * k; }
+    if (glow) { const k = lava * edge * padClear, i3 = (py * TW + px) * 3; glow[i3] = 255 * k; glow[i3 + 1] = (ZONE.pattern === 'basalt' ? 90 : 60) * k; glow[i3 + 2] = (ZONE.pattern === 'basalt' ? 15 : 255) * k; }
     const grit = (h2(px, py, 1) - 0.5) * 12, i4 = (py * TW + px) * 4, hv = clamp(hgt + (h2(px, py, 4) - 0.5) * 0.06, 0, 1) * 255;
     bimg.data[i4] = bimg.data[i4 + 1] = bimg.data[i4 + 2] = hv; bimg.data[i4 + 3] = 255;
     return [c[0] + grit, c[1] + grit, c[2] + grit];
@@ -274,39 +282,85 @@ function buildOuter(): THREE.Group {
   };
   for (let i = 0; i < pos.count; i++) pos.setY(i, outerY(pos.getX(i), pos.getZ(i)));
   geo.computeVertexNormals();
-  const A = hex(ZONE.rockA), B = hex(ZONE.rockB), C = hex(ZONE.crack);
-  // one texture over the whole ring, world-placed (nothing tiles): the field's cracked rock plates, a touch darker
-  const TX = Math.min(2048, Math.round(w * 14)), TZ = Math.min(2048, Math.round(d * 14));
+  const ROCK_A = hex(ZONE.rockA), ROCK_B = hex(ZONE.rockB), CRACK = hex(ZONE.crack), MOSS = hex(ZONE.accent);
+  const GLOW = ZONE.pattern === 'basalt' || ZONE.blight > 0;
+  // one texture over the whole ring, world-placed in the exact same biome pattern as the playable field so the edge disappears
+  const scale = MAP && TEX_N < 40 ? 7 : 15;
+  const TX = Math.min(2048, Math.round(w * scale)), TZ = Math.min(2048, Math.round(d * scale));
+  const glow = GLOW ? new Uint8Array(TX * TZ * 3) : null;
   const tile = paint(TX, TZ, (px, py) => {
-    const x = cx - w / 2 + px / TX * w, z = cz - d / 2 + py / TZ * d, W = worley(x * 1.5, z * 1.5, 91), n = fbm(x * 2, z * 2, 92);
-    let c = mix(A, B, 0.25 + W.id * 0.5 + (n - 0.5) * 0.3); c = mix(c, mix(c, A, 0.6), smooth(0.25, 0.07, W.f2 - W.f1)); c = mix(c, C, smooth(0.07, 0.015, W.f2 - W.f1) * 0.85);
-    return [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85];
+    const x = cx - w / 2 + px / TX * w, z = cz - d / 2 + py / TZ * d;
+    const qx = clamp(x, ex0, ex1), qz = clamp(z, ez0, ez1), out = Math.hypot(x - qx, z - qz);
+    const n = fbm(x * 1.6, z * 1.6, 1), n2 = fbm(x * 6, z * 6, 2);
+    const hRim = rimHeight(x, z);
+    const { rock, lava } = zoneRockAt(x, z, px, py, n, n2, ROCK_A, ROCK_B, CRACK, MOSS, smooth(8, 1.2, out), smooth(10, 0.5, out) * smooth(0.45, 0.05, hRim));
+    let col = rock;
+    // Continue the hive's blight organically past EXTENT onto the outer terrain (2x2 supersampled so thin glowing veins stay smooth)
+    if (MAP && CAVE && Math.abs(x - CAVE.x) < 16 && Math.abs(z - CAVE.z) < 16) {
+      const blightFade = smooth(2.4, 0.3, hRim);
+      if (blightFade > 0) {
+        const dx = (w / TX) * 0.25, dz = (d / TZ) * 0.25;
+        let r0 = 0, g0 = 0, b0 = 0;
+        for (const ox of [-dx, dx]) for (const oz of [-dz, dz]) {
+          const s = caveBlightAt(x + ox, z + oz, n2, rock, 0.5, blightFade).c;
+          r0 += s[0]; g0 += s[1]; b0 += s[2];
+        }
+        col = [r0 * 0.25, g0 * 0.25, b0 * 0.25];
+      }
+    }
+    if (glow) {
+      const k = lava, i3 = (py * TX + px) * 3;
+      glow[i3] = 255 * k; glow[i3 + 1] = (ZONE.pattern === 'basalt' ? 90 : 60) * k; glow[i3 + 2] = (ZONE.pattern === 'basalt' ? 15 : 255) * k;
+    }
+    return col;
   });
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
-  const mat = new THREE.MeshStandardMaterial({ map: tile, roughness: 1 });
+  tile.anisotropy = 4;
+  let outerEmissive: THREE.Texture | undefined;
+  if (glow) {
+    const ec = textureCanvas(TX, TZ), eg = ec.getContext('2d')!, ei = eg.createImageData(TX, TZ);
+    for (let i = 0, j = 0; i < glow.length; i += 3, j += 4) { ei.data[j] = glow[i]; ei.data[j + 1] = glow[i + 1]; ei.data[j + 2] = glow[i + 2]; ei.data[j + 3] = 255; }
+    eg.putImageData(ei, 0, 0);
+    outerEmissive = new THREE.CanvasTexture(ec); outerEmissive.colorSpace = THREE.SRGBColorSpace;
+  }
+  const hazeColor = new THREE.Color(ZONE.lighting.haze);
+  const outerC = new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2), outerH = new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2), outerR = OUTER * 0.85;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tile, roughness: ZONE.pattern === 'plates' ? 0.8 : 0.96, metalness: ZONE.pattern === 'plates' ? 0.18 : 0,
+    ...(outerEmissive ? { emissiveMap: outerEmissive, emissive: new THREE.Color(0xffffff), emissiveIntensity: ZONE.pattern === 'basalt' ? 1.65 : 1.4 } : {}),
+  });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uC = { value: new THREE.Vector2((ex0 + ex1) / 2, (ez0 + ez1) / 2) }; sh.uniforms.uH = { value: new THREE.Vector2((ex1 - ex0) / 2, (ez1 - ez0) / 2) };
-    sh.uniforms.uHaze = { value: new THREE.Color(HAZE) }; sh.uniforms.uR = { value: OUTER * 0.85 };
+    sh.uniforms.uC = { value: outerC }; sh.uniforms.uH = { value: outerH };
+    sh.uniforms.uHaze = { value: hazeColor }; sh.uniforms.uR = { value: outerR };
     sh.uniforms.uO = { value: new THREE.Vector2(cx - w / 2, cz - d / 2) }; sh.uniforms.uS = { value: new THREE.Vector2(w, d) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR; uniform vec2 uO; uniform vec2 uS;')
-      // steep faces: the same cracked rock, projected from the side (the top-down texture would only streak down them),
-      // a little darker, so a riser reads as the field's rock broken off
+      // steep faces: the biome's rock projected from the side with gentle horizontal strata banding
       .replace('#include <map_fragment>', `#include <map_fragment>
 { float steep = 1.0 - smoothstep(0.5, 0.85, vWN.y);
   if (steep > 0.0) {
     vec2 uvx = vec2((vW.x - uO.x) / uS.x, (vW.y * 1.3 - uO.y) / uS.y), uvz = vec2((vW.z - uO.y) / uS.y, (vW.y * 1.3 - uO.x) / uS.x + 0.37);
     float ax = abs(vWN.z) / (abs(vWN.x) + abs(vWN.z) + 1e-4);
-    vec3 side = mix(texture2D(map, uvz).rgb, texture2D(map, uvx).rgb, ax);
-    diffuseColor.rgb = mix(diffuseColor.rgb, side * 0.82, steep);
+    float band = 0.86 + 0.24 * sin(vW.y * 9.0 + sin(vW.x * 0.7 + vW.z * 0.7) * 1.8);
+    vec3 side = mix(texture2D(map, uvz).rgb, texture2D(map, uvx).rgb, ax) * band;
+    diffuseColor.rgb = mix(diffuseColor.rgb, side * 0.86, steep);
   } }`)
-      // the risers face the camera, away from the sun: a soft fill so their rock reads
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.22 * (1.0 - smoothstep(0.5, 0.85, vWN.y)) * smoothstep(0.2, 1.0, vW.y);')
-      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : length(vec2(e.x, e.y * 0.25));\n  vec3 c = gl_FragColor.rgb * mix(1.0, 0.8, smoothstep(0.0, 3.0, length(e)));\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.0, uR, o) * 0.9); }');
+      // soft ambient bounce on camera-facing risers so cliffs read with sculpted depth instead of crushing to black
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.14 * (1.0 - smoothstep(0.5, 0.85, vWN.y)) * smoothstep(0.15, 0.9, vW.y);')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vW.xz - uC) - uH); float o = vW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : length(vec2(e.x, e.y * 0.25));\n  vec3 c = gl_FragColor.rgb * mix(1.0, 0.84, smoothstep(0.4, 4.5, length(e)));\n  gl_FragColor.rgb = mix(c, uHaze, smoothstep(2.5, uR, o) * 0.92); }');
   };
   const m = new THREE.Mesh(geo, mat); m.receiveShadow = true;
   const root = new THREE.Group(); root.add(m);
-  // boulders: faceted rocks gathered at the rims' foot and resting on their shelves, a few large ones among many small
+  // attach the same horizon haze fade to the rim outcrops so distant ridges melt seamlessly into the sky colour
+  MAT.crag.onBeforeCompile = (sh) => {
+    sh.uniforms.uC = { value: outerC }; sh.uniforms.uH = { value: outerH };
+    sh.uniforms.uHaze = { value: hazeColor }; sh.uniforms.uR = { value: outerR };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCragW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCragW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCragW; uniform vec2 uC; uniform vec2 uH; uniform vec3 uHaze; uniform float uR;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ vec2 e = max(vec2(0.0), abs(vCragW.xz - uC) - uH); float o = vCragW.z > uC.y ? length(vec2(e.x, e.y * 0.45)) : length(vec2(e.x, e.y * 0.25));\n  float hFade = smoothstep(2.2, uR * 0.95, o) * 0.92;\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, hFade); }');
+  };
+  MAT.crag.customProgramCacheKey = () => 'td-crag-haze';
+  // boulders: sculpted rocks gathered at the rims' foot and resting on their shelves, a few large ones among many small
   const R = rng(77), N = 260, rk = new THREE.InstancedMesh(rockGeo(12, 1), MAT.rock, N), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler();
   let n = 0;
   for (let i = 0; i < 6000 && n < N; i++) {
@@ -315,32 +369,31 @@ function buildOuter(): THREE.Group {
     const h = rimHeight(x, z), dx = rimHeight(x + 0.4, z) - rimHeight(x - 0.4, z), dz = rimHeight(x, z + 0.4) - rimHeight(x, z - 0.4);
     const slope = Math.hypot(dx, dz), shelf = slope < 0.08 && h > 0.3, foot = slope < 0.15 && h < 0.4 && rimHeight(x - 0.8 * Math.sign(x - ex0), z - 0.8) > 0.6;
     if (!(shelf && R() < 0.25) && !(foot || (slope > 0.15 && slope < 0.5 && R() < 0.15))) continue;
-    const r = R() < 0.15 ? 0.45 + R() * 0.6 : 0.12 + R() ** 2 * 0.3;
-    m4.compose(V(x, outerY(x, z) + r * 0.15, z), q.setFromEuler(eu.set(R() * 0.6, R() * 6.3, R() * 0.6)), V(r * (0.8 + R() * 0.5), r * (0.55 + R() * 0.35), r * (0.8 + R() * 0.5)));
+    const r = R() < 0.15 ? 0.42 + R() * 0.5 : 0.12 + R() ** 2 * 0.28;
+    m4.compose(V(x, outerY(x, z) + r * 0.12, z), q.setFromEuler(eu.set(R() * 0.4, R() * 6.3, R() * 0.4)), V(r * (0.85 + R() * 0.5), r * (0.55 + R() * 0.32), r * (0.85 + R() * 0.5)));
     rk.setMatrixAt(n++, m4);
   }
   rk.count = n; rk.castShadow = rk.receiveShadow = true; root.add(rk);
-  // outcrops: big faceted rock masses heaped along the rims' risers (Cinderwatch's ridges), so the rims read as broken
-  // rock catching the light rather than smooth ground; three shapes, each its own instanced mesh
-  const OUT_N = 90, crops = [31, 32, 33].map((sd) => new THREE.InstancedMesh(rockGeo(sd, 1), MAT.crag, OUT_N)), cn = [0, 0, 0];
+  // outcrops: stratified rock ledges rooted along the rims' ridges so the backdrop reads as natural canyon stone
+  const OUT_N = 90, crops = [31, 32, 33].map((sd) => new THREE.InstancedMesh(cragGeo(sd, 1), MAT.crag, OUT_N)), cn = [0, 0, 0];
   const R2 = rng(78);
   const place = (x: number, z: number, r: number) => {
     const k = Math.floor(R2() * 3); if (cn[k] >= OUT_N) return;
-    m4.compose(V(x, outerY(x, z) - r * 0.25, z), q.setFromEuler(eu.set((R2() - 0.5) * 0.5, R2() * 6.3, (R2() - 0.5) * 0.5)),
-      V(r * (0.9 + R2() * 0.5), r * (1.1 + R2() * 0.9), r * (0.8 + R2() * 0.4)));
+    m4.compose(V(x, outerY(x, z) - r * 0.3, z), q.setFromEuler(eu.set((R2() - 0.5) * 0.22, R2() * 6.3, (R2() - 0.5) * 0.22)),
+      V(r * (1.05 + R2() * 0.55), r * (0.95 + R2() * 0.65), r * (0.9 + R2() * 0.45)));
     crops[k].setMatrixAt(cn[k]++, m4);
   };
   // along the back: a crest row on the riser and a second row higher up, gaps here and there
-  for (let x = ex0 - 16; x < ex1 + 14; x += 1.1 + R2() * 1.3) {
+  for (let x = ex0 - 16; x < ex1 + 14; x += 1.2 + R2() * 1.3) {
     if (R2() < 0.12) continue;
-    const z = ez0 - 1.6 - R2() * 2.6; place(x, z, 0.9 + R2() * 1.3);
-    if (R2() < 0.6) place(x + R2() * 1.2, z - 3 - R2() * 3, 1 + R2() * 1.6);
+    const z = ez0 - 1.8 - R2() * 2.6; place(x, z, 0.85 + R2() * 1.15);
+    if (R2() < 0.6) place(x + R2() * 1.2, z - 3 - R2() * 3, 0.95 + R2() * 1.45);
   }
   // along the left, fading out toward the front
-  for (let z = ez0 - 4; z < ez1 + 2; z += 1.1 + R2() * 1.3) {
+  for (let z = ez0 - 4; z < ez1 + 2; z += 1.2 + R2() * 1.3) {
     if (R2() < 0.15) continue;
-    const x = ex0 - 1.6 - R2() * 2.4; place(x, z, (0.8 + R2() * 1.2) * smooth(ez1 + 3, ez1 - 3, z) + 0.3);
-    if (R2() < 0.5) place(x - 3 - R2() * 3, z + R2(), 0.9 + R2() * 1.4);
+    const x = ex0 - 1.8 - R2() * 2.4; place(x, z, (0.75 + R2() * 1.05) * smooth(ez1 + 3, ez1 - 3, z) + 0.28);
+    if (R2() < 0.5) place(x - 3 - R2() * 3, z + R2(), 0.85 + R2() * 1.3);
   }
   crops.forEach((c, i) => { c.count = cn[i]; c.castShadow = c.receiveShadow = true; root.add(c); });
   return root;
@@ -362,9 +415,14 @@ const makeMat = () => ({
   copper: new THREE.MeshStandardMaterial({ map: metalTex(0xc0683a, 4, 0.2), metalness: 0.9, roughness: 0.3 }),
   rust: new THREE.MeshStandardMaterial({ map: metalTex(0x7a4a2c, 5, 0.1), metalness: 0.4, roughness: 0.75 }),
   rock: new THREE.MeshStandardMaterial({ map: stoneTex(ZONE.stone, 9), roughness: 0.95, flatShading: true }),
-  // the rims' outcrops: the same stone, a shade lighter, with a soft fill of its own colour so faces turned from the sun
-  // (toward the camera) still show their facets
-  crag: (() => { const t = stoneTex(ZONE.stone, 10, 5); return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x3a3a3a, color: new THREE.Color(1.25, 1.22, 1.3), roughness: 0.95, flatShading: true }); })(),
+  // the rims' outcrops: stratified stone with bump relief and natural sky/ground bounce (no flat self-lit grey wash)
+  crag: (() => {
+    const t = stoneTex(ZONE.stone, 10, 6);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+    const b = paint(128, 128, (x, y) => { const s = 0.5 + 0.35 * Math.sin(y / 6 + fbm(x / 16, y / 16, 19) * 3) + (fbm(x / 8, y / 8, 20) - 0.5) * 0.35; const v = clamp(s, 0, 1) * 255; return [v, v, v]; }, false);
+    b.wrapS = b.wrapT = THREE.RepeatWrapping; b.repeat.set(2, 2);
+    return new THREE.MeshStandardMaterial({ map: t, bumpMap: b, bumpScale: 1.4, roughness: 0.96, metalness: 0.02 });
+  })(),
   wood: new THREE.MeshStandardMaterial({ map: paint(128, 128, (x, y) => { const k = 0.75 + fbm(x / 40, y / 3, 6) * 0.5 - (y % 32 < 2 ? 0.35 : 0); return [120 * k, 84 * k, 52 * k]; }), roughness: 0.85 }),
 });
 let MAT: ReturnType<typeof makeMat>;
@@ -381,6 +439,22 @@ function rockGeo(seed: number, r: number) {
     const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
     if (!jit.has(k)) jit.set(k, 0.75 + R() * 0.5);
     const j = jit.get(k)!; p.setXYZ(i, p.getX(i) * j, p.getY(i) * j * 0.6, p.getZ(i) * j);
+  }
+  g.computeVertexNormals(); return g;
+}
+/** Higher-detail stratified cliff outcrop: flat-rooted base, stepped strata shelves, sculpted facets (no blocky low-poly triangles). */
+function cragGeo(seed: number, r: number) {
+  const g = new THREE.IcosahedronGeometry(r, 2), p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const ang = Math.atan2(vz, vx), ny = vy / r;
+    // broad sculptural lobes + horizontal sedimentary ledge steps + subtle surface cragginess
+    const lobe = 0.82 + 0.34 * fbm(Math.cos(ang) * 1.4 + seed, Math.sin(ang) * 1.4 + ny * 1.2, seed);
+    const strata = 1 + 0.08 * Math.sin(ny * 10 + fbm(vx * 2, vz * 2, seed + 5) * 2.5);
+    const baseFlare = ny < 0 ? 1 + (-ny) * 0.38 : 1 - Math.max(0, ny - 0.45) * 0.42;
+    const flatTop = ny > 0.55 ? 0.55 + (ny - 0.55) * 0.35 : ny;
+    const rad = lobe * strata * baseFlare;
+    p.setXYZ(i, vx * rad, flatTop * r * 0.78, vz * rad);
   }
   g.computeVertexNormals(); return g;
 }
@@ -429,9 +503,23 @@ function crate(parent: THREE.Object3D, x: number, z: number, yaw: number) {
 }
 function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
   const g = new THREE.Group(); g.position.set(p.x, MAP ? groundHeight(p.x, p.z) + 0.02 : 0.02, p.z); parent.add(g);
-  const plate = mesh(new THREE.CylinderGeometry(0.5, 0.52, 0.05, 6), new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 0.5, roughness: 0.6, transparent: true, opacity: 0.45 }), 0, 0, 0, g);
-  plate.castShadow = false;
-  const ring = mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 6), MAT.brass, 0, 0.03, 0, g); ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6;
+  // Opaque grounded foundation footing so terrain/lava never bleeds through an empty pad
+  mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.06, 6), MAT.darkSteel, 0, -0.01, 0, g).castShadow = false;
+  mesh(new THREE.CylinderGeometry(0.46, 0.49, 0.055, 6), MAT.steel, 0, 0.015, 0, g).castShadow = false;
+  // Recessed central dynamo conduit well + brass socket ring + cross-bars
+  mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.02, 12), MAT.darkSteel, 0, 0.04, 0, g).castShadow = false;
+  mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.028, 8), MAT.brass, 0, 0.044, 0, g).castShadow = false;
+  for (const rot of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
+    const bar = mesh(new THREE.BoxGeometry(0.34, 0.012, 0.028), MAT.darkSteel, 0, 0.046, 0, g);
+    bar.rotation.y = rot; bar.castShadow = false;
+  }
+  // Brass bezel ring + 6 corner anchor bolts
+  const ring = mesh(new THREE.TorusGeometry(0.485, 0.026, 6, 6), MAT.brass, 0, 0.044, 0, g);
+  ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6; ring.castShadow = false;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.024, 6), MAT.brass, Math.cos(a) * 0.47, 0.048, Math.sin(a) * 0.47, g).castShadow = false;
+  }
   return g;
 }
 

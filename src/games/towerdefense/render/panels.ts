@@ -44,15 +44,23 @@ const CSS = `
 .td-key.cue { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 12px #e8b24a99; animation:td-cue 1.2s ease-in-out infinite; }
 @keyframes td-cue { 50% { box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 18px 2px #ffdb8ecc; } }
 .td-arms { display:flex; gap:6px; margin-top:5px; pointer-events:auto; }
-.td-arm { position:relative; flex:none; width:42px; height:34px; display:grid; place-items:center; padding:0; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:var(--td-dim);
-  background:linear-gradient(180deg, #ffffff10, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
+.td-arm { position:relative; flex:none; width:42px; height:34px; display:grid; place-items:center; padding:0 0 5px; box-sizing:border-box; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:color-mix(in srgb, var(--td-text) 78%, transparent);
+  background:linear-gradient(180deg, #ffffff12, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
 .td-arm svg { position:relative; width:26px; height:22px; }
-.td-arm::after { content:""; position:absolute; left:6px; right:6px; bottom:3px; height:3px; border-radius:2px; background:var(--arm); opacity:.85; }
-.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 30%, transparent); }
-.td-arm.on { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000; }
+.td-arm::after { content:""; position:absolute; left:6px; right:6px; bottom:3px; height:3px; border-radius:2px; background:var(--arm); opacity:.9; }
+.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 34%, transparent); }
+.td-arm.on { color:#0d0906; border-color:color-mix(in srgb, var(--arm) 75%, #fff); background:linear-gradient(180deg, color-mix(in srgb, var(--arm) 42%, #fff), var(--arm) 52%, color-mix(in srgb, var(--arm) 62%, #000)); box-shadow:0 0 12px color-mix(in srgb, var(--arm) 58%, transparent), inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000; }
+.td-arm.on::after { background:#0d0906; opacity:.45; }
 .td-arm:active { transform:translateY(1px); }
 .td-arm.coach { color:var(--arm); border-color:var(--arm); box-shadow:0 0 0 2px var(--arm), 0 0 12px 3px var(--arm); }
-.td-hud[data-compact=true] .td-arm { width:36px; height:28px; } .td-hud[data-compact=true] .td-arm svg { width:22px; height:18px; }
+.td-hud[data-compact=true] .td-arm { width:36px; height:28px; padding-bottom:4px; } .td-hud[data-compact=true] .td-arm svg { width:22px; height:18px; }
+.td-hud:not([data-column=true]) .td-current { padding:8px 14px; gap:3px 12px; }
+.td-hud:not([data-column=true]) .td-brood b { font-size:clamp(15px,2vw,20px); line-height:1.1; }
+.td-hud:not([data-column=true]) .td-current small { margin-top:1px; font-size:11px; }
+.td-hud:not([data-column=true]) .td-arms { margin-top:4px; }
+.td-hud:not([data-column=true]) .td-arm { width:38px; height:28px; padding-bottom:4px; }
+.td-hud:not([data-column=true]) .td-arm svg { width:22px; height:18px; }
+.td-hud:not([data-column=true]) .td-guide { gap:2px; }
 .td-next { grid-area:next; min-width:0; justify-self:end; }
 .td-tier { grid-area:tier; min-width:0; display:flex; flex-direction:column; gap:6px; pointer-events:auto; --v:var(--td-text); }
 .td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
@@ -111,24 +119,24 @@ const CSS = `
 /* Coach: the wrong-weapon nudge names the counter on the radar and rings the leading brood's blips (static: the radar re-renders 4x a second) */
 .td-radar-head b.td-coach { color:#111; background:var(--coach); padding:0 6px; border-radius:3px; box-shadow:0 0 10px var(--coach); white-space:nowrap; }
 .td-radar .td-blip.coach { box-shadow:0 0 0 2px #fff, 0 0 10px 3px var(--coach); }
-.td-radar-well { position:relative; overflow:hidden; background:var(--td-well); border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 5px #000; }
+.td-radar-well { position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 100%, #e8b24a14, transparent 70%), repeating-linear-gradient(0deg, #ffffff04 0 1px, transparent 1px 4px), var(--td-well); border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 6px #000, inset 0 0 0 1px #e8b24a18; }
 .td-radar.h { gap:2px; }
-.td-radar.h .td-radar-well { height:28px; }
+.td-radar.h .td-radar-well { height:30px; background:radial-gradient(ellipse at 0% 50%, #e8b24a16, transparent 70%), repeating-linear-gradient(90deg, #ffffff04 0 1px, transparent 1px 4px), var(--td-well); }
 .td-radar.v .td-radar-well { flex:1; min-height:104px; }
 .td-scope { position:absolute; inset:4px; isolation:isolate; }
 .td-radar.h .td-scope { inset:2px 4px; }
-.td-rlane { position:absolute; background:#e8b24a0b; }
+.td-rlane { position:absolute; background:#e8b24a0d; }
 .td-radar.v .td-rlane { top:0; bottom:0; left:calc(var(--x) * 100% - var(--w) * 50%); width:calc(var(--w) * 100%); }
 .td-radar.h .td-rlane { left:0; right:0; top:calc(var(--x) * 100% - var(--w) * 50%); height:calc(var(--w) * 100%); }
-.td-rtick { position:absolute; border:0 dashed #e8b24a30; }
+.td-rtick { position:absolute; border:0 dashed #e8b24a38; }
 .td-radar.v .td-rtick { left:0; right:0; bottom:calc(var(--p) * 100%); border-top-width:1px; }
 .td-radar.h .td-rtick { top:0; bottom:0; left:calc(var(--p) * 100%); border-left-width:1px; }
-.td-radar.v .td-scope::after, .td-radar.h .td-scope::after { content:''; position:absolute; background:#e8b24a8c; }
+.td-radar.v .td-scope::after, .td-radar.h .td-scope::after { content:''; position:absolute; background:#e8b24ab8; box-shadow:0 0 6px #e8b24a66; }
 .td-radar.v .td-scope::after { left:0; right:0; bottom:0; height:2px; }
 .td-radar.h .td-scope::after { top:0; bottom:0; left:0; width:2px; }
-.td-blip { --c:#4aa8ff; position:absolute; width:calc(var(--k) * var(--bmax)); aspect-ratio:1; border-radius:50%; opacity:.85;
-  background:radial-gradient(circle, var(--c) 0 16%, color-mix(in srgb, var(--c) 50%, transparent) 34%, color-mix(in srgb, var(--c) 12%, transparent) 54%, transparent 70%); }
-.td-radar.v .td-blip { --bmax:36px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
+.td-blip { --c:#4aa8ff; position:absolute; width:calc(var(--k) * var(--bmax)); aspect-ratio:1; border-radius:50%; opacity:.95;
+  background:radial-gradient(circle, #fffd 0 10%, var(--c) 16% 32%, color-mix(in srgb, var(--c) 48%, transparent) 48%, transparent 72%); }
+.td-radar.v .td-blip { --bmax:34px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
 .td-radar.h .td-blip { --bmax:20px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
 /* the enemies' own body colours (sprites COL), not the lighter UI tints: orange and magenta match the Z and B keys */
 .td-blip.red { --c:#f0602e; } .td-blip.purple { --c:#d83c9e; }
@@ -137,17 +145,19 @@ const CSS = `
 .td-blip.prism { animation:td-prism 12s linear infinite; }
 @keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#f0602e; } 66%, 94% { --c:#d83c9e; } 100% { --c:#4aa8ff; } }
 @media (prefers-reduced-motion: reduce) { .td-blip.prism { animation-duration:36s; } }
-.td-blip.air { opacity:.8; background:radial-gradient(circle, color-mix(in srgb, var(--c) 35%, transparent) 0, transparent 65%); }
-.td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; border:solid #cfeefc; border-width:1.5px 0 0 1.5px; }
+.td-blip.air { opacity:.9; background:radial-gradient(circle, color-mix(in srgb, var(--c) 45%, transparent) 0, transparent 68%); }
+.td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:6px; height:6px; border:solid #e8f8ff; border-width:1.8px 0 0 1.8px; }
 .td-radar.v .td-blip.air::after { transform:translate(-50%, -25%) rotate(225deg); }
 .td-radar.h .td-blip.air::after { transform:translate(-25%, -50%) rotate(-45deg); }
-.td-blip.boss { width:var(--bmax); border:2px dashed var(--td-gold, #ffd24a); mix-blend-mode:normal; box-shadow:0 0 8px #ffd24a66; opacity:.9;
-  background:radial-gradient(circle, #fff8e8 0 8%, var(--c) 26%, transparent 70%); }
+.td-blip.boss { width:var(--bmax); border:2px dashed var(--td-gold, #ffd24a); mix-blend-mode:normal; box-shadow:0 0 8px #ffd24a66; opacity:.95;
+  background:radial-gradient(circle, #fff8e8 0 10%, var(--c) 28%, transparent 72%); }
 .td-radar.v .td-blip.boss { --bmax:30px; } .td-radar.h .td-blip.boss { --bmax:18px; }
-.td-radar-axis { display:flex; justify-content:space-between; }
-.td-radar-lanes { display:flex; padding:0 4px; }
+.td-radar-axis { display:flex; justify-content:space-between; align-items:center; }
+.td-radar-foot { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.td-radar-lanes { flex:1 1 auto; display:flex; padding:0 4px; }
 .td-radar-lanes small { flex:1 1 0; text-align:center; }
-.td-hud .td-radar-axis small, .td-hud .td-radar-lanes small { margin:0; font-size:9px; letter-spacing:.06em; }
+.td-radar-reach { margin-left:auto; color:var(--td-brass)!important; font-weight:700; }
+.td-hud .td-radar-axis small, .td-hud .td-radar-lanes small, .td-hud .td-radar-reach { margin:0; font-size:9px; letter-spacing:.06em; }
 .td-objective .td-radar.v { flex:1 1 140px; }
 .td-bossbar { --bb:var(--td-blue); display:flex; flex-direction:column; justify-content:center; gap:3px; padding:4px 10px 5px; pointer-events:none;
   background:linear-gradient(#0b0907e6, #0b0907b3); border:1px solid #000; border-bottom-color:color-mix(in srgb, var(--bb) 60%, #000); border-radius:4px; box-shadow:0 3px 10px #0009; }
@@ -172,13 +182,18 @@ const CSS = `
 .td-hud[data-objective-compact=true] .td-objective p { font-size:13px; }
 .td-hud[data-objective-compact=true] .td-crew { padding-top:8px; }
 .td-hud[data-objective-compact=true] .td-crew p { font-size:12px; }
-.td-menu { pointer-events:auto; overflow:auto; display:flex; flex-direction:column; gap:8px; overscroll-behavior:contain; }
+.td-menu-stage { display:flex; align-items:center; justify-content:center; pointer-events:none; }
+.td-menu { position:relative; width:100%; max-height:100%; box-sizing:border-box; pointer-events:auto; overflow:auto; display:flex; flex-direction:column; gap:10px; overscroll-behavior:contain; }
+.td-menu.td-campaign { height:100%; }
+.td-hud .td-menu.panel { padding:16px 20px; }
 .td-menu header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .td-menu h2 { margin:0; color:var(--neon); font-size:28px; font-style:italic; }
 .td-menu p { margin:0; color:var(--dim); }
-.td-menu .btn { flex-shrink:0; width:100%; text-align:left; display:flex; justify-content:space-between; padding:8px 12px; font-size:16px; }
+.td-menu .btn { flex-shrink:0; width:100%; text-align:left; display:flex; justify-content:space-between; padding:10px 14px; font-size:16px; }
 .td-menu .btn small { display:block; font-size:12px; text-transform:none; letter-spacing:0; }
 .td-menu .selected { border-color:var(--neon); }
+.td-ico { display:inline-block; width:14px; height:14px; flex:none; }
+.td-ico-lock { width:13px; height:13px; opacity:.85; }
 .td-map { display:block; width:100%; height:100%; border-radius:6px; object-fit:cover; }
 .td-loading { display:grid; place-items:center; pointer-events:auto; }
 .td-loading-card { width:min(440px, 100%); max-height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; padding:14px; overflow:hidden; animation:td-rise .3s ease-out; }
@@ -208,10 +223,11 @@ const CSS = `
 .td-card-pic > .td-map { width:100%; }
 .td-hud[data-narrow="true"] .td-card-pic > .td-map { aspect-ratio:8 / 5; }
 .td-card[data-swipe] { touch-action:pan-y; }
-.td-step { position:absolute; top:50%; width:44px; height:44px; margin-top:-22px; display:grid; place-items:center; padding:0 0 3px; border-radius:50%; border:1px solid var(--glass-line); background:rgba(8,10,18,.62); color:var(--fg); font:700 30px/1 system-ui, sans-serif; cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); box-shadow:0 2px 8px rgba(0,0,0,.4); pointer-events:auto; }
+.td-step { position:absolute; top:50%; width:38px; height:42px; margin-top:-21px; display:grid; place-items:center; padding:0; border-radius:6px; border:1px solid var(--glass-line); background:rgba(8,10,18,.68); color:var(--fg); cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); box-shadow:0 2px 8px rgba(0,0,0,.45); pointer-events:auto; }
+.td-step .td-ico { width:18px; height:18px; }
 .td-step.prev { left:6px; } .td-step.next { right:6px; }
 .td-step:active { background:var(--neon); color:#05101a; }
-.td-reroll { position:absolute; top:6px; right:6px; min-height:36px; padding:0 12px; border-radius:99px; border:1px solid var(--glass-line); background:rgba(8,10,18,.62); color:var(--fg); font:700 13px/1 inherit; cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+.td-reroll { position:absolute; top:6px; right:6px; min-height:32px; padding:0 10px; display:inline-flex; align-items:center; gap:5px; border-radius:5px; border:1px solid var(--glass-line); background:rgba(8,10,18,.68); color:var(--fg); font:700 12px/1 inherit; letter-spacing:.03em; cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
 .td-reroll:active { background:var(--neon); color:#05101a; }
 .td-card .td-map { width:100%; aspect-ratio:8 / 5; height:auto; }
 /* Campaign page: the selected level's picture and facts on top, the ground × level grid filling the rest. The tiles
@@ -241,7 +257,7 @@ const CSS = `
 .td-tile { position:relative; padding:3px; border-radius:8px; border:1px solid var(--glass-line); background:var(--panel-solid); color:var(--fg); font:inherit; cursor:pointer; min-height:44px; }
 .td-tile .td-map { aspect-ratio:8 / 5; height:auto; }
 .td-tile b { position:absolute; left:6px; top:5px; font-size:11px; text-shadow:0 1px 2px #000; }
-.td-tile i { position:absolute; left:3px; right:3px; bottom:3px; padding:8px 0 2px; border-radius:0 0 3px 3px; background:linear-gradient(transparent, #000c); font-style:normal; font-size:11px; line-height:1; color:#ffd24a; text-align:center; pointer-events:none; }
+.td-tile i { position:absolute; left:3px; right:3px; bottom:3px; padding:8px 0 3px; border-radius:0 0 3px 3px; background:linear-gradient(transparent, #000d); font-style:normal; font-size:11px; line-height:1; color:#ffd24a; display:flex; align-items:center; justify-content:center; pointer-events:none; }
 .td-tile.selected { border-color:var(--neon); box-shadow:0 0 0 2px var(--neon); }
 .td-tile.next:not(.selected) { border-color:#ffd24a; }
 .td-tile.locked .td-map { opacity:.65; filter:saturate(.65); }
@@ -333,10 +349,11 @@ export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize, coach
   const call = cue && coach ? `<b class="td-coach" style="--coach:${cue.tint}">${esc(coachCopy(cue.el, coach))}</b>`
     : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${ELEMENT_NAME[r.lead]} leads` : 'Clear'}</b>`;
   const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small>${call}</div>`;
-  const axis = `<div class="td-radar-axis"><small>+${horizon}s</small><small>in reach</small></div>`;
+  const topAxis = `<div class="td-radar-axis"><small>+${horizon}s · far</small></div>`;
   const names = cols > 1 ? `<div class="td-radar-lanes">${Array.from({ length: cols }, (_, i) => `<small>Road ${i + 1}</small>`).join('')}</div>` : '';
+  const foot = `<div class="td-radar-foot">${names}<small class="td-radar-reach">▼ in reach</small></div>`;
   return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${ELEMENT_NAME[r.lead]} leads` : ''}">${head}`
-    + `${dir === 'v' ? axis : ''}<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${blips}</div></div>${dir === 'v' ? names : ''}</div>`;
+    + `${dir === 'v' ? topAxis : ''}<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${blips}</div></div>${dir === 'v' ? foot : ''}</div>`;
 }
 // Snapshot strings are game-owned, but garage descriptions may contain a profile-derived value.
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -361,9 +378,12 @@ export function powerVerdict(s: TdSnapshot): { word: string; cls: 'under' | 'on'
  */
 /** what each weapon counters (its button's underline) and its icon */
 const ARM: Record<Weapon, { brood: Element; icon: string }> = {
-  gatling: { brood: 'blue', icon: '<rect x="3" y="6" width="17" height="2.6" rx="1"/><rect x="3" y="10" width="17" height="2.6" rx="1"/><rect x="3" y="14" width="17" height="2.6" rx="1"/><rect x="18" y="4.5" width="4" height="13.5" rx="1.2"/>' },
-  flame: { brood: 'red', icon: '<path d="M13 2c1 4-3 5-3 9a3 3 0 0 0 6 0c0-1.5-.6-2.4-.6-2.4 2.3 1.2 3.6 3.4 3.6 5.9A6 6 0 0 1 7 15c0-6 6-7 6-13z"/>' },
-  rail: { brood: 'purple', icon: '<rect x="2" y="5" width="20" height="2.4" rx="1"/><rect x="2" y="15" width="20" height="2.4" rx="1"/><path d="M5 11.2h14l-3-2.4v1.6H5zM19 11.2H5l3 2.4v-1.6h11z"/>' },
+  // Rotary minigun: receiver + sight + drum mag + 3 clamped barrels + staggered tracer burst (optically centred in 24×22)
+  gatling: { brood: 'blue', icon: '<g transform="translate(.5 .4)"><path d="M2 6.8h4.2v6.4H2zM2.8 5.2h2.6v1.6H2.8z"/><circle cx="5" cy="15.1" r="2.4"/><rect x="6.8" y="5.8" width="11.2" height="1.7" rx=".6"/><rect x="6.8" y="9.1" width="11.6" height="1.7" rx=".6"/><rect x="6.8" y="12.4" width="11.2" height="1.7" rx=".6"/><rect x="10.4" y="4.9" width="1.6" height="10.1" rx=".6"/><rect x="15.1" y="4.9" width="1.6" height="10.1" rx=".6"/><rect x="19.4" y="6.6" width="2" height="1.4" rx=".6"/><rect x="19.1" y="9.3" width="2.9" height="1.5" rx=".6"/><rect x="19.4" y="12.1" width="2" height="1.4" rx=".6"/></g>' },
+  // Lobbed fireball (↘): flaming orb leading down-right with glowing core cutout, sweeping flame tail, and ember sparks
+  flame: { brood: 'red', icon: '<g transform="translate(24.9 1.2) scale(-1 1)"><path fill-rule="evenodd" d="M21.8 2.2c-3.4.4-6.5 1.7-9.1 3.7.6-1.3 1.4-2.5 2.7-3.5-3.6.3-6.9 2.1-8.9 5a5.9 5.9 0 0 0 .1 8.2 5.9 5.9 0 0 0 8.2.1c2.7-2 4.5-5.1 5-8.5-1 1.1-2.1 2-3.6 2.7 2-2.3 4.1-4.8 5.6-7.7zM8.4 14.2a2.5 2.5 0 1 1 3.6-3.6 2.5 2.5 0 0 1-3.6 3.6z"/><circle cx="20.2" cy="12.8" r="1.2"/><circle cx="6.2" cy="4.2" r="1"/></g>' },
+  // Twin-rail accelerator: breech + coiled parallel rails + piercing high-velocity bolt
+  rail: { brood: 'purple', icon: '<path d="M2 5.4h3.6v11.2H2z"/><rect x="6.2" y="5" width="10.4" height="2" rx=".6"/><rect x="6.2" y="15" width="10.4" height="2" rx=".6"/><rect x="8.4" y="4" width="1.5" height="3.4" rx=".5"/><rect x="12.2" y="4" width="1.5" height="3.4" rx=".5"/><rect x="8.4" y="14.6" width="1.5" height="3.4" rx=".5"/><rect x="12.2" y="14.6" width="1.5" height="3.4" rx=".5"/><path d="M6.2 10h11l-.8-2.1 5.6 3.1-5.6 3.1.8-2.1h-11z"/>' },
 };
 /** the weapon icons: tap one to mount it (the mounted one lit, a mount in progress filling; `coach`: the counter the shell's Coach points at) */
 export function armsHtml(s: TdSnapshot, coach: Weapon | null = null): string {
@@ -426,7 +446,8 @@ export class TdHud {
   private event = this.box('td-event');
   private bossBar = this.box('td-bossbar');
   private objective = this.box('td-objective panel');
-  private menu = this.box('td-menu panel');
+  private menuStage = this.box('td-menu-stage');
+  private menu = (() => { const el = document.createElement('div'); el.className = 'td-menu panel'; this.menuStage.append(el); return el; })();
   private loadingCard = this.box('td-loading');
   /** Level pictures for the menus and the loading card (the renderer's LevelArt). */
   art?: ArtLookup;
@@ -519,7 +540,7 @@ export class TdHud {
     this.root.dataset.column = String(L.column);
     this.root.dataset.compact = String(L.column && L.UH < 360);
     this.root.dataset.objectiveCompact = String(!!L.objective && L.objective.h < 280);
-    for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menu, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
+    for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menuStage, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
     if (L.objective) this.place(this.objective, L.objective);
   }
   render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
@@ -575,6 +596,7 @@ export class TdHud {
       const o = tip ? { label: 'Tip', title: tip.title, target: tip.target, detail: tip.detail, progress: undefined } : rideObjective(s);
       this.html(this.objective, `<div class="td-objective-main">${o.label ? `<small>${esc(o.label)}</small>` : ''}<h3>${esc(o.title)}</h3><p>${esc(o.target)}</p>${o.progress === undefined ? '' : `<div class="bar" role="progressbar" aria-label="Effort progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(o.progress * 100)}"><i style="width:${pct(o.progress)}"></i></div>`}<p class="td-objective-detail">${esc(o.detail)}</p></div>${radarHtml(s, 'v', this.scope.v, this.coachWeapon)}`);
     }
+    this.menuStage.hidden = !s.garage;
     this.menu.hidden = !s.garage;
     if (s.garage) {
       const gv = s.garage;

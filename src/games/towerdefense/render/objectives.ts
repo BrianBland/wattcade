@@ -33,7 +33,7 @@ export function rideObjective(s: TdSnapshot): RideObjective {
   }
   const next = `then a ${nextName(s.forecast.role)}`;
   switch (f?.stage) {
-    case 'warm-up': return { label, title: 'Warm-up', target: 'Build your first towers', detail: `${left} · ${next}` };
+    case 'warm-up': return { label, title: 'Build defenses', target: 'Pick a pad · A to build', detail: `${left} · ${next}` };
     case 'trough': return { label, title: 'Light wave', target: 'Ride easy and build', detail: `No leaks heals the base · ${left}` };
     case 'peak': return { label, title: 'Heavy wave', target: lead, detail: `${left} · ${next}` };
     default: return { label, title: 'Rising wave', target: lead, detail: `${left} · ${next}` };

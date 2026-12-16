@@ -118,23 +118,50 @@ export class RailHoles {
   get count() { let n = 0; for (const h of this.holed.values()) n += h.holes.length; return n; }
 }
 
-/** the slug's trace: a white-hot core and a violet halo along the whole line that swells and fades in about half a second */
+/** the slug's trace: a crisp white-hot core, layered violet plasma sheath, and two muzzle shock rings that swell and fade */
 export class RailTrace {
   readonly group = new THREE.Group();
-  private core: THREE.Mesh; private halo: THREE.Mesh; private t = 1;
+  private core: THREE.Mesh; private halo: THREE.Mesh; private aura: THREE.Mesh; private muzzleFlare: THREE.Mesh;
+  private rings: THREE.Mesh[]; private ringMats: THREE.MeshBasicMaterial[];
+  private t = 1; private len = 1;
   constructor() {
-    const add = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.5), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
-    const tube = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
-    this.core = new THREE.Mesh(tube, add(0xffd6f4, 1)); this.halo = new THREE.Mesh(tube, add(0xff72e2, 0.3));
-    this.group.add(this.core, this.halo); this.group.visible = false;
+    const add = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.6), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
+    const tube = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
+    this.core = new THREE.Mesh(tube, add(0xfff0fa, 1));
+    this.halo = new THREE.Mesh(tube, add(0xff6ae0, 0.45));
+    this.aura = new THREE.Mesh(tube, add(0xc828b8, 0.16));
+    this.muzzleFlare = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), add(0xffe6f9, 0.9));
+    const ringGeo = new THREE.TorusGeometry(1, 0.12, 6, 24);
+    this.ringMats = [add(0xffd6f4, 0.85), add(0xff6ae0, 0.55)];
+    this.rings = this.ringMats.map((m) => new THREE.Mesh(ringGeo, m));
+    this.group.add(this.core, this.halo, this.aura, this.muzzleFlare, ...this.rings);
+    this.group.visible = false;
   }
   fire(a: THREE.Vector3, b: THREE.Vector3) {
-    const len = a.distanceTo(b); this.t = 0; this.group.visible = true;
-    this.group.position.copy(a); this.group.lookAt(b); this.group.scale.set(1, 1, len);
+    this.len = Math.max(0.1, a.distanceTo(b)); this.t = 0; this.group.visible = true;
+    this.group.position.copy(a); this.group.lookAt(b);
+    this.core.scale.set(0.032, 0.032, this.len);
+    this.halo.scale.set(0.09, 0.09, this.len);
+    this.aura.scale.set(0.18, 0.18, this.len);
+    this.muzzleFlare.scale.set(0.18, 0.18, 0.28);
   }
   step(dt: number) {
     this.t += dt; const k = Math.max(0, 1 - this.t / 0.55); this.group.visible = k > 0; if (!k) return;
-    this.core.scale.set(0.006 * k, 0.006 * k, 1); this.halo.scale.set(0.02 + 0.03 * (1 - k), 0.02 + 0.03 * (1 - k), 1);
-    (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.3 * k;
+    const p = 1 - k;
+    this.core.scale.set(0.032 * k, 0.032 * k, this.len);
+    this.halo.scale.set(0.085 + 0.11 * p, 0.085 + 0.11 * p, this.len);
+    this.aura.scale.set(0.17 + 0.22 * p, 0.17 + 0.22 * p, this.len);
+    const fk = Math.max(0, 1 - p * 2.2);
+    this.muzzleFlare.scale.set(0.16 * fk + 0.03, 0.16 * fk + 0.03, 0.28 * fk + 0.05);
+    (this.muzzleFlare.material as THREE.MeshBasicMaterial).opacity = 0.85 * fk;
+    (this.halo.material as THREE.MeshBasicMaterial).opacity = 0.45 * k * k;
+    (this.aura.material as THREE.MeshBasicMaterial).opacity = 0.18 * k;
+    this.rings.forEach((ring, i) => {
+      const rp = Math.min(1, p * (1.7 + i * 0.5));
+      const r = 0.12 + rp * (0.55 + i * 0.35);
+      ring.position.set(0, 0, 0.12 + i * 0.55 + rp * (0.85 + i * 0.75));
+      ring.scale.set(r, r, r * 0.5);
+      this.ringMats[i].opacity = (1 - rp) * (i === 0 ? 0.8 : 0.5);
+    });
   }
 }

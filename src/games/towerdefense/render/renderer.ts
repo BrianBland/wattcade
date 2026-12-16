@@ -60,7 +60,7 @@ export class TdRenderer implements GameRenderer {
   private dynamo = new DynamoSound();
   private particles: Particle[] = [];
   private lastCue = -1; private lastFx = 0;
-  private shake = 0; private flash = { color: '#fff', a: 0 }; private lastT = -1; private wall = 0;
+  private shake = 0; private flash: { color: string; a: number; vignette?: boolean } = { color: '#fff', a: 0 }; private lastT = -1; private wall = 0;
   private hitStopUntil = 0;
   /** the first frame of a hit-stop is drawn (hot, in 3D: an impact frame); the rest hold it */
   private heldFrame = false;
@@ -362,6 +362,15 @@ export class TdRenderer implements GameRenderer {
     for (let i = 0; i < n; i++) { const a = a0 + i / n * TAU, q = this.P(x + Math.cos(a) * r, y + Math.sin(a) * r); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }
     g.closePath();
   }
+  /** an open arc lying on the 3D ground plane around (x, y) from angle a0 to a1 */
+  private groundArc(g: CanvasRenderingContext2D, x: number, y: number, r: number, a0: number, a1: number, steps = 40) {
+    const n = Math.max(2, Math.round((Math.abs(a1 - a0) / TAU) * steps));
+    g.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + (a1 - a0) * (i / n), q = this.P(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y);
+    }
+  }
   // ---------- particles ----------
   private burst(x: number, y: number, color: string, n: number, speed: number, size: number, life = 0.6) {
     for (let i = 0; i < n && this.particles.length < 600; i++) {
@@ -569,10 +578,15 @@ export class TdRenderer implements GameRenderer {
         this.shake = Math.max(this.shake, 0.25);
       } else if (f.kind === 'baseHit') {
         this.shake = Math.max(this.shake, Math.min(1, 0.2 + f.dmg / 15));
-        if (f.dmg >= 5) this.flash = { color: '#ff3020', a: Math.min(0.45, 0.12 + f.dmg / 60) };
+        if (f.dmg >= 5) this.flash = { color: '#ff3020', a: Math.min(0.42, 0.14 + f.dmg / 60), vignette: true };
         const b = this.P(this.geo.base.x, this.geo.base.y - 5); this.burst(b.x, b.y, '#ff7a5a', 8, 30 * k, 0.7 * k, 0.4);
       } else if (f.kind === 'beam') {
-        this.flash = { color: COL.purple, a: Math.max(this.flash.a, 0.28) }; this.shake = Math.max(this.shake, 0.5);
+        // Keep the battlefield crisp: subtle edge vignette (RailTrace owns the 3D beam, muzzle flare & shock rings; 2D fallback keeps sparks)
+        this.flash = { color: COL.purple, a: Math.max(this.flash.a, 0.14), vignette: true }; this.shake = Math.max(this.shake, 0.45);
+        if (!this.world) {
+          const m = this.P(this.geo.base.x + Math.sin(f.angle) * 6.4, this.geo.base.y - Math.cos(f.angle) * 6.4);
+          this.burst(m.x, m.y, LIGHT.purple, 7, 26 * k, 0.42 * k, 0.24);
+        }
       } else if (f.kind === 'text') {
         const q = this.P(f.x, f.y);
         this.particles.push({ x: q.x, y: q.y, vx: 0, vy: -16 * k, age: 0, life: 1.1, size: Math.max(12, 3.2 * k), color: f.color, kind: 'text', text: f.text });
@@ -637,6 +651,11 @@ export class TdRenderer implements GameRenderer {
       this.world.overview();
       this.g.setTransform(1, 0, 0, 1, 0, 0);
       this.g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      // Soft atmospheric scrim over the live 3D backdrop so the centered garage menu pops cleanly
+      this.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const vg = this.g.createRadialGradient(this.W / 2, this.L.UH / 2, Math.min(this.W, this.L.UH) * 0.2, this.W / 2, this.L.UH / 2, Math.max(this.W, this.L.UH) * 0.72);
+      vg.addColorStop(0, 'rgba(10, 9, 8, 0.36)'); vg.addColorStop(1, 'rgba(6, 7, 10, 0.72)');
+      this.g.fillStyle = vg; this.g.fillRect(0, 0, this.W, this.H);
       this.hits = []; this.recenter!.style.display = 'none';
       this.playCues(s); this.sfx.flush();
       return;
@@ -721,10 +740,17 @@ export class TdRenderer implements GameRenderer {
         g.strokeText(sub, 0, size * 0.62); g.fillText(sub, 0, size * 0.62); g.restore();
       }
     }
-    // full-screen flashes
+    // full-screen / edge-vignette impact flashes
     if (this.flash.a > 0) {
-      g.globalAlpha = this.flash.a; g.fillStyle = this.flash.color; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = 1;
-      this.flash.a = Math.max(0, this.flash.a - realDt * 1.6);
+      if (this.flash.vignette) {
+        const cx = this.W / 2, cy = L.UH / 2, r0 = Math.min(this.W, L.UH) * 0.32, r1 = Math.max(this.W, L.UH) * 0.78;
+        const vg = g.createRadialGradient(cx, cy, r0, cx, cy, r1);
+        vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, this.flash.color);
+        g.globalAlpha = this.flash.a; g.fillStyle = vg; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = 1;
+      } else {
+        g.globalAlpha = this.flash.a; g.fillStyle = this.flash.color; g.fillRect(0, 0, this.W, this.H); g.globalAlpha = 1;
+      }
+      this.flash.a = Math.max(0, this.flash.a - realDt * 2.1);
     }
     if (s.baseHp / s.baseMaxHp < 0.25 && s.phase === 'run' && !s.over) { // low-HP vignette pulse
       const a = 0.1 + 0.06 * Math.sin(this.wall * 6); // subtler now that the base shows its own damage
@@ -802,46 +828,69 @@ export class TdRenderer implements GameRenderer {
         this.groundPoly(g, p.x, p.y, 2.75, 6, Math.PI / 6); g.stroke();
       }
     }
-    if (ws?.pad === this.geo.basePad) { const b = this.P(this.geo.base.x, this.geo.base.y); g.strokeStyle = '#ffd24a'; g.lineWidth = Math.max(2, k * 0.5); g.beginPath(); g.arc(b.x, b.y, (this.geo.level.turretR + 1) * k, 0, TAU); g.stroke(); }
+    if (ws?.pad === this.geo.basePad) {
+      g.strokeStyle = '#ffd24a'; g.lineWidth = Math.max(2, k * 0.5);
+      this.groundPoly(g, this.geo.base.x, this.geo.base.y, 7.6, 36, 0); g.stroke();
+    }
     if (s.padCursor >= 0 && !s.over) this.drawCursor(g, s, t);
   }
-  /** The D-pad's pad cursor: brass corner brackets around the pad (or the base) and a tag for what A does there. */
+  /** The D-pad's pad cursor: ground-plane brass hex/circle corner brackets around the pad (or base) and a crisp tag above it. */
   private drawCursor(g: CanvasRenderingContext2D, s: TdSnapshot, t: number) {
     const k = this.k, base = s.padCursor === this.geo.basePad, pad = base ? null : this.geo.pads[s.padCursor];
     if (!base && !pad) return;
-    const c = base ? this.P(this.geo.base.x, this.geo.base.y) : this.P(pad!.x, pad!.y);
-    const r = (base ? this.geo.level.turretR + 1.5 : 5.6) * k * (1 + 0.04 * Math.sin(t * 5)), arm = r * 0.42;
-    g.save(); g.lineCap = 'square';
-    for (const [w, col] of [[Math.max(4, k * 0.9), '#000a'], [Math.max(2, k * 0.45), TD.brass]] as const) {
+    const gx = base ? this.geo.base.x : pad!.x, gy = base ? this.geo.base.y : pad!.y;
+    const gr = (base ? 8.1 : 3.7) * (1 + 0.04 * Math.sin(t * 5));
+    const n = 6, a0 = Math.PI / 6;
+    const pts = Array.from({ length: n }, (_, i) => {
+      const a = a0 + (i / n) * TAU;
+      return this.P(gx + Math.cos(a) * gr, gy + Math.sin(a) * gr);
+    });
+    const topY = Math.min(...pts.map((p) => p.y));
+    const cx = pts.reduce((sum, p) => sum + p.x, 0) / n;
+    g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+    // Project 6 chamfered corner ticks along the ground-plane hex so the cursor hugs the 3D surface
+    const drawBrackets = (w: number, col: string) => {
       g.strokeStyle = col; g.lineWidth = w;
-      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        g.beginPath(); g.moveTo(c.x + sx * r, c.y + sy * (r - arm)); g.lineTo(c.x + sx * r, c.y + sy * r); g.lineTo(c.x + sx * (r - arm), c.y + sy * r); g.stroke();
+      for (let i = 0; i < n; i++) {
+        const prev = pts[(i + n - 1) % n], cur = pts[i], next = pts[(i + 1) % n];
+        const f = 0.28;
+        g.beginPath();
+        g.moveTo(cur.x + (prev.x - cur.x) * f, cur.y + (prev.y - cur.y) * f);
+        g.lineTo(cur.x, cur.y);
+        g.lineTo(cur.x + (next.x - cur.x) * f, cur.y + (next.y - cur.y) * f);
+        g.stroke();
       }
-    }
+    };
+    drawBrackets(Math.max(4.5, k * 0.95), '#000b');
+    drawBrackets(Math.max(2.2, k * 0.48), TD.brassHi);
     const built = !base && s.towers.some((q) => q.pad === s.padCursor);
     const label = `A · ${base ? 'Repair' : built ? 'Upgrade' : 'Build'}`, font = getComputedStyle(g.canvas).fontFamily;
     g.font = `800 ${Math.round(Math.max(11, Math.min(14, k * 2.2)))}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const tw = g.measureText(label).width + 12, th = Math.max(18, Math.min(22, k * 3.4)), ty = c.y - r - th / 2 - 4;
-    g.fillStyle = '#120f0ce6'; g.strokeStyle = TD.edge; g.lineWidth = 1;
-    g.beginPath(); g.rect(c.x - tw / 2, ty - th / 2, tw, th); g.fill(); g.stroke();
-    g.fillStyle = TD.brass; g.fillText(label, c.x, ty + 0.5);
+    const tw = g.measureText(label).width + 14, th = Math.max(19, Math.min(23, k * 3.5));
+    const ty = Math.max(th / 2 + 6, topY - th / 2 - 6);
+    g.fillStyle = '#120f0cf0'; g.strokeStyle = TD.brass; g.lineWidth = 1.25;
+    g.beginPath(); g.roundRect(cx - tw / 2, ty - th / 2, tw, th, 4); g.fill(); g.stroke();
+    g.fillStyle = TD.brassHi; g.fillText(label, cx, ty + 0.5);
     g.restore();
   }
 
   /**
-   * The Railgun's charge as a ring round the turret: it fills with banked watts, drains by what each shot spends
-   * (each full pulse empties it), and pulses once a full pulse is ready.
+   * The Railgun's charge as a ground-plane ring around the turret deck: it fills with banked watts in true 3D
+   * perspective so it hugs the Outpost rim instead of floating over it or clipping the HUD.
    */
-  private railRing(g: CanvasRenderingContext2D, s: TdSnapshot, x: number, y: number, k: number, t: number) {
-    const r = k * 6.2, p = Math.max(0, Math.min(1, s.railProgress)), ready = p >= 1;
-    g.save(); g.lineCap = 'round';
-    g.strokeStyle = '#0009'; g.lineWidth = Math.max(4, k * 1.2);
-    g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+  private railRing(g: CanvasRenderingContext2D, s: TdSnapshot, _x: number, _y: number, k: number, t: number) {
+    const p = Math.max(0, Math.min(1, s.railProgress)), ready = p >= 1;
+    const gx = this.geo.base.x, gy = this.geo.base.y, gr = 7.3;
+    g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = '#000a'; g.lineWidth = Math.max(4.5, k * 1.15);
+    this.groundPoly(g, gx, gy, gr, 40, 0); g.stroke();
     if (p > 0) {
-      g.strokeStyle = COL.purple; g.lineWidth = Math.max(2.5, k * 0.8);
-      g.globalAlpha = ready ? 0.75 + 0.25 * Math.sin(t * 7) : 0.85;
-      if (ready) { g.shadowColor = COL.purple; g.shadowBlur = 12; }
-      g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * p); g.stroke();
+      g.strokeStyle = ready ? '#ff8ae0' : COL.purple;
+      g.lineWidth = Math.max(2.6, k * 0.72);
+      g.globalAlpha = ready ? 0.8 + 0.2 * Math.sin(t * 7) : 0.88;
+      if (ready) { g.shadowColor = COL.purple; g.shadowBlur = 14; }
+      this.groundArc(g, gx, gy, gr, -Math.PI / 2, -Math.PI / 2 + TAU * p, 44);
+      g.stroke();
     }
     g.restore();
   }

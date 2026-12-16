@@ -20,6 +20,7 @@ import { Post } from './post';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
 import { warmScene } from '../../kit/warmScene';
+import { nextFrame } from '../../kit/sliced';
 
 /**
  * Wipeout HD Zone meets Tron / Blade Runner 2049: a neon ribbon through a smoggy megacity whose towers stretch with
@@ -41,7 +42,7 @@ export class CadenzaRenderer implements GameRenderer {
   private color = '#00f0ff';
   private windowBucket = -1; private track?: Track; private path?: Path; private world = new THREE.Group();
   private blocks?: Blocks; private city?: City; private craft?: Craft; private gauge?: Gauge;
-  private craftKind: ShipId = 'triad';
+  private craftKind: ShipId = 'triad'; private craftAs?: ShipId;
   /** Launch exit burst (0..1 by rating, decays), and queued fireworks [time, kind]. */
   private launchKick = 0; private fireworks: Array<{ at: number; c: THREE.Color }> = []; private lastRecap = -2; // -2 = not primed (never replay a recap on mount)
   private streaks?: THREE.LineSegments; private streakPos = new Float32Array(0);
@@ -69,9 +70,8 @@ export class CadenzaRenderer implements GameRenderer {
     this.renderer = r;
     this.scene.background = new THREE.Color('#05040c');
     this.scene.add(this.world, this.camera);
-    const ship = selectedShip(ctx.profile); this.craftKind = ship;
-    this.craft = new Craft(this.color, isCraftKind(ship) ? ship : undefined);
-    this.scene.add(this.craft.group, this.craft.trailMesh);
+    const ship = selectedShip(ctx.profile); this.craftKind = ship; // built by the first prepare or render (ensureCraft)
+    this.craftAs = isCraftKind(ship) ? ship : undefined;
     this.buildStreaks();
     this.post = new Post(r, this.scene, this.camera);
     this.flash = document.createElement('div');
@@ -134,25 +134,36 @@ export class CadenzaRenderer implements GameRenderer {
   async prepare(snapshot: unknown) {
     const s = snapshot as CadenzaSnapshot | undefined;
     if (!this.renderer || !this.post) return;
-    if (s?.track) this.syncWorld(s, s.menu ? 0 : Math.max(0, s.p)); // the track and ship the first frame shows
+    this.ensureCraft(s?.ship); // the ship and track the first frame shows, a frame each
+    await nextFrame();
+    if (s?.track) this.syncWorld(s, s.menu ? 0 : Math.max(0, s.p));
     await warmScene(this.scene, () => this.post?.render(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
   }
 
   /** The ship model and the stretch of track around `p` for this snapshot. */
   private syncWorld(s: CadenzaSnapshot, p: number) {
-    if (!this.craft) return;
-    if (s.ship && s.ship !== this.craftKind) {
+    this.ensureCraft(s.ship);
+    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket) this.build(s.track, p);
+  }
+
+  /** The ship model (`ship`, else the one chosen at mount), built on first need and swapped when the ship changes. */
+  private ensureCraft(ship?: ShipId): Craft {
+    if (ship && ship !== this.craftKind) { this.craftKind = ship; this.craftAs = ship; }
+    else if (this.craft) return this.craft;
+    if (this.craft) {
       this.scene.remove(this.craft.group, this.craft.trailMesh);
       disposeObjects(this.craft.group); disposeObjects(this.craft.trailMesh);
-      this.craftKind = s.ship; this.craft = new Craft(this.color, s.ship);
-      this.scene.add(this.craft.group, this.craft.trailMesh);
     }
-    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket) this.build(s.track, p);
+    this.craft = new Craft(this.color, this.craftAs);
+    this.scene.add(this.craft.group, this.craft.trailMesh);
+    return this.craft;
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as CadenzaSnapshot;
-    if (!this.renderer || !this.post || !this.hud || !this.craft) return;
+    if (!this.renderer || !this.post || !this.hud) return;
+    this.ensureCraft(s.ship);
+    if (!this.craft) return;
     const p = s.menu ? 0 : Math.max(0, s.p);
     const seek = Math.abs(p - this.lastP) > 3;
     if (seek) this.camInit = false; // seeks snap the chase camera to the new road

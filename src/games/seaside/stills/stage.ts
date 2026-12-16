@@ -1,7 +1,8 @@
 // Shared still-frame stage: renderer, gradient sky, fog, sun + hemisphere light, first-person camera rig.
 import * as THREE from 'three';
 import type { VoxelGrid } from '../voxel/grid';
-import { buildClusteredMeshes, voxelMaterial } from '../voxel/three';
+import { clusteredMeshesWork, voxelMaterial } from '../voxel/three';
+import { finish, type Work } from '../../kit/sliced';
 import type { MeshOpts } from '../voxel/mesh';
 
 export interface Stage { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; sun: THREE.DirectionalLight; stats: string[]; /** animated scenes: pose everything for time t (s); pure in t */ tick?: (t: number) => void; /** suggested clip length (s) */ duration?: number }
@@ -57,9 +58,14 @@ export function aimSun(st: Stage, centre: THREE.Vector3, dir: THREE.Vector3, hal
 }
 
 export function addGrid(st: Stage, name: string, grid: VoxelGrid, opts: MeshOpts, parent: THREE.Object3D = st.scene, shadows = { cast: true, receive: true }, mat?: THREE.Material) {
+  return finish(addGridWork(st, name, grid, opts, parent, shadows, mat));
+}
+
+/** `addGrid` in pieces (see kit/sliced): a piece per chunk meshed; the group joins `parent` when it's complete. */
+export function* addGridWork(st: Stage, name: string, grid: VoxelGrid, opts: MeshOpts, parent: THREE.Object3D = st.scene, shadows = { cast: true, receive: true }, mat?: THREE.Material): Work<THREE.Group> {
   const t0 = performance.now();
   const material = mat ?? voxelMaterial({ size: grid.size, jitter: 0, origin: grid.origin }); // CPU jitter already baked; shader adds the LOOK bevel
-  const built = buildClusteredMeshes(grid, opts, material);
+  const built = yield* clusteredMeshesWork(grid, opts, material);
   const group = new THREE.Group();
   for (const m of built.meshes) { m.castShadow = shadows.cast; m.receiveShadow = shadows.receive; group.add(m); }
   parent.add(group);

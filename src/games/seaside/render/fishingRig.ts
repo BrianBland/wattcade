@@ -2,10 +2,11 @@
 // gloved hands that bends with the load, the line, bobber, ripple rings, splash bursts, and the fish leaping and
 // dangling. Everything is posed from `fishPose(view, t)`, so the rig holds no animation state of its own.
 import * as THREE from 'three';
+import { finish, type Work } from '../../kit/sliced';
 import { disposeSet } from './dispose';
 import type { FishId } from '../sim/catalogue';
 import type { FishingView } from '../sim/fishing';
-import { addGrid, type Stage } from '../stills/stage';
+import { addGrid, addGridWork, type Stage } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { buildFish, FISH_PAL } from '../world/fish';
 import { buildBobber, buildRod, buildRodPiece, KIT } from '../world/rider';
@@ -26,23 +27,30 @@ export class FishingRig {
   private rod = new THREE.Group();
   private joints: THREE.Group[] = [];
   private tipObj = new THREE.Object3D();
-  private bendAxisCam: THREE.Vector3;
-  private bendAxisLocal: THREE.Vector3;
+  private bendAxisCam!: THREE.Vector3;
+  private bendAxisLocal!: THREE.Vector3;
   private bobber = new THREE.Group();
   private fishG = new THREE.Group();
   private fishKey = '';
   private fishCache = new Map<string, THREE.Group>();
   private linePts = Array.from({ length: 41 }, () => new THREE.Vector3());
   private lineGeo = new THREE.BufferGeometry();
-  private line: THREE.Line;
-  private rings: Array<{ grp: THREE.Group; mat: THREE.MeshLambertMaterial }>;
-  private splash: THREE.InstancedMesh;
+  private line!: THREE.Line;
+  private rings!: Array<{ grp: THREE.Group; mat: THREE.MeshLambertMaterial }>;
+  private splash!: THREE.InstancedMesh;
+  /** The rig's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  readonly work: Work;
   private v = new THREE.Vector3(); private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion();
 
-  constructor(private st: Stage) {
-    const cam = st.camera;
+  constructor(private st: Stage, defer = false) {
+    this.work = this.build();
+    if (!defer) finish(this.work);
+  }
+
+  private *build(): Work {
+    const st = this.st, cam = st.camera;
     const dir = new THREE.Vector3(-0.3, 0.8, -1).normalize();
-    addGrid(st, 'rod handle', buildRod([dir.x, dir.y, dir.z], ROD_LEN, false).grid, { palette: KIT.linear, jitter: 0.04 }, this.rod, NONE);
+    yield* addGridWork(st, 'rod handle', buildRod([dir.x, dir.y, dir.z], ROD_LEN, false).grid, { palette: KIT.linear, jitter: 0.04 }, this.rod, NONE); yield;
     const blankRoot = new THREE.Group();
     blankRoot.position.copy(dir).multiplyScalar(0.07);
     blankRoot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -52,8 +60,8 @@ export class FishingRig {
     for (let i = 0; i < N; i++) {
       const j = new THREE.Group(); if (i) j.position.y = PL; parent.add(j); this.joints.push(j);
       const r0 = 0.011 - 0.0075 * (i / N), r1 = 0.011 - 0.0075 * ((i + 1) / N);
-      addGrid(st, `rod ${i}`, buildRodPiece(PL, r0, r1, i % 2 ? PL * 0.5 : null), { palette: KIT.linear, jitter: 0.03 }, j, NONE);
-      parent = j;
+      yield* addGridWork(st, `rod ${i}`, buildRodPiece(PL, r0, r1, i % 2 ? PL * 0.5 : null), { palette: KIT.linear, jitter: 0.03 }, j, NONE);
+      parent = j; yield;
     }
     this.tipObj.position.y = PL; parent.add(this.tipObj);
     this.bendAxisCam = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, -1, -0.6).normalize()).normalize();
@@ -62,7 +70,7 @@ export class FishingRig {
     cam.add(this.rod);
 
     const bob = new VoxelGrid(1 / 32); buildBobber(bob, [0, 0.1, 0], 0.22);
-    addGrid(st, 'bobber', bob, { palette: KIT.linear, jitter: 0 }, this.bobber, NONE);
+    yield* addGridWork(st, 'bobber', bob, { palette: KIT.linear, jitter: 0 }, this.bobber, NONE); yield;
     this.root.add(this.bobber, this.fishG);
     this.lineGeo.setFromPoints(this.linePts);
     this.line = new THREE.Line(this.lineGeo, new THREE.LineBasicMaterial({ color: 0xf6f6f6, transparent: true, opacity: 0.9, fog: false }));
@@ -70,11 +78,13 @@ export class FishingRig {
     this.root.add(this.line);
     const ringG = new VoxelGrid(1 / 16);
     for (let a = 0; a < Math.PI * 2; a += 0.04) ringG.wbox([Math.cos(a) - 0.05, 0, Math.sin(a) - 0.05], [Math.cos(a) + 0.05, 0.05, Math.sin(a) + 0.05], KIT.idx.bobWhite);
-    this.rings = Array.from({ length: 4 }, (_, i) => {
+    yield;
+    this.rings = [];
+    for (let i = 0; i < 4; i++) {
       const grp = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
-      addGrid(st, `ring ${i}`, ringG, { palette: KIT.linear, jitter: 0 }, grp, NONE, mat);
-      this.root.add(grp); return { grp, mat };
-    });
+      yield* addGridWork(st, `ring ${i}`, ringG, { palette: KIT.linear, jitter: 0 }, grp, NONE, mat);
+      this.root.add(grp); this.rings.push({ grp, mat }); yield;
+    }
     this.splash = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, 0.09, 0.09), new THREE.MeshLambertMaterial({ color: 0xf4fbff }), 64);
     this.splash.frustumCulled = false;
     this.root.add(this.splash);

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { disposeSet } from './dispose';
 import type { Insets } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
-import { addGrid, aimSun, makeStage, type Stage } from '../stills/stage';
+import { addGridWork, aimSun, makeStage, type Stage } from '../stills/stage';
 import type { WorldDef } from '../world/def';
 import { TerrainLOD, type TerrainLODOpts } from '../world/terrainLOD';
 import { buildBars, KIT } from '../world/rider';
@@ -14,6 +14,7 @@ import { PerfGovernor, type PixelSetting } from './perf';
 import { PostFX } from './post';
 import { rowToCameraY, viewLayout } from './viewLayout';
 import { warmScene } from '../../kit/warmScene';
+import { finish, type Work } from '../../kit/sliced';
 
 export interface WorldViewOpts {
   /** Drawing-buffer pixels per CSS pixel (default min(devicePixelRatio, 1.5)). */ pixelRatio?: number;
@@ -22,6 +23,7 @@ export interface WorldViewOpts {
   stream?: TerrainLODOpts['stream'];
   /** Keep the drawing buffer (screenshots, capture scripts). */ preserve?: boolean;
   /** Dev builds: element that receives the fps / triangles / draw calls overlay text. */ overlay?: HTMLElement | null;
+  /** Leave the build (bars, terrain, lights) to whoever runs `work` (a game loading in the background). */ defer?: boolean;
 }
 
 export interface WorldFrame {
@@ -62,7 +64,9 @@ const RIG = { lane: 0, gaze: { ahead: 30, d: 0, dy: -0.5 } };
 
 export class WorldView {
   readonly stage: Stage;
-  terrain: TerrainLOD;
+  terrain!: TerrainLOD;
+  /** The view's build, in pieces (see kit/sliced): done in the constructor unless `o.defer`red to whoever runs it. */
+  readonly work: Work;
   readonly director: LookDirector;
   readonly governor: PerfGovernor;
   private post: PostFX;
@@ -89,10 +93,17 @@ export class WorldView {
     this.post = new PostFX(this.stage.renderer, 1, 1);
     this.director = new LookDirector(world.look);
     this.governor = new PerfGovernor({}, o.pixel === 'on' ? 2 : 0);
-    addGrid(this.stage, 'bars', buildBars(), { palette: KIT.linear, jitter: 0.04 }, this.bars, { cast: false, receive: false });
-    this.bars.traverse((o) => { const m = (o as THREE.Mesh).material; if (m && !Array.isArray(m)) this.barsMat = m as THREE.MeshLambertMaterial; });
     this.stage.camera.add(this.bars);
-    this.terrain = this.makeTerrain();
+    this.work = this.build();
+    if (!o.defer) finish(this.work);
+  }
+
+  private *build(): Work {
+    yield;
+    const bars = buildBars(); yield;
+    yield* addGridWork(this.stage, 'bars', bars, { palette: KIT.linear, jitter: 0.04 }, this.bars, { cast: false, receive: false });
+    this.bars.traverse((o) => { const m = (o as THREE.Mesh).material; if (m && !Array.isArray(m)) this.barsMat = m as THREE.MeshLambertMaterial; });
+    this.terrain = this.makeTerrain(); yield;
     this.setupWorld();
   }
 
@@ -123,12 +134,14 @@ export class WorldView {
 
   /** Hide the voxel world and its backdrops (the sea plane, its lights): space, before re-entry clears the clouds. */
   showWorld(on: boolean): void {
+    finish(this.work);
     this.terrain.root.visible = on;
     for (const e of this.extras) e.visible = on;
   }
 
   /** Switch worlds (scene transitions). The old world's tiles and workers are dropped. */
   setWorld(world: WorldDef): void {
+    finish(this.work);
     if (world === this.world) return;
     this.stage.scene.remove(this.terrain.root); this.terrain.dispose();
     this.world = world; this.terrain = this.makeTerrain(); this.setupWorld();
@@ -160,6 +173,7 @@ export class WorldView {
 
   /** Pose the camera on the route, stream, blend the look and render one frame. */
   frame(f: WorldFrame): void {
+    finish(this.work);
     const realNow = globalThis.performance?.now() ?? 0, realDt = this.lastReal ? (realNow - this.lastReal) / 1000 : 0;
     this.lastReal = realNow;
     const dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.25, f.t - this.lastT));
@@ -183,6 +197,7 @@ export class WorldView {
 
   /** Draw the world a material at a time over a few frames (post passes included), so the next frame compiles nothing. */
   warm(cancelled: () => boolean): Promise<number> {
+    finish(this.work);
     return warmScene(this.stage.scene, () => this.post.render(this.stage.scene, this.stage.camera, Math.max(0, this.lastT)), { cancelled });
   }
 
@@ -201,6 +216,7 @@ export class WorldView {
 
   /** Camera + streaming only (no render): the headless hitch script measures this. */
   pose(f: WorldFrame): void {
+    finish(this.work);
     const w = this.world, rig = w.rig ?? RIG, r = w.route, cam = this.stage.camera;
     const lane = f.lateral ?? rig.lane, ph = (f.t * (f.cadence ?? 86)) / 60 * Math.PI * 2;
     this.uTime.value = f.t;
@@ -252,7 +268,7 @@ export class WorldView {
   }
 
   dispose(): void {
-    this.terrain.dispose();
+    this.terrain?.dispose(); // unset when the build never finished
     this.post.dispose();
     this.stage.renderer.dispose();
   }

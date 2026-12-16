@@ -34,6 +34,7 @@ import { SeasideSound } from './sound';
 import { DUSK, FONT_DESC, FONT_H, PAPER, PAPER_DIM, pixelBubble, pixelChevron, pixelLabel, pixelPanel, pixelText, SIGN, textCells, unitFor, wrapCells, type PanelStyle } from './pixelHud';
 import * as THREE from 'three';
 import { withoutDrawing } from '../../kit/warmScene';
+import { finish, nextFrame, sliced } from '../../kit/sliced';
 import titleFontUrl from './fonts/bodoni-moda-800-italic.woff2?url';
 
 const PARTS_PLAN_S = STORY.find((x) => x.id === 'spareParts')!.planS;
@@ -126,23 +127,40 @@ export class SeasideRenderer implements GameRenderer {
   }
 
   /** The voxel view on `world` (made on the first world shot: its tile workers start then; switched after). */
-  private ensureView(world: string): WorldView {
+  private ensureView(world: string, defer = false): WorldView {
     if (!this.view) {
       const save = (this.profile?.gameData as Record<string, unknown> | undefined)?.seaside;
-      this.view = new WorldView(this.worldCanvas!, getWorld(world), { pixel: pixelSetting(save), overlay: this.overlayEl });
+      this.view = new WorldView(this.worldCanvas!, getWorld(world), { pixel: pixelSetting(save), overlay: this.overlayEl, defer });
       this.view.resize(this.W, this.H); this.view.setInsets(this.insets);
     } else this.view.setWorld(getWorld(world));
     return this.view;
   }
 
   /** The Morning set on the coast world. */
-  private ensureWorld(): MorningSet {
+  private ensureWorld(defer = false): MorningSet {
     if (!this.morning) {
       this.dropSets();
-      this.morning = new MorningSet(this.ensureView('coast'));
+      this.morning = new MorningSet(this.ensureView('coast', defer), defer);
       loadTitleFont(); // the opening title shares the end title's face
     }
+    if (!defer) finish(this.morning.work);
     return this.morning;
+  }
+
+  /** The voxel world this snapshot is drawn on (as `render` picks its set), or null for 2D screens. */
+  private worldFor(s: SeasideSnapshot): string | null {
+    if (s.menu) return null;
+    if (ENDING_WORLD.has(s.sceneId) || FLIGHT_WORLD.has(s.sceneId)) return 'coast';
+    if (CAVERN_WORLD.has(s.sceneId)) return 'cavern';
+    if (ISLAND_WORLD.has(s.sceneId)) return 'island';
+    if (BELLY_WORLD.has(s.sceneId)) return 'belly';
+    return this.onMorning(s) ? 'coast' : null;
+  }
+
+  /** Whether this snapshot is drawn on the Morning set (the coast world). */
+  private onMorning(s: SeasideSnapshot): boolean {
+    const shopOpen = !!s.shop && s.shop.bonusRemaining === null;
+    return !s.menu && !shopOpen && (MORNING_WORLD.has(s.sceneId) || (!!s.fishing && (s.sceneId === 'shop1' || s.sceneId === 'pierStand')));
   }
 
   /** The island set on the island world. */
@@ -234,7 +252,7 @@ export class SeasideRenderer implements GameRenderer {
       const shot = this.ensureBelly().frame(s, this.clock, dt, { cadence: bike?.cadence3s ?? 0, powerFtp: (bike?.power3s ?? 0) / ftp });
       if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawBellyHud(g, s, shot); return; }
     }
-    if (!s.menu && !shopOpen && (MORNING_WORLD.has(s.sceneId) || (s.fishing && (s.sceneId === 'shop1' || s.sceneId === 'pierStand')))) {
+    if (this.onMorning(s)) {
       const shot = this.ensureWorld().frame(s, this.clock, dt, bike?.cadence3s ?? 0);
       if (shot) { this.diorama?.hide(); this.worldCanvas!.style.display = 'block'; if (this.overlayEl) this.overlayEl.style.display = 'block'; this.drawWorldHud(g, s, shot); return; }
     }
@@ -535,7 +553,16 @@ export class SeasideRenderer implements GameRenderer {
   async prepare(snapshot: unknown): Promise<void> {
     const s = snapshot as SeasideSnapshot | null;
     if (!s || !this.g || !this.W) return;
-    withoutDrawing(THREE.WebGLRenderer.prototype, () => this.render(s, null as never, null as never));
+    // build the world this snapshot shows (and the Morning set on it) a piece per frame: its first frame would do it all at once
+    const world = this.worldFor(s);
+    if (world) {
+      const cancelled = () => !this.canvas?.isConnected;
+      const set = this.onMorning(s) ? this.ensureWorld(true) : null;
+      const view = set?.view ?? this.ensureView(world, true);
+      if (!(await sliced(view.work, { cancelled })) || (set && !(await sliced(set.work, { cancelled })))) return;
+      await nextFrame();
+      withoutDrawing(view.stage.renderer, () => this.render(s, null as never, null as never));
+    }
     const view = this.view;
     if (view && this.worldCanvas?.style.display !== 'none') await view.warm(() => this.view !== view);
   }

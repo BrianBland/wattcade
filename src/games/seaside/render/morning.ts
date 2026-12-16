@@ -3,9 +3,10 @@
 // white bird over the water, the gulls on the pier, the Big One's shadow, the splash, bubbles, the ring of teeth, the
 // far lighthouse, the title fog and the water going glassy, then dark.
 import * as THREE from 'three';
+import { finish, type Work } from '../../kit/sliced';
 import { disposeSet } from './dispose';
 import type { SeasideSnapshot } from '../sim/types';
-import { addGrid } from '../stills/stage';
+import { addGrid, addGridWork } from '../stills/stage';
 import { VoxelGrid } from '../voxel/grid';
 import { definePalette } from '../voxel/palette';
 import { hash2 } from '../voxel/noise';
@@ -95,21 +96,23 @@ function softEllipse(): THREE.Texture {
 }
 
 export class MorningSet {
-  readonly rig: FishingRig;
+  rig!: FishingRig;
+  /** The set's build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  readonly work: Work;
   private root = new THREE.Group();
-  private bird: Flier;
+  private bird!: Flier;
   private flock: Flier[] = [];
   private gulls: Array<{ g: THREE.Group; sit: THREE.Group; fly: THREE.Group; at: THREE.Vector3; dir: THREE.Vector3; lag: number }> = [];
-  private shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private shadow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private shadowG = new THREE.Group();
   private lighthouse = new THREE.Group();
   private gone = new THREE.Group();
-  private splash: THREE.InstancedMesh;
-  private bubbles: THREE.InstancedMesh;
+  private splash!: THREE.InstancedMesh;
+  private bubbles!: THREE.InstancedMesh;
   private mouth = new THREE.Group();
   private teeth: THREE.Mesh[] = [];
   private gumMat = new THREE.MeshBasicMaterial({ color: 0x14040a, fog: false, side: THREE.DoubleSide });
-  private gum: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private gum!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private splashAt: THREE.Vector3 | null = null;
   private last: { id: string; pose: Pose } | null = null;
   private blend: { from: Pose; t0: number; dur: number } | null = null;
@@ -122,33 +125,39 @@ export class MorningSet {
   private clearing = 0;
   /** The title's focus blur this frame (0..1), after pedalling. */ blur = 0;
 
-  constructor(private view: WorldView) {
-    const st = view.stage;
-    this.rig = new FishingRig(st);
-    this.bird = new Flier(st, 'big bird', ALBATROSS);
+  constructor(readonly view: WorldView, defer = false) {
+    this.work = this.build();
+    if (!defer) finish(this.work);
+  }
+
+  private *build(): Work {
+    const st = this.view.stage;
+    this.rig = new FishingRig(st, true);
+    yield* this.rig.work;
+    this.bird = new Flier(st, 'big bird', ALBATROSS); yield;
     this.bird.group.visible = false; this.bird.group.scale.setScalar(4.2); // ~30 m across: huge, even far out
     const gulls = new Map();
-    for (let i = 0; i < 6; i++) { const f = new Flier(st, `gull ${i}`, GULL, gulls); f.group.visible = false; this.flock.push(f); this.root.add(f.group); }
-    const sit = buildGull(false), fly = buildGull(true), r = coastRoute(), Pg = pierGeom();
+    for (let i = 0; i < 6; i++) { const f = new Flier(st, `gull ${i}`, GULL, gulls); f.group.visible = false; this.flock.push(f); this.root.add(f.group); yield; }
+    const sit = buildGull(false), fly = buildGull(true), r = coastRoute(), Pg = pierGeom(); yield;
     for (let i = 0; i < 7; i++) {
       const g = new THREE.Group(), s = new THREE.Group(), f = new THREE.Group();
-      addGrid(st, `gull ${i}`, sit, { palette: PAL.linear, jitter: 0.02 }, s, NONE);
-      addGrid(st, `gull ${i} flying`, fly, { palette: PAL.linear, jitter: 0.02 }, f, NONE);
+      yield* addGridWork(st, `gull ${i}`, sit, { palette: PAL.linear, jitter: 0.02 }, s, NONE);
+      yield* addGridWork(st, `gull ${i} flying`, fly, { palette: PAL.linear, jitter: 0.02 }, f, NONE);
       g.add(s, f);
       const side = i % 2 ? 6.08 : -6.08, back = 1 + Math.floor(i / 2) * 5 + (i % 3) * 2.5, p = r.offset(Pg.end - back, side);
       const at = new THREE.Vector3(p.x, Pg.y + 1.12, p.z);
       g.position.copy(at); g.rotation.y = hash2(i, 3, 1) * Math.PI * 2;
       const a = (i / 7) * Math.PI * 2;
       this.gulls.push({ g, sit: s, fly: f, at, dir: new THREE.Vector3(Math.cos(a) * 0.6 + 0.7, 0, Math.sin(a) * 0.8).normalize(), lag: hash2(i, 9, 2) * 0.35 });
-      this.root.add(g);
+      this.root.add(g); yield;
     }
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x05202c, transparent: true, opacity: 0, depthWrite: false, alphaMap: softEllipse() }));
     this.shadow.rotation.x = -Math.PI / 2; this.shadow.scale.set(170, 34, 1); this.shadow.renderOrder = 2;
     this.shadowG.add(this.shadow);
     // the lighthouse on the point past the harbour
     const lz = -7790, lx = roadX(lz) + edgeD(lz) - 14;
-    addGrid(st, 'lighthouse', buildLighthouse(), { palette: PAL.linear, jitter: 0.03 }, this.lighthouse, { cast: false, receive: false });
-    this.lighthouse.position.set(lx, groundAt(lx, lz) - 0.5, lz);
+    yield* addGridWork(st, 'lighthouse', buildLighthouse(), { palette: PAL.linear, jitter: 0.03 }, this.lighthouse, { cast: false, receive: false });
+    this.lighthouse.position.set(lx, groundAt(lx, lz) - 0.5, lz); yield;
     this.splash = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshLambertMaterial({ color: 0xf4fbff }), 90);
     this.splash.frustumCulled = false; this.splash.count = 0;
     this.bubbles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.55, fog: false }), 140);
@@ -162,10 +171,10 @@ export class MorningSet {
     this.gum = new THREE.Mesh(new THREE.RingGeometry(1, 400, 48), this.gumMat);
     this.gum.position.z = -0.2; this.mouth.add(this.gum);
     this.mouth.visible = false;
-    st.camera.add(this.mouth);
+    st.camera.add(this.mouth); yield;
     // the evening: Lou's shop shut, a card on the door
     // unlit, so it reads in the shade of the evening (the shop's a silhouette against the sun)
-    addGrid(st, 'gone fishing', buildGoneFishing(), { palette: PAL.linear.map((c) => c * 0.8), jitter: 0.02 }, this.gone, NONE, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    yield* addGridWork(st, 'gone fishing', buildGoneFishing(), { palette: PAL.linear.map((c) => c * 0.8), jitter: 0.02 }, this.gone, NONE, new THREE.MeshBasicMaterial({ vertexColors: true }));
     const door = shopDoor(), tn = r.tangent(CH1.shop);
     this.gone.position.set(door.x, door.y, door.z); this.gone.rotation.y = Math.atan2(-tn.z, tn.x); // facing the road
     this.gone.visible = false;

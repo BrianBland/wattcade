@@ -4,6 +4,7 @@ import { VoxelGrid } from './grid';
 import { meshChunk, type MeshData, type MeshOpts } from './mesh';
 import { mergeMeshData } from './merge';
 import { meshChunkGreedy } from './greedy';
+import { finish, type Work } from '../../kit/sliced';
 
 export interface BuiltGrid { group: THREE.Group; faces: number; chunks: number }
 
@@ -132,6 +133,11 @@ export function buildMergedMesh(grid: VoxelGrid, opts: MeshOpts, material: THREE
 
 /** Chunks merged into one mesh per `cell`-metre square cluster: few draw calls, frustum culling still works per cluster. */
 export function buildClusteredMeshes(grid: VoxelGrid, opts: MeshOpts, material: THREE.Material, cell = 48): { meshes: THREE.Mesh[]; faces: number } {
+  return finish(clusteredMeshesWork(grid, opts, material, cell));
+}
+
+/** `buildClusteredMeshes` in pieces (see kit/sliced): a piece per chunk meshed. */
+export function* clusteredMeshesWork(grid: VoxelGrid, opts: MeshOpts, material: THREE.Material, cell = 48): Work<{ meshes: THREE.Mesh[]; faces: number }> {
   const groups = new Map<string, number[]>();
   const span = 32 * grid.size;
   for (const k of grid.chunks.keys()) {
@@ -142,7 +148,9 @@ export function buildClusteredMeshes(grid: VoxelGrid, opts: MeshOpts, material: 
   const meshes: THREE.Mesh[] = [];
   let faces = 0;
   for (const keys of groups.values()) {
-    const m = mergeMeshData(meshAll(grid, keys, opts));
+    const parts: MeshData[] = [];
+    for (const k of keys) { parts.push(opts.greedy ? meshChunkGreedy(grid, k, opts) : meshChunk(grid, k, opts)); yield; }
+    const m = mergeMeshData(parts);
     if (m) { meshes.push(new THREE.Mesh(geometryFrom(m), material)); faces += m.faces; }
   }
   return { meshes, faces };

@@ -7,6 +7,7 @@ import { fbm, hash2, sample } from '../sim/terrain';
 import { broadleafGeometry2, foliageMaterial, pineGeometry2 } from './flora';
 import { landColor, landMacro, terrainMaterial } from './terrainView';
 import { encodeH, heightTexture } from './sea';
+import { finish, type Work } from '../../kit/sliced';
 
 /** Axis samples: dense (≈`fine`) over [a, b] around the valley, growing geometrically out to [lo, hi]. */
 function axis(lo: number, a: number, b: number, hi: number, fine: number, inner: number): number[] {
@@ -20,14 +21,21 @@ function axis(lo: number, a: number, b: number, hi: number, fine: number, inner:
 
 export class OuterLand {
   readonly group = new THREE.Group();
-  readonly fenceUniforms: Record<string, THREE.IUniform>;
+  fenceUniforms!: Record<string, THREE.IUniform>;
   /** World height of the outer land at (X, Z) (inside the valley: its starting surface; not drawn there). */
-  readonly heightAt: (X: number, Z: number) => number;
+  heightAt!: (X: number, Z: number) => number;
   /** Height texture over `rect` (see sea.ts encodeH), for shading the sea by depth. */
-  readonly hTex: THREE.DataTexture;
-  readonly rect: { x0: number; z0: number; w: number; d: number };
+  hTex!: THREE.DataTexture;
+  rect!: { x0: number; z0: number; w: number; d: number };
+  /** The build, in pieces (see kit/sliced): done in the constructor unless `defer`red to whoever runs it. */
+  readonly work: Work;
 
-  constructor(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number } = { value: 0 }) {
+  constructor(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number } = { value: 0 }, defer = false) {
+    this.work = this.build(s, wx, wz, time);
+    if (!defer) finish(this.work);
+  }
+
+  private *build(s: WatershedSnapshot, wx: (j: number) => number, wz: (i: number) => number, time: { value: number }): Work {
     const { nx, ny, h0, coastY } = s;
     const X0 = wx(0) - 360, X1 = wx(ny - 1) + 520, Z0 = wz(0) - 380, Z1 = wz(nx - 1) + 380;
     const heightAt = this.heightAt = (X: number, Z: number) => {
@@ -53,7 +61,11 @@ export class OuterLand {
     const xs = axis(X0, wx(0), wx(ny - 1), X1, 2.2, 1), zs = axis(Z0, wz(0), wz(nx - 1), Z1, 2.2, 1);
     const SX = xs.length, SZ = zs.length;
     const pos = new Float32Array(SX * SZ * 3), col = new Float32Array(SX * SZ * 3), c = new THREE.Color();
-    for (let j = 0; j < SZ; j++) for (let i = 0; i < SX; i++) pos.set([xs[i], heightAt(xs[i], zs[j]), zs[j]], (j * SX + i) * 3);
+    for (let j = 0; j < SZ; j++) {
+      for (let i = 0; i < SX; i++) pos.set([xs[i], heightAt(xs[i], zs[j]), zs[j]], (j * SX + i) * 3);
+      if (j % 24 === 23) yield;
+    }
+    yield;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const idx: number[] = [];
@@ -64,12 +76,15 @@ export class OuterLand {
       if (inX(xs[i]) && inX(xs[i + 1]) && inZ(zs[j]) && inZ(zs[j + 1])) continue;
       const a = j * SX + i; idx.push(a, a + SX, a + 1, a + 1, a + SX, a + SX + 1);
     }
+    yield;
     g.setIndex(idx); g.computeVertexNormals();
+    yield;
     const nor = g.getAttribute('normal') as THREE.BufferAttribute;
     for (let v = 0; v < SX * SZ; v++) {
       const X = pos[v * 3], y = pos[v * 3 + 1], Z = pos[v * 3 + 2];
       landColor(y, c, 1 - Math.abs(nor.getY(v)), landMacro(X, Z));
       col.set([c.r, c.g, c.b], v * 3);
+      if (v % 8000 === 7999) yield;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const land = new THREE.Mesh(g, terrainMaterial(undefined, time));
@@ -81,7 +96,10 @@ export class OuterLand {
     this.rect = { x0: X0, z0: Z0, w: X1 - X0, d: Z1 - Z0 };
     this.hTex = heightTexture(TW, TD);
     const HD = this.hTex.image.data as Uint8Array;
-    for (let j = 0; j < TD; j++) for (let i = 0; i < TW; i++) HD[j * TW + i] = encodeH(heightAt(X0 + ((i + 0.5) / TW) * (X1 - X0), Z0 + ((j + 0.5) / TD) * (Z1 - Z0)));
+    for (let j = 0; j < TD; j++) {
+      for (let i = 0; i < TW; i++) HD[j * TW + i] = encodeH(heightAt(X0 + ((i + 0.5) / TW) * (X1 - X0), Z0 + ((j + 0.5) / TD) * (Z1 - Z0)));
+      if (j % 40 === 39) yield;
+    }
     this.hTex.needsUpdate = true;
 
     // distant forests on the outer land
@@ -89,6 +107,7 @@ export class OuterLand {
     // forests hug the valley (dense near the edge, thinning with distance) so the valley doesn't read as a cut-out
     const R = 140, ax = wx(0) - R, bx = wx(ny - 1) + R, az = wz(0) - R, bz = wz(nx - 1) + R;
     for (let n = 0; n < 14000 && spots.length < 4200; n++) {
+      if (n % 2000 === 1999) yield;
       const X = ax + hash2(n, 1, 61) * (bx - ax), Z = az + hash2(n, 2, 61) * (bz - az);
       const dd = Math.max(Math.abs(Z) - nx / 2, Math.abs(X - (wx(0) + wx(ny - 1)) / 2) - ny / 2, 0);
       if (hash2(n, 4, 61) > Math.exp(-dd / 55)) continue;
@@ -110,6 +129,7 @@ export class OuterLand {
       return m;
     });
     this.group.add(...kinds);
+    yield;
 
     // boundary fence: four vertical grid walls around the playable area, faint far away, bright as the focus nears
     this.fenceUniforms = { uFocus: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color(0xbfefff) } };

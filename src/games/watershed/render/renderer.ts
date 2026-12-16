@@ -26,6 +26,7 @@ import { EventsLayer } from './eventsLayer';
 import { WaterView } from './waterView';
 import { CurrentLayer } from './currentLayer';
 import { warmScene } from '../../kit/warmScene';
+import { finish, sliced, type Work } from '../../kit/sliced';
 
 const DROP_SCALE = 0.85;   // drop radius per cbrt(volume): exaggerated on purpose
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -69,6 +70,7 @@ export class WatershedRenderer implements GameRenderer {
   /** Shared shader clock (terrain cloud shadows, caustics, outer land). */
   private clock = { value: 0 };
   private vignette?: HTMLDivElement;
+  private world: Work | null = null;
   private terrainView?: TerrainView; private water?: WaterView; private outer?: OuterLand; private landTick = 0;
   private drops?: THREE.InstancedMesh; private spring = new THREE.Group(); private extraSprings: THREE.Group[] = []; private springRing?: THREE.Mesh;
   private forest?: Forest; private bank?: Riverbank; private skyLayer?: SkyLayer; private jobs?: JobsLayer; private geo?: EventsLayer; private clouds?: Clouds; private sea?: SeaView; private salmon?: SalmonLayer; private current?: CurrentLayer; private fields?: CropFields;
@@ -143,21 +145,29 @@ export class WatershedRenderer implements GameRenderer {
   private wx = (j: number) => j - this.ny / 2;
   private wz = (i: number) => i - this.nx / 2;
 
-  private build(s: WatershedSnapshot) {
+  /** The world for the first snapshot: built at once (`render`) or a piece per frame (`prepare`, see kit/sliced). */
+  private ensureWorld(s: WatershedSnapshot): Work {
+    this.world ??= this.build(s);
+    return this.world;
+  }
+
+  private *build(s: WatershedSnapshot): Work {
     const { nx, ny } = s;
     this.nx = nx; this.ny = ny;
-    this.terrainView = new TerrainView(nx, ny, this.wx, this.wz, this.clock);
-    this.water = new WaterView(nx, ny, this.wx, this.wz, this.sun.position);
+    this.terrainView = new TerrainView(nx, ny, this.wx, this.wz, this.clock); yield;
+    this.water = new WaterView(nx, ny, this.wx, this.wz, this.sun.position); yield;
 
     // the sea: a translucent slab (sides) with a swelling surface on top
     // the sea runs to the horizon; the land beyond the valley continues into hills and peaks
-    this.outer = new OuterLand(s, this.wx, this.wz, this.clock);
+    this.outer = new OuterLand(s, this.wx, this.wz, this.clock, true);
+    yield* this.outer.work;
     const tv = this.terrainView, sx0 = this.wx(s.coastY) - 30, sx1 = this.outer.rect.x0 + this.outer.rect.w;
     this.sea = new SeaView({
       plane: { x: (sx0 + sx1) / 2, w: sx1 - sx0, z: this.outer.rect.z0 + this.outer.rect.d / 2, d: this.outer.rect.d, segX: 260, segZ: 200 },
       valley: { tex: tv.hTex, x0: this.wx(0), z0: this.wz(0), FX: tv.FX, FY: tv.FY },
       outer: { tex: this.outer.hTex, ...this.outer.rect },
     }, this.sun.position, { zenith: SKY.zenith, horizon: SKY.horizon });
+    yield;
 
     // drops: one instanced glossy sphere per water parcel
     const dg = new THREE.SphereGeometry(1, 12, 8);
@@ -187,22 +197,25 @@ export class WatershedRenderer implements GameRenderer {
       }
       g.visible = false; this.extraSprings.push(g); this.scene.add(g);
     }
-    this.forest = new Forest(s, this.wx, this.wz);
-    this.bank = new Riverbank(s, this.wx, this.wz);
-    this.skyLayer = new SkyLayer(this.wx, this.wz, this.sun.position);
-    this.jobs = new JobsLayer(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y));
-    this.fields = new CropFields(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y), this.forest.wind);
-    this.geo = new EventsLayer(this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y));
-    this.clouds = new Clouds(ny + 60);
-    this.salmon = new SalmonLayer(this.color, this.wx, this.wz);
-    this.current = new CurrentLayer(this.color, this.wx, this.wz);
+    yield;
+    this.forest = new Forest(s, this.wx, this.wz); yield;
+    this.bank = new Riverbank(s, this.wx, this.wz); yield;
+    this.skyLayer = new SkyLayer(this.wx, this.wz, this.sun.position); yield;
+    this.jobs = new JobsLayer(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y)); yield;
+    this.fields = new CropFields(s, this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y), this.forest.wind); yield;
+    this.geo = new EventsLayer(this.wx, this.wz, (x, y) => this.terrainView!.heightAt(x, y)); yield;
+    this.clouds = new Clouds(ny + 60); yield;
+    this.salmon = new SalmonLayer(this.color, this.wx, this.wz); yield;
+    this.current = new CurrentLayer(this.color, this.wx, this.wz); yield;
 
     this.scene.add(this.terrainView.mesh, this.water.mesh, this.outer.group, this.sea.mesh, this.drops, this.spring, this.forest.group, this.bank.group, this.skyLayer.group, this.jobs.group, this.fields.group, this.geo.group, this.clouds.group, this.salmon.group, this.current.group);
     // Seat terrain, water surface, and valley forest immediately so frame 0 (including the pre-game menu) never renders a bald valley.
-    this.water.absorb(s);
-    this.terrainView.update(s, this.water.depth);
-    this.water.update(this.terrainView.fh);
+    this.water.absorb(s); yield;
+    this.terrainView.update(s, this.water.depth); yield;
+    this.water.update(this.terrainView.fh); yield;
     this.forest.update(s, 0, (x, y) => this.terrainView!.heightAt(x, y));
+    // this snapshot's land and water are seated: the first frame needn't redo them
+    this.lastVersion = s.version; this.versionAt = now(); this.dropsDirty = true; this.landTick = 1;
     this.frameCamera();
   }
 
@@ -555,16 +568,15 @@ export class WatershedRenderer implements GameRenderer {
   async prepare(snapshot: unknown) {
     const s = snapshot as WatershedSnapshot;
     if (!this.renderer || !s || !s.h) return;
-    if (!this.terrainView) this.build(s);
-    await new Promise((r) => setTimeout(r, 0)); // let the page draw a frame between building and compiling
-    if (!this.renderer) return;
-    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled: () => !this.renderer?.domElement.isConnected });
+    const cancelled = () => !this.renderer?.domElement.isConnected;
+    if (!(await sliced(this.ensureWorld(s), { cancelled }))) return;
+    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled });
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as WatershedSnapshot;
     if (!this.renderer || !s || !s.h) return;
-    if (!this.terrainView) this.build(s);
+    finish(this.ensureWorld(s));
     const tNow = now();
     const dt = this.lastFrame ? Math.min(0.1, (tNow - this.lastFrame) / 1000) : 1 / 60;
     this.lastFrame = tNow;

@@ -1,7 +1,7 @@
 // Procedural Japanese game-show audio + announcer voice + crowd reactions for Spin-Fu.
 // Routed exclusively through wattcade's shared audioOut() / sfxGraph() (never creates its own AudioContext).
-import { ambientDucked, audioOut, claimAudioVoice, sfxGraph, soundEnabled } from '../../../audio/sfx';
-import { Announcer } from './announcer';
+import { ambientDucked, claimAudioVoice, sfxGraph, soundEnabled } from '../../../audio/sfx';
+import { Announcer, chooseCall } from './announcer';
 import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveMode, WaveRank, WeightClass } from '../sim/types';
 
 // Pentatonic scale ratios for combo-climbing pops & slices!
@@ -73,6 +73,30 @@ export class SpinFuAudio {
   private ambNextTime = 0;
   private ambStep = 0;
 
+  private mix?: GainNode;
+
+  /** Only Spin-Fu's backing track and effects dip under the host. Leave the shared master alone. */
+  private backing() {
+    const g = sfxGraph();
+    if (!g) return null;
+    if (this.mix?.context !== g.ctx) {
+      this.mix?.disconnect();
+      this.mix = g.ctx.createGain();
+      this.mix.connect(g.out);
+    }
+    return { ctx: g.ctx, out: this.mix, noise: g.noise };
+  }
+
+  private makeRoom(seconds: number): void {
+    const g = this.backing();
+    if (!g) return;
+    const now = g.ctx.currentTime;
+    const gain = g.out.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.48, now, 0.025);
+    gain.setTargetAtTime(1, now + seconds - 0.16, 0.09);
+  }
+
   /** Delegate to Wattcade's shared global audio voice-budget guard so custom synths & sfx never saturate! */
   private claimVoice(_now: number, durS: number, priority = false): boolean {
     return claimAudioVoice(durS, priority);
@@ -95,7 +119,7 @@ export class SpinFuAudio {
       this.bgmNextNoteTime = 0;
       return;
     }
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g || g.ctx.state !== 'running') return;
     const { ctx, out, noise } = g;
     const now = ctx.currentTime;
@@ -183,7 +207,7 @@ export class SpinFuAudio {
       this.ambNextTime = 0;
       return;
     }
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g || g.ctx.state !== 'running') return;
     const { ctx, out, noise } = g;
     const now = ctx.currentTime;
@@ -363,22 +387,26 @@ export class SpinFuAudio {
   }
 
   /** Consume new cues from the simulation snapshot. */
-  process(cues: readonly AudioCue[]): void {
+  process(cues: readonly AudioCue[], phase: ShowPhase, remaining: number): void {
     this.announcer.sync();
-    for (const c of cues) {
-      if (c.seq <= this.lastSeq) continue;
-      this.lastSeq = c.seq;
-      this.playCue(c);
+    if (!cues.length || cues[cues.length - 1].seq <= this.lastSeq) return;
+    const fresh = cues.slice(cues.findIndex(c => c.seq > this.lastSeq));
+    this.lastSeq = fresh[fresh.length - 1].seq;
+    if (!soundEnabled()) return;
+
+    const call = chooseCall(fresh, phase, remaining);
+    const seconds = call ? this.announcer.play(call.key, call.intensity) : 0;
+    if (seconds) this.makeRoom(seconds);
+    // A rank flourish, whistle, drumroll or final sprint already has its own musical punctuation.
+    if (call && (seconds || !call.incidental)) {
+      const hasSting = fresh.some(c => c.kind === 'rank' || c.kind === 'last_spurt' || c.kind === 'mid_rush' || c.kind === 'curtain');
+      if (!hasSting) this.playAnnouncerSting(call.intensity);
     }
+    for (const cue of fresh) this.playCue(cue, seconds > 0);
   }
 
-  private playCue(cue: AudioCue): void {
-    if (!soundEnabled()) return;
+  private playCue(cue: AudioCue, voiced: boolean): void {
     switch (cue.kind) {
-      case 'announce':
-        this.playAnnouncerSting(cue.intensity ?? 0.8);
-        if (cue.text) this.announcer.play(cue.text, cue.intensity ?? 0.8);
-        break;
       case 'hit':
       case 'ko':
         this.playHit(cue.hitStyle ?? 'clang', cue.combo ?? 0, cue.kind === 'ko', cue.rpm ?? 85);
@@ -388,7 +416,6 @@ export class SpinFuAudio {
         break;
       case 'mid_rush':
         this.playMidRushWhistle();
-        if (cue.text) this.announcer.play(cue.text, 0.95);
         break;
       case 'count_in':
         this.playCountInBeat(cue.beat ?? 1);
@@ -412,7 +439,8 @@ export class SpinFuAudio {
         this.playRankFanfare(cue.rank ?? 'A');
         break;
       case 'last_spurt':
-        this.playLastSpurtSiren();
+        if (voiced) this.playAnnouncerSting(1);
+        else this.playLastSpurtSiren();
         break;
       case 'fever':
         this.playFeverChime();
@@ -425,10 +453,11 @@ export class SpinFuAudio {
 
   /** Punchy Japanese game-show brass + taiko stinger behind every announcer shout. */
   private playAnnouncerSting(intensity: number): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
+    if (!claimAudioVoice(0.42, true)) return;
     const notes = intensity > 0.9 ? [392, 523.25, 659.25, 783.99] : [330, 440, 554.37];
     notes.forEach((f, i) => {
       const o = ctx.createOscillator();
@@ -464,7 +493,7 @@ export class SpinFuAudio {
 
   /** Synthesized studio audience reactions: oohs, ahs, cheers, boos, oofs, gasps, applause! */
   private playCrowd(reaction: CrowdReaction): void {
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out, noise } = g;
     const t0 = ctx.currentTime;
@@ -579,7 +608,7 @@ export class SpinFuAudio {
   }
 
   private playSadTrombone(t0: number): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     [311.13, 293.66].forEach((f, i) => {
@@ -603,7 +632,7 @@ export class SpinFuAudio {
   }
 
   private playHit(style: HitStyle, combo: number, isKo: boolean, rpm = 85): void {
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g) return;
     const now = g.ctx.currentTime;
     const isPriority = isKo && (style === 'boss_blast' || style === 'strike' || style === 'smash' || style === 'fish');
@@ -1049,7 +1078,7 @@ export class SpinFuAudio {
 
   /** Sparkling 4-note jackpot coin arpeggio for snagging Golden Surge Targets! */
   private playGoldenJackpot(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1070,7 +1099,7 @@ export class SpinFuAudio {
 
   /** Punchy Japanese game-show double whistle for Mid-Wave Rushes! */
   private playMidRushWhistle(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1091,7 +1120,7 @@ export class SpinFuAudio {
   }
 
   private playBonk(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const now = ctx.currentTime;
@@ -1109,7 +1138,7 @@ export class SpinFuAudio {
   }
 
   private playShockwave(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const now = ctx.currentTime;
@@ -1127,7 +1156,7 @@ export class SpinFuAudio {
   }
 
   private playCurtainDrumroll(): void {
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out, noise } = g;
     const t0 = ctx.currentTime;
@@ -1138,7 +1167,7 @@ export class SpinFuAudio {
   }
 
   private playWeaponDrop(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1157,7 +1186,7 @@ export class SpinFuAudio {
   }
 
   private playRankFanfare(rank: WaveRank): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1183,7 +1212,7 @@ export class SpinFuAudio {
   }
 
   private playLastSpurtSiren(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1204,7 +1233,7 @@ export class SpinFuAudio {
   }
 
   private playFeverChime(): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1224,7 +1253,7 @@ export class SpinFuAudio {
   }
 
   private playBossCrack(): void {
-    const g = sfxGraph();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out, noise } = g;
     const t0 = ctx.currentTime;
@@ -1244,7 +1273,7 @@ export class SpinFuAudio {
 
   /** Crisp Rhythm-Heaven 4-beat rising woodblock/cowbell count-in ("1 - 2 - 3 - GO!") before double-time sprints! */
   private playCountInBeat(beat: number): void {
-    const g = audioOut();
+    const g = this.backing();
     if (!g) return;
     const { ctx, out } = g;
     const t0 = ctx.currentTime;
@@ -1293,5 +1322,7 @@ export class SpinFuAudio {
 
   dispose(): void {
     this.announcer.dispose();
+    this.mix?.disconnect();
+    this.mix = undefined;
   }
 }

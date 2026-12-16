@@ -291,7 +291,7 @@ export class SpinFuRenderer implements GameRenderer {
     finish(this.world);
     if (!this.renderer || !this.scene || !this.camera || !this.mats || !this.fxGeo || !this.localeStage || !this.riderRig) return;
 
-    this.audio?.process(snap.audioCues);
+    this.audio?.process(snap.audioCues, snap.phase, snap.phaseDuration - snap.phaseT);
     this.audio?.syncBgm(snap.weightClass, snap.phase, snap.weapon.fever, snap.weapon.spinRpm, snap.waveMode, snap.locale);
     this.audio?.syncAmbience(snap.locale, snap.phase, snap.weapon.fever);
     const inConveyor = snap.conveyor.active;

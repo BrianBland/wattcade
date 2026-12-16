@@ -28,6 +28,7 @@ import { lineOfSight, shade, LIGHT_SCALE, type Light, type Los } from './light32
 import { TILE_PX, pixelViewport, paddleZoom, pinchZoom, pixelDisc, pixelLine, pixelRing, pixelTarget, type ZoomState } from './pixel';
 import { drawWyrm32 } from './wyrm32';
 import { drawFinishBike, drawFinishLine } from './finish32';
+import { sliced } from '../../kit/sliced';
 
 const DNF_S = 2.1;
 const ACTION_COLOR: Record<string, string> = { strike: '#ffd84a', ward: '#7fe7ff', rally: '#8fd8ff', potion: '#ff6b8a' };
@@ -406,7 +407,7 @@ export function createRenderer(): GameRenderer {
     },
     ready() { return loadArt(); },
     // the audio rack takes ~40 ms to build: do it a frame before the first render, not inside it
-    async prepare() { sound.warm(); },
+    async prepare() { await sliced(sound.warm(), { cancelled: () => !canvas?.isConnected }); },
     setInsets(i) { insetCss = i.bottom; hudOcclusions = i.occlusions; },
     resize(w, h) { if (canvas) { clearPinch(); canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); } },
     render(snapshot: unknown, bike: Readonly<BikeState>, input: Readonly<InputState>) {

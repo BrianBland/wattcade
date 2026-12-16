@@ -5,7 +5,8 @@
 import { audioOut, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
 import type { Element, WeaponStyle } from '../sim/loot';
 import type { DungeonSnapshot } from '../sim/types';
-import { DungeonAudioBus } from './audioBus';
+import { DungeonAudioBus, prebuildDungeonAudio } from './audioBus';
+import type { Work } from '../../kit/sliced';
 import { DungeonMusic } from './music';
 import { mtof, musicFor } from './musicScore';
 
@@ -53,8 +54,13 @@ export class DungeonSound {
   private lastShotSfxT = -9;
   private nextDetailAt = 0;
 
-  /** Build the audio rack (impulse responses, pluck bank) now rather than on the first frame. */
-  warm(): void { this.ensureRack(); }
+  /** Build the audio rack (impulse responses, pluck bank) now rather than on the first frame, a piece at a time. */
+  *warm(): Work {
+    const a = audioOut();
+    if (!a) return;
+    yield* prebuildDungeonAudio(a.ctx);
+    this.ensureRack();
+  }
 
   private ensureRack(): DungeonAudioBus | null {
     const a = audioOut(), sg = sfxGraph();

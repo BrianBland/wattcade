@@ -1,6 +1,7 @@
 // Shared studio DSP rack, pre-rendered Karplus-Strong plucked-string bank, and harmonic wavetables
 // for Purgatour's music and SFX. Works identically on live AudioContext and OfflineAudioContext.
 // Safe to import in Node: allocates zero WebAudio resources until constructed.
+import type { Work } from '../../kit/sliced';
 
 export type WaveName = 'lute' | 'organ' | 'brass' | 'harpsi' | 'lead' | 'fiddle' | 'reed' | 'flute' | 'guitar';
 export type PluckKind = 'lute' | 'harp' | 'harpsi' | 'oud' | 'chug';
@@ -39,7 +40,7 @@ export class DungeonAudioBus {
 
     // 1. Shared noise buffers (white for transients/snares/hats, pink for organic fire/wind/rumbles)
     this.whiteNoise = sharedWhiteNoise ?? makeNoiseBuffer(ctx, 1.0, false);
-    this.pinkNoise = makeNoiseBuffer(ctx, 1.2, true);
+    this.pinkNoise = memo(ctx, 'pink', () => makeNoiseBuffer(ctx, 1.2, true));
     this.ampCurve = makeAmpCurve(5.2) as Float32Array<ArrayBuffer>;
     this.crunchCurve = makeAmpCurve(3.4) as Float32Array<ArrayBuffer>;
 
@@ -57,23 +58,17 @@ export class DungeonAudioBus {
     };
 
     // 3. Pre-rendered Karplus-Strong physical-model plucked string buffers (multi-sampled in fifths)
-    this.plucks = {
-      lute: buildPluckBank(ctx, [48, 55, 62, 69], { sec: 1.45, damp: 0.44, decay: 0.9962, pickFrac: 0.22, bodyHz: 235, bodyGain: 0.28, bright: 0.78, seed: 101 }),
-      harp: buildPluckBank(ctx, [55, 62, 69, 76], { sec: 2.0, damp: 0.34, decay: 0.9978, pickFrac: 0.42, bodyHz: 310, bodyGain: 0.18, bright: 0.86, seed: 202 }),
-      harpsi: buildPluckBank(ctx, [50, 57, 64, 71], { sec: 1.25, damp: 0.2, decay: 0.996, pickFrac: 0.12, bodyHz: 680, bodyGain: 0.22, bright: 0.98, seed: 303 }),
-      oud: buildPluckBank(ctx, [48, 55, 62, 69], { sec: 1.35, damp: 0.38, decay: 0.9955, pickFrac: 0.18, bodyHz: 390, bodyGain: 0.32, bright: 0.88, seed: 404 }),
-      chug: buildPluckBank(ctx, [36, 43, 50], { sec: 0.42, damp: 0.62, decay: 0.988, pickFrac: 0.16, bodyHz: 185, bodyGain: 0.24, bright: 0.92, seed: 505 }),
-    };
+    this.plucks = { lute: pluckBank(ctx, 'lute'), harp: pluckBank(ctx, 'harp'), harpsi: pluckBank(ctx, 'harpsi'), oud: pluckBank(ctx, 'oud'), chug: pluckBank(ctx, 'chug') };
 
     // 4. Dual stereo acoustic spaces: tight stone studio room (drums/plucks) + lush cathedral hall (strings/brass/leads)
     const roomRev = ctx.createConvolver();
-    roomRev.buffer = makeHallImpulse(ctx, 0.54, true);
+    roomRev.buffer = hallImpulse(ctx, 'room');
     const roomHp = ctx.createBiquadFilter(); roomHp.type = 'highpass'; roomHp.frequency.value = 180;
     const roomLp = ctx.createBiquadFilter(); roomLp.type = 'lowpass'; roomLp.frequency.value = 5400;
     const roomRet = ctx.createGain(); roomRet.gain.value = 0.46;
 
     const hallRev = ctx.createConvolver();
-    hallRev.buffer = makeHallImpulse(ctx, 2.05, false);
+    hallRev.buffer = hallImpulse(ctx, 'hall');
     const hallHp = ctx.createBiquadFilter(); hallHp.type = 'highpass'; hallHp.frequency.value = 230;
     const hallLp = ctx.createBiquadFilter(); hallLp.type = 'lowpass'; hallLp.frequency.value = 4200;
     const hallRet = ctx.createGain(); hallRet.gain.value = 0.54;
@@ -315,6 +310,33 @@ interface PluckCfg {
   bodyGain: number;
   bright: number;
   seed: number;
+}
+
+// The rack's pre-rendered buffers (pluck banks, reverb impulses, pink noise) take tens of ms to compute: they're made
+// once per AudioContext, and `prebuildDungeonAudio` makes them a piece at a time before the rack needs them.
+const PLUCKS: Record<PluckKind, [readonly number[], PluckCfg]> = {
+  lute: [[48, 55, 62, 69], { sec: 1.45, damp: 0.44, decay: 0.9962, pickFrac: 0.22, bodyHz: 235, bodyGain: 0.28, bright: 0.78, seed: 101 }],
+  harp: [[55, 62, 69, 76], { sec: 2.0, damp: 0.34, decay: 0.9978, pickFrac: 0.42, bodyHz: 310, bodyGain: 0.18, bright: 0.86, seed: 202 }],
+  harpsi: [[50, 57, 64, 71], { sec: 1.25, damp: 0.2, decay: 0.996, pickFrac: 0.12, bodyHz: 680, bodyGain: 0.22, bright: 0.98, seed: 303 }],
+  oud: [[48, 55, 62, 69], { sec: 1.35, damp: 0.38, decay: 0.9955, pickFrac: 0.18, bodyHz: 390, bodyGain: 0.32, bright: 0.88, seed: 404 }],
+  chug: [[36, 43, 50], { sec: 0.42, damp: 0.62, decay: 0.988, pickFrac: 0.16, bodyHz: 185, bodyGain: 0.24, bright: 0.92, seed: 505 }],
+};
+const HALLS = { room: [0.54, true], hall: [2.05, false] } as const;
+const made = new WeakMap<BaseAudioContext, Map<string, unknown>>();
+function memo<T>(ctx: BaseAudioContext, key: string, make: () => T): T {
+  let m = made.get(ctx);
+  if (!m) made.set(ctx, (m = new Map()));
+  if (!m.has(key)) m.set(key, make());
+  return m.get(key) as T;
+}
+const pluckBank = (ctx: BaseAudioContext, k: PluckKind) => memo(ctx, `pluck:${k}`, () => buildPluckBank(ctx, PLUCKS[k][0], PLUCKS[k][1]));
+const hallImpulse = (ctx: BaseAudioContext, k: keyof typeof HALLS) => memo(ctx, `hall:${k}`, () => makeHallImpulse(ctx, HALLS[k][0], HALLS[k][1]));
+
+/** Make the rack's buffers for `ctx` a piece at a time (see kit/sliced), so building the rack later is quick. */
+export function* prebuildDungeonAudio(ctx: BaseAudioContext): Work {
+  for (const k of Object.keys(PLUCKS) as PluckKind[]) { pluckBank(ctx, k); yield; }
+  for (const k of Object.keys(HALLS) as Array<keyof typeof HALLS>) { hallImpulse(ctx, k); yield; }
+  memo(ctx, 'pink', () => makeNoiseBuffer(ctx, 1.2, true)); yield;
 }
 
 function buildPluckBank(ctx: BaseAudioContext, midis: readonly number[], cfg: PluckCfg): PluckAnchor[] {

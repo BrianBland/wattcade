@@ -171,6 +171,8 @@ export class SpinFuRenderer implements GameRenderer {
   }
 
   async ready(): Promise<void> {
+    // Optional voice audio can warm up alongside fonts without holding the curtains closed.
+    void this.audio?.announcer.sync();
     await loadSpinFuFonts();
   }
 

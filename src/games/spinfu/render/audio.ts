@@ -1,6 +1,7 @@
 // Procedural Japanese game-show audio + announcer voice + crowd reactions for Spin-Fu.
 // Routed exclusively through wattcade's shared audioOut() / sfxGraph() (never creates its own AudioContext).
 import { ambientDucked, audioOut, claimAudioVoice, sfxGraph, soundEnabled } from '../../../audio/sfx';
+import { Announcer } from './announcer';
 import type { AudioCue, CrowdReaction, HitStyle, LocaleId, ShowPhase, WaveMode, WaveRank, WeightClass } from '../sim/types';
 
 // Pentatonic scale ratios for combo-climbing pops & slices!
@@ -66,17 +67,11 @@ export class SpinFuAudio {
   private lastSeq = 0;
   private lastHitAt = 0;
   private lastStyleHitAt = new Map<HitStyle, number>();
-  private lastVoiceAt = 0;
-  private preferredVoice: SpeechSynthesisVoice | null = null;
-  private voicesBound = false;
+  readonly announcer = new Announcer();
   private bgmNextNoteTime = 0;
   private bgmStep = 0;
   private ambNextTime = 0;
   private ambStep = 0;
-
-  constructor() {
-    this.initSpeechVoice();
-  }
 
   /** Delegate to Wattcade's shared global audio voice-budget guard so custom synths & sfx never saturate! */
   private claimVoice(_now: number, durS: number, priority = false): boolean {
@@ -85,25 +80,6 @@ export class SpinFuAudio {
 
   private randJitter(spread: number): number {
     return 1 + (Math.random() * 2 - 1) * spread;
-  }
-
-  private initSpeechVoice(): void {
-    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-    if (!synth) return;
-    const pick = () => {
-      const list = synth.getVoices?.() ?? [];
-      if (!list.length) return;
-      this.preferredVoice =
-        list.find((v) => /en[-_]US/i.test(v.lang) && /samantha|alex|daniel|aaron|google/i.test(v.name)) ??
-        list.find((v) => /^en/i.test(v.lang)) ??
-        list[0] ??
-        null;
-    };
-    pick();
-    if (!this.voicesBound && 'onvoiceschanged' in synth) {
-      this.voicesBound = true;
-      synth.addEventListener?.('voiceschanged', pick);
-    }
   }
 
   /** Advance the reactive game-show WebAudio BGM step-sequencer cleanly inside the render loop (zero timer leaks). */
@@ -388,6 +364,7 @@ export class SpinFuAudio {
 
   /** Consume new cues from the simulation snapshot. */
   process(cues: readonly AudioCue[]): void {
+    this.announcer.sync();
     for (const c of cues) {
       if (c.seq <= this.lastSeq) continue;
       this.lastSeq = c.seq;
@@ -400,7 +377,7 @@ export class SpinFuAudio {
     switch (cue.kind) {
       case 'announce':
         this.playAnnouncerSting(cue.intensity ?? 0.8);
-        if (cue.text) this.speakAnnouncer(cue.text, cue.intensity ?? 0.8);
+        if (cue.text) this.announcer.play(cue.text, cue.intensity ?? 0.8);
         break;
       case 'hit':
       case 'ko':
@@ -411,7 +388,7 @@ export class SpinFuAudio {
         break;
       case 'mid_rush':
         this.playMidRushWhistle();
-        if (cue.text) this.speakAnnouncer(cue.text, 0.95);
+        if (cue.text) this.announcer.play(cue.text, 0.95);
         break;
       case 'count_in':
         this.playCountInBeat(cue.beat ?? 1);
@@ -443,26 +420,6 @@ export class SpinFuAudio {
       case 'boss_phase':
         this.playBossCrack();
         break;
-    }
-  }
-
-  private speakAnnouncer(text: string, intensity: number): void {
-    if (!soundEnabled() || ambientDucked()) return;
-    const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return;
-    const now = performance.now();
-    if (now - this.lastVoiceAt < 650) return;
-    this.lastVoiceAt = now;
-    try {
-      synth.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/!+/g, '!'));
-      if (this.preferredVoice) u.voice = this.preferredVoice;
-      u.rate = 1.18 + intensity * 0.14;
-      u.pitch = 1.16 + intensity * 0.18;
-      u.volume = 0.85;
-      synth.speak(u);
-    } catch {
-      // Ignore speech restrictions on locked browsers
     }
   }
 
@@ -1335,10 +1292,6 @@ export class SpinFuAudio {
   }
 
   dispose(): void {
-    try {
-      typeof window !== 'undefined' && window.speechSynthesis?.cancel();
-    } catch {
-      // ignore
-    }
+    this.announcer.dispose();
   }
 }

@@ -34,6 +34,7 @@ import {
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
 import { warmScene, withoutDrawing } from '../../kit/warmScene';
+import { finish, nextFrame, sliced, type Work } from '../../kit/sliced';
 
 /** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
 const HEADER_SAFE_PX = 96;
@@ -47,6 +48,7 @@ export class SpinFuRenderer implements GameRenderer {
   private overlayCtx: CanvasRenderingContext2D | null = null;
 
   private mats: MatFactory | null = null;
+  private world: Work = (function* () { /* built in mount */ })();
   private fxGeo: FxGeoBank | null = null;
   private localeStage: LocaleRig | null = null;
   private riderRig: RiderRig | null = null;
@@ -144,20 +146,7 @@ export class SpinFuRenderer implements GameRenderer {
 
     this.mats = createMatFactory();
     this.fxGeo = createFxGeoBank();
-    this.localeStage = buildLocaleStage(this.mats);
-    scene.add(this.localeStage.root);
-
-    this.riderRig = buildRiderRig(this.profileColor, this.mats);
-    scene.add(this.riderRig.root);
-
-    this.conveyorRig = buildConveyorRig(this.mats);
-    scene.add(this.conveyorRig.root);
-    this.cableRig = buildCableCarRig(this.mats);
-    scene.add(this.cableRig.root);
-    this.tugRig = buildTugRig(this.mats);
-    scene.add(this.tugRig.root);
-    this.towerRig = buildSkyscraperRig(this.mats);
-    scene.add(this.towerRig.root);
+    this.world = this.buildWorld(scene, this.mats);
 
     this.audio = new SpinFuAudio();
 
@@ -212,8 +201,26 @@ export class SpinFuRenderer implements GameRenderer {
     this.overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  /** The stage and the rigs, a piece at a time (see kit/sliced): `prepare` spreads them over frames, `render` finishes them. */
+  private *buildWorld(scene: THREE.Scene, mats: MatFactory): Work {
+    this.localeStage = buildLocaleStage(mats);
+    scene.add(this.localeStage.root); yield;
+    this.riderRig = buildRiderRig(this.profileColor, mats);
+    scene.add(this.riderRig.root); yield;
+    this.conveyorRig = buildConveyorRig(mats);
+    scene.add(this.conveyorRig.root); yield;
+    this.cableRig = buildCableCarRig(mats);
+    scene.add(this.cableRig.root); yield;
+    this.tugRig = buildTugRig(mats);
+    scene.add(this.tugRig.root); yield;
+    this.towerRig = buildSkyscraperRig(mats);
+    scene.add(this.towerRig.root);
+  }
+
   async prepare(snapshot: unknown): Promise<void> {
     if (!this.renderer || !this.scene || !this.camera) return;
+    if (!(await sliced(this.world, { cancelled: () => !this.renderer?.domElement.isConnected }))) return;
+    await nextFrame();
     const snap = snapshot as SpinFuSnapshot | undefined;
     if (snap?.weapon?.id) {
       this.ensureWeapon(snap.weapon.id, snap.weapon.headCount, snap.weapon.accent);
@@ -281,6 +288,7 @@ export class SpinFuRenderer implements GameRenderer {
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>): void {
     const snap = snapshot as SpinFuSnapshot;
+    finish(this.world);
     if (!this.renderer || !this.scene || !this.camera || !this.mats || !this.fxGeo || !this.localeStage || !this.riderRig) return;
 
     this.audio?.process(snap.audioCues);

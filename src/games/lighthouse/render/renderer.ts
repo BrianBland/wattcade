@@ -22,8 +22,9 @@ import { HUBS } from './life';
 import { IslandMusic } from './music';
 import { IslandAmbience } from './ambience';
 import { addToAlbum, loadAlbum, popSchedule, postcardLines, snapshot } from './postcard';
-import { createLighthouse, createScenery, createTerrain, REEFS, type Lighthouse, type Terrain } from './world';
+import { createLighthouse, createScenery, createTerrainWork, REEFS, type Lighthouse, type Terrain } from './world';
 import { warmScene } from '../../kit/warmScene';
+import { finish, sliced, type Work } from '../../kit/sliced';
 
 const VISIT: Record<string, true> = { circus: true, royal: true, research: true };
 const CUE_GAP: Partial<Record<SfxName, number>> = { select: 0.05, thunder: 0.8, bell: 2, chime: 1 };
@@ -38,6 +39,8 @@ function bezier(p: THREE.Vector3[], t: number, out: THREE.Vector3) {
     .addScaledVector(p[2], 3 * u * t * t).addScaledVector(p[3], t * t * t);
   return out;
 }
+
+function* finishedWork(): Work { /* nothing to build */ }
 
 interface ShipObj { m: ShipModel; kind: string; crates?: THREE.Group; fx?: boolean; flashAt?: number }
 
@@ -70,6 +73,7 @@ export class LighthouseRenderer implements GameRenderer {
   private ghostMat = new THREE.MeshLambertMaterial({ color: 0x66ff88, transparent: true, opacity: 0.45, depthWrite: false });
   private markers: THREE.Mesh[] = [];
   private container?: HTMLElement; private ro?: ResizeObserver;
+  private world: Work = finishedWork();
   private color = '#d64545';
   private send?: (a: unknown) => void;
   private lastCue = -1; private lastT = -1; private beamAngle = 0; private nextGull = 8;
@@ -98,16 +102,32 @@ export class LighthouseRenderer implements GameRenderer {
     this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.04;
     s.add(this.sun, this.sun.target, this.hemi);
 
-    this.sky = new Sky(); s.add(this.sky.group);
-    this.sea = createSea(); s.add(this.sea.mesh);
-    this.terrain = createTerrain(); s.add(this.terrain.mesh);
-    s.add(createScenery());
+    this.world = this.buildWorld();
+
+    this.hud = new Hud(container, ctx.send);
+    this.profileId = ctx.profile.id;
+    void loadAlbum(this.profileId).then((l) => this.hud?.setAlbum(l));
+    this.hud.setInsetBottom(this.insetB);
+    this.resize(container.clientWidth || 800, container.clientHeight || 600);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
+      this.ro.observe(container);
+    }
+  }
+
+  /** The island, a piece at a time (see kit/sliced): `prepare` spreads it over frames, `render` finishes it. */
+  private *buildWorld(): Work {
+    const s = this.scene;
+    this.sky = new Sky(); s.add(this.sky.group); yield;
+    this.sea = createSea(); s.add(this.sea.mesh); yield;
+    this.terrain = yield* createTerrainWork(); s.add(this.terrain.mesh); yield;
+    s.add(createScenery()); yield;
     this.lighthouse = createLighthouse(this.color); s.add(this.lighthouse.group);
-    this.lampLight.position.copy(this.lighthouse.lanternPos); s.add(this.lampLight);
-    this.life = new Life(this.terrain); s.add(this.life.group);
-    this.fx = new Fx(); s.add(this.fx.group);
-    this.wild = new Wildlife(this.fx, (x, z) => this.life.okSpot(x, z, 2.8)); s.add(this.wild.group);
-    this.decor = new Decor(this.life); s.add(this.decor.group);
+    this.lampLight.position.copy(this.lighthouse.lanternPos); s.add(this.lampLight); yield;
+    this.life = new Life(this.terrain); s.add(this.life.group); yield;
+    this.fx = new Fx(); s.add(this.fx.group); yield;
+    this.wild = new Wildlife(this.fx, (x, z) => this.life.okSpot(x, z, 2.8)); s.add(this.wild.group); yield;
+    this.decor = new Decor(this.life); s.add(this.decor.group); yield;
     s.add(this.keeper.group);
 
     // build cursor: pulsing ring + ghost preview; faint markers on free plots
@@ -125,16 +145,6 @@ export class LighthouseRenderer implements GameRenderer {
     this.range = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }));
     this.range.frustumCulled = false; s.add(this.range);
     this.bridge = this.makeBridge(); this.bridge.visible = false; s.add(this.bridge);
-
-    this.hud = new Hud(container, ctx.send);
-    this.profileId = ctx.profile.id;
-    void loadAlbum(this.profileId).then((l) => this.hud?.setAlbum(l));
-    this.hud.setInsetBottom(this.insetB);
-    this.resize(container.clientWidth || 800, container.clientHeight || 600);
-    if (typeof ResizeObserver !== 'undefined') {
-      this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
-      this.ro.observe(container);
-    }
   }
 
   private makeBridge(): THREE.Group {
@@ -152,6 +162,7 @@ export class LighthouseRenderer implements GameRenderer {
 
   private pick(e: PointerEvent) {
     if (!this.renderer || !this.send) return;
+    finish(this.world);
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
@@ -188,6 +199,16 @@ export class LighthouseRenderer implements GameRenderer {
   }
 
   // ---------- buildings ----------
+  /** Buildings, people, crops and decor for this snapshot's town (no animation: render does that). */
+  private syncTown(s: Snap) {
+    this.syncBuildings(s);
+    const isletOpen = s.districts.some((d) => d.id === 'islet' && d.open);
+    this.bridge!.visible = isletOpen;
+    this.terrain.setSeason(s.season); this.life.setSeason(s.season);
+    this.life.setTown(s.buildings, s.levels, s.grow, s.meadow, isletOpen);
+    this.decor.sync({ decor: s.decor, gifts: s.gifts, festival: !!s.festival, buildings: s.buildings, townKey: s.buildings.map((b, i) => (b ? b + s.levels[i] : '')).join(',') + isletOpen });
+  }
+
   private syncBuildings(s: Snap) {
     for (let i = 0; i < PLOT_COUNT; i++) {
       const k = s.buildings[i], lv = s.levels[i] || 1, cur = this.models[i];
@@ -464,6 +485,7 @@ export class LighthouseRenderer implements GameRenderer {
   }
 
   ending(): number {
+    finish(this.world);
     const s = this.last;
     if (!s || !this.startTown || s.t < 60 || !this.hud) return 0; // too short a ride for a postcard
     const fresh = s.buildings.map((b, i) => (b && this.startTown![i] !== b ? i : -1)).filter((i) => i >= 0)
@@ -477,12 +499,19 @@ export class LighthouseRenderer implements GameRenderer {
     return Math.min(14, shotAt + 4.5);
   }
 
-  /** Warm the scene's shaders a few per frame, so the page keeps moving while it loads. */
-  async prepare() { if (this.renderer) await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled: () => !this.renderer?.domElement.isConnected }); }
+  /** Build the island and warm its shaders a little per frame, so the page keeps moving while it loads. */
+  async prepare(snapshot?: unknown) {
+    const cancelled = () => !this.renderer?.domElement.isConnected;
+    if (!this.renderer || !(await sliced(this.world, { cancelled }))) return;
+    const s = snapshot as Snap | undefined;
+    if (s?.buildings && s.grow) this.syncTown(s); // the town as the first frame will show it, so it warms too
+    await warmScene(this.scene, () => this.renderer?.render(this.scene, this.camera), { cancelled });
+  }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     let s = snapshot as Snap;
     if (!this.renderer || !s || s.fog === undefined || !s.grow) return;
+    finish(this.world);
     if (!this.startTown) this.startTown = s.buildings.slice();
     const rc = this.recap, rt = rc ? performance.now() / 1000 - rc.at : 0;
     if (rc) s = { ...s, t: s.t + rt, mode: 'watch', logOpen: false }; // keep the world moving on wall-clock time
@@ -527,12 +556,7 @@ export class LighthouseRenderer implements GameRenderer {
     LAMP.color.setRGB(0.5 + 0.5 * night, 0.45 + 0.45 * night, 0.3 + 0.3 * night);
 
     // town
-    this.syncBuildings(s);
-    const isletOpen = s.districts.some((d) => d.id === 'islet' && d.open);
-    this.bridge!.visible = isletOpen;
-    this.terrain.setSeason(s.season); this.life.setSeason(s.season);
-    this.life.setTown(s.buildings, s.levels, s.grow, s.meadow, isletOpen);
-    this.decor.sync({ decor: s.decor, gifts: s.gifts, festival: !!s.festival, buildings: s.buildings, townKey: s.buildings.map((b, i) => (b ? b + s.levels[i] : '')).join(',') + isletOpen });
+    this.syncTown(s);
     const smoke = this.updateBuildings(s, dt, night, storm);
     this.updateCursor(s);
     this.updateShips(s, amp, night, smoke);

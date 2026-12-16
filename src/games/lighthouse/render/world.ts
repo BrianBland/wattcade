@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, noise2 } from '../sim/layout';
 import { NOISE_GLSL, blob, box, cone, cyl, ico, lam, mergeStatic, mesh, mulberry, rock, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
 import type { Season } from '../sim/extras';
+import type { Work } from '../../kit/sliced';
 
 export type Seg = [number, number, number, number]; // x1 z1 x2 z2
 
@@ -23,14 +24,17 @@ const SEASON_SLOPE: Record<Season, THREE.Color[]> = {
 };
 const WINTER_SAND = new THREE.Color(0xd9d2bf), WINTER_DIRT = new THREE.Color(0xa89a86);
 
-export function createTerrain(): Terrain {
+/** The island terrain, built in pieces (see kit/sliced): a few thousand vertices per piece. */
+export function* createTerrainWork(): Work<Terrain> {
   // 2 vertices per metre, indexed so normals (and colours) blend smoothly: no facets read as triangles.
   const W = 128, D = 92, SX = 256, SZ = 184;
   const g = new THREE.PlaneGeometry(W, D, SX, SZ); g.rotateX(-Math.PI / 2); g.translate(2, 0, -1);
   g.deleteAttribute('uv');
   const pos = g.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, islandHeight(pos.getX(i), pos.getZ(i)));
+  for (let i = 0; i < pos.count; i++) { pos.setY(i, islandHeight(pos.getX(i), pos.getZ(i))); if (i % 6000 === 5999) yield; }
+  yield;
   g.computeVertexNormals();
+  yield;
   const nrm = g.attributes.normal;
   const N = pos.count;
   const base = new Float32Array(N * 3);
@@ -46,6 +50,7 @@ export function createTerrain(): Terrain {
     else if (h < 0.15) kind[i] = 2;
     else if (h < 0.85) { kind[i] = 3; soil[i] = 1; }
     else { kind[i] = 4; soil[i] = 1; }
+    if (i % 12000 === 11999) yield;
   }
   let season: Season = 'spring';
   const tmpA = new THREE.Color(), tmpB = new THREE.Color();
@@ -64,6 +69,7 @@ export function createTerrain(): Terrain {
     }
   };
   recolour();
+  yield;
   const colors = new THREE.BufferAttribute(base.slice(), 3);
   g.setAttribute('color', colors);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });

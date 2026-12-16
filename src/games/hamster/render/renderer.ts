@@ -9,6 +9,7 @@ import { clearLayers } from './backdrop';
 import { layout, TICKER_H } from './layout';
 import { inventoryArt } from './art';
 import { NewsTicker } from './ticker';
+import { nextFrame } from '../../kit/sliced';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: 'confetti' | 'spark' | 'text' | 'seed' | 'fw'; color: string; text?: string; size: number; rot: number }
 interface Rect { x: number; y: number; w: number; h: number }
@@ -134,6 +135,18 @@ export class HamsterRenderer implements GameRenderer {
     this.g = this.canvas.getContext('2d')!;
     this.dpr = Math.min(2, globalThis.devicePixelRatio ?? 1);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
+  }
+  /** Set a line in each weight of the game's type (and a few emoji) once, a weight per frame: the first frame would
+   *  otherwise look up every font at once (tens of ms on some systems) while the page is still riding to the portal. */
+  async prepare() {
+    const c = document.createElement('canvas'); c.width = c.height = 4;
+    const g = c.getContext('2d');
+    if (!g) return;
+    for (const w of [500, 600, 700, 800, 900]) {
+      g.font = `${w} 12px ${FONT}`; g.fillText('Aa0·—▲▼×≈…∞→↓⚡', 0, 4);
+      await nextFrame();
+    }
+    g.fillText('🐹🔥💪🌟✨', 0, 4);
   }
   resize(w: number, h: number) { this.cancelGesture(); this.W = w; this.H = h; this.canvas.width = Math.round(w * this.dpr); this.canvas.height = Math.round(h * this.dpr); }
   setInsets(i: Insets) { this.insetB = i.bottom; }

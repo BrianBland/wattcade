@@ -15,14 +15,19 @@ import { buildRails, launchPlate } from './viaduct';
 import { buildFoundry } from './foundry';
 import { buildSalvage } from './salvage';
 import { pads } from '../sim/race';
+import { finish, type Work } from '../../kit/sliced';
 
-export function buildYard(
+/** The scrapyard course, built at once. */
+export const buildYard = (...a: Parameters<typeof buildYardWork>) => finish(buildYardWork(...a));
+
+/** The scrapyard course in pieces (see kit/sliced). Returns its per-frame animation. */
+export function* buildYardWork(
   scene: T.Object3D,
   roadMap: T.Texture,
   enamel: T.Texture,
   anisotropy: number,
   course: Course = courses[0],
-) {
+): Work<(time: number, distance: number) => void> {
   const { world } = course;
   roadMap.colorSpace = T.SRGBColorSpace;
   roadMap.wrapT = T.RepeatWrapping;
@@ -62,9 +67,9 @@ export function buildYard(
     launchPlate(anisotropy),
   ]);
   deck.receiveShadow = true;
-  scene.add(deck);
-  buildRails(scene, course);
-  const animatePour = buildFoundry(scene, course);
+  scene.add(deck); yield;
+  buildRails(scene, course); yield;
+  const animatePour = buildFoundry(scene, course); yield;
   const blocks: { matrix: T.Matrix4; color: T.Color }[] = [];
   const scratch = new T.Object3D();
   function block(
@@ -145,7 +150,7 @@ export function buildYard(
       panel = new T.Mesh(new T.PlaneGeometry(7.5, 1.14), sign(name));
     panel.position.set(p.x, p.y, p.z);
     panel.rotation.set(0, -p.yaw, p.bank, 'YXZ');
-    scene.add(panel);
+    scene.add(panel); yield;
   }
   for (let at = 0; at < LAP; at += 18) {
     if (Math.abs(Math.sin(at * 0.027)) > 0.66) {
@@ -155,6 +160,7 @@ export function buildYard(
         block(at, side * 1.54 + (j - 0.5) * 0.1, 1.47, 0.17, 0.6, 0.14, '#f7ae43', side * 0.69);
     }
   }
+  yield;
   for (const pad of pads) {
     for (let j = 0; j < 6; j++) {
       // Build the insulated copper bed in short sections to follow the bank.
@@ -202,7 +208,7 @@ export function buildYard(
   }
   board(171, -1.65, '← SERVICE BRIDGE', 3.9, '#5dbcb1');
   board(171, 1.68, 'JUMP  ' + Math.ceil(LAUNCH_SPEED * 3.6) + '  →', 3.6, '#d79b43');
-  board(627, 1.74, 'SINGLE SPAN', 3.5, '#d79b43');
+  board(627, 1.74, 'SINGLE SPAN', 3.5, '#d79b43'); yield;
   const crates = salvage.map(({ at, x }) => {
     const box = new T.Group(),
       label = sign('?');
@@ -238,10 +244,10 @@ export function buildYard(
   });
   beams.castShadow = true;
   beams.receiveShadow = true;
-  scene.add(beams);
+  scene.add(beams); yield;
   enamel.colorSpace = T.SRGBColorSpace;
   enamel.anisotropy = Math.min(8, anisotropy);
-  buildSalvage(scene, enamel, course);
+  buildSalvage(scene, enamel, course); yield;
   // Two counter-rotating breaker drums hang over the entrance to the crusher.
   // Their teeth catch the sun and cast moving shadows across the apex.
   const machines: T.Group[] = [];

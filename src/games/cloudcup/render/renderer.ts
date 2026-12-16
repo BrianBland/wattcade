@@ -19,7 +19,8 @@ import { buildCauseway } from './causeway';
 import { canCollectOnArrival, stations, stormWidth } from '../sim/stormglass';
 import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
-import { buildYard } from './yard';
+import { buildYardWork } from './yard';
+import { finish, sliced, type Work } from '../../kit/sliced';
 import './rally.css';
 import { warmScene } from '../../kit/warmScene';
 
@@ -90,6 +91,8 @@ export class Renderer implements GameRenderer {
   private assets?: Promise<void>;
   private disposed = false;
   private bikes: ReturnType<typeof buildBike>[] = [];
+  private courseWork: { id: number; work: Work } | null = null;
+  private world: Work = (function* () { /* built in mount */ })();
   private wakes: ReturnType<typeof buildWake>[] = [];
   private touchdowns = [0, 0, 0, 0];
   private jumpCounts = [0, 0, 0, 0];
@@ -172,38 +175,7 @@ export class Renderer implements GameRenderer {
       return texture;
     });
     skins.forEach((skin) => (skin.colorSpace = T.SRGBColorSpace));
-    for (let i = 0; i < 4; i++) {
-      const bike = buildBike(i, skins[i]);
-      this.bikes.push(bike);
-      this.wakes.push(buildWake(this.scene, [0x8af9ed, 0xff86aa, 0xd3f087, 0x82beff][i]));
-      this.scene.add(bike.group);
-      const shadow = new T.Mesh(
-        new T.PlaneGeometry(2.4, 4.6),
-        new T.MeshBasicMaterial({
-          map: glow,
-          color: '#221828',
-          transparent: true,
-          opacity: 0.79,
-          depthWrite: false,
-        }),
-      );
-      this.shades.push(shadow);
-      this.scene.add(shadow);
-      const chain = buildChain();
-      this.chain.push(chain);
-      bike.group.add(chain.mesh);
-      const light = new T.Sprite(
-        new T.SpriteMaterial({
-          map: glow,
-          color: '#ff672d',
-          transparent: true,
-          depthWrite: false,
-          blending: T.AdditiveBlending,
-        }),
-      );
-      this.warning.push(light);
-      bike.group.add(light);
-    }
+    this.world = this.buildBikes(glow, skins);
     const sparkGeo = new T.BufferGeometry();
     sparkGeo.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(32 * 3), 3));
     this.sparks = new T.Points(
@@ -262,7 +234,14 @@ export class Renderer implements GameRenderer {
     });
     this.assets = Promise.all([this.assets, ...skinLoads]).then(() => undefined);
   }
+  /** Show course `id`, building its venue first if it's new (at once; `prepare` builds it a piece per frame). */
   private setCourse(id: number) {
+    if (this.courseWork?.id !== id) this.courseWork = { id, work: this.courseSteps(id) };
+    finish(this.courseWork.work);
+    this.courseWork = null;
+  }
+
+  private *courseSteps(id: number): Work {
     if (!this.yardMaps || this.activeCourse === id) return;
     const storm = id === 2;
     for (const el of [this.stage, this.root]) {
@@ -301,7 +280,8 @@ export class Renderer implements GameRenderer {
             ? buildCauseway(root, courses[id], map)
             : id === 1
               ? buildFiringWorks(root, courses[id], plates, brick, aniso)
-              : buildYard(root, road, enamel, aniso, courses[id]);
+              : yield* buildYardWork(root, road, enamel, aniso, courses[id]);
+      yield;
       if (id < 3) districtRelic(root, courses[id], id, this.venueArt);
       timingLine(
         root,
@@ -374,9 +354,15 @@ export class Renderer implements GameRenderer {
   }
   /** Build the first snapshot's course, then draw it a material at a time over a few frames so every shader is ready. */
   async prepare(snapshot: unknown) {
-    if (snapshot) this.setCourse(displayRace(snapshot as RaceView, 1).course);
-    const gl = this.gl;
-    await warmScene(this.scene, () => gl.render(this.scene, this.camera), { cancelled: () => this.disposed || this.gl !== gl });
+    const gl = this.gl, cancelled = () => this.disposed || this.gl !== gl;
+    if (!(await sliced(this.world, { cancelled }))) return;
+    if (snapshot) {
+      const id = displayRace(snapshot as RaceView, 1).course;
+      this.courseWork = { id, work: this.courseSteps(id) };
+      if (!(await sliced(this.courseWork.work, { cancelled }))) return;
+      this.courseWork = null;
+    }
+    await warmScene(this.scene, () => gl.render(this.scene, this.camera), { cancelled });
   }
   resize(w: number, h: number) {
     this.width = w;
@@ -400,7 +386,44 @@ export class Renderer implements GameRenderer {
     this.camera.aspect = b.w / b.h;
     this.camera.updateProjectionMatrix();
   }
+  /** The four bikes, a bike per piece (see kit/sliced): `prepare` spreads them over frames, `render` finishes them. */
+  private *buildBikes(glow: T.Texture, skins: T.Texture[]): Work {
+  for (let i = 0; i < 4; i++) {
+    const bike = buildBike(i, skins[i]);
+    this.bikes.push(bike);
+    this.wakes.push(buildWake(this.scene, [0x8af9ed, 0xff86aa, 0xd3f087, 0x82beff][i]));
+    this.scene.add(bike.group);
+    const shadow = new T.Mesh(
+      new T.PlaneGeometry(2.4, 4.6),
+      new T.MeshBasicMaterial({
+        map: glow,
+        color: '#221828',
+        transparent: true,
+        opacity: 0.79,
+        depthWrite: false,
+      }),
+    );
+    this.shades.push(shadow);
+    this.scene.add(shadow);
+    const chain = buildChain();
+    this.chain.push(chain);
+    bike.group.add(chain.mesh);
+    const light = new T.Sprite(
+      new T.SpriteMaterial({
+        map: glow,
+        color: '#ff672d',
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+    );
+    this.warning.push(light);
+    bike.group.add(light); yield;
+  }
+  }
+
   render(snapshot: RaceView, _bike?: unknown, _input?: unknown, frameFraction = 1) {
+    finish(this.world);
     const s = displayRace(snapshot, frameFraction);
     this.setCourse(s.course);
     const { track, world } = s.course === 4 && s.cut ? winchCut : courses[s.course];

@@ -13,16 +13,18 @@ import { createSpace } from './space';
 import { createCombat } from './combat';
 import { createBullets } from './bullets';
 import { SquadronPost } from './post';
-import { isKitGeometry } from './kit';
+import { isKitGeometry, kitWork } from './kit';
 import { SECTORS } from '../sim/content';
 import { SquadronHud, bigPerfect } from './hud';
 import { WING_OFFSETS } from '../sim/progression';
 import { warmScene } from '../../kit/warmScene';
+import { finish, sliced, type Work } from '../../kit/sliced';
 
 export class SfRenderer implements GameRenderer {
   private container?: HTMLElement; private webgl?: THREE.WebGLRenderer; private overlay?: HTMLDivElement;
   private warm: THREE.Object3D[] = [];
   private compiled = false;
+  private world: Work = (function* () { /* built in mount */ })();
   private scene = new THREE.Scene(); // Far plane beyond the fog's end (1150), so a lowered camera never sees past the drawn world.
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1600);
   private insets: Insets = NO_INSETS; private w = 800; private h = 600; private observer?: ResizeObserver;
@@ -68,19 +70,26 @@ export class SfRenderer implements GameRenderer {
     for (let i = 0; i < 240; i++) { stars[i * 3] = ((i * 71) % 240) - 120; stars[i * 3 + 1] = -8 - (i % 7) * 3; stars[i * 3 + 2] = ((i * 43) % 220) - 110; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
     this.starfield = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#7898bf', size: 0.4, transparent: true, opacity: 0.7 })); this.starfield.visible = false; this.scene.add(this.starfield);
-    this.space = createSpace(this.scene); this.combat = createCombat(this.scene);
+    this.world = this.buildWorld();
+    this.observer = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)); this.observer.observe(container);
+    this.resize(container.clientWidth || 800, container.clientHeight || 600);
+  }
+  /** The world, a piece at a time (see kit/sliced): `prepare` spreads it over frames, `render` finishes it. */
+  private *buildWorld(): Work {
+    yield* kitWork(); // the scenery's shared geometry, a part per piece
+    this.space = createSpace(this.scene); yield;
+    this.combat = createCombat(this.scene); yield;
     // Compile every scenery shader now (all biomes), not mid-ride when a biome first appears. A flagship and a battery
     // join briefly so their hull and plasma shaders are ready before the first boss arrives (kept, not disposed, so the
     // programs stay cached).
-    this.warm = [bossModel(0), batteryModel(0)]; // compiled in prepare()
+    this.warm = [bossModel(0)]; yield; // compiled in prepare()
+    this.warm.push(batteryModel(0)); yield;
     for (let i=0;i<2;i++) {
       const ghost=shipModel('#26dfff','player'); ghost.traverse(o=>{if(/^(tier|trim|stripe)-/.test(o.name))o.visible=false;});
       ghost.traverse(o=>{if(o instanceof THREE.Mesh) for(const m of Array.isArray(o.material)?o.material:[o.material]) {m.transparent=true;m.opacity=0.14;m.depthWrite=false;} });
-      ghost.visible=false;this.ghosts.push(ghost);this.scene.add(ghost);
+      ghost.visible=false;this.ghosts.push(ghost);this.scene.add(ghost); yield;
     }
     this.enemyFire = createBullets(this.scene);
-    this.observer = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)); this.observer.observe(container);
-    this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
   setInsets(insets: Insets) { this.insets = { ...insets }; this.resize(this.w, this.h); }
   resize(w: number, h: number) {
@@ -97,6 +106,7 @@ export class SfRenderer implements GameRenderer {
    *  page keeps moving, not mid-ride when one first appears. */
   async prepare() {
     if (!this.webgl || this.compiled) return;
+    if (!(await sliced(this.world, { cancelled: () => !this.webgl?.domElement.isConnected }))) return;
     for (const w of this.warm) this.scene.add(w);
     try {
       await warmScene(this.scene, () => { this.webgl!.setViewport(0, 0, this.w, this.h); this.post!.warmDraw(); }, { cancelled: () => !this.webgl?.domElement.isConnected || !this.post });
@@ -106,6 +116,7 @@ export class SfRenderer implements GameRenderer {
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as SfSnapshot;
+    finish(this.world);
     const reduced = isReducedMotion(this.profile), mScale = motionScale(this.profile);
     this.hud?.setReducedMotion(reduced);
     if (this.last && s.t > this.last.t && s.t - this.last.t < 0.2) {
@@ -245,7 +256,7 @@ export class SfRenderer implements GameRenderer {
     this.hud?.update(s);
   }
   /** Dev only: toggles the per-frame building audit and returns the last frame's list. */
-  debugAudit(on: boolean) { return this.space?.auditBuildings(on) ?? null; }
+  debugAudit(on: boolean) { finish(this.world); return this.space?.auditBuildings(on) ?? null; }
   debugResources() { return { ...this.webgl?.info.memory, programs: this.webgl?.info.programs?.length ?? 0, enemies: this.enemies.size, drawCalls: this.webgl?.info.render.calls??0, ...this.space?.stats() }; }
   unmount() {
     this.observer?.disconnect(); this.overlay?.removeEventListener('click', this.controls);

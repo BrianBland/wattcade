@@ -1,3 +1,4 @@
+import { finish as finishWork, type Work } from '../../kit/sliced';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /**
@@ -686,18 +687,33 @@ function skiJump(): Part {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
   return g;
 }
-let cache: Record<string, Part> | null = null;
-export function kit() {
-  cache ??= { tree: tree(), carrier: carrierShip(), battleship: battleship(), destroyer: destroyer(), riverBoat: riverBoat(), barge: barge(), jet: parkedJet(), tractor: tractor(), island: island(), wake: wake(),
-    boulderA: boulder(5, 0.85, 1), boulderB: boulder(17, 1.35, 2), spire: spire(), mesa: mesa(), crag: crag(), scrub: scrub(),
-    gunSponson: gunSponson(), radarSponson: radarSponson(), raftRack: raftRack(), catwalk: catwalk(), edgeElevator: edgeElevator(), fuelStation: fuelStation(),
-    islandStealth: islandStealth(), islandTall: islandTall(), helicopter: helicopter(), fuelTruck: fuelTruck(), waterTank: waterTank(), acUnits: acUnits(), helipad: helipad(), lighthouse: lighthouse(), oilRig: oilRig(), buoy: buoy(),
-    islandHill: islandHill(), volcano: volcano(), ashCone: ashCone(), basaltA: basaltBoulder(5, 0.8, 2), basaltB: basaltBoulder(29, 1.3, 2), basaltCrag: basaltCrag(), columns: basaltColumns(), station: station(true), outpost: station(false), palm: palm(), hut: hut(), containerShip: containerShip(), tanker: tanker(), sailboat: sailboat(), berg: berg(), icebreaker: icebreaker(), skiJump: skiJump() };
-  return cache as Record<'tree' | 'carrier' | 'battleship' | 'destroyer' | 'riverBoat' | 'barge' | 'jet' | 'tractor' | 'island' | 'wake' | 'boulderA' | 'boulderB' | 'spire' | 'mesa' | 'crag' | 'scrub'
-    | 'gunSponson' | 'radarSponson' | 'raftRack' | 'catwalk' | 'edgeElevator' | 'fuelStation' | 'islandStealth' | 'islandTall' | 'helicopter' | 'fuelTruck' | 'waterTank' | 'acUnits' | 'helipad' | 'lighthouse' | 'oilRig' | 'buoy'
-    | 'islandHill' | 'volcano' | 'ashCone' | 'basaltA' | 'basaltB' | 'basaltCrag' | 'columns' | 'station' | 'outpost' | 'palm' | 'hut' | 'containerShip' | 'tanker' | 'sailboat' | 'berg' | 'icebreaker' | 'skiJump', Part>;
+/** Kit geometry builders, by name: `kit()` builds them all once (or `kitWork` a few per frame) and shares them. */
+const KIT = {
+  tree: () => tree(), carrier: () => carrierShip(), battleship: () => battleship(), destroyer: () => destroyer(),
+  riverBoat: () => riverBoat(), barge: () => barge(), jet: () => parkedJet(), tractor: () => tractor(),
+  island: () => island(), wake: () => wake(), boulderA: () => boulder(5, 0.85, 1), boulderB: () => boulder(17, 1.35, 2),
+  spire: () => spire(), mesa: () => mesa(), crag: () => crag(), scrub: () => scrub(),
+  gunSponson: () => gunSponson(), radarSponson: () => radarSponson(), raftRack: () => raftRack(), catwalk: () => catwalk(),
+  edgeElevator: () => edgeElevator(), fuelStation: () => fuelStation(), islandStealth: () => islandStealth(), islandTall: () => islandTall(),
+  helicopter: () => helicopter(), fuelTruck: () => fuelTruck(), waterTank: () => waterTank(), acUnits: () => acUnits(),
+  helipad: () => helipad(), lighthouse: () => lighthouse(), oilRig: () => oilRig(), buoy: () => buoy(),
+  islandHill: () => islandHill(), volcano: () => volcano(), ashCone: () => ashCone(), basaltA: () => basaltBoulder(5, 0.8, 2),
+  basaltB: () => basaltBoulder(29, 1.3, 2), basaltCrag: () => basaltCrag(), columns: () => basaltColumns(), station: () => station(true),
+  outpost: () => station(false), palm: () => palm(), hut: () => hut(), containerShip: () => containerShip(),
+  tanker: () => tanker(), sailboat: () => sailboat(), berg: () => berg(), icebreaker: () => icebreaker(),
+  skiJump: () => skiJump(),
+};
+type KitName = keyof typeof KIT;
+const cache: Partial<Record<KitName, Part>> = {};
+/** Build whatever kit geometry isn't built yet, one part per piece (see kit/sliced). */
+export function* kitWork(): Work {
+  for (const k of Object.keys(KIT) as KitName[]) if (!cache[k]) { cache[k] = KIT[k](); yield; }
 }
-export const isKitGeometry = (g: THREE.BufferGeometry) => !!cache && Object.values(cache).includes(g);
+export function kit() {
+  finishWork(kitWork());
+  return cache as Record<KitName, Part>;
+}
+export const isKitGeometry = (g: THREE.BufferGeometry) => Object.values(cache).includes(g);
 
 /** Soft cloud-bank texture (drawn once): overlapping noisy puffs with a sunlit top-left and shaded base. */
 let cloudTex: THREE.CanvasTexture | null = null;

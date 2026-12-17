@@ -20,6 +20,7 @@ import { newFrame, Path } from './path';
 import { Post } from './post';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
+import { ObsidianTrack } from './obsidian';
 import { warmScene } from '../../kit/warmScene';
 import { nextFrame } from '../../kit/sliced';
 
@@ -39,6 +40,8 @@ export class CadenzaRenderer implements GameRenderer {
   private musicFx?: (fx: MusicFx) => void;
   /** Art pass on (snapshot `art`): the world is rebuilt when it flips. */
   private art = false;
+  /** The art pass road (else the shipped ribbon from `buildTrackMeshes`). */
+  private obsidian?: ObsidianTrack;
   /** The stage (world around the track): the city unless the art pass picks one per song. */
   private stageKind: StageKind = 'city';
   private hitOnsets: ReadonlyArray<{ t: number; band: number; s: number }> | null = null; private hitT = new Float64Array(0);
@@ -104,7 +107,7 @@ export class CadenzaRenderer implements GameRenderer {
   unmount() {
     this.musicFx?.({ degrade: 0 });
     this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove();
-    disposeObjects(this.scene); this.scene.clear();
+    disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
     this.post?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
   }
 
@@ -130,7 +133,8 @@ export class CadenzaRenderer implements GameRenderer {
     this.windowBucket = Math.floor(p / 30);
     const fromS = Math.max(0, this.windowBucket * 30 - 20), toS = Math.min(t.durationS, (this.windowBucket + 1) * 30 + 90);
     disposeObjects(this.world); this.world.clear();
-    this.world.add(buildTrackMeshes(this.path!, fromS, toS));
+    this.obsidian?.dispose(); this.obsidian = art ? new ObsidianTrack(this.path!, fromS, toS) : undefined;
+    this.world.add(this.obsidian ? this.obsidian.group : buildTrackMeshes(this.path!, fromS, toS));
     this.blocks = new Blocks(this.path!, fromS, toS, art);
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
@@ -267,6 +271,7 @@ export class CadenzaRenderer implements GameRenderer {
     U.uBuild.value = phase === 'build' ? Math.min(1, Math.max(0, since / Math.max(1, zone.t1 - zone.t0))) : 0;
     U.uFlash.value = opening ? Math.exp(-since * 1.8) * fx * preFx.flashScale : 0;
     this.stage?.update({ p, phase, since, onsets: t.onsets });
+    this.obsidian?.update(p);
 
     // craft on the (banked) track
     const dCraft = path.distAt(p);

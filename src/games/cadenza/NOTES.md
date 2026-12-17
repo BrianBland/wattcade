@@ -34,8 +34,11 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   (scenery r1f1); `jaws` = floor + ceiling analyser bars, ceiling closes in the build and rips open on the drop, a
   speaker cone in the gap, a sky ring per kick (scenery r2f2). Shared uniforms added for them: `uHits` (per-band onset
   envelopes from `track.onsets`), `uDrop`, `uBuild`, `uFlash`.
-  Still to port (Art Lab `cadenza/*` jam): obsidian track (deck, lane spectrogram, beat wave, VU ladders, iris gate,
-  cone tunnel), Lancer/Manta ribbons. Flag flip: Lancer becomes the starter and Triad takes Encore (unlocks swap).
+  `obsidian.ts` (art pass, track r2f1) replaces `buildTrackMeshes`: black glass deck with etched lanes and a dim
+  spectrogram of the song ahead (`bakeSpectrum`: 24 bins × 20 Hz over the window, a texture), shipped beat wave,
+  phrase ripple, VU ladders on the shoulders, an iris portal per phrase that opens over the last ~110 m, speaker-cone
+  ribs every 8 m in tunnels pumping on the kick. No walls / pylons / arches / tubes.
+  Still to port (Art Lab `cadenza/*` jam): Lancer/Manta ribbons. Flag flip: Lancer becomes the starter and Triad takes Encore (unlocks swap).
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a

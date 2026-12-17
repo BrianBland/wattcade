@@ -88,3 +88,20 @@ it('art pass stages: picked per song from a set offset, never the same twice in 
     expect(scene.children).toHaveLength(0);
   }
 });
+
+it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunnel ribs only in tunnels', async () => {
+  const { ObsidianTrack } = await import('../render/obsidian');
+  const track = longTrack(), path = new Path(track);
+  track.phrases = [20, 50, 400];
+  track.tunnel.fill(0);
+  for (let i = Math.floor(60 * track.hz); i < Math.floor(80 * track.hz); i++) track.tunnel[i] = 1;
+  const road = new ObsidianTrack(path, 0, 120);
+  const meshes = road.group.children;
+  expect(meshes.filter((o) => (o as THREE.Group).isGroup)).toHaveLength(2); // gates at 20 s and 50 s
+  const ribs = meshes.find((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
+  const shown = () => { let n = 0; const m = new THREE.Matrix4(); for (let i = 0; i < ribs.count; i++) { ribs.getMatrixAt(i, m); if (new THREE.Vector3().setFromMatrixScale(m).x > 0) n++; } return n; };
+  road.update(10); expect(shown()).toBe(0);
+  road.update(66); expect(shown()).toBeGreaterThan(5);
+  road.group.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array as ArrayLike<number>).every(Number.isFinite)).toBe(true); });
+  disposeObjects(road.group); road.dispose();
+});

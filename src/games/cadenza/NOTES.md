@@ -25,7 +25,10 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   (swells with the mids), high needle at 2.6 m (spins, flicks with the highs); `BAND_COLORS` = zone palette at full
   saturation (low accent 2, mid accent, high accent → white); 1–5 white value beads orbit in the vertex shader. Shipped
   mine. Dev: `/dev/cadenza.html?autopilot=1&sec=30&tune=artPass:1,mixer:1`.
-  Still to port (Art Lab `cadenza/*` jam): ship nozzle meters, Lancer becomes the starter
+  `mixerRig.ts` (while `s.mixer`, Triad): left pod = low, top = mid, right pod = high; 12-segment VU ring per nozzle,
+  band-coloured jet whose length is the meter; below the line the ring empties to a blinking red pip, the jet coughs
+  grey, smoke puffs. Hides the shared exhaust (`Craft.setExhaust`), lives in `Craft.hull`.
+  Still to port (Art Lab `cadenza/*` jam): Lancer becomes the starter
   and Triad takes Encore (unlocks swap when the flag flips), eclipse / speaker-jaws stages, obsidian track.
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,

@@ -247,6 +247,10 @@ export class Craft {
     this.trail.frustumCulled = false;
   }
   get trailMesh() { return this.trail; }
+  /** The hull group (local, unscaled hull coordinates) for add-ons such as Triad's mixer meters. */
+  get hull() { return this.ship; }
+  /** Show or hide the shared exhaust (flames + glow sprites), e.g. while band jets replace it. */
+  setExhaust(on: boolean) { for (const o of [...this.flames, ...this.plumes]) o.visible = on; }
 
   absorb(c: THREE.Color) { this.flashC.copy(c); this.flash = 1; this.kick = Math.min(1.6, this.kick + 0.5); this.punch.impulse(1.1); }
   greyHit() { this.hurt = 1; this.knock = 1; this.punch.impulse(-2.8); }

@@ -4,7 +4,8 @@ import { play } from '../../../audio/sfx';
 import { createTrauma, motionScale } from '../../../core/feel';
 import type { CadenzaSnapshot } from '../sim/sim';
 import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
-import { Blocks } from './blocks';
+import { Blocks, updateBandColors } from './blocks';
+import { MixerRig } from './mixerRig';
 import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
@@ -38,6 +39,8 @@ export class CadenzaRenderer implements GameRenderer {
   private musicFx?: (fx: MusicFx) => void;
   /** Art pass on (snapshot `art`): the world is rebuilt when it flips. */
   private art = false;
+  /** Triad's mixer meters, on the current craft (while `s.mixer`). */
+  private mixerRig?: MixerRig;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insetB = 0;
   private profile?: Readonly<Profile>;
@@ -258,6 +261,12 @@ export class CadenzaRenderer implements GameRenderer {
     const tier = s.chain >= 100 ? 3 : s.chain >= 50 ? 2 : s.chain >= 25 ? 1 : 0;
     const ms = motionScale(this.profile);
     this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms }, this.fr.r, this.fr.u);
+    // Triad's mixer meters on the nozzles (while the mixer is on)
+    if (s.mixer && s.ship === 'triad') {
+      if (this.mixerRig?.craft !== this.craft) { this.mixerRig?.remove(); this.mixerRig = new MixerRig(this.craft); }
+      updateBandColors(U.uAcc.value, U.uAcc2.value);
+      this.mixerRig.update(tNow, s.mixer, U.uBands.value, beat * fx);
+    } else if (this.mixerRig) { if (this.mixerRig.craft === this.craft) this.mixerRig.remove(); this.mixerRig = undefined; }
     this.musicFx?.({ degrade: under, ...(s.mixer ? { bands: s.mixer.levels } : {}) });
 
     // blocks

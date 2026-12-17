@@ -42,4 +42,4 @@ the engine's Web Audio scheduling is checked with Playwright in the Music Lab.
 Online: ≤12 h, app-wide config; `RollingQueue` loads/merges overlapping 30s windows, evicts PCM, fixes estimated crossfades.
 The default analyzed buffer is 180s (120–240s); old shorter preferences migrate to 120s.
 `MixEngine.load(plan, ranges)` schedules chunks, holds clocks below 90s analyzed lead, and resumes at 120s (clipped at queue end).
-Smooth lowpass FX. Setup: docs/CADENZA_STREAMING.md.
+Game FX (`setFx`): smooth lowpass (`degrade`) and a band split (`bands`, `player/bandSplit.ts`: LR4 at 250 Hz / 3.5 kHz, −36 dB floor, dry bypass while all bands are full). Setup: docs/CADENZA_STREAMING.md.

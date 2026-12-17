@@ -3,6 +3,7 @@ import { progTime } from '../mix/plan';
 import type { RangeSource } from '../online/rolling';
 import { STREAM_PAUSE_LEAD_S, STREAM_RESUME_LEAD_S } from '../online/buffer';
 import { scheduleDeck, type ParamEvent } from './schedule';
+import { bandLevels, buildBandSplit, type BandSplit } from './bandSplit';
 
 /**
  * Plays a MixPlan from decoded buffers on the AudioContext clock (browser only).
@@ -15,7 +16,7 @@ import { scheduleDeck, type ParamEvent } from './schedule';
  * there is nothing to correct. Only the current and next songs are kept decoded (~85 MB each).
  *
  * Deck: source → low shelf → peaking mid → high shelf → gain → master; echo send from the EQ into a feedback delay.
- * Master → game FX (gentle lowpass) → out. FX are bypassed (flat) unless a game sets them.
+ * Master → game FX (band split, gentle lowpass) → out. FX are bypassed (flat) unless a game sets them.
  */
 export interface EngineOpts {
   resolveUrl(id: string): Promise<string>;
@@ -85,8 +86,8 @@ function apply(param: AudioParam, evs: ParamEvent[]) {
 export class MixEngine {
   readonly ctx: AudioContext;
   private master: GainNode;
-  private fx: { lp: BiquadFilterNode } | null = null;
-  private fxDegrade = 0;
+  private fx: { lp: BiquadFilterNode; split: BandSplit } | null = null;
+  private fxDegrade = 0; private fxBands = '1.000,1.000,1.000';
   private decks: Deck[] = [];
   private plan: MixPlan | null = null;
   private ranges: RangeSource | undefined;
@@ -135,20 +136,26 @@ export class MixEngine {
   onEnded(cb: () => void): () => void { this.endedCbs.add(cb); return () => { this.endedCbs.delete(cb); }; }
   setVolume(v: number): void { const g = this.master.gain; g.cancelScheduledValues(0); g.setTargetAtTime(Math.max(0, Math.min(1, v)), this.ctx.currentTime, 0.05); }
 
-  /** Underpowered riding gently muffles music, without hard gain modulation or bit crushing. */
-  setFx(o: { degrade: number }): void {
-    const d = Number.isFinite(o.degrade) ? Math.max(0, Math.min(1, o.degrade)) : 0, fx = this.fx;
-    if (!fx || Math.abs(d - this.fxDegrade) < 0.005) return;
+  /** Underpowered riding gently muffles music, without hard gain modulation or bit crushing. `bands` (0..1 each) fades
+   *  the low / mid / high band out (a game's band meters); absent = all full. */
+  setFx(o: { degrade: number; bands?: readonly [number, number, number] }): void {
+    const fx = this.fx;
+    if (!fx) return;
+    const now = this.ctx.currentTime, levels = bandLevels(o.bands), key = levels.map((l) => l.toFixed(3)).join();
+    if (key !== this.fxBands) { this.fxBands = key; fx.split.setLevels(levels, now); }
+    const d = Number.isFinite(o.degrade) ? Math.max(0, Math.min(1, o.degrade)) : 0;
+    if (Math.abs(d - this.fxDegrade) < 0.005) return;
     this.fxDegrade = d;
-    fx.lp.frequency.setTargetAtTime(20000 * Math.pow(3000 / 20000, d), this.ctx.currentTime, 0.08);
+    fx.lp.frequency.setTargetAtTime(20000 * Math.pow(3000 / 20000, d), now, 0.08);
   }
   private buildFx(): AudioNode | null {
     const c = this.ctx;
     if (typeof c.createBiquadFilter !== 'function') return null;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = 0.7;
     lp.connect(c.destination);
-    this.fx = { lp };
-    return lp;
+    const split = buildBandSplit(c, lp);
+    this.fx = { lp, split };
+    return split.input;
   }
 
   /** Program position the rider is *hearing* (output latency and calibration removed), or null before it starts. */

@@ -364,7 +364,11 @@ export interface MediaTimeline {
   frozenUntilS?: Seconds;
 }
 /** Effects a music game's renderer may put on the playing music (present in mount ctx only when music is playing). Reset on exit. */
-export interface MusicFx { /** 0..1: muffle, sputter and crunch the music (a failing signal). */ degrade: number }
+export interface MusicFx {
+  /** 0..1: muffle, sputter and crunch the music (a failing signal). */ degrade: number;
+  /** Low / mid / high band levels 0..1 (1 = full; 0 = that band drops out). Absent = all full. */
+  bands?: readonly [number, number, number];
+}
 export interface MediaContext {
   timeline: MediaTimeline;
   /** Program position. Advances with the sim clock once the music is running (not during a pre-game menu). */

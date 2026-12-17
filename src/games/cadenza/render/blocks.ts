@@ -12,10 +12,22 @@ export const blockTier = (color: number) => Math.max(0, color) / (COLOR_POINTS.l
 /** How far the top-value block runs toward white (× tier²). */
 export const BLOCK_WHITE = 0.25;
 const WHITE = new THREE.Color('#ffffff');
-/** A block's colour right now (for effects that leave the shader: absorb flash, miss shards). */
-export function blockColor(color: number, out = new THREE.Color()): THREE.Color {
+/**
+ * Band pickups (art pass): each band's colour comes from the zone palette, pushed to full saturation so a dull second
+ * accent still separates: low = accent 2, mid = accent, high = accent run toward white. Updated once a frame.
+ */
+export const BAND_COLORS: [THREE.Color, THREE.Color, THREE.Color] = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
+const hsl = { h: 0, s: 0, l: 0 };
+const vivid = (c: THREE.Color, l: number) => { c.getHSL(hsl); return c.setHSL(hsl.h, 1, l); };
+export function updateBandColors(acc: THREE.Color, acc2: THREE.Color) {
+  vivid(BAND_COLORS[0].copy(acc2), 0.5);
+  vivid(BAND_COLORS[1].copy(acc), 0.55);
+  vivid(BAND_COLORS[2].copy(acc), 0.6).lerp(WHITE, 0.45);
+}
+/** A block's colour right now (for effects that leave the shader: absorb flash, miss shards). `band` = band pickups. */
+export function blockColor(color: number, out = new THREE.Color(), band?: number): THREE.Color {
   const t = blockTier(color);
-  return out.copy(U.uAcc.value).lerp(WHITE, BLOCK_WHITE * t * t);
+  return out.copy(band === undefined ? U.uAcc.value : BAND_COLORS[band] ?? BAND_COLORS[1]).lerp(WHITE, BLOCK_WHITE * t * t);
 }
 /** Hazards are dark obsidian spiked mines with high-contrast strobing white/crimson tips. */
 const MINE_HOT = new THREE.Color('#ffffff'), MINE_DARK = new THREE.Color('#14141e');
@@ -45,6 +57,75 @@ void main() {
   vec3 c = col * (0.18 + 0.28 * core + (0.85 + 0.35 * vTier) * rim) * (0.85 + 0.3 * vTier) * (1.0 + 0.25 * uBeat);
   gl_FragColor = vec4(mix(c, uFog, smoothstep(uNear, uFar, vDepth) * 0.9), 1.0);
 }`;
+
+/**
+ * Band pickups (art pass): frosted glass in the band's colour. Low = a cube on the road that squashes on the beat;
+ * mid = a faceted orb at chest height that swells with the mids; high = a tall needle up high, spinning, flicking with
+ * the highs. Distinct outlines (square / round / needle) so the band reads at a glance.
+ */
+const BAND_Y = [0.75, 1.5, 2.6] as const;
+const FROST_VS = /* glsl */ `
+attribute float aPhase; attribute vec3 aBary;
+uniform float uBand;
+varying vec2 vUv; varying vec3 vBary; varying float vTier; varying float vDepth; varying vec3 vN; varying vec3 vView;
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0., -s, 0., 1., 0., s, 0., c); }
+void main() {
+  vUv = uv; vBary = aBary; vTier = instanceColor.r;
+  vec3 p = position, n = normal;
+  float bob = 0.0;
+  if (uBand < 0.5) {         // low: squash on the kick
+    float sq = 0.3 * uBeat * uMotion;
+    p *= vec3(1.0 + 0.5 * sq, 1.0 - sq, 1.0 + 0.5 * sq); p.y -= 0.475 * sq;
+    mat3 r = rotY(uTime * 0.8 + aPhase); p = r * p; n = r * n;
+  } else if (uBand < 1.5) {  // mid: swell with the mids
+    p *= 1.0 + 0.25 * uBands.y * uMotion;
+    mat3 r = rotY(uTime * 1.2 + aPhase); p = r * p; n = r * n; bob = 0.12 * sin(uTime * 3.0 + aPhase);
+  } else {                   // high: needle, flicking with the highs
+    p *= vec3(0.55, 1.9, 0.55) * (0.9 + 0.35 * uBands.z * uMotion);
+    mat3 r = rotY(uTime * 4.0 + aPhase); p = r * p; n = r * n; bob = 0.18 * sin(uTime * 4.5 + aPhase);
+  }
+  p.y += bob;
+  vN = normalize(normalMatrix * n);
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0); vView = mv.xyz; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+}`;
+const frostFs = (rim: 'uv' | 'bary') => /* glsl */ `
+uniform vec3 uCol; uniform float uWhite;
+varying vec2 vUv; varying vec3 vBary; varying float vTier; varying float vDepth; varying vec3 vN; varying vec3 vView;
+void main() {
+  float e = ${rim === 'uv' ? 'min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y))' : 'min(vBary.x, min(vBary.y, vBary.z)) * 1.5'};
+  float edge = 1.0 - smoothstep(0.03, 0.12, e);
+  float ndv = abs(dot(normalize(vN), normalize(-vView))), fr = pow(1.0 - ndv, 2.0);
+  float key = 0.75 + 0.25 * normalize(vN).y;
+  vec3 c0 = mix(uCol, hue2rgb(fract(vDepth * 0.004 + uTime * 0.12 + vTier * 0.2)), uAcid * 0.5);
+  vec3 c1 = mix(c0, vec3(1.0), uWhite * vTier * vTier);
+  float glow = (1.0 + 0.25 * uBeat) * (0.85 + 0.25 * vTier);
+  // milky body, denser mid-face (light scattering inside), whiter skin at grazing angles, neon rim
+  vec3 c = c1 * (0.42 + 0.35 * ndv * ndv) * key * glow + mix(c1, vec3(1.0), 0.35) * fr * 0.45 + c1 * edge * (0.75 + 0.2 * vTier) * glow;
+  float a = clamp(0.82 + 0.3 * fr + edge, 0.0, 1.0);
+  gl_FragColor = vec4(mix(c, uFog, smoothstep(uNear, uFar, vDepth) * 0.9), a);
+}`;
+/** Value beads: 1–5 white beads orbiting each band pickup (instance = one bead; aOrbit = phase, slot, count, radius). */
+const BEAD_VS = /* glsl */ `
+attribute vec4 aOrbit;
+varying float vDepth;
+void main() {
+  float a = uTime * 2.2 + aOrbit.x + aOrbit.y / aOrbit.z * 6.2832;
+  vec3 p = position + vec3(cos(a) * aOrbit.w, 0.0, sin(a) * aOrbit.w * 0.6);
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+}`;
+const BEAD_FS = /* glsl */ `
+varying float vDepth;
+void main() { gl_FragColor = vec4(mix(vec3(0.95), uFog, smoothstep(uNear, uFar, vDepth) * 0.9), 1.0); }`;
+const BEAD_R = [0.95, 0.85, 0.75] as const;
+function withBary(g: THREE.BufferGeometry) {
+  const n = g.index ? g.toNonIndexed() : g, c = n.getAttribute('position').count, a = new Float32Array(c * 3);
+  for (let i = 0; i < c; i++) a[i * 3 + (i % 3)] = 1;
+  n.setAttribute('aBary', new THREE.BufferAttribute(a, 3));
+  return n;
+}
+const bandGeometry = (b: number) => b === 0 ? withBary(new THREE.BoxGeometry(0.95, 0.95, 0.95)) : withBary(b === 1 ? new THREE.IcosahedronGeometry(0.6, 1) : new THREE.OctahedronGeometry(0.42, 0));
+const frostMaterial = (b: number) => shader(FROST_VS, frostFs(b === 0 ? 'uv' : 'bary'),
+  { uBand: { value: b }, uCol: { value: BAND_COLORS[b] }, uWhite: { value: BLOCK_WHITE } }, { transparent: true, side: THREE.FrontSide });
 
 /** Mines: a jagged stellated ball. aTip = 0 at the core, 1 at a spike's point; aEdge = 1 on a spike's edges. */
 const MINE_VS = /* glsl */ `
@@ -123,39 +204,69 @@ const SLOW = { v0: 3, accel: 24, life: 0.5, spread: 2, drag: 1.6 };
 /** Blocks on the track, collected blocks flying into the ship, misses shattering into shards. */
 export class Blocks {
   readonly group = new THREE.Group();
-  private cubes: THREE.InstancedMesh; private mines: THREE.InstancedMesh;
-  /** Block index → instance index in its mesh (cubes or mines). */
+  /** Pickup meshes: one glass cube for all (classic), or one per band (art pass: cube / orb / needle). */
+  private gems: THREE.InstancedMesh[]; private mines: THREE.InstancedMesh;
+  /** Band pickups' value beads, and each block's first bead (-1 = none). */
+  private beads: THREE.InstancedMesh | null = null; private beadAt: Int32Array;
+  /** Block index → instance index in its mesh (its gem mesh or mines). */
   private slot: Int32Array; private visible: number[];
   private shards: THREE.InstancedMesh; private pool: Shard[] = []; private free: number[] = [];
   private prev: Uint8Array; private flies: Fly[] = []; private primed = false;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private fr = newFrame();
   private home: Float32Array; private tier = new THREE.Color(); private c = new THREE.Color();
-  constructor(private path: Path, fromS = 0, toS = path.track.durationS) {
+  constructor(private path: Path, fromS = 0, toS = path.track.durationS, private readonly banded = false) {
     const t = path.track;
     this.visible = t.blocks.flatMap((b, k) => b.t >= fromS && b.t <= toS ? [k] : []);
-    const nMine = this.visible.filter((k) => t.blocks[k].color < 0).length, nCube = this.visible.length - nMine;
-    const cubeGeo = new THREE.BoxGeometry(0.95, 0.95, 0.95), mineGeo = mineGeometry();
-    this.cubes = new THREE.InstancedMesh(cubeGeo, shader(CUBE_VS, CUBE_FS, { uWhite: { value: BLOCK_WHITE } }), Math.max(1, nCube));
+    const gemOf = (k: number) => (banded ? t.blocks[k].band ?? 1 : 0);
+    const nGems = banded ? 3 : 1, counts = new Array<number>(nGems).fill(0);
+    let nMine = 0, nBead = 0;
+    for (const k of this.visible) { const b = t.blocks[k]; if (b.color < 0) nMine++; else { counts[gemOf(k)]++; if (banded) nBead += b.color + 1; } }
+    this.gems = counts.map((n, g) => {
+      const geo = banded ? bandGeometry(g) : new THREE.BoxGeometry(0.95, 0.95, 0.95);
+      const mesh = new THREE.InstancedMesh(geo, banded ? frostMaterial(g) : shader(CUBE_VS, CUBE_FS, { uWhite: { value: BLOCK_WHITE } }), Math.max(1, n));
+      mesh.frustumCulled = false;
+      return mesh;
+    });
+    const mineGeo = mineGeometry();
     this.mines = new THREE.InstancedMesh(mineGeo, mineMaterial(), Math.max(1, nMine));
-    const cubePhase = new Float32Array(Math.max(1, nCube)), minePhase = new Float32Array(Math.max(1, nMine));
+    const gemPhase = counts.map((n) => new Float32Array(Math.max(1, n))), minePhase = new Float32Array(Math.max(1, nMine));
     this.slot = new Int32Array(t.blocks.length).fill(-1);
+    this.beadAt = new Int32Array(t.blocks.length).fill(-1);
     this.home = new Float32Array(t.blocks.length * 3);
-    let ci = 0, mi = 0;
+    const orbit = new Float32Array(Math.max(1, nBead) * 4);
+    if (banded) {
+      this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0), shader(BEAD_VS, BEAD_FS), Math.max(1, nBead));
+      this.beads.frustumCulled = false;
+    }
+    const next = new Array<number>(nGems).fill(0);
+    let mi = 0, bi = 0;
     this.visible.forEach((k) => {
-      const b = t.blocks[k];
-      const mine = b.color < 0, i = mine ? mi++ : ci++;
-      this.slot[k] = i; (mine ? minePhase : cubePhase)[i] = (k * 2.399) % 6.283;
-      path.point(path.distAt(b.t), b.lane, mine ? 1.0 : 0.75, this.fr, this.v);
+      const b = t.blocks[k], mine = b.color < 0, g = gemOf(k);
+      const i = mine ? mi++ : next[g]++, phase = (k * 2.399) % 6.283;
+      this.slot[k] = i; (mine ? minePhase : gemPhase[g])[i] = phase;
+      path.point(path.distAt(b.t), b.lane, mine ? 1.0 : banded ? BAND_Y[g] : 0.75, this.fr, this.v);
       this.home.set([this.v.x, this.v.y, this.v.z], k * 3);
       this.place(k, this.v, 1);
-      if (!mine) { const t = blockTier(b.color); this.cubes.setColorAt(i, this.tier.setRGB(t, t, t)); }
+      if (mine) return;
+      const tr = blockTier(b.color); this.gems[g].setColorAt(i, this.tier.setRGB(tr, tr, tr));
+      if (!this.beads) return;
+      this.beadAt[k] = bi;
+      for (let j = 0; j <= b.color; j++, bi++) {
+        orbit.set([phase, j, b.color + 1, BEAD_R[g]], bi * 4);
+        this.beads.setMatrixAt(bi, this.m.makeTranslation(this.v.x, this.v.y, this.v.z));
+      }
     });
-    if (!nCube) this.cubes.setColorAt(0, this.tier.setRGB(0, 0, 0));
-    if (!nCube) this.cubes.setMatrixAt(0, this.m.makeScale(0, 0, 0));
+    this.gems.forEach((mesh, g) => {
+      if (!counts[g]) { mesh.setColorAt(0, this.tier.setRGB(0, 0, 0)); mesh.setMatrixAt(0, this.m.makeScale(0, 0, 0)); }
+      mesh.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(gemPhase[g], 1));
+    });
     if (!nMine) this.mines.setMatrixAt(0, this.m.makeScale(0, 0, 0));
-    cubeGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(cubePhase, 1));
+    if (this.beads) {
+      if (!nBead) this.beads.setMatrixAt(0, this.m.makeScale(0, 0, 0));
+      this.beads.geometry.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(orbit, 4));
+    }
     mineGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(minePhase, 1));
-    this.cubes.frustumCulled = false; this.mines.frustumCulled = false;
+    this.mines.frustumCulled = false;
     this.prev = new Uint8Array(t.blocks.length);
     const SH = 900;
     this.shards = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), SH);
@@ -164,14 +275,28 @@ export class Blocks {
       this.free.push(i); this.shards.setMatrixAt(i, this.m.makeScale(0, 0, 0)); this.shards.setColorAt(i, WHITE);
     }
     this.shards.frustumCulled = false;
-    this.group.add(this.cubes, this.mines, this.shards);
+    this.group.add(...this.gems, this.mines, this.shards);
+    if (this.beads) this.group.add(this.beads);
   }
 
+  private meshOf(k: number) {
+    const b = this.path.track.blocks[k];
+    return b.color < 0 ? this.mines : this.gems[this.banded ? b.band ?? 1 : 0];
+  }
   private place(k: number, at: THREE.Vector3, scale: number) {
     if (this.slot[k] < 0) return;
-    const mesh = this.path.track.blocks[k].color < 0 ? this.mines : this.cubes;
-    mesh.setMatrixAt(this.slot[k], this.m.compose(at, this.q.identity(), this.s.set(scale, scale, scale)));
+    this.meshOf(k).setMatrixAt(this.slot[k], this.m.compose(at, this.q.identity(), this.s.set(scale, scale, scale)));
   }
+  /** Value beads go with their pickup (hidden once it is caught or missed; back on a restart). */
+  private showBeads(k: number, on: boolean) {
+    const at = this.beadAt[k];
+    if (at < 0 || !this.beads) return;
+    const n = this.path.track.blocks[k].color + 1;
+    for (let j = 0; j < n; j++) this.beads.setMatrixAt(at + j, on ? this.m.makeTranslation(this.home[k * 3], this.home[k * 3 + 1], this.home[k * 3 + 2]) : this.m.makeScale(0, 0, 0));
+    this.beads.instanceMatrix.needsUpdate = true;
+  }
+  /** Colour of block k's pickup (band colour in the art pass). */
+  private colorOf(k: number) { const b = this.path.track.blocks[k]; return blockColor(b.color, this.c, this.banded ? b.band : undefined); }
   private homeOf(k: number) { return this.v.set(this.home[k * 3], this.home[k * 3 + 1], this.home[k * 3 + 2]); }
 
   /** Burst of free-flying shards from `at` with colour `c`; `push` biases their direction (e.g. along the track). */
@@ -203,7 +328,7 @@ export class Blocks {
 
   /** A missed block cracks into a 3×3×3 of pieces against the viscous wall at the craft, then drifts back past it. */
   private crumble(k: number, c: THREE.Color) {
-    const b = this.path.track.blocks[k], lx0 = b.lane * LW, ly0 = 0.75;
+    const b = this.path.track.blocks[k], lx0 = b.lane * LW, ly0 = this.banded ? BAND_Y[b.band ?? 1] : 0.75;
     for (let gx = -1; gx <= 1; gx++) for (let gy = -1; gy <= 1; gy++) for (let gz = -1; gz <= 1; gz++) {
       if (!this.free.length) break;
       const id = this.free.pop()!, sh = this.pool[id];
@@ -225,15 +350,17 @@ export class Blocks {
   update(state: Uint8Array, craft: THREE.Vector3, dCraft: number, fwd: THREE.Vector3, speed: number, dt: number, now: number,
     on: { absorb(c: THREE.Color): void; greyHit(): void }) {
     const t = this.path.track;
+    if (this.banded) updateBandColors(U.uAcc.value, U.uAcc2.value);
     if (!this.primed) { // first frame (mount mid-ride): show the current state without replaying history
       this.primed = true;
-      for (const k of this.visible) { this.prev[k] = state[k]; if (state[k] !== BLOCK.AHEAD && state[k] !== BLOCK.GREY_DODGED) this.place(k, this.v, 0); }
+      for (const k of this.visible) { this.prev[k] = state[k]; if (state[k] !== BLOCK.AHEAD && state[k] !== BLOCK.GREY_DODGED) { this.place(k, this.v, 0); this.showBeads(k, false); } }
     }
     for (const k of this.visible) {
       const st = state[k];
       if (st === this.prev[k]) continue;
       this.prev[k] = st;
-      const b = t.blocks[k], c = b.color >= 0 ? blockColor(b.color, this.c) : MINE_DARK;
+      const b = t.blocks[k], c = b.color >= 0 ? this.colorOf(k) : MINE_DARK;
+      if (b.color >= 0) this.showBeads(k, st === BLOCK.AHEAD);
       if (st === BLOCK.HIT) this.flies.push({ i: k, t0: now, from: this.homeOf(k).clone() });
       else if (st === BLOCK.MISS) { this.crumble(k, c); this.place(k, this.v, 0); }
       else if (st === BLOCK.GREY_HIT) { this.shatter(this.homeOf(k).clone(), MINE_DARK, 40, 11, this.s.copy(fwd).multiplyScalar(speed * 0.7)); this.place(k, this.v, 0); on.greyHit(); }
@@ -243,12 +370,13 @@ export class Blocks {
     // collected blocks zip into the ship
     this.flies = this.flies.filter((f) => {
       const a = (now - f.t0) / 0.14;
-      if (a >= 1) { this.place(f.i, this.v, 0); const b = t.blocks[f.i]; on.absorb(blockColor(b.color, this.c)); return false; }
+      if (a >= 1) { this.place(f.i, this.v, 0); on.absorb(this.colorOf(f.i)); return false; }
       this.v.copy(f.from).lerp(craft, a * a);
       this.place(f.i, this.v, 1 - 0.7 * a);
       return true;
     });
-    this.cubes.instanceMatrix.needsUpdate = true; this.mines.instanceMatrix.needsUpdate = true;
+    for (const g of this.gems) g.instanceMatrix.needsUpdate = true;
+    this.mines.instanceMatrix.needsUpdate = true;
     // shards: free ones tumble, fall and shrink; track ones ooze back past the ship, separating as they go
     let any = false;
     for (let i = 0; i < this.pool.length; i++) {

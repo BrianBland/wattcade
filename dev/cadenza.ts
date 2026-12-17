@@ -15,6 +15,10 @@ const session = createGameSession({
   game: module, profile, input: q.get('autopilot') ? new NullInput() : hub, fake: { script: q.get('script') ?? 'target-follow' },
   media: { timeline }, simOpts: { ...(q.get('autopilot') ? { autopilot: true } : {}), ...(q.get('menu') ? {} : { difficulty: q.get('diff') ?? 'pro' }) },
 });
+// tune=artPass:1,mixer:1 sets cadenza tunables (1/0 = on/off) before the ride starts
+for (const kv of (q.get('tune') ?? '').split(',').filter(Boolean)) {
+  const [k, v] = kv.split(':'); session.tuning.set(`cadenza.${k}`, v === '1' ? true : v === '0' ? false : Number(v));
+}
 session.step(Math.round(Number(q.get('sec') ?? 0) * 30));
 const app = document.getElementById('app')!, bar = document.getElementById('hudfake')!;
 bar.style.height = `${inset}px`;

@@ -36,6 +36,8 @@ export class CadenzaRenderer implements GameRenderer {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 4 / 3, 0.3, 2000);
   private musicFx?: (fx: MusicFx) => void;
+  /** Art pass on (snapshot `art`): the world is rebuilt when it flips. */
+  private art = false;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insetB = 0;
   private profile?: Readonly<Profile>;
@@ -113,7 +115,8 @@ export class CadenzaRenderer implements GameRenderer {
     this.streakPos.set([x, y, z, x, y, z - 3 - Math.random() * 7], i * 6);
   }
 
-  private build(t: Track, p: number) {
+  private build(t: Track, p: number, art = false) {
+    this.art = art;
     const trackChanged = t !== this.track;
     if (trackChanged) { this.path = new Path(t); this.lastRecap = -2; }
     this.track = t;
@@ -122,7 +125,7 @@ export class CadenzaRenderer implements GameRenderer {
     const fromS = Math.max(0, this.windowBucket * 30 - 20), toS = Math.min(t.durationS, (this.windowBucket + 1) * 30 + 90);
     disposeObjects(this.world); this.world.clear();
     this.world.add(buildTrackMeshes(this.path!, fromS, toS));
-    this.blocks = new Blocks(this.path!, fromS, toS);
+    this.blocks = new Blocks(this.path!, fromS, toS, art);
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
     this.city?.removeFrom(this.scene);
@@ -143,7 +146,7 @@ export class CadenzaRenderer implements GameRenderer {
   /** The ship model and the stretch of track around `p` for this snapshot. */
   private syncWorld(s: CadenzaSnapshot, p: number) {
     this.ensureCraft(s.ship);
-    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket) this.build(s.track, p);
+    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art) this.build(s.track, p, !!s.art);
   }
 
   /** The ship model (`ship`, else the one chosen at mount), built on first need and swapped when the ship changes. */

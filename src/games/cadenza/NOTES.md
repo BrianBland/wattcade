@@ -20,7 +20,12 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   coincident ones go to the band least used over the last 8 blocks; rng-free). `mixer.ts`: low/mid/high meters drain
   0.035/s while their band plays (a block within 4 s), −0.06 per miss, +0.09 per catch; below `mixerLow` 0.25 the band
   fades out of the music (`MusicFx.bands` → media band split, LR4 at 250 Hz / 3.5 kHz). Perfect play bottoms near 0.7.
-  Still to port (Art Lab `cadenza/*` jam): band-coloured frosted pickups, ship nozzle meters, Lancer becomes the starter
+- **Art pass (in development, tunable `artPass` off; snapshot `art`, the renderer rebuilds on a flip):** `Blocks(…, banded)`
+  = frosted band pickups (Art Lab pickups r5f1): low cube on the road (squashes on the beat), mid faceted orb at 1.5 m
+  (swells with the mids), high needle at 2.6 m (spins, flicks with the highs); `BAND_COLORS` = zone palette at full
+  saturation (low accent 2, mid accent, high accent → white); 1–5 white value beads orbit in the vertex shader. Shipped
+  mine. Dev: `/dev/cadenza.html?autopilot=1&sec=30&tune=artPass:1,mixer:1`.
+  Still to port (Art Lab `cadenza/*` jam): ship nozzle meters, Lancer becomes the starter
   and Triad takes Encore (unlocks swap when the flag flips), eclipse / speaker-jaws stages, obsidian track.
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,

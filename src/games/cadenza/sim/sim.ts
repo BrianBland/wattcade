@@ -67,6 +67,8 @@ export interface CadenzaSnapshot {
   cues: Cue[];
   /** Finished songs, oldest first (the renderer shows the newest as a recap card). */
   recaps: SongRecap[];
+  /** The art pass (tunable `artPass`, in development): band pickups, … */
+  art: boolean;
   /** Triad's mixer (null when off): band meters 0..1 (low, mid, high), the music level per band, the fade-out line. */
   mixer: { meters: [number, number, number]; levels: [number, number, number]; low: number } | null;
   hooks: { powerFtp: number };
@@ -104,6 +106,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     ergLaunchRpm: t.num('ergLaunchRpm', 90, 70, 115, 5, 'Target cadence (rpm) for a Great launch in ERG mode (1.15× = Perfect)'),
     ergCadenceSmoothS: t.num('ergCadenceSmoothS', 0.4, 0, 2, 0.05, 'ERG cadence smoothing window (s; faster than 3 s average for 2.6 s launches)'),
     mixer: t.bool('mixer', false, 'Triad mixer (in development): low / mid / high meters; a band drops out of the music when its meter runs low'),
+    artPass: t.bool('artPass', false, 'Art pass (in development): frosted band pickups (cube low / orb mid / needle high)'),
     mixerDrain: t.num('mixerDrain', MX.drain, 0, 0.3, 0.005, 'Mixer: meter lost per second while its band is playing'),
     mixerFill: t.num('mixerFill', MX.fill, 0, 0.5, 0.01, 'Mixer: meter gained per caught block of that band'),
     mixerMiss: t.num('mixerMiss', MX.miss, 0, 0.5, 0.01, 'Mixer: meter lost per missed block of that band'),
@@ -466,6 +469,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
         },
         song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}) } : null,
         difficulty, mode, reducedFlash, cues, recaps,
+        art: tun.artPass(),
         mixer: tun.mixer() && ship === 'triad' ? { meters: [...meters] as Meters, levels: bandLevels(meters, tun.mixerLow()), low: tun.mixerLow() } : null,
         // The fake rider prepares during the countdown, just as a rider can now do without an over-power warning.
         hooks: { powerFtp: lastEffort.countdown ? ZONE_FLOOR[DIFF[difficulty].dropZone] + 0.03

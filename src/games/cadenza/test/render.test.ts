@@ -45,3 +45,26 @@ it('releases shared geometry/materials once and instance buffers for every remov
   expect(td).toHaveBeenCalledTimes(1); expect(gd).toHaveBeenCalledTimes(1); expect(md).toHaveBeenCalledTimes(1);
   expect(ad).toHaveBeenCalledTimes(1); expect(bd).toHaveBeenCalledTimes(1);
 });
+
+it('art pass: one frosted mesh per band, value beads per pickup, beads hidden once caught', async () => {
+  const { BLOCK } = await import('../sim/sim');
+  const track = longTrack(), path = new Path(track);
+  track.blocks = [
+    { t: 30, lane: 0, color: 0, zone: 0, band: 0 }, { t: 31, lane: 1, color: 4, zone: 0, band: 2 },
+    { t: 32, lane: -1, color: 2, zone: 0, band: 2 }, { t: 33, lane: 0, color: -1, zone: 0, band: 1 },
+  ];
+  const blocks = new Blocks(path, 0, 120, true), meshes = blocks.group.children as THREE.InstancedMesh[];
+  // low / mid / high gems, the mine, shards, beads
+  expect(meshes.slice(0, 3).map((m) => m.count)).toEqual([1, 1, 2]);
+  const beads = meshes.at(-1)!;
+  expect(beads.count).toBe(1 + 5 + 3);
+  const scale = (i: number) => { const m = new THREE.Matrix4(); beads.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixScale(m).x; };
+  expect(scale(1)).toBe(1);
+  const state = new Uint8Array(4), on = { absorb: vi.fn(), greyHit: vi.fn() }, v = new THREE.Vector3();
+  blocks.update(state, v, 0, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0, on);
+  state[1] = BLOCK.HIT;
+  blocks.update(state, v, 0, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0.01, on);
+  for (let i = 1; i <= 5; i++) expect(scale(i)).toBe(0);
+  expect(scale(0)).toBe(1);
+  disposeObjects(blocks.group);
+});

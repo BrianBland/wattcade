@@ -134,6 +134,13 @@ export interface Stage3D {
   exposure?: number;
   /** Default ground disc under the variant (default true). */
   ground?: boolean;
+  /** Camera clip planes (default: from the variants' size). Set for big scenery (a city, a sky dome) around a small asset. */
+  clip?: { near: number; far: number };
+  /**
+   * The game's post-processing (bloom, lens…), built once per stage: `render(w, h)` draws `scene` through `camera` into the
+   * current tile (CSS px), ending on the screen pass so it lands in the tile's viewport. Tone mapping follows Look.
+   */
+  post?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): { render(w: number, h: number): void; dispose?(): void };
 }
 
 export interface Study3D extends StudyBase {

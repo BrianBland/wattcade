@@ -57,6 +57,7 @@ export class Stage3D {
   private center = new THREE.Vector3();
   private ray = new THREE.Raycaster();
   private baseFov = 35;
+  private post?: { render(w: number, h: number): void; dispose?(): void };
   dirty = true;
 
   constructor(private host: HTMLElement, private study: Study3D) {
@@ -125,7 +126,8 @@ export class Stage3D {
       this.camera.position.set(
         this.center.x + d * Math.cos(el) * Math.sin(az), this.center.y + d * Math.sin(el), this.center.z + d * Math.cos(el) * Math.cos(az));
     }
-    this.camera.near = this.radius * 0.02; this.camera.far = this.radius * 400;
+    const clip = this.study.stage?.clip;
+    this.camera.near = clip?.near ?? this.radius * 0.02; this.camera.far = clip?.far ?? this.radius * 400;
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.dirty = true;
@@ -282,7 +284,10 @@ export class Stage3D {
       const x0 = tile.x + (tile.clipX0 ?? 0), x1 = tile.x + (tile.clipX1 ?? tile.w);
       renderer.setViewport(tile.x, H - tile.y - tile.h, tile.w, tile.h);
       renderer.setScissor(x0, H - tile.y - tile.h, Math.max(0, x1 - x0), tile.h);
-      renderer.render(this.scene, this.camera);
+      if (this.study.stage?.post) {
+        this.post ??= this.study.stage.post(renderer, this.scene, this.camera);
+        this.post.render(tile.w, tile.h);
+      } else renderer.render(this.scene, this.camera);
     }
     for (const v of this.variants.values()) v.group.visible = false;
     this.dirty = false;
@@ -336,6 +341,7 @@ export class Stage3D {
       });
     }
     this.env?.dispose();
+    this.post?.dispose?.();
     this.renderer.dispose();
     this.canvas.remove();
   }

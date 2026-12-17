@@ -8,16 +8,31 @@
 //   Alive she also gives birth (as in the sim): a vent under the abdomen drops a Skitter that runs ahead.
 // Skitter: small eight-legged blue brood alien, curled while airborne, unfurling on landing, fast alternating gait.
 import * as THREE from './three';
-import { V, paint, rng, smooth, worley } from './util';
+import { V, fbm, paint, rng, smooth } from './util';
 import { type Alien, type AlienEnv, Ichor, type Weapon, Spasms, bladeGeo, gibStyle, broodMaterials, ik, orient, plateLimbGeo, podGeo, scytheLegGeo, spikeGeo, surface, triCount, rigM } from './kit';
 
-const M = broodMaterials({ dark: 0x2a0a1f, light: 0x862e66, vein: 0x0e030b, glow: [255, 107, 186], membrane: 0x3b132a, memGlow: 0xd23f9e, blade: 0x320f25, bladeGlow: 0x320826, eye: 0xffb5dc, ichor: 0x911b65, ichorGlow: 0x6b0a4c }, 141);
+// Rich royal-violet & luminous amethyst carapace (cohesive across Clutchbearer, Broodmother, and Slagback)
+const M = broodMaterials({ dark: 0x240b38, light: 0x983ec2, vein: 0x0c0314, glow: [255, 118, 232], membrane: 0x381048, memGlow: 0xe64cc8, blade: 0x2e0e44, bladeGlow: 0x761e92, eye: 0xffc8f0, ichor: 0x9a1e7a, ichorGlow: 0x700e5c, veinW: 0.028, glowK: 1.3 }, 141);
 const P = broodMaterials({ dark: 0x0a1430, light: 0x2a58aa, vein: 0x040714, glow: [70, 170, 255], membrane: 0x0e1c46, memGlow: 0x1c58d0, blade: 0x0c1636, bladeGlow: 0x0a1c48, eye: 0x8fe8ff, ichor: 0x143c9a, ichorGlow: 0x0a2c88 }, 171);
-const SAC = new THREE.MeshPhysicalMaterial({ color: 0x802c5e, emissive: 0xe246a7, emissiveMap: M.tex.GL, emissiveIntensity: 1.4, roughness: 0.25, clearcoat: 1, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
-const EGG = new THREE.MeshPhysicalMaterial({ color: 0x1b0815, roughness: 0.15, clearcoat: 1, emissive: 0x971b6d, emissiveIntensity: 0.5 });
-// the egg sac on her rear back: a taut membrane packed with eggs, each glowing through it, pulsing like a heartbeat
-const CLUTCH_GLOW = paint(256, 128, (x, y) => { const c = worley(x / 22, y / 22, 181), k = smooth(0.5, 0.08, c.f1) * (0.6 + 0.4 * ((c.id * 7.3) % 1)) + 0.12; return [255 * k, 70 * k, 190 * k]; });
-const CLUTCH = new THREE.MeshPhysicalMaterial({ color: 0x3a0c28, emissive: 0xffffff, emissiveMap: CLUTCH_GLOW, emissiveIntensity: 1.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.2 });
+const SAC = new THREE.MeshPhysicalMaterial({ color: 0x621c70, emissive: 0xe24cc4, emissiveMap: M.tex.GL, emissiveIntensity: 1.45, roughness: 0.2, clearcoat: 1, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+const EGG = new THREE.MeshPhysicalMaterial({ color: 0x3b1044, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0xe444b8, emissiveIntensity: 1.05, sheen: 0.7, sheenColor: new THREE.Color(0xffb8f0) });
+// Sculpted 3D egg-sac cluster materials: translucent glossy bio-orbs with bright pearlescent pink cores nestled in a dark veined membrane cradle
+const EGG_CORE_GLOW = paint(128, 128, (x, y) => {
+  const v = y / 128;
+  // smooth vertical embryonic core brightest through the upper-middle pole, cooling to deep violet at the seated base
+  const core = smooth(0.05, 0.72, v) * (0.78 + 0.22 * fbm(x / 14, y / 14, 182));
+  const vein = smooth(0.035, 0.0, Math.abs(fbm(x / 10, y / 22, 184) - 0.5)) * 0.35;
+  const k = Math.min(1, core + vein), hot = k * k;
+  return [255 * Math.min(1, k * 1.1), (85 + 145 * hot) * k, (205 + 50 * hot) * k];
+});
+const CLUTCH = new THREE.MeshPhysicalMaterial({
+  color: 0x421252, emissive: new THREE.Color(1.35, 0.55, 1.15), emissiveMap: EGG_CORE_GLOW, emissiveIntensity: 1.35,
+  roughness: 0.14, metalness: 0.04, clearcoat: 1, clearcoatRoughness: 0.08, sheen: 0.8, sheenRoughness: 0.3, sheenColor: new THREE.Color(0xffd0f8),
+});
+const CLUTCH_CRADLE = new THREE.MeshPhysicalMaterial({
+  color: 0x260934, emissive: new THREE.Color(0.55, 0.12, 0.48), emissiveMap: M.tex.GL, emissiveIntensity: 0.9,
+  roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.25,
+});
 const PETAL = M.plate.clone(); PETAL.side = THREE.DoubleSide;
 const SHELL_MATS = [M.shell, M.leg, M.plate, PETAL];
 const BASE_EMISSIVE = new Map<THREE.MeshStandardMaterial, THREE.Color>([...SHELL_MATS, M.membrane, SAC].map((m) => [m, m.emissive.clone()]));
@@ -52,7 +67,7 @@ export class Broodmother implements Alien {
   private segs: THREE.Group[] = []; private springs: Spring[] = []; private legs: LegRig[] = [];
   private petals: Array<{ g: THREE.Group; side: number; open: number }> = []; private eggs: Array<{ m: THREE.Mesh; base: THREE.Vector3; ph: number }> = [];
   private ribs: Array<{ m: THREE.Mesh; base: THREE.Vector3; scale: THREE.Vector3 }> = []; private sacTorn!: THREE.Mesh;
-  private clutch!: THREE.Mesh;
+  private clutch!: THREE.Group;
   private sac: THREE.Mesh; private shreds: THREE.Group; private goo: THREE.Mesh; private fan: THREE.Group[] = [];
   private mandibles: Array<{ side: number; m: THREE.Mesh }> = [];
   private sacJ = { p: 0, v: 0 };
@@ -75,8 +90,26 @@ export class Broodmother implements Alien {
       if (i === CHEST) return this.buildChest(g, d, mesh);
       mesh(podGeo({ L: d.L * 1.25, W: d.W, Ht: d.Ht, Hb: d.Hb, keel: 0.018, rim: i ? 0.06 : 0, flare: 0.012, seed: 140 + i * 3, k: 2.3, kBack: i ? 8 : 2.4, nose: i ? 0.65 : 0.8, tail: 0.95 }), i ? M.shell : M.plate, g);
       if (i) { const mem = mesh(podGeo({ L: d.L * 0.45, W: d.W * 0.82, Ht: d.Ht * 0.78, Hb: d.Hb * 0.78, seed: 160 + i, k: 2 }, 40, 12), M.membrane, g); mem.position.z = -d.L * 0.45; }
-      if (i === 4) this.clutch = mesh(podGeo({ L: 0.3, W: 0.2, Ht: 0.11, Hb: 0.03, seed: 183, k: 2.2, kBack: 2.6, nose: 0.75, tail: 0.85, sq: 0.9 }, 48, 24), CLUTCH, g);
-      if (i === 4) this.clutch.position.set(0, d.Ht * 0.72, 0.05);
+      if (i === 4) {
+        // Sculpted 3D egg-sac cluster nestled into a dark veined membrane cradle with curved carapace guard ribs
+        const cl = this.clutch = new THREE.Group();
+        cl.position.set(0, d.Ht * 0.68, 0.04); g.add(cl);
+        mesh(podGeo({ L: 0.28, W: 0.195, Ht: 0.068, Hb: 0.025, seed: 183, k: 2.2, kBack: 2.3, nose: 0.78, tail: 0.78, sq: 0.9 }, 36, 16), CLUTCH_CRADLE, cl);
+        const eggGeo = new THREE.SphereGeometry(1, 14, 10);
+        const spots: Array<[number, number, number, number]> = [
+          [0, 0.072, -0.02, 0.056], [-0.075, 0.055, -0.055, 0.046], [0.075, 0.055, -0.055, 0.046],
+          [-0.088, 0.048, 0.028, 0.048], [0.088, 0.048, 0.028, 0.048], [0, 0.064, 0.068, 0.05],
+          [-0.045, 0.042, 0.105, 0.038], [0.045, 0.042, 0.105, 0.038], [-0.042, 0.05, -0.098, 0.038], [0.042, 0.05, -0.098, 0.038],
+        ];
+        for (const [ex, ey, ez, er] of spots) {
+          const eg = mesh(eggGeo, CLUTCH, cl);
+          eg.position.set(ex, ey, ez); eg.scale.set(er, er * 0.92, er * 1.15); eg.castShadow = false;
+        }
+        for (const s of [-1, 1]) {
+          const clasp = mesh(spikeGeo(0.02, 0.15, 1.3, 0.35), M.plate, cl);
+          clasp.position.set(s * 0.18, 0.02, 0.01); clasp.rotation.set(-0.35, 0, s * 0.65);
+        }
+      }
       // paired dorsal blades along the back (not over the egg sac)
       if (i && i !== 4) for (const s of [-1, 1]) { const b = mesh(spikeGeo(0.02, 0.07 + R() * 0.02, 1.1, 0.3), M.blade, g); b.position.set(s * d.W * 0.45, d.Ht * 0.85, d.L * 0.1); b.rotation.set(-0.6, 0, -s * 0.5); }
     });

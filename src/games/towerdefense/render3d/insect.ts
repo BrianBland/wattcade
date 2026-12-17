@@ -351,7 +351,7 @@ export class Insect implements Alien {
     const mid = this.segs[Math.min(this.segs.length - 1, this.thorax + 1)];
     this.centre.copy(mid.position);
     this.glow.position.set(this.centre.x, this.env.ground(this.centre.x, this.centre.z) + 0.05, this.centre.z);
-    this.glow.color.setHex(sp.light).lerp(SHOCK, te);
+    (sp.tint ? this.glow.color.copy(sp.M.shell.emissive) : this.glow.color.setHex(sp.light)).lerp(SHOCK, te);
     this.glow.intensity = (0.35 + (idle ? 0.1 * Math.sin(t * 4.3) * act : 0) + this.flash + shock * 0.8) * life;
     // ---- legs: coxa toward the foot, then two-bone IK: femur to a high knee, the foot piece down to the ground
     const F = V(0, 0, 0), knee = V(0, 0, 0), up = V(0, 1, 0), Lg = sp.leg, [pu, po] = Lg.pole ?? [1, 0.55];

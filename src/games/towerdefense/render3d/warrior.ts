@@ -32,8 +32,9 @@ const GLOW = paint(512, 512, (x, y) => {
 });
 const BUMP = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, 24) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, 25))) * 0.4) * 255; return [k, k, k]; }, false);
 const chitin = (tint: number, glow = 1) => new THREE.MeshPhysicalMaterial({
-  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xffffff), emissiveIntensity: 1.1 * glow, bumpMap: BUMP, bumpScale: 0.6,
-  color: new THREE.Color(tint, tint, tint), roughness: 0.75, metalness: 0.12, clearcoat: 0.15, clearcoatRoughness: 0.7, // matte soot: no warm sheen
+  map: CHITIN, emissiveMap: GLOW, emissive: new THREE.Color(0xffffff), emissiveIntensity: 1.25 * glow, bumpMap: BUMP, bumpScale: 0.6,
+  color: new THREE.Color(tint, tint, tint), roughness: 0.72, metalness: 0.14, clearcoat: 0.18, clearcoatRoughness: 0.65,
+  sheen: 0.78, sheenRoughness: 0.44, sheenColor: new THREE.Color(0xff9858), envMapIntensity: 1.35,
 });
 const M = {
   shell: chitin(1), leg: chitin(0.88, 0.6), plate: chitin(1.15, 1.3),

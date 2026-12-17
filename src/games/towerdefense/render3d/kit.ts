@@ -204,7 +204,7 @@ export function broodMaterials(P: Palette, seed: number) {
     return [o[0], o[1], o[2]];
   });
   const GL = paint(512, 512, (x, y) => {
-    const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.016, 0, Math.abs(v - 0.5)) * smooth(0.4, 0.7, fbm(x / 40, y / 40, seed + 2));
+    const v = fbm(x / 9, y / 55, seed + 1), g = smooth(P.veinW ?? 0.022, 0, Math.abs(v - 0.5)) * smooth(0.36, 0.68, fbm(x / 40, y / 40, seed + 2));
     if (!P.cracks) return [g * P.glow[0], g * P.glow[1], g * P.glow[2]];
     // sparse molten cracks, a little hotter at the core, so the shell stays dark between them
     const c = smooth(P.cracks, 0, Math.abs(fbm(x / 22, y / 22, seed + 5) - 0.5)) * smooth(0.38, 0.6, fbm(x / 60, y / 60, seed + 6));
@@ -212,9 +212,12 @@ export function broodMaterials(P: Palette, seed: number) {
     return [k * P.glow[0], k * P.glow[1] * (0.7 + 0.3 * w), k * P.glow[2] * (0.7 + 0.6 * w)];
   });
   const BU = paint(512, 512, (x, y) => { const k = (fbm(x / 7, y / 7, seed + 3) * 0.6 + (1 - smooth(0.62, 0.7, fbm(x / 3, y / 3, seed + 4))) * 0.4) * 255; return [k, k, k]; }, false);
+  // Native PBR grazing-angle sheen keeps alien silhouettes crisp against dark biome terrain while staying 100% AlienSkin-batchable
+  const rimCol = new THREE.Color(P.glow[0] / 255, P.glow[1] / 255, P.glow[2] / 255).lerp(new THREE.Color(0xffffff), 0.28);
   const chitin = (tint: number, glow: number) => new THREE.MeshPhysicalMaterial({
-    map: CH, emissiveMap: GL, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: glow, bumpMap: BU, bumpScale: 0.6,
-    color: new THREE.Color(tint, tint, tint), roughness: P.matte ? 0.75 : 0.34, metalness: 0.12, clearcoat: P.matte ? 0.15 : 0.85, clearcoatRoughness: P.matte ? 0.7 : 0.3,
+    map: CH, emissiveMap: GL, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: glow * 1.15, bumpMap: BU, bumpScale: 0.6,
+    color: new THREE.Color(tint, tint, tint), roughness: P.matte ? 0.72 : 0.34, metalness: 0.14, clearcoat: P.matte ? 0.18 : 0.85, clearcoatRoughness: P.matte ? 0.65 : 0.28,
+    sheen: 0.75, sheenRoughness: 0.42, sheenColor: rimCol, envMapIntensity: 1.35,
   });
   return {
     shell: chitin(1, 0.8), leg: chitin(0.88, 0.45), plate: chitin(1.15, 1),

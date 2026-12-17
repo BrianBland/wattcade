@@ -4,6 +4,7 @@ import { layout } from '../render/layout';
 import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } from '../render3d/camera';
 import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
+import { broodMaterials } from '../render3d/kit';
 import { zoneOf, type ZoneId } from '../render3d/zones';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
@@ -191,5 +192,21 @@ describe('3D biome lighting', () => {
       expect(L.bloomThreshold).toBeGreaterThan(1);
     }
     expect(hazes.size).toBe(ids.length);
+  });
+  it('gives brood chitin native PBR grazing sheen without breaking AlienSkin batching', () => {
+    const prev = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+    class FakeCanvas {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }; }
+    }
+    (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = FakeCanvas;
+    try {
+      const M = broodMaterials({ dark: 0x101828, light: 0x406090, vein: 0x050810, glow: [80, 170, 255], membrane: 0x102040, memGlow: 0x2060ff, blade: 0x101420, bladeGlow: 0x081838, eye: 0x90e8ff, ichor: 0x1040a0, ichorGlow: 0x082080 }, 1);
+      expect(M.shell.sheen).toBeGreaterThan(0.5);
+      expect(M.shell.onBeforeCompile).toBe(THREE.Material.prototype.onBeforeCompile);
+    } finally {
+      if (prev === undefined) delete (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
+      else (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = prev;
+    }
   });
 });

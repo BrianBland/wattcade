@@ -72,20 +72,21 @@ void main() {
 export function buildTrackMeshes(path: Path, fromS = 0, toS = path.track.durationS): THREE.Group {
   const g = new THREE.Group(), t = path.track, W = path.halfWidth;
   const first = Math.max(0, Math.min(path.n - 2, Math.floor(fromS * t.hz)));
-  const last = Math.max(first + 1, Math.min(path.n - 1, Math.ceil(toS * t.hz))), n = last - first + 1;
+  const last = Math.max(first + 1, Math.min(path.n - 1, Math.ceil(toS * t.hz)));
   const fromD = t.dist[first], toD = t.dist[last];
-  // ribbon + walls
+  // ribbon + walls (extra rows through rolls and tight turns; see Path.rows)
+  const rows = path.rows(first, last), n = rows.length, rf = newFrame();
   const vp = new Float32Array(n * 6), uv = new Float32Array(n * 4), tun = new Float32Array(n * 2), idx: number[] = [];
   const wp = new Float32Array(n * 12), wuv = new Float32Array(n * 8), widx: number[] = [];
   for (let i = 0; i < n; i++) {
-    const P = path.pos, R = path.right, Up = path.up, j = first + i, o = j * 3;
-    const L = [P[o] - R[o] * W, P[o + 1] - R[o + 1] * W, P[o + 2] - R[o + 2] * W], Rr = [P[o] + R[o] * W, P[o + 1] + R[o + 1] * W, P[o + 2] + R[o + 2] * W];
+    const { p: P, r: R, u: Up } = path.frameAt(rows[i], rf), dj = path.sample(t.dist, rows[i]), tj = rf.tunnel;
+    const L = [P.x - R.x * W, P.y - R.y * W, P.z - R.z * W], Rr = [P.x + R.x * W, P.y + R.y * W, P.z + R.z * W];
     vp.set([...L, ...Rr], i * 6);
-    uv.set([-1, t.dist[j], 1, t.dist[j]], i * 4);
-    tun.set([t.tunnel[j], t.tunnel[j]], i * 2);
+    uv.set([-1, dj, 1, dj], i * 4);
+    tun.set([tj, tj], i * 2);
     const hgt = 0.9;
-    wp.set([...L, L[0] + Up[o] * hgt, L[1] + Up[o + 1] * hgt, L[2] + Up[o + 2] * hgt, ...Rr, Rr[0] + Up[o] * hgt, Rr[1] + Up[o + 1] * hgt, Rr[2] + Up[o + 2] * hgt], i * 12);
-    wuv.set([0, t.dist[j], 1, t.dist[j], 0, t.dist[j], 1, t.dist[j]], i * 8);
+    wp.set([...L, L[0] + Up.x * hgt, L[1] + Up.y * hgt, L[2] + Up.z * hgt, ...Rr, Rr[0] + Up.x * hgt, Rr[1] + Up.y * hgt, Rr[2] + Up.z * hgt], i * 12);
+    wuv.set([0, dj, 1, dj, 0, dj, 1, dj], i * 8);
     if (i) {
       const a = (i - 1) * 2, b = i * 2; idx.push(a, b, a + 1, a + 1, b, b + 1);
       const c = (i - 1) * 4, d = i * 4; widx.push(c, d, c + 1, c + 1, d, d + 1, c + 2, d + 2, c + 3, c + 3, d + 2, d + 3);
@@ -108,16 +109,16 @@ export function buildTrackMeshes(path: Path, fromS = 0, toS = path.track.duratio
   for (const tu of t.tunnels) {
     const i0 = Math.max(first, Math.floor(tu.t0 * t.hz)), i1 = Math.min(last, Math.ceil(tu.t1 * t.hz));
     if (i1 - i0 < 3) continue;
-    const cnt = i1 - i0 + 1, pos = new Float32Array(cnt * (SEG + 1) * 3), tuv = new Float32Array(cnt * (SEG + 1) * 2), ix: number[] = [];
-    for (let i = i0; i <= i1; i++) {
-      const o = i * 3, row = i - i0;
+    const tr = path.rows(i0, i1), cnt = tr.length, pos = new Float32Array(cnt * (SEG + 1) * 3), tuv = new Float32Array(cnt * (SEG + 1) * 2), ix: number[] = [];
+    tr.forEach((fi, row) => {
+      const { p, r, u } = path.frameAt(fi, rf), dj = path.sample(t.dist, fi);
       for (let k = 0; k <= SEG; k++) {
         const th = -0.18 * Math.PI + (k / SEG) * 1.36 * Math.PI, cx = Math.cos(th) * R, cy = Math.sin(th) * R * 0.75 + 0.3;
-        pos.set([path.pos[o] + path.right[o] * cx + path.up[o] * cy, path.pos[o + 1] + path.right[o + 1] * cx + path.up[o + 1] * cy, path.pos[o + 2] + path.right[o + 2] * cx + path.up[o + 2] * cy], (row * (SEG + 1) + k) * 3);
-        tuv.set([k / SEG, t.dist[i]], (row * (SEG + 1) + k) * 2);
+        pos.set([p.x + r.x * cx + u.x * cy, p.y + r.y * cx + u.y * cy, p.z + r.z * cx + u.z * cy], (row * (SEG + 1) + k) * 3);
+        tuv.set([k / SEG, dj], (row * (SEG + 1) + k) * 2);
         if (row && k) { const a = (row - 1) * (SEG + 1) + k - 1, b = row * (SEG + 1) + k - 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
       }
-    }
+    });
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); tg.setAttribute('uv', new THREE.BufferAttribute(tuv, 2)); tg.setIndex(ix);
     const mesh = new THREE.Mesh(tg, tubeMat); mesh.frustumCulled = false; g.add(mesh);
   }

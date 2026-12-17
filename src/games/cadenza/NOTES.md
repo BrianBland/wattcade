@@ -42,7 +42,7 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   band's hits (Lancer: lows + mids; Manta: inner lows, outer hats in white).
   Flag flip (after a ride test): Lancer becomes the starter and Triad takes Encore (unlocks swap).
 ## Render (`render/`)
-Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
+Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame; `frameAt` is Catmull-Rom between the 10 Hz samples and mesh builders take `rows()`, which subdivide to ≤ 3° of roll / heading, so launch rolls stay round; `test/path.test.ts` guards it, plus the eased visual slope at drop crests and roll across `extendTrack`), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a
 viscous wall and ooze back in the craft's frame; mine-hit shards; `firework`), `city.ts` + `cityPlacement.ts` (grounded towers; horizontal offsets and full road footprint clearance),
 `ships.ts` owns Triad/Lancer/Manta unlocks (Encore/Launch Pad) and lanes (`shipLanes`: 3/3/5; same steerRate for all); the game menu previews/selects/saves hulls and reads old shared ship selections. `craft.ts` (triad/lancer/manta, < ¾ lane; bells, beams; flash, knockback, ghost, arcs, sputter; spring punch scaled by `motionScale`; shockwave

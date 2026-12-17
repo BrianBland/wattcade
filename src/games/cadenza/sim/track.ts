@@ -204,7 +204,7 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
   // tunnels: breaks always, some verses; never longer than 45 s
   const tunnels: Array<{ t0: number; t1: number }> = [];
   for (const z of zones) if ((z.kind === 'break' || (z.kind === 'verse' && rng() < 0.45)) && z.t1 - z.t0 >= 6) tunnels.push({ t0: z.t0, t1: Math.min(z.t1, z.t0 + 45) });
-  let ema = 0, g = 0, h = 0, head = 0, x = 0;
+  let ema = 0, g = 0, h = 0, head = 0, x = 0, slope = 0, slope1 = 0;
   const intensity = (p: number) => sampleAt(tl.intensity, hz, p);
   for (let i = 0; i < n; i++) {
     const p = i / hz, k = zoneAt(p), z = zones[k], prog = clamp((p - z.t0) / Math.max(1, z.t1 - z.t0), 0, 1);
@@ -235,7 +235,10 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
     }
     for (const c of rolls) r += c.ang * ease(p, c);
     roll[i] = r;
-    if (i) h += (vis / 100) * (((speed[i - 1] + v) / 2) / hz);
+    // ease the visual slope (~0.35 s) so a drop's crest and floor curve instead of creasing 15–25° in one sample
+    const ks = 1 - Math.exp(-1 / hz / 0.18); // two poles: the turn starts gently too
+    slope1 = i ? slope1 + (vis - slope1) * ks : vis; slope = i ? slope + (slope1 - slope) * ks : vis;
+    if (i) h += (slope / 100) * (((speed[i - 1] + v) / 2) / hz);
     height[i] = h;
     tunnel[i] = tunnels.some((tu) => p >= tu.t0 && p < tu.t1) ? 1 : 0;
     head += (0.0009 * Math.sin(x / 260 + curvePhase) + 0.0006 * Math.sin(x / 97 + 2 * curvePhase) * (0.5 + ema)) * (v / hz) + yaw / hz;
@@ -323,7 +326,9 @@ export function extendTrack(old: Track, next: Track, fromS: number): Track {
   for (let i = cut; i < next.dist.length; i++) {
     next.dist[i] += distOffset; next.height[i] += heightOffset; next.curve[i] += curveOffset;
     const f = Math.min(1, (i - cut) / (3 * old.hz));
-    for (const key of ['speed', 'grade', 'roll'] as const) next[key][i] = old[key][cut] * (1 - f) + next[key][i] * f;
+    for (const key of ['speed', 'grade'] as const) next[key][i] = old[key][cut] * (1 - f) + next[key][i] * f;
+    // roll blends from the old road's own roll (not its value at the cut), so a cut mid-launch keeps rolling smoothly
+    next.roll[i] = old.roll[Math.min(i, old.roll.length - 1)] * (1 - f) + next.roll[i] * f;
   }
   for (const key of ['dist', 'speed', 'height', 'grade', 'curve', 'roll', 'tunnel'] as const) next[key].set(old[key].subarray(0, cut));
   const before = old.zones.filter((z) => z.t0 < at).map((z) => ({ ...z, t1: Math.min(z.t1, at) }));

@@ -43,14 +43,46 @@ export class Path {
     return [lo, hi, (d - dist[lo]) / (dist[hi] - dist[lo] || 1)];
   }
   at(d: number, o: Frame): Frame {
-    const [lo, hi, f] = this.index(d);
-    const L = (a: Float32Array, out: THREE.Vector3) => out.set(a[lo * 3] + (a[hi * 3] - a[lo * 3]) * f, a[lo * 3 + 1] + (a[hi * 3 + 1] - a[lo * 3 + 1]) * f, a[lo * 3 + 2] + (a[hi * 3 + 2] - a[lo * 3 + 2]) * f);
-    L(this.pos, o.p); L(this.right, o.r).normalize(); L(this.up, o.u).normalize(); L(this.fwd, o.f).normalize();
-    o.tunnel = this.track.tunnel[lo] * (1 - f) + this.track.tunnel[hi] * f;
-    o.roll = this.track.roll[lo] * (1 - f) + this.track.roll[hi] * f;
+    const [lo, , f] = this.index(d);
+    this.frameAt(lo + f, o);
     const end = this.track.dist[this.n - 1];
     if (d > end) o.p.addScaledVector(o.f, d - end);
     return o;
+  }
+  /**
+   * The frame at a fractional sample index. Position, heading and roll are cubic (Catmull-Rom) between samples and the
+   * frame is rebuilt from heading + roll, so a launch's 360° roll (~21° per sample) turns smoothly instead of in facets.
+   */
+  frameAt(fi: number, o: Frame): Frame {
+    const t = this.track, last = this.n - 1, i = Math.max(0, Math.min(last, Math.floor(fi))), f = Math.max(0, Math.min(1, fi - i));
+    const i0 = Math.max(0, i - 1), i2 = Math.min(last, i + 1), i3 = Math.min(last, i + 2);
+    const cr = (a: number, b: number, c: number, d: number) => b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+    const P = this.pos;
+    o.p.set(cr(P[i0 * 3], P[i * 3], P[i2 * 3], P[i3 * 3]), cr(P[i0 * 3 + 1], P[i * 3 + 1], P[i2 * 3 + 1], P[i3 * 3 + 1]), cr(P[i0 * 3 + 2], P[i * 3 + 2], P[i2 * 3 + 2], P[i3 * 3 + 2]));
+    const h = cr(t.curve[i0], t.curve[i], t.curve[i2], t.curve[i3]), rl = cr(t.roll[i0], t.roll[i], t.roll[i2], t.roll[i3]);
+    const ch = Math.cos(h), sh = Math.sin(h), c = Math.cos(rl), s = Math.sin(rl);
+    o.r.set(ch * c, -s, sh * c); o.u.set(ch * s, c, sh * s); o.f.set(sh, 0, -ch);
+    o.tunnel = t.tunnel[i] + (t.tunnel[i2] - t.tunnel[i]) * f;
+    o.roll = rl;
+    return o;
+  }
+  /**
+   * Fractional sample indices for mesh rows from `first` to `last`: one per sample, plus extra rows wherever the heading
+   * or roll turns more than `maxStep` (rad) between samples, so ribbons stay round through rolls and tight turns.
+   */
+  rows(first: number, last: number, maxStep = 0.05): number[] {
+    const t = this.track, out: number[] = [];
+    for (let i = first; i < last; i++) {
+      const k = Math.max(1, Math.ceil(Math.max(Math.abs(t.roll[i + 1] - t.roll[i]), Math.abs(t.curve[i + 1] - t.curve[i])) / maxStep));
+      for (let j = 0; j < k; j++) out.push(i + j / k);
+    }
+    out.push(last);
+    return out;
+  }
+  /** Linear lookup of a per-sample array at a fractional index. */
+  sample(a: ArrayLike<number>, fi: number) {
+    const i = Math.max(0, Math.min(this.n - 1, Math.floor(fi))), j = Math.min(this.n - 1, i + 1), f = fi - i;
+    return a[i] + (a[j] - a[i]) * f;
   }
   /** World point at distance d, lane offset x (lanes), height h above the surface. */
   point(d: number, lanes: number, h: number, o: Frame, out: THREE.Vector3) {

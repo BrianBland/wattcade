@@ -196,18 +196,18 @@ export class ObsidianTrack {
   /** A ribbon along the path: cross-sections [x (m), height (m), u]; uv = (u, metres), aT = program time. */
   private strip(sections: Array<Array<[number, number, number]>>, first: number, last: number) {
     const { path } = this, t = path.track, pos: number[] = [], uv: number[] = [], at: number[] = [], idx: number[] = [];
-    const P = path.pos, R = path.right, Up = path.up;
+    const rows = path.rows(first, last), fr = newFrame();
     for (const sec of sections) {
       const base = pos.length / 3, w = sec.length;
-      for (let i = first; i <= last; i++) {
-        const o = i * 3, row = i - first;
+      rows.forEach((fi, row) => {
+        const { p: P, r: R, u: Up } = path.frameAt(fi, fr), dj = path.sample(t.dist, fi);
         for (let k = 0; k < w; k++) {
           const [x, h, u] = sec[k];
-          pos.push(P[o] + R[o] * x + Up[o] * h, P[o + 1] + R[o + 1] * x + Up[o + 1] * h, P[o + 2] + R[o + 2] * x + Up[o + 2] * h);
-          uv.push(u, t.dist[i]); at.push(i / t.hz);
+          pos.push(P.x + R.x * x + Up.x * h, P.y + R.y * x + Up.y * h, P.z + R.z * x + Up.z * h);
+          uv.push(u, dj); at.push(fi / t.hz);
           if (row && k) { const a = base + (row - 1) * w + k - 1, b = base + row * w + k - 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
         }
-      }
+      });
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

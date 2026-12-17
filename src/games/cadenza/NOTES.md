@@ -38,7 +38,9 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   spectrogram of the song ahead (`bakeSpectrum`: 24 bins × 20 Hz over the window, a texture), shipped beat wave,
   phrase ripple, VU ladders on the shoulders, an iris portal per phrase that opens over the last ~110 m, speaker-cone
   ribs every 8 m in tunnels pumping on the kick. No walls / pylons / arches / tubes.
-  Still to port (Art Lab `cadenza/*` jam): Lancer/Manta ribbons. Flag flip: Lancer becomes the starter and Triad takes Encore (unlocks swap).
+  `ribbons.ts` (art pass, ships r1f3 / r1f4): additive ribbons trailing the engines, drawn by a 40 Hz history of their
+  band's hits (Lancer: lows + mids; Manta: inner lows, outer hats in white).
+  Flag flip (after a ride test): Lancer becomes the starter and Triad takes Encore (unlocks swap).
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a

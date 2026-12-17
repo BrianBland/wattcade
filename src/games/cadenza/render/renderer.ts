@@ -6,6 +6,7 @@ import type { CadenzaSnapshot } from '../sim/sim';
 import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
 import { Blocks, updateBandColors } from './blocks';
 import { MixerRig } from './mixerRig';
+import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
@@ -47,6 +48,8 @@ export class CadenzaRenderer implements GameRenderer {
   private hitOnsets: ReadonlyArray<{ t: number; band: number; s: number }> | null = null; private hitT = new Float64Array(0);
   /** Triad's mixer meters, on the current craft (while `s.mixer`). */
   private mixerRig?: MixerRig;
+  /** Lancer / Manta waveform ribbons (art pass), on the current craft. */
+  private ribbons?: ShipRibbons;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insetB = 0;
   private profile?: Readonly<Profile>;
@@ -296,6 +299,11 @@ export class CadenzaRenderer implements GameRenderer {
       updateBandColors(U.uAcc.value, U.uAcc2.value);
       this.mixerRig.update(tNow, s.mixer, U.uBands.value, beat * fx);
     } else if (this.mixerRig) { if (this.mixerRig.craft === this.craft) this.mixerRig.remove(); this.mixerRig = undefined; }
+    // Lancer / Manta waveform ribbons (art pass)
+    if (s.art && hasRibbons(s.ship)) {
+      if (this.ribbons?.craft !== this.craft) this.ribbons = new ShipRibbons(this.craft, s.ship as 'lancer' | 'manta'); // an old craft took its ribbons with it
+      this.ribbons.update(dt, fx);
+    } else if (this.ribbons) { if (this.ribbons.craft === this.craft) this.ribbons.remove(); this.ribbons = undefined; }
     this.musicFx?.({ degrade: under, ...(s.mixer ? { bands: s.mixer.levels } : {}) });
 
     // blocks

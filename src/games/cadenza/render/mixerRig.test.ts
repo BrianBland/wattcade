@@ -26,3 +26,21 @@ it('Triad mixer meters: band jets replace the exhaust, a starved band blinks red
   expect(craft.hull.children.length).toBe(before);
   expect(visible()).toBe(sprites);
 });
+
+it('Lancer / Manta ribbons: one per engine, drawn by their band hits, removed cleanly', async () => {
+  const { ShipRibbons } = await import('./ribbons');
+  const { U } = await import('./look');
+  for (const [kind, n] of [['lancer', 2], ['manta', 4]] as const) {
+    const craft = new Craft('#00f0ff', kind), before = craft.hull.children.length;
+    const r = new ShipRibbons(craft, kind);
+    expect(craft.hull.children.length).toBe(before + n);
+    U.uHits.value.set(1, 1, 1);
+    for (let i = 0; i < 10; i++) r.update(1 / 30, 1);
+    const ribbon = craft.hull.children.at(-1) as THREE.Mesh, ys = ribbon.geometry.getAttribute('position');
+    let spread = 0; for (let i = 0; i < ys.count; i++) spread = Math.max(spread, Math.abs(ys.getY(i) - ys.getY(0)));
+    expect(spread).toBeGreaterThan(0.01);
+    r.remove();
+    expect(craft.hull.children.length).toBe(before);
+  }
+  U.uHits.value.set(0, 0, 0);
+});

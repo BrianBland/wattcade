@@ -28,7 +28,31 @@ export const HELIX_S = 9;
 /** A drop's launch roll (s), and the block-free margin before / after it. */
 export const LAUNCH = { s: 2.6, clearBefore: 0.6, clearAfter: 0.3 } as const;
 
-export interface Block { t: number; lane: number; color: number; zone: number }
+/** `band`: the music band the block stands for (0 low, 1 mid, 2 high; see `assignBands`). */
+export interface Block { t: number; lane: number; color: number; zone: number; band: 0 | 1 | 2 }
+/** Onsets this close to a block (s) are the sounds it stands for. */
+const BAND_NEAR_S = 0.04;
+/**
+ * Each block's band: the bands of the onsets within ±40 ms of it. When several coincide (a kick and a hat on the beat),
+ * take the one used least over the last 8 blocks (ties: the lower band), so a song gives all three bands their share.
+ * No onset nearby (or no band data): mid. Pure and rng-free, so the rest of the track is unchanged.
+ */
+export function assignBands(blocks: Block[], onsets: ReadonlyArray<{ t: number; band?: number }>): void {
+  const ons = [...onsets].sort((a, b) => a.t - b.t), recent: number[] = [];
+  const use = (b: number) => { let n = 0; for (const x of recent) if (x === b) n++; return n; };
+  let j = 0;
+  for (const blk of blocks) {
+    while (j < ons.length && ons[j].t < blk.t - BAND_NEAR_S) j++;
+    let best = -1;
+    for (let i = j; i < ons.length && ons[i].t <= blk.t + BAND_NEAR_S; i++) {
+      const b = ons[i].band;
+      if (b !== 0 && b !== 1 && b !== 2) continue;
+      if (best < 0 || use(b) < use(best) || (use(b) === use(best) && b < best)) best = b;
+    }
+    blk.band = (best < 0 ? 1 : best) as 0 | 1 | 2;
+    recent.push(blk.band); if (recent.length > 8) recent.shift();
+  }
+}
 export interface Zone {
   n: number; kind: SectionKind; t0: number; t1: number; energy: number; hue: number; song: number;
   target: ZoneTarget; floorFtp: number;
@@ -231,9 +255,10 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
     const reach = lastT < 0 ? Infinity : maxLaneJump(s.t - lastT);
     lane = Math.abs(want - lane) > reach ? lane + Math.sign(want - lane) * reach : want;
     const c = Math.floor(clamp(0.45 * s.s + 0.55 * intensity(s.t), 0, 0.999) * 5);
-    blocks.push({ t: Math.round(s.t * 1000) / 1000, lane, color: c, zone: zoneAt(s.t) });
+    blocks.push({ t: Math.round(s.t * 1000) / 1000, lane, color: c, zone: zoneAt(s.t), band: 1 });
     lastT = s.t;
   }
+  assignBands(blocks, tl.onsets);
   // greys in dense passages (mono): never two in a row, never in a lane the previous block needs
   if (o.mode === 'mono') {
     for (let i = 2; i < blocks.length - 1; i++) {

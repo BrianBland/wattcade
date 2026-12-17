@@ -5,6 +5,7 @@ import { rideIndexAt } from './ride';
 import { profileSprintScale } from './personal';
 import { advanceCoaching, freshCoaching, type Direction } from './coaching';
 import { Announcements } from './announcements';
+import { activeBands, bandLevels, catchBand, drainMeters, freshMeters, MIXER_DEFAULTS as MX, type Meters } from './mixer';
 import { SHIPS, selectedShip, shipLanes, unlockedShips, type ShipId } from '../ships';
 
 export type TrainerStyle = 'grade' | 'erg';
@@ -66,6 +67,8 @@ export interface CadenzaSnapshot {
   cues: Cue[];
   /** Finished songs, oldest first (the renderer shows the newest as a recap card). */
   recaps: SongRecap[];
+  /** Triad's mixer (null when off): band meters 0..1 (low, mid, high), the music level per band, the fade-out line. */
+  mixer: { meters: [number, number, number]; levels: [number, number, number]; low: number } | null;
   hooks: { powerFtp: number };
 }
 
@@ -100,7 +103,14 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     ergFloorRpm: t.num('ergFloorRpm', 55, 40, 80, 1, 'Minimum cadence (rpm) to hold shield in ERG mode'),
     ergLaunchRpm: t.num('ergLaunchRpm', 90, 70, 115, 5, 'Target cadence (rpm) for a Great launch in ERG mode (1.15× = Perfect)'),
     ergCadenceSmoothS: t.num('ergCadenceSmoothS', 0.4, 0, 2, 0.05, 'ERG cadence smoothing window (s; faster than 3 s average for 2.6 s launches)'),
+    mixer: t.bool('mixer', false, 'Triad mixer (in development): low / mid / high meters; a band drops out of the music when its meter runs low'),
+    mixerDrain: t.num('mixerDrain', MX.drain, 0, 0.3, 0.005, 'Mixer: meter lost per second while its band is playing'),
+    mixerFill: t.num('mixerFill', MX.fill, 0, 0.5, 0.01, 'Mixer: meter gained per caught block of that band'),
+    mixerMiss: t.num('mixerMiss', MX.miss, 0, 0.5, 0.01, 'Mixer: meter lost per missed block of that band'),
+    mixerLow: t.num('mixerLow', MX.low, 0.05, 0.6, 0.01, 'Mixer: below this a band fades out of the music'),
+    mixerWindowS: t.num('mixerWindowS', MX.windowS, 1, 10, 0.5, 'Mixer: a band is playing while one of its blocks is this close (s)'),
   };
+  const mixerTune = () => ({ drain: tun.mixerDrain(), fill: tun.mixerFill(), miss: tun.mixerMiss(), low: tun.mixerLow(), windowS: tun.mixerWindowS() });
   /** Sprint floor scale from the shared power profile, per sprint length (it only changes between rides). */
   const sprintK = new Map<string, number>();
   const sprintScale = (sprintS: number) => {
@@ -137,6 +147,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
   let ownP = 0, started = false, done = false, saved = false;
   let previousX = 0, steeringTick = 0;
   let x = 0, laneTarget = 0, holdDir = 0, holdT = 0, padLevel = 0, padActive = false, ergF = 0.6;
+  const meters: Meters = freshMeters();
   let nextBlock = 0, score = 0, chain = 0, maxChain = 0, shield = 100, dropoutLeft = -1;
   // Achievement streak is stricter than the forgiving scoring combo.
   let cleanChain = 0, maxCleanChain = 0;
@@ -370,6 +381,10 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
       x += clamp(laneTarget - x, -tun.steer() * dt, tun.steer() * dt);
       x = clamp(x, -h, h);
 
+      // Triad's mixer: band meters drain while their band plays
+      const mixing = tun.mixer() && ship === 'triad';
+      if (mixing && started) drainMeters(meters, activeBands(track.blocks, nextBlock, p, tun.mixerWindowS()), dt, mixerTune());
+
       // blocks reaching the craft
       while (nextBlock < track.blocks.length && track.blocks[nextBlock].t <= p) {
         const b = track.blocks[nextBlock];
@@ -381,8 +396,12 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
             chain++; maxChain = Math.max(maxChain, chain); collected++; song.collected++; song.maxChain = Math.max(song.maxChain, chain);
             if (isChainMilestone(chain)) cue('chain', { n: chain }, false);
             score += Math.round(COLOR_POINTS[b.color] * mult());
+            if (mixing) catchBand(meters, b.band, mixerTune());
             blockState[nextBlock] = BLOCK.HIT;
-          } else { cleanChain = 0; missed++; song.missed++; zoneClean = false; blockState[nextBlock] = BLOCK.MISS; }
+          } else {
+            cleanChain = 0; missed++; song.missed++; zoneClean = false; blockState[nextBlock] = BLOCK.MISS;
+            if (mixing) catchBand(meters, b.band, mixerTune(), false);
+          }
         } else if (caught) {
           if (chain >= 25) cue('chainBreak', { n: chain }, false);
           greysHit++; chain = 0; cleanChain = 0; zoneClean = false; blockState[nextBlock] = BLOCK.GREY_HIT; cue('grey', undefined, false);
@@ -447,6 +466,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
         },
         song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}) } : null,
         difficulty, mode, reducedFlash, cues, recaps,
+        mixer: tun.mixer() && ship === 'triad' ? { meters: [...meters] as Meters, levels: bandLevels(meters, tun.mixerLow()), low: tun.mixerLow() } : null,
         // The fake rider prepares during the countdown, just as a rider can now do without an over-power warning.
         hooks: { powerFtp: lastEffort.countdown ? ZONE_FLOOR[DIFF[difficulty].dropZone] + 0.03
           : lastEffort.phase === 'recover' ? 0.5 : lastEffort.floorFtp + 0.03 },

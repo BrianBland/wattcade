@@ -255,7 +255,7 @@ export class CadenzaRenderer implements GameRenderer {
     const tier = s.chain >= 100 ? 3 : s.chain >= 50 ? 2 : s.chain >= 25 ? 1 : 0;
     const ms = motionScale(this.profile);
     this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms }, this.fr.r, this.fr.u);
-    this.musicFx?.({ degrade: under });
+    this.musicFx?.({ degrade: under, ...(s.mixer ? { bands: s.mixer.levels } : {}) });
 
     // blocks
     const speed = s.menu ? 0 : sampleAt(t.speed, t.hz, p);

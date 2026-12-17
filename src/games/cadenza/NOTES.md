@@ -16,6 +16,12 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   (rpm ÷ 90 in ERG) over the roll → `rateLaunch` perfect ≥ 1.15 / great ≥ 1 / good ≥ 0.85 / weak; bonus 500 × 3/2/1/0 × zone.
   `recaps` per song (score, accuracy, chain, on-target %, launches, 1 Hz strip). Cues `chain` (`isChainMilestone`), `effort`, `launch`.
   Trainer grade follows the plan (0.5% in recovery); ERG recovery 0.5 FTP. `coaching.ts`: 1.5 s off target to cue, 0.6 s to clear.
+- **Triad mixer (in development, tunable `mixer` off):** every block has a `band` (`assignBands`: onsets within ±40 ms;
+  coincident ones go to the band least used over the last 8 blocks; rng-free). `mixer.ts`: low/mid/high meters drain
+  0.035/s while their band plays (a block within 4 s), −0.06 per miss, +0.09 per catch; below `mixerLow` 0.25 the band
+  fades out of the music (`MusicFx.bands` → media band split, LR4 at 250 Hz / 3.5 kHz). Perfect play bottoms near 0.7.
+  Still to port (Art Lab `cadenza/*` jam): band-coloured frosted pickups, ship nozzle meters, Lancer becomes the starter
+  and Triad takes Encore (unlocks swap when the flag flips), eclipse / speaker-jaws stages, obsidian track.
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a

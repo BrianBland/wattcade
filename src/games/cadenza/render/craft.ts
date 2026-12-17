@@ -36,7 +36,7 @@ export function loft(sections: Array<[number, number, number, number?, number?]>
   return g;
 }
 /** Flat plate from a planform [x, z] polygon, `thick` metres. */
-function plate(pts: Array<[number, number]>, thick: number): THREE.BufferGeometry {
+export function plate(pts: Array<[number, number]>, thick: number): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z))), { depth: thick, bevelEnabled: false });
   g.rotateX(Math.PI / 2); g.translate(0, thick / 2, 0);
   return g.toNonIndexed();
@@ -60,11 +60,11 @@ function shade(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   return g;
 }
-const wedge = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.55, h * 0.75], [w, 0], [w * 0.6, -h * 0.5], [-w * 0.6, -h * 0.5], [-w, 0], [-w * 0.55, h * 0.75]];
-const pod = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.8, h * 0.55], [w, -h * 0.2], [w * 0.5, -h], [-w * 0.5, -h], [-w, -h * 0.2], [-w * 0.8, h * 0.55]];
-const round = (w: number, h: number): Array<[number, number]> => Array.from({ length: 18 }, (_, i) => [Math.cos((i / 18) * Math.PI * 2) * w, Math.sin((i / 18) * Math.PI * 2) * h]);
-type Sec = [number, number, number, number?, number?];
-const at = (secs: Sec[], x: number, y: number): Sec[] => secs.map(([z, w, h]) => [z, w, h, x, y]);
+export const wedge = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.55, h * 0.75], [w, 0], [w * 0.6, -h * 0.5], [-w * 0.6, -h * 0.5], [-w, 0], [-w * 0.55, h * 0.75]];
+export const pod = (w: number, h: number): Array<[number, number]> => [[0, h], [w * 0.8, h * 0.55], [w, -h * 0.2], [w * 0.5, -h], [-w * 0.5, -h], [-w, -h * 0.2], [-w * 0.8, h * 0.55]];
+export const round = (w: number, h: number): Array<[number, number]> => Array.from({ length: 18 }, (_, i) => [Math.cos((i / 18) * Math.PI * 2) * w, Math.sin((i / 18) * Math.PI * 2) * h]);
+export type Sec = [number, number, number, number?, number?];
+export const at = (secs: Sec[], x: number, y: number): Sec[] => secs.map(([z, w, h]) => [z, w, h, x, y]);
 
 /** Hull ids double as the `ship` cosmetic ids (src/cosmetics/catalog.ts). */
 export const CRAFT_KINDS = ['triad', 'lancer', 'manta'] as const;
@@ -72,13 +72,13 @@ export type CraftKind = (typeof CRAFT_KINDS)[number];
 export const isCraftKind = (id: unknown): id is CraftKind => (CRAFT_KINDS as readonly unknown[]).includes(id);
 /** One engine as the ship's effects see it: nozzle centre, lip radius and lip z. */
 export type Engine = [x: number, y: number, r: number, z: number];
-interface Parts { hull: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[]; cores: THREE.BufferGeometry[]; throats: THREE.BufferGeometry[]; trim: THREE.BufferGeometry[]; engines: Engine[] }
+export interface Parts { hull: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[]; cores: THREE.BufferGeometry[]; throats: THREE.BufferGeometry[]; trim: THREE.BufferGeometry[]; engines: Engine[] }
 
 /**
  * A bell nozzle (the face the chase camera sees): an open lathe flaring from a narrow throat at z0 to a lip of radius
  * r at z0 + len, with a glowing inner wall, a white-hot core at the throat, a neon rim on the lip and a trim band.
  */
-function bell(p: Parts, x: number, y: number, r: number, z0: number, len: number) {
+export function bell(p: Parts, x: number, y: number, r: number, z0: number, len: number) {
   const N = 10, prof = (k: number) => Array.from({ length: N }, (_, i) => { const u = i / (N - 1); return new THREE.Vector2(r * (0.38 + 0.62 * Math.sqrt(u)) * k, u * len); });
   const lathe = (k: number) => { const g = new THREE.LatheGeometry(prof(k), 12); g.rotateX(Math.PI / 2); g.translate(x, y, z0); return g; };
   p.hull.push(lathe(1)); p.throats.push(lathe(0.94));
@@ -88,7 +88,7 @@ function bell(p: Parts, x: number, y: number, r: number, z0: number, len: number
   p.engines.push([x, y, r, z0 + len]);
 }
 /** A thin hoop of trim around a section of half-width w, half-height h at (x, y, z). */
-function hoop(p: Parts, x: number, y: number, z: number, w: number, h: number) {
+export function hoop(p: Parts, x: number, y: number, z: number, w: number, h: number) {
   const t = new THREE.TorusGeometry(1, 0.06, 5, 28); t.scale(w * 1.04, h * 1.04, w * 0.6); t.translate(x, y, z); p.trim.push(t);
 }
 
@@ -163,7 +163,7 @@ function manta(p: Parts) {
   return { canopy, crease, tipX: 0.85 };
 }
 
-const HULLS: Record<CraftKind, (p: Parts) => { canopy: THREE.BufferGeometry; crease: number[]; tipX: number }> = { triad, lancer, manta };
+export const HULLS: Record<CraftKind, (p: Parts) => { canopy: THREE.BufferGeometry; crease: number[]; tipX: number }> = { triad, lancer, manta };
 
 /** The craft's parts (local: −z forward, +y up). Pure geometry, no materials. Kept well inside one lane (LW 3.2 m). */
 export function craftGeometry(kind: CraftKind = 'triad') {

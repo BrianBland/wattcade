@@ -48,7 +48,7 @@ describe('Cadenza track', () => {
   });
 
   it('casual and pro 3-lane tracks are unchanged by the ship-lanes move and the reachability guard', () => {
-    // Block fingerprints from main (eb82d53), before lanes moved onto ships.
+    // Block fingerprints from main (eb82d53), before lanes moved onto ships (band is new and rng-free, so left out).
     const before: Record<string, string> = {
       'casual:1': '6217a29546277722ac084a44f2b07e2b07fa2b51', 'casual:4': 'c370c14fce1d1983b3c3d45bcb342cf53e6173c3',
       'pro:1': '9de5f614b13e8be92a4b8381755acd30a39cbe65', 'pro:4': '0d9125a5943507caf09846b6a54b97db5ec99be5',
@@ -57,7 +57,7 @@ describe('Cadenza track', () => {
       const [difficulty, seed] = k.split(':') as [Difficulty, string];
       for (const lanes of [undefined, 3]) {
         const tr = buildTrack(tl, { difficulty, mode: 'mono', seed: Number(seed), ...(lanes ? { lanes } : {}) });
-        expect(createHash('sha1').update(JSON.stringify(tr.blocks)).digest('hex')).toBe(hash);
+        expect(createHash('sha1').update(JSON.stringify(tr.blocks.map(({ band: _band, ...b }) => b))).digest('hex')).toBe(hash);
       }
     }
   });

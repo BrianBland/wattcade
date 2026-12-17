@@ -16,7 +16,7 @@ function longTrack() {
 }
 it('renders bounded, finite geometry near either end of a four-hour video', () => {
   const track = longTrack(), path = new Path(track);
-  track.blocks = [{ t: 30, lane: 0, color: 0, zone: 0 }, { t: 14350, lane: 0, color: 0, zone: 0 }];
+  track.blocks = [{ t: 30, lane: 0, color: 0, zone: 0, band: 1 }, { t: 14350, lane: 0, color: 0, zone: 0, band: 1 }];
   for (const [from, to] of [[0, 120], [14300, 14400]]) {
     const world = buildTrackMeshes(path, from, to), city = new City(path, 1, from, to), blocks = new Blocks(path, from, to);
     expect((world.children[0] as THREE.Mesh).geometry.getAttribute('position').count).toBeLessThanOrEqual(2402);

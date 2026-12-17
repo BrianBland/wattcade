@@ -156,7 +156,7 @@ describe('Cadenza controls', () => {
     for (const color of [0, -1]) for (const position of [0.49, 0.51, -0.49, -0.51]) {
       const session = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 0, paddleR: Math.max(0, position), paddleL: Math.max(0, -position) }]), media: { timeline: synthTimeline({ style: 'edm', songs: 1, short: true }) }, fake: { script: 'z2' }, simOpts: { difficulty: 'pro' } });
       const track = (session.sim.snapshot() as CadenzaSnapshot).track;
-      track.blocks.splice(0, track.blocks.length, { t: 2, lane: 0, color, zone: 0 });
+      track.blocks.splice(0, track.blocks.length, { t: 2, lane: 0, color, zone: 0, band: 1 });
       session.step(90);
       const summary = session.sim.summary();
       expect(color < 0 ? summary.greysHit : summary.collected).toBe(Math.abs(position) < 0.5 ? 1 : 0);

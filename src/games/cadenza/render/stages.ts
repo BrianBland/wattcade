@@ -27,7 +27,7 @@ export function stageFor(track: Pick<Track, 'durationS'>, song: number): StageKi
 }
 
 /** What a stage needs each frame besides the shared uniforms. */
-export interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'break' | 'other'; since: number; onsets: ReadonlyArray<MediaOnset> }
+export interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'break' | 'other'; since: number; onsets: ReadonlyArray<MediaOnset>; /** City tower stretch scale (tunable `cityStretch`). */ stretch?: number }
 export interface Stage {
   readonly kind: StageKind;
   addTo(scene: THREE.Scene): void;
@@ -36,11 +36,12 @@ export interface Stage {
   update(f: StageFrame): void;
 }
 
-export function makeStage(kind: StageKind, path: Path, fromS: number, toS: number): Stage {
+/** `art`: the art pass is on (the city then wears its art pass too; the other stages only exist in it). */
+export function makeStage(kind: StageKind, path: Path, fromS: number, toS: number, art = false): Stage {
   if (kind === 'eclipse') return new EclipseStage(path, fromS, toS);
   if (kind === 'jaws') return new JawsStage(path, fromS, toS);
-  const city = new City(path, 1, fromS, toS);
-  return { kind, addTo: (s) => city.addTo(s), removeFrom: (s) => city.removeFrom(s), follow: (c, f, t) => city.follow(c, f, t), update: () => {} };
+  const city = new City(path, 1, fromS, toS, art);
+  return { kind, addTo: (s) => city.addTo(s), removeFrom: (s) => city.removeFrom(s), follow: (c, f, t) => city.follow(c, f, t), update: (f) => city.update(f.stretch ?? 1) };
 }
 
 // ===== shared machinery =====

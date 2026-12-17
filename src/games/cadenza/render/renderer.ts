@@ -142,7 +142,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
     this.stage?.removeFrom(this.scene);
-    this.stage = makeStage(this.stageKind, this.path!, fromS, toS);
+    this.stage = makeStage(this.stageKind, this.path!, fromS, toS, art);
     this.stage.addTo(this.scene);
   }
 
@@ -273,7 +273,7 @@ export class CadenzaRenderer implements GameRenderer {
     U.uDrop.value = (opening ? smooth01(since / 1.2) : phase === 'break' ? 0.15 : phase === 'build' ? 0 : 0.35) * fx;
     U.uBuild.value = phase === 'build' ? Math.min(1, Math.max(0, since / Math.max(1, zone.t1 - zone.t0))) : 0;
     U.uFlash.value = opening ? Math.exp(-since * 1.8) * fx * preFx.flashScale : 0;
-    this.stage?.update({ p, phase, since, onsets: t.onsets });
+    this.stage?.update({ p, phase, since, onsets: t.onsets, stretch: s.cityStretch ?? 1 });
     this.obsidian?.update(p);
 
     // craft on the (banked) track

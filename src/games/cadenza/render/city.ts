@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../../../core/rng';
 import { disposeObjects } from './dispose';
-import { shader } from './look';
+import { shader, U } from './look';
 import { roadClearanceFor } from './cityPlacement';
 import { newFrame, type Path } from './path';
 
@@ -9,21 +9,34 @@ import { newFrame, type Path } from './path';
  * The world around the track: a megacity of geometric skyscrapers whose heights stretch with the music's bands,
  * windows flicker, roofs pulse on the beat; a hazy sky dome (Blade Runner orange under neon), a giant ring on the
  * horizon that breathes with the bass, and sweeping searchlights.
+ * Art pass (`art`): windows are VU meters (lit from the ground up to their band's level, a hot peak row on top), a
+ * build blacks the city out tower by tower outward from the ship, the drop lights every window and snaps the
+ * searchlights up into the sky, and the tallest towers carry masts whose red lights blink on the hats. `uStretch`
+ * (tunable `cityStretch`) scales the stretch so static towers can be playtested.
  */
-const TOWER_VS = /* glsl */ `
+const CITY_DECL = /* glsl */ `uniform float uArt; uniform float uStretch;
+float towerStretch(float band, float seed) {
+  float e = band < 0.5 ? uBands.x : band < 1.5 ? uBands.y : uBands.z;
+  return (e * (0.35 + 0.45 * sin(uTime * 0.7 + seed * 40.0)) + 0.25 * uBeat * step(0.7, fract(seed * 7.0))) * mix(1.0, uStretch, uArt);
+}
+`;
+const TOWER_VS = CITY_DECL + /* glsl */ `
 attribute float aBand; attribute float aSeed;
-varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN;
+varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
 void main() {
   vUv = uv; vSeed = aSeed; vN = normal;
-  float e = aBand < 0.5 ? uBands.x : aBand < 1.5 ? uBands.y : uBands.z;
-  float stretch = e * (0.35 + 0.45 * sin(uTime * 0.7 + aSeed * 40.0)) + 0.25 * uBeat * step(0.7, fract(aSeed * 7.0));
+  vE = aBand < 0.5 ? uBands.x : aBand < 1.5 ? uBands.y : uBands.z;
+  float stretch = towerStretch(aBand, aSeed);
   vStretch = stretch;
   vec3 p = position; p.y *= 1.0 + stretch;
   vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz) * (1.0 + stretch), length(instanceMatrix[2].xyz));
+  // build blackout (art pass): towers go dark one by one, nearest the ship first, spreading to the horizon
+  float baseD = -(modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0)).z;
+  vOff = uArt * step(fract(aSeed * 17.31) * 0.5 + clamp(baseD / 650.0, 0.0, 1.0) * 0.5, uBuild * 1.15 - 0.05);
   vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
 }`;
-const TOWER_FS = /* glsl */ `
-varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN;
+const TOWER_FS = CITY_DECL + /* glsl */ `
+varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 91.7) * 43758.5453); }
 void main() {
   bool roof = abs(vN.y) > 0.5;
@@ -31,34 +44,72 @@ void main() {
   vec2 cell = vec2(vUv.x * w / 2.4, vUv.y * vSize.y / 3.0);
   vec2 f = fract(cell), id = floor(cell);
   float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
-  float lit = step(0.62, h2(id)) * (0.7 + 0.3 * sin(uTime * (1.0 + h2(id + 3.0) * 4.0) + h2(id) * 20.0));
+  float flick = 0.7 + 0.3 * sin(uTime * (1.0 + h2(id + 3.0) * 4.0) + h2(id) * 20.0);
+  float rnd = step(0.62 - 0.3 * uDrop * uArt, h2(id));
+  // VU windows (art pass): lit up to the band's level, the top lit row burns as the peak; the drop lights them all
+  float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vSize.y, 1.0);
+  float below = step(vUv.y, level), peak = below * step(level - rowH, vUv.y);
+  float on = mix(rnd, max(below * step(0.3, h2(id + 7.0)), rnd * 0.3), uArt);
+  on = max(on, uFlash * uArt);
+  float lights = 1.0 - vOff, glow = mix(1.0, 0.07, vOff);
   vec3 warm = mix(uWarm, vec3(0.3, 0.9, 1.0), step(0.6, fract(vSeed * 13.0)));
   float edge = 1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y));
   float cap = smoothstep(0.985, 1.0, vUv.y);
   vec3 acc = mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8);
-  vec3 c = vec3(0.012, 0.012, 0.02) + warm * win * lit * 0.9 + acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat);
-  if (roof) c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * step(0.9, fract(vSeed * 5.0));
+  vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
+    + (acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow;
+  if (roof) c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * step(0.9, fract(vSeed * 5.0)) * glow;
   float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
   gl_FragColor = vec4(mix(c, uFog * 1.6 + uWarm * 0.04, fog * 0.92), 1.0);
 }`;
+/** Masts on the tallest towers (art pass), riding the tower's stretch. */
+const MAST_VS = CITY_DECL + /* glsl */ `
+attribute float aBand; attribute float aSeed; attribute float aTop; varying float vDepth;
+void main() {
+  vec4 w = instanceMatrix * vec4(position, 1.0); w.y += aTop * (1.0 + towerStretch(aBand, aSeed)); // on the stretched roof
+  vec4 mv = modelViewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+}`;
+const MAST_FS = /* glsl */ `varying float vDepth;
+void main() { float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth); gl_FragColor = vec4(mix(vec3(0.03, 0.03, 0.045) + uAcc * 0.05, uFog * 1.6, fog * 0.92), 1.0); }`;
+/** Red mast lights: a slow aviation blink, and a random half of them flash on each hat (screen-sized points). */
+const BEACON_VS = CITY_DECL + /* glsl */ `
+attribute float aBand; attribute float aSeed; attribute float aTop; varying float vA; varying float vDepth;
+void main() {
+  vec3 p = position; p.y += aTop * (1.0 + towerStretch(aBand, aSeed));
+  vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+  float hat = uHits.z * step(0.5, fract(aSeed * 3.7 + floor(uTime * 6.0) * 0.618));
+  vA = 1.0 + 1.0 * step(0.86, fract(uTime * 0.45 + aSeed * 5.0)) + 3.0 * hat;
+  gl_PointSize = clamp(4200.0 / max(vDepth, 1.0), 5.0, 15.0) * (1.0 + 0.4 * hat);
+}`;
+const BEACON_FS = /* glsl */ `varying float vA; varying float vDepth;
+void main() {
+  float r = length(gl_PointCoord - 0.5), a = smoothstep(0.5, 0.0, r);
+  float fog = smoothstep(uNear, uFar * 1.6, vDepth);
+  gl_FragColor = vec4(vec3(1.0, 0.1, 0.06) * vA * a * 1.4 * (1.0 - fog * 0.6), 1.0);
+}`;
+/** Masts: towers rising at least this far above the road (m), and this share of them. */
+const MAST_MIN_H = 60, MAST_SHARE = 0.55;
 
 const SKY_VS = /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }`;
-const SKY_FS = /* glsl */ `
+const SKY_FS = /* glsl */ `uniform float uArt;
 varying vec3 vDir;
 void main() {
   float y = vDir.y;
   float horizon = exp(-abs(y) * 9.0);
   vec3 c = mix(uFog * 1.4, vec3(0.005, 0.0, 0.015), smoothstep(0.0, 0.5, y));
   c += uWarm * horizon * 0.22 + uAcc * horizon * (0.12 + 0.25 * uBands.x);
+  c *= 1.0 - 0.6 * uBuild * uArt; // the build darkens the smog glow with the city
+  c += (uWarm + uAcc) * horizon * uFlash * uArt * 0.5;
   c += vec3(1.0) * step(0.9985, fract(sin(dot(floor(vDir.xz * 300.0), vec2(12.9, 78.2))) * 43758.5)) * step(0.15, y) * 0.5; // a few stars through the smog
   gl_FragColor = vec4(c, 1.0);
 }`;
 
 const BEAM_VS = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const BEAM_FS = /* glsl */ `
-uniform vec3 uCol; varying vec2 vUv;
+uniform vec3 uCol; uniform float uArt; varying vec2 vUv;
 void main() {
   float a = (1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y) * pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
+  a *= mix(1.0, (1.0 - 0.9 * uBuild) * (1.0 + 1.2 * uDrop + 2.0 * uFlash), uArt); // off in the build, blazing on the drop
   gl_FragColor = vec4(uCol * a * 0.35, 1.0);
 }`;
 
@@ -67,10 +118,13 @@ export class City {
   readonly sky: THREE.Mesh; readonly ring: THREE.Mesh;
   private beams: THREE.Mesh[] = [];
   private flat = new THREE.Vector3(); private right = new THREE.Vector3();
-  constructor(path: Path, seed: number, fromS = 0, toS = path.track.durationS) {
+  /** Shared by every city material: art pass on (1) / off (0), and the tower stretch scale. */
+  private u = { uArt: { value: 0 }, uStretch: { value: 1 } };
+  constructor(path: Path, seed: number, fromS = 0, toS = path.track.durationS, readonly art = false) {
+    this.u.uArt.value = art ? 1 : 0;
     const fr = newFrame(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3();
     const W = path.halfWidth;
-    const spots: Array<{ pos: THREE.Vector3; size: THREE.Vector3; rot: number; band: number; seed: number }> = [];
+    const spots: Array<{ pos: THREE.Vector3; size: THREE.Vector3; rot: number; band: number; seed: number; above: number }> = [];
     const clearance = roadClearanceFor(path);
     for (let d = Math.max(0, Math.floor((path.distAt(fromS) - 400) / 16) * 16); d < path.distAt(toS) + 400; d += 16) {
       const rng = makeRng(seed * 31 + 5 + Math.floor(d / 16) * 1009);
@@ -85,12 +139,12 @@ export class City {
         if (!clearance.allows(v.x, v.z, Math.hypot(size.x, size.z) / 2, W)) continue;
         // Anchor every tower to the same ground plane, even beside elevated road.
         size.y += v.y - clearance.groundY; v.y = clearance.groundY;
-        spots.push({ pos: v.clone(), size, rot, band, seed: towerSeed });
+        spots.push({ pos: v.clone(), size, rot, band, seed: towerSeed, above: h });
       }
     }
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const band = new Float32Array(spots.length), sd = new Float32Array(spots.length);
-    const towers = new THREE.InstancedMesh(geo, shader(TOWER_VS, TOWER_FS), Math.max(1, spots.length));
+    const towers = new THREE.InstancedMesh(geo, shader(TOWER_VS, TOWER_FS, this.u), Math.max(1, spots.length));
     towers.count = spots.length;
     spots.forEach((b, k) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.rot);
@@ -101,17 +155,61 @@ export class City {
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1));
     towers.frustumCulled = false;
     this.group.add(towers);
+    if (art) this.addMasts(spots);
 
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(850, 32, 16), shader(SKY_VS, SKY_FS, {}, { side: THREE.BackSide, depthWrite: false }));
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(850, 32, 16), shader(SKY_VS, SKY_FS, this.u, { side: THREE.BackSide, depthWrite: false }));
     this.sky.renderOrder = -10;
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `varying vec2 vUv; void main() { gl_FragColor = vec4(mix(uAcc2, hue2rgb(fract(vUv.x + uTime * 0.1)), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`));
     for (let i = 0; i < 6; i++) {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 22, 520, 16, 1, true).translate(0, 260, 0),
-        shader(BEAM_VS, BEAM_FS, { uCol: { value: col } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+        shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
       this.beams.push(beam);
     }
   }
+
+  /**
+   * Masts + red beacons on a share of the tallest towers (art pass): one on each mast tip, and a pair on opposite
+   * corners every 25 m down the tower (the tips sit above a portrait frame; the corner lights are always in view).
+   */
+  private addMasts(spots: Array<{ pos: THREE.Vector3; size: THREE.Vector3; rot: number; band: number; seed: number; above: number }>) {
+    const tall = spots.filter((b) => b.above >= MAST_MIN_H && fract(b.seed * 23.7) < MAST_SHARE);
+    if (!tall.length) return;
+    const mastGeo = new THREE.BoxGeometry(0.7, 1, 0.7); mastGeo.translate(0, 0.5, 0);
+    const masts = new THREE.InstancedMesh(mastGeo, shader(MAST_VS, MAST_FS, this.u), tall.length);
+    const band = new Float32Array(tall.length), sd = new Float32Array(tall.length), top = new Float32Array(tall.length);
+    const bp: number[] = [], bBand: number[] = [], bSeed: number[] = [], bTop: number[] = [];
+    // a beacon: offsets from the tower's (stretched) roof centre; its own seed so neighbours blink apart
+    const beacon = (b: (typeof tall)[number], x: number, y: number, z: number, k: number) => {
+      bp.push(b.pos.x + x, b.pos.y + y, b.pos.z + z); bBand.push(b.band); bSeed.push(fract(b.seed * 7.13 + k * 0.381)); bTop.push(b.size.y);
+    };
+    const m = new THREE.Matrix4();
+    tall.forEach((b, k) => {
+      const h = 10 + 16 * fract(b.seed * 51.3);
+      masts.setMatrixAt(k, m.makeScale(1, h, 1).setPosition(b.pos));
+      band[k] = b.band; sd[k] = b.seed; top[k] = b.size.y;
+      beacon(b, 0, h + 0.6, 0, 0);
+      const c = Math.cos(b.rot), sn = Math.sin(b.rot), hx = b.size.x * 0.51, hz = b.size.z * 0.51;
+      for (let lv = 1; lv <= 8 && 25 * lv < b.above - 8; lv++) for (const sg of [-1, 1]) {
+        // corner (±hx, ±hz) of the tower box, turned by its yaw (THREE's Y rotation: x' = x cos + z sin, z' = −x sin + z cos)
+        beacon(b, sg * (hx * c + hz * sn), -25 * lv, sg * (-hx * sn + hz * c), lv * 2 + (sg > 0 ? 1 : 0));
+      }
+    });
+    mastGeo.setAttribute('aBand', new THREE.InstancedBufferAttribute(band, 1));
+    mastGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1));
+    mastGeo.setAttribute('aTop', new THREE.InstancedBufferAttribute(top, 1));
+    masts.frustumCulled = false;
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+    bg.setAttribute('aBand', new THREE.Float32BufferAttribute(bBand, 1));
+    bg.setAttribute('aSeed', new THREE.Float32BufferAttribute(bSeed, 1));
+    bg.setAttribute('aTop', new THREE.Float32BufferAttribute(bTop, 1));
+    const beacons = new THREE.Points(bg, shader(BEACON_VS, BEACON_FS, this.u, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    beacons.frustumCulled = false;
+    this.group.add(masts, beacons);
+  }
+  /** Per frame: the tower stretch scale (tunable `cityStretch`, art pass only). */
+  update(stretch: number) { this.u.uStretch.value = stretch; }
 
   /** Keep the sky, ring and searchlights around the camera; sweep the lights (allocation-free). */
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t: number) {
@@ -126,9 +224,11 @@ export class City {
       const b = this.beams[i], side = i % 2 ? 1 : -1, ahead = 200 + (i >> 1) * 140;
       b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * (140 + 30 * (i >> 1)));
       b.position.y -= 60;
-      b.rotation.set(0.45 * Math.sin(t * 0.5 + i), 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side);
+      const sweep = this.art ? 1 - 0.85 * Math.max(0, (U.uDrop.value - 0.35) / 0.65) : 1; // the drop snaps them up into the sky together
+      b.rotation.set(0.45 * Math.sin(t * 0.5 + i) * sweep, 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side * sweep);
     }
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }
   removeFrom(scene: THREE.Scene) { scene.remove(this.group, this.sky, this.ring, ...this.beams); disposeObjects(this.group, this.sky, this.ring, ...this.beams); }
 }
+const fract = (x: number) => x - Math.floor(x);

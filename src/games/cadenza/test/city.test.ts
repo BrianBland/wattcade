@@ -36,4 +36,20 @@ describe('city road clearance', () => {
     path.at(path.distAt(launch.t0 + (launch.t1 - launch.t0) / 4), fr);
     expect(corridor.allows(fr.p.x, fr.p.z, 10, path.halfWidth)).toBe(false);
   });
+  it('art pass: masts with red beacons on a share of the tall towers, each beacon above its tower; none without it', () => {
+    const path = new Path(buildTrack(timeline, options));
+    expect(new City(path, 1).group.children).toHaveLength(1); // towers only
+    const city = new City(path, 1, 0, path.track.durationS, true), [towers, masts, beacons] = city.group.children as [THREE.InstancedMesh, THREE.InstancedMesh, THREE.Points];
+    expect(masts).toBeInstanceOf(THREE.InstancedMesh); expect(beacons).toBeInstanceOf(THREE.Points);
+    expect(masts.count).toBeGreaterThan(5);
+    expect(masts.count).toBeLessThan(towers.count * 0.6);
+    const top = masts.geometry.getAttribute('aTop'), pos = beacons.geometry.getAttribute('position');
+    for (let i = 0; i < masts.count; i++) expect(top.getX(i)).toBeGreaterThan(60);
+    expect(pos.count).toBeGreaterThan(masts.count * 3); // a tip light plus corner pairs down each tower
+    city.update(0);
+    const mat = towers.material as THREE.ShaderMaterial;
+    expect(mat.uniforms.uStretch.value).toBe(0); expect(mat.uniforms.uArt.value).toBe(1);
+    expect((masts.material as THREE.ShaderMaterial).uniforms.uStretch).toBe(mat.uniforms.uStretch); // one stretch for towers and masts
+    city.removeFrom(new THREE.Scene());
+  });
 });

@@ -1,4 +1,4 @@
-import type { MediaTimeline, SectionKind, ZoneTarget } from '../../../contracts';
+import type { MediaOnset, MediaTimeline, SectionKind, ZoneTarget } from '../../../contracts';
 import { makeRng } from '../../../core/rng';
 import { COUNTDOWN_S, TRANSITION_S, planRide, rideIndexAt, rideTarget, type RideBlock } from './ride';
 
@@ -69,6 +69,8 @@ export interface Effort {
   floorFtp: number; ergFtp: number; left: number; instruction: string; countdown: number | null; transition: boolean; gradePct: number;
 }
 export interface Track {
+  /** The song's onsets (program time, band 0 low / 1 mid / 2 high, strength): the renderer's per-band hit envelopes. */
+  onsets: ReadonlyArray<MediaOnset>;
   durationS: number; hz: number; lanes: number; maxGrade: number;
   dist: Float64Array;   // metres travelled at each sample
   speed: Float32Array;  // m/s
@@ -278,7 +280,7 @@ export function buildTrack(tl: MediaTimeline, o: TrackOpts): Track {
     }
   }
   return {
-    durationS: tl.durationS, hz, lanes, maxGrade, dist, speed, height, grade, curve, zones, blocks, rideBlocks, roll, tunnel, tunnels, stunts,
+    durationS: tl.durationS, onsets: tl.onsets, hz, lanes, maxGrade, dist, speed, height, grade, curve, zones, blocks, rideBlocks, roll, tunnel, tunnels, stunts,
     beats: tl.beats, downbeats: tl.downbeats, phrases: tl.phrases, bands: tl.bands, intensity: tl.intensity,
   };
 }

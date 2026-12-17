@@ -28,8 +28,14 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   `mixerRig.ts` (while `s.mixer`, Triad): left pod = low, top = mid, right pod = high; 12-segment VU ring per nozzle,
   band-coloured jet whose length is the meter; below the line the ring empties to a blinking red pip, the jet coughs
   grey, smoke puffs. Hides the shared exhaust (`Craft.setExhaust`), lives in `Craft.hull`.
-  Still to port (Art Lab `cadenza/*` jam): Lancer becomes the starter
-  and Triad takes Encore (unlocks swap when the flag flips), eclipse / speaker-jaws stages, obsidian track.
+  `stages.ts` (art pass): the world is picked per song, `STAGE_ORDER` eclipse / city / eclipse / jaws from a per-set
+  offset (`stageFor`); `city` = shipped `City`; `eclipse` = backlit unlit skyline (towers stretch by band), black sun
+  with a 40-bin circular spectrum, god rays + aurora on drops, red slit in builds, beacons / rain / stars on hats
+  (scenery r1f1); `jaws` = floor + ceiling analyser bars, ceiling closes in the build and rips open on the drop, a
+  speaker cone in the gap, a sky ring per kick (scenery r2f2). Shared uniforms added for them: `uHits` (per-band onset
+  envelopes from `track.onsets`), `uDrop`, `uBuild`, `uFlash`.
+  Still to port (Art Lab `cadenza/*` jam): obsidian track (deck, lane spectrogram, beat wave, VU ladders, iris gate,
+  cone tunnel), Lancer/Manta ribbons. Flag flip: Lancer becomes the starter and Triad takes Encore (unlocks swap).
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a

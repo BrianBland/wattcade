@@ -68,3 +68,23 @@ it('art pass: one frosted mesh per band, value beads per pickup, beads hidden on
   expect(scale(0)).toBe(1);
   disposeObjects(blocks.group);
 });
+
+it('art pass stages: picked per song from a set offset, never the same twice in a row, built and removed cleanly', async () => {
+  const { makeStage, stageFor, STAGE_ORDER } = await import('../render/stages');
+  const kinds = Array.from({ length: 8 }, (_, n) => stageFor({ durationS: 1801 }, n));
+  for (let n = 1; n < kinds.length; n++) expect(kinds[n]).not.toBe(kinds[n - 1]);
+  expect(new Set(kinds)).toEqual(new Set(STAGE_ORDER));
+  expect(stageFor({ durationS: 1801 }, 3)).toBe(stageFor({ durationS: 1801 }, 3));
+  const track = longTrack(), path = new Path(track), scene = new THREE.Scene();
+  for (const kind of ['city', 'eclipse', 'jaws'] as const) {
+    const stage = makeStage(kind, path, 0, 120);
+    stage.addTo(scene);
+    stage.update({ p: 10, phase: 'drop', since: 0.5, onsets: [{ t: 9.8, band: 0, s: 1 }] });
+    stage.follow(new THREE.PerspectiveCamera(), new THREE.Vector3(0, 0, -1), 1);
+    let tris = 0;
+    scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; const a = g?.getAttribute('position'); if (a) { expect(Array.from(a.array as ArrayLike<number>).every(Number.isFinite)).toBe(true); tris += a.count; } });
+    expect(tris).toBeGreaterThan(0);
+    stage.removeFrom(scene);
+    expect(scene.children).toHaveLength(0);
+  }
+});

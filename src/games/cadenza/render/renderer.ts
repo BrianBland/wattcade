@@ -9,7 +9,7 @@ import { MixerRig } from './mixerRig';
 import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
-import { City } from './city';
+import { makeStage, stageFor, type Stage, type StageKind } from './stages';
 import { Craft, isCraftKind } from './craft';
 import { selectedShip, type ShipId } from '../ships';
 import { Gauge, gaugeMarks } from './gauge';
@@ -39,6 +39,9 @@ export class CadenzaRenderer implements GameRenderer {
   private musicFx?: (fx: MusicFx) => void;
   /** Art pass on (snapshot `art`): the world is rebuilt when it flips. */
   private art = false;
+  /** The stage (world around the track): the city unless the art pass picks one per song. */
+  private stageKind: StageKind = 'city';
+  private hitOnsets: ReadonlyArray<{ t: number; band: number; s: number }> | null = null; private hitT = new Float64Array(0);
   /** Triad's mixer meters, on the current craft (while `s.mixer`). */
   private mixerRig?: MixerRig;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
@@ -46,7 +49,7 @@ export class CadenzaRenderer implements GameRenderer {
   private profile?: Readonly<Profile>;
   private color = '#00f0ff';
   private windowBucket = -1; private track?: Track; private path?: Path; private world = new THREE.Group();
-  private blocks?: Blocks; private city?: City; private craft?: Craft; private gauge?: Gauge;
+  private blocks?: Blocks; private stage?: Stage; private craft?: Craft; private gauge?: Gauge;
   private craftKind: ShipId = 'triad'; private craftAs?: ShipId;
   /** Launch exit burst (0..1 by rating, decays), and queued fireworks [time, kind]. */
   private launchKick = 0; private fireworks: Array<{ at: number; c: THREE.Color }> = []; private lastRecap = -2; // -2 = not primed (never replay a recap on mount)
@@ -131,9 +134,9 @@ export class CadenzaRenderer implements GameRenderer {
     this.blocks = new Blocks(this.path!, fromS, toS, art);
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
-    this.city?.removeFrom(this.scene);
-    this.city = new City(this.path!, 1, fromS, toS);
-    this.city.addTo(this.scene);
+    this.stage?.removeFrom(this.scene);
+    this.stage = makeStage(this.stageKind, this.path!, fromS, toS);
+    this.stage.addTo(this.scene);
   }
 
   /** Warm the scene's shaders (bloom chain included) a few per frame, so the page keeps moving while it loads. */
@@ -149,7 +152,19 @@ export class CadenzaRenderer implements GameRenderer {
   /** The ship model and the stretch of track around `p` for this snapshot. */
   private syncWorld(s: CadenzaSnapshot, p: number) {
     this.ensureCraft(s.ship);
-    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art) this.build(s.track, p, !!s.art);
+    const stage: StageKind = s.art ? stageFor(s.track, s.track.zones[zoneIndexAt(s.track, p)]?.song ?? 0) : 'city';
+    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art || stage !== this.stageKind) { this.stageKind = stage; this.build(s.track, p, !!s.art); }
+  }
+
+  /** Per-band onset envelopes into `U.uHits`: each band's strongest recent onset, decaying (allocation-free per frame). */
+  private updateHits(t: Track, p: number, fx: number) {
+    if (t.onsets !== this.hitOnsets) { this.hitOnsets = t.onsets; this.hitT = Float64Array.from(t.onsets, (o) => o.t); }
+    let x = 0, y = 0, z = 0;
+    for (let i = lastLE(this.hitT, p); i >= 0 && p - t.onsets[i].t < 0.6; i--) {
+      const o = t.onsets[i], e = o.s * Math.exp(-(p - o.t) * HIT_DECAY[o.band]);
+      if (o.band === 0) x = Math.max(x, e); else if (o.band === 1) y = Math.max(y, e); else z = Math.max(z, e);
+    }
+    U.uHits.value.set(x, y, z).multiplyScalar(fx);
   }
 
   /** The ship model (`ship`, else the one chosen at mount), built on first need and swapped when the ship changes. */
@@ -243,6 +258,15 @@ export class CadenzaRenderer implements GameRenderer {
     U.uTime.value = tNow % 1000;
     const buildProg = s.effort.phase === 'climb' && zone.kind === 'build' ? (p - zone.t0) / Math.max(1, zone.t1 - zone.t0) : 0;
     U.uAcid.value = (drop ? 0.85 : s.overdrive ? 0.6 : buildProg * 0.35) * fx;
+    // per-band hit envelopes and section envelopes (the art pass stages read them)
+    this.updateHits(t, s.menu ? -9 : p, fx);
+    const launching = !!s.launch?.active, since = p - zone.t0;
+    const phase = launching ? 'launch' : zone.kind === 'drop' ? 'drop' : zone.kind === 'build' ? 'build' : zone.kind === 'break' ? 'break' : 'other';
+    const opening = phase === 'drop' || phase === 'launch';
+    U.uDrop.value = (opening ? smooth01(since / 1.2) : phase === 'break' ? 0.15 : phase === 'build' ? 0 : 0.35) * fx;
+    U.uBuild.value = phase === 'build' ? Math.min(1, Math.max(0, since / Math.max(1, zone.t1 - zone.t0))) : 0;
+    U.uFlash.value = opening ? Math.exp(-since * 1.8) * fx * preFx.flashScale : 0;
+    this.stage?.update({ p, phase, since, onsets: t.onsets });
 
     // craft on the (banked) track
     const dCraft = path.distAt(p);
@@ -323,7 +347,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.camLook);
     if (Math.abs(this.camera.fov - camFx.fov) > 0.05) { this.camera.fov += (camFx.fov - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
-    this.city!.follow(this.camera, this.fr.f, tNow);
+    this.stage!.follow(this.camera, this.fr.f, tNow);
 
     const launchDamp = 1 - 0.35 * roll;
     this.post.set({
@@ -350,7 +374,10 @@ export class CadenzaRenderer implements GameRenderer {
   }
 }
 
-function lastLE(xs: number[], v: number): number {
+const smooth01 = (x: number) => { const u = Math.max(0, Math.min(1, x)); return u * u * (3 - 2 * u); };
+/** Seconds-ish decay rate of a hit envelope per band (kicks linger, hats snap). */
+const HIT_DECAY = [7, 10, 16] as const;
+function lastLE(xs: ArrayLike<number>, v: number): number {
   let lo = 0, hi = xs.length - 1, ans = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (xs[m] <= v) { ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;

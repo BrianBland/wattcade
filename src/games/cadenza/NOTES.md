@@ -29,7 +29,7 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   band-coloured jet whose length is the meter; below the line the ring empties to a blinking red pip, the jet coughs
   grey, smoke puffs. Hides the shared exhaust (`Craft.setExhaust`), lives in `Craft.hull`.
   `stages.ts` (art pass): the world is picked per song, `STAGE_ORDER` eclipse / city / jaws (equal shares) from a per-set
-  offset (`stageFor`); `city` = shipped `City`; `eclipse` = backlit unlit skyline (towers stretch by band), black sun
+  offset (`stageFor`); `city` = shipped `City`, which in the art pass gets VU windows (lit up to the band level, peak row), a build blackout spreading out from the ship (`uBuild`), every window + searchlights snapping up on the drop (`uFlash`/`uDrop`), and red aviation lights (mast tips + corner pairs every 25 m on ≥ 60 m towers) flashing on hats; tunable `cityStretch` (0 = static towers) to playtest the stretch; `eclipse` = backlit unlit skyline (towers stretch by band), black sun
   with a 40-bin circular spectrum, god rays + aurora on drops, red slit in builds, beacons / rain / stars on hats
   (scenery r1f1); `jaws` = floor + ceiling analyser bars, ceiling closes in the build and rips open on the drop, a
   speaker cone in the gap, a sky ring per kick (scenery r2f2). Shared uniforms added for them: `uHits` (per-band onset

@@ -74,6 +74,7 @@ it('art pass stages: picked per song from a set offset, never the same twice in 
   const kinds = Array.from({ length: 8 }, (_, n) => stageFor({ durationS: 1801 }, n));
   for (let n = 1; n < kinds.length; n++) expect(kinds[n]).not.toBe(kinds[n - 1]);
   expect(new Set(kinds)).toEqual(new Set(STAGE_ORDER));
+  for (const k of STAGE_ORDER) expect(kinds.slice(0, 6).filter((x) => x === k)).toHaveLength(2); // equal shares
   expect(stageFor({ durationS: 1801 }, 3)).toBe(stageFor({ durationS: 1801 }, 3));
   const track = longTrack(), path = new Path(track), scene = new THREE.Scene();
   for (const kind of ['city', 'eclipse', 'jaws'] as const) {

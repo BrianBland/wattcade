@@ -28,7 +28,7 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   `mixerRig.ts` (while `s.mixer`, Triad): left pod = low, top = mid, right pod = high; 12-segment VU ring per nozzle,
   band-coloured jet whose length is the meter; below the line the ring empties to a blinking red pip, the jet coughs
   grey, smoke puffs. Hides the shared exhaust (`Craft.setExhaust`), lives in `Craft.hull`.
-  `stages.ts` (art pass): the world is picked per song, `STAGE_ORDER` eclipse / city / eclipse / jaws from a per-set
+  `stages.ts` (art pass): the world is picked per song, `STAGE_ORDER` eclipse / city / jaws (equal shares) from a per-set
   offset (`stageFor`); `city` = shipped `City`; `eclipse` = backlit unlit skyline (towers stretch by band), black sun
   with a 40-bin circular spectrum, god rays + aurora on drops, red slit in builds, beacons / rain / stars on hats
   (scenery r1f1); `jaws` = floor + ceiling analyser bars, ceiling closes in the build and rips open on the drop, a

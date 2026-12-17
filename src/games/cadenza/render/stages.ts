@@ -18,8 +18,8 @@ import { newFrame, type Path } from './path';
  * group (sky, centrepiece, stars, rain) around the camera, facing down the track.
  */
 export type StageKind = 'city' | 'eclipse' | 'jaws';
-/** Songs cycle through this order (from a per-set offset): the eclipse comes round most, never twice in a row. */
-export const STAGE_ORDER: readonly StageKind[] = ['eclipse', 'city', 'eclipse', 'jaws'];
+/** Songs cycle through this order (from a per-set offset): every stage equally often, never twice in a row. */
+export const STAGE_ORDER: readonly StageKind[] = ['eclipse', 'city', 'jaws'];
 /** The stage for song `song` of a set (deterministic per set: the offset comes from the set's length). */
 export function stageFor(track: Pick<Track, 'durationS'>, song: number): StageKind {
   const offset = Math.floor(track.durationS) % STAGE_ORDER.length;

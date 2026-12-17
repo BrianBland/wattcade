@@ -92,23 +92,25 @@ export function hoop(p: Parts, x: number, y: number, z: number, w: number, h: nu
   const t = new THREE.TorusGeometry(1, 0.06, 5, 28); t.scale(w * 1.04, h * 1.04, w * 0.6); t.translate(x, y, z); p.trim.push(t);
 }
 
+/** Lancer's nose is pulled back 20 % ahead of the cockpit (4.2 m overall, still the longest hull) so it hides less road. */
+const LANCER_NOSE = 0.8, lz = (z: number) => (z < 0.3 ? 0.3 + (z - 0.3) * LANCER_NOSE : z);
 /** Lancer, a long rocket: flat wedge body, twin pods sweeping in to the nose, a bell nozzle at the end of each pod. */
 function lancer(p: Parts) {
-  const bodyS: Sec[] = [[-3.0, 0.02, 0.02], [-2.2, 0.17, 0.08], [-1.0, 0.34, 0.17], [0.3, 0.4, 0.23], [1.3, 0.32, 0.18], [1.75, 0.2, 0.1]];
+  const bodyS: Sec[] = ([[-3.0, 0.02, 0.02], [-2.2, 0.17, 0.08], [-1.0, 0.34, 0.17], [0.3, 0.4, 0.23], [1.3, 0.32, 0.18], [1.75, 0.2, 0.1]] as Sec[]).map(([z, ...r]) => [lz(z), ...r] as Sec);
   p.hull.push(loft(bodyS, wedge));
   const bar = new THREE.BoxGeometry(0.62, 0.025, 0.03); bar.translate(0, -0.03, 1.77); p.glow.push(bar); // tail light bar between the engines
   const ex = 0.6;
   for (const side of [-1, 1]) {
     p.hull.push(loft([[-2.5, 0.015, 0.015, 0.26], [-1.9, 0.09, 0.07, 0.38], [-0.6, 0.16, 0.13, 0.55], [0.8, 0.2, 0.16], [1.3, 0.19, 0.155], [1.5, 0.15, 0.13]]
-      .map(([z, w, h, x = ex]) => [z, w, h, side * x, -0.05] as Sec), pod));
-    const web = plate([[0.15, -1.6], [0.3, -1.9], [0.5, -0.8], [0.5, 1.0], [0.2, 1.2]], 0.04); web.translate(0, -0.04, 0); // blends body into pod
+      .map(([z, w, h, x = ex]) => [lz(z), w, h, side * x, -0.05] as Sec), pod));
+    const web = plate(([[0.15, -1.6], [0.3, -1.9], [0.5, -0.8], [0.5, 1.0], [0.2, 1.2]] as Array<[number, number]>).map(([x, z]) => [x, lz(z)] as [number, number]), 0.04); web.translate(0, -0.04, 0); // blends body into pod
     if (side < 0) web.scale(-1, 1, 1);
     p.hull.push(web);
-    hoop(p, side * ex, -0.05, -0.6, 0.16, 0.13); hoop(p, side * ex, -0.05, 0.8, 0.2, 0.16);
-    const strip = new THREE.BoxGeometry(0.06, 0.03, 2.2); strip.translate(side * ex, -0.2, 0.3); p.glow.push(strip); // hover strips
+    hoop(p, side * ex, -0.05, lz(-0.6), 0.16, 0.13); hoop(p, side * ex, -0.05, 0.8, 0.2, 0.16);
+    const strip = new THREE.BoxGeometry(0.06, 0.03, 2.0); strip.translate(side * ex, -0.2, 0.4); p.glow.push(strip); // hover strips
     bell(p, side * ex, -0.05, 0.19, 1.45, 0.42);
   }
-  const canopy = loft([[-1.9, 0.02, 0.01, 0, 0.08], [-1.3, 0.11, 0.06, 0, 0.12], [-0.4, 0.15, 0.09, 0, 0.17], [0.3, 0.1, 0.05, 0, 0.2]], (w, h) => [[0, h], [w * 0.8, h * 0.4], [w, -0.05], [-w, -0.05], [-w * 0.8, h * 0.4]]);
+  const canopy = loft(([[-1.9, 0.02, 0.01, 0, 0.08], [-1.3, 0.11, 0.06, 0, 0.12], [-0.4, 0.15, 0.09, 0, 0.17], [0.3, 0.1, 0.05, 0, 0.2]] as Sec[]).map(([z, ...r]) => [lz(z), ...r] as Sec), (w, h) => [[0, h], [w * 0.8, h * 0.4], [w, -0.05], [-w, -0.05], [-w * 0.8, h * 0.4]]);
   const crease: number[] = []; // character lines along the body's side crease
   for (const side of [-1, 1]) for (let i = 0; i + 1 < bodyS.length; i++) crease.push(side * bodyS[i][1] * 1.01, 0, bodyS[i][0], side * bodyS[i + 1][1] * 1.01, 0, bodyS[i + 1][0]);
   return { canopy, crease, tipX: 0.8 };

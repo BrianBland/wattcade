@@ -39,8 +39,10 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   phrase ripple, VU ladders on the shoulders, an iris portal per phrase that opens over the last ~110 m, speaker-cone
   ribs every 8 m in tunnels pumping on the kick. No walls / pylons / arches / tubes.
   `ribbons.ts` (art pass, ships r1f3 / r1f4): additive ribbons trailing the engines, drawn by a 40 Hz history of their
-  band's hits (Lancer: lows + mids; Manta: inner lows, outer hats in white).
-  Flag flip (after a ride test): Lancer becomes the starter and Triad takes Encore (unlocks swap).
+  band's hits (Lancer: lows + mids, plus round white sparks off both wing tips on each new hat; Manta: inner lows, outer
+  hats in white). Lancer's nose is 20 % shorter ahead of the cockpit (4.2 m vs Triad 3.2 m) so it hides less road.
+  Flag flip (after a ride test): Lancer becomes the starter and Triad takes Encore (unlocks swap, no grandfathering:
+  riders flying Triad without Encore fall back to Lancer).
 ## Render (`render/`)
 Shared uniforms (`look.ts`) drive every shader. `path.ts` (rolled frame; `frameAt` is Catmull-Rom between the 10 Hz samples and mesh builders take `rows()`, which subdivide to ≤ 3° of roll / heading, so launch rolls stay round; `test/path.test.ts` guards it, plus the eased visual slope at drop crests and roll across `extendTrack`), `trackMesh.ts` (ribbon, walls, tunnels, pylons,
 arches), `blocks.ts` (glass cubes in the live track accent, value → brighter / hotter (`blockTier`, `blockColor`); mines = black spiked balls with white-hot tips; absorb-into-ship; misses crumble against a

@@ -20,11 +20,12 @@ import type { EnemyView, Fx, TdSnapshot } from '../sim/types';
 import type { FieldView } from '../render/fieldView';
 import { cableRoutes } from '../render/cables';
 import { powerState } from '../render/cableArt';
-import { BRIDGES, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from './env';
+import { BRIDGES, EXTENT, K, MZ, PADS, MAP, groundOn, setInset, toWorld, useLevel } from './env';
 /** the road is carved this far into the ground (world units; owner 2026-12-02: carved structure, not a painted strip) */
 const ROAD_CUT = 0.16;
 import { HAZE, buildTerrain, groundAt, type GroundPixels, type Terrain } from './terrain';
 import { zoneOf, type ZoneLighting } from './zones';
+import { BiomeAtmosphere } from './atmosphere';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
 import { mergeStatic, mergeStaticKind } from './merge';
@@ -59,6 +60,12 @@ const CORPSE_S = 6;
 export const TOWER_S = 1.6, TURRET_S = 1.45;
 const FLAME_MUZZLE = 0.25 * TOWER_S;
 const TAU = Math.PI * 2;
+const MIN_TOWER_COST = Math.min(...Object.values(TOWERS).map((t) => t.cost));
+const _padMat = new THREE.Matrix4();
+const _padPos = new THREE.Vector3();
+const _padQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, Math.PI / 6));
+const _padScl = new THREE.Vector3();
+const _padCol = new THREE.Color();
 
 /** game field point (and height above the ground) → world */
 export function worldAt(x: number, y: number, h = 0, out = new THREE.Vector3()) {
@@ -81,7 +88,11 @@ export class World3D {
   level: TdLevel | null = null;
   private geo: TdGeometry | null = null;
   private lanes: Track[] = []; private flights: Track[] = [];
+  /** Set by the 2D renderer from isReducedMotion(profile) so ambient motes and pad pulses respect motion comfort. */
+  reducedMotion = false;
   private terrain: Terrain | null = null;
+  private atmosphere: BiomeAtmosphere | null = null;
+  private padRings: { mesh: THREE.InstancedMesh; mat: THREE.MeshBasicMaterial; geo: THREE.RingGeometry } | null = null;
   private cables: Cables | null = null; private cablesKey = '';
   private stopGroundJob?: () => void;
   private warmedSpecies = 0;
@@ -216,6 +227,22 @@ export class World3D {
     this.scene.add(T.ground, T.outer, T.props); disposeTree(T.skirt); // the land carries on past the play area (no cut edge)
     for (const o of [T.ground, T.outer, T.props]) o.traverse((c) => { if ((c as THREE.Mesh).isMesh) c.matrixAutoUpdate = true; });
     mergeStatic(T.props);
+    this.atmosphere = new BiomeAtmosphere(T.zone.id, EXTENT, (x, z) => groundAt(x, z), (level.seed ?? 1) + 701);
+    this.scene.add(this.atmosphere.mesh);
+    if (PADS.length > 0) {
+      const geo = new THREE.RingGeometry(0.165, 0.23, 6);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const rings = new THREE.InstancedMesh(geo, mat, PADS.length);
+      rings.frustumCulled = false; rings.castShadow = false; rings.receiveShadow = false; rings.renderOrder = 2;
+      for (let i = 0; i < PADS.length; i++) {
+        _padScl.setScalar(0); _padMat.compose(_padPos.set(0, -99, 0), _padQuat, _padScl); rings.setMatrixAt(i, _padMat);
+        rings.setColorAt(i, _padCol.setRGB(0.45, 0.28, 0.08));
+      }
+      rings.instanceMatrix.needsUpdate = true;
+      if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
+      this.scene.add(rings);
+      this.padRings = { mesh: rings, mat, geo };
+    }
     onStep(0.45); await pause(); if (cancelled()) return false;
     // the tracks: each lane and Glider flight, sampled by the sim's own distance
     const geo = this.geo;
@@ -256,6 +283,8 @@ export class World3D {
     this.stopGroundJob?.();
     this.resetRun();
     if (this.outpost) { this.scene.remove(this.outpost.root); disposeTree(this.outpost.root); this.outpost = null; }
+    if (this.atmosphere) { this.scene.remove(this.atmosphere.mesh); this.atmosphere.dispose(); this.atmosphere = null; }
+    if (this.padRings) { this.scene.remove(this.padRings.mesh); this.padRings.geo.dispose(); this.padRings.mat.dispose(); this.padRings = null; }
     if (this.terrain) { const T = this.terrain; this.scene.remove(T.ground, T.outer, T.props); for (const o of [T.ground, T.outer, T.props]) disposeTree(o); T.disposeMaterials(); this.terrain = null; }
     this.level = null;
   }
@@ -279,7 +308,7 @@ export class World3D {
   private overviewDrawn = false;
   overview() {
     if (this.overviewDrawn || !this.terrain || !this.outpost) return;
-    this.aim(0); this.scene.updateMatrixWorld(true);
+    this.aim(0); this.atmosphere?.update(0, this.camera, true); this.scene.updateMatrixWorld(true);
     this.crowd?.sync(); this.fitShadow(); this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
     this.overviewDrawn = true;
@@ -406,7 +435,10 @@ export class World3D {
     const aimAt = hold ?? (tgt ? this.centreOf(tgt) : worldAt(base.x + Math.sin(s.aimAngle) * 30, base.y - Math.cos(s.aimAngle) * 30, 0.2));
     // the flywheel follows the legs within a stroke (the 3 s cadence lags a surge by seconds)
     const rpm = bike.raw?.cadence ?? bike.cadence3s ?? 0; this.crank += (rpm - this.crank) * Math.min(1, (dt > 0 ? dt : real) / 0.35);
+    this.outpost.setRailCharge(s.railCharges + s.railProgress);
     this.outpost.update(t, dt, run ? aimAt : null, Math.max(0.2, this.crank / 60));
+    this.updatePadRings(s, now);
+    this.atmosphere?.update(now, this.camera, this.reducedMotion);
     this.updateTowers(s, t, dt);
     this.telegraphs.update(s, now, (e) => this.trackOf(e), (e) => this.centreOf(e));
     // fixed-step effects
@@ -458,6 +490,34 @@ export class World3D {
       if (this.cables) { this.scene.remove(this.cables.root); disposeTree(this.cables.root); this.cables = null; }
       if (live.size) { this.cables = buildCables(this.level, live, (x, z) => groundAt(x, z)); this.cables.root.traverse((o) => { o.matrixAutoUpdate = true; }); this.scene.add(this.cables.root); }
     }
+  }
+  /** Soft glowing power-ready socket rings inside empty build pads (warm amber pulse when scrap can buy a tower, quiet standby otherwise). */
+  private updatePadRings(s: TdSnapshot, now: number) {
+    const pr = this.padRings;
+    if (!pr) return;
+    const canBuild = s.phase === 'run' && !s.over && s.scrap >= MIN_TOWER_COST && !s.stalled && s.grid > 0.1;
+    const selPad = s.workshop?.pad ?? -1;
+    for (let i = 0; i < PADS.length; i++) {
+      if (this.towers.has(i)) {
+        _padScl.setScalar(0);
+        _padMat.compose(_padPos.set(0, -99, 0), _padQuat, _padScl);
+        pr.mesh.setMatrixAt(i, _padMat);
+        continue;
+      }
+      const p = PADS[i], y = groundAt(p.x, p.z) + 0.072;
+      const sel = i === selPad;
+      const pulse = this.reducedMotion ? 0.85 : 0.7 + 0.3 * Math.sin(now * 3.2 + i * 0.85);
+      const scale = sel ? 1.18 : canBuild ? 0.96 + 0.08 * pulse : 0.88;
+      _padScl.setScalar(scale);
+      _padMat.compose(_padPos.set(p.x, y, p.z), _padQuat, _padScl);
+      pr.mesh.setMatrixAt(i, _padMat);
+      if (sel) _padCol.setRGB(1.8, 1.35, 0.45);
+      else if (canBuild) _padCol.setRGB(1.35 * pulse, 0.86 * pulse, 0.24 * pulse);
+      else _padCol.setRGB(0.38, 0.24, 0.08);
+      pr.mesh.setColorAt(i, _padCol);
+    }
+    pr.mesh.instanceMatrix.needsUpdate = true;
+    if (pr.mesh.instanceColor) pr.mesh.instanceColor.needsUpdate = true;
   }
   private makeTower(kind: string, pad: number): TowerEntry {
     const at = PADS[pad].clone(); at.y = groundAt(at.x, at.z) + 0.02;

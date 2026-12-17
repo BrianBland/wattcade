@@ -506,19 +506,24 @@ function hexPad(parent: THREE.Object3D, p: THREE.Vector3) {
   // Opaque grounded foundation footing so terrain/lava never bleeds through an empty pad
   mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.06, 6), MAT.darkSteel, 0, -0.01, 0, g).castShadow = false;
   mesh(new THREE.CylinderGeometry(0.46, 0.49, 0.055, 6), MAT.steel, 0, 0.015, 0, g).castShadow = false;
-  // Recessed central dynamo conduit well + brass socket ring + cross-bars
-  mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.02, 12), MAT.darkSteel, 0, 0.04, 0, g).castShadow = false;
-  mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.028, 8), MAT.brass, 0, 0.044, 0, g).castShadow = false;
+  // Recessed central dynamo conduit well + chamfered brass socket collar + cross-bars + clamping lugs
+  mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.018, 6), MAT.darkSteel, 0, 0.041, 0, g).castShadow = false;
+  mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.022, 12), MAT.darkSteel, 0, 0.042, 0, g).castShadow = false;
+  const collar = mesh(new THREE.TorusGeometry(0.18, 0.014, 6, 12), MAT.brass, 0, 0.052, 0, g);
+  collar.rotation.x = Math.PI / 2; collar.castShadow = false;
+  mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.03, 8), MAT.brass, 0, 0.046, 0, g).castShadow = false;
   for (const rot of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
-    const bar = mesh(new THREE.BoxGeometry(0.34, 0.012, 0.028), MAT.darkSteel, 0, 0.046, 0, g);
+    const bar = mesh(new THREE.BoxGeometry(0.36, 0.014, 0.028), MAT.darkSteel, 0, 0.048, 0, g);
     bar.rotation.y = rot; bar.castShadow = false;
   }
-  // Brass bezel ring + 6 corner anchor bolts
-  const ring = mesh(new THREE.TorusGeometry(0.485, 0.026, 6, 6), MAT.brass, 0, 0.044, 0, g);
+  // Brass bezel ring + 6 corner anchor bolts & radial clamp lugs
+  const ring = mesh(new THREE.TorusGeometry(0.485, 0.028, 6, 6), MAT.brass, 0, 0.045, 0, g);
   ring.rotation.x = Math.PI / 2; ring.rotation.z = Math.PI / 6; ring.castShadow = false;
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.024, 6), MAT.brass, Math.cos(a) * 0.47, 0.048, Math.sin(a) * 0.47, g).castShadow = false;
+    mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.026, 6), MAT.brass, Math.cos(a) * 0.47, 0.049, Math.sin(a) * 0.47, g).castShadow = false;
+    const lug = mesh(new THREE.BoxGeometry(0.11, 0.016, 0.042), MAT.darkSteel, Math.cos(a) * 0.34, 0.046, Math.sin(a) * 0.34, g);
+    lug.rotation.y = -a; lug.castShadow = false;
   }
   return g;
 }

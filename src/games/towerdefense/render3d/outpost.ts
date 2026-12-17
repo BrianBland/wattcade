@@ -37,11 +37,12 @@ const flashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 0.
 const COIL_ON = new THREE.Color(3.6, 0.76, 3.56), COIL_OFF = new THREE.Color(0.26, 0.05, 0.25);
 const coilMats = Array.from({ length: RAIL_COILS }, () => new THREE.MeshBasicMaterial({ color: COIL_OFF.clone() }));
 const railFillMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.94, 3.96), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-// the Gatling fires blue: an electric-blue muzzle flash and blue tracers
+// the Gatling fires blue: an electric-blue muzzle flash, tracers, and cool cyan receiver status strip
 const gatFlash = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.8, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const gatLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 1.65, 3.4) });
 const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.6, 4.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-// barrel tips glow from dull steel to cherry as the Gatling keeps firing
-const HEAT_OFF = new THREE.Color(0.05, 0.045, 0.04), HEAT_ON = new THREE.Color(2.4, 0.6, 0.12);
+// barrel tips glow from dull steel to bright molten cherry as the Gatling keeps firing
+const HEAT_OFF = new THREE.Color(0.05, 0.045, 0.04), HEAT_ON = new THREE.Color(3.2, 0.95, 0.2);
 const heatMat = new THREE.MeshBasicMaterial({ color: HEAT_OFF.clone() });
 const gaugeFace = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 0.8, 0.65) });
 const pilotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.2, 3.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -64,7 +65,7 @@ export class Outpost {
   private railFlash!: THREE.Mesh; private heat = 0; private needle = new THREE.Group(); private pilot!: THREE.Mesh;
   private tornAt = V(0, 0, 0); private dmg: THREE.Group[] = []; private spark!: THREE.Mesh; private looseBoss = new THREE.Group(); private torn!: THREE.Object3D;
   private crank = new THREE.Group(); private operator!: Operator;
-  private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private lurchDir = 0; private lurchAge = 9; private charge = 3; private railT = 0; private damage = 0;
+  private wheelA = 0; private roll = 0; private rollV = 0; private fireT = 0; private recoil = 0; private lurchDir = 0; private lurchAge = 9; private charge = 3; private railSynced = false; private railT = 0; private damage = 0;
   private R = rng(3);
   constructor(scene: THREE.Scene, at: THREE.Vector3) {
     const r = this.root; r.position.copy(at); scene.add(r);
@@ -192,9 +193,10 @@ export class Outpost {
   }
   private gatling(): THREE.Group {
     const { g, elev } = this.headGroup('gatling', 0.74);
-    // receiver with a brass-capped breech, a cocking housing on top
+    // receiver with a brass-capped breech, a cocking housing on top, and glowing blue status rails so Gatling reads cleanly from above
     mesh(new RoundedBoxGeometry(0.19, 0.16, 0.28, 3, 0.025), M.steel, elev, 0, 0, -0.02);
     mesh(new RoundedBoxGeometry(0.14, 0.05, 0.2, 2, 0.015), M.dark, elev, 0, 0.1, -0.04);
+    for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(0.012, 0.01, 0.16), gatLedMat, elev, s * 0.056, 0.128, -0.04).castShadow = false;
     mesh(lathe([[0, 0], [0.07, 0], [0.08, 0.02], [0.06, 0.04], [0, 0.04]], 28), M.brass, elev, 0, 0, -0.16).rotation.x = -Math.PI / 2;
     for (let i = 0; i < 4; i++) for (const s of [-1, 1]) mesh(new THREE.SphereGeometry(0.008, 8, 6), M.brass, elev, s * 0.097, -0.05 + (i % 2) * 0.1, -0.1 + (i >> 1) * 0.15);
     // ammo drum on the left feeding a belt chute into the receiver
@@ -235,6 +237,8 @@ export class Outpost {
     mesh(lathe([[0, 0], [0.19, 0], [0.21, 0.05], [0.19, 0.13], [0.13, 0.19], [0, 0.2]], 40), M.steel, g, 0, 0.0, -0.04);
     for (const s of [-1, 1]) {
       const tk = mesh(new THREE.CapsuleGeometry(0.05, 0.17, 6, 16), M.copper, g, s * 0.2, 0.07, -0.1); tk.rotation.x = Math.PI / 2;
+      // glowing molten fuel sight-glass along the upper face of each copper tank so Fireball's orange heat reads from above
+      mesh(new THREE.BoxGeometry(0.018, 0.014, 0.14), ember, g, s * 0.2, 0.12, -0.1).castShadow = false;
       for (const z of [-0.16, -0.04]) mesh(new THREE.TorusGeometry(0.051, 0.006, 6, 20), M.brass, g, s * 0.2, 0.07, z);
       mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(s * 0.2, 0.12, -0.08), V(s * 0.15, 0.17, -0.06), V(s * 0.06, 0.16, -0.02)]), 10, 0.01, 6), M.brass, g);
     }
@@ -294,6 +298,8 @@ export class Outpost {
   }
 
   setHead(h: Head) { this.head = h; for (const [k, g] of Object.entries(this.heads)) g.visible = k === h; }
+  /** Sync diegetic Railgun charge (0..3) directly from the sim so caps & barrel coils show real charge state. */
+  setRailCharge(charges: number) { this.railSynced = true; this.charge = Math.max(0, Math.min(3, charges)); }
   setDamage(n: number) {
     this.damage = n; this.dmg.forEach((g, i) => { g.visible = n > i; });
     this.torn.visible = n < 2;
@@ -369,10 +375,11 @@ export class Outpost {
     const fl = 0.85 + 0.15 * Math.sin(t * 9) * Math.sin(t * 3.7) + this.recoil * 1.5;
     ember.color.setRGB(3.2 * fl, 1.2 * fl, 0.25 * fl); this.needle.rotation.z = 0.9 - this.recoil * 1.6 + Math.sin(t * 5.3) * 0.05;
     this.pilot.scale.set(1, 0.85 + 0.25 * Math.sin(t * 31) * Math.sin(t * 13), 1); emberGlow.opacity = Math.min(1, 0.6 * fl);
-    // railgun: caps recharge one by one; the charge shows down the barrel too, the slot filling with light from the
-    // breech to the muzzle and each field coil lighting as it passes; the rails flash on a shot
-    this.charge = Math.min(3, this.charge + dt / 0.8); this.railT = Math.max(0, this.railT - dt);
-    const f = this.charge / 3, full = f >= 1 ? 0.85 + 0.15 * Math.sin(t * 11) : 1;
+    // railgun: caps recharge one by one (synced from sim when live, else self-cycling for dev workbench);
+    // the slot fills with light from breech to muzzle and each field coil lights in turn; the rails flash on a shot
+    if (!this.railSynced) this.charge = Math.min(3, this.charge + dt / 0.8);
+    this.railT = Math.max(0, this.railT - dt);
+    const f = this.charge / 3, full = this.charge >= 1 ? 0.88 + 0.18 * Math.sin(t * 10) : 1;
     capMats.forEach((m, i) => m.color.copy(CAP_OFF).lerp(CAP_ON, Math.min(1, Math.max(0, this.charge - i)) * (0.85 + 0.15 * Math.sin(t * 7 + i))));
     coilMats.forEach((m, i) => m.color.copy(COIL_OFF).lerp(COIL_ON, Math.min(1, Math.max(0, f * RAIL_COILS - i)) * full));
     this.railFill.scale.z = Math.max(0.001, f * 0.8); this.railFill.position.z = 0.04 + f * 0.4; this.railFill.visible = f > 0.01;

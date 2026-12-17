@@ -5,6 +5,7 @@ import { Director, FREE_S, INTRO_S, ZOOM, applyPose, toScreen3, type Stage } fro
 import { mirrors, setMap, toWorld, useLevel } from '../render3d/env';
 import { Track, speciesOf } from '../render3d/track';
 import { broodMaterials } from '../render3d/kit';
+import { ATMO_STYLES, BiomeAtmosphere } from '../render3d/atmosphere';
 import { zoneOf, type ZoneId } from '../render3d/zones';
 import { BAKED_LEVELS } from '../sim/baked';
 import { levelGeometry } from '../sim/level';
@@ -207,6 +208,27 @@ describe('3D biome lighting', () => {
     } finally {
       if (prev === undefined) delete (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
       else (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = prev;
+    }
+  });
+  it('builds deterministic single-draw biome ambient particles and dampens drift under reduced motion', () => {
+    const ids: ZoneId[] = ['outpost', 'scrapyard', 'badlands', 'volcanic', 'overgrown', 'blight'];
+    const cam = new THREE.PerspectiveCamera();
+    const bounds = { x0: -8, x1: 8, z0: -8, z1: 8 };
+    const m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(), mR = new THREE.Matrix4();
+    const p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), pR = new THREE.Vector3();
+    for (const id of ids) {
+      const a = new BiomeAtmosphere(id, bounds, flat, 42);
+      expect(a.mesh.count).toBe(ATMO_STYLES[id].count);
+      a.update(0, cam, false);
+      a.mesh.getMatrixAt(0, m0); p0.setFromMatrixPosition(m0);
+      a.update(2, cam, false);
+      a.mesh.getMatrixAt(0, m1); p1.setFromMatrixPosition(m1);
+      a.update(2, cam, true);
+      a.mesh.getMatrixAt(0, mR); pR.setFromMatrixPosition(mR);
+      const dFull = p0.distanceTo(p1), dRed = p0.distanceTo(pR);
+      expect(Number.isFinite(dFull) && dFull > 0.05).toBe(true);
+      expect(dRed).toBeLessThan(dFull * 0.25);
+      a.dispose();
     }
   });
 });

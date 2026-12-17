@@ -1,4 +1,5 @@
 // The WebGL battlefield, with a canvas for projected markers and DOM ride controls.
+import { isReducedMotion } from '../../../core/feel';
 import type { BikeState, CoachCue, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { WEAPON_BUTTON, WEAPON_MATCH_CUE } from '../sim/coach';
 import { WEAPONS } from '../sim/defs';
@@ -121,6 +122,7 @@ export class TdRenderer implements GameRenderer {
   };
 
   private hudControls = false;
+  private profile?: Readonly<Profile>;
   private world!: World3D;
   private worldLoad?: Promise<void>;
   private worldBuilt: TdLevel | null = null;
@@ -131,6 +133,7 @@ export class TdRenderer implements GameRenderer {
   private loadFailed = false;
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets; hudControls?: boolean }) {
     this.mounted = true;
+    this.profile = ctx.profile;
     this.hudControls = !!ctx.hudControls;
     this.insets = ctx.insets ?? { top: 0, right: 0, bottom: 0, left: 0 };
     this.debugStats = !!ctx.profile.settings?.debugStats;
@@ -691,6 +694,7 @@ export class TdRenderer implements GameRenderer {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     world.shake = this.shake * this.comfort;
+    world.reducedMotion = isReducedMotion(this.profile);
     world.render(s, bike);
     this.sendPadOrder(false);
     const rc = this.recenter, free = world.director.mode === 'free';

@@ -50,8 +50,15 @@ export function layout(W: number, H: number, inset: number | Insets, hudControls
     // The field keeps its full height to the right; short screens naturally close the gap.
     const colW = Math.round(Math.max(220, Math.min(300, W * 0.24)));
     status = { x: pad, y: pad, w: colW, h: Math.min(150, (bottom - 3 * pad) * 0.45) };
-    // The weapon card (power guide) grows to 232 px when the objective card above it keeps 250 px for its radar.
-    const currentH = Math.min(232, Math.max(154, bottom - 4 * pad - status.h - 250), bottom - 3 * pad - status.h);
+    // The weapon card (power guide) grows to 232 px when the objective card above it keeps 250 px for its radar;
+    // when the column is too short for the objective card (so the horizontal radar lives inside current), let current
+    // expand cleanly up to the midpoint so brood + tier + guide + radar never clip or overflow.
+    const freeCol = bottom - 3 * pad - status.h;
+    const withObj = freeCol - pad - 250;
+    const belowMid = Math.max(154, bottom - pad - (UH / 2 + 2));
+    const currentH = withObj >= 154
+      ? Math.min(232, withObj, freeCol)
+      : Math.min(232, belowMid, freeCol);
     current = { x: pad, y: bottom - pad - currentH, w: colW, h: currentH };
     area = { x: 2 * pad + colW, y: pad, w: Math.max(0, W - 3 * pad - colW), h: Math.max(0, bottom - 2 * pad) };
   } else {

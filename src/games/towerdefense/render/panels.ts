@@ -102,42 +102,64 @@ const CSS = `
 .td-event { display:flex; flex-direction:column; justify-content:center; gap:8px; text-align:center; text-shadow:0 2px 4px var(--bg); overflow:auto; }
 .td-event b { font-size:clamp(24px,3.4vw,38px); color:var(--neon); text-transform:uppercase; }
 .td-event span { font-size:18px; }
-.td-objective { display:flex; flex-direction:column; gap:12px; overflow:auto; pointer-events:auto; overscroll-behavior:contain; }
-.td-objective-main { flex:1; display:flex; flex-direction:column; justify-content:center; gap:10px; }
-.td-objective h3 { margin:0; color:var(--neon); font-size:24px; line-height:1.15; font-style:italic; text-transform:uppercase; }
-.td-objective p { margin:0; font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
-.td-objective-detail { color:var(--dim); }
-.td-objective .bar { height:6px; }
-.td-crew { border-top:1px solid var(--line); padding-top:12px; }
-/* Enemy radar: one fuzzy blip per spawn group, placed by when it comes into the turret's reach and sized by its HP; overlapping
-   blips add up. Horizontal: in reach on the left, +90 s on the right, roads as rows; vertical (the landscape card): in reach
-   at the bottom, roads as columns. Gliders share the road columns, marked with a chevron. */
+.td-objective { display:flex; flex-direction:column; gap:8px; overflow:auto; pointer-events:auto; overscroll-behavior:contain; padding:8px 12px!important; }
+.td-objective-main { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; gap:6px; min-height:0; }
+.td-objective h3 { margin:0; color:var(--neon); font-size:21px; line-height:1.1; font-style:italic; text-transform:uppercase; }
+.td-objective p { margin:0; font-size:14px; line-height:1.35; overflow-wrap:anywhere; }
+.td-objective-detail { color:var(--dim); font-size:13px; }
+.td-objective .bar { height:5px; }
+.td-crew { border-top:1px solid var(--line); padding-top:8px; }
+/* Enemy radar: compact brass-and-CRT tactical time-to-reach scope. Round pings = swarms, rotated diamonds = heavies,
+   directional chevrons = air/gliders, dashed gold reticle = boss. In-scope 30s/60s labels + warm imminent danger wash. */
 .td-radar { position:relative; display:flex; flex-direction:column; gap:3px; min-width:0; }
-.td-radar-head { display:flex; justify-content:space-between; gap:8px; }
-.td-hud .td-radar-head small { margin:0; font-size:10px; letter-spacing:.08em; }
-.td-radar-head b { font-size:11px; color:var(--td-text); text-transform:uppercase; letter-spacing:.06em; }
+.td-radar-head { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.td-hud .td-radar-head small { margin:0; font-size:9px; letter-spacing:.09em; opacity:.85; }
+.td-radar-head b { font-size:10px; color:var(--td-text); text-transform:uppercase; letter-spacing:.06em; }
 /* Coach: the wrong-weapon nudge names the counter on the radar and rings the leading brood's blips (static: the radar re-renders 4x a second) */
-.td-radar-head b.td-coach { color:#111; background:var(--coach); padding:0 6px; border-radius:3px; box-shadow:0 0 10px var(--coach); white-space:nowrap; }
-.td-radar .td-blip.coach { box-shadow:0 0 0 2px #fff, 0 0 10px 3px var(--coach); }
-.td-radar-well { position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 100%, #e8b24a14, transparent 70%), repeating-linear-gradient(0deg, #ffffff04 0 1px, transparent 1px 4px), var(--td-well); border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 6px #000, inset 0 0 0 1px #e8b24a18; }
+.td-radar-head b.td-coach { color:#111; background:var(--coach); padding:1px 6px; border-radius:3px; box-shadow:0 0 10px var(--coach); white-space:nowrap; }
+.td-radar .td-blip.coach { box-shadow:0 0 0 2px #fff, 0 0 10px 2px var(--coach)!important; }
+.td-radar-well { position:relative; overflow:hidden;
+  background:linear-gradient(0deg, #ff9a3c22 0%, #e8b24a0a 18%, transparent 32%), repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%);
+  border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 7px #000, inset 0 0 0 1px #e8b24a2b; }
 .td-radar.h { gap:2px; }
-.td-radar.h .td-radar-well { height:30px; background:radial-gradient(ellipse at 0% 50%, #e8b24a16, transparent 70%), repeating-linear-gradient(90deg, #ffffff04 0 1px, transparent 1px 4px), var(--td-well); }
-.td-radar.v .td-radar-well { flex:1; min-height:104px; }
-.td-scope { position:absolute; inset:4px; isolation:isolate; }
-.td-radar.h .td-scope { inset:2px 4px; }
-.td-rlane { position:absolute; background:#e8b24a0d; }
-.td-radar.v .td-rlane { top:0; bottom:0; left:calc(var(--x) * 100% - var(--w) * 50%); width:calc(var(--w) * 100%); }
+.td-radar.h .td-radar-well { height:24px;
+  background:linear-gradient(90deg, #ff9a3c28 0%, #e8b24a0c 18%, transparent 34%), repeating-linear-gradient(90deg, #ffffff05 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%); }
+.td-radar.v .td-radar-well { height:clamp(80px, 13.5vh, 114px); flex:0 0 auto; }
+.td-radar-well::before { content:''; position:absolute; inset:0; pointer-events:none; opacity:.45;
+  background:linear-gradient(180deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:100% 240%;
+  animation:td-radar-sweep 4.5s linear infinite; }
+.td-radar.h .td-radar-well::before { background:linear-gradient(90deg, transparent 0%, #e8b24a20 48%, #ffdb8e44 50%, transparent 52%); background-size:240% 100%; animation-name:td-radar-sweep-h; }
+@keyframes td-radar-sweep { from { background-position:0 -120%; } to { background-position:0 120%; } }
+@keyframes td-radar-sweep-h { from { background-position:120% 0; } to { background-position:-120% 0; } }
+@media (prefers-reduced-motion: reduce) { .td-radar-well::before { animation:none; opacity:0; } }
+[data-reduced-motion="true"] .td-radar-well::before { animation:none; opacity:0; }
+.td-scope { position:absolute; inset:3px 4px; isolation:isolate; }
+.td-radar.h .td-scope { inset:2px 4px 2px 6px; }
+.td-rlane { position:absolute; background:#e8b24a0a; border:0 solid #e8b24a12; }
+.td-radar.v .td-rlane { top:0; bottom:0; left:calc(var(--x) * 100% - var(--w) * 50%); width:calc(var(--w) * 100%); border-left-width:1px; border-right-width:1px; }
 .td-radar.h .td-rlane { left:0; right:0; top:calc(var(--x) * 100% - var(--w) * 50%); height:calc(var(--w) * 100%); }
-.td-rtick { position:absolute; border:0 dashed #e8b24a38; }
+.td-rtick { position:absolute; border:0 dashed #e8b24a33; pointer-events:none; }
+.td-rtick > em, .td-radar-axis small { font:700 8px/1 ui-monospace, monospace; font-style:normal; color:#c4a87899; letter-spacing:.02em; text-shadow:0 1px 2px #000; }
+.td-rtick > em { position:absolute; }
 .td-radar.v .td-rtick { left:0; right:0; bottom:calc(var(--p) * 100%); border-top-width:1px; }
+.td-radar.v .td-rtick > em { right:2px; top:2px; }
+.td-radar.v .td-radar-axis { position:absolute; top:1px; right:2px; pointer-events:none; line-height:1; }
 .td-radar.h .td-rtick { top:0; bottom:0; left:calc(var(--p) * 100%); border-left-width:1px; }
-.td-radar.v .td-scope::after, .td-radar.h .td-scope::after { content:''; position:absolute; background:#e8b24ab8; box-shadow:0 0 6px #e8b24a66; }
+.td-radar.h .td-rtick > em { display:none; }
+.td-radar.v .td-scope::after, .td-radar.h .td-scope::after { content:''; position:absolute; background:linear-gradient(90deg, #e8b24a88, #ffd680, #e8b24a88); box-shadow:0 0 6px #e8b24a88; }
 .td-radar.v .td-scope::after { left:0; right:0; bottom:0; height:2px; }
-.td-radar.h .td-scope::after { top:0; bottom:0; left:0; width:2px; }
-.td-blip { --c:#4aa8ff; position:absolute; width:calc(var(--k) * var(--bmax)); aspect-ratio:1; border-radius:50%; opacity:.95;
-  background:radial-gradient(circle, #fffd 0 10%, var(--c) 16% 32%, color-mix(in srgb, var(--c) 48%, transparent) 48%, transparent 72%); }
-.td-radar.v .td-blip { --bmax:34px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
-.td-radar.h .td-blip { --bmax:20px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
+.td-radar.h .td-scope::after { top:0; bottom:0; left:-2px; width:2px; background:linear-gradient(180deg, #e8b24a88, #ffd680, #e8b24a88); }
+.td-radar.h .td-scope::before { content:''; position:absolute; left:-5px; top:50%; margin-top:-3px; border:3px solid transparent; border-right:4px solid #ffd680; filter:drop-shadow(0 0 3px #e8b24a); }
+.td-blip { --c:#4aa8ff; position:absolute; width:calc(var(--k) * var(--bmax)); aspect-ratio:1; border-radius:50%; box-sizing:border-box;
+  border:1.5px solid #090705;
+  background:radial-gradient(circle at 36% 32%, color-mix(in srgb, var(--c) 35%, #fff) 0 24%, var(--c) 34% 76%, color-mix(in srgb, var(--c) 62%, #000) 100%);
+  box-shadow:0 0 5px color-mix(in srgb, var(--c) 80%, transparent); }
+.td-radar.v .td-blip { --bmax:17px; left:calc(var(--x) * 100%); bottom:calc(var(--p) * 100%); transform:translate(-50%, 50%); }
+.td-radar.h .td-blip { --bmax:12px; left:calc(var(--p) * 100%); top:calc(var(--x) * 100%); transform:translate(-50%, -50%); }
+/* Heavy armored packs read as sharp chamfered diamonds instead of swarm dots */
+.td-blip.heavy:not(.air):not(.boss) { border-radius:2px; border-color:#120d08; box-shadow:0 0 6px color-mix(in srgb, var(--c) 85%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, #fff); }
+.td-radar.v .td-blip.heavy:not(.air):not(.boss) { transform:translate(-50%, 50%) rotate(45deg) scale(.86); }
+.td-radar.h .td-blip.heavy:not(.air):not(.boss) { transform:translate(-50%, -50%) rotate(45deg) scale(.86); }
 /* the enemies' own body colours (sprites COL), not the lighter UI tints: orange and magenta match the Z and B keys */
 .td-blip.red { --c:#f0602e; } .td-blip.purple { --c:#d83c9e; }
 /* Stalkers rotate through the three colours, like the aliens themselves */
@@ -145,20 +167,24 @@ const CSS = `
 .td-blip.prism { animation:td-prism 12s linear infinite; }
 @keyframes td-prism { 0%, 28% { --c:#4aa8ff; } 33%, 61% { --c:#f0602e; } 66%, 94% { --c:#d83c9e; } 100% { --c:#4aa8ff; } }
 @media (prefers-reduced-motion: reduce) { .td-blip.prism { animation-duration:36s; } }
-.td-blip.air { opacity:.9; background:radial-gradient(circle, color-mix(in srgb, var(--c) 45%, transparent) 0, transparent 68%); }
-.td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:6px; height:6px; border:solid #e8f8ff; border-width:1.8px 0 0 1.8px; }
-.td-radar.v .td-blip.air::after { transform:translate(-50%, -25%) rotate(225deg); }
-.td-radar.h .td-blip.air::after { transform:translate(-25%, -50%) rotate(-45deg); }
-.td-blip.boss { width:var(--bmax); border:2px dashed var(--td-gold, #ffd24a); mix-blend-mode:normal; box-shadow:0 0 8px #ffd24a66; opacity:.95;
-  background:radial-gradient(circle, #fff8e8 0 10%, var(--c) 28%, transparent 72%); }
-.td-radar.v .td-blip.boss { --bmax:30px; } .td-radar.h .td-blip.boss { --bmax:18px; }
-.td-radar-axis { display:flex; justify-content:space-between; align-items:center; }
+/* Flyers: crisp directional winged chevron pointing straight at the in-reach line (zero blurry orb background) */
+.td-blip.air { border:0; background:none; box-shadow:none; width:13px; height:13px; }
+.td-radar.h .td-blip.air { width:10px; height:10px; }
+.td-blip.air::after { content:''; position:absolute; left:50%; top:50%; width:7px; height:7px; border:solid var(--c); border-width:2.2px 0 0 2.2px;
+  filter:drop-shadow(0 0 3px var(--c)) drop-shadow(0 0 1px #fff); }
+.td-radar.h .td-blip.air::after { width:5.5px; height:5.5px; border-width:2px 0 0 2px; }
+.td-radar.v .td-blip.air::after { transform:translate(-50%, -62%) rotate(225deg); }
+.td-radar.h .td-blip.air::after { transform:translate(-35%, -50%) rotate(-45deg); }
+/* Boss: high-contrast gold dashed reticle ring around a glowing core */
+.td-blip.boss { width:var(--bmax); border:1.5px dashed var(--td-gold, #ffd24a); box-shadow:0 0 8px #ffd24a88, inset 0 0 5px var(--c);
+  background:radial-gradient(circle, #fff8e8 0 16%, var(--c) 24% 48%, color-mix(in srgb, var(--c) 26%, transparent) 64%, transparent 100%); }
+.td-radar.v .td-blip.boss { --bmax:22px; } .td-radar.h .td-blip.boss { --bmax:15px; }
 .td-radar-foot { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .td-radar-lanes { flex:1 1 auto; display:flex; padding:0 4px; }
 .td-radar-lanes small { flex:1 1 0; text-align:center; }
 .td-radar-reach { margin-left:auto; color:var(--td-brass)!important; font-weight:700; }
-.td-hud .td-radar-axis small, .td-hud .td-radar-lanes small, .td-hud .td-radar-reach { margin:0; font-size:9px; letter-spacing:.06em; }
-.td-objective .td-radar.v { flex:1 1 140px; }
+.td-hud .td-radar-lanes small, .td-hud .td-radar-reach { margin:0; font-size:9px; letter-spacing:.06em; }
+.td-objective .td-radar.v { flex:0 0 auto; }
 .td-bossbar { --bb:var(--td-blue); display:flex; flex-direction:column; justify-content:center; gap:3px; padding:4px 10px 5px; pointer-events:none;
   background:linear-gradient(#0b0907e6, #0b0907b3); border:1px solid #000; border-bottom-color:color-mix(in srgb, var(--bb) 60%, #000); border-radius:4px; box-shadow:0 3px 10px #0009; }
 .td-bossbar.red { --bb:var(--td-red); } .td-bossbar.purple { --bb:var(--td-purple); }
@@ -271,10 +297,24 @@ const CSS = `
 .td-hud[data-narrow=true] .td-count { font-size:22px; }
 .td-hud[data-column=true] .td-status { grid-template-columns:1fr; gap:8px; align-content:center; }
 .td-hud[data-column=true] .td-scrap { text-align:left; }
-.td-hud[data-column=true] .td-current { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brood next" "tier tier" "guide guide" "detail detail"; align-content:center; gap:8px 10px; }
+.td-hud[data-column=true] .td-current { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brood next" "tier tier" "guide guide" "detail detail"; align-content:center; gap:6px 10px; }
+.td-hud[data-column=true] .td-current.has-radar { padding:7px 12px; gap:4px 8px; }
+.td-hud[data-column=true] .td-current.has-radar .td-brood { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 8px; }
+.td-hud[data-column=true] .td-current.has-radar .td-brood b { font-size:17px; line-height:1.05; }
+.td-hud[data-column=true] .td-current.has-radar .td-brood small { margin:0; font-size:10px; letter-spacing:.05em; }
+.td-hud[data-column=true] .td-current.has-radar .td-arms { flex:1 0 100%; margin-top:3px; }
+.td-hud[data-column=true] .td-current.has-radar .td-arm { width:38px; height:28px; padding-bottom:4px; }
+.td-hud[data-column=true] .td-current.has-radar .td-arm svg { width:22px; height:18px; }
+.td-hud[data-column=true] .td-current.has-radar .td-tier { gap:3px; }
+.td-hud[data-column=true] .td-current.has-radar .td-tier-head > .td-key { width:30px; height:24px; font-size:17px; }
+.td-hud[data-column=true] .td-current.has-radar .td-ladder { height:20px; }
+.td-hud[data-column=true] .td-current.has-radar .td-verdict { font-size:13px; }
+.td-hud[data-column=true] .td-current.has-radar .td-tier-foot > span { font-size:12px; }
+.td-hud[data-column=true] .td-current.has-radar .td-guide { gap:2px; }
+.td-hud[data-column=true] .td-current.has-radar .td-radar.h .td-radar-well { height:22px; }
 .td-hud[data-column=true] .td-next { display:contents; }
 .td-hud[data-column=true] .td-next > strong { grid-area:next; justify-self:end; }
-.td-hud[data-column=true] .td-next > small, .td-hud[data-column=true] .td-next > span { grid-area:detail; margin:0; text-align:left; font-size:13px; }
+.td-hud[data-column=true] .td-next > small, .td-hud[data-column=true] .td-next > span, .td-hud[data-column=true] .td-next > .td-radar { grid-area:detail; margin:0; text-align:left; font-size:13px; width:100%; }
 .td-hud[data-column=true] .td-next > small { font-size:11px; }
 .td-hud[data-column=true] .td-current .td-brood b { font-size:21px; line-height:1.1; }
 .td-hud[data-column=true] .td-stat b { font-size:22px; }
@@ -294,8 +334,8 @@ const color = (e: Element) => `var(--td-${e})`;
 
 type ScopeSize = { w: number; h: number };
 /** The scope's inner size in CSS px when the HUD hasn't measured it yet (and in tests). */
-export const SCOPE_DEFAULT: Record<'h' | 'v', ScopeSize> = { v: { w: 220, h: 110 }, h: { w: 260, h: 24 } };
-const BLIP_MAX = { v: 36, h: 20 }, BOSS_SIZE = { v: 30, h: 18 };
+export const SCOPE_DEFAULT: Record<'h' | 'v', ScopeSize> = { v: { w: 220, h: 94 }, h: { w: 260, h: 20 } };
+const BLIP_MAX = { v: 17, h: 12 }, BOSS_SIZE = { v: 22, h: 15 };
 export interface PlacedBlip { blip: RadarBlip; p: number; x: number; k: number }
 /**
  * Lays the radar's blips out: `p` (0 = in reach, 1 = the far edge) comes from the arrival time and never moves;
@@ -311,7 +351,7 @@ export function layoutRadar(r: RadarView, dir: 'h' | 'v', size: ScopeSize = SCOP
   for (const b of order) {
     const p = Math.min(1, Math.max(0, b.etaS / r.horizonS));
     const k = b.boss ? 1 : 0.3 + 0.7 * Math.sqrt(Math.min(1, b.hp / Math.max(1, r.scale)));
-    const rad = (b.boss ? BOSS_SIZE[dir] * 0.5 : k * BLIP_MAX[dir] * 0.32), a = p * along;
+    const rad = (b.boss ? BOSS_SIZE[dir] * 0.55 : k * BLIP_MAX[dir] * 0.68), a = p * along;
     const col = colOf(b), lo = (col / cols) * across + Math.min(rad, across / cols / 2), hi = ((col + 1) / cols) * across - Math.min(rad, across / cols / 2);
     const jitter = b.boss ? 0 : (((b.key * 0.618034 + (b.lane + 1) * 0.37) % 1) - 0.5) * 0.6;
     const want = Math.min(hi, Math.max(lo, ((col + 0.5 + jitter) / cols) * across));
@@ -342,18 +382,20 @@ export function radarHtml(s: TdSnapshot, dir: 'h' | 'v', size?: ScopeSize, coach
   const horizon = r.horizonS, cols = Math.max(1, r.roads), cw = 1 / cols;
   const f3 = (n: number) => n.toFixed(3);
   const lanes = Array.from({ length: cols }, (_, i) => `<i class="td-rlane" style="--x:${f3((i + 0.5) * cw)};--w:${f3(cw * 0.8)}"></i>`).join('');
-  const ticks = [30, 60].filter((x) => x < horizon).map((x) => `<i class="td-rtick" style="--p:${f3(x / horizon)}"></i>`).join('');
-  const blips = layoutRadar(r, dir, size).sort((a, b) => b.p - a.p).map(({ blip: b, p, x, k }) => b.boss
-    ? `<b class="td-blip boss ${b.color}" style="--p:${f3(p)};--x:${f3(x)}" title="Boss"></b>`
-    : `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}${cue && b.color === cue.el ? ' coach' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}${cue && b.color === cue.el ? `;--coach:${cue.tint}` : ''}"></i>`).join('');
+  const ticks = [30, 60].filter((x) => x < horizon).map((x) => `<i class="td-rtick" style="--p:${f3(x / horizon)}"><em>${x}s</em></i>`).join('');
+  const blips = layoutRadar(r, dir, size).sort((a, b) => b.p - a.p).map(({ blip: b, p, x, k }) => {
+    if (b.boss) return `<b class="td-blip boss ${b.color}" style="--p:${f3(p)};--x:${f3(x)}" title="Boss"></b>`;
+    const heavy = b.lane >= 0 && (b.hp >= r.scale * 0.55 || (b.n <= 2 && b.hp >= r.scale * 0.35));
+    return `<i class="td-blip ${b.color}${b.lane < 0 ? ' air' : ''}${heavy ? ' heavy' : ''}${cue && b.color === cue.el ? ' coach' : ''}" style="--p:${f3(p)};--x:${f3(x)};--k:${f3(k)}${cue && b.color === cue.el ? `;--coach:${cue.tint}` : ''}"></i>`;
+  }).join('');
   const call = cue && coach ? `<b class="td-coach" style="--coach:${cue.tint}">${esc(coachCopy(cue.el, coach))}</b>`
     : `<b>${r.boss && r.boss.inS > 0 ? `Boss in ${Math.ceil(r.boss.inS)}s` : r.lead ? `${ELEMENT_NAME[r.lead]} leads` : 'Clear'}</b>`;
   const head = `<div class="td-radar-head"><small>${dir === 'h' ? `Incoming · ${horizon}s` : 'Incoming'}</small>${call}</div>`;
-  const topAxis = `<div class="td-radar-axis"><small>+${horizon}s · far</small></div>`;
+  const topAxis = `<span class="td-radar-axis"><small>+${horizon}s</small></span>`;
   const names = cols > 1 ? `<div class="td-radar-lanes">${Array.from({ length: cols }, (_, i) => `<small>Road ${i + 1}</small>`).join('')}</div>` : '';
   const foot = `<div class="td-radar-foot">${names}<small class="td-radar-reach">▼ in reach</small></div>`;
   return `<div class="td-radar ${dir}" role="img" aria-label="Enemy radar, next ${horizon} seconds, ${r.blips.length} groups incoming${r.lead ? `, ${ELEMENT_NAME[r.lead]} leads` : ''}">${head}`
-    + `${dir === 'v' ? topAxis : ''}<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${blips}</div></div>${dir === 'v' ? foot : ''}</div>`;
+    + `<div class="td-radar-well"><div class="td-scope">${lanes}${ticks}${dir === 'v' ? topAxis : ''}${blips}</div></div>${dir === 'v' ? foot : ''}</div>`;
 }
 // Snapshot strings are game-owned, but garage descriptions may contain a profile-derived value.
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -568,6 +610,7 @@ export class TdHud {
     this.current.style.setProperty('--brood', color(bd.color));
     const incoming = bd.countdownS > 0;
     this.current.classList.toggle('incoming', incoming);
+    this.current.classList.toggle('has-radar', !incoming && !L.objective);
     // The radar sits here (portrait, phones); the landscape column shows it upright in the objective card instead.
     const forecast = incoming
       ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`

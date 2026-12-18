@@ -80,6 +80,13 @@ export class FtmsTrainer implements TrainerDevice {
   get id(): string { return this.device.id; }
   get name(): string { return this.device.name ?? 'FTMS trainer'; }
 
+  /** The initial status is emitted before connectDevice returns to the shell. */
+  get connectionDetail(): string | undefined {
+    if (!this.connected) return undefined;
+    if (!this.hasControl) return REFUSED;
+    return this.native ? 'Native shifting · 24 gears' : undefined;
+  }
+
   private async setup(a: Attempt): Promise<void> {
     this.teardown();
     const server = await a.step('connecting GATT', () => this.device.gatt!.connect(), 15000);
@@ -94,7 +101,7 @@ export class FtmsTrainer implements TrainerDevice {
     this.bikeChar = bike;
     bike.addEventListener('characteristicvaluechanged', this.onBike);
     await a.step('subscribing (bike data)', () => bike.startNotifications());
-    const gotControl = await a.step('requesting control', () => this.takeControl());
+    await a.step('requesting control', () => this.takeControl());
     await this.readCapabilities(svc, a);
     if (/KICKR/i.test(this.device.name ?? '') && !this.nativeSetupFailed) {
       try { this.native = await NativeShifting.discover(server, a, line => this.log(line)); }
@@ -111,7 +118,7 @@ export class FtmsTrainer implements TrainerDevice {
     a.check();
     this.step('connected');
     this.connected = true;
-    this.emitStatus(gotControl ? { connected: true, detail: this.native ? 'Native shifting · 24 gears' : undefined } : { connected: true, detail: REFUSED });
+    this.emitStatus({ connected: true, detail: this.connectionDetail });
   }
 
   private hasControl = false;

@@ -44,6 +44,7 @@ it('does not publish connected from an in-flight control request after disconnec
   } };
   Object.assign(device, { id: 'control-close', gatt: { connect: async () => ({ getPrimaryService: async () => svc }), disconnect: () => device.dispatchEvent(new Event('gattserverdisconnected')) } });
   const trainer = await FtmsTrainer.connectDevice(device); const status = vi.fn(); trainer.onStatus(status);
+  expect(trainer.connectionDetail).toContain('close Zwift');
   vi.mocked(cp.writeValueWithResponse).mockImplementationOnce(async () => {}); // no indication yet
   const applying = trainer.apply({ mode: 'erg', watts: 150 });
   await trainer.disconnect(); expect(await applying).toEqual({ ok: false, detail: 'not connected' });

@@ -26,7 +26,7 @@ CONTRACT-REQUEST: none.
 - `FtmsTrainer.connect(onProgress?, onLog?)`, instance `onLog(cb)`.
 - Connect deadline 15 s; other native steps 8 s. Initial retry follows cleanup/backoff; final failure closes the adapter.
 - HR: listener added before startNotifications, which is raced with the first beat; connected only after a valid beat (15 s wait).
-- FTMS connect succeeds even if Request Control is refused: status `{connected:true, detail:'Trainer control refused — close Zwift, then reconnect'}`; each `apply()` re-requests control while not held, and status is re-emitted without detail once granted.
+- Read `connectionDetail` after setup for the initial control/shifting status. FTMS connect succeeds even if Request Control is refused: status `{connected:true, detail:'Trainer control refused — close Zwift, then reconnect'}`; each `apply()` re-requests control while not held, and status is re-emitted without detail once granted.
 - Trainer/HR `connectDevice(device, onProgress?, onLog?)` uses an authorized object without a picker; `id` exposes the selected ID for saved setup.
 - Compatible KICKRs discover/enable native shifting on the same GATT connection; missing service/permission uses FTMS-only. Failed setup reconnects before fallback.
 - apply serializes FTMS + native writes, coalesces the latest pending command, reapplies ratios after hills/ERG, and invalidates queued work on reconnect.

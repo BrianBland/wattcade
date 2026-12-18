@@ -4930,7 +4930,8 @@ export function createFxGeoBank(): FxGeoBank {
       case 'bell':
         return new THREE.SphereGeometry(0.22, 8, 8);
       case 'mud':
-        return new THREE.DodecahedronGeometry(0.22, 0);
+        // Soft wet dollop (a squashed blob, not a rock).
+        return new THREE.SphereGeometry(0.2, 9, 7).scale(1.15, 0.8, 1);
       case 'shard':
         return new THREE.TetrahedronGeometry(0.26, 0);
       case 'bubble':
@@ -5029,6 +5030,10 @@ export function getDebrisMaterial(kind: DebrisKind, color: string, mats: MatFact
   }
   if (kind === 'melon_half' || kind === 'pineapple_half' || kind === 'pineapple_ring') {
     return mats.toon('#ffffff', { tex: 'fruitCuts', side: THREE.DoubleSide });
+  }
+  if (kind === 'mud') {
+    // Wet mud catches the light: lift the darkest clods with a self-tint so they read as mud, not rocks.
+    return mats.toon(color, { emissive: color, emissiveIntensity: 0.35 });
   }
   return mats.toon(color, {
     emissive: kind === 'star' || kind === 'coin' || kind === 'sparkle' || kind === 'data_bit' || kind === 'juice_drop' ? color : undefined,

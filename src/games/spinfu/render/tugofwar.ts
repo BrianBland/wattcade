@@ -12,6 +12,16 @@ const ROPE_SEGS = 14;
 const HITCH_BACK = 0.78;
 const HITCH_Y = 0.95;
 const RESET_S = 2.8;
+/** Pool half-extents (x along the rope, z across) and the mud surface height inside the bank. */
+const PIT_RX = TUG_PIT_HALF + 0.15;
+const PIT_RZ = 1.9;
+const MUD_Y = 0.17;
+/** How deep the loser sits: rider root and foe line drop this far, so everything under MUD_Y is in the mud. */
+const RIDER_SINK = 0.78;
+const FOE_SINK = 0.5;
+const RIPPLES = 4;
+const DROPS = 16;
+const GRAV = 9.8;
 /** Foe lines trail back diagonally (away from the pit and into the scene) so a long conga stays in frame. */
 const LINE_DIR = new THREE.Vector3(0.55, 0, -0.84);
 
@@ -49,30 +59,62 @@ export function buildTugRig(mats: MatFactory): TugRig {
   root.visible = false;
 
   // --- Mud pit -------------------------------------------------------------------------------------------
+  // A wet pool sunk inside a raised muddy bank: anything lower than the pool surface is hidden by it, so a loser
+  // dropped below MUD_Y reads as waist-deep in the mud rather than parked on a disc.
   const pit = new THREE.Group();
   const mudMat = mats.toon('#5c3a21');
   const mudHi = mats.toon('#7a5030');
-  const pitFloor = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.08, 28), mudMat);
-  pitFloor.scale.set(TUG_PIT_HALF + 0.15, 1, 1.9);
-  pitFloor.position.y = 0.02;
-  pit.add(pitFloor);
-  const sheen = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.02, 24), mats.toon('#8a5a33', { emissive: '#3d2514', emissiveIntensity: 0.2 }));
-  sheen.scale.set(TUG_PIT_HALF * 0.7, 1, 1.2);
-  sheen.position.set(0.1, 0.07, -0.1);
-  pit.add(sheen);
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2;
-    const lump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22 + (i % 3) * 0.06, 0), i % 2 ? mudMat : mudHi);
-    lump.position.set(Math.cos(a) * (TUG_PIT_HALF + 0.2), 0.08, Math.sin(a) * 2.0);
-    lump.scale.y = 0.55;
+  const bankMat = mats.toon('#6e4527');
+  const pool = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 36), mudMat);
+  pool.scale.set(PIT_RX, 1, PIT_RZ);
+  pool.position.y = MUD_Y - 0.05;
+  pit.add(pool);
+  const bank = new THREE.Mesh(new THREE.TorusGeometry(1, 0.17, 8, 40), bankMat);
+  bank.rotation.x = Math.PI / 2;
+  bank.scale.set(PIT_RX + 0.08, PIT_RZ + 0.08, 1.15);
+  bank.position.y = MUD_Y - 0.02;
+  pit.add(bank);
+  // Soft mud dollops slumped on the bank (rounded, not rocks), lighter where they catch the sun.
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + (i % 3) * 0.11;
+    const r = 0.16 + (i % 3) * 0.05;
+    const lump = new THREE.Mesh(new THREE.SphereGeometry(r, 9, 6), i % 3 === 0 ? mudHi : bankMat);
+    lump.position.set(Math.cos(a) * (PIT_RX + 0.12), MUD_Y + 0.08, Math.sin(a) * (PIT_RZ + 0.12));
+    lump.scale.set(1.5, 0.55, 1.2);
+    lump.rotation.y = -a;
     pit.add(lump);
   }
+  // Wet sheen: glossy streaks lying on the pool, plus pinprick glints.
+  const sheenMat = mats.toon('#a06a3c', { emissive: '#4a2c15', emissiveIntensity: 0.35 });
+  const glintMat = mats.toon('#f1d2a6', { emissive: '#f1d2a6', emissiveIntensity: 0.5 });
+  for (const [x, z, sx, sz, rot] of [[-0.35, -0.55, 0.55, 0.13, 0.3], [0.45, 0.35, 0.42, 0.1, -0.2], [-0.1, 0.95, 0.3, 0.08, 0.1]] as const) {
+    const streak = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.01, 18), sheenMat);
+    streak.scale.set(sx, 1, sz);
+    streak.rotation.y = rot;
+    streak.position.set(x, MUD_Y + 0.005, z);
+    pit.add(streak);
+  }
+  for (const [x, z] of [[-0.62, -0.6], [0.2, 0.32], [0.62, 0.36], [-0.2, 0.98]] as const) {
+    const glint = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 8), glintMat);
+    glint.scale.set(1.6, 1, 1);
+    glint.position.set(x, MUD_Y + 0.01, z);
+    pit.add(glint);
+  }
   const bubbles: THREE.Mesh[] = [];
-  for (let i = 0; i < 5; i++) {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), mudHi);
-    b.position.set(-0.8 + i * 0.4, 0.06, -0.9 + ((i * 7) % 5) * 0.4);
+  for (let i = 0; i < 6; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), mudHi);
+    b.position.set(-0.85 + i * 0.34, MUD_Y, -1.0 + ((i * 7) % 5) * 0.45);
     pit.add(b);
     bubbles.push(b);
+  }
+  // Grass tufts where the bank meets the lawn.
+  const tuftMat = mats.toon('#4fae46');
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.3;
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 4), tuftMat);
+    tuft.position.set(Math.cos(a) * (PIT_RX + 0.42), 0.15, Math.sin(a) * (PIT_RZ + 0.38));
+    tuft.rotation.z = Math.cos(a) * 0.35;
+    pit.add(tuft);
   }
   // Pit-edge marker flags (cross this and you're in).
   for (const sx of [-1, 1]) {
@@ -85,6 +127,56 @@ export function buildTugRig(mats: MatFactory): TugRig {
     pit.add(pennant);
   }
   root.add(pit);
+
+  // --- Splash: ripples (always gently, big on a splashdown), a mud crown and flying droplets ---------------
+  // Ripple rings own cloned materials so each can fade on its own (disposed in dispose()).
+  const ownMats: THREE.Material[] = [];
+  const ripples: { mesh: THREE.Mesh; mat: THREE.MeshToonMaterial }[] = [];
+  const rippleGeo = new THREE.RingGeometry(0.86, 1, 32);
+  rippleGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < RIPPLES; i++) {
+    const mat = mats.toon('#b07a48', { transparent: true, opacity: 0.8 }).clone();
+    mat.depthWrite = false;
+    ownMats.push(mat);
+    const mesh = new THREE.Mesh(rippleGeo, mat);
+    mesh.renderOrder = 2;
+    pit.add(mesh);
+    ripples.push({ mesh, mat });
+  }
+  const crownMat = mats.toon('#6a4326', { side: THREE.DoubleSide });
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.55, 1, 18, 1, true), crownMat);
+  crown.visible = false;
+  root.add(crown);
+  const crownLip: THREE.Mesh[] = [];
+  for (let i = 0; i < 9; i++) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), crownMat);
+    d.visible = false;
+    root.add(d);
+    crownLip.push(d);
+  }
+  const drops: THREE.Mesh[] = [];
+  for (let i = 0; i < DROPS; i++) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.1 + (i % 3) * 0.035, 8, 6), i % 2 ? mudMat : mudHi);
+    d.scale.set(1, 1.35, 1);
+    d.visible = false;
+    root.add(d);
+    drops.push(d);
+  }
+  // Mud coat on the rider after a dunking (world offsets from the rider root, rotated with its tilt), shaken off
+  // before the next round.
+  const riderMud = new THREE.Group();
+  const riderBlobs: { mesh: THREE.Mesh; x: number; y: number; z: number; drip: number }[] = [];
+  for (const [x, y, z, r, drip] of [
+    [0.05, 2.72, 0.12, 0.2, 0], [-0.25, 2.5, 0.28, 0.14, 0.18], [0.3, 2.45, 0.25, 0.12, 0.22],
+    [-0.1, 1.95, 0.32, 0.18, 0.3], [0.28, 1.7, 0.3, 0.14, 0.26], [-0.4, 1.55, 0.25, 0.13, 0.2], [0.55, 1.15, 0.35, 0.16, 0],
+  ] as const) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), mudMat);
+    mesh.scale.set(1.25, 0.8, 0.9);
+    riderMud.add(mesh);
+    riderBlobs.push({ mesh, x, y, z, drip });
+  }
+  riderMud.visible = false;
+  root.add(riderMud);
 
   // --- Foes: an escalating card of game enemies hauling on the far end (all face +X, away from the pit) ------
   // 0 rubber-duck conga (bandana rival ducks), 1 piggy-bank tug team, 2 Duckzilla, 3 golden Duckzilla.
@@ -188,6 +280,82 @@ export function buildTugRig(mats: MatFactory): TugRig {
   const dir = new THREE.Vector3();
   const upY = new THREE.Vector3(0, 1, 0);
 
+  /** Splash crown, droplets, ripples and the rider's mud coat, all a pure function of time since the splash. */
+  const updateSplash = (t: number, splash: 'rival' | 'rider' | null, resetS: number, riderX: number, riderY: number): void => {
+    const e = splash ? RESET_S - resetS : -1;
+    const sx = splash === 'rider' ? -TUG_PIT_HALF * 0.35 : TUG_PIT_HALF * 0.35;
+    // Crown: a ring of mud thrown up around the landing spot, rising then slumping back in.
+    const cu = e / 0.6;
+    crown.visible = e >= 0 && cu < 1;
+    const lipOn = crown.visible;
+    if (crown.visible) {
+      const rad = 0.45 + 0.85 * cu;
+      const h = Math.max(0.02, Math.sin(cu * Math.PI) * 0.95);
+      crown.scale.set(rad, h, rad * 1.1);
+      crown.position.set(sx, MUD_Y + h / 2 - 0.02, 0);
+      for (let i = 0; i < crownLip.length; i++) {
+        const a = (i / crownLip.length) * Math.PI * 2 + 0.2;
+        crownLip[i]!.position.set(sx + Math.cos(a) * rad, MUD_Y + h + 0.06, Math.sin(a) * rad * 1.1);
+        crownLip[i]!.scale.setScalar(1 - cu * 0.5);
+      }
+    }
+    for (const d of crownLip) d.visible = lipOn;
+    // Droplets: ballistic arcs out of the crown; each vanishes once it lands.
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i]!;
+      const a = (i / drops.length) * Math.PI * 2 + i * 0.37;
+      const hs = 1.1 + (i % 4) * 0.5;
+      const vy = 3.4 + (i % 5) * 0.55;
+      const te = e - (i % 3) * 0.04;
+      const y = MUD_Y + vy * te - 0.5 * GRAV * te * te;
+      d.visible = te > 0 && y > 0.04;
+      if (d.visible) {
+        d.position.set(sx + Math.cos(a) * hs * te, y, Math.sin(a) * hs * te * 0.8);
+        d.rotation.z = Math.atan2(vy - GRAV * te, hs) - Math.PI / 2;
+      }
+    }
+    // Ripples: big rings racing out from a splashdown, otherwise a lazy ring now and then from a mud bubble.
+    for (let i = 0; i < ripples.length; i++) {
+      const r = ripples[i]!;
+      let ph: number;
+      let cx: number;
+      let cz: number;
+      let reach: number;
+      if (e >= 0) {
+        ph = e * 0.75 - i * 0.16;
+        cx = sx;
+        cz = 0;
+        reach = 1.15;
+      } else {
+        ph = (t * 0.22 + i / ripples.length) % 1;
+        cx = -0.6 + i * 0.4;
+        cz = -0.8 + ((i * 5) % 4) * 0.5;
+        reach = 0.45;
+      }
+      r.mesh.visible = ph > 0 && ph < 1;
+      if (!r.mesh.visible) continue;
+      const rad = 0.12 + ph * reach;
+      r.mesh.scale.set(rad, 1, rad * 1.1);
+      r.mesh.position.set(cx, MUD_Y + 0.012, cz);
+      r.mat.opacity = (e >= 0 ? 0.9 : 0.5) * (1 - ph);
+    }
+    // Rider's mud coat: blobs on helmet, shoulders and jersey that slide down a touch, then fly off in the shake.
+    const coat = splash === 'rider' && e > 0.3;
+    const fade = coat ? Math.max(0, 1 - Math.max(0, e - 1.85) / 0.35) : 0;
+    riderMud.visible = coat && fade > 0.02;
+    if (riderMud.visible) {
+      const c = Math.cos(riderTilt);
+      const sn = Math.sin(riderTilt);
+      const slide = Math.min(1, (e - 0.3) / 1.2);
+      for (const b of riderBlobs) {
+        const ly = b.y - b.drip * slide;
+        const fling = (1 - fade) * 0.9;
+        b.mesh.position.set(riderX + b.x * c - ly * sn + Math.sign(b.x || 1) * fling, riderY + b.x * sn + ly * c + fling * 0.4, b.z);
+        b.mesh.scale.set(1.25 * fade, (0.8 + slide * b.drip) * fade, 0.9 * fade);
+      }
+    }
+  };
+
   return {
     root,
     riderAnchor,
@@ -207,12 +375,15 @@ export function buildTugRig(mats: MatFactory): TugRig {
       if (splash === 'rival') {
         const k = sink(resetS);
         rivalX = rivalX + (TUG_PIT_HALF * 0.35 - rivalX) * k;
-        rivalY = -0.22 * k;
+        rivalY = -FOE_SINK * (foe >= 2 ? 1.6 : 1) * k + Math.sin(t * 3.1) * 0.03 * k;
       } else if (splash === 'rider') {
+        // Rear-first, down to the waist, bobbing; then a wet-dog shake flings the mud off before the next round.
         const k = sink(resetS);
+        const e = RESET_S - resetS;
+        const shake = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (e - 1.6) / 0.6))));
         riderX = riderX + (-TUG_PIT_HALF * 0.35 - riderX) * k;
-        riderY = 0.14 - 0.22 * k;
-        riderTilt = -0.55 * k + Math.sin(t * 9) * 0.04 * k;
+        riderY = 0.14 - RIDER_SINK * k + Math.sin(t * 3.4) * 0.035 * k;
+        riderTilt = -0.32 * k + Math.sin(t * 9) * 0.03 * k + Math.sin(t * 34) * 0.11 * shake;
       }
       riderAnchor.set(riderX, riderY, LANE_Z);
       const f = foes[Math.max(0, Math.min(foes.length - 1, Math.round(foe)))]!;
@@ -239,7 +410,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
         }
       }
       foeMud.visible = inMud && resetS < RESET_S - 0.4;
-      foeMud.position.set(rivalX, rivalY, 0);
+      foeMud.position.set(rivalX, Math.max(rivalY, MUD_Y - 0.3), 0);
       foeMud.scale.setScalar(foe >= 2 ? 1.6 : 1);
       alert.visible = heave === 1;
       alert.position.set(rivalX, foe >= 2 ? 3.6 : 1.9, 0);
@@ -272,6 +443,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
       ribbon.position.copy(p0);
       ribbon.rotation.z = Math.sin(t * 5) * 0.15;
 
+      updateSplash(t, splash, resetS, riderX, riderY);
       for (let i = 0; i < bubbles.length; i++) {
         const ph = (t * 0.7 + i * 0.37) % 1;
         bubbles[i]!.scale.setScalar(ph < 0.85 ? ph : 0.01);
@@ -280,6 +452,7 @@ export function buildTugRig(mats: MatFactory): TugRig {
     dispose() {
       disposeObject(root, false);
       segGeo.dispose();
+      for (const m of ownMats) m.dispose();
     },
   };
 }

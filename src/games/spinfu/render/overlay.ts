@@ -5,7 +5,7 @@
 import { drawBackstage } from './backstage';
 import type { CueFix, CueState, ImpactStyle, SpinFuSnapshot, WeightClass } from '../sim/types';
 import { sfFont } from './fonts';
-import type { SpinFuLayout } from './layout';
+import { CUE_POWER_W, CUE_POWER_X, type SpinFuLayout } from './layout';
 
 export interface ProjectedImpact {
   x: number;
@@ -194,9 +194,13 @@ function cueGlyph(g: CanvasRenderingContext2D, fix: CueFix, x: number, y: number
 function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueState, t: number, motion: number): void {
   const R = lay.cueR;
   const k = R / 112;
-  const cx = lay.cue.x + lay.cue.w / 2 - 3 * k;
+  const cx = lay.cue.x + 126 * k;
   const cy = lay.cue.y + (R + 14 * k) + 2;
   const col = CUE_COL[cue.state];
+  // Each gauge judges its own half of the cue (the sim's `fix` names only the first one off), so both can go pink.
+  const { rpmOff, powerOff } = cueHalves(cue);
+  const offCol = cue.state === 'on' ? CUE_COL.on : col;
+  const rpmCol = rpmOff ? offCol : CUE_COL.on;
   const u = (rpm: number) => Math.max(0, Math.min(1, (rpm - DIAL_MIN) / (DIAL_MAX - DIAL_MIN)));
   const ang = (rpm: number) => Math.PI + u(rpm) * Math.PI;
   g.save();
@@ -211,8 +215,9 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   g.closePath();
   g.fillStyle = '#1e1238';
   g.fill();
+  // Each gauge's rim says whether ITS half of the cue is met, so the sticker's fix always points at the pink one.
   g.lineWidth = Math.max(3, 6 * k);
-  g.strokeStyle = col;
+  g.strokeStyle = rpmCol;
   g.stroke();
   // Band wedge.
   const lo = cue.lo ?? DIAL_MIN;
@@ -220,7 +225,7 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   g.beginPath();
   g.arc(cx, cy, R, ang(lo), ang(hi));
   g.lineWidth = 26 * k;
-  g.strokeStyle = cue.state === 'on' ? '#39ff7a' : 'rgba(57,255,122,0.55)';
+  g.strokeStyle = rpmOff ? 'rgba(57,255,122,0.55)' : '#39ff7a';
   g.stroke();
   // Ticks every 5 rpm, long every 20.
   for (let r = 50; r <= DIAL_MAX; r += 5) {
@@ -248,7 +253,7 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   g.strokeStyle = '#120821';
   g.stroke();
   // Centre readout.
-  comicText(g, `${Math.round(cue.rpm)}`, cx, cy - 34 * k, 52 * k, col, { ink: 7 * k, shadow: 4 * k });
+  comicText(g, `${Math.round(cue.rpm)}`, cx, cy - 34 * k, 52 * k, rpmCol, { ink: 7 * k, shadow: 4 * k });
   comicText(g, 'RPM', cx, cy - 2 * k, 18 * k, '#ffffff', { ink: 4 * k, shadow: 2 * k });
   // State sticker: flips to the fix (with an arrow) when you drift off cue.
   const fix: CueFix = cue.state === 'on' ? 'none' : cue.fix;
@@ -272,10 +277,96 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   g.strokeStyle = '#120821';
   g.stroke();
   cueGlyph(g, fix, -82 * k, 0, 14 * k);
-  // A live call (HEAVE!, PUSH!!, SURGE!) replaces "ON CUE!" so the sticker says what the cue wants now.
-  comicText(g, fix === 'none' && cue.call ? cue.call : CUE_WORD[fix], 14 * k, 0, 32 * k, '#ffffff', { ink: 6 * k, shadow: 3 * k });
+  // A judged call (HEAVE!, PUSH!!) replaces "ON CUE!": it moved the target. An optional SURGE! is a gold tick on the tube.
+  comicText(g, fix === 'none' && cue.call && cue.callJudged !== false ? cue.call : CUE_WORD[fix], 14 * k, 0, 32 * k, '#ffffff', { ink: 6 * k, shadow: 3 * k });
   g.restore();
   comicText(g, `WAVE ON CUE ${Math.round(cue.pct * 100)}%`, cx, cy + 84 * k, 22 * k, '#fff599', { ink: 4 * k, shadow: 2 * k });
+  drawCuePower(g, lay.cue.x + CUE_POWER_X * k, cy - (R + 14 * k), CUE_POWER_W * k, R + 14 * k, k, cue, powerOff ? offCol : null, t, motion);
+  g.restore();
+}
+
+/** Which half of the cue is off right now (pure; mirrors the sim's judge in `cueFixFor`). */
+export function cueHalves(cue: Pick<CueState, 'rpm' | 'lo' | 'hi' | 'ftp' | 'powerMin' | 'powerMax'>): { rpmOff: boolean; powerOff: boolean } {
+  const rpmOff = (cue.lo !== undefined && cue.rpm < cue.lo) || (cue.hi !== undefined && cue.rpm > cue.hi);
+  const f = cue.ftp;
+  const powerOff = f !== undefined && ((cue.powerMin !== undefined && f < cue.powerMin) || (cue.powerMax !== undefined && f > cue.powerMax));
+  return { rpmOff, powerOff };
+}
+
+/** Power thermometer beside the rpm dial: fill = live power, green zone = what the cue counts, white tick = the target.
+ *  Its rim goes pink (and pulses) only when power is the half that's off, i.e. when the sticker says PUSH! / EASE OFF!. */
+function drawCuePower(
+  g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, cue: CueState,
+  offCol: string | null, t: number, motion: number,
+): void {
+  const judged = cue.powerMin !== undefined || cue.powerMax !== undefined;
+  // Scale: the target sits at ~60 % of the tube so there's visible headroom to surge into.
+  const ref = cue.powerMin ?? (cue.powerMax !== undefined ? cue.powerMax / 1.3 : Math.max(0.6, cue.ftp ?? 0.6));
+  const surge = cue.call && cue.callJudged === false ? cue.callFtp : undefined;
+  const top = Math.max(0.4, ref / 0.6, (surge ?? 0) * 1.12);
+  const v = (f: number) => y + h - Math.max(0, Math.min(1, f / top)) * h;
+  const r = w / 2;
+  const tube = () => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+  };
+  g.save();
+  tube();
+  g.fillStyle = '#1e1238';
+  g.fill();
+  g.save();
+  tube();
+  g.clip();
+  if (judged) {
+    // Zone the cue counts.
+    const zTop = v(cue.powerMax ?? top * 2);
+    const zBot = v(cue.powerMin ?? 0);
+    g.fillStyle = offCol ? 'rgba(57,255,122,0.4)' : 'rgba(57,255,122,0.7)';
+    g.fillRect(x, zTop, w, zBot - zTop);
+  }
+  const f = cue.ftp ?? 0;
+  const fy = v(f);
+  g.fillStyle = offCol ?? '#ffd23b';
+  g.fillRect(x + w * 0.22, fy, w * 0.56, y + h - fy);
+  g.restore();
+  // Target tick (the edge of the zone that matters).
+  if (judged) {
+    const edge = cue.powerMin ?? cue.powerMax!;
+    const ty = v(edge);
+    g.beginPath();
+    g.moveTo(x - 6 * k, ty);
+    g.lineTo(x + w + 6 * k, ty);
+    g.lineWidth = 5 * k;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.lineWidth = 2.5 * k;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+  }
+  if (surge !== undefined) {
+    // Optional surge (a Golden Surge Runner is out): a gold tick to reach for, labelled above the tube.
+    const sy = v(surge);
+    g.beginPath();
+    g.moveTo(x - 8 * k, sy);
+    g.lineTo(x + w + 8 * k, sy);
+    g.lineWidth = 7 * k;
+    g.strokeStyle = '#120821';
+    g.stroke();
+    g.lineWidth = 4 * k;
+    g.strokeStyle = '#ffd23b';
+    g.stroke();
+    const blink = 0.75 + 0.25 * Math.sin(t * Math.PI * 4) * motion;
+    g.globalAlpha = blink;
+    comicText(g, cue.call!, x + w / 2, y - 14 * k, 18 * k, '#ffd23b', { ink: 4 * k, shadow: 2 * k });
+    g.globalAlpha = 1;
+  }
+  const pulse = offCol ? 1 + 0.5 * motion * (0.5 + 0.5 * Math.sin(t * Math.PI * 6)) : 1;
+  tube();
+  g.lineWidth = Math.max(3, 5 * k) * pulse;
+  g.strokeStyle = offCol ?? (judged ? '#39ff7a' : '#ffffff');
+  g.stroke();
+  comicText(g, cue.watts !== undefined ? `${cue.watts}` : '—', x + w / 2, y + h + 22 * k, 28 * k, offCol ?? '#ffffff', { ink: 5 * k, shadow: 3 * k });
+  comicText(g, 'WATTS', x + w / 2, y + h + 44 * k, 14 * k, '#ffffff', { ink: 3 * k, shadow: 2 * k });
   g.restore();
 }
 

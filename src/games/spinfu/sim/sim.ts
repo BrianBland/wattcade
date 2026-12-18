@@ -525,6 +525,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const caps = ctx.trainerCapabilities?.();
     return Boolean(caps && caps.resistance === false && caps.erg === true);
   }
+  /** The rider's live difficulty. The mixer scales our resistance level (and ERG watts) by it, so watts are judged at /d. */
+  function difficulty(): number {
+    const d = ctx.resistance.difficulty?.() ?? ctx.profile.settings?.difficulty ?? 1;
+    return Number.isFinite(d) && d > 0 ? Math.max(0.5, Math.min(1.5, d)) : 1;
+  }
+  /** Power as a share of FTP at difficulty 1: what every target, cue and calibration in this game compares against. */
+  function effortFtp(bike: { ftpFraction: number }): number {
+    return bike.ftpFraction / difficulty();
+  }
   function waveTargetFtpNow(): number {
     return Math.max(0.35, currentPairing.targetFtp * tun.intensityScale());
   }
@@ -665,6 +674,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let cueStateNow: CueState['state'] = 'grace';
   let cueFixNow: CueFix = 'none';
   let cueActive = false;
+  /** The spec this tick's fix was judged against: the snapshot shows it so the dial and the sticker always agree. */
+  let cueSpecJudged: CueSpec | null = null;
+  let cueCallJudged: CueCall | null = null;
   // Mean effort over boss-wave active time (non-orbit bosses fall to cuts × effort).
   let bossEffortSum = 0;
   let bossEffortT = 0;
@@ -684,12 +696,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     cueStateNow = 'grace';
     cueFixNow = 'none';
     cueActive = false;
+    cueSpecJudged = null;
+    cueCallJudged = null;
     bossEffortSum = 0;
     bossEffortT = 0;
   }
   function judgeCue(dt: Seconds, ftp: number): void {
     cueActive = true;
     const spec = cueSpec();
+    cueSpecJudged = spec;
+    cueCallJudged = cueCall();
     const base = baseCueSpec();
     const baseKey = `${base.rule}|${base.lo ?? ''}|${base.hi ?? ''}|${base.powerMin?.toFixed(3) ?? ''}|${base.powerMax?.toFixed(3) ?? ''}`;
     const key = cueKeyOf(spec);
@@ -3386,7 +3402,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (currentPairing.weightClass === 'boss' && !e.isBoss && !bossDefeatedThisWave) {
         const activeBoss = enemies.find((b) => b.isBoss && b.state === 'approach');
         if (activeBoss) {
-          activeBoss.hp -= 2 * bossEffort(cueRpmLive, ctx.bike().ftpFraction);
+          activeBoss.hp -= 2 * bossEffort(cueRpmLive, effortFtp(ctx.bike()));
           activeBoss.hitFlash = 1;
           activeBoss.squash = 0.68;
           score += 350;
@@ -3740,6 +3756,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       return;
     }
     const bike = ctx.bike();
+    const effort = effortFtp(bike);
     simTick++;
     t += dt;
     phaseT += dt;
@@ -3760,7 +3777,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
     if (faceSplatterS > 0) {
       const clearRate =
-        bike.cadence3s >= currentPairing.rpmMin * 0.9 || bike.ftpFraction >= currentPairing.targetFtp * 0.85
+        bike.cadence3s >= currentPairing.rpmMin * 0.9 || effortFtp(bike) >= currentPairing.targetFtp * 0.85
           ? 2.4
           : 0.75;
       faceSplatterS = Math.max(0, faceSplatterS - dt * clearRate);
@@ -3799,7 +3816,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const surgeFtpSpan = Math.max(0.05, waveTargetFtp * (surgeMult - 1) * 0.55);
     const powerSurge = ergSurge
       ? 0
-      : Math.max(Math.max(0, Math.min(1, (bike.ftpFraction - surgeFtpStart) / surgeFtpSpan)), bike.sprinting ? 0.92 : 0);
+      : Math.max(Math.max(0, Math.min(1, (effortFtp(bike) - surgeFtpStart) / surgeFtpSpan)), bike.sprinting ? 0.92 : 0);
     const targetSurge =
       phase === 'wave' && currentPairing.mode === 'orbit' ? Math.max(cadenceSurge, powerSurge) : 0;
     surgeReach += (targetSurge - surgeReach) * Math.min(1, dt * (targetSurge > surgeReach ? 7.5 : 4.2));
@@ -3972,14 +3989,16 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         levelSteadyS += dt;
         const caps = ctx.trainerCapabilities?.();
         const inResistance = !(caps && caps.resistance === false && caps.erg === true);
-        if (inResistance && canObserve(currentLevelPct, bike.cadence3s, bike.ftpFraction, levelSteadyS)) {
-          calK = observeK(calK, k0, currentLevelPct, bike.cadence3s, bike.ftpFraction, dt, calibTuning());
+        // Learn the trainer at difficulty 1: the mixer scales our level by the rider's difficulty, so divide it back out
+        // (otherwise calibration "corrects" the difficulty away and the cue judges unscaled watts).
+        if (inResistance && canObserve(currentLevelPct, bike.cadence3s, effortFtp(bike), levelSteadyS)) {
+          calK = observeK(calK, k0, currentLevelPct, bike.cadence3s, effortFtp(bike), dt, calibTuning());
         }
       }
 
       const band = activeCadenceBand();
       const inCadence = liveRpm >= band.rpmMin - 4;
-      const inPower = bike.ftpFraction >= currentPairing.targetFtp * 0.78;
+      const inPower = effortFtp(bike) >= currentPairing.targetFtp * 0.78;
       const heatRate = inCadence && inPower ? 0.24 : inCadence || inPower ? 0.08 : -0.14;
       weaponHeat = Math.max(0, Math.min(1, weaponHeat + heatRate * dt));
       const feverOn = weaponHeat >= 0.78;
@@ -4199,32 +4218,32 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         cueActive = false;
         cueStateNow = 'grace';
       } else {
-        judgeCue(dt, bike.ftpFraction);
+        judgeCue(dt, effort);
       }
 
       if (hitstopS > 0) {
         hitstopS = Math.max(0, hitstopS - dt);
       } else if (currentPairing.mode === 'conveyor') {
-        updateConveyorSprint(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateConveyorSprint(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'chomp') {
-        updateChompSprint(dt, prevAngle, dAngle, liveRpm, bike.ftpFraction);
+        updateChompSprint(dt, prevAngle, dAngle, liveRpm, effort);
       } else if (currentPairing.mode === 'winch') {
-        updateWinchTug(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateWinchTug(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'loading') {
-        updateLoadingBreak(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateLoadingBreak(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'factory') {
-        updateFactorySiege(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateFactorySiege(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'balance') {
-        updateBalanceTightrope(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateBalanceTightrope(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'launcher') {
-        updateBikeLauncher(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateBikeLauncher(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'climb') {
-        updatePianoHoist(dt, dRevs, liveRpm, bike.ftpFraction);
+        updatePianoHoist(dt, dRevs, liveRpm, effort);
       } else if (currentPairing.mode === 'tug') {
-        updateRopeTug(dt, dRevs, liveRpm, bike.ftpFraction);
+        updateRopeTug(dt, dRevs, liveRpm, effort);
       } else {
         updateSpawning(dt);
-        updateCombat(dt, prevAngle, dAngle, liveRpm, bike.ftpFraction);
+        updateCombat(dt, prevAngle, dAngle, liveRpm, effort);
       }
 
       if (phase === 'wave' && phaseT >= waveDuration) {
@@ -4778,9 +4797,10 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const bike = ctx.bike();
     const w = currentPairing.weapon;
     const band = activeCadenceBand();
-    const reach = currentWeaponReach(liveRpm, bike.ftpFraction);
-    const cueNow = cueSpec();
-    const callNow = cueCall();
+    const reach = currentWeaponReach(liveRpm, effortFtp(bike));
+    const judged = cueActive && cueSpecJudged !== null;
+    const cueNow = judged ? cueSpecJudged! : cueSpec();
+    const callNow = judged ? cueCallJudged : cueCall();
     // Show rank stamp during grade, and show the new action callout ONLY AFTER curtains have opened & announced!
     const showBanner =
       phase === 'grade' ||
@@ -4942,20 +4962,24 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         active: phase === 'wave' && cueActive,
         state: cueStateNow,
         fix: cueFixNow,
-        rpm: +cueRpmLive.toFixed(1),
+        // Unrounded: the dial colours each gauge from these, so they must compare exactly as the judge did.
+        rpm: cueRpmLive,
         ...(cueNow.lo !== undefined ? { lo: cueNow.lo } : {}),
         ...(cueNow.hi !== undefined ? { hi: cueNow.hi } : {}),
         cueRpm: cueNow.cueRpm,
-        ...(cueNow.powerMin !== undefined ? { powerMin: +cueNow.powerMin.toFixed(3) } : {}),
-        ...(cueNow.powerMax !== undefined ? { powerMax: +cueNow.powerMax.toFixed(3) } : {}),
+        ...(cueNow.powerMin !== undefined ? { powerMin: cueNow.powerMin } : {}),
+        ...(cueNow.powerMax !== undefined ? { powerMax: cueNow.powerMax } : {}),
+        ftp: effortFtp(bike),
+        watts: Math.round(bike.power3s),
         pct: +waveCuePct().toFixed(3),
         erg: cueNow.erg,
-        ...(callNow ? { call: callNow.word } : {}),
+        ...(callNow ? { call: callNow.word, callJudged: callNow.judged, callFtp: +(waveTargetFtpNow() * callNow.ftpMult).toFixed(3) } : {}),
       },
       hooks: phase === 'lobby' ? { cadence: 85, powerFtp: 0.5, seg: currentPairing.weightClass, shielded: false } : {
         // What the cue asks for right now, including calls (HEAVE!, PUSH!!, SURGE!) and the tightrope lean.
         cadence: callNow && cueNow.erg ? callNow.rpm : cueNow.cueRpm,
-        powerFtp: +(currentPairing.targetFtp * tun.intensityScale() * (callNow ? callNow.ftpMult : 1)).toFixed(2),
+        // Real watts (× difficulty): the mixer scaled the resistance, so that's what the cue now asks for.
+        powerFtp: +(currentPairing.targetFtp * tun.intensityScale() * (callNow ? callNow.ftpMult : 1) * difficulty()).toFixed(2),
         seg: currentPairing.weightClass,
         shielded: currentPairing.weightClass === 'boss' || currentPairing.weightClass === 'sprint',
       },

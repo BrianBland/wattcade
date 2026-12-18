@@ -19,17 +19,21 @@ export interface SpinFuLayout {
   waveBar: Box;
   /** Combo / Fever badge tucked in upper-right safe zone. */
   combo: Box;
-  /** Live on-cue half-dial (needle + band wedge + state sticker + wave share), lower-left above the wave bar. */
+  /** Live on-cue meter (rpm half-dial + power thermometer + state sticker + wave share), lower-left above the wave bar. */
   cue: Box;
   /** Dial radius inside `cue` (the art scales from a 112 px reference dial). */
   cueR: number;
 }
 
-/** On-cue dial size from its radius: dial body (R + 14) above the hub, sticker + wave share (96) below, at R = 112. */
+/** On-cue dial size from its radius: dial body (R + 14) above the hub, sticker + wave share (96) below, at R = 112;
+ *  the power thermometer and its watts readout sit to the right of the dial (`CUE_POWER_X`..+`CUE_POWER_W`). */
 export function cueBoxSize(r: number): { w: number; h: number } {
   const s = r / 112;
-  return { w: Math.ceil(258 * s), h: Math.ceil(222 * s) };
+  return { w: Math.ceil(330 * s), h: Math.ceil(222 * s) };
 }
+/** Power thermometer: left edge and width inside the cue box, in 112-px reference units. */
+export const CUE_POWER_X = 270;
+export const CUE_POWER_W = 44;
 
 export function computeLayout(W: number, H: number, insets: Insets): SpinFuLayout {
   const top = Math.max(0, insets.top);

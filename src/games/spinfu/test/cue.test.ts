@@ -4,8 +4,9 @@ import { createGameSession, DataHub, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as spinfu } from '../index';
 import type { SpinFuSnapshot } from '../sim/types';
+import { cueHalves } from '../render/overlay';
 
-function session(script: string, seed: number, opts: { pairing?: string; ergOnly?: boolean } = {}) {
+function session(script: string, seed: number, opts: { pairing?: string; ergOnly?: boolean; difficulty?: number } = {}) {
   let dataHub: DataHub | undefined;
   if (opts.ergOnly) {
     dataHub = new DataHub();
@@ -13,7 +14,7 @@ function session(script: string, seed: number, opts: { pairing?: string; ergOnly
   }
   return createGameSession({
     game: spinfu,
-    profile: testProfile(),
+    profile: opts.difficulty ? testProfile({ settings: { ...testProfile().settings, difficulty: opts.difficulty } }) : testProfile(),
     input: new InputHub(),
     fake: { script },
     seed,
@@ -30,6 +31,49 @@ function firstWave(s: ReturnType<typeof session>) {
 }
 
 describe('Spin-Fu on-cue grading', () => {
+  it('the sticker always points at a gauge that is off, and every gauge that is off has a fix', () => {
+    const seen = new Set<string>();
+    for (const [script, seed, difficulty] of [['z2', 1, 1], ['mash', 2, 1], ['grind', 3, 0.6], ['spin', 4, 1.3], ['follow-cue', 5, 0.6]] as const) {
+      const s = session(script, seed, { difficulty });
+      for (let i = 0; i < 30 * 60 * 6; i += 5) {
+        s.step(5);
+        const c = snap(s).cue;
+        if (!c?.active) continue;
+        const { rpmOff, powerOff } = cueHalves(c);
+        if (c.fix === 'push' || c.fix === 'ease_off') expect(powerOff, `${script} ${c.fix}`).toBe(true);
+        else if (c.fix !== 'none') expect(rpmOff, `${script} ${c.fix}`).toBe(true);
+        else expect(rpmOff || powerOff, `${script} on cue`).toBe(false);
+        seen.add(c.fix);
+      }
+    }
+    // Positive baseline: the rides above hit every kind of fix, so the checks weren't vacuous.
+    expect([...seen].sort()).toEqual(['ease_off', 'grind', 'none', 'push', 'slow_down', 'spin_up']);
+  });
+
+  it('judges watts at the rider\'s difficulty: an easier trainer and an easier cue, and calibration keeps it that way', () => {
+    // The mixer scales Spin-Fu's resistance by difficulty, so at 0.6 the cue rpm makes 0.6× the watts.
+    const easy = session('follow-cue', 4, { pairing: 'toothbrushes_boots', difficulty: 0.6 });
+    const full = session('follow-cue', 4, { pairing: 'toothbrushes_boots' });
+    easy.step(30 * 9);
+    full.step(30 * 9);
+    const hook = (s: ReturnType<typeof session>) => Number(snap(s).hooks.powerFtp);
+    expect(hook(easy)).toBeCloseTo(hook(full) * 0.6, 1);
+    // Riding those 0.6× watts at the cue rpm is on cue (it used to say PUSH! with the needle in the green).
+    expect(snap(easy).cue).toMatchObject({ active: true, state: 'on', fix: 'none' });
+    expect(snap(full).cue).toMatchObject({ active: true, state: 'on', fix: 'none' });
+    expect(firstWave(easy)).toMatchObject({ rank: 'S' });
+    firstWave(full);
+    // Calibration learns the trainer at difficulty 1, so the next act's resistance stays 0.6× (it used to undo it).
+    for (let i = 0; i < 30 * 20; i++) { easy.step(1); full.step(1); }
+    const level = (s: ReturnType<typeof session>) => {
+      const c = s.mixer.command;
+      return c && c.mode === 'resistance' ? c.levelPct : NaN;
+    };
+    expect(level(full)).toBeGreaterThan(5);
+    expect(level(easy) / level(full)).toBeGreaterThan(0.5);
+    expect(level(easy) / level(full)).toBeLessThan(0.7);
+  });
+
   it('judges a heavy wave: follow-cue is on cue, a zone-2 spinner is told to grind and capped below S', () => {
     const good = session('follow-cue', 3, { pairing: 'mallet_vending' });
     const bad = session('z2', 3, { pairing: 'mallet_vending' });

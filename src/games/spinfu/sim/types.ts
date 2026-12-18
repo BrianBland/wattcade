@@ -394,12 +394,20 @@ export interface CueState {
   /** Power the rider is judged against (FTP fractions); absent = not judged on power (e.g. ERG-only). */
   powerMin?: number;
   powerMax?: number;
+  /** Live power the meter judges, in the same units as powerMin/powerMax (FTP fraction at difficulty 1). */
+  ftp?: number;
+  /** Live power in watts (power3s) for the dial's readout. */
+  watts?: number;
   /** Running on-cue share of this wave's judged time, 0..1. */
   pct: number;
   /** Trainer is ERG-only: the meter judges cadence alone. */
   erg: boolean;
   /** A live cue call (HEAVE!, PUSH!!, SURGE!): the cue is asking for a surge right now. */
   call?: string;
+  /** The call changes what's judged (HEAVE!, PUSH!!); false = optional (SURGE!), shown as a gold tick, not the sticker. */
+  callJudged?: boolean;
+  /** Power the call asks for (same units as `ftp`). */
+  callFtp?: number;
 }
 
 export interface ConveyorState {

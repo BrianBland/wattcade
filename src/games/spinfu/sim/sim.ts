@@ -104,10 +104,10 @@ const VINYL_QUIPS = [
 ] as const;
 /** Callouts for landmark storeys on the Piano Hoist skyscraper (matches the window gags in render/skyscraper.ts). */
 const CLIMB_FLOOR_WORDS: Readonly<Record<number, string>> = {
-  6: 'ABOVE THE TREES!!',
-  10: 'DISCO FLOOR!!',
-  14: 'CLOUD LEVEL!!',
-  17: 'KONG SPOTTED!!',
+  3: 'ABOVE THE TREES!!',
+  5: 'DISCO FLOOR!!',
+  9: 'KONG SPOTTED!!',
+  12: 'CLOUD LEVEL!!',
   21: 'PENTHOUSE!!',
 };
 

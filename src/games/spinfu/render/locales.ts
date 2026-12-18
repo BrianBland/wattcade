@@ -628,6 +628,38 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
   if (back.children.length) group.add(back);
 }
 
+/** Crowd seats along an arc of a turntable stage (angle as in placeRing: x = cos a * r, z = sin a * r), facing the middle. */
+function arcSeats(n: number, r: number, a0: number, a1: number, y: number, extra: Partial<CrowdSeat> = {}, jitter = 0): CrowdSeat[] {
+  const out: CrowdSeat[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = a0 + ((a1 - a0) * (i + 0.5)) / n + (jitter ? Math.sin(i * 12.9898) * jitter : 0);
+    const rr = r + (jitter ? Math.cos(i * 7.233) * jitter * 4 : 0);
+    const x = Math.cos(a) * rr;
+    const z = Math.sin(a) * rr;
+    out.push({ x, y, z, yaw: Math.atan2(-x, -z), ...extra });
+  }
+  return out;
+}
+
+/** A curved riser (annular sector) for turntable bleachers, top at `top`. */
+function arcRiser(r0: number, r1: number, a0: number, a1: number, top: number, mat: THREE.Material): THREE.Mesh {
+  const shape = new THREE.Shape();
+  const steps = 24;
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    const v = new THREE.Vector2(Math.cos(a) * r1, -Math.sin(a) * r1);
+    if (i === 0) shape.moveTo(v.x, v.y);
+    else shape.lineTo(v.x, v.y);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    shape.lineTo(Math.cos(a) * r0, -Math.sin(a) * r0);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: top, bevelEnabled: false, curveSegments: 1 });
+  geo.rotateX(-Math.PI / 2);
+  return new THREE.Mesh(geo, mat);
+}
+
 function buildLocaleScenery(
   locale: LocaleId,
   mats: MatFactory,
@@ -648,6 +680,8 @@ function buildLocaleScenery(
   const drifters: DrifterVignette[] = [];
   const caustics: THREE.Mesh[] = [];
   const alertMats: THREE.MeshToonMaterial[] = [];
+  /** Instanced crowds (people.ts) ink themselves, so they join after the ink pass. */
+  const crowds: Crowd[] = [];
 
   const placeRing = (
     count: number,
@@ -820,6 +854,18 @@ function buildLocaleScenery(
           speed: 0.24,
           bobPhase: 0.5,
         });
+      }
+      // Pedestrians on the sidewalk ring stopping to watch (a few kids, some looking up at the monorail).
+      {
+        const seats: CrowdSeat[] = [
+          ...arcSeats(12, 12.5, -Math.PI + 0.2, -0.2, 0, {}, 0.07),
+          ...arcSeats(5, 12.4, 0.35, 1.0, 0, {}, 0.06),
+          ...arcSeats(5, 12.4, Math.PI - 1.0, Math.PI - 0.35, 0, {}, 0.06),
+        ];
+        seats.forEach((s, i) => {
+          if (i % 5 === 2) s.lookUp = 0.5;
+        });
+        crowds.push(buildCrowd(mats, seats, 13));
       }
       break;
     }
@@ -1012,6 +1058,61 @@ function buildLocaleScenery(
         swayParts.push({ obj: paw, phase: 0.4 });
         pond.add(cat);
         group.add(pond);
+      }
+      // A five-storey pagoda on the skyline behind the garden, with bamboo groves between the ring props.
+      {
+        const pagoda = new THREE.Group();
+        pagoda.position.set(3.5, 0, -20);
+        const wall = mats.toon('#fff1dc');
+        const roofMat = mats.toon('#2f3346');
+        const trim = mats.toon('#e82c3e');
+        for (let tier = 0; tier < 5; tier++) {
+          const w = 3.4 - tier * 0.45;
+          const y0 = tier * 1.75;
+          const body = new THREE.Mesh(new THREE.BoxGeometry(w, 1.3, w), wall);
+          body.position.y = y0 + 0.65;
+          pagoda.add(body);
+          const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.22, w + 0.08), trim);
+          band.position.y = y0 + 1.2;
+          pagoda.add(band);
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.95, 0.7, 4, 1), roofMat);
+          roof.rotation.y = Math.PI / 4;
+          roof.scale.set(1, 1, 1);
+          roof.position.y = y0 + 1.6;
+          pagoda.add(roof);
+        }
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 1.6, 6), mats.toon('#ffd836'));
+        spire.position.y = 5 * 1.75 + 0.6;
+        pagoda.add(spire);
+        group.add(pagoda);
+        const stalks: THREE.BufferGeometry[] = [];
+        const leaves: THREE.BufferGeometry[] = [];
+        for (const a of [-2.55, -1.85, -1.3, -0.6, 0.15, 3.0]) {
+          const cx = Math.cos(a) * 16.6;
+          const cz = Math.sin(a) * 16.6;
+          for (let k = 0; k < 6; k++) {
+            const h = 3.6 + ((k * 37) % 5) * 0.45;
+            const ox = cx + Math.cos(k * 2.4) * 0.6;
+            const oz = cz + Math.sin(k * 2.4) * 0.6;
+            const stalk = new THREE.CylinderGeometry(0.09, 0.11, h, 6);
+            stalk.translate(ox, h / 2, oz);
+            stalks.push(stalk);
+            const tuft = new THREE.SphereGeometry(0.55, 7, 5);
+            tuft.scale(1, 0.55, 1);
+            tuft.translate(ox, h + 0.05, oz);
+            leaves.push(tuft);
+          }
+        }
+        group.add(new THREE.Mesh(mergeGeometries(stalks)!, mats.toon('#7fbf4d')));
+        group.add(new THREE.Mesh(mergeGeometries(leaves)!, mats.toon('#3fa34d')));
+      }
+      // Garden visitors watching the duel, some in sun hats.
+      {
+        const seats: CrowdSeat[] = [...arcSeats(9, 12.3, -Math.PI + 0.35, -0.35, 0, {}, 0.08), ...arcSeats(3, 12.2, 0.4, 0.9, 0, {}, 0.05), ...arcSeats(3, 12.2, Math.PI - 0.9, Math.PI - 0.4, 0, {}, 0.05)];
+        seats.forEach((s, i) => {
+          if (i % 3 === 0) s.look = { hat: 'sun', hatColor: i % 2 ? '#f2d9a0' : '#ffffff' };
+        });
+        crowds.push(buildCrowd(mats, seats, 17));
       }
       break;
     }
@@ -1646,6 +1747,22 @@ function buildLocaleScenery(
         }
         group.add(sign);
       }
+      // Studio audience: three curved risers around the back of the set, every seat filled.
+      {
+        const a0 = -Math.PI + 0.25;
+        const a1 = -0.25;
+        const seats: CrowdSeat[] = [];
+        const riserCols = ['#3a1f5c', '#2f1a4d', '#24143d'];
+        for (let row = 0; row < 3; row++) {
+          const r = 15.8 + row * 1.15;
+          const top = 0.35 + row * 0.6;
+          group.add(arcRiser(r - 0.6, r + 0.55, a0, a1, top, mats.toon(riserCols[row]!)));
+          // Neon lip along each riser's front edge.
+          group.add(arcRiser(r - 0.62, r - 0.5, a0, a1, top + 0.05, mats.toon('#ff3b8d', { emissive: '#ff1a6b', emissiveIntensity: 0.7 })));
+          seats.push(...arcSeats(22 + row * 2, r, a0, a1, top - 0.66, { seated: true }));
+        }
+        crowds.push(buildCrowd(mats, seats, 11));
+      }
       break;
     }
 
@@ -2108,7 +2225,110 @@ function buildLocaleScenery(
   addToonOutlines(group, mats, 0.044, '#1b162e');
   addInteriorBackdrop(group, locale, false, mats);
 
-  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds: [] as Crowd[] };
+  for (const c of crowds) group.add(c.group);
+  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds };
+}
+
+/** Foreground strip for the indoor side-view stages: a portrait screen pulls the camera back to fit the belt's
+ *  width, so its bottom third is bare floor around z 8-14. Each room gets something low across z ≈ 8.6: that
+ *  fills portrait and sits under the camera (off-screen) in landscape, where the bottom edge is z ≈ 6-8.
+ *  Merged per material to keep the draw calls flat. */
+function addLinearForeground(group: THREE.Group, locale: LocaleId, mats: MatFactory): void {
+  const parts = new Map<string, THREE.BufferGeometry[]>();
+  const put = (col: string, geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+    geo.translate(x, y, z);
+    const list = parts.get(col) ?? [];
+    list.push(geo);
+    parts.set(col, list);
+  };
+  const box = (col: string, w: number, h: number, d: number, x: number, y: number, z: number) => put(col, new THREE.BoxGeometry(w, h, d), x, y, z);
+  const ball = (col: string, r: number, x: number, y: number, z: number, sy = 1) => {
+    const g = new THREE.SphereGeometry(r, 10, 8);
+    g.scale(1, sy, 1);
+    put(col, g, x, y, z);
+  };
+  const cyl = (col: string, r0: number, r1: number, h: number, x: number, y: number, z: number) => put(col, new THREE.CylinderGeometry(r0, r1, h, 12), x, y, z);
+  const Z = 0; // props are laid out around the strip's own origin; the group below places and scales it
+  switch (locale) {
+    case 'office': {
+      // Peeking over the front cubicle wall: sticky notes, a plant, a mug and an in-tray on top.
+      box('#7d94b5', 34, 1.05, 0.2, 0, 0.53, Z);
+      box('#3b4e73', 34, 0.1, 0.3, 0, 1.08, Z);
+      for (const [nx, ny, c] of [[-5.2, 0.7, '#fff27a'], [-4.7, 0.55, '#ff9ec4'], [1.6, 0.75, '#fff27a'], [5.8, 0.6, '#8cecff'], [6.3, 0.78, '#fff27a']] as const) box(c, 0.32, 0.32, 0.03, nx, ny, Z + 0.12);
+      cyl('#c4683a', 0.26, 0.2, 0.42, -3.4, 1.34, Z);
+      ball('#35cc5c', 0.42, -3.4, 1.78, Z);
+      cyl('#ff3b7d', 0.12, 0.11, 0.26, 2.3, 1.26, Z);
+      box('#e8e4d8', 0.8, 0.18, 0.55, 4.4, 1.22, Z);
+      box('#ffffff', 0.62, 0.14, 0.42, 4.4, 1.37, Z);
+      break;
+    }
+    case 'kitchen': {
+      // A front prep counter with a chopping board of veg, a mixing bowl and a pepper mill.
+      box('#d2dce8', 34, 0.95, 1.3, 0, 0.48, Z);
+      box('#9aa8bd', 34, 0.08, 1.36, 0, 0.98, Z);
+      box('#c98b4a', 1.6, 0.1, 0.9, -3.2, 1.07, Z);
+      ball('#ff3b3b', 0.2, -3.6, 1.3, Z);
+      ball('#ff3b3b', 0.18, -3.15, 1.28, Z + 0.2);
+      ball('#39d98a', 0.22, -2.7, 1.3, Z - 0.1, 0.8);
+      cyl('#e8f2ff', 0.55, 0.32, 0.45, 2.6, 1.25, Z);
+      ball('#ffd836', 0.38, 2.6, 1.42, Z, 0.4);
+      cyl('#343c4d', 0.1, 0.13, 0.55, 5.2, 1.3, Z);
+      break;
+    }
+    case 'lounge': {
+      // The back of a velvet booth across the front, with little lamp tables.
+      box('#8b2f5e', 34, 0.9, 0.7, 0, 0.45, Z);
+      box('#5e1d3f', 34, 0.18, 0.8, 0, 0.94, Z);
+      for (const tx of [-6.5, -1.8, 3.2, 7.6]) {
+        cyl('#ffd836', 0.42, 0.42, 0.08, tx, 1.06, Z + 0.55);
+        cyl('#1c1b29', 0.05, 0.05, 1.0, tx, 0.55, Z + 0.55);
+      }
+      break;
+    }
+    case 'laundry': {
+      // A folding table across the front: a basket of washing and stacks of folded towels.
+      box('#fff6e5', 34, 0.12, 1.2, 0, 0.95, Z);
+      for (const lx of [-16, -8, 0, 8, 16]) box('#b9c7d9', 0.12, 0.9, 1.0, lx, 0.45, Z);
+      box('#ffffff', 1.3, 0.55, 0.85, -3.5, 1.3, Z);
+      ball('#ff5ea8', 0.3, -3.8, 1.6, Z);
+      ball('#4de6ff', 0.28, -3.3, 1.62, Z + 0.1);
+      for (const [fx, c] of [[2.4, '#ffd836'], [3.3, '#78f08a'], [4.2, '#c75bff']] as const) {
+        for (let k = 0; k < 3; k++) box(k % 2 ? '#ffffff' : c, 0.75, 0.14, 0.6, fx, 1.08 + k * 0.15, Z);
+      }
+      break;
+    }
+    case 'factory': {
+      // Yellow safety railing along the front, a couple of parts crates.
+      for (let x = -16; x <= 16; x += 2.4) box('#ffd836', 0.14, 1.0, 0.14, x, 0.5, Z);
+      box('#ffd836', 34, 0.12, 0.14, 0, 1.0, Z);
+      box('#ffd836', 34, 0.1, 0.12, 0, 0.55, Z);
+      box('#b07a45', 1.1, 0.9, 0.9, -5.4, 0.45, Z + 0.8);
+      box('#b07a45', 0.9, 0.7, 0.8, -4.3, 0.35, Z + 0.9);
+      box('#ff5c26', 1.0, 0.8, 0.8, 5.6, 0.4, Z + 0.8);
+      break;
+    }
+    case 'sawmill': {
+      // Stacked planks and a chopping stump with sawdust out front.
+      for (let k = 0; k < 4; k++) box(k % 2 ? '#d9a066' : '#c98b4a', 3.2, 0.2, 1.0, -5.5, 0.1 + k * 0.21, Z);
+      cyl('#8a5a2e', 0.6, 0.65, 0.7, 4.4, 0.35, Z);
+      cyl('#e8c08a', 0.58, 0.58, 0.04, 4.4, 0.72, Z);
+      box('#6e4429', 0.1, 0.75, 0.1, 4.6, 1.0, Z);
+      box('#9aa8bd', 0.35, 0.22, 0.06, 4.75, 1.32, Z);
+      for (const [lx, lz] of [[-9, 5.6], [8.6, 5.8]] as const) {
+        const log = new THREE.CylinderGeometry(0.42, 0.42, 2.2, 12);
+        log.rotateZ(Math.PI / 2);
+        put('#8a5a2e', log, lx, 0.42, lz);
+      }
+      break;
+    }
+    default:
+      return;
+  }
+  const strip = new THREE.Group();
+  strip.position.z = 8.6;
+  strip.scale.setScalar(1.35);
+  for (const [col, geos] of parts) strip.add(new THREE.Mesh(mergeGeometries(geos)!, mats.toon(col)));
+  group.add(strip);
 }
 
 /** Dedicated widescreen non-circular diorama staging for linear modes (Conveyor, Swamp Gator, Harbor Winch, Loading)! */
@@ -2480,6 +2700,26 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       jug.position.y = 2.35;
       cooler.add(jug);
       group.add(cooler);
+      // Coworkers at their desks (backs to us, beside the CRT so the red-alert screens stay visible), on office chairs,
+      // and two gossiping at the cooler.
+      {
+        const seats: CrowdSeat[] = [];
+        const chairParts: THREE.BufferGeometry[] = [];
+        for (const [k, cx] of [-9.2, -3.4, 2.4, 8.2].entries()) {
+          const wx = cx + (k % 2 ? -0.95 : 0.95);
+          seats.push({ x: wx, y: 0, z: -4.35, yaw: Math.PI, seated: true, look: { scale: 1 } });
+          const seat = new THREE.CylinderGeometry(0.36, 0.36, 0.12, 12);
+          seat.translate(wx, 0.6, -4.35);
+          const post = new THREE.CylinderGeometry(0.06, 0.06, 0.55, 6);
+          post.translate(wx, 0.3, -4.35);
+          const foot = new THREE.CylinderGeometry(0.32, 0.36, 0.06, 10);
+          foot.translate(wx, 0.03, -4.35);
+          chairParts.push(seat, post, foot);
+        }
+        group.add(new THREE.Mesh(mergeGeometries(chairParts)!, mats.toon('#2b3042')));
+        seats.push({ x: -11.4, y: 0, z: -4.9, yaw: -1.2 }, { x: -12.5, y: 0, z: -3.9, yaw: 2.6 });
+        crowds.push(buildCrowd(mats, seats, 19));
+      }
       break;
     }
 
@@ -2508,6 +2748,14 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.35, 1.75, 18), mats.toon('#d8e4f2'));
       pot.position.set(8.6, 2.38, -5.8);
       group.add(pot);
+      // Line cooks in chef hats behind the counter (it hides their legs), watching the grater.
+      {
+        const seats: CrowdSeat[] = [];
+        for (const [x, yaw] of [[-9.5, 0.3], [-5.4, 0.15], [-1.6, 0], [3.4, -0.15], [6.2, -0.3]] as const) {
+          seats.push({ x, y: 0.55, z: -6.55, yaw, look: { hat: 'chef', hatColor: '#ffffff', shirt: '#ffffff' } });
+        }
+        crowds.push(buildCrowd(mats, seats, 23));
+      }
       break;
     }
 
@@ -2601,6 +2849,23 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
           spk.add(ring);
         }
         group.add(spk);
+      }
+      // A dance floor of regulars between the speakers, and a mirror ball over them.
+      {
+        const seats: CrowdSeat[] = [];
+        for (let i = 0; i < 14; i++) {
+          const x = -8.6 + i * 1.3 + Math.sin(i * 3.1) * 0.3;
+          seats.push({ x, y: 0, z: -5.3 - (i % 3) * 0.75, yaw: Math.sin(i * 1.7) * 0.35 });
+        }
+        crowds.push(buildCrowd(mats, seats, 29));
+        const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 1), mats.toon('#eef6ff', { emissive: '#ffffff', emissiveIntensity: 0.35 }));
+        ball.position.set(0, 6.0, -5.2);
+        ball.userData.spinAxis = 'y';
+        group.add(ball);
+        spinParts.push(ball);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4), mats.toon('#1c1b29'));
+        cord.position.set(0, 7.2, -5.2);
+        group.add(cord);
       }
       break;
     }
@@ -2711,6 +2976,37 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       spot.name = 'trail';
       spot.position.set(0, 4.6, 1.45);
       group.add(spot);
+      // Circus bleachers either side of the spotlight, packed. The middle stays open so the plate stack reads
+      // against the stripes.
+      {
+        const seats: CrowdSeat[] = [];
+        const tiers: THREE.BufferGeometry[] = [];
+        const lips: THREE.BufferGeometry[] = [];
+        for (const side of [-1, 1]) {
+          for (let row = 0; row < 4; row++) {
+            const z = -3.6 - row * 1.05;
+            const top = 0.45 + row * 0.62;
+            const xIn = 3.0 + row * 0.35;
+            const xOut = 13.5;
+            const w = xOut - xIn;
+            const cx = side * (xIn + w / 2);
+            const tier = new THREE.BoxGeometry(w, top, 1.05);
+            tier.translate(cx, top / 2, z);
+            tiers.push(tier);
+            const lip = new THREE.BoxGeometry(w, 0.1, 0.08);
+            lip.translate(cx, top - 0.05, z + 0.53);
+            lips.push(lip);
+            const n = Math.floor(w / 0.85);
+            for (let i = 0; i < n; i++) {
+              if ((i * 5 + row * 3 + (side > 0 ? 1 : 0)) % 13 === 6) continue;
+              seats.push({ x: side * (xIn + 0.45 + i * 0.85), y: top - 0.66, z: z + 0.05, seated: true, yaw: -side * 0.18 });
+            }
+          }
+        }
+        group.add(new THREE.Mesh(mergeGeometries(tiers)!, mats.toon('#7a1426')));
+        group.add(new THREE.Mesh(mergeGeometries(lips)!, mats.toon('#ffd836')));
+        crowds.push(buildCrowd(mats, seats, 31));
+      }
       break;
     }
 
@@ -2749,6 +3045,41 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         roof.position.y = 4.3;
         tent.add(roof);
         group.add(tent);
+      }
+      // Fairgoers lined up along the fence, bunting along its top, and hay bales and flower tubs out front.
+      {
+        const seats: CrowdSeat[] = [];
+        for (let i = 0; i < 18; i++) {
+          if (i === 8 || i === 9) continue; // a gap behind the launcher so it reads against the fence
+          const x = -12.4 + i * 1.45 + Math.sin(i * 2.3) * 0.25;
+          seats.push({ x, y: 0, z: -5.35 + Math.cos(i * 1.9) * 0.25, yaw: -x * 0.025 });
+        }
+        crowds.push(buildCrowd(mats, seats, 37));
+        const buntCols = ['#ff3b5c', '#ffd836', '#2d8bff', '#39d98a'];
+        for (let i = 0; i < 26; i++) {
+          const flag = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 3), mats.toon(buntCols[i % buntCols.length]!));
+          flag.rotation.z = Math.PI;
+          flag.position.set(-14.4 + i * 1.15, 2.05 - Math.abs(Math.sin(i * 0.6)) * 0.2, -6.0);
+          group.add(flag);
+          swayParts.push({ obj: flag, phase: i * 0.6 });
+        }
+        const hay: THREE.BufferGeometry[] = [];
+        for (const [hx, hz, hy] of [[-6.8, 4.6, 0], [-5.7, 4.9, 0], [-6.25, 4.75, 0.9], [6.4, 4.8, 0], [7.5, 4.6, 0]] as const) {
+          const bale = new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12);
+          bale.rotateZ(Math.PI / 2);
+          bale.translate(hx, 0.55 + hy, hz);
+          hay.push(bale);
+        }
+        group.add(new THREE.Mesh(mergeGeometries(hay)!, mats.toon('#f2c94c')));
+        for (const [fx, fz, col] of [[-3.2, 5.4, '#ff3b7d'], [3.4, 5.6, '#ffd836'], [-9.4, 4.2, '#c75bff'], [10.0, 4.4, '#ff8822']] as const) {
+          const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.55, 10), mats.toon('#b07a45'));
+          tub.position.set(fx, 0.28, fz);
+          group.add(tub);
+          const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), mats.toon(col));
+          bloom.scale.set(1, 0.7, 1);
+          bloom.position.set(fx, 0.75, fz);
+          group.add(bloom);
+        }
       }
       break;
     }
@@ -3112,6 +3443,7 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
   }
 
+  addLinearForeground(group, locale, mats);
   group.traverse((c) => {
     const m = c as THREE.Mesh;
     if (m.isMesh && m.name !== 'trail') {

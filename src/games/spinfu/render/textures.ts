@@ -40,7 +40,8 @@ export type TexId =
   | 'rangeGrass'
   | 'towerStreet'
   | 'officeCarpet'
-  | 'sawmillYard';
+  | 'sawmillYard'
+  | 'cityWindows';
 
 export interface TexBank {
   get(id: TexId): THREE.CanvasTexture | null;
@@ -1150,6 +1151,23 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
         }
       });
 
+    case 'cityWindows':
+      // One window cell, tiled by geometry UVs (locales.ts tileUV) across building faces; the material colour tints it.
+      return makeCanvas(64, 64, (g, w, h) => {
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = '#7f9fc8';
+        g.fillRect(13, 10, 38, 40);
+        g.fillStyle = '#c6def7';
+        g.beginPath();
+        g.moveTo(13, 10); g.lineTo(34, 10); g.lineTo(13, 34); g.closePath();
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.fillRect(30, 10, 4, 40);
+        g.fillStyle = '#d9d9d9';
+        g.fillRect(10, 50, 44, 5);
+      });
+
     case 'officeCarpet':
       // Corporate slate-blue modular carpet tiles with subtle woven flecks & crisp tile grid!
       return makeCanvas(256, 256, (g, w, h) => {
@@ -1222,6 +1240,9 @@ export function createTexBank(): TexBank {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;
           tex.repeat.set(5, 1);
+        } else if (tex && id === 'cityWindows') {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
         } else if (tex && id === 'pierWood') {
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.RepeatWrapping;

@@ -4,6 +4,7 @@
 // and real-time shadow receiving on the stage floor.
 import * as THREE from 'three';
 import type { LocaleId } from '../sim/types';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addToonOutlines, disposeObject, type MatFactory } from './models';
 import type { TexId } from './textures';
 
@@ -470,6 +471,158 @@ interface DrifterVignette {
   sipArm?: THREE.Object3D;
   footL?: THREE.Object3D;
   footR?: THREE.Object3D;
+}
+
+/** Scale a geometry's UVs so a repeating texture (e.g. `cityWindows`) tiles `sx` × `sy` times across each face. */
+function tileUV<G extends THREE.BufferGeometry>(geo: G, sx: number, sy: number): G {
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * sx, uv.getY(i) * sy);
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/** A flat, unshadowed backdrop mesh (added after the ink pass, so it carries no outline hull). */
+function backdropMesh(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = false;
+  m.receiveShadow = false;
+  return m;
+}
+
+/**
+ * Interior walls tall enough that no zoom (portrait, a growing plate stack, minimal shell chrome) shows the sky colour
+ * over them. Orbit rooms get a round wall (BackSide, so its near arc never hides the stage); linear stages get an upper
+ * wall behind their existing back wall. Added after `addToonOutlines`: flat cel shading, no ink hulls.
+ */
+function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boolean, mats: MatFactory): void {
+  const back = new THREE.Group();
+  back.name = 'backdrop';
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0) => {
+    const m = backdropMesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    back.add(m);
+    return m;
+  };
+  if (!isLinear && (locale === 'living_room' || locale === 'kitchen')) {
+    const R = 25;
+    const kitchen = locale === 'kitchen';
+    const wallCol = kitchen ? '#fff1d6' : '#ffd9b8';
+    const ring = (h: number, y: number, col: string, inset: number) =>
+      add(new THREE.CylinderGeometry(R - inset, R - inset, h, 72, 1, true), mats.toon(col, { side: THREE.BackSide }), 0, y, 0);
+    ring(26, 13, wallCol, 0);
+    ring(1.1, 0.55, kitchen ? '#e8684a' : '#8f5b34', 0.05);
+    ring(0.4, kitchen ? 6.2 : 3.6, kitchen ? '#e8684a' : '#fff5e6', 0.06);
+    ring(0.7, 12.2, '#ffffff', 0.06);
+    if (kitchen) ring(2.6, 4.7, '#cdeefa', 0.04); // tiled backsplash band
+    // Things hung on the inner wall, facing the stage: angle a puts them at (sin a, cos a)·r (π = straight back).
+    const onWall = (obj: THREE.Object3D, deg: number, y: number) => {
+      const a = (deg * Math.PI) / 180;
+      obj.position.set(Math.sin(a) * (R - 0.35), y, Math.cos(a) * (R - 0.35));
+      obj.rotation.y = a + Math.PI;
+      back.add(obj);
+    };
+    const windowAt = (deg: number, y: number, w: number, h: number) => {
+      const g = new THREE.Group();
+      g.add(backdropMesh(new THREE.BoxGeometry(w + 0.5, h + 0.5, 0.2), mats.toon('#ffffff')));
+      const pane = backdropMesh(new THREE.PlaneGeometry(w, h), mats.toon('#9fdcff', { emissive: '#bfe9ff', emissiveIntensity: 0.35 }));
+      pane.position.z = 0.12;
+      g.add(pane);
+      const cloud = backdropMesh(new THREE.CircleGeometry(w * 0.16, 12), mats.toon('#ffffff'));
+      cloud.position.set(-w * 0.18, h * 0.18, 0.14);
+      g.add(cloud);
+      for (const [bw, bh] of [[0.18, h], [w, 0.18]] as const) {
+        const bar = backdropMesh(new THREE.BoxGeometry(bw, bh, 0.1), mats.toon('#ffffff'));
+        bar.position.z = 0.16;
+        g.add(bar);
+      }
+      for (const sx of [-1, 1]) {
+        const curtain = backdropMesh(new THREE.BoxGeometry(w * 0.26, h + 1.2, 0.16), mats.toon(kitchen ? '#ff6b6b' : '#ff7eb3'));
+        curtain.position.set(sx * (w / 2 + 0.2), -0.2, 0.24);
+        g.add(curtain);
+      }
+      onWall(g, deg, y);
+    };
+    if (kitchen) {
+      windowAt(180, 8.6, 5.2, 3.6);
+      for (const deg of [140, 156, 204, 220]) {
+        const cab = new THREE.Group();
+        cab.add(backdropMesh(new THREE.BoxGeometry(4.6, 2.8, 1.2), mats.toon('#7fd1b9')));
+        for (const kx of [-1.1, 1.1]) {
+          const door = backdropMesh(new THREE.BoxGeometry(2.0, 2.4, 0.1), mats.toon('#a6e3d0'));
+          door.position.set(kx, 0, 0.62);
+          cab.add(door);
+          const knob = backdropMesh(new THREE.SphereGeometry(0.12, 8, 6), mats.toon('#ffd836'));
+          knob.position.set(kx > 0 ? kx - 0.7 : kx + 0.7, -0.6, 0.72);
+          cab.add(knob);
+        }
+        onWall(cab, deg, 9.2);
+      }
+      const clock = backdropMesh(new THREE.CylinderGeometry(1.1, 1.1, 0.2, 20), mats.toon('#ffffff', { tex: 'clockFace' }));
+      clock.rotation.x = Math.PI / 2;
+      const clockG = new THREE.Group();
+      clockG.add(clock);
+      onWall(clockG, 180, 12.0);
+    } else {
+      windowAt(162, 7.2, 4.4, 4.8);
+      windowAt(198, 7.2, 4.4, 4.8);
+      const frameCols = ['#4cc9f0', '#ffd166', '#ff4d6d', '#80ed99'];
+      [[138, 6.4, 2.6, 3.2], [180, 8.0, 3.4, 2.4], [222, 6.4, 2.6, 3.2], [180, 5.2, 1.6, 1.6]].forEach(([deg, y, w, h], i) => {
+        const g = new THREE.Group();
+        g.add(backdropMesh(new THREE.BoxGeometry(w + 0.4, h + 0.4, 0.18), mats.toon('#d9a441')));
+        const art = backdropMesh(new THREE.PlaneGeometry(w, h), mats.toon(frameCols[i % frameCols.length]!));
+        art.position.z = 0.1;
+        g.add(art);
+        const blob = backdropMesh(new THREE.CircleGeometry(Math.min(w, h) * 0.28, 14), mats.toon('#fff5e6'));
+        blob.position.set(w * 0.12, -h * 0.08, 0.12);
+        g.add(blob);
+        onWall(g, deg, y);
+      });
+    }
+  } else if (isLinear) {
+    // Upper wall behind the stage's own back wall, from the floor to well above any shot.
+    const wall = (z: number, col: string) => add(new THREE.BoxGeometry(70, 30, 0.3), mats.toon(col), 0, 15, z);
+    switch (locale) {
+      case 'office': {
+        wall(-8.25, '#b9c8dc');
+        add(new THREE.BoxGeometry(70, 0.5, 0.5), mats.toon('#3b4e73'), 0, 5.6, -7.9);
+        for (const wx of [-15, -7.5, 0, 7.5, 15]) {
+          add(new THREE.BoxGeometry(6.0, 4.2, 0.2), mats.toon('#eef3fa'), wx, 9.0, -8.0);
+          add(new THREE.PlaneGeometry(5.4, 3.6), mats.toon('#9fd8ff', { emissive: '#bfe9ff', emissiveIntensity: 0.3 }), wx, 9.0, -7.88);
+          for (let b = 0; b < 4; b++) {
+            const bh = 0.9 + ((b * 7 + Math.round(wx)) % 5) * 0.35;
+            add(new THREE.BoxGeometry(1.1, bh, 0.05), mats.toon('#7aa0c8'), wx - 2.0 + b * 1.35, 7.2 + bh / 2, -7.84);
+          }
+          add(new THREE.BoxGeometry(0.16, 3.6, 0.08), mats.toon('#eef3fa'), wx, 9.0, -7.8);
+        }
+        add(new THREE.BoxGeometry(70, 0.6, 1.2), mats.toon('#e8eef6'), 0, 11.6, -7.6);
+        break;
+      }
+      case 'kitchen': {
+        wall(-7.65, '#ffe9c9');
+        add(new THREE.BoxGeometry(70, 1.6, 0.4), mats.toon('#cdeefa'), 0, 6.2, -7.3);
+        for (const cx of [-13.5, -9, -4.5, 4.5, 9, 13.5]) {
+          add(new THREE.BoxGeometry(4.2, 2.6, 1.1), mats.toon('#7fd1b9'), cx, 8.6, -7.0);
+          add(new THREE.SphereGeometry(0.12, 8, 6), mats.toon('#ffd836'), cx + 1.4, 7.8, -6.4);
+        }
+        add(new THREE.BoxGeometry(4.2, 3.2, 0.2), mats.toon('#ffffff'), 0, 8.6, -7.35);
+        add(new THREE.PlaneGeometry(3.7, 2.7), mats.toon('#9fdcff', { emissive: '#bfe9ff', emissiveIntensity: 0.35 }), 0, 8.6, -7.22);
+        break;
+      }
+      case 'laundry': {
+        wall(-8.25, '#d6f6ff');
+        add(new THREE.BoxGeometry(70, 0.5, 0.4), mats.toon('#66e0ff'), 0, 6.6, -7.9);
+        for (const wx of [-12, -4, 4, 12]) {
+          add(new THREE.BoxGeometry(5.0, 2.6, 0.2), mats.toon('#ffffff'), wx, 9.2, -8.0);
+          add(new THREE.PlaneGeometry(4.5, 2.1), mats.toon('#fff7b8', { emissive: '#ffe680', emissiveIntensity: 0.35 }), wx, 9.2, -7.88);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  if (back.children.length) group.add(back);
 }
 
 function buildLocaleScenery(
@@ -1949,6 +2102,7 @@ function buildLocaleScenery(
   });
   // Unify EVERY diorama prop with the exact same bold Katamari/arcade comic cel outline as the hero & enemies!
   addToonOutlines(group, mats, 0.044, '#1b162e');
+  addInteriorBackdrop(group, locale, false, mats);
 
   return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats };
 }
@@ -1962,6 +2116,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
   const drifters: DrifterVignette[] = [];
   const caustics: THREE.Mesh[] = [];
   const alertMats: THREE.MeshToonMaterial[] = [];
+  /** Distant props added after the ink pass (no outline hulls: they're small on screen and would double draw calls). */
+  const uninked: THREE.Object3D[] = [];
 
   switch (locale) {
     case 'swamp': {
@@ -2492,14 +2648,43 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
 
     case 'bigtop': {
       // Grand Crimson & Cream Circus Big-Top Tent interior: striped curtains, swaying pennants & warm center spotlights!
-      for (let i = 0; i < 11; i++) {
-        const x = -15 + i * 3.0;
+      // Tall enough that the tent never runs out above the shot (the plate stack grows the camera's framing).
+      for (let i = 0; i < 15; i++) {
+        const x = -21 + i * 3.0;
         const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(2.96, 8.8, 0.55),
+          new THREE.BoxGeometry(2.96, 28, 0.55),
           mats.toon(i % 2 === 0 ? '#d91e3b' : '#fff5e0'),
         );
-        stripe.position.set(x, 4.4, -7.8);
+        stripe.position.set(x, 14, -7.8);
         group.add(stripe);
+      }
+      // Gold scalloped valance where the old tent wall topped out, and a second one higher up the canvas.
+      for (const vy of [9.3, 16.5]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(46, 0.55, 0.3), mats.toon('#ffd836'));
+        band.position.set(0, vy, -7.4);
+        group.add(band);
+        for (let i = 0; i < 30; i++) {
+          const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.24, 14, 1, false, Math.PI / 2, Math.PI), mats.toon(i % 2 ? '#ffd836' : '#ff3b7d'));
+          sc.rotation.x = Math.PI / 2;
+          sc.position.set(-22.5 + i * 1.55, vy - 0.28, -7.3);
+          group.add(sc);
+        }
+      }
+      // Two trapeze swings hanging high in the tent, swaying.
+      for (const tx of [-7.5, 7.5]) {
+        const swing = new THREE.Group();
+        swing.position.set(tx, 15.6, -6.2);
+        for (const sx of [-0.8, 0.8]) {
+          const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 6), mats.toon('#fff5e0'));
+          rope.position.set(sx, -1.7, 0);
+          swing.add(rope);
+        }
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 8), mats.toon('#ffd836'));
+        bar.rotation.z = Math.PI / 2;
+        bar.position.y = -3.4;
+        swing.add(bar);
+        group.add(swing);
+        swayParts.push({ obj: swing, phase: tx * 0.3 });
       }
       // Festive glowing golden pennant bunting string arching overhead!
       const pennantCols = ['#ffd836', '#00f0ff', '#ff4da6', '#39ff7a'];
@@ -2563,23 +2748,164 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'tower': {
-      // The skyscraper itself is render/skyscraper.ts (it grows with the hoist); this is just the street.
-      // Neighboring pastel city skyline silhouette in the back!
-      const bgCols = ['#74b9ff', '#ff9ff3', '#ffeaa7', '#a29bfe'];
-      for (let i = 0; i < 6; i++) {
+      // The skyscraper itself is render/skyscraper.ts (it grows with the hoist); this is the block around it:
+      // windowed neighbours with rooftops and shopfronts, a taller downtown behind, and a street with people in it.
+      const winMat = (c: string) => mats.toon(c, { tex: 'cityWindows' });
+      const building = (x: number, z: number, w: number, h: number, d: number, col: string, opts: { awning?: string; tank?: boolean; ac?: boolean; antenna?: boolean; far?: boolean } = {}) => {
+        const b = new THREE.Group();
+        b.position.set(x, 0, z);
+        const body = new THREE.Mesh(tileUV(new THREE.BoxGeometry(w, h, d), Math.max(1, Math.round(w / 1.3)), Math.max(1, Math.round(h / 1.6))), winMat(col));
+        body.position.y = h / 2;
+        b.add(body);
+        // Parapet slab (also covers the windows the UV tiling would put on the roof).
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.4, d + 0.3), mats.toon('#f4efe6'));
+        roof.position.y = h + 0.2;
+        b.add(roof);
+        if (opts.awning) {
+          // Striped shopfront: glass window + a slanted awning over it.
+          const shop = new THREE.Mesh(new THREE.BoxGeometry(w * 0.8, 1.5, 0.12), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.3 }));
+          shop.position.set(0, 1.05, d / 2 + 0.07);
+          b.add(shop);
+          const aw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.14, 1.1), mats.toon(opts.awning));
+          aw.rotation.x = 0.38;
+          aw.position.set(0, 2.15, d / 2 + 0.45);
+          b.add(aw);
+        }
+        if (opts.tank) {
+          const tank = new THREE.Group();
+          tank.position.set(w * 0.22, h + 0.4, 0);
+          for (const [lx, lz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]] as const) {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), mats.toon('#6b3f20'));
+            leg.position.set(lx, 0.45, lz);
+            tank.add(leg);
+          }
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.2, 12), mats.toon('#b9783f'));
+          barrel.position.y = 1.5;
+          tank.add(barrel);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.5, 12), mats.toon('#6b3f20'));
+          cap.position.y = 2.35;
+          tank.add(cap);
+          b.add(tank);
+        }
+        if (opts.ac) {
+          for (const ax of [-0.25, 0.2]) {
+            const ac = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.6), mats.toon('#c9d3e3'));
+            ac.position.set(w * ax, h + 0.65, -d * 0.15);
+            b.add(ac);
+          }
+        }
+        if (opts.antenna) {
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 3.2, 6), mats.toon('#c9d3e3'));
+          mast.position.y = h + 2.0;
+          b.add(mast);
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), mats.toon('#ff2442', { emissive: '#ff0000', emissiveIntensity: 0.8 }));
+          tip.position.y = h + 3.65;
+          b.add(tip);
+        }
+        if (opts.far) uninked.push(b);
+        else group.add(b);
+      };
+      // Neighbouring pastel shop-houses along the back sidewalk.
+      const bgCols = ['#74b9ff', '#ff9ff3', '#ffeaa7', '#a29bfe', '#7ee0b8', '#ffb38a'];
+      const awnings = ['#ff3b5c', '#2b9eff', '#2de2a6', '#ffd836'];
+      for (let i = 0; i < 8; i++) {
         const bh = 4.8 + (i % 3) * 2.1;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(3.8, bh, 2.8), mats.toon(bgCols[i % bgCols.length]!));
-        b.position.set(-10 + i * 4.6, bh * 0.5, -8.8);
-        group.add(b);
+        building(-14.6 + i * 4.6, -8.8, 3.8, bh, 2.8, bgCols[i % bgCols.length]!, {
+          awning: awnings[i % awnings.length], tank: i % 3 === 1, ac: i % 3 !== 1,
+        });
       }
       // Taller downtown further back, only seen once the hoist zooms out up the skyscraper.
       const farCols = ['#8fb3d9', '#b8a6e0', '#9fd1c4', '#d9b3c7'];
       for (let i = 0; i < 9; i++) {
         const bh = 14 + ((i * 7) % 5) * 5.5;
         const bw = 5 + (i % 3) * 1.5;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 5), mats.toon(farCols[i % farCols.length]!));
-        b.position.set(-44 + i * 11, bh * 0.5, -30 - (i % 2) * 8);
-        group.add(b);
+        building(-44 + i * 11, -30 - (i % 2) * 8, bw, bh, 5, farCols[i % farCols.length]!, { antenna: bh > 30, tank: i % 4 === 1, ac: i % 2 === 0, far: true });
+      }
+      // Street furniture on the back sidewalk: lamp posts and trees in planters.
+      for (const lx of [-13.2, 3.6, 10.6, 17.4]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 4.4, 8), mats.toon('#394257'));
+        pole.position.set(lx, 2.2, -6.5);
+        group.add(pole);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.12), mats.toon('#394257'));
+        arm.position.set(lx + 0.4, 4.35, -6.5);
+        group.add(arm);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), mats.toon('#fff599', { emissive: '#ffdf6b', emissiveIntensity: 0.7 }));
+        lamp.position.set(lx + 0.8, 4.2, -6.5);
+        group.add(lamp);
+      }
+      for (const tx of [0.4, 7.1, 14.0]) {
+        const planter = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 1.2), mats.toon('#b9783f'));
+        planter.position.set(tx, 0.3, -6.4);
+        group.add(planter);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.4, 8), mats.toon('#8c532b'));
+        trunk.position.set(tx, 1.3, -6.4);
+        group.add(trunk);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.0, 12, 10), mats.toon('#35cc5c'));
+        crown.position.set(tx, 2.5, -6.4);
+        group.add(crown);
+        swayParts.push({ obj: crown, phase: tx });
+      }
+      // Parked cars at the far curb (a yellow taxi among them).
+      for (const [cx, col] of [[9.2, '#ffd026'], [14.8, '#ff6b8b'], [20.4, '#70d6ff']] as const) {
+        const car = new THREE.Group();
+        car.position.set(cx, 0, -4.4);
+        const bodyC = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.8, 1.5), mats.toon(col));
+        bodyC.position.y = 0.65;
+        car.add(bodyC);
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.7, 1.36), mats.toon('#bfe9ff', { emissive: '#9fdcff', emissiveIntensity: 0.25 }));
+        cabin.position.set(-0.15, 1.35, 0);
+        car.add(cabin);
+        if (col === '#ffd026') {
+          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.3), mats.toon('#ffffff'));
+          sign.position.set(-0.15, 1.85, 0);
+          car.add(sign);
+        }
+        for (const [wx, wz] of [[-0.95, 0.76], [0.95, 0.76], [-0.95, -0.76], [0.95, -0.76]] as const) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), mats.toon('#1c1b29'));
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(wx, 0.34, wz);
+          car.add(wheel);
+        }
+        group.add(car);
+      }
+      // A hot-dog cart with a striped umbrella.
+      {
+        const cart = new THREE.Group();
+        cart.position.set(5.4, 0, -5.9);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 0.9), mats.toon('#e8f2ff'));
+        box.position.y = 0.85;
+        cart.add(box);
+        for (const wx of [-0.6, 0.6]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12), mats.toon('#1c1b29'));
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(wx, 0.3, 0.5);
+          cart.add(wheel);
+        }
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6), mats.toon('#c9d3e3'));
+        pole.position.y = 2.1;
+        cart.add(pole);
+        const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.3, 0.6, 8), mats.toon('#ff3b5c'));
+        umbrella.position.y = 3.0;
+        cart.add(umbrella);
+        group.add(cart);
+      }
+      // Onlookers on the sidewalk craning up at the piano, bobbing with excitement.
+      const shirts = ['#ff3b7d', '#2b9eff', '#ffd836', '#2de2a6', '#c75bff', '#ff9e6d', '#70d6ff'];
+      for (let i = 0; i < 7; i++) {
+        const p = new THREE.Group();
+        const px = 1.6 + i * 1.05 + (i % 2) * 0.2;
+        const pz = -5.0 - (i % 3) * 0.55;
+        p.position.set(px, 0, pz);
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.5, 4, 8), mats.toon(shirts[i % shirts.length]!));
+        torso.position.y = 0.75;
+        p.add(torso);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), mats.toon(i % 3 === 0 ? '#8c5a3c' : i % 3 === 1 ? '#ffd2b0' : '#e0a77a'));
+        head.position.set(-0.05, 1.42, 0.05);
+        p.add(head);
+        p.rotation.z = 0.18; // leaning back to look up at the load
+        p.rotation.y = -0.5;
+        group.add(p);
+        hopParts.push({ obj: p, baseY: 0, phase: i * 1.3 });
       }
       // Classic red fire hydrant on the sidewalk right!
       const hydrant = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.95, 10), mats.toon('#ff2442'));
@@ -2609,16 +2935,25 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     case 'fair': {
       // County fair: red barn, hay bales, bleachers of cheering blobs, bunting and a distant Ferris wheel.
       const barn = new THREE.Group();
-      barn.position.set(-10.5, 0, -8.5);
+      // Far enough back that the whole roofline fits the landscape shot instead of a dark wedge in the corner.
+      barn.position.set(-12.5, 0, -15);
       const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 4, 4), mats.toon('#c8322b'));
       walls.position.y = 2;
       barn.add(walls);
-      const roof = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 4.3, 3, 1), mats.toon('#5b2a1e'));
-      roof.rotation.x = Math.PI / 2;
-      roof.rotation.y = Math.PI / 2;
-      roof.scale.set(1, 1, 0.55);
-      roof.position.y = 4.85;
-      barn.add(roof);
+      // Gable end facing the camera (red triangle over the door) under two shingled roof slabs.
+      const gableShape = new THREE.Shape([new THREE.Vector2(-3, 0), new THREE.Vector2(3, 0), new THREE.Vector2(0, 2.1)]);
+      const gable = new THREE.Mesh(new THREE.ExtrudeGeometry(gableShape, { depth: 4, bevelEnabled: false }), mats.toon('#c8322b'));
+      gable.position.set(0, 4, -2);
+      barn.add(gable);
+      for (const side of [-1, 1]) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.22, 4.5), mats.toon('#5b2a1e'));
+        slab.rotation.z = -side * Math.atan2(2.1, 3);
+        slab.position.set(side * 1.5, 5.15, 0);
+        barn.add(slab);
+      }
+      const loft = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.1), mats.toon('#f7f2e6'));
+      loft.position.set(0, 4.75, 2.03);
+      barn.add(loft);
       const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 0.1), mats.toon('#f7f2e6'));
       door.position.set(0, 1.3, 2.02);
       barn.add(door);
@@ -2694,6 +3029,44 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
       legR.position.x = 14.4;
       legR.rotation.z = 0.25;
       group.add(legR);
+      // Near-side white picket fence + sunflowers: fills the foreground grass a tall (portrait) shot shows under the pit.
+      // Pickets and rails merge into one mesh so the run costs one draw call (two with its ink hull).
+      const fenceParts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i <= 44; i++) {
+        const x = -11 + i * 0.5;
+        const picket = new THREE.BoxGeometry(0.22, 0.7, 0.08);
+        picket.translate(x, 0.35, 7.2);
+        fenceParts.push(picket);
+        const tip = new THREE.ConeGeometry(0.16, 0.2, 4);
+        tip.rotateY(Math.PI / 4);
+        tip.translate(x, 0.8, 7.2);
+        fenceParts.push(tip);
+      }
+      for (const ry of [0.22, 0.55]) {
+        const rail = new THREE.BoxGeometry(22.4, 0.1, 0.06);
+        rail.translate(0, ry, 7.14);
+        fenceParts.push(rail);
+      }
+      const fence = new THREE.Mesh(mergeGeometries(fenceParts)!, mats.toon('#fbf7ee'));
+      for (const g of fenceParts) g.dispose();
+      group.add(fence);
+      for (const [fx, fz, fh] of [[-8.2, 7.7, 1.1], [-7.6, 7.85, 0.85], [-2.4, 7.75, 0.95], [2.9, 7.8, 0.9], [7.4, 7.7, 1.15], [8.0, 7.9, 0.8]] as const) {
+        const flower = new THREE.Group();
+        flower.position.set(fx, 0, fz);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, fh, 6), mats.toon('#3f9a3a'));
+        stem.position.y = fh / 2;
+        flower.add(stem);
+        const petals = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 10), mats.toon('#ffd23f'));
+        petals.rotation.x = Math.PI / 2 - 0.25;
+        petals.position.y = fh;
+        flower.add(petals);
+        const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), mats.toon('#6b3d1f'));
+        eye.rotation.x = Math.PI / 2 - 0.25;
+        eye.position.set(0, fh, 0.03);
+        flower.add(eye);
+        group.add(flower);
+        swayParts.push({ obj: flower, phase: fx * 0.7 });
+      }
       break;
     }
 
@@ -2750,6 +3123,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
   });
   addToonOutlines(group, mats, 0.044, '#1b162e');
+  for (const o of uninked) group.add(o);
+  addInteriorBackdrop(group, locale, true, mats);
 
   return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats };
 }

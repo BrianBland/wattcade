@@ -340,7 +340,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         </UiMessage> : <UiPanel><MediaTimingStats timings={media?.timings} /></UiPanel>}
       </div>}
       {error && <div class="game-loading chrome-ui"><UiMessage title="Could not start the ride" tone="error" action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{error}</UiMessage></div>}
-      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null}
+      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null} chrome={game.chrome}
         onControls={() => { if (canPause(phaseRef.current)) { setPause(true); setHelp(true); } }} />}
       {session && !loading && !error && phase === 'intro' && (
         <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre" count={null}

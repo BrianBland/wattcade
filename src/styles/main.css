@@ -601,7 +601,8 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 [data-reduced-motion="true"] .indicator-track i,
 [data-reduced-motion="true"] .pk.cd.ready,
 [data-reduced-motion="true"] .pk.cd.hot .pk-fill,
-[data-reduced-motion="true"] .mp-eq i {
+[data-reduced-motion="true"] .mp-eq i,
+[data-reduced-motion="true"] .game-corner-menu {
   animation: none !important;
   transition: none !important;
   scroll-behavior: auto !important;

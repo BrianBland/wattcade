@@ -153,3 +153,29 @@ it('keeps the overworld reminder only while a controller is present and measures
   expect(el.querySelector('.controller-navigation')).toBeNull();
   expect(el.querySelector('.floating-controls')).toBeNull();
 });
+
+it('minimal chrome swaps the instrument bar for one themed corner Menu button and reserves no bar inset', () => {
+  const system = vi.spyOn(services.input, 'system');
+  const hud: GameHud = { touchControls: [], controls: [], targetZone: { min: 3, max: 4 } };
+  // Positive baseline: by default the bar (zone widget + Menu tool) is there.
+  act(() => render(<HudLayer session={make(hud)} profile={profile} paused={false} layout="touch" />, el));
+  expect(el.querySelector('.hud.hud-ribbon')).not.toBeNull();
+  expect(el.querySelector('.game-corner-menu')).toBeNull();
+  act(() => render(null, el));
+  const chrome = { hud: 'minimal' as const, menu: { background: '#ff3b7d', color: '#fff', ink: '#120821', skewDeg: -8, label: 'Pause' } };
+  act(() => render(<HudLayer session={make(hud)} profile={profile} paused={false} layout="touch" chrome={chrome} />, el));
+  expect(el.querySelector('.hud.hud-ribbon')).toBeNull();
+  expect(el.querySelector('.hud-menu-hit')).toBeNull();
+  const btn = el.querySelector<HTMLButtonElement>('.game-corner-menu')!;
+  expect(btn.textContent).toBe('Pause');
+  expect(btn.hasAttribute('data-hud-occlusion')).toBe(false);
+  expect(btn.style.getPropertyValue('--gm-bg')).toBe('#ff3b7d');
+  expect(btn.style.getPropertyValue('--gm-skew')).toBe('-8deg');
+  expect(document.documentElement.style.getPropertyValue('--hud-content-h')).toBe('0px');
+  act(() => btn.click());
+  expect(system).toHaveBeenCalledExactlyOnceWith('pause');
+  // Game-requested touch controls still float (e.g. a lobby Start button) and are all that reserves space.
+  act(() => render(<HudLayer session={make({ touchControls: ['a'], controls: [{ button: 'a', label: 'Start the show', shortLabel: 'Start show' }] })} profile={profile} paused={false} layout="touch" chrome={chrome} />, el));
+  act(() => { vi.advanceTimersByTime(100); });
+  expect(el.querySelectorAll('.floating-controls button')).toHaveLength(1);
+});

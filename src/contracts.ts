@@ -322,8 +322,31 @@ export interface GameModule {
   entry?: 'portal' | 'gate';
   /** Optional: this game's achievements (ids are global and never change; see AchievementDef). Rides in other games never satisfy them unless `check`/`count` says so. */
   achievements?: AchievementDef[];
+  /** Optional: how much shell chrome rides over the game (default: the full instrument bar). See GameChrome. */
+  chrome?: GameChrome;
   /** Optional: a small preview of what this game makes of a queue (track profile, effort), drawn in the media picker. Pure Canvas 2D. */
   mediaPreview?(g: CanvasRenderingContext2D, w: number, h: number, timeline: MediaTimeline, profile: Readonly<Profile>): void;
+}
+
+/**
+ * Shell chrome over a game. `hud: 'minimal'` is for a game whose own HUD guides every effort (target power and cadence
+ * on screen): the shell drops its instrument bar (power, zone rail, cadence, time, gear, History/Controls tools) and
+ * reserves no bottom inset for it, keeping one corner Menu button (pause) styled by `menu`, plus any floating touch
+ * controls (`hud().touchControls`), controller statuses and Coach captions. The button is not an inset: keep its
+ * corner (top-right by default, ~56 px square inside the safe area) clear of important foreground art.
+ */
+export interface GameChrome {
+  hud: 'minimal';
+  menu?: {
+    /** CSS colors: button face, text/icon, and the ink used for its outline and drop shadow. */
+    background: string; color: string; ink?: string;
+    /** CSS `font` shorthand for the label (a face the renderer already loads, with fallbacks). */
+    font?: string;
+    label?: string;
+    /** Horizontal skew in degrees (a slanted sticker), and corner radius in px. */
+    skewDeg?: number; radius?: number;
+    corner?: 'top-right' | 'top-left';
+  };
 }
 
 // ===== Media (music/video; see SPEC §5.6) =====

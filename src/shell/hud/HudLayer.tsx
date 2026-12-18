@@ -4,7 +4,7 @@ import { UiButton } from '../../ui';
 import './status.css';
 import '../game/controls.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { BikeState, GameHud, Profile, TrainerCommand } from '../../contracts';
+import type { BikeState, GameChrome, GameHud, Profile, TrainerCommand } from '../../contracts';
 import type { SessionLike } from '../types';
 import { hasConnectedController, input } from '../services';
 import { useMenuNav } from '../useMenuNav';
@@ -63,8 +63,10 @@ export function PauseHistory({ ftp, onClose }: { ftp: number; onClose(): void })
 }
 
 /** One instrument bar; controller statuses or floating touch controls above it. */
-export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null }: {
+export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null, chrome }: {
   fake?: boolean; session: SessionLike; profile: Profile; paused: boolean; layout?: HudLayout;
+  /** The game's chrome opt-in: 'minimal' swaps the instrument bar for one themed corner Menu button. */
+  chrome?: GameChrome;
   /** The Coach's active cue (GameHost): pulses its control or the zone rail, and shows its caption when it has earned words. */
   coach?: CoachShow | null;
   onControls?: () => void;
@@ -86,19 +88,21 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const dismiss = useRef<ReturnType<typeof setTimeout> | null>(null);
   const close = () => { setPanel(null); setPinned(false); setToolsOpen(false); };
   const last = useRef(performance.now());
+  const minimal = chrome?.hud === 'minimal';
   // Measure instruments and floating actions separately; optional peeks never reserve space.
+  // Minimal chrome has no bar: only floating controls (sitting on the bottom edge) reserve anything.
   useLayoutEffect(() => {
-    const el = root.current; if (!el) return;
+    const el = root.current; if (!el && !minimal) return;
     const measure = () => {
-      const height = `${Math.ceil(el.getBoundingClientRect().height)}px`;
       const floatHeight = floating.current ? Math.ceil(floating.current.getBoundingClientRect().height) + 8 : 0;
+      const height = `${el ? Math.ceil(el.getBoundingClientRect().height) : floatHeight}px`;
       document.documentElement.style.setProperty('--hud-content-h', height);
       document.documentElement.style.setProperty('--hud-floating-h', `${floatHeight}px`);
       window.dispatchEvent(new Event(HUD_LAYOUT_EVENT));
     };
-    const observer = new ResizeObserver(measure); observer.observe(el); if (floating.current) observer.observe(floating.current); measure();
+    const observer = new ResizeObserver(measure); if (el) observer.observe(el); if (floating.current) observer.observe(floating.current); measure();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--hud-content-h'); document.documentElement.style.removeProperty('--hud-floating-h'); window.dispatchEvent(new Event(HUD_LAYOUT_EVENT)); };
-  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join()]);
+  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join(), minimal]);
   useLayoutEffect(() => {
     last.current = performance.now();
     const id = setInterval(() => {
@@ -155,11 +159,16 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const showTouch = !controller && (f.hud.touchControls === undefined || f.hud.touchControls.length > 0);
   const gearControls = !controller && gears && gearShift?.buttons.slice().reverse().map(b => <PadKey key={b.id} b={{ ...b, label: b.glyph === '+' ? 'Gear up' : 'Gear down' }} held={f.held} send={send} disabled={paused} merged />);
   const cue = paused ? null : coach, cueCss = coachCss(cue), caption = coachCaption(cue);
-  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}`}>
+  const openMenu = () => { close(); (mb?.onClick ?? (() => input.system('pause')))(); };
+  const gm = chrome?.menu;
+  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${minimal ? ' is-minimal' : ''}`}>
     {cueCss && <style>{cueCss}</style>}
     {caption && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
       {caption.glyph && <b style={{ '--glyph-color': caption.glyph.color }} aria-hidden="true">{caption.glyph.glyph}</b>}<span>{caption.text}</span>
     </div>}
+    {minimal ? <button type="button" class={`game-corner-menu corner-${gm?.corner ?? 'top-right'}`} aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'}
+      style={{ '--gm-bg': gm?.background, '--gm-fg': gm?.color, '--gm-ink': gm?.ink, '--gm-font': gm?.font, '--gm-skew': gm?.skewDeg !== undefined ? `${gm.skewDeg}deg` : undefined, '--gm-radius': gm?.radius !== undefined ? `${gm.radius}px` : undefined }}
+      onClick={openMenu}><ToolIcon kind="menu" /><span>{gm?.label ?? 'Menu'}</span></button> :
     <div ref={root} data-hud-occlusion class="hud hud-ribbon hud-status">
       <div class="hud-center">
         <ZoneWidget compact={compact} ftp={profile.ftp} bike={f.bike} view={f.view} target={f.hud.targetZone} cadenceTarget={f.hud.targetCadence} bars={f.bars} gears={gears} command={f.command} history={false}
@@ -173,11 +182,11 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
             onFocus={e => { if (e.currentTarget.matches(':focus-visible') && !paused && !compact) setPanel('history'); }} onBlur={scheduleDismiss}
             onClick={e => { setToolsOpen(false); cancelDismiss(); if (panel === 'history' && (('pointerType' in e && e.pointerType === 'mouse') || e.detail === 0)) setPinned(true); else { setPinned(false); setPanel(panel === 'history' ? null : 'history'); } }}><ToolIcon kind="history" /><span>History</span></button>
           <button ref={controlsButton} type="button" aria-label="Controller guide" aria-expanded={panel === 'controls'} onClick={() => { setToolsOpen(false); if (onControls) { close(); onControls(); } else { setPinned(false); setPanel(panel === 'controls' ? null : 'controls'); } }}><ToolIcon kind="controls" /><span>Controls</span></button>
-          <button type="button" class="hud-menu-hit" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={() => { close(); (mb?.onClick ?? (() => input.system('pause')))(); }}><ToolIcon kind="menu" /><span>Menu</span></button>
+          <button type="button" class="hud-menu-hit" aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'} onClick={openMenu}><ToolIcon kind="menu" /><span>Menu</span></button>
           </div>
         </nav>
       </div>
-    </div>
+    </div>}
     {showTouch && <div ref={floating} data-hud-occlusion class="hud-control-row hud-ribbon no-pad floating-controls" key="touch">
       {!f.hud.touchControls ? <Hood side="L" model={pad.left} held={f.held} paddle={f.paddles[0]} send={send} disabled={paused} compact /> : touchSide('L')}
       {!f.hud.touchControls ? <Hood side="R" model={pad.right} held={f.held} paddle={f.paddles[1]} send={send} disabled={paused} compact /> : touchSide('R')}

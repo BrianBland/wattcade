@@ -24,7 +24,7 @@ const renderer = await game.loadRenderer();
 renderer.mount(host, { profile, send: a => session.sim.receive?.(a), insets: readHudInsets(host, probe), hudControls: true });
 const paint = () => renderer.render(session.sim.snapshot(), session.ctx.bike(), input.state());
 const resize = () => { renderer.resize?.(innerWidth, innerHeight); renderer.setInsets?.(readHudInsets(host, probe)); paint(); };
-const show = () => render(<HudLayer session={session} profile={profile} paused={paused} layout={layout} fake={q.get('fake') !== '0'} />, hudRoot);
+const show = () => render(<HudLayer session={session} profile={profile} paused={paused} layout={layout} fake={q.get('fake') !== '0'} chrome={game.chrome} />, hudRoot);
 const observer = new ResizeObserver(resize); observer.observe(probe);
 window.addEventListener('resize', resize); window.addEventListener(HUD_LAYOUT_EVENT, resize);
 show();

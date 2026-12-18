@@ -128,13 +128,32 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
   // Floor 6: someone on a stationary bike, pedaling along with you.
   {
     const g = room(6, 1, '#d9f5c9');
-    const bike = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.1), mats.toon('#2c82ff'));
-    bike.position.set(0, -0.45, 0.15);
-    g.add(bike);
     const p = figure('#ff3b7d', '#ffd9b8', { hairStyle: 'pony', hat: null }, true);
     p.position.set(-0.05, -0.05, 0.18);
     p.rotation.y = 0.6;
     g.add(p);
+    // The bike, in the same frame as her body (person units, feet at 0, facing +Z) but without her bob.
+    {
+      const bk = new THREE.Group();
+      bk.position.set(-0.05, -0.05 + (p.children[0]!.position.y), 0.18);
+      bk.rotation.y = 0.6;
+      bk.scale.setScalar(0.42);
+      const frame = mats.toon('#2c82ff');
+      const dark = mats.toon('#1c1b29');
+      const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, rz = 0) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z);
+        m.rotation.set(rx, 0, rz);
+        bk.add(m);
+      };
+      part(new THREE.BoxGeometry(0.3, 0.07, 1.15), frame, 0, 0.035, 0.22); // floor rail
+      part(new THREE.CylinderGeometry(0.045, 0.045, 0.58, 6), frame, 0, 0.32, -0.02); // seat post
+      part(new THREE.BoxGeometry(0.26, 0.07, 0.34), dark, 0, 0.6, -0.02); // saddle
+      part(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 14), dark, 0, 0.3, 0.66, 0, Math.PI / 2); // flywheel
+      part(new THREE.CylinderGeometry(0.045, 0.045, 0.78, 6), frame, 0, 0.66, 0.58, -0.18); // bar stem
+      part(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 6), dark, 0, 1.03, 0.5, 0, Math.PI / 2); // handlebar
+      g.add(bk);
+    }
     const rider = p.userData.person as Person;
     setArms(rider, { ax: -1.1, az: 0.1 });
     anim.push((t) => {

@@ -333,8 +333,10 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
   let skierN = 0;
   const makeSkier = (col: string) => {
     const g = new THREE.Group();
+    // Tuck: a crouch (people.ts seated legs) pitched forward about the feet, downhill is +X.
     const lean = new THREE.Group();
-    lean.rotation.z = -0.35; // tuck forward, downhill is +X
+    lean.position.set(0.1, 0.06, 0);
+    lean.rotation.z = -0.5;
     g.add(lean);
     for (const sz of [-0.16, 0.16]) {
       const ski = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.12), mats.toon('#1c1b29'));
@@ -342,14 +344,17 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
       g.add(ski);
     }
     // Skier (people.ts) facing downhill (+X) in a tuck, arms forward on the poles.
-    const skier = buildPerson(mats, lookFor(60 + skierN++, { shirt: col, pants: '#3a2a4d', hat: 'beanie', hatColor: col, scale: 0.95 }));
+    const s = 0.95;
+    const skier = buildPerson(mats, lookFor(60 + skierN++, { shirt: col, pants: '#3a2a4d', hat: 'beanie', hatColor: col, scale: s }), { seated: true });
     skier.root.rotation.y = Math.PI / 2;
-    setArms(skier, { ax: -0.85, az: 0.25 });
+    skier.root.position.set(-0.48 * s, -0.11 * s, 0); // seated shoes sit at (z 0.48, y 0.11): put them on the pivot
+    setArms(skier, { ax: -1.2, az: 0.25 });
     lean.add(skier.root);
-    for (const sz of [-0.3, 0.3]) {
+    // Poles gripped at the hands and tucked back under the arms, shafts trailing level behind.
+    for (const sz of [-0.36, 0.36]) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 5), mats.toon('#d8e6f5'));
-      pole.position.set(-0.25, 0.6, sz);
-      pole.rotation.z = 0.6;
+      pole.position.set(-0.435, 0.675, sz);
+      pole.rotation.z = -1.1;
       lean.add(pole);
     }
     g.rotation.z = -CABLE_SLOPE;

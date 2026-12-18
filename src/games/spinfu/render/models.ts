@@ -4035,10 +4035,17 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   const launcherProps = new THREE.Group();
   launcherProps.visible = false;
   // Wooden Carnival Range Lane + Target Bullseye Pad on the right (x = +4.65)!
-  const lanePlank = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.28, 4.4), mats.toon('#c48440'));
-  lanePlank.position.set(0.6, 0.18, 0);
+  // A planked deck on a red skirt with a gold rail, like a fairground stall counter.
+  const lanePlank = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.28, 4.4), mats.toon('#f0c08a', { tex: 'pierWood' }));
+  lanePlank.position.set(0.6, 0.18, 0); // top at 0.32: the bullseye, pins and bike sit on it
   lanePlank.receiveShadow = true;
   launcherProps.add(lanePlank);
+  const laneSkirt = new THREE.Mesh(new THREE.BoxGeometry(13.95, 0.2, 4.55), mats.toon('#e8384f'));
+  laneSkirt.position.set(0.6, 0.12, 0);
+  launcherProps.add(laneSkirt);
+  const laneTrim = new THREE.Mesh(new THREE.BoxGeometry(14.1, 0.07, 4.7), mats.toon('#ffd836'));
+  laneTrim.position.set(0.6, 0.27, 0);
+  launcherProps.add(laneTrim);
   for (const [br, bc] of [[2.1, '#ff2442'], [1.4, '#ffffff'], [0.7, '#ff2442']] as const) {
     const bull = new THREE.Mesh(new THREE.CylinderGeometry(br, br, 0.08, 24), mats.toon(bc));
     bull.position.set(4.65, 0.35 + (2.2 - br) * 0.02, 0);

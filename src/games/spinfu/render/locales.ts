@@ -1205,6 +1205,9 @@ function buildLocaleScenery(
         return g;
       });
 
+      // Swimmers bobbing waist-deep in the water around the deck, cheering the big hits.
+      crowds.push(buildCrowd(mats, [...arcSeats(9, 13.4, -Math.PI + 0.3, -0.3, -0.85, {}, 0.09), ...arcSeats(3, 13.3, 0.5, 1.1, -0.85, {}, 0.06), ...arcSeats(3, 13.3, Math.PI - 1.1, Math.PI - 0.5, -0.85, {}, 0.06)], 43));
+
       // STAR BACKGROUND VIGNETTE: Cartoon Swimmer lounging in a giant pink-and-white striped donut floaty,
       // drifting lazily around the pool water, kicking feet, and periodically sipping a coconut tiki drink!
       {
@@ -1675,6 +1678,20 @@ function buildLocaleScenery(
         swayParts.push({ obj: tailPivot, phase: 1.7 });
         pet.add(tailPivot);
         group.add(pet);
+      }
+      // The family on the sofas (the placeRing slots i % 3 === 0), watching the duel like it's the big game.
+      {
+        const seats: CrowdSeat[] = [];
+        const v = new THREE.Vector3();
+        for (const i of [0, 3, 6, 9]) {
+          const a = (i * Math.PI * 2) / 10 + 0.18;
+          const yaw = -a - Math.PI / 2;
+          for (const lx of [-0.8, 0.8]) {
+            v.set(lx, 0, -0.05).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+            seats.push({ x: Math.cos(a) * 14.5 + v.x, y: 1.15 - 0.66, z: Math.sin(a) * 14.5 + v.z, yaw, seated: true });
+          }
+        }
+        crowds.push(buildCrowd(mats, seats, 41));
       }
       break;
     }
@@ -2295,6 +2312,12 @@ function addLinearForeground(group: THREE.Group, locale: LocaleId, mats: MatFact
       for (const [fx, c] of [[2.4, '#ffd836'], [3.3, '#78f08a'], [4.2, '#c75bff']] as const) {
         for (let k = 0; k < 3; k++) box(k % 2 ? '#ffffff' : c, 0.75, 0.14, 0.6, fx, 1.08 + k * 0.15, Z);
       }
+      // Nearer the belt (z ≈ 4.4 world, visible in landscape too): a rolling laundry cart and a lost sock.
+      box('#9aa8bd', 1.3, 0.08, 0.8, 6.4, 0.25, -3.1);
+      box('#ffffff', 1.3, 0.55, 0.8, 6.4, 0.58, -3.1);
+      ball('#ffd836', 0.24, 6.2, 0.9, -3.1);
+      ball('#ff5ea8', 0.22, 6.6, 0.92, -3.0);
+      box('#ff5ea8', 0.5, 0.06, 0.18, -5.2, 0.03, -3.0);
       break;
     }
     case 'factory': {
@@ -2305,15 +2328,25 @@ function addLinearForeground(group: THREE.Group, locale: LocaleId, mats: MatFact
       box('#b07a45', 1.1, 0.9, 0.9, -5.4, 0.45, Z + 0.8);
       box('#b07a45', 0.9, 0.7, 0.8, -4.3, 0.35, Z + 0.9);
       box('#ff5c26', 1.0, 0.8, 0.8, 5.6, 0.4, Z + 0.8);
+      // Nearer the belt (z ≈ 4.4 world, visible in landscape too): painted floor arrows and a pallet of boxes.
+      for (const ax of [-4, 0, 4]) {
+        box('#ffd836', 1.1, 0.02, 0.22, ax, 0.02, -3.1);
+        const tip = new THREE.CylinderGeometry(0, 0.34, 0.02, 3);
+        tip.rotateY(Math.PI / 2);
+        put('#ffd836', tip, ax + 0.7, 0.02, -3.1);
+      }
+      box('#8a5a2e', 1.6, 0.14, 1.0, 6.6, 0.07, -3.2);
+      box('#c98b4a', 0.7, 0.6, 0.7, 6.25, 0.44, -3.2);
+      box('#c98b4a', 0.6, 0.5, 0.6, 6.95, 0.39, -3.15);
       break;
     }
     case 'sawmill': {
       // Stacked planks and a chopping stump with sawdust out front.
-      for (let k = 0; k < 4; k++) box(k % 2 ? '#d9a066' : '#c98b4a', 3.2, 0.2, 1.0, -5.5, 0.1 + k * 0.21, Z);
-      cyl('#8a5a2e', 0.6, 0.65, 0.7, 4.4, 0.35, Z);
-      cyl('#e8c08a', 0.58, 0.58, 0.04, 4.4, 0.72, Z);
-      box('#6e4429', 0.1, 0.75, 0.1, 4.6, 1.0, Z);
-      box('#9aa8bd', 0.35, 0.22, 0.06, 4.75, 1.32, Z);
+      for (let k = 0; k < 4; k++) box(k % 2 ? '#d9a066' : '#c98b4a', 2.6, 0.2, 1.0, -3.4, 0.1 + k * 0.21, Z);
+      cyl('#8a5a2e', 0.6, 0.65, 0.7, 3.2, 0.35, Z);
+      cyl('#e8c08a', 0.58, 0.58, 0.04, 3.2, 0.72, Z);
+      box('#6e4429', 0.1, 0.75, 0.1, 3.4, 1.0, Z);
+      box('#9aa8bd', 0.35, 0.22, 0.06, 3.55, 1.32, Z);
       for (const [lx, lz] of [[-9, 5.6], [8.6, 5.8]] as const) {
         const log = new THREE.CylinderGeometry(0.42, 0.42, 2.2, 12);
         log.rotateZ(Math.PI / 2);
@@ -3437,6 +3470,49 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
           );
           label.position.set(x, 2.1, z);
           group.add(label);
+        }
+      }
+      // A giant pixel mouse cursor, a spinning hourglass and data cubes drifting up through the void.
+      {
+        const cursorShape = new THREE.Shape([
+          new THREE.Vector2(0, 0), new THREE.Vector2(0, -2.2), new THREE.Vector2(0.55, -1.7), new THREE.Vector2(0.95, -2.6),
+          new THREE.Vector2(1.35, -2.42), new THREE.Vector2(0.95, -1.55), new THREE.Vector2(1.6, -1.55),
+        ]);
+        const cursor = new THREE.Mesh(new THREE.ExtrudeGeometry(cursorShape, { depth: 0.3, bevelEnabled: false }), mats.toon('#ffffff'));
+        cursor.position.set(-10.2, 6.4, -6.2);
+        cursor.rotation.z = 0.2;
+        group.add(cursor);
+        hopParts.push({ obj: cursor, baseY: 6.4, phase: 0.3 });
+        const glass = new THREE.Group();
+        glass.position.set(10.4, 4.8, -6.4);
+        const frameMat = mats.toon('#ffd836', { emissive: '#ff9900', emissiveIntensity: 0.4 });
+        for (const y of [-1.25, 1.25]) {
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.22, 12), frameMat);
+          cap.position.y = y;
+          glass.add(cap);
+        }
+        const sandMat = mats.toon('#ff3b7d', { emissive: '#ff1f5a', emissiveIntensity: 0.45 });
+        for (const sy of [-1, 1]) {
+          const bulb = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.15, 12), mats.toon('#7cf3ff', { emissive: '#00c8ff', emissiveIntensity: 0.3 }));
+          bulb.rotation.x = sy > 0 ? Math.PI : 0;
+          bulb.position.y = sy * 0.58;
+          glass.add(bulb);
+        }
+        const sand = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.5, 12), sandMat);
+        sand.position.y = -0.85;
+        glass.add(sand);
+        glass.userData.spinAxis = 'z';
+        group.add(glass);
+        spinParts.push(glass);
+        const cubeCols = ['#00f0ff', '#ff3b7d', '#ffd836', '#39ff7a'];
+        for (let i = 0; i < 10; i++) {
+          const col = cubeCols[i % cubeCols.length]!;
+          const cube = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), mats.toon(col, { emissive: col, emissiveIntensity: 0.5 }));
+          const by = 3.6 + (i % 4) * 1.1;
+          cube.position.set(-13 + i * 2.9, by, -5.2 - (i % 3) * 0.9);
+          cube.rotation.set(0.6, i, 0.4);
+          group.add(cube);
+          hopParts.push({ obj: cube, baseY: by, phase: i * 0.8 });
         }
       }
       break;

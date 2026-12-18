@@ -1104,7 +1104,7 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
       });
 
     case 'rangeGrass':
-      // Sunlit mowed-stripe carnival fairground lawn with crisp white chalk range yardage lines!
+      // Sunlit mowed-stripe carnival fairground lawn dotted with daisies.
       return makeCanvas(256, 256, (g, w, h) => {
         const stripe = 64;
         for (let x = 0; x < w; x += stripe) {
@@ -1116,12 +1116,22 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
         for (let i = 0; i < 48; i++) {
           g.fillRect((i * 53) % w, (i * 89) % h, 4, 9);
         }
-        // Crisp white chalk range yard lines!
-        g.fillStyle = 'rgba(255, 255, 245, 0.78)';
-        g.fillRect(w / 2 - 3, 0, 6, h);
-        g.fillStyle = 'rgba(255, 255, 245, 0.35)';
-        for (let y = 16; y < h; y += 32) {
-          g.fillRect(w / 2 - 14, y, 28, 4);
+        // Daisies and buttercups dotted through the lawn (no chalk lines: they read as a football pitch).
+        for (let i = 0; i < 22; i++) {
+          const x = (i * 97 + 13) % w;
+          const y = (i * 61 + 29) % h;
+          const yellow = i % 4 === 0;
+          g.fillStyle = yellow ? '#ffe14d' : '#ffffff';
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * Math.PI * 2;
+            g.beginPath();
+            g.arc(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2, 2.2, 0, Math.PI * 2);
+            g.fill();
+          }
+          g.fillStyle = yellow ? '#ff9a1f' : '#ffd23a';
+          g.beginPath();
+          g.arc(x, y, 1.8, 0, Math.PI * 2);
+          g.fill();
         }
       });
 

@@ -17,7 +17,7 @@ const MIN_INTERVAL_S = 0.75;
 export class ResistanceMixer implements ResistanceController {
   private effects = new Map<string, ResistanceEffect & { expiresAt: number }>();
   private now = 0;
-  private difficulty: number;
+  private diff: number;
   private panicOn = false;
   private gears = false;
   private gearSide: 'L' | 'R' | undefined;
@@ -36,7 +36,7 @@ export class ResistanceMixer implements ResistanceController {
   private reliefRpm: () => number; private reliefFloor: () => number; private reliefRecoverS: () => number;
 
   constructor(private o: MixerOpts) {
-    this.difficulty = o.profile().settings.difficulty ?? 1;
+    this.diff = o.profile().settings.difficulty ?? 1;
     this.gearStep = o.tuning.num('gearStepPct', 0.8, 0, 3, 0.05, 'Grade added per virtual gear step from neutral');
     this.rampS = o.tuning.num('rampInS', 6, 0, 30, 1, 'Seconds to ease a game\'s resistance in after its countdown');
     this.reliefRpm = o.tuning.num('ergReliefRpm', 55, 0, 90, 1, 'ERG: below this cadence, ease the target off so the rider can spin back up (0 = off)');
@@ -56,8 +56,9 @@ export class ResistanceMixer implements ResistanceController {
     this.nativeGears = native; this.gear = native ? 12 : 6;
     this.lastCommand = null; // resend even when the road gradient is unchanged
   }
-  setDifficulty(d: number): void { this.difficulty = Math.min(1.5, Math.max(0.5, d)); }
-  getDifficulty(): number { return this.difficulty; }
+  setDifficulty(d: number): void { this.diff = Math.min(1.5, Math.max(0.5, d)); }
+  getDifficulty(): number { return this.diff; }
+  difficulty(): number { return this.diff; }
   panic(on: boolean): void {
     this.panicOn = on;
     if (on) { this.syncGearing(); this.send({ mode: 'sim', gradePct: 0, ...(this.nativeGears ? { virtualGear: 1 } : {}) }); }
@@ -127,15 +128,15 @@ export class ResistanceMixer implements ResistanceController {
     const same = all.filter((e) => e.mode === mode);
     if (mode === 'sim') {
       let g = same.reduce((a, e) => a + (e.gradePct ?? 0), 0);
-      if (g > 0) g *= this.difficulty;
+      if (g > 0) g *= this.diff;
       return this.simCommand(this.clampGrade(g + this.gearOffset(), prof));
     }
     if (mode === 'erg') {
       let w = Math.max(0, ...same.map((e) => e.watts ?? (e.ftpFraction !== undefined ? e.ftpFraction * prof.ftp : 0)));
-      w *= this.difficulty * this.ergRelief;
+      w *= this.diff * this.ergRelief;
       return { mode: 'erg', watts: Math.min(prof.ftp * prof.settings.ergCapFtpFraction, Math.max(60, w)) };
     }
-    const lvl = same.reduce((a, e) => a + (e.levelPct ?? 0), 0) * this.difficulty;
+    const lvl = same.reduce((a, e) => a + (e.levelPct ?? 0), 0) * this.diff;
     return { mode: 'resistance', levelPct: Math.min(100, Math.max(0, lvl)) };
   }
 
@@ -172,7 +173,7 @@ export class ResistanceMixer implements ResistanceController {
     return {
       activeEffects: [...this.effects.values()].map(({ expiresAt, ...e }) => e),
       chosenMode: this.chosenMode, lastCommand: this.lastCommand, lastResult: this.lastResult,
-      difficulty: this.difficulty, ergRelief: +this.ergRelief.toFixed(2), gear: this.gear, gearsEnabled: this.gears, nativeGears: this.nativeGears, panic: this.panicOn,
+      difficulty: this.diff, ergRelief: +this.ergRelief.toFixed(2), gear: this.gear, gearsEnabled: this.gears, nativeGears: this.nativeGears, panic: this.panicOn,
     };
   }
   get command(): TrainerCommand | null { return this.lastCommand; }

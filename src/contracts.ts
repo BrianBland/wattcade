@@ -158,6 +158,9 @@ export interface ResistanceController {
   clear(id: string): void;
   clearAll(): void;
   useVirtualGears(enabled: boolean, side?: 'L' | 'R'): void; // shifters change gear (only that hood's if `side` is given); applies in sim mode only
+  /** Optional: the rider's live difficulty (0.5..1.5, changeable mid-ride from Pause). The mixer already scales every
+   *  grade, ERG watt and resistance level by it, so a game judging watts against its own targets divides power by it. */
+  difficulty?(): number;
 }
 
 // ===== Tuning =====

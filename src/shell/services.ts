@@ -16,6 +16,7 @@ import { getGame, lobbyGame } from '../games/registry';
 import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosmetics/unlocks';
 import type { Item, Slot } from '../cosmetics/types';
 import { readSavedSetup, rememberDevices, resolveSavedSetup } from './savedSetup';
+import { withTimeout } from '../devices/ftms/steps';
 import { discoverSavedDevice } from './savedDiscovery';
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
 import { getDriveIn } from './drivein/store';
@@ -126,7 +127,7 @@ async function retireDevice(kind: DeviceKind): Promise<void> {
   deviceOffs[kind]?.forEach(off => off()); delete deviceOffs[kind];
   if (kind === 'trainer') dataHub.detachTrainer();
   else if (kind === 'hr') dataHub.detachHr();
-  else { dataHub.detachController(); input.setControllerState({ buttons: new Set(), paddleL: 0, paddleR: 0 }); }
+  else { controllerInfo = {}; dataHub.detachController(); input.setControllerState({ buttons: new Set(), paddleL: 0, paddleR: 0 }); }
   await d?.disconnect();
 }
 
@@ -140,33 +141,38 @@ export function savedHrWatches(): Array<{ id: string; name: string; selected: bo
 }
 /** Switch to a saved authorized watch without opening the browser picker. */
 export async function selectSavedHrWatch(id: string): Promise<void> {
-  if (status.hr.busy || (devices.hr?.id === id && status.hr.connected)) return;
+  if (setupBusy() || (devices.hr?.id === id && status.hr.connected)) return;
   const device = authorizedHrDevices.get(id);
   if (!device) { status.hr = { connected: false, error: 'Saved watch permission is unavailable. Use Add watch to select it again.' }; notify(); return; }
   await openDevice('hr', [device]);
 }
 
-/** Must be called from a user gesture. */
+// Picker requests have to start on the tap itself. Do not enqueue a stale
+// gesture or let a second picker interrupt a scan or another device's setup.
+const setupBusy = () => Object.values(status).some(s => s.busy);
+
 export async function connectDevice(kind: DeviceKind): Promise<void> {
-  if (status[kind].busy) return;
+  if (setupBusy()) return;
   return openDevice(kind);
 }
 
 async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false): Promise<void> {
   if (!automatic) restorationCanceled.add(kind);
+  if (typeof navigator === 'undefined' || !navigator.bluetooth) {
+    status[kind] = { connected: false, error: 'Web Bluetooth unavailable — use Bluefy on iPad or Chrome on desktop (HTTPS or localhost).' }; notify(); return;
+  }
+  if (kind === 'controller') return openControllers(granted);
   const previousStatus = status[kind];
   const previousScope = connectionScopes[kind];
   const scope = new AbortController(); connectionScopes[kind] = scope;
   const owns = () => connectionScopes[kind] === scope && !scope.signal.aborted;
   const check = () => { if (!owns()) throw new ConnectionCancelled(); };
-  const replace = async () => { check(); previousScope?.abort(); await retireDevice(kind); check(); };
+  let picking = !granted;
+  const replace = async () => { check(); picking = false; previousScope?.abort(); await retireDevice(kind); check(); };
   const options: ConnectionOptions = { signal: scope.signal, beforeConnect: replace };
   const onLog = (s: string) => bluetoothLog(`${kind}: ${s}`);
   const hrAction = automatic ? 'Automatic watch connection' : granted ? 'Saved watch retry' : 'Watch selection';
   const hrAttempt = kind === 'hr' ? ++hrConnectionAttempt : 0;
-  if (typeof navigator === 'undefined' || !(navigator as any).bluetooth) {
-    status[kind] = { connected: false, error: 'Web Bluetooth unavailable — use Bluefy on iPad or Chrome on desktop (HTTPS or localhost).' }; notify(); return;
-  }
   status[kind] = { connected: false, busy: true, detail: kind === 'hr' ? `${hrAction} #${hrAttempt}: starting` : granted?.[0]?.name ? `Connecting to ${granted[0].name}` : undefined }; notify();
   try {
     bluetoothLog(`${kind}: ${automatic ? 'saved startup' : granted ? 'saved selection' : 'picker selection'} started`);
@@ -176,7 +182,7 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
       const progress = (detail: string) => { if (!owns()) return; status.trainer = { connected: false, busy: !detail.startsWith('Reconnect failed'), detail }; notify(); };
       if (granted) await discoverSavedDevice(granted[0], progress, scope.signal);
       const d = granted ? await FtmsTrainer.connectDevice(granted[0], progress, onLog, options) : await FtmsTrainer.connect(progress, onLog, options);
-      check(); devices.trainer = d;
+      check(); devices.trainer = d; status.trainer.detail = d.connectionDetail;
       deviceOffs.trainer = [hub.attachTrainer(d), d.onStatus((st) => { if (devices.trainer !== d) return; status.trainer = { ...status.trainer, connected: st.connected, busy: !st.connected && !!st.detail && st.detail !== 'closed' && !st.detail.startsWith('Reconnect failed'), detail: st.detail }; notify(); })];
       rememberDevices(kind, [d.id]);
     }
@@ -202,34 +208,15 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
       status.hr.detail = d.name;
       rememberDevices(kind, [d.id]);
     }
-    else {
-      // The Ride's two sides may appear as two devices; the group merges them. First tap adds one side.
-      const g = new RideControllerGroup();
-      g.onStatus((s) => { if (!owns() || devices.controller !== g) return; controllerInfo = { firmware: s.firmware ?? controllerInfo.firmware, battery: s.battery ?? controllerInfo.battery, warning: s.warning ?? controllerInfo.warning }; status.controller = { ...status.controller, connected: s.connected, busy: !!s.detail && !s.detail.startsWith('Reconnect failed'), detail: s.detail ?? s.warning }; notify(); });
-      g.onLog(onLog);
-      if (granted) {
-        const errors: string[] = [];
-        for (const device of granted) {
-          try {
-            await discoverSavedDevice(device, detail => { if (!owns()) return; status.controller = { connected: false, busy: true, detail: `${device.name ?? 'Controller'}: ${detail}` }; notify(); }, scope.signal);
-            await g.addDevice(device, options, detail => { if (!owns()) return; status.controller.detail = detail; notify(); });
-          }
-          catch (e) { check(); errors.push(e instanceof Error ? e.message : String(e)); }
-        }
-        if (!g.count) throw new Error(errors.join(' · '));
-        if (errors.length) status.controller.error = 'One controller could not connect: ' + errors.join(' · ');
-      } else await g.addFromPicker(options);
-      check(); devices.controller = g; deviceOffs.controller = [hub.attachController(g, input)];
-      // Preserve missing/offline saved sides during restoration.
-      if (!granted) rememberDevices(kind, g.ids);
-    }
     check(); bluetoothLog(`${kind}: ready`);
     status[kind] = { connected: true, detail: status[kind].detail, error: status[kind].error };
   } catch (e) {
     bluetoothLog(`${kind}: ${bluetoothError(e)}`);
     if (!owns()) return;
     if (devices[kind] && previousScope && !previousScope.signal.aborted) { connectionScopes[kind] = previousScope; scope.abort(); }
-    status[kind] = { connected: devices[kind] ? previousStatus.connected : false, detail: kind === 'hr' ? `${hrAction} #${hrAttempt} failed` : undefined, error: e instanceof Error ? e.message : String(e) };
+    if (picking && (e as Error)?.name === 'NotFoundError') {
+      status[kind] = previousStatus;
+    } else status[kind] = { connected: devices[kind] ? previousStatus.connected : false, detail: kind === 'hr' ? `${hrAction} #${hrAttempt} failed` : undefined, error: e instanceof Error ? e.message : String(e) };
   }
   notify();
 }
@@ -242,12 +229,14 @@ async function restoreSetup(): Promise<void> {
   const saved = readSavedSetup();
   const kinds = (['hr', 'trainer', 'controller'] as DeviceKind[]).filter((kind) => saved[kind]?.length).filter((kind) => !status[kind].busy && !devices[kind]);
   if (!kinds.length) return;
-  for (const kind of kinds) status[kind] = { connected: false, busy: true, detail: 'Finding saved device' };
+  for (const kind of kinds) status[kind] = { connected: false, busy: true, queued: true, detail: 'Finding saved devices' };
   notify();
   try {
     const bluetooth = typeof navigator === 'undefined' ? undefined : navigator.bluetooth;
     if (!bluetooth?.getDevices) throw new Error('Automatic connection is unavailable because this browser does not expose getDevices(). Select devices manually. Desktop Chrome may need its Web Bluetooth permissions flag enabled.');
-    const granted = resolveSavedSetup(saved, await bluetooth.getDevices());
+    const granted = resolveSavedSetup(saved, await withTimeout(bluetooth.getDevices(), 8000, 'finding saved devices'));
+    for (const device of granted.controller ?? []) authorizedSides.set(device.id, device);
+    for (const kind of kinds) if (status[kind].queued) status[kind].detail = 'Queued for setup';
     for (const device of granted.hr ?? []) authorizedHrDevices.set(device.id, device);
     // Serialize GATT setup to avoid overloading the iPad's Bluetooth bridge.
     for (const kind of kinds) {
@@ -257,7 +246,7 @@ async function restoreSetup(): Promise<void> {
       } else {
         await openDevice(kind, granted[kind], true);
         if (kind === 'controller' && status[kind].connected && granted[kind]!.length < saved[kind]!.length) {
-          status[kind].error = 'A saved controller needs to be selected again. Use Add other side.';
+          status[kind].error = 'Select the other controller again to restore Bluetooth permission.';
         }
       }
       notify();
@@ -268,23 +257,128 @@ async function restoreSetup(): Promise<void> {
   }
 }
 
-/** Number of Ride controllers (sides) connected. */
-export const controllerCount = (): number => (devices.controller as RideControllerGroup | undefined)?.count ?? 0;
+// One group lives across partial successes. Only the peripheral currently being
+// added owns the cancel signal. Previously connected members keep their own lifecycle.
+const authorizedSides = new Map<string, BluetoothDevice>();
+const rideLabels = readSavedSetup().rideLabels ?? {};
+const sideFor = (id: string) => rideLabels.left === id ? 'left' : rideLabels.right === id ? 'right' : undefined;
+const rideGroup = (): RideControllerGroup | undefined => devices.controller;
+export const controllerCount = (): number => rideGroup()?.count ?? 0;
 
-/** Must be called from a user gesture. Connects the other Ride side into the existing group. */
-export async function addSecondController(): Promise<void> {
-  if (status.controller.busy) return;
-  const g = devices.controller as RideControllerGroup | undefined;
-  if (!g) return connectDevice('controller');
-  const scope = connectionScopes.controller;
-  const owns = () => devices.controller === g && connectionScopes.controller === scope && !scope?.signal.aborted;
-  status.controller = { ...status.controller, busy: true, error: undefined }; notify();
-  try { await g.addFromPicker({ signal: scope?.signal }); if (!owns()) return; rememberDevices('controller', g.ids); status.controller = { ...status.controller, busy: false }; }
-  catch (e) { if (!owns()) return; status.controller = { ...status.controller, busy: false, error: e instanceof Error ? e.message : String(e) }; }
+function missingControllers() {
+  const live = new Set(rideGroup()?.sides.filter(s => s.connected).map(s => s.device.id));
+  return [...authorizedSides.values()].filter(d => !live.has(d.id));
+}
+export function controllerSetup() {
+  const connected = (rideGroup()?.sides ?? []).filter(s => s.connected);
+  return {
+    sides: connected.map(s => ({ side: s.side ?? sideFor(s.device.id), battery: s.battery })),
+    canRetry: connected.length < 2 && missingControllers().length > 0,
+  };
+}
+
+function updateControllers(group: RideControllerGroup) {
+  if (devices.controller !== group) return;
+  const { firmware, battery, warning } = group.status;
+  controllerInfo = { firmware, battery, warning };
+  const sides = group.sides;
+  let learned = false;
+  for (const { device, side } of sides) {
+    authorizedSides.set(device.id, device);
+    if (!side || sideFor(device.id) === side) continue;
+    const previous = sideFor(device.id);
+    if (previous) delete rideLabels[previous];
+    rideLabels[side] = device.id;
+    bluetoothLog(`controller [${device.id}]: identified ${side}`);
+    learned = true;
+  }
+  if (learned) rememberDevices('controller', readSavedSetup().controller ?? group.ids, rideLabels);
+  const offline = sides.filter(s => !s.connected && s.detail);
+  const recovering = offline.find(s => !s.detail!.startsWith('Reconnect failed'));
+  const pending = recovering ?? offline[0];
+  const label = pending && sideFor(pending.device.id);
+  const detail = pending && (label ? `${label} controller · ${pending.detail}` : pending.detail);
+  status.controller = {
+    ...status.controller, connected: group.count > 0,
+    ...(!connectionScopes.controller && { busy: !!recovering, detail }),
+  };
   notify();
 }
+
+async function openControllers(granted?: BluetoothDevice[]) {
+  const group = rideGroup() ?? new RideControllerGroup();
+  const errors: string[] = [];
+  for (const [index, device] of (granted ?? [undefined]).entries()) {
+    if (group.count >= 2) break;
+    const scope = new AbortController();
+    connectionScopes.controller = scope;
+    const side = device && sideFor(device.id);
+    bluetoothLog(`controller: ${device ? 'saved ' + device.id : 'picker'} setup started`);
+    const label = side ? `${side === 'left' ? 'Left' : 'Right'} controller`
+      : granted && granted.length > 1 ? `Controller ${index + 1} of ${granted.length}` : 'Controller';
+    const progress = (step: string) => {
+      if (scope.signal.aborted) return;
+      status.controller = { connected: group.count > 0, busy: true, detail: `${label} · ${step}` };
+      notify();
+    };
+    let picking = !device;
+    progress(device ? 'Connecting' : 'Choose a controller');
+    try {
+      if (device) {
+        await discoverSavedDevice(device, progress, scope.signal);
+        await group.addDevice(device, { signal: scope.signal }, progress);
+      } else {
+        await group.addFromPicker({ signal: scope.signal, beforeConnect: async () => { picking = false; } }, progress);
+      }
+      if (scope.signal.aborted) return;
+      if (!devices.controller) {
+        devices.controller = group;
+        deviceOffs.controller = [dataHub.attachController(group, input),
+          group.onStatus(() => updateControllers(group)), group.onLog(line => bluetoothLog('controller: ' + line))];
+      }
+      if (!granted) {
+        // Keep the other saved ID when reselecting a previously authorized side.
+        const ids = [...new Set([...group.ids, ...(readSavedSetup().controller ?? [])])].slice(0, 2);
+        rememberDevices('controller', ids, rideLabels);
+        for (const id of authorizedSides.keys()) if (!ids.includes(id)) authorizedSides.delete(id);
+      }
+      bluetoothLog(`${label}: ready`);
+    } catch (e) {
+      if (scope.signal.aborted) return;
+      bluetoothLog(`${label}: ${bluetoothError(e)}`);
+      if (!picking || (e as Error)?.name !== 'NotFoundError') {
+        errors.push(device ? `${label} did not connect. Wake it and try again.` : e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      if (connectionScopes.controller === scope) delete connectionScopes.controller;
+    }
+    status.controller = { connected: group.count > 0, error: errors.join(' · ') || undefined };
+    if (devices.controller) updateControllers(group);
+    else notify();
+  }
+}
+
+/** Retry only missing, still-authorized peripherals without opening a picker. */
+export async function retryControllers() {
+  if (setupBusy()) return;
+  const missing = missingControllers();
+  if (missing.length) await openControllers(missing);
+}
+
 export async function disconnectDevice(kind: DeviceKind): Promise<void> {
   restorationCanceled.add(kind);
+  const group = rideGroup();
+  if (kind === 'controller' && status.controller.busy && group?.count) {
+    const attempt = connectionScopes.controller;
+    if (attempt) {
+      delete connectionScopes.controller;
+      attempt.abort();
+    } else {
+      for (const member of group.sides) if (!member.connected) await group.removeOffline(member.device.id);
+    }
+    updateControllers(group);
+    return;
+  }
   connectionScopes[kind]?.abort(); delete connectionScopes[kind];
   await retireDevice(kind); status[kind] = { connected: false }; notify();
 }

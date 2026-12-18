@@ -2,7 +2,7 @@ import type { Button, GameHud, GameSim, BikeState, GameModule, MediaTimeline, Pr
 import type { MixItem, MixPlan, QueueMode } from '../media';
 
 export type DeviceKind = 'trainer' | 'controller' | 'hr';
-export interface DeviceUiStatus { connected: boolean; detail?: string; busy?: boolean; error?: string }
+export interface DeviceUiStatus { connected: boolean; detail?: string; busy?: boolean; queued?: boolean; error?: string }
 export type DeviceStatusMap = Record<DeviceKind, DeviceUiStatus>;
 
 export interface AwardView {

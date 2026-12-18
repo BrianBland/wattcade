@@ -7,13 +7,15 @@ the saved watch pool retains other household watches, with the last-used first.
 ## Connection flow
 
 1. On startup, feature-detect `getDevices()` and resolve saved IDs against authorized
-   objects. Missing grants offer manual selection. Startup never opens a picker.
+   objects. If this takes longer than eight seconds or grants are missing, offer
+   manual selection. Startup never opens a picker.
 2. Restore HR first, then trainer, then both controller sides. When available,
    `watchAdvertisements()` waits up to 10 seconds for fresh discovery before saved
    GATT setup; scanning is aborted and listeners removed on success/failure/cancel.
 3. A shared queue coordinates discovery and complete setup transactions across roles,
-   including manual connections and recovery. Picker calls remain in the user gesture;
-   canceling a replacement picker preserves the existing connection.
+   including manual connections and recovery. The Connect screen distinguishes queued
+   devices from active work. Skip removes a queued role from this startup. A new picker
+   needs a fresh tap after setup. Canceling a picker leaves existing connections intact.
 4. Each adapter freshly discovers services/characteristics, subscribes, and performs
    its protocol setup. GATT connect has a 15-second deadline; other native setup steps
    have 8 seconds. HR additionally waits up to 15 seconds for a valid measurement.
@@ -28,7 +30,23 @@ the saved watch pool retains other household watches, with the last-used first.
    an offline side again replaces its old adapter while retaining the working side.
 7. Cancel/disconnect invalidates ownership before native disconnect; stale results
    cannot publish connected status or attach to DataHub. Cancellation also covers roles
-   waiting for startup permissions, scans, queued setup, recovery, and Add other side.
+   waiting for startup permissions, scans, queued setup, recovery, and adding a side.
+
+### Identifying the Ride sides
+
+The first working side is usable immediately. When two devices share the same name,
+squeeze each paddle firmly once. A shifter or other side-specific button works too.
+Wattcade identifies each device before merging its input and remembers the label by
+Bluetooth ID in this browser's saved setup. Neutral input and conflicting packets
+do not establish a label. Clearing site data or changing device IDs can require
+identification again.
+
+If only one side connects, wake the missing side and tap **Retry**. This uses the
+saved device directly. **Choose controller** opens the picker for a replacement.
+Without permission, **Add** opens the picker. Canceling a second connection or
+its recovery keeps the working controller attached.
+
+### Native cancellation
 
 Timeout is a deadline for the application, not proof of native cancellation. On failed
 setup the queue waits up to two seconds for outstanding operations, then 500 ms for
@@ -72,9 +90,10 @@ other apps using these peripherals, wake the trainer/controllers, and enable HR 
    Re-enable broadcast and retry. No old attempt should mark the watch connected. Stop
    broadcast through recovery exhaustion and verify the busy state clears for retry.
 4. Power off one Ride side while holding a button/paddle. Inputs should clear for that
-   side while the other remains usable. After recovery exhaustion, Add other side may
-   select the offline saved side again. Cancel a connection queued during startup and
-   verify it stays canceled after the other roles finish.
+   side while the other remains usable. Verify the correct missing side after a reload
+   without pressing anything. Wake it and retry without a picker. Repeat on the other
+   side. Cancel a second side mid-setup and verify the first still responds. Skip a
+   queued device and check it stays skipped after other roles finish.
 5. After any failure, choose **Download Bluetooth log** before reloading. Capture the
    visible error and whether a picker appeared. The last 600 log lines include timestamps,
    role, device IDs/names, attempt IDs, setup steps, native rejections, cancellation, late

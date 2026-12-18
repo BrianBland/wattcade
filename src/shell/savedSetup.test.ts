@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => {
     hrPicker: vi.fn(async () => instance('new-hr')),
     ride: vi.fn(async (_d: BluetoothDevice) => {}),
     ridePicker: vi.fn(),
+    learned: new Map<string, string>(),
   };
 });
 vi.mock('../devices/ftms', () => ({ FtmsTrainer: { connectDevice: mocks.trainer, connect: mocks.trainerPicker } }));
@@ -17,7 +18,12 @@ vi.mock('../devices/hr', () => ({ HeartRateMonitor: { connectDevice: mocks.hr, c
 vi.mock('../devices/zwiftRide', () => ({ RideControllerGroup: class {
   ids: string[] = [];
   get count() { return this.ids.length; }
-  async addDevice(d: BluetoothDevice) { await mocks.ride(d); this.ids.push(d.id); }
+  get sides() { return this.ids.map(id => ({ device: device(id), connected: true, side: mocks.learned.get(id) })); }
+  get status() { return { connected: this.count > 0 }; }
+  async addDevice(d: BluetoothDevice, opts: { signal: AbortSignal }) {
+    await mocks.ride(d);
+    if (!opts.signal.aborted) this.ids.push(d.id);
+  }
   async addFromPicker() { mocks.ridePicker(); this.ids.push('new-side'); }
   onState() { return () => {}; } onStatus() { return () => {}; } onLog() { return () => {}; }
   async disconnect() {}
@@ -25,7 +31,7 @@ vi.mock('../devices/zwiftRide', () => ({ RideControllerGroup: class {
 const device = (id: string, name = 'same name') => ({ id, name } as BluetoothDevice);
 let values: Map<string, string>;
 beforeEach(() => {
-  vi.resetModules(); vi.clearAllMocks();
+  vi.resetModules(); vi.clearAllMocks(); mocks.learned.clear();
   values = new Map();
   vi.stubGlobal('localStorage', { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) });
   vi.stubGlobal('navigator', { bluetooth: { getDevices: vi.fn(async () => [device('trainer'), device('left'), device('right'), device('hr')]) } });
@@ -95,7 +101,7 @@ describe('saved setup', () => {
     const s = await import('./services'); await s.restoreSavedSetup();
     expect(s.getDeviceStatus().trainer.error).toBe('powered off');
     expect(s.getDeviceStatus().hr.connected).toBe(true); expect(s.controllerCount()).toBe(1);
-    expect(s.getDeviceStatus().controller.error).toContain('Add other side');
+    expect(s.getDeviceStatus().controller.error).toContain('restore Bluetooth permission');
     expect(readSavedSetup().controller).toEqual(['left', 'right']);
   });
   it.each(['unsupported', 'revoked', 'rejected'])('allows manual selection after %s permissions', async (mode) => {
@@ -203,4 +209,64 @@ it('preserves the active watch when the user cancels the replacement picker', as
   await s.connectDevice('hr');
   expect(active.disconnect).not.toHaveBeenCalled(); expect(s.getDeviceStatus().hr.connected).toBe(true);
   expect(s.savedHrWatches().find(w => w.id === 'hr')?.selected).toBe(true);
+});
+
+it('uses saved side labels across reloads and retries just the failed peripheral', async () => {
+  rememberDevices('controller', ['right', 'left']);
+  mocks.learned.set('left', 'left'); mocks.learned.set('right', 'right');
+  const initial = await import('./services'); await initial.restoreSavedSetup();
+  expect(readSavedSetup().rideLabels).toEqual({ left: 'left', right: 'right' });
+  // Reload with no input, the same two device names and a missing right controller.
+  vi.resetModules(); vi.clearAllMocks(); mocks.learned.clear();
+  rememberDevices('trainer', ['trainer']);
+  mocks.ride.mockRejectedValueOnce(new Error('offline'));
+  const s = await import('./services'); await s.restoreSavedSetup();
+  expect(s.controllerSetup()).toEqual({ sides: [{ side: 'left' }], canRetry: true });
+  expect(s.getDeviceStatus().controller).toMatchObject({ connected: true, busy: false });
+  expect(s.getDeviceStatus().controller.error).toContain('Right controller');
+  await s.retryControllers();
+  expect(mocks.ride.mock.calls.map(([d]) => d.id)).toEqual(['right', 'left', 'right']);
+  expect(mocks.ridePicker).not.toHaveBeenCalled();
+  expect(s.controllerSetup()).toEqual({ sides: [{ side: 'left' }, { side: 'right' }], canRetry: false });
+  expect(s.getDeviceStatus().controller.error).toBeUndefined();
+});
+
+it('publishes the first side while the second is still pending and keeps it on cancel', async () => {
+  rememberDevices('controller', ['right', 'left']);
+  let release!: () => void;
+  mocks.ride.mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const s = await import('./services'); const restore = s.restoreSavedSetup();
+  try {
+    await vi.waitFor(() => expect(mocks.ride).toHaveBeenCalledTimes(2));
+    expect(s.getDeviceStatus().controller).toMatchObject({ busy: true, connected: true });
+    expect(s.dataHub.store.get().connected.controller).toBe(true);
+    expect(s.controllerCount()).toBe(1);
+    await s.disconnectDevice('controller');
+  } finally { release(); await restore; }
+  expect(s.getDeviceStatus().controller).toMatchObject({ busy: false, connected: true });
+  expect(s.controllerCount()).toBe(1);
+  await s.retryControllers(); expect(s.controllerCount()).toBe(2);
+  expect(mocks.ride.mock.calls.map(([d]) => d.id)).toEqual(['right', 'left', 'left']);
+});
+
+it('does not open a picker over another role and allows a fresh tap after setup', async () => {
+  const s = await import('./services');
+  const watch = s.connectDevice('hr');
+  await s.connectDevice('controller');
+  expect(mocks.ridePicker).not.toHaveBeenCalled();
+  await watch; await s.connectDevice('controller');
+  expect(mocks.ridePicker).toHaveBeenCalledOnce();
+});
+
+it('releases queued roles if the browser stalls while listing permissions', async () => {
+  saveAll(); const s = await import('./services');
+  vi.stubGlobal('navigator', { bluetooth: { getDevices: () => new Promise(() => {}) } });
+  vi.useFakeTimers();
+  try {
+    const restore = s.restoreSavedSetup();
+    expect(s.getDeviceStatus().controller.queued).toBe(true);
+    await vi.advanceTimersByTimeAsync(8000); await restore;
+    expect(s.getDeviceStatus().controller.error).toContain('finding saved devices');
+    await s.connectDevice('trainer'); expect(mocks.trainerPicker).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
 });

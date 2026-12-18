@@ -41,11 +41,11 @@
 .device-status { display:flex; align-items:center; gap:8px; color:#c5d5d8; font:600 12px/1.3 system-ui; }
 .chrome-ui .dot { width:6px; height:6px; border:0; border-radius:0; box-shadow:none; }
 .chrome-ui .dot.on { background:var(--ui-color-accent); box-shadow:none; }
-.chrome-ui .device-live { color:var(--ui-color-accent); font:700 15px/1.4 system-ui; margin:0 0 8px 60px; }
+.chrome-ui .device-live { display:block; color:var(--ui-color-accent); font:700 15px/1.4 system-ui; margin-top:3px; }
 .chrome-ui .device>.warn,.chrome-ui .device>.dim,.chrome-ui .device>.row { margin:6px 0 6px 60px; font-size:12px; }
-.device-help { margin:2px 0 0 60px; font:400 12px/1.6 system-ui; color:var(--dim); }
-.device-help summary { cursor:pointer; width:max-content; min-height:var(--ui-size-touch); color:#95b4be; }
-.device-help p { max-width:470px; margin:0 0 8px; }
+.device-help { margin-top:28px; font:400 14px/1.5 system-ui; color:var(--dim); }
+.device-help strong { display:block; color:var(--fg); }
+.device-help p { max-width:470px; margin:12px 0 0; }
 .connection-extras { padding-top:14px; min-width:0; }
 .chrome-ui .media-server-connection { display:block; }
 .media-server-summary { min-height:var(--ui-size-touch); cursor:pointer; list-style:none; }
@@ -132,7 +132,7 @@
  .device-connect { gap:12px; }
  .device-status { font-size:11px; }
  .device-symbol { width:36px; height:40px; }
- .chrome-ui .device-live,.device-help,.chrome-ui .device>.warn,.chrome-ui .device>.dim,.chrome-ui .device>.row { margin-left:48px; }
+ .chrome-ui .device>.warn,.chrome-ui .device>.dim,.chrome-ui .device>.row { margin-left:48px; }
  .connection-extras { border-top:1px solid var(--line); padding-top:24px; }
  .chrome-ui .connection-actions .btn.primary { flex:1; justify-content:center; }
  .rider-selector { grid-template-columns:minmax(0,1fr); gap:14px; }
@@ -438,8 +438,7 @@
 .chrome-ui .device-status {min-height:44px;padding:8px 10px;background:var(--ui-color-key);box-shadow:inset 0 1px var(--ui-color-key-light),inset 0 -2px var(--ui-color-key-edge);font-size:13px;flex:none}
 .chrome-ui .device-connect {gap:12px}
 .chrome-ui .device>.warn {color:var(--ui-color-danger);font-size:13px}
-.chrome-ui .device-help,.chrome-ui .device>.dim {font-size:13px}
-.chrome-ui .device-help summary {display:flex;align-items:center}
+.chrome-ui .device>.dim {font-size:13px}
 .chrome-ui .connection-layout {gap:24px}
 /* Keep the rider's pixels square and the portrait modest on wide displays. */
 .rider-portrait {min-height:0;justify-content:center;padding:16px;background:linear-gradient(160deg,color-mix(in srgb,var(--ui-color-violet) 10%,transparent),transparent);border-top:1px solid color-mix(in srgb,var(--ui-color-violet) 45%,transparent)}
@@ -513,7 +512,7 @@
  .chrome-ui .device-status {padding:8px 6px;gap:4px;font-size:12px}
  .chrome-ui .device-heading {flex:1;min-width:0}
  .chrome-ui .device-heading strong {font-size:16px}
- .chrome-ui .device>.warn,.chrome-ui .device>.dim,.chrome-ui .device>.row,.chrome-ui .device-live,.chrome-ui .device-help {margin-left:40px}
+ .chrome-ui .device>.warn,.chrome-ui .device>.dim,.chrome-ui .device>.row {margin-left:40px}
  .rider-portrait .rider-av.hero {width:160px;height:160px}
  .rider-portrait {padding:8px}
  .chrome-ui.rider-editor .chrome-head>.rider-av.big {width:84px;height:84px}
@@ -590,3 +589,17 @@
 .entry-chip .key-hints {flex-basis:100%;justify-content:center}
 .entry-chip-dots::after {content:'…';display:inline-block;animation:entryDots 1s steps(3,end) infinite;overflow:hidden;vertical-align:bottom;width:1ch}
 @keyframes entryDots {from{width:0}to{width:1.2ch}}
+
+.connect-screen .device-connect:disabled { opacity:.6; cursor:default; }
+.connect-screen .device-state,.connect-screen .device>.warn { overflow-wrap:anywhere; }
+.connect-screen .ride-sides { display:flex; flex-wrap:wrap; gap:6px 18px; margin:2px 0 8px 60px; font:650 14px/1.45 system-ui; }
+.ride-sides>span { display:flex; align-items:center; gap:7px; }
+.ride-sides .ready { color:var(--ui-color-success); }
+.ride-sides .missing { color:var(--ui-color-orange); }
+.ride-sides .dot { background:currentColor; }
+.ride-sides .identify { font-weight:500; }
+.chrome-ui.connect-screen .device>.row .btn { min-height:44px; }
+.chrome-ui.connect-screen { gap:16px; }
+@media (max-width:760px) {
+  .connect-screen .ride-sides { margin-left:40px; }
+}

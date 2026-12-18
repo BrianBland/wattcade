@@ -1,7 +1,9 @@
+import type { RideSide } from '../devices/zwiftRide';
 import type { DeviceKind } from './types';
 
 export const SAVED_SETUP_KEY = 'wattcade.devices.v1';
-export type SavedSetup = Partial<Record<DeviceKind, string[]>>;
+export type RideLabels = Partial<Record<RideSide, string>>;
+export type SavedSetup = Partial<Record<DeviceKind, string[]>> & { rideLabels?: RideLabels };
 const KINDS: DeviceKind[] = ['trainer', 'controller', 'hr'];
 
 /** Device preferences belong to this browser/origin, shared by all players. */
@@ -17,13 +19,21 @@ export function readSavedSetup(): SavedSetup {
         if (valid.length) saved[kind] = valid;
       }
     }
+    const labels = (raw as SavedSetup).rideLabels;
+    for (const side of ['left', 'right'] as const) {
+      const id = labels?.[side];
+      if (id && saved.controller?.includes(id) && labels?.left !== labels?.right) {
+        (saved.rideLabels ??= {})[side] = id;
+      }
+    }
     return saved;
   } catch { return {}; }
 }
 
-export function rememberDevices(kind: DeviceKind, ids: string[]): void {
+export function rememberDevices(kind: DeviceKind, ids: string[], labels?: RideLabels): void {
   try {
     const saved = readSavedSetup();
+    if (labels) saved.rideLabels = labels;
     // HR is a shared pool of watches; most recently used goes first.
     const next = kind === 'hr' ? [...new Set([...ids, ...(saved.hr ?? [])])] : ids;
     localStorage.setItem(SAVED_SETUP_KEY, JSON.stringify({ ...saved, [kind]: next }));

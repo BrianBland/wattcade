@@ -3,12 +3,13 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({
+  retry: vi.fn(), sides: [] as { side?: string; battery?: number }[], canRetry: false,
   select: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), activate: (_: number) => {},
-  status: { trainer: { connected: false }, controller: { connected: false }, hr: { connected: false, busy: false, detail: '', error: undefined as string | undefined } },
+  status: { trainer: { connected: false }, controller: { connected: false, error: undefined as string | undefined }, hr: { connected: false, busy: false, detail: '', error: undefined as string | undefined } },
 }));
 vi.mock('../services', () => ({
-  downloadBluetoothLog: vi.fn(), addSecondController: vi.fn(), connectDevice: m.connect, disconnectDevice: m.disconnect,
-  hasConnectedController: () => false, controllerCount: () => 0, controllerInfo: {}, getDeviceStatus: () => m.status, getFake: () => false,
+  downloadBluetoothLog: vi.fn(), retryControllers: m.retry, connectDevice: m.connect, disconnectDevice: m.disconnect,
+  hasConnectedController: () => false, controllerSetup: () => ({ sides: m.sides, canRetry: m.canRetry }), controllerInfo: {}, getDeviceStatus: () => m.status, getFake: () => false,
   liveDevices: () => ({ raw: { power: 0, cadence: 0 } }), setFake: vi.fn(), subscribeDevices: () => () => {},
   savedHrWatches: () => [{ id: 'watch-1', name: 'Garmin', selected: false }], selectSavedHrWatch: m.select,
 }));
@@ -45,7 +46,7 @@ it('shows retry feedback while disconnected and offers explicit picker selection
 });
 it('cancels the busy watch without bubbling to the device-card action', async () => {
   m.status.hr.busy = true; await mount();
-  const button = [...host.querySelectorAll('button')].find(b => b.textContent === 'Cancel connection')!;
+  const button = host.querySelector<HTMLButtonElement>('[aria-label="Cancel Heart rate"]')!;
   await act(() => button.click());
   expect(m.disconnect).toHaveBeenCalledExactlyOnceWith('hr'); expect(m.connect).not.toHaveBeenCalled();
 });
@@ -68,4 +69,51 @@ it('names absent optional peripherals explicitly and distinguishes an active con
     expect(absent.querySelector('.device-status')?.textContent).toBe('Connect');
     expect(host.querySelector('[data-connection="connected"] .device-state')?.textContent).toContain('Connected');
   } finally { m.status.trainer.connected = false; }
+});
+
+it('makes retrying the missing side the primary action on touch and controller', async () => {
+  m.status.controller = { connected: true, error: 'Timed out' };
+  m.sides = [{ side: 'right', battery: 68 }]; m.canRetry = true;
+  try {
+    await mount();
+    const card = host.querySelector('[data-connection="partial"]')!;
+    expect(card.textContent).toContain('Right connected · 68%');
+    expect(card.textContent).toContain('Left missing');
+    expect(card.textContent).not.toContain('Connection failed');
+    await act(() => card.querySelector<HTMLButtonElement>('[aria-label="Retry left Controller"]')!.click());
+    await act(() => m.activate(1));
+    expect(m.retry).toHaveBeenCalledTimes(2);
+    expect(m.disconnect).not.toHaveBeenCalled(); expect(m.connect).not.toHaveBeenCalled();
+    const picker = [...card.querySelectorAll('button')].find(b => b.textContent === 'Choose controller')!;
+    await act(() => picker.click());
+    expect(m.connect).toHaveBeenCalledExactlyOnceWith('controller');
+  } finally { m.status.controller = { connected: false, error: undefined }; m.sides = []; m.canRetry = false; }
+});
+
+it('prompts for a paddle squeeze instead of guessing an unknown side', async () => {
+  m.status.controller.connected = true; m.sides = [{}];
+  try {
+    await mount();
+    const card = host.querySelector('[data-connection="partial"]')!;
+    expect(card.textContent).toContain('Squeeze each paddle');
+    expect(card.textContent).not.toMatch(/Left connected|Right connected/);
+    await act(() => card.querySelector<HTMLButtonElement>('.device-connect')!.click());
+    expect(m.connect).toHaveBeenCalledExactlyOnceWith('controller');
+    expect(m.disconnect).not.toHaveBeenCalled();
+  } finally { m.status.controller.connected = false; m.sides = []; }
+});
+
+it('distinguishes queued roles from active setup and blocks other pickers', async () => {
+  m.status.hr.busy = true;
+  Object.assign(m.status.trainer, { busy: true, queued: true, detail: 'Queued for setup' });
+  try {
+    await mount();
+    expect(host.querySelectorAll('[data-connection="busy"]')).toHaveLength(1);
+    const queued = host.querySelector<HTMLButtonElement>('[data-connection="queued"] button')!;
+    expect(queued.textContent).toContain('Skip');
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="Connect Controller"]')!.disabled).toBe(true);
+    await act(() => queued.click());
+    expect(m.disconnect).toHaveBeenCalledExactlyOnceWith('trainer');
+    expect(m.connect).not.toHaveBeenCalled();
+  } finally { m.status.trainer = { connected: false }; m.status.hr.busy = false; }
 });

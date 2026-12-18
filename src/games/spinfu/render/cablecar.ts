@@ -4,6 +4,7 @@
 // boulders, lattice pylons, the descending return car and finally the summit station — scrolls downhill
 // past the cabin at pedaling speed and stops dead when the rider stalls.
 import * as THREE from 'three';
+import { buildPerson, lookFor, setArms } from './people';
 import { addToonOutlines, disposeObject, type MatFactory } from './models';
 
 /** Incline of the haul cable (rad). Uphill is toward -X. */
@@ -329,6 +330,7 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
 
   // --- Skiers carving down the slope, and (rarely) a yeti chasing one of them ---
   const jacketCols = ['#ff3b7d', '#ffd836', '#2c82ff', '#ff8822'];
+  let skierN = 0;
   const makeSkier = (col: string) => {
     const g = new THREE.Group();
     const lean = new THREE.Group();
@@ -339,18 +341,11 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
       ski.position.set(0.1, 0.03, sz);
       g.add(ski);
     }
-    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.42, 4, 8), mats.toon('#3a2a4d'));
-    legs.position.y = 0.42;
-    lean.add(legs);
-    const jacket = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.36, 4, 8), mats.toon(col));
-    jacket.position.y = 0.98;
-    lean.add(jacket);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), mats.toon('#ffdfc4'));
-    head.position.y = 1.46;
-    lean.add(head);
-    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mats.toon(col));
-    beanie.position.y = 1.5;
-    lean.add(beanie);
+    // Skier (people.ts) facing downhill (+X) in a tuck, arms forward on the poles.
+    const skier = buildPerson(mats, lookFor(60 + skierN++, { shirt: col, pants: '#3a2a4d', hat: 'beanie', hatColor: col, scale: 0.95 }));
+    skier.root.rotation.y = Math.PI / 2;
+    setArms(skier, { ax: -0.85, az: 0.25 });
+    lean.add(skier.root);
     for (const sz of [-0.3, 0.3]) {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 5), mats.toon('#d8e6f5'));
       pole.position.set(-0.25, 0.6, sz);

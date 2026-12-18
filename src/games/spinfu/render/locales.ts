@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { LocaleId } from '../sim/types';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addToonOutlines, disposeObject, type MatFactory } from './models';
+import { buildCrowd, type Crowd, type CrowdMood, type CrowdSeat } from './people';
 import type { TexId } from './textures';
 
 export interface LocaleRig {
@@ -22,6 +23,8 @@ export interface LocaleRig {
     impactPulse?: number;
     midRushActive?: boolean;
     bonked?: boolean;
+    /** Crowd reaction (people.ts); derived from fever/impacts/bonks when absent. */
+    crowd?: CrowdMood;
     scene: THREE.Scene;
   }): void;
   dispose(): void;
@@ -636,6 +639,7 @@ function buildLocaleScenery(
   drifters: DrifterVignette[];
   caustics: THREE.Mesh[];
   alertMats: THREE.MeshToonMaterial[];
+  crowds: Crowd[];
 } {
   const group = new THREE.Group();
   const spinParts: THREE.Object3D[] = [];
@@ -2104,7 +2108,7 @@ function buildLocaleScenery(
   addToonOutlines(group, mats, 0.044, '#1b162e');
   addInteriorBackdrop(group, locale, false, mats);
 
-  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats };
+  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds: [] as Crowd[] };
 }
 
 /** Dedicated widescreen non-circular diorama staging for linear modes (Conveyor, Swamp Gator, Harbor Winch, Loading)! */
@@ -2118,6 +2122,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
   const alertMats: THREE.MeshToonMaterial[] = [];
   /** Distant props added after the ink pass (no outline hulls: they're small on screen and would double draw calls). */
   const uninked: THREE.Object3D[] = [];
+  /** Instanced crowds (people.ts) ink themselves, so they join after the ink pass too. */
+  const crowds: Crowd[] = [];
 
   switch (locale) {
     case 'swamp': {
@@ -2889,24 +2895,19 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         cart.add(umbrella);
         group.add(cart);
       }
-      // Onlookers on the sidewalk craning up at the piano, bobbing with excitement.
-      const shirts = ['#ff3b7d', '#2b9eff', '#ffd836', '#2de2a6', '#c75bff', '#ff9e6d', '#70d6ff'];
-      for (let i = 0; i < 7; i++) {
-        const p = new THREE.Group();
-        const px = 1.6 + i * 1.05 + (i % 2) * 0.2;
-        const pz = -5.0 - (i % 3) * 0.55;
-        p.position.set(px, 0, pz);
-        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.5, 4, 8), mats.toon(shirts[i % shirts.length]!));
-        torso.position.y = 0.75;
-        p.add(torso);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), mats.toon(i % 3 === 0 ? '#8c5a3c' : i % 3 === 1 ? '#ffd2b0' : '#e0a77a'));
-        head.position.set(-0.05, 1.42, 0.05);
-        p.add(head);
-        p.rotation.z = 0.18; // leaning back to look up at the load
-        p.rotation.y = -0.5;
-        group.add(p);
-        hopParts.push({ obj: p, baseY: 0, phase: i * 1.3 });
+      // Onlookers on the sidewalk craning up at the piano (instanced: people.ts); they cheer each delivered floor.
+      const onlookers: CrowdSeat[] = [];
+      for (let i = 0; i < 9; i++) {
+        onlookers.push({
+          x: 1.5 + i * 0.85 + (i % 2) * 0.2,
+          y: 0,
+          z: -4.8 - (i % 3) * 0.5,
+          yaw: -0.55 + (i % 3) * 0.12,
+          lookUp: 0.55,
+          leanBack: 0.12,
+        });
       }
+      crowds.push(buildCrowd(mats, onlookers, 7));
       // Classic red fire hydrant on the sidewalk right!
       const hydrant = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.95, 10), mats.toon('#ff2442'));
       hydrant.position.set(6.4, 0.48, -1.6);
@@ -2972,25 +2973,21 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         bale.position.set(hx, 0.55 + hy, hz);
         group.add(bale);
       }
-      // Bleachers with a crowd of cheering blobs behind the pit.
-      const crowdCols = ['#ff6b6b', '#ffd836', '#4dabf7', '#69db7c', '#f783ac', '#ffa94d', '#9775fa'];
+      // Bleachers with a crowd of fans behind the pit (instanced: people.ts), plus a few standing at the rail.
+      const seats: CrowdSeat[] = [];
       for (let row = 0; row < 3; row++) {
         const plank = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 1.1), mats.toon('#b07a45'));
         plank.position.set(0, 0.5 + row * 0.75, -5.4 - row * 1.1);
         group.add(plank);
         for (let i = 0; i < 12; i++) {
-          const fan = new THREE.Group();
-          fan.position.set(-6.2 + i * 1.12 + (row % 2) * 0.5, 0.95 + row * 0.75, -5.4 - row * 1.1);
-          const blob = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.32, 4, 8), mats.toon(crowdCols[(i * 3 + row) % crowdCols.length]!));
-          blob.position.y = 0.3;
-          fan.add(blob);
-          const headM = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), mats.toon('#ffd7b5'));
-          headM.position.y = 0.82;
-          fan.add(headM);
-          group.add(fan);
-          hopParts.push({ obj: fan, phase: i * 0.7 + row, baseY: fan.position.y });
+          if ((i * 7 + row * 3) % 11 === 4) continue; // a few empty seats read as a real crowd
+          seats.push({ x: -6.2 + i * 1.12 + (row % 2) * 0.5, y: 0.65 + row * 0.75 - 0.66, z: -5.4 - row * 1.1 + 0.05, seated: true, yaw: (i - 6) * -0.03 });
         }
       }
+      for (const [sx, sz, yaw] of [[-8.9, -3.9, 0.4], [-8.2, -4.4, 0.25], [8.6, -4.0, -0.4], [9.3, -4.5, -0.5]] as const) {
+        seats.push({ x: sx, y: 0, z: sz, yaw });
+      }
+      crowds.push(buildCrowd(mats, seats, 3));
       // Bunting strung over the arena.
       const buntCols = ['#ff3b5c', '#ffd836', '#2d8bff', '#ffffff'];
       for (let i = 0; i < 22; i++) {
@@ -3126,7 +3123,8 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
   for (const o of uninked) group.add(o);
   addInteriorBackdrop(group, locale, true, mats);
 
-  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats };
+  for (const c of crowds) group.add(c.group);
+  return { group, spinParts, swayParts, hopParts, drifters, caustics, alertMats, crowds };
 }
 
 export function buildLocaleStage(mats: MatFactory): LocaleRig {
@@ -3178,6 +3176,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   let drifters: DrifterVignette[] = [];
   let caustics: THREE.Mesh[] = [];
   let alertMats: THREE.MeshToonMaterial[] = [];
+  let crowds: Crowd[] = [];
 
   // Living 3D ambient diorama motes (drifting sakura petals, soap bubbles, sawdust glints, neon stars!)
   const ambientGroup = new THREE.Group();
@@ -3244,8 +3243,10 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
 
     if (sceneryGroup) {
       root.remove(sceneryGroup);
+      for (const c of crowds) c.dispose();
       disposeObject(sceneryGroup, false);
     }
+    crowds = [];
     for (const am of alertMats) am.dispose();
     alertMats = [];
 
@@ -3279,6 +3280,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     drifters = built.drifters;
     caustics = built.caustics;
     alertMats = built.alertMats;
+    crowds = built.crowds;
     root.add(sceneryGroup);
   }
 
@@ -3296,6 +3298,7 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       impactPulse = 0,
       midRushActive = false,
       bonked = false,
+      crowd,
       scene,
     }) {
       switchLocale(locale, isLinear, scene);
@@ -3411,6 +3414,10 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         const swayAmp = fever || lastSpurt || midRushActive ? 0.065 : 0.038;
         sw.obj.rotation.z = Math.sin(t * 2.2 + sw.phase) * swayAmp;
       }
+      if (crowds.length) {
+        const mood = crowd ?? { cheer: impactPulse > 0.85 ? 1 : fever || midRushActive ? 0.45 : 0, gasp: bonked ? 0.7 : 0 };
+        for (const c of crowds) c.update(t, mood);
+      }
       // Reactive Bayou Frogs: gentle breathing normally, excited volume-preserving LEAPS on Fever/Frenzy/Slams!
       for (const hp of hopParts) {
         const excited = fever || midRushActive || impactPulse > 0.18;
@@ -3430,6 +3437,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     dispose() {
       if (sceneryGroup) {
         root.remove(sceneryGroup);
+        for (const c of crowds) c.dispose();
+        crowds = [];
         disposeObject(sceneryGroup, false);
         sceneryGroup = null;
       }

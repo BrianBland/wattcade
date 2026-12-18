@@ -4,6 +4,7 @@
 // stationary bike, a chef on fire, a disco, a bubble bath, a window washer, a party dog, King Kong swatting
 // at biplanes, clouds, a blimp and a rooftop hot tub under the hoist crane.
 import * as THREE from 'three';
+import { buildPerson, lookFor, setArms, type Person, type PersonLook } from './people';
 import { CLIMB_BASE_Y, CLIMB_FLOOR_H, CLIMB_TOWER_FLOORS } from '../sim/roster';
 import { addToonOutlines, disposeObject, type MatFactory } from './models';
 
@@ -82,14 +83,14 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     outlined.add(g);
     return g;
   };
-  const figure = (shirt: string, skin = '#ffdfc4') => {
+  // A small person (people.ts) whose head sits at the group origin's y + 0.16, as the old window figures did.
+  let figureN = 0;
+  const figure = (shirt: string, skin = '#ffdfc4', look: Partial<PersonLook> = {}, seated = false) => {
     const g = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.24, 4, 8), mats.toon(shirt));
-    torso.position.y = -0.18;
-    g.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), mats.toon(skin));
-    head.position.y = 0.16;
-    g.add(head);
+    const p = buildPerson(mats, lookFor(40 + figureN++, { shirt, skin, scale: 0.42, ...look }), { seated });
+    p.root.position.y = 0.16 - 1.52 * 0.42;
+    g.add(p.root);
+    g.userData.person = p;
     return g;
   };
 
@@ -130,24 +131,26 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const bike = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.1), mats.toon('#2c82ff'));
     bike.position.set(0, -0.45, 0.15);
     g.add(bike);
-    const p = figure('#ff3b7d');
+    const p = figure('#ff3b7d', '#ffd9b8', { hairStyle: 'pony', hat: null }, true);
     p.position.set(-0.05, -0.05, 0.18);
+    p.rotation.y = 0.6;
     g.add(p);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.22, 3, 6), mats.toon('#1c1b29'));
-    g.add(leg);
+    const rider = p.userData.person as Person;
+    setArms(rider, { ax: -1.1, az: 0.1 });
     anim.push((t) => {
-      leg.position.set(0.08 + Math.cos(t * 9) * 0.08, -0.4 + Math.sin(t * 9) * 0.06, 0.22);
+      // Pedalling along with you: a bob on every stroke and a rocking head.
+      p.position.y = -0.05 + Math.abs(Math.sin(t * 9)) * 0.03;
+      rider.head.rotation.z = Math.sin(t * 9) * 0.12;
     });
   }
   // Floor 8: chef with a pan on fire.
   {
     const g = room(8, 0, '#fff1db');
-    const chef = figure('#ffffff');
+    const chef = figure('#ffffff', '#f2bf94', { hat: 'chef', hatColor: '#ffffff', hairStyle: 'short' });
     chef.position.set(-0.25, -0.12, 0.15);
     g.add(chef);
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.2, 8), mats.toon('#ffffff'));
-    hat.position.set(-0.25, 0.16, 0.15);
-    g.add(hat);
+    const chefP = chef.userData.person as Person;
+    anim.push((t) => setArms(chefP, { ax: -0.3, az: 0.3 }, { ax: -1.2 + Math.sin(t * 13) * 0.25, az: 0.2 }));
     const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.06, 10), mats.toon('#1c1b29'));
     pan.position.set(0.2, -0.3, 0.2);
     g.add(pan);
@@ -186,6 +189,10 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
       d2.position.y = -0.2 + Math.abs(Math.sin(t * 8 + 1.5)) * 0.12;
       d1.rotation.z = Math.sin(t * 8) * 0.2;
       d2.rotation.z = -Math.sin(t * 8) * 0.2;
+      // Disco point: one arm up, one on the hip, swapping on the beat.
+      const up = Math.sin(t * 4) > 0;
+      setArms(d1.userData.person as Person, { ax: 0, az: up ? 2.7 : 0.5 }, { ax: 0, az: up ? 0.5 : 2.7 });
+      setArms(d2.userData.person as Person, { ax: 0, az: up ? 0.5 : 2.7 }, { ax: 0, az: up ? 2.7 : 0.5 });
     });
   }
   // Floor 12: bubble bath with a rubber duck.
@@ -242,7 +249,8 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.08, 0.08), mats.toon('#ffd836'));
     rail.position.set(0, 0.5, 0.28);
     cradle.add(rail);
-    const washer = figure('#2c82ff');
+    const washer = figure('#2c82ff', '#d99a6c', { hat: 'cap', hatColor: '#ffd836' });
+    const washerP = washer.userData.person as Person;
     washer.position.set(-0.3, 0.42, 0);
     cradle.add(washer);
     const squeegee = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.08), mats.toon('#1c1b29'));
@@ -257,6 +265,7 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     anim.push((t) => {
       cradle.rotation.z = Math.sin(t * 0.8) * 0.04;
       squeegee.position.set(0.25 + Math.sin(t * 4) * 0.3, 0.75, -0.25);
+      setArms(washerP, { ax: 0, az: 0.2 }, { ax: 0.4, az: 1.9 + Math.sin(t * 4) * 0.35 });
     });
   }
 

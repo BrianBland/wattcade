@@ -130,7 +130,14 @@ export function createMatFactory(): MatFactory {
           vertexShader: `
             uniform float uThickness;
             void main() {
-              vec3 inflated = position + normalize(normal) * uThickness;
+              vec3 p = position;
+              vec3 n = normal;
+              #ifdef USE_INSTANCING
+                // Instanced hulls (crowds in people.ts) share the body's instanceMatrix.
+                p = (instanceMatrix * vec4(p, 1.0)).xyz;
+                n = mat3(instanceMatrix) * n;
+              #endif
+              vec3 inflated = p + normalize(n) * uThickness;
               gl_Position = projectionMatrix * modelViewMatrix * vec4(inflated, 1.0);
             }
           `,

@@ -343,6 +343,15 @@ export class SpinFuRenderer implements GameRenderer {
       impactPulse,
       midRushActive: snap.midRush.active || snap.midRush.telegraph,
       bonked: snap.rider.bonkedS > 0.05,
+      // Tug-of-war: the stands erupt when the rival goes in and gasp when you do.
+      crowd:
+        snap.conveyor.active && snap.conveyor.mode === 'tug'
+          ? snap.conveyor.tugSplash === 'rival'
+            ? { cheer: 1, gasp: 0 }
+            : snap.conveyor.tugSplash === 'rider'
+              ? { cheer: 0, gasp: 1 }
+              : { cheer: 0, gasp: snap.conveyor.tugHeave === 2 ? 0.25 : 0 }
+          : undefined,
       scene: this.scene,
     });
 

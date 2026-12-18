@@ -13,7 +13,8 @@ import { buildTugRig, type TugRig } from './tugofwar';
 import { buildSkyscraperRig, type SkyscraperRig } from './skyscraper';
 import { fogRangeForDistance } from '../../kit/threeFx';
 import { computeLayout } from './layout';
-import { easeFraming, fitCamera, hudViewOffset, stageFraming, type StageFraming } from './camera';
+import { tightropeRiderY } from './tightrope';
+import { easeFraming, fitCamera, stageFraming, stageViewOffset, type StageFraming } from './camera';
 import { buildLocaleStage, type LocaleRig } from './locales';
 import {
   buildConveyorRig,
@@ -37,7 +38,6 @@ import { warmScene, withoutDrawing } from '../../kit/warmScene';
 import { finish, nextFrame, sliced, type Work } from '../../kit/sliced';
 
 /** Keep the camera's content clear of the TV header strip and mode gauge drawn by overlay.ts. */
-const HEADER_SAFE_PX = 96;
 
 export class SpinFuRenderer implements GameRenderer {
   private container: HTMLElement | null = null;
@@ -180,10 +180,10 @@ export class SpinFuRenderer implements GameRenderer {
     this.resizeOverlay();
   }
 
-  /** Center the projection on the area between the TV header strip and the shell HUD (camera.ts). */
+  /** Center the projection on the area between the TV header strip and the wave timer bar (camera.ts). */
   private applyViewOffset(): void {
     if (!this.camera) return;
-    const vo = hudViewOffset(this.width, this.height, this.insets.top + HEADER_SAFE_PX, this.insets.bottom);
+    const vo = stageViewOffset(this.width, this.height, this.insets);
     const key = `${vo.fullW}x${vo.fullH}:${vo.offY}:${vo.h}`;
     if (key === this.viewKey) return;
     this.viewKey = key;
@@ -305,7 +305,7 @@ export class SpinFuRenderer implements GameRenderer {
     this.lastFrameT = snap.t;
     this.framing = !this.framing || fKey !== this.framingKey ? target : easeFraming(this.framing, target, frameDt);
     this.framingKey = fKey;
-    const pose = fitCamera(this.framing, hudViewOffset(this.width, this.height, this.insets.top + HEADER_SAFE_PX, this.insets.bottom).safeAspect);
+    const pose = fitCamera(this.framing, stageViewOffset(this.width, this.height, this.insets).safeAspect);
     const shake = snap.studio.cameraShake;
     const punch = snap.studio.cameraZoomPunch;
     const sx = shake > 0.01 ? Math.sin(snap.t * 63) * shake * 0.45 : 0;
@@ -419,7 +419,8 @@ export class SpinFuRenderer implements GameRenderer {
         this.riderRig.frontWheel.visible = true;
         this.riderRig.wheelHub.visible = false;
       } else if (snap.conveyor.mode === 'balance') {
-        this.riderRig.root.position.set(0, 1.45 + riderDropY, 1.45);
+        // Tyres sit on the wire and bob with its sag (render/tightrope.ts).
+        this.riderRig.root.position.set(0, tightropeRiderY(snap.weapon.angle) + riderDropY, 1.45);
         this.riderRig.body.rotation.y = Math.PI / 2;
         this.riderRig.frontWheel.visible = true;
         this.riderRig.wheelHub.visible = false;

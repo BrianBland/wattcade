@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { fitCamera, hudViewOffset, stageFraming, type FramingInput } from '../render/camera';
+import { fitCamera, HEADER_SAFE_PX, hudViewOffset, stageFraming, stageViewOffset, type FramingInput } from '../render/camera';
+import { computeLayout } from '../render/layout';
 
 function input(mode: string, extra: Partial<FramingInput['conveyor']> = {}): FramingInput {
   return {
@@ -77,5 +78,24 @@ describe('Spin-Fu fit-to-content camera', () => {
     const inside = fitCamera(stageFraming({ ...base, enemies: [{ x: 9.6, z: 0, r: 0.6, state: 'approach' }] }), 1.5).dist;
     expect(spawned).toBeCloseTo(near, 5);
     expect(inside).toBeGreaterThan(near * 1.15);
+  });
+});
+
+describe('stage view band (minimal shell chrome)', () => {
+  it('stops above the wave timer whether or not the shell reserves a bottom inset', () => {
+    for (const [W, H] of [[1180, 820], [820, 1180], [390, 844]] as const) {
+      for (const bottom of [0, 92]) {
+        const insets = { top: 0, right: 0, bottom, left: 0 };
+        const vo = stageViewOffset(W, H, insets);
+        const lay = computeLayout(W, H, insets);
+        // offY = rows reserved under the band; the band ends at H - offY, above the timer bar.
+        expect(H - vo.offY).toBeLessThanOrEqual(lay.waveBar.y);
+        expect(H - vo.offY).toBeGreaterThan(lay.waveBar.y - 20);
+        expect(vo.offY).toBeGreaterThanOrEqual(bottom);
+      }
+      // Positive baseline: with no shell bar, the old band (shell inset only) ran under the timer.
+      const old = hudViewOffset(W, H, HEADER_SAFE_PX, 0);
+      expect(H - old.offY).toBeGreaterThan(computeLayout(W, H, { top: 0, right: 0, bottom: 0, left: 0 }).waveBar.y);
+    }
   });
 });

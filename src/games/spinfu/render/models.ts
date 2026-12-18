@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { DebrisKind, EnemyId, FaceSplatterKind, MessKind, WaveMode, WeaponId, WeightClass } from '../sim/types';
+import { PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, TIGHTROPE_END_Y, tightropePlatterY, tightropeRiderY, tightropeSagY, WAITER_SHOULDER } from './tightrope';
 import { BALANCE_MAX_STACK, FACTORY_GLOVE_R, FACTORY_PRESS_X, FACTORY_RIVAL_GATE_X, FACTORY_RIVAL_X } from '../sim/roster';
 import {
   emitMerged, riderBodyParts, riderCrankParts, riderHeadParts, riderHubParts, riderLegParts, riderWheelParts,
@@ -3958,11 +3959,12 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
   balanceProps.add(safetyNet);
   // Towering Waiter's Silver Platter Pivot held proudly forward above the cyclist's hand!
   const platterPivot = new THREE.Group();
-  platterPivot.position.set(0.75, 3.45, 0);
-  // Raised waiter forearm holding the tray!
-  const waiterArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.65, 6, 8), mats.toon('#ffffff'));
-  waiterArm.position.set(0, -0.4, 0);
-  platterPivot.add(waiterArm);
+  platterPivot.position.set(PLATTER_X, tightropePlatterY(0), 0);
+  // The waiter's raised arm, shoulder to tray, re-aimed every frame as the platter leans (so it never floats).
+  const waiterArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 1, 10), mats.toon('#ffffff'));
+  balanceProps.add(waiterArm);
+  const waiterGlove = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mats.toon('#ffffff'));
+  balanceProps.add(waiterGlove);
   const silverTray = new THREE.Mesh(
     new THREE.CylinderGeometry(1.06, 0.92, 0.12, 24),
     mats.toon('#eef6ff', { emissive: '#94cfff', emissiveIntensity: 0.2 }),
@@ -4726,9 +4728,9 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
       // Waiter on a Bike Tightrope Animation: Dynamic High-Wire Sag + Wobbling Silver Platter & Stacking Courses!
       if (mode === 'balance') {
-        const sagY = 1.34 - Math.abs(Math.sin(angle * 2)) * 0.06;
+        const sagY = tightropeSagY(angle);
         const placeWire = (mesh: THREE.Mesh, endX: number) => {
-          ropeP0.set(endX, 1.46, 0);
+          ropeP0.set(endX, TIGHTROPE_END_Y, 0);
           ropeP1.set(0, sagY, 0);
           ropeDir.subVectors(ropeP1, ropeP0);
           const len = Math.max(0.2, ropeDir.length());
@@ -4741,10 +4743,21 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
         const showPlatter = visible && dropY < 12.5;
         platterPivot.visible = showPlatter;
-        platterPivot.position.set(0.78, 3.45 + dropY, 0);
+        // Held up above the waiter's hat and riding the wire bob with the bike (render/tightrope.ts).
+        platterPivot.position.set(PLATTER_X, tightropePlatterY(angle) + dropY, 0);
         // Dramatic comedy platter lean responding directly to balanceTilt!
-        const wobbleJiggle = Math.abs(balanceTilt) > 0.55 ? Math.sin(t * 24) * 0.08 : Math.sin(t * 5) * 0.025;
-        platterPivot.rotation.z = -balanceTilt * 0.56 + wobbleJiggle;
+        const wobbleJiggle = Math.abs(balanceTilt) > 0.55 ? Math.sin(t * 24) * PLATTER_JIGGLE_MAX : Math.sin(t * 5) * 0.025;
+        platterPivot.rotation.z = -Math.max(-1, Math.min(1, balanceTilt)) * PLATTER_LEAN + wobbleJiggle;
+        // Arm from the rider's right shoulder up to the glove under the tray's centre.
+        const rz = platterPivot.rotation.z;
+        ropeP0.set(WAITER_SHOULDER.x, tightropeRiderY(angle) + dropY + WAITER_SHOULDER.y, WAITER_SHOULDER.z);
+        ropeP1.set(platterPivot.position.x + Math.sin(rz) * 0.16, platterPivot.position.y - Math.cos(rz) * 0.16, 0);
+        waiterGlove.position.copy(ropeP1);
+        ropeDir.subVectors(ropeP1, ropeP0);
+        waiterArm.position.copy(ropeP0).addScaledVector(ropeDir, 0.5);
+        waiterArm.scale.set(1, Math.max(0.2, ropeDir.length()), 1);
+        waiterArm.quaternion.setFromUnitVectors(upVec, ropeDir.normalize());
+        waiterArm.visible = waiterGlove.visible = showPlatter;
         for (let i = 0; i < platterCourses.length; i++) {
           const c = platterCourses[i]!;
           c.visible = i < balanceStack;

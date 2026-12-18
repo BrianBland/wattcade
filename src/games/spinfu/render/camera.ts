@@ -5,6 +5,9 @@
 // `HudViewOffset` recenters the projection on the area above the shell HUD instead of nudging the look
 // target. Stages that grow (piano tower floors, plate stacks, orbit swarms) just widen their box and the
 // renderer eases toward it, which is the "dynamic zoom".
+import type { Insets } from '../../../contracts';
+import { computeLayout } from './layout';
+import { tightropeStackTop } from './tightrope';
 import { climbLoadY, FACTORY_PRESS_X, FACTORY_RIVAL_X, TUG_RIVAL_HOME_X, TUG_TRAVEL } from '../sim/roster';
 
 export interface StageFraming {
@@ -64,6 +67,18 @@ export function hudViewOffset(W: number, H: number, insetTop: number, insetBotto
   const tanSafe = Math.tan((SAFE_FOV_DEG * Math.PI) / 360);
   const fovDeg = (Math.atan(tanSafe * (fullH / safeH)) * 360) / Math.PI;
   return { fullW: w, fullH, offX: 0, offY: bottom, w, h, fovDeg, safeAspect: w / safeH };
+}
+
+/** Space the TV header strip (wave / score / menu) takes at the top of the shot. */
+export const HEADER_SAFE_PX = 96;
+
+/**
+ * Spin-Fu's own view band: between the header strip and the wave timer bar (which already sits above any shell inset),
+ * so the stage centres in the space the game's HUD leaves free whether or not the shell draws a bar.
+ */
+export function stageViewOffset(W: number, H: number, insets: Insets): HudViewOffset {
+  const lay = computeLayout(W, H, insets);
+  return hudViewOffset(W, H, insets.top + HEADER_SAFE_PX, Math.max(insets.bottom, H - lay.waveBar.y + 6));
 }
 
 /** Distance needed to fit a box of half extents (halfW, halfH) into a view with the given safe aspect. */
@@ -143,8 +158,7 @@ export function stageFraming(s: FramingInput): StageFraming {
         pitch: 0.55,
       };
     case 'balance': {
-      const stack = Math.max(1, s.conveyor.balanceStack ?? 1);
-      const top = 3.6 + stack * 0.32;
+      const top = tightropeStackTop(s.conveyor.balanceStack ?? 1);
       return { cx: 0, cy: top * 0.5 + 0.3, cz: 1.45, halfW: 5.6, halfH: top * 0.5 + 1.2, pitch: 0.34 };
     }
     case 'launcher':

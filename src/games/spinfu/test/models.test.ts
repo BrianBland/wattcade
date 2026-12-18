@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRiderRig, buildWeaponRig, createMatFactory, disposeObject, SALMON_ICICLES, salmonIcicleTipWorldY, updateWeaponRig,
 } from '../render/models';
+import {
+  PLATTER_ABOVE_ROOT, PLATTER_JIGGLE_MAX, PLATTER_LEAN, PLATTER_X, RIDER_HAT_TOP, RIDER_WHEEL_BOTTOM, TIGHTROPE_WIRE_R,
+  tightropeRiderY, tightropeSagY,
+} from '../render/tightrope';
 
 function shown(o: THREE.Object3D): boolean {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
@@ -103,5 +107,62 @@ describe('Frozen Salmon weapon (Art Lab salmon-weapon r2o4 / r3o1)', () => {
     disposeObject(rig.root, false);
     (rig.arms[0]!.trail.material as THREE.Material).dispose();
     mats.disposeAll();
+  });
+});
+
+describe('tightrope pose (render/tightrope.ts)', () => {
+  const mats = createMatFactory();
+  const rig = buildRiderRig('#ff4a7e', mats);
+  rig.waiterProps.visible = true;
+  rig.body.rotation.y = Math.PI / 2; // facing +x along the wire, as the renderer sets it
+  rig.root.updateMatrixWorld(true);
+  const boxOf = (o: THREE.Object3D) => {
+    const b = new THREE.Box3();
+    for (const m of meshes(o)) if (m.name !== '__outline') b.union(new THREE.Box3().setFromObject(m));
+    return b;
+  };
+  const all = boxOf(rig.root);
+  // Head, helmet and bowler: every vertex above the shoulders (world space, rig root at 0).
+  const headPts: THREE.Vector3[] = [];
+  for (const m of meshes(rig.body)) {
+    if (m.name === '__outline') continue;
+    const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (v.y > 2.2) headPts.push(v);
+    }
+  }
+
+  it('keeps its measured rider numbers in step with the rig', () => {
+    expect(new THREE.Box3().setFromObject(rig.rearWheel).min.y).toBeCloseTo(RIDER_WHEEL_BOTTOM, 2);
+    expect(all.max.y).toBeCloseTo(RIDER_HAT_TOP, 1);
+  });
+
+  it('puts both tyres on top of the wire through the whole pedal stroke', () => {
+    for (let a = 0; a < Math.PI; a += 0.2) {
+      const tyre = tightropeRiderY(a) + RIDER_WHEEL_BOTTOM;
+      expect(Math.abs(tyre - (tightropeSagY(a) + TIGHTROPE_WIRE_R))).toBeLessThan(0.01);
+    }
+    // Positive baseline: the old fixed root (1.45) floated the tyres half a unit over the wire.
+    expect(1.45 + RIDER_WHEEL_BOTTOM - (tightropeSagY(0) + TIGHTROPE_WIRE_R)).toBeGreaterThan(0.4);
+  });
+
+  const TRAY_R = 1.1; // tray 1.06 + rim tube
+  /** Smallest gap between the tray's underside and the head (rig-root space) at platter lean `rz`; < 0 = they overlap. */
+  const trayGap = (pivotAboveRoot: number, px: number, rz: number) => {
+    let gap = Infinity;
+    for (const v of headPts) {
+      if (Math.abs(v.x - px) > TRAY_R * Math.cos(rz)) continue; // past the rim: nothing overhead
+      gap = Math.min(gap, pivotAboveRoot + (v.x - px) * Math.tan(rz) - 0.07 / Math.cos(rz) - v.y);
+    }
+    return gap;
+  };
+
+  it('holds the platter clear of the head at full lean either way', () => {
+    const maxLean = PLATTER_LEAN + PLATTER_JIGGLE_MAX;
+    expect(headPts.length).toBeGreaterThan(50);
+    for (const rz of [-maxLean, 0, maxLean]) expect(trayGap(PLATTER_ABOVE_ROOT, PLATTER_X, rz)).toBeGreaterThan(0.02);
+    // Positive baseline: the old pivot (0.78, 2.0 over the root) sat through the head even when level.
+    expect(trayGap(3.45 - 1.45, 0.78, 0)).toBeLessThan(0);
   });
 });

@@ -1,7 +1,7 @@
 // The Ride's left and right controllers can show up as two BLE devices (e.g. two "Zwift SF2").
 // RideControllerGroup connects to one or both and presents them as a single ControllerDevice.
 import type { Button, ControllerDevice, ControllerRawState } from '../../contracts';
-import type { ConnectionOptions } from '../bluetooth/lifecycle';
+import { ConnectionCancelled, type ConnectionOptions } from '../bluetooth/lifecycle';
 import { ZwiftRideController, requestRideDevice } from './controller';
 
 type Status = { connected: boolean; firmware?: string; battery?: number; warning?: string; detail?: string };
@@ -37,28 +37,48 @@ export class RideControllerGroup implements ControllerDevice {
   private statusCbs = new Set<(s: Status) => void>();
   private logCbs = new Set<(line: string) => void>();
 
+  get sides() { return this.members.map(({ dev, status }) => ({ device: dev.device, ...status, ...dev.info })); }
+  get status() { return mergeRideStatuses(this.members.map(m => m.status)); }
   get count() { return this.members.filter(m => m.status.connected).length; }
   get ids() { return this.members.map((m) => m.dev.device.id); }
   get names() { return this.members.map((m) => m.dev.device.name ?? m.dev.device.id); }
 
   /** Must be called from a user gesture. Picking an already-connected controller is rejected. */
-  async addFromPicker(options: ConnectionOptions = {}): Promise<void> {
+  async addFromPicker(options: ConnectionOptions = {}, progress?: (s: string) => void): Promise<void> {
     const device = await requestRideDevice(); await options.beforeConnect?.();
-    return this.addDevice(device, options);
+    return this.addDevice(device, options, progress);
   }
 
   async addDevice(device: BluetoothDevice, options: ConnectionOptions = {}, progress: (s: string) => void = () => {}): Promise<void> {
+    if (options.signal?.aborted) throw new ConnectionCancelled();
     const existing = this.members.find(m => m.dev.device.id === device.id);
     if (existing?.status.connected) throw new Error('That controller is already connected — pick the other one.');
-    if (existing) {
-      existing.offs.forEach(off => off()); await existing.dev.disconnect();
-      this.members = this.members.filter(m => m !== existing); this.emitState();
+    if (this.count >= 2) throw new Error('Both controllers are already connected.');
+    if (existing) await this.removeOffline(device.id);
+    const dev = await ZwiftRideController.connectDevice(device, options, progress);
+    // A new peripheral can replace an exhausted offline member with a different ID.
+    if (this.members.length >= 2) {
+      const offline = this.members.find(m => !m.status.connected);
+      if (offline) await this.removeOffline(offline.dev.device.id);
     }
-    this.add(await ZwiftRideController.connectDevice(device, options, progress));
+    if (options.signal?.aborted || this.count >= 2) {
+      await dev.disconnect();
+      throw new ConnectionCancelled();
+    }
+    this.add(dev);
+  }
+
+  async removeOffline(id: string): Promise<void> {
+    const member = this.members.find(m => m.dev.device.id === id && !m.status.connected);
+    if (!member) return;
+    this.members = this.members.filter(m => m !== member);
+    member.offs.forEach(off => off());
+    await member.dev.disconnect();
+    this.emitState(); this.emitStatus();
   }
 
   add(dev: ZwiftRideController): void {
-    const m = { dev, state: { buttons: new Set<Button>(), paddleL: 0, paddleR: 0 } as ControllerRawState, status: { connected: true } as Status, offs: [] as Array<() => void> };
+    const m = { dev, state: { buttons: new Set<Button>(), paddleL: 0, paddleR: 0 } as ControllerRawState, status: { connected: true, ...dev.info } as Status, offs: [] as Array<() => void> };
     const tag = `[${dev.device.name ?? 'ride'} ${this.members.length + 1}] `;
     m.offs.push(dev.onState((s) => { m.state = s; this.emitState(); }));
     m.offs.push(dev.onStatus((s) => { m.status = s; if (!s.connected) { m.state = { buttons: new Set(), paddleL: 0, paddleR: 0 }; this.emitState(); } this.emitStatus(); }));
@@ -88,5 +108,5 @@ export class RideControllerGroup implements ControllerDevice {
   }
 
   private emitState() { const s = mergeRideStates(this.members.map((m) => m.state)); for (const cb of this.stateCbs) cb(s); }
-  private emitStatus() { const s = mergeRideStatuses(this.members.map((m) => m.status)); for (const cb of this.statusCbs) cb(s); }
+  private emitStatus() { const s = this.status; for (const cb of this.statusCbs) cb(s); }
 }

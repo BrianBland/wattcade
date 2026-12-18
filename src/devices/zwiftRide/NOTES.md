@@ -9,3 +9,4 @@
 - Disconnect clears input state and old notification listeners; group removal emits neutral state.
 - Mock tests cover handshake replay, bounded failure, duplicate disconnects, and closing recovery.
 - Hardware test and verified documentation: `docs/BLUETOOTH.md`.
+- Identify each peripheral from decoded button or deliberate paddle input before merging. Idle and ambiguous input leave the side unknown. Group snapshots include setup-time side, battery and firmware. Offline members can be removed independently.

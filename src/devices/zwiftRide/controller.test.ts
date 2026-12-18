@@ -45,3 +45,47 @@ it('replaces a failed offline side while retaining the working controller', asyn
   expect(right.device.gatt!.connect).toHaveBeenCalledOnce(); expect(right.device.gatt!.disconnect).not.toHaveBeenCalled();
   await group.disconnect();
 });
+
+function notify(ch: BluetoothRemoteGATTCharacteristic, ...bytes: number[]) {
+  Object.assign(ch, { value: new DataView(new Uint8Array(bytes).buffer) });
+  ch.dispatchEvent(new Event('characteristicvaluechanged'));
+}
+
+it('keeps setup metadata and learns each side before merging same-name devices', async () => {
+  const a = ride('a'), b = ride('b');
+  for (const r of [a, b]) Object.assign(r.device, { name: 'Zwift SF2' });
+  a.rx.writeValueWithoutResponse.mockImplementationOnce(async () => {
+    notify(a.asyncCh, 0x19, 0x10, 75);
+    notify(a.asyncCh, 0x23, 0x08, 0xef, 0xff, 3); // A
+  });
+  const group = new RideControllerGroup();
+  await group.addDevice(a.device); await group.addDevice(b.device);
+  expect(group.sides.map(s => s.side)).toEqual(['right', undefined]);
+  expect(group.status.battery).toBe(75);
+  const changed = vi.fn(); group.onStatus(changed);
+  notify(b.asyncCh, 0x23, 0x08, 0xff, 0xff, 3); // released
+  expect(changed).not.toHaveBeenCalled();
+  notify(b.asyncCh, 0x23, 0x08, 0xff, 0xfd, 3); // left shifter
+  expect(changed).toHaveBeenCalledOnce();
+  expect(group.sides.map(s => s.side)).toEqual(['right', 'left']);
+  a.device.dispatchEvent(new Event('gattserverdisconnected'));
+  expect(group.sides.map(s => [s.side, s.connected])).toEqual([['right', false], ['left', true]]);
+  await group.removeOffline('a');
+  expect(group.count).toBe(1);
+  expect(b.device.gatt!.disconnect).not.toHaveBeenCalled();
+  await group.disconnect();
+});
+
+it('ignores a picker that resolves after cancellation and keeps the connected side', async () => {
+  const a = ride('a'), b = ride('b');
+  const group = new RideControllerGroup(); await group.addDevice(a.device);
+  const scope = new AbortController();
+  vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => b.device } });
+  try {
+    const adding = group.addFromPicker({ signal: scope.signal });
+    scope.abort();
+    await expect(adding).rejects.toThrow('canceled');
+    expect(b.device.gatt!.connect).not.toHaveBeenCalled();
+    expect(group.ids).toEqual(['a']);
+  } finally { vi.unstubAllGlobals(); await group.disconnect(); }
+});

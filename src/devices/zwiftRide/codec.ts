@@ -1,5 +1,5 @@
 // Pure Zwift Ride V1 message codec. No Bluetooth / DOM access here.
-import type { Button } from '../../contracts';
+import type { Button, ControllerRawState } from '../../contracts';
 
 export const RIDE_BUTTON_BITS: Record<Button, number> = {
   left: 0x1, up: 0x2, right: 0x4, down: 0x8,
@@ -8,6 +8,21 @@ export const RIDE_BUTTON_BITS: Record<Button, number> = {
   shiftUpR: 0x1000, shiftDnR: 0x2000, powerUpR: 0x4000, onOffR: 0x8000,
 };
 const ALL_BUTTONS = Object.keys(RIDE_BUTTON_BITS) as Button[];
+
+export type RideSide = 'left' | 'right';
+
+/** Use a single peripheral's decoded input, before the two streams are merged.
+ * Ignore idle paddle noise, releases and packets with conflicting evidence. */
+export function identifyRideSide(state: ControllerRawState): RideSide | undefined {
+  let left = Math.abs(state.paddleL) >= 25;
+  let right = Math.abs(state.paddleR) >= 25;
+  for (const button of state.buttons) {
+    const bit = RIDE_BUTTON_BITS[button];
+    if (bit & 0x0f0f) left = true;  // D-pad and left hood
+    if (bit & 0xf0f0) right = true; // face buttons and right hood
+  }
+  return left === right ? undefined : left ? 'left' : 'right';
+}
 
 export type RideMessage =
   | { kind: 'status'; buttonMapRaw: number | null; paddles: { 0?: number; 1?: number } }

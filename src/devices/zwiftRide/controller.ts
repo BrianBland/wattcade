@@ -2,7 +2,7 @@
 import type { ControllerDevice, ControllerRawState } from '../../contracts';
 import { Attempt, ConnectionLifecycle, type ConnectionOptions } from '../bluetooth/lifecycle';
 import {
-  parseRideMessage, PolarityDetector, firmwareAtLeast, pickCharacteristics, startsWithRideOn,
+  parseRideMessage, identifyRideSide, type RideSide, PolarityDetector, firmwareAtLeast, pickCharacteristics, startsWithRideOn,
   RIDE_ON, RIDE_UUIDS, type CharInfo,
 } from './codec';
 
@@ -43,6 +43,7 @@ export class ZwiftRideController implements ControllerDevice {
   private paddles: [number, number] = [0, 0];
   private buttons: ControllerRawState['buttons'] = new Set();
   private packets = 0; private lastPacketAt = 0; private lastStatusHex = '';
+  private side?: RideSide;
   private firmware?: string; private battery?: number; private warning?: string;
   private stopped = false;
   private lifecycle: ConnectionLifecycle;
@@ -80,8 +81,10 @@ export class ZwiftRideController implements ControllerDevice {
   }
 
   private log(s: string) { for (const cb of this.logCbs) cb(s); }
+  // Setup can receive input and read battery/firmware before the group subscribes.
+  get info() { return { side: this.side, firmware: this.firmware, battery: this.battery, warning: this.warning }; }
   private emitStatus(s: { connected: boolean; detail?: string }) {
-    const full = { ...s, firmware: this.firmware, battery: this.battery, warning: this.warning };
+    const full = { ...s, ...this.info };
     for (const cb of this.statusCbs) cb(full);
   }
   private teardown() { this.server = undefined; this.syncRx = undefined; for (const c of this.cleanups.splice(0)) { try { c(); } catch { /* ignore */ } } }
@@ -198,6 +201,10 @@ export class ZwiftRideController implements ControllerDevice {
     // proto3 omits zero values, so a missing paddle entry means 0.
     this.paddles = [m.paddles[0] ?? 0, m.paddles[1] ?? 0];
     const s: ControllerRawState = { buttons: this.buttons, paddleL: this.paddles[0], paddleR: this.paddles[1] };
+    if (!this.side) {
+      this.side = identifyRideSide(s);
+      if (this.side && this.lifecycle.isReady) this.emitStatus({ connected: true });
+    }
     for (const cb of this.stateCbs) cb(s);
   }
 

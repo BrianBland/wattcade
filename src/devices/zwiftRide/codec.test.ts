@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRideMessage, buttonsFromMap, PolarityDetector, firmwareAtLeast, pickCharacteristics, RIDE_UUIDS, startsWithRideOn } from './codec';
+import { identifyRideSide, parseRideMessage, buttonsFromMap, PolarityDetector, firmwareAtLeast, pickCharacteristics, RIDE_UUIDS, startsWithRideOn } from './codec';
 
 const u = (...b: number[]) => new Uint8Array(b);
 describe('parseRideMessage', () => {
@@ -100,4 +100,17 @@ describe('parseRideMessage analog group layout (field 2 wrapping repeated field 
     const m = parseRideMessage(new Uint8Array([0x23, 0x08, 0xff, 0xff, 0x03, 0x12, 0x06, 0x0a, 0x09, 0x08]));
     expect(m.kind).toBe('other');
   });
+});
+
+it('identifies a hood from unambiguous buttons or deliberate paddle movements only', () => {
+  const side = (mask: number, paddleL = 0, paddleR = 0) =>
+    identifyRideSide({ buttons: buttonsFromMap(~mask), paddleL, paddleR });
+  expect(side(0, -2, 0)).toBeUndefined();
+  expect(side(0, -75, 50)).toBeUndefined();
+  expect(side(0x11)).toBeUndefined();
+  expect(side(0x01)).toBe('left');
+  expect(side(0x10)).toBe('right');
+  expect(side(0x1000)).toBe('right');
+  expect(side(0, -75)).toBe('left');
+  expect(side(0, 0, 50)).toBe('right');
 });

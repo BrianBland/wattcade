@@ -2,7 +2,7 @@
 // into stamps with alpha and despill, swatches and the road strip are downscaled and cropped, everything is WebP, and
 // each kit gets a manifest the renderer's compositor reads (render/ground/kit.ts).
 //   git archive origin/td-ground-kits-winners public/td/ground-kits | tar -x -C /tmp/kitsrc
-//   npx tsx scripts/td-pack-kits.ts /tmp/kitsrc/public/td/ground-kits
+//   pnpm tsx scripts/td-pack-kits.ts /tmp/kitsrc/public/td/ground-kits
 // Writes public/td/kits/<style>/{kit.json, *.webp}. Needs ImageMagick (`magick` or `convert`) with WebP.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

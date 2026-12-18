@@ -12,7 +12,7 @@ The Light Cycle bike keeps its existing Arcade Rat unlock. Its light wall is a s
 Isolated item art and avatar bounds provide the artwork foundation for the separate reward/selection UI PR. Reward screen behavior is outside this branch.
 
 ## Reproduce
-Start `npm run dev -- --host 127.0.0.1 --port 5199 --strictPort`. With Chromium at `/usr/bin/chromium` and ffmpeg installed:
+Start `pnpm dev --host 127.0.0.1 --port 5199 --strictPort`. With Chromium at `/usr/bin/chromium` and ffmpeg installed:
 
 - `node scripts/check-rider-style.mjs` checks real Canvas output across all bikes, gear, pedal phases, tall hats, trailer and trails, including caller state and opaque silhouette edges.
 - `node scripts/capture-rider-motion.mjs` produces an eight-second 60 fps clip and GIF with pedaling, deceleration and coasting.

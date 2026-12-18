@@ -28,7 +28,7 @@ isolation removal, test deletion, or learned selection is justified by this audi
 
 | Workflow / job | Trigger and work | Finding |
 | --- | --- | --- |
-| CI / check | Every PR and main push: npm ci, typecheck, Tower Defense asset validation, full Vitest, build | Already packed; cancels superseded runs; test execution dominates |
+| CI / check | Every PR and main push: pnpm install, typecheck, Tower Defense asset validation, full Vitest, build | Already packed; cancels superseded runs; test execution dominates |
 | Deploy / deploy | Successful main-push CI, or manual dispatch | Reinstalls and rebuilds; retains an independent production gate and exact triggering SHA |
 | Preview / preview, cleanup | Same-repository PR preview; cleanup on close | Rebuilds independently for early previews; cancellation already configured |
 | Seaside shop review / shop | Seaside source, dev page, review script or workflow changes | Installs Chromium and dependencies; no superseded-run cancellation |
@@ -46,7 +46,7 @@ is the primary hosted baseline, attempt 1, job 128025460070:
 | --- | ---: |
 | Creation to check completion | 426 s |
 | Check runner elapsed | 422 s |
-| npm ci | 8 s |
+| npm ci (before the move to pnpm) | 8 s |
 | Typecheck | 3 s |
 | Asset validation | <1 s (API timestamp resolution) |
 | Tests, Actions step | 401 s |
@@ -101,10 +101,10 @@ Do not remove main-push validation: Deploy depends on proof for the merged SHA.
 
 ## Reproducing and evaluating changes
 
-Use Node 22, `npm ci`, the same checkout and the same worker count. Time one command:
+Use Node 22, `pnpm install`, the same checkout and the same worker count. Time one command:
 
 ```sh
-python3 scripts/ci/measure.py /tmp/ci-metrics/tests.json -- npm test
+python3 scripts/ci/measure.py /tmp/ci-metrics/tests.json -- pnpm test
 ```
 
 For controlled comparisons, disable the Vitest results cache with `--no-cache`;

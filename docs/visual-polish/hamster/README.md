@@ -48,9 +48,9 @@ The Startup–Galaxy captures below predate the 2026-12-10 late-era redraw; rege
 
 ## Verification and limits
 
-- `npm run typecheck`
-- `npm test -- src/games/hamster` — 38 tests, including latest-unlock navigation, trial button targeting, ticker playback and pause/resume.
-- `npm run build`
+- `pnpm typecheck`
+- `pnpm test src/games/hamster` — 38 tests, including latest-unlock navigation, trial button targeting, ticker playback and pause/resume.
+- `pnpm build`
 - With Vite on port 5212: `node scripts/review-hamster-complete.mjs` — all eight era fixtures, shop tabs, reincarnation space, trial target dimensions, first-row visibility, and ticker opening/end/pause at tablet and phone sizes; rejects browser page errors.
 - `node scripts/review-hamster-machinery.mjs` — actual purchases, workforce growth, brief delivery activation and stopped wheel clock.
 - `node scripts/check-hud-gestures.mjs /tmp/hamster-gestures` — scrolling, cancellation, purchase behavior, controller transitions and touch labels.

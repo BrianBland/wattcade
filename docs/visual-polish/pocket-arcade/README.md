@@ -55,9 +55,9 @@ rider sizes after the final heading fix; standalone gallery checks at 320px and
 Canvas progress also checks that partial ticks stay inside the filled portion.
 
 ```sh
-npm run typecheck
-npx vitest run src/ui src/shell
-npm run build
+pnpm typecheck
+pnpm vitest run src/ui src/shell
+pnpm build
 CHROME_REVIEW_URL=http://127.0.0.1:5223 node scripts/check-chrome.mjs
 CHROME_REVIEW_URL=http://127.0.0.1:5223 node scripts/check-ui-kit.mjs
 ```

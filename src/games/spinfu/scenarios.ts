@@ -1,4 +1,4 @@
-// Headless scenarios for Spin-Fu (run by `npm run sim:all` and Vitest).
+// Headless scenarios for Spin-Fu (run by `pnpm sim:all` and Vitest).
 import type { SessionRecord, TrainerCommand } from '../../contracts';
 
 export const scenarios: Array<{

@@ -1,6 +1,6 @@
 // Mark each version in a live feed with how CI on main went for it (LiveVersion.checks), so the app never offers a
 // version that failed. Run by live.yml after manifest.ts, on every publish and after every CI run on main.
-//   npx tsx scripts/live/checks.ts dist/live/feed.json
+//   pnpm tsx scripts/live/checks.ts dist/live/feed.json
 // Env: GITHUB_REPOSITORY, GH_TOKEN (actions: read). Without them it leaves the feed alone.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';

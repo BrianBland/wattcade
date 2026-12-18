@@ -71,7 +71,7 @@ async function main() {
   }
   const id = String(a.game ?? ''), script = String(a.script ?? 'z2');
   const game = getGame(id);
-  if (!game) { console.error(`usage: npm run sim -- --game <${allGames.map((g) => g.id).join('|')}> --script <${Object.keys(SCRIPTS).join('|')}> --minutes N --seed S [--autopilot]`); process.exit(2); }
+  if (!game) { console.error(`usage: pnpm sim --game <${allGames.map((g) => g.id).join('|')}> --script <${Object.keys(SCRIPTS).join('|')}> --minutes N --seed S [--autopilot]`); process.exit(2); }
   const r = runHeadless({
     game, script, minutes: Number(a.minutes ?? 5), seed: Number(a.seed ?? 1),
     simOpts: a.autopilot ? { autopilot: true } : undefined,

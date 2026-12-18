@@ -1,6 +1,6 @@
 // Seaside sound checks (#197): renders each music cue offline to a WAV to listen to, then rides a few scenes in the real
 // game with audio unlocked and checks the mix comes up without errors.
-//   npx tsx scripts/seaside-sound-review.ts [--cue-s 40]
+//   pnpm tsx scripts/seaside-sound-review.ts [--cue-s 40]
 // WAVs go to $OUT (default /tmp/seaside-sound; never committed). CHROMIUM_PATH selects a local browser.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

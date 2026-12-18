@@ -27,10 +27,10 @@ CONTRACT-REQUESTs: none. Also touched `src/games/registry.ts` (added the module)
 ## Balance (autopilot greedy buyer, z2 = 0.65 FTP of 200 W, no sprints/peptides)
 - Era 1 at 12 min, era 2 at 1.15 h, era 3 at 2.49 h, era 4 at 3.63 h, era 5 at 5.08 h, era 6 (Star) at 6.94 h, Dyson Swarm Wheel at 8.59 h, galaxy at 9.56 h, Kardashev 2 at 11.45 h.
 - After Middle Manager was removed, the same run reached Kardashev 2 in 5.24 h because autopilot no longer wasted spare energy on cheap generators. To restore a ~10–11 h climb without an autobuyer, the ladder was retuned: `cost0` 400 → 450, `costStep` 13 → 13.8, `growth` 1.15 → 1.22 (`outStep` stays 11). Era 1 is allowed to run to 12 min (up to 15 min was acceptable) so mid and late eras can stay close to the old `main` curve. Wholesale Seed Contract is still priced at 6× Ferret Turbine base cost; with the new `cost0`/`costStep` that is 97.9 MJ (was 68.5 MJ). The 10% ×10 discount is a little more valuable with the higher growth rate, and it still does not affect this autopilot run (one-at-a-time buys).
-- Re-run: `npx tsx src/games/hamster/test/balance.ts 14 z2` (about 30 s).
+- Re-run: `pnpm tsx src/games/hamster/test/balance.ts 14 z2` (about 30 s).
 
 ## Testing
-`npx vitest run src/games/hamster`: econ, buy/union/mono/save/market/rebirth via a scripted pad, and the 7 scenarios.
+`pnpm vitest run src/games/hamster`: econ, buy/union/mono/save/market/rebirth via a scripted pad, and the 7 scenarios.
 
 ## Known gaps
 - The illustrated industrial pass has retained Chromium captures and review instructions in `docs/visual-polish/hamster/README.md`. Shop/tab icons are custom Canvas illustrations; some HUD/event icons remain emoji. Physical iPad/Bluefy verification is pending. Font is ui-rounded (SF Pro Rounded on iOS), falling back to system-ui.

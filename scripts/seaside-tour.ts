@@ -1,5 +1,5 @@
 // Whole-story review tour: stills from the real renderer on the fake bike, a few per scene from the rollers to the end.
-//   npx tsx scripts/seaside-tour.ts [name or scene filters…] [--w 1180 --h 820 --inset 140]
+//   pnpm tsx scripts/seaside-tour.ts [name or scene filters…] [--w 1180 --h 820 --inset 140]
 // Stills go to $OUT (default /tmp/seaside-tour; never committed). CHROMIUM_PATH selects a local browser.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

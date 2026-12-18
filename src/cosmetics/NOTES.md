@@ -30,7 +30,7 @@ Shared cosmetic wardrobe; ships are selected inside Cadenza. Spec: SPEC §5.4b.
   `/dev/wardrobe-review.html`: the original fifteen-item art study.
 
 ## Validation
-`npm run typecheck`; `npx vitest run src/cosmetics src/progression src/shell src/games/cadenza`.
+`pnpm typecheck`; `pnpm vitest run src/cosmetics src/progression src/shell src/games/cadenza`.
 With localhost Vite on 5199: `node scripts/check-wardrobe.mjs` checks visible worn/shelf art,
 all bikes at four crank phases, retired-item exclusion, tutu equip, phone overflow and local ships.
 `node scripts/check-censor.mjs` checks scene sampling, camera transforms, clips, alpha and all bike poses.

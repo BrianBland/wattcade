@@ -4,7 +4,7 @@
 # Clips are NOT committed. Attribution:
 #   "Funky Chunk" and "Shiny Tech" by Kevin MacLeod (incompetech.com), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 #   "Go" by Josh Woodward, CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
-# Usage: scripts/fetch-drift-clips.sh && npx tsx scripts/rolling-drift.ts --md .cache/drift-clips/*.wav
+# Usage: scripts/fetch-drift-clips.sh && pnpm tsx scripts/rolling-drift.ts --md .cache/drift-clips/*.wav
 set -euo pipefail
 out=.cache/drift-clips; mkdir -p "$out"
 fetch() { # name url start

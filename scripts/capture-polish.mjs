@@ -58,7 +58,7 @@ function findChromium() {
 function startVite() {
   return new Promise((resolvePromise, reject) => {
     const root = resolve(import.meta.dirname, '..');
-    const proc = spawn('npx', ['vite', '--host', '127.0.0.1', '--port', '0'], {
+    const proc = spawn('pnpm', ['exec', 'vite', '--host', '127.0.0.1', '--port', '0'], {
       cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let buf = '';

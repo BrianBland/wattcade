@@ -3,7 +3,7 @@
 - `addDevice(device)` adds an authorized peripheral without opening a picker.
 - `addFromPicker()` delegates to it; duplicate IDs are rejected.
 - Shared lifecycle bounds setup and handshake; serializes recovery with trainer/HR; cancels stale attempts.
-- Tests: `npx vitest run src/devices/zwiftRide`.
+- Tests: `pnpm vitest run src/devices/zwiftRide`.
 - Verify both same-name Ride sides reconnect on Bluefy after reload/restart.
 - `count` reports connected sides; `ids` includes registered offline sides. Offline sides can be selected again.
 - Disconnect clears input state and old notification listeners; group removal emits neutral state.

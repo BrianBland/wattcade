@@ -1,5 +1,5 @@
 // The ending's review stills (#195), from the real game renderer on the fake bike: the Sunset ride, the cliff, the angel.
-//   npx tsx scripts/seaside-ending-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
+//   pnpm tsx scripts/seaside-ending-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
 // Stills go to $OUT (default /tmp/seaside-ending; never committed). CHROMIUM_PATH selects a local browser.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

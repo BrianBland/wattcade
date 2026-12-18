@@ -8,9 +8,9 @@ Type=simple
 # Replace with your absolute checkout path.
 WorkingDirectory=/home/YOUR_USER/wattcade
 EnvironmentFile=%h/.config/wattcade/media.env
-# Include the directory containing your Node 22+ and npm binaries if using nvm.
+# Include the directory containing your Node 22+ and pnpm binaries if using nvm.
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/env npm run media:resolver
+ExecStart=/usr/bin/env pnpm media:resolver
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

@@ -1,5 +1,5 @@
 // Every Penrose Pedals campaign level must solve on the engine autopilot and survive two minutes of idle riding.
-// Start `npm run dev`, then: node scripts/penrose-solve-check.mjs
+// Start `pnpm dev`, then: node scripts/penrose-solve-check.mjs
 import { openEngine } from './penrose-lib.mjs';
 const { browser, page, errors } = await openEngine();
 try {

@@ -1,5 +1,5 @@
 // Chapter 2b review stills (#191), from the real game renderer on the fake bike: every island shot, at a few viewports.
-//   npx tsx scripts/seaside-island-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
+//   pnpm tsx scripts/seaside-island-review.ts [shot names…] [--w 1180 --h 820 --inset 140]
 // Stills go to $OUT (default /tmp/seaside-island; never committed). CHROMIUM_PATH selects a local browser.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

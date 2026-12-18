@@ -1,5 +1,5 @@
 // Records the animated later-story scenes (dev/seaside.html?still=…) to $OUT (default /tmp/seaside/clips)/<scene>.mp4.
-//   npx tsx scripts/seaside-scenes.ts [belly drill monkey lava reentry] [--w 1280 --h 720 --fps 30]
+//   pnpm tsx scripts/seaside-scenes.ts [belly drill monkey lava reentry] [--w 1280 --h 720 --fps 30]
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';

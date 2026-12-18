@@ -7,5 +7,5 @@
 - Native disconnect completion is not inferred from a JS timeout; late native results are logged.
 - Recovery uses 2/4/8/15 s delays, then offers manual retry. Initial retry waits 2 s.
 - Ring log retains 600 timestamped lines; shell exports it locally on request.
-- Tests: `npx vitest run src/devices/bluetooth`; see `docs/BLUETOOTH.md` for sources/hardware checks.
+- Tests: `pnpm vitest run src/devices/bluetooth`; see `docs/BLUETOOTH.md` for sources/hardware checks.
 - No new dependencies or changes to shared contracts.

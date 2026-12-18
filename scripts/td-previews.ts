@@ -17,7 +17,7 @@ const prefix = 'td/previews/';
 
 function previewInputs() {
   const inputs = importGraph([entry, resolve('src/games/towerdefense/sim/baked.ts')], () => false);
-  return [...inputs, resolve('scripts/td-previews.ts'), resolve('package-lock.json')];
+  return [...inputs, resolve('scripts/td-previews.ts'), resolve('pnpm-lock.yaml')];
 }
 
 export function previewKey() {

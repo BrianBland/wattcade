@@ -9,7 +9,7 @@ out
 .env.local
 .cache/
 .ci-metrics/
-# Arcade card clips are build output: CI records them on deploy (npm run capture:cards).
+# Arcade card clips are build output: CI records them on deploy (pnpm capture:cards).
 /public/cards/
 # Dynamo level previews are emitted by Vite from the 3D renderer.
 /public/td/previews/

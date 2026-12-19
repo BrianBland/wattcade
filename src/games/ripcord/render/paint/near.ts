@@ -341,11 +341,6 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
           else if (r() < 0.5) cage(g, k, xx + colW + Math.round(bay * 0.55), irange(r, 24, Math.round(h * 0.4)), r);
         });
       }
-      // a top band of vaulting for interiors
-      if (style === 'organ') {
-        rect(g, k.body, 0, 0, W, 8);
-        rect(g, k.rim, 0, 8, W, 1);
-      }
       break;
     }
     case 'spires': {

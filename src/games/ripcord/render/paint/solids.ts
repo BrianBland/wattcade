@@ -100,7 +100,8 @@ export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: bo
     maxX = chunk.x1,
     maxY = -Infinity,
     minY = Infinity;
-  for (const b of chunk.solids) {
+  const valid = chunk.solids.filter((b) => Number.isFinite(b.x0) && Number.isFinite(b.x1) && Number.isFinite(b.top) && b.x1 > b.x0);
+  for (const b of valid) {
     minX = Math.min(minX, b.x0);
     maxX = Math.max(maxX, b.x1);
     const t = Math.max(b.top, b.topR ?? b.top),
@@ -116,9 +117,9 @@ export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: bo
     minY = 0;
   }
   const CX0 = Math.floor(minX * uc) - M,
-    CX1 = Math.ceil(maxX * uc) + M;
+    CX1 = Math.min(CX0 + 4096, Math.ceil(maxX * uc) + M);
   const CY0 = Math.ceil(maxY * uc) + M,
-    CY1 = Math.floor(minY * uc);
+    CY1 = Math.max(CY0 - 2048, Math.floor(minY * uc)); // canvases stay within iPad limits
   const w = CX1 - CX0,
     h = CY0 - CY1;
   const canvas = makeCanvas(w, h),
@@ -158,7 +159,7 @@ export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: bo
     bridge: 4,
     scaffold: 5,
   };
-  const solids = [...chunk.solids].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
+  const solids = [...valid].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
   // walls and pillars, then the stained glass set into them, then everything in front
   for (const b of solids) if (order[b.kind] <= 1) solid(c, b, chunk.features);
   for (const f of chunk.features) if (f.kind === 'window') window_(c, f);
@@ -207,6 +208,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   const t = tile(look, faceTile(look, b), b.kind === 'pillar' ? -0.5 : -1.5);
   g.fillStyle = tilePattern(g, t, c.ax + (b.variant % 3) * 7, c.ay);
   g.fillRect(x0, tMin, x1 - x0, bot - tMin);
+  patches(c, b, x0, x1, tMin, bot);
   if (b.kind === 'pillar') flutes(c, x0, x1, tMin, bot);
   if (b.kind === 'wall') buttresses(c, b, x0, x1, tMin, bot);
   else if (b.kind === 'floor' || b.kind === 'roof' || b.kind === 'ledge') pilasters(c, b, x0, x1, tMin, bot);
@@ -233,6 +235,47 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
     crumble(c, x1, tL, -1);
   }
   void features;
+}
+
+/** Irregular patches of a second stone (moss-eaten brick, rubble, a patched panel) so a long face never reads as
+ *  one repeated tile. */
+const PATCH: Partial<Record<TileName, TileName[]>> = {
+  brick: ['mossbrick', 'rubble', 'flag'],
+  mossbrick: ['brick', 'rubble'],
+  flag: ['rubble', 'brick'],
+  cobble: ['rubble', 'flag'],
+  panel: ['brick', 'flag'],
+  rubble: ['flag', 'brick'],
+  slate: ['shingle'],
+  shingle: ['slate'],
+};
+function patches(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
+  const { g, look, uc, r } = c;
+  const alts = PATCH[faceTile(look, b)];
+  if (!alts || x1 - x0 < uc * 1.5) return;
+  const n = Math.min(4, Math.floor((x1 - x0) / (uc * 2.5)) + (r() < 0.5 ? 1 : 0));
+  const yMax = Math.min(bot, top + uc * 2.6);
+  for (let i = 0; i < n; i++) {
+    const cx = x0 + r() * (x1 - x0),
+      cy = top + uc * 0.4 + r() * (yMax - top - uc * 0.4);
+    const rx = uc * (0.4 + r() * 0.8),
+      ry = uc * (0.3 + r() * 0.5);
+    g.save();
+    g.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2,
+        j = 0.7 + r() * 0.5;
+      const px = Math.round(cx + Math.cos(a) * rx * j),
+        py = Math.round(cy + Math.sin(a) * ry * j);
+      if (k) g.lineTo(px, py);
+      else g.moveTo(px, py);
+    }
+    g.closePath();
+    g.clip();
+    g.fillStyle = tilePattern(g, tile(look, alts[Math.floor(r() * alts.length)], -1.5), c.ax + 11, c.ay + 5);
+    g.fillRect(Math.floor(cx - rx * 1.3), Math.floor(cy - ry * 1.3), Math.ceil(rx * 2.6), Math.ceil(ry * 2.6));
+    g.restore();
+  }
 }
 
 /** Smooth falloff of a face into the abyss: lit band at the top, black by DEPTH units down. */
@@ -735,38 +778,73 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
   }
   g.clip();
   const top = base - h;
-  // two colours per window band, swapped by a seeded choice: reads as a designed panel, not noise
-  const bands = Math.max(2, Math.round(h / 7));
-  for (let i = 0; i < bands; i++) {
-    const y0 = top + Math.round((h * i) / bands),
-      y1 = top + Math.round((h * (i + 1)) / bands);
-    const a = pal[Math.floor(r() * pal.length)],
-      b = pal[Math.floor(r() * pal.length)];
-    const dark = i / bands;
-    for (let yy = y0; yy < y1; yy++)
-      for (let xx = x; xx < x + w; xx++) {
-        // diamond quarries 4 px across
-        const q = ((xx - x + (yy - top)) >> 2) + ((xx - x - (yy - top) + 64) >> 2);
-        const col = q % 2 ? a : b;
-        g.fillStyle = mix(col, look.abyss, dark * 0.5);
+  // designed lights, not noise: a dominant ground colour with medallions in two accents, mirrored
+  // about the mullion, divided by saddle bars, lit hottest at the head and dimming to the sill
+  const k0 = Math.floor(r() * pal.length);
+  const ground = pal[k0],
+    acc1 = pal[(k0 + 1 + Math.floor(r() * (pal.length - 1))) % pal.length],
+    acc2 = pal[(k0 + 2) % pal.length];
+  const lead = mix(look.abyss, look.stone[1], 0.25);
+  const mid = Math.round(x + w / 2);
+  const split = w >= 8;
+  const bar = Math.max(5, Math.round(w * 0.3));
+  const rows = Math.max(2, Math.ceil(h / bar));
+  for (let i = 0; i < rows; i++) {
+    const y0 = top + i * bar,
+      y1 = Math.min(base, y0 + bar);
+    const fill = (i + (seed & 1)) % 3 === 1 ? acc2 : ground;
+    const med = (i + (seed & 1)) % 3 === 1 ? ground : i % 2 ? acc1 : acc2;
+    const lights = split ? [x, mid + 1] : [x];
+    for (const lx0 of lights) {
+      const lx1 = split ? (lx0 === x ? mid : x + w) : x + w;
+      const pw = lx1 - lx0,
+        ph = y1 - y0;
+      const cxp = lx0 + pw / 2,
+        cyp = y0 + ph / 2,
+        rad = Math.min(pw, ph) * 0.32;
+      for (let yy = y0; yy < y1; yy++) {
+        // light falls off from the head to the sill and toward the jambs
+        const v = (yy - top) / h;
+        for (let xx = lx0; xx < lx1; xx++) {
+          const dx = Math.abs(xx + 0.5 - (x + w / 2)) / (w / 2);
+          const shade = Math.min(0.62, v * 0.5 + dx * dx * 0.22);
+          const inMed = ph >= 5 && pw >= 5 && Math.abs(xx + 0.5 - cxp) + Math.abs(yy + 0.5 - cyp) <= rad + 0.5;
+          let col = inMed ? med : fill;
+          if (yy === y0 + 1 && xx > lx0 && xx < lx1 - 1) col = mix(col, '#fff6e0', 0.28); // glint on the top edge
+          g.fillStyle = mix(col, look.abyss, shade);
+          g.fillRect(xx, yy, 1, 1);
+        }
+      }
+    }
+    if (i > 0) {
+      g.fillStyle = lead;
+      g.fillRect(x, y0, w, 1);
+    }
+  }
+  g.fillStyle = lead;
+  if (split) g.fillRect(mid, top + Math.round(pointH * 0.55), 1, h);
+  // a leaded rose in the head: six petals in alternating colours round a lit hub
+  const cy = top + Math.round(pointH * 0.45);
+  if (w >= 7) {
+    const R = Math.max(2, Math.round(w * 0.24)),
+      cxr = x + w / 2;
+    for (let yy = Math.floor(cy - R - 1); yy <= cy + R + 1; yy++)
+      for (let xx = Math.floor(cxr - R - 1); xx <= cxr + R + 1; xx++) {
+        const dx = xx + 0.5 - cxr,
+          dy = yy + 0.5 - cy,
+          d = Math.hypot(dx, dy);
+        if (d > R + 1) continue;
+        const a = Math.atan2(dy, dx);
+        let col: string;
+        if (d > R || (d > 1.6 && Math.abs(Math.sin(a * 3)) < 0.9 / d)) col = lead;
+        else if (d <= 1.6) col = look.lit[2];
+        else col = mix(Math.floor((a + Math.PI) / (Math.PI / 3)) % 2 ? acc1 : ground, '#fff6e0', 0.15);
+        g.fillStyle = col;
         g.fillRect(xx, yy, 1, 1);
       }
   }
-  // lead: the diamond lattice, the mullion and the band bars
-  g.fillStyle = mix(look.abyss, look.stone[1], 0.3);
-  for (let yy = top; yy < base; yy++)
-    for (let xx = x; xx < x + w; xx++) if (((xx - x + (yy - top)) & 3) === 0 && ((yy - top) & 1) === 0) g.fillRect(xx, yy, 1, 1);
-  for (let i = 1; i < bands; i++) g.fillRect(x, top + Math.round((h * i) / bands), w, 1);
-  if (w >= 8) g.fillRect(Math.round(x + w / 2), top + Math.round(pointH * 0.6), 1, h);
-  // trefoil in the head
-  const cy = top + Math.round(pointH * 0.45);
-  if (w >= 7) {
-    disc(g, look.lit[2], x + w / 2, cy, Math.max(1, w * 0.09));
-    disc(g, pal[0], x + w / 2 - w * 0.18, cy + w * 0.12, Math.max(1, w * 0.09));
-    disc(g, pal[1 % pal.length], x + w / 2 + w * 0.18, cy + w * 0.12, Math.max(1, w * 0.09));
-  }
   // sparkles where the light comes through hottest
-  for (let i = 0; i < Math.max(2, (w * h) / 60); i++) rect(g, '#fff6e0', irange(r, x + 1, x + w - 2), irange(r, top + Math.round(pointH * 0.5), base - Math.round(h * 0.35)), 1, 1);
+  for (let i = 0; i < Math.max(1, (w * h) / 220); i++) rect(g, '#fff6e0', irange(r, x + 1, x + w - 2), irange(r, top + Math.round(pointH * 0.5), base - Math.round(h * 0.35)), 1, 1);
   g.restore();
 }
 

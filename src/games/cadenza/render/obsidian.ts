@@ -65,6 +65,9 @@ void main() {
   float broad = exp(-abs(x + sin(m * 0.028) * 1.3) * 0.5);
   vec3 sheen = mix(uAcc, uAcc2, 0.4 + 0.3 * sin(x * 0.67 + m * 0.029));
   vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle);
+  // glass at a grazing angle mirrors the stage's sky (and the drop's flash): the far road melts into the horizon
+  float graze = angle * angle * angle;
+  c += (uSky * (0.16 + 0.1 * uBands.x) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
   // spectrogram heat (the song ahead): deep accent2 -> accent; lanes dim, shoulders brighter
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
   c += heat * (inLane * 0.10 + shoulder * 0.5);

@@ -42,6 +42,9 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     lockScale: ctx.tuning.num('driveLockScale', 1, 0, 1.5, 0.05, 'Locks paint faster with speed (exponent of relative pass speed)'),
     exposure: ctx.tuning.num('driveExposure', 0.35, 0, 1, 0.05, 'Share of enemy volleys left aimed at a rider missing a push/burn (below the power band = all)'),
     driveGrace: ctx.tuning.num('driveGraceS', 4, 0, 15, 0.5, 'Seconds to spin up into a push/burn before fire connects'),
+    surgeS: ctx.tuning.num('driveSurgeS', 6, 0, 20, 0.5, 'Seconds after a push/burn starts in which a power overshoot is forgiven (time to find the gear)'),
+    surgeRoom: ctx.tuning.num('driveSurgeFtp', 0.12, 0, 0.3, 0.01, 'How far over the band (FTP fraction) that spin-up overshoot may go'),
+    cadLearn: ctx.tuning.num('cadenceLearnS', 90, 10, 300, 5, 'Slowest averaging time (s) for the rider\'s own cruise cadence; the first minute learns faster'),
     // Tempo Striker: the harder ride (ERG targets; on gears it uses STRIKER_SIM bands).
     strikerCruise: ctx.tuning.num('strikerCruiseFtp', 0.68, 0.56, 0.8, 0.01), strikerPush: ctx.tuning.num('strikerPushFtp', 0.78, 0.6, 0.9, 0.01), strikerBurn: ctx.tuning.num('strikerBurnFtp', 0.88, 0.6, 1, 0.01),
     rpmPush: ctx.tuning.num('rpmPush', 4, 0, 15, 1), rpmBurn: ctx.tuning.num('rpmBurn', 8, 0, 20, 1),
@@ -119,6 +122,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   let driveNow: ReturnType<typeof drive.step> = { level: 'cruise', next: null, changed: false, span: { t0: 0, t1: 0, level: 'cruise' } };
   /** Effective level (protection and the breather cruise), whether its demand is met, and the Cruiser's spin ask. */
   let level: Drive = 'cruise', driveMet = true, rpmAsk: number | null = null, cadBase = 88, cadFast = 0;
+  /** Previous frame's level, the spin-up overshoot window after a rise, and seconds of cruise cadence learned so far. */
+  let prevLevel: Drive = 'cruise', surgeLeft = 0, cadLearnS = 0;
   /** Missing a push/burn (after a short grace) leaves some volleys aimed: hits, but fewer than riding below the band. */
   let missS = 0, exposed = false, driveHits = 0, hits = 0;
   let burn: { t: number; kills: number; elites: number; held: number; total: number } | null = null, burnS = 0, burnHeldS = 0, burns = 0;
@@ -410,7 +415,10 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const ceiling = protectedRide ? 0 : erg ? scaled * 1.15 : striker ? sBand[1] : tun.ceiling() + lift0 * 0.015;
       const pedalling = liveCadence >= tun.cadence();
       const under = !pedalling || bike.ftpFraction < floor;
-      const over = ceiling > 0 && bike.ftpFraction > ceiling;
+      // Spinning up into a push/burn overshoots the band for a few seconds before the gear is found: forgiven, briefly.
+      if (rank(level) > rank(prevLevel)) surgeLeft = tun.surgeS();
+      surgeLeft = level === 'cruise' ? 0 : Math.max(0, surgeLeft - dt);
+      const over = ceiling > 0 && bike.ftpFraction > ceiling + (surgeLeft > 0 ? tun.surgeRoom() : 0);
       settleLeft = Math.max(0, settleLeft - dt);
       const settling = t < tun.start() || erg && settleLeft > 0 && pedalling;
       const ok = !under && !over && !protectedRide && !settling;
@@ -422,7 +430,10 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (erg) ctx.resistance.set({ id: 'squadron', mode: 'erg', ftpFraction: targetFtp });
       else ctx.resistance.set({ id: 'squadron', mode: 'sim', gradePct: (level === 'burn' ? tun.windBurn() : level === 'push' ? tun.windPush() : 0) * (striker ? 2 : craft === 'gunship' ? 0 : 1) });
       // The spin ask is relative to the rider's own cruising cadence (learned slowly while cruising); the Escort has none.
-      if (craft !== 'escort' && level === 'cruise' && pedalling && !protectedRide && t > tun.start()) cadBase = clamp(cadBase + (bike.cadence3s - cadBase) * (1 - Math.exp(-dt / 90)), 75, 98);
+      if (craft !== 'escort' && level === 'cruise' && pedalling && !protectedRide && t > tun.start()) {
+        // A running mean at first (the first push already fits this rider), then a slow average.
+        cadLearnS += dt; cadBase = clamp(cadBase + (bike.cadence3s - cadBase) * (1 - Math.exp(-dt / clamp(cadLearnS, 3, tun.cadLearn()))), 75, 98);
+      }
       rpmAsk = craft !== 'escort' && level !== 'cruise' ? spinAsk(level) : null;
       driveMet = level === 'cruise' || pedalling && !under && (rpmAsk === null || liveCadence >= rpmAsk - 2);
       if (level !== 'cruise') held[level] += (Number(driveMet) - held[level]) * (1 - Math.exp(-dt / 20));
@@ -435,10 +446,13 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       speed += (targetSpeed - speed) * (1 - Math.exp(-dt / (targetSpeed > speed ? 1.2 : 2)));
       pace += (want - pace) * (1 - Math.exp(-dt / (want > pace ? 1.2 : 2)));
       dist += speed * dt;
-      if (driveNow.changed && level === driveNow.level) {
-        const wTxt = erg ? `${Math.round(ergFor(driveNow.level) * ctx.profile.ftp * ctx.profile.settings.difficulty)} W` : rpmAsk ? `spin up · ${rpmAsk} RPM` : '';
-        if (driveNow.level !== 'cruise') { announce(`${driveNow.level === 'burn' ? 'Burn' : 'Push'}${wTxt ? ` · ${wTxt}` : ''}`); emit('drive', { level: driveNow.level }); }
+      // Any change into a push/burn is called out, including coming out of Nova cover or a regroup mid-phrase.
+      if (level !== prevLevel) {
+        const wTxt = erg ? `${Math.round(ergFor(level) * ctx.profile.ftp * ctx.profile.settings.difficulty)} W` : rpmAsk ? `spin up · ${rpmAsk} RPM` : '';
+        // A re-entry off the phrase line never talks over a banner raised this second (new airspace, a song title).
+        if (level !== 'cruise') { if (driveNow.changed || t > bannerUntil - 3) announce(`${level === 'burn' ? 'Burn' : 'Push'}${wTxt ? ` · ${wTxt}` : ''}`); emit('drive', { level }); }
       }
+      prevLevel = level;
       // Burn tally: a short shout as it ends (not a scorecard).
       if (level === 'burn') {
         if (!burn) { burn = { t, kills, elites: eliteCleared, held: 0, total: 0 }; burns++; }

@@ -2,7 +2,7 @@
 // Shares a single DungeonAudioBus with DungeonMusic so every sword clang, bowstring twang, coin clink,
 // and boss war-horn sits inside the same warm stone-hall acoustic space (zero stock 8-bit square beeps).
 // Respects global mute, ambient ducking, and disposes cleanly on unmount. Safe to import in Node.
-import { audioOut, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
+import { audioOut, claimAudioVoice, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
 import type { Element, WeaponStyle } from '../sim/loot';
 import type { DungeonSnapshot } from '../sim/types';
 import { DungeonAudioBus, prebuildDungeonAudio } from './audioBus';
@@ -24,6 +24,18 @@ const clampF = (c: BaseAudioContext, hz: number) => Math.max(24, Math.min(c.samp
 
 /** Small organic pitch/filter jitter so repeated shots, hits, and footsteps never sound robotic. */
 const jitter = (amount = 0.06) => 1 + (Math.random() * 2 - 1) * amount;
+
+/** Cues that must cut through a crowded fight: they claim from the priority voice ceiling. */
+const PRIORITY_SFX = new Set([
+  'hurt', 'deny', 'select', 'levelup', 'unique', 'curse', 'stairs', 'wardUp', 'rally', 'secondWind', 'fall',
+  'spinup', 'bossStart', 'bossWindup', 'bossExposed', 'bossStagger', 'bossDie', 'victory',
+]);
+/** Rough audible length (s) of the longer recipes for the shared voice budget; the rest are short bursts. */
+const SFX_DUR: Readonly<Record<string, number>> = {
+  explode: 0.6, levelup: 0.9, unique: 0.9, curse: 1.2, stairs: 0.7, shrine: 0.6, reward: 0.6, wardUp: 0.5,
+  rally: 0.6, secondWind: 1.1, fall: 1.3, spinup: 0.6, bossStart: 1.2, bossWindup: 0.8, bossExposed: 0.7,
+  bossStagger: 0.6, bossDie: 1.4, victory: 1.6,
+};
 
 export interface SfxOpts {
   pan?: number;
@@ -169,8 +181,9 @@ export class DungeonSound {
         }
       }
     } else {
-      if (this.prevPhase === 'run' && s.camp?.lastRun?.won && rack) {
-        playDungeonSfx(rack, 'victory');
+      if (this.prevPhase === 'run' && rack && s.camp?.lastRun) {
+        if (s.camp.lastRun.won) playDungeonSfx(rack, 'victory');
+        else { playDungeonSfx(rack, 'fall'); this.music.duck(0.4, 0.9); }
       }
       this.prevBossCycle = '';
       this.prevBossPhase = 0;
@@ -302,6 +315,8 @@ export function playWeaponSfx(
   vol = 0.9,
   pan = 0,
 ): void {
+  // Shots are the first thing to drop when a swarm fight fills the shared voice budget.
+  if (!claimAudioVoice(0.22)) return;
   const c = rack.ctx, t0 = c.currentTime, j = jitter(0.065);
   const sum = c.createGain();
   sum.gain.value = vol;
@@ -497,6 +512,7 @@ function addElementFlavor(rack: DungeonAudioBus, dest: AudioNode, element: Eleme
 // ---------- Bespoke Dungeon Combat, Loot, World & Boss SFX ----------
 
 export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpts = {}): void {
+  if (!claimAudioVoice(SFX_DUR[kind] ?? 0.25, PRIORITY_SFX.has(kind))) return;
   const c = rack.ctx, t0 = c.currentTime;
   const vol = opts.vol ?? 1, pan = opts.pan ?? 0, j = jitter(0.06);
   const sum = c.createGain();
@@ -783,6 +799,37 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
         o.connect(lp); lp.connect(g); g.connect(sum); o.start(t0); o.stop(t0 + 1.25);
       }
       connectSfx(rack, sum, 0, 0.75);
+      return;
+    }
+
+    case 'fall': {
+      // Hero falls: slow falling brass minor line over a low stone thud
+      for (const [hz, d] of [[293.7, 0], [233.1, 0.2], [174.6, 0.42]] as const) {
+        const o = c.createOscillator(); o.setPeriodicWave(rack.wave('brass'));
+        o.frequency.setValueAtTime(hz, t0 + d); o.frequency.exponentialRampToValueAtTime(hz * 0.94, t0 + d + 0.6);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1500, t0 + d); lp.frequency.exponentialRampToValueAtTime(320, t0 + d + 0.6);
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0 + d); g.gain.linearRampToValueAtTime(0.17, t0 + d + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.7);
+        o.connect(lp); lp.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + 0.75);
+      }
+      const sub = c.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(92, t0); sub.frequency.exponentialRampToValueAtTime(38, t0 + 0.35);
+      const sg = c.createGain(); sg.gain.setValueAtTime(0.3, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45);
+      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.5);
+      connectSfx(rack, sum, 0, 0.7);
+      return;
+    }
+
+    case 'spinup': {
+      // Spin-up call: three quickening rising ticks into a bright held note ("legs faster")
+      for (const [hz, d, dur] of [[587.3, 0, 0.07], [740, 0.11, 0.07], [880, 0.2, 0.07], [1174.7, 0.28, 0.3]] as const) {
+        const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = hz;
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0 + d); g.gain.linearRampToValueAtTime(0.15, t0 + d + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + dur);
+        o.connect(g); g.connect(sum); o.start(t0 + d); o.stop(t0 + d + dur + 0.03);
+      }
+      connectSfx(rack, sum, 0, 0.4);
       return;
     }
 

@@ -11,6 +11,8 @@
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
 //   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
 //                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
+//   ?bench=cathedral                   every kind standing beside the hero on a district's plates (ferry, market,
+//                                      bellyard, cathedral, …), with each one's hit frame and hold below it
 import type { FoePlace, FoeReaction, Level, LevelChunk, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 import type { Kind } from '../src/games/ripcord/sim/types';
 import { drawFoe, drawFoeFx } from '../src/games/ripcord/render/rig';
@@ -23,6 +25,10 @@ import { FRAMES, paintFoe, SPECS, type Anim, type Look } from '../src/games/ripc
 import { foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
 import { drawBossRig, type BossLook } from '../src/games/ripcord/render/rig/foeBoss';
 import { BossGait } from '../src/games/ripcord/render/rig/foeBossWarp';
+import { drawHero, heroReady } from '../src/games/ripcord/render/rig';
+import { artSprite } from '../src/games/ripcord/render/rig/foeSprites';
+import { flashMode, holdMode, type ArtMode } from '../src/games/ripcord/render/rig/foeArt';
+import paintManifest from '../src/games/ripcord/render/paint/art/manifest.json';
 
 const q = new URLSearchParams(location.search);
 const PX = Number(q.get('px') ?? 3);
@@ -297,6 +303,97 @@ function fodderFrame(t: number) {
   return { foes, strikes: strikes.filter((st) => st.startAt <= t) };
 }
 
+// ---------- bench: every kind beside the hero on a district's plates ----------
+const plates = import.meta.glob('../src/games/ripcord/render/paint/art/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const BENCH = q.get('bench');
+const benchImgs: HTMLImageElement[] = [];
+if (BENCH) {
+  for (const layer of ['far', 'mid']) {
+    const img = new Image();
+    img.src = plates[`../src/games/ripcord/render/paint/art/${layer}-${BENCH}.webp`];
+    await img.decode().catch(() => undefined);
+    benchImgs.push(img);
+  }
+  await heroReady(U);
+}
+function benchFrame(t: number) {
+  const SW = stage.width,
+    SH = stage.height;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const [far, mid] = benchImgs;
+  if (far?.width) {
+    const k = Math.max(SW / far.width, SH / far.height);
+    g.drawImage(far, 0, 0, far.width * k, far.height * k);
+  }
+  const set = (paintManifest.sets as Record<string, { mid?: { top?: number } }>)[BENCH!];
+  if (mid?.width) {
+    const k = SW / mid.width;
+    g.drawImage(mid, 0, SH - mid.height * k, SW, mid.height * k);
+  }
+  void set;
+  // a dark play band (as the game's actor band) behind each row, so the plates sit back like in play
+  const rows = [Math.round(SH * 0.34), Math.round(SH * 0.66), Math.round(SH * 0.95)];
+  g.fillStyle = 'rgba(8,4,14,0.35)';
+  for (const y of rows) g.fillRect(0, y - 2, SW, 3);
+  const hero = { x: 0, y: 0, vx: 0, vy: 0, move: 'run' as const, moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
+  const rf = frameAt(t, [], []);
+  const putHero = (x: number, y: number) => {
+    g.setTransform(1, 0, 0, 1, Math.round(x), y);
+    drawHero(g, hero, [], { ...rf, hero }, U);
+  };
+  const put = (name: string, x: number, y: number, mode: ArtMode = 'plain') => {
+    const s = artSprite(name, U, mode);
+    if (!s) return 0;
+    g.setTransform(1, 0, 0, 1, Math.round(x), y);
+    g.drawImage(s.c, -s.ax, -s.ay);
+    return s.w;
+  };
+  // row 1: the hero, then the sim foes (and each one's hit frame + hold, smaller hero for scale at the end)
+  let x = U * 0.7;
+  putHero(x, rows[0]);
+  x += U * 1.1;
+  for (const n of ['monk-idle', 'acolyte-idle', 'knight-idle', 'hound-idle', 'wraith-idle', 'brute-idle', 'acolyte-attack', 'hound-attack', 'brute-attack']) {
+    const w = artSprite(n, U)?.w ?? 0;
+    put(n, x + w / 2, rows[0]);
+    x += w + U * 0.25;
+  }
+  putHero(x + U * 0.3, rows[0]);
+  // row 2: the elites and hit modes of the big ones
+  x = U * 0.6;
+  for (const n of ['kennelmaster', 'ossuary-queen', 'foundry-abbot', 'market-saint']) {
+    const w = artSprite(n, U)?.w ?? 0;
+    put(n, x + w / 2, rows[1]);
+    x += w + U * 0.2;
+  }
+  putHero(x + U * 0.2, rows[1]);
+  x += U * 1.2;
+  for (const n of ['knight-idle', 'brute-idle', 'monk-idle', 'hound-idle']) {
+    for (const m of [flashMode(n), holdMode(n)] as const) {
+      const w = artSprite(n, U, m)?.w ?? 0;
+      put(n, x + w / 2, rows[1], m);
+      x += w + U * 0.1;
+    }
+    x += U * 0.15;
+  }
+  // row 3: fodder and props beside the hero, then the Archbishop at a third scale
+  x = U * 0.6;
+  putHero(x, rows[2]);
+  x += U * 0.9;
+  for (const n of ['rat-idle', 'crow-idle', 'imp-idle', 'doll-idle', 'beetle-idle', 'novice-idle', 'urn', 'candelabra', 'crate', 'reliquary', 'skulls', 'lantern', 'pew', 'gargoyle']) {
+    const w = artSprite(n, U)?.w ?? 0;
+    put(n, x + w / 2, rows[2]);
+    x += w + U * 0.15;
+  }
+  const arch = artSprite('archbishop', Math.round(U * 0.75));
+  if (arch) {
+    g.setTransform(1, 0, 0, 1, Math.round(x + arch.ax + U * 0.3), rows[2]);
+    g.drawImage(arch.c, -arch.ax, -arch.ay);
+    g.setTransform(1, 0, 0, 1, Math.round(x + arch.w + U * 0.9), rows[2]);
+    drawHero(g, hero, [], { ...rf, hero }, Math.round(U * 0.75));
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+}
+
 // ---------- loop ----------
 type Win = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __frames?: number; __perf?: unknown };
 const w = window as unknown as Win;
@@ -305,6 +402,12 @@ let lastLoop = -1;
 const costs: number[] = [];
 function render() {
   if (q.get('sheet')) return sheet();
+  if (BENCH) {
+    benchFrame(t);
+    present();
+    w.__frames = (w.__frames ?? 0) + 1;
+    return;
+  }
   if (q.get('boss')) {
     bossFrame(t);
     present();

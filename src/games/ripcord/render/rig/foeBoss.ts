@@ -1,11 +1,11 @@
 // RIPCORD v3 Bestiary: bosses in the pixel stage. The Archbishop is the gold cathedral on insect legs (cutout from
 // the Grok sheet): it scuttles on a tripod gait from its world motion, rears back as its bell swings wide and slams
 // down with a clang, slumps onto cracked knees, its heart swells as the
-// armor falls, burst pipes vent steam, the tiny furious priest rides the porch, hits flash it white, shake it and
+// armor falls, burst pipes vent steam, the tiny furious priest rides the porch, hits flash its outline, shake it and
 // knock gold plates off, and it dies split in two with legs and pipes flying. Elites (concept 19 cutouts) breathe,
 // crack, buckle and recoil, and are cleaved like the commons. Drawn at the origin (feet), `u` art px per unit.
 import type { BossView } from '../../sim/boss';
-import { hasArt } from './foeArt';
+import { hasArt, type ArtMode } from './foeArt';
 import { drawFx } from './fxAtlas';
 import { artBit, artHalf, artSprite, type Sprite } from './foeSprites';
 import { BELL_PIVOT, bellAngle, BossGait, inBell, legWarp, type LegPose } from './foeBossWarp';
@@ -18,8 +18,11 @@ export type BossPose = {
   armor: number;
   /** 0..1 slump onto the knees (Archbishop). */
   slump: number;
-  /** Seconds since the last hit landed (-1 none recent). */
+  /** Seconds since the last hit landed on the show clock (-1 none recent): the stagger holds through a hitstop. */
   hitS: number;
+  /** Real seconds since the first frame that drew the hit (the one lighter frame is that frame alone; a hitstop never
+   *  stretches it). */
+  flashS?: number;
   phase: 'first' | 'second';
   /** Seconds since death (-1 alive). */
   dying: number;
@@ -45,11 +48,17 @@ export const bossGait = new BossGait();
 /** Map the sim's view to a pose. `hitAt` = sim time of the latest blow on the boss (an fx), else -1. `clock` drives
  *  the idle, telegraph and toll loop: pass the show clock (it stops in hitstop, so a freeze holds the boss too). */
 export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = -1, clock = t): BossPose {
+  // the blow's reaction runs on the show clock from the moment it landed, so the stagger, shake and chips hold in the
+  // hitstop with everything else (review iter 3, #10)
+  if (hitAt !== hitMemo.at) hitMemo = { at: hitAt, clock: clock - Math.max(0, t - hitAt), t0: t };
+  const hs = clock - hitMemo.clock;
+  const live = hitAt >= 0 && t - hitAt < 1.2 && hs < 0.8;
   return {
     t: clock,
     armor: v.armor,
     slump: v.slump,
-    hitS: hitAt >= 0 && t - hitAt < 0.8 ? t - hitAt : -1,
+    hitS: live ? Math.max(0, hs) : -1,
+    flashS: live ? t - hitMemo.t0 : -1,
     phase: v.phase === 'second' ? 'second' : 'first',
     dying: v.slainAt >= 0 ? t - v.slainAt : -1,
     facing,
@@ -60,6 +69,13 @@ export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = 
     heart: v.heart,
     fled: v.fledAt >= 0 ? t - v.fledAt : -1,
   };
+}
+
+let hitMemo = { at: -1, clock: 0, t0: 0 };
+/** The hit frame and hold modes: one lighter frame inside a white outline, then a pale outline through the hold. */
+function hitMode(p: BossPose): ArtMode {
+  if (motion <= 0 || p.hitS < 0) return 'plain';
+  return (p.flashS ?? p.hitS) < 0.03 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
 }
 
 const hash = (n: number) => {
@@ -257,8 +273,8 @@ const HEART: [number, number] = [0.565, 0.545];
 function archbishop(g: G, p: BossPose, u: number) {
   const d = p.dying;
   if (d > 2.6) return;
-  const flash = motion > 0 && p.hitS >= 0 && p.hitS < 0.07;
-  const spr = artSprite('archbishop', u, flash ? 'flash' : 'plain')!;
+  const flash = hitMode(p);
+  const spr = artSprite('archbishop', u, flash)!;
   const W = spr.w,
     H = spr.h;
   const ox = -spr.ax,
@@ -317,7 +333,7 @@ function archbishop(g: G, p: BossPose, u: number) {
   // the heart: a lub-dub, faster as it is exposed and racing through the telegraph; each lub pops it and sends a
   // dotted ring of light out
   const heart = p.heart ?? 1 - p.armor;
-  const hs = artSprite('archHeart', u, flash ? 'flash' : 'plain');
+  const hs = artSprite('archHeart', u, flash);
   if (hs) {
     const rs = rearS(p.t);
     const hz = rs >= 0 ? 3.2 : [1.1, 1.35, 1.7, 2.1][Math.min(3, Math.floor(heart * 4))];
@@ -361,14 +377,14 @@ function archbishop(g: G, p: BossPose, u: number) {
     for (let s = 0; s < 4; s++) {
       const age = (p.t * 0.9 + s / 4 + i * 0.21) % 1;
       const r = 1 + Math.round(age * 3);
-      g.fillStyle = age < 0.5 ? '#f4e9ff' : '#ad88de';
+      g.fillStyle = age < 0.5 ? '#e6e2da' : '#9c968e';
       g.globalAlpha = 1 - age;
       g.fillRect(Math.round(x + Math.sin(age * 6 + i) * 2 - r), Math.round(y - age * H * 0.25 - r), r * 2, r * 2);
     }
     g.globalAlpha = 1;
   }
   // the tiny furious priest on the porch
-  const pr = artSprite('archPriest', u, flash ? 'flash' : 'plain');
+  const pr = artSprite('archPriest', u, flash);
   if (pr) {
     const shakeFist = Math.floor(p.t * 6) % 2;
     g.drawImage(pr.c, Math.round(ox + W * 0.16 - pr.ax), Math.round(oy + by + H * 0.6 - pr.ay - shakeFist));
@@ -386,7 +402,7 @@ function archbishop(g: G, p: BossPose, u: number) {
       const k = age / 0.3;
       const R = Math.round(H * (0.13 + k * 0.3));
       const n = Math.max(4, Math.round(R * 0.9));
-      g.fillStyle = k < 0.4 ? '#fff6e0' : '#c9a8ff';
+      g.fillStyle = k < 0.4 ? '#f2e6c8' : '#bca878';
       const s2 = k < 0.45 ? 2 : 1;
       for (const side of [0, Math.PI])
         for (let a = 0; a < n; a++) {
@@ -418,13 +434,7 @@ function archbishop(g: G, p: BossPose, u: number) {
 function archDeath(g: G, spr: Sprite, p: BossPose, u: number, d: number) {
   const W = spr.w,
     H = spr.h;
-  // magenta flash field on the blow, then the cathedral splits down the nave and the halves topple apart
-  if (d < 0.12 && motion) {
-    g.fillStyle = '#ff4aa8';
-    g.globalAlpha = 0.5 * (1 - d / 0.12);
-    g.fillRect(-4096, -4096, 8192, 8192);
-    g.globalAlpha = 1;
-  }
+  // the cathedral splits down the nave and the halves topple apart (no full-stage flash: photosensitivity)
   for (const side of [1, -1] as const) {
     const half = artHalf('archbishop', u, Math.PI / 2 - 0.12, H / u / 2, side, false);
     if (!half) continue;
@@ -451,7 +461,7 @@ function archDeath(g: G, spr: Sprite, p: BossPose, u: number, d: number) {
     if (sp) g.drawImage(sp.c, Math.round(x - sp.ax), Math.round(y - sp.ay));
   }
   // the heart rises, throbs and bursts
-  const hs = artSprite('archHeart', u, d > 1.1 && Math.floor(d * 20) % 2 ? 'flash' : 'plain');
+  const hs = artSprite('archHeart', u, d > 1.1 && Math.floor(d * 8) % 2 ? 'tint' : 'plain');
   if (hs && d < 1.4) {
     const sc = 1 + d * 0.5;
     g.drawImage(hs.c, Math.round(-hs.w * sc / 2), Math.round(-H * 0.5 - d * u * 0.8 - (hs.h * sc) / 2), Math.round(hs.w * sc), Math.round(hs.h * sc));
@@ -476,8 +486,7 @@ const CHIPS: Record<string, string[]> = {
 function elite(g: G, look: BossLook, p: BossPose, u: number) {
   const d = p.dying;
   if (d > 2.4) return;
-  const flash = motion > 0 && p.hitS >= 0 && p.hitS < 0.07;
-  const spr = artSprite(look, u, flash ? 'flash' : 'plain')!;
+  const spr = artSprite(look, u, hitMode(p))!;
   g.scale(p.facing === 1 ? 1 : -1, 1);
   if (d >= 0) {
     // cleaved on the diagonal: the top slides off and spins, the legs buckle

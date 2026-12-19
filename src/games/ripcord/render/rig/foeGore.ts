@@ -9,7 +9,7 @@
 import type { FoePlace, Level, RunFrame, Solid, Strike, StrikeKind } from '../run/types';
 import { DIR, foeHold } from '../run/strikes';
 import { BIT_R, cutOf, HEAVY, procOf, RECIPES, ROLLS, type PieceName } from './foeBits';
-import { artEntry, bodyArt, hasArt, rawArt } from './foeArt';
+import { artEntry, bodyArt, flashMode, hasArt, holdMode, isBig, rawArt } from './foeArt';
 import { drawFx, type FxName, type FxPivot } from './fxAtlas';
 import { lookOf, SPECS, type Look, type Pose } from './foeKinds';
 import { M } from './foePix';
@@ -870,7 +870,8 @@ export class Gore {
       if (b.rest && !b.pop) continue;
       if (b.pop) {
         const [sx, sy] = toStage(b.x, b.y);
-        const s = artSprite(bodyArt(b.look, b.pose.armor), u, 'flash') ?? foeSprite(b.look, { ...b.pose, anim: 'flinch' }, u, true);
+        const pn = bodyArt(b.look, b.pose.armor);
+        const s = artSprite(pn, u, flashMode(pn)) ?? foeSprite(b.look, { ...b.pose, anim: 'flinch' }, u, true);
         g.save();
         g.translate(Math.round(sx), Math.round(sy));
         g.scale(b.facing, 1);
@@ -906,9 +907,10 @@ export class Gore {
     const flashing = frame.t < d.flashUntil;
     const motion = clamp01(this.motion);
     // one or two frames of its own silhouette in white, then the hurt pose in its own colours for the rest of the hold
-    const white = flashing && frame.t < d.whiteUntil;
     const name = bodyArt(d.look, d.armor);
-    const s = artSprite(name, u, white ? 'flash' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, white);
+    // a big body's lighter hit frame is a single frame (it never goes white)
+    const white = flashing && frame.t < (isBig(name) ? Math.min(d.whiteUntil, d.start + 0.03) : d.whiteUntil);
+    const s = artSprite(name, u, white ? flashMode(name) : flashing ? holdMode(name) : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, white);
     const rk = flashing ? 0 : clamp01((frame.t - d.flashUntil) / Math.max(1e-3, RECOIL[d.weight as 1 | 2 | 3] * (motion > 0 ? 1 : 0.5)));
     const e = 1 - (1 - rk) ** 3;
     const recoil = (0.12 + 0.06 * d.weight) * (motion > 0 ? 1 : 0.5) * e;
@@ -924,7 +926,7 @@ export class Gore {
     const lean = white ? 0.04 : 0.16 + 0.16 * e;
     g.transform(1, 0, d.dir * lean * motion, 1, 0, 0);
     g.scale(d.facing, 1);
-    if (white || !hurt || !drawPuppet(g, name, u, 'plain', hurtPose(d.dir * d.facing, 1))) g.drawImage(s.c, -s.ax, -s.ay);
+    if (white || !hurt || !drawPuppet(g, name, u, flashing ? holdMode(name) : 'plain', hurtPose(d.dir * d.facing, 1))) g.drawImage(s.c, -s.ax, -s.ay);
     g.restore();
   }
 

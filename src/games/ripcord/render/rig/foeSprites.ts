@@ -87,6 +87,7 @@ export function bitSprite(bit: Bit, u: number, a: number, v = 0): Sprite {
 
 export function releaseFoeSprites(): void {
   cache.clear();
+  rs.clear();
   scale = 0;
 }
 export const foeSpriteCount = () => cache.size;
@@ -100,6 +101,24 @@ function canvasRGBA(data: Uint8ClampedArray, w: number, h: number): HTMLCanvasEl
   return c;
 }
 
+/** One resample per cutout, mode and scale (parts, halves and the whole body share it). */
+const rs = new Map<string, ReturnType<typeof resample>>();
+let rsScale = 0;
+function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u: number, mode: ArtMode) {
+  if (rsScale !== scale) {
+    rs.clear();
+    rsScale = scale;
+  }
+  const key = `${name}|${mode}`;
+  let r = rs.get(key);
+  if (!r) {
+    if (rs.size > 400) rs.clear();
+    r = resample(raw, u / raw.ref, mode, true, name);
+    rs.set(key, r);
+  }
+  return r;
+}
+
 /** A cutout body/part at stage scale (null until the art has loaded). `ax` may be overridden (frame alignment). */
 export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Sprite | null {
   const raw = rawArt(name);
@@ -108,7 +127,7 @@ export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Spr
   const key = `A|${name}|${mode}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const r = resample(raw, u / raw.ref, mode, true, name);
+  const r = resampled(name, raw, u, mode);
   return remember(key, { c: canvasRGBA(r.data, r.w, r.h), ax: r.ax, ay: r.ay, w: r.w, h: r.h });
 }
 
@@ -121,7 +140,7 @@ export function artHalf(name: string, u: number, angle: number, midY: number, si
   const key = `AH|${name}|${q}|${side}|${oil ? 1 : 0}`;
   const hit = cache.get(key) as Half | undefined;
   if (hit) return hit;
-  const r = resample(raw, u / raw.ref, 'plain', true, name);
+  const r = resampled(name, raw, u, 'plain');
   const a = (q / 8) * Math.PI;
   const s = splitRGBA(r.data, r.w, r.h, r.ax, r.ay - midY * u, Math.sin(a), -Math.cos(a), side, oil);
   return remember(key, { c: canvasRGBA(s.data, r.w, r.h), ax: r.ax, ay: r.ay, w: r.w, h: r.h, px: s.px, py: s.py });
@@ -173,7 +192,7 @@ export function partSprite(name: string, i: number, u: number, mode: ArtMode = '
   const hit = cache.get(key) as PartSprite | undefined;
   if (hit) return hit;
   const scale = u / raw.ref;
-  const r = resample(raw, scale, mode, true, name);
+  const r = resampled(name, raw, u, mode);
   const { w: W, h: H } = r;
   const pad = 1;
   const p = parts[i];

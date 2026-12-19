@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { resample, SHIELDS, splitRGBA, stripShield, type Raw } from './foeArt';
+import { flashMode, holdMode, hsv, quantise, resample, SHIELDS, splitRGBA, stripShield, VALUE_CAP, type Raw } from './foeArt';
 import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
+import { bossPoseOf } from './foeBoss';
+import type { BossView } from '../../sim/boss';
 
 const solids: Solid[] = [
   { id: 1, kind: 'floor', x0: -5, x1: 5, top: 0, bottom: -2, variant: 0 },
@@ -100,30 +102,98 @@ describe('cutout resampling', () => {
     expect(at(30, 30)).toEqual([200, 150, 60, 255]); // above the shield untouched
     expect(k.data[(60 * W + 5) * 4 + 3]).toBe(255); // the source raw is not mutated
   });
-  it('gives each faction its own palette and rim from the same tan source', () => {
-    // one tan block, resampled plain under each faction name (no name: the shared rose rim, the baseline)
-    const tan: Raw = { data: new Uint8ClampedArray(8 * 8 * 4), w: 8, h: 8, ax: 4, ay: 8, ref: 8, cx: 4 };
-    for (let i = 0; i < 64; i++) tan.data.set([196, 160, 104, 255], i * 4);
-    const px = (name: string, x: number, y: number) => {
-      const r = resample(tan, 1, 'plain', true, name);
+  it('gives each faction its own palette, none in the hero\'s colours or violet', () => {
+    // one tan block and one violet block, resampled plain under each faction name (no name: the untoned baseline)
+    const block = (c: number[]): Raw => {
+      const r: Raw = { data: new Uint8ClampedArray(8 * 8 * 4), w: 8, h: 8, ax: 4, ay: 8, ref: 8, cx: 4 };
+      for (let i = 0; i < 64; i++) r.data.set([...c, 255], i * 4);
+      return r;
+    };
+    const tan = block([196, 160, 104]),
+      violet = block([120, 70, 170]);
+    const px = (src: Raw, name: string, x: number, y: number) => {
+      const r = resample(src, 1, 'plain', true, name);
       return [...r.data.subarray((y * r.w + x) * 4, (y * r.w + x) * 4 + 3)];
     };
-    const sat = (c: number[]) => (Math.max(...c) - Math.min(...c)) / Math.max(...c);
-    const base = px('', 4, 4);
-    expect(sat(base)).toBeGreaterThan(0.4); // the untoned source stays warm tan
-    expect(sat(px('monk-idle', 4, 4))).toBeLessThan(0.15); // porcelain
-    expect(sat(px('hound-idle', 4, 4))).toBeLessThan(0.2); // cold iron
-    const lilac = px('acolyte-idle', 4, 4);
-    expect(lilac[2]).toBeGreaterThan(lilac[1] + 20); // lilac smoke
-    const bronze = px('brute-idle', 4, 4);
-    expect(bronze[2]).toBeLessThan(base[2]); // deeper than the gold
-    // the rim on the top edge follows the faction: the hound's is cold, the shared one rose
-    const rimBase = px('', 4, 1),
-      rimHound = px('hound-idle', 4, 1);
+    const base = px(tan, '', 4, 4);
+    expect(hsv(base)[1]).toBeGreaterThan(0.4); // the untoned source stays warm tan
+    const monk = hsv(px(tan, 'monk-idle', 4, 6));
+    expect(monk[0]).toBeGreaterThan(28); // ochre sackcloth
+    expect(monk[0]).toBeLessThan(52);
+    expect(hsv(px(violet, 'acolyte-idle', 4, 4))[1]).toBeLessThan(0.15); // ash grey robes
+    const knight = px(tan, 'knight-idle', 4, 4);
+    expect(hsv(knight)[1]).toBeLessThan(0.2); // pewter plate
+    expect(knight[2]).toBeGreaterThan(knight[0]);
+    expect(hsv(px(tan, 'hound-idle', 4, 4))[1]).toBeLessThan(0.25); // cold iron
+    const brute = px(tan, 'brute-idle', 4, 4);
+    expect(hsv(brute)[0]).toBeLessThan(28); // rust copper, redder than the gold
+    // no faction, fodder or prop keeps a violet body
+    for (const name of ['monk-idle', 'acolyte-idle', 'knight-idle', 'hound-idle', 'wraith-idle', 'brute-idle', 'novice-idle', 'rat-idle', 'reliquary', 'archbishop']) {
+      const [h, sat] = hsv(px(violet, name, 4, 4));
+      expect(sat > 0.15 && h >= 248 && h < 335, name).toBe(false);
+    }
+    // the rim on the top edge follows the faction: the hound's is cold
+    const rimHound = px(tan, 'hound-idle', 4, 1);
     expect(rimHound[2]).toBeGreaterThan(rimHound[0]);
-    expect(rimBase[0]).toBeGreaterThan(rimBase[2]);
-    // the hit frames stay the shared white and hurt pink whatever the faction
+    // the small body's white hit frame is the same whatever the faction
     expect(resample(tan, 1, 'flash', true, 'hound-idle').data).toEqual(resample(tan, 1, 'flash').data);
+  });
+  it('keeps every foe below the hero\'s ivory hood', () => {
+    const white: Raw = { data: new Uint8ClampedArray(10 * 10 * 4), w: 10, h: 10, ax: 5, ay: 10, ref: 10, cx: 5 };
+    for (let i = 0; i < 100; i++) white.data.set([250, 248, 240, 255], i * 4);
+    const L = (d: Uint8ClampedArray, k: number) => d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11;
+    for (const name of ['', 'monk-idle', 'acolyte-idle', 'knight-idle', 'brute-idle', 'market-saint', 'doll-idle', 'imp-idle']) {
+      const r = resample(white, 1, 'plain', true, name);
+      let max = 0;
+      for (let k = 0; k < r.data.length; k += 4) if (r.data[k + 3] === 255) max = Math.max(max, L(r.data, k));
+      expect(max, name).toBeLessThanOrEqual(VALUE_CAP + 18);
+    }
+  });
+  it('flashes big bodies as a lighter tint inside a white outline, small ones white', () => {
+    expect(flashMode('brute-idle')).toBe('tint');
+    expect(flashMode('archbishop')).toBe('tint');
+    expect(flashMode('rat-idle')).toBe('flash');
+    expect(holdMode('knight-idle')).toBe('edge');
+    const r = resample(raw, 0.5, 'tint', true, 'brute-idle'),
+      p = resample(raw, 0.5, 'plain', true, 'brute-idle');
+    const k = (15 * r.w + 10) * 4;
+    const L = (d: Uint8ClampedArray, i: number) => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    expect(L(r.data, k)).toBeGreaterThan(L(p.data, k) + 20); // lighter than plain
+    expect(L(r.data, k)).toBeLessThan(225); // but never the white blob
+    let edge = -1;
+    for (let x = 0; x < r.w; x++) if (r.data[(15 * r.w + x) * 4 + 3] === 254) {
+      edge = (15 * r.w + x) * 4;
+      break;
+    }
+    expect(L(r.data, edge)).toBeGreaterThan(230); // the white outline
+  });
+  it('quantises a soft gradient to a few crisp ramps', () => {
+    const g: Raw = { data: new Uint8ClampedArray(30 * 30 * 4), w: 30, h: 30, ax: 15, ay: 30, ref: 30, cx: 15 };
+    for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) g.data.set([60 + x * 4, 50 + y * 3, 40 + x * 2, 255], (y * 30 + x) * 4);
+    const soft = resample(g, 1, 'plain', false);
+    const cols = new Set<string>();
+    for (let k = 0; k < soft.data.length; k += 4) if (soft.data[k + 3] === 255) cols.add(soft.data.subarray(k, k + 3).join());
+    // the inner body (before the rim) is a handful of ramps, not 900 shades
+    expect(cols.size).toBeLessThan(40);
+    const flat = new Uint8ClampedArray(soft.data);
+    quantise(flat, 6);
+    const c2 = new Set<string>();
+    for (let k = 0; k < flat.length; k += 4) if (flat[k + 3] === 255) c2.add(flat.subarray(k, k + 3).join());
+    expect(c2.size).toBeLessThanOrEqual(6);
+  });
+  it('paints the hound\'s red eye 2 px wide with a hot core', () => {
+    const W = 40,
+      H = 24;
+    const hd: Raw = { data: new Uint8ClampedArray(W * H * 4), w: W, h: H, ax: 20, ay: H, ref: 40, cx: 20 };
+    for (let i = 0; i < W * H; i++) hd.data.set([70, 72, 80, 255], i * 4);
+    hd.data.set([220, 30, 40, 255], (6 * W + 32) * 4); // a single red source pixel in the head
+    const r = resample(hd, 1, 'plain', true, 'hound-idle');
+    const at = (x: number, y: number) => [...r.data.subarray((y * r.w + x) * 4, (y * r.w + x) * 4 + 3)];
+    expect(at(33, 7)).toEqual([255, 210, 190]);
+    expect(at(32, 7)[0]).toBe(255);
+    // a plain iron body elsewhere is untouched by the eye
+    const none = resample(hd, 1, 'plain', true, 'brute-idle');
+    expect([...none.data.subarray((7 * none.w + 33) * 4, (7 * none.w + 33) * 4 + 3)]).not.toEqual([255, 210, 190]);
   });
   it('splits with a centroid on the kept side', () => {
     const r = resample(raw, 1, 'plain', false);
@@ -316,5 +386,20 @@ describe('boss pose', () => {
     const q = bossPoseOf({ ...v, scars: [] }, 12, 11.9, -1, 7.5);
     expect(q.t).toBe(7.5);
     expect(q.hitS).toBeCloseTo(0.1);
+  });
+});
+
+describe('boss pose', () => {
+  it('holds the blow\'s stagger through a hitstop (show clock) while the tint stays one real frame', () => {
+    const v = { armor: 1, slump: 0, phase: 'first', slainAt: -1, fledAt: -1, knees: 0, kneesMax: 3, pipes: 0, pipesMax: 4, heart: 0 } as unknown as BossView;
+    // the blow lands at t = 10 with the show clock at 8; the show clock then stops for 0.2 s of hitstop
+    const a = bossPoseOf(v, 10.0, 10, -1, 8.0);
+    const b = bossPoseOf(v, 10.2, 10, -1, 8.0);
+    expect(a.hitS).toBe(0);
+    expect(b.hitS).toBe(0); // frozen with the stage
+    expect(b.flashS).toBeCloseTo(0.2); // the tint frame is long over
+    // and it resumes when the show clock moves again (baseline: it is not stuck at zero)
+    expect(bossPoseOf(v, 10.3, 10, -1, 8.1).hitS).toBeCloseTo(0.1);
+    expect(bossPoseOf(v, 10.3, -1, -1, 8.1).hitS).toBe(-1);
   });
 });

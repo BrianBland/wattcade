@@ -4,7 +4,7 @@
 // through `drawFoeFx` (back = decals, front = halves/pieces/confetti). Run calls both layers once per frame.
 import type { FoePlace, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
-import { bodyArt, hasArt, rawArt } from './foeArt';
+import { bodyArt, flashMode, hasArt, holdMode, isBig, rawArt } from './foeArt';
 import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
@@ -18,7 +18,7 @@ type Extra = { armor?: boolean; ally?: boolean };
 export const gore = new Gore();
 /** Fodder and breakable deaths (they feed the gore world). */
 export const litter = new Litter(gore);
-type Track = { reaction: FoePlace['reaction']; seen: number; armor?: boolean };
+type Track = { reaction: FoePlace['reaction']; seen: number; armor?: boolean; /** when this reaction was first drawn */ at?: number };
 const tracks = new Map<number, Track>();
 let motion = 1;
 
@@ -79,7 +79,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     else if (foe.reaction === 'flinch' || foe.reaction === 'launched') gore.hit(foe, frame, armor);
     // the templar's shield breaking (armor true → false while alive) knocks the kite off in two halves
     if (tr && tr.armor && !armor && look === 'knight' && foe.reaction !== 'dead') gore.shieldOff(foe, frame);
-    tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t, armor });
+    tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t, armor, at: frame.t });
   } else {
     if (tr.armor && !armor && look === 'knight' && foe.reaction !== 'dead') gore.shieldOff(foe, frame);
     tr.seen = frame.t;
@@ -97,7 +97,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   const flash = motion > 0 && foe.reaction === 'flinch' && foe.reactionS < Math.max(1 / 30, hold);
   const dir = foe.x >= frame.hero.x ? 1 : -1;
   if (hasArt(`${look}-idle`)) {
-    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir, armor);
+    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir, armor, tracks.get(foe.id)?.at === frame.t);
     return;
   }
   const { anim, f } = frameOf(foe, look);
@@ -141,11 +141,11 @@ type Cut = { raised: boolean; legs: number; hz: number; float?: boolean; quad?: 
 /** raised: the sheet's attack frame is the weapon held high (a wind-up), else it is the blow itself. */
 const CUT: Partial<Record<Look, Cut>> = {
   monk: { raised: false, legs: 0.26, hz: 1.7, smear: '#fff1ce' },
-  acolyte: { raised: false, legs: 0.22, hz: 1.4, smear: '#d6bbff' },
-  knight: { raised: true, legs: 0.34, hz: 1.4, smear: '#e6e8f6' },
+  acolyte: { raised: false, legs: 0.22, hz: 1.4, smear: '#c8dc8e' },
+  knight: { raised: true, legs: 0.34, hz: 1.4, smear: '#cfeee2' },
   hound: { raised: false, legs: 0.42, hz: 2.6, quad: true, smear: '#ffffff' },
   wraith: { raised: true, legs: 0.3, hz: 0.9, float: true, smear: '#8af8fb' },
-  brute: { raised: true, legs: 0.3, hz: 1.1, smear: '#ffd27a' },
+  brute: { raised: true, legs: 0.3, hz: 1.1, smear: '#ffc08a' },
 };
 type CutPose = { img: 'idle' | 'attack'; lean: number; sx: number; sy: number; dx: number; dy: number; legs: number; smear: number; shake: number };
 
@@ -231,7 +231,8 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
 
 /** The censer's lid in each acolyte cutout (source px at the art's ref scale). */
 const CENSER: Record<'idle' | 'attack', readonly [number, number]> = { idle: [72, 60], attack: [90, 42] };
-const SMOKE = ['#efe2ff', '#c9b0ea', '#a184c9'];
+/** Sickly green incense (the acolyte's ash robes carry no colour of their own). */
+const SMOKE = ['#d6eaa0', '#a6c46a', '#71904a'];
 /** Incense curling up off the censer and drifting back: stepped pixel puffs that thin out in a dither (no alpha). */
 function censerSmoke(g: G, spr: Sprite, ax: number, img: 'idle' | 'attack', u: number, t: number, id: number) {
   const raw = rawArt(`acolyte-${img}`);
@@ -266,18 +267,21 @@ function alignedAx(look: Look, img: 'idle' | 'attack', spr: Sprite, u: number): 
   return Math.round((ra.cx + (ri.ax - ri.cx) * (look === 'hound' ? 0.4 : 1)) * (u / ra.ref)) + 1;
 }
 
-function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number, armor = true) {
+function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number, armor = true, first = false) {
   const c = CUT[look]!;
   const spec = SPECS[look];
   const P = cutPose(c, foe, frame.t);
   const st = strikeFor(foe.id, frame.strikes, frame.t);
   const w = st?.weight ?? 1;
   const hold = foe.reaction === 'flinch' && st ? foeHold(st, motion) : 0;
-  // its own silhouette in white for one frame (two on a heavy blow), then the hurt pose in its own colours
-  const white = flash && foe.reactionS < (w >= 2 ? 0.066 : 0.034);
+  // its own silhouette in white for one frame (two on a heavy blow), then the hurt pose in its own colours; a big
+  // body never goes white: one lighter frame inside a white outline, then its own colours inside a pale one
+  const big = isBig(look);
+  const white = flash && (big ? first : foe.reactionS < (w >= 2 ? 0.066 : 0.034));
   const hurt = flash && !white;
-  const mode = white ? 'flash' : ally ? 'ally' : 'plain';
-  const spr = artSprite(bodyArt(look, armor, P.img), u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
+  const name0 = bodyArt(look, armor, P.img);
+  const mode = white ? flashMode(name0) : ally ? 'ally' : hurt ? holdMode(name0) : 'plain';
+  const spr = artSprite(name0, u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
   const ax = alignedAx(look, P.img, spr, u);
   g.save();
   snap(g);
@@ -311,7 +315,7 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   g.scale(foe.facing, 1);
   // puppet poses: the hurt pose bends it back at the joints; a launched body flails its limbs
   const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : foe.reaction === 'launched' ? flailPose(foe.reactionS, foe.id) : null;
-  if (puppet && drawPuppet(g, bodyArt(look, armor), u, ally ? 'ally' : 'plain', puppet)) {
+  if (puppet && drawPuppet(g, bodyArt(look, armor), u, ally ? 'ally' : hurt ? holdMode(look) : 'plain', puppet)) {
     g.restore();
     telegraph(g, foe, spec.head, u);
     return;

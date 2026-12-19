@@ -1,6 +1,7 @@
 // RIPCORD v3 Rite: the kill chain, as canon has it: the red chain hooked to the hero's spine, a verlet rope in world
-// space trailing behind him (longer as it fills, ~3 u at a dozen kills), swinging with his flips and dragging along
-// the platform when he runs, with small threaded trophies (masks, helms, fangs, hubcap halos, wisps: 5–6 art px).
+// space trailing behind him (longer as it fills, 1.7 u at a dozen kills: it trails him, it never competes with him),
+// swinging with his flips and dragging along the platform when he runs, with small threaded trophies (masks, helms,
+// fangs, hubcap halos, wisps: 5–6 art px).
 // It hangs from the tip of the rig's own short spine chain, is drawn behind the actors, and never leaves him.
 //
 // The Rip whips it out: the chain snaps forward over his shoulder and threads a line through the trophies and then
@@ -11,7 +12,7 @@ import { blit, bitmap, line, px, type Bitmap } from './pix';
 import { S, clamp01, floorAt, hash, type Ctx, type RiteFrame } from './ctx';
 
 /** Trophies drawn on the chain: the newest ones, spaced so each one reads (the sim caps the chain at 24). */
-export const CHAIN_SHOWN = 10;
+export const CHAIN_SHOWN = 6;
 /** The Rip: seconds to the first burst, and between bursts in the sim's order. */
 export const RIP_LEAD = 0.12;
 export const RIP_STEP = 0.06;
@@ -38,7 +39,7 @@ const STEP = 1 / 120;
 const GRAV = 16;
 const DRAG = 1.1;
 /** Chain length (u) for a count of threaded kills. */
-export const chainLength = (count: number) => (count <= 0 ? 0 : 1.2 + 1.9 * Math.min(1, count / 12));
+export const chainLength = (count: number) => (count <= 0 ? 0 : 0.7 + 1.0 * Math.min(1, count / 12));
 
 const RED = '#d62645',
   DARK = '#7a142c',

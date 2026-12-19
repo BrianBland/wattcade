@@ -28,9 +28,12 @@ import {
 const TAU = Math.PI * 2;
 /** Striking range the route aims to arrive in, behind a foe (u). */
 const ENGAGE_AT = 1.3;
-/** Air time (s) past which a move starts to cost, and past which it is out (only chains hang longer). */
-const AIR_SOFT = 0.62,
-  AIR_HARD = 1.05;
+/** Air time (s) past which a move starts to cost, and past which it is out (only chains hang longer): every airborne
+ *  beat comes down onto something within about 0.6 s. */
+const AIR_SOFT = 0.42,
+  AIR_HARD = 0.62;
+/** Score cost per second of air on every jump (× 1.6 in recovery, × 1 in work). */
+const AIR_COST = 2.6;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
@@ -409,10 +412,10 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     };
     /** Dead air: long hangs and high arcs over nothing cost (more in recovery, where the run should flow). */
     const hang = (air: number, apex: number, base: number) =>
-      Math.max(0, air - AIR_SOFT + 0.2 * (1 - w)) * (2.5 + 2.5 * (1 - w)) + Math.max(0, apex - base - 2.1) * 1.1 + (air > AIR_HARD ? 4 : 0);
+      Math.max(0, air - AIR_SOFT + 0.12 * (1 - w)) * (4 + 4 * (1 - w)) + Math.max(0, apex - base - 1.8) * 1.4 + (air > AIR_HARD ? 5 : 0);
     const heightScore = (ly: number, y0: number) => {
       const d = (ly - y0) / TIER;
-      return (d > 0 ? d * (0.2 + 0.9 * w) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
+      return (d > 0 ? d * (0.2 + 0.6 * w) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
     };
     const takeoffs: number[] = [];
     for (const back of [0, 0.7, 1.6, 2.8, 4.2]) {
@@ -489,7 +492,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               tag = 'double';
             } else continue;
             const built = plan;
-            const style = Math.min(air, AIR_SOFT) * (0.35 + 1.3 * w) + (flips ? 0.35 + 0.5 * w : 0) + (tag === 'double' ? 0.05 + 0.15 * w : 0);
+            const style = Math.min(air, AIR_SOFT) * (0.15 + 0.7 * w) + (flips ? 0.25 + 0.35 * w : 0) + (tag === 'double' ? 0.1 * w : 0);
             const calm = (1 - w) * (Math.max(0, air - 0.45) * 1.6 + Math.abs(dy) * 0.14 + flips * 0.6 + (tag === 'double' ? 0.7 : 0));
             const v1 = tag === 'double' ? JUMP_V : vy;
             const dbAt = (JUMP_V / GRAV) * 0.82;
@@ -518,7 +521,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               recent(tag) -
               runPenalty(xt) +
               dx * 0.03 -
-              (same ? 0.35 : 0) +
+              // Every second in the air costs (floaty air reads as drifting): leaps are for chasms and tier changes.
+              air * AIR_COST * (1.6 - 0.6 * w) -
+              (same ? 0.75 - 0.25 * w : 0) +
               (hash(lx * 3.1, T.id + decisions) - 0.5) * 0.35;
             out.push({ score, tag, build: () => [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), ...built] });
             break; // one speed per (xt, lx) is enough
@@ -531,7 +536,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     for (const Wl of near) {
       const h = Wl.top - yAt(Math.min(edge, Wl.x0));
       if (h < 0.9 || h > 5.4 || Wl.x0 < xa + HALF - 0.02 || Wl.x0 > edge + HALF + 3.4) continue;
-      if (Wl.x1 - Wl.x0 < 1.0) continue;
+      if (Wl.x1 - Wl.x0 < 0.6) continue;
+      // A pillar too thin to stand on can still be run up and popped clean over (never mantled onto).
+      const thin = Wl.x1 - Wl.x0 < 0.7;
       const fx = Wl.x0;
       const xts = [edge - 0.9 + HALF, edge - 1.6 + HALF, edge - 2.4 + HALF, xa, edge]
         .map((x) => Math.min(x, edge, fx - HALF))
@@ -571,7 +578,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
             break;
           }
         }
-        if (!tag && reachTop > Wl.top - 1.05) {
+        if (!tag && !thin && reachTop > Wl.top - 1.05) {
           const yl = Math.min(Wl.top - 0.95, reachTop - 0.05);
           const disc = Math.max(0, wv * wv - 2 * WALL_G * (yl - pc.y));
           const tw = Math.max(0.05, (wv - Math.sqrt(disc)) / WALL_G);
@@ -763,12 +770,12 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const xt = Math.min(edge, xa + 0.4 + 0.8 * hash(xa, decisions + 3));
         const len = v * dur;
         if (xt + len > edge - 0.6 || (ga.blocker && xt + len > ga.blocker.solid.x0 - HALF - 1.2)) continue;
+        // Along the ground chain, across flush seams (the clearance check keeps the low body out of steps).
         const surf = surfAt(ga.chain, xt);
-        if (xt + len > surf.x1 - 0.05) continue;
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
-        built.push(groundSeg(move, surf, xt, v, dur, spin));
+        built.push(groundSeg(move, surf, xt, v, dur, spin, false, undefined, ga.chain.slice(ga.chain.indexOf(surf))));
         built.push(openRun(surf, xt + len, v, ga.chain.slice(ga.chain.indexOf(surf))));
-        const score = -0.2 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + engage(xt + len, xt + len, topAt(surf, xt + len)) + (hash(xt, 11) - 0.5) * 0.2;
+        const score = 0.1 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + engage(xt + len, xt + len, topAt(surf, xt + len)) + (hash(xt, 11) - 0.5) * 0.2;
         out.push({ score, tag: move, build: () => built });
       }
     }
@@ -776,13 +783,15 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // 7) Keep running on flowing ground (the anti-flat penalty keeps this short in work).
     if (ga.chain.length > 1 || edge - xa > 3) {
       // Leave a run-up before the edge so the next decision still has take-off choices.
-      const target = Math.min(ga.chain.length > 1 ? ga.chain[0].x1 : edge - 3.2, xa + Math.max(1.5, (drive.speed || va) * maxRun() * 0.8));
+      // Sized by the run's own pace (slower while ahead of the sim) and what is left of the run budget, so a run is
+      // always an option: when the budget is spent the next decision has to move (a slide, a roll, a vault or a leap).
+      const target = Math.min(ga.chain.length > 1 ? ga.chain[0].x1 : edge - 3.2, xa + Math.max(0.9, runV * Math.max(0.35, maxRun() - before) * 0.9));
       if (target > xa + 0.8) {
         const s2 = surfAt(ga.chain, target);
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, Math.min(target, edge), ga.chain)];
         built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain.slice(ga.chain.indexOf(surfAt(ga.chain, built[0].xEnd!)))));
         const xe = Math.min(target, edge);
-        out.push({ score: -0.25 - runPenalty(target) * 1.2 + (1 - w) * 0.9 - recent('run') * 0.3 + engage(xe, xe, yAt(xe)), tag: 'run', build: () => built });
+        out.push({ score: 0.1 - runPenalty(target) * 1.2 + (1 - w) * 0.9 - recent('run') * 0.3 + engage(xe, xe, yAt(xe)), tag: 'run', build: () => built });
       }
     }
     return out;
@@ -838,7 +847,26 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
 
   /** Body height used for clearance checks by move: tucked in the air, low in slides and rolls. */
   const bodyFor = (m: Move) =>
-    m === 'slide' || m === 'roll' ? 0.42 : m === 'vault' ? 0.5 : m === 'flip' || m === 'double' || m === 'ledge' ? 0.55 : m === 'run' || m === 'sprint' || m === 'wallrun' ? BODY - 0.08 : 0.7;
+    m === 'slide' || m === 'roll' ? 0.42 : m === 'vault' ? 0.68 : m === 'flip' || m === 'double' || m === 'ledge' ? 0.55 : m === 'run' || m === 'sprint' || m === 'wallrun' ? BODY - 0.08 : 0.7;
+  /** Can a hero standing at x on this ground ever leave it forward? Headroom for a jump somewhere ahead, or an edge
+   *  that drops onto something. A slab low over the whole stretch with nothing below its end is a pocket: the only way
+   *  on would be the watchdog's haul up through the slab. */
+  function hasExit(surf: Solid, x: number) {
+    const ga = groundAhead(surf, x);
+    const near = solidsNear(x - 1, ga.edge + 10);
+    for (let xs = x; ; xs = Math.min(ga.edge, xs + 0.5)) {
+      if (!inside(near, xs, topAt(surfAt(ga.chain, xs), xs) + 0.002, BODY + 1.2, 0.04)) return true;
+      if (xs >= ga.edge) break;
+    }
+    if (ga.blocker) return false;
+    const y = topAt(ga.last, ga.edge);
+    for (const vx of [3, 6, 9]) {
+      const hit = sweep(near, ga.edge, y + 0.001, vx, 0, GRAV, 2.5, BODY, 1e-4, ga.chain);
+      if (hit && hit.type === 'top') return true;
+    }
+    return false;
+  }
+
   /** Sample a planned move list and refuse any that passes through the level. */
   function clear(list: readonly Seg[], strict = true) {
     const lo = list[0].x0 - 2;
@@ -869,8 +897,13 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         }
       }
     }
-    // Never land with no run-up in front of something low: it could only be cleared from a standstill.
+    // Never end on ground with no way forward.
     const tail = list[list.length - 1];
+    if (tail.kind === 'ground' && tail.elastic && !Number.isFinite(tail.xEnd!) && !hasExit(tail.surf!, tail.x0)) {
+      debug?.(`  ends in a pocket at ${tail.x0.toFixed(2)}`);
+      return false;
+    }
+    // Never land with no run-up in front of something low: it could only be cleared from a standstill.
     if (strict && tail.kind === 'ground' && tail.elastic && !Number.isFinite(tail.xEnd!)) {
       const ga = groundAhead(tail.surf!, tail.x0);
       if (ga.blocker && ga.blocker.kind !== 'wall' && ga.blocker.solid.x0 - HALF - tail.x0 < 1.15) {
@@ -1136,13 +1169,17 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const near = solidsNear(p.x - 1, p.x + 1);
     const buried = p.grounded && !!inside(near, p.x, p.y + 0.002, bodyFor(p.move), 0.09, 0.3);
     stuck.inS = buried ? stuck.inS + dt : 0;
-    if (p.x > stuck.x + 0.35 || drive.speed < 1.5) stuck = { x: p.x, t, inS: stuck.inS };
+    // Climbing a face or swinging on a chain is progress even with no x to show for it.
+    if (p.x > stuck.x + 0.35 || drive.speed < 1.5 || p.move === 'wallrun' || p.move === 'swing') stuck = { x: p.x, t, inS: stuck.inS };
     const stalled = t - stuck.t > 0.6;
     if (!stalled && stuck.inS < 0.15) return;
     const at = standAt(p.x + 1.6, 10);
     if (!at || at.x <= p.x) return;
     const top = topAt(at.surf, at.x);
-    const peak = Math.max(p.y, top) + 0.5;
+    // Over anything standing between here and there (a haul never passes through a pillar).
+    let over = Math.max(p.y, top);
+    for (const q of level.solids(p.x, at.x)) if (q.x1 > p.x + HALF && q.x0 < at.x - HALF && q.bottom < over + BODY) over = Math.max(over, q.top);
+    const peak = over + 0.5;
     const dur = clamp(0.22 + (at.x - p.x) * 0.04 + Math.abs(top - p.y) * 0.05, 0.25, 0.6);
     splice([
       { move: 'ledge', kind: 'ledge', dur, x0: p.x, y0: p.y, x1: at.x, y1: top, peak, xc: at.x - 0.05, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 },

@@ -37,8 +37,8 @@ export const SPEED_MIN = 0; // the hero idles when the rider stops
 /** Seconds of planned motion kept ahead of the clock. */
 export const HORIZON = 1.4;
 /** Longest flat run (s) the planner allows before a flourish, by intensity: easy → work. */
-export const MAX_RUN_EASY = 1.6;
-export const MAX_RUN_WORK = 0.55;
+export const MAX_RUN_EASY = 3.2;
+export const MAX_RUN_WORK = 0.85;
 
 /** Camera: world units of play-area height at rest (the hero ≈ 33 art px at px 3 in a 1180×820 landscape band),
  *  at least VIEW_W units of width (portrait), and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap

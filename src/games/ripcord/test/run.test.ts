@@ -64,24 +64,90 @@ describe('RIPCORD run: level', () => {
 });
 
 describe('RIPCORD run: choreography', () => {
+  /** Share of frames off the ground, and the unanchored stretches (not standing, swinging, wall-running or on a
+   *  ledge): floaty air is the time with nothing under or beside the hero. */
+  const airOf = (poses: HeroPose[]) => {
+    let air = 0,
+      un = 0;
+    const stints: number[] = [];
+    for (const p of poses) {
+      if (!p.grounded) air++;
+      const anchored = p.grounded || p.move === 'swing' || p.move === 'wallrun' || p.move === 'ledge';
+      if (!anchored) un += 1 / 60;
+      else if (un > 0) {
+        stints.push(un);
+        un = 0;
+      }
+    }
+    return { air: air / poses.length, stints };
+  };
+
   it('work pacing never runs flat for long, never clips the level and keeps up with the sim', () => {
+    let sum = 0;
+    const stints: number[] = [];
     for (const theme of THEMES) {
       const { level, poses, nominal } = ride(theme, 0.9, 8.5, 60);
       let flat = 0,
-        maxFlat = 0,
-        air = 0;
+        maxFlat = 0;
       for (const p of poses) {
         if (p.grounded && (p.move === 'run' || p.move === 'sprint')) maxFlat = Math.max(maxFlat, (flat += 1 / 60));
         else flat = 0;
-        if (!p.grounded) air++;
         const hit = inside(level.solids(p.x - 1, p.x + 1), p.x, p.y + 0.002, bodyOf(p.move), 0.09, p.grounded ? 0.3 : 0);
         expect(hit, `${theme} at ${p.x.toFixed(2)},${p.y.toFixed(2)} ${p.move}`).toBeNull();
         expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
       }
+      const a = airOf(poses);
+      sum += a.air;
+      stints.push(...a.stints);
       expect(maxFlat, theme).toBeLessThanOrEqual(1.25);
-      expect(air / poses.length, theme).toBeGreaterThan(0.45);
+      // On the ground about half the time (running, sliding, vaulting), in the air the rest; no district floats (the
+      // ferry's water gaps are the most air).
+      expect(a.air, theme).toBeGreaterThan(0.35);
+      expect(a.air, theme).toBeLessThan(0.68);
       expect(Math.abs(poses[poses.length - 1].x - nominal), theme).toBeLessThan(25);
     }
+    // iter3 #8 (floaty air): work airtime was 78 % (a third of the free airs over 0.62 s), now 45-55 %; airs with
+    // nothing to touch come down within about 0.6 s (the exceptions are leaps over chasms and tier drops).
+    expect(sum / THEMES.length).toBeGreaterThanOrEqual(0.45);
+    expect(sum / THEMES.length).toBeLessThanOrEqual(0.55);
+    expect(stints.filter((s) => s > 0.62).length / stints.length).toBeLessThan(0.05);
+    expect(Math.max(...stints)).toBeLessThan(0.9);
+  });
+
+  it('never needs the watchdog: no stalls before a face, no dead-end pockets, no hauls through a block', () => {
+    // A wall-run straight up from a standstill once read as a stall (hauled mid-climb); a roll into a pocket under a
+    // scaffold and a thin pillar with no mantle each stood the hero still for 0.6 s and hauled him through a solid.
+    const hauls: string[] = [];
+    for (const [w, speed] of [
+      [0.15, 6],
+      [0.9, 8.5],
+    ] as const)
+      for (const theme of THEMES) {
+        const level = createLevel(7, [{ index: 0, theme }]);
+        let t = 0,
+          nominal = 10;
+        const c = createChoreo(level, (m) => {
+          if (m.startsWith('unstick')) hauls.push(`${theme} w${w} t${t.toFixed(1)} ${m}`);
+        });
+        for (let i = 0; i < 30 * 60; i++) {
+          t += 1 / 60;
+          nominal += speed / 60;
+          c.step(t, { nominal, speed, intensity: w });
+        }
+      }
+    expect(hauls).toEqual([]);
+  });
+
+  it('easy pacing keeps more of the run on the ground than work', () => {
+    let easy = 0,
+      work = 0;
+    for (const theme of THEMES) {
+      easy += airOf(ride(theme, 0.15, 7.5, 40).poses).air / THEMES.length;
+      work += airOf(ride(theme, 0.9, 8.5, 40).poses).air / THEMES.length;
+    }
+    // Easy was 52 % air; the rest of it is the level (tier drops at ground ends, faces to climb).
+    expect(easy).toBeLessThan(0.48);
+    expect(work - easy).toBeGreaterThan(0.04);
   });
 
   it('every air move lands on top of a solid', () => {
@@ -291,7 +357,8 @@ describe('RIPCORD run: blade meets victim', () => {
         const st = s.sim.snapshot() as State;
         const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
         const hero = f.hero;
-        for (const k of f.strikes) {
+        // The swings the hero performs (a planned strike with no body at the blade is skipped, not drawn).
+        for (const k of f.swings) {
           if (checked.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
           checked.add(k.id);
           strikes++;

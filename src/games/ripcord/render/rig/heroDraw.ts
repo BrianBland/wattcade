@@ -6,6 +6,7 @@ import { heroPhase } from '../run/strikes';
 import { HeroAnimator, RIG, type Skeleton } from './heroPose';
 import { HeroAtlas, pack, restAngle, type PartName, type Shade, type Sprite } from './heroAtlas';
 import { HeroSecondary } from './heroSecondary';
+import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 
 type G = CanvasRenderingContext2D;
 /** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and tint. */
@@ -19,11 +20,19 @@ const SOUL: Record<string, [number, number, number]> = { Wolf: [255, 213, 118], 
 const SMEAR_BASE: [number, number, number] = [255, 226, 160];
 
 const anim = new HeroAnimator();
-let st = { lastT: -1, impactId: -1, scrapeX: 0 };
+let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false };
+
+/** Short-lived FX sprites in the secondary sim's world space (they stay put while the hero runs on). */
+type Puff = { name: FxName; x: number; y: number; at: number; life: number; scale: number; angle: number; pivot: FxPivot };
+const puffs: Puff[] = [];
+function puff(name: FxName, at: readonly [number, number], t: number, life: number, scale: number, angle = 0, pivot: FxPivot = 'c') {
+  if (puffs.length >= 24) puffs.shift();
+  puffs.push({ name, x: at[0], y: at[1], at: t, life, scale, angle, pivot });
+}
 
 /** Load the atlas and pre-build every sprite at `u` art px per unit, a slice per macrotask (call from ready()). */
 export async function heroReady(u = 36): Promise<void> {
-  await atlas.load();
+  await Promise.all([atlas.load(), fxAtlas.load()]);
   if (!atlas.ready) return;
   await warmAt(u, 6);
 }
@@ -55,7 +64,8 @@ async function warmAt(u: number, sliceMs: number): Promise<void> {
 export function resetHero() {
   sec.reset();
   anim.reset();
-  st = { lastT: -1, impactId: -1, scrapeX: 0 };
+  puffs.length = 0;
+  st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false };
 }
 
 // ---------- the pixel buffer ----------
@@ -264,7 +274,26 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     const dirW = face > 0 ? -(s.dir ?? 0) : Math.PI + (s.dir ?? 0);
     sec.burst(wx, wy, 6 + s.weight * 5, dirW, 1.6, 4 + s.weight * 2.5, pack(255, 236, 170), 0.3 + 0.08 * s.weight);
     sec.burst(wx, wy, 3 + s.weight * 3, dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.45);
+    // Sprite FX: a star flash (not under reduced motion), a spark spray on heavy hits, a cut across a kill, dust
+    // where a heavy blade bites the floor.
+    if (motion >= 0.5) puff('star', [wx, wy], t, 0.08 + 0.03 * s.weight, 0.28 + 0.1 * s.weight);
+    if (s.weight >= 2) puff('sparks2', [wx, wy], t, 0.22, 0.32 + 0.1 * s.weight, -(s.dir ?? 0));
+    if (s.dead?.length) {
+      const travel = sk.smear ? Math.sign(sk.smear.to - sk.smear.from) || 1 : 1;
+      puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], t, 0.1, 0.55 + 0.1 * s.weight, sk.sword + travel * Math.PI * 0.5);
+    }
+    if (s.weight >= 2 && sk.scrape) puff('dust1', HeroSecondary.world(hero, face, [sk.tip[0] * 0.85 + sk.grip[0] * 0.15, 0]), t, 0.4, 0.3 + 0.1 * s.weight, 0, 'b');
   }
+  // Landings kick up dust (and a ring on a hard landing).
+  if (hero.move !== st.move) {
+    if (st.air && hero.grounded && (hero.move === 'land' || hero.move === 'roll' || hero.move === 'run' || hero.move === 'sprint')) {
+      const hard = hero.move === 'land';
+      puff(hard ? 'dust2' : 'dust3', HeroSecondary.world(hero, face, [0.05, 0]), t, 0.38, hard ? 0.5 : 0.38, 0, 'b');
+      if (hard && motion >= 0.5) puff('ring', HeroSecondary.world(hero, face, [0.02, -0.04]), t, 0.22, 0.42);
+    }
+    st.move = hero.move;
+  }
+  st.air = !hero.grounded;
   // A grounded blade scraping the floor throws sparks behind it.
   if (sk.scrape && hero.grounded) {
     const moved = Math.abs(hero.x - st.scrapeX);
@@ -383,8 +412,21 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     const sz = fade > 0.6 ? 2 : 1;
     g.fillRect(Math.round(lx * u), Math.round(ly * u), sz, sz);
   }
-  // impact star for the first frames after contact
-  if (sk.impact > 0 && motion > 0 && phase) {
+  // sprite FX (world-anchored puffs, then the dash's speed lines trailing the hero)
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i];
+    const age = t - p.at;
+    if (age < -0.05 || age > p.life) {
+      puffs.splice(i, 1);
+      continue;
+    }
+    const [lx, ly] = local(p.x, p.y);
+    const fade = age > p.life * 0.55 ? 1 - (age - p.life * 0.55) / (p.life * 0.45) : 1;
+    drawFx(g, p.name, lx * u, ly * u, u, { scale: p.scale, angle: p.angle, pivot: p.pivot, alpha: fade });
+  }
+  if (hero.move === 'dash' && motion > 0) drawFx(g, 'speed', -0.12 * u, -0.45 * u, u, { scale: 0.75, pivot: 'r', alpha: 1 - hero.moveT * 0.6 });
+  // procedural impact star (only until the FX atlas has loaded)
+  if (sk.impact > 0 && motion > 0 && phase && !fxAtlas.ready) {
     const s = phase.strike;
     const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
     const cx = Math.round((sk.grip[0] + Math.cos(sk.sword) * reach) * u),

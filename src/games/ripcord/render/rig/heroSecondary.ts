@@ -116,7 +116,9 @@ export class HeroSecondary {
   step(t: number, hero: HeroPose, sk: Skeleton, face: number, frozen: boolean, strikeW: number) {
     const capeA = HeroSecondary.world(hero, face, sk.capeRoot);
     const chainA = HeroSecondary.world(hero, face, sk.chainRoot);
-    if (!this.placed || this.last < 0 || t < this.last - 1e-6 || t - this.last > 0.5) {
+    // Re-hang everything on a fresh start, a clock jump, or a teleport (respawn, a new room: the anchor jumps).
+    const jumped = this.placed && Math.hypot(capeA[0] - this.cape.x[0], capeA[1] - this.cape.y[0]) > 2;
+    if (!this.placed || jumped || this.last < 0 || t < this.last - 1e-6 || t - this.last > 0.5) {
       this.cape.place(capeA[0], capeA[1], -face * 0.8, 0.6);
       this.capeIn.place(capeA[0], capeA[1] + 0.03, -face * 0.7, 0.7);
       this.chain.place(chainA[0], chainA[1], -face * 0.5, 0.85);

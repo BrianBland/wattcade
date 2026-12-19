@@ -1,37 +1,18 @@
 import type { GameContext } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
 import { priorK, canObserve, observeK, levelForTarget } from '../../../core/resistanceCal';
-import type { CourseAt, Cue, Pace, Segment, SurgeKind } from './types';
+import { PACES, PUSH, PYRAMID_STEPS, RAMP_TO, RECOVERY, TRANSIENT } from './archetypes';
+import type { CourseAt, Cue, Pace, Segment, Stage, SurgeKind } from './types';
 
-// Bands keep today's tunable names (easyFtp, paceFtp, fightFtp…). Until W1-A adds the new
-// archetypes, every course pace borrows the nearest band.
-type Band = 'easy' | 'warm' | 'pace' | 'fight' | 'spin' | 'grind' | 'chase';
-const band: Record<Pace, Band> = {
-  easy: 'easy',
-  warm: 'warm',
-  tempo: 'pace',
-  threshold: 'fight',
-  vo2on: 'fight',
-  vo2off: 'easy',
-  sprint: 'spin',
-  float: 'easy',
-  grind: 'grind',
-  spin: 'spin',
-  over: 'fight',
-  under: 'chase',
-  ramp: 'pace',
-  pyramid: 'spin',
-};
-
-/** Today's road view of a course position: the current section and the change after it. */
+/** The road view of a course position: the current segment and the change after it. */
 export function section(at: CourseAt) {
   const { stage, sec, seg, next } = at;
   return {
     start: seg.at,
-    pace: band[seg.pace],
+    pace: seg.pace,
     name: seg.label,
     next: next?.seg.label,
-    nextPace: next && band[next.seg.pace],
+    nextPace: next?.seg.pace,
     left: Math.max(0, seg.at + seg.len - sec),
     push: !!seg.surge,
     hunt: next?.stage === stage && !!next.seg.surge,
@@ -47,16 +28,10 @@ export function ride(ctx: GameContext) {
     power: num(name + 'Ftp', ftp, 0.4, 1.5, 0.01),
     cadence: num(name + 'Rpm', rpm, 55, 115, 1),
   });
-  const bands = {
-    easy: target('easy', 0.52, 75),
-    warm: target('warm', 0.63, 81),
-    pace: target('pace', 0.74, 86),
-    fight: target('fight', 0.94, 87),
-    spin: target('spin', 0.78, 96),
-    grind: target('grind', 0.96, 73),
-    chase: target('chase', 0.89, 85),
-    push: target('push', 1.15, 101),
-  };
+  const bands = Object.fromEntries(
+    Object.entries(PACES).map(([pace, b]) => [pace, target(b.name, b.ftp, b.rpm)]),
+  ) as Record<Pace, ReturnType<typeof target>>;
+  const push = target(PUSH.name, PUSH.ftp, PUSH.rpm);
   const heavyPushRpm = num('heavyPushRpm', 87, 76, 105, 1),
     staleS = num('staleS', 3, 1, 5, 0.1);
   const allowance = num('rpmTolerance', 8, 3, 18, 1),
@@ -67,6 +42,18 @@ export function ride(ctx: GameContext) {
   const gears = num('grade', 2, 0, 5, 0.1),
     lag = num('packetGraceS', 0.75, 0, 1.5, 0.05);
   const grace = num('settleS', 2.5, 1, 4, 0.1);
+  // Interval archetypes. ERG holds the stage's watts, so its riders get a cadence lift instead of
+  // extra load, and a sprint go keeps the float's watts and is judged on rpm alone.
+  const rampTo = num('rampToFtp', RAMP_TO, 0.8, 1.2, 0.01),
+    rampLift = num('rampErgLiftRpm', 15, 0, 20, 1);
+  const vo2Lift = num('vo2ErgLiftRpm', 8, 0, 15, 1),
+    overLift = num('overErgLiftRpm', 6, 0, 12, 1);
+  const step = num('pyramidStepRpm', 10, 4, 14, 1),
+    choir = num('choirBandRpm', 4, 2, 8, 1);
+  const sprintCap = num('sprintCapFtp', 1.4, 1, 1.8, 0.01),
+    sprintGrade = num('sprintGrade', 0.5, 0, 2, 0.1);
+  // ERG makes the watts, so a surge is all cadence: a tighter floor keeps it a real lift.
+  const ergPush = num('ergPushToleranceRpm', 4, 2, 8, 1);
   let k = ctx.load<{ k: number }>()?.k || priorK(),
     rpm = 0,
     goodAt = -10,
@@ -74,6 +61,32 @@ export function ride(ctx: GameContext) {
     steady = 0;
   let previous = '',
     gearMode = false;
+
+  /** What a segment asks for at `segSec`: the trainer's load, the cue's watts and rpm, and the
+   * rpm the resistance level is set for. A surge asks for more against the same load. */
+  function aim(stage: Stage, seg: Segment, segSec: number, erg: boolean, sprintFtp?: number) {
+    const pace = seg.pace,
+      band = bands[pace];
+    const u = Math.min(1, Math.max(0, segSec / seg.len));
+    let load = band.power(),
+      rpm = band.cadence();
+    const levelRpm = rpm;
+    if (pace === 'ramp') load = Math.round((load + (rampTo() - load) * u) * 50) / 50;
+    if (pace === 'pyramid') rpm += step() * (PYRAMID_STEPS[stage.segments.indexOf(seg)] ?? 0);
+    let power = load;
+    if (pace === 'sprint') {
+      power = Math.min(sprintCap(), sprintFtp ?? load);
+      load = erg ? bands.float.power() : power;
+    }
+    if (erg)
+      rpm += pace === 'vo2on' ? vo2Lift() : pace === 'over' ? overLift() : pace === 'ramp' ? Math.round(rampLift() * (u - 1 / 3)) : 0;
+    if (seg.surge) {
+      rpm = !erg && seg.surge === 'seal' ? heavyPushRpm() : push.cadence();
+      power = push.power();
+    }
+    return { load, power, rpm, levelRpm };
+  }
+
   function tick(at: CourseAt, t: number, dt: number): RideCue {
     const sec = at.sec;
     const caps = ctx.trainerCapabilities?.();
@@ -87,28 +100,25 @@ export function ride(ctx: GameContext) {
       scale = ctx.resistance.difficulty?.() ?? 1;
     rpm = fastCadence(rpm, bike.raw.cadence, dt);
     const road = section(at);
-    const heavy = !erg && at.seg.surge === 'seal';
     const { push } = road;
     const kind: Pace = at.seg.pace;
-    const key = push ? 'push' : road.pace;
-    const nextRpm = road.hunt
-      ? !erg && at.next?.seg.surge === 'seal'
-        ? heavyPushRpm()
-        : bands.push.cadence()
-      : road.nextPace
-        ? bands[road.nextPace].cadence()
-        : null;
-    const wanted = bands[key],
-      cue = push && heavy ? heavyPushRpm() : wanted.cadence();
-    // The optional surge never forces the trainer up. Spin faster against the current load.
-    const base = bands[road.pace];
-    const load = base.power();
+    const goal = aim(at.stage, at.seg, at.segSec, erg, bike.sprintFtp);
+    const next = at.next;
+    const nextRpm = next ? aim(next.stage, next.seg, 0, erg, bike.sprintFtp).rpm : null;
+    const cue = goal.rpm,
+      load = goal.load;
     const powerFtp = erg
       ? Math.max(60 / ctx.profile.ftp, Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale))
-      : wanted.power() * scale;
-    const easy = key === 'easy';
-    const low = cue - allowance(),
-      high = key === 'grind' || easy ? cue + allowance() : null;
+      : goal.power * scale;
+    // Recovery is judged against a ceiling. Grind, the censer and the choir also cap the cadence.
+    const easy = !push && RECOVERY.has(kind);
+    const tight = !push && at.stage.piece === 'choir';
+    const low = cue - (tight ? choir() : erg && push ? ergPush() : allowance()),
+      high = tight
+        ? cue + choir()
+        : easy || (!push && (kind === 'grind' || kind === 'pyramid'))
+          ? cue + allowance()
+          : null;
     const moving = rpm >= minRpm() && bike.raw.lastPacketAgeS < staleS();
     const watts = Math.round(powerFtp * ctx.profile.ftp);
     const minW = Math.round(watts * floor()),
@@ -126,6 +136,8 @@ export function ride(ctx: GameContext) {
             : !easy && shownPower < minW
               ? 'Push'
               : '';
+    // A new ask restarts the on-cue clock (the settle grace covers the switch).
+    const key = push ? 'push' : kind === 'pyramid' ? kind + cue : kind;
     if (key !== previous) {
       goodAt = -10;
       previous = key;
@@ -140,20 +152,23 @@ export function ride(ctx: GameContext) {
         ctx.resistance.set({
           id,
           mode: 'sim',
-          gradePct: easy ? 0 : gears() * load ** 2 * (road.pace === 'grind' ? climbFactor() : 1),
+          gradePct: easy
+            ? 0
+            : gears() * load ** 2 * (kind === 'grind' ? climbFactor() : kind === 'sprint' ? sprintGrade() : 1),
         });
       else {
         if (
           !push &&
+          !TRANSIENT.has(kind) &&
           !bike.connected.fake &&
           bike.trainerMode === 'resistance' &&
           moving &&
           canObserve(level, bike.cadence3s, bike.ftpFraction / scale, steady)
         )
           k = observeK(k, priorK(), level, bike.cadence3s, bike.ftpFraction / scale, dt);
-        const goal = levelForTarget(load, base.cadence(), k);
-        if (Math.abs(level - goal) >= 2) {
-          level = goal;
+        const want = levelForTarget(load, goal.levelRpm, k);
+        if (Math.abs(level - want) >= 2) {
+          level = want;
           steady = 0;
         } else steady += dt;
         ctx.resistance.set({ id, mode: 'resistance', levelPct: level });

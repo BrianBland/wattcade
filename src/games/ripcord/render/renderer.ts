@@ -173,7 +173,7 @@ export class Renderer implements GameRenderer {
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
     // The hero performs only the swings with a body at the blade (no cuts at the air).
     at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, v.u));
-    drawYanks(g, frame, v.u, v.toScreen);
+    drawYanks(g, frame, v.u, v.toScreen, clip);
     if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     g.restore();
     drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');

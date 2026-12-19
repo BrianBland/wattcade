@@ -13,6 +13,8 @@ import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
 import { GRAV } from '../render/run/tune';
+import { drawYanks } from '../render/run/yank';
+import type { DirFrame } from '../render/run/director';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -565,6 +567,22 @@ describe('RIPCORD run: blade meets victim', () => {
     xs.sort((a, b) => a - b);
     expect(xs[Math.floor(xs.length / 2)]).toBeLessThan(0.36);
     expect(xs.filter((x) => x >= 0.22 && x <= 0.42).length / xs.length).toBeGreaterThan(0.9);
+  });
+
+  it('a yank chain stays in the world: never drawn down past the band into the HUD deck', () => {
+    // Deck4 (seed 7, 210.4 s): the hero aloft, the frenzy victim below the band, and the gold chain ran down into the
+    // deck. A chain shows only when both ends sit inside the actors' clip.
+    const rects: Array<[number, number]> = [];
+    const g = { fillStyle: '', fillRect: (x: number, y: number) => rects.push([x, y]) } as unknown as CanvasRenderingContext2D;
+    const clip = { x: 0, y: 0, w: 400, h: 200 };
+    const toScreen = (x: number, y: number): [number, number] => [x * 30, 180 - y * 30];
+    const frame = (fy: number) => ({ hero: pose(3, 3), foes: [{ id: 9, kind: 'monk', x: 8, y: fy, yank: true }] }) as unknown as DirFrame;
+    drawYanks(g, frame(1), 30, toScreen, clip);
+    expect(rects.length).toBeGreaterThan(10); // on stage: drawn (not vacuous)
+    expect(Math.max(...rects.map((r) => r[1]))).toBeLessThan(clip.h);
+    rects.length = 0;
+    drawYanks(g, frame(-1.5), 30, toScreen, clip); // the victim's chest below the band
+    expect(rects.length).toBe(0);
   });
 
   it('hitstop holds the camera still', () => {

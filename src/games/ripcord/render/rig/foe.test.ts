@@ -183,6 +183,18 @@ describe('gore world', () => {
 });
 
 describe('boss pose', () => {
+  it('loops the Archbishop through idle, a rising telegraph and the toll', async () => {
+    const { archCycle, ARCH_CYCLE } = await import('./foeBoss');
+    const T = ARCH_CYCLE.idle + ARCH_CYCLE.rear + ARCH_CYCLE.toll;
+    expect(archCycle(1)).toEqual({ rear: 0, toll: -1 });
+    const mid = archCycle(ARCH_CYCLE.idle + ARCH_CYCLE.rear * 0.5);
+    expect(mid.rear).toBeGreaterThan(0.3);
+    expect(mid.toll).toBe(-1);
+    const toll = archCycle(ARCH_CYCLE.idle + ARCH_CYCLE.rear + 0.2);
+    expect(toll.rear).toBe(0);
+    expect(toll.toll).toBeCloseTo(0.2);
+    expect(archCycle(1 + T * 3)).toEqual(archCycle(1));
+  });
   it('maps the sim view: hits fade, death and flight clocks start at their stamps', async () => {
     const { bossPoseOf } = await import('./foeBoss');
     const v = { id: 'archbishop', phase: 'second', armor: 0.4, knees: 2, kneesMax: 3, slump: 0.5, climb: 0, pipes: 1, pipesMax: 4, window: -1, windowMult: 1, heart: 0.6, slainAt: 10, fledAt: -1, phaseAt: 0, sealWon: false, verb: '', scars: [] } as const;

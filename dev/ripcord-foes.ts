@@ -5,7 +5,9 @@
 //   ?sheet=1                           every pose frame of every kind, for close inspection
 //   ?perf=1                            15 foes + continuous deaths; window.__perf = { avg, p95, frames } ms/frame
 //   ?boss=1                            the Archbishop and the four elites through their hit reactions
+//   ?boss=1&idle=1                     the Archbishop unhurt: idle → rear (telegraph) → toll loop
 //   &px=3&u=36                         screen px per art px, art px per world unit
+//   &bg=lilac                          mid-lilac backdrop (value-separation check)
 import type { FoePlace, FoeReaction, Level, LevelChunk, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 import type { Kind } from '../src/games/ripcord/sim/types';
 import { drawFoe, drawFoeFx } from '../src/games/ripcord/render/rig';
@@ -52,8 +54,10 @@ const toStage = (x: number, y: number): [number, number] => [stage.width / 2 + (
 
 function back() {
   const grd = g.createLinearGradient(0, 0, 0, stage.height);
-  grd.addColorStop(0, '#2a1840');
-  grd.addColorStop(1, '#120a1f');
+  // &bg=lilac: the cathedral's mid-lilac haze (game frame 1520), where gold foes used to blur in
+  const lilac = new URLSearchParams(location.search).get('bg') === 'lilac';
+  grd.addColorStop(0, lilac ? '#7a4d77' : '#2a1840');
+  grd.addColorStop(1, lilac ? '#5d3e67' : '#120a1f');
   g.fillStyle = grd;
   g.fillRect(0, 0, stage.width, stage.height);
   for (const s of solids) {
@@ -227,10 +231,12 @@ function bossFrame(t: number) {
   list.forEach((b, i) => {
     const [sx, sy] = toStage(xs[i], 0);
     g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
-    const lt = t % LOOP;
+    // &idle=1: unhurt and unhit, to watch the idle → rear (telegraph) → toll loop
+    const idle = q.get('idle') === '1';
+    const lt = idle ? 0 : t % LOOP;
     const k = lt / LOOP;
-    const hitAt = [0.8, 1.5, 2.2, 2.7].find((h) => lt >= h && lt < h + 0.8);
-    const dieAt = LOOP - 1.0;
+    const hitAt = idle ? undefined : [0.8, 1.5, 2.2, 2.7].find((h) => lt >= h && lt < h + 0.8);
+    const dieAt = idle ? Infinity : LOOP - 1.0;
     drawBossRig(g, b, {
       t,
       armor: Math.max(0, 1 - k * 1.3),

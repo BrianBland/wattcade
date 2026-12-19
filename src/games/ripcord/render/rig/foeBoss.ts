@@ -5,6 +5,7 @@
 // crack, buckle and recoil, and are cleaved like the commons. Drawn at the origin (feet), `u` art px per unit.
 import type { BossView } from '../../sim/boss';
 import { hasArt } from './foeArt';
+import { drawFx } from './fxAtlas';
 import { artBit, artHalf, artSprite, type Sprite } from './foeSprites';
 
 type G = CanvasRenderingContext2D;
@@ -105,6 +106,23 @@ export function drawBossRig(g: G, look: BossLook, pose: BossPose, u: number): vo
 }
 
 // ---------- the Archbishop ----------
+/** Idle → telegraph → toll, on a loop (render-side; the sim gives the boss no attack clock). Seconds. */
+export const ARCH_CYCLE = { idle: 3.1, rear: 0.85, toll: 0.55 } as const;
+/** Where the Archbishop is in its loop at time `t`: `rear` 0..1 (rising, glowing: the telegraph) and seconds since
+ *  the toll slammed down (-1 outside it). */
+export function archCycle(t: number): { rear: number; toll: number } {
+  const T = ARCH_CYCLE.idle + ARCH_CYCLE.rear + ARCH_CYCLE.toll;
+  const c = ((t % T) + T) % T;
+  if (c < ARCH_CYCLE.idle) return { rear: 0, toll: -1 };
+  if (c < ARCH_CYCLE.idle + ARCH_CYCLE.rear) {
+    const k = (c - ARCH_CYCLE.idle) / ARCH_CYCLE.rear;
+    return { rear: k * k * (3 - 2 * k), toll: -1 };
+  }
+  const s = c - ARCH_CYCLE.idle - ARCH_CYCLE.rear;
+  // the drop is two frames; the rest of the toll is the shudder and dust
+  return { rear: Math.max(0, 1 - s / 0.07), toll: s };
+}
+
 const KNEES: ReadonlyArray<[number, number]> = [
   [0.12, 0.76],
   [0.27, 0.73],
@@ -126,19 +144,26 @@ function archbishop(g: G, p: BossPose, u: number) {
     oy = -spr.ay;
   g.scale(p.facing === 1 ? -1 : 1, 1); // the sheet faces left (bell trailing on the right)
   if (d >= 0) return archDeath(g, spr, p, u, d);
-  // hit: shake and lurch back
-  const shake = p.hitS >= 0 && p.hitS < 0.2 && motion ? Math.round(Math.sin(p.hitS * 90) * 2 * (1 - p.hitS / 0.2)) : 0;
-  const ph = (Math.floor(p.t * 1.4 * 8) / 8) * Math.PI * 2;
+  // hit: shake and lurch back; the toll slams it down with a shudder
+  const cyc = p.slump > 0.6 ? { rear: 0, toll: -1 } : archCycle(p.t);
+  const tollShake = cyc.toll >= 0 && cyc.toll < 0.25 ? Math.round(Math.sin(cyc.toll * 70) * 2 * (1 - cyc.toll / 0.25)) : 0;
+  const shake = motion ? (p.hitS >= 0 && p.hitS < 0.2 ? Math.round(Math.sin(p.hitS * 90) * 2 * (1 - p.hitS / 0.2)) : tollShake) : 0;
+  // idle: a slow scuttle in place (8 drawn steps per cycle); it holds still while rearing
+  const ph = (Math.floor(p.t * 1.1 * 8) / 8) * Math.PI * 2 * (1 - cyc.rear);
   const legH = Math.round(H * 0.34);
   const split = H - legH;
   const sl = p.slump;
-  const bob = Math.round(Math.abs(Math.sin(ph)) * 2 * (1 - sl)) * motion;
+  // rearing: the facade rises on straightened legs (the telegraph), then drops onto them
+  const lift = Math.round(cyc.rear * H * 0.07 * Math.max(0.35, motion));
+  const bob = Math.round(Math.abs(Math.sin(ph)) * 2 * (1 - sl)) * motion + lift;
   const kneel = p.hitS >= 0 && p.hitS < 0.4 ? (1 - p.hitS / 0.4) * 0.18 : 0; // a blow buckles the knees
   const sink = Math.round((sl * 0.38 + kneel) * legH);
   g.translate(shake, 0);
   // legs: two slices (front/back halves) scuttling in opposite phase; slumped legs squash and splay
   const k = Math.sin(ph) * 0.14 * (1 - sl * 0.7) * motion;
-  const sy = 1 - sl * 0.38 - kneel;
+  const tollSquash = cyc.toll >= 0 && cyc.toll < 0.18 ? 0.08 * (1 - cyc.toll / 0.18) * motion : 0;
+  // straightened legs reach the raised facade exactly (plus a pixel of overlap: no seam)
+  const sy = 1 - sl * 0.38 - kneel - tollSquash + (lift ? (lift + 1) / Math.max(1, legH) : 0);
   for (const side of [0, 1]) {
     const sx0 = side ? W >> 1 : 0,
       sw = side ? W - (W >> 1) : W >> 1;
@@ -169,15 +194,20 @@ function archbishop(g: G, p: BossPose, u: number) {
   const heart = p.heart ?? 1 - p.armor;
   const hs = artSprite('archHeart', u, flash ? 'flash' : 'plain');
   if (hs) {
-    const beat = Math.sin(p.t * (5 + heart * 4)) > 0.6 ? 1 : 0;
-    const sc = 0.7 + heart * 0.45 + beat * 0.08;
+    // the telegraph: the heart races and its ring of light swells
+    const beat = Math.sin(p.t * (5 + heart * 4 + cyc.rear * 14)) > 0.6 ? 1 : 0;
+    const sc = 0.7 + heart * 0.45 + beat * 0.08 + cyc.rear * 0.12;
     const hx = ox + W * HEART[0],
       hy = oy + by + H * HEART[1];
-    g.globalAlpha = 0.25 + heart * 0.5;
-    g.fillStyle = '#ff3054';
-    const R = Math.round(hs.w * sc * 0.75);
-    for (let a = 0; a < 24; a++) g.fillRect(Math.round(hx + Math.cos(a / 3.82) * R), Math.round(hy + Math.sin(a / 3.82) * R), 1, 1);
-    g.globalAlpha = 1;
+    g.fillStyle = cyc.rear > 0.5 ? '#ffd0dc' : '#ff3054';
+    const R = Math.round(hs.w * sc * (0.75 + cyc.rear * 0.9));
+    // a dotted ring: fewer dots when faint (no translucency); fat dots while it rears
+    const dots = Math.round(8 + (heart + cyc.rear) * 16);
+    const d = cyc.rear > 0.4 ? 2 : 1;
+    for (let a = 0; a < dots; a++) {
+      const th = (a / dots) * Math.PI * 2 + p.t * 0.6;
+      g.fillRect(Math.round(hx + Math.cos(th) * R), Math.round(hy + Math.sin(th) * R), d, d);
+    }
     const w = Math.round(hs.w * sc),
       h = Math.round(hs.h * sc);
     g.drawImage(hs.c, Math.round(hx - w / 2), Math.round(hy - h / 2), w, h);
@@ -203,7 +233,14 @@ function archbishop(g: G, p: BossPose, u: number) {
     g.drawImage(pr.c, Math.round(ox + W * 0.16 - pr.ax), Math.round(oy + by + H * 0.6 - pr.ay - shakeFist));
   }
   chips(g, u, ox + W * 0.5, oy + by + H * 0.45, p.hitS, 17, ['plateA', 'plateC', 'bit0', 'gear2'], 6);
-  if (flash) star(g, ox + W * 0.5, oy + by + H * 0.45, 10);
+  // a blow throws pixel impact sparks off the facade (never the white crosshair flare)
+  if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', ox + W * 0.42, oy + by + H * 0.45, u, { scale: 0.55, angle: Math.PI + (p.t * 7) % 1, alpha: 1 - p.hitS / 0.14 });
+  // the toll: dust bursts from under its feet as it slams down
+  if (cyc.toll >= 0 && cyc.toll < 0.45) {
+    const a = 1 - cyc.toll / 0.45;
+    drawFx(g, 'dust2', ox + W * 0.2, -1, u, { scale: 0.7 + cyc.toll, pivot: 'b', alpha: a });
+    drawFx(g, 'dust2', ox + W * 0.8, -1, u, { scale: 0.7 + cyc.toll, pivot: 'b', flip: true, alpha: a });
+  }
 }
 
 function archDeath(g: G, spr: Sprite, p: BossPose, u: number, d: number) {
@@ -327,7 +364,7 @@ function elite(g: G, look: BossLook, p: BossPose, u: number) {
   for (let i = 0; i < nCr; i++) crack(g, -spr.ax + spr.w * (0.25 + hash(i * 2.3 + look.length) * 0.5), -spr.ay + sink + spr.h * (0.2 + hash(i * 4.1) * 0.35), Math.round(spr.h * 0.1), i * 13);
   g.restore();
   chips(g, u, 0, -spr.h * 0.55, p.hitS, 7 + look.length, CHIPS[look], 5);
-  if (flash) star(g, 0, -spr.h * 0.55, 8);
+  if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', 0, -spr.h * 0.55, u, { scale: 0.45, angle: Math.PI, alpha: 1 - p.hitS / 0.14 });
 }
 
 /** Before the art loads: a gold block so the fight still reads. */

@@ -71,7 +71,8 @@ export class RunCamera {
     const drop = p.landing ? Math.abs(p.landing.y - h.y) : 0;
     const big = !h.grounded && (drop > 2.6 || h.y - (p.landing?.y ?? h.y) > 2.6 || Math.abs(h.vy) > 14);
     this.wideS = big ? 0.7 : Math.max(0, this.wideS - p.dt);
-    this.uTarget = this.wideS > 0 ? base - WIDE_STEPS : base;
+    // Boss fights stay wide: the giant and the hero share the frame.
+    this.uTarget = this.wideS > 0 || p.boss !== undefined ? base - WIDE_STEPS : base;
     this.stepS -= p.dt;
     if (this.u !== this.uTarget && this.stepS <= 0) {
       this.u += this.u < this.uTarget ? 1 : -1;
@@ -85,7 +86,8 @@ export class RunCamera {
     const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
     const look = Math.max(0, Math.min(LOOK_MAX, p.speed * LOOK_S));
     let tx = h.x + (0.5 - at) * viewW + look * 0.35;
-    if (p.boss !== undefined) tx = Math.max(tx, Math.min(p.boss - viewW * 0.38, h.x + viewW * (0.5 - 0.18)));
+    // A boss stays framed at ~70 % of the width (its bulk fits), as long as the hero keeps 16 % on his left.
+    if (p.boss !== undefined) tx = Math.max(tx, Math.min(p.boss - viewW * 0.2, h.x + viewW * (0.5 - 0.16)));
     // Vertical: frame between the hero and his landing, the hero a little below centre.
     const aimY = p.landing && !h.grounded ? h.y * 0.55 + p.landing.y * 0.45 : h.y;
     const band = v.bottom - v.top;

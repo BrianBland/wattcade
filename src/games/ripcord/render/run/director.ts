@@ -83,6 +83,7 @@ export function createDirector(seed = SEED): Director {
   let foes: Placed[] = [];
   const attacked = new Set<number>();
   let lastStrikes: readonly Strike[] = [];
+  let bossY = NaN;
   let cold = true;
 
   const stageOf = (s: DirState): LevelStage => ({ index: s.stage.index, theme: s.stage.theme, ...(s.stage.boss ? { boss: s.stage.boss } : {}) });
@@ -100,6 +101,7 @@ export function createDirector(seed = SEED): Director {
     lastFx = s.fx.length ? s.fx[s.fx.length - 1].id : -1;
     foes = [];
     lastStrikes = [];
+    bossY = NaN;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -171,11 +173,18 @@ export function createDirector(seed = SEED): Director {
       );
       let boss: DirFrame['boss'];
       if (s.stage.boss) {
+        // The boss is a giant: it stands on the lowest ground near its x that is not far below the hero's tier.
         const bx = worldX(s.travel, BOSS_Q) + drift;
-        const list = standable(level, bx);
-        const floor = list.length ? list[list.length - 1] : null;
-        boss = { x: bx, y: floor ? topAt(floor, bx) : hero.y };
-      }
+        let ty = -Infinity;
+        for (const dx of [-3, -1.5, 0, 1.5, 3])
+          for (const q of standable(level, bx + dx)) {
+            const y = topAt(q, bx + dx);
+            if (y >= hero.y - 3.6 && (ty === -Infinity || y < ty)) ty = y;
+          }
+        if (ty === -Infinity) ty = hero.y;
+        bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * dt)) : ty;
+        boss = { x: bx, y: bossY };
+      } else bossY = NaN;
       const land = hero.grounded ? null : choreo.landing();
       let punch = 0;
       for (const st of strikes) {

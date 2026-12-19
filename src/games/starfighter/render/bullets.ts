@@ -12,13 +12,28 @@ const MAX = 640;
 /** Danger emphasis: bullets within ~two ship widths of the craft (sim hit radius 3.5) get a white outline and a darker
  * backing, full inside `DANGER_NEAR`, fading out by `DANGER_FAR`. Steady (no pulse), so it holds under reduced motion. */
 export const DANGER_NEAR = 5, DANGER_FAR = 13;
-/** 0..1 emphasis for a bullet `dx`,`dy` (sim units) from the craft; smoothstep between DANGER_FAR and DANGER_NEAR. */
-export function bulletDanger(dx: number, dy: number): number {
+/** Time-to-impact emphasis: a bullet on course to pass within `DANGER_MISS` of the craft is full at `DANGER_TTI_NEAR`
+ * seconds out, fading to 0 by `DANGER_TTI_FAR`, so fast bullets light up earlier than distance alone allows. */
+export const DANGER_MISS = 6, DANGER_TTI_NEAR = 0.3, DANGER_TTI_FAR = 0.75;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+/** 0..1 emphasis for a bullet `dx`,`dy` (sim units) from the craft moving at `vx`,`vy` (units/s, relative to the
+ * craft): the larger of the distance ramp (DANGER_FAR..DANGER_NEAR) and the time-to-impact ramp. Pure, no allocation. */
+export function bulletDanger(dx: number, dy: number, vx = 0, vy = 0): number {
   const d = Math.hypot(dx, dy);
-  if (!(d < DANGER_FAR)) return 0;
-  if (d <= DANGER_NEAR) return 1;
-  const t = (DANGER_FAR - d) / (DANGER_FAR - DANGER_NEAR);
-  return t * t * (3 - 2 * t);
+  if (!(d === d)) return 0;
+  let k = d >= DANGER_FAR ? 0 : d <= DANGER_NEAR ? 1 : smooth((DANGER_FAR - d) / (DANGER_FAR - DANGER_NEAR));
+  const v2 = vx * vx + vy * vy;
+  if (k < 1 && v2 > 1e-6) {
+    const t = -(dx * vx + dy * vy) / v2; // seconds to closest approach (negative: moving away)
+    if (t > 0 && t < DANGER_TTI_FAR) {
+      const mx = dx + vx * t, my = dy + vy * t;
+      if (mx * mx + my * my < DANGER_MISS * DANGER_MISS) {
+        const kt = t <= DANGER_TTI_NEAR ? 1 : smooth((DANGER_TTI_FAR - t) / (DANGER_TTI_FAR - DANGER_TTI_NEAR));
+        if (kt > k) k = kt;
+      }
+    }
+  }
+  return k;
 }
 const SHAPE = { orb: 0, needle: 1, diamond: 2, trail: 3 };
 const vertex = /* glsl */ `
@@ -100,7 +115,7 @@ export function createBullets(scene: THREE.Scene) {
         const s = b.wall ? SHAPE.diamond : b.kind === 'amber' ? SHAPE.needle : SHAPE.orb, k = b.wall ? 1.5 : 1;
         // Trail first (drawn under the body in the same additive pass), length grows with speed.
         put(b.x, b.height, b.y - 50, dx, dz, (2.4 + sp * 0.14) * k, 1.1 * k, c, SHAPE.trail);
-        put(b.x, b.height, b.y - 50, dx, dz, (s === SHAPE.needle ? 4.6 : 4.3) * k, (s === SHAPE.needle ? 2.4 : 4.3) * k, c, s, bulletDanger(b.x - shipX, b.y - shipY));
+        put(b.x, b.height, b.y - 50, dx, dz, (s === SHAPE.needle ? 4.6 : 4.3) * k, (s === SHAPE.needle ? 2.4 : 4.3) * k, c, s, bulletDanger(b.x - shipX, b.y - shipY, b.vx, b.vy));
       }
       geo.instanceCount = n;
       for (const a of attrs) a.needsUpdate = true;

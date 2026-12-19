@@ -28,6 +28,8 @@ import { HANDOFF, handoffMix, handoffRect, speedZoom } from './handoff';
 import { drawMegaRamp } from './mega';
 import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawSlipstream } from './props';
 import { drawRocket, drawRocketArt, mountFor } from './rockets';
+import { createSpring, isReducedMotion } from '../../../core/feel';
+import { calmMotion, landSquash } from './feel';
 import { BIKES } from '../../../cosmetics/draw/bikes';
 
 const PPM = 5.2;          // low-res px per metre: the bike sprite is ~5 m long, so the ground has to fly past to read as 80+ mph
@@ -63,6 +65,10 @@ export class FullSendRenderer implements GameRenderer {
   /** Screen shake (buffer px), and the event markers it last reacted to. */
   private trail: Array<{ x: number; y: number; t: number }> = []; private trailWarp = 0;
   private shake = 0; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
+  /** No shake / flashes / pulsing type / squash this frame: the rider's "fewer flashes" pick, or reduced motion (profile or OS). */
+  private calm = false; private reducedMotion = false;
+  /** Landing squash-and-stretch on the rider (1 = resting height) and the landing it last reacted to. */
+  private squash = createSpring(240, 15, 0.6, 1.25); private squashSeen = NaN;
   private send: ((a: unknown) => void) | null = null;
   private menuHits: Array<{ x: number; y: number; w: number; h: number; act: () => void }> = [];
   private lastSnap: FullSendSnapshot | null = null;
@@ -88,6 +94,7 @@ export class FullSendRenderer implements GameRenderer {
     this.send = ctx.send ?? null;
     this.units = unitsFor(ctx.profile);
     this.color = ctx.profile.color;
+    this.reducedMotion = isReducedMotion(ctx.profile);
     this.look = riderLook({ ...ctx.profile, level: ctx.profile.level ?? 1, achievements: ctx.profile.achievements ?? [] });
     if (ctx.insets) this.insets = ctx.insets;
     this.canvas = document.createElement('canvas');
@@ -144,6 +151,7 @@ export class FullSendRenderer implements GameRenderer {
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, now - (this.lastNow || now)); this.lastNow = now;
     const g = this.b, W = this.LW, H = this.LH, t = now;
+    this.calm = calmMotion(!!s.reducedFlash, this.reducedMotion);
     const k = this.dpr / this.px; // CSS px -> buffer px
     const L = this.L, UH = L.UH * k, roadY0 = Math.round(L.roadY * k);
     // In an Outrun the rider moves right so whatever is chasing fits on screen behind them.
@@ -375,7 +383,7 @@ export class FullSendRenderer implements GameRenderer {
         if (cross === 'surface' && !past) drawVent(g, ax, ay, 0, t);
         if (cross === 'launch' && cdm < 10) drawGantry(g, Math.round(ax - 18), Math.round(ay), t);
         if ((cross === 'launch' || cross === 'reentry') && cdm < 40) drawLaunchSmoke(g, ax, ay + 10, UH * 0.35, t, cross === 'reentry');
-        if (past && (cross === 'dive' || cross === 'surface')) drawSplash(g, sx(sm.x), sy(roadH(sm.x) + hopAt(cross, 0).h), since, true, s.reducedFlash);
+        if (past && (cross === 'dive' || cross === 'surface')) drawSplash(g, sx(sm.x), sy(roadH(sm.x) + hopAt(cross, 0).h), since, true, this.calm);
         if (!past && gx > -50 && gx < W + 50) {
           const lx = cross === 'dive' ? sx(sm.x + KICKER.lipM) : ax;
           this.gate = { x: lx, y: roadY(sm.x + (cross === 'dive' ? KICKER.lipM : H0.a)) - 30, text: BIOME_NAMES[sm.to], color: '#ffffff', alpha: Math.min(1, Math.max(0, (lx - RX - 12) / 14)) };
@@ -436,11 +444,18 @@ export class FullSendRenderer implements GameRenderer {
     this.riderY = ryy / k; // CSS px, for call-outs that follow the rider
     this.riderBuf = { x: rx, y: ryy };
     let rot = s.pitch + Math.atan(hop.slope) * 0.8;
-    const shake = s.mode === 'bounce' ? Math.sin(t * 60) * 1.5 : s.mode === 'smash' ? Math.sin(t * 45) : 0;
+    const shake = this.calm ? 0 : s.mode === 'bounce' ? Math.sin(t * 60) * 1.5 : s.mode === 'smash' ? Math.sin(t * 45) : 0;
+    // a landing squashes the bike into the road and it springs back through a small stretch (never in a loop, never when calm)
+    if (s.landAt !== this.squashSeen) {
+      if (!Number.isNaN(this.squashSeen) && s.landAt > 0 && !inLoop && !this.calm) this.squash.squashTo(Math.min(this.squash.value, landSquash(s.landImpact, s.landGrade === 'bad')));
+      this.squashSeen = s.landAt;
+    }
+    const sq = this.calm ? 1 : this.squash.step(dt);
     const crash = s.t - s.crashAt; // thrown by a bad landing: the bike flails, the rider sees stars
     if (crash >= 0 && crash < 0.9) rot += Math.sin(crash * 22) * 0.5 * (1 - crash / 0.9);
     const gearL = LOOKS[s.biome].rider;
     g.save(); g.translate(Math.round(rx + shake), Math.round(ryy)); g.rotate(-rot);
+    if (Math.abs(sq - 1) > 0.012) g.scale(this.squash.xz(), sq);
     drawRocket(g, cross && cross !== 'dive' && hop.slope > 0 ? 2.4 : rocketThrust(s), t, s.v, s.rocket, mountFor(BIKES[look.bike]));
     if (s.trick) { g.translate(0, -Math.sin(Math.min(1, s.trick.age / 0.9) * Math.PI) * 4); }
     drawRider(g, look.bike === 'rocket' ? { ...look, bike: 'road' } : look, bike.crankRevs, s.x, { t, speed: Math.min(s.v, 20), gear: gearL === 'road' ? null : gearL }); // the Rocket Bike's own booster would sit on top of this one
@@ -473,7 +488,7 @@ export class FullSendRenderer implements GameRenderer {
     if (Number.isFinite(deckAt)) drawCloudDeck(g, W, sy(roadH(s.camX) + deckAt), deckScroll, t, 0.9, s.toTier === 'moon' ? '#eef0ff' : '#ffffff');
     const underSea = (s.tier === 'sea' && !s.toTier) || (s.fromTier === 'sea' && s.toTier === 'ground');
     if (underSea) drawSeaSurface(g, W, sy(roadH(s.camX) + SURFACE_M), s.camX * PPM, t);
-    drawSplash(g, rx, sy(roadH(s.x) + SURFACE_M), s.t - s.splashAt, s.fromTier !== 'sea', s.reducedFlash);
+    drawSplash(g, rx, sy(roadH(s.x) + SURFACE_M), s.t - s.splashAt, s.fromTier !== 'sea', this.calm);
 
     // dust kicked up by a hop landing
     const la = s.t - s.landAt;
@@ -505,7 +520,7 @@ export class FullSendRenderer implements GameRenderer {
       if (hp) this.preview(g, p, hp, t, W);
     }
     // riding through a portal: the scene has already swapped behind this flash
-    drawPortalFlash(g, W, H, rx, ryy - 10, portalFlash(t - this.portalAt) * (s.reducedFlash ? 0.3 : cross === 'dive' || cross === 'surface' || this.portalTo === 'underwater' ? 0.35 : 0.7), this.portalTo);
+    drawPortalFlash(g, W, H, rx, ryy - 10, portalFlash(t - this.portalAt) * (this.calm ? 0.3 : cross === 'dive' || cross === 'surface' || this.portalTo === 'underwater' ? 0.35 : 0.7), this.portalTo);
     const lines = Math.max(0, Math.min(1, (s.v - 20) / 50));
     // the sprint escalates with your pace and power: more speed lines, a heat glow at the edges, a rising shake
     const heat = sprintIntensity(s, p);
@@ -533,7 +548,7 @@ export class FullSendRenderer implements GameRenderer {
     if (this.heat > 0.45) this.shake = Math.max(this.shake, 0.4 + 1.4 * (this.heat - 0.45) / 0.55);
     if (s.chargeAt !== this.chargeSeen) { this.chargeSeen = s.chargeAt; if (s.chargeAt > 0 && s.chargeGain > 0.03) { this.shake = Math.max(this.shake, 6); this.chargeShown = { at: now, gain: s.chargeGain }; } }
     this.shake *= Math.exp(-dt * 7);
-    const sh = s.reducedFlash ? 0 : this.shake;
+    const sh = this.calm ? 0 : this.shake;
     const dx = Math.round(Math.sin(t * 91) * sh) * this.px, dy = Math.round(Math.cos(t * 77) * sh) * this.px;
 
     if (Math.abs(s.wind) > 0.05) { // wind: leaves / dust blowing past (fast toward you in a headwind, drifting along in a tailwind)
@@ -679,28 +694,28 @@ export class FullSendRenderer implements GameRenderer {
         txt('Go as hard as you can hold all the way to the end', cxm, B.y + 40, 13, '#e8f4ff', 'center', 700, false, 3);
       } else if (c.s > 3.2 && c.s < 9 && s.cadence < 85) txt(`SPIN UP · 90+ RPM (${s.cadence})`, cxm, B.y + 18, 18, '#ffd23b', 'center', 900, true, 4);
       if (c.s <= 3.2) {
-        const n = c.s > 0.2 ? String(Math.ceil(c.s)) : 'GO!', k2 = s.reducedFlash ? 0 : 1 - (c.s % 1);
+        const n = c.s > 0.2 ? String(Math.ceil(c.s)) : 'GO!', k2 = this.calm ? 0 : 1 - (c.s % 1);
         txt(n, this.cssW / 2, L.UH * 0.5, 110 + 30 * k2, n === 'GO!' ? '#6dff8a' : '#ff4d6d', 'center', 900, true, 8);
       }
     } else if (s.phase === 'effort' && p && c) {
       const word = p.kind === 'dive' ? 'SWIM FOR IT!' : p.kind === 'outrun' ? 'RUN!' : 'SPRINT!';
       txt(`${word} ${p.kind === 'dive' ? '' : mmss(c.s)}`.trim(), cxm, B.y + 26, 34, '#ff4d6d');
       if (p.kind !== 'dive' && c.s <= 3 && c.s > 0.6) { // the last three seconds, big
-        const n = Math.ceil(c.s), k2 = s.reducedFlash ? 0 : 1 - (c.s % 1);
+        const n = Math.ceil(c.s), k2 = this.calm ? 0 : 1 - (c.s % 1);
         m.globalAlpha = 0.85; txt(String(n), this.cssW / 2, L.UH * 0.42, 80 + 24 * k2, '#ffd23b', 'center', 900, true, 7); m.globalAlpha = 1;
       }
-      if (c.s < 0.6 && p.kind !== 'dive' && p.kind !== 'outrun' && !s.reducedFlash) txt('GO GO GO', this.cssW / 2, L.UH * 0.38, 60, '#ffd23b', 'center', 900, true, 6);
+      if (c.s < 0.6 && p.kind !== 'dive' && p.kind !== 'outrun' && !this.calm) txt('GO GO GO', this.cssW / 2, L.UH * 0.38, 60, '#ffd23b', 'center', 900, true, 6);
       this.meter(s, p);
       // pace: the medal your mean power is on course for; it pops when you move up a step
       const call = paceCall(p), pc = call.medal, key = `${s.setIndex}`;
       if (this.paceSeen.key !== key) this.paceSeen = { key, medal: pc, at: -99 };
       else if (pc !== this.paceSeen.medal) this.paceSeen = { key, medal: pc, at: pc > this.paceSeen.medal ? this.lastNow : -99 };
-      const pop = s.reducedFlash ? 0 : Math.max(0, 0.35 - (this.lastNow - this.paceSeen.at)) * 1.6;
+      const pop = this.calm ? 0 : Math.max(0, 0.35 - (this.lastNow - this.paceSeen.at)) * 1.6;
       const M2 = L.meter;
-      const blink = call.slipping && !s.reducedFlash && Math.sin(s.t * 12) > 0;
+      const blink = call.slipping && !this.calm && Math.sin(s.t * 12) > 0;
       txt(call.text, M2.x + M2.w / 2, M2.y + M2.h + 16, 18 * (1 + pop), call.slipping ? (blink ? '#ffffff' : '#ff4d6d') : pc ? MEDAL_COLORS[pc] : '#ff4d6d', 'center', 900, true, 4);
     } else if (s.phase === 'payoff' && p?.kind === 'loop' && s.mode === 'loop') {
-      txt('KEEP PEDALLING!', cxm, B.y + 26, 34, s.reducedFlash ? '#ffd23b' : (Math.sin(s.t * 10) > 0 ? '#ffd23b' : '#ffffff'));
+      txt('KEEP PEDALLING!', cxm, B.y + 26, 34, this.calm ? '#ffd23b' : (Math.sin(s.t * 10) > 0 ? '#ffd23b' : '#ffffff'));
       this.meter(s, p);
     } else if (s.phase === 'recovery' || s.phase === 'warmup') {
       txt(s.phase === 'warmup' ? `TODAY: ${s.intent.focus.toUpperCase()} · ${BIOME_NAMES[s.biome as BiomeId].toUpperCase()}` : s.hrWait ? `RECOVER · HEART RATE ${s.hrWait.hr} → ${s.hrWait.target}` : `RECOVER · ${s.intent.rest.toUpperCase()}`, cxm, B.y + 18, 18, s.hrWait ? '#ff9ab0' : '#ffffff', 'center', 900, true, 4);
@@ -758,7 +773,7 @@ export class FullSendRenderer implements GameRenderer {
     }
     const fly = flightCall(s);
     if (fly) {
-      m.textAlign = 'center'; m.font = font(900, s.reducedFlash ? 32 : 32 + 3 * Math.sin(s.t * 12), true); m.fillStyle = fly.color;
+      m.textAlign = 'center'; m.font = font(900, this.calm ? 32 : 32 + 3 * Math.sin(s.t * 12), true); m.fillStyle = fly.color;
       m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
       m.strokeText(fly.text, this.cssW / 2 * d, (L.UH * 0.3) * d); m.fillText(fly.text, this.cssW / 2 * d, (L.UH * 0.3) * d);
     }

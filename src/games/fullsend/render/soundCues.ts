@@ -84,5 +84,7 @@ export function soundBeds(s: S) {
   const reentry = s.fromTier === 'moon' && s.toTier === 'sea' ? Math.min(1, Math.max(0, (-s.vy - 12) / 30)) : 0;
   const music: 'menu' | 'ground' | 'sky' | 'moon' | 'sea' | 'sprint' | 'sprintGold' | 'done' = s.menu ? 'menu' : s.phase === 'done' ? 'done'
     : s.phase === 'effort' ? (s.piece && s.piece.kind !== 'dive' && pace(s.piece) === 3 ? 'sprintGold' : 'sprint') : (s.toTier ?? s.tier) === 'sky' ? 'sky' : (s.toTier ?? s.tier) === 'moon' ? 'moon' : s.tier === 'sea' ? 'sea' : 'ground';
-  return { rocket, rocketHz: 55 + 70 * Math.min(1.6, s.ftpFrac) + (s.jet === 'on' ? 40 : 0), wind, windHz: 300 + s.v * 9, jet: s.jet === 'on' ? 1 : 0, reentry, muffled: s.tier === 'sea', music };
+  // in a sprint the bed opens up as you push (dull and distant easing off, full and bright at threshold and above)
+  const musicLp = s.phase === 'effort' ? 700 + 8300 * Math.min(1, Math.max(0, s.ftpFrac - 0.4) / 0.8) : 9000;
+  return { musicLp, rocket, rocketHz: 55 + 70 * Math.min(1.6, s.ftpFrac) + (s.jet === 'on' ? 40 : 0), wind, windHz: 300 + s.v * 9, jet: s.jet === 'on' ? 1 : 0, reentry, muffled: s.tier === 'sea', music };
 }

@@ -34,7 +34,7 @@ const mtof = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 export class FullSendSound {
   private prev: FullSendSnapshot | null = null;
-  private bus: GainNode | null = null; private layer: Layer | null = null; private step = 0; private nextAt = 0;
+  private bus: GainNode | null = null; private lp: BiquadFilterNode | null = null; private layer: Layer | null = null; private step = 0; private nextAt = 0;
 
   private ringRun = 0; private ringT = -99;
   private idle: ReturnType<typeof setTimeout> | null = null;
@@ -64,7 +64,7 @@ export class FullSendSound {
       } else if (st) play(st[0], { vol: st[1], pitch: (st[2] ?? 1) * (b.muffled ? 0.8 : 1), minGapS: c === 'smash' ? 0.05 : c === 'star' ? 0.06 : undefined });
       else if (c === 'land' || c === 'landHard') this.thud(c === 'landHard' ? 0.35 : 0.15);
     }
-    this.music(b.music, running);
+    this.music(b.music, running, b.musicLp);
   }
 
   private thud(vol: number) {
@@ -76,10 +76,15 @@ export class FullSendSound {
     o.connect(e); e.connect(g.out); o.start(t); o.stop(t + 0.22);
   }
 
-  private music(layer: Layer, running: boolean) {
+  private music(layer: Layer, running: boolean, lpHz: number) {
     const a = audioOut(); if (!a) { this.stopMusic(); return; }
     const c = a.ctx, now = c.currentTime;
-    if (!this.bus) { this.bus = c.createGain(); this.bus.gain.value = 0; this.bus.connect(a.out); this.nextAt = now + 0.1; }
+    if (!this.bus) {
+      this.bus = c.createGain(); this.bus.gain.value = 0; this.nextAt = now + 0.1;
+      this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = lpHz; this.lp.Q.value = 0.7;
+      this.bus.connect(this.lp); this.lp.connect(a.out);
+    }
+    this.lp?.frequency.setTargetAtTime(lpHz, now, 0.25); // the bed brightens with effort in a sprint
     if (this.layer === null) { this.layer = layer; this.step = 0; }
     this.bus.gain.setTargetAtTime(running && !a.ducked ? 1 : 0, now, 0.5);
     if (!running || a.ducked) { this.nextAt = Math.max(this.nextAt, now + 0.1); return; }
@@ -108,7 +113,10 @@ export class FullSendSound {
     e.gain.setValueAtTime(0.12, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     o.connect(e); e.connect(this.bus); o.start(t); o.stop(t + 0.16);
   }
-  private stopMusic() { if (this.bus) { try { this.bus.disconnect(); } catch { /* gone */ } this.bus = null; } this.layer = null; }
+  private stopMusic() {
+    for (const n of [this.bus, this.lp]) if (n) { try { n.disconnect(); } catch { /* gone */ } }
+    this.bus = null; this.lp = null; this.layer = null;
+  }
 
   dispose(): void { if (this.idle) clearTimeout(this.idle); stopVoices('fullsend.'); this.stopMusic(); }
 }

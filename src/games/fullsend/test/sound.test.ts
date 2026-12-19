@@ -44,6 +44,12 @@ describe('sound cues', () => {
     expect(b.rocket).toBeGreaterThan(0.15);
     expect(b.wind).toBeGreaterThan(0);
     expect(b.music).toBe('ground');
+    expect(b.musicLp).toBe(9000); // cruising: the bed is open
+    const snap = (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const easy = soundBeds({ ...snap, phase: 'effort', ftpFrac: 0.5 }).musicLp, hard = soundBeds({ ...snap, phase: 'effort', ftpFrac: 1.3 }).musicLp;
+    expect(easy).toBeLessThan(hard);
+    expect(hard).toBeLessThanOrEqual(9000);
+    expect(easy).toBeGreaterThan(0);
   });
   it('music layers change on a bar line, a sprint on the half bar, the first layer at once', () => {
     expect(layerSwitchNow(5, null, 'ground')).toBe(true);

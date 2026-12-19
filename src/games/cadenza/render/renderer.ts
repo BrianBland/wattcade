@@ -19,6 +19,8 @@ import { layout } from './layout';
 import { U } from './look';
 import { newFrame, Path } from './path';
 import { Post } from './post';
+import { LeanPost } from './leanPost';
+import { advanceScale, initialScale, type ScaleState } from './renderScale';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
 import { ObsidianTrack } from './obsidian';
@@ -36,6 +38,8 @@ const PICKUP_SCALE = [1, 1.122, 1.26, 1.498, 1.682] as const;
 
 export class CadenzaRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer; private post?: Post;
+  /** The lean post chain (snapshot `leanPost`), at an adaptive pixel ratio (`scaleState`, capped by `renderScale`). */
+  private lean?: LeanPost; private useLean = false; private scaleState = initialScale(1); private pixelRatio = 1; private leanFlash = 0;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 4 / 3, 0.3, 2000);
   private musicFx?: (fx: MusicFx) => void;
@@ -69,15 +73,19 @@ export class CadenzaRenderer implements GameRenderer {
   private camTarget = new THREE.Vector3(); private camLookTarget = new THREE.Vector3(); private camUpTarget = new THREE.Vector3();
   private camScratch = createChaseCameraScratch();
   private fr = newFrame(); private fc = newFrame(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private m = new THREE.Matrix4();
-  private white = new THREE.Color('#ffffff');
+  /** Disposes the previous world window once the new one has drawn a frame (see `build`). */
+  private retire?: () => void;
+  private white = new THREE.Color('#ffffff'); private v2 = new THREE.Vector2();
+  private leanFlashPeak = 0; private leanFlashColor = new THREE.Color('#ffffff');
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
     this.profile = ctx.profile;
     this.musicFx = ctx.musicFx;
     this.insetB = ctx.insets?.bottom ?? 0;
     this.color = ctx.profile.color;
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
+    // no canvas MSAA: every frame is drawn into render targets first, the canvas only ever gets a full-screen quad
+    const r = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.pixelRatio = Math.min(2, dpr()); r.setPixelRatio(this.pixelRatio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
     r.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
     container.appendChild(r.domElement);
@@ -101,6 +109,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.size = [w, h];
     if (!this.renderer) return;
     this.renderer.setSize(w, h, false); this.post?.setSize(w, h);
+    if (this.lean) { const b = this.renderer.getDrawingBufferSize(this.v2); this.lean.setSize(b.x, b.y); }
     this.camera.aspect = w / h;
     const L = layout(w, h, this.insetB);
     this.camera.setViewOffset(w, h, 0, L.viewOffsetY, w, h);
@@ -109,9 +118,9 @@ export class CadenzaRenderer implements GameRenderer {
   }
   unmount() {
     this.musicFx?.({ degrade: 0 });
-    this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove();
+    this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
     disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
-    this.post?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
+    this.post?.dispose(); this.lean?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
   }
 
   private buildStreaks() {
@@ -135,15 +144,19 @@ export class CadenzaRenderer implements GameRenderer {
     const prevGauge = this.gauge?.currentFill ?? 0;
     this.windowBucket = Math.floor(p / 30);
     const fromS = Math.max(0, this.windowBucket * 30 - 20), toS = Math.min(t.durationS, (this.windowBucket + 1) * 30 + 90);
-    disposeObjects(this.world); this.world.clear();
-    this.obsidian?.dispose(); this.obsidian = art ? new ObsidianTrack(this.path!, fromS, toS) : undefined;
+    // build the new window before disposing the old one: its materials keep the shader programs alive, so the
+    // new world reuses them instead of recompiling every shader mid-ride
+    const oldWorld = [...this.world.children], oldObsidian = this.obsidian, oldStage = this.stage;
+    this.obsidian = art ? new ObsidianTrack(this.path!, fromS, toS) : undefined;
     this.world.add(this.obsidian ? this.obsidian.group : buildTrackMeshes(this.path!, fromS, toS));
     this.blocks = new Blocks(this.path!, fromS, toS, art);
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
     this.world.add(this.blocks.group, this.gauge.mesh);
-    this.stage?.removeFrom(this.scene);
     this.stage = makeStage(this.stageKind, this.path!, fromS, toS, art);
     this.stage.addTo(this.scene);
+    this.world.remove(...oldWorld); oldStage?.removeFrom(this.scene, true);
+    this.retire?.(); // a rebuild before the last one drew
+    this.retire = () => { disposeObjects(...oldWorld); oldObsidian?.dispose(); oldStage?.dispose(); };
   }
 
   /** Warm the scene's shaders (bloom chain included) a few per frame, so the page keeps moving while it loads. */
@@ -153,8 +166,27 @@ export class CadenzaRenderer implements GameRenderer {
     this.ensureCraft(s?.ship); // the ship and track the first frame shows, a frame each
     await nextFrame();
     if (s?.track) this.syncWorld(s, s.menu ? 0 : Math.max(0, s.p));
-    await warmScene(this.scene, () => this.post?.render(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
+    if (s) this.choosePost(s, 0);
+    await warmScene(this.scene, () => this.draw(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
   }
+
+  /** The post chain this snapshot asks for, and (lean) the adaptive pixel ratio after a frame of `dt` seconds. */
+  private choosePost(s: CadenzaSnapshot, dt: number) {
+    const r = this.renderer; if (!r) return;
+    const lean = !!s.leanPost;
+    const msaa = Math.round(s.msaa ?? 0);
+    if (lean && this.lean?.msaa !== msaa) { this.lean?.dispose(); this.lean = new LeanPost(r, this.scene, this.camera, msaa); this.resize(...this.size); }
+    let pr = Math.min(2, dpr());
+    if (lean) {
+      const max = Math.min(dpr(), s.renderScale ?? 1.25);
+      if (!this.useLean) this.scaleState = initialScale(max);
+      this.scaleState = advanceScale(this.scaleState, dt, max);
+      pr = this.scaleState.scale;
+    }
+    this.useLean = lean;
+    if (Math.abs(pr - this.pixelRatio) > 1e-3) { this.pixelRatio = pr; r.setPixelRatio(pr); this.resize(...this.size); }
+  }
+  private draw() { if (this.useLean) this.lean?.render(); else this.post?.render(); }
 
   /** The ship model and the stretch of track around `p` for this snapshot. */
   private syncWorld(s: CadenzaSnapshot, p: number) {
@@ -198,6 +230,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.syncWorld(s, p);
     const t = this.track!, path = this.path!;
     const tNow = now(), dt = Math.min(0.1, tNow - this.lastT); this.lastT = tNow;
+    this.choosePost(s, dt);
     const shipX = this.steering.sample(s, tNow, seek || !!s.menu);
     const motionTarget = s.effort.phase === 'recover' ? 0.12 : s.effort.phase === 'cruise' ? 0.55 : 1;
     this.motion += (motionTarget - this.motion) * (1 - Math.exp(-dt / 1.2));
@@ -363,7 +396,9 @@ export class CadenzaRenderer implements GameRenderer {
     this.stage!.follow(this.camera, this.fr.f, tNow);
 
     const launchDamp = 1 - 0.35 * roll;
-    this.post.set({
+    this.leanFlash = Math.max(0, this.leanFlash - dt / 0.35);
+    (this.useLean ? this.lean! : this.post).set({
+      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor,
       bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
       aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * camFx.aberrScale,
       hurt: this.hurt * camFx.flashScale, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),
@@ -371,7 +406,8 @@ export class CadenzaRenderer implements GameRenderer {
     if (this.lastRecap === -2) this.lastRecap = s.recaps.length - 1;
     else if (s.recaps.length - 1 > this.lastRecap) { this.lastRecap = s.recaps.length - 1; this.hud.recap(s.recaps[this.lastRecap], tNow); }
     this.hud.update(s, `#${U.uAcc.value.getHexString()}`, tNow);
-    this.post.render();
+    this.draw();
+    if (this.retire) { this.retire(); this.retire = undefined; } // the new world has drawn: its programs are live
   }
 
   private queueFireworks(t: number, n: number) {
@@ -381,12 +417,14 @@ export class CadenzaRenderer implements GameRenderer {
   }
 
   private flashOnce(opacity: number, color = '#ffffff') {
+    if (this.useLean) { if (opacity > 0) { this.leanFlash = 1; this.leanFlashPeak = opacity; this.leanFlashColor.set(color); } return; }
     const f = this.flash; if (!f || opacity <= 0) return;
     f.style.transition = 'none'; f.style.background = color; f.style.opacity = String(opacity);
     requestAnimationFrame(() => { f.style.transition = 'opacity .35s'; f.style.opacity = '0'; });
   }
 }
 
+const dpr = () => (typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1);
 const smooth01 = (x: number) => { const u = Math.max(0, Math.min(1, x)); return u * u * (3 - 2 * u); };
 /** Seconds-ish decay rate of a hit envelope per band (kicks linger, hats snap). */
 const HIT_DECAY = [7, 10, 16] as const;

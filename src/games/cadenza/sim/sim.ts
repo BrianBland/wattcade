@@ -71,6 +71,12 @@ export interface CadenzaSnapshot {
   art: boolean;
   /** City tower stretch scale in the art pass (tunable `cityStretch`; 0 = static towers). */
   cityStretch: number;
+  /** Lean post chain (tunable `leanPost`, in development): MSAA scene, quarter-res bloom, one final pass. */
+  leanPost: boolean;
+  /** Most render pixels per CSS pixel with the lean chain (tunable `renderScale`; the renderer drops below it when slow). */
+  renderScale: number;
+  /** Lean post chain: multisample count for the scene target (tunable `msaa`, 0 = off). */
+  msaa: number;
   /** Triad's mixer (null when off): band meters 0..1 (low, mid, high), the music level per band, the fade-out line. */
   mixer: { meters: [number, number, number]; levels: [number, number, number]; low: number } | null;
   hooks: { powerFtp: number };
@@ -110,6 +116,9 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     mixer: t.bool('mixer', false, 'Triad mixer (in development): low / mid / high meters; a band drops out of the music when its meter runs low'),
     artPass: t.bool('artPass', false, 'Art pass (in development): band pickups, stages per song, obsidian road, ship ribbons, city VU windows / blackout build'),
     cityStretch: t.num('cityStretch', 1, 0, 1.5, 0.05, 'Art pass city: how far towers stretch with the music (0 = static towers)'),
+    leanPost: t.bool('leanPost', false, 'Lean post chain (in development): anti-aliased scene, cheap bloom and one final pass, at an adaptive render scale'),
+    msaa: t.num('msaa', 0, 0, 4, 1, 'Lean post chain: anti-aliasing samples for the scene (0 = off; costs memory bandwidth on iPad)'),
+    renderScale: t.num('renderScale', 1.25, 0.5, 2, 0.05, 'Lean post chain: most render pixels per screen point (drops automatically when frames run slow)'),
     mixerDrain: t.num('mixerDrain', MX.drain, 0, 0.3, 0.005, 'Mixer: meter lost per second while its band is playing'),
     mixerFill: t.num('mixerFill', MX.fill, 0, 0.5, 0.01, 'Mixer: meter gained per caught block of that band'),
     mixerMiss: t.num('mixerMiss', MX.miss, 0, 0.5, 0.01, 'Mixer: meter lost per missed block of that band'),
@@ -472,7 +481,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
         },
         song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}) } : null,
         difficulty, mode, reducedFlash, cues, recaps,
-        art: tun.artPass(), cityStretch: tun.cityStretch(),
+        art: tun.artPass(), cityStretch: tun.cityStretch(), leanPost: tun.leanPost(), renderScale: tun.renderScale(), msaa: tun.msaa(),
         mixer: tun.mixer() && ship === 'triad' ? { meters: [...meters] as Meters, levels: bandLevels(meters, tun.mixerLow()), low: tun.mixerLow() } : null,
         // The fake rider prepares during the countdown, just as a rider can now do without an over-power warning.
         hooks: { powerFtp: lastEffort.countdown ? ZONE_FLOOR[DIFF[difficulty].dropZone] + 0.03

@@ -31,7 +31,9 @@ export interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'b
 export interface Stage {
   readonly kind: StageKind;
   addTo(scene: THREE.Scene): void;
-  removeFrom(scene: THREE.Scene): void;
+  /** `keep`: leave the GPU resources alive (call `dispose` later, once the next world has drawn a frame). */
+  removeFrom(scene: THREE.Scene, keep?: boolean): void;
+  dispose(): void;
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t: number): void;
   update(f: StageFrame): void;
 }
@@ -41,7 +43,7 @@ export function makeStage(kind: StageKind, path: Path, fromS: number, toS: numbe
   if (kind === 'eclipse') return new EclipseStage(path, fromS, toS);
   if (kind === 'jaws') return new JawsStage(path, fromS, toS);
   const city = new City(path, 1, fromS, toS, art);
-  return { kind, addTo: (s) => city.addTo(s), removeFrom: (s) => city.removeFrom(s), follow: (c, f, t) => city.follow(c, f, t), update: (f) => city.update(f.stretch ?? 1) };
+  return { kind, addTo: (s) => city.addTo(s), removeFrom: (s, keep) => city.removeFrom(s, keep), dispose: () => city.dispose(), follow: (c, f, t) => city.follow(c, f, t), update: (f) => city.update(f.stretch ?? 1) };
 }
 
 // ===== shared machinery =====
@@ -113,8 +115,9 @@ vec3 bandCol() { return vBand < 0.5 ? uAcc2 : vBand < 1.5 ? uAcc : mix(uAcc, vec
 const SKY_VS = /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 function sky(body: string, extra: Record<string, THREE.IUniform> = {}) {
   const fs = `varying vec3 vDir;\n${body.replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = vec4(c * mix(0.25, 1.0, smoothstep(-0.22, 0.0, vDir.y)), 1.0);')}`;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), shader(SKY_VS, fs, extra, { side: THREE.BackSide, depthWrite: false }));
-  m.renderOrder = -10; m.frustumCulled = false;
+  // after the opaque world (inside the far plane): the depth test skips every pixel the skyline already covers
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1800, 48, 32), shader(SKY_VS, fs, extra, { side: THREE.BackSide, depthWrite: false }));
+  m.renderOrder = 10; m.frustumCulled = false;
   return m;
 }
 /** Stars on the dome; hats make some flare. */
@@ -170,7 +173,8 @@ abstract class BaseStage implements Stage {
   abstract readonly kind: StageKind;
   protected near = new THREE.Group(); protected far = new THREE.Group();
   addTo(scene: THREE.Scene) { scene.add(this.near, this.far); }
-  removeFrom(scene: THREE.Scene) { scene.remove(this.near, this.far); disposeObjects(this.near, this.far); }
+  removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.near, this.far); if (!keep) this.dispose(); }
+  dispose() { disposeObjects(this.near, this.far); }
   follow(camera: THREE.Camera, fwd: THREE.Vector3) {
     this.far.position.copy(camera.position);
     if (fwd.x * fwd.x + fwd.z * fwd.z > 1e-6) this.far.rotation.set(0, Math.atan2(-fwd.x, -fwd.z), 0);

@@ -37,30 +37,34 @@ void main() {
 }`;
 const TOWER_FS = CITY_DECL + /* glsl */ `
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 91.7) * 43758.5453); }
+// sin-free hash (one per window; the other per-window randoms are derived from it)
+float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + vSeed * 7.31); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
+  float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
+  vec3 fogC = uFog * 1.6 + uWarm * 0.04;
+  if (fog > 0.985) { gl_FragColor = vec4(mix(vec3(0.012, 0.012, 0.02), fogC, fog * 0.92), 1.0); return; } // lost in the smog
   bool roof = abs(vN.y) > 0.5;
   float w = abs(vN.x) > 0.5 ? vSize.z : vSize.x;
   vec2 cell = vec2(vUv.x * w / 2.4, vUv.y * vSize.y / 3.0);
   vec2 f = fract(cell), id = floor(cell);
   float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
-  float flick = 0.7 + 0.3 * sin(uTime * (1.0 + h2(id + 3.0) * 4.0) + h2(id) * 20.0);
-  float rnd = step(0.62 - 0.3 * uDrop * uArt, h2(id));
+  float r0 = h2(id), r1 = fract(r0 * 37.17 + 0.13), r2 = fract(r0 * 91.31 + 0.71);
+  float flick = 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
+  float rnd = step(0.62 - 0.3 * uDrop * uArt, r0);
   // VU windows (art pass): lit up to the band's level, the top lit row burns as the peak; the drop lights them all
   float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vSize.y, 1.0);
   float below = step(vUv.y, level), peak = below * step(level - rowH, vUv.y);
-  float on = mix(rnd, max(below * step(0.3, h2(id + 7.0)), rnd * 0.3), uArt);
+  float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.3), uArt);
   on = max(on, uFlash * uArt);
   float lights = 1.0 - vOff, glow = mix(1.0, 0.07, vOff);
   vec3 warm = mix(uWarm, vec3(0.3, 0.9, 1.0), step(0.6, fract(vSeed * 13.0)));
   float edge = 1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y));
   float cap = smoothstep(0.985, 1.0, vUv.y);
-  vec3 acc = mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8);
+  vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8) : uAcc;
   vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
     + (acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow;
   if (roof) c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * step(0.9, fract(vSeed * 5.0)) * glow;
-  float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
-  gl_FragColor = vec4(mix(c, uFog * 1.6 + uWarm * 0.04, fog * 0.92), 1.0);
+  gl_FragColor = vec4(mix(c, fogC, fog * 0.92), 1.0);
 }`;
 /** Masts on the tallest towers (art pass), riding the tower's stretch. */
 const MAST_VS = CITY_DECL + /* glsl */ `
@@ -157,8 +161,9 @@ export class City {
     this.group.add(towers);
     if (art) this.addMasts(spots);
 
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(850, 32, 16), shader(SKY_VS, SKY_FS, this.u, { side: THREE.BackSide, depthWrite: false }));
-    this.sky.renderOrder = -10;
+    // drawn after the opaque world (inside the far plane) so the depth test skips every pixel the city already covers
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), shader(SKY_VS, SKY_FS, this.u, { side: THREE.BackSide, depthWrite: false }));
+    this.sky.renderOrder = 10;
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `varying vec2 vUv; void main() { gl_FragColor = vec4(mix(uAcc2, hue2rgb(fract(vUv.x + uTime * 0.1)), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`));
     for (let i = 0; i < 6; i++) {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
@@ -229,6 +234,8 @@ export class City {
     }
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }
-  removeFrom(scene: THREE.Scene) { scene.remove(this.group, this.sky, this.ring, ...this.beams); disposeObjects(this.group, this.sky, this.ring, ...this.beams); }
+  /** `keep`: leave the GPU resources alive (call `dispose` later, once the next world has drawn a frame). */
+  removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.group, this.sky, this.ring, ...this.beams); if (!keep) this.dispose(); }
+  dispose() { disposeObjects(this.group, this.sky, this.ring, ...this.beams); }
 }
 const fract = (x: number) => x - Math.floor(x);

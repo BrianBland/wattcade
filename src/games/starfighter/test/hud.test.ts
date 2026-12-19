@@ -61,4 +61,14 @@ describe('statusPresentation priority and effort honesty', () => {
     expect(idleBoss.bossSubWarn).toBe('Keep the pedals turning');
     expect(idleBoss.warn).toBe(true);
   });
+
+  it('asks for a little more power when pedalling under target, and to keep pedalling when stopped or in ERG', () => {
+    const under = base({ effort: { status: 'under', targetWatts: 130, floorWatts: 112, ceilingWatts: 150, erg: false } });
+    expect(statusPresentation(under, false).text).toBe('Keep the pedals turning');
+    expect(statusPresentation(under, true).text).toBe('A little more power');
+    expect(statusPresentation({ ...under, effort: { ...under.effort, erg: true } }, true).text).toBe('Keep the pedals turning');
+    const boss = { ...under, boss: { name: 'Iron Dreadnought', stage: 'Destroy the batteries', hp: 600, maxHp: 850, left: 42 } };
+    expect(statusPresentation(boss, true).bossSubWarn).toBe('A little more power');
+    expect(statusPresentation(base({ effort: { status: 'over', targetWatts: 130, floorWatts: 112, ceilingWatts: 150, erg: false } }), true).text).toBe('Ease off · back to Zone 2');
+  });
 });

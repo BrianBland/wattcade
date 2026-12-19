@@ -274,7 +274,7 @@ export class SfRenderer implements GameRenderer {
     );
     this.camera.up.set(Math.sin(this.turnRoll), Math.cos(this.turnRoll), 0); this.camera.lookAt(cf.shakeX * 0.35, cf.shakeY * 0.35, -6);
     this.webgl.setViewport(0, 0, this.w, this.h); this.post!.grade(s.section, s.intensity, dt); this.post!.render(this.scene, this.camera, cf.bloomPulse, performance.now());
-    this.hud?.update(s);
+    this.hud?.update(s, _bike.raw.cadence >= 5);
   }
   /** Dev only: toggles the per-frame building audit and returns the last frame's list. */
   debugAudit(on: boolean) { finish(this.world); return this.space?.auditBuildings(on) ?? null; }

@@ -95,9 +95,10 @@ const CSS = `
 @media (min-width: 561px) { .sq-short { display:none; } }
 `;
 
-const STATUS: Record<SfSnapshot['effort']['status'], string> = {
+const STATUS_BASE: Record<SfSnapshot['effort']['status'], string> = {
   on: '', settling: 'Find your rhythm', under: 'Keep the pedals turning', over: 'Ease off · back to Zone 2', recover: 'Escort cover · easy spin',
 };
+const STATUS_PEDALLING = { ...STATUS_BASE, under: 'A little more power' };
 
 export interface StatusView {
   text: string;
@@ -111,8 +112,11 @@ export interface StatusView {
  */
 export function statusPresentation(
   s: Pick<SfSnapshot, 'boss' | 'bossIn' | 'upcoming' | 'drive' | 'effort' | 'quality'>,
+  pedalling = false,
 ): StatusView {
   const effortOff = s.effort.status === 'under' || s.effort.status === 'over';
+  // Under while the cranks turn (and the trainer is not holding watts) is a power ask, not a stopped rider.
+  const STATUS = pedalling && !s.effort.erg ? STATUS_PEDALLING : STATUS_BASE;
   if (s.boss) {
     return {
       text: `${s.boss.name} · ${s.boss.stage} · ${Math.ceil(s.boss.left)}s`,
@@ -172,7 +176,8 @@ export class SquadronHud {
     const wide = safe.w > safe.h * 1.1; this.menu.classList.toggle('wide', wide); this.menu.classList.toggle('tall', !wide);
   }
 
-  update(s: SfSnapshot) {
+  /** `pedalling`: the cranks are turning (from the live bike), so an `under` status asks for power, not pedalling. */
+  update(s: SfSnapshot, pedalling = false) {
     // No title during play: just the arsenal tier (and a tester tag), small, on a legible chip.
     this.title.innerHTML = `<span class="sq-chip"><b>Arsenal ${s.gunLevel}</b><span>${TIER_NAMES[s.gunLevel]}${s.tester ? ' · Tester' : ''}</span></span>`
       + `<div class="sq-chip" style="display:flex;margin-top:4px"><span>Amp</span><span class="sq-amp"><i style="width:${Math.round((0.15 + s.amp * 0.85) * (0.9 + s.beat * 0.1) * 100)}%"></i></span></div>`
@@ -185,7 +190,7 @@ export class SquadronHud {
       + `<div class="sq-stat sq-locks" style="--acc:#fff36b">${s.weapon === 'missiles' ? `<b><em>${s.locks.length}</em>/${s.lockCapacity}</b><span>Locks</span><div>${pips}</div>`
         : `<b><em>${WEAPON_LABEL[s.weapon]}</em></b><span>On the beat</span>`}`
       + `<em class="sq-pop${s.fullLock > 0 ? ' on' : ''}">Full lock</em><em class="sq-pop${s.clear.streak > 1 && s.clear.last?.perfect && s.t - s.clear.last.at < 3 ? ' on' : ''}">Perfect ×${s.clear.streak}</em></div>`;
-    const st = statusPresentation(s);
+    const st = statusPresentation(s, pedalling);
     this.status.classList.toggle('warn', st.warn);
     this.status.innerHTML = s.boss
       ? `<span>${st.text}</span><div class="sq-bar"><i style="width:${Math.max(0, s.boss.hp / s.boss.maxHp * 100)}%"></i></div>${st.bossSubWarn ? `<div class="sq-subwarn">${st.bossSubWarn}</div>` : ''}`

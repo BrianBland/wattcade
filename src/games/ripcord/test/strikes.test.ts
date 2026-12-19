@@ -5,6 +5,7 @@ import type { FoePlace, HeroPose } from '../render/run/types';
 import {
   ANTICIPATION,
   BUFFER,
+  FODDER_GAP,
   MIN_GAP,
   createStrikePlanner,
   foeHold,
@@ -12,6 +13,7 @@ import {
   heroHold,
   heroPhase,
   strikeClock,
+  type FodderHit,
   type PlannedStrike,
   type StrikeFx,
   type StrikeFoe,
@@ -132,6 +134,72 @@ describe('ripcord strike planner', () => {
     expect(p.deathAt(5)).toBeGreaterThan(1);
     expect(p.deathAt(5)).toBeLessThan(1.2);
   });
+  it('gives fodder light swings of its own, at most one per gap, never on a sim kill', () => {
+    // Run publishes contacts ahead (the same list every frame until they die); the planner commits close to each.
+    const contacts: FodderHit[] = [
+      { id: -1, at: 1.0 },
+      { id: -2, at: 1.3 }, // too soon after -1: trampled
+      { id: -3, at: 2.0, prop: true },
+    ];
+    const p = createStrikePlanner();
+    const all = new Map<number, PlannedStrike>();
+    let seenAt = Infinity;
+    for (let i = 0; i <= 180; i++) {
+      const t = i / 60;
+      const live = contacts.filter((c) => c.at > t);
+      for (const st of p.plan({ t, fx: [], enemies: [] }, t, hero(), [], live)) {
+        if (!all.has(st.id) && st.victims.includes(-1)) seenAt = t;
+        all.set(st.id, st);
+      }
+    }
+    const out = [...all.values()];
+    expect(out.map((s) => s.victims)).toEqual([[-1], [-3]]);
+    for (const s of out) {
+      expect(s.weight).toBe(1);
+      expect(s.dead).toEqual(s.victims);
+      expect(s.contactAt - s.startAt).toBeCloseTo(ANTICIPATION[1], 9);
+    }
+    expect(out[0].contactAt).toBe(1.0);
+    expect(p.deathAt(-1)).toBe(1.0);
+    expect(p.deathAt(-2)).toBeUndefined();
+    expect(p.strikeOf(-3)).toBe(out[1]);
+    // Committed shortly before its wind-up, not as soon as it was published.
+    expect(seenAt).toBeGreaterThan(1.0 - 0.4);
+    expect(seenAt).toBeLessThanOrEqual(out[0].startAt);
+    expect(out[1].contactAt - out[0].contactAt).toBeGreaterThanOrEqual(FODDER_GAP);
+    checkInvariants(out);
+  });
+
+  it('never makes a sim kill wait behind a fodder swing', () => {
+    // A monk is cut down in the sim at 0.95, during the fodder swing's wind-up (contact 1.0), and a heavy kill lands
+    // just after the fodder contact.
+    const fx: StrikeFx[] = [
+      { id: 1, at: 0.95, kind: 'kill', x: 0.3, power: 1, weight: 1, foe: 'monk' },
+      { id: 2, at: 1.04, kind: 'kill', x: 0.32, power: 3, weight: 3, foe: 'brute' },
+    ];
+    const enemies = (t: number): StrikeFoe[] => [
+      ...(t < 0.95 ? [{ id: 7, x: 0.3, kind: 'monk', hit: -1 }] : []),
+      ...(t < 1.04 ? [{ id: 9, x: 0.32, kind: 'brute', hit: -1 }] : []),
+    ];
+    const p = createStrikePlanner();
+    const all = new Map<number, PlannedStrike>();
+    for (let i = 0; i <= 150; i++) {
+      const t = i / 60;
+      const live = fx.filter((f) => f.at <= t + 1e-9);
+      const fodder = [{ id: -1, at: 1.0 }].filter((c) => c.at > t);
+      for (const st of p.plan({ t, fx: live, enemies: enemies(t) }, t, hero(), [], fodder)) all.set(st.id, st);
+    }
+    const out = [...all.values()];
+    // The monk joins the fodder swing (one contact kills both) ...
+    expect(out[0].victims).toEqual([-1, 7]);
+    expect(p.deathAt(7)).toBe(1.0);
+    // ... and the brute keeps its full weight inside the buffer.
+    const brute = out.find((s) => s.victims.includes(9))!;
+    expect(brute.weight).toBe(3);
+    expect(p.deathAt(9)! - 1.04).toBeLessThanOrEqual(BUFFER + 1e-9);
+    checkInvariants(out);
+  });
+
   it('holds both bodies on contact, the victim longest, and only with motion', () => {
     const s = { id: 1, kind: 'cleave' as const, startAt: 0, contactAt: 0.22, endAt: 0.8, weight: 2 as const, victims: [] };
     const f = freezeAt([s], 0.23, 1);

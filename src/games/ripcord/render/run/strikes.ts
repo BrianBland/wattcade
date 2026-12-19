@@ -6,6 +6,7 @@
 // Pure maths, no DOM. The planner keeps a little memory (which sim foe vanished where, the swings already planned) so a
 // decision never changes once a swing has started; it reads only the sim's fx/enemy lists, so the same frames give the
 // same plan. Run calls `planStrikes` once per render frame; Bestiary and Run time deaths with `deathAt(foeId)`.
+import { fodderContacts } from './fodder';
 import type { FoePlace, HeroPose, Move, Strike, StrikeKind } from './types';
 
 type Soul = NonNullable<Strike['soul']>;
@@ -54,6 +55,14 @@ const KEEP_S = 3;
  *  cuts beyond BLADE_MAX (the longest normal reach plus a triple's spill). */
 const ALLY_BITE = 0.045;
 const BLADE_MAX = 0.58;
+
+/** Fodder (run/fodder.ts): a light swing on a body Run sends to the blade is committed only this close to its contact
+ *  (s), so a sim hit that lands first always joins that swing (within BUFFER) and never waits behind it. */
+const FODDER_COMMIT = 0.32;
+/** At most one fodder swing per this many seconds; the contacts in between are trampled (Run). */
+export const FODDER_GAP = 0.6;
+/** An upcoming fodder or breakable contact (render s): `fodderContacts()`, or a test's own list. */
+export type FodderHit = { id: number; at: number; prop?: boolean };
 
 /** World units ahead of the hero's feet where each kind connects (Run can magnetise victims there). */
 export const REACH: Record<StrikeKind, number> = {
@@ -106,8 +115,8 @@ export type PlannedStrike = Strike & {
   lunge: number;
 };
 
-/** A swing while the planner may still grow it. */
-type Building = PlannedStrike & { hitFoes: string[]; cast?: Soul; boss: boolean; blows: number };
+/** A swing while the planner may still grow it. `fodder`: planned for a fodder/prop contact, not a sim hit. */
+type Building = PlannedStrike & { hitFoes: string[]; cast?: Soul; boss: boolean; blows: number; fodder?: boolean };
 
 type Hit = {
   at: number;
@@ -187,8 +196,9 @@ export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): {
 }
 
 export interface StrikePlanner {
-  /** Plan from this frame's sim state. Returns the swings still relevant (ending within KEEP_S), oldest first. */
-  plan(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[]): PlannedStrike[];
+  /** Plan from this frame's sim state (and Run's upcoming fodder contacts, if any). Returns the swings still relevant
+   *  (ending within KEEP_S), oldest first. */
+  plan(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[], fodder?: readonly FodderHit[]): PlannedStrike[];
   /** Render time a sim foe dies visually (its swing's contact, or its own clock), undefined if not seen dying. */
   deathAt(foeId: number): number | undefined;
   /** The swing that hits this foe (the newest one), if any. */
@@ -200,7 +210,8 @@ export function createStrikePlanner(): StrikePlanner {
   let strikes: Building[] = [];
   let lastFx = -1,
     lastT = -Infinity,
-    serial = 0;
+    serial = 0,
+    lastFodder = -Infinity;
   let seen = new Map<number, StrikeFoe>();
   /** Foes that left the sim list recently, waiting for their kill fx. */
   let gone: Array<StrikeFoe & { t: number }> = [];
@@ -212,6 +223,7 @@ export function createStrikePlanner(): StrikePlanner {
     lastFx = -1;
     lastT = -Infinity;
     serial = 0;
+    lastFodder = -Infinity;
     seen = new Map();
     gone = [];
     deaths.clear();
@@ -300,8 +312,11 @@ export function createStrikePlanner(): StrikePlanner {
     }
   }
 
+  // A sim swing may cut into a fodder swing's follow-through (never its hitstop), so fodder never delays a sim victim.
   const earliestStart = (prev: PlannedStrike | undefined, w: W) =>
-    prev ? Math.max(prev.contactAt + heroHold(prev) + FOLLOW[prev.weight], prev.contactAt + MIN_GAP - ANTICIPATION[w]) : -Infinity;
+    prev
+      ? Math.max(prev.contactAt + heroHold(prev) + ((prev as Building).fodder ? 0 : FOLLOW[prev.weight]), prev.contactAt + MIN_GAP - ANTICIPATION[w])
+      : -Infinity;
 
   function kindFor(st: Building, hero: HeroPose, foes: readonly FoePlace[]): StrikeKind {
     if (st.boss) return 'execute';
@@ -366,6 +381,7 @@ export function createStrikePlanner(): StrikePlanner {
   }
 
   function addHit(st: Building, h: Hit) {
+    st.fodder = false;
     st.hits.push(h.at);
     if (h.source !== 'cast') st.blows++;
     if (h.foe) st.hitFoes.push(h.foe);
@@ -432,7 +448,33 @@ export function createStrikePlanner(): StrikePlanner {
     if (h.victim !== undefined && h.dead) deaths.set(h.victim, { at: h.at + LONE_DEATH });
   }
 
-  function plan(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[]): PlannedStrike[] {
+  /**
+   * Light swings on fodder: a weight-1 swing whose contact is Run's contact, committed FODDER_COMMIT before it, with a
+   * full wind-up, after the last swing's follow-through, at most one per FODDER_GAP. A sim hit that arrives before its
+   * contact joins it (place, step 1), so fodder never delays a sim victim. Contacts it skips are trampled.
+   */
+  function planFodder(now: number, hero: HeroPose, foes: readonly FoePlace[], contacts: readonly FodderHit[]) {
+    const W1: W = 1;
+    for (const c of contacts) {
+      if (c.at - now > FODDER_COMMIT) break;
+      const start = c.at - ANTICIPATION[W1];
+      if (start < now - 1 / 60 || hitBy.has(c.id) || deaths.has(c.id) || c.at - lastFodder < FODDER_GAP) continue;
+      const last = strikes[strikes.length - 1] as Building | undefined;
+      if (last && (last.contactAt > c.at - MIN_GAP || start < earliestStart(last, W1))) continue;
+      const st = newStrike({ at: c.at, weight: W1, dead: true, source: 'blade', x: 0 }, W1, start, last);
+      st.fodder = true;
+      st.blows = 1;
+      st.victims.push(c.id);
+      st.dead.push(c.id);
+      hitBy.set(c.id, st);
+      deaths.set(c.id, { at: st.contactAt, strike: st });
+      shape(st, hero, foes);
+      strikes.push(st);
+      lastFodder = c.at;
+    }
+  }
+
+  function plan(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[], fodder?: readonly FodderHit[]): PlannedStrike[] {
     if (s.t < lastT - 1e-6 || (s.fx.length && s.fx[s.fx.length - 1].id < lastFx)) reset();
     lastT = s.t;
     // Foes that left the list since the last frame wait (briefly) for their kill fx.
@@ -456,6 +498,7 @@ export function createStrikePlanner(): StrikePlanner {
       hits.sort((a, b) => a.at - b.at);
       for (const h of hits) place(h, now, hero, foes);
     }
+    if (fodder?.length) planFodder(now, hero, foes, fodder);
     // Forget what ended long ago.
     if (strikes.length && strikes[0].endAt < s.t - KEEP_S) strikes = strikes.filter((st) => st.endAt >= s.t - KEEP_S);
     for (const [id, d] of deaths) if (d.at < s.t - KEEP_S) deaths.delete(id);
@@ -480,7 +523,7 @@ let lastPlan: readonly PlannedStrike[] = [];
 
 /** This frame's swings from the sim state (see createStrikePlanner). Call once per render frame. */
 export function planStrikes(s: StrikeState, now: number, hero: HeroPose, foes: readonly FoePlace[]): PlannedStrike[] {
-  const out = shared.plan(s, now, hero, foes);
+  const out = shared.plan(s, now, hero, foes, fodderContacts());
   lastPlan = out;
   return out;
 }

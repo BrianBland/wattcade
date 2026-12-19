@@ -39,10 +39,14 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   phrase ripple, VU ladders on the shoulders, an iris portal per phrase that opens over the last ~110 m, speaker-cone
   ribs every 8 m in tunnels pumping on the kick. No walls / pylons / arches / tubes.
   Tunable `roadPulse` (in development, off): the road drawn from the song at each point's own time (`bakeOnsets`, 60 Hz
-  RGBA: kick / snare / hat envelopes + bass), so a kick lands as the ship crosses it: kick rungs across the lanes
-  (flaring under the ship, red in the build), hat dashes on the lane lines, seams flashing on strong snares, VU bars on
-  the shoulders (lows left, highs right), sheen swelling with the bass, lane glow ducking on the kick and flooding on
-  the drop; replaces the beat ring. Prebuild bakes both textures in one step.
+  RGBA: kick / snare / hat envelopes + bass), so a kick lands as the ship crosses it. Kick rungs across the lanes
+  (flaring under the ship); hats widen the lane lines; VU cells with a white peak on the shoulders (lows left, highs
+  right); the bass sheen ducks on the kick and breathes louder when calm, where the spectrogram also glows in the lanes.
+  Structure (`uSect`: the next build and drop): the build's stretch blacks out (sheen, sky reflection, lane lines) and
+  lays thin leading-edge rungs, orange going white-hot toward the drop (one extra fetch, build pixels only); the drop's
+  phrase gate stays shut as a disc of hot VU cells filling rim-inward with the run-up (`uFill`), seen through fog from
+  the build's start, and flares open over the last 30 m; the drop's stretch floods with accent, pumping on every kick.
+  Replaces the beat ring. Prebuild bakes both textures in one step.
   `ribbons.ts` (art pass, ships r1f3 / r1f4): additive ribbons trailing the engines, drawn by a 40 Hz history of their
   band's hits (Lancer: lows + mids, plus round white sparks off both wing tips on each new hat; Manta: inner lows, outer
   hats in white). Lancer's nose is 20 % shorter ahead of the cockpit (4.2 m vs Triad 3.2 m) so it hides less road.

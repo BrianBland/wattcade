@@ -73,7 +73,7 @@ export interface CadenzaSnapshot {
   cityStretch: number;
   /** Lean post chain (tunable `leanPost`, in development): MSAA scene, quarter-res bloom, one final pass. */
   leanPost: boolean;
-  /** Road drawn from the song's onsets (tunable `roadPulse`, in development): kick rungs, hat dashes, VU shoulders. */
+  /** Road drawn from the song's onsets (tunable `roadPulse`, in development): kick rungs, hat lines, VU shoulders, build blackout, drop gate. */
   roadPulse?: boolean;
   /** Most render pixels per CSS pixel with the lean chain (tunable `renderScale`; the renderer drops below it when slow). */
   renderScale: number;
@@ -118,7 +118,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
     mixer: t.bool('mixer', false, 'Triad mixer (in development): low / mid / high meters; a band drops out of the music when its meter runs low'),
     artPass: t.bool('artPass', false, 'Art pass (in development): band pickups, stages per song, obsidian road, ship ribbons, city VU windows / blackout build'),
     cityStretch: t.num('cityStretch', 1, 0, 1.5, 0.05, 'Art pass city: how far towers stretch with the music (0 = static towers)'),
-    roadPulse: t.bool('roadPulse', false, 'Road pulse (in development): the art pass road drawn from the song (kick rungs, hat dashes, snare seams, VU shoulders, bass swell)'),
+    roadPulse: t.bool('roadPulse', false, 'Road pulse (in development): the art pass road drawn from the song (kick rungs, hat lines, VU shoulders, bass swell, build blackout, drop gate and flood)'),
     leanPost: t.bool('leanPost', false, 'Lean post chain (in development): anti-aliased scene, cheap bloom and one final pass, at an adaptive render scale'),
     msaa: t.num('msaa', 0, 0, 4, 1, 'Lean post chain: anti-aliasing samples for the scene (0 = off; costs memory bandwidth on iPad)'),
     renderScale: t.num('renderScale', 1.25, 0.5, 2, 0.05, 'Lean post chain: most render pixels per screen point (drops automatically when frames run slow)'),

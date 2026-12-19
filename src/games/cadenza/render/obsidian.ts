@@ -40,8 +40,8 @@ export function bakeSpectrum(path: Path, fromS: number, toS: number): { tex: THR
 
 /** Onset texture rows a second (sharp enough for a kick to read as a rung a metre or two long). */
 const ONS_HZ = 60;
-/** How fast each band's onset envelope decays (per second): kick rungs, snare flashes, hat dashes. */
-const ONS_DECAY = [30, 16, 26];
+/** How fast each band's onset envelope decays (per second): kick rungs, snare flashes, hat dashes (long enough to see). */
+const ONS_DECAY = [30, 16, 14];
 /**
  * Onset envelopes for `roadPulse` (program time rows at 60 Hz, 1 px wide, RGBA): r kicks, g snares, b hats, each the
  * onset's strength jumping in at its time and decaying; a the bass level. The road reads them at each point's own time,
@@ -103,28 +103,29 @@ void main() {
   float angle = 1.0 - exp(-max(0.0, vDepth) * 0.08);
   float broad = exp(-abs(x + sin(m * 0.028) * 1.3) * 0.5);
   vec3 sheen = mix(uAcc, uAcc2, 0.4 + 0.3 * sin(x * 0.67 + m * 0.029));
-  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * (1.6 * on.a - 0.4)) * (1.0 - 0.4 * uPulse * uHits.x); // pulse: the bassline down the glass, ducking on the kick
+  // pulse: the bassline down the glass (louder when calm), ducking on the kick, gone in the build's blackout
+  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * ((1.6 + (1.0 - mk) * 1.25) * on.a - 0.4)) * (1.0 - 0.4 * uPulse * uHits.x) * (1.0 - 0.85 * inBuild);
   // glass at a grazing angle mirrors the stage's sky (and the drop's flash): the far road melts into the horizon
   float graze = angle * angle * angle;
-  c += (uSky * (0.16 + 0.1 * uBands.x) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
+  c += (uSky * (0.16 + 0.1 * uBands.x) * (1.0 - 0.6 * inBuild) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
   // spectrogram heat (the song ahead): deep accent2 -> accent; lanes dim, shoulders brighter
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
   // black glass under the ship, the song ahead (pulse: dark through the build's stretch, flooded through the drop's;
   // the shoulders become white VU bars instead, lows left, highs right, with strong snares lighting the whole row)
-  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + 2.2 * inDrop - 0.6 * inBuild);
+  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + 2.2 * inDrop - 0.6 * inBuild) * mix(1.0, mix(3.0, 1.0, mk), uPulse); // calm: the song's spectrum is a soft waterfall in the glass
   float vu = vuPx ? lv : 0.0;
   float cell = step(0.12, fract(m / 3.2)) * step(0.22, fract(sx * 3.0)); // 3.2 m cells: under 15 a second at drop speed
-  float vuLit = step(sx, vu * 1.15 - 0.05) * cell;
-  vec3 vuCol = mix(vec3(0.85, 0.92, 1.0), uAcc2, 0.35) * (vuLit * 0.4 + smoothstep(0.55, 0.9, on.g) * 0.45 * cell) * mk;
-  c += heat * (inLane * lanesHeat + shoulder * 0.5 * (1.0 - uPulse)) + shoulder * vuCol * Pk * (1.0 - smoothstep(40.0, 110.0, rel));
+  float vuTop = vu * 1.15 - 0.05, vuLit = step(sx, vuTop) * cell, vuCap = vuLit * step(vuTop - 0.34, sx); // the top lit cell is a white peak
+  vec3 vuCol = (mix(vec3(0.85, 0.92, 1.0), uAcc2, 0.35) * vuLit * 0.75 + vec3(1.0) * vuCap * 0.35 + mix(vec3(0.85, 0.92, 1.0), vec3(1.0, 0.4, 0.1), inBuild) * smoothstep(0.55, 0.9, on.g) * 0.45 * cell) * mk;
+  c += heat * (inLane * lanesHeat + shoulder * 0.5 * (1.0 - uPulse)) + shoulder * vuCol * Pk * (1.0 - smoothstep(60.0, 160.0, rel));
   // etched lane lines + seams: thin cool white, a touch brighter on hats
   float lc = (x + ${inner.toFixed(2)}) / 3.2;
-  float lane = etch(fract(lc + 0.5) - 0.5, 0.016) * step(ax, ${(inner + 0.2).toFixed(2)});
+  float lane = etch(fract(lc + 0.5) - 0.5, 0.016 + 0.03 * on.b * P) * step(ax, ${(inner + 0.2).toFixed(2)}); // pulse: hats widen the line
   float seam = etch(ax - ${inner.toFixed(2)}, 0.05), edge = etch(ax - ${(W - 0.1).toFixed(2)}, 0.07);
   vec3 white = vec3(0.6, 0.8, 0.95);
   // pulse: hats dash the lane lines where they will fall (solid near the ship); lines dim through the build's stretch
   float dash = mix(1.0, 0.4 + 1.6 * on.b, P);
-  c += mix(white, sheen, 0.3) * (lane * 0.55 * dash + seam * 0.7) * (0.85 + uHits.z * 0.4 * (1.0 - uPulse)) * (1.0 - 0.6 * inBuild * (1.0 - bp));
+  c += mix(white, sheen, 0.3) * (lane * 0.55 * dash + seam * 0.7) * (0.85 + uHits.z * 0.4 * (1.0 - uPulse)) * mix(1.0, 0.7 + 0.6 * on.a, uPulse) * (1.0 - inBuild * (0.35 + 0.5 * bp));
   c += vec3(1.0, 0.4, 0.1) * seam * inBuild * bp * 0.8; // the build's seams heat up toward the drop
   c += uAcc * edge * (0.7 + uLive.x * 0.8);
   // glass panel joints: the deck stays black near the ship, but you see it move
@@ -136,12 +137,12 @@ void main() {
   // as it reaches the ship (the moment it plays) and caught under it for a beat; hot orange through the build's
   // stretch (not the gauge's ceiling red). Faded far off, where rungs would shimmer.
   float rung = smoothstep(0.2, 0.65, on.r);
-  if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.3 + 0.7 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
-  rung *= inLane * Pk * (1.0 - smoothstep(60.0, 140.0, rel));
-  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), vec3(1.0, 0.4, 0.1), inBuild * 0.85);
+  if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.5 + 0.5 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
+  rung *= inLane * Pk * (1.0 - smoothstep(60.0 - 15.0 * inBuild, 140.0 - 40.0 * inBuild, rel));
+  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), bp), inBuild * 0.85); // white-hot toward the drop
   c += rungCol * (rung * (0.4 + 0.5 * inDrop + 0.8 * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
   // the drop's stretch floods with colour (clear around the ship), pumping on every kick and breathing with the bass
-  c += mix(uAcc, uAcc2, 0.5) * inDrop * inLane * 0.06 * (0.5 + 0.5 * on.a + 1.2 * on.r * mk) * smoothstep(6.0, 30.0, rel);
+  c += mix(uAcc, uAcc2, 0.5) * inDrop * inLane * 0.16 * (0.5 + 0.5 * on.a + 2.5 * on.r * mk) * smoothstep(3.0, 14.0, rel);
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
   c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
@@ -191,13 +192,13 @@ void main() {
     // the drop gate (road pulse): shut, a wall of hot VU cells filling bottom-up with the build (uFill), flaring on
     // the snare; it bursts open as you arrive on the drop. Seen through the fog from the build's start.
     vec2 q = vP / 7.8 * vec2(8.0, 9.0) + vec2(8.0, 9.0);
-    vec2 cf = fract(q); float col = floor(q.x), h = q.y / 18.0;
+    vec2 cf = fract(q); float col = floor(q.x), h = 1.0 - r; // fills from the rim in: a shrinking dark pupil
     float cell = step(0.16, cf.x) * step(cf.x, 0.84) * step(0.24, cf.y);
     float lvl = uFill * (0.8 + 0.2 * hash11(col * 3.7 + floor(uTime * 7.5))) + uLive.y * 0.08;
-    float lit = step(h, lvl) * cell, top = lit * step(lvl - 1.0 / 18.0, h);
-    vec3 hot = mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.8, 0.55), smoothstep(0.35, 1.0, h));
+    float lit = step(h, lvl) * cell, top = lit * step(lvl - 0.08, h);
+    vec3 hot = mix(mix(vec3(1.0, 0.4, 0.1), uAcc, 0.2), vec3(1.0, 0.8, 0.55), smoothstep(0.35, 1.0, h));
     c = hot * lit * (0.5 + 0.5 * uHits.y) + vec3(1.0) * top * 0.7 + vec3(1.0, 0.4, 0.1) * cell * 0.06 + mix(vec3(1.0, 0.4, 0.1), vec3(1.0), 0.5) * lip * 1.5;
-    fade = 1.0 - fogF(vDepth) * 0.5;
+    fade = (1.0 - fogF(vDepth) * 0.5) * (1.0 + 4.0 * uOpen * (1.0 - uOpen)) / (1.0 - uOpen * 0.5); // flares as it bursts
   }
   gl_FragColor = vec4(c * fade * (1.0 - uOpen * 0.5), 1.0);
 }`;

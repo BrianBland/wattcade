@@ -14,6 +14,8 @@ export interface TourIntent {
   focus: string; why: string; rest: string;
   /** Short rest is the point (repeatability): recoveries never wait for your heart rate to come down. */
   shortRest?: boolean;
+  /** Full rest is the point (peak power): recoveries ask for zone 1 only. */
+  fullRest?: boolean;
 }
 export interface Tour { id: string; name: string; warmupS: number; cooldownS: number; sets: TourSet[]; intent: TourIntent }
 
@@ -48,7 +50,7 @@ export const TOURS: Record<string, Tour> = {
 // two focused tours: the same set pieces, built around one training goal each
 TOURS.punch = {
   id: 'punch', name: 'Peak Power', warmupS: 180, cooldownS: 180,
-  intent: { focus: 'Peak power', why: 'Six short all-out bursts with full rest: go hard from GO, top-end power.', rest: 'Full rest · spin very easy' },
+  intent: { focus: 'Peak power', why: 'Six short all-out bursts with full rest: go hard from GO, top-end power.', rest: 'Full rest · spin very easy', fullRest: true },
   sets: [
     { kind: 'smash', biome: 'countryside', effortS: 8, recoveryS: 150, alt: { kind: 'leap', biome: 'seaside' } },
     { kind: 'leap', biome: 'desert', effortS: 10, recoveryS: 150, alt: { kind: 'smash', biome: 'market' } },
@@ -77,7 +79,7 @@ export const weekOf = (day: number) => Math.floor((day + 3) / 7);
 const LAND: BiomeId[] = ['countryside', 'seaside', 'desert', 'market', 'volcano', 'jungle', 'snow', 'autumn'];
 const WATER: BiomeId[] = ['underwater', 'marsh'];
 const WEEK_PLANS = [
-  { focus: 'Peak power', why: 'Short all-out bursts with full rest: go hard from GO.', rest: 'Full rest · spin very easy',
+  { focus: 'Peak power', why: 'Short all-out bursts with full rest: go hard from GO.', rest: 'Full rest · spin very easy', fullRest: true,
     n: 6, effort: [8, 10, 12], recovery: [150, 180], kinds: ['smash', 'leap'] as PieceKind[] },
   { focus: 'Repeatability', why: 'Hard efforts on short rest: pace the first so you can hold the last.', rest: 'Short rest · keep spinning', shortRest: true,
     n: 6, effort: [20, 25, 30], recovery: [60, 75], kinds: ['loop', 'outrun', 'leap', 'dive'] as PieceKind[] },
@@ -103,7 +105,7 @@ export function weeklyTour(week: number): Tour {
     sets.push({ kind, biome, effortS: pick(plan.effort), recoveryS: last ? 0 : Math.round(plan.recovery[0] + rnd() * (plan.recovery[1] - plan.recovery[0])), ...(last ? { finale: true } : {}), alt });
     prev = biome;
   }
-  return { id: 'weekly', name: 'This Week', warmupS: 150, cooldownS: 180, sets, intent: { focus: plan.focus, why: plan.why, rest: plan.rest, ...(plan.shortRest ? { shortRest: true } : {}) } };
+  return { id: 'weekly', name: 'This Week', warmupS: 150, cooldownS: 180, sets, intent: { focus: plan.focus, why: plan.why, rest: plan.rest, ...(plan.shortRest ? { shortRest: true } : {}), ...(plan.fullRest ? { fullRest: true } : {}) } };
 }
 
 /** Default medal thresholds as FTP fractions: [bronze, silver, gold]. Tunable per kind (`fullsend.<kind>Bronze` …). */

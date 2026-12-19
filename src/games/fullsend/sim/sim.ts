@@ -209,6 +209,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     warmBuildS: T.num('warmBuildS', 75, 0, 240, 5, 'The last seconds of the warm-up ask you to build to tempo (zone 2–3), so the first sprint is not off cold legs (0 = off)'),
     spinUpS: T.num('spinUpS', 8, 0, 30, 1, 'The last seconds before GO ask for cadence (spinUpRpm) on the rpm readout: a sprint from a spinning gear jumps faster (0 = off)'),
     spinUpRpm: T.num('spinUpRpm', 90, 60, 120, 1, 'Cadence asked for in the last seconds before GO'),
+    restSpinRpm: T.num('restSpinRpm', 80, 50, 110, 1, 'Short-rest tours: cadence floor asked for in each recovery (keep the legs turning)'),
     approachS: T.num('approachS', 20, 5, 60, 1, 'Seconds of warning before each sprint'),
     tourScale: T.num('tourScale', 1, 0.1, 2, 0.05, 'Scales warm-up, recovery and cool-down lengths (not the sprints)'),
     gravity: T.num('gravity', 28, 9.8, 160, 1, 'Game gravity (m/s²) for leaps: lower = longer, higher jumps'),
@@ -1194,6 +1195,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       // cold legs don't sprint: the end of the warm-up builds to tempo before the first GO
       if (phase === 'warmup' && phaseS() - phaseT <= tun.warmBuildS()) return { ...base, targetZone: { min: 2, max: 3, label: 'Warm-up: build' } };
       if (phase === 'warmup') return { ...base, targetZone: { min: 1, max: 2, label: 'Warm-up' } };
+      if (phase === 'recovery' && tour.intent.fullRest) return { ...base, targetZone: { min: 1, max: 1, label: 'Full rest' } };
+      if (phase === 'recovery' && tour.intent.shortRest) return { ...base, targetZone: { min: 1, max: 2, label: 'Recover' }, targetCadence: { min: tun.restSpinRpm(), label: 'Keep spinning' } };
       return { ...base, targetZone: { min: 1, max: 2, label: phase === 'cooldown' || phase === 'done' ? 'Cool-down' : 'Recover' } };
     },
     snapshot(): FullSendSnapshot {

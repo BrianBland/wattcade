@@ -375,6 +375,25 @@ describe('hud honesty', () => {
   });
 });
 
+describe('recoveries fit the tour', () => {
+  const rests = (tour: string) => {
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, simOpts: { tour }, seed: 3 });
+    const seen = new Set<string>();
+    for (let i = 0; i < 30 * 60 * 14 && !s.sim.isOver(); i++) {
+      s.step(1);
+      if ((s.sim.snapshot() as FullSendSnapshot).phase !== 'recovery') continue;
+      const h = s.sim.hud!();
+      seen.add(`${h.targetZone!.label}:${h.targetZone!.max}:${h.targetCadence ? `${h.targetCadence.label ?? ""}${h.targetCadence.min}` : '-'}`);
+    }
+    return [...seen];
+  };
+  it('a mixed tour recovers in zone 1-2 (baseline), full rest caps at zone 1, short rest asks to keep spinning', () => {
+    expect(rests('quick')).toEqual(['Recover:2:-']);
+    expect(rests('punch')).toEqual(['Full rest:1:-']);
+    expect(rests('repeat')).toEqual(['Recover:2:Keep spinning80']);
+  });
+});
+
 describe('ERG-only trainers', () => {
   const none: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
   const ride = (caps: Record<string, boolean> | null) => {

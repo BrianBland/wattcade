@@ -257,7 +257,7 @@ export function createRenderer(): GameRenderer {
   }
   const moved = new Map<number, { x: number; y: number }>();
   // render-only juice: coins fly to the HUD counter; a ring pulses on the hero when an action becomes ready
-  let coinSeen = new Map<number, { x: number; y: number }>();
+  const coinSeen = new Map<number, { x: number; y: number; gen: number }>(); let coinGen = 0; // records reused, swept by generation
   const flyers: Array<{ x: number; y: number; t0: number }> = [];
   let coinPulseT = -9, heroScr = { x: 0, y: 0 };
   const readyPrev = new Map<string, number>();
@@ -566,11 +566,12 @@ export function createRenderer(): GameRenderer {
       for (const d of s.drops) drawDrop(d, TS, t);
       heroScr = { x: (p.x*TS-Math.round(cx))*pixelScale,y:(p.y*TS-Math.round(cy))*pixelScale };
       { // coin magnet: a coin that vanished next to the hero was picked up -> fly it to the HUD counter
-        const now = new Map<number, { x: number; y: number }>();
-        for (const d of s.drops) if (d.kind === 'coin') now.set(d.id, { x: d.x, y: d.y });
-        for (const [id, q] of coinSeen) if (!now.has(id) && Math.hypot(q.x - p.x, q.y - p.y) < 2.5 && flyers.length < 24)
-          flyers.push({ x: (q.x*TS-Math.round(cx))*pixelScale,y:(q.y*TS-Math.round(cy))*pixelScale,t0:t });
-        coinSeen = now;
+        const gen = ++coinGen;
+        for (const d of s.drops) if (d.kind === 'coin') { const q = coinSeen.get(d.id); if (q) { q.x = d.x; q.y = d.y; q.gen = gen; } else coinSeen.set(d.id, { x: d.x, y: d.y, gen }); }
+        for (const [id, q] of coinSeen) if (q.gen !== gen) {
+          if (Math.hypot(q.x - p.x, q.y - p.y) < 2.5 && flyers.length < 24) flyers.push({ x: (q.x*TS-Math.round(cx))*pixelScale,y:(q.y*TS-Math.round(cy))*pixelScale,t0:t });
+          coinSeen.delete(id);
+        }
       }
       for (const a of s.actions) { // ready pulse on the frame an action finishes refilling
         const was = readyPrev.get(a.id);

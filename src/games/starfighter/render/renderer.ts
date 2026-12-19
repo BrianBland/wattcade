@@ -43,7 +43,7 @@ export class SfRenderer implements GameRenderer {
   private lift = 0; private fovAdd = 0; private blizzard = 0; private turnRoll = 0; private post?: SquadronPost;
   private lastScoreAt = -1; private tierSeen = 0; private tierAt = new Map<number, number>(); private liveryKey = '';
   private heavy?: THREE.Group;
-  private hurtSpring = createSpring(); private lastShield = -1;
+  private hurtSpring = createSpring(); private lastShield = -1; private live = new Set<number>();
   private hud!: SquadronHud; private lastGrazeId = 0; private lastEvadeAt = -99; private lastPerfectAt = -1;
   private controls = (event: Event) => {
     const el = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
@@ -139,12 +139,13 @@ export class SfRenderer implements GameRenderer {
     if (bossBoom) { this.camFeel.impulse(0.85); play('bossDie', { vol: 0.45, priority: true, minGapS: 1 }); }
     else if (recentBoom) play('kill', { vol: 0.25, minGapS: 0.2 });
     if (novaBlast) { this.camFeel.impulse(0.55); play('emp', { vol: 0.4, priority: true, minGapS: 1 }); }
-    this.lastFxId = Math.max(this.lastFxId, ...s.fx.map(f => f.id));
+    for (const f of s.fx) if (f.id > this.lastFxId) this.lastFxId = f.id;
     this.last = { ...s, locks: [...s.locks] };
-    const grazes = s.fx.filter(f => f.kind === 'graze' && f.id > this.lastGrazeId);
+    let grazes = 0, grazeId = this.lastGrazeId;
+    for (const f of s.fx) if (f.kind === 'graze' && f.id > this.lastGrazeId) { grazes++; if (f.id > grazeId) grazeId = f.id; }
     // Evasive roll: a quick rising whoosh the moment the rider steers, so the move is felt even before it is seen.
     if (s.evade > 0 && s.evadeAt !== this.lastEvadeAt) { this.lastEvadeAt = s.evadeAt; play('whoosh', { vol: 0.3, pitch: 1.5, minGapS: 0.15 }); }
-    if (grazes.length) { play('uiTick', { vol: 0.16, pitch: 1.7 + Math.min(0.5, grazes.length * 0.1), minGapS: 0.09 }); this.lastGrazeId = grazes[grazes.length - 1].id; }
+    if (grazes) { play('uiTick', { vol: 0.16, pitch: 1.7 + Math.min(0.5, grazes * 0.1), minGapS: 0.09 }); this.lastGrazeId = grazeId; }
     if (s.clear.last?.perfect && s.clear.last.at !== this.lastPerfectAt) { this.lastPerfectAt = s.clear.last.at; if (bigPerfect(s.clear.streak)) play('milestone', { vol: 0.35, minGapS: 1 }); else play('uiTick', { vol: 0.25, pitch: 1.2 }); }
     if (s.scorecard && s.scorecard.at !== this.lastScoreAt) { this.lastScoreAt = s.scorecard.at; play(s.scorecard.grade === 'S' ? 'levelup' : 'reward', { vol: 0.35 }); }
     if (!this.webgl) return;
@@ -209,13 +210,15 @@ export class SfRenderer implements GameRenderer {
     // The shield: a shimmering ring of cells round the ship (gold when ace), brighter under cover and with ride quality.
     this.combat?.update(s, this.lift, this.blizzard, hangar ? null : { x: hx, y: hy + 0.4, z: hz, r: 5 + s.beat * 0.6 + s.dodge * 2 + s.evade * 3,
       color: this.shieldColor.set(s.ace ? '#ffd34d' : '#86e7ff'), alpha: (s.coverLeft > 0 ? 0.6 : 0.12 + s.quality * 0.22) * Math.min(1, s.shield / 40) });
-    const live = new Set<number>();
+    const live = this.live; live.clear();
     flagshipClock.time.value = s.t % 1000; flagshipClock.beat.value = s.beat;
     for (const e of s.enemies) {
       live.add(e.id); let model = this.enemies.get(e.id);
       const parent = e.parentId !== undefined ? s.enemies.find(p => p.id === e.parentId) : undefined;
       if (!model) { model = e.kind === 'boss' ? bossModel(e.bossStyle) : parent ? batteryModel(parent.bossStyle) : shipModel(e.elite ? '#ffd34d' : e.kind === 'armor' ? '#ffbc3d' : e.kind === 'weaver' ? '#ed3cc6' : '#ff704a', e.kind); model.scale.multiplyScalar(e.kind === 'boss' ? 1 : 1.1); this.enemies.set(e.id, model); this.scene.add(model);
-        const lights: Array<[THREE.MeshBasicMaterial, THREE.Color]> = []; model.traverse(o => { if (o instanceof THREE.Mesh) for (const mm of Array.isArray(o.material) ? o.material : [o.material]) if (mm instanceof THREE.MeshBasicMaterial && !lights.some(([m]) => m === mm)) lights.push([mm, mm.color.clone()]); }); model.userData.lights = lights; model.userData.baseScale = model.scale.clone(); }
+        const lights: Array<[THREE.MeshBasicMaterial, THREE.Color]> = []; model.traverse(o => { if (o instanceof THREE.Mesh) for (const mm of Array.isArray(o.material) ? o.material : [o.material]) if (mm instanceof THREE.MeshBasicMaterial && !lights.some(([m]) => m === mm)) lights.push([mm, mm.color.clone()]); }); model.userData.lights = lights; model.userData.baseScale = model.scale.clone();
+        // Aiming barrels are found once, not by walking every model every frame.
+        const barrels: THREE.Object3D[] = []; model.traverse(o => { if (o.name === 'barrel') barrels.push(o); }); model.userData.barrels = barrels; }
       // Running lights breathe on the beat.
       // A hit pops fighters and ground units: a quick swell and a flare of their lights (flagships keep their own damage show).
       const ud = model.userData as { hp?: number; hitAt?: number; baseScale: THREE.Vector3 }, small = e.kind !== 'boss' && !parent;
@@ -233,7 +236,8 @@ export class SfRenderer implements GameRenderer {
         model.position.y = 13 - s.beat * 0.25 - (e.mountX ?? 0) * Math.sin(r) + my * Math.cos(r); model.rotation.z = r;
       }
       model.rotation.y=e.ground?(e.kind==='tank'?Math.sin(e.age*0.6)*0.15:0):Math.PI;
-      model.traverse(o=>{if(o.name==='barrel')o.rotation.y=Math.atan2(s.shipX-e.x,s.shipY-e.y)-model!.rotation.y;});
+      const barrels = model.userData.barrels as THREE.Object3D[];
+      if (barrels.length) { const aim = Math.atan2(s.shipX - e.x, s.shipY - e.y) - model.rotation.y; for (const b of barrels) b.rotation.y = aim; }
     }
     for (const [id, model] of this.enemies) if (!live.has(id)) {
       // A destroyed flagship lingers as a burning wreck through its chain of detonations, listing and sinking, and is

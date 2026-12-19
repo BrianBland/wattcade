@@ -62,7 +62,8 @@ export function createBullets(scene: THREE.Scene) {
   const center = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 3), 3), dir = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 2), 2);
   const size = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 2), 2), color = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2 * 3), 3);
   const shape = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 1);
-  for (const a of [center, dir, size, color, shape]) a.setUsage(THREE.DynamicDrawUsage);
+  const attrs = [center, dir, size, color, shape];
+  for (const a of attrs) a.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('aCenter', center); geo.setAttribute('aDir', dir); geo.setAttribute('aSize', size); geo.setAttribute('aColor', color); geo.setAttribute('aShape', shape);
   geo.instanceCount = 0;
   const uniforms = { uBeat: { value: 0 }, uGrow: { value: 1 } }, underUniforms = { uBeat: uniforms.uBeat, uGrow: { value: 1.25 } };
@@ -71,14 +72,16 @@ export function createBullets(scene: THREE.Scene) {
   const underMaterial = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: underFragment, uniforms: underUniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const under = new THREE.Mesh(geo, underMaterial); under.frustumCulled = false; under.renderOrder = 4; scene.add(under);
   const PINK = [1.0, 0.16, 0.62], AMBER = [1.0, 0.5, 0.06];
+  let n = 0;
+  const put = (x: number, y: number, z: number, dx: number, dz: number, len: number, wid: number, c: number[], s: number) => {
+    center.setXYZ(n, x, y, z); dir.setXY(n, dx, dz); size.setXY(n, len, wid); color.setXYZ(n, c[0], c[1], c[2]); shape.setX(n, s); n++;
+  };
   return {
     update(bolts: readonly BoltView[], beat: number) {
       uniforms.uBeat.value = beat;
-      let n = 0;
-      const put = (x: number, y: number, z: number, dx: number, dz: number, len: number, wid: number, c: number[], s: number) => {
-        center.setXYZ(n, x, y, z); dir.setXY(n, dx, dz); size.setXY(n, len, wid); color.setXYZ(n, c[0], c[1], c[2]); shape.setX(n, s); n++;
-      };
-      for (const b of bolts.slice(0, MAX)) {
+      n = 0;
+      for (let i = 0, count = Math.min(bolts.length, MAX); i < count; i++) {
+        const b = bolts[i];
         const sp = Math.hypot(b.vx, b.vy) || 1, dx = b.vx / sp, dz = b.vy / sp, c = b.kind === 'amber' ? AMBER : PINK;
         const s = b.wall ? SHAPE.diamond : b.kind === 'amber' ? SHAPE.needle : SHAPE.orb, k = b.wall ? 1.5 : 1;
         // Trail first (drawn under the body in the same additive pass), length grows with speed.
@@ -86,7 +89,7 @@ export function createBullets(scene: THREE.Scene) {
         put(b.x, b.height, b.y - 50, dx, dz, (s === SHAPE.needle ? 4.6 : 4.3) * k, (s === SHAPE.needle ? 2.4 : 4.3) * k, c, s);
       }
       geo.instanceCount = n;
-      for (const a of [center, dir, size, color, shape]) a.needsUpdate = true;
+      for (const a of attrs) a.needsUpdate = true;
     },
     dispose() { quad.dispose(); geo.dispose(); material.dispose(); underMaterial.dispose(); scene.remove(mesh); scene.remove(under); },
   };

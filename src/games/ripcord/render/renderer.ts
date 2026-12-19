@@ -18,6 +18,7 @@ import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroReady, loadF
 import { createDirector, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
+import { drawCrash } from './run/crash';
 import { overlayMap } from './run/overlay';
 import { PX } from './run/tune';
 
@@ -176,6 +177,7 @@ export class Renderer implements GameRenderer {
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, frame, v.u));
     at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.strikes, frame, v.u));
     drawYanks(g, frame, v.u, v.toScreen);
+    if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     g.restore();
     drawFoeFx(g, frame, v.u, v.toScreen, 'front');
     painter.front(g, frame, state, v.toScreen);

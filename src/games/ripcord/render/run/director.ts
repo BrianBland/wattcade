@@ -5,6 +5,7 @@
 import type { Kind, Pace, SetPieceId } from '../../sim/types';
 import { RunCamera, type CamView } from './camera';
 import { createChoreo, type Choreo } from './choreo';
+import { barrierFor, crashKick, createCrash, type CrashView } from './crash';
 import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, standable, type Placed, type SimFoe } from './place';
 import { freezeAt, planStrikes, deathAt, strikeOf, type StrikeFx } from './strikes';
@@ -39,6 +40,8 @@ export type DirFrame = RunFrame & {
   drift: number;
   /** Where the boss stands (boss stages). */
   boss?: { x: number; y: number };
+  /** The barrier the hero crashes through into the next district (`run/crash.ts`). */
+  crash?: CrashView;
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
@@ -96,6 +99,9 @@ export function createDirector(seed = SEED): Director {
     bossX = NaN;
   let cold = true;
   let show = 0;
+  const crash = createCrash();
+  let crashHold = 0,
+    armFor: LevelStage | null = null;
 
   const stageOf = (s: DirState): LevelStage => ({ index: s.stage.index, theme: s.stage.theme, ...(s.stage.boss ? { boss: s.stage.boss } : {}) });
 
@@ -115,6 +121,9 @@ export function createDirector(seed = SEED): Director {
     bossY = NaN;
     bossX = NaN;
     show = t;
+    crash.clear();
+    crashHold = 0;
+    armFor = null;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -136,6 +145,7 @@ export function createDirector(seed = SEED): Director {
       if (s.stage.index !== stageIndex) {
         stageIndex = s.stage.index;
         level.enterStage(stageOf(s));
+        armFor = stageOf(s);
       }
       const nominal = nominalX(s.travel);
       const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
@@ -143,7 +153,8 @@ export function createDirector(seed = SEED): Director {
       // Hitstop: on a contact the whole presentation holds for the attacker's hold (camera, parallax, hero, foes, the
       // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
       // the choreographer's clock just runs behind it by the holds so far.
-      const frozen = freezeAt(lastStrikes, t, o.motion).world > 0;
+      crashHold = Math.max(0, crashHold - dt);
+      const frozen = freezeAt(lastStrikes, t, o.motion).world > 0 || crashHold > 0;
       if (frozen) holdAcc += dt;
       else show += dt;
       pt = Math.max(pt, t - holdAcc);
@@ -165,6 +176,15 @@ export function createDirector(seed = SEED): Director {
         plant,
       });
       if (!frozen) drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
+      // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.
+      if (armFor) {
+        const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);
+        if (b) {
+          crash.arm(b);
+          armFor = null;
+        }
+      }
+      crashHold = Math.max(crashHold, crash.step(hero, show, o.motion));
       // Thrown back by a foe that got through.
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
@@ -248,8 +268,8 @@ export function createDirector(seed = SEED): Director {
           target,
           speed,
           foes,
-          shakeX: o.shakeX ?? 0,
-          shakeY: o.shakeY ?? 0,
+          shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion),
+          shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)),
           punch,
           frozen,
           ...(boss && s.stage.boss ? { boss: { ...boss, ...bossBox(s.stage.boss) } } : {}),
@@ -268,11 +288,12 @@ export function createDirector(seed = SEED): Director {
         foes,
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
-        freeze: freezeAt(strikes, t, o.motion).world,
+        freeze: Math.max(freezeAt(strikes, t, o.motion).world, crashHold),
         punch,
         drift,
         show,
         ...(boss ? { boss } : {}),
+        ...(crash.view ? { crash: crash.view } : {}),
       };
     },
   };

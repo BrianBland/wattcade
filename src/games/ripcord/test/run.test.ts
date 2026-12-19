@@ -11,6 +11,7 @@ import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../re
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
+import { barrierFor, crashKick, createCrash } from '../render/run/crash';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -303,3 +304,33 @@ describe('RIPCORD run: blade meets victim', () => {
 function pose(x: number, y: number): HeroPose {
   return { x, y, vx: 6, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
 }
+
+describe('RIPCORD run: crash-through between stages', () => {
+  it('stands a barrier where the next district begins and breaks it when the hero arrives', () => {
+    const level = createLevel(7, [{ index: 0, theme: 'bellyard' }]);
+    level.solids(0, 60);
+    level.enterStage({ index: 1, theme: 'procession' });
+    const b = barrierFor(level, 7, 1, 'procession', 10);
+    expect(b).not.toBeNull();
+    expect(b!.kind).toBe('glass');
+    expect(b!.x % CHUNK).toBe(0);
+    expect(level.stageAt(b!.x + 0.5).index).toBe(1);
+    expect(level.stageAt(b!.x - 0.5).index).toBe(0);
+    expect(b!.y1 - b!.y0).toBeGreaterThan(3);
+    for (const motion of [1, 0]) {
+      const c = createCrash();
+      c.arm(b);
+      let hold = 0;
+      for (let x = b!.x - 5; x < b!.x + 2; x += 0.25) hold += c.step({ x, y: seamY(7, b!.x / CHUNK) }, x, motion);
+      expect(c.view!.at).toBeGreaterThan(0);
+      // the world holds and the camera kicks at full motion only
+      if (motion) {
+        expect(hold).toBeGreaterThan(0.05);
+        expect(Math.abs(crashKick(c.view, c.view!.at + 0.05, motion))).toBeGreaterThan(1);
+      } else {
+        expect(hold).toBe(0);
+        expect(crashKick(c.view, c.view!.at + 0.05, motion)).toBe(0);
+      }
+    }
+  });
+});

@@ -324,6 +324,12 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   if (phase && phase.part !== 'wind' && st.impactId !== phase.strike.id) {
     st.impactId = phase.strike.id;
     const s = phase.strike;
+    // No impact on air: a swing whose victims are all gone by contact (a spell or a hound got there first) only
+    // smears. The boss and a cast with no victim keep their own sparks below.
+    const landed = !s.victims.length || s.victims.some((id) => frame.foes.some((f) => f.id === id && (f.reaction !== 'dead' || f.reactionS < 0.12)));
+    if (landed) impact(s);
+  }
+  function impact(s: Strike) {
     const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
     const cx = sk.grip[0] + Math.cos(sk.sword) * reach,
       cy = Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach);

@@ -11,7 +11,8 @@ import { newFrame, type Path } from './path';
  * ribs pumping on the kick through tunnels. Replaces the ribbon, walls, pylons, arches and tunnel tubes.
  */
 const BINS = 24, HZ = 20;
-const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+/** 0..1 from two integers (an integer mix: the spectrum bake calls it ~130k times a window, `Math.sin` hashes cost ms). */
+const hash = (a: number, b: number) => { let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
 const DECAY = [8, 9, 13];
 
 /** Spectrogram rows (program time) × 24 bins (8 per band): the band level plus decaying onset envelopes. */
@@ -23,13 +24,13 @@ export function bakeSpectrum(path: Path, fromS: number, toS: number): { tex: THR
     const r0 = Math.ceil((o.t - fromS) * HZ);
     for (let r = Math.max(0, r0); r < Math.min(rows, r0 + 8); r++) env[o.band][r] = Math.max(env[o.band][r], o.s * Math.exp(-(r / HZ + fromS - o.t) * DECAY[o.band]));
   }
-  const data = new Uint8Array(BINS * rows);
+  const data = new Uint8Array(BINS * rows), lv = new Float32Array(3);
   for (let r = 0; r < rows; r++) {
     const time = fromS + r / HZ;
+    for (let k = 0; k < 3; k++) lv[k] = sampleAt(t.bands[k], t.hz, time) * 0.34 + env[k][r] * 0.95;
     for (let b = 0; b < BINS; b++) {
-      const band = Math.floor(b / 8), e = sampleAt(t.bands[band], t.hz, time);
       const shape = 0.55 + 0.45 * hash(b, Math.floor(time * 6 + b * 0.37));
-      data[r * BINS + b] = Math.round(255 * Math.min(1, (e * 0.34 + env[band][r] * 0.95) * shape + 0.05 * hash(b, r)));
+      data[r * BINS + b] = Math.round(255 * Math.min(1, lv[b >> 3] * shape + 0.05 * hash(b, r)));
     }
   }
   const tex = new THREE.DataTexture(data, BINS, rows, THREE.RedFormat, THREE.UnsignedByteType);
@@ -162,9 +163,9 @@ export class ObsidianTrack {
   private fr = newFrame(); private m = new THREE.Matrix4(); private b = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3();
   private tex: THREE.DataTexture;
 
-  constructor(private path: Path, fromS: number, toS: number) {
+  /** `spec`: this window's `bakeSpectrum`, when it was baked ahead (a frame of its own while prebuilding). */
+  constructor(private path: Path, fromS: number, toS: number, spec = bakeSpectrum(path, fromS, toS)) {
     const t = path.track, W = path.halfWidth, inner = path.inner;
-    const spec = bakeSpectrum(path, fromS, toS);
     this.tex = spec.tex; this.u.uSpec.value = spec.tex; this.u.uSpecFrom.value = fromS; this.u.uSpecRows.value = spec.rows;
     const mat = (vs: string, fs: string, extra: Record<string, THREE.IUniform> = {}, opts: Partial<THREE.ShaderMaterialParameters> = {}) =>
       shader(DECL + vs, DECL + fs, { ...this.u, ...extra }, { side: THREE.DoubleSide, ...opts });
@@ -211,25 +212,30 @@ export class ObsidianTrack {
 
   /** A ribbon along the path: cross-sections [x (m), height (m), u]; uv = (u, metres), aT = program time. */
   private strip(sections: Array<Array<[number, number, number]>>, first: number, last: number) {
-    const { path } = this, t = path.track, pos: number[] = [], uv: number[] = [], at: number[] = [], idx: number[] = [];
-    const rows = path.rows(first, last), fr = newFrame();
+    const { path } = this, t = path.track, rows = path.rows(first, last), fr = newFrame();
+    // typed arrays sized up front (number[] pushes and the copy into Float32Arrays cost several ms a window)
+    const nv = sections.reduce((a, sec) => a + sec.length, 0) * rows.length;
+    const nq = sections.reduce((a, sec) => a + sec.length - 1, 0) * Math.max(0, rows.length - 1);
+    const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), at = new Float32Array(nv);
+    const idx = nv > 65535 ? new Uint32Array(nq * 6) : new Uint16Array(nq * 6);
+    let v = 0, q = 0;
     for (const sec of sections) {
-      const base = pos.length / 3, w = sec.length;
-      rows.forEach((fi, row) => {
-        const { p: P, r: R, u: Up } = path.frameAt(fi, fr), dj = path.sample(t.dist, fi);
-        for (let k = 0; k < w; k++) {
+      const base = v, w = sec.length;
+      for (let row = 0; row < rows.length; row++) {
+        const fi = rows[row], { p: P, r: R, u: Up } = path.frameAt(fi, fr), dj = path.sample(t.dist, fi), ft = fi / t.hz;
+        for (let k = 0; k < w; k++, v++) {
           const [x, h, u] = sec[k];
-          pos.push(P.x + R.x * x + Up.x * h, P.y + R.y * x + Up.y * h, P.z + R.z * x + Up.z * h);
-          uv.push(u, dj); at.push(fi / t.hz);
-          if (row && k) { const a = base + (row - 1) * w + k - 1, b = base + row * w + k - 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+          pos[v * 3] = P.x + R.x * x + Up.x * h; pos[v * 3 + 1] = P.y + R.y * x + Up.y * h; pos[v * 3 + 2] = P.z + R.z * x + Up.z * h;
+          uv[v * 2] = u; uv[v * 2 + 1] = dj; at[v] = ft;
+          if (row && k) { const a = base + (row - 1) * w + k - 1, b = base + row * w + k - 1; idx[q++] = a; idx[q++] = b; idx[q++] = a + 1; idx[q++] = a + 1; idx[q++] = b; idx[q++] = b + 1; }
         }
-      });
+      }
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('aT', new THREE.Float32BufferAttribute(at, 1));
-    g.setIndex(idx);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('aT', new THREE.BufferAttribute(at, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
     return g;
   }
   /** Matrix at distance d, x metres right, h metres up (x right, y up, +z back toward the ship). */

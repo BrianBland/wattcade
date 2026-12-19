@@ -163,14 +163,14 @@ export function mineGeometry(): THREE.BufferGeometry {
   const push = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ta: number, tb: number, tc: number) => {
     pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); tip.push(ta, tb, tc); bary.push(1, 0, 0, 0, 1, 0, 0, 0, 1);
   };
-  const core = new THREE.IcosahedronGeometry(0.58, 1).toNonIndexed(), cp = core.getAttribute('position');
+  const ico1 = new THREE.IcosahedronGeometry(0.58, 1), core = ico1.index ? ico1.toNonIndexed() : ico1, cp = core.getAttribute('position');
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < cp.count; i += 3) { a.fromBufferAttribute(cp, i); b.fromBufferAttribute(cp, i + 1); c.fromBufferAttribute(cp, i + 2); push(a, b, c, 0, 0, 0); }
   // spike directions: the 12 icosahedron vertices and the 20 face centres
   const ico = new THREE.IcosahedronGeometry(1, 0), ip = ico.getAttribute('position'), dirs: THREE.Vector3[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < ip.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(ip, i).normalize(), k = v.toArray().map((x) => x.toFixed(3)).join(); if (!seen.has(k)) { seen.add(k); dirs.push(v); } }
-  const flat = ico.toNonIndexed().getAttribute('position');
+  const flat = (ico.index ? ico.toNonIndexed() : ico).getAttribute('position'); // polyhedra are already non-indexed (no warning per window)
   for (let i = 0; i < flat.count; i += 3) dirs.push(a.fromBufferAttribute(flat, i).add(b.fromBufferAttribute(flat, i + 1)).add(c.fromBufferAttribute(flat, i + 2)).normalize().clone());
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), apex = new THREE.Vector3(), base = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   dirs.forEach((d, k) => {

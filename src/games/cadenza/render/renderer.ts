@@ -24,7 +24,7 @@ import { LeanPost } from './leanPost';
 import { advanceScale, initialScale, type ScaleState } from './renderScale';
 import { SteeringInterpolation } from './steering';
 import { buildTrackMeshes } from './trackMesh';
-import { ObsidianTrack } from './obsidian';
+import { bakeSpectrum, ObsidianTrack } from './obsidian';
 import { warmScene } from '../../kit/warmScene';
 import { nextFrame } from '../../kit/sliced';
 
@@ -39,8 +39,10 @@ const PREBUILD_AFTER_S = 15;
 /** A window of the world being built ahead of time. */
 interface PendingWorld {
   track: Track; bucket: number; art: boolean; stage: StageKind; fromS: number; toS: number; step: number;
-  obsidian?: ObsidianTrack; trackMeshes?: THREE.Object3D; blocks?: Blocks; stageObj?: Stage;
+  spec?: ReturnType<typeof bakeSpectrum>; obsidian?: ObsidianTrack; trackMeshes?: THREE.Object3D; blocks?: Blocks; stageObj?: Stage;
 }
+/** Pieces of a window, built one a frame ahead of time: spectrum, road, pickups, stage. */
+const BUILD_STEPS = 4;
 /** Half-width (m) of a speed streak at its head; the tail tapers to a fifth of it. */
 const STREAK_W = 0.08;
 
@@ -166,21 +168,23 @@ export class CadenzaRenderer implements GameRenderer {
   private windowOf(t: Track, bucket: number, art: boolean, stage: StageKind): PendingWorld {
     return { track: t, bucket, art, stage, step: 0, fromS: Math.max(0, bucket * 30 - 20), toS: Math.min(t.durationS, (bucket + 1) * 30 + 90) };
   }
-  /** Build one more piece of a window (track, then pickups, then stage); true once all are built. */
+  /** Build one more piece of a window (spectrum, road, pickups, stage); true once all are built. */
   private buildStep(w: PendingWorld): boolean {
     const path = this.path!;
-    if (w.step === 0) { if (w.art) w.obsidian = new ObsidianTrack(path, w.fromS, w.toS); else w.trackMeshes = buildTrackMeshes(path, w.fromS, w.toS); }
-    else if (w.step === 1) w.blocks = new Blocks(path, w.fromS, w.toS, w.art);
-    else if (w.step === 2) w.stageObj = makeStage(w.stage, path, w.fromS, w.toS, w.art);
-    if (w.step < 3) w.step++;
-    return w.step >= 3;
+    if (w.step === 0) { if (w.art) w.spec = bakeSpectrum(path, w.fromS, w.toS); }
+    else if (w.step === 1) { if (w.art) w.obsidian = new ObsidianTrack(path, w.fromS, w.toS, w.spec); else w.trackMeshes = buildTrackMeshes(path, w.fromS, w.toS); }
+    else if (w.step === 2) w.blocks = new Blocks(path, w.fromS, w.toS, w.art);
+    else if (w.step === 3) w.stageObj = makeStage(w.stage, path, w.fromS, w.toS, w.art);
+    if (w.step < BUILD_STEPS) w.step++;
+    return w.step >= BUILD_STEPS;
   }
   private dropPending() {
     const w = this.pending; this.pending = undefined;
     if (!w) return;
     if (w.trackMeshes) disposeObjects(w.trackMeshes);
     if (w.blocks) disposeObjects(w.blocks.group);
-    w.obsidian?.dispose(); w.stageObj?.dispose();
+    if (w.obsidian) w.obsidian.dispose(); else w.spec?.tex.dispose();
+    w.stageObj?.dispose();
   }
 
   private build(t: Track, p: number, art = false) {
@@ -188,7 +192,7 @@ export class CadenzaRenderer implements GameRenderer {
     if (trackChanged) { this.path = new Path(t); this.lastRecap = -2; }
     const bucket = Math.floor(p / 30), w = this.pending;
     // the next window was built ahead, a piece a frame: swap it in (no 30 s hitch); otherwise build it all now
-    const ready = !trackChanged && w && w.step >= 3 && w.track === t && w.bucket === bucket && w.art === art && w.stage === this.stageKind;
+    const ready = !trackChanged && w && w.step >= BUILD_STEPS && w.track === t && w.bucket === bucket && w.art === art && w.stage === this.stageKind;
     if (ready) this.pending = undefined;
     else this.dropPending();
     const nw = ready ? w : this.windowOf(t, bucket, art, this.stageKind);
@@ -276,7 +280,7 @@ export class CadenzaRenderer implements GameRenderer {
     if (w && (w.track !== s.track || w.bucket !== next || w.art !== art || w.stage !== nextStage)) this.dropPending();
     if (next * 30 >= s.track.durationS) return;
     this.pending ??= this.windowOf(s.track, next, art, nextStage);
-    if (this.pending.step < 3) this.buildStep(this.pending);
+    if (this.pending.step < BUILD_STEPS) this.buildStep(this.pending);
   }
 
   /** Per-band onset envelopes into `U.uHits`: each band's strongest recent onset, decaying (allocation-free per frame). */

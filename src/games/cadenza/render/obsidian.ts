@@ -78,6 +78,8 @@ void main() {
   vec3 white = vec3(0.6, 0.8, 0.95);
   c += mix(white, sheen, 0.3) * (lane * 0.55 + seam * 0.7) * (0.85 + uHits.z * 0.4);
   c += uAcc * edge * (0.7 + uLive.x * 0.8);
+  // glass panel joints: the deck stays black near the ship, but you see it move
+  c += white * etch(fract(m / 12.0 + 0.5) - 0.5, 0.004) * inLane * 0.10 * (1.0 - smoothstep(40.0, 120.0, rel));
   // the shipped beat wave: one soft ring of light runs forward from the craft on every beat; phrase ripple
   float wave = exp(-abs(m - (uCraftM + uBeatAge * 70.0)) * 0.6) * exp(-uBeatAge * 1.6) * uMotion;
   c += mix(uAcc, vec3(1.0), 0.25) * wave * 0.3;
@@ -167,7 +169,13 @@ export class ObsidianTrack {
       shader(DECL + vs, DECL + fs, { ...this.u, ...extra }, { side: THREE.DoubleSide, ...opts });
     const first = Math.max(0, Math.min(path.n - 2, Math.floor(fromS * t.hz))), last = Math.max(first + 1, Math.min(path.n - 1, Math.ceil(toS * t.hz)));
     // deck + VU ladders (ribbons along the path)
-    this.group.add(mesh(this.strip([[[-W, 0, -W], [W, 0, W]]], first, last), mat(STRIP_VS, DECK_FS(W, inner))));
+    // a column at every lane line and seam (and at most 2 m apart): a two-column strip kinks its UVs along each quad's
+    // diagonal on curves, so the etched lines zigzag
+    const xs = new Set<number>([-W, W, -inner, inner]);
+    for (let x = -inner; x <= inner + 1e-6; x += 3.2) xs.add(Math.round(x * 1000) / 1000);
+    const cols = [...xs].sort((a, b) => a - b);
+    for (let i = cols.length - 1; i > 0; i--) { const gap = cols[i] - cols[i - 1], n = Math.ceil(gap / 2); for (let k = 1; k < n; k++) cols.splice(i - 1 + k, 0, cols[i - 1] + (gap * k) / n); }
+    this.group.add(mesh(this.strip([cols.map((x): [number, number, number] => [x, 0, x])], first, last), mat(STRIP_VS, DECK_FS(W, inner))));
     this.group.add(mesh(this.strip([[[-W - 0.25, 0.05, 0], [-W - 0.85, 1.9, 1]], [[W + 0.25, 0.05, 0], [W + 0.85, 1.9, 1]]], first, last), mat(STRIP_VS, LADDER_FS, {}, GLOW)));
     // iris portals at every phrase in the window
     const rings = mergeGeometries([0, 1, 2].map((i) => {

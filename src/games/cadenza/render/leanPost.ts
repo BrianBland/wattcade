@@ -60,7 +60,7 @@ void main() {
     uv.x += tear * (rnd(vec2(floor(uv.y * 48.0), 3.0)) - 0.5) * 0.06 * uGray;
   }
   vec2 d = uv - 0.5; float r = length(d);
-  vec2 off = d * min((uAberr + 0.006 * uGray) * 4.0 * r * r, 0.004); // fringes only toward the edges, capped
+  vec2 off = d * min((uAberr + 0.006 * uGray) * 4.0 * r * r, 0.002); // fringes only toward the edges, capped (a retina window must not split into three colours)
   vec3 c = vec3(texture2D(tScene, uv + off).r, texture2D(tScene, uv).g, texture2D(tScene, uv - off).b);
   vec2 h = uBloomTexel * 0.5;
   vec3 b = texture2D(tBloom, uv + h).rgb + texture2D(tBloom, uv - h).rgb + texture2D(tBloom, uv + vec2(h.x, -h.y)).rgb + texture2D(tBloom, uv - vec2(h.x, -h.y)).rgb;

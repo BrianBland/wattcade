@@ -24,7 +24,7 @@ export const STAGE_ORDER: readonly StageKind[] = ['eclipse', 'city', 'jaws'];
 export const STAGE_GRADE = {
   city: { gain: [1.04, 0.99, 0.94], lift: [0.004, 0.0015, 0], sat: 1.2, toe: 0.015 },
   eclipse: { gain: [0.95, 0.98, 1.06], lift: [0, 0.001, 0.005], sat: 1.12, toe: 0.012 },
-  jaws: { gain: [1.02, 1, 1], lift: [0, 0, 0], sat: 1.3, toe: 0.025 },
+  jaws: { gain: [1.02, 1, 1], lift: [0, 0, 0], sat: 1.22, toe: 0.025 },
 } as const satisfies Record<StageKind, { gain: readonly [number, number, number]; lift: readonly [number, number, number]; sat: number; toe: number }>;
 /** The stage for song `song` of a set (deterministic per set: the offset comes from the set's length). */
 export function stageFor(track: Pick<Track, 'durationS'>, song: number): StageKind {
@@ -211,7 +211,7 @@ void main() {
   vec3 c = mix(vec3(0.0025, 0.0015, 0.007), haze, fog * fog * 0.55 + fog * 0.3);
   // backlit: a thin rim of sky light along the roofline (crowns only), stronger as the drop opens the sky
   if (vPart > 0.5 && vPart < 1.5 && abs(vN.y) < 0.5 && vUv.y > 0.97 - 0.05 * uFlash) c += uSky * (0.5 + 0.9 * uDrop);
-  c += uSky * smoothstep(0.55, 1.0, vUv.y) * (0.10 * uDrop + 0.5 * uFlash) * (1.0 - fog); // only the drop wraps light round them
+  c += uSky * smoothstep(0.85, 1.0, vUv.y) * (0.10 * uDrop + 0.25 * uFlash) * smoothstep(60.0, 260.0, vDepth) * (1.0 - fog); // only the drop wraps light round them (near ones stay cut-outs)
   if (vPart > 1.5 && vUv.y > 0.82) c = vec3(1.0, 0.25, 0.2) * (0.5 + 4.0 * uHits.z * step(0.4, fract(vSeed * 23.0 + floor(uTime * 8.0) * 0.31)));
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -365,13 +365,16 @@ void main() {
   if (abs(vN.y) > 0.5) c += col * (0.05 + 0.3 * vE);
   else {
     float tip = 1.0 - smoothstep(lw, lw * 2.0, dv);
-    float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / 22.0);
-    // LED cells over the whole face, burning hottest at the free end and reaching further with the band
-    float led = step(0.2, fract(dv / 2.4)) * step(lw * 2.0, du);
-    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + led * (0.05 + 0.55 * exp(-dv / (10.0 + 30.0 * vE))));
+    float face = abs(vN.x) > 0.5 ? 0.45 : 1.0; // the two faces read as a solid
+    float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / 22.0) * face;
+    // LED tiles burning hottest at the free end, reaching further with the band; dark in the build (wireframe teeth
+    // closing in), flooding on the drop; near bars calmer
+    float led = step(0.25, fract(dv / 1.2)) * step(0.15, fract(vUv.x * max(1.0, floor(vW / 3.0)))) * step(lw * 2.0, du)
+      * face * mix(0.45, 1.0, uDrop) * (1.0 - 0.9 * uBuild) * (1.0 + 1.5 * uFlash) * mix(0.5, 1.0, smoothstep(20.0, 160.0, vDepth));
+    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + led * (0.02 + 0.55 * exp(-dv / (3.0 + 9.0 * vE))));
   }
-  float fog = smoothstep(90.0, 620.0, vDepth);
-  gl_FragColor = vec4(mix(c, uFog * 1.5, fog * 0.92), 1.0);
+  float fog = smoothstep(40.0, 520.0, vDepth);
+  gl_FragColor = vec4(mix(c, uFog * 1.5 + uSky * 0.08, fog * 0.92), 1.0);
 }`;
 
 class JawsStage extends BaseStage {

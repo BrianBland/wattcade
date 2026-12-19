@@ -42,7 +42,7 @@ interface PendingWorld {
   obsidian?: ObsidianTrack; trackMeshes?: THREE.Object3D; blocks?: Blocks; stageObj?: Stage;
 }
 /** Half-width (m) of a speed streak at its head; the tail tapers to a fifth of it. */
-const STREAK_W = 0.045;
+const STREAK_W = 0.08;
 
 export class CadenzaRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer; private post?: Post;
@@ -150,7 +150,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.camera.add(this.streaks);
   }
   private respawnStreak(i: number, z: number) {
-    const a = Math.random() * Math.PI * 2, r = 5 + Math.random() * 16, x = Math.cos(a) * r, y = Math.sin(a) * r * 0.65;
+    const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 16, x = Math.cos(a) * r, y = Math.sin(a) * r * 0.65;
     this.streakPos.set([x, y, z, x, y, z - 3 - Math.random() * 7], i * 6);
   }
 
@@ -430,7 +430,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.launchKick = Math.max(0, this.launchKick - dt * 0.6);
     const sl = this.streaks!, sm = sl.material as THREE.MeshBasicMaterial;
     sm.opacity = Math.min(0.95, (drop ? 0.35 : 0.1) + (s.overdrive ? 0.35 : 0) + this.fr.tunnel * 0.25 + 0.6 * this.launchKick) * (s.menu ? 0 : fx * fx);
-    sm.color.copy(U.uAcc2.value).lerp(this.white, 0.5 + 0.4 * this.launchKick);
+    sm.color.copy(U.uAcc2.value).lerp(this.white, 0.3 + 0.4 * this.launchKick);
     for (let i = 0; i < this.streakPos.length / 6; i++) {
       const step = speed * (1.6 + 2.5 * this.launchKick) * dt, z = this.streakPos[i * 6 + 2] + step;
       if (z > 2) this.respawnStreak(i, -130 - Math.random() * 20);

@@ -71,7 +71,7 @@ void main() {
   // measured in metres of the visible tower (the box's UV spans the buried part too)
   float down = (1.0 - vUv.y) * vSize.y, up = 1.0 - down / max(vAbove, 1.0);
   float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vAbove, 1.0);
-  if (uArt > 0.5) { float ch = h2(vec2(floor(id.x * 0.5), 91.0)); level *= 0.75 + 0.25 * sin(uTime * (3.0 + 4.0 * ch) + ch * 40.0); } // each column pair its own meter
+  if (uArt > 0.5) { float ch = h2(vec2(floor(id.x * 0.5), 91.0)); level *= 0.55 + 0.45 * sin(uTime * (3.0 + 4.0 * ch) + ch * 40.0); } // each column pair its own meter
   float below = step(up, level), peak = below * step(level - rowH, up);
   float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.1), uArt);
   on = max(on, vLit * min(1.0, uFlash * 2.5));
@@ -80,9 +80,12 @@ void main() {
   float edge = mix(1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y)),
     1.0 - smoothstep(0.0, 0.4 + vDepth * 0.0015, min(min(vUv.x, 1.0 - vUv.x) * w, down)), uArt);
   float cap = mix(smoothstep(0.985, 1.0, vUv.y), 1.0 - smoothstep(0.0, 1.2, down), uArt);
-  vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8) : uAcc;
-  vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
-    + (acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
+  float hueA = fract(vSeed + uTime * 0.15);
+  vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(uArt > 0.5 ? 0.5 + 0.45 * hueA : hueA), uAcid * 0.8) : uAcc; // art: cyan..pink only (green is the gauge's)
+  float burn = mix(1.0, mix(0.35, 1.0, smoothstep(level - 0.45, level, up)), uArt); // art: the top of the meter burns, lower floors dim
+  float edgeK = uArt > 0.5 ? (0.15 + 1.8 * vStretch) * mix(0.45, 1.0, smoothstep(30.0, 220.0, vDepth)) : 0.5 + vStretch * 1.5; // art: stretching towers wear the lit edge
+  vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 * burn + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
+    + (acc * edge * edgeK + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
     + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave // the white-hot ring of the front
     + vec3(1.0, 0.1, 0.05) * win * peak * vOff * 0.6 * uArt; // blacked out, the red peak row keeps dancing (a pilot light)
   if (roof) {
@@ -140,12 +143,12 @@ void main() { vUv = uv; vNv = normalize(normalMatrix * normal); vec4 mv = modelV
 const BEAM_FS = /* glsl */ `
 uniform vec3 uCol; uniform float uArt; uniform float uOdd; varying vec2 vUv; varying vec3 vNv; varying float vDepth;
 void main() {
-  float a = (1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y);
+  float a = (uArt > 0.5 ? pow(1.0 - vUv.y, 0.6) : 1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y);
   // classic: half the cylinder lit; art: a volume of light, brightest where you look through the most of it
-  a *= uArt > 0.5 ? pow(abs(vNv.z), 1.5) * smoothstep(30.0, 140.0, vDepth) * (1.0 - smoothstep(0.0, 0.5, uBuild)) * (1.0 + 0.6 * uDrop + 1.2 * uFlash)
+  a *= uArt > 0.5 ? abs(vNv.z) * smoothstep(30.0, 140.0, vDepth) * (1.0 - smoothstep(0.0, 0.5, uBuild)) * (1.0 + 0.6 * uDrop + 1.2 * uFlash)
     : pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
   vec3 col = uArt > 0.5 ? mix(uAcc2, uAcc, uOdd) : uCol;
-  gl_FragColor = vec4(col * a * 0.35, 1.0);
+  gl_FragColor = vec4(col * a * (uArt > 0.5 ? 0.3 + 0.5 * uDrop : 0.35), 1.0);
 }`;
 
 export class City {
@@ -196,7 +199,7 @@ export class City {
     // drawn after the opaque world (inside the far plane) so the depth test skips every pixel the city already covers
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), shader(SKY_VS, SKY_FS, this.u, { side: THREE.BackSide, depthWrite: false }));
     this.sky.renderOrder = 10;
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `varying vec2 vUv; void main() { gl_FragColor = vec4(mix(uAcc2, hue2rgb(fract(vUv.x + uTime * 0.1)), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`));
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `uniform float uArt; varying vec2 vUv; void main() { float h = fract(vUv.x + uTime * 0.1); gl_FragColor = vec4(mix(uAcc2, hue2rgb(uArt > 0.5 ? 0.5 + 0.45 * h : h), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`, this.u));
     for (let i = 0; i < 6; i++) {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
       // art: a real searchlight, narrow at the lamp and fanning out as it fades (classic: wide at the base)

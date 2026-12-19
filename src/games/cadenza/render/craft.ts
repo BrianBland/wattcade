@@ -333,7 +333,7 @@ export class Craft {
     this.writeTrail(0, wp, right, up, half);
     const tier = s.tier ?? 0;
     for (let i = 0; i < TRAIL; i++) {
-      const a = Math.pow(1 - i / TRAIL, tier >= 3 ? 1.1 : 1.6) * (s.ghost ? 0.15 : s.overdrive || over > 0.3 || tier ? 0.9 : 0.6) * (0.5 + 0.5 * this.sputter) * (1 - 0.6 * (s.roll ?? 0));
+      const a = Math.pow(1 - i / TRAIL, tier >= 3 ? 1.1 : (s.rim && s.overdrive ? 2.4 : 1.6)) * (s.ghost ? 0.15 : s.overdrive || over > 0.3 || tier ? 0.9 : 0.6) * (0.5 + 0.5 * this.sputter) * (1 - 0.85 * (s.roll ?? 0));
       const c = tier >= 2 ? this.hot.setHSL(((i / TRAIL) * 1.5 + t * 0.6) % 1, 1, 0.6) : tier === 1 ? this.hot.copy(GOLD).lerp(accent, i / TRAIL) : accent;
       const sp = tier >= 3 && Math.random() < 0.08 ? 2.2 : 1; // sparkle
       for (let k = 0; k < 4; k++) this.trailCol.set([c.r * a * sp, c.g * a * sp, c.b * a * sp, a], (i * 4 + k) * 4);

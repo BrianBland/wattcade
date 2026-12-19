@@ -100,6 +100,31 @@ describe('cutout resampling', () => {
     expect(at(30, 30)).toEqual([200, 150, 60, 255]); // above the shield untouched
     expect(k.data[(60 * W + 5) * 4 + 3]).toBe(255); // the source raw is not mutated
   });
+  it('gives each faction its own palette and rim from the same tan source', () => {
+    // one tan block, resampled plain under each faction name (no name: the shared rose rim, the baseline)
+    const tan: Raw = { data: new Uint8ClampedArray(8 * 8 * 4), w: 8, h: 8, ax: 4, ay: 8, ref: 8, cx: 4 };
+    for (let i = 0; i < 64; i++) tan.data.set([196, 160, 104, 255], i * 4);
+    const px = (name: string, x: number, y: number) => {
+      const r = resample(tan, 1, 'plain', true, name);
+      return [...r.data.subarray((y * r.w + x) * 4, (y * r.w + x) * 4 + 3)];
+    };
+    const sat = (c: number[]) => (Math.max(...c) - Math.min(...c)) / Math.max(...c);
+    const base = px('', 4, 4);
+    expect(sat(base)).toBeGreaterThan(0.4); // the untoned source stays warm tan
+    expect(sat(px('monk-idle', 4, 4))).toBeLessThan(0.15); // porcelain
+    expect(sat(px('hound-idle', 4, 4))).toBeLessThan(0.2); // cold iron
+    const lilac = px('acolyte-idle', 4, 4);
+    expect(lilac[2]).toBeGreaterThan(lilac[1] + 20); // lilac smoke
+    const bronze = px('brute-idle', 4, 4);
+    expect(bronze[2]).toBeLessThan(base[2]); // deeper than the gold
+    // the rim on the top edge follows the faction: the hound's is cold, the shared one rose
+    const rimBase = px('', 4, 1),
+      rimHound = px('hound-idle', 4, 1);
+    expect(rimHound[2]).toBeGreaterThan(rimHound[0]);
+    expect(rimBase[0]).toBeGreaterThan(rimBase[2]);
+    // the hit frames stay the shared white and hurt pink whatever the faction
+    expect(resample(tan, 1, 'flash', true, 'hound-idle').data).toEqual(resample(tan, 1, 'flash').data);
+  });
   it('splits with a centroid on the kept side', () => {
     const r = resample(raw, 1, 'plain', false);
     const up = splitRGBA(r.data, r.w, r.h, 20, 25, 0, -1, 1);

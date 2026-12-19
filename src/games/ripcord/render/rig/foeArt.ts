@@ -127,6 +127,92 @@ const RIM_BACK = [255, 140, 200];
 const RIM_COOL = [196, 208, 255];
 /** Cutouts too dark to read with the rose rim alone (lifted and given the cool edge). */
 export const liftOf = (name: string) => name.startsWith('crow');
+
+/**
+ * Faction palettes (review iter 2, #9: every foe read gold-brown under the warm stage light): each sim foe look gets a
+ * tone pass on its plain colours and its own rim light, so the factions read apart on every district: monks
+ * porcelain white on deep violet, acolytes lilac, templars gold plate on red, hounds cold iron with red eyes, glass
+ * saints in jewel tones, brutes bronze and red. Fodder and props keep the rose rim.
+ */
+type Tone = { top: readonly number[]; back: readonly number[]; f?: (c: number[]) => void };
+const luma = (c: readonly number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+const satur = (c: readonly number[]) => {
+  const mx = Math.max(c[0], c[1], c[2]);
+  return mx > 0 ? (mx - Math.min(c[0], c[1], c[2])) / mx : 0;
+};
+function chroma(c: number[], k: number) {
+  const L = luma(c);
+  for (let i = 0; i < 3; i++) c[i] = L + (c[i] - L) * k;
+}
+function toward(c: number[], t: readonly number[], k: number) {
+  for (let i = 0; i < 3; i++) c[i] += (t[i] - c[i]) * k;
+}
+const red = (c: readonly number[]) => c[0] > c[1] + 55 && c[0] > c[2] + 35 && c[0] > 90;
+const violet = (c: readonly number[]) => c[2] > c[1] + 12 && c[0] > c[1] - 4;
+export const TONES: Record<string, Tone> = {
+  monk: {
+    top: [238, 232, 255],
+    back: [196, 172, 255],
+    f: (c) => {
+      const L = luma(c);
+      if (violet(c) && satur(c) > 0.2) {
+        // the hood and stole: deep violet
+        chroma(c, 1.4);
+        c[2] += 10;
+        return;
+      }
+      if (red(c)) return;
+      // the tan robe and mask to porcelain: near-neutral, cool shadows, bright cream highlights
+      toward(c, [L * 1.02 + 30, L * 0.98 + 26, L * 1.04 + 40], 0.8);
+    },
+  },
+  acolyte: {
+    top: [232, 204, 255],
+    back: [206, 160, 255],
+    f: (c) => {
+      if (red(c)) return;
+      // robe, hood and skin all to lilac smoke: lighter and lilac through, so it never reads as a second monk
+      const L = luma(c);
+      toward(c, [L * 1.0 + 40, L * 0.84 + 24, L * 1.12 + 62], 0.62);
+    },
+  },
+  knight: {
+    top: [255, 238, 180],
+    back: [255, 176, 120],
+    f: (c) => {
+      if (red(c)) chroma(c, 1.35);
+      else if (c[0] > c[2] + 40 && c[1] > c[2] + 18) chroma(c, 1.12);
+    },
+  },
+  hound: {
+    top: [198, 212, 255],
+    back: [150, 172, 236],
+    f: (c) => {
+      if (red(c)) {
+        chroma(c, 1.5);
+        c[0] += 30;
+        return;
+      }
+      chroma(c, 0.35); // cold iron
+      c[0] -= 5;
+      c[2] += 12;
+    },
+  },
+  wraith: { top: [180, 242, 255], back: [156, 204, 255], f: (c) => chroma(c, 1.3) },
+  brute: {
+    top: [255, 210, 152],
+    back: [255, 146, 112],
+    f: (c) => {
+      if (red(c)) chroma(c, 1.35);
+      else if (c[0] > c[2] + 40) {
+        // gold to bronze: less yellow, deeper
+        c[1] *= 0.84;
+        c[2] *= 0.78;
+      }
+    },
+  },
+};
+export const toneOf = (name: string): Tone | undefined => TONES[name.split('-')[0]];
 const GOLD = [
   [42, 20, 6],
   [112, 64, 26],
@@ -147,8 +233,11 @@ export function resample(
   scale: number,
   mode: ArtMode = 'plain',
   outline = true,
-  lift = false,
+  name = '',
 ): { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number } {
+  const lift = liftOf(name);
+  const tone = toneOf(name);
+  const px = [0, 0, 0];
   const pad = outline ? 1 : 0;
   const ow = Math.max(1, Math.round(r.w * scale)),
     oh = Math.max(1, Math.round(r.h * scale));
@@ -210,6 +299,13 @@ export function resample(
           G = 40 + G * 1.12;
           B = 58 + B * 1.2;
         }
+        if (tone?.f) {
+          px[0] = R;
+          px[1] = G;
+          px[2] = B;
+          tone.f(px);
+          [R, G, B] = px;
+        }
       } else if (mode === 'ally') {
         const L = (R * 0.3 + G * 0.59 + B * 0.11) / 255;
         const c = GOLD[Math.min(4, Math.floor(L * 5.5))];
@@ -240,7 +336,7 @@ export function resample(
           continue;
         }
         const m = lift ? (back ? 0.72 : 0.6) : back ? 0.5 : 0.32;
-        const R = lift ? RIM_COOL : back ? RIM_BACK : RIM_TOP;
+        const R = lift ? RIM_COOL : tone && mode === 'plain' ? (back ? tone.back : tone.top) : back ? RIM_BACK : RIM_TOP;
         o[k] += (R[0] - o[k]) * m;
         o[k + 1] += (R[1] - o[k + 1]) * m;
         o[k + 2] += (R[2] - o[k + 2]) * m;

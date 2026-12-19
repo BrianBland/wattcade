@@ -116,7 +116,7 @@ describe('fodder and breakables', () => {
     const raw: Raw = { data, w: 6, h: 6, ax: 3, ay: 6, ref: 6, cx: 3 };
     const at = (r: { data: Uint8ClampedArray; w: number }, x: number, y: number) => [...r.data.subarray((y * r.w + x) * 4, (y * r.w + x) * 4 + 3)];
     const flat = resample(raw, 1, 'plain'),
-      lit = resample(raw, 1, 'plain', true, true);
+      lit = resample(raw, 1, 'plain', true, 'crow-idle');
     const L = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
     // inside: lifted and cooler; top edge: a much brighter rim than the rose one
     expect(L(at(lit, 3, 4))).toBeGreaterThan(L(at(flat, 3, 4)) + 20);

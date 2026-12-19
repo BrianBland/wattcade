@@ -181,7 +181,7 @@ The first hardware pass should check timing on the heavy grind, how naturally th
 - Portrait diet: 820 × 1180 over the shell bar covers 25.8 % (was 33 %): a 30 u status row, 92 u drums, one 58 u row for the bank (word and count on one line), the wild chip, the hand and a 52 u medallion. 768 × 1024 covers 28.2 %.
 - For Rite: the jackpot's last reel lands `jackpotPunchS` (0.15 s) before `snapshot.jackpot.fire`; the hand name punches on that landing, so the finisher's wind-up can start there.
 - `render/reelAudio.ts` (pure): one composite voice per reel, scheduled when the reel first appears: a tick per rune from `passTimes` (thinned to 30 ms in the blur, louder and lower as it slows), a clunk on the stop, a rising filtered saw while a set is in play, and a chord when the landing completes a pair (bigger for a triple, a toll and a hiss for a quartet). The jackpot adds a rising breath into the fire. The `roll` effect now voices only the family landing.
-- Evidence: `/home/brian/.t3/worktrees/wattcade/t3-2d70f40a-9941e7bf001b1bb5/out/ripcord/v3-evidence/deck3/` (seed 7, 32 min, autopilot triples: tease miss 120.9 s, triple hit 80.8 s, Wolf quartet 163.1 s, jackpot 210.4 s; plain reroll 29.9 s with `taps: [[30, "y"]]`; portrait and reduced motion at 163.1 s).
+- Evidence: `/home/brian/.t3/worktrees/wattcade/t3-2d70f40a-9941e7bf001b1bb5/out/ripcord/v3-evidence/deck4/` (README lists moments: seed 7 triple 81.6, miss 121.7, quartet 163.9, jackpot 210.4; untuned seed 3 757.9/778/779.8 and 20-min random seed 11 365/516.3/589.5; plain reroll at 40.5 s on the random ride, since seed 7 has no plain reroll early). Find tease moments with a headless scan of `snapshot().reels` (stake, match, stop).
 
 ## Bestiary (v3 foe rig, `render/rig/foe*.ts`)
 

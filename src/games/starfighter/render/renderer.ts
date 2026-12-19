@@ -22,6 +22,7 @@ import { WING_OFFSETS } from '../sim/progression';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
+type CraftParts = { engines: THREE.Object3D[]; tiers: Array<[number, THREE.Object3D]>; trim3: THREE.Object3D[]; stripe5: THREE.Object3D[] };
 export class SfRenderer implements GameRenderer {
   private container?: HTMLElement; private webgl?: THREE.WebGLRenderer; private overlay?: HTMLDivElement;
   private warm: THREE.Object3D[] = [];
@@ -40,6 +41,7 @@ export class SfRenderer implements GameRenderer {
   private last?: SfSnapshot;
   private cameraBase = new THREE.Vector3(); private showPos = new THREE.Vector3();
   private camFeel = createCameraFeel(); private lastFrameT = -1;
+  private groundPool: Array<{ x: number; z: number }> = []; private groundPts: Array<{ x: number; z: number }> = [];
   private lift = 0; private fovAdd = 0; private blizzard = 0; private turnRoll = 0; private post?: SquadronPost;
   private lastScoreAt = -1; private tierSeen = 0; private tierAt = new Map<number, number>(); private liveryKey = '';
   private heavy?: THREE.Group;
@@ -117,6 +119,14 @@ export class SfRenderer implements GameRenderer {
     this.compiled = true;
   }
 
+  /** Live ground units in scenery space, written into a reused array of pooled points (no per-frame allocation). */
+  private groundUnits(s: SfSnapshot): Array<{ x: number; z: number }> {
+    const pool = this.groundPool, out = this.groundPts; let n = 0;
+    for (const e of s.enemies) if (e.ground && e.hp > 0) { const p = pool[n] ?? (pool[n] = { x: 0, z: 0 }); p.x = e.x; p.z = e.y - 50; out[n++] = p; }
+    out.length = n;
+    return out;
+  }
+
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as SfSnapshot;
     finish(this.world);
@@ -173,18 +183,30 @@ export class SfRenderer implements GameRenderer {
     craft.scale.set(craftScale * bulge, craftScale * squash, craftScale * bulge);
     if (tier > this.tierSeen) { for (let k = this.tierSeen + 1; k <= tier; k++) this.tierAt.set(k, this.tierSeen && !hangar ? s.t : -99); this.tierSeen = tier; }
     if (tier < this.tierSeen) { this.tierSeen = tier; }
-    craft.traverse(o => {
-      if (o.name === 'engine') o.scale.z = 1.2 + s.beat * 0.8 + s.quality * 0.6;
-      if (o.name.startsWith('tier-')) {
-        const k = Number(o.name.slice(5)); o.visible = k <= tier;
+    // Animated craft parts are found once per model, not by walking the craft every frame.
+    let parts = craft.userData.animParts as CraftParts | undefined;
+    if (!parts) {
+      const found: CraftParts = { engines: [], tiers: [], trim3: [], stripe5: [] };
+      craft.traverse(o => {
+        if (o.name === 'engine') found.engines.push(o);
+        else if (o.name.startsWith('tier-')) found.tiers.push([Number(o.name.slice(5)), o]);
+        else if (o.name === 'trim-3') found.trim3.push(o);
+        else if (o.name === 'stripe-5') found.stripe5.push(o);
+      });
+      parts = craft.userData.animParts = found;
+    }
+    for (const o of parts.engines) o.scale.z = 1.2 + s.beat * 0.8 + s.quality * 0.6;
+    for (const [k, o] of parts.tiers) {
+      {
+        o.visible = k <= tier;
         // Unfold with a slight overshoot; afterburners breathe with the beat.
         const u = Math.min(1, Math.max(0, (s.t - (this.tierAt.get(k) ?? -99)) / 0.55)), grow = u >= 1 ? 1 : 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2);
         const base = o.userData.scale as THREE.Vector3 | undefined; if (base) o.scale.copy(base).multiplyScalar(Math.max(0.01, grow));
         if (k === 6 && base) o.scale.z = base.z * grow * (1 + s.beat * 0.35);
       }
-      if (o.name === 'trim-3') o.visible = level >= 3;
-      if (o.name === 'stripe-5') o.visible = level >= 5;
-    });
+    }
+    for (const o of parts.trim3) o.visible = level >= 3;
+    for (const o of parts.stripe5) o.visible = level >= 5;
     const key = `${s.craft}:${level}`;
     if (key !== this.liveryKey) {
       // Craft-level livery: tinted engines at 7, gold trim and accents at 10.
@@ -256,7 +278,7 @@ export class SfRenderer implements GameRenderer {
     // The world passes beneath through the ship's route pose; the next biome takes over at its frame line.
     this.space?.update(s.t, s.intensity, SECTORS[(s.sector - 1) % 5].accent, s.beat, s.bar, s.bar > 0.0005 ? -Math.log(s.bar) / 3 : 9,
       { pose: s.world, f0: s.frames.cur, f1: s.frames.next, routeAhead: s.routeAhead },
-      s.enemies.filter(e => e.ground && e.hp > 0).map(e => ({ x: e.x, z: e.y - 50 })), { beatIndex: s.beatIndex, bands: s.bands });
+      this.groundUnits(s), { beatIndex: s.beatIndex, bands: s.bands });
     // Frame-rate-independent camera damping, quadratic impact trauma, and reduced-motion comfort.
     const dt = this.lastFrameT < 0 || s.t < this.lastFrameT ? 1 / 60 : Math.min(0.1, Math.max(0, s.t - this.lastFrameT));
     this.lastFrameT = s.t;

@@ -16,7 +16,7 @@ import { animKick } from '../paint/solids';
 import { playH, type View } from '../paint/stage';
 import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
-import { BellSpell, BloodSpell, drawScorch, makeSpell, StormSpell, type Scorch, type Soul, type Spell } from './spells';
+import { BellSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, StormSpell, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, soulOf, type Ctx, type G, type RiteFrame } from './ctx';
 import { dith, hex, line, makeCanvas, px, releaseCanvas, hasCanvas, type Canvas } from './pix';
 
@@ -326,6 +326,8 @@ export function createRite(): Rite {
     back() {
       if (!c) return;
       for (const q of scorches) drawScorch(c, q);
+      // allies (the spectral hounds) run behind the hero's plane
+      for (const sp of spells) sp.draw(c, 'back');
       const a = anchor(c);
       chain.step(c.t, a[0], a[1], prevChain, c.frame);
       if (!releasing(c.t)) chain.draw(c, trophies, pending);
@@ -410,13 +412,17 @@ export function createRite(): Rite {
         g.globalAlpha = (Math.ceil(Math.min(1, k) * 4) / 4) * (cx.m ? 1 : 0.6);
         g.drawImage(tex, sx - R, sy - R);
       }
-      // A bolt lights the whole stage for a beat; none without motion. (The sacrifice's cut flashes the sky instead.)
+      // A bolt lights the sky band for a beat (never the whole stage: the platforms and actors keep their values);
+      // none without motion.
       let f = 0;
       for (const sp of spells) if (sp instanceof StormSpell) f = Math.max(f, sp.flash(cx.t) * cx.m);
       if (f > 0.01) {
-        g.globalAlpha = f;
+        const band = Math.round(cx.ph * 0.3);
         g.fillStyle = soulOf('Storm').c;
-        g.fillRect(0, 0, cx.W, cx.H);
+        g.globalAlpha = f;
+        g.fillRect(0, 0, cx.W, band - 3);
+        g.globalAlpha = f * 0.5;
+        g.fillRect(0, band - 3, cx.W, 3);
       }
       g.globalAlpha = 1;
       g.globalCompositeOperation = prevOp;
@@ -429,6 +435,7 @@ export function createRite(): Rite {
       glows.clear();
       if (animKick.fn === kick) animKick.fn = null;
       fxAtlas.release();
+      releaseGhosts();
       c = null;
     },
     stats: () => ({ spells: spells.length, plates: after.cached, deaths: deaths.size }),

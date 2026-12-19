@@ -406,7 +406,7 @@ export class Afterimage {
     const { g, v, t } = c;
     for (const r of this.active(t)) {
       const a = t - r.at;
-      for (const sp of r.spells) sp.draw(c, 'front');
+      for (const sp of r.spells) for (const layer of ['back', 'front'] as const) sp.draw(c, layer);
       if (a < CUT - 0.02 || a > CUT + 0.12) continue;
       // The decisive cut: one straight pixel streak across the world through the victims, skipping the hero.
       const s = soulOf(r.soul);

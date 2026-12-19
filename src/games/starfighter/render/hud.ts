@@ -255,7 +255,7 @@ export class SquadronHud {
       return `<button class="card${c === s.craft ? ' focused' : ''}" data-action="craft" data-craft="${c}" ${locked ? 'disabled' : ''}>`
         + `<h3>${craftName(c)}</h3>${TAGS[c]}<p>${BLURB[c]}</p>${level}<small>${note}</small></button>`;
     };
-    this.menu.innerHTML = `<div class="panel">${s.tester ? '<span class="tag sq-tester" style="color:var(--warn,#ffb020)">Tester · everything unlocked</span>' : ''}<h2>Sprocket Squadron</h2><div class="sub">Hold the groove to paint targets. Your squadron flies itself — pick the flank, and it hits what's there.</div>`
+    this.menu.innerHTML = `<div class="panel">${s.tester ? '<span class="tag sq-tester" style="color:var(--warn,#ffb020)">Tester · everything unlocked</span>' : ''}<h2>Sprocket Squadron</h2><div class="sub">Hold the groove and your craft fires on the beat. It flies itself: pick a flank, and it hits what's there.</div>`
       + `<div class="sq-grow">Arsenal grows to tier ${s.crafts[s.craft].arsenalCap} each ride</div><div class="sq-crafts">${CRAFTS.map(card).join('')}</div>`
       + `<div class="sq-launch"><button class="btn primary" data-action="launch">Launch squadron</button><p class="hint">${countdown}</p></div></div>`;
   }

@@ -127,7 +127,7 @@ export interface FramingInput {
   enemies: ReadonlyArray<{ x: number; z: number; r: number; state: string }>;
 }
 
-const ORBIT_MIN_R = 7.5;
+const ORBIT_MIN_R = 6.6;
 const ORBIT_MAX_R = 10.8;
 /** Enemies further out than this are still walking in from the spawn ring and don't widen the shot. */
 const ORBIT_SPAWN_IGNORE_R = 10.9;
@@ -143,7 +143,7 @@ export function stageFraming(s: FramingInput): StageFraming {
       if (d < ORBIT_SPAWN_IGNORE_R && d > far) far = d;
     }
     const R = Math.max(ORBIT_MIN_R, Math.min(ORBIT_MAX_R, far + 0.6));
-    const pitch = 0.68;
+    const pitch = 0.6;
     return { cx: 0, cy: 0.6, cz: 0.4, halfW: R, halfH: R * Math.sin(pitch) + 1.1, pitch };
   }
   switch (s.conveyor.mode) {

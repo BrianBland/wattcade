@@ -204,6 +204,25 @@ function drawCueDial(g: CanvasRenderingContext2D, lay: SpinFuLayout, cue: CueSta
   const u = (rpm: number) => Math.max(0, Math.min(1, (rpm - DIAL_MIN) / (DIAL_MAX - DIAL_MIN)));
   const ang = (rpm: number) => Math.PI + u(rpm) * Math.PI;
   g.save();
+  // Backing plate: a translucent stage-purple card behind the whole cluster so the dial, sticker and
+  // wave share read as one instrument over busy scenery (portrait puts props right behind it).
+  {
+    const pad = 10 * k;
+    const bx = lay.cue.x - pad;
+    const by = lay.cue.y - pad * 0.6;
+    const bw = lay.cue.w + pad * 2;
+    const bh = lay.cue.h + pad * 1.4;
+    const grad = g.createLinearGradient(0, by, 0, by + bh);
+    grad.addColorStop(0, 'rgba(42,20,66,0.34)');
+    grad.addColorStop(1, 'rgba(42,20,66,0.62)');
+    g.beginPath();
+    g.roundRect(bx, by, bw, bh, 22 * k);
+    g.fillStyle = grad;
+    g.fill();
+    g.lineWidth = Math.max(1.5, 2.5 * k);
+    g.strokeStyle = 'rgba(255,255,255,0.14)';
+    g.stroke();
+  }
   // Body: ink drop shadow, stage-purple face, state-coloured rim.
   g.beginPath();
   g.arc(cx + 6 * k, cy + 6 * k, R + 14 * k, Math.PI, 0);

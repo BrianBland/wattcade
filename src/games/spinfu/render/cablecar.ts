@@ -78,11 +78,12 @@ export function buildCableCarRig(mats: MatFactory): CableCarRig {
   slope.position.copy(onSnow(0, -6)).addScaledVector(normal, -0.4);
   slope.receiveShadow = true;
   root.add(slope);
-  // Exposed rock band on the far side so the face reads as a mountain, not a ramp.
-  const rockBand = new THREE.Mesh(new THREE.BoxGeometry(120, 3.2, 1.2), mats.toon('#7d8fa8'));
-  rockBand.rotation.z = -CABLE_SLOPE;
-  rockBand.position.copy(onSnow(0, -22)).addScaledVector(normal, 1.0);
-  root.add(rockBand);
+  // Rounded snow cornice along the far edge: the slope ends in a soft crest against the distant ridges
+  // (locales.ts 'alpine') instead of a flat rock ribbon. Uniform along X, so it needs no scrolling.
+  const cornice = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 120, 10), mats.toon('#e4eefa'));
+  cornice.rotation.z = Math.PI / 2 - CABLE_SLOPE;
+  cornice.position.copy(onSnow(0, -22.4)).addScaledVector(normal, -0.1);
+  root.add(cornice);
 
   // --- Cables: uphill haul line (z = 0) and the return line behind it ---
   const cableMat = mats.toon('#2b2f3d');

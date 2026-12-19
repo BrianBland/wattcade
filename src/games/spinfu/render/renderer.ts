@@ -103,7 +103,8 @@ export class SpinFuRenderer implements GameRenderer {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(this.width, this.height);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Hard-edged PCF over a tighter frustum: toon shading wants a crisp contact shadow, not a blur.
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     // No tone mapping: ACES greyed every flat cartoon colour (whites to ~#e0e0e2, chalky reds/yellows). The light
     // rigs per locale (locales.ts LIGHT_RIGS) are tuned so a lit face lands at its albedo.
     renderer.toneMapping = THREE.NoToneMapping;
@@ -139,10 +140,10 @@ export class SpinFuRenderer implements GameRenderer {
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 48;
-    key.shadow.camera.left = -18;
-    key.shadow.camera.right = 18;
-    key.shadow.camera.top = 18;
-    key.shadow.camera.bottom = -18;
+    key.shadow.camera.left = -13;
+    key.shadow.camera.right = 13;
+    key.shadow.camera.top = 13;
+    key.shadow.camera.bottom = -13;
     key.shadow.bias = -0.0005;
     scene.add(key);
     const rimLight = new THREE.DirectionalLight(0xffb5e8, 0.45);

@@ -646,6 +646,38 @@ function addInteriorBackdrop(group: THREE.Group, locale: LocaleId, isLinear: boo
   if (back.children.length) group.add(back);
 }
 
+/** Floor vignette: a fogless, unlit decal that darkens the floor away from the play area (an ellipse in world XZ),
+ *  so the action reads as lit and the edges recede. Alpha = strength x smoothstep(inner, outer, ellipse distance). */
+function floorVignetteMaterial(cx: number, cz: number, rx: number, rz: number, inner: number, outer: number, strength: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color('#2a1442') },
+      uEll: { value: new THREE.Vector4(cx, cz, rx, rz) },
+      uBand: { value: new THREE.Vector3(inner, outer, strength) },
+    },
+    vertexShader: `
+      varying vec2 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec4 uEll;
+      uniform vec3 uBand;
+      varying vec2 vW;
+      void main() {
+        float d = length((vW - uEll.xy) / uEll.zw);
+        gl_FragColor = vec4(uColor, uBand.z * smoothstep(uBand.x, uBand.y, d));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+}
+
 /** Soft light beam for open cones whose apex is the lamp (uv.y = 1 at the apex): bright at the source, fading to
  *  nothing toward the far end and at the silhouette, so a beam meeting the floor or a crowd leaves no hard band.
  *  Cached per colour/strength; unlit and fogless. */
@@ -3393,18 +3425,61 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
     }
 
     case 'alpine': {
-      // Distant snow-capped range behind the cable car's mountainside (the slope itself lives in cablecar.ts).
-      for (const [mx, my, mz, mr, mh] of [
-        [-46, -14, -80, 18, 34], [-14, -16, -90, 22, 42], [20, -14, -84, 17, 32], [50, -16, -78, 16, 28],
+      // Distant range behind the cable car's mountainside (the slope itself lives in cablecar.ts), built as
+      // overlapping silhouette layers that each reach far below the one in front, so nothing floats: a forested
+      // foothill ridge, a snow-streaked middle ridge, then the big peaks rising out of it. Fog pales each layer.
+      const ridge = (z: number, baseY: number, topY: number, amp: number, seed: number, color: string, snowAbove?: number) => {
+        const pts: THREE.Vector2[] = [new THREE.Vector2(-120, baseY)];
+        for (let x = -120; x <= 120; x += 5) {
+          const h = topY + amp * (0.55 * Math.sin(x * 0.07 + seed) + 0.3 * Math.sin(x * 0.19 + seed * 2.3) + 0.15 * Math.sin(x * 0.41 + seed * 5.1));
+          pts.push(new THREE.Vector2(x, h));
+        }
+        pts.push(new THREE.Vector2(120, baseY));
+        const geo = new THREE.ShapeGeometry(new THREE.Shape(pts));
+        const m = new THREE.Mesh(geo, mats.toon(color));
+        m.position.z = z;
+        group.add(m);
+        if (snowAbove !== undefined) {
+          // Snow on every crest above `snowAbove`: a second silhouette clipped to the crests (offset slightly forward).
+          for (let i = 1; i < pts.length - 2; i++) {
+            const a = pts[i];
+            const b = pts[i + 1];
+            const c = pts[i + 2];
+            if (b.y > a.y && b.y > c.y && b.y > snowAbove) {
+              const drop = Math.min(b.y - a.y, b.y - c.y, 3.2) * 0.75;
+              const sa = new THREE.Vector2().lerpVectors(b, a, drop / Math.max(0.01, b.y - a.y));
+              const sc = new THREE.Vector2().lerpVectors(b, c, drop / Math.max(0.01, b.y - c.y));
+              const mid = new THREE.Vector2(b.x, b.y - drop * 0.55);
+              const cap = new THREE.Mesh(
+                new THREE.ShapeGeometry(new THREE.Shape([sa, new THREE.Vector2((sa.x + mid.x) / 2, mid.y - drop * 0.25), mid, new THREE.Vector2((sc.x + mid.x) / 2, mid.y + drop * 0.1), sc, b])),
+                mats.toon('#ffffff'),
+              );
+              cap.position.z = z + 0.05;
+              group.add(cap);
+            }
+          }
+        }
+      };
+      ridge(-34, -40, -4.5, 3.2, 0.7, '#4d7f86');
+      ridge(-56, -50, 3.5, 6.5, 2.1, '#7d9cc0', 5.5);
+      // Big peaks: a main cone with two lower shoulders each, bases sunk deep behind the middle ridge.
+      for (const [mx, mz, mr, top] of [
+        [-46, -84, 19, 24], [-12, -94, 23, 30], [22, -88, 18, 22], [54, -82, 16, 18],
       ] as const) {
         const mtn = new THREE.Group();
-        mtn.position.set(mx, my, mz);
-        const body = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mats.toon('#7f9fc4'));
-        body.position.y = mh / 2;
-        mtn.add(body);
-        const snow = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.42, mh * 0.42, 6), mats.toon('#ffffff'));
-        snow.position.y = mh * 0.79;
-        mtn.add(snow);
+        mtn.position.set(mx, top, mz);
+        for (const [ox, oz, sr, sh] of [[0, 0, 1, 1], [-0.55, 0.15, 0.68, 0.62], [0.6, 0.1, 0.62, 0.55]] as const) {
+          const r = mr * sr;
+          const h = (top + 30) * sh;
+          const body = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mats.toon('#8aa6cc'));
+          body.position.set(ox * mr, -(top + 30) + h / 2 - (1 - sh) * 4, oz * mr);
+          body.rotation.y = ox * 1.3;
+          mtn.add(body);
+          const snow = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.34, 6), mats.toon('#ffffff'));
+          snow.position.set(body.position.x, body.position.y + h * 0.33 + 0.02, body.position.z);
+          snow.rotation.y = body.rotation.y;
+          mtn.add(snow);
+        }
         group.add(mtn);
       }
       break;
@@ -3688,6 +3763,24 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   linearFloor.visible = false;
   root.add(linearFloor);
 
+  // Floor vignettes (drawn first among transparents): the turntable fades toward its rim and the outer ground,
+  // the linear floor fades away from the belt line, so the play area reads as the lit centre of the shot.
+  const orbitVignetteMat = floorVignetteMaterial(0, 0, 1, 1, 6.8, 14, 0.24);
+  const orbitVignette = new THREE.Mesh(new THREE.CircleGeometry(42, 64), orbitVignetteMat);
+  orbitVignette.rotation.x = -Math.PI / 2;
+  orbitVignette.position.y = 0.012;
+  orbitVignette.renderOrder = -2;
+  orbitVignette.name = 'trail';
+  root.add(orbitVignette);
+  const linearVignetteMat = floorVignetteMaterial(0, 0.6, 12, 6.5, 0.75, 1.6, 0.22);
+  const linearVignette = new THREE.Mesh(new THREE.PlaneGeometry(76, 52), linearVignetteMat);
+  linearVignette.rotation.x = -Math.PI / 2;
+  linearVignette.position.y = -0.03;
+  linearVignette.renderOrder = -2;
+  linearVignette.name = 'trail';
+  linearVignette.visible = false;
+  root.add(linearVignette);
+
   const floorTexCache = new Map<LocaleId, THREE.CanvasTexture | null>();
   let activeStageKey: string | null = null;
   let sceneryGroup: THREE.Group | null = null;
@@ -3835,6 +3928,8 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     rim.visible = !isLinear;
     outerGround.visible = !isLinear;
     linearFloor.visible = isLinear && !palette.hideLinearFloor;
+    orbitVignette.visible = !isLinear;
+    linearVignette.visible = linearFloor.visible;
 
     if (sceneryGroup) {
       root.remove(sceneryGroup);
@@ -4057,6 +4152,10 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
       outerGroundMat.dispose();
       linearFloor.geometry.dispose();
       linearFloorMat.dispose();
+      orbitVignette.geometry.dispose();
+      orbitVignetteMat.dispose();
+      linearVignette.geometry.dispose();
+      linearVignetteMat.dispose();
     },
   };
 }

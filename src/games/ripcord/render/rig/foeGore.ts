@@ -24,6 +24,9 @@ const MAX_BODIES = 40,
   MAX_BITS = 170,
   MAX_DROPS = 320,
   MAX_DECALS = 280,
+  /** Wall smears: merged within this many units of each other, at most this many on one face. */
+  VERT_NEAR = 0.8,
+  VERT_MAX = 3,
   MAX_PUFFS = 32;
 /** Recoil seconds after the flash (light → huge): pushed away from the blade with a squash before the split. */
 const RECOIL = [0, 0.09, 0.11, 0.14] as const;
@@ -530,12 +533,19 @@ export class Gore {
     this.drops.push({ x, y, vx, vy, c: pal[Math.floor(rnd() * pal.length)], fluid, age: 0, big });
   }
   private splat(solid: number, x: number, y: number, c: string, big: boolean, vert = false) {
-    for (const d of this.decals)
-      if (d.solid === solid && !!d.vert === vert && Math.abs(d.x - x) < 0.04 && (!vert || Math.abs(d.y - y) < 0.08)) {
-        d.w = Math.min(7, d.w + 1);
-        if (big && d.drip < 4) d.drip++;
+    // A wall face keeps a few short smears (VERT_NEAR apart, at most VERT_MAX): stacked streaks read as a red guide
+    // line down the face (iter3 #10).
+    let face = 0;
+    for (const d of this.decals) {
+      if (d.solid !== solid || !!d.vert !== vert || Math.abs(d.x - x) >= 0.04) continue;
+      if (vert) face++;
+      if (!vert || Math.abs(d.y - y) < VERT_NEAR) {
+        d.w = Math.min(vert ? 5 : 7, d.w + 1);
+        if (big && d.drip < (vert ? 2 : 4)) d.drip++;
         return;
       }
+    }
+    if (vert && face >= VERT_MAX) return;
     if (this.decals.length >= MAX_DECALS) this.decals.shift();
     this.decals.push({ solid, x, y, w: big ? 3 : 1 + Math.floor(rnd() * 2), c, drip: big && rnd() < 0.3 ? 1 : 0, ...(vert ? { vert: true } : {}) });
   }
@@ -709,7 +719,8 @@ export class Gore {
       if (Math.abs(d.vx) > 1) {
         const wall = wallAt(level, d.x, d.y, d.y);
         if (wall && wall.top > d.y + 0.03) {
-          if (d.fluid <= 1 || d.fluid === WAX) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
+          // only a drop flying into the face smears it; one falling past it (into a gap) is gone without a mark
+          if ((d.fluid <= 1 || d.fluid === WAX) && Math.abs(d.vx) >= 0.5 * Math.abs(d.vy)) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
           d.age = 99;
           continue;
         }

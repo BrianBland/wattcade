@@ -259,6 +259,34 @@ describe('gore world', () => {
     expect(c.drops).toBeLessThanOrEqual(420);
     expect(c.decals).toBeLessThanOrEqual(280);
   });
+  it('blood falling past a ledge end leaves a few short smears, not a red guide line down the face', () => {
+    // iter3 #10: drops falling into a chasm past a deck's end face each smeared a new 7 px streak, stacked into one
+    // solid 2 px red line from the deck down the whole face (420 s, seed 3 at 875 s).
+    // a gap 1.2 u wide between two decks: what the blade throws across falls into it and splashes the far deck's face
+    const deck: Solid[] = [
+      { id: 2, kind: 'floor', x0: -8, x1: 0, top: 0, bottom: -8, variant: 0 },
+      { id: 1, kind: 'floor', x0: 1.2, x1: 12, top: 0, bottom: -8, variant: 0 },
+      { id: 3, kind: 'floor', x0: -8, x1: 12, top: -8, bottom: -10, variant: 0 },
+    ];
+    const lvl: Level = { span: () => [{ x0: -50, x1: 50, solids: deck, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
+    const at = (t: number, strikes: Strike[] = []): RunFrame => ({ ...frame(t, strikes), level: lvl, hero: { ...frame(t).hero, x: -1.6, y: 0 } });
+    const g = new Gore();
+    let t = 0;
+    for (let k = 0; k < 16; k++) {
+      const st: Strike = { id: k + 1, kind: 'sweep', startAt: t, contactAt: t, endAt: t + 0.3, weight: k % 2 ? 3 : 2, victims: [k + 1] };
+      // struck at the near deck's end: halves and drops fly over the gap and rain down the far face
+      g.kill({ ...foe(k + 1, k % 2 ? 'monk' : 'brute'), x: -0.3, solidId: 2 }, at(t, [st]), false, 32);
+      for (let i = 0; i < 90; i++) g.advance(at((t += 1 / 60), [st]));
+    }
+    const face = g.decals.filter((d) => d.vert && d.solid === 1 && Math.abs(d.x - 1.2) < 0.05).sort((a, b) => a.y - b.y);
+    // a few separate splashes, each at most 10 art px long (smear + drip) and well apart, never a column
+    expect(face.length).toBeGreaterThan(0);
+    expect(face.length).toBeLessThanOrEqual(3);
+    for (const d of face) expect(d.w + (d.drip ? d.drip * 2 + 1 : 0)).toBeLessThanOrEqual(10);
+    for (let i = 1; i < face.length; i++) expect(face[i].y - face[i - 1].y).toBeGreaterThan(0.7);
+    // not vacuous: the blood did land (on the deck and the far floor)
+    expect(g.decals.length).toBeGreaterThan(10);
+  });
   it('launches heavies whole into walls: they bounce back and lie on the floor as corpses', () => {
     const g = new Gore();
     const st: Strike = { id: 1, kind: 'sweep', startAt: 0, contactAt: 0, endAt: 0.3, weight: 3, victims: [4] };

@@ -148,8 +148,13 @@ export class Hud {
     }
   }
 
+  /** Writes `html` only when it changed: a per-frame innerHTML (or style) write restyles, lays out and repaints. */
+  private put(e: HTMLElement, html: string) { if (this.html.get(e) !== html) { this.html.set(e, html); e.innerHTML = html; } }
+  private html = new Map<HTMLElement, string>(); private acc = ''; private accAt = -1; private shieldW = '';
+
   update(s: CadenzaSnapshot, accent: string, now: number) {
-    this.root.style.setProperty('--acc', accent);
+    // the accent drifts every frame; restyling every glowing HUD element for it 10× a second is plenty
+    if (accent !== this.acc && (now - this.accAt > 0.1 || now < this.accAt)) { this.acc = accent; this.accAt = now; this.root.style.setProperty('--acc', accent); }
     if (now > this.popUntil) this.popEl.classList.remove('on');
     if (now > this.recapUntil) this.recapEl.classList.remove('on');
     this.updateLaunch(s);
@@ -181,12 +186,12 @@ export class Hud {
     }
     this.menu.style.display = 'none';
     for (const e of [this.score, this.zone, this.song, this.shield, this.popEl]) e.style.display = '';
-    this.scoreText.innerHTML = `<b>${s.score.toLocaleString()}</b><span>×${s.mult.toFixed(1)}${s.overdrive ? ' · OVERDRIVE' : ''}${s.chain >= 8 ? ` · chain ${s.chain}` : ''}</span>`;
+    this.put(this.scoreText, `<b>${s.score.toLocaleString()}</b><span>×${s.mult.toFixed(1)}${s.overdrive ? ' · OVERDRIVE' : ''}${s.chain >= 8 ? ` · chain ${s.chain}` : ''}</span>`);
     const fmt = (x: number) => { const l = Math.max(0, Math.ceil(x - 1e-6)); return `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')}`; };
     const e = s.effort;
     const band = `Z${e.min}${e.max !== e.min ? `–${e.max}` : ''}`;
     const watts = e.phase === 'recover' ? 'Easy pedaling' : `${e.watts}${e.ceilingWatts ? `–${e.ceilingWatts}` : '+'} W`;
-    this.zone.innerHTML = `<b>${band}</b><span>${fmt(e.left)} left</span><span class="${e.ok ? 'ok' : 'low'}">${e.erg ? 'ERG · keep spinning' : watts}</span>`;
+    this.put(this.zone, `<b>${band}</b><span>${fmt(e.left)} left</span><span class="${e.ok ? 'ok' : 'low'}">${e.erg ? 'ERG · keep spinning' : watts}</span>`);
     const block = s.track.rideBlocks[rideIndexAt(s.track.rideBlocks, s.p)], key = `${block.t0}:${e.phase}`;
     if (key !== this.effortKey || s.p < this.lastP) {
       this.effortKey = key; this.calloutUntil = now + (e.phase === 'recover' ? 4 : 3);
@@ -203,9 +208,9 @@ export class Hud {
       const content = `<b${e.countdown ? ' class="tick"' : ''}>${esc(lead)}</b><span>${esc(sub)}</span>`;
       if (content !== this.calloutContent) { this.callout.innerHTML = content; this.calloutContent = content; }
     }
-    this.song.innerHTML = s.song ? `♪ ${esc(s.song.title)} — ${esc(s.song.artist)}${s.song.credit ? `<small>${esc(s.song.credit)}</small>` : ''}` : '';
-    const bar = this.shield.firstElementChild as HTMLElement;
-    bar.style.width = `${s.shield}%`;
+    this.put(this.song, s.song ? `♪ ${esc(s.song.title)} — ${esc(s.song.artist)}${s.song.credit ? `<small>${esc(s.song.credit)}</small>` : ''}` : '');
+    const bar = this.shield.firstElementChild as HTMLElement, w = `${Math.round(s.shield * 10) / 10}%`;
+    if (w !== this.shieldW) { this.shieldW = w; bar.style.width = w; }
     this.shield.classList.toggle('low', s.shield < 35 || !!s.dropout);
   }
 }

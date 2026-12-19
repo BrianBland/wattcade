@@ -31,9 +31,12 @@ export const ANTICIPATION = [0, 0.12, 0.22, 0.35] as const;
 export const FOLLOW = [0, 0.12, 0.17, 0.24] as const;
 /** Recovery seconds back to the carry pose (a chained swing may cut into it). */
 export const RECOVER = [0, 0.16, 0.24, 0.34] as const;
-/** Victim hitstop seconds per weight at full motion; the attacker freezes ATTACKER_SHARE of it. */
-export const HITSTOP = [0, 0.045, 0.075, 0.12] as const;
-export const ATTACKER_SHARE = 0.6;
+/** Victim hitstop seconds per weight at full motion: the struck body holds its white flash this long. A light cut
+ *  holds at least two 30 fps frames, a heavy one three, a huge one six (Dead Cells-scale weight). */
+export const HITSTOP = [0, 0.08, 0.12, 0.21] as const;
+/** Attacker hitstop seconds per weight (shorter: the blade bites, then tears on while the victim is still stuck).
+ *  The world (camera, parallax, particles) freezes with the attacker: `freezeAt(...).world`. */
+export const HERO_HITSTOP = [0, 0.066, 0.1, 0.18] as const;
 /** A victim's death never lags its sim hit by more than this (seconds). */
 export const BUFFER = 0.5;
 /** Contacts are at least this far apart: at most 1 / MIN_GAP swings a second. */
@@ -117,7 +120,7 @@ const clampW = (n: number): W => (n >= 3 ? 3 : n >= 2 ? 2 : 1);
 const isSoul = (s: string | undefined): s is Soul => s === 'Wolf' || s === 'Blood' || s === 'Storm' || s === 'Bell';
 
 /** Seconds of attacker hitstop for one strike at this motion scale. */
-export const heroHold = (s: Pick<Strike, 'weight'>, motion = 1) => HITSTOP[s.weight] * ATTACKER_SHARE * clamp01(motion);
+export const heroHold = (s: Pick<Strike, 'weight'>, motion = 1) => HERO_HITSTOP[s.weight] * clamp01(motion);
 /** Seconds of victim hitstop for one strike at this motion scale. */
 export const foeHold = (s: Pick<Strike, 'weight'>, motion = 1) => HITSTOP[s.weight] * clamp01(motion);
 function clamp01(v: number) {
@@ -155,8 +158,12 @@ export function heroPhase(strikes: readonly Strike[], now: number, motion = 1): 
   return null;
 }
 
-/** Hitstop left at `now`: the attacker's and the victims' (seconds), and the weight of the hit holding them. */
-export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): { hero: number; foe: number; weight: number } {
+/**
+ * Hitstop left at `now` (seconds): the attacker's (`hero`), the victims' (`foe`, longer), the weight of the hit holding
+ * them, and `world` = how long the whole presentation should stay frozen (camera, parallax, weather, particles, the
+ * hero's clock): the attacker's hold. Victims keep their flash `foe - world` longer. Everything × motionScale.
+ */
+export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): { hero: number; foe: number; weight: number; world: number } {
   let hero = 0,
     foe = 0,
     weight = 0;
@@ -171,7 +178,7 @@ export function freezeAt(strikes: readonly Strike[], now: number, motion = 1): {
     }
     if (h > hero) hero = h;
   }
-  return { hero, foe, weight };
+  return { hero, foe, weight, world: hero };
 }
 
 export interface StrikePlanner {

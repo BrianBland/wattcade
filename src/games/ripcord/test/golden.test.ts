@@ -31,3 +31,13 @@ it('replays every original scenario exactly', () => {
     writeFileSync(file, JSON.stringify(got, null, 2) + '\n');
   expect(got).toEqual(JSON.parse(readFileSync(file, 'utf8')));
 });
+
+it('never changes trainer commands when the autopilot plays the hand', () => {
+  const plain = runHeadless({ game, ...scenarios.find((s) => s.name === 'cathedral-follow-cue')! });
+  for (const scenario of scenarios.filter((s) => s.simOpts?.autopilot)) {
+    const run = runHeadless({ game, ...scenario });
+    expect(run.summary.sacrifices).toBeGreaterThan(0);
+    expect(run.mixerCommands).toEqual(plain.mixerCommands);
+    expect(runHeadless({ game, ...scenario }).events).toEqual(run.events); // deterministic presses
+  }
+});

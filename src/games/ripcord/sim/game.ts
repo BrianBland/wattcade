@@ -3,6 +3,8 @@ import { ride } from './ride';
 import { trials } from './trial';
 import { buildCourse, surgeOf } from './course';
 import { createCombat } from './combat';
+import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
+import { makeRng } from '../../../core/rng';
 import { resolve, strikes, teeth, draw, draftOptions, finishers, sockets, type Mod } from './build';
 import type { Effect, FxKind, Kind, Soul, StageView } from './types';
 
@@ -12,8 +14,11 @@ import type { Effect, FxKind, Kind, Soul, StageView } from './types';
 type Draft = { options: [Mod, Mod]; until: number; rare: boolean };
 export type State = ReturnType<ReturnType<typeof createSim>['snapshot']>;
 
-export function createSim(ctx: GameContext) {
+export function createSim(ctx: GameContext, opts?: { seed?: number }) {
   const course = buildCourse({ minutes: 12, rng: ctx.rng, unlocks: [] });
+  // The autopilot draws from its own fork, so a ride without it keeps the exact same stream.
+  const mode = (opts as { autopilot?: unknown } | undefined)?.autopilot;
+  const pilot = isAutopilot(mode) ? createAutopilot(mode, makeRng(Math.floor(ctx.rng() * 2 ** 32))) : null;
   const { duration } = course;
   const trainer = ride(ctx),
     challenges = trials(ctx);
@@ -197,6 +202,18 @@ export function createSim(ctx: GameContext) {
   }
   function input() {
     const { pressed, paddleL, paddleR } = ctx.input();
+    if (pilot && tap === undefined)
+      tap = pilot({
+        t,
+        draft,
+        slots,
+        hand,
+        ready: ready(),
+        capture: captures[0],
+        placing,
+        canSwitch: canSwitch(),
+        canRoll: sockets.map((_, i) => usable(i)),
+      });
     const l = armed && Math.abs(paddleL) > paddle(),
       r = armed && Math.abs(paddleR) > paddle();
     if (l || r) armed = false;
@@ -330,7 +347,7 @@ export function createSim(ctx: GameContext) {
       surgeKind: surgeOf(stage),
       sec,
       cue,
-      hooks: cue.hooks,
+      hooks: pilot ? trialHooks(cue.hooks, trial, sec, ctx.profile.ftp) : cue.hooks,
       rev,
       travel: combat.travel,
       velocity: combat.velocity,

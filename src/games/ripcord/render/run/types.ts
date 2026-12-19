@@ -1,0 +1,152 @@
+// RIPCORD v3 render seams (orchestrator-owned): the speedrun traversal, the hero rig, the world painter and the
+// pixel stage are built in parallel against these types. Change them only with the orchestrator.
+//
+// World units: 1 u = the hero's standing height (hood tip to boots, sword excluded). +x is forward (right),
+// +y is UP (the painter flips to screen space). The level is an endless deterministic function of
+// (course seed, stage index, district) and world x. Everything here is pure: no DOM, no Canvas, no clock.
+import type { Kind } from '../../sim/types';
+
+/** Surface family; the world painter picks textures/props per district from it. */
+export type SolidKind = 'floor' | 'ledge' | 'roof' | 'bridge' | 'pillar' | 'wall' | 'car' | 'scaffold' | 'stair';
+
+/** A standable or kickable block. Top surface at `top`; the block extends down to `bottom` (or off-screen). */
+export type Solid = {
+  id: number;
+  kind: SolidKind;
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
+  /** Visual sub-style index the painter can use for variety (0..7). */
+  variant: number;
+  /** The top slopes linearly from `top` at x0 to `topR` at x1 when set (ramps, stairs, collapsing roofs). */
+  topR?: number;
+};
+
+/** Things the hero interacts with or the painter dresses with: anchors, hazards, breakables. */
+export type FeatureKind =
+  | 'chain' // hanging chain/rope the hero swings from (x,y = anchor, h = length)
+  | 'bell' // hanging bell (bellyard/foundry)
+  | 'window' // stained-glass window on a wall (light source)
+  | 'torch' // light source
+  | 'spikes'
+  | 'door' // breakable door/barricade the hero crashes through
+  | 'rail' // grind rail
+  | 'banner'
+  | 'pipe'
+  | 'gap'; // a chasm under [x, x + w]
+export type Feature = { id: number; kind: FeatureKind; x: number; y: number; w: number; h: number; variant: number };
+
+/** One room-sized stretch of level. Chunks tile x without gaps; neighbours agree at their seams. */
+export type LevelChunk = { x0: number; x1: number; solids: Solid[]; features: Feature[]; district: string; seed: number };
+
+export interface Level {
+  /** Chunks overlapping [x0, x1], left to right. Pure and cached: the same args give the same objects. */
+  span(x0: number, x1: number): readonly LevelChunk[];
+  /** Highest standable top at x (for foe placement and landing tests); -Infinity over a chasm. */
+  groundAt(x: number): number;
+}
+
+/** The hero's locomotion state. A choreographer picks moves like a speedrunner: never a flat jog for long. */
+export type Move =
+  | 'run'
+  | 'sprint'
+  | 'jump' // take-off and rise
+  | 'flip' // forward somersault at the apex of a long jump
+  | 'double' // second jump in the air
+  | 'fall'
+  | 'land' // hard landing squash (short)
+  | 'roll' // landing roll that keeps the speed
+  | 'slide' // under a low ceiling / through a door
+  | 'wallrun'
+  | 'walljump'
+  | 'vault' // hand-plant over a low obstacle
+  | 'ledge' // catch a ledge and pull up
+  | 'swing' // on a chain
+  | 'grind'
+  | 'dive' // steep downward dash toward a target
+  | 'plunge' // straight-down sword slam
+  | 'dash'; // horizontal burst through foes
+
+export type HeroPose = {
+  x: number;
+  y: number; // feet
+  vx: number;
+  vy: number;
+  move: Move;
+  /** 0..1 through the current move (rig keyframes key on it). */
+  moveT: number;
+  /** Seconds since the move began. */
+  moveS: number;
+  grounded: boolean;
+  /** Body lean in radians (+ forward), from speed/slope/landing. */
+  lean: number;
+  /** Whole-body rotation for flips/rolls (radians, forward = +). */
+  spin: number;
+  /** The move that follows, if already planned (rig anticipation), and seconds until it starts. */
+  next?: { move: Move; inS: number };
+};
+
+/** One attack the hero performs. The sim decides hits instantly; the renderer presents them with weight:
+ *  wind-up before `contactAt`, impact (hitstop) at it, follow-through after. Victims die visually at contact. */
+export type StrikeKind = 'cleave' | 'sweep' | 'uppercut' | 'thrust' | 'spin' | 'plunge' | 'aerial' | 'execute';
+export type Strike = {
+  id: number;
+  kind: StrikeKind;
+  /** Render clock seconds (sim t) when the wind-up starts, contact lands, and recovery ends. */
+  startAt: number;
+  contactAt: number;
+  endAt: number;
+  /** 1 light · 2 heavy · 3 huge; scales anticipation, hitstop, shake, knockback. */
+  weight: 1 | 2 | 3;
+  /** sim Enemy ids this swing connects with (dead ones get a death reaction, others a flinch). */
+  victims: number[];
+  soul?: 'Wolf' | 'Blood' | 'Storm' | 'Bell';
+};
+
+/** Where a sim enemy stands in the world this frame and how it is reacting. */
+export type FoeReaction = 'idle' | 'advance' | 'attack' | 'flinch' | 'launched' | 'dead';
+export type FoePlace = {
+  id: number;
+  kind: Kind;
+  x: number;
+  y: number;
+  solidId: number;
+  facing: -1 | 1;
+  reaction: FoeReaction;
+  /** Seconds since the reaction began; launched/dead bodies carry their own ballistic state. */
+  reactionS: number;
+  vx?: number;
+  vy?: number;
+  spin?: number;
+};
+
+export type Camera = {
+  /** World point at the centre of the play area (above the HUD inset). */
+  x: number;
+  y: number;
+  /** Screen pixels per world unit. */
+  zoom: number;
+  /** Shake offset in screen px (already scaled by motionScale). */
+  shakeX: number;
+  shakeY: number;
+  roll: number;
+};
+
+/** Everything the painters need for one frame of the run. Produced by run/director.ts each render frame. */
+export type RunFrame = {
+  t: number;
+  level: Level;
+  hero: HeroPose;
+  strikes: readonly Strike[];
+  foes: readonly FoePlace[];
+  camera: Camera;
+  /** 0..1 speed feel for speed lines/parallax blur. */
+  speed: number;
+  /** Hitstop: >0 while the presentation is frozen on an impact (seconds left). */
+  freeze: number;
+};
+
+/** The pixel stage: the world is drawn into a low-resolution buffer and scaled up with nearest-neighbour;
+ *  the HUD draws at full resolution on top. `px` = screen pixels per art pixel (2..4, a tunable). */
+export type Stage = { w: number; h: number; px: number; insetBottom: number };

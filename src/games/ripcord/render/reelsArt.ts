@@ -26,13 +26,19 @@ export function mix(a: string, b: string, k: number) {
 
 /* ------------------------------------------------------------------ canvases */
 
-/** A low-resolution layer: draw in art px, then blit nearest-neighbour. Null without a DOM. */
+/**
+ * A low-resolution layer: draw in art px, then blit nearest-neighbour. Null without a DOM. `ss`
+ * supersamples it: the canvas holds `ss` fine pixels per art pixel and the context is scaled, so
+ * whole-art-px drawing looks the same while a moving sprite can step by 1/ss art px (the reel drums:
+ * the slowest crawl still moves every frame).
+ */
 export class PixelLayer {
   c: HTMLCanvasElement | null = null;
   g: G | null = null;
   w = 0;
   h = 0;
-  ensure(w: number, h: number): G | null {
+  ss = 1;
+  ensure(w: number, h: number, ss = 1): G | null {
     if (typeof document === 'undefined') return null;
     w = Math.max(1, Math.ceil(w));
     h = Math.max(1, Math.ceil(h));
@@ -41,17 +47,19 @@ export class PixelLayer {
       this.g = this.c.getContext('2d');
     }
     if (!this.g) return null;
-    if (this.c.width !== w || this.c.height !== h) {
-      this.c.width = w;
-      this.c.height = h;
+    if (this.c.width !== w * ss || this.c.height !== h * ss) {
+      this.c.width = w * ss;
+      this.c.height = h * ss;
     }
     this.w = w;
     this.h = h;
+    this.ss = ss;
     this.g.setTransform(1, 0, 0, 1, 0, 0);
     this.g.globalAlpha = 1;
     this.g.globalCompositeOperation = 'source-over';
     this.g.imageSmoothingEnabled = false;
-    this.g.clearRect(0, 0, w, h);
+    this.g.clearRect(0, 0, w * ss, h * ss);
+    this.g.setTransform(ss, 0, 0, ss, 0, 0);
     return this.g;
   }
   /** Draw the layer onto `g` covering (x, y, w, h) in g's units, crisp. */
@@ -206,58 +214,6 @@ export function runeSprite(soul: Soul, size: number, variant: RuneVariant = 'nor
   return out;
 }
 
-/**
- * The rune in the blur: one row, each column the average of the sprite's column snapped to the
- * soul's ramp, solid where the rune is dense. Stretched over a frame's travel it draws the vertical
- * streaks a drum leaves at speed (null without a DOM).
- */
-export function streakSprite(soul: Soul, size: number): HTMLCanvasElement | null {
-  size = Math.max(6, Math.round(size));
-  const key = soul + ':' + size + ':streak';
-  const hit = sprites.get(key);
-  if (hit) return hit;
-  const src = runeSprite(soul, size);
-  if (!src) return null;
-  const data = src.getContext('2d')!.getImageData(0, 0, size, size).data;
-  const [shade, body, light] = ramp(soul);
-  const tones = [ink, shade, body, light, ivory].map(hex);
-  const out = document.createElement('canvas');
-  out.width = size;
-  out.height = 1;
-  const og = out.getContext('2d')!;
-  for (let x = 0; x < size; x++) {
-    let r = 0,
-      gg = 0,
-      b = 0,
-      n = 0;
-    for (let y = 0; y < size; y++) {
-      const i = (y * size + x) * 4;
-      if (data[i + 3] < 128) continue;
-      r += data[i];
-      gg += data[i + 1];
-      b += data[i + 2];
-      n++;
-    }
-    const cover = n / size;
-    if (cover < 0.12) continue;
-    const avg = [r / n, gg / n, b / n];
-    let best = tones[0],
-      bd = Infinity;
-    for (const t of tones) {
-      const d = (avg[0] - t[0]) ** 2 + (avg[1] - t[1]) ** 2 + (avg[2] - t[2]) ** 2;
-      if (d < bd) {
-        bd = d;
-        best = t;
-      }
-    }
-    // Two alpha steps: a thin column ghosts, a dense one streaks solid.
-    og.fillStyle = 'rgba(' + best.join(',') + ',' + (cover > 0.4 ? 1 : 0.55) + ')';
-    og.fillRect(x, 0, 1, 1);
-  }
-  if (sprites.size > 64) sprites.clear();
-  sprites.set(key, out);
-  return out;
-}
 export function releaseSprites() {
   for (const c of sprites.values()) c.width = c.height = 0;
   sprites.clear();

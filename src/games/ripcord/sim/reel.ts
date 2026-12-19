@@ -29,17 +29,22 @@ export type Reel = {
 /**
  * The crawl by stake: seconds, the speed it starts at and the speed it lands at (runes/s). The last
  * runes pass slowly enough to read one by one; a reel that can complete a triple or a quartet crawls
- * longest and slowest (its last rune takes about a third of a second).
+ * longest and slowest (about a second, its last rune taking close to half a second). Capped at
+ * `CRAWL_SHARE` of the spin, so a short spin still blurs.
  */
 const CRAWL: Record<Stake, { c: number; vc: number; ve: number }> = {
-  0: { c: 0.42, vc: 9, ve: 2.4 },
-  3: { c: 0.72, vc: 7, ve: 1.7 },
-  4: { c: 0.92, vc: 6.5, ve: 1.4 },
+  0: { c: 0.34, vc: 9, ve: 2.8 },
+  3: { c: 0.88, vc: 7, ve: 1.5 },
+  4: { c: 1.05, vc: 6.5, ve: 1.25 },
 };
-/** Runes per second in the blur (about one rune per 30 fps frame). */
-const V_BLUR = 26;
+const CRAWL_SHARE = 0.6;
+/**
+ * Runes per second at full speed. Slow enough that every rune stays a smeared rune shape at 30 fps
+ * (about half a rune of travel per frame) instead of melting into colour bars, fast enough to blur.
+ */
+const V_BLUR = 16;
 /** The kick: the strip jolts back this far (runes) before it whips down, like a pulled lever. */
-const KICK = 0.16;
+const KICK = 0.32;
 
 type Timing = Pick<Reel, 'start' | 'stop' | 'land'> & { stake?: Stake };
 type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number; ve: number; cruise: number; v0: number; vm: number; norm: number };
@@ -52,10 +57,12 @@ type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number
 function shapeOf(d: number, stake: Stake, land: number | null): Shape {
   d = Math.max(1e-3, d);
   const { vc, ve, c: crawl } = CRAWL[stake] ?? CRAWL[0];
-  const c = Math.min(crawl, 0.45 * d),
-    q = Math.min(0.12, 0.15 * d),
-    k = Math.min(0.07, 0.1 * d),
-    r = Math.min(0.06, 0.08 * d);
+  // The kick lasts 4–5 frames at 30 fps on a reroll; the brake from the blur into the crawl is a
+  // drum losing speed, not a cut.
+  const c = Math.min(crawl, CRAWL_SHARE * d),
+    q = Math.min(0.16, 0.15 * d),
+    k = Math.min(0.16, 0.18 * d),
+    r = Math.min(0.08, 0.1 * d);
   const cruise = Math.max(0, d - k - r - q - c);
   const v0 = (KICK * Math.PI) / k;
   const fixed = (r * v0) / 2 + (q * vc) / 2 + (c * (vc + ve)) / 2;
@@ -107,6 +114,12 @@ export function reelSpeed(r: Timing, t: number): number {
   if (t < r.start || t >= r.stop) return 0;
   const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
   return along(s, t - r.start)[1] * s.norm;
+}
+
+/** Sim time the reel starts braking out of the blur (the crawl follows): the deciding reel's tease opens here. */
+export function brakeAt(r: Timing): number {
+  const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
+  return r.start + s.k + s.r + s.cruise;
 }
 
 /** Sim time at which the reel reaches position `p` (0 < p ≤ land) after the kick. */

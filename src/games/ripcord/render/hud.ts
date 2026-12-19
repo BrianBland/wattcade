@@ -6,7 +6,8 @@ import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly, colors } from './art';
-import { anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, winOf, type SocketState, type Win } from './reels';
+import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
+import { deckWash, disposeReelWorld, drawReelWorld, type HeroMark } from './reelWorld';
 import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
 
 // RIPCORD's own HUD: two pixel-art bands and nothing over the world between them. The top bar holds
@@ -314,6 +315,7 @@ const topLayer = new PixelLayer(),
 export function disposeHud() {
   topLayer.release();
   deckLayer.release();
+  disposeReelWorld();
   releaseSprites();
 }
 type Band = { k: number; oy: number };
@@ -498,7 +500,7 @@ const HAND_NAMES: Record<string, string> = { 'Two pair': 'Two pair', Rainbow: 'R
 function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
   const b: Band = { k: l.scale / DECK_PX, oy: l.deck.y };
   const band = artOf(b, l.deck);
-  const p = deckLayer.ensure(band.w, band.h);
+  const p = deckLayer.ensure(band.w, band.h, DECK_SS);
   const L = s as unknown as Loose;
   const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
   const odds = buildOf(s).odds;
@@ -667,25 +669,15 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
 
 /* ------------------------------------------------------------------ focus */
 
-/** The deciding reel's crawl: the world vignettes, the rest of the HUD drains and darkens. */
-function focus(g: G, s: HudState, l: Layout, phase: 'world' | 'hud') {
+/**
+ * The deciding reel's crawl: the rest of the HUD drains and darkens round holes for the reel and the
+ * sockets holding its match (the world's half is `reelWorld.ts`). It lets go the moment the reel
+ * lands, so the payoff plays in full light.
+ */
+function focus(g: G, s: HudState, l: Layout) {
   const dec = decidingOf(s);
-  if (!dec) return;
+  if (!dec || dec.landed) return;
   const d = dec.d;
-  if (phase === 'world') {
-    const top = l.world.top,
-      bot = l.world.bottom;
-    const cx = l.W / 2,
-      cy = (top + bot) / 2,
-      R = Math.hypot(l.W / 2, (bot - top) / 2);
-    const gr = g.createRadialGradient(cx, cy, R * 0.42, cx, cy, R);
-    gr.addColorStop(0, 'rgba(6,3,12,0)');
-    gr.addColorStop(1, 'rgba(6,3,12,' + (0.55 * d).toFixed(3) + ')');
-    g.fillStyle = gr;
-    g.fillRect(0, top, l.W, bot - top);
-    return;
-  }
-  // Holes: the deciding reel, the sockets holding the soul it needs and, once it lands, the hand.
   const pad = 6;
   const wins: Rect[] = [l.reels[dec.index]];
   const match = dec.reel.match;
@@ -696,7 +688,6 @@ function focus(g: G, s: HudState, l: Layout, phase: 'world' | 'hud') {
     if (last && r.x <= last.x + last.w) last.w = Math.max(last.w, r.x + r.w - last.x);
     else holes.push(r);
   }
-  if (dec.landed) holes.push({ x: l.hand.x - pad, y: l.hand.y - pad, w: l.hand.w + 2 * pad, h: l.hand.h + 2 * pad });
   g.save();
   g.beginPath();
   g.rect(0, 0, l.W, l.world.top);
@@ -820,16 +811,31 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
 
 /* ------------------------------------------------------------------ entry */
 
-export function overlay(g: G, state: State, l: Layout, _power: number, motion: number, chip: CoachChip | null = null) {
-  const s = state as HudState;
+/** What the renderer knows about the world this frame: the interpolated render time and the hero's hood. */
+export type HudWorld = { t: number; hero: HeroMark | null };
+
+/**
+ * The HUD's clock: the render time between sim ticks (so a crawling drum moves every frame), held
+ * just short of any reel's stop until the sim has landed it, so nothing shows a result the sim's
+ * slots don't hold yet.
+ */
+export function hudTime(state: Pick<State, 't' | 'reels'>, t: number): number {
+  let out = Math.max(state.t, t);
+  for (const r of state.reels ?? []) if (r && state.t < r.stop) out = Math.min(out, r.stop - 1e-4);
+  return Math.max(state.t, out);
+}
+
+export function overlay(g: G, state: State, l: Layout, _power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {
+  const s = (world ? { ...state, t: hudTime(state, world.t) } : state) as HudState;
   floorU = l.minFont;
   const offer = offerOf(s);
-  if (!offer) focus(g, s, l, 'world');
   topBar(g, s, l, offer ? null : chip);
   deckBand(g, s, l, motion);
   if (offer) {
     offerPanel(g, s, offer, l, motion);
     return;
   }
-  focus(g, s, l, 'hud');
+  focus(g, s, l);
+  deckWash(g, s, l, motion);
+  drawReelWorld(g, s, l, motion, world?.hero ?? null);
 }

@@ -12,7 +12,7 @@ import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
-import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
@@ -263,7 +263,10 @@ export class Renderer implements GameRenderer {
       // Warnings, pushes, trials and offers have the rider's attention: chips wait.
       busy: !!offer || !!bannerOf(hs),
     });
-    overlay(g, state, l, bike.power3s, this.motion, chip);
+    // The deck's tease and payoff reach into the world: it needs the render time and where the hero's hood is.
+    const spx = this.stage?.stage.px ?? PX;
+    const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
+    overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
     if (this.endAt) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const k = this.motion ? Math.min(1, (performance.now() - this.endAt) / 600) : 1;

@@ -54,6 +54,12 @@ export function reelNotes(r: Reel, now: number, size: number): Note[] {
   }
   // The clunk: the drum's pawl drops into the notch.
   out.push(thud(150, 0.16, 0.13, stop), hiss(1100, 0.08, 0.05, stop, 400, 3), { wave: 'square', filter: 'lowpass', f: 98, to: 70, dur: 0.08, vol: 0.05, at: stop });
+  if (r.stake && r.match && r.match !== r.strip[r.land]) {
+    // A tease that misses: the tension sags and the pawl drops with a dull, dead clunk.
+    const top = r.stake === 4 ? 2 : 1.5;
+    out.push(thud(82, 0.2, 0.22, stop), { wave: 'sawtooth', filter: 'lowpass', f: 196 * top, to: 98, dur: 0.28, vol: 0.03, at: stop, q: 2 });
+    return out;
+  }
   if (size >= 2) {
     const chord = size >= 4 ? QUAD : size === 3 ? TRIPLE : PAIR;
     const vol = size >= 4 ? 0.04 : size === 3 ? 0.045 : 0.04;

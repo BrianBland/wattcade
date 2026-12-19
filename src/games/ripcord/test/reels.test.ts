@@ -4,7 +4,7 @@ import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import { resolve } from '../sim/build';
 import type { State } from '../sim/game';
-import { anticipation, passTimes, reelPos, reelSpeed, runesFor, stripFor, timeAt, type Reel } from '../sim/reel';
+import { anticipation, brakeAt, passTimes, reelPos, reelSpeed, runesFor, stripFor, timeAt, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
 
 const SOULS: Soul[] = ['Wolf', 'Blood', 'Storm', 'Bell'];
@@ -30,13 +30,17 @@ describe('RIPCORD reel math', () => {
     expect(reelPos(r, r.stop + 5)).toBeCloseTo(r.land, 9);
     let last = -1,
       peak = 0;
-    for (let t = r.start + 0.07; t <= r.stop; t += 0.01) {
+    // The kick is visible: it holds the strip back for 4–5 frames at 30 fps.
+    expect(timeAt(r, 0.01) - r.start).toBeGreaterThan(0.12);
+    for (let t = timeAt(r, 0.01); t <= r.stop; t += 0.01) {
       const p = reelPos(r, t);
       expect(p).toBeGreaterThanOrEqual(last);
       last = p;
       peak = Math.max(peak, reelSpeed(r, t));
     }
-    expect(peak).toBeGreaterThan(20); // about a rune per 30 fps frame: a blur
+    // A blur, but about half a rune per 30 fps frame, so each rune stays a smeared rune shape.
+    expect(peak).toBeGreaterThan(12);
+    expect(peak).toBeLessThan(20);
     expect(reelSpeed(r, r.stop - 0.01)).toBeLessThan(4); // every late rune is readable
     for (const p of [1, 5, r.land - 1]) expect(reelPos(r, timeAt(r, p))).toBeCloseTo(p, 6);
   });
@@ -49,7 +53,7 @@ describe('RIPCORD reel math', () => {
     for (let i = 3; i < ticks.length; i++) expect(ticks[i] - ticks[i - 1]).toBeGreaterThan(ticks[i - 1] - ticks[i - 2] - 1e-6);
     // The last rune perceptibly crawls in (a quarter second or so), the first ones are a blur.
     expect(ticks.at(-1)! - ticks.at(-2)!).toBeGreaterThan(0.2);
-    expect(ticks[2] - ticks[1]).toBeLessThan(0.05);
+    expect(ticks[2] - ticks[1]).toBeLessThan(0.08);
   });
 
   it('crawls longer and slower when the reel can complete a set', () => {
@@ -60,6 +64,9 @@ describe('RIPCORD reel math', () => {
     };
     expect(lastThree(0, 0.9)).toBeLessThan(0.5);
     expect(lastThree(3, 1.45)).toBeGreaterThan(0.6);
+    // The deciding reel's crawl (brake to stop) is a held breath: about a second on a quartet.
+    const quad = reel({ stop: 11.75, land: runesFor(1.75, 4), stake: 4 });
+    expect(quad.stop - brakeAt(quad)).toBeGreaterThan(1);
     expect(lastThree(4, 1.75)).toBeGreaterThan(lastThree(3, 1.45));
   });
 
@@ -268,5 +275,49 @@ describe('RIPCORD draft deal', () => {
       expect(dealOf(0.3, i, 0).fly).toBe(1); // no flight without motion, only a fade
     }
     expect(dealOf(0.5, 0, 1).flip).toBeGreaterThan(dealOf(0.5, 2, 1).flip); // left first
+  });
+});
+
+describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
+  const spun = (over: Partial<Reel>): Reel => {
+    const land = runesFor(1.45, 3);
+    const r = reel({ stop: 11.45, land, stake: 3, match: 'Wolf', ...over });
+    return { ...r, strip: stripFor({ id: r.id, from: 'Bell', target: (over.strip?.[0] as Soul) ?? 'Wolf', land, pool: SOULS, match: r.match }) };
+  };
+  it('lands a tease as a hit (a set it completed) or a miss, and escalates by set size', async () => {
+    const { landingOf, payoffTier, decidingOf, LET_GO_S } = await import('../render/reels');
+    const hit = spun({ strip: ['Wolf'] });
+    const s = { t: hit.stop + 0.1, reels: [null, null, hit, null], slots: ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[] };
+    const l = landingOf(s)!;
+    expect(l).toMatchObject({ kind: 'hit', soul: 'Wolf', size: 3 });
+    expect(l.sockets.sort()).toEqual([0, 1, 2]);
+    expect(payoffTier(l)).toBe(2);
+    const miss = spun({ strip: ['Bell'] });
+    const m = landingOf({ t: miss.stop + 0.1, reels: [null, null, miss, null], slots: ['Wolf', 'Wolf', 'Bell', 'Storm'] as Soul[] })!;
+    expect(m.kind).toBe('miss');
+    expect(payoffTier(m)).toBe(0);
+    // The tease's focus is up through the crawl and lets go right after the landing: no dim-out.
+    expect(decidingOf({ t: hit.stop - 0.2, reels: s.reels })?.d).toBe(1);
+    expect(decidingOf({ t: hit.stop + LET_GO_S + 0.01, reels: s.reels })).toBeNull();
+  });
+  it('bursts coins up out of the matched windows, deterministic and gone by the end', async () => {
+    const { landingOf } = await import('../render/reels');
+    const { coinsOf, payoffS } = await import('../render/reelWorld');
+    const hit = spun({ strip: ['Wolf'] });
+    const slots = ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[];
+    const wins = { 0: { x: 0, y: 200, w: 30 }, 1: { x: 40, y: 200, w: 30 }, 2: { x: 80, y: 200, w: 30 } };
+    const at = (age: number) => coinsOf(landingOf({ t: hit.stop + age, reels: [null, null, hit, null], slots })!, wins);
+    const early = at(0.25);
+    expect(early.length).toBeGreaterThan(20);
+    expect(early.every((c) => c.y < 200)).toBe(true); // up into the world band
+    expect(at(0.25)).toEqual(early);
+    expect(at(payoffS(2))).toEqual([]);
+  });
+  it('the HUD clock runs between ticks but never shows a landing before the sim', async () => {
+    const { hudTime } = await import('../render/hud');
+    const r = reel({ stop: 10.02 });
+    expect(hudTime({ t: 10, reels: [r] }, 10.015)).toBeCloseTo(10.015, 9);
+    expect(hudTime({ t: 10, reels: [r] }, 10.03)).toBeLessThan(10.02);
+    expect(hudTime({ t: 10.03, reels: [r] }, 10.05)).toBeCloseTo(10.05, 9);
   });
 });

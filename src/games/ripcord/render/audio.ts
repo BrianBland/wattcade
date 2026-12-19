@@ -3,60 +3,98 @@
 // Nothing but the countdown sounds unless the rider is pedaling.
 import { ambientDucked, claimAudioVoice, sfxGraph } from '../../../audio/sfx';
 import type { State } from '../sim/game';
+import {
+  downbeat,
+  freshFx,
+  hiss,
+  holeFor,
+  planGrid,
+  score,
+  stepAt,
+  thud,
+  timeOf,
+  toll,
+  type Grid,
+  type MusicView,
+  type Note,
+} from './music';
 
 type Effect = State['fx'][number];
-type Bus = { ctx: AudioContext; act: GainNode; cue: GainNode; noise: AudioBuffer };
-type Note = {
-  f: number;
-  to?: number;
-  dur: number;
-  vol: number;
-  at?: number;
-  /** fade-in seconds */ atk?: number;
-  wave?: OscillatorType | 'noise';
-  filter?: BiquadFilterType;
-  q?: number;
+type Bus = {
+  ctx: AudioContext;
+  act: GainNode;
+  cue: GainNode;
+  mus: GainNode;
+  noise: AudioBuffer;
 };
 type Live = { src: AudioScheduledSourceNode; gain: GainNode; cue: boolean };
+/** Snapshot fields later waves add; read defensively. */
+type Extra = {
+  mixHole?: number;
+  seg?: { pace?: string; left?: number };
+  offer?: { kind?: string } | null;
+};
 
-const STEP = 0.11; // sixteenth note, about 136 BPM
 const AHEAD = 0.1;
-const BASS = [36.7, 36.7, 38.9, 36.7, 43.65, 36.7, 38.9, 34.65]; // D phrygian, one note per half bar
 const ROLL = [293.66, 349.23, 440, 587.33];
 
-/** Stacked inharmonic partials: a cracked church bell. */
-const toll = (f: number, vol: number, dur: number, at = 0): Note[] =>
-  [1, 2.01, 2.76, 4.07].map((m, i) => ({ f: f * m, dur: dur / (1 + i * 0.45), vol: vol / (1 + i), at }));
-const thud = (f: number, vol: number, dur: number, at = 0): Note => ({ f, to: f * 0.35, dur, vol, at });
-const hiss = (f: number, vol: number, dur: number, at = 0, to?: number, q = 1): Note => ({
-  wave: 'noise',
-  filter: 'bandpass',
-  f,
-  to,
-  dur,
-  vol,
-  at,
-  q,
-});
-
+/** A dry ratchet tooth, then the landing soul's family voice: howl, wet thump, zap or toll. */
 function roll(f: Effect): Note[] {
   const slot = Math.max(1, Math.min(4, Math.round(f.power)));
   const pitch = ROLL[slot - 1]!;
-  const flavour: Note =
+  const land: Note[] =
     f.soul === 'Wolf'
-      ? { wave: 'sawtooth', filter: 'lowpass', f: pitch / 3, to: pitch / 4, dur: 0.16, vol: 0.055, atk: 0.025 }
+      ? [
+          {
+            wave: 'sawtooth',
+            filter: 'lowpass',
+            f: pitch / 4,
+            to: pitch / 2.6,
+            dur: 0.12,
+            vol: 0.05,
+            atk: 0.03,
+            q: 3,
+          },
+          {
+            wave: 'sawtooth',
+            filter: 'lowpass',
+            f: pitch / 2.6,
+            to: pitch / 5,
+            dur: 0.2,
+            vol: 0.045,
+            at: 0.11,
+            q: 3,
+          },
+        ]
       : f.soul === 'Blood'
-        ? hiss(pitch * 2.4, 0.07, 0.11, 0.015, pitch * 0.8, 4)
+        ? [thud(95, 0.1, 0.16), { ...hiss(420, 0.07, 0.12, 0.01, 140, 2.5), filter: 'lowpass' }]
         : f.soul === 'Storm'
-          ? { wave: 'square', filter: 'highpass', f: pitch * 6, to: pitch * 2, dur: 0.07, vol: 0.022 }
-          : { f: pitch * 2.76, dur: 0.38, vol: 0.026 };
+          ? [
+              {
+                wave: 'square',
+                filter: 'highpass',
+                f: pitch * 6,
+                to: pitch * 2,
+                dur: 0.07,
+                vol: 0.022,
+              },
+              hiss(6200, 0.05, 0.04, 0.03, 2600, 1),
+            ]
+          : toll(pitch, 0.04, 0.5);
   return [
-    hiss(1900 + slot * 450, 0.11, 0.028, 0, undefined, 6), // ratchet tooth
-    { wave: 'triangle', f: pitch * 0.94, to: pitch, dur: 0.14 + slot * 0.035, vol: 0.075 + slot * 0.008 },
-    thud(150 + slot * 22, 0.075, 0.08),
-    hiss(2400, 0.07, 0.022, 0.08, undefined, 6),
-    hiss(2900, 0.06, 0.022, 0.17, undefined, 6),
-    { ...flavour, at: 0.28 },
+    hiss(2100 + slot * 380, 0.1, 0.018, 0, undefined, 9), // the tooth: short, dry, bright
+    { f: 1250 + slot * 160, dur: 0.012, vol: 0.03 },
+    {
+      wave: 'triangle',
+      f: pitch * 0.94,
+      to: pitch,
+      dur: 0.12 + slot * 0.03,
+      vol: 0.06 + slot * 0.007,
+      at: 0.03,
+    },
+    hiss(2500, 0.055, 0.016, 0.1, undefined, 9),
+    hiss(2900, 0.05, 0.016, 0.18, undefined, 9),
+    ...land.map((n) => ({ ...n, at: (n.at ?? 0) + 0.26 })),
   ];
 }
 
@@ -80,16 +118,35 @@ function spell(f: Effect): Note[] {
   switch (f.soul) {
     case 'Wolf':
       return [
-        { wave: 'sawtooth', filter: 'lowpass', f: 138, to: 67, dur: 0.24, vol: 0.085, atk: 0.018 },
+        {
+          wave: 'sawtooth',
+          filter: 'lowpass',
+          f: 138,
+          to: 67,
+          dur: 0.24,
+          vol: 0.085,
+          atk: 0.018,
+        },
         hiss(850, 0.09, 0.19, 0, 270, 1.8),
         hiss(2600, 0.09, 0.035, 0.11, undefined, 4), // jaw snap
       ];
     case 'Blood':
-      return [hiss(1300, 0.12, 0.2, 0, 230, 2.5), thud(185, 0.11, 0.16, 0.02), { f: 520, to: 115, dur: 0.14, vol: 0.05 }];
+      return [
+        hiss(1300, 0.12, 0.2, 0, 230, 2.5),
+        thud(185, 0.11, 0.16, 0.02),
+        { f: 520, to: 115, dur: 0.14, vol: 0.05 },
+      ];
     case 'Storm':
       return [
         hiss(6500, 0.15, 0.045, 0, 2400, 0.7),
-        { wave: 'sawtooth', filter: 'highpass', f: 2400, to: 190, dur: 0.14, vol: 0.055 },
+        {
+          wave: 'sawtooth',
+          filter: 'highpass',
+          f: 2400,
+          to: 190,
+          dur: 0.14,
+          vol: 0.055,
+        },
         hiss(3300, 0.065, 0.1, 0.065, 900, 3),
       ];
     default:
@@ -97,60 +154,96 @@ function spell(f: Effect): Note[] {
   }
 }
 
-/** The hand is sacrificed: an inward breath, one rising voice per card rank, then the blow. */
-function shadow(power: number): Note[] {
+/** The hand is sacrificed: an inward breath into the hole, one rising voice per rank, then the blow. */
+function shadow(power: number, land: number): Note[] {
   const n = Math.max(1, Math.min(5, Math.round(power)));
-  const land = 0.14 + n * 0.055;
   return [
-    { ...hiss(240, 0.13, land, 0, 3600, 1.2), atk: land * 0.8 },
+    { ...hiss(240, 0.11, land, 0, 3600, 1.2), atk: land * 0.8 },
     ...Array.from({ length: n }, (_, i): Note => ({
       wave: 'triangle',
       f: [293.66, 349.23, 440, 554.37, 587.33][i]!,
-      dur: 0.3,
-      vol: 0.065,
-      at: 0.05 + i * 0.055,
+      dur: 0.22,
+      vol: 0.05,
+      at: (i * land) / (n + 1),
     })),
-    thud(92 + n * 5, 0.27 + n * 0.015, 0.6, land),
+    thud(88 + n * 5, 0.3 + n * 0.015, 0.7, land),
+    { f: 46, to: 33, dur: 0.9, vol: 0.2, at: land },
     hiss(2100, 0.14, 0.38, land, 160, 0.6),
-    ...toll(146.83, 0.075, 1.1, land),
+    ...toll(146.83, 0.075, 1.3, land),
   ];
 }
 
-/** Cash-out: the chain tears link by link into a resolving chord. */
-function rip(chain: number): Note[] {
+/** Cash-out: the chain tears link by link through the hole into a resolving chord. */
+function rip(chain: number, end: number): Note[] {
   const links = Math.max(3, Math.min(8, chain));
-  const end = links * 0.042;
+  const gap = end / links;
   return [
     ...Array.from({ length: links }, (_, i): Note[] => [
-      hiss(1600 + i * 340, 0.1, 0.035, i * 0.042, undefined, 7),
-      { wave: 'square', filter: 'lowpass', f: 220 * 2 ** (i / 6), dur: 0.055, vol: 0.026, at: i * 0.042 },
+      hiss(1600 + i * 340, 0.09, 0.03, i * gap, undefined, 7),
+      {
+        wave: 'square',
+        filter: 'lowpass',
+        f: 220 * 2 ** (i / 6),
+        dur: 0.05,
+        vol: 0.022,
+        at: i * gap,
+      },
     ]).flat(),
-    thud(115, 0.28, 0.48, end),
-    hiss(4200, 0.12, 0.3, end, 320, 0.7),
+    thud(110, 0.32, 0.55, end),
+    { f: 49, to: 36, dur: 0.8, vol: 0.18, at: end },
+    hiss(4200, 0.12, 0.32, end, 320, 0.7),
     ...[293.66, 440, 587.33, 739.99].map((f, i): Note => ({
       wave: 'triangle',
       f,
-      dur: 0.55,
+      dur: 0.6,
       vol: 0.05,
       at: end + i * 0.025,
     })),
   ];
 }
 
+/** A short rising fanfare: relics, objectives and won trials. `big` adds a bell and a fifth above. */
+function stinger(big: boolean): Note[] {
+  const line = big ? [293.66, 440, 587.33, 880] : [293.66, 440, 587.33];
+  return [
+    ...line.map((f, i): Note => ({
+      wave: 'triangle',
+      f,
+      dur: 0.42,
+      vol: 0.05,
+      at: i * 0.07,
+    })),
+    ...(big ? [...toll(587.33, 0.05, 1.4, 0.21), hiss(6000, 0.05, 0.6, 0.21, 3000, 0.7)] : []),
+  ];
+}
+
 /** Notes, budget priority and minimum spacing for one sim effect. */
-function voiceOf(f: Effect): { key: string; gap: number; priority: boolean; notes: Note[] } {
+function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; priority: boolean; notes: Note[] } {
   const base = { key: f.kind as string, gap: 0, priority: false };
   switch (f.kind) {
     case 'roll':
       return { ...base, priority: true, notes: roll(f) };
     case 'spell': {
       const big = f.power >= 5;
-      return { key: big ? 'finisher' : 'spell' + f.soul, gap: big ? 0.25 : 0.14, priority: big, notes: spell(f) };
+      return {
+        key: big ? 'finisher' : 'spell' + f.soul,
+        gap: big ? 0.25 : 0.14,
+        priority: big,
+        notes: spell(f),
+      };
     }
     case 'shadow':
-      return { ...base, priority: true, notes: shadow(f.power) };
+      return {
+        ...base,
+        priority: true,
+        notes: shadow(f.power, holeFor('shadow', f.power)),
+      };
     case 'rip':
-      return { ...base, priority: true, notes: rip(f.power) };
+      return {
+        ...base,
+        priority: true,
+        notes: rip(f.power, holeFor('rip', f.power)),
+      };
     case 'boss':
       return {
         ...base,
@@ -163,19 +256,45 @@ function voiceOf(f: Effect): { key: string; gap: number; priority: boolean; note
         ],
       };
     case 'pick':
+      return { ...base, priority: true, notes: stinger(legendary) };
+    case 'objective':
+    case 'trial':
+      return { ...base, priority: true, notes: stinger(f.power >= 2) };
+    case 'knock':
+      return {
+        ...base,
+        gap: 0.2,
+        notes: [thud(78, 0.2, 0.3), hiss(600, 0.08, 0.16, 0, 180, 1.5), { f: 330, to: 290, dur: 0.12, vol: 0.02 }],
+      };
+    case 'card':
+      return {
+        ...base,
+        gap: 0.1,
+        notes: [hiss(3200, 0.05, 0.05, 0, 1800, 2), { f: 880, dur: 0.08, vol: 0.02 }],
+      };
+    case 'elite':
       return {
         ...base,
         priority: true,
-        notes: [146.83, 220, 311.13].map((n, i): Note => ({
-          wave: 'triangle',
-          f: n,
-          dur: 0.5,
-          vol: 0.055,
-          at: i * 0.06,
-        })),
+        notes: [thud(70, 0.2, 0.6), ...toll(110, 0.06, 1.4, 0.05)],
       };
+    case 'tithe':
+      return { ...base, gap: 0.12, notes: toll(659.25, 0.035, 0.5) };
+    case 'detonate': {
+      const n = Math.max(0, Math.min(7, f.order ?? 0));
+      return {
+        ...base,
+        key: 'detonate',
+        gap: 0.05,
+        notes: [thud(160 + n * 18, 0.1, 0.12), hiss(1800 + n * 260, 0.06, 0.06, 0, 700, 2)],
+      };
+    }
     case 'break':
-      return { ...base, gap: 0.14, notes: [hiss(2000, 0.1, 0.14, 0, 260, 3), thud(210, 0.09, 0.12)] };
+      return {
+        ...base,
+        gap: 0.14,
+        notes: [hiss(2000, 0.1, 0.14, 0, 260, 3), thud(210, 0.09, 0.12)],
+      };
     case 'kill':
       return {
         ...base,
@@ -188,7 +307,11 @@ function voiceOf(f: Effect): { key: string; gap: number; priority: boolean; note
         gap: 0.14,
         notes:
           f.power > 1
-            ? [hiss(3800, 0.075, 0.055, 0, 1300, 2), thud(240, 0.07, 0.06), { f: 1760, to: 1500, dur: 0.09, vol: 0.018 }]
+            ? [
+                hiss(3800, 0.075, 0.055, 0, 1300, 2),
+                thud(240, 0.07, 0.06),
+                { f: 1760, to: 1500, dur: 0.09, vol: 0.018 },
+              ]
             : [{ ...hiss(900, 0.035, 0.11, 0, 2800, 1.4), atk: 0.04 }],
       };
     default:
@@ -202,19 +325,25 @@ export class RipAudio {
   private recent = new Map<string, number>();
   private seen = -1;
   private t = -1;
-  private step = -1;
-  /** AudioContext time minus sim time, so drum hits keep an even grid between render frames. */
+  /** The bar grid, the next step to schedule and the change its count-in announces. */
+  private grid: Grid | null = null;
+  private step = Number.NaN;
+  /** AudioContext time minus sim time, so the score keeps an even grid between render frames. */
   private anchor = 0;
   private count = 0;
   private moving = false;
   private dead = false;
+  /** AudioContext time the current mix hole ends. */
+  private holeEnd = -1;
 
   tick(s: State): void {
     if (this.dead) return;
+    const x = s as State & Extra;
     // The first frame and any jump in sim time only mark history, so nothing replays.
     const seek = this.t < 0 || s.t < this.t || s.t - this.t > 0.5;
     this.t = s.t;
-    const count = s.warning ? Math.ceil(s.countdown) : 0;
+    // Only the trial preview counts down in seconds; changes of load get the musical count-in.
+    const count = s.warning === 'trial' ? Math.ceil(s.countdown) : 0;
     const newCount = !seek && count > 0 && count <= 4 && count !== this.count;
     this.count = count;
     const after = this.seen;
@@ -227,7 +356,8 @@ export class RipAudio {
     if (seek) {
       this.stop(true);
       this.recent.clear();
-      this.step = -1;
+      this.grid = null;
+      this.step = Number.NaN;
     }
     const ducked = ambientDucked();
     bus.cue.gain.setTargetAtTime(ducked ? 0.55 : 1, now, 0.02);
@@ -237,8 +367,7 @@ export class RipAudio {
     bus.act.gain.setTargetAtTime(moving ? (ducked ? 0.4 : 1) : 0, now, 0.015);
 
     if (newCount) {
-      const push = s.warning === 'push';
-      const f = (push ? [880, 659.25, 554.37, 440] : [587.33, 440, 440, 440])[count - 1]!;
+      const f = [587.33, 440, 440, 440][count - 1]!;
       this.sound(
         [{ wave: 'triangle', f, dur: count === 1 ? 0.2 : 0.09, vol: 0.085 }, hiss(2500, 0.055, 0.025, 0, undefined, 8)],
         0,
@@ -247,20 +376,25 @@ export class RipAudio {
       );
     }
     if (!moving) {
-      this.step = -1;
+      this.step = Number.NaN;
       return;
     }
+    // The sim may open a hole ahead of the hit; hold the music down until the hit (at most 300 ms).
+    const mixHole = typeof x.mixHole === 'number' ? x.mixHole : -1;
+    if (mixHole >= 0 && s.t >= mixHole && s.t - mixHole < 0.3) this.hole(now, mixHole + 0.3 - s.t);
     if (!seek)
-      for (const f of s.fx) {
-        if (f.id <= after || s.t - f.at >= 0.2) continue;
-        const v = voiceOf(f);
+      for (const f of freshFx(s.fx, after, s.t)) {
+        const v = voiceOf(f, x.offer?.kind === 'legendary');
         if (!v.notes.length) continue;
         if (v.gap && now - (this.recent.get(v.key) ?? -1) < v.gap) continue;
         const jitter = v.priority ? 1 : 0.96 + Math.random() * 0.08;
-        if (this.sound(v.notes, 0, v.priority, false, jitter)) this.recent.set(v.key, now);
+        if (this.sound(v.notes, 0, v.priority, false, jitter)) {
+          this.recent.set(v.key, now);
+          if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, holeFor(f.kind, f.power));
+        }
       }
     if (!ducked && s.t < s.duration) this.backing(s, now);
-    else this.step = -1;
+    else this.step = Number.NaN;
   }
 
   dispose(): void {
@@ -268,66 +402,81 @@ export class RipAudio {
     this.silence();
   }
 
+  /** Carve the music out of the mix until `now + len`, then slam it back with the hit. */
+  private hole(now: number, len: number): void {
+    const end = now + len;
+    if (end <= this.holeEnd + 0.01) return;
+    const gain = this.bus!.mus.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(0.03, now, 0.012);
+    gain.setTargetAtTime(1, end, 0.006);
+    this.holeEnd = end;
+  }
+
+  private view(s: State): MusicView {
+    const x = s as State & Extra;
+    const trial = s.trial;
+    const trialLive = !!trial && !trial.won && s.sec >= trial.start && s.sec < trial.end;
+    const held = s.cue.kind === 'push' && !!s.cue.on;
+    return {
+      pace: x.seg?.pace ?? s.cue.seg?.pace ?? s.cue.kind,
+      next: s.cue.road.hunt ? 'push' : (s.cue.road.nextPace ?? undefined),
+      district: s.stage.district ?? 0,
+      faction: (s.stage as { faction?: string }).faction ?? s.prey,
+      boss: !!s.stage.boss && !s.dead,
+      calm: !!s.draft,
+      tension: trialLive ? trial.progress : held ? s.surge : -1,
+      countIn: true,
+    };
+  }
+
   private backing(s: State, now: number): void {
-    const next = Math.floor(s.t / STEP) + 1;
-    if (this.step < next - 1 || this.step > next + 2) {
-      this.step = next;
+    const left = (s as State & Extra).seg?.left ?? s.cue.road.left;
+    const end = s.t + Math.max(0, left);
+    const v = this.view(s);
+    const prev = this.grid;
+    // A new segment: keep the bar line continuous across the downbeat that just played.
+    const from = prev && end - prev.end > 0.05 && s.t >= prev.end - 0.2 ? prev.end : s.t;
+    const grid = planGrid(prev, from, end, v.pace);
+    if (grid !== prev) {
+      this.grid = grid;
+      this.step = prev && from === prev.end && this.step > 0 ? stepAt(grid, prev.end) + 1 : Number.NaN;
+    }
+    if (Number.isNaN(this.step)) {
+      this.step = stepAt(grid, s.t) + 1;
       this.anchor = now - s.t;
     }
     if (Math.abs(now - s.t - this.anchor) > 0.07) this.anchor = now - s.t;
-    while (this.step * STEP - s.t <= AHEAD) {
-      const delay = Math.max(0, this.anchor + this.step * STEP - now);
-      const notes = this.groove(s, this.step++);
-      if (notes.length) this.sound(notes, delay, false, false);
+    v.countIn = grid.end < s.duration - 0.05;
+    while (this.step <= 0 && timeOf(grid, this.step) - s.t <= AHEAD) {
+      const k = this.step++;
+      const at = this.anchor + timeOf(grid, k);
+      if (at < this.holeEnd) continue;
+      const delay = Math.max(0, at - now);
+      // The downbeat already belongs to the next segment: play its first step and a crash.
+      const notes =
+        k === 0
+          ? [...score({ ...v, pace: v.next, tension: -1 }, grid, k), ...(v.countIn ? downbeat(v.next) : [])]
+          : score(v, grid, k);
+      const counting = v.countIn && (k === 0 || (k >= -16 && k % 4 === 0));
+      if (notes.length) this.sound(notes, delay, counting, false, 1, true);
     }
-  }
-
-  private groove(s: State, step: number): Note[] {
-    const i = step % 16;
-    const bar = Math.floor(step / 16);
-    const hot = s.cue.kind === 'push' || (!s.dead && !!s.stage.boss);
-    const calm = !!s.draft || s.cue.kind === 'easy';
-    const lift = s.cue.on ? 1 : 0.65;
-    const notes: Note[] = [];
-    if (calm ? i === 0 || i === 10 : hot ? i % 4 === 0 : i === 0 || i === 7 || i === 10)
-      notes.push(thud(112, (calm ? 0.05 : 0.085) * lift, 0.13));
-    if (!calm && (i === 4 || i === 12))
-      notes.push(hiss(1500, 0.045 * lift, 0.09, 0, 800, 1.2), {
-        wave: 'triangle',
-        f: 185,
-        to: 130,
-        dur: 0.07,
-        vol: 0.028 * lift,
-      });
-    if (!calm && (hot || i % 2 === 0))
-      notes.push(hiss(7200, (i % 4 === 2 ? 0.024 : 0.012) * lift, 0.025, 0, undefined, 2));
-    if (calm ? i === 0 : hot ? i % 2 === 0 : i % 4 === 2) {
-      const f = BASS[(bar * 2 + (i >> 3)) % BASS.length]! * 2;
-      notes.push({
-        wave: 'sawtooth',
-        filter: 'lowpass',
-        f,
-        dur: calm ? 0.7 : 0.18,
-        vol: (calm ? 0.025 : 0.04) * lift,
-        atk: 0.012,
-      });
-    }
-    if (i === 0 && bar % 4 === 0) notes.push(...toll(hot ? 220 : 146.83, 0.022, 1.3));
-    return notes;
   }
 
   private connect(g: { ctx: AudioContext; out: AudioNode; noise: AudioBuffer }): Bus {
     if (this.bus?.ctx === g.ctx) return this.bus;
     this.silence();
     const act = g.ctx.createGain(),
-      cue = g.ctx.createGain();
+      cue = g.ctx.createGain(),
+      mus = g.ctx.createGain();
     act.connect(g.out);
     cue.connect(g.out);
-    return (this.bus = { ctx: g.ctx, act, cue, noise: g.noise });
+    mus.connect(act);
+    return (this.bus = { ctx: g.ctx, act, cue, mus, noise: g.noise });
   }
 
   /** One composite sound costs one slot of the shared voice budget. */
-  private sound(notes: Note[], delay: number, priority: boolean, cue: boolean, pitch = 1): boolean {
+  private sound(notes: Note[], delay: number, priority: boolean, cue: boolean, pitch = 1, music = false): boolean {
     const bus = this.bus!;
     const length = delay + notes.reduce((max, n) => Math.max(max, (n.at ?? 0) + n.dur), 0);
     if (!claimAudioVoice(length, priority)) return false;
@@ -363,7 +512,7 @@ export class RipAudio {
       } else src.connect(gain);
       freq?.setValueAtTime(n.f * pitch, t0);
       if (n.to) freq?.exponentialRampToValueAtTime(n.to * pitch, end);
-      gain.connect(cue ? bus.cue : bus.act);
+      gain.connect(cue ? bus.cue : music ? bus.mus : bus.act);
       const voice: Live = { src, gain, cue };
       this.live.add(voice);
       src.onended = () => {
@@ -396,8 +545,11 @@ export class RipAudio {
     this.stop(true);
     this.bus?.act.disconnect();
     this.bus?.cue.disconnect();
+    this.bus?.mus.disconnect();
     this.bus = null;
-    this.step = -1;
+    this.grid = null;
+    this.step = Number.NaN;
+    this.holeEnd = -1;
     this.moving = false;
   }
 }

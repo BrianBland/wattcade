@@ -84,7 +84,13 @@ describe('fodder and breakables', () => {
     expect(gore.drops.some((d) => d.fluid === 5)).toBe(true); // wax
     expect(gore.drops.filter((d) => d.fluid === 6).length).toBeGreaterThan(10); // relic motes
     expect(litter.wisps.length).toBeGreaterThan(0);
-    expect(litter.rays.length).toBe(1);
+    // every death pops (the crow and imp in their own colours, sized to them), the reliquary with its relic light
+    expect(litter.rays.length).toBe(3);
+    const relic = litter.rays.find((r) => r.n === 8)!;
+    expect(relic.c[1]).toBe('#ffd86a');
+    const pops = litter.rays.filter((r) => r.n === 7);
+    expect(pops.length).toBe(2);
+    expect(pops[0].c).not.toEqual(pops[1].c);
     // positive baseline vs the drift: a gear thrown at the same moment falls much faster than a feather
     gore.spawnPiece('gear', 0, 2, 0, 0, 0);
     const gear = gore.pieces[gore.pieces.length - 1];

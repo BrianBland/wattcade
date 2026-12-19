@@ -17,7 +17,31 @@ export const hasArt = (name: string) => raws.has(name);
 /** The cutout to draw for a look: the templar's shieldless body once its shield is broken (`-bare`). */
 export const bodyArt = (look: string, armor: boolean, img: 'idle' | 'attack' = 'idle') =>
   look === 'knight' && !armor && raws.has(`${look}-${img}-bare`) ? `${look}-${img}-bare` : `${look}-${img}`;
-export const artEntry = (name: string): Entry | undefined => ENTRIES[name];
+/**
+ * Drawn size per kind (× its manifest scale): fodder was a speck under a 3-u blade (review iter 3, #7), so the small
+ * fry stand 0.45–0.65 u tall and props a little larger, so every cut lands on a body worth the swing.
+ */
+export const SIZE: Record<string, number> = {
+  rat: 1.4,
+  beetle: 1.4,
+  crow: 1.25,
+  imp: 1.05,
+  doll: 1.0,
+  novice: 1.0,
+  urn: 1.25,
+  crate: 1.25,
+  reliquary: 1.25,
+  lantern: 1.25,
+  skulls: 1.15,
+  pew: 1.15,
+  gargoyle: 1.15,
+  candelabra: 1.0,
+};
+export const sizeOf = (name: string) => SIZE[name.split('-')[0]] ?? 1;
+export const artEntry = (name: string): Entry | undefined => {
+  const e = ENTRIES[name];
+  return e && { ...e, ref: e.ref / sizeOf(name) };
+};
 export const rawArt = (name: string) => raws.get(name);
 
 /** Decode every cutout once (the renderer's ready()). Resolves even if some fail (procedural fallback). */
@@ -46,7 +70,7 @@ export function loadFoeArt(): Promise<void> {
             n++;
           }
         const e = ENTRIES[name];
-        const raw = { data, w: c.width, h: c.height, ax: e.ax, ay: e.ay, ref: e.ref, cx: n ? sx / n : e.ax };
+        const raw = { data, w: c.width, h: c.height, ax: e.ax, ay: e.ay, ref: e.ref / sizeOf(name), cx: n ? sx / n : e.ax };
         raws.set(name, raw);
         const sh = SHIELDS[name];
         if (sh) raws.set(`${name}-bare`, stripShield(raw, sh));

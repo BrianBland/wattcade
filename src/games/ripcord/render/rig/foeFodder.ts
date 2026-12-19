@@ -132,7 +132,19 @@ type Dying = {
   struck: boolean;
 };
 type Wisp = { x: number; y: number; age: number; life: number; seed: number };
-type Ray = { x: number; y: number; age: number; life: number };
+/** A death pop: short spokes flying out of the body and thinning (sized to it, in its own colours). */
+type Ray = { x: number; y: number; age: number; life: number; r: number; n: number; c: readonly [string, string, string] };
+/** Each fodder kind's pop colours (core, body, fading) and the props' dust burst. */
+const POP: Record<FodderKind | 'prop' | 'relic', readonly [string, string, string]> = {
+  rat: ['#fff2c8', '#e8be5a', '#8a6a3a'], // brass and sparks
+  beetle: ['#fff4dc', '#e6d6a8', '#8c7c5a'], // bone chips
+  crow: ['#e8ecf8', '#8a96b8', '#3c4058'], // feathers
+  imp: ['#fff6dc', '#ffcf6a', '#c8a070'], // wax and flame
+  doll: ['#fdf6ea', '#e0d4c0', '#8c8070'], // porcelain
+  novice: ['#fff0dc', '#e05a4a', '#7a2a2a'], // blood
+  prop: ['#f6ead6', '#c8b496', '#6c5c4c'], // dust and splinters
+  relic: ['#fff6dc', '#ffd86a', '#d8b060'], // relic light
+};
 
 /** The fodder and breakable deaths (one per renderer, beside the gore world it feeds). */
 export class Litter {
@@ -230,6 +242,8 @@ export class Litter {
       my = Math.max(0.5, d.vy * 0.35);
     const cx = d.x,
       cy = d.y + h * 0.5;
+    // the pop: spokes out of the body, as big as it is (every death lands as a beat, however small the body)
+    if (this.motion > 0 && d.prop !== 'reliquary') this.rays.push({ x: cx, y: cy, age: 0, life: 0.22, r: Math.max(0.3, Math.max(h, w) * 0.7), n: d.prop ? 6 : 7, c: d.prop ? POP.prop : POP[d.fodder!] });
     if (d.prop) {
       const p = d.prop;
       const skip = NO_PIECE[p] ?? [];
@@ -262,7 +276,7 @@ export class Litter {
       }
       if (p === 'reliquary') {
         // the relic's light: a burst of rays and motes that drift up and go out
-        if (this.motion > 0) this.rays.push({ x: cx, y: cy, age: 0, life: 0.34 });
+        if (this.motion > 0) this.rays.push({ x: cx, y: cy, age: 0, life: 0.34, r: 0.5, n: 8, c: POP.relic });
         for (let i = 0; i < 22; i++) {
           const a = r() * Math.PI * 2;
           const sp = 1 + r() * 3;
@@ -366,6 +380,8 @@ export class Litter {
       const shake = !white && m > 0 ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
       g.save();
       g.translate(Math.round(sx) + shake, Math.round(sy));
+      // the white frame swells a touch (the pop's wind-up); the hurt hold is squashed and bent back
+      if (white && d.fodder && m > 0) g.scale(1 + 0.14 * m, 1 + 0.1 * m);
       if (!white && d.fodder) {
         // the hurt hold: squashed, bent back away from the blade
         g.scale(1 + 0.08 * m, 1 - 0.12 * m);
@@ -390,15 +406,17 @@ export class Litter {
       const [sx, sy] = toStage(r.x, r.y);
       // a burst of relic light: eight short rays flying out and thinning (never a ring: a closed or dashed circle
       // hanging in the air reads as a reticle)
-      const R0 = (0.08 + 0.42 * (1 - (1 - k) ** 2)) * u,
-        len = Math.max(1, Math.round((1 - k) * 0.18 * u));
+      const R0 = (0.16 + 0.84 * (1 - (1 - k) ** 2)) * r.r * u,
+        len = Math.max(1, Math.round((1 - k) * 0.36 * r.r * u));
       g.globalAlpha = k < 0.5 ? 1 : k < 0.8 ? 0.66 : 0.33;
-      g.fillStyle = k < 0.35 ? '#fff6dc' : k < 0.7 ? '#ffd86a' : '#a68cff';
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + 0.2;
+      g.fillStyle = r.c[k < 0.35 ? 0 : k < 0.7 ? 1 : 2];
+      for (let i = 0; i < r.n; i++) {
+        const a = (i / r.n) * Math.PI * 2 + 0.2 + r.x * 3;
         const c = Math.cos(a),
           sn = Math.sin(a);
-        for (let j = 0; j < len; j++) g.fillRect(Math.round(sx + c * (R0 + j)), Math.round(sy + sn * (R0 + j)), 1, 1);
+        // a 2-px spoke while it is young, 1 px as it thins
+        const t = k < 0.45 && r.r * u > 12 ? 2 : 1;
+        for (let j = 0; j < len; j++) g.fillRect(Math.round(sx + c * (R0 + j)), Math.round(sy + sn * (R0 + j)), t, t);
       }
     }
     g.globalAlpha = 1;

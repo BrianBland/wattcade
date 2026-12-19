@@ -1276,7 +1276,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         checkGrimpeurUnlock();
         toast('Ambush over: recover', '#8fd8ff');
       } else if (ev === 'spinup') {
-        spinGood = 0; toast(`Spin up! Over ${cfg.spinRpm} rpm. Rally is live`, '#8fd8ff'); cue('select');
+        spinGood = 0; toast(`Spin up! Over ${cfg.spinRpm} rpm. Rally is live`, '#8fd8ff');
         addFx({ kind: 'banner', x: P.x, y: P.y, life: 2, color: '#8fd8ff', text: 'SPIN UP' });
       } else if (ev === 'spinupEnd') {
         if (spinGood >= spinGoodFrac() * cfg.spinupS) {

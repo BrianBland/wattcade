@@ -6,6 +6,34 @@ CONTRACT-REQUEST: build (W1-B) — game.ts should pass `tithe: (n) => build.earn
 CONTRACT-REQUEST: `SnapshotV3Extra.timeline` entries could carry the stage's trial (`trial?: true` on the segment holding `trialAt`) so the effort strip can flag trials beyond the 7 s preview. Today it flags only the live `trial`.
 CONTRACT-REQUEST (game.ts, with W1-B's three-option offers): accept `'up'` from taps and the D-pad, and list it in `hud().controls`. The renderer sends `'left' | 'up' | 'right'` by card position (two options: left, right).
 
+## CONTRACT-REQUEST: W1-D juice (sim/game.ts, ≤ 30 lines)
+
+The renderer derives these today (`render/juice.ts weightOf`, `render/effects.ts schedule`); once the sim sends them, delete the derivations.
+
+```ts
+// game.ts: weight per effect (types.Effect.weight), order for rip kills, a mix hole for audio.
+const weightFor = (kind: FxKind, power: number, foe?: Kind): 0 | 1 | 2 | 3 =>
+  kind === 'kill' ? (power >= 2 || foe === 'brute' ? 2 : 1)
+  : kind === 'rip' ? (power >= 10 ? 3 : 2)
+  : kind === 'spell' ? (power >= 5 ? 2 : 0)
+  : kind === 'shadow' || kind === 'boss' ? 3
+  : kind === 'knock' ? 2
+  : kind === 'break' || kind === 'detonate' ? 1 : 0;
+const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind) =>
+  fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, weight: weightFor(kind, power, foe) });
+let mixHole = -1; // snapshot: mixHole (types.SnapshotV3Extra)
+// sacrifice(): after effect('shadow', …)
+mixHole = t;
+// rip: replace `combat.hurtAll(50)` with
+const first = fx.length;
+combat.hurtAll(50);
+fx.slice(first).filter((f) => f.kind === 'kill').sort((a, b) => a.x - b.x)
+  .forEach((f, i) => (f.order = Math.min(24, combat.chain) + i)); // after the threaded trophies
+mixHole = t;
+```
+
+The HUD banner still says "Rip ×" + the uncapped chain; the release count-up stops at 24 (W1-C caps the chain).
+
 Twelve-minute WIP. Each minute brings a different route through a clockwork cathedral. The executioner runs, swings and vaults on crank turns. The ground scrolls under the enemies and their blood trails. Scenery and short jumps never send trainer commands.
 
 ## Ride
@@ -62,6 +90,14 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - `render/scene.ts`: maps `stage.theme` to one of the twelve looks (sky, scenery, terrain). Newer themes borrow one (organ → archbishop, choir → censer, counterweight → kennel, elite → foundry). It also holds `outdoor`, `rideProgress` (stage.index/count), `pieceProgress` (objective.progress, else stage time) and `districtTint` (keyed on districtName).
 - `render/scenes/`: per-piece scenery split out of `world.ts`. `god.ts` draws the dead god reclining on every outdoor horizon. It grows and pales with ride progress. `crash.ts` replaces cuts between pieces for the first 1.4 s of a stage: a wall bursts into masonry, a pane into shards, or elevator doors part for counterweight and elite. Scenery never sends trainer commands.
 - `test/golden.test.ts` pins every original scenario's summary, trainer commands and events (`golden.json`). Regenerate it only on purpose with `RIPCORD_GOLDEN=write` and explain the diff in the test comment.
+
+## Juice and spectacle (W1-D)
+
+- `render/juice.ts`: `juiceFrame(s, motion)` replays core/feel's hitstop and trauma over the fx window, so one captured frame matches live play. Weight 1 holds a frame, 2 holds 45 ms + 0.25 trauma, 3 holds 90 ms + 0.6 trauma + a one-frame flash. The sacrifice lands at +0.25 s, the boss at +1.2 s. `JuiceCamera` holds instantly and catches up over ~100 ms. The hold only lags the render clock; the sim never pauses. Everything × `motionScale`.
+- `render/finishers.ts`: the Afterimage (the R-paddle sacrifice, owner decision D1). 0–0.25 s collar unclasp (world dims, halo teeth fly), 0.25–1.45 s a skyline ink executioner and the lead soul's move (Wolf pack from a stained-glass window, Blood moon mouth, Storm walking thunderhead, Bell four ghost strikes; a Quartet is 1.3× and ivory on ink, with a 0.1 s inversion only with motion), then gib rain and the four new souls clicking in. `strikeDelay` times when the move reaches each victim; effects draws the victim trembling until then.
+- `render/effects.ts`: death piles per foe (masks, plates, springs, iron, teeth, smoke) settle and scroll with the ground, capped at `MAX_GIBS` pieces a frame. A rip snaps the chain through the trophies (≤ 24) and the foes it kills and bursts them left to right every 60 ms under a "RIP ×N" count-up. Brutes and the Archbishop drop a halo that rolls off like a hubcap.
+- `render/cast.ts` hero: pointed bone cone hood with two eye holes, black iron halo with six ivory fangs (rivets show the held souls), red spine chain, 196-unit sword with a dirty-gold guard. Heavy cuts wind up further, squash on the hit and hold the follow-through. A `knock` effect plays a backward tumble (a recoil lean without motion).
+- Captures: follow-cue with `manual=1`, step past the lobby, then tap the Sacrifice plate (or add `&opts={"autopilot":"sacrifice"}`). `test/finishers.test.ts` draws every family by swapping the soul into a real sacrifice. Fill cost under SwiftShader (forced flush, 1180×820, before the lobby landed): worst frame steady 8.3 ms (base 7–11), sacrifice 8.0 (base 10.4), rip 10.7 (base 11.2).
 
 ## Checks
 

@@ -149,6 +149,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   let holdAcc = 0;
   /** The reel tease, eased (0..1, already × motion). */
   let tease = 0;
+  /** The hero's own clock rate under the tease: the world's slow on the ground, full speed in the air (a slowed arc
+   *  is a 0.6 s jump hanging for a second: the 1003 s float in iter3), eased so a take-off doesn't jerk. */
+  let heroRate = 1;
   let pt = 0;
   let drift = 0;
   let stageIndex = -1;
@@ -186,6 +189,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     attacked.clear();
     holdAcc = 0;
     tease = 0;
+    heroRate = 1;
     pt = t;
     drift = 0;
     stageIndex = s.stage.index;
@@ -248,7 +252,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (frozen) holdAcc += dt;
       else {
         show += dt * slow;
-        holdAcc += dt * (1 - slow);
+        const air = !choreo.pose().grounded;
+        heroRate += ((air ? 1 : slow) - heroRate) * (1 - Math.exp(-(air ? 30 : 12) * dt));
+        holdAcc += dt * (1 - heroRate);
       }
       pt = Math.max(pt, t - holdAcc);
       const live = foes.filter((f) => f.reaction !== 'dead');

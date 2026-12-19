@@ -299,6 +299,41 @@ describe('RIPCORD run: director and camera', () => {
     expect(shook).toBeGreaterThan(40);
   });
 
+  it('a leap under the reel tease plays at full speed (the world slows, the air does not hang)', () => {
+    // 1003 s in iter3: a 0.85 s jump, wall-run and pop played at the tease's 0.6x took 1.4 s.
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    s.step(1000 * 30);
+    const d = createDirector();
+    let prev: ReturnType<typeof d.frame> | null = null;
+    let airRate = 0,
+      airN = 0,
+      showRate = 0,
+      showN = 0;
+    for (let i = 0; i < 8 * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view, tease: 1 });
+      if (prev && prev.freeze <= 0 && f.freeze <= 0 && i > 15) {
+        showRate += (f.show - prev.show) * 30;
+        showN++;
+        const a = prev.hero,
+          b = f.hero;
+        if (!a.grounded && !b.grounded && a.move === b.move && b.move !== 'swing' && b.move !== 'wallrun' && b.move !== 'ledge' && Math.abs(b.vx) > 2) {
+          airRate += (b.x - a.x) / (b.vx / 30);
+          airN++;
+        }
+      }
+      prev = f;
+    }
+    // Not vacuous: the world runs slow (the show clock) and the hero leaps in that window.
+    expect(showRate / showN).toBeLessThan(0.65);
+    expect(airN).toBeGreaterThan(20);
+    expect(airRate / airN).toBeGreaterThan(0.9);
+  });
+
   it('the boss holds still through hitstop too', () => {
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);

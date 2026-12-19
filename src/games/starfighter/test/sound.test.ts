@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rideCues } from '../render/sound';
+import { killPitch, rideCues } from '../render/sound';
 
 type S = Parameters<typeof rideCues>[0];
 const drive = (level: S['drive']['level'], exposed = false) => ({ level, exposed }) as S['drive'];
@@ -46,5 +46,12 @@ describe('squadron ride cues', () => {
     expect(names(base(), base({ rejoinLeft: 8 }))).toEqual(['horn']);
     expect(names(base({ rejoinLeft: 8 }), base({ rejoinLeft: 7.9 }))).toEqual([]);
     expect(names(base({ rejoinLeft: 0.05 }), base())).toEqual(['equip']);
+  });
+  it('steps kill pitch up a consonant scale with the combo, capped', () => {
+    expect(killPitch(0)).toBe(1);
+    expect(killPitch(1)).toBe(1);
+    for (let c = 1; c < 8; c++) expect(killPitch(c + 1)).toBeGreaterThan(killPitch(c));
+    expect(killPitch(8)).toBeCloseTo(2 ** (16 / 12));
+    expect(killPitch(99)).toBe(killPitch(8));
   });
 });

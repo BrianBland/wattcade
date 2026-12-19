@@ -1,5 +1,5 @@
 import { play } from '../../../audio/sfx';
-import { rideCues } from './sound';
+import { killPitch, rideCues } from './sound';
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
@@ -137,7 +137,7 @@ export class SfRenderer implements GameRenderer {
       if (f.kind === 'nova') novaBlast = true;
     }
     if (bossBoom) { this.camFeel.impulse(0.85); play('bossDie', { vol: 0.45, priority: true, minGapS: 1 }); }
-    else if (recentBoom) play('kill', { vol: 0.25, minGapS: 0.2 });
+    else if (recentBoom) play('kill', { vol: 0.25, pitch: killPitch(s.combo), minGapS: 0.2 });
     if (novaBlast) { this.camFeel.impulse(0.55); play('emp', { vol: 0.4, priority: true, minGapS: 1 }); }
     for (const f of s.fx) if (f.id > this.lastFxId) this.lastFxId = f.id;
     this.last = { ...s, locks: [...s.locks] };

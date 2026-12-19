@@ -6,6 +6,14 @@ export interface Cue { name: SfxName; vol: number; pitch?: number; priority?: bo
 
 type CueSnap = Pick<SfSnapshot, 'phase' | 'upcoming' | 'drive' | 'effort' | 'boss' | 'bossIn' | 'charge' | 'coverLeft' | 'rejoinLeft' | 'gunLevel'>;
 
+/** Kill-chain pitch: each kill in an unbroken combo steps up a major pentatonic (always consonant with the music),
+ *  capped at a tenth above the base so long chains ring bright without turning shrill. */
+const KILL_STEPS = [0, 2, 4, 7, 9, 12, 14, 16];
+export function killPitch(combo: number): number {
+  const i = Math.max(0, Math.min(KILL_STEPS.length - 1, Math.floor(combo) - 1));
+  return 2 ** (KILL_STEPS[i] / 12);
+}
+
 const novaReady = (s: CueSnap) => s.charge >= 100 && s.coverLeft <= 0 && s.rejoinLeft <= 0;
 
 /** Ride-state cues between two consecutive snapshots (pure): every effort change and warning the status line

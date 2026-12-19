@@ -100,7 +100,7 @@ describe('RIPCORD bosses', () => {
   it('stays live for an ERG-only rider through cadence', () => {
     const dataHub = new DataHub();
     dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
-    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' } });
+    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
     let knees = 0;
     for (let i = 0; i < 720; i++) {
       s.step(30);

@@ -242,18 +242,18 @@ describe('RIPCORD build engine', () => {
   it('never changes trainer commands: 20 random builds, same seed and script', { timeout: 60_000 }, () => {
     const ids = CATALOG.map((c) => c.id);
     const rng = makeRng(99);
-    const base = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3 });
+    const base = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12 } });
     for (let n = 0; n < 20; n++) {
       const build = Array.from({ length: 3 + Math.floor(rng() * 8) }, () => ids[Math.floor(rng() * ids.length)]);
       const autopilot = (['triples', 'random', 'sacrifice', undefined] as const)[n % 4];
-      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { build, autopilot } });
+      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, build, autopilot } });
       expect(run.mixerCommands).toEqual(base.mixerCommands);
     }
   });
 
   it('keeps the best build within the kill budget', { timeout: 60_000 }, () => {
     const ceiling = make().killCeiling();
-    const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { drafts: false } }).summary.kills);
+    const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, drafts: false } }).summary.kills);
     const strong = [
       ['wolf-hunt', 'wolf-hunt', 'wolf-hunt', 'pack-lord', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
       ['storm-fork', 'storm-fork', 'storm-fork', 'thunder-god', 'dynamo', 'glass-reliquary', 'black-mass', 'tithe-box'],
@@ -263,7 +263,7 @@ describe('RIPCORD build engine', () => {
     let best = 0;
     for (const build of strong)
       for (const autopilot of [undefined, 'triples'] as const) {
-        const kills = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { build, autopilot, drafts: false } }).summary.kills);
+        const kills = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, build, autopilot, drafts: false } }).summary.kills);
         best = Math.max(best, kills);
       }
     console.log(`kill budget: plain ${plain}, best ${best} (${(best / plain).toFixed(2)}×, ceiling ${ceiling}×)`);
@@ -275,7 +275,7 @@ describe('RIPCORD build engine', () => {
     const builds: string[][] = [];
     const names = new Map<string, number>();
     for (let seed = 1; seed <= 100; seed++) {
-      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed, simOpts: { autopilot: 'triples' } });
+      const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed, simOpts: { minutes: 12, autopilot: 'triples' } });
       const ids = run.events.filter((e) => e.type === 'ripcord-card').map((e) => String(e.data?.id)).filter((id) => id !== 'leave');
       builds.push(Array.from(new Set(ids)));
       const name = String(run.summary.build);

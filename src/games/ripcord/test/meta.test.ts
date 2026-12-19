@@ -87,12 +87,13 @@ describe('lobby', () => {
 });
 
 describe('checkpoint', () => {
-  // Rides through the lobby, swaps the sim at the first checkpoint after 4 minutes, finishes.
+  // Rides through the lobby (32 minutes by default), swaps the sim at the first checkpoint after
+  // 4 minutes, finishes.
   function swapRide() {
     const saves: unknown[] = [];
     const s = session(undefined, {}, saves);
     let cp: Resume | null = null;
-    for (let i = 0; i < 30 * 900 && !s.sim.isOver(); i++) {
+    for (let i = 0; i < 30 * 60 * 34 && !s.sim.isOver(); i++) {
       s.step(1);
       const c = s.sim.checkpoint!() as Resume | null;
       if (!cp && c && 'meta' in c && c.ride.t > 240) {

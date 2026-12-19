@@ -153,7 +153,7 @@ export function objectiveOf(s: HudState): Objective | null {
   if (s.objective) return s.objective;
   const L = s as unknown as Loose,
     cue = s.cue as unknown as LooseCue;
-  if (!s.stage.boss || L.dead) return null;
+  if (s.stage.boss !== 'archbishop' || L.dead) return null;
   const armor = L.armor ?? 0,
     hp = L.bossHp ?? 0;
   const verb =

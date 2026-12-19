@@ -1,7 +1,8 @@
 import type { GameContext, GameSim, ControlHint, CoachCue } from '../../../contracts';
 import { ride } from './ride';
 import { trials } from './trial';
-import { buildCourse, surgeOf } from './course';
+import { archbishop, buildCourse, surgeOf } from './course';
+import { readTiming } from './archetypes';
 import { createCombat } from './combat';
 import { createBoss, type BossEvent } from './boss';
 import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
@@ -58,7 +59,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     resumed = opts?.resume;
   // The 12-minute course ignores its rng, so only longer rides draw a seed (the 12-minute stream is golden).
   const courseSeed = resumed?.courseSeed ?? (minutes === 12 ? 0 : Math.floor(ctx.rng() * 2 ** 32));
-  const course = buildCourse({ minutes, rng: minutes === 12 ? ctx.rng : makeRng(courseSeed), unlocks: opts?.unlocks ?? [] });
+  const course = buildCourse({
+    minutes,
+    rng: minutes === 12 ? ctx.rng : makeRng(courseSeed),
+    unlocks: opts?.unlocks ?? [],
+    timing: readTiming(ctx.tuning.num.bind(ctx.tuning)),
+  });
   // The autopilot draws from its own fork, so a ride without it keeps the exact same stream.
   const mode = (opts as { autopilot?: unknown } | undefined)?.autopilot;
   const pilot = isAutopilot(mode) ? createAutopilot(mode, makeRng(Math.floor(ctx.rng() * 2 ** 32))) : null;
@@ -288,7 +294,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (qualified) tithe('objective');
     pending = combat.chain > 0;
     release = 0;
-    if (stage.boss && !combat.dead) emit('escaped');
+    if (archbishop(stage) && !combat.dead) emit('escaped');
     trainer.save();
   }
   function bossEvent(e: BossEvent) {
@@ -359,7 +365,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     input();
     // Lock the advertised prize at the first warning. Rerolls before it steer the hunt.
-    if (cue.road.hunt && before < 45 - warning() && sec >= 45 - warning()) prey = hand.lead;
+    const huntAt = where.seg.at + where.seg.len - warning();
+    if (cue.road.hunt && before < huntAt && sec >= huntAt) prey = hand.lead;
     const awakened = challenges.update(stage, sec, hand, cue, dt);
     if (awakened) {
       powers++;
@@ -509,6 +516,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       duration,
       room: stage.index,
       stage: view,
+      seg: { pace: where.seg.pace, label: where.seg.label, left: cue.road.left },
+      timeline: course.window(t, 120),
       surgeKind: surgeOf(stage),
       sec,
       cue,

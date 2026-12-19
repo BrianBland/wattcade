@@ -12,7 +12,7 @@ export const module: GameModule = {
   liveCheckpoint: 'at the next district',
   progressLine,
   blurb:
-    '12 minutes to slay the Archbishop. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.',
+    'Ring a bell for 20, 32 or 45 minutes of districts, then slay the Archbishop. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.',
   createSim: createRipcord,
   drawCard,
   async loadRenderer() {

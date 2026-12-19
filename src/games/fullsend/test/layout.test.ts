@@ -41,4 +41,19 @@ describe('landing call-out anchors above the zoomed rider', () => {
       expect(y + 12).toBeLessThanOrEqual(H - inset);
     }
   });
+  it('tags under the rider follow the zoomed ground point and stay above the HUD', async () => {
+    const { callBelowY } = await import('../render/layout');
+    for (const [W, H, inset] of [[1024, 768, 120], [390, 844, 180], [800, 360, 100]] as const) {
+      const L = layout(W, H, inset), dpr = 2, px = 4;
+      for (const z of [1, 1.2, 1.4]) {
+        const camS = px * z, riderBufY = 120, camY = L.roadY * dpr - riderBufY * camS - 60 * dpr; // ground point 60 px above the road
+        const ground = (camY + riderBufY * camS) / dpr, size = 16;
+        const y = callBelowY({ camY, camS, dpr, riderBufY, UH: L.UH, top: L.banner.y, size });
+        expect(y + size * 0.6).toBeLessThanOrEqual(H - inset);
+        if (L.UH - ground > size * 3) expect(y - size * 0.6).toBeGreaterThanOrEqual(ground); // positive: under the rider
+      }
+      const y = callBelowY({ camY: 0, camS: 4, dpr: 2, riderBufY: 10_000, UH: L.UH, top: L.banner.y, size: 16 });
+      expect(y + 10).toBeLessThanOrEqual(H - inset);
+    }
+  });
 });

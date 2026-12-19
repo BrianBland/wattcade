@@ -21,7 +21,7 @@ import { AIR_CELL, airItemAt, bumpH, DIVE, diveDip, MEGA, megaLift } from '../si
 import { FullSendSound } from './sound';
 import { countdown, distantSignRect, DISTANT, MonotoneCountdown, planSigns, signMessage, type SignSpec } from './signs';
 import { drawCloudDeck, drawFireball, drawTrail, drawRing, drawLandSparks, drawSeaSurface, drawSplash, drawStar } from './fx';
-import { callAnchorY, cardBox, layout, type FullSendLayout } from './layout';
+import { callAnchorY, callBelowY, cardBox, layout, type FullSendLayout } from './layout';
 import { cardHeadline, cardRows, cardVisible, ghostCall, horizonPreview, paceCall, sprintIntensity, zoneNow } from './sprint';
 import { fsFont, loadFonts } from './fonts';
 import { HANDOFF, handoffMix, handoffRect, speedZoom } from './handoff';
@@ -65,7 +65,7 @@ export class FullSendRenderer implements GameRenderer {
   private color = '#00f0ff';
   private terrain: { key: string; t: Terrain } | null = null;
   private lastX: number | null = null; private portalAt = -99; private portalTo: BiomeId = 'underwater';
-  private camY = NaN; private lastNow = 0; private riderFrac = 0.28; private warp = 0; private riderY = 0;
+  private camY = NaN; private lastNow = 0; private riderFrac = 0.28; private warp = 0;
   /** Screen shake (buffer px), and the event markers it last reacted to. */
   private trail: Array<{ x: number; y: number; t: number }> = []; private trailWarp = 0;
   private trauma = createTrauma(TRAUMA_DECAY); private hitstop = createHitstop(); private motion = 1; private popSeen = { mode: '', caught: -1 }; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
@@ -454,7 +454,6 @@ export class FullSendRenderer implements GameRenderer {
     const ry = s.y + (p?.kind === 'leap' ? (air ? RAMP_H : rampLift(p, s.x)) : p?.kind === 'dive' ? rampLift(p, s.x) : 0) + (s.mode === 'road' ? megaLift(s.mega, s.x) : 0) + hop.h;
     const inLoop = p?.kind === 'loop' && (s.mode === 'loop' || s.mode === 'drop');
     const rx = sx(s.x), ryy = inLoop ? sy(0) - s.y * PPM : sy(ry);
-    this.riderY = ryy / k; // CSS px, for call-outs that follow the rider
     this.riderBuf.x = rx; this.riderBuf.y = ryy;
     let rot = s.pitch + Math.atan(hop.slope) * 0.8;
     const shake = this.calm ? 0 : s.mode === 'bounce' ? Math.sin(t * 60) * 1.5 : s.mode === 'smash' ? Math.sin(t * 45) : 0;
@@ -759,7 +758,7 @@ export class FullSendRenderer implements GameRenderer {
     const ca = this.lastNow - this.chargeShown.at;
     if (ca >= 0 && ca < 1.4) {
       m.globalAlpha = Math.min(1, (1.4 - ca) * 2.5);
-      txt(`CHARGE! +${Math.round(this.chargeShown.gain * 100)}%`, L.riderX, Math.min(L.roadY - 90, this.riderY - 60) - ca * 16, 26, '#ffb030', 'center', 900, true, 5);
+      txt(`CHARGE! +${Math.round(this.chargeShown.gain * 100)}%`, L.riderX, this.callY(26, 8, ca * 16), 26, '#ffb030', 'center', 900, true, 5);
       m.globalAlpha = 1;
     }
 
@@ -784,7 +783,7 @@ export class FullSendRenderer implements GameRenderer {
     if (s.flip && s.flip.age < 1.6) { // a landed flip: big and proud, above the rider
       const fa = s.flip.age, sc = 1 + Math.max(0, 0.2 - fa) * 2;
       m.globalAlpha = Math.min(1, (1.6 - fa) * 2.5); m.textAlign = 'center'; m.font = font(900, 30 * sc, true); m.fillStyle = '#ffd23b';
-      const fy = Math.min(L.roadY - 120, this.riderY - 80) - fa * 14;
+      const fy = this.callY(30 * sc, 28, fa * 14);
       m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
       m.strokeText(`${s.flip.name.toUpperCase()}!`, L.riderX * d, fy * d); m.fillText(`${s.flip.name.toUpperCase()}!`, L.riderX * d, fy * d);
       m.globalAlpha = 1;
@@ -794,7 +793,8 @@ export class FullSendRenderer implements GameRenderer {
       const word = s.piece.biome === 'volcano' ? 'SCORCHED!' : s.piece.biome === 'snow' ? 'SHARDED!' : s.piece.biome === 'desert' ? 'ROCKED!' : 'CHOMPED!';
       m.globalAlpha = Math.min(1, (1.2 - sca) * 2.5); m.textAlign = 'center'; m.font = font(900, 26, true); m.fillStyle = '#ff7a3a';
       m.lineWidth = 5 * d; m.strokeStyle = 'rgba(10,12,40,0.85)'; m.lineJoin = 'round';
-      m.strokeText(word, L.riderX * d, (this.riderY - 60) * d); m.fillText(word, L.riderX * d, (this.riderY - 60) * d);
+      const wy = this.callY(26, 8, 0) * d;
+      m.strokeText(word, L.riderX * d, wy); m.fillText(word, L.riderX * d, wy);
       m.globalAlpha = 1;
     }
     const fly = flightCall(s);
@@ -807,7 +807,8 @@ export class FullSendRenderer implements GameRenderer {
       m.textAlign = 'center'; m.font = font(900, s.jet === 'on' ? 16 : 14, s.jet === 'on'); m.fillStyle = s.jet === 'on' ? '#ffb030' : '#ff7a5a';
       const txt = s.jet === 'on' ? 'JET!' : `SPIN IT UP · JET NEEDS ${Math.round(s.jetRpm)} RPM`;
       m.lineWidth = 4 * d; m.strokeStyle = 'rgba(10,12,40,0.8)'; m.lineJoin = 'round';
-      m.strokeText(txt, L.riderX * d, (this.riderY + 26) * d); m.fillText(txt, L.riderX * d, (this.riderY + 26) * d);
+      const jy = callBelowY({ camY: this.cam.y, camS: this.cam.s, dpr: d, riderBufY: this.riderBuf.y, UH: L.UH, top: L.banner.y, size: s.jet === 'on' ? 16 : 14 }) * d;
+      m.strokeText(txt, L.riderX * d, jy); m.fillText(txt, L.riderX * d, jy);
     }
     const la = s.t - s.landAt, call = landingCall(s.landGrade, s.flow, s.chain);
     if (call && la >= 0 && la < 1.3) {
@@ -817,6 +818,11 @@ export class FullSendRenderer implements GameRenderer {
       m.strokeText(call.text, L.riderX * d, cy * d); m.fillText(call.text, L.riderX * d, cy * d);
       m.globalAlpha = 1;
     }
+  }
+
+  /** Call-out centre y (CSS px) above the rider as the camera drew it (zoom included), clamped above the HUD. */
+  private callY(size: number, gap: number, rise: number): number {
+    return callAnchorY({ camY: this.cam.y, camS: this.cam.s, dpr: this.dpr, riderBufY: this.riderBuf.y, UH: this.L.UH, top: this.L.banner.y, size, gap, rise });
   }
 
   /** The setup screen, as a big green highway sign on two posts: pick a tour (with your best), fewer flashes, start. Rows are tappable. */

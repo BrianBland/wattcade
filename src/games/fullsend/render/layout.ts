@@ -54,3 +54,12 @@ export function callAnchorY(o: { camY: number; camS: number; dpr: number; riderB
   const lo = o.top + half, hi = o.UH - half - 4;
   return Number.isFinite(y) ? Math.max(lo, Math.min(hi, y)) : lo;
 }
+
+/** Centre y (CSS px) for a tag under the rider (JET! / SPIN IT UP): `gap` CSS px below the zoomed ground point, kept inside [top, UH]. */
+export function callBelowY(o: { camY: number; camS: number; dpr: number; riderBufY: number; UH: number; top: number; size: number; gap?: number }): number {
+  const ground = (o.camY + o.riderBufY * o.camS) / Math.max(0.1, o.dpr);
+  const half = o.size * 0.6;
+  const y = ground + (o.gap ?? 10) + half;
+  const lo = o.top + half, hi = o.UH - half - 4;
+  return Number.isFinite(y) ? Math.max(lo, Math.min(hi, y)) : hi;
+}

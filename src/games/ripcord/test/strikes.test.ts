@@ -121,6 +121,17 @@ describe('ripcord strike planner', () => {
     expect(p.strikeOf(8)).toBe(out[1]);
   });
 
+  it("leaves an allied hound's kills to the hound (no swing at a far foe)", () => {
+    const fx: StrikeFx[] = [{ id: 1, at: 1, kind: 'kill', x: 0.7, power: 1, weight: 1, foe: 'monk' }];
+    const enemies = (t: number): StrikeFoe[] => [
+      ...(t < 1 ? [{ id: 5, x: 0.7, kind: 'monk', hit: -1 }] : []),
+      { id: 6, x: 0.69, kind: 'hound', ally: true, hit: -1 },
+    ];
+    const { p, out } = replay(fx, 2, hero(), enemies);
+    expect(out).toHaveLength(0);
+    expect(p.deathAt(5)).toBeGreaterThan(1);
+    expect(p.deathAt(5)).toBeLessThan(1.2);
+  });
   it('holds both bodies on contact, the victim longest, and only with motion', () => {
     const s = { id: 1, kind: 'cleave' as const, startAt: 0, contactAt: 0.22, endAt: 0.8, weight: 2 as const, victims: [] };
     const f = freezeAt([s], 0.23, 1);

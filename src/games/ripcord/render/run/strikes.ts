@@ -49,6 +49,10 @@ const CAST_SLACK = 0.12;
 const LONE_DEATH = 0.08;
 /** Forget swings and deaths this long after they end. */
 const KEEP_S = 3;
+/** Sim screen fractions: an allied gold hound bites foes within ALLY_BITE of itself (combat.ts), and the blade never
+ *  cuts beyond BLADE_MAX (the longest normal reach plus a triple's spill). */
+const ALLY_BITE = 0.045;
+const BLADE_MAX = 0.58;
 
 /** World units ahead of the hero's feet where each kind connects (Run can magnetise victims there). */
 export const REACH: Record<StrikeKind, number> = {
@@ -247,6 +251,7 @@ export function createStrikePlanner(): StrikePlanner {
   /** Read one frame's worth of fx (same `at`, id order) into hits. */
   function classify(s: StrikeState, group: readonly StrikeFx[], out: Hit[]) {
     const finisher = group.some((f) => f.kind === 'rip' || f.kind === 'shadow');
+    const cut = group.some((f) => f.kind === 'slash');
     let soul: Soul | undefined;
     let sinceSlash: StrikeFx[] = [];
     for (let i = 0; i < group.length; i++) {
@@ -268,9 +273,12 @@ export function createStrikePlanner(): StrikePlanner {
         if (finisher || f.order !== undefined) continue;
         const prev = group[i - 1];
         const bled = !!prev && prev.kind === 'break' && !prev.foe && prev.x === f.x;
+        // An allied gold hound's bite (a plain kill beside an ally, out of the blade's reach or in a frame the blade
+        // never cut): the hound did it, so the hero must not swing at a foe 10+ u away.
+        const bitten = !soul && s.enemies.some((e) => e.ally && Math.abs(e.x - f.x) < ALLY_BITE) && (!cut || f.x > BLADE_MAX);
         const victim = claimGone(f.foe, f.x);
         const w = clampW(f.weight || (f.power >= 2 || f.foe === 'brute' ? 2 : 1));
-        out.push({ at: f.at, weight: w, dead: true, source: bled ? 'lone' : soul ? 'soul' : 'blade', soul, foe: f.foe, victim, x: f.x });
+        out.push({ at: f.at, weight: w, dead: true, source: bled || bitten ? 'lone' : soul ? 'soul' : 'blade', soul, foe: f.foe, victim, x: f.x });
         sinceSlash.push(f);
       } else if (f.kind === 'break') {
         // Objective props the hero smashes (cages, mirrors) and shields split open.

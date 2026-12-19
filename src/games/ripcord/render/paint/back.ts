@@ -6,7 +6,7 @@ import { MANIFEST, farOf, midOf } from './art';
 import { NEAR_W, buildNear, nearInk } from './near';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, dither, makeCanvas, mix, mod, rgba, rng, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, dither, makeCanvas, mix, mod, release, rgba, rng, type Canvas, type G } from './kit';
 
 /** How much bigger the dead god's plate grows from the first stage to the last. */
 export const GOD_GROW = 0.42;
@@ -69,6 +69,9 @@ export class Backdrop {
     } else this.skyFill(g, s, scene);
 
     // cloud wisps drift across the sky (outdoor) or smoke drifts under the vault (indoor)
+    // god rays fanning down from the sky (outdoor) or the clerestory (indoor), breathing slowly
+    this.rays(g, s, scene, camX, t, m);
+
     // haze over the horizon
     this.band(g, look.fog, 0, 0.24, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
 
@@ -107,7 +110,47 @@ export class Backdrop {
     g.fillRect(0, 0, s.w, s.h);
     // the drop into the dark under the level
     this.band(g, look.abyss, 0, 0.85, Math.round(ph * 0.62), s.h - Math.round(ph * 0.62), s.w);
+    // the foundry's molten floor glows up out of the dark
+    if (look.hot && scene.district === 'foundry') {
+      const pulse = m ? 0.8 + 0.2 * Math.sin(t * 1.7) : 0.9;
+      g.globalCompositeOperation = 'lighter';
+      this.band(g, look.hot[1], 0, 0.42 * pulse, Math.round(ph * 0.72), s.h - Math.round(ph * 0.72), s.w);
+      g.globalCompositeOperation = 'source-over';
+    }
     void NEAR_W;
+  }
+
+  private ray: Canvas | null = null;
+  private rays(g: G, s: Stage, scene: Scene, camX: number, t: number, m: number) {
+    if (!this.ray) {
+      const W = 24,
+        H = 160;
+      const c = makeCanvas(W, H),
+        rg = c.getContext('2d')!;
+      for (let x = 0; x < W; x++) {
+        const k = Math.sin((Math.PI * (x + 0.5)) / W);
+        const gr = rg.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, `rgba(255,240,210,${0.55 * k})`);
+        gr.addColorStop(0.55, `rgba(255,230,200,${0.22 * k})`);
+        gr.addColorStop(1, 'rgba(255,220,190,0)');
+        rg.fillStyle = gr;
+        rg.fillRect(x, 0, 1, H);
+      }
+      this.ray = c;
+    }
+    const ph = playH(s);
+    const col = scene.look.outdoor ? 1 : 0.7;
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;
+      const x = mod(i * 157 + 60 - camX * 0.04, s.w + 160) - 80;
+      g.globalAlpha = 0.16 * breathe * col;
+      g.setTransform(1, 0, -0.42, 1, x, -6);
+      g.drawImage(this.ray, 0, 0, 14 + i * 9, ph * (0.85 + 0.1 * i));
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
   }
 
   private horizons = new WeakMap<Canvas, string>();
@@ -168,6 +211,8 @@ export class Backdrop {
     this.mid.clear();
     this.near.clear();
     this.sky.clear();
+    release(this.ray);
+    this.ray = null;
   }
 }
 

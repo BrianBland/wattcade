@@ -1168,6 +1168,11 @@ export function drawAnims(
           h = Math.max(8, Math.round(a.h * u));
         const x0 = Math.round(sx),
           y0 = Math.round(sy) - h;
+        // the pole on an iron arm back to the wall, finials at both ends
+        rect(g, look.trim[0], x0 - 6, y0 - 3, w + 9, 2);
+        rect(g, look.trim[2], x0 - 6, y0 - 3, w + 9, 1);
+        rect(g, look.trim[1], x0 + w + 2, y0 - 4, 2, 4);
+        line(g, look.trim[0], x0 - 6, y0 - 2, x0 - 2, y0 + 4);
         rect(g, look.trim[0], x0 - 2, y0 - 2, w + 4, 2);
         for (let i = 0; i < w; i++) {
           const wave = Math.round(Math.sin(t * 2.2 + i * 0.5 + a.seed) * 1.5 * m * (i / w));

@@ -9,6 +9,9 @@ import { drawHero } from '../src/games/ripcord/render/rig';
 
 const q = new URLSearchParams(location.search);
 const district = q.get('district') ?? 'bellyard';
+/** &next=foundry: odd chunks belong to a second district (tests the backdrop crossfade). */
+const next = q.get('next');
+const districtAt = (i: number) => (next && i % 2 ? next : district);
 const theme = q.get('theme') ?? undefined;
 const speed = Number(q.get('speed') ?? 8);
 const U = Number(q.get('u') ?? 30);
@@ -36,7 +39,7 @@ function makeChunk(i: number): LevelChunk {
     solids.push({ id: id++, kind, x0: a, x1: b, top, bottom, variant, ...(topR !== undefined ? { topR } : {}) });
   const F = (kind: FeatureKind, x: number, y: number, w: number, h: number, variant = 0) =>
     features.push({ id: id++, kind, x, y, w, h, variant });
-  const train = /kennel|train/.test(district) || theme === 'kennel';
+  const train = /kennel|train/.test(districtAt(i)) || theme === 'kennel';
   if (train) {
     // a row of cars with couplings and a gap or two
     let x = x0 + 0.5;
@@ -49,7 +52,7 @@ function makeChunk(i: number): LevelChunk {
     }
     S('floor', x0, x1, -2.2, -40, 1);
     F('rail', x0, -2.0, CH, 0);
-    return { x0, x1, solids, features, district, seed: i * 7919 + 17 };
+    return { x0, x1, solids, features, district: districtAt(i), seed: i * 7919 + 17 };
   }
   // ground with a chasm, a stair up to a wall, a ledge over the gap, a roof, a bridge, a scaffold
   const g0 = Math.round((R(1) - 0.5) * 2) * 0.5;
@@ -86,9 +89,9 @@ function makeChunk(i: number): LevelChunk {
     const scx = x0 + 15 + R(15) * 4;
     if (scx + 3 < x1) S('scaffold', scx, scx + 3, g1 + 3.6, g1, 0);
   }
-  if (/foundry/.test(district)) F('pipe', x0 + 18, g1, 0.3, 3.5, 0);
+  if (/foundry/.test(districtAt(i))) F('pipe', x0 + 18, g1, 0.3, 3.5, 0);
   if (R(16) < 0.5) F('door', x0 + 20.5, g1, 0.7, 1.2, 0);
-  return { x0, x1, solids, features, district, seed: i * 7919 + 17 };
+  return { x0, x1, solids, features, district: districtAt(i), seed: i * 7919 + 17 };
 }
 const chunkCache = new Map<number, LevelChunk>();
 const chunk = (i: number) => {
@@ -176,6 +179,7 @@ function frame(dt: number) {
   times.n++;
 }
 
+(window as unknown as { __stats?: () => unknown }).__stats = () => painter.stats?.();
 type W = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __bench?: (n: number) => { back: number; front: number; total: number }; __frames?: number };
 const win = window as unknown as W;
 win.__bench = (n: number) => {

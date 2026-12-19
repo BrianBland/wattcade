@@ -28,6 +28,8 @@ export interface Painter {
   front(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number]): void;
   /** motionScale(profile): 0 stills flicker, drift and sways. */
   setMotion?(m: number): void;
+  /** Debug counters: chunk bakes, the slowest bake and cached chunks. */
+  stats?(): { bakes: number; bakeMaxMs: number; bakeMeanMs: number; chunks: number };
   dispose(): void;
 }
 
@@ -52,6 +54,9 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let visible: ChunkArt[] = [];
   let artGen = 0;
   let disposed = false;
+  let bakes = 0,
+    bakeSum = 0,
+    bakeMax = 0;
 
   const sceneFor = (c: LevelChunk | undefined, s: State) =>
     sceneOf(c?.district ?? s?.stage?.districtName, (s?.stage as { theme?: string } | undefined)?.theme);
@@ -66,7 +71,12 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       return hit;
     }
     if (!mustNow) return null;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const a = bakeChunk(c, sc.look, uc, sc.look.outdoor);
+    const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
+    bakes++;
+    bakeSum += ms;
+    bakeMax = Math.max(bakeMax, ms);
     chunks.set(key, a);
     while (chunks.size > MAX_CHUNKS) {
       const k = chunks.keys().next().value as string;
@@ -126,6 +136,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     setMotion(v) {
       m = v;
     },
+    stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size }),
     back(g, frame, s, toScreen) {
       if (!stage) return;
       const v = viewFrom(stage, toScreen);

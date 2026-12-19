@@ -41,7 +41,7 @@ export function bakeSpectrum(path: Path, fromS: number, toS: number): { tex: THR
 /** Onset texture rows a second (sharp enough for a kick to read as a rung a metre or two long). */
 const ONS_HZ = 60;
 /** How fast each band's onset envelope decays (per second): kick rungs, snare flashes, hat dashes. */
-const ONS_DECAY = [22, 16, 26];
+const ONS_DECAY = [30, 16, 26];
 /**
  * Onset envelopes for `roadPulse` (program time rows at 60 Hz, 1 px wide, RGBA): r kicks, g snares, b hats, each the
  * onset's strength jumping in at its time and decaying; a the bass level. The road reads them at each point's own time,
@@ -68,7 +68,7 @@ export function bakeOnsets(path: Path, fromS: number, toS: number): { ons: THREE
 const DECL = /* glsl */ `
 uniform sampler2D uSpec; uniform float uSpecFrom; uniform float uSpecRows; uniform float uNow;
 uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec3 uLive; uniform vec4 uRings;
-uniform sampler2D uOns; uniform float uOnsRows; uniform float uPulse;
+uniform sampler2D uOns; uniform float uOnsRows; uniform float uPulse; uniform vec4 uSect;
 float spec(float x, float t) { return texture2D(uSpec, vec2(x, ((t - uSpecFrom) * ${HZ.toFixed(1)} + 0.5) / uSpecRows)).r; }
 vec4 ons(float t) { return texture2D(uOns, vec2(0.5, ((t - uSpecFrom) * ${ONS_HZ.toFixed(1)} + 0.5) / uOnsRows)); }
 float bin(float i) { return (clamp(i, 0.0, 23.0) + 0.5) / 24.0; }
@@ -90,47 +90,54 @@ void main() {
   float lv = spec(bin(floor(c24)), vT);
   // roadPulse (uPulse): the song's onsets at the time the ship reaches this point (r kick, g snare, b hat, a bass)
   vec4 on = uPulse > 0.5 ? ons(vT) : vec4(0.0);
-  float P = uPulse * step(0.0, rel);
+  float Pk = uPulse * step(0.0, rel), P = uPulse * smoothstep(4.0, 20.0, rel); // line modulation stays off where you steer
+  float mk = clamp(uMotion * 1.4, 0.2, 1.0); // calm in recoveries, full in drops (and reduced motion)
+  // the song's structure on the road: the build's stretch ahead goes dark, the drop's stretch is already flooded
+  float inBuild = uPulse * step(uSect.x, vT) * step(vT, uSect.y), inDrop = uPulse * step(uSect.z, vT) * step(vT, uSect.w);
   float col = smoothstep(0.0, 0.18, fract(c24)) * smoothstep(1.0, 0.82, fract(c24));
   float inLane = step(ax, ${inner.toFixed(2)}), shoulder = 1.0 - inLane;
   // glass: near-black, a long soft sheen that leans with the curve
   float angle = 1.0 - exp(-max(0.0, vDepth) * 0.08);
   float broad = exp(-abs(x + sin(m * 0.028) * 1.3) * 0.5);
   vec3 sheen = mix(uAcc, uAcc2, 0.4 + 0.3 * sin(x * 0.67 + m * 0.029));
-  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * (2.2 * uBands.x - 0.4));
+  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * (1.6 * on.a - 0.4)) * (1.0 - 0.4 * uPulse * uHits.x); // pulse: the bassline down the glass, ducking on the kick
   // glass at a grazing angle mirrors the stage's sky (and the drop's flash): the far road melts into the horizon
   float graze = angle * angle * angle;
   c += (uSky * (0.16 + 0.1 * uBands.x) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
   // spectrogram heat (the song ahead): deep accent2 -> accent; lanes dim, shoulders brighter
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
-  // black glass under the ship, the song ahead (pulse: ducks on the kick like a sidechained pad, floods on the drop;
-  // the shoulders become VU bars instead: lows on the left, highs on the right, lit out from the seam to the level)
-  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + uPulse * (3.0 * uDrop - 0.6 * uHits.x - 0.5 * uBuild));
+  // black glass under the ship, the song ahead (pulse: dark through the build's stretch, flooded through the drop's;
+  // the shoulders become white VU bars instead, lows left, highs right, with strong snares lighting the whole row)
+  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + 2.2 * inDrop - 0.6 * inBuild);
   float sx = clamp((ax - ${inner.toFixed(2)}) / ${(W - inner).toFixed(2)}, 0.0, 1.0);
-  float vu = spec(bin(x < 0.0 ? 2.0 + 4.0 * sx : 21.0 - 4.0 * sx), vT);
-  float cell = step(0.18, fract(m / 1.1)) * step(0.2, fract(sx * 4.0));
+  float vu = uPulse > 0.5 && shoulder > 0.5 ? spec(bin(x < 0.0 ? 2.0 + 4.0 * sx : 21.0 - 4.0 * sx), vT) : 0.0;
+  float cell = step(0.12, fract(m / 3.2)) * step(0.22, fract(sx * 3.0)); // 3.2 m cells: under 15 a second at drop speed
   float vuLit = step(sx, vu * 1.15 - 0.05) * cell;
-  vec3 vuCol = mix(uAcc2, mix(uAcc, vec3(1.0), 0.3), sx) * (0.25 + 0.75 * vuLit) * vuLit * 0.9;
-  c += heat * (inLane * lanesHeat + shoulder * 0.5 * (1.0 - uPulse)) + shoulder * vuCol * uPulse * (1.0 - smoothstep(60.0, 200.0, rel));
+  vec3 vuCol = vec3(0.85, 0.92, 1.0) * (vuLit * 0.55 + smoothstep(0.55, 0.9, on.g) * 0.5 * cell) * mk;
+  c += heat * (inLane * lanesHeat + shoulder * 0.5 * (1.0 - uPulse)) + shoulder * vuCol * Pk * (1.0 - smoothstep(40.0, 110.0, rel));
   // etched lane lines + seams: thin cool white, a touch brighter on hats
   float lc = (x + ${inner.toFixed(2)}) / 3.2;
   float lane = etch(fract(lc + 0.5) - 0.5, 0.016) * step(ax, ${(inner + 0.2).toFixed(2)});
   float seam = etch(ax - ${inner.toFixed(2)}, 0.05), edge = etch(ax - ${(W - 0.1).toFixed(2)}, 0.07);
   vec3 white = vec3(0.6, 0.8, 0.95);
-  // pulse: hats dash the lane lines where they will fall, snares flash the seams
-  float dash = mix(1.0, 0.12 + 3.2 * on.b, P), snap = 1.0 + P * 3.0 * smoothstep(0.55, 0.9, on.g);
-  c += mix(white, sheen, 0.3) * (lane * 0.55 * dash + seam * 0.7 * snap) * (0.85 + uHits.z * 0.4 * (1.0 - uPulse)) * (1.0 - 0.6 * uPulse * uBuild);
+  // pulse: hats dash the lane lines where they will fall (solid near the ship); lines dim through the build's stretch
+  float dash = mix(1.0, 0.4 + 1.6 * on.b, P);
+  c += mix(white, sheen, 0.3) * (lane * 0.55 * dash + seam * 0.7) * (0.85 + uHits.z * 0.4 * (1.0 - uPulse)) * (1.0 - 0.6 * inBuild);
   c += uAcc * edge * (0.7 + uLive.x * 0.8);
   // glass panel joints: the deck stays black near the ship, but you see it move
   c += white * etch(fract(m / 12.0 + 0.5) - 0.5, 0.004) * inLane * 0.10 * (1.0 - smoothstep(40.0, 120.0, rel));
   // the shipped beat wave: one soft ring of light runs forward from the craft on every beat; phrase ripple
   float wave = exp(-abs(rel - uRings.x) * 0.6) * uRings.y * (1.0 - uPulse); // offsets and gains worked out once a frame (uRings)
   c += mix(uAcc, vec3(1.0), 0.25) * wave * 0.3;
-  // pulse: a rung across the road wherever a kick will land (a sharp edge, a tail fading ahead), flaring as it passes
-  // under the ship (the moment it plays); red through the build. Faded far off, where rungs would shimmer.
-  float rung = smoothstep(0.2, 0.65, on.r) * inLane * P * (1.0 - smoothstep(80.0, 190.0, rel));
-  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.35), vec3(1.0, 0.12, 0.06), uBuild * 0.8);
-  c += rungCol * rung * (0.55 + 1.8 * exp(-rel * 0.2));
+  // pulse: an ice-white rung across the lanes wherever a kick will land (a sharp edge, a short tail ahead), brightening
+  // as it reaches the ship (the moment it plays) and caught under it for a beat; hot orange through the build's
+  // stretch (not the gauge's ceiling red). Faded far off, where rungs would shimmer.
+  float rung = smoothstep(0.2, 0.65, on.r) * inLane * Pk * (1.0 - smoothstep(60.0, 140.0, rel));
+  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75), vec3(1.0, 0.4, 0.1), inBuild * 0.85);
+  c += rungCol * (rung * (0.4 + 0.8 * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
+  // the drop's line: a wall of light across the road where the drop starts, raced toward through the build
+  float dl = vT - uSect.z;
+  c += mix(uAcc, vec3(1.0), 0.6) * Pk * step(0.0, dl) * exp(-max(dl, 0.0) * 7.0) * (1.0 - smoothstep(150.0, 420.0, rel)) * 1.3;
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
   c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
@@ -204,6 +211,8 @@ export class ObsidianTrack {
     /** Beat ring (offset ahead of the craft m, gain) and drop ring (offset, gain). */
     uRings: { value: new THREE.Vector4(999, 0, 999, 0) },
     uOns: { value: null as THREE.Texture | null }, uOnsRows: { value: 1 }, uPulse: { value: 0 },
+    /** Pulse: the current or next build (t0, t1) and drop (t0, t1), program seconds. */
+    uSect: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) },
   };
   private gates: Array<{ d: number; o: THREE.Object3D; open: { value: number } }> = [];
   private cones: THREE.InstancedMesh; private coneInfo: THREE.InstancedBufferAttribute; private coneFirst = NaN;
@@ -304,6 +313,15 @@ export class ObsidianTrack {
   update(p: number, pulse = false) {
     const u = this.u, path = this.path, t = path.track, craft = path.distAt(p);
     u.uNow.value = p; u.uPulse.value = pulse ? 1 : 0;
+    if (pulse) {
+      let b0 = 1e6, b1 = 1e6, d0 = 1e6, d1 = 1e6;
+      for (const z of t.zones) {
+        if (z.t1 <= p) continue;
+        if (z.kind === 'build' && b0 === 1e6) { b0 = z.t0; b1 = z.t1; } else if (z.kind === 'drop' && d0 === 1e6) { d0 = z.t0; d1 = z.t1; }
+        if (b0 !== 1e6 && d0 !== 1e6) break;
+      }
+      u.uSect.value.set(b0, b1, d0, d1);
+    }
     // the last four strong kicks, rolling forward from the craft
     const d = u.uKickD.value, a = u.uKickA.value; d.set(999, 999, 999, 999); a.set(0, 0, 0, 0);
     let n = 0;

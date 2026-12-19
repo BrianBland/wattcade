@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile, NullInput } from '../../../core';
 import { module } from '../index';
 import type { FullSendSnapshot } from '../sim/sim';
-import { soundBeds, soundCues, type Cue } from '../render/soundCues';
+import { layerSwitchNow, MUSIC_BAR, soundBeds, soundCues, type Cue } from '../render/soundCues';
 
 describe('sound cues', () => {
   it('a ride fires countdown ticks, GO, landings and medals, and nothing on the first frame', () => {
@@ -44,5 +44,13 @@ describe('sound cues', () => {
     expect(b.rocket).toBeGreaterThan(0.15);
     expect(b.wind).toBeGreaterThan(0);
     expect(b.music).toBe('ground');
+  });
+  it('music layers change on a bar line, a sprint on the half bar, the first layer at once', () => {
+    expect(layerSwitchNow(5, null, 'ground')).toBe(true);
+    expect(layerSwitchNow(MUSIC_BAR, 'ground', 'sky')).toBe(true);
+    for (const st of [1, 3, 4, 7]) expect(layerSwitchNow(st, 'ground', 'sky'), String(st)).toBe(false);
+    expect(layerSwitchNow(MUSIC_BAR / 2, 'ground', 'sprint')).toBe(true);
+    expect(layerSwitchNow(MUSIC_BAR / 2, 'sprint', 'sprintGold')).toBe(false);
+    expect(layerSwitchNow(2 * MUSIC_BAR, 'sprint', 'sprintGold')).toBe(true);
   });
 });

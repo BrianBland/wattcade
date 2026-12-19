@@ -4,7 +4,7 @@
 import { audioOut, claimAudioVoice, play, sfxGraph, type SfxName } from '../../../audio/sfx';
 import { setVoice, stopVoices } from '../../../audio/voices';
 import type { FullSendSnapshot } from '../sim/sim';
-import { soundBeds, soundCues, type Cue } from './soundCues';
+import { layerSwitchNow, soundBeds, soundCues, type Cue, type MusicLayer } from './soundCues';
 
 const STOCK: Partial<Record<Cue, [SfxName, number, number?]>> = {
   perfect: ['chime', 0.45, 1.2], clean: ['chime', 0.3, 0.9], crash: ['wreck', 0.55], launch: ['whoosh', 0.8, 0.6], moonShot: ['whoosh', 0.8, 0.45],
@@ -16,7 +16,7 @@ const STOCK: Partial<Record<Cue, [SfxName, number, number?]>> = {
   flip: ['railReady', 0.6], megaRamp: ['surge', 0.5, 0.8], glide: ['windGust', 1, 1.2],
 };
 
-type Layer = ReturnType<typeof soundBeds>['music'];
+type Layer = MusicLayer;
 /** Per layer: beats per minute, a root (MIDI), a bass line and an arpeggio (scale degrees), waveforms and level. */
 const SCORE: Record<Layer, { bpm: number; root: number; bass: number[]; arp: number[]; wave: OscillatorType; level: number; kick: boolean }> = {
   menu: { bpm: 96, root: 57, bass: [0, 0, 5, 7], arp: [0, 4, 7, 11, 7, 4], wave: 'triangle', level: 0.05, kick: false },
@@ -42,7 +42,10 @@ export class FullSendSound {
   update(s: FullSendSnapshot, running: boolean): void {
     // no frames for a moment (paused, tab hidden, ride over): go quiet rather than drone
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => { stopVoices('fullsend.'); if (this.bus) this.bus.gain.value = 0; }, 300);
+    this.idle = setTimeout(() => { // fade, not a hard step (a step to 0 mid-note clicks)
+      stopVoices('fullsend.'); const a = audioOut();
+      if (this.bus && a) { this.bus.gain.cancelScheduledValues(a.ctx.currentTime); this.bus.gain.setTargetAtTime(0, a.ctx.currentTime, 0.04); }
+    }, 300);
     const cues = soundCues(this.prev, s);
     this.prev = s;
     if (!sfxGraph()) { stopVoices('fullsend.'); return; }
@@ -77,13 +80,14 @@ export class FullSendSound {
     const a = audioOut(); if (!a) { this.stopMusic(); return; }
     const c = a.ctx, now = c.currentTime;
     if (!this.bus) { this.bus = c.createGain(); this.bus.gain.value = 0; this.bus.connect(a.out); this.nextAt = now + 0.1; }
-    if (layer !== this.layer) { this.layer = layer; this.step = 0; }
-    const sc = SCORE[layer];
+    if (this.layer === null) { this.layer = layer; this.step = 0; }
     this.bus.gain.setTargetAtTime(running && !a.ducked ? 1 : 0, now, 0.5);
     if (!running || a.ducked) { this.nextAt = Math.max(this.nextAt, now + 0.1); return; }
     if (this.nextAt < now - 0.5) this.nextAt = now + 0.05; // the tab slept: don't burst
-    const spb = 60 / sc.bpm / 2; // eighth notes
     while (this.nextAt < now + 0.3) {
+      // a new layer (and its tempo) comes in on the next bar line, never mid-phrase
+      if (layer !== this.layer && layerSwitchNow(this.step, this.layer, layer)) { this.layer = layer; this.step = 0; }
+      const sc = SCORE[this.layer!], spb = 60 / sc.bpm / 2; // eighth notes
       const i = this.step, t = this.nextAt;
       if (i % 2 === 0) this.note(c, sc.wave === 'sine' ? 'sine' : 'triangle', mtof(sc.root - 12 + sc.bass[(i / 2) % sc.bass.length]), t, spb * 1.8, sc.level * 1.4);
       this.note(c, sc.wave, mtof(sc.root + 12 + sc.arp[i % sc.arp.length]), t, spb * 0.9, sc.level * 0.6);

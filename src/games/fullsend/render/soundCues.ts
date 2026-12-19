@@ -66,6 +66,17 @@ export function soundCues(a: S | null, b: S): Cue[] {
   return out;
 }
 
+export type MusicLayer = ReturnType<typeof soundBeds>['music'];
+/** Eighth-note steps per bar of the music bed. */
+export const MUSIC_BAR = 8;
+const isSprint = (l: MusicLayer | null) => l === 'sprint' || l === 'sprintGold';
+/** Whether the bed may switch from `from` to `to` at eighth-note `step`: on a bar line, or on the half bar when a sprint
+ *  starts so the sprint music is never more than a second behind GO. The first layer starts at once. */
+export function layerSwitchNow(step: number, from: MusicLayer | null, to: MusicLayer): boolean {
+  if (from === null || from === to) return true;
+  return step % (isSprint(to) && !isSprint(from) ? MUSIC_BAR / 2 : MUSIC_BAR) === 0;
+}
+
 /** Continuous layers: rocket roar (0..1 + pitch), wind (0..1), jet burn, re-entry roar, and the music layer. */
 export function soundBeds(s: S) {
   const rocket = s.menu ? 0 : Math.min(1, 0.15 + 0.6 * Math.min(1.6, s.ftpFrac) / 1.6 + (s.jet === 'on' ? 0.3 : 0));

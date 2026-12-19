@@ -1,13 +1,14 @@
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
-import { isReducedMotion } from '../../../core/feel';
+import { motionScale } from '../../../core/feel';
 import type { State } from '../sim/game';
 import { layout, tapAction, type Layout } from './layout';
-import { ink } from './art';
+import { ink, ivory } from './art';
 import { RipAudio } from './audio';
 import { terrain } from './terrain';
 import { world } from './world';
 import { hero, foe, bishop } from './cast';
 import { effects } from './effects';
+import { JuiceCamera } from './juice';
 import { overlay, offerOf, bannerOf, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
@@ -20,6 +21,7 @@ export class Renderer implements GameRenderer {
   private audio!: RipAudio;
   private insets = NO_INSETS;
   private motion = 1;
+  private juice = new JuiceCamera();
   private send?: (a: unknown) => void;
   private view?: Layout;
   /** Options on the open offer (0 = none). */
@@ -57,7 +59,7 @@ export class Renderer implements GameRenderer {
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
     this.send = ctx.send;
-    this.motion = isReducedMotion(ctx.profile) ? 0 : 1;
+    this.motion = motionScale(ctx.profile);
     this.insets = ctx.insets ?? NO_INSETS;
     this.tutor = createCoach();
     host.appendChild(this.canvas);
@@ -118,7 +120,9 @@ export class Renderer implements GameRenderer {
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);
     const { W } = l;
-    const dt = fraction / 30;
+    // Hitstop holds the render clock on the impact frame; the sim never pauses.
+    const j = this.juice.frame({ t: state.t + fraction / 30, fx: state.fx }, this.motion, performance.now() / 1000);
+    const dt = fraction / 30 - j.hold;
     const s = {
       ...state,
       t: state.t + dt,
@@ -132,6 +136,11 @@ export class Renderer implements GameRenderer {
     g.beginPath();
     g.rect(0, l.world.top, W, l.world.bottom - l.world.top);
     g.clip();
+    if (j.dx || j.dy) {
+      g.fillStyle = ink;
+      g.fillRect(0, l.world.top, W, l.world.bottom - l.world.top);
+      g.translate(j.dx, j.dy);
+    }
     world(g, s, wl, this.motion, track);
     const y = track.floor(0.19),
       k = Math.min(1.32, (track.top - 99) / 212);
@@ -155,6 +164,12 @@ export class Renderer implements GameRenderer {
     }
     hero(g, s, W * 0.19, y, k, false, track.jump(0.19));
     effects(g, s, wl, this.motion, track);
+    if (j.flash) {
+      g.fillStyle = ivory;
+      g.globalAlpha = 0.45 * j.flash;
+      g.fillRect(-j.dx, l.world.top - j.dy, W, l.world.bottom - l.world.top);
+      g.globalAlpha = 1;
+    }
     g.restore();
     const hs = state as HudState;
     const chip = this.tutor.next({

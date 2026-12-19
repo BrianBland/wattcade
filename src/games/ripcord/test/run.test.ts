@@ -193,6 +193,45 @@ describe('RIPCORD run: director and camera', () => {
       expect(ymax - ymin).toBeGreaterThan(40);
     }
   });
+
+  it('a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit)', () => {
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    s.step(180 * 30);
+    const d = createDirector();
+    let prev: ReturnType<typeof d.frame> | null = null;
+    let pairs = 0,
+      punched = 0,
+      pushed = 0,
+      shook = 0;
+    for (let i = 0; i < 75; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      // The juice shake jitters every frame (as the live one does); the reel tease eases in mid-window.
+      const shakeX = 3 * Math.sin(i * 1.7),
+        shakeY = 2 * Math.cos(i * 1.3);
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view, shakeX, shakeY, tease: i >= 50 ? 1 : 0 });
+      if (f.freeze <= 0 && Math.abs(f.camera.shakeX - shakeX) < 1e-9) shook++;
+      if (prev && prev.freeze > 0 && f.freeze > 0) {
+        pairs++;
+        if (f.punch > 0) punched++;
+        if (f.push > 0) pushed++;
+        const at = `t ${st.t.toFixed(3)}`;
+        expect(f.camera, at).toEqual(prev.camera);
+        expect(f.punch, at).toBe(prev.punch);
+        expect(f.push, at).toBe(prev.push);
+        expect(f.show, at).toBe(prev.show);
+      }
+      prev = f;
+    }
+    // Not vacuous: two freezes with a heavy punch, one while the push eases in, and the shake follows when unfrozen.
+    expect(pairs).toBeGreaterThanOrEqual(4);
+    expect(punched).toBeGreaterThanOrEqual(4);
+    expect(pushed).toBeGreaterThanOrEqual(2);
+    expect(shook).toBeGreaterThan(40);
+  });
 });
 
 describe('RIPCORD run: blade meets victim', () => {

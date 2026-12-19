@@ -153,6 +153,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     bossX = NaN;
   let cold = true;
   let show = 0;
+  /** Show-clock time each heavy swing landed (the zoom punch ages on the show clock, so a freeze holds it). */
+  const punchAt = new Map<number, number>();
   const crash = createCrash();
   let crashHold = 0,
     armFor: LevelStage | null = null;
@@ -183,6 +185,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     bossY = NaN;
     bossX = NaN;
     show = t;
+    punchAt.clear();
     crash.clear();
     crashHold = 0;
     armFor = null;
@@ -225,7 +228,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // The reel tease: while the deciding reel crawls the world runs at TEASE_SLOW (the hero, the foes, the fodder,
       // the painter's clock), a partial hold the speed spring makes up afterwards, like any hitstop.
       const want = Math.max(0, Math.min(1, o.tease ?? 0)) * Math.max(0, Math.min(1, o.motion));
-      tease += (want - tease) * (1 - Math.exp(-14 * dt));
+      // (held through a hitstop freeze: the push must not creep on a frozen frame)
+      if (!frozen) tease += (want - tease) * (1 - Math.exp(-14 * dt));
       if (tease < 1e-3 && want === 0) tease = 0;
       const slow = 1 - (1 - TEASE_SLOW) * tease;
       if (frozen) holdAcc += dt;
@@ -419,14 +423,18 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         }
       }
       const ahead = choreo.predict(pt + LOOK_S);
-      // The zoom punch peaks at contact, holds through the world's freeze (a frozen frame must not keep scaling),
-      // then decays.
+      // The zoom punch peaks at contact and ages on the show clock, so it holds through the whole freeze (a frozen
+      // frame must not keep scaling, whichever hit froze it) and decays once the world moves again.
       let punch = 0;
       for (const st of swings) {
         if (st.weight < 2 || t < st.contactAt) continue;
-        const since = Math.max(0, t - st.contactAt - freezeAt([st], st.contactAt, o.motion).world);
+        if (!punchAt.has(st.id) && t - st.contactAt < 0.2) punchAt.set(st.id, show);
+        const at = punchAt.get(st.id);
+        if (at === undefined) continue;
+        const since = Math.max(0, show - at);
         if (since < 0.45) punch = Math.max(punch, 0.035 * (st.weight - 1) * Math.exp(-9 * since));
       }
+      for (const [id, at] of punchAt) if (show - at > 1) punchAt.delete(id);
       punch *= Math.max(0, Math.min(1, o.motion));
       const camera_ = camera.update(
         {

@@ -14,6 +14,8 @@ export const HEADER = 40,
   MIN_TEXT_PX = 18,
   /** Landscape share of the height the HUD bands may cover (the deck shrinks to fit, down to `DECK_MIN`). */
   COVER = 0.24;
+/** Portrait's second top row (status / objective). */
+const ROW2 = 30;
 const DECK_MIN = 88,
   DECK_MAX = 124,
   PAD = 12;
@@ -58,7 +60,7 @@ export function layout(width: number, height: number, insets: Insets) {
   const W = w / scale,
     H = h / scale;
   // Portrait stacks a second top row (status / objective) under the ask.
-  const top = portrait ? HEADER + 36 + STRIP : HEADER + STRIP;
+  const top = portrait ? HEADER + ROW2 + STRIP : HEADER + STRIP;
   let deckH: number;
   let store: Rect, reroll: Rect, hand: Rect, relics: Rect, cast: Rect, castLabel: Rect, cab: ReturnType<typeof cabinet>;
   let ask: Rect, status: Rect, objective: Rect, timeline: Rect;
@@ -81,23 +83,27 @@ export function layout(width: number, height: number, insets: Insets) {
     objective = rect(ask.x + ask.w + PAD, 0, relics.x - 6 - (ask.x + ask.w + PAD), HEADER);
     timeline = rect(0, HEADER, W, STRIP);
   } else {
-    const winH = 120,
-      row2 = 92;
-    deckH = 8 + winH + 6 + row2 + 8;
+    // Portrait diet (≤ 26 % of the play height at 820 × 1180 over the shell bar): drums as tall as
+    // landscape's (≈ 105 CSS px), one slim row under them for the bank, the wild chip, the hand and
+    // the Afterimage.
+    const winH = 92,
+      row2 = 58;
+    deckH = 8 + winH + 4 + row2 + 6;
     const y = H - deckH;
     const winW = (W - 2 * PAD - 2 * 14 - 3 * 12) / 4;
     cab = cabinet(PAD, y, winW, winH, 12, 14, 8, 6);
-    const r2 = y + 8 + winH + 6 + 4;
-    reroll = rect(PAD, r2, 84, row2 - 8);
-    store = rect(PAD + 90, r2, 64, row2 - 8);
-    cast = rect(W - PAD - 88, r2 + (row2 - 8 - 88) / 2, 88, 88);
-    castLabel = rect(cast.x - 128, r2, 122, row2 - 8);
-    hand = rect(PAD + 162, r2, castLabel.x - 8 - (PAD + 162), row2 - 8);
+    const r2 = y + 8 + winH + 4 + 2;
+    const rh = row2 - 6;
+    reroll = rect(PAD, r2, 112, rh);
+    store = rect(PAD + 118, r2, 64, rh);
+    cast = rect(W - PAD - rh, r2, rh, rh);
+    castLabel = rect(cast.x - 128, r2, 122, rh);
+    hand = rect(PAD + 190, r2, castLabel.x - 8 - (PAD + 190), rh);
     ask = rect(PAD, 0, W - 2 * PAD, HEADER);
-    status = rect(PAD, HEADER, W / 2 - PAD - 6, 36);
-    relics = rect(W - PAD - 3 * 32, HEADER + 2, 3 * 32, 32);
-    objective = rect(W / 2 + 6, HEADER, relics.x - 6 - (W / 2 + 6), 36);
-    timeline = rect(0, HEADER + 36, W, STRIP);
+    status = rect(PAD, HEADER, W / 2 - PAD - 6, ROW2);
+    relics = rect(W - PAD - 3 * 32, HEADER + 1, 3 * 32, ROW2 - 2);
+    objective = rect(W / 2 + 6, HEADER, relics.x - 6 - (W / 2 + 6), ROW2);
+    timeline = rect(0, HEADER + ROW2, W, STRIP);
   }
   const deckTop = H - deckH;
   // The world keeps its original framing rules: it was tuned for a 166 u deck under the floor.

@@ -601,8 +601,15 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     label(g, build.sockets[i].face, c.x, c.y + 1, 17, sockets[i].can ? ivory : '#b8a8bc', 22);
   });
   const rcx = l.reroll.x + l.reroll.w / 2;
-  inked(g, 'Reroll', rcx, l.reroll.y + 16, 17, ivory, l.reroll.w - 10);
-  inked(g, String(s.reserves), rcx, l.reroll.y + l.reroll.h / 2 + 4, 34, s.reserves ? gold : dim, l.reroll.w - 10);
+  if (l.reroll.h < 70) {
+    // A slim bank (portrait): the word and the count on one line over the lamps.
+    const ry = l.reroll.y + l.reroll.h / 2 - 4;
+    inked(g, 'Reroll', l.reroll.x + 8, ry, 17, ivory, l.reroll.w * 0.62, 'left');
+    inked(g, String(s.reserves), l.reroll.x + l.reroll.w - 20, ry, 30, s.reserves ? gold : dim, 30);
+  } else {
+    inked(g, 'Reroll', rcx, l.reroll.y + 16, 17, ivory, l.reroll.w - 10);
+    inked(g, String(s.reserves), rcx, l.reroll.y + l.reroll.h / 2 + 4, 34, s.reserves ? gold : dim, l.reroll.w - 10);
+  }
   if (L.capture)
     inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colors[L.capture], l.store.w - 8);
   // The hand's name, only once every reel has landed; a hit punches it in.

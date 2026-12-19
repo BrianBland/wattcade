@@ -277,6 +277,8 @@ describe('RIPCORD HUD diet', () => {
       expect(hudRects(l)).toHaveLength(2);
       expect(cover).toBeCloseTo((l.world.top + l.deck.h) / l.H, 9);
     }
+    // Portrait (iPad 820 × 1180 over the shell bar): at most 26 % (it was 33 % before the v3 iter-3 diet).
+    expect(hudCoverage(layout(820, 1180, INSETS))).toBeLessThanOrEqual(0.26);
     // For the record: 1180 × 820 is 23.9 % (iteration 1 covered ~33 % plus floating cards).
     expect(hudCoverage(layout(1180, 820, INSETS))).toBeGreaterThan(0.2);
   });

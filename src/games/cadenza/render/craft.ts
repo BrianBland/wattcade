@@ -1,6 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSpring, volumePreservingXZ } from '../../../core/feel';
+import { shader } from './look';
+
+/** Art pass rim light: the stage's sky colour wraps the hull's silhouette (white-hot on the drop), so the ship reads
+ *  against the road. A fresnel shell over the hull, additive; uRim = 0 hides it. */
+const RIM_VS = /* glsl */ `varying vec3 vN; varying vec3 vV;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`;
+const RIM_FS = /* glsl */ `uniform float uRim; varying vec3 vN; varying vec3 vV;
+void main() {
+  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+  vec3 c = mix(uSky * 2.0 + 0.1, vec3(1.0), 0.25 * uDrop + 0.6 * uFlash) * f * uRim * (1.0 + 0.8 * uDrop);
+  gl_FragColor = vec4(c, 1.0);
+}`;
 
 function glowTexture(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -182,7 +194,7 @@ const TRAIL = 48, ARCS = 10, ARC_PTS = 6, BEAM = 2.4; // BEAM: exhaust length (m
 const HOT = new THREE.Color('#ff3b12'), WHITE_HOT = new THREE.Color('#ffd2b0'), HURT = new THREE.Color('#ff1020'), OD = new THREE.Color('#ff2bd6');
 
 /** `tier` = chain flourish level: 0 none, 1 (25+) gold trail, 2 (50+) rainbow trail, 3 (100+) wide rainbow trail + sparkle. */
-export interface CraftState { overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number; /** 0..1 launch barrel roll: the trail thins so the stage shows. */ roll?: number }
+export interface CraftState { /** 0..1 art pass rim light. */ rim?: number; overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number; /** 0..1 launch barrel roll: the trail thins so the stage shows. */ roll?: number }
 const GOLD = new THREE.Color('#ffd23d');
 
 /**
@@ -203,6 +215,7 @@ export class Craft {
   private trail: THREE.Mesh; private trailPos = new Float32Array(TRAIL * 4 * 3); private trailCol = new Float32Array(TRAIL * 4 * 4); private trailInit = false;
   private base: THREE.Color; private flashC = new THREE.Color(); private flash = 0; private kick = 0; private hurt = 0; private knock = 0; private sputter = 1;
   private punch = createSpring(240, 14, 0.76, 1.24);
+  private uRim = { value: 0 };
   private trailW = 0.09; private tipHalf: number;
   private tmp = new THREE.Vector3(); private col = new THREE.Color(); private hot = new THREE.Color();
   constructor(color: string, kind: CraftKind = 'triad') {
@@ -235,7 +248,9 @@ export class Craft {
     const sg = new THREE.RingGeometry(0.85, 1, 48); sg.rotateX(-Math.PI / 2);
     this.shock = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     this.shock.position.y = -0.4;
-    this.ship.add(new THREE.Mesh(g.hull, this.body), new THREE.LineSegments(new THREE.EdgesGeometry(g.hull, 25), this.edge),
+    const rim = new THREE.Mesh(g.hull, shader(RIM_VS, RIM_FS, { uRim: this.uRim }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    rim.renderOrder = 1;
+    this.ship.add(rim, new THREE.Mesh(g.hull, this.body), new THREE.LineSegments(new THREE.EdgesGeometry(g.hull, 25), this.edge),
       new THREE.Mesh(g.canopy, this.glass), new THREE.LineSegments(new THREE.EdgesGeometry(g.canopy, 20), this.trimLine), new THREE.LineSegments(g.lines, this.trimLine), new THREE.Mesh(g.trim, this.trim), new THREE.Mesh(g.nozzles, this.nozzle), new THREE.Mesh(g.cores, this.core), new THREE.Mesh(g.throats, this.throat), ...this.plumes, ...this.flames, this.under, this.bubble, this.arcs, this.shock);
     this.ship.scale.setScalar(SCALE);
     this.tipHalf = g.tipX * SCALE;
@@ -261,6 +276,7 @@ export class Craft {
 
   /** Per frame: state, world frame (right/up/forward) and world position for the trail. */
   update(dt: number, t: number, s: CraftState, right: THREE.Vector3, up: THREE.Vector3) {
+    this.uRim.value = s.rim ?? 0;
     this.flash = Math.max(0, this.flash - dt * 5); this.kick = Math.max(0, this.kick - dt * 3);
     this.hurt = Math.max(0, this.hurt - dt * 2.2); this.knock = Math.max(0, this.knock - dt * 3.5);
     const over = s.over, under = s.under;

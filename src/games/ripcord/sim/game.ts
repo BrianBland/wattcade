@@ -106,11 +106,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     teaseS = num('reelTeaseS', 0.55, 0.2, 1, 0.05),
     quadTeaseS = num('reelQuadTeaseS', 0.85, 0.3, 1.2, 0.05),
     staggerS = num('reelStaggerS', 0.3, 0.15, 0.6, 0.01);
-  // The sacrifice jackpot: all four reels spin up, the finisher fires after `jackpotS`, the new
-  // souls land left to right (Z, Y, B, A) `jackpotStaggerS` apart.
-  const jackpotS = num('jackpotS', 0.75, 0.3, 1.1, 0.05),
-    jackpotLandS = num('jackpotLandS', 0.45, 0.2, 0.9, 0.05),
-    jackpotStaggerS = num('jackpotStaggerS', 0.18, 0.08, 0.4, 0.01);
+  // The sacrifice jackpot: all four reels spin up and the new souls land left to right (Z, Y, B, A),
+  // the first `jackpotLandS` after the press, then `jackpotStaggerS` apart; only the deciding (last)
+  // reel teases, for `jackpotTeaseS`. The finisher fires `jackpotPunchS` after the last landing, so
+  // the new hand's name punches in first.
+  const jackpotLandS = num('jackpotLandS', 0.45, 0.25, 0.8, 0.05),
+    jackpotStaggerS = num('jackpotStaggerS', 0.18, 0.08, 0.3, 0.01),
+    jackpotTeaseS = num('jackpotTeaseS', 0.3, 0, 0.5, 0.05),
+    jackpotPunchS = num('jackpotPunchS', 0.15, 0.05, 0.4, 0.01);
   // Cards bend the hand and its strikes. Nothing in the build reaches the trainer.
   // Oath of Wolves: start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
   const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
@@ -233,8 +236,16 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const liveSlots = () => (landed.every(Boolean) ? slots : slots.filter((_, i) => landed[i]));
   /** What socket j will show when a reel stopping at `stop` lands. */
   const shownAt = (j: number, stop: number) => (landed[j] || !reels[j] || reels[j]!.stop >= stop ? (landed[j] ? slots[j] : null) : reels[j]!.strip[reels[j]!.land]);
-  /** Start socket `index` spinning toward `target`, stopping no earlier than `earliest`. */
-  function spin(index: number, target: Soul, kind: Reel['kind'], from: number, earliest: number, minStop = 0) {
+  /** Start socket `index` spinning toward `target`, stopping no earlier than `earliest`; a stake adds `tease(stake)`. */
+  function spin(
+    index: number,
+    target: Soul,
+    kind: Reel['kind'],
+    from: number,
+    earliest: number,
+    minStop = 0,
+    tease = (stake: Stake) => (stake === 4 ? quadTeaseS() : stake === 3 ? teaseS() : 0),
+  ) {
     const others = (stop: number) =>
       sockets.flatMap((_, j) => {
         const v = j === index ? null : shownAt(j, stop);
@@ -243,9 +254,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const base = Math.max(earliest, minStop);
     // A reroll never repeats its discard; a jackpot draw (or a kept soul) can land anything.
     const { stake, match } = anticipation(others(base), kind === 'roll' ? slots[index] : (null as unknown as Soul), pool());
-    const stop = base + (stake === 4 ? quadTeaseS() : stake === 3 ? teaseS() : 0);
+    const stop = base + tease(stake as Stake);
     const id = ++reelSerial;
-    const land = runesFor(stop - from);
+    const land = runesFor(stop - from, stake as Stake);
     const reel: Reel = {
       id,
       index,
@@ -333,7 +344,6 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     effect('roll', 0.19, index + 1, incoming);
     apply(strikes);
     emit('reroll', { index, previous, incoming, guaranteed: placed, hand: hand.name });
-    say(hand.count === 4 ? finishers[hand.lead] + ' bound' : previous + ' → ' + incoming);
   }
   /** Land every reel whose stop has come. */
   function landReels() {
@@ -343,23 +353,27 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
   }
   /**
-   * R paddle: the jackpot. The hand and the burn lock at the press, the souls that replace it are
-   * drawn now, all four reels spin up and the finisher fires `jackpotS` later (fire()).
+   * R paddle: the jackpot. The hand and the burn lock at the press and the souls that replace it are
+   * drawn now. All four reels spin up and land left to right; the finisher fires once the last one
+   * has landed and the new hand has punched in (fire()).
    */
   function sacrifice() {
     if (!ready()) return;
     shadow = 0;
     const burn = build.sacrifice(slots);
     const next = slots.map((s, i) => (burn.keep[i] ? s : build.draw(ctx.rng)));
-    const fire = t + jackpotS();
-    jackpot = { at: t, fire, hand, strikes: burn.strikes };
     // Left to right across the diamond: Z, Y, B, A. Clear first, so each reel's tease sees only
-    // the souls that land before it.
+    // the souls that land before it. Only the deciding reel (A) may tease.
     for (let i = 0; i < reels.length; i++) {
       reels[i] = null;
       landed[i] = false;
     }
-    [1, 0, 3, 2].forEach((i, k) => spin(i, next[i], 'jackpot', t, fire + jackpotLandS() + k * jackpotStaggerS(), k ? lastStop() + jackpotStaggerS() : 0));
+    [1, 0, 3, 2].forEach((i, k) =>
+      spin(i, next[i], 'jackpot', t, t + jackpotLandS() + k * jackpotStaggerS(), k ? lastStop() + jackpotStaggerS() : 0, (stake) =>
+        k === 3 && stake ? jackpotTeaseS() : 0,
+      ),
+    );
+    jackpot = { at: t, fire: lastStop() + jackpotPunchS(), hand, strikes: burn.strikes };
     hand = handNow();
     active = -1;
     pulse = 0;

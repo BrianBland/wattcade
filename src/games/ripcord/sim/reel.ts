@@ -22,42 +22,108 @@ export type Reel = {
   stake: Stake;
   /** The soul that completes the stake. */
   match?: Soul;
-  /** Exponential decay of the spin (higher = a longer, slower crawl at the end). */
+  /** @deprecated Legacy shape number (older renderers); the spin's shape follows `stake`. */
   decay: number;
 };
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/**
+ * The crawl by stake: seconds, the speed it starts at and the speed it lands at (runes/s). The last
+ * runes pass slowly enough to read one by one; a reel that can complete a triple or a quartet crawls
+ * longest and slowest (its last rune takes about a third of a second).
+ */
+const CRAWL: Record<Stake, { c: number; vc: number; ve: number }> = {
+  0: { c: 0.42, vc: 9, ve: 2.4 },
+  3: { c: 0.72, vc: 7, ve: 1.7 },
+  4: { c: 0.92, vc: 6.5, ve: 1.4 },
+};
+/** Runes per second in the blur (about one rune per 30 fps frame). */
+const V_BLUR = 26;
+/** The kick: the strip jolts back this far (runes) before it whips down, like a pulled lever. */
+const KICK = 0.16;
 
-/** Runes that pass the payline for a spin of `durS` seconds. */
-export const runesFor = (durS: number) => Math.max(6, Math.round(7 + 10 * durS));
-/** Normal spins decay at 3.2; anticipation spins crawl longer at the end. */
+type Timing = Pick<Reel, 'start' | 'stop' | 'land'> & { stake?: Stake };
+type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number; ve: number; cruise: number; v0: number; vm: number; norm: number };
+
+/**
+ * The spin's speed profile, in seconds from the press: a kick back (k), a ramp to the blur (r), the
+ * blur, a brake to the crawl (q) and a linear crawl into the stop (c). `vm` is solved so the strip
+ * lands exactly on `land`; `norm` absorbs any rounding.
+ */
+function shapeOf(d: number, stake: Stake, land: number | null): Shape {
+  d = Math.max(1e-3, d);
+  const { vc, ve, c: crawl } = CRAWL[stake] ?? CRAWL[0];
+  const c = Math.min(crawl, 0.45 * d),
+    q = Math.min(0.12, 0.15 * d),
+    k = Math.min(0.07, 0.1 * d),
+    r = Math.min(0.06, 0.08 * d);
+  const cruise = Math.max(0, d - k - r - q - c);
+  const v0 = (KICK * Math.PI) / k;
+  const fixed = (r * v0) / 2 + (q * vc) / 2 + (c * (vc + ve)) / 2;
+  const per = r / 2 + cruise + q / 2;
+  const vm = land === null ? V_BLUR : Math.max(vc, (land - fixed) / Math.max(1e-6, per));
+  const total = fixed + vm * per;
+  return { d, k, r, q, c, vc, ve, cruise, v0, vm, norm: land === null || total <= 0 ? 1 : land / total };
+}
+
+/** Distance (runes, before `norm`) and speed `x` seconds into the spin. */
+function along(s: Shape, x: number): [number, number] {
+  if (x <= 0) return [0, 0];
+  if (x < s.k) return [-KICK * Math.sin((Math.PI * x) / s.k), (-KICK * Math.PI * Math.cos((Math.PI * x) / s.k)) / s.k];
+  let p = 0;
+  x -= s.k;
+  if (x < s.r) return [p + s.v0 * x + ((s.vm - s.v0) * x * x) / (2 * s.r), s.v0 + ((s.vm - s.v0) * x) / s.r];
+  p += (s.r * (s.v0 + s.vm)) / 2;
+  x -= s.r;
+  if (x < s.cruise) return [p + s.vm * x, s.vm];
+  p += s.vm * s.cruise;
+  x -= s.cruise;
+  if (x < s.q) return [p + s.vm * x + ((s.vc - s.vm) * x * x) / (2 * s.q), s.vm + ((s.vc - s.vm) * x) / s.q];
+  p += (s.q * (s.vm + s.vc)) / 2;
+  x -= s.q;
+  const y = Math.min(x, s.c);
+  return [p + s.vc * y + ((s.ve - s.vc) * y * y) / (2 * Math.max(1e-6, s.c)), x >= s.c ? 0 : s.vc + ((s.ve - s.vc) * y) / s.c];
+}
+
+/** Runes that pass the payline for a spin of `durS` seconds: as many as the blur covers. */
+export function runesFor(durS: number, stake: Stake = 0): number {
+  const s = shapeOf(durS, stake, null);
+  return Math.max(6, Math.round(along(s, s.d)[0]));
+}
+/** @deprecated The spin's shape now comes from its stake (CRAWL); kept so older renderers still read a number. */
 export const decayFor = (stake: Stake) => (stake ? 4 : 3.2);
 
-/** Position along the strip in runes (0 … land): fast at once, exponentially slower into the stop. */
-export function reelPos(r: Pick<Reel, 'start' | 'stop' | 'land' | 'decay'>, t: number): number {
-  const u = clamp01((t - r.start) / Math.max(1e-6, r.stop - r.start));
-  const k = r.decay;
-  return (r.land * (1 - Math.exp(-k * u))) / (1 - Math.exp(-k));
+/**
+ * Position along the strip in runes (0 … land): a kick back, the blur, then a brake into a crawl the
+ * eye can follow, the last runes ticking past one by one. Exact at the stop.
+ */
+export function reelPos(r: Timing, t: number): number {
+  if (t >= r.stop) return r.land;
+  const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
+  return along(s, t - r.start)[0] * s.norm;
 }
 
-/** Speed along the strip in runes per second. */
-export function reelSpeed(r: Pick<Reel, 'start' | 'stop' | 'land' | 'decay'>, t: number): number {
-  const d = Math.max(1e-6, r.stop - r.start);
+/** Speed along the strip in runes per second (negative during the kick). */
+export function reelSpeed(r: Timing, t: number): number {
   if (t < r.start || t >= r.stop) return 0;
-  const u = (t - r.start) / d;
-  const k = r.decay;
-  return (r.land * k * Math.exp(-k * u)) / (1 - Math.exp(-k)) / d;
+  const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
+  return along(s, t - r.start)[1] * s.norm;
 }
 
-/** Sim time at which the reel reaches position `p` (inverse of reelPos). */
-export function timeAt(r: Pick<Reel, 'start' | 'stop' | 'land' | 'decay'>, p: number): number {
-  const k = r.decay;
-  const x = Math.min(0.999999, (p / r.land) * (1 - Math.exp(-k)));
-  return r.start + (-Math.log(1 - x) / k) * (r.stop - r.start);
+/** Sim time at which the reel reaches position `p` (0 < p ≤ land) after the kick. */
+export function timeAt(r: Timing, p: number): number {
+  const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
+  let lo = s.k,
+    hi = s.d;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (along(s, mid)[0] * s.norm < p) lo = mid;
+    else hi = mid;
+  }
+  return r.start + (lo + hi) / 2;
 }
 
 /** Times each rune of the strip settles on the payline (1 … land): one tick each, slowing down. */
-export function passTimes(r: Pick<Reel, 'start' | 'stop' | 'land' | 'decay'>): number[] {
+export function passTimes(r: Timing): number[] {
   const out: number[] = [];
   for (let p = 1; p < r.land; p++) out.push(timeAt(r, p));
   out.push(r.stop);

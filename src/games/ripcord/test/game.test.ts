@@ -152,10 +152,10 @@ describe('RIPCORD', () => {
     s.step(60 * 30);
     expect(state().ready).toBe(true);
     const first = state().hand.strength;
-    s.step(2 * 30);
+    s.step(Math.round(2.5 * 30)); // the jackpot's reels land first (1.1–1.5 s), then the finisher fires
     expect(state().fx.find((f) => f.kind === 'shadow')?.power).toBe(first);
     expect(state().ready).toBe(false);
-    s.step(124 * 30);
+    s.step(Math.round(123.5 * 30));
     // The first draft names the build (an aspect), the second brings a relic. The R paddle
     // takes the right card, a press takes it too, and the legendary is preselected.
     const opening = state().offer!;

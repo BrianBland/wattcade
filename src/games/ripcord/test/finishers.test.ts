@@ -37,7 +37,8 @@ function stateAfterCast(seed: number) {
   const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed });
   s.step(150 * 30);
   s.sim.receive?.('cast');
-  s.step(1 + Math.ceil(0.75 * 30)); // the jackpot spins up for jackpotS, then the finisher fires
+  // The jackpot's reels land, then the finisher fires (1.14 s, 1.44 s with a tease on the last reel).
+  while (!(s.sim.snapshot() as State).fx.some((f) => f.kind === 'shadow')) s.step(1);
   return { session: s, snap: s.sim.snapshot() as State };
 }
 

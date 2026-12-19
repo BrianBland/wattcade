@@ -22,19 +22,22 @@ const reel = (over: Partial<Reel> = {}): Reel => ({
 });
 
 describe('RIPCORD reel math', () => {
-  it('starts fast, decelerates into the stop and lands exactly on the outcome', () => {
+  it('kicks back, blurs, then crawls into the stop and lands exactly on the outcome', () => {
     const r = reel();
     expect(reelPos(r, r.start)).toBe(0);
+    expect(reelPos(r, r.start + 0.035)).toBeLessThan(-0.05); // the lever-pull jolt back
     expect(reelPos(r, r.stop)).toBeCloseTo(r.land, 9);
     expect(reelPos(r, r.stop + 5)).toBeCloseTo(r.land, 9);
-    let last = -1;
-    for (let t = r.start; t <= r.stop; t += 0.01) {
+    let last = -1,
+      peak = 0;
+    for (let t = r.start + 0.07; t <= r.stop; t += 0.01) {
       const p = reelPos(r, t);
       expect(p).toBeGreaterThanOrEqual(last);
       last = p;
+      peak = Math.max(peak, reelSpeed(r, t));
     }
-    expect(reelSpeed(r, r.start)).toBeGreaterThan(40); // a blur at first
-    expect(reelSpeed(r, r.stop - 0.01)).toBeLessThan(5); // every late rune is readable
+    expect(peak).toBeGreaterThan(20); // about a rune per 30 fps frame: a blur
+    expect(reelSpeed(r, r.stop - 0.01)).toBeLessThan(4); // every late rune is readable
     for (const p of [1, 5, r.land - 1]) expect(reelPos(r, timeAt(r, p))).toBeCloseTo(p, 6);
   });
 
@@ -43,10 +46,21 @@ describe('RIPCORD reel math', () => {
     const ticks = passTimes(r);
     expect(ticks).toHaveLength(r.land);
     expect(ticks.at(-1)).toBe(r.stop);
-    for (let i = 2; i < ticks.length; i++) expect(ticks[i] - ticks[i - 1]).toBeGreaterThan(ticks[i - 1] - ticks[i - 2] - 1e-9);
+    for (let i = 3; i < ticks.length; i++) expect(ticks[i] - ticks[i - 1]).toBeGreaterThan(ticks[i - 1] - ticks[i - 2] - 1e-6);
     // The last rune perceptibly crawls in (a quarter second or so), the first ones are a blur.
-    expect(ticks.at(-1)! - ticks.at(-2)!).toBeGreaterThan(0.15);
-    expect(ticks[1] - ticks[0]).toBeLessThan(0.03);
+    expect(ticks.at(-1)! - ticks.at(-2)!).toBeGreaterThan(0.2);
+    expect(ticks[2] - ticks[1]).toBeLessThan(0.05);
+  });
+
+  it('crawls longer and slower when the reel can complete a set', () => {
+    const lastThree = (stake: 0 | 3 | 4, d: number) => {
+      const r = reel({ stop: 10 + d, land: runesFor(d, stake), stake });
+      const ticks = passTimes(r);
+      return r.stop - ticks.at(-4)!;
+    };
+    expect(lastThree(0, 0.9)).toBeLessThan(0.5);
+    expect(lastThree(3, 1.45)).toBeGreaterThan(0.6);
+    expect(lastThree(4, 1.75)).toBeGreaterThan(lastThree(3, 1.45));
   });
 
   it('teases only when a triple or quartet is in play and never on the discard', () => {
@@ -191,29 +205,37 @@ describe('RIPCORD reels in the sim', () => {
     expect(state().hand.count).toBe(resolve(state().slots).count);
   });
 
-  it('the sacrifice spins every reel up, fires the finisher after jackpotS and lands left to right', () => {
-    const { session, state } = play({});
-    session.step(150 * 30);
-    expect(state().ready).toBe(true);
-    const lead = state().hand.lead;
-    session.sim.receive?.('cast');
-    session.step(1);
-    const s = state();
-    const at = s.t;
-    expect(s.jackpot).toMatchObject({ lead });
-    expect(s.reels.every((r) => r?.kind === 'jackpot' && r.stop > at)).toBe(true);
-    expect(s.hand.count).toBe(0); // dormant: every reel spins
-    expect(s.fx.some((f) => f.kind === 'shadow')).toBe(false);
-    const stops = [1, 0, 3, 2].map((i) => s.reels[i]!.stop);
-    for (let k = 1; k < 4; k++) expect(stops[k]).toBeGreaterThan(stops[k - 1]);
-    while (!state().fx.some((f) => f.kind === 'shadow')) session.step(1);
-    const fired = state().t - at;
-    expect(fired).toBeGreaterThan(0.6);
-    expect(fired).toBeLessThan(1.2); // still feels instant
-    expect(state().fx.find((f) => f.kind === 'shadow')!.soul).toBe(lead);
-    session.step(Math.ceil((Math.max(...stops) - state().t) * 30) + 1);
-    expect(state().reels.map((r) => r!.strip[r!.land])).toEqual(state().slots);
-    expect(state().hand.count).toBeGreaterThan(0);
+  it('the sacrifice spins every reel up, lands them left to right, then fires the finisher', () => {
+    for (const seed of [7, 3, 11]) {
+      const { session, state } = play({}, seed);
+      session.step(150 * 30);
+      expect(state().ready).toBe(true);
+      const lead = state().hand.lead;
+      session.sim.receive?.('cast');
+      session.step(1);
+      const s = state();
+      const at = s.t;
+      expect(s.jackpot).toMatchObject({ lead });
+      expect(s.reels.every((r) => r?.kind === 'jackpot' && r.stop > at)).toBe(true);
+      expect(s.hand.count).toBe(0); // dormant: every reel spins
+      expect(s.fx.some((f) => f.kind === 'shadow')).toBe(false);
+      const order = [1, 0, 3, 2].map((i) => s.reels[i]!);
+      for (let k = 1; k < 4; k++) expect(order[k].stop).toBeGreaterThan(order[k - 1].stop);
+      // Only the deciding reel may tease, and every reel lands before the fire.
+      for (const r of order.slice(0, 3)) expect(r.stop - at).toBeCloseTo(0.45 + 0.18 * order.indexOf(r), 6);
+      expect(s.jackpot!.fire).toBeGreaterThan(order[3].stop);
+      while (!state().fx.some((f) => f.kind === 'shadow')) {
+        if (state().t < s.jackpot!.fire - 1e-6) expect(state().jackpot).toBeTruthy();
+        session.step(1);
+      }
+      const fired = state().t - at;
+      const tease = order[3].stake ? 0.3 : 0;
+      expect(fired).toBeGreaterThan(1);
+      expect(fired).toBeLessThan(1.2 + tease + 1 / 30); // press → finisher: 1.14 s, 1.44 with a tease
+      expect(state().fx.find((f) => f.kind === 'shadow')!.soul).toBe(lead);
+      expect(state().reels.map((r) => r!.strip[r!.land])).toEqual(state().slots);
+      expect(state().hand.count).toBeGreaterThan(0); // the new hand is live when the finisher fires
+    }
   });
 });
 

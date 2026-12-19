@@ -70,7 +70,7 @@ void main() {
   c += (uSky * (0.16 + 0.1 * uBands.x) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
   // spectrogram heat (the song ahead): deep accent2 -> accent; lanes dim, shoulders brighter
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
-  c += heat * (inLane * 0.10 + shoulder * 0.5);
+  c += heat * (inLane * 0.10 * smoothstep(6.0, 55.0, rel) + shoulder * 0.5); // black glass under the ship, the song ahead
   // etched lane lines + seams: thin cool white, a touch brighter on hats
   float lc = (x + ${inner.toFixed(2)}) / 3.2;
   float lane = etch(fract(lc + 0.5) - 0.5, 0.016) * step(ax, ${(inner + 0.2).toFixed(2)});
@@ -97,7 +97,7 @@ void main() {
   vec3 base = mix(uAcc, uAcc2, smoothstep(0.25, 0.75, h));
   float glint = step(0.92, hash11(col * 7.0 + seg * 13.0 + floor(uTime * 16.0))) * uHits.z;
   vec3 c = base * (lit * 0.3 + 0.02 + ripple(rel) * 0.7 + kicks(rel, 0.3) * 0.2) + vec3(1.0) * (peak * 0.22 + glint * 1.0);
-  c *= mix(0.2, 1.0, clamp(smoothstep(24.0, 30.0, rel) + step(rel, -4.0), 0.0, 1.0)); // quiet beside the gauge
+  c *= mix(0.2, 1.0, smoothstep(24.0, 30.0, rel)) * smoothstep(3.0, 12.0, vDepth); // quiet beside the gauge and at the lens
   gl_FragColor = vec4(c * shape * (1.0 - fogF(vDepth)), 1.0);
 }`;
 const IRIS_RING_VS = /* glsl */ `attribute float aRing; varying float vRing; varying float vDepth; varying vec2 vP;

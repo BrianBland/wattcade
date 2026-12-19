@@ -32,7 +32,7 @@ void main() { vUv = aUv; vCol = color; gl_Position = projectionMatrix * modelVie
 const RAIL_FS = /* glsl */ `uniform float uLen; varying vec2 vUv; varying vec3 vCol;
 void main() {
   if (vUv.y > 1.5) { gl_FragColor = vec4(vCol * 1.3, 1.0); return; }
-  float rail = smoothstep(0.86, 0.93, vUv.y), foot = 1.0 - smoothstep(0.0, 0.07, vUv.y);
+  float rail = smoothstep(0.78, 0.88, vUv.y), foot = 1.0 - smoothstep(0.0, 0.07, vUv.y);
   float chev = step(0.55, fract(vUv.x * 0.8 - uTime * 2.0 - abs(vUv.y - 0.5) * 1.2)) * 0.08 * smoothstep(0.45, 0.9, vUv.y);
   float lead = smoothstep(uLen - 0.6, uLen, vUv.x);
   gl_FragColor = vec4(vCol * (0.03 + chev + rail * 1.1 + foot * 0.5) + vec3(1.0) * lead * (0.35 + 0.65 * rail), 1.0);

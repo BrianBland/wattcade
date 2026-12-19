@@ -89,7 +89,7 @@ export class ShipRibbons {
       const c = r.color();
       for (let i = 0; i < N; i++) {
         // the waveform swings sideways (a chase camera can't see a vertical swing), tapers, and burns white at the head
-        const zz = r.z + i * STEP, xx = r.x + r.hist[i] * r.amp * 0.35 * motion, w = r.width * (1 - 0.7 * i / N);
+        const zz = r.z + i * STEP, xx = r.x + r.hist[i] * r.amp * 0.6 * motion, w = r.width * (1 - 0.7 * i / N);
         const fade = Math.pow(1 - i / N, 2.6) * 0.9, hot = Math.pow(1 - i / N, 6);
         const cr = (c.r + (WHITE.r - c.r) * hot) * fade, cg = (c.g + (WHITE.g - c.g) * hot) * fade, cb = (c.b + (WHITE.b - c.b) * hot) * fade;
         r.pos.set([xx - w, r.y, zz, xx + w, r.y, zz], i * 6);

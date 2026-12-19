@@ -26,7 +26,7 @@ export function cameraMotionFx(o: {
   const fx = (reduced ? 0.35 : 1) * o.motion;
   const flashScale = ms === 0 || o.reducedFlash ? 0 : o.motion;
   const shakeAmp = o.traumaIntensity * 1.15 * ms * (o.reducedFlash ? 0.25 : 1) * o.motion;
-  const fov = 70 + ((o.drop ? 7 : 0) + (o.overdrive ? 6 : 0) + 3 * o.bass * fx - 14 * o.roll + 16 * o.launchKick) * ms;
+  const fov = 70 + ((o.drop ? 7 : 0) + (o.overdrive ? 3 : 0) + 3 * o.bass * fx - 14 * o.roll + 16 * o.launchKick) * ms;
   const aberrScale = ms * fx;
   return { reduced, fx, shakeAmp, fov, flashScale, aberrScale };
 }

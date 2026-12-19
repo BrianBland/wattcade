@@ -23,7 +23,7 @@ float towerStretch(float band, float seed) {
 const TOWER_VS = CITY_DECL + /* glsl */ `
 attribute float aBand; attribute float aSeed; attribute float aAbove;
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave; varying float vAbove;
+varying float vLit; varying float vWave; varying float vAbove; varying float vEl;
 void main() {
   vUv = uv; vSeed = aSeed; vN = normal;
   vE = aBand < 0.5 ? uBands.x : aBand < 1.5 ? uBands.y : uBands.z;
@@ -41,44 +41,56 @@ void main() {
   vLit = waveOn * step(baseD, front);
   vOff = max(vOff, waveOn - vLit);
   vWave = waveOn * exp(-abs(baseD - front) / 22.0);
-  vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+  vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+  vEl = normalize(wp.xyz - cameraPosition).y; // elevation of this fragment as seen from the camera (haze matches the sky behind)
+  vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
 }`;
 const TOWER_FS = CITY_DECL + /* glsl */ `
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave; varying float vAbove;
+varying float vLit; varying float vWave; varying float vAbove; varying float vEl;
 // sin-free hash (one per window; the other per-window randoms are derived from it)
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + vSeed * 7.31); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
-  vec3 fogC = uFog * 1.6 + mix(uWarm * 0.04, uSky * 0.2, uArt); // art: far towers stack as lighter planes (aerial perspective)
+  // art: far towers melt into the very sky behind them (same horizon glow as SKY_FS, by elevation)
+  vec3 fogC = uArt > 0.5 ? 0.8 * (mix(uFog * 1.4, vec3(0.005, 0.0, 0.015), smoothstep(0.0, 0.5, vEl))
+      + uSky * (0.5 + 0.3 * uBands.x) * exp(-abs(vEl) * 9.0) * (1.0 - 0.3 * uBuild))
+    : uFog * 1.6 + uWarm * 0.04;
   if (fog > 0.985) { gl_FragColor = vec4(mix(vec3(0.012, 0.012, 0.02), fogC, fog * 0.92), 1.0); return; } // lost in the smog
   bool roof = abs(vN.y) > 0.5;
   float w = abs(vN.x) > 0.5 ? vSize.z : vSize.x;
-  vec2 cell = vec2(vUv.x * w / 2.4, vUv.y * vSize.y / 3.0);
+  float cw = 2.4 * (1.0 + uArt * (step(0.5, fract(vSeed * 29.0)) + step(0.8, fract(vSeed * 29.0)))); // art: wider bays on some towers
+  vec2 cell = vec2(vUv.x * w / cw, vUv.y * vSize.y / 3.0);
   vec2 f = fract(cell), id = floor(cell);
   float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
   win = mix(win, 0.2, smoothstep(0.35, 0.8, max(fwidth(cell.x), fwidth(cell.y)))); // sub-pixel windows: their average, no moire
   float r0 = h2(id), r1 = fract(r0 * 37.17 + 0.13), r2 = fract(r0 * 91.31 + 0.71);
-  float flick = 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
+  float flick = uArt > 0.5 ? 0.85 + 0.15 * r1 : 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
   float rnd = step(0.62 - 0.3 * uDrop * uArt, r0);
   // VU windows (art pass): lit up to the band's level, the top lit row burns as the peak; the drop lights them all
   // measured in metres of the visible tower (the box's UV spans the buried part too)
   float down = (1.0 - vUv.y) * vSize.y, up = 1.0 - down / max(vAbove, 1.0);
   float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vAbove, 1.0);
+  if (uArt > 0.5) { float ch = h2(vec2(floor(id.x * 0.5), 91.0)); level *= 0.75 + 0.25 * sin(uTime * (3.0 + 4.0 * ch) + ch * 40.0); } // each column pair its own meter
   float below = step(up, level), peak = below * step(level - rowH, up);
-  float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.3), uArt);
+  float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.1), uArt);
   on = max(on, vLit * min(1.0, uFlash * 2.5));
-  float lights = 1.0 - vOff, glow = mix(1.0, 0.07, vOff);
+  float lights = (1.0 - vOff) * mix(1.0, mix(0.5, 1.0, smoothstep(30.0, 220.0, vDepth)), uArt), glow = mix(1.0, 0.07, vOff); // near facades don't out-shout the road
   vec3 warm = mix(mix(uWarm, vec3(1.0, 0.72, 0.45), uArt), mix(vec3(0.3, 0.9, 1.0), mix(uAcc2, vec3(1.0), 0.3), uArt), step(0.6, fract(vSeed * 13.0)));
   float edge = mix(1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y)),
-    1.0 - smoothstep(0.0, 0.4, min(min(vUv.x, 1.0 - vUv.x) * w, down)), uArt);
+    1.0 - smoothstep(0.0, 0.4 + vDepth * 0.0015, min(min(vUv.x, 1.0 - vUv.x) * w, down)), uArt);
   float cap = mix(smoothstep(0.985, 1.0, vUv.y), 1.0 - smoothstep(0.0, 1.2, down), uArt);
   vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8) : uAcc;
   vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
     + (acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
     + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave // the white-hot ring of the front
     + vec3(1.0, 0.1, 0.05) * win * peak * vOff * 0.6 * uArt; // blacked out, the red peak row keeps dancing (a pilot light)
-  if (roof) c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * step(0.9, fract(vSeed * 5.0)) * glow;
+  if (roof) {
+    float hot = step(0.9, fract(vSeed * 5.0)) * glow;
+    // art: a roof seen from the elevated road is a dark lid with a lit rim, not a flat slab of colour
+    float rim = 1.0 - smoothstep(0.0, 0.8, min(min(vUv.x, 1.0 - vUv.x) * vSize.x, min(vUv.y, 1.0 - vUv.y) * vSize.z));
+    c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * hot * mix(1.0, 0.08 + rim, uArt);
+  }
   gl_FragColor = vec4(mix(c, fogC, fog * 0.92), 1.0);
 }`;
 /** Masts on the tallest towers (art pass), riding the tower's stretch. */
@@ -123,13 +135,17 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
-const BEAM_VS = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const BEAM_VS = /* glsl */ `varying vec2 vUv; varying vec3 vNv; varying float vDepth;
+void main() { vUv = uv; vNv = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const BEAM_FS = /* glsl */ `
-uniform vec3 uCol; uniform float uArt; varying vec2 vUv;
+uniform vec3 uCol; uniform float uArt; uniform float uOdd; varying vec2 vUv; varying vec3 vNv; varying float vDepth;
 void main() {
-  float a = (1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y) * pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
-  a *= mix(1.0, (1.0 - 0.9 * uBuild) * (1.0 + 1.2 * uDrop + 2.0 * uFlash), uArt); // off in the build, blazing on the drop
-  gl_FragColor = vec4(uCol * a * 0.35, 1.0);
+  float a = (1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y);
+  // classic: half the cylinder lit; art: a volume of light, brightest where you look through the most of it
+  a *= uArt > 0.5 ? pow(abs(vNv.z), 1.5) * smoothstep(30.0, 140.0, vDepth) * (1.0 - smoothstep(0.0, 0.5, uBuild)) * (1.0 + 0.6 * uDrop + 1.2 * uFlash)
+    : pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
+  vec3 col = uArt > 0.5 ? mix(uAcc2, uAcc, uOdd) : uCol;
+  gl_FragColor = vec4(col * a * 0.35, 1.0);
 }`;
 
 export class City {
@@ -183,8 +199,9 @@ export class City {
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `varying vec2 vUv; void main() { gl_FragColor = vec4(mix(uAcc2, hue2rgb(fract(vUv.x + uTime * 0.1)), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`));
     for (let i = 0; i < 6; i++) {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 22, 520, 16, 1, true).translate(0, 260, 0),
-        shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      // art: a real searchlight, narrow at the lamp and fanning out as it fades (classic: wide at the base)
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(art ? 26 : 1.5, art ? 1.2 : 22, 520, 16, 1, true).translate(0, 260, 0),
+        shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col }, uOdd: { value: i % 2 } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
       this.beams.push(beam);
     }
   }

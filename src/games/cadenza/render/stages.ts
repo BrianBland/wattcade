@@ -204,7 +204,8 @@ void main() {
   float fog = smoothstep(60.0, 720.0, vDepth);
   vec3 c = mix(vec3(0.0025, 0.0015, 0.007), haze, fog * fog * 0.55 + fog * 0.3);
   // backlit: a thin rim of sky light along the roofline (crowns only), stronger as the drop opens the sky
-  if (vPart > 0.5 && vPart < 1.5 && abs(vN.y) < 0.5 && vUv.y > 0.97) c += uSky * (0.5 + 0.9 * uDrop);
+  if (vPart > 0.5 && vPart < 1.5 && abs(vN.y) < 0.5 && vUv.y > 0.97 - 0.05 * uFlash) c += uSky * (0.5 + 0.9 * uDrop);
+  c += uSky * smoothstep(0.55, 1.0, vUv.y) * (0.10 * uDrop + 0.5 * uFlash) * (1.0 - fog); // only the drop wraps light round them
   if (vPart > 1.5 && vUv.y > 0.82) c = vec3(1.0, 0.25, 0.2) * (0.5 + 4.0 * uHits.z * step(0.4, fract(vSeed * 23.0 + floor(uTime * 8.0) * 0.31)));
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -355,12 +356,13 @@ void main() {
   // distance (m) to the free end of the bar
   float dv = ${hang ? 'vUv.y' : '(1.0 - vUv.y)'} * vH, du = min(vUv.x, 1.0 - vUv.x) * vW;
   vec3 c = vec3(0.004, 0.002, 0.011);
-  if (abs(vN.y) > 0.5) c += col * (0.1 + 0.9 * vE);
+  if (abs(vN.y) > 0.5) c += col * (0.05 + 0.3 * vE);
   else {
     float tip = 1.0 - smoothstep(lw, lw * 2.0, dv);
     float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / 22.0);
-    float ticks = step(0.82, fract(dv / 3.2)) * step(dv, 4.0 + 40.0 * vE) * step(lw * 2.0, du);
-    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + ticks * 0.5 + 0.07 * exp(-dv / (8.0 + 30.0 * vE)));
+    // LED cells over the whole face, burning hottest at the free end and reaching further with the band
+    float led = step(0.2, fract(dv / 2.4)) * step(lw * 2.0, du);
+    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + led * (0.05 + 0.55 * exp(-dv / (10.0 + 30.0 * vE))));
   }
   float fog = smoothstep(90.0, 620.0, vDepth);
   gl_FragColor = vec4(mix(c, uFog * 1.5, fog * 0.92), 1.0);

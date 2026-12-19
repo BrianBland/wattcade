@@ -1072,42 +1072,6 @@ function ground(f: F, tr: Track) {
   if (!train && !raft) decor(f, tr);
 }
 
-/** A gatehouse sweeps across as one room gives way to the next, hiding the change of scene. */
-function gate(f: F) {
-  const { g, W, H, Y, s, m } = f;
-  const sec = s.sec;
-  const closing = sec > 58.7,
-    q = closing ? (sec - 58.7) / 1.3 : sec < 1.3 ? 1 - sec / 1.3 : 0;
-  if (q <= 0) return;
-  if (!m) {
-    g.globalAlpha = Math.min(1, q);
-    rect(g, ink, 0, 0, W, H);
-    g.globalAlpha = 1;
-    rect(g, ivory, 0, Y, W, 4);
-    return;
-  }
-  const lead = 150,
-    span = W + lead;
-  const x0 = closing ? W - span * q : -lead,
-    x1 = closing ? W : span * q - lead;
-  const th = themes[Math.min(11, closing ? look(s) + 1 : look(s))] ?? f.th;
-  rect(g, ink, x0 + (closing ? lead : 0), 0, Math.max(0, x1 - x0 - lead), H);
-  const edge = closing ? x0 : x1;
-  // the gate tower on the leading or trailing edge
-  rect(g, '#241433', edge, 0, lead, H);
-  rect(g, th.trim, edge + (closing ? 0 : lead - 5), 0, 5, H);
-  arch(g, th.sky[1], edge + lead / 2, Y, 84, 190);
-  arch(g, th.sky[2], edge + lead / 2, Y, 60, 160);
-  rune(g, 'Bell', edge + lead / 2, 150, 24, th.trim);
-  for (let i = 0; i < 4; i++) rect(g, '#241433', edge + 12 + i * 36, 96, 20, 16);
-  for (let x = Math.max(x0 + lead, 0) + 70; x < x1 - (closing ? 0 : lead); x += 190) {
-    arch(g, '#241433', x, Y, 110, Y - 130);
-    lamp(g, x, Y - 150, 16, th.glow);
-  }
-  rect(g, ivory, Math.max(0, x0), Y, Math.min(W, x1) - Math.max(0, x0), 4);
-  rect(g, '#a92a4a', Math.max(0, x0), Y + 7, Math.min(W, x1) - Math.max(0, x0), 5);
-}
-
 export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
   const { W, H } = l;
   const room = look(s);
@@ -1142,5 +1106,4 @@ export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
     streaks(f, 8, th.trim + '66', 2.6);
   }
   ground(f, track);
-  gate(f);
 }

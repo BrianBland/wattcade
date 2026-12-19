@@ -182,7 +182,7 @@ const TRAIL = 48, ARCS = 10, ARC_PTS = 6, BEAM = 2.4; // BEAM: exhaust length (m
 const HOT = new THREE.Color('#ff3b12'), WHITE_HOT = new THREE.Color('#ffd2b0'), HURT = new THREE.Color('#ff1020'), OD = new THREE.Color('#ff2bd6');
 
 /** `tier` = chain flourish level: 0 none, 1 (25+) gold trail, 2 (50+) rainbow trail, 3 (100+) wide rainbow trail + sparkle. */
-export interface CraftState { overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number }
+export interface CraftState { overdrive: boolean; ghost: boolean; bank: number; beat: number; over: number; under: number; tier?: number; motionScale?: number; /** 0..1 launch barrel roll: the trail thins so the stage shows. */ roll?: number }
 const GOLD = new THREE.Color('#ffd23d');
 
 /**
@@ -317,7 +317,7 @@ export class Craft {
     this.writeTrail(0, wp, right, up, half);
     const tier = s.tier ?? 0;
     for (let i = 0; i < TRAIL; i++) {
-      const a = Math.pow(1 - i / TRAIL, tier >= 3 ? 1.1 : 1.6) * (s.ghost ? 0.15 : s.overdrive || over > 0.3 || tier ? 0.9 : 0.6) * (0.5 + 0.5 * this.sputter);
+      const a = Math.pow(1 - i / TRAIL, tier >= 3 ? 1.1 : 1.6) * (s.ghost ? 0.15 : s.overdrive || over > 0.3 || tier ? 0.9 : 0.6) * (0.5 + 0.5 * this.sputter) * (1 - 0.6 * (s.roll ?? 0));
       const c = tier >= 2 ? this.hot.setHSL(((i / TRAIL) * 1.5 + t * 0.6) % 1, 1, 0.6) : tier === 1 ? this.hot.copy(GOLD).lerp(accent, i / TRAIL) : accent;
       const sp = tier >= 3 && Math.random() < 0.08 ? 2.2 : 1; // sparkle
       for (let k = 0; k < 4; k++) this.trailCol.set([c.r * a * sp, c.g * a * sp, c.b * a * sp, a], (i * 4 + k) * 4);

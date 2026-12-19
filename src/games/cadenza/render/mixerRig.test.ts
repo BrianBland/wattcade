@@ -37,7 +37,7 @@ it('Lancer / Manta ribbons: one per engine, drawn by their band hits, removed cl
     U.uHits.value.set(1, 1, 1);
     for (let i = 0; i < 10; i++) r.update(1 / 30, 1);
     const ribbon = craft.hull.children.find((o) => (o as THREE.Mesh).isMesh && o.parent === craft.hull && !craft.hull.children.slice(0, before).includes(o)) as THREE.Mesh, ys = ribbon.geometry.getAttribute('position');
-    let spread = 0; for (let i = 0; i < ys.count; i++) spread = Math.max(spread, Math.abs(ys.getY(i) - ys.getY(0)));
+    let spread = 0; for (let i = 0; i < ys.count; i += 2) spread = Math.max(spread, Math.abs(ys.getX(i) - ys.getX(0))); // the waveform swings sideways
     expect(spread).toBeGreaterThan(0.01);
     r.remove();
     expect(craft.hull.children.length).toBe(before);

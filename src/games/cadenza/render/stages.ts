@@ -359,8 +359,8 @@ void main() {
   else {
     float tip = 1.0 - smoothstep(lw, lw * 2.0, dv);
     float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / 22.0);
-    float ticks = step(0.82, fract(dv / 3.2)) * step(dv, 1.0 + 16.0 * vE) * step(lw * 2.0, du);
-    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + ticks * 0.22);
+    float ticks = step(0.82, fract(dv / 3.2)) * step(dv, 4.0 + 40.0 * vE) * step(lw * 2.0, du);
+    c += col * (tip * (0.8 + 2.0 * vE) + side * (0.25 + 0.8 * vE) + ticks * 0.5 + 0.07 * exp(-dv / (8.0 + 30.0 * vE)));
   }
   float fog = smoothstep(90.0, 620.0, vDepth);
   gl_FragColor = vec4(mix(c, uFog * 1.5, fog * 0.92), 1.0);
@@ -368,7 +368,7 @@ void main() {
 
 class JawsStage extends BaseStage {
   readonly kind = 'jaws' as const;
-  private uGap = { value: 90 };
+  private uGap = { value: 120 };
   private kicks = Array.from({ length: 6 }, () => new THREE.Vector2(9, 0));
   private kickSrc: ReadonlyArray<MediaOnset> | null = null; private kickOn: MediaOnset[] = [];
   constructor(path: Path, fromS: number, toS: number) {
@@ -393,9 +393,9 @@ class JawsStage extends BaseStage {
   }
   update(f: StageFrame) {
     // the ceiling closes through the build and is ripped open by the drop
-    this.uGap.value = f.phase === 'build' ? 95 - 68 * U.uBuild.value ** 1.4
+    this.uGap.value = f.phase === 'build' ? 120 - 93 * U.uBuild.value ** 1.4
       : f.phase === 'launch' || f.phase === 'drop' ? 27 + 1500 * smooth(f.since / 1.4)
-        : f.phase === 'break' ? 160 : 90;
+        : f.phase === 'break' ? 160 : 120;
     if (f.onsets !== this.kickSrc) { this.kickSrc = f.onsets; this.kickOn = f.onsets.filter((o) => o.band === 0).sort((a, b) => a.t - b.t); }
     const on = this.kickOn;
     let lo = 0, hi = on.length - 1, i = -1;

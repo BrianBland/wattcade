@@ -336,7 +336,8 @@ export class CadenzaRenderer implements GameRenderer {
     const under = this.degradation.level, over = s.menu ? 0 : s.effort.over * this.motion;
     const tier = s.chain >= 100 ? 3 : s.chain >= 50 ? 2 : s.chain >= 25 ? 1 : 0;
     const ms = motionScale(this.profile);
-    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms }, this.fr.r, this.fr.u);
+    const rollNow = s.launch?.active ? Math.sin(Math.PI * Math.min(1, s.launch.progress * 1.15)) : 0;
+    this.craft.update(dt, tNow, { overdrive: s.overdrive, ghost: !!s.dropout, bank: this.bank, beat: beat * fx, over, under, tier, motionScale: ms, roll: rollNow }, this.fr.r, this.fr.u);
     // Triad's mixer meters on the nozzles (while the mixer is on)
     if (s.mixer && s.ship === 'triad') {
       if (this.mixerRig?.craft !== this.craft) { this.mixerRig?.remove(); this.mixerRig = new MixerRig(this.craft); }

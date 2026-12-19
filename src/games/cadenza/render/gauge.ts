@@ -33,9 +33,9 @@ const RAIL_FS = /* glsl */ `uniform float uLen; varying vec2 vUv; varying vec3 v
 void main() {
   if (vUv.y > 1.5) { gl_FragColor = vec4(vCol * 1.3, 1.0); return; }
   float rail = smoothstep(0.86, 0.93, vUv.y), foot = 1.0 - smoothstep(0.0, 0.07, vUv.y);
-  float chev = step(0.55, fract(vUv.x * 0.8 - uTime * 2.0 - abs(vUv.y - 0.5) * 1.2)) * 0.22;
+  float chev = step(0.55, fract(vUv.x * 0.8 - uTime * 2.0 - abs(vUv.y - 0.5) * 1.2)) * 0.08 * smoothstep(0.45, 0.9, vUv.y);
   float lead = smoothstep(uLen - 0.6, uLen, vUv.x);
-  gl_FragColor = vec4(vCol * (0.12 + chev + rail * 1.1 + foot * 0.5) + vec3(1.0) * lead * (0.35 + 0.65 * rail), 1.0);
+  gl_FragColor = vec4(vCol * (0.03 + chev + rail * 1.1 + foot * 0.5) + vec3(1.0) * lead * (0.35 + 0.65 * rail), 1.0);
 }`;
 
 export class Gauge {
@@ -83,7 +83,8 @@ export class Gauge {
     for (const side of [-1, 1]) for (let i = 0; i <= SEG; i++) {
       const u = i / SEG, d = dCraft - GAUGE.backM + u * len;
       const a = this.art ? visible * pulse : visible * pulse * (0.55 + 0.45 * u) * (u > 0.97 ? 1.35 : 1); // brightest at the leading edge
-      for (const h of [0.08, 1.05]) put(d, side * wall, h, base, a, u * len, (h - 0.08) / 0.97);
+      const top = this.art ? 0.7 : 1.05;
+      for (const h of [0.08, top]) put(d, side * wall, h, base, a, u * len, (h - 0.08) / (top - 0.08));
     }
     const tick = (at: number | null, c: THREE.Color, k: number) => {
       for (const side of [-1, 1]) {

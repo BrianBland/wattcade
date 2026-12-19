@@ -94,6 +94,7 @@ void main() {
   vec3 base = mix(uAcc, uAcc2, smoothstep(0.25, 0.75, h));
   float glint = step(0.92, hash11(col * 7.0 + seg * 13.0 + floor(uTime * 16.0))) * uHits.z;
   vec3 c = base * (lit * 0.3 + 0.02 + ripple(rel) * 0.7 + kicks(rel, 0.3) * 0.2) + vec3(1.0) * (peak * 0.22 + glint * 1.0);
+  c *= mix(0.2, 1.0, clamp(smoothstep(24.0, 30.0, rel) + step(rel, -4.0), 0.0, 1.0)); // quiet beside the gauge
   gl_FragColor = vec4(c * shape * (1.0 - fogF(vDepth)), 1.0);
 }`;
 const IRIS_RING_VS = /* glsl */ `attribute float aRing; varying float vRing; varying float vDepth; varying vec2 vP;

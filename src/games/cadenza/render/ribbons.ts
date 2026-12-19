@@ -9,7 +9,7 @@ import { U } from './look';
  * = hats in white. Lancer also throws white sparks off both wing tips on every hat, so it reads all three bands like
  * Triad's meters. Lives in the craft's hull group (disposed with the craft).
  */
-const N = 48, STEP = 0.22, RATE = 40;
+const N = 48, STEP = 0.13, RATE = 40;
 const WHITE = new THREE.Color(0.9, 0.95, 1);
 /** Hat sparks: pool size, life (s), and the rise in the hat envelope that counts as a new hat. */
 const SPARKS = 36, SPARK_LIFE = 0.32, HAT_RISE = 0.2;
@@ -88,9 +88,12 @@ export class ShipRibbons {
     for (const r of this.ribbons) {
       const c = r.color();
       for (let i = 0; i < N; i++) {
-        const zz = r.z + i * STEP, yy = r.y + r.hist[i] * r.amp * motion, fade = Math.pow(1 - i / N, 1.4) * 0.9;
-        r.pos.set([r.x - r.width, yy, zz, r.x + r.width, yy, zz], i * 6);
-        r.col.set([c.r * fade, c.g * fade, c.b * fade, c.r * fade, c.g * fade, c.b * fade], i * 6);
+        // the waveform swings sideways (a chase camera can't see a vertical swing), tapers, and burns white at the head
+        const zz = r.z + i * STEP, xx = r.x + r.hist[i] * r.amp * 0.35 * motion, w = r.width * (1 - 0.7 * i / N);
+        const fade = Math.pow(1 - i / N, 2.6) * 0.9, hot = Math.pow(1 - i / N, 6);
+        const cr = (c.r + (WHITE.r - c.r) * hot) * fade, cg = (c.g + (WHITE.g - c.g) * hot) * fade, cb = (c.b + (WHITE.b - c.b) * hot) * fade;
+        r.pos.set([xx - w, r.y, zz, xx + w, r.y, zz], i * 6);
+        r.col.set([cr, cg, cb, cr, cg, cb], i * 6);
       }
       r.geo.attributes.position.needsUpdate = true; r.geo.attributes.color.needsUpdate = true;
     }

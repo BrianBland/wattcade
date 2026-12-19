@@ -59,14 +59,14 @@ void main() {
     uv.x += tear * (rnd(vec2(floor(uv.y * 48.0), 3.0)) - 0.5) * 0.06 * uGray;
   }
   vec2 d = uv - 0.5; float r = length(d);
-  vec2 off = d * (uAberr + 0.006 * uGray) * 4.0 * r * r; // fringes only toward the edges
+  vec2 off = d * min((uAberr + 0.006 * uGray) * 4.0 * r * r, 0.004); // fringes only toward the edges, capped
   vec3 c = vec3(texture2D(tScene, uv + off).r, texture2D(tScene, uv).g, texture2D(tScene, uv - off).b);
   vec2 h = uBloomTexel * 0.5;
   vec3 b = texture2D(tBloom, uv + h).rgb + texture2D(tBloom, uv - h).rgb + texture2D(tBloom, uv + vec2(h.x, -h.y)).rgb + texture2D(tBloom, uv - vec2(h.x, -h.y)).rgb;
   c += b * (0.25 * 2.4 * uBloom); // matched by eye to the old UnrealBloom chain at the same strength
   c *= uFade; // stage changes dip through dark
   // grade: a toe that keeps blacks black (silhouettes read as cut-outs), then a little extra saturation
-  c = c * c / (c + 0.03);
+  c = c * c / (c + 0.015);
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
   c = max(mix(vec3(luma), c, 1.2), vec3(0.0));
   c = mix(c, vec3(luma) * (1.0 - 0.35 * uGray), min(1.0, uGray * 1.1));

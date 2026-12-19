@@ -21,16 +21,18 @@ float towerStretch(float band, float seed) {
 }
 `;
 const TOWER_VS = CITY_DECL + /* glsl */ `
-attribute float aBand; attribute float aSeed;
+attribute float aBand; attribute float aSeed; attribute float aAbove;
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave;
+varying float vLit; varying float vWave; varying float vAbove;
 void main() {
   vUv = uv; vSeed = aSeed; vN = normal;
   vE = aBand < 0.5 ? uBands.x : aBand < 1.5 ? uBands.y : uBands.z;
   float stretch = towerStretch(aBand, aSeed);
   vStretch = stretch;
   vec3 p = position; p.y *= 1.0 + stretch;
-  vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz) * (1.0 + stretch), length(instanceMatrix[2].xyz));
+  float baseH = length(instanceMatrix[1].xyz);
+  vSize = vec3(length(instanceMatrix[0].xyz), baseH * (1.0 + stretch), length(instanceMatrix[2].xyz));
+  vAbove = aAbove + baseH * stretch; // visible height above the road (the box runs far down to the shared ground plane)
   // build blackout (art pass): towers go dark one by one, nearest the ship first, spreading to the horizon
   float baseD = -(modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0)).z;
   vOff = uArt * step(fract(aSeed * 17.31) * 0.5 + clamp(baseD / 650.0, 0.0, 1.0) * 0.5, uBuild * 1.15 - 0.05);
@@ -43,12 +45,12 @@ void main() {
 }`;
 const TOWER_FS = CITY_DECL + /* glsl */ `
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave;
+varying float vLit; varying float vWave; varying float vAbove;
 // sin-free hash (one per window; the other per-window randoms are derived from it)
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + vSeed * 7.31); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
-  vec3 fogC = uFog * 1.6 + mix(uWarm, uSky, uArt) * 0.04;
+  vec3 fogC = uFog * 1.6 + mix(uWarm * 0.04, uSky * 0.2, uArt); // art: far towers stack as lighter planes (aerial perspective)
   if (fog > 0.985) { gl_FragColor = vec4(mix(vec3(0.012, 0.012, 0.02), fogC, fog * 0.92), 1.0); return; } // lost in the smog
   bool roof = abs(vN.y) > 0.5;
   float w = abs(vN.x) > 0.5 ? vSize.z : vSize.x;
@@ -60,18 +62,22 @@ void main() {
   float flick = 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
   float rnd = step(0.62 - 0.3 * uDrop * uArt, r0);
   // VU windows (art pass): lit up to the band's level, the top lit row burns as the peak; the drop lights them all
-  float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vSize.y, 1.0);
-  float below = step(vUv.y, level), peak = below * step(level - rowH, vUv.y);
+  // measured in metres of the visible tower (the box's UV spans the buried part too)
+  float down = (1.0 - vUv.y) * vSize.y, up = 1.0 - down / max(vAbove, 1.0);
+  float level = 0.1 + 0.9 * clamp(vE, 0.0, 1.0), rowH = 3.0 / max(vAbove, 1.0);
+  float below = step(up, level), peak = below * step(level - rowH, up);
   float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.3), uArt);
   on = max(on, vLit * min(1.0, uFlash * 2.5));
   float lights = 1.0 - vOff, glow = mix(1.0, 0.07, vOff);
   vec3 warm = mix(mix(uWarm, vec3(1.0, 0.72, 0.45), uArt), mix(vec3(0.3, 0.9, 1.0), mix(uAcc2, vec3(1.0), 0.3), uArt), step(0.6, fract(vSeed * 13.0)));
-  float edge = 1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y));
-  float cap = smoothstep(0.985, 1.0, vUv.y);
+  float edge = mix(1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y)),
+    1.0 - smoothstep(0.0, 0.4, min(min(vUv.x, 1.0 - vUv.x) * w, down)), uArt);
+  float cap = mix(smoothstep(0.985, 1.0, vUv.y), 1.0 - smoothstep(0.0, 1.2, down), uArt);
   vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(fract(vSeed + uTime * 0.15)), uAcid * 0.8) : uAcc;
   vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
     + (acc * edge * (0.5 + vStretch * 1.5) + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
-    + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave; // the white-hot ring of the front
+    + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave // the white-hot ring of the front
+    + vec3(1.0, 0.1, 0.05) * win * peak * vOff * 0.6 * uArt; // blacked out, the red peak row keeps dancing (a pilot light)
   if (roof) c = vec3(0.01) + uAcc2 * (0.3 + 1.5 * uBeat) * step(0.9, fract(vSeed * 5.0)) * glow;
   gl_FragColor = vec4(mix(c, fogC, fog * 0.92), 1.0);
 }`;
@@ -111,7 +117,7 @@ void main() {
   float horizon = exp(-abs(y) * 9.0);
   vec3 c = mix(uFog * 1.4, vec3(0.005, 0.0, 0.015), smoothstep(0.0, 0.5, y));
   c += mix(uWarm * 0.22 + uAcc * (0.12 + 0.25 * uBands.x), uSky * (0.5 + 0.3 * uBands.x), uArt) * horizon;
-  c *= 1.0 - 0.6 * uBuild * uArt; // the build darkens the smog glow with the city
+  c *= 1.0 - 0.3 * uBuild * uArt; // the build darkens the smog glow with the city
   c += (uSky + uAcc * 0.5) * horizon * uFlash * uArt * 0.6;
   c += vec3(1.0) * step(0.9985, fract(sin(dot(floor(vDir.xz * 300.0), vec2(12.9, 78.2))) * 43758.5)) * step(0.15, y) * 0.5; // a few stars through the smog
   gl_FragColor = vec4(c, 1.0);
@@ -156,14 +162,15 @@ export class City {
       }
     }
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
-    const band = new Float32Array(spots.length), sd = new Float32Array(spots.length);
+    const band = new Float32Array(spots.length), sd = new Float32Array(spots.length), above = new Float32Array(spots.length);
     const towers = new THREE.InstancedMesh(geo, shader(TOWER_VS, TOWER_FS, this.u), Math.max(1, spots.length));
     towers.count = spots.length;
     spots.forEach((b, k) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.rot);
       towers.setMatrixAt(k, m.compose(b.pos, q, s.copy(b.size)));
-      band[k] = b.band; sd[k] = b.seed;
+      band[k] = b.band; sd[k] = b.seed; above[k] = b.above;
     });
+    geo.setAttribute('aAbove', new THREE.InstancedBufferAttribute(above, 1));
     geo.setAttribute('aBand', new THREE.InstancedBufferAttribute(band, 1));
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1));
     towers.frustumCulled = false;

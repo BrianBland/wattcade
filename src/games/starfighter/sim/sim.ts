@@ -50,6 +50,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     pushZ: ctx.tuning.num('drivePushZ', DRIVE.pushZ, -0.5, 1.5, 0.05, 'Phrase energy (z-score vs. the song around it) that asks for a push'),
     burnZ: ctx.tuning.num('driveBurnZ', DRIVE.burnZ, 0.2, 2.5, 0.05, 'Phrase energy (z-score) that asks for a burn'),
     dropBias: ctx.tuning.num('driveDropBias', DRIVE.dropBias, 0, 1.5, 0.05, 'Extra z-score a drop phrase gets toward push/burn'),
+    cadLo: ctx.tuning.num('cadenceFloor', 60, 40, 90, 1, 'Lowest learned cruise cadence (rpm): a grinder\'s spin ask builds on their own rpm down to here'),
+    cadHi: ctx.tuning.num('cadenceCeiling', 98, 80, 120, 1, 'Highest learned cruise cadence (rpm)'),
     cadLearn: ctx.tuning.num('cadenceLearnS', 90, 10, 300, 5, 'Slowest averaging time (s) for the rider\'s own cruise cadence; the first minute learns faster'),
     // Tempo Striker: the harder ride (ERG targets; on gears it uses STRIKER_SIM bands).
     strikerCruise: ctx.tuning.num('strikerCruiseFtp', 0.68, 0.56, 0.8, 0.01), strikerPush: ctx.tuning.num('strikerPushFtp', 0.78, 0.6, 0.9, 0.01), strikerBurn: ctx.tuning.num('strikerBurnFtp', 0.88, 0.6, 1, 0.01),
@@ -438,7 +440,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       // The spin ask is relative to the rider's own cruising cadence (learned slowly while cruising); the Escort has none.
       if (craft !== 'escort' && level === 'cruise' && pedalling && !protectedRide && t > tun.start()) {
         // A running mean at first (the first push already fits this rider), then a slow average.
-        cadLearnS += dt; cadBase = clamp(cadBase + (bike.cadence3s - cadBase) * (1 - Math.exp(-dt / clamp(cadLearnS, 3, tun.cadLearn()))), 75, 98);
+        cadLearnS += dt; cadBase = clamp(cadBase + (bike.cadence3s - cadBase) * (1 - Math.exp(-dt / clamp(cadLearnS, 3, tun.cadLearn()))), tun.cadLo(), Math.max(tun.cadLo(), tun.cadHi()));
       }
       rpmAsk = craft !== 'escort' && level !== 'cruise' ? spinAsk(level) : null;
       driveMet = level === 'cruise' || pedalling && !under && (rpmAsk === null || liveCadence >= rpmAsk - 2);

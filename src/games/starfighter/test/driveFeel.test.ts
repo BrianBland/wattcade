@@ -38,6 +38,18 @@ describe('drive feel', () => {
     const base = rpm! - (lvl === 'burn' ? 8 : 4);
     expect(base).toBeGreaterThanOrEqual(79); expect(base).toBeLessThanOrEqual(81);
   }, 30_000);
+  it('a 65 rpm grinder is asked for their own rpm plus a little, not the old 75 floor', () => {
+    const firstBase = (r: ReturnType<typeof rig>) => {
+      r.seconds(30);
+      for (let i = 0; i < 30 * 600; i++) { r.s.step(1); const s = r.snap(); if (s.drive.rpm !== null && s.drive.level !== 'cruise') return s.drive.rpm - (s.drive.level === 'burn' ? 8 : 4); }
+      return null;
+    };
+    const grinder = firstBase(rig(65));
+    expect(grinder).not.toBeNull(); expect(grinder!).toBeGreaterThanOrEqual(64); expect(grinder!).toBeLessThanOrEqual(66);
+    // Baseline: with the floor tuned back up to 75 the same rider is clamped to it.
+    const floored = rig(65); floored.s.tuning.set('starfighter.cadenceFloor', 75);
+    expect(firstBase(floored)).toBe(75);
+  }, 60_000);
   it('calls the push/burn again when Nova cover ends in the middle of one', () => {
     const r = rig(); r.s.tuning.set('starfighter.novaChargeS', 10); r.s.tuning.set('starfighter.novaCoverS', 5);
     let called = 0;

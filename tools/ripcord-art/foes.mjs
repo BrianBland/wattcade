@@ -15,8 +15,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const a = process.argv.slice(2);
 const arg = (k, d) => (a.includes('--' + k) ? a[a.indexOf('--' + k) + 1] : d);
 const SRC = resolve(arg('src', '/home/brian/.t3/worktrees/wattcade/t3-2d70f40a-9941e7bf001b1bb5/dev/art-lab/studies/ripcord/v3/parts'));
-/** The round-1 concepts (19-elites.png is keyed off its flat violet background, not chroma). */
-const CONCEPT = resolve(arg('concept', join(SRC, '../../concept')));
 const OUT = join(ROOT, 'src/games/ripcord/render/rig/art/foes');
 const DUMP = arg('dump', '');
 /** Art px per world unit the shipped bodies are stored at (the runtime box-downsamples to the stage's u). */
@@ -69,16 +67,16 @@ const PROPS = {
   pew: [[630, 340, 960, 720], 0.6],
   gargoyle: [[960, 340, 1280, 720], 0.66],
 };
-// Elites (concept 19, one pose each): kennelmaster with his hounds, the ossuary queen on her throne, the foundry
-// abbot, the many-armed market saint.
+// Elites (55-boss-elites-v2, chroma keyed, one pose each, drawn facing left so mirrored to +x): the kennelmaster with
+// his chained iron hound, the ossuary queen, the foundry abbot with his furnace belly, the many-armed market saint.
 const ELITES = {
-  cols: [0, 360, 650, 950, 1280],
-  rows: [0, 565, 9999],
+  cols: [0, 380, 675, 910, 1280],
+  rows: [0, 9999],
   sprites: {
-    kennelmaster: { col: 0, h: 2.3, only: 1 },
-    'ossuary-queen': { col: 1, h: 2.5, only: 1 },
-    'foundry-abbot': { col: 2, h: 2.2, only: 1 },
-    'market-saint': { col: 3, h: 2.5, only: 1 },
+    kennelmaster: { col: 0, h: 2.3, only: 1, flip: true },
+    'ossuary-queen': { col: 1, h: 2.5, only: 1, flip: true },
+    'foundry-abbot': { col: 2, h: 2.2, only: 1, flip: true },
+    'market-saint': { col: 3, h: 2.5, only: 1, flip: true },
   },
 };
 // Parts: explicit source boxes [x0, y0, x1, y1] (components whose centroid falls inside are kept) and the longest
@@ -165,28 +163,8 @@ async function run(file, job) {
       const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(img, 0, 0);
       const px = g.getImageData(0, 0, W, H).data;
-      // key: green-dominant pixels are background; despill the rest (or flood a flat background colour)
+      // key: green-dominant pixels are background; despill the rest
       const fg = new Uint8Array(W * H);
-      if (job.flood) {
-        const [br, bgc, bb, tol, maxY] = job.flood;
-        const near = (i, t) => Math.abs(px[i * 4] - br) + Math.abs(px[i * 4 + 1] - bgc) + Math.abs(px[i * 4 + 2] - bb) < t;
-        const bgm = new Uint8Array(W * H);
-        const st = [];
-        for (let x = 0; x < W; x++) st.push(x, (H - 1) * W + x);
-        for (let y = 0; y < H; y++) st.push(y * W, y * W + W - 1);
-        while (st.length) {
-          const i = st.pop();
-          if (bgm[i] || !near(i, tol)) continue;
-          bgm[i] = 1;
-          const x = i % W,
-            y = (i / W) | 0;
-          if (x > 0) st.push(i - 1);
-          if (x < W - 1) st.push(i + 1);
-          if (y > 0) st.push(i - W);
-          if (y < H - 1) st.push(i + W);
-        }
-        for (let i = 0; i < W * H; i++) fg[i] = bgm[i] || near(i, tol * 0.45) || ((i / W) | 0) >= maxY ? 0 : 1;
-      } else
       for (let i = 0; i < W * H; i++) {
         const r = px[i * 4],
           gg = px[i * 4 + 1],
@@ -397,7 +375,7 @@ try {
       }
     };
     for (const [file, bodies] of Object.entries(BODY_SHEETS)) save(await run(file, { bodies }), REF);
-    save(await run('19-elites.png', { dir: CONCEPT, flood: [18, 8, 40, 30, 565], bodies: ELITES, ref: 64 }), 64);
+    save(await run('55-boss-elites-v2.png', { bodies: ELITES, ref: 64 }), 64);
     for (const [file, parts] of Object.entries(PARTS)) {
       const ref = file.startsWith('46') ? 48 : REF;
       save(await run(file, { parts, ref }), ref);

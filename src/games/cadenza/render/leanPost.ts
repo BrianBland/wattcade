@@ -48,7 +48,7 @@ void main() {
 const FINAL = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom; uniform vec2 uBloomTexel;
 uniform float uBloom; uniform float uAberr; uniform float uHurt; uniform float uGray; uniform float uTime; uniform float uVignette; uniform float uScan;
-uniform vec3 uFlashCol; uniform float uFlash;
+uniform vec3 uFlashCol; uniform float uFlash; uniform float uFade;
 varying vec2 vUv;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(uTime * 0.618)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
@@ -64,6 +64,7 @@ void main() {
   vec2 h = uBloomTexel * 0.5;
   vec3 b = texture2D(tBloom, uv + h).rgb + texture2D(tBloom, uv - h).rgb + texture2D(tBloom, uv + vec2(h.x, -h.y)).rgb + texture2D(tBloom, uv - vec2(h.x, -h.y)).rgb;
   c += b * (0.25 * 2.4 * uBloom); // matched by eye to the old UnrealBloom chain at the same strength
+  c *= uFade; // stage changes dip through dark
   // grade: a toe that keeps blacks black (silhouettes read as cut-outs), then a little extra saturation
   c = c * c / (c + 0.03);
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
@@ -85,7 +86,7 @@ const LEVELS = 5; // quarter … sixty-fourth resolution
 /** Weight of each level's own detail as the upsample climbs back (tight core … wide haze). */
 const BASE = [0.7, 0.8, 0.7, 0.45] as const;
 
-export interface LeanPostSettings { bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color }
+export interface LeanPostSettings { bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color; /** 0..1 brightness (stage transitions). */ fade?: number }
 
 export class LeanPost {
   private scene: THREE.WebGLRenderTarget;
@@ -106,7 +107,7 @@ export class LeanPost {
     this.fin = mat(FINAL, {
       tScene: { value: this.scene.texture }, tBloom: { value: null }, uBloomTexel: { value: new THREE.Vector2() },
       uBloom: { value: 0.5 }, uAberr: { value: 0.0015 }, uHurt: { value: 0 }, uGray: { value: 0 }, uTime: { value: 0 }, uVignette: { value: 0.9 }, uScan: { value: 0.05 },
-      uFlashCol: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 },
+      uFlashCol: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 }, uFade: { value: 1 },
     }, true);
   }
   /** Drawing-buffer pixels (the canvas size, already scaled by the pixel ratio). */
@@ -119,7 +120,7 @@ export class LeanPost {
   set(o: LeanPostSettings) {
     const u = this.fin.uniforms;
     u.uBloom.value = o.bloom; u.uAberr.value = o.aberr; u.uHurt.value = o.hurt; u.uTime.value = o.time; u.uGray.value = o.gray ?? 0;
-    u.uFlash.value = o.flash ?? 0; if (o.flashColor) (u.uFlashCol.value as THREE.Color).copy(o.flashColor);
+    u.uFlash.value = o.flash ?? 0; u.uFade.value = o.fade ?? 1; if (o.flashColor) (u.uFlashCol.value as THREE.Color).copy(o.flashColor);
   }
   private pass(m: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     this.quad.material = m; this.renderer.setRenderTarget(target); this.quad.render(this.renderer);

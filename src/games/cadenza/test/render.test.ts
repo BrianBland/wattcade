@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { estimatedAnalysis } from '../../../media/online/rolling';
 import { buildTimeline } from '../../../media/mix/timeline';
@@ -105,4 +105,19 @@ it('art pass road: obsidian deck, ladders, a gate per phrase in the window, tunn
   road.update(66); expect(shown()).toBeGreaterThan(5);
   road.group.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array as ArrayLike<number>).every(Number.isFinite)).toBe(true); });
   disposeObjects(road.group); road.dispose();
+});
+
+describe('stage transitions', () => {
+  it('dip through dark across a stage change and are untouched elsewhere', async () => {
+    const { stageFade } = await import('../render/stages');
+    expect(stageFade(100, 120)).toBe(1);
+    expect(stageFade(119.5, 120)).toBe(1);
+    expect(stageFade(120, 120)).toBeCloseTo(0.15, 5); // darkest on the boundary
+    expect(stageFade(119.8, 120)).toBeGreaterThan(0.15);
+    expect(stageFade(120.4, 120)).toBeGreaterThan(0.15);
+    expect(stageFade(120.4, 120)).toBeLessThan(1);
+    expect(stageFade(121, 120)).toBe(1);
+    expect(stageFade(120, 120, 0.5)).toBeCloseTo(0.5, 5);
+    expect(stageFade(120, 120, 0)).toBe(1);
+  });
 });

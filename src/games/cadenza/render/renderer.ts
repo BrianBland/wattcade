@@ -10,7 +10,7 @@ import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
-import { makeStage, stageFor, type Stage, type StageKind } from './stages';
+import { makeStage, stageFade, stageFor, type Stage, type StageKind } from './stages';
 import { Craft, isCraftKind } from './craft';
 import { chimeRatio } from './chime';
 import { selectedShip, type ShipId } from '../ships';
@@ -408,9 +408,18 @@ export class CadenzaRenderer implements GameRenderer {
     this.stage!.follow(this.camera, this.fr.f, tNow);
 
     const launchDamp = 1 - 0.35 * roll;
+    // art pass: dip through dark where the next song brings a different stage
+    let fade = 1;
+    if (s.art && !s.menu) {
+      const zs = t.zones, zi = zoneIndexAt(t, p), cur = zs[zi]?.song ?? 0, depth = reduced ? 0.5 : 0.85;
+      let n = zi; while (n < zs.length && zs[n].song === cur) n++; // first zone of the next song
+      let c0 = zi; while (c0 > 0 && zs[c0 - 1].song === cur) c0--;  // first zone of this song
+      if (n < zs.length && stageFor(t, zs[n].song) !== this.stageKind) fade = Math.min(fade, stageFade(p, zs[n].t0, depth));
+      if (c0 > 0 && stageFor(t, zs[c0 - 1].song) !== this.stageKind) fade = Math.min(fade, stageFade(p, zs[c0].t0, depth));
+    }
     this.leanFlash = Math.max(0, this.leanFlash - dt / 0.35);
     (this.useLean ? this.lean! : this.post).set({
-      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor,
+      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor, fade,
       bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
       aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * camFx.aberrScale,
       hurt: this.hurt * camFx.flashScale, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),

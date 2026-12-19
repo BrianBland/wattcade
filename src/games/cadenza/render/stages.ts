@@ -26,6 +26,18 @@ export function stageFor(track: Pick<Track, 'durationS'>, song: number): StageKi
   return STAGE_ORDER[(Math.max(0, song) + offset) % STAGE_ORDER.length];
 }
 
+/**
+ * Brightness (0..1) around a stage change at the song boundary `edge` (program s): dips over the last 0.4 s of the old
+ * stage and recovers over the first 0.8 s of the new one, so the swap reads as a cut through dark, not a pop.
+ * `depth` is how dark it gets (0 = no dip).
+ */
+export function stageFade(p: number, edge: number, depth = 0.85): number {
+  const d = p - edge;
+  if (d < -0.4 || d > 0.8) return 1;
+  const k = d < 0 ? (d + 0.4) / 0.4 : 1 - d / 0.8;
+  return 1 - depth * k * k * (3 - 2 * k);
+}
+
 /** What a stage needs each frame besides the shared uniforms. */
 export interface StageFrame { p: number; phase: 'build' | 'launch' | 'drop' | 'break' | 'other'; since: number; onsets: ReadonlyArray<MediaOnset>; /** City tower stretch scale (tunable `cityStretch`). */ stretch?: number }
 export interface Stage {
@@ -206,14 +218,18 @@ void main() {
   c += mix(glow, vec3(1.0, 0.07, 0.03), uBuild) * exp(-max(el, 0.0) * tight) * (0.2 + 0.14 * uBands.x + 0.1 * uBeat);
   c += uAcc * exp(-pow((el - 0.16) * 8.0, 2.0)) * 0.05;
   // drop: colour wheel of god rays bursts out from behind the eclipse
-  vec3 d = normalize(vDir - uCentre * dot(vDir, uCentre));
-  vec3 rt = normalize(cross(uCentre, vec3(0.0, 1.0, 0.0))), up = cross(rt, uCentre);
-  float a = atan(dot(d, up), dot(d, rt)), dist = acos(clamp(dot(vDir, uCentre), -1.0, 1.0));
-  float ray = pow(clamp(0.5 + 0.5 * sin(a * 14.0 + uTime * 0.7), 0.0, 1.0), 5.0) + 0.6 * pow(clamp(0.5 + 0.5 * sin(a * 23.0 - uTime * 1.1), 0.0, 1.0), 9.0);
-  vec3 hue = mix(uAcc, hue2rgb(fract(a / 6.2831853 + uTime * 0.07)), 0.25 * uAcid);
-  c += hue * ray * exp(-dist * 2.6) * smoothstep(0.1, 0.24, dist) * uDrop * (0.11 + 0.22 * uHits.y + 0.07 * uBands.y);
+  float dist = acos(clamp(dot(vDir, uCentre), -1.0, 1.0));
+  // (the costly layers are skipped where they cannot show: no drop, too far from the sun, outside the aurora band)
+  if (uDrop > 0.001 && dist < 1.6) {
+    vec3 d = normalize(vDir - uCentre * dot(vDir, uCentre));
+    vec3 rt = normalize(cross(uCentre, vec3(0.0, 1.0, 0.0))), up = cross(rt, uCentre);
+    float a = atan(dot(d, up), dot(d, rt));
+    float ray = pow(clamp(0.5 + 0.5 * sin(a * 14.0 + uTime * 0.7), 0.0, 1.0), 5.0) + 0.6 * pow(clamp(0.5 + 0.5 * sin(a * 23.0 - uTime * 1.1), 0.0, 1.0), 9.0);
+    vec3 hue = uAcid > 0.0 ? mix(uAcc, hue2rgb(fract(a / 6.2831853 + uTime * 0.07)), 0.25 * uAcid) : uAcc;
+    c += hue * ray * exp(-dist * 2.6) * smoothstep(0.1, 0.24, dist) * uDrop * (0.11 + 0.22 * uHits.y + 0.07 * uBands.y);
+  }
   // drop: aurora curtains open the sky (mids drive them)
-  for (int i = 0; i < 3; i++) {
+  if (uDrop > 0.001 && el > 0.1 && el < 0.8) for (int i = 0; i < 3; i++) {
     float fi = float(i);
     float h = 0.2 + 0.085 * fi + 0.055 * sin(az * 3.0 + uTime * 0.6 + fi * 2.0) + 0.028 * sin(az * 9.0 - uTime * 0.9 + fi);
     float curtain = smoothstep(h - 0.012, h + 0.004, el) * exp(-max(0.0, el - h) * 11.0);
@@ -318,11 +334,12 @@ void main() {
   // every kick sends a shockwave ring out of the speaker, big enough to leave the frame
   for (int i = 0; i < 6; i++) {
     float age = uKicks[i].x, s = uKicks[i].y;
+    if (s <= 0.0 || age > 2.0) continue;
     float rad = 0.07 + age * 0.75;
     c += mix(col, uAcc, clamp(age * 1.6, 0.0, 1.0)) * exp(-abs(dist - rad) * (110.0 - 60.0 * clamp(age, 0.0, 1.0))) * exp(-age * 3.2) * s * 1.1;
   }
-  // drop: aurora ribbons in the opened sky
-  for (int i = 0; i < 2; i++) {
+  // drop: aurora ribbons in the opened sky (only where they can show)
+  if (uDrop > 0.001 && el > 0.15 && el < 0.85) for (int i = 0; i < 2; i++) {
     float fi = float(i);
     float h = 0.22 + 0.13 * fi + 0.07 * sin(az * 2.5 + uTime * 0.5 + fi * 3.0) + 0.03 * sin(az * 8.0 - uTime + fi);
     float band = smoothstep(h - 0.015, h, el) * exp(-max(0.0, el - h) * 9.0);

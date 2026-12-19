@@ -745,7 +745,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (tm.unbreakablePeloton && wardBlocks % 3 === 0) {
         P.rally = Math.max(P.rally, rallyDur() * 0.65);
         pelotonThornsUntil = t + 3;
-        toast('Unbreakable Peloton! Free Rally + 2.5× Thorns', '#ffd84a');
+        toast('Peloton! Free Rally + Thorns', '#ffd84a');
         addFx({ kind: 'levelup', x: P.x, y: P.y, life: 0.9, color: '#ffd84a', r: 2.2 });
       }
       return;
@@ -851,7 +851,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const before = isArchetypeUnlocked('grimpeur', { bestFloor: bestFloor, climbs: Math.max(0, climbsTotal - 1) });
     const now = isArchetypeUnlocked('grimpeur', unlockProgress());
     if (!before && now) {
-      toast('NEW HERO UNLOCKED: The Grimpeur (Climber)!', '#ff6e5a');
+      toast('Grimpeur unlocked! New climber hero', '#ff6e5a');
       addFx({ kind: 'banner', x: P.x, y: P.y, life: 3.5, color: '#ff6e5a', text: 'THE GRIMPEUR UNLOCKED!' });
       cue('unlock');
       return true;
@@ -1714,7 +1714,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     ergCurseSpinT = 0;
     cue('curse');
     addFx({ kind: 'banner', x: P.x, y: P.y, life: 3, color: d.color, text: `${d.name}: ${d.desc}` });
-    toast(`${d.name}! +50% coins & XP while it lasts. ${erg ? `Spin ${dirCfg().spinRpm}+ rpm for 5s` : 'Sprint'} to break it.`, d.color);
+    toast(`${d.name}! +50% loot. ${erg ? `Spin ${dirCfg().spinRpm}+ 5s` : 'Sprint'} to break`, d.color);
     ctx.emit({ type: 'curse', data: { kind, floor } });
   }
   function curseUpdate(dt: number, bike: Readonly<BikeState>) {
@@ -2488,7 +2488,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     floor++;
     bestFloor = Math.max(bestFloor, floor);
     if (!hadGrimpeur && isArchetypeUnlocked('grimpeur', unlockProgress())) {
-      toast('NEW HERO UNLOCKED: The Grimpeur (Climber)!', '#ff6e5a');
+      toast('Grimpeur unlocked! New climber hero', '#ff6e5a');
       addFx({ kind: 'banner', x: P.x, y: P.y, life: 3.5, color: '#ff6e5a', text: 'THE GRIMPEUR UNLOCKED!' });
     }
     P.potions = potionCap();

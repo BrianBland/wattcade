@@ -147,7 +147,7 @@ describe('Purgatour P0 regressions', () => {
       if (curseStartTick < 0 && snap.curse) {
         curseStartTick = i;
         // The toast names the archetype's real spin mark (Rouleur 95), not a flat 100.
-        sawCurseToast = snap.toasts.some((t: any) => t.text.includes(`Spin ${ARCHETYPES.rouleur.director.spinRpm}+ rpm for 5s`));
+        sawCurseToast = snap.toasts.some((t: any) => t.text.includes(`Spin ${ARCHETYPES.rouleur.director.spinRpm}+ 5s`));
       }
       if (curseStartTick >= 0 && !snap.curse && snap.toasts.some((t: any) => /shattered/i.test(t.text))) {
         shattered = true;

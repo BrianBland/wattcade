@@ -151,6 +151,8 @@ export interface DungeonSnapshot {
     invuln: boolean; onSwamp: boolean; speedMult: number; moving: boolean; rolling: boolean; warded: boolean; rallied: boolean; hurt: number;
     secondWind: number; secondWindFlash: number; // Second Wind ready 0..1; flash 1->0 after it fires
     firedUpLeft?: number;
+    /** ERG only: progress toward the next cadence surge (the ERG rider's sprint), its rest, and whether cadence has dropped to re-arm it. */
+    ergSurge?: { frac: number; cdLeft: number; armed: boolean } | null;
     level: number; xp: number; xpNext: number; coins: number; bank: number;
     unspentSP: number;
     blazingHalo?: boolean; turbineShock?: boolean; bulletTime?: boolean; mountainKing?: boolean; caldera?: boolean; phantom?: boolean;

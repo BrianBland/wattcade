@@ -224,6 +224,10 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }])) as Record<Seg, { erg: () => number; grade: () => number }>;
   const ambushN = tn.num('ambushEnemies', 4, 1, 12, 1);
   const ergSurge = tn.num('ergBossSurge', 1.15, 0.8, 2, 0.05);
+  const ergSpinRpm = tn.num('ergSpinSurgeRpm', 100, 80, 140, 1, 'ERG: cadence that counts as a sprint when held (sprints need gears, ERG riders spin instead)');
+  const ergSpinHold = tn.num('ergSpinSurgeHoldS', 5, 1, 20, 0.5, 'ERG: seconds at the surge cadence for one sprint');
+  const ergSpinCd = tn.num('ergSpinSurgeCdS', 30, 0, 180, 1, 'ERG: rest between cadence surges (and cadence must drop 6 rpm under the mark first)');
+  const ergSpinMinFtp = tn.num('ergSpinSurgeMinFtp', 0.5, 0, 1.5, 0.05, 'ERG: power (x FTP) a cadence surge needs, so a free-spinning trainer never counts');
   const spinGoodFrac = tn.num('spinupGoodFrac', 0.5, 0, 1, 0.05);
   const campGrade = tn.num('gradeCamp', 0, -5, 10, 0.5);
   const terrainGrade = tn.num('gradeTerrain', 1, 0, 10, 0.5);
@@ -341,6 +345,20 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   let bestFind: Weapon | Gear = weapon;
   const tapped: ActionId[] = [];
   let lastRate = 1, lastSprints = ctx.bike().sprintCount;
+  // ERG riders cannot sprint against a held wattage: a held cadence surge is their sprint for every sprint hook.
+  let ergSurges = 0, ergSpinT = 0, ergSpinCdLeft = 0, ergSpinArmed = true;
+  const sprintsOf = (bike: Readonly<BikeState>) => bike.sprintCount + ergSurges;
+  function ergSpinUpdate(dt: number, bike: Readonly<BikeState>) {
+    if (!erg) { ergSpinT = 0; return; }
+    ergSpinCdLeft = Math.max(0, ergSpinCdLeft - dt);
+    const rpm = ergSpinRpm();
+    if (bike.cadence3s < rpm - 6) ergSpinArmed = true;
+    const on = ergSpinArmed && ergSpinCdLeft <= 0 && bike.cadence3s >= rpm && bike.ftpFraction >= ergSpinMinFtp();
+    ergSpinT = on ? ergSpinT + dt : Math.max(0, ergSpinT - dt);
+    if (ergSpinT < ergSpinHold()) return;
+    ergSurges++; ergSpinT = 0; ergSpinArmed = false; ergSpinCdLeft = ergSpinCd();
+    toast('Cadence surge! Fired Up', '#ffd84a');
+  }
   const cds: Record<ActionId, Cooldown> = { strike: { left: 0, total: 1 }, ward: { left: 0, total: 1 }, rally: { left: 0, total: 1 }, potion: { left: 0, total: 1 } };
   const CD_KEYS = Object.keys(cds) as ActionId[];
   const xpNext = (L: number) => Math.round(40 * Math.pow(1.37, L - 1));
@@ -1652,7 +1670,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (s.kind === 'fury' && Math.min(5, bike.powerZone) >= 3) s.progress += dt / 20;
       if (s.kind === 'whirl' && bike.cadence3s >= whirlRpm()) s.progress += dt / 15;
       if (s.kind === 'endurance' && bike.effortZone === 2) s.progress += dt / (SHRINES.endurance.window * 0.85);
-      if (s.kind === 'sprint') s.progress = (bike.sprintCount - s.s0) / 2;
+      if (s.kind === 'sprint') s.progress = (sprintsOf(bike) - s.s0) / 2;
       s.progress = Math.min(1, s.progress);
       const done = s.kind === 'endurance' ? s.left <= 0 || s.progress >= 1 : s.progress >= 1;
       if (done && (s.kind !== 'endurance' || s.progress > 0.15)) { s.state = 'done'; shrineReward(s); }
@@ -1767,8 +1785,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     sprintingNow = bike.sprinting;
     tickCooldown(swCd, dt, rate);
 
-    if (bike.sprintCount > lastSprints) {
-      lastSprints = bike.sprintCount;
+    ergSpinUpdate(dt, bike);
+    if (sprintsOf(bike) > lastSprints) {
+      lastSprints = sprintsOf(bike);
       firedUpUntil = t + fireS() + tm.firedUpAddS;
       if (tm.z4CritCharges > 0) z4CritCharges = tm.z4CritCharges;
       if (phase === 'run' && sprintHeal() > 0 && P.hp < P.maxHp) { healPlayer(P.maxHp * sprintHeal()); toast('Second breath', '#7dff9a'); }
@@ -2043,8 +2062,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       }
       const sh = shrines.find((s) => s.room === cur.id && s.state === 'idle');
       if (sh) {
-        sh.state = 'active'; sh.left = SHRINES[sh.kind].window; sh.s0 = bike.sprintCount; cue('shrine');
-        toast(`${SHRINES[sh.kind].label} (optional)`, SHRINES[sh.kind].color);
+        sh.state = 'active'; sh.left = SHRINES[sh.kind].window; sh.s0 = sprintsOf(bike); cue('shrine');
+        if (sh.kind === 'sprint' && erg) { ergSpinCdLeft = 0; ergSpinArmed = true; }
+        toast(`${sh.kind === 'sprint' && erg ? `Shrine of Gold: spin ${Math.round(ergSpinRpm())}+ rpm for ${ergSpinHold()}s, twice` : SHRINES[sh.kind].label} (optional)`, SHRINES[sh.kind].color);
       }
       persist();
     }
@@ -2606,6 +2626,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
         invuln: P.invuln > 0, onSwamp: P.onSwamp, speedMult: P.speedMult, moving: P.moving, rolling: P.rollT > 0, warded: P.ward > 0, rallied: P.rally > 0, hurt: t - P.hurtT,
         secondWind: swCd.left <= 0 ? 1 : 1 - swCd.left / swCd.total, secondWindFlash: Math.max(0, 1 - (t - swUsedT) / 2.5),
         firedUpLeft: Math.max(0, firedUpUntil - t),
+        ergSurge: erg ? { frac: clamp(ergSpinT / ergSpinHold(), 0, 1), cdLeft: ergSpinCdLeft, armed: ergSpinArmed } : null,
         level: P.level, xp: P.xp, xpNext: xpNext(P.level), coins: P.coins, bank: Math.round(bankStart + P.coinsEarned),
         unspentSP,
         blazingHalo: tm.blazingHalo, turbineShock: tm.turbineShock,
@@ -2703,9 +2724,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const sh = bossShield();
     const act = shrines.find((s) => s.state === 'active');
     const sprintW = `${Math.max(5, Math.round(((ctx.bike().sprintFtp ?? 1.2) * (ctx.profile.ftp || 200)) / 5) * 5)} W+`;
-    const target: GameHud['targetZone'] = sh.shielded ? { min: 4, max: 5, label: bs.cycle === 'exposed' ? (erg ? 'Exposed! Sprint now' : `Exposed! Sprint ${sprintW}`) : 'Big attack: get ready', source: 'power' }
+    const target: GameHud['targetZone'] = sh.shielded ? { min: 4, max: 5, label: bs.cycle === 'exposed' ? (erg ? 'Exposed! Hold the surge' : `Exposed! Sprint ${sprintW}`) : 'Big attack: get ready', source: 'power' }
       : act?.kind === 'fury' ? { min: 3, max: 5, label: 'Shrine: Z3+', source: 'power' }
-      : act?.kind === 'sprint' ? { min: 5, max: 5, label: erg ? 'Shrine: sprint!' : `Shrine: sprint ${sprintW}`, source: 'power' }
+      : act?.kind === 'sprint' ? { min: 5, max: 5, label: erg ? `Shrine: spin ${Math.round(ergSpinRpm())}+ rpm x2` : `Shrine: sprint ${sprintW}`, source: 'power' }
       : act ? { min: 2, max: 2, label: 'Shrine: hold Z2' }
       : paceZone();
     const arch = ARCHETYPES[archetype];
@@ -2715,6 +2736,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       gears: !erg, targetZone: target,
       targetCadence: dir.seg === 'spinup' ? { min: dirCfg().spinRpm, label: 'Spin up!' }
         : act?.kind === 'whirl' ? { min: Math.round(whirlRpm()), label: 'Shrine: spin!' }
+        : act?.kind === 'sprint' && erg ? { min: Math.round(ergSpinRpm()), label: ergSpinCdLeft > 0 || !ergSpinArmed ? 'Ease off, then surge again' : 'Shrine: surge!' }
         : { min: arch.cadenceSweet[0], max: arch.cadenceSweet[1], label: `${arch.shortName} cadence` },
     };
   }

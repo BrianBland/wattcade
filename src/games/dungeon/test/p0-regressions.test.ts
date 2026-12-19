@@ -18,7 +18,7 @@ class TriggerInput {
 
 describe('Purgatour P0 regressions', () => {
   afterEach(() => {
-    for (const k of ['test-erg-spin105', 'test-erg-exposed']) delete SCRIPTS[k];
+    for (const k of ['test-erg-spin105', 'test-erg-exposed', 'test-erg-surges']) delete SCRIPTS[k];
   });
   it('treats only initial pre-run Camp as inMenu and locks post-death Camp inputs during the DNF banner', () => {
     const reg = new TuningRegistry({ profileId: 'p0-camp' });
@@ -156,6 +156,35 @@ describe('Purgatour P0 regressions', () => {
     expect(sawCurseToast).toBe(true);
     expect(shattered).toBe(true);
   });
+
+  it('gives ERG riders a cadence surge as their sprint, with a rest and re-arm, and nothing free in Grade', () => {
+    const firedUps = (script: string, erg: boolean) => {
+      const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script }, seed: 5, simOpts: { skipCamp: true, erg, invulnerable: true, skills: 'none' }, tuningRegistry: new TuningRegistry({ profileId: `p0-surge-${script}-${erg}` }) });
+      const starts: number[] = [];
+      let prev = 0, sawGauge = false;
+      for (let i = 0; i < 30 * 60 * 3; i++) {
+        s.step(1);
+        const p = (s.sim.snapshot() as any).player;
+        // A fresh surge re-starts Fired Up at full length, so count jumps in the time left.
+        if (p.firedUpLeft > prev + 1) starts.push(i);
+        prev = p.firedUpLeft;
+        if (p.ergSurge && p.ergSurge.frac > 0.3) sawGauge = true;
+        if (!erg) expect(p.ergSurge).toBeNull();
+      }
+      return { starts, sawGauge };
+    };
+    SCRIPTS['test-erg-spin105'] = { ...SCRIPTS.z2, name: 'test-erg-spin105', cadence: () => 105 };
+    const steady = firedUps('test-erg-spin105', true);
+    expect(steady.starts.length).toBe(1); // held high cadence never re-arms: one surge, not a stream of them
+    expect(steady.starts[0]).toBeLessThan(30 * 15);
+    expect(steady.sawGauge).toBe(true);
+    expect(firedUps('test-erg-spin105', false).starts.length).toBe(0); // Grade riders must really sprint
+
+    SCRIPTS['test-erg-surges'] = { ...SCRIPTS.z2, name: 'test-erg-surges', cadence: (t) => (t % 40 < 12 ? 106 : 84) };
+    const rep = firedUps('test-erg-surges', true);
+    expect(rep.starts.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < rep.starts.length; i++) expect(rep.starts[i] - rep.starts[i - 1]).toBeGreaterThanOrEqual(30 * 30);
+  }, 30000);
 
   it('drives ERG wattage from active shrines and requires ERG surge power for Exposed x2 boss damage', () => {
     const profile = testProfile(); // FTP 200

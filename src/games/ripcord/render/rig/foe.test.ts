@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
+import { resample, splitRGBA, type Raw } from './foeArt';
+import { RECIPES, procOf } from './foeBits';
+import { floorUnder, Gore } from './foeGore';
+import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
+import { M, Pix } from './foePix';
+
+const solids: Solid[] = [
+  { id: 1, kind: 'floor', x0: -5, x1: 5, top: 0, bottom: -2, variant: 0 },
+  { id: 2, kind: 'ledge', x0: 1, x1: 3, top: 2, bottom: 1.6, variant: 0 },
+];
+const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
+const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
+  t,
+  level,
+  hero: { x: -2, y: 0, vx: 0, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
+  strikes,
+  foes: [],
+  camera: { x: 0, y: 1, zoom: 100, shakeX: 0, shakeY: 0, roll: 0 },
+  speed: 0,
+  freeze,
+});
+const foe = (id: number, kind: FoePlace['kind'], reaction: FoePlace['reaction'] = 'dead'): FoePlace => ({ id, kind, x: 0, y: 0, solidId: 1, facing: -1, reaction, reactionS: 0 });
+
+describe('pixel rasteriser', () => {
+  it('fills, shades and outlines a part', () => {
+    const p = new Pix(20, 20, 10, 18, 10);
+    p.next().oval(M.gold, 0, -0.8, 0.5, 0.5);
+    expect(p.filled()).toBeGreaterThan(50);
+    const rgba = p.finish();
+    // a pixel just outside the disc is the gold ramp's outline colour, the centre is not
+    const at = (x: number, y: number) => [rgba[(y * 20 + x) * 4], rgba[(y * 20 + x) * 4 + 3]];
+    expect(at(10, 10)[1]).toBe(255);
+    expect(at(10, 4)).toEqual([0x2a, 255]); // top outline (row above the disc)
+    expect(at(0, 0)[1]).toBe(0);
+  });
+  it('splits along a cut and paints the gore face', () => {
+    const p = new Pix(20, 20, 10, 20, 10);
+    p.next().rect(M.porc, -0.5, -2, 1, 2);
+    const top = p.split(0, -1, 10, 10, 1);
+    const bot = p.split(0, -1, 10, 10, -1);
+    expect(top.n + bot.n).toBe(p.filled());
+    expect(top.py).toBeLessThan(10);
+    expect(bot.py).toBeGreaterThan(10);
+    const faces = [M.blood, M.gold];
+    expect(faces).toContain(top.pix.mat[9 * 20 + 10]);
+  });
+  it('every look paints every animation frame inside its box', () => {
+    for (const look of Object.keys(SPECS) as Look[])
+      for (const anim of Object.keys(FRAMES) as Anim[])
+        for (let f = 0; f < FRAMES[anim]; f++) {
+          const p = paintFoe(look, { anim, f, armor: true, id: 3 }, 32);
+          expect(p.filled(), `${look} ${anim} ${f}`).toBeGreaterThan(200);
+          let edge = 0;
+          for (let x = 0; x < p.w; x++) edge += (p.mat[x] ? 1 : 0) + (p.mat[(p.h - 1) * p.w + x] ? 1 : 0);
+          for (let y = 0; y < p.h; y++) edge += (p.mat[y * p.w] ? 1 : 0) + (p.mat[y * p.w + p.w - 1] ? 1 : 0);
+          expect(edge, `${look} ${anim} ${f} touches the box edge`).toBeLessThan(12);
+        }
+  });
+});
+
+describe('cutout resampling', () => {
+  const raw: Raw = { data: new Uint8ClampedArray(40 * 40 * 4), w: 40, h: 40, ax: 20, ay: 40, ref: 40, cx: 20 };
+  for (let y = 10; y < 40; y++)
+    for (let x = 10; x < 30; x++) raw.data.set([200, 100, 50, 255], (y * 40 + x) * 4);
+  it('downsamples with a hard alpha edge and a 1-px outline', () => {
+    const r = resample(raw, 0.5);
+    expect(r.w).toBe(22);
+    const alphas = new Set<number>();
+    for (let i = 3; i < r.data.length; i += 4) alphas.add(r.data[i]);
+    expect([...alphas].sort()).toEqual([0, 254, 255]);
+    expect(r.ay).toBe(21);
+  });
+  it('flash paints the body white', () => {
+    const r = resample(raw, 0.5, 'flash');
+    const k = (15 * r.w + 10) * 4;
+    expect([r.data[k], r.data[k + 3]]).toEqual([250, 255]);
+  });
+  it('splits with a centroid on the kept side', () => {
+    const r = resample(raw, 1, 'plain', false);
+    const up = splitRGBA(r.data, r.w, r.h, 20, 25, 0, -1, 1);
+    const dn = splitRGBA(r.data, r.w, r.h, 20, 25, 0, -1, -1);
+    expect(up.py).toBeLessThan(25);
+    expect(dn.py).toBeGreaterThan(25);
+  });
+});
+
+describe('gore world', () => {
+  it('cleaves halves that fly, land on the floor and splatter decals', () => {
+    const g = new Gore();
+    const st: Strike = { id: 1, kind: 'sweep', startAt: 0, contactAt: 0, endAt: 0.3, weight: 3, victims: [7] };
+    g.kill(foe(7, 'monk'), frame(0, [st]), false, 32);
+    expect(g.count().bodies).toBe(2);
+    expect(g.count().pieces).toBeGreaterThan(5);
+    const top = g.bodies[0];
+    expect(top.vx).toBeGreaterThan(2); // flies away from the hero (on the left)
+    for (let i = 1; i <= 180; i++) g.advance(frame(i / 60));
+    expect(g.count().decals).toBeGreaterThan(3);
+    for (const b of g.bodies) expect(b.y).toBeGreaterThanOrEqual(-0.05); // never through the floor
+    expect(g.decals.every((d) => d.solid === 1 || d.solid === 2)).toBe(true);
+  });
+  it('shatter kinds have no halves; heavier strikes throw more', () => {
+    const g = new Gore();
+    g.kill(foe(1, 'wraith'), frame(0), false, 32);
+    expect(g.bodies.filter((b) => !b.pop).length).toBe(0);
+    const light = new Gore(),
+      heavy = new Gore();
+    light.kill(foe(2, 'brute'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 1, victims: [2] }]), false, 32);
+    heavy.kill(foe(2, 'brute'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 3, victims: [2] }]), false, 32);
+    expect(heavy.count().drops).toBeGreaterThan(light.count().drops);
+  });
+  it('freezes during hitstop and stays bounded under a massacre', () => {
+    const g = new Gore();
+    g.kill(foe(3, 'knight'), frame(0), true, 32);
+    g.advance(frame(0));
+    const x0 = g.bodies[0].x;
+    g.advance(frame(0.05, [], 0.1));
+    expect(g.bodies[0].x).toBe(x0);
+    for (let i = 0; i < 400; i++) {
+      g.kill(foe(100 + i, (['monk', 'hound', 'brute', 'knight'] as const)[i % 4]), frame(i * 0.02), i % 2 === 0, 32);
+      g.advance(frame(i * 0.02 + 0.01));
+    }
+    const c = g.count();
+    expect(c.bodies).toBeLessThanOrEqual(40 + 2);
+    expect(c.pieces).toBeLessThanOrEqual(170);
+    expect(c.drops).toBeLessThanOrEqual(420);
+    expect(c.decals).toBeLessThanOrEqual(280);
+  });
+  it('finds the floor below, not the ledge above', () => {
+    expect(floorUnder(level, 2, 1)?.id).toBe(1);
+    expect(floorUnder(level, 2, 2.5)?.id).toBe(2);
+    expect(floorUnder(level, 9, 5)).toBeNull();
+  });
+  it('every recipe piece has a procedural stand-in', () => {
+    for (const r of Object.values(RECIPES)) for (const [n] of r.bits) expect(procOf(n)).toBeTruthy();
+  });
+});

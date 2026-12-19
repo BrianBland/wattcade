@@ -1,0 +1,300 @@
+// RIPCORD v3 Bestiary harness: every foe kind through every reaction on a two-tier test platform, drawn into a
+// low-res pixel stage and scaled up nearest-neighbour (as the run renderer will).
+//   /dev/ripcord-foes.html            showcase loop (idle → advance → attack → flinch → launched → cleaved)
+//   ?manual=1                          time moves only on window.__advance(ms) (strip capture)
+//   ?sheet=1                           every pose frame of every kind, for close inspection
+//   ?perf=1                            15 foes + continuous deaths; window.__perf = { avg, p95, frames } ms/frame
+//   ?boss=1                            the Archbishop and the four elites through their hit reactions
+//   &px=3&u=36                         screen px per art px, art px per world unit
+import type { FoePlace, FoeReaction, Level, LevelChunk, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
+import type { Kind } from '../src/games/ripcord/sim/types';
+import { drawFoe, drawFoeFx } from '../src/games/ripcord/render/rig';
+import { gore } from '../src/games/ripcord/render/rig/foe';
+import { loadFoeArt } from '../src/games/ripcord/render/rig/foeArt';
+if (!q0().get('procedural')) await loadFoeArt();
+function q0() { return new URLSearchParams(location.search); }
+import { FRAMES, paintFoe, SPECS, type Anim, type Look } from '../src/games/ripcord/render/rig/foeKinds';
+import { foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
+import { drawBossRig, type BossLook } from '../src/games/ripcord/render/rig/foeBoss';
+
+const q = new URLSearchParams(location.search);
+const PX = Number(q.get('px') ?? 3);
+const U = Number(q.get('u') ?? 36);
+const W = innerWidth,
+  H = innerHeight;
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+canvas.width = W;
+canvas.height = H;
+const out = canvas.getContext('2d')!;
+out.imageSmoothingEnabled = false;
+const stage = document.createElement('canvas');
+stage.width = Math.ceil(W / PX);
+stage.height = Math.ceil(H / PX);
+const g = stage.getContext('2d')!;
+g.imageSmoothingEnabled = false;
+const hud = document.getElementById('hud')!;
+
+// ---------- test level: two tiers with chasms ----------
+const solids: Solid[] = [
+  { id: 1, kind: 'ledge', x0: -2, x1: 4.3, top: 3.3, bottom: 2.75, variant: 0 },
+  { id: 2, kind: 'ledge', x0: 5.0, x1: 12.5, top: 3.3, bottom: 2.75, variant: 1 },
+  { id: 3, kind: 'floor', x0: -2, x1: 3.0, top: 0, bottom: -3, variant: 2 },
+  { id: 4, kind: 'floor', x0: 4.2, x1: 7.6, top: 0, bottom: -3, variant: 3 },
+  { id: 5, kind: 'floor', x0: 8.6, x1: 14, top: 0, bottom: -3, variant: 4 },
+];
+const chunk: LevelChunk = { x0: -10, x1: 30, solids, features: [], district: 'test', seed: 1 };
+const level: Level = {
+  span: () => [chunk],
+  groundAt: (x) => Math.max(-Infinity, ...solids.filter((s) => x >= s.x0 && x <= s.x1).map((s) => s.top)),
+};
+const cam = { x: 5.5, y: 2.1 };
+const toStage = (x: number, y: number): [number, number] => [stage.width / 2 + (x - cam.x) * U, stage.height * 0.5 - (y - cam.y) * U];
+
+function back() {
+  const grd = g.createLinearGradient(0, 0, 0, stage.height);
+  grd.addColorStop(0, '#2a1840');
+  grd.addColorStop(1, '#120a1f');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, stage.width, stage.height);
+  for (const s of solids) {
+    const [x0, y0] = toStage(s.x0, s.top);
+    const [x1, y1] = toStage(s.x1, s.bottom);
+    const X0 = Math.round(x0),
+      Y0 = Math.round(y0),
+      w = Math.round(x1 - x0),
+      h = Math.round(y1 - y0);
+    g.fillStyle = '#2b2238';
+    g.fillRect(X0, Y0, w, h);
+    g.fillStyle = '#4a3d5e';
+    g.fillRect(X0, Y0, w, 2);
+    g.fillStyle = '#1a1226';
+    for (let x = X0 + ((s.id * 7) % 11); x < X0 + w; x += 12) g.fillRect(x, Y0 + 3, 1, Math.min(h - 3, 8));
+    for (let y = Y0 + 10; y < Y0 + h; y += 9) g.fillRect(X0, y, w, 1);
+  }
+}
+
+// ---------- showcase script ----------
+const LOOKS: Array<{ kind: Kind; id: number; x: number; y: number }> = [
+  { kind: 'monk', id: 3, x: 1.0, y: 3.3 },
+  { kind: 'monk', id: 2, x: 2.9, y: 3.3 }, // acolyte (id % 3 === 2)
+  { kind: 'knight', id: 6, x: 6.0, y: 3.3 },
+  { kind: 'hound', id: 9, x: 8.1, y: 3.3 },
+  { kind: 'wraith', id: 12, x: 10.4, y: 3.3 },
+  { kind: 'brute', id: 15, x: 1.6, y: 0 },
+  { kind: 'masonry', id: 18, x: 5.2, y: 0 },
+  { kind: 'cage', id: 21, x: 9.6, y: 0 },
+  { kind: 'mirror', id: 24, x: 11.8, y: 0 },
+];
+const KINDS: StrikeKind[] = ['cleave', 'sweep', 'uppercut', 'plunge', 'thrust', 'aerial', 'spin', 'execute', 'cleave'];
+const LOOP = Number(q.get('loop') ?? 4);
+const STEPS: Array<[number, FoeReaction]> = [
+  [0, 'idle'],
+  [0.45, 'advance'],
+  [1.15, 'attack'],
+  [1.9, 'flinch'],
+  [2.25, 'launched'],
+  [2.7, 'dead'],
+];
+function showcase(t: number) {
+  const foes: FoePlace[] = [];
+  const strikes: Strike[] = [];
+  LOOKS.forEach((L, i) => {
+    const lt = t - i * 0.05;
+    let r: FoeReaction = 'idle',
+      at = 0;
+    for (const [s, rr] of STEPS) if (lt >= s) [at, r] = [s, rr];
+    const rs = Math.max(0, lt - at);
+    let x = L.x,
+      y = L.y;
+    if (lt > 0.45) x -= Math.min(0.7, lt - 0.45) * 0.35;
+    let vx = 0,
+      vy = 0,
+      spin = 0;
+    if (r === 'launched') {
+      vx = 1.4;
+      vy = 5.5 - 20 * rs;
+      x += 1.4 * rs;
+      y += 5.5 * rs - 10 * rs * rs;
+      spin = rs * 9;
+    }
+    if (r === 'dead') {
+      const ls = 0.45;
+      x += 1.4 * ls;
+      y += Math.max(0, 5.5 * ls - 10 * ls * ls);
+      vx = 1.4;
+      vy = 5.5 - 20 * ls;
+    }
+    foes.push({ id: L.id, kind: L.kind, x, y, solidId: 0, facing: -1, reaction: r, reactionS: rs, vx, vy, spin });
+    const w = (1 + (i % 3)) as 1 | 2 | 3;
+    strikes.push({ id: i * 2, kind: KINDS[i], startAt: i * 0.05 + 1.7, contactAt: i * 0.05 + 1.9, endAt: i * 0.05 + 2.1, weight: 1, victims: [L.id] });
+    strikes.push({ id: i * 2 + 1, kind: KINDS[i], startAt: i * 0.05 + 2.5, contactAt: i * 0.05 + 2.7, endAt: i * 0.05 + 2.9, weight: w, victims: [L.id] });
+  });
+  return { foes, strikes: strikes.filter((s) => s.startAt <= t) };
+}
+
+function frameAt(t: number, foes: FoePlace[], strikes: Strike[]): RunFrame {
+  return {
+    t,
+    level,
+    hero: { x: -3, y: 0, vx: 4, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 },
+    strikes,
+    foes,
+    camera: { x: cam.x, y: cam.y, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 },
+    speed: 0.5,
+    freeze: 0,
+  };
+}
+
+let fxMs = 0;
+function drawWorld(frame: RunFrame) {
+  back();
+  const t0 = performance.now();
+  drawFoeFx(g, frame, U, toStage, 'back');
+  for (const f of frame.foes) {
+    const [sx, sy] = toStage(f.x, f.y);
+    g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
+    drawFoe(g, f, frame, U);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  drawFoeFx(g, frame, U, toStage, 'front');
+  fxMs = performance.now() - t0;
+}
+
+function present() {
+  out.imageSmoothingEnabled = false;
+  out.drawImage(stage, 0, 0, stage.width * PX, stage.height * PX);
+}
+
+// ---------- sheet: every frame ----------
+function sheet() {
+  const looks: Look[] = ['monk', 'acolyte', 'knight', 'hound', 'wraith', 'brute', 'masonry', 'cage', 'mirror'];
+  const cols: Array<[Anim, number]> = [];
+  (['idle', 'walk', 'attack', 'flinch', 'launched', 'dead'] as Anim[]).forEach((a) => {
+    for (let f = 0; f < FRAMES[a]; f++) if (a !== 'walk' || f % 2 === 0) cols.push([a, f]);
+  });
+  const cw = Math.ceil(2.1 * U),
+    rh = Math.ceil(2.0 * U);
+  stage.width = cw * cols.length + 8;
+  stage.height = rh * looks.length + 8;
+  g.fillStyle = '#1c1230';
+  g.fillRect(0, 0, stage.width, stage.height);
+  looks.forEach((l, r) => {
+    cols.forEach(([a, f], c) => {
+      const s = foeSprite(l, { anim: a, f, armor: l === 'knight', id: l === 'acolyte' ? 2 : 3 }, U, false);
+      const sc = Math.min(1, (rh - 4) / s.h, (cw + 20) / s.w);
+      g.fillStyle = (r + c) % 2 ? '#24183a' : '#2a1d42';
+      g.fillRect(4 + c * cw, 4 + r * rh, cw, rh);
+      g.drawImage(s.c, 4 + c * cw + cw / 2 - s.ax * sc, 4 + r * rh + rh - 6 - s.ay * sc, s.w * sc, s.h * sc);
+    });
+  });
+  const scale = Math.max(1, Math.floor(Math.min(W / stage.width, H / stage.height)));
+  canvas.width = stage.width * scale;
+  canvas.height = stage.height * scale;
+  canvas.style.width = canvas.width + 'px';
+  canvas.style.height = canvas.height + 'px';
+  out.imageSmoothingEnabled = false;
+  out.drawImage(stage, 0, 0, canvas.width, canvas.height);
+  void paintFoe;
+}
+
+// ---------- perf: 15 foes, rolling deaths ----------
+const perfLooks: Kind[] = ['monk', 'monk', 'knight', 'hound', 'wraith', 'brute', 'monk', 'hound', 'knight', 'monk', 'monk', 'brute', 'hound', 'knight', 'wraith'];
+function perfFrame(t: number) {
+  const foes: FoePlace[] = [];
+  const strikes: Strike[] = [];
+  perfLooks.forEach((k, i) => {
+    const cyc = 1.6;
+    const lt = t + i * 0.37;
+    const n = Math.floor(lt / cyc);
+    const ph = lt - n * cyc;
+    const id = i + n * 100;
+    const r: FoeReaction = ph < 0.9 ? 'advance' : ph < 1.3 ? 'attack' : 'dead';
+    const tier = i % 2 ? 3.3 : 0;
+    foes.push({ id, kind: k, x: 0.6 + (i % 8) * 1.45, y: tier, solidId: 0, facing: -1, reaction: r, reactionS: r === 'dead' ? ph - 1.3 : ph % 0.9 });
+    strikes.push({ id, kind: KINDS[i % KINDS.length], startAt: n * cyc - i * 0.37 + 1.1, contactAt: n * cyc - i * 0.37 + 1.3, endAt: 0, weight: (1 + (i % 3)) as 1 | 2 | 3, victims: [id] });
+  });
+  return { foes, strikes };
+}
+
+// ---------- boss mode ----------
+const BOSSES: BossLook[] = ['archbishop', 'kennelmaster', 'ossuary-queen', 'foundry-abbot', 'market-saint'];
+function bossFrame(t: number) {
+  back();
+  const which = q.get('which');
+  const list = which ? [which as BossLook] : BOSSES;
+  list.forEach((b, i) => {
+    const big = b === 'archbishop';
+    const x = list.length === 1 ? 6 : big ? 3.0 : 6.4 + (i - 1) * 1.65;
+    const y = big || list.length === 1 ? 0 : 3.3;
+    const [sx, sy] = toStage(x, y);
+    g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
+    const lt = t % LOOP;
+    const hitAt = [0.8, 1.6, 2.4, 3.0].find((h) => lt >= h && lt < h + 0.4);
+    drawBossRig(g, b, {
+      t,
+      armor: Math.max(0, 1 - lt / LOOP),
+      slump: Math.min(1, lt / LOOP),
+      hitS: hitAt === undefined ? -1 : lt - hitAt,
+      phase: lt > LOOP / 2 ? 'second' : 'first',
+      dying: lt > LOOP - 0.8 ? lt - (LOOP - 0.8) : -1,
+      facing: -1,
+    }, U);
+  });
+  g.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// ---------- loop ----------
+type Win = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __frames?: number; __perf?: unknown };
+const w = window as unknown as Win;
+let t = Number(q.get('t0') ?? 0);
+let lastLoop = -1;
+const costs: number[] = [];
+function render() {
+  if (q.get('sheet')) return sheet();
+  if (q.get('boss')) {
+    bossFrame(t);
+    present();
+    w.__frames = (w.__frames ?? 0) + 1;
+    return;
+  }
+  if (q.get('perf')) {
+    const { foes, strikes } = perfFrame(t);
+    drawWorld(frameAt(t, foes, strikes));
+    costs.push(fxMs);
+    if (costs.length > 600) costs.shift();
+    const sorted = [...costs].sort((a, b) => a - b);
+    w.__perf = { avg: costs.reduce((a, b) => a + b, 0) / costs.length, p95: sorted[Math.floor(sorted.length * 0.95)], frames: costs.length, counts: gore.count(), sprites: foeSpriteCount() };
+    hud.textContent = JSON.stringify(w.__perf);
+  } else {
+    const lt = t % LOOP;
+    const loop = Math.floor(t / LOOP);
+    if (loop !== lastLoop) {
+      gore.reset();
+      lastLoop = loop;
+    }
+    const { foes, strikes } = showcase(lt);
+    drawWorld(frameAt(lt, foes, strikes));
+  }
+  present();
+  w.__frames = (w.__frames ?? 0) + 1;
+}
+// warm the cache so the first captured frames do not hitch
+for (const l of ['monk', 'acolyte', 'knight', 'hound', 'wraith', 'brute'] as Look[]) for (const a of ['idle', 'walk', 'attack'] as Anim[]) for (let f = 0; f < FRAMES[a]; f++) foeSprite(l, { anim: a, f, armor: l === 'knight', id: 3 }, U);
+void SPECS;
+if (q.get('manual')) {
+  w.__advance = (ms) => {
+    w.__vclock?.(ms);
+    t += ms / 1000;
+    render();
+  };
+  render();
+} else {
+  let last = performance.now();
+  const loop = (now: number) => {
+    t += Math.min(0.1, (now - last) / 1000);
+    last = now;
+    render();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}

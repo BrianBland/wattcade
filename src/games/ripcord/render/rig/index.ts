@@ -2,6 +2,7 @@
 // low-resolution pixel-stage context already transformed to WORLD space (1 unit = hero height, +y up is flipped by
 // the caller: draw with y growing DOWN from the feet, i.e. feet at (0,0) after `toLocal`). Stub until the rig lands.
 import type { FoePlace, HeroPose, RunFrame, Strike } from '../run/types';
+import { drawFoeRig } from './foe';
 
 type G = CanvasRenderingContext2D;
 
@@ -17,9 +18,8 @@ export function drawHero(g: G, hero: HeroPose, strikes: readonly Strike[], frame
   void frame;
 }
 
-/** Draw one foe at the origin (feet). */
+/** Draw one foe at the origin (feet). Deaths go to the gore layer: also call `drawFoeFx` (back + front) per frame. */
 export function drawFoe(g: G, foe: FoePlace, frame: RunFrame, u: number): void {
-  g.fillStyle = foe.reaction === 'dead' ? '#ff3054' : '#dca4ff';
-  g.fillRect(-0.2 * u, -0.9 * u, 0.4 * u, 0.9 * u);
-  void frame;
+  drawFoeRig(g, foe, frame, u);
 }
+export { drawFoeFx, releaseFoes, setFoeMotion } from './foe';

@@ -29,6 +29,12 @@ export interface EdgeFlash {
 }
 
 const MAX_PARTICLES = 96;
+const CONFETTI = ['#ffd84a', '#7fe7ff', '#ff7a9e', '#7dff9a', '#c77dff', '#ffffff'];
+/** A vanished enemy pops only if we saw it take damage this recently (seconds). */
+export const KILL_POP_WINDOW_S = 0.3;
+/** Reduced motion keeps edge flashes as a quiet cue instead of a full pop. */
+export const REDUCED_FLASH = 0.45;
+interface EnemyTrack { hp: number; x: number; y: number; r: number; hitT: number; boss: boolean; gen: number; rdx: number; rdy: number; rlife: number }
 const MAX_SHAKE_PX = 5.5; // crisp pixel punch without inducing bike-trainer motion sickness
 
 /** Pure deterministic hash in [0, 1) for visual particle spray (never touches sim RNG). */
@@ -77,8 +83,15 @@ export class JuiceEngine {
   shakeY = 0;
   particles: JuiceParticle[] = [];
   edgeFlash: EdgeFlash | null = null;
-  private recoil = new Map<number, { dx: number; dy: number; life: number }>();
-  private hpSeen = new Map<number, number>();
+  /** Reduced motion: no recoil shove, softer edge flashes (the renderer already drops the camera shake). */
+  reduced = false;
+  // One reused record per live enemy (hp, last position, recoil), swept by generation: nothing allocated per frame.
+  private seen = new Map<number, EnemyTrack>();
+  private gen = 0;
+  private prevFloor = -1;
+  private free: JuiceParticle[] = [];
+  private oldest = 0;
+  private readonly rec = { dx: 0, dy: 0 };
   private seenCue = -1;
   private prevBossCycle = '';
   private prevBossPhase = 0;
@@ -92,45 +105,60 @@ export class JuiceEngine {
   }
 
   private flash(color: string, alpha: number): void {
-    if (!this.edgeFlash || alpha >= this.edgeFlash.alpha) this.edgeFlash = { color, alpha: Math.min(0.6, alpha) };
+    const a = Math.min(0.6, alpha) * (this.reduced ? REDUCED_FLASH : 1);
+    if (!this.edgeFlash || a >= this.edgeFlash.alpha) this.edgeFlash = { color, alpha: a };
+  }
+
+  /** A particle slot: recycled when one is free, the oldest live one overwritten at the cap. */
+  private slot(): JuiceParticle {
+    if (this.particles.length >= MAX_PARTICLES) { this.oldest = (this.oldest + 1) % MAX_PARTICLES; return this.particles[this.oldest]; }
+    const p = this.free.pop() ?? { x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 0, color: '', size: 0, screen: false };
+    this.particles.push(p);
+    return p;
   }
 
   private spawnBurst(x: number, y: number, color: string, count: number, speed: number, size = 2, life = 0.32): void {
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const s = this.seed++;
       const a = vhash(s * 3 + 1) * Math.PI * 2;
       const sp = speed * (0.45 + vhash(s * 3 + 2) * 0.85);
       const lf = life * (0.65 + vhash(s * 3 + 3) * 0.65);
-      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: lf, maxLife: lf, color, size });
+      const p = this.slot();
+      p.x = x; p.y = y; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.life = p.maxLife = lf; p.color = color; p.size = size; p.screen = false;
     }
+  }
+
+  /** Kill pop: an even ring of pale shards flies out from where the enemy stood, over a few element sparks. */
+  private spawnPop(x: number, y: number, r: number, color: string): void {
+    const n = r > 0.55 ? 10 : 7, sp = 5.2 + r * 3;
+    const a0 = vhash(this.seed++) * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * Math.PI * 2, p = this.slot();
+      p.x = x + Math.cos(a) * r * 0.5; p.y = y + Math.sin(a) * r * 0.5;
+      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp;
+      p.life = p.maxLife = 0.3; p.color = i & 1 ? color : '#fff4d8'; p.size = 2.5; p.screen = false;
+    }
+    this.spawnBurst(x, y, color, 4, 2.4, 1.5, 0.42);
   }
 
   private spawnConfetti(count: number): void {
-    const colors = ['#ffd84a', '#7fe7ff', '#ff7a9e', '#7dff9a', '#c77dff', '#ffffff'];
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
       const s = this.seed++;
       const lf = 1.6 + vhash(s * 5 + 1) * 1.2;
-      this.particles.push({
-        x: 0.1 + vhash(s * 5 + 2) * 0.8,
-        y: -0.05 - vhash(s * 5 + 3) * 0.15,
-        vx: (vhash(s * 5 + 4) - 0.5) * 0.22,
-        vy: 0.22 + vhash(s * 5 + 5) * 0.28,
-        life: lf, maxLife: lf,
-        color: colors[s % colors.length],
-        size: 3,
-        screen: true,
-      });
+      const p = this.slot();
+      p.x = 0.1 + vhash(s * 5 + 2) * 0.8; p.y = -0.05 - vhash(s * 5 + 3) * 0.15;
+      p.vx = (vhash(s * 5 + 4) - 0.5) * 0.22; p.vy = 0.22 + vhash(s * 5 + 5) * 0.28;
+      p.life = p.maxLife = lf; p.color = CONFETTI[s % CONFETTI.length]; p.size = 3; p.screen = true;
     }
   }
 
-  /** Visual recoil offset in tiles for an enemy id. */
+  /** Visual recoil offset in tiles for an enemy id. Returns a shared scratch object: read it before the next call. */
   recoilOf(id: number): { dx: number; dy: number } {
-    const r = this.recoil.get(id);
-    if (!r) return { dx: 0, dy: 0 };
-    const k = r.life / 0.12;
-    return { dx: r.dx * k, dy: r.dy * k };
+    const r = this.seen.get(id), out = this.rec;
+    if (!r || r.rlife <= 0 || this.reduced) { out.dx = 0; out.dy = 0; return out; }
+    const k = r.rlife / 0.12;
+    out.dx = r.rdx * k; out.dy = r.rdy * k;
+    return out;
   }
 
   update(s: DungeonSnapshot, dt: number): void {
@@ -153,20 +181,27 @@ export class JuiceEngine {
 
     if (s.phase === 'run') {
       // 2. Enemy hit sparks & knockback recoil
-      const liveIds = new Set<number>();
+      const gen = ++this.gen, sameFloor = s.floor === this.prevFloor;
+      this.prevFloor = s.floor;
       for (const e of s.enemies) {
-        liveIds.add(e.id);
-        const prev = this.hpSeen.get(e.id);
-        if (prev !== undefined && e.hp < prev - 0.5) {
-          const heavy = prev - e.hp > e.maxHp * 0.14 || e.kind === 'boss';
+        let tr = this.seen.get(e.id);
+        if (!tr) { tr = { hp: e.hp, x: 0, y: 0, r: 0, hitT: -9, boss: false, gen, rdx: 0, rdy: 0, rlife: 0 }; this.seen.set(e.id, tr); }
+        else if (e.hp < tr.hp - 0.5) {
+          const boss = e.kind === 'boss', heavy = tr.hp - e.hp > e.maxHp * 0.14 || boss;
           this.spawnBurst(e.x, e.y - e.r * 0.4, elColor, heavy ? 6 : 3, heavy ? 4.8 : 3.2, heavy ? 2 : 1.5, 0.26);
           const dx = e.x - s.player.x, dy = e.y - s.player.y, d = Math.hypot(dx, dy) || 1;
-          const push = e.kind === 'boss' ? 0.09 : 0.22;
-          this.recoil.set(e.id, { dx: (dx / d) * push, dy: (dy / d) * push, life: 0.12 });
+          const push = boss ? 0.09 : 0.22;
+          tr.rdx = (dx / d) * push; tr.rdy = (dy / d) * push; tr.rlife = 0.12; tr.hitT = s.t;
         }
-        this.hpSeen.set(e.id, e.hp);
+        tr.hp = e.hp; tr.x = e.x; tr.y = e.y; tr.r = e.r; tr.boss = e.kind === 'boss'; tr.gen = gen;
+        if (tr.rlife > 0) tr.rlife -= step;
       }
-      for (const id of this.hpSeen.keys()) if (!liveIds.has(id)) this.hpSeen.delete(id);
+      // Gone this frame: an enemy we hurt moments ago died (a floor change or despawn never pops).
+      let pops = 0;
+      for (const [id, tr] of this.seen) if (tr.gen !== gen) {
+        if (sameFloor && !tr.boss && s.t - tr.hitT < KILL_POP_WINDOW_S && pops++ < 6) this.spawnPop(tr.x, tr.y - tr.r * 0.4, tr.r, elColor);
+        this.seen.delete(id);
+      }
 
       // 3. Hero hurt & Second Wind feedback
       if (s.player.hurt < 0.06 && this.prevHurt >= 0.06) {
@@ -207,8 +242,7 @@ export class JuiceEngine {
         this.flash('#ffd84a', 0.4);
         this.spawnConfetti(42);
       }
-      this.hpSeen.clear();
-      this.recoil.clear();
+      this.seen.clear();
       this.prevBossCycle = '';
       this.prevBossPhase = 0;
     }
@@ -231,15 +265,15 @@ export class JuiceEngine {
       if (this.edgeFlash.alpha <= 0.01) this.edgeFlash = null;
     }
 
-    for (const [id, r] of this.recoil) {
-      r.life -= step;
-      if (r.life <= 0) this.recoil.delete(id);
-    }
-
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= step;
-      if (p.life <= 0) { this.particles.splice(i, 1); continue; }
+      if (p.life <= 0) { // swap-remove and recycle: order is irrelevant for 1-3 px sparks
+        const last = this.particles.pop()!;
+        if (i < this.particles.length) this.particles[i] = last;
+        this.free.push(p);
+        continue;
+      }
       p.x += p.vx * step;
       p.y += p.vy * step;
       if (p.screen) {
@@ -254,8 +288,8 @@ export class JuiceEngine {
 
   reset(): void {
     this.trauma = 0; this.shakeX = 0; this.shakeY = 0;
-    this.particles.length = 0; this.edgeFlash = null;
-    this.recoil.clear(); this.hpSeen.clear();
+    this.particles.length = 0; this.free.length = 0; this.oldest = 0; this.edgeFlash = null;
+    this.seen.clear(); this.prevFloor = -1;
     this.seenCue = -1; this.prevBossCycle = ''; this.prevBossPhase = 0;
     this.prevHurt = 99; this.prevSwFlash = 0; this.prevPhase = '';
   }

@@ -12,6 +12,7 @@ import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
 import { makeStage, stageFor, type Stage, type StageKind } from './stages';
 import { Craft, isCraftKind } from './craft';
+import { chimeRatio } from './chime';
 import { selectedShip, type ShipId } from '../ships';
 import { Gauge, gaugeMarks } from './gauge';
 import { Hud } from './hud';
@@ -33,8 +34,6 @@ import { nextFrame } from '../../kit/sliced';
  * (or shatter), acid colour in drops. All shaders share the uniforms in look.ts; this file just drives them.
  */
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
-/** Major pentatonic ratios so chain pickups stay crisp and in tune (zero random pitch jitter). */
-const PICKUP_SCALE = [1, 1.122, 1.26, 1.498, 1.682] as const;
 
 export class CadenzaRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer; private post?: Post;
@@ -356,8 +355,8 @@ export class CadenzaRenderer implements GameRenderer {
     this.blocks!.update(s.blockState, this.craft.group.position, dCraft, this.fr.f, speed, dt, tNow, {
       absorb: (c) => {
         this.craft!.absorb(c);
-        const step = PICKUP_SCALE[s.chain % PICKUP_SCALE.length];
-        play('coin', { vol: 0.14, minGapS: 0.05, pitch: step, jitter: 0 });
+        // the chain climbs the song's own pentatonic scale (zero random pitch jitter, so it stays in tune)
+        play('coin', { vol: 0.14, minGapS: 0.05, pitch: chimeRatio(s.chain, s.song?.key), jitter: 0 });
       },
       greyHit: () => { this.craft!.greyHit(); this.trauma.add(0.95); this.hurt = 1; },
     });

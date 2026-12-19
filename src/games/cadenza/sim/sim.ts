@@ -62,7 +62,7 @@ export interface CadenzaSnapshot {
     under: number; over: number; ceilingWatts: number;
     /** For the track gauge: phase floor / ceiling as FTP fractions (0 = none) and rpm. */
     floorFtp: number; ceilingFtp: number; cadence: number; ergFloorRpm?: number; ergLaunchRpm?: number };
-  song: { title: string; artist: string; credit?: string } | null;
+  song: { title: string; artist: string; credit?: string; /** Camelot key (e.g. `8A`), for in-key pickup chimes. */ key?: string } | null;
   difficulty: Difficulty; mode: Mode; reducedFlash: boolean;
   cues: Cue[];
   /** Finished songs, oldest first (the renderer shows the newest as a recap card). */
@@ -479,7 +479,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
           floorFtp: lastEffort.phase === 'recover' ? 0 : lastEffort.floorFtp, ceilingFtp: ceiling, cadence: Math.round(cadence),
           ergFloorRpm: tun.ergFloorRpm(), ergLaunchRpm: tun.ergLaunchRpm(),
         },
-        song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}) } : null,
+        song: song ? { title: song.title, artist: song.artist, ...(song.credit ? { credit: song.credit.text } : {}), ...(song.key ? { key: song.key } : {}) } : null,
         difficulty, mode, reducedFlash, cues, recaps,
         art: tun.artPass(), cityStretch: tun.cityStretch(), leanPost: tun.leanPost(), renderScale: tun.renderScale(), msaa: tun.msaa(),
         mixer: tun.mixer() && ship === 'triad' ? { meters: [...meters] as Meters, levels: bandLevels(meters, tun.mixerLow()), low: tun.mixerLow() } : null,

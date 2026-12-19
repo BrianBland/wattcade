@@ -5,7 +5,7 @@ import type { State } from '../../sim/game';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmPlates } from './art';
-import { Backdrop } from './back';
+import { Backdrop, type PlateHook } from './back';
 import { Atmosphere } from './front';
 import { release } from './kit';
 import { LOOKS } from './palette';
@@ -23,7 +23,7 @@ export interface Painter {
   ready(): Promise<void>;
   resize(stage: Stage): void;
   /** Everything behind the actors (sky, plates, level solids, back props). */
-  back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number]): void;
+  back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], plate?: PlateHook): void;
   /** Everything in front of the actors (foreground props, fog, lighting, colour grade). */
   front(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number]): void;
   /** motionScale(profile): 0 stills flicker, drift and sways. */
@@ -198,7 +198,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       m = v;
     },
     stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size, stepMaxMs: stepMax }),
-    back(g, frame, s, toScreen) {
+    back(g, frame, s, toScreen, plate) {
       if (!stage) return;
       const v = viewFrom(stage, toScreen);
       const here = frame.level.span(frame.camera.x, frame.camera.x)[0];
@@ -227,7 +227,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         }
         const fg = fade.getContext('2d')!;
         fg.imageSmoothingEnabled = false;
-        backdrop.draw(fg, stage, v, scene, progress, t, m);
+        backdrop.draw(fg, stage, v, scene, progress, t, m, plate);
         g.globalAlpha = k;
         g.drawImage(fade, 0, 0);
         g.globalAlpha = 1;
@@ -236,7 +236,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
           prev = null;
           prevBackdrop.dispose();
         }
-        backdrop.draw(g, stage, v, scene, progress, t, m);
+        backdrop.draw(g, stage, v, scene, progress, t, m, plate);
       }
       drawLevel(g, v, frame, s);
       atmos.focal(g, stage, v, scene, frame, solidsNear(frame), frame.t, m);

@@ -66,6 +66,12 @@ async function warmAt(u: number, sliceMs: number): Promise<void> {
 }
 
 /** Forget secondary motion (a new run, a teleport). */
+/** World point (x, y up) where the rig's spine chain ends as of the last drawn frame (Rite hangs the kill chain on it). */
+export function heroChainTip(): [number, number] | null {
+  const r = sec.chain;
+  return r.n ? [r.x[r.n - 1], -r.y[r.n - 1]] : null;
+}
+
 export function resetHero() {
   sec.reset();
   anim.reset();

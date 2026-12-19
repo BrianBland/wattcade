@@ -1263,6 +1263,9 @@ function lectern(c: Ctx, x: number, y: number, r: Rng) {
   return 13;
 }
 
+/** Extra swing (radians) for a hanging bell or chain anchored at (x, y) at time t: Rite's Bell ring knocks them. */
+export const animKick: { fn: ((x: number, y: number, t: number) => number) | null } = { fn: null };
+
 /** Per-frame overlay of an animated feature list: chains, bells, banners, flames, doors, steam, drips. */
 export function drawAnims(
   g: G,
@@ -1291,7 +1294,7 @@ export function drawAnims(
           ex = hx;
           ey = hy;
         } else {
-          const ang = Math.sin(t * 1.3 + a.seed) * 0.08 * m;
+          const ang = (Math.sin(t * 1.3 + a.seed) * 0.08 + (animKick.fn?.(a.x, a.y, t) ?? 0)) * m;
           ex = sx + Math.sin(ang) * len;
           ey = sy + Math.cos(ang) * len;
         }

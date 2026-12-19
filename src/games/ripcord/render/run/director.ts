@@ -31,6 +31,8 @@ export type DirOpts = {
   /** Juice shake in CSS px (already × motion). */
   shakeX?: number;
   shakeY?: number;
+  /** Deaths the blade doesn't present (Rite: Rip and sacrifice victims die on its beat). */
+  deathAt?: (id: number) => number | undefined;
 };
 export type DirFrame = RunFrame & {
   foes: readonly Placed[];
@@ -213,7 +215,7 @@ export function createDirector(seed = SEED): Director {
           enemies: s.enemies,
           hero,
           predict: (at) => choreo.predict(at - holdAcc),
-          deathAt,
+          deathAt: (id) => deathAt(id) ?? o.deathAt?.(id),
           strikeOf: (id) => strikeOf(id) as Strike | undefined,
           viewRight: camera.x + viewW / 2,
         },

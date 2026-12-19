@@ -9,6 +9,11 @@ import type { Scene } from './scenery';
 import { playH, type View } from './stage';
 import { CanvasCache, ctx2d, dither, makeCanvas, mix, mod, release, rgba, rng, type Canvas, type G } from './kit';
 
+/** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
+ *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
+export type PlateHook = (g: G, depth: 'sky' | 'wall', openSky: boolean) => void;
+const WALL_MIDS = new Set(['cathedral', 'foundry', 'ferry']);
+
 /** How much bigger the dead god's plate grows from the first stage to the last. */
 export const GOD_GROW = 0.42;
 
@@ -100,7 +105,9 @@ export class Backdrop {
   private near = new CanvasCache(3);
   private sky = new CanvasCache(3);
 
-  draw(g: G, s: Stage, v: View, scene: Scene, progress: number, t: number, m: number) {
+  /** `plate` draws at two depths: 'sky' between the far plate and the mid skyline, 'wall' just in front of the mid
+   *  plate (Rite's Afterimage takes the sky over an open skyline, the wall where the mid plate is a solid wall). */
+  draw(g: G, s: Stage, v: View, scene: Scene, progress: number, t: number, m: number, plate?: PlateHook) {
     const ph = playH(s);
     const camX = v.cx - v.ox; // camera in art px
     const camY = v.oy - v.cy;
@@ -138,6 +145,9 @@ export class Backdrop {
     const air = gradeOf(scene.district, 'far').air;
     this.band(g, air, 0, 0.22, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
 
+    const openSky = look.outdoor && !WALL_MIDS.has(scene.set);
+    plate?.(g, 'sky', openSky);
+
     // --- mid plate ---
     const mm = MANIFEST.sets[scene.set].mid;
     const mimg = midOf(scene.set);
@@ -155,6 +165,7 @@ export class Backdrop {
     }
     // a thin bank of the city's air at the mid plate's foot separates it from the near architecture
     this.band(g, gradeOf(scene.district, 'mid').air, 0, 0.35, Math.round(midBottom - ph * 0.4), Math.round(ph * 0.45), s.w);
+    plate?.(g, 'wall', openSky);
 
     // --- near silhouettes ---
     const nh = Math.round(ph * 0.92) + 40;

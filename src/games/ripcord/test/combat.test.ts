@@ -9,7 +9,7 @@ import { resolve } from '../sim/build';
 import { createCombat, type CombatCue, type Frame } from '../sim/combat';
 import { makeCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import type { Effect, Pace, SetPieceId, Soul, Stage, SurgeKind } from '../sim/types';
+import type { Effect, Pace, SetPieceId, Soul, Stage, Strike, SurgeKind } from '../sim/types';
 
 // Honest combat (audit W1-C): off-cue riding visibly loses, foes that reach the hero knock him
 // back, spawns follow stage time, the chain is capped and releases in order. None of it ever
@@ -305,3 +305,42 @@ describe('RIPCORD combat: module', () => {
 function frameOf(): Frame {
   return { hand: resolve(['Wolf', 'Blood', 'Storm', 'Bell']), slots: [], mods: [], burning: false, qualified: false };
 }
+
+describe('RIPCORD combat: strike tags', () => {
+  const crowd = () => {
+    const h = harness([room('bellyard', 'tempo', 120)], 5);
+    h.ride(8, 0); // foes spawn while moving, none close in without crank turns
+    return h;
+  };
+  const foes = (h: ReturnType<typeof harness>) => h.combat.enemies.filter((e) => !e.ally && e.hp > 0);
+  it('stun holds foes in place while the others close in', () => {
+    const h = crowd();
+    const before = new Map(foes(h).map((e) => [e.id, e.x]));
+    expect(before.size).toBeGreaterThan(2);
+    h.combat.apply([{ soul: 'Bell', power: 0, tags: ['stun'], source: 'card' }]);
+    h.combat.step(DT, 0.2, 0, frameOf());
+    for (const e of foes(h)) if (before.has(e.id)) expect(e.x).toBe(before.get(e.id));
+    // Positive baseline: without the stun the same frame moves them.
+    const g = crowd();
+    const was = new Map(foes(g).map((e) => [e.id, e.x]));
+    g.combat.step(DT, 0.2, 0, frameOf());
+    expect(foes(g).some((e) => was.has(e.id) && e.x < was.get(e.id)!)).toBe(true);
+  });
+  it('ally frees a bounded number of gold hounds', () => {
+    const h = crowd();
+    h.combat.apply([{ soul: 'Bell', power: 0, tags: [], source: 'card' }]);
+    expect(h.combat.enemies.filter((e) => e.ally).length).toBe(0);
+    for (let i = 0; i < 6; i++) h.combat.apply([{ soul: 'Bell', power: 0, tags: ['ally'], source: 'card' }]);
+    expect(h.combat.enemies.filter((e) => e.ally).length).toBe(3);
+  });
+  it('wide reaches two more foes for a Wolf maul', () => {
+    const touched = (tags: Strike['tags']) => {
+      const h = crowd();
+      h.combat.apply([{ soul: 'Wolf', power: 0.2, tags: [...tags, 'stun'], source: 'card' }]);
+      const held = foes(h).map((e) => [e.id, e.x] as const);
+      h.combat.step(DT, 0.2, 0, frameOf());
+      return foes(h).filter((e) => held.some(([id, x]) => id === e.id && x === e.x)).length;
+    };
+    expect(touched(['wide'])).toBeGreaterThan(touched([]));
+  });
+});

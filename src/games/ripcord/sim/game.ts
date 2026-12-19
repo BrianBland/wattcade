@@ -185,6 +185,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     say,
     emit,
     tithe: (n) => tithe('objective', n), // a won set-piece objective (Debt Collector adds its bonus)
+    chainBonus: () => build.rules().chainBonus, // Censer Chain threads more victims
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
   const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;

@@ -65,6 +65,8 @@ export type CombatHost = {
   emit(type: string, data?: Record<string, string | number | boolean>): void;
   /** A won objective pays tithes. game.ts wires this to the build engine (W1-B owns tithes). */
   tithe?(n: number, piece: SetPieceId): void;
+  /** Extra chain links from the build (Censer Chain). */
+  chainBonus?(): number;
 };
 export type Frame = { hand: Hand; slots: readonly Soul[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
 type Victim = { id: number; kind: Kind; x: number };
@@ -90,6 +92,8 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     allySpeed = num('allySpeed', 0.55, 0.2, 1.2, 0.05);
   const pipeDamage = num('pipeDamage', 8, 1, 20, 1);
   const comboCap = num('comboCap', 20, 5, 60, 1);
+  const stunS = num('stunS', 0.6, 0.2, 1.5, 0.05, 'A stun strike holds foes this long');
+  const maxAllies = num('maxAllies', 3, 0, 6, 1);
   const stagger = num('staggerX', 0.04, 0, 0.1, 0.005, 'On-cue cuts shove an armored foe back');
   const unitS = Object.fromEntries(
     Object.entries(objectiveSpecs).map(([piece, spec]) => [piece, num(piece + 'UnitS', spec.unitS, 2, 30, 0.5)]),
@@ -117,6 +121,9 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const boss = () => !dead && host.stage().boss === 'archbishop';
   const hostile = (e: Enemy) => !e.ally && e.hp > 0;
   const isProp = (e: Enemy) => props.includes(e.kind);
+  const cap = () => chainCap() + Math.max(0, host.chainBonus?.() ?? 0);
+  /** Stunned foe ids → sim time the stun ends (strike tag `stun`). */
+  const stunned = new Map<number, number>();
 
   function enterStage(stage: Stage) {
     if (machine) resolve(machine.close());
@@ -142,7 +149,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     combo++;
     const bonus = 1 + Math.min(combo, comboCap()) / comboCap();
     host.score(Math.round((armored ? 35 : 10) * bonus));
-    const thread = by !== 'rip' && threaded.length < chainCap() && host.cue().on && (climbs(host.stage()) || !!e.threaded);
+    const thread = by !== 'rip' && threaded.length < cap() && host.cue().on && (climbs(host.stage()) || !!e.threaded);
     if (thread) threaded.push({ id: e.id, kind: e.kind, x: e.x });
     host.effect('kill', e.x, armored ? 2 : 1, undefined, e.kind, { weight: armored ? 2 : 1 });
     return { id: e.id, kind: e.kind, x: e.x, armored, by, threaded: thread };
@@ -156,7 +163,9 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     for (const s of strikes) {
       const power = s.power * (s.scale ?? 1);
       host.effect('spell', 0.21, power, s.soul);
-      let left = s.soul === 'Wolf' ? 2 * power : 20;
+      // Tags: `wide` reaches two more foes, `bleed` opens a wound, `stun` holds foes, `ally` frees a hound.
+      const tag = (t: Strike['tags'][number]) => s.tags.includes(t);
+      let left = (s.soul === 'Wolf' ? 2 * power : 20) + (tag('wide') ? 2 : 0);
       for (const e of enemies) {
         if (!hostile(e) || isProp(e) || left <= 0) continue;
         const pierce = soulPierces(e, s);
@@ -165,9 +174,13 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         } else {
           const k = hurt(e, power * (s.soul === 'Wolf' ? 5 : 2), s.soul, pierce);
           if (k) out.push(k);
+          else if (tag('bleed') && (!e.armor || pierce) && !e.bleed) e.bleed = host.now() + 0.35;
         }
+        if (tag('stun') && e.hp > 0) stunned.set(e.id, host.now() + stunS());
         left--;
       }
+      if (tag('ally') && enemies.filter((e) => e.ally && e.hp > 0).length < maxAllies())
+        enemies.push({ id: host.id(), x: 0.12, hp: 2, armor: false, hit: -1, bleed: 0, kind: 'hound', ally: true });
       if (boss()) armor = Math.max(0, armor - 0.011 * power);
       host.score(power * 15);
     }
@@ -280,7 +293,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (e.x > 1.05) e.hp = 0;
         continue;
       }
-      e.x -= advance * (e.kind === 'hound' ? 1.18 : 1);
+      const held = stunned.get(e.id);
+      if (held !== undefined && t >= held) stunned.delete(e.id);
+      // A stunned foe freezes: it stops closing on the hero until the stun ends.
+      if (held === undefined || t >= held) e.x -= advance * (e.kind === 'hound' ? 1.18 : 1);
       if (e.bleed && t >= e.bleed && e.hp > 0) {
         e.bleed = 0;
         host.effect('break', e.x);
@@ -355,6 +371,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     const out = tick(dt, turns, cue, stage, sec, f);
     out.push(...blade(cuts, cue, f));
     enemies = enemies.filter((e) => e.hp > 0);
+    for (const id of stunned.keys()) if (!enemies.some((e) => e.id === id)) stunned.delete(id);
     bossFrame(dt, cue, f);
     return out;
   }
@@ -400,6 +417,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     },
     resetChain() {
       threaded = [];
+    },
+    /** The chain's current cap (chainCap plus Censer Chain's links). */
+    get chainCap() {
+      return cap();
     },
     get enemies(): readonly Enemy[] {
       return enemies;

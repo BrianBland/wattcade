@@ -1,6 +1,5 @@
 import type { State } from '../sim/game';
-import { rooms, duration } from '../sim/ride';
-import { mutations, sockets, souls, finishers } from '../sim/wheel';
+import { mutations, sockets, souls, finishers } from '../sim/build';
 import type { Layout } from './layout';
 import { disc, rune, ink, ivory, gold, red, line, poly, colors } from './art';
 
@@ -131,7 +130,7 @@ function prompt(g: G, s: State, l: Layout) {
   const x = l.W / 2,
     c = s.cue,
     trial = s.trial;
-  const offer = s.room === 7 ? s.seal + ' relic' : 'Capture ' + s.prey;
+  const offer = s.surgeKind === 'seal' ? s.seal + ' relic' : 'Capture ' + s.prey;
   let title = s.banner;
   let color = gold;
   let fill: number | undefined;
@@ -143,7 +142,7 @@ function prompt(g: G, s: State, l: Layout) {
     else if (s.t < 30) title = 'Most copies set your bonus';
     else if (s.t < 34) title = 'Ties start at Y, then Z, A, B';
     else if (s.t >= 34 && s.t < 41 && s.ready) title = 'Right paddle burns the hand';
-    else if (s.room === 11 && s.sec > 6 && s.sec < 14) title = s.dead ? 'Archbishop slain' : 'Archbishop escaped';
+    else if (s.stage.index === s.stage.count - 1 && s.sec > 6 && s.sec < 14) title = s.dead ? 'Archbishop slain' : 'Archbishop escaped';
     else if (s.sec < 3) title = c.road.name;
   }
   if (s.pending) title = 'Ease off • Rip ×' + s.chain;
@@ -174,7 +173,7 @@ function prompt(g: G, s: State, l: Layout) {
       label(g, trial.soul + '  •  ' + Math.ceil(trial.end - s.sec) + 's left', x, 172, 17, color, 223);
     }
   }
-  if ((s.room === 9 || s.room === 10) && !s.dead) {
+  if (s.stage.boss && !s.dead) {
     panel(g, l.W - 297, 104, 279, 54);
     const bossTitle =
       s.armor > 0
@@ -196,8 +195,8 @@ export function overlay(g: G, s: State, l: Layout, power: number, motion: number
   g.fillStyle = '#100c1d';
   g.fillRect(0, 0, W, 95);
   const x = W / 2;
-  label(g, rooms[s.room], 25, 31, 26, ivory, 295, 'left');
-  label(g, digits(duration - s.t) + ' LEFT   /   ' + s.score + ' PTS', 25, 65, 17, gold, 290, 'left');
+  label(g, s.stage.name, 25, 31, 26, ivory, 295, 'left');
+  label(g, digits(s.duration - s.t) + ' LEFT   /   ' + s.score + ' PTS', 25, 65, 17, gold, 290, 'left');
   panel(g, x - 187, 7, 374, 75, '#2f1b38');
   const ask = c.on ? (c.kind === 'push' ? 'Overdrive' : c.kind === 'easy' ? 'Recover' : 'Hold') : c.fix;
   label(g, ask, x, 30, 28, color, 330);

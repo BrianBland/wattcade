@@ -1,4 +1,5 @@
 import type { State } from '../sim/game';
+import { look } from './scene';
 import type { Layout } from './layout';
 
 // Running surface for each room, authored as height keys over a repeating stretch of world.
@@ -243,15 +244,15 @@ export type Track = {
 };
 
 export function terrain(s: State, l: Layout, motion: number): Track {
-  const p = profiles[s.room] ?? profiles[0];
+  const p = profiles[look(s)] ?? profiles[0];
   const travel = s.travel;
   const tall = Math.max(0, l.H - 580);
   const up = Math.max(20, Math.min(l.ground - 290, 85 + tall * 0.3));
   const down = Math.max(0, Math.min(l.H - 173 - l.ground, 32 + tall * 0.15));
   // Each room starts and ends level, so the surface never snaps when the room changes.
-  const env = ease(s.sec / 2.5) * ease((60 - s.sec) / 2.5) * (motion ? 1 : 0.5);
+  const env = ease(s.sec / 2.5) * ease((s.stage.len - s.sec) / 2.5) * (motion ? 1 : 0.5);
   const peak = Math.min(70, 40 + tall * 0.1) * env;
-  const bob = s.room === 5 && motion ? 3 * env : 0;
+  const bob = s.stage.theme === 'ferry' && motion ? 3 * env : 0;
   const at = (h: number, u: number) =>
     l.ground - (h > 0 ? h * up : h * down) * env + (bob ? Math.sin(s.t * 1.3 + u * 4) * bob : 0);
   const wrap = (u: number) => ((u % p.period) + p.period) % p.period;

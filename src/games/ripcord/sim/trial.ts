@@ -1,8 +1,7 @@
 import type { GameContext } from '../../../contracts';
-import type { ride } from './ride';
-import type { Hand, Soul } from './wheel';
-
-type Cue = ReturnType<ReturnType<typeof ride>['tick']>;
+import type { RideCue as Cue } from './ride';
+import type { Hand, Soul } from './build';
+import type { Stage } from './types';
 export type Trial = {
   soul: Soul;
   start: number;
@@ -30,8 +29,8 @@ export function trials(ctx: GameContext) {
   const grace = num('bonusSettleS', 2, 1, 3, 0.25);
   let trial: Trial | null = null;
   return {
-    update(room: number, sec: number, hand: Hand, cue: Cue, dt: number) {
-      const start = [2, 6, 9].includes(room) ? 30 : [4, 10].includes(room) ? 14 : 0;
+    update(stage: Stage, sec: number, hand: Hand, cue: Cue, dt: number) {
+      const start = stage.trialAt ?? 0;
       if (!start || sec < start - 7 || sec >= start + 12) {
         trial = null;
         return null;

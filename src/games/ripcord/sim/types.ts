@@ -1,0 +1,252 @@
+// Shared RIPCORD types (audit §7). Wave 0 created this file so parallel packages compile against
+// one set of shapes. Changes go through the orchestrator. Some types are not used yet.
+
+export type Soul = 'Wolf' | 'Blood' | 'Storm' | 'Bell';
+export type Kind = 'monk' | 'hound' | 'knight' | 'wraith' | 'brute' | 'masonry' | 'cage' | 'mirror';
+export type Pace =
+  | 'easy'
+  | 'warm'
+  | 'tempo'
+  | 'threshold'
+  | 'vo2on'
+  | 'vo2off'
+  | 'sprint'
+  | 'float'
+  | 'grind'
+  | 'spin'
+  | 'over'
+  | 'under'
+  | 'ramp'
+  | 'pyramid';
+export type SetPieceId =
+  | 'bellyard'
+  | 'procession'
+  | 'kennel'
+  | 'foundry'
+  | 'organ'
+  | 'rooftops'
+  | 'counterweight'
+  | 'ferry'
+  | 'market'
+  | 'mirror'
+  | 'censer'
+  | 'nave'
+  | 'choir'
+  | 'elite'
+  | 'archbishop'
+  | 'escape';
+export type BossId = 'kennelmaster' | 'ossuary-queen' | 'foundry-abbot' | 'market-saint' | 'archbishop';
+export type SurgeKind = 'capture' | 'seal' | 'boss';
+export type OfferKind = 'aspect' | 'mutation' | 'relic' | 'legendary' | 'shop';
+
+export type Segment = { at: number; len: number; pace: Pace; label: string; surge?: SurgeKind };
+export type Stage = {
+  index: number;
+  start: number; // seconds from ride start
+  len: number; // 60 or 120
+  /** Display name. Not in the §7 draft: the snapshot's stage.name needs a source. */
+  name: string;
+  district: number;
+  districtName: string;
+  piece: SetPieceId;
+  faction: Soul;
+  theme: SetPieceId; // lets W2-C reskin (e.g. elite in foundry). Renderers key their look on this.
+  segments: readonly Segment[]; // contiguous, cover [0, len)
+  trialAt?: number;
+  draftAt?: number;
+  offer?: OfferKind;
+  boss?: BossId;
+};
+export type CourseAt = {
+  stage: Stage;
+  sec: number;
+  seg: Segment;
+  segSec: number;
+  next?: { stage: Stage; seg: Segment; inS: number };
+};
+export type CourseWindow = Array<{ start: number; end: number; pace: Pace; label: string; surge?: SurgeKind }>;
+export interface Course {
+  readonly duration: number;
+  readonly stages: readonly Stage[];
+  at(t: number): CourseAt;
+  window(t: number, aheadS: number): CourseWindow;
+}
+export type CourseOptions = { minutes: 12 | 20 | 32 | 45; rng: () => number; unlocks: readonly string[] };
+
+// ---------- ride cue (target shape; sim/ride.ts still returns RideCue until W1-A migrates kind) ----------
+export type Cue = {
+  kind: Pace;
+  on: boolean;
+  fix: '' | 'Pedal' | 'Slow spin' | 'Spin up' | 'Ease off' | 'Push';
+  rpm: number;
+  low: number;
+  high: number | null;
+  minW: number;
+  maxW: number;
+  moving: boolean;
+  settling: boolean;
+  erg: boolean;
+  sim: boolean;
+  nextRpm: number | null;
+  hooks: { powerFtp: number; cadence: number };
+};
+
+// ---------- build (sim/build.ts, sim/cards.ts, sim/offers.ts) ----------
+export type CardId = string;
+export type IconId = string; // drawn by render/icons in W1-E (fallback: rune + letter)
+export type Card = {
+  id: CardId;
+  kind: 'aspect' | 'mutation' | 'relic' | 'legendary' | 'duo' | 'curse';
+  family?: Soul;
+  name: string;
+  short: string /* ≤ 28 chars */;
+  icon: IconId;
+  rarity: 0 | 1 | 2 | 3;
+};
+export type StrikeTag = 'bleed' | 'chain' | 'pack' | 'echo' | 'armor' | 'ally' | 'wide' | 'stun';
+export type Strike = {
+  soul: Soul;
+  power: number;
+  tags: readonly StrikeTag[];
+  source: 'pulse' | 'roll' | 'echo' | 'card' | 'sacrifice' | 'trial' | 'rip';
+  scale?: number;
+};
+export type HandResult = {
+  name: 'Rainbow' | 'Pair' | 'Two pair' | 'Triple' | 'Quartet';
+  strength: number;
+  lead: Soul;
+  partner?: Soul;
+  count: number;
+  mult: number;
+  notes: readonly string[];
+};
+export type KillEvent = {
+  id: number;
+  kind: Kind;
+  x: number;
+  armored: boolean;
+  by: Soul | 'blade' | 'rip' | 'sacrifice';
+  threaded: boolean;
+};
+export type Offer = {
+  kind: OfferKind;
+  options: readonly Card[] /* 2–3 */;
+  preselect: number;
+  until: number;
+  price?: readonly number[];
+};
+export type BuildView = {
+  cards: ReadonlyArray<Pick<Card, 'id' | 'name' | 'short' | 'icon' | 'rarity' | 'family' | 'kind'>>;
+  teeth: Record<Soul, number>;
+  tithes: number;
+  odds: readonly number[] /* per socket, 0..1 chance to improve hand */;
+};
+export interface BuildEngine {
+  hand(slots: readonly Soul[]): HandResult;
+  draw(rng: () => number, discard?: Soul): Soul;
+  pulse(slots: readonly Soul[], active: number): Strike[]; // ≤ maxStrikes; overflow merged
+  rolled(incoming: Soul, slots: readonly Soul[]): Strike[];
+  sacrifice(slots: readonly Soul[]): { strikes: Strike[]; keep: readonly boolean[] };
+  killed(e: KillEvent): Strike[]; // bounded, never recursive
+  offer(kind: OfferKind, stage: Stage, rng: () => number): Offer | null;
+  take(id: CardId): void;
+  earn(tithes: number): void;
+  spend(tithes: number): boolean;
+  enterStage(stage: Stage): void; // district-scoped counters
+  view(slots: readonly Soul[]): BuildView;
+  save(): unknown; // plain data for checkpoint (W2-D)
+}
+export type BuildOptions = {
+  rng: () => number;
+  tuning: { num(k: string, d: number, lo: number, hi: number, step: number): () => number };
+  unlocks: readonly string[];
+};
+
+// ---------- combat (sim/combat.ts, sim/setpieces.ts) ----------
+export type Enemy = {
+  id: number;
+  x: number;
+  hp: number;
+  armor: boolean;
+  hit: number;
+  bleed: number;
+  kind: Kind;
+  ally?: boolean;
+  threaded?: boolean;
+};
+export type Objective = {
+  piece: SetPieceId;
+  verb: string /* ≤ 18 chars, e.g. 'Split shields' */;
+  progress: number;
+  count?: readonly [number, number];
+  state: 'idle' | 'active' | 'won' | 'missed';
+};
+export interface Combat {
+  enterStage(stage: Stage): void;
+  tick(dt: number, turns: number, cue: Cue, stage: Stage, segSec: number): KillEvent[];
+  blade(cuts: number, cue: Cue, hand: HandResult): KillEvent[];
+  apply(strikes: readonly Strike[]): KillEvent[];
+  release(): { order: readonly number[] /* enemy ids, detonation order */; kills: KillEvent[] };
+  readonly enemies: readonly Enemy[];
+  readonly objective: Objective | null;
+  readonly chain: number; // ≤ chainCap
+  readonly knocked: number; // sim time of last knockback, -1 if none
+}
+
+// ---------- fx (render contract) ----------
+export type FxKind =
+  | 'kill'
+  | 'slash'
+  | 'roll'
+  | 'spell'
+  | 'rip'
+  | 'shadow'
+  | 'boss'
+  | 'pick'
+  | 'break'
+  | 'knock'
+  | 'objective'
+  | 'card'
+  | 'trial'
+  | 'tithe'
+  | 'elite'
+  | 'detonate';
+export type Effect = {
+  id: number;
+  at: number;
+  travel: number;
+  x: number;
+  kind: FxKind;
+  soul?: Soul;
+  power: number;
+  foe?: Kind;
+  weight: 0 | 1 | 2 | 3; // juice: 0 none · 1 tick · 2 hitstop 45 ms · 3 hitstop 90 ms + flash (W1-D sets it; 0 for now)
+  order?: number; // detonation index for chain release
+};
+
+// ---------- snapshot additions (snapshotFormat 3) ----------
+// Existing fields stay unless noted. `room` is kept as stage.index for one wave, `draft` is replaced by `offer`.
+export type StageView = {
+  index: number;
+  count: number;
+  piece: SetPieceId;
+  theme: SetPieceId;
+  district: number;
+  districtName: string;
+  name: string;
+  boss?: BossId;
+  start: number;
+  len: number;
+};
+export type SnapshotV3Extra = {
+  stage: StageView;
+  seg: { pace: Pace; label: string; left: number };
+  timeline: CourseWindow; // next 120 s
+  objective: Objective | null;
+  build: BuildView;
+  offer: Offer | null;
+  capture: Soul | null; // wild chip; never blocks rerolls
+  mixHole: number; // sim time a mix hole starts (rip/sacrifice), -1 none
+  coach: string | null; // set by sim from state, ≤ 24 chars
+};
+export type Autopilot = 'triples' | 'random' | 'sacrifice';

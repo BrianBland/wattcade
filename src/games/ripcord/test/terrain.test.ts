@@ -2,11 +2,13 @@ import { describe, it, expect } from 'vitest';
 import type { State } from '../sim/game';
 import type { Layout } from '../render/layout';
 import { terrain, profiles } from '../render/terrain';
+import { cathedralCourse } from '../sim/course';
 
 const at = (H: number) => ({ W: 1060, H, ground: H - 205 - (H - 580) * 0.24 }) as Layout;
 const state = (room: number, sec: number) =>
   ({
     room,
+    stage: cathedralCourse.stages[room],
     sec,
     t: room * 60 + sec,
     travel: (room * 60 + sec) * 0.42,

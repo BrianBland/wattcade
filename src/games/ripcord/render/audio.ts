@@ -2,7 +2,6 @@
 // Call tick() every render. Everything is one-shot and locked to the sim state: no timers, no loops.
 // Nothing but the countdown sounds unless the rider is pedaling.
 import { ambientDucked, claimAudioVoice, sfxGraph } from '../../../audio/sfx';
-import { duration } from '../sim/ride';
 import type { State } from '../sim/game';
 
 type Effect = State['fx'][number];
@@ -192,6 +191,8 @@ function voiceOf(f: Effect): { key: string; gap: number; priority: boolean; note
             ? [hiss(3800, 0.075, 0.055, 0, 1300, 2), thud(240, 0.07, 0.06), { f: 1760, to: 1500, dur: 0.09, vol: 0.018 }]
             : [{ ...hiss(900, 0.035, 0.11, 0, 2800, 1.4), atk: 0.04 }],
       };
+    default:
+      return { ...base, notes: [] }; // kinds the sim does not emit yet (W1-D voices them)
   }
 }
 
@@ -253,11 +254,12 @@ export class RipAudio {
       for (const f of s.fx) {
         if (f.id <= after || s.t - f.at >= 0.2) continue;
         const v = voiceOf(f);
+        if (!v.notes.length) continue;
         if (v.gap && now - (this.recent.get(v.key) ?? -1) < v.gap) continue;
         const jitter = v.priority ? 1 : 0.96 + Math.random() * 0.08;
         if (this.sound(v.notes, 0, v.priority, false, jitter)) this.recent.set(v.key, now);
       }
-    if (!ducked && s.t < duration) this.backing(s, now);
+    if (!ducked && s.t < s.duration) this.backing(s, now);
     else this.step = -1;
   }
 
@@ -283,7 +285,7 @@ export class RipAudio {
   private groove(s: State, step: number): Note[] {
     const i = step % 16;
     const bar = Math.floor(step / 16);
-    const hot = s.cue.kind === 'push' || (!s.dead && (s.room === 9 || s.room === 10));
+    const hot = s.cue.kind === 'push' || (!s.dead && !!s.stage.boss);
     const calm = !!s.draft || s.cue.kind === 'easy';
     const lift = s.cue.on ? 1 : 0.65;
     const notes: Note[] = [];

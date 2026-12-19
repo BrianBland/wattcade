@@ -7,7 +7,7 @@ export const module: GameModule = {
   title: 'RIPCORD',
   accent: '#ff405e',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 2,
+  snapshotFormat: 3,
   blurb:
     '12 minutes to slay the Archbishop. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.',
   createSim,

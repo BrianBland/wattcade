@@ -3,7 +3,7 @@ import { createGameSession, DataHub, runHeadless, testProfile } from '../../../c
 import { InputHub, ScriptedInput } from '../../../input';
 import { module as game } from '../index';
 import { scenarios } from '../scenarios';
-import { draw, teeth, sockets, souls, strikes, resolve } from '../sim/wheel';
+import { draw, teeth, sockets, souls, strikes, resolve } from '../sim/build';
 import type { State } from '../sim/game';
 import { layout } from '../render/layout';
 
@@ -15,10 +15,10 @@ describe('RIPCORD', () => {
       expect(scenario.assert(run.summary, run.stats, run)).toEqual([]);
     });
   it('uses local and drafted odds, excludes the discard and bounds echoes', () => {
-    const wheel = teeth(2, ['Kennel']);
+    const wheel = teeth('Wolf', ['Kennel']);
     expect(wheel.filter((v) => v === 'Wolf')).toHaveLength(5);
-    expect(teeth(1, []).filter((v) => v === 'Blood')).toHaveLength(4);
-    expect(teeth(1, ['Sanctuary']).filter((v) => v === 'Bell')).toHaveLength(3);
+    expect(teeth('Blood', []).filter((v) => v === 'Blood')).toHaveLength(4);
+    expect(teeth('Blood', ['Sanctuary']).filter((v) => v === 'Bell')).toHaveLength(3);
     for (const discard of souls) {
       const pool = wheel.filter((v) => v !== discard);
       expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);

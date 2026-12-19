@@ -1,0 +1,102 @@
+{
+  "cathedral-follow-cue": {
+    "summary": {
+      "score": 43970,
+      "kills": 1308,
+      "rerolls": 0,
+      "quartets": 0,
+      "surges": 3,
+      "captures": 2,
+      "placed": 0,
+      "awakenings": 0,
+      "rips": 3,
+      "sacrifices": 0,
+      "onCue": "97%",
+      "archbishop": "Slain",
+      "build": "Kennel · Litter · Supercell"
+    },
+    "commands": 16,
+    "mixer": "cd2c390f2a2bb833",
+    "events": "851c34c979dd8609"
+  },
+  "cathedral-idle": {
+    "summary": {
+      "score": 0,
+      "kills": 0,
+      "rerolls": 0,
+      "quartets": 0,
+      "surges": 0,
+      "captures": 0,
+      "placed": 0,
+      "awakenings": 0,
+      "rips": 0,
+      "sacrifices": 0,
+      "onCue": "0%",
+      "archbishop": "Escaped",
+      "build": "Kennel · Litter · Fangs"
+    },
+    "commands": 16,
+    "mixer": "cd2c390f2a2bb833",
+    "events": "15e8f5d83484a730"
+  },
+  "cathedral-z2": {
+    "summary": {
+      "score": 27410,
+      "kills": 1162,
+      "rerolls": 0,
+      "quartets": 0,
+      "surges": 0,
+      "captures": 0,
+      "placed": 0,
+      "awakenings": 0,
+      "rips": 0,
+      "sacrifices": 0,
+      "onCue": "12%",
+      "archbishop": "Escaped",
+      "build": "Kennel · Litter · Fangs"
+    },
+    "commands": 16,
+    "mixer": "cd2c390f2a2bb833",
+    "events": "15e8f5d83484a730"
+  },
+  "cathedral-mash": {
+    "summary": {
+      "score": 32920,
+      "kills": 1289,
+      "rerolls": 0,
+      "quartets": 0,
+      "surges": 0,
+      "captures": 0,
+      "placed": 0,
+      "awakenings": 1,
+      "rips": 0,
+      "sacrifices": 0,
+      "onCue": "44%",
+      "archbishop": "Escaped",
+      "build": "Kennel · Litter · Fangs"
+    },
+    "commands": 16,
+    "mixer": "cd2c390f2a2bb833",
+    "events": "de4bc3cf65b5d1e9"
+  },
+  "cathedral-spin": {
+    "summary": {
+      "score": 36030,
+      "kills": 1496,
+      "rerolls": 0,
+      "quartets": 0,
+      "surges": 0,
+      "captures": 0,
+      "placed": 0,
+      "awakenings": 2,
+      "rips": 0,
+      "sacrifices": 0,
+      "onCue": "35%",
+      "archbishop": "Escaped",
+      "build": "Kennel · Litter · Fangs"
+    },
+    "commands": 16,
+    "mixer": "cd2c390f2a2bb833",
+    "events": "4661f27bcf564d4c"
+  }
+}

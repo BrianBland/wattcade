@@ -1,6 +1,7 @@
 import type { State } from '../sim/game';
 import type { Layout } from './layout';
 import type { Track } from './terrain';
+import { look } from './scene';
 import { poly, line, disc, rune, ink, ivory, gold, red, colors } from './art';
 
 // The moving world behind the fight: sky, three parallax depths of scenery with one huge
@@ -874,47 +875,47 @@ function inGap(tr: Track, x: number, pad = 0) {
 /** Details set into the walking surface, pinned to the world so they slide past with it. */
 function decor(f: F, tr: Track) {
   const { g, W, th, s, t, m } = f;
-  const room = s.room;
+  const piece = s.stage.theme;
   tile(tr.travel * W, 96, W, 100, (x, i) => {
     const q = (x + 48) / W;
     if (inGap(tr, q, 0.045)) return;
     const y = tr.solid(q),
       y1 = tr.solid(q + 60 / W);
-    if (room === 0) {
+    if (piece === 'bellyard') {
       for (let a = 0; a < 3; a++) disc(g, x + 10 + a * 30, y + 22 + (a % 2) * 12, 9, '#ffffff10');
       if (i % 3 === 0) poly(g, th.near, x + 40, y, x + 44, y - 14, x + 48, y, x + 52, y - 10, x + 56, y);
-    } else if (room === 1) {
+    } else if (piece === 'rooftops') {
       rect(g, '#00000030', x + 46, y + 10, 3, 60);
       disc(g, x + 48, y + 22, 4, th.trim);
       if (i % 2) lamp(g, x + 48, y + 2, 9, th.trim);
-    } else if (room === 3) {
+    } else if (piece === 'market') {
       for (let a = 0; a < 3; a++) disc(g, x + 16 + a * 32, y + 14 + ((y1 - y) * a) / 2, 13, th.trim + '66', 2);
       rect(g, '#c9213f', x + 6, y + 34 + (y1 - y) / 2, 84, 5);
-    } else if (room === 4) {
+    } else if (piece === 'procession') {
       rect(g, th.ground, x + 26, (y + y1) / 2 - 15, 44, 20);
       rect(g, th.trim + '88', x + 26, (y + y1) / 2 - 15, 44, 3);
       line(g, '#ffffff14', 2, x + 4, y + 34, x + 92, y + 34 + (y1 - y));
-    } else if (room === 6) {
+    } else if (piece === 'mirror') {
       poly(g, '#ffffff1c', x + 20, y + 8, x + 62, y1 + 8, x + 8, y + 150, x - 34, y + 150);
       line(g, th.trim + '70', 1.5, x + 62, y1 + 8, x + 8, y + 150);
-    } else if (room === 7) {
+    } else if (piece === 'foundry') {
       const hot = 0.5 + (m ? Math.sin(t * 3 + i) * 0.3 : 0);
       g.globalAlpha = hot;
       line(g, th.glow, 3, x + 30, y + 12, x + 44, y + 34, x + 34, y + 58, x + 52, y + 90);
       g.globalAlpha = 1;
       disc(g, x + 78, y + 18, 4, th.trim);
-    } else if (room === 8) {
+    } else if (piece === 'censer') {
       rect(g, th.trim + '70', x, y + 10, 62, 3);
       rect(g, '#7d1438', x, y + 13, 96, 9);
       rect(g, th.trim + '40', x + 30, y + 30, 66, 2);
-    } else if (room === 9) {
+    } else if (piece === 'archbishop') {
       poly(g, th.trim + 'aa', x + 20, y + 12, x + 76, y1 + 12, x + 48, y + 46);
       disc(g, x + 48, y + 20, 4, '#0f0616');
-    } else if (room === 10) {
+    } else if (piece === 'nave') {
       line(g, '#00000055', 2, x + 4, y + 20, x + 92, y1 + 20);
       line(g, th.glow + 'aa', 2, x + 20, y + 12, x + 30, y + 36, x + 22, y + 60);
       rect(g, '#00000040', x + 60, y + 24, 3, 22);
-    } else if (room === 11) {
+    } else if (piece === 'escape') {
       for (let a = 0; a < 4; a++)
         line(
           g,
@@ -932,9 +933,9 @@ function decor(f: F, tr: Track) {
 
 function ground(f: F, tr: Track) {
   const { g, W, H, th, s, t, m, hz, tp } = f;
-  const room = s.room,
-    train = room === 2,
-    raft = room === 5;
+  const piece = s.stage.theme,
+    train = piece === 'kennel',
+    raft = piece === 'ferry';
   // What a chasm falls away to.
   const base = tr.low + 10;
   if (train) {
@@ -1052,7 +1053,7 @@ function ground(f: F, tr: Track) {
       for (let j = 0; j < pts.length; j += 2) g.lineTo(pts[j], pts[j + 1]);
       g.lineTo(R, H);
       g.fill();
-      if (room === 6) {
+      if (piece === 'mirror') {
         g.save();
         g.translate(0, 5);
         line(g, th.trim + '40', 10, ...pts);
@@ -1060,7 +1061,7 @@ function ground(f: F, tr: Track) {
       }
       g.save();
       g.translate(0, 9);
-      line(g, (room === 7 || room === 10 ? th.glow : '#a92a4a') + 'cc', 5, ...pts);
+      line(g, (piece === 'foundry' || piece === 'nave' ? th.glow : '#a92a4a') + 'cc', 5, ...pts);
       g.restore();
       line(g, th.trim, 4, ...pts);
       // lit faces of the chasm walls
@@ -1089,7 +1090,7 @@ function gate(f: F) {
     span = W + lead;
   const x0 = closing ? W - span * q : -lead,
     x1 = closing ? W : span * q - lead;
-  const th = themes[Math.min(11, closing ? s.room + 1 : s.room)] ?? f.th;
+  const th = themes[Math.min(11, closing ? look(s) + 1 : look(s))] ?? f.th;
   rect(g, ink, x0 + (closing ? lead : 0), 0, Math.max(0, x1 - x0 - lead), H);
   const edge = closing ? x0 : x1;
   // the gate tower on the leading or trailing edge
@@ -1109,7 +1110,7 @@ function gate(f: F) {
 
 export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
   const { W, H } = l;
-  const room = Math.max(0, Math.min(11, s.room));
+  const room = look(s);
   const th = themes[room];
   const m = motion ? 1 : 0;
   const hz = track.low + 6;

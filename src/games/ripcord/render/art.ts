@@ -1,4 +1,4 @@
-import type { Soul } from '../sim/wheel';
+import type { Soul } from '../sim/types';
 
 type G = CanvasRenderingContext2D;
 export const ink = '#170f24',

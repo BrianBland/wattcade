@@ -1,87 +1,43 @@
 import type { GameContext } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
 import { priorK, canObserve, observeK, levelForTarget } from '../../../core/resistanceCal';
+import type { CourseAt, Pace } from './types';
 
-export const rooms = [
-  'Bell yard',
-  'Puppet march',
-  'Kennel car',
-  'Red market',
-  'Shield line',
-  'Bone ferry',
-  'Mirror hall',
-  'Bell foundry',
-  'Procession',
-  'Archbishop',
-  'Last chase',
-  'Daybreak',
-];
-export const duration = rooms.length * 60;
-export const finishRooms = [4, 7, 10];
-export const climb = (room: number) => finishRooms.includes(room) || room === 9;
+// Bands keep today's tunable names (easyFtp, paceFtp, fightFtp…). Until W1-A adds the new
+// archetypes, every course pace borrows the nearest band.
+type Band = 'easy' | 'warm' | 'pace' | 'fight' | 'spin' | 'grind' | 'chase';
+const band: Record<Pace, Band> = {
+  easy: 'easy',
+  warm: 'warm',
+  tempo: 'pace',
+  threshold: 'fight',
+  vo2on: 'fight',
+  vo2off: 'easy',
+  sprint: 'spin',
+  float: 'easy',
+  grind: 'grind',
+  spin: 'spin',
+  over: 'fight',
+  under: 'chase',
+  ramp: 'pace',
+  pyramid: 'spin',
+};
 
-// The road, enemy waves and the trainer share a clock. Only these sustained
-// sections can request load. Quick jumps, combat RNG and rerolls never do.
-type Pace = 'easy' | 'warm' | 'pace' | 'fight' | 'spin' | 'grind' | 'chase';
-type Section = [start: number, pace: Pace, name: string];
-const course: Section[][] = [
-  [[0, 'easy', 'Wake the bells']],
-  [
-    [0, 'warm', 'Puppet march'],
-    [36, 'pace', 'Roof run'],
-  ],
-  [
-    [0, 'pace', 'The kennels'],
-    [22, 'spin', 'Hound rush'],
-    [50, 'warm', 'Underpass'],
-  ],
-  [
-    [0, 'warm', 'Red market'],
-    [37, 'pace', 'Gate climb'],
-  ],
-  [
-    [0, 'fight', 'Shield wall'],
-    [45, 'fight', 'Soul hunt'],
-  ],
-  [[0, 'easy', 'Bone ferry']],
-  [
-    [0, 'pace', 'Mirrors'],
-    [20, 'spin', 'Twin blades'],
-    [50, 'pace', 'Broken glass'],
-  ],
-  [
-    [0, 'grind', 'Iron ascent'],
-    [45, 'grind', 'Sealed relic'],
-  ],
-  [[0, 'easy', 'Procession']],
-  [
-    [0, 'chase', 'Pursuit'],
-    [23, 'fight', 'Siege'],
-    [50, 'pace', 'Cross the nave'],
-  ],
-  [
-    [0, 'chase', 'Last chase'],
-    [45, 'chase', 'Soul hunt'],
-  ],
-  [[0, 'easy', 'Daybreak']],
-];
-export function section(room: number, sec: number) {
-  const rows = course[room];
-  let i = 0;
-  while (rows[i + 1] && sec + 1e-6 >= rows[i + 1][0]) i++;
-  const [start, pace, name] = rows[i];
-  const next = rows[i + 1] ?? course[room + 1]?.[0];
+/** Today's road view of a course position: the current section and the change after it. */
+export function section(at: CourseAt) {
+  const { stage, sec, seg, next } = at;
   return {
-    start,
-    pace,
-    name,
-    next: next?.[2],
-    nextPace: next?.[1],
-    left: Math.max(0, (rows[i + 1]?.[0] ?? 60) - sec),
-    push: finishRooms.includes(room) && start === 45,
-    hunt: finishRooms.includes(room) && rows[i + 1]?.[0] === 45,
+    start: seg.at,
+    pace: band[seg.pace],
+    name: seg.label,
+    next: next?.seg.label,
+    nextPace: next && band[next.seg.pace],
+    left: Math.max(0, seg.at + seg.len - sec),
+    push: !!seg.surge,
+    hunt: next?.stage === stage && !!next.seg.surge,
   };
 }
+export type RideCue = ReturnType<ReturnType<typeof ride>['tick']>;
 
 export function ride(ctx: GameContext) {
   const num = ctx.tuning.num.bind(ctx.tuning);
@@ -116,7 +72,8 @@ export function ride(ctx: GameContext) {
     steady = 0;
   let previous = '',
     gearMode = false;
-  function tick(room: number, sec: number, t: number, dt: number) {
+  function tick(at: CourseAt, t: number, dt: number) {
+    const sec = at.sec;
     const caps = ctx.trainerCapabilities?.();
     const erg = !!caps?.erg && !caps.resistance;
     const sim = !!caps?.sim && !caps.erg && !caps.resistance;
@@ -127,24 +84,25 @@ export function ride(ctx: GameContext) {
     const bike = ctx.bike(),
       scale = ctx.resistance.difficulty?.() ?? 1;
     rpm = fastCadence(rpm, bike.raw.cadence, dt);
-    const road = section(room, sec);
+    const road = section(at);
+    const heavy = !erg && at.seg.surge === 'seal';
     const { push } = road;
     const kind = push ? 'push' : road.pace;
     const nextRpm = road.hunt
-      ? room === 7 && !erg
+      ? !erg && at.next?.seg.surge === 'seal'
         ? heavyPushRpm()
         : bands.push.cadence()
       : road.nextPace
         ? bands[road.nextPace].cadence()
         : null;
-    const band = bands[kind],
-      cue = push && room === 7 && !erg ? heavyPushRpm() : band.cadence();
+    const wanted = bands[kind],
+      cue = push && heavy ? heavyPushRpm() : wanted.cadence();
     // The optional surge never forces the trainer up. Spin faster against the current load.
     const base = bands[road.pace];
     const load = base.power();
     const powerFtp = erg
       ? Math.max(60 / ctx.profile.ftp, Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale))
-      : band.power() * scale;
+      : wanted.power() * scale;
     const easy = kind === 'easy';
     const low = cue - allowance(),
       high = kind === 'grind' || easy ? cue + allowance() : null;
@@ -200,6 +158,7 @@ export function ride(ctx: GameContext) {
     }
     return {
       road,
+      seg: at.seg,
       nextRpm,
       erg,
       rpm,

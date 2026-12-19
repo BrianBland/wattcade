@@ -1,0 +1,33 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { runHeadless } from '../../../core';
+import { module as game } from '../index';
+import { scenarios } from '../scenarios';
+
+// Golden replay recorded at 2d482800 (before the Wave 0 split into course/combat/build/autopilot).
+// With autopilot off, every original scenario must keep its summary, trainer commands and event
+// stream exactly. Intended diffs since the recording (none change these five rides):
+// - F6: a capture no longer auto-arms placement. The scripts never press, so nothing moves.
+// - D1: chargeS 32 → 50. Only gates the sacrifice, which the scripts never fire.
+// Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
+const file = new URL('./golden.json', import.meta.url);
+const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+const originals = ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((s) => 'cathedral-' + s);
+
+it('replays every original scenario exactly', () => {
+  const got: Record<string, unknown> = {};
+  for (const scenario of scenarios.filter((s) => originals.includes(s.name))) {
+    const run = runHeadless({ game, ...scenario });
+    got[scenario.name] = {
+      summary: run.summary,
+      commands: run.mixerCommands.length,
+      mixer: hash(run.mixerCommands),
+      events: hash(run.events),
+    };
+  }
+  expect(Object.keys(got)).toEqual(originals);
+  if (process.env.RIPCORD_GOLDEN === 'write')
+    writeFileSync(file, JSON.stringify(got, null, 2) + '\n');
+  expect(got).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+});

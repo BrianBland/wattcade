@@ -1,7 +1,7 @@
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { isReducedMotion } from '../../../core/feel';
 import type { State } from '../sim/game';
-import { sockets } from '../sim/wheel';
+import { sockets } from '../sim/build';
 import { layout, type Layout } from './layout';
 import { ink } from './art';
 import { RipAudio } from './audio';
@@ -110,9 +110,9 @@ export class Renderer implements GameRenderer {
       hero(g, s, 0.36 * W, track.floor(0.36), Math.min(2.3, (track.floor(0.36) - 95) / 175), true);
       g.restore();
     }
-    if (s.room === 6) hero(g, s, W * 0.55, track.floor(0.55), 0.88 * k, false, track.jump(0.55));
+    if (s.stage.piece === 'mirror') hero(g, s, W * 0.55, track.floor(0.55), 0.88 * k, false, track.jump(0.55));
     const dying = s.fx.find((f) => f.kind === 'boss' && s.t - f.at < 1.2);
-    if ((s.room === 9 || s.room === 10) && (!s.dead || dying)) {
+    if (s.stage.boss && (!s.dead || dying)) {
       const by = track.floor(0.81);
       bishop(g, W * 0.81, by, s, Math.min(1.35, (by - 154) / 305), this.motion);
     }

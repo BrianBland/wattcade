@@ -68,7 +68,7 @@ export function bakeOnsets(path: Path, fromS: number, toS: number): { ons: THREE
 const DECL = /* glsl */ `
 uniform sampler2D uSpec; uniform float uSpecFrom; uniform float uSpecRows; uniform float uNow;
 uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec3 uLive; uniform vec4 uRings;
-uniform sampler2D uOns; uniform float uOnsRows; uniform float uPulse; uniform vec4 uSect; uniform float uDropM;
+uniform sampler2D uOns; uniform float uOnsRows; uniform float uPulse; uniform vec4 uSect; uniform float uDropM; uniform float uFill;
 float spec(float x, float t) { return texture2D(uSpec, vec2(x, ((t - uSpecFrom) * ${HZ.toFixed(1)} + 0.5) / uSpecRows)).r; }
 vec4 ons(float t) { return texture2D(uOns, vec2(0.5, ((t - uSpecFrom) * ${ONS_HZ.toFixed(1)} + 0.5) / uOnsRows)); }
 float bin(float i) { return (clamp(i, 0.0, 23.0) + 0.5) / 24.0; }
@@ -135,11 +135,13 @@ void main() {
   // pulse: an ice-white rung across the lanes wherever a kick will land (a sharp edge, a short tail ahead), brightening
   // as it reaches the ship (the moment it plays) and caught under it for a beat; hot orange through the build's
   // stretch (not the gauge's ceiling red). Faded far off, where rungs would shimmer.
-  float rung = smoothstep(0.2, 0.65, max(on.r, on.g * inBuild)) * inLane * Pk * (1.0 - smoothstep(60.0, 140.0, rel));
-  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75), vec3(1.0, 0.4, 0.1), inBuild * 0.85);
-  c += rungCol * (rung * (0.4 + 0.8 * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
-  // the drop's stretch floods with colour (clear around the ship)
-  c += mix(uAcc, uAcc2, 0.5) * inDrop * inLane * 0.06 * (0.6 + 0.4 * on.a) * smoothstep(6.0, 30.0, rel);
+  float rung = smoothstep(0.2, 0.65, on.r);
+  if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.3 + 0.7 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
+  rung *= inLane * Pk * (1.0 - smoothstep(60.0, 140.0, rel));
+  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), vec3(1.0, 0.4, 0.1), inBuild * 0.85);
+  c += rungCol * (rung * (0.4 + 0.5 * inDrop + 0.8 * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
+  // the drop's stretch floods with colour (clear around the ship), pumping on every kick and breathing with the bass
+  c += mix(uAcc, uAcc2, 0.5) * inDrop * inLane * 0.06 * (0.5 + 0.5 * on.a + 1.2 * on.r * mk) * smoothstep(6.0, 30.0, rel);
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
   c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
@@ -165,24 +167,39 @@ void main() {
 const IRIS_RING_VS = /* glsl */ `attribute float aRing; varying float vRing; varying float vDepth; varying vec2 vP;
 void main() { vRing = aRing; vP = position.xy; vec3 p = position; p.xy *= 1.0 + uHits.x * 0.05 * aRing + uHits.y * 0.02;
   vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
-const IRIS_RING_FS = /* glsl */ `uniform float uOpen; varying float vRing; varying float vDepth; varying vec2 vP;
+const IRIS_RING_FS = /* glsl */ `uniform float uOpen; uniform float uDropG; varying float vRing; varying float vDepth; varying vec2 vP;
 void main() {
   float a = atan(vP.y, vP.x) / 6.2831853 + 0.5;
   float dash = step(fract(a * (16.0 + vRing * 16.0) + uTime * (0.4 - vRing * 0.35)), 0.55 + uOpen * 0.4);
   vec3 c = mix(uAcc2, uAcc, vRing * 0.5) * (0.3 + dash * 0.7 + uOpen * 0.7 + uBeat * 0.35);
-  gl_FragColor = vec4(mix(c, uFog, fogF(vDepth) * 0.7), 1.0);
+  // the drop gate's rings run hot with the build, flaring on the snare
+  c = mix(c, mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), vRing * 0.3 + uFill * 0.3) * (0.35 + dash * 0.4 + uFill * 0.6 + uHits.y * 0.5), uDropG);
+  gl_FragColor = vec4(mix(c, uFog, fogF(vDepth) * (0.7 - 0.4 * uDropG)), 1.0);
 }`;
 const IRIS_BLADE_VS = /* glsl */ `varying vec2 vP; varying float vDepth;
 void main() { vP = position.xy; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
-const IRIS_BLADE_FS = /* glsl */ `uniform float uOpen; varying vec2 vP; varying float vDepth;
+const IRIS_BLADE_FS = /* glsl */ `uniform float uOpen; uniform float uDropG; varying vec2 vP; varying float vDepth;
 void main() {
-  float r = length(vP) / 7.8, hole = 0.06 + uOpen * 0.93;
+  float r = length(vP) / 7.8, hole = (0.06 - 0.06 * uDropG) + uOpen * 0.93;
   if (r < hole) discard;
   float a = atan(vP.y, vP.x) / 6.2831853 + 0.5 + (r - hole) * 0.45 + uOpen * 0.2;
   float f = fract(a * 12.0), seam = smoothstep(0.07, 0.0, min(f, 1.0 - f));
   float lip = exp(-(r - hole) * 28.0);
   vec3 c = uAcc * (seam * 0.6 + f * f * 0.08) + mix(uAcc2, vec3(1.0), 0.35) * lip * 1.2;
-  gl_FragColor = vec4(c * (1.0 - fogF(vDepth)) * (1.0 - uOpen * 0.5), 1.0);
+  float fade = 1.0 - fogF(vDepth);
+  if (uDropG > 0.5) {
+    // the drop gate (road pulse): shut, a wall of hot VU cells filling bottom-up with the build (uFill), flaring on
+    // the snare; it bursts open as you arrive on the drop. Seen through the fog from the build's start.
+    vec2 q = vP / 7.8 * vec2(8.0, 9.0) + vec2(8.0, 9.0);
+    vec2 cf = fract(q); float col = floor(q.x), h = q.y / 18.0;
+    float cell = step(0.16, cf.x) * step(cf.x, 0.84) * step(0.24, cf.y);
+    float lvl = uFill * (0.8 + 0.2 * hash11(col * 3.7 + floor(uTime * 7.5))) + uLive.y * 0.08;
+    float lit = step(h, lvl) * cell, top = lit * step(lvl - 1.0 / 18.0, h);
+    vec3 hot = mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.8, 0.55), smoothstep(0.35, 1.0, h));
+    c = hot * lit * (0.5 + 0.5 * uHits.y) + vec3(1.0) * top * 0.7 + vec3(1.0, 0.4, 0.1) * cell * 0.06 + mix(vec3(1.0, 0.4, 0.1), vec3(1.0), 0.5) * lip * 1.5;
+    fade = 1.0 - fogF(vDepth) * 0.5;
+  }
+  gl_FragColor = vec4(c * fade * (1.0 - uOpen * 0.5), 1.0);
 }`;
 const CONE_VS = /* glsl */ `attribute float aPart; attribute vec4 aI; varying vec2 vUv; varying float vPart; varying float vDepth; varying float vRel;
 void main() {
@@ -219,10 +236,12 @@ export class ObsidianTrack {
     uOns: { value: null as THREE.Texture | null }, uOnsRows: { value: 1 }, uPulse: { value: 0 },
     /** Pulse: the current or next build (t0, t1) and drop (t0, t1), program seconds. */
     uSect: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) }, uDropM: { value: 1e9 },
+    /** Pulse: how far the run-up to the next drop has got (0..1; the build's progress), filling the drop gate. */
+    uFill: { value: 0 },
   };
-  private gates: Array<{ d: number; o: THREE.Object3D; open: { value: number } }> = [];
+  private gates: Array<{ t: number; d: number; o: THREE.Object3D; open: { value: number }; drop: { value: number } }> = [];
   private cones: THREE.InstancedMesh; private coneInfo: THREE.InstancedBufferAttribute; private coneFirst = NaN;
-  private kickOn: Array<{ t: number; s: number }>;
+  private kickOn: Array<{ t: number; s: number }>; private dropT = 1e6;
   private fr = newFrame(); private m = new THREE.Matrix4(); private b = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3();
   private tex: THREE.DataTexture; private ons: THREE.DataTexture;
 
@@ -251,10 +270,10 @@ export class ObsidianTrack {
     const blades = new THREE.RingGeometry(0.01, 7.8, 72, 1);
     for (const ph of t.phrases) {
       if (ph <= 1 || ph < fromS || ph > toS) continue;
-      const open = { value: 0 }, o = new THREE.Group(), d = path.distAt(ph);
-      o.add(mesh(rings, mat(IRIS_RING_VS, IRIS_RING_FS, { uOpen: open })), mesh(blades, mat(IRIS_BLADE_VS, IRIS_BLADE_FS, { uOpen: open }, GLOW)));
+      const open = { value: 0 }, drop = { value: 0 }, o = new THREE.Group(), d = path.distAt(ph);
+      o.add(mesh(rings, mat(IRIS_RING_VS, IRIS_RING_FS, { uOpen: open, uDropG: drop })), mesh(blades, mat(IRIS_BLADE_VS, IRIS_BLADE_FS, { uOpen: open, uDropG: drop }, GLOW)));
       o.matrixAutoUpdate = false; o.matrix.copy(this.place(d, 0, 2));
-      this.gates.push({ d, o, open }); this.group.add(o);
+      this.gates.push({ t: ph, d, o, open, drop }); this.group.add(o);
     }
     if (!this.gates.length) { rings.dispose(); blades.dispose(); }
     // speaker-cone ribs (tunnels)
@@ -327,7 +346,11 @@ export class ObsidianTrack {
         if (b0 !== 1e6 && d0 !== 1e6) break;
       }
       u.uSect.value.set(b0, b1, d0, d1); u.uDropM.value = d0 < 1e6 ? path.distAt(d0) : 1e9;
-    }
+      // the run-up: the build that leads into the drop, else the last 12 s before it
+      const lead = Math.abs(b1 - d0) < 0.5 ? Math.max(4, d0 - b0) : 12;
+      u.uFill.value = d0 < 1e6 ? Math.min(1, Math.max(0, 1 - (d0 - p) / lead)) : 0;
+      this.dropT = d0;
+    } else this.dropT = 1e6;
     // the last four strong kicks, rolling forward from the craft
     const d = u.uKickD.value, a = u.uKickA.value; d.set(999, 999, 999, 999); a.set(0, 0, 0, 0);
     let n = 0;
@@ -343,11 +366,13 @@ export class ObsidianTrack {
     const dropAge = -Math.log(Math.max(fl, 0.002)) / 1.8;
     u.uRings.value.set(ba * 70, Math.exp(-ba * 1.6) * U.uMotion.value, 6 + dropAge * 140, fl >= 0.002 ? Math.min(1, fl * 3) * 1.6 : 0);
     u.uLive.value.set(Math.min(1, 0.55 * B.x + 0.6 * H.x + 0.12 * beat), Math.min(1, 0.55 * B.y + 0.6 * H.y + 0.12 * beat), Math.min(1, 0.55 * B.z + 0.6 * H.z + 0.12 * beat));
-    // gates open over the last ~110 m
+    // gates open over the last ~110 m; the drop's gate (pulse) stays shut, seen from further, and bursts open over
+    // the last ~30 m
     for (const g of this.gates) {
-      const rel = g.d - craft;
-      g.o.visible = rel > -12 && rel < 620;
-      const x = Math.min(1, Math.max(0, (120 - rel) / 105)); g.open.value = x * x * (3 - 2 * x);
+      const rel = g.d - craft, drop = Math.abs(g.t - this.dropT) < 0.3;
+      g.drop.value = drop ? 1 : 0;
+      g.o.visible = rel > -12 && rel < (drop ? 900 : 620);
+      const x = Math.min(1, Math.max(0, drop ? (30 - rel) / 24 : (120 - rel) / 105)); g.open.value = x * x * (3 - 2 * x);
     }
     // tunnel ribs slide with the craft
     const f = Math.floor((craft - 10) / CONE_STEP);

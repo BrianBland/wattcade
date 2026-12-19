@@ -183,8 +183,9 @@ describe('RIPCORD', () => {
     const before = state().trial!;
     expect(before.soul).toBe('Wolf');
     tap('y');
+    session.step(2 * 30); // the reel lands before the new hand counts
     expect(state().trial!.soul).not.toBe(before.soul);
-    session.step(6 * 30);
+    session.step(4 * 30);
     const offer = state().trial!;
     tap('cast');
     expect(state().trial).toMatchObject({ soul: offer.soul, strength: offer.strength, required: offer.required });

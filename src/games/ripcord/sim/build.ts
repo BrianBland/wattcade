@@ -106,7 +106,9 @@ export type BuildRules = {
 export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   /** Restore a `save()` (live checkpoints). */
   load(data: unknown): void;
-  hand(slots: readonly Soul[]): Hand;  /** Reroll socket `index`: draws without the discard (Crooked Die keeps the better of two). */
+  /** `live` masks out spinning sockets (sim/reel.ts): they do not count until they land. */
+  hand(slots: readonly Soul[], live?: readonly boolean[]): Hand;
+  /** Reroll socket `index`: draws without the discard (Crooked Die keeps the better of two). */
   reroll(rng: () => number, slots: readonly Soul[], index: number): Soul;
   rolled(incoming: Soul, slots: readonly Soul[], index?: number): Strike[];
   teeth(): Soul[];
@@ -468,7 +470,8 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     [...levels.entries()].map(([id, lv]) => cardAt(cardDef(id)!, lv));
 
   const build: Build = {
-    hand: (slots) => hand(slots),
+    hand: (slots, live) =>
+      live && live.some((v) => !v) ? hand(slots.filter((_, i) => live[i]), recency.filter((_, i) => live[i])) : hand(slots),
     draw: (rng, discard) => draw(wheel(), rng, discard),
     reroll(rng, slots, index) {
       const pool = wheel();

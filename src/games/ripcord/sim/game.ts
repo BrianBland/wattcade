@@ -10,7 +10,9 @@ import { makeRng } from '../../../core/rng';
 import { createBuild, finishers, sockets, souls, type Mod } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
+import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
 import type { Effect, FxKind, KillEvent, Kind, Offer, Soul, StageView, Strike } from './types';
+import type { Hand } from './build';
 import type { OathId } from './meta';
 
 // Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
@@ -99,6 +101,16 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     miss = num('offCueRate', 0.28, 0, 0.6, 0.01);
   const paddle = num('paddle', 0.6, 0.3, 0.9, 0.05),
     rollGap = num('rollGapS', 0.44, 0.25, 0.9, 0.01);
+  // Slot reels (sim/reel.ts): a reroll spins before it counts; a triple or quartet in play spins longer.
+  const reelS = num('reelS', 0.9, 0.5, 1.6, 0.05),
+    teaseS = num('reelTeaseS', 0.55, 0.2, 1, 0.05),
+    quadTeaseS = num('reelQuadTeaseS', 0.85, 0.3, 1.2, 0.05),
+    staggerS = num('reelStaggerS', 0.3, 0.15, 0.6, 0.01);
+  // The sacrifice jackpot: all four reels spin up, the finisher fires after `jackpotS`, the new
+  // souls land left to right (Z, Y, B, A) `jackpotStaggerS` apart.
+  const jackpotS = num('jackpotS', 0.75, 0.3, 1.1, 0.05),
+    jackpotLandS = num('jackpotLandS', 0.45, 0.2, 0.9, 0.05),
+    jackpotStaggerS = num('jackpotStaggerS', 0.18, 0.08, 0.4, 0.01);
   // Cards bend the hand and its strikes. Nothing in the build reaches the trainer.
   // Oath of Wolves: start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
   const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
@@ -145,6 +157,16 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   let release = 0,
     pending = false,
     shadow = 0;
+  /** One reel per socket (the last one stays after it lands, for the HUD's settle and link). */
+  const reels: (Reel | null)[] = sockets.map(() => null);
+  const landed = sockets.map(() => true);
+  let reelSerial = 0;
+  /** A sacrifice waiting for its jackpot to spin up: the hand and the burn were locked at the press. */
+  let jackpot: { at: number; fire: number; hand: Hand; strikes: Strike[] } | null = null;
+  // Dev captures: simOpts.taps = [[t, action], …] presses through the tap path at sim time t.
+  const taps = (Array.isArray((opts as { taps?: unknown } | undefined)?.taps) ? (opts as { taps: unknown[] }).taps : [])
+    .filter((x): x is [number, string] => Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'string')
+    .sort((a, b) => a[0] - b[0]);
   let score = 0;
   let rolls = 0,
     surges = 0,
@@ -196,11 +218,52 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const extra = bossFight.hit(power, base, t);
     if (extra) combat.breakArmor(extra);
   };
-  const available = () => !offer && t >= unlockAt && t < duration && cue.moving;
+  const available = () => !offer && !jackpot && t >= unlockAt && t < duration && cue.moving;
   const ready = () => available() && shadow >= 1;
   const canSwitch = () => available() && captures.length > 0 && slots.some((s) => s !== captures[0]);
   const usable = (index: number) =>
-    available() && (placing ? captures[0] !== slots[index] : reserves >= build.rules().rerollCost);
+    available() && landed[index] && (placing ? captures[0] !== slots[index] : reserves >= build.rules().rerollCost);
+  const pool = () => Array.from(new Set(build.teeth()));
+  const live = () => landed.slice();
+  /** Spinning sockets don't count. With every reel spinning the hand lies dormant (no pulses). */
+  const handNow = (): Hand =>
+    landed.some(Boolean)
+      ? build.hand(slots, landed.every(Boolean) ? undefined : live())
+      : { name: 'Rainbow', strength: 1, lead: hand.lead, count: 0, mult: 1, notes: [], passive: 'The reels are spinning' };
+  const liveSlots = () => (landed.every(Boolean) ? slots : slots.filter((_, i) => landed[i]));
+  /** What socket j will show when a reel stopping at `stop` lands. */
+  const shownAt = (j: number, stop: number) => (landed[j] || !reels[j] || reels[j]!.stop >= stop ? (landed[j] ? slots[j] : null) : reels[j]!.strip[reels[j]!.land]);
+  /** Start socket `index` spinning toward `target`, stopping no earlier than `earliest`. */
+  function spin(index: number, target: Soul, kind: Reel['kind'], from: number, earliest: number, minStop = 0) {
+    const others = (stop: number) =>
+      sockets.flatMap((_, j) => {
+        const v = j === index ? null : shownAt(j, stop);
+        return v ? [v] : [];
+      });
+    const base = Math.max(earliest, minStop);
+    // A reroll never repeats its discard; a jackpot draw (or a kept soul) can land anything.
+    const { stake, match } = anticipation(others(base), kind === 'roll' ? slots[index] : (null as unknown as Soul), pool());
+    const stop = base + (stake === 4 ? quadTeaseS() : stake === 3 ? teaseS() : 0);
+    const id = ++reelSerial;
+    const land = runesFor(stop - from);
+    const reel: Reel = {
+      id,
+      index,
+      kind,
+      start: from,
+      stop,
+      strip: stripFor({ id, from: slots[index], target, land, pool: pool(), match: stake ? match : undefined }),
+      land,
+      stake: stake as Stake,
+      decay: decayFor(stake as Stake),
+    };
+    if (stake && match) reel.match = match;
+    reels[index] = reel;
+    landed[index] = false;
+  }
+  /** Latest stop among spinning reels (staggers a new reel behind them). */
+  const lastStop = () => Math.max(-Infinity, ...reels.map((r, i) => (r && !landed[i] ? r.stop : -Infinity)));
+
   function apply(list: readonly Strike[]) {
     if (!list.length) return;
     killed.push(...combat.apply(list));
@@ -220,44 +283,95 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (n) effect('tithe', 0.5, n);
   }
   function discharge() {
-    active = (active + 1) % slots.length;
-    apply(build.pulse(slots, active));
+    if (!landed.some(Boolean)) return; // every reel spinning: the hand lies dormant
+    do active = (active + 1) % slots.length;
+    while (!landed[active]);
+    if (landed.every(Boolean)) apply(build.pulse(slots, active));
+    else apply(build.pulse(liveSlots(), landed.slice(0, active).filter(Boolean).length));
   }
+  /**
+   * A press: the outcome is drawn now (ctx.rng), then the socket spins and only counts once it lands
+   * (landSocket). A placed capture is no roll: it lands at once. Pressing a spinning socket does nothing.
+   */
   function replace(index: number) {
     if (!usable(index)) return;
-    const previous = slots[index];
     const guaranteed = placing;
     // First ride: by about minute 3 the next reroll of an off-lead socket completes a triple.
-    const nudge = firstRide && !tripled && t >= 150 && hand.count === 2 && !hand.partner && previous !== hand.lead;
+    const nudge = firstRide && !tripled && t >= 150 && hand.count === 2 && !hand.partner && slots[index] !== hand.lead;
     const incoming = guaranteed ? captures.shift()! : nudge ? hand.lead : build.reroll(ctx.rng, slots, index);
-    if (guaranteed) stolen++;
-    else reserves -= build.rules().rerollCost;
+    placing = false;
+    unlockAt = t + rollGap();
+    if (guaranteed) {
+      stolen++;
+      landSocket(index, incoming, true);
+      return;
+    }
+    reserves -= build.rules().rerollCost;
+    spin(index, incoming, 'roll', t, t + reelS(), lastStop() + staggerS());
+    hand = handNow();
+  }
+  /** A socket lands: it counts again, its roll strikes fire and the hand is told. */
+  function landSocket(index: number, incoming: Soul, placed = false) {
+    const previous = slots[index];
+    const roll = reels[index]?.kind !== 'jackpot' || placed;
     slots = [...slots];
     slots[index] = incoming;
-    const strikes = build.rolled(incoming, slots, index);
-    hand = build.hand(slots);
+    landed[index] = true;
+    hand = handNow();
+    if (!roll) {
+      if (placing && !slots.some((s) => s !== captures[0])) placing = false;
+      changedAt = t;
+      lastSlot = -1;
+      return;
+    }
+    const strikes = build.rolled(incoming, liveSlots(), index);
     rolls++;
-    placing = false;
     if (hand.count === 4) quads++;
     if (hand.count >= 3) tripled = true;
-    unlockAt = t + rollGap();
     changedAt = t;
     lastSlot = index;
-
     effect('roll', 0.19, index + 1, incoming);
     apply(strikes);
-    emit('reroll', { index, previous, incoming, guaranteed, hand: hand.name });
+    emit('reroll', { index, previous, incoming, guaranteed: placed, hand: hand.name });
     say(hand.count === 4 ? finishers[hand.lead] + ' bound' : previous + ' → ' + incoming);
   }
+  /** Land every reel whose stop has come. */
+  function landReels() {
+    for (let i = 0; i < reels.length; i++) {
+      const r = reels[i];
+      if (r && !landed[i] && t >= r.stop - 1e-9) landSocket(i, r.strip[r.land]);
+    }
+  }
+  /**
+   * R paddle: the jackpot. The hand and the burn lock at the press, the souls that replace it are
+   * drawn now, all four reels spin up and the finisher fires `jackpotS` later (fire()).
+   */
   function sacrifice() {
     if (!ready()) return;
-    const { strength, lead } = hand;
     shadow = 0;
+    const burn = build.sacrifice(slots);
+    const next = slots.map((s, i) => (burn.keep[i] ? s : build.draw(ctx.rng)));
+    const fire = t + jackpotS();
+    jackpot = { at: t, fire, hand, strikes: burn.strikes };
+    // Left to right across the diamond: Z, Y, B, A. Clear first, so each reel's tease sees only
+    // the souls that land before it.
+    for (let i = 0; i < reels.length; i++) {
+      reels[i] = null;
+      landed[i] = false;
+    }
+    [1, 0, 3, 2].forEach((i, k) => spin(i, next[i], 'jackpot', t, fire + jackpotLandS() + k * jackpotStaggerS(), k ? lastStop() + jackpotStaggerS() : 0));
+    hand = handNow();
+    active = -1;
+    pulse = 0;
+  }
+  function fire() {
+    const { strength, lead, name } = jackpot!.hand;
+    const strikes = jackpot!.strikes;
+    jackpot = null;
     casts++;
     effect('shadow', 0.25, strength, lead);
     mixHole = t;
-    const burn = build.sacrifice(slots);
-    apply(burn.strikes);
+    apply(strikes);
     killed.push(...combat.hurtAll(50));
     combat.breakArmor(0.09 * strength);
     bossHit(4 + strength, 0.09 * strength);
@@ -266,14 +380,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     score += 125 * strength ** 2;
     immolation = Math.max(immolation, t + 1 + strength);
     say(finishers[lead] + ' ×' + strength, 2.6);
-    emit('sacrifice', { hand: hand.name, strength, lead });
-    slots = slots.map((s, i) => (burn.keep[i] ? s : build.draw(ctx.rng)));
-    hand = build.hand(slots);
-    if (placing && !slots.some((s) => s !== captures[0])) placing = false;
-    lastSlot = -1;
-    changedAt = t;
-    active = -1;
-    pulse = 0;
+    emit('sacrifice', { hand: name, strength, lead });
     unlockAt = t + 1.2;
   }
   function openDraft() {
@@ -328,6 +435,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   }
   function input() {
     const { pressed, paddleL, paddleR } = ctx.input();
+    if (tap === undefined && taps.length && t >= taps[0][0]) {
+      // A dev tap on a socket waits (up to 2 s) until the socket can take it.
+      const i = sockets.findIndex((b) => b.face === taps[0][1]);
+      if (i < 0 || usable(i) || t - taps[0][0] > 2) tap = taps.shift()![1];
+    }
     if (pilot && tap === undefined)
       tap = pilot({
         t,
@@ -378,6 +490,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     cue = trainer.tick(where, t, dt);
     fx = fx.filter((f) => t - f.at < 2.6);
+    if (jackpot && t >= jackpot.fire - 1e-9) fire();
+    landReels();
     if (nextDraft && t >= nextDraft && extra?.drafts !== false) {
       nextDraft = 0;
       openDraft();
@@ -421,7 +535,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     prevRev = crank;
     rev += turns;
     const cuts = Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
-    killed.push(...combat.step(dt, turns, cuts, { hand, slots, mods: build.mods(), burning: t < immolation, qualified }));
+    killed.push(...combat.step(dt, turns, cuts, { hand, slots: liveSlots(), mods: build.mods(), burning: t < immolation, qualified }));
     if (!noBoss) {
       const { seg, segSec } = where;
       const { on, settling } = cue;
@@ -579,6 +693,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       pulse,
       lastSlot,
       changedAt,
+      /** Per socket: its latest reel (spinning while t < stop; the HUD settles and links after). */
+      reels: reels.map((r) => r),
+      /** A sacrifice spinning up: the finisher fires at `fire`. */
+      jackpot: jackpot ? { at: jackpot.at, fire: jackpot.fire, strength: jackpot.hand.strength, lead: jackpot.hand.lead } : null,
       armor: combat.armor,
       dead: slainBefore || combat.dead,
       kills: killsBase + combat.kills,
@@ -603,7 +721,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     update,
     snapshot,
     isOver: () => t >= duration,
-    checkpoint: () => (t - boundary > 4 || t >= duration || offer || pending || challenges.current ? null : checkpointData()),
+    checkpoint: () =>
+      t - boundary > 4 || t >= duration || offer || pending || jackpot || !landed.every(Boolean) || challenges.current ? null : checkpointData(),
     receive(action: unknown) {
       tap = action;
     },

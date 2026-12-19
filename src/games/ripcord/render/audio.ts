@@ -18,6 +18,7 @@ import {
   type MusicView,
   type Note,
 } from './music';
+import { jackpotNotes, reelNotes, setSize } from './reelAudio';
 
 type Effect = State['fx'][number];
 type Bus = {
@@ -38,7 +39,7 @@ type Extra = {
 const AHEAD = 0.1;
 const ROLL = [293.66, 349.23, 440, 587.33];
 
-/** A dry ratchet tooth, then the landing soul's family voice: howl, wet thump, zap or toll. */
+/** The landing soul's family voice (howl, wet thump, zap or toll) on top of the reel's clunk (reelAudio.ts). */
 function roll(f: Effect): Note[] {
   const slot = Math.max(1, Math.min(4, Math.round(f.power)));
   const pitch = ROLL[slot - 1]!;
@@ -82,19 +83,15 @@ function roll(f: Effect): Note[] {
             ]
           : toll(pitch, 0.04, 0.5);
   return [
-    hiss(2100 + slot * 380, 0.1, 0.018, 0, undefined, 9), // the tooth: short, dry, bright
-    { f: 1250 + slot * 160, dur: 0.012, vol: 0.03 },
     {
       wave: 'triangle',
       f: pitch * 0.94,
       to: pitch,
       dur: 0.12 + slot * 0.03,
-      vol: 0.06 + slot * 0.007,
-      at: 0.03,
+      vol: 0.05 + slot * 0.006,
+      at: 0.02,
     },
-    hiss(2500, 0.055, 0.016, 0.1, undefined, 9),
-    hiss(2900, 0.05, 0.016, 0.18, undefined, 9),
-    ...land.map((n) => ({ ...n, at: (n.at ?? 0) + 0.26 })),
+    ...land.map((n) => ({ ...n, at: (n.at ?? 0) + 0.05 })),
   ];
 }
 
@@ -335,6 +332,9 @@ export class RipAudio {
   private dead = false;
   /** AudioContext time the current mix hole ends. */
   private holeEnd = -1;
+  /** Newest reel id already voiced, and the jackpot already voiced (by its start). */
+  private reelSeen = -1;
+  private jackpotSeen = -1;
 
   tick(s: State): void {
     if (this.dead) return;
@@ -353,6 +353,13 @@ export class RipAudio {
     if (!g) return this.silence(); // muted, locked or interrupted
     const bus = this.connect(g);
     const now = bus.ctx.currentTime;
+    const reels = (s.reels ?? []).filter((r): r is NonNullable<typeof r> => !!r);
+    const newest = reels.reduce((m, r) => Math.max(m, r.id), 0);
+    const jp = s.jackpot;
+    if (seek) {
+      this.reelSeen = newest;
+      this.jackpotSeen = jp?.at ?? -1;
+    }
     if (seek) {
       this.stop(true);
       this.recent.clear();
@@ -393,6 +400,18 @@ export class RipAudio {
           if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, holeFor(f.kind, f.power));
         }
       }
+    if (!seek) {
+      // Each new reel is one composite voice: its ticks, clunk, tension and chord, all scheduled now.
+      for (const r of reels) {
+        if (r.id <= this.reelSeen || s.t >= r.stop) continue;
+        this.sound(reelNotes(r, s.t, setSize(s, r)), 0, true, false);
+      }
+      if (jp && jp.at !== this.jackpotSeen) {
+        this.jackpotSeen = jp.at;
+        this.sound(jackpotNotes(jp.at, jp.fire, s.t), 0, true, false);
+      }
+    }
+    this.reelSeen = Math.max(this.reelSeen, newest);
     if (!ducked && s.t < s.duration) this.backing(s, now);
     else this.step = Number.NaN;
   }

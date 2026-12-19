@@ -6,6 +6,7 @@ import { offerDirections, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, rune, ink, ivory, gold, red, line, poly, colors } from './art';
+import { drawJackpot, drawLinks, drawReel, handPunch, reelLook, setCaption } from './reels';
 
 // RIPCORD's own HUD: a 56 u header (stage, ask, live watts), a 24 u effort strip with the next two
 // minutes, and a slim deck (reroll bank, wild chip, socket diamond, hand, relics, Afterimage). The
@@ -429,44 +430,34 @@ function coachChip(g: G, c: CoachChip, l: Layout) {
 
 function socket(g: G, s: HudState, l: Layout, i: number, odds: number, motion: number) {
   const { a, b } = l.dia;
-  const { x, y } = l.socketCentres[i];
+  const centre = l.socketCentres[i];
   const soul = s.slots[i],
     c = colors[soul];
   const L = s as unknown as Loose;
-  const can = s.canRoll[i];
+  // Lit while a reroll is banked: the 0.44 s gap after a press doesn't grey the whole plate.
+  const spinning = reelLook(s, i).spinning;
+  const jp = (s as { jackpot?: unknown }).jackpot;
+  const can = s.canRoll[i] || (!spinning && !jp && !s.offer && s.cue.moving && (s.reserves > 0 || !!L.placing));
   const struck = s.active === i && s.pulse < 0.18;
-  const age = s.t - s.changedAt;
-  const changed = age < 0.38 && (s.lastSlot === i || s.lastSlot === -1);
   const placing = L.placing && L.capture;
-  rhombus(g, x, y, a - 1, b - 1, changed ? ivory : placing && can ? colors[L.capture!] : can ? c : '#503747');
-  rhombus(g, x, y, a - 4.5, b - 3.5, struck || changed ? '#56243c' : plum);
-  g.save();
-  g.translate(x, y);
-  const k = changed && motion ? 1 + 0.1 * Math.sin(8 * age) : 1;
   const R = Math.min(26, b * 0.7);
-  g.scale(k, k);
-  disc(g, 0, 0, R, can ? c : '#54435b', 3);
-  // One cut of the toothed drum, then a snap. The sim already settled the outcome.
-  const wheel = L.wheel;
-  if (changed && motion && wheel?.length) {
-    const turn = 3 * (1 - age / 0.38) ** 2;
-    const step = Math.floor(turn);
+  // The reel (render/reels.ts) draws the frame, the window, the landing and the tease.
+  const { dx, dy, look } = drawReel(g, s, i, { x: centre.x, y: centre.y, a, b, R }, can, motion);
+  const x = centre.x + dx,
+    y = centre.y + dy;
+  if (placing && can && !look.spinning) {
     g.save();
-    g.beginPath();
-    g.arc(0, 0, R - 2, 0, Math.PI * 2);
-    g.clip();
-    for (let n = step; n <= step + 1; n++)
-      rune(g, n === 0 ? soul : wheel[(i + n) % wheel.length], 0, (n - turn) * 2 * R, R * 0.72);
+    g.globalAlpha = motion ? 0.55 + 0.35 * Math.sin(s.t * 6) : 0.8;
+    rhombus(g, x, y, a - 1, b - 1, colors[L.capture!]);
     g.restore();
-  } else rune(g, soul, 0, 1, R * 0.72, can ? c : '#a08aa6');
-  g.restore();
+  }
   // Letter on the outer side, odds pips on the other.
   const side = i === 1 || i === 3 ? -1 : 1;
   const lx = x + side * (R + 13);
-  disc(g, lx, y, 11, can ? c : '#54435b');
+  disc(g, lx, y, 11, can ? c : look.spinning ? '#7a6283' : '#54435b');
   label(g, build.sockets[i].face, lx, y + 1, 17, can ? ink : ivory, 20);
   // Odds of a stronger hand from this socket: up to three gold studs on top of its ring.
-  const pips = odds >= 0.6 ? 3 : odds >= 0.3 ? 2 : odds > 0.05 ? 1 : 0;
+  const pips = look.spinning ? 0 : odds >= 0.6 ? 3 : odds >= 0.3 ? 2 : odds > 0.05 ? 1 : 0;
   for (let p = 0; p < pips; p++) {
     const ang = -Math.PI / 2 + (p - (pips - 1) / 2) * 0.62;
     disc(g, x + Math.cos(ang) * R, y + Math.sin(ang) * R, 4.6, ink);
@@ -482,13 +473,31 @@ function diamondPlate(g: G, l: Layout) {
   rhombus(g, x, y, 2 * a + 5, 2 * b + 3.5, '#140d22');
 }
 
-function handBlock(g: G, s: HudState, l: Layout) {
+function handBlock(g: G, s: HudState, l: Layout, motion: number) {
   const r = l.hand,
     h = s.hand;
   const ringR = l.portrait ? 24 : 30;
   const cx = r.x + ringR + 4,
     cy = r.y + r.h / 2;
   const c = colors[h.lead];
+  const punch = handPunch(s, motion);
+  const rolling = [0, 1, 2, 3].some((i) => reelLook(s, i).spinning);
+  if (h.count === 0) {
+    // Every reel spinning (the jackpot): the hand lies dormant until they land.
+    disc(g, cx, cy, ringR, '#1a1128');
+    disc(g, cx, cy, ringR - 2, gold, 4);
+    label(g, '?', cx, cy + 1, 30, gold, ringR * 2);
+    const tx = cx + ringR + 10;
+    label(g, 'Fate', tx, l.portrait ? cy : cy - 12, l.portrait ? 30 : 34, gold, r.x + r.w - tx, 'left');
+    if (!l.portrait) label(g, 'Rolling', tx, cy + 22, 18, ivory, r.x + r.w - tx, 'left');
+    return;
+  }
+  if (punch.flash > 0) {
+    g.save();
+    g.globalAlpha = punch.flash * 0.7;
+    disc(g, cx, cy, ringR + 6 * punch.flash, c);
+    g.restore();
+  }
   disc(g, cx, cy, ringR, '#1a1128');
   disc(g, cx, cy, ringR - 2, '#3a2a45', 4);
   arc(g, cx, cy, ringR - 2, s.pulse, c, 5);
@@ -500,13 +509,16 @@ function handBlock(g: G, s: HudState, l: Layout) {
   } else rune(g, h.lead, cx, cy + 1, ringR * 0.56);
   const big = h.name === 'Rainbow' ? 'All' : h.partner ? '2+2' : '×' + h.count;
   const tx = cx + ringR + 10;
+  // A completed set punches the hand in (scale ≥ 1, so text never drops under the floor).
+  const k = punch.scale;
+  const nameColor = punch.flash > 0.5 ? c : rolling ? dim : ivory;
   if (l.portrait) {
-    label(g, big, tx, cy, 30, c, 70, 'left');
+    label(g, big, tx, cy, 30 * k, c, 70 * k, 'left');
     const nx = tx + Math.min(70, g.measureText(big.toUpperCase()).width) + 14;
-    label(g, h.name, nx, cy + 1, 18, ivory, r.x + r.w - nx, 'left');
+    label(g, h.name, nx, cy + 1, 18 * k, nameColor, r.x + r.w - nx, 'left');
   } else {
-    label(g, big, tx, cy - 12, 34, c, r.x + r.w - tx, 'left');
-    label(g, h.name, tx, cy + 22, 18, ivory, r.x + r.w - tx, 'left');
+    label(g, big, tx, cy - 12, 34 * k, c, r.x + r.w - tx, 'left');
+    label(g, h.name, tx, cy + 22, 18 * Math.sqrt(k), nameColor, r.x + r.w - tx, 'left');
   }
 }
 
@@ -529,7 +541,7 @@ function relicRow(g: G, cards: BuildView['cards'], l: Layout) {
   );
 }
 
-function medallion(g: G, s: HudState, l: Layout, motion: number) {
+function medallion(g: G, s: HudState, l: Layout, motion: number, spin = 0) {
   const r = l.cast,
     cx = r.x + r.w / 2,
     cy = r.y + r.h / 2,
@@ -548,8 +560,8 @@ function medallion(g: G, s: HudState, l: Layout, motion: number) {
   }
   // Ten halo teeth light up as the Afterimage charges.
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2,
-      lit = ready || i < Math.floor(fill * 10);
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2 + spin,
+      lit = ready || spin !== 0 || i < Math.floor(fill * 10);
     const ca = Math.cos(a),
       sa = Math.sin(a);
     poly(
@@ -615,11 +627,25 @@ function deck(g: G, s: HudState, l: Layout, motion: number) {
   rerollBox(g, s, l);
   captureChip(g, s, l, motion);
   diamondPlate(g, l);
+  const spin = drawJackpot(g, s, l.diamond, 2 * l.dia.a + 14, 2 * l.dia.b + 10, motion);
   const odds = buildOf(s).odds;
   for (let i = 0; i < 4; i++) socket(g, s, l, i, odds[i] ?? 0, motion);
-  handBlock(g, s, l);
+  drawLinks(g, s, l.socketCentres, l.diamond, motion);
+  handBlock(g, s, l, motion);
   relicRow(g, buildOf(s).cards, l);
-  medallion(g, s, l, motion);
+  medallion(g, s, l, motion, spin);
+  const cap = setCaption(s, motion);
+  if (cap) {
+    // The set's name punches in over the plate's top tip.
+    const y = l.diamond.y - 2 * l.dia.b - 22 - cap.lift;
+    g.save();
+    g.globalAlpha = cap.alpha;
+    g.translate(l.diamond.x, y);
+    g.scale(cap.scale, cap.scale);
+    label(g, cap.text, 2, 2, 30, ink, 260);
+    label(g, cap.text, 0, 0, 30, colors[cap.soul], 260);
+    g.restore();
+  }
 }
 
 /* ------------------------------------------------------------------ offers */

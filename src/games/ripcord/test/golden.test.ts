@@ -22,6 +22,9 @@ import { scenarios } from '../scenarios';
 //   `ripcord-card` instead of `ripcord-mutation` events. Offers draw from ctx.rng, and kills from
 //   strikes, the sacrifice and the Rip feed the build's `killed` hook. Trainer commands (count and
 //   mixer hash) are unchanged for all five.
+// - v3 Reels: rerolls spin before they count and the sacrifice fires after a jackpot spin-up. The five
+//   rides never press, so summaries, trainer commands and event hashes are all unchanged (only
+//   autopilot rides, which this file does not pin, see the delays).
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

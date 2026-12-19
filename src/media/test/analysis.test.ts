@@ -57,7 +57,7 @@ describe('analysis vs synth ground truth', () => {
       // the low band sees the kicks and bass notes
       const kicks = [...new Set(truth.onsets.filter((o) => o.band === 0).map((o) => o.t))]; // kick + bass can share a time
       const lows = a.onsets.filter((o) => o.band === 0).map((o) => o.t);
-      expect(fMeasure(lows, kicks, 0.05)).toBeGreaterThan(0.6);
+      expect(fMeasure(lows, kicks, 0.05)).toBeGreaterThan(0.9); // was ~0.7 before LOW_ONSET_FLOOR dropped bass / pad flux
       expect(atob(a.spec.data).length).toBe(Math.ceil(a.durationS * a.spec.hz) * a.spec.bands);
     }, 30_000); // renders and fully analyses a 2-3 min synth song: ~2.5 s locally, can pass 5 s on a busy CI runner
   }

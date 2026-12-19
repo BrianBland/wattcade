@@ -4,7 +4,7 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
 
 ## Pure (Node + browser, tested)
 - `analysis/`: `analyzePcm(pcm, sr)` → `SongAnalysis` (types.ts). Own FFT (2048/512 Hann) → per-frame band energy, log-flux, mel, peak chroma
-  (`features.ts`); onsets (moving median + MAD + floor), tempo (autocorr comb + 120 bpm prior, then fine comb), Ellis DP beats with
+  (`features.ts`); onsets (moving median + MAD + floor; low band drops peaks under `LOW_ONSET_FLOOR` 0.12 of its strong peaks, the faint bass/pad flux that is not a kick: low-band F 0.7 → 0.94–1 on synth truth, analysis v2), tempo (autocorr comb + 120 bpm prior, then fine comb), Ellis DP beats with
   anchor regularisation over quiet parts (`rhythm.ts`); downbeats (low flux + harmonic change), key (Krumhansl), intensity/band curves,
   sections (bar SSM Foote + energy novelty, prominence peaks ≥ 8 bars apart, labelled by energy tiers), phrases, preview spectrogram (`structure.ts`).
   Bump `ANALYSIS_VERSION` when output changes (cached analyses are recomputed).

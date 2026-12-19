@@ -1,7 +1,7 @@
 import type { MediaCaps, MediaOnset, MediaSection, Seconds } from '../contracts';
 
 /** Bump when the analysis output changes so cached analyses are recomputed. */
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2;
 /** Sample rate the analysis runs at (mono). */
 export const ANALYSIS_SR = 22050;
 /** Curve rate for intensity/bands (matches MediaTimeline.hz). */

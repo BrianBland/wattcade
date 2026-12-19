@@ -36,6 +36,13 @@ function movingMedian(x: Float32Array, half: number): Float32Array {
   return out;
 }
 
+/**
+ * Weakest low-band onset kept, as a share of the band's strong peaks. Bass notes and the low end of pads leave faint
+ * flux peaks that are not kicks (on synth ground truth every false low onset is below 0.14, every real kick above
+ * 0.15): dropping them takes low-band precision from ~0.6 to ~1 at no cost in recall.
+ */
+export const LOW_ONSET_FLOOR = 0.12;
+
 /** Peak-picked onsets per band: adaptive threshold (moving median + k·MAD), local maximum, minimum gap. */
 export function detectOnsets(f: Frames, opts: { k?: number; minGapS?: number } = {}): MediaOnset[] {
   const k = opts.k ?? 1.5, gap = Math.max(1, Math.round((opts.minGapS ?? 0.07) * f.rate));
@@ -60,7 +67,11 @@ export function detectOnsets(f: Frames, opts: { k?: number; minGapS?: number } =
       last = i;
     }
     const top = percentile(peaks.map((p) => p.d), 0.95) || 1;
-    for (const p of peaks) out.push({ t: frameTime(f, p.i), band: b, s: Math.min(1, Math.round((p.d / top) * 1000) / 1000) });
+    for (const p of peaks) {
+      const s = Math.min(1, Math.round((p.d / top) * 1000) / 1000);
+      if (b === 0 && s < LOW_ONSET_FLOOR) continue;
+      out.push({ t: frameTime(f, p.i), band: b, s });
+    }
   }
   return out.sort((a, b) => a.t - b.t || a.band - b.band);
 }

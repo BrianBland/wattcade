@@ -4,7 +4,7 @@ import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
-import { createChoreo } from '../render/run/choreo';
+import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
 import { createDirector } from '../render/run/director';
 import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../render/run/camera';
@@ -12,6 +12,7 @@ import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
+import { GRAV } from '../render/run/tune';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -107,11 +108,12 @@ describe('RIPCORD run: choreography', () => {
       expect(Math.abs(poses[poses.length - 1].x - nominal), theme).toBeLessThan(25);
     }
     // iter3 #8 (floaty air): work airtime was 78 % (a third of the free airs over 0.62 s), now 45-55 %; airs with
-    // nothing to touch come down within about 0.6 s (the exceptions are leaps over chasms and tier drops).
+    // nothing to touch come down within about 0.6 s. iter4: heavier gravity and fast take-offs on long leaps, so even
+    // a chasm double jump is a quick arc (the longest was 1.05 s, then 0.78 s, now under 0.75 s).
     expect(sum / THEMES.length).toBeGreaterThanOrEqual(0.45);
     expect(sum / THEMES.length).toBeLessThanOrEqual(0.55);
-    expect(stints.filter((s) => s > 0.62).length / stints.length).toBeLessThan(0.05);
-    expect(Math.max(...stints)).toBeLessThan(0.9);
+    expect(stints.filter((s) => s > 0.62).length / stints.length).toBeLessThan(0.02);
+    expect(Math.max(...stints)).toBeLessThan(0.75);
   });
 
   it('never needs the watchdog: no stalls before a face, no dead-end pockets, no hauls through a block', () => {
@@ -145,9 +147,43 @@ describe('RIPCORD run: choreography', () => {
       easy += airOf(ride(theme, 0.15, 7.5, 40).poses).air / THEMES.length;
       work += airOf(ride(theme, 0.9, 8.5, 40).poses).air / THEMES.length;
     }
-    // Easy was 52 % air; the rest of it is the level (tier drops at ground ends, faces to climb).
-    expect(easy).toBeLessThan(0.48);
-    expect(work - easy).toBeGreaterThan(0.04);
+    // Easy was 52 % air, then 46 %; recovery now hugs the ground (climbs cost, mantles instead of wall-run pops, no
+    // show hops or chain swings, brisk take-offs): ~35 %. The rest is the level (tier drops, faces to climb).
+    expect(easy).toBeLessThan(0.38);
+    expect(work - easy).toBeGreaterThan(0.1);
+  });
+
+  it('chain swings sweep at most half a pendulum period and let go onto the far side quickly', () => {
+    let n = 0;
+    for (const w of [0.15, 0.9])
+      for (const theme of THEMES) {
+        const level = createLevel(7, [{ index: 0, theme }]);
+        const c = createChoreo(level);
+        const seen = new Set<Seg>();
+        let t = 0,
+          nominal = 10;
+        for (let i = 0; i < 40 * 60; i++) {
+          t += 1 / 60;
+          nominal += 8.5 / 60;
+          c.step(t, { nominal, speed: 8.5, intensity: w });
+          const plan = c.plan;
+          for (let k = 0; k < plan.length; k++) {
+            const sg = plan[k];
+            if (sg.kind !== 'swing' || seen.has(sg)) continue;
+            seen.add(sg);
+            n++;
+            // a banner hang read as floaty (420 s in iter3): one sweep through the bottom, no more
+            const half = Math.PI * Math.sqrt(sg.r! / (GRAV * SWING_G));
+            expect(sg.dur, `${theme} swing`).toBeLessThanOrEqual(half);
+            const th = sg.th!;
+            expect(th[th.length - 1] - th[0], `${theme} sweep`).toBeLessThan(Math.PI / 2);
+            const rel = plan[k + 1];
+            expect(rel.kind, `${theme} release`).toBe('air');
+            expect(rel.dur, `${theme} release flight`).toBeLessThanOrEqual(SWING_REL + 1e-9);
+          }
+        }
+      }
+    expect(n).toBeGreaterThan(10);
   });
 
   it('every air move lands on top of a solid', () => {

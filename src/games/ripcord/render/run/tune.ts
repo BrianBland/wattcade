@@ -13,12 +13,13 @@ export const worldX = (travel: number, q: number) => (travel + q) * U;
 /** Where the sim says the drawn hero is (u). */
 export const nominalX = (travel: number) => worldX(travel, HERO_Q);
 
-/** Gravity (u/s²). Every air move uses it; dives and double jumps are impulses, never a second gravity. */
-export const GRAV = 34;
-/** Strongest single jump take-off (u/s): apex ≈ 2.1 u. */
-export const JUMP_V = 12;
+/** Gravity (u/s²). Every air move uses it; dives and double jumps are impulses, never a second gravity. Heavy, so
+ *  arcs rise fast and drop fast (34 read as drifting, iter3 #8); the impulses keep the same apex heights. */
+export const GRAV = 46;
+/** Strongest single jump take-off (u/s): apex ≈ 2.1 u in 0.3 s. */
+export const JUMP_V = 13.9;
 /** Double-jump impulse (u/s): ≈ +1.6 u. */
-export const DOUBLE_V = 10.5;
+export const DOUBLE_V = 12.2;
 /** Running take-off speed range (u/s) the planner may use for a jump. */
 export const JUMP_VX_MIN = 5;
 export const JUMP_VX_MAX = 13.5;

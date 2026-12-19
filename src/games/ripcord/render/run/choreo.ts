@@ -26,6 +26,11 @@ import {
 } from './tune';
 
 const TAU = Math.PI * 2;
+/** Striking range the route aims to arrive in, behind a foe (u). */
+const ENGAGE_AT = 1.3;
+/** Air time (s) past which a move starts to cost, and past which it is out (only chains hang longer). */
+const AIR_SOFT = 0.62,
+  AIR_HARD = 1.05;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
@@ -84,6 +89,8 @@ export type Drive = {
   /** 0 = recovery (light, smooth), 1 = hardest work (wild). */
   intensity: number;
   foes?: readonly Foe[];
+  /** 0..1 share of the run speed kept right now (heavy contacts plant the stance). */
+  plant?: number;
 };
 
 export interface Choreo {
@@ -370,8 +377,10 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const foes = drive.foes ?? [];
     const recent = (tag: string) => (history[history.length - 1] === tag ? 0.55 : 0) + (history[history.length - 2] === tag ? 0.25 : 0);
     const before = groundBefore(run);
+    // A run while ahead of the sim is slower (the elastic run lets it catch up), so it lasts longer.
+    const runV = Math.max(1, (drive.speed || va) + Math.min(0, drive.nominal - xa) * 0.8 * w * w);
     const runPenalty = (xt: number) => {
-      const s = before + Math.max(0, xt - xa) / Math.max(1, drive.speed || va);
+      const s = before + Math.max(0, xt - xa) / runV;
       return Math.max(0, s - maxRun()) * (2 + 7 * w);
     };
     const foeBonus = (lx: number, ly: number) => {
@@ -379,9 +388,31 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       for (const f of foes) if (lx > f.x - 2.4 && lx < f.x - 0.3 && Math.abs(ly - f.y) < 0.6) b = Math.max(b, 0.9 * w + 0.2);
       return b;
     };
+    // Fights happen where the foes are: the next few foes ahead pull the route onto their tier (or onto an arc that
+    // comes down on them) by the time the hero reaches striking range, instead of sailing over the pack.
+    const zone = foes
+      .filter((f) => f.x - ENGAGE_AT > xa + 0.3 && f.x < xa + 22)
+      .sort((a, b) => a.x - b.x)
+      .slice(0, 3);
+    const engage = (xt: number, lx: number, ly: number, arc?: (x: number) => number) => {
+      let sc = 0;
+      for (const f of zone) {
+        const zx = f.x - ENGAGE_AT;
+        if (zx > lx + 6) continue;
+        const y = zx < xt ? yAt(clamp(zx, xa, edge)) : zx <= lx && arc ? arc(zx) : ly;
+        const d = y - (f.y + 0.1);
+        // above the foe a little is fine (a drop attack), below it is an uppercut at most
+        const miss = d > 0 ? Math.max(0, d - 1.0) : Math.max(0, -d - 0.6);
+        sc += miss <= 0 ? 0.5 : -Math.min(2.6, miss * 0.9);
+      }
+      return sc;
+    };
+    /** Dead air: long hangs and high arcs over nothing cost (more in recovery, where the run should flow). */
+    const hang = (air: number, apex: number, base: number) =>
+      Math.max(0, air - AIR_SOFT + 0.2 * (1 - w)) * (2.5 + 2.5 * (1 - w)) + Math.max(0, apex - base - 2.1) * 1.1 + (air > AIR_HARD ? 4 : 0);
     const heightScore = (ly: number, y0: number) => {
       const d = (ly - y0) / TIER;
-      return (d > 0 ? d * (0.55 + 0.55 * w) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
+      return (d > 0 ? d * (0.2 + 0.9 * w) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
     };
     const takeoffs: number[] = [];
     for (const back of [0, 0.7, 1.6, 2.8, 4.2]) {
@@ -458,10 +489,37 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               tag = 'double';
             } else continue;
             const built = plan;
-            const style = air * (0.35 + 1.3 * w) + (flips ? 0.35 + 0.5 * w : 0) + (tag === 'double' ? 0.05 + 0.15 * w : 0);
-            const calm = (1 - w) * (Math.max(0, air - 0.55) * 0.9 + Math.abs(dy) * 0.12 + flips * 0.4);
+            const style = Math.min(air, AIR_SOFT) * (0.35 + 1.3 * w) + (flips ? 0.35 + 0.5 * w : 0) + (tag === 'double' ? 0.05 + 0.15 * w : 0);
+            const calm = (1 - w) * (Math.max(0, air - 0.45) * 1.6 + Math.abs(dy) * 0.14 + flips * 0.6 + (tag === 'double' ? 0.7 : 0));
+            const v1 = tag === 'double' ? JUMP_V : vy;
+            const dbAt = (JUMP_V / GRAV) * 0.82;
+            const arc =
+              tag === 'double'
+                ? (x: number) => {
+                    const tau = (x - xt) / vx;
+                    if (tau < dbAt) return y0 + v1 * tau - (GRAV * tau * tau) / 2;
+                    const p = arcAt(xt, y0, vx, JUMP_V, GRAV, dbAt);
+                    const t2 = tau - dbAt,
+                      v2 = launchVy(lx - p.x, ly - p.y, vx, GRAV);
+                    return p.y + v2 * t2 - (GRAV * t2 * t2) / 2;
+                  }
+                : (x: number) => {
+                    const tau = (x - xt) / vx;
+                    return y0 + vy * tau - (GRAV * tau * tau) / 2;
+                  };
+            const apex = tag === 'double' ? Math.max(arc(xt + vx * dbAt), y0 + (v1 * v1) / (2 * GRAV)) : y0 + (Math.max(0, vy) * Math.max(0, vy)) / (2 * GRAV);
             const score =
-              heightScore(ly, y0) + style - calm + foeBonus(lx, ly) - recent(tag) - runPenalty(xt) + dx * 0.03 - (same ? 0.35 : 0) + (hash(lx * 3.1, T.id + decisions) - 0.5) * 0.35;
+              heightScore(ly, y0) +
+              style -
+              calm -
+              hang(air, apex, Math.max(y0, ly)) +
+              engage(xt, lx, ly, arc) +
+              foeBonus(lx, ly) -
+              recent(tag) -
+              runPenalty(xt) +
+              dx * 0.03 -
+              (same ? 0.35 : 0) +
+              (hash(lx * 3.1, T.id + decisions) - 0.5) * 0.35;
             out.push({ score, tag, build: () => [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), ...built] });
             break; // one speed per (xt, lx) is enough
           }
@@ -495,6 +553,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
         if (!atWall) built.push({ move: 'jump', kind: 'air', dur: tc, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
         let tag = '';
+        let popAir = 0;
         if (reachTop > Wl.top + 0.35) {
           // Run up the face and pop over the lip with speed to spare (onto it, or clean over it).
           const disc = wv * wv - 2 * WALL_G * (Wl.top + 0.08 - pc.y);
@@ -508,6 +567,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
             built.push({ move: 'walljump', kind: 'air', dur: hit.t, x0: fx - HALF, y0: Wl.top + 0.08, vx: pvx, vy: vyTop, g: GRAV, spin0: 0, spin1: kick, sa: 0.1, sb: 0.9 });
             built.push(...finishOn([], hit, pvx, vyTop - GRAV * hit.t));
             tag = 'wallrun';
+            popAir = hit.t;
             break;
           }
         }
@@ -521,7 +581,16 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           tag = 'ledge';
         }
         if (!tag) continue;
-        const score = heightScore(Wl.top, y0) + 0.5 + 0.9 * w - recent(tag) - runPenalty(xt) + (hash(fx, xt) - 0.5) * 0.3;
+        const score =
+          heightScore(Wl.top, y0) +
+          0.5 +
+          0.9 * w -
+          (1 - w) * 0.5 +
+          engage(xt, fx + 0.6, Wl.top) -
+          recent(tag) -
+          runPenalty(xt) -
+          hang(popAir, 0, 0) +
+          (hash(fx, xt) - 0.5) * 0.3;
         out.push({ score, tag, build: () => built });
         break;
       }
@@ -592,7 +661,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const rs = -b.rel * 0.9;
         built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: b.hit.t, x0: f.x + r * Math.sin(b.rel), y0: f.y - r * Math.cos(b.rel), vx: b.rvx, vy: b.rvy, g: GRAV, spin0: rs, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85 });
         built.push(...finishOn([], b.hit, b.rvx, b.rvy - GRAV * b.hit.t));
-        const score = heightScore(b.hit.y, y0) + 1.0 + 1.3 * w - recent('swing') - runPenalty(xt) + 0.3;
+        const air = tc + b.hit.t;
+        const score =
+          heightScore(b.hit.y, y0) + 1.0 + 1.3 * w - recent('swing') - runPenalty(xt) + 0.3 + engage(xt, b.hit.x, b.hit.y) - Math.max(0, b.hit.t - AIR_SOFT) * 3 - (air > AIR_HARD + 0.8 ? 4 : 0);
         out.push({ score, tag: 'swing', build: () => built });
         break;
       }
@@ -610,7 +681,20 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         if (vy > 0) built.push(...jumpSegs(edge, y0, vx, vy, hit.t, flipsFor(hit.t, edge)));
         else built.push({ move: 'fall', kind: 'air', dur: hit.t, x0: edge, y0, vx, vy: 0, g: GRAV, spin0: 0, spin1: 0 });
         built.push(...finishOn([], hit, vx, vy - GRAV * hit.t));
-        const score = heightScore(hit.y, y0) - 0.15 + foeBonus(hit.x, hit.y) - recent('fall') - runPenalty(edge) + (dy < -2.5 ? 0.3 * w : 0) + hit.t * 0.4 * w;
+        const fallArc = (x: number) => {
+          const tau = (x - edge) / vx;
+          return y0 + vy * tau - (GRAV * tau * tau) / 2;
+        };
+        const score =
+          heightScore(hit.y, y0) -
+          0.15 +
+          foeBonus(hit.x, hit.y) +
+          engage(edge, hit.x, hit.y, fallArc) -
+          hang(hit.t, y0 + (vy * vy) / (2 * GRAV), Math.max(y0, hit.y)) -
+          recent('fall') -
+          runPenalty(edge) +
+          (dy < -2.5 ? 0.3 * w : 0) +
+          Math.min(hit.t, AIR_SOFT) * 0.4 * w;
         out.push({ score, tag: 'fall', build: () => built });
       }
     }
@@ -629,7 +713,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           const sSurf = surfAt(ga.chain, x0);
           built.push(groundSeg('slide', sSurf, x0, vx, len / vx));
           built.push(openRun(under, x0 + len, vx));
-          out.push({ score: 0.7 + 0.4 * w - recent('slide') - runPenalty(x0), tag: 'slide', build: () => built });
+          out.push({ score: 0.7 + 0.4 * w - recent('slide') - runPenalty(x0) + engage(x0 + len, x0 + len, base), tag: 'slide', build: () => built });
         }
       }
       if (ga.blocker.kind === 'vault') {
@@ -684,7 +768,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
         built.push(groundSeg(move, surf, xt, v, dur, spin));
         built.push(openRun(surf, xt + len, v, ga.chain.slice(ga.chain.indexOf(surf))));
-        const score = -0.2 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + (hash(xt, 11) - 0.5) * 0.2;
+        const score = -0.2 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + engage(xt + len, xt + len, topAt(surf, xt + len)) + (hash(xt, 11) - 0.5) * 0.2;
         out.push({ score, tag: move, build: () => built });
       }
     }
@@ -697,7 +781,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const s2 = surfAt(ga.chain, target);
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, Math.min(target, edge), ga.chain)];
         built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain.slice(ga.chain.indexOf(surfAt(ga.chain, built[0].xEnd!)))));
-        out.push({ score: -0.25 - runPenalty(target) * 1.2 + (1 - w) * 0.6 - recent('run') * 0.3, tag: 'run', build: () => built });
+        const xe = Math.min(target, edge);
+        out.push({ score: -0.25 - runPenalty(target) * 1.2 + (1 - w) * 0.9 - recent('run') * 0.3 + engage(xe, xe, yAt(xe)), tag: 'run', build: () => built });
       }
     }
     return out;
@@ -940,7 +1025,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
             target = target + (Math.max(next.vx, 0) - target) * k;
             if (left < 2.5) target = Math.max(target, Math.min(next.vx, 4));
           } else if (next && next.kind === 'ground' && next.move === 'slide') target = Math.max(target, next.vx * 0.9);
-          gv += (target - gv) * (1 - Math.exp(-7 * dt));
+          const plant = drive.plant ?? 1;
+          if (plant < 1) {
+            target *= plant;
+            gv += (target - gv) * (1 - Math.exp(-22 * dt));
+          } else gv += (target - gv) * (1 - Math.exp(-7 * dt));
           if (gv < 0.02 && target < 0.02) gv = 0;
           const nx = gx + gv * dt;
           if (nx >= end - 1e-9 && Number.isFinite(s.xEnd!) && !(s as Seg & { stop?: boolean }).stop) {
@@ -1005,27 +1094,62 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     return last;
   }
 
+  /** The nearest spot to x (forward first) where the hero stands on an open top, clear of every solid. */
+  function standAt(x: number, reach = 8): { surf: Solid; x: number } | null {
+    for (let k = 0; k <= reach * 4; k++) {
+      const dx = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.25;
+      const sx = x + (dx < 0 ? dx * 0.6 : dx);
+      const near = level.solids(sx - 1.2, sx + 1.2);
+      let best: Solid | undefined;
+      for (const s of near) {
+        if (sx < s.x0 + HALF || sx > s.x1 - HALF) continue;
+        if (inside(near, sx, topAt(s, sx) + 0.002, BODY, 0.06)) continue;
+        if (!best || topAt(s, sx) > topAt(best, sx)) best = s;
+      }
+      if (best) return { surf: best, x: sx };
+    }
+    return null;
+  }
+
   function reset(t: number, x: number, speed: number) {
     now = t;
     t0 = t;
     segs = [];
     history.length = 0;
     groundS = 0;
-    const near = level.solids(x - 6, x + 1);
-    // Stand on the highest ground at x, else the nearest ground behind it.
-    let surf: Solid | undefined;
-    for (const s of near) if (x >= s.x0 && x <= s.x1 && (!surf || topAt(s, x) > topAt(surf, x))) surf = s;
-    let sx = x;
-    if (!surf) {
-      surf = near.filter((s) => s.x1 <= x).sort((a, b) => b.x1 - a.x1 || b.top - a.top)[0] ?? near[0];
-      sx = surf ? surf.x1 - HALF - 0.1 : x;
-    }
-    if (!surf) return;
-    // Never start inside something standing on the chosen surface.
-    while (inside(level.solids(sx - 1, sx + 1), sx, topAt(surf, sx) + 0.001) && sx > surf.x0) sx -= 0.3;
-    gx = clamp(sx, surf.x0, surf.x1);
+    stuck = { x, t, inS: 0 };
+    // Stand on the highest open top near x (never inside a block: a cold start in a gap under a ledge once buried
+    // the hero for a whole stage).
+    const at = standAt(x, 10);
+    if (!at) return;
+    gx = clamp(at.x, at.surf.x0, at.surf.x1);
     gv = speed;
-    segs.push(openRun(surf, gx, speed));
+    segs.push(openRun(at.surf, gx, speed));
+  }
+
+  /** Watchdog: progress made by the hero, and seconds spent inside a solid. */
+  let stuck = { x: 0, t: 0, inS: 0 };
+  /** Never stall: if the hero has not advanced while the rider moves (or is somehow inside a block), haul him up
+   *  and over onto the next open top ahead. Runs every frame; cheap unless it fires. */
+  function unstick(t: number, dt: number) {
+    const p = last;
+    const near = solidsNear(p.x - 1, p.x + 1);
+    const buried = p.grounded && !!inside(near, p.x, p.y + 0.002, bodyFor(p.move), 0.09, 0.3);
+    stuck.inS = buried ? stuck.inS + dt : 0;
+    if (p.x > stuck.x + 0.35 || drive.speed < 1.5) stuck = { x: p.x, t, inS: stuck.inS };
+    const stalled = t - stuck.t > 0.6;
+    if (!stalled && stuck.inS < 0.15) return;
+    const at = standAt(p.x + 1.6, 10);
+    if (!at || at.x <= p.x) return;
+    const top = topAt(at.surf, at.x);
+    const peak = Math.max(p.y, top) + 0.5;
+    const dur = clamp(0.22 + (at.x - p.x) * 0.04 + Math.abs(top - p.y) * 0.05, 0.25, 0.6);
+    splice([
+      { move: 'ledge', kind: 'ledge', dur, x0: p.x, y0: p.y, x1: at.x, y1: top, peak, xc: at.x - 0.05, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 },
+      openRun(at.surf, at.x, Math.max(4, drive.speed)),
+    ]);
+    stuck = { x: at.x, t, inS: 0 };
+    debug?.(`unstick ${p.x.toFixed(2)} -> ${at.x.toFixed(2)}`);
   }
 
   function predict(t: number) {
@@ -1142,6 +1266,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       extend();
       advance(t);
       extend();
+      poseAt();
+      unstick(t, dt);
       const p = poseAt();
       lean += (leanTarget - lean) * (1 - Math.exp(-10 * dt));
       p.lean = lean;

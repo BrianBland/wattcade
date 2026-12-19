@@ -1,14 +1,16 @@
 import { play } from '../../../audio/sfx';
+import { rideCues } from './sound';
 import * as THREE from 'three';
 import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../../../contracts';
 import { NO_INSETS } from '../../../contracts';
-import { isReducedMotion, motionScale } from '../../../core/feel';
+import { createSpring, isReducedMotion, motionScale } from '../../../core/feel';
 import type { SfSnapshot } from '../sim/types';
 import { batteryModel, bossModel, disposeModel, isSharedGeometry, heavyModel, shipModel } from './models';
 import { FLAGSHIPS, flagshipClock, updateFlagship } from './flagships';
 import { BOSS_MAIN_AT } from './blast';
 import { hangarLayout, layout } from './layout';
 import { createCameraFeel } from './cameraFeel';
+import { hitFlash, hitPopScale, hurtKick } from './hitFeel';
 import { createSpace } from './space';
 import { createCombat } from './combat';
 import { createBullets } from './bullets';
@@ -41,6 +43,7 @@ export class SfRenderer implements GameRenderer {
   private lift = 0; private fovAdd = 0; private blizzard = 0; private turnRoll = 0; private post?: SquadronPost;
   private lastScoreAt = -1; private tierSeen = 0; private tierAt = new Map<number, number>(); private liveryKey = '';
   private heavy?: THREE.Group;
+  private hurtSpring = createSpring(); private lastShield = -1;
   private hud!: SquadronHud; private lastGrazeId = 0; private lastEvadeAt = -99; private lastPerfectAt = -1;
   private controls = (event: Event) => {
     const el = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
@@ -120,6 +123,7 @@ export class SfRenderer implements GameRenderer {
     const reduced = isReducedMotion(this.profile), mScale = motionScale(this.profile);
     this.hud?.setReducedMotion(reduced);
     if (this.last && s.t > this.last.t && s.t - this.last.t < 0.2) {
+      for (const c of rideCues(this.last, s)) play(c.name, c); // drive changes, flagship warning, Nova ready, exposure
       if (s.locks.length > this.last.locks.length) play('uiTick', { vol: 0.5, pitch: 0.7 + s.locks.length * 0.09, minGapS: 0.12 });
       if (s.volleyFlash > this.last.volleyFlash) play('whoosh', { vol: 0.35, minGapS: 0.5 });
       if (s.selectedId !== this.last.selectedId && _input.pressed.size) play('uiMove', { vol: 0.6 });
@@ -159,7 +163,13 @@ export class SfRenderer implements GameRenderer {
     // Barrel roll: a full turn over two beats (smootherstep), wingmen following a beat apart (suppressed under reducedMotion).
     const rollAt = (delay: number) => { const r = s.roll; if (!r || hangar || reduced) return 0; const u = (s.t - r.at - delay) / r.dur; if (u <= 0 || u >= 1) return 0; return r.dir * Math.PI * 2 * u * u * u * (u * (u * 6 - 15) + 10); };
     craft.position.set(hx, hy + (hangar ? 0 : s.lift * mScale), hz); craft.rotation.set(hangar ? 0.5 : 0, hangar ? spin * 0.45 : 0, hangar ? 0 : s.bank + this.turnRoll * 4 + rollAt(0));
-    craft.scale.setScalar(hl ? hl.showcaseScale : 1.55 + (tier - 1) * 0.055);
+    // A shield hit squashes the craft for a moment (volume-preserving spring; still under reduced motion).
+    const fdt = this.lastFrameT < 0 || s.t < this.lastFrameT ? 1 / 60 : Math.min(0.1, Math.max(0, s.t - this.lastFrameT));
+    if (hangar || s.t < this.lastFrameT) this.hurtSpring.reset();
+    else if (this.lastShield >= 0 && s.shield < this.lastShield) this.hurtSpring.impulse(hurtKick(this.lastShield - s.shield, mScale));
+    this.lastShield = s.shield;
+    const craftScale = hl ? hl.showcaseScale : 1.55 + (tier - 1) * 0.055, squash = this.hurtSpring.step(fdt), bulge = this.hurtSpring.xz();
+    craft.scale.set(craftScale * bulge, craftScale * squash, craftScale * bulge);
     if (tier > this.tierSeen) { for (let k = this.tierSeen + 1; k <= tier; k++) this.tierAt.set(k, this.tierSeen && !hangar ? s.t : -99); this.tierSeen = tier; }
     if (tier < this.tierSeen) { this.tierSeen = tier; }
     craft.traverse(o => {
@@ -205,9 +215,15 @@ export class SfRenderer implements GameRenderer {
       live.add(e.id); let model = this.enemies.get(e.id);
       const parent = e.parentId !== undefined ? s.enemies.find(p => p.id === e.parentId) : undefined;
       if (!model) { model = e.kind === 'boss' ? bossModel(e.bossStyle) : parent ? batteryModel(parent.bossStyle) : shipModel(e.elite ? '#ffd34d' : e.kind === 'armor' ? '#ffbc3d' : e.kind === 'weaver' ? '#ed3cc6' : '#ff704a', e.kind); model.scale.multiplyScalar(e.kind === 'boss' ? 1 : 1.1); this.enemies.set(e.id, model); this.scene.add(model);
-        const lights: Array<[THREE.MeshBasicMaterial, THREE.Color]> = []; model.traverse(o => { if (o instanceof THREE.Mesh) for (const mm of Array.isArray(o.material) ? o.material : [o.material]) if (mm instanceof THREE.MeshBasicMaterial && !lights.some(([m]) => m === mm)) lights.push([mm, mm.color.clone()]); }); model.userData.lights = lights; }
+        const lights: Array<[THREE.MeshBasicMaterial, THREE.Color]> = []; model.traverse(o => { if (o instanceof THREE.Mesh) for (const mm of Array.isArray(o.material) ? o.material : [o.material]) if (mm instanceof THREE.MeshBasicMaterial && !lights.some(([m]) => m === mm)) lights.push([mm, mm.color.clone()]); }); model.userData.lights = lights; model.userData.baseScale = model.scale.clone(); }
       // Running lights breathe on the beat.
-      for (const [m, base] of (model.userData.lights ?? []) as Array<[THREE.MeshBasicMaterial, THREE.Color]>) m.color.copy(base).multiplyScalar(0.7 + s.beat * 0.55);
+      // A hit pops fighters and ground units: a quick swell and a flare of their lights (flagships keep their own damage show).
+      const ud = model.userData as { hp?: number; hitAt?: number; baseScale: THREE.Vector3 }, small = e.kind !== 'boss' && !parent;
+      if (ud.hp !== undefined && e.hp < ud.hp) ud.hitAt = s.t;
+      ud.hp = e.hp;
+      const hitAge = small ? s.t - (ud.hitAt ?? -99) : -1, flare = hitFlash(hitAge, mScale);
+      if (small) model.scale.copy(ud.baseScale).multiplyScalar(hitPopScale(hitAge, mScale));
+      for (const [m, base] of (model.userData.lights ?? []) as Array<[THREE.MeshBasicMaterial, THREE.Color]>) m.color.copy(base).multiplyScalar(0.7 + s.beat * 0.55 + flare);
       model.position.set(e.x,e.ground?-3.8+this.lift:e.kind==='boss'?13-s.beat*0.25:10+Math.sin(e.age)*1.2-s.beat*0.35,e.y-50);
       model.rotation.z=e.ground?0:e.passing||e.entry&&e.age<e.entry.duration?Math.sin(e.heading??0)*-0.5:Math.sin(e.age*1.4)*0.22;
       if (e.kind === 'boss') { model.rotation.z = flagshipRoll(e); updateFlagship(model, s.t, Math.max(0, Math.min(1, (1 - e.hp / Math.max(1, e.maxHp)) * 1.25 - 0.1))); model.userData.at = [e.x, e.y]; }

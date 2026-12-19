@@ -1,18 +1,25 @@
-// The run camera (owner: Run): a smooth follow with look-ahead that grows with speed, real vertical travel (it
-// frames between the hero and where he will land), a zoom-out by whole art pixels per unit on big leaps, a zoom-in
-// punch on heavy hits and the juice shake. Every offset is × motionScale. Pure: the caller passes the play band.
+// The run camera (owner: Run): a tight follow that keeps the hero big (about 33 art px tall in landscape), leads
+// along his travel (the faster he goes, the further left he sits), frames vertically toward where he is going (his
+// landing, his next victim, the foes ahead), zooms out WIDE_STEPS whole art pixels when a move cannot be framed, holds
+// still through hitstop and keeps a boss's whole body under the HUD panels. Every offset is × motionScale by the
+// caller. Pure: the caller passes the play band.
 import { damp } from '../../../../core/feel';
 import type { Camera, FoePlace, HeroPose } from './types';
-import { LOOK_MAX, LOOK_S, VIEW_H, WIDE_STEPS } from './tune';
+import { BOSS_GAP, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
- *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`. */
-export type CamView = { w: number; h: number; top: number; bottom: number; px: number };
+ *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
+ *  `clearTop`: a CSS y the HUD's panels reach down to over the band (a boss's head stays under it). */
+export type CamView = { w: number; h: number; top: number; bottom: number; px: number; clearTop?: number };
 export type CamInput = {
   dt: number;
   hero: HeroPose;
   /** Where the current air move comes down, if airborne. */
   landing: { x: number; y: number } | null;
+  /** Where the hero will be ~0.5 s from now (the plan). */
+  ahead?: { x: number; y: number };
+  /** The next victim the blade is heading for (world feet), if any. */
+  target?: { x: number; y: number };
   /** Hero speed (u/s). */
   speed: number;
   foes: readonly FoePlace[];
@@ -20,19 +27,37 @@ export type CamInput = {
   shakeX: number;
   shakeY: number;
   punch: number;
-  /** World x of a boss to keep framed (boss stages). */
-  boss?: number;
+  /** A boss to keep framed (boss stages): its feet, height and width (u). */
+  boss?: { x: number; y: number; h: number; w: number };
+  /** Hitstop: the whole presentation holds (the camera does not move, only the shake plays). */
+  frozen?: boolean;
 };
 
-/** Margin (CSS px) the hero keeps from the band edges; the hero's head is 1 u above his feet. */
-const EDGE = 10;
+/** Margins (u) the hero keeps from the band's bottom and top edges. */
+const FOOT_M = 0.32,
+  HEAD_M = 0.3;
 /** Screen fraction the hero sits at, at rest and at full speed. */
-const HERO_AT = 0.36,
-  HERO_AT_FAST = 0.27;
+const HERO_AT = 0.34,
+  HERO_AT_FAST = 0.24;
+/** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
+const HERO_MIN = 0.14;
+/** Hero height plus the hood/halo above it (u). */
+const HEAD = 1.15;
 
-/** Art pixels per world unit at rest for a band: VIEW_H units fill it, rounded so baked art blits 1:1. */
+/** Art pixels per world unit at rest for a band: VIEW_H units fill its height (and at least VIEW_W units its width,
+ *  for portrait), rounded so baked art blits 1:1. */
 export function baseU(v: CamView) {
-  return Math.max(4, Math.round((v.bottom - v.top) / VIEW_H / v.px));
+  const byH = (v.bottom - v.top) / VIEW_H / v.px,
+    byW = v.w / VIEW_W / v.px;
+  return Math.max(4, Math.round(Math.min(byH, byW)));
+}
+/** Art px per unit for a boss stage: the boss's whole body, plus a margin, fits between the HUD panels and the
+ *  band's bottom, and the hero (14 % in from the left) plus the boss (BOSS_GAP past him, `w` wide) fit across
+ *  (never closer than the base zoom). */
+export function bossU(v: CamView, h: number, w = 0) {
+  const top = Math.max(v.top, v.clearTop ?? v.top);
+  const across = w > 0 ? Math.floor(v.w / ((w + BOSS_GAP + 1.6) / (1 - HERO_MIN)) / v.px) : Infinity;
+  return Math.max(4, Math.min(baseU(v), across, Math.floor((v.bottom - top) / (h + 0.75) / v.px)));
 }
 
 /** World → CSS px for a camera (the stage's mapping before its snap to whole art pixels). */
@@ -40,11 +65,17 @@ export function project(cam: Pick<Camera, 'x' | 'y' | 'zoom'>, v: CamView, x: nu
   return [v.w / 2 + (x - cam.x) * cam.zoom, v.bottom / 2 + (cam.y - y) * cam.zoom];
 }
 
+/** Camera y range that keeps world [lo, hi] inside the band (lo above the bottom margin, hi under the top). */
+function yRange(zoom: number, v: CamView, lo: number, hi: number, top = v.top) {
+  // screen y of world Y: bottom/2 + (camY - Y) * zoom
+  const maxCam = lo + (v.bottom - FOOT_M * zoom - v.bottom / 2) / zoom; // lo at the bottom edge
+  const minCam = hi + (top + HEAD_M * zoom - v.bottom / 2) / zoom; // hi at the top edge
+  return [minCam, maxCam] as const;
+}
+
 /** Keep feet at y in the band (feet above the bottom edge, head under the top): the camera y that does it. */
 export function clampY(camY: number, zoom: number, v: CamView, feet: number, head: number) {
-  // screen y of world Y: bottom/2 + (camY - Y) * zoom
-  const maxCam = feet + (v.bottom - EDGE - v.bottom / 2) / zoom; // feet at the bottom edge
-  const minCam = head + (v.top + EDGE - v.bottom / 2) / zoom; // head at the top edge
+  const [minCam, maxCam] = yRange(zoom, v, feet, head);
   if (minCam > maxCam) return (minCam + maxCam) / 2;
   return Math.max(minCam, Math.min(maxCam, camY));
 }
@@ -58,55 +89,88 @@ export class RunCamera {
   private stepS = 0;
   private wideS = 0;
   private cold = true;
+  private last: Camera | null = null;
 
   reset() {
     this.cold = true;
+    this.last = null;
   }
 
   update(p: CamInput, v: CamView): Camera & { punch: number } {
-    const base = baseU(v);
+    const base = p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
     if (this.cold || !this.u) this.u = base;
-    // Zoom out a step or two while a big vertical move is in the air; hold it a little after.
+    if (p.frozen && this.last && !this.cold)
+      return { ...this.last, shakeX: p.shakeX, shakeY: p.shakeY, punch: p.punch };
     const h = p.hero;
-    const drop = p.landing ? Math.abs(p.landing.y - h.y) : 0;
-    const big = !h.grounded && (drop > 2.6 || h.y - (p.landing?.y ?? h.y) > 2.6 || Math.abs(h.vy) > 14);
-    this.wideS = big ? 0.7 : Math.max(0, this.wideS - p.dt);
-    // Boss fights stay wide: the giant and the hero share the frame.
-    this.uTarget = this.wideS > 0 || p.boss !== undefined ? base - WIDE_STEPS : base;
+    const band = v.bottom - v.top;
+    // What the shot must hold vertically: the hero, and where he is going (landing, victim, the plan ahead).
+    let lo = h.y,
+      hi = h.y + HEAD;
+    const goal = !h.grounded && p.landing ? p.landing : p.ahead;
+    if (goal) {
+      lo = Math.min(lo, goal.y);
+      hi = Math.max(hi, goal.y + HEAD);
+    }
+    if (p.target && Math.abs(p.target.x - h.x) < 6) {
+      lo = Math.min(lo, p.target.y);
+      hi = Math.max(hi, p.target.y + 1);
+    }
+    // The next foes ahead stay in the shot too, as long as the hero and his goal still fit.
+    const fit = (band - 6) / (base * v.px) - FOOT_M - HEAD_M;
+    const ahead = p.foes.filter((f) => f.reaction !== 'dead' && f.x > h.x - 0.5 && f.x < h.x + 7).sort((a, b) => a.x - b.x);
+    for (const f of ahead.slice(0, 3)) {
+      const l2 = Math.min(lo, f.y),
+        h2 = Math.max(hi, f.y + 1);
+      if (h2 - l2 <= fit) {
+        lo = l2;
+        hi = h2;
+      }
+    }
+    // Zoom out a step or two only when that span cannot fit; hold the wide shot a little after.
+    const need = (hi - lo + FOOT_M + HEAD_M) * base * v.px;
+    this.wideS = need > band ? 0.6 : Math.max(0, this.wideS - p.dt);
+    const extra = this.wideS > 0 ? Math.min(WIDE_STEPS, Math.ceil((need / band - 1) * base)) : 0;
+    this.uTarget = base - Math.max(0, extra);
     this.stepS -= p.dt;
     if (this.u !== this.uTarget && this.stepS <= 0) {
       this.u += this.u < this.uTarget ? 1 : -1;
-      this.stepS = 0.09;
+      this.stepS = 0.08;
     }
     if (this.u > base + 1 || this.u < base - WIDE_STEPS - 1) this.u = base;
     const zoom = this.u * v.px;
     const viewW = v.w / zoom;
-    // Horizontal: the hero left of centre, further left (more look-ahead) the faster he goes.
-    const fast = Math.max(0, Math.min(1, (p.speed - 4) / 10));
+    // Horizontal: the hero left of centre, further left (more of the road ahead) the faster he goes.
+    const fast = Math.max(0, Math.min(1, (p.speed - 4) / 9));
     const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
-    const look = Math.max(0, Math.min(LOOK_MAX, p.speed * LOOK_S));
-    let tx = h.x + (0.5 - at) * viewW + look * 0.35;
-    // A boss stays framed at ~70 % of the width (its bulk fits), as long as the hero keeps 16 % on his left.
-    if (p.boss !== undefined) tx = Math.max(tx, Math.min(p.boss - viewW * 0.2, h.x + viewW * (0.5 - 0.16)));
-    // Vertical: frame between the hero and his landing, the hero a little below centre.
-    const aimY = p.landing && !h.grounded ? h.y * 0.55 + p.landing.y * 0.45 : h.y;
-    const band = v.bottom - v.top;
-    const focusAt = v.top + band * 0.6; // CSS y the focus sits at
-    let ty = aimY + 0.5 + (focusAt - v.bottom / 2) / zoom;
+    let tx = h.x + (0.5 - at) * viewW;
+    // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left.
+    if (p.boss) tx = Math.max(tx, Math.min(p.boss.x + p.boss.w / 2 + 0.4 - viewW * 0.5, h.x + viewW * (0.5 - HERO_MIN)));
+    // Vertical: the middle of what must be held, nudged so the hero sits a little below centre.
+    const mid = (lo + hi) / 2;
+    const focusAt = v.top + band * 0.56;
+    let ty = mid + (focusAt - v.bottom / 2) / zoom;
+    // Keep the hero and his goal inside, the hero first.
+    const [a0, a1] = yRange(zoom, v, lo, hi);
+    if (a0 <= a1) ty = Math.max(a0, Math.min(a1, ty));
+    if (p.boss) {
+      // The boss's feet above the band's bottom and its head under the HUD panels.
+      const [b0, b1] = yRange(zoom, v, Math.min(p.boss.y, h.y), p.boss.y + p.boss.h, Math.max(v.top, v.clearTop ?? v.top));
+      if (b0 <= b1) ty = Math.max(b0, Math.min(b1, ty));
+    }
     if (this.cold) {
       this.x = tx;
       this.y = ty;
       this.cold = false;
     }
-    this.x = damp(this.x, tx, 5, p.dt);
-    this.y = damp(this.y, ty, h.grounded ? 3.2 : 2.2, p.dt);
+    this.x = damp(this.x, tx, 6, p.dt);
+    this.y = damp(this.y, ty, h.grounded ? 4 : 3, p.dt);
     // Hard limits: the hero never leaves the band, nor the screen sideways.
-    this.y = clampY(this.y, zoom, v, h.y, h.y + 1.15);
-    const minX = h.x - viewW * 0.5 + 1.2,
+    this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);
+    const minX = h.x - viewW * 0.5 + 1.0,
       maxX = h.x + viewW * 0.5 - 2.2;
     this.x = Math.max(minX, Math.min(maxX, this.x));
-    ty = this.y;
-    return { x: this.x, y: ty, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0, punch: p.punch };
+    this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
+    return { ...this.last, punch: p.punch };
   }
 }
 

@@ -7,9 +7,10 @@ import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
 import { createDirector } from '../render/run/director';
-import { actorClip, project, type CamView } from '../render/run/camera';
+import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
+import type { Placed } from '../render/run/place';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -112,6 +113,27 @@ describe('RIPCORD run: choreography', () => {
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(2.5);
   });
 
+  it('a cold start inside a block finds open ground and keeps moving', () => {
+    // A seek can land the hero's nominal x inside a ledge block or under its lip: he must stand on an open top and
+    // run on, never walk backward into the block (the 560 s stall: the camera followed a buried hero).
+    for (const theme of THEMES) {
+      const level = createLevel(7, [{ index: 0, theme }]);
+      for (const x0 of [37.3, 81.9, 143.2]) {
+        const c = createChoreo(level);
+        let t = 0,
+          nominal = x0;
+        const first = c.step(t, { nominal, speed: 8.5, intensity: 0.6 });
+        expect(inside(level.solids(first.x - 1, first.x + 1), first.x, first.y + 0.002, 0.7, 0.09, 0.3), `${theme} ${x0}`).toBeNull();
+        for (let i = 0; i < 180; i++) {
+          t += 1 / 60;
+          nominal += 8.5 / 60;
+          c.step(t, { nominal, speed: 8.5, intensity: 0.6 });
+        }
+        expect(c.pose().x - first.x, `${theme} from ${x0}`).toBeGreaterThan(10);
+      }
+    }
+  });
+
   it('is deterministic and cheap', () => {
     const a = ride('market', 0.9, 9, 30),
       b = ride('market', 0.9, 9, 30);
@@ -164,8 +186,120 @@ describe('RIPCORD run: director and camera', () => {
       }
       expect(ms / n).toBeLessThan(1.5);
       expect(foes).toBeGreaterThan(0);
+      // Big enough to read: the hero is ~30+ art px tall at 3 screen px per art px, in both orientations.
+      expect(baseU(view), `${w}x${h}`).toBeGreaterThanOrEqual(28);
       // Real vertical camera travel: the hero moves around the band, not along one line.
       expect(ymax - ymin).toBeGreaterThan(40);
     }
   });
 });
+
+describe('RIPCORD run: blade meets victim', () => {
+  it('every blade victim is within reach of the hero at contact (real sim moments)', () => {
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const [w, h] = [1180, 820];
+    const l = layout(w, h, insets);
+    const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const s = createGameSession({
+      game,
+      profile: testProfile(),
+      input: new NullInput(),
+      fake: { script: 'follow-cue' },
+      seed: 7,
+      simOpts: { minutes: 32, autopilot: 'triples' },
+    });
+    let simT = 0,
+      strikes = 0,
+      blade = 0;
+    const misses: string[] = [];
+    for (const at of [180, 560, 1003]) {
+      s.step(Math.round((at - simT) * 30));
+      simT = at;
+      const d = createDirector();
+      const checked = new Set<number>();
+      let prevT = -1;
+      for (let i = 0; i < 10 * 30; i++) {
+        s.step(1);
+        simT += 1 / 30;
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        const hero = f.hero;
+        for (const k of f.strikes) {
+          if (checked.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
+          checked.add(k.id);
+          strikes++;
+          const reach = k.reach ?? 1.4;
+          for (const vid of k.victims) {
+            const v = f.foes.find((q) => q.id === vid) as Placed | undefined;
+            if (!v) {
+              misses.push(`${at}: #${k.id} victim ${vid} missing`);
+              continue;
+            }
+            // Soul spells strike from afar and allied hounds bite on their own; the yanked come in on the chain.
+            if (v.spell || v.byAlly) continue;
+            blade++;
+            const face = v.x >= hero.x ? 1 : -1;
+            const dx = (v.x - hero.x) * face,
+              dy = v.y - hero.y;
+            if (!(dx >= -0.4 && dx <= reach + 0.45 && dy > -1.25 && dy < 1.0))
+              misses.push(`${at}: #${k.id} ${k.kind} ${v.kind} dx ${dx.toFixed(2)} dy ${dy.toFixed(2)} reach ${reach}`);
+          }
+        }
+        prevT = st.t;
+      }
+    }
+    expect(misses).toEqual([]);
+    expect(strikes).toBeGreaterThan(10);
+    expect(blade).toBeGreaterThan(8);
+  });
+
+  it('a boss stands whole between the HUD panels and the deck', () => {
+    for (const [w, h] of [
+      [1180, 820],
+      [820, 1180],
+    ]) {
+      const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+      const l = layout(w, h, insets);
+      const view: CamView = {
+        w,
+        h,
+        top: l.y + l.world.top * l.scale,
+        bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale),
+        px: 3,
+        clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4,
+      };
+      const cam = new RunCamera();
+      // The archbishop as the director stands it: on the arena floor, a few strides ahead of the hero.
+      const boss = { x: 24 + 2.3 + 2.4, y: 0, h: 4.3, w: 4.6 };
+      let c = cam.update({ dt: 1 / 30, hero: pose(24, 0), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, punch: 0, boss }, view);
+      for (let i = 0; i < 90; i++) {
+        const hx = 24 + Math.sin(i / 9) * 1.5;
+        c = cam.update({ dt: 1 / 30, hero: pose(hx, i % 30 < 15 ? 0 : 1.8), landing: null, speed: 6, foes: [], shakeX: 0, shakeY: 0, punch: 0, boss }, view);
+      }
+      expect(cam.u, `${w}x${h}`).toBeLessThanOrEqual(bossU(view, boss.h, boss.w));
+      expect(cam.u, `${w}x${h} still big`).toBeGreaterThanOrEqual(24);
+      const [, head] = project(c, view, boss.x, boss.y + boss.h);
+      const [, feet] = project(c, view, boss.x, boss.y);
+      const [right] = project(c, view, boss.x + boss.w / 2, boss.y);
+      expect(head, `${w}x${h} crown under the objective panel`).toBeGreaterThanOrEqual(view.clearTop! - 1);
+      expect(feet, `${w}x${h} feet above the deck`).toBeLessThanOrEqual(view.bottom + 1);
+      expect(right).toBeLessThanOrEqual(w + 1);
+    }
+  });
+
+  it('hitstop holds the camera still', () => {
+    const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: 3 };
+    const cam = new RunCamera();
+    const input = (x: number, frozen: boolean) => ({ dt: 1 / 30, hero: pose(x, 0), landing: null, speed: 8, foes: [], shakeX: 0, shakeY: 0, punch: 0, frozen });
+    for (let i = 0; i < 30; i++) cam.update(input(10 + i * 0.28, false), view);
+    const a = cam.update(input(18.5, true), view);
+    const b = cam.update(input(18.8, true), view);
+    expect(b.x).toBe(a.x);
+    expect(b.y).toBe(a.y);
+    expect(cam.update(input(19.1, false), view).x).toBeGreaterThan(b.x);
+  });
+});
+
+function pose(x: number, y: number): HeroPose {
+  return { x, y, vx: 6, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
+}

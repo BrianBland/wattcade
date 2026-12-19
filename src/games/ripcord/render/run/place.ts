@@ -1,8 +1,10 @@
 // Foe placement (owner: Run): puts the sim's enemies into the platform world. A foe's x comes from the sim (screen
-// fraction → world units, sharing the hero's drift so distances read right); its y is a surface at that x. Each foe
-// keeps a tier: it walks along it, steps or falls to the nearest one at a gap, hops up with a little arc, and wraiths
-// float. Victims slide into the blade's reach just before their swing connects, and foes the sim already killed
-// stay on stage (still advancing) until their swing lands. Pure: no DOM, no clock but the frame's.
+// fraction → world units, with the hero's drift locked in when it appears and eased after, so nobody slides); its y is
+// a surface at that x. Foes walk toward the hero, keep a tier, crouch and hop between tiers, and fall at gaps; wraiths
+// float. Every victim is delivered to the blade: from the moment its swing is planned it lunges along its tier or
+// leaps (wind-up, then an arc) to where the blade connects, so at `contactAt` it is in reach whatever the hero is
+// doing. Survivors are knocked back and fall to a tier; foes the sim already killed stay until their swing lands.
+// Pure: no DOM, no clock but the frame's.
 import type { Kind } from '../../sim/types';
 import type { RunLevel } from './level';
 import { inside, topAt } from './physics';
@@ -17,38 +19,63 @@ export type PlaceInput = {
   travel: number;
   /** World-units shift shared with the hero (the choreographer's smoothed error against the sim). */
   drift: number;
+  /** Where the sim says the hero is (u). Foes walk toward it, a share of the gap. */
+  nominal?: number;
   enemies: readonly SimFoe[];
   hero: HeroPose;
-  /** Hero feet at a future time (for victims sliding into reach). */
-  predict(t: number): { x: number; y: number };
+  /** Hero feet at a future time (for victims meeting the blade). */
+  predict(t: number): { x: number; y: number; grounded?: boolean };
   deathAt(id: number): number | undefined;
   strikeOf(id: number): Strike | undefined;
   /** Right edge of the view (world x): foes that appear inside it drop in from above. */
   viewRight: number;
+  /** Hitstop: everything holds where it is (reactions still change on time). */
+  frozen?: boolean;
 };
-export type Placed = FoePlace & { armor?: boolean; ally?: boolean };
+/** `spell`: this foe dies to a soul spell out of the blade's reach (Rite's spells deliver it where it stands; the
+ *  placer leaves it walking until its death). `byAlly`: an allied gold hound is on it (the hound delivers it).
+ *  `yank`: a blade victim too far to lunge (the frenzy cuts the whole screen): the chain drags it into the blade. */
+export type Placed = FoePlace & { armor?: boolean; ally?: boolean; spell?: boolean; byAlly?: boolean; yank?: boolean };
 
 const G = 34;
 /** Seconds a killed foe waits for its swing before dying on its own; how long dead foes stay listed. */
 const GONE_MAX = 0.7;
 const DEAD_KEEP = 1.2;
-/** Seconds before contact a victim starts sliding into reach. */
-const MAGNET_S = 0.42;
+/** Bestiary's attack timing: the smear frame lands this long after the wind-up starts. */
+const SMEAR_AT = 0.42;
+/** Share of the sim gap a foe walks toward the hero on its own (hounds lope in the sim already). */
+const WALK = 0.12;
+/** Fastest a foe eases its locked-in drift or catches up with its sim place (u/s). */
+const EASE_V = 0.8,
+  CATCH_V = 2.4;
+/** Crouch before a hop (s). */
+const CROUCH = 0.12;
+/** Where a victim's feet may be relative to the hero's at contact, per kind: [below, above] (u). */
+const BAND: Partial<Record<Strike['kind'], [number, number]>> = {
+  plunge: [-1.1, -0.15],
+  aerial: [-1.0, 0.45],
+  uppercut: [-0.3, 0.85],
+  execute: [-0.5, 0.5],
+};
+const DEFAULT_BAND: [number, number] = [-0.6, 0.6];
+/** A soul swing's victim farther than this from the blade (u) is the spell's to deliver, not the blade's. */
+export const SOUL_REACH = 3.2;
 const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0) => fr(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-const smooth = (u: number) => {
-  const q = clamp(u, 0, 1);
-  return q * q * (3 - 2 * q);
-};
 
+type Leap = { strike: number; t0: number; x0: number; y0: number; ground: boolean; spell: boolean; ally: boolean; yank: boolean };
+type Hop = { at: number; tx: number; ty: number };
 type Track = {
   id: number;
   kind: Kind;
   /** World x anchor without drift: (travel + simX) * U. */
   ax: number;
+  /** The drift this foe stands in (locked when it appears, eased toward the hero's after). */
+  drift: number;
   x: number;
   y: number;
+  vx: number;
   vy: number;
   air: boolean;
   /** The tier this foe keeps (a height it returns to). */
@@ -60,6 +87,13 @@ type Track = {
   armor?: boolean;
   ally?: boolean;
   seen: number;
+  leap?: Leap;
+  hop?: Hop;
+  nextHop: number;
+  /** Knocked back by a swing it survived: walks again once landed. */
+  knocked?: boolean;
+  /** Last frame's sim place (its walk this frame is the change). */
+  want?: number;
 };
 
 export interface Placer {
@@ -81,12 +115,31 @@ export function standable(level: RunLevel, x: number): Solid[] {
   return out.sort((a, b) => topAt(b, x) - topAt(a, x));
 }
 
+/** Where a victim's feet must be when its swing connects: in front of the hero's predicted feet, inside the kind's
+ *  band, on its own tier when that tier is there (else in the air: it leapt). Exported for tests. */
+export function bladePoint(
+  st: Pick<Strike, 'kind' | 'reach'>,
+  hero: { x: number; y: number },
+  face: 1 | -1,
+  order: number,
+  ownY: number,
+  surfaceY: number | null,
+): { x: number; y: number; ground: boolean } {
+  const reach = st.reach ?? 1.4;
+  const ahead = clamp(reach * 0.78 + order * 0.32, 0.35, reach + 0.3);
+  const [lo, hi] = BAND[st.kind] ?? DEFAULT_BAND;
+  const x = hero.x + face * ahead;
+  if (surfaceY !== null && surfaceY >= hero.y + lo && surfaceY <= hero.y + hi) return { x, y: surfaceY, ground: true };
+  return { x, y: clamp(ownY, hero.y + lo, hero.y + hi), ground: false };
+}
+
 export function createPlacer(): Placer {
   const tracks = new Map<number, Track>();
 
   /** The surface near x closest to `lane`; searches sideways over gaps (returns the x it settled on). */
-  function surfaceFor(level: RunLevel, x: number, lane: number): { s: Solid; x: number } | null {
+  function surfaceFor(level: RunLevel, x: number, lane: number, reach = 3.2): { s: Solid; x: number } | null {
     for (const dx of [0, -0.6, 0.6, -1.3, 1.3, -2.2, 2.2, -3.2, 3.2]) {
+      if (Math.abs(dx) > reach) break;
       const list = standable(level, x + dx);
       if (!list.length) continue;
       let best = list[0];
@@ -95,43 +148,81 @@ export function createPlacer(): Placer {
     }
     return null;
   }
+  /** The top at exactly x nearest `near` (no sideways search), or null over a gap. */
+  function topNear(level: RunLevel, x: number, near: number): number | null {
+    const list = standable(level, x);
+    if (!list.length) return null;
+    let best = topAt(list[0], x);
+    for (const s of list) if (Math.abs(topAt(s, x) - near) < Math.abs(best - near)) best = topAt(s, x);
+    return best;
+  }
 
-  function reactionOf(tr: Track, p: PlaceInput, simX: number | null): FoeReaction {
-    const death = p.deathAt(tr.id);
-    if (death !== undefined && p.t >= death) return 'dead';
-    if (simX === null && p.t - tr.goneAt > 0.08 && death === undefined) return 'dead';
-    const st = p.strikeOf(tr.id);
-    if (st && p.t >= st.contactAt && p.t < st.contactAt + 0.3) return 'flinch';
-    if (Math.abs(tr.x - p.hero.x) < 1.6 && tr.x >= p.hero.x - 0.5) return 'attack';
-    return 'advance';
+  function setReaction(tr: Track, r: FoeReaction, since: number) {
+    if (r === tr.reaction) return;
+    tr.reaction = r;
+    tr.since = since;
+  }
+
+  /** Ballistic step toward the surface under x; lands on the tier nearest the fall. */
+  function fall(tr: Track, level: RunLevel, dt: number) {
+    tr.vy -= G * dt;
+    tr.x += tr.vx * dt;
+    tr.y += tr.vy * dt;
+    if (tr.vy > 0) return;
+    const list = standable(level, tr.x);
+    for (const s of list) {
+      const ty = topAt(s, tr.x);
+      if (ty <= tr.y + 0.02 && ty >= tr.y + tr.vy * dt - 0.3) {
+        tr.y = ty;
+        tr.vy = 0;
+        tr.vx = 0;
+        tr.air = false;
+        tr.lane = ty;
+        tr.solidId = s.id;
+        return;
+      }
+    }
+    // Nothing under it for a long way: it is gone into the abyss (kept from falling forever).
+    if (tr.y < tr.lane - 12) {
+      tr.y = tr.lane;
+      tr.vy = 0;
+      tr.air = false;
+    }
   }
 
   return {
     place(p, level) {
       const out: Placed[] = [];
       const live = new Set<number>();
+      const dt = p.frozen ? 0 : p.dt;
+      const nominal = p.nominal ?? p.hero.x;
       for (const e of p.enemies) {
         if (e.hp !== undefined && e.hp <= 0) continue;
         live.add(e.id);
         const ax = (p.travel + e.x) * U;
         let tr = tracks.get(e.id);
         if (!tr) {
-          // A new foe takes a tier: mostly the hero's, sometimes the one above or below.
-          const r = hash(e.id, 3);
-          const list = standable(level, ax + p.drift);
-          const route = p.hero.y;
-          let lane = route;
-          if (list.length > 1) {
-            const sorted = list.map((s) => topAt(s, ax + p.drift));
-            if (r < 0.2) lane = sorted[0];
-            else if (r < 0.38) lane = sorted[sorted.length - 1];
+          const x = ax + p.drift + WALK * Math.max(0, ax - nominal);
+          // A new foe takes a tier: any of the open tops there (the hero's height is likeliest).
+          const list = standable(level, x);
+          let lane = p.hero.y;
+          if (list.length) {
+            const tops = list.map((s) => topAt(s, x));
+            const r = hash(e.id, 3);
+            let near = tops[0];
+            for (const y of tops) if (Math.abs(y - p.hero.y) < Math.abs(near - p.hero.y)) near = y;
+            // Mostly the hero's height; sometimes a tier above or below it (they hop over to meet him).
+            const others = tops.filter((y) => y !== near && Math.abs(y - p.hero.y) < 2.3);
+            lane = r < 0.62 || !others.length ? near : others[Math.floor(hash(e.id, 5) * others.length) % others.length];
           }
           tr = {
             id: e.id,
             kind: e.kind,
             ax,
-            x: ax + p.drift,
+            drift: p.drift,
+            x,
             y: lane,
+            vx: 0,
             vy: 0,
             air: false,
             lane,
@@ -140,9 +231,11 @@ export function createPlacer(): Placer {
             since: p.t,
             goneAt: Infinity,
             seen: p.t,
+            nextHop: p.t + 1 + 2 * hash(e.id, 9),
           };
           const sf = surfaceFor(level, tr.x, lane);
           if (sf) {
+            tr.x = sf.x;
             tr.y = topAt(sf.s, sf.x);
             tr.lane = tr.y;
             tr.solidId = sf.s.id;
@@ -168,60 +261,155 @@ export function createPlacer(): Placer {
         const deadFor = death !== undefined ? p.t - death : p.t - tr.goneAt - 0.08;
         if (deadFor > DEAD_KEEP || (death === undefined && p.t - tr.goneAt > GONE_MAX) || p.t < tr.goneAt - 0.5) tracks.delete(id);
       }
+      const face: 1 | -1 = p.hero.vx < -1 ? -1 : 1;
       for (const tr of tracks.values()) {
         const listed = live.has(tr.id);
-        // x: the sim's, shifted with the hero; victims slide to where the blade connects.
-        let x = tr.ax + p.drift;
+        const death = p.deathAt(tr.id);
         const st = p.strikeOf(tr.id);
-        if (st && tr.reaction !== 'dead') {
-          const lead = st.contactAt - p.t;
-          if (lead < MAGNET_S && lead > -0.35) {
-            const at = p.predict(Math.max(p.t, st.contactAt));
-            const reach = st.reach ?? 1.8;
-            const k = lead >= 0 ? smooth(1 - lead / MAGNET_S) : smooth(1 + lead / 0.35);
-            x += (at.x + reach - x) * k;
+        const dead = (death !== undefined && p.t >= death) || (!listed && p.t - tr.goneAt > 0.08 && death === undefined);
+        // A victim keeps closing on the blade until its contact; the frame that reaches the contact finishes the move
+        // (it dies, or flinches, exactly at the blade).
+        let closing =
+          !!st &&
+          tr.reaction !== 'dead' &&
+          tr.reaction !== 'flinch' &&
+          st.contactAt - p.t <= Math.max(0.12, Math.min(SMEAR_AT, st.contactAt - st.startAt + 0.05)) &&
+          (p.t < st.contactAt || tr.leap?.strike === st.id);
+        if (closing && st && (!tr.leap || tr.leap.strike !== st.id)) {
+          // First sight of its swing: a soul's far victim is the spell's; everyone else comes to the blade.
+          const hc = p.predict(st.contactAt);
+          const far = Math.hypot(tr.x - (hc.x + face * (st.reach ?? 1.4)), tr.y - hc.y) > SOUL_REACH;
+          const spell = !!st.soul && far;
+          let ally = false;
+          if (far) for (const o of tracks.values()) if (o.ally && Math.abs(o.x - tr.x) < 1.6) ally = true;
+          tr.leap = { strike: st.id, t0: p.t, x0: tr.x, y0: tr.y, ground: false, spell: spell || ally, ally, yank: far && !spell && !ally };
+          if (!spell && !ally) tr.hop = undefined;
+        }
+        const spell = !!tr.leap?.spell && tr.leap.strike === st?.id;
+        const byAlly = spell && !!tr.leap?.ally;
+        if (spell) closing = false;
+        if (closing && st && tr.leap) {
+          // ---- delivered to the blade ----
+          setReaction(tr, 'attack', st.contactAt - SMEAR_AT);
+          const hc = p.predict(st.contactAt);
+          const order = Math.max(0, st.victims.indexOf(tr.id));
+          const ahead = hc.x + face * clamp((st.reach ?? 1.4) * 0.78 + order * 0.32, 0.35, (st.reach ?? 1.4) + 0.3);
+          const bp = bladePoint(st, hc, face, order, tr.y, topNear(level, ahead, tr.y));
+          const L = tr.leap;
+          const span = Math.max(1e-3, st.contactAt - L.t0);
+          const s = clamp((p.t - L.t0) / span, 0, 1);
+          const px = tr.x,
+            py = tr.y;
+          if (L.yank) {
+            // Dragged in on the chain: snapped toward the blade, fastest at the start.
+            const e = 1 - (1 - s) * (1 - s);
+            tr.x = L.x0 + (bp.x - L.x0) * e;
+            tr.y = L.y0 + (bp.y - L.y0) * e + 0.4 * Math.sin(Math.PI * e);
+            tr.air = true;
+          } else if (bp.ground && Math.abs(bp.y - L.y0) < 0.25) {
+            // A lunge along its own tier: accelerating into the blade.
+            const e = s * s * (3 - 2 * s);
+            tr.x = L.x0 + (bp.x - L.x0) * e;
+            const ty = topNear(level, tr.x, bp.y);
+            tr.y = ty !== null && Math.abs(ty - bp.y) < 0.3 ? ty : L.y0 + (bp.y - L.y0) * e;
+            tr.air = false;
+          } else {
+            // A leap at the hero: the arc's start is fixed, its end tracks the blade, so it meets on time.
+            const bump = clamp(0.3 + 0.22 * Math.abs(bp.x - L.x0), 0.3, 1.1) * (bp.y > L.y0 + 0.8 ? 0.5 : 1);
+            tr.x = L.x0 + (bp.x - L.x0) * s;
+            tr.y = L.y0 + (bp.y - L.y0) * s + bump * 4 * s * (1 - s);
+            tr.air = !bp.ground || s < 1;
           }
-        }
-        const reaction = reactionOf(tr, p, listed ? tr.ax : null);
-        if (reaction !== tr.reaction) {
-          tr.reaction = reaction;
-          tr.since = p.t;
-        }
-        if (reaction !== 'dead') {
-          tr.x = x;
-          const sf = surfaceFor(level, x, tr.lane);
-          if (sf) {
-            tr.x = sf.x;
-            const ty = topAt(sf.s, sf.x);
-            tr.solidId = sf.s.id;
-            if (!tr.air && ty > tr.y + 0.05) {
-              // Step or hop up onto the higher tier.
-              if (ty - tr.y < 0.45) tr.y = ty;
-              else {
-                tr.vy = Math.sqrt(2 * G * (ty - tr.y + 0.35));
-                tr.air = true;
-              }
-            } else if (!tr.air && ty < tr.y - 0.05) {
+          if (p.dt > 0) {
+            tr.vx = (tr.x - px) / p.dt;
+            tr.vy = (tr.y - py) / p.dt;
+          }
+          if (dead) {
+            setReaction(tr, 'dead', death ?? p.t);
+            tr.leap = undefined;
+          }
+        } else if (dead) {
+          if (tr.reaction !== 'dead') setReaction(tr, 'dead', death ?? p.t);
+        } else if (st && !spell && p.t >= st.contactAt && p.t < st.contactAt + 0.3) {
+          // ---- survived the swing: knocked back, then falls to a tier ----
+          if (tr.reaction !== 'flinch') {
+            setReaction(tr, 'flinch', st.contactAt);
+            tr.leap = undefined;
+            tr.knocked = true;
+            tr.vx = face * (1.6 + st.weight * 0.7);
+            tr.vy = tr.air ? 1.5 : 2.4;
+            tr.air = true;
+          }
+          if (dt > 0 && tr.air) fall(tr, level, dt);
+        } else {
+          // ---- walking its tier ----
+          if (!spell) tr.leap = undefined;
+          // Ease the locked drift toward the hero's (absorbed into the walk), then walk toward the sim's place.
+          tr.drift += clamp(p.drift - tr.drift, -EASE_V * dt, EASE_V * dt);
+          const want = tr.ax + tr.drift + WALK * Math.max(0, tr.ax - nominal);
+          if (tr.air || tr.hop) tr.want = want;
+          if (tr.air) {
+            if (dt > 0) fall(tr, level, dt);
+            if (!tr.air) tr.knocked = false;
+            if (!tr.knocked) setReaction(tr, 'advance', p.t);
+          } else if (tr.hop) {
+            // Crouched at the lip, then the hop.
+            if (p.t >= tr.hop.at) {
+              const T = 0.34;
+              const h = tr.hop;
+              tr.vx = (h.tx - tr.x) / T;
+              tr.vy = (h.ty - tr.y + (G * T * T) / 2) / T;
+              tr.air = true;
+              tr.hop = undefined;
+              setReaction(tr, 'advance', p.t);
+            } else setReaction(tr, 'idle', p.t);
+          } else {
+            // Walk with the sim's place (its own steady pace) and close any leftover gap at a walker's speed.
+            const dw = tr.want === undefined ? 0 : want - tr.want;
+            const nx = tr.x + dw + clamp(want - (tr.x + dw), -CATCH_V * dt, CATCH_V * dt);
+            tr.want = want;
+            const here = topNear(level, nx, tr.lane);
+            const far = Math.abs(nx - p.hero.x) > 3.5;
+            if (here === null || here < tr.y - 0.05) {
+              // Off the edge: step off and fall to whatever is below.
+              tr.vx = dt > 0 ? (nx - tr.x) / dt : 0;
+              tr.x = nx;
               tr.air = true;
               tr.vy = 0;
-            }
-            if (tr.air) {
-              tr.vy -= G * p.dt;
-              tr.y += tr.vy * p.dt;
-              if (tr.vy <= 0 && tr.y <= ty) {
-                tr.y = ty;
-                tr.vy = 0;
-                tr.air = false;
+            } else if (here > tr.y + 0.45 && far) {
+              // A step up too tall to walk: crouch, then hop onto it.
+              tr.hop = { at: p.t + CROUCH, tx: nx + 0.4, ty: here };
+              setReaction(tr, 'idle', p.t);
+            } else {
+              tr.x = nx;
+              tr.y = here;
+              tr.lane = here;
+              // A foe on another tier hops over to the hero's as he closes in (a crouch first, never right in front
+              // of him: by then it leaps at him instead).
+              const dxh = tr.x - p.hero.x;
+              if (dxh > 3.2 && dxh < 11 && p.hero.grounded && Math.abs(tr.y - p.hero.y) > 0.8 && p.t >= tr.nextHop && tr.kind !== 'wraith' && !tr.ally) {
+                tr.nextHop = p.t + 0.7 + 0.6 * hash(tr.id, Math.floor(p.t * 4));
+                const tx = tr.x - 1.0;
+                let best: number | null = null;
+                for (const q of standable(level, tx)) {
+                  const y = topAt(q, tx);
+                  if (Math.abs(y - tr.y) < 0.5 || Math.abs(y - tr.y) > 2.4) continue;
+                  if (Math.abs(y - p.hero.y) >= Math.abs(tr.y - p.hero.y) - 0.3) continue;
+                  if (best === null || Math.abs(y - p.hero.y) < Math.abs(best - p.hero.y)) best = y;
+                }
+                if (best !== null) {
+                  tr.hop = { at: p.t + CROUCH, tx, ty: best };
+                  setReaction(tr, 'idle', p.t);
+                }
               }
-            }
-            if (!tr.air) {
-              tr.y = ty;
-              tr.lane = ty;
+              if (!tr.hop) setReaction(tr, Math.abs(tr.x - p.hero.x) < 1.6 && tr.x >= p.hero.x - 0.5 ? 'attack' : 'advance', p.t);
             }
           }
+          const sid = standable(level, tr.x).find((q) => Math.abs(topAt(q, tr.x) - tr.y) < 0.05);
+          if (sid) tr.solidId = sid.id;
         }
         const wraith = tr.kind === 'wraith';
-        const float = wraith && reaction !== 'dead' ? 1.05 + 0.25 * Math.sin(p.t * 3 + tr.id) : 0;
+        const float = wraith && tr.reaction !== 'dead' && !tr.leap ? 1.05 + 0.25 * Math.sin(p.t * 3 + tr.id) : 0;
         out.push({
           id: tr.id,
           kind: tr.kind,
@@ -229,11 +417,13 @@ export function createPlacer(): Placer {
           y: tr.y + float,
           solidId: tr.solidId,
           facing: tr.ally ? 1 : tr.x >= p.hero.x ? -1 : 1,
-          reaction,
+          reaction: tr.reaction,
           reactionS: Math.max(0, p.t - tr.since),
-          ...(tr.air ? { vy: tr.vy } : {}),
+          ...(tr.air || tr.leap ? { vx: tr.vx, vy: tr.vy } : {}),
           ...(tr.armor !== undefined ? { armor: tr.armor } : {}),
           ...(tr.ally ? { ally: true } : {}),
+          ...(byAlly ? { byAlly: true } : spell ? { spell: true } : {}),
+          ...(tr.leap?.yank && tr.leap.strike === st?.id && tr.reaction !== 'dead' ? { yank: true } : {}),
         });
       }
       return out;

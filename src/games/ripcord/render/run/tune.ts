@@ -40,12 +40,18 @@ export const HORIZON = 1.4;
 export const MAX_RUN_EASY = 1.6;
 export const MAX_RUN_WORK = 0.55;
 
-/** Camera: world units of play-area height at rest; big leaps zoom out by WIDE_STEPS art pixels per unit. */
-export const VIEW_H = 8.5;
-export const WIDE_STEPS = 2;
-/** Look-ahead seconds of speed (u) and its cap. */
-export const LOOK_S = 0.42;
-export const LOOK_MAX = 6;
+/** Camera: world units of play-area height at rest (the hero ≈ 33 art px at px 3 in a 1180×820 landscape band),
+ *  at least VIEW_W units of width (portrait), and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap
+ *  cannot be framed otherwise. 0: at u ≈ 33 a step buys 3 % more view but rebakes every chunk and sprite at the new
+ *  u (90–160 ms hitches headless); the framing aims instead. */
+export const VIEW_H = 5.4;
+export const VIEW_W = 9.4;
+export const WIDE_STEPS = 0;
+/** Seconds ahead the camera frames the hero's plan. */
+export const LOOK_S = 0.5;
+/** A boss stands this far (u) past the hero's sim position, beyond its half width: close enough that the hero
+ *  fights at its feet and both fit the frame (the sim's 0.81 screen fraction would be 12 u off, past the edge). */
+export const BOSS_GAP = 2.4;
 /** Screen pixels per art pixel of the low-resolution pixel stage. */
 export const PX = 3;
 

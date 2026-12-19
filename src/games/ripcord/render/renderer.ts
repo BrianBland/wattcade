@@ -14,9 +14,10 @@ import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
-import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, loadFoeArt, releaseFoes, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, type DirFrame, type Director } from './run/director';
-import { actorClip, type CamView } from './run/camera';
+import { actorClip, baseU, type CamView } from './run/camera';
+import { drawYanks } from './run/yank';
 import { overlayMap } from './run/overlay';
 import { PX } from './run/tune';
 
@@ -91,9 +92,26 @@ export class Renderer implements GameRenderer {
     this.director = createDirector();
     setFoeMotion(this.motion);
     setBossMotion(this.motion);
+    rigOptions.motion = this.motion;
+    resetHero();
   }
   async ready() {
-    await Promise.all([this.painter?.ready(), loadFoeArt()]);
+    // The hero's sprites are warmed at the zoom the run camera will use, so the first frame already shows him.
+    const w = this.canvas.clientWidth || 1180,
+      h = this.canvas.clientHeight || 820;
+    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(baseU(this.camView(layout(w, h, this.insets), w, h)))]);
+  }
+  /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
+   *  stays under the objective panel. */
+  private camView(l: Layout, w: number, h: number): CamView {
+    return {
+      w,
+      h,
+      top: l.y + l.world.top * l.scale,
+      bottom: Math.min(h - this.insets.bottom, l.y + l.world.bottom * l.scale),
+      px: PX,
+      clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4,
+    };
   }
   setInsets(i: Insets) {
     this.insets = i;
@@ -157,6 +175,7 @@ export class Renderer implements GameRenderer {
     }
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, frame, v.u));
     at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.strikes, frame, v.u));
+    drawYanks(g, frame, v.u, v.toScreen);
     g.restore();
     drawFoeFx(g, frame, v.u, v.toScreen, 'front');
     painter.front(g, frame, state, v.toScreen);
@@ -209,13 +228,7 @@ export class Renderer implements GameRenderer {
     const ft = fraction / 30;
     const t = state.t + ft;
     const j = this.juice.frame({ t, fx: state.fx }, this.motion, performance.now() / 1000);
-    const view: CamView = {
-      w,
-      h,
-      top: l.y + l.world.top * l.scale,
-      bottom: Math.min(h - this.insets.bottom, l.y + l.world.bottom * l.scale),
-      px: PX,
-    };
+    const view = this.camView(l, w, h);
     const s = {
       ...state,
       t,

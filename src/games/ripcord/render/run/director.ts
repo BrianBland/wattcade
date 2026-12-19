@@ -9,7 +9,7 @@ import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, standable, type Placed, type SimFoe } from './place';
 import { freezeAt, planStrikes, deathAt, strikeOf, type StrikeFx } from './strikes';
 import type { RunFrame, Strike } from './types';
-import { nominalX, U, worldX } from './tune';
+import { BOSS_GAP, LOOK_S, nominalX, U } from './tune';
 import { topAt } from './physics';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
@@ -39,6 +39,9 @@ export type DirFrame = RunFrame & {
   drift: number;
   /** Where the boss stands (boss stages). */
   boss?: { x: number; y: number };
+  /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
+   *  the whole world holds on a heavy contact). */
+  show: number;
 };
 
 /** How wild the traversal gets for each pace: recovery flows, work blocks fly. */
@@ -58,8 +61,14 @@ export const INTENSITY: Record<Pace, number> = {
   vo2on: 1,
   sprint: 1,
 };
-/** Screen fraction the boss stands at (the old overlays' BOSS). */
-const BOSS_Q = 0.81;
+/** It shuffles to keep that gap at most this fast (u/s) beyond the run's own speed: a giant does not glide. */
+const BOSS_V = 2.2;
+/** A boss's body for framing (u): the Archbishop's cutout is 4.6 × 4.3, the elites about 1.7 × 2.5. */
+const bossBox = (id: string) => (id === 'archbishop' ? { w: 4.6, h: 4.3 } : { w: 1.8, h: 2.5 });
+/** Heavy contacts plant the hero: his run slows to this share of its speed around the contact. */
+const PLANT = 0.3;
+const PLANT_IN = 0.07,
+  PLANT_OUT = 0.2;
 const SEED = 0x51ce;
 
 export interface Director {
@@ -83,8 +92,10 @@ export function createDirector(seed = SEED): Director {
   let foes: Placed[] = [];
   const attacked = new Set<number>();
   let lastStrikes: readonly Strike[] = [];
-  let bossY = NaN;
+  let bossY = NaN,
+    bossX = NaN;
   let cold = true;
+  let show = 0;
 
   const stageOf = (s: DirState): LevelStage => ({ index: s.stage.index, theme: s.stage.theme, ...(s.stage.boss ? { boss: s.stage.boss } : {}) });
 
@@ -102,6 +113,8 @@ export function createDirector(seed = SEED): Director {
     foes = [];
     lastStrikes = [];
     bossY = NaN;
+    bossX = NaN;
+    show = t;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -127,18 +140,31 @@ export function createDirector(seed = SEED): Director {
       const nominal = nominalX(s.travel);
       const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
       const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on ? 1 : 0.75);
-      // Hitstop: the hero's clock stops on contact (the sim never pauses; the choreographer catches up).
-      const hold = freezeAt(lastStrikes, t, o.motion);
-      if (hold.hero > 0) holdAcc += dt;
+      // Hitstop: on a contact the whole presentation holds for the attacker's hold (camera, parallax, hero, foes, the
+      // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
+      // the choreographer's clock just runs behind it by the holds so far.
+      const frozen = freezeAt(lastStrikes, t, o.motion).world > 0;
+      if (frozen) holdAcc += dt;
+      else show += dt;
       pt = Math.max(pt, t - holdAcc);
       const live = foes.filter((f) => f.reaction !== 'dead');
+      // Heavy contacts plant the stance: the run slows into the blow and picks up after it.
+      let plant = 1;
+      for (const st of lastStrikes) {
+        if (st.weight < 2) continue;
+        const since = t - st.contactAt;
+        if (since < -PLANT_IN || since > PLANT_OUT) continue;
+        const k = since < 0 ? 1 + since / PLANT_IN : 1 - since / PLANT_OUT;
+        plant = Math.min(plant, 1 - (1 - PLANT) * Math.max(0, Math.min(1, k)));
+      }
       const hero = choreo.step(pt, {
         nominal,
         speed,
         intensity,
         foes: live.map((f) => ({ x: f.x, y: f.y })),
+        plant,
       });
-      drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
+      if (!frozen) drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
       // Thrown back by a foe that got through.
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
@@ -162,6 +188,8 @@ export function createDirector(seed = SEED): Director {
           dt,
           travel: s.travel,
           drift,
+          nominal: nominal + drift,
+          frozen,
           enemies: s.enemies,
           hero,
           predict: (at) => choreo.predict(at - holdAcc),
@@ -173,8 +201,16 @@ export function createDirector(seed = SEED): Director {
       );
       let boss: DirFrame['boss'];
       if (s.stage.boss) {
-        // The boss is a giant: it stands on the lowest ground near its x that is not far below the hero's tier.
-        const bx = worldX(s.travel, BOSS_Q) + drift;
+        // The boss is a giant a few strides ahead of the hero, never on top of him; it stands on the lowest ground
+        // near its x that is not far below the hero's tier.
+        const half = bossBox(s.stage.boss).w / 2;
+        const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1);
+        // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap.
+        if (Number.isFinite(bossX)) {
+          bossX += speed * dt;
+          bossX += Math.max(-BOSS_V * dt, Math.min(BOSS_V * dt, want - bossX));
+        } else bossX = want;
+        const bx = bossX;
         let ty = -Infinity;
         for (const dx of [-3, -1.5, 0, 1.5, 3])
           for (const q of standable(level, bx + dx)) {
@@ -184,8 +220,19 @@ export function createDirector(seed = SEED): Director {
         if (ty === -Infinity) ty = hero.y;
         bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * dt)) : ty;
         boss = { x: bx, y: bossY };
-      } else bossY = NaN;
+      } else bossY = bossX = NaN;
       const land = hero.grounded ? null : choreo.landing();
+      // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.
+      let target: { x: number; y: number } | undefined;
+      for (const st of strikes) {
+        if (st.contactAt < t) continue;
+        const v = foes.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead');
+        if (v) {
+          target = { x: v.x, y: v.y };
+          break;
+        }
+      }
+      const ahead = choreo.predict(pt + LOOK_S);
       let punch = 0;
       for (const st of strikes) {
         const since = t - st.contactAt;
@@ -193,7 +240,20 @@ export function createDirector(seed = SEED): Director {
       }
       punch *= Math.max(0, Math.min(1, o.motion));
       const camera_ = camera.update(
-        { dt, hero, landing: land, speed, foes, shakeX: o.shakeX ?? 0, shakeY: o.shakeY ?? 0, punch, boss: boss?.x },
+        {
+          dt,
+          hero,
+          landing: land,
+          ahead,
+          target,
+          speed,
+          foes,
+          shakeX: o.shakeX ?? 0,
+          shakeY: o.shakeY ?? 0,
+          punch,
+          frozen,
+          ...(boss && s.stage.boss ? { boss: { ...boss, ...bossBox(s.stage.boss) } } : {}),
+        },
         o.view,
       );
       // Keep the level's cache bounded.
@@ -208,9 +268,10 @@ export function createDirector(seed = SEED): Director {
         foes,
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
-        freeze: freezeAt(strikes, t, o.motion).foe,
+        freeze: freezeAt(strikes, t, o.motion).world,
         punch,
         drift,
+        show,
         ...(boss ? { boss } : {}),
       };
     },

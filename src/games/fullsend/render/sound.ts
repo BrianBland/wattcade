@@ -1,7 +1,7 @@
 // Full Send's sound: continuous voices (rocket, wind, jet, re-entry), one-shots from `soundCues`, and a small generative
 // music bed per layer (ground / sky / moon / sea / sprint). Thin glue on the shared graph (audio/sfx.ts, audio/voices.ts):
 // nothing plays when sound is off.
-import { audioOut, play, sfxGraph, type SfxName } from '../../../audio/sfx';
+import { audioOut, claimAudioVoice, play, sfxGraph, type SfxName } from '../../../audio/sfx';
 import { setVoice, stopVoices } from '../../../audio/voices';
 import type { FullSendSnapshot } from '../sim/sim';
 import { soundBeds, soundCues, type Cue } from './soundCues';
@@ -28,12 +28,15 @@ const SCORE: Record<Layer, { bpm: number; root: number; bass: number[]; arp: num
   sea: { bpm: 84, root: 48, bass: [0, 0, 5, 3], arp: [0, 3, 7, 10, 7, 3], wave: 'triangle', level: 0.045, kick: false },
   done: { bpm: 90, root: 55, bass: [0, 5, 7, 0], arp: [0, 4, 7, 12], wave: 'triangle', level: 0.04, kick: false },
 };
+/** Rings caught in a row climb this ladder (semitones, major pentatonic) so a clean line through them plays a rising run. */
+const RING_LADDER = [0, 2, 4, 7, 9, 12], RING_RUN_S = 5;
 const mtof = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
 export class FullSendSound {
   private prev: FullSendSnapshot | null = null;
   private bus: GainNode | null = null; private layer: Layer | null = null; private step = 0; private nextAt = 0;
 
+  private ringRun = 0; private ringT = -99;
   private idle: ReturnType<typeof setTimeout> | null = null;
 
   update(s: FullSendSnapshot, running: boolean): void {
@@ -51,17 +54,22 @@ export class FullSendSound {
     setVoice('fullsend.reentry', { wave: 'noise', freq: 0, gain: 0.12 * b.reentry * on, glide: 0.1, filter: { type: 'lowpass', freq: 500, q: 1 } });
     if (running) for (const c of cues) {
       const st = STOCK[c];
-      if (st) play(st[0], { vol: st[1], pitch: (st[2] ?? 1) * (b.muffled ? 0.8 : 1), minGapS: c === 'smash' ? 0.05 : c === 'star' ? 0.06 : undefined });
+      if (c === 'ring') { // in tune (no jitter): each ring within a few seconds of the last steps up the ladder
+        this.ringRun = s.t - this.ringT < RING_RUN_S && s.t >= this.ringT ? Math.min(this.ringRun + 1, RING_LADDER.length - 1) : 0;
+        this.ringT = s.t;
+        play('pickup', { vol: 0.5, pitch: 1.2 * Math.pow(2, RING_LADDER[this.ringRun] / 12), jitter: 0 });
+      } else if (st) play(st[0], { vol: st[1], pitch: (st[2] ?? 1) * (b.muffled ? 0.8 : 1), minGapS: c === 'smash' ? 0.05 : c === 'star' ? 0.06 : undefined });
       else if (c === 'land' || c === 'landHard') this.thud(c === 'landHard' ? 0.35 : 0.15);
     }
     this.music(b.music, running);
   }
 
   private thud(vol: number) {
-    const g = sfxGraph(); if (!g) return;
+    const g = sfxGraph(); if (!g || !claimAudioVoice(0.22)) return;
     const c = g.ctx, t = c.currentTime, o = c.createOscillator(), e = c.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.18);
-    e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    const pj = 1 + (Math.random() * 2 - 1) * 0.06, vj = 1 + (Math.random() * 2 - 1) * 0.08; // no two landings thump alike
+    o.type = 'sine'; o.frequency.setValueAtTime(110 * pj, t); o.frequency.exponentialRampToValueAtTime(40 * pj, t + 0.18);
+    e.gain.setValueAtTime(vol * vj, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
     o.connect(e); e.connect(g.out); o.start(t); o.stop(t + 0.22);
   }
 

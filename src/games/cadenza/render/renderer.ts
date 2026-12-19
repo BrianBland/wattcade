@@ -34,6 +34,13 @@ import { nextFrame } from '../../kit/sliced';
  * (or shatter), acid colour in drops. All shaders share the uniforms in look.ts; this file just drives them.
  */
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+/** The next window starts building (a piece a frame) this far into the current 30 s one. */
+const PREBUILD_AFTER_S = 15;
+/** A window of the world being built ahead of time. */
+interface PendingWorld {
+  track: Track; bucket: number; art: boolean; stage: StageKind; fromS: number; toS: number; step: number;
+  obsidian?: ObsidianTrack; trackMeshes?: THREE.Object3D; blocks?: Blocks; stageObj?: Stage;
+}
 /** Half-width (m) of a speed streak at its head; the tail tapers to a fifth of it. */
 const STREAK_W = 0.045;
 
@@ -59,7 +66,7 @@ export class CadenzaRenderer implements GameRenderer {
   private size: [number, number] = [800, 600]; private insetB = 0;
   private profile?: Readonly<Profile>;
   private color = '#00f0ff';
-  private windowBucket = -1; private track?: Track; private path?: Path; private world = new THREE.Group();
+  private windowBucket = -1; private pending?: PendingWorld; private track?: Track; private path?: Path; private world = new THREE.Group();
   private blocks?: Blocks; private stage?: Stage; private craft?: Craft; private gauge?: Gauge;
   private craftKind: ShipId = 'triad'; private craftAs?: ShipId;
   /** Launch exit burst (0..1 by rating, decays), and queued fireworks [time, kind]. */
@@ -122,7 +129,7 @@ export class CadenzaRenderer implements GameRenderer {
   unmount() {
     this.musicFx?.({ degrade: 0 });
     this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
-    disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
+    this.dropPending(); disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
     this.post?.dispose(); this.lean?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
   }
 
@@ -147,23 +154,48 @@ export class CadenzaRenderer implements GameRenderer {
     this.streakPos.set([x, y, z, x, y, z - 3 - Math.random() * 7], i * 6);
   }
 
+  /** The 30 s window bucket's stretch of the ride: 20 s behind, 90 s past its end. */
+  private windowOf(t: Track, bucket: number, art: boolean, stage: StageKind): PendingWorld {
+    return { track: t, bucket, art, stage, step: 0, fromS: Math.max(0, bucket * 30 - 20), toS: Math.min(t.durationS, (bucket + 1) * 30 + 90) };
+  }
+  /** Build one more piece of a window (track, then pickups, then stage); true once all are built. */
+  private buildStep(w: PendingWorld): boolean {
+    const path = this.path!;
+    if (w.step === 0) { if (w.art) w.obsidian = new ObsidianTrack(path, w.fromS, w.toS); else w.trackMeshes = buildTrackMeshes(path, w.fromS, w.toS); }
+    else if (w.step === 1) w.blocks = new Blocks(path, w.fromS, w.toS, w.art);
+    else if (w.step === 2) w.stageObj = makeStage(w.stage, path, w.fromS, w.toS, w.art);
+    if (w.step < 3) w.step++;
+    return w.step >= 3;
+  }
+  private dropPending() {
+    const w = this.pending; this.pending = undefined;
+    if (!w) return;
+    if (w.trackMeshes) disposeObjects(w.trackMeshes);
+    if (w.blocks) disposeObjects(w.blocks.group);
+    w.obsidian?.dispose(); w.stageObj?.dispose();
+  }
+
   private build(t: Track, p: number, art = false) {
-    this.art = art;
     const trackChanged = t !== this.track;
     if (trackChanged) { this.path = new Path(t); this.lastRecap = -2; }
-    this.track = t;
+    const bucket = Math.floor(p / 30), w = this.pending;
+    // the next window was built ahead, a piece a frame: swap it in (no 30 s hitch); otherwise build it all now
+    const ready = !trackChanged && w && w.step >= 3 && w.track === t && w.bucket === bucket && w.art === art && w.stage === this.stageKind;
+    if (ready) this.pending = undefined;
+    else this.dropPending();
+    const nw = ready ? w : this.windowOf(t, bucket, art, this.stageKind);
+    while (!this.buildStep(nw)) { /* build every piece now */ }
+    this.art = art; this.track = t; this.windowBucket = bucket;
     const prevGauge = this.gauge?.currentFill ?? 0;
-    this.windowBucket = Math.floor(p / 30);
-    const fromS = Math.max(0, this.windowBucket * 30 - 20), toS = Math.min(t.durationS, (this.windowBucket + 1) * 30 + 90);
-    // build the new window before disposing the old one: its materials keep the shader programs alive, so the
+    // the new window is built before the old one is disposed: its materials keep the shader programs alive, so the
     // new world reuses them instead of recompiling every shader mid-ride
     const oldWorld = [...this.world.children], oldObsidian = this.obsidian, oldStage = this.stage;
-    this.obsidian = art ? new ObsidianTrack(this.path!, fromS, toS) : undefined;
-    this.world.add(this.obsidian ? this.obsidian.group : buildTrackMeshes(this.path!, fromS, toS));
-    this.blocks = new Blocks(this.path!, fromS, toS, art);
+    this.obsidian = nw.obsidian;
+    this.world.add(nw.obsidian ? nw.obsidian.group : nw.trackMeshes!);
+    this.blocks = nw.blocks!;
     this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge, art);
     this.world.add(this.blocks.group, this.gauge.mesh);
-    this.stage = makeStage(this.stageKind, this.path!, fromS, toS, art);
+    this.stage = nw.stageObj!;
     this.stage.addTo(this.scene);
     this.world.remove(...oldWorld); oldStage?.removeFrom(this.scene, true);
     this.retire?.(); // a rebuild before the last one drew
@@ -203,7 +235,16 @@ export class CadenzaRenderer implements GameRenderer {
   private syncWorld(s: CadenzaSnapshot, p: number) {
     this.ensureCraft(s.ship);
     const stage: StageKind = s.art ? stageFor(s.track, s.track.zones[zoneIndexAt(s.track, p)]?.song ?? 0) : 'city';
-    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art || stage !== this.stageKind) { this.stageKind = stage; this.build(s.track, p, !!s.art); }
+    if (s.track !== this.track || Math.floor(p / 30) !== this.windowBucket || !!s.art !== this.art || stage !== this.stageKind) { this.stageKind = stage; this.build(s.track, p, !!s.art); return; }
+    // halfway through a window, start building the next one a piece per frame (its stage as the next window opens)
+    if (p - this.windowBucket * 30 < PREBUILD_AFTER_S) return;
+    const next = this.windowBucket + 1, art = !!s.art;
+    const nextStage: StageKind = art ? stageFor(s.track, s.track.zones[zoneIndexAt(s.track, next * 30)]?.song ?? 0) : 'city';
+    const w = this.pending;
+    if (w && (w.track !== s.track || w.bucket !== next || w.art !== art || w.stage !== nextStage)) this.dropPending();
+    if (next * 30 >= s.track.durationS) return;
+    this.pending ??= this.windowOf(s.track, next, art, nextStage);
+    if (this.pending.step < 3) this.buildStep(this.pending);
   }
 
   /** Per-band onset envelopes into `U.uHits`: each band's strongest recent onset, decaying (allocation-free per frame). */

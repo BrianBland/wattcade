@@ -4,9 +4,7 @@ import type { State } from '../sim/game';
 import { layout, tapAction, type Layout } from './layout';
 import { ivory } from './art';
 import { RipAudio } from './audio';
-import { effects } from './effects';
 import { JuiceCamera } from './juice';
-import { drawFinisher } from './finishers';
 import { overlay, offerOf, bannerOf, disposeHud, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
@@ -19,22 +17,8 @@ import { createDirector, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
-import { overlayMap } from './run/overlay';
 import { PX } from './run/tune';
-
-type Fx = State['fx'][number];
-/** Effects the world now presents itself (Blade's swings, Bestiary's gore, the hero's own knock and roll). */
-const WORLD_FX = new Set(['slash', 'knock', 'roll']);
-/** The fx the 2D overlays still draw: spells, pickups, finishers and the victims they own. */
-function overlayFx(fx: readonly Fx[]): Fx[] {
-  const finishers = new Set<number>();
-  for (const f of fx) if (f.kind === 'rip' || f.kind === 'shadow') finishers.add(f.at);
-  return fx.filter((f) => {
-    if (WORLD_FX.has(f.kind)) return false;
-    if (f.kind === 'kill' || f.kind === 'break') return finishers.has(f.at) || (f as { order?: number }).order !== undefined;
-    return true;
-  });
-}
+import { createRite, type Rite } from './rite';
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -54,6 +38,7 @@ export class Renderer implements GameRenderer {
   private painter?: Painter;
   private director: Director = createDirector();
   private lastFrame?: DirFrame;
+  private rite: Rite = createRite();
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
       const b = this.canvas.getBoundingClientRect(),
@@ -91,6 +76,8 @@ export class Renderer implements GameRenderer {
     this.stage = createPixelStage();
     this.painter = createPainter({ motion: this.motion });
     this.director = createDirector();
+    this.rite = createRite();
+    this.rite.setMotion(this.motion);
     setFoeMotion(this.motion);
     setBossMotion(this.motion);
     rigOptions.motion = this.motion;
@@ -100,7 +87,7 @@ export class Renderer implements GameRenderer {
     // The hero's sprites are warmed at the zoom the run camera will use, so the first frame already shows him.
     const w = this.canvas.clientWidth || 1180,
       h = this.canvas.clientHeight || 820;
-    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(baseU(this.camView(layout(w, h, this.insets), w, h)))]);
+    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(baseU(this.camView(layout(w, h, this.insets), w, h))), this.rite.ready()]);
   }
   /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
    *  stays under the objective panel. */
@@ -124,6 +111,7 @@ export class Renderer implements GameRenderer {
     this.painter = undefined;
     this.stage = undefined;
     this.lastFrame = undefined;
+    this.rite.dispose();
     releaseFoes();
     disposeHud();
     this.canvas.removeEventListener('pointerdown', this.tap);
@@ -137,16 +125,23 @@ export class Renderer implements GameRenderer {
     this.endAt = performance.now();
     return 9;
   }
-  /** Pixel stage: painter back → gore decals → boss, foes, hero (clipped above the deck) → gore → painter front. */
-  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
+  /** Pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline) → gore decals → Rite back
+   *  (scorch, the kill chain) → boss, foes, hero (clipped above the deck) → gore → Rite front (strikes, the Rip, the
+   *  cut) → Rite light → painter front → the juice flash. Nothing the viewer watches is drawn at screen resolution. */
+  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number, flash: number) {
     const st = this.stage,
       painter = this.painter;
     if (!st || !painter) return;
     if (st.resize(view.w, view.h, view.px, view.h - view.bottom)) painter.resize(st.stage);
     const g = st.begin();
     const v = st.view(frame.camera);
-    painter.back(g, frame, state, v.toScreen);
-    drawFoeFx(g, frame, v.u, v.toScreen, 'back');
+    const rite = this.rite;
+    rite.begin(g, v, st.stage, frame, frame.t);
+    painter.back(g, frame, state, v.toScreen, (pg, depth, openSky) => rite.plate(pg, depth, openSky));
+    // Bestiary splits the rite's victims along the cut that killed them.
+    const foeFrame = rite.foeFrame(frame);
+    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'back');
+    rite.back();
     const clip = actorClip(view);
     g.save();
     g.beginPath();
@@ -174,13 +169,22 @@ export class Renderer implements GameRenderer {
       const b = frame.boss;
       at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, bossPoseOf(boss, frame.t, hitAt, -1), v.u));
     }
-    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, frame, v.u));
+    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
     at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.strikes, frame, v.u));
     drawYanks(g, frame, v.u, v.toScreen);
     if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     g.restore();
-    drawFoeFx(g, frame, v.u, v.toScreen, 'front');
+    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');
+    rite.front();
+    rite.light();
     painter.front(g, frame, state, v.toScreen);
+    if (flash > 0) {
+      // The weight-3 impact flash, in the stage (already × motion).
+      g.globalAlpha = 0.45 * flash;
+      g.fillStyle = ivory;
+      g.fillRect(0, 0, st.stage.w, st.stage.h);
+      g.globalAlpha = 1;
+    }
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (frame.punch > 0.002) {
@@ -225,7 +229,6 @@ export class Renderer implements GameRenderer {
     this.hasCapture = !!state.capture;
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const { W } = l;
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
     const ft = fraction / 30;
     const t = state.t + ft;
@@ -239,39 +242,20 @@ export class Renderer implements GameRenderer {
       // Foes move with the ground between sim ticks (hounds a little faster).
       enemies: state.enemies.map((e) => ({ ...e, x: e.x - ft * state.velocity * (e.kind === 'hound' ? 1.18 : 1) })),
     };
+    // The rite names its victims' deaths before the director places them.
+    this.rite.plan(s, t, this.lastFrame);
     const frame = (this.lastFrame = this.director.frame(s, t, {
       dt: ft,
       motion: this.motion,
       view,
       shakeX: j.dx * l.scale,
       shakeY: j.dy * l.scale,
+      deathAt: this.rite.deathAt,
     }));
-    this.drawWorld(g, state, frame, view, dpr);
-    // 2D overlays (spells, finishers, the sacrifice) in design units, mapped onto the world camera.
+    this.drawWorld(g, state, frame, view, dpr, j.flash);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);
-    const wl: Layout = { ...l, H: l.world.H };
-    const ov = overlayMap(frame, s.travel, view, l);
-    const sFx = { ...s, fx: overlayFx(s.fx) };
-    g.save();
-    g.beginPath();
-    g.rect(0, l.world.top, W, l.world.bottom - l.world.top);
-    g.clip();
-    g.save();
-    g.translate(ov.b + j.dx, j.dy);
-    g.scale(ov.a, ov.a);
-    drawFinisher(g, sFx, wl, this.motion, ov.track, 'back');
-    effects(g, sFx, wl, this.motion, ov.track);
-    drawFinisher(g, sFx, wl, this.motion, ov.track, 'front');
-    g.restore();
-    if (j.flash) {
-      g.fillStyle = ivory;
-      g.globalAlpha = 0.45 * j.flash;
-      g.fillRect(0, l.world.top, W, l.world.bottom - l.world.top);
-      g.globalAlpha = 1;
-    }
-    g.restore();
     const hs = state as HudState;
     const chip = this.tutor.next({
       ...state,

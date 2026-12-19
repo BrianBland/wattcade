@@ -3,6 +3,8 @@
 // short effect window, so a single captured frame looks the same as a live one. Hitstop only
 // holds the render interpolation (the sim keeps running); everything scales with motion.
 import { createHitstop, createTrauma, damp } from '../../../core/feel';
+import { CUT } from './rite/afterimage';
+import { ripBurstAt } from './rite/chain';
 
 /** The fields juice reads. `weight` and `order` come from the sim once it sends them. */
 export type JuiceFx = {
@@ -55,12 +57,13 @@ export function weightOf(f: JuiceFx): number {
 }
 
 /**
- * When the effect's impact lands. Most land when spawned. The boss bursts after its 1.2 s
- * crack-up and the sacrifice cuts after the 250 ms collar unclasp.
+ * When the effect's impact lands on screen. Most land when spawned. The boss bursts after its 1.2 s
+ * crack-up, the sacrifice on the Afterimage's cut, and a Rip's detonations as its chain reaches each one.
  */
 export function impactAt(f: JuiceFx): number {
   if (f.kind === 'boss') return f.at + 1.2;
-  if (f.kind === 'shadow') return f.at + 0.25;
+  if (f.kind === 'shadow') return f.at + CUT;
+  if ((f.kind === 'detonate' || f.kind === 'kill') && f.order !== undefined) return ripBurstAt(f.at, f.order);
   return f.at;
 }
 

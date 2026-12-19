@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { weightFor } from '../sim/game';
 import type { FxKind } from '../sim/types';
 import { HOLD, JuiceCamera, juiceFrame, weightOf, type JuiceFx } from '../render/juice';
+import { CUT } from '../render/rite/afterimage';
+import { ripBurstAt } from '../render/rite/chain';
 
 const fx = (kind: string, at: number, power = 1, extra: Partial<JuiceFx> = {}): JuiceFx => ({ id: at * 1000, at, kind, power, ...extra });
 
@@ -42,13 +44,19 @@ describe('ripcord juice', () => {
     expect(juiceFrame({ ...s, t: 11 }, 1)).toEqual({ dx: 0, dy: 0, hold: 0, flash: 0 });
   });
 
-  it('flashes for one frame on a weight-3 impact (the sacrifice cut lands after the unclasp)', () => {
+  it("flashes for one frame on a weight-3 impact (the sacrifice lands on the Afterimage's cut)", () => {
     const cast = fx('shadow', 5, 3);
-    expect(juiceFrame({ t: 5.1, fx: [cast] }, 1).flash).toBe(0);
-    const hit = juiceFrame({ t: 5.26, fx: [cast] }, 1);
+    expect(juiceFrame({ t: 5.5, fx: [cast] }, 1).flash).toBe(0);
+    const hit = juiceFrame({ t: 5 + CUT + 0.01, fx: [cast] }, 1);
     expect(hit.flash).toBe(1);
     expect(hit.hold).toBeGreaterThan(0);
-    expect(juiceFrame({ t: 5.3, fx: [cast] }, 1).flash).toBe(0);
+    expect(juiceFrame({ t: 5 + CUT + 0.05, fx: [cast] }, 1).flash).toBe(0);
+  });
+
+  it("a Rip's detonations shake as its chain reaches each one", () => {
+    const last = { ...fx('detonate', 3, 5), order: 4, weight: 3 };
+    expect(juiceFrame({ t: 3.05, fx: [last] }, 1).flash).toBe(0);
+    expect(juiceFrame({ t: ripBurstAt(3, 4) + 0.01, fx: [last] }, 1).flash).toBe(1);
   });
 
   it('stacks trauma: two heavy hits shake harder than one', () => {

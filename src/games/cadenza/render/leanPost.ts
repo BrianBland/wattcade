@@ -59,15 +59,20 @@ void main() {
     uv.x += tear * (rnd(vec2(floor(uv.y * 48.0), 3.0)) - 0.5) * 0.06 * uGray;
   }
   vec2 d = uv - 0.5; float r = length(d);
-  vec2 off = d * (uAberr + 0.006 * uGray) * (1.0 + 4.0 * r);
+  vec2 off = d * (uAberr + 0.006 * uGray) * 4.0 * r * r; // fringes only toward the edges
   vec3 c = vec3(texture2D(tScene, uv + off).r, texture2D(tScene, uv).g, texture2D(tScene, uv - off).b);
   vec2 h = uBloomTexel * 0.5;
   vec3 b = texture2D(tBloom, uv + h).rgb + texture2D(tBloom, uv - h).rgb + texture2D(tBloom, uv + vec2(h.x, -h.y)).rgb + texture2D(tBloom, uv - vec2(h.x, -h.y)).rgb;
   c += b * (0.25 * 2.4 * uBloom); // matched by eye to the old UnrealBloom chain at the same strength
+  // grade: a toe that keeps blacks black (silhouettes read as cut-outs), then a little extra saturation
+  c = c * c / (c + 0.03);
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  c = max(mix(vec3(luma), c, 1.2), vec3(0.0));
   c = mix(c, vec3(luma) * (1.0 - 0.35 * uGray), min(1.0, uGray * 1.1));
   c *= 1.0 - (uScan + 0.25 * uGray) * (0.5 + 0.5 * sin(vUv.y * 900.0));
-  c += (rnd(gl_FragCoord.xy) - 0.5) * (0.035 + 0.12 * uGray);
+  float n = rnd(gl_FragCoord.xy) - 0.5;
+  c *= 1.0 + n * 0.08; // film grain on the light, not lifted blacks
+  c += n * 0.12 * uGray; // the failing signal's snow
   c *= mix(1.0, (1.0 - smoothstep(0.2, 0.85, r)), uVignette * (0.55 + 0.4 * uGray));
   c = mix(c, vec3(1.0, 0.05, 0.1), uHurt * smoothstep(0.25, 0.75, r) * 0.7);
   gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
@@ -78,7 +83,7 @@ void main() {
 
 const LEVELS = 5; // quarter … sixty-fourth resolution
 /** Weight of each level's own detail as the upsample climbs back (tight core … wide haze). */
-const BASE = [0.5, 0.8, 1.0, 1.2] as const;
+const BASE = [0.7, 0.8, 0.7, 0.45] as const;
 
 export interface LeanPostSettings { bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color }
 
@@ -95,7 +100,7 @@ export class LeanPost {
     for (let i = 0; i < LEVELS - 1; i++) this.up.push(rt());
     const mat = (fs: string, uniforms: Record<string, THREE.IUniform>, toneMapped = false) =>
       new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, toneMapped });
-    this.pre = mat(PREFILTER, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 0.7 }, uKnee: { value: 0.35 } });
+    this.pre = mat(PREFILTER, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 1.0 }, uKnee: { value: 0.25 } });
     this.dn = mat(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.upM = mat(UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uBase: { value: 1 } });
     this.fin = mat(FINAL, {

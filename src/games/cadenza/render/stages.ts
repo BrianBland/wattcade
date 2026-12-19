@@ -114,7 +114,7 @@ vec3 bandCol() { return vBand < 0.5 ? uAcc2 : vBand < 1.5 ? uAcc : mix(uAcc, vec
 `;
 const SKY_VS = /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 function sky(body: string, extra: Record<string, THREE.IUniform> = {}) {
-  const fs = `varying vec3 vDir;\n${body.replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = vec4(c * mix(0.25, 1.0, smoothstep(-0.22, 0.0, vDir.y)), 1.0);')}`;
+  const fs = `varying vec3 vDir;\n${body.replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = vec4(c * mix(0.06, 1.0, smoothstep(-0.22, 0.0, vDir.y)), 1.0);')}`;
   // after the opaque world (inside the far plane): the depth test skips every pixel the skyline already covers
   const m = new THREE.Mesh(new THREE.SphereGeometry(1800, 48, 32), shader(SKY_VS, fs, extra, { side: THREE.BackSide, depthWrite: false }));
   m.renderOrder = 10; m.frustumCulled = false;
@@ -187,7 +187,7 @@ const CENTRE_ECLIPSE = new THREE.Vector3(0, 100, -700);
 const SIL_FS = /* glsl */ `
 void main() {
   // no lit edges at all: the sky does the drawing; distance lifts them into haze (near / mid / far)
-  vec3 haze = mix(uAcc2, uWarm, 0.35) * (0.2 + 0.05 * uBands.x);
+  vec3 haze = uSky * (0.3 + 0.07 * uBands.x);
   haze = mix(haze, vec3(0.35, 0.02, 0.02), uBuild * 0.7);
   float fog = smoothstep(60.0, 720.0, vDepth);
   vec3 c = mix(vec3(0.0025, 0.0015, 0.007), haze, fog * fog * 0.55 + fog * 0.3);
@@ -199,16 +199,16 @@ uniform vec3 uCentre;
 void main() {
   float el = vDir.y, az = atan(vDir.x, -vDir.z);
   vec3 c = vec3(0.003, 0.001, 0.012);
-  vec3 glow = mix(uAcc2, uWarm, 0.45);
-  float tight = mix(6.5, 28.0, uBuild);
-  c += mix(glow, vec3(1.0, 0.07, 0.03), uBuild) * exp(-max(el, 0.0) * tight) * (0.3 + 0.18 * uBands.x + 0.12 * uBeat);
+  vec3 glow = uSky * 1.4;
+  float tight = mix(10.0, 28.0, uBuild);
+  c += mix(glow, vec3(1.0, 0.07, 0.03), uBuild) * exp(-max(el, 0.0) * tight) * (0.2 + 0.14 * uBands.x + 0.1 * uBeat);
   c += uAcc * exp(-pow((el - 0.16) * 8.0, 2.0)) * 0.05;
   // drop: colour wheel of god rays bursts out from behind the eclipse
   vec3 d = normalize(vDir - uCentre * dot(vDir, uCentre));
   vec3 rt = normalize(cross(uCentre, vec3(0.0, 1.0, 0.0))), up = cross(rt, uCentre);
   float a = atan(dot(d, up), dot(d, rt)), dist = acos(clamp(dot(vDir, uCentre), -1.0, 1.0));
   float ray = pow(clamp(0.5 + 0.5 * sin(a * 14.0 + uTime * 0.7), 0.0, 1.0), 5.0) + 0.6 * pow(clamp(0.5 + 0.5 * sin(a * 23.0 - uTime * 1.1), 0.0, 1.0), 9.0);
-  vec3 hue = mix(uAcc, hue2rgb(fract(a / 6.2831853 + uTime * 0.07)), 0.3 + 0.5 * uAcid);
+  vec3 hue = mix(uAcc, hue2rgb(fract(a / 6.2831853 + uTime * 0.07)), 0.25 * uAcid);
   c += hue * ray * exp(-dist * 2.6) * smoothstep(0.1, 0.24, dist) * uDrop * (0.11 + 0.22 * uHits.y + 0.07 * uBands.y);
   // drop: aurora curtains open the sky (mids drive them)
   for (int i = 0; i < 3; i++) {
@@ -307,7 +307,7 @@ uniform vec3 uCentre; uniform vec2 uKicks[6];
 void main() {
   float el = vDir.y, az = atan(vDir.x, -vDir.z);
   float dist = acos(clamp(dot(vDir, uCentre), -1.0, 1.0));
-  vec3 col = mix(uAcc2, vec3(1.0, 0.14, 0.06), uBuild);
+  vec3 col = mix(uSky * 1.6, vec3(1.0, 0.14, 0.06), uBuild);
   vec3 c = mix(uFog * 1.1, vec3(0.002, 0.0, 0.01), smoothstep(0.0, 0.5, el));
   c += col * exp(-dist * 5.0) * (0.16 + 0.3 * uHits.x + 0.3 * uBuild);
   // every kick sends a shockwave ring out of the speaker, big enough to leave the frame

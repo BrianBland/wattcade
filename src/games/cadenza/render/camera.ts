@@ -32,6 +32,14 @@ export function cameraMotionFx(o: {
 }
 
 /**
+ * Extra vertical field of view (degrees) on a portrait screen: a fixed 70° vertical FOV leaves a phone only ~43°
+ * across, all road. Opening it up shows the skyline beside and above the road (up to +16° at 9:16).
+ */
+export function portraitFovBoost(aspect: number): number {
+  return Number.isFinite(aspect) && aspect < 1 ? Math.min(16, (1 - aspect) * 36) : 0;
+}
+
+/**
  * Maximum downward tangent (`-craftUp / craftFwd`) allowed for the craft in camera view space.
  * Keeps the ship cleanly above the bottom shell HUD inset even on steep climbs and tight banked helices,
  * while leaving flat/straight framing untouched (`~0.24`).
@@ -86,8 +94,9 @@ export function solveChaseCamera(
   path.at(dCraft - 9.5 + 3.5 * roll, sc.back);
   outPos.copy(sc.back.p).addScaledVector(sc.back.r, shipX * LW * 0.6).addScaledVector(sc.back.u, 4.6);
 
-  path.at(dCraft + 24, sc.ahead);
-  outLook.copy(sc.ahead.p).addScaledVector(sc.ahead.r, shipX * LW * 0.3).addScaledVector(sc.ahead.u, 0.6);
+  // a launch roll looks further ahead and higher, so the stage's centrepiece stays in frame through the roll
+  path.at(dCraft + 24 + 50 * roll, sc.ahead);
+  outLook.copy(sc.ahead.p).addScaledVector(sc.ahead.r, shipX * LW * 0.3).addScaledVector(sc.ahead.u, 0.6 + 6 * roll);
 
   outUp.copy(sc.fr.u).lerp(WORLD_UP, 0.12).normalize();
 

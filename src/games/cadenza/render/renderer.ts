@@ -7,7 +7,7 @@ import { sampleAt, zoneIndexAt, type Track } from '../sim/track';
 import { Blocks, updateBandColors } from './blocks';
 import { MixerRig } from './mixerRig';
 import { hasRibbons, ShipRibbons } from './ribbons';
-import { cameraMotionFx, createChaseCameraScratch, solveChaseCamera } from './camera';
+import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
 import { makeStage, stageFor, type Stage, type StageKind } from './stages';
@@ -16,7 +16,7 @@ import { selectedShip, type ShipId } from '../ships';
 import { Gauge, gaugeMarks } from './gauge';
 import { Hud } from './hud';
 import { layout } from './layout';
-import { U } from './look';
+import { paletteRow, U } from './look';
 import { newFrame, Path } from './path';
 import { Post } from './post';
 import { LeanPost } from './leanPost';
@@ -75,7 +75,9 @@ export class CadenzaRenderer implements GameRenderer {
   private fr = newFrame(); private fc = newFrame(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private m = new THREE.Matrix4();
   /** Disposes the previous world window once the new one has drawn a frame (see `build`). */
   private retire?: () => void;
-  private white = new THREE.Color('#ffffff'); private v2 = new THREE.Vector2();
+  private white = new THREE.Color('#ffffff');
+  /** Art pass palette (eased toward the zone's row). */
+  private palAcc = new THREE.Color(); private palAcc2 = new THREE.Color(); private palInit = false; private v2 = new THREE.Vector2();
   private leanFlashPeak = 0; private leanFlashColor = new THREE.Color('#ffffff');
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
@@ -150,7 +152,7 @@ export class CadenzaRenderer implements GameRenderer {
     this.obsidian = art ? new ObsidianTrack(this.path!, fromS, toS) : undefined;
     this.world.add(this.obsidian ? this.obsidian.group : buildTrackMeshes(this.path!, fromS, toS));
     this.blocks = new Blocks(this.path!, fromS, toS, art);
-    this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge);
+    this.gauge = new Gauge(this.path!, trackChanged ? 0 : prevGauge, art);
     this.world.add(this.blocks.group, this.gauge.mesh);
     this.stage = makeStage(this.stageKind, this.path!, fromS, toS, art);
     this.stage.addTo(this.scene);
@@ -281,12 +283,22 @@ export class CadenzaRenderer implements GameRenderer {
     const zone = t.zones[zoneIndexAt(t, p)], drop = s.effort.phase === 'sprint';
     if (s.zone.index !== this.lastZone) { this.lastZone = s.zone.index; this.hueTarget = s.zone.hue; if (s.menu) this.hue = s.zone.hue; }
     const b0 = sampleAt(t.bands[0], t.hz, p), b1 = sampleAt(t.bands[1], t.hz, p), b2 = sampleAt(t.bands[2], t.hz, p);
-    const drift = (18 * Math.sin(tNow * 0.35) + 22 * b1) * fx;
-    const dh = ((this.hueTarget - this.hue + 540) % 360) - 180;
-    this.hue = (this.hue + dh * (1 - Math.exp(-dt * (reduced ? 2 : 10))) + 360) % 360;
-    const h = (((this.hue + drift) % 360) + 360) % 360 / 360;
-    U.uAcc.value.setHSL(h, 1, 0.5); U.uAcc2.value.setHSL((h + 0.5) % 1, 1, 0.55);
-    U.uFog.value.setHSL(h, 0.65, drop ? 0.03 : 0.013).lerp(U.uWarm.value, 0.04);
+    if (s.art) {
+      // art pass: the zone's curated palette row (no complementary mud), eased in RGB, with only a slight drift
+      const row = paletteRow(this.hueTarget), k = s.menu || !this.palInit ? 1 : 1 - Math.exp(-dt / (reduced ? 0.8 : 0.4));
+      this.palAcc.lerp(row.acc, k); this.palAcc2.lerp(row.acc2, k); U.uSky.value.lerp(row.sky, k); this.palInit = true;
+      const drift = (6 * Math.sin(tNow * 0.35) + 8 * b1) * fx / 360;
+      U.uAcc.value.copy(this.palAcc).offsetHSL(drift, 0, 0); U.uAcc2.value.copy(this.palAcc2).offsetHSL(drift, 0, 0);
+      U.uFog.value.copy(U.uSky.value).multiplyScalar(drop ? 0.07 : 0.035);
+    } else {
+      const drift = (18 * Math.sin(tNow * 0.35) + 22 * b1) * fx;
+      const dh = ((this.hueTarget - this.hue + 540) % 360) - 180;
+      this.hue = (this.hue + dh * (1 - Math.exp(-dt * (reduced ? 2 : 10))) + 360) % 360;
+      const h = (((this.hue + drift) % 360) + 360) % 360 / 360;
+      U.uAcc.value.setHSL(h, 1, 0.5); U.uAcc2.value.setHSL((h + 0.5) % 1, 1, 0.55);
+      U.uFog.value.setHSL(h, 0.65, drop ? 0.03 : 0.013).lerp(U.uWarm.value, 0.04);
+      this.palInit = false;
+    }
     (this.scene.background as THREE.Color).copy(U.uFog.value);
     const bi = lastLE(t.beats, p), lastBeat = bi >= 0 ? t.beats[bi] : -9;
     const di = lastLE(t.downbeats, p);
@@ -392,7 +404,8 @@ export class CadenzaRenderer implements GameRenderer {
     this.camera.position.copy(this.camPos).add(this.s.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.up.copy(this.camUp);
     this.camera.lookAt(this.camLook);
-    if (Math.abs(this.camera.fov - camFx.fov) > 0.05) { this.camera.fov += (camFx.fov - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
+    const fovTarget = camFx.fov + portraitFovBoost(this.camera.aspect);
+    if (Math.abs(this.camera.fov - fovTarget) > 0.05) { this.camera.fov += (fovTarget - this.camera.fov) * (1 - Math.exp(-dt * (roll > 0 ? 9 : 4))); this.camera.updateProjectionMatrix(); }
     this.stage!.follow(this.camera, this.fr.f, tNow);
 
     const launchDamp = 1 - 0.35 * roll;

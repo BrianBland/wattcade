@@ -61,6 +61,15 @@ const CSS = `
 .ws-recap .grid span { color:#fff9; }
 .ws-recap canvas { width:100%; height:16px; border-radius:2px; }
 .ws-recap .ls { font-size:18px; letter-spacing:3px; }
+.ws-hud.narrow .ws-score, .ws-hud.narrow .ws-zone { padding:5px 9px; background:rgba(5,4,12,.42); }
+.ws-hud.narrow .ws-score > div > b { font-size:24px; letter-spacing:1px; }
+.ws-hud.narrow .ws-score > div > span { font-size:11px; letter-spacing:0.4px; }
+.ws-hud.narrow .ws-zone b { font-size:21px; letter-spacing:2px; }
+.ws-hud.narrow .ws-zone span { font-size:11px; letter-spacing:0.8px; line-height:1.25; }
+.ws-hud.narrow .ws-zone .ok, .ws-hud.narrow .ws-zone .low { font-size:12px; }
+.ws-hud.narrow .ws-song { padding:4px 9px; font-size:12px; background:rgba(5,4,12,.38); }
+.ws-hud.narrow .ws-song small { display:none; }
+.ws-hud.narrow .ws-shield { border-width:1.5px; }
 `;
 
 const RATING: Record<string, { label: string; color: string; icon: string }> = {
@@ -95,6 +104,7 @@ export class Hud {
   setReducedMotion(on: boolean) { this.root.dataset.reducedMotion = on ? 'true' : 'false'; }
   place(L: Layout) {
     const put = (e: HTMLElement, b: Box) => Object.assign(e.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+    this.root.classList.toggle('narrow', L.narrow);
     put(this.score, L.score); put(this.zone, L.zone); put(this.song, L.song); put(this.shield, L.shield); put(this.popEl, L.pop); put(this.callout, L.callout);
     Object.assign(this.menu.style, { left: `${L.menu.x}px`, width: `${L.menu.w}px`, height: 'auto', maxHeight: `${L.menu.h}px`,
       top: `${L.menu.y + L.menu.h / 2}px`, transform: 'translateY(-50%)' }); put(this.launch, L.launch); put(this.recapEl, L.recap);

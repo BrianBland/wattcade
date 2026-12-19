@@ -189,8 +189,9 @@ export interface Fodder {
   step(p: FodderInput, level: RunLevel): FodderPlace[];
   /** Upcoming blade contacts (render seconds), soonest first. */
   contacts(): readonly FodderContact[];
-  /** A body is at the blade when a strike on it connects: fodder always is (it comes to the blade); a prop only if
-   *  the hero's feet at contact put it in reach. Used by the director's swing judge. */
+  /** A body is at the blade when a strike on it connects: a flyer always is (it comes to the blade), a scurrier only
+   *  if the hero is still on its tier, a prop only if the hero's feet at contact put it in reach. Used by the
+   *  director's swing judge. */
   deliverable(id: number, st: Pick<Strike, 'reach'>, heroAt: { x: number; y: number }): boolean;
   /** Where a fodder body stands now (for the judge and tests). */
   body(id: number): FodderPlace | undefined;
@@ -646,8 +647,10 @@ export function createFodder(seed: number): Fodder {
     contacts: () => contacts,
     deliverable(id, st, hc) {
       const b = bodies.get(id);
-      if (!b || b.dead !== undefined) return false;
-      if (b.mode !== 'prop') return b.flee === undefined;
+      if (!b || b.dead !== undefined || b.flee !== undefined) return false;
+      // A flyer follows the blade wherever it goes; a scurrier keeps its tier, so the hero must still be on it.
+      if (b.mode === 'swoop') return true;
+      if (b.mode === 'scurry') return Math.abs(b.lane - hc.y) < 1.0;
       const dx = b.x - hc.x;
       return dx > -0.4 - halfOf(b) && dx < (st.reach ?? REACH) + 0.45 + halfOf(b) && Math.abs(b.y - hc.y) < 1.0;
     },

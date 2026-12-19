@@ -298,8 +298,15 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
               viewLeft: camera.x - viewW / 2,
               viewRight: camera.x + viewW / 2,
               viewTop: camera.y + (o.view.bottom / 2 - o.view.top) / zoomNow,
-              strikeOf: (id) => strikeOf(id) as Strike | undefined,
-              deathAt: (id) => deathAt(id),
+              // A fodder strike the judge would not swing is no strike: that body is trampled or gives up.
+              strikeOf: (id) => {
+                const st = strikeOf(id) as Strike | undefined;
+                return st && verdicts.get(st.id)?.swing === false ? undefined : st;
+              },
+              deathAt: (id) => {
+                const st = strikeOf(id);
+                return st && verdicts.get(st.id)?.swing === false ? undefined : deathAt(id);
+              },
               hold: !!bossOn,
             },
             level,

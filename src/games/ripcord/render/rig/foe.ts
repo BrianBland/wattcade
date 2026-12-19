@@ -254,11 +254,15 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   const split = spr.ay - hipPx;
   if (P.legs && hipPx > 2) {
     g.drawImage(spr.c, 0, 0, spr.w, split, -ax, -spr.ay, spr.w, split);
-    // legs/hem swing as a shear pivoting at the hip
-    g.save();
-    g.transform(1, 0, -P.legs, 1, -P.legs * hipPx, 0);
-    g.drawImage(spr.c, 0, split, spr.w, spr.h - split, -ax, -hipPx, spr.w, spr.h - split);
-    g.restore();
+    // legs/hem swing as a shear pivoting at the hip; quadrupeds swing fore and hind legs in opposite phase
+    const halves = c.quad ? [[0, ax, -1], [ax, spr.w - ax, 1]] : [[0, spr.w, 1]];
+    for (const [x0, w, sgn] of halves) {
+      const k = P.legs * sgn;
+      g.save();
+      g.transform(1, 0, -k, 1, -k * hipPx, 0);
+      g.drawImage(spr.c, x0, split, w, spr.h - split, x0 - ax, -hipPx, w, spr.h - split);
+      g.restore();
+    }
   } else g.drawImage(spr.c, -ax, -spr.ay);
   if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
   g.restore();

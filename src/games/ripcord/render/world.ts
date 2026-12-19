@@ -575,6 +575,17 @@ const back: Array<(f: F) => void> = [
       g.clip();
       poly(g, '#ffffff66', x + sweep - 24, hz, x + sweep + 60, hz - h, x + sweep + 84, hz - h, x + sweep, hz);
       poly(g, '#ffffff3a', x + sweep + 26, hz, x + sweep + 110, hz - h, x + sweep + 120, hz - h, x + sweep + 36, hz);
+      // On-cue cuts shatter the hall: more mirrors star-crack as the objective fills.
+      if (hash(i, 9) < f.prog) {
+        const cx = x + (hash(i, 10) - 0.5) * 80,
+          cy = hz - h * (0.35 + hash(i, 11) * 0.4);
+        for (let a = 0; a < 7; a++) {
+          const an = a * 0.9 + hash(i, 12) * 3,
+            r = 50 + hash(i * 7 + a, 13) * 60;
+          line(g, '#ffffffcc', 2, cx, cy, cx + Math.cos(an) * r * 0.5, cy + Math.sin(an) * r * 0.5 + 6, cx + Math.cos(an) * r, cy + Math.sin(an) * r);
+        }
+        disc(g, cx, cy, 7, '#ffffffdd');
+      }
       g.restore();
       disc(g, x, hz - h - 22, 15, th.near);
       disc(g, x, hz - h - 22, 7, th.glow);
@@ -636,7 +647,7 @@ const back: Array<(f: F) => void> = [
       disc(g, 0, 0, 20, th.near);
       g.restore();
       // crucible on chains, tipping its pour
-      const tip = 0.34 + Math.sin(t * 0.6 + i) * 0.1 * m;
+      const tip = 0.12 + 0.45 * f.prog + Math.sin(t * 0.6 + i) * 0.1 * m;
       line(g, th.near, 4, x - 50, 96, x - 44, 190);
       line(g, th.near, 4, x + 50, 96, x + 44, 190);
       rect(g, th.glow + '40', x - 74, 268, 34, hz - 268);
@@ -678,7 +689,7 @@ const back: Array<(f: F) => void> = [
       poly(g, '#7d1438', x + 180, 110, x + 260, 110, x + 260, 300, x + 220, 270, x + 180, 300);
       line(g, th.trim, 3, x + 186, 118, x + 254, 118);
       rune(g, 'Bell', x + 220, 190, 22, th.trim);
-      const a = Math.sin(t * 1.25 + i * 1.9) * 0.42 * m,
+      const a = Math.sin(t * 1.25 + i * 1.9) * (0.14 + 0.5 * f.prog) * m,
         L = 170 + hash(i, 2) * 50;
       const cx = x + Math.sin(a) * L,
         cy = 96 + Math.cos(a) * L;

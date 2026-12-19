@@ -1,15 +1,15 @@
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { isReducedMotion } from '../../../core/feel';
 import type { State } from '../sim/game';
-import { sockets } from '../sim/build';
-import { layout, type Layout } from './layout';
+import { layout, tapAction, type Layout } from './layout';
 import { ink } from './art';
 import { RipAudio } from './audio';
 import { terrain } from './terrain';
 import { world } from './world';
 import { hero, foe, bishop } from './cast';
 import { effects } from './effects';
-import { overlay } from './hud';
+import { overlay, offerOf, bannerOf, type HudState } from './hud';
+import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
@@ -22,7 +22,10 @@ export class Renderer implements GameRenderer {
   private motion = 1;
   private send?: (a: unknown) => void;
   private view?: Layout;
-  private choosing = false;
+  /** Options on the open offer (0 = none). */
+  private choosing = 0;
+  private hasCapture = false;
+  private tutor: Coach = createCoach();
   private lobby?: LobbyLayout;
   private endAt = 0;
   private tap = (e: PointerEvent) => {
@@ -40,18 +43,14 @@ export class Renderer implements GameRenderer {
     const l = this.view;
     if (!l) return;
     const b = this.canvas.getBoundingClientRect();
-    const x = (e.clientX - b.left - l.x) / l.scale,
-      y = (e.clientY - b.top - l.y) / l.scale;
-    const inside = (r: Layout['cast']) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-    if (this.choosing) {
-      const side = l.choices.findIndex(inside);
-      if (side >= 0) this.send?.(side ? 'right' : 'left');
-    } else if (inside(l.store)) this.send?.('store');
-    else if (inside(l.cast)) this.send?.('cast');
-    else {
-      const i = l.slots.findIndex(inside);
-      if (i >= 0) this.send?.(sockets[i].face);
-    }
+    const action = tapAction(
+      l,
+      (e.clientX - b.left - l.x) / l.scale,
+      (e.clientY - b.top - l.y) / l.scale,
+      this.choosing,
+      this.hasCapture,
+    );
+    if (action) this.send?.(action);
   };
   mount(host: HTMLElement, ctx: Parameters<GameRenderer['mount']>[1]) {
     this.audio = new RipAudio();
@@ -60,6 +59,7 @@ export class Renderer implements GameRenderer {
     this.send = ctx.send;
     this.motion = isReducedMotion(ctx.profile) ? 0 : 1;
     this.insets = ctx.insets ?? NO_INSETS;
+    this.tutor = createCoach();
     host.appendChild(this.canvas);
     this.canvas.addEventListener('pointerdown', this.tap);
   }
@@ -103,7 +103,9 @@ export class Renderer implements GameRenderer {
     }
     this.lobby = undefined;
     const l = (this.view = layout(w, h, this.insets));
-    this.choosing = !!state.draft;
+    const offer = offerOf(state as HudState);
+    this.choosing = offer ? offer.options.length : 0;
+    this.hasCapture = !!state.capture;
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (l.x || l.y || this.insets.bottom || this.insets.right) {
@@ -115,7 +117,7 @@ export class Renderer implements GameRenderer {
     }
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);
-    const { W, H } = l;
+    const { W } = l;
     const dt = fraction / 30;
     const s = {
       ...state,
@@ -123,13 +125,14 @@ export class Renderer implements GameRenderer {
       rev: state.rev + (state.cue.moving ? (state.cue.rpm * dt) / 60 : 0),
       travel: state.travel + dt * state.velocity,
     };
-    const track = terrain(s, l, this.motion);
+    // The world keeps its own virtual height (see layout.world) and draws only between the strip and the deck.
+    const wl: Layout = { ...l, H: l.world.H };
+    const track = terrain(s, wl, this.motion);
     g.save();
     g.beginPath();
-    // Skip the opaque deck and header before drawing any parallax layers.
-    g.rect(0, 92, W, H - 256);
+    g.rect(0, l.world.top, W, l.world.bottom - l.world.top);
     g.clip();
-    world(g, s, l, this.motion, track);
+    world(g, s, wl, this.motion, track);
     const y = track.floor(0.19),
       k = Math.min(1.32, (track.top - 99) / 212);
     const cast = s.fx.find((f) => f.kind === 'shadow' && s.t - f.at < 1.36);
@@ -151,23 +154,37 @@ export class Renderer implements GameRenderer {
       foe(g, s, e, pos * W, track.floor(pos) - flight, k, track.jump(pos), this.motion);
     }
     hero(g, s, W * 0.19, y, k, false, track.jump(0.19));
-    effects(g, s, l, this.motion, track);
+    effects(g, s, wl, this.motion, track);
     g.restore();
-    overlay(g, state, l, bike.power3s, this.motion);
+    const hs = state as HudState;
+    const chip = this.tutor.next({
+      ...state,
+      coach: hs.coach,
+      // Warnings, pushes, trials and offers have the rider's attention: chips wait.
+      busy: !!offer || !!bannerOf(hs),
+    });
+    overlay(g, state, l, bike.power3s, this.motion, chip);
     if (this.endAt) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const k = this.motion ? Math.min(1, (performance.now() - this.endAt) / 600) : 1;
-      drawBuildCard(g, w, h, this.insets.bottom, {
-        name: buildName(state.mods, state.hand),
-        slots: state.slots,
-        hand: state.hand.name,
-        mods: state.mods,
-        kills: state.kills,
-        score: state.score,
-        slain: state.dead,
-        oath: state.oath,
-        minutes: state.minutes,
-      }, k);
+      drawBuildCard(
+        g,
+        w,
+        h,
+        this.insets.bottom,
+        {
+          name: buildName(state.mods, state.hand),
+          slots: state.slots,
+          hand: state.hand.name,
+          mods: state.mods,
+          kills: state.kills,
+          score: state.score,
+          slain: state.dead,
+          oath: state.oath,
+          minutes: state.minutes,
+        },
+        k,
+      );
     }
     this.audio.tick(state);
   }

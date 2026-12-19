@@ -19,6 +19,12 @@ export function bossTelegraphSpec(variant: number): { shape: TelegraphShape; rad
  * Draw crisp pixel-art floor telegraph underneath the boss while winding up a big attack.
  * Drawn on the world floor layer (below actors) so the rider reads incoming strikes intuitively.
  */
+/** Boss wind-up progress 0..1 (0 = just started, 1 = strike) from time left and the wind-up length seen at its start. */
+export function windupFrac(left: number, total: number): number {
+  if (!Number.isFinite(left) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.max(0, Math.min(1, 1 - left / total));
+}
+
 export function drawBossTelegraph(
   g: CanvasRenderingContext2D,
   bossE: EnemyView,

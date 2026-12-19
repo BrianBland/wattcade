@@ -5,7 +5,7 @@ import { runLayout, bossHudLayout, playerHudLayout } from './layout';
 import { createPlayerHudState, drawPlayerHud } from './playerHud';
 import { createMinimapCache, drawBoxlessMinimap } from './minimap';
 import { BIOME_BANNER_DUR_S, biomeBannerSpec, drawBiomeBanner, type BiomeBannerState } from './biomeBanner';
-import { drawBossTelegraph, drawHeroEffortFx } from './combatFx';
+import { drawBossTelegraph, drawHeroEffortFx, windupFrac } from './combatFx';
 import { drawErgGauge, ergGaugeSpec, type ErgGaugeSpec } from './ergGauge';
 import { DungeonSound } from './sound';
 import { JuiceEngine, activeBuffs, invulnAlpha } from './juice';
@@ -180,7 +180,7 @@ export function createRenderer(): GameRenderer {
   let lightC: HTMLCanvasElement | null = null;
   let campSnap: HTMLCanvasElement | null = null;
   const sound = new DungeonSound(), juice = new JuiceEngine(), playerHud = createPlayerHudState();
-  let juiceT = 0, bossCycle = '';
+  let juiceT = 0, bossCycle = '', bossWindTotal = 2, bossWindLeft = 0;
   let send: ((a: unknown) => void) | undefined;
   let insetCss = 0;
   let hudOcclusions: Insets['occlusions'];
@@ -354,9 +354,11 @@ export function createRenderer(): GameRenderer {
     shadow(x, y, e.r * TS * 0.9);
     if (e.elite) { gg.globalCompositeOperation = 'lighter'; glowAt(ELITE_COLORS[e.elite], x, y - e.r * TS, e.r * TS * (2 + Math.sin(t * 5 + e.id) * 0.2), 0.55); gg.globalCompositeOperation = 'source-over'; }
     if (isBoss && bossCycle === 'windup') {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 18);
-      pixelDisc(gg, x, y - e.r * TS * 0.35, e.r * TS * (1.8 + 0.35 * pulse), '#ff3b4a26');
-      pixelRing(gg, x, y - e.r * TS * 0.35, e.r * TS * (2.0 + 0.3 * pulse), pulse > 0.5 ? '#ff5a6a' : '#ffd84a', true);
+      // Steady danger disc + a ring that fills clockwise to the strike (no colour strobe); goes gold in the last stretch.
+      const wf = windupFrac(bossWindLeft, bossWindTotal), wy = y - e.r * TS * 0.35, wr = e.r * TS * 2.1;
+      pixelDisc(gg, x, wy, e.r * TS * 1.9, '#ff3b4a26');
+      pixelRing(gg, x, wy, wr, '#5a1a22', false);
+      pixelRing(gg, x, wy, wr, wf >= 0.75 ? '#ffd84a' : '#ff5a6a', false, 1, wf);
     }
     if (e.tell > 0) { gg.globalCompositeOperation = 'lighter'; glowAt(e.kind === 'bomber' ? '#ff7a2a' : '#ff3b3b', x, y - e.r * TS, e.r * TS * (1.5 + e.tell), 0.3 + e.tell * 0.6); gg.globalCompositeOperation = 'source-over'; }
     if (e.exposed) pixelRing(gg,x,y-e.r*TS,e.r*TS*1.9,'#ffe08a',true);
@@ -416,7 +418,7 @@ export function createRenderer(): GameRenderer {
       const s = snapshot as DungeonSnapshot;
       if (!canvas || !g || !s.world) return;
       pinchEnabled = s.phase === 'run' && !s.skillTree?.offer;
-      bossCycle = s.boss?.active ? s.boss.cycle : '';
+      { const nc = s.boss?.active ? s.boss.cycle : ''; if (nc === 'windup') { if (bossCycle !== 'windup') bossWindTotal = Math.max(0.4, s.boss!.left); bossWindLeft = s.boss!.left; } bossCycle = nc; }
       const dtJ = Math.max(0, Math.min(0.1, s.t - juiceT)); juiceT = s.t;
       if (!hideHero) { sound.update(s); juice.update(s, dtJ); }
       if (prevPhase === 'run' && s.phase === 'camp' && s.camp?.lastDeath && lastHero && artReady()) {

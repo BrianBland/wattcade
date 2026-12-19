@@ -31,3 +31,15 @@ describe('Purgatour ERG surge gauge', () => {
     expect(r.size).toBe(1);
   });
 });
+
+describe('Purgatour boss wind-up ring', () => {
+  it('fills from 0 to 1 as the strike nears, finite on bad input', async () => {
+    const { windupFrac } = await import('../render/combatFx');
+    expect(windupFrac(2, 2)).toBe(0);
+    expect(windupFrac(1, 2)).toBe(0.5);
+    expect(windupFrac(0, 2)).toBe(1);
+    expect(windupFrac(-1, 2)).toBe(1);
+    expect(windupFrac(NaN, 2)).toBe(0);
+    expect(windupFrac(1, 0)).toBe(0);
+  });
+});

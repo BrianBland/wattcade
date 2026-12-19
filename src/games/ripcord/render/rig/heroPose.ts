@@ -80,13 +80,18 @@ export type Pose = {
   hY: number;
   /** Whole-body rotation (rad, + forward) about the hips. */
   spin: number;
+  /** Shoulder twist about the spine: -1 wound back (the sword shoulder behind the neck, the chest turned away), +1
+   *  unwound through the swing (the sword shoulder driven forward). The 2D read of a torso rotation. */
+  twist: number;
+  /** The same for the hips (they lead the shoulders: open first, so the body swings the sword). */
+  hipTw: number;
   /** Knee bend direction: +1 knees forward (running), -1 back (kneeling kick). */
   knee: number;
   /** Cape billow/lift 0..1 (air, speed) for the secondary sim. */
   billow: number;
 };
 const KEYS = Object.keys({
-  hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0, gY: 0, sword: 0, hands: 0, hX: 0, hY: 0, spin: 0, knee: 0, billow: 0,
+  hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0, gY: 0, sword: 0, hands: 0, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, knee: 0, billow: 0,
 } satisfies Pose) as (keyof Pose)[];
 
 export function blendPose(a: Pose, b: Pose, k: number, out: Pose = { ...a }): Pose {
@@ -96,7 +101,7 @@ export function blendPose(a: Pose, b: Pose, k: number, out: Pose = { ...a }): Po
 
 const STAND: Pose = {
   hipX: 0, hipY: RIG.hipY, lean: 0.05, head: -0.05, fnX: 0.1, fnY: -RIG.sole, ffX: -0.1, ffY: -RIG.sole,
-  gX: -0.12, gY: 0.32, sword: PI - 0.16, hands: 0, hX: 0.06, hY: 0.3, spin: 0, knee: 1, billow: 0.1,
+  gX: -0.12, gY: 0.32, sword: PI - 0.16, hands: 0, hX: 0.06, hY: 0.3, spin: 0, twist: 0, hipTw: 0, knee: 1, billow: 0.1,
 };
 
 /** Sword angle pointing back with its tip `h` above the ground from a grip at absolute height `gy` (y down). */
@@ -168,7 +173,7 @@ function runPose(move: Move, dist: number, speed: number): Pose {
     fnX: nx, fnY: ny, ffX: fx, ffY: fy,
     gX, gY, sword, hands: 0,
     // The free arm pumps opposite the near leg.
-    hX: 0.08 + 0.16 * Math.cos(2 * PI * phi), hY: 0.24 - 0.06 * Math.sin(2 * PI * phi), spin: 0, knee: 1, billow: sprint ? 0.9 : 0.6,
+    hX: 0.08 + 0.16 * Math.cos(2 * PI * phi), hY: 0.24 - 0.06 * Math.sin(2 * PI * phi), spin: 0, twist: 0, hipTw: 0, knee: 1, billow: sprint ? 0.9 : 0.6,
   };
 }
 
@@ -319,85 +324,138 @@ export function moveCycle(hero: HeroPose): Pose {
 }
 
 // ---------- strikes ----------
+// The body swings the sword (review iter 3, #5): every grounded strike is driven from the hips. In the wind-up the
+// weight shifts onto the back foot, the hips and shoulders wind back (`hipTw`, `twist` -1) and the front knee lifts;
+// late in the coil the front foot steps out and plants and the hips drive forward while the blade is still loaded
+// (they lead), the shoulders unwind a beat later and the blade whips through last. The blade overshoots the contact
+// in the follow-through while the body keeps turning and sinks into the lunge, then recovers. Light strikes are short
+// flicks (less travel, half the body); heavy ones are the full body (Grok 53: the twisted wind-up, the planted lunge).
 type Key = Partial<Pose> & { sword: number };
 type Moveset = {
-  /** Optional early wind-up for heavy swings: the tip drags along the ground first. */
+  /** Optional early wind-up for heavy swings: the tip drags along the ground first (blade channel only). */
   drag?: Key;
+  /** The top of the wind-up: blade loaded, torso and hips wound back, weight on the back foot, front knee up. */
   coil: Key;
+  /** Contact: front foot planted forward, hips through, shoulders unwinding, blade at the victim. */
   contact: Key;
+  /** Follow-through: the blade overshoots, the body keeps turning and sinks into the lunge. */
   follow: Key;
   /** Smear shape: an arc around the grip, a flat ellipse (sweep/spin), or straight streaks (thrust). */
   smear: 'arc' | 'ellipse' | 'streak';
 };
+const S = RIG.sole;
+const H = RIG.hipY;
 const SETS: Record<StrikeKind, Moveset> = {
   cleave: {
-    drag: { gX: -0.2, gY: 0.3, sword: PI - 0.12, lean: 0.35, hipY: RIG.hipY + 0.05, hands: 1 },
-    coil: { gX: -0.1, gY: -0.36, sword: -2.35, lean: -0.3, head: -0.1, hipY: RIG.hipY + 0.03, hands: 1, fnX: 0.12, ffX: -0.18 },
-    contact: { gX: 0.26, gY: 0.08, sword: 0.6, lean: 0.55, head: 0.2, hipY: RIG.hipY + 0.07, hipX: 0.06, hands: 1, fnX: 0.3, ffX: -0.2 },
-    follow: { gX: 0.24, gY: 0.18, sword: 1.05, lean: 0.62, head: 0.25, hipY: RIG.hipY + 0.1, hipX: 0.1, hands: 1, fnX: 0.32, ffX: -0.2 },
+    drag: { gX: -0.2, gY: 0.3, sword: PI - 0.12, hands: 1 },
+    coil: { gX: -0.14, gY: -0.34, sword: -2.4, hands: 1, lean: -0.26, head: 0.12, twist: -1, hipX: -0.07, hipY: H + 0.08, hipTw: -0.7, fnX: 0.13, fnY: -0.13, ffX: -0.2, ffY: -S },
+    contact: { gX: 0.27, gY: 0.06, sword: 0.6, hands: 1, lean: 0.55, head: 0.18, twist: 0.65, hipX: 0.08, hipY: H + 0.12, hipTw: 0.8, fnX: 0.34, fnY: -S, ffX: -0.2, ffY: -S },
+    follow: { gX: 0.22, gY: 0.2, sword: 1.1, hands: 1, lean: 0.74, head: 0.28, twist: 1, hipX: 0.11, hipY: H + 0.14, hipTw: 1, fnX: 0.34, fnY: -S, ffX: -0.17, ffY: -S },
     smear: 'arc',
   },
   uppercut: {
-    coil: { gX: -0.18, gY: 0.32, sword: PI - 0.12, lean: 0.5, head: 0.1, hipY: RIG.hipY + 0.09, hands: 1, fnX: 0.18, ffX: -0.16 },
-    contact: { gX: 0.14, gY: -0.12, sword: -0.95, lean: -0.1, head: -0.15, hipY: RIG.hipY - 0.02, hipX: 0.04, hands: 1, fnX: 0.14, ffX: -0.1 },
-    follow: { gX: 0.02, gY: -0.34, sword: -1.95, lean: -0.25, head: -0.25, hipY: RIG.hipY - 0.06, hipX: 0.06, hands: 1, fnX: 0.1, fnY: -0.1, ffX: -0.06, ffY: -0.06 },
+    coil: { gX: -0.2, gY: 0.3, sword: PI - 0.1, hands: 1, lean: 0.45, head: -0.1, twist: -0.9, hipX: -0.05, hipY: H + 0.11, hipTw: -0.6, fnX: 0.2, fnY: -S, ffX: -0.18, ffY: -S },
+    contact: { gX: 0.14, gY: -0.14, sword: -0.95, hands: 1, lean: -0.08, head: -0.15, twist: 0.7, hipX: 0.06, hipY: H + 0.03, hipTw: 0.8, fnX: 0.24, fnY: -S, ffX: -0.14, ffY: -S },
+    follow: { gX: 0.02, gY: -0.36, sword: -2.05, hands: 1, lean: -0.28, head: -0.28, twist: 1, hipX: 0.08, hipY: H - 0.05, hipTw: 1, fnX: 0.22, fnY: -0.06, ffX: -0.1, ffY: -0.1 },
     smear: 'arc',
   },
   sweep: {
-    coil: { gX: -0.22, gY: 0.12, sword: PI + 0.12, lean: 0.1, head: 0.05, hipY: RIG.hipY + 0.06, hands: 1, fnX: 0.16, ffX: -0.2 },
-    contact: { gX: 0.28, gY: 0.1, sword: 0.12, lean: 0.4, head: 0.15, hipY: RIG.hipY + 0.06, hipX: 0.05, hands: 1, fnX: 0.28, ffX: -0.18 },
-    follow: { gX: 0.18, gY: 0.04, sword: -0.35, lean: 0.35, head: 0.1, hipY: RIG.hipY + 0.05, hipX: 0.08, hands: 1, fnX: 0.3, ffX: -0.16 },
+    coil: { gX: -0.24, gY: 0.12, sword: PI + 0.15, hands: 1, lean: 0.08, head: 0.08, twist: -1, hipX: -0.06, hipY: H + 0.08, hipTw: -0.7, fnX: 0.12, fnY: -0.1, ffX: -0.2, ffY: -S },
+    contact: { gX: 0.28, gY: 0.1, sword: 0.12, hands: 1, lean: 0.38, head: 0.12, twist: 0.6, hipX: 0.07, hipY: H + 0.1, hipTw: 0.8, fnX: 0.33, fnY: -S, ffX: -0.19, ffY: -S },
+    follow: { gX: 0.16, gY: 0.04, sword: -0.55, hands: 1, lean: 0.34, head: 0.08, twist: 1, hipX: 0.1, hipY: H + 0.1, hipTw: 1, fnX: 0.33, fnY: -S, ffX: -0.15, ffY: -S },
     smear: 'ellipse',
   },
   thrust: {
-    coil: { gX: -0.26, gY: 0.16, sword: 0.04, lean: -0.12, head: 0, hipY: RIG.hipY + 0.06, hipX: -0.06, hands: 1, fnX: 0.1, ffX: -0.24 },
-    contact: { gX: 0.36, gY: 0.12, sword: 0.06, lean: 0.5, head: 0.18, hipY: RIG.hipY + 0.08, hipX: 0.12, hands: 1, fnX: 0.4, ffX: -0.22 },
-    follow: { gX: 0.34, gY: 0.14, sword: 0.1, lean: 0.52, head: 0.2, hipY: RIG.hipY + 0.09, hipX: 0.16, hands: 1, fnX: 0.42, ffX: -0.18 },
+    coil: { gX: -0.3, gY: 0.16, sword: 0.03, hands: 1, lean: -0.15, head: 0.1, twist: -0.9, hipX: -0.09, hipY: H + 0.08, hipTw: -0.6, fnX: 0.1, fnY: -0.1, ffX: -0.22, ffY: -S },
+    contact: { gX: 0.36, gY: 0.12, sword: 0.05, hands: 1, lean: 0.48, head: 0.12, twist: 0.5, hipX: 0.12, hipY: H + 0.13, hipTw: 0.7, fnX: 0.42, fnY: -S, ffX: -0.2, ffY: -S },
+    follow: { gX: 0.35, gY: 0.14, sword: 0.12, hands: 1, lean: 0.55, head: 0.15, twist: 0.7, hipX: 0.15, hipY: H + 0.14, hipTw: 0.9, fnX: 0.42, fnY: -S, ffX: -0.16, ffY: -S },
     smear: 'streak',
   },
   spin: {
-    coil: { gX: -0.22, gY: 0.1, sword: PI + 0.1, lean: 0.25, head: 0.05, hipY: RIG.hipY + 0.08, hands: 1, fnX: 0.14, ffX: -0.18 },
-    contact: { gX: 0.26, gY: 0.04, sword: 0.05, lean: 0.2, head: 0.05, hipY: RIG.hipY - 0.02, hands: 1, fnX: 0.1, fnY: -0.06, ffX: -0.1, ffY: -0.04 },
+    coil: { gX: -0.22, gY: 0.1, sword: PI + 0.1, hands: 1, lean: 0.25, head: 0.05, twist: -1, hipX: -0.04, hipY: H + 0.08, hipTw: -0.6, fnX: 0.14, ffX: -0.18 },
+    contact: { gX: 0.26, gY: 0.04, sword: 0.05, hands: 1, lean: 0.2, head: 0.05, twist: 0.3, hipY: H - 0.02, hipTw: 0.4, fnX: 0.1, fnY: -0.06, ffX: -0.1, ffY: -0.04 },
     // The blade stays out at arm's length: the body's turn (heroSkeleton) carries it round a flat ellipse.
-    follow: { gX: 0.27, gY: 0.06, sword: 0.12, lean: 0.12, head: 0, hipY: RIG.hipY, hands: 1, fnX: 0.12, ffX: -0.14 },
+    follow: { gX: 0.27, gY: 0.06, sword: 0.12, hands: 1, lean: 0.12, head: 0, twist: 0, hipY: H, hipTw: 0, fnX: 0.12, ffX: -0.14 },
     smear: 'ellipse',
   },
   plunge: {
-    coil: { gX: 0.04, gY: -0.36, sword: PI / 2, lean: 0.05, head: 0.1, hipY: RIG.hipY - 0.06, hands: 1, fnX: 0.12, fnY: -0.3, ffX: -0.06, ffY: -0.26 },
-    contact: { gX: 0.08, gY: 0.34, sword: PI / 2 - 0.04, lean: 0.25, head: 0.2, hipY: RIG.hipY + 0.12, hands: 1, fnX: 0.18, fnY: -RIG.sole, ffX: -0.16, ffY: -RIG.sole },
-    follow: { gX: 0.08, gY: 0.38, sword: PI / 2 - 0.04, lean: 0.35, head: 0.25, hipY: RIG.hipY + 0.16, hands: 1, fnX: 0.2, fnY: -RIG.sole, ffX: -0.18, ffY: -RIG.sole },
+    coil: { gX: 0.04, gY: -0.36, sword: PI / 2, hands: 1, lean: 0.05, head: 0.1, hipY: H - 0.06, fnX: 0.12, fnY: -0.3, ffX: -0.06, ffY: -0.26 },
+    contact: { gX: 0.08, gY: 0.34, sword: PI / 2 - 0.04, hands: 1, lean: 0.25, head: 0.2, hipY: H + 0.12, fnX: 0.18, fnY: -S, ffX: -0.16, ffY: -S },
+    follow: { gX: 0.08, gY: 0.38, sword: PI / 2 - 0.04, hands: 1, lean: 0.35, head: 0.25, hipY: H + 0.16, fnX: 0.2, fnY: -S, ffX: -0.18, ffY: -S },
     smear: 'streak',
   },
   aerial: {
-    coil: { gX: -0.08, gY: -0.3, sword: -2.25, lean: -0.35, head: -0.15, hands: 1, fnX: 0.1, fnY: -0.26, ffX: -0.04, ffY: -0.2 },
-    contact: { gX: 0.24, gY: 0.1, sword: 0.85, lean: 0.55, head: 0.2, spin: 0.3, hands: 1, fnX: 0.0, fnY: -0.12, ffX: -0.2, ffY: -0.06 },
-    follow: { gX: 0.12, gY: 0.2, sword: 1.9, lean: 0.7, head: 0.25, spin: 0.7, hands: 1, fnX: -0.12, fnY: -0.06, ffX: -0.26, ffY: 0 },
+    coil: { gX: -0.08, gY: -0.3, sword: -2.25, hands: 1, lean: -0.35, head: -0.15, twist: -1, hipTw: -0.6, fnX: 0.1, fnY: -0.26, ffX: -0.04, ffY: -0.2 },
+    contact: { gX: 0.24, gY: 0.1, sword: 0.85, hands: 1, lean: 0.55, head: 0.2, spin: 0.3, twist: 0.7, hipTw: 0.8, fnX: 0.0, fnY: -0.12, ffX: -0.2, ffY: -0.06 },
+    follow: { gX: 0.12, gY: 0.2, sword: 1.9, hands: 1, lean: 0.7, head: 0.25, spin: 0.7, twist: 1, hipTw: 1, fnX: -0.12, fnY: -0.06, ffX: -0.26, ffY: 0 },
     smear: 'arc',
   },
   execute: {
-    drag: { gX: -0.2, gY: 0.3, sword: PI - 0.1, lean: 0.4, hipY: RIG.hipY + 0.08, hands: 1 },
-    coil: { gX: -0.02, gY: -0.42, sword: -PI / 2 - 0.3, lean: -0.32, head: -0.2, hipY: RIG.hipY - 0.1, hands: 1, fnX: 0.1, fnY: -0.12, ffX: -0.12, ffY: -0.08 },
-    contact: { gX: 0.28, gY: 0.12, sword: 0.75, lean: 0.75, head: 0.3, hipY: RIG.hipY + 0.15, hipX: 0.08, hands: 1, fnX: 0.32, ffX: -0.24 },
-    follow: { gX: 0.27, gY: 0.16, sword: 0.95, lean: 0.8, head: 0.32, hipY: RIG.hipY + 0.17, hipX: 0.1, hands: 1, fnX: 0.32, ffX: -0.24 },
+    drag: { gX: -0.2, gY: 0.3, sword: PI - 0.1, hands: 1 },
+    coil: { gX: -0.04, gY: -0.42, sword: -PI / 2 - 0.3, hands: 1, lean: -0.32, head: 0.05, twist: -1, hipX: -0.08, hipY: H - 0.06, hipTw: -0.8, fnX: 0.1, fnY: -0.14, ffX: -0.14, ffY: -0.06 },
+    contact: { gX: 0.28, gY: 0.12, sword: 0.75, hands: 1, lean: 0.75, head: 0.25, twist: 0.8, hipX: 0.1, hipY: H + 0.15, hipTw: 1, fnX: 0.36, fnY: -S, ffX: -0.2, ffY: -S },
+    follow: { gX: 0.26, gY: 0.16, sword: 1.0, hands: 1, lean: 0.82, head: 0.3, twist: 1, hipX: 0.12, hipY: H + 0.17, hipTw: 1, fnX: 0.36, fnY: -S, ffX: -0.17, ffY: -S },
     smear: 'arc',
   },
 };
-/** Fraction of the wind-up spent coiling; the rest is the strike itself (1–2 frames, covered by the smear). */
+/** A kick (fodder on the ground: a rat, a beetle, a doll): the near knee chambers up, then the boot punts out low
+ *  past the coat while he sits back on a bent standing leg and leans away; the free arm swings back for balance. The
+ *  blade channel is the carry (filled from the base). The hips drop so the leg can reach (thigh + shin ≈ 0.42 u). */
+const KICK: { coil: Partial<Pose>; contact: Partial<Pose>; follow: Partial<Pose> } = {
+  coil: { lean: -0.1, head: 0.1, twist: 0.4, hipX: -0.04, hipY: H + 0.04, hipTw: -0.6, fnX: 0.1, fnY: -0.26, ffX: -0.06, ffY: -S, knee: 1, hX: -0.12, hY: 0.2 },
+  contact: { lean: -0.3, head: 0.25, twist: 0.8, hipX: 0.0, hipY: H + 0.09, hipTw: 1, fnX: 0.42, fnY: -0.17, ffX: -0.1, ffY: -S, knee: 1, hX: -0.2, hY: 0.12 },
+  follow: { lean: -0.22, head: 0.18, twist: 0.6, hipX: 0.03, hipY: H + 0.08, hipTw: 0.7, fnX: 0.38, fnY: -0.2, ffX: -0.09, ffY: -S, knee: 1, hX: -0.16, hY: 0.16 },
+};
+/** Pose channels: the lower body leads, the torso follows, the arms and blade come last. */
+const LOWER = ['hipX', 'hipY', 'hipTw', 'fnX', 'fnY', 'ffX', 'ffY', 'knee'] as const;
+const TORSO = ['lean', 'head', 'twist', 'spin'] as const;
+const BLADE = ['gX', 'gY', 'sword', 'hands', 'hX', 'hY'] as const;
+type Chan = readonly (keyof Pose)[];
+function chan(out: Pose, a: Pose, b: Pose, k: number, keys: Chan) {
+  for (const f of keys) out[f] = a[f] + (b[f] - a[f]) * k;
+}
+/** Fraction of the wind-up spent coiling the blade; the rest is the strike itself (1–2 frames, covered by the smear). */
 const COIL = [0, 0.7, 0.74, 0.8] as const;
+/** The torso starts unwinding this share of the wind-up before the blade does (the shoulders lead the arms). */
+const TORSO_LEAD = [0, 0.08, 0.14, 0.16] as const;
+/** The lower body loads (weight back, knee up) over the first LOAD of the coil, then steps out and plants the front
+ *  foot by `COIL + PLANT_EARLY` (before the blade comes down: the hips lead). */
+const LOAD = 0.55;
+const PLANT_EARLY = 0.04;
+/** How high the stepping foot lifts on its way to the plant (u). */
+const STEP_LIFT = 0.07;
+/** Share of the keyed body motion (torso and lower channels) per weight: a light swing is a flick, a huge one more. */
+const BODY = [0, 0.5, 1, 1.12] as const;
+/** A light flick's blade travel (rad) into the contact; a fodder flick's, shorter still. */
+const LIGHT_TRAVEL = 1.9;
+const OVERHEAD = new Set<StrikeKind>(['cleave', 'execute', 'aerial']);
+const FLICK_TRAVEL = 1.0;
 /** Furthest a combo's wind-up can carry the blade (rad) per weight before the strike proper. */
 const WIND_CAP = [0, 1.6, 2.4, 3.2] as const;
 /** The same out of a blade buried in the floor: it has to be wrenched free first (review iter 1, #6: a light
  *  follow-up snapped 1.6 rad in 84 ms out of a buried chop). */
 export const BITE_CAP = [0, 0.8, 1.2, 1.8] as const;
+/** A grounded blade pointing forward and down at least this steeply (sin of its angle) is bitten into the floor (the
+ *  deep lunge lays a chop's blade nearly flat along the stone). */
+export const BITTEN_SIN = 0.1;
 /** Share of the coil the buried blade stays stuck while the body tugs at it. */
 export const BITE_HOLD = 0.25;
+/** A planted foot stays put in the world while the hero drifts on (he still moves at Run's ×0.3 through a heavy
+ *  contact): the body travels over it, up to this far (u), then the stance lets go. */
+const PLANT_DRIFT = 0.45;
 
+/** How the strike is performed: a blade swing (default), a fodder kick or a fodder flick (small, quick). */
+export type StrikeForm = 'swing' | 'kick' | 'flick';
 export type StrikeView = {
   strike: Strike;
   part: 'wind' | 'follow' | 'recover';
   k: number;
   /** Seconds into the strike's own clock (hitstop removed). */
   clock: number;
+  /** Optional: kick or flick for fodder and breakables (from the planner's `form`), and the victim's size for the
+   *  smear (0.3 fodder … 1 a heavy foe; defaults by weight). */
+  form?: StrikeForm;
+  size?: number;
 };
 
 export type Skeleton = {
@@ -424,8 +482,9 @@ export type Skeleton = {
   grip: [number, number];
   sword: number;
   tip: [number, number];
-  /** Smear: the arc swept in the last ~45 ms of strike time (start/end sword angles) and its style, or null. */
-  smear: null | { from: number; to: number; style: Moveset['smear']; weight: number; kind: StrikeKind; soul?: string };
+  /** Smear: the arc swept in the last ~45 ms of strike time (start/end sword angles), its style and the victim's
+   *  size (0.3 fodder … 1 heavy: scales the crescent), or null. A kick's smear is the boot's arc. */
+  smear: null | { from: number; to: number; style: Moveset['smear'] | 'kick'; weight: number; kind: StrikeKind; soul?: string; size: number };
   /** Anchors for the secondary sim. */
   capeRoot: [number, number];
   chainRoot: [number, number];
@@ -438,15 +497,31 @@ export type Skeleton = {
   face: 1 | -1;
   /** Body width through a spin turn: cos of the turn angle (1 = facing front, 0 = edge-on, −1 = back). */
   turn: number;
+  /** 0..1 how planted the stance is (a heavy grounded strike from the front foot's plant to the recovery). */
+  plant: number;
 };
 
-/** Strike-local pose: keyframes for its kind, blended over the locomotion pose. */
-function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: number): { pose: Pose; w: number; smearFrom: number | null; baseSword: number } {
+/** The victim's size for the smear when the planner gave none: a light swing on a light foe is mid-sized. */
+const sizeOf = (v: StrikeView) => v.size ?? (v.form === 'kick' || v.form === 'flick' ? 0.3 : [0, 0.65, 0.9, 1][v.strike.weight]);
+
+/** Strike-local pose: keyframes for its kind, blended over the locomotion pose channel by channel (hips lead). */
+function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: number): { pose: Pose; w: number; smearFrom: number | null; baseSword: number; plant: number } {
   const s = v.strike;
+  const form = v.form ?? 'swing';
   let set = SETS[s.kind];
+  if (form === 'kick') {
+    // The blade stays on the shoulder: the blade channel keys are the carry itself.
+    const carry = { sword: base.sword, gX: base.gX, gY: base.gY, hands: base.hands };
+    set = { coil: { ...KICK.coil, ...carry }, contact: { ...KICK.contact, ...carry }, follow: { ...KICK.follow, ...carry }, smear: 'arc' };
+  } else {
+    // A light chop from overhead is a shorter stroke; a fodder flick shorter still (the blade starts near its contact).
+    const cap = form === 'flick' ? FLICK_TRAVEL : s.weight === 1 && OVERHEAD.has(s.kind) ? LIGHT_TRAVEL : Infinity;
+    const dirS = Math.sign(set.contact.sword - set.coil.sword) || 1;
+    if (Math.abs(set.contact.sword - set.coil.sword) > cap) set = { ...set, coil: { ...set.coil, sword: set.contact.sword - dirS * cap } };
+  }
   // Wound out of a blade still bitten into the floor (a chop's follow-through), the blade sticks before it comes free.
-  const bitten = grounded && startSword !== undefined && v.part === 'wind' && Math.sin(startSword) > 0.2 && Math.cos(startSword) > -0.3;
-  if (startSword !== undefined) {
+  const bitten = form !== 'kick' && grounded && startSword !== undefined && v.part === 'wind' && Math.sin(startSword) > BITTEN_SIN && Math.cos(startSword) > -0.3;
+  if (startSword !== undefined && form !== 'kick') {
     // Combos: if the blade already sits behind the contact in this swing's direction (a rising cut straight out of a
     // buried chop, a backhand out of a forehand), wind from there instead of hauling it all the way round to the
     // authored coil in a 0.1 s wind-up.
@@ -466,54 +541,88 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
     if (v.part !== 'recover') base = { ...base, sword: startSword };
   }
   // Heavy swings from a dragged blade scrape it along the ground first; from the shoulder they just heave it higher.
-  const dragged = !!set.drag && s.weight >= 2 && grounded && Math.sin(base.sword) > -0.35;
+  const dragged = form === 'swing' && !!set.drag && s.weight >= 2 && grounded && Math.sin(base.sword) > -0.35;
   // Unwrap the carry so the swing into the first key goes the short way (or up and over a grounded floor); the
   // keys themselves keep their authored turn order (a cleave coils behind and comes over the top).
   const first = (dragged ? set.drag! : set.coil).sword;
   base = { ...base, sword: base.sword - (swingTo(base.sword, first, grounded) - first) };
-  const key = (k: Key): Pose => ({ ...base, ...k });
-  const coilEnd = COIL[s.weight];
-  let pose: Pose;
+  const key = (k: Partial<Pose>): Pose => ({ ...base, ...k });
+  const coilP = key(set.coil),
+    contactP = key(set.contact),
+    followP = key(set.follow);
+  const ce = COIL[s.weight];
+  const pose: Pose = { ...base };
   let w = 1;
   let smearFrom: number | null = null;
+  let plant = 0;
   const a = s.contactAt - s.startAt;
+  const land = Math.min(0.97, ce + PLANT_EARLY);
   if (v.part === 'wind') {
     const k = v.k;
-    if (k < coilEnd) {
-      const c = k / coilEnd;
-      w = smooth(c / 0.45);
+    w = smooth(k / (ce * 0.45));
+    // Blade and arms: coil (from a drag on heavy grounded swings), then the strike in the last frames.
+    if (k < ce) {
+      const c = k / ce;
       if (dragged) {
-        pose = c < 0.45 ? blendPose(base, key(set.drag!), smooth(c / 0.45)) : blendPose(key(set.drag!), { ...key(set.coil), sword: near(set.coil.sword, set.drag!.sword) }, smooth((c - 0.45) / 0.55));
-      } else pose = blendPose(base, key(set.coil), smooth(c));
+        const dragP = key(set.drag!);
+        if (c < 0.45) chan(pose, base, dragP, smooth(c / 0.45), BLADE);
+        else chan(pose, dragP, { ...coilP, sword: near(set.coil.sword, set.drag!.sword) }, smooth((c - 0.45) / 0.55), BLADE);
+      } else chan(pose, base, coilP, smooth(c), BLADE);
       // Stuck in the floor: the body leans into the tug while the blade holds, then eases out of the bite.
       if (bitten && !dragged) pose.sword = mix(base.sword, set.coil.sword, smooth(clamp((c - BITE_HOLD) / (1 - BITE_HOLD))));
       // Heavy coils tremble with the strain at the top.
-      if (s.weight >= 2 && c > 0.8) pose.sword += Math.sin(v.clock * 90) * 0.012 * s.weight;
+      if (s.weight >= 2 && c > 0.8 && form === 'swing') pose.sword += Math.sin(v.clock * 90) * 0.012 * s.weight;
     } else {
-      const c = (k - coilEnd) / (1 - coilEnd);
-      pose = blendPose(key(set.coil), key(set.contact), easeIn(c));
+      const c = (k - ce) / (1 - ce);
+      chan(pose, coilP, contactP, easeIn(c), BLADE);
       // The smear covers the travel of the last ~50 ms (on a light swing: the whole strike).
-      const back = Math.max(0, c - 0.05 / Math.max(0.01, a * (1 - coilEnd)));
-      smearFrom = set.coil.sword + (set.contact.sword - set.coil.sword) * easeIn(back);
+      const back = Math.max(0, c - 0.05 / Math.max(0.01, a * (1 - ce)));
+      smearFrom = coilP.sword + (contactP.sword - coilP.sword) * easeIn(back);
+    }
+    // Torso: winds back with the coil, unwinds a beat before the blade comes through.
+    const tc = ce - TORSO_LEAD[s.weight];
+    if (k < tc) chan(pose, base, coilP, smooth(k / tc), TORSO);
+    else chan(pose, coilP, contactP, smooth((k - tc) / (1 - tc)), TORSO);
+    // Lower body: load onto the back foot, then step out and plant the front foot while the blade is still up.
+    const lc = ce * LOAD;
+    if (k < lc) chan(pose, base, coilP, smooth(k / lc), LOWER);
+    else {
+      const q = clamp((k - lc) / (land - lc));
+      chan(pose, coilP, contactP, smooth(q), LOWER);
+      if (contactP.fnY > -S - 1e-6) pose.fnY = mix(coilP.fnY, contactP.fnY, smooth(q)) - STEP_LIFT * Math.sin(PI * q) * (1 - q);
+      plant = smooth((q - 0.85) / 0.15);
     }
   } else if (v.part === 'follow') {
     const k = v.k;
-    pose = blendPose(key(set.contact), key(set.follow), backOut(k));
+    // The blade and the shoulders overshoot and settle; the hips sink on into the lunge.
+    chan(pose, contactP, followP, backOut(k), BLADE);
+    chan(pose, contactP, followP, backOut(k), TORSO);
+    chan(pose, contactP, followP, easeOut(k), LOWER);
+    plant = 1;
     // The blade is still travelling early in the follow-through: a shrinking smear tail behind it.
-    if (k < 0.4) smearFrom = pose.sword - (set.contact.sword - set.coil.sword) * 0.45 * (1 - k / 0.4);
+    if (k < 0.4) smearFrom = pose.sword - (contactP.sword - coilP.sword) * 0.45 * (1 - k / 0.4);
   } else {
     const k = v.k;
     w = 1 - smooth(k);
-    pose = { ...key(set.follow) };
+    Object.assign(pose, followP);
+    plant = 1 - smooth(k);
   }
-  return { pose, w, smearFrom, baseSword: base.sword };
+  // A light swing moves half the body; a fodder flick barely any; a kick is all body.
+  const body = form === 'kick' ? 1 : form === 'flick' ? 0.25 : BODY[s.weight];
+  if (body !== 1)
+    for (const f of [...TORSO, ...LOWER]) {
+      if (f === 'knee') continue;
+      pose[f] = base[f] + (pose[f] - base[f]) * body;
+    }
+  return { pose, w, smearFrom, baseSword: base.sword, plant };
 }
 
 /**
  * The full skeleton for one frame. `strike` is the hero's current strike phase (heroPhase in run/strikes.ts), `prev`
- * the pose blended from the previous move (transition), `prevK` its remaining weight.
+ * the pose blended from the previous move (transition), `prevK` its remaining weight. `drift` = how far (u, along his
+ * facing) the hero has moved since the strike planted its front foot: the planted feet stay put in the world.
  */
-export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Pose | null = null, prevK = 0, startSword?: number): Skeleton {
+export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Pose | null = null, prevK = 0, startSword?: number, drift = 0): Skeleton {
   let pose = moveCycle(hero);
   // Anticipate the next move a beat early (a coil before a jump, a reach before a ledge).
   if (hero.next && hero.next.inS < 0.12 && hero.grounded) {
@@ -526,48 +635,66 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
   let smear: Skeleton['smear'] = null;
   let impact = 0;
   let turn = 1;
+  let planted = 0;
   if (strike) {
-    const { pose: sp, w, smearFrom, baseSword } = strikePose(pose, strike, hero.grounded, startSword);
+    const { pose: sp, w, smearFrom, baseSword, plant: keyPlant } = strikePose(pose, strike, hero.grounded, startSword);
     const s = strike.strike;
+    const form = strike.form ?? 'swing';
     // Upper body and stance follow the swing; on the run, the legs keep their cycle under a lowered body. A heavy
-    // swing plants both feet from late in the coil through the follow-through (Run slows him to ×0.3 there), so the
-    // blow lands from a stance, not a jog; the run cycle takes the legs back through the recovery.
-    const plant = !hero.grounded || s.weight < 2 ? 0
-      : strike.part === 'wind' ? smooth(clamp((strike.k - COIL[s.weight] * 0.6) / (COIL[s.weight] * 0.4)))
-      : strike.part === 'follow' ? 1
-      : 1 - smooth(strike.k);
-    const legs = hero.grounded ? Math.max(clamp(1 - Math.abs(hero.vx) / 4), 0.92 * plant) : s.kind === 'plunge' ? 1 : 0.6;
+    // swing (or a kick) takes the legs: the front foot steps out and plants late in the coil and both feet hold
+    // through the follow-through (Run slows him to ×0.3 there); the run cycle takes the legs back in the recovery.
+    const plant = !hero.grounded || (s.weight < 2 && form !== 'kick') ? 0 : keyPlant;
+    const legsBy = form === 'kick' ? 1 : s.weight >= 2 ? clamp(w * 1.6) : 0;
+    const legs = hero.grounded ? Math.max(clamp(1 - Math.abs(hero.vx) / 4), legsBy) : s.kind === 'plunge' ? 1 : 0.6;
     // The locomotion carry swings into the strike pose the short way round.
     const bs = strike.part === 'recover' ? swingTo(sp.sword, pose.sword, hero.grounded) : baseSword;
     const blended = blendPose({ ...pose, sword: bs }, sp, w);
     for (const k of ['fnX', 'fnY', 'ffX', 'ffY'] as const) blended[k] = mix(pose[k], sp[k], w * legs);
-    if (plant > 0) {
-      blended.fnY = mix(blended.fnY, -RIG.sole, plant * w);
-      blended.ffY = mix(blended.ffY, -RIG.sole, plant * w);
-    }
     // Follow-through drags the body forward (the sword's momentum), recovery pulls it back under him.
-    const lunge = (s.lunge ?? LUNGE[s.kind]) * (strike.part === 'follow' ? easeOut(strike.k) : strike.part === 'recover' ? 1 - smooth(strike.k) : 0);
+    const lunge = (s.lunge ?? LUNGE[s.kind]) * (form === 'swing' ? 1 : 0.2) * (strike.part === 'follow' ? easeOut(strike.k) : strike.part === 'recover' ? 1 - smooth(strike.k) : 0);
     blended.hipX += lunge * 0.45;
-    // A planted back foot skids after the lunge instead of lifting off the floor out of reach.
-    if (plant > 0) blended.ffX += lunge * 0.45 * plant;
+    if (plant > 0) {
+      // Planted feet stay put in the world while the hero drifts on: the body travels over the front foot and the
+      // back foot holds until the leg runs out, then skids after him (never lifts off out of reach).
+      // A kick plants only the standing foot: the near boot is the one in the air.
+      const d = Math.min(PLANT_DRIFT, Math.max(0, drift)) * plant;
+      const kick = form === 'kick';
+      if (!kick) blended.fnX -= d;
+      blended.ffX -= d;
+      if (!kick) blended.fnY = mix(blended.fnY, -RIG.sole, plant * w);
+      blended.ffY = mix(blended.ffY, -RIG.sole, plant * w);
+      const lean = blended.lean + hero.lean * 0.6;
+      const L = (RIG.thigh + RIG.shin) * 0.97;
+      const hipAt = (dx: number) => {
+        const x = blended.hipX + Math.cos(lean) * dx,
+          dy = -RIG.sole - (blended.hipY + Math.sin(lean) * dx);
+        return [x, Math.sqrt(Math.max(0, L * L - dy * dy))];
+      };
+      const [hfx, fspan] = hipAt(-0.02 - 0.045 * blended.hipTw);
+      const [hnx, nspan] = hipAt(0.02 + 0.045 * blended.hipTw);
+      blended.ffX = clamp(blended.ffX, hfx - fspan, hfx + fspan);
+      if (!kick) blended.fnX = clamp(blended.fnX, hnx - nspan, hnx + nspan);
+      planted = plant * w;
+    }
     pose = blended;
-    if (smearFrom !== null) smear = { from: smearFrom, to: sp.sword, style: SETS[s.kind].smear, weight: s.weight, kind: s.kind, soul: s.soul };
+    if (smearFrom !== null) smear = { from: smearFrom, to: sp.sword, style: form === 'kick' ? 'kick' : SETS[s.kind].smear, weight: s.weight, kind: s.kind, soul: s.soul, size: sizeOf(strike) };
     const since = strike.clock - (s.contactAt - s.startAt);
     if (strike.part !== 'wind' && since < 0.07) impact = 1 - since / 0.07;
     // A spin is a real turn on the spot after contact: the body narrows edge-on, shows its back (mirrored) while
     // the outstretched blade comes round behind, narrows again and faces front. Momentum: fast out of the hit,
     // settling into the recovery. The smear is the flat ellipse the tip traces (parameter = turn angle).
-    if (s.kind === 'spin' && strike.part !== 'wind') {
+    if (s.kind === 'spin' && form === 'swing' && strike.part !== 'wind') {
       const k = clamp(since / spinTurnS(s.weight));
       if (k < 1) {
         const phi = TAU * (1 - (1 - k) ** 2);
         turn = Math.cos(phi);
-        smear = phi > 0.05 ? { from: phi - Math.min(1.8, phi), to: phi, style: 'ellipse', weight: s.weight, kind: s.kind, soul: s.soul } : null;
+        smear = phi > 0.05 ? { from: phi - Math.min(1.8, phi), to: phi, style: 'ellipse', weight: s.weight, kind: s.kind, soul: s.soul, size: sizeOf(strike) } : null;
       }
     }
   }
   const sk = solve(hero, pose, smear, impact, turn < 0 ? -1 : 1);
   sk.turn = turn;
+  sk.plant = planted;
   return sk;
 }
 
@@ -578,10 +705,11 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
   const neck: [number, number] = [hip[0] + Math.sin(lean) * RIG.torso, hip[1] - Math.cos(lean) * RIG.torso];
   const headRot = lean + pose.head;
   const head: [number, number] = [neck[0] + Math.sin(headRot) * 0.02, neck[1] - Math.cos(headRot) * 0.02];
-  // Shoulders sit just under the collar, the near one a touch forward.
+  // Shoulders sit just under the collar, the near one a touch forward; the twist swings the sword shoulder back
+  // behind the neck in a wind-up and drives it forward through the swing (the far one the other way).
   const sh = (dx: number): [number, number] => [neck[0] + Math.cos(lean) * dx + Math.sin(lean) * 0.03, neck[1] + Math.sin(lean) * dx + Math.cos(lean) * 0.03];
-  const shoulderN = sh(0.03);
-  const shoulderF = sh(-0.035);
+  const shoulderN = sh(0.03 + 0.075 * pose.twist);
+  const shoulderF = sh(-0.035 - 0.055 * pose.twist);
   // The grip: the front hand reaches its target (clamped to arm's length); the sword hangs from it.
   const reach = (RIG.upper + RIG.fore) * 0.98;
   let gx = neck[0] + pose.gX,
@@ -615,8 +743,8 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     hy = mix(neck[1] + pose.hY, py, pose.hands);
   const [efx, efy, hfx, hfy] = ik(shoulderF[0], shoulderF[1], hx, hy, RIG.upper, RIG.fore, -1);
   const hp = (dx: number): [number, number] => [hip[0] + Math.cos(lean) * dx, hip[1] + Math.sin(lean) * dx];
-  const hipN = hp(0.02),
-    hipF = hp(-0.02);
+  const hipN = hp(0.02 + 0.045 * pose.hipTw),
+    hipF = hp(-0.02 - 0.045 * pose.hipTw);
   const bend = pose.knee >= 0 ? 1 : -1;
   const [knx, kny, anx, any] = ik(hipN[0], hipN[1], pose.fnX, pose.fnY, RIG.thigh, RIG.shin, -bend);
   const [kfx, kfy, afx, afy] = ik(hipF[0], hipF[1], pose.ffX, pose.ffY, RIG.thigh, RIG.shin, -bend);
@@ -654,6 +782,7 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     impact,
     face,
     turn: face,
+    plant: 0,
   };
   // Whole-body rotation (flips, rolls, aerial pitch) about the hips.
   const spin = hero.spin + pose.spin;
@@ -688,6 +817,9 @@ export class HeroAnimator {
   private lastT = -1;
   private lastSword: number | undefined;
   private startSword: number | undefined;
+  /** The strike whose front foot planted, and the hero's x then (planted feet stay put in the world). */
+  private plantId = -1;
+  private plantX = 0;
 
   reset() {
     this.move = '';
@@ -695,6 +827,7 @@ export class HeroAnimator {
     this.last = this.prev = null;
     this.prevAt = this.lastT = -1;
     this.lastSword = this.startSword = undefined;
+    this.plantId = -1;
   }
 
   frame(hero: HeroPose, phase: StrikeView | null, t: number): Skeleton {
@@ -722,7 +855,12 @@ export class HeroAnimator {
     }
     const prevK = this.prev ? 1 - (t - this.prevAt) / this.prevS : 0;
     if (prevK <= 0) this.prev = null;
-    const sk = heroSkeleton(hero, phase, this.prev, prevK, this.startSword);
+    const drift = phase && this.plantId === phase.strike.id ? (hero.x - this.plantX) * (hero.vx < -1 ? -1 : 1) : 0;
+    const sk = heroSkeleton(hero, phase, this.prev, prevK, this.startSword, drift);
+    if (phase && this.plantId !== phase.strike.id && sk.plant >= 0.98) {
+      this.plantId = phase.strike.id;
+      this.plantX = hero.x;
+    }
     this.last = sk.pose;
     this.lastSword = sk.sword;
     return sk;

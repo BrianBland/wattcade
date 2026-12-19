@@ -170,6 +170,37 @@ describe('ripcord strike planner', () => {
     checkInvariants(out);
   });
 
+  it('kicks ground scurriers and flicks at the rest, with small smears; real foes get bigger ones', () => {
+    const body = (id: number, over: Partial<FoePlace>): FoePlace => ({ id, kind: 'monk', x: 1, y: 0, solidId: 0, facing: -1, reaction: 'idle', reactionS: 0, ...over }) as FoePlace;
+    const foes = [body(-1, { fodder: 'rat' }), body(-2, { fodder: 'crow', y: 1 }), body(-3, { prop: 'urn' } as Partial<FoePlace>)];
+    const contacts: FodderHit[] = [
+      { id: -1, at: 1.0 },
+      { id: -2, at: 2.0 },
+      { id: -3, at: 3.0, prop: true },
+    ];
+    const p = createStrikePlanner();
+    const all = new Map<number, PlannedStrike>();
+    for (let i = 0; i <= 240; i++) {
+      const t = i / 60;
+      for (const st of p.plan({ t, fx: [], enemies: [] }, t, hero(), foes, contacts.filter((c) => c.at > t))) all.set(st.id, st);
+    }
+    const out = [...all.values()];
+    expect(out.map((s) => [s.victims[0], s.form])).toEqual([
+      [-1, 'kick'],
+      [-2, 'flick'],
+      [-3, 'flick'],
+    ]);
+    for (const s of out) expect(s.size).toBeLessThan(0.5);
+    expect(out[0].reach).toBeLessThan(out[1].reach); // a kick lands closer than a blade flick
+    // Baseline: a sim kill on a real foe is a full swing with a bigger smear.
+    const { out: real } = replay([{ id: 1, at: 0.5, kind: 'kill', x: 0.3, power: 1, weight: 2, foe: 'monk' }], 2);
+    expect(real.length).toBeGreaterThan(0);
+    for (const s of real) {
+      expect(s.form).toBeUndefined();
+      expect(s.size).toBeGreaterThanOrEqual(0.68);
+    }
+  });
+
   it('never makes a sim kill wait behind a fodder swing', () => {
     // A monk is cut down in the sim at 0.95, during the fodder swing's wind-up (contact 1.0), and a heavy kill lands
     // just after the fodder contact.

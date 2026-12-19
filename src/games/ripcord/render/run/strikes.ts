@@ -104,7 +104,9 @@ const LIGHT_FOES = new Set(['monk', 'hound', 'wraith']);
 const HEAVY_FOES = new Set(['knight', 'brute']);
 const AIR_MOVES = new Set<Move>(['jump', 'flip', 'double', 'fall', 'walljump', 'swing', 'dive', 'plunge']);
 
-/** A planned swing: the seam's Strike plus what the planner needs to keep it stable. */
+/** A planned swing: the seam's Strike plus what the planner needs to keep it stable. The rig also reads `form` (a
+ *  fodder kick or flick instead of a full swing) and `size` (how big the victim is: 0.3 fodder … 1 a heavy foe, 1.15
+ *  the boss), which scale the smear and the impact so a rat never gets a brute's crescent (review iter 3, #7). */
 export type PlannedStrike = Strike & {
   dead: number[];
   /** Sim times of the hits this swing presents (tests check the buffer against them). */
@@ -113,7 +115,16 @@ export type PlannedStrike = Strike & {
   reach: number;
   dir: number;
   lunge: number;
+  form?: 'kick' | 'flick';
+  size: number;
 };
+/** How fodder and breakables are struck: ground scurriers are kicked (the boot meets them at `KICK_REACH`), flyers
+ *  get a rising flick of the blade, props and the hopping imp/novice a short chop. */
+const KICK_REACH = 0.6;
+const FLICK_REACH = 1.1;
+const KICKED = new Set(['rat', 'beetle', 'doll']);
+/** Victim size for the smear: fodder, a light foe, a heavy foe, the boss. */
+const SIZE = { fodder: 0.3, light: 0.68, heavy: 1, boss: 1.15 } as const;
 
 /** A swing while the planner may still grow it. `fodder`: planned for a fodder/prop contact, not a sim hit. */
 type Building = PlannedStrike & { hitFoes: string[]; cast?: Soul; boss: boolean; blows: number; fodder?: boolean };
@@ -354,6 +365,21 @@ export function createStrikePlanner(): StrikePlanner {
     st.dir = DIR[st.kind];
     st.lunge = LUNGE[st.kind];
     st.endAt = st.contactAt + heroHold(st) + FOLLOW[st.weight] + RECOVER[st.weight];
+    // Bigger victims, bigger smears: the boss, then any heavy, then light foes (a pack reads a little bigger).
+    const n = Math.max(st.victims.length, st.blows);
+    st.size = st.boss ? SIZE.boss : st.hitFoes.some((k) => HEAVY_FOES.has(k) || k === 'cage' || k === 'mirror') ? SIZE.heavy : Math.min(SIZE.heavy, SIZE.light + 0.08 * Math.max(0, n - 1));
+    delete st.form;
+  }
+  /** A fodder or breakable swing: a kick for ground scurriers, a flick for the rest, small smear, short reach. */
+  function shapeFodder(st: Building, body: FoePlace | undefined, hero: HeroPose) {
+    const air = !hero.grounded || AIR_MOVES.has(hero.move);
+    const kick = !air && !!body?.fodder && KICKED.has(body.fodder);
+    st.form = kick ? 'kick' : 'flick';
+    st.kind = kick ? 'thrust' : body?.fodder === 'crow' ? 'uppercut' : air ? 'aerial' : 'cleave';
+    st.reach = kick ? KICK_REACH : FLICK_REACH;
+    st.dir = kick ? 0.55 : DIR[st.kind];
+    st.lunge = 0;
+    st.size = SIZE.fodder;
   }
 
   function newStrike(h: Hit, w: W, start: number, prev: PlannedStrike | undefined): Building {
@@ -372,6 +398,7 @@ export function createStrikePlanner(): StrikePlanner {
       reach: 0,
       dir: 0,
       lunge: 0,
+      size: SIZE.light,
       hitFoes: [],
       blows: 0,
       cast: h.source === 'cast' ? h.soul : undefined,
@@ -381,6 +408,8 @@ export function createStrikePlanner(): StrikePlanner {
   }
 
   function addHit(st: Building, h: Hit) {
+    // A sim hit joining a fodder swing that has not started makes it a real swing (shape() drops the form); one
+    // joining a kick or flick already under way rides along with it rather than pop the pose mid-wind.
     st.fodder = false;
     st.hits.push(h.at);
     if (h.source !== 'cast') st.blows++;
@@ -469,6 +498,7 @@ export function createStrikePlanner(): StrikePlanner {
       hitBy.set(c.id, st);
       deaths.set(c.id, { at: st.contactAt, strike: st });
       shape(st, hero, foes);
+      shapeFodder(st, foes.find((f) => f.id === c.id), hero);
       strikes.push(st);
       lastFodder = c.at;
     }

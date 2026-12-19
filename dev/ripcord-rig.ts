@@ -6,6 +6,7 @@
 //   &u=36 &px=3 &vx=0 &onion=1 &slow=0.25      art px per unit, screen px per art px, run speed in strikes, onion skin
 //   &label=0                                   no text overlay (art-pixel captures at px=1)
 //   &bg=pink                                   the bell yard's mid-value pink sky (readability checks)
+//   &form=kick|flick &size=0.3                 a fodder kick or flick, and the victim size the smear scales by
 //   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (strip.mjs)
 // Keys: space pause, ←/→ step a frame, o onion skin, s slow motion.
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
@@ -159,7 +160,9 @@ function demos(): Demo[] {
       const endAt = contactAt + heroHold({ weight: w }) + FOLLOW[w] + RECOVER[w];
       const dir = DIR[kind];
       const reach = REACH[kind];
-      const strike = { id: id++, kind, startAt, contactAt, endAt, weight: w, victims: [1], dead: [1], dir, reach } as Strike;
+      const form = q.get('form') ?? undefined;
+      const size = q.get('size') ? Number(q.get('size')) : form ? 0.3 : undefined;
+      const strike = { id: id++, kind, startAt, contactAt, endAt, weight: w, victims: [1], dead: [1], dir, reach: form === 'kick' ? 0.6 : reach, form, size } as Strike;
       const dur = endAt - t + 0.45;
       list.push({ kind, w, t0: t, dur, strike });
       t += dur;

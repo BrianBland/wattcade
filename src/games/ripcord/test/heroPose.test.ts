@@ -2,7 +2,7 @@
 // within reach, planted feet that don't skate, a grounded blade that never sinks through the floor, and smooth
 // motion everywhere except the strike itself (which the smear covers).
 import { describe, expect, it } from 'vitest';
-import { BITE_CAP, BITE_HOLD, HeroAnimator, RIG, heroSkeleton, near, swingTo, type Skeleton } from '../render/rig/heroPose';
+import { BITE_CAP, BITE_HOLD, BITTEN_SIN, HeroAnimator, RIG, heroSkeleton, near, swingTo, type Skeleton } from '../render/rig/heroPose';
 import { ANTICIPATION, FOLLOW, RECOVER, heroHold, heroPhase } from '../render/run/strikes';
 import type { HeroPose, Move, Strike, StrikeKind } from '../render/run/types';
 
@@ -154,7 +154,7 @@ describe('hero skeleton', () => {
       if (t <= s2.startAt + (coilEnd - s2.startAt) * BITE_HOLD) atHold = Math.max(atHold, Math.abs(sk.sword - start));
       if (t <= coilEnd) atCoil = Math.max(atCoil, Math.abs(sk.sword - near(start, sk.sword)));
     }
-    expect(Math.sin(start!)).toBeGreaterThan(0.2); // baseline: the blade really was buried forward-down
+    expect(Math.sin(start!)).toBeGreaterThan(BITTEN_SIN); // baseline: the blade really was buried forward-down
     expect(atCoil).toBeGreaterThan(0.3); // and the follow-up really winds
     expect(atHold).toBeLessThan(0.12); // stuck while the body tugs
     expect(atCoil).toBeLessThanOrEqual(BITE_CAP[1] + 0.05);
@@ -172,6 +172,83 @@ describe('hero skeleton', () => {
     };
     expect(lifted(1)).toBeGreaterThan(0.03); // baseline: the run cycle lifts a foot
     expect(lifted(2)).toBeLessThan(0.012);
+  });
+
+  it('swings from the hips: the hips and shoulders lead the blade into a heavy strike', () => {
+    // Share of the wind-up at which each channel is half way from its coil to its contact.
+    for (const kind of ['cleave', 'sweep', 'uppercut'] as const) {
+      const s = strike(kind, 2);
+      const hero = pose('run', 0, { x: 0, vx: 0 });
+      const at = (k: number) => heroSkeleton(hero, { strike: s, part: 'wind', k, clock: k * (s.contactAt - s.startAt) });
+      const c0 = at(0.6),
+        c1 = at(0.999);
+      const half = (get: (sk: Skeleton) => number) => {
+        const a = get(c0),
+          b = get(c1);
+        for (let k = 0.6; k <= 1; k += 0.002) if (Math.abs(get(at(k)) - a) >= Math.abs(b - a) / 2) return k;
+        return 1;
+      };
+      const hips = half((sk) => sk.hipN[0] - sk.hipF[0]);
+      const shoulders = half((sk) => sk.shoulderN[0] - sk.shoulderF[0]);
+      const blade = half((sk) => sk.sword);
+      expect(Math.abs(c1.sword - c0.sword), kind).toBeGreaterThan(0.5); // baseline: the blade really travels
+      expect(hips, kind).toBeLessThan(blade);
+      expect(shoulders, kind).toBeLessThan(blade);
+    }
+  });
+
+  it('puts the body into a heavy strike and only a flick of it into a light one or a fodder flick', () => {
+    const travel = (w: 1 | 2, form?: 'flick') => {
+      const s = strike('cleave', w);
+      const hero = pose('run', 0, { x: 0, vx: 0 });
+      let lo = Infinity,
+        hi = -Infinity;
+      for (let t = s.startAt; t < s.endAt; t += 1 / 240) {
+        const ph = heroPhase([s], t);
+        if (!ph) continue;
+        const sk = heroSkeleton(hero, { ...ph, form });
+        lo = Math.min(lo, sk.hip[0]);
+        hi = Math.max(hi, sk.hip[0]);
+      }
+      return hi - lo;
+    };
+    expect(travel(2)).toBeGreaterThan(0.15);
+    expect(travel(1)).toBeLessThan(travel(2) * 0.75);
+    expect(travel(1, 'flick')).toBeLessThan(travel(1));
+  });
+
+  it('keeps a heavy strike\'s planted front foot still in the world while Run slows him through the contact', () => {
+    const anim = new HeroAnimator();
+    const s = strike('cleave', 2, 0.1);
+    let x = 0,
+      foot: number | null = null,
+      worst = 0,
+      held = 0;
+    for (let i = 0; i < 120; i++) {
+      const t = 0.1 + i / 240;
+      const vx = t > s.contactAt - 0.07 && t < s.contactAt + 0.3 ? 0.72 : 2.4;
+      x += vx / 240;
+      const sk = anim.frame(pose('run', t, { x, vx }), heroPhase([s], t), t);
+      if (sk.plant >= 0.98) {
+        const at = x + sk.ankleN[0];
+        if (foot === null) foot = at;
+        else worst = Math.max(worst, Math.abs(at - foot));
+        held++;
+      } else if (foot !== null) break;
+    }
+    expect(held).toBeGreaterThan(10); // baseline: the stance really planted for a while
+    expect(worst).toBeLessThan(0.02);
+  });
+
+  it('snaps the boot out past the coat in a fodder kick, the blade staying on the shoulder', () => {
+    const s = strike('thrust', 1);
+    const hero = pose('run', 0, { x: 0, vx: 0 });
+    const rest = heroSkeleton(hero, null);
+    const sk = heroSkeleton(hero, { strike: s, part: 'follow', k: 0.05, clock: s.contactAt - s.startAt + 0.01, form: 'kick' });
+    expect(rest.ankleN[0] - rest.hip[0]).toBeLessThan(0.15); // baseline: standing, the boot sits under him
+    expect(sk.ankleN[0] - sk.hip[0]).toBeGreaterThan(0.33);
+    expect(-sk.ankleN[1]).toBeGreaterThan(0.1); // off the ground
+    expect(Math.abs(sk.sword - near(rest.sword, sk.sword))).toBeLessThan(0.35);
   });
 
   it('turns all the way round in a spin: edge-on, back, edge-on, front', () => {

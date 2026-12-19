@@ -3,7 +3,7 @@
 // the result into the low-res stage at whole art pixels. Sparks and impact stars go straight to the stage.
 import type { HeroPose, RunFrame, Strike } from '../run/types';
 import { heroPhase } from '../run/strikes';
-import { HeroAnimator, RIG, type Skeleton } from './heroPose';
+import { HeroAnimator, RIG, type Skeleton, type StrikeForm, type StrikeView } from './heroPose';
 import { HeroAtlas, pack, restAngle, type PartName, type Shade, type Sprite } from './heroAtlas';
 import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
@@ -30,7 +30,8 @@ const sec = new HeroSecondary();
 const INK = pack(13, 8, 22);
 const SMEAR_ID = 200;
 const SOUL: Record<string, [number, number, number]> = { Wolf: [255, 213, 118], Blood: [255, 72, 105], Storm: [117, 245, 250], Bell: [220, 164, 255] };
-const SMEAR_BASE: [number, number, number] = [255, 226, 160];
+/** Plain steel smears take a warm ivory-gold (the hero's trim), never a flat cream. */
+const SMEAR_BASE: [number, number, number] = [242, 200, 120];
 
 const anim = new HeroAnimator();
 let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
@@ -156,44 +157,80 @@ function plot(x: number, y: number, c: number, id: number) {
 const lerp3 = (a: [number, number, number], b: [number, number, number], k: number) =>
   pack(Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k));
 
-/** The pixel-art smear: a hard-edged crescent (arc/ellipse) or speed streaks, brightest at the leading edge. */
+/**
+ * The pixel-art smear (review iter 3, #6 and #7): a stepped crescent, never a clean vector arc, sized by the victim.
+ * The leading part is a solid band whose thickness grows toward the blade in 1 px steps every few px of arc (so the
+ * inner edge is a staircase), with a 1 px hot outer edge and a 1 px dim inner edge; the trailing part breaks into
+ * concentric 1 px streaks, the outer ones longest. A fodder flick (`size` ≈ 0.3) is a short thin stroke; full
+ * crescents are for real foes, growing with weight and victim size. A kick's smear is two short streaks along the
+ * boot's arc.
+ */
 function smear(sk: Skeleton, u: number, grounded: boolean) {
   const sm = sk.smear;
   if (!sm) return;
   const tint = sm.soul ? SOUL[sm.soul] : SMEAR_BASE;
-  const white = pack(255, 250, 236),
-    mid = lerp3(tint, [255, 255, 255], 0.35),
+  const hot = pack(255, 250, 232),
     body = pack(tint[0], tint[1], tint[2]),
-    edge = lerp3(tint, [90, 40, 30], 0.45);
+    dim = lerp3(tint, [168, 92, 52], 0.5);
+  const size = Math.max(0.2, Math.min(1.2, sm.size));
+  if (sm.style === 'kick') {
+    // The boot's last stretch of arc round the hip: two short hard streaks, hot at the boot.
+    const hx = sk.hipN[0] * u,
+      hy = sk.hipN[1] * u;
+    const ax = sk.ankleN[0] * u - hx,
+      ay = sk.ankleN[1] * u - hy;
+    const R = Math.hypot(ax, ay) + 0.06 * u;
+    const end = Math.atan2(ay, ax);
+    for (const [dr, len, c] of [[0, 0.75, body], [-2, 0.45, dim]] as const)
+      for (let d = 0; d < len; d += 0.6 / R) {
+        const th = end - d;
+        const x = Math.round(hx + Math.cos(th) * (R + dr)),
+          y = Math.round(hy + Math.sin(th) * (R + dr));
+        if (grounded && y > 0) continue;
+        plot(x, y, d < 0.14 ? hot : c, SMEAR_ID);
+      }
+    return;
+  }
   const L = (RIG.blade + 0.05) * u;
-  const span = Math.min(1.8, Math.abs(sm.to - sm.from));
-  if (span < 0.05 && sm.style !== 'streak') return;
-  const dir = sm.to >= sm.from ? 1 : -1;
-  // The crescent always ends at the blade; a long travel only keeps its last 1.8 rad.
-  const from = sm.to - dir * span;
-  const thick = sm.weight >= 3 ? 1 : sm.weight === 2 ? 0.85 : 0.7;
   if (sm.style === 'streak') {
+    // Thrust: straight speed streaks along the blade, more and longer for a bigger target; hot at the tip end, the
+    // outer streaks shorter.
     const c = Math.cos(sm.to),
       s = Math.sin(sm.to);
     const gx = sk.grip[0] * u,
       gy = sk.grip[1] * u;
-    for (const off of [-3, -1, 2, 4]) {
-      const len = L * (0.55 + 0.25 * ((off + 3) % 3)) * thick;
-      for (let d = -L * 0.35; d < len; d += 1) {
-        if ((Math.round(d) + off) % 5 === 0) continue;
+    const offs = size < 0.5 ? [-2, 1] : size < 0.85 ? [-3, 0, 3] : [-4, -2, 0, 2, 4];
+    for (const off of offs) {
+      const len = L * (0.35 + 0.45 * size) * (1 - Math.abs(off) * 0.09);
+      const start = L * 0.92 - len;
+      for (let d = start; d < L * 0.95; d += 1) {
         const x = Math.round(gx + c * d - s * off),
           y = Math.round(gy + s * d + c * off);
         if (grounded && y > 0) continue;
-        plot(x, y, d > len - 4 ? white : Math.abs(off) > 2 ? edge : mid, SMEAR_ID);
+        plot(x, y, d > L * 0.8 ? hot : d < start + len * 0.35 || Math.abs(off) > 2 ? dim : body, SMEAR_ID);
       }
     }
     return;
   }
+  const maxSpan = 0.5 + 1.3 * size;
+  const span = Math.min(maxSpan, Math.abs(sm.to - sm.from));
+  if (span < 0.05) return;
+  const dir = sm.to >= sm.from ? 1 : -1;
+  // The smear always ends at the blade; a long travel only keeps its last stretch.
+  const from = sm.to - dir * span;
+  const thick = (0.1 + 0.3 * size) * (sm.weight >= 3 ? 1.1 : sm.weight === 2 ? 1 : 0.85);
   const ell = sm.style === 'ellipse';
   const cx = ell ? (sk.hip[0] + 0.12) * u : sk.grip[0] * u,
     cy = ell ? (sk.hip[1] + 0.02) * u : sk.grip[1] * u;
   const rx = ell ? L * 0.92 : L,
     ry = ell ? L * 0.3 : L;
+  const R = Math.max(rx, ry);
+  const outer = R * 1.02;
+  const thickPx = Math.max(2, thick * R);
+  const arcLen = span * R;
+  // The trailing share that frays into strands, and the arc length of one thickness step.
+  const tail = arcLen * 0.4;
+  const stepPx = Math.max(2, Math.round(arcLen / Math.max(3, thickPx)));
   // Mid-turn the buffer is drawn narrowed about the hip (and mirrored past edge-on); pre-distort the ring so it
   // lands on screen as a true ellipse in the front-facing frame (turnX: buffer column → that frame's column).
   const ea = turnX(sk, u, cx - rx - 2),
@@ -207,21 +244,29 @@ function smear(sk: Skeleton, u: number, grounded: boolean) {
     for (let x = x0; x <= x1; x++) {
       const nx = (turnX(sk, u, x + 0.5, true) - cx) / rx,
         ny = (y + 0.5 - cy) / ry;
-      const r = Math.hypot(nx, ny);
-      if (r > 1.04 || r < 0.25) continue;
-      const th = Math.atan2(ny, nx);
-      let d = ((th - from) * dir) % (Math.PI * 2);
+      const rp = Math.hypot(nx, ny) * R;
+      if (rp > outer || rp < outer - thickPx - 1) continue;
+      let d = ((Math.atan2(ny, nx) - from) * dir) % (Math.PI * 2);
       if (d < 0) d += Math.PI * 2;
       if (d > span) continue;
-      const q = d / span; // 0 trailing … 1 leading edge
-      // A crescent: thickest at the blade (leading edge), tapering to a hairline at the trailing end, and only
-      // over the outer half of the blade (the tip travels fastest).
-      const rin = 1 - (ell ? 0.36 : 0.44) * thick * q ** 0.8 - 0.03;
-      if (r < rin) continue;
-      // The trailing half breaks into a dither so the arc fades without blur.
-      if (q < 0.45 && (x + y) % 2 === 0) continue;
-      if (q < 0.2 && (x * 3 + y) % 3 !== 0) continue;
-      const c = q > 0.9 || r > 0.985 ? white : r > 0.92 ? mid : r - rin < 0.06 ? edge : body;
+      const along = d * R; // px from the trailing end
+      const depth = Math.floor(outer - rp); // px rows in from the outer edge
+      // A crescent: thickness tapers from the blade to 1 px at the tail in steps every few px of arc, so the inner
+      // edge is a staircase.
+      const f = Math.min(1, (Math.floor(along / stepPx) * stepPx + stepPx) / arcLen);
+      const w = Math.max(1, Math.round(thickPx * f ** 0.85));
+      if (depth >= w) continue;
+      if (along < tail) {
+        // The tail frays into 2 px strands with 1 px gaps, the inner strands ending first.
+        if (depth % 3 === 2) continue;
+        const strand = Math.floor(depth / 3);
+        if (along < tail * Math.min(0.9, strand * 0.4)) continue;
+        plot(x, y, strand === 0 && depth === 0 ? body : dim, SMEAR_ID);
+        continue;
+      }
+      // Three stepped tone bands across the band: a hot outer edge (wider toward the blade), the tint, a dim inside.
+      const hotRows = along > tail * 1.4 ? Math.max(1, Math.floor(w * 0.22)) : 0;
+      const c = along > arcLen - 2 || depth < hotRows ? hot : w >= 3 && depth >= Math.ceil(w * 0.68) ? dim : body;
       plot(x, y, c, SMEAR_ID);
     }
   }
@@ -331,7 +376,10 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const t = frame.t;
   const motion = rigOptions.motion;
   if (t < st.lastT - 1e-6 || t - st.lastT > 1) resetHero();
-  const phase = heroPhase(strikes, t, motion);
+  const ph = heroPhase(strikes, t, motion);
+  // The planner's hints ride on its strikes (run/strikes.ts PlannedStrike): a fodder kick or flick, the victim's size.
+  const hint = ph ? (ph.strike as Strike & { form?: StrikeForm; size?: number }) : null;
+  const phase: StrikeView | null = ph ? { ...ph, form: hint!.form, size: hint!.size } : null;
   const sk = anim.frame(hero, phase, t);
   const face = (hero.vx < -1 ? -1 : 1) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
@@ -352,23 +400,28 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     if (landed) impact(s);
   }
   function impact(s: Strike) {
+    // A kick lands at the boot; a blade where it meets the victim.
+    const kick = phase?.form === 'kick';
     const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
-    const cx = sk.grip[0] + Math.cos(sk.sword) * reach,
-      cy = Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach);
+    const cx = kick ? sk.ankleN[0] + 0.06 : sk.grip[0] + Math.cos(sk.sword) * reach,
+      cy = kick ? sk.ankleN[1] : Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach);
     const [wx, wy] = HeroSecondary.world(hero, face, [cx, cy]);
     const dirW = face > 0 ? -(s.dir ?? 0) : Math.PI + (s.dir ?? 0);
-    sec.burst(wx, wy, 3 + s.weight * 3, dirW, 1.6, 4 + s.weight * 2.5, pack(255, 236, 170), 0.26 + 0.06 * s.weight);
-    sec.burst(wx, wy, 2 + s.weight * 2, dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.4);
-    // Sprite FX: a star flash (not under reduced motion), a spark spray on heavy hits, a cut across a kill, dust
-    // where a heavy blade bites the floor.
-    // A struck foe throws its own impact sparks (the gore layer); a blow with no foe under it (the boss, an empty
-    // cast) sparks here. Never the big atlas star: its thin rays read as a targeting reticle at this size.
+    // Sized by the victim: a rat or an urn gets a pinch of sparks, a brute the full spray (review iter 3, #7).
+    const size = Math.max(0.3, Math.min(1.2, phase?.size ?? sk.smear?.size ?? 0.7));
+    sec.burst(wx, wy, Math.round((3 + s.weight * 3) * size), dirW, 1.6, (4 + s.weight * 2.5) * (0.5 + 0.5 * size), pack(255, 236, 170), 0.26 + 0.06 * s.weight);
+    if (!kick) sec.burst(wx, wy, Math.round((2 + s.weight * 2) * size), dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.4);
+    // Sprite FX: a spark spray on a blow with no foe under it (the boss, an empty cast); a struck foe throws its own
+    // impact sparks (the gore layer). Never the big atlas star: its thin rays read as a targeting reticle at this
+    // size. A cut across a real kill (none on fodder: its own death is the payoff), dust where a heavy blade bites.
     if (motion >= 0.5 && !s.victims.length) puff('sparks2', [wx, wy], 0.12 + 0.03 * s.weight, 0.26 + 0.08 * s.weight, -(s.dir ?? 0));
-    if (s.dead?.length) {
+    if (s.dead?.length && size >= 0.5 && !kick) {
       const travel = sk.smear ? Math.sign(sk.smear.to - sk.smear.from) || 1 : 1;
-      puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], 0.1, 0.55 + 0.1 * s.weight, sk.sword + travel * Math.PI * 0.5);
+      puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], 0.1, (0.55 + 0.1 * s.weight) * Math.min(1, size), sk.sword + travel * Math.PI * 0.5);
     }
     if (s.weight >= 2 && sk.scrape) puff('dust1', HeroSecondary.world(hero, face, [sk.tip[0] * 0.85 + sk.grip[0] * 0.15, 0]), 0.4, 0.3 + 0.1 * s.weight, 0, 'b');
+    // The planted front foot stamps a puff of dust on a heavy grounded blow.
+    if (s.weight >= 2 && sk.plant > 0.5 && hero.grounded) puff('dust3', HeroSecondary.world(hero, face, [sk.ankleN[0] + 0.04, 0]), 0.32, 0.3, 0, 'b');
   }
   // Landings kick up dust (and a ring on a hard landing).
   if (hero.move !== st.move) {

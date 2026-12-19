@@ -320,8 +320,11 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
               }
               disc(g, mix(look.lit[0], k.body, 0.4), sx, sy, 1.5);
             }
-            rect(g, k.body, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 10); // spandrel band
-            rect(g, k.rim2, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 1);
+            // the entablature runs over both columns, so whole bays join up and only the broken ones gap
+            const ey = spring - Math.round(aw * 0.55) - 10;
+            rect(g, k.body, xx, ey, bay + colW, 10);
+            rect(g, k.rim2, xx, ey, bay + colW, 1);
+            for (let dx = 1; dx < bay + colW - 1; dx += 4) rect(g, k.dark, xx + dx, ey + 7, 2, 2); // dentils
             for (let i = 0; i < 9; i++) {
               const a = Math.PI * (i / 8);
               const rx = aw / 2;

@@ -31,12 +31,13 @@ export const ANTICIPATION = [0, 0.12, 0.22, 0.35] as const;
 export const FOLLOW = [0, 0.12, 0.17, 0.24] as const;
 /** Recovery seconds back to the carry pose (a chained swing may cut into it). */
 export const RECOVER = [0, 0.16, 0.24, 0.34] as const;
-/** Victim hitstop seconds per weight at full motion: the struck body holds its white flash this long. A light cut
- *  holds at least two 30 fps frames, a heavy one three, a huge one six (Dead Cells-scale weight). */
-export const HITSTOP = [0, 0.08, 0.12, 0.21] as const;
+/** Victim hitstop seconds per weight at full motion: the struck body flashes (its own silhouette, 1–2 frames) then
+ *  holds its hurt pose this long before it recoils and comes apart. */
+export const HITSTOP = [0, 0.1, 0.2, 0.28] as const;
 /** Attacker hitstop seconds per weight (shorter: the blade bites, then tears on while the victim is still stuck).
- *  The world (camera, parallax, particles) freezes with the attacker: `freezeAt(...).world`. */
-export const HERO_HITSTOP = [0, 0.066, 0.1, 0.18] as const;
+ *  The whole world (camera, parallax, particles) freezes with the attacker: `freezeAt(...).world`. A light cut holds
+ *  two 30 fps frames, a heavy one 4–5, a huge one 6–7 (review iter 2, #5: heavy hits freeze the whole frame). */
+export const HERO_HITSTOP = [0, 0.066, 0.15, 0.22] as const;
 /** A victim's death never lags its sim hit by more than this (seconds). */
 export const BUFFER = 0.5;
 /** Contacts are at least this far apart: at most 1 / MIN_GAP swings a second. */

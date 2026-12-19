@@ -8,6 +8,7 @@ import { bodyArt, hasArt, rawArt } from './foeArt';
 import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
+import { drawPuppet, flailPose, hurtPose } from './foePuppet';
 
 type G = CanvasRenderingContext2D;
 /** Optional extras Run may attach to a placement (structural, no seam change needed). */
@@ -255,13 +256,15 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   const c = CUT[look]!;
   const spec = SPECS[look];
   const P = cutPose(c, foe, frame.t);
-  // white for two frames, then bleached with detail for the rest of the hold
-  const mode = flash ? (foe.reactionS < 0.05 ? 'flash' : 'hurt') : ally ? 'ally' : 'plain';
-  const spr = artSprite(bodyArt(look, armor, P.img), u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
-  const ax = alignedAx(look, P.img, spr, u);
   const st = strikeFor(foe.id, frame.strikes, frame.t);
   const w = st?.weight ?? 1;
   const hold = foe.reaction === 'flinch' && st ? foeHold(st, motion) : 0;
+  // its own silhouette in white for one frame (two on a heavy blow), then the hurt pose in its own colours
+  const white = flash && foe.reactionS < (w >= 2 ? 0.066 : 0.034);
+  const hurt = flash && !white;
+  const mode = white ? 'flash' : ally ? 'ally' : 'plain';
+  const spr = artSprite(bodyArt(look, armor, P.img), u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
+  const ax = alignedAx(look, P.img, spr, u);
   g.save();
   snap(g);
   g.imageSmoothingEnabled = false;
@@ -278,10 +281,12 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
     const rs = Math.max(0, foe.reactionS - hold);
     const k = flash ? 1 : Math.max(0, 1 - rs / 0.28);
     const push = flash ? 0.02 : 1 - (1 - Math.min(1, rs / 0.12)) ** 3;
-    const shake = flash && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
+    const shake = hurt && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
     g.translate(Math.round(dir * push * k * (0.14 + 0.06 * w) * u * motion) + shake, 0);
-    const sq = k * k * (0.1 + 0.04 * w) * motion;
-    if (sq > 0.01) g.scale(1 + sq, 1 - sq);
+    // no squash on the white frame (a swollen white silhouette reads as a blob); compressed in the hurt pose
+    const sq = white ? 0 : k * k * (0.1 + 0.04 * w) * motion;
+    if (sq > 0.01) g.scale(1 + sq * 0.6, 1 - sq);
+    if (hurt) g.transform(1, 0, dir * 0.16 * motion, 1, 0, 0);
   } else if (foe.reaction === 'launched') {
     const spin = foe.spin ?? foe.reactionS * 9 * dir;
     const my = spec.mid * u;
@@ -290,6 +295,13 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
     g.translate(0, my);
   }
   g.scale(foe.facing, 1);
+  // puppet poses: the hurt pose bends it back at the joints; a launched body flails its limbs
+  const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : foe.reaction === 'launched' ? flailPose(foe.reactionS, foe.id) : null;
+  if (puppet && drawPuppet(g, bodyArt(look, armor), u, ally ? 'ally' : 'plain', puppet)) {
+    g.restore();
+    telegraph(g, foe, spec.head, u);
+    return;
+  }
   // sprite-local (forward = +x): lunge, bob, tremble, squash about the feet, lean as a shear
   const shake = P.shake && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
   g.translate(Math.round(P.dx * u) + shake, Math.round(P.dy * u));
@@ -339,16 +351,16 @@ function smearArc(g: G, c: Cut, spr: Sprite, ax: number, k: number) {
   g.globalAlpha = 1;
 }
 
-/** Wind-up telegraph: a red glint at the head on the last wind-up beat. */
+/** Wind-up telegraph: the eyes flare red on the last wind-up beat (a short bar, never a cross: a red plus reads as a
+ *  targeting reticle). */
 function telegraph(g: G, foe: FoePlace, head: [number, number], u: number) {
   if (!(motion > 0 && foe.reaction === 'attack' && foe.reactionS > 0.22 && foe.reactionS < 0.36)) return;
   const hx = Math.round(head[0] * u * foe.facing),
     hy = Math.round(-head[1] * u);
-  const L = foe.reactionS > 0.29 ? 3 : 2;
+  const L = foe.reactionS > 0.29 ? 2 : 1;
   g.fillStyle = '#ff3054';
   g.fillRect(hx - L, hy, L * 2 + 1, 1);
-  g.fillRect(hx, hy - L, 1, L * 2 + 1);
-  g.fillStyle = '#ffffff';
+  g.fillStyle = '#ffd0dc';
   g.fillRect(hx, hy, 1, 1);
 }
 

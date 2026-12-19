@@ -181,7 +181,12 @@ export function resample(
       R /= A;
       G /= A;
       B /= A;
-      if (mode === 'flash') R = G = B = 250;
+      if (mode === 'flash') {
+        // the victim's own silhouette lit white (one or two frames), its darkest features kept as a pale lilac so
+        // it reads as that body, never a blob; the ink outline stays dark
+        const L = R * 0.3 + G * 0.59 + B * 0.11;
+        [R, G, B] = L < 58 ? [192, 176, 226] : [255, 251, 244];
+      }
       else if (mode === 'hurt') {
         // the hold after the white frame: washed toward a hot pink, values and detail kept (a fully bleached
         // gold knight read as a white blob for the whole hold)
@@ -240,9 +245,9 @@ export function resample(
           (y > 0 && o[k - W * 4 + 3] === 255) ||
           (y < H - 1 && o[k + W * 4 + 3] === 255);
         if (!hit) continue;
-        o[k] = mode === 'flash' ? 90 : OUTLINE[0];
-        o[k + 1] = mode === 'flash' ? 60 : OUTLINE[1];
-        o[k + 2] = mode === 'flash' ? 90 : OUTLINE[2];
+        o[k] = OUTLINE[0];
+        o[k + 1] = OUTLINE[1];
+        o[k + 2] = OUTLINE[2];
         o[k + 3] = 254; // outline marker (kept out of later edge tests)
       }
   return { data: o, w: W, h: H, ax: Math.round(r.ax * scale) + pad, ay: Math.round(r.ay * scale) + pad };

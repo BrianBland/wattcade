@@ -13,7 +13,8 @@ import { artEntry, bodyArt, hasArt, rawArt } from './foeArt';
 import { drawFx, type FxName, type FxPivot } from './fxAtlas';
 import { lookOf, SPECS, type Look, type Pose } from './foeKinds';
 import { M } from './foePix';
-import { artBit, artHalf, artSprite, bitSprite, foeHalf, foeSprite, type Sprite } from './foeSprites';
+import { artBit, artHalf, artParts, artSprite, bitSprite, foeHalf, foeSprite, partSprite, type Sprite } from './foeSprites';
+import { drawPuppet, flailPose, hurtPose, splayPose } from './foePuppet';
 
 type G = CanvasRenderingContext2D;
 export type ToStage = (x: number, y: number) => [number, number];
@@ -65,6 +66,9 @@ type Body = {
   armor: boolean;
   /** a launched heavy already shed its plates on a big hit */
   shed?: boolean;
+  /** a loose puppet part (dismembered): the cutout it came from and the part's index */
+  art?: string;
+  part?: number;
 };
 type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean };
 type Drop = { x: number; y: number; vx: number; vy: number; c: string; fluid: number; age: number; big: boolean };
@@ -84,8 +88,10 @@ type Dying = {
   kind?: StrikeKind;
   weight: number;
   start: number;
+  /** the white silhouette frames end here; the hurt pose holds until `flashUntil` */
+  whiteUntil: number;
   flashUntil: number;
-  mode: 'split' | 'launch' | 'shatter';
+  mode: 'split' | 'launch' | 'shatter' | 'dismember';
   mom: { x: number; y: number };
 };
 
@@ -140,7 +146,11 @@ export class Gore {
     const motion = clamp01(this.motion);
     const hold = st ? Math.max(0, st.contactAt + foeHold(st, motion) - frame.t) : 0;
     const flashUntil = frame.t + (motion > 0 ? Math.max(hold, 1 / 30) : 0);
-    const mode = !rec.halves ? 'shatter' : HEAVIES.has(look) ? 'launch' : 'split';
+    // one white frame on a light cut, two on a heavy one; the rest of the hold is the hurt pose
+    const whiteUntil = frame.t + (motion > 0 ? (w >= 2 ? 0.066 : 0.034) : 0);
+    // light cuts cleave in two; heavier blows take the body apart at its joints; heavies are launched whole
+    const parts = !!artParts(bodyArt(look, armor));
+    const mode = !rec.halves ? 'shatter' : HEAVIES.has(look) ? (w >= 3 && parts ? 'dismember' : 'launch') : w >= 2 && parts ? 'dismember' : 'split';
     this.dying.push({
       id: foe.id,
       look,
@@ -153,6 +163,7 @@ export class Gore {
       kind: st?.kind,
       weight: w,
       start: frame.t,
+      whiteUntil,
       flashUntil,
       mode,
       mom: { x: (foe.vx ?? 0) * 0.6, y: (foe.vy ?? 0) * 0.6 },
@@ -267,6 +278,7 @@ export class Gore {
         armor: d.armor,
       });
     } else if (d.mode === 'split') this.split(look, d.pose, x, y, 0, facing, dir, mom, w, cut, fluid, d.armor);
+    else if (d.mode === 'dismember') this.dismember(look, d.pose, x, y, 0, facing, dir, { x: mom.x + dir * cut.launch * 0.5, y: mom.y + cut.lift * 0.4 }, w, fluid, d.armor);
     else if (motion > 0) {
       this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, pop: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
     }
@@ -328,6 +340,70 @@ export class Gore {
       const ang = Math.atan2(-(cut.lift + 1), dir * (cut.launch + 0.5)) + Math.PI / 2;
       this.puff(w >= 3 ? 'blood3' : w === 2 ? 'blood2' : 'blood1', [bx, by], 0.16 + 0.03 * w, 0.32 + 0.1 * w, ang, 'b', dir < 0);
     }
+  }
+
+  /**
+   * Take a body apart at its puppet joints: every part flies off on its own (head popping up, limbs flung along the
+   * swing), each with a bloody (or oily) stump that spurts, tumbles, bounces and lies on the platform.
+   * (x, y) = the feet; `a` = the body's current rotation about its mid (a launched heavy).
+   */
+  private dismember(look: Look, pose: Pose, x: number, y: number, a: number, facing: 1 | -1, dir: 1 | -1, mom: { x: number; y: number }, w: number, fluid: number, armor: boolean) {
+    const art = bodyArt(look, armor);
+    const parts = artParts(art);
+    const raw = rawArt(art);
+    if (!parts || !raw) {
+      this.split(look, pose, x, y, a, facing, dir, mom, w, cutOf('cleave', w), fluid, armor);
+      return;
+    }
+    const mid = SPECS[look].mid;
+    const root = parts.find((p) => p.parent < 0) ?? parts[0];
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    parts.forEach((p, i) => {
+      if (p.n < 12) return;
+      // centroid from the feet in units (x forward with facing, y up), then about the body's mid with its rotation
+      const ox = ((p.cx - raw.ax) / raw.ref) * facing,
+        oy = (raw.ay - p.cy) / raw.ref - mid;
+      // fling outward from the torso, along the blow
+      const rx = ((p.cx - root.cx) / raw.ref) * facing,
+        ry = (root.cy - p.cy) / raw.ref;
+      const rl = Math.max(0.05, Math.hypot(rx, ry));
+      const out = p === root ? 0 : 2.2 + rnd() * 1.8 + w * 0.5;
+      const head = p.name === 'head';
+      const R = (Math.sqrt(p.n) / raw.ref) * 0.5;
+      this.bodies.push({
+        look,
+        pose,
+        angle: 0,
+        side: 1,
+        midY: mid,
+        face: fluid,
+        x: x + ox * c - oy * s,
+        y: y + mid + ox * s + oy * c,
+        vx: mom.x * (p === root ? 0.7 : 1) + (rx / rl) * out + (rnd() - 0.5) * 0.8,
+        vy: mom.y + (ry / rl) * out + (head ? 3.5 + w : 1.2) + rnd() * 1.2,
+        a,
+        va: -dir * (head ? 12 : 5 + rnd() * 9) * (rnd() < 0.3 ? -1 : 1),
+        facing,
+        r: Math.max(0.06, R),
+        age: 0,
+        spurt: p === root ? 0.6 : 0.35,
+        rest: false,
+        bump: 0,
+        dir,
+        weight: w,
+        armor,
+        px: 0,
+        py: 0,
+        art,
+        part: i,
+      });
+    });
+    if (this.motion > 0) {
+      const ang = Math.atan2(-(mom.y + 1), dir * (Math.abs(mom.x) + 0.5)) + Math.PI / 2;
+      this.puff(w >= 3 ? 'blood3' : 'blood2', [x, y + mid], 0.18 + 0.03 * w, 0.36 + 0.1 * w, ang, 'b', dir < 0);
+    }
+    this.trimBodies();
   }
 
   /** The recipe's pieces and the main confetti burst, fanned along the swing. */
@@ -424,7 +500,7 @@ export class Gore {
       this.step(h, level);
     }
     // cull what fell out of the world or scrolled far behind
-    this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 0.09));
+    this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
     this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.age > 0.9));
     this.decals = this.decals.filter((d) => d.x > left);
@@ -603,14 +679,30 @@ export class Gore {
     this.bodies.splice(i, 1);
     const dir: 1 | -1 = b.vx >= 0 ? 1 : -1;
     const cut = cutOf('cleave', b.weight);
-    // split() places the halves about the body's mid at (x, y + mid), rotated by the body's angle
-    this.split(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1, b.vy * 0.4) }, b.weight, { ...cut, launch: cut.launch * 0.5, lift: cut.lift * 0.6 }, b.face, b.armor);
+    // the slam takes it apart at the joints (or, without parts, splits it about the body's mid, rotated with it)
+    if (artParts(bodyArt(b.look, b.armor))) this.dismember(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1.5, b.vy * 0.4) }, b.weight, b.face, b.armor);
+    else this.split(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1, b.vy * 0.4) }, b.weight, { ...cut, launch: cut.launch * 0.5, lift: cut.lift * 0.6 }, b.face, b.armor);
     this.burst(b.look, b.x, b.y - b.midY, dir, { x: b.vx * 0.3, y: 0 }, b.weight, b.armor);
     this.trimBodies();
   }
 
   /** World offset of a half's cut-face centre from its pivot, and the outward direction. */
   private cutFace(b: Body): [number, number, number, number] {
+    if (b.part !== undefined && b.art) {
+      // a loose part bleeds from its joint (the stump), outward from its centroid
+      const raw = rawArt(b.art),
+        p = artParts(b.art)?.[b.part];
+      if (raw && p) {
+        const lx = ((p.jx - p.cx) / raw.ref) * b.facing,
+          ly = (p.cy - p.jy) / raw.ref;
+        const c = Math.cos(b.a),
+          si = Math.sin(b.a);
+        const ox = lx * c - ly * si,
+          oy = lx * si + ly * c;
+        const l = Math.max(0.02, Math.hypot(ox, oy));
+        return [ox, oy, ox / l, oy / l];
+      }
+    }
     const lx = -b.px * b.facing,
       ly = b.midY - b.py;
     const c = Math.cos(b.a),
@@ -651,6 +743,34 @@ export class Gore {
 
   private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
     const [sx, sy] = toStage(b.x, b.y);
+    if (b.part !== undefined && b.art) {
+      const ps = partSprite(b.art, b.part, u, 'plain', true, b.face === M.oil);
+      if (ps) {
+        g.save();
+        g.translate(Math.round(sx), Math.round(sy));
+        if (b.a) g.rotate(-b.a);
+        g.scale(b.facing, 1);
+        g.drawImage(ps.c, -Math.round(ps.cx), -Math.round(ps.cy));
+        g.restore();
+        return;
+      }
+    }
+    if (b.whole) {
+      // a launched heavy flails its limbs while it flies and lies splayed when it comes to rest
+      const name = bodyArt(b.look, b.armor);
+      const raw = rawArt(name);
+      if (raw && artParts(name)) {
+        g.save();
+        g.translate(Math.round(sx), Math.round(sy));
+        if (b.a) g.rotate(-b.a);
+        g.scale(b.facing, 1);
+        // the pivot is the body's mid above the feet
+        g.translate(0, Math.round(b.midY * u));
+        const ok = drawPuppet(g, name, u, 'plain', b.rest ? splayPose(b.pose.id) : flailPose(b.age, b.pose.id, Math.max(0.35, 1 - b.age * 0.5)));
+        g.restore();
+        if (ok) return;
+      }
+    }
     const s = b.whole ? wholeSprite(b.look, b.pose, u) : halfSprite(b, u);
     const px = b.whole ? s.ax : (s as Sprite & { px: number }).px,
       py = b.whole ? s.ay - b.midY * u : (s as Sprite & { py: number }).py;
@@ -707,23 +827,26 @@ export class Gore {
     const [sx, sy] = toStage(d.x, d.y);
     const flashing = frame.t < d.flashUntil;
     const motion = clamp01(this.motion);
-    // two frames of white, then the rest of the hold bleached with its detail back (a long white blob reads as a ghost)
-    const white = flashing && frame.t - d.start < 0.05;
-    const s = artSprite(bodyArt(d.look, d.armor), u, white ? 'flash' : flashing ? 'hurt' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, flashing);
+    // one or two frames of its own silhouette in white, then the hurt pose in its own colours for the rest of the hold
+    const white = flashing && frame.t < d.whiteUntil;
+    const name = bodyArt(d.look, d.armor);
+    const s = artSprite(name, u, white ? 'flash' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, white);
     const rk = flashing ? 0 : clamp01((frame.t - d.flashUntil) / Math.max(1e-3, RECOIL[d.weight as 1 | 2 | 3] * (motion > 0 ? 1 : 0.5)));
     const e = 1 - (1 - rk) ** 3;
     const recoil = (0.12 + 0.06 * d.weight) * (motion > 0 ? 1 : 0.5) * e;
-    // shake a pixel through the flash (alternate frames), squash on the hit then stretch away from the blade
-    const shake = flashing && motion > 0 ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
-    const sq = flashing ? 0.12 * motion : (1 - rk) * 0.14 * motion;
+    // the white frames hold the body's own shape (no squash: a swollen white silhouette reads as a blob); the hurt
+    // pose is compressed and bent back away from the blade, head snapped back, weapon flung, knees buckled
+    const shake = flashing && !white && motion > 0 ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
+    const hurt = white ? 0 : motion;
+    const sq = white ? 0 : (flashing ? 0.1 : (1 - rk) * 0.12) * motion;
     g.save();
     g.translate(Math.round(sx + d.dir * recoil * u) + shake, Math.round(sy));
-    g.scale(1 + sq, 1 - sq);
+    if (sq > 0.01) g.scale(1 + sq * 0.6, 1 - sq);
     // lean back away from the blade (a shear about the feet)
-    const lean = flashing ? 0.08 : 0.08 + 0.22 * e;
+    const lean = white ? 0.04 : 0.16 + 0.16 * e;
     g.transform(1, 0, d.dir * lean * motion, 1, 0, 0);
     g.scale(d.facing, 1);
-    g.drawImage(s.c, -s.ax, -s.ay);
+    if (white || !hurt || !drawPuppet(g, name, u, 'plain', hurtPose(d.dir * d.facing, 1))) g.drawImage(s.c, -s.ax, -s.ay);
     g.restore();
   }
 

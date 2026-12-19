@@ -73,10 +73,18 @@ describe('cutout resampling', () => {
     expect([...alphas].sort()).toEqual([0, 254, 255]);
     expect(r.ay).toBe(21);
   });
-  it('flash paints the body white', () => {
+  it('flash paints the body white, its own silhouette with a dark ink edge (never a pale blob)', () => {
     const r = resample(raw, 0.5, 'flash');
     const k = (15 * r.w + 10) * 4;
-    expect([r.data[k], r.data[k + 3]]).toEqual([250, 255]);
+    expect([r.data[k], r.data[k + 3]]).toEqual([255, 255]);
+    // the outline stays ink-dark around the white body
+    let edge = -1;
+    for (let x = 0; x < r.w; x++) if (r.data[(15 * r.w + x) * 4 + 3] === 254) {
+      edge = (15 * r.w + x) * 4;
+      break;
+    }
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(r.data[edge] + r.data[edge + 1] + r.data[edge + 2]).toBeLessThan(90);
   });
   it('strikes the templar shield off: the overhang goes, the body behind is refilled from his own plate', () => {
     const W = 100,
@@ -112,14 +120,16 @@ describe('gore world', () => {
     g.advance(frame(0.1, [st], 0.11));
     expect(g.count().bodies).toBe(0);
     g.advance(frame(0.25, [st]));
-    expect(g.isDying(7)).toBe(true); // recoiling
+    expect(g.isDying(7)).toBe(true); // the hurt pose holds through the victim's hitstop
     g.advance(frame(0.36, [st]));
+    expect(g.isDying(7)).toBe(true); // recoiling
+    g.advance(frame(0.45, [st]));
     expect(g.isDying(7)).toBe(false);
     expect(g.count().bodies).toBe(2);
     expect(g.count().pieces).toBeGreaterThan(5);
     const top = g.bodies[0];
     expect(top.vx).toBeGreaterThan(2); // flies away from the hero (on the left)
-    for (let i = 1; i <= 180; i++) g.advance(frame(0.36 + i / 60));
+    for (let i = 1; i <= 180; i++) g.advance(frame(0.45 + i / 60));
     expect(g.count().decals).toBeGreaterThan(3);
     for (const b of g.bodies) expect(b.y).toBeGreaterThanOrEqual(-0.05); // never through the floor
     expect(g.decals.every((d) => d.solid >= 1 && d.solid <= 3)).toBe(true);

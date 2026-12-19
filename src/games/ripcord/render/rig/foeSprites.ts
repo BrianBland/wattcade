@@ -4,6 +4,7 @@ import { BIT_R, paintBit, type Bit } from './foeBits';
 import { paintFoe, type Look, type Pose } from './foeKinds';
 import { rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
 import { M, Pix } from './foePix';
+import { partsOf } from './foeParts';
 
 export type Sprite = { c: HTMLCanvasElement; ax: number; ay: number; w: number; h: number };
 export type Half = Sprite & { /** spin pivot (pixel centroid) in sprite px */ px: number; py: number };
@@ -146,3 +147,109 @@ export function artBit(name: string, u: number, a: number): Sprite | null {
   g.drawImage(base.c, -Math.round(base.w / 2), -Math.round(base.h / 2));
   return remember(key, { c, ax: R, ay: R, w: R * 2, h: R * 2 });
 }
+
+// ---------- cutout parts (foeParts.ts) ----------
+export type PartSprite = Sprite & {
+  /** joint and centroid in sprite px (the sprite is the whole cutout's frame: parts share one anchor) */
+  jx: number;
+  jy: number;
+  cx: number;
+  cy: number;
+};
+const STUMP = [
+  [[255, 48, 84], [196, 22, 60], [120, 8, 38]],
+  [[44, 36, 64], [28, 22, 40], [16, 12, 26]],
+] as const;
+/**
+ * One puppet part of a cutout at stage scale: the whole cutout resampled (rim, outline) and masked to this part, so
+ * assembled parts tile with no seams. `cut`: a loose piece, its seam painted as a bloody (or oily) stump.
+ */
+export function partSprite(name: string, i: number, u: number, mode: ArtMode = 'plain', cut = false, oil = false): PartSprite | null {
+  const raw = rawArt(name);
+  const parts = partsOf(name, raw);
+  if (!raw || !parts || !parts[i]) return null;
+  check(u);
+  const key = `P|${name}|${i}|${mode}|${cut ? (oil ? 2 : 1) : 0}`;
+  const hit = cache.get(key) as PartSprite | undefined;
+  if (hit) return hit;
+  const scale = u / raw.ref;
+  const r = resample(raw, scale, mode);
+  const { w: W, h: H } = r;
+  const pad = 1;
+  const p = parts[i];
+  const own = (ox: number, oy: number, k: number) => {
+    const sx = Math.min(raw.w - 1, Math.max(0, Math.floor((ox - pad + 0.5) / scale))),
+      sy = Math.min(raw.h - 1, Math.max(0, Math.floor((oy - pad + 0.5) / scale)));
+    return parts[k].data[(sy * raw.w + sx) * 4 + 3] >= 128;
+  };
+  const mine = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) if (r.data[(y * W + x) * 4 + 3] === 255 && own(x, y, i)) mine[y * W + x] = 1;
+  const o = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const k = y * W + x;
+      const a = r.data[k * 4 + 3];
+      let keep = mine[k] === 1;
+      if (!keep && a === 254) {
+        // the ink outline goes with every part it borders
+        for (let dy = -1; dy <= 1 && !keep; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx,
+              yy = y + dy;
+            if (xx >= 0 && yy >= 0 && xx < W && yy < H && mine[yy * W + xx]) {
+              keep = true;
+              break;
+            }
+          }
+      }
+      if (!keep) continue;
+      o.set(r.data.subarray(k * 4, k * 4 + 4), k * 4);
+    }
+  if (cut) {
+    // the stump: part pixels next to another part's pixels, two bands deep, then an ink edge outside them
+    const face = STUMP[oil ? 1 : 0];
+    const seam = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        const k = y * W + x;
+        if (!mine[k]) continue;
+        for (const j of [k - 1, k + 1, k - W, k + W])
+          if (!mine[j] && r.data[j * 4 + 3] === 255) {
+            seam[k] = 1;
+            if (r.data[j * 4 + 3] === 255) {
+              o[j * 4] = 60;
+              o[j * 4 + 1] = 4;
+              o[j * 4 + 2] = 20;
+              o[j * 4 + 3] = 254;
+            }
+          }
+      }
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        const k = y * W + x;
+        if (!mine[k]) continue;
+        const d = seam[k] ? 0 : seam[k - 1] || seam[k + 1] || seam[k - W] || seam[k + W] ? 1 : -1;
+        if (d < 0) continue;
+        const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+        const c = !oil && hsh % 7 === 0 ? [255, 214, 106] : face[d === 0 ? 0 : 1 + (hsh % 2)];
+        o[k * 4] = c[0];
+        o[k * 4 + 1] = c[1];
+        o[k * 4 + 2] = c[2];
+      }
+  }
+  const s: PartSprite = {
+    c: canvasRGBA(o, W, H),
+    ax: r.ax,
+    ay: r.ay,
+    w: W,
+    h: H,
+    jx: p.jx * scale + pad,
+    jy: p.jy * scale + pad,
+    cx: p.cx * scale + pad,
+    cy: p.cy * scale + pad,
+  };
+  return remember(key, s);
+}
+/** The puppet parts of a cutout (null when it has none or the art is not loaded). */
+export const artParts = (name: string) => partsOf(name, rawArt(name));

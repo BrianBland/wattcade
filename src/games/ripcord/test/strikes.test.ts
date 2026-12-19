@@ -137,13 +137,14 @@ describe('ripcord strike planner', () => {
     const f = freezeAt([s], 0.23, 1);
     expect(f.foe).toBeGreaterThan(f.hero);
     expect(f.world).toBe(f.hero);
-    // Review floor: a light hit holds >= 66 ms, a heavy one ~100-120 ms, a huge one ~180-220 ms (victim side).
+    // Review floor: a light hit holds >= 2 frames at 30 fps; the WORLD freezes 4–6 frames on a heavy hit and 6–8 on a
+    // huge one (review iter 2, #5); the victim holds its hurt pose a little longer.
     expect(foeHold({ weight: 1 })).toBeGreaterThanOrEqual(0.066);
     expect(heroHold({ weight: 1 })).toBeGreaterThanOrEqual(0.066);
-    expect(foeHold({ weight: 2 })).toBeGreaterThanOrEqual(0.1);
-    expect(foeHold({ weight: 2 })).toBeLessThanOrEqual(0.12);
-    expect(foeHold({ weight: 3 })).toBeGreaterThanOrEqual(0.18);
-    expect(foeHold({ weight: 3 })).toBeLessThanOrEqual(0.22);
+    expect(heroHold({ weight: 2 })).toBeGreaterThanOrEqual(4 / 30);
+    expect(heroHold({ weight: 2 })).toBeLessThanOrEqual(6 / 30);
+    expect(heroHold({ weight: 3 })).toBeGreaterThanOrEqual(6 / 30);
+    expect(heroHold({ weight: 3 })).toBeLessThanOrEqual(8 / 30);
     for (const w of [1, 2, 3] as const) expect(heroHold({ weight: w })).toBeLessThan(foeHold({ weight: w }));
     expect(foeHold({ weight: 3 }, 0.5)).toBeCloseTo(foeHold({ weight: 3 }) / 2, 6);
     expect(freezeAt([s], 0.23, 0)).toEqual({ hero: 0, foe: 0, weight: 0, world: 0 });

@@ -3,7 +3,8 @@ import { rideCues } from '../render/sound';
 
 type S = Parameters<typeof rideCues>[0];
 const drive = (level: S['drive']['level'], exposed = false) => ({ level, exposed }) as S['drive'];
-const base = (o: Partial<S> = {}): S => ({ phase: 'run', upcoming: null, drive: drive('cruise'), boss: null, bossIn: null, charge: 0, coverLeft: 0, rejoinLeft: 0, gunLevel: 1, ...o });
+const eff = (status: S['effort']['status']) => ({ status, targetWatts: 150, floorWatts: 120, ceilingWatts: 190, erg: false }) as S['effort'];
+const base = (o: Partial<S> = {}): S => ({ phase: 'run', upcoming: null, drive: drive('cruise'), effort: eff('on'), boss: null, bossIn: null, charge: 0, coverLeft: 0, rejoinLeft: 0, gunLevel: 1, ...o });
 const up = (level: S['drive']['level'], left: number) => ({ label: level, level, left, watts: null, rpm: null }) as NonNullable<S['upcoming']>;
 const names = (a: S, b: S) => rideCues(a, b).map(c => c.name);
 
@@ -34,5 +35,16 @@ describe('squadron ride cues', () => {
     expect(names(base({ charge: 99.9 }), base({ charge: 100 }))).toEqual(['railReady']);
     expect(names(base({ charge: 100, coverLeft: 5 }), base({ charge: 100, coverLeft: 5 }))).toEqual([]);
     expect(names(base(), base({ gunLevel: 2 }))).toEqual(['upgrade']);
+  });
+  it('eases off with a gentle falling tone, rate-limited, and marks the regroup and rejoin', () => {
+    const over = rideCues(base(), base({ effort: eff('over') }));
+    expect(over.map(c => c.name)).toEqual(['uiBack']);
+    expect(over[0].pitch!).toBeLessThan(1);
+    expect(over[0].minGapS!).toBeGreaterThanOrEqual(4);
+    expect(names(base({ effort: eff('over') }), base({ effort: eff('over') }))).toEqual([]);
+    expect(names(base({ effort: eff('over') }), base())).toEqual([]);
+    expect(names(base(), base({ rejoinLeft: 8 }))).toEqual(['horn']);
+    expect(names(base({ rejoinLeft: 8 }), base({ rejoinLeft: 7.9 }))).toEqual([]);
+    expect(names(base({ rejoinLeft: 0.05 }), base())).toEqual(['equip']);
   });
 });

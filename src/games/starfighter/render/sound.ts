@@ -4,7 +4,7 @@ import type { SfSnapshot } from '../sim/types';
 /** One shared-synth cue: `play(name, opts)`. */
 export interface Cue { name: SfxName; vol: number; pitch?: number; priority?: boolean; minGapS?: number }
 
-type CueSnap = Pick<SfSnapshot, 'phase' | 'upcoming' | 'drive' | 'boss' | 'bossIn' | 'charge' | 'coverLeft' | 'rejoinLeft' | 'gunLevel'>;
+type CueSnap = Pick<SfSnapshot, 'phase' | 'upcoming' | 'drive' | 'effort' | 'boss' | 'bossIn' | 'charge' | 'coverLeft' | 'rejoinLeft' | 'gunLevel'>;
 
 const novaReady = (s: CueSnap) => s.charge >= 100 && s.coverLeft <= 0 && s.rejoinLeft <= 0;
 
@@ -28,6 +28,11 @@ export function rideCues(prev: CueSnap, cur: CueSnap): Cue[] {
   if (cur.bossIn !== null && prev.bossIn === null) out.push({ name: 'siren', vol: 0.7, priority: true, minGapS: 5 });
   if (cur.boss && !prev.boss) out.push({ name: 'bossStart', vol: 0.5, priority: true });
   if (novaReady(cur) && !novaReady(prev)) out.push({ name: 'railReady', vol: 0.8, priority: true });
+  // Over the ceiling: a gentle falling two-note ("ease off"), rate-limited so hovering at the line stays quiet.
+  if (cur.effort.status === 'over' && prev.effort.status !== 'over') out.push({ name: 'uiBack', vol: 0.5, pitch: 0.75, minGapS: 6 });
+  // Ship lost: a low horn calls the squadron to regroup; a bright rising pair when the rider rejoins the line.
+  if (cur.rejoinLeft > 0 && prev.rejoinLeft <= 0) out.push({ name: 'horn', vol: 0.45, priority: true, minGapS: 4 });
+  if (cur.rejoinLeft <= 0 && prev.rejoinLeft > 0) out.push({ name: 'equip', vol: 0.45, pitch: 1.12, priority: true });
   if (cur.gunLevel > prev.gunLevel) out.push({ name: 'upgrade', vol: 0.3 });
   return out;
 }

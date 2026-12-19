@@ -391,6 +391,23 @@ export class Blocks {
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
   }
 
+  /**
+   * Art pass catch reward: a few white-hot sparks in the pickup's colour (bright enough to bloom) spray out of the
+   * catch and drift back past the ship. `carry` is the ship's velocity, so they trail rather than vanish.
+   */
+  private sparkle(at: THREE.Vector3, c: THREE.Color, carry: THREE.Vector3) {
+    const hot = this.c.copy(c).lerp(WHITE, 0.45).multiplyScalar(2.6);
+    for (let i = 0; i < 7 && this.free.length; i++) {
+      const id = this.free.pop()!, sh = this.pool[id], a = (i / 7) * Math.PI * 2 + Math.random() * 0.6;
+      sh.track = false; sh.pos.copy(at);
+      sh.vel.set(Math.cos(a), 0.6 + Math.random() * 0.8, Math.sin(a)).multiplyScalar(4 + Math.random() * 3).addScaledVector(carry, 0.82);
+      sh.spin.set(Math.random() * 14, Math.random() * 14, Math.random() * 14); sh.rot.set(0, 0, 0);
+      sh.max = sh.life = 0.28 + Math.random() * 0.2; sh.size = 0.08 + Math.random() * 0.08;
+      this.shards.setColorAt(id, hot);
+    }
+    if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true;
+  }
+
   /** A missed block cracks into a 3×3×3 of pieces against the viscous wall at the craft, then drifts back past it. */
   private crumble(k: number, c: THREE.Color) {
     const b = this.path.track.blocks[k], lx0 = b.lane * LW, ly0 = this.banded ? BAND_Y[b.band ?? 1] : 0.75;
@@ -436,7 +453,11 @@ export class Blocks {
     let live = 0;
     for (const f of this.flies) {
       const a = (now - f.t0) / 0.14;
-      if (a >= 1) { this.place(f.i, this.v, 0); on.absorb(this.colorOf(f.i)); continue; }
+      if (a >= 1) {
+        this.place(f.i, this.v, 0); on.absorb(this.colorOf(f.i));
+        if (this.banded) this.sparkle(craft, this.colorOf(f.i), this.s.copy(fwd).multiplyScalar(speed));
+        continue;
+      }
       this.v.copy(f.from).lerp(craft, a * a);
       this.place(f.i, this.v, 1 - 0.7 * a);
       this.flies[live++] = f;

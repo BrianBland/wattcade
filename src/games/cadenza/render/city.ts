@@ -23,7 +23,7 @@ float towerStretch(float band, float seed) {
 const TOWER_VS = CITY_DECL + /* glsl */ `
 attribute float aBand; attribute float aSeed; attribute float aAbove;
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave; varying float vAbove; varying float vEl;
+varying float vLit; varying float vWave; varying float vAbove; varying vec3 vFogC;
 void main() {
   vUv = uv; vSeed = aSeed; vN = normal;
   vE = aBand < 0.5 ? uBands.x : aBand < 1.5 ? uBands.y : uBands.z;
@@ -42,20 +42,22 @@ void main() {
   vOff = max(vOff, waveOn - vLit);
   vWave = waveOn * exp(-abs(baseD - front) / 22.0);
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
-  vEl = normalize(wp.xyz - cameraPosition).y; // elevation of this fragment as seen from the camera (haze matches the sky behind)
+  // art: far towers melt into the very sky behind them (same horizon glow as SKY_FS, by elevation from the camera);
+  // per vertex: it only shows on far, small towers
+  float el = normalize(wp.xyz - cameraPosition).y;
+  vFogC = uArt > 0.5 ? 0.8 * (mix(uFog * 1.4, vec3(0.005, 0.0, 0.015), smoothstep(0.0, 0.5, el))
+      + uSky * (0.5 + 0.3 * uBands.x) * exp(-abs(el) * 9.0) * (1.0 - 0.3 * uBuild))
+    : uFog * 1.6 + uWarm * 0.04;
   vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
 }`;
 const TOWER_FS = CITY_DECL + /* glsl */ `
 varying vec2 vUv; varying vec3 vSize; varying float vSeed; varying float vDepth; varying float vStretch; varying vec3 vN; varying float vE; varying float vOff;
-varying float vLit; varying float vWave; varying float vAbove; varying float vEl;
+varying float vLit; varying float vWave; varying float vAbove; varying vec3 vFogC;
 // sin-free hash (one per window; the other per-window randoms are derived from it)
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + vSeed * 7.31); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   float fog = smoothstep(uNear * 0.5, uFar * 1.3, vDepth);
-  // art: far towers melt into the very sky behind them (same horizon glow as SKY_FS, by elevation)
-  vec3 fogC = uArt > 0.5 ? 0.8 * (mix(uFog * 1.4, vec3(0.005, 0.0, 0.015), smoothstep(0.0, 0.5, vEl))
-      + uSky * (0.5 + 0.3 * uBands.x) * exp(-abs(vEl) * 9.0) * (1.0 - 0.3 * uBuild))
-    : uFog * 1.6 + uWarm * 0.04;
+  vec3 fogC = vFogC;
   if (fog > 0.985) { gl_FragColor = vec4(mix(vec3(0.012, 0.012, 0.02), fogC, fog * 0.92), 1.0); return; } // lost in the smog
   bool roof = abs(vN.y) > 0.5;
   float w = abs(vN.x) > 0.5 ? vSize.z : vSize.x;
@@ -75,7 +77,8 @@ void main() {
   float below = step(up, level), peak = below * step(level - rowH, up);
   float on = mix(rnd, max(below * step(0.3, r2), rnd * 0.1), uArt);
   on = max(on, vLit * min(1.0, uFlash * 2.5));
-  float lights = (1.0 - vOff) * mix(1.0, mix(0.5, 1.0, smoothstep(30.0, 220.0, vDepth)), uArt), glow = mix(1.0, 0.07, vOff); // near facades don't out-shout the road
+  float nearK = smoothstep(30.0, 220.0, vDepth);
+  float lights = (1.0 - vOff) * mix(1.0, mix(0.5, 1.0, nearK), uArt), glow = mix(1.0, 0.07, vOff); // near facades don't out-shout the road
   vec3 warm = mix(mix(uWarm, vec3(1.0, 0.72, 0.45), uArt), mix(vec3(0.3, 0.9, 1.0), mix(uAcc2, vec3(1.0), 0.3), uArt), step(0.6, fract(vSeed * 13.0)));
   float edge = mix(1.0 - smoothstep(0.0, 0.02, min(min(vUv.x, 1.0 - vUv.x), 1.0 - vUv.y)),
     1.0 - smoothstep(0.0, 0.4 + vDepth * 0.0015, min(min(vUv.x, 1.0 - vUv.x) * w, down)), uArt);
@@ -83,7 +86,7 @@ void main() {
   float hueA = fract(vSeed + uTime * 0.15);
   vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(uArt > 0.5 ? 0.5 + 0.45 * hueA : hueA), uAcid * 0.8) : uAcc; // art: cyan..pink only (green is the gauge's)
   float burn = mix(1.0, mix(0.35, 1.0, smoothstep(level - 0.45, level, up)), uArt); // art: the top of the meter burns, lower floors dim
-  float edgeK = uArt > 0.5 ? (0.15 + 1.8 * vStretch) * mix(0.45, 1.0, smoothstep(30.0, 220.0, vDepth)) : 0.5 + vStretch * 1.5; // art: stretching towers wear the lit edge
+  float edgeK = uArt > 0.5 ? (0.15 + 1.8 * vStretch) * mix(0.45, 1.0, nearK) : 0.5 + vStretch * 1.5; // art: stretching towers wear the lit edge
   vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 * burn + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
     + (acc * edge * edgeK + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
     + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave // the white-hot ring of the front

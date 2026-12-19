@@ -20,6 +20,12 @@ import { newFrame, type Path } from './path';
 export type StageKind = 'city' | 'eclipse' | 'jaws';
 /** Songs cycle through this order (from a per-set offset): every stage equally often, never twice in a row. */
 export const STAGE_ORDER: readonly StageKind[] = ['eclipse', 'city', 'jaws'];
+/** Each stage's colour grade (art pass; swapped at the dip through dark): sodium-warm city, cold airy eclipse, punchy jaws. */
+export const STAGE_GRADE = {
+  city: { gain: [1.04, 0.99, 0.94], lift: [0.004, 0.0015, 0], sat: 1.2, toe: 0.015 },
+  eclipse: { gain: [0.95, 0.98, 1.06], lift: [0, 0.001, 0.005], sat: 1.12, toe: 0.012 },
+  jaws: { gain: [1.02, 1, 1], lift: [0, 0, 0], sat: 1.3, toe: 0.025 },
+} as const satisfies Record<StageKind, { gain: readonly [number, number, number]; lift: readonly [number, number, number]; sat: number; toe: number }>;
 /** The stage for song `song` of a set (deterministic per set: the offset comes from the set's length). */
 export function stageFor(track: Pick<Track, 'durationS'>, song: number): StageKind {
   const offset = Math.floor(track.durationS) % STAGE_ORDER.length;

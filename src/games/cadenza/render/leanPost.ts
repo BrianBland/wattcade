@@ -49,6 +49,7 @@ const FINAL = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom; uniform vec2 uBloomTexel;
 uniform float uBloom; uniform float uAberr; uniform float uHurt; uniform float uGray; uniform float uTime; uniform float uVignette; uniform float uScan;
 uniform vec3 uFlashCol; uniform float uFlash; uniform float uFade;
+uniform vec3 uGain; uniform vec3 uLift; uniform float uSat; uniform float uToe;
 varying vec2 vUv;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(uTime * 0.618)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
@@ -66,9 +67,9 @@ void main() {
   c += b * (0.25 * 2.4 * uBloom); // matched by eye to the old UnrealBloom chain at the same strength
   c *= uFade; // stage changes dip through dark
   // grade: a toe that keeps blacks black (silhouettes read as cut-outs), then a little extra saturation
-  c = c * c / (c + 0.015);
+  c = c * c / (c + uToe);
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
-  c = max(mix(vec3(luma), c, 1.2), vec3(0.0));
+  c = max(mix(vec3(luma), c, uSat), vec3(0.0)) * uGain + uLift; // per-stage grade (art pass)
   c = mix(c, vec3(luma) * (1.0 - 0.35 * uGray), min(1.0, uGray * 1.1));
   c *= 1.0 - (uScan + 0.25 * uGray) * (0.5 + 0.5 * sin(vUv.y * 900.0));
   float n = rnd(gl_FragCoord.xy) - 0.5;
@@ -86,7 +87,10 @@ const LEVELS = 5; // quarter … sixty-fourth resolution
 /** Weight of each level's own detail as the upsample climbs back (tight core … wide haze). */
 const BASE = [0.7, 0.8, 0.7, 0.45] as const;
 
-export interface LeanPostSettings { bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color; /** 0..1 brightness (stage transitions). */ fade?: number }
+/** A colour grade: per-channel gain, a lift added after it, saturation and the toe's knee (blacks crush below it). */
+export interface Grade { gain: readonly [number, number, number]; lift: readonly [number, number, number]; sat: number; toe: number }
+export const NEUTRAL_GRADE: Grade = { gain: [1, 1, 1], lift: [0, 0, 0], sat: 1.2, toe: 0.015 };
+export interface LeanPostSettings { grade?: Grade; bloom: number; aberr: number; hurt: number; time: number; gray?: number; flash?: number; flashColor?: THREE.Color; /** 0..1 brightness (stage transitions). */ fade?: number }
 
 export class LeanPost {
   private scene: THREE.WebGLRenderTarget;
@@ -108,6 +112,7 @@ export class LeanPost {
       tScene: { value: this.scene.texture }, tBloom: { value: null }, uBloomTexel: { value: new THREE.Vector2() },
       uBloom: { value: 0.5 }, uAberr: { value: 0.0015 }, uHurt: { value: 0 }, uGray: { value: 0 }, uTime: { value: 0 }, uVignette: { value: 0.9 }, uScan: { value: 0.05 },
       uFlashCol: { value: new THREE.Color(1, 1, 1) }, uFlash: { value: 0 }, uFade: { value: 1 },
+      uGain: { value: new THREE.Vector3(1, 1, 1) }, uLift: { value: new THREE.Vector3() }, uSat: { value: 1.2 }, uToe: { value: 0.015 },
     }, true);
   }
   /** Drawing-buffer pixels (the canvas size, already scaled by the pixel ratio). */
@@ -121,6 +126,8 @@ export class LeanPost {
     const u = this.fin.uniforms;
     u.uBloom.value = o.bloom; u.uAberr.value = o.aberr; u.uHurt.value = o.hurt; u.uTime.value = o.time; u.uGray.value = o.gray ?? 0;
     u.uFlash.value = o.flash ?? 0; u.uFade.value = o.fade ?? 1; if (o.flashColor) (u.uFlashCol.value as THREE.Color).copy(o.flashColor);
+    const g = o.grade ?? NEUTRAL_GRADE;
+    (u.uGain.value as THREE.Vector3).fromArray(g.gain); (u.uLift.value as THREE.Vector3).fromArray(g.lift); u.uSat.value = g.sat; u.uToe.value = g.toe;
   }
   private pass(m: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     this.quad.material = m; this.renderer.setRenderTarget(target); this.quad.render(this.renderer);

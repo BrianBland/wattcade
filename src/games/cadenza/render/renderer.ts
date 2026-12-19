@@ -10,7 +10,7 @@ import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
-import { makeStage, stageFade, stageFor, type Stage, type StageKind } from './stages';
+import { makeStage, STAGE_GRADE, stageFade, stageFor, type Stage, type StageKind } from './stages';
 import { Craft, isCraftKind } from './craft';
 import { chimeRatio } from './chime';
 import { selectedShip, type ShipId } from '../ships';
@@ -434,7 +434,7 @@ export class CadenzaRenderer implements GameRenderer {
     }
     this.leanFlash = Math.max(0, this.leanFlash - dt / 0.35);
     (this.useLean ? this.lean! : this.post).set({
-      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor, fade,
+      flash: this.leanFlash * this.leanFlashPeak, flashColor: this.leanFlashColor, fade, ...(s.art ? { grade: STAGE_GRADE[this.stageKind] } : {}),
       bloom: (0.26 + 0.22 * this.motion + (drop ? 0.14 : 0) + 0.18 * beat * fx + (s.overdrive ? 0.12 : 0)) * 0.85 * launchDamp,
       aberr: (0.0012 + 0.006 * this.down + 0.004 * beat * (drop ? 1 : 0.4) + 0.01 * this.hurt) * camFx.aberrScale,
       hurt: this.hurt * camFx.flashScale, time: tNow % 100, gray: under * (reduced ? 0.5 : 1),

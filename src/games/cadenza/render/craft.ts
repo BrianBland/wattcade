@@ -9,8 +9,8 @@ const RIM_VS = /* glsl */ `varying vec3 vN; varying vec3 vV;
 void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`;
 const RIM_FS = /* glsl */ `uniform float uRim; varying vec3 vN; varying vec3 vV;
 void main() {
-  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
-  vec3 c = mix(uSky * 2.0 + 0.1, vec3(1.0), 0.25 * uDrop + 0.6 * uFlash) * f * uRim * (1.0 + 0.8 * uDrop);
+  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.5);
+  vec3 c = mix(uSky * 2.0 + 0.1, vec3(1.0), 0.25 * uDrop + 0.6 * uFlash) * f * uRim * (0.3 + 0.9 * uDrop);
   gl_FragColor = vec4(c, 1.0);
 }`;
 

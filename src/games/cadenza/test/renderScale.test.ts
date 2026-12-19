@@ -23,4 +23,16 @@ describe('adaptive render scale', () => {
   it('follows a lowered ceiling at once', () => {
     expect(advanceScale(initialScale(1.5), 1 / 60, 1).scale).toBe(1);
   });
+  it('settles instead of flickering on a device that holds 60 only at the lower scale', () => {
+    // vsync-quantised frames: a fifth of them miss above scale 1.0, none at or below it
+    let st = initialScale(1.25), early = 0, late = 0, n = 0;
+    for (let t = 0; t < 600; t += 1 / 60) {
+      const miss = st.scale > 1.0 && n++ % 5 === 0;
+      const next = advanceScale(st, miss ? 1 / 30 : 1 / 60, 1.25);
+      if (next.scale !== st.scale) { if (t < 300) early++; else late++; }
+      st = next;
+    }
+    expect(early).toBeGreaterThan(0); // positive baseline: it did drop (and probe)
+    expect(late).toBeLessThanOrEqual(3); // the second five minutes: at most one probe, not a flicker every ~12 s
+  });
 });

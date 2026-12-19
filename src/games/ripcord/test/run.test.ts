@@ -334,3 +334,117 @@ describe('RIPCORD run: crash-through between stages', () => {
     }
   });
 });
+
+describe('RIPCORD run: contact is the rhythm', () => {
+  // The reviewer's moments (seed 7, 32 minutes, autopilot triples): 420 r081–r089 swung at an empty cave (a Blood cast
+  // with nobody in reach), 420 and 1760 showed no foe for 3 s.
+  const MOMENTS = [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760];
+  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+  const l = layout(1180, 820, insets);
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  type Run = { at: number; contacts: number[]; swings: number; skipped: number; misses: string[]; fodder: number };
+  let runs: Run[] | null = null;
+  /** One pass over the moments (a fresh director at each, like a capture), fodder on, `secs` of render each. */
+  function rideMoments(secs: number): Run[] {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    let simT = 0;
+    const out: Run[] = [];
+    for (const at of MOMENTS) {
+      s.step(Math.round((at - simT) * 30));
+      simT = at;
+      const d = createDirector(undefined, { fodder: true });
+      const run: Run = { at, contacts: [], swings: 0, skipped: 0, misses: [], fodder: 0 };
+      const seen = new Set<number>();
+      let prevT = -1;
+      for (let i = 0; i < secs * 30; i++) {
+        s.step(1);
+        simT += 1 / 30;
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        const hero = f.hero;
+        const swung = new Set(f.swings.map((k) => k.id));
+        for (const k of f.strikes) {
+          if (seen.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
+          seen.add(k.id);
+          if (!swung.has(k.id)) {
+            run.skipped++;
+            continue;
+          }
+          run.swings++;
+          const reach = k.reach ?? 1.4;
+          let body = !!(k as { boss?: boolean }).boss && !!f.boss;
+          for (const vid of k.victims) {
+            const v = f.foes.find((q) => q.id === vid) as Placed | undefined;
+            if (!v || v.spell || v.byAlly) continue;
+            // Measured in the hero's facing, as the rig draws him (he turns round when running back).
+            const face = hero.vx < -1 ? -1 : 1;
+            const dx = (v.x - hero.x) * face,
+              dy = v.y - hero.y;
+            if (dx >= -0.6 && dx <= reach + 0.75 && dy > -1.25 && dy < 1.0) body = true;
+          }
+          if (body) run.contacts.push(k.contactAt);
+          else run.misses.push(`${at}: #${k.id} ${k.kind} w${k.weight} victims [${k.victims.join(',')}] at ${k.contactAt.toFixed(2)}`);
+        }
+        prevT = st.t;
+      }
+      for (const m of d.fodder.made) {
+        if (m <= at || m > simT + 1e-6) continue;
+        run.fodder++;
+        if (!run.contacts.some((c) => Math.abs(c - m) < 0.25)) run.contacts.push(m);
+      }
+      run.contacts.sort((a, b) => a - b);
+      out.push(run);
+    }
+    return out;
+  }
+  const moments = () => (runs ??= rideMoments(10));
+
+  it('never swings at the air: every swing has a body at the blade when it connects', () => {
+    const rs = moments();
+    expect(rs.flatMap((r) => r.misses)).toEqual([]);
+    // Positive baselines: plenty of real swings, and the soul casts with nobody in reach were held back.
+    expect(rs.reduce((n, r) => n + r.swings, 0)).toBeGreaterThan(20);
+    expect(rs.find((r) => r.at === 420)!.skipped).toBeGreaterThan(0);
+  });
+
+  it('keeps a body on the blade about every 1.5 s (fodder and breakables fill the sim gaps)', () => {
+    const rs = moments();
+    const rows = rs.map((r) => {
+      let gap = 0;
+      for (let i = 1; i < r.contacts.length; i++) gap = Math.max(gap, r.contacts[i] - r.contacts[i - 1]);
+      return { at: r.at, n: r.contacts.length, gap, first: (r.contacts[0] ?? Infinity) - r.at, fodder: r.fodder };
+    });
+    for (const r of rows) {
+      expect(r.n, `${r.at}: contacts in 10 s`).toBeGreaterThanOrEqual(5);
+      expect(r.first, `${r.at}: first contact after a cold start`).toBeLessThan(2.6);
+      expect(r.gap, `${r.at}: longest gap between contacts`).toBeLessThan(2.6);
+    }
+    const mean = rows.reduce((a, r) => a + r.n, 0) / rows.length;
+    expect(mean).toBeGreaterThan(6);
+    expect(mean).toBeLessThan(16);
+    expect(rows.reduce((a, r) => a + r.fodder, 0)).toBeGreaterThan(20);
+  });
+
+  it('fodder is presentation-only, deterministic and off by default', () => {
+    const go = (fodder: boolean) => {
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
+      s.step(200 * 30);
+      const d = createDirector(undefined, { fodder });
+      const seen: string[] = [];
+      for (let i = 0; i < 8 * 30; i++) {
+        s.step(1);
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        for (const q of f.foes) if (q.id < 0) seen.push(`${q.id}:${q.fodder ?? q.prop}:${q.x.toFixed(3)}:${q.reaction}`);
+      }
+      return { seen, made: d.fodder.made.length };
+    };
+    const a = go(true),
+      b = go(true);
+    expect(a.seen.length).toBeGreaterThan(30);
+    expect(a.made).toBeGreaterThan(3);
+    expect(b.seen).toEqual(a.seen);
+    for (const q of a.seen) expect(q.split(':')[1]).toMatch(/^(rat|crow|imp|doll|beetle|novice|urn|candelabra|crate|reliquary|skulls|lantern|pew|gargoyle)$/);
+    expect(go(false).seen).toEqual([]);
+  });
+});

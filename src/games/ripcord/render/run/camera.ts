@@ -29,7 +29,7 @@ export type CamInput = {
   punch: number;
   /** A boss to keep framed (boss stages): its feet, height and width (u). */
   boss?: { x: number; y: number; h: number; w: number };
-  /** Hitstop: the whole presentation holds (the camera does not move, only the shake plays). */
+  /** Hitstop: the whole presentation holds (the camera and its shake offset stay where the hit froze them). */
   frozen?: boolean;
 };
 
@@ -90,17 +90,23 @@ export class RunCamera {
   private wideS = 0;
   private cold = true;
   private last: Camera | null = null;
+  /** The shake offset the hitstop froze on (the whole frame holds, the jolt included). */
+  private held: { x: number; y: number } | null = null;
 
   reset() {
     this.cold = true;
     this.last = null;
+    this.held = null;
   }
 
   update(p: CamInput, v: CamView): Camera & { punch: number } {
     const base = p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
     if (this.cold || !this.u) this.u = base;
-    if (p.frozen && this.last && !this.cold)
-      return { ...this.last, shakeX: p.shakeX, shakeY: p.shakeY, punch: p.punch };
+    if (p.frozen && this.last && !this.cold) {
+      this.held ??= { x: p.shakeX, y: p.shakeY };
+      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, punch: p.punch };
+    }
+    this.held = null;
     const h = p.hero;
     const band = v.bottom - v.top;
     // What the shot must hold vertically: the hero, and where he is going (landing, victim, the plan ahead).

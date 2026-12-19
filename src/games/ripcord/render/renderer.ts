@@ -13,7 +13,7 @@ import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
-import { createDirector, type DirFrame, type Director } from './run/director';
+import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
@@ -170,14 +170,15 @@ export class Renderer implements GameRenderer {
       at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, bossPoseOf(boss, frame.t, hitAt, -1), v.u));
     }
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
-    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.strikes, frame, v.u));
+    // The hero performs only the swings with a body at the blade (no cuts at the air).
+    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, v.u));
     drawYanks(g, frame, v.u, v.toScreen);
     if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     g.restore();
     drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');
     rite.front();
     rite.light();
-    painter.front(g, frame, state, v.toScreen);
+    painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);
     if (flash > 0) {
       // The weight-3 impact flash, in the stage (already × motion).
       g.globalAlpha = 0.45 * flash;
@@ -232,7 +233,8 @@ export class Renderer implements GameRenderer {
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
     const ft = fraction / 30;
     const t = state.t + ft;
-    const j = this.juice.frame({ t, fx: state.fx }, this.motion, performance.now() / 1000);
+    // Shake and flash land on the presented contacts (the sim's kill time is the wind-up's start).
+    const j = this.juice.frame({ t, fx: juiceBeats(state.fx, this.lastFrame?.swings ?? []) }, this.motion, performance.now() / 1000);
     const view = this.camView(l, w, h);
     const s = {
       ...state,

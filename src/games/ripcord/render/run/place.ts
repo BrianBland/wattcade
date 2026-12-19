@@ -31,6 +31,9 @@ export type PlaceInput = {
   viewRight: number;
   /** Hitstop: everything holds where it is (reactions still change on time). */
   frozen?: boolean;
+  /** The director's verdict on a swing's victim: true = a spell or hound delivers it where it stands, false = the
+   *  blade does (lunge, leap or chain), undefined = decide here. Keeps the hero's swings and the victims agreeing. */
+  spell?(foeId: number, strikeId: number): boolean | undefined;
 };
 /** `spell`: this foe dies to a soul spell out of the blade's reach (Rite's spells deliver it where it stands; the
  *  placer leaves it walking until its death). `byAlly`: an allied gold hound is on it (the hound delivers it).
@@ -279,11 +282,12 @@ export function createPlacer(): Placer {
           // First sight of its swing: a soul's far victim is the spell's; everyone else comes to the blade.
           const hc = p.predict(st.contactAt);
           const far = Math.hypot(tr.x - (hc.x + face * (st.reach ?? 1.4)), tr.y - hc.y) > SOUL_REACH;
-          const spell = !!st.soul && far;
           let ally = false;
           if (far) for (const o of tracks.values()) if (o.ally && Math.abs(o.x - tr.x) < 1.6) ally = true;
-          tr.leap = { strike: st.id, t0: p.t, x0: tr.x, y0: tr.y, ground: false, spell: spell || ally, ally, yank: far && !spell && !ally };
-          if (!spell && !ally) tr.hop = undefined;
+          const said = p.spell?.(tr.id, st.id);
+          const away = said ?? ((!!st.soul && far) || ally);
+          tr.leap = { strike: st.id, t0: p.t, x0: tr.x, y0: tr.y, ground: false, spell: away, ally: ally && away, yank: far && !away };
+          if (!away) tr.hop = undefined;
         }
         const spell = !!tr.leap?.spell && tr.leap.strike === st?.id;
         const byAlly = spell && !!tr.leap?.ally;

@@ -2,16 +2,34 @@
 // choreographer, foe placement and the camera, asks Blade's planner for the swings (strikes.ts), bends the hero's
 // plan to meet victims on other tiers, and freezes the hero's clock on hitstop. Pure (no DOM): the renderer passes
 // the clock, the motion scale and the play band. A jump in the clock (cold start, seek, resume) starts over.
-import type { Kind, Pace, SetPieceId } from '../../sim/types';
-import { RunCamera, type CamView } from './camera';
-import { createChoreo, type Choreo } from './choreo';
-import { barrierFor, crashKick, createCrash, type CrashView } from './crash';
-import { createLevel, type LevelStage, type RunLevel } from './level';
-import { createPlacer, standable, type Placed, type SimFoe } from './place';
-import { freezeAt, planStrikes, deathAt, strikeOf, type StrikeFx } from './strikes';
-import type { RunFrame, Strike } from './types';
-import { BOSS_GAP, LOOK_S, nominalX, U } from './tune';
-import { topAt } from './physics';
+import type { Kind, Pace, SetPieceId } from "../../sim/types";
+import { RunCamera, type CamView } from "./camera";
+import { createChoreo, type Choreo } from "./choreo";
+import { barrierFor, crashKick, createCrash, type CrashView } from "./crash";
+import {
+  createFodder,
+  FODDER_HORIZON,
+  type Fodder,
+  type PathPt,
+} from "./fodder";
+import { createLevel, type LevelStage, type RunLevel } from "./level";
+import {
+  createPlacer,
+  SOUL_REACH,
+  standable,
+  type Placed,
+  type SimFoe,
+} from "./place";
+import {
+  freezeAt,
+  planStrikes,
+  deathAt,
+  strikeOf,
+  type StrikeFx,
+} from "./strikes";
+import type { RunFrame, Strike } from "./types";
+import { BOSS_GAP, FODDER, LOOK_S, nominalX, U } from "./tune";
+import { topAt } from "./physics";
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
 export type DirState = {
@@ -22,6 +40,8 @@ export type DirState = {
   fx: readonly (StrikeFx & { travel?: number })[];
   stage: { index: number; theme: SetPieceId; boss?: string | null };
   cue: { kind: Pace; on: boolean; moving: boolean };
+  /** The stage's boss is slain (it stays on stage only while its death plays). */
+  dead?: boolean;
 };
 export type DirOpts = {
   /** Real seconds since the last frame (clamped by the caller). */
@@ -47,7 +67,49 @@ export type DirFrame = RunFrame & {
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
+  /** The strikes the hero actually performs: each has a body at the blade when it connects (a sim victim delivered
+   *  to the blade, the boss, fodder or a breakable). `strikes` keeps the full plan (soul casts with nobody in reach,
+   *  far spell victims) for the rite and the gore; the hero, the contact light, hitstop and the zoom punch use these. */
+  swings: readonly Strike[];
 };
+
+/** Juice beats (render/juice.ts) for a frame: the blade's contacts at the moment they are presented (not the sim's
+ *  kill time, 0.12–0.35 s earlier), plus the beats with their own timing (Rip bursts, the sacrifice, the boss, a
+ *  knock-back, soul spells). Sim kills, cuts and breaks are left out: the swings present them. */
+export function juiceBeats<
+  F extends {
+    id: number;
+    at: number;
+    kind: string;
+    power: number;
+    order?: number;
+  },
+>(
+  fx: readonly F[],
+  swings: readonly Strike[],
+): Array<
+  F | { id: number; at: number; kind: string; power: number; weight: number }
+> {
+  const out: Array<
+    F | { id: number; at: number; kind: string; power: number; weight: number }
+  > = [];
+  for (const f of fx)
+    if (
+      f.kind !== "slash" &&
+      f.kind !== "break" &&
+      (f.kind !== "kill" || f.order !== undefined)
+    )
+      out.push(f);
+  for (const st of swings)
+    out.push({
+      id: -1 - st.id,
+      at: st.contactAt,
+      kind: "swing",
+      power: st.weight,
+      weight: st.weight,
+    });
+  return out;
+}
 
 /** How wild the traversal gets for each pace: recovery flows, work blocks fly. */
 export const INTENSITY: Record<Pace, number> = {
@@ -69,24 +131,39 @@ export const INTENSITY: Record<Pace, number> = {
 /** It shuffles to keep that gap at most this fast (u/s) beyond the run's own speed: a giant does not glide. */
 const BOSS_V = 2.2;
 /** A boss's body for framing (u): the Archbishop's cutout is 4.6 × 4.3, the elites about 1.7 × 2.5. */
-const bossBox = (id: string) => (id === 'archbishop' ? { w: 4.6, h: 4.3 } : { w: 1.8, h: 2.5 });
+const bossBox = (id: string) =>
+  id === "archbishop" ? { w: 4.6, h: 4.3 } : { w: 1.8, h: 2.5 };
 /** Heavy contacts plant the hero: his run slows to this share of its speed around the contact. */
 const PLANT = 0.3;
 const PLANT_IN = 0.07,
   PLANT_OUT = 0.2;
+/** A strike is judged (swing or not) this long before its wind-up shows; a dropped one may still be taken up while
+ *  this much of its wind-up is left (a kill joined it). */
+const JUDGE_LEAD = 0.02,
+  UPGRADE_LEFT = 0.06;
+/** What the hero does with one planned strike: swing it (a body will be at the blade), and which of its victims a soul
+ *  spell or an allied hound delivers where they stand instead. */
+type Verdict = { swing: boolean; spell: Set<number> };
 const SEED = 0x51ce;
 
 export interface Director {
   frame(s: DirState, t: number, o: DirOpts): DirFrame;
   readonly level: RunLevel;
   readonly choreo: Choreo;
+  /** Presentation-only fodder and breakables (run/fodder.ts). */
+  readonly fodder: Fodder;
   reset(): void;
 }
 
-export function createDirector(seed = SEED): Director {
-  let level: RunLevel = createLevel(seed, [{ index: 0, theme: 'bellyard' }]);
+export function createDirector(
+  seed = SEED,
+  opts: { fodder?: boolean } = {},
+): Director {
+  const withFodder = opts.fodder ?? FODDER;
+  let level: RunLevel = createLevel(seed, [{ index: 0, theme: "bellyard" }]);
   let choreo = createChoreo(level);
   const placer = createPlacer();
+  const fodder = createFodder(seed);
   const camera = new RunCamera();
   let lastT = -Infinity;
   let holdAcc = 0;
@@ -96,7 +173,10 @@ export function createDirector(seed = SEED): Director {
   let lastFx = -1;
   let foes: Placed[] = [];
   const attacked = new Set<number>();
-  let lastStrikes: readonly Strike[] = [];
+  let lastSwings: readonly Strike[] = [];
+  const verdicts = new Map<number, Verdict>();
+  /** Render time of the cold start: hits from before it have no bodies on stage to present. */
+  let startT = 0;
   let bossY = NaN,
     bossX = NaN;
   let cold = true;
@@ -105,12 +185,17 @@ export function createDirector(seed = SEED): Director {
   let crashHold = 0,
     armFor: LevelStage | null = null;
 
-  const stageOf = (s: DirState): LevelStage => ({ index: s.stage.index, theme: s.stage.theme, ...(s.stage.boss ? { boss: s.stage.boss } : {}) });
+  const stageOf = (s: DirState): LevelStage => ({
+    index: s.stage.index,
+    theme: s.stage.theme,
+    ...(s.stage.boss ? { boss: s.stage.boss } : {}),
+  });
 
   function start(s: DirState, t: number) {
     level = createLevel(seed, [stageOf(s)]);
     choreo = createChoreo(level);
     placer.reset();
+    fodder.reset();
     camera.reset();
     attacked.clear();
     holdAcc = 0;
@@ -119,7 +204,9 @@ export function createDirector(seed = SEED): Director {
     stageIndex = s.stage.index;
     lastFx = s.fx.length ? s.fx[s.fx.length - 1].id : -1;
     foes = [];
-    lastStrikes = [];
+    lastSwings = [];
+    verdicts.clear();
+    startT = t;
     bossY = NaN;
     bossX = NaN;
     show = t;
@@ -137,6 +224,9 @@ export function createDirector(seed = SEED): Director {
     get choreo() {
       return choreo;
     },
+    get fodder() {
+      return fodder;
+    },
     reset() {
       cold = true;
     },
@@ -150,20 +240,27 @@ export function createDirector(seed = SEED): Director {
         armFor = stageOf(s);
       }
       const nominal = nominalX(s.travel);
+      // A boss stands in the frame while it lives and while its death plays (the renderer draws it then too).
+      const bossOn =
+        s.stage.boss &&
+        (!s.dead || s.fx.some((f) => f.kind === "boss" && t - f.at < 2.6))
+          ? s.stage.boss
+          : null;
       const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
       const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on ? 1 : 0.75);
       // Hitstop: on a contact the whole presentation holds for the attacker's hold (camera, parallax, hero, foes, the
       // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
       // the choreographer's clock just runs behind it by the holds so far.
       crashHold = Math.max(0, crashHold - dt);
-      const frozen = freezeAt(lastStrikes, t, o.motion).world > 0 || crashHold > 0;
+      const frozen =
+        freezeAt(lastSwings, t, o.motion).world > 0 || crashHold > 0;
       if (frozen) holdAcc += dt;
       else show += dt;
       pt = Math.max(pt, t - holdAcc);
-      const live = foes.filter((f) => f.reaction !== 'dead');
+      const live = foes.filter((f) => f.reaction !== "dead");
       // Heavy contacts plant the stance: the run slows into the blow and picks up after it.
       let plant = 1;
-      for (const st of lastStrikes) {
+      for (const st of lastSwings) {
         if (st.weight < 2) continue;
         const since = t - st.contactAt;
         if (since < -PLANT_IN || since > PLANT_OUT) continue;
@@ -177,7 +274,8 @@ export function createDirector(seed = SEED): Director {
         foes: live.map((f) => ({ x: f.x, y: f.y })),
         plant,
       });
-      if (!frozen) drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
+      if (!frozen)
+        drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
       // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.
       if (armFor) {
         const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);
@@ -190,20 +288,120 @@ export function createDirector(seed = SEED): Director {
       // Thrown back by a foe that got through.
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
-        if (f.kind === 'knock') choreo.knock();
+        if (f.kind === "knock") choreo.knock();
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
-      // Swings (Blade's planner) and the plan bent to meet victims on other tiers.
-      const strikes = planStrikes(s, t, hero, foes);
-      lastStrikes = strikes;
+      // Fodder and breakables between the sim's waves: a body on the blade about every 1.5 s. Stepped before the
+      // strike planner so Impact can read this frame's contacts (`fodderContacts()`).
+      const zoomNow = Math.max(1, camera.u * o.view.px || 1);
+      const viewW = o.view.w / zoomNow;
+      const path: PathPt[] = [];
+      for (let k = 0; k <= Math.round(FODDER_HORIZON * 30); k++) {
+        const at = t + k / 30;
+        const q = choreo.predict(at - holdAcc);
+        path.push({ t: at, x: q.x, y: q.y, grounded: q.grounded });
+      }
+      const extras = !withFodder
+        ? []
+        : fodder.step(
+            {
+              t,
+              dt: frozen ? 0 : dt,
+              frozen,
+              hero: {
+                x: hero.x,
+                y: hero.y,
+                vx: speed > 0 ? Math.max(hero.vx, 0) : 0,
+                grounded: hero.grounded,
+              },
+              path,
+              moving: s.cue.moving && speed > 1,
+              intensity,
+              simFoes: live,
+              swings: lastSwings,
+              viewLeft: camera.x - viewW / 2,
+              viewRight: camera.x + viewW / 2,
+              viewTop: camera.y + (o.view.bottom / 2 - o.view.top) / zoomNow,
+              strikeOf: (id) => strikeOf(id) as Strike | undefined,
+              deathAt: (id) => deathAt(id),
+              hold: !!bossOn,
+            },
+            level,
+          );
+      // Swings (Blade's planner), judged: the hero swings only where a body will be at the blade. A soul cast with
+      // nobody in reach, a far spell victim or a wind-up left from before a cold start is not swung at the air.
+      const strikes = planStrikes(
+        s,
+        t,
+        hero,
+        extras.length ? [...foes, ...extras] : foes,
+      );
+      const judge = (st: Strike): Verdict => {
+        const spell = new Set<number>();
+        const hits = (st as { hits?: readonly number[] }).hits;
+        if (hits?.length && Math.max(...hits) < startT - 1e-6)
+          return { swing: false, spell };
+        if ((st as { boss?: boolean }).boss) return { swing: !!bossOn, spell };
+        const hc = choreo.predict(st.contactAt - holdAcc);
+        const reach = st.reach ?? 1.4;
+        let swing = false;
+        for (const id of st.victims) {
+          if (id < 0) {
+            if (fodder.deliverable(id, st, hc)) swing = true;
+            continue;
+          }
+          const f = foes.find((q) => q.id === id);
+          if (!f || (f.reaction === "dead" && f.reactionS > 0.05)) continue;
+          if (f.spell || f.byAlly) {
+            spell.add(id);
+            continue;
+          }
+          const far = Math.hypot(f.x - (hc.x + reach), f.y - hc.y) > SOUL_REACH;
+          // A soul's far victim is the spell's (or a hound's); any other far victim is dragged in on the chain.
+          if (
+            far &&
+            (st.soul || foes.some((o) => o.ally && Math.abs(o.x - f.x) < 1.6))
+          ) {
+            spell.add(id);
+            continue;
+          }
+          swing = true;
+        }
+        return { swing, spell };
+      };
+      const swings: Strike[] = [];
       for (const st of strikes) {
+        let v = verdicts.get(st.id);
+        if (!v && t >= st.startAt - JUDGE_LEAD)
+          verdicts.set(st.id, (v = judge(st)));
+        else if (v && !v.swing && st.contactAt - t > UPGRADE_LEFT) {
+          const again = judge(st);
+          if (again.swing) verdicts.set(st.id, (v = again));
+        }
+        if (v?.swing) swings.push(st);
+      }
+      lastSwings = swings;
+      if (verdicts.size > 96)
+        for (const id of verdicts.keys())
+          if (!strikes.some((st) => st.id === id)) verdicts.delete(id);
+      // The plan bent to meet a swing's victim on another tier.
+      for (const st of swings) {
         if (attacked.has(st.id) || st.contactAt < t) continue;
         attacked.add(st.id);
-        const v = foes.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead');
-        if (v) choreo.attack(st.id, st.contactAt - holdAcc, v.x, v.y, st.weight);
+        const sp = verdicts.get(st.id)?.spell;
+        // (Fodder comes to the blade on its own; props are judged in reach or not swung.)
+        const v = foes.find(
+          (f) =>
+            st.victims.includes(f.id) &&
+            f.reaction !== "dead" &&
+            !sp?.has(f.id),
+        );
+        if (v)
+          choreo.attack(st.id, st.contactAt - holdAcc, v.x, v.y, st.weight);
       }
-      if (attacked.size > 64) for (const id of attacked) if (!strikes.some((st) => st.id === id)) attacked.delete(id);
-      const viewW = o.view.w / Math.max(1, camera.u * o.view.px || 1);
+      if (attacked.size > 64)
+        for (const id of attacked)
+          if (!strikes.some((st) => st.id === id)) attacked.delete(id);
       foes = placer.place(
         {
           t,
@@ -217,16 +415,20 @@ export function createDirector(seed = SEED): Director {
           predict: (at) => choreo.predict(at - holdAcc),
           deathAt: (id) => deathAt(id) ?? o.deathAt?.(id),
           strikeOf: (id) => strikeOf(id) as Strike | undefined,
+          spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
           viewRight: camera.x + viewW / 2,
         },
         level,
       );
-      let boss: DirFrame['boss'];
-      if (s.stage.boss) {
+      let boss: DirFrame["boss"];
+      if (bossOn) {
         // The boss is a giant a few strides ahead of the hero, never on top of him; it stands on the lowest ground
         // near its x that is not far below the hero's tier.
-        const half = bossBox(s.stage.boss).w / 2;
-        const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1);
+        const half = bossBox(bossOn).w / 2;
+        const want = Math.max(
+          nominal + drift + half + BOSS_GAP,
+          hero.x + half + 1.1,
+        );
         // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap.
         if (Number.isFinite(bossX)) {
           bossX += speed * dt;
@@ -240,25 +442,43 @@ export function createDirector(seed = SEED): Director {
             if (y >= hero.y - 3.6 && (ty === -Infinity || y < ty)) ty = y;
           }
         if (ty === -Infinity) ty = hero.y;
-        bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * dt)) : ty;
+        bossY = Number.isFinite(bossY)
+          ? bossY + (ty - bossY) * (1 - Math.exp(-3 * dt))
+          : ty;
         boss = { x: bx, y: bossY };
       } else bossY = bossX = NaN;
       const land = hero.grounded ? null : choreo.landing();
       // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.
       let target: { x: number; y: number } | undefined;
-      for (const st of strikes) {
+      for (const st of swings) {
         if (st.contactAt < t) continue;
-        const v = foes.find((f) => st.victims.includes(f.id) && f.reaction !== 'dead');
+        const v =
+          foes.find(
+            (f) => st.victims.includes(f.id) && f.reaction !== "dead",
+          ) ??
+          extras.find(
+            (f) => st.victims.includes(f.id) && f.reaction !== "dead",
+          );
         if (v) {
           target = { x: v.x, y: v.y };
           break;
         }
       }
       const ahead = choreo.predict(pt + LOOK_S);
+      // The zoom punch peaks at contact, holds through the world's freeze (a frozen frame must not keep scaling),
+      // then decays.
       let punch = 0;
-      for (const st of strikes) {
-        const since = t - st.contactAt;
-        if (since >= 0 && since < 0.45 && st.weight >= 2) punch = Math.max(punch, 0.035 * (st.weight - 1) * Math.exp(-9 * since));
+      for (const st of swings) {
+        if (st.weight < 2 || t < st.contactAt) continue;
+        const since = Math.max(
+          0,
+          t - st.contactAt - freezeAt([st], st.contactAt, o.motion).world,
+        );
+        if (since < 0.45)
+          punch = Math.max(
+            punch,
+            0.035 * (st.weight - 1) * Math.exp(-9 * since),
+          );
       }
       punch *= Math.max(0, Math.min(1, o.motion));
       const camera_ = camera.update(
@@ -271,10 +491,12 @@ export function createDirector(seed = SEED): Director {
           speed,
           foes,
           shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion),
-          shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)),
+          shakeY:
+            (o.shakeY ?? 0) +
+            0.6 * Math.abs(crashKick(crash.view, show, o.motion)),
           punch,
           frozen,
-          ...(boss && s.stage.boss ? { boss: { ...boss, ...bossBox(s.stage.boss) } } : {}),
+          ...(boss && bossOn ? { boss: { ...boss, ...bossBox(bossOn) } } : {}),
         },
         o.view,
       );
@@ -287,10 +509,11 @@ export function createDirector(seed = SEED): Director {
         level,
         hero,
         strikes,
-        foes,
+        foes: extras.length ? [...foes, ...extras] : foes,
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
-        freeze: Math.max(freezeAt(strikes, t, o.motion).world, crashHold),
+        freeze: Math.max(freezeAt(swings, t, o.motion).world, crashHold),
+        swings,
         punch,
         drift,
         show,

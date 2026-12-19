@@ -57,3 +57,7 @@ export const PX = 3;
 
 /** Blade reach (u) in front of the hero's feet at contact. */
 export const REACH = 1.15;
+
+/** Presentation-only fodder and breakables (run/fodder.ts) on the run. Off until Impact's drawFoe draws the
+ *  `fodder`/`prop` looks and planStrikes cuts them (that commit flips it); tests turn it on per director. */
+export const FODDER = false;

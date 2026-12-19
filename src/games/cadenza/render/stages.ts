@@ -128,7 +128,7 @@ void main() {
 }`;
 const TOWER_HEAD = /* glsl */ `
 varying vec2 vUv; varying vec3 vN; varying float vDepth; varying float vE; varying float vPart; varying float vSeed; varying float vBand; varying float vW; varying float vH;
-vec3 bandCol() { return vBand < 0.5 ? uAcc2 : vBand < 1.5 ? uAcc : mix(uAcc, vec3(1.0), 0.55); }
+vec3 bandCol() { return vBand < 0.5 ? uAcc2 : vBand < 1.5 ? uAcc : mix(uAcc, vec3(1.0), 0.22); }
 `;
 const SKY_VS = /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 function sky(body: string, extra: Record<string, THREE.IUniform> = {}) {
@@ -193,9 +193,15 @@ abstract class BaseStage implements Stage {
   addTo(scene: THREE.Scene) { scene.add(this.near, this.far); }
   removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.near, this.far); if (!keep) this.dispose(); }
   dispose() { disposeObjects(this.near, this.far); }
-  follow(camera: THREE.Camera, fwd: THREE.Vector3) {
+  private pitch = 0; private lastT = -1;
+  follow(camera: THREE.Camera, fwd: THREE.Vector3, t = 0) {
     this.far.position.copy(camera.position);
-    if (fwd.x * fwd.x + fwd.z * fwd.z > 1e-6) this.far.rotation.set(0, Math.atan2(-fwd.x, -fwd.z), 0);
+    // dives pitch the camera down; tip the far set down with it (damped) so the sun / speaker stays clear of the top
+    const dt = this.lastT < 0 ? 1 : Math.min(0.1, Math.max(0, t - this.lastT)); this.lastT = t;
+    const target = Math.max(-0.16, Math.min(0, 0.55 * Math.asin(Math.max(-1, Math.min(1, fwd.y)))));
+    this.pitch += (target - this.pitch) * (1 - Math.exp(-3 * dt));
+    this.far.rotation.order = 'YXZ';
+    if (fwd.x * fwd.x + fwd.z * fwd.z > 1e-6) this.far.rotation.set(this.pitch, Math.atan2(-fwd.x, -fwd.z), 0);
   }
   update(_f: StageFrame) {}
 }
@@ -366,7 +372,7 @@ void main() {
   else {
     float tip = 1.0 - smoothstep(lw, lw * 2.0, dv);
     float face = abs(vN.x) > 0.5 ? 0.45 : 1.0; // the two faces read as a solid
-    float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / 22.0) * face;
+    float side = (1.0 - smoothstep(lw * 0.5, lw * 1.2, du)) * max(0.0, 1.0 - dv / mix(22.0, 45.0, uBuild)) * face; // the build's outlines reach further: teeth closing in
     // LED tiles burning hottest at the free end, reaching further with the band; dark in the build (wireframe teeth
     // closing in), flooding on the drop; near bars calmer
     float led = step(0.25, fract(dv / 1.2)) * step(0.15, fract(vUv.x * max(1.0, floor(vW / 3.0)))) * step(lw * 2.0, du)

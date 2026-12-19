@@ -65,7 +65,7 @@ void main() {
   vec2 cell = vec2(vUv.x * w / cw, vUv.y * vSize.y / 3.0);
   vec2 f = fract(cell), id = floor(cell);
   float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
-  win = mix(win, 0.2, smoothstep(0.35, 0.8, max(fwidth(cell.x), fwidth(cell.y)))); // sub-pixel windows: their average, no moire
+  win = mix(win, 0.2, smoothstep(0.2, 0.55, max(fwidth(cell.x), fwidth(cell.y)))); // sub-pixel windows: their average, no moire
   float r0 = h2(id), r1 = fract(r0 * 37.17 + 0.13), r2 = fract(r0 * 91.31 + 0.71);
   float flick = uArt > 0.5 ? 0.85 + 0.15 * r1 : 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
   float rnd = step(0.62 - 0.3 * uDrop * uArt, r0);
@@ -86,7 +86,7 @@ void main() {
   float hueA = fract(vSeed + uTime * 0.15);
   vec3 acc = uAcid > 0.0 ? mix(uAcc, hue2rgb(uArt > 0.5 ? 0.5 + 0.45 * hueA : hueA), uAcid * 0.8) : uAcc; // art: cyan..pink only (green is the gauge's)
   float burn = mix(1.0, mix(0.35, 1.0, smoothstep(level - 0.45, level, up)), uArt); // art: the top of the meter burns, lower floors dim
-  float edgeK = uArt > 0.5 ? (0.15 + 1.8 * vStretch) * mix(0.45, 1.0, nearK) : 0.5 + vStretch * 1.5; // art: stretching towers wear the lit edge
+  float edgeK = uArt > 0.5 ? (0.06 + 1.8 * vStretch) * mix(0.45, 1.0, nearK) * (1.0 - 0.75 * smoothstep(260.0, 520.0, vDepth)) : 0.5 + vStretch * 1.5; // art: stretching towers wear the lit edge
   vec3 c = vec3(0.012, 0.012, 0.02) + (warm * win * on * flick * 0.9 * burn + vec3(1.0, 0.95, 0.85) * win * peak * uArt * 0.7) * lights
     + (acc * edge * edgeK + uAcc2 * cap * (0.6 + 2.0 * uBeat)) * glow
     + vec3(1.0, 0.95, 0.9) * (win * 2.5 + edge * 1.5) * vWave // the white-hot ring of the front
@@ -151,7 +151,7 @@ void main() {
   a *= uArt > 0.5 ? abs(vNv.z) * smoothstep(30.0, 140.0, vDepth) * (1.0 - smoothstep(0.0, 0.5, uBuild)) * (1.0 + 0.6 * uDrop + 1.2 * uFlash)
     : pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
   vec3 col = uArt > 0.5 ? mix(uAcc2, uAcc, uOdd) : uCol;
-  gl_FragColor = vec4(col * a * (uArt > 0.5 ? 0.3 + 0.5 * uDrop : 0.35), 1.0);
+  gl_FragColor = vec4(col * a * (uArt > 0.5 ? 0.45 + 0.5 * uDrop : 0.35), 1.0);
 }`;
 
 export class City {
@@ -207,7 +207,7 @@ export class City {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
       // art: a real searchlight, narrow at the lamp and fanning out as it fades (classic: wide at the base). Kept
       // slim and single-sided: a fat double-sided additive cone filled a quarter of the screen twice over
-      const beam = new THREE.Mesh(art ? new THREE.CylinderGeometry(11, 1.2, 380, 12, 1, true).translate(0, 190, 0) : new THREE.CylinderGeometry(1.5, 22, 520, 16, 1, true).translate(0, 260, 0),
+      const beam = new THREE.Mesh(art ? new THREE.CylinderGeometry(14, 1.2, 520, 12, 1, true).translate(0, 260, 0) : new THREE.CylinderGeometry(1.5, 22, 520, 16, 1, true).translate(0, 260, 0),
         shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col }, uOdd: { value: i % 2 } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: art ? THREE.FrontSide : THREE.DoubleSide }));
       this.beams.push(beam);
     }
@@ -266,12 +266,15 @@ export class City {
     this.ring.lookAt(camera.position);
     this.right.set(-this.flat.z, 0, this.flat.x);
     for (let i = 0; i < this.beams.length; i++) {
-      const b = this.beams[i], side = i % 2 ? 1 : -1, ahead = 200 + (i >> 1) * 140;
-      b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * (140 + 30 * (i >> 1)));
-      b.position.y -= 60;
+      const b = this.beams[i], side = i % 2 ? 1 : -1, k = i >> 1;
+      // art: lamps in the corridor over the road far ahead (the only sky a canyon of towers has); classic: off to the sides
+      const ahead = this.art ? 520 + k * 130 : 200 + k * 140, lateral = this.art ? 26 + 22 * k : 140 + 30 * k;
+      b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * lateral);
+      b.position.y -= this.art ? 20 : 60;
       const sweep = this.art ? 1 - 0.85 * Math.max(0, (U.uDrop.value - 0.35) / 0.65) : 1; // the drop snaps them up into the sky together
       b.visible = !this.art || U.uBuild.value < 0.5; // dark in the build: skip the fill entirely
-      b.rotation.set(0.45 * Math.sin(t * 0.5 + i) * sweep, 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side * sweep);
+      const splay = this.art ? side * (0.18 + 0.1 * k) * (1 - sweep) : 0; // ...splayed into a fan over the vanishing point
+      b.rotation.set(0.45 * Math.sin(t * 0.5 + i) * sweep, 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side * sweep + splay);
     }
   }
   addTo(scene: THREE.Scene) { scene.add(this.group, this.sky, this.ring, ...this.beams); }

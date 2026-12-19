@@ -398,7 +398,7 @@ export class CadenzaRenderer implements GameRenderer {
     // Lancer / Manta waveform ribbons (art pass)
     if (s.art && hasRibbons(s.ship)) {
       if (this.ribbons?.craft !== this.craft) this.ribbons = new ShipRibbons(this.craft, s.ship as 'lancer' | 'manta'); // an old craft took its ribbons with it
-      this.ribbons.update(dt, fx);
+      this.ribbons.update(dt, fx, rollNow);
     } else if (this.ribbons) { if (this.ribbons.craft === this.craft) this.ribbons.remove(); this.ribbons = undefined; }
     this.musicFx?.({ degrade: under, ...(s.mixer ? { bands: s.mixer.levels } : {}) });
 

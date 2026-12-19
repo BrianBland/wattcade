@@ -71,7 +71,7 @@ void main() {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
   c = max(mix(vec3(luma), c, uSat), vec3(0.0)) * uGain + uLift; // per-stage grade (art pass)
   c = mix(c, vec3(luma) * (1.0 - 0.35 * uGray), min(1.0, uGray * 1.1));
-  c *= 1.0 - (uScan + 0.25 * uGray) * (0.5 + 0.5 * sin(vUv.y * 900.0));
+  c *= 1.0 - (uScan + 0.25 * uGray) * abs(fract(vUv.y * 143.24) - 0.5) * 2.0; // scanlines (a triangle wave: no per-pixel sin)
   float n = rnd(gl_FragCoord.xy) - 0.5;
   c *= 1.0 + n * 0.08; // film grain on the light, not lifted blacks
   c += n * 0.12 * uGray; // the failing signal's snow

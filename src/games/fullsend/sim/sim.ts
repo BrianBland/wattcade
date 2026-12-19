@@ -207,6 +207,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     spoolS: T.num('spoolS', 2.5, 0.5, 8, 0.25, 'Seconds for the rocket to spool toward the speed your power asks for'),
     cruiseCap: T.num('cruiseCap', 0.85, 0.5, 1.5, 0.05, 'Outside sprints, power above this FTP fraction adds no speed (recovery stays recovery)'),
     warmBuildS: T.num('warmBuildS', 75, 0, 240, 5, 'The last seconds of the warm-up ask you to build to tempo (zone 2–3), so the first sprint is not off cold legs (0 = off)'),
+    spinUpS: T.num('spinUpS', 8, 0, 30, 1, 'The last seconds before GO ask for cadence (spinUpRpm) on the rpm readout: a sprint from a spinning gear jumps faster (0 = off)'),
+    spinUpRpm: T.num('spinUpRpm', 90, 60, 120, 1, 'Cadence asked for in the last seconds before GO'),
     approachS: T.num('approachS', 20, 5, 60, 1, 'Seconds of warning before each sprint'),
     tourScale: T.num('tourScale', 1, 0.1, 2, 0.05, 'Scales warm-up, recovery and cool-down lengths (not the sprints)'),
     gravity: T.num('gravity', 28, 9.8, 160, 1, 'Game gravity (m/s²) for leaps: lower = longer, higher jumps'),
@@ -1160,7 +1162,11 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       if (phase === 'effort' && s && piece) {
         return { ...base, targetZone: { min: powerZone(piece.th[0]), max: 5, label: piece.title, source: 'power' } };
       }
-      if (phase === 'approach' && piece) return { ...base, targetZone: { min: 1, max: 3, label: `Get ready: ${piece.title}` } };
+      if (phase === 'approach' && piece) {
+        // the last seconds before GO: legs up to speed first, so the jump is watts and not a grind (cadenceSpool pays it back)
+        const spin = phaseS() - phaseT <= tun.spinUpS();
+        return { ...base, targetZone: { min: 1, max: 3, label: `Get ready: ${piece.title}` }, ...(spin ? { targetCadence: { min: tun.spinUpRpm(), label: 'Spin up' } } : {}) };
+      }
       const fs = forkSet(), fw = forkWindow();
       // the route buttons show only while they pick a route: on the road (in the air ◀ ▶ lean) with the fork open
       if (fs >= 0 && tour.sets[fs].alt && !opts.forks && mode === 'road' && phaseT >= fw[0] && phaseT < fw[1]) {

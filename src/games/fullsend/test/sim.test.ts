@@ -348,6 +348,21 @@ describe('hud honesty', () => {
     expect(labels).toEqual(['Warm-up', 'Warm-up: build']);
     expect(buildTicks).toBeGreaterThan(30 * 60);
   });
+  it('the last seconds of every approach ask for cadence, and only then', () => {
+    const { s, snap } = mk({ tour: 'quick' });
+    let asked = 0, early = 0, approaches = 0, prev = '';
+    for (let i = 0; i < 30 * 60 * 12; i++) {
+      s.step(1);
+      const q = snap() as Q & { next: { inS: number } | null }, h = s.sim.hud!();
+      if (q.phase === 'approach' && prev !== 'approach') approaches++;
+      prev = q.phase;
+      if (q.phase !== 'approach') { if (h.targetCadence) expect(h.targetCadence.label).not.toBe('Spin up'); continue; }
+      if (h.targetCadence) { asked++; expect(h.targetCadence.min).toBe(90); expect(q.next!.inS).toBeLessThanOrEqual(8.001); } else { early++; expect(q.next!.inS).toBeGreaterThan(7.9); }
+    }
+    expect(approaches).toBeGreaterThanOrEqual(3);
+    expect(asked).toBeGreaterThan(approaches * 7 * 30);
+    expect(early).toBeGreaterThan(asked);
+  });
 });
 
 describe('setup screen and saves', () => {

@@ -99,5 +99,8 @@ export class Gauge {
     tick(g.ceil, CEIL, g.state === 'over' ? 1.3 + 0.5 * Math.sin(t * 14) : 0.75);
     (this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     (this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    // the art rail's uv moves with the fill too (a draw before the first update, e.g. the load warm-up, uploaded zeros:
+    // the whole wall then lit as a slab)
+    const uv = this.mesh.geometry.getAttribute('aUv') as THREE.BufferAttribute | undefined; if (uv) uv.needsUpdate = true;
   }
 }

@@ -34,6 +34,8 @@ import { nextFrame } from '../../kit/sliced';
  * (or shatter), acid colour in drops. All shaders share the uniforms in look.ts; this file just drives them.
  */
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+/** Half-width (m) of a speed streak at its head; the tail tapers to a fifth of it. */
+const STREAK_W = 0.045;
 
 export class CadenzaRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer; private post?: Post;
@@ -62,7 +64,7 @@ export class CadenzaRenderer implements GameRenderer {
   private craftKind: ShipId = 'triad'; private craftAs?: ShipId;
   /** Launch exit burst (0..1 by rating, decays), and queued fireworks [time, kind]. */
   private launchKick = 0; private fireworks: Array<{ at: number; c: THREE.Color }> = []; private lastRecap = -2; // -2 = not primed (never replay a recap on mount)
-  private streaks?: THREE.LineSegments; private streakPos = new Float32Array(0);
+  private streaks?: THREE.Mesh; private streakPos = new Float32Array(0); private streakQuad = new Float32Array(0);
   private hue = 200; private hueTarget = 200; private lastZone = -1; private lastCue = -1; private lastT = now(); private lastX = 0; private bank = 0;
   private degradation: Degradation = { belowS: 0, level: 0 }; private lastP = 0;
   private steering = new SteeringInterpolation();
@@ -127,8 +129,16 @@ export class CadenzaRenderer implements GameRenderer {
   private buildStreaks() {
     const n = 110; this.streakPos = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) this.respawnStreak(i, -Math.random() * 140);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.streakPos, 3));
-    this.streaks = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    // tapered quads, not 1 px lines (a hairline is half a CSS pixel on a retina screen and reads as a scratch)
+    this.streakQuad = new Float32Array(n * 12);
+    const col = new Float32Array(n * 12), idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      col.set([1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0], i * 12); // bright head, fading tail
+      const v = i * 4; idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.streakQuad, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx);
+    this.streaks = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }));
     this.streaks.frustumCulled = false;
     this.camera.add(this.streaks);
   }
@@ -377,13 +387,17 @@ export class CadenzaRenderer implements GameRenderer {
 
     // speed streaks (stronger in drops / Overdrive / tunnels, and a burst out of a launch)
     this.launchKick = Math.max(0, this.launchKick - dt * 0.6);
-    const sl = this.streaks!, sm = sl.material as THREE.LineBasicMaterial;
+    const sl = this.streaks!, sm = sl.material as THREE.MeshBasicMaterial;
     sm.opacity = Math.min(0.95, (drop ? 0.35 : 0.1) + (s.overdrive ? 0.35 : 0) + this.fr.tunnel * 0.25 + 0.6 * this.launchKick) * (s.menu ? 0 : fx * fx);
     sm.color.copy(U.uAcc2.value).lerp(this.white, 0.5 + 0.4 * this.launchKick);
     for (let i = 0; i < this.streakPos.length / 6; i++) {
       const step = speed * (1.6 + 2.5 * this.launchKick) * dt, z = this.streakPos[i * 6 + 2] + step;
       if (z > 2) this.respawnStreak(i, -130 - Math.random() * 20);
       else { this.streakPos[i * 6 + 2] = z; this.streakPos[i * 6 + 5] += step; }
+      // widen across the radial direction (perpendicular to both the streak and the line of sight)
+      const x = this.streakPos[i * 6], y = this.streakPos[i * 6 + 1], k = STREAK_W / Math.max(0.01, Math.hypot(x, y));
+      const tx = -y * k, ty = x * k, z0 = this.streakPos[i * 6 + 2], z1 = this.streakPos[i * 6 + 5];
+      this.streakQuad.set([x - tx, y - ty, z0, x + tx, y + ty, z0, x - tx * 0.2, y - ty * 0.2, z1, x + tx * 0.2, y + ty * 0.2, z1], i * 12);
     }
     (sl.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 

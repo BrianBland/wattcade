@@ -10,9 +10,9 @@ const painter = createPainter({ motion });    // render/paint/index.ts; await pa
 // each frame
 if (stage.resize(cssW, cssH, px, insets.bottom)) painter.resize(stage.stage);
 const g = stage.begin(), v = stage.view(frame.camera);
-painter.back(g, frame, state, v.toScreen);    // sky, plates, near silhouettes, level, chains/bells/banners/flames
+painter.back(g, frame, state, v.toScreen);    // sky, plates, shafts, play band, level, props, light pools
 /* actors: hero, foes, effects in the same g (u = v.u art px per unit) */
-painter.front(g, frame, state, v.toScreen);   // shafts, light pass, ground fog, weather, foreground, grade, vignette
+painter.front(g, frame, state, v.toScreen);   // ground fog, weather, foreground, grade, vignette (nothing additive)
 stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale with shake + roll; HUD on top
 ```
 - `viewOf` snaps the world origin to whole art pixels; keep `zoom / px` an integer (u = art px per unit) so baked
@@ -52,6 +52,31 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   Measured on the world harness (one frame per look): mean hue went from 271–343° everywhere to 238/229/357/18/189/
   277/339/20°, pixels under 20 % luma 32–92 %. `paint.test.ts` asserts pairwise OKLab distance > 0.07 on the wash.
 
+## Play band (iter-3 review #1, "violet on a violet cathedral")
+- `band.ts`: before the level is blitted, the backdrop behind the actor tier is mixed toward the district's dark
+  (`look.abyss`) so the hero and foes read as light and colour on dark; the sky, the god and the plates above keep
+  their glow. `bandProfile` gives the band's core top per stage column: `BAND_H` 2.1 u over every platform top in
+  view, `BAND_SIDE` 0.6 u past its ends, slope-limited (`BAND_SLOPE` 1.25 px/px) so a ledge's band ramps down to the
+  floor's (no box edges in mid-air); walls and pillars rising out of the view raise nothing. It fades up over
+  `BAND_FADE` 0.9 u in three stacked flat levels with 2-row checker seams, filled as runs of whole-pixel rects (no
+  stage read-back, no blend modes). Strength per district in `values.ts` `BAND` (cathedral plates 0.6, others
+  0.4–0.5); a cathedral plate set always uses the cathedral strength.
+- Lights whose source sits inside the band (candles on a platform, a lamp behind the hero) are dimmed with it
+  (`band.dim`, 1 − 0.7·a), so they don't relight what it darkened.
+- Measured (contrast probe below, seed 7 + seed 3 + rand20 moments): the background behind the hero went from OKLab
+  L 0.26–0.50 to ~0.22–0.31; see `out/ripcord/v3-evidence/paint4/README.md` for the table.
+
+## Pixel light (iter-3 review #6, "stacked flat light discs"; cohesion)
+- `light.ts`: every light, haze and fade is a few FLAT bands with a 1–2 px ordered-dither seam (`quantize`), baked
+  at its final pixel size and blitted 1:1. Pools (`poolCanvas`): 3 bands for flames (a pale hot core), 2 faint ones
+  for window spill; the outer band dissolves into ordered dither, so no light ends in a flat disc. Flame pools are
+  half the old glow radius (a row of candles no longer merges into one cloud); window spill is `max(w, h)·0.7 + 0.5`.
+- Gradients: `fadeFill` (a cached 64 px stepped-fade pattern) replaces every canvas gradient: backdrop veils and
+  banks, the near layer's haze, the faces' fall into the abyss and stand shade, crag/support/deck shading. God rays,
+  shafts, ground fog and the vignette are stepped canvases. `light.test.ts` fails if `create*Gradient` reappears.
+- Order: shafts (back, under the band) → band → level → anims → light pools → foot pool / prop flames / contacts →
+  actors → front (fog, weather, foreground, grade, vignette). Nothing additive is drawn over the actors any more.
+
 ## Look rules
 - **Value structure** (review #7, `values.ts`): each depth has its own value range, graded once per sheet at load
   (`warmPlates()` in ready()): far plate = the brightest band (sky glow in the district's air, accents kept),
@@ -64,7 +89,7 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 - Stained glass is deep jewel tones (no pastel or pale-yellow grounds); car windows sit in dark iron so the train reads
   as a silhouette with glowing panes (target 04).
 - **Light split with Impact (agreed)**: the rig draws the hero's rim light (no backlight disc since iter 3); Paint
-  draws the environment: a warm pool on the surface under his feet and a small light (≤ 1 u, 0.22 s) on the stage
+  draws the environment (all pixel pools, behind the actors): a warm pool on the surface under his feet and a small light (≤ 1 u, 0.22 s) on the stage
   behind a victim at `hero.x + strike.reach`, only when one of the strike's victims is in `frame.foes` (none on air;
   Impact's silhouette flash is the hit). Flame-carrying breakables (`FoePlace.prop` candelabra / lantern / reliquary)
   get the static candles' hot-core light behind them in the district's lamp colour (`PROP_LIGHT`), flickering, flaring
@@ -77,7 +102,9 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   (`shownSince`: render time minus the hitstop held since the contact), so it holds through the freeze. Check:
   `dev/ripcord-world.html?...&freeze=1&hero=0` must give pixel-identical consecutive frozen frames (0 px in all looks).
   The opt-in probe `globalThis.__ripcordProbe = []` logs [freeze, clock, shakeX, shakeY, roll, zoom] per frame and
-  `__ripcordStage` holds the unshaken stage canvas, for frame-diff evidence in the game.
+  `__ripcordStage` holds the unshaken stage canvas, for frame-diff evidence in the game. The same probe keeps
+  `__ripcordBack` (the stage after back()), `__ripcordActors` (before front()) and `__ripcordHeroBox` (the hero's
+  body box in stage px, sword excluded): actors minus back masks the hero for hero-vs-background contrast.
 - The foreground strip is pinned to the bottom of the play area (short posts, rails, rubble), never under the HUD.
 - Ground masses (floor, ledge, bridge) fall off into the abyss; walls and pillars stand on floors, so they get only a
   soft cornice shadow and a gentle darkening to their foot (`standShade`). Faces break their tiling with patches.
@@ -86,8 +113,9 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 
 ## Cost
 - Headless Chromium (SwiftShader), 1180x820, px 3, u 36, GPU flushed, 900 frames at 14 u/s
-  (`window.__bench(n)` in `dev/ripcord-world.html`, which also reports the worst frame): back + front 0.7 ms mean,
-  worst frame 2.4–3.1 ms across districts (was 3.0–4.0 with whole-chunk bakes). A chunk is 2.6–3.4 ms of bake in all;
+  (`window.__bench(n)` in `dev/ripcord-world.html`, which also reports the worst frame): back + front 0.95–1.3 ms
+  mean, worst frame 2.8–4.2 ms across districts (iter 3: 0.64–0.68 / 2.4–4.0). The band is ~0.45 ms of that on
+  SwiftShader (CPU fills of ~3 x 60k px); a light pool or fade sprite is built once per (colour, size). A chunk is 2.6–3.4 ms of bake in all;
   the heaviest single step is a train car (~1.4 ms, its glass panes). Plate grading is ~14 sheets once in ready().
   Per-pixel work goes through ImageData (`kit.pixels`), and the tile atlas is read back once, never per tile.
 
@@ -96,3 +124,10 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 grammar and the stage theme, e.g. `district=roofs&theme=rooftops`); `window.__advance(ms)` for strip captures.
 `&freeze=1` makes 6 of every 30 frames a hitstop (camera and hero held, `frame.t` running), `&hero=0` leaves the hero
 out, `&props=1` stands candelabra / lantern / reliquary props ahead and breaks them as the hero passes.
+
+## Not the painter's
+- The red vertical lines at ledge edges (iter-3 review #10: 420 r064 x≈37/1025, seed-3 875 r089) are not baked: they
+  are absent from `__ripcordBack` and appear in the actor tier. They are Bestiary's gore wall smears
+  (`rig/foeGore.ts` `drawBack`, `vert` decals #ff3054/#ff5a74, 2 px wide): many splats land on the same wall face
+  at the same x and stack into one long red stroke. Fix belongs to Bestiary (jitter x per splat, cap per face, or
+  darken them to the wall's blood ramp); Run can also keep bodies from slamming the same face repeatedly.

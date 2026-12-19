@@ -80,6 +80,20 @@ const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> =
   },
 };
 
+/** The play band behind the actors (band.ts): how far the backdrop there mixes toward the district's dark (value
+ *  and chroma drop together). The violet cathedral, whose plates glow brightest behind the hero, is pulled down
+ *  hardest; daybreak, the lightest key, keeps more of its dawn. */
+export const BAND: Record<DistrictKey, { a: number }> = {
+  bellyard: { a: 0.5 },
+  kennel: { a: 0.46 },
+  market: { a: 0.48 },
+  foundry: { a: 0.42 },
+  ossuary: { a: 0.48 },
+  cathedral: { a: 0.6 },
+  rooftops: { a: 0.48 },
+  daybreak: { a: 0.4 },
+};
+
 export function gradeOf(d: DistrictKey, layer: 'far' | 'mid'): Grade {
   const base = layer === 'far' ? FAR : MID;
   return { ...base, ...(TWEAK[d]?.[layer] ?? {}) };

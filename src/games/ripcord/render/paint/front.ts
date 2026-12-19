@@ -163,6 +163,7 @@ export class Atmosphere {
     since: (at: number) => number,
     t: number,
     m: number,
+    dim: (x: number, y: number) => number = () => 1,
   ) {
     const { look } = scene;
     const u = v.u;
@@ -196,7 +197,7 @@ export class Atmosphere {
       const [lx, ly] = v.toScreen(f.x, f.y + L.y);
       const R = u * L.r;
       if (lx + R < 0 || lx - R > s.w || ly + R < 0 || ly - R > s.h) continue;
-      g.globalAlpha = Math.min(1, k * 0.62);
+      g.globalAlpha = Math.min(1, k * 0.62 * dim(lx, ly));
       this.pool(g, L.c === 'glow' ? look.glow : L.c, lx, ly, R * 0.5, R * 0.5, 3, true);
     }
     // sword contacts: a small light on the stage behind the victim, only where the blade meets a body that is on
@@ -277,14 +278,14 @@ export class Atmosphere {
 
   /** The light pass, behind the actors and over the level: a pixel pool at every window, torch, candle and lamp.
    *  Flames flicker in alpha; windows are a faint two-band spill (their panes are already lit). */
-  lights(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number) {
+  lights(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number, dim: (x: number, y: number) => number = () => 1) {
     g.globalCompositeOperation = 'lighter';
-    for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m);
+    for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m, dim);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   }
 
-  private light(g: G, L: Light, v: View, s: Stage, t: number, m: number) {
+  private light(g: G, L: Light, v: View, s: Stage, t: number, m: number, dim: (x: number, y: number) => number) {
     const [x, y] = v.toScreen(L.x, L.y);
     const R = L.r * v.u;
     if (x + R < 0 || x - R > s.w || y + R < 0 || y - R > s.h) return;
@@ -295,7 +296,7 @@ export class Atmosphere {
     }
     // flames throw a tight pool (a row of candles must not merge into one cloud); windows a faint wider spill
     const win = L.kind === 'window';
-    g.globalAlpha = Math.min(1, k * (win ? 0.3 : 0.5));
+    g.globalAlpha = Math.min(1, k * (win ? 0.3 : 0.5) * dim(x, y));
     const r = win ? R * 0.8 : R * 0.5;
     this.pool(g, L.c, x, y, r, r, win ? 2 : 3, !win);
   }

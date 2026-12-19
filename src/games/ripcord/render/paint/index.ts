@@ -7,6 +7,7 @@ import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmPlates } from './art';
 import { Backdrop, type PlateHook } from './back';
 import { Atmosphere } from './front';
+import { PlayBand } from './band';
 import { clearFades } from './light';
 import { release } from './kit';
 import { LOOKS } from './palette';
@@ -85,6 +86,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   const backdrop = new Backdrop();
   const prevBackdrop = new Backdrop();
   const atmos = new Atmosphere();
+  const band = new PlayBand();
   const chunks = new Map<string, ChunkArt>();
   let fade: HTMLCanvasElement | null = null;
   let scene: Scene | null = null;
@@ -183,7 +185,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     return out;
   }
 
-  /** The level: bake what is on screen (and ahead), then `behind` (the stained-glass shafts, which must sit
+  /** The level: bake what is on screen (and ahead), then `behind` (the shafts and the play band, which must sit
    *  under the solids), then blit the solids and their animated props. */
   function drawLevel(g: G, v: View, frame: RunFrame, s: State, behind: (solids: LevelChunk['solids']) => void) {
     if (!stage) return;
@@ -296,9 +298,13 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         }
         backdrop.draw(g, stage, v, scene, progress, t, m, plate);
       }
-      drawLevel(g, v, frame, s, () => atmos.shafts(g, stage!, v, visible, t, m));
-      atmos.lights(g, stage, v, visible, t, m);
-      atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m);
+      drawLevel(g, v, frame, s, (solids) => {
+        atmos.shafts(g, stage!, v, visible, t, m);
+        band.draw(g, stage!, scene!.set === 'cathedral' ? 'cathedral' : scene!.district, scene!.look.abyss, solids, v.toScreen, v.u);
+      });
+      const dim = (x: number, y: number) => band.dim(x, y);
+      atmos.lights(g, stage, v, visible, t, m, dim);
+      atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m, dim);
       snap(g, '__ripcordBack');
       void DEPTH;
       void playH;
@@ -315,6 +321,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       backdrop.dispose();
       prevBackdrop.dispose();
       atmos.dispose();
+      band.dispose();
       clearFades();
       for (const a of chunks.values()) release(a.canvas);
       chunks.clear();

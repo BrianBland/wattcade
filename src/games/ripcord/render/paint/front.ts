@@ -23,8 +23,10 @@ export class Atmosphere {
       cv = makeCanvas(S, S),
       g = cv.getContext('2d')!;
     const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-    gr.addColorStop(0, soft ? rgba(c, 0.45) : rgba(mix(c, '#ffffff', 0.35), 0.9));
-    gr.addColorStop(0.18, rgba(c, soft ? 0.36 : 0.55));
+    // a window's own glass is already lit, so its glow is hollow: it spills round the frame and onto the wall
+    // without washing the colour out of the panes
+    gr.addColorStop(0, soft ? rgba(c, 0.06) : rgba(mix(c, '#ffffff', 0.35), 0.9));
+    gr.addColorStop(soft ? 0.26 : 0.18, rgba(c, soft ? 0.34 : 0.55));
     gr.addColorStop(0.5, rgba(c, 0.16));
     gr.addColorStop(1, rgba(c, 0));
     g.fillStyle = gr;

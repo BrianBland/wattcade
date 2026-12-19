@@ -217,7 +217,8 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   // light from above and the left, falling smoothly into the dark (baked once, so a real gradient is free)
   rect(g, look.stone[4], x0, tMin, 1, Math.round(uc * 1.2));
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, tMin, 1, bot - tMin);
-  fallOff(g, look, x0, tMin, x1 - x0, bot - tMin, uc);
+  if (b.kind === 'wall' || b.kind === 'pillar') standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
+  else fallOff(g, look, x0, tMin, x1 - x0, bot - tMin, uc);
   g.restore();
   // cap, moss, underside
   if (stepped) {
@@ -293,6 +294,18 @@ function fallOff(g: G, look: Look, x: number, y: number, w: number, h: number, u
     g.fillStyle = look.abyss;
     g.fillRect(x, y + fall, w, h - fall);
   }
+}
+
+/** Walls and pillars stand on the floor rather than over the abyss: a soft shadow under the cornice and a gentle
+ *  darkening toward the foot keep their stonework readable all the way down. */
+function standShade(g: G, look: Look, x: number, y: number, w: number, h: number) {
+  const gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, rgba(look.abyss, 0.3));
+  gr.addColorStop(Math.min(0.5, 6 / Math.max(1, h)), rgba(look.abyss, 0.08));
+  gr.addColorStop(0.6, rgba(look.abyss, 0.22));
+  gr.addColorStop(1, rgba(look.abyss, 0.5));
+  g.fillStyle = gr;
+  g.fillRect(x, y, w, h);
 }
 
 function flutes(c: Ctx, x0: number, x1: number, top: number, bot: number) {
@@ -823,32 +836,39 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
   }
   g.fillStyle = lead;
   if (split) g.fillRect(mid, top + Math.round(pointH * 0.55), 1, h);
-  // a leaded rose in the head: six petals in alternating colours round a lit hub
-  const cy = top + Math.round(pointH * 0.45);
-  if (w >= 7) {
-    const R = Math.max(2, Math.round(w * 0.24)),
-      cxr = x + w / 2;
-    for (let yy = Math.floor(cy - R - 1); yy <= cy + R + 1; yy++)
-      for (let xx = Math.floor(cxr - R - 1); xx <= cxr + R + 1; xx++) {
-        const dx = xx + 0.5 - cxr,
-          dy = yy + 0.5 - cy,
-          d = Math.hypot(dx, dy);
-        if (d > R + 1) continue;
-        const a = Math.atan2(dy, dx);
-        let col: string;
-        if (d > R || (d > 1.6 && Math.abs(Math.sin(a * 3)) < 0.9 / d)) col = lead;
-        else if (d <= 1.6) col = look.lit[2];
-        else col = mix(Math.floor((a + Math.PI) / (Math.PI / 3)) % 2 ? acc1 : ground, '#fff6e0', 0.15);
-        g.fillStyle = col;
-        g.fillRect(xx, yy, 1, 1);
-      }
-  }
+  // a leaded rose in the head
+  if (w >= 7) rose(g, look, x + w / 2, top + Math.round(pointH * 0.45), Math.max(2, Math.round(w * 0.24)), [ground, acc1, acc2], lead);
   // sparkles where the light comes through hottest
   for (let i = 0; i < Math.max(1, (w * h) / 220); i++) rect(g, '#fff6e0', irange(r, x + 1, x + w - 2), irange(r, top + Math.round(pointH * 0.5), base - Math.round(h * 0.35)), 1, 1);
   g.restore();
 }
 
 // ---------- features ----------
+
+/** A leaded rose: an outer ring of petals in two alternating colours (12 when there is room), an inner ring of six
+ *  in a third, lead spokes and rings, a lit hub, dimming toward the bottom like the lights below it. */
+function rose(g: G, look: Look, cx: number, cy: number, R: number, cols: readonly string[], lead: string) {
+  const inner = R >= 5 ? R * 0.55 : 0,
+    outerN = R >= 5 ? 12 : 6;
+  for (let yy = Math.floor(cy - R - 1); yy <= cy + R + 1; yy++)
+    for (let xx = Math.floor(cx - R - 1); xx <= cx + R + 1; xx++) {
+      const dx = xx + 0.5 - cx,
+        dy = yy + 0.5 - cy,
+        d = Math.hypot(dx, dy);
+      if (d > R + 1) continue;
+      const a = Math.atan2(dy, dx) + Math.PI;
+      let col: string;
+      if (d > R) col = lead;
+      else if (d <= 1.6) col = look.lit[2];
+      else if (inner && Math.abs(d - inner) < 0.6) col = lead;
+      else if (d > inner) {
+        col = Math.abs(Math.sin((a * outerN) / 2)) < 0.9 / d ? lead : Math.floor(a / ((Math.PI * 2) / outerN)) % 2 ? cols[1] : cols[0];
+      } else col = Math.abs(Math.sin(a * 3)) < 0.9 / d ? lead : cols[2];
+      if (col !== lead) col = mix(mix(col, '#fff6e0', 0.14), look.abyss, Math.max(0, dy / R) * 0.25);
+      g.fillStyle = col;
+      g.fillRect(xx, yy, 1, 1);
+    }
+}
 
 function window_(c: Ctx, f: Feature) {
   const { g, look, uc } = c;
@@ -866,13 +886,10 @@ function window_(c: Ctx, f: Feature) {
     glassPane(c, x + w - hw, base, hw, Math.round(h * 0.62), f.id + 5);
     const rr = Math.round(w * 0.36);
     const cy = base - Math.round(h * 0.78);
-    disc(g, look.stone[3], x + w / 2, cy, rr + 1);
-    const pal = look.glass;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      disc(g, pal[i % pal.length], x + w / 2 + Math.cos(a) * rr * 0.6, cy + Math.sin(a) * rr * 0.6, Math.max(1, rr * 0.28));
-    }
-    disc(g, '#fff1ce', x + w / 2, cy, Math.max(1, rr * 0.3));
+    disc(g, look.stone[3], x + w / 2, cy, rr + 2);
+    const pal = look.glass,
+      k0 = f.id % pal.length;
+    rose(g, look, x + w / 2, cy, rr, [pal[k0], pal[(k0 + 1) % pal.length], pal[(k0 + 3) % pal.length]], mix(look.abyss, look.stone[1], 0.25));
   } else glassPane(c, x, base, w, h, f.id);
   rect(g, look.stone[4], x - 4, base, w + 8, 2);
   rect(g, look.stone[1], x - 4, base + 2, w + 8, 1);

@@ -211,6 +211,15 @@ describe('Purgatour P0 regressions', () => {
     expect(after.player.ergSurge.frac).toBe(0);
   }, 60000);
 
+  it('reads point-in-time cadence for the ERG surge, so the gauge starts filling within a second of spinning up', () => {
+    SCRIPTS['test-erg-surges'] = { ...SCRIPTS.z2, name: 'test-erg-surges', cadence: (t) => (t < 20 ? 84 : 106) };
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'test-erg-surges' }, seed: 5, simOpts: { skipCamp: true, erg: true, invulnerable: true, skills: 'none' }, tuningRegistry: new TuningRegistry({ profileId: 'p0-fast-cad' }) });
+    s.step(30 * 19);
+    expect((s.sim.snapshot() as any).player.ergSurge.frac).toBe(0); // baseline: no gauge at 84 rpm
+    s.step(30 * 2); // 1 s after the jump to 106 rpm (cadence3s would still read under 100)
+    expect((s.sim.snapshot() as any).player.ergSurge.frac).toBeGreaterThan(0);
+  }, 60000);
+
   it('drives ERG wattage from active shrines and requires ERG surge power for Exposed x2 boss damage', () => {
     const profile = testProfile(); // FTP 200
     const ftp = profile.ftp;

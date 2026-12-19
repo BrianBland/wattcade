@@ -26,6 +26,7 @@ import {
   type StatusKind, type StatusTimers, type TerrainLoad,
 } from './statusEffects';
 import { dmgPower, sprintDamageScale } from './personal';
+import { fastCadence } from '../../../core/feel';
 import type {
   BulletView, CampArchetypeCard, CampView, CurseKind, CurseView, DropView, DungeonSnapshot, EliteMod, EnemyView, FinishSeqView, Fx, Hazard,
   LootOfferView, ShrineView, SkillTreeView, Toast,
@@ -348,13 +349,16 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   let lastRate = 1, lastSprints = ctx.bike().sprintCount;
   // ERG riders cannot sprint against a held wattage: a held cadence surge is their sprint for every sprint hook.
   let ergSurges = 0, ergSpinT = 0, ergSpinCdLeft = 0, ergSpinArmed = true;
+  // Cadence gates (spin-ups, Whirlwind, ERG surge and curse) read point-in-time cadence, lightly smoothed against
+  // single-packet dips; cadence3s lags ~3 s at onset. Updated once per tick at the top of update().
+  let fastCad = NaN;
   const sprintsOf = (bike: Readonly<BikeState>) => bike.sprintCount + ergSurges;
   function ergSpinUpdate(dt: number, bike: Readonly<BikeState>) {
     if (!erg) { ergSpinT = 0; return; }
     ergSpinCdLeft = Math.max(0, ergSpinCdLeft - dt);
     const rpm = ergSpinRpm();
-    if (bike.cadence3s < rpm - 6) ergSpinArmed = true;
-    const on = ergSpinArmed && ergSpinCdLeft <= 0 && bike.cadence3s >= rpm && bike.ftpFraction >= ergSpinMinFtp();
+    if (fastCad < rpm - 6) ergSpinArmed = true;
+    const on = ergSpinArmed && ergSpinCdLeft <= 0 && fastCad >= rpm && bike.ftpFraction >= ergSpinMinFtp();
     ergSpinT = on ? ergSpinT + dt : Math.max(0, ergSpinT - dt);
     if (ergSpinT < ergSpinHold()) return;
     ergSurges++; ergSpinT = 0; ergSpinArmed = false;
@@ -1251,7 +1255,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       dt, rideMin: t / 60, inFight: r.locked && !r.cleared && !r.boss,
       bossActive: bossStarted && boss.alive && current === boss.room, bossDone: bossStarted && !boss.alive,
     }, cfg);
-    if (dir.seg === 'spinup' && bike.cadence3s >= cfg.spinRpm) spinGood += dt;
+    if (dir.seg === 'spinup' && fastCad >= cfg.spinRpm) spinGood += dt;
     if (dir.seg !== seg0 && SEG_BANNER[dir.seg]) addFx({ kind: 'banner', x: P.x, y: P.y, life: 2, color: '#8fd8ff', text: SEG_BANNER[dir.seg]! });
     for (const ev of evs) {
       if (ev === 'ambush') {
@@ -1671,7 +1675,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       if (s.state !== 'active') continue;
       s.left -= dt;
       if (s.kind === 'fury' && Math.min(5, bike.powerZone) >= 3) s.progress += dt / 20;
-      if (s.kind === 'whirl' && bike.cadence3s >= whirlRpm()) s.progress += dt / 15;
+      if (s.kind === 'whirl' && fastCad >= whirlRpm()) s.progress += dt / 15;
       if (s.kind === 'endurance' && bike.effortZone === 2) s.progress += dt / (SHRINES.endurance.window * 0.85);
       if (s.kind === 'sprint') s.progress = (sprintsOf(bike) - s.s0) / 2;
       s.progress = Math.min(1, s.progress);
@@ -1714,7 +1718,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   function curseUpdate(dt: number, bike: Readonly<BikeState>) {
     if (!curse) return;
     curse.left -= dt;
-    if (erg && bike.cadence3s >= dirCfg().spinRpm) ergCurseSpinT += dt; else ergCurseSpinT = Math.max(0, ergCurseSpinT - dt);
+    if (erg && fastCad >= dirCfg().spinRpm) ergCurseSpinT += dt; else ergCurseSpinT = Math.max(0, ergCurseSpinT - dt);
     const broken = bike.sprintCount > curse.s0 || (erg && ergCurseSpinT >= 5);
     if (curse.left > 0 && !broken) return;
     const d = CURSES[curse.kind];
@@ -1729,6 +1733,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   // ---------- update ----------
   function update(dt: Seconds) {
     const bike = ctx.bike(), input = ctx.input();
+    fastCad = fastCadence(fastCad, bike.raw.cadence, dt);
     cfgFresh = false;
     if (phase === 'camp') { t += dt; campUpdate(dt, input, bike); holdRecoveryRoad(); return; }
     if (skillOffer) { skillOfferUpdate(dt, input, bike); return; }

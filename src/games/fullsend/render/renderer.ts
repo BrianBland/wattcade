@@ -58,6 +58,10 @@ export class FullSendRenderer implements GameRenderer {
   private dpr = 1; private px = 3; private LW = 300; private LH = 200; private cssW = 800; private cssH = 600;
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private look: RiderLook | null = null;
+  /** The Rocket Bike drawn as a road bike (its own booster would sit on top of ours); built once, not per frame. */
+  private roadLook: RiderLook | null = null;
+  /** Re-entry trail in buffer px, reused every frame. */
+  private trailPts: Array<{ x: number; y: number; age: number }> = [];
   private color = '#00f0ff';
   private terrain: { key: string; t: Terrain } | null = null;
   private lastX: number | null = null; private portalAt = -99; private portalTo: BiomeId = 'underwater';
@@ -96,6 +100,7 @@ export class FullSendRenderer implements GameRenderer {
     this.color = ctx.profile.color;
     this.reducedMotion = isReducedMotion(ctx.profile);
     this.look = riderLook({ ...ctx.profile, level: ctx.profile.level ?? 1, achievements: ctx.profile.achievements ?? [] });
+    this.roadLook = this.look.bike === 'rocket' ? { ...this.look, bike: 'road' } : null;
     if (ctx.insets) this.insets = ctx.insets;
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;background:#4fa3e8';
@@ -129,7 +134,13 @@ export class FullSendRenderer implements GameRenderer {
   }
   /** The ride is over: ease back into the overworld's framing before the shell cuts to it. */
   ending(_info: { over: boolean }): number { this.handOut = performance.now() / 1000; return HANDOFF.outS + 0.3; }
-  unmount() { this.sound.dispose(); this.canvas?.remove(); }
+  unmount() {
+    this.sound.dispose(); this.canvas?.remove();
+    // hand the backing stores back now (iPad Safari caps total canvas memory and frees detached canvases lazily)
+    for (const c of [this.canvas, this.buf, this.far, this.scratch]) if (c) c.width = c.height = 0;
+    this.trail.length = 0; this.trailPts.length = 0; this.menuHits.length = 0; this.signs.length = 0;
+    this.lastSnap = null; this.terrain = null; this.send = null; this.squash.reset();
+  }
 
   private terr(s: FullSendSnapshot): Terrain {
     const key = `${s.terrainSeed}:${s.maxGrade}`;
@@ -442,7 +453,7 @@ export class FullSendRenderer implements GameRenderer {
     const inLoop = p?.kind === 'loop' && (s.mode === 'loop' || s.mode === 'drop');
     const rx = sx(s.x), ryy = inLoop ? sy(0) - s.y * PPM : sy(ry);
     this.riderY = ryy / k; // CSS px, for call-outs that follow the rider
-    this.riderBuf = { x: rx, y: ryy };
+    this.riderBuf.x = rx; this.riderBuf.y = ryy;
     let rot = s.pitch + Math.atan(hop.slope) * 0.8;
     const shake = this.calm ? 0 : s.mode === 'bounce' ? Math.sin(t * 60) * 1.5 : s.mode === 'smash' ? Math.sin(t * 45) : 0;
     // a landing squashes the bike into the road and it springs back through a small stretch (never in a loop, never when calm)
@@ -458,7 +469,7 @@ export class FullSendRenderer implements GameRenderer {
     if (Math.abs(sq - 1) > 0.012) g.scale(this.squash.xz(), sq);
     drawRocket(g, cross && cross !== 'dive' && hop.slope > 0 ? 2.4 : rocketThrust(s), t, s.v, s.rocket, mountFor(BIKES[look.bike]));
     if (s.trick) { g.translate(0, -Math.sin(Math.min(1, s.trick.age / 0.9) * Math.PI) * 4); }
-    drawRider(g, look.bike === 'rocket' ? { ...look, bike: 'road' } : look, bike.crankRevs, s.x, { t, speed: Math.min(s.v, 20), gear: gearL === 'road' ? null : gearL }); // the Rocket Bike's own booster would sit on top of this one
+    drawRider(g, this.roadLook ?? look, bike.crankRevs, s.x, { t, speed: Math.min(s.v, 20), gear: gearL === 'road' ? null : gearL }); // the Rocket Bike's own booster would sit on top of this one
     drawSlipstream(g, s.v, t);
     if (s.gliding) drawCanopy(g, t);
     if (s.hay > 0.02 || s.mode === 'smash') drawHayOnRider(g, Math.max(s.hay, s.mode === 'smash' ? 0.3 : 0), t);
@@ -478,7 +489,10 @@ export class FullSendRenderer implements GameRenderer {
       const last = this.trail[this.trail.length - 1];
       if (!last || last.t !== s.t) this.trail.push({ x: s.x, y: s.y, t: s.t });
       while (this.trail.length && s.t - this.trail[0].t > 3) this.trail.shift();
-      drawTrail(g, this.trail.map((q) => ({ x: sx(q.x), y: sy(q.y) - 6, age: s.t - q.t })), Math.min(1, Math.max(0, (-s.vy - 8) / 25)));
+      const pts = this.trailPts;
+      for (let i = 0; i < this.trail.length; i++) { const q = this.trail[i], o = pts[i] ?? (pts[i] = { x: 0, y: 0, age: 0 }); o.x = sx(q.x); o.y = sy(q.y) - 6; o.age = s.t - q.t; }
+      pts.length = this.trail.length;
+      drawTrail(g, pts, Math.min(1, Math.max(0, (-s.vy - 8) / 25)));
     }
     if (burning && s.vy < -12) {
       drawFireball(g, rx, ryy, Math.atan2(-s.vy, s.v), Math.min(1, (-s.vy - 12) / 30), t);

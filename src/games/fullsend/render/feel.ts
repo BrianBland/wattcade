@@ -11,7 +11,7 @@ export const SQUASH_FLOOR = 0.72;
  */
 export function landSquash(impact: number, bad = false): number {
   if (!Number.isFinite(impact) || impact <= SQUASH_MIN_IMPACT) return 1;
-  const depth = Math.min(1 - SQUASH_FLOOR, 0.05 + (impact - SQUASH_MIN_IMPACT) * 0.014 + (bad ? 0.06 : 0));
+  const depth = Math.min(1 - SQUASH_FLOOR, 0.05 + (impact - SQUASH_MIN_IMPACT) * 0.007 + (bad ? 0.06 : 0));
   return 1 - depth;
 }
 

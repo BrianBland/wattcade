@@ -367,6 +367,29 @@ export class Atmosphere {
     g.globalAlpha = 1;
   }
 
+  /** Deck's tease spotlight (see Painter.spot): darken the stage by k toward c everywhere but a pixel pool of radius
+   *  r around (x, y) (stage px), whose edge steps in three dithered bands. One cached sprite + four rects. */
+  spot(g: G, s: Stage, x: number, y: number, r: number, k: number, c = '#000000') {
+    if (k <= 0) return;
+    const R = Math.max(4, Math.round(r / 2) * 2);
+    const key = 'spot' + c + R;
+    const sp =
+      this.glows.get(key) ??
+      this.glows.set(key, steppedCanvas(R * 2 + 1, R * 2 + 1, c, 1, 3, (px, py) => Math.min(1, Math.pow(Math.hypot(px - R, py - R) / R, 1.3))));
+    const X = Math.round(x) - R,
+      Y = Math.round(y) - R,
+      S = R * 2 + 1;
+    g.save();
+    g.globalAlpha = Math.min(1, k);
+    g.drawImage(sp, X, Y);
+    g.fillStyle = c;
+    g.fillRect(0, 0, s.w, Math.max(0, Y));
+    g.fillRect(0, Y + S, s.w, Math.max(0, s.h - Y - S));
+    g.fillRect(0, Y, Math.max(0, X), S);
+    g.fillRect(X + S, Y, Math.max(0, s.w - X - S), S);
+    g.restore();
+  }
+
   dispose() {
     this.glows.clear();
     this.misc.clear();

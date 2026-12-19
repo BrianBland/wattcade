@@ -15,6 +15,10 @@ painter.back(g, frame, state, v.toScreen);    // sky, plates, shafts, play band,
 painter.front(g, frame, state, v.toScreen);   // ground fog, weather, foreground, grade, vignette (nothing additive)
 stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale with shake + roll; HUD on top
 ```
+- **For Deck (reel tease)**: `painter.spot(g, x, y, r, k, c?)` after `front()` darkens the whole stage by k toward c
+  (default black) except a pixel pool of radius r around (x, y) in stage px, whose edge steps in three dithered
+  bands (one cached sprite + four rects), so the tease can dim the world to the hero's light without a drawn ellipse.
+  E.g. `const [hx, hy] = v.toScreen(hero.x, hero.y + 0.6); painter.spot?.(g, hx, hy, v.u * 2.2, 0.45 * tease)`.
 - `viewOf` snaps the world origin to whole art pixels; keep `zoom / px` an integer (u = art px per unit) so baked
   chunks blit 1:1 (non-integer u still works, scaled nearest-neighbour).
 - The stage covers the HUD inset (backgrounds full-bleed); the camera centre is the middle of the play area above it.
@@ -105,6 +109,7 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   `__ripcordStage` holds the unshaken stage canvas, for frame-diff evidence in the game. The same probe keeps
   `__ripcordBack` (the stage after back()), `__ripcordActors` (before front()) and `__ripcordHeroBox` (the hero's
   body box in stage px, sword excluded): actors minus back masks the hero for hero-vs-background contrast.
+  `__ripcordFrame` is the RunFrame itself (level solids, foes, camera) for diagnosing a frame.
 - The foreground strip is pinned to the bottom of the play area (short posts, rails, rubble), never under the HUD.
 - Ground masses (floor, ledge, bridge) fall off into the abyss; walls and pillars stand on floors, so they get only a
   soft cornice shadow and a gentle darkening to their foot (`standShade`). So does any mass whose bottom rests on

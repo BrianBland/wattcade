@@ -285,7 +285,8 @@ describe('RIPCORD HUD fields', () => {
     expect(objectiveOf(extra(snaps[0]))).toEqual(objective);
     const boss = snaps.find((s) => s.stage.boss && !s.dead)!;
     expect(objectiveOf(boss)?.verb).toBeTruthy();
-    expect(objectiveOf(snaps[0])).toBeNull();
+    expect(objectiveOf(snaps[0])?.verb).toBe('Ring the bells'); // the sim's set-piece objective (W1-C)
+    expect(objectiveOf({ ...snaps[0], objective: null })).toBeNull();
   });
   it('teaches no rules with banners', () => {
     expect(bannerOf({ ...snaps[0], banner: '' } as HudState)).toBeNull();

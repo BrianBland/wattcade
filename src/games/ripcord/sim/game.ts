@@ -38,7 +38,7 @@ export type Checkpoint = {
   captures: Soul[];
   seal: 'Wolf' | 'Storm';
   prey: Soul;
-  nums: Record<(typeof counters)[number], number>;
+  nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
   flags: { rare: boolean; tripled: boolean; dead: boolean };
 };
 const counters = [
@@ -139,8 +139,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   };
   const emit = (type: string, data?: Record<string, string | number | boolean>) =>
     ctx.emit({ type: 'ripcord-' + type, data });
-  const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind) =>
-    fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, weight: 0 });
+  const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind, extra?: Pick<Effect, 'weight' | 'order'>) =>
+    fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, weight: 0, ...extra });
   const combat = createCombat(ctx, {
     now: () => t,
     stage: () => where.stage,
@@ -352,9 +352,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           rips++;
           score += combat.chain * 15;
           say('Rip ×' + combat.chain, 1.9);
-          effect('rip', 0.21, combat.chain);
-          combat.hurtAll(50);
+          effect('rip', 0.21, combat.chain, undefined, undefined, { weight: 3 });
           emit('rip', { chain: combat.chain });
+          combat.release(); // threaded victims detonate in order (fx `detonate` with `order`)
         } else say('Chain slipped');
         pending = false;
         combat.resetChain();
@@ -392,7 +392,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       captures: [...captures],
       seal,
       prey,
-      nums: { ...n, kills: killsBase + combat.kills },
+      nums: { ...n, kills: killsBase + combat.kills, ...combat.totals() },
       flags: { rare, tripled, dead: slainBefore || combat.dead },
     };
   }
@@ -409,6 +409,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     prey = c.prey;
     ({ reserves, fill, shadow, drafts, score, rolls, surges, casts, rips, onS, powers, quads, stolen, earned } = c.nums);
     killsBase = c.nums.kills;
+    combat.carry(c.nums);
     ({ rare, tripled } = c.flags);
     slainBefore = c.flags.dead;
     where = course.at(t);
@@ -447,6 +448,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       travel: combat.travel,
       velocity: combat.velocity,
       enemies: combat.enemies,
+      objective: combat.objective,
+      knocked: combat.knocked,
+      combo: combat.combo,
       fx,
       slots,
       wheel,
@@ -528,6 +532,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     summary: () => ({
       score,
       kills: killsBase + combat.kills,
+      objectives: combat.objectives.won,
+      setPieces: combat.objectives.set,
+      knocks: combat.knocks,
       rerolls: rolls,
       quartets: quads,
       surges,

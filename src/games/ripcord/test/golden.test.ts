@@ -10,6 +10,10 @@ import { scenarios } from '../scenarios';
 // stream exactly. Intended diffs since the recording (none change these five rides):
 // - F6: a capture no longer auto-arms placement. The scripts never press, so nothing moves.
 // - D1: chargeS 32 → 50. Only gates the sacrifice, which the scripts never fire.
+// - W1-C (honest combat): spawns follow stage time, armor turns away off-cue cuts, foes that reach
+//   the hero knock him back, set-piece objectives and a capped chain. Summaries (kills, score,
+//   new objectives/setPieces/knocks keys) and event hashes were regenerated; every `mixer` hash and
+//   command count is unchanged, because combat never touches the load.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

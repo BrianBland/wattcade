@@ -1,5 +1,8 @@
 # RIPCORD
 
+CONTRACT-REQUEST: render (W1-D/W2-C) — draw the new foe kinds `cage`, `mirror` and `masonry` (they fall back to monks today) and draw `ally: true` hounds facing right; consume fx `knock` (hero tumble), `objective` (`power` = unit number, weight 3 on the win) and `detonate` (`order` = detonation index).
+CONTRACT-REQUEST: HUD (W1-E) — snapshot `objective` (verb, progress, count, state) is live; `knocked` and `combo` are on the snapshot too.
+CONTRACT-REQUEST: build (W1-B) — game.ts should pass `tithe: (n) => build.earn(n)` in the `createCombat` host; strikes can go straight to `combat.apply(strikes)` (armor honours `weakness`, the `armor` tag, and `sacrifice`/`trial` sources).
 CONTRACT-REQUEST: `SnapshotV3Extra.timeline` entries could carry the stage's trial (`trial?: true` on the segment holding `trialAt`) so the effort strip can flag trials beyond the 7 s preview. Today it flags only the live `trial`.
 CONTRACT-REQUEST (game.ts, with W1-B's three-option offers): accept `'up'` from taps and the D-pad, and list it in `hud().controls`. The renderer sends `'left' | 'up' | 'right'` by card position (two options: left, right).
 
@@ -11,6 +14,14 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - Five times a ride, the most common soul offers a bonus. Ties break in Y, Z, A, B order. Change the hand during the seven-second preview to change the offer. It locks at the bell. Wolf asks for a faster band, Storm a sprint, Bell precision and Blood extra watts (a cadence lift in ERG). A stronger hand asks for a longer hold, from six to eight seconds, within a fixed twelve-second window. Win a free blast, a cutting frenzy and a reroll if there is space.
 - Each 15-second finish asks for nine seconds on cue after settling. Shield line and Last chase capture a copy of the leading soul advertised at the warning. Bell foundry reveals a legendary mutation. Ease into the next recovery to cash out the kill chain.
 - The Archbishop needs broken armor, sustained work during the final two fights and a successful final chase. A missed kill still leads to cooldown and Summary.
+
+## Combat
+
+- Foes arrive on stage time (`spawnS`) while the rider moves, so spinning faster doesn't farm. Easy, float and vo2off segments never field armor.
+- Off cue, cuts deal `offCueCutPower` (0.35) and never break armor. On cue (or inside the ride's settle grace) they do, and shove armor back `staggerX`. A soul breaks armor only on its kind's weakness (knight Bell, brute Blood, shield monk Storm), with the `armor` tag, or from a sacrifice or trial.
+- A foe that reaches the hero barges through and knocks him back (`knockPushX`, combo reset, `knockCooldownS` 3 s). Never a game over and never a load change. Cages and mirrors roll past. Masonry is vaulted on cue.
+- The chain threads kills made on cue in finish and boss stages, plus monks whose shields were split, up to `chainCap` 24. The Rip detonates them in order and then hits the screen for `ripDamage`.
+- Objectives: bell yard rings 4 bells, procession splits 5 shields (each needs unbroken effort), kennel opens 3 cages that free allied hounds, foundry swings 5 floors (spinning above the cap slips the clutch), organ charges a pipe per ON half that fires in the OFF, rooftops leaps each sprint, counterweight hauls each over/under, mirror hall shatters 6 mirrors, censer 4 swings, nave 4 spans, choir 5 panes held. A win pays `objectiveScore` and calls `host.tithe`. Boss stages keep the HUD's boss meters as their objective until W2-A (the `elite`/`archbishop` specs are on-cue stubs). Seed 3, 12 min: follow-cue 7/7 objectives and 531 kills with 0 knocks; z2 0/7, 336 kills, 86 knocks; spin 3/7, 404 kills; idle 0.
 
 ## Hand
 
@@ -43,7 +54,8 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - `sim/types.ts`: the shared types from the 9/10 plan (§7), including ones not used yet. Changes go through the orchestrator. `Stage.name` was added for the snapshot's stage title.
 - `sim/course.ts`: the twelve rooms as `Stage[]` data and a `Course` (`at`, `window`). `buildCourse({ minutes: 12 })` is today's ride. Other lengths throw until W1-A builds them. Finishes are stages with a `surge` segment, and `stage.boss` marks the Archbishop.
 - `sim/ride.ts`: cue and trainer load. Course paces borrow today's bands (tempo = pace, threshold = fight, under = chase), so the tunable names are unchanged. The cue still uses `kind: 'push'` and `road` (`RideCue`) until W1-A moves it to `types.Cue`.
-- `sim/combat.ts`: enemies, spawning per `stage.piece`, damage, the chain and the boss. `step()` keeps one frame's original order.
+- `sim/combat.ts`: rosters per piece, damage, threat, the chain and the boss. `step()` runs `tick` (move, spawn, threat, objective) → `blade` → boss clock. `apply(strikes)` takes soul strikes and `release()` cashes the chain. Combat never touches the load.
+- `sim/setpieces.ts`: the 13 objectives as pure state machines keyed on `stage.piece`. They read only the ride cue (`on`, `settling`, `fix`) and the course segment. Units come from the spec's paces, else the fallback (`any`, or `hard` = not easy/warm/float/vo2off). A unit never asks for more than `objectiveFill` of the eligible time net of the ride's `settleS`, so riding on cue always wins. `elite` and `archbishop` are on-cue pools until W2-A.
 - `sim/build.ts`: souls, teeth (local faction from `stage.faction`), hands, strikes and draft options. `sim/wheel.ts` re-exports it for one wave.
 - `sim/trial.ts`: soul trials at `stage.trialAt`.
 - `sim/autopilot.ts`: `simOpts.autopilot` (`'triples' | 'random' | 'sacrifice'`) presses through the tap path from a fork of `ctx.rng`, so rides without it keep the same stream. While a trial is live, its rider rides the trial band through hooks. It never changes load.

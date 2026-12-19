@@ -1,8 +1,11 @@
 {
   "cathedral-follow-cue": {
     "summary": {
-      "score": 43970,
-      "kills": 1308,
+      "score": 38225,
+      "kills": 531,
+      "objectives": 7,
+      "setPieces": 7,
+      "knocks": 0,
       "rerolls": 0,
       "quartets": 0,
       "surges": 3,
@@ -17,12 +20,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "851c34c979dd8609"
+    "events": "8d18115c0d82ea6c"
   },
   "cathedral-idle": {
     "summary": {
       "score": 0,
       "kills": 0,
+      "objectives": 0,
+      "setPieces": 7,
+      "knocks": 0,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -37,12 +43,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "15e8f5d83484a730"
+    "events": "fa01bc1040bb6e7b"
   },
   "cathedral-z2": {
     "summary": {
-      "score": 27410,
-      "kills": 1162,
+      "score": 12935,
+      "kills": 336,
+      "objectives": 0,
+      "setPieces": 7,
+      "knocks": 86,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -57,12 +66,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "15e8f5d83484a730"
+    "events": "d58dc66da4e78a0c"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 32920,
-      "kills": 1289,
+      "score": 22862,
+      "kills": 446,
+      "objectives": 2,
+      "setPieces": 7,
+      "knocks": 42,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -77,12 +89,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "de4bc3cf65b5d1e9"
+    "events": "6a3d18c78e1e824a"
   },
   "cathedral-spin": {
     "summary": {
-      "score": 36030,
-      "kills": 1496,
+      "score": 22122,
+      "kills": 404,
+      "objectives": 3,
+      "setPieces": 7,
+      "knocks": 54,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -97,6 +112,6 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "4661f27bcf564d4c"
+    "events": "e4e19cbddd443c6b"
   }
 }

@@ -65,6 +65,9 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   `BAND_FADE` 0.9 u in three stacked flat levels with 2-row checker seams, filled as runs of whole-pixel rects (no
   stage read-back, no blend modes). Strength per district in `values.ts` `BAND` (cathedral plates 0.6, others
   0.4–0.5); a cathedral plate set always uses the cathedral strength.
+- Run's camera keeps the hero's body around `FOCUS_AT` 0.6 of the play band and suggested a screen-fraction band
+  (0.4–0.85). The painter's band follows the platforms instead (the same zone whenever the hero is on or near a
+  surface, and it doesn't darken open sky over a chasm). An airborne hero 3+ u up (rooftop leaps, 260 s) sits above it.
 - Lights whose source sits inside the band (candles on a platform, a lamp behind the hero) are dimmed with it
   (`band.dim`, 1 − 0.7·a), so they don't relight what it darkened.
 - Measured (contrast probe below, seed 7 + seed 3 + rand20 moments): the background behind the hero went from OKLab
@@ -134,11 +137,8 @@ grammar and the stage theme, e.g. `district=roofs&theme=rooftops`); `window.__ad
 out, `&props=1` stands candelabra / lantern / reliquary props ahead and breaks them as the hero passes.
 
 ## Not the painter's
-- The red vertical lines at ledge edges (iter-3 review #10: 420 r064 x≈37/1025, seed-3 875 r089) are not baked: they
-  are absent from `__ripcordBack` and appear in the actor tier. They are Bestiary's gore wall smears
-  (`rig/foeGore.ts` `drawBack`, `vert` decals #ff3054/#ff5a74, 2 px wide): many splats land on the same wall face
-  at the same x and stack into one long red stroke. Fix belongs to Bestiary (jitter x per splat, cap per face, or
-  darken them to the wall's blood ramp); Run can also keep bodies from slamming the same face repeatedly.
+- The red vertical lines at ledge edges (iter-3 review #10) were not baked: they were gore wall smears in the actor tier
+  (`rig/foeGore.ts` `vert` decals stacking on one face). Run fixed them in iter 4 (`VERT_NEAR`, `VERT_MAX`).
 - For Run (seed 7, 163.9 s r035): three monks stand at the room floor (y −3.54) inside the cathedral route ledge
   (x 1161.8–1170.1, top 3.6, bottom −3.6) while the hero is on the floor beside it. Foes and the hero should stand on
   the top surface at their x (the route's 3.6), or the route should not be a solid mass there.

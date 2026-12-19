@@ -102,6 +102,14 @@ export type Strike = {
   /** sim Enemy ids this swing connects with (dead ones get a death reaction, others a flinch). */
   victims: number[];
   soul?: 'Wolf' | 'Blood' | 'Storm' | 'Bell';
+  /** Optional hints from run/strikes.ts (Blade): the victims this swing kills (the rest flinch), where it connects
+   *  (world units ahead of the hero's feet), the blade's travel at contact (radians, +x forward, +y up: where victims
+   *  are thrown), how far the follow-through drags the hero forward, and its place in a combo string. */
+  dead?: number[];
+  reach?: number;
+  dir?: number;
+  lunge?: number;
+  combo?: number;
 };
 
 /** Where a sim enemy stands in the world this frame and how it is reacting. */

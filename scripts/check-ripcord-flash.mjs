@@ -3,7 +3,7 @@
 // fails when a presented frame changes the play band's mean luma by more than GUARD.step (25 %, judged against a
 // floor of 0.08) or when any second holds more than three full-stage flashes (pairs of opposing 20 % swings). The
 // numbers mirror src/games/ripcord/render/guard.ts; the measurement here is independent of it (the presented canvas).
-//   node scripts/check-ripcord-flash.mjs [--set standard|untuned|all] [--dur 3] [--reduced] [--json out.json]
+//   node scripts/check-ripcord-flash.mjs [--set standard|untuned|deck|all] [--dur 3] [--reduced] [--json out.json]
 //   node scripts/check-ripcord-flash.mjs --at 694,1323.5 --seed 7 [--opts '{"minutes":32,"autopilot":"triples"}']
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -29,15 +29,21 @@ const reduced = a.includes('--reduced');
 const TRIPLES = '{"minutes":32,"autopilot":"triples"}';
 const RAND20 = '{"minutes":20,"autopilot":"random"}';
 // seed 7 = the nine moments every iteration tunes against; seed 3 and a 20-minute random ride (seed 11) are untuned;
-// 1385 and 1446 are untuned sacrifices of seed 7 found after the review set was fixed
+// deck = the moments Deck's iteration-4 evidence flagged (a yank line, the jackpot moon popping in, a ring reticle, the
+// Storm sacrifice's bolts over the cap: out/ripcord/v3-evidence/deck4/README.md)
 const SETS = {
   standard: [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760].map((at) => ({ at, seed: 7, opts: TRIPLES })),
   untuned: [
     ...[310, 875].map((at) => ({ at, seed: 3, opts: TRIPLES })),
     ...[470, 905].map((at) => ({ at, seed: 11, opts: RAND20 })),
   ],
+  deck: [
+    ...[81.6, 121.7, 163.9, 210.4].map((at) => ({ at, seed: 7, opts: TRIPLES })),
+    ...[757.9, 778, 779.8].map((at) => ({ at, seed: 3, opts: TRIPLES })),
+    ...[40.5, 365, 516.3, 589.5].map((at) => ({ at, seed: 11, opts: RAND20 })),
+  ],
 };
-SETS.all = [...SETS.standard, ...SETS.untuned];
+SETS.all = [...SETS.standard, ...SETS.untuned, ...SETS.deck];
 const moments = arg('at')
   ? arg('at').split(',').map((s) => ({ at: Number(s), seed: Number(arg('seed', '7')), opts: arg('opts', TRIPLES) }))
   : SETS[arg('set', 'all')];
@@ -139,20 +145,32 @@ try {
       );
     await page.evaluate(() => window.__advance(1000 / 30));
     const band = [],
-      all = [];
+      all = [],
+      raw = [],
+      held = [];
+    const guard = () =>
+      page.evaluate(async () => {
+        const { guardLast } = await import('/src/games/ripcord/render/guard.ts');
+        return { ...guardLast };
+      });
     for (let i = 0; i < Math.round(dur * 30); i++) {
       await page.evaluate(() => window.__advance(1000 / 30));
       const s = await sample();
       band.push(s.band);
       all.push(s.all);
+      const gl = await guard();
+      raw.push(gl.band);
+      if (gl.a < 0.999) held.push([i, +gl.a.toFixed(3)]);
     }
     await page.close();
     const jb = judge(band),
-      ja = judge(all);
+      ja = judge(all),
+      jr = judge(raw);
     const ok = jb.worst <= STEP + 0.01 && jb.flashes <= FLASHES && ja.worst <= STEP + 0.01 && ja.flashes <= FLASHES;
-    results.push({ ...m, ok, band: jb, all: ja, errors: errs.length, trace: band.map((v) => +v.toFixed(4)) });
+    results.push({ ...m, ok, band: jb, all: ja, raw: jr, held, errors: errs.length, trace: band.map((v) => +v.toFixed(4)), rawTrace: raw.map((v) => +v.toFixed(4)) });
     const f = (j) => `step ${(j.worst * 100).toFixed(1)}%${j.at >= 0 ? ` @r${String(j.at).padStart(3, '0')}` : ''}, ${j.flashes} flash/s`;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} seed ${m.seed} ${String(m.at).padEnd(6)} band ${f(jb)} | canvas ${f(ja)}${errs.length ? ` | ${errs.length} page errors` : ''}`);
+    const hold = held.length ? ` | guard held ${held.length} frames (min ${Math.min(...held.map((h) => h[1]))}), unguarded ${f(jr)}` : ' | guard idle';
+    console.log(`${ok ? 'ok  ' : 'FAIL'} seed ${m.seed} ${String(m.at).padEnd(6)} band ${f(jb)} | canvas ${f(ja)}${hold}${errs.length ? ` | ${errs.length} page errors` : ''}`);
   }
 } catch (e) {
   console.error(e);

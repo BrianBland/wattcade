@@ -115,6 +115,10 @@ export interface FlashGuard {
 const LEVELS = 5,
   KEEP = 2;
 
+/** The last frame any guard judged: the share of it presented (1 = untouched) and its raw lumas (scripts read it to
+ *  tell effects that pass by themselves from ones the guard had to hold). */
+export const guardLast = { a: 1, raw: 0, band: 0 };
+
 type C2 = CanvasRenderingContext2D;
 export function createFlashGuard(): FlashGuard {
   let all = guardModel(),
@@ -175,6 +179,9 @@ export function createFlashGuard(): FlashGuard {
       const a = Math.min(guardLimit(all, raw, now), guardLimit(band, rb, now));
       guardCommit(all, raw, a, now);
       guardCommit(band, rb, a, now);
+      guardLast.a = a;
+      guardLast.raw = raw;
+      guardLast.band = rb;
       const keep = levels[KEEP],
         kg = ctx(keep);
       if (!kg) return;

@@ -13,7 +13,7 @@ import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
-import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
+import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
@@ -41,6 +41,9 @@ export class Renderer implements GameRenderer {
   private painter?: Painter;
   private director: Director = createDirector();
   private lastFrame?: DirFrame;
+  /** The boss's sim view as of the last moving frame: a hitstop holds its heart, armour and slump too (the sim runs
+   *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
+  private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
@@ -159,7 +162,7 @@ export class Renderer implements GameRenderer {
       draw();
       g.restore();
     };
-    const boss = state.boss;
+    const boss = (this.bossHeld = heldBoss(this.bossHeld, state.boss, frame.freeze > 0));
     const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
     if (frame.boss && boss && (!state.dead || dying)) {
       const b = frame.boss;

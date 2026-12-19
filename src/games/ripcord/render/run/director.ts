@@ -88,6 +88,12 @@ export function juiceBeats<
   return out;
 }
 
+/** The boss's sim view to draw: the sim runs on through a hitstop (its heart, armour and slump change), so a frozen
+ *  frame keeps the view from the last moving frame (the same boss only). */
+export function heldBoss<B extends { id: string }>(held: B | undefined, cur: B | null | undefined, frozen: boolean): B | undefined {
+  return frozen && cur && held?.id === cur.id ? held : (cur ?? undefined);
+}
+
 /** How wild the traversal gets for each pace: recovery flows, work blocks fly. */
 export const INTENSITY: Record<Pace, number> = {
   easy: 0.15,

@@ -6,7 +6,7 @@ import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
-import { createDirector } from '../render/run/director';
+import { createDirector, heldBoss } from '../render/run/director';
 import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
@@ -381,7 +381,8 @@ describe('RIPCORD run: director and camera', () => {
       pairs = 0,
       struck = 0,
       strides = 0,
-      blows = 0;
+      blows = 0,
+      simMoved = 0;
     // 479 s: the first boss; 1505-1535 s: the Archbishop (iter3 #10: it shook and buckled through the freeze at 1520,
     // its blow aged on the render clock from the sim's hit, not the presented contact).
     for (const [at, secs] of [
@@ -392,11 +393,21 @@ describe('RIPCORD run: director and camera', () => {
       simT = at + secs;
       const d = createDirector();
       let prev: ReturnType<typeof d.frame> | null = null;
+      let held: State['boss'] | undefined, prevSim: string | undefined, prevDrawn: string | undefined;
       for (let i = 0; i < secs * 30; i++) {
         s.step(1);
         const st = s.sim.snapshot() as State;
         const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
         if (f.boss?.hit === 0) blows++;
+        // The sim view the renderer draws the boss from (heart, armour, slump): held through the freeze too.
+        const drawn = JSON.stringify((held = heldBoss(held ?? undefined, st.boss, f.freeze > 0) ?? undefined));
+        const sim = JSON.stringify(st.boss);
+        if (prev && prev.freeze > 0 && f.freeze > 0 && prevSim && prev.boss) {
+          expect(drawn, `t ${st.t.toFixed(3)} boss view`).toBe(prevDrawn);
+          if (sim !== prevSim) simMoved++;
+        }
+        prevSim = sim;
+        prevDrawn = drawn;
         if (prev?.boss && f.boss) {
           if (prev.freeze > 0 && f.freeze > 0) {
             pairs++;
@@ -412,6 +423,7 @@ describe('RIPCORD run: director and camera', () => {
     expect(pairs).toBeGreaterThan(40);
     expect(struck).toBeGreaterThan(10);
     expect(blows).toBeGreaterThan(10);
+    expect(simMoved).toBeGreaterThan(5); // the sim's boss changes under a freeze: holding it matters
     expect(strides).toBeGreaterThan(300);
   });
 });

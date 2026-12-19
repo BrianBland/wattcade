@@ -32,19 +32,24 @@ PALETTE_U = 36.0
 
 # Cel ramps, dark to light, one per material (canon: ink #170f24, ivory #fff1ce, gold #ffbf61, red #ff3054). Every
 # part is posterised into these at master resolution so the runtime downsample lands on clean pixel clusters; the
-# ramps plus ink are the whole palette.
+# ramps plus ink are the whole palette. Value structure (review iter 1, #3): the cone hood is the brightest thing in
+# the frame (its own ivory ramp, light-heavy bands), the coat is a dark silhouette, and the steel and plate stay a
+# step below the hood so the body, not the sword, is the first read.
 INK = '#170f24'
 RAMPS = {
-    'bone': ['#6a5658', '#b09d8e', '#e6d6b6', '#fff4d6'],
-    'cloth': ['#1e1230', '#33204f', '#4e2f72', '#74499a'],
+    'ivory': ['#b09d8e', '#dccdb2', '#f8f0de', '#fffcf2'],  # shadow shared with bone (palette ≤ 32)
+    'bone': ['#6a5658', '#b09d8e', '#e2d2b2', '#f2e6c8'],
+    'cloth': ['#150b25', '#291943', '#422963', '#62408b'],
     'iron': ['#1b1522', '#2f2838', '#4a4254', '#787082'],
-    'plate': ['#4a4350', '#7c7482', '#b5abaa', '#e8dfd2'],
+    'plate': ['#3a3442', '#625a6e', '#8c8290', '#b9aea7'],
     'gold': ['#5c3618', '#9c6629', '#d69d45', '#ffd47c'],
     'red': ['#4c0f24', '#901b3a', '#d42c4c', '#ff6078'],
-    'steel': ['#3a3149', '#665b77', '#a196a6', '#ece0cc'],
+    'steel': ['#2c2638', '#4f4760', '#7d748a', '#c6bbb0'],
 }
 # Share of a material's pixels in each band (darkest first): a dark base, two mids, a small highlight.
 BANDS = (0.22, 0.58, 0.88)
+# The hood is lit: a thin shadow, then mostly light and highlight.
+HOOD_BANDS = (0.08, 0.3, 0.6)
 
 
 def key(path):
@@ -134,7 +139,7 @@ def cel(rgb, a, name, scale_px, blade_x0=None):
     m = np.full(a.shape, mats.index('iron'), dtype=np.int32)
     bright = (val > 0.55) & (sat < 0.35)
     if name == 'hood':
-        m[bright | (val > 0.45)] = mats.index('bone')
+        m[bright | (val > 0.45)] = mats.index('ivory')
     elif name == 'halo':
         m[:] = mats.index('plate')
         m[bright & (sat < 0.25) & (val > 0.7)] = mats.index('bone')
@@ -162,7 +167,7 @@ def cel(rgb, a, name, scale_px, blade_x0=None):
         sel = (m == i) & solid
         if sel.sum() < 4:
             continue
-        q = np.quantile(sl[sel], BANDS)
+        q = np.quantile(sl[sel], HOOD_BANDS if mat == 'ivory' else BANDS)
         band[m == i] = np.digitize(sl[m == i], q)
     band = mode_filter(band, 4, max(3, int(round(scale_px * 0.8))))
     if blade_x0 is not None:
@@ -272,7 +277,7 @@ def main(src):
     for n, p in parts.items():
         bx = int(p['pivots']['guard'][0] + 0.06 * MASTER) if n == 'sword' else None
         p['rgb'] = cel(p['rgb'], p['a'], n, MASTER / PALETTE_U, bx)
-    palette = [INK] + [h for ramp in RAMPS.values() for h in ramp]
+    palette = list(dict.fromkeys([INK] + [h for ramp in RAMPS.values() for h in ramp]))
 
     # Shelf-pack the parts (sorted by height) into one atlas.
     names = sorted(parts, key=lambda n: -parts[n]['a'].shape[0])

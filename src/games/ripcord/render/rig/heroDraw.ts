@@ -9,8 +9,13 @@ import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 
 type G = CanvasRenderingContext2D;
-/** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and tint. */
-export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number] };
+/** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and tint.
+ *  `backlight`: the banded glow behind his body that pops him off pink skies and dark stone (Impact owns it; Paint
+ *  agreed not to draw a second one). */
+export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number], backlight: true };
+/** Where the hero's hood was drawn last frame, in stage pixels, and the backlight's radius (for a painter that wants
+ *  to cut haze around him or aim a focal light; nobody else should draw a glow on him). */
+export const heroFocus = { x: 0, y: 0, r: 0 };
 
 const atlas = new HeroAtlas();
 const sec = new HeroSecondary();
@@ -225,7 +230,7 @@ function finish() {
         g = (c >> 8) & 255,
         b = (c >> 16) & 255;
       buf[i] = lit
-        ? pack((r * 0.62 + rr * 0.38) | 0, (g * 0.62 + rg * 0.38) | 0, (b * 0.62 + rb * 0.38) | 0)
+        ? pack((r * 0.5 + rr * 0.5) | 0, (g * 0.5 + rg * 0.5) | 0, (b * 0.5 + rb * 0.5) | 0)
         : pack((r * 0.72) | 0, (g * 0.68) | 0, (b * 0.78) | 0);
     }
   // Ink outline around everything but the smear (written to a second pass so it never thickens itself).
@@ -403,6 +408,22 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   if (Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6) g.setTransform(m.a, 0, 0, m.d, Math.round(m.e), Math.round(m.f));
   if (face < 0) g.scale(-1, 1);
   g.imageSmoothingEnabled = false;
+  // Backlight: a banded (posterised, hard-edged) additive glow behind his chest and hood, so the dark coat and the
+  // ivory hood pop off any plate. Centred between the neck and the hood's crown, following the body (spins too).
+  {
+    const cx = Math.round((sk.neck[0] * 0.7 + sk.hip[0] * 0.3) * u),
+      cy = Math.round((sk.neck[1] - 0.06) * u);
+    const tm = g.getTransform();
+    heroFocus.x = tm.e + tm.a * cx;
+    heroFocus.y = tm.f + tm.d * (cy - 0.12 * u);
+    heroFocus.r = 0.8 * u;
+    if (rigOptions.backlight) {
+      const glow = backlight(u);
+      g.globalCompositeOperation = 'lighter';
+      g.drawImage(glow, cx - (glow.width >> 1), cy - (glow.height >> 1));
+      g.globalCompositeOperation = 'source-over';
+    }
+  }
   g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
   // sparks (rig px; already mirrored by the transform)
   for (const s of sec.sparks) {
@@ -448,6 +469,40 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     g.fillRect(cx - 1, cy - 1, 3, 3);
   }
   g.restore();
+}
+
+let glowCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+let glowU = -1;
+/** The backlight sprite at `u`: three concentric hard-edged ellipse bands of warm additive light (rim tint). */
+function backlight(u: number): HTMLCanvasElement | OffscreenCanvas {
+  if (glowCanvas && glowU === u) return glowCanvas;
+  const rx = Math.round(0.6 * u),
+    ry = Math.round(0.74 * u);
+  const W = rx * 2 + 1,
+    H = ry * 2 + 1;
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const gg = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const im = gg.createImageData(W, H);
+  const d = im.data;
+  const [tr, tg, tb] = rigOptions.rim;
+  // band strengths (outer → inner), as a share of the rim tint
+  const BANDS = [0.1, 0.16, 0.24];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const r = Math.hypot((x - rx) / rx, (y - ry) / ry);
+      if (r > 1) continue;
+      const k = BANDS[r > 0.72 ? 0 : r > 0.42 ? 1 : 2];
+      const o = (y * W + x) * 4;
+      // strength in alpha: adds on an opaque plate, lightens when drawn into a transparent actor layer
+      d[o] = tr;
+      d[o + 1] = tg;
+      d[o + 2] = tb;
+      d[o + 3] = 255 * k;
+    }
+  gg.putImageData(im, 0, 0);
+  glowCanvas = c;
+  glowU = u;
+  return c;
 }
 
 /** Blit a sprite, dropping pixels below the floor line (a grounded blade never shows through the platform). */

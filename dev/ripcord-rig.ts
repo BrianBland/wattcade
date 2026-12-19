@@ -5,6 +5,7 @@
 //   ?move=flip  ?kind=cleave&w=2               loop one move / one strike
 //   &u=36 &px=3 &vx=0 &onion=1 &slow=0.25      art px per unit, screen px per art px, run speed in strikes, onion skin
 //   &label=0                                   no text overlay (art-pixel captures at px=1)
+//   &bg=pink                                   the bell yard's mid-value pink sky (readability checks)
 //   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (strip.mjs)
 // Keys: space pause, ←/→ step a frame, o onion skin, s slow motion.
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
@@ -262,11 +263,22 @@ function frame(t: number) {
   const rf: RunFrame = {
     t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,
   };
-  // backdrop
-  g.fillStyle = '#2a1840';
-  g.fillRect(0, 0, SW, SH);
-  g.fillStyle = '#3b2356';
-  for (let i = 0; i < 6; i++) g.fillRect(0, Math.round(SH * (0.1 + i * 0.09)), SW, 1);
+  // backdrop (&bg=pink: the bell yard's mid-value pink sky, the hardest one to read him against)
+  if (q.get('bg') === 'pink') {
+    const sky = g.createLinearGradient(0, 0, 0, SH);
+    sky.addColorStop(0, '#a75181');
+    sky.addColorStop(0.6, '#ba6b8d');
+    sky.addColorStop(1, '#95497d');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, SW, SH);
+    g.fillStyle = '#7d3f6c';
+    for (let i = 0; i < 9; i++) g.fillRect(Math.round(((i * 53) % 97) / 97 * SW), Math.round(SH * 0.25), 6, Math.round(SH * 0.5));
+  } else {
+    g.fillStyle = '#2a1840';
+    g.fillRect(0, 0, SW, SH);
+    g.fillStyle = '#3b2356';
+    for (let i = 0; i < 6; i++) g.fillRect(0, Math.round(SH * (0.1 + i * 0.09)), SW, 1);
+  }
   // platform: stone tiles that scroll with the camera
   const toX = (x: number) => Math.round((x - camX) * U + SW * Number(q.get('cx') ?? 0.38));
   g.fillStyle = '#170f24';

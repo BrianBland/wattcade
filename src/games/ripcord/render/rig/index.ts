@@ -4,7 +4,7 @@
 import type { FoePlace, HeroPose, RunFrame, Strike } from '../run/types';
 import { drawFoeRig } from './foe';
 import { drawHeroRig } from './heroDraw';
-export { heroReady, resetHero, rigOptions } from './heroDraw';
+export { heroFocus, heroReady, resetHero, rigOptions } from './heroDraw';
 
 type G = CanvasRenderingContext2D;
 

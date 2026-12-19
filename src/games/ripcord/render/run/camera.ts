@@ -149,8 +149,11 @@ export class RunCamera {
     const fast = Math.max(0, Math.min(1, (p.speed - 4) / 9));
     const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
     let tx = h.x + (0.5 - at) * viewW;
-    // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left.
-    if (p.boss) tx = Math.max(tx, Math.min(p.boss.x + p.boss.w / 2 + 0.4 - viewW * 0.5, h.x + viewW * (0.5 - HERO_MIN)));
+    // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left. A floor as well as
+    // a target: the follow spring lags ~1 u at a run, which left the Archbishop's right side (and the bell it swings
+    // out there) off screen half the time.
+    const bossFloor = p.boss ? Math.min(p.boss.x + p.boss.w / 2 + 0.4 - viewW * 0.5, h.x + viewW * (0.5 - HERO_MIN)) : -Infinity;
+    tx = Math.max(tx, bossFloor);
     // Vertical: the middle of what must be held, nudged so the hero sits a little below centre.
     const mid = (lo + hi) / 2;
     const focusAt = v.top + band * 0.56;
@@ -168,7 +171,7 @@ export class RunCamera {
       this.y = ty;
       this.cold = false;
     }
-    this.x = damp(this.x, tx, 6, p.dt);
+    this.x = Math.max(damp(this.x, tx, 6, p.dt), bossFloor);
     this.y = damp(this.y, ty, h.grounded ? 4 : 3, p.dt);
     // Hard limits: the hero never leaves the band, nor the screen sideways.
     this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);

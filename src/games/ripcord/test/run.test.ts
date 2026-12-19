@@ -421,6 +421,39 @@ describe('RIPCORD run: blade meets victim', () => {
     }
   });
 
+  it('keeps the running Archbishop and the bell it swings on screen (seed 7, 1505-1535 s)', () => {
+    // The follow spring lags ~1 u at a run: as a target alone the boss framing left its right side off screen in half
+    // the frames (a third in portrait) and the bell's telegraph in two thirds.
+    for (const [w, h] of [
+      [1180, 820],
+      [820, 1180],
+    ]) {
+      const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+      const l = layout(w, h, insets);
+      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+      s.step(1505 * 30);
+      const d = createDirector();
+      let n = 0,
+        body = 0,
+        bell = 0;
+      for (let i = 0; i < 30 * 30; i++) {
+        s.step(1);
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        if (!f.boss || st.stage.boss !== 'archbishop') continue;
+        n++;
+        // frame.boss is the body's feet (its box is 4.6 u wide); the bell trails about 1 u past its right side.
+        if (project(f.camera, view, f.boss.x + 2.3, f.boss.y)[0] <= w) body++;
+        if (project(f.camera, view, f.boss.x + 3.3, f.boss.y)[0] <= w) bell++;
+        expect(project(f.camera, view, f.hero.x, f.hero.y)[0] / w, `${w}x${h} hero room`).toBeGreaterThan(0.13);
+      }
+      expect(n, `${w}x${h}`).toBeGreaterThan(600);
+      expect(body / n, `${w}x${h} body`).toBeGreaterThan(0.75);
+      expect(bell / n, `${w}x${h} bell`).toBeGreaterThan(0.6);
+    }
+  });
+
   it('hitstop holds the camera still', () => {
     const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: 3 };
     const cam = new RunCamera();

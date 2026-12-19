@@ -108,6 +108,13 @@ export const INTENSITY: Record<Pace, number> = {
 const BOSS_V = 2.2;
 /** A boss's body for framing (u): the Archbishop's cutout is 4.6 × 4.3, the elites about 1.7 × 2.5. */
 const bossBox = (id: string) => (id === 'archbishop' ? { w: 4.6, h: 4.3 } : { w: 1.8, h: 2.5 });
+/** What the camera keeps of a boss: its body plus what it swings out (the Archbishop's bell trails ~1 u on its right
+ *  through a rear and rings on the toll: the telegraph has to be on screen). */
+const bossFrame = (b: { x: number; y: number }, id: string) => {
+  const box = bossBox(id),
+    out = id === 'archbishop' ? 1 : 0;
+  return { x: b.x + out / 2, y: b.y, w: box.w + out, h: box.h };
+};
 /** Heavy contacts plant the hero: his run slows to this share of its speed around the contact. */
 const PLANT = 0.3;
 const PLANT_IN = 0.07,
@@ -455,7 +462,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)),
           punch,
           frozen,
-          ...(boss && bossOn ? { boss: { ...boss, ...bossBox(bossOn) } } : {}),
+          ...(boss && bossOn ? { boss: bossFrame(boss, bossOn) } : {}),
         },
         o.view,
       );

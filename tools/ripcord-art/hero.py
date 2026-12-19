@@ -6,7 +6,7 @@
 one master resolution (MASTER px per world unit; the rig rotates and downsamples at runtime) and packs them with their
 pivots and a shared palette.
 
-    uv run tools/ripcord-art/hero.py <dir with 40-hero-parts.png, 41-hero-sword.png and 47-fx.png>
+    uv run tools/ripcord-art/hero.py <dir with 52-hero-parts-v2.png (else 40-hero-parts.png), 41-hero-sword.png, 47-fx.png>
 
 Writes src/games/ripcord/render/rig/art/hero.png + hero.json, and the shared strike FX atlas fx.png + fx.json (smears,
 blood bursts, sparks, dust, landing ring, speed lines; Bestiary uses the blood). The Grok originals are reference art
@@ -24,29 +24,35 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rig', 'art')
 # Source px per world unit (hood tip to boot sole in the parts sheet) and the shipped master px per unit.
 SRC_U = 400.0
+# The v2 parts sheet (52) is drawn ~10 % larger than 40 (its shin, thigh and hood land on the same rig lengths at 440).
+SRC_U_V2 = 440.0
 MASTER = 110.0
 # Sword scale relative to the body (1.0 makes it ~3 hero heights long; the targets read best at ~1.8).
 SWORD_SCALE = 0.6
+# The cone hood drawn larger than the sheet: at 2–3 m on an iPad the head is the read (review iter 3, #1), so it carries
+# a little more of his height than a realistic head would.
+HOOD_SCALE = 1.22
+# The black iron halo grows with it, so its ring and ivory teeth still crown the bigger hood.
+HALO_SCALE = 1.15
 # Runtime u the cel bands are sized for (art px per unit at px = 3).
 PALETTE_U = 36.0
 
-# Cel ramps, dark to light, one per material (canon: ink #170f24, ivory #fff1ce, gold #ffbf61, red #ff3054). Every
-# part is posterised into these at master resolution so the runtime downsample lands on clean pixel clusters; the
-# ramps plus ink are the whole palette. Value structure (review iter 1, #3): the cone hood is the brightest thing in
-# the frame (its own ivory ramp, light-heavy bands), the coat is a dark silhouette, and the steel and plate stay a
-# step below the hood so the body, not the sword, is the first read.
+# Cel ramps, dark to light, one per material. Every part is posterised into these at master resolution so the runtime
+# downsample lands on clean pixel clusters; the ramps plus ink are the whole palette (≤ 32 colours). Value structure
+# (review iter 3, #1: "make the hero impossible to miss"): a near-black charcoal coat with a vivid crimson lining, thin
+# dirty-gold trim, dark iron gloves and boots over gunmetal plate, and the ivory cone hood as the brightest value on
+# the stage. No foe or district uses this family; the steel and the halo teeth stay below the hood.
 INK = '#170f24'
 RAMPS = {
     'ivory': ['#b09d8e', '#dccdb2', '#f8f0de', '#fffcf2'],  # shadow shared with bone (palette ≤ 32)
     'bone': ['#6a5658', '#b09d8e', '#e2d2b2', '#f2e6c8'],
-    # The coat: cool violet with a lighter mid and a lilac top, so his silhouette separates from dark violet stone
-    # (review iter 2, #6: a purple-black coat on purple plates left only the hood and the sword).
-    'cloth': ['#1c1233', '#3d2a66', '#6650a2', '#a28bdb'],
-    'iron': ['#1b1522', '#2f2838', '#4a4254', '#787082'],
-    'plate': ['#3a3442', '#625a6e', '#8c8290', '#b9aea7'],
-    'gold': ['#5c3618', '#9c6629', '#d69d45', '#ffd47c'],
-    'red': ['#4c0f24', '#901b3a', '#d42c4c', '#ff6078'],
-    'steel': ['#2c2638', '#4f4760', '#7d748a', '#c6bbb0'],
+    'coat': ['#0e0a10', '#1d1620', '#30262f', '#4b3c44'],
+    'lining': ['#4c0a16', '#8e1428', '#c8223a', '#f24a58'],
+    'iron': ['#0d0c10', '#1c1a1f', '#2e2a30', '#4a4248'],
+    'plate': ['#1a1c24', '#30343e', '#4f5562', '#7e8592'],
+    'gold': ['#3e2a12', '#735226', '#ab8540', '#dcb866'],
+    # A dark gunmetal blade with one bright bevel line: the sword is the second read, never a grey slab over him.
+    'steel': ['#1e1b24', '#36313c', '#554d58', '#a69c92'],
 }
 # Share of a material's pixels in each band (darkest first): a dark base, two mids, a small highlight.
 BANDS = (0.22, 0.58, 0.88)
@@ -140,26 +146,29 @@ def cel(rgb, a, name, scale_px, blade_x0=None):
     lum = 0.3 * r + 0.55 * g + 0.15 * b
     m = np.full(a.shape, mats.index('iron'), dtype=np.int32)
     bright = (val > 0.55) & (sat < 0.35)
+    red = ((hue >= 330) | (hue < 20)) & (sat > 0.4) & (val > 0.15)
+    gold = (hue >= 20) & (hue < 65) & (sat > 0.3) & (val > 0.22)
     if name == 'hood':
         m[bright | (val > 0.45)] = mats.index('ivory')
     elif name == 'halo':
+        # Black iron ring (gunmetal, so it still rings the hood on a dark stage), ivory teeth.
         m[:] = mats.index('plate')
-        m[bright & (sat < 0.25) & (val > 0.7)] = mats.index('bone')
+        m[(val > 0.36) & (sat < 0.4)] = mats.index('bone')
     elif name == 'sword':
         m[:] = mats.index('steel')
+        m[gold] = mats.index('gold')
+        m[red & (val > 0.25)] = mats.index('lining')
     elif name.startswith(('arm', 'leg')):
-        m[bright | ((val > 0.42) & (sat < 0.3))] = mats.index('plate')
+        # Gunmetal plate over dark iron gloves and boots, gold buckles.
+        m[(val > 0.2) & (sat < 0.45) & ~gold] = mats.index('plate')
+        m[gold] = mats.index('gold')
+        m[red] = mats.index('lining')
     else:
-        m[bright] = mats.index('bone')
-    violet = (hue > 235) & (hue < 330) & (sat > 0.18) & (val > 0.12)
-    m[violet & (name != 'sword')] = mats.index('cloth')
-    if name == 'sword':
-        m[violet & (val < 0.35)] = mats.index('steel')
-    gold = (hue >= 18) & (hue < 60) & (sat > 0.38) & (val > 0.28)
-    m[gold] = mats.index('gold')
-    red = ((hue >= 330) | (hue < 18)) & (sat > 0.45) & (val > 0.22)
-    m[red] = mats.index('red')
-    ink = (val < 0.13) | ((name == 'hood') & (val < 0.3))
+        # The coat and its tails: charcoal, the crimson lining, the gold trim and clasp.
+        m[:] = mats.index('coat')
+        m[red] = mats.index('lining')
+        m[gold] = mats.index('gold')
+    ink = (val < 0.045) | ((name == 'hood') & (val < 0.3))
     m = mode_filter(m, len(mats), max(3, int(round(scale_px))))
     solid = a > 0.5
     # Luminance bands per material, from its own distribution, smoothed so a band is at least ~an art pixel wide.
@@ -169,7 +178,8 @@ def cel(rgb, a, name, scale_px, blade_x0=None):
         sel = (m == i) & solid
         if sel.sum() < 4:
             continue
-        q = np.quantile(sl[sel], HOOD_BANDS if mat == 'ivory' else BANDS)
+        # The hood and the halo's teeth are lit: light-heavy bands.
+        q = np.quantile(sl[sel], HOOD_BANDS if mat == 'ivory' or (name == 'halo' and mat == 'bone') else BANDS)
         band[m == i] = np.digitize(sl[m == i], q)
     band = mode_filter(band, 4, max(3, int(round(scale_px * 0.8))))
     if blade_x0 is not None:
@@ -209,11 +219,12 @@ def end_point(a, which):
 
 
 def main(src):
-    rgb, a = key(os.path.join(src, '40-hero-parts.png'))
+    sheet = '52-hero-parts-v2.png' if os.path.exists(os.path.join(src, '52-hero-parts-v2.png')) else '40-hero-parts.png'
+    rgb, a = key(os.path.join(src, sheet))
     comps = components(a)
     srgb, sa = key(os.path.join(src, '41-hero-sword.png'))
     scomps = components(sa)
-    s = MASTER / SRC_U
+    s = MASTER / (SRC_U_V2 if sheet.startswith('52') else SRC_U)
     parts = {}
 
     def add(name, comp, rows=(0.0, 1.0), pivots=None, scale=s, source=(rgb, a)):
@@ -234,7 +245,7 @@ def main(src):
 
     hood = find(comps, 150, 200)
     # The neck sits in the bulb, left of the eyes; the tip is the top-left point.
-    add('hood', hood, pivots={'neck': (lambda pa: (end_point(pa, 'bottom')[0] - 10, end_point(pa, 'bottom')[1] - 22), None),
+    add('hood', hood, scale=s * HOOD_SCALE, pivots={'neck': (lambda pa: (end_point(pa, 'bottom')[0] - 10, end_point(pa, 'bottom')[1] - 22), None),
                               'tip': (lambda pa: end_point(pa, 'top'), None)})
     torso = find(comps, 350, 200)
     add('torso', torso, pivots={'neck': (lambda pa: (top(pa)[0], top(pa)[1] + 14), None),
@@ -253,14 +264,14 @@ def main(src):
         add(name + 'U', c, rows=(0.0, cut + 0.05), pivots={'a': (T, None), 'b': (B, None)})
         add(name + 'L', c, rows=(cut - 0.06, 1.0), pivots={'a': (T, None), 'b': (lambda pa: (bot(pa)[0] - 10, bot(pa)[1] - 4), None)})
     halo = find(comps, 900, 470)
-    add('halo', halo, pivots={'c': (lambda pa: (pa.shape[1] / 2, pa.shape[0] / 2), None)})
+    add('halo', halo, scale=s * HALO_SCALE, pivots={'c': (lambda pa: (pa.shape[1] / 2, pa.shape[0] / 2), None)})
     chain = find(comps, 1120, 480)
     add('chain', chain, pivots={'a': (lambda pa: (0, 0), None)})
     sword = scomps[0]
     # The grip runs from x 135 to 280 at y 348 in the source sheet; crop offsets are subtracted below.
     sx0, sy0 = sword[0], sword[1]
     prgb, pa, (ox, oy) = crop(srgb, sa, sword)
-    ss = s * SWORD_SCALE
+    ss = MASTER / SRC_U * SWORD_SCALE
     r2, a2 = premul_resize(prgb, pa, ss)
     tipx = np.nonzero(pa > 0.5)[1].max()
     parts['sword'] = {'rgb': r2, 'a': a2, 'pivots': {
@@ -295,7 +306,7 @@ def main(src):
         shelf = max(shelf, h)
     H = y + shelf
     atlas = np.zeros((H, W, 4), dtype=np.uint8)
-    meta = {'master': MASTER, 'palette': palette, 'parts': {}}
+    meta = {'master': MASTER, 'palette': palette, 'ramps': RAMPS, 'parts': {}}
     for n, (x, y, w, h) in rects.items():
         p = parts[n]
         atlas[y:y + h, x:x + w, :3] = (np.clip(p['rgb'], 0, 1) * 255 + 0.5).astype(np.uint8)

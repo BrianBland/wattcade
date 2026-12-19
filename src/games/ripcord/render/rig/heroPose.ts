@@ -18,7 +18,7 @@ export const RIG = {
   upper: 0.188,
   fore: 0.186,
   torso: 0.186,
-  hood: 0.372,
+  hood: 0.454,
   /** Grip (front hand) to blade tip, and to the pommel hand. */
   blade: 1.452,
   pommel: 0.141,
@@ -649,7 +649,7 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     capeRoot: [neck[0] - Math.cos(lean) * 0.06 + Math.sin(lean) * 0.03, neck[1] - Math.sin(lean) * 0.06 + Math.cos(lean) * 0.03],
     chainRoot: [neck[0] - Math.cos(lean) * 0.05 + Math.sin(lean) * 0.09, neck[1] - Math.sin(lean) * 0.05 + Math.cos(lean) * 0.09],
     // The halo floats behind the upper hood: up the head's axis and back from it.
-    haloAt: [head[0] + Math.sin(headRot) * 0.23 - Math.cos(headRot) * 0.11, head[1] - Math.cos(headRot) * 0.23 - Math.sin(headRot) * 0.11],
+    haloAt: [head[0] + Math.sin(headRot) * 0.31 - Math.cos(headRot) * 0.12, head[1] - Math.cos(headRot) * 0.31 - Math.sin(headRot) * 0.12],
     scrape: bite || (hero.grounded && tip[1] > -0.03),
     impact,
     face,

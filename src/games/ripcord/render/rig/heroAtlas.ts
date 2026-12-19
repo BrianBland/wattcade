@@ -7,8 +7,9 @@ import meta from './art/hero.json';
 
 export type PartName = keyof typeof meta.parts;
 export type Sprite = { w: number; h: number; /** pivot position inside the sprite (art px, fractional) */ ox: number; oy: number; px: Uint32Array };
-/** 0 near (lit), 1 far (in shadow, pushed back). */
-export type Shade = 0 | 1;
+/** 0 near (lit), 1 far (in shadow, pushed back), 2 the cape's crimson lining (its inner layer: the charcoal turned
+ *  to the lining ramp band for band, so the inside of the cape shows as one red mass under the dark outer layer). */
+export type Shade = 0 | 1 | 2;
 
 const TAU = Math.PI * 2;
 /** Angle buckets per part: the long sword needs fine steps, the halo spins in clicks. */
@@ -52,12 +53,20 @@ export class HeroAtlas {
   private pal: Array<[number, number, number]> = meta.palette.map(hex);
   private near = new Map<number, number>();
   private far: number[] = [];
+  private lining: number[] = [];
   private work: { c: HTMLCanvasElement | OffscreenCanvas; g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D } | null = null;
   u = 0;
 
   constructor() {
     // Far-side parts: each palette colour mapped to a darker, cooler one from the same palette.
     this.far = this.pal.map(([r, g, b]) => this.nearestIndex(r * 0.55 + 18, g * 0.5 + 10, b * 0.6 + 26));
+    // Lining: coat, iron and plate bands take the crimson band of the same rank (the top band one step down: the
+    // inside of the cape is never the brightest red); lining and gold stay; anything else goes to the far shade.
+    const ramps = meta.ramps as Record<string, string[]>;
+    const at = (h: string) => meta.palette.indexOf(h);
+    this.lining = this.far.slice();
+    for (const m of ['coat', 'iron', 'plate']) ramps[m].forEach((h, b) => (this.lining[at(h)] = at(ramps.lining[Math.min(2, b)])));
+    for (const m of ['lining', 'gold']) for (const h of ramps[m]) this.lining[at(h)] = at(h);
   }
   get ready() {
     return !!this.img;
@@ -110,7 +119,7 @@ export class HeroAtlas {
     if (!this.img || !this.u) return null;
     const n = this.buckets(name);
     const b = ((Math.round((angle / TAU) * n) % n) + n) % n;
-    const id = (INDEX.get(name)! * 256 + b) * 2 + shade;
+    const id = (INDEX.get(name)! * 256 + b) * 3 + shade;
     let s = this.cache.get(id);
     if (!s) {
       s = this.build(name, (b / n) * TAU, shade);
@@ -122,8 +131,8 @@ export class HeroAtlas {
   *warm(): Generator<void> {
     for (const name of Object.keys(parts) as PartName[]) {
       if (name === 'chain') continue;
-      // The far limbs only ever draw shaded; the cape draws both its far (shaded) and near layers.
-      const shades: Shade[] = name.startsWith('armB') || name.startsWith('legB') ? [1] : name.startsWith('tail') ? [0, 1] : [0];
+      // The far limbs only ever draw shaded; the cape draws its lining (inner) and near (outer) layers.
+      const shades: Shade[] = name.startsWith('armB') || name.startsWith('legB') ? [1] : name.startsWith('tail') ? [0, 2] : [0];
       for (const shade of shades) for (let b = 0; b < this.buckets(name); b++) {
         this.sprite(name, (b / this.buckets(name)) * TAU, shade);
         yield;
@@ -152,7 +161,7 @@ export class HeroAtlas {
       i = this.nearestIndex(r, g, b);
       this.near.set(key, i);
     }
-    const p = this.pal[shade ? this.far[i] : i];
+    const p = this.pal[shade === 1 ? this.far[i] : shade === 2 ? this.lining[i] : i];
     return pack(p[0], p[1], p[2]);
   }
   private canvas(w: number, h: number) {

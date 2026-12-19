@@ -7,10 +7,11 @@ import { HeroAnimator, RIG, type Skeleton } from './heroPose';
 import { HeroAtlas, pack, restAngle, type PartName, type Shade, type Sprite } from './heroAtlas';
 import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
+import heroMeta from './art/hero.json';
 
 type G = CanvasRenderingContext2D;
 /** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and the
- *  tint of the rim on his metal and bone. The coat always takes a cool lilac rim (`COAT_RIM`). */
+ *  warm gold of the rim it puts on his lit edge. */
 export const rigOptions: {
   motion: number;
   light: [number, number];
@@ -19,7 +20,7 @@ export const rigOptions: {
   haloTint: { c: readonly [number, number, number]; k: number } | null;
   /** Bump to ratchet the halo one notch now (one click per rune the deck shows); the idle clicks carry on. */
   haloTick: number;
-} = { motion: 1, light: [-0.7, -0.7], rim: [255, 214, 160], haloTint: null, haloTick: 0 };
+} = { motion: 1, light: [-0.7, -0.7], rim: [255, 196, 104], haloTint: null, haloTick: 0 };
 /** Where the hero's hood was drawn last frame, in stage pixels, and a focus radius (for a painter that wants to cut
  *  haze around him or aim a focal light; nobody should draw a glow disc on him: review iter 2, #6). */
 export const heroFocus = { x: 0, y: 0, r: 0 };
@@ -226,11 +227,19 @@ function smear(sk: Skeleton, u: number, grounded: boolean) {
   }
 }
 
-/** The coat's rim (cool lilac on the lit edge) and its bounce on the shadow edge (a dimmer violet). */
-const COAT_RIM: [number, number, number] = [206, 188, 255];
-const COAT_BOUNCE: [number, number, number] = [128, 102, 206];
-/** A coat pixel: the violet cloth ramp (blue over red over green, not bright). */
-const isCoat = (r: number, g: number, b: number) => b > r + 6 && r > g + 4 && r + g + b < 520;
+/** Materials by palette colour (hero.json `ramps`): the rim and bounce passes treat the dark coat, the crimson lining
+ *  and the ivory hood differently from metal and bone. */
+type Mat = 'ivory' | 'bone' | 'coat' | 'lining' | 'iron' | 'plate' | 'gold' | 'steel';
+const MAT = new Map<number, Mat>();
+for (const [m, ramp] of Object.entries(heroMeta.ramps as Record<Mat, string[]>))
+  for (const h of ramp) {
+    const c = pack(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
+    if (!MAT.has(c)) MAT.set(c, m as Mat);
+  }
+/** The crimson bounce on the coat's shadow edge (the lining catching light round the front of the coat). */
+const BOUNCE: [number, number, number] = [200, 34, 58];
+/** Dark materials take the warm rim two pixels deep so the near-black coat keeps a gold edge on any stage. */
+const DARK = new Set<Mat | undefined>(['coat', 'iron', 'lining']);
 
 /** Halo pixels (id 1) lean toward `c` by `k`, the lit teeth most, the dark ring least (stays a halo, not a disc). */
 function haloTint(c: readonly [number, number, number], k: number) {
@@ -250,50 +259,63 @@ function haloTint(c: readonly [number, number, number], k: number) {
   }
 }
 
-/** Outline the silhouette in ink and rim-light it: a tight edge light, never a glow disc behind him. */
+/** Outline the silhouette in ink and rim-light it: a tight warm edge light from the key, never a glow disc behind him. */
 function finish() {
   const [lx, ly] = rigOptions.light;
   const rdx = Math.sign(Math.round(lx * 1.4)),
     rdy = Math.sign(Math.round(ly * 1.4));
-  const [rr, rg, rb] = rigOptions.rim;
+  const rim = rigOptions.rim;
   const W = BW,
     H = BH;
   const open = (j: number) => !buf[j] || ids[j] === SMEAR_ID;
   const mix = (c: number, t: readonly number[], k: number) =>
     pack(((c & 255) * (1 - k) + t[0] * k) | 0, (((c >> 8) & 255) * (1 - k) + t[1] * k) | 0, (((c >> 16) & 255) * (1 - k) + t[2] * k) | 0);
-  // Rim: lit edges brighten toward the rim colour (the coat toward lilac, two pixels deep so the violet silhouette
-  // separates from dark violet stone); shadow edges darken a touch, except the coat, which catches a violet bounce.
+  // Rim: lit edges warm toward the key's gold (the dark coat, iron and lining two pixels deep, so the near-black body
+  // keeps a gold edge on a dark stage); the coat's shadow edge catches a crimson bounce, other shadow edges darken a
+  // touch. The hood keeps its pure ivory: it stays the brightest value on the stage.
   for (let y = 2; y < H - 2; y++)
     for (let x = 2; x < W - 2; x++) {
       const i = y * W + x;
       const c = buf[i];
-      if (!c || ids[i] === SMEAR_ID) continue;
+      // The hood keeps its pure ivory and the halo its ivory teeth (a gold rim turned them into a crown of spikes); the
+      // black iron ring does take the rim, or it vanishes on a dark stage.
+      if (!c || ids[i] === SMEAR_ID || ids[i] === 11) continue;
+      const m = MAT.get(c);
+      if (ids[i] === 1 && m === 'bone') continue;
       const lit = open(i + rdy * W + rdx);
       const lit2 = !lit && open(i + 2 * (rdy * W + rdx));
       const dark = !buf[i - rdy * W - rdx];
       if (!lit && !lit2 && !dark) continue;
-      const r = c & 255,
-        g = (c >> 8) & 255,
-        b = (c >> 16) & 255;
-      const coat = isCoat(r, g, b);
-      if (lit) buf[i] = coat ? mix(c, COAT_RIM, 0.62) : mix(c, [rr, rg, rb], 0.5);
+      if (lit) buf[i] = mix(c, rim, DARK.has(m) ? 0.58 : 0.45);
       else if (lit2) {
-        if (coat) buf[i] = mix(c, COAT_RIM, 0.28);
-      } else buf[i] = coat ? mix(c, COAT_BOUNCE, 0.34) : pack((r * 0.72) | 0, (g * 0.68) | 0, (b * 0.78) | 0);
+        if (m === 'coat') buf[i] = mix(c, rim, 0.22);
+      } else if (m === 'coat') buf[i] = mix(c, BOUNCE, 0.42);
+      else if (m !== 'lining') buf[i] = pack(((c & 255) * 0.72) | 0, (((c >> 8) & 255) * 0.68) | 0, (((c >> 16) & 255) * 0.78) | 0);
     }
-  // Ink outline around everything but the smear (written to a second pass so it never thickens itself).
-  const mark = ids; // reuse: 255 = outline
+  // Ink outline around everything but the smear (written to a second pass so it never thickens itself). While the deck
+  // teases a soul on the halo, the outline round its lit teeth glows a deep soul colour instead of ink, so the tinted
+  // teeth read at 3 m (the tease lives on him, not on a HUD line).
+  const tint = rigOptions.haloTint && rigOptions.haloTint.k > 0.25 ? rigOptions.haloTint : null;
+  const glow = tint ? pack((tint.c[0] * 0.5) | 0, (tint.c[1] * 0.5) | 0, (tint.c[2] * 0.5) | 0) : INK;
+  const mark = ids; // reuse: 255 = outline, 253 = glowing outline
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       if (buf[i]) continue;
-      const solid = (j: number) => buf[j] !== 0 && ids[j] !== SMEAR_ID && ids[j] !== 255;
-      if ((x > 0 && solid(i - 1)) || (x < W - 1 && solid(i + 1)) || (y > 0 && solid(i - W)) || (y < H - 1 && solid(i + W))) mark[i] = 254;
+      const solid = (j: number) => buf[j] !== 0 && ids[j] !== SMEAR_ID && ids[j] < 253;
+      const tooth = (j: number) => ids[j] === 1 && (buf[j] & 255) + ((buf[j] >> 8) & 255) + ((buf[j] >> 16) & 255) > 300;
+      const l = x > 0 && solid(i - 1),
+        r = x < W - 1 && solid(i + 1),
+        u = y > 0 && solid(i - W),
+        d = y < H - 1 && solid(i + W);
+      if (!(l || r || u || d)) continue;
+      mark[i] = tint && ((l && tooth(i - 1)) || (r && tooth(i + 1)) || (u && tooth(i - W)) || (d && tooth(i + W))) ? 253 : 254;
     }
-  for (let i = 0; i < W * H; i++) if (mark[i] === 254) {
-    buf[i] = INK;
-    mark[i] = 255;
-  }
+  for (let i = 0; i < W * H; i++)
+    if (mark[i] >= 253 && mark[i] < 255) {
+      buf[i] = mark[i] === 253 ? glow : INK;
+      mark[i] = 255;
+    }
 }
 
 /** The hero for one frame, feet at the origin of `g` (art px, y down), facing +x. */
@@ -384,12 +406,12 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   };
   // halo behind everything
   P('halo', sec.haloAngle() + sk.headRot * 0.4, sk.haloAt, 0, 1);
-  // cape: inner (far, shaded) layer then the outer layer, two segments each
+  // cape: the inner layer in its crimson lining, then the charcoal outer layer, two segments each
   {
     const c1 = ropeAngle(sec.capeIn, 0, 3),
       c2 = ropeAngle(sec.capeIn, 2, 5);
-    P('tailB', c2.a - restAngle('tailB'), c2.at, 1, 2);
-    P('tailA', c1.a - restAngle('tailA'), c1.at, 1, 2);
+    P('tailB', c2.a - restAngle('tailB'), c2.at, 2, 2);
+    P('tailA', c1.a - restAngle('tailA'), c1.at, 2, 2);
     const o1 = ropeAngle(sec.cape, 0, 3),
       o2 = ropeAngle(sec.cape, 3, 6);
     P('tailB', o2.a - restAngle('tailB'), o2.at, 0, 3);
@@ -488,6 +510,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     heroFocus.r = 0.8 * u;
   }
   g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
+  probeHero(g, frame);
   // sparks (rig px; already mirrored by the transform)
   for (const s of sec.sparks) {
     const [lx, ly] = local(s.x, s.y);
@@ -511,6 +534,27 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   }
   if (hero.move === 'dash' && motion > 0) drawFx(g, 'speed', -0.12 * u, -0.45 * u, u, { scale: 0.75, pivot: 'r', alpha: 1 - hero.moveT * 0.6 });
   g.restore();
+}
+
+/** Readability probe for capture scripts (off unless `globalThis.__heroProbe` is set): the stage pixels the hero
+ *  covered this frame, classed 1 hood, 2 ink outline, 3 body, 4 smear, plus the camera shake, so a script can measure
+ *  the hood against the stage and the silhouette against its background in the screenshot. */
+type HeroProbe = { t: number; shake: [number, number]; px: number[] };
+function probeHero(g: G, frame: RunFrame) {
+  const probe = (globalThis as { __heroProbe?: HeroProbe }).__heroProbe;
+  if (!probe) return;
+  const m = g.getTransform();
+  probe.t = frame.t;
+  probe.shake = [frame.camera.shakeX, frame.camera.shakeY];
+  const px: number[] = [];
+  for (let y = 0; y < BH; y++)
+    for (let x = 0; x < BW; x++) {
+      const i = y * BW + x;
+      if (!buf[i]) continue;
+      const k = ids[i] === 11 ? 1 : ids[i] === 255 ? 2 : ids[i] === SMEAR_ID ? 4 : 3;
+      px.push(Math.floor(m.a * (X0 + x + 0.5) + m.c * (Y0 + y + 0.5) + m.e), Math.floor(m.b * (X0 + x + 0.5) + m.d * (Y0 + y + 0.5) + m.f), k);
+    }
+  probe.px = px;
 }
 
 /** Horizontal draw scale through a spin turn (signed: negative = mirrored back view), clamped to ±0.4. */

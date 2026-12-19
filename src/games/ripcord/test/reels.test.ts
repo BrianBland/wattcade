@@ -367,7 +367,7 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
     const mland = landingOf({ t: miss.stop + 0.1, reels: mreels, slots: mslots })!;
     expect(motesOf(mland, { x: 0, y: 0, r: 8 })).toEqual([]);
     expect(haloDrive({ t: miss.stop + 0.1, reels: mreels, slots: mslots }, 1).tint?.k).toBeGreaterThan(0);
-    // The deck wash rises over two frames and stays small (photosensitivity), bigger for a bigger set.
+    // The deck wash rises over three frames and stays small (photosensitivity), bigger for a bigger set.
     const w0 = deckWashK(landingOf({ t: hit.stop + 0.001, reels, slots }), 1);
     const w1 = deckWashK(landingOf({ t: hit.stop + 0.08, reels, slots }), 1);
     expect(w0).toBeLessThan(0.05);

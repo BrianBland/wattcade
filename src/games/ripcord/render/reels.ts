@@ -269,7 +269,8 @@ export function drawDrum(
   const age = look.age;
   if (age >= 0 && landing === 'hit' && age < 0.12 && glow) {
     // A set lands: the drum floods with its colour and the rune burns ivory for a few frames.
-    g.globalAlpha = (0.55 * (1 - age / 0.12)) * (motion ? 1 : 0.5);
+    // Up over the first frame, down over the next three (no single-frame step).
+    g.globalAlpha = 0.4 * Math.min(1, age / 0.035, 1 - age / 0.12) * (motion ? 1 : 0.5);
     px(g, x, y, w, h, glow.c);
     g.globalAlpha = 1;
   }

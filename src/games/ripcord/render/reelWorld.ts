@@ -364,13 +364,13 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
 
 /**
  * The deck brightens on a hit (an additive wash of the set's colour over the deck only, flat), never
- * dims. It rises over two frames and stays under a third of the deck's light, so the frame's mean
+ * dims. It rises over three frames and stays under a third of the deck's light, so the frame's mean
  * luminance never jumps (photosensitivity: ≤ ~25 % per frame). Returns the wash strength for tests.
  */
 export function deckWashK(land: Landing | null, motion: number): number {
   if (!land || land.kind !== 'hit' || !land.soul || land.age < 0) return 0;
   const tier = payoffTier(land);
-  const rise = clamp01(land.age / 0.07);
+  const rise = clamp01(land.age / 0.1);
   const fall = clamp01(1 - land.age / (0.3 + 0.06 * tier));
   return rise * fall * (0.12 + 0.045 * tier) * (motion ? 1 : 0.4);
 }

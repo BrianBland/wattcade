@@ -678,12 +678,13 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
 
 /**
  * The deciding reel's crawl: the rest of the HUD drains and darkens round holes for the reel and the
- * sockets holding its match (the world's half is `reelWorld.ts`). It lets go the moment the reel
- * lands, so the payoff plays in full light.
+ * sockets holding its match (the world's half is `reelWorld.ts`). It lets go over `LET_GO_S` after
+ * the reel lands (never in one frame: a snap from dim to lit is a photosensitivity jump), so the
+ * payoff plays in full light.
  */
 function focus(g: G, s: HudState, l: Layout) {
   const dec = decidingOf(s);
-  if (!dec || dec.landed) return;
+  if (!dec || dec.d <= 0) return;
   const d = dec.d;
   const pad = 6;
   const wins: Rect[] = [l.reels[dec.index]];

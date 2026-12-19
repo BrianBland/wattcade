@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { readSavedSetup, rememberDevices, resolveSavedSetup, SAVED_SETUP_KEY } from './savedSetup';
 
 const mocks = vi.hoisted(() => {
@@ -30,6 +30,9 @@ vi.mock('../devices/zwiftRide', () => ({ RideControllerGroup: class {
 } }));
 const device = (id: string, name = 'same name') => ({ id, name } as BluetoothDevice);
 let values: Map<string, string>;
+// services.ts imports the games registry, so its first import transforms every game. Warm that once so each
+// test's fresh re-import (after vi.resetModules) only re-executes, and size timeouts for a loaded machine.
+beforeAll(async () => { await import('./services'); }, 120_000);
 beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks(); mocks.learned.clear();
   values = new Map();
@@ -41,7 +44,7 @@ function saveAll() {
   rememberDevices('trainer', ['trainer']); rememberDevices('controller', ['left', 'right']); rememberDevices('hr', ['hr']);
 }
 
-describe('saved setup', () => {
+describe('saved setup', { timeout: 30_000 }, () => {
   it('validates stored IDs and survives corrupt or blocked storage', () => {
     values.set(SAVED_SETUP_KEY, '{'); expect(readSavedSetup()).toEqual({});
     values.set(SAVED_SETUP_KEY, JSON.stringify({ trainer: [null, '', 'trainer', 'extra'], controller: ['left', 'left', 'right'] }));

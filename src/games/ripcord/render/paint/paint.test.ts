@@ -85,3 +85,40 @@ describe('districts', () => {
     }
   });
 });
+
+describe('mid plate walk', () => {
+  it('ping-pongs across the plate with seamless turns and wraps through 0', async () => {
+    const { pingPong } = await import('./back');
+    for (const seed of [1, 2, 3, 99, 12345]) {
+      const p = pingPong(391, seed);
+      expect(p[0]).toBe(0);
+      expect(p[1]).toBe(391);
+      expect(p[p.length - 1]).toBe(0);
+      for (const x of p) expect(x >= 0 && x <= 391).toBe(true);
+      let total = 0;
+      for (let i = 1; i < p.length; i++) total += Math.abs(p[i] - p[i - 1]);
+      // a period well past the old 2w mirror
+      expect(total).toBeGreaterThan(391 * 2.5);
+    }
+  });
+});
+
+describe('value grade', () => {
+  it('pushes the far plate brighter than the mid plate and keeps lit accents', async () => {
+    const { gradeOf, gradeRGB } = await import('./values');
+    for (const d of DISTRICTS) {
+      const far = gradeOf(d, 'far'),
+        mid = gradeOf(d, 'mid');
+      const L = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      // the same painted grey lands darker in the mid layer than in the far one
+      const grey = [150, 140, 160];
+      expect(L(gradeRGB(grey[0], grey[1], grey[2], mid))).toBeLessThan(L(gradeRGB(grey[0], grey[1], grey[2], far)));
+      // mid-plate tones stay under the actors' value range
+      expect(L(gradeRGB(200, 190, 210, mid))).toBeLessThan(255 * 0.45);
+      // a lamp-orange window in the mid plate keeps more of its value than a grey of the same luma
+      const lamp = gradeRGB(255, 170, 60, mid),
+        dull = gradeRGB(180, 180, 180, mid);
+      expect(L(lamp)).toBeGreaterThan(L(dull));
+    }
+  });
+});

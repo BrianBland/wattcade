@@ -2,7 +2,8 @@
 // the mid plate, procedural near silhouettes, and haze between each depth. Each layer is a cached
 // canvas mirrored end to end (seamless), blitted per frame at whole art pixels.
 import type { Stage } from '../run/types';
-import { MANIFEST, farOf, midOf } from './art';
+import { MANIFEST, farOf, midBase, midOf } from './art';
+import { gradeOf } from './values';
 import { NEAR_W, buildNear, nearInk } from './near';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
@@ -22,6 +23,67 @@ function mirrored(src: CanvasImageSource, w: number, h: number, smooth: boolean)
   g.scale(-1, 1);
   g.drawImage(src, 0, 0, w, h);
   g.restore();
+  return c;
+}
+
+/** The turning points of a seamless "ping-pong" walk across a plate w px wide: forward to the right edge, back to a
+ *  random point, forward again... and finally back to 0, so the strip wraps. Every turn is a mirror axis, so every
+ *  join is seamless, while landmarks come round at irregular spacings instead of every 2w (review: the mid plates
+ *  repeated every ~782 px). Pure; exported for the test. */
+export function pingPong(w: number, seed: number, turns = 6): number[] {
+  const r = rng(seed);
+  const pts = [0, w];
+  let at = w;
+  for (let i = 0; i < turns; i++) {
+    // alternate: back to a point in the left 15-60 %, forward to the right 55-100 % (segments >= 25 % of w)
+    const back = i % 2 === 0;
+    const next = back ? Math.round(w * (0.12 + r() * 0.45)) : Math.round(w * (0.62 + r() * 0.38));
+    if (Math.abs(next - at) < w * 0.25) continue;
+    pts.push(next);
+    at = next;
+  }
+  // end walking backward into 0: either a turn or a continuation, and the wrap (forward out of 0) is a mirror axis
+  pts.push(0);
+  return pts;
+}
+
+function walked(src: CanvasImageSource, w: number, h: number, seed: number): Canvas {
+  const pts = pingPong(w, seed);
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.abs(pts[i] - pts[i - 1]);
+  const c = makeCanvas(total, h),
+    g = ctx2d(c);
+  g.imageSmoothingEnabled = false;
+  let x = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      b = pts[i],
+      n = Math.abs(b - a);
+    if (b > a) g.drawImage(src, a, 0, n, h, x, 0, n, h);
+    else {
+      g.save();
+      g.translate(x + n, 0);
+      g.scale(-1, 1);
+      g.drawImage(src, b, 0, n, h, 0, 0, n, h);
+      g.restore();
+    }
+    x += n;
+  }
+  return c;
+}
+
+/** The near layer's upper reaches sit in the city's air (arches and spires soften with height, the feet stay dark),
+ *  so it steps back from the stage instead of reading as a heavy flat cut-out. */
+function hazed(c: Canvas, air: string): Canvas {
+  const g = ctx2d(c);
+  g.globalCompositeOperation = 'source-atop';
+  const gr = g.createLinearGradient(0, 0, 0, c.height);
+  gr.addColorStop(0, rgba(air, 0.5));
+  gr.addColorStop(0.35, rgba(air, 0.22));
+  gr.addColorStop(0.7, rgba(air, 0));
+  g.fillStyle = gr;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over';
   return c;
 }
 
@@ -72,8 +134,9 @@ export class Backdrop {
     // god rays fanning down from the sky (outdoor) or the clerestory (indoor), breathing slowly
     this.rays(g, s, scene, camX, t, m);
 
-    // haze over the horizon
-    this.band(g, look.fog, 0, 0.24, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
+    // cool air over the horizon: the far city sits back behind it (not more pink)
+    const air = gradeOf(scene.district, 'far').air;
+    this.band(g, air, 0, 0.22, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
 
     // --- mid plate ---
     const mm = MANIFEST.sets[scene.set].mid;
@@ -81,33 +144,28 @@ export class Backdrop {
     let midBottom = ph;
     if (mm && mimg) {
       const key = scene.set;
-      const c = this.mid.get(key) ?? this.mid.set(key, mirrored(mimg, mm.w, mm.h, false));
+      const c = this.mid.get(key) ?? this.mid.set(key, walked(mimg, mm.w, mm.h, hashKey(scene.set)));
       midBottom = Math.round(ph * 1.2 + camY * 0.26);
       const y0 = midBottom - mm.h;
       loop(g, c, -camX * par.mid, y0, s.w);
       if (midBottom < s.h) {
-        g.fillStyle = mm.base;
+        g.fillStyle = midBase(scene.set);
         g.fillRect(0, midBottom, s.w, s.h - midBottom);
       }
-      // aerial perspective: the mid plate sits in the district's air
-      g.fillStyle = rgba(look.fog, 0.16);
-      g.fillRect(0, Math.max(0, y0), s.w, s.h - Math.max(0, y0));
     }
-    this.band(g, look.fog, 0, 0.3, Math.round(midBottom - ph * 0.45), Math.round(ph * 0.5), s.w);
+    // a thin bank of the city's air at the mid plate's foot separates it from the near architecture
+    this.band(g, gradeOf(scene.district, 'mid').air, 0, 0.35, Math.round(midBottom - ph * 0.4), Math.round(ph * 0.45), s.w);
 
     // --- near silhouettes ---
     const nh = Math.round(ph * 0.92) + 40;
     const nkey = scene.district + scene.near + nh;
-    const nc = this.near.get(nkey) ?? this.near.set(nkey, buildNear(look, scene.near, nh, hashKey(nkey)));
+    const nc = this.near.get(nkey) ?? this.near.set(nkey, hazed(buildNear(look, scene.near, nh, hashKey(nkey)), gradeOf(scene.district, 'mid').air));
     const nb = Math.round(ph + 24 + camY * 0.52);
     loop(g, nc, -camX * par.near, nb - nh, s.w);
     if (nb < s.h) {
       g.fillStyle = nearInk(look);
       g.fillRect(0, nb, s.w, s.h - nb);
     }
-    // the near layer stands in thinner air than the mid plate, but still in it
-    g.fillStyle = rgba(look.fog, 0.1);
-    g.fillRect(0, 0, s.w, s.h);
     // the drop into the dark under the level
     this.band(g, look.abyss, 0, 0.85, Math.round(ph * 0.62), s.h - Math.round(ph * 0.62), s.w);
     // the foundry's molten floor glows up out of the dark
@@ -139,7 +197,7 @@ export class Backdrop {
       this.ray = c;
     }
     const ph = playH(s);
-    const col = scene.look.outdoor ? 1 : 0.7;
+    const col = scene.look.outdoor ? 1 : scene.district === 'cathedral' ? 1.1 : 0.7;
     g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 4; i++) {
       const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;

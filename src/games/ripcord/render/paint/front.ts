@@ -6,6 +6,7 @@ import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
 import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rgba, rng, type Canvas, type G } from './kit';
+import { gradeOf } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
 const FORE_W = 2048;
@@ -64,21 +65,23 @@ export class Atmosphere {
       cv = makeCanvas(W, h),
       g = cv.getContext('2d')!;
     const r = rng(h * 31 + scene.district.length);
+    // ground mist is the city's cool air, not the pink sky (it sits over the stage, which must stay dark)
+    const air = mix(gradeOf(scene.district, 'mid').air, scene.look.fog, 0.35);
     for (let i = 0; i < 22; i++) {
       const x = r() * W,
         y = h * (0.35 + r() * 0.5),
         rad = 20 + r() * 50;
       for (const dx of [0, -W, W]) {
         const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad);
-        gr.addColorStop(0, rgba(scene.look.fog, 0.22));
-        gr.addColorStop(1, rgba(scene.look.fog, 0));
+        gr.addColorStop(0, rgba(air, 0.16));
+        gr.addColorStop(1, rgba(air, 0));
         g.fillStyle = gr;
         g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2);
       }
     }
     const base = g.createLinearGradient(0, h * 0.55, 0, h);
-    base.addColorStop(0, rgba(scene.look.fog, 0));
-    base.addColorStop(1, rgba(scene.look.fog, 0.2));
+    base.addColorStop(0, rgba(air, 0));
+    base.addColorStop(1, rgba(air, 0.16));
     g.fillStyle = base;
     g.fillRect(0, 0, W, h);
     return this.misc.set(key, cv);
@@ -98,7 +101,7 @@ export class Atmosphere {
     const rim = mix(scene.look.mid[2], scene.look.fog, 0.4);
     // a ragged bottom bank
     for (let x = 0; x < FORE_W; x += 2) {
-      const hh = Math.round(6 + 5 * Math.sin(x * 0.013) + 4 * Math.sin(x * 0.051 + 1) + r() * 2);
+      const hh = Math.max(1, Math.round(4 + 3 * Math.sin(x * 0.013) + 2 * Math.sin(x * 0.051 + 1) + r() * 2));
       rect(g, ink, x, H - hh, 2, hh);
       if (r() < 0.3) rect(g, rim, x, H - hh, 2, 1);
     }
@@ -107,7 +110,7 @@ export class Atmosphere {
       const X = Math.round(x);
       if (kind < 0.3) {
         // grave marker / broken post
-        const h = 14 + Math.round(r() * 18);
+        const h = 10 + Math.round(r() * 10);
         rect(g, ink, X, H - h, 7, h);
         rect(g, ink, X - 3, H - h + 4, 13, 3);
         rect(g, rim, X, H - h, 1, h - 6);
@@ -115,11 +118,11 @@ export class Atmosphere {
         // iron railing
         const n = 4 + Math.round(r() * 6);
         for (let i = 0; i < n; i++) {
-          rect(g, ink, X + i * 5, H - 22, 2, 22);
-          rect(g, ink, X + i * 5, H - 25, 2, 2);
-          rect(g, rim, X + i * 5, H - 25, 1, 1);
+          rect(g, ink, X + i * 5, H - 15, 2, 15);
+          rect(g, ink, X + i * 5, H - 18, 2, 2);
+          rect(g, rim, X + i * 5, H - 18, 1, 1);
         }
-        rect(g, ink, X, H - 18, n * 5, 2);
+        rect(g, ink, X, H - 12, n * 5, 2);
       } else if (kind < 0.75) {
         // hanging chain from the top
         const len = 20 + Math.round(r() * ph * 0.25);
@@ -131,8 +134,8 @@ export class Atmosphere {
           const bx = X + Math.round(r() * 30),
             bw = 3 + Math.round(r() * 7),
             bh = 2 + Math.round(r() * 8);
-          rect(g, ink, bx, H - 10 - bh, bw, bh + 10);
-          rect(g, rim, bx, H - 10 - bh, bw, 1);
+          rect(g, ink, bx, H - 5 - bh, bw, bh + 5);
+          rect(g, rim, bx, H - 5 - bh, bw, 1);
         }
       }
     }
@@ -154,6 +157,45 @@ export class Atmosphere {
     return this.misc.set(key, cv);
   }
 
+  /** The hero's environmental light, drawn BEHIND the actors: a warm pool on the surface under his feet and the
+   *  flash of each sword contact thrown onto the stage behind the victim. The backlight behind his body and his rim
+   *  light belong to the rig (Impact), so there is one of each. */
+  focal(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, solids: ReadonlyArray<{ x0: number; x1: number; top: number; topR?: number }>, t: number, m: number) {
+    const { look } = scene;
+    const u = v.u;
+    const h = frame.hero;
+    g.globalCompositeOperation = 'lighter';
+    // the surface under the hero: the highest top at or just below his feet
+    let gy = -Infinity;
+    for (const b of solids) {
+      if (h.x < b.x0 || h.x > b.x1) continue;
+      const top = b.topR === undefined ? b.top : b.top + ((b.topR - b.top) * (h.x - b.x0)) / (b.x1 - b.x0);
+      if (top <= h.y + 0.15 && top > gy) gy = top;
+    }
+    const drop = h.y - gy;
+    if (drop < 2.5) {
+      const k = 1 - Math.max(0, drop) / 2.5;
+      const [px, py] = v.toScreen(h.x + 0.2, gy);
+      const RX = u * 1.9,
+        RY = Math.max(3, u * 0.42);
+      g.globalAlpha = 0.42 * k;
+      g.drawImage(this.glow(look.glow, true), px - RX, py - RY, RX * 2, RY * 2);
+    }
+    // sword contacts: a hot flash where the blade lands, on the stage behind the victim
+    for (const st of frame.strikes) {
+      const dt = t - st.contactAt;
+      if (dt < -0.02 || dt > 0.3) continue;
+      const k = (1 - Math.max(0, dt) / 0.3) * (0.25 + 0.08 * st.weight) * (m ? 1 : 0.5);
+      const [cx, cy] = v.toScreen(h.x + (st.reach ?? 0.9), h.y + 0.6);
+      const c = SOUL_LIGHT[st.soul ?? ''] ?? '#ffe6a0';
+      const R = u * (2 + st.weight * 1.1);
+      g.globalAlpha = Math.min(1, k);
+      g.drawImage(this.glow(c, true), cx - R, cy - R, R * 2, R * 2);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
   draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, arts: readonly ChunkArt[], t: number, m: number) {
     const ph = playH(s);
     const camX = v.cx - v.ox,
@@ -171,30 +213,12 @@ export class Atmosphere {
         const ww = Math.max(8, w * u * 2.2),
           hh = u * 5.5;
         const breathe = m ? 0.85 + 0.15 * Math.sin(t * 0.7 + x) : 1;
-        g.globalAlpha = 0.32 * breathe;
+        g.globalAlpha = 0.24 * breathe;
         g.setTransform(1, 0, 0.45, 1, sx - ww * 0.15, sy);
         g.drawImage(sh, 0, 0, ww, hh);
         g.setTransform(1, 0, 0, 1, 0, 0);
       }
     for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m);
-    // sword contacts light the scene for a beat
-    for (const st of frame.strikes) {
-      const dt = t - st.contactAt;
-      if (dt < -0.02 || dt > 0.22) continue;
-      const k = (1 - Math.max(0, dt) / 0.22) * (0.45 + 0.25 * st.weight) * (m ? 1 : 0.5);
-      const [hx, hy] = v.toScreen(frame.hero.x + 0.75, frame.hero.y + 0.55);
-      const c = SOUL_LIGHT[st.soul ?? ''] ?? '#ffe6a0';
-      const R = u * (1.6 + st.weight * 0.9);
-      g.globalAlpha = Math.min(1, k);
-      g.drawImage(this.glow(c), hx - R, hy - R, R * 2, R * 2);
-    }
-    // a faint key light that keeps the hero readable against dark stone
-    {
-      const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
-      const R = u * 2.2;
-      g.globalAlpha = 0.18;
-      g.drawImage(this.glow(look.glow), hx - R, hy - R, R * 2, R * 2);
-    }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
 
@@ -211,17 +235,17 @@ export class Atmosphere {
     // --- weather ---
     this.weather(g, s, scene, camX, camY, t, m, frame.speed);
 
-    // --- foreground silhouettes, fast ---
+    // --- foreground silhouettes, fast: pinned to the bottom of the play area (above the HUD, never under it) ---
     const fc = this.fore(scene, s);
     {
       const P = fc.width;
-      const y = Math.round(ph - fc.height + 14 + camY * 0.25);
+      const y = Math.round(ph - fc.height + 3);
       for (let x = Math.round(mod(-camX * scene.par.fore, P)) - P; x < s.w; x += P) g.drawImage(fc, x, y);
     }
 
     // --- grade + vignette ---
     g.globalCompositeOperation = 'soft-light';
-    g.globalAlpha = 0.28;
+    g.globalAlpha = 0.14;
     g.fillStyle = look.grade;
     g.fillRect(0, 0, s.w, s.h);
     g.globalCompositeOperation = 'source-over';
@@ -238,7 +262,7 @@ export class Atmosphere {
       const f = Math.sin(t * 11 + L.seed) * 0.5 + Math.sin(t * 17.3 + L.seed * 1.7) * 0.5;
       k *= 0.85 + 0.15 * f;
     }
-    g.globalAlpha = Math.min(1, k * 0.8);
+    g.globalAlpha = Math.min(1, k * (L.kind === 'window' ? 0.55 : 0.8));
     g.drawImage(this.glow(L.c, L.kind === 'window'), x - R, y - R, R * 2, R * 2);
   }
 

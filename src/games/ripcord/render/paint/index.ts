@@ -4,7 +4,7 @@
 import type { State } from '../../sim/game';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { rideProgress } from '../scene';
-import { loadArt } from './art';
+import { loadArt, releasePlates, warmPlates } from './art';
 import { Backdrop } from './back';
 import { Atmosphere } from './front';
 import { release } from './kit';
@@ -53,6 +53,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let fadeAt = -1;
   let visible: ChunkArt[] = [];
   let artGen = 0;
+  let clock = 0,
+    lastT = 0;
   let disposed = false;
   let bakes = 0,
     bakeSum = 0,
@@ -84,6 +86,13 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       chunks.delete(k);
     }
     return a;
+  }
+
+  /** Solids around the hero (for the light pool under his feet). */
+  function solidsNear(frame: RunFrame) {
+    const out: LevelChunk['solids'] = [];
+    for (const c of frame.level.span(frame.hero.x - 1, frame.hero.x + 1)) for (const b of c.solids) out.push(b);
+    return out;
   }
 
   function drawLevel(g: G, v: View, frame: RunFrame, s: State) {
@@ -118,7 +127,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     }
     for (const a of visible) {
       const look = LOOKS[a.lookKey];
-      drawAnims(g, a.anims, look, v.toScreen, v.u, frame.t, m, frame.hero, stage.w, stage.h);
+      drawAnims(g, a.anims, look, v.toScreen, v.u, clock, m, frame.hero, stage.w, stage.h);
     }
   }
 
@@ -126,6 +135,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     async ready() {
       await loadArt();
       if (disposed) return;
+      warmPlates();
       // anything baked from fallbacks before the sheets decoded is stale
       artGen++;
       clearTiles();
@@ -142,7 +152,12 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const v = viewFrom(stage, toScreen);
       const here = frame.level.span(frame.camera.x, frame.camera.x)[0];
       const next = sceneFor(here, s);
-      const t = frame.t;
+      // the painter's own clock stops during hitstop (Run freezes the camera; flames, sways, weather and drifting
+      // light freeze with it), and never runs backwards or leaps on a seek
+      const dt = frame.t - lastT;
+      lastT = frame.t;
+      if (frame.freeze <= 0 && dt > 0) clock += Math.min(dt, 0.1);
+      const t = clock;
       if (!scene) scene = next;
       if (next.key !== scene.key) {
         prev = scene;
@@ -173,16 +188,18 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         backdrop.draw(g, stage, v, scene, progress, t, m);
       }
       drawLevel(g, v, frame, s);
+      atmos.focal(g, stage, v, scene, frame, solidsNear(frame), frame.t, m);
       void DEPTH;
       void playH;
     },
     front(g, frame, _s, toScreen) {
       if (!stage || !scene) return;
       const v = viewFrom(stage, toScreen);
-      atmos.draw(g, stage, v, scene, frame, visible, frame.t, m);
+      atmos.draw(g, stage, v, scene, frame, visible, clock, m);
     },
     dispose() {
       disposed = true;
+      releasePlates();
       backdrop.dispose();
       prevBackdrop.dispose();
       atmos.dispose();

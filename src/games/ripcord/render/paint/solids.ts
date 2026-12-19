@@ -38,6 +38,10 @@ import {
 /** World units of face shown below a top before it has fallen into the dark. */
 export const DEPTH = 5;
 const M = 28; // art-px margin around the solids for overhangs and props
+/** How far every face's ramp is pulled toward the abyss: the stage is the darkest value in the frame, so actors
+ *  read light-on-dark (review #7), while each tile keeps all its steps of texture; the lit cornice lip keeps the
+ *  silhouette of each platform. */
+const FACE = 0.42;
 
 export type LightKind = 'window' | 'torch' | 'candle' | 'hot' | 'lamp';
 export type Light = { x: number; y: number; r: number; c: string; k: number; kind: LightKind; seed: number };
@@ -210,7 +214,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   g.closePath();
   g.clip();
   // the face
-  const t = tile(look, faceTile(look, b), b.kind === 'pillar' ? -0.5 : -1.5);
+  const t = tile(look, faceTile(look, b), b.kind === 'pillar' ? -0.5 : -1.5, FACE);
   g.fillStyle = tilePattern(g, t, c.ax + (b.variant % 3) * 7, c.ay);
   g.fillRect(x0, tMin, x1 - x0, bot - tMin);
   patches(c, b, x0, x1, tMin, bot);
@@ -278,7 +282,7 @@ function patches(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: num
     }
     g.closePath();
     g.clip();
-    g.fillStyle = tilePattern(g, tile(look, alts[Math.floor(r() * alts.length)], -1.5), c.ax + 11, c.ay + 5);
+    g.fillStyle = tilePattern(g, tile(look, alts[Math.floor(r() * alts.length)], -1.5, FACE), c.ax + 11, c.ay + 5);
     g.fillRect(Math.floor(cx - rx * 1.3), Math.floor(cy - ry * 1.3), Math.ceil(rx * 2.6), Math.ceil(ry * 2.6));
     g.restore();
   }
@@ -330,11 +334,11 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
   const pw = Math.max(5, Math.round(uc * 0.2));
   const h = Math.min(bot - top, Math.round(uc * 2.6));
   for (let x = x0 + Math.round(step * 0.4); x < x1 - pw - 2; x += step) {
-    rect(g, look.stone[3], x, top + 5, pw, h);
-    rect(g, look.stone[5], x, top + 5, 1, h);
-    rect(g, look.stone[1], x + pw - 1, top + 5, 1, h);
-    rect(g, look.stone[4], x - 1, top + 6, pw + 2, 2); // capital
-    rect(g, look.stone[2], x - 1, top + 8, pw + 2, 1);
+    rect(g, look.stone[2], x, top + 5, pw, h);
+    rect(g, look.stone[4], x, top + 5, 1, h);
+    rect(g, look.stone[0], x + pw - 1, top + 5, 1, h);
+    rect(g, look.stone[3], x - 1, top + 6, pw + 2, 2); // capital
+    rect(g, look.stone[1], x - 1, top + 8, pw + 2, 1);
     const nx = x + pw + Math.round((step - pw) / 2) - 5;
     if (nx + 10 > x1 - 2 || r() < 0.35) continue;
     const ny = top + Math.round(uc * 0.95);
@@ -362,9 +366,9 @@ function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: 
   const step = Math.round(uc * (1.6 + (b.variant % 3) * 0.4));
   for (let x = x0 + Math.round(step / 2); x < x1 - 6; x += step) {
     const bw = Math.round(uc * 0.22);
-    rect(g, look.stone[3], x, top + 6, bw, bot - top);
-    rect(g, look.stone[4], x, top + 6, 1, bot - top);
-    rect(g, look.stone[1], x + bw - 1, top + 6, 1, bot - top);
+    rect(g, look.stone[2], x, top + 6, bw, bot - top);
+    rect(g, look.stone[3], x, top + 6, 1, bot - top);
+    rect(g, look.stone[0], x + bw - 1, top + 6, 1, bot - top);
     // a niche between buttresses with a candle
     if (r() < 0.35 && x + step < x1) {
       const nx = x + bw + Math.round((step - bw) / 2) - 4;
@@ -473,9 +477,13 @@ function roofCap(c: Ctx, b: Solid, x0: number, x1: number, tL: number, tR: numbe
       const yy = Math.round(tL + ((tR - tL) * (x - x0)) / (x1 - x0)) + 10;
       lancet(g, look.stone[1], x - 1, yy + 12, 9, 13);
       const lit = r() < 0.6;
-      lancet(g, lit ? look.lit[0] : look.abyss, x + 1, yy + 11, 5, 9);
+      lancet(g, lit ? look.lit[1] : look.abyss, x + 1, yy + 11, 5, 9);
       if (lit) {
-        rect(g, look.lit[2], x + 3, yy + 5, 1, 2);
+        // a warm pane hottest at its sill (candlelight inside), crossed by its glazing bars
+        rect(g, look.lit[0], x + 2, yy + 6, 3, 5);
+        rect(g, look.lit[2], x + 3, yy + 9, 1, 2);
+        rect(g, look.stone[1], x + 1, yy + 6, 5, 1);
+        rect(g, look.stone[1], x + 3, yy + 3, 1, 8);
         c.out.lights.push({ x: (x + 3 - c.ax) / c.uc, y: (c.ay - yy - 6) / c.uc, r: 1.1, c: look.lit[0], k: 0.45, kind: 'lamp', seed: x });
       }
     }
@@ -622,7 +630,7 @@ function supports(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
     g.beginPath();
     g.rect(L, bot, w, fall);
     g.clip();
-    g.fillStyle = tilePattern(g, tile(look, 'brick', -1), c.ax, c.ay);
+    g.fillStyle = tilePattern(g, tile(look, 'brick', -1, FACE), c.ax, c.ay);
     g.fillRect(L, bot, w, fall);
     rect(g, look.stone[4], L, bot, 1, fall);
     rect(g, look.stone[0], L + w - 1, bot, 1, fall);
@@ -679,7 +687,7 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
   void shows;
 }
 
-const ROSE = ['#ff3054', '#ff7a9a', '#ffbf61', '#c0233f', '#ff9a6a', '#dca4ff'];
+const ROSE = ['#e0204a', '#ff4a7a', '#f0a040', '#a8183a', '#ff6a5a', '#b050e0'];
 
 function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
@@ -704,8 +712,8 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
     rect(g, t1, x, top - 3, 4, 1);
   }
   const beltY = top + roofH;
-  rect(g, t1, x0 - 1, beltY, W + 2, 2);
-  rect(g, t3, x0 - 1, beltY, W + 2, 1);
+  rect(g, t0, x0 - 1, beltY, W + 2, 2);
+  rect(g, t2, x0 - 1, beltY, W + 2, 1);
   // the body: dark iron panels between brass pilasters
   const bodyT = beltY + 2;
   rect(g, iron[1], x0, bodyT, W, bodyB - bodyT);
@@ -731,14 +739,15 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
     // pilaster between windows
     if (i > 0) {
       const px = x - Math.round((gap - ww) / 2) - 1;
-      rect(g, t0, px, bodyT, 3, bodyB - bodyT - 4);
-      rect(g, t2, px, bodyT, 1, bodyB - bodyT - 4);
-      disc(g, t1, px + 1, bodyT + 3, 1.5);
+      rect(g, iron[0], px, bodyT, 3, bodyB - bodyT - 4);
+      rect(g, t0, px, bodyT, 1, bodyB - bodyT - 4);
+      disc(g, t0, px + 1, bodyT + 3, 1.5);
     }
-    lancet(g, t0, x - 2, wy + 2, ww + 4, wh + 4);
-    lancet(g, t2, x - 1, wy + 1, ww + 2, wh + 2);
+    // dark iron frames: the glass is the light, not the brass (the car is a silhouette with glowing windows)
+    lancet(g, iron[0], x - 2, wy + 2, ww + 4, wh + 4);
+    lancet(g, t0, x - 1, wy + 1, ww + 2, wh + 2);
     glassPane(c, x, wy, ww, wh, x * 31 + b.id, ROSE);
-    rect(g, t1, x - 2, wy + 1, ww + 4, 2); // sill
+    rect(g, t0, x - 2, wy + 1, ww + 4, 2); // sill
     c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy - wh / 2)) / uc, r: 1.25, c: '#ff5a7a', k: 0.5, kind: 'window', seed: x });
   }
   // rivet rows and the lower belt
@@ -746,8 +755,8 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
     rect(g, iron[4], x, bodyT + 1, 1, 1);
     rect(g, iron[4], x, bodyB - 7, 1, 1);
   }
-  rect(g, t1, x0 - 1, bodyB - 5, W + 2, 2);
-  rect(g, t3, x0 - 1, bodyB - 5, W + 2, 1);
+  rect(g, t0, x0 - 1, bodyB - 5, W + 2, 2);
+  rect(g, t1, x0 - 1, bodyB - 5, W + 2, 1);
   rect(g, iron[0], x0, bodyB - 3, W, 3);
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, bodyT, 1, bodyB - bodyT);
   rect(g, iron[3], x0, bodyT, 1, bodyB - bodyT);
@@ -907,7 +916,7 @@ function window_(c: Ctx, f: Feature) {
   rect(g, look.stone[4], x - 4, base, w + 8, 2);
   rect(g, look.stone[1], x - 4, base + 2, w + 8, 1);
   const col = look.glass[f.variant % look.glass.length];
-  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.max(f.w, f.h) * 1.1 + 0.8, c: col, k: 0.7, kind: 'window', seed: f.id });
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.max(f.w, f.h) * 1.1 + 0.8, c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
   c.out.shafts.push([f.x + f.w * 0.1, f.y + f.h * 0.8, f.w * 0.8, col]);
 }
 

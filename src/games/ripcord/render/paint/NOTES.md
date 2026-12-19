@@ -31,12 +31,27 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 - `tools/ripcord-art/build.py` (uv) turns the Grok originals in the gitignored Art Lab study
   (`dev/art-lab/studies/ripcord/v3/`) into `art/*.webp` + `manifest.json`: far plates 640x360 lossy (soft skies),
   mid plates 391x220 keyed lossless, an 18-tile atlas 36 px. 568 KiB total. Shared keying helpers: `tools/ripcord-art/key.py`.
-- Plates mirror-tile (seamless, no ghosting). Far plates carry the dead god; they scale up to +42 % around him with
+- Far plates mirror-tile; mid plates loop as a seamless ping-pong walk with random turns (`pingPong`, ~3x the plate
+  width per period instead of 2x), so their landmarks no longer come round every ~782 px. Far plates carry the dead god; they scale up to +42 % around him with
   `rideProgress`, so he looms closer every stage. Tiles are gradient-mapped to each district's ramps at runtime.
 - District → plates: bellyard→bellyard, kennel→train, market→market, foundry→foundry, ossuary→ferry, cathedral→cathedral,
   daybreak→rooftops; themed stages (rooftops, kennel/counterweight, ferry/mirror, organ/choir/nave) borrow theirs.
 
 ## Look rules
+- **Value structure** (review #7, `values.ts`): each depth has its own value range, graded once per sheet at load
+  (`warmPlates()` in ready()): far plate = the brightest band (sky glow, cooled toward a violet air, accents kept),
+  mid plate = a dark, greyer city (lo 0.02, hi ~0.36), near silhouettes near-black with sky rim and haze on their upper
+  reaches, the stage darkest (every face's tile ramp pulled 42 % toward the abyss, `FACE` in solids.ts, so texture
+  survives). Pink/magenta is for accents (glass, sky glow, lamps), never for the haze: horizon, mid-foot and ground mist
+  use the district's cool air colour, the soft-light grade is 0.14. Targets measure ~60–70 % of pixels under 20 % luma;
+  the frames now sit at 50–90 %. Per-district tweaks live in `values.ts` TWEAK.
+- Stained glass is deep jewel tones (no pastel or pale-yellow grounds); car windows sit in dark iron so the train reads
+  as a silhouette with glowing panes (target 04).
+- **Light split with Impact (agreed)**: the rig draws the hero's backlight behind his body and his rim light; Paint
+  draws the environment: a warm pool on the surface under his feet and each sword contact's flash on the stage behind
+  the victim (at `hero.x + strike.reach`, peak 0.33–0.49, before the actors). Nothing additive is drawn over actors.
+- **Hitstop**: the painter's clock stops while `RunFrame.freeze > 0` (flames, sways, weather, shafts, fog drift).
+- The foreground strip is pinned to the bottom of the play area (short posts, rails, rubble), never under the HUD.
 - Ground masses (floor, ledge, bridge) fall off into the abyss; walls and pillars stand on floors, so they get only a
   soft cornice shadow and a gentle darkening to their foot (`standShade`). Faces break their tiling with patches.
 - Stained glass is designed, not dithered: a ground colour with mirrored medallions in two accents, saddle bars, a

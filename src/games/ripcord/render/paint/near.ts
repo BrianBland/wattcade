@@ -27,15 +27,15 @@ export const NEAR_W = 1024;
 type Ink = { body: string; dark: string; rim: string; rim2: string; lit: string; lit2: string; trim: string };
 
 /** The near layer's body colour (also fills under it). */
-export const nearInk = (look: Look) => mix(mix(look.mid[1], look.abyss, 0.25), look.fog, 0.08);
+export const nearInk = (look: Look) => mix(look.mid[0], look.abyss, 0.3);
 
 function inks(look: Look): Ink {
   const body = nearInk(look);
   return {
     body,
     dark: mix(body, look.abyss, 0.6),
-    rim: mix(look.mid[3], look.fog, 0.35),
-    rim2: mix(look.mid[4], look.cloud[2], 0.45),
+    rim: mix(look.mid[2], look.fog, 0.3),
+    rim2: mix(look.mid[3], look.cloud[2], 0.4),
     lit: look.lit[0],
     lit2: look.lit[2],
     trim: mix(look.trim[1], body, 0.35),

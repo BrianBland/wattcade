@@ -41,7 +41,8 @@ function atlasPixels(src: HTMLImageElement) {
   return atlasPx;
 }
 
-function ramps(look: Look): Record<Family, Array<[number, number, number]>> {
+function ramps(look: Look, dim = 0): Record<Family, Array<[number, number, number]>> {
+  const ab = rgb(look.abyss);
   const ext = (r: readonly string[], n: number) => {
     const out: string[] = [];
     for (let i = 0; i < n; i++) {
@@ -50,7 +51,10 @@ function ramps(look: Look): Record<Family, Array<[number, number, number]>> {
         b = Math.min(r.length - 1, a + 1);
       out.push(ramp(r[a], r[b], 11)[Math.round((t - a) * 10)]);
     }
-    return out.map(rgb);
+    return out.map((c) => {
+      const v = rgb(c);
+      return [v[0] + (ab[0] - v[0]) * dim, v[1] + (ab[1] - v[1]) * dim, v[2] + (ab[2] - v[2]) * dim].map(Math.round) as [number, number, number];
+    });
   };
   return {
     stone: ext(look.stone, 8),
@@ -75,9 +79,10 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
   return [h, mx ? d / mx : 0, mx / 255];
 }
 
-/** The tile recoloured for a district (TILE x TILE art px). `lift` shifts it lighter (+) or darker (-) by ramp steps. */
-export function tile(look: Look, name: TileName, lift = 0): Canvas {
-  const key = look.key + name + lift;
+/** The tile recoloured for a district (TILE x TILE art px). `lift` shifts it lighter (+) or darker (-) by ramp steps;
+ *  `dim` (0..1) pulls the whole ramp toward the abyss instead, which darkens a face without clamping its texture flat. */
+export function tile(look: Look, name: TileName, lift = 0, dim = 0): Canvas {
+  const key = look.key + name + lift + '|' + dim;
   const hit = cache.get(key);
   if (hit) return hit;
   const S = MANIFEST.tiles.size;
@@ -93,7 +98,7 @@ export function tile(look: Look, name: TileName, lift = 0): Canvas {
   const id = g.createImageData(S, S);
   const d = id.data;
   for (let y = 0; y < S; y++) d.set(A.data.subarray(((sy + y) * A.w + sx) * 4, ((sy + y) * A.w + sx + S) * 4), y * S * 4);
-  const R = ramps(look);
+  const R = ramps(look, dim);
   const fam = FAMILY[name];
   // normalise luminance over the tile so every district uses its whole ramp
   let lo = 1,

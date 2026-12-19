@@ -103,7 +103,7 @@ void main() {
   float angle = 1.0 - exp(-max(0.0, vDepth) * 0.08);
   float broad = exp(-abs(x + sin(m * 0.028) * 1.3) * 0.5);
   float sw = sin(x * 0.67 + m * 0.029);
-  vec3 sheen = mix(uAcc, uAcc2, mix(0.4 + 0.3 * sw, smoothstep(0.3, 0.7, 0.5 + 0.5 * sw), uPulse)); // pulse: bands of one accent, not their grey average
+  vec3 sheen = mix(uAcc, uAcc2, mix(0.4 + 0.3 * sw, smoothstep(0.2, 0.8, 0.5 + 0.5 * sw), uPulse)); // pulse: bands of one accent, not their grey average
   // pulse: the bassline down the glass (louder when calm), ducking on the kick, gone in the build's blackout
   vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * ((1.6 + (1.0 - mk) * 1.25) * on.a - 0.4 + uBands.x * (1.0 - mk))) * (1.0 - 0.4 * uPulse * uHits.x) * (1.0 - 0.85 * inBuild);
   // glass at a grazing angle mirrors the stage's sky (and the drop's flash): the far road melts into the horizon
@@ -137,13 +137,13 @@ void main() {
   // pulse: an ice-white rung across the lanes wherever a kick will land (a sharp edge, a short tail ahead), brightening
   // as it reaches the ship (the moment it plays) and caught under it for a beat; hot orange through the build's
   // stretch (not the gauge's ceiling red). Faded far off, where rungs would shimmer.
-  float rung = max(smoothstep(0.2, 0.65, on.r), 0.5 * smoothstep(0.5, 0.9, on.g) * (1.0 - smoothstep(0.1, 0.3, on.a))); // with no bass playing (breaks), snares lay softer rungs
+  float rung = max(smoothstep(0.2, 0.65, on.r), 0.65 * smoothstep(0.5, 0.9, on.g) * (1.0 - smoothstep(0.1, 0.3, on.a))); // with no bass playing (breaks), snares lay softer rungs
   if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.35 + 0.65 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
   rung *= inLane * Pk * (1.0 - smoothstep(60.0 - 15.0 * inBuild, 140.0 - 40.0 * inBuild, rel));
   vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), bp * bp * bp), inBuild * 0.85); // white-hot only near the drop
   c += rungCol * (rung * (0.4 + 0.5 * inDrop + (0.8 - 0.4 * inBuild) * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
   // the drop's stretch floods with colour (clear around the ship), pumping on every kick and breathing with the bass
-  c += sheen * inDrop * inLane * 0.16 * (0.5 + 0.5 * on.a + 2.5 * on.r * mk) * (1.0 + 1.2 * uHits.x * mk * exp(-rel * 0.03)) * smoothstep(3.0, 14.0, rel);
+  c += sheen * inDrop * inLane * 0.16 * (0.5 + 0.5 * on.a + 2.5 * on.r * mk) * (1.0 + 0.8 * uHits.x * mk * exp(-rel * 0.03)) * smoothstep(3.0, 14.0, rel);
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
   c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
@@ -151,7 +151,7 @@ void main() {
   // on the horizon by the countdown and drawn through the fog
   float dm = m - uDropM, fogK = fogF(vDepth);
   float wall = Pk * step(0.0, dm) * (exp(-max(dm, 0.0) * 0.5) + 0.35 * exp(-max(dm, 0.0) * 0.06)) * (1.0 - smoothstep(350.0, 700.0, rel));
-  gl_FragColor = vec4(mix(c, uFog, fogK) + mix(uAcc, vec3(1.0), 0.6) * wall * 2.5 * (1.0 - 0.5 * fogK), 1.0);
+  gl_FragColor = vec4(mix(c, uFog, fogK) + mix(uAcc, vec3(1.0), 0.4) * wall * 1.8 * (1.0 - 0.5 * fogK), 1.0);
 }`;
 const LADDER_FS = VARY + /* glsl */ `
 void main() {

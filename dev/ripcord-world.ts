@@ -3,7 +3,7 @@
 // manual=1: time moves only when a script calls window.__advance(ms) (frame-exact captures, see strip.mjs --url).
 // window.__bench(n) renders n frames and returns { back, front, total } mean ms per frame and the worst frame.
 import type { State } from '../src/games/ripcord/sim/game';
-import type { Feature, FeatureKind, HeroPose, Level, LevelChunk, RunFrame, Solid, SolidKind } from '../src/games/ripcord/render/run/types';
+import type { Feature, FeatureKind, FoePlace, HeroPose, Level, LevelChunk, PropKind, RunFrame, Solid, SolidKind } from '../src/games/ripcord/render/run/types';
 import { createPainter, createPixelStage } from '../src/games/ripcord/render/paint';
 import { drawHero } from '../src/games/ripcord/render/rig';
 
@@ -20,6 +20,13 @@ const prog = Number(q.get('prog') ?? 0.4);
 const insetB = Number(q.get('insetB') ?? 92);
 const reduced = q.get('reducedMotion') === '1';
 const X0 = Number(q.get('x0') ?? 4);
+/** &freeze=1: every 30 frames the next 6 are a hitstop (RunFrame.freeze > 0, camera and hero held while frame.t runs
+ *  on, as in the game); &hero=0 leaves the hero out, so a frozen frame must match the one before it exactly. */
+const freezeTest = q.get('freeze') === '1';
+const showHero = q.get('hero') !== '0';
+/** &props=1: flame-carrying breakables (FoePlace.prop) on the floor ahead, broken as the hero runs through them, to
+ *  check the painter's light pools (the harness draws no foe sprites, only a placeholder post). */
+const withProps = q.get('props') === '1';
 
 // ---------- a small deterministic sample level (Run's real one replaces it in the game) ----------
 const CH = 24;
@@ -123,11 +130,16 @@ await painter.ready();
 
 const fakeState = { stage: { index: Math.round(prog * 11), count: 12, districtName: district, theme: theme ?? district } } as unknown as State;
 let t = 0,
-  camY = 1.5;
+  camY = 1.5,
+  travel = 0,
+  frameNo = 0,
+  strikeT = 0;
 const times = { back: 0, front: 0, n: 0, max: 0 };
 let benching = false;
 function frame(dt: number) {
   t += dt;
+  const frozen = freezeTest && frameNo++ % 30 >= 24;
+  if (!frozen) travel += dt;
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   const dpr = Math.min(1.5, devicePixelRatio || 1);
@@ -136,19 +148,33 @@ function frame(dt: number) {
     canvas.height = Math.round(h * dpr);
   }
   if (stage.resize(w, h, PX, insetB)) painter.resize(stage.stage);
-  const x = X0 + t * speed;
+  const x = X0 + travel * speed;
   const gy = level.groundAt(x + 2);
-  if (Number.isFinite(gy)) camY += (gy + 1.6 - camY) * Math.min(1, dt * 2.5);
-  const hero: HeroPose = { x, y: Number.isFinite(level.groundAt(x)) ? level.groundAt(x) : camY - 1.6, vx: speed, vy: 0, move: 'run', moveT: (t * 2) % 1, moveS: t % 0.5, grounded: true, lean: 0.1, spin: 0 };
+  if (Number.isFinite(gy) && !frozen) camY += (gy + 1.6 - camY) * Math.min(1, dt * 2.5);
+  const hero: HeroPose = { x, y: Number.isFinite(level.groundAt(x)) ? level.groundAt(x) : camY - 1.6, vx: speed, vy: 0, move: 'run', moveT: (travel * 2) % 1, moveS: travel % 0.5, grounded: true, lean: 0.1, spin: 0 };
+  // a heavy swing lands every 1.3 s of travel (its contact flash must hold through a freeze, not fade)
+  if (Math.floor(travel / 0.65) % 2) strikeT ||= t;
+  else strikeT = 0;
+  const foes: FoePlace[] = [];
+  if (withProps) {
+    const kinds: PropKind[] = ['candelabra', 'lantern', 'reliquary'];
+    for (let i = 0; i < 12; i++) {
+      const px = X0 + 3 + i * 2.6;
+      const y = level.groundAt(px);
+      if (!Number.isFinite(y)) continue;
+      const broke = x > px - 0.3;
+      foes.push({ id: -1 - i, kind: 'masonry', x: px, y, solidId: 0, facing: -1, reaction: broke ? 'dead' : 'idle', reactionS: broke ? (x - px + 0.3) / speed : 0, prop: kinds[i % 3] });
+    }
+  }
   const rf: RunFrame = {
     t,
     level,
     hero,
-    strikes: Math.floor(t * 1.5) % 2 ? [{ id: 1, kind: 'cleave', startAt: t - 0.05, contactAt: t - 0.02, endAt: t + 0.2, weight: 2, victims: [], soul: 'Blood' }] : [],
-    foes: [],
+    strikes: strikeT ? [{ id: 1, kind: 'cleave', startAt: strikeT - 0.15, contactAt: strikeT, endAt: strikeT + 0.4, weight: 2, victims: [], soul: 'Blood' }] : [],
+    foes,
     camera: { x: x + 1.2, y: camY, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 },
     speed: Math.min(1, speed / 12),
-    freeze: 0,
+    freeze: frozen ? 0.1 : 0,
   };
   const g = stage.begin();
   const v = stage.view(rf.camera);
@@ -158,10 +184,18 @@ function frame(dt: number) {
   const t1 = performance.now();
   // the hero, for scale (the rig placeholder until Blade lands)
   const [hx, hy] = v.toScreen(hero.x, hero.y);
-  g.save();
-  g.translate(Math.round(hx), Math.round(hy));
-  drawHero(g, hero, rf.strikes, rf, v.u);
-  g.restore();
+  if (showHero) {
+    g.save();
+    g.translate(Math.round(hx), Math.round(hy));
+    drawHero(g, hero, rf.strikes, rf, v.u);
+    g.restore();
+  }
+  for (const f of foes) {
+    if (f.reaction === 'dead') continue;
+    const [fx, fy] = v.toScreen(f.x, f.y);
+    g.fillStyle = '#d8c8a0';
+    g.fillRect(Math.round(fx) - 1, Math.round(fy - v.u * (f.prop === 'candelabra' ? 0.9 : 0.5)), 3, Math.round(v.u * (f.prop === 'candelabra' ? 0.9 : 0.5)));
+  }
   const t2 = performance.now();
   const t2b = performance.now();
   painter.front(g, rf, fakeState, v.toScreen);

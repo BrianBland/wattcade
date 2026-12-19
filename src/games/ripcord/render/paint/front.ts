@@ -160,7 +160,16 @@ export class Atmosphere {
   /** The hero's environmental light, drawn BEHIND the actors: a warm pool on the surface under his feet and the
    *  flash of each sword contact thrown onto the stage behind the victim. The backlight behind his body and his rim
    *  light belong to the rig (Impact), so there is one of each. */
-  focal(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, solids: ReadonlyArray<{ x0: number; x1: number; top: number; topR?: number }>, t: number, m: number) {
+  focal(
+    g: G,
+    s: Stage,
+    v: View,
+    scene: Scene,
+    frame: RunFrame,
+    solids: ReadonlyArray<{ x0: number; x1: number; top: number; topR?: number }>,
+    since: (at: number) => number,
+    m: number,
+  ) {
     const { look } = scene;
     const u = v.u;
     const h = frame.hero;
@@ -181,14 +190,17 @@ export class Atmosphere {
       g.globalAlpha = 0.42 * k;
       g.drawImage(this.glow(look.glow, true), px - RX, py - RY, RX * 2, RY * 2);
     }
-    // sword contacts: a hot flash where the blade lands, on the stage behind the victim
+    // sword contacts: a small light on the stage behind the victim, only where the blade meets a body that is on
+    // stage (no light on swings at air), at most 1 u across so it never re-blobs Impact's silhouette flash; it ages
+    // in shown time, so it holds through the hitstop
     for (const st of frame.strikes) {
-      const dt = t - st.contactAt;
-      if (dt < -0.02 || dt > 0.3) continue;
-      const k = (1 - Math.max(0, dt) / 0.3) * (0.25 + 0.08 * st.weight) * (m ? 1 : 0.5);
+      if (!st.victims.some((id) => frame.foes.some((f) => f.id === id))) continue;
+      const dt = since(st.contactAt);
+      if (dt < -0.02 || dt > 0.22) continue;
+      const k = (1 - Math.max(0, dt) / 0.22) * (0.22 + 0.06 * st.weight) * (m ? 1 : 0.5);
       const [cx, cy] = v.toScreen(h.x + (st.reach ?? 0.9), h.y + 0.6);
       const c = SOUL_LIGHT[st.soul ?? ''] ?? '#ffe6a0';
-      const R = u * (2 + st.weight * 1.1);
+      const R = u * Math.min(1, 0.6 + 0.13 * st.weight);
       g.globalAlpha = Math.min(1, k);
       g.drawImage(this.glow(c, true), cx - R, cy - R, R * 2, R * 2);
     }

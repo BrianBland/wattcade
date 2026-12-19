@@ -1,5 +1,8 @@
 # RIPCORD
 
+CONTRACT-REQUEST: `SnapshotV3Extra.timeline` entries could carry the stage's trial (`trial?: true` on the segment holding `trialAt`) so the effort strip can flag trials beyond the 7 s preview. Today it flags only the live `trial`.
+CONTRACT-REQUEST (game.ts, with W1-B's three-option offers): accept `'up'` from taps and the D-pad, and list it in `hud().controls`. The renderer sends `'left' | 'up' | 'right'` by card position (two options: left, right).
+
 Twelve-minute WIP. Each minute brings a different route through a clockwork cathedral. The executioner runs, swings and vaults on crank turns. The ground scrolls under the enemies and their blood trails. Scenery and short jumps never send trainer commands.
 
 ## Ride
@@ -13,7 +16,7 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 
 - Pedaling fires the four held souls. Bank up to three rerolls, one per 20 seconds on cue with slower progress off cue. Tap a socket, its letter or the corresponding D-pad direction to replace only that soul. The draw pool excludes every copy of the discard. Local enemies and mutations weight the remaining teeth.
 - Y is top, Z left, A right and B bottom. A capture waits as a wild chip and never blocks rerolls. The left paddle or a tap on the capture panel arms it, and the next socket press places it free. An identical socket is disabled while armed. Hold a matching set for repeated attacks or fire the Afterimage: the right paddle sacrifices the hand for a finisher and four fresh souls once it charges (50 s on cue, `chargeS`). No automatic spending.
-- Use left or right, a paddle or a tap at the two mutation choices. The highlighted option wins on timeout.
+- Use left or right, a paddle or a tap on the two mutation cards. The highlighted option wins on timeout.
 
 ## Lobby and meta (W2-D)
 
@@ -24,6 +27,15 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - First-ever ride (`firstRide`, or the lobby with 0 rides): a Wolf pair opens, the Coach lists `ripcord.first-reroll` until the first reroll, and from 150 s the next off-lead reroll of a lone pair completes a triple. Nothing waits on it (`cathedral-first-ride`).
 - The ending recap (`Renderer.ending`, 9 s) draws the build card from `card.ts` (`drawBuildCard`): name from `buildName` (latest mutation adjective + lead soul noun, e.g. "Electrified Pack"), final hand, mutations, kills, score, the halo or the escape.
 - Undone: Heat, feast day, Penitent/Glass, Fenrir's Collar and district set-piece variants; the summary record itself is unchanged (golden).
+
+## HUD
+
+- Chrome is a 56 u header, a 24 u effort strip and a 100 u deck: 27.5 % of the landscape height (`layout().chrome`, tested ≤ 0.28; it was 40 %). Portrait scales by width (720 u), stacks the deck in two rows and gives the world the rest. No text is drawn under 18 CSS px (`minFont`).
+- Header: stage name and stage time left (the only clock), the ask and its target, live W and rpm. The strip draws `snapshot.timeline` (else `cathedralCourse.window(t, 120)`) as pace-coloured blocks with surge pennants and the trial flag. Deck: reroll bank, the wild chip (tap = `store`), the socket diamond with odds studs, the hand as icon ×N plus up to five badges, and the Afterimage medallion (ten halo teeth fill over `chargeS`; it glows only when ready; tap = `cast`).
+- Wave-1 fields (`timeline`, `seg`, `objective`, `build`, `offer`, `coach`) are read when present. `draft`, `mods`, `wheel` and the boss meters fill in otherwise (`offerOf`, `buildOf`, `objectiveOf` in `render/hud.ts`).
+- `render/coach.ts`: one chip (≤ 24 characters) at a time, top left, triggered by state: the first release, the first full charge, the first capture, and rerolls until the first one. A sim `coach` string wins. Timed rule banners are gone. On a first ride the shell Coach's `ripcord.first-reroll` may also pulse the Y button; both stop at the first reroll.
+- `render/icons.ts` matches IconIds by keyword (rosary, halo, tithe/box, shovel, die, nail, reliquary, dog, censer, vane, lantern, ledger, collar, wound, thunder, soul names). Unknown ids draw the family rune and the first letter.
+- The world keeps its original framing through a virtual height (`layout().world.H`), so terrain and effects did not change. `test/layout.test.ts` runs the real overlay through a recording context at 1180×820 and 820×1180.
 
 ## Architecture
 
@@ -41,6 +53,6 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 
 ## Checks
 
-Run `npm run sim -- --all --game ripcord` and `npx vitest run src/games/ripcord`. `cathedral-autopilot` and `cathedral-trial-taker` cover the hand and won trials. For visual inspection use `/dev/capture.html?game=ripcord&script=follow-cue&sec=153&insetB=92&seed=7`, and add `&opts={"autopilot":"triples"}` to see a played hand. Try 188 for a draft, 293 for the hunt, 302 for release, 490 for a legendary, 657 for the boss death. The 2D renderer caps resolution at 1.5× and clips scenery beneath the deck. Audio uses the shared graph and a disposable, sim-timed drum score.
+Run `npm run sim -- --all --game ripcord` and `npx vitest run src/games/ripcord`. `cathedral-autopilot` and `cathedral-trial-taker` cover the hand and won trials. For visual inspection use `/dev/capture.html?game=ripcord&script=follow-cue&sec=153&insetB=92&seed=7&opts={"minutes":12}` (no `minutes` opens the lobby), and add `"autopilot":"triples"` to the opts to see a played hand. Try 188 for a draft, 293 for the hunt, 302 for release, 490 for a legendary, 657 for the boss death. The 2D renderer caps resolution at 1.5× and clips scenery beneath the deck. Audio uses the shared graph and a disposable, sim-timed drum score.
 
 The first hardware pass should check timing on the heavy grind, how naturally the release follows each sprint, whether the bonus cue reads from the saddle and whether keeping a triple tempts a last push. Browser checks cannot validate trainer feel, speaker levels or sustained iPad performance.

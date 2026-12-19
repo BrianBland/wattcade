@@ -1,30 +1,86 @@
 export const souls = ['Wolf', 'Blood', 'Storm', 'Bell'] as const;
 export type Soul = (typeof souls)[number];
+export const sockets = [
+  { face: 'y', arrow: 'up' },
+  { face: 'z', arrow: 'left' },
+  { face: 'a', arrow: 'right' },
+  { face: 'b', arrow: 'down' },
+] as const;
 export const mutations = {
-  Kennel: 'Swap one Blood for Wolf',
-  Copper: 'Storm also opens wounds',
-  Litter: 'Wolf pairs add pups to cuts',
-  Choir: 'Bell echoes two attacks',
-  Fangs: 'Wolves strike twice',
-  Conductor: 'Blood also calls lightning',
-  'Black mass': 'Mixed rolls strike twice',
+  Kennel: 'Trade a Blood tooth for Wolf',
+  Copper: '+1 Storm • Lightning opens wounds',
+  Litter: '+1 Wolf • Pairs add pups to cuts',
+  Choir: '+1 Bell • Echo two attacks',
+  Fangs: '+1 Wolf • Wolves strike twice',
+  Conductor: '+1 Blood • Wounds call lightning',
+  'Black mass': 'Rainbows fire twice',
   'Pack lord': 'Each wolf calls a pack',
   'Moon howl': 'Wolf copies your last strike',
-  'Thunder god': 'Storm repeats three times',
+  'Thunder god': 'Storm strikes three times',
   Supercell: 'Storm also calls a pack',
+  Sanctuary: 'Add two Bell teeth',
+  Dynamo: 'Add two Storm teeth',
+  'Red tide': 'Add two Blood teeth',
 } as const;
 export type Mod = keyof typeof mutations;
-export type Move = { soul: Soul; rank: number };
-export function resolve(slots: Soul[]): Move {
-  const [a, b, c] = slots;
-  if (a === b && b === c) return { soul: a, rank: 3 };
-  if (a === b || a === c) return { soul: a, rank: 2 };
-  if (b === c) return { soul: b, rank: 2 };
-  return { soul: c, rank: 1 };
+
+// Two extra teeth belong to the local enemy faction. The campaign never edits a held soul.
+export const factions: Soul[] = [
+  'Bell',
+  'Blood',
+  'Wolf',
+  'Storm',
+  'Wolf',
+  'Blood',
+  'Storm',
+  'Bell',
+  'Wolf',
+  'Bell',
+  'Blood',
+  'Storm',
+];
+export function teeth(room: number, mods: readonly Mod[]): Soul[] {
+  const local = factions[room];
+  const pool: Soul[] = [...souls, 'Wolf', mods.includes('Kennel') ? 'Wolf' : 'Blood', local, local];
+  if (mods.includes('Sanctuary')) pool.push('Bell', 'Bell');
+  if (mods.includes('Dynamo')) pool.push('Storm', 'Storm');
+  if (mods.includes('Red tide')) pool.push('Blood', 'Blood');
+  if (mods.includes('Copper')) pool.push('Storm');
+  if (mods.includes('Litter')) pool.push('Wolf');
+  if (mods.includes('Choir')) pool.push('Bell');
+  if (mods.includes('Fangs')) pool.push('Wolf');
+  if (mods.includes('Conductor')) pool.push('Blood');
+  return pool;
 }
-export function bestThird(pair: Soul[], first: Soul, bonus?: Soul) {
-  return bonus && resolve([...pair, bonus]).rank > resolve([...pair, first]).rank ? bonus : first;
+export function draw(wheel: readonly Soul[], rng: () => number, discard?: Soul): Soul {
+  const pool = discard ? wheel.filter((x) => x !== discard) : wheel;
+  return pool[Math.floor(rng() * pool.length)];
 }
+
+export type Hand = {
+  name: 'Rainbow' | 'Pair' | 'Two pair' | 'Triple' | 'Quartet';
+  strength: number;
+  lead: Soul;
+  partner?: Soul;
+  count: number;
+  passive: string;
+};
+export function resolve(slots: readonly Soul[]): Hand {
+  const types = Array.from(new Set(slots));
+  const count = (type: Soul) => slots.filter((s) => s === type).length;
+  types.sort((a, b) => count(b) - count(a));
+  const [lead, second] = types;
+  const n = count(lead);
+  const base = { lead, count: n };
+  if (n === 4) return { ...base, name: 'Quartet', strength: 5, passive: 'Every pulse unleashes a swarm' };
+  if (n === 3) return { ...base, name: 'Triple', strength: 4, passive: 'Faster pulses • cleave' };
+  if (n === 1) return { ...base, name: 'Rainbow', strength: 1, passive: 'All four fire together' };
+  if (count(second) === 2)
+    return { ...base, name: 'Two pair', strength: 3, partner: second, passive: 'Both pairs fire together' };
+  return { ...base, name: 'Pair', strength: 2, passive: lead + ' hits twice as hard' };
+}
+export const finishers: Record<Soul, string> = { Wolf: 'Fenrir', Blood: 'Blood moon', Storm: 'Tempest', Bell: 'Requiem' };
+
 export function strikes(draw: Soul, mods: Mod[], history: Soul[]): Soul[] {
   // Replay original attacks only. Echoes and cross-family triggers cannot recurse.
   const previous = history.at(-1);

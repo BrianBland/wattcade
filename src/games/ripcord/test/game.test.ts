@@ -3,7 +3,7 @@ import { createGameSession, DataHub, runHeadless, testProfile } from '../../../c
 import { InputHub, ScriptedInput } from '../../../input';
 import { module as game } from '../index';
 import { scenarios } from '../scenarios';
-import { bestThird, strikes, type Soul } from '../sim/wheel';
+import { draw, teeth, sockets, souls, strikes, resolve } from '../sim/wheel';
 import type { State } from '../sim/game';
 import { layout } from '../render/layout';
 
@@ -14,11 +14,15 @@ describe('RIPCORD', () => {
       expect(run.simMinutes).toBe(12);
       expect(scenario.assert(run.summary, run.stats, run)).toEqual([]);
     });
-  it('three Wolves give 75% pack odds from two independent tries', () => {
-    const wheel: Soul[] = ['Wolf', 'Wolf', 'Wolf', 'Blood', 'Storm', 'Bell'];
-    const wins = wheel.flatMap((a) => wheel.map((b) => bestThird(['Wolf', 'Wolf'], a, b))).filter((s) => s === 'Wolf');
-    expect(wins.length).toBe(27);
-    expect(bestThird(['Storm', 'Blood'], 'Blood', 'Wolf')).toBe('Blood');
+  it('uses local and drafted odds, excludes the discard and bounds echoes', () => {
+    const wheel = teeth(2, ['Kennel']);
+    expect(wheel.filter((v) => v === 'Wolf')).toHaveLength(5);
+    expect(teeth(1, []).filter((v) => v === 'Blood')).toHaveLength(4);
+    expect(teeth(1, ['Sanctuary']).filter((v) => v === 'Bell')).toHaveLength(3);
+    for (const discard of souls) {
+      const pool = wheel.filter((v) => v !== discard);
+      expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);
+    }
     expect(strikes('Storm', ['Copper', 'Conductor'], [])).toEqual(['Storm', 'Blood', 'Storm']);
     expect(strikes('Bell', ['Choir'], ['Wolf', 'Storm'])).toEqual(['Storm', 'Wolf']);
   });
@@ -41,33 +45,137 @@ describe('RIPCORD', () => {
       expect(s.commands.some((c) => c.mode === 'resistance')).toBe(false);
       expect(s.finish().gameSummary.surges).toBe(script === 'follow-cue' ? 3 : 0);
     });
-  it('casts once on A, chooses via paddle and touch, takes the revealed legendary hands free', () => {
+  it('scores every four-socket hand, with ties led by the earliest socket', () => {
+    const counts = [0, 0, 0, 0, 0];
+    for (const a of souls)
+      for (const b of souls)
+        for (const c of souls)
+          for (const d of souls) {
+            const hand = resolve([a, b, c, d]);
+            counts[hand.strength - 1]++;
+            if (hand.partner || hand.strength === 1) expect(hand.lead).toBe(a);
+          }
+    expect(counts).toEqual([24, 144, 36, 48, 4]);
+  });
+  function play(input = new InputHub(), seed = 7) {
+    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' } });
+    const state = () => session.sim.snapshot() as State;
+    const tap = (key: string) => {
+      session.sim.receive?.(key);
+      session.step(1);
+    };
+    return { session, state, tap };
+  }
+  for (const [index, slot] of sockets.entries())
+    for (const button of [slot.arrow, slot.face]) {
+      it('rerolls only ' + slot.face + ' once when holding ' + button, () => {
+        const input = new InputHub();
+        input.setScript(new ScriptedInput([{ t: 49, press: button }]));
+        const { session, state } = play(input);
+        session.step(48 * 30);
+        const before = state().slots;
+        expect(state().reserves).toBe(3);
+        session.step(4 * 30);
+        expect(state().reserves).toBe(2);
+        expect(state().slots.map((v, i) => v !== before[i])).toEqual(sockets.map((_, i) => index === i));
+        expect(session.finish().gameSummary.rerolls).toBe(1);
+      });
+    }
+  it('banks a free match, never charges for a blocked placement, and spends it on request', () => {
     const input = new InputHub();
     input.setScript(
       new ScriptedInput([
-        { t: 61, press: 'a' },
-        { t: 62, release: 'a' },
+        { t: 303, paddleL: -1 },
+        { t: 304, paddleL: 0 },
+      ]),
+    );
+    const { session, state, tap } = play(input);
+    session.step(302 * 30);
+    const { capture, slots, reserves } = state();
+    expect(capture).toBeDefined();
+    expect(state().placing).toBe(true);
+    const same = slots.findIndex((s) => s === capture);
+    expect(state().canRoll[same]).toBe(false);
+    tap(sockets[same].face);
+    expect(state().reserves).toBe(reserves);
+    expect(state().capture).toBe(capture);
+    session.step(60);
+    expect(state().placing).toBe(false);
+    tap(sockets[same].face);
+    expect(state().reserves).toBe(reserves - 1);
+    expect(state().capture).toBe(capture);
+    session.step(16);
+    tap('store');
+    expect(state().placing).toBe(true);
+    tap(sockets[same].face);
+    expect(state().capture).toBeUndefined();
+    expect(state().slots).toEqual(slots);
+    expect(state().reserves).toBe(reserves - 1);
+    expect(session.finish().gameSummary.placed).toBe(1);
+  });
+  it('reserves the killing blow for the final chase and always reaches cooldown', () => {
+    const { session, state } = play();
+    session.step(650 * 30);
+    expect(state().bossHp).toBe(0);
+    expect(state().dead).toBe(false);
+    expect(state().qualified).toBe(false);
+    session.step(9 * 30);
+    expect(state().qualified).toBe(true);
+    expect(state().dead).toBe(true);
+    session.step(2 * 30);
+    expect(state().cue.kind).toBe('easy');
+    session.finish();
+  });
+  it('sacrifices once on a held paddle and keeps draft input separate', () => {
+    const input = new InputHub();
+    input.setScript(
+      new ScriptedInput([
+        { t: 61, paddleR: 1 },
+        { t: 110, paddleR: 0 },
         { t: 188, paddleR: 0.9 },
         { t: 189, paddleR: 0 },
       ]),
     );
-    const s = createGameSession({ game, profile: testProfile(), input, fake: { script: 'follow-cue' } });
-    const state = () => s.sim.snapshot() as State;
+    const { session: s, state, tap } = play(input);
     s.step(60 * 30);
     expect(state().ready).toBe(true);
-    s.step(3 * 30);
-    expect(s.sim.summary().manual).toBe(1);
+    const first = state().hand.strength;
+    s.step(2 * 30);
+    expect(state().fx.find((f) => f.kind === 'shadow')?.power).toBe(first);
     expect(state().ready).toBe(false);
-    s.step(248 * 30);
-    expect(state().mods).toEqual(['Copper']);
-    expect(state().draft).toBeTruthy();
-    s.sim.receive?.('right');
+    s.step(124 * 30);
+    const right = state().draft!.options[1];
+    expect(state().canRoll.some(Boolean)).toBe(false);
+    s.step(125 * 30);
+    expect(state().mods).toEqual([right]);
+    const second = state().draft!.options[1];
+    tap('right');
     s.step(180 * 30);
     expect(state().draft?.rare).toBe(true);
-    const prize = state().draft?.options[1];
+    const prize = state().draft!.options[1];
     s.step(17 * 30);
-    expect(state().mods).toEqual(['Copper', 'Choir', prize]);
-    s.finish();
+    expect(state().mods).toEqual([right, second, prize]);
+    expect(s.finish().gameSummary.sacrifices).toBe(1);
+  });
+  it('changes the bonus during the preview, locks it at the bell and never changes trainer commands', () => {
+    const { session, state, tap } = play();
+    const control = play();
+    session.step(145 * 30);
+    const before = state().trial!;
+    expect(before.soul).toBe('Wolf');
+    tap('y');
+    expect(state().trial!.soul).not.toBe(before.soul);
+    session.step(6 * 30);
+    const offer = state().trial!;
+    tap('cast');
+    expect(state().trial).toMatchObject({ soul: offer.soul, strength: offer.strength, required: offer.required });
+    session.step(12 * 30);
+    expect(state().trial).toBeNull();
+    control.session.step(163 * 30 + 2);
+    expect(session.commands.length).toBeGreaterThan(1);
+    expect(session.commands).toEqual(control.session.commands);
+    session.finish();
+    control.session.finish();
   });
   for (const [w, h] of [
     [1180, 820],
@@ -77,10 +185,15 @@ describe('RIPCORD', () => {
     it('clears the HUD at ' + w, () => {
       const i = { bottom: 92, left: 0, right: 0, top: 0 };
       const l = layout(w, h, i);
-      for (const r of [l.cast, ...l.choices]) {
+      for (const r of [l.store, l.cast, ...l.slots, ...l.choices]) {
         expect((r.y + r.h) * l.scale).toBeLessThan(h - i.bottom);
+        expect(r.x).toBeGreaterThanOrEqual(0);
         expect((r.x + r.w) * l.scale).toBeLessThan(w);
       }
+      const buttons = [l.store, ...l.slots, l.cast];
+      for (const [i, a] of buttons.entries())
+        for (const b of buttons.slice(i + 1))
+          expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
       expect(l.ground + 24).toBeLessThan(l.cast.y);
       expect(l.choices[0].x + l.choices[0].w).toBeLessThan(l.choices[1].x);
     });

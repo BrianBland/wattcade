@@ -15,11 +15,12 @@ export const scenarios = ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((scrip
     if (!run.mixerCommands.some((c) => c.mode === 'resistance')) fail.push('Missing resistance');
     if (run.events.filter((e) => e.type === 'ripcord-finish').length !== 3) fail.push('Wrong finish count');
     if (script === 'follow-cue') {
-      if (s.surges !== 3 || s.bonusRolls !== 2 || s.rips !== 3 || s.archbishop !== 'Slain')
+      if (s.surges !== 3 || s.captures !== 2 || s.rips !== 3 || s.archbishop !== 'Slain')
         fail.push('Missed a cue reward');
-      if (!s.casts || !s.triples || !s.kills) fail.push('No combat');
-    } else if (s.surges || s.bonusRolls || s.archbishop === 'Slain') fail.push('Free bonus');
-    if (script === 'idle' && (s.score || s.rolls)) fail.push('Idle rewards');
+      if (!s.kills || !s.score) fail.push('No combat');
+    } else if (s.surges || s.captures || s.archbishop === 'Slain') fail.push('Free bonus');
+    if (script === 'idle' && (s.score || s.awakenings)) fail.push('Idle rewards');
+    if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
     return fail;
   },
 }));

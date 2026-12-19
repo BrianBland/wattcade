@@ -18,21 +18,70 @@ export const rooms = [
 ];
 export const duration = rooms.length * 60;
 export const finishRooms = [4, 7, 10];
-export const effort = [
-  'easy',
-  'warm',
-  'pace',
-  'warm',
-  'fight',
-  'easy',
-  'spin',
-  'grind',
-  'easy',
-  'fight',
-  'chase',
-  'easy',
-] as const;
 export const climb = (room: number) => finishRooms.includes(room) || room === 9;
+
+// The road, enemy waves and the trainer share a clock. Only these sustained
+// sections can request load. Quick jumps, combat RNG and rerolls never do.
+type Pace = 'easy' | 'warm' | 'pace' | 'fight' | 'spin' | 'grind' | 'chase';
+type Section = [start: number, pace: Pace, name: string];
+const course: Section[][] = [
+  [[0, 'easy', 'Wake the bells']],
+  [
+    [0, 'warm', 'Puppet march'],
+    [36, 'pace', 'Roof run'],
+  ],
+  [
+    [0, 'pace', 'The kennels'],
+    [22, 'spin', 'Hound rush'],
+    [50, 'warm', 'Underpass'],
+  ],
+  [
+    [0, 'warm', 'Red market'],
+    [37, 'pace', 'Gate climb'],
+  ],
+  [
+    [0, 'fight', 'Shield wall'],
+    [45, 'fight', 'Soul hunt'],
+  ],
+  [[0, 'easy', 'Bone ferry']],
+  [
+    [0, 'pace', 'Mirrors'],
+    [20, 'spin', 'Twin blades'],
+    [50, 'pace', 'Broken glass'],
+  ],
+  [
+    [0, 'grind', 'Iron ascent'],
+    [45, 'grind', 'Sealed relic'],
+  ],
+  [[0, 'easy', 'Procession']],
+  [
+    [0, 'chase', 'Pursuit'],
+    [23, 'fight', 'Siege'],
+    [50, 'pace', 'Cross the nave'],
+  ],
+  [
+    [0, 'chase', 'Last chase'],
+    [45, 'chase', 'Soul hunt'],
+  ],
+  [[0, 'easy', 'Daybreak']],
+];
+export function section(room: number, sec: number) {
+  const rows = course[room];
+  let i = 0;
+  while (rows[i + 1] && sec + 1e-6 >= rows[i + 1][0]) i++;
+  const [start, pace, name] = rows[i];
+  const next = rows[i + 1] ?? course[room + 1]?.[0];
+  return {
+    start,
+    pace,
+    name,
+    next: next?.[2],
+    nextPace: next?.[1],
+    left: Math.max(0, (rows[i + 1]?.[0] ?? 60) - sec),
+    push: finishRooms.includes(room) && start === 45,
+    hunt: finishRooms.includes(room) && rows[i + 1]?.[0] === 45,
+  };
+}
 
 export function ride(ctx: GameContext) {
   const num = ctx.tuning.num.bind(ctx.tuning);
@@ -56,6 +105,7 @@ export function ride(ctx: GameContext) {
     floor = num('powerFloor', 0.9, 0.7, 1, 0.01);
   const cap = num('easyCeiling', 1.23, 1, 1.5, 0.01),
     minRpm = num('movingRpm', 25, 10, 50, 1);
+  const climbFactor = num('climbFactor', 1.7, 1, 3, 0.1);
   const gears = num('grade', 2, 0, 5, 0.1),
     lag = num('packetGraceS', 0.75, 0, 1.5, 0.05);
   const grace = num('settleS', 2.5, 1, 4, 0.1);
@@ -77,12 +127,20 @@ export function ride(ctx: GameContext) {
     const bike = ctx.bike(),
       scale = ctx.resistance.difficulty?.() ?? 1;
     rpm = fastCadence(rpm, bike.raw.cadence, dt);
-    const push = finishRooms.includes(room) && sec >= 45;
-    const kind = push ? 'push' : effort[room];
+    const road = section(room, sec);
+    const { push } = road;
+    const kind = push ? 'push' : road.pace;
+    const nextRpm = road.hunt
+      ? room === 7 && !erg
+        ? heavyPushRpm()
+        : bands.push.cadence()
+      : road.nextPace
+        ? bands[road.nextPace].cadence()
+        : null;
     const band = bands[kind],
       cue = push && room === 7 && !erg ? heavyPushRpm() : band.cadence();
     // The optional surge never forces the trainer up. Spin faster against the current load.
-    const base = bands[effort[room]];
+    const base = bands[road.pace];
     const load = base.power();
     const powerFtp = erg
       ? Math.max(60 / ctx.profile.ftp, Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale))
@@ -113,11 +171,16 @@ export function ride(ctx: GameContext) {
     }
     if (!fix) goodAt = t;
     const on = moving && t - goodAt <= lag();
-    const settling = (push ? sec - 45 : sec) < grace();
+    const settling = sec - road.start < grace();
     if (dt > 0) {
       const id = 'ripcord';
       if (erg) ctx.resistance.set({ id, mode: 'erg', ftpFraction: load });
-      else if (sim) ctx.resistance.set({ id, mode: 'sim', gradePct: easy ? 0 : gears() });
+      else if (sim)
+        ctx.resistance.set({
+          id,
+          mode: 'sim',
+          gradePct: easy ? 0 : gears() * load ** 2 * (road.pace === 'grind' ? climbFactor() : 1),
+        });
       else {
         if (
           !push &&
@@ -135,7 +198,23 @@ export function ride(ctx: GameContext) {
         ctx.resistance.set({ id, mode: 'resistance', levelPct: level });
       }
     }
-    return { rpm, on, fix, low, high, minW, maxW, moving, settling, sim, kind, hooks: { powerFtp, cadence: cue } };
+    return {
+      road,
+      nextRpm,
+      erg,
+      rpm,
+      on,
+      fix,
+      low,
+      high,
+      minW,
+      maxW,
+      moving,
+      settling,
+      sim,
+      kind,
+      hooks: { powerFtp, cadence: cue },
+    };
   }
   return {
     tick,

@@ -360,20 +360,6 @@ function acolyte(p: Pose) {
     shape(g, f(P.robeD), 3, fx - 6, -6, fx + 10, -6, fx + 12, 0, fx - 6, 0);
   }
   g.translate(0, bob);
-  // censer on a chain: swings with the crank, flung forward to strike
-  const sw = Math.sin(ph * 0.5) * mix(0.7, 0.2, atk) + atk * 1.2;
-  const cx = 20 + Math.sin(sw) * 34,
-    cy = -64 + Math.cos(sw) * 34;
-  // lilac smoke trailing behind the censer (cheap translucent puffs)
-  g.globalAlpha *= 0.4;
-  for (let i = 0; i < 3; i++) {
-    const k = (t * 0.7 + i / 3 + p.id * 0.13) % 1;
-    dot(g, cx - 6 - k * 26, cy - 6 - k * 34, 5 + k * 9, P.lilac);
-  }
-  g.globalAlpha /= 0.4;
-  stroke(g, ink, 2.5, 16, -64, cx, cy - 8);
-  blob(g, f(P.bronze), 3, cx - 8, cy - 2, cx, cy - 10, cx + 8, cy - 2, cx, cy + 9);
-  stroke(g, f(red), 2, cx - 6, cy, cx + 6, cy);
   // long violet robe with cream under-sleeve and gold trim
   blob(g, f(P.robe), OL, -24, -2, -26, -44, -12, -84, 14, -86, 26, -46, 26, -2);
   stroke(g, f(P.gold), 3, -22, -6, 24, -6);
@@ -386,6 +372,20 @@ function acolyte(p: Pose) {
     shape(g, f(P.goldD), 3, -12, -76, 6, -76, 2, -68, -4, -70, -10, -62);
   }
   limb(g, f(P.cream), 7, 6, -74, 14, -66, 16, -64);
+  // censer on a chain: swings with the crank, flung forward to strike
+  const sw = Math.sin(ph * 0.5) * mix(0.7, 0.2, atk) + atk * 1.2;
+  const cx = 20 + Math.sin(sw) * 34,
+    cy = -64 + Math.cos(sw) * 34;
+  // lilac smoke trailing behind the censer (cheap translucent puffs)
+  g.globalAlpha *= 0.55;
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 0.7 + i / 3 + p.id * 0.13) % 1;
+    dot(g, cx - 4 - k * 22, cy - 8 - k * 40, 6 + k * 10, P.lilac);
+  }
+  g.globalAlpha /= 0.55;
+  stroke(g, ink, 2.5, 16, -64, cx, cy - 8);
+  blob(g, f(P.bronze), 3, cx - 11, cy - 2, cx, cy - 13, cx + 11, cy - 2, cx, cy + 12);
+  stroke(g, f(red), 2, cx - 6, cy, cx + 6, cy);
   // deep hood, skull-white face in shadow
   const nod = thr * 0.25 - p.hit * 0.15;
   g.save();

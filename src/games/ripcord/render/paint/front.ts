@@ -1,7 +1,7 @@
 // Everything in front of the actors: volumetric shafts from stained glass, the dynamic light pass (additive glows at
 // windows, torches, candles, lamps and sword contacts), ground fog, weather particles, fast foreground silhouettes,
 // and the colour grade with a vignette. Glow sprites and fog are cached; per frame is blits and a few dozen rects.
-import type { RunFrame, Stage } from '../run/types';
+import type { PropKind, RunFrame, Stage } from '../run/types';
 import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
@@ -10,6 +10,14 @@ import { gradeOf } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
 const FORE_W = 2048;
+/** Light of the flame-carrying breakables, like the static candles and lamps (a hot core at the flame, behind the
+ *  sprite): height of the flame over the feet and radius (u), strength, colour ('glow' = the district's lamp colour;
+ *  the reliquary keeps its own gold). */
+const PROP_LIGHT: Partial<Record<PropKind, { y: number; r: number; k: number; c: string }>> = {
+  candelabra: { y: 0.95, r: 2.2, k: 0.55, c: 'glow' },
+  lantern: { y: 0.55, r: 1.9, k: 0.5, c: 'glow' },
+  reliquary: { y: 0.45, r: 1.6, k: 0.42, c: '#ffd98a' },
+};
 
 export class Atmosphere {
   private glows = new CanvasCache(24);
@@ -168,6 +176,7 @@ export class Atmosphere {
     frame: RunFrame,
     solids: ReadonlyArray<{ x0: number; x1: number; top: number; topR?: number }>,
     since: (at: number) => number,
+    t: number,
     m: number,
   ) {
     const { look } = scene;
@@ -189,6 +198,23 @@ export class Atmosphere {
         RY = Math.max(3, u * 0.42);
       g.globalAlpha = 0.42 * k;
       g.drawImage(this.glow(look.glow, true), px - RX, py - RY, RX * 2, RY * 2);
+    }
+    // breakables that carry a flame (Run's presentation-only props, drawn by Impact): their pool of light on the
+    // stage behind them, in this district's light, which flares as the blade breaks them and then dies
+    for (const f of frame.foes) {
+      const L = f.prop ? PROP_LIGHT[f.prop] : undefined;
+      if (!L) continue;
+      let k = L.k;
+      if (f.reaction === 'dead' || f.reaction === 'launched') {
+        const s = f.reactionS;
+        k = s < 0.08 ? L.k * (1 + 1.4 * (s / 0.08)) : L.k * 2.4 * Math.max(0, 1 - (s - 0.08) / 0.4);
+        if (k <= 0) continue;
+      } else if (m) k *= 0.88 + 0.12 * Math.sin(t * 9 + f.id * 1.7);
+      const [lx, ly] = v.toScreen(f.x, f.y + L.y);
+      const R = u * L.r;
+      if (lx + R < 0 || lx - R > s.w || ly + R < 0 || ly - R > s.h) continue;
+      g.globalAlpha = Math.min(1, k);
+      g.drawImage(this.glow(L.c === 'glow' ? look.glow : L.c), lx - R, ly - R, R * 2, R * 2);
     }
     // sword contacts: a small light on the stage behind the victim, only where the blade meets a body that is on
     // stage (no light on swings at air), at most 1 u across so it never re-blobs Impact's silhouette flash; it ages

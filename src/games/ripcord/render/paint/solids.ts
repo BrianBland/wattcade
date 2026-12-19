@@ -1017,15 +1017,19 @@ function feature(c: Ctx, f: Feature) {
 // ---------- props ----------
 
 type PropFn = (c: Ctx, x: number, y: number, r: Rng) => number; // returns width used in art px
+// Static dressing never looks like a breakable (iter 3: Run places urns, candelabra, crates, reliquaries, skull
+// stacks, lanterns, pews and gargoyles in `frame.foes` for the blade to smash, and an identical prop beside one that
+// does not break reads as a bug). So no urns, crates or skull stacks here: bones lie flat, candles stay floor clusters,
+// lamps stand on tall posts, statues are robed figures on pedestals.
 const PROPS: Record<Look['key'], PropFn[]> = {
-  bellyard: [candles, skulls, statue, crate, groundBell, candles, urn],
-  kennel: [crate, barrel, cagePile, lampPost, crate, chainPile],
-  market: [jars, crate, barrel, lampPost, jars, maskStall],
-  foundry: [ingots, anvil, chainPile, barrel, crate, ingots],
-  ossuary: [skulls, candles, skulls, statue, urn, skulls],
-  cathedral: [candles, statue, candles, urn, lectern, candles],
-  rooftops: [crate, barrel, lampPost, crate, urn],
-  daybreak: [candles, urn, statue, crate, skulls],
+  bellyard: [candles, bones, statue, groundBell, candles, chainPile],
+  kennel: [barrel, cagePile, lampPost, chainPile, barrel],
+  market: [jars, barrel, lampPost, jars, maskStall],
+  foundry: [ingots, anvil, chainPile, barrel, ingots],
+  ossuary: [bones, candles, bones, statue, candles],
+  cathedral: [candles, statue, candles, lectern, candles],
+  rooftops: [barrel, lampPost, chainPile, barrel, jars],
+  daybreak: [candles, bones, statue, groundBell],
 };
 
 function props(c: Ctx, b: Solid, features: readonly Feature[]) {
@@ -1060,20 +1064,27 @@ function candles(c: Ctx, x: number, y: number, r: Rng) {
   return n * 3 + 2;
 }
 
-function skulls(c: Ctx, x: number, y: number, r: Rng) {
+/** Old bones lying flat on the floor: long bones and a rib arc, never a stack (a skull stack is a breakable). */
+function bones(c: Ctx, x: number, y: number, r: Rng) {
   const { g, look } = c;
-  const n = irange(r, 1, 4);
+  const n = irange(r, 2, 4);
+  let w = 0;
   for (let i = 0; i < n; i++) {
-    const sx = x + i * 5 + irange(r, 0, 2),
-      sy = y - (i % 2 ? 4 : 2);
-    oval(g, look.bone[2], sx + 2, sy, 2.6, 2.2);
-    rect(g, look.bone[3], sx + 1, sy - 2, 2, 1);
-    rect(g, look.abyss, sx + 1, sy, 1, 1);
-    rect(g, look.abyss, sx + 3, sy, 1, 1);
-    rect(g, look.bone[1], sx + 1, sy + 2, 3, 1);
+    const len = irange(r, 5, 8),
+      bx = x + w,
+      by = y - 1 - (i % 2);
+    rect(g, look.bone[1], bx, by, len, 1);
+    rect(g, look.bone[2], bx + 1, by, len - 2, 1);
+    rect(g, look.bone[2], bx, by - 1, 1, 1);
+    rect(g, look.bone[2], bx + len - 1, by - 1, 1, 1);
+    w += len + irange(r, 1, 3);
   }
-  if (r() < 0.5) line(g, look.bone[2], x - 3, y - 1, x + n * 5 + 2, y - 2);
-  return n * 5 + 3;
+  if (r() < 0.5) {
+    // a rib arc half sunk in the dust
+    for (let k = 0; k < 4; k++) rect(g, look.bone[1], x + w + k * 2, y - 3 + Math.abs(k - 1.5) | 0, 1, 2);
+    w += 9;
+  }
+  return w + 2;
 }
 
 function statue(c: Ctx, x: number, y: number, r: Rng) {
@@ -1107,25 +1118,6 @@ function statue(c: Ctx, x: number, y: number, r: Rng) {
   return 16;
 }
 
-function crate(c: Ctx, x: number, y: number, r: Rng) {
-  const { g, look } = c;
-  const s = irange(r, 8, 11);
-  const [w0, w1, w2] = look.wood;
-  rect(g, w1, x, y - s, s, s);
-  rect(g, w2, x, y - s, s, 1);
-  rect(g, w2, x, y - s, 1, s);
-  rect(g, w0, x + s - 1, y - s, 1, s);
-  line(g, w0, x + 1, y - 2, x + s - 2, y - s + 1);
-  rect(g, w0, x, y - Math.round(s / 2), s, 1);
-  if (r() < 0.4) {
-    const s2 = s - 3;
-    rect(g, w1, x + 2, y - s - s2, s2, s2);
-    rect(g, w2, x + 2, y - s - s2, s2, 1);
-    rect(g, w0, x + 1 + s2, y - s - s2, 1, s2);
-  }
-  return s + 1;
-}
-
 function barrel(c: Ctx, x: number, y: number, r: Rng) {
   const { g, look } = c;
   const h = irange(r, 9, 12),
@@ -1140,18 +1132,6 @@ function barrel(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, look.trim[0], x - 1, y - 3, w + 2, 1);
   rect(g, w0, x + 1, y - h, w - 2, 1);
   return w + 3;
-}
-
-function urn(c: Ctx, x: number, y: number, r: Rng) {
-  const { g, look } = c;
-  const h = irange(r, 7, 10);
-  for (let i = 0; i < h; i++) {
-    const ww = Math.round(3 + Math.sin((i / h) * Math.PI) * 3);
-    rect(g, look.stone[3], x + 4 - ww, y - i - 1, ww * 2, 1);
-  }
-  rect(g, look.stone[5], x + 2, y - h + 2, 1, h - 4);
-  rect(g, look.stone[4], x + 1, y - h - 1, 6, 1);
-  return 10;
 }
 
 function jars(c: Ctx, x: number, y: number, r: Rng) {

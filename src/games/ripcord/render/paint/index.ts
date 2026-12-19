@@ -264,7 +264,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         backdrop.draw(g, stage, v, scene, progress, t, m, plate);
       }
       drawLevel(g, v, frame, s);
-      atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, m);
+      atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m);
       void DEPTH;
       void playH;
     },

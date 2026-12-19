@@ -400,16 +400,17 @@ describe('ERG-only trainers', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => none }, fake: { script: 'sprints' }, simOpts: { tour: 'quick' }, seed: 3 });
     if (caps) (s.ctx as { trainerCapabilities?: () => unknown }).trainerCapabilities = () => caps;
     const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
-    const modes = new Set<string>(); let effortW = 0, cruiseW = 0;
+    const modes = new Set<string>(); let effortW = 0, cruiseW = 0, airW = 0;
     for (let i = 0; i < 30 * 60 * 12; i++) {
       s.step(1);
       const c = s.mixer.compute(), q = snap();
       modes.add(c.mode);
       if (c.mode !== 'erg') continue;
       if (q.phase === 'effort' && q.piece) { effortW = c.watts; expect(c.watts).toBeCloseTo(Math.min(q.piece.th[1] * 1.02, 1.5) * testProfile().ftp, -1); }
-      else if (q.phase === 'recovery') cruiseW = c.watts;
+      else if (q.phase === 'recovery' && q.mode === 'road') cruiseW = c.watts;
+      else if (q.phase === 'payoff' && q.mode === 'air') airW = c.watts;
     }
-    return { modes, effortW, cruiseW };
+    return { modes, effortW, cruiseW, airW };
   };
   it('a smart trainer with sim mode still rides grades (baseline)', () => {
     const r = ride({ erg: true, resistance: true, sim: true });
@@ -420,6 +421,11 @@ describe('ERG-only trainers', () => {
     expect([...r.modes]).toEqual(['erg']);
     expect(r.cruiseW).toBeCloseTo(0.55 * testProfile().ftp, -1);
     expect(r.effortW).toBeGreaterThan(r.cruiseW * 1.4);
+  });
+  it('an ERG-only trainer eases the target in a payoff flight, like the airtime grade', () => {
+    const r = ride({ erg: true, resistance: false, sim: false });
+    expect(r.cruiseW).toBeCloseTo(0.55 * testProfile().ftp, -1); // baseline: cruising holds the easy target
+    expect(r.airW).toBeCloseTo(0.4 * testProfile().ftp, -1);
   });
 });
 

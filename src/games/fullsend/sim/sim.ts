@@ -310,6 +310,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     ergCruiseFtp: T.num('ergCruiseFtp', 0.55, 0.3, 0.8, 0.05, 'ERG-only trainers (no sim mode): watts target (FTP fraction) outside the sprints'),
     ergSprintMedal: T.num('ergSprintMedal', 1, 0, 2, 1, 'ERG-only trainers: at GO the target jumps to this medal zone (0 bronze, 1 silver, 2 gold) so the sprint can be ridden'),
     ergSprintFrac: T.num('ergSprintFrac', 1.02, 0.9, 1.2, 0.01, 'ERG-only trainers: sprint target = the chosen medal zone × this (a hair over, so holding it earns it)'),
+    ergAirFtp: T.num('ergAirFtp', 0.4, 0.2, 0.8, 0.05, 'ERG-only trainers: watts target (FTP fraction) while airborne (payoff flights, long hops), so a jump feels light like the airtime grade'),
     liftMedal: T.num('liftMedal', 0.1, 0, 0.5, 0.01, 'Lift per medal step on a sprint (gold = 3×); it still drains unless you land clean'),
     liftMedalFill: T.num('liftMedalFill', 0.4, 0, 2, 0.05, 'Clean landings fill lift faster in the recovery after a medal: +this per medal step'),
     descentSkyS: T.num('descentSkyS', 9, 3, 30, 1, 'Seconds before the next approach that you drop off the sky islands, so the set piece is in the scenery you picked'),
@@ -1141,11 +1142,12 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         hay = Math.max(0, hay - dt / Math.max(0.5, tun.smashHoldS()));
       }
       grade = +gr.toFixed(1);
+      const airLight = phase !== 'effort' && ((phase === 'payoff' && mode === 'air') || (mode === 'hop' && now - hopT0 > tun.hopAirGradeS()));
       // an ERG-only trainer ignores grades: hold an easy target, and lift it to a medal zone at GO so the sprint is real work
       const caps = ctx.trainerCapabilities?.();
       if (caps && caps.erg === true && caps.sim === false) {
         const diff = ctx.resistance.difficulty?.() ?? 1;
-        const f = phase === 'effort' && piece ? (piece.th[clamp(Math.round(tun.ergSprintMedal()), 0, 2)] * tun.ergSprintFrac()) / (diff > 0 ? diff : 1) : tun.ergCruiseFtp();
+        const f = phase === 'effort' && piece ? (piece.th[clamp(Math.round(tun.ergSprintMedal()), 0, 2)] * tun.ergSprintFrac()) / (diff > 0 ? diff : 1) : airLight ? Math.min(tun.ergAirFtp(), tun.ergCruiseFtp()) : tun.ergCruiseFtp();
         ctx.resistance.set({ id: 'terrain', mode: 'erg', ftpFraction: +f.toFixed(3) });
       } else ctx.resistance.set({ id: 'terrain', mode: 'sim', gradePct: grade });
 

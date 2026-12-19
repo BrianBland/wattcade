@@ -365,6 +365,35 @@ describe('hud honesty', () => {
   });
 });
 
+describe('ERG-only trainers', () => {
+  const none: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
+  const ride = (caps: Record<string, boolean> | null) => {
+    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => none }, fake: { script: 'sprints' }, simOpts: { tour: 'quick' }, seed: 3 });
+    if (caps) (s.ctx as { trainerCapabilities?: () => unknown }).trainerCapabilities = () => caps;
+    const snap = () => (s.sim as unknown as { snapshot(): FullSendSnapshot }).snapshot();
+    const modes = new Set<string>(); let effortW = 0, cruiseW = 0;
+    for (let i = 0; i < 30 * 60 * 12; i++) {
+      s.step(1);
+      const c = s.mixer.compute(), q = snap();
+      modes.add(c.mode);
+      if (c.mode !== 'erg') continue;
+      if (q.phase === 'effort' && q.piece) { effortW = c.watts; expect(c.watts).toBeCloseTo(Math.min(q.piece.th[1] * 1.02, 1.5) * testProfile().ftp, -1); }
+      else if (q.phase === 'recovery') cruiseW = c.watts;
+    }
+    return { modes, effortW, cruiseW };
+  };
+  it('a smart trainer with sim mode still rides grades (baseline)', () => {
+    const r = ride({ erg: true, resistance: true, sim: true });
+    expect([...r.modes]).toEqual(['sim']);
+  });
+  it('an ERG-only trainer gets an easy target, raised to the silver zone at GO', () => {
+    const r = ride({ erg: true, resistance: false, sim: false });
+    expect([...r.modes]).toEqual(['erg']);
+    expect(r.cruiseW).toBeCloseTo(0.55 * testProfile().ftp, -1);
+    expect(r.effortW).toBeGreaterThan(r.cruiseW * 1.4);
+  });
+});
+
 describe('setup screen and saves', () => {
   const mkCtxSession = (store: { data?: unknown }, simOpts: Record<string, unknown>, input?: { beginTick(): void; state(): InputState }) => {
     const prof = testProfile();

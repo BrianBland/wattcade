@@ -306,6 +306,9 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     profileHold: T.num('profileHold', 0.9, 0.6, 1, 0.01, 'Medal zones from the shared power profile: your best mean power for a sprint length × this ≈ what you hold for holdFrac of it'),
     profileReach: T.num('profileReach', 3, 1, 6, 0.5, 'Use the power profile for a sprint length only with a hard effort within this factor of it (else this game\'s own bests, then the calibration sprint)'),
     pbExp: T.num('pbExp', 0.15, 0, 0.4, 0.01, 'Guessing a best for a new sprint length from another: power × (known s / new s)^this'),
+    ergCruiseFtp: T.num('ergCruiseFtp', 0.55, 0.3, 0.8, 0.05, 'ERG-only trainers (no sim mode): watts target (FTP fraction) outside the sprints'),
+    ergSprintMedal: T.num('ergSprintMedal', 1, 0, 2, 1, 'ERG-only trainers: at GO the target jumps to this medal zone (0 bronze, 1 silver, 2 gold) so the sprint can be ridden'),
+    ergSprintFrac: T.num('ergSprintFrac', 1.02, 0.9, 1.2, 0.01, 'ERG-only trainers: sprint target = the chosen medal zone × this (a hair over, so holding it earns it)'),
     liftMedal: T.num('liftMedal', 0.1, 0, 0.5, 0.01, 'Lift per medal step on a sprint (gold = 3×); it still drains unless you land clean'),
     liftMedalFill: T.num('liftMedalFill', 0.4, 0, 2, 0.05, 'Clean landings fill lift faster in the recovery after a medal: +this per medal step'),
     descentSkyS: T.num('descentSkyS', 9, 3, 30, 1, 'Seconds before the next approach that you drop off the sky islands, so the set piece is in the scenery you picked'),
@@ -1137,7 +1140,13 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         hay = Math.max(0, hay - dt / Math.max(0.5, tun.smashHoldS()));
       }
       grade = +gr.toFixed(1);
-      ctx.resistance.set({ id: 'terrain', mode: 'sim', gradePct: grade });
+      // an ERG-only trainer ignores grades: hold an easy target, and lift it to a medal zone at GO so the sprint is real work
+      const caps = ctx.trainerCapabilities?.();
+      if (caps && caps.erg === true && caps.sim === false) {
+        const diff = ctx.resistance.difficulty?.() ?? 1;
+        const f = phase === 'effort' && piece ? (piece.th[clamp(Math.round(tun.ergSprintMedal()), 0, 2)] * tun.ergSprintFrac()) / (diff > 0 ? diff : 1) : tun.ergCruiseFtp();
+        ctx.resistance.set({ id: 'terrain', mode: 'erg', ftpFraction: +f.toFixed(3) });
+      } else ctx.resistance.set({ id: 'terrain', mode: 'sim', gradePct: grade });
 
       if (!toTier) visit(tier === 'ground' ? cur : shown());
       // tips (Coach cues): what the rider is doing now, for sim/coach.ts

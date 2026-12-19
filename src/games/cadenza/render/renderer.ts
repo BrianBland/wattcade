@@ -10,7 +10,7 @@ import { hasRibbons, ShipRibbons } from './ribbons';
 import { cameraMotionFx, createChaseCameraScratch, portraitFovBoost, solveChaseCamera } from './camera';
 import { advanceDegradation, type Degradation } from './degradation';
 import { disposeObjects } from './dispose';
-import { makeStage, STAGE_GRADE, stageFade, stageFor, type Stage, type StageKind } from './stages';
+import { makeStage, STAGE_GRADE, STAGE_ORDER, stageFade, stageFor, type Stage, type StageKind } from './stages';
 import { Craft, isCraftKind } from './craft';
 import { chimeRatio } from './chime';
 import { selectedShip, type ShipId } from '../ships';
@@ -83,6 +83,12 @@ export class CadenzaRenderer implements GameRenderer {
   private camTarget = new THREE.Vector3(); private camLookTarget = new THREE.Vector3(); private camUpTarget = new THREE.Vector3();
   private camScratch = createChaseCameraScratch();
   private fr = newFrame(); private fc = newFrame(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private m = new THREE.Matrix4();
+  /** Art pass: a few seconds of every per-window piece (each stage, road with an iris, pickups, gauge), warmed at load
+   *  and kept (never drawn) so their materials hold the shader programs. three frees a program when its last material
+   *  is disposed, and a new window's hidden pieces (searchlights in a build, an iris, the gauge in a recovery) haven't
+   *  claimed theirs yet when the old window retires: without these a stage change, or the first iris or searchlight
+   *  after a swap, compiled mid-ride (a visible stall on iPad). */
+  private keepers: Array<{ add(s: THREE.Scene): void; remove(s: THREE.Scene): void; dispose(): void }> = [];
   /** Disposes the previous world window once the new one has drawn a frame (see `build`). */
   private retire?: () => void;
   private white = new THREE.Color('#ffffff');
@@ -131,7 +137,7 @@ export class CadenzaRenderer implements GameRenderer {
   unmount() {
     this.musicFx?.({ degrade: 0 });
     this.ro?.disconnect(); this.hud?.dispose(); this.flash?.remove(); this.retire?.(); this.retire = undefined;
-    this.dropPending(); disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
+    this.dropPending(); for (const k of this.keepers) k.dispose(); this.keepers = []; disposeObjects(this.scene); this.scene.clear(); this.obsidian?.dispose(); this.obsidian = undefined;
     this.post?.dispose(); this.lean?.dispose(); this.renderer?.dispose(); this.renderer?.domElement.remove();
   }
 
@@ -212,7 +218,21 @@ export class CadenzaRenderer implements GameRenderer {
     await nextFrame();
     if (s?.track) this.syncWorld(s, s.menu ? 0 : Math.max(0, s.p));
     if (s) this.choosePost(s, 0);
-    await warmScene(this.scene, () => this.draw(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
+    const keep = s?.art && this.path ? this.keepersFor(this.path) : [];
+    for (const k of keep) k.add(this.scene);
+    this.keepers.push(...keep);
+    try {
+      await warmScene(this.scene, () => this.draw(), { cancelled: () => !this.renderer?.domElement.isConnected || !this.post });
+    } finally { for (const k of keep) k.remove(this.scene); }
+  }
+  private keepersFor(path: Path): typeof this.keepers {
+    const t = path.track, ph = t.phrases.find((x) => x > 1) ?? 0, from = Math.max(0, ph - 4), to = Math.min(t.durationS, from + 8);
+    const obj = (o: THREE.Object3D, extra?: () => void) => ({ add: (sc: THREE.Scene) => sc.add(o), remove: (sc: THREE.Scene) => sc.remove(o), dispose: () => { disposeObjects(o); extra?.(); } });
+    const road = new ObsidianTrack(path, from, to), blocks = new Blocks(path, from, to, true), gauge = new Gauge(path, 0, true);
+    return [
+      ...STAGE_ORDER.map((k) => { const st = makeStage(k, path, from, to, true); return { add: (sc: THREE.Scene) => st.addTo(sc), remove: (sc: THREE.Scene) => st.removeFrom(sc, true), dispose: () => st.dispose() }; }),
+      obj(road.group, () => road.dispose()), obj(blocks.group), obj(gauge.mesh),
+    ];
   }
 
   /** The post chain this snapshot asks for, and (lean) the adaptive pixel ratio after a frame of `dt` seconds. */

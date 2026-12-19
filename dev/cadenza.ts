@@ -24,6 +24,7 @@ const app = document.getElementById('app')!, bar = document.getElementById('hudf
 bar.style.height = `${inset}px`;
 const r = await module.loadRenderer();
 r.mount(app, { profile, send: (a) => { session.sim.receive?.(a); if(speed===0)session.step(1); if(q.has('manual'))r.render(session.sim.snapshot(),session.bikeStore.get(),session.ctx.input()); }, insets: { top: 0, right: 0, bottom: inset, left: 0 } });
+if(!q.has('noprep'))await r.prepare?.(session.sim.snapshot()); // as the shell does (GameHost): warm shaders before the first frame
 let last = performance.now();
 const loop = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;

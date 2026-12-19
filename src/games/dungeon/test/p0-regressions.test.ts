@@ -187,6 +187,30 @@ describe('Purgatour P0 regressions', () => {
     for (let i = 1; i < rep.starts.length; i++) expect(rep.starts[i] - rep.starts[i - 1]).toBeGreaterThanOrEqual(30 * 30);
   }, 30000);
 
+  it('clears Fired Up and a half-held ERG surge on death, so it never carries into the next descent', () => {
+    SCRIPTS['test-erg-spin105'] = { ...SCRIPTS.z2, name: 'test-erg-spin105', cadence: () => 105 };
+    const reg = new TuningRegistry({ profileId: 'p0-die-fired' });
+    reg.set('dungeon.enemyDamageScale', 3);
+    reg.scoped('dungeon').num('playerHp', 100, 20, 500, 10);
+    reg.set('dungeon.playerHp', 20);
+    reg.scoped('dungeon').num('secondWindCdS', 540, 30, 1800, 10);
+    reg.set('dungeon.secondWindCdS', 1800);
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'test-erg-spin105' }, seed: 5, simOpts: { skipCamp: true, erg: true, skills: 'none' }, tuningRegistry: reg });
+    let before: any = null;
+    for (let i = 0; i < 30 * 60 * 10; i++) {
+      const prev = (s.sim.snapshot() as any);
+      before = { firedUpLeft: prev.player.firedUpLeft, deaths: prev.stats.deaths };
+      s.step(1);
+      const snap = s.sim.snapshot() as any;
+      if (snap.stats.deaths > before.deaths) break;
+    }
+    const after = s.sim.snapshot() as any;
+    expect(after.stats.deaths).toBe(1);
+    expect(before.firedUpLeft).toBeGreaterThan(0); // baseline: the rider really was Fired Up when they fell
+    expect(after.player.firedUpLeft).toBe(0);
+    expect(after.player.ergSurge.frac).toBe(0);
+  }, 60000);
+
   it('drives ERG wattage from active shrines and requires ERG surge power for Exposed x2 boss damage', () => {
     const profile = testProfile(); // FTP 200
     const ftp = profile.ftp;

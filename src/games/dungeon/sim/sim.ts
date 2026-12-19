@@ -2531,6 +2531,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (!opts?.floor && floor === startFloor && startFloor > 1) startFloor = stepStart(-1);
     bankStart += P.coinsEarned; totals.coins += P.coinsEarned; P.coinsEarned = 0; P.coins = 0;
     P.hp = 0; P.shield = 0; bullets.length = 0; hazards.length = 0; navPath = []; curse = null; skillOffer = null; skillOfferDueT = -1; finishSeq = null;
+    // Fired Up is earned per descent: a sprint just before the fall must not double the next run's damage.
+    firedUpUntil = -1; ergSpinT = 0;
     toast(`You fell on floor ${floor}. ${banked} coins banked. Back to camp.`, '#ff5a5a');
     cue('hurt');
     enterCamp(true);

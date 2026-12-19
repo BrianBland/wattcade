@@ -107,7 +107,10 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   body box in stage px, sword excluded): actors minus back masks the hero for hero-vs-background contrast.
 - The foreground strip is pinned to the bottom of the play area (short posts, rails, rubble), never under the HUD.
 - Ground masses (floor, ledge, bridge) fall off into the abyss; walls and pillars stand on floors, so they get only a
-  soft cornice shadow and a gentle darkening to their foot (`standShade`). Faces break their tiling with patches.
+  soft cornice shadow and a gentle darkening to their foot (`standShade`). So does any mass whose bottom rests on
+  another solid's top (`standsOn`: the cathedral/ossuary route ledges, built with thick 0 down to the room floor):
+  it bakes to its foot with no underside. Before, a 7 u route block whose top was off-screen fell to flat abyss and
+  read as half the stage gone black (Deck, seed 7 163.9 s r035). Faces break their tiling with patches.
 - Stained glass is designed, not dithered: a ground colour with mirrored medallions in two accents, saddle bars, a
   leaded rose (`rose()`) in the head. Window glows are hollow so the panes keep their colour.
 
@@ -131,3 +134,6 @@ out, `&props=1` stands candelabra / lantern / reliquary props ahead and breaks t
   (`rig/foeGore.ts` `drawBack`, `vert` decals #ff3054/#ff5a74, 2 px wide): many splats land on the same wall face
   at the same x and stack into one long red stroke. Fix belongs to Bestiary (jitter x per splat, cap per face, or
   darken them to the wall's blood ramp); Run can also keep bodies from slamming the same face repeatedly.
+- For Run (seed 7, 163.9 s r035): three monks stand at the room floor (y −3.54) inside the cathedral route ledge
+  (x 1161.8–1170.1, top 3.6, bottom −3.6) while the hero is on the floor beside it. Foes and the hero should stand on
+  the top surface at their x (the route's 3.6), or the route should not be a solid mass there.

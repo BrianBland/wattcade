@@ -172,3 +172,19 @@ describe('value grade', () => {
     }
   });
 });
+
+describe('standing masses', () => {
+  it('treats a block whose bottom rests on another solid as a standing wall, not a fall into the abyss', async () => {
+    const { standsOn } = await import('./solids');
+    type S = import('../run/types').Solid;
+    const floor: S = { id: 1, kind: 'floor', x0: 0, x1: 30, top: -3.6, bottom: -43.6, variant: 0 };
+    // the cathedral route: a ledge built down to the room floor (seed 7, 163.9 s read as half a black stage)
+    const route: S = { id: 2, kind: 'ledge', x0: 13.8, x1: 22.1, top: 3.6, bottom: -3.6, variant: 0 };
+    const hanging: S = { id: 3, kind: 'ledge', x0: 4, x1: 8, top: 1, bottom: 0.55, variant: 0 };
+    expect(standsOn(route, [floor, route, hanging])).toBe(true);
+    expect(standsOn(hanging, [floor, route, hanging])).toBe(false);
+    expect(standsOn(floor, [floor, route, hanging])).toBe(false);
+    // touching only at a corner is not resting on it
+    expect(standsOn({ ...route, x0: 29.9, x1: 36 }, [floor])).toBe(false);
+  });
+});

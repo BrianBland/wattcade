@@ -74,7 +74,22 @@ type Ctx = {
   r: Rng;
   out: ChunkArt;
   outdoor: boolean;
+  /** Ground masses that stand on another solid (see `standsOn`). */
+  standing: Set<Solid>;
 };
+
+/** Does mass b rest on another solid (its bottom on that one's top, overlapping it)? Such a block (a cathedral route
+ *  ledge built down to the room floor, a raised dais) is a standing wall of stone to its foot, not a ground mass
+ *  falling off into the abyss: it bakes to its bottom with the walls' stand shade and no underside. Pure. */
+export function standsOn(b: Solid, all: readonly Solid[]): boolean {
+  if (b.kind === 'wall' || b.kind === 'pillar') return true;
+  if (!Number.isFinite(b.bottom)) return false;
+  for (const o of all) {
+    if (o === b || Math.abs(Math.max(o.top, o.topR ?? o.top) - b.bottom) > 0.06) continue;
+    if (Math.min(o.x1, b.x1) - Math.max(o.x0, b.x0) >= Math.min(0.5, (b.x1 - b.x0) * 0.5)) return true;
+  }
+  return false;
+}
 
 const FLOOR_TILES: Record<Look['key'], TileName[]> = {
   bellyard: ['brick', 'mossbrick', 'brick', 'flag', 'mossbrick', 'brick', 'panel', 'rubble'],
@@ -121,6 +136,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     maxY = -Infinity,
     minY = Infinity;
   const valid = chunk.solids.filter((b) => Number.isFinite(b.x0) && Number.isFinite(b.x1) && Number.isFinite(b.top) && b.x1 > b.x0);
+  const standing = new Set(valid.filter((b) => b.kind !== 'wall' && b.kind !== 'pillar' && standsOn(b, valid)));
   for (const b of valid) {
     minX = Math.min(minX, b.x0);
     maxX = Math.max(maxX, b.x1);
@@ -128,7 +144,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
       tmin = Math.min(b.top, b.topR ?? b.top);
     maxY = Math.max(maxY, t + 2.2);
     const shows = b.bottom > tmin - DEPTH;
-    minY = Math.min(minY, shows ? b.bottom - (b.kind === 'ledge' || b.kind === 'bridge' ? DEPTH : 0.5) : tmin - DEPTH);
+    minY = Math.min(minY, standing.has(b) ? b.bottom - 0.2 : shows ? b.bottom - (b.kind === 'ledge' || b.kind === 'bridge' ? DEPTH : 0.5) : tmin - DEPTH);
   }
   for (const f of chunk.features)
     if (f.kind === 'window' || f.kind === 'pipe' || f.kind === 'spikes' || f.kind === 'rail') maxY = Math.max(maxY, f.y + f.h + 0.3);
@@ -166,6 +182,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     r: rng(chunk.seed ^ 0x5bd1e995),
     out,
     outdoor,
+    standing,
   };
   // back-to-front: tall walls and pillars first, then floors, then the thin stuff
   const order: Record<Solid['kind'], number> = {
@@ -213,10 +230,11 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   const tL = c.Y(b.top),
     tR = c.Y(b.topR ?? b.top);
   const tMin = Math.min(tL, tR);
-  const deepest = Math.min(b.top, b.topR ?? b.top) - DEPTH;
-  const shows = b.bottom > deepest; // the underside is visible
+  const stand = c.standing.has(b);
+  const deepest = stand ? b.bottom : Math.min(b.top, b.topR ?? b.top) - DEPTH;
+  const shows = !stand && b.bottom > deepest; // the underside is visible (a standing block has none)
   const bot = c.Y(Math.max(b.bottom, deepest));
-  if (!shows) c.out.deep.push([b.x0, b.x1, deepest]);
+  if (!shows && !stand) c.out.deep.push([b.x0, b.x1, deepest]);
   if (b.kind === 'scaffold') return scaffold(c, b, x0, x1, tL, bot, shows);
   if (b.kind === 'car') return car(c, b, x0, x1, tL, bot);
   const stepped = b.kind === 'stair' && b.topR !== undefined;
@@ -251,7 +269,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   // light from above and the left, falling into the dark in dithered steps
   rect(g, look.stone[4], x0, tMin, 1, Math.round(uc * 1.2));
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, tMin, 1, bot - tMin);
-  if (b.kind === 'wall' || b.kind === 'pillar') standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
+  if (b.kind === 'wall' || b.kind === 'pillar' || stand) standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
   else fallOff(g, look, x0, tMin, x1 - x0, bot - tMin, uc);
   g.restore();
   // cap, moss, underside

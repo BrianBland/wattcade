@@ -133,7 +133,7 @@ describe('Purgatour P0 regressions', () => {
     expect(sawInReach).toBe(true);
   });
 
-  it('lets ERG riders shatter curses by spinning 100+ rpm for 5 s', () => {
+  it('lets ERG riders shatter curses by holding their spin-up cadence for 5 s', () => {
     SCRIPTS['test-erg-spin105'] = { ...SCRIPTS.z2, name: 'test-erg-spin105', cadence: () => 105 };
     const reg = new TuningRegistry({ profileId: 'p0-erg-curse' });
     reg.scoped('dungeon').num('curseChance', 0.08, 0, 1, 0.01);
@@ -146,7 +146,8 @@ describe('Purgatour P0 regressions', () => {
       const snap = s.sim.snapshot() as any;
       if (curseStartTick < 0 && snap.curse) {
         curseStartTick = i;
-        sawCurseToast = snap.toasts.some((t: any) => /Spin 100\+ rpm for 5s/i.test(t.text));
+        // The toast names the archetype's real spin mark (Rouleur 95), not a flat 100.
+        sawCurseToast = snap.toasts.some((t: any) => t.text.includes(`Spin ${ARCHETYPES.rouleur.director.spinRpm}+ rpm for 5s`));
       }
       if (curseStartTick >= 0 && !snap.curse && snap.toasts.some((t: any) => /shattered/i.test(t.text))) {
         shattered = true;

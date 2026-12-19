@@ -1708,7 +1708,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     ergCurseSpinT = 0;
     cue('curse');
     addFx({ kind: 'banner', x: P.x, y: P.y, life: 3, color: d.color, text: `${d.name}: ${d.desc}` });
-    toast(`${d.name}! +50% coins & XP while it lasts. ${erg ? 'Spin 100+ rpm for 5s' : 'Sprint'} to break it.`, d.color);
+    toast(`${d.name}! +50% coins & XP while it lasts. ${erg ? `Spin ${dirCfg().spinRpm}+ rpm for 5s` : 'Sprint'} to break it.`, d.color);
     ctx.emit({ type: 'curse', data: { kind, floor } });
   }
   function curseUpdate(dt: number, bike: Readonly<BikeState>) {
@@ -2683,7 +2683,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const loadTag = terrainLoad.extraGrade >= 1.5 ? ` (+${terrainLoad.extraGrade.toFixed(0)}%)` : '';
     return {
       min: Tseg.zone[0], max: Tseg.zone[1],
-      label: `${curse && dir.seg === 'explore' ? 'Cursed: ride it out' : Tseg.label}${loadTag}${erg ? ` · ERG ${Math.round(clamp(Tseg.erg + terrainLoad.extraErg, 0.45, 1.38) * 100)}%` : ''}`,
+      label: `${curse && dir.seg === 'explore' ? (erg ? `Cursed: ${dirCfg().spinRpm}+ rpm breaks it` : 'Cursed: a sprint breaks it') : Tseg.label}${loadTag}${erg ? ` · ERG ${Math.round(clamp(Tseg.erg + terrainLoad.extraErg, 0.45, 1.38) * 100)}%` : ''}`,
       ...(Tseg.source ? { source: Tseg.source } : {}),
     };
   }

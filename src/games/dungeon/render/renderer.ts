@@ -6,6 +6,7 @@ import { createPlayerHudState, drawPlayerHud } from './playerHud';
 import { createMinimapCache, drawBoxlessMinimap } from './minimap';
 import { BIOME_BANNER_DUR_S, biomeBannerSpec, drawBiomeBanner, type BiomeBannerState } from './biomeBanner';
 import { drawBossTelegraph, drawHeroEffortFx } from './combatFx';
+import { drawErgGauge, ergGaugeSpec, type ErgGaugeSpec } from './ergGauge';
 import { DungeonSound } from './sound';
 import { JuiceEngine, activeBuffs, invulnAlpha } from './juice';
 import { TILE, type World } from '../sim/world';
@@ -388,6 +389,7 @@ export function createRenderer(): GameRenderer {
   }
 
   let reducedMotion = false;
+  const ergSpec: ErgGaugeSpec = { fill: 0, alpha: 0, color: '', resting: false };
   return {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
       color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
@@ -678,6 +680,7 @@ export function createRenderer(): GameRenderer {
             drawHero32(gg, px - Math.cos(s.aim.angle) * TS * trailDist, py, { angle: s.aim.angle, moving: true, t: t - 0.08, stance: s.archetype.chassis, hurt: false, weapon: s.weapon, kick: 0, alpha: trailAlpha, ...hKit });
           }
           drawHero32(gg, px, py + bob, { angle: s.aim.angle, moving: p.moving, t, stance: s.archetype.chassis, hurt: p.hurt < 0.08, weapon: s.weapon, kick, alpha: p.invuln ? invulnAlpha(t, reducedMotion) : 1, ...hKit });
+          { const eg = ergGaugeSpec(p.ergSurge, t, reducedMotion, ergSpec); if (eg) drawErgGauge(gg, px, py, eg); }
           if (p.shield > 0.5) {
             const shFrac = Math.min(1, p.shield / Math.max(1, p.maxHp * 0.25));
             pixelRing(gg, p.x * TS, p.y * TS - 8, TS * (0.58 + Math.sin(t * 6) * 0.03), '#66e0ff', true, 0.72, shFrac);
@@ -696,6 +699,7 @@ export function createRenderer(): GameRenderer {
         drawCanvas(sprite2('hero', hf.state, hf.idx, hpal), px, py, hs, face, bob);
         if (p.hurt < 0.08) { gg.globalAlpha = 0.5; drawCanvas(sprite2('hero', hf.state, hf.idx, undefined, true), px, py, hs, face, bob); }
         gg.globalAlpha = 1;
+        { const eg = ergGaugeSpec(p.ergSurge, t, reducedMotion, ergSpec); if (eg) drawErgGauge(gg, px, py, eg); }
         if (p.shield > 0.5) pixelRing(gg, p.x * TS, p.y * TS, TS * 0.65, '#66e0ff', true, 0.7);
         if (p.warded) pixelRing(gg, p.x * TS, p.y * TS, TS * 0.8, '#7fe7ff', false);
         // weapon gripped at its handle by the facing hand, pointing along the aim

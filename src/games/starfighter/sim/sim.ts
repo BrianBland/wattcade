@@ -39,7 +39,6 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     dip: ctx.tuning.num('burnDip', 4, 0, 12, 0.5, 'Terrain rise toward the ship at full burn speed (push gets 40%)'), fovAdd: ctx.tuning.num('burnFov', 3, 0, 10, 0.5, 'Extra field of view (degrees) at full burn speed'),
     tilt: ctx.tuning.num('burnTilt', 0.17, 0, 0.4, 0.01, 'Camera drops toward the play plane at full burn speed (fraction of its height)'),
     passScale: ctx.tuning.num('drivePassScale', 0.6, 0, 1, 0.05, 'How much of the extra drive speed air enemies pass with (1 = all)'),
-    lockScale: ctx.tuning.num('driveLockScale', 1, 0, 1.5, 0.05, 'Locks paint faster with speed (exponent of relative pass speed)'),
     exposure: ctx.tuning.num('driveExposure', 0.35, 0, 1, 0.05, 'Share of enemy volleys left aimed at a rider missing a push/burn (below the power band = all)'),
     driveGrace: ctx.tuning.num('driveGraceS', 4, 0, 15, 0.5, 'Seconds to spin up into a push/burn before fire connects'),
     surgeS: ctx.tuning.num('driveSurgeS', 6, 0, 20, 0.5, 'Seconds after a push/burn starts in which a power overshoot is forgiven (time to find the gear)'),
@@ -862,7 +861,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     },
     hud(): GameHud {
       const hard = craft === 'striker' && level !== 'cruise' && coverLeft <= 0 && rejoinLeft <= 0;
-      const touchControls: Button[] = menu ? [] : ['left', 'right', 'a', ...(eliteHint !== 0 ? ['z' as const] : [])];
+      const touchControls: Button[] = menu ? [] : ['left', 'right', ...(novaReady() ? ['a' as const] : []), ...(eliteHint !== 0 ? ['z' as const] : [])];
       return { gears: gears(), touchControls, targetZone: { min: coverLeft > 0 || rejoinLeft > 0 ? 1 : hard ? 3 : 2, max: hard ? 3 : 2, source: 'power', label: menu ? 'Choose your craft' : effort.status === 'recover' ? 'Easy spin' : level === 'burn' ? 'Burn' : level === 'push' ? 'Push' : 'Hold Zone 2' },
         ...(rpmAsk !== null ? { targetCadence: { min: rpmAsk, max: rpmAsk + 15, label: level === 'burn' ? 'Burn · spin up' : 'Push · spin up' } } : {}),
         ...(menu ? { playControls: flightControls() } : {}),
@@ -877,10 +876,12 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       ...(gears() ? [{ button: 'shiftersL' as const, label: 'Gears' }, { button: 'shiftersR' as const, label: 'Gears' }] : []),
       { button: 'left', label: 'Flank ◀' }, { button: 'right', label: 'Flank ▶' },
       { button: 'paddles', label: 'Flank ◀ ▶' }, { button: 'z', label: 'Elite flank', active: eliteHint !== 0 },
-      { button: 'a', label: 'Nova', active: charge >= 100 && coverLeft <= 0 && rejoinLeft <= 0,
+      { button: 'a', label: 'Nova', active: novaReady(),
         cooldown: { fill: Math.min(1, charge / 100), ready: charge >= 100 },
         ...(coverLeft > 0 ? { indicator: { status: `Cover ${Math.ceil(coverLeft)}s` } } : rejoinLeft > 0 ? { indicator: { status: `Rejoin ${Math.ceil(rejoinLeft)}s` } } : {}) }];
   }
+  /** Nova fires only when charged and no cover/rejoin is already running. */
+  function novaReady(): boolean { return charge >= 100 && coverLeft <= 0 && rejoinLeft <= 0; }
   /** Each arsenal tier paints locks faster: in-ride growth is what lets a rider clear whole formations. */
   /** Impact time for a volley fired now: the next beat when it is a natural flight time away. */
   function impactAt() { const nb = timeline?.beats.length ? beatAfter(t + 0.35) : t + 0.52; return nb - t <= 0.95 && nb > t + 0.3 ? nb : t + 0.52; }

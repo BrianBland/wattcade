@@ -482,16 +482,29 @@ describe('craft selection and save migration', () => {
     const r = rig({ skipHangar: false }, 'z2', longMusic());
     expect(r.s.sim.hud!().touchControls).toEqual([]);
     r.s.sim.receive!({ type: 'launch' }); r.seconds(1);
-    expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right', 'a']);
+    expect(r.snap().charge).toBeLessThan(100);
+    expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right']);
+    const novaHint = () => r.s.sim.hud!().controls?.find(c => c.button === 'a');
+    expect(novaHint()?.active).toBe(false);
     let sawEliteZ = false;
     for (let i = 0; i < 180 && !sawEliteZ; i++) {
       r.seconds(1);
       if (r.snap().eliteHint !== 0) {
-        expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right', 'a', 'z']);
+        expect(r.s.sim.hud!().touchControls).toEqual(['left', 'right', ...(r.snap().charge >= 100 ? ['a'] : []), 'z']);
         sawEliteZ = true;
       }
     }
     expect(sawEliteZ).toBe(true);
+  });
+  it('shows the Nova button only while Nova is charged and not already covering', () => {
+    const r = rig({ craft: 'escort' }, 'z2', undefined, { v: 2, bank: 1000 });
+    r.s.tuning.set('starfighter.novaChargeS', 10); r.seconds(30);
+    const novaHint = () => r.s.sim.hud!().controls?.find(c => c.button === 'a');
+    expect(r.snap().charge).toBe(100);
+    expect(r.s.sim.hud!().touchControls).toContain('a'); expect(novaHint()?.active).toBe(true);
+    r.s.sim.receive!({ type: 'nova' }); r.seconds(1);
+    expect(r.snap().coverLeft).toBeGreaterThan(0);
+    expect(r.s.sim.hud!().touchControls).not.toContain('a'); expect(novaHint()?.active).toBe(false);
   });
   it('detects Push/Burn spin-up promptly via fastCadence before the 3s cadence average catches up', () => {
     const profile = testProfile();

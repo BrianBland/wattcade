@@ -38,6 +38,8 @@ const hash = (n: number) => {
   return v - Math.floor(v);
 };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** The top of the world's frame (just under the header strip). */
+const topOf = (l: Layout) => (l.world?.top ?? 92) + 4;
 const ease = (k: number) => k * k * (3 - 2 * k);
 const easeOut = (p: number) => 1 - (1 - p) * (1 - p);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -501,7 +503,7 @@ function pack(g: G, a: number, l: Layout, track: FinisherTrack, m: number, wx: n
 
 function moonJaw(g: G, a: number, l: Layout, track: FinisherTrack, m: number, h: number, front: boolean) {
   const W = l.W,
-    top = 96,
+    top = topOf(l),
     x0 = W * 0.32,
     x1 = W * 1.0,
     mid = (x0 + x1) / 2;
@@ -761,7 +763,7 @@ function rain(g: G, a: number, f: Fx, l: Layout, track: FinisherTrack, m: number
     if (q < 0) continue;
     const X = W * (0.04 + 0.94 * hash(seed + 1)) + (m ? Math.sin(q * 5 + i) * 14 : 0);
     const floor = track.floor(Math.min(0.99, X / W)) - 4;
-    const fall = 96 + (m ? (300 + 380 * hash(seed + 2)) * q + 400 * q * q : (floor - 96) * (0.3 + 0.7 * hash(seed + 2)));
+    const fall = topOf(l) + (m ? (300 + 380 * hash(seed + 2)) * q + 400 * q * q : (floor - topOf(l)) * (0.3 + 0.7 * hash(seed + 2)));
     const Y = Math.min(floor, fall);
     const fade = 1 - clamp01((b - 0.55) / 0.35);
     if (fade <= 0) continue;
@@ -825,7 +827,7 @@ export function drawFinisher(
   const soul = f.soul as Soul | undefined;
   const quad = quartet(f);
   const W = l.W;
-  const top = 96;
+  const top = topOf(l);
   const gy = track.floor(GIANT);
   const h = ((gy - top) / 1.08) * (quad ? 1.3 : 1);
   const k = Math.min(1.32, Math.max(0.6, (track.floor(HERO) - 95) / 212));

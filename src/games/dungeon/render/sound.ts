@@ -133,6 +133,10 @@ export class DungeonSound {
       if (s.hooks.seg === 'ambush' && this.prevSeg && this.prevSeg !== 'ambush' && rack) {
         this.music.triggerStinger('ambushStart');
       }
+      // The called spin-up is an effort telegraph: give it its own rising call, not just the sim's UI tap.
+      if (s.hooks.seg === 'spinup' && this.prevSeg && this.prevSeg !== 'spinup' && rack) {
+        playDungeonSfx(rack, 'spinup');
+      }
       this.prevSeg = s.hooks.seg;
 
       const b = s.boss;

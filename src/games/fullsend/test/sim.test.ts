@@ -302,6 +302,41 @@ describe('forks: pick your route', () => {
   });
 });
 
+describe('hud honesty', () => {
+  const none: InputState = { held: new Set(), pressed: new Set(), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
+  type Q = { phase: string; mode: string; tier: string; toTier: string | null; fork: unknown };
+  const mk = (simOpts: Record<string, unknown>) => {
+    const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => none }, fake: { script: 'z2' }, simOpts, seed: 3 });
+    return { s, snap: () => (s.sim as unknown as { snapshot(): Q }).snapshot() };
+  };
+  it('the route buttons show only on the road while the fork is open; in the air ◀ ▶ are lean', () => {
+    const { s, snap } = mk({ tour: 'quick' });
+    let road = 0, air = 0;
+    while (snap().phase === 'warmup') {
+      s.step(1);
+      const q = snap(), left = s.sim.hud!().controls!.find((c) => c.button === 'left')!;
+      if (q.phase !== 'warmup' || !q.fork) { expect(left.shortLabel).toBe('Back'); continue; }
+      if (q.mode === 'road') { road++; expect(left.shortLabel).toBe('Route ◀'); }
+      else if (q.mode === 'hop') { air++; expect(left.shortLabel).toBe('Back'); expect(left.active).toBe(true); }
+    }
+    expect(road).toBeGreaterThan(0);
+    expect(air).toBeGreaterThan(0);
+  });
+  it('the jet button is offered only where the jet can fire (up high, outside sprints)', () => {
+    const { s, snap } = mk({ tour: 'quick', autolean: true });
+    let on = 0, off = 0;
+    for (let i = 0; i < 30 * 60 * 12; i++) {
+      s.step(1);
+      const q = snap(), h = s.sim.hud!(), can = (q.tier === 'sky' || q.tier === 'moon') && !q.toTier && (q.mode === 'road' || q.mode === 'hop') && q.phase !== 'effort' && q.phase !== 'payoff';
+      expect(h.touchControls!.includes('b')).toBe(can);
+      expect(!!h.controls!.find((c) => c.button === 'b')!.active).toBe(can);
+      if (can) on++; else off++;
+    }
+    expect(on).toBeGreaterThan(0);
+    expect(off).toBeGreaterThan(0);
+  });
+});
+
 describe('setup screen and saves', () => {
   const mkCtxSession = (store: { data?: unknown }, simOpts: Record<string, unknown>, input?: { beginTick(): void; state(): InputState }) => {
     const prof = testProfile();

@@ -1145,21 +1145,24 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     hud(): GameHud {
       const s = set();
       const air = mode === 'air' || mode === 'hop';
+      // the jet only fires up high, outside a sprint and its payoff (same test as update's canJet)
+      const jetOk = (tier === 'sky' || tier === 'moon') && !toTier && (mode === 'road' || mode === 'hop') && phase !== 'effort' && phase !== 'payoff';
       const controls: NonNullable<GameHud['controls']> = [
         { button: 'paddles', label: 'Lean in the air: left = back, right = forward. Land parallel to the road for speed', shortLabel: 'Lean', active: air },
         { button: 'left', label: 'Lean back (in the air)', shortLabel: 'Back', active: air, displayOrder: 0 },
         { button: 'right', label: 'Lean forward (in the air)', shortLabel: 'Fwd', active: air, displayOrder: 1 },
         { button: 'a', label: 'Trick (in the air)', shortLabel: 'Trick', active: air },
-        { button: 'b', label: `Jet (sky and moon): hold and spin above ${Math.round(tun.jetRpm())} rpm to climb to the rings`, shortLabel: 'Jet', active: (tier === 'sky' || tier === 'moon') && !toTier },
+        { button: 'b', label: `Jet (sky and moon): hold and spin above ${Math.round(tun.jetRpm())} rpm to climb to the rings`, shortLabel: 'Jet', active: jetOk },
       ];
       if (menu) return { gears: false, controls: [{ button: 'dpad', label: 'Choose tour / options' }, { button: 'a', label: 'Start the ride', shortLabel: 'Start' }], playControls: controls };
-      const base = { gears: true, controls, touchControls: ['left', 'right', 'a', 'b'] as GameHud['touchControls'], cues: coachView ? coach.cues(coachView) : [] };
+      const base = { gears: true, controls, touchControls: (jetOk ? ['left', 'right', 'a', 'b'] : ['left', 'right', 'a']) as GameHud['touchControls'], cues: coachView ? coach.cues(coachView) : [] };
       if (phase === 'effort' && s && piece) {
         return { ...base, targetZone: { min: powerZone(piece.th[0]), max: 5, label: piece.title, source: 'power' } };
       }
       if (phase === 'approach' && piece) return { ...base, targetZone: { min: 1, max: 3, label: `Get ready: ${piece.title}` } };
       const fs = forkSet(), fw = forkWindow();
-      if (fs >= 0 && tour.sets[fs].alt && phaseT >= fw[0] && phaseT < fw[1]) {
+      // the route buttons show only while they pick a route: on the road (in the air ◀ ▶ lean) with the fork open
+      if (fs >= 0 && tour.sets[fs].alt && !opts.forks && mode === 'road' && phaseT >= fw[0] && phaseT < fw[1]) {
         const b = tour.sets[fs];
         base.controls = [
           { button: 'left', label: `Route: ${pieceTitle(b.kind, b.biome)}`, shortLabel: 'Route ◀', active: true, displayOrder: 0 },

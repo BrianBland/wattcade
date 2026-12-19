@@ -399,7 +399,7 @@ class JawsStage extends BaseStage {
     ];
     const floor = spots(path, fromS, toS, 19, rows, 31);
     const ceil = spots(path, fromS, toS, 19, rows.map((r) => ({ ...r, off: r.off + 4 })), 37).map((s) => ({ ...s, amp: s.amp * 0.8 }));
-    const mat = (body: string, hang: boolean) => shader(towerVS(body), barFs(hang), { uGap: this.uGap }, { side: THREE.DoubleSide });
+    const mat = (body: string, hang: boolean) => shader(towerVS(body), barFs(hang), { uGap: this.uGap });
     this.near.add(towers(floor, [part(0)], mat(/* glsl */ `
       float top = amp * (0.12 + 0.88 * e) * (1.0 - 0.35 * uBuild);
       h = top + 30.0; y = -30.0 + p.y * h;`, false)));

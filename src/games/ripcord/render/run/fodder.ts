@@ -49,9 +49,11 @@ const SCATTER_U = 4;
 const DEAD_KEEP = 1.2;
 /** Seconds a body waits past its contact for the hero before it gives up and leaves. */
 const GIVE_UP = 0.7;
-/** Static dressing: spacing range between props on one top (u), and the widest a top must be to carry one. */
-const DRESS_GAP: [number, number] = [7, 12];
+/** Static dressing: spacing range between props on one top (u), the widest a top must be to carry one, and the chance
+ *  a spot gets one (each prop shatters into 4-14 pieces, so the floor stays readable after a pack). */
+const DRESS_GAP: [number, number] = [9, 14];
 const DRESS_MIN_W = 2.4;
+const DRESS_P = 0.55;
 /** First id of the fixed props (rooms × 64 + k); dynamic bodies count down from -1. */
 const PROP_BASE = 1_000_000;
 
@@ -228,7 +230,7 @@ export function propsOf(level: RunLevel, i: number, seed: number): Body[] {
     let x = s.x0 + 0.8 + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, 1) * 0.6;
     while (x < s.x1 - 0.8 && k < 64) {
       const ok = !bad.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8) && openTop(level, s, x);
-      if (ok && hash(seed, s.id, x) < 0.75) {
+      if (ok && hash(seed, s.id, x) < DRESS_P) {
         const prop = pick(cast.props, hash(seed, Math.round(x * 4), 7));
         out.push(propBody(-(PROP_BASE + i * 64 + k++), prop, x, topAt(s, x), s.id, true));
       }

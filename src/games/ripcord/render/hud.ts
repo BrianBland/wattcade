@@ -75,7 +75,7 @@ type LooseCue = {
   road?: { left: number; next?: string };
 };
 export type OfferCard = Pick<Card, 'name' | 'short' | 'icon' | 'rarity'> & { family?: Soul };
-export type OfferView = { kind: OfferKind; options: OfferCard[]; preselect: number; until: number };
+export type OfferView = { kind: OfferKind; options: OfferCard[]; preselect: number; until: number; at?: number };
 export type Banner = { text: string; color: string; fill?: number };
 
 function strength(slots: readonly Soul[]) {
@@ -659,35 +659,90 @@ const OFFER_TITLE: Record<OfferKind, string> = {
 };
 const ARROW = { left: '←', up: '↑', right: '→' } as const;
 
-function offerPanel(g: G, s: HudState, o: OfferView, l: Layout) {
+/** Seconds the deal takes: cards fly out of the deck face down, then flip in turn. */
+export const DEAL_S = 0.95;
+const easeOutBack = (k: number) => 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2;
+/** One card's deal at `age` seconds after the offer opened: flight 0..1, flip 0..1. */
+export function dealOf(age: number, i: number, motion: number) {
+  if (!motion) return { fly: 1, flip: 1, alpha: Math.min(1, Math.max(0, age / 0.2)) };
+  const fly = Math.min(1, Math.max(0, (age - 0.08 - i * 0.12) / 0.32));
+  const flip = Math.min(1, Math.max(0, (age - 0.4 - i * 0.12) / 0.2));
+  return { fly, flip, alpha: fly > 0 ? 1 : 0 };
+}
+
+function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
+  const rim = rarity >= 3 ? gold : family ? colors[family] : '#6a4a7a';
+  framed(g, r, '#22142f', rim);
+  const cx = r.x + r.w / 2,
+    cy = r.y + r.h / 2;
+  rhombus(g, cx, cy, r.w * 0.32, r.h * 0.3, '#3a2347');
+  rhombus(g, cx, cy, r.w * 0.27, r.h * 0.25, '#170f24');
+  disc(g, cx, cy, Math.min(r.w, r.h) * 0.14, rim, 3);
+  for (let k = 0; k < 4; k++) disc(g, cx + (k % 2 ? 1 : -1) * r.w * 0.32, cy + (k < 2 ? -1 : 1) * r.h * 0.36, 4, rim);
+}
+
+function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {
   const top = l.world.top,
     bottom = l.world.bottom;
+  const age = o.at === undefined ? DEAL_S : Math.max(0, s.t - o.at);
+  const dealt = age >= DEAL_S || !motion;
+  g.save();
+  g.globalAlpha = Math.min(1, age / 0.15);
   g.fillStyle = '#100718d0';
   g.fillRect(0, top, l.W, bottom - top);
+  g.restore();
   const n = Math.min(3, o.options.length);
   const rects = l.choicesFor(n),
     dirs = offerDirections(n);
   label(g, OFFER_TITLE[o.kind] ?? 'Choose', l.W / 2, l.offerTitle.y + l.offerTitle.h / 2, 34, gold, l.offerTitle.w);
   const left = Math.max(0, Math.ceil(o.until - s.t));
+  // The deal starts from the socket plate in the deck.
+  const from = l.diamond;
   rects.forEach((r, i) => {
     const card = o.options[i],
       chosen = i === o.preselect;
+    const d = dealOf(age, i, motion);
+    if (d.alpha <= 0) return;
+    const k = easeOutBack(d.fly);
+    const cx = from.x + (r.x + r.w / 2 - from.x) * k,
+      cy = from.y + (r.y + r.h / 2 - from.y) * k;
+    const sc = 0.25 + 0.75 * Math.min(1, d.fly * 1.2);
+    const spin = (1 - d.fly) * (i - (n - 1) / 2) * 0.6;
+    const face = d.flip >= 0.5;
+    const sx = Math.max(0.02, Math.abs(Math.cos(d.flip * Math.PI)));
+    g.save();
+    g.globalAlpha *= d.alpha;
+    g.translate(cx, cy);
+    g.rotate(spin);
+    g.scale(sc * sx, sc);
+    g.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
+    if (!face) {
+      cardBack(g, r, card.family, card.rarity);
+      g.restore();
+      return;
+    }
     const rim = card.rarity >= 3 ? gold : card.family ? colors[card.family] : ivory;
-    if (chosen) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, gold, 14);
-    framed(g, r, chosen ? '#fff1ce' : '#e9d9b8', rim);
+    if (chosen && dealt) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, gold, 14);
+    framed(g, r, chosen && dealt ? '#fff1ce' : '#e9d9b8', rim);
     label(g, ARROW[dirs[i]] + '  ' + dirs[i], r.x + 18, r.y + 24, 18, ink, r.w - 80, 'left');
-    if (chosen) {
-      const cx = r.x + r.w - 30,
-        cy = r.y + 28;
-      disc(g, cx, cy, 18, ink);
-      arc(g, cx, cy, 15, left / 16, gold, 4);
-      label(g, String(left), cx, cy + 1, 18, ivory, 30);
+    if (chosen && dealt) {
+      const ax = r.x + r.w - 30,
+        ay = r.y + 28;
+      disc(g, ax, ay, 18, ink);
+      arc(g, ax, ay, 15, left / 16, gold, 4);
+      label(g, String(left), ax, ay + 1, 18, ivory, 30);
     }
     drawBadge(g, card.icon, r.x + r.w / 2, r.y + 92, 36, { family: card.family, name: card.name, rarity: card.rarity });
     label(g, card.name, r.x + r.w / 2, r.y + 150, 26, ink, r.w - 24);
     wrap(g, card.short, r.w - 28, 18)
       .slice(0, 3)
-      .forEach((ln, k) => label(g, ln, r.x + r.w / 2, r.y + 184 + k * 23, 18, '#4a2f4f', r.w - 24));
+      .forEach((ln, k2) => label(g, ln, r.x + r.w / 2, r.y + 184 + k2 * 23, 18, '#4a2f4f', r.w - 24));
+    // A flash as each card turns face up.
+    if (d.flip < 1 && motion) {
+      g.globalAlpha *= 1 - d.flip;
+      panel(g, r, ivory);
+    }
+    g.restore();
   });
   label(
     g,
@@ -710,7 +765,7 @@ export function overlay(g: G, state: State, l: Layout, power: number, motion: nu
   deck(g, s, l, motion);
   const offer = offerOf(s);
   if (offer) {
-    offerPanel(g, s, offer, l);
+    offerPanel(g, s, offer, l, motion);
     return;
   }
   const banner = bannerOf(s);

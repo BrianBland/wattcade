@@ -393,7 +393,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A legendary slot without a cracked seal, or a full relic row, falls back to another kind.
     const next =
       build.offer(kind, where.stage, ctx.rng) ?? build.offer('aspect', where.stage, ctx.rng) ?? build.offer('mutation', where.stage, ctx.rng);
-    offer = next && { ...next, until: t + span() };
+    offer = next && { ...next, until: t + span(), at: t };
     armed = false;
   }
   function choose(side: number) {

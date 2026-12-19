@@ -62,7 +62,7 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - Sacrifice jackpot: the R paddle locks the hand and the burn (`build.sacrifice`, which souls survive) and draws the four new souls at once; all four reels spin, the finisher (`shadow` fx, kills, score, `mixHole`) fires `jackpotS` (0.75 s) later, and the new souls land left to right (Z, Y, B, A) from `jackpotLandS` after the fire, `jackpotStaggerS` apart (a tease can stretch the last). With every reel spinning the hand is dormant (count 0, no pulses).
 - Dev: `simOpts.taps = [[t, action], …]` presses through the tap path at sim time t (a socket tap waits up to 2 s until the socket can take it). Checkpoints wait for every reel to land.
 - Y is top, Z left, A right and B bottom. A capture waits as a wild chip and never blocks rerolls. The left paddle or a tap on the capture panel arms it, and the next socket press places it free. An identical socket is disabled while armed. Hold a matching set for repeated attacks or fire the Afterimage: the right paddle sacrifices the hand for a finisher and four fresh souls once it charges (50 s on cue, `chargeS`). No automatic spending.
-- Drafts show three cards (left / up / right; touch taps a card; the paddles take the outer two). The gold preselect, the best fit for the build, wins on timeout.
+- Drafts show three cards (left / up / right; touch taps a card; the paddles take the outer two). The gold preselect, the best fit for the build, wins on timeout. The HUD deals them (`offer.at`): each flies out of the socket plate face down and flips in turn, done by `DEAL_S` (0.95 s); without motion they fade in.
 
 ## Lobby and meta (W2-D)
 

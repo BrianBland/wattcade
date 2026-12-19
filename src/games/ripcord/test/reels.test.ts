@@ -236,3 +236,15 @@ describe('RIPCORD reel audio', () => {
     expect(reelNotes(r, r.start + 1, 1).every((n) => (n.at ?? 0) >= 0)).toBe(true);
   });
 });
+
+describe('RIPCORD draft deal', () => {
+  it('deals the cards face down from the deck, flips them in turn and is done by DEAL_S', async () => {
+    const { dealOf, DEAL_S } = await import('../render/hud');
+    for (const i of [0, 1, 2]) {
+      expect(dealOf(0, i, 1)).toMatchObject({ fly: 0, alpha: 0 });
+      expect(dealOf(DEAL_S, i, 1)).toEqual({ fly: 1, flip: 1, alpha: 1 });
+      expect(dealOf(0.3, i, 0).fly).toBe(1); // no flight without motion, only a fade
+    }
+    expect(dealOf(0.5, 0, 1).flip).toBeGreaterThan(dealOf(0.5, 2, 1).flip); // left first
+  });
+});

@@ -133,6 +133,8 @@ export type Offer = {
   options: readonly Card[] /* 2–3 */;
   preselect: number;
   until: number;
+  /** Sim time the offer opened (the HUD deals the cards from it). */
+  at?: number;
   price?: readonly number[];
 };
 export type BuildView = {

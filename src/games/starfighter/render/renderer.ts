@@ -250,7 +250,7 @@ export class SfRenderer implements GameRenderer {
       this.scene.remove(model); disposeModel(model); this.enemies.delete(id);
     }
     // Player pulse shots are drawn by the combat layer as glowing bolts (render/vfx.ts).
-    this.enemyFire!.update(s.bolts, s.beat);
+    this.enemyFire!.update(s.bolts, s.beat, s.shipX, s.shipY);
     this.starfield!.position.z = (s.t * 1.5) % 30;
     // The world passes beneath through the ship's route pose; the next biome takes over at its frame line.
     this.space?.update(s.t, s.intensity, SECTORS[(s.sector - 1) % 5].accent, s.beat, s.bar, s.bar > 0.0005 ? -Math.log(s.bar) / 3 : 9,

@@ -51,11 +51,27 @@ describe('RIPCORD reel math', () => {
     expect(ticks).toHaveLength(r.land);
     expect(ticks.at(-1)).toBe(r.stop);
     for (let i = 3; i < ticks.length; i++) expect(ticks[i] - ticks[i - 1]).toBeGreaterThan(ticks[i - 1] - ticks[i - 2] - 1e-6);
-    // The last rune perceptibly crawls in (a quarter second or so), the first ones are a blur.
-    expect(ticks.at(-1)! - ticks.at(-2)!).toBeGreaterThan(0.2);
+    // The last rune perceptibly crawls in (about a fifth of a second), the first ones are a blur.
+    expect(ticks.at(-1)! - ticks.at(-2)!).toBeGreaterThan(0.17);
     expect(ticks[2] - ticks[1]).toBeLessThan(0.08);
   });
 
+  it('a plain reroll spins (a held blur), never a flip; every kick lasts four frames', () => {
+    const frames = (d: number, stake: 0 | 3 | 4 = 0) => {
+      const r = reel({ stop: 10 + d, land: runesFor(d, stake), stake });
+      const v: number[] = [];
+      for (let t = 10; t < r.stop; t += 1 / 30) v.push(reelSpeed(r, t));
+      return v;
+    };
+    const plain = frames(0.9);
+    // Iter 3 held top speed for 5 frames: it read as a flip. Now the blur holds about 12.
+    expect(plain.filter((v) => v > 14).length).toBeGreaterThanOrEqual(10);
+    // Straight from the kick into the blur: at most one frame between the kick and top speed.
+    const firstFwd = plain.findIndex((v) => v > 0);
+    expect(plain[firstFwd + 1]).toBeGreaterThan(14);
+    // The kick back reads on a reroll and on the shortest jackpot spin.
+    for (const d of [0.9, 0.45]) expect(frames(d).filter((v) => v < 0).length).toBeGreaterThanOrEqual(4);
+  });
 
   it('crawls longer and slower when the reel can complete a set', () => {
     const lastThree = (stake: 0 | 3 | 4, d: number) => {

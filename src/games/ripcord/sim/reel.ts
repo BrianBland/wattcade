@@ -33,17 +33,19 @@ export type Reel = {
  * `CRAWL_SHARE` of the spin, so a short spin still blurs.
  */
 const CRAWL: Record<Stake, { c: number; vc: number; ve: number }> = {
-  0: { c: 0.34, vc: 9, ve: 2.8 },
+  0: { c: 0.24, vc: 9, ve: 2.8 },
   3: { c: 0.88, vc: 7, ve: 1.5 },
   4: { c: 1.05, vc: 6.5, ve: 1.25 },
 };
 const CRAWL_SHARE = 0.6;
+/** A plain spin keeps at least this share of its time at top speed, so a reroll reads as a spin, not a flip. */
+const CRUISE_SHARE = 0.3;
 /**
  * Runes per second at full speed. Slow enough that every rune stays a smeared rune shape at 30 fps
  * (about half a rune of travel per frame) instead of melting into colour bars, fast enough to blur.
  */
 const V_BLUR = 16;
-/** The kick: the strip jolts back this far (runes) before it whips down, like a pulled lever. */
+/** The kick: the strip eases back this far (runes), then whips down from there, like a pulled lever. */
 const KICK = 0.32;
 
 type Timing = Pick<Reel, 'start' | 'stop' | 'land'> & { stake?: Stake };
@@ -57,15 +59,18 @@ type Shape = { d: number; k: number; r: number; q: number; c: number; vc: number
 function shapeOf(d: number, stake: Stake, land: number | null): Shape {
   d = Math.max(1e-3, d);
   const { vc, ve, c: crawl } = CRAWL[stake] ?? CRAWL[0];
-  // The kick lasts 4–5 frames at 30 fps on a reroll; the brake from the blur into the crawl is a
-  // drum losing speed, not a cut.
-  const c = Math.min(crawl, CRAWL_SHARE * d),
-    q = Math.min(0.16, 0.15 * d),
-    k = Math.min(0.16, 0.18 * d),
-    r = Math.min(0.08, 0.1 * d);
+  // The kick lasts 4–5 frames at 30 fps (never under 4, even on a short jackpot spin), then the strip
+  // whips straight to top speed (r: under a frame) and holds it; the brake from the blur into the
+  // crawl is a drum losing speed, not a cut. A plain spin's crawl gives way so the blur keeps at least
+  // `CRUISE_SHARE` of the spin; a tease keeps its whole crawl.
+  const k = Math.min(0.16, Math.max(0.135, 0.18 * d), 0.35 * d),
+    r = Math.min(0.03, 0.05 * d),
+    q = Math.min(stake ? 0.16 : 0.1, 0.15 * d);
+  const c = Math.max(0, Math.min(crawl, CRAWL_SHARE * d, stake ? Infinity : d - k - r - q - CRUISE_SHARE * d));
   const cruise = Math.max(0, d - k - r - q - c);
-  const v0 = (KICK * Math.PI) / k;
-  const fixed = (r * v0) / 2 + (q * vc) / 2 + (c * (vc + ve)) / 2;
+  // The ramp starts from rest at the bottom of the kick (-KICK), so v0 is 0.
+  const v0 = 0;
+  const fixed = -KICK + (q * vc) / 2 + (c * (vc + ve)) / 2;
   const per = r / 2 + cruise + q / 2;
   const vm = land === null ? V_BLUR : Math.max(vc, (land - fixed) / Math.max(1e-6, per));
   const total = fixed + vm * per;
@@ -75,8 +80,10 @@ function shapeOf(d: number, stake: Stake, land: number | null): Shape {
 /** Distance (runes, before `norm`) and speed `x` seconds into the spin. */
 function along(s: Shape, x: number): [number, number] {
   if (x <= 0) return [0, 0];
-  if (x < s.k) return [-KICK * Math.sin((Math.PI * x) / s.k), (-KICK * Math.PI * Math.cos((Math.PI * x) / s.k)) / s.k];
-  let p = 0;
+  // The kick: the strip eases back KICK runes over the whole of k (every frame of it reads as the
+  // lever drawing back), then lets go from the bottom of it straight into the blur.
+  if (x < s.k) return [-KICK * Math.sin((Math.PI * x) / (2 * s.k)), (-KICK * Math.PI * Math.cos((Math.PI * x) / (2 * s.k))) / (2 * s.k)];
+  let p = -KICK;
   x -= s.k;
   if (x < s.r) return [p + s.v0 * x + ((s.vm - s.v0) * x * x) / (2 * s.r), s.v0 + ((s.vm - s.v0) * x) / s.r];
   p += (s.r * (s.v0 + s.vm)) / 2;

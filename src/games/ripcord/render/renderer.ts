@@ -162,17 +162,11 @@ export class Renderer implements GameRenderer {
     const boss = state.boss;
     const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
     if (frame.boss && boss && (!state.dead || dying)) {
-      let hitAt = -1;
-      for (let i = state.fx.length - 1; i >= 0 && i >= state.fx.length - 8; i--) {
-        const f = state.fx[i];
-        if ((f.kind === 'boss' || ((f.kind === 'kill' || f.kind === 'spell') && f.x >= 0.6)) && f.at <= frame.t) {
-          hitAt = f.at;
-          break;
-        }
-      }
       const b = frame.boss;
-      // the idle/telegraph/toll loop runs on the show clock (it holds in hitstop); the legs step with its world x
-      const pose = bossPoseOf(boss, frame.t, hitAt, -1, frame.show);
+      // the idle/telegraph/toll loop runs on the show clock and its blows age on it from the presented contact (the
+      // director's `hit`), so a hitstop holds the whole giant; the legs step with its world x
+      const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
+      pose.hitS = b.hit;
       pose.gait = bossGait.update(b.x, frame.show, pose.facing);
       at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, pose, v.u));
     } else bossGait.reset();

@@ -304,26 +304,42 @@ describe('RIPCORD run: director and camera', () => {
     const l = layout(1180, 820, insets);
     const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
-    s.step(479 * 30);
-    const d = createDirector();
-    let prev: ReturnType<typeof d.frame> | null = null;
-    let pairs = 0,
-      strides = 0;
-    for (let i = 0; i < 6 * 30; i++) {
-      s.step(1);
-      const st = s.sim.snapshot() as State;
-      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
-      if (prev?.boss && f.boss) {
-        if (prev.freeze > 0 && f.freeze > 0) {
-          pairs++;
-          expect(f.boss, `t ${st.t.toFixed(3)}`).toEqual(prev.boss);
-        } else if (f.boss.x !== prev.boss.x) strides++;
+    let simT = 0,
+      pairs = 0,
+      struck = 0,
+      strides = 0,
+      blows = 0;
+    // 479 s: the first boss; 1505-1535 s: the Archbishop (iter3 #10: it shook and buckled through the freeze at 1520,
+    // its blow aged on the render clock from the sim's hit, not the presented contact).
+    for (const [at, secs] of [
+      [479, 6],
+      [1505, 30],
+    ]) {
+      s.step(Math.round((at - simT) * 30));
+      simT = at + secs;
+      const d = createDirector();
+      let prev: ReturnType<typeof d.frame> | null = null;
+      for (let i = 0; i < secs * 30; i++) {
+        s.step(1);
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        if (f.boss?.hit === 0) blows++;
+        if (prev?.boss && f.boss) {
+          if (prev.freeze > 0 && f.freeze > 0) {
+            pairs++;
+            if (f.boss.hit >= 0) struck++;
+            // Everything the renderer draws the boss from: feet and the blow's age (shake, kneel, chips).
+            expect(f.boss, `t ${st.t.toFixed(3)}`).toEqual(prev.boss);
+          } else if (f.boss.x !== prev.boss.x) strides++;
+        }
+        prev = f;
       }
-      prev = f;
     }
-    // Not vacuous: the boss fights (frozen pairs) and strides between hits.
-    expect(pairs).toBeGreaterThan(10);
-    expect(strides).toBeGreaterThan(30);
+    // Not vacuous: the boss fights (frozen pairs), takes blows inside a freeze, and strides between hits.
+    expect(pairs).toBeGreaterThan(40);
+    expect(struck).toBeGreaterThan(10);
+    expect(blows).toBeGreaterThan(10);
+    expect(strides).toBeGreaterThan(300);
   });
 });
 

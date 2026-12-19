@@ -49,8 +49,9 @@ export type DirFrame = RunFrame & {
   push: number;
   /** World-units shift between the sim's fractions and the world (overlays use it too). */
   drift: number;
-  /** Where the boss stands (boss stages). */
-  boss?: { x: number; y: number };
+  /** Where the boss stands (boss stages), and `hit`: show-clock seconds since its last presented blow (-1 = none
+   *  within 0.8 s). Its rig's shake, kneel and chips age on it, so a hitstop holds them with the rest of the stage. */
+  boss?: { x: number; y: number; hit: number };
   /** The barrier the hero crashes through into the next district (`run/crash.ts`). */
   crash?: CrashView;
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
@@ -164,6 +165,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   let show = 0;
   /** Show-clock time each heavy swing landed (the zoom punch ages on the show clock, so a freeze holds it). */
   const punchAt = new Map<number, number>();
+  /** Show-clock time of each blow the boss took, keyed by sim fx id, presented when its swing connects. */
+  const bossHits = new Map<number, number>();
   const crash = createCrash();
   let crashHold = 0,
     armFor: LevelStage | null = null;
@@ -195,6 +198,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     bossX = NaN;
     show = t;
     punchAt.clear();
+    bossHits.clear();
     crash.clear();
     crashHold = 0;
     armFor = null;
@@ -420,7 +424,21 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           }
         if (ty === -Infinity) ty = hero.y;
         bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * wdt)) : ty;
-        boss = { x: bx, y: bossY };
+        // Its blows (the sim's hits on it, spells reaching it at the far side): presented when the swing that carries
+        // them connects (not at the sim's time, up to 0.35 s earlier), and aged on the show clock.
+        let lastHit = -Infinity;
+        for (let i = s.fx.length - 1; i >= 0 && i >= s.fx.length - 8; i--) {
+          const f = s.fx[i];
+          if (!(f.kind === 'boss' || ((f.kind === 'kill' || f.kind === 'spell') && f.x >= 0.6))) continue;
+          if (!bossHits.has(f.id)) {
+            const due = f.kind === 'boss' ? f.at + 1.2 : f.at;
+            const sw = swings.find((st) => ((st as { hits?: readonly number[] }).hits ?? []).some((h) => Math.abs(h - f.at) < 1e-6 || Math.abs(h - due) < 1e-6));
+            if (f.at >= startT - 1e-6 && t >= (sw ? sw.contactAt : due)) bossHits.set(f.id, show);
+          }
+          lastHit = Math.max(lastHit, bossHits.get(f.id) ?? -Infinity);
+        }
+        if (bossHits.size > 16) for (const [id, at] of bossHits) if (show - at > 2) bossHits.delete(id);
+        boss = { x: bx, y: bossY, hit: show - lastHit < 0.8 ? show - lastHit : -1 };
       } else bossY = bossX = NaN;
       const land = hero.grounded ? null : choreo.landing();
       // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.

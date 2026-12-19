@@ -7,6 +7,7 @@ import { drawShip } from '../../../cosmetics/draw/ships';
 const CSS = `
 .ws-hud { position:absolute; inset:0; pointer-events:none; font-family:'Eurostile','Michroma','Orbitron','Avenir Next Condensed','Arial Narrow',sans-serif; color:#fff; text-transform:uppercase; --acc-t:color-mix(in srgb, var(--acc) 62%, #fff); }
 .ws-box { position:absolute; box-sizing:border-box; }
+.ws-perf { font:600 11px/16px ui-monospace,Menlo,monospace; color:#cfd3e0; text-shadow:0 1px 0 #000; white-space:nowrap; pointer-events:none; text-transform:none; letter-spacing:0; font-style:normal; }
 .ws-score { padding:6px 12px; border-radius:6px; background:rgba(5,4,12,.58); border:1px solid color-mix(in srgb, var(--acc) 35%, transparent); }
 .ws-score > div > b { display:block; font-size:32px; font-weight:900; font-style:italic; letter-spacing:2px; line-height:1.05; text-shadow:0 0 12px var(--acc), 0 2px 0 #000; }
 .ws-score > div > span { display:block; margin-top:2px; font:800 14px system-ui; letter-spacing:0.8px; color:var(--acc-t); text-shadow:0 1px 2px #000; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -85,7 +86,7 @@ export class Hud {
   private root: HTMLDivElement;
   private score = this.el('ws-box ws-score'); private zone = this.el('ws-box ws-zone'); private song = this.el('ws-box ws-song');
   private shield = this.el('ws-box ws-shield'); private callout = this.el('ws-box ws-callout'); private menu = this.el('ws-box ws-menu');
-  private launch = this.el('ws-box ws-launch'); private recapEl = this.el('ws-box ws-recap'); private popEl = this.el('ws-box ws-pop');
+  private launch = this.el('ws-box ws-launch'); private recapEl = this.el('ws-box ws-recap'); private popEl = this.el('ws-box ws-pop'); private perfEl = this.el('ws-box ws-perf');
   private scoreText = document.createElement('div');
   private popUntil = 0; private recapUntil = 0; private launchKey = '';
   private send?: (a: unknown) => void;
@@ -94,7 +95,7 @@ export class Hud {
   constructor(container: HTMLElement) {
     if (!document.getElementById('ws-hud-css')) { const st = document.createElement('style'); st.id = 'ws-hud-css'; st.textContent = CSS; document.head.appendChild(st); }
     this.root = document.createElement('div'); this.root.className = 'ws-hud';
-    for (const e of [this.score, this.zone, this.song, this.shield, this.popEl, this.callout, this.menu, this.launch, this.recapEl]) this.root.appendChild(e);
+    for (const e of [this.score, this.zone, this.song, this.shield, this.popEl, this.callout, this.menu, this.launch, this.recapEl, this.perfEl]) this.root.appendChild(e);
     this.score.appendChild(this.scoreText);
     this.shield.appendChild(document.createElement('i'));
     container.appendChild(this.root);
@@ -107,8 +108,10 @@ export class Hud {
     this.root.classList.toggle('narrow', L.narrow);
     put(this.score, L.score); put(this.zone, L.zone); put(this.song, L.song); put(this.shield, L.shield); put(this.popEl, L.pop); put(this.callout, L.callout);
     Object.assign(this.menu.style, { left: `${L.menu.x}px`, width: `${L.menu.w}px`, height: 'auto', maxHeight: `${L.menu.h}px`,
-      top: `${L.menu.y + L.menu.h / 2}px`, transform: 'translateY(-50%)' }); put(this.launch, L.launch); put(this.recapEl, L.recap);
+      top: `${L.menu.y + L.menu.h / 2}px`, transform: 'translateY(-50%)' }); put(this.launch, L.launch); put(this.recapEl, L.recap); put(this.perfEl, L.perf);
   }
+  /** debugStats readout ('' hides it); written only when the text changes. */
+  perf(text: string) { if (this.perfEl.textContent !== text) this.perfEl.textContent = text; }
   dispose() { this.root.remove(); }
   /** A short flourish below the song bar (chain milestones; `bad` = greyed, e.g. a broken chain). */
   pop(text: string, now: number, bad = false) { this.popEl.textContent = text; this.popEl.className = `ws-box ws-pop on${bad ? ' bad' : ''}`; this.popUntil = now + 1.4; }

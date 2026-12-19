@@ -15,6 +15,7 @@ export interface Layout {
   menu: Box;     // pre-game menu: the area it may fill (the panel is content-sized, centred within)
   launch: Box;   // the launch meter (bottom centre, above the shell HUD)
   recap: Box;    // end-of-song recap card
+  perf: Box;     // debugStats only: one line of frame stats, bottom-left of the usable area
   /** Phone portrait: score and target share one row, compact type (the world shows through above the road). */
   narrow: boolean;
   /** Bottom of the top HUD band (score / target / song / shield). */
@@ -50,7 +51,8 @@ export function layout(W: number, H: number, insetB: number): Layout {
   const menu: Box = { x: (W - mw) / 2, y: pad, w: mw, h: UH - 2 * pad };
   const lw = Math.min(W - 2 * pad, 420), lh = 64;
   const launch: Box = { x: (W - lw) / 2, y: UH - lh - pad, w: lw, h: lh };
+  const perf: Box = { x: pad, y: UH - 16 - pad, w: Math.min(W - 2 * pad, 300), h: 16 };
   const topH = Math.max(score.y + score.h, zone.y + zone.h, song.y + song.h, shield.y + shield.h);
   // narrow: centre the view in the band between the top HUD and the shell HUD (the horizon drops below the HUD)
-  return { UH, viewOffsetY: narrow ? (b - topH) / 2 : b / 2, score, zone, shield, song, pop, callout, menu, launch, recap, narrow, topH };
+  return { UH, viewOffsetY: narrow ? (b - topH) / 2 : b / 2, score, zone, shield, song, pop, callout, menu, launch, recap, perf, narrow, topH };
 }

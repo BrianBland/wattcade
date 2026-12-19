@@ -10,7 +10,7 @@ const inset = Number(q.get('inset') ?? 120), speed = Number(q.get('speed') ?? 1)
 const hub = new InputHub(); hub.attachKeyboard(window);
 const timeline = synthTimeline({ style: (q.get('style') ?? 'edm') as 'edm', songs: Number(q.get('songs') ?? 2), seed: Number(q.get('seed') ?? 1), mix: 'automix' });
 const ship=q.get('ship');
-const profile=testProfile({achievements:q.has('ships')||ship?['cz_sets','cz_launches']:[],...(ship?{gameData:{cadenza:{ship}}}:{})});
+const profile=testProfile({...(q.has('stats')?{settings:{...testProfile().settings,debugStats:true}}:{}),achievements:q.has('ships')||ship?['cz_sets','cz_launches']:[],...(ship?{gameData:{cadenza:{ship}}}:{})});
 const session = createGameSession({
   game: module, profile, input: q.get('autopilot') ? new NullInput() : hub, fake: { script: q.get('script') ?? 'target-follow' },
   media: { timeline }, simOpts: { ...(q.get('autopilot') ? { autopilot: true } : {}), ...(q.get('menu') ? {} : { difficulty: q.get('diff') ?? 'pro' }) },

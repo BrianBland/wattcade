@@ -62,6 +62,8 @@ export class CadenzaRenderer implements GameRenderer {
   private mixerRig?: MixerRig;
   /** Lancer / Manta waveform ribbons (art pass), on the current craft. */
   private ribbons?: ShipRibbons;
+  /** debugStats readout: frames and the worst frame over the current ~1 s window. */
+  private debugStats = false; private perfN = 0; private perfS = 0; private perfWorst = 0;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
   private size: [number, number] = [800, 600]; private insetB = 0;
   private profile?: Readonly<Profile>;
@@ -89,7 +91,7 @@ export class CadenzaRenderer implements GameRenderer {
   private leanFlashPeak = 0; private leanFlashColor = new THREE.Color('#ffffff');
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
-    this.profile = ctx.profile;
+    this.profile = ctx.profile; this.debugStats = !!ctx.profile.settings?.debugStats;
     this.musicFx = ctx.musicFx;
     this.insetB = ctx.insets?.bottom ?? 0;
     this.color = ctx.profile.color;
@@ -229,6 +231,16 @@ export class CadenzaRenderer implements GameRenderer {
     this.useLean = lean;
     if (Math.abs(pr - this.pixelRatio) > 1e-3) { this.pixelRatio = pr; r.setPixelRatio(pr); this.resize(...this.size); }
   }
+  private lastT0 = 0;
+  /** Once a second: mean fps, worst frame, pixel ratio and drawing-buffer size (debugStats only, for on-device checks). */
+  private trackPerf(raw: number) {
+    if (!(raw > 0 && raw < 1)) return; // first frame and tab-away gaps
+    this.perfN++; this.perfS += raw; this.perfWorst = Math.max(this.perfWorst, raw);
+    if (this.perfS < 1) return;
+    const b = this.renderer!.getDrawingBufferSize(this.v2);
+    this.hud?.perf(`${(this.perfN / this.perfS).toFixed(0)} fps · worst ${(this.perfWorst * 1000).toFixed(0)} ms · ×${this.pixelRatio.toFixed(2)}${this.useLean ? ' lean' : ''} · ${b.x}×${b.y}`);
+    this.perfN = 0; this.perfS = 0; this.perfWorst = 0;
+  }
   private draw() { if (this.useLean) this.lean?.render(); else this.post?.render(); }
 
   /** The ship model and the stretch of track around `p` for this snapshot. */
@@ -283,6 +295,7 @@ export class CadenzaRenderer implements GameRenderer {
     const t = this.track!, path = this.path!;
     const tNow = now(), dt = Math.min(0.1, tNow - this.lastT); this.lastT = tNow;
     this.choosePost(s, dt);
+    if (this.debugStats) this.trackPerf(tNow - this.lastT0); this.lastT0 = tNow;
     const shipX = this.steering.sample(s, tNow, seek || !!s.menu);
     const motionTarget = s.effort.phase === 'recover' ? 0.12 : s.effort.phase === 'cruise' ? 0.55 : 1;
     this.motion += (motionTarget - this.motion) * (1 - Math.exp(-dt / 1.2));

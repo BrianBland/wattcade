@@ -2,23 +2,25 @@ import type { State } from '../sim/game';
 import type { BuildView, Card, CourseWindow, Objective, OfferKind, Pace, SnapshotV3Extra, Soul } from '../sim/types';
 import * as build from '../sim/build';
 import { cathedralCourse } from '../sim/course';
-import { offerDirections, type Layout, type Rect } from './layout';
+import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
-import { disc, rune, ink, ivory, gold, red, line, poly, colors } from './art';
-import { drawJackpot, drawLinks, drawReel, handPunch, reelLook, setCaption } from './reels';
+import { disc, ink, ivory, gold, red, line, poly, colors } from './art';
+import { anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, winOf, type SocketState, type Win } from './reels';
+import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
 
-// RIPCORD's own HUD: a 56 u header (stage, ask, live watts), a 24 u effort strip with the next two
-// minutes, and a slim deck (reroll bank, wild chip, socket diamond, hand, relics, Afterimage). The
-// snapshot's wave-1 fields (SnapshotV3Extra) are read when present; today's fields fill in otherwise.
+// RIPCORD's own HUD: two pixel-art bands and nothing over the world between them. The top bar holds
+// the status slot (a banner, a coach chip or the stage and its clock), the ask and the objective,
+// over an 8 u effort strip. The deck's hero is the reel cabinet (render/reels.ts), flanked by the
+// reroll bank and the wild chip on the left and the hand and the Afterimage on the right. Bands are
+// painted in art pixels at the world stage's pixel size and scaled up crisp; text stays sharp on top.
+// The snapshot's wave-1 fields (SnapshotV3Extra) are read when present; today's fields fill in otherwise.
 
 type G = CanvasRenderingContext2D;
 type Extra = Partial<Omit<SnapshotV3Extra, 'stage' | 'capture'>>;
 export type HudState = State & Extra;
 const mint = '#87ffce',
-  dim = '#8d7a93',
-  night = '#100c1d',
-  plum = '#24172f';
+  dim = '#8d7a93';
 const AHEAD = 120;
 
 /* ------------------------------------------------------------------ view model */
@@ -258,6 +260,11 @@ function label(
   g.textBaseline = 'middle';
   g.fillText(text.toUpperCase(), x, y, max);
 }
+/** Label with a hard ink drop shadow, so crisp text sits on the pixel plates. */
+function inked(g: G, text: string, x: number, y: number, size: number, c = ivory, max = 500, align: CanvasTextAlign = 'center', k = 1) {
+  label(g, text, x, y + 2 * k, size, IRON[0], max, align);
+  label(g, text, x, y, size, c, max, align);
+}
 function panel(g: G, r: Rect, c = ink, cut = 10) {
   const { x, y, w, h } = r;
   poly(g, c, x + cut, y, x + w, y, x + w, y + h - cut, x + w - cut, y + h, x, y + h, x, y + cut);
@@ -265,10 +272,6 @@ function panel(g: G, r: Rect, c = ink, cut = 10) {
 function framed(g: G, r: Rect, fill: string, edge: string) {
   panel(g, r, edge);
   panel(g, { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 }, fill, 9);
-}
-function meter(g: G, x: number, y: number, w: number, n: number, c: string, thick = 6) {
-  line(g, '#54435b', thick, x, y, x + w, y);
-  if (n > 0) line(g, c, thick, x, y, x + w * Math.min(1, n), y);
 }
 function arc(g: G, x: number, y: number, r: number, n: number, c: string, w: number) {
   g.strokeStyle = c;
@@ -297,50 +300,62 @@ function wrap(g: G, text: string, max: number, size: number): string[] {
   if (cur) out.push(cur);
   return out;
 }
+const textW = (g: G, text: string, size: number) => {
+  g.font = '900 ' + Math.max(size, floorU).toFixed(1) + 'px system-ui, sans-serif';
+  return g.measureText(text.toUpperCase()).width;
+};
 
-/* ------------------------------------------------------------------ header + strip */
+/* ------------------------------------------------------------------ pixel bands */
 
-function header(g: G, s: HudState, l: Layout, power: number) {
-  const { W } = l;
-  g.fillStyle = night;
-  g.fillRect(0, 0, W, l.header.h);
-  const left = l.ask.x - 24;
-  label(g, s.stage.name, 16, 19, 24, ivory, left, 'left');
-  label(
-    g,
-    digits(s.stage.len - s.sec) + '   ' + (s.stage.index + 1) + '/' + s.stage.count,
-    16,
-    43,
-    18,
-    gold,
-    left,
-    'left',
-  );
-  const ask = askOf(s),
-    color = ask.on ? mint : gold;
-  framed(g, l.ask, '#2f1b38', ask.on ? '#3d5c52' : '#5c3d2a');
-  label(g, ask.word, W / 2, l.ask.y + 15, 28, color, l.ask.w - 20);
-  label(g, ask.target, W / 2, l.ask.y + 37, 18, ivory, l.ask.w - 20);
-  const right = W - l.ask.x - l.ask.w - 24;
-  label(g, Math.round(power) + ' W', W - 16, 19, 26, color, right, 'right');
-  label(g, Math.round((s.cue as unknown as LooseCue).rpm) + ' rpm', W - 16, 43, 18, color, right, 'right');
+// One layer per band. Art px per design unit is scale / DECK_PX; band rects snap to whole art px.
+const topLayer = new PixelLayer(),
+  deckLayer = new PixelLayer();
+/** Release the HUD's pixel layers and rune sprites (renderer unmount). */
+export function disposeHud() {
+  topLayer.release();
+  deckLayer.release();
+  releaseSprites();
+}
+type Band = { k: number; oy: number };
+const artOf = (b: Band, r: Rect): Win => {
+  const x = Math.round(r.x * b.k),
+    y = Math.round((r.y - b.oy) * b.k);
+  return { x, y, w: Math.round((r.x + r.w) * b.k) - x, h: Math.round((r.y + r.h - b.oy) * b.k) - y };
+};
+/** Design units of an art-px point in a band. */
+const unitsOf = (b: Band, x: number, y: number) => ({ x: x / b.k, y: y / b.k + b.oy });
+
+/** A ring of `r` art px lit clockwise from the top up to `n` (0..1). */
+function progressRing(g: G, cx: number, cy: number, r: number, n: number, on: string, off: string, thick = 2) {
+  const r2o = (r + 0.5) ** 2,
+    r2i = (r - thick + 0.5) ** 2;
+  for (let y = -r - 1; y <= r + 1; y++)
+    for (let x = -r - 1; x <= r + 1; x++) {
+      const d = x * x + y * y;
+      if (d > r2o || d <= r2i) continue;
+      const a = (Math.atan2(x, -y) / (Math.PI * 2) + 1) % 1;
+      g.fillStyle = a < n ? on : off;
+      g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
+    }
 }
 
-const PACE: Record<Pace, [string, string]> = {
-  easy: ['#2f7d6a', ivory],
-  float: ['#2f7d6a', ivory],
-  vo2off: ['#2f7d6a', ivory],
-  warm: ['#6c9c4a', ink],
-  tempo: ['#d7a93e', ink],
-  ramp: ['#d7a93e', ink],
-  under: ['#c88a35', ink],
-  threshold: ['#e5742f', ink],
-  over: ['#e5742f', ink],
-  grind: ['#9c4a33', ivory],
-  spin: ['#4cc3cf', ink],
-  pyramid: ['#4cc3cf', ink],
-  vo2on: ['#d9364f', ivory],
-  sprint: ['#ff3054', ivory],
+/* ------------------------------------------------------------------ top bar + strip */
+
+const PACE: Record<Pace, string> = {
+  easy: '#2f7d6a',
+  float: '#2f7d6a',
+  vo2off: '#2f7d6a',
+  warm: '#6c9c4a',
+  tempo: '#d7a93e',
+  ramp: '#d7a93e',
+  under: '#c88a35',
+  threshold: '#e5742f',
+  over: '#e5742f',
+  grind: '#9c4a33',
+  spin: '#4cc3cf',
+  pyramid: '#4cc3cf',
+  vo2on: '#d9364f',
+  sprint: '#ff3054',
 };
 export type Block = CourseWindow[number] & { x0: number; x1: number; now: boolean };
 /** One block per window entry, in order: x positions over the next `ahead` seconds. */
@@ -354,298 +369,346 @@ export function timelineBlocks(window: CourseWindow, t: number, r: Rect, ahead =
     now: e.start <= t + 1e-6 && t + 1e-6 < e.end, // the course clock's slack
   }));
 }
-function strip(g: G, s: HudState, l: Layout) {
-  const r = l.timeline;
-  g.fillStyle = '#0b0815';
-  g.fillRect(r.x, r.y, r.w, r.h);
-  const y = r.y + 2,
-    h = r.h - 4;
-  for (const b of timelineBlocks(timelineOf(s), s.t, r)) {
-    const w = b.x1 - b.x0;
-    if (w <= 0.5) continue;
-    const [fill, text] = PACE[b.pace] ?? ['#6f5a78', ivory];
-    g.globalAlpha = b.now ? 1 : 0.78;
-    g.fillStyle = fill;
-    g.fillRect(b.x0 + 1, y, w - 2, h);
-    g.globalAlpha = 1;
-    if (b.surge) {
-      g.strokeStyle = gold;
-      g.lineWidth = 3;
-      g.strokeRect(b.x0 + 2.5, y + 1.5, w - 5, h - 3);
-      poly(g, red, b.x0 + 3, y - 2, b.x0 + 15, y + 5, b.x0 + 3, y + 12);
+
+/** The effort strip in art px: pace blocks, surge flags, the trial marker and the now notch. */
+function stripArt(p: G, s: HudState, l: Layout, b: Band) {
+  const r = artOf(b, l.timeline);
+  px(p, r.x, r.y, r.w, r.h, IRON[0]);
+  for (const blk of timelineBlocks(timelineOf(s), s.t, l.timeline)) {
+    const x0 = Math.round(blk.x0 * b.k),
+      x1 = Math.round(blk.x1 * b.k);
+    if (x1 - x0 < 1) continue;
+    const fill = PACE[blk.pace] ?? '#6f5a78';
+    px(p, x0, r.y, x1 - x0 - 1, r.h, blk.now ? fill : mix(fill, IRON[1], 0.3));
+    px(p, x0, r.y, x1 - x0 - 1, 1, mix(fill, ivory, blk.now ? 0.4 : 0.15));
+    if (blk.surge) {
+      px(p, x0, r.y, x1 - x0 - 1, 1, gold);
+      px(p, x0, r.y - 2, 1, r.h + 2, red);
+      px(p, x0 + 1, r.y - 2, 2, 2, red);
     }
-    if (w > 46) label(g, b.label, b.x0 + w / 2, r.y + r.h / 2 + 1, 17, text, w - 12);
   }
   const L = s as unknown as Loose;
   if (L.trial && !L.trial.won) {
     const at = s.stage.start + L.trial.start;
-    const k = (r.w - 32) / AHEAD,
-      x = r.x + 16 + (at - s.t) * k;
     if (at >= s.t && at <= s.t + AHEAD) {
-      line(g, colors[L.trial.soul], 3, x, r.y, x, r.y + r.h);
-      poly(g, colors[L.trial.soul], x, r.y, x + 13, r.y + 6, x, r.y + 12);
+      const x = Math.round((l.timeline.x + 16 + ((at - s.t) * (l.timeline.w - 32)) / AHEAD) * b.k);
+      px(p, x, r.y - 2, 1, r.h + 2, colors[L.trial.soul]);
+      px(p, x + 1, r.y - 2, 2, 2, colors[L.trial.soul]);
     }
   }
-  // Now marker
-  poly(g, ivory, r.x + 8, r.y, r.x + 24, r.y, r.x + 16, r.y + 9);
-  line(g, ivory, 2, r.x + 16, r.y, r.x + 16, r.y + r.h);
+  const nx = Math.round((l.timeline.x + 16) * b.k);
+  px(p, nx, r.y - 1, 1, r.h + 1, ivory);
+  px(p, nx - 1, r.y - 2, 3, 1, ivory);
 }
 
-/* ------------------------------------------------------------------ top cards */
-
-function objectiveCard(g: G, o: Objective, l: Layout) {
-  const r = l.objective;
-  const won = o.state === 'won',
-    missed = o.state === 'missed';
-  framed(g, r, '#1d1230e6', won ? gold : missed ? '#54435b' : '#6a4a7a');
-  const cx = r.x + 30,
-    cy = r.y + r.h / 2;
-  disc(g, cx, cy, 19, '#3a2a45', 6);
-  arc(g, cx, cy, 19, won ? 1 : o.progress, won ? gold : missed ? dim : mint, 6);
-  if (won) line(g, gold, 4, cx - 8, cy, cx - 2, cy + 7, cx + 9, cy - 7);
-  const count = o.count
-    ? o.count[0] + '/' + o.count[1]
-    : won
-      ? 'Done'
-      : missed
-        ? 'Missed'
-        : Math.round(o.progress * 100) + '%';
-  label(g, o.verb, r.x + 60, cy - 11, 20, missed ? dim : ivory, r.w - 72, 'left');
-  label(g, count, r.x + 60, cy + 13, 17, won ? gold : missed ? dim : mint, r.w - 72, 'left');
-}
-function bannerCard(g: G, b: Banner, l: Layout) {
-  const r = l.banner;
-  panel(g, r, '#170f24ee');
-  label(g, b.text, r.x + r.w / 2, r.y + (b.fill === undefined ? r.h / 2 : r.h / 2 - 3), 22, b.color, r.w - 24);
-  if (b.fill !== undefined) meter(g, r.x + 12, r.y + r.h - 6, r.w - 24, b.fill, mint);
-}
-function coachChip(g: G, c: CoachChip, l: Layout) {
-  const r = l.coach;
-  framed(g, r, '#2a1838f0', gold);
-  disc(g, r.x + 18, r.y + r.h / 2, 6, gold);
-  label(g, c.text, r.x + 32, r.y + r.h / 2 + 1, 18, ivory, r.w - 42, 'left');
+function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
+  const b: Band = { k: l.scale / DECK_PX, oy: 0 };
+  const band = artOf(b, { x: 0, y: 0, w: l.W, h: l.world.top });
+  const p = topLayer.ensure(band.w, band.h);
+  const ask = askOf(s);
+  const banner = bannerOf(s);
+  const o = objectiveOf(s);
+  const head = artOf(b, l.header);
+  const st = artOf(b, l.status),
+    ob = artOf(b, l.objective),
+    ak = artOf(b, l.ask);
+  const ringR = Math.max(4, Math.round(ob.h * 0.32));
+  const ringC = { x: ob.x + ringR + 2, y: ob.y + Math.round(ob.h / 2) - 1 };
+  if (p) {
+    // Iron band with seams and rivets, a brass rule along its foot.
+    px(p, 0, 0, band.w, head.h, IRON[1]);
+    px(p, 0, 0, band.w, 1, IRON[2]);
+    for (let x = 30; x < band.w - 4; x += 60) {
+      px(p, x, 1, 1, head.h - 3, IRON[0]);
+      px(p, x + 1, 1, 1, head.h - 3, IRON[2]);
+      rivet(p, x - 3, 2);
+      rivet(p, x - 3, head.h - 5);
+    }
+    if (l.portrait) px(p, 0, st.y, band.w, 1, IRON[0]);
+    px(p, 0, head.h - 2, band.w, 1, BRASS[2]);
+    px(p, 0, head.h - 1, band.w, 1, IRON[0]);
+    // The ask: a plaque, mint-rimmed on cue, brass off it.
+    plate(p, ak.x, ak.y + 1, ak.w, ak.h - 3, ask.on ? '#14262a' : '#2a1820', ask.on ? '#5fbf98' : BRASS[3], ask.on ? '#2a5a4a' : BRASS[1], IRON[0]);
+    // A banner's fill: a meter along the foot of the status slot.
+    if (banner?.fill !== undefined) {
+      const w = st.w - 4;
+      px(p, st.x, st.y + st.h - 5, w, 2, IRON[0]);
+      px(p, st.x, st.y + st.h - 5, Math.round(w * Math.max(0, Math.min(1, banner.fill))), 2, mint);
+    }
+    if (o) {
+      const won = o.state === 'won',
+        missed = o.state === 'missed';
+      dot(p, ringC.x, ringC.y, ringR, IRON[0]);
+      progressRing(p, ringC.x, ringC.y, ringR, won ? 1 : o.progress, won ? gold : missed ? dim : mint, IRON[3], 2);
+    }
+    stripArt(p, s, l, b);
+    topLayer.blit(g, 0, 0, band.w / b.k, band.h / b.k);
+  }
+  // Text.
+  const cy = l.ask.y + l.ask.h / 2 - 1;
+  const color = ask.on ? mint : gold;
+  const ww = textW(g, ask.word, 26),
+    tw = textW(g, ask.target, 20),
+    total = ww + 14 + tw,
+    room = l.ask.w - 24;
+  const k = Math.min(1, room / total);
+  const ax = l.ask.x + l.ask.w / 2 - (total * k) / 2;
+  inked(g, ask.word, ax, cy, 26, color, ww * k, 'left');
+  inked(g, ask.target, ax + (ww + 14) * k, cy + 1, 20, ivory, tw * k, 'left');
+  const sy = l.status.y + l.status.h / 2 - (banner?.fill !== undefined ? 3 : 1);
+  if (banner) inked(g, banner.text, l.status.x + 2, sy, 20, banner.color, l.status.w - 6, 'left');
+  else if (chip) {
+    disc(g, l.status.x + 8, sy, 5, gold);
+    inked(g, chip.text, l.status.x + 20, sy, 18, ivory, l.status.w - 24, 'left');
+  } else {
+    const name = s.stage.name,
+      clock = digits(s.stage.len - s.sec) + ' · ' + (s.stage.index + 1) + '/' + s.stage.count;
+    const nw = Math.min(textW(g, name, 20), l.status.w * 0.62);
+    inked(g, name, l.status.x + 2, sy, 20, ivory, nw, 'left');
+    inked(g, clock, l.status.x + 2 + nw + 12, sy + 1, 18, gold, l.status.w - nw - 18, 'left');
+  }
+  const cards = buildOf(s).cards;
+  const n = Math.min(3, cards.length);
+  const relicX = l.relics.x + l.relics.w - n * 32;
+  const objEnd = l.objective.x + l.objective.w;
+  if (o) {
+    const won = o.state === 'won',
+      missed = o.state === 'missed';
+    const c = unitsOf(b, ringC.x, ringC.y);
+    if (won) line(g, gold, 3, c.x - 6, c.y, c.x - 1, c.y + 5, c.x + 7, c.y - 6);
+    const count = o.count ? o.count[0] + '/' + o.count[1] : won ? 'Done' : missed ? 'Missed' : Math.round(o.progress * 100) + '%';
+    const tx = c.x + ringR / b.k + 10,
+      max = objEnd - tx;
+    const cw = textW(g, count, 18);
+    const vw = Math.min(textW(g, o.verb, 18), Math.max(20, max - cw - 10));
+    inked(g, o.verb, tx, cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0), 18, missed ? dim : ivory, vw, 'left');
+    inked(g, count, tx + vw + 10, cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0), 18, won ? gold : missed ? dim : mint, Math.max(10, max - vw - 10), 'left');
+  }
+  const ry = l.relics.y + l.relics.h / 2;
+  [...cards]
+    .sort((a, c) => (a.kind === 'relic' || a.kind === 'legendary' ? -1 : 0) - (c.kind === 'relic' || c.kind === 'legendary' ? -1 : 0))
+    .slice(0, n)
+    .forEach((card, i) => drawBadge(g, card.icon, relicX + 16 + i * 32, ry, 13, { family: card.family, name: card.name, rarity: card.rarity }));
 }
 
 /* ------------------------------------------------------------------ deck */
 
-function socket(g: G, s: HudState, l: Layout, i: number, odds: number, motion: number) {
-  const { a, b } = l.dia;
-  const centre = l.socketCentres[i];
-  const soul = s.slots[i],
-    c = colors[soul];
+const HAND_NAMES: Record<string, string> = { 'Two pair': 'Two pair', Rainbow: 'Rainbow', Pair: 'Pair', Triple: 'Triple', Quartet: 'Quartet' };
+
+function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
+  const b: Band = { k: l.scale / DECK_PX, oy: l.deck.y };
+  const band = artOf(b, l.deck);
+  const p = deckLayer.ensure(band.w, band.h);
   const L = s as unknown as Loose;
-  // Lit while a reroll is banked: the 0.44 s gap after a press doesn't grey the whole plate.
-  const spinning = reelLook(s, i).spinning;
-  const jp = (s as { jackpot?: unknown }).jackpot;
-  const can = s.canRoll[i] || (!spinning && !jp && !s.offer && s.cue.moving && (s.reserves > 0 || !!L.placing));
-  const struck = s.active === i && s.pulse < 0.18;
-  const placing = L.placing && L.capture;
-  const R = Math.min(26, b * 0.7);
-  // The reel (render/reels.ts) draws the frame, the window, the landing and the tease.
-  const { dx, dy, look } = drawReel(g, s, i, { x: centre.x, y: centre.y, a, b, R }, can, motion);
-  const x = centre.x + dx,
-    y = centre.y + dy;
-  if (placing && can && !look.spinning) {
+  const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
+  const odds = buildOf(s).odds;
+  const sockets: SocketState[] = [0, 1, 2, 3].map((i) => {
+    const spinning = reelLook(s, i).spinning;
+    return {
+      // Lit while a reroll is banked: the short gap after a press doesn't grey the whole cabinet.
+      can: s.canRoll[i] || (!spinning && !jp && !s.offer && s.cue.moving && (s.reserves > 0 || !!L.placing)),
+      odds: odds[i] ?? 0,
+      placing: L.placing && L.capture ? L.capture : null,
+      struck: s.active === i && s.pulse < 0.18 && !spinning,
+    };
+  });
+  const windows = l.windows.map((w) => artOf(b, w));
+  const rr = artOf(b, l.reroll),
+    sc = artOf(b, l.store),
+    hd = artOf(b, l.hand),
+    md = artOf(b, l.cast);
+  const socketR = Math.max(6, Math.round(hd.h * 0.36));
+  const sockC = { x: hd.x + socketR + 4, y: hd.y + Math.round(hd.h / 2) };
+  const rolling = anySpinning(s);
+  const h = s.hand;
+  let shakes = windows.map(() => ({ dx: 0, dy: 0 }));
+  if (p) {
+    // The deck: iron with seams and rivets under a brass lip.
+    px(p, 0, 0, band.w, band.h, IRON[1]);
+    px(p, 0, 0, band.w, 1, IRON[0]);
+    px(p, 0, 1, band.w, 1, BRASS[2]);
+    px(p, 0, 2, band.w, 1, BRASS[1]);
+    px(p, 0, 3, band.w, 1, IRON[0]);
+    for (let x = 20; x < band.w; x += 40) {
+      px(p, x, 4, 1, band.h - 4, IRON[0]);
+      px(p, x + 1, 4, 1, band.h - 4, IRON[2]);
+      rivet(p, x - 3, 6);
+      rivet(p, x - 3, band.h - 4);
+    }
+    // Reroll bank: a plate, three lamps that fill as rerolls bank.
+    plate(p, rr.x, rr.y, rr.w, rr.h, IRON[2], IRON[4], IRON[0]);
+    const lw = Math.floor((rr.w - 10) / 3);
+    for (let n = 0; n < 3; n++) {
+      const lx = rr.x + 4 + n * (lw + 1),
+        ly = rr.y + rr.h - 5;
+      px(p, lx, ly, lw, 3, IRON[0]);
+      const k = n < s.reserves ? 1 : n === s.reserves ? s.fill : 0;
+      if (k > 0) px(p, lx, ly, Math.max(1, Math.round(lw * k)), 2, n < s.reserves ? BRASS[3] : BRASS[2]);
+    }
+    // The wild chip.
+    if (L.capture) {
+      const c = colors[L.capture];
+      if (L.placing && motion) {
+        p.globalAlpha = 0.5 + 0.3 * Math.sin(s.t * 6);
+        px(p, sc.x - 1, sc.y - 1, sc.w + 2, sc.h + 2, c);
+        p.globalAlpha = 1;
+      }
+      plate(p, sc.x, sc.y, sc.w, sc.h, L.placing ? '#3a2240' : IRON[2], c, mix(c, IRON[0], 0.6));
+      const size = Math.round(Math.min(sc.w - 6, sc.h * 0.5));
+      const spr = runeSprite(L.capture, size);
+      if (spr) p.drawImage(spr, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size, size);
+    }
+    // The hand: a sunken plate with the lead soul in a brass socket.
+    well(p, hd.x, hd.y, hd.w, hd.h, IRON[0], IRON[3], IRON[0]);
+    dot(p, sockC.x, sockC.y, socketR, IRON[1]);
+    ring(p, sockC.x, sockC.y, socketR, BRASS[2]);
+    ring(p, sockC.x, sockC.y, socketR - 1, BRASS[1]);
+    const punch = handPunch(s, motion);
+    if (rolling) {
+      // No result while any reel turns: three dots chase in the socket.
+      for (let d = 0; d < 3; d++) {
+        const lit = motion ? Math.floor(s.t * 8) % 3 === d : d === 1;
+        px(p, sockC.x - 5 + d * 4, sockC.y - 1, 2, 2, lit ? BRASS[3] : IRON[3]);
+      }
+    } else if (h.count > 0) {
+      if (punch.flash > 0) {
+        p.globalAlpha = punch.flash;
+        dot(p, sockC.x, sockC.y, socketR + 1, colors[h.lead]);
+        p.globalAlpha = 1;
+        dot(p, sockC.x, sockC.y, socketR - 2, IRON[1]);
+      }
+      const souls: Soul[] = h.name === 'Rainbow' ? [...s.slots] : h.partner ? [h.lead, h.partner] : [h.lead];
+      const size = Math.round(souls.length === 1 ? socketR * 1.25 : souls.length === 2 ? socketR * 0.95 : socketR * 0.8);
+      const offs = souls.length === 1 ? [[0, 0]] : souls.length === 2 ? [[-0.42, 0], [0.42, 0]] : [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]];
+      souls.forEach((soul, i) => {
+        const spr = runeSprite(soul, size);
+        if (spr) p.drawImage(spr, Math.round(sockC.x + offs[i][0] * socketR * 1.1 - size / 2), Math.round(sockC.y + offs[i][1] * socketR * 1.1 - size / 2), size, size);
+      });
+    }
+    // The Afterimage medallion: ten teeth light as it charges; ready, it glows and asks for the paddle.
+    medallionArt(p, s, md, motion, jp);
+    shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER }, sockets, motion);
+    deckLayer.blit(g, 0, l.deck.y, band.w / b.k, band.h / b.k);
+  }
+  // Crisp text over the plates.
+  const unit = 1 / b.k;
+  windows.forEach((w, k) => {
+    const i = REEL_ORDER[k];
+    const gem = gemOf({ x: w.x + shakes[k].dx, y: w.y + shakes[k].dy, w: w.w, h: w.h });
+    const c = unitsOf(b, gem.x + 0.5, gem.y + 0.5);
+    label(g, build.sockets[i].face, c.x, c.y + 1, 17, sockets[i].can ? ivory : '#b8a8bc', 22);
+  });
+  const rcx = l.reroll.x + l.reroll.w / 2;
+  inked(g, 'Reroll', rcx, l.reroll.y + 16, 17, ivory, l.reroll.w - 10);
+  inked(g, String(s.reserves), rcx, l.reroll.y + l.reroll.h / 2 + 4, 34, s.reserves ? gold : dim, l.reroll.w - 10);
+  if (L.capture)
+    inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colors[L.capture], l.store.w - 8);
+  // The hand's name, only once every reel has landed; a hit punches it in.
+  const tx = l.hand.x + (2 * socketR + 10) * unit,
+    room = l.hand.x + l.hand.w - tx - 8,
+    hy = l.hand.y + l.hand.h / 2;
+  if (rolling) inked(g, '?', unitsOf(b, sockC.x, sockC.y).x, hy - 16, 22, dim, 30);
+  else if (h.count > 0) {
+    const punch = handPunch(s, motion);
+    const name = HAND_NAMES[h.name] ?? h.name;
+    const strong = h.count >= 3 || h.name === 'Two pair';
+    const c = h.name === 'Rainbow' ? ivory : colors[h.lead];
     g.save();
-    g.globalAlpha = motion ? 0.55 + 0.35 * Math.sin(s.t * 6) : 0.8;
-    rhombus(g, x, y, a - 1, b - 1, colors[L.capture!]);
+    g.translate(tx, hy);
+    g.scale(punch.scale, punch.scale);
+    inked(g, name, 0, 0, strong ? 32 : 28, punch.flash > 0.5 ? ivory : c, room / punch.scale, 'left');
     g.restore();
   }
-  // Letter on the outer side, odds pips on the other.
-  const side = i === 1 || i === 3 ? -1 : 1;
-  const lx = x + side * (R + 13);
-  disc(g, lx, y, 11, can ? c : look.spinning ? '#7a6283' : '#54435b');
-  label(g, build.sockets[i].face, lx, y + 1, 17, can ? ink : ivory, 20);
-  // Odds of a stronger hand from this socket: up to three gold studs on top of its ring.
-  const pips = look.spinning ? 0 : odds >= 0.6 ? 3 : odds >= 0.3 ? 2 : odds > 0.05 ? 1 : 0;
-  for (let p = 0; p < pips; p++) {
-    const ang = -Math.PI / 2 + (p - (pips - 1) / 2) * 0.62;
-    disc(g, x + Math.cos(ang) * R, y + Math.sin(ang) * R, 4.6, ink);
-    disc(g, x + Math.cos(ang) * R, y + Math.sin(ang) * R, 3.4, gold);
+  const ready = s.ready,
+    lead = s.hand.lead,
+    t = l.castLabel,
+    lx = t.x + t.w;
+  inked(g, build.finishers[lead], lx, t.y + t.h / 2 - (ready ? 12 : 0), 20, ready ? colors[lead] : dim, t.w, 'right');
+  if (ready) inked(g, 'R paddle', lx, t.y + t.h / 2 + 14, 18, gold, t.w, 'right');
+  return windows;
+}
+
+function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: number; fire: number } | null | undefined) {
+  const cx = md.x + Math.floor(md.w / 2),
+    cy = md.y + Math.floor(md.h / 2),
+    R = Math.max(8, Math.floor(Math.min(md.w, md.h) / 2) - 2);
+  const ready = s.ready,
+    lead = s.hand.lead,
+    fill = ready ? 1 : Math.max(0, Math.min(1, s.shadow));
+  const shadowFx = s.fx.find((f) => f.kind === 'shadow' && s.t - f.at >= 0 && s.t - f.at < 0.35);
+  const spin = jp ? ((s.t - jp.at) / Math.max(0.2, jp.fire - jp.at)) ** 2 * Math.PI * 3 : 0;
+  if (ready && motion) {
+    const on = Math.floor(s.t * 4) % 2 === 0;
+    ring(p, cx, cy, R + 2, on ? BRASS[3] : BRASS[2]);
+    p.globalAlpha = 0.5;
+    ring(p, cx, cy, R + 3, BRASS[3]);
+    p.globalAlpha = 1;
   }
-  if (struck) line(g, ivory, 3, x - 16, y + R + 3, x + 16, y + R + 3);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2 + (motion ? spin : 0);
+    const out = shadowFx ? 1 + ((s.t - shadowFx.at) / 0.35) * 0.6 * motion : 1;
+    const tx = Math.round(cx + Math.cos(a) * R * out),
+      ty = Math.round(cy + Math.sin(a) * R * out);
+    const lit = ready || !!jp || i < Math.floor(fill * 10);
+    px(p, tx - 1, ty - 1, 3, 3, IRON[0]);
+    px(p, tx - 1, ty - 1, 2, 2, lit ? BRASS[3] : IRON[3]);
+  }
+  dot(p, cx, cy, R - 3, IRON[0]);
+  dot(p, cx, cy, R - 4, ready ? '#3a1f2e' : IRON[2]);
+  progressRing(p, cx, cy, R - 4, fill, ready ? BRASS[3] : mix(colors[lead], IRON[2], 0.35), IRON[1], 1);
+  const size = Math.round(R * 1.05);
+  const spr = runeSprite(lead, size);
+  if (spr) {
+    p.globalAlpha = ready || jp ? 1 : 0.5;
+    p.drawImage(spr, Math.round(cx - size / 2), Math.round(cy - size / 2), size, size);
+    p.globalAlpha = 1;
+  }
 }
 
-function diamondPlate(g: G, l: Layout) {
-  const { x, y } = l.diamond,
-    { a, b } = l.dia;
-  rhombus(g, x, y, 2 * a + 8, 2 * b + 6, '#5e4630');
-  rhombus(g, x, y, 2 * a + 5, 2 * b + 3.5, '#140d22');
-}
+/* ------------------------------------------------------------------ focus */
 
-function handBlock(g: G, s: HudState, l: Layout, motion: number) {
-  const r = l.hand,
-    h = s.hand;
-  const ringR = l.portrait ? 24 : 30;
-  const cx = r.x + ringR + 4,
-    cy = r.y + r.h / 2;
-  const c = colors[h.lead];
-  const punch = handPunch(s, motion);
-  const rolling = [0, 1, 2, 3].some((i) => reelLook(s, i).spinning);
-  if (h.count === 0) {
-    // Every reel spinning (the jackpot): the hand lies dormant until they land.
-    disc(g, cx, cy, ringR, '#1a1128');
-    disc(g, cx, cy, ringR - 2, gold, 4);
-    label(g, '?', cx, cy + 1, 30, gold, ringR * 2);
-    const tx = cx + ringR + 10;
-    label(g, 'Fate', tx, l.portrait ? cy : cy - 12, l.portrait ? 30 : 34, gold, r.x + r.w - tx, 'left');
-    if (!l.portrait) label(g, 'Rolling', tx, cy + 22, 18, ivory, r.x + r.w - tx, 'left');
+/** The deciding reel's crawl: the world vignettes, the rest of the HUD drains and darkens. */
+function focus(g: G, s: HudState, l: Layout, phase: 'world' | 'hud') {
+  const dec = decidingOf(s);
+  if (!dec) return;
+  const d = dec.d;
+  if (phase === 'world') {
+    const top = l.world.top,
+      bot = l.world.bottom;
+    const cx = l.W / 2,
+      cy = (top + bot) / 2,
+      R = Math.hypot(l.W / 2, (bot - top) / 2);
+    const gr = g.createRadialGradient(cx, cy, R * 0.42, cx, cy, R);
+    gr.addColorStop(0, 'rgba(6,3,12,0)');
+    gr.addColorStop(1, 'rgba(6,3,12,' + (0.55 * d).toFixed(3) + ')');
+    g.fillStyle = gr;
+    g.fillRect(0, top, l.W, bot - top);
     return;
   }
-  if (punch.flash > 0) {
-    g.save();
-    g.globalAlpha = punch.flash * 0.7;
-    disc(g, cx, cy, ringR + 6 * punch.flash, c);
-    g.restore();
+  // Holes: the deciding reel, the sockets holding the soul it needs and, once it lands, the hand.
+  const pad = 6;
+  const wins: Rect[] = [l.reels[dec.index]];
+  const match = dec.reel.match;
+  for (let i = 0; i < 4; i++) if (i !== dec.index && s.slots[i] === match && !reelLook(s, i).spinning) wins.push(l.reels[i]);
+  const holes: Rect[] = [];
+  for (const r of wins.map((w) => ({ x: w.x - pad, y: w.y - pad, w: w.w + 2 * pad, h: w.h + 2 * pad })).sort((a, b) => a.x - b.x)) {
+    const last = holes[holes.length - 1];
+    if (last && r.x <= last.x + last.w) last.w = Math.max(last.w, r.x + r.w - last.x);
+    else holes.push(r);
   }
-  disc(g, cx, cy, ringR, '#1a1128');
-  disc(g, cx, cy, ringR - 2, '#3a2a45', 4);
-  arc(g, cx, cy, ringR - 2, s.pulse, c, 5);
-  if (h.name === 'Rainbow')
-    for (const [i, soul] of s.slots.entries()) rune(g, soul, cx + (i % 2 ? 8 : -8), cy + (i < 2 ? -8 : 8), 6.5);
-  else if (h.partner) {
-    rune(g, h.lead, cx - 8, cy, 9);
-    rune(g, h.partner, cx + 9, cy, 9);
-  } else rune(g, h.lead, cx, cy + 1, ringR * 0.56);
-  const big = h.name === 'Rainbow' ? 'All' : h.partner ? '2+2' : '×' + h.count;
-  const tx = cx + ringR + 10;
-  // A completed set punches the hand in (scale ≥ 1, so text never drops under the floor).
-  const k = punch.scale;
-  const nameColor = punch.flash > 0.5 ? c : rolling ? dim : ivory;
-  if (l.portrait) {
-    label(g, big, tx, cy, 30 * k, c, 70 * k, 'left');
-    const nx = tx + Math.min(70, g.measureText(big.toUpperCase()).width) + 14;
-    label(g, h.name, nx, cy + 1, 18 * k, nameColor, r.x + r.w - nx, 'left');
-  } else {
-    label(g, big, tx, cy - 12, 34 * k, c, r.x + r.w - tx, 'left');
-    label(g, h.name, tx, cy + 22, 18 * Math.sqrt(k), nameColor, r.x + r.w - tx, 'left');
-  }
-}
-
-function relicRow(g: G, cards: BuildView['cards'], l: Layout) {
-  const r = l.relics;
-  const n = Math.min(5, Math.floor(r.w / 40));
-  const list = [...cards]
-    .sort(
-      (a, b) =>
-        (a.kind === 'relic' || a.kind === 'legendary' ? -1 : 0) -
-        (b.kind === 'relic' || b.kind === 'legendary' ? -1 : 0),
-    )
-    .slice(0, n);
-  list.forEach((card, i) =>
-    drawBadge(g, card.icon, r.x + 20 + i * 40, r.y + r.h / 2, 18, {
-      family: card.family,
-      name: card.name,
-      rarity: card.rarity,
-    }),
-  );
-}
-
-function medallion(g: G, s: HudState, l: Layout, motion: number, spin = 0) {
-  const r = l.cast,
-    cx = r.x + r.w / 2,
-    cy = r.y + r.h / 2,
-    R = 40;
-  const lead = s.hand.lead,
-    c = colors[lead],
-    ready = s.ready,
-    fill = ready ? 1 : Math.max(0, Math.min(1, s.shadow));
-  if (ready) {
-    const pulse = motion ? 0.75 + 0.25 * Math.sin(s.t * 5) : 0.9;
-    const gr = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.25);
-    gr.addColorStop(0, 'rgba(255,191,97,' + (0.55 * pulse).toFixed(3) + ')');
-    gr.addColorStop(1, 'rgba(255,191,97,0)');
-    g.fillStyle = gr;
-    g.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
-  }
-  // Ten halo teeth light up as the Afterimage charges.
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2 + spin,
-      lit = ready || spin !== 0 || i < Math.floor(fill * 10);
-    const ca = Math.cos(a),
-      sa = Math.sin(a);
-    poly(
-      g,
-      lit ? gold : '#4a3a52',
-      ca * (R - 6) + cx - sa * 4,
-      sa * (R - 6) + cy + ca * 4,
-      ca * (R + 5) + cx,
-      sa * (R + 5) + cy,
-      ca * (R - 6) + cx + sa * 4,
-      sa * (R - 6) + cy - ca * 4,
-    );
-  }
-  disc(g, cx, cy, R - 6, ready ? '#3a1f2e' : '#170f24');
-  disc(g, cx, cy, R - 6, ready ? gold : '#4a3a52', 3);
-  arc(g, cx, cy, R - 12, fill, ready ? gold : c + '99', 4);
+  if (dec.landed) holes.push({ x: l.hand.x - pad, y: l.hand.y - pad, w: l.hand.w + 2 * pad, h: l.hand.h + 2 * pad });
   g.save();
-  if (!ready) g.globalAlpha = 0.5;
-  rune(g, lead, cx, cy + 1, 15, ready ? c : '#c8b6cc');
+  g.beginPath();
+  g.rect(0, 0, l.W, l.world.top);
+  g.rect(0, l.deck.y, l.W, l.deck.h);
+  for (const r of holes) g.rect(r.x, r.y, r.w, r.h);
+  g.globalCompositeOperation = 'saturation';
+  g.fillStyle = 'rgba(128,128,128,' + (0.9 * d).toFixed(3) + ')';
+  g.fill('evenodd');
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = 'rgba(6,3,12,' + (0.5 * d).toFixed(3) + ')';
+  g.fill('evenodd');
   g.restore();
-  const t = l.castLabel,
-    lx = t.x + t.w;
-  label(g, build.finishers[lead], lx, t.y + t.h / 2 - 12, 20, ready ? c : dim, t.w, 'right');
-  label(g, ready ? 'R paddle' : 'Afterimage', lx, t.y + t.h / 2 + 14, 17, ready ? gold : '#6f5a78', t.w, 'right');
-}
-
-function rerollBox(g: G, s: HudState, l: Layout) {
-  const r = l.reroll;
-  framed(g, r, '#1a1128', '#5e4630');
-  const cx = r.x + r.w / 2;
-  label(g, 'Reroll', cx, r.y + 18, 17, ivory, r.w - 12);
-  label(g, String(s.reserves), cx, r.y + r.h / 2 + 4, 36, s.reserves ? gold : dim, r.w - 12);
-  const w = (r.w - 24 - 8) / 3;
-  for (let n = 0; n < 3; n++)
-    meter(g, r.x + 12 + n * (w + 4), r.y + r.h - 12, w, n < s.reserves ? 1 : n === s.reserves ? s.fill : 0, gold, 5);
-}
-
-function captureChip(g: G, s: HudState, l: Layout, motion: number) {
-  const L = s as unknown as Loose,
-    soul = L.capture;
-  if (!soul) return;
-  const r = l.store,
-    cx = r.x + r.w / 2;
-  const armed = !!L.placing;
-  if (armed && motion) {
-    g.globalAlpha = 0.5 + 0.3 * Math.sin(s.t * 6);
-    panel(g, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, colors[soul]);
-    g.globalAlpha = 1;
-  }
-  framed(g, r, armed ? '#4d2e48' : '#1a1128', colors[soul]);
-  disc(g, cx, r.y + 32, 20, '#100c1d');
-  rune(g, soul, cx, r.y + 33, 15);
-  label(g, armed ? 'Place' : 'Wild', cx, r.y + r.h - 18, 17, armed ? gold : colors[soul], r.w - 10);
-}
-
-function deck(g: G, s: HudState, l: Layout, motion: number) {
-  const d = l.deck;
-  g.fillStyle = night;
-  g.fillRect(d.x, d.y, d.w, d.h);
-  line(g, '#754358', 3, 0, d.y, d.w, d.y);
-  line(g, '#3a2840', 2, 0, d.y + 5, d.w, d.y + 5);
-  if (l.portrait) line(g, '#2a1e33', 2, 16, l.reroll.y - 12, d.w - 16, l.reroll.y - 12);
-  rerollBox(g, s, l);
-  captureChip(g, s, l, motion);
-  diamondPlate(g, l);
-  const spin = drawJackpot(g, s, l.diamond, 2 * l.dia.a + 14, 2 * l.dia.b + 10, motion);
-  const odds = buildOf(s).odds;
-  for (let i = 0; i < 4; i++) socket(g, s, l, i, odds[i] ?? 0, motion);
-  drawLinks(g, s, l.socketCentres, l.diamond, motion);
-  handBlock(g, s, l, motion);
-  relicRow(g, buildOf(s).cards, l);
-  medallion(g, s, l, motion, spin);
-  const cap = setCaption(s, motion);
-  if (cap) {
-    // The set's name punches in over the plate's top tip.
-    const y = l.diamond.y - 2 * l.dia.b - 22 - cap.lift;
-    g.save();
-    g.globalAlpha = cap.alpha;
-    g.translate(l.diamond.x, y);
-    g.scale(cap.scale, cap.scale);
-    label(g, cap.text, 2, 2, 30, ink, 260);
-    label(g, cap.text, 0, 0, 30, colors[cap.soul], 260);
-    g.restore();
-  }
 }
 
 /* ------------------------------------------------------------------ offers */
@@ -696,8 +759,8 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
     dirs = offerDirections(n);
   label(g, OFFER_TITLE[o.kind] ?? 'Choose', l.W / 2, l.offerTitle.y + l.offerTitle.h / 2, 34, gold, l.offerTitle.w);
   const left = Math.max(0, Math.ceil(o.until - s.t));
-  // The deal starts from the socket plate in the deck.
-  const from = l.diamond;
+  // The deal starts from the reel cabinet in the deck.
+  const from = { x: l.cabinet.x + l.cabinet.w / 2, y: l.cabinet.y + l.cabinet.h / 2 };
   rects.forEach((r, i) => {
     const card = o.options[i],
       chosen = i === o.preselect;
@@ -757,20 +820,16 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
 
 /* ------------------------------------------------------------------ entry */
 
-export function overlay(g: G, state: State, l: Layout, power: number, motion: number, chip: CoachChip | null = null) {
+export function overlay(g: G, state: State, l: Layout, _power: number, motion: number, chip: CoachChip | null = null) {
   const s = state as HudState;
   floorU = l.minFont;
-  header(g, s, l, power);
-  strip(g, s, l);
-  deck(g, s, l, motion);
   const offer = offerOf(s);
+  if (!offer) focus(g, s, l, 'world');
+  topBar(g, s, l, offer ? null : chip);
+  deckBand(g, s, l, motion);
   if (offer) {
     offerPanel(g, s, offer, l, motion);
     return;
   }
-  const banner = bannerOf(s);
-  if (banner) bannerCard(g, banner, l);
-  const o = objectiveOf(s);
-  if (o) objectiveCard(g, o, l);
-  if (chip) coachChip(g, chip, l);
+  focus(g, s, l, 'hud');
 }

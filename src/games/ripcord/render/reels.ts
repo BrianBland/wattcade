@@ -1,27 +1,28 @@
 import type { State } from '../sim/game';
-import { reelPos, reelSpeed, type Reel } from '../sim/reel';
+import { passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
-import { colors, disc, gold, ink, ivory, poly, rune } from './art';
+import { colors, gold, ivory } from './art';
+import { BRASS, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, streakSprite, type RuneVariant } from './reelsArt';
 
-// The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each socket
-// is a vertical reel window painted into a tiny low-res canvas and scaled up nearest-neighbour, so
-// fast runes leave hard pixel streaks instead of a soft blur. The reel decelerates through its last
-// runes, overshoots, bounces back, flashes and stamps the soul's colour. A triple or quartet in
-// play adds a rising shimmer, a shaking frame and a pulse on the matching sockets; a completed set
-// links its sockets with an arc of light. The sacrifice spins all four as a wheel of fate.
+// The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
+// is a drum seen through glass, painted in art pixels: the rune on the payline with the one above
+// and the one below peeking round the curve, slats that tick past, runes that smear into colour
+// bands in the blur and pass one by one in the crawl, then a clunk, a bounce and a flash. Nothing
+// names a result while any reel still turns: a reel that can complete a set lights the sockets that
+// hold it, and when it is the last one turning (the deciding reel) the rest of the HUD falls back,
+// the reel pulses on every tick and its bulbs race. Once the last reel lands, a set beams across its
+// windows and the hand's name punches in on the deck.
 
 type G = CanvasRenderingContext2D;
-type Pt = { x: number; y: number };
-const tau = Math.PI * 2;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const plum = '#24172f';
 
-/** Seconds a landing keeps flashing, stamping and linking. */
-export const STAMP_S = 0.42,
-  LINK_S = 1.05,
-  BOUNCE_S = 0.3;
-/** Art pixels per design unit inside a reel window (≈2.5 screen px per art px on an iPad). */
-const PIXEL = 0.62;
+/** Seconds a landing keeps flashing, and a completed set keeps its beam. */
+export const STAMP_S = 0.36,
+  WIN_S = 1.4,
+  BOUNCE_S = 0.28;
+/** Drum geometry: half the window spans `VIEW` of the drum's arc; runes sit `STEP` apart on it. */
+const VIEW = (62 * Math.PI) / 180,
+  STEP = (46 * Math.PI) / 180;
 
 export type ReelLook = {
   reel: Reel | null;
@@ -32,7 +33,7 @@ export type ReelLook = {
   speed: number;
   /** Spin progress 0..1 (1 once landed). */
   u: number;
-  /** Seconds since the reel landed (Infinity without a reel). */
+  /** Seconds since the reel landed (Infinity without a reel, -1 while spinning). */
   age: number;
 };
 
@@ -47,9 +48,12 @@ export function reelLook(s: Pick<State, 't' | 'reels'>, i: number, motion = 1): 
   }
   const age = t - reel.stop;
   // Overshoot past the payline (the next rune peeks in from above), then settle back.
-  const bounce = age < BOUNCE_S ? 0.34 * Math.exp(-age / 0.075) * Math.sin((age / 0.19) * Math.PI) * motion : 0;
+  const bounce = age < BOUNCE_S ? 0.22 * Math.exp(-age / 0.07) * Math.sin((age / 0.17) * Math.PI) * motion : 0;
   return { reel, spinning: false, pos: reel.land + bounce, speed: 0, u: 1, age };
 }
+
+/** True while any socket's reel turns. */
+export const anySpinning = (s: Pick<State, 't' | 'reels'>) => (s.reels ?? []).some((r) => !!r && s.t < r.stop);
 
 /** Any spinning reel's tease: the matching soul and how close the stop is (0..1). */
 export function teaseOf(s: Pick<State, 't' | 'reels'>): { match: Soul; u: number; stake: number } | null {
@@ -63,371 +67,374 @@ export function teaseOf(s: Pick<State, 't' | 'reels'>): { match: Soul; u: number
   return best;
 }
 
-/** The set the newest landing completed: its soul, the sockets holding it and the landing's age. */
-export function linkOf(s: Pick<State, 't' | 'reels' | 'slots'>): { soul: Soul; sockets: number[]; age: number } | null {
-  let newest: Reel | null = null;
-  for (const r of s.reels ?? []) if (r && s.t >= r.stop && (!newest || r.stop > newest.stop)) newest = r;
-  if (!newest) return null;
-  const age = s.t - newest.stop;
-  if (age > LINK_S) return null;
-  const soul = s.slots[newest.index];
-  if (soul !== newest.strip[newest.land]) return null;
-  const sockets = s.slots.flatMap((v, i) => (v === soul && !(s.reels?.[i] && s.t < s.reels[i]!.stop) ? [i] : []));
-  return sockets.length >= 2 ? { soul, sockets, age } : null;
-}
-
-/* ------------------------------------------------------------------ the window */
-
-let cache: Array<{ c: HTMLCanvasElement; g: G } | null> = [null, null, null, null];
-function surface(i: number, w: number, h: number): { c: HTMLCanvasElement; g: G } | null {
-  if (typeof document === 'undefined') return null;
-  let e = cache[i];
-  if (!e) {
-    const c = document.createElement('canvas');
-    const g = c.getContext('2d');
-    if (!g) return null;
-    e = cache[i] = { c, g };
+/** Seconds of crawl before the deciding reel's stop during which the HUD focuses on it. */
+const FOCUS_S = 0.75;
+/**
+ * The deciding reel: the last one still turning, with a set in play. `d` is the focus (0..1): it
+ * rises as the crawl begins and falls away after the landing.
+ */
+export function decidingOf(s: Pick<State, 't' | 'reels'>): { index: number; reel: Reel; d: number; landed: boolean } | null {
+  let last: Reel | null = null;
+  let turning = 0;
+  for (const r of s.reels ?? []) {
+    if (!r) continue;
+    if (s.t < r.stop) turning++;
+    if (!last || r.stop > last.stop) last = r;
   }
-  if (e.c.width !== w || e.c.height !== h) {
-    e.c.width = w;
-    e.c.height = h;
+  if (!last || !last.stake || !last.match) return null;
+  const t = s.t;
+  if (t < last.stop) {
+    if (turning > 1) return null;
+    const from = last.stop - Math.min(FOCUS_S, (last.stop - last.start) * 0.7);
+    const d = clamp01((t - from) / 0.15);
+    return d > 0 ? { index: last.index, reel: last, d, landed: false } : null;
   }
-  return e;
+  const d = 1 - clamp01((t - last.stop - 0.25) / 0.3);
+  return d > 0 ? { index: last.index, reel: last, d, landed: true } : null;
 }
-/** Release the four reel canvases (renderer unmount). */
-export function disposeReels() {
-  cache = [null, null, null, null];
-}
-
-const DRUM = ['#0d0818', '#160e24', '#1e1430', '#24182f', '#271a34'];
 
 /**
- * Paint the reel strip centred on (0, 0) in window units: w × h, cell = rune spacing. Runes move
- * down (new ones arrive from the top). Fast runes trail stepped copies upward.
+ * The hand once the last reel has landed: the sets on the deck (sockets sharing a soul), the set the
+ * landing lit (the newest reel completed it, or a jackpot made any set) and how long ago it landed.
+ * Null while any reel turns or after WIN_S.
  */
-function paintStrip(o: G, w: number, h: number, look: ReelLook, held: Soul, cell: number, size: number, tint: string | null, px: number) {
-  // Drum: stepped bands, darkest at the rims, so the window reads as a turning cylinder.
-  const bands = DRUM.length * 2 - 1;
-  for (let b = 0; b < bands; b++) {
-    const k = Math.min(b, bands - 1 - b);
-    o.fillStyle = DRUM[k];
-    o.fillRect(-w / 2, -h / 2 + (b * h) / bands, w, h / bands + 0.6);
+export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { sets: { soul: Soul; sockets: number[] }[]; hit: Soul | null; age: number; jackpot: boolean } | null {
+  if (anySpinning(s)) return null;
+  let newest: Reel | null = null;
+  for (const r of s.reels ?? []) if (r && (!newest || r.stop > newest.stop)) newest = r;
+  if (!newest) return null;
+  const age = s.t - newest.stop;
+  if (age > WIN_S) return null;
+  const sets: { soul: Soul; sockets: number[] }[] = [];
+  for (const soul of new Set(s.slots)) {
+    const sockets = s.slots.flatMap((v, i) => (v === soul ? [i] : []));
+    if (sockets.length >= 2) sets.push({ soul, sockets });
+  }
+  sets.sort((a, b) => b.sockets.length - a.sockets.length);
+  const jackpot = newest.kind === 'jackpot';
+  const mine = s.slots[newest.index];
+  const hit = mine === newest.strip[newest.land] && sets.some((x) => x.soul === mine) ? mine : jackpot && sets.length ? sets[0].soul : null;
+  return { sets, hit, age, jackpot };
+}
+
+/** The hand name's punch after the last landing hits a set: a scale ≥ 1 and a flash 0..1. */
+export function handPunch(s: Pick<State, 't' | 'reels' | 'slots'>, motion: number): { scale: number; flash: number } {
+  const w = winOf(s);
+  if (!w || !w.hit || w.age > 0.7) return { scale: 1, flash: 0 };
+  const q = w.age;
+  return {
+    scale: 1 + (motion ? 0.6 * Math.exp(-q / 0.1) * Math.cos(q * 16) ** 2 : 0),
+    flash: 1 - clamp01(q / 0.4),
+  };
+}
+
+/* ------------------------------------------------------------------ the drum */
+
+const DRUM = ['#0d0818', '#171029', '#211735', '#2b1e42'] as const;
+
+/** Art-px geometry of one window inside the deck layer. */
+export type Win = { x: number; y: number; w: number; h: number };
+
+/**
+ * Paint one drum into the deck layer (art px). Runes travel down: the one above arrives next. The
+ * window is the drum's front arc: a rune `a` radians off the payline sits sin(a) down and is cos(a)
+ * tall, and the curve falls into shadow toward the rims, so the payline rune reads first and its
+ * neighbours only peek. Slats mark the gaps. In the crawl each rune passes crisp with a short trail;
+ * in the blur the runes melt into the vertical streaks of their colours. `glow` backlights the drum
+ * in a set's colour (0..1).
+ */
+export function drawDrum(g: G, win: Win, look: ReelLook, held: Soul, motion: number, glow: { c: string; k: number } | null = null) {
+  const { x, y, w, h } = win;
+  const R = h / 2 / Math.sin(VIEW);
+  const mid = y + h / 2;
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, h);
+  g.clip();
+  // Drum: stepped bands, darkest at the rims; a completed set lights it from behind.
+  const bands = glow ? DRUM.map((c, i) => mix(c, glow.c, glow.k * (0.18 + 0.12 * i))) : DRUM;
+  for (let row = 0; row < h; row++) {
+    const k = Math.abs(row + 0.5 - h / 2) / (h / 2);
+    px(g, x, y + row, w, 1, bands[k < 0.38 ? 3 : k < 0.66 ? 2 : k < 0.86 ? 1 : 0]);
   }
   const r = look.reel;
   const strip = r?.strip ?? [held];
   const pos = r ? look.pos : 0;
-  const base = Math.floor(pos);
-  // Pixels the strip moves in one 30 fps frame: the streak's length.
-  const travel = (look.speed * cell) / 30;
-  // The streak spans what the rune covers in one frame (up to a cell), in steps of ~1.5 art px.
-  const len = look.spinning ? Math.min(travel, cell * 1.15) : 0;
-  const copies = Math.min(12, Math.floor(len / (1.5 / px)));
-  const stepY = copies ? len / copies : 0;
+  const speed = look.spinning ? Math.abs(look.speed) : 0;
+  const size = Math.max(8, Math.round(Math.min(w - 8, h * 0.56)));
+  // 0 crisp … 1 streaks only.
+  const blur = motion ? clamp01((speed - 11) / 7) : 0;
+  // Slats between runes: they read the drum's travel until the blur swallows them.
+  if (blur < 1) {
+    for (let k = Math.floor(pos) - 2; k <= Math.floor(pos) + 3; k++) {
+      const a = (pos - k + 0.5) * STEP;
+      if (Math.abs(a) >= Math.PI / 2) continue;
+      const sy = Math.round(mid + R * Math.sin(a));
+      px(g, x + 1, sy, w - 2, 1, Math.cos(a) > 0.8 ? '#3d2c58' : '#2a1d3f');
+      px(g, x + 1, sy + 1, w - 2, 1, '#0b0714');
+    }
+  }
+  const base = Math.round(pos);
+  const dx = Math.round(x + (w - size) / 2);
   for (let k = base - 2; k <= base + 2; k++) {
-    if (k < 0 || k >= strip.length) continue;
-    const soul = r ? strip[k] : held;
-    const y = (pos - k) * cell;
-    if (Math.abs(y) > h / 2 + cell / 2) continue;
-    // Cylinder: runes squash toward the rims.
-    const squash = Math.max(0.25, Math.cos(Math.min(1.3, (Math.abs(y) / (h * 0.62)) * (Math.PI / 2))));
-    const c = tint ?? colors[soul];
-    o.save();
-    o.translate(0, y);
-    o.scale(1, squash);
-    for (let n = copies; n >= 1; n--) {
-      // Trailing copies above the rune (it moves down), stepped in hard alpha bands.
-      o.globalAlpha = n > copies * 0.6 ? 0.18 : n > copies * 0.3 ? 0.32 : 0.5;
-      rune(o, soul, 0, -n * stepY, size, c);
-    }
-    o.globalAlpha = look.spinning && look.speed > 26 ? 0.7 : 1;
-    rune(o, soul, 0, 0, size, c);
-    o.restore();
-  }
-  o.globalAlpha = 1;
-  // Rim shadow: two hard bands top and bottom.
-  o.fillStyle = 'rgba(8,4,16,0.55)';
-  o.fillRect(-w / 2, -h / 2, w, h * 0.12);
-  o.fillRect(-w / 2, h / 2 - h * 0.12, w, h * 0.12);
-  o.fillStyle = 'rgba(8,4,16,0.3)';
-  o.fillRect(-w / 2, -h / 2 + h * 0.12, w, h * 0.08);
-  o.fillRect(-w / 2, h / 2 - h * 0.2, w, h * 0.08);
-  // A hard glint band across the payline while it spins fast.
-  if (look.spinning && look.speed > 12) {
-    o.fillStyle = 'rgba(255,241,206,0.10)';
-    o.fillRect(-w / 2, -cell * 0.1, w, cell * 0.2);
-  }
-}
-
-export type SocketGeometry = { x: number; y: number; a: number; b: number; R: number };
-
-/**
- * One socket's reel window, frame flash, stamp, tease shimmer and match pulse. Returns the frame
- * offset (shake) so the caller can draw its letter and pips in step.
- */
-export function drawReel(
-  g: G,
-  s: State,
-  i: number,
-  geo: SocketGeometry,
-  can: boolean,
-  motion: number,
-): { dx: number; dy: number; look: ReelLook } {
-  const look = reelLook(s, i, motion);
-  const r = look.reel;
-  const held = s.slots[i] as Soul;
-  const tease = teaseOf(s);
-  const jackpot = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
-  const myTease = look.spinning && !!r?.stake;
-  const jack = look.spinning && r?.kind === 'jackpot';
-  // Shake: anticipation builds toward the stop; the jackpot rattles every reel; a clunk on landing.
-  let dx = 0,
-    dy = 0;
-  if (motion) {
-    const amp = myTease ? 0.6 + 2.2 * look.u * look.u : jack ? 1.4 : look.age >= 0 && look.age < 0.08 ? 1.6 * (1 - look.age / 0.08) : 0;
-    dx = Math.sin(s.t * 61 + i * 2) * amp * motion;
-    dy = Math.cos(s.t * 53 + i) * amp * 0.6 * motion + (look.age >= 0 && look.age < 0.08 ? 1.5 * (1 - look.age / 0.08) * motion : 0);
-  }
-  const { a, b, R } = geo;
-  const x = geo.x + dx,
-    y = geo.y + dy;
-  const c = colors[(look.spinning ? r!.strip[Math.min(r!.land, Math.round(look.pos))] : held) as Soul];
-  const stamp = look.age >= 0 && look.age < STAMP_S;
-  // Frame: ivory on the landing flash, the soul's colour as it stamps, gold while it teases.
-  const flash = stamp && look.age < 0.07;
-  const frame = flash
-    ? ivory
-    : myTease || jack
-      ? (Math.floor(s.t * 12) % 2 ? gold : '#ffe2a6')
-      : look.spinning
-        ? '#7a6283'
-        : can
-          ? colors[held]
-          : '#503747';
-  rhombus(g, x, y, a - 1, b - 1, frame);
-  rhombus(g, x, y, a - 4.5, b - 3.5, stamp ? mixHex(colors[held], plum, clamp01(look.age / STAMP_S) * 0.4 + 0.6) : plum);
-  // A matching socket pulses while a reel teases its set, faster as the stop nears.
-  if (tease && !look.spinning && held === tease.match && motion) {
-    const beat = 0.5 + 0.5 * Math.sin(s.t * (8 + 18 * tease.u));
-    g.save();
-    g.globalAlpha = (0.35 + 0.5 * tease.u) * beat * motion;
-    rhombus(g, x, y, a + 3 + 3 * beat, b + 2 + 2 * beat, colors[held]);
-    g.restore();
-    rhombus(g, x, y, a - 1, b - 1, colors[held]);
-    rhombus(g, x, y, a - 4.5, b - 3.5, plum);
-  }
-  // The window: vertical, as wide as the old soul disc and as tall as the rhombus allows.
-  const w = 2 * R + 6,
-    h = 2 * b - 7,
-    cell = h * 0.58,
-    size = R * 0.72;
-  let pop = 1;
-  if (stamp && motion) pop = 1 + 0.28 * Math.exp(-look.age / 0.06) * motion;
-  const tint = !can && !look.spinning && !stamp ? '#a08aa6' : null;
-  g.save();
-  // Clip to the inner rhombus ∩ the window band.
-  g.beginPath();
-  g.moveTo(x, y - (b - 4));
-  g.lineTo(x + (a - 5.5), y);
-  g.lineTo(x, y + (b - 4));
-  g.lineTo(x - (a - 5.5), y);
-  g.closePath();
-  g.clip();
-  g.beginPath();
-  g.rect(x - w / 2, y - h / 2, w, h);
-  g.clip();
-  const sf = surface(i, Math.ceil(w * PIXEL), Math.ceil(h * PIXEL));
-  if (sf) {
-    const o = sf.g;
-    o.setTransform(1, 0, 0, 1, 0, 0);
-    o.clearRect(0, 0, sf.c.width, sf.c.height);
-    o.setTransform(PIXEL * pop, 0, 0, PIXEL * pop, sf.c.width / 2, sf.c.height / 2);
-    paintStrip(o, w / pop, h / pop, look, held, cell, size, tint, PIXEL * pop);
-    const smooth = g.imageSmoothingEnabled;
-    g.imageSmoothingEnabled = false;
-    g.drawImage(sf.c, x - w / 2, y - h / 2, w, h);
-    g.imageSmoothingEnabled = smooth;
-  } else {
-    g.translate(x, y);
-    g.scale(pop, pop);
-    paintStrip(g, w / pop, h / pop, look, held, cell, size, tint, 1);
-  }
-  g.restore();
-  // Landing flash inside the window.
-  if (flash) {
-    g.save();
-    g.globalAlpha = (1 - look.age / 0.07) * (0.25 + 0.3 * motion);
-    rhombus(g, x, y, a - 5.5, b - 4, ivory);
-    g.restore();
-  }
-  // Stamp: a ring of the soul's colour pressed out from the window.
-  if (stamp) {
-    const q = look.age / STAMP_S;
-    g.save();
-    g.globalAlpha = (1 - q) * (0.4 + 0.6 * motion);
-    disc(g, x, y, R + 2 + (motion ? 16 * Math.sqrt(q) : 4), colors[held], 4 * (1 - q) + 1);
-    g.restore();
-  }
-  // Payline notches (gold while a reel teases).
-  const notch = myTease || jack ? gold : look.spinning ? ivory : '#6b5272';
-  poly(g, notch, x - w / 2 - 1, y - 4, x - w / 2 + 5, y, x - w / 2 - 1, y + 4);
-  poly(g, notch, x + w / 2 + 1, y - 4, x + w / 2 - 5, y, x + w / 2 + 1, y + 4);
-  // Anticipation shimmer: gold sparks climbing the window's rims, faster and denser to the stop.
-  if ((myTease || jack) && motion) {
-    const n = myTease ? 3 + Math.round(5 * look.u) : 4;
-    const speed = myTease ? 1.2 + 3.5 * look.u : 2.4;
-    for (let k = 0; k < n; k++) {
-      const q = (s.t * speed + k / n + i * 0.13) % 1;
-      const side = k % 2 ? 1 : -1;
-      const sx = x + side * (w / 2 + 3),
-        sy = y + h / 2 - q * h;
-      g.save();
-      g.globalAlpha = Math.sin(q * Math.PI) * (myTease ? 0.5 + 0.5 * look.u : 0.7) * motion;
-      sparkle(g, sx, sy, 2.2 + 2 * look.u, k % 3 ? gold : ivory);
-      g.restore();
-    }
-  }
-  void jackpot;
-  return { dx, dy, look };
-}
-
-/** Arcs of light between the sockets of the set the newest landing completed. */
-export function drawLinks(g: G, s: State, centres: readonly Pt[], centre: Pt, motion: number) {
-  const link = linkOf(s);
-  if (!link) return;
-  const { soul, sockets, age } = link;
-  const c = colors[soul];
-  const draw = clamp01(age / 0.16);
-  const fade = 1 - clamp01((age - (LINK_S - 0.35)) / 0.35);
-  // Walk the diamond in order Y, A, B, Z so a triple bends around the plate and a quartet rings it.
-  const ring = [0, 2, 3, 1].filter((i) => sockets.includes(i));
-  const pairs: Array<[number, number]> = [];
-  for (let k = 0; k + 1 < ring.length; k++) pairs.push([ring[k], ring[k + 1]]);
-  if (ring.length === 4) pairs.push([ring[3], ring[0]]);
-  g.save();
-  g.lineCap = 'round';
-  for (const [p, q] of pairs) {
-    const A = centres[p],
-      B = centres[q];
-    const mx = (A.x + B.x) / 2,
-      my = (A.y + B.y) / 2;
-    // Bow away from the plate's centre.
-    const ox = mx - centre.x,
-      oy = my - centre.y;
-    const len = Math.hypot(ox, oy);
-    // Opposite sockets (Z–A, Y–B) bow over the plate instead of crossing its middle.
-    const [nx, ny] = len > 1 ? [ox / len, oy / len] : Math.abs(A.y - B.y) < 1 ? [0, -1] : [1, 0];
-    const bow = len > 1 ? 16 : Math.abs(A.y - B.y) < 1 ? (Math.abs(A.x - B.x) * 0.22) : Math.abs(A.y - B.y) * 0.55;
-    const cx = mx + nx * bow,
-      cy = my + ny * bow * (len > 1 ? 0.75 : 1);
-    for (const [width, colour, alpha] of [
-      [9, c, 0.35],
-      [4, c, 0.9],
-      [1.6, ivory, 1],
-    ] as const) {
-      g.globalAlpha = alpha * fade * (motion ? 1 : 0.85);
-      g.strokeStyle = colour;
-      g.lineWidth = width;
-      g.beginPath();
-      g.moveTo(A.x, A.y);
-      // Draw on: trace the curve up to `draw`.
-      const steps = 12;
-      for (let n = 1; n <= Math.ceil(steps * draw); n++) {
-        const k = Math.min(draw, n / steps);
-        const ix = (1 - k) * (1 - k) * A.x + 2 * (1 - k) * k * cx + k * k * B.x,
-          iy = (1 - k) * (1 - k) * A.y + 2 * (1 - k) * k * cy + k * k * B.y;
-        g.lineTo(ix, iy);
+    if (r && (k < 0 || k >= strip.length)) continue;
+    const soul = (r ? strip[k] : held) as Soul;
+    const a = (pos - k) * STEP;
+    if (Math.abs(a) >= Math.PI / 2 - 0.05) continue;
+    const ch = Math.cos(a);
+    const sh = Math.max(1, Math.round(size * ch));
+    const top = Math.round(mid + R * Math.sin(a) - sh / 2);
+    // What the rune sweeps in one 30 fps frame, trailing above it (it moves down).
+    const travel = speed > 3 && motion ? Math.round(Math.min(h, ((speed * STEP) / 30) * R * ch)) : 0;
+    if (blur > 0) {
+      const streak = streakSprite(soul, size);
+      if (streak) {
+        g.globalAlpha = blur;
+        g.drawImage(streak, dx, top - travel, size, sh + travel);
       }
-      g.stroke();
     }
-    // A spark rides each arc as it draws.
-    if (draw < 1 && motion) {
-      const k = draw;
-      const ix = (1 - k) * (1 - k) * A.x + 2 * (1 - k) * k * cx + k * k * B.x,
-        iy = (1 - k) * (1 - k) * A.y + 2 * (1 - k) * k * cy + k * k * B.y;
-      g.globalAlpha = fade;
-      sparkle(g, ix, iy, 6, ivory);
+    if (blur < 1) {
+      const sprite = runeSprite(soul, size);
+      if (!sprite) continue;
+      if (travel > 2) {
+        g.globalAlpha = 0.3 * (1 - blur);
+        g.drawImage(sprite, dx, top - travel, size, sh + travel);
+      }
+      g.globalAlpha = 1 - blur;
+      g.drawImage(sprite, dx, top, size, sh);
     }
+    g.globalAlpha = 1;
+  }
+  // Curvature: rows fall into shadow toward the rims in four steps; a glint rides the glass.
+  let prev = -1,
+    from = 0;
+  for (let row = 0; row <= h; row++) {
+    const k = Math.abs(row + 0.5 - h / 2) / (h / 2);
+    const step = row === h ? -2 : Math.round(clamp01((k - 0.4) / 0.5) * 4);
+    if (step !== prev) {
+      if (prev > 0) {
+        g.fillStyle = 'rgba(6,3,12,' + (prev * 0.2).toFixed(2) + ')';
+        g.fillRect(x, y + from, w, row - from);
+      }
+      prev = step;
+      from = row;
+    }
+  }
+  g.fillStyle = 'rgba(255,241,206,0.14)';
+  g.fillRect(x + 2, y + Math.round(h * 0.24), w - 4, 1);
+  g.fillStyle = 'rgba(255,241,206,0.06)';
+  g.fillRect(x + 1, y + Math.round(h * 0.24) + 1, w - 2, 2);
+  // Landing flash: the rune on the payline flares ivory for two frames.
+  if (look.age >= 0 && look.age < 0.07) {
+    const sprite = runeSprite(held, size, 'flash' as RuneVariant);
+    if (sprite) g.drawImage(sprite, dx, Math.round(mid - size / 2), size, size);
   }
   g.restore();
 }
 
-/** The hand name's punch after a landing completes a set: a scale ≥ 1 and a flash 0..1. */
-export function handPunch(s: Pick<State, 't' | 'reels' | 'slots'>, motion: number): { scale: number; flash: number } {
-  const link = linkOf(s);
-  if (!link || link.age > 0.6) return { scale: 1, flash: 0 };
-  const q = link.age;
-  return {
-    scale: 1 + (motion ? 0.55 * Math.exp(-q / 0.09) * Math.cos(q * 18) ** 2 : 0),
-    flash: 1 - clamp01(q / 0.35),
-  };
-}
+/* ------------------------------------------------------------------ the cabinet */
 
-/** The caption that punches in over the plate when a set completes ("Triple"), or null. */
-export function setCaption(s: State, motion: number): { text: string; scale: number; alpha: number; lift: number; soul: Soul } | null {
-  const link = linkOf(s);
-  if (!link) return null;
-  const n = link.sockets.length;
-  const text = n === 4 ? 'Quartet!' : n === 3 ? 'Triple!' : s.hand.name === 'Two pair' && s.hand.count === 2 ? 'Two pair!' : 'Pair';
-  const q = link.age;
-  return {
-    text,
-    scale: 1 + (motion ? 0.8 * Math.exp(-q / 0.07) : 0),
-    alpha: 1 - clamp01((q - (LINK_S - 0.3)) / 0.3),
-    lift: motion ? 10 * q : 0,
-    soul: link.soul,
-  };
-}
+export type CabinetGeo = {
+  /** Cabinet box and the four windows, left to right, in deck-layer art px. */
+  box: Win;
+  windows: Win[];
+  /** Socket index shown in each window (REEL_ORDER). */
+  order: readonly number[];
+};
+export type SocketState = { can: boolean; odds: number; placing: Soul | null; struck: boolean };
+
+/** Where the button gem sits in a window (art px): its bottom-left corner. */
+export const gemOf = (w: Win) => ({ x: w.x + 5, y: w.y + w.h - 6, r: 4 });
 
 /**
- * Wheel of fate: while the sacrifice spins up, six halo teeth orbit the plate, faster and faster,
- * then fling outward as the finisher fires. Returns the medallion's tooth spin (radians).
+ * The cabinet: iron housing, brass bezels, the drums, marquee bulbs, payline pointers, button gems,
+ * odds studs, tease glows, the deciding reel's pulse and the beam of a completed set. Returns each
+ * window's shake offset (art px) so the caller can place the gem letters in step.
  */
-export function drawJackpot(g: G, s: State, centre: Pt, rx: number, ry: number, motion: number): number {
-  const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
-  const shadow = s.fx.find((f) => f.kind === 'shadow' && s.t - f.at >= 0 && s.t - f.at < 0.35);
-  if (!jp && !shadow) return 0;
-  const lead = (jp?.lead ?? shadow?.soul ?? 'Wolf') as Soul;
-  const span = jp ? Math.max(1e-6, jp.fire - jp.at) : 1;
-  const u = jp ? clamp01((s.t - jp.at) / span) : 1;
-  const fling = shadow ? clamp01((s.t - shadow.at) / 0.35) : 0;
-  const spin = jp ? (u * u * 5.5 + u * 1.2) * tau * 0.25 : 0;
-  g.save();
-  // A gold rim pulse on the plate.
-  g.globalAlpha = (jp ? 0.25 + 0.5 * u : 0.75 * (1 - fling)) * (motion ? 1 : 0.6);
-  g.strokeStyle = gold;
-  g.lineWidth = 3 + 4 * u;
-  g.beginPath();
-  g.ellipse(centre.x, centre.y, rx, ry, 0, 0, tau);
-  g.stroke();
-  for (let k = 0; k < 6; k++) {
-    const ang = (k / 6) * tau + (motion ? spin * 4 : 0) - Math.PI / 2;
-    const out = 1 + fling * 1.6 * motion;
-    const X = centre.x + Math.cos(ang) * rx * out,
-      Y = centre.y + Math.sin(ang) * ry * out;
-    g.globalAlpha = (1 - fling) * (0.55 + 0.45 * u);
-    g.save();
-    g.translate(X, Y);
-    g.rotate(ang + Math.PI / 2);
-    poly(g, ink, -7, 7, 0, -12, 7, 7);
-    poly(g, k % 2 ? ivory : colors[lead], -5, 5, 0, -9, 5, 5);
-    g.restore();
+export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketState[], motion: number): { dx: number; dy: number }[] {
+  const { box, windows, order } = geo;
+  const t = s.t;
+  const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
+  const tease = teaseOf(s);
+  const deciding = decidingOf(s);
+  const win = winOf(s);
+  const spinning = anySpinning(s);
+  // Housing.
+  px(g, box.x, box.y, box.w, box.h, IRON[0]);
+  px(g, box.x + 1, box.y + 1, box.w - 2, box.h - 2, IRON[3]);
+  px(g, box.x + 1, box.y + 1, box.w - 2, 1, IRON[4]);
+  px(g, box.x + 1, box.y + box.h - 2, box.w - 2, 1, IRON[1]);
+  // Brass rails top and bottom, a rivet on each pillar.
+  px(g, box.x + 2, box.y + 2, box.w - 4, 1, BRASS[2]);
+  px(g, box.x + 2, box.y + box.h - 3, box.w - 4, 1, BRASS[1]);
+  for (let k = 0; k <= windows.length; k++) {
+    const px0 = k === 0 ? box.x + 2 : k === windows.length ? windows[k - 1].x + windows[k - 1].w + 3 : windows[k - 1].x + windows[k - 1].w + 2;
+    const pw = k === 0 ? windows[0].x - 3 - px0 : k === windows.length ? box.x + box.w - 2 - px0 : windows[k].x - 2 - px0;
+    if (pw <= 0) continue;
+    px(g, px0, windows[0].y - 1, pw, windows[0].h + 2, IRON[2]);
+    px(g, px0, windows[0].y - 1, 1, windows[0].h + 2, IRON[4]);
+    rivet(g, px0 + Math.floor(pw / 2) - 1, windows[0].y + 2);
+    rivet(g, px0 + Math.floor(pw / 2) - 1, windows[0].y + windows[0].h - 4);
   }
-  g.restore();
-  return spin;
+  // Marquee bulbs along the top rail: idle, a chase while reels turn, a race over the deciding reel,
+  // all blinking in the jackpot, the set's colour after a hit.
+  const bulbY = box.y + Math.max(1, Math.floor((windows[0].y - box.y - 2) / 2));
+  const step = 5;
+  const n = Math.floor((box.w - 6) / step);
+  const x0 = box.x + Math.floor((box.w - (n - 1) * step - 2) / 2);
+  for (let b = 0; b < n; b++) {
+    const bx = x0 + b * step;
+    let lit = false,
+      c: string = BRASS[3];
+    if (win?.hit && win.age < 0.9) {
+      lit = motion ? Math.floor(win.age * 14 + b) % 2 === 0 : true;
+      c = colors[win.hit];
+    } else if (jp) {
+      lit = motion ? (b + Math.floor(t * 18)) % 2 === 0 : true;
+      c = b % 3 ? BRASS[3] : ivory;
+    } else if (deciding && !deciding.landed) {
+      const k = windows.findIndex((_, j) => order[j] === deciding.index);
+      const over = bx >= windows[k].x - 2 && bx <= windows[k].x + windows[k].w;
+      lit = over ? (motion ? (b + Math.floor(t * 30)) % 3 === 0 : true) : false;
+    } else if (spinning) lit = motion ? (b + Math.floor(t * 14)) % 4 === 0 : b % 4 === 0;
+    else lit = b % 6 === 0;
+    bulb(g, bx, bulbY, lit, c);
+  }
+  const shakes: { dx: number; dy: number }[] = [];
+  windows.forEach((w0, k) => {
+    const i = order[k];
+    const look = reelLook(s, i, motion);
+    const held = s.slots[i] as Soul;
+    const st = sockets[i];
+    const myTease = look.spinning && !!look.reel?.stake;
+    // In a completed set: the drum lights from behind in the set's colour and the bezel takes it.
+    const set = win?.hit ? win.sets.find((x) => x.sockets.includes(i)) : undefined;
+    // Tease: the sockets holding the soul a turning reel needs glow its colour from behind, beating
+    // faster toward the stop.
+    const teased = !set && tease && !look.spinning && held === tease.match;
+    const beat = teased && motion ? 0.5 + 0.5 * Math.sin(t * (8 + 18 * tease.u)) : 1;
+    const glow =
+      set && win ? { c: colors[set.soul], k: winFade(win.age) } : teased ? { c: colors[held], k: (0.3 + 0.35 * tease.u) * (0.45 + 0.55 * beat) } : null;
+    // A clunk on the landing; the deciding reel trembles as it crawls.
+    let dx = 0,
+      dy = 0;
+    if (motion) {
+      if (look.age >= 0 && look.age < 0.07) dy = 1;
+      else if (deciding && !deciding.landed && deciding.index === i && deciding.d > 0.5) dx = Math.round(Math.sin(t * 70)) * (look.u > 0.85 ? 1 : 0);
+    }
+    shakes.push({ dx, dy });
+    const w = { x: w0.x + dx, y: w0.y + dy, w: w0.w, h: w0.h };
+    // Bezel: brass, ivory on the landing flash, gold while teasing, the socket's soul when it can take the capture.
+    const flash = look.age >= 0 && look.age < 0.07;
+    let outer: string = BRASS[1],
+      inner: string = BRASS[2],
+      hi: string = BRASS[3];
+    if (flash) [outer, inner, hi] = [ivory, ivory, ivory];
+    else if (myTease || (look.spinning && look.reel?.kind === 'jackpot')) {
+      const on = Math.floor(t * 12) % 2 === 0;
+      [outer, inner, hi] = [BRASS[2], on ? BRASS[3] : BRASS[4], ivory];
+    } else if (glow && !teased) [outer, inner, hi] = [mix(glow.c, IRON[0], 0.35), glow.c, mix(glow.c, ivory, 0.6)];
+    else if (st.struck) [outer, inner, hi] = [mix(colors[held], IRON[0], 0.4), colors[held], ivory];
+    px(g, w.x - 2, w.y - 2, w.w + 4, w.h + 4, IRON[0]);
+    px(g, w.x - 1, w.y - 1, w.w + 2, w.h + 2, outer);
+    px(g, w.x - 1, w.y - 1, w.w + 1, 1, hi);
+    px(g, w.x - 1, w.y - 1, 1, w.h + 1, inner);
+    drawDrum(g, w, look, held, motion, glow);
+    // Payline pointers on both sides.
+    const py = Math.round(w.y + w.h / 2);
+    const pc = glow ? ivory : myTease ? gold : look.spinning ? ivory : BRASS[2];
+    px(g, w.x - 2, py - 1, 2, 3, pc);
+    px(g, w.x, py, 1, 1, pc);
+    px(g, w.x + w.w, py - 1, 2, 3, pc);
+    px(g, w.x + w.w - 1, py, 1, 1, pc);
+    // Odds of a stronger hand from this socket: up to three studs on the top bezel.
+    const studs = look.spinning ? 0 : st.odds >= 0.6 ? 3 : st.odds >= 0.3 ? 2 : st.odds > 0.05 ? 1 : 0;
+    for (let p = 0; p < 3; p++) {
+      const sx = w.x + w.w - 5 - p * 4;
+      px(g, sx, w.y - 2, 3, 2, IRON[0]);
+      px(g, sx, w.y - 2, 2, 1, p < studs ? BRASS[4] : IRON[3]);
+    }
+    // Button gem in the bottom-left corner (its letter is drawn crisp by the HUD).
+    const gem = gemOf(w);
+    const bc = st.can ? BUTTON[i] : look.spinning ? mix(BUTTON[i], IRON[2], 0.55) : mix(BUTTON[i], IRON[1], 0.72);
+    for (let yy = -gem.r; yy <= gem.r; yy++)
+      for (let xx = -gem.r; xx <= gem.r; xx++) {
+        const d = xx * xx + yy * yy;
+        if (d > (gem.r + 0.5) ** 2) continue;
+        const edge = d > (gem.r - 0.5) ** 2;
+        g.fillStyle = edge ? IRON[0] : xx + yy < -gem.r ? mix(bc, ivory, 0.35) : bc;
+        g.fillRect(gem.x + xx, gem.y + yy, 1, 1);
+      }
+    // Placing a capture: the sockets that can take it glow its colour.
+    if (st.placing && st.can && !look.spinning) {
+      g.globalAlpha = motion ? 0.5 + 0.4 * Math.sin(t * 6) : 0.8;
+      ring1(g, w, colors[st.placing], 3);
+      g.globalAlpha = 1;
+    }
+    if (teased) {
+      g.globalAlpha = 0.45 + 0.55 * beat;
+      ring1(g, w, colors[held], 1);
+      g.globalAlpha = 1;
+    }
+    // The deciding reel: a gold pulse on every rune that clicks past during the crawl.
+    if (deciding && deciding.index === i && !deciding.landed && look.reel) {
+      const since = t - lastTickBefore(look.reel, t);
+      const k2 = clamp01(1 - since / 0.12);
+      g.globalAlpha = deciding.d * (0.35 + 0.65 * k2);
+      ring1(g, w, gold, 1);
+      ring1(g, w, ivory, 2 + Math.round(k2 * 2));
+      g.globalAlpha = 1;
+    }
+  });
+  // A completed set: a beam runs left to right along the payline, across the joints between its
+  // windows and thin over any window between that isn't part of it.
+  if (win && win.hit) {
+    const draw = clamp01(win.age / 0.18);
+    const fade = winFade(win.age);
+    const py = Math.round(windows[0].y + windows[0].h / 2);
+    for (const set of win.sets) {
+      const ks = set.sockets.map((i) => order.indexOf(i)).sort((a, b) => a - b);
+      const c = colors[set.soul];
+      const ax = windows[ks[0]].x + windows[ks[0]].w,
+        bx = windows[ks[ks.length - 1]].x;
+      const ex = ax + (bx - ax) * draw;
+      g.globalAlpha = fade;
+      for (let k = ks[0]; k < ks[ks.length - 1]; k++) {
+        const a0 = windows[k].x + windows[k].w,
+          a1 = Math.min(windows[k + 1].x, ex);
+        if (a1 > a0) {
+          px(g, a0, py - 2, a1 - a0, 5, IRON[0]);
+          px(g, a0, py - 1, a1 - a0, 3, c);
+          px(g, a0, py, a1 - a0, 1, ivory);
+        }
+        const ww = windows[k + 1];
+        if (!ks.includes(k + 1) && ex > ww.x) px(g, ww.x, py, Math.min(ww.w, ex - ww.x), 1, c);
+      }
+      g.globalAlpha = 1;
+    }
+  }
+  return shakes;
 }
 
-/* ------------------------------------------------------------------ kit */
-
-function rhombus(g: G, x: number, y: number, a: number, b: number, c: string) {
-  poly(g, c, x, y - b, x + a, y, x, y + b, x - a, y);
+/** A set's light: full on the landing, fading over the last 0.4 s of WIN_S. */
+const winFade = (age: number) => 1 - clamp01((age - (WIN_S - 0.4)) / 0.4);
+/** A rectangle outline `gap` px outside the window. */
+function ring1(g: G, w: Win, c: string, gap: number) {
+  const x = w.x - 2 - gap,
+    y = w.y - 2 - gap,
+    ww = w.w + 4 + 2 * gap,
+    hh = w.h + 4 + 2 * gap;
+  px(g, x, y, ww, 1, c);
+  px(g, x, y + hh - 1, ww, 1, c);
+  px(g, x, y, 1, hh, c);
+  px(g, x + ww - 1, y, 1, hh, c);
 }
-function sparkle(g: G, x: number, y: number, r: number, c: string) {
-  poly(g, c, x, y - r * 1.6, x + r * 0.45, y, x, y + r * 1.6, x - r * 0.45, y);
-  poly(g, c, x - r * 1.1, y, x, y - r * 0.35, x + r * 1.1, y, x, y + r * 0.35);
-}
-function mixHex(a: string, b: string, k: number) {
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const A = p(a),
-    B = p(b);
-  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('');
+const ticksOf = new WeakMap<Reel, number[]>();
+/** Sim time of the last rune that clicked past the payline at or before t. */
+function lastTickBefore(r: Reel, t: number): number {
+  let ticks = ticksOf.get(r);
+  if (!ticks) ticksOf.set(r, (ticks = passTimes(r)));
+  let best = r.start;
+  for (const at of ticks) if (at <= t) best = at;
+  return best;
 }

@@ -5,7 +5,7 @@ import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { BuildView, Card, Objective, Offer, SnapshotV3Extra } from '../sim/types';
 import { cathedralCourse } from '../sim/course';
-import { layout, tapAction, MIN_TEXT_PX, type Layout, type Rect } from '../render/layout';
+import { hudCoverage, hudRects, layout, tapAction, COVER, MIN_TEXT_PX, REEL_ORDER, type Layout, type Rect } from '../render/layout';
 import { overlay, timelineBlocks, timelineOf, offerOf, objectiveOf, bannerOf, type HudState } from '../render/hud';
 import { createCoach, COACH_MAX, COACH_TEXT } from '../render/coach';
 import { iconDrawer } from '../render/icons';
@@ -58,11 +58,10 @@ function disjoint(named: Record<string, Rect>) {
   return out;
 }
 const play = (l: Layout) => ({
-  header: l.header,
-  timeline: l.timeline,
-  banner: l.banner,
+  status: l.status,
+  ask: l.ask,
   objective: l.objective,
-  coach: l.coach,
+  timeline: l.timeline,
   reroll: l.reroll,
   store: l.store,
   Y: l.slots[0],
@@ -160,7 +159,7 @@ describe('RIPCORD HUD layout', () => {
     describe(w + '×' + h, () => {
       const l = layout(w, h, INSETS);
       it('keeps chrome slim and everything above the shell HUD', () => {
-        if (!l.portrait) expect(l.chrome).toBeLessThanOrEqual(0.28);
+        if (!l.portrait) expect(l.chrome).toBeLessThanOrEqual(COVER + 1e-9);
         expect(l.portrait).toBe(h > w);
         expect(l.scale).toBeCloseTo(l.portrait ? w / 720 : Math.min(w / 1060, (h - 92) / 580));
         const rects = { ...play(l), deck: l.deck, ...Object.fromEntries(l.choices.map((r, i) => ['card' + i, r])) };
@@ -173,6 +172,23 @@ describe('RIPCORD HUD layout', () => {
         expect(l.world.top).toBe(l.timeline.y + l.timeline.h);
         expect(l.world.bottom).toBe(l.deck.y);
         expect(l.ground + 24).toBeLessThan(l.deck.y);
+        // Nothing the HUD paints during play sits inside the world band.
+        for (const r of [...Object.values(play(l)), l.deck, l.cabinet, ...l.windows])
+          expect(r.y >= l.world.bottom - 1e-6 || r.y + r.h <= l.world.top + 1e-6, 'outside the world band').toBe(true);
+      });
+      it('gives the reels the deck: four big windows in diamond order, letters legible', () => {
+        // Z, Y, B, A left to right: the controller diamond read across.
+        expect(REEL_ORDER.map((i) => ['y', 'z', 'a', 'b'][i])).toEqual(['z', 'y', 'b', 'a']);
+        const xs = l.windows.map((w) => w.x);
+        expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+        for (const w of l.windows) {
+          // At least 2.5× the v3 iter-1 window (48 × 53 u) in area, and 80 CSS px tall.
+          expect(w.w * w.h).toBeGreaterThan(2.5 * 48 * 53);
+          expect(w.h * l.scale).toBeGreaterThanOrEqual(80);
+          expect(w.y).toBeGreaterThanOrEqual(l.deck.y);
+          expect(w.y + w.h).toBeLessThanOrEqual(l.deck.y + l.deck.h);
+        }
+        REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
       });
       it('never overlaps two HUD parts', () => {
         expect(disjoint(play(l))).toEqual([]);
@@ -236,10 +252,34 @@ describe('RIPCORD HUD layout', () => {
         expect(all).toContain(snaps[1].stage.name.toUpperCase());
         for (const gone of ['DRAW POOL', 'DISCARDED', 'CHAIN ×0', 'PTS', snaps[1].hand.passive.toUpperCase()])
           expect(all).not.toContain(gone);
-        // One clock: the stage's time left.
-        expect(texts.filter((t) => /\d:\d\d/.test(t.text))).toHaveLength(1);
+        // One clock: the stage's time left. No live watts or rpm: the shell's bar shows them.
+        expect(new Set(texts.filter((t) => /\d:\d\d/.test(t.text)).map((t) => t.text)).size).toBe(1); // (inked text draws twice)
+        expect(all).not.toMatch(/\d+ W(?! ·)| RPM$/);
       });
     });
+});
+
+describe('RIPCORD HUD diet', () => {
+  // iPad landscape sizes with the shell's bar under the game (92 px) and a desktop window.
+  const sizes = [
+    [1180, 820],
+    [1194, 834],
+    [1024, 768],
+    [1366, 1024],
+    [1280, 800],
+  ] as const;
+  it('covers at most 24 % of the screen in landscape, measured over every painted rectangle', () => {
+    for (const [w, h] of sizes) {
+      const l = layout(w, h, INSETS);
+      const cover = hudCoverage(l);
+      expect(cover, w + '×' + h).toBeLessThanOrEqual(COVER + 1e-9);
+      // The rectangles are the whole story: two bands, nothing in the world between them.
+      expect(hudRects(l)).toHaveLength(2);
+      expect(cover).toBeCloseTo((l.world.top + l.deck.h) / l.H, 9);
+    }
+    // For the record: 1180 × 820 is 23.9 % (iteration 1 covered ~33 % plus floating cards).
+    expect(hudCoverage(layout(1180, 820, INSETS))).toBeGreaterThan(0.2);
+  });
 });
 
 describe('RIPCORD effort timeline', () => {
@@ -257,11 +297,11 @@ describe('RIPCORD effort timeline', () => {
     // A second later every future block moved left by the same amount.
     const later = timelineBlocks(s.timeline!, s.t + 1, l.timeline);
     expect(later[2].x0).toBeCloseTo(blocks[2].x0 - (l.timeline.w - 32) / 120);
-    // The strip prints each wide block's label.
+    // The strip is colour only (8 u): its labels would drop under the text floor.
     const { g, texts } = recorder(l.scale);
     overlay(g, s, l, 200, 1, null);
     const printed = texts.map((t) => t.text);
-    for (const b of blocks) if (b.x1 - b.x0 > 46) expect(printed).toContain(b.label.toUpperCase());
+    for (const b of blocks.slice(1)) expect(printed).not.toContain(b.label.toUpperCase());
   });
   it('falls back to the course window, and the current block is the cue the sim judges', () => {
     for (const s of snaps) {

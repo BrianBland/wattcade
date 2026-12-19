@@ -7,7 +7,7 @@ import { RipAudio } from './audio';
 import { effects } from './effects';
 import { JuiceCamera } from './juice';
 import { drawFinisher } from './finishers';
-import { overlay, offerOf, bannerOf, type HudState } from './hud';
+import { overlay, offerOf, bannerOf, disposeHud, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
@@ -106,6 +106,7 @@ export class Renderer implements GameRenderer {
     this.stage = undefined;
     this.lastFrame = undefined;
     releaseFoes();
+    disposeHud();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
     this.canvas.width = 0;

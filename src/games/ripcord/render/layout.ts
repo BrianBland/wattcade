@@ -1,44 +1,40 @@
 import type { Insets } from '../../../contracts';
 import { sockets } from '../sim/build';
 
-// Screen layout in design units (u). Landscape fits 1060 × 580 u, portrait scales by width (720 u)
-// and gives the world every unit between the timeline strip and a two-row deck. Chrome (header,
-// effort strip and deck) stays at or under 28 % of the landscape height. The same rectangles drive
-// drawing and pointer targets.
+// Screen layout in design units (u). Landscape fits 1060 × 580 u, portrait scales by width (720 u).
+// The HUD is two bands and nothing in between: a slim top bar (status or banner, the ask, the
+// objective) over an 8 u effort strip, and the deck at the bottom, whose hero is a cabinet of four
+// big reels. The world owns every unit between them, so no chip ever sits over the hero or a boss.
+// In landscape the two bands cover at most `COVER` of the height when the screen allows it. The same
+// rectangles drive drawing and pointer targets.
 export type Rect = { x: number; y: number; w: number; h: number };
-export const HEADER = 56,
-  STRIP = 24,
+export const HEADER = 40,
+  STRIP = 8,
   /** Smallest text in CSS px. Labels below this in design units are raised at draw time. */
-  MIN_TEXT_PX = 18;
-const LAND_DECK = 100,
-  PORT_ROW1 = 60,
-  PAD = 16;
-// Socket diamond: four rhombi of half-diagonals a × b around a centre (Y top, Z left, A right, B bottom).
-// Landscape lets its top tip rise 26 u above the deck, like the concept's plate. Portrait has room to grow.
-export const DIAMOND = { land: { a: 58, b: 30 }, port: { a: 66, b: 36 } };
-const PORT_ROW2 = 4 * DIAMOND.port.b + 8;
+  MIN_TEXT_PX = 18,
+  /** Landscape share of the height the HUD bands may cover (the deck shrinks to fit, down to `DECK_MIN`). */
+  COVER = 0.24;
+const DECK_MIN = 88,
+  DECK_MAX = 124,
+  PAD = 12;
+/** Reels left to right, as socket indices: the diamond read across (Z, Y, B, A), so left is left and right is right. */
+export const REEL_ORDER = [1, 0, 3, 2] as const;
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
 
-/** Non-overlapping hit rectangles inside the four rhombi of a diamond centred on (cx, cy). */
-function diamond(cx: number, cy: number, a: number, b: number) {
-  return {
-    size: { a, b },
-    centre: { x: cx, y: cy },
-    // Visual centres of each socket's rhombus.
-    centres: [
-      { x: cx, y: cy - b },
-      { x: cx - a, y: cy },
-      { x: cx + a, y: cy },
-      { x: cx, y: cy + b },
-    ],
-    slots: [
-      rect(cx - a / 2, cy - 1.9 * b, a, 1.6 * b),
-      rect(cx - 1.9 * a, cy - 0.7 * b, 1.4 * a, 1.4 * b),
-      rect(cx + a / 2, cy - 0.7 * b, 1.4 * a, 1.4 * b),
-      rect(cx - a / 2, cy + 0.3 * b, a, 1.6 * b),
-    ],
-  };
+/** Four reel windows side by side inside a cabinet: `windows[k]` shows socket `REEL_ORDER[k]`. */
+function cabinet(x: number, y: number, winW: number, winH: number, gap: number, side: number, top: number, bottom: number) {
+  const windows = REEL_ORDER.map((_, k) => rect(x + side + k * (winW + gap), y + top, winW, winH));
+  const box = rect(x, y, 2 * side + 4 * winW + 3 * gap, top + winH + bottom);
+  // Per socket (Y, Z, A, B): its window; the hit area adds half the gap on each side.
+  const slots: Rect[] = [],
+    reels: Rect[] = [];
+  REEL_ORDER.forEach((socket, k) => {
+    const w = windows[k];
+    reels[socket] = w;
+    slots[socket] = rect(w.x - gap / 2, box.y, w.w + gap, box.h - 2);
+  });
+  return { box, windows, reels, slots };
 }
 
 /** Offer cards: left / up / right for three options, left / right for two, centred. */
@@ -61,48 +57,54 @@ export function layout(width: number, height: number, insets: Insets) {
   const scale = portrait ? w / 720 : Math.min(w / 1060, h / 580);
   const W = w / scale,
     H = h / scale;
-  const top = HEADER + STRIP;
-  const deckH = portrait ? PORT_ROW1 + PORT_ROW2 : LAND_DECK;
+  // Portrait stacks a second top row (status / objective) under the ask.
+  const top = portrait ? HEADER + 36 + STRIP : HEADER + STRIP;
+  let deckH: number;
+  let store: Rect, reroll: Rect, hand: Rect, relics: Rect, cast: Rect, castLabel: Rect, cab: ReturnType<typeof cabinet>;
+  let ask: Rect, status: Rect, objective: Rect, timeline: Rect;
+  if (!portrait) {
+    deckH = Math.floor(Math.max(DECK_MIN, Math.min(DECK_MAX, COVER * H - top)));
+    const y = H - deckH;
+    // Windows fill the deck's height (the button letters sit in their corners).
+    const winH = deckH - 14;
+    reroll = rect(PAD, y + 8, 84, deckH - 16);
+    store = rect(PAD + 90, y + 8, 64, deckH - 16);
+    cab = cabinet(PAD + 162, y, 88, winH, 10, 12, 8, 6);
+    const m = Math.min(92, deckH - 8);
+    cast = rect(W - PAD - m, y + (deckH - m) / 2, m, m);
+    castLabel = rect(W - PAD - 92 - 134, y + 8, 128, deckH - 16);
+    const hx = cab.box.x + cab.box.w + 10;
+    hand = rect(hx, y + 8, castLabel.x - 8 - hx, deckH - 16);
+    ask = rect(W / 2 - 185, 0, 370, HEADER);
+    status = rect(PAD, 0, ask.x - 2 * PAD, HEADER);
+    relics = rect(W - PAD - 3 * 32, 4, 3 * 32, HEADER - 8);
+    objective = rect(ask.x + ask.w + PAD, 0, relics.x - 6 - (ask.x + ask.w + PAD), HEADER);
+    timeline = rect(0, HEADER, W, STRIP);
+  } else {
+    const winH = 120,
+      row2 = 92;
+    deckH = 8 + winH + 6 + row2 + 8;
+    const y = H - deckH;
+    const winW = (W - 2 * PAD - 2 * 14 - 3 * 12) / 4;
+    cab = cabinet(PAD, y, winW, winH, 12, 14, 8, 6);
+    const r2 = y + 8 + winH + 6 + 4;
+    reroll = rect(PAD, r2, 84, row2 - 8);
+    store = rect(PAD + 90, r2, 64, row2 - 8);
+    cast = rect(W - PAD - 88, r2 + (row2 - 8 - 88) / 2, 88, 88);
+    castLabel = rect(cast.x - 128, r2, 122, row2 - 8);
+    hand = rect(PAD + 162, r2, castLabel.x - 8 - (PAD + 162), row2 - 8);
+    ask = rect(PAD, 0, W - 2 * PAD, HEADER);
+    status = rect(PAD, HEADER, W / 2 - PAD - 6, 36);
+    relics = rect(W - PAD - 3 * 32, HEADER + 2, 3 * 32, 32);
+    objective = rect(W / 2 + 6, HEADER, relics.x - 6 - (W / 2 + 6), 36);
+    timeline = rect(0, HEADER + 36, W, STRIP);
+  }
   const deckTop = H - deckH;
   // The world keeps its original framing rules: it was tuned for a 166 u deck under the floor.
   const worldH = deckTop + 166;
   const ground = worldH - 205 - (worldH - 580) * 0.24;
-  let slots: Rect[],
-    centres: { x: number; y: number }[],
-    centre: { x: number; y: number },
-    size: { a: number; b: number };
-  let store: Rect, reroll: Rect, hand: Rect, relics: Rect, cast: Rect, castLabel: Rect;
-  if (!portrait) {
-    const y = deckTop + 8;
-    reroll = rect(PAD, y, 100, 84);
-    store = rect(PAD + 108, y, 80, 84);
-    const { a, b } = DIAMOND.land;
-    ({ slots, centres, centre, size } = diamond(324, H - 3 - 1.9 * b, a, b));
-    hand = rect(446, y, 162, 84);
-    cast = rect(W - PAD - 92, deckTop + 4, 92, 92);
-    castLabel = rect(cast.x - 128, y, 120, 84);
-    relics = rect(614, deckTop + 22, Math.min(210, castLabel.x - 8 - 614), 56);
-  } else {
-    const r1 = deckTop + 2,
-      r2 = deckTop + PORT_ROW1;
-    hand = rect(PAD, r1, 260, 56);
-    relics = rect(290, r1, W - PAD - 290, 56);
-    const { a, b } = DIAMOND.port,
-      mid = r2 + PORT_ROW2 / 2;
-    reroll = rect(PAD, mid - 44, 100, 88);
-    store = rect(PAD + 108, mid - 44, 80, 88);
-    ({ slots, centres, centre, size } = diamond(350, mid, a, b));
-    cast = rect(W - PAD - 92, mid - 46, 92, 92);
-    castLabel = rect(cast.x - 128, mid - 46, 120, 92);
-  }
-  const header = rect(0, 0, W, HEADER),
-    timeline = rect(0, HEADER, W, STRIP),
+  const header = rect(0, 0, W, top - STRIP),
     deck = rect(0, deckTop, W, deckH);
-  const ask = portrait ? rect(W / 2 - 140, 4, 280, 48) : rect(W / 2 - 180, 4, 360, 48);
-  const banner = portrait ? rect(PAD, top + 8, W - 2 * PAD, 50) : rect(W / 2 - 230, top + 8, 460, 50);
-  const objective = rect(W - PAD - 250, portrait ? banner.y + banner.h + 8 : top + 8, 250, 60);
-  // One coach chip at a time, top left, clear of the hero, the banner and the objective.
-  const coach = portrait ? rect(PAD, banner.y + banner.h + 8, 300, 36) : rect(PAD, top + 8, banner.x - 2 * PAD + 8, 36);
   const choicesFor = cards(W, top, deckTop, portrait);
   const choices = choicesFor(3);
   return {
@@ -119,30 +121,51 @@ export function layout(width: number, height: number, insets: Insets) {
     world: { top, bottom: deckTop, H: worldH },
     header,
     ask,
+    /** The top bar's left slot: a banner when one is up, else a coach chip, else the stage and its clock. */
+    status,
+    objective,
     timeline,
     deck,
     reroll,
     store,
-    slots,
-    socketCentres: centres,
-    diamond: centre,
-    dia: size,
+    /** The reel cabinet: its box and the four windows left to right (`REEL_ORDER`). */
+    cabinet: cab.box,
+    windows: cab.windows,
+    /** Per socket (Y, Z, A, B): its reel window, and the hit rectangle around it. */
+    reels: cab.reels,
+    slots: cab.slots,
     hand,
     relics,
     cast,
     castLabel,
-    banner,
-    objective,
-    coach,
     choices,
     choicesFor,
     offerTitle: rect(W / 2 - 300, choices[0].y - 52, 600, 40),
     offerHint: rect(W / 2 - 300, choices[0].y + choices[0].h + 12, 600, 32),
-    /** Share of the screen height above the shell HUD that the game's own chrome covers. */
-    chrome: (HEADER + STRIP + deckH) / H,
+    /** Share of the screen above the shell HUD that the game's own chrome covers (both bands). */
+    chrome: (top + deckH) / H,
   };
 }
 export type Layout = ReturnType<typeof layout>;
+
+/** Every rectangle the HUD paints during play (design units): the two bands. Nothing floats in the world. */
+export const hudRects = (l: Layout): Rect[] => [rect(0, 0, l.W, l.world.top), l.deck];
+
+/** Measured share of the area above the shell HUD that `hudRects` cover (overlaps counted once). */
+export function hudCoverage(l: Layout): number {
+  // The bands are full-width rows: sum their heights inside [0, H], merged.
+  const rows = hudRects(l)
+    .map((r) => [Math.max(0, r.y), Math.min(l.H, r.y + r.h)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  let covered = 0,
+    end = -Infinity;
+  for (const [a, b] of rows) {
+    const from = Math.max(a, end);
+    if (b > from) covered += b - from;
+    end = Math.max(end, b);
+  }
+  return covered / l.H;
+}
 
 /** Offer directions by card position: left / up / right for three options, left / right for two. */
 export const offerDirections = (n: number) =>

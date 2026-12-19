@@ -632,16 +632,20 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
   function finishPiece(medal: Medal, detail: string) {
     if (!piece) return;
     piece.medal = medal;
-    const s = set(), effortS = s?.effortS ?? 0, mean = fracN ? fracSum / fracN : 0, key = String(effortS), prev = pbs[key] ?? 0;
+    const s = set(), effortS = s?.effortS ?? 0, rawMean = fracN ? fracSum / fracN : 0, key = String(effortS), prev = pbs[key] ?? 0;
+    // a dive ridden fast surfaces early: that power was held for a shorter sprint, so it counts for less toward this length's bests
+    const rodeS = piece.kind === 'dive' && phase === 'effort' ? phaseT : effortS;
+    const short = rodeS > 0 && rodeS < effortS ? (rodeS / effortS) ** tun.pbExp() : 1;
+    const mean = rawMean * short;
     rideBest[key] = Math.max(rideBest[key] ?? 0, mean);
     // the power you held for `holdFrac` of it (after the jump): the next zones are built on this
-    const held = holdSamples.length >= 3 ? holdSamples.slice().sort((a, b) => a - b)[Math.floor((1 - tun.holdFrac()) * (holdSamples.length - 1))] : mean;
+    const held = holdSamples.length >= 3 ? holdSamples.slice().sort((a, b) => a - b)[Math.floor((1 - tun.holdFrac()) * (holdSamples.length - 1))] * short : mean;
     rideSus[key] = Math.max(rideSus[key] ?? 0, held);
     // first ride: the rest of the ride already uses what you just did (a faded sprint still shows what you can do: 0.9 × its mean)
     if (firstRide) sus[key] = Math.max(sus[key] ?? 0, held, +(mean * 0.9).toFixed(3));
     const ftp = ctx.profile.ftp || 0;
     const r: SetResult = { kind: piece.kind, biome: piece.biome, title: piece.title, medal, detail,
-      effortS, avgW: Math.round(mean * ftp), peakW: Math.round(peak * ftp), pb: prev > 0 && mean > prev };
+      effortS, avgW: Math.round(rawMean * ftp), peakW: Math.round(peak * ftp), pb: prev > 0 && mean > prev };
     // a medal gives you a push toward the sky, but only clean landings keep it (it drains without flow)
     if (medal > 0 && tier !== 'moon') { lift = Math.min(1, lift + tun.liftMedal() * medal); fillBoost = 1 + tun.liftMedalFill() * medal; }
     results.push(r); last = { ...r, at: ctx.clock.now() };

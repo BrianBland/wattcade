@@ -449,6 +449,15 @@ describe('personal targets', () => {
     expect(pts(b.sm)).toBeGreaterThan(pts(a.sm));
     expect(Number(b.sm.missed)).toBeLessThan(Number(a.sm.missed));
   });
+  it('a dive ridden fast surfaces early, so its power counts for less toward the full-length best', () => {
+    const store: { data?: unknown } = {};
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, simOpts: { tour: 'classic', forks: 'main' }, seed: 3, onSave: (d) => { store.data = d; } });
+    while (!s.sim.isOver()) s.step(300);
+    const sus = (store.data as { sus: Record<string, number> }).sus;
+    expect(sus['60']).toBeGreaterThan(1.3); // the 60 s chase runs its full length: what you held is what counts
+    expect(sus['45']).toBeLessThan(sus['60'] * 0.98); // the 45 s dive was over well inside 45 s
+    expect(sus['45']).toBeGreaterThan(sus['60'] * 0.85);
+  });
   it('zones come from what you sustained: ride the same way again and it is gold, ease off 10 % and it is not', () => {
     const fade = (k: number) => (_t: number, e: { hooks?: unknown }) => {
       const h = (e.hooks ?? {}) as { shielded?: boolean };

@@ -37,34 +37,31 @@ describe('ripcord juice', () => {
     const j = juiceFrame(s, 1);
     expect(j.hold).toBeCloseTo(0.03, 5);
     expect(Math.hypot(j.dx, j.dy)).toBeGreaterThan(0);
-    expect(j.flash).toBe(0);
     // The hold ends after 45 ms and the shake decays.
     const later = juiceFrame({ ...s, t: 10 + HOLD[2] + 0.01 }, 1);
     expect(later.hold).toBe(0);
-    expect(juiceFrame({ ...s, t: 11 }, 1)).toEqual({ dx: 0, dy: 0, hold: 0, flash: 0 });
+    expect(juiceFrame({ ...s, t: 11 }, 1)).toEqual({ dx: 0, dy: 0, hold: 0 });
   });
 
-  it('flashes for one frame on a weight-3 impact (the boss bursting after its crack-up)', () => {
+  it('holds on a weight-3 impact when it lands (the boss bursting after its crack-up), with no screen flash', () => {
     const burst = fx('boss', 5, 6);
-    expect(juiceFrame({ t: 5.5, fx: [burst] }, 1).flash).toBe(0);
+    expect(juiceFrame({ t: 5.5, fx: [burst] }, 1).hold).toBe(0);
     const hit = juiceFrame({ t: 5 + 1.2 + 0.01, fx: [burst] }, 1);
-    expect(hit.flash).toBe(1);
     expect(hit.hold).toBeGreaterThan(0);
-    expect(juiceFrame({ t: 5 + 1.2 + 0.05, fx: [burst] }, 1).flash).toBe(0);
+    expect(Object.keys(hit).sort()).toEqual(['dx', 'dy', 'hold']);
   });
 
-  it("the sacrifice holds and shakes on the Afterimage's split but never flashes the ink-dark world white", () => {
+  it("the sacrifice holds and shakes on the Afterimage's split", () => {
     const cast = fx('shadow', 5, 3);
     const hit = juiceFrame({ t: 5 + CUT + 0.01, fx: [cast] }, 1);
     expect(hit.hold).toBeGreaterThan(0);
     expect(Math.hypot(hit.dx, hit.dy)).toBeGreaterThan(0);
-    expect(hit.flash).toBe(0);
   });
 
-  it("a Rip's detonations shake as its chain reaches each one", () => {
+  it("a Rip's detonations hold as its chain reaches each one", () => {
     const last = { ...fx('detonate', 3, 5), order: 4, weight: 3 };
-    expect(juiceFrame({ t: 3.05, fx: [last] }, 1).flash).toBe(0);
-    expect(juiceFrame({ t: ripBurstAt(3, 4) + 0.01, fx: [last] }, 1).flash).toBe(1);
+    expect(juiceFrame({ t: 3.05, fx: [last] }, 1).hold).toBe(0);
+    expect(juiceFrame({ t: ripBurstAt(3, 4) + 0.01, fx: [last] }, 1).hold).toBeGreaterThan(0);
   });
 
   it('stacks trauma: two heavy hits shake harder than one', () => {
@@ -74,10 +71,10 @@ describe('ripcord juice', () => {
     expect(amp(two)).toBeGreaterThan(amp(one));
   });
 
-  it('motion 0 gives no offset, no hold and no flash', () => {
+  it('motion 0 gives no offset and no hold', () => {
     const s = { t: 5.26, fx: [fx('shadow', 5, 3), fx('kill', 5.25, 2), fx('boss', 4.06, 6)] };
-    expect(juiceFrame(s, 1).flash).toBe(1); // positive baseline
-    expect(juiceFrame(s, 0)).toEqual({ dx: 0, dy: 0, hold: 0, flash: 0 });
+    expect(juiceFrame(s, 1).hold).toBeGreaterThan(0); // positive baseline
+    expect(juiceFrame(s, 0)).toEqual({ dx: 0, dy: 0, hold: 0 });
   });
 
   it('the live camera freezes instantly and catches up smoothly', () => {

@@ -2,9 +2,9 @@ import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { motionScale } from '../../../core/feel';
 import type { State } from '../sim/game';
 import { layout, tapAction, type Layout } from './layout';
-import { ivory } from './art';
 import { RipAudio } from './audio';
 import { JuiceCamera } from './juice';
+import { createFlashGuard } from './guard';
 import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
@@ -28,6 +28,7 @@ export class Renderer implements GameRenderer {
   private insets = NO_INSETS;
   private motion = 1;
   private juice = new JuiceCamera();
+  private guard = createFlashGuard();
   private send?: (a: unknown) => void;
   private view?: Layout;
   /** Options on the open offer (0 = none). */
@@ -114,6 +115,7 @@ export class Renderer implements GameRenderer {
     this.stage = undefined;
     this.lastFrame = undefined;
     this.rite.dispose();
+    this.guard.dispose();
     releaseFoes();
     disposeHud();
     this.canvas.removeEventListener('pointerdown', this.tap);
@@ -129,8 +131,8 @@ export class Renderer implements GameRenderer {
   }
   /** Pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline) → gore decals → Rite back
    *  (scorch, the kill chain) → boss, foes, hero (clipped above the deck) → gore → Rite front (strikes, the Rip, the
-   *  cut) → Rite light → painter front → the juice flash. Nothing the viewer watches is drawn at screen resolution. */
-  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number, flash: number) {
+   *  cut) → Rite light → painter front. Nothing the viewer watches is drawn at screen resolution. */
+  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,
       painter = this.painter;
     if (!st || !painter) return;
@@ -184,13 +186,6 @@ export class Renderer implements GameRenderer {
     rite.front();
     rite.light();
     painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);
-    if (flash > 0) {
-      // The weight-3 impact flash, in the stage (already × motion).
-      g.globalAlpha = 0.45 * flash;
-      g.fillStyle = ivory;
-      g.fillRect(0, 0, st.stage.w, st.stage.h);
-      g.globalAlpha = 1;
-    }
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     // (and the reel tease's slow push on him)
@@ -239,7 +234,7 @@ export class Renderer implements GameRenderer {
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
     const ft = fraction / 30;
     const t = state.t + ft;
-    // Shake and flash land on the presented contacts (the sim's kill time is the wind-up's start).
+    // Shake lands on the presented contacts (the sim's kill time is the wind-up's start).
     // (the Afterimage's frozen poses are not hits: no beats for them)
     const j = this.juice.frame({ t, fx: juiceBeats(state.fx, (this.lastFrame?.swings ?? []).filter((st) => !isRitePose(st))) }, this.motion, performance.now() / 1000);
     const view = this.camView(l, w, h);
@@ -267,7 +262,7 @@ export class Renderer implements GameRenderer {
     })));
     // Deck's tease lives on the hero's halo (soul tint, a notch per rune, a flash on the landing).
     teaseHalo(rigOptions, state, t, this.motion);
-    this.drawWorld(g, state, frame, view, dpr, j.flash);
+    this.drawWorld(g, state, frame, view, dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);
@@ -304,6 +299,8 @@ export class Renderer implements GameRenderer {
         k,
       );
     }
+    // The photosensitivity guard holds the presented frame (world and HUD) to its luma limits.
+    this.guard.apply(c, g, [view.top * dpr, view.bottom * dpr], performance.now() / 1000);
     this.audio.tick(state);
   }
 }

@@ -38,6 +38,11 @@ Music racer (formerly "Wattsurf"; `core/renames.ts` migrates saves/history/tunin
   spectrogram of the song ahead (`bakeSpectrum`: 24 bins × 20 Hz over the window, a texture), shipped beat wave,
   phrase ripple, VU ladders on the shoulders, an iris portal per phrase that opens over the last ~110 m, speaker-cone
   ribs every 8 m in tunnels pumping on the kick. No walls / pylons / arches / tubes.
+  Tunable `roadPulse` (in development, off): the road drawn from the song at each point's own time (`bakeOnsets`, 60 Hz
+  RGBA: kick / snare / hat envelopes + bass), so a kick lands as the ship crosses it: kick rungs across the lanes
+  (flaring under the ship, red in the build), hat dashes on the lane lines, seams flashing on strong snares, VU bars on
+  the shoulders (lows left, highs right), sheen swelling with the bass, lane glow ducking on the kick and flooding on
+  the drop; replaces the beat ring. Prebuild bakes both textures in one step.
   `ribbons.ts` (art pass, ships r1f3 / r1f4): additive ribbons trailing the engines, drawn by a 40 Hz history of their
   band's hits (Lancer: lows + mids, plus round white sparks off both wing tips on each new hat; Manta: inner lows, outer
   hats in white). Lancer's nose is 20 % shorter ahead of the cockpit (4.2 m vs Triad 3.2 m) so it hides less road.

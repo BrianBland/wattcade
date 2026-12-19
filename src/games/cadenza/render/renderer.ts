@@ -183,7 +183,7 @@ export class CadenzaRenderer implements GameRenderer {
     if (!w) return;
     if (w.trackMeshes) disposeObjects(w.trackMeshes);
     if (w.blocks) disposeObjects(w.blocks.group);
-    if (w.obsidian) w.obsidian.dispose(); else w.spec?.tex.dispose();
+    if (w.obsidian) w.obsidian.dispose(); else { w.spec?.tex.dispose(); w.spec?.ons.dispose(); }
     w.stageObj?.dispose();
   }
 
@@ -406,7 +406,7 @@ export class CadenzaRenderer implements GameRenderer {
     U.uBuild.value = phase === 'build' ? Math.min(1, Math.max(0, since / Math.max(1, zone.t1 - zone.t0))) : 0;
     U.uFlash.value = opening ? Math.exp(-since * 1.8) * fx * preFx.flashScale : 0;
     this.stage?.update({ p, phase, since, onsets: t.onsets, stretch: s.cityStretch ?? 1 });
-    this.obsidian?.update(p);
+    this.obsidian?.update(p, !!s.roadPulse);
 
     // craft on the (banked) track
     const dCraft = path.distAt(p);

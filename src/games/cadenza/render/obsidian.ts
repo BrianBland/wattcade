@@ -39,7 +39,7 @@ export function bakeSpectrum(path: Path, fromS: number, toS: number): { tex: THR
 
 const DECL = /* glsl */ `
 uniform sampler2D uSpec; uniform float uSpecFrom; uniform float uSpecRows; uniform float uNow;
-uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec3 uLive;
+uniform vec4 uKickD; uniform vec4 uKickA; uniform vec2 uRip; uniform vec3 uLive; uniform vec4 uRings;
 float spec(float x, float t) { return texture2D(uSpec, vec2(x, ((t - uSpecFrom) * ${HZ.toFixed(1)} + 0.5) / uSpecRows)).r; }
 float bin(float i) { return (clamp(i, 0.0, 23.0) + 0.5) / 24.0; }
 float kicks(float rel, float k) { vec4 q = exp(-abs(vec4(rel) - uKickD) * k) * uKickA; return (q.x + q.y + q.z + q.w) * step(-6.0, rel); }
@@ -81,12 +81,11 @@ void main() {
   // glass panel joints: the deck stays black near the ship, but you see it move
   c += white * etch(fract(m / 12.0 + 0.5) - 0.5, 0.004) * inLane * 0.10 * (1.0 - smoothstep(40.0, 120.0, rel));
   // the shipped beat wave: one soft ring of light runs forward from the craft on every beat; phrase ripple
-  float wave = exp(-abs(m - (uCraftM + uBeatAge * 70.0)) * 0.6) * exp(-uBeatAge * 1.6) * uMotion;
+  float wave = exp(-abs(rel - uRings.x) * 0.6) * uRings.y; // ring offsets and gains are worked out once a frame (uRings)
   c += mix(uAcc, vec3(1.0), 0.25) * wave * 0.3;
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
-  float dropAge = -log(max(uFlash, 0.002)) / 1.8;
-  c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(m - (uCraftM + 6.0 + dropAge * 140.0)) * 0.3) * step(0.002, uFlash) * min(1.0, uFlash * 3.0) * 1.6;
+  c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
   gl_FragColor = vec4(mix(c, uFog, fogF(vDepth)), 1.0);
 }`;
 const LADDER_FS = VARY + /* glsl */ `
@@ -154,6 +153,8 @@ export class ObsidianTrack {
     uSpec: { value: null as THREE.Texture | null }, uSpecFrom: { value: 0 }, uSpecRows: { value: 1 }, uNow: { value: 0 },
     uKickD: { value: new THREE.Vector4(999, 999, 999, 999) }, uKickA: { value: new THREE.Vector4() },
     uRip: { value: new THREE.Vector2(999, 0) }, uLive: { value: new THREE.Vector3() },
+    /** Beat ring (offset ahead of the craft m, gain) and drop ring (offset, gain). */
+    uRings: { value: new THREE.Vector4(999, 0, 999, 0) },
   };
   private gates: Array<{ d: number; o: THREE.Object3D; open: { value: number } }> = [];
   private cones: THREE.InstancedMesh; private coneInfo: THREE.InstancedBufferAttribute; private coneFirst = NaN;
@@ -258,7 +259,10 @@ export class ObsidianTrack {
     }
     let ph = -1; for (const x of t.phrases) { if (x > p) break; if (x > 1) ph = x; }
     if (ph >= 0) { const age = p - ph; u.uRip.value.set(path.distAt(ph) - craft + age * 160, Math.exp(-age * 1.1)); } else u.uRip.value.set(999, 0);
-    const B = U.uBands.value, H = U.uHits.value, beat = U.uBeat.value;
+    const B = U.uBands.value, H = U.uHits.value, beat = U.uBeat.value, ba = U.uBeatAge.value, fl = U.uFlash.value;
+    // the beat ring runs forward at 70 m/s fading; the drop's white ring races out at 140 m/s while the flash decays
+    const dropAge = -Math.log(Math.max(fl, 0.002)) / 1.8;
+    u.uRings.value.set(ba * 70, Math.exp(-ba * 1.6) * U.uMotion.value, 6 + dropAge * 140, fl >= 0.002 ? Math.min(1, fl * 3) * 1.6 : 0);
     u.uLive.value.set(Math.min(1, 0.55 * B.x + 0.6 * H.x + 0.12 * beat), Math.min(1, 0.55 * B.y + 0.6 * H.y + 0.12 * beat), Math.min(1, 0.55 * B.z + 0.6 * H.z + 0.12 * beat));
     // gates open over the last ~110 m
     for (const g of this.gates) {

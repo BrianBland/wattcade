@@ -112,7 +112,15 @@ export type Strike = {
   combo?: number;
 };
 
-/** Where a sim enemy stands in the world this frame and how it is reacting. */
+/** Presentation-only bodies the run places between sim foes so the blade connects about every 1.5 s: weak fodder
+ *  that scurries or flies at the hero, and breakable props standing on platform tops. Never sim enemies: no score, no
+ *  trainer effect, deterministic from the level seed and world x. */
+export type FodderKind = 'rat' | 'crow' | 'imp' | 'doll' | 'beetle' | 'novice';
+export type PropKind = 'urn' | 'candelabra' | 'crate' | 'reliquary' | 'skulls' | 'lantern' | 'pew' | 'gargoyle';
+
+/** Where a sim enemy stands in the world this frame and how it is reacting. A placement with a NEGATIVE id and
+ *  `fodder` or `prop` set is presentation-only (Run places it; Impact draws it and may give it a light strike;
+ *  `kind` is then only a fallback look for drawers that ignore the new fields). */
 export type FoeReaction = 'idle' | 'advance' | 'attack' | 'flinch' | 'launched' | 'dead';
 export type FoePlace = {
   id: number;
@@ -127,6 +135,10 @@ export type FoePlace = {
   vx?: number;
   vy?: number;
   spin?: number;
+  /** Presentation-only fodder (negative id): what scurries or flies at the hero. */
+  fodder?: FodderKind;
+  /** Presentation-only breakable prop (negative id) standing on a platform top. */
+  prop?: PropKind;
 };
 
 export type Camera = {

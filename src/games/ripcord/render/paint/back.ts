@@ -1,5 +1,5 @@
 // Everything behind the level: the far plate (sky, horizon and the dead god, which looms larger as the ride goes on),
-// drifting cloud wisps, the mid plate, procedural near silhouettes, and haze between each depth. Each layer is a cached
+// the mid plate, procedural near silhouettes, and haze between each depth. Each layer is a cached
 // canvas mirrored end to end (seamless), blitted per frame at whole art pixels.
 import type { Stage } from '../run/types';
 import { MANIFEST, farOf, midOf } from './art';
@@ -37,7 +37,6 @@ export class Backdrop {
   private mid = new CanvasCache(3);
   private near = new CanvasCache(3);
   private sky = new CanvasCache(3);
-  private clouds = new CanvasCache(3);
 
   draw(g: G, s: Stage, v: View, scene: Scene, progress: number, t: number, m: number) {
     const ph = playH(s);
@@ -51,28 +50,27 @@ export class Backdrop {
     if (fm && fimg) {
       const bucket = Math.round(progress * 6) / 6;
       const grow = fm.god ? 1 + GOD_GROW * bucket : 1;
-      const k = ((s.h * 1.12) / fm.h) * grow;
+      const k = ((s.h * (fm.god ? 0.98 : 1.12)) / fm.h) * grow;
       const W = Math.round(fm.w * k),
         H = Math.round(fm.h * k);
       const key = scene.set + '|' + W + 'x' + H;
       const c = this.far.get(key) ?? this.far.set(key, mirrored(fimg, W, H, true));
       const [gx, gy] = fm.god ?? [0.5, 0.5];
-      let y0 = fm.god ? ph * 0.34 - gy * H : (s.h - H) / 2;
+      // the god sits high in the sky band, above the mid skyline; the plate's horizon colour fills below it
+      let y0 = fm.god ? ph * 0.27 - gy * H : (s.h - H) / 2;
       y0 += camY * 0.035;
-      y0 = Math.min(0, Math.max(s.h - H, y0));
-      loop(g, c, -camX * par.far - (gx * W - s.w * 0.6), y0, s.w);
+      y0 = Math.min(0, fm.god ? y0 : Math.max(s.h - H, y0));
+      loop(g, c, -camX * par.far - (gx * W - s.w * 0.62), y0, s.w);
+      const yb = Math.round(y0 + H);
+      if (yb < s.h) {
+        g.fillStyle = this.horizon(c);
+        g.fillRect(0, yb, s.w, s.h - yb);
+      }
     } else this.skyFill(g, s, scene);
 
     // cloud wisps drift across the sky (outdoor) or smoke drifts under the vault (indoor)
-    if (scene.look.outdoor) {
-      const cl = this.cloudStrip(scene, s);
-      g.globalAlpha = 0.5;
-      loop(g, cl, -camX * (par.far + 0.02) - t * 4 * (m || 0.3), ph * 0.06 + camY * 0.05, s.w);
-      g.globalAlpha = 1;
-    }
-
     // haze over the horizon
-    this.band(g, look.fog, 0, 0.32, Math.round(ph * 0.3), Math.round(ph * 0.75), s.w);
+    this.band(g, look.fog, 0, 0.24, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
 
     // --- mid plate ---
     const mm = MANIFEST.sets[scene.set].mid;
@@ -81,7 +79,7 @@ export class Backdrop {
     if (mm && mimg) {
       const key = scene.set;
       const c = this.mid.get(key) ?? this.mid.set(key, mirrored(mimg, mm.w, mm.h, false));
-      midBottom = Math.round(ph + ph * 0.06 + camY * 0.26);
+      midBottom = Math.round(ph * 1.2 + camY * 0.26);
       const y0 = midBottom - mm.h;
       loop(g, c, -camX * par.mid, y0, s.w);
       if (midBottom < s.h) {
@@ -110,6 +108,27 @@ export class Backdrop {
     // the drop into the dark under the level
     this.band(g, look.abyss, 0, 0.85, Math.round(ph * 0.62), s.h - Math.round(ph * 0.62), s.w);
     void NEAR_W;
+  }
+
+  private horizons = new WeakMap<Canvas, string>();
+  /** The colour along a plate's bottom row (what continues below it). */
+  private horizon(c: Canvas): string {
+    let h = this.horizons.get(c);
+    if (!h) {
+      const d = c.getContext('2d')!.getImageData(0, c.height - 1, Math.min(64, c.width), 1).data;
+      let r = 0,
+        gg = 0,
+        b = 0;
+      const n = d.length / 4;
+      for (let i = 0; i < d.length; i += 4) {
+        r += d[i];
+        gg += d[i + 1];
+        b += d[i + 2];
+      }
+      h = `rgb(${Math.round(r / n)},${Math.round(gg / n)},${Math.round(b / n)})`;
+      this.horizons.set(c, h);
+    }
+    return h;
   }
 
   /** Vertical alpha band of colour c from a0 (top) to a1 (bottom). */
@@ -144,48 +163,11 @@ export class Backdrop {
     g.drawImage(c, 0, 0);
   }
 
-  private cloudStrip(scene: Scene, s: Stage): Canvas {
-    const key = scene.district + s.h;
-    const hit = this.clouds.get(key);
-    if (hit) return hit;
-    const W = 768,
-      H = Math.round(s.h * 0.5);
-    const c = makeCanvas(W, H),
-      g = ctx2d(c);
-    const r = rng(hashKey(key));
-    const [shadow, body, rim] = scene.look.cloud;
-    for (let i = 0; i < 26; i++) {
-      const cx = r() * W,
-        cy = H * (0.1 + r() * 0.75),
-        len = 30 + r() * 120,
-        th = 2 + Math.round(r() * 4);
-      for (const dx of [0, -W, W]) {
-        // a long thin wisp: body with a rim on top and shadow below, ragged ends
-        for (let x = 0; x < len; x++) {
-          const k = Math.sin((x / len) * Math.PI);
-          const hh = Math.max(1, Math.round(th * k + (r() < 0.2 ? 1 : 0)));
-          const X = Math.round(cx + x + dx),
-            Y = Math.round(cy + Math.sin(x * 0.05 + i) * 2);
-          g.fillStyle = shadow;
-          g.fillRect(X, Y + 1, 1, hh);
-          g.fillStyle = body;
-          g.fillRect(X, Y, 1, Math.max(1, hh - 1));
-          if (k > 0.35 && (x + i) % 3) {
-            g.fillStyle = rim;
-            g.fillRect(X, Y - 1, 1, 1);
-          }
-        }
-      }
-    }
-    return this.clouds.set(key, c);
-  }
-
   dispose() {
     this.far.clear();
     this.mid.clear();
     this.near.clear();
     this.sky.clear();
-    this.clouds.clear();
   }
 }
 

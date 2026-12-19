@@ -14,21 +14,22 @@ export class Atmosphere {
   private glows = new CanvasCache(24);
   private misc = new CanvasCache(12);
 
-  /** Additive glow sprite: a soft disc of colour c, radius 32 px (scaled at draw). */
-  private glow(c: string): Canvas {
-    const hit = this.glows.get(c);
+  /** Additive glow sprite: a soft disc of colour c, radius 32 px (scaled at draw); `soft` has no hot core. */
+  private glow(c: string, soft = false): Canvas {
+    const key = c + (soft ? 's' : '');
+    const hit = this.glows.get(key);
     if (hit) return hit;
     const S = 64,
       cv = makeCanvas(S, S),
       g = cv.getContext('2d')!;
     const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-    gr.addColorStop(0, rgba(mix(c, '#ffffff', 0.35), 0.9));
-    gr.addColorStop(0.18, rgba(c, 0.55));
+    gr.addColorStop(0, soft ? rgba(c, 0.45) : rgba(mix(c, '#ffffff', 0.35), 0.9));
+    gr.addColorStop(0.18, rgba(c, soft ? 0.36 : 0.55));
     gr.addColorStop(0.5, rgba(c, 0.16));
     gr.addColorStop(1, rgba(c, 0));
     g.fillStyle = gr;
     g.fillRect(0, 0, S, S);
-    return this.glows.set(c, cv);
+    return this.glows.set(key, cv);
   }
 
   private shaft(c: string): Canvas {
@@ -236,7 +237,7 @@ export class Atmosphere {
       k *= 0.85 + 0.15 * f;
     }
     g.globalAlpha = Math.min(1, k * 0.8);
-    g.drawImage(this.glow(L.c), x - R, y - R, R * 2, R * 2);
+    g.drawImage(this.glow(L.c, L.kind === 'window'), x - R, y - R, R * 2, R * 2);
   }
 
   private weather(g: G, s: Stage, scene: Scene, camX: number, camY: number, t: number, m: number, speed: number) {

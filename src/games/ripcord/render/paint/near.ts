@@ -42,11 +42,12 @@ function inks(look: Look): Ink {
   };
 }
 
-/** Draw f at x and its wrapped twins so the strip loops. */
-function wrap(x: number, w: number, f: (x: number) => void) {
-  f(x);
-  if (x + w > NEAR_W) f(x - NEAR_W);
-  if (x < 0) f(x + NEAR_W);
+/** Draw f at x and its wrapped twins so the strip loops; every twin gets the same random stream. */
+function wrap(x: number, w: number, r: Rng, f: (x: number, r: Rng) => void) {
+  const seed = Math.floor(r() * 2147483647);
+  f(x, rng(seed));
+  if (x + w > NEAR_W) f(x - NEAR_W, rng(seed));
+  if (x < 0) f(x + NEAR_W, rng(seed));
 }
 
 function chain(g: G, k: Ink, x: number, y0: number, len: number) {
@@ -64,6 +65,7 @@ function column(g: G, k: Ink, x: number, w: number, top: number, base: number, r
   // fluting: rim light down the lit side, a dark groove
   rect(g, k.rim, x, top + 6, 1, base - top - 10);
   for (let fx = x + 3; fx < x + w - 2; fx += 4) rect(g, k.dark, fx, top + 8, 1, base - top - 16);
+  for (let y = top + 14; y < base - 8; y += 9) rect(g, k.dark, x, y, w, 1); // drums
   // capital and abacus
   rect(g, k.body, x - 3, top - 4, w + 6, 5);
   rect(g, k.rim2, x - 3, top - 4, w + 6, 1);
@@ -189,12 +191,39 @@ function girder(g: G, k: Ink, x0: number, x1: number, y: number) {
   for (let x = x0, i = 0; x < x1 - 8; x += 8, i++) line(g, k.body, x, i % 2 ? y + 2 : y + 9, x + 8, i % 2 ? y + 9 : y + 2);
 }
 
-function pipeRun(g: G, k: Ink, x: number, top: number, base: number, w: number) {
+function pipeRun(g: G, k: Ink, x: number, top: number, base: number, w: number, r: Rng) {
+  // a round pipe: lit flank, body, shadowed flank; flanges, a valve wheel and a glowing gauge
   rect(g, k.body, x, top, w, base - top);
-  rect(g, k.rim, x, top, 1, base - top);
-  for (let y = top + 8; y < base; y += 18) {
-    rect(g, k.body, x - 1, y, w + 2, 2);
-    rect(g, k.trim, x - 1, y, w + 2, 1);
+  rect(g, k.rim2, x + 1, top, 1, base - top);
+  rect(g, k.rim, x + 2, top, 1, base - top);
+  rect(g, k.dark, x + w - 2, top, 2, base - top);
+  for (let y = top + 8; y < base; y += irange(r, 14, 26)) {
+    rect(g, k.body, x - 2, y, w + 4, 3);
+    rect(g, k.trim, x - 2, y, w + 4, 1);
+    for (let bx = x - 1; bx < x + w + 1; bx += 3) rect(g, k.rim2, bx, y + 1, 1, 1);
+  }
+  if (r() < 0.6) {
+    const vy = irange(r, top + 20, base - 30);
+    const cx = x + w + 5;
+    rect(g, k.body, x + w, vy, 5, 2);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      rect(g, k.trim, Math.round(cx + Math.cos(a) * 4), Math.round(vy + Math.sin(a) * 4), 1, 1);
+    }
+    line(g, k.trim, cx - 3, vy, cx + 3, vy);
+    line(g, k.trim, cx, vy - 3, cx, vy + 3);
+  }
+  if (r() < 0.5) {
+    const gy = irange(r, top + 10, base - 20);
+    disc(g, k.body, x - 3, gy, 3);
+    disc(g, k.lit, x - 3, gy, 1.5);
+  }
+  // the pipe turns into the wall at the top: a stepped elbow, lit on its crown
+  if (top > 6) {
+    for (let i = 0; i < 4; i++) {
+      rect(g, k.body, x + i * 2, top - 2 - i, w, 2);
+      rect(g, k.rim2, x + i * 2, top - 2 - i, w, 1);
+    }
   }
 }
 
@@ -254,7 +283,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
       const spring = base - Math.round(h * (style === 'organ' ? 0.72 : 0.55));
       for (let x = 0; x < W; x += bay) {
         const broken = r() < 0.25;
-        wrap(x, bay + colW, (xx) => {
+        wrap(x, bay + colW, r, (xx, r) => {
           const top = broken ? spring + irange(r, 20, 60) : spring;
           column(g, k, xx, colW, top, base, r);
           if (!broken) {
@@ -262,9 +291,35 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
             const ax = xx + colW,
               aw = bay - colW;
             archR(g, k.body, ax - 2, spring + 2, aw + 4, Math.round(aw * 0.55) + 6);
+            // voussoirs: alternating stones around the ring, a lit intrados moulding
+            const R0 = aw / 2 + 2,
+              cxA = ax + aw / 2,
+              cyA = spring + 2 - Math.round(aw * 0.55) - 6 + R0;
+            for (let i = 0; i < 15; i++) {
+              const a0 = Math.PI + (Math.PI * i) / 15,
+                a1 = Math.PI + (Math.PI * (i + 1)) / 15;
+              const col = i % 2 ? k.body : mix(k.body, k.rim, 0.3);
+              for (let rr = R0 - 6; rr < R0; rr++) line(g, col, cxA + Math.cos(a0) * rr, cyA + Math.sin(a0) * rr, cxA + Math.cos(a1) * rr, cyA + Math.sin(a1) * rr);
+            }
             g.globalCompositeOperation = 'destination-out';
             archR(g, '#000', ax + 3, spring + 3, aw - 6, Math.round(aw * 0.5));
             g.globalCompositeOperation = 'source-over';
+            for (let i = 0; i <= 20; i++) {
+              const a = Math.PI + (Math.PI * i) / 20;
+              rect(g, i < 10 ? k.rim2 : k.rim, Math.round(cxA + Math.cos(a) * (aw / 2 - 3)), Math.round(cyA + 1 + Math.sin(a) * (aw / 2 - 3)), 1, 1);
+            }
+            rect(g, k.rim2, cxA - 2, cyA - R0 - 1, 4, 5); // keystone
+            if (style === 'organ') {
+              // a dim rose in the spandrel
+              const sx = ax + aw + colW / 2,
+                sy = spring - Math.round(aw * 0.3);
+              disc(g, k.dark, sx, sy, 7);
+              for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                disc(g, mix(look.glass[i % look.glass.length], k.body, 0.55), sx + Math.cos(a) * 4, sy + Math.sin(a) * 4, 1.6);
+              }
+              disc(g, mix(look.lit[0], k.body, 0.4), sx, sy, 1.5);
+            }
             rect(g, k.body, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 10); // spandrel band
             rect(g, k.rim2, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 1);
             for (let i = 0; i < 9; i++) {
@@ -296,21 +351,21 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
     case 'spires': {
       for (let x = irange(r, 0, 30); x < W; ) {
         const w = irange(r, 22, 44);
-        if (r() < 0.25) wrap(x, 30, (xx) => spireTower(g, k, xx, irange(r, 12, 18), base, r));
-        else wrap(x, w + 6, (xx) => roofHouse(g, k, xx, w, base, r));
+        if (r() < 0.25) wrap(x, 30, r, (xx, r) => spireTower(g, k, xx, irange(r, 12, 18), base, r));
+        else wrap(x, w + 6, r, (xx, r) => roofHouse(g, k, xx, w, base, r));
         x += w + irange(r, 4, 24);
       }
       break;
     }
     case 'rails': {
-      for (let x = 0; x < W; x += 96) wrap(x, 20, (xx) => catenary(g, k, xx + 40, base, Math.round(h * 0.55)));
+      for (let x = 0; x < W; x += 96) wrap(x, 20, r, (xx, r) => catenary(g, k, xx + 40, base, Math.round(h * 0.55)));
       // the wires
       const wy = base - Math.round(h * 0.55) + 5;
       for (let x = 0; x < W; x += 2) rect(g, k.body, x, wy + Math.round(Math.sin((Math.PI * ((x + 56) % 96)) / 96) * 5), 2, 1);
       // a parked train of cage cars, lit slits
       for (let x = 10; x < W - 90; x += irange(r, 150, 260)) {
         const w = irange(r, 70, 110);
-        wrap(x, w, (xx) => {
+        wrap(x, w, r, (xx, r) => {
           rect(g, k.body, xx, base - 34, w, 30);
           rect(g, k.rim, xx, base - 34, w, 1);
           rect(g, k.body, xx + 3, base - 37, w - 6, 3);
@@ -327,7 +382,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
     case 'stalls': {
       for (let x = 0; x < W; ) {
         const w = irange(r, 40, 70);
-        wrap(x, w + 10, (xx) => {
+        wrap(x, w + 10, r, (xx, r) => {
           brokenWall(g, k, xx, w, base - irange(r, 60, 110), base, r, irange(r, 1, 3));
           // an awning and a counter
           const ay = base - irange(r, 26, 36);
@@ -343,8 +398,8 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
     }
     case 'forge': {
       for (let x = 0; x < W; x += irange(r, 60, 110)) {
-        const w = irange(r, 6, 10);
-        wrap(x, w, (xx) => pipeRun(g, k, xx, irange(r, 0, Math.round(h * 0.3)), base, w));
+        const w = irange(r, 7, 12);
+        wrap(x, w + 14, r, (xx, r) => pipeRun(g, k, xx, irange(r, 0, Math.round(h * 0.3)), base, w, r));
       }
       for (let i = 0; i < 4; i++) {
         const y = irange(r, 20, Math.round(h * 0.45));
@@ -363,7 +418,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
     case 'bones': {
       for (let x = 0; x < W; x += irange(r, 70, 120)) {
         const w = irange(r, 14, 22);
-        wrap(x, w, (xx) => skullPillar(g, k, look, xx, w, base - irange(r, 70, Math.round(h * 0.8)), base));
+        wrap(x, w, r, (xx, r) => skullPillar(g, k, look, xx, w, base - irange(r, 70, Math.round(h * 0.8)), base));
       }
       for (let x = 30; x < W; x += irange(r, 80, 140)) cage(g, k, x, irange(r, 20, 60), r);
       break;

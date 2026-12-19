@@ -16,6 +16,7 @@ const PX = Number(q.get('px') ?? 3);
 const prog = Number(q.get('prog') ?? 0.4);
 const insetB = Number(q.get('insetB') ?? 92);
 const reduced = q.get('reducedMotion') === '1';
+const X0 = Number(q.get('x0') ?? 4);
 
 // ---------- a small deterministic sample level (Run's real one replaces it in the game) ----------
 const CH = 24;
@@ -132,7 +133,7 @@ function frame(dt: number) {
     canvas.height = Math.round(h * dpr);
   }
   if (stage.resize(w, h, PX, insetB)) painter.resize(stage.stage);
-  const x = 4 + t * speed;
+  const x = X0 + t * speed;
   const gy = level.groundAt(x + 2);
   if (Number.isFinite(gy)) camY += (gy + 1.6 - camY) * Math.min(1, dt * 2.5);
   const hero: HeroPose = { x, y: Number.isFinite(level.groundAt(x)) ? level.groundAt(x) : camY - 1.6, vx: speed, vy: 0, move: 'run', moveT: (t * 2) % 1, moveS: t % 0.5, grounded: true, lean: 0.1, spin: 0 };

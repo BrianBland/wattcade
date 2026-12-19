@@ -224,8 +224,14 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   } else if (b.kind === 'roof') roofCap(c, b, x0, x1, tL, tR);
   else if (tL === tR) cornice(c, x0, x1, tL, b, b.kind === 'pillar' ? 3 : 2);
   else slopeCap(c, x0, x1, tL, tR);
-  if (shows) underside(c, b, x0, x1, bot);
-  if (shows && (b.kind === 'ledge' || b.kind === 'bridge')) supports(c, b, x0, x1, bot);
+  const crag = shows && b.kind === 'ledge' && b.variant % 2 === 0;
+  if (crag) cragUnder(c, b, x0, x1, bot);
+  else if (shows) underside(c, b, x0, x1, bot);
+  if (shows && !crag && (b.kind === 'ledge' || b.kind === 'bridge')) supports(c, b, x0, x1, bot);
+  if (b.kind !== 'wall' && b.kind !== 'pillar' && !stepped && tL === tR) {
+    crumble(c, x0, tL, 1);
+    crumble(c, x1, tL, -1);
+  }
   void features;
 }
 
@@ -362,6 +368,15 @@ function cornice(c: Ctx, x0: number, x1: number, y: number, b: Solid, over: numb
   }
   // pebbles and grit on the walking line (a lighter speckle reads as a worn top)
   for (let x = x0; x < x1; x += irange(r, 3, 8)) rect(g, look.stone[r() < 0.5 ? 5 : 3], x, y - 1, r() < 0.3 ? 2 : 1, 1);
+  if (c.outdoor || look.key === 'cathedral')
+    for (let x = x0 + 2; x < x1 - 2; x += irange(r, 4, 14)) {
+      if (r() > 0.45) continue;
+      const n = irange(r, 2, 5);
+      for (let i = 0; i < n; i++) {
+        const h = irange(r, 1, 4);
+        rect(g, look.moss[i % 2 ? 2 : 1], x + i, y - h, 1, h);
+      }
+    }
   moss(c, x0, x1, y + 5, b);
   void uc;
 }
@@ -434,6 +449,75 @@ function moss(c: Ctx, x0: number, x1: number, y: number, b: Solid) {
       rect(g, look.stone[5], x, y + len, 1, 1);
     }
     x += w + irange(r, 1, 6);
+  }
+}
+
+/** Knock a ragged notch out of a top corner (dir 1 = left end, -1 = right end) and leave a loose block. */
+function crumble(c: Ctx, x: number, top: number, dir: 1 | -1) {
+  const { g, look, r } = c;
+  const steps = irange(r, 2, 4);
+  g.save();
+  g.globalCompositeOperation = 'destination-out';
+  let w = irange(r, 2, 4);
+  for (let i = 0; i < steps; i++) {
+    const X = dir > 0 ? x - 3 : x + 3 - w;
+    g.fillRect(X, top - 1 + i * 2, w, 2);
+    w = Math.max(1, w - irange(r, 0, 2));
+  }
+  g.restore();
+  // a chipped highlight on the new corner and a loose stone resting at the edge
+  const cx = dir > 0 ? x + 1 : x - 3;
+  rect(g, look.stone[5], cx, top + 2, 2, 1);
+  if (r() < 0.6) {
+    const bx = dir > 0 ? x + irange(r, 2, 6) : x - irange(r, 4, 8);
+    rect(g, look.stone[3], bx, top - 2, 3, 2);
+    rect(g, look.stone[5], bx, top - 2, 2, 1);
+  }
+}
+
+/** A floating ledge's rock: the slab tapers into a jagged crag with stalactites, falling into the dark. */
+function cragUnder(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
+  const { g, look, uc, r } = c;
+  const W = x1 - x0;
+  const maxD = Math.min(uc * 1.8, W * 0.45);
+  const pts: number[] = [x0, bot - 1];
+  const tips: Array<[number, number]> = [];
+  for (let x = x0; x <= x1; x += 2) {
+    const t = (x - x0) / W;
+    const d = maxD * Math.pow(Math.sin(Math.PI * t), 0.65) * (0.55 + 0.45 * r());
+    const spike = r() < 0.12 ? irange(r, 3, 9) : 0;
+    pts.push(x, Math.round(bot + d + spike));
+    if (spike) tips.push([x, Math.round(bot + d + spike)]);
+  }
+  pts.push(x1, bot - 1);
+  g.save();
+  g.beginPath();
+  g.moveTo(pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+  g.closePath();
+  g.clip();
+  g.fillStyle = tilePattern(g, tile(look, 'rubble', -2.5), c.ax, c.ay);
+  g.fillRect(x0, bot - 1, W, Math.ceil(maxD) + 12);
+  const gr = g.createLinearGradient(0, bot, 0, bot + maxD + 10);
+  gr.addColorStop(0, rgba(look.abyss, 0.25));
+  gr.addColorStop(1, rgba(look.abyss, 0.95));
+  g.fillStyle = gr;
+  g.fillRect(x0, bot - 1, W, Math.ceil(maxD) + 12);
+  g.restore();
+  // a rim of light along the lit (left) flank of the crag
+  for (let i = 2; i + 1 < pts.length && pts[i] < x0 + W * 0.45; i += 2) rect(g, look.stone[3], pts[i], pts[i + 1] - 1, 1, 1);
+  rect(g, look.stone[1], x0, bot - 2, W, 2);
+  for (const [x, y] of tips) {
+    rect(g, look.stone[2], x, y - 3, 1, 3);
+    if (r() < 0.3) c.out.anims.push({ kind: 'drip', x: (x - c.ax) / uc, y: (c.ay - y) / uc, w: 0, h: 0.6 + r(), variant: 0, seed: x * 3 });
+  }
+  // chains and roots dangling from the rock
+  for (let x = x0 + 6; x < x1 - 6; x += irange(r, 10, 26)) {
+    if (r() < 0.45) {
+      const len = irange(r, 8, Math.round(uc * 1.6));
+      for (let k = 0; k < len; k += 2) rect(g, look.trim[k % 4 ? 0 : 1], x, bot + k, 1, 2);
+      if (r() < 0.5) rect(g, look.trim[1], x - 1, bot + len, 3, 2);
+    } else if (r() < 0.5) line(g, look.moss[0], x, bot, x + irange(r, -3, 3), bot + irange(r, 6, 18));
   }
 }
 
@@ -534,65 +618,112 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
   void shows;
 }
 
+const ROSE = ['#ff3054', '#ff7a9a', '#ffbf61', '#c0233f', '#ff9a6a', '#dca4ff'];
+
 function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
-  const bodyB = Math.min(bot, top + Math.round(uc * 1.5));
+  const bodyB = Math.min(bot, top + Math.round(uc * 1.55));
   const [t0, t1, t2, t3] = look.trim;
-  // rounded roof
-  rect(g, look.stone[2], x0 + 3, top, x1 - x0 - 6, 1);
-  rect(g, look.stone[3], x0 + 1, top + 1, x1 - x0 - 2, 1);
-  rect(g, look.stone[2], x0, top + 2, x1 - x0, 3);
-  rect(g, look.stone[4], x0 + 3, top, x1 - x0 - 6, 1);
-  for (let x = x0 + 4; x < x1 - 4; x += 5) rect(g, look.stone[1], x, top + 2, 1, 3); // roof ribs
-  rect(g, t1, x0, top + 5, x1 - x0, 2);
-  rect(g, t2, x0, top + 5, x1 - x0, 1);
-  // body panels
+  const iron = [mix(look.stone[0], look.abyss, 0.3), look.stone[0], look.stone[1], look.stone[2], look.stone[3]];
+  const W = x1 - x0;
+  // clerestory roof: a lead-grey barrel with a raised lantern strip, lit along its crown
+  const roofH = Math.max(6, Math.round(uc * 0.26));
+  for (let i = 0; i < roofH; i++) {
+    const inset = Math.max(0, 3 - i);
+    rect(g, i < 2 ? iron[4] : i < 4 ? iron[3] : iron[2], x0 + inset, top + i, W - inset * 2, 1);
+  }
+  rect(g, look.stone[5], x0 + 3, top, W - 6, 1); // the walking crown catches the light
+  for (let x = x0 + 5; x < x1 - 5; x += 6) {
+    rect(g, iron[1], x, top + 2, 1, roofH - 2); // ribs
+    rect(g, iron[4], x + 1, top + 2, 1, 1);
+  }
+  // little vents and a lamp on the roof
+  for (let x = x0 + 10; x < x1 - 10; x += irange(r, 24, 40)) {
+    rect(g, iron[1], x, top - 2, 4, 2);
+    rect(g, t1, x, top - 3, 4, 1);
+  }
+  const beltY = top + roofH;
+  rect(g, t1, x0 - 1, beltY, W + 2, 2);
+  rect(g, t3, x0 - 1, beltY, W + 2, 1);
+  // the body: dark iron panels between brass pilasters
+  const bodyT = beltY + 2;
+  rect(g, iron[1], x0, bodyT, W, bodyB - bodyT);
+  rect(g, iron[2], x0, bodyT, W, 2);
   g.save();
   g.beginPath();
-  g.rect(x0, top + 7, x1 - x0, bodyB - top - 7);
+  g.rect(x0, bodyT, W, bodyB - bodyT);
   g.clip();
-  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'rust' : 'planks', -2), c.ax, c.ay);
-  g.fillRect(x0, top + 7, x1 - x0, bodyB - top - 7);
+  g.globalAlpha = 0.35;
+  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'rust' : 'brass', -3), c.ax, c.ay);
+  g.fillRect(x0, bodyT, W, bodyB - bodyT);
+  g.globalAlpha = 1;
   g.restore();
-  for (let x = x0 + 2; x < x1 - 2; x += 4) rect(g, t0, x, top + 8, 1, 1); // rivets
-  // stained-glass windows, the train's signature
-  const ww = Math.max(6, Math.round(uc * 0.32)),
-    wh = Math.max(10, Math.round(uc * 0.62));
-  const gap = Math.round(ww * 1.9);
-  const wy = top + 9 + wh;
-  for (let x = x0 + Math.round(ww * 0.9); x + ww < x1 - ww * 0.6; x += gap) {
-    lancet(g, t1, x - 1, wy + 1, ww + 2, wh + 2);
-    glassPane(c, x, wy, ww, wh, irange(r, 0, 99));
-    c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy - wh / 2)) / uc, r: 1.3, c: look.glass[0], k: 0.55, kind: 'window', seed: x });
+  // windows: tall arched rose glass with brass frames and a hot core, the train's signature
+  const ww = Math.max(7, Math.round(uc * 0.36)),
+    wh = Math.max(12, Math.round(uc * 0.72));
+  const gap = Math.round(ww * 1.75);
+  const n = Math.max(1, Math.floor((W - ww) / gap));
+  const start = x0 + Math.round((W - (n - 1) * gap - ww) / 2);
+  const wy = bodyT + 4 + wh;
+  for (let i = 0; i < n; i++) {
+    const x = start + i * gap;
+    // pilaster between windows
+    if (i > 0) {
+      const px = x - Math.round((gap - ww) / 2) - 1;
+      rect(g, t0, px, bodyT, 3, bodyB - bodyT - 4);
+      rect(g, t2, px, bodyT, 1, bodyB - bodyT - 4);
+      disc(g, t1, px + 1, bodyT + 3, 1.5);
+    }
+    lancet(g, t0, x - 2, wy + 2, ww + 4, wh + 4);
+    lancet(g, t2, x - 1, wy + 1, ww + 2, wh + 2);
+    glassPane(c, x, wy, ww, wh, x * 31 + b.id, ROSE);
+    rect(g, t1, x - 2, wy + 1, ww + 4, 2); // sill
+    c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy - wh / 2)) / uc, r: 1.25, c: '#ff5a7a', k: 0.5, kind: 'window', seed: x });
   }
-  rect(g, t1, x0, bodyB - 4, x1 - x0, 2);
-  rect(g, t3, x0, bodyB - 4, x1 - x0, 1);
-  rect(g, look.stone[0], x0, bodyB - 2, x1 - x0, 2);
-  // bogies and wheels
-  const wr = Math.max(3, Math.round(uc * 0.17));
-  for (const fx of [0.14, 0.26, 0.74, 0.86]) {
-    const cx = Math.round(x0 + (x1 - x0) * fx);
-    disc(g, look.stone[0], cx, bodyB + wr - 1, wr);
-    disc(g, t0, cx, bodyB + wr - 1, wr - 1);
-    disc(g, look.stone[0], cx, bodyB + wr - 1, wr - 2);
-    rect(g, t2, cx - 1, bodyB + wr - 2, 1, 1);
+  // rivet rows and the lower belt
+  for (let x = x0 + 2; x < x1 - 2; x += 3) {
+    rect(g, iron[4], x, bodyT + 1, 1, 1);
+    rect(g, iron[4], x, bodyB - 7, 1, 1);
   }
-  rect(g, look.stone[0], x0 + 4, bodyB, x1 - x0 - 8, 2);
-  // couplers
-  rect(g, t0, x0 - 4, bodyB - 6, 4, 3);
-  rect(g, t0, x1, bodyB - 6, 4, 3);
-  rect(g, t2, x0 - 4, bodyB - 6, 4, 1);
+  rect(g, t1, x0 - 1, bodyB - 5, W + 2, 2);
+  rect(g, t3, x0 - 1, bodyB - 5, W + 2, 1);
+  rect(g, iron[0], x0, bodyB - 3, W, 3);
+  rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, bodyT, 1, bodyB - bodyT);
+  rect(g, iron[3], x0, bodyT, 1, bodyB - bodyT);
+  // bogies: frames, leaf springs and spoked wheels
+  const wr = Math.max(4, Math.round(uc * 0.2));
+  for (const fx of [0.17, 0.83]) {
+    const cx = Math.round(x0 + W * fx);
+    rect(g, iron[0], cx - wr * 2 - 2, bodyB, wr * 4 + 4, 3);
+    rect(g, t0, cx - wr * 2 - 2, bodyB, wr * 4 + 4, 1);
+    for (const dx of [-wr - 1, wr + 1]) {
+      const wx = cx + dx,
+        wy2 = bodyB + wr + 1;
+      disc(g, iron[0], wx, wy2, wr + 1);
+      disc(g, t0, wx, wy2, wr);
+      disc(g, iron[0], wx, wy2, wr - 1);
+      line(g, t0, wx - wr + 1, wy2, wx + wr - 1, wy2);
+      line(g, t0, wx, wy2 - wr + 1, wx, wy2 + wr - 1);
+      rect(g, t2, wx - 1, wy2 - wr, 2, 1);
+      rect(g, t2, wx, wy2, 1, 1);
+    }
+  }
+  // couplers with a short chain
+  for (const [ex, dir] of [[x0, -1], [x1, 1]] as const) {
+    rect(g, iron[0], ex + (dir < 0 ? -5 : 0), bodyB - 8, 5, 4);
+    rect(g, t1, ex + (dir < 0 ? -5 : 0), bodyB - 8, 5, 1);
+    for (let i = 0; i < 4; i++) rect(g, t0, ex + dir * (5 + i * 2) - (dir < 0 ? 1 : 0), bodyB - 6 + (i % 2), 2, 1);
+  }
 }
 
-/** Stained glass: leaded cells of the district's glass colours, darker toward the bottom, a bright core. */
-function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: number) {
+/** Stained glass: diamond quarries of saturated glass in lead, a trefoil in the head, darker toward the sill,
+ *  a few sparkles where the light is hottest. */
+function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: number, pal: readonly string[] = c.look.glass) {
   const { g, look } = c;
   const r = rng(seed * 977 + 3);
   lancet(g, look.abyss, x, base, w, h);
-  const cell = Math.max(2, Math.round(w / 3));
   g.save();
   g.beginPath();
-  // clip to the lancet shape by drawing it as a path of spans
   const pointH = Math.min(h, w * 0.9);
   for (let yy = 0; yy < h; yy++) {
     let ww = w;
@@ -603,18 +734,39 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
     g.rect(Math.round(x + w / 2 - ww / 2) + 1, base - h + yy, Math.max(0, Math.round(ww) - 2), 1);
   }
   g.clip();
-  for (let yy = base - h; yy < base; yy += cell)
-    for (let xx = x; xx < x + w; xx += cell) {
-      const col = look.glass[Math.floor(r() * look.glass.length)];
-      const dark = (yy - (base - h)) / h;
-      rect(g, mix(col, look.abyss, dark * 0.45), xx, yy, cell, cell);
-      if (r() < 0.25) rect(g, mix(col, '#ffffff', 0.5), xx, yy, 1, 1);
-    }
-  // leading
-  for (let yy = base - h + cell; yy < base; yy += cell) rect(g, look.abyss, x, yy, w, 1);
-  rect(g, look.abyss, Math.round(x + w / 2), base - h, 1, h);
-  // the bright core where light comes through
-  dither(g, '#fff1ce', 0.35, Math.round(x + w / 2 - 1), base - Math.round(h * 0.75), 3, Math.round(h * 0.4));
+  const top = base - h;
+  // two colours per window band, swapped by a seeded choice: reads as a designed panel, not noise
+  const bands = Math.max(2, Math.round(h / 7));
+  for (let i = 0; i < bands; i++) {
+    const y0 = top + Math.round((h * i) / bands),
+      y1 = top + Math.round((h * (i + 1)) / bands);
+    const a = pal[Math.floor(r() * pal.length)],
+      b = pal[Math.floor(r() * pal.length)];
+    const dark = i / bands;
+    for (let yy = y0; yy < y1; yy++)
+      for (let xx = x; xx < x + w; xx++) {
+        // diamond quarries 4 px across
+        const q = ((xx - x + (yy - top)) >> 2) + ((xx - x - (yy - top) + 64) >> 2);
+        const col = q % 2 ? a : b;
+        g.fillStyle = mix(col, look.abyss, dark * 0.5);
+        g.fillRect(xx, yy, 1, 1);
+      }
+  }
+  // lead: the diamond lattice, the mullion and the band bars
+  g.fillStyle = mix(look.abyss, look.stone[1], 0.3);
+  for (let yy = top; yy < base; yy++)
+    for (let xx = x; xx < x + w; xx++) if (((xx - x + (yy - top)) & 3) === 0 && ((yy - top) & 1) === 0) g.fillRect(xx, yy, 1, 1);
+  for (let i = 1; i < bands; i++) g.fillRect(x, top + Math.round((h * i) / bands), w, 1);
+  if (w >= 8) g.fillRect(Math.round(x + w / 2), top + Math.round(pointH * 0.6), 1, h);
+  // trefoil in the head
+  const cy = top + Math.round(pointH * 0.45);
+  if (w >= 7) {
+    disc(g, look.lit[2], x + w / 2, cy, Math.max(1, w * 0.09));
+    disc(g, pal[0], x + w / 2 - w * 0.18, cy + w * 0.12, Math.max(1, w * 0.09));
+    disc(g, pal[1 % pal.length], x + w / 2 + w * 0.18, cy + w * 0.12, Math.max(1, w * 0.09));
+  }
+  // sparkles where the light comes through hottest
+  for (let i = 0; i < Math.max(2, (w * h) / 60); i++) rect(g, '#fff6e0', irange(r, x + 1, x + w - 2), irange(r, top + Math.round(pointH * 0.5), base - Math.round(h * 0.35)), 1, 1);
   g.restore();
 }
 

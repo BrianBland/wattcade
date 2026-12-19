@@ -203,10 +203,11 @@ export class SfRenderer implements GameRenderer {
       this.wings.push(wing); this.scene.add(wing);
     }
     const lift = hangar ? 2 : 1;
-    this.wings.forEach((wing, i) => { wing.visible = i < s.wingmen; wing.scale.setScalar(hangar ? 1 : 0.5); wing.position.set(hx + WING_OFFSETS[i] * lift, hy + (hangar ? 0 : s.lift * 0.6), hz + 3 * lift + (i > 1 ? 4 : 0)); wing.rotation.set(0, craft.rotation.y, hangar ? 0 : s.bank * 0.8 + rollAt((s.roll?.dur ?? 0) / 2 * (i + 1))); });
+    this.wings.forEach((wing, i) => { wing.visible = i < s.wingmen; wing.scale.setScalar(hangar ? 1 : 0.5); wing.position.set(hx + WING_OFFSETS[i] * lift, hy + (hangar ? 0 : s.lift * 0.6 * mScale), hz + 3 * lift + (i > 1 ? 4 : 0)); wing.rotation.set(0, craft.rotation.y, hangar ? 0 : s.bank * 0.8 + rollAt((s.roll?.dur ?? 0) / 2 * (i + 1))); });
     if (s.heavy && !this.heavy) { this.heavy = heavyModel(this.color); this.heavy.scale.setScalar(1.1); this.scene.add(this.heavy); }
     if (this.heavy) { this.heavy.visible = s.heavy; this.heavy.position.set(hx, hy - 1, hz + 9 * lift); this.heavy.rotation.set(0, craft.rotation.y, hangar ? 0 : s.bank * 0.6); this.heavy.scale.setScalar(hangar ? 2 : 1.1); }
-    this.ghosts.forEach((g,i)=>{g.visible=s.dodge>0.12||s.evade>0;g.position.set(s.shipX-s.bank*(i+1)*9,10,s.shipY-50+(i+1)*2);g.rotation.z=s.bank*0.6;g.scale.copy(this.craft!.scale);});
+    // Dodge afterimages are motion streaks: none under reduced motion (the shield ring still flares).
+    this.ghosts.forEach((g,i)=>{g.visible=!reduced&&(s.dodge>0.12||s.evade>0);g.position.set(s.shipX-s.bank*(i+1)*9,10,s.shipY-50+(i+1)*2);g.rotation.z=s.bank*0.6;g.scale.copy(this.craft!.scale);});
     // The shield: a shimmering ring of cells round the ship (gold when ace), brighter under cover and with ride quality.
     this.combat?.update(s, this.lift, this.blizzard, hangar ? null : { x: hx, y: hy + 0.4, z: hz, r: 5 + s.beat * 0.6 + s.dodge * 2 + s.evade * 3,
       color: this.shieldColor.set(s.ace ? '#ffd34d' : '#86e7ff'), alpha: (s.coverLeft > 0 ? 0.6 : 0.12 + s.quality * 0.22) * Math.min(1, s.shield / 40) });

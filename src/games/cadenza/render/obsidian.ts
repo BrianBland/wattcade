@@ -102,9 +102,10 @@ void main() {
   // glass: near-black, a long soft sheen that leans with the curve
   float angle = 1.0 - exp(-max(0.0, vDepth) * 0.08);
   float broad = exp(-abs(x + sin(m * 0.028) * 1.3) * 0.5);
-  vec3 sheen = mix(uAcc, uAcc2, 0.4 + 0.3 * sin(x * 0.67 + m * 0.029));
+  float sw = sin(x * 0.67 + m * 0.029);
+  vec3 sheen = mix(uAcc, uAcc2, mix(0.4 + 0.3 * sw, smoothstep(0.3, 0.7, 0.5 + 0.5 * sw), uPulse)); // pulse: bands of one accent, not their grey average
   // pulse: the bassline down the glass (louder when calm), ducking on the kick, gone in the build's blackout
-  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * ((1.6 + (1.0 - mk) * 1.25) * on.a - 0.4)) * (1.0 - 0.4 * uPulse * uHits.x) * (1.0 - 0.85 * inBuild);
+  vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle) * (1.0 + uPulse * ((1.6 + (1.0 - mk) * 1.25) * on.a - 0.4 + uBands.x * (1.0 - mk))) * (1.0 - 0.4 * uPulse * uHits.x) * (1.0 - 0.85 * inBuild);
   // glass at a grazing angle mirrors the stage's sky (and the drop's flash): the far road melts into the horizon
   float graze = angle * angle * angle;
   c += (uSky * (0.16 + 0.1 * uBands.x) * (1.0 - 0.6 * inBuild) + (uSky + uAcc * 0.5) * uFlash * 0.5) * graze;
@@ -112,7 +113,7 @@ void main() {
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
   // black glass under the ship, the song ahead (pulse: dark through the build's stretch, flooded through the drop's;
   // the shoulders become white VU bars instead, lows left, highs right, with strong snares lighting the whole row)
-  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + 2.2 * inDrop - 0.6 * inBuild) * mix(1.0, mix(3.0, 1.0, mk), uPulse); // calm: the song's spectrum is a soft waterfall in the glass
+  float lanesHeat = 0.10 * smoothstep(6.0, 55.0, rel) * (1.0 + 2.2 * inDrop - 0.6 * inBuild) * mix(1.0, mix(2.0, 1.0, mk), uPulse); // calm: the song's spectrum is a soft waterfall in the glass
   float vu = vuPx ? lv : 0.0;
   float cell = step(0.12, fract(m / 3.2)) * step(0.22, fract(sx * 3.0)); // 3.2 m cells: under 15 a second at drop speed
   float vuTop = vu * 1.15 - 0.05, vuLit = step(sx, vuTop) * cell, vuCap = vuLit * step(vuTop - 0.34, sx); // the top lit cell is a white peak
@@ -136,13 +137,13 @@ void main() {
   // pulse: an ice-white rung across the lanes wherever a kick will land (a sharp edge, a short tail ahead), brightening
   // as it reaches the ship (the moment it plays) and caught under it for a beat; hot orange through the build's
   // stretch (not the gauge's ceiling red). Faded far off, where rungs would shimmer.
-  float rung = smoothstep(0.2, 0.65, on.r);
-  if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.5 + 0.5 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
+  float rung = max(smoothstep(0.2, 0.65, on.r), 0.5 * smoothstep(0.5, 0.9, on.g) * (1.0 - smoothstep(0.1, 0.3, on.a))); // with no bass playing (breaks), snares lay softer rungs
+  if (inBuild > 0.5) { vec4 o0 = ons(vT - ${(1 / ONS_HZ).toFixed(5)}); rung = smoothstep(0.12, 0.4, max(on.r - o0.r, on.g - o0.g)) * (0.35 + 0.65 * bp); } // the build: a thin line at each hit's leading edge, heating up toward the drop
   rung *= inLane * Pk * (1.0 - smoothstep(60.0 - 15.0 * inBuild, 140.0 - 40.0 * inBuild, rel));
-  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), bp), inBuild * 0.85); // white-hot toward the drop
-  c += rungCol * (rung * (0.4 + 0.5 * inDrop + 0.8 * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
+  vec3 rungCol = mix(mix(uAcc, vec3(1.0), 0.75 - 0.35 * inDrop), mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), bp * bp * bp), inBuild * 0.85); // white-hot only near the drop
+  c += rungCol * (rung * (0.4 + 0.5 * inDrop + (0.8 - 0.4 * inBuild) * exp(-rel * 0.35) * uMotion) + uPulse * uHits.x * exp(-abs(rel) * 0.5) * 0.5 * inLane * mk);
   // the drop's stretch floods with colour (clear around the ship), pumping on every kick and breathing with the bass
-  c += mix(uAcc, uAcc2, 0.5) * inDrop * inLane * 0.16 * (0.5 + 0.5 * on.a + 2.5 * on.r * mk) * smoothstep(3.0, 14.0, rel);
+  c += sheen * inDrop * inLane * 0.16 * (0.5 + 0.5 * on.a + 2.5 * on.r * mk) * (1.0 + 1.2 * uHits.x * mk * exp(-rel * 0.03)) * smoothstep(3.0, 14.0, rel);
   c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
   // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
   c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(rel - uRings.z) * 0.3) * uRings.w;
@@ -174,7 +175,7 @@ void main() {
   float dash = step(fract(a * (16.0 + vRing * 16.0) + uTime * (0.4 - vRing * 0.35)), 0.55 + uOpen * 0.4);
   vec3 c = mix(uAcc2, uAcc, vRing * 0.5) * (0.3 + dash * 0.7 + uOpen * 0.7 + uBeat * 0.35);
   // the drop gate's rings run hot with the build, flaring on the snare
-  c = mix(c, mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), vRing * 0.3 + uFill * 0.3) * (0.35 + dash * 0.4 + uFill * 0.6 + uHits.y * 0.5), uDropG);
+  c = mix(c, mix(vec3(1.0, 0.4, 0.1), vec3(1.0, 0.85, 0.6), vRing * 0.3 + uFill * 0.3) * (0.35 + dash * 0.4 + uFill * 0.35 + uHits.y * 0.3), uDropG);
   gl_FragColor = vec4(mix(c, uFog, fogF(vDepth) * (0.7 - 0.4 * uDropG)), 1.0);
 }`;
 const IRIS_BLADE_VS = /* glsl */ `varying vec2 vP; varying float vDepth;
@@ -196,9 +197,9 @@ void main() {
     float cell = step(0.16, cf.x) * step(cf.x, 0.84) * step(0.24, cf.y);
     float lvl = uFill * (0.8 + 0.2 * hash11(col * 3.7 + floor(uTime * 7.5))) + uLive.y * 0.08;
     float lit = step(h, lvl) * cell, top = lit * step(lvl - 0.08, h);
-    vec3 hot = mix(mix(vec3(1.0, 0.4, 0.1), uAcc, 0.2), vec3(1.0, 0.8, 0.55), smoothstep(0.35, 1.0, h));
+    vec3 hot = mix(mix(vec3(1.0, 0.4, 0.1), uAcc, 0.4), vec3(1.0, 0.8, 0.55), smoothstep(0.35, 1.0, h));
     c = hot * lit * (0.5 + 0.5 * uHits.y) + vec3(1.0) * top * 0.7 + vec3(1.0, 0.4, 0.1) * cell * 0.06 + mix(vec3(1.0, 0.4, 0.1), vec3(1.0), 0.5) * lip * 1.5;
-    fade = (1.0 - fogF(vDepth) * 0.5) * (1.0 + 4.0 * uOpen * (1.0 - uOpen)) / (1.0 - uOpen * 0.5); // flares as it bursts
+    fade = (1.0 - fogF(vDepth) * 0.5) * (1.0 + 2.5 * uOpen * (1.0 - uOpen)) / (1.0 - uOpen * 0.5); // flares as it bursts
   }
   gl_FragColor = vec4(c * fade * (1.0 - uOpen * 0.5), 1.0);
 }`;

@@ -1,0 +1,1175 @@
+// The speedrun choreographer (owner: Run). A pure, deterministic controller that keeps ~1.4 s of planned motion
+// ahead of the clock and picks moves like a speedrunner reading the level: it scores every jump, wall-run,
+// chain swing, drop, slide and vault it can land, prefers the high line, hates flat runs in work blocks and
+// lines its arcs up with the foes ahead. Every air move is one ballistic arc under GRAV; dives, double jumps
+// and dashes are impulses. Ground runs are elastic: their speed tracks the rider (sim velocity) so the hero
+// stays near the sim's own position, and only the take-off speed is fixed when a jump is planned.
+import type { HeroPose, Move, Solid } from './types';
+import type { RunLevel } from './level';
+import { TIER } from './level';
+import { arcAt, inside, launchVy, slopeOf, sweep, topAt, type Hit } from './physics';
+import {
+  BODY,
+  DOUBLE_V,
+  GRAV,
+  HALF,
+  HORIZON,
+  JUMP_V,
+  JUMP_VX_MAX,
+  JUMP_VX_MIN,
+  MAX_RUN_EASY,
+  MAX_RUN_WORK,
+  REACH,
+  SLIDE_H,
+  WALL_G,
+  WALL_V,
+} from './tune';
+
+const TAU = Math.PI * 2;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const fr = (n: number) => n - Math.floor(n);
+const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
+const ease = (u: number) => {
+  const q = clamp(u, 0, 1);
+  return q * q * (3 - 2 * q);
+};
+
+/** Which surface of a touching chain holds x. */
+const surfIn = (chain: readonly Solid[], x: number) =>
+  chain.find((c) => x >= c.x0 - 1e-6 && x <= c.x1 + 1e-6) ?? (x < chain[0].x0 ? chain[0] : chain[chain.length - 1]);
+
+type Kind = 'ground' | 'air' | 'wall' | 'ledge' | 'swing';
+export type Seg = {
+  move: Move;
+  kind: Kind;
+  /** Planned seconds (elastic runs: an estimate, they end when x reaches xEnd). */
+  dur: number;
+  x0: number;
+  y0: number;
+  vx: number;
+  vy: number;
+  g: number;
+  surf?: Solid;
+  /** Touching surfaces a ground move flows across (starts with surf). */
+  chain?: readonly Solid[];
+  /** Elastic ground run: ends at this x (Infinity until decided). */
+  xEnd?: number;
+  elastic?: boolean;
+  /** Ledge mantle / hand-plant vault target, and the height a vault's hip clears. */
+  x1?: number;
+  y1?: number;
+  peak?: number;
+  /** Hand-plant vault: x the hips must pass before the drop starts. */
+  xc?: number;
+  /** Swing: anchor, feet radius and θ samples every `sdt` seconds. */
+  ax?: number;
+  ay?: number;
+  r?: number;
+  th?: number[];
+  sdt?: number;
+  spin0: number;
+  spin1: number;
+  /** Spin window inside the segment, as fractions. */
+  sa?: number;
+  sb?: number;
+  /** Strike this move was bent for (intercepts). */
+  strike?: number;
+};
+
+export type Foe = { x: number; y: number };
+export type Drive = {
+  /** Where the sim says the hero is (u), and its speed (u/s). */
+  nominal: number;
+  speed: number;
+  /** 0 = recovery (light, smooth), 1 = hardest work (wild). */
+  intensity: number;
+  foes?: readonly Foe[];
+};
+
+export interface Choreo {
+  /** Advance to render time t and return the pose. */
+  step(t: number, d: Drive): HeroPose;
+  pose(): HeroPose;
+  /** Predicted feet position at time t ≥ now (follows the plan; elastic runs at their current speed). */
+  predict(t: number): { x: number; y: number; grounded: boolean };
+  /** The next ground contact after now, if planned. */
+  landing(): { x: number; y: number; t: number } | null;
+  /** Bend the plan so the blade meets a victim at (x, y) at time `at`. Returns the move used, or null. */
+  attack(id: number, at: number, x: number, y: number, weight: number): Move | null;
+  /** Thrown back by a foe. */
+  knock(): void;
+  /** Start over at x (cold start or seek). */
+  reset(t: number, x: number, speed: number): void;
+  /** For tests: the planned segments from now. */
+  readonly plan: readonly Seg[];
+  readonly t: number;
+}
+
+type Cand = { score: number; build: () => Seg[]; tag: string };
+
+/** Gravity-consistent arc segments for one jump, with optional flip and double jump. */
+function jumpSegs(
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  T: number,
+  flips: number,
+  dbl?: { at: number; vy: number; T2: number; flips: number },
+): Seg[] {
+  const out: Seg[] = [];
+  const air = (move: Move, t0: number, t1: number, ox: number, oy: number, ovy: number, s0 = 0, s1 = 0, sa?: number, sb?: number): Seg => {
+    const p = arcAt(ox, oy, vx, ovy, GRAV, t0);
+    return { move, kind: 'air', dur: t1 - t0, x0: p.x, y0: p.y, vx, vy: p.vy, g: GRAV, spin0: s0, spin1: s1, sa, sb };
+  };
+  if (!dbl) {
+    const apex = vy / GRAV;
+    if (flips > 0 && T > 0.36) {
+      const f0 = clamp(Math.min(apex * 0.6, T * 0.3), 0.06, T - 0.3),
+        f1 = clamp(Math.max(f0 + 0.28 * flips, T * 0.82), f0 + 0.24, T - 0.04);
+      out.push(air('jump', 0, f0, x, y, vy));
+      out.push(air('flip', f0, f1, x, y, vy, 0, TAU * flips));
+      out.push(air('fall', f1, T, x, y, vy));
+    } else {
+      const a = clamp(apex, 0.05, T - 0.05);
+      out.push(air('jump', 0, a, x, y, vy));
+      out.push(air('fall', a, T, x, y, vy));
+    }
+    return out;
+  }
+  out.push(air('jump', 0, dbl.at, x, y, vy));
+  const p = arcAt(x, y, vx, vy, GRAV, dbl.at);
+  const T2 = dbl.T2;
+  const fd = Math.min(T2 - 0.05, dbl.flips ? Math.max(0.3, T2 * 0.55) : Math.min(0.22, T2 * 0.5));
+  out.push(air('double', 0, fd, p.x, p.y, dbl.vy, 0, TAU * dbl.flips));
+  out.push(air('fall', fd, T2, p.x, p.y, dbl.vy));
+  return out;
+}
+
+/** Ground move on a surface (fixed duration) or elastic run. */
+const groundSeg = (
+  move: Move,
+  surf: Solid,
+  x: number,
+  vx: number,
+  dur: number,
+  spin1 = 0,
+  elastic = false,
+  xEnd?: number,
+  chain?: readonly Solid[],
+): Seg => ({
+  move,
+  kind: 'ground',
+  dur,
+  chain: chain ?? [surf],
+  x0: x,
+  y0: topAt(surf, x),
+  vx,
+  vy: 0,
+  g: 0,
+  surf,
+  spin0: 0,
+  spin1,
+  elastic,
+  xEnd,
+});
+
+export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Choreo {
+  let segs: Seg[] = [];
+  let t0 = 0; // start time of segs[0]
+  let now = 0;
+  // Live state of an elastic run (segs[0] when it is one).
+  let gx = 0,
+    gv = 0;
+  let last: HeroPose = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    move: 'run',
+    moveT: 0,
+    moveS: 0,
+    grounded: true,
+    lean: 0,
+    spin: 0,
+  };
+  let drive: Drive = { nominal: 0, speed: 0, intensity: 0.5 };
+  /** Recent decisions (move tags) for anti-repeat. */
+  const history: string[] = [];
+  let groundS = 0; // seconds on the ground since the last air move
+  let stuckS = 0;
+  let decisions = 0;
+  let lean = 0,
+    leanTarget = 0;
+
+  const solidsNear = (x0: number, x1: number) => level.solids(x0, x1);
+
+  // ---------- evaluation ----------
+  function evalSeg(s: Seg, tau: number, live: boolean) {
+    const u = s.dur > 0 ? clamp(tau / s.dur, 0, 1) : 1;
+    let x: number, y: number, vx: number, vy: number, spin: number;
+    switch (s.kind) {
+      case 'ground': {
+        x = live && s.elastic ? gx : s.x0 + s.vx * tau;
+        if (s.xEnd !== undefined && Number.isFinite(s.xEnd)) x = Math.min(x, s.xEnd);
+        const ch = s.chain ?? [s.surf!];
+        x = clamp(x, ch[0].x0, ch[ch.length - 1].x1);
+        const sf = surfIn(ch, x);
+        y = topAt(sf, x);
+        vx = live && s.elastic ? gv : s.vx;
+        vy = slopeOf(sf) * vx;
+        break;
+      }
+      case 'air':
+      case 'wall': {
+        const p = arcAt(s.x0, s.y0, s.kind === 'wall' ? 0 : s.vx, s.vy, s.g, tau);
+        x = p.x;
+        y = p.y;
+        vx = s.kind === 'wall' ? 0 : s.vx;
+        vy = p.vy;
+        break;
+      }
+      case 'ledge': {
+        if (s.peak !== undefined) {
+          // Hand-plant vault: spring up off the hand, carry over the block, drop to the far side.
+          const k = 0.35;
+          const up = u < k ? 1 - (1 - u / k) * (1 - u / k) : 1;
+          const over = u < k ? 0 : (u - k) / (1 - k);
+          x = s.x0 + (s.x1! - s.x0) * over;
+          const fc = s.xc !== undefined ? clamp((s.xc - s.x0) / Math.max(0.05, s.x1! - s.x0), 0, 0.95) : 0;
+          const drop = over <= fc ? 0 : Math.pow((over - fc) / (1 - fc), 2);
+          y = s.y0 + (s.peak - s.y0) * up + (s.y1! - s.peak) * drop;
+          vx = (s.x1! - s.x0) / Math.max(0.05, s.dur);
+          vy = 0;
+          break;
+        }
+        // Pull up first (feet clear the lip), then swing over it.
+        const k = 0.55;
+        const up = u < k ? 1 - (1 - u / k) * (1 - u / k) : 1;
+        const over = u < k ? 0 : ease((u - k) / (1 - k));
+        x = s.x0 + (s.x1! - s.x0) * over;
+        y = s.y0 + (s.y1! + 0.06 - s.y0) * up - 0.06 * over;
+        vx = (s.x1! - s.x0) / Math.max(0.05, s.dur);
+        vy = (s.y1! - s.y0) / Math.max(0.05, s.dur);
+        break;
+      }
+      case 'swing': {
+        const th = s.th!,
+          k = tau / s.sdt!,
+          i = clamp(Math.floor(k), 0, th.length - 2),
+          q = clamp(k - i, 0, 1);
+        const a = th[i] + (th[i + 1] - th[i]) * q;
+        const w = (th[i + 1] - th[i]) / s.sdt!;
+        x = s.ax! + s.r! * Math.sin(a);
+        y = s.ay! - s.r! * Math.cos(a);
+        vx = s.r! * w * Math.cos(a);
+        vy = s.r! * w * Math.sin(a);
+        return { x, y, vx, vy, spin: -a * 0.9, u };
+      }
+    }
+    if (s.sa !== undefined) {
+      const w = clamp((u - s.sa) / Math.max(1e-3, s.sb! - s.sa), 0, 1);
+      spin = s.spin0 + (s.spin1 - s.spin0) * ease(w);
+    } else spin = s.spin0 + (s.spin1 - s.spin0) * (s.kind === 'ground' ? u : ease(u));
+    return { x, y, vx, vy, spin, u };
+  }
+  function endOf(s: Seg) {
+    if (s.kind === 'ground' && s.elastic && s.xEnd !== undefined && Number.isFinite(s.xEnd)) {
+      const x = s.xEnd;
+      return { x, y: topAt(surfIn(s.chain ?? [s.surf!], x), x), vx: s.vx, vy: 0, spin: s.spin1 };
+    }
+    const e = evalSeg(s, s.dur, false);
+    return { x: e.x, y: e.y, vx: e.vx, vy: e.vy, spin: s.spin1 };
+  }
+
+  // ---------- planning helpers ----------
+  const intensity = () => clamp(drive.intensity, 0, 1);
+  /** Take-off speed: the rider's, nudged to close any gap to the sim's own position. */
+  const planSpeed = () => clamp(drive.speed * 1.04 + clamp((drive.nominal - last.x) * 0.3, -3, 3), JUMP_VX_MIN, JUMP_VX_MAX);
+  const maxRun = () => MAX_RUN_EASY + (MAX_RUN_WORK - MAX_RUN_EASY) * intensity();
+
+  /** Continuous ground ahead of x on s: the surfaces it flows onto and where the run must stop. */
+  function groundAhead(s: Solid, x: number) {
+    const near = solidsNear(x - 1, x + 18);
+    let cur = s,
+      edge = s.x1 - HALF;
+    const chain: Solid[] = [s];
+    let blocker: { solid: Solid; kind: 'wall' | 'slide' | 'vault' } | null = null;
+    for (let guard = 0; guard < 4; guard++) {
+      // Obstacles standing on the current surface.
+      for (const o of near) {
+        if (o === cur || chain.includes(o) || o.x0 < Math.max(x, cur.x0) - 0.01 || o.x0 > cur.x1 + 0.05) continue;
+        const base = topAt(cur, o.x0);
+        if (o.bottom >= base + BODY || topAt(o, o.x0) <= base + 0.12) continue;
+        const kind = o.bottom > base + SLIDE_H ? 'slide' : o.top - base <= 1.25 ? 'vault' : 'wall';
+        if (o.x0 - HALF < edge) {
+          edge = o.x0 - HALF;
+          blocker = { solid: o, kind };
+        }
+      }
+      if (blocker) break;
+      // Flow onto a touching surface at the same height.
+      const yEnd = topAt(cur, cur.x1);
+      const next = near.find((n) => n !== cur && Math.abs(n.x0 - cur.x1) < 0.08 && Math.abs(topAt(n, n.x0) - yEnd) < 0.3);
+      if (!next) break;
+      chain.push(next);
+      cur = next;
+      edge = next.x1 - HALF;
+    }
+    return { chain, edge, last: cur, blocker };
+  }
+
+  /** Which surface of a ground chain contains x. */
+  const surfAt = (chain: readonly Solid[], x: number) => chain.find((c) => x >= c.x0 - 1e-6 && x <= c.x1 + 1e-6) ?? chain[chain.length - 1];
+
+  /** Landing follow-up: squash, roll or straight into the run. */
+  function landing(hit: Hit, vxIn: number, vyIn: number): Seg[] {
+    const surf = hit.solid;
+    const roomLeft = Math.min(surf.x1 - HALF, groundAhead(surf, hit.x).edge) - hit.x;
+    if (vyIn < -12.5 && roomLeft > 2.2) {
+      const dur = 0.34;
+      const vx = Math.min(vxIn, roomLeft / dur) * 0.95;
+      return [groundSeg('roll', surf, hit.x, vx, dur, TAU)];
+    }
+    if (vyIn < -7) return [groundSeg('land', surf, hit.x, Math.min(vxIn * 0.85, Math.max(0, roomLeft) / 0.09), 0.09)];
+    return [];
+  }
+  /** After a ground seg list, append the open (undecided) elastic run. */
+  function openRun(surf: Solid, x: number, vx: number, chain?: readonly Solid[]): Seg {
+    return groundSeg('run', surf, clamp(x, surf.x0, surf.x1), vx, 0, 0, true, Infinity, chain);
+  }
+  function finishOn(segsOut: Seg[], hit: Hit, vx: number, vy: number) {
+    const l = landing(hit, vx, vy);
+    segsOut.push(...l);
+    const e = l.length ? endOf(l[l.length - 1]) : { x: hit.x, vx };
+    segsOut.push(openRun(hit.solid, e.x, e.vx));
+    return segsOut;
+  }
+
+  /** Flips for an arc of T seconds at this intensity (deterministic variety). */
+  function flipsFor(T: number, seed: number) {
+    const w = intensity();
+    if (T < 0.42 || w < 0.25) return 0;
+    const r = hash(seed, decisions);
+    if (T > 0.95 && w > 0.7 && r < 0.35) return 2;
+    return r < 0.25 + 0.6 * w ? 1 : 0;
+  }
+
+  /** Every way off the current ground, scored. */
+  function candidates(run: Seg): Cand[] {
+    const S = run.surf!;
+    const xa = run.x0;
+    const va = planSpeed();
+    const w = intensity();
+    const out: Cand[] = [];
+    const ga = groundAhead(S, xa);
+    const edge = ga.edge;
+    const yAt = (x: number) => topAt(surfAt(ga.chain, x), x);
+    const ref = Math.min(...ga.chain.map((c) => c.top));
+    const near = solidsNear(xa - 1, xa + 20);
+    const foes = drive.foes ?? [];
+    const recent = (tag: string) => (history[history.length - 1] === tag ? 0.55 : 0) + (history[history.length - 2] === tag ? 0.25 : 0);
+    const before = groundBefore(run);
+    const runPenalty = (xt: number) => {
+      const s = before + Math.max(0, xt - xa) / Math.max(1, drive.speed || va);
+      return Math.max(0, s - maxRun()) * (2 + 7 * w);
+    };
+    const foeBonus = (lx: number, ly: number) => {
+      let b = 0;
+      for (const f of foes) if (lx > f.x - 2.4 && lx < f.x - 0.3 && Math.abs(ly - f.y) < 0.6) b = Math.max(b, 0.9 * w + 0.2);
+      return b;
+    };
+    const heightScore = (ly: number, y0: number) => {
+      const d = (ly - y0) / TIER;
+      return (d > 0 ? d * (0.55 + 0.55 * w) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
+    };
+    const takeoffs: number[] = [];
+    for (const back of [0, 0.7, 1.6, 2.8, 4.2]) {
+      const xt = edge - back;
+      if (xt >= xa + 0.02) takeoffs.push(xt);
+    }
+    if (!takeoffs.length) takeoffs.push(edge > xa ? Math.max(xa + 0.05, edge) : xa);
+
+    // 1) Jumps (single or double, with flips) onto any surface ahead, including hops along this ground.
+    for (const T of near) {
+      if (T.x1 < xa + 1.0 || T.x0 > xa + 17) continue;
+      const tTop = Math.max(T.top, T.topR ?? T.top);
+      const y0r = yAt(Math.min(edge, Math.max(xa, T.x0)));
+      if (tTop - y0r > 4.2 || tTop - y0r < -4.5 * TIER) continue;
+      const same = ga.chain.includes(T);
+      const lxs: number[] = [];
+      for (const f of [0.55, 1.4, 2.6, 4]) {
+        const lx = T.x0 + f;
+        if (lx < T.x1 - 0.4) lxs.push(lx);
+      }
+      if (T.x1 - T.x0 < 1.3) lxs.push((T.x0 + T.x1) / 2);
+      for (const xt of same ? [Math.min(edge, xa + 0.3 + 0.6 * hash(T.id, decisions)), Math.min(edge, xa + 2.2)] : takeoffs) {
+        const y0 = yAt(xt);
+        const rel = T.x0 < xt + 2 ? [xt + 2.4, xt + 3.4, xt + 4.6] : [];
+        for (const lx0 of same ? [xt + 2.6, xt + 3.6, xt + 4.6] : lxs.concat(rel)) {
+          const lx = lx0;
+          if (lx < xt + 0.9 || lx > T.x1 - 0.3 || lx < T.x0 + 0.3) continue;
+          if (same && lx > edge) continue;
+          const ly = topAt(T, lx);
+          const dx = lx - xt,
+            dy = ly - y0;
+          for (const vx of [va, Math.min(JUMP_VX_MAX, va * 1.2), Math.max(JUMP_VX_MIN, va * 0.85)]) {
+            const vy = launchVy(dx, dy, vx, GRAV);
+            const T1 = dx / vx;
+            let plan: Seg[] | null = null;
+            let tag = 'jump',
+              air = T1,
+              flips = 0;
+            if (vy >= 2.2 && vy <= JUMP_V) {
+              const skip = same ? undefined : ga.chain;
+              let jv = vy;
+              let hit = sweep(near, xt, y0 + 0.001, vx, jv, GRAV, T1 + 0.05, BODY, 1e-4, skip);
+              if (hit && hit.type === 'face') {
+                // Clipped a lip: jump just hard enough to clear it, then see where that lands.
+                const tf = hit.t;
+                const need = (topAt(hit.solid, hit.solid.x0) + 0.06 - y0 + (GRAV * tf * tf) / 2) / tf;
+                if (need > JUMP_V) continue;
+                jv = Math.max(vy, need);
+                hit = sweep(near, xt, y0 + 0.001, vx, jv, GRAV, 2, BODY, 1e-4, skip);
+                if (!hit || hit.type !== 'top' || hit.solid !== T) continue;
+              } else if (!hit || hit.type !== 'top' || hit.solid !== T || Math.abs(hit.x - lx) > 0.25) continue;
+              flips = flipsFor(hit.t, T.id + lx);
+              plan = jumpSegs(xt, y0, vx, jv, hit.t, flips);
+              const vyl = jv - GRAV * hit.t;
+              air = hit.t;
+              plan.push(...finishOn([], hit, vx, vyl));
+              tag = same ? 'hop' : flips ? 'flip' : dy < -1 ? 'drop' : 'jump';
+            } else if (vy > JUMP_V && dy < 4.2) {
+              // Double jump: full first jump, second impulse near its apex.
+              const at = (JUMP_V / GRAV) * 0.82;
+              const p = arcAt(xt, y0, vx, JUMP_V, GRAV, at);
+              const T2 = (lx - p.x) / vx;
+              if (T2 < 0.2) continue;
+              const vy2 = launchVy(lx - p.x, ly - p.y, vx, GRAV);
+              if (vy2 < 2 || vy2 > DOUBLE_V) continue;
+              const h1 = sweep(near, xt, y0 + 0.001, vx, JUMP_V, GRAV, at);
+              if (h1) continue;
+              const hit = sweep(near, p.x, p.y, vx, vy2, GRAV, T2 + 0.05);
+              if (!hit || hit.type !== 'top' || hit.solid !== T || Math.abs(hit.x - lx) > 0.25) continue;
+              flips = w > 0.3 || hash(T.id, 7) < 0.4 ? 1 : 0;
+              plan = jumpSegs(xt, y0, vx, JUMP_V, at, 0, { at, vy: vy2, T2: hit.t, flips });
+              plan.push(...finishOn([], hit, vx, vy2 - GRAV * hit.t));
+              air = at + hit.t;
+              tag = 'double';
+            } else continue;
+            const built = plan;
+            const style = air * (0.35 + 1.3 * w) + (flips ? 0.35 + 0.5 * w : 0) + (tag === 'double' ? 0.05 + 0.15 * w : 0);
+            const calm = (1 - w) * (Math.max(0, air - 0.55) * 0.9 + Math.abs(dy) * 0.12 + flips * 0.4);
+            const score =
+              heightScore(ly, y0) + style - calm + foeBonus(lx, ly) - recent(tag) - runPenalty(xt) + dx * 0.03 - (same ? 0.35 : 0) + (hash(lx * 3.1, T.id + decisions) - 0.5) * 0.35;
+            out.push({ score, tag, build: () => [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), ...built] });
+            break; // one speed per (xt, lx) is enough
+          }
+        }
+      }
+    }
+
+    // 2) Faces ahead: wall-run up and over, or catch the lip and mantle.
+    for (const Wl of near) {
+      const h = Wl.top - yAt(Math.min(edge, Wl.x0));
+      if (h < 0.9 || h > 5.4 || Wl.x0 < xa + HALF - 0.02 || Wl.x0 > edge + HALF + 3.4) continue;
+      if (Wl.x1 - Wl.x0 < 1.0) continue;
+      const fx = Wl.x0;
+      const xts = [edge - 0.9 + HALF, edge - 1.6 + HALF, edge - 2.4 + HALF, xa, edge]
+        .map((x) => Math.min(x, edge, fx - HALF))
+        .filter((x, i, all) => x >= xa - 0.01 && all.indexOf(x) === i);
+      for (const xt of xts) {
+        const y0 = yAt(xt);
+        const vx = clamp(va, 5, 10);
+        const vy = 8.5;
+        const tc = (fx - HALF - xt) / vx;
+        const atWall = tc < 0.035;
+        const pc = atWall ? { x: xt, y: y0, vx: 0, vy: WALL_V - 2 } : arcAt(xt, y0, vx, vy, GRAV, tc);
+        if (!atWall && (pc.y < y0 + 0.15 || pc.y > Wl.top - 0.7)) continue;
+        if (!atWall) {
+          const pre = sweep(near, xt, y0 + 0.001, vx, vy, GRAV, tc + 0.02);
+          if (!pre || pre.type !== 'face' || pre.solid !== Wl) continue;
+        }
+        const wv = Math.max(WALL_V, pc.vy + 2);
+        const reachTop = (wv * wv) / (2 * WALL_G) + pc.y;
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+        if (!atWall) built.push({ move: 'jump', kind: 'air', dur: tc, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
+        let tag = '';
+        if (reachTop > Wl.top + 0.35) {
+          // Run up the face and pop over the lip with speed to spare (onto it, or clean over it).
+          const disc = wv * wv - 2 * WALL_G * (Wl.top + 0.08 - pc.y);
+          const tw = (wv - Math.sqrt(disc)) / WALL_G;
+          const vyTop = wv - WALL_G * tw;
+          for (const pvx of [clamp(va * 0.6, 3.5, 6), 2.6]) {
+            const hit = sweep(near, fx - HALF, Wl.top + 0.08, pvx, vyTop, GRAV, 1.5);
+            if (!hit || hit.type !== 'top' || hit.x < fx + 0.3) continue;
+            const kick = w > 0.45 && hit.t > 0.32 ? TAU : 0;
+            built.push({ move: 'wallrun', kind: 'wall', dur: tw, x0: fx - HALF, y0: pc.y, vx: 0, vy: wv, g: WALL_G, spin0: 0, spin1: 0 });
+            built.push({ move: 'walljump', kind: 'air', dur: hit.t, x0: fx - HALF, y0: Wl.top + 0.08, vx: pvx, vy: vyTop, g: GRAV, spin0: 0, spin1: kick, sa: 0.1, sb: 0.9 });
+            built.push(...finishOn([], hit, pvx, vyTop - GRAV * hit.t));
+            tag = 'wallrun';
+            break;
+          }
+        }
+        if (!tag && reachTop > Wl.top - 1.05) {
+          const yl = Math.min(Wl.top - 0.95, reachTop - 0.05);
+          const disc = Math.max(0, wv * wv - 2 * WALL_G * (yl - pc.y));
+          const tw = Math.max(0.05, (wv - Math.sqrt(disc)) / WALL_G);
+          built.push({ move: 'wallrun', kind: 'wall', dur: tw, x0: fx - HALF, y0: pc.y, vx: 0, vy: wv, g: WALL_G, spin0: 0, spin1: 0 });
+          built.push({ move: 'ledge', kind: 'ledge', dur: 0.2, x0: fx - HALF, y0: yl, x1: fx + 0.45, y1: Wl.top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
+          built.push(openRun(Wl, fx + 0.45, Math.max(4, va * 0.7)));
+          tag = 'ledge';
+        }
+        if (!tag) continue;
+        const score = heightScore(Wl.top, y0) + 0.5 + 0.9 * w - recent(tag) - runPenalty(xt) + (hash(fx, xt) - 0.5) * 0.3;
+        out.push({ score, tag, build: () => built });
+        break;
+      }
+    }
+
+    // 3) Chains over chasms: catch behind the anchor, swing through, release onto the far side.
+    for (const f of level.features(xa + 1.5, xa + 14)) {
+      if (f.kind !== 'chain') continue;
+      const r = f.h + 0.95;
+      const th0 = -0.62;
+      const cx = f.x + r * Math.sin(th0),
+        cy = f.y - r * Math.cos(th0);
+      for (const xt of takeoffs) {
+        if (xt > cx - 1.2) continue;
+        const y0 = yAt(xt);
+        const vx = clamp(va, 6, 11);
+        const vy = launchVy(cx - xt, cy - y0, vx, GRAV);
+        if (vy < 1 || vy > JUMP_V) continue;
+        const tc = (cx - xt) / vx;
+        if (sweep(near, xt, y0 + 0.001, vx, vy, GRAV, tc)) continue;
+        if (inside(near, cx, cy, 0.8)) continue;
+        const vyc = vy - GRAV * tc;
+        const w0 = Math.max(1.6, (vx * Math.cos(th0) + vyc * Math.sin(th0)) / r);
+        const gs = GRAV * 1.6;
+        let best: { th: number[]; rel: number; hit: Hit; rvx: number; rvy: number } | null = null;
+        for (const rel of [0.55, 0.7, 0.85, 0.42]) {
+          const th: number[] = [th0];
+          let a = th0,
+            om = w0;
+          const dt = 1 / 90;
+          let ok = true;
+          while (a < rel) {
+            om += -(gs / r) * Math.sin(a) * dt;
+            if (om < 0.6) {
+              ok = false;
+              break;
+            }
+            a += om * dt;
+            th.push(Math.min(a, rel));
+            if (th.length > 200) {
+              ok = false;
+              break;
+            }
+            const px = f.x + r * Math.sin(a),
+              py = f.y - r * Math.cos(a);
+            if (inside(near, px, py, 0.7)) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) continue;
+          const rx = f.x + r * Math.sin(rel),
+            ry = f.y - r * Math.cos(rel);
+          const rvx = r * om * Math.cos(rel),
+            rvy = r * om * Math.sin(rel);
+          const hit = sweep(near, rx, ry, rvx, rvy, GRAV, 2);
+          if (!hit || hit.type !== 'top' || hit.x < f.x + 1.2) continue;
+          best = { th, rel, hit, rvx, rvy };
+          break;
+        }
+        if (!best) continue;
+        const b = best;
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+        built.push({ move: 'jump', kind: 'air', dur: tc, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
+        const sdt = 1 / 90;
+        built.push({ move: 'swing', kind: 'swing', dur: (b.th.length - 1) * sdt, x0: cx, y0: cy, vx: 0, vy: 0, g: 0, ax: f.x, ay: f.y, r, th: b.th, sdt, spin0: 0, spin1: 0 });
+        const flips = w > 0.35 && b.hit.t > 0.45 ? 1 : 0;
+        const rs = -b.rel * 0.9;
+        built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: b.hit.t, x0: f.x + r * Math.sin(b.rel), y0: f.y - r * Math.cos(b.rel), vx: b.rvx, vy: b.rvy, g: GRAV, spin0: rs, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85 });
+        built.push(...finishOn([], b.hit, b.rvx, b.rvy - GRAV * b.hit.t));
+        const score = heightScore(b.hit.y, y0) + 1.0 + 1.3 * w - recent('swing') - runPenalty(xt) + 0.3;
+        out.push({ score, tag: 'swing', build: () => built });
+        break;
+      }
+    }
+
+    // 4) Walk or hop off the edge onto whatever is below.
+    if (!ga.blocker) {
+      const y0 = yAt(edge);
+      for (const vy of [0, 4.5]) {
+        const vx = Math.max(4, va);
+        const hit = sweep(near, edge, y0 + 0.001, vx, vy, GRAV, 2.5, BODY, 1e-4, ga.chain);
+        if (!hit || hit.type !== 'top') continue;
+        const dy = hit.y - y0;
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, edge, ga.chain)];
+        if (vy > 0) built.push(...jumpSegs(edge, y0, vx, vy, hit.t, flipsFor(hit.t, edge)));
+        else built.push({ move: 'fall', kind: 'air', dur: hit.t, x0: edge, y0, vx, vy: 0, g: GRAV, spin0: 0, spin1: 0 });
+        built.push(...finishOn([], hit, vx, vy - GRAV * hit.t));
+        const score = heightScore(hit.y, y0) - 0.15 + foeBonus(hit.x, hit.y) - recent('fall') - runPenalty(edge) + (dy < -2.5 ? 0.3 * w : 0) + hit.t * 0.4 * w;
+        out.push({ score, tag: 'fall', build: () => built });
+      }
+    }
+
+    // 5) Obstacles on this ground: slide under a beam, vault a low block.
+    if (ga.blocker && ga.blocker.kind !== 'wall') {
+      const o = ga.blocker.solid;
+      const base = topAt(surfAt(ga.chain, o.x0), o.x0);
+      const under = surfAt(ga.chain, o.x1 + 0.6);
+      if (ga.blocker.kind === 'slide' && o.x1 + 0.6 < (ga.chain[ga.chain.length - 1].x1 - 0.3)) {
+        const x0 = Math.max(xa, o.x0 - 0.9),
+          len = o.x1 + 0.5 - x0;
+        if (x0 < o.x0 - 0.25) {
+          const vx = Math.max(6.5, va);
+          const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, x0, ga.chain)];
+          const sSurf = surfAt(ga.chain, x0);
+          built.push(groundSeg('slide', sSurf, x0, vx, len / vx));
+          built.push(openRun(under, x0 + len, vx));
+          out.push({ score: 0.7 + 0.4 * w - recent('slide') - runPenalty(x0), tag: 'slide', build: () => built });
+        }
+      }
+      if (ga.blocker.kind === 'vault') {
+        // Clear both corners of the block by a hair, land wherever that carries us.
+        for (const back of [1.0, 1.6, 2.4]) {
+          const xt = Math.max(xa, o.x0 - HALF - back);
+          if (xt > o.x0 - HALF - 0.45) continue;
+          const y0 = topAt(surfAt(ga.chain, xt), xt);
+          const vx = Math.max(6.5, va);
+          const ta = (o.x0 - HALF - xt) / vx,
+            tb = (o.x1 + HALF - xt) / vx;
+          const lift = o.top + 0.08 - y0;
+          const vy = Math.max((lift + (GRAV * ta * ta) / 2) / ta, (lift + (GRAV * tb * tb) / 2) / tb) + 0.2;
+          if (vy > JUMP_V) continue;
+          const hit = sweep(near, xt, y0 + 0.001, vx, vy, GRAV, 1.5, 0.5, 1e-4, ga.chain);
+          if (!hit || hit.type !== 'top' || hit.x < o.x1 - 0.1) continue;
+          const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+          built.push({ move: 'vault', kind: 'air', dur: hit.t, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
+          built.push(...finishOn([], hit, vx, vy - GRAV * hit.t));
+          out.push({ score: 0.6 + 0.3 * w - recent('vault') - runPenalty(xt) + base * 0, tag: 'vault', build: () => built });
+          break;
+        }
+        // Too close for a running vault: plant a hand on it and spring over.
+        const xt = Math.max(xa, Math.min(edge, o.x0 - HALF - 0.05));
+        const y0 = topAt(surfAt(ga.chain, xt), xt);
+        for (const past of [1.0, 1.5, 2.2]) {
+          const x1 = o.x1 + past;
+          const landS = ga.chain.find((c) => x1 >= c.x0 + 0.1 && x1 <= c.x1 - 0.1);
+          if (!landS) continue;
+          const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+          const dur = 0.2 + (x1 - xt) / Math.max(7, va);
+          built.push({ move: 'vault', kind: 'ledge', dur, x0: xt, y0, x1, y1: topAt(landS, x1), peak: o.top + 0.12, xc: o.x1 + HALF + 0.02, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
+          built.push(openRun(landS, x1, Math.max(5, va * 0.8), ga.chain.slice(ga.chain.indexOf(landS))));
+          out.push({ score: 0.3 + 0.2 * w - recent('vault') - runPenalty(xt), tag: 'vault', build: () => built });
+          break;
+        }
+      }
+    }
+
+    // 6) A power slide or a forward roll along open ground: momentum moves that break up a long run.
+    {
+      const v = Math.max(6, va);
+      for (const [move, dur, spin] of [
+        ['slide', 0.42, 0],
+        ['roll', 0.36, TAU],
+      ] as const) {
+        const xt = Math.min(edge, xa + 0.4 + 0.8 * hash(xa, decisions + 3));
+        const len = v * dur;
+        if (xt + len > edge - 0.6 || (ga.blocker && xt + len > ga.blocker.solid.x0 - HALF - 1.2)) continue;
+        const surf = surfAt(ga.chain, xt);
+        if (xt + len > surf.x1 - 0.05) continue;
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+        built.push(groundSeg(move, surf, xt, v, dur, spin));
+        built.push(openRun(surf, xt + len, v, ga.chain.slice(ga.chain.indexOf(surf))));
+        const score = -0.2 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + (hash(xt, 11) - 0.5) * 0.2;
+        out.push({ score, tag: move, build: () => built });
+      }
+    }
+
+    // 7) Keep running on flowing ground (the anti-flat penalty keeps this short in work).
+    if (ga.chain.length > 1 || edge - xa > 3) {
+      // Leave a run-up before the edge so the next decision still has take-off choices.
+      const target = Math.min(ga.chain.length > 1 ? ga.chain[0].x1 : edge - 3.2, xa + Math.max(1.5, (drive.speed || va) * maxRun() * 0.8));
+      if (target > xa + 0.8) {
+        const s2 = surfAt(ga.chain, target);
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, Math.min(target, edge), ga.chain)];
+        built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain.slice(ga.chain.indexOf(surfAt(ga.chain, built[0].xEnd!)))));
+        out.push({ score: -0.25 - runPenalty(target) * 1.2 + (1 - w) * 0.6 - recent('run') * 0.3, tag: 'run', build: () => built });
+      }
+    }
+    return out;
+  }
+
+  /** Emergency exit when nothing scores: any jump (or double) from where the hero stands that lands ahead. */
+  function rescue(run: Seg): Seg[] | null {
+    const S = run.surf!;
+    const ga = groundAhead(S, run.x0);
+    const near = solidsNear(run.x0 - 2, run.x0 + 24);
+    for (const xt of [Math.max(run.x0, ga.edge), run.x0]) {
+      const y0 = topAt(surfAt(ga.chain, xt), xt);
+      for (const vy1 of [JUMP_V, 9, 6])
+        for (const vx of [7, 9, 5, 11, 3.5, 13, 2])
+          for (const vy2 of [0, DOUBLE_V, 7]) {
+            const out: Seg[] = [groundSeg('run', S, run.x0, vx, 0, 0, true, xt, ga.chain)];
+            let hit: Hit | null;
+            if (!vy2) {
+              hit = sweep(near, xt, y0 + 0.001, vx, vy1, GRAV, 3, BODY, 1e-4, ga.chain);
+              if (!hit || hit.type !== 'top' || hit.x < xt + 0.5) continue;
+              out.push(...jumpSegs(xt, y0, vx, vy1, hit.t, 0));
+              out.push(...finishOn([], hit, vx, vy1 - GRAV * hit.t));
+            } else {
+              const at = (vy1 / GRAV) * 0.8;
+              if (sweep(near, xt, y0 + 0.001, vx, vy1, GRAV, at, BODY, 1e-4, ga.chain)) continue;
+              const p = arcAt(xt, y0, vx, vy1, GRAV, at);
+              hit = sweep(near, p.x, p.y, vx, vy2, GRAV, 3);
+              if (!hit || hit.type !== 'top' || hit.x < xt + 0.5) continue;
+              out.push(...jumpSegs(xt, y0, vx, vy1, at, 0, { at, vy: vy2, T2: hit.t, flips: 0 }));
+              out.push(...finishOn([], hit, vx, vy2 - GRAV * hit.t));
+            }
+            if (clear(out, false)) return out;
+          }
+    }
+    // Last resort: run up whatever face is ahead and haul over its lip, however tall.
+    const xa = run.x0;
+    const faces = near.filter((q) => q.x0 > xa - 0.01 && q.x0 - HALF <= Math.max(xa, ga.edge) + 0.6 && q.x1 - q.x0 > 0.8).sort((a, b) => a.x0 - b.x0);
+    for (const Wl of faces) {
+      const xt = clamp(Wl.x0 - HALF, xa, Math.max(xa, ga.edge));
+      const y0 = topAt(surfAt(ga.chain, xt), xt);
+      const top = topAt(Wl, Wl.x0);
+      if (top < y0 + 0.5 || top > y0 + 8) continue;
+      const x1 = Math.min(Wl.x1 - HALF, Wl.x0 + 0.45);
+      const yl = Math.max(y0, top - 0.95);
+      const out: Seg[] = [groundSeg('run', S, xa, Math.max(4, planSpeed()), 0, 0, true, xt, ga.chain)];
+      if (yl > y0 + 0.05) out.push({ move: 'wallrun', kind: 'ledge', dur: 0.12 + (yl - y0) * 0.075, x0: xt, y0, x1: xt, y1: yl, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
+      out.push({ move: 'ledge', kind: 'ledge', dur: 0.22, x0: xt, y0: yl, x1, y1: top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
+      out.push(openRun(Wl, x1, Math.max(4, planSpeed() * 0.7)));
+      if (clear(out, false)) return out;
+    }
+    return null;
+  }
+
+  /** Body height used for clearance checks by move: tucked in the air, low in slides and rolls. */
+  const bodyFor = (m: Move) =>
+    m === 'slide' || m === 'roll' ? 0.42 : m === 'vault' ? 0.5 : m === 'flip' || m === 'double' || m === 'ledge' ? 0.55 : m === 'run' || m === 'sprint' || m === 'wallrun' ? BODY - 0.08 : 0.7;
+  /** Sample a planned move list and refuse any that passes through the level. */
+  function clear(list: readonly Seg[], strict = true) {
+    const lo = list[0].x0 - 2;
+    let hi = lo + 4;
+    for (const q of list) hi = Math.max(hi, q.x0 + 6, Number.isFinite(q.xEnd ?? NaN) ? q.xEnd! + 2 : 0);
+    const near = solidsNear(lo, hi + 14);
+    for (const q of list) {
+      const body = bodyFor(q.move);
+      if (q.kind === 'ground' && q.elastic) {
+        const end = Number.isFinite(q.xEnd!) ? q.xEnd! : q.x0;
+        const ch = q.chain ?? [q.surf!];
+        for (let x = q.x0; x <= end + 1e-6; x += 0.2) {
+          const hitS = inside(near, x, topAt(surfIn(ch, x), x) + 0.002, body, 0.06, 0.3);
+          if (hitS) {
+            debug?.(`  run ${q.move} x${x.toFixed(2)} into ${hitS.id}`);
+            return false;
+          }
+        }
+        continue;
+      }
+      const n = Math.max(2, Math.ceil(q.dur * 90));
+      for (let k = 1; k <= n; k++) {
+        const e = evalSeg(q, (q.dur * k) / n, false);
+        const hitS = inside(near, e.x, e.y + 0.002, body, 0.06, q.kind === 'ground' ? 0.3 : 0);
+        if (hitS) {
+          debug?.(`  ${q.move} at ${e.x.toFixed(2)},${e.y.toFixed(2)} into ${hitS.id}`);
+          return false;
+        }
+      }
+    }
+    // Never land with no run-up in front of something low: it could only be cleared from a standstill.
+    const tail = list[list.length - 1];
+    if (strict && tail.kind === 'ground' && tail.elastic && !Number.isFinite(tail.xEnd!)) {
+      const ga = groundAhead(tail.surf!, tail.x0);
+      if (ga.blocker && ga.blocker.kind !== 'wall' && ga.blocker.solid.x0 - HALF - tail.x0 < 1.15) {
+        debug?.(`  lands ${tail.x0.toFixed(2)} before ${ga.blocker.solid.id}`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Decide the open run at the end of the plan. Returns false when stuck. */
+  function decide(): boolean {
+    const run = segs[segs.length - 1];
+    if (!run || run.kind !== 'ground' || !run.elastic || Number.isFinite(run.xEnd!)) return true;
+    if (run === segs[0]) run.x0 = gx; // the hero is already partway along it
+    decisions++;
+    const cands = candidates(run).sort((a, b) => b.score - a.score);
+    let best: Cand | null = null;
+    let built: Seg[] | null = null;
+    let pass = 0;
+    for (const c of cands.slice(0, 30).concat(cands.slice(0, 30))) {
+      // Second pass: accept a landing short of a low block (the next decision can still hop it).
+      const strict = !best && built === null && cands.indexOf(c) >= 0 && pass++ < Math.min(30, cands.length);
+      const b = c.build();
+      const ok = clear(b, strict);
+      debug?.(`cand ${c.tag} ${c.score.toFixed(2)} ${ok ? 'ok' : 'blocked'} from ${run.x0.toFixed(2)}`);
+      if (ok) {
+        best = c;
+        built = b;
+        break;
+      }
+    }
+    if (!built) {
+      stuckS += 1 / 30;
+      if (stuckS < 0.35) {
+        run.xEnd = Math.max(run.x0, groundAhead(run.surf!, run.x0).edge);
+        run.xEnd = Number.isFinite(run.xEnd) ? run.xEnd : run.x0;
+        // Mark as a temporary stop: re-decided next frame.
+        (run as Seg & { stop?: boolean }).stop = true;
+        return false;
+      }
+      built = rescue(run);
+      if (!built) return false;
+    }
+    stuckS = 0;
+    history.push(best?.tag ?? 'rescue');
+    if (history.length > 6) history.shift();
+    // The first built seg replaces the open run (same surface/start, now with an end).
+    const head = built[0];
+    run.xEnd = head.xEnd;
+    run.move = head.move;
+    run.chain = head.chain;
+    segs.push(...built.slice(1));
+    return true;
+  }
+
+  /** Estimated start time of segment i. */
+  function startOf(i: number) {
+    let t = t0;
+    for (let k = 0; k < i; k++) t += durOf(segs[k], k === 0);
+    return t;
+  }
+  function durOf(s: Seg, live: boolean) {
+    if (s.kind === 'ground' && s.elastic) {
+      const x = live ? gx : s.x0;
+      const v = Math.max(0.8, live ? Math.max(gv, drive.speed * 0.8) : Math.max(s.vx, drive.speed * 0.8));
+      const end = Number.isFinite(s.xEnd!) ? s.xEnd! : x;
+      return Math.max(0, end - x) / v + (live ? now - t0 : 0);
+    }
+    return s.dur;
+  }
+
+  /** Seconds the hero will already have spent on the ground when this run starts. */
+  function groundBefore(run: Seg) {
+    const i = segs.indexOf(run);
+    if (i <= 0) return groundS;
+    let g = 0;
+    for (let k = i - 1; k >= 0; k--) {
+      const p = segs[k];
+      if (p.kind !== 'ground' || p.move === 'slide' || p.move === 'roll' || p.move === 'dash') break;
+      g += k === 0 ? groundS + durOf(p, true) - (now - t0) : durOf(p, false);
+    }
+    return g;
+  }
+
+  function extend() {
+    for (let guard = 0; guard < 6; guard++) {
+      const L = segs[segs.length - 1] as (Seg & { stop?: boolean }) | undefined;
+      if (!L || L.kind !== 'ground' || !L.elastic) return;
+      if (L.stop) {
+        // Waiting at an edge: retry once the hero has arrived there.
+        if (segs.length !== 1 || gx < L.xEnd! - 0.05) return;
+        L.stop = false;
+        L.xEnd = Infinity;
+      }
+      if (Number.isFinite(L.xEnd!)) return;
+      if (segs.length > 1 && startOf(segs.length - 1) > now + HORIZON) return;
+      if (!decide()) return;
+    }
+  }
+
+  function enter(i: number, at: number) {
+    // segs[0] finished at time `at`; begin the next one.
+    const prev = segs.shift()!;
+    t0 = at;
+    const s = segs[0];
+    if (!s) {
+      const e = endOf(prev);
+      const surf = level.solids(e.x - 0.5, e.x + 0.5).find((q) => e.x >= q.x0 && e.x <= q.x1 && Math.abs(topAt(q, e.x) - e.y) < 0.3);
+      if (surf) segs.push(openRun(surf, e.x, e.vx));
+      else segs.push(...fallFrom(e.x, e.y, e.vx, e.vy));
+    }
+    const cur = segs[0];
+    if (cur.kind === 'ground') {
+      gx = cur.x0;
+      gv = prev.kind === 'ground' ? (prev.elastic ? gv : prev.vx) : cur.vx;
+    }
+    if (prev.kind !== 'ground') groundS = 0;
+    else if (prev.move !== 'slide' && prev.move !== 'roll') groundS += prev.elastic ? 0 : prev.dur;
+    void i;
+  }
+  /** Fall from a point until something catches the hero (used when a plan runs out mid-air). */
+  function fallFrom(x: number, y: number, vx: number, vy: number): Seg[] {
+    const near = solidsNear(x - 2, x + 20);
+    const hit = sweep(near, x, y, vx, vy, GRAV, 4);
+    if (!hit || hit.type !== 'top') {
+      // Nothing below: glide forward onto the highest ground ahead (should never happen in a valid level).
+      const s = near.filter((q) => q.x1 > x + 1).sort((a, b) => a.x0 - b.x0)[0] ?? near[0];
+      return [openRun(s, Math.max(s.x0, Math.min(s.x1, x + 1)), Math.max(4, vx))];
+    }
+    return [{ move: 'fall', kind: 'air', dur: hit.t, x0: x, y0: y, vx, vy, g: GRAV, spin0: 0, spin1: 0 }, ...finishOn([], hit, vx, vy - GRAV * hit.t)];
+  }
+
+  function advance(t: number) {
+    let guard = 0;
+    while (guard++ < 40) {
+      const s = segs[0];
+      if (!s) return;
+      if (s.kind === 'ground' && s.elastic) {
+        // An undecided run may only go as far as open ground allows (never into a wall).
+        const end = Number.isFinite(s.xEnd!) ? s.xEnd! : Math.max(gx, groundAhead(s.surf!, gx).edge);
+        let tc = Math.max(now, t0);
+        while (tc < t - 1e-9) {
+          const dt = Math.min(1 / 60, t - tc);
+          const next = segs[1];
+          // Speed spring: the rider's speed, nudged toward the sim's own position; blend to the take-off speed.
+          const gap = drive.nominal - gx;
+          let target = clamp(drive.speed + clamp(gap * 1.6, -drive.speed * 0.7, 5 + drive.speed * 0.5), 0, 18);
+          if (next && next.kind !== 'ground') {
+            const left = end - gx;
+            const k = clamp(1 - left / Math.max(0.6, next.vx * 0.25), 0, 1);
+            target = target + (Math.max(next.vx, 0) - target) * k;
+            if (left < 2.5) target = Math.max(target, Math.min(next.vx, 4));
+          } else if (next && next.kind === 'ground' && next.move === 'slide') target = Math.max(target, next.vx * 0.9);
+          gv += (target - gv) * (1 - Math.exp(-7 * dt));
+          if (gv < 0.02 && target < 0.02) gv = 0;
+          const nx = gx + gv * dt;
+          if (nx >= end - 1e-9 && Number.isFinite(s.xEnd!) && !(s as Seg & { stop?: boolean }).stop) {
+            const used = gv > 1e-6 ? (end - gx) / gv : 0;
+            gx = end;
+            tc += used;
+            now = tc;
+            enter(0, tc);
+            break;
+          }
+          gx = Math.min(nx, end);
+          tc += dt;
+          groundS += dt;
+          now = tc;
+        }
+        if (tc >= t - 1e-9) {
+          now = t;
+          return;
+        }
+        continue;
+      }
+      const end = t0 + s.dur;
+      if (t < end) {
+        now = t;
+        return;
+      }
+      now = end;
+      enter(0, end);
+    }
+  }
+
+  function poseAt(): HeroPose {
+    const s = segs[0];
+    if (!s) return last;
+    const tau = Math.max(0, now - t0);
+    const e = evalSeg(s, tau, true);
+    let move = s.move;
+    if (s.kind === 'ground' && s.elastic) move = gv > 10 ? 'sprint' : 'run';
+    const grounded = s.kind === 'ground';
+    // Lean: forward with speed on the ground, into the slope, back on a hard landing.
+    leanTarget = grounded ? clamp(e.vx / 40, -0.1, 0.32) + (move === 'land' ? -0.15 : 0) : clamp(e.vy / 60, -0.25, 0.2);
+    let next: HeroPose['next'];
+    if (segs[1]) {
+      const inS = Math.max(0, startOf(1) - now);
+      next = { move: segs[1].move, inS };
+    }
+    const moveS = s.kind === 'ground' && s.elastic ? Math.max(0, now - t0) : tau;
+    const moveT = s.kind === 'ground' && s.elastic ? fr(moveS * 1.6) : e.u;
+    last = {
+      x: e.x,
+      y: e.y,
+      vx: e.vx,
+      vy: e.vy,
+      move,
+      moveT,
+      moveS,
+      grounded,
+      lean,
+      spin: e.spin % TAU,
+      ...(next ? { next } : {}),
+    };
+    return last;
+  }
+
+  function reset(t: number, x: number, speed: number) {
+    now = t;
+    t0 = t;
+    segs = [];
+    history.length = 0;
+    groundS = 0;
+    const near = level.solids(x - 6, x + 1);
+    // Stand on the highest ground at x, else the nearest ground behind it.
+    let surf: Solid | undefined;
+    for (const s of near) if (x >= s.x0 && x <= s.x1 && (!surf || topAt(s, x) > topAt(surf, x))) surf = s;
+    let sx = x;
+    if (!surf) {
+      surf = near.filter((s) => s.x1 <= x).sort((a, b) => b.x1 - a.x1 || b.top - a.top)[0] ?? near[0];
+      sx = surf ? surf.x1 - HALF - 0.1 : x;
+    }
+    if (!surf) return;
+    // Never start inside something standing on the chosen surface.
+    while (inside(level.solids(sx - 1, sx + 1), sx, topAt(surf, sx) + 0.001) && sx > surf.x0) sx -= 0.3;
+    gx = clamp(sx, surf.x0, surf.x1);
+    gv = speed;
+    segs.push(openRun(surf, gx, speed));
+  }
+
+  function predict(t: number) {
+    if (!segs.length) return { x: last.x, y: last.y, grounded: last.grounded };
+    let ts = t0;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      const live = i === 0;
+      const d = durOf(s, live);
+      if (t <= ts + d || i === segs.length - 1) {
+        const tau = Math.max(0, t - ts);
+        if (s.kind === 'ground' && s.elastic) {
+          const x0 = live ? gx : s.x0;
+          const v = live ? Math.max(gv, drive.speed * 0.8) : Math.max(s.vx, drive.speed * 0.8);
+          const dtau = live ? Math.max(0, t - now) : tau;
+          let x = x0 + v * dtau;
+          if (Number.isFinite(s.xEnd!)) x = Math.min(x, s.xEnd!);
+          const ch = s.chain ?? [s.surf!];
+          x = clamp(x, ch[0].x0, ch[ch.length - 1].x1);
+          return { x, y: topAt(surfIn(ch, x), x), grounded: true };
+        }
+        const e = evalSeg(s, Math.min(tau, s.dur), false);
+        return { x: e.x, y: e.y, grounded: s.kind === 'ground' };
+      }
+      ts += d;
+    }
+    return { x: last.x, y: last.y, grounded: last.grounded };
+  }
+
+  /** Replace the plan from now with `next`, keeping the current state continuous. */
+  function splice(next: Seg[]) {
+    segs = next;
+    t0 = now;
+    const s = segs[0];
+    if (s && s.kind === 'ground') {
+      gx = s.x0;
+      gv = s.elastic ? gv : s.vx;
+    }
+  }
+
+  function attack(id: number, at: number, fx: number, fy: number, weight: number): Move | null {
+    const tau = at - now;
+    if (tau < 0.06 || tau > 0.6) return null;
+    const p = predict(at);
+    const dxp = fx - p.x,
+      dyp = fy - p.y;
+    if (dxp > -0.4 && dxp < REACH + 0.5 && Math.abs(dyp) < 1.0) return null; // the plan already meets it
+    const cur = poseAt();
+    const target = { x: fx - REACH * 0.75, y: fy };
+    const near = solidsNear(cur.x - 2, target.x + 6);
+    const s0 = segs[0];
+    // Same ground, victim ahead: a dash along it.
+    if (cur.grounded && s0?.surf && Math.abs(target.y - cur.y) < 0.35 && target.x > cur.x + 0.3) {
+      const ga = groundAhead(s0.surf, cur.x);
+      if (target.x <= ga.edge) {
+        const v = (target.x - cur.x) / tau;
+        if (v <= 24) {
+          const surf = surfAt(ga.chain, cur.x);
+          const dash = groundSeg('dash', surf, cur.x, v, tau);
+          dash.strike = id;
+          splice([dash, openRun(surfAt(ga.chain, target.x), target.x, Math.max(drive.speed, 6))]);
+          return 'dash';
+        }
+      }
+    }
+    // Air intercept: one impulse onto a ballistic arc that reaches the victim on time.
+    const ix = (target.x - cur.x) / tau;
+    const iy = (target.y + 0.15 - cur.y + (GRAV * tau * tau) / 2) / tau;
+    if (Math.abs(ix) > 20 || iy > JUMP_V + 1 || iy < -26) return null;
+    const hit = sweep(near, cur.x, cur.y + 0.001, ix, iy, GRAV, tau + 1.2);
+    if (hit && hit.t < tau - 0.04 && !(hit.type === 'top' && hit.t > tau * 0.7)) return null;
+    let move: Move = iy < -3 ? (Math.abs(ix) < 4 && cur.y - fy > 1.5 ? 'plunge' : 'dive') : cur.grounded ? 'jump' : iy > 2 ? 'double' : 'dash';
+    if (weight >= 3 && move === 'dive' && cur.y - fy > 2) move = 'plunge';
+    const out: Seg[] = [];
+    if (hit && hit.type === 'top') {
+      out.push({ move, kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0, strike: id });
+      out.push(...finishOn([], hit, Math.max(ix, 3), iy - GRAV * hit.t));
+    } else {
+      // Contact in the air; follow through on the same arc until it lands.
+      const land = sweep(near, cur.x, cur.y + 0.001, ix, iy, GRAV, 3);
+      if (!land || land.type !== 'top') return null;
+      out.push({ move, kind: 'air', dur: land.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0, strike: id });
+      out.push(...finishOn([], land, Math.max(ix, 3), iy - GRAV * land.t));
+    }
+    splice(out);
+    history.push(move);
+    return move;
+  }
+
+  function knock() {
+    const cur = poseAt();
+    const near = solidsNear(cur.x - 6, cur.x + 4);
+    for (const [vx, vy] of [
+      [-3.5, 7],
+      [-1.5, 5],
+      [0, 4],
+    ]) {
+      const hit = sweep(near, cur.x, cur.y + 0.001, vx, vy, GRAV, 1.6);
+      if (!hit || hit.type !== 'top') continue;
+      const out: Seg[] = [{ move: 'fall', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx, vy, g: GRAV, spin0: 0, spin1: -TAU, sa: 0, sb: 1 }];
+      out.push(groundSeg('roll', hit.solid, hit.x, Math.min(2, Math.max(0, hit.solid.x1 - HALF - hit.x) / 0.3), 0.3, 0));
+      out.push(openRun(hit.solid, Math.min(hit.solid.x1, hit.x + 0.6), 2));
+      splice(out);
+      return;
+    }
+  }
+
+  return {
+    step(t, d) {
+      drive = d;
+      if (!segs.length) reset(t, d.nominal, d.speed);
+      if (t < now) t = now; // the presentation clock never runs backwards
+      const dt = t - now;
+      extend();
+      advance(t);
+      extend();
+      const p = poseAt();
+      lean += (leanTarget - lean) * (1 - Math.exp(-10 * dt));
+      p.lean = lean;
+      return p;
+    },
+    pose: () => last,
+    predict,
+    landing() {
+      let ts = t0;
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        const d = durOf(s, i === 0);
+        if (s.kind === 'ground' && (i > 0 || segs[0].kind !== 'ground')) {
+          const x = i === 0 ? gx : s.x0;
+          return { x, y: topAt(surfIn(s.chain ?? [s.surf!], x), x), t: ts };
+        }
+        ts += d;
+      }
+      return null;
+    },
+    attack,
+    knock,
+    reset,
+    get plan() {
+      return segs;
+    },
+    get t() {
+      return now;
+    },
+  };
+}

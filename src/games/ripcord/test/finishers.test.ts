@@ -3,7 +3,7 @@ import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import { layout } from '../render/layout';
-import { terrain } from '../render/terrain';
+import type { Track } from '../render/effects';
 import { effects, MAX_GIBS } from '../render/effects';
 import { hero } from '../render/cast';
 import { FINISHER_S, drawFinisher, haloTeeth, strikeDelay } from '../render/finishers';
@@ -40,6 +40,9 @@ function stateAfterCast(seed: number) {
   s.step(1 + Math.ceil(0.75 * 30)); // the jackpot spins up for jackpotS, then the finisher fires
   return { session: s, snap: s.sim.snapshot() as State };
 }
+
+/** The overlays' floor: a flat street at the old framing (the world draws the real level underneath). */
+const flatTrack = (l: { ground: number }): Track => ({ floor: () => l.ground, solid: () => l.ground, jump: () => 0, top: l.ground });
 
 describe('RIPCORD finishers', () => {
   it('halo teeth fly off on the unclasp and grow back in the aftermath', () => {
@@ -82,7 +85,7 @@ describe('RIPCORD finishers', () => {
         const { g, log } = recorder();
         for (let i = 0; i < 72; i++) {
           const s = as(session.sim.snapshot() as State);
-          const track = terrain(s, l, motion);
+          const track = flatTrack(l);
           drawFinisher(g, s, l, motion, track, 'back');
           hero(g, s, l.W * 0.19, track.floor(0.19), 1, false, 0, motion);
           effects(g, s, l, motion, track);
@@ -104,7 +107,7 @@ describe('RIPCORD finishers', () => {
     const l = layout(820, 1088, { top: 0, right: 0, bottom: 92, left: 0 });
     for (const motion of [1, 0]) {
       const { g, log } = recorder();
-      const track = terrain(s, l, motion);
+      const track = flatTrack(l);
       hero(g, s, l.W * 0.19, track.floor(0.19), 1, false, 0, motion);
       effects(g, s, l, motion, track);
       expect(log.rotates).toBeGreaterThan(0);

@@ -2,12 +2,8 @@ import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { motionScale } from '../../../core/feel';
 import type { State } from '../sim/game';
 import { layout, tapAction, type Layout } from './layout';
-import { ink, ivory } from './art';
+import { ivory } from './art';
 import { RipAudio } from './audio';
-import { terrain } from './terrain';
-import { world } from './world';
-import { hero, bishop } from './cast';
-import { foe } from './foes';
 import { effects } from './effects';
 import { JuiceCamera } from './juice';
 import { drawFinisher } from './finishers';
@@ -17,6 +13,26 @@ import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
+import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
+import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, loadFoeArt, releaseFoes, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { createDirector, type DirFrame, type Director } from './run/director';
+import { actorClip, type CamView } from './run/camera';
+import { overlayMap } from './run/overlay';
+import { PX } from './run/tune';
+
+type Fx = State['fx'][number];
+/** Effects the world now presents itself (Blade's swings, Bestiary's gore, the hero's own knock and roll). */
+const WORLD_FX = new Set(['slash', 'knock', 'roll']);
+/** The fx the 2D overlays still draw: spells, pickups, finishers and the victims they own. */
+function overlayFx(fx: readonly Fx[]): Fx[] {
+  const finishers = new Set<number>();
+  for (const f of fx) if (f.kind === 'rip' || f.kind === 'shadow') finishers.add(f.at);
+  return fx.filter((f) => {
+    if (WORLD_FX.has(f.kind)) return false;
+    if (f.kind === 'kill' || f.kind === 'break') return finishers.has(f.at) || (f as { order?: number }).order !== undefined;
+    return true;
+  });
+}
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -32,6 +48,10 @@ export class Renderer implements GameRenderer {
   private tutor: Coach = createCoach();
   private lobby?: LobbyLayout;
   private endAt = 0;
+  private stage?: PixelStage;
+  private painter?: Painter;
+  private director: Director = createDirector();
+  private lastFrame?: DirFrame;
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
       const b = this.canvas.getBoundingClientRect(),
@@ -66,12 +86,26 @@ export class Renderer implements GameRenderer {
     this.tutor = createCoach();
     host.appendChild(this.canvas);
     this.canvas.addEventListener('pointerdown', this.tap);
+    this.stage = createPixelStage();
+    this.painter = createPainter({ motion: this.motion });
+    this.director = createDirector();
+    setFoeMotion(this.motion);
+    setBossMotion(this.motion);
+  }
+  async ready() {
+    await Promise.all([this.painter?.ready(), loadFoeArt()]);
   }
   setInsets(i: Insets) {
     this.insets = i;
   }
   unmount() {
     this.audio.dispose();
+    this.painter?.dispose();
+    this.stage?.dispose();
+    this.painter = undefined;
+    this.stage = undefined;
+    this.lastFrame = undefined;
+    releaseFoes();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
     this.canvas.width = 0;
@@ -82,6 +116,63 @@ export class Renderer implements GameRenderer {
   ending() {
     this.endAt = performance.now();
     return 9;
+  }
+  /** Pixel stage: painter back → gore decals → boss, foes, hero (clipped above the deck) → gore → painter front. */
+  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
+    const st = this.stage,
+      painter = this.painter;
+    if (!st || !painter) return;
+    if (st.resize(view.w, view.h, view.px, view.h - view.bottom)) painter.resize(st.stage);
+    const g = st.begin();
+    const v = st.view(frame.camera);
+    painter.back(g, frame, state, v.toScreen);
+    drawFoeFx(g, frame, v.u, v.toScreen, 'back');
+    const clip = actorClip(view);
+    g.save();
+    g.beginPath();
+    g.rect(clip.x, clip.y, clip.w, clip.h);
+    g.clip();
+    const at = (x: number, y: number, draw: () => void) => {
+      const [sx, sy] = v.toScreen(x, y);
+      if (sx < -v.u * 6 || sx > st.stage.w + v.u * 6) return;
+      g.save();
+      g.translate(Math.round(sx), Math.round(sy));
+      draw();
+      g.restore();
+    };
+    const boss = state.boss;
+    const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
+    if (frame.boss && boss && (!state.dead || dying)) {
+      let hitAt = -1;
+      for (let i = state.fx.length - 1; i >= 0 && i >= state.fx.length - 8; i--) {
+        const f = state.fx[i];
+        if ((f.kind === 'boss' || ((f.kind === 'kill' || f.kind === 'spell') && f.x >= 0.6)) && f.at <= frame.t) {
+          hitAt = f.at;
+          break;
+        }
+      }
+      const b = frame.boss;
+      at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, bossPoseOf(boss, frame.t, hitAt, -1), v.u));
+    }
+    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, frame, v.u));
+    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.strikes, frame, v.u));
+    g.restore();
+    drawFoeFx(g, frame, v.u, v.toScreen, 'front');
+    painter.front(g, frame, state, v.toScreen);
+    // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
+    target.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (frame.punch > 0.002) {
+      const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
+      const k = 1 + frame.punch;
+      const cx = hx * st.stage.px,
+        cy = hy * st.stage.px;
+      target.save();
+      target.translate(cx, cy);
+      target.scale(k, k);
+      target.translate(-cx, -cy);
+      st.present(target, 0, 0, view.w, view.h, frame.camera);
+      target.restore();
+    } else st.present(target, 0, 0, view.w, view.h, frame.camera);
   }
   render(
     raw: unknown,
@@ -112,59 +203,56 @@ export class Renderer implements GameRenderer {
     this.hasCapture = !!state.capture;
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (l.x || l.y || this.insets.bottom || this.insets.right) {
-      g.fillStyle = ink;
-      if (l.x) g.fillRect(0, 0, l.x, h);
-      if (l.y) g.fillRect(0, 0, w, l.y);
-      if (this.insets.bottom) g.fillRect(0, h - this.insets.bottom, w, this.insets.bottom);
-      if (this.insets.right) g.fillRect(w - this.insets.right, 0, this.insets.right, h);
-    }
-    g.translate(l.x, l.y);
-    g.scale(l.scale, l.scale);
     const { W } = l;
-    // Hitstop holds the render clock on the impact frame; the sim never pauses.
-    const j = this.juice.frame({ t: state.t + fraction / 30, fx: state.fx }, this.motion, performance.now() / 1000);
-    const dt = fraction / 30 - j.hold;
+    // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
+    const ft = fraction / 30;
+    const t = state.t + ft;
+    const j = this.juice.frame({ t, fx: state.fx }, this.motion, performance.now() / 1000);
+    const view: CamView = {
+      w,
+      h,
+      top: l.y + l.world.top * l.scale,
+      bottom: Math.min(h - this.insets.bottom, l.y + l.world.bottom * l.scale),
+      px: PX,
+    };
     const s = {
       ...state,
-      t: state.t + dt,
-      rev: state.rev + (state.cue.moving ? (state.cue.rpm * dt) / 60 : 0),
-      travel: state.travel + dt * state.velocity,
+      t,
+      rev: state.rev + (state.cue.moving ? (state.cue.rpm * ft) / 60 : 0),
+      travel: state.travel + ft * state.velocity,
+      // Foes move with the ground between sim ticks (hounds a little faster).
+      enemies: state.enemies.map((e) => ({ ...e, x: e.x - ft * state.velocity * (e.kind === 'hound' ? 1.18 : 1) })),
     };
-    // The world keeps its own virtual height (see layout.world) and draws only between the strip and the deck.
+    const frame = (this.lastFrame = this.director.frame(s, t, {
+      dt: ft,
+      motion: this.motion,
+      view,
+      shakeX: j.dx * l.scale,
+      shakeY: j.dy * l.scale,
+    }));
+    this.drawWorld(g, state, frame, view, dpr);
+    // 2D overlays (spells, finishers, the sacrifice) in design units, mapped onto the world camera.
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.translate(l.x, l.y);
+    g.scale(l.scale, l.scale);
     const wl: Layout = { ...l, H: l.world.H };
-    const track = terrain(s, wl, this.motion);
+    const ov = overlayMap(frame, s.travel, view, l);
+    const sFx = { ...s, fx: overlayFx(s.fx) };
     g.save();
     g.beginPath();
     g.rect(0, l.world.top, W, l.world.bottom - l.world.top);
     g.clip();
-    if (j.dx || j.dy) {
-      g.fillStyle = ink;
-      g.fillRect(0, l.world.top, W, l.world.bottom - l.world.top);
-      g.translate(j.dx, j.dy);
-    }
-    world(g, s, wl, this.motion, track);
-    drawFinisher(g, s, wl, this.motion, track, 'back');
-    const y = track.floor(0.19),
-      k = Math.min(1.32, (track.top - 99) / 212);
-    if (s.stage.piece === 'mirror') hero(g, s, W * 0.55, track.floor(0.55), 0.88 * k, false, track.jump(0.55));
-    const dying = s.fx.find((f) => f.kind === 'boss' && s.t - f.at < 2.6); // the dismemberment (render/bosses.ts)
-    if (s.stage.boss && (!s.dead || dying)) {
-      const by = track.floor(0.81);
-      bishop(g, W * 0.81, by, s, Math.min(1.35, (by - 154) / 305), this.motion);
-    }
-    for (const e of s.enemies) {
-      const pos = e.x - dt * s.velocity * (e.kind === 'hound' ? 1.18 : 1);
-      const flight = e.kind === 'wraith' ? 52 + 18 * Math.sin(s.t * 4 + e.id) : 0;
-      foe(g, s, e, pos * W, track.floor(pos) - flight, k, track.jump(pos), this.motion);
-    }
-    hero(g, s, W * 0.19, y, k, false, track.jump(0.19), this.motion);
-    effects(g, s, wl, this.motion, track);
-    drawFinisher(g, s, wl, this.motion, track, 'front');
+    g.save();
+    g.translate(ov.b + j.dx, j.dy);
+    g.scale(ov.a, ov.a);
+    drawFinisher(g, sFx, wl, this.motion, ov.track, 'back');
+    effects(g, sFx, wl, this.motion, ov.track);
+    drawFinisher(g, sFx, wl, this.motion, ov.track, 'front');
+    g.restore();
     if (j.flash) {
       g.fillStyle = ivory;
       g.globalAlpha = 0.45 * j.flash;
-      g.fillRect(-j.dx, l.world.top - j.dy, W, l.world.bottom - l.world.top);
+      g.fillRect(0, l.world.top, W, l.world.bottom - l.world.top);
       g.globalAlpha = 1;
     }
     g.restore();

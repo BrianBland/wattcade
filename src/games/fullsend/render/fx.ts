@@ -120,3 +120,18 @@ export function drawStar(g: G, x: number, y: number, t: number, caughtAge = -1) 
   g.closePath(); g.fill();
   g.fillStyle = '#fffbe0'; g.fillRect(Math.round(x - 1), Math.round(y - 1), 2, 2);
 }
+
+/** A clean landing's sparks: a low fan skidding out from the wheels along the road (gold and wider for a perfect one). `age` in seconds. */
+export function drawLandSparks(g: G, x: number, y: number, age: number, perfect: boolean) {
+  const life = perfect ? 0.5 : 0.35;
+  if (age < 0 || age > life) return;
+  const k = age / life, n = perfect ? 12 : 6, reach = perfect ? 34 : 20;
+  g.globalAlpha = 1 - k * k;
+  for (let i = 0; i < n; i++) {
+    const side = i % 2 ? 1 : -1, sp = 0.35 + 0.65 * hash01(i * 7 + 3);
+    const dx = side * reach * sp * (1 - (1 - k) * (1 - k)), dy = -(2 + 9 * hash01(i * 5 + 1)) * Math.sin(k * Math.PI) * sp;
+    g.fillStyle = perfect ? (i % 3 ? '#ffd23b' : '#fffbe0') : (i % 3 ? '#cfe8ff' : '#ffffff');
+    g.fillRect(Math.round(x + dx), Math.round(y - 1 + dy), i % 4 ? 2 : 3, 1 + (i % 2));
+  }
+  g.globalAlpha = 1;
+}

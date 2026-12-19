@@ -19,3 +19,13 @@ export function landSquash(impact: number, bad = false): number {
 export function calmMotion(reducedFlash: boolean, reducedMotion: boolean): boolean {
   return reducedFlash || reducedMotion;
 }
+
+/** How long a call-out's pop-in lasts (s) and how much bigger it starts. */
+export const CALL_POP_S = 0.18, CALL_POP_GAIN = 0.4;
+
+/** Type scale for a call-out `age` seconds old: it lands big and settles to 1 (ease-out), so the grade catches the eye. */
+export function callPop(age: number): number {
+  if (!Number.isFinite(age) || age < 0 || age >= CALL_POP_S) return 1;
+  const k = 1 - age / CALL_POP_S;
+  return 1 + CALL_POP_GAIN * k * k;
+}

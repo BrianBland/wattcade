@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calmMotion, landSquash, SQUASH_FLOOR, SQUASH_MIN_IMPACT } from '../render/feel';
+import { calmMotion, callPop, CALL_POP_GAIN, CALL_POP_S, landSquash, SQUASH_FLOOR, SQUASH_MIN_IMPACT } from '../render/feel';
 
 describe('fullsend render feel', () => {
   it('soft landings and bad numbers leave the rider at rest', () => {
@@ -27,5 +27,14 @@ describe('fullsend render feel', () => {
     expect(calmMotion(false, false)).toBe(false);
     expect(calmMotion(true, false)).toBe(true);
     expect(calmMotion(false, true)).toBe(true);
+  });
+  it('call-outs pop in big and settle to exactly 1', () => {
+    expect(callPop(0)).toBeCloseTo(1 + CALL_POP_GAIN, 6);
+    let prev = callPop(0);
+    for (let a = 0.02; a < CALL_POP_S; a += 0.02) { const v = callPop(a); expect(v).toBeLessThan(prev); expect(v).toBeGreaterThan(1); prev = v; }
+    expect(callPop(CALL_POP_S)).toBe(1);
+    expect(callPop(1)).toBe(1);
+    expect(callPop(-0.1)).toBe(1);
+    expect(callPop(NaN)).toBe(1);
   });
 });

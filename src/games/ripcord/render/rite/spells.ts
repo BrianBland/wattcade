@@ -13,7 +13,7 @@ import { artSprite } from '../rig/foeSprites';
 import { SPECS, lookOf } from '../rig/foeKinds';
 import type { Kind } from '../../sim/types';
 import { beam, blit, bitmap, disc, dith, hasCanvas, line, makeCanvas, px, releaseCanvas, ring, type Bitmap, type Canvas } from './pix';
-import { S, clamp01, easeOut, floorAt, foeById, hash, liveFoes, soulOf, step3, type Ctx, type G } from './ctx';
+import { S, clamp01, easeOut, floorAt, foeById, hash, liveFoes, rise, soulOf, step3, type Ctx, type G } from './ctx';
 
 export type Soul = 'Wolf' | 'Blood' | 'Storm' | 'Bell';
 export type SpellFx = { id: number; at: number; soul: Soul; power: number };
@@ -388,20 +388,20 @@ export class StormSpell extends Spell {
     const out: Array<[number, number, number, number, string]> = [];
     for (const b of this.bolts) {
       const a = c.t - b.at;
-      if (a < 0 || a > 0.2) continue;
-      // the strike's foot lights its victim and the platform round it, not the stage
-      out.push([b.x, b.y + 0.4, this.huge ? 2.6 : 2, (1 - a / 0.2) * 0.75, '#9ff8ff']);
+      if (a < 0 || a > 0.3) continue;
+      // the strike's foot lights its victim and the platform round it, not the stage (climbing in: `rise`)
+      out.push([b.x, b.y + 0.4, this.huge ? 2 : 1.6, Math.min(rise(a), 1 - a / 0.3) * 0.75, '#9ff8ff']);
     }
     return out;
   }
-  /** 0..1 sky flash this frame (the light pass brightens the stage on a strike). */
+  /** 0..1 sky light this frame: once per cast, on its first bolt, a step up and a step down over three frames (never
+   *  a strobe per bolt: iter-3 review #9). */
   flash(t: number) {
-    let k = 0;
-    for (const b of this.bolts) {
-      const a = t - b.at;
-      if (a >= 0 && a < 0.07) k = Math.max(k, 1 - a / 0.07);
-    }
-    return k * (this.huge ? 0.3 : 0.18);
+    let first = Infinity;
+    for (const b of this.bolts) first = Math.min(first, b.at);
+    const a = t - first;
+    if (!(a >= 0 && a < 0.1)) return 0;
+    return (a >= 0.033 && a < 0.066 ? 1 : 0.5) * (this.huge ? 1 : 0.6);
   }
 }
 

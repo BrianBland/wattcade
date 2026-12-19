@@ -47,6 +47,10 @@ export function liveFoes(c: Ctx) {
   const { v } = c;
   return c.frame.foes.filter((p) => p.reaction !== 'dead' && !p.ally && p.x > v.x0 - 0.5 && p.x < v.x1 + 0.5);
 }
+/** 0..1 how far a light lit `q` s ago has climbed: geometric over 0.2 s (six frames at 30 fps), so a light that
+ *  triples a dark stage's mean brightens it ×1.2 a frame, inside the photosensitivity step. Every light that would pop
+ *  on in one frame climbs in on it. */
+export const rise = (q: number) => (q < 0 ? 0 : Math.min(1, (Math.pow(3, (q + 1 / 30) / 0.2) - 1) / 2));
 /** Stepped alpha (full, two thirds, one third): fades stay crisp. */
 export const step3 = (a: number) => (a > 0.7 ? 1 : a > 0.38 ? 0.66 : a > 0.05 ? 0.33 : 0);
 

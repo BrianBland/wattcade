@@ -1,43 +1,67 @@
 // RIPCORD v3 Rite: the Afterimage (the R-paddle sacrifice), performed by the hero. On the `shadow` fx the world freezes
-// (the run director holds: `Rite.holding`) and drains to ink; the hero takes an iaido stance, then flash-steps to every
-// foe on screen (HOP_MIN–HOP_MAX s a hop), cutting each one; where he stood an ink-shadow afterimage of him stays frozen
-// mid-cut (Grok's 50-afterimage poses, re-lit with a soul rim: `inkAtlas`), an ink slash marks the victim, and an ink
-// streak joins the hops. The last step takes him home into a kneel with the sword planted, back to his victims, and
-// nothing moves for the iaido beat. On SPLIT every victim splits at once, colour floods back out of the kneel as a
-// ring, and the afterimages shatter into ink and ash as the ring passes them. Per soul:
-//   Blood = a vermilion moon behind it all, blood rain and a vermilion crescent across each victim on the split.
-//   Storm = thunderheads over the frozen sky; a lightning pillar strikes each afterimage as it shatters.
-//   Wolf  = a pale moon; a ghost hound bursts from each afterimage at the split and bites its victim.
-//   Bell  = the flood's edge is the toll: three rings from the kneel that shatter the afterimages and ring the bells.
+// (the run director holds: `Rite.holding`) and drains to ink in DRAIN_S (a geometric ramp: every frame darkens by the
+// same fraction, inside the photosensitivity step); the hero snaps into an iaido stance for a frame or two and then never
+// stops: HOPS flash-steps of HOP_S each fill the time to the kneel. He crosses from foe to foe (the first pass stops
+// short of each one, facing it; every later pass cuts through to its far side, every second one up in the air over it),
+// gliding the first third of each hop and holding the cut for the rest; where he stood an ink-shadow afterimage of him
+// stays frozen mid-cut (Grok's 50-afterimage poses, re-lit with a soul rim: `inkAtlas`), an ink slash marks the victim,
+// an ink streak joins the hops. One foe in view takes all seven cuts (a criss-cross flurry); none takes them in the air.
+// The last step takes him home into a kneel, sword planted, back to his victims: the iaido beat, KNEEL (≤ 0.25 s), is
+// tension, not a wait: a glint runs down the blade from the guard to the tip, ink ash drifts off him and the
+// afterimages, and two heartbeats (`BEATS`) darken the stage a tenth and swell the kneel's light (the audio thumps on
+// them). On SPLIT every victim splits at once (Bestiary's gore along the cut he gave it) with a bright cut line, blood
+// and ink bursting out, colour floods back out of the kneel in three stepped bands with ink motes riding its front (no
+// rings), and the afterimages shatter as the colour reaches them. Per soul:
+//   Blood = the blood moon (Grok's 54-sky-moons, `skyAtlas`) rises behind it all; blood rain, a crescent on each victim.
+//   Storm = the storm-cloud bank rolls in over the frozen sky while it drains; a forked bolt strikes each afterimage as he
+//           leaves it, and on the split a barrage: a bolt onto every victim (forks, scorch on the floor), the veins of
+//           the clouds lit, a pillar on each afterimage as it shatters.
+//   Wolf  = the gold moon rises; a ghost hound bursts from each afterimage at the split and bites its victim.
+//   Bell  = no sky; the flood rings the bells as it passes them (`kick`).
 // A Quartet (power ≥ 5: four of one soul) leaves an echo afterimage mid-way along every streak, a bigger moon and a
-// heavier flood edge.
-// The hero's place, pose and strikes come from `heroOverride` (index.ts wires it into the frame Run draws).
-import { drawFx } from '../rig/fxAtlas';
+// wider flood front. The hero's place, pose and strikes come from `heroOverride` (index.ts wires it into the frame Run
+// draws). Every light is a dithered pixel pool (`pool.ts`).
+import { drawFx, ditherLevel } from '../rig/fxAtlas';
+import { heroSkeleton } from '../rig/heroPose';
 import type { HeroPose, Strike, StrikeKind } from '../run/types';
-import { FOLLOW, HERO_HITSTOP } from '../run/strikes';
-import { bake, dith, line, px, releaseCanvas, hasCanvas, ring, type Baked, type Material } from './pix';
+import { FOLLOW, HERO_HITSTOP, heroPhase } from '../run/strikes';
+import { dith, hex, line, px } from './pix';
 import { drawInk, drawPose, inkAtlas, type InkSprite, type PoseLook, type PoseName } from './inkAtlas';
-import { boltPath, drawGhostHound } from './spells';
+import { lightField, lightPool } from './pool';
+import { skyAtlas } from './skyAtlas';
+import { boltPath, drawGhostHound, type Scorch } from './spells';
 import { SPECS, lookOf } from '../rig/foeKinds';
 import type { Kind } from '../../sim/types';
-import { S, clamp01, easeOut, floorAt, foeById, hash, soulOf, step3, type Ctx, type G, type RiteFrame } from './ctx';
+import { S, clamp01, easeOut, floorAt, foeById, hash, mix, rise, soulOf, type Ctx, type G, type RiteFrame } from './ctx';
 
-/** The stance before the first step (at least), the per-hop time, the iaido beat, and the split (from the fx). */
-export const DRAW = 0.12,
-  HOP_MIN = 0.06,
-  HOP_MAX = 0.1,
-  KNEEL_MIN = 0.3,
-  KNEEL_MAX = 0.42,
+/** The stance before the first step, the iaido beat (home and still before the split), and the split (from the fx). */
+export const DRAW = 0.05,
+  KNEEL = 0.22,
   SPLIT = 0.92;
-/** Hops at most (more victims share a hop: one cut takes all within its reach). */
-export const MAX_HOPS = 7;
+/** Flash-steps in every sacrifice (more foes than this share a cut; fewer take several), and the time each one takes. */
+export const HOPS = 7;
+export const HOP_S = (SPLIT - DRAW - KNEEL) / HOPS;
+/** Foes in view merge into at most this many cut targets. */
+export const MAX_HOPS = HOPS;
+/** The share of a hop he spends crossing from his last spot (the rest he holds the cut). */
+const GLIDE = 0.35;
 /** The director holds the world until the hero rises out of the kneel. */
 export const RELEASE = SPLIT + 0.16;
-/** The flood crosses the stage's diagonal in this long. */
+/** The ink drain's length (geometric: the same fraction darker every frame) and the flood's (out of the kneel). */
+const DRAIN_S = 0.2;
 const FLOOD_S = 0.3;
+const FLOOD_N = 30;
+/** Heartbeats in the iaido beat (s after the kneel) and how long each darkens the stage (one or two frames). */
+export const BEATS = [0.02, 0.14] as const;
+const BEAT_S = 0.05;
+/** The least time between two strikes of the Storm's barrage (s). */
+const STRIKE_GAP = 0.05;
+/** The moon's rise and the clouds' roll (s from the fire). */
+const RISE_S = 0.5;
+const ROLL_S = 0.25;
 /** How long a sacrifice plays (the rite keeps it until then). */
 export const FINISHER_S = 1.6;
-/** Juice: the sacrifice's impact lands on the split. */
+/** Juice and audio: the sacrifice's impact lands on the split. */
 export const CUT = SPLIT;
 /** Death time of the rank-th victim: all at once on the split (a frame's stagger at most, left to right). */
 export const cutDeath = (at: number, rank: number) => at + SPLIT + Math.min(0.04, rank * 0.008);
@@ -49,8 +73,21 @@ const POSE_OF: Partial<Record<StrikeKind, PoseName>> = { cleave: 'cleave', sweep
 export const DIR_OF: Partial<Record<StrikeKind, number>> = { cleave: -0.85, sweep: 0, thrust: 0.05, uppercut: 0.95, spin: 0.25 };
 /** The ink cut's screen angle on the victim (per kind, for a hero facing +x). */
 const SLASH_ANG: Partial<Record<StrikeKind, number>> = { cleave: 0.95, sweep: 0.12, thrust: 0.05, uppercut: -0.9, spin: -0.3 };
+const INK = '#1a1029';
+/** Where each visit to one foe stands: [height over its feet in its heights (≥ 1: clear over its head), extra
+ *  distance from its body (world units)]. */
+const VISIT: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0.55, 0.6],
+  [1.15, 0.2],
+  [0, 1.6],
+  [0.55, 2],
+  [1.15, 1.4],
+];
 
-type Hop = { at: number; ids: number[]; x: number; y: number; face: 1 | -1; kind: StrikeKind; pose: PoseName; grounded: boolean; fx: number; fy: number };
+/** A round hole in the ink wash (stage px): centre, radius, and how ragged its edge is (px, optional). */
+type Hole = [number, number, number, number?];
+type Hop = { at: number; ids: number[]; x: number; y: number; face: 1 | -1; kind: StrikeKind; pose: PoseName; grounded: boolean; from: { x: number; y: number } };
 /** The world span the camera showed last frame (the director holds it through the sacrifice). */
 type Span = { x0: number; x1: number; y0: number; y1: number };
 type Run = {
@@ -59,12 +96,11 @@ type Run = {
   power: number;
   quad: boolean;
   victims: Array<{ id: number; at: number }>;
+  setCut: (id: number, kind: StrikeKind, dir: number) => void;
   planned: boolean;
   /** Where the hero stood when the world froze (x, y), and the kneel: on the floor under him (kx, floor). */
   home: { x: number; y: number; kx: number; floor: number; grounded: boolean };
   hops: Hop[];
-  hopS: number;
-  draw: number;
   /** Render time the hero is home in the kneel, and the way he faces there (away from his victims). */
   K: number;
   kneelFace: 1 | -1;
@@ -72,9 +108,13 @@ type Run = {
   flood: [number, number];
   moon: [number, number, number] | null;
   shards: Map<number, Shard[]>;
-  drops: number;
+  /** Victims' last seen place (the split's bolts and bursts find them after the gore takes over). */
+  seen: Map<number, { x: number; y: number }>;
+  scorched: Set<number>;
+  /** The flood's pace: its front's radius (stage px) at FLOOD_N + 1 even steps of FLOOD_S, and its band width. */
+  floodTab: { R: number[]; B: number } | null;
 };
-type Shard = { sx: number; sy: number; w: number; h: number; x: number; y: number; vx: number; vy: number; spin: number };
+type Shard = { sx: number; sy: number; w: number; h: number; x: number; y: number; vx: number; vy: number };
 
 /** What `heroOverride` returns: where the hero is, how he stands, and the swing the rig poses him in. */
 export type HeroOverride = { hero: HeroPose; strikes: Strike[] };
@@ -90,45 +130,57 @@ function frozen(id: number, kind: StrikeKind, weight: 1 | 2 | 3, now: number, pa
   return { id, kind, startAt, contactAt: startAt + c, endAt: startAt + c + 2, weight, victims, dead: [], reach, dir: DIR_OF[kind] ?? 0 };
 }
 
-/** Soul look of the shadows: rim (lit edge), eyes, ink tint for the drained world. */
+/** Soul look of the shadows: rim (lit edge), eyes, ink tint for the drained world, the light colour. */
 function inkLook(soul: string | undefined) {
   const s = soulOf(soul);
   if (soul === 'Blood') return { rim: '#ff6a3d', eye: '#ffd6b8', wash: '#5a3a46', hot: '#ff6a3d' };
-  if (soul === 'Storm') return { rim: '#9ff8ff', eye: '#ffffff', wash: '#363e5e', hot: s.c };
+  // (a lighter ink under the storm: the bolts read against it without a big swing)
+  if (soul === 'Storm') return { rim: '#9ff8ff', eye: '#ffffff', wash: '#4a5080', hot: s.c };
   if (soul === 'Wolf') return { rim: '#ffe39a', eye: '#e8fbff', wash: '#463e4c', hot: s.c };
   return { rim: '#e7c4ff', eye: '#fff1ce', wash: '#413857', hot: s.c };
 }
+/** Rec. 709 luma of an sRGB colour (0..1): how much a multiply by it keeps. */
+function lumaOf(c: string) {
+  const [r, g, b] = hex(c);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/** The ink wash's coverage `a` s into the drain: a geometric ramp, so the frame's light falls by the same fraction every
+ *  frame (T = what the full wash keeps). Returns the multiply alpha. */
+export function drainAlpha(a: number, T: number): number {
+  const q = clamp01(a / DRAIN_S);
+  return T >= 1 ? 1 : (1 - Math.pow(T, q)) / (1 - T);
+}
 
 export class Afterimage {
-  private plates = new Map<string, Baked[]>();
   private runs: Run[] = [];
   private span: Span | null = null;
   private warmed = new Set<string>();
 
+  constructor(private scorch: (s: Scorch) => void = () => {}) {}
+
   /** A sacrifice fired at `at` (the shadow fx). `victims` die at `cutDeath`; `setCut` names each one's cut. */
   start(at: number, soul: string | undefined, power: number, victims: Array<{ id: number; at: number }>, setCut: (id: number, kind: StrikeKind, dir: number) => void) {
     if (this.runs.some((r) => r.at === at)) return;
-    const quad = power >= 5;
-    const run: Run = {
+    this.runs.push({
       at,
       soul,
       power,
-      quad,
+      quad: power >= 5,
       victims,
+      setCut,
       planned: false,
       home: { x: 0, y: 0, kx: 0, floor: 0, grounded: true },
       hops: [],
-      hopS: HOP_MAX,
-      draw: DRAW,
-      K: at + DRAW,
+      K: at + SPLIT - KNEEL,
       kneelFace: -1,
       flood: [0, 0],
       moon: null,
       shards: new Map(),
-      drops: 0,
-    };
-    (run as Run & { setCut: typeof setCut }).setCut = setCut;
-    this.runs.push(run);
+      seen: new Map(),
+      scorched: new Set(),
+      floodTab: null,
+    });
     if (this.runs.length > 3) this.runs.shift();
   }
   reset() {
@@ -163,12 +215,14 @@ export class Afterimage {
     r.home = { x: h.x, y: h.y, kx: h.x, floor: onFloor ? fl!.top : h.y, grounded: onFloor };
     // Victims where they stand, left to right, merged into at most MAX_HOPS cuts (neighbours share one).
     // Only foes in view take a step (he never leaves the frame); the rest die on the split all the same.
-    type Pt = { ids: number[]; x: number; y: number; w: number };
+    type Pt = { ids: number[]; x: number; y: number; w: number; h: number };
     let pts: Pt[] = [];
     for (const v of r.victims) {
       const p = foeById(f, v.id);
+      if (p) r.seen.set(v.id, { x: p.x, y: p.y });
       if (!p || p.x < sp.x0 + 0.9 || p.x > sp.x1 - 0.9 || p.y < sp.y0 - 0.5 || p.y > sp.y1 - 1) continue;
-      pts.push({ ids: [v.id], x: p.x, y: p.y, w: SPECS[lookOf(p.kind as Kind, p.id)]?.w ?? 1.6 });
+      const spec = SPECS[lookOf(p.kind as Kind, p.id)];
+      pts.push({ ids: [v.id], x: p.x, y: p.y, w: spec?.w ?? 1.6, h: spec?.h ?? 1.6 });
     }
     pts.sort((a, b) => a.x - b.x);
     while (pts.length > MAX_HOPS) {
@@ -176,35 +230,69 @@ export class Afterimage {
       for (let i = 1; i < pts.length - 1; i++) if (pts[i + 1].x - pts[i].x < pts[k + 1].x - pts[k].x) k = i;
       const a = pts[k],
         b = pts[k + 1];
-      pts = [...pts.slice(0, k), { ids: [...a.ids, ...b.ids], x: (a.x + b.x) / 2, y: Math.min(a.y, b.y), w: Math.max(a.w, b.w) }, ...pts.slice(k + 2)];
+      pts = [...pts.slice(0, k), { ids: [...a.ids, ...b.ids], x: (a.x + b.x) / 2, y: Math.min(a.y, b.y), w: Math.max(a.w, b.w), h: Math.max(a.h, b.h) }, ...pts.slice(k + 2)];
     }
     // The Archbishop takes a cut too (it doesn't die of it).
-    if (f.boss && f.boss.x - 1.6 > sp.x0 + 0.9 && f.boss.x - 1.6 < sp.x1 - 0.9 && pts.length < MAX_HOPS) pts.push({ ids: [], x: f.boss.x - 1.6, y: f.boss.y, w: 1.6 });
-    // Nobody in reach: he still draws and cuts the air a few strides ahead (an afterimage for the soul to strike).
+    if (f.boss && f.boss.x - 1.6 > sp.x0 + 0.9 && f.boss.x - 1.6 < sp.x1 - 0.9 && pts.length < MAX_HOPS) pts.push({ ids: [], x: f.boss.x - 1.6, y: f.boss.y, w: 1.6, h: 3 });
+    // Nobody in reach: he still cuts the air a few strides ahead (afterimages for the soul to strike).
     if (!pts.length) {
       const fwd: 1 | -1 = h.vx < -1 ? -1 : 1;
       const want = h.x + fwd * 2.6;
       const x = want > sp.x0 + 1.2 && want < sp.x1 - 1.2 ? want : h.x - fwd * 2.6;
-      pts.push({ ids: [], x: x + (x > h.x ? 0.45 : -0.45), y: h.y, w: 0 });
+      pts.push({ ids: [], x, y: h.y, w: 0, h: 1.2 });
     }
     pts.sort((a, b) => a.x - b.x);
+    // The visiting order: from the hero's side across them all, then back, until every step is taken.
     const n = pts.length;
-    r.hopS = n ? Math.max(HOP_MIN, Math.min(HOP_MAX, (SPLIT - DRAW - KNEEL_MIN) / n)) : 0;
-    r.draw = Math.max(DRAW, SPLIT - KNEEL_MAX - n * r.hopS);
-    r.K = r.at + r.draw + n * r.hopS;
-    let prev = h.x;
-    const setCut = (r as Run & { setCut: (id: number, kind: StrikeKind, dir: number) => void }).setCut;
-    r.hops = pts.map((p, i) => {
-      const dir: 1 | -1 = p.x >= prev ? 1 : -1;
-      // He appears just short of the victim (clear of its body), facing it, blade in it.
-      const x = p.x - dir * (0.45 + 0.35 * p.w);
-      const top = floorAt(f.level, x, p.y + 0.3, 0.1)?.top;
-      const grounded = top !== undefined && Math.abs(top - p.y) < 0.35;
-      const kind: StrikeKind = p.y - r.home.floor > 0.9 ? 'uppercut' : CYCLE[i % CYCLE.length];
-      prev = x;
-      for (const id of p.ids) setCut(id, kind, DIR_OF[kind] ?? 0);
-      return { at: r.at + r.draw + i * r.hopS, ids: p.ids, x, y: grounded ? top! : p.y, face: dir, kind, pose: POSE_OF[kind] ?? 'dash', grounded, fx: p.x, fy: p.y };
+    const asc = h.x <= (pts[0].x + pts[n - 1].x) / 2;
+    const order: number[] = [];
+    for (let i = asc ? 0 : n - 1, d = asc ? 1 : -1; order.length < HOPS; ) {
+      order.push(i);
+      if (n === 1) continue;
+      if (i + d < 0 || i + d >= n) d = -d;
+      i += d;
+    }
+    const visits = new Array<number>(n).fill(0);
+    const near = new Array<1 | -1>(n).fill(-1);
+    let prev = { x: h.x, y: h.y };
+    const xMin = sp.x0 + 0.6,
+      xMax = sp.x1 - 0.6;
+    r.hops = order.map((pi, i) => {
+      const p = pts[pi];
+      const v = visits[pi]++;
+      // The first visit stops on the near side (where he comes from), facing it; every visit after goes round it:
+      // far side, near side, ... at the heights of VISIT (on the ground, up level with its head, high over it), a
+      // little wider each lap, so seven cuts on one foe never pile into one blot.
+      if (v === 0) near[pi] = prev.x <= p.x ? -1 : 1;
+      const [up, wide] = VISIT[v % VISIT.length];
+      // (at least a hero's reach apart: small foes still spread his afterimages)
+      const lift = up >= 1 ? Math.max(1.9, p.h + 0.3) : up > 0 ? Math.max(0.9, up * p.h) : 0;
+      let side: 1 | -1 = v % 2 === 0 ? near[pi] : near[pi] === 1 ? -1 : 1;
+      const gap = Math.max(0.9, 0.45 + 0.35 * p.w) + wide + 0.3 * Math.floor(v / VISIT.length);
+      let x = p.x + side * gap;
+      if (x < xMin || x > xMax) {
+        side = side === 1 ? -1 : 1;
+        x = p.x + side * gap;
+      }
+      x = Math.max(xMin, Math.min(xMax, x));
+      const face: 1 | -1 = x <= p.x ? 1 : -1;
+      const air = lift > 0;
+      let y = p.y,
+        grounded = false;
+      if (air) y = Math.max(p.y, Math.min(p.y + lift, sp.y1 - 2.2));
+      else {
+        const top = floorAt(f.level, x, p.y + 0.3, 0.1)?.top;
+        grounded = top !== undefined && Math.abs(top - p.y) < 0.35;
+        if (grounded) y = top!;
+      }
+      const kind: StrikeKind = air ? (up >= 1 ? 'spin' : 'uppercut') : p.y - r.home.floor > 0.9 ? 'uppercut' : CYCLE[i % CYCLE.length];
+      // (the last visit names the cut that splits it)
+      for (const id of p.ids) r.setCut(id, kind, DIR_OF[kind] ?? 0);
+      const hop: Hop = { at: r.at + DRAW + i * HOP_S, ids: p.ids, x, y, face, kind, pose: POSE_OF[kind] ?? 'dash', grounded, from: prev };
+      prev = { x, y };
+      return hop;
     });
+    r.K = r.at + SPLIT - KNEEL;
     const last = r.hops[r.hops.length - 1];
     // Over a chasm: he kneels a step back from his last grounded cut instead of in the air.
     const g = [...r.hops].reverse().find((q) => q.grounded);
@@ -213,9 +301,9 @@ export class Afterimage {
       const top = floorAt(f.level, kx, g.y + 0.3, 0.1)?.top;
       r.home = { ...r.home, ...(top !== undefined && Math.abs(top - g.y) < 0.35 ? { kx, floor: top } : { kx: g.x, floor: g.y }), grounded: true };
     }
-    r.kneelFace = last ? (r.home.kx >= last.x ? 1 : -1) : -1;
-    // the stance faces the first victim; the kneel turns its back on them (iaido): face the way he came home
-    if (last && Math.abs(r.home.kx - last.x) < 0.3) r.kneelFace = last.face === 1 ? -1 : 1;
+    // the kneel turns its back on them (iaido): face the way he came home
+    r.kneelFace = r.home.kx >= last.x ? 1 : -1;
+    if (Math.abs(r.home.kx - last.x) < 0.3) r.kneelFace = last.face === 1 ? -1 : 1;
   }
 
   /** The hero while a sacrifice moves him, else null (Run's director places him). */
@@ -226,21 +314,23 @@ export class Afterimage {
     const id = -(POSE_ID + (Math.round(r.at * 100) % 100000) * 4);
     const all = r.victims.map((v) => v.id);
     const base = f.hero;
-    if (t < r.at + r.draw) {
-      // The draw: everything stops, he plants his feet and settles into an iaido stance, blade back at the hip.
-      const first = r.hops[0];
-      const face = first ? first.face : 1;
+    if (t < r.at + DRAW) {
+      // The draw: everything stops, he plants his feet, blade back at the hip (a frame or two).
+      const face = r.hops[0]?.face ?? 1;
       return {
         hero: { ...base, vx: face * 0.05, vy: 0, move: 'run', moveT: 0, moveS: 0, lean: 0.1, spin: 0 },
-        strikes: [frozen(id, 'sweep', 2, t, 'wind', Math.min(0.7, 0.35 + (t - r.at) * 2), m, all, 0.9)],
+        strikes: [frozen(id, 'sweep', 2, t, 'wind', 0.7, m, all, 0.9)],
       };
     }
     if (t < r.K) {
-      const i = Math.min(r.hops.length - 1, Math.floor((t - r.at - r.draw) / r.hopS));
+      const i = Math.max(0, Math.min(r.hops.length - 1, Math.floor((t - r.at - DRAW) / HOP_S)));
       const hp = r.hops[i];
-      const k = clamp01((t - hp.at) / r.hopS);
+      const k = clamp01((t - hp.at) / HOP_S);
+      // he crosses from his last spot in the first part of the hop (already a third of the way: a smear the streak
+      // covers), then holds the cut
+      const e = k < GLIDE ? 0.35 + 0.65 * easeOut(k / GLIDE) : 1;
       return {
-        hero: { x: hp.x, y: hp.y, vx: hp.face * 12, vy: 0, move: 'dash', moveT: 0.5, moveS: 0.2, grounded: hp.grounded, lean: 0.3, spin: 0 },
+        hero: { x: mix(hp.from.x, hp.x, e), y: mix(hp.from.y, hp.y, e), vx: hp.face * 12, vy: 0, move: 'dash', moveT: 0.5, moveS: 0.2, grounded: e >= 1 && hp.grounded, lean: 0.3, spin: 0 },
         // the same strike id through the stance and every hop: each new cut snaps in, no crossfade
         strikes: [frozen(id, hp.kind, 2, t, 'follow', 0.1 + 0.4 * k, m, all, 0.85)],
       };
@@ -266,39 +356,31 @@ export class Afterimage {
     };
   }
 
-  private plate(key: string, w: number, h: number, draw: (g: G) => void, mats: Material[], ink: string | null): Baked[] | null {
-    const hit = this.plates.get(key);
-    if (hit) {
-      this.plates.delete(key);
-      this.plates.set(key, hit);
-      return hit;
-    }
-    if (!hasCanvas()) return null;
-    const b = bake(w, h, draw, mats, ink, []);
-    this.plates.set(key, b);
-    while (this.plates.size > 8) {
-      const k = this.plates.keys().next().value as string;
-      for (const p of this.plates.get(k)!) releaseCanvas(p.c);
-      this.plates.delete(k);
-    }
-    return b;
-  }
-
-  /** Bake the soul's sky plate a coming sacrifice will need (the spin-up spreads the work). */
+  /** Scale the soul's sky plates a coming sacrifice will need, one a frame (each is a canvas readback). */
   warm(c: Ctx, soul: string, quad: boolean) {
-    // one sprite a frame (each is a canvas readback), so the spin-up never hitches
+    if (!skyAtlas.ready && soul !== 'Bell') void skyAtlas.load();
     const look = this.look(soul),
       u = c.v.u;
-    const jobs: Array<[string, () => unknown]> = [['plate', () => this.flavour(c.ph, c.W, soul, quad)]];
+    const jobs: Array<[string, () => unknown]> = [];
+    if (skyAtlas.ready) {
+      if (soul === 'Blood' || soul === 'Wolf') {
+        const d = moonD(c.ph, quad);
+        for (const lv of [4, 1, 2, 3]) jobs.push([`moon${lv}`, () => skyAtlas.plate(soul === 'Blood' ? 'moonBlood' : 'moonGold', d, d, lv)]);
+      } else if (soul === 'Storm') {
+        const [w, h] = cloudSize(c.W);
+        for (const lv of [4, 1, 2, 3]) jobs.push([`cloud${lv}`, () => skyAtlas.plate('cloud', w, h, lv)]);
+        for (const lv of [4, 2, 1]) jobs.push([`veins${lv}`, () => skyAtlas.plate('veins', w, h, lv)]);
+      }
+    }
     if (inkAtlas.ready) {
       for (const p of ['dash', 'cleave', 'rise', 'spin'] as PoseName[])
-        for (const flip of [false, true]) jobs.push([`${p}${flip}`, () => inkAtlas.pose(p, u, flip, look, 4)]);
+        for (const flip of [false, true]) for (const lv of [4, 3, 2]) jobs.push([`${p}${flip}${lv}`, () => inkAtlas.pose(p, u, flip, look, lv)]);
       jobs.push(['splat1', () => inkAtlas.fx('splat1', u * 0.75, 0, 'c', false)], ['splat2', () => inkAtlas.fx('splat2', u * 0.75, 0, 'c', false)]);
       jobs.push(['ash', () => inkAtlas.fx('ash', u * 0.7, 0, 'c', false)], ['feathers', () => inkAtlas.fx('feathers', u * 0.6, 0, 'c', false)]);
       if (soul === 'Storm') jobs.push(['pillar', () => inkAtlas.fx('pillar', u * (quad ? 1.7 : 1.4), 0, 'b', false)]);
     }
     for (const [k, fn] of jobs) {
-      const key = `${soul}|${quad}|${u}|${k}`;
+      const key = `${soul}|${quad}|${u}|${c.W}|${c.ph}|${k}`;
       if (this.warmed.has(key)) continue;
       if (this.warmed.size > 256) this.warmed.clear();
       this.warmed.add(key);
@@ -312,111 +394,139 @@ export class Afterimage {
     return { rim: k.rim, eye: k.eye, light: [-0.7, -0.7] };
   }
 
-  /** The soul's sky plate: a vermilion (Blood) or pale (Wolf) moon, thunderheads (Storm); Bell has none. */
-  private flavour(ph: number, W: number, soul: string | undefined, quad: boolean) {
-    if (soul === 'Blood' || soul === 'Wolf') {
-      const d = Math.max(16, Math.round(ph * (quad ? 0.46 : 0.4)));
-      const mats: Material[] =
-        soul === 'Blood'
-          ? [
-              { key: K.moon, base: '#ff5a36', dark: '#c4262a', rim: '#ffb08a', shadeFrom: 0.45, shadeTo: 1.05 },
-              { key: K.crater, base: '#d8372e', dark: '#a41c26', rim: null, shadeFrom: 0.5, shadeTo: 1 },
-            ]
-          : [
-              { key: K.moon, base: '#e6f4f0', dark: '#a9c4c8', rim: '#ffffff', shadeFrom: 0.45, shadeTo: 1.05 },
-              { key: K.crater, base: '#c4dad8', dark: '#94b0b6', rim: null, shadeFrom: 0.5, shadeTo: 1 },
-            ];
-      return this.plate(`moon|${d}|${soul}`, d, d, (g) => drawMoon(g, d), mats, null);
-    }
-    if (soul === 'Storm') {
-      const w = Math.round(W * 1.15),
-        h = Math.max(12, Math.round(ph * 0.3));
-      const mats: Material[] = [{ key: K.moon, base: '#262c50', dark: '#12142c', rim: '#75f5fa', shadeFrom: 0.25, shadeTo: 0.9 }];
-      return this.plate(`cloud|${w}|${h}`, w, h, (g) => drawClouds(g, w, h), mats, '#090a18');
-    }
-    return null;
-  }
-
-  /** Between the far plate and the mid skyline: the soul's sky (a moon, thunderheads). */
+  /** Between the far plate and the mid skyline: the soul's sky (a rising moon, a rolling storm bank). */
   drawPlate(c: Ctx) {
-    const { g, t, W, ph } = c;
+    const { t, ph } = c;
     // the play area's world span (above the HUD): the next sacrifice plans its steps inside it
     this.span = { x0: c.v.x0, x1: c.v.x1, y0: (c.v.oy - ph) / c.v.u, y1: c.v.y1 };
     for (const r of this.active(t)) {
       if (!r.planned) this.plan(r, c.frame);
       const a = t - r.at;
       r.moon = null;
-      const p = this.flavour(ph, W, r.soul, r.quad);
-      if (!p) continue;
       const fl = a - SPLIT;
-      const out = fl < 0 ? 1 : 1 - clamp01(fl / 0.5);
-      if (out <= 0) continue;
-      const prev = g.globalAlpha;
-      g.globalAlpha = prev * step3(out);
-      if (r.soul === 'Storm') {
-        const x0 = Math.round(-W * 0.08),
-          y0 = Math.round(-p[0].h * 0.35);
-        g.drawImage(p[0].c, x0, y0);
-        // A bolt lights the thunderheads' underside for a beat (no stage flash; × motion).
-        if (c.m && fl >= 0 && fl < 0.2 && Math.floor(fl * 30) % 3 !== 2) {
-          const yb = y0 + p[0].h - 2;
-          for (let x = 0; x < W; x++) if (dith(x, yb, 0.55 * c.m)) px(g, x, yb - (x * 7 % 3), '#9ff8ff');
-        }
-      } else {
-        const d = p[0].w;
-        const [hx] = S(c.v, r.home.kx, r.home.floor);
-        const cx = Math.max(d / 2 + 2, Math.min(W - d / 2 - 2, hx + Math.round(W * 0.08))),
-          cy = Math.round(ph * 0.12 + d / 2);
-        g.drawImage(p[0].c, Math.round(cx - d / 2), Math.round(cy - d / 2));
-        r.moon = [cx, cy, d / 2];
-      }
-      g.globalAlpha = prev;
+      // in over a few dithered frames (never a pop), out the same way after the split
+      const vis = Math.min(clamp01((a + 0.02) / 0.16), fl < 0 ? 1 : 1 - clamp01(fl / 0.5));
+      if (vis <= 0.08) continue;
+      const level = ditherLevel(vis);
+      // (the Storm's bank is drawn over the wash in drawBack: its own sky, not drained to black with the world)
+      if (r.soul === 'Blood' || r.soul === 'Wolf') this.moon(c, r, a, level);
     }
   }
 
-  /** Behind the actors: the drained world (an ink wash with holes for the moon and the returning colour), the
-   *  afterimages and their shards. */
+  /** Blood's and Wolf's moon: Grok's plate rising from behind the skyline into the upper sky, a soul light pool round it. */
+  private moon(c: Ctx, r: Run, a: number, level: number) {
+    const { g, W, ph } = c;
+    const d = moonD(ph, r.quad);
+    const img = skyAtlas.plate(r.soul === 'Blood' ? 'moonBlood' : 'moonGold', d, d, level);
+    if (!img) return;
+    // over the kneel (his silhouette under it), moved clear of the cuts when they crowd it
+    const [hx] = S(c.v, r.home.kx, r.home.floor);
+    const hop = r.hops.map((q) => S(c.v, q.x, q.y)[0]);
+    const lo = Math.min(...hop) - c.v.u,
+      hi = Math.max(...hop) + c.v.u;
+    let cx = hx;
+    if (cx + d / 2 > lo && cx - d / 2 < hi) cx = hx - lo < hi - hx ? Math.round(lo - d / 2) : Math.round(hi + d / 2);
+    cx = Math.max(d / 2 + 2, Math.min(W - d / 2 - 2, cx));
+    const top = Math.round(ph * 0.1 + d / 2),
+      low = Math.round(ph * 0.62 + d / 2);
+    const cy = Math.round(mix(low, top, c.m ? easeOut(clamp01(a / RISE_S)) : 1));
+    const R = Math.round((d * 0.86) / 4) * 4;
+    const halo = lightPool(r.soul === 'Blood' ? '#ff6a3d' : '#ffd576', R);
+    if (halo) {
+      const op = g.globalCompositeOperation;
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 0.18 * level;
+      g.drawImage(halo, cx - R, cy - R);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = op;
+    }
+    g.drawImage(img, Math.round(cx - d / 2), Math.round(cy - d / 2));
+    r.moon = [cx, cy, d / 2 + 1];
+  }
+
+  /** Storm's cloud bank: three of Grok's thunderheads rolling down over the top of the stage while it drains (over the
+   *  wash, so the soul's sky keeps its colour like the moons do); their veins light only when a bolt strikes (a faint
+   *  flicker per afterimage, full on the split's barrage). */
+  private clouds(c: Ctx, r: Run, a: number) {
+    const fl0 = a - SPLIT;
+    const vis = Math.min(clamp01((a + 0.02) / 0.16), fl0 < 0 ? 1 : 1 - clamp01(fl0 / 0.5));
+    if (vis <= 0.08) return;
+    const level = ditherLevel(vis);
+    const { g, W, ph } = c;
+    const [w, h] = cloudSize(W);
+    const cloud = skyAtlas.plate('cloud', w, h, level);
+    if (!cloud) return;
+    const base = Math.round(ph * 0.3) - h;
+    const y = Math.round(mix(-h - 2, base, c.m ? easeOut(clamp01((a + 0.02) / ROLL_S)) : 1));
+    const xs = [0, 1, 2].map((j) => Math.round(-W * 0.12 + j * W * 0.37));
+    const wx = (sx: number) => c.v.x0 + (sx / W) * (c.v.x1 - c.v.x0);
+    const lit = c.m ? stormLit(r, c.t, xs.map((x) => [wx(x), wx(x + w)] as const)) : [0, 0, 0];
+    xs.forEach((x, j) => {
+      const flip = j % 2 === 1;
+      const yy = y + (j === 1 ? -Math.round(h * 0.08) : 0);
+      blit(g, cloud, x, yy, flip);
+      const veins = lit[j] ? skyAtlas.plate('veins', w, h, lit[j]) : null;
+      if (veins) blit(g, veins, x, yy, flip);
+    });
+    // the barrage lights the bank's underside: a stepped band of storm light, brightest at the foot
+    const fl = a - SPLIT;
+    // (each part of the split's light starts on its own beat: veins 0.025 s, first strike 0.05 s, this band 0.075 s)
+    if (c.m && fl >= 0.075 && fl < 0.175) {
+      const band = lightField('#9ff8ff', W, 4, 0.05, 0.25);
+      if (band) {
+        const op = g.globalCompositeOperation;
+        g.globalCompositeOperation = 'lighter';
+        g.drawImage(band, 0, base + h - 6);
+        g.globalCompositeOperation = op;
+      }
+    }
+  }
+
+  /** Behind the actors: the drained world (an ink wash with holes for the moon and the returning colour), the flood's
+   *  front, the afterimages and their shards. */
   drawBack(c: Ctx) {
     const { g, t, v } = c;
     for (const r of this.active(t)) {
       if (!r.planned) this.plan(r, c.frame);
       const a = t - r.at;
       const L = inkLook(r.soul);
+      const T = lumaOf(L.wash);
       r.flood = S(v, r.home.kx, r.home.floor + 0.5);
       const fl = a - SPLIT;
-      const diag = Math.hypot(c.W, c.H);
-      const R = fl < 0 ? -1 : (fl / FLOOD_S) * diag;
-      if (R < diag) {
-        const k = c.m ? step3(clamp01((a + 0.02) / 0.1)) : 1;
-        if (k > 0) this.wash(c, L.wash, k, r.moon, R >= 0 ? [r.flood[0], r.flood[1], R] : null);
+      const { R, B, done } = this.floodAt(c, r, fl);
+      const moon = r.moon && r.moon[2] > 0.5 ? [r.moon] : [];
+      const washed = fl < 0 || !done;
+      if (fl < 0) {
+        // the drain: one wash, deeper every frame by the same fraction
+        const k = drainAlpha(a + 0.02, T);
+        if (k > 0) this.wash(c, [{ tint: L.wash, sat: 0.85 * clamp01((a + 0.02) / (DRAIN_S * 0.7)), mul: k, holes: moon }]);
+        // the heartbeats: the stage darkens a tenth for a frame or two
+        if (beatAt(a)) this.wash(c, [{ tint: '#e6e6e6', sat: 0, mul: 1, holes: [] }]);
+      } else if (!done) {
+        // the flood: three stepped bands of colour coming back, each a third of the wash
+        const per = (1 - Math.pow(T, 1 / 3)) / (1 - T);
+        const layers = [0, 1, 2].map((j) => {
+          const rr = R - ((2 - j) * B) / 3;
+          return { tint: L.wash, sat: 0.47, mul: per, holes: rr > 0.5 ? [...moon, [r.flood[0], r.flood[1], rr, Math.min(rr, B / 5)] as Hole] : moon };
+        });
+        this.wash(c, layers);
+        this.front(c, r, R, B, L);
       }
-      // the flood's edge: a thin soul ring (Bell: the toll, three rings; a Quartet: a heavier edge)
-      if (R >= 0 && R < diag) {
-        const clip = [0, 0, c.W, c.ph];
-        const [fx, fy] = r.flood;
-        if (r.soul === 'Bell')
-          for (let j = 0; j < 3; j++) {
-            const rr = R - j * v.u * 0.9;
-            if (rr > 2) ring(g, fx, fy, rr, rr * 0.92, j ? '#dca4ff' : '#fff1ce', j ? 1 : 2, 1 - j * 0.3, clip);
-          }
-        else if (r.quad)
-          // four of one soul: a heavier flood edge, the soul's rim doubled with its highlight between
-          for (let j = 0; j < 3; j++) ring(g, fx, fy, R - j * 2, R - j * 2, j === 1 ? L.eye : L.rim, j === 1 ? 1 : 2, 1 - j * 0.2, clip);
-        else ring(g, fx, fy, R, R, L.rim, 1, 0.75, clip);
-      }
+      if (r.soul === 'Storm' && washed) this.clouds(c, r, a);
       // The afterimages: where he stood, from the moment he left until the flood shatters them.
       const look = this.look(r.soul);
       r.hops.forEach((hp, i) => {
-        const left = hp.at + r.hopS;
+        const left = hp.at + HOP_S;
         if (t < left) return;
         const [sx, sy] = S(v, hp.x, hp.y);
-        const brk = this.breakAt(r, sx, sy, diag);
+        const brk = this.breakAt(c, r, sx, sy);
         if (t < brk) {
-          drawPose(g, hp.pose, sx, sy, v.u, hp.face < 0, look);
+          // the newest three stand solid, older ones thin out (a trail of him, not a blot); all shatter on the flood
+          const age = r.hops.filter((q, j) => j > i && t >= q.at + HOP_S).length;
+          drawPose(g, hp.pose, sx, sy, v.u, hp.face < 0, look, age < 3 ? 1 : age < 5 ? 0.45 : 0.25);
           // a Quartet leaves an echo half way along the streak
           if (r.quad) {
-            const from = i ? r.hops[i - 1] : { x: r.home.x, y: r.home.y };
-            const [ex, ey] = S(v, (from.x + hp.x) / 2, (from.y + hp.y) / 2);
+            const [ex, ey] = S(v, (hp.from.x + hp.x) / 2, (hp.from.y + hp.y) / 2);
             drawPose(g, 'dash', ex, ey, v.u, hp.face < 0, look, 0.5);
           }
         } else this.shatter(c, r, i, hp, sx, sy, t - brk);
@@ -424,54 +534,140 @@ export class Afterimage {
     }
   }
 
-  /** When the flood reaches a point (stage px). */
-  private breakAt(r: Run, sx: number, sy: number, diag: number) {
-    return r.at + SPLIT + (Math.hypot(sx - r.flood[0], sy - r.flood[1]) / diag) * FLOOD_S;
+  /** The flood's front: ink motes and soul sparks riding the outer band (never a drawn ring). */
+  private front(c: Ctx, r: Run, R: number, B: number, L: ReturnType<typeof inkLook>) {
+    const { g, W, ph } = c;
+    const [fx, fy] = r.flood;
+    const n = r.quad ? 72 : 44;
+    for (let i = 0; i < n; i++) {
+      const ang = hash(r.at * 3 + i * 3.7) * Math.PI * 2;
+      const rr = R - B * (0.1 + 0.5 * hash(i * 1.3 + r.at));
+      if (rr <= 2) continue;
+      const x = Math.round(fx + Math.cos(ang) * rr),
+        y = Math.round(fy + Math.sin(ang) * rr);
+      if (x < 0 || x >= W || y < 0 || y >= ph) continue;
+      const soul = i % 3 === 0;
+      px(g, x, y, soul ? L.rim : INK, 1, 1);
+      if (!soul && i % 4 === 1) px(g, x + 1, y, INK);
+    }
   }
 
-  /** The ink wash over everything drawn so far (the plates, the level), with round holes left in colour. */
-  private wash(c: Ctx, tint: string, k: number, moon: [number, number, number] | null, flood: [number, number, number] | null) {
+  /** The flood's pace, worked out once per sacrifice: the stage's distances from the kneel sorted, the front's middle
+   *  reaching the share A(q) of them at q of FLOOD_S, where A grows so the stage's light (the colour coming back, from
+   *  T of itself to all of it) climbs by the same ratio every frame. A disc growing at a steady speed would light a
+   *  dark stage +40% in one frame once its area took off. */
+  private floodTab(c: Ctx, r: Run) {
+    if (r.floodTab) return r.floodTab;
+    const [fx, fy] = S(c.v, r.home.kx, r.home.floor + 0.5);
+    const T = Math.max(0.05, lumaOf(inkLook(r.soul).wash));
+    const B = flowBand(Math.hypot(c.W, c.H), r.quad);
+    const d: number[] = [];
+    for (let j = 0; j < 20; j++) for (let i = 0; i < 32; i++) d.push(Math.hypot(((i + 0.5) / 32) * c.W - fx, ((j + 0.5) / 20) * c.ph - fy));
+    d.sort((p, q) => p - q);
+    const far = d[d.length - 1];
+    const R = Array.from({ length: FLOOD_N + 1 }, (_, k) => {
+      if (k === 0) return 0;
+      const A = (Math.pow(1 / T, k / FLOOD_N) - 1) / (1 / T - 1);
+      return k === FLOOD_N ? far + B + 2 : d[Math.min(d.length - 1, Math.floor(A * d.length))] + B / 2;
+    });
+    // (never shrinking)
+    for (let k = 1; k <= FLOOD_N; k++) R[k] = Math.max(R[k], R[k - 1]);
+    return (r.floodTab = { R, B });
+  }
+  /** The flood's front radius and band `fl` s after the split (stage px), and whether it has passed the whole stage. */
+  private floodAt(c: Ctx, r: Run, fl: number): { R: number; B: number; done: boolean } {
+    const tab = this.floodTab(c, r);
+    if (fl < 0) return { R: -1, B: tab.B, done: false };
+    const q = (fl / FLOOD_S) * FLOOD_N;
+    if (q >= FLOOD_N) return { R: tab.R[FLOOD_N], B: tab.B, done: true };
+    const k = Math.floor(q);
+    return { R: mix(tab.R[k], tab.R[k + 1], q - k), B: tab.B, done: false };
+  }
+  /** The Storm barrage's schedule (key 'v<id>' per victim, 'p<hop>' per pillar → start time): every victim wants its
+   *  bolt just after the split and every pillar (one where afterimages crowd) as the flood breaks its afterimage, but
+   *  none starts within STRIKE_GAP of the one before, so the barrage lights the stage a strike at a time (a pile of
+   *  bolts landing on one frame stepped the light past the photosensitivity limit). */
+  private strikes(c: Ctx, r: Run): Map<string, number> {
+    const ev: Array<[string, number]> = [];
+    const done = new Set<number>();
+    for (const hp of r.hops)
+      for (const id of hp.ids)
+        if (!done.has(id)) {
+          done.add(id);
+          ev.push(['v' + id, r.at + SPLIT + 0.05]);
+        }
+    r.hops.forEach((hp, i) => {
+      if (r.hops.slice(0, i).some((o) => Math.hypot(o.x - hp.x, o.y - hp.y) < 1.4)) return;
+      const [sx, sy] = S(c.v, hp.x, hp.y);
+      ev.push(['p' + i, this.breakAt(c, r, sx, sy)]);
+    });
+    // (a stable sort: victims keep their order)
+    ev.sort((x, y) => x[1] - y[1]);
+    const out = new Map<string, number>();
+    let last = -Infinity;
+    for (const [k, t0] of ev) out.set(k, (last = Math.max(t0, last + STRIKE_GAP)));
+    return out;
+  }
+  /** When the flood's front (its middle) reaches a point (stage px). */
+  private breakAt(c: Ctx, r: Run, sx: number, sy: number) {
+    const { R, B } = this.floodTab(c, r);
+    const [fx, fy] = S(c.v, r.home.kx, r.home.floor + 0.5);
+    const d = Math.hypot(sx - fx, sy - fy) + B / 3;
+    for (let k = 1; k <= FLOOD_N; k++)
+      if (R[k] >= d) return r.at + SPLIT + ((k - 1 + clamp01((d - R[k - 1]) / Math.max(1e-6, R[k] - R[k - 1]))) / FLOOD_N) * FLOOD_S;
+    return r.at + SPLIT + FLOOD_S;
+  }
+
+  /** Ink wash layers over everything drawn so far (the plates, the level), each with round holes left alone: drain the
+   *  colour (`sat`), then multiply toward the tint (`mul`). */
+  private wash(c: Ctx, layers: Array<{ tint: string; sat: number; mul: number; holes: Hole[] }>) {
     const { g, W, H } = c;
-    const holes = [moon, flood].filter((q): q is [number, number, number] => !!q && q[2] > 0.5);
     const op = g.globalCompositeOperation;
-    const fill = (fn: (x: number, y: number, w: number, h: number) => void) => {
-      if (!holes.length) return fn(0, 0, W, H);
-      // rows outside every hole merge into one block; rows through a hole are filled around it
-      let y = 0;
-      while (y < H) {
-        const cuts: Array<[number, number]> = [];
-        for (const [hx, hy, hr] of holes) {
-          const dy = y + 0.5 - hy;
-          if (Math.abs(dy) >= hr) continue;
-          const w = Math.sqrt(hr * hr - dy * dy);
-          cuts.push([Math.round(hx - w), Math.round(hx + w)]);
+    for (const [li, ly] of layers.entries()) {
+      const holes = ly.holes.filter((q) => q[2] > 0.5);
+      const fill = (fn: (x: number, y: number, w: number, h: number) => void) => {
+        if (!holes.length) return fn(0, 0, W, H);
+        // rows outside every hole merge into one block; rows through a hole are filled around it
+        let y = 0;
+        while (y < H) {
+          const cuts: Array<[number, number]> = [];
+          for (const [hx, hy, hr, rag] of holes) {
+            const dy = y + 0.5 - hy;
+            if (Math.abs(dy) >= hr) continue;
+            // a ragged edge (each row's half-width jittered up to `rag` px): the flood's bands dissolve, never a circle
+            const w = Math.max(0, Math.sqrt(hr * hr - dy * dy) - (rag ? rag * hash(y * 1.37 + li * 9.1) : 0));
+            cuts.push([Math.round(hx - w), Math.round(hx + w)]);
+          }
+          if (!cuts.length) {
+            let y1 = y + 1;
+            while (y1 < H && !holes.some(([, hy, hr]) => Math.abs(y1 + 0.5 - hy) < hr)) y1++;
+            fn(0, y, W, y1 - y);
+            y = y1;
+            continue;
+          }
+          cuts.sort((p, q) => p[0] - q[0]);
+          let x = 0;
+          for (const [a, b] of cuts) {
+            if (a > x) fn(x, y, Math.min(a, W) - x, 1);
+            x = Math.max(x, b);
+          }
+          if (x < W) fn(x, y, W - x, 1);
+          y++;
         }
-        if (!cuts.length) {
-          let y1 = y + 1;
-          while (y1 < H && !holes.some(([, hy, hr]) => Math.abs(y1 + 0.5 - hy) < hr)) y1++;
-          fn(0, y, W, y1 - y);
-          y = y1;
-          continue;
-        }
-        cuts.sort((p, q) => p[0] - q[0]);
-        let x = 0;
-        for (const [a, b] of cuts) {
-          if (a > x) fn(x, y, Math.min(a, W) - x, 1);
-          x = Math.max(x, b);
-        }
-        if (x < W) fn(x, y, W - x, 1);
-        y++;
+      };
+      if (ly.sat > 0) {
+        g.globalCompositeOperation = 'saturation';
+        g.globalAlpha = Math.min(1, ly.sat);
+        g.fillStyle = '#808080';
+        fill((x, y, w, h) => w > 0 && g.fillRect(x, y, w, h));
       }
-    };
-    // drain the colour, then darken toward the soul's ink
-    g.globalCompositeOperation = 'saturation';
-    g.globalAlpha = 0.85 * k;
-    g.fillStyle = '#808080';
-    fill((x, y, w, h) => w > 0 && g.fillRect(x, y, w, h));
-    g.globalCompositeOperation = 'multiply';
-    g.globalAlpha = k;
-    g.fillStyle = tint;
-    fill((x, y, w, h) => w > 0 && g.fillRect(x, y, w, h));
+      if (ly.mul > 0) {
+        g.globalCompositeOperation = 'multiply';
+        g.globalAlpha = Math.min(1, ly.mul);
+        g.fillStyle = ly.tint;
+        fill((x, y, w, h) => w > 0 && g.fillRect(x, y, w, h));
+      }
+    }
     g.globalCompositeOperation = op;
     g.globalAlpha = 1;
   }
@@ -490,9 +686,9 @@ export class Afterimage {
     }
     const x0 = Math.round(sx - spr.ox),
       y0 = Math.round(sy - spr.oy);
-    const k = step3(1 - q / 0.6);
+    const k = ditherLevel(1 - q / 0.6);
     const prev = g.globalAlpha;
-    g.globalAlpha = prev * k;
+    g.globalAlpha = prev * (k / 4);
     for (const s of shards) {
       const x = x0 + s.x + s.vx * q,
         y = y0 + s.y + s.vy * q + 0.5 * 9 * v.u * q * q * (c.m ? 1 : 0.3);
@@ -500,34 +696,37 @@ export class Afterimage {
     }
     g.globalAlpha = prev;
     const cy = sy - Math.round(v.u * 0.5);
-    if (q < 0.18) drawInk(g, i % 2 ? 'splat1' : 'splat2', sx, cy, v.u, { scale: 0.75, alpha: 1 - q / 0.18 });
+    if (q < 0.2) drawInk(g, i % 2 ? 'splat1' : 'splat2', sx, cy, v.u, { scale: 1, alpha: 1 - q / 0.2 });
     const up = Math.round(q * v.u * (c.m ? 1.6 : 0.6));
     drawInk(g, 'ash', sx + Math.round(hp.face * q * v.u * 0.5), cy - up, v.u, { scale: 0.7, alpha: 1 - q / 0.6 });
     if (r.soul !== 'Storm') drawInk(g, 'feathers', sx - Math.round(hp.face * q * v.u * 0.8), cy - up - 2, v.u, { scale: 0.6, alpha: 0.8 - q / 0.6 });
   }
 
-  /** In front of the actors: the streaks, the ink cut on each victim, the split's soul strike, Blood's rain. */
+  /** In front of the actors: the streaks, the ink cuts, the iaido beat (glint, ash), the split's payoff, the Storm's
+   *  bolts, Blood's rain. */
   drawFront(c: Ctx) {
     const { g, v, t } = c;
     for (const r of this.active(t)) {
       if (!r.planned) this.plan(r, c.frame);
       const L = inkLook(r.soul);
       const a = t - r.at;
-      const diag = Math.hypot(c.W, c.H);
+      for (const vic of r.victims) {
+        const p = foeById(c.frame, vic.id);
+        if (p && p.reaction !== 'dead') r.seen.set(vic.id, { x: p.x, y: p.y });
+      }
       // Streaks: each step leaves a line of ink from where he was to where he is, gone in a few frames.
-      const pts = [{ x: r.home.x, y: r.home.y }, ...r.hops.map((h) => ({ x: h.x, y: h.y })), { x: r.home.kx, y: r.home.floor }];
-      for (let i = 1; i < pts.length; i++) {
-        const at = i <= r.hops.length ? r.hops[i - 1].at : r.K;
-        const q = t - at;
+      const legs = [...r.hops.map((h) => ({ at: h.at, from: h.from, to: { x: h.x, y: h.y } })), { at: r.K, from: r.hops[r.hops.length - 1] ?? r.home, to: { x: r.home.kx, y: r.home.floor } }];
+      for (const leg of legs) {
+        const q = t - leg.at;
         if (q < 0 || q > 0.14) continue;
-        const [x0, y0] = S(v, pts[i - 1].x, pts[i - 1].y + 0.55);
-        const [x1, y1] = S(v, pts[i].x, pts[i].y + 0.55);
+        const [x0, y0] = S(v, leg.from.x, leg.from.y + 0.55);
+        const [x1, y1] = S(v, leg.to.x, leg.to.y + 0.55);
         const cover = 1 - q / 0.14;
         const skip = (x: number, y: number) => y > c.ph || !dith(x, y, cover);
-        line(g, x0, y0, x1, y1, '#1a1029', 3, skip);
+        line(g, x0, y0, x1, y1, INK, 3, skip);
         line(g, x0, y0, x1, y1, q < 0.05 ? '#f4eaff' : L.rim, 1, skip);
       }
-      // The ink cut on every victim, from his blow until the split opens it.
+      // The ink cut on every victim, from each blow until the split opens it (a foe cut twice wears both).
       for (const hp of r.hops)
         for (const id of hp.ids) {
           if (t < hp.at || t >= r.at + SPLIT + 0.02) continue;
@@ -536,40 +735,51 @@ export class Afterimage {
           const [vx, vy] = S(v, p.x, p.y + 0.55);
           const ang = (SLASH_ANG[hp.kind] ?? 0.5) * hp.face;
           drawInk(g, t - hp.at < 0.06 ? 'slash3' : 'slash2', vx, vy, v.u, { scale: 0.8, angle: hp.face < 0 ? Math.PI - ang : ang });
-          if (t - hp.at < 0.08 && c.m) drawFx(g, 'blood1', vx, vy, v.u, { scale: 0.45, alpha: 1 - (t - hp.at) / 0.08 });
+          if (t - hp.at < 0.08 && c.m) {
+            drawFx(g, 'blood1', vx, vy, v.u, { scale: 0.45, alpha: 1 - (t - hp.at) / 0.08 });
+            drawFx(g, 'sparks1', vx, vy, v.u, { scale: 0.35, angle: ang, alpha: 1 - (t - hp.at) / 0.08 });
+          }
         }
+      if (t >= r.K && a < SPLIT + 0.1) this.beat(c, r, L);
+      if (r.soul === 'Storm') this.barrage(c, r);
       const fl = a - SPLIT;
       if (fl < 0) continue;
-      // The split: each victim's soul mark as it opens.
-      for (const hp of r.hops)
+      // The split: on every victim a bright cut line for two frames, blood and ink bursting out, the soul's mark.
+      const ids = new Set<number>();
+      for (const hp of [...r.hops].reverse())
         for (const id of hp.ids) {
-          if (fl > 0.2) continue;
-          const p = foeById(c.frame, id);
-          if (!p) continue;
+          if (ids.has(id)) continue;
+          ids.add(id);
+          const p = r.seen.get(id);
+          if (!p || fl > 0.3) continue;
           const [vx, vy] = S(v, p.x, p.y + 0.55);
-          const ang = (SLASH_ANG[hp.kind] ?? 0.5) * hp.face;
-          if (r.soul === 'Blood') drawInk(g, 'crescent', vx, vy, v.u, { scale: 0.9, angle: (hp.face < 0 ? Math.PI - ang : ang) + Math.PI / 2, alpha: 1 - fl / 0.2 });
-          else drawFx(g, 'slash2', vx, vy, v.u, { scale: 0.8, angle: (hp.face < 0 ? Math.PI - ang : ang) + Math.PI / 2, alpha: 1 - fl / 0.2 });
+          const ang0 = (SLASH_ANG[hp.kind] ?? 0.5) * hp.face;
+          const ang = hp.face < 0 ? Math.PI - ang0 : ang0;
+          if (fl < 0.07) {
+            const dx = Math.round(Math.cos(ang) * v.u * 0.8),
+              dy = Math.round(Math.sin(ang) * v.u * 0.8);
+            line(g, vx - dx, vy - dy, vx + dx, vy + dy, INK, 3);
+            line(g, vx - dx, vy - dy, vx + dx, vy + dy, '#fff6dc', 1);
+          }
+          // (bursting in over two frames: half the pixels, then all)
+          const pop = fl < 0.033 ? 0.5 : 1;
+          if (c.m || fl > 0.03) {
+            drawFx(g, 'blood2', vx, vy, v.u, { scale: 0.9, angle: ang, alpha: Math.min(pop, 1 - fl / 0.3) });
+            drawFx(g, 'blood3', vx + Math.round(hp.face * v.u * 0.3), vy - 2, v.u, { scale: 0.7, angle: ang + 1.2, alpha: Math.min(pop, 1 - fl / 0.24) });
+          }
+          if (fl < 0.16) drawInk(g, id % 2 ? 'splat1' : 'splat2', vx, vy, v.u, { scale: 0.75, alpha: 1 - fl / 0.16 });
+          if (fl < 0.2) {
+            if (r.soul === 'Blood') drawInk(g, 'crescent', vx, vy, v.u, { scale: 0.9, angle: ang + Math.PI / 2, alpha: Math.min(pop, 1 - fl / 0.2) });
+            else drawFx(g, 'slash2', vx, vy, v.u, { scale: 0.8, angle: ang + Math.PI / 2, alpha: Math.min(pop, 1 - fl / 0.2) });
+          }
         }
-      // Per soul, at each afterimage as the flood breaks it.
-      r.hops.forEach((hp, i) => {
-        const [sx, sy] = S(v, hp.x, hp.y);
-        const q = t - this.breakAt(r, sx, sy, diag);
-        if (q < -0.03 || q > 0.6) return;
-        if (r.soul === 'Storm') {
-          if (q < 0 || q > 0.3) return;
-          // a lightning pillar onto the afterimage: the channel, then the ivory pillar at its feet
-          const [, top] = S(v, hp.x, v.y1 + 1);
-          const pth = boltPath(sx, top, sy - Math.round(v.u * 0.2), Math.round(r.at * 100) + i * 7 + Math.floor(q * 15) * 3, v.u);
-          if (q < 0.1) {
-            for (let j = 2; j < pth.length; j += 2) line(g, pth[j - 2], pth[j - 1], pth[j], pth[j + 1], '#3aa6e0', r.quad ? 4 : 3);
-            for (let j = 2; j < pth.length; j += 2) line(g, pth[j - 2], pth[j - 1], pth[j], pth[j + 1], '#ffffff', 1);
-          } else for (let j = 2; j < pth.length; j += 2) if (hash(j + Math.floor(q * 30)) < 1 - (q - 0.1) / 0.2) line(g, pth[j - 2], pth[j - 1], pth[j], pth[j + 1], j & 2 ? '#75f5fa' : '#2f8fc4');
-          drawInk(g, 'pillar', sx, sy + 1, v.u, { scale: r.quad ? 1.7 : 1.4, pivot: 'b', alpha: 1 - q / 0.3 });
-        } else if (r.soul === 'Wolf') {
+      // Wolf: a ghost hound bursts out of each afterimage as the flood breaks it and lunges at its victim.
+      if (r.soul === 'Wolf')
+        r.hops.forEach((hp) => {
+          const [sx, sy] = S(v, hp.x, hp.y);
+          const q = t - this.breakAt(c, r, sx, sy);
           if (q < 0 || q > 0.5) return;
-          // a ghost hound bursts out of the afterimage and lunges at its victim (or on along the floor)
-          const tg = hp.ids.length ? foeById(c.frame, hp.ids[0]) : undefined;
+          const tg = hp.ids.length ? r.seen.get(hp.ids[0]) : undefined;
           const tx = tg ? tg.x + hp.face * 0.3 : hp.x + hp.face * 2.5;
           const k = clamp01(q / 0.3);
           const x = hp.x + (tx - hp.x) * k,
@@ -578,13 +788,98 @@ export class Afterimage {
           drawGhostHound(c, hx, hy, hp.face < 0, q < 0.32, 1 - clamp01((q - 0.3) / 0.2));
           if (tg && q > 0.28 && q < 0.4) {
             const [bx, by] = S(v, tg.x, tg.y + 0.55);
-            for (let j = 0; j < 3; j++) line(g, bx - 4 + j * 3, by - 5, bx + j * 3, by + 3, j === 1 ? '#e8fbff' : '#ffe39a');
+            for (let j = 0; j < 3; j++) line(g, bx - 4 + j * 3, by - 5, bx + j * 3, by + 3, j === 1 ? '#fff1ce' : '#ffd576');
           }
-        }
-      });
+        });
       // Blood rain onto the platforms.
       if (r.soul === 'Blood') this.rain(c, r, fl);
     }
+  }
+
+  /** The iaido beat: a glint running down the planted blade, ink ash drifting off him and his afterimages. */
+  private beat(c: Ctx, r: Run, L: ReturnType<typeof inkLook>) {
+    const { g, v, t } = c;
+    const q = clamp01((t - r.K) / KNEEL);
+    const h = c.frame.hero;
+    if (t < r.at + SPLIT) {
+      const sk = heroSkeleton(h, heroPhase(c.frame.strikes, t, c.m));
+      const face = (h.vx < -1 ? -1 : 1) * sk.face;
+      const W = (p: readonly [number, number]) => S(v, h.x + p[0] * face, h.y - p[1]);
+      const [gx, gy] = W(sk.grip);
+      let [tx, ty] = W(sk.tip);
+      // the rig draws the planted blade only down to the floor line, so the glint stops there too (a glint run on
+      // into the platform reads as a line tying him to the deck)
+      const fy = S(v, h.x, h.y)[1] - 1;
+      if (ty > fy && ty > gy) {
+        const cut = clamp01((fy - gy) / (ty - gy));
+        tx = gx + (tx - gx) * cut;
+        ty = gy + (ty - gy) * cut;
+      }
+      const k = easeOut(clamp01(q / 0.85));
+      const x = Math.round(mix(gx, tx, k)),
+        y = Math.round(mix(gy, ty, k));
+      // the light on the edge behind the glint, then the star itself (a pixel cross that pulses)
+      line(g, gx, gy, x, y, L.rim, 1, (px0, py0) => !dith(px0, py0, 0.5));
+      const arm = 1 + (Math.floor(q * 14) % 2);
+      px(g, x - arm - 1, y, '#fff6dc', arm, 1);
+      px(g, x + 2, y, '#fff6dc', arm, 1);
+      px(g, x, y - arm - 1, '#fff6dc', 1, arm);
+      px(g, x, y + 2, '#fff6dc', 1, arm);
+      px(g, x - 1, y - 1, '#ffffff', 3, 3);
+    }
+    // ash: motes rising off the kneel and off every afterimage still standing
+    const a = t - r.K;
+    const src = [{ x: r.home.kx, y: r.home.floor + 0.6, n: 10 }, ...r.hops.map((hp) => ({ x: hp.x, y: hp.y + 1.1, n: 2 }))];
+    let s = 0;
+    for (const o of src)
+      for (let i = 0; i < o.n; i++, s++) {
+        const hs = hash(r.at + s * 1.7);
+        const rise = a * (0.6 + 0.8 * hs) * (c.m ? 1 : 0.4);
+        const sway = Math.sin(a * 9 + s) * 0.12 * c.m;
+        const [mx, my] = S(v, o.x + (hash(s * 2.3) - 0.5) * 1.2 + sway, o.y + (hash(s * 4.1) - 0.5) * 0.8 + rise);
+        if (my < c.ph) px(g, mx, my, s % 4 === 0 ? L.rim : INK, 1, s % 5 === 0 ? 2 : 1);
+      }
+    if (a < KNEEL + 0.1) drawInk(g, 'ash', ...S(v, r.home.kx - r.kneelFace * 0.3, r.home.floor + 0.9 + a * 1.2 * c.m), v.u, { scale: 0.5, alpha: 1 - a / (KNEEL + 0.1) });
+  }
+
+  /** Storm: a forked bolt onto each afterimage as he leaves it, then on the split a barrage onto every victim (scorching
+   *  the floor) and a pillar on each afterimage as the flood breaks it. Thin channels: the light pools carry the glow. */
+  private barrage(c: Ctx, r: Run) {
+    const { g, v, t, ph } = c;
+    const top = Math.round(ph * 0.26);
+    r.hops.forEach((hp, i) => {
+      const q = t - (hp.at + HOP_S);
+      if (q < 0 || q > 0.14) return;
+      const [sx, sy] = S(v, hp.x, hp.y + 1.1);
+      forkBolt(g, sx, top, sy, Math.round(r.at * 100) + i * 13, q, 0.14, v.u, 3, 2);
+    });
+    const when = this.strikes(c, r);
+    for (const [key, tv] of when) {
+      if (key[0] !== 'v') continue;
+      const id = Number(key.slice(1));
+      const q = t - tv;
+      const p = r.seen.get(id);
+      if (!p || q < -0.03 || q > 0.3) continue;
+      if (q >= 0 && !r.scorched.has(id)) {
+        r.scorched.add(id);
+        const fl = floorAt(c.frame.level, p.x, p.y);
+        if (fl) this.scorch({ x: p.x, y: fl.top, w: r.quad ? 1.5 : 1.2, at: tv });
+      }
+      const [ex, ey] = S(v, p.x, p.y + 0.5);
+      forkBolt(g, ex, top, ey, id * 31 + Math.round(r.at * 10), q, 0.3, v.u, r.quad ? 4 : 3, 3);
+      if (q >= 0 && q < 0.1 && c.m) drawFx(g, 'star', ex, ey, v.u, { scale: r.quad ? 0.7 : 0.5 });
+    }
+    r.hops.forEach((hp, i) => {
+      const at = when.get('p' + i);
+      if (at === undefined) return;
+      const [sx, sy] = S(v, hp.x, hp.y);
+      const q = t - at;
+      if (q < 0 || q > 0.34) return;
+      // (its leader feels down for a frame first)
+      forkBolt(g, sx, top, sy - Math.round(v.u * 0.2), Math.round(r.at * 100) + i * 7 + 1, q - 0.04, 0.3, v.u, r.quad ? 4 : 3, 2);
+      // (the pillar is the brightest thing on the stage: it dithers in over the first frames, like the split's light)
+      drawInk(g, 'pillar', sx, sy + 1, v.u, { scale: r.quad ? 1.5 : 1.25, pivot: 'b', alpha: Math.min(1.2 * rise(q), 1 - q / 0.3) });
+    });
   }
 
   private rain(c: Ctx, r: Run, b: number) {
@@ -607,19 +902,43 @@ export class Afterimage {
     }
   }
 
-  /** Additive light: the kneel's soul glow in the iaido beat, each pillar's foot, each hound. */
+  /** Light pools: the kneel's soul light (swelling on each heartbeat, bursting on the split), each victim as it splits,
+   *  the Storm's strike feet. Every light the split lights climbs in over four frames (`rise`), so the payoff brightens
+   *  the stage inside the photosensitivity step instead of leaning on the guard. */
   lights(c: Ctx) {
     const out: Array<[number, number, number, number, string]> = [];
     for (const r of this.active(c.t)) {
       const L = inkLook(r.soul);
       const a = c.t - r.at;
-      if (c.t >= r.K && a < SPLIT + 0.2) out.push([r.home.kx, r.home.floor + 0.5, 1.2, a < SPLIT ? 0.22 : 0.45 * (1 - (a - SPLIT) / 0.2), L.hot]);
-      if (r.soul === 'Storm' && c.m && a >= SPLIT && a < SPLIT + 0.4)
-        for (const hp of r.hops) out.push([hp.x, hp.y + 0.3, r.quad ? 2.2 : 1.8, 0.7 * (1 - (a - SPLIT) / 0.4), '#9ff8ff']);
+      const fl = a - SPLIT;
+      // (the Storm's cyan is the brightest soul light: its pools burn lower)
+      const s = r.soul === 'Storm' ? 0.65 : 1;
+      if (c.t >= r.K && fl < 0.4) out.push([r.home.kx, r.home.floor + 0.5, fl < 0 ? 1.2 : 2, fl < 0 ? (beatAt(a) ? 0.5 : 0.25) * s : 0.6 * s * Math.min(rise(fl), clamp01((0.4 - fl) / 0.2)), L.hot]);
+      if (fl >= 0 && fl < 0.32)
+        for (const vic of r.victims) {
+          const p = r.seen.get(vic.id);
+          // (a Storm victim lights up with its own bolt)
+          const q = r.soul === 'Storm' ? c.t - (this.strikes(c, r).get('v' + vic.id) ?? c.t) : fl;
+          if (p && q >= 0) out.push([p.x, p.y + 0.6, 1.3, 0.55 * s * Math.min(rise(q), clamp01((0.32 - q) / 0.12)), L.hot]);
+        }
+      if (r.soul === 'Storm' && c.m) {
+        const when = this.strikes(c, r);
+        r.hops.forEach((hp, i) => {
+          const q = c.t - (hp.at + HOP_S);
+          if (q >= 0 && q < 0.1 && c.t < r.K + 0.1) out.push([hp.x, hp.y + 0.8, 1.2, 0.4 * (1 - q / 0.1), '#9ff8ff']);
+          // each pillar's foot as it strikes
+          const at = when.get('p' + i);
+          const qb = at === undefined ? -1 : c.t - at;
+          if (qb >= 0 && qb < 0.4) out.push([hp.x, hp.y + 0.3, r.quad ? 2.2 : 1.8, 0.35 * Math.min(rise(qb), clamp01((0.4 - qb) / 0.2)), '#9ff8ff']);
+        });
+      }
     }
-    return out;
+    // pools of one colour closer than their radius merge into the first (clustered cuts never stack into a white haze)
+    const kept: typeof out = [];
+    for (const p of out) if (!kept.some((q) => q[4] === p[4] && Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.max(q[2], p[2]) * 0.9)) kept.push(p);
+    return kept;
   }
-  /** Extra swing for a hanging bell/chain at (x, y): the Bell's toll from the kneel passing it. */
+  /** Extra swing for a hanging bell/chain at (x, y): the flood passing it (Bell's toll; a Quartet rings any). */
   kick(x: number, y: number, t: number) {
     let k = 0;
     for (const r of this.runs) {
@@ -631,14 +950,86 @@ export class Afterimage {
     return k;
   }
   dispose() {
-    for (const p of this.plates.values()) for (const b of p) releaseCanvas(b.c);
-    this.plates.clear();
     this.warmed.clear();
     this.runs = [];
   }
   get cached() {
-    return this.plates.size;
+    return skyAtlas.size;
   }
+}
+
+/** A heartbeat darkens the stage now (`a` s after the fire). */
+function beatAt(a: number) {
+  const k = a - (SPLIT - KNEEL);
+  return BEATS.some((b) => k >= b && k < b + BEAT_S);
+}
+/** The storm veins now: a dither level per cloud (0 = unlit) given each cloud's x span (world): a quarter of the
+ *  struck cloud's veins as each afterimage is struck, half of every cloud's on the split (climbing in and out: the
+ *  veins are the brightest pixels in the bank, so they stay inside the step limit). */
+function stormLit(r: Run, t: number, spans: ReadonlyArray<readonly [number, number]>): number[] {
+  const fl = t - r.at - SPLIT;
+  if (fl >= 0.025 && fl < 0.25) return spans.map(() => (fl < 0.1 || fl >= 0.19 ? 1 : 2));
+  const out = spans.map(() => 0);
+  for (const hp of r.hops) {
+    const q = t - (hp.at + HOP_S);
+    if (q < 0 || q >= 0.04) continue;
+    const j = spans.findIndex(([x0, x1]) => hp.x >= x0 && hp.x < x1);
+    if (j >= 0) out[j] = 1;
+  }
+  return out;
+}
+const moonD = (ph: number, quad: boolean) => Math.max(16, Math.round(ph * (quad ? 0.46 : 0.4)));
+function cloudSize(W: number): [number, number] {
+  const w = Math.round(W * 0.56);
+  return [w, Math.round(w * 0.6)];
+}
+/** Width of the flood's stepped front (stage px). */
+const flowBand = (diag: number, quad: boolean) => Math.round(diag * (quad ? 0.3 : 0.22));
+
+function blit(g: G, img: CanvasImageSource, x: number, y: number, flip: boolean) {
+  if (!flip) return g.drawImage(img, x, y);
+  const w = (img as { width: number }).width;
+  g.save();
+  g.translate(x + w, y);
+  g.scale(-1, 1);
+  g.drawImage(img, 0, 0);
+  g.restore();
+}
+
+/** A bolt from the cloud base (y0) onto (x, y1), `life` s long: a leader the frame before, the channel (ivory core in its
+ *  blue sheath) with `forks` branches for its first third, then fading out pixel by pixel. */
+function forkBolt(g: G, x: number, y0: number, y1: number, seed: number, q: number, life: number, u: number, w: number, forks: number) {
+  const flick = Math.floor(Math.max(0, q) * 15);
+  const pts = boltPath(x, y0, y1, seed + flick * 7, u);
+  if (q < 0) {
+    const upto = Math.floor(pts.length * 0.55) & ~1;
+    for (let i = 2; i < upto; i += 2) line(g, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], '#75f5fa');
+    return;
+  }
+  const hot = life * 0.36;
+  if (q < hot) {
+    for (let i = 2; i < pts.length; i += 2) line(g, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], '#3aa6e0', w);
+    for (let i = 2; i < pts.length; i += 2) line(g, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], '#ffffff', Math.max(1, w - 2));
+    for (let k = 0; k < forks; k++) {
+      const i = 2 * (2 + k * 2);
+      if (i + 1 >= pts.length) break;
+      const side = hash(seed + k * 5) < 0.5 ? -1 : 1;
+      let fx = pts[i],
+        fy = pts[i + 1];
+      // (short and kinked: the middle segment jinks back, so a fork reads as a crack of light, not a straight ray)
+      for (let s = 0; s < 3; s++) {
+        const zig = s === 1 ? -0.5 : 1;
+        const nx = Math.round(fx + side * zig * u * (0.14 + 0.18 * hash(seed + k * 7 + s + flick))),
+          ny = Math.round(fy + u * (0.12 + 0.16 * hash(seed + k * 11 + s)));
+        line(g, fx, fy, nx, ny, s ? '#3aa6e0' : '#75f5fa');
+        fx = nx;
+        fy = ny;
+      }
+    }
+    return;
+  }
+  const cover = 1 - (q - hot) / (life - hot);
+  for (let i = 2; i < pts.length; i += 2) if (hash(i + flick) < cover) line(g, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], i & 2 ? '#75f5fa' : '#2f8fc4');
 }
 
 /** Cut a sprite into small tiles that fly out from its middle (shatter). */
@@ -655,8 +1046,8 @@ function cut(s: InkSprite, seed: number, m: number): Shard[] {
         dy = y + h / 2 - cy;
       const d = Math.hypot(dx, dy) || 1;
       const r = hash(seed * 31 + x * 7 + y * 13);
-      const sp = (18 + 40 * r) * (m ? 1 : 0.35);
-      out.push({ sx: x, sy: y, w, h, x, y, vx: (dx / d) * sp, vy: (dy / d) * sp - 20 * r * (m ? 1 : 0.4), spin: 0 });
+      const sp = (28 + 60 * r) * (m ? 1 : 0.35);
+      out.push({ sx: x, sy: y, w, h, x, y, vx: (dx / d) * sp, vy: (dy / d) * sp - 26 * r * (m ? 1 : 0.4) });
     }
   return out;
 }
@@ -672,36 +1063,4 @@ function floorOf(c: Ctx, wx: number): number | null {
       if (y > 0 && (best === null || y < best)) best = y;
     }
   return best;
-}
-
-// ---------------- authored sky shapes (flat key colours; the baker turns them into pixel art) ----------------
-const K = { moon: '#ff8000', crater: '#8000ff' };
-function ellipse(g: G, c: string, x: number, y: number, rx: number, ry: number) {
-  g.fillStyle = c;
-  g.beginPath();
-  g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  g.fill();
-}
-function drawMoon(g: G, d: number) {
-  const r = d / 2;
-  ellipse(g, K.moon, r, r, r - 0.5, r - 0.5);
-  for (const [x, y, rr] of [
-    [-0.42, -0.32, 0.18],
-    [0.38, -0.12, 0.12],
-    [0.08, 0.36, 0.16],
-    [-0.12, -0.02, 0.08],
-    [0.52, 0.34, 0.07],
-  ])
-    ellipse(g, K.crater, r + x * r, r + y * r, rr * r, rr * r * 0.85);
-}
-function drawClouds(g: G, w: number, h: number) {
-  const puffs = 16;
-  for (let i = 0; i < puffs; i++) {
-    const x = (i / (puffs - 1)) * w;
-    const y = h * (0.42 + 0.18 * Math.sin(i * 1.7));
-    const r = h * (0.26 + 0.16 * hash(i * 2.3));
-    ellipse(g, K.moon, x, y, r * 1.4, r);
-  }
-  g.fillStyle = K.moon;
-  g.fillRect(0, 0, w, h * 0.42);
 }

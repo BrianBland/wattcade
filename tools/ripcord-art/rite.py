@@ -2,13 +2,16 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10", "numpy>=1.26", "scipy>=1.11"]
 # ///
-"""RIPCORD Rite ink atlas: keys Grok's ink-shadow hero poses (50-afterimage.png) and ink FX (51-fx-ink.png) on #00FF00
-with the shared `key.py`, scales both to one master resolution (MASTER px per world unit; the rite downsamples at
-runtime like Blade's FX atlas) and packs them with their pivots and a shared palette.
+"""RIPCORD Rite art. The ink atlas: keys Grok's ink-shadow hero poses (50-afterimage.png) and ink FX (51-fx-ink.png) on
+#00FF00 with the shared `key.py`, scales both to one master resolution (MASTER px per world unit; the rite downsamples
+at runtime like Blade's FX atlas) and packs them with their pivots and a shared palette. The sky plates (when
+54-sky-moons.png is there): the blood moon, the gold moon and the storm-cloud bank, keyed, scaled to a small master,
+quantised to their own palettes with an ordered dither (pixel art, not paint), the storm's lightning veins split from
+its clouds so the rite can light them only when a bolt strikes.
 
-    uv run tools/ripcord-art/rite.py <dir with 50-afterimage.png and 51-fx-ink.png> [preview.png]
+    uv run tools/ripcord-art/rite.py <dir with 50-afterimage.png, 51-fx-ink.png[, 54-sky-moons.png]> [preview.png]
 
-Writes src/games/ripcord/render/rite/art/ink.png + ink.json. Poses: dash, cleave, rise, spin, kneel, iaido (pivot
+Writes src/games/ripcord/render/rite/art/ink.png + ink.json (and sky.png + sky.json). Poses: dash, cleave, rise, spin, kneel, iaido (pivot
 'b' = between the feet on the ground line, 'c' = the chest). FX: slash1..3, splat1..2, feathers, ash, ring, pillar,
 crescent ('c' centre, 'b' bottom centre). The Grok originals are reference art and are never committed.
 """
@@ -21,7 +24,7 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from key import chroma, load, resize_premul  # noqa: E402
+from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rite', 'art')
@@ -83,6 +86,75 @@ def part(rgb, a, box, s):
     W, H = max(1, round(w * s)), max(1, round(h * s))
     r2, a2 = resize_premul(prgb, pa, W, H)
     return r2, a2, (x0 + cx0, y0 + cy0), (W / w, H / h)
+
+
+# Sky plates in 54-sky-moons.png: (x0, y0, x1, y1) boxes, and the shipped master size (moon diameter, cloud width).
+SKY = {
+    'moonBlood': (24, 136, 426, 540),
+    'moonGold': (448, 136, 844, 540),
+    'cloud': (850, 120, 1276, 552),
+}
+MOON_D = 144
+CLOUD_W = 240
+
+
+def sky(src, preview=None):
+    rgb, a = chroma(load(os.path.join(src, '54-sky-moons.png')))
+    plates = {}
+    for name, box in SKY.items():
+        sub_a = owned(a, box, None)
+        ys, xs = np.nonzero(sub_a > 0.08)
+        x0, y0 = box[0] + xs.min(), box[1] + ys.min()
+        w, h = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
+        if name.startswith('moon'):
+            W = H = MOON_D
+        else:
+            W = CLOUD_W
+            H = round(h * W / w)
+        pa = sub_a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        r2, a2 = resize_premul(rgb[y0:y0 + h, x0:x0 + w], pa, W, H)
+        m = binary_alpha(a2)
+        if name.startswith('moon'):
+            pal = palette_of(r2, m, 24)
+            plates[name] = (quantise(r2, pal, 0.035), m)
+        else:
+            # lightning veins: bright, saturated cyan/blue and magenta; the clouds are dark violet
+            mx = r2.max(-1)
+            veins = m & (mx > 0.55) & (((r2[..., 2] - r2[..., 0]) > 0.22) | ((r2[..., 0] > 0.55) & (r2[..., 2] > 0.55) & (r2[..., 1] < 0.5)))
+            veins = ndimage.binary_dilation(veins, iterations=1) & m & (mx > 0.42)
+            # the cloud under a vein: the nearest dark cloud pixel, softened (no lit pixels baked into the dark bank)
+            lit = ndimage.binary_dilation(veins | (m & (mx > 0.5)), iterations=2) & m
+            _, (iy, ix) = ndimage.distance_transform_edt(lit | ~m, return_indices=True)
+            fill = r2[iy, ix]
+            fill = np.stack([ndimage.uniform_filter(fill[..., c], 5) for c in range(3)], -1) * 0.92
+            cloud = np.where(lit[..., None], fill, r2)
+            cpal = palette_of(cloud, m, 16)
+            plates['cloud'] = (quantise(cloud, cpal, 0.03), m)
+            vpal = palette_of(r2, veins, 6)
+            plates['veins'] = (quantise(r2, vpal, 0.0), veins)
+    names = ['moonBlood', 'moonGold', 'cloud', 'veins']
+    W = max(MOON_D * 2 + 1, CLOUD_W * 2 + 1)
+    rects = {'moonBlood': (0, 0), 'moonGold': (MOON_D + 1, 0), 'cloud': (0, MOON_D + 1), 'veins': (CLOUD_W + 1, MOON_D + 1)}
+    H = MOON_D + 1 + plates['cloud'][1].shape[0]
+    atlas = np.zeros((H, W, 4), dtype=np.uint8)
+    meta = {'parts': {}}
+    for k in names:
+        rgbk, mk = plates[k]
+        h, w = mk.shape
+        x, y = rects[k]
+        atlas[y:y + h, x:x + w, :3] = (np.clip(rgbk, 0, 1) * 255 + 0.5).astype(np.uint8)
+        atlas[y:y + h, x:x + w, 3] = mk.astype(np.uint8) * 255
+        meta['parts'][k] = {'rect': [x, y, w, h]}
+    atlas[atlas[..., 3] == 0, :3] = 0
+    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'sky.png'), optimize=True)
+    with open(os.path.join(OUT, 'sky.json'), 'w') as f:
+        json.dump(meta, f, separators=(',', ':'))
+    print('sky atlas', W, H, os.path.getsize(os.path.join(OUT, 'sky.png')), 'bytes', meta['parts'])
+    if preview:
+        big = np.full((H, W, 3), 40, dtype=np.uint8)
+        al = atlas[..., 3:4] / 255.0
+        big = (atlas[..., :3] * al + big * (1 - al)).astype(np.uint8)
+        Image.fromarray(big).resize((W * 3, H * 3), Image.NEAREST).save(preview.replace('.png', '-sky.png'))
 
 
 def main(src, preview=None):
@@ -158,4 +230,8 @@ def main(src, preview=None):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    pv = sys.argv[2] if len(sys.argv) > 2 else None
+    if os.path.exists(os.path.join(sys.argv[1], '50-afterimage.png')):
+        main(sys.argv[1], pv)
+    if os.path.exists(os.path.join(sys.argv[1], '54-sky-moons.png')):
+        sky(sys.argv[1], pv)

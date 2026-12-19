@@ -4,7 +4,8 @@
 //   - the four soul strikes against the real platforms and victims (spells.ts)
 //   - the Afterimage: the world drains to ink, the hero flash-steps through every foe leaving ink-shadow afterimages,
 //     kneels, and everything splits at once (afterimage.ts); it moves the hero through `heroOverride`
-//   - small accents: pickup stars at the halo, the Archbishop's holy crack-up, a light pass for all of it
+//   - small accents: pickup stars at the halo, the Archbishop's holy crack-up, a light pass for all of it: every light
+//     a dithered pixel pool (pool.ts), a heavy contact's included
 //
 // Seams with Run and Bestiary: `plan()` runs BEFORE the director each frame and names the render time each Rip and
 // sacrifice victim dies (`deathAt`, the placer keeps those foes on stage until then); `foeFrame()` adds synthetic
@@ -22,10 +23,12 @@ import { animKick } from '../paint/solids';
 import { playH, type View } from '../paint/stage';
 import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
 import { inkAtlas } from './inkAtlas';
+import { lightField, lightPool, releasePools } from './pool';
+import { skyAtlas } from './skyAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
 import { BellSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, StormSpell, type Scorch, type Soul, type Spell } from './spells';
-import { S, clamp01, hash, soulOf, type Ctx, type G, type RiteFrame } from './ctx';
-import { dith, hex, line, makeCanvas, px, releaseCanvas, hasCanvas, type Canvas } from './pix';
+import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
+import { line, px } from './pix';
 
 /** The sim fields the rite reads (`State` satisfies it). */
 export type RiteFx = { id: number; at: number; kind: string; x: number; power: number; soul?: string; foe?: string; order?: number };
@@ -78,7 +81,7 @@ export interface Rite {
 
 export function createRite(): Rite {
   const chain = new KillChain();
-  const after = new Afterimage();
+  const after = new Afterimage((s) => scorch(s));
   let spells: Spell[] = [];
   let scorches: Scorch[] = [];
   let trophies: Trophy[] = [];
@@ -99,7 +102,6 @@ export function createRite(): Rite {
   let c: Ctx | null = null;
   let heroAt: [number, number] | null = null;
   let warm: { soul: string; quad: boolean } | null = null;
-  const glows = new Map<string, Canvas>();
   /** The rite's clock (render time with hitstops held, then caught up) and the frame time it was last stepped at. */
   let rt = -Infinity;
   let rtAt = -Infinity;
@@ -300,51 +302,12 @@ export function createRite(): Rite {
     return a;
   }
 
-  /** A banded light at its drawn radius `R` (art px, bucketed by 4): hard steps with dithered seams, 1:1 on the stage. */
-  function glow(col: string, R: number): Canvas | null {
-    const key = col + '|' + R;
-    const hit = glows.get(key);
-    if (hit) {
-      glows.delete(key);
-      glows.set(key, hit);
-      return hit;
-    }
-    if (!hasCanvas()) return null;
-    const N = R * 2;
-    const cv = makeCanvas(N, N);
-    const [r, gr, b] = hex(col);
-    const img = new ImageData(N, N);
-    const o = img.data;
-    const band = [140, 76, 38, 15];
-    for (let y = 0; y < N; y++)
-      for (let x = 0; x < N; x++) {
-        const d = (Math.hypot(x + 0.5 - R, y + 0.5 - R) / R) * 4;
-        if (d >= 4) continue;
-        const i = Math.floor(d);
-        // the outer quarter of each band dithers into the next one
-        const k = i < 3 && dith(x, y, (d - i - 0.75) * 4) ? i + 1 : i;
-        const j = (y * N + x) * 4;
-        o[j] = r;
-        o[j + 1] = gr;
-        o[j + 2] = b;
-        o[j + 3] = band[k];
-      }
-    (cv.getContext('2d') as G).putImageData(img, 0, 0);
-    glows.set(key, cv);
-    while (glows.size > 24) {
-      const k = glows.keys().next().value as string;
-      releaseCanvas(glows.get(k));
-      glows.delete(k);
-    }
-    return cv;
-  }
-
   const releasing = (t: number) => releases.some((r) => t >= r.at && t < ripEnd(r));
   const ripEnd = (r: Release) => r.at + (r.nodes.length ? RIP_LEAD + RIP_STEP * r.nodes[r.nodes.length - 1].order : RIP_LEAD) + 0.75;
 
   return {
     async ready() {
-      await Promise.all([fxAtlas.load(), inkAtlas.load()]);
+      await Promise.all([fxAtlas.load(), inkAtlas.load(), skyAtlas.load()]);
     },
     setMotion(v) {
       m = Math.max(0, Math.min(1, v));
@@ -487,29 +450,39 @@ export function createRite(): Rite {
         const a = cx.t - b;
         if (cx.frame.boss && a >= 0 && a < 1.6) L.push([cx.frame.boss.x, cx.frame.boss.y + 2.6, a < 1.2 ? 2 + a * 3 : 6, a < 1.2 ? 0.5 : 1 - (a - 1.2) / 0.4, '#ffe6a0']);
       }
+      // A heavy contact lights a pool round its victim for a few frames, climbing in (Juice has no screen flash).
+      const ft = cx.frame.t;
+      for (const st of cx.frame.strikes) {
+        if (st.weight < 3 || st.id < 0) continue;
+        const q = ft - st.contactAt;
+        if (q < 0 || q > 0.2) continue;
+        const p = st.victims.length ? foeById(cx.frame, st.victims[0]) : undefined;
+        const at = p ? [p.x, p.y + 0.6] : [cx.frame.hero.x + (cx.frame.hero.vx < -1 ? -1 : 1) * 1.1, cx.frame.hero.y + 0.7];
+        L.push([at[0], at[1], 1.4, 0.6 * Math.min(rise(q), 1 - q / 0.2), '#ffe6c0']);
+      }
       const prevOp = g.globalCompositeOperation;
       g.globalCompositeOperation = 'lighter';
       for (const [x, y, r, k, col] of L) {
         if (k <= 0.02) continue;
         const R = Math.max(4, Math.round((r * cx.v.u) / 4) * 4);
-        const tex = glow(col, R);
+        const tex = lightPool(col, R);
         if (!tex) continue;
         const [sx, sy] = S(cx.v, x, y);
-        // alpha in hard steps too, so a fading light doesn't smear between levels
-        g.globalAlpha = (Math.ceil(Math.min(1, k) * 4) / 4) * (cx.m ? 1 : 0.6);
+        // strength in hard steps too, so a fading light doesn't smear between levels
+        g.globalAlpha = (Math.ceil(Math.min(1, k) * 6) / 6) * (cx.m ? 1 : 0.6);
         g.drawImage(tex, sx - R, sy - R);
       }
-      // A bolt lights the sky band for a beat (never the whole stage: the platforms and actors keep their values);
+      // A Storm cast lights the sky band once (a stepped fade of storm light from the top, never a strobe per bolt);
       // none without motion.
       let f = 0;
       for (const sp of spells) if (sp instanceof StormSpell) f = Math.max(f, sp.flash(cx.t) * cx.m);
       if (f > 0.01) {
         const band = Math.round(cx.ph * 0.3);
-        g.fillStyle = soulOf('Storm').c;
-        g.globalAlpha = f;
-        g.fillRect(0, 0, cx.W, band - 3);
-        g.globalAlpha = f * 0.5;
-        g.fillRect(0, band - 3, cx.W, 3);
+        const tex = lightField('#75f5fa', cx.W, band, 0.3);
+        if (tex) {
+          g.globalAlpha = 0.6 * f;
+          g.drawImage(tex, 0, 0);
+        }
       }
       g.globalAlpha = 1;
       g.globalCompositeOperation = prevOp;
@@ -518,8 +491,8 @@ export function createRite(): Rite {
     dispose() {
       reset();
       after.dispose();
-      for (const cv of glows.values()) releaseCanvas(cv);
-      glows.clear();
+      releasePools();
+      skyAtlas.release();
       if (animKick.fn === kick) animKick.fn = null;
       fxAtlas.release();
       inkAtlas.release();

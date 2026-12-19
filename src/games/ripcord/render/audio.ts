@@ -19,6 +19,7 @@ import {
   type Note,
 } from './music';
 import { jackpotNotes, reelNotes, setSize } from './reelAudio';
+import { BEATS, CUT, KNEEL } from './rite/afterimage';
 
 type Effect = State['fx'][number];
 type Bus = {
@@ -151,18 +152,21 @@ function spell(f: Effect): Note[] {
   }
 }
 
-/** The hand is sacrificed: an inward breath into the hole, one rising voice per rank, then the blow. */
+/** The hand is sacrificed: an inward breath through the flash-steps, one rising voice per rank, two heartbeats in the
+ *  kneel (the stage darkens on them: rite/afterimage.ts `BEATS`), then the blow on the split (`land`). */
 function shadow(power: number, land: number): Note[] {
   const n = Math.max(1, Math.min(5, Math.round(power)));
+  const kneel = land - KNEEL;
   return [
-    { ...hiss(240, 0.11, land, 0, 3600, 1.2), atk: land * 0.8 },
+    { ...hiss(240, 0.11, kneel, 0, 3600, 1.2), atk: kneel * 0.8 },
     ...Array.from({ length: n }, (_, i): Note => ({
       wave: 'triangle',
       f: [293.66, 349.23, 440, 554.37, 587.33][i]!,
       dur: 0.22,
       vol: 0.05,
-      at: (i * land) / (n + 1),
+      at: (i * kneel) / (n + 1),
     })),
+    ...BEATS.map((b, i) => thud(i ? 52 : 58, i ? 0.16 : 0.2, 0.14, kneel + b)),
     thud(88 + n * 5, 0.3 + n * 0.015, 0.7, land),
     { f: 46, to: 33, dur: 0.9, vol: 0.2, at: land },
     hiss(2100, 0.14, 0.38, land, 160, 0.6),
@@ -233,7 +237,7 @@ function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; pri
       return {
         ...base,
         priority: true,
-        notes: shadow(f.power, holeFor('shadow', f.power)),
+        notes: shadow(f.power, CUT),
       };
     case 'rip':
       return {
@@ -397,7 +401,8 @@ export class RipAudio {
         const jitter = v.priority ? 1 : 0.96 + Math.random() * 0.08;
         if (this.sound(v.notes, 0, v.priority, false, jitter)) {
           this.recent.set(v.key, now);
-          if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, holeFor(f.kind, f.power));
+          // (the sacrifice holds the music down through its whole freeze, to the blow on the split)
+          if (f.kind === 'rip' || f.kind === 'shadow') this.hole(now, f.kind === 'shadow' ? CUT : holeFor(f.kind, f.power));
         }
       }
     if (!seek) {

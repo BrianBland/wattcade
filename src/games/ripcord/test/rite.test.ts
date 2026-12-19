@@ -7,7 +7,7 @@ import type { State } from '../sim/game';
 import { createDirector, type DirFrame } from '../render/run/director';
 import { stageSize, viewOf } from '../render/paint/stage';
 import { createRite, type Rite } from '../render/rite';
-import { Afterimage, CUT, FINISHER_S, HOP_MAX, HOP_MIN, KNEEL_MIN, RELEASE, SPLIT, cutDeath } from '../render/rite/afterimage';
+import { Afterimage, CUT, DRAW, FINISHER_S, HOPS, HOP_S, KNEEL, RELEASE, SPLIT, cutDeath, drainAlpha } from '../render/rite/afterimage';
 import { SPECS } from '../render/rig/foeKinds';
 import { KillChain, RIP_LEAD, RIP_STEP, chainLength, ripBurstAt } from '../render/rite/chain';
 import type { RiteFrame } from '../render/rite/ctx';
@@ -161,22 +161,52 @@ describe('RIPCORD rite: the Afterimage flash-step', () => {
     }
     expect(FINISHER_S).toBeLessThanOrEqual(1.8);
   });
-  it('flash-steps to every foe in view (HOP_MIN–HOP_MAX a hop), clear of its body, and kneels home through the beat', () => {
-    // stance, three hops (hound, monk, brute: left to right), kneel
-    expect(runs.length).toBe(5);
-    expect(runs[0].x).toBe(0);
-    expect(runs[4].x).toBe(0);
-    for (const h of runs.slice(1, 4)) {
-      expect(h.t1 - h.t0 + 1 / 240).toBeGreaterThanOrEqual(HOP_MIN - 1e-6);
-      expect(h.t1 - h.t0).toBeLessThanOrEqual(HOP_MAX + 1e-6);
-    }
+  // where he holds each cut (the last part of every hop, after the glide)
+  const spotsOf = (af: Afterimage, fr: RiteFrame) =>
+    Array.from({ length: HOPS }, (_, i) => {
+      const t = 10 + DRAW + (i + 0.8) * HOP_S;
+      return af.heroOverride({ ...fr, t }, t, 1)!.hero;
+    });
+  const bodyGap = (kind: string) => 0.45 + 0.35 * SPECS[kind as keyof typeof SPECS].w - 1e-6;
+  // clear of a foe's body: beside it, or up over its head
+  const clear = (h: { x: number; y: number }, f: { x: number; y: number; kind: string }) =>
+    Math.abs(f.x - h.x) >= bodyGap(f.kind) || h.y >= f.y + SPECS[f.kind as keyof typeof SPECS].h + 0.25;
+  it('flash-steps without a pause: HOPS steps fill the time from the draw to the kneel, each clear of its foe', () => {
     const near = (x: number) => foes.reduce((b, f) => (Math.abs(f.x - x) < Math.abs(b.x - x) ? f : b));
-    for (const h of runs.slice(1, 4)) {
-      const f = near(h.x);
-      expect(Math.abs(f.x - h.x)).toBeGreaterThanOrEqual(0.45 + 0.35 * SPECS[f.kind as keyof typeof SPECS].w - 1e-6);
+    const spots = spotsOf(a, frame);
+    for (const h of spots) expect(clear(h, near(h.x))).toBe(true);
+    // every foe in view takes a cut (hound, monk, brute); the one at 40 is off screen
+    expect([...new Set(spots.map((h) => near(h.x).id))].sort()).toEqual([1, 2, 4]);
+    // no dead hover: before the kneel he is never in one place for longer than a hop
+    const K = 10 + SPLIT - KNEEL;
+    for (const r of runs.filter((q) => q.t0 < K - 1e-6)) expect(r.t1 - r.t0).toBeLessThanOrEqual(HOP_S + 1e-6);
+    expect(DRAW + HOPS * HOP_S + KNEEL).toBeCloseTo(SPLIT, 9);
+    // the iaido beat: home and still from the kneel to the split, and short (tension, not a wait)
+    expect(KNEEL).toBeLessThanOrEqual(0.25);
+    const kneel = runs.find((q) => q.t1 >= 10 + SPLIT - 1 / 240 - 1e-9)!;
+    expect(kneel.x).toBe(0);
+    expect(kneel.t0).toBeLessThanOrEqual(K + 1 / 240 + 1e-6);
+  });
+  it('one foe in view takes every cut, criss-crossing it and up over it', () => {
+    const one = { ...frame, foes: [foe(1, 'monk', 3)] } as unknown as RiteFrame;
+    const b = new Afterimage();
+    b.start(10, 'Wolf', 3, [{ id: 1, at: cutDeath(10, 0) }], () => {});
+    const spots = spotsOf(b, one);
+    for (const h of spots) expect(clear(h, { x: 3, y: 0, kind: 'monk' })).toBe(true);
+    expect(new Set(spots.map((h) => Math.sign(h.x - 3))).size).toBe(2);
+    expect(spots.filter((h) => h.y > 0.5).length).toBeGreaterThan(0);
+    expect(spots.filter((h) => h.y === 0).length).toBeGreaterThan(0);
+  });
+  it('drains to ink by the same fraction every frame (inside the photosensitivity step)', () => {
+    const T = 0.25;
+    let prev = 1;
+    for (let f = 1; f <= 9; f++) {
+      const keep = 1 - drainAlpha(f / 30, T) * (1 - T);
+      expect(keep / prev).toBeGreaterThanOrEqual(0.77);
+      prev = keep;
     }
-    // the iaido beat: home and still from at least KNEEL_MIN before the split
-    expect(runs[4].t0).toBeLessThanOrEqual(10 + SPLIT - KNEEL_MIN + 1e-6);
+    expect(drainAlpha(0.2, T)).toBeCloseTo(1, 9);
+    expect(drainAlpha(0, T)).toBe(0);
   });
   it('names the cut of every foe it steps to; one off screen dies on the split all the same', () => {
     expect([...cuts.keys()].sort()).toEqual([1, 2, 4]);

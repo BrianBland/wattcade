@@ -191,6 +191,8 @@ void main() {
   haze = mix(haze, vec3(0.35, 0.02, 0.02), uBuild * 0.7);
   float fog = smoothstep(60.0, 720.0, vDepth);
   vec3 c = mix(vec3(0.0025, 0.0015, 0.007), haze, fog * fog * 0.55 + fog * 0.3);
+  // backlit: a thin rim of sky light along the roofline (crowns only), stronger as the drop opens the sky
+  if (vPart > 0.5 && vPart < 1.5 && abs(vN.y) < 0.5 && vUv.y > 0.97) c += uSky * (0.5 + 0.9 * uDrop);
   if (vPart > 1.5 && vUv.y > 0.82) c = vec3(1.0, 0.25, 0.2) * (0.5 + 4.0 * uHits.z * step(0.4, fract(vSeed * 23.0 + floor(uTime * 8.0) * 0.31)));
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -220,6 +222,9 @@ void main() {
     c += col * curtain * rays * uDrop * (0.2 + 0.2 * uBands.y + 0.3 * uHits.y);
   }
   c += vec3(1.0) * uFlash * exp(-dist * 4.0) * 0.45;
+  // the drop's diamond ring: an anamorphic streak of light through the sun, flaring as it lands
+  float cEl = asin(clamp(uCentre.y, -1.0, 1.0)), azRel = atan(vDir.x, -vDir.z) - atan(uCentre.x, -uCentre.z);
+  c += mix(vec3(1.0), uAcc, 0.25) * exp(-abs(el - cEl) * 90.0) * exp(-abs(azRel) * 1.4) * (2.5 * uFlash + 0.12 * uDrop);
   gl_FragColor = vec4(c, 1.0);
 }`;
 const ECLIPSE_FS = /* glsl */ `

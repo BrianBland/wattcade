@@ -55,6 +55,7 @@ void main() {
   vec2 cell = vec2(vUv.x * w / 2.4, vUv.y * vSize.y / 3.0);
   vec2 f = fract(cell), id = floor(cell);
   float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
+  win = mix(win, 0.2, smoothstep(0.35, 0.8, max(fwidth(cell.x), fwidth(cell.y)))); // sub-pixel windows: their average, no moire
   float r0 = h2(id), r1 = fract(r0 * 37.17 + 0.13), r2 = fract(r0 * 91.31 + 0.71);
   float flick = 0.7 + 0.3 * sin(uTime * (1.0 + r1 * 4.0) + r0 * 20.0);
   float rnd = step(0.62 - 0.3 * uDrop * uArt, r0);

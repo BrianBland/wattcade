@@ -67,7 +67,7 @@ void main() {
   vec3 c = vec3(0.012, 0.013, 0.022) + uFog * 0.12 + sheen * broad * (0.035 + 0.06 * angle);
   // spectrogram heat (the song ahead): deep accent2 -> accent; lanes dim, shoulders brighter
   vec3 heat = mix(uAcc2 * 0.5, uAcc, smoothstep(0.45, 0.85, lv)) * smoothstep(0.12, 0.6, lv) * col;
-  c += heat * (inLane * 0.16 + shoulder * 0.5);
+  c += heat * (inLane * 0.10 + shoulder * 0.5);
   // etched lane lines + seams: thin cool white, a touch brighter on hats
   float lc = (x + ${inner.toFixed(2)}) / 3.2;
   float lane = etch(fract(lc + 0.5) - 0.5, 0.016) * step(ax, ${(inner + 0.2).toFixed(2)});
@@ -76,9 +76,12 @@ void main() {
   c += mix(white, sheen, 0.3) * (lane * 0.55 + seam * 0.7) * (0.85 + uHits.z * 0.4);
   c += uAcc * edge * (0.7 + uLive.x * 0.8);
   // the shipped beat wave: one soft ring of light runs forward from the craft on every beat; phrase ripple
-  float wave = exp(-abs(m - (uCraftM + uBeatAge * 70.0)) * 0.22) * exp(-uBeatAge * 1.6) * uMotion;
-  c += mix(uAcc, vec3(1.0), 0.25) * wave * 0.45;
-  c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.6;
+  float wave = exp(-abs(m - (uCraftM + uBeatAge * 70.0)) * 0.6) * exp(-uBeatAge * 1.6) * uMotion;
+  c += mix(uAcc, vec3(1.0), 0.25) * wave * 0.3;
+  c += mix(uAcc2, vec3(1.0), 0.4) * ripple(rel) * 0.3;
+  // the drop lands: one big white ring races down the road ahead (uFlash already honours reduced motion / flash)
+  float dropAge = -log(max(uFlash, 0.002)) / 1.8;
+  c += mix(uAcc, vec3(1.0), 0.6) * exp(-abs(m - (uCraftM + 6.0 + dropAge * 140.0)) * 0.3) * step(0.002, uFlash) * min(1.0, uFlash * 3.0) * 1.6;
   gl_FragColor = vec4(mix(c, uFog, fogF(vDepth)), 1.0);
 }`;
 const LADDER_FS = VARY + /* glsl */ `

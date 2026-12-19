@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { synthTimeline } from '../../../media/synth/queue';
-import { analysed, createDrive, DRIVE, rawLevel, spanDistance, timeAtDistance, type Drive } from '../sim/drive';
+import { analysed, createDrive, DRIVE, rawLevel, spanDistance, timeAtDistance, type Drive, type DriveRules } from '../sim/drive';
 
 const tl = () => synthTimeline({ style: 'mixed', songs: 8, seed: 4 });
 /** Level per 0.1 s over the whole timeline, stepping like the sim. */
-function walk(t = tl(), calmFrom?: (p: number) => number) {
-  const d = createDrive(t, calmFrom), out: Array<{ p: number; level: Drive }> = [];
+function walk(t = tl(), calmFrom?: (p: number) => number, rules?: () => DriveRules) {
+  const d = createDrive(t, calmFrom, rules), out: Array<{ p: number; level: Drive }> = [];
   for (let p = 0; p < t.durationS; p += 0.1) out.push({ p, level: d.step(p).level });
   return out;
 }
@@ -31,6 +31,17 @@ describe('music drive', () => {
     const burns = r.filter(x => x.level === 'burn');
     for (const b of burns) expect(b.t1 - b.t0).toBeLessThanOrEqual(DRIVE.maxBurnS + 0.2);
     for (let i = 1; i < burns.length; i++) expect(burns[i].t0 - burns[i - 1].t1).toBeGreaterThanOrEqual(DRIVE.burnRestS - 0.2);
+  });
+  it('drive rules are live tunables with unchanged defaults', () => {
+    const t = tl(), base: DriveRules = { minHoldS: DRIVE.minHoldS, maxBurnS: DRIVE.maxBurnS, burnRestS: DRIVE.burnRestS, pushZ: DRIVE.pushZ, burnZ: DRIVE.burnZ, dropBias: DRIVE.dropBias };
+    const share = (r: ReturnType<typeof runs>, lvl: Drive) => r.filter(x => x.level === lvl).reduce((s, x) => s + x.t1 - x.t0, 0);
+    const def = runs(walk(t));
+    // Moving the rules to tuning changed nothing: the default walk is the walk with explicit default rules.
+    expect(def).toEqual(runs(walk(t, undefined, () => base)));
+    expect(share(def, 'burn')).toBeGreaterThan(0);
+    // A changed rule reaches the planner: a higher burn threshold or a longer rest burns less.
+    expect(share(runs(walk(t, undefined, () => ({ ...base, burnZ: 1.6 }))), 'burn')).toBeLessThan(share(def, 'burn'));
+    expect(share(runs(walk(t, undefined, () => ({ ...base, burnRestS: 400 }))), 'burn')).toBeLessThan(share(def, 'burn'));
   });
   it('the breather always cruises, and no burn runs into it', () => {
     const calm = (p: number) => p < 200 ? 186 : Infinity;

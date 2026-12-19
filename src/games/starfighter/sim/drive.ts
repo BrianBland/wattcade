@@ -18,6 +18,9 @@ export const DRIVE = {
   /** Without phrase analysis, a fixed grid (only used with full confidence, which normally brings phrases). */
   fallbackPhraseS: 16,
 };
+/** The decision rules that ship as live tuning (defaults in `DRIVE`). */
+export interface DriveRules { minHoldS: number; maxBurnS: number; burnRestS: number; pushZ: number; burnZ: number; dropBias: number }
+const DEFAULT_RULES: DriveRules = { minHoldS: DRIVE.minHoldS, maxBurnS: DRIVE.maxBurnS, burnRestS: DRIVE.burnRestS, pushZ: DRIVE.pushZ, burnZ: DRIVE.burnZ, dropBias: DRIVE.dropBias };
 export interface DriveSpan { t0: number; t1: number; level: Drive }
 interface State { level: Drive; since: number; burnSince: number; lastBurnEnd: number }
 const sectionAt = (tl: MediaTimeline, p: number): SectionKind => {
@@ -41,23 +44,23 @@ export function analysed(tl: MediaTimeline | undefined, a: number, b: number): b
   return at >= b - 1e-6;
 }
 /** The level the music asks for over one phrase, before hold/rest rules. */
-export function rawLevel(tl: MediaTimeline, a: number, b: number): Drive {
+export function rawLevel(tl: MediaTimeline, a: number, b: number, r: DriveRules = DEFAULT_RULES): Drive {
   const kind = sectionAt(tl, (a + b) / 2);
   if (kind === 'intro' || kind === 'break' || kind === 'outro') return 'cruise';
   const song = tl.songs.find(s => s.t0 <= a + 1e-6 && s.t1 > a);
   const lo = Math.max(song?.t0 ?? 0, a - DRIVE.refBefore), hi = Math.min(song?.t1 ?? tl.durationS, b + DRIVE.refAfter);
   const ref = stats(tl, lo, hi), cur = stats(tl, a, b);
-  const z = (cur.mean - ref.mean) / Math.max(DRIVE.spreadFloor, ref.std) + (kind === 'drop' ? DRIVE.dropBias : 0);
+  const z = (cur.mean - ref.mean) / Math.max(DRIVE.spreadFloor, ref.std) + (kind === 'drop' ? r.dropBias : 0);
   // Builds push (tension), never burn: the burn is the drop's payoff.
   if (kind === 'build') return 'push';
-  return z >= DRIVE.burnZ ? 'burn' : z >= DRIVE.pushZ ? 'push' : 'cruise';
+  return z >= r.burnZ ? 'burn' : z >= r.pushZ ? 'push' : 'cruise';
 }
 /** Apply hold, burn-length and rest rules for the phrase starting at `a`. */
-function decide(st: State, want: Drive, a: number, startsSection: boolean): Drive {
+function decide(st: State, want: Drive, a: number, startsSection: boolean, r: DriveRules): Drive {
   let next = want;
-  if (rank(next) > rank(st.level) && a - st.since < DRIVE.minHoldS && !startsSection) next = st.level;
-  if (next === 'burn' && st.level !== 'burn' && a - st.lastBurnEnd < DRIVE.burnRestS) next = 'push';
-  if (next === 'burn' && st.level === 'burn' && a - st.burnSince >= DRIVE.maxBurnS) next = 'push';
+  if (rank(next) > rank(st.level) && a - st.since < r.minHoldS && !startsSection) next = st.level;
+  if (next === 'burn' && st.level !== 'burn' && a - st.lastBurnEnd < r.burnRestS) next = 'push';
+  if (next === 'burn' && st.level === 'burn' && a - st.burnSince >= r.maxBurnS) next = 'push';
   return next;
 }
 function apply(st: State, level: Drive, a: number): void {
@@ -70,7 +73,7 @@ function apply(st: State, level: Drive, a: number): void {
  * Commits drive levels phrase by phrase. `calmFrom(p)` returns the program time from which the ride must cruise
  * (the segment's breather), so planning and forecasts agree with the sim.
  */
-export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number) => number = () => Infinity) {
+export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number) => number = () => Infinity, rules: () => DriveRules = () => DEFAULT_RULES) {
   const st: State = { level: 'cruise', since: -1e9, burnSince: -1e9, lastBurnEnd: -1e9 };
   const committed: DriveSpan[] = [];
   /** Phrase lines in [a, b], with a fixed grid as fallback. */
@@ -84,7 +87,8 @@ export function createDrive(tl: MediaTimeline | undefined, calmFrom: (p: number)
   const plan = (s: State, a: number, b: number): Drive => {
     const calm = calmFrom(a);
     if (!tl || !analysed(tl, a, b) || a >= calm - 1e-6) return 'cruise';
-    let lvl = decide(s, rawLevel(tl, a, b), a, startsSection(a));
+    const r = rules();
+    let lvl = decide(s, rawLevel(tl, a, b, r), a, startsSection(a), r);
     // A phrase that runs into the breather can push at most: no burn cut short by the scorecard.
     if (b > calm && lvl === 'burn') lvl = 'push';
     return lvl;

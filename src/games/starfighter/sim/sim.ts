@@ -1,7 +1,7 @@
 import type { Button, ControlHint, GameContext, GameHud, GameSim, MediaTimeline } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
 import { after, clamp, createDirector } from './director';
-import { createDrive, rank, DRIVES, spanDistance, timeAtDistance, type Drive, type DriveSpan } from './drive';
+import { createDrive, DRIVE, rank, DRIVES, spanDistance, timeAtDistance, type Drive, type DriveSpan } from './drive';
 import { craftName, escortAvailable, gunshipAvailable, strikerAvailable, migrateSave } from './save';
 import { WEAPON, missileCount, spread, arcChain, arcHops, flakAim, inBurst, railCount, DAMAGE } from './weapons';
 import { arsenalTier, craftLevel, CRAFTS, MAX_LEVEL, perks, rewardFor, TIER_NAMES, WING_OFFSETS } from './progression';
@@ -44,6 +44,12 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     driveGrace: ctx.tuning.num('driveGraceS', 4, 0, 15, 0.5, 'Seconds to spin up into a push/burn before fire connects'),
     surgeS: ctx.tuning.num('driveSurgeS', 6, 0, 20, 0.5, 'Seconds after a push/burn starts in which a power overshoot is forgiven (time to find the gear)'),
     surgeRoom: ctx.tuning.num('driveSurgeFtp', 0.12, 0, 0.3, 0.01, 'How far over the band (FTP fraction) that spin-up overshoot may go'),
+    holdS: ctx.tuning.num('driveMinHoldS', DRIVE.minHoldS, 5, 60, 1, 'Seconds a drive level holds before the ride may step up, so push/cruise cannot flip every phrase (builds and drops may cut in)'),
+    maxBurn: ctx.tuning.num('driveMaxBurnS', DRIVE.maxBurnS, 20, 180, 5, 'Longest burn (s) before it eases to a push'),
+    burnRest: ctx.tuning.num('driveBurnRestS', DRIVE.burnRestS, 0, 120, 5, 'Seconds out of a burn before the next one'),
+    pushZ: ctx.tuning.num('drivePushZ', DRIVE.pushZ, -0.5, 1.5, 0.05, 'Phrase energy (z-score vs. the song around it) that asks for a push'),
+    burnZ: ctx.tuning.num('driveBurnZ', DRIVE.burnZ, 0.2, 2.5, 0.05, 'Phrase energy (z-score) that asks for a burn'),
+    dropBias: ctx.tuning.num('driveDropBias', DRIVE.dropBias, 0, 1.5, 0.05, 'Extra z-score a drop phrase gets toward push/burn'),
     cadLearn: ctx.tuning.num('cadenceLearnS', 90, 10, 300, 5, 'Slowest averaging time (s) for the rider\'s own cruise cadence; the first minute learns faster'),
     // Tempo Striker: the harder ride (ERG targets; on gears it uses STRIKER_SIM bands).
     strikerCruise: ctx.tuning.num('strikerCruiseFtp', 0.68, 0.56, 0.8, 0.01), strikerPush: ctx.tuning.num('strikerPushFtp', 0.78, 0.6, 0.9, 0.01), strikerBurn: ctx.tuning.num('strikerBurnFtp', 0.88, 0.6, 1, 0.01),
@@ -118,7 +124,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   let music = director.step(0), rapid = false;
   // Drive commits phrase by phrase; the segment's breather always cruises.
   const calmFrom = (q: number) => seg && q < seg.t1 && seg.t1 - seg.t0 > 60 ? seg.t1 - 14 : Infinity;
-  const drive = createDrive(timeline, calmFrom);
+  const drive = createDrive(timeline, calmFrom, () => ({ minHoldS: tun.holdS(), maxBurnS: tun.maxBurn(), burnRestS: tun.burnRest(), pushZ: tun.pushZ(), burnZ: tun.burnZ(), dropBias: tun.dropBias() }));
   let driveNow: ReturnType<typeof drive.step> = { level: 'cruise', next: null, changed: false, span: { t0: 0, t1: 0, level: 'cruise' } };
   /** Effective level (protection and the breather cruise), whether its demand is met, and the Cruiser's spin ask. */
   let level: Drive = 'cruise', driveMet = true, rpmAsk: number | null = null, cadBase = 88, cadFast = 0;

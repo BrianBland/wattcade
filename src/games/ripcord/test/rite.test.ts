@@ -45,8 +45,7 @@ function ride(from: number, to: number, motion = 1, each?: (r: Rite, f: DirFrame
   rite.setMotion(motion);
   const view = { w: 1180, h: 820, px: 3, top: 0, bottom: 820 - 92 };
   let last: RiteFrame | undefined;
-  let ms = 0,
-    frames = 0;
+  const times: number[] = [];
   for (let i = 0; i < (to - from) * 30; i++) {
     s.step(1);
     const st = s.sim.snapshot() as State;
@@ -63,14 +62,15 @@ function ride(from: number, to: number, motion = 1, each?: (r: Rite, f: DirFrame
       rite.back();
       rite.front();
       rite.light();
-      ms += performance.now() - t0;
-      frames++;
+      times.push(performance.now() - t0);
       each?.(rite, f, st, calls, t);
       last = f;
     }
   }
   rite.dispose();
-  return { ms: ms / frames };
+  // the median frame: a loaded CI runner stalls a few frames (GC, other workers) by tens of ms, which swamps a mean
+  times.sort((a, b) => a - b);
+  return { ms: times[times.length >> 1] ?? 0 };
 }
 
 /** The first sacrifice (`shadow` fx) after `sec` on seed 7. */
@@ -247,7 +247,7 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
     expect(outOfView).toBe(0);
   });
   it('stays well inside the frame budget (JS cost on a recording context)', () => {
-    expect(stats.ms).toBeLessThan(2);
+    expect(stats.ms).toBeLessThan(2); // median frame
   });
 });
 

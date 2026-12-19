@@ -22,7 +22,7 @@ it('renders bounded, finite geometry near either end of a four-hour video', () =
     expect((world.children[0] as THREE.Mesh).geometry.getAttribute('position').count).toBeLessThanOrEqual(2402);
     const towers = city.group.children[0] as THREE.InstancedMesh;
     expect(towers.count).toBeLessThan(1500);
-    expect((blocks.group.children[0] as THREE.InstancedMesh).count).toBe(1);
+    expect((blocks.group.children[0] as THREE.InstancedMesh).instanceMatrix.count).toBe(1); // capacity: only this slice's pickups
     world.traverse((o) => { const a = (o as THREE.Mesh).geometry?.getAttribute('position'); if (a) expect(Array.from(a.array).every(Number.isFinite)).toBe(true); });
     const scene = new THREE.Scene(); city.addTo(scene); city.removeFrom(scene);
     expect(scene.children).toHaveLength(0);
@@ -55,15 +55,17 @@ it('art pass: one frosted mesh per band, value beads per pickup, beads hidden on
   ];
   const blocks = new Blocks(path, 0, 120, true), meshes = blocks.group.children as THREE.InstancedMesh[];
   // low / mid / high gems, the mine, shards, beads
-  expect(meshes.slice(0, 3).map((m) => m.count)).toEqual([1, 1, 2]);
+  expect(meshes.slice(0, 3).map((m) => m.instanceMatrix.count)).toEqual([1, 1, 2]);
   const beads = meshes.at(-1)!;
-  expect(beads.count).toBe(1 + 5 + 3);
+  expect(beads.instanceMatrix.count).toBe(1 + 5 + 3);
   const scale = (i: number) => { const m = new THREE.Matrix4(); beads.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixScale(m).x; };
+  const state = new Uint8Array(4), on = { absorb: vi.fn(), greyHit: vi.fn() }, v = new THREE.Vector3(), d = path.distAt(30) - 10;
+  blocks.update(state, v, d, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0, on);
+  expect(meshes.slice(0, 3).map((m) => m.count)).toEqual([1, 0, 2]); // all in the window near the ship (no mid gems)
+  expect(beads.count).toBe(9);
   expect(scale(1)).toBe(1);
-  const state = new Uint8Array(4), on = { absorb: vi.fn(), greyHit: vi.fn() }, v = new THREE.Vector3();
-  blocks.update(state, v, 0, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0, on);
   state[1] = BLOCK.HIT;
-  blocks.update(state, v, 0, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0.01, on);
+  blocks.update(state, v, d, new THREE.Vector3(0, 0, -1), 20, 1 / 60, 0.01, on);
   for (let i = 1; i <= 5; i++) expect(scale(i)).toBe(0);
   expect(scale(0)).toBe(1);
   disposeObjects(blocks.group);
@@ -120,4 +122,23 @@ describe('stage transitions', () => {
     expect(stageFade(120, 120, 0.5)).toBeCloseTo(0.5, 5);
     expect(stageFade(120, 120, 0)).toBe(1);
   });
+});
+
+it('pickups draw only the stretch of track near the ship', async () => {
+  const { TrackWindow } = await import('../render/blocks');
+  const n = 100, mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), n);
+  const d = Float32Array.from({ length: n }, (_, i) => i * 10), phase = new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => i), 1);
+  const w = new TrackWindow(mesh, d), m = new THREE.Matrix4();
+  for (let i = 0; i < n; i++) w.setMatrix(i, m.makeTranslation(i, 0, 0));
+  w.track(phase);
+  w.sync(-40, 2000);
+  expect(mesh.count).toBe(n); // baseline: a window over everything draws everything
+  w.sync(195, 405);
+  expect([w.lo, w.hi, mesh.count]).toEqual([20, 41, 21]);
+  mesh.getMatrixAt(0, m); expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBe(20); // the slice moved to the front
+  expect(phase.array[0]).toBe(20);
+  w.setMatrix(25, m.makeTranslation(-7, 0, 0)); w.sync(195, 405);
+  mesh.getMatrixAt(5, m); expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBe(-7);
+  w.sync(5000, 6000);
+  expect(mesh.count).toBe(0);
 });

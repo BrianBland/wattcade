@@ -188,6 +188,55 @@ export function mineGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * A whole-song instanced mesh that draws only the stretch of track near the ship. The per-instance data lives in CPU
+ * masters; each frame the window's slice is copied to the front of the GPU arrays and `count` trimmed, so the GPU
+ * transforms ~40 instances instead of every pickup in the song (and uploads only those).
+ */
+export class TrackWindow {
+  private mat: Float32Array; private attrs: Array<{ attr: THREE.InstancedBufferAttribute; master: Float32Array }> = [];
+  /** Prefix max / suffix min of each instance's track distance: monotone, so any instance order binary-searches. */
+  private preMax: Float32Array; private sufMin: Float32Array;
+  lo = 0; hi = 0; private dirty = true; private moved = true;
+  constructor(readonly mesh: THREE.InstancedMesh, d: Float32Array) {
+    const n = d.length;
+    this.mat = new Float32Array(Math.max(1, n) * 16);
+    this.preMax = new Float32Array(n); this.sufMin = new Float32Array(n);
+    for (let i = 0, m = -Infinity; i < n; i++) this.preMax[i] = m = Math.max(m, d[i]);
+    for (let i = n - 1, m = Infinity; i >= 0; i--) this.sufMin[i] = m = Math.min(m, d[i]);
+    mesh.count = 0;
+  }
+  setMatrix(i: number, m: THREE.Matrix4) { m.toArray(this.mat, i * 16); if (i >= this.lo && i < this.hi) this.dirty = true; }
+  /** Window a static per-instance attribute too (call once it is filled). */
+  track(attr: THREE.InstancedBufferAttribute | null | undefined) {
+    if (attr) { this.attrs.push({ attr, master: (attr.array as Float32Array).slice() }); this.moved = true; }
+  }
+  /** Show instances whose track distance lies in [dMin, dMax]. */
+  sync(dMin: number, dMax: number) {
+    const n = this.preMax.length;
+    let a = 0, b = n; while (a < b) { const m = (a + b) >> 1; if (this.preMax[m] < dMin) a = m + 1; else b = m; }
+    const lo = a; b = n; while (a < b) { const m = (a + b) >> 1; if (this.sufMin[m] <= dMax) a = m + 1; else b = m; }
+    const hi = Math.max(lo, a);
+    if (lo !== this.lo || hi !== this.hi) { this.moved = this.moved || lo !== this.lo; this.lo = lo; this.hi = hi; this.dirty = true; }
+    const k = hi - lo;
+    this.mesh.count = k;
+    if (this.dirty) {
+      this.dirty = false;
+      const im = this.mesh.instanceMatrix;
+      (im.array as Float32Array).set(this.mat.subarray(lo * 16, hi * 16));
+      im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(1, k) * 16); im.needsUpdate = true;
+    }
+    if (this.moved) {
+      this.moved = false;
+      for (const { attr, master } of this.attrs) {
+        const sz = attr.itemSize;
+        (attr.array as Float32Array).set(master.subarray(lo * sz, hi * sz));
+        attr.clearUpdateRanges(); attr.addUpdateRange(0, Math.max(1, k) * sz); attr.needsUpdate = true;
+      }
+    }
+  }
+}
+
 interface Fly { i: number; t0: number; from: THREE.Vector3 }
 /**
  * A shard. World shards (mine hits) fly free. Track shards (missed blocks) live in the craft's frame: `o` metres
@@ -199,6 +248,8 @@ interface Shard {
   track: boolean; o: number; lx: number; ly: number; vo: number; vx: number; vy: number;
 }
 /** Track shards: start drifting back at this speed (m/s), then accelerate back this hard (m/s²) as the wall gives. */
+/** Pickups stay drawn this far behind the ship (dodged mines sliding past the camera). */
+const BEHIND_M = 40;
 const SLOW = { v0: 3, accel: 24, life: 0.5, spread: 2, drag: 1.6 };
 
 /** Blocks on the track, collected blocks flying into the ship, misses shattering into shards. */
@@ -211,6 +262,8 @@ export class Blocks {
   /** Block index → instance index in its mesh (its gem mesh or mines). */
   private slot: Int32Array; private visible: number[];
   private shards: THREE.InstancedMesh; private pool: Shard[] = []; private free: number[] = [];
+  /** Each pickup mesh drawn as a window of track near the ship. */
+  private wins = new Map<THREE.InstancedMesh, TrackWindow>(); private gemWins: TrackWindow[] = [];
   private prev: Uint8Array; private flies: Fly[] = []; private primed = false;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private fr = newFrame();
   private home: Float32Array; private tier = new THREE.Color(); private c = new THREE.Color();
@@ -238,6 +291,16 @@ export class Blocks {
       this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0), shader(BEAD_VS, BEAD_FS), Math.max(1, nBead));
       this.beads.frustumCulled = false;
     }
+    // each instance's distance along the track (instances keep song order, so the window is a slice)
+    const gemD = counts.map((n) => new Float32Array(n)), mineD = new Float32Array(nMine), beadD = new Float32Array(nBead);
+    { const nx = new Array<number>(nGems).fill(0); let m = 0, bd = 0;
+      for (const k of this.visible) {
+        const b = t.blocks[k], d = path.distAt(b.t);
+        if (b.color < 0) mineD[m++] = d; else { gemD[gemOf(k)][nx[gemOf(k)]++] = d; if (banded) for (let j = 0; j <= b.color; j++) beadD[bd++] = d; }
+      } }
+    this.gems.forEach((mesh, g) => { const w = new TrackWindow(mesh, gemD[g]); this.wins.set(mesh, w); this.gemWins.push(w); });
+    this.wins.set(this.mines, new TrackWindow(this.mines, mineD));
+    if (this.beads) this.wins.set(this.beads, new TrackWindow(this.beads, beadD));
     const next = new Array<number>(nGems).fill(0);
     let mi = 0, bi = 0;
     this.visible.forEach((k) => {
@@ -253,28 +316,30 @@ export class Blocks {
       this.beadAt[k] = bi;
       for (let j = 0; j <= b.color; j++, bi++) {
         orbit.set([phase, j, b.color + 1, BEAD_R[g]], bi * 4);
-        this.beads.setMatrixAt(bi, this.m.makeTranslation(this.v.x, this.v.y, this.v.z));
+        this.wins.get(this.beads)!.setMatrix(bi, this.m.makeTranslation(this.v.x, this.v.y, this.v.z));
       }
     });
     this.gems.forEach((mesh, g) => {
-      if (!counts[g]) { mesh.setColorAt(0, this.tier.setRGB(0, 0, 0)); mesh.setMatrixAt(0, this.m.makeScale(0, 0, 0)); }
-      mesh.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(gemPhase[g], 1));
+      if (!counts[g]) mesh.setColorAt(0, this.tier.setRGB(0, 0, 0));
+      const ph = new THREE.InstancedBufferAttribute(gemPhase[g], 1);
+      mesh.geometry.setAttribute('aPhase', ph);
+      const w = this.wins.get(mesh)!; w.track(ph); w.track(mesh.instanceColor);
     });
-    if (!nMine) this.mines.setMatrixAt(0, this.m.makeScale(0, 0, 0));
     if (this.beads) {
-      if (!nBead) this.beads.setMatrixAt(0, this.m.makeScale(0, 0, 0));
-      this.beads.geometry.setAttribute('aOrbit', new THREE.InstancedBufferAttribute(orbit, 4));
+      const ob = new THREE.InstancedBufferAttribute(orbit, 4);
+      this.beads.geometry.setAttribute('aOrbit', ob); this.wins.get(this.beads)!.track(ob);
     }
-    mineGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(minePhase, 1));
+    const mph = new THREE.InstancedBufferAttribute(minePhase, 1);
+    mineGeo.setAttribute('aPhase', mph); this.wins.get(this.mines)!.track(mph);
     this.mines.frustumCulled = false;
     this.prev = new Uint8Array(t.blocks.length);
     const SH = 900;
     this.shards = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), SH);
     for (let i = 0; i < SH; i++) {
       this.pool.push({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Euler(), spin: new THREE.Vector3(), life: 0, max: 1, size: 0.2, track: false, o: 0, lx: 0, ly: 0, vo: 0, vx: 0, vy: 0 });
-      this.free.push(i); this.shards.setMatrixAt(i, this.m.makeScale(0, 0, 0)); this.shards.setColorAt(i, WHITE);
+      this.free.push(SH - 1 - i); this.shards.setMatrixAt(i, this.m.makeScale(0, 0, 0)); this.shards.setColorAt(i, WHITE);
     }
-    this.shards.frustumCulled = false;
+    this.shards.frustumCulled = false; this.shards.count = 0; // draws only up to the highest live shard (low ids go first)
     this.group.add(...this.gems, this.mines, this.shards);
     if (this.beads) this.group.add(this.beads);
   }
@@ -285,15 +350,15 @@ export class Blocks {
   }
   private place(k: number, at: THREE.Vector3, scale: number) {
     if (this.slot[k] < 0) return;
-    this.meshOf(k).setMatrixAt(this.slot[k], this.m.compose(at, this.q.identity(), this.s.set(scale, scale, scale)));
+    this.wins.get(this.meshOf(k))!.setMatrix(this.slot[k], this.m.compose(at, this.q.identity(), this.s.set(scale, scale, scale)));
   }
   /** Value beads go with their pickup (hidden once it is caught or missed; back on a restart). */
   private showBeads(k: number, on: boolean) {
     const at = this.beadAt[k];
     if (at < 0 || !this.beads) return;
     const n = this.path.track.blocks[k].color + 1;
-    for (let j = 0; j < n; j++) this.beads.setMatrixAt(at + j, on ? this.m.makeTranslation(this.home[k * 3], this.home[k * 3 + 1], this.home[k * 3 + 2]) : this.m.makeScale(0, 0, 0));
-    this.beads.instanceMatrix.needsUpdate = true;
+    const w = this.wins.get(this.beads)!;
+    for (let j = 0; j < n; j++) w.setMatrix(at + j, on ? this.m.makeTranslation(this.home[k * 3], this.home[k * 3 + 1], this.home[k * 3 + 2]) : this.m.makeScale(0, 0, 0));
   }
   /** Colour of block k's pickup (band colour in the art pass). */
   private colorOf(k: number) { const b = this.path.track.blocks[k]; return blockColor(b.color, this.c, this.banded ? b.band : undefined); }
@@ -368,22 +433,25 @@ export class Blocks {
       else if (st === BLOCK.AHEAD) this.place(k, this.homeOf(k), 1); // a restart
     }
     // collected blocks zip into the ship
-    this.flies = this.flies.filter((f) => {
+    let live = 0;
+    for (const f of this.flies) {
       const a = (now - f.t0) / 0.14;
-      if (a >= 1) { this.place(f.i, this.v, 0); on.absorb(this.colorOf(f.i)); return false; }
+      if (a >= 1) { this.place(f.i, this.v, 0); on.absorb(this.colorOf(f.i)); continue; }
       this.v.copy(f.from).lerp(craft, a * a);
       this.place(f.i, this.v, 1 - 0.7 * a);
-      return true;
-    });
-    for (const g of this.gems) g.instanceMatrix.needsUpdate = true;
-    this.mines.instanceMatrix.needsUpdate = true;
+      this.flies[live++] = f;
+    }
+    this.flies.length = live;
+    const ahead = U.uFar.value * 1.25; // beyond this the fog has swallowed them
+    for (const w of this.wins.values()) w.sync(dCraft - BEHIND_M, dCraft + ahead);
     // shards: free ones tumble, fall and shrink; track ones ooze back past the ship, separating as they go
-    let any = false;
+    let any = false, freed = false, top = 0;
     for (let i = 0; i < this.pool.length; i++) {
       const sh = this.pool[i]; if (sh.life <= 0) continue;
       any = true;
       sh.life -= dt;
-      if (sh.life <= 0) { this.shards.setMatrixAt(i, this.m.makeScale(0, 0, 0)); this.free.push(i); continue; }
+      if (sh.life <= 0) { this.shards.setMatrixAt(i, this.m.makeScale(0, 0, 0)); this.free.push(i); freed = true; continue; }
+      top = i + 1;
       const age = 1 - sh.life / sh.max;
       if (sh.track) {
         const drag = Math.exp(-SLOW.drag * dt);
@@ -400,6 +468,10 @@ export class Blocks {
       const sz = sh.track ? sh.size * (age < 0.08 ? 1 : 1 - 0.75 * ((age - 0.08) / 0.92) ** 1.5) : sh.size * (1 - age);
       this.shards.setMatrixAt(i, this.m.compose(sh.pos, this.q.setFromEuler(sh.rot), this.s.set(sz, sz, sz)));
     }
-    if (any) this.shards.instanceMatrix.needsUpdate = true;
+    if (any) {
+      const im = this.shards.instanceMatrix; im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(1, top) * 16); im.needsUpdate = true;
+      if (freed) this.free.sort((a, b) => b - a); // hand out low ids first, so the drawn range stays short
+    }
+    this.shards.count = top;
   }
 }

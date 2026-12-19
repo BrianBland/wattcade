@@ -1200,7 +1200,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       const now = ctx.clock.now();
       const nx = phase === 'warmup' ? setAt(0) : phase === 'recovery' ? setAt(setIndex + 1) : null;
       const fs = forkSet(), fw = forkWindow();
-      const fork = fs >= 0 && tour.sets[fs].alt && phaseT >= fw[0] && phaseT < fw[1] ? {
+      const fork = fs >= 0 && tour.sets[fs].alt && !opts.forks && phaseT >= fw[0] && phaseT < fw[1] ? {
         set: fs, pick: route[fs],
         options: [0, 1].map((r) => { const b = tour.sets[fs], k = r ? b.alt!.kind : b.kind, bi = r ? b.alt!.biome : b.biome; return { kind: k, biome: bi, title: pieceTitle(k, bi) }; }) as [ForkOption, ForkOption],
         closesInS: fw[1] - phaseT,

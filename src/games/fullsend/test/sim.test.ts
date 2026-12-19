@@ -291,6 +291,16 @@ describe('forks: pick your route', () => {
     expect(kinds(b)).toEqual(TOURS.quick.sets.map((s) => s.alt!.kind));
     expect(a.isOver && b.isOver).toBe(true); // (payoff animations differ in length, sprints don't)
   });
+  it('a forced route (forks simOpt) publishes no fork in the snapshot; an open one does (baseline)', () => {
+    const seen = (simOpts: Record<string, unknown>) => {
+      const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, simOpts, seed: 3 });
+      let n = 0;
+      while ((s.sim.snapshot() as FullSendSnapshot).phase === 'warmup') { s.step(30); if ((s.sim.snapshot() as FullSendSnapshot).fork) n++; }
+      return n;
+    };
+    expect(seen({ tour: 'quick' })).toBeGreaterThan(0);
+    expect(seen({ tour: 'quick', forks: 'alt' })).toBe(0);
+  });
   it('pressing right while the fork is open takes the other branch', () => {
     const right: InputState = { held: new Set(), pressed: new Set(['right']), released: new Set(), paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'script' };
     const s = createGameSession({ game: module, profile: testProfile(), input: { beginTick() {}, state: () => right }, fake: { script: 'z2' }, simOpts: { tour: 'quick' }, seed: 3 });

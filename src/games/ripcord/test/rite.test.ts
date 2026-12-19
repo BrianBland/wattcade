@@ -182,6 +182,26 @@ describe('RIPCORD rite: the Afterimage flash-step', () => {
     expect([...cuts.keys()].sort()).toEqual([1, 2, 4]);
     expect(cutDeath(10, 3)).toBeLessThanOrEqual(10 + SPLIT + 0.04 + 1e-9);
   });
+  it('caught mid-jump, he kneels on the floor under him and springs back up to his run through the flood', () => {
+    const air = { ...frame, hero: { ...hero, y: 3.5, grounded: false, move: 'jump' } } as unknown as RiteFrame;
+    const b = new Afterimage();
+    b.start(10, 'Blood', 4, [1, 2].map((id, r) => ({ id, at: cutDeath(10, r) })), () => {});
+    const at = (t: number) => b.heroOverride({ ...air, t }, t, 1)?.hero;
+    // positive baseline: the stance holds him where he was
+    expect(at(10.01)!.y).toBe(3.5);
+    const kneel = at(10 + SPLIT - 0.05)!;
+    expect(kneel.y).toBe(0);
+    expect(kneel.grounded).toBe(true);
+    // rising: between the kneel and his run, climbing, and nearly home by the release
+    let prev = 0;
+    for (let t = 10 + SPLIT + 0.04; t < 10 + RELEASE; t += 1 / 120) {
+      const y = at(t)!.y;
+      expect(y).toBeGreaterThanOrEqual(prev - 1e-9);
+      expect(y).toBeLessThanOrEqual(3.5 + 1e-9);
+      prev = y;
+    }
+    expect(prev).toBeGreaterThan(3.2);
+  });
 });
 
 describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {

@@ -20,7 +20,7 @@ import { drawInk, drawPose, inkAtlas, type InkSprite, type PoseLook, type PoseNa
 import { boltPath, drawGhostHound } from './spells';
 import { SPECS, lookOf } from '../rig/foeKinds';
 import type { Kind } from '../../sim/types';
-import { S, clamp01, floorAt, foeById, hash, soulOf, step3, type Ctx, type G, type RiteFrame } from './ctx';
+import { S, clamp01, easeOut, floorAt, foeById, hash, soulOf, step3, type Ctx, type G, type RiteFrame } from './ctx';
 
 /** The stance before the first step (at least), the per-hop time, the iaido beat, and the split (from the fx). */
 export const DRAW = 0.12,
@@ -60,7 +60,8 @@ type Run = {
   quad: boolean;
   victims: Array<{ id: number; at: number }>;
   planned: boolean;
-  home: { x: number; y: number; floor: number; grounded: boolean };
+  /** Where the hero stood when the world froze (x, y), and the kneel: on the floor under him (kx, floor). */
+  home: { x: number; y: number; kx: number; floor: number; grounded: boolean };
   hops: Hop[];
   hopS: number;
   draw: number;
@@ -115,7 +116,7 @@ export class Afterimage {
       quad,
       victims,
       planned: false,
-      home: { x: 0, y: 0, floor: 0, grounded: true },
+      home: { x: 0, y: 0, kx: 0, floor: 0, grounded: true },
       hops: [],
       hopS: HOP_MAX,
       draw: DRAW,
@@ -155,13 +156,14 @@ export class Afterimage {
     if (r.planned) return;
     r.planned = true;
     const h = f.hero;
+    const sp = this.span ?? { x0: f.camera.x - 9, x1: f.camera.x + 9, y0: -Infinity, y1: Infinity };
+    // The kneel plants the sword in the floor under him (caught mid-jump, he comes down to it), if that floor is in view.
     const fl = floorAt(f.level, h.x, h.y, 0.1);
-    const onFloor = !!fl && h.y - fl.top < 3.2;
-    r.home = { x: h.x, y: h.y, floor: onFloor ? fl!.top : h.y, grounded: onFloor };
+    const onFloor = !!fl && fl.top >= sp.y0 - 0.3;
+    r.home = { x: h.x, y: h.y, kx: h.x, floor: onFloor ? fl!.top : h.y, grounded: onFloor };
     // Victims where they stand, left to right, merged into at most MAX_HOPS cuts (neighbours share one).
     // Only foes in view take a step (he never leaves the frame); the rest die on the split all the same.
     type Pt = { ids: number[]; x: number; y: number; w: number };
-    const sp = this.span ?? { x0: f.camera.x - 9, x1: f.camera.x + 9, y0: -Infinity, y1: Infinity };
     let pts: Pt[] = [];
     for (const v of r.victims) {
       const p = foeById(f, v.id);
@@ -204,9 +206,16 @@ export class Afterimage {
       return { at: r.at + r.draw + i * r.hopS, ids: p.ids, x, y: grounded ? top! : p.y, face: dir, kind, pose: POSE_OF[kind] ?? 'dash', grounded, fx: p.x, fy: p.y };
     });
     const last = r.hops[r.hops.length - 1];
-    r.kneelFace = last ? (r.home.x >= last.x ? 1 : -1) : -1;
+    // Over a chasm: he kneels a step back from his last grounded cut instead of in the air.
+    const g = [...r.hops].reverse().find((q) => q.grounded);
+    if (!onFloor && g) {
+      const kx = g.x - g.face * 0.9;
+      const top = floorAt(f.level, kx, g.y + 0.3, 0.1)?.top;
+      r.home = { ...r.home, ...(top !== undefined && Math.abs(top - g.y) < 0.35 ? { kx, floor: top } : { kx: g.x, floor: g.y }), grounded: true };
+    }
+    r.kneelFace = last ? (r.home.kx >= last.x ? 1 : -1) : -1;
     // the stance faces the first victim; the kneel turns its back on them (iaido): face the way he came home
-    if (last && Math.abs(r.home.x - last.x) < 0.3) r.kneelFace = last.face === 1 ? -1 : 1;
+    if (last && Math.abs(r.home.kx - last.x) < 0.3) r.kneelFace = last.face === 1 ? -1 : 1;
   }
 
   /** The hero while a sacrifice moves him, else null (Run's director places him). */
@@ -236,9 +245,22 @@ export class Afterimage {
         strikes: [frozen(id, hp.kind, 2, t, 'follow', 0.1 + 0.4 * k, m, all, 0.85)],
       };
     }
+    // Out of the kneel: when it isn't where his run goes on (he was caught mid-jump), he springs back up to it through
+    // the flood, so the world lets go of him without a jump cut.
+    const rise = r.at + SPLIT + 0.03;
+    const dx = base.x - r.home.kx,
+      dy = base.y - r.home.floor;
+    if (t >= rise && Math.hypot(dx, dy) > 0.3) {
+      const span = r.at + RELEASE - rise;
+      const k = easeOut(clamp01((t - rise) / span));
+      return {
+        hero: { ...base, x: r.home.kx + dx * k, y: r.home.floor + dy * k, vx: dx / span, vy: Math.max(0, (2 * dy * (1 - k)) / span), move: 'jump', moveT: k * span, moveS: span, grounded: false, lean: 0.2, spin: 0 },
+        strikes: [],
+      };
+    }
     // Home: the kneel, sword planted, back to the victims; he rises when the world lets go.
     return {
-      hero: { x: r.home.x, y: r.home.floor, vx: r.kneelFace * 1.5, vy: 0, move: 'land', moveT: 0, moveS: 0, grounded: true, lean: 0.4, spin: 0 },
+      hero: { x: r.home.kx, y: r.home.floor, vx: r.kneelFace * 1.5, vy: 0, move: 'land', moveT: 0, moveS: 0, grounded: true, lean: 0.4, spin: 0 },
       // (the hops' strike id: the rig has thrown this cut's sparks already, so the beat stays silent)
       strikes: [frozen(id, 'plunge', 3, t, 'follow', 0.85, m, [], 0.3)],
     };
@@ -342,7 +364,7 @@ export class Afterimage {
         }
       } else {
         const d = p[0].w;
-        const [hx] = S(c.v, r.home.x, r.home.floor);
+        const [hx] = S(c.v, r.home.kx, r.home.floor);
         const cx = Math.max(d / 2 + 2, Math.min(W - d / 2 - 2, hx + Math.round(W * 0.08))),
           cy = Math.round(ph * 0.12 + d / 2);
         g.drawImage(p[0].c, Math.round(cx - d / 2), Math.round(cy - d / 2));
@@ -360,7 +382,7 @@ export class Afterimage {
       if (!r.planned) this.plan(r, c.frame);
       const a = t - r.at;
       const L = inkLook(r.soul);
-      r.flood = S(v, r.home.x, r.home.floor + 0.5);
+      r.flood = S(v, r.home.kx, r.home.floor + 0.5);
       const fl = a - SPLIT;
       const diag = Math.hypot(c.W, c.H);
       const R = fl < 0 ? -1 : (fl / FLOOD_S) * diag;
@@ -493,7 +515,7 @@ export class Afterimage {
       const a = t - r.at;
       const diag = Math.hypot(c.W, c.H);
       // Streaks: each step leaves a line of ink from where he was to where he is, gone in a few frames.
-      const pts = [{ x: r.home.x, y: r.home.y }, ...r.hops.map((h) => ({ x: h.x, y: h.y })), { x: r.home.x, y: r.home.floor }];
+      const pts = [{ x: r.home.x, y: r.home.y }, ...r.hops.map((h) => ({ x: h.x, y: h.y })), { x: r.home.kx, y: r.home.floor }];
       for (let i = 1; i < pts.length; i++) {
         const at = i <= r.hops.length ? r.hops[i - 1].at : r.K;
         const q = t - at;
@@ -591,7 +613,7 @@ export class Afterimage {
     for (const r of this.active(c.t)) {
       const L = inkLook(r.soul);
       const a = c.t - r.at;
-      if (c.t >= r.K && a < SPLIT + 0.2) out.push([r.home.x, r.home.floor + 0.5, 1.2, a < SPLIT ? 0.22 : 0.45 * (1 - (a - SPLIT) / 0.2), L.hot]);
+      if (c.t >= r.K && a < SPLIT + 0.2) out.push([r.home.kx, r.home.floor + 0.5, 1.2, a < SPLIT ? 0.22 : 0.45 * (1 - (a - SPLIT) / 0.2), L.hot]);
       if (r.soul === 'Storm' && c.m && a >= SPLIT && a < SPLIT + 0.4)
         for (const hp of r.hops) out.push([hp.x, hp.y + 0.3, r.quad ? 2.2 : 1.8, 0.7 * (1 - (a - SPLIT) / 0.4), '#9ff8ff']);
     }
@@ -602,7 +624,7 @@ export class Afterimage {
     let k = 0;
     for (const r of this.runs) {
       if (r.soul !== 'Bell' && !r.quad) continue;
-      const q = t - (r.at + SPLIT + Math.hypot(x - r.home.x, y - r.home.floor) / 40);
+      const q = t - (r.at + SPLIT + Math.hypot(x - r.home.kx, y - r.home.floor) / 40);
       if (q < 0 || q > 2) continue;
       k += (r.quad ? 0.6 : 0.45) * Math.sin(q * 13) * Math.exp(-q * 2.4);
     }

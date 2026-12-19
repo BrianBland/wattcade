@@ -372,7 +372,7 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
     if (kind < 0.4) {
       for (let i = 0; i < 3; i++) rect(g, look.bone[2], nx + 2 + i * 3, ny - 3 - (i % 2) * 2, 1, 3 + (i % 2) * 2);
       c.out.anims.push({ kind: 'candle', x: (nx + 5 - c.ax) / uc, y: (c.ay - (ny - 5)) / uc, w: 0, h: 0, variant: 0, seed: nx });
-      c.out.lights.push({ x: (nx + 5 - c.ax) / uc, y: (c.ay - (ny - 5)) / uc, r: 1, c: look.glow, k: 0.5, kind: 'candle', seed: nx });
+      c.out.lights.push({ x: (nx + 5 - c.ax) / uc, y: (c.ay - (ny - 5)) / uc, r: 1.4, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
     } else if (kind < 0.7) {
       oval(g, look.bone[2], nx + 5, ny - 3, 3, 2.5);
       rect(g, look.abyss, nx + 3, ny - 4, 1, 1);
@@ -400,7 +400,7 @@ function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: 
       archR(g, look.stone[0], nx, ny, 8, 12);
       rect(g, look.lit[2], nx + 3, ny - 5, 2, 3);
       rect(g, look.bone[3], nx + 3, ny - 2, 2, 2);
-      c.out.lights.push({ x: (nx + 4 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, r: 0.9, c: look.glow, k: 0.5, kind: 'candle', seed: nx });
+      c.out.lights.push({ x: (nx + 4 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, r: 1.3, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
     }
   }
 }
@@ -711,7 +711,7 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
   void shows;
 }
 
-const ROSE = ['#e0204a', '#ff4a7a', '#f0a040', '#a8183a', '#ff6a5a', '#b050e0'];
+const ROSE = ['#e0204a', '#ff4a7a', '#ff7a6a', '#a8183a', '#d83a8a', '#b050e0'];
 
 function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
@@ -747,7 +747,7 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
   g.rect(x0, bodyT, W, bodyB - bodyT);
   g.clip();
   g.globalAlpha = 0.35;
-  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'rust' : 'brass', -3), c.ax, c.ay);
+  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'grate' : 'panel', -2.5, 0.3), c.ax, c.ay);
   g.fillRect(x0, bodyT, W, bodyB - bodyT);
   g.globalAlpha = 1;
   g.restore();
@@ -1054,7 +1054,7 @@ function candles(c: Ctx, x: number, y: number, r: Rng) {
     rect(g, look.bone[1], cx + 1, y - 1, 2, 1); // wax pool
     c.out.anims.push({ kind: 'candle', x: (cx + 1 - c.ax) / c.uc, y: (c.ay - (y - h)) / c.uc, w: 0, h: 0, variant: i, seed: cx });
   }
-  c.out.lights.push({ x: (x + n * 1.5 - c.ax) / c.uc, y: (c.ay - y + 6) / c.uc, r: 1.3, c: look.glow, k: 0.55, kind: 'candle', seed: x });
+  c.out.lights.push({ x: (x + n * 1.5 - c.ax) / c.uc, y: (c.ay - y + 6) / c.uc, r: 1.9, c: look.glow, k: 0.6, kind: 'candle', seed: x });
   return n * 3 + 2;
 }
 

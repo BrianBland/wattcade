@@ -202,7 +202,7 @@ export class Backdrop {
     for (let i = 0; i < 4; i++) {
       const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;
       const x = mod(i * 157 + 60 - camX * 0.04, s.w + 160) - 80;
-      g.globalAlpha = 0.16 * breathe * col;
+      g.globalAlpha = 0.2 * breathe * col;
       g.setTransform(1, 0, -0.42, 1, x, -6);
       g.drawImage(this.ray, 0, 0, 14 + i * 9, ph * (0.85 + 0.1 * i));
     }

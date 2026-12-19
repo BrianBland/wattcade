@@ -10,7 +10,7 @@ export type Grade = {
   hi: number;
   /** Curve on the input luma before the remap (>1 pushes midtones down). */
   gamma: number;
-  /** Saturation kept (0 grey .. 1 as painted). */
+  /** Saturation kept (0 grey .. 1 as painted, > 1 richer). */
   sat: number;
   /** Air colour the layer sits in and how much of its chroma it takes (aerial perspective, less pink). */
   air: string;
@@ -20,19 +20,19 @@ export type Grade = {
 };
 
 /** Far plate (sky, horizon city, the dead god): the brightest band, cooled and pushed back. */
-const FAR: Grade = { lo: 0.04, hi: 0.82, gamma: 1.3, sat: 0.9, air: '#8f86c0', airK: 0.12, keep: 0.6 };
+const FAR: Grade = { lo: 0.04, hi: 0.84, gamma: 1.3, sat: 1.1, air: '#7a5ab8', airK: 0.15, keep: 0.6 };
 /** Mid plate (the city behind the actors): darker and greyer so the actor tier reads light-on-dark. */
-const MID: Grade = { lo: 0.02, hi: 0.36, gamma: 1.18, sat: 0.55, air: '#4a4470', airK: 0.28, keep: 0.6 };
+const MID: Grade = { lo: 0.02, hi: 0.36, gamma: 1.18, sat: 0.8, air: '#3e2c66', airK: 0.28, keep: 0.65 };
 
 /** Per-district tweaks over the defaults (the plates were painted at very different keys). */
 const TWEAK: Partial<Record<DistrictKey, { far?: Partial<Grade>; mid?: Partial<Grade> }>> = {
   // the train plate is a pale lavender wash: bring it right down so the cars and the god read against the sky
-  kennel: { far: { hi: 0.74, gamma: 1.5, sat: 1, air: '#6a70c8', airK: 0.1 }, mid: { hi: 0.3, air: '#34406a' } },
+  kennel: { far: { hi: 0.76, gamma: 1.5, sat: 1.3, air: '#6a48c0', airK: 0.18 }, mid: { hi: 0.3, air: '#2e2e66' } },
   // the ferry cave is the indoor key: lift its shadows a touch so the bone walls keep some modelling
-  ossuary: { far: { lo: 0.04, hi: 0.6, gamma: 1.05, sat: 0.7, air: '#6a6aa8' }, mid: { lo: 0.03, hi: 0.42, gamma: 1.0, sat: 0.6, air: '#3a3a6a' } },
-  cathedral: { far: { hi: 0.8, gamma: 1.15, sat: 0.85, air: '#7e70b0', keep: 0.8 }, mid: { hi: 0.36, air: '#3a2e5e' } },
-  market: { far: { sat: 0.8, air: '#9a7aa8' }, mid: { sat: 0.5, air: '#4a2e48' } },
-  foundry: { far: { sat: 0.85, air: '#a07a6a', airK: 0.1 }, mid: { sat: 0.55, air: '#4a2e2a' } },
+  ossuary: { far: { lo: 0.04, hi: 0.6, gamma: 1.05, sat: 0.9, air: '#5a5ab8' }, mid: { lo: 0.03, hi: 0.42, gamma: 1.0, sat: 0.75, air: '#33306e' } },
+  cathedral: { far: { hi: 0.66, gamma: 1.35, sat: 1.25, air: '#7a48c8', airK: 0.2, keep: 0.9 }, mid: { hi: 0.36, air: '#3a2468' } },
+  market: { far: { sat: 1, air: '#8a5aa8' }, mid: { sat: 0.7, air: '#4a2648' } },
+  foundry: { far: { sat: 1, air: '#a0604a', airK: 0.1 }, mid: { sat: 0.75, air: '#4a2622' } },
   daybreak: { far: { lo: 0.06, hi: 0.9, air: '#b0a0c8' }, mid: { lo: 0.04, hi: 0.44, air: '#5a4a78' } },
 };
 

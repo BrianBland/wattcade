@@ -448,3 +448,38 @@ describe('RIPCORD run: contact is the rhythm', () => {
     expect(go(false).seen).toEqual([]);
   });
 });
+
+describe('RIPCORD run: the reel tease', () => {
+  it('slows the world to ~0.6x and leans the camera in while the deciding reel crawls (x motion)', () => {
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const go = (tease: number, motion: number) => {
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
+      s.step(240 * 30);
+      const d = createDirector();
+      let f = d.frame(s.sim.snapshot() as State, (s.sim.snapshot() as State).t, { dt: 1 / 30, motion, view });
+      const show0 = f.show;
+      let push = 0;
+      for (let i = 0; i < 30; i++) {
+        s.step(1);
+        const st = s.sim.snapshot() as State;
+        f = d.frame(st, st.t, { dt: 1 / 30, motion, view, tease: i < 25 ? tease : 0 });
+        push = Math.max(push, f.push);
+      }
+      return { show: f.show - show0, push };
+    };
+    const base = go(0, 1),
+      slow = go(1, 1),
+      calm = go(1, 0);
+    expect(base.push).toBe(0);
+    // About 0.6× over the crawl (eased in over a few frames, letting go at the end); the show clock is the world's.
+    expect(slow.show / base.show).toBeGreaterThan(0.6);
+    expect(slow.show / base.show).toBeLessThan(0.8);
+    expect(slow.push).toBeGreaterThan(0.05);
+    expect(slow.push).toBeLessThanOrEqual(0.06);
+    // Reduced motion: no slow motion, no push.
+    expect(calm.show).toBeCloseTo(go(0, 0).show, 5);
+    expect(calm.push).toBe(0);
+  });
+});

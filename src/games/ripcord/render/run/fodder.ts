@@ -11,18 +11,11 @@
 // body is then delivered to the blade like a sim victim. A contact Impact leaves alone is trampled: the hero kicks or
 // shoulders through it when his body reaches it. A sim swing's blade also breaks anything it sweeps (collateral).
 // Fodder that has not committed scatters when sim foes arrive. Pure: no DOM, no clock but the frame's.
-import type { Kind } from "../../sim/types";
-import { CHUNK, grammarOf, type Grammar, type RunLevel } from "./level";
-import { inside, topAt } from "./physics";
-import type {
-  FodderKind,
-  FoePlace,
-  FoeReaction,
-  PropKind,
-  Solid,
-  Strike,
-} from "./types";
-import { REACH } from "./tune";
+import type { Kind } from '../../sim/types';
+import { CHUNK, grammarOf, type Grammar, type RunLevel } from './level';
+import { inside, topAt } from './physics';
+import type { FodderKind, FoePlace, FoeReaction, PropKind, Solid, Strike } from './types';
+import { REACH } from './tune';
 
 /** One upcoming moment the blade reaches a fodder body or a breakable (render seconds; feet in world units). */
 export type FodderContact = {
@@ -33,8 +26,7 @@ export type FodderContact = {
   prop: boolean;
 };
 /** A presentation-only placement (negative id, `fodder` or `prop` set). */
-export type FodderPlace = FoePlace &
-  ({ fodder: FodderKind } | { prop: PropKind });
+export type FodderPlace = FoePlace & ({ fodder: FodderKind } | { prop: PropKind });
 
 /** Seconds between blade contacts the run aims for in work, and in recovery (easy pacing). Tunables live here: the
  *  renderer has no tuning access. */
@@ -64,11 +56,9 @@ const DRESS_MIN_W = 2.4;
 const PROP_BASE = 1_000_000;
 
 const fr = (n: number) => n - Math.floor(n);
-const hash = (a: number, b = 0, c = 0) =>
-  fr(Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453);
+const hash = (a: number, b = 0, c = 0) => fr(Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-const pick = <T>(list: readonly T[], r: number): T =>
-  list[Math.min(list.length - 1, Math.floor(r * list.length))];
+const pick = <T>(list: readonly T[], r: number): T => list[Math.min(list.length - 1, Math.floor(r * list.length))];
 
 /** Who lives where: ground fodder, flyers, and the breakables a district stands about. */
 export const CAST: Record<
@@ -79,62 +69,61 @@ export const CAST: Record<
     props: readonly PropKind[];
   }
 > = {
-  yard: { ground: ["rat"], air: ["crow"], props: ["crate", "lantern", "urn"] },
+  yard: { ground: ['rat'], air: ['crow'], props: ['crate', 'lantern', 'urn'] },
   roofs: {
-    ground: ["rat"],
-    air: ["crow"],
-    props: ["gargoyle", "lantern", "crate"],
+    ground: ['rat'],
+    air: ['crow'],
+    props: ['gargoyle', 'lantern', 'crate'],
   },
-  train: { ground: ["rat"], air: ["crow"], props: ["crate", "lantern"] },
+  train: { ground: ['rat'], air: ['crow'], props: ['crate', 'lantern'] },
   market: {
-    ground: ["rat", "novice"],
-    air: ["crow"],
-    props: ["crate", "urn", "lantern"],
+    ground: ['rat', 'novice'],
+    air: ['crow'],
+    props: ['crate', 'urn', 'lantern'],
   },
   foundry: {
-    ground: ["beetle", "imp"],
-    air: ["imp"],
-    props: ["crate", "lantern", "urn"],
+    ground: ['beetle', 'imp'],
+    air: ['imp'],
+    props: ['crate', 'lantern', 'urn'],
   },
   cathedral: {
-    ground: ["novice", "doll", "imp"],
-    air: ["imp"],
-    props: ["candelabra", "pew", "reliquary", "urn"],
+    ground: ['novice', 'doll', 'imp'],
+    air: ['imp'],
+    props: ['candelabra', 'pew', 'reliquary', 'urn'],
   },
   ferry: {
-    ground: ["beetle", "rat"],
-    air: ["crow"],
-    props: ["lantern", "skulls", "urn"],
+    ground: ['beetle', 'rat'],
+    air: ['crow'],
+    props: ['lantern', 'skulls', 'urn'],
   },
   ossuary: {
-    ground: ["beetle", "rat"],
-    air: ["crow"],
-    props: ["skulls", "reliquary", "candelabra"],
+    ground: ['beetle', 'rat'],
+    air: ['crow'],
+    props: ['skulls', 'reliquary', 'candelabra'],
   },
   viaduct: {
-    ground: ["rat", "novice"],
-    air: ["crow"],
-    props: ["gargoyle", "lantern", "crate"],
+    ground: ['rat', 'novice'],
+    air: ['crow'],
+    props: ['gargoyle', 'lantern', 'crate'],
   },
   arena: {
-    ground: ["novice", "imp"],
-    air: ["imp"],
-    props: ["candelabra", "pew", "urn"],
+    ground: ['novice', 'imp'],
+    air: ['imp'],
+    props: ['candelabra', 'pew', 'urn'],
   },
 };
 /** A fallback sim look for drawers that ignore `fodder`/`prop`. */
 const LOOK: Record<FodderKind, Kind> = {
-  rat: "hound",
-  beetle: "hound",
-  crow: "wraith",
-  imp: "monk",
-  doll: "monk",
-  novice: "monk",
+  rat: 'hound',
+  beetle: 'hound',
+  crow: 'wraith',
+  imp: 'monk',
+  doll: 'monk',
+  novice: 'monk',
 };
 /** Half widths (u) for contact tests. */
-const BIG_PROPS = new Set<PropKind>(["pew", "gargoyle"]);
-const halfOf = (b: { prop?: PropKind }) =>
-  b.prop ? (BIG_PROPS.has(b.prop) ? 0.6 : 0.3) : 0.25;
+const BIG_PROPS = new Set<PropKind>(['pew', 'gargoyle']);
+const halfOf = (b: { prop?: PropKind }) => (b.prop ? (BIG_PROPS.has(b.prop) ? 0.6 : 0.3) : 0.25);
 
 /** One sample of the hero's planned feet (render seconds). */
 export type PathPt = { t: number; x: number; y: number; grounded: boolean };
@@ -165,7 +154,7 @@ export type FodderInput = {
   hold?: boolean;
 };
 
-type Mode = "prop" | "scurry" | "swoop";
+type Mode = 'prop' | 'scurry' | 'swoop';
 type Body = {
   id: number;
   mode: Mode;
@@ -202,11 +191,7 @@ export interface Fodder {
   contacts(): readonly FodderContact[];
   /** A body is at the blade when a strike on it connects: fodder always is (it comes to the blade); a prop only if
    *  the hero's feet at contact put it in reach. Used by the director's swing judge. */
-  deliverable(
-    id: number,
-    st: Pick<Strike, "reach">,
-    heroAt: { x: number; y: number },
-  ): boolean;
+  deliverable(id: number, st: Pick<Strike, 'reach'>, heroAt: { x: number; y: number }): boolean;
   /** Where a fodder body stands now (for the judge and tests). */
   body(id: number): FodderPlace | undefined;
   /** Render times of contacts made so far (deaths), for tests and metrics. */
@@ -235,33 +220,18 @@ export function propsOf(level: RunLevel, i: number, seed: number): Body[] {
   const [chunk] = level.span(i * CHUNK + 0.5, i * CHUNK + 0.5);
   const cast = CAST[chunk.district as Grammar] ?? CAST.yard;
   const out: Body[] = [];
-  const bad = chunk.features.filter(
-    (f) => f.kind === "spikes" || f.kind === "door" || f.kind === "gap",
-  );
+  const bad = chunk.features.filter((f) => f.kind === 'spikes' || f.kind === 'door' || f.kind === 'gap');
   let k = 0;
   for (const s of chunk.solids) {
-    if (s.x1 - s.x0 < DRESS_MIN_W || s.kind === "pillar") continue;
-    let x =
-      s.x0 + 0.8 + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, 1) * 0.6;
+    if (s.x1 - s.x0 < DRESS_MIN_W || s.kind === 'pillar') continue;
+    let x = s.x0 + 0.8 + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, 1) * 0.6;
     while (x < s.x1 - 0.8 && k < 64) {
-      const ok =
-        !bad.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8) &&
-        openTop(level, s, x);
+      const ok = !bad.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8) && openTop(level, s, x);
       if (ok && hash(seed, s.id, x) < 0.75) {
         const prop = pick(cast.props, hash(seed, Math.round(x * 4), 7));
-        out.push(
-          propBody(
-            -(PROP_BASE + i * 64 + k++),
-            prop,
-            x,
-            topAt(s, x),
-            s.id,
-            true,
-          ),
-        );
+        out.push(propBody(-(PROP_BASE + i * 64 + k++), prop, x, topAt(s, x), s.id, true));
       }
-      x +=
-        DRESS_GAP[0] + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, x + 3);
+      x += DRESS_GAP[0] + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, x + 3);
     }
   }
   return out;
@@ -271,22 +241,14 @@ export function propsOf(level: RunLevel, i: number, seed: number): Body[] {
 function openTop(level: RunLevel, s: Solid, x: number) {
   if (x < s.x0 + 0.5 || x > s.x1 - 0.5) return false;
   const near = level.solids(x - 1.5, x + 1.5);
-  for (const dx of [-0.3, 0, 0.3])
-    if (inside(near, x + dx, topAt(s, x + dx) + 0.02, 1.1, 0.04)) return false;
+  for (const dx of [-0.3, 0, 0.3]) if (inside(near, x + dx, topAt(s, x + dx) + 0.02, 1.1, 0.04)) return false;
   return true;
 }
 
-function propBody(
-  id: number,
-  prop: PropKind,
-  x: number,
-  y: number,
-  solidId: number,
-  fixed: boolean,
-): Body {
+function propBody(id: number, prop: PropKind, x: number, y: number, solidId: number, fixed: boolean): Body {
   return {
     id,
-    mode: "prop",
+    mode: 'prop',
     prop,
     x,
     y,
@@ -298,7 +260,7 @@ function propBody(
     at: NaN,
     bx: x,
     by: y,
-    reaction: "idle",
+    reaction: 'idle',
     since: 0,
     vx: 0,
     vy: 0,
@@ -326,11 +288,7 @@ export function pathAt(path: readonly PathPt[], at: number): PathPt | null {
 }
 
 /** The top at exactly x nearest `near` (no sideways search), or null over a gap. */
-function topNear(
-  level: RunLevel,
-  x: number,
-  near: number,
-): { y: number; s: Solid } | null {
+function topNear(level: RunLevel, x: number, near: number): { y: number; s: Solid } | null {
   let best: { y: number; s: Solid } | null = null;
   for (const s of level.solids(x - 0.1, x + 0.1)) {
     if (x < s.x0 || x > s.x1) continue;
@@ -362,7 +320,7 @@ export function createFodder(seed: number): Fodder {
   function kill(b: Body, at: number, vx: number, vy: number) {
     if (b.dead !== undefined) return;
     b.dead = at;
-    b.reaction = "dead";
+    b.reaction = 'dead';
     b.since = at;
     b.vx = vx;
     b.vy = vy;
@@ -384,22 +342,10 @@ export function createFodder(seed: number): Fodder {
       // A breakable on the route, beyond the right edge of the view so it never pops in.
       const px = h.x + reach;
       const top = topNear(level, px, h.y);
-      if (
-        r < 0.45 &&
-        top &&
-        Math.abs(top.y - h.y) < 0.12 &&
-        px > p.viewRight + 0.8 &&
-        openTop(level, top.s, px)
-      ) {
+      if (r < 0.45 && top && Math.abs(top.y - h.y) < 0.12 && px > p.viewRight + 0.8 && openTop(level, top.s, px)) {
         let clash = false;
         for (const b of bodies.values())
-          if (
-            b.mode === "prop" &&
-            b.dead === undefined &&
-            Math.abs(b.x - px) < 1.6 &&
-            Math.abs(b.y - top.y) < 0.5
-          )
-            clash = true;
+          if (b.mode === 'prop' && b.dead === undefined && Math.abs(b.x - px) < 1.6 && Math.abs(b.y - top.y) < 0.5) clash = true;
         if (!clash) {
           const prop = pick(cast.props, hash(seed, Math.round(px * 4), 7));
           const b = propBody(-1 - serial++, prop, px, top.y, top.s.id, false);
@@ -430,7 +376,7 @@ export function createFodder(seed: number): Fodder {
           const q = topNear(level, xs, h.y);
           bodies.set(id, {
             id,
-            mode: "scurry",
+            mode: 'scurry',
             fodder: kind,
             x: xs,
             y: q?.y ?? h.y,
@@ -442,7 +388,7 @@ export function createFodder(seed: number): Fodder {
             at: T + lag,
             bx,
             by: h.y,
-            reaction: "advance",
+            reaction: 'advance',
             since: p.t,
             vx: -v,
             vy: 0,
@@ -461,7 +407,7 @@ export function createFodder(seed: number): Fodder {
     stats.swoop++;
     bodies.set(id, {
       id,
-      mode: "swoop",
+      mode: 'swoop',
       fodder: kind,
       x: x0,
       y: y0,
@@ -473,7 +419,7 @@ export function createFodder(seed: number): Fodder {
       at: T,
       bx,
       by,
-      reaction: "advance",
+      reaction: 'advance',
       since: p.t,
       vx: 0,
       vy: 0,
@@ -503,25 +449,16 @@ export function createFodder(seed: number): Fodder {
       const hero = p.hero;
       // Sim swings that connect are beats too (the rhythm counts every contact).
       for (const st of p.swings)
-        if (
-          st.contactAt <= t &&
-          st.contactAt > t - 0.5 &&
-          !beats.some((b) => Math.abs(b - st.contactAt) < 0.02)
-        )
-          beats.push(st.contactAt);
+        if (st.contactAt <= t && st.contactAt > t - 0.5 && !beats.some((b) => Math.abs(b - st.contactAt) < 0.02)) beats.push(st.contactAt);
       beats = beats.filter((b) => b > t - 6).sort((a, b) => a - b);
       made = made.filter((m) => m > t - 30);
       // Sim contacts to keep clear of: planned swings, and every sim foe ahead at the moment the hero would reach it.
       const simAt: number[] = [];
       for (const st of p.swings) if (st.contactAt > t) simAt.push(st.contactAt);
       const speed = Math.max(3, hero.vx);
-      for (const f of p.simFoes)
-        if (f.x > hero.x + 0.5 && f.x < hero.x + 30)
-          simAt.push(t + (f.x - hero.x - REACH) / speed);
+      for (const f of p.simFoes) if (f.x > hero.x + 0.5 && f.x < hero.x + 30) simAt.push(t + (f.x - hero.x - REACH) / speed);
       // Scatter: a sim foe about to be fought, or a sim contact on top of this one, sends uncommitted fodder off.
-      const simNear = p.simFoes.some(
-        (f) => f.x > hero.x - 1 && f.x < hero.x + SCATTER_U,
-      );
+      const simNear = p.simFoes.some((f) => f.x > hero.x - 1 && f.x < hero.x + SCATTER_U);
       // ---- move and resolve ----
       for (const b of bodies.values()) {
         if (b.dead !== undefined) {
@@ -532,19 +469,10 @@ export function createFodder(seed: number): Fodder {
         const death = st ? (p.deathAt(b.id) ?? st.contactAt) : undefined;
         // Collateral: a sim swing's blade sweeps whatever stands in it.
         for (const sw of p.swings) {
-          if (
-            t < sw.contactAt ||
-            sw.contactAt < t - 0.1 ||
-            sw.victims.includes(b.id)
-          )
-            continue;
+          if (t < sw.contactAt || sw.contactAt < t - 0.1 || sw.victims.includes(b.id)) continue;
           const hc = pathAt(p.path, sw.contactAt) ?? { x: hero.x, y: hero.y };
           const tip = hc.x + (sw.reach ?? 1.4);
-          if (
-            b.x > hc.x - 0.2 &&
-            b.x < tip + 0.5 + halfOf(b) &&
-            Math.abs(b.y - hc.y) < 1.1
-          ) {
+          if (b.x > hc.x - 0.2 && b.x < tip + 0.5 + halfOf(b) && Math.abs(b.y - hc.y) < 1.1) {
             const d = sw.dir ?? 0;
             kill(b, sw.contactAt, Math.cos(d) * 6 + 2, Math.sin(d) * 6 + 3);
           }
@@ -557,16 +485,11 @@ export function createFodder(seed: number): Fodder {
         }
         // Trampled: the hero's body reaches it (kicked or shouldered through) with no strike due on it.
         const dy = b.y - hero.y;
-        if (
-          death === undefined &&
-          Math.abs(b.x - hero.x) < 0.22 + halfOf(b) &&
-          dy > -0.5 &&
-          dy < 0.95
-        ) {
+        if (death === undefined && Math.abs(b.x - hero.x) < 0.22 + halfOf(b) && dy > -0.5 && dy < 0.95) {
           kill(b, t, Math.max(4, hero.vx * 0.8) + 2, b.prop ? 3 : 4.5);
           continue;
         }
-        if (b.mode === "prop") {
+        if (b.mode === 'prop') {
           if (b.x < hero.x - 14) {
             if (!b.fixed) stats.passed++;
             bodies.delete(b.id);
@@ -575,19 +498,15 @@ export function createFodder(seed: number): Fodder {
         }
         if (p.frozen) continue;
         const committed = !!st || b.at - t < 0.4;
-        if (
-          b.flee === undefined &&
-          !committed &&
-          (simNear || simAt.some((q) => Math.abs(q - b.at) < SIM_CLEAR))
-        ) {
+        if (b.flee === undefined && !committed && (simNear || simAt.some((q) => Math.abs(q - b.at) < SIM_CLEAR))) {
           b.flee = t;
-          b.reaction = "advance";
+          b.reaction = 'advance';
           b.since = t;
         }
         if (b.flee !== undefined || t > b.at + GIVE_UP) {
           // Off it goes: rats turn tail, flyers climb away.
           const k = t - (b.flee ?? b.at + GIVE_UP);
-          if (b.mode === "scurry") {
+          if (b.mode === 'scurry') {
             b.vx = SCURRY_MAX;
             b.x += b.vx * p.dt;
             const q = topNear(level, b.x, b.lane);
@@ -611,34 +530,28 @@ export function createFodder(seed: number): Fodder {
         if (hc && at > t) {
           const reach = st ? (st.reach ?? REACH) * 0.78 : REACH * 0.9;
           b.bx = hc.x + reach;
-          b.by =
-            b.mode === "swoop" ? hc.y + (hc.grounded ? 0.35 : 0.5) : b.lane;
+          b.by = b.mode === 'swoop' ? hc.y + (hc.grounded ? 0.35 : 0.5) : b.lane;
         }
         const px = b.x,
           py = b.y;
         const span = Math.max(1e-3, at - b.t0);
         const s = clamp((t - b.t0) / span, 0, 1);
-        if (b.mode === "scurry") {
+        if (b.mode === 'scurry') {
           if (t < at) b.x = b.x0 + (b.bx - b.x0) * s;
           else b.x -= Math.max(2, Math.abs(b.x0 - b.bx) / span) * p.dt; // past its mark: keeps scurrying into him
           const q = topNear(level, b.x, b.lane);
           b.y = q && Math.abs(q.y - b.lane) < 0.4 ? q.y : b.y;
           if (q) b.solidId = q.s.id;
-          if (b.fodder === "imp" || b.fodder === "novice")
-            b.y +=
-              Math.abs(
-                Math.sin((t - b.t0) * (b.fodder === "imp" ? 13 : 17) + b.id),
-              ) * (b.fodder === "imp" ? 0.32 : 0.08);
+          if (b.fodder === 'imp' || b.fodder === 'novice')
+            b.y += Math.abs(Math.sin((t - b.t0) * (b.fodder === 'imp' ? 13 : 17) + b.id)) * (b.fodder === 'imp' ? 0.32 : 0.08);
         } else {
           // Quadratic swoop: dive from the upper right, flatten into the blade.
           const cx = b.bx + 1.6,
             cy = b.by - 0.3;
           const e = 1 - (1 - s) * (1 - s);
           if (t >= b.t0) {
-            b.x =
-              (1 - e) * (1 - e) * b.x0 + 2 * (1 - e) * e * cx + e * e * b.bx;
-            b.y =
-              (1 - e) * (1 - e) * b.y0 + 2 * (1 - e) * e * cy + e * e * b.by;
+            b.x = (1 - e) * (1 - e) * b.x0 + 2 * (1 - e) * e * cx + e * e * b.bx;
+            b.y = (1 - e) * (1 - e) * b.y0 + 2 * (1 - e) * e * cy + e * e * b.by;
           }
           if (t >= at) {
             b.x -= 4 * (t - at);
@@ -650,33 +563,25 @@ export function createFodder(seed: number): Fodder {
           b.vy = (b.y - py) / p.dt;
         }
         const near = b.x - hero.x < 1.6;
-        const r: FoeReaction = near ? "attack" : "advance";
+        const r: FoeReaction = near ? 'attack' : 'advance';
         if (r !== b.reaction) {
           b.reaction = r;
           b.since = t;
         }
       }
       // ---- the rhythm: fill any gap longer than the interval with a new contact ----
-      const interval =
-        CONTACT_EASY +
-        (CONTACT_EVERY - CONTACT_EASY) * clamp(p.intensity / 0.5, 0, 1);
+      const interval = CONTACT_EASY + (CONTACT_EVERY - CONTACT_EASY) * clamp(p.intensity / 0.5, 0, 1);
       // A sim foe on the way counts as a contact when he will reach it (so fodder thins ahead of a real fight).
       const upcoming: number[] = [...simAt];
       // Route contacts already set: fodder and props the plan reaches (fixed dressing included).
       const route = (b: Body): number => {
         if (b.dead !== undefined || b.flee !== undefined) return NaN;
-        if (b.mode !== "prop") return b.at;
+        if (b.mode !== 'prop') return b.at;
         for (let k = 1; k < p.path.length; k++) {
           const a = p.path[k - 1],
             c = p.path[k];
           const reach = REACH * 0.9;
-          if (
-            a.x + reach < b.x - halfOf(b) &&
-            c.x + reach >= b.x - halfOf(b) &&
-            Math.abs(c.y - b.y) < 0.4 &&
-            c.grounded
-          )
-            return c.t;
+          if (a.x + reach < b.x - halfOf(b) && c.x + reach >= b.x - halfOf(b) && Math.abs(c.y - b.y) < 0.4 && c.grounded) return c.t;
           if (c.x > b.x + 1) break;
         }
         return NaN;
@@ -690,8 +595,7 @@ export function createFodder(seed: number): Fodder {
         }
       }
       upcoming.sort((a, b) => a - b);
-      const ok =
-        p.moving && !p.hold && !simNear && hero.vx > 1 && p.path.length > 1;
+      const ok = p.moving && !p.hold && !simNear && hero.vx > 1 && p.path.length > 1;
       if (ok) {
         let a = beats.length ? beats[beats.length - 1] : t - interval * 0.5;
         const horizon = p.path[p.path.length - 1].t;
@@ -700,13 +604,7 @@ export function createFodder(seed: number): Fodder {
             let T = Math.max(a + interval, t + LEAD);
             if (T > horizon || T > t + FODDER_HORIZON) break;
             if (c - T < SIM_CLEAR) T = c - SIM_CLEAR;
-            if (
-              T >= t + LEAD &&
-              T - a >= SIM_CLEAR &&
-              !simAt.some((s) => Math.abs(s - T) < SIM_CLEAR) &&
-              schedule(p, level, T)
-            )
-              break;
+            if (T >= t + LEAD && T - a >= SIM_CLEAR && !simAt.some((s) => Math.abs(s - T) < SIM_CLEAR) && schedule(p, level, T)) break;
           }
           a = Math.max(a, c);
           if (a > t + FODDER_HORIZON) break;
@@ -715,42 +613,33 @@ export function createFodder(seed: number): Fodder {
       // ---- publish ----
       contacts = [];
       for (const { b, at } of due) {
-        if (
-          at > t + FODDER_HORIZON ||
-          simAt.some((s) => Math.abs(s - at) < 0.3)
-        )
-          continue;
+        if (at > t + FODDER_HORIZON || simAt.some((s) => Math.abs(s - at) < 0.3)) continue;
         contacts.push({
           id: b.id,
           at,
-          x: b.mode === "prop" ? b.x : b.bx,
-          y: b.mode === "prop" ? b.y : b.by,
-          prop: b.mode === "prop",
+          x: b.mode === 'prop' ? b.x : b.bx,
+          y: b.mode === 'prop' ? b.y : b.by,
+          prop: b.mode === 'prop',
         });
       }
       contacts.sort((a, b) => a.at - b.at);
       published = contacts;
       const out: FodderPlace[] = [];
       for (const b of bodies.values()) {
-        if (b.mode !== "prop" && t < b.t0) continue;
+        if (b.mode !== 'prop' && t < b.t0) continue;
         if (b.x < p.viewLeft - 4 || b.x > p.viewRight + 6) continue;
         const base = {
           id: b.id,
           x: b.x,
           y: b.y,
           solidId: b.solidId,
-          facing: (b.mode !== "prop" && (b.flee !== undefined || b.x < hero.x)
-            ? 1
-            : -1) as -1 | 1,
+          facing: (b.mode !== 'prop' && (b.flee !== undefined || b.x < hero.x) ? 1 : -1) as -1 | 1,
           reaction: b.reaction,
           reactionS: Math.max(0, t - b.since),
-          ...(b.mode !== "prop" || b.dead !== undefined
-            ? { vx: b.vx, vy: b.vy }
-            : {}),
+          ...(b.mode !== 'prop' || b.dead !== undefined ? { vx: b.vx, vy: b.vy } : {}),
         };
-        if (b.prop) out.push({ ...base, kind: "masonry", prop: b.prop });
-        else if (b.fodder)
-          out.push({ ...base, kind: LOOK[b.fodder], fodder: b.fodder });
+        if (b.prop) out.push({ ...base, kind: 'masonry', prop: b.prop });
+        else if (b.fodder) out.push({ ...base, kind: LOOK[b.fodder], fodder: b.fodder });
       }
       return out;
     },
@@ -758,20 +647,16 @@ export function createFodder(seed: number): Fodder {
     deliverable(id, st, hc) {
       const b = bodies.get(id);
       if (!b || b.dead !== undefined) return false;
-      if (b.mode !== "prop") return b.flee === undefined;
+      if (b.mode !== 'prop') return b.flee === undefined;
       const dx = b.x - hc.x;
-      return (
-        dx > -0.4 - halfOf(b) &&
-        dx < (st.reach ?? REACH) + 0.45 + halfOf(b) &&
-        Math.abs(b.y - hc.y) < 1.0
-      );
+      return dx > -0.4 - halfOf(b) && dx < (st.reach ?? REACH) + 0.45 + halfOf(b) && Math.abs(b.y - hc.y) < 1.0;
     },
     body(id) {
       const b = bodies.get(id);
       if (!b) return undefined;
       return {
         id: b.id,
-        kind: b.prop ? "masonry" : LOOK[b.fodder!],
+        kind: b.prop ? 'masonry' : LOOK[b.fodder!],
         x: b.x,
         y: b.y,
         solidId: b.solidId,

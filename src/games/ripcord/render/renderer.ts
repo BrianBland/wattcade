@@ -19,6 +19,7 @@ import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
 import { PX } from './run/tune';
 import { createRite, type Rite } from './rite';
+import { decidingOf } from './reels';
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -188,9 +189,10 @@ export class Renderer implements GameRenderer {
     }
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (frame.punch > 0.002) {
+    // (and the reel tease's slow push on him)
+    if (frame.punch + frame.push > 0.002) {
       const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
-      const k = 1 + frame.punch;
+      const k = 1 + frame.punch + frame.push;
       const cx = hx * st.stage.px,
         cy = hy * st.stage.px;
       target.save();
@@ -253,6 +255,8 @@ export class Renderer implements GameRenderer {
       shakeX: j.dx * l.scale,
       shakeY: j.dy * l.scale,
       deathAt: this.rite.deathAt,
+      // Deck's deciding reel: the world slows and the camera leans in on the hero while it crawls.
+      tease: decidingOf(s)?.d ?? 0,
     }));
     this.drawWorld(g, state, frame, view, dpr, j.flash);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -290,6 +290,9 @@ describe('RIPCORD HUD fields', () => {
     expect(objectiveOf(boss)?.verb).toBeTruthy();
     expect(objectiveOf(snaps[0])?.verb).toBe('Ring the bells'); // the sim's set-piece objective (W1-C)
     expect(objectiveOf({ ...snaps[0], objective: null })).toBeNull();
+    // Elites meter their own armor from the boss view.
+    const elite = { ...snaps[0], objective: null, stage: { ...snaps[0].stage, boss: 'kennelmaster' }, boss: { id: 'kennelmaster', armor: 0.25 } } as unknown as HudState;
+    expect(objectiveOf(elite)).toMatchObject({ verb: 'Break armor', progress: 0.75 });
   });
   it('teaches no rules with banners', () => {
     expect(bannerOf({ ...snaps[0], banner: '' } as HudState)).toBeNull();

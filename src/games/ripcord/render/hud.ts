@@ -52,6 +52,8 @@ type Loose = {
   banner?: string;
   armor?: number;
   bossHp?: number;
+  /** sim/boss.ts view: elites keep their own armor there. */
+  boss?: { id: string; armor: number } | null;
   dead?: boolean;
   chain?: number;
   pending?: boolean;
@@ -153,6 +155,11 @@ export function objectiveOf(s: HudState): Objective | null {
   if (s.objective) return s.objective;
   const L = s as unknown as Loose,
     cue = s.cue as unknown as LooseCue;
+  // Elites meter their own armor (sim/boss.ts); combat's armor and wounds are the Archbishop's.
+  if (s.stage.boss && s.stage.boss !== 'archbishop' && L.boss?.id === s.stage.boss) {
+    const a = Math.max(0, Math.min(1, L.boss.armor));
+    return { piece: s.stage.piece, verb: a > 0 ? 'Break armor' : 'Finish him', progress: 1 - a, state: 'active' };
+  }
   if (s.stage.boss !== 'archbishop' || L.dead) return null;
   const armor = L.armor ?? 0,
     hp = L.bossHp ?? 0;

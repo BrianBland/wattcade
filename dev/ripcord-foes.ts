@@ -218,26 +218,32 @@ function perfFrame(t: number) {
 
 // ---------- boss mode ----------
 const BOSSES: BossLook[] = ['archbishop', 'kennelmaster', 'ossuary-queen', 'foundry-abbot', 'market-saint'];
+if (q.get('boss') && q.get('boss') !== 'elites') cam.y = 2.6;
 function bossFrame(t: number) {
   back();
-  const which = q.get('which');
-  const list = which ? [which as BossLook] : BOSSES;
+  const arch = q.get('boss') !== 'elites';
+  const list: BossLook[] = arch ? ['archbishop'] : BOSSES.slice(1);
+  const xs = arch ? [5.5] : [1.4, 4.9, 7.0, 10.2];
   list.forEach((b, i) => {
-    const big = b === 'archbishop';
-    const x = list.length === 1 ? 6 : big ? 3.0 : 6.4 + (i - 1) * 1.65;
-    const y = big || list.length === 1 ? 0 : 3.3;
-    const [sx, sy] = toStage(x, y);
+    const [sx, sy] = toStage(xs[i], 0);
     g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
     const lt = t % LOOP;
-    const hitAt = [0.8, 1.6, 2.4, 3.0].find((h) => lt >= h && lt < h + 0.4);
+    const k = lt / LOOP;
+    const hitAt = [0.8, 1.5, 2.2, 2.7].find((h) => lt >= h && lt < h + 0.8);
+    const dieAt = LOOP - 1.0;
     drawBossRig(g, b, {
       t,
-      armor: Math.max(0, 1 - lt / LOOP),
-      slump: Math.min(1, lt / LOOP),
+      armor: Math.max(0, 1 - k * 1.3),
+      slump: Math.min(1, k * 1.2),
       hitS: hitAt === undefined ? -1 : lt - hitAt,
-      phase: lt > LOOP / 2 ? 'second' : 'first',
-      dying: lt > LOOP - 0.8 ? lt - (LOOP - 0.8) : -1,
+      phase: k > 0.45 ? 'second' : 'first',
+      dying: lt > dieAt ? lt - dieAt : -1,
       facing: -1,
+      knees: Math.floor(k * 4),
+      kneesMax: 3,
+      pipes: Math.floor(k * 5),
+      pipesMax: 4,
+      heart: Math.min(1, k * 1.4),
     }, U);
   });
   g.setTransform(1, 0, 0, 1, 0, 0);

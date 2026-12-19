@@ -136,3 +136,15 @@ describe('gore world', () => {
     for (const r of Object.values(RECIPES)) for (const [n] of r.bits) expect(procOf(n)).toBeTruthy();
   });
 });
+
+describe('boss pose', () => {
+  it('maps the sim view: hits fade, death and flight clocks start at their stamps', async () => {
+    const { bossPoseOf } = await import('./foeBoss');
+    const v = { id: 'archbishop', phase: 'second', armor: 0.4, knees: 2, kneesMax: 3, slump: 0.5, climb: 0, pipes: 1, pipesMax: 4, window: -1, windowMult: 1, heart: 0.6, slainAt: 10, fledAt: -1, phaseAt: 0, sealWon: false, verb: '', scars: [] } as const;
+    const p = bossPoseOf({ ...v, scars: [] }, 12, 11.9);
+    expect(p.hitS).toBeCloseTo(0.1);
+    expect(p.dying).toBeCloseTo(2);
+    expect(p.phase).toBe('second');
+    expect(bossPoseOf({ ...v, scars: [] }, 12, 5).hitS).toBe(-1);
+  });
+});

@@ -23,3 +23,5 @@ export function drawFoe(g: G, foe: FoePlace, frame: RunFrame, u: number): void {
   drawFoeRig(g, foe, frame, u);
 }
 export { drawFoeFx, releaseFoes, setFoeMotion } from './foe';
+export { loadFoeArt } from './foeArt';
+export { bossPoseOf, drawBossRig, setBossMotion, type BossLook, type BossPose } from './foeBoss';

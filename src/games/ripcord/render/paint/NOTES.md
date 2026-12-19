@@ -18,7 +18,10 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 - `viewOf` snaps the world origin to whole art pixels; keep `zoom / px` an integer (u = art px per unit) so baked
   chunks blit 1:1 (non-integer u still works, scaled nearest-neighbour).
 - The stage covers the HUD inset (backgrounds full-bleed); the camera centre is the middle of the play area above it.
-- Chunks bake once (bounded LRU of 10 canvases, one bake ahead of the camera per frame) and release on dispose.
+- Chunks bake once (bounded LRU of 10 canvases) and release on dispose. Rooms up to 2.5 view widths ahead bake in the
+  background as small steps (`bakeSteps`: one solid, window or prop pass each) under 1.5 ms per frame; a zoom step
+  shows the old bake scaled while the new one bakes at 3 ms per frame. Only a room that scrolls in unbaked (a seek,
+  the first frame) bakes all at once.
 
 ## Level data conventions (what the painter reads from `Feature`)
 - window/door/banner/pipe/spikes/rail: (x, y) = bottom-left, w x h the size (rail: y = its height).
@@ -58,10 +61,11 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
   leaded rose (`rose()`) in the head. Window glows are hollow so the panes keep their colour.
 
 ## Cost
-- Headless Chromium (SwiftShader), 1180x820, px 3, GPU flushed: back + front 0.8–1.2 ms/frame across districts
-  (`window.__bench(n)` in `dev/ripcord-world.html`). Chunk bakes (real clock) 1.7–3 ms mean, 4–7 ms worst (train
-  chunks); one bake per frame at most. Per-pixel work goes through ImageData (`kit.pixels`), and the tile atlas is
-  read back once, never per tile. Time-slice bakes if iPad shows a hitch on chunk entry.
+- Headless Chromium (SwiftShader), 1180x820, px 3, u 36, GPU flushed, 900 frames at 14 u/s
+  (`window.__bench(n)` in `dev/ripcord-world.html`, which also reports the worst frame): back + front 0.7 ms mean,
+  worst frame 2.4–3.1 ms across districts (was 3.0–4.0 with whole-chunk bakes). A chunk is 2.6–3.4 ms of bake in all;
+  the heaviest single step is a train car (~1.4 ms, its glass panes). Plate grading is ~14 sheets once in ready().
+  Per-pixel work goes through ImageData (`kit.pixels`), and the tile atlas is read back once, never per tile.
 
 ## Harness
 `/dev/ripcord-world.html?district=foundry&speed=8&u=30&px=3&prog=0.5&manual=1` scrolls a sample level (local fake until

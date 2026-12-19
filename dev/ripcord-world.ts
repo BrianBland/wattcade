@@ -1,7 +1,7 @@
 // RIPCORD v3 world painter harness: scrolls a district's pixel stage with a debug camera over a sample level.
 //   /dev/ripcord-world.html?district=foundry&speed=8&u=30&px=3&prog=0.5&insetB=92&manual=1
 // manual=1: time moves only when a script calls window.__advance(ms) (frame-exact captures, see strip.mjs --url).
-// window.__bench(n) renders n frames and returns { back, front, total } mean ms per frame.
+// window.__bench(n) renders n frames and returns { back, front, total } mean ms per frame and the worst frame.
 import type { State } from '../src/games/ripcord/sim/game';
 import type { Feature, FeatureKind, HeroPose, Level, LevelChunk, RunFrame, Solid, SolidKind } from '../src/games/ripcord/render/run/types';
 import { createPainter, createPixelStage } from '../src/games/ripcord/render/paint';
@@ -124,7 +124,7 @@ await painter.ready();
 const fakeState = { stage: { index: Math.round(prog * 11), count: 12, districtName: district, theme: theme ?? district } } as unknown as State;
 let t = 0,
   camY = 1.5;
-const times = { back: 0, front: 0, n: 0 };
+const times = { back: 0, front: 0, n: 0, max: 0 };
 let benching = false;
 function frame(dt: number) {
   t += dt;
@@ -175,19 +175,20 @@ function frame(dt: number) {
   out.fillRect(0, h - insetB, w, insetB);
   times.back += t1 - t0;
   times.front += t3 - t2b;
+  times.max = Math.max(times.max, t1 - t0 + t3 - t2b);
   void t2;
   times.n++;
 }
 
 (window as unknown as { __stats?: () => unknown }).__stats = () => painter.stats?.();
-type W = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __bench?: (n: number) => { back: number; front: number; total: number }; __frames?: number };
+type W = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __bench?: (n: number) => { back: number; front: number; total: number; worst: number }; __frames?: number };
 const win = window as unknown as W;
 win.__bench = (n: number) => {
-  times.back = times.front = times.n = 0;
+  times.back = times.front = times.n = times.max = 0;
   benching = true;
   for (let i = 0; i < n; i++) frame(1 / 60);
   benching = false;
-  return { back: times.back / times.n, front: times.front / times.n, total: (times.back + times.front) / times.n };
+  return { back: times.back / times.n, front: times.front / times.n, total: (times.back + times.front) / times.n, worst: times.max };
 };
 if (q.get('manual')) {
   win.__advance = (ms) => {

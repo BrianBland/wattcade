@@ -10,7 +10,7 @@ import { Atmosphere } from './front';
 import { release } from './kit';
 import { LOOKS } from './palette';
 import { sceneOf, type Scene } from './scenery';
-import { DEPTH, bakeChunk, drawAnims, type ChunkArt } from './solids';
+import { DEPTH, bakeSteps, drawAnims, type ChunkArt } from './solids';
 import { playH, viewFrom, type View } from './stage';
 import { clearTiles } from './tiles';
 
@@ -29,14 +29,18 @@ export interface Painter {
   /** motionScale(profile): 0 stills flicker, drift and sways. */
   setMotion?(m: number): void;
   /** Debug counters: chunk bakes, the slowest bake and cached chunks. */
-  stats?(): { bakes: number; bakeMaxMs: number; bakeMeanMs: number; chunks: number };
+  stats?(): { bakes: number; bakeMaxMs: number; bakeMeanMs: number; chunks: number; stepMaxMs?: number };
   dispose(): void;
 }
 
 export type PainterOptions = { motion?: number };
 
-/** Chunks baked ahead of the camera, at most this many new ones per frame unless one is already on screen. */
-const AHEAD = 1.2;
+/** Rooms within this many view widths ahead of the camera are baked in the background. */
+const AHEAD = 2.5;
+/** Art-pixel bake work allowed per frame for rooms not yet on screen (ms). */
+const BAKE_BUDGET_MS = 1.5;
+/** On a zoom step the old bake stands in (scaled) while the new one bakes at this budget instead of all at once. */
+const SWAP_BUDGET_MS = 3;
 const MAX_CHUNKS = 10;
 const FADE_S = 0.9;
 
@@ -63,29 +67,69 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   const sceneFor = (c: LevelChunk | undefined, s: State) =>
     sceneOf(c?.district ?? s?.stage?.districtName, (s?.stage as { theme?: string } | undefined)?.theme);
 
-  function chunkArt(c: LevelChunk, s: State, uc: number, mustNow: boolean): ChunkArt | null {
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
+  type Job = { it: Generator<void, ChunkArt>; ms: number };
+  const jobs = new Map<string, Job>();
+  let frameBakeMs = 0,
+    stepMax = 0;
+  /** The newest finished bake of each room at any zoom (stands in while a zoom step re-bakes it). */
+  const latest = new Map<string, ChunkArt>();
+  const standIn = (c: LevelChunk, s: State) => {
+    const a = latest.get(c.seed + '|' + c.x0 + '|' + sceneFor(c, s).key + '|' + artGen);
+    return a && a.canvas.width > 0 ? a : undefined;
+  };
+
+  function keep(key: string, a: ChunkArt, ms: number) {
+    bakes++;
+    bakeSum += ms;
+    chunks.set(key, a);
+    while (chunks.size > MAX_CHUNKS) {
+      const k = chunks.keys().next().value as string;
+      const old = chunks.get(k)!;
+      for (const [b, v] of latest) if (v === old) latest.delete(b);
+      release(old.canvas);
+      chunks.delete(k);
+    }
+  }
+
+  /** Run a chunk's bake: to completion (`budget` Infinity: it is on screen now) or until the frame's budget is
+   *  spent. Returns the art once finished. */
+  function chunkArt(c: LevelChunk, s: State, uc: number, budget: number): ChunkArt | null {
     const sc = sceneFor(c, s);
-    const key = c.seed + '|' + c.x0 + '|' + uc + '|' + sc.key + '|' + artGen;
+    const base = c.seed + '|' + c.x0 + '|' + sc.key + '|' + artGen;
+    const key = base + '|' + uc;
     const hit = chunks.get(key);
     if (hit) {
       chunks.delete(key);
       chunks.set(key, hit);
       return hit;
     }
-    if (!mustNow) return null;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    const a = bakeChunk(c, sc.look, uc, sc.look.outdoor);
-    const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
-    bakes++;
-    bakeSum += ms;
-    bakeMax = Math.max(bakeMax, ms);
-    chunks.set(key, a);
-    while (chunks.size > MAX_CHUNKS) {
-      const k = chunks.keys().next().value as string;
-      release(chunks.get(k)!.canvas);
-      chunks.delete(k);
+    if (budget <= 0) return null;
+    let job = jobs.get(key);
+    if (!job) {
+      job = { it: bakeSteps(c, sc.look, uc, sc.look.outdoor), ms: 0 };
+      jobs.set(key, job);
+      // stale jobs (a zoom step, new art) are dropped rather than finished
+      while (jobs.size > 4) jobs.delete(jobs.keys().next().value as string);
     }
-    return a;
+    const t0 = now();
+    for (;;) {
+      const ts = now();
+      const r = job.it.next();
+      stepMax = Math.max(stepMax, now() - ts);
+      if (r.done) {
+        const ms = job.ms + now() - t0;
+        frameBakeMs += now() - t0;
+        jobs.delete(key);
+        keep(key, r.value, ms);
+        latest.set(base, r.value);
+        return r.value;
+      }
+      if (now() - t0 >= budget) break;
+    }
+    job.ms += now() - t0;
+    frameBakeMs += now() - t0;
+    return null;
   }
 
   /** Solids around the hero (for the light pool under his feet). */
@@ -101,14 +145,18 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     const k = v.u / uc;
     const span = frame.level.span(v.x0 - 1, v.x1 + 1);
     visible = [];
+    frameBakeMs = 0;
     for (const c of span) {
-      const a = chunkArt(c, s, uc, true);
+      const old = standIn(c, s);
+      let a = chunkArt(c, s, uc, old ? SWAP_BUDGET_MS : Infinity);
+      if (!a) a = old ?? null;
       if (!a) continue;
       visible.push(a);
+      const ka = a.uc === uc ? k : v.u / a.uc;
       const sx = v.ox + a.x * v.u,
         sy = v.oy - a.y * v.u;
-      if (k === 1) g.drawImage(a.canvas, Math.round(sx), Math.round(sy));
-      else g.drawImage(a.canvas, Math.round(sx), Math.round(sy), Math.round(a.canvas.width * k), Math.round(a.canvas.height * k));
+      if (ka === 1) g.drawImage(a.canvas, Math.round(sx), Math.round(sy));
+      else g.drawImage(a.canvas, Math.round(sx), Math.round(sy), Math.round(a.canvas.width * ka), Math.round(a.canvas.height * ka));
       // solids that keep going down past the bake fall into flat dark
       const look = sceneFor(c, s).look;
       g.fillStyle = look.abyss;
@@ -119,12 +167,15 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         if (Y < stage.h && X1 > 0 && X0 < stage.w) g.fillRect(X0, Y, X1 - X0, stage.h - Y);
       }
     }
-    // bake one chunk ahead per frame so new rooms never hitch on arrival
-    const ahead = frame.level.span(v.x1 + 1, v.x1 + (v.x1 - v.x0) * AHEAD);
-    for (const c of ahead) if (!chunkArt(c, s, uc, false)) {
-      chunkArt(c, s, uc, true);
-      break;
+    // bake the rooms ahead a few steps per frame under a budget, well before they scroll in, so arrival never
+    // hitches (a whole chunk is 2-7 ms; a step is one solid or window)
+    const ahead = frame.level.span(v.x1 + 0.5, v.x1 + (v.x1 - v.x0) * AHEAD);
+    for (const c of ahead) {
+      const left = BAKE_BUDGET_MS - frameBakeMs;
+      if (left <= 0) break;
+      if (!chunkArt(c, s, uc, left)) break;
     }
+    bakeMax = Math.max(bakeMax, frameBakeMs);
     for (const a of visible) {
       const look = LOOKS[a.lookKey];
       drawAnims(g, a.anims, look, v.toScreen, v.u, clock, m, frame.hero, stage.w, stage.h);
@@ -146,7 +197,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     setMotion(v) {
       m = v;
     },
-    stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size }),
+    stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size, stepMaxMs: stepMax }),
     back(g, frame, s, toScreen) {
       if (!stage) return;
       const v = viewFrom(stage, toScreen);
@@ -205,6 +256,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       atmos.dispose();
       for (const a of chunks.values()) release(a.canvas);
       chunks.clear();
+      jobs.clear();
+      latest.clear();
       release(fade);
       fade = null;
       visible = [];

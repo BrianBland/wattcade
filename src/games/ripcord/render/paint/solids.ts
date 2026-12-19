@@ -103,8 +103,18 @@ function faceTile(look: Look, b: Solid): TileName {
 
 const topAt = (b: Solid, x: number) => (b.topR === undefined ? b.top : b.top + ((b.topR - b.top) * (x - b.x0)) / (b.x1 - b.x0));
 
-/** Bake one chunk at `uc` art px per unit. */
+/** Bake one chunk at `uc` art px per unit, all at once. */
 export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: boolean): ChunkArt {
+  const it = bakeSteps(chunk, look, uc, outdoor);
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The bake as small steps (one solid, window or prop pass each), so the painter can spread a chunk over several
+ *  frames under a time budget instead of hitching on arrival. The canvas is complete only once it returns. */
+export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: boolean): Generator<void, ChunkArt> {
   let minX = chunk.x0,
     maxX = chunk.x1,
     maxY = -Infinity,
@@ -170,10 +180,24 @@ export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: bo
   };
   const solids = [...valid].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
   // walls and pillars, then the stained glass set into them, then everything in front
-  for (const b of solids) if (order[b.kind] <= 1) solid(c, b, chunk.features);
-  for (const f of chunk.features) if (f.kind === 'window') window_(c, f);
-  for (const b of solids) if (order[b.kind] > 1) solid(c, b, chunk.features);
+  yield;
+  for (const b of solids)
+    if (order[b.kind] <= 1) {
+      solid(c, b, chunk.features);
+      yield;
+    }
+  for (const f of chunk.features)
+    if (f.kind === 'window') {
+      window_(c, f);
+      yield;
+    }
+  for (const b of solids)
+    if (order[b.kind] > 1) {
+      solid(c, b, chunk.features);
+      yield;
+    }
   for (const f of chunk.features) feature(c, f);
+  yield;
   for (const b of solids) props(c, b, chunk.features);
   return out;
 }

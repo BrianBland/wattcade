@@ -1,0 +1,377 @@
+// Procedural near-background silhouettes (parallax ~0.55): dark architecture between the mid plate and the level,
+// rim-lit by the sky, with sparse lit windows. Built once per (district style, height) into a seamless strip.
+import type { Look } from './palette';
+import type { NearStyle } from './scenery';
+import {
+  archR,
+  ctx2d,
+  disc,
+  dither,
+  ditherV,
+  irange,
+  lancet,
+  line,
+  makeCanvas,
+  mix,
+  oval,
+  rect,
+  rng,
+  spire,
+  type Canvas,
+  type G,
+  type Rng,
+} from './kit';
+
+export const NEAR_W = 1024;
+
+type Ink = { body: string; dark: string; rim: string; rim2: string; lit: string; lit2: string; trim: string };
+
+/** The near layer's body colour (also fills under it). */
+export const nearInk = (look: Look) => mix(mix(look.mid[1], look.abyss, 0.25), look.fog, 0.08);
+
+function inks(look: Look): Ink {
+  const body = nearInk(look);
+  return {
+    body,
+    dark: mix(body, look.abyss, 0.6),
+    rim: mix(look.mid[3], look.fog, 0.35),
+    rim2: mix(look.mid[4], look.cloud[2], 0.45),
+    lit: look.lit[0],
+    lit2: look.lit[2],
+    trim: mix(look.trim[1], body, 0.35),
+  };
+}
+
+/** Draw f at x and its wrapped twins so the strip loops. */
+function wrap(x: number, w: number, f: (x: number) => void) {
+  f(x);
+  if (x + w > NEAR_W) f(x - NEAR_W);
+  if (x < 0) f(x + NEAR_W);
+}
+
+function chain(g: G, k: Ink, x: number, y0: number, len: number) {
+  for (let y = y0, i = 0; y < y0 + len; y += 3, i++) {
+    if (i % 2) rect(g, k.body, x, y, 1, 3);
+    else {
+      rect(g, k.body, x - 1, y, 3, 3);
+      rect(g, k.dark, x, y + 1, 1, 1);
+    }
+  }
+}
+
+function column(g: G, k: Ink, x: number, w: number, top: number, base: number, r: Rng) {
+  rect(g, k.body, x, top, w, base - top);
+  // fluting: rim light down the lit side, a dark groove
+  rect(g, k.rim, x, top + 6, 1, base - top - 10);
+  for (let fx = x + 3; fx < x + w - 2; fx += 4) rect(g, k.dark, fx, top + 8, 1, base - top - 16);
+  // capital and abacus
+  rect(g, k.body, x - 3, top - 4, w + 6, 5);
+  rect(g, k.rim2, x - 3, top - 4, w + 6, 1);
+  rect(g, k.body, x - 2, top + 1, w + 4, 3);
+  rect(g, k.rim, x - 2, top + 1, 1, 3);
+  // plinth
+  rect(g, k.body, x - 3, base - 6, w + 6, 6);
+  rect(g, k.rim, x - 3, base - 6, w + 6, 1);
+  if (r() < 0.3) rect(g, k.dark, x + 1, top + irange(r, 10, 40), w - 2, 1); // a crack band
+}
+
+function lancetWindow(g: G, k: Ink, x: number, base: number, w: number, h: number, lit: boolean) {
+  lancet(g, k.dark, x - 1, base + 1, w + 2, h + 2);
+  lancet(g, lit ? k.lit : k.dark, x, base, w, h);
+  if (lit) {
+    rect(g, k.lit2, x + Math.floor(w / 2) - 1, base - h + Math.round(w * 0.6), 2, 2);
+    rect(g, k.body, x + Math.floor(w / 2), base - h + 2, 1, h - 2); // mullion
+    rect(g, k.body, x, base - Math.round(h * 0.45), w, 1); // transom
+  }
+}
+
+function cage(g: G, k: Ink, x: number, y: number, r: Rng) {
+  chain(g, k, x, 0, y);
+  const w = irange(r, 9, 13),
+    h = irange(r, 13, 18);
+  rect(g, k.body, x - w / 2, y, w, 2);
+  rect(g, k.body, x - w / 2, y + h, w, 2);
+  for (let i = 0; i <= w; i += 3) rect(g, k.body, x - w / 2 + i, y, 1, h + 2);
+  rect(g, k.rim, x - w / 2, y, 1, h);
+  disc(g, k.body, x, y - 1, 2);
+}
+
+function bell(g: G, k: Ink, x: number, y: number, s: number) {
+  chain(g, k, x, 0, y);
+  const w = Math.round(9 * s),
+    h = Math.round(10 * s);
+  for (let i = 0; i < h; i++) {
+    const t = i / h;
+    const ww = Math.round(w * (0.45 + 0.55 * t * t));
+    rect(g, k.body, x - ww / 2, y + i, ww, 1);
+  }
+  rect(g, k.body, x - w / 2 - 1, y + h, w + 2, 2);
+  rect(g, k.trim, x - w / 2 - 1, y + h, w + 2, 1);
+  rect(g, k.rim, x - Math.round(w * 0.2), y + 2, 1, h - 3);
+}
+
+function lanternString(g: G, k: Ink, look: Look, x0: number, x1: number, y: number, sag: number, r: Rng) {
+  const n = Math.max(2, Math.round((x1 - x0) / 7));
+  let px = x0,
+    py = y;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const x = x0 + (x1 - x0) * t,
+      yy = y + Math.sin(Math.PI * t) * sag;
+    line(g, k.body, px, py, x, yy);
+    px = x;
+    py = yy;
+    if (i < n && i % 2 === 0) {
+      const c = look.hot ? look.hot[Math.floor(r() * look.hot.length)] : k.lit;
+      rect(g, k.body, x - 1, yy + 1, 3, 1);
+      rect(g, c, x - 1, yy + 2, 3, 3);
+      rect(g, k.lit2, x, yy + 3, 1, 1);
+    }
+  }
+}
+
+function brokenWall(g: G, k: Ink, x: number, w: number, top: number, base: number, r: Rng, windows: number) {
+  // ragged top
+  for (let i = 0; i < w; i += 2) {
+    const d = Math.round(Math.abs(Math.sin(i * 0.37 + x)) * 4 + r() * 3);
+    rect(g, k.body, x + i, top + d, 2, base - top - d);
+    if (i % 6 === 0) rect(g, k.rim, x + i, top + d, 2, 1);
+  }
+  // brick courses
+  for (let y = top + 10; y < base; y += 6) rect(g, k.dark, x + 1, y, w - 2, 1);
+  for (let i = 0; i < windows; i++) {
+    const ww = irange(r, 4, 6);
+    const wx = x + Math.round(((i + 0.5) * w) / windows - ww / 2);
+    lancetWindow(g, k, wx, top + 34, ww, irange(r, 12, 18), r() < 0.45);
+  }
+}
+
+function chimney(g: G, k: Ink, x: number, w: number, top: number, base: number) {
+  rect(g, k.body, x, top, w, base - top);
+  rect(g, k.body, x - 1, top, w + 2, 3);
+  rect(g, k.rim, x - 1, top, w + 2, 1);
+  rect(g, k.rim, x, top + 3, 1, base - top - 3);
+  for (let y = top + 6; y < base; y += 5) rect(g, k.dark, x + 1, y, w - 2, 1);
+}
+
+function roofHouse(g: G, k: Ink, x: number, w: number, base: number, r: Rng) {
+  const wallH = irange(r, 26, 50);
+  const top = base - wallH;
+  rect(g, k.body, x, top, w, wallH);
+  const peak = top - irange(r, 14, 26);
+  spire(g, k.body, x - 3, x + w + 3, top, x + w / 2, peak);
+  line(g, k.rim2, x - 3, top, x + w / 2, peak);
+  // windows in a grid
+  for (let wy = top + 6; wy < base - 10; wy += 11)
+    for (let wx = x + 3; wx < x + w - 5; wx += 8) {
+      const lit = r() < 0.3;
+      rect(g, lit ? k.lit : k.dark, wx, wy, 3, 5);
+      if (lit) rect(g, k.lit2, wx + 1, wy + 1, 1, 1);
+    }
+  if (r() < 0.6) chimney(g, k, x + Math.round(w * 0.7), 4, peak + 4, top + 4);
+}
+
+function spireTower(g: G, k: Ink, x: number, w: number, base: number, r: Rng) {
+  const h = irange(r, 70, 120);
+  const top = base - h;
+  rect(g, k.body, x, top, w, h);
+  rect(g, k.rim, x, top, 1, h);
+  spire(g, k.body, x - 2, x + w + 2, top, x + w / 2, top - irange(r, 28, 46));
+  line(g, k.rim2, x - 2, top, x + w / 2, top - 30);
+  rect(g, k.body, x - 2, top, w + 4, 3);
+  for (let i = 0; i < 3; i++) lancetWindow(g, k, x + w / 2 - 2, top + 16 + i * 22, 4, 12, r() < 0.5);
+}
+
+function girder(g: G, k: Ink, x0: number, x1: number, y: number) {
+  rect(g, k.body, x0, y, x1 - x0, 2);
+  rect(g, k.body, x0, y + 9, x1 - x0, 2);
+  rect(g, k.rim, x0, y, x1 - x0, 1);
+  for (let x = x0, i = 0; x < x1 - 8; x += 8, i++) line(g, k.body, x, i % 2 ? y + 2 : y + 9, x + 8, i % 2 ? y + 9 : y + 2);
+}
+
+function pipeRun(g: G, k: Ink, x: number, top: number, base: number, w: number) {
+  rect(g, k.body, x, top, w, base - top);
+  rect(g, k.rim, x, top, 1, base - top);
+  for (let y = top + 8; y < base; y += 18) {
+    rect(g, k.body, x - 1, y, w + 2, 2);
+    rect(g, k.trim, x - 1, y, w + 2, 1);
+  }
+}
+
+function skullPillar(g: G, k: Ink, look: Look, x: number, w: number, top: number, base: number) {
+  rect(g, k.body, x, top, w, base - top);
+  const bone = mix(look.bone[1], k.body, 0.55),
+    hi = mix(look.bone[2], k.body, 0.4);
+  for (let y = top + 4, row = 0; y < base - 6; y += 6, row++)
+    for (let sx = x + (row % 2 ? 3 : 1); sx < x + w - 3; sx += 5) {
+      oval(g, bone, sx + 2, y + 2, 2.2, 2);
+      rect(g, hi, sx + 1, y, 2, 1);
+      rect(g, k.dark, sx + 1, y + 2, 1, 1);
+      rect(g, k.dark, sx + 3, y + 2, 1, 1);
+    }
+  rect(g, k.body, x - 2, top - 3, w + 4, 4);
+  rect(g, k.rim2, x - 2, top - 3, w + 4, 1);
+  disc(g, bone, x + w / 2, top - 7, 4);
+  rect(g, k.dark, x + w / 2 - 2, top - 8, 1, 2);
+  rect(g, k.dark, x + w / 2 + 1, top - 8, 1, 2);
+}
+
+function organPipes(g: G, k: Ink, x: number, base: number, r: Rng) {
+  const n = irange(r, 5, 9);
+  for (let i = 0; i < n; i++) {
+    const h = 60 + Math.round(40 * Math.sin((Math.PI * (i + 0.5)) / n)) + irange(r, -4, 4);
+    const px = x + i * 6;
+    rect(g, k.body, px, base - h, 5, h);
+    rect(g, k.trim, px, base - h, 1, h);
+    rect(g, k.dark, px + 1, base - h + Math.round(h * 0.25), 3, 2); // mouth
+    rect(g, k.rim2, px, base - h, 5, 1);
+  }
+  rect(g, k.body, x - 3, base - 8, n * 6 + 6, 8);
+  rect(g, k.trim, x - 3, base - 8, n * 6 + 6, 1);
+}
+
+function catenary(g: G, k: Ink, x: number, base: number, h: number) {
+  rect(g, k.body, x, base - h, 3, h);
+  rect(g, k.rim, x, base - h, 1, h);
+  rect(g, k.body, x - 8, base - h + 4, 16, 2);
+  rect(g, k.lit, x + 6, base - h + 7, 2, 2); // signal lamp
+}
+
+/** Build the strip: height h art px; ground (bottom) at h. */
+export function buildNear(look: Look, style: NearStyle, h: number, seed: number): Canvas {
+  const c = makeCanvas(NEAR_W, h),
+    g = ctx2d(c);
+  const k = inks(look);
+  const r = rng(seed);
+  const base = h;
+  const W = NEAR_W;
+  switch (style) {
+    case 'arcade':
+    case 'organ': {
+      // an arcade of columns carrying arches, broken in places, chains and bells in the bays
+      const bay = style === 'organ' ? 128 : 112;
+      const colW = 12;
+      const spring = base - Math.round(h * (style === 'organ' ? 0.72 : 0.55));
+      for (let x = 0; x < W; x += bay) {
+        const broken = r() < 0.25;
+        wrap(x, bay + colW, (xx) => {
+          const top = broken ? spring + irange(r, 20, 60) : spring;
+          column(g, k, xx, colW, top, base, r);
+          if (!broken) {
+            // arch ring to the next column with voussoir ticks
+            const ax = xx + colW,
+              aw = bay - colW;
+            archR(g, k.body, ax - 2, spring + 2, aw + 4, Math.round(aw * 0.55) + 6);
+            g.globalCompositeOperation = 'destination-out';
+            archR(g, '#000', ax + 3, spring + 3, aw - 6, Math.round(aw * 0.5));
+            g.globalCompositeOperation = 'source-over';
+            rect(g, k.body, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 10); // spandrel band
+            rect(g, k.rim2, ax - 2, spring - Math.round(aw * 0.55) - 10, aw + 4, 1);
+            for (let i = 0; i < 9; i++) {
+              const a = Math.PI * (i / 8);
+              const rx = aw / 2;
+              const ry = Math.round(aw * 0.5) - rx;
+              line(
+                g,
+                k.dark,
+                ax + aw / 2 + Math.cos(a) * (rx - 3),
+                spring - ry - Math.sin(a) * (rx - 3),
+                ax + aw / 2 + Math.cos(a) * (rx + 1),
+                spring - ry - Math.sin(a) * (rx + 1),
+              );
+            }
+          }
+          if (style === 'organ' && r() < 0.6) organPipes(g, k, xx + colW + 18, base - 4, r);
+          if (r() < 0.5) bell(g, k, xx + colW + Math.round(bay * 0.45), irange(r, 20, Math.round(h * 0.35)), 0.8 + r() * 0.5);
+          else if (r() < 0.5) cage(g, k, xx + colW + Math.round(bay * 0.55), irange(r, 24, Math.round(h * 0.4)), r);
+        });
+      }
+      // a top band of vaulting for interiors
+      if (style === 'organ') {
+        rect(g, k.body, 0, 0, W, 8);
+        rect(g, k.rim, 0, 8, W, 1);
+      }
+      break;
+    }
+    case 'spires': {
+      for (let x = irange(r, 0, 30); x < W; ) {
+        const w = irange(r, 22, 44);
+        if (r() < 0.25) wrap(x, 30, (xx) => spireTower(g, k, xx, irange(r, 12, 18), base, r));
+        else wrap(x, w + 6, (xx) => roofHouse(g, k, xx, w, base, r));
+        x += w + irange(r, 4, 24);
+      }
+      break;
+    }
+    case 'rails': {
+      for (let x = 0; x < W; x += 96) wrap(x, 20, (xx) => catenary(g, k, xx + 40, base, Math.round(h * 0.55)));
+      // the wires
+      const wy = base - Math.round(h * 0.55) + 5;
+      for (let x = 0; x < W; x += 2) rect(g, k.body, x, wy + Math.round(Math.sin((Math.PI * ((x + 56) % 96)) / 96) * 5), 2, 1);
+      // a parked train of cage cars, lit slits
+      for (let x = 10; x < W - 90; x += irange(r, 150, 260)) {
+        const w = irange(r, 70, 110);
+        wrap(x, w, (xx) => {
+          rect(g, k.body, xx, base - 34, w, 30);
+          rect(g, k.rim, xx, base - 34, w, 1);
+          rect(g, k.body, xx + 3, base - 37, w - 6, 3);
+          for (let i = xx + 5; i < xx + w - 6; i += 9) {
+            rect(g, r() < 0.35 ? k.lit : k.dark, i, base - 28, 5, 10);
+            for (let b = 0; b < 5; b += 2) rect(g, k.body, i + b, base - 28, 1, 10);
+          }
+          disc(g, k.dark, xx + 12, base - 4, 4);
+          disc(g, k.dark, xx + w - 12, base - 4, 4);
+        });
+      }
+      break;
+    }
+    case 'stalls': {
+      for (let x = 0; x < W; ) {
+        const w = irange(r, 40, 70);
+        wrap(x, w + 10, (xx) => {
+          brokenWall(g, k, xx, w, base - irange(r, 60, 110), base, r, irange(r, 1, 3));
+          // an awning and a counter
+          const ay = base - irange(r, 26, 36);
+          for (let i = 0; i < w + 6; i++) rect(g, i % 6 < 3 ? mix(look.cloth[0], k.body, 0.55) : k.body, xx - 3 + i, ay, 1, 5 + (i % 3 === 0 ? 1 : 0));
+          rect(g, k.body, xx + 2, ay + 5, 2, base - ay - 5);
+          rect(g, k.body, xx + w - 4, ay + 5, 2, base - ay - 5);
+          rect(g, k.body, xx, base - 10, w, 10);
+        });
+        if (r() < 0.8) lanternString(g, k, look, x - 10, x + w + 20, irange(r, 10, 40), irange(r, 8, 18), r);
+        x += w + irange(r, 10, 30);
+      }
+      break;
+    }
+    case 'forge': {
+      for (let x = 0; x < W; x += irange(r, 60, 110)) {
+        const w = irange(r, 6, 10);
+        wrap(x, w, (xx) => pipeRun(g, k, xx, irange(r, 0, Math.round(h * 0.3)), base, w));
+      }
+      for (let i = 0; i < 4; i++) {
+        const y = irange(r, 20, Math.round(h * 0.45));
+        const x0 = irange(r, 0, W - 300);
+        girder(g, k, x0, x0 + irange(r, 140, 300), y);
+      }
+      for (let x = 20; x < W; x += irange(r, 50, 90)) chain(g, k, x, 0, irange(r, 30, Math.round(h * 0.6)));
+      // furnace mouths along the floor
+      for (let x = 40; x < W - 40; x += irange(r, 160, 260)) {
+        archR(g, k.body, x - 4, base, 34, 34);
+        archR(g, look.hot?.[1] ?? k.lit, x, base, 26, 26);
+        archR(g, look.hot?.[2] ?? k.lit2, x + 5, base, 16, 14);
+      }
+      break;
+    }
+    case 'bones': {
+      for (let x = 0; x < W; x += irange(r, 70, 120)) {
+        const w = irange(r, 14, 22);
+        wrap(x, w, (xx) => skullPillar(g, k, look, xx, w, base - irange(r, 70, Math.round(h * 0.8)), base));
+      }
+      for (let x = 30; x < W; x += irange(r, 80, 140)) cage(g, k, x, irange(r, 20, 60), r);
+      break;
+    }
+  }
+  // depth: the strip fades into the haze toward its feet
+  g.globalCompositeOperation = 'source-atop';
+  ditherV(g, mix(k.body, look.fog, 0.3), 0, 0.6, 0, Math.round(h * 0.5), W, Math.round(h * 0.5));
+  g.globalCompositeOperation = 'source-over';
+  return c;
+}

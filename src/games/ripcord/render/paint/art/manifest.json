@@ -1,0 +1,242 @@
+{
+ "sets": {
+  "bellyard": {
+   "far": {
+    "file": "far-bellyard.webp",
+    "w": 640,
+    "h": 360,
+    "god": [
+     0.56,
+     0.43
+    ]
+   },
+   "mid": {
+    "file": "mid-bellyard.webp",
+    "w": 391,
+    "h": 220,
+    "top": 31,
+    "keyed": true,
+    "base": "#261b2c"
+   }
+  },
+  "rooftops": {
+   "far": {
+    "file": "far-rooftops.webp",
+    "w": 640,
+    "h": 360,
+    "god": [
+     0.7,
+     0.5
+    ]
+   },
+   "mid": {
+    "file": "mid-rooftops.webp",
+    "w": 391,
+    "h": 220,
+    "top": 18,
+    "keyed": true,
+    "base": "#2c1f2f"
+   }
+  },
+  "train": {
+   "far": {
+    "file": "far-train.webp",
+    "w": 640,
+    "h": 360,
+    "god": [
+     0.62,
+     0.62
+    ]
+   },
+   "mid": {
+    "file": "mid-train.webp",
+    "w": 391,
+    "h": 220,
+    "top": 42,
+    "keyed": true,
+    "base": "#251f3d"
+   }
+  },
+  "market": {
+   "far": {
+    "file": "far-market.webp",
+    "w": 640,
+    "h": 360,
+    "god": [
+     0.36,
+     0.57
+    ]
+   },
+   "mid": {
+    "file": "mid-market.webp",
+    "w": 391,
+    "h": 220,
+    "top": 29,
+    "keyed": true,
+    "base": "#522e4a"
+   }
+  },
+  "foundry": {
+   "far": {
+    "file": "far-foundry.webp",
+    "w": 640,
+    "h": 360,
+    "god": null
+   },
+   "mid": {
+    "file": "mid-foundry.webp",
+    "w": 391,
+    "h": 220,
+    "top": 6,
+    "keyed": true,
+    "base": "#452f1e"
+   }
+  },
+  "ferry": {
+   "far": {
+    "file": "far-ferry.webp",
+    "w": 640,
+    "h": 360,
+    "god": null
+   },
+   "mid": {
+    "file": "mid-ferry.webp",
+    "w": 391,
+    "h": 220,
+    "top": 36,
+    "keyed": true,
+    "base": "#251830"
+   }
+  },
+  "cathedral": {
+   "far": {
+    "file": "far-cathedral.webp",
+    "w": 640,
+    "h": 360,
+    "god": null
+   },
+   "mid": {
+    "file": "mid-cathedral.webp",
+    "w": 391,
+    "h": 220,
+    "top": 77,
+    "keyed": true,
+    "base": "#34234c"
+   }
+  }
+ },
+ "tiles": {
+  "file": "tiles.webp",
+  "size": 36,
+  "rects": {
+   "brick": [
+    0,
+    0,
+    36,
+    36
+   ],
+   "panel": [
+    36,
+    0,
+    36,
+    36
+   ],
+   "cobble": [
+    72,
+    0,
+    36,
+    36
+   ],
+   "mossbrick": [
+    108,
+    0,
+    36,
+    36
+   ],
+   "flag": [
+    144,
+    0,
+    36,
+    36
+   ],
+   "rubble": [
+    180,
+    0,
+    36,
+    36
+   ],
+   "brass": [
+    0,
+    36,
+    36,
+    36
+   ],
+   "grate": [
+    36,
+    36,
+    36,
+    36
+   ],
+   "pipes": [
+    72,
+    36,
+    36,
+    36
+   ],
+   "mesh": [
+    108,
+    36,
+    36,
+    36
+   ],
+   "rust": [
+    144,
+    36,
+    36,
+    36
+   ],
+   "organ": [
+    180,
+    36,
+    36,
+    36
+   ],
+   "slate": [
+    0,
+    72,
+    36,
+    36
+   ],
+   "scaffold": [
+    36,
+    72,
+    36,
+    36
+   ],
+   "planks": [
+    72,
+    72,
+    36,
+    36
+   ],
+   "shingle": [
+    108,
+    72,
+    36,
+    36
+   ],
+   "crate": [
+    144,
+    72,
+    36,
+    36
+   ],
+   "ladder": [
+    180,
+    72,
+    36,
+    36
+   ]
+  }
+ }
+}

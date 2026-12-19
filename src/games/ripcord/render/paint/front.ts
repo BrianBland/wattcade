@@ -1,0 +1,312 @@
+// Everything in front of the actors: volumetric shafts from stained glass, the dynamic light pass (additive glows at
+// windows, torches, candles, lamps and sword contacts), ground fog, weather particles, fast foreground silhouettes,
+// and the colour grade with a vignette. Glow sprites and fog are cached; per frame is blits and a few dozen rects.
+import type { RunFrame, Stage } from '../run/types';
+import type { ChunkArt, Light } from './solids';
+import type { Scene } from './scenery';
+import { playH, type View } from './stage';
+import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rgba, rng, type Canvas, type G } from './kit';
+
+const SOUL_LIGHT: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
+const FORE_W = 2048;
+
+export class Atmosphere {
+  private glows = new CanvasCache(24);
+  private misc = new CanvasCache(12);
+
+  /** Additive glow sprite: a soft disc of colour c, radius 32 px (scaled at draw). */
+  private glow(c: string): Canvas {
+    const hit = this.glows.get(c);
+    if (hit) return hit;
+    const S = 64,
+      cv = makeCanvas(S, S),
+      g = cv.getContext('2d')!;
+    const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    gr.addColorStop(0, rgba(mix(c, '#ffffff', 0.35), 0.9));
+    gr.addColorStop(0.18, rgba(c, 0.55));
+    gr.addColorStop(0.5, rgba(c, 0.16));
+    gr.addColorStop(1, rgba(c, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, S, S);
+    return this.glows.set(c, cv);
+  }
+
+  private shaft(c: string): Canvas {
+    const key = 'shaft' + c;
+    const hit = this.misc.get(key);
+    if (hit) return hit;
+    const W = 32,
+      H = 128,
+      cv = makeCanvas(W, H),
+      g = cv.getContext('2d')!;
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, rgba(c, 0.5));
+    gr.addColorStop(0.6, rgba(c, 0.18));
+    gr.addColorStop(1, rgba(c, 0));
+    g.fillStyle = gr;
+    // a trapezoid widening downward with soft sides
+    for (let y = 0; y < H; y++) {
+      const w = 10 + (y / H) * 22;
+      g.globalAlpha = 1;
+      g.fillRect(W / 2 - w / 2, y, w, 1);
+    }
+    return this.misc.set(key, cv);
+  }
+
+  private fogStrip(scene: Scene, h: number): Canvas {
+    const key = 'fog' + scene.district + h;
+    const hit = this.misc.get(key);
+    if (hit) return hit;
+    const W = 512,
+      cv = makeCanvas(W, h),
+      g = cv.getContext('2d')!;
+    const r = rng(h * 31 + scene.district.length);
+    for (let i = 0; i < 22; i++) {
+      const x = r() * W,
+        y = h * (0.35 + r() * 0.5),
+        rad = 20 + r() * 50;
+      for (const dx of [0, -W, W]) {
+        const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad);
+        gr.addColorStop(0, rgba(scene.look.fog, 0.22));
+        gr.addColorStop(1, rgba(scene.look.fog, 0));
+        g.fillStyle = gr;
+        g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2);
+      }
+    }
+    const base = g.createLinearGradient(0, h * 0.55, 0, h);
+    base.addColorStop(0, rgba(scene.look.fog, 0));
+    base.addColorStop(1, rgba(scene.look.fog, 0.2));
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, h);
+    return this.misc.set(key, cv);
+  }
+
+  /** Foreground silhouettes: rubble, railings and grave markers along the bottom, chains and vines from the top. */
+  private fore(scene: Scene, s: Stage): Canvas {
+    const ph = playH(s);
+    const key = 'fore' + scene.district + scene.near + ph;
+    const hit = this.misc.get(key);
+    if (hit) return hit;
+    const H = ph,
+      cv = makeCanvas(FORE_W, H),
+      g = ctx2d(cv);
+    const r = rng(ph * 7 + scene.near.length * 131);
+    const ink = mix(scene.look.abyss, scene.look.mid[0], 0.25);
+    const rim = mix(scene.look.mid[2], scene.look.fog, 0.4);
+    // a ragged bottom bank
+    for (let x = 0; x < FORE_W; x += 2) {
+      const hh = Math.round(6 + 5 * Math.sin(x * 0.013) + 4 * Math.sin(x * 0.051 + 1) + r() * 2);
+      rect(g, ink, x, H - hh, 2, hh);
+      if (r() < 0.3) rect(g, rim, x, H - hh, 2, 1);
+    }
+    for (let x = 30; x < FORE_W - 40; x += 40 + r() * 160) {
+      const kind = r();
+      const X = Math.round(x);
+      if (kind < 0.3) {
+        // grave marker / broken post
+        const h = 14 + Math.round(r() * 18);
+        rect(g, ink, X, H - h, 7, h);
+        rect(g, ink, X - 3, H - h + 4, 13, 3);
+        rect(g, rim, X, H - h, 1, h - 6);
+      } else if (kind < 0.55) {
+        // iron railing
+        const n = 4 + Math.round(r() * 6);
+        for (let i = 0; i < n; i++) {
+          rect(g, ink, X + i * 5, H - 22, 2, 22);
+          rect(g, ink, X + i * 5, H - 25, 2, 2);
+          rect(g, rim, X + i * 5, H - 25, 1, 1);
+        }
+        rect(g, ink, X, H - 18, n * 5, 2);
+      } else if (kind < 0.75) {
+        // hanging chain from the top
+        const len = 20 + Math.round(r() * ph * 0.25);
+        for (let y = 0; y < len; y += 3) rect(g, ink, X + (y % 6 ? 0 : -1), y, y % 6 ? 1 : 3, 3);
+        rect(g, ink, X - 2, len, 5, 4);
+      } else {
+        // a rubble heap
+        for (let i = 0; i < 18; i++) {
+          const bx = X + Math.round(r() * 30),
+            bw = 3 + Math.round(r() * 7),
+            bh = 2 + Math.round(r() * 8);
+          rect(g, ink, bx, H - 10 - bh, bw, bh + 10);
+          rect(g, rim, bx, H - 10 - bh, bw, 1);
+        }
+      }
+    }
+    return this.misc.set(key, cv);
+  }
+
+  private vignette(s: Stage): Canvas {
+    const key = 'vig' + s.w + 'x' + s.h;
+    const hit = this.misc.get(key);
+    if (hit) return hit;
+    const cv = makeCanvas(s.w, s.h),
+      g = cv.getContext('2d')!;
+    const ph = playH(s);
+    const gr = g.createRadialGradient(s.w / 2, ph * 0.48, Math.min(s.w, ph) * 0.35, s.w / 2, ph * 0.48, Math.max(s.w, s.h) * 0.75);
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(1, 'rgba(0,0,0,0.62)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, s.w, s.h);
+    return this.misc.set(key, cv);
+  }
+
+  draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, arts: readonly ChunkArt[], t: number, m: number) {
+    const ph = playH(s);
+    const camX = v.cx - v.ox,
+      camY = v.oy - v.cy;
+    const { look } = scene;
+    const u = v.u;
+
+    // --- volumetric shafts and the light pass (additive) ---
+    g.globalCompositeOperation = 'lighter';
+    for (const a of arts)
+      for (const [x, y, w, c] of a.shafts) {
+        const [sx, sy] = v.toScreen(x, y);
+        if (sx < -120 || sx > s.w + 60) continue;
+        const sh = this.shaft(c);
+        const ww = Math.max(8, w * u * 2.2),
+          hh = u * 5.5;
+        const breathe = m ? 0.85 + 0.15 * Math.sin(t * 0.7 + x) : 1;
+        g.globalAlpha = 0.32 * breathe;
+        g.setTransform(1, 0, 0.45, 1, sx - ww * 0.15, sy);
+        g.drawImage(sh, 0, 0, ww, hh);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+      }
+    for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m);
+    // sword contacts light the scene for a beat
+    for (const st of frame.strikes) {
+      const dt = t - st.contactAt;
+      if (dt < -0.02 || dt > 0.22) continue;
+      const k = (1 - Math.max(0, dt) / 0.22) * (0.45 + 0.25 * st.weight) * (m ? 1 : 0.5);
+      const [hx, hy] = v.toScreen(frame.hero.x + 0.75, frame.hero.y + 0.55);
+      const c = SOUL_LIGHT[st.soul ?? ''] ?? '#ffe6a0';
+      const R = u * (1.6 + st.weight * 0.9);
+      g.globalAlpha = Math.min(1, k);
+      g.drawImage(this.glow(c), hx - R, hy - R, R * 2, R * 2);
+    }
+    // a faint key light that keeps the hero readable against dark stone
+    {
+      const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
+      const R = u * 2.2;
+      g.globalAlpha = 0.18;
+      g.drawImage(this.glow(look.glow), hx - R, hy - R, R * 2, R * 2);
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+
+    // --- ground fog rolling past the actors' feet ---
+    const fh = Math.round(ph * 0.45);
+    const fog = this.fogStrip(scene, fh);
+    const fy = Math.round(ph - fh + 10 + camY * 0.9);
+    const fx = -camX * 1.15 - t * 6 * (m || 0.3);
+    {
+      const P = fog.width;
+      for (let x = Math.round(mod(fx, P)) - P; x < s.w; x += P) g.drawImage(fog, x, fy);
+    }
+
+    // --- weather ---
+    this.weather(g, s, scene, camX, camY, t, m, frame.speed);
+
+    // --- foreground silhouettes, fast ---
+    const fc = this.fore(scene, s);
+    {
+      const P = fc.width;
+      const y = Math.round(ph - fc.height + 14 + camY * 0.25);
+      for (let x = Math.round(mod(-camX * scene.par.fore, P)) - P; x < s.w; x += P) g.drawImage(fc, x, y);
+    }
+
+    // --- grade + vignette ---
+    g.globalCompositeOperation = 'soft-light';
+    g.globalAlpha = 0.28;
+    g.fillStyle = look.grade;
+    g.fillRect(0, 0, s.w, s.h);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    g.drawImage(this.vignette(s), 0, 0);
+  }
+
+  private light(g: G, L: Light, v: View, s: Stage, t: number, m: number) {
+    const [x, y] = v.toScreen(L.x, L.y);
+    const R = L.r * v.u;
+    if (x + R < 0 || x - R > s.w || y + R < 0 || y - R > s.h) return;
+    let k = L.k;
+    if (m && (L.kind === 'torch' || L.kind === 'candle' || L.kind === 'lamp')) {
+      const f = Math.sin(t * 11 + L.seed) * 0.5 + Math.sin(t * 17.3 + L.seed * 1.7) * 0.5;
+      k *= 0.85 + 0.15 * f;
+    }
+    g.globalAlpha = Math.min(1, k * 0.8);
+    g.drawImage(this.glow(L.c), x - R, y - R, R * 2, R * 2);
+  }
+
+  private weather(g: G, s: Stage, scene: Scene, camX: number, camY: number, t: number, m: number, speed: number) {
+    const { look } = scene;
+    const W = s.w + 40,
+      H = s.h + 40;
+    const kind = look.weather;
+    const n = kind === 'rain' ? 90 : kind === 'motes' ? 50 : 70;
+    const sp = m ? 1 : 0.25;
+    for (let i = 0; i < n; i++) {
+      const a = hash3(i, 1),
+        b = hash3(i, 2),
+        c = hash3(i, 3);
+      const depth = 0.6 + c * 0.9; // parallax
+      let x: number, y: number;
+      switch (kind) {
+        case 'rain': {
+          x = mod(a * W - camX * depth - t * 90 * sp, W) - 20;
+          y = mod(b * H + t * 320 * sp * depth - camY * depth, H) - 20;
+          const len = Math.round(3 + depth * 3);
+          g.globalAlpha = 0.25 + 0.3 * c;
+          line(g, look.lit[1], x, y, x - Math.round(len * 0.35), y + len);
+          break;
+        }
+        case 'embers': {
+          x = mod(a * W - camX * depth + Math.sin(t * 1.3 + i) * 6 * sp, W) - 20;
+          y = mod(b * H - t * (20 + 30 * c) * sp - camY * depth, H) - 20;
+          const fl = m ? 0.5 + 0.5 * Math.sin(t * 9 + i * 2.1) : 0.8;
+          g.globalAlpha = 0.5 + 0.5 * fl;
+          rect(g, c > 0.6 ? look.lit[2] : look.lit[c > 0.3 ? 0 : 1], x, y, c > 0.85 ? 2 : 1, 1);
+          break;
+        }
+        case 'motes': {
+          x = mod(a * W - camX * depth + Math.sin(t * 0.4 + i) * 10 * sp, W) - 20;
+          y = mod(b * H + Math.cos(t * 0.3 + i * 1.3) * 8 * sp - camY * depth, H) - 20;
+          g.globalAlpha = 0.25 + 0.35 * c;
+          rect(g, mix(look.lit[2], look.fog, 0.3), x, y, 1, 1);
+          break;
+        }
+        case 'petals': {
+          x = mod(a * W - camX * depth - t * 14 * sp, W) - 20;
+          y = mod(b * H + t * (10 + 12 * c) * sp - camY * depth, H) - 20;
+          g.globalAlpha = 0.6;
+          rect(g, c > 0.5 ? look.cloth[1] : look.lit[2], x, y, 2, 1);
+          break;
+        }
+        default: {
+          // ash: slow grey-pink flakes
+          x = mod(a * W - camX * depth - t * 8 * sp + Math.sin(t * 0.8 + i) * 4 * sp, W) - 20;
+          y = mod(b * H + t * (8 + 10 * c) * sp - camY * depth, H) - 20;
+          g.globalAlpha = 0.35 + 0.35 * c;
+          rect(g, c > 0.5 ? mix(look.bone[2], look.fog, 0.4) : look.fog, x, y, c > 0.8 ? 2 : 1, 1);
+        }
+      }
+    }
+    // wind streaks at speed
+    if (speed > 0.55 && m) {
+      const k = (speed - 0.55) / 0.45;
+      for (let i = 0; i < 14; i++) {
+        const y = Math.round(hash3(i, 9) * s.h);
+        const x = mod(hash3(i, 8) * W * 2 - t * 900 - camX * 1.8, W * 2) - W * 0.5;
+        g.globalAlpha = 0.18 * k;
+        rect(g, look.bone[3], x, y, Math.round(18 + 30 * hash3(i, 7) * k), 1);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
+  dispose() {
+    this.glows.clear();
+    this.misc.clear();
+  }
+}

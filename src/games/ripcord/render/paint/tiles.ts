@@ -1,0 +1,150 @@
+// Tile textures: the Grok tile atlas gradient-mapped onto each district's ramps (stone, moss, trim, wood) with an
+// ordered dither, so one shipped atlas serves every district. Procedural brick when the atlas has not loaded.
+import { MANIFEST, art, type TileName } from './art';
+import type { Look } from './palette';
+import { CanvasCache, bayer, ctx2d, makeCanvas, ramp, rgb, rng, type Canvas, type G } from './kit';
+
+export type Family = 'stone' | 'moss' | 'trim' | 'wood';
+const FAMILY: Record<TileName, Family> = {
+  brick: 'stone',
+  panel: 'stone',
+  cobble: 'stone',
+  mossbrick: 'stone',
+  flag: 'stone',
+  rubble: 'stone',
+  brass: 'trim',
+  grate: 'stone',
+  pipes: 'trim',
+  mesh: 'stone',
+  rust: 'wood',
+  organ: 'trim',
+  slate: 'stone',
+  scaffold: 'wood',
+  planks: 'wood',
+  shingle: 'stone',
+  crate: 'wood',
+  ladder: 'wood',
+};
+
+const cache = new CanvasCache(96);
+
+function ramps(look: Look): Record<Family, Array<[number, number, number]>> {
+  const ext = (r: readonly string[], n: number) => {
+    const out: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1)) * (r.length - 1);
+      const a = Math.floor(t),
+        b = Math.min(r.length - 1, a + 1);
+      out.push(ramp(r[a], r[b], 11)[Math.round((t - a) * 10)]);
+    }
+    return out.map(rgb);
+  };
+  return {
+    stone: ext(look.stone, 8),
+    moss: ext(look.moss, 6),
+    trim: ext(look.trim, 7),
+    wood: ext([look.wood[0], look.wood[1], look.wood[2], look.trim[1]], 7),
+  };
+}
+
+function hsv(r: number, g: number, b: number): [number, number, number] {
+  const mx = Math.max(r, g, b),
+    mn = Math.min(r, g, b),
+    d = mx - mn;
+  let h = 0;
+  if (d > 0) {
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return [h, mx ? d / mx : 0, mx / 255];
+}
+
+/** The tile recoloured for a district (TILE x TILE art px). `lift` shifts it lighter (+) or darker (-) by ramp steps. */
+export function tile(look: Look, name: TileName, lift = 0): Canvas {
+  const key = look.key + name + lift;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const S = MANIFEST.tiles.size;
+  const c = makeCanvas(S, S),
+    g = ctx2d(c);
+  const atlas = art('tiles');
+  if (!atlas) {
+    procBrick(g, look, S);
+    return c; // not cached: the real tile replaces it once the atlas decodes
+  }
+  const [sx, sy] = MANIFEST.tiles.rects[name];
+  g.drawImage(atlas, sx, sy, S, S, 0, 0, S, S);
+  const id = g.getImageData(0, 0, S, S);
+  const d = id.data;
+  const R = ramps(look);
+  const fam = FAMILY[name];
+  // normalise luminance over the tile so every district uses its whole ramp
+  let lo = 1,
+    hi = 0;
+  const lum = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) {
+    const l = (0.3 * d[i * 4] + 0.55 * d[i * 4 + 1] + 0.15 * d[i * 4 + 2]) / 255;
+    lum[i] = l;
+    if (l < lo) lo = l;
+    if (l > hi) hi = l;
+  }
+  const span = Math.max(0.05, hi - lo);
+  for (let i = 0; i < S * S; i++) {
+    const r = d[i * 4],
+      gg = d[i * 4 + 1],
+      b = d[i * 4 + 2];
+    const [h, s] = hsv(r, gg, b);
+    let f: Family = fam;
+    // only real moss keeps its own ramp; warm specks in the stone stay stone
+    if (fam === 'stone' && s > 0.3 && h >= 60 && h < 170) f = 'moss';
+    const ramp = R[f];
+    const x = i % S,
+      y = (i / S) | 0;
+    const t = (lum[i] - lo) / span;
+    const v = t * (ramp.length - 1) + (bayer(x, y) - 0.5) * 0.55 + lift;
+    const k = Math.max(0, Math.min(ramp.length - 1, Math.round(v)));
+    const [cr, cg, cb] = ramp[k];
+    d[i * 4] = cr;
+    d[i * 4 + 1] = cg;
+    d[i * 4 + 2] = cb;
+    d[i * 4 + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  return cache.set(key, c);
+}
+
+function procBrick(g: G, look: Look, S: number) {
+  const r = rng(7);
+  g.fillStyle = look.stone[1];
+  g.fillRect(0, 0, S, S);
+  const bh = 6,
+    bw = 12;
+  for (let y = 0, row = 0; y < S; y += bh, row++)
+    for (let x = row % 2 ? -bw / 2 : 0; x < S; x += bw) {
+      g.fillStyle = look.stone[2 + Math.floor(r() * 2)];
+      g.fillRect(x + 1, y + 1, bw - 1, bh - 1);
+      g.fillStyle = look.stone[4];
+      g.fillRect(x + 1, y + 1, bw - 2, 1);
+    }
+}
+
+const patterns = new WeakMap<Canvas, CanvasPattern>();
+/** A repeating pattern for a tile canvas, aligned so tile (0,0) sits at art px (ax, ay) of the target. */
+export function tilePattern(g: G, t: Canvas, ax = 0, ay = 0): CanvasPattern | string {
+  let p = patterns.get(t);
+  if (!p) {
+    const np = g.createPattern(t, 'repeat');
+    if (!np) return '#000';
+    p = np;
+    patterns.set(t, p);
+  }
+  if (typeof DOMMatrix !== 'undefined' && p.setTransform) p.setTransform(new DOMMatrix([1, 0, 0, 1, ax, ay]));
+  return p;
+}
+
+export function clearTiles() {
+  cache.clear();
+}

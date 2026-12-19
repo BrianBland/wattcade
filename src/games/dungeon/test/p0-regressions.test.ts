@@ -220,6 +220,19 @@ describe('Purgatour P0 regressions', () => {
     expect((s.sim.snapshot() as any).player.ergSurge.frac).toBeGreaterThan(0);
   }, 60000);
 
+  it('sets the ERG surge mark at the class spin-up cadence, the same mark that breaks curses', () => {
+    SCRIPTS['test-erg-spin105'] = { ...SCRIPTS.z2, name: 'test-erg-spin105', cadence: () => 100 };
+    const fills = (archetype: string) => {
+      const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'test-erg-spin105' }, seed: 5, simOpts: { skipCamp: true, erg: true, invulnerable: true, skills: 'none', archetype }, tuningRegistry: new TuningRegistry({ profileId: `p0-mark-${archetype}` }) });
+      s.step(30 * 3);
+      return (s.sim.snapshot() as any).player.ergSurge.frac;
+    };
+    expect(ARCHETYPES.grimpeur.director.spinRpm).toBeLessThan(100);
+    expect(ARCHETYPES.puncheur.director.spinRpm).toBeGreaterThan(100);
+    expect(fills('grimpeur')).toBeGreaterThan(0); // 100 rpm clears the Grimpeur's spin-up mark
+    expect(fills('puncheur')).toBe(0); // but not the Puncheur's
+  }, 60000);
+
   it('drives ERG wattage from active shrines and requires ERG surge power for Exposed x2 boss damage', () => {
     const profile = testProfile(); // FTP 200
     const ftp = profile.ftp;

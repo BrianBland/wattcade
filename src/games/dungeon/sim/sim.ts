@@ -225,7 +225,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }])) as Record<Seg, { erg: () => number; grade: () => number }>;
   const ambushN = tn.num('ambushEnemies', 4, 1, 12, 1);
   const ergSurge = tn.num('ergBossSurge', 1.15, 0.8, 2, 0.05);
-  const ergSpinRpm = tn.num('ergSpinSurgeRpm', 100, 80, 140, 1, 'ERG: cadence that counts as a sprint when held (sprints need gears, ERG riders spin instead)');
+  const ergSpinRpmOffset = tn.num('ergSpinSurgeRpmOffset', 0, -20, 20, 1, 'ERG: rpm above the class spin-up mark that counts as a sprint when held (sprints need gears, ERG riders spin instead)');
+  // One ERG spin mark per class: the surge and the curse break both key off the archetype's spin-up cadence.
+  const ergSpinRpm = () => Math.round(dirCfg().spinRpm + ergSpinRpmOffset());
   const ergSpinHold = tn.num('ergSpinSurgeHoldS', 5, 1, 20, 0.5, 'ERG: seconds at the surge cadence for one sprint');
   const ergSpinCd = tn.num('ergSpinSurgeCdS', 30, 0, 180, 1, 'ERG: rest between cadence surges (and cadence must drop 6 rpm under the mark first)');
   const ergShrineCd = tn.num('ergSpinSurgeShrineCdS', 8, 0, 60, 1, 'ERG: rest between the two surges at the Shrine of Gold (it already holds a hard ERG target)');

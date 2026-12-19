@@ -50,6 +50,11 @@ describe('districts', () => {
     expect(districtOf('Cathedral')).toBe('cathedral');
     expect(districtOf('Bell yard')).toBe('bellyard');
     expect(districtOf(undefined, 'escape')).toBe('daybreak');
+    // Run's chunk grammars: the bone ferry is underground teal, the roofs have their own sunset
+    expect(districtOf('ferry', 'ferry')).toBe('ossuary');
+    expect(districtOf('roofs', 'rooftops')).toBe('rooftops');
+    expect(districtOf('viaduct', 'escape')).toBe('daybreak');
+    expect(districtOf('train', 'kennel')).toBe('kennel');
     expect(districtOf('???')).toBe('bellyard');
   });
 
@@ -73,6 +78,7 @@ describe('districts', () => {
     expect(sceneOf('Foundry', 'rooftops').set).toBe('rooftops');
     expect(sceneOf('Foundry', 'rooftops').district).toBe('foundry');
     expect(sceneOf('Red Quarter', 'ferry').set).toBe('ferry');
+    expect(sceneOf('roofs', 'rooftops').district).toBe('rooftops');
   });
 
   it('ships the tile atlas the painter reads', () => {
@@ -100,6 +106,50 @@ describe('mid plate walk', () => {
       // a period well past the old 2w mirror
       expect(total).toBeGreaterThan(391 * 2.5);
     }
+  });
+});
+
+describe('colour identity', () => {
+  // OKLab, to measure how far apart two districts' key colours look
+  const lin = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const ok = ([r, g, b]: number[]) => {
+    const R = lin(r),
+      G = lin(g),
+      B = lin(b);
+    const l = Math.cbrt(0.4122214708 * R + 0.5363020883 * G + 0.0514459929 * B),
+      m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B),
+      s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  it('turns the lilac plates into a different key colour in every district', async () => {
+    const { gradeOf, gradeRGB } = await import('./values');
+    // the plates' wash: a dusk lilac sky tone and a darker violet stone tone
+    const wash = [
+      [170, 130, 180],
+      [90, 70, 110],
+    ];
+    const key = (d: (typeof DISTRICTS)[number]) => wash.flatMap(([r, g, b]) => ok(gradeRGB(r, g, b, gradeOf(d, 'far'))));
+    const keys = DISTRICTS.map((d) => [d, key(d)] as const);
+    for (let i = 0; i < keys.length; i++)
+      for (let j = i + 1; j < keys.length; j++) {
+        const [a, ka] = keys[i],
+          [b, kb] = keys[j];
+        const dE = Math.hypot(...ka.map((v, k) => v - kb[k]));
+        // market (crimson) vs foundry (black and orange) is the closest pair on the wash alone (~0.076); their skies,
+        // lamps and stage values separate them further in the frame
+        expect(dE, `${a} vs ${b}`).toBeGreaterThan(0.07);
+      }
+    // and away from lilac: only the cathedral stays violet
+    const lilac = ok([170, 130, 180]);
+    for (const [d, k] of keys) if (d !== 'cathedral') expect(Math.atan2(k[2], k[1]) - Math.atan2(lilac[2], lilac[1]), d).not.toBeCloseTo(0, 0);
+  });
+
+  it('keeps off-hue accents (gold bells, lamp glass) closer to their own colour than the lilac wash', async () => {
+    const { gradeOf, gradeRGB } = await import('./values');
+    const g = gradeOf('ossuary', 'mid');
+    const gold = gradeRGB(230, 170, 60, g);
+    // the gold stays warm (red over blue) in the teal underground
+    expect(gold[0]).toBeGreaterThan(gold[2]);
   });
 });
 

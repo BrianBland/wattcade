@@ -21,6 +21,7 @@ const BASE: Record<DistrictKey, { set: PlateSet; near: NearStyle }> = {
   foundry: { set: 'foundry', near: 'forge' },
   ossuary: { set: 'ferry', near: 'bones' },
   cathedral: { set: 'cathedral', near: 'organ' },
+  rooftops: { set: 'rooftops', near: 'spires' },
   daybreak: { set: 'rooftops', near: 'spires' },
 };
 /** Stage themes with their own plates inside any district. */

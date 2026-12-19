@@ -92,47 +92,50 @@ export function loadArt(): Promise<void> {
 /** A decoded image, or undefined until it loads (or if it failed). */
 export const art = (key: string): HTMLImageElement | undefined => images.get(key);
 
-/** The district whose value grade a plate set wears (themed stages borrow a set with its grade). */
-const GRADE_OF: Record<PlateSet, DistrictKey> = {
-  bellyard: 'bellyard',
-  rooftops: 'daybreak',
-  train: 'kennel',
-  market: 'market',
-  foundry: 'foundry',
-  ferry: 'ossuary',
-  cathedral: 'cathedral',
-};
+/** The look each plate set is graded for when warming (a set can also be graded for another look: a themed stage
+ *  inside a district wears that district's key colour on the borrowed plates). */
+const HOME: Array<[PlateSet, DistrictKey]> = [
+  ['bellyard', 'bellyard'],
+  ['rooftops', 'rooftops'],
+  ['rooftops', 'daybreak'],
+  ['train', 'kennel'],
+  ['market', 'market'],
+  ['foundry', 'foundry'],
+  ['ferry', 'ossuary'],
+  ['cathedral', 'cathedral'],
+];
 
 const graded = new Map<string, Canvas>();
-/** A plate regraded into its depth layer's value range (values.ts), built once per sheet on a CPU canvas. */
-function gradedPlate(layer: 'far' | 'mid', set: PlateSet): Canvas | undefined {
-  const key = layer + '-' + set;
+/** A plate regraded into its depth layer's value range and its look's key colour (values.ts), built once per
+ *  (sheet, look) on a CPU canvas. */
+function gradedPlate(layer: 'far' | 'mid', set: PlateSet, d: DistrictKey): Canvas | undefined {
+  const key = layer + '-' + set + '|' + d;
   const hit = graded.get(key);
   if (hit) return hit;
-  const im = art(key);
+  const im = art(layer + '-' + set);
   if (!im || typeof document === 'undefined') return undefined;
   const c = makeCanvas(im.naturalWidth || im.width, im.naturalHeight || im.height);
   const g = c.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(im, 0, 0);
   const id = g.getImageData(0, 0, c.width, c.height);
-  gradePixels(id.data, gradeOf(GRADE_OF[set], layer));
+  gradePixels(id.data, gradeOf(d, layer));
   g.putImageData(id, 0, 0);
   graded.set(key, c);
   return c;
 }
-export const farOf = (set: PlateSet) => gradedPlate('far', set);
-export const midOf = (set: PlateSet) => gradedPlate('mid', set);
+export const farOf = (set: PlateSet, d: DistrictKey) => gradedPlate('far', set, d);
+export const midOf = (set: PlateSet, d: DistrictKey) => gradedPlate('mid', set, d);
 /** The colour that continues below a mid plate (its manifest base, graded like the plate). */
-export const midBase = (set: PlateSet): string => {
+export const midBase = (set: PlateSet, d: DistrictKey): string => {
   const b = MANIFEST.sets[set].mid?.base ?? '#000000';
   const [r, g, bl] = rgb(b);
-  return hex(gradeRGB(r, g, bl, gradeOf(GRADE_OF[set], 'mid')));
+  return hex(gradeRGB(r, g, bl, gradeOf(d, 'mid')));
 };
-/** Grade every plate now (ready() calls this so the ride never pays for it). */
+/** Grade every plate for its home looks now (ready() calls this so the ride never pays for it). */
 export function warmPlates() {
-  for (const set of Object.keys(GRADE_OF) as PlateSet[]) {
-    farOf(set);
-    midOf(set);
+  for (const [set, d] of HOME) {
+    farOf(set, d);
+    midOf(set, d);
   }
 }
 export function releasePlates() {

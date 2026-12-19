@@ -115,14 +115,14 @@ export class Backdrop {
 
     // --- far: sky, horizon, the god ---
     const fm = MANIFEST.sets[scene.set].far;
-    const fimg = farOf(scene.set);
+    const fimg = farOf(scene.set, scene.district);
     if (fm && fimg) {
       const bucket = Math.round(progress * 6) / 6;
       const grow = fm.god ? 1 + GOD_GROW * bucket : 1;
       const k = ((s.h * (fm.god ? 0.98 : 1.12)) / fm.h) * grow;
       const W = Math.round(fm.w * k),
         H = Math.round(fm.h * k);
-      const key = scene.set + '|' + W + 'x' + H;
+      const key = scene.set + scene.district + '|' + W + 'x' + H;
       const c = this.far.get(key) ?? this.far.set(key, mirrored(fimg, W, H, true));
       const [gx, gy] = fm.god ?? [0.5, 0.5];
       // the god sits high in the sky band, above the mid skyline; the plate's horizon colour fills below it
@@ -141,25 +141,27 @@ export class Backdrop {
     // god rays fanning down from the sky (outdoor) or the clerestory (indoor), breathing slowly
     this.rays(g, s, scene, camX, t, m);
 
-    // cool air over the horizon: the far city sits back behind it (not more pink)
-    const air = gradeOf(scene.district, 'far').air;
-    this.band(g, air, 0, 0.22, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
+    // the district's air over the horizon, a step lighter than the far air: the far city sits back behind a veil
+    // and the darker mid city in front of it separates from it (aerial perspective, iter-2 depth note)
+    const fg = gradeOf(scene.district, 'far');
+    const veil = fg.map ? mix(fg.air, fg.map[fg.map.length - 2], 0.3) : fg.air;
+    this.band(g, veil, 0, 0.3, Math.round(ph * 0.35), Math.round(ph * 0.7), s.w);
 
     const openSky = look.outdoor && !WALL_MIDS.has(scene.set);
     plate?.(g, 'sky', openSky);
 
     // --- mid plate ---
     const mm = MANIFEST.sets[scene.set].mid;
-    const mimg = midOf(scene.set);
+    const mimg = midOf(scene.set, scene.district);
     let midBottom = ph;
     if (mm && mimg) {
-      const key = scene.set;
+      const key = scene.set + scene.district;
       const c = this.mid.get(key) ?? this.mid.set(key, walked(mimg, mm.w, mm.h, hashKey(scene.set)));
       midBottom = Math.round(ph * 1.2 + camY * 0.26);
       const y0 = midBottom - mm.h;
       loop(g, c, -camX * par.mid, y0, s.w);
       if (midBottom < s.h) {
-        g.fillStyle = midBase(scene.set);
+        g.fillStyle = midBase(scene.set, scene.district);
         g.fillRect(0, midBottom, s.w, s.h - midBottom);
       }
     }

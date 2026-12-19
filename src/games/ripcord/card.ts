@@ -406,3 +406,98 @@ export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: n
 
   g.restore();
 }
+
+// ---------- summary: the illuminated build card (drawn by the renderer's ending recap) ----------
+export type BuildCard = {
+  name: string;
+  slots: readonly string[];
+  hand: string;
+  mods: readonly string[];
+  kills: number;
+  score: number;
+  slain: boolean;
+  oath: string;
+  minutes: number;
+};
+const soulInk: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
+
+/** Pure layout: the card's box inside the area above the HUD. */
+export function buildCardRect(w: number, h: number, bottomInset: number) {
+  const ah = h - bottomInset;
+  const cw = Math.min(w * 0.86, 560),
+    ch = Math.min(ah * 0.86, 420);
+  return { x: (w - cw) / 2, y: Math.max(8, (ah - ch) / 2), w: cw, h: ch };
+}
+
+/** `k` 0..1 fades the card in. */
+export function drawBuildCard(g: CanvasRenderingContext2D, w: number, h: number, bottomInset: number, c: BuildCard, k: number) {
+  const r = buildCardRect(w, h, bottomInset);
+  g.save();
+  g.globalAlpha = 0.7 * k;
+  g.fillStyle = '#07040c';
+  g.fillRect(0, 0, w, h);
+  g.globalAlpha = k;
+  g.translate(0, (1 - k) * 24);
+  // Vellum with a gilt double border.
+  const v = g.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+  v.addColorStop(0, '#2c1d33');
+  v.addColorStop(1, '#170f24');
+  g.fillStyle = v;
+  g.fillRect(r.x, r.y, r.w, r.h);
+  g.strokeStyle = '#ffbf61';
+  g.lineWidth = 3;
+  g.strokeRect(r.x + 6, r.y + 6, r.w - 12, r.h - 12);
+  g.lineWidth = 1;
+  g.strokeRect(r.x + 12, r.y + 12, r.w - 24, r.h - 24);
+  const u = r.h / 420;
+  const cx = r.x + r.w / 2;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(255,241,206,0.6)';
+  g.font = `600 ${Math.round(13 * u)}px Georgia, serif`;
+  g.fillText(c.minutes + ' MINUTES' + (c.oath !== 'none' ? '  •  OATH OF ' + c.oath.toUpperCase() : ''), cx, r.y + 34 * u);
+  g.fillStyle = '#fff1ce';
+  g.font = `700 ${Math.round(34 * u)}px Georgia, serif`;
+  g.fillText(c.name, cx, r.y + 70 * u);
+  // Final hand: four runes.
+  const size = 58 * u,
+    gap = 12 * u,
+    x0 = cx - (4 * size + 3 * gap) / 2;
+  c.slots.forEach((soul, i) => {
+    const x = x0 + i * (size + gap),
+      y = r.y + 104 * u;
+    g.fillStyle = '#0d0814';
+    g.fillRect(x, y, size, size);
+    g.strokeStyle = soulInk[soul] ?? '#fff';
+    g.lineWidth = 2;
+    g.strokeRect(x + 2, y + 2, size - 4, size - 4);
+    g.fillStyle = soulInk[soul] ?? '#fff';
+    g.font = `800 ${Math.round(13 * u)}px Georgia, serif`;
+    g.fillText(soul, x + size / 2, y + size / 2);
+  });
+  g.fillStyle = '#ffbf61';
+  g.font = `600 ${Math.round(15 * u)}px Georgia, serif`;
+  g.fillText(c.hand, cx, r.y + 180 * u);
+  // Relics and mutations.
+  g.fillStyle = 'rgba(255,241,206,0.85)';
+  g.font = `500 ${Math.round(14 * u)}px Georgia, serif`;
+  const mods = c.mods.length ? c.mods : ['No mutations'];
+  for (let i = 0; i < Math.min(4, Math.ceil(mods.length / 2)); i++)
+    g.fillText(mods.slice(i * 2, i * 2 + 2).join('   ✦   '), cx, r.y + (210 + i * 22) * u);
+  // Tallies and the boss trophy.
+  g.fillStyle = '#fff1ce';
+  g.font = `700 ${Math.round(22 * u)}px Georgia, serif`;
+  g.fillText(c.kills + ' slain', r.x + r.w * 0.3, r.y + 306 * u);
+  g.fillText(Math.round(c.score).toLocaleString('en-US') + ' pts', r.x + r.w * 0.7, r.y + 306 * u);
+  g.fillStyle = c.slain ? '#ffbf61' : '#ff3054';
+  g.font = `700 ${Math.round(18 * u)}px Georgia, serif`;
+  if (c.slain) {
+    g.beginPath();
+    g.arc(cx, r.y + 352 * u, 14 * u, 0, Math.PI * 2);
+    g.lineWidth = 4 * u;
+    g.strokeStyle = '#ffbf61';
+    g.stroke();
+  }
+  g.fillText(c.slain ? 'The Archbishop’s halo is yours' : 'The Archbishop escaped • he returns scarred', cx, r.y + 384 * u);
+  g.restore();
+}

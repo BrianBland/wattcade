@@ -1,4 +1,4 @@
-import type { GameContext, GameSim, ControlHint } from '../../../contracts';
+import type { GameContext, GameSim, ControlHint, CoachCue } from '../../../contracts';
 import { ride } from './ride';
 import { trials } from './trial';
 import { buildCourse, surgeOf } from './course';
@@ -7,15 +7,53 @@ import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
 import { makeRng } from '../../../core/rng';
 import { resolve, strikes, teeth, draw, draftOptions, finishers, sockets, type Mod } from './build';
 import type { Effect, FxKind, Kind, Soul, StageView } from './types';
+import type { OathId } from './meta';
 
 // Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
 // enemies in combat.ts, souls and mutations in build.ts. Wave packages change their modules and
 // send call-site patches through NOTES.
 type Draft = { options: [Mod, Mod]; until: number; rare: boolean };
 export type State = ReturnType<ReturnType<typeof createSim>['snapshot']>;
+/** Ride options from the lobby (sim/lobby.ts) or simOpts. 12 minutes, no oath and no onboarding by default. */
+export type RideOpts = {
+  seed?: number;
+  minutes?: 12 | 20 | 32 | 45;
+  oath?: OathId;
+  firstRide?: boolean;
+  unlocks?: readonly string[];
+  scars?: readonly string[];
+  resume?: Checkpoint;
+};
+/** Plain data at a district boundary (live updates). The resumed ride rebuilds the course from `courseSeed`;
+ *  enemies on screen, the chain and the trainer's level are not carried (they rebuild within seconds). */
+export type Checkpoint = {
+  v: 1;
+  courseSeed: number;
+  t: number;
+  rev: number;
+  serial: number;
+  slots: Soul[];
+  mods: Mod[];
+  history: Soul[];
+  captures: Soul[];
+  seal: 'Wolf' | 'Storm';
+  prey: Soul;
+  nums: Record<(typeof counters)[number], number>;
+  flags: { rare: boolean; tripled: boolean; dead: boolean };
+};
+const counters = [
+  'reserves', 'fill', 'shadow', 'drafts', 'score', 'rolls', 'surges', 'casts', 'rips', 'onS',
+  'powers', 'quads', 'stolen', 'earned', 'kills',
+] as const;
 
-export function createSim(ctx: GameContext, opts?: { seed?: number }) {
-  const course = buildCourse({ minutes: 12, rng: ctx.rng, unlocks: [] });
+export function createSim(ctx: GameContext, opts?: RideOpts) {
+  const minutes = opts?.minutes ?? 12,
+    oath = opts?.oath ?? 'none',
+    firstRide = !!opts?.firstRide,
+    resumed = opts?.resume;
+  // The 12-minute course ignores its rng, so only longer rides draw a seed (the 12-minute stream is golden).
+  const courseSeed = resumed?.courseSeed ?? (minutes === 12 ? 0 : Math.floor(ctx.rng() * 2 ** 32));
+  const course = buildCourse({ minutes, rng: minutes === 12 ? ctx.rng : makeRng(courseSeed), unlocks: opts?.unlocks ?? [] });
   // The autopilot draws from its own fork, so a ride without it keeps the exact same stream.
   const mode = (opts as { autopilot?: unknown } | undefined)?.autopilot;
   const pilot = isAutopilot(mode) ? createAutopilot(mode, makeRng(Math.floor(ctx.rng() * 2 ** 32))) : null;
@@ -35,12 +73,19 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     miss = num('offCueRate', 0.28, 0, 0.6, 0.01);
   const paddle = num('paddle', 0.6, 0.3, 0.9, 0.05),
     rollGap = num('rollGapS', 0.44, 0.25, 0.9, 0.01);
-  const mods: Mod[] = [],
+  // Oath of Wolves: start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
+  const mods: Mod[] = oath === 'wolves' ? ['Kennel'] : [],
     history: Soul[] = [];
+  const pool = (local: Soul) => {
+    const all = teeth(local, mods);
+    return oath === 'wolves' ? all.filter((s) => s !== 'Blood') : all;
+  };
   let where = course.at(0);
-  let wheel = teeth(where.stage.faction, mods);
-  let slots = sockets.map(() => draw(wheel, ctx.rng)),
+  let wheel = pool(where.stage.faction);
+  // A first-ever ride opens on a Wolf pair.
+  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Wolf' : draw(wheel, ctx.rng, firstRide ? 'Wolf' : undefined))),
     hand = resolve(slots);
+  let tripled = false;
   let fx: Effect[] = [];
   let t = 0,
     rev = 0,
@@ -63,7 +108,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     nextDraft = 0,
     drafts = 0,
     rare = false;
-  const seal = ctx.rng() < 0.5 ? 'Wolf' : 'Storm';
+  let seal: 'Wolf' | 'Storm' = ctx.rng() < 0.5 ? 'Wolf' : 'Storm';
   let draft: Draft | null = null,
     tap: unknown,
     armed = false;
@@ -79,6 +124,12 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     powers = 0,
     quads = 0,
     stolen = 0;
+  // Live checkpoints open for a few seconds after a district boundary (every fourth room on the
+  // single-district cathedral). Kills before a resume are carried as a base.
+  const single = course.stages.every((s) => s.district === course.stages[0].district);
+  let boundary = -Infinity,
+    killsBase = 0,
+    slainBefore = false;
   let banner = '',
     bannerEnd = 0,
     immolation = 0;
@@ -125,7 +176,9 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     if (!usable(index)) return;
     const previous = slots[index];
     const guaranteed = placing;
-    const incoming = guaranteed ? captures.shift()! : draw(wheel, ctx.rng, previous);
+    // First ride: by about minute 3 the next reroll of an off-lead socket completes a triple.
+    const nudge = firstRide && !tripled && t >= 150 && hand.count === 2 && !hand.partner && previous !== hand.lead;
+    const incoming = guaranteed ? captures.shift()! : nudge ? hand.lead : draw(wheel, ctx.rng, previous);
     if (guaranteed) stolen++;
     else reserves--;
     slots = [...slots];
@@ -134,6 +187,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     rolls++;
     placing = false;
     if (hand.count === 4) quads++;
+    if (hand.count >= 3) tripled = true;
     unlockAt = t + rollGap();
     changedAt = t;
     lastSlot = index;
@@ -177,7 +231,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     if (!draft) return;
     const mod = draft.options[side];
     mods.push(mod);
-    wheel = teeth(where.stage.faction, mods);
+    wheel = pool(where.stage.faction);
     effect('pick', 0.22);
     emit('mutation', { mod });
     say(mod + ' equipped');
@@ -240,10 +294,11 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     where = course.at(t);
     const { stage, sec } = where;
     if (stage !== prev) {
+      if (stage.district !== prev.district || (single && stage.index % 4 === 0)) boundary = t;
       finish(prev);
       qualified = false;
       surge = 0;
-      wheel = teeth(stage.faction, mods);
+      wheel = pool(stage.faction);
       if (stage.draftAt !== undefined) nextDraft = t + stage.draftAt;
     }
     cue = trainer.tick(where, t, dt);
@@ -276,6 +331,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
           if (!sealed) {
             // A wild chip: it waits until the rider arms it (L paddle or tap). Rerolls keep working.
             captures.push(prey);
+            if (oath === 'gallows') captures.push(prey); // Oath of Gallows: captures ×2
             earned++;
           }
           say(sealed ? 'Seal cracked' : prey + ' captured');
@@ -306,7 +362,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     }
     if (cue.moving) {
       const rate = cue.on ? 1 : miss();
-      if (reserves < 3) {
+      if (reserves < 3 && oath !== 'gallows') {
         fill += (dt * rate) / rollS();
         if (fill >= 1) {
           fill -= 1;
@@ -322,6 +378,45 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     }
     if (t === duration) ctx.resistance.clear('ripcord');
   }
+  function checkpointData(): Checkpoint {
+    const n = { reserves, fill, shadow, drafts, score, rolls, surges, casts, rips, onS, powers, quads, stolen, earned };
+    return {
+      v: 1,
+      courseSeed,
+      t,
+      rev,
+      serial,
+      slots: [...slots],
+      mods: [...mods],
+      history: [...history],
+      captures: [...captures],
+      seal,
+      prey,
+      nums: { ...n, kills: killsBase + combat.kills },
+      flags: { rare, tripled, dead: slainBefore || combat.dead },
+    };
+  }
+  function restore(c: Checkpoint) {
+    t = c.t;
+    rev = c.rev;
+    serial = c.serial;
+    slots = [...c.slots];
+    hand = resolve(slots);
+    mods.splice(0, mods.length, ...c.mods);
+    history.splice(0, history.length, ...c.history);
+    captures.splice(0, captures.length, ...c.captures);
+    seal = c.seal;
+    prey = c.prey;
+    ({ reserves, fill, shadow, drafts, score, rolls, surges, casts, rips, onS, powers, quads, stolen, earned } = c.nums);
+    killsBase = c.nums.kills;
+    ({ rare, tripled } = c.flags);
+    slainBefore = c.flags.dead;
+    where = course.at(t);
+    wheel = pool(where.stage.faction);
+    boundary = t;
+    unlockAt = t + 1;
+  }
+  if (resumed) restore(resumed);
   function snapshot() {
     const countdown = cue.road.left;
     const trial = challenges.current;
@@ -373,7 +468,11 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
       lastSlot,
       changedAt,
       armor: combat.armor,
-      dead: combat.dead,
+      dead: slainBefore || combat.dead,
+      kills: killsBase + combat.kills,
+      oath,
+      scars: opts?.scars ?? [],
+      minutes,
       bossHp: combat.bossHp(),
       score,
       prey,
@@ -391,6 +490,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     update,
     snapshot,
     isOver: () => t >= duration,
+    checkpoint: () => (t - boundary > 4 || t >= duration || draft || pending || challenges.current ? null : checkpointData()),
     receive(action: unknown) {
       tap = action;
     },
@@ -418,11 +518,16 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
               active: ready() || canSwitch(),
             },
           ];
-      return { gears: cue.sim, controls, touchControls: [] };
+      // First ride: the coach waits for the first reroll and never blocks anything.
+      const cues: CoachCue[] =
+        firstRide && t > 20 && t < duration && !draft && (rolls === 0 || t - changedAt < 1.2)
+          ? [{ id: 'ripcord.first-reroll', kind: 'teach', priority: 1, show: { button: sockets[0].face, text: 'Reroll one soul to change the hand' }, learned: rolls > 0 }]
+          : [];
+      return { gears: cue.sim, controls, touchControls: [], ...(cues.length ? { cues } : {}) };
     },
     summary: () => ({
       score,
-      kills: combat.kills,
+      kills: killsBase + combat.kills,
       rerolls: rolls,
       quartets: quads,
       surges,
@@ -432,7 +537,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
       rips,
       sacrifices: casts,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
-      archbishop: combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
+      archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
       build: mods.join(' · ') || 'None',
     }),
     dispose() {

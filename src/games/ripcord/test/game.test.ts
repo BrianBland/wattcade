@@ -30,7 +30,7 @@ describe('RIPCORD', () => {
     it('ERG ' + script + ' separates the legs from the load', () => {
       const dataHub = new DataHub();
       dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
-      const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script } });
+      const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script }, simOpts: { minutes: 12 } });
       const rooms = new Set<number>();
       for (let i = 0; i < 720; i++) {
         s.step(30);
@@ -58,7 +58,7 @@ describe('RIPCORD', () => {
     expect(counts).toEqual([24, 144, 36, 48, 4]);
   });
   function play(input = new InputHub(), seed = 7) {
-    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' } });
+    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
     const state = () => session.sim.snapshot() as State;
     const tap = (key: string) => {
       session.sim.receive?.(key);

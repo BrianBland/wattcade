@@ -1,5 +1,6 @@
 import type { GameModule } from '../../contracts';
-import { createSim } from './sim/game';
+import { createRipcord } from './sim/lobby';
+import { progressLine } from './sim/meta';
 import { drawCard } from './card';
 
 export const module: GameModule = {
@@ -7,10 +8,12 @@ export const module: GameModule = {
   title: 'RIPCORD',
   accent: '#ff405e',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 3,
+  snapshotFormat: 4,
+  liveCheckpoint: 'at the next district',
+  progressLine,
   blurb:
     '12 minutes to slay the Archbishop. Each button rerolls its matching soul. Keep the hand for repeated attacks or squeeze the right paddle to sacrifice all four for a finisher.',
-  createSim,
+  createSim: createRipcord,
   drawCard,
   async loadRenderer() {
     const { Renderer } = await import('./render/renderer');

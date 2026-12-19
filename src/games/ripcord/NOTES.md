@@ -13,7 +13,17 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 
 - Pedaling fires the four held souls. Bank up to three rerolls, one per 20 seconds on cue with slower progress off cue. Tap a socket, its letter or the corresponding D-pad direction to replace only that soul. The draw pool excludes every copy of the discard. Local enemies and mutations weight the remaining teeth.
 - Y is top, Z left, A right and B bottom. A capture waits as a wild chip and never blocks rerolls. The left paddle or a tap on the capture panel arms it, and the next socket press places it free. An identical socket is disabled while armed. Hold a matching set for repeated attacks or fire the Afterimage: the right paddle sacrifices the hand for a finisher and four fresh souls once it charges (50 s on cue, `chargeS`). No automatic spending.
-- Use left or right, a paddle or a tap at the two mutation choices. The highlighted option wins on timeout. Each ride starts fresh. Only the trainer calibration persists. No campaign or mid-ride checkpoint yet.
+- Use left or right, a paddle or a tap at the two mutation choices. The highlighted option wins on timeout.
+
+## Lobby and meta (W2-D)
+
+- `sim/lobby.ts` wraps one ride (`createRipcord`, the module's `createSim`). The belfry lobby is the only `inMenu()` phase: ring a bell (left/right, paddles, tap) for the length, ▲/tap the oath plate, start with A, a tap on the meter or `lobbyStartS` (10 s) at `lobbyStartRpm`. Last length and oath are remembered, 32 is the default. Bells list only the lengths `buildCourse` builds (12 until W1-A lands 20/32/45). `simOpts.minutes`, a resume or tunable `lobby` = 0 skip it; every scenario passes `minutes: 12`.
+- `sim/meta.ts` (pure) is `profile.gameData.ripcord`: rides, finished, best district, bosses slain, codex (cards seen in drafts enter the pool), unlocks (`archbishop-slain` on the first kill → Hubcap Halo), scars (an escaped Archbishop returns scarred: `snapshot.scars`; W2-A draws/plays it), last length/oath and the ride's award ledger. ride.ts's `{ k }` lives in the same record (the ride gets a merged `load/save`). Awards go through `grant(meta, rideId, key)` so a resumed sim never grants twice. Unlocks reach the course/build as strings (`unlocks`, `seen:<id>`, `oath:<id>`), never as numbers.
+- Oaths are rules: Wolves (start with Kennel, no Blood teeth; after one finished ride), Gallows (no reroll regen, captures ×2; after an Archbishop kill or three rides). Penitent and Glass are listed, never ready (stubs).
+- `checkpoint()` opens for 4 s after a district boundary (every fourth room on the one-district cathedral), never during a draft, a pending Rip or a trial; the lobby checkpoints as `{ lobby: true }`. It carries the clock, hand, mods, captures, counters and kills; enemies on screen, the chain and the trainer level rebuild. `liveCheckpoint: 'at the next district'`.
+- First-ever ride (`firstRide`, or the lobby with 0 rides): a Wolf pair opens, the Coach lists `ripcord.first-reroll` until the first reroll, and from 150 s the next off-lead reroll of a lone pair completes a triple. Nothing waits on it (`cathedral-first-ride`).
+- The ending recap (`Renderer.ending`, 9 s) draws the build card from `card.ts` (`drawBuildCard`): name from `buildName` (latest mutation adjective + lead soul noun, e.g. "Electrified Pack"), final hand, mutations, kills, score, the halo or the escape.
+- Undone: Heat, feast day, Penitent/Glass, Fenrir's Collar and district set-piece variants; the summary record itself is unchanged (golden).
 
 ## Architecture
 

@@ -23,6 +23,7 @@ const riders = ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((script) => ({
   script,
   seed: 3,
   minutes: 12,
+  simOpts: { minutes: 12 }, // simOpts.minutes skips the pre-ride lobby
   assert(s: Summary, _stats: HeadlessResult['stats'], run: Run) {
     const fail: string[] = [];
     ride(s, run, fail, script !== 'idle');
@@ -63,7 +64,7 @@ const pilots = [
   script: 'follow-cue',
   seed: 3,
   minutes: 12,
-  simOpts: { autopilot },
+  simOpts: { minutes: 12, autopilot },
   assert(s: Summary, _stats: HeadlessResult['stats'], run: Run) {
     const fail: string[] = [];
     ride(s, run, fail);
@@ -73,4 +74,19 @@ const pilots = [
   },
 }));
 
-export const scenarios: Scenario[] = [...riders, ...pilots];
+// A first-ever ride with zero presses: the Wolf opening, the coach and the triple nudge never block it.
+const firstRide: Scenario = {
+  name: 'cathedral-first-ride',
+  script: 'follow-cue',
+  seed: 5,
+  minutes: 12,
+  simOpts: { minutes: 12, firstRide: true },
+  assert(s, _stats, run) {
+    const fail: string[] = [];
+    ride(s, run, fail);
+    if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
+    return fail;
+  },
+};
+
+export const scenarios: Scenario[] = [...riders, ...pilots, firstRide];

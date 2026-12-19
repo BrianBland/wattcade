@@ -11,7 +11,7 @@ import { cathedralCourse } from '../sim/course';
 const stage = (room: number) => cathedralCourse.stages[room];
 
 const session = () =>
-  createGameSession({ game, input: new InputHub(), profile: testProfile(), fake: { script: 'follow-cue' } });
+  createGameSession({ game, input: new InputHub(), profile: testProfile(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
 for (const [soul, erg, low, high, watts] of [
   ['Wolf', false, 101, 107, 140],
   ['Storm', false, 106, null, 140],

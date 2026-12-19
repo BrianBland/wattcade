@@ -10,6 +10,10 @@ import { world } from './world';
 import { hero, foe, bishop } from './cast';
 import { effects } from './effects';
 import { overlay } from './hud';
+import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
+import type { LobbyView } from '../sim/lobby';
+import { buildName } from '../sim/meta';
+import { drawBuildCard } from '../card';
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -19,7 +23,20 @@ export class Renderer implements GameRenderer {
   private send?: (a: unknown) => void;
   private view?: Layout;
   private choosing = false;
+  private lobby?: LobbyLayout;
+  private endAt = 0;
   private tap = (e: PointerEvent) => {
+    if (this.lobby) {
+      const b = this.canvas.getBoundingClientRect(),
+        x = e.clientX - b.left,
+        y = e.clientY - b.top,
+        lb = this.lobby;
+      const bell = lb.bells.findIndex((r) => inRect(r, x, y));
+      if (bell >= 0) this.send?.({ bell });
+      else if (inRect(lb.plate, x, y)) this.send?.({ oath: true });
+      else if (inRect(lb.meter, x, y)) this.send?.({ start: true });
+      return;
+    }
     const l = this.view;
     if (!l) return;
     const b = this.canvas.getBoundingClientRect();
@@ -56,6 +73,11 @@ export class Renderer implements GameRenderer {
     this.canvas.width = 0;
     this.send = undefined;
     this.view = undefined;
+    this.lobby = undefined;
+  }
+  ending() {
+    this.endAt = performance.now();
+    return 9;
   }
   render(
     raw: unknown,
@@ -73,6 +95,13 @@ export class Renderer implements GameRenderer {
       c.width = Math.round(w * dpr);
       c.height = Math.round(h * dpr);
     }
+    if ((raw as { phase?: string }).phase === 'lobby') {
+      const g = c.getContext('2d', { alpha: false })!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.lobby = drawLobby(g, raw as LobbyView, w, h, this.insets, this.motion);
+      return;
+    }
+    this.lobby = undefined;
     const l = (this.view = layout(w, h, this.insets));
     this.choosing = !!state.draft;
     const g = c.getContext('2d', { alpha: false })!;
@@ -125,6 +154,21 @@ export class Renderer implements GameRenderer {
     effects(g, s, l, this.motion, track);
     g.restore();
     overlay(g, state, l, bike.power3s, this.motion);
+    if (this.endAt) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const k = this.motion ? Math.min(1, (performance.now() - this.endAt) / 600) : 1;
+      drawBuildCard(g, w, h, this.insets.bottom, {
+        name: buildName(state.mods, state.hand),
+        slots: state.slots,
+        hand: state.hand.name,
+        mods: state.mods,
+        kills: state.kills,
+        score: state.score,
+        slain: state.dead,
+        oath: state.oath,
+        minutes: state.minutes,
+      }, k);
+    }
     this.audio.tick(state);
   }
 }

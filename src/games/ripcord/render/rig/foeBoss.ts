@@ -1,5 +1,6 @@
 // RIPCORD v3 Bestiary: bosses in the pixel stage. The Archbishop is the gold cathedral on insect legs (cutout from
-// the Grok sheet): it scuttles on two shear-animated leg slices, slumps onto cracked knees, its heart swells as the
+// the Grok sheet): it scuttles on a tripod gait from its world motion, rears back as its bell swings wide and slams
+// down with a clang, slumps onto cracked knees, its heart swells as the
 // armor falls, burst pipes vent steam, the tiny furious priest rides the porch, hits flash it white, shake it and
 // knock gold plates off, and it dies split in two with legs and pipes flying. Elites (concept 19 cutouts) breathe,
 // crack, buckle and recoil, and are cleaved like the commons. Drawn at the origin (feet), `u` art px per unit.
@@ -7,6 +8,7 @@ import type { BossView } from '../../sim/boss';
 import { hasArt } from './foeArt';
 import { drawFx } from './fxAtlas';
 import { artBit, artHalf, artSprite, type Sprite } from './foeSprites';
+import { BELL_PIVOT, bellAngle, BossGait, inBell, legWarp, type LegPose } from './foeBossWarp';
 
 type G = CanvasRenderingContext2D;
 export type BossLook = 'archbishop' | 'kennelmaster' | 'ossuary-queen' | 'foundry-abbot' | 'market-saint';
@@ -30,15 +32,21 @@ export type BossPose = {
   heart?: number;
   /** Seconds since it fled (-1 not fleeing): the limp. */
   fled?: number;
+  /** Leg phase in cycles from its world motion (`bossGait`); without it the legs shuffle in place. */
+  gait?: number;
 };
 
 let motion = 1;
 export const setBossMotion = (m: number) => void (motion = m);
 
-/** Map the sim's view to a pose. `hitAt` = sim time of the latest blow on the boss (an fx), else -1. */
-export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = -1): BossPose {
+/** The leg clock the renderer feeds with the boss's world x each frame (reset it when no boss is on stage). */
+export const bossGait = new BossGait();
+
+/** Map the sim's view to a pose. `hitAt` = sim time of the latest blow on the boss (an fx), else -1. `clock` drives
+ *  the idle, telegraph and toll loop: pass the show clock (it stops in hitstop, so a freeze holds the boss too). */
+export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = -1, clock = t): BossPose {
   return {
-    t,
+    t: clock,
     armor: v.armor,
     slump: v.slump,
     hitS: hitAt >= 0 && t - hitAt < 0.8 ? t - hitAt : -1,
@@ -123,6 +131,119 @@ export function archCycle(t: number): { rear: number; toll: number } {
   return { rear: Math.max(0, 1 - s / 0.07), toll: s };
 }
 
+/** Seconds since the telegraph began (-1 outside it). */
+function rearS(t: number): number {
+  const T = ARCH_CYCLE.idle + ARCH_CYCLE.rear + ARCH_CYCLE.toll;
+  const c = (((t % T) + T) % T) - ARCH_CYCLE.idle;
+  return c >= 0 && c < ARCH_CYCLE.rear ? c : -1;
+}
+
+/** Per sprite canvas: its pixels, the body with the bell cut out, the bell (with its own ink edge) and a scratch
+ *  canvas for the warped legs. */
+type ArchParts = {
+  src: Uint8ClampedArray;
+  body: HTMLCanvasElement;
+  bell: HTMLCanvasElement;
+  /** Bell canvas origin and its crown (pivot), sprite px. */
+  bx: number;
+  by: number;
+  px: number;
+  py: number;
+  legs: HTMLCanvasElement;
+  legImg: ImageData;
+  pad: number;
+};
+const parts = new WeakMap<HTMLCanvasElement, ArchParts>();
+const INK = [14, 8, 24];
+function archParts(spr: Sprite, legH: number): ArchParts {
+  const hit = parts.get(spr.c);
+  if (hit) return hit;
+  const W = spr.w,
+    H = spr.h;
+  const src = spr.c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
+  const body = new Uint8ClampedArray(src);
+  // the bell: every opaque pixel inside its polygon (sprite px → sheet fractions, past the 1-px outline pad)
+  const fxOf = (x: number) => (x - 0.5) / (W - 2),
+    fyOf = (y: number) => (y - 0.5) / (H - 2);
+  let x0 = W,
+    y0 = H,
+    x1 = -1,
+    y1 = -1;
+  const isBell = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (src[i * 4 + 3] !== 255 || !inBell(fxOf(x), fyOf(y))) continue;
+      isBell[i] = 1;
+      body[i * 4 + 3] = 0;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  // the bell's old ink edge goes with it (else it hangs in the frame as a ghost line when the bell swings): ink
+  // pixels touching the bell and no other body pixel
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (src[i * 4 + 3] !== 254) continue;
+      let bell = false,
+        other = false;
+      for (const j of [i - 1, i + 1, i - W, i + W, i - W - 1, i - W + 1, i + W - 1, i + W + 1]) {
+        if (isBell[j]) bell = true;
+        else if (src[j * 4 + 3] === 255) other = true;
+      }
+      if (bell && !other) body[i * 4 + 3] = 0;
+    }
+  // the bell canvas: its pixels plus a fresh 1-px ink edge (it swings away from the frame it was drawn against)
+  const bw = Math.max(1, x1 - x0 + 3),
+    bh = Math.max(1, y1 - y0 + 3);
+  const bd = new Uint8ClampedArray(bw * bh * 4);
+  for (let y = 0; y < bh; y++)
+    for (let x = 0; x < bw; x++) {
+      const sx = x0 - 1 + x,
+        sy = y0 - 1 + y;
+      const o = (y * bw + x) * 4;
+      if (sx >= 0 && sy >= 0 && sx < W && sy < H && isBell[sy * W + sx]) {
+        const i = (sy * W + sx) * 4;
+        bd.set([src[i], src[i + 1], src[i + 2], 255], o);
+        continue;
+      }
+      const near = (dx: number, dy: number) => {
+        const X = sx + dx,
+          Y = sy + dy;
+        return X >= 0 && Y >= 0 && X < W && Y < H && isBell[Y * W + X] === 1;
+      };
+      if (near(1, 0) || near(-1, 0) || near(0, 1) || near(0, -1)) bd.set([INK[0], INK[1], INK[2], 255], o);
+    }
+  const cv = (d: Uint8ClampedArray, w: number, h: number) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d')!.putImageData(new ImageData(d as unknown as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+    return c;
+  };
+  const pad = Math.ceil(legH * 0.35) + 2;
+  const legs = document.createElement('canvas');
+  legs.width = W + pad * 2;
+  legs.height = legH + Math.ceil(H * 0.24) + 6;
+  const legImg = new ImageData(legs.width, legs.height);
+  const r: ArchParts = {
+    src,
+    body: cv(body, W, H),
+    bell: cv(bd, bw, bh),
+    bx: x0 - 1,
+    by: y0 - 1,
+    px: 1 + BELL_PIVOT[0] * (W - 2),
+    py: 1 + BELL_PIVOT[1] * (H - 2),
+    legs,
+    legImg,
+    pad,
+  };
+  parts.set(spr.c, r);
+  return r;
+}
+
 const KNEES: ReadonlyArray<[number, number]> = [
   [0.12, 0.76],
   [0.27, 0.73],
@@ -144,69 +265,89 @@ function archbishop(g: G, p: BossPose, u: number) {
     oy = -spr.ay;
   g.scale(p.facing === 1 ? -1 : 1, 1); // the sheet faces left (bell trailing on the right)
   if (d >= 0) return archDeath(g, spr, p, u, d);
-  // hit: shake and lurch back; the toll slams it down with a shudder
-  const cyc = p.slump > 0.6 ? { rear: 0, toll: -1 } : archCycle(p.t);
-  const tollShake = cyc.toll >= 0 && cyc.toll < 0.25 ? Math.round(Math.sin(cyc.toll * 70) * 2 * (1 - cyc.toll / 0.25)) : 0;
-  const shake = motion ? (p.hitS >= 0 && p.hitS < 0.2 ? Math.round(Math.sin(p.hitS * 90) * 2 * (1 - p.hitS / 0.2)) : tollShake) : 0;
-  // idle: a slow scuttle in place (8 drawn steps per cycle); it holds still while rearing
-  const ph = (Math.floor(p.t * 1.1 * 8) / 8) * Math.PI * 2 * (1 - cyc.rear);
   const legH = Math.round(H * 0.34);
   const split = H - legH;
+  const ap = archParts(spr, legH);
+  // the loop (on the show clock: a hitstop holds it): idle, the telegraph (it rears back on its hind legs, the bell
+  // swings wider and wider, the heart races), the toll (it slams down, the bell clangs)
+  const cyc = p.slump > 0.6 ? { rear: 0, toll: -1 } : archCycle(p.t);
+  const big = Math.max(0.35, motion);
+  const tollShake = cyc.toll >= 0 && cyc.toll < 0.3 ? Math.round(Math.sin(cyc.toll * 70) * 3 * (1 - cyc.toll / 0.3)) : 0;
+  const shake = motion ? (p.hitS >= 0 && p.hitS < 0.2 ? Math.round(Math.sin(p.hitS * 90) * 2 * (1 - p.hitS / 0.2)) : tollShake) : 0;
   const sl = p.slump;
-  // rearing: the facade rises on straightened legs (the telegraph), then drops onto them
-  const lift = Math.round(cyc.rear * H * 0.07 * Math.max(0.35, motion));
-  const bob = Math.round(Math.abs(Math.sin(ph)) * 2 * (1 - sl)) * motion + lift;
+  // legs: a tripod gait on its world motion (or a shuffle in place); slumped legs barely step
+  const phase = p.gait ?? p.t * 0.9;
+  const step = (1 - sl * 0.75) * (1 - cyc.rear * 0.4) * Math.max(0.5, motion);
+  const lift = Math.round(cyc.rear * H * 0.12 * big);
+  const tilt = Math.round(cyc.rear * H * 0.07 * big);
+  const bob = Math.round(Math.abs(Math.sin(phase * Math.PI * 2)) * 2 * (1 - sl) * Math.max(0.5, motion));
   const kneel = p.hitS >= 0 && p.hitS < 0.4 ? (1 - p.hitS / 0.4) * 0.18 : 0; // a blow buckles the knees
-  const sink = Math.round((sl * 0.38 + kneel) * legH);
+  const tollSquash = cyc.toll >= 0 && cyc.toll < 0.22 ? 0.15 * (1 - cyc.toll / 0.22) * big : 0;
+  const sink = Math.round((sl * 0.38 + kneel + tollSquash) * legH);
   g.translate(shake, 0);
-  // legs: two slices (front/back halves) scuttling in opposite phase; slumped legs squash and splay
-  const k = Math.sin(ph) * 0.14 * (1 - sl * 0.7) * motion;
-  const tollSquash = cyc.toll >= 0 && cyc.toll < 0.18 ? 0.08 * (1 - cyc.toll / 0.18) * motion : 0;
-  // straightened legs reach the raised facade exactly (plus a pixel of overlap: no seam)
-  const sy = 1 - sl * 0.38 - kneel - tollSquash + (lift ? (lift + 1) / Math.max(1, legH) : 0);
-  for (const side of [0, 1]) {
-    const sx0 = side ? W >> 1 : 0,
-      sw = side ? W - (W >> 1) : W >> 1;
-    const kk = (side ? -k : k) + (side ? 0.22 : -0.22) * sl;
-    g.save();
-    g.translate(0, 0);
-    g.scale(1, sy);
-    g.transform(1, 0, -kk, 1, -kk * legH, 0);
-    g.drawImage(spr.c, sx0, split, sw, legH, ox + sx0, -legH, sw, legH);
-    g.restore();
-  }
-  // body
-  const by = sink - bob;
-  g.drawImage(spr.c, 0, 0, W, split, ox, oy + by, W, split);
+  const lp: LegPose = {
+    phase,
+    amp: legH * 0.12 * step,
+    lift: legH * 0.16 * step,
+    sink,
+    rise: bob + lift,
+    tilt,
+    tuck: legH * 0.22 * sl,
+  };
+  const L = ap.legs;
+  legWarp(ap.src, W, split, legH, lp, ap.legImg.data, L.width, L.height, ap.pad);
+  L.getContext('2d')!.putImageData(ap.legImg, 0, 0);
+  g.drawImage(L, ox - ap.pad, -L.height);
+  // the body (and everything on it) tips back with the rear: the front edge rises `tilt` px over the back
+  const by = sink - bob - lift;
+  g.save();
+  const b = tilt / W;
+  g.transform(1, b, 0, 1, 0, -tilt - b * ox);
+  g.drawImage(ap.body, 0, 0, W, split, ox, oy + by, W, split);
+  // the bell swings in its frame: a lazy sway, wider and wider through the telegraph, a clang on the toll
+  const ang = Math.round((bellAngle(p.t, cyc.rear, cyc.toll) * Math.max(0.5, motion)) / 0.05) * 0.05;
+  g.save();
+  g.translate(Math.round(ox + ap.px), Math.round(oy + by + ap.py));
+  g.rotate(ang);
+  g.drawImage(ap.bell, Math.round(ap.bx - ap.px), Math.round(ap.by - ap.py));
+  g.restore();
   // armor cracks spread over the facade as the plates go
   const nCr = Math.round((1 - p.armor) * 9);
   for (let i = 0; i < nCr; i++) crack(g, ox + W * (0.18 + hash(i * 3.1) * 0.64), oy + by + H * (0.2 + hash(i * 5.7) * 0.3), Math.round(H * 0.12), i * 11);
-  // knees: cracked ones spark
-  const kn = Math.min(6, Math.round(((p.knees ?? 0) / Math.max(1, p.kneesMax ?? 3)) * 6));
-  for (let j = 0; j < kn; j++) {
-    const [kx, ky] = KNEES[j];
-    const x = ox + W * kx,
-      y = -legH + (H * ky - split) * sy;
-    crack(g, x - 2, y - 3, 6, j * 7);
-    if (motion && (p.t * 6 + j * 0.37) % 1 < 0.3) star(g, x + 3, y - 4, 2, '#ffe28a');
-  }
-  // the heart: swells and glows as it is exposed
+  // the heart: a lub-dub, faster as it is exposed and racing through the telegraph; each lub pops it and sends a
+  // dotted ring of light out
   const heart = p.heart ?? 1 - p.armor;
   const hs = artSprite('archHeart', u, flash ? 'flash' : 'plain');
   if (hs) {
-    // the telegraph: the heart races and its ring of light swells
-    const beat = Math.sin(p.t * (5 + heart * 4 + cyc.rear * 14)) > 0.6 ? 1 : 0;
-    const sc = 0.7 + heart * 0.45 + beat * 0.08 + cyc.rear * 0.12;
+    const rs = rearS(p.t);
+    const hz = rs >= 0 ? 3.2 : [1.1, 1.35, 1.7, 2.1][Math.min(3, Math.floor(heart * 4))];
+    const bt = rs >= 0 ? rs * hz : p.t * hz;
+    const bp = bt - Math.floor(bt); // 0 at the lub
+    const env = (x: number) => (x >= 0 && x < 0.16 ? 1 - x / 0.16 : 0);
+    const pop = Math.max(env(bp), 0.55 * env(bp - 0.24)) * (0.4 + 0.6 * motion);
+    const sc = 0.7 + heart * 0.45 + pop * 0.24 + cyc.rear * 0.12;
     const hx = ox + W * HEART[0],
       hy = oy + by + H * HEART[1];
+    // the standing ring: fewer dots when faint (no translucency); fat dots while it rears
     g.fillStyle = cyc.rear > 0.5 ? '#ffd0dc' : '#ff3054';
     const R = Math.round(hs.w * sc * (0.75 + cyc.rear * 0.9));
-    // a dotted ring: fewer dots when faint (no translucency); fat dots while it rears
     const dots = Math.round(8 + (heart + cyc.rear) * 16);
-    const d = cyc.rear > 0.4 ? 2 : 1;
+    const dd = cyc.rear > 0.4 ? 2 : 1;
     for (let a = 0; a < dots; a++) {
       const th = (a / dots) * Math.PI * 2 + p.t * 0.6;
-      g.fillRect(Math.round(hx + Math.cos(th) * R), Math.round(hy + Math.sin(th) * R), d, d);
+      g.fillRect(Math.round(hx + Math.cos(th) * R), Math.round(hy + Math.sin(th) * R), dd, dd);
+    }
+    // the pulse ring rides out on each lub and thins as it goes
+    const age = bp / hz;
+    if (motion && age < 0.3) {
+      const k = age / 0.3;
+      const Rp = Math.round(hs.w * sc * (0.7 + k * 1.3));
+      const n = Math.round(22 * (1 - k)) + 6;
+      g.fillStyle = k < 0.4 ? '#fff0f4' : '#ff6a8a';
+      for (let a = 0; a < n; a++) {
+        const th = (a / n) * Math.PI * 2;
+        g.fillRect(Math.round(hx + Math.cos(th) * Rp), Math.round(hy + Math.sin(th) * Rp), 1, 1);
+      }
     }
     const w = Math.round(hs.w * sc),
       h = Math.round(hs.h * sc);
@@ -235,11 +376,42 @@ function archbishop(g: G, p: BossPose, u: number) {
   chips(g, u, ox + W * 0.5, oy + by + H * 0.45, p.hitS, 17, ['plateA', 'plateC', 'bit0', 'gear2'], 6);
   // a blow throws pixel impact sparks off the facade (never the white crosshair flare)
   if (motion && p.hitS >= 0 && p.hitS < 0.14) drawFx(g, 'sparks2', ox + W * 0.42, oy + by + H * 0.45, u, { scale: 0.55, angle: Math.PI + (p.t * 7) % 1, alpha: 1 - p.hitS / 0.14 });
+  // the toll: the bell's sound rings out as stepped arcs either side of it (sound lines, never a ring round it)
+  if (cyc.toll >= 0 && cyc.toll < 0.5) {
+    const cx = ox + ap.px,
+      cy = oy + by + ap.py + H * 0.12;
+    for (let ring = 0; ring < 3; ring++) {
+      const age = cyc.toll - ring * 0.08;
+      if (age < 0 || age > 0.3) continue;
+      const k = age / 0.3;
+      const R = Math.round(H * (0.13 + k * 0.3));
+      const n = Math.max(4, Math.round(R * 0.9));
+      g.fillStyle = k < 0.4 ? '#fff6e0' : '#c9a8ff';
+      const s2 = k < 0.45 ? 2 : 1;
+      for (const side of [0, Math.PI])
+        for (let a = 0; a < n; a++) {
+          if (k > 0.6 && a % 2) continue; // the far arcs break up as they fade
+          const th = side + (a / (n - 1) - 0.5) * 1.1;
+          g.fillRect(Math.round(cx + Math.cos(th) * R), Math.round(cy + Math.sin(th) * R), s2, s2);
+        }
+    }
+  }
+  g.restore();
+  // knees: cracked ones spark (on the legs, below the tipped body)
+  const kn = Math.min(6, Math.round(((p.knees ?? 0) / Math.max(1, p.kneesMax ?? 3)) * 6));
+  for (let j = 0; j < kn; j++) {
+    const [kx, ky] = KNEES[j];
+    const x = ox + W * kx,
+      y = -(legH - (H * ky - split)) * ((legH - sink + bob + lift) / legH);
+    crack(g, x - 2, y - 3, 6, j * 7);
+    if (motion && (p.t * 6 + j * 0.37) % 1 < 0.3) star(g, x + 3, y - 4, 2, '#ffe28a');
+  }
   // the toll: dust bursts from under its feet as it slams down
-  if (cyc.toll >= 0 && cyc.toll < 0.45) {
-    const a = 1 - cyc.toll / 0.45;
-    drawFx(g, 'dust2', ox + W * 0.2, -1, u, { scale: 0.7 + cyc.toll, pivot: 'b', alpha: a });
-    drawFx(g, 'dust2', ox + W * 0.8, -1, u, { scale: 0.7 + cyc.toll, pivot: 'b', flip: true, alpha: a });
+  if (cyc.toll >= 0 && cyc.toll < 0.5) {
+    const a = 1 - cyc.toll / 0.5;
+    drawFx(g, 'dust2', ox + W * 0.15, -1, u, { scale: 0.9 + cyc.toll * 1.4, pivot: 'b', alpha: a });
+    drawFx(g, 'dust2', ox + W * 0.5, -1, u, { scale: 0.7 + cyc.toll, pivot: 'b', alpha: a * 0.8 });
+    drawFx(g, 'dust2', ox + W * 0.85, -1, u, { scale: 0.9 + cyc.toll * 1.4, pivot: 'b', flip: true, alpha: a });
   }
 }
 
@@ -345,6 +517,8 @@ function elite(g: G, look: BossLook, p: BossPose, u: number) {
     hitDip = 0.16 * k;
   }
   if (fled > 0) lean += Math.sin(fled * 8) * 0.1; // the limp
+  // striding with the run: a heavy waddle on its leg clock
+  if (p.gait !== undefined) lean += Math.sin(p.gait * Math.PI * 2) * 0.045 * Math.max(0.5, motion);
   const tremble = second && motion && Math.floor(p.t * 20) % 3 === 0 ? 1 : 0;
   g.translate(dx + tremble, 0);
   // knees buckle as the armor goes (lower body squashes)

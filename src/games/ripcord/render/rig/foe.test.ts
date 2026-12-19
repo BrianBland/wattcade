@@ -244,6 +244,66 @@ describe('boss pose', () => {
     expect(toll.toll).toBeCloseTo(0.2);
     expect(archCycle(1 + T * 3)).toEqual(archCycle(1));
   });
+  it('steps its legs with its world motion, holds them in hitstop and drops teleports', async () => {
+    const { BossGait, GAIT } = await import('./foeBossWarp');
+    const g = new BossGait();
+    // backing away (+x while facing -x) at 5 u/s for a second: the cycle runs backward at speed/stride
+    for (let i = 0; i <= 60; i++) g.update(i * (5 / 60), i / 60, -1);
+    expect(g.phase).toBeLessThan(-(5 / GAIT.stride) * 0.7);
+    // a hitstop: the show clock stops while the director still nudges x; the legs hold
+    const held = g.phase;
+    for (let i = 0; i < 6; i++) g.update(5 + i * 0.1, 1, -1);
+    expect(g.phase).toBe(held);
+    // a teleport (a new stage) is dropped, not a huge step
+    g.update(40, 1 + 1 / 60, -1);
+    expect(Math.abs(g.phase - held)).toBeLessThan(0.1);
+    // standing still: a slow shuffle in place, never frozen
+    const s = new BossGait();
+    for (let i = 0; i <= 60; i++) s.update(3, i / 60, -1);
+    expect(s.phase).toBeCloseTo(GAIT.idleHz, 1);
+  });
+  it('warps the leg band: identity at rest, lifted feet leave the ground, the rear stretches the legs', async () => {
+    const { legWarp } = await import('./foeBossWarp');
+    const W = 40,
+      split = 10,
+      legH = 20;
+    const src = new Uint8ClampedArray(W * (split + legH) * 4);
+    for (let y = split; y < split + legH; y++) for (let x = 0; x < W; x++) src.set([x * 5, y * 5, 7, 255], (y * W + x) * 4);
+    const pad = 4,
+      ow = W + pad * 2,
+      oh = legH + 10;
+    const out = new Uint8ClampedArray(ow * oh * 4);
+    const rest = { phase: 0.25, amp: 0, lift: 0, sink: 0, rise: 0, tilt: 0, tuck: 0 };
+    const at = (x: number, y: number) => [...out.subarray((y * ow + x) * 4, (y * ow + x) * 4 + 4)];
+    legWarp(src, W, split, legH, rest, out, ow, oh, pad);
+    // at rest the bottom row is the band's bottom row, 1:1 (the column reaches one px higher: the overlap)
+    expect(at(pad + 7, oh - 1)).toEqual([35, (split + legH - 1) * 5, 7, 255]);
+    expect(at(pad + 7, oh - 1 - legH)[3]).toBe(255);
+    expect(at(pad + 7, oh - 2 - legH)[3]).toBe(0);
+    // phase 0: group A (legs 1, 3, 5) lifts; leg 1's column (x 10 %) is off the ground, leg 2's (25 %) is planted
+    legWarp(src, W, split, legH, { ...rest, phase: 0, lift: 4 }, out, ow, oh, pad);
+    expect(at(pad + 4, oh - 1)[3]).toBe(0);
+    expect(at(pad + 10, oh - 1)[3]).toBe(255);
+    // rearing: every column reaches higher, the front (left) most
+    legWarp(src, W, split, legH, { ...rest, rise: 4, tilt: 4 }, out, ow, oh, pad);
+    const top = (x: number) => {
+      for (let y = 0; y < oh; y++) if (at(x, y)[3]) return y;
+      return oh;
+    };
+    expect(top(pad + 2)).toBeLessThan(top(pad + W - 3));
+    expect(top(pad + W - 3)).toBeLessThan(oh - 1 - legH);
+  });
+  it('cuts the bell out at its crown and swings it wider through the telegraph, then clangs', async () => {
+    const { inBell, bellAngle, BELL_PIVOT } = await import('./foeBossWarp');
+    expect(inBell(187 / 221, 60 / 205)).toBe(true); // the bell's body
+    expect(inBell(169 / 221, 45 / 205)).toBe(false); // the frame's left post
+    expect(inBell(120 / 221, 100 / 205)).toBe(false); // the heart
+    expect(BELL_PIVOT[1]).toBeLessThan(45 / 205);
+    const peak = (rear: number) => Math.max(...Array.from({ length: 200 }, (_, i) => Math.abs(bellAngle(i / 100, rear, -1))));
+    expect(peak(1)).toBeGreaterThan(peak(0) * 4);
+    expect(Math.abs(bellAngle(0, 0, 0))).toBeGreaterThan(0.3); // the clang snaps it over
+    expect(Math.abs(bellAngle(0, 0, 0.45))).toBeLessThan(0.05); // and it rings down
+  });
   it('maps the sim view: hits fade, death and flight clocks start at their stamps', async () => {
     const { bossPoseOf } = await import('./foeBoss');
     const v = { id: 'archbishop', phase: 'second', armor: 0.4, knees: 2, kneesMax: 3, slump: 0.5, climb: 0, pipes: 1, pipesMax: 4, window: -1, windowMult: 1, heart: 0.6, slainAt: 10, fledAt: -1, phaseAt: 0, sealWon: false, verb: '', scars: [] } as const;
@@ -252,5 +312,9 @@ describe('boss pose', () => {
     expect(p.dying).toBeCloseTo(2);
     expect(p.phase).toBe('second');
     expect(bossPoseOf({ ...v, scars: [] }, 12, 5).hitS).toBe(-1);
+    // the loop runs on the clock it is given (the show clock in game), the hit and death clocks on sim time
+    const q = bossPoseOf({ ...v, scars: [] }, 12, 11.9, -1, 7.5);
+    expect(q.t).toBe(7.5);
+    expect(q.hitS).toBeCloseTo(0.1);
   });
 });

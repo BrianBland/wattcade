@@ -6,6 +6,7 @@
 //   ?perf=1                            15 foes + continuous deaths; window.__perf = { avg, p95, frames } ms/frame
 //   ?boss=1                            the Archbishop and the four elites through their hit reactions
 //   ?boss=1&idle=1                     the Archbishop unhurt: idle → rear (telegraph) → toll loop
+//   ...&walk=5.7                       its legs on the gait clock as if striding +x at 5.7 u/s (backing away)
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
 //   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
@@ -21,6 +22,7 @@ function q0() { return new URLSearchParams(location.search); }
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from '../src/games/ripcord/render/rig/foeKinds';
 import { foeSprite, foeSpriteCount } from '../src/games/ripcord/render/rig/foeSprites';
 import { drawBossRig, type BossLook } from '../src/games/ripcord/render/rig/foeBoss';
+import { BossGait } from '../src/games/ripcord/render/rig/foeBossWarp';
 
 const q = new URLSearchParams(location.search);
 const PX = Number(q.get('px') ?? 3);
@@ -225,6 +227,8 @@ function perfFrame(t: number) {
 
 // ---------- boss mode ----------
 const BOSSES: BossLook[] = ['archbishop', 'kennelmaster', 'ossuary-queen', 'foundry-abbot', 'market-saint'];
+const WALK = Number(q.get('walk') ?? 0);
+const gaits = BOSSES.map(() => new BossGait());
 if (q.get('boss') && q.get('boss') !== 'elites') cam.y = 2.6;
 function bossFrame(t: number) {
   back();
@@ -253,6 +257,7 @@ function bossFrame(t: number) {
       pipes: Math.floor(k * 5),
       pipesMax: 4,
       heart: Math.min(1, k * 1.4),
+      ...(WALK ? { gait: gaits[i].update(t * WALK, t, -1) } : {}),
     }, U);
   });
   g.setTransform(1, 0, 0, 1, 0, 0);

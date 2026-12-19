@@ -12,7 +12,7 @@ import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from '../card';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
-import { bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
@@ -169,8 +169,11 @@ export class Renderer implements GameRenderer {
         }
       }
       const b = frame.boss;
-      at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, bossPoseOf(boss, frame.t, hitAt, -1), v.u));
-    }
+      // the idle/telegraph/toll loop runs on the show clock (it holds in hitstop); the legs step with its world x
+      const pose = bossPoseOf(boss, frame.t, hitAt, -1, frame.show);
+      pose.gait = bossGait.update(b.x, frame.show, pose.facing);
+      at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, pose, v.u));
+    } else bossGait.reset();
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
     // The hero performs only the swings with a body at the blade (no cuts at the air).
     at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, v.u));

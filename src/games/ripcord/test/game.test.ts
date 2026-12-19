@@ -81,35 +81,42 @@ describe('RIPCORD', () => {
         expect(session.finish().gameSummary.rerolls).toBe(1);
       });
     }
-  it('banks a free match, never charges for a blocked placement, and spends it on request', () => {
+  it('keeps a capture as a wild chip: rerolls still work, the L paddle arms a free placement', () => {
     const input = new InputHub();
     input.setScript(
       new ScriptedInput([
-        { t: 303, paddleL: -1 },
-        { t: 304, paddleL: 0 },
+        { t: 302.8, paddleL: -1 },
+        { t: 303.2, paddleL: 0 },
       ]),
     );
     const { session, state, tap } = play(input);
     session.step(302 * 30);
     const { capture, slots, reserves } = state();
     expect(capture).toBeDefined();
-    expect(state().placing).toBe(true);
+    expect(reserves).toBeGreaterThan(0);
+    // Never auto-armed: every socket still rerolls.
+    expect(state().placing).toBe(false);
+    expect(state().canRoll.every(Boolean)).toBe(true);
     const same = slots.findIndex((s) => s === capture);
+    expect(same).not.toBe(-1);
+    tap('store');
+    expect(state().placing).toBe(true);
     expect(state().canRoll[same]).toBe(false);
     tap(sockets[same].face);
     expect(state().reserves).toBe(reserves);
     expect(state().capture).toBe(capture);
-    session.step(60);
+    tap('store');
     expect(state().placing).toBe(false);
     tap(sockets[same].face);
     expect(state().reserves).toBe(reserves - 1);
     expect(state().capture).toBe(capture);
-    session.step(16);
-    tap('store');
+    session.step(30);
     expect(state().placing).toBe(true);
-    tap(sockets[same].face);
+    const before = state().slots;
+    const other = before.findIndex((s) => s !== capture);
+    tap(sockets[other].face);
     expect(state().capture).toBeUndefined();
-    expect(state().slots).toEqual(slots);
+    expect(state().slots[other]).toBe(capture);
     expect(state().reserves).toBe(reserves - 1);
     expect(session.finish().gameSummary.placed).toBe(1);
   });

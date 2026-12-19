@@ -274,9 +274,9 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
           qualified = true;
           const sealed = surgeOf(stage) === 'seal';
           if (!sealed) {
+            // A wild chip: it waits until the rider arms it (L paddle or tap). Rerolls keep working.
             captures.push(prey);
             earned++;
-            if (captures.length === 1) placing = slots.some((s) => s !== prey);
           }
           say(sealed ? 'Seal cracked' : prey + ' captured');
           effect('pick', 0.22);

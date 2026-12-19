@@ -2,9 +2,10 @@
 // Procedural Canvas 2D only. Every figure is authored facing +x around its
 // foot point (0, 0), y up is negative. Thick ink outlines, flat lacquer fills,
 // one cheap gloss stroke per big shape. No gradients, no shadows, no filters.
-import type { Soul } from '../sim/wheel';
+import type { Soul } from '../sim/types';
 import type { State } from '../sim/game';
 import { colors, gold, ink, ivory, red, rune } from './art';
+import { haloTeeth } from './finishers';
 
 type G = CanvasRenderingContext2D;
 type Foe = State['enemies'][number];
@@ -103,110 +104,151 @@ function begin(g: G, x: number, y: number, k: number, flip = false) {
 
 // ---------- the executioner ----------
 const swingKinds = new Set(['slash', 'rip', 'shadow']);
-const SWING = 0.32;
-/** Progress 0..1 through the newest swing, or -1 when resting. */
-function swing(s: State) {
+const SWING = 0.32,
+  HEAVY = 0.42;
+/** Progress 0..1 through the newest swing (-1 when resting) and whether it is a heavy cut. */
+function swing(s: State): { a: number; heavy: boolean } {
   const fx = s.fx;
-
   for (let i = fx.length - 1; i >= 0 && i >= fx.length - 8; i--) {
     const f = fx[i];
     if (!swingKinds.has(f.kind)) continue;
-    const a = (s.t - f.at) / SWING;
-    if (a >= 0 && a < 1) return a;
+    const heavy = f.kind !== 'slash' || f.power === 2;
+    const a = (s.t - f.at) / (heavy ? HEAVY : SWING);
+    if (a >= 0 && a < 1) return { a, heavy };
+  }
+  return { a: -1, heavy: false };
+}
+/**
+ * Sword angle (radians from +x, y down) through rest, wind-up, strike and recovery. A heavy
+ * cut winds up further back (anticipation), cuts lower and holds the follow-through.
+ */
+function swordAngle(a: number, rest: number, heavy = false) {
+  const up = heavy ? -2.75 : -2.35,
+    hit = heavy ? 0.34 : 0.14; // keeps the tip above the floor at full reach
+  const wind = heavy ? 0.26 : 0.2,
+    strike = heavy ? 0.4 : 0.42,
+    hold = heavy ? 0.62 : strike;
+  if (a < 0) return rest;
+  if (a < wind) return mix(rest - tau, up, ease(a / wind));
+  if (a < strike) return mix(up, hit, ease((a - wind) / (strike - wind)) ** 0.7);
+  if (a < hold) return hit + 0.06 * Math.sin(((a - strike) / (hold - strike)) * Math.PI);
+  // recover up and over the shoulder, never through the floor
+  return mix(hit, rest - tau, ease((a - hold) / (1 - hold)));
+}
+/** Newest knockback (a future 'knock' effect): progress 0..1, or -1. */
+function knocked(s: State) {
+  for (let i = s.fx.length - 1; i >= 0 && i >= s.fx.length - 10; i--) {
+    const f = s.fx[i];
+    if (f.kind !== 'knock') continue;
+    const p = (s.t - f.at) / 0.7;
+    if (p >= 0 && p < 1) return p;
   }
   return -1;
 }
-/** Sword angle (radians from +x, y down) through rest, wind-up, strike and recovery. */
-function swordAngle(a: number, rest: number) {
-  const up = -2.35,
-    hit = 0.14; // keeps the tip above the floor at full reach
-  if (a < 0) return rest;
-  if (a < 0.2) return mix(rest - tau, up, ease(a / 0.2));
-  if (a < 0.42) return mix(up, hit, ease((a - 0.2) / 0.22) ** 0.7);
-  // recover up and over the shoulder, never through the floor
-  return mix(hit, rest - tau, ease((a - 0.42) / 0.58));
-}
 
-function halo(g: G, s: State, r: number, angle: number, wheel: Soul[]) {
-  // Outer cog, built as one even-odd path: 24 teeth around a pierced ring.
+/**
+ * Black iron halo with six ivory teeth. Four rivets glow in the held souls' colours. During a
+ * sacrifice the teeth fly off and grow back (see finishers.ts).
+ */
+function halo(g: G, s: State, r: number, angle: number, slots: readonly Soul[]) {
+  const teeth = haloTeeth(s);
   g.save();
   g.rotate(angle);
-  g.beginPath();
-  const teeth = 24;
   for (let i = 0; i < teeth; i++) {
-    const a0 = (i / teeth) * tau,
-      a1 = a0 + (0.45 / teeth) * tau,
-      a2 = a0 + (0.6 / teeth) * tau,
-      a3 = a0 + (1 / teeth) * tau;
-    const R = r + 9;
-    if (!i) g.moveTo(Math.cos(a0) * r, Math.sin(a0) * r);
-    g.lineTo(Math.cos(a0 + 0.02) * R, Math.sin(a0 + 0.02) * R);
-    g.lineTo(Math.cos(a1) * R, Math.sin(a1) * R);
-    g.lineTo(Math.cos(a2) * r, Math.sin(a2) * r);
-    g.lineTo(Math.cos(a3) * r, Math.sin(a3) * r);
+    const a = (i / 6) * tau;
+    g.save();
+    g.rotate(a);
+    // A curved fang pointing outward.
+    g.beginPath();
+    g.moveTo(r - 2, -7);
+    g.quadraticCurveTo(r + 14, -6, r + 24, 3);
+    g.quadraticCurveTo(r + 10, 2, r - 2, 7);
+    g.closePath();
+    paint(g, ivory, 3.5);
+    stroke(g, '#c9b98f', 2, r + 4, 2, r + 16, 2);
+    g.restore();
   }
-  g.closePath();
-  g.moveTo(r - 13, 0);
-  g.arc(0, 0, r - 13, 0, -tau, true);
-  g.fillStyle = gold;
-  g.fill('evenodd');
-  g.lineWidth = OL;
+  g.beginPath();
+  g.arc(0, 0, r, 0, tau);
+  g.lineWidth = 15;
   g.strokeStyle = ink;
   g.stroke();
-  // spokes and the currently weighted soul chambers
-  const n = wheel.length;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * tau;
-    const cx = Math.cos(a) * (r - 6),
-      cy = Math.sin(a) * (r - 6);
-    stroke(g, ink, 5, Math.cos(a) * 18, Math.sin(a) * 18, cx * 0.82, cy * 0.82);
-    oval(g, cx, cy, 12.5, 12.5, '#2a1834', 3.5);
-    const soul = wheel[i];
-    if (soul) {
-      g.save();
-      g.translate(cx, cy);
-      g.rotate(-angle); // runes stay upright
-      rune(g, soul, 0, 0, 8.5, colors[soul]);
-      g.restore();
-    } else dot(g, cx, cy, 3, '#6b4a62');
+  g.lineWidth = 8;
+  g.strokeStyle = '#2b2236';
+  g.stroke();
+  g.beginPath();
+  g.arc(0, 0, r, 3.6, 4.6);
+  g.lineWidth = 2.5;
+  g.strokeStyle = '#6e6484';
+  g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * tau + tau / 12;
+    const soul = slots[i];
+    dot(g, Math.cos(a) * r, Math.sin(a) * r, 4.2, soul ? colors[soul] : '#6b4a62');
   }
   g.restore();
-  // counter-rotating inner ratchet with escapement ticks
-  g.save();
-  g.rotate(-angle * 1.7);
-  oval(g, 0, 0, 19, 19, '#7a4a3a', 3.5);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * tau;
-    stroke(g, ink, 3, Math.cos(a) * 9, Math.sin(a) * 9, Math.cos(a) * 17, Math.sin(a) * 17);
+}
+
+/** A run of chain links along a polyline, alternating flat and edge-on. */
+function links(g: G, xy: number[], c: string) {
+  for (let i = 0; i + 3 < xy.length; i += 2) {
+    const x = (xy[i] + xy[i + 2]) / 2,
+      y = (xy[i + 1] + xy[i + 3]) / 2;
+    const ang = Math.atan2(xy[i + 3] - xy[i + 1], xy[i + 2] - xy[i]);
+    g.save();
+    g.translate(x, y);
+    g.rotate(ang);
+    g.beginPath();
+    g.ellipse(0, 0, 8, (i / 2) % 2 ? 2.4 : 5.2, 0, 0, tau);
+    g.lineWidth = 6;
+    g.strokeStyle = ink;
+    g.stroke();
+    g.lineWidth = 3;
+    g.strokeStyle = c;
+    g.stroke();
+    g.restore();
   }
-  oval(g, 0, 0, 6, 6, gold, 3);
-  g.restore();
-  gloss(g, 0, 0, r + 3, 3.6, 4.5, 3, 0.65);
-  // tiny hot rivet lights pulse with the crank
-  const pulse = 0.5 + 0.5 * Math.sin(s.rev * tau * 2);
-  g.globalAlpha *= 0.4 + 0.6 * pulse;
-  dot(g, 0, -r - 14, 3.5, red);
-  g.globalAlpha /= 0.4 + 0.6 * pulse;
 }
 
 /**
- * The bone-hood executioner. (x, y) is the foot point, `jump` the leap height
- * already folded into y. `shade` draws the Afterimage: one dark tone, no halo,
- * a longer blade.
+ * The executioner: a bone-white pointed cone hood with two eye holes, a black iron halo with
+ * six ivory teeth, a tattered violet coat, a red chain from the spine and an oversized sword
+ * with a dirty-gold guard. (x, y) is the foot point, `jump` the leap height already folded
+ * into y. `shade` draws a one-tone silhouette with a longer blade and no halo.
  */
-export function hero(g: G, s: State, x: number, y: number, scale: number, shade = false, jump = 0) {
+export function hero(g: G, s: State, x: number, y: number, scale: number, shade = false, jump = 0, motion = 1) {
   const r = shade ? 1 : s.cue.moving ? clamp(s.cue.rpm / 45) : 0;
   const ph = s.rev * tau;
   const air = clamp(jump / 55);
-  const a = swing(s);
+  const { a, heavy } = swing(s);
+  const m = clamp(motion);
+  const kp = shade ? -1 : knocked(s);
   const C = shade
-    ? { bone: '#3b2348', cloth: '#22142e', coat: '#2a1838', boot: '#1d1128', gold: '#4a2c4e', scarf: '#7b1e3e', eye: red }
-    : { bone: ivory, cloth: '#3a2142', coat: '#4c2647', boot: '#2a1a33', gold, scarf: red, eye: '#ff3054' };
+    ? { bone: '#3b2348', cloth: '#22142e', coat: '#2a1838', boot: '#1d1128', gold: '#4a2c4e', chain: '#7b1e3e', hole: red }
+    : { bone: ivory, cloth: '#2e1c40', coat: '#3a2350', boot: '#22152e', gold: '#c9973f', chain: red, hole: ink };
   begin(g, x, y, scale);
+  if (kp >= 0) {
+    // Knockback: thrown back in a tumble (a recoil lean when motion is reduced).
+    const arc = Math.sin(kp * Math.PI);
+    g.translate(-70 * Math.sin(kp * Math.PI * 0.5) * (0.25 + 0.75 * m), -50 * arc * m);
+    g.translate(0, -80);
+    g.rotate(-tau * ease(kp) * m - 0.4 * arc * (1 - m));
+    g.translate(0, 80);
+  }
+  const wind = heavy ? 0.26 : 0.2,
+    strike = heavy ? 0.75 : 0.6;
+  const winding = a >= 0 && a < wind,
+    striking = a >= wind && a < strike;
+  if (heavy && a >= 0) {
+    // Stretch into the wind-up, squash on the hit.
+    const sq = winding ? -0.05 * ease(a / wind) : a < 0.5 ? 0.09 * (1 - (a - wind) / (0.5 - wind)) : 0;
+    g.scale(1 + sq * m, 1 - sq * m);
+  }
+  const crouch = heavy && a >= 0 && a < 0.62 ? (winding ? 10 * ease(a / wind) : 10 * (1 - ease((a - wind) / (0.62 - wind)))) : 0;
   const breath = Math.sin(s.t * 2.3) * (1 - r);
   const bob = -r * Math.abs(Math.sin(ph)) * 7 + breath * 1.5 - air * 4;
-  const lean = r * 0.16 + air * 0.22 + (a >= 0.2 && a < 0.6 ? 0.14 : 0) - (a >= 0 && a < 0.2 ? 0.1 : 0);
-  const hipY = -74 + bob + air * 8;
+  const lean = r * 0.16 + air * 0.22 + (striking ? (heavy ? 0.26 : 0.14) : 0) - (winding ? (heavy ? 0.22 : 0.1) : 0);
+  const hipY = -74 + bob + air * 8 + crouch;
 
   // feet: run cycle, stance, vault tuck
   const feet: number[][] = [];
@@ -214,7 +256,7 @@ export function hero(g: G, s: State, x: number, y: number, scale: number, shade 
     const p = ph + i * Math.PI;
     let fx = mix(i ? -10 : 14, Math.sin(p) * 36, r);
     let fy = -r * Math.max(0, -Math.cos(p)) * 26;
-    if (a >= 0.2 && a < 0.7) fx += i ? -14 : 18; // lunge stance
+    if (a >= wind && a < 0.7) fx += i ? (heavy ? -20 : -14) : heavy ? 26 : 18; // lunge stance
     fx = mix(fx, i ? -20 : 22, air);
     fy = mix(fy, i ? -30 : -44, air);
     feet.push([fx, fy]);
@@ -233,42 +275,36 @@ export function hero(g: G, s: State, x: number, y: number, scale: number, shade 
   const sx = Math.sin(lean),
     cx = Math.cos(lean);
   const at = (u: number, v: number): [number, number] => [hipX + u * cx - v * sx, hipY + u * sx + v * cx];
-  const [nx, ny] = at(6, -50); // neck
   const [hx, hy] = at(12, -70); // head centre
   const [fsx, fsy] = at(10, -44); // front shoulder
   const [bsx, bsy] = at(-8, -44); // back shoulder
 
-  // halo, far behind
+  // halo, far behind the hood's point
   if (!shade) {
     g.save();
-    g.translate(hx - 18, hy - 6 + Math.sin(s.t * 1.7) * 2);
-    halo(g, s, 58, s.rev * tau * 0.25, s.wheel);
+    g.translate(hx - 14, hy - 22 + Math.sin(s.t * 1.7) * 2);
+    halo(g, s, 44, s.rev * tau * 0.25, s.slots);
     g.restore();
   }
 
-  // scarf: long red ribbon trailing behind with lagging waves
+  // red chain from the spine, trailing behind with lagging waves
   {
-    const segs = 7,
-      len = 13 + 6 * r + 4 * air;
-    const xy: number[] = [nx - 2, ny + 3];
+    const [cx0, cy0] = at(-12, -34);
+    const segs = 9,
+      len = 11 + 5 * r + 3 * air;
+    const xy: number[] = [cx0, cy0];
     for (let k = 1; k <= segs; k++) {
-      const wave = Math.sin(s.t * 8.5 - k * 0.85) * k * (0.9 + 1.6 * r);
-      xy.push(nx - k * len, ny + 3 + k * (2.6 - 2.2 * r) + wave - air * k * 3);
+      const wave = Math.sin(s.t * 7.5 - k * 0.8) * k * (0.6 + 1.2 * r);
+      xy.push(cx0 - k * len, cy0 + k * (5.5 - 3.5 * r) + wave - air * k * 2);
     }
-    path(g, xy, false);
-    g.strokeStyle = ink;
-    g.lineWidth = 15;
-    g.stroke();
-    g.strokeStyle = C.scarf;
-    g.lineWidth = 8;
-    g.stroke();
+    links(g, xy, C.chain);
     const ex = xy[xy.length - 2],
       ey = xy[xy.length - 1];
-    shape(g, C.scarf, 3, ex + 2, ey - 6, ex - 18, ey - 10, ex - 10, ey, ex - 20, ey + 8, ex + 2, ey + 5);
+    shape(g, shade ? C.gold : '#8d8aa8', 3, ex, ey - 6, ex - 12, ey, ex, ey + 6, ex - 4, ey);
   }
 
   // back arm (pumps while running, joins the hilt when swinging)
-  const swAng = swordAngle(a, mix(3.15, 3.24, r) + Math.sin(ph * 2) * 0.04 * r + air * 0.8);
+  const swAng = swordAngle(a, mix(3.15, 3.24, r) + Math.sin(ph * 2) * 0.04 * r + air * 0.8, heavy);
   const reach = 34;
   const gx = fsx + Math.cos(swAng) * reach,
     gy = fsy + Math.sin(swAng) * reach;
@@ -283,28 +319,18 @@ export function hero(g: G, s: State, x: number, y: number, scale: number, shade 
   }
   leg(1, C.boot);
 
-  // coat tails flap with a lag (overlapping action)
+  // tattered coat tails flap with a lag (overlapping action)
   {
-    const lag = Math.sin(ph - 0.9) * 8 * r + Math.sin(s.t * 3) * 2;
+    const lag = Math.sin(ph - 0.9) * 8 * r + Math.sin(s.t * 3) * 2 + (heavy && a >= 0.3 && a < 0.8 ? -6 * m : 0);
     const [ax, ay] = at(-14, -8),
       [bx, by] = at(16, -6);
-    shape(
-      g,
-      C.coat,
-      OL,
-      ax,
-      ay,
-      bx,
-      by,
-      bx - 6 + lag * 0.4,
-      6 + air * -8,
-      ax - 30 - 14 * r + lag,
-      -4 + air * -18 + lag * 0.5,
-    );
-    if (!shade) stroke(g, '#7c3a5c', 2.5, ax - 4, ay + 6, ax - 22 - 10 * r + lag, -6 + air * -16);
+    const tx = ax - 30 - 14 * r + lag,
+      ty = -4 + air * -18 + lag * 0.5;
+    shape(g, C.coat, OL, ax, ay, bx, by, bx - 6 + lag * 0.4, 6 + air * -8, bx - 16 + lag * 0.5, -1 + air * -10, bx - 24 + lag * 0.6, 7 + air * -12, (bx + tx) / 2 - 4, 0 + air * -14, tx + 8, ty + 6, tx, ty);
+    if (!shade) stroke(g, '#5d3a78', 2.5, ax - 4, ay + 6, ax - 22 - 10 * r + lag, -6 + air * -16);
   }
 
-  // torso: lacquered coat, bone ribs, red sash
+  // torso: tattered violet coat, bone harness straps, gold buckle
   {
     const p: number[] = [];
     for (const [u, v] of [
@@ -319,116 +345,98 @@ export function hero(g: G, s: State, x: number, y: number, scale: number, shade 
       p.push(...at(u, v));
     blob(g, C.coat, OL, ...p);
     if (!shade) {
-      for (let k = 0; k < 3; k++) {
-        const [a1, b1] = at(-2, -40 + k * 9),
-          [a2, b2] = at(16, -36 + k * 9);
+      for (let k = 0; k < 2; k++) {
+        const [a1, b1] = at(-4, -42 + k * 12),
+          [a2, b2] = at(17, -36 + k * 12);
         stroke(g, ink, 7, a1, b1, a2, b2);
         stroke(g, C.bone, 3.5, a1, b1, a2, b2);
       }
       const [g1, g2] = at(4, -36);
-      gloss(g, g1, g2, 16, 3.4, 4.4, 3, 0.4);
+      gloss(g, g1, g2, 16, 3.4, 4.4, 3, 0.35);
     }
     const [s1, s2] = at(-17, -10),
       [s3, s4] = at(18, -12),
       [s5, s6] = at(18, -4),
       [s7, s8] = at(-15, -2);
-    shape(g, C.scarf, 3, s1, s2, s3, s4, s5, s6, s7, s8);
+    shape(g, shade ? C.coat : '#22152e', 3, s1, s2, s3, s4, s5, s6, s7, s8);
     const [bx, by] = at(4, -7);
-    oval(g, bx, by, 5, 5, C.gold, 2.5);
+    oval(g, bx, by, 5.5, 5.5, C.gold, 2.5);
   }
-  leg(0, shade ? C.boot : '#33203d');
+  leg(0, shade ? C.boot : '#2a1a38');
 
-  // bone hood: pointed, ridged, tip flops behind
+  // the pointed bone hood: a tall cone, tip flopping behind, two eye holes
   {
-    const flop = Math.sin(ph - 1.2) * 6 * r + Math.sin(s.t * 2.1) * 1.5 + air * 6;
+    const flop = Math.sin(ph - 1.2) * 4 * r + Math.sin(s.t * 2.1) * 1.2 + air * 5 + (heavy && winding ? -4 : 0);
     g.save();
     g.translate(hx, hy);
-    g.rotate(lean * 0.6 + (a >= 0 && a < 0.2 ? -0.12 : 0));
-    // mantle of bone plates over the shoulders
-    shape(g, C.bone, OL, -26, 18, -8, 4, 22, 8, 26, 22, 4, 30, -18, 30);
-    stroke(g, ink, 2.5, -6, 10, -2, 28);
-    stroke(g, ink, 2.5, 10, 10, 10, 26);
-    // hood shell
-    blob(
-      g,
-      C.bone,
-      OL,
-      -16,
-      16,
-      -26,
-      -6,
-      -24 - flop,
-      -30,
-      -46 - flop * 1.5,
-      -40 + flop * 0.5,
-      -6,
-      -32,
-      18,
-      -26,
-      26,
-      -6,
-      24,
-      14,
-    );
-    // dark face opening
-    blob(g, ink, 0, 2, 12, 2, -12, 14, -20, 26, -8, 24, 12);
-    // eyes: hot red slits with a lacquer glint
-    const blink = (s.t * 0.7 + 0.3) % 1 < 0.04 ? 0.25 : 1;
-    oval(g, 13, -7, 4.5, 3 * blink, C.eye, 0, -0.25);
-    oval(g, 22, -6, 3.2, 2.4 * blink, C.eye, 0, -0.25);
-    if (!shade) dot(g, 12, -8.5, 1.3, ivory);
-    // bone jaw plate with grinning teeth
-    shape(g, C.bone, 3.5, 4, 6, 27, 4, 25, 14, 6, 17);
-    for (let t = 0; t < 4; t++) stroke(g, ink, 2, 9 + t * 4.5, 6, 9 + t * 4.5, 13);
-    // crest ridge with studs
-    stroke(g, ink, 3, -18 - flop * 0.5, -30, 2, -32, 18, -22);
+    g.rotate(lean * 0.6 + (winding ? -0.12 : 0));
+    // tattered cape collar under the hood
+    shape(g, C.coat, OL, -30, 22, -16, 6, 24, 8, 32, 22, 22, 28, 14, 24, 4, 32, -8, 26, -20, 32);
+    // cone shell
+    g.beginPath();
+    g.moveTo(-20, 18);
+    g.quadraticCurveTo(-20, -24, -12 - flop, -66);
+    g.quadraticCurveTo(14, -26, 26, 14);
+    g.quadraticCurveTo(4, 22, -20, 18);
+    g.closePath();
+    paint(g, C.bone);
+    // eye holes
+    oval(g, 7, -6, 4.6, 6.4, C.hole, 0, 0.08);
+    oval(g, 18, -4, 4, 5.8, C.hole, 0, 0.12);
     if (!shade) {
-      dot(g, -4, -32, 2.2, C.gold);
-      dot(g, 10, -28, 2.2, C.gold);
-      gloss(g, -6, -10, 20, 3.5, 4.5, 3.5, 0.6);
+      // a stitched crack and a lacquer gloss down the shaded side
+      stroke(g, '#b9a98a', 2, 10, -34, 15, -24, 12, -16);
+      stroke(g, '#b9a98a', 1.6, 9, -29, 16, -30);
+      stroke(g, '#b9a98a', 1.6, 10, -21, 17, -22);
+      stroke(g, 'rgba(255,255,255,0.75)', 3, -12, 8, -13, -22, -10, -44);
     }
     g.restore();
   }
 
-  // chain sword: engine hilt, rack of teeth, molten edge
+  // the oversized sword: dirty-gold guard and pommel, wrapped grip, notched blade
   {
-    const len = shade ? 230 : 162;
+    const len = shade ? 240 : 196;
     g.save();
     g.translate(gx, gy);
     g.rotate(swAng);
     // smear crescent during the strike (local, never full screen)
-    if (a >= 0.2 && a < 0.5) {
-      const k = (a - 0.2) / 0.3;
-      const from = swordAngle(Math.max(0.2, a - 0.12), 0) - swAng;
+    const s0 = wind,
+      s1 = heavy ? 0.48 : 0.5;
+    if (a >= s0 && a < s1) {
+      const k = (a - s0) / (s1 - s0);
+      const from = swordAngle(Math.max(s0, a - 0.12), 0, heavy) - swAng;
       g.save();
-      g.globalAlpha *= 0.55 * (1 - k * 0.6);
+      g.globalAlpha *= (heavy ? 0.7 : 0.55) * (1 - k * 0.6);
       g.beginPath();
-      g.arc(-reach * 0.2, 0, len + 18, from, 0, false);
+      g.arc(-reach * 0.2, 0, len + 22, from, 0, false);
       g.arc(-reach * 0.2, 0, len * 0.45, 0, from, true);
       g.closePath();
-      g.fillStyle = shade ? '#ff305466' : '#ffe8c8';
+      g.fillStyle = shade ? '#ff305466' : heavy ? '#ffd9b8' : '#ffe8c8';
       g.fill();
       g.restore();
     }
-    // engine housing
-    shape(g, C.boot, OL, -16, -9, 26, -12, 30, 12, -14, 10);
-    oval(g, 6, 0, 8, 8, C.gold, 3);
-    stroke(g, ink, 2.5, 2, -3, 10, 3);
+    // pommel and grip
+    oval(g, -24, 0, 7.5, 7.5, C.gold, 3);
+    shape(g, C.boot, 3, -19, -5, 16, -5, 16, 5, -19, 5);
+    if (!shade) for (let k = -14; k < 14; k += 7) stroke(g, '#5a3a4a', 2, k, -5, k + 4, 5);
     // blade
-    const bw = 12;
-    shape(g, shade ? '#3a2a4a' : '#d7cfe0', OL, 28, -bw, len, -bw, len + 26, -bw * 0.2, len, bw, 28, bw);
+    const bw = 14;
+    shape(g, shade ? '#3a2a4a' : '#d7cfe0', OL, 22, -bw, len, -bw, len + 30, -bw * 0.15, len, bw, 22, bw);
     if (!shade) {
-      stroke(g, '#ffffff', 2.5, 34, -bw + 4, len - 4, -bw + 4);
-      stroke(g, '#8a7fa0', 3, 34, 3, len - 6, 3);
+      stroke(g, '#ffffff', 2.5, 30, -bw + 4, len - 4, -bw + 4);
+      stroke(g, '#8a7fa0', 3, 30, 2, len - 8, 2);
     }
-    // running chain teeth along the top edge
+    // notched back edge with running teeth
     g.save();
-    g.setLineDash([5, 7]);
+    g.setLineDash([6, 8]);
     g.lineDashOffset = -s.t * 140 - s.rev * 30;
-    stroke(g, ink, 7, 30, -bw - 3, len + 4, -bw - 3);
-    stroke(g, shade ? red : gold, 3.5, 30, -bw - 3, len + 4, -bw - 3);
+    stroke(g, ink, 7, 26, -bw - 3, len + 2, -bw - 3);
+    stroke(g, shade ? red : '#9c94b0', 3.5, 26, -bw - 3, len + 2, -bw - 3);
     g.restore();
-    stroke(g, red, 3, 30, bw - 2, len - 2, bw - 2);
+    stroke(g, red, 3, 26, bw - 2, len - 2, bw - 2);
+    // dirty-gold crossguard with flared ends
+    shape(g, C.gold, OL, 15, -26, 23, -22, 23, 22, 15, 26, 18, 0);
+    if (!shade) stroke(g, '#ffd98a', 2, 19, -18, 19, 16);
     g.restore();
   }
 
@@ -437,7 +445,7 @@ export function hero(g: G, s: State, x: number, y: number, scale: number, shade 
     const [ex, ey] = joint(fsx, fsy, gx, gy, 22, 22, 1);
     limb(g, C.cloth, 12, fsx, fsy, ex, ey, gx, gy);
     oval(g, gx, gy, 7.5, 7.5, C.boot, 3);
-    if (!shade) shape(g, C.bone, 3, fsx - 9, fsy - 8, fsx + 10, fsy - 10, fsx + 12, fsy + 4, fsx - 6, fsy + 8);
+    if (!shade) shape(g, C.coat, 3, fsx - 9, fsy - 8, fsx + 10, fsy - 10, fsx + 12, fsy + 4, fsx - 6, fsy + 8);
   }
   g.restore();
 }

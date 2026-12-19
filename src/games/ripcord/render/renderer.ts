@@ -157,7 +157,7 @@ export class Renderer implements GameRenderer {
       const flight = e.kind === 'wraith' ? 52 + 18 * Math.sin(s.t * 4 + e.id) : 0;
       foe(g, s, e, pos * W, track.floor(pos) - flight, k, track.jump(pos), this.motion);
     }
-    hero(g, s, W * 0.19, y, k, false, track.jump(0.19));
+    hero(g, s, W * 0.19, y, k, false, track.jump(0.19), this.motion);
     effects(g, s, wl, this.motion, track);
     drawFinisher(g, s, wl, this.motion, track, 'front');
     if (j.flash) {

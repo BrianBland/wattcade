@@ -5,6 +5,7 @@ import type { State } from '../sim/game';
 import { layout } from '../render/layout';
 import { terrain } from '../render/terrain';
 import { effects, MAX_GIBS } from '../render/effects';
+import { hero } from '../render/cast';
 import { FINISHER_S, drawFinisher, haloTeeth, strikeDelay } from '../render/finishers';
 
 /** A 2D context stand-in that records what matters and ignores the rest. */
@@ -83,6 +84,7 @@ describe('RIPCORD finishers', () => {
           const s = as(session.sim.snapshot() as State);
           const track = terrain(s, l, motion);
           drawFinisher(g, s, l, motion, track, 'back');
+          hero(g, s, l.W * 0.19, track.floor(0.19), 1, false, 0, motion);
           effects(g, s, l, motion, track);
           drawFinisher(g, s, l, motion, track, 'front');
           session.step(1);
@@ -94,6 +96,20 @@ describe('RIPCORD finishers', () => {
         else expect(inverted).toBe(false);
       }
     });
+
+  it('draws a knockback tumble without throwing, in both motion modes', () => {
+    const { snap } = stateAfterCast(7);
+    const knock = { ...snap.fx[0], id: 999, at: snap.t - 0.3, kind: 'knock' as const };
+    const s = { ...snap, fx: [...snap.fx, knock] } as State;
+    const l = layout(820, 1088, { top: 0, right: 0, bottom: 92, left: 0 });
+    for (const motion of [1, 0]) {
+      const { g, log } = recorder();
+      const track = terrain(s, l, motion);
+      hero(g, s, l.W * 0.19, track.floor(0.19), 1, false, 0, motion);
+      effects(g, s, l, motion, track);
+      expect(log.rotates).toBeGreaterThan(0);
+    }
+  });
 
   it('keeps the gib budget bounded', () => {
     expect(MAX_GIBS).toBeLessThanOrEqual(200);

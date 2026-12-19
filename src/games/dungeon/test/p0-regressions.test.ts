@@ -211,6 +211,23 @@ describe('Purgatour P0 regressions', () => {
     expect(after.player.ergSurge.frac).toBe(0);
   }, 60000);
 
+  it('disarms the ERG surge when a descent starts from Camp, so spinning hard on the stairs must ease off first', () => {
+    SCRIPTS['test-erg-surges'] = { ...SCRIPTS.z2, name: 'test-erg-surges', cadence: (t) => (t < 40 ? 105 : t < 46 ? 84 : 106) };
+    const pad = new TriggerInput();
+    const s = createGameSession({ game: module, profile: testProfile(), input: pad, fake: { script: 'test-erg-surges' }, seed: 5, simOpts: { erg: true, invulnerable: true, skills: 'none' }, tuningRegistry: new TuningRegistry({ profileId: 'p0-camp-disarm' }) });
+    s.step(30 * 3);
+    expect((s.sim.snapshot() as any).phase).toBe('camp');
+    pad.press('b');
+    s.step(1);
+    expect((s.sim.snapshot() as any).phase).toBe('run');
+    let firedEarly = false, firedLater = false;
+    for (let i = 0; i < 30 * 34; i++) { s.step(1); const p = (s.sim.snapshot() as any).player; if (p.firedUpLeft > 0) firedEarly = true; }
+    expect((s.sim.snapshot() as any).player.ergSurge.armed).toBe(false);
+    for (let i = 0; i < 30 * 20; i++) { s.step(1); const p = (s.sim.snapshot() as any).player; if (p.firedUpLeft > 0) firedLater = true; }
+    expect(firedEarly).toBe(false); // still spinning 105 from Camp: no instant surge
+    expect(firedLater).toBe(true); // baseline: after easing off to 84 rpm, a fresh spin-up surges
+  }, 60000);
+
   it('reads point-in-time cadence for the ERG surge, so the gauge starts filling within a second of spinning up', () => {
     SCRIPTS['test-erg-surges'] = { ...SCRIPTS.z2, name: 'test-erg-surges', cadence: (t) => (t < 20 ? 84 : 106) };
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'test-erg-surges' }, seed: 5, simOpts: { skipCamp: true, erg: true, invulnerable: true, skills: 'none' }, tuningRegistry: new TuningRegistry({ profileId: 'p0-fast-cad' }) });

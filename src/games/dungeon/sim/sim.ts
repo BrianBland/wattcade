@@ -1619,7 +1619,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }
   const snapStart = (f: number) => mods.startFloors.filter((s) => s <= f).pop() ?? 1;
 
-  function startRun() {
+  function startRun(fromCamp = true) {
     if (autoInvestOn) {
       const r = autoInvest(bankStart, levels);
       bankStart = r.bank;
@@ -1641,6 +1641,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     wardBlocks = 0; pelotonThornsUntil = -1; potionArmorUntil = -1; floorSecondWindUsed = false; musetteRooms = 0;
     z4CritCharges = 0; bulletTimeUntil = -1; momentumStacks = 0; mountainKingUntil = -1; pullTimer = 0; calderaTimer = 0; haloTimer = 0;
     orbitAngle = 0; statuses = emptyStatuses();
+    // A rider still spinning hard in Camp must ease off before the first ERG surge, so it never fires on the stairs.
+    if (fromCamp) { ergSpinArmed = false; ergSpinT = 0; ergSpinCdLeft = 0; }
     terrainLoad = { extraGrade: 0, extraErg: 0, demandedFtp: 0.6, moveMult: 1, dmgMult: 1, rollCdMult: 1, bogged: false };
 
     // Shortcut start grants starting skill points for skipped floors
@@ -1669,7 +1671,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     toast(`${arch.name} · ${planFor(floor).name}, floor ${floor}/${FLOORS}`, arch.color);
     persist();
   }
-  if (autopilot || opts?.skipCamp) startRun();
+  if (autopilot || opts?.skipCamp) startRun(false);
 
   // ---------- shrines ----------
   function shrineUpdate(dt: number, bike: Readonly<BikeState>) {

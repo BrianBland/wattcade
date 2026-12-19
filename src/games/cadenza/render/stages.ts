@@ -4,6 +4,7 @@ import { makeRng } from '../../../core/rng';
 import type { MediaOnset } from '../../../contracts';
 import type { Track } from '../sim/track';
 import { City } from './city';
+import { cameraPitch, REST_PITCH } from './camera';
 import { roadClearanceFor } from './cityPlacement';
 import { disposeObjects } from './dispose';
 import { shader, U } from './look';
@@ -193,12 +194,13 @@ abstract class BaseStage implements Stage {
   addTo(scene: THREE.Scene) { scene.add(this.near, this.far); }
   removeFrom(scene: THREE.Scene, keep = false) { scene.remove(this.near, this.far); if (!keep) this.dispose(); }
   dispose() { disposeObjects(this.near, this.far); }
-  private pitch = 0; private lastT = -1;
+  private pitch = 0; private lastT = -1; private dir = new THREE.Vector3();
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t = 0) {
     this.far.position.copy(camera.position);
-    // dives pitch the camera down; tip the far set down with it (damped) so the sun / speaker stays clear of the top
+    // dives pitch the camera down; tip the far set down with it (damped) so the sun / speaker stays clear of the top.
+    // The camera's own pitch (the track frame's forward is horizontal); 0.12 rad is its resting look-down on the flat
     const dt = this.lastT < 0 ? 1 : Math.min(0.1, Math.max(0, t - this.lastT)); this.lastT = t;
-    const target = Math.max(-0.16, Math.min(0, 0.55 * Math.asin(Math.max(-1, Math.min(1, fwd.y)))));
+    const target = Math.max(-0.26, Math.min(0, 0.85 * (cameraPitch(camera, this.dir) + REST_PITCH)));
     this.pitch += (target - this.pitch) * (1 - Math.exp(-3 * dt));
     this.far.rotation.order = 'YXZ';
     if (fwd.x * fwd.x + fwd.z * fwd.z > 1e-6) this.far.rotation.set(this.pitch, Math.atan2(-fwd.x, -fwd.z), 0);
@@ -355,10 +357,10 @@ void main() {
   if (uDrop > 0.001 && el > 0.15 && el < 0.85) for (int i = 0; i < 2; i++) {
     float fi = float(i);
     float h = 0.22 + 0.13 * fi + 0.07 * sin(az * 2.5 + uTime * 0.5 + fi * 3.0) + 0.03 * sin(az * 8.0 - uTime + fi);
-    float band = smoothstep(h - 0.015, h, el) * exp(-max(0.0, el - h) * 9.0);
+    float band = smoothstep(h - 0.06, h, el) * exp(-max(0.0, el - h) * 9.0) * (1.0 - uFlash); // soft edges; after the flash
     c += mix(uAcc, hue2rgb(fract(az * 0.3 + uTime * 0.08 + fi * 0.4)), 0.35) * band * (0.55 + 0.45 * sin(az * 60.0 + sin(az * 9.0 + uTime) * 3.0)) * uDrop * (0.25 + 0.3 * uHits.y);
   }
-  c += vec3(1.0, 0.9, 0.95) * uFlash * exp(-dist * 2.2) * 0.8;
+  c += mix(vec3(1.0, 0.9, 0.95), col, 0.5) * uFlash * exp(-dist * 2.2) * 0.8;
   gl_FragColor = vec4(c, 1.0);
 }`;
 const barFs = (hang: boolean) => TOWER_HEAD + /* glsl */ `

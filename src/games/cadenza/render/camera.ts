@@ -124,3 +124,8 @@ export function solveChaseCamera(
     outLook.addScaledVector(sc.viewU, -shift);
   }
 }
+
+/** The camera's resting look-down on flat road (rad). */
+export const REST_PITCH = 0.12;
+/** The camera's pitch (rad, negative looking down). */
+export function cameraPitch(camera: THREE.Camera, scratch: THREE.Vector3) { return Math.asin(Math.max(-1, Math.min(1, camera.getWorldDirection(scratch).y))); }

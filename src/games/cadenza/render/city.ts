@@ -4,6 +4,7 @@ import { disposeObjects } from './dispose';
 import { shader, U } from './look';
 import { roadClearanceFor } from './cityPlacement';
 import { newFrame, type Path } from './path';
+import { cameraPitch, REST_PITCH } from './camera';
 
 /**
  * The world around the track: a megacity of geometric skyscrapers whose heights stretch with the music's bands,
@@ -146,7 +147,7 @@ void main() { vUv = uv; vNv = normalize(normalMatrix * normal); vec4 mv = modelV
 const BEAM_FS = /* glsl */ `
 uniform vec3 uCol; uniform float uArt; uniform float uOdd; varying vec2 vUv; varying vec3 vNv; varying float vDepth;
 void main() {
-  float a = (uArt > 0.5 ? pow(1.0 - vUv.y, 0.6) : 1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y);
+  float a = (uArt > 0.5 ? pow(1.0 - vUv.y, 0.6) : 1.0 - vUv.y) * 0.9 * (0.4 + 0.8 * uBands.y + 0.6 * uHits.y * uDrop * uArt); // art: the drop's fan flashes on snares
   // classic: half the cylinder lit; art: a volume of light, brightest where you look through the most of it
   a *= uArt > 0.5 ? abs(vNv.z) * smoothstep(30.0, 140.0, vDepth) * (1.0 - smoothstep(0.0, 0.5, uBuild)) * (1.0 + 0.6 * uDrop + 1.2 * uFlash)
     : pow(max(0.0, sin(vUv.x * 3.14159)), 2.0);
@@ -158,7 +159,7 @@ export class City {
   readonly group = new THREE.Group();
   readonly sky: THREE.Mesh; readonly ring: THREE.Mesh;
   private beams: THREE.Mesh[] = [];
-  private flat = new THREE.Vector3(); private right = new THREE.Vector3();
+  private flat = new THREE.Vector3(); private right = new THREE.Vector3(); private dir = new THREE.Vector3();
   /** Shared by every city material: art pass on (1) / off (0), and the tower stretch scale. */
   private u = { uArt: { value: 0 }, uStretch: { value: 1 } };
   constructor(path: Path, seed: number, fromS = 0, toS = path.track.durationS, readonly art = false) {
@@ -259,6 +260,8 @@ export class City {
   /** Keep the sky, ring and searchlights around the camera; sweep the lights (allocation-free). */
   follow(camera: THREE.Camera, fwd: THREE.Vector3, t: number) {
     this.sky.position.copy(camera.position);
+    this.ring.visible = !this.art; // art: towers hide all but stray arcs of it
+    const dive = this.art ? Math.min(0, Math.tan(cameraPitch(camera, this.dir) + REST_PITCH)) : 0;
     this.flat.set(fwd.x, 0, fwd.z);
     if (this.flat.lengthSq() > 1e-6) this.flat.normalize(); else this.flat.set(0, 0, -1);
     this.ring.position.copy(camera.position).addScaledVector(this.flat, 700);
@@ -270,7 +273,7 @@ export class City {
       // art: lamps in the corridor over the road far ahead (the only sky a canyon of towers has); classic: off to the sides
       const ahead = this.art ? 520 + k * 130 : 200 + k * 140, lateral = this.art ? 26 + 22 * k : 140 + 30 * k;
       b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * lateral);
-      b.position.y -= this.art ? 20 : 60;
+      b.position.y -= this.art ? 20 - ahead * dive : 60; // art: lamps seated on the road as it dives away
       const sweep = this.art ? 1 - 0.85 * Math.max(0, (U.uDrop.value - 0.35) / 0.65) : 1; // the drop snaps them up into the sky together
       b.visible = !this.art || U.uBuild.value < 0.5; // dark in the build: skip the fill entirely
       const splay = this.art ? side * (0.18 + 0.1 * k) * (1 - sweep) : 0; // ...splayed into a fan over the vanishing point

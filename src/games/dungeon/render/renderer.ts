@@ -391,10 +391,11 @@ export function createRenderer(): GameRenderer {
   }
 
   let reducedMotion = false;
+  let motionProfile: Readonly<Profile> | null = null, motionFrames = 0; // re-read reduced motion ~1 Hz so a mid-ride toggle (setting or OS) takes effect
   const ergSpec: ErgGaugeSpec = { fill: 0, alpha: 0, color: '', resting: false };
   return {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
-      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
+      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; motionProfile = c.profile; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
       hudOcclusions = c.insets?.occlusions;
       canvas = document.createElement('canvas');
       canvas.style.cssText = 'width:100%;height:100%;display:block;background:#07060b;touch-action:none';
@@ -420,6 +421,7 @@ export function createRenderer(): GameRenderer {
       pinchEnabled = s.phase === 'run' && !s.skillTree?.offer;
       { const nc = s.boss?.active ? s.boss.cycle : ''; if (nc === 'windup') { if (bossCycle !== 'windup') bossWindTotal = Math.max(0.4, s.boss!.left); bossWindLeft = s.boss!.left; } bossCycle = nc; }
       const dtJ = Math.max(0, Math.min(0.1, s.t - juiceT)); juiceT = s.t;
+      if (++motionFrames >= 60) { motionFrames = 0; reducedMotion = isReducedMotion(motionProfile); juice.reduced = reducedMotion; }
       if (!hideHero) { sound.update(s); juice.update(s, dtJ); }
       if (prevPhase === 'run' && s.phase === 'camp' && s.camp?.lastDeath && lastHero && artReady()) {
         if (lastRun) { hideHero = true; this.render(lastRun.s, lastRun.bike, lastRun.input); hideHero = false; }

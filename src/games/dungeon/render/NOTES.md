@@ -39,6 +39,7 @@
 - Coin-magnet tracking (`renderer.ts` `coinSeen`) reuses one record per coin, swept by generation (was a new Map + object per coin every frame).
 - ERG surge gauge (`ergGauge.ts`, `test/render-erg-gauge.test.ts`): 18×3 world-pixel bar under the hero's feet from `player.ergSurge` (read defensively; hidden when null/absent): faint when armed and idle, amber→gold while filling, dim grey while resting; shimmer near full is steady under reduced motion. One reused spec object, no per-frame allocation. Hero stays inside the play view, so it sits above the HUD inset.
 - Boss wind-up ring (`drawEnemy`): the 2.9 Hz red/gold strobe is now a steady disc + a ring that fills clockwise to the strike (`windupFrac(left, total)`, total latched when the wind-up starts), gold in the last quarter. No flashing in either motion mode.
+- Reduced motion is re-read every 60 frames (`motionProfile`), so toggling the setting or the OS preference mid-ride takes effect without a remount. Juice trauma stays hand-rolled: `createTrauma().offset()` returns a new object per call, which would allocate every frame.
 
 ## Checks
 - Review: `/dev/dungeon.html` (Live game; `floor=N` jumps to a floor, `manual=1` for captures).

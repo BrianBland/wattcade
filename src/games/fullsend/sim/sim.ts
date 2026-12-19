@@ -206,6 +206,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     kmhPerFtp: T.num('kmhPerFtp', 200, 80, 400, 10, 'Rocket speed (km/h) at 1.0 FTP; speed is linear in power'),
     spoolS: T.num('spoolS', 2.5, 0.5, 8, 0.25, 'Seconds for the rocket to spool toward the speed your power asks for'),
     cruiseCap: T.num('cruiseCap', 0.85, 0.5, 1.5, 0.05, 'Outside sprints, power above this FTP fraction adds no speed (recovery stays recovery)'),
+    warmBuildS: T.num('warmBuildS', 75, 0, 240, 5, 'The last seconds of the warm-up ask you to build to tempo (zone 2–3), so the first sprint is not off cold legs (0 = off)'),
     approachS: T.num('approachS', 20, 5, 60, 1, 'Seconds of warning before each sprint'),
     tourScale: T.num('tourScale', 1, 0.1, 2, 0.05, 'Scales warm-up, recovery and cool-down lengths (not the sprints)'),
     gravity: T.num('gravity', 28, 9.8, 160, 1, 'Game gravity (m/s²) for leaps: lower = longer, higher jumps'),
@@ -1171,6 +1172,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         ];
       }
       if (jet) return { ...base, targetZone: { min: 1, max: 2, label: 'Jet: spin, stay easy' }, targetCadence: { min: tun.jetRpm(), label: 'Jet: spin it up' } };
+      // cold legs don't sprint: the end of the warm-up builds to tempo before the first GO
+      if (phase === 'warmup' && phaseS() - phaseT <= tun.warmBuildS()) return { ...base, targetZone: { min: 2, max: 3, label: 'Warm-up: build' } };
       if (phase === 'warmup') return { ...base, targetZone: { min: 1, max: 2, label: 'Warm-up' } };
       return { ...base, targetZone: { min: 1, max: 2, label: phase === 'cooldown' || phase === 'done' ? 'Cool-down' : 'Recover' } };
     },

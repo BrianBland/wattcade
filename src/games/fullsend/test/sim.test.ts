@@ -335,6 +335,19 @@ describe('hud honesty', () => {
     expect(on).toBeGreaterThan(0);
     expect(off).toBeGreaterThan(0);
   });
+  it('the warm-up ends with a build to tempo before the first sprint', () => {
+    const { s, snap } = mk({ tour: 'quick' });
+    const labels: string[] = [];
+    let buildTicks = 0;
+    while (snap().phase === 'warmup') {
+      const z = s.sim.hud!().targetZone!;
+      if (labels.at(-1) !== z.label) labels.push(z.label!);
+      if (z.label === 'Warm-up: build') { buildTicks++; expect([z.min, z.max]).toEqual([2, 3]); } else expect(z.max).toBe(2);
+      s.step(1);
+    }
+    expect(labels).toEqual(['Warm-up', 'Warm-up: build']);
+    expect(buildTicks).toBeGreaterThan(30 * 60);
+  });
 });
 
 describe('setup screen and saves', () => {

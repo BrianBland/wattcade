@@ -231,6 +231,34 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
   });
 });
 
+describe('RIPCORD rite: hitstop', () => {
+  it('holds every layer on its frame while the world is frozen on a contact', () => {
+    // consecutive render frames frozen on the same contact (same camera) draw exactly the same calls
+    let prev: { sig: string; cam: string; fx: number } | null = null;
+    let pairs = 0,
+      moved = 0,
+      live = 0;
+    ride(30, 60, 1, (rite, f, st, calls, t) => {
+      const sig = JSON.stringify(calls.map((c) => [c.fn, c.args.filter((x) => typeof x !== 'object'), c.style, c.op]));
+      const cam = JSON.stringify(f.camera);
+      const fx = st.fx.length ? st.fx[st.fx.length - 1].id : -1;
+      if (f.freeze > 0 && !rite.holding(t)) {
+        if (prev && prev.cam === cam && prev.fx === fx) {
+          pairs++;
+          if (prev.sig !== sig) moved++;
+        }
+        prev = { sig, cam, fx };
+      } else {
+        if (prev && prev.sig !== sig) live++;
+        prev = null;
+      }
+    });
+    expect(pairs).toBeGreaterThan(10);
+    expect(moved).toBe(0);
+    expect(live).toBeGreaterThan(0); // (and it does move when not frozen)
+  });
+});
+
 describe('RIPCORD rite: sacrifice victims and reduced motion', () => {
   it('names every claimed victim a death on the cut', () => {
     const seen = new Map<number, { at: number }>();

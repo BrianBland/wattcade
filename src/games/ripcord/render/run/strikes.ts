@@ -49,14 +49,14 @@ const KEEP_S = 3;
 
 /** World units ahead of the hero's feet where each kind connects (Run can magnetise victims there). */
 export const REACH: Record<StrikeKind, number> = {
-  cleave: 2.2,
-  sweep: 2.0,
-  uppercut: 1.5,
-  thrust: 2.7,
-  spin: 1.9,
-  plunge: 0.5,
-  aerial: 1.7,
-  execute: 2.3,
+  cleave: 1.35,
+  sweep: 1.4,
+  uppercut: 1.0,
+  thrust: 1.8,
+  spin: 1.3,
+  plunge: 0.4,
+  aerial: 1.2,
+  execute: 1.5,
 };
 /** Blade travel direction at contact (radians, +x forward, +y up): where a victim is thrown. */
 export const DIR: Record<StrikeKind, number> = {

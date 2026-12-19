@@ -1,0 +1,445 @@
+// RIPCORD v3 hero compositor (owner: Blade): poses the skeleton, steps the secondary motion, blits the cutout sprites
+// into a small pixel buffer in depth order, adds the pixel-art smear, outlines and rim-lights the silhouette, and draws
+// the result into the low-res stage at whole art pixels. Sparks and impact stars go straight to the stage.
+import type { HeroPose, RunFrame, Strike } from '../run/types';
+import { heroPhase } from '../run/strikes';
+import { HeroAnimator, RIG, type Skeleton } from './heroPose';
+import { HeroAtlas, pack, restAngle, type PartName, type Shade, type Sprite } from './heroAtlas';
+import { HeroSecondary } from './heroSecondary';
+
+type G = CanvasRenderingContext2D;
+/** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and tint. */
+export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number] };
+
+const atlas = new HeroAtlas();
+const sec = new HeroSecondary();
+const INK = pack(13, 8, 22);
+const SMEAR_ID = 200;
+const SOUL: Record<string, [number, number, number]> = { Wolf: [255, 213, 118], Blood: [255, 72, 105], Storm: [117, 245, 250], Bell: [220, 164, 255] };
+const SMEAR_BASE: [number, number, number] = [255, 226, 160];
+
+const anim = new HeroAnimator();
+let st = { lastT: -1, impactId: -1, scrapeX: 0 };
+
+/** Load the atlas and pre-build every sprite at `u` art px per unit, a slice per macrotask (call from ready()). */
+export async function heroReady(u = 36): Promise<void> {
+  await atlas.load();
+  if (!atlas.ready) return;
+  await warmAt(u, 6);
+}
+
+const warming = new Set<number>();
+/** Build every sprite at scale `u` in `sliceMs` slices between frames (no-op if already built or underway). */
+async function warmAt(u: number, sliceMs: number): Promise<void> {
+  const key = Math.round(u * 2) / 2;
+  if (warming.has(key)) return;
+  warming.add(key);
+  try {
+    for (;;) {
+      // Re-select the scale each slice: drawing at another u in between switches the atlas.
+      const was = atlas.u;
+      atlas.setU(key);
+      if (atlas.warmed) return;
+      const it = atlas.warm();
+      const t0 = performance.now();
+      while (performance.now() - t0 < sliceMs && !it.next().done);
+      if (was) atlas.setU(was);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally {
+    warming.delete(key);
+  }
+}
+
+/** Forget secondary motion (a new run, a teleport). */
+export function resetHero() {
+  sec.reset();
+  anim.reset();
+  st = { lastT: -1, impactId: -1, scrapeX: 0 };
+}
+
+// ---------- the pixel buffer ----------
+let buf = new Uint32Array(0);
+let ids = new Uint8Array(0);
+let BW = 0,
+  BH = 0,
+  X0 = 0,
+  Y0 = 0;
+let out: HTMLCanvasElement | OffscreenCanvas | null = null;
+let og: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+let img: ImageData | null = null;
+let imgPx = new Uint32Array(0);
+
+type Placed = { s: Sprite; x: number; y: number; id: number };
+const list: Placed[] = [];
+
+function alloc(w: number, h: number) {
+  if (w * h > buf.length) {
+    buf = new Uint32Array(w * h);
+    ids = new Uint8Array(w * h);
+  } else {
+    buf.fill(0, 0, w * h);
+    ids.fill(0, 0, w * h);
+  }
+  BW = w;
+  BH = h;
+  if (!out || out.width < w || out.height < h) {
+    const W = Math.max(w, out?.width ?? 0),
+      H = Math.max(h, out?.height ?? 0);
+    out = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+    og = out.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  }
+  // Grow-only: the image is reused every frame (a fresh ImageData per frame size churned the GC into spikes).
+  if (!img || img.width < w || img.height < h) {
+    img = new ImageData(Math.max(w, img?.width ?? 0, 64), Math.max(h, img?.height ?? 0, 64));
+    imgPx = new Uint32Array(img.data.buffer);
+  }
+}
+
+function blit(p: Placed) {
+  const { s, id } = p;
+  const x0 = p.x - X0,
+    y0 = p.y - Y0;
+  for (let y = 0; y < s.h; y++) {
+    const by = y0 + y;
+    if (by < 0 || by >= BH) continue;
+    let o = y * s.w;
+    let bo = by * BW + x0;
+    for (let x = 0; x < s.w; x++, o++, bo++) {
+      const c = s.px[o];
+      if (!c) continue;
+      const bx = x0 + x;
+      if (bx < 0 || bx >= BW) continue;
+      buf[bo] = c;
+      ids[bo] = id;
+    }
+  }
+}
+
+function plot(x: number, y: number, c: number, id: number) {
+  const bx = x - X0,
+    by = y - Y0;
+  if (bx < 0 || by < 0 || bx >= BW || by >= BH) return;
+  buf[by * BW + bx] = c;
+  ids[by * BW + bx] = id;
+}
+
+const lerp3 = (a: [number, number, number], b: [number, number, number], k: number) =>
+  pack(Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k));
+
+/** The pixel-art smear: a hard-edged crescent (arc/ellipse) or speed streaks, brightest at the leading edge. */
+function smear(sk: Skeleton, u: number, grounded: boolean) {
+  const sm = sk.smear;
+  if (!sm) return;
+  const tint = sm.soul ? SOUL[sm.soul] : SMEAR_BASE;
+  const white = pack(255, 250, 236),
+    mid = lerp3(tint, [255, 255, 255], 0.35),
+    body = pack(tint[0], tint[1], tint[2]),
+    edge = lerp3(tint, [90, 40, 30], 0.45);
+  const L = (RIG.blade + 0.05) * u;
+  const span = Math.min(1.8, Math.abs(sm.to - sm.from));
+  if (span < 0.05 && sm.style !== 'streak') return;
+  const dir = sm.to >= sm.from ? 1 : -1;
+  // The crescent always ends at the blade; a long travel only keeps its last 1.8 rad.
+  const from = sm.to - dir * span;
+  const thick = sm.weight >= 3 ? 1 : sm.weight === 2 ? 0.85 : 0.7;
+  if (sm.style === 'streak') {
+    const c = Math.cos(sm.to),
+      s = Math.sin(sm.to);
+    const gx = sk.grip[0] * u,
+      gy = sk.grip[1] * u;
+    for (const off of [-3, -1, 2, 4]) {
+      const len = L * (0.55 + 0.25 * ((off + 3) % 3)) * thick;
+      for (let d = -L * 0.35; d < len; d += 1) {
+        if ((Math.round(d) + off) % 5 === 0) continue;
+        const x = Math.round(gx + c * d - s * off),
+          y = Math.round(gy + s * d + c * off);
+        if (grounded && y > 0) continue;
+        plot(x, y, d > len - 4 ? white : Math.abs(off) > 2 ? edge : mid, SMEAR_ID);
+      }
+    }
+    return;
+  }
+  const ell = sm.style === 'ellipse';
+  const cx = ell ? (sk.hip[0] + 0.12) * u : sk.grip[0] * u,
+    cy = ell ? (sk.hip[1] + 0.02) * u : sk.grip[1] * u;
+  const rx = ell ? L * 0.92 : L,
+    ry = ell ? L * 0.3 : L;
+  const x0 = Math.floor(cx - rx - 2),
+    x1 = Math.ceil(cx + rx + 2),
+    y0 = Math.floor(cy - ry - 2),
+    y1 = Math.ceil(cy + ry + 2);
+  for (let y = y0; y <= y1; y++) {
+    if (grounded && y > 0) continue;
+    for (let x = x0; x <= x1; x++) {
+      const nx = (x + 0.5 - cx) / rx,
+        ny = (y + 0.5 - cy) / ry;
+      const r = Math.hypot(nx, ny);
+      if (r > 1.04 || r < 0.25) continue;
+      const th = Math.atan2(ny, nx);
+      let d = ((th - from) * dir) % (Math.PI * 2);
+      if (d < 0) d += Math.PI * 2;
+      if (d > span) continue;
+      const q = d / span; // 0 trailing … 1 leading edge
+      // A crescent: thickest at the blade (leading edge), tapering to a hairline at the trailing end, and only
+      // over the outer half of the blade (the tip travels fastest).
+      const rin = 1 - (ell ? 0.36 : 0.44) * thick * q ** 0.8 - 0.03;
+      if (r < rin) continue;
+      // The trailing half breaks into a dither so the arc fades without blur.
+      if (q < 0.45 && (x + y) % 2 === 0) continue;
+      if (q < 0.2 && (x * 3 + y) % 3 !== 0) continue;
+      const c = q > 0.9 || r > 0.985 ? white : r > 0.92 ? mid : r - rin < 0.06 ? edge : body;
+      plot(x, y, c, SMEAR_ID);
+    }
+  }
+}
+
+/** Outline the silhouette in ink and rim-light the edges that face the key light. */
+function finish() {
+  const [lx, ly] = rigOptions.light;
+  const rdx = Math.sign(Math.round(lx * 1.4)),
+    rdy = Math.sign(Math.round(ly * 1.4));
+  const [rr, rg, rb] = rigOptions.rim;
+  const W = BW,
+    H = BH;
+  // Rim: lit edges brighten toward the rim colour; shadow edges (opposite) darken a touch.
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      const c = buf[i];
+      if (!c || ids[i] === SMEAR_ID) continue;
+      const lit = !buf[i + rdy * W + rdx] || ids[i + rdy * W + rdx] === SMEAR_ID;
+      const dark = !buf[i - rdy * W - rdx];
+      if (!lit && !dark) continue;
+      const r = c & 255,
+        g = (c >> 8) & 255,
+        b = (c >> 16) & 255;
+      buf[i] = lit
+        ? pack((r * 0.62 + rr * 0.38) | 0, (g * 0.62 + rg * 0.38) | 0, (b * 0.62 + rb * 0.38) | 0)
+        : pack((r * 0.72) | 0, (g * 0.68) | 0, (b * 0.78) | 0);
+    }
+  // Ink outline around everything but the smear (written to a second pass so it never thickens itself).
+  const mark = ids; // reuse: 255 = outline
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (buf[i]) continue;
+      const solid = (j: number) => buf[j] !== 0 && ids[j] !== SMEAR_ID && ids[j] !== 255;
+      if ((x > 0 && solid(i - 1)) || (x < W - 1 && solid(i + 1)) || (y > 0 && solid(i - W)) || (y < H - 1 && solid(i + W))) mark[i] = 254;
+    }
+  for (let i = 0; i < W * H; i++) if (mark[i] === 254) {
+    buf[i] = INK;
+    mark[i] = 255;
+  }
+}
+
+/** The hero for one frame, feet at the origin of `g` (art px, y down), facing +x. */
+export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], frame: RunFrame, u: number): void {
+  if (!atlas.ready) {
+    void atlas.load();
+    return;
+  }
+  atlas.setU(u);
+  // Not warmed at this scale (no heroReady, or a camera zoom step): build the rest in the background; what this
+  // frame needs is built on demand.
+  if (!atlas.warmed) void warmAt(u, 3);
+  const t = frame.t;
+  const motion = rigOptions.motion;
+  if (t < st.lastT - 1e-6 || t - st.lastT > 1) resetHero();
+  const phase = heroPhase(strikes, t, motion);
+  const sk = anim.frame(hero, phase, t);
+  const face = (hero.vx < -1 ? -1 : 1) * sk.face;
+  const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
+  sec.step(t, hero, sk, face, frame.freeze > 0, striking);
+  st.lastT = t;
+
+  // Impact: sparks and blood fly once per strike at contact, from where the blade meets the victim.
+  if (phase && phase.part !== 'wind' && st.impactId !== phase.strike.id) {
+    st.impactId = phase.strike.id;
+    const s = phase.strike;
+    const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
+    const cx = sk.grip[0] + Math.cos(sk.sword) * reach,
+      cy = Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach);
+    const [wx, wy] = HeroSecondary.world(hero, face, [cx, cy]);
+    const dirW = face > 0 ? -(s.dir ?? 0) : Math.PI + (s.dir ?? 0);
+    sec.burst(wx, wy, 6 + s.weight * 5, dirW, 1.6, 4 + s.weight * 2.5, pack(255, 236, 170), 0.3 + 0.08 * s.weight);
+    sec.burst(wx, wy, 3 + s.weight * 3, dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.45);
+  }
+  // A grounded blade scraping the floor throws sparks behind it.
+  if (sk.scrape && hero.grounded) {
+    const moved = Math.abs(hero.x - st.scrapeX);
+    if (moved > 0.18 || (phase && phase.part === 'follow')) {
+      st.scrapeX = hero.x;
+      const [wx, wy] = HeroSecondary.world(hero, face, [sk.tip[0], -0.02]);
+      sec.burst(wx, wy, 2, face > 0 ? -2.4 : -0.7, 0.9, 2.5 + Math.abs(hero.vx) * 0.15, pack(255, 200, 110), 0.25);
+    }
+  }
+
+  // ---- place sprites in depth order ----
+  list.length = 0;
+  const P = (name: PartName, angle: number, at: readonly [number, number], shade: Shade, id: number) => {
+    const s = atlas.sprite(name, angle, shade);
+    if (s) list.push({ s, x: Math.round(at[0] * u - s.ox), y: Math.round(at[1] * u - s.oy), id });
+  };
+  const bone = (name: PartName, a: readonly [number, number], b: readonly [number, number], shade: Shade, id: number) =>
+    P(name, Math.atan2(b[1] - a[1], b[0] - a[0]) - restAngle(name), a, shade, id);
+  const local = (x: number, y: number): [number, number] => [(x - hero.x) * face, y + hero.y];
+  const ropeAngle = (r: { x: Float64Array; y: Float64Array }, i: number, j: number) => {
+    const [ax, ay] = local(r.x[i], r.y[i]);
+    const [bx, by] = local(r.x[j], r.y[j]);
+    return { at: [ax, ay] as [number, number], a: Math.atan2(by - ay, bx - ax) };
+  };
+  // halo behind everything
+  P('halo', sec.haloAngle(t) + sk.headRot * 0.4, sk.haloAt, 0, 1);
+  // cape: inner (far, shaded) layer then the outer layer, two segments each
+  {
+    const c1 = ropeAngle(sec.capeIn, 0, 3),
+      c2 = ropeAngle(sec.capeIn, 2, 5);
+    P('tailB', c2.a - restAngle('tailB'), c2.at, 1, 2);
+    P('tailA', c1.a - restAngle('tailA'), c1.at, 1, 2);
+    const o1 = ropeAngle(sec.cape, 0, 3),
+      o2 = ropeAngle(sec.cape, 3, 6);
+    P('tailB', o2.a - restAngle('tailB'), o2.at, 0, 3);
+    P('tailA', o1.a - restAngle('tailA'), o1.at, 0, 3);
+  }
+  const chainAt = list.length;
+  // A blade pointing back (carried on the shoulder, dragged, wound up overhead) passes behind his body and hood; a
+  // blade swung forward is in front. The near hand holds it either way (drawn last).
+  const swordA = sk.sword + sec.sword * (1 - striking);
+  const behind = Math.cos(swordA) < -0.1;
+  let swordAt = -1;
+  const sword = () => {
+    swordAt = list.length;
+    P('sword', swordA, sk.grip, 0, 10);
+  };
+  if (behind) sword();
+  bone('armBU', sk.shoulderF, sk.elbowF, 1, 5);
+  bone('armBF', sk.elbowF, sk.handF, 1, 5);
+  bone('legBU', sk.hipF, sk.kneeF, 1, 6);
+  bone('legBL', sk.kneeF, sk.ankleF, 1, 6);
+  P('torso', sk.torsoRot, sk.hip, 0, 7);
+  bone('legAU', sk.hipN, sk.kneeN, 0, 8);
+  bone('legAL', sk.kneeN, sk.ankleN, 0, 8);
+  if (!behind) sword();
+  P('hood', sk.headRot + sec.hood, sk.head, 0, 11);
+  bone('armAU', sk.shoulderN, sk.elbowN, 0, 12);
+  bone('armAF', sk.elbowN, sk.handN, 0, 12);
+
+  // ---- bounds (sprites, smear, chain, sparks stay outside) ----
+  let x0 = 1e9,
+    y0 = 1e9,
+    x1 = -1e9,
+    y1 = -1e9;
+  for (const p of list) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x + p.s.w);
+    y1 = Math.max(y1, p.y + p.s.h);
+  }
+  if (sk.smear) {
+    const R = (RIG.blade + 0.1) * u;
+    x0 = Math.min(x0, Math.floor(sk.grip[0] * u - R));
+    x1 = Math.max(x1, Math.ceil(sk.grip[0] * u + R));
+    y0 = Math.min(y0, Math.floor(sk.grip[1] * u - R));
+    y1 = Math.max(y1, Math.ceil(Math.max(sk.grip[1], sk.hip[1]) * u + R));
+  }
+  for (let i = 0; i < sec.chain.n; i++) {
+    const [cx, cy] = local(sec.chain.x[i], sec.chain.y[i]);
+    x0 = Math.min(x0, Math.floor(cx * u) - 2);
+    x1 = Math.max(x1, Math.ceil(cx * u) + 2);
+    y0 = Math.min(y0, Math.floor(cy * u) - 2);
+    y1 = Math.max(y1, Math.ceil(cy * u) + 2);
+  }
+  X0 = x0 - 2;
+  Y0 = y0 - 2;
+  alloc(Math.min(1024, x1 - x0 + 4), Math.min(1024, y1 - y0 + 4));
+
+  // ---- composite ----
+  for (let i = 0; i < list.length; i++) {
+    if (i === chainAt) chainPixels(local, u);
+    if (i === swordAt) smear(sk, u, hero.grounded);
+    const p = list[i];
+    if (p.id === 10 && hero.grounded) blitClipped(p, 1);
+    else blit(p);
+  }
+  finish();
+
+  // ---- out to the stage at whole art pixels ----
+  const IW = img!.width;
+  for (let y = 0; y < BH; y++) imgPx.set(buf.subarray(y * BW, y * BW + BW), y * IW);
+  og!.putImageData(img!, 0, 0, 0, 0, BW, BH);
+  g.save();
+  const m = g.getTransform();
+  if (Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6) g.setTransform(m.a, 0, 0, m.d, Math.round(m.e), Math.round(m.f));
+  if (face < 0) g.scale(-1, 1);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
+  // sparks (rig px; already mirrored by the transform)
+  for (const s of sec.sparks) {
+    const [lx, ly] = local(s.x, s.y);
+    const c = s.c;
+    const fade = s.life / s.max;
+    g.fillStyle = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`;
+    const sz = fade > 0.6 ? 2 : 1;
+    g.fillRect(Math.round(lx * u), Math.round(ly * u), sz, sz);
+  }
+  // impact star for the first frames after contact
+  if (sk.impact > 0 && motion > 0 && phase) {
+    const s = phase.strike;
+    const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
+    const cx = Math.round((sk.grip[0] + Math.cos(sk.sword) * reach) * u),
+      cy = Math.round(Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach) * u);
+    const r = Math.round((3 + s.weight * 3) * sk.impact * motion);
+    g.fillStyle = '#fff6dc';
+    g.fillRect(cx - r, cy, r * 2 + 1, 1);
+    g.fillRect(cx, cy - r, 1, r * 2 + 1);
+    g.fillStyle = '#ffd36a';
+    const d = Math.max(1, (r * 0.45) | 0);
+    for (let k = 1; k <= d; k++) {
+      g.fillRect(cx - k, cy - k, 1, 1);
+      g.fillRect(cx + k, cy - k, 1, 1);
+      g.fillRect(cx - k, cy + k, 1, 1);
+      g.fillRect(cx + k, cy + k, 1, 1);
+    }
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx - 1, cy - 1, 3, 3);
+  }
+  g.restore();
+}
+
+/** Blit a sprite, dropping pixels below the floor line (a grounded blade never shows through the platform). */
+function blitClipped(p: Placed, floor: number) {
+  const { s } = p;
+  const keep = Math.max(0, Math.min(s.h, floor - p.y));
+  if (keep >= s.h) return blit(p);
+  blit({ ...p, s: { ...s, h: keep } });
+}
+
+/** The red spine chain: alternating bright/dark links along the rope, an iron hook at the end. */
+function chainPixels(local: (x: number, y: number) => [number, number], u: number) {
+  const r = sec.chain;
+  const red = pack(214, 38, 69),
+    dark = pack(122, 20, 44),
+    hi = pack(255, 120, 130),
+    iron = pack(110, 100, 132);
+  let k = 0;
+  for (let i = 0; i < r.n - 1; i++) {
+    const [ax, ay] = local(r.x[i], r.y[i]);
+    const [bx, by] = local(r.x[i + 1], r.y[i + 1]);
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * u));
+    for (let j = 0; j < n; j++, k++) {
+      const x = Math.round((ax + ((bx - ax) * j) / n) * u),
+        y = Math.round((ay + ((by - ay) * j) / n) * u);
+      const link = (k >> 1) % 2;
+      plot(x, y, link ? red : dark, 4);
+      if (link) plot(x, y - 1, hi, 4);
+    }
+  }
+  const [ex, ey] = local(r.x[r.n - 1], r.y[r.n - 1]);
+  const x = Math.round(ex * u),
+    y = Math.round(ey * u);
+  plot(x, y, iron, 4);
+  plot(x + 1, y, iron, 4);
+  plot(x, y + 1, iron, 4);
+  plot(x - 1, y + 1, iron, 4);
+}

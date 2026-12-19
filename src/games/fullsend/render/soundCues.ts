@@ -6,7 +6,8 @@ import { pace } from './sprint';
 export type Cue =
   | 'land' | 'landHard' | 'perfect' | 'clean' | 'crash' | 'launch' | 'moonShot' | 'arrive' | 'edge' | 'reentry'
   | 'splash' | 'breach' | 'ring' | 'star' | 'smash' | 'roar' | 'rumble' | 'snap' | 'caught' | 'tick' | 'go'
-  | 'medal' | 'miss' | 'pace' | 'charge' | 'pb' | 'jetOn' | 'jetWeak' | 'fork' | 'forkPick' | 'menuMove' | 'menuPick' | 'trick';
+  | 'medal' | 'miss' | 'pace' | 'charge' | 'pb' | 'jetOn' | 'jetWeak' | 'fork' | 'forkPick' | 'menuMove' | 'menuPick' | 'trick'
+  | 'flip' | 'megaRamp' | 'glide';
 
 type S = FullSendSnapshot;
 
@@ -33,6 +34,10 @@ export function soundCues(a: S | null, b: S): Cue[] {
   if (b.splashAt !== a.splashAt && b.splashAt > 0) out.push(b.fromTier === 'sea' ? 'breach' : 'splash');
   for (const g of b.got) if (!a.got.some((q) => q.id === g.id && q.at === g.at)) out.push(g.kind === 'ring' ? 'ring' : 'star');
   if (b.trick && !a.trick) out.push('trick');
+  // a landed flip, the booster ramp coming up on the road (the lift meter paid out), and the canopy catching a fall
+  if (b.flip && (!a.flip || b.flip.age < a.flip.age)) out.push('flip');
+  if (b.mega !== null && b.mega !== a.mega) out.push('megaRamp');
+  if (b.gliding && !a.gliding) out.push('glide');
   if (b.jet === 'on' && a.jet !== 'on') out.push('jetOn');
   if (b.jet === 'weak' && a.jet !== 'weak') out.push('jetWeak');
   if (b.fork && !a.fork) out.push('fork');

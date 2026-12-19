@@ -13,6 +13,7 @@ const STOCK: Partial<Record<Cue, [SfxName, number, number?]>> = {
   snap: ['screech', 0.4, 0.6], caught: ['hurt', 0.6], tick: ['count', 0.6], go: ['go', 0.7], medal: ['milestone', 0.6], miss: ['deny', 0.4],
   jetOn: ['ignite', 0.5], jetWeak: ['deny', 0.25, 0.8], fork: ['bell', 0.35], forkPick: ['uiTick', 0.5], menuMove: ['uiMove', 0.5], menuPick: ['uiSelect', 0.6],
   trick: ['whoosh', 0.35, 1.6], pace: ['chime', 0.4, 1.5], charge: ['ignite', 0.8, 0.8], pb: ['reward', 0.55, 1.1],
+  flip: ['railReady', 0.6], megaRamp: ['surge', 0.5, 0.8], glide: ['windGust', 1, 1.2],
 };
 
 type Layer = ReturnType<typeof soundBeds>['music'];

@@ -211,6 +211,13 @@ export class DungeonSound {
 
   private handleCue(rack: DungeonAudioBus, name: string, s: DungeonSnapshot): void {
     const pan = this.nearestEnemyPan(s);
+    const meant = cueMeaning(name, s, { seg: this.prevSeg, bossCycle: this.prevBossCycle, bossPhase: this.prevBossPhase, warded: this.prevWarded });
+    if (meant === 'covered') return; // the snapshot transition below plays this beat's own recipe
+    if (meant === 'ambush') {
+      // Trap-shut, not a war-horn: the gate slams and the ambush stinger (section 3) takes the music.
+      if (this.rateOk('ambush', 0.35)) { playDungeonSfx(rack, 'door', { vol: 1.15 }); this.music.duck(0.6, 0.3); }
+      return;
+    }
     switch (name) {
       case 'coin': {
         if (!this.rateOk('coin', 0.032)) return;
@@ -276,9 +283,6 @@ export class DungeonSound {
       case 'boltOn': { playDungeonSfx(rack, 'equip'); playDungeonSfx(rack, 'wardBlock', { pan: 0 }); return; }
       case 'payoffSting':
       case 'unlock': { playDungeonSfx(rack, 'unique'); this.music.duck(0.55, 0.5); return; }
-      case 'surge': { playDungeonSfx(rack, 'reward'); return; }
-      case 'chime': { playDungeonSfx(rack, 'shrine'); return; }
-      case 'swap':
       case 'uiMove':
       case 'uiBack': { playDungeonSfx(rack, 'select'); return; }
       default: {
@@ -295,6 +299,39 @@ export class DungeonSound {
     stopAmbient();
   }
 }
+
+/** Previous-frame snapshot state the cue meaning is judged against. */
+export interface CuePrev { seg: string; bossCycle: string; bossPhase: number; warded: boolean }
+
+/**
+ * Some sim cue names are shared by beats that mean different things (the boss war-horn is also sent for an
+ * ambush, a boss windup and a phase change; `crit` for a guard break; `pickup` for Ward). Decide what this
+ * cue means right now: 'covered' when a snapshot transition already plays that beat's own recipe, 'ambush'
+ * for the ambush trap, else 'plain' (play the cue's own recipe).
+ */
+export function cueMeaning(name: string, s: DungeonSnapshot, prev: CuePrev): 'plain' | 'covered' | 'ambush' {
+  const b = s.boss?.active ? s.boss : null;
+  const exposedNow = !!b && b.cycle === 'exposed' && prev.bossCycle !== 'exposed';
+  switch (name) {
+    case 'bossStart':
+      if (b && b.cycle === 'windup' && prev.bossCycle !== 'windup') return 'covered'; // bossWindup tell
+      if (b && b.phase > prev.bossPhase && prev.bossPhase > 0) return 'covered'; // bossStagger
+      if (!b && s.hooks.seg === 'ambush' && prev.seg !== 'ambush') return 'ambush';
+      return 'plain';
+    case 'crit':
+      return exposedNow ? 'covered' : 'plain'; // guard broken / parried: bossExposed
+    case 'pickup':
+      return s.player.warded && !prev.warded ? 'covered' : 'plain'; // Ward raised: wardUp
+    default:
+      return 'plain';
+  }
+}
+
+/** Every cue name handleCue maps to a recipe on purpose (anything else falls back to a same-named preset). */
+export const HANDLED_CUES: readonly string[] = [
+  'coin', 'shoot', 'shootHeavy', 'zap', 'flame', 'hit', 'crit', 'kill', 'explode', 'hurt', 'bossStart', 'bossDie',
+  'upgrade', 'boltOn', 'payoffSting', 'unlock', 'uiMove', 'uiBack',
+];
 
 // ---------- Routing helper ----------
 
@@ -1023,6 +1060,8 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
 
 /** Subtle organic zone ambience accents (hearth ember crackle, crypt water drop, catacomb chain, deep rumble). */
 function playAmbientDetail(rack: DungeonAudioBus, kind: 'ember' | 'drip' | 'chain' | 'magma'): void {
+  // Lowest-priority bed decoration: skip it whenever the shared voice budget is busy with the fight.
+  if (!claimAudioVoice(kind === 'magma' ? 1.6 : 0.3)) return;
   const c = rack.ctx, t0 = c.currentTime, pan = (Math.random() - 0.5) * 1.1;
   if (kind === 'ember') {
     const s = c.createBufferSource(); s.buffer = rack.whiteNoise;

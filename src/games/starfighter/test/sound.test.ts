@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { rideCues } from '../render/sound';
+
+type S = Parameters<typeof rideCues>[0];
+const drive = (level: S['drive']['level'], exposed = false) => ({ level, exposed }) as S['drive'];
+const base = (o: Partial<S> = {}): S => ({ phase: 'run', upcoming: null, drive: drive('cruise'), boss: null, bossIn: null, charge: 0, coverLeft: 0, rejoinLeft: 0, gunLevel: 1, ...o });
+const up = (level: S['drive']['level'], left: number) => ({ label: level, level, left, watts: null, rpm: null }) as NonNullable<S['upcoming']>;
+const names = (a: S, b: S) => rideCues(a, b).map(c => c.name);
+
+describe('squadron ride cues', () => {
+  it('is silent while nothing changes, and in the hangar', () => {
+    expect(names(base(), base())).toEqual([]);
+    expect(names(base({ phase: 'hangar' }), base({ phase: 'hangar', gunLevel: 3, bossIn: 8 }))).toEqual([]);
+    const held = base({ upcoming: up('push', 5), drive: drive('burn', true), bossIn: 3, charge: 100 });
+    expect(names(held, { ...held, upcoming: up('push', 4.9), bossIn: 2.9 })).toEqual([]);
+  });
+  it('announces a push or burn once, higher for a burn, and never a return to cruise', () => {
+    const push = rideCues(base(), base({ upcoming: up('push', 8) })), burn = rideCues(base(), base({ upcoming: up('burn', 8) }));
+    expect(push.map(c => c.name)).toEqual(['uiWake']);
+    expect(burn[0].pitch!).toBeGreaterThan(push[0].pitch!);
+    expect(names(base(), base({ upcoming: up('cruise', 8) }))).toEqual([]);
+    expect(names(base({ upcoming: up('push', 0.1) }), base({ upcoming: up('push', 8) }))).toEqual(['uiWake']);
+  });
+  it('marks each drive change', () => {
+    expect(names(base(), base({ drive: drive('push') }))).toEqual(['surge']);
+    expect(names(base({ drive: drive('push') }), base({ drive: drive('burn') }))).toEqual(['overdrive']);
+    expect(names(base({ drive: drive('burn') }), base({ drive: drive('push') }))).toEqual(['chime']);
+    expect(names(base({ drive: drive('burn') }), base())).toEqual(['chime']);
+  });
+  it('warns on exposure, flagships, Nova ready and arsenal growth', () => {
+    expect(names(base({ drive: drive('push') }), base({ drive: drive('push', true) }))).toEqual(['alarm']);
+    expect(names(base(), base({ bossIn: 8 }))).toEqual(['siren']);
+    expect(names(base({ bossIn: 0.1 }), base({ boss: { name: 'x', stage: 'y', hp: 1, maxHp: 1, left: 60 } }))).toEqual(['bossStart']);
+    expect(names(base({ charge: 99.9 }), base({ charge: 100 }))).toEqual(['railReady']);
+    expect(names(base({ charge: 100, coverLeft: 5 }), base({ charge: 100, coverLeft: 5 }))).toEqual([]);
+    expect(names(base(), base({ gunLevel: 2 }))).toEqual(['upgrade']);
+  });
+});

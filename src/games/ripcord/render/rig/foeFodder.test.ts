@@ -84,7 +84,7 @@ describe('fodder and breakables', () => {
     expect(gore.drops.some((d) => d.fluid === 5)).toBe(true); // wax
     expect(gore.drops.filter((d) => d.fluid === 6).length).toBeGreaterThan(10); // relic motes
     expect(litter.wisps.length).toBeGreaterThan(0);
-    expect(litter.rings.length).toBe(1);
+    expect(litter.rays.length).toBe(1);
     // positive baseline vs the drift: a gear thrown at the same moment falls much faster than a feather
     gore.spawnPiece('gear', 0, 2, 0, 0, 0);
     const gear = gore.pieces[gore.pieces.length - 1];
@@ -98,15 +98,15 @@ describe('fodder and breakables', () => {
     for (const p of gore.pieces) expect(p.y).toBeGreaterThanOrEqual(-1e-6);
   });
 
-  it('freezes smoke and the relic ring in hitstop', () => {
+  it('freezes smoke and the relic rays in hitstop', () => {
     const gore = new Gore();
     const litter = new Litter(gore);
     litter.kill(body(-3, { prop: 'reliquary' }), frame(0));
     run(gore, litter, 0, 0.1);
-    const age = litter.rings[0].age;
+    const age = litter.rays[0].age;
     expect(age).toBeGreaterThan(0);
     for (let t = 0.1 + 1 / 60; t < 0.2; t += 1 / 60) litter.advance(frame(t, [], 0.1));
-    expect(litter.rings[0].age).toBe(age);
+    expect(litter.rays[0].age).toBe(age);
   });
 
   it('lifts a near-black cutout (the crow) to a slate with a cool edge light', () => {

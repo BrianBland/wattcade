@@ -4,7 +4,7 @@
 // flashes its own silhouette white for one frame, holds a short hurt pose when a blade struck it, then dies its own
 // way through the gore world: rats burst into gears and springs, crows into feathers, imps snuff out in wax and
 // smoke, dolls lose their heads, novices are taken apart, beetles crack into bone chips; props shatter into their
-// keyed pieces that bounce on the platforms, and a reliquary bursts with a ring of relic light.
+// keyed pieces that bounce on the platforms, and a reliquary bursts with rays of relic light.
 import type { FodderKind, FoePlace, PropKind, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
 import { artEntry, hasArt, rawArt } from './foeArt';
@@ -132,19 +132,19 @@ type Dying = {
   struck: boolean;
 };
 type Wisp = { x: number; y: number; age: number; life: number; seed: number };
-type Ring = { x: number; y: number; age: number; life: number };
+type Ray = { x: number; y: number; age: number; life: number };
 
 /** The fodder and breakable deaths (one per renderer, beside the gore world it feeds). */
 export class Litter {
   dying: Dying[] = [];
   wisps: Wisp[] = [];
-  rings: Ring[] = [];
+  rays: Ray[] = [];
   motion = 1;
   private lastT = NaN;
   constructor(private gore: Gore) {}
 
   reset() {
-    this.dying.length = this.wisps.length = this.rings.length = 0;
+    this.dying.length = this.wisps.length = this.rays.length = 0;
     this.lastT = NaN;
   }
 
@@ -194,7 +194,7 @@ export class Litter {
     return e ? e.w / e.ref : 0.5;
   }
 
-  /** Step to the frame (wisps and rings freeze in hitstop; deaths resolve on frame time, like the gore world). */
+  /** Step to the frame (wisps and rays freeze in hitstop; deaths resolve on frame time, like the gore world). */
   advance(frame: RunFrame) {
     if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) {
       this.lastT = frame.t;
@@ -215,9 +215,9 @@ export class Litter {
       w.y += (0.75 - w.age * 0.3) * dt;
       w.x += Math.sin(w.age * 4 + w.seed) * 0.28 * dt;
     }
-    for (const r of this.rings) r.age += dt;
+    for (const r of this.rays) r.age += dt;
     if (this.wisps.length) this.wisps = this.wisps.filter((w) => w.age < w.life);
-    if (this.rings.length) this.rings = this.rings.filter((r) => r.age < r.life);
+    if (this.rays.length) this.rays = this.rays.filter((r) => r.age < r.life);
   }
 
   private resolve(d: Dying) {
@@ -261,8 +261,8 @@ export class Litter {
         G.spawnPuff('sparks2', [d.x, d.y + h * 0.8], 0.1, 0.22, 0, 'c', d.dir < 0);
       }
       if (p === 'reliquary') {
-        // the relic's light: a ring flares out and motes drift up and go out
-        if (this.motion > 0) this.rings.push({ x: cx, y: cy, age: 0, life: 0.34 });
+        // the relic's light: a burst of rays and motes that drift up and go out
+        if (this.motion > 0) this.rays.push({ x: cx, y: cy, age: 0, life: 0.34 });
         for (let i = 0; i < 22; i++) {
           const a = r() * Math.PI * 2;
           const sp = 1 + r() * 3;
@@ -354,7 +354,7 @@ export class Litter {
     if (this.wisps.length > 60) this.wisps.splice(0, this.wisps.length - 60);
   }
 
-  /** Dying bodies (white frame, hurt hold, prop shake), smoke and relic rings, in front of the actors. */
+  /** Dying bodies (white frame, hurt hold, prop shake), smoke and relic rays, in front of the actors. */
   drawFront(g: G, frame: RunFrame, u: number, toStage: ToStage) {
     g.imageSmoothingEnabled = false;
     for (const d of this.dying) {
@@ -385,18 +385,20 @@ export class Litter {
       g.fillRect(Math.round(sx), Math.round(sy), s, s);
     }
     g.globalAlpha = 1;
-    for (const r of this.rings) {
+    for (const r of this.rays) {
       const k = r.age / r.life;
       const [sx, sy] = toStage(r.x, r.y);
-      // a small broken ring of relic light (dashes, never a full circle: a thin closed ring reads as a reticle)
-      const R = (0.1 + 0.45 * (1 - (1 - k) ** 2)) * u;
+      // a burst of relic light: eight short rays flying out and thinning (never a ring: a closed or dashed circle
+      // hanging in the air reads as a reticle)
+      const R0 = (0.08 + 0.42 * (1 - (1 - k) ** 2)) * u,
+        len = Math.max(1, Math.round((1 - k) * 0.18 * u));
       g.globalAlpha = k < 0.5 ? 1 : k < 0.8 ? 0.66 : 0.33;
       g.fillStyle = k < 0.35 ? '#fff6dc' : k < 0.7 ? '#ffd86a' : '#a68cff';
-      const n = Math.max(12, Math.round(R * 6.3));
-      for (let i = 0; i < n; i++) {
-        if (i % 4 > 1) continue;
-        const a = (i / n) * Math.PI * 2 + k;
-        g.fillRect(Math.round(sx + Math.cos(a) * R), Math.round(sy + Math.sin(a) * R * 0.92), 1, 1);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        const c = Math.cos(a),
+          sn = Math.sin(a);
+        for (let j = 0; j < len; j++) g.fillRect(Math.round(sx + c * (R0 + j)), Math.round(sy + sn * (R0 + j)), 1, 1);
       }
     }
     g.globalAlpha = 1;

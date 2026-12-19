@@ -99,8 +99,8 @@ export function createBoss(num: Num) {
     pipesMax = num('bossPipes', 6, 3, 8, 1),
     windowS = num('bossWindowS', 6, 3, 10, 0.5),
     windowMult = num('bossWindowMult', 2.5, 1, 4, 0.1),
-    eliteWork = num('eliteArmorPerS', 0.022, 0.005, 0.06, 0.001),
-    eliteHit = num('eliteArmorPerHit', 0.006, 0, 0.03, 0.001);
+    eliteWork = num('eliteArmorPerS', 0.014, 0.005, 0.06, 0.001),
+    eliteHit = num('eliteArmorPerHit', 0.004, 0, 0.03, 0.001);
   let id: BossId | null = null;
   let phase: BossPhase = 'approach',
     phaseAt = 0,

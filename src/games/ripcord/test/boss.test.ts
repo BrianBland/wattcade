@@ -25,7 +25,7 @@ function stage(boss: BossId, rows: Array<[number, Pace, string?]>, index = 0, pi
   };
 }
 /** Ride a course through the boss module at 10 Hz with `on` deciding work on cue. */
-function ride(stages: Stage[], on: (t: number) => boolean, armor = () => 1) {
+function ride(stages: Stage[], on: (t: number) => boolean, armor = () => 1, strikes = false) {
   const course = makeCourse(stages);
   const boss = createBoss(num);
   const events: string[] = [];
@@ -36,6 +36,7 @@ function ride(stages: Stage[], on: (t: number) => boolean, armor = () => 1) {
     const input: BossInput = { t, dt, stage: at.stage, seg: at.seg, segSec: at.segSec, on: on(t), settling: at.segSec < 1, armor: armor(), dead: false, qualified: false };
     for (const e of boss.tick(input)) events.push(e.type);
     if (on(t) && boss.view()?.id === 'archbishop') hits += boss.hit(1, 0.01, t) > 0 ? 1 : 0;
+    else if (on(t) && strikes && t % 1 < dt) boss.hit(2, 0, t); // one pulse a second
   }
   return { boss, events, view: boss.view(), hits, end: boss.end(course.duration) };
 }
@@ -78,12 +79,12 @@ describe('RIPCORD bosses', () => {
   });
   it('elites take two phases, fall to steady work and flee scarred when unfinished', () => {
     const kennel = stage('kennelmaster', [[0, 'threshold'], [45, 'threshold']], 0, 'elite');
-    const won = ride([kennel], () => true);
+    const won = ride([kennel], () => true, () => 1, true);
     expect(won.events).toEqual(expect.arrayContaining(['boss-enter', 'boss-phase', 'boss-slain']));
     expect(won.view?.phase).toBe('slain');
     const half = ride([{ ...kennel, boss: 'ossuary-queen' }], (t) => t < 30);
     expect(half.end[0]?.type).toBe('boss-fled');
-    expect(half.boss.scars).toEqual([{ boss: 'ossuary-queen', mark: 'broken throne' }]);
+    expect(half.boss.scars).toEqual([{ boss: 'ossuary-queen', mark: 'cracked crown' }]);
     const idle = ride([{ ...kennel, boss: 'market-saint' }], () => false);
     expect(idle.view?.armor).toBe(1);
     expect(idle.boss.scars).toEqual([]); // nothing to show for an untouched elite

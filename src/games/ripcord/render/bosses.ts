@@ -499,7 +499,7 @@ function elite(g: G, x: number, y: number, s: State, v: View, k: number, motion:
   const hit = flashOf(s, motion, ['kill', 'spell', 'shadow']);
   const f: Tint = (c) => (hit > 0.6 ? '#fff6e6' : c);
   const second = v.phase === 'second';
-  begin(g, x + (fled > 0 ? fled * 70 : 0), y, k * 0.9);
+  begin(g, x + (fled > 0 ? fled * 70 : 0), y, k * 1.05);
   if (dead >= 0) {
     g.rotate(Math.min(1.3, dead * 2));
     g.globalAlpha *= Math.max(0, 1 - dead / 2.2);

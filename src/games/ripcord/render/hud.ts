@@ -7,7 +7,7 @@ import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly, colors } from './art';
 import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
-import { deckWash, disposeReelWorld, drawReelWorld, type HeroMark } from './reelWorld';
+import { deckWash, disposeReelWorld, drawReelWorld, haloDrive, type HeroMark } from './reelWorld';
 import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
 
 // RIPCORD's own HUD: two pixel-art bands and nothing over the world between them. The top bar holds
@@ -830,6 +830,21 @@ export function hudTime(state: Pick<State, 't' | 'reels'>, t: number): number {
   let out = Math.max(state.t, t);
   for (const r of state.reels ?? []) if (r && state.t < r.stop) out = Math.min(out, r.stop - 1e-4);
   return Math.max(state.t, out);
+}
+
+/**
+ * The reels' tease on the hero's halo (call before the world draws): the tint and the notch it
+ * ratchets to, read at the HUD's clock so the halo never lands before the deck does.
+ */
+export function teaseHalo(
+  opts: { haloTint: { c: readonly [number, number, number]; k: number } | null; haloTick: number },
+  state: State,
+  t: number,
+  motion: number,
+) {
+  const d = haloDrive({ ...state, t: hudTime(state, t) }, motion);
+  opts.haloTint = d.tint;
+  if (d.tick !== null) opts.haloTick = d.tick;
 }
 
 export function overlay(g: G, state: State, l: Layout, _power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {

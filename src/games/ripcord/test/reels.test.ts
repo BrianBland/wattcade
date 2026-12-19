@@ -56,6 +56,7 @@ describe('RIPCORD reel math', () => {
     expect(ticks[2] - ticks[1]).toBeLessThan(0.08);
   });
 
+
   it('crawls longer and slower when the reel can complete a set', () => {
     const lastThree = (stake: 0 | 3 | 4, d: number) => {
       const r = reel({ stop: 10 + d, land: runesFor(d, stake), stake });
@@ -308,10 +309,54 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
     const wins = { 0: { x: 0, y: 200, w: 30 }, 1: { x: 40, y: 200, w: 30 }, 2: { x: 80, y: 200, w: 30 } };
     const at = (age: number) => coinsOf(landingOf({ t: hit.stop + age, reels: [null, null, hit, null], slots })!, wins);
     const early = at(0.25);
-    expect(early.length).toBeGreaterThan(20);
+    expect(early.length).toBeGreaterThan(12);
     expect(early.every((c) => c.y < 200)).toBe(true); // up into the world band
     expect(at(0.25)).toEqual(early);
     expect(at(payoffS(2))).toEqual([]);
+    // Coins stay near the deck (a little way into the world band), and a bigger hand throws more, higher.
+    expect(Math.min(...early.map((c) => c.y))).toBeGreaterThan(200 - 120);
+    const pair = spun({ strip: ['Wolf'] });
+    const pairCoins = coinsOf(landingOf({ t: pair.stop + 0.25, reels: [null, null, pair, null], slots: ['Wolf', 'Storm', 'Wolf', 'Bell'] as Soul[] })!, wins);
+    expect(pairCoins.length).toBeGreaterThan(0);
+    expect(pairCoins.length).toBeLessThan(early.length / 2);
+  });
+  it('teases on the hero halo: tint and a notch per rune, a flash and motes on a set, grey on a miss', async () => {
+    const { landingOf } = await import('../render/reels');
+    const { haloDrive, motesOf, deckWashK, haloHoldS } = await import('../render/reelWorld');
+    const slots = ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[];
+    const hit = spun({ strip: ['Wolf'] });
+    const reels = [null, null, hit, null];
+    // Crawling: the halo glows the match's colour and ticks once per rune that passes.
+    const pt = passTimes(hit);
+    const a = haloDrive({ t: pt.at(-3)! - 0.01, reels, slots }, 1);
+    const b = haloDrive({ t: pt.at(-2)! + 0.01, reels, slots }, 1);
+    expect(a.tint?.k).toBeGreaterThan(0.5);
+    expect(a.tick).not.toBeNull();
+    expect(b.tick!).toBeGreaterThan(a.tick!);
+    // Reduced motion keeps the tint, drops the ratchet.
+    expect(haloDrive({ t: hit.stop - 0.3, reels, slots }, 0)).toMatchObject({ tick: null });
+    // Landed: ivory-hot teeth, then the soul colour lets go.
+    const land = haloDrive({ t: hit.stop + 0.01, reels, slots }, 1);
+    expect(land.tint!.k).toBe(1);
+    expect(land.tint!.c[2]).toBeGreaterThan(160); // Wolf gold pushed toward ivory
+    expect(haloDrive({ t: hit.stop + haloHoldS(2) + 0.02, reels, slots }, 1).tint).toBeNull();
+    // Motes burst off the halo, more for a bigger hand; none on a miss.
+    const L = landingOf({ t: hit.stop + 0.15, reels, slots })!;
+    const motes = motesOf(L, { x: 100, y: 100, r: 8 });
+    expect(motes.length).toBeGreaterThan(5);
+    expect(motes.every((m) => Math.hypot(m.x - 100, m.y - 100) < 60)).toBe(true);
+    const miss = spun({ strip: ['Bell'] });
+    const mreels = [null, null, miss, null];
+    const mslots = ['Wolf', 'Wolf', 'Bell', 'Storm'] as Soul[];
+    const mland = landingOf({ t: miss.stop + 0.1, reels: mreels, slots: mslots })!;
+    expect(motesOf(mland, { x: 0, y: 0, r: 8 })).toEqual([]);
+    expect(haloDrive({ t: miss.stop + 0.1, reels: mreels, slots: mslots }, 1).tint?.k).toBeGreaterThan(0);
+    // The deck wash rises over two frames and stays small (photosensitivity), bigger for a bigger set.
+    const w0 = deckWashK(landingOf({ t: hit.stop + 0.001, reels, slots }), 1);
+    const w1 = deckWashK(landingOf({ t: hit.stop + 0.08, reels, slots }), 1);
+    expect(w0).toBeLessThan(0.05);
+    expect(w1).toBeGreaterThan(w0);
+    expect(w1).toBeLessThan(0.35);
   });
   it('the HUD clock runs between ticks but never shows a landing before the sim', async () => {
     const { hudTime } = await import('../render/hud');

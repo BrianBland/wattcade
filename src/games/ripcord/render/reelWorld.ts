@@ -6,17 +6,16 @@ import type { Layout, Rect } from './layout';
 import { decidingOf, landingOf, payoffTier, type Landing } from './reels';
 import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 
-// The world answers the reels (deck-owned, drawn after both HUD bands, in art pixels on the same grid
-// as the stage and the deck). While the deciding reel crawls, the world falls into stepped darkness
-// round a spotlight on the hero, a thread of light in the match's colour runs from the reel up to his
-// halo, and a ring on the halo ratchets with every rune that clicks past, so the eye travels reel →
-// hero → reel. When a set lands: a streak fires from each matched window into the hero, his halo
-// rings out, coins and sparks of the soul's colour burst up out of the deck into the world band and
-// the world's edges glow; a triple, a quartet and a jackpot escalate. A miss snuffs the halo ring.
-// Flashes, coins and the streak scale with `motionScale` (reduced motion keeps the still glows).
+// The world answers the reels (deck-owned). Nothing is drawn from the HUD into the world: the tease
+// lives on the hero's own halo (`haloDrive` → `rigOptions.haloTint` / `haloTick`: its teeth glow in
+// the match's colour and ratchet a notch per rune) while the world falls back round him in dithered
+// steps (drawn here, after both HUD bands, on the stage's art grid; Run slows the world and leans the
+// camera in). When a set lands his halo flashes, spins and sheds soul-coloured motes (`motesOf`), and
+// coins and sparks burst a little way up out of the deck; a pair, a triple, a quartet and a jackpot
+// escalate. A miss greys the halo. Motes, coins and the ratchet scale with `motionScale`.
 
 type G = CanvasRenderingContext2D;
-/** The hero's hood in design units and the size of his backlight (renderer: from `heroFocus`). */
+/** The hero's hood in design units and a focus radius (renderer: from `heroFocus`). */
 export type HeroMark = { x: number; y: number; r: number };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const layer = new PixelLayer();
@@ -27,15 +26,14 @@ export function disposeReelWorld() {
 /** Seconds the payoff plays, by tier (1 pair … 4 jackpot quartet). */
 export const payoffS = (tier: number) => 0.7 + 0.18 * tier;
 /** Coins per matched window, by tier. */
-export const coinsPer = (tier: number) => 4 + 3 * tier;
+export const coinsPer = (tier: number) => [0, 3, 6, 9, 13][Math.max(0, Math.min(4, tier))];
 
 /** Is there anything for the world to show at this moment? (cheap; the HUD skips the layer otherwise). */
 export function worldActive(s: Pick<State, 't' | 'reels' | 'slots'>): boolean {
   if (decidingOf(s)) return true;
   const land = landingOf(s);
   if (!land) return false;
-  if (land.kind === 'hit') return land.age < payoffS(payoffTier(land));
-  return land.kind === 'miss' && land.age < 0.3;
+  return land.kind === 'hit' && land.age < payoffS(payoffTier(land));
 }
 
 /** A small deterministic stream per (reel, socket), so coins fly the same way on every replay. */
@@ -67,10 +65,11 @@ export function coinsOf(land: Landing, windows: Record<number, { x: number; y: n
     const at = a - 0.05 * rank;
     if (at < 0) return;
     for (let i = 0; i < n; i++) {
-      const life = 0.55 + 0.1 * tier + 0.15 * rnd();
+      const life = 0.5 + 0.1 * tier + 0.15 * rnd();
       const x0 = w.x + w.w * (0.2 + 0.6 * rnd());
-      const vx = (rnd() - 0.5) * (60 + 14 * tier);
-      const vy = -(105 + 70 * rnd() + 28 * tier);
+      const vx = (rnd() - 0.5) * (40 + 14 * tier);
+      // A pair hops out of the deck; a jackpot sprays a little way up into the world band.
+      const vy = -(62 + 40 * rnd() + 32 * tier);
       const grav = 300;
       const spin = rnd() * 4;
       const spark = i % 3 === 2;
@@ -89,43 +88,129 @@ export function coinsOf(land: Landing, windows: Record<number, { x: number; y: n
   return out;
 }
 
-/** Bresenham line of 1-px dots. `every` thins it into a dotted thread. */
-function lineArt(g: G, x0: number, y0: number, x1: number, y1: number, c: string, w = 1) {
-  x0 = Math.round(x0);
-  y0 = Math.round(y0);
-  x1 = Math.round(x1);
-  y1 = Math.round(y1);
-  const dx = Math.abs(x1 - x0),
-    dy = -Math.abs(y1 - y0),
-    sx = x0 < x1 ? 1 : -1,
-    sy = y0 < y1 ? 1 : -1;
-  let err = dx + dy;
-  g.fillStyle = c;
-  const off = Math.floor((w - 1) / 2);
-  for (let guard = 0; guard < 4000; guard++) {
-    g.fillRect(x0 - off, y0, w, 1);
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * err;
-    if (e2 >= dy) {
-      err += dy;
-      x0 += sx;
-    }
-    if (e2 <= dx) {
-      err += dx;
-      y0 += sy;
+/* ------------------------------------------------------------------ the halo */
+
+const rgbOf = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+const mixRgb = (a: readonly number[], b: readonly number[], k: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * k)) as [number, number, number];
+const IVORY = rgbOf(ivory);
+/** A missed tease snuffs the halo toward dead iron. */
+const DEAD = rgbOf(IRON[3]);
+
+/** What the hero's halo shows for the reels this frame: a tint (or none) and the notch count it ratchets to. */
+export type HaloDrive = { tint: { c: [number, number, number]; k: number } | null; tick: number | null };
+
+/** How long a landing plays on the halo: a flash, a fast ratchet, then the soul colour fades (by tier). */
+export const haloHoldS = (tier: number) => 0.28 + 0.1 * tier;
+/** Notches the halo spins on a landing, by tier: the bigger the hand, the more it turns. */
+export const haloSpin = (tier: number) => 1 + tier;
+/** Seconds between the landing ratchet's notches. */
+const SPIN_STEP = 0.045;
+
+/**
+ * The tease lives on the hero's own halo, not on lines from the HUD. While the deciding reel crawls,
+ * its teeth glow in the match's colour, brighter on each rune that clicks past, and it ratchets a
+ * notch per rune. A set landing flashes the teeth ivory and spins the halo `haloSpin(tier)` notches
+ * (the motes are `motesOf`); a missed tease greys the halo to dead iron. Pure (tested): the renderer
+ * copies it into `rigOptions.haloTint` / `haloTick` before the world draws. `tick` is null when the
+ * halo should keep its own idle clicks. Reduced motion keeps the tint and drops the ratchet.
+ */
+export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: number): HaloDrive {
+  const dec = decidingOf(s);
+  const land = landingOf(s);
+  if (land?.kind === 'hit' && land.soul) {
+    const tier = payoffTier(land);
+    const a = land.age;
+    const hold = haloHoldS(tier);
+    if (a >= 0 && a < hold) {
+      const c = rgbOf(colors[land.soul]);
+      // Two frames of ivory-hot teeth, then the soul colour, then let go.
+      const hot = clamp01(1 - a / 0.07);
+      const k = a < hold * 0.5 ? 1 : 1 - (a - hold * 0.5) / (hold * 0.5);
+      const spun = Math.min(haloSpin(tier), Math.floor(a / SPIN_STEP) + 1);
+      return { tint: { c: mixRgb(c, IVORY, 0.65 * hot), k }, tick: motion ? land.reel.id * 64 + 40 + spun : null };
     }
   }
+  if (land?.kind === 'miss' && land.age >= 0 && land.age < 0.4) return { tint: { c: DEAD, k: 1 - land.age / 0.4 }, tick: null };
+  if (dec && !dec.landed) {
+    const c = rgbOf(colors[dec.reel.match as Soul]);
+    const pulse = tickPulse(dec.reel, s.t);
+    // Lifted toward ivory so the teeth are the brightest soul colour on him, hotter on each tick.
+    return { tint: { c: mixRgb(c, IVORY, 0.2 + 0.4 * pulse.k), k: dec.d * (0.8 + 0.2 * pulse.k) }, tick: motion ? dec.reel.id * 64 + Math.min(39, pulse.n) : null };
+  }
+  return { tint: null, tick: null };
 }
-function ringArt(g: G, cx: number, cy: number, r: number, c: string) {
-  g.fillStyle = c;
-  const r2o = (r + 0.5) ** 2,
-    r2i = (r - 0.5) ** 2;
-  const R = Math.ceil(r) + 1;
-  for (let y = -R; y <= R; y++)
-    for (let x = -R; x <= R; x++) {
-      const d = x * x + y * y;
-      if (d <= r2o && d > r2i) g.fillRect(Math.round(cx) + x, Math.round(cy) + y, 1, 1);
+
+export type Mote = { x: number; y: number; head: boolean; alpha: number };
+/** Motes the halo sheds on a landing, by tier (a pair sheds a few, a jackpot a crown of them). */
+export const motesPer = (tier: number) => [0, 5, 9, 13, 18][Math.max(0, Math.min(4, tier))];
+/**
+ * Soul-coloured motes bursting off the halo when a set lands, in art px about the halo centre: a ring
+ * thrown outward that slows and drifts up, blinking out. Pure (tested): depends only on the landing.
+ */
+export function motesOf(land: Landing, halo: { x: number; y: number; r: number }): Mote[] {
+  if (land.kind !== 'hit' || land.age < 0) return [];
+  const tier = payoffTier(land);
+  const n = motesPer(tier);
+  const rnd = stream(land.reel.id * 613 + 29);
+  const out: Mote[] = [];
+  const a = land.age;
+  for (let i = 0; i < n; i++) {
+    const ang = ((i + 0.5 * rnd()) / n) * Math.PI * 2;
+    const life = 0.32 + 0.07 * tier + 0.12 * rnd();
+    const v = (34 + 22 * rnd()) * (1 + 0.18 * tier);
+    if (a > life) {
+      rnd();
+      continue;
     }
+    // Thrown out fast, dragged to a stop (exponential), drifting up as they cool.
+    const drag = 7;
+    const dist = (v / drag) * (1 - Math.exp(-drag * a));
+    const r0 = halo.r * (0.8 + 0.3 * rnd());
+    const q = a / life;
+    out.push({
+      x: halo.x + Math.cos(ang) * (r0 + dist),
+      y: halo.y + Math.sin(ang) * (r0 + dist) * 0.8 - 22 * a * a,
+      head: q < 0.45,
+      alpha: q < 0.7 ? 1 : Math.floor(a * 30) % 2 ? 0.35 : 1,
+    });
+  }
+  return out;
+}
+
+/**
+ * Embers the halo gives off while the deciding reel crawls: a few soul-coloured sparks rising off its
+ * teeth and swaying, and a pair popping sideways on every rune that clicks past (art px, pure).
+ */
+export function embersOf(s: Pick<State, 't' | 'reels'>, halo: { x: number; y: number; r: number }): Mote[] {
+  const dec = decidingOf(s);
+  if (!dec || dec.landed) return [];
+  const t = s.t;
+  const n = dec.reel.stake === 4 ? 6 : 4;
+  const out: Mote[] = [];
+  const period = 0.7;
+  for (let i = 0; i < n; i++) {
+    const ph = (t / period + i / n + dec.reel.id * 0.37) % 1;
+    const cyc = Math.floor(t / period + i / n + dec.reel.id * 0.37);
+    const rnd = stream(dec.reel.id * 131 + i * 17 + cyc * 7919);
+    // Born on the upper rim of the halo, rising and swaying, fading out.
+    const ang = Math.PI * (1.1 + 0.8 * rnd());
+    const x0 = halo.x + Math.cos(ang) * halo.r,
+      y0 = halo.y + Math.sin(ang) * halo.r * 0.8;
+    const rise = (12 + 8 * rnd()) * ph;
+    out.push({
+      x: x0 + Math.sin(ph * 6 + i) * 1.5,
+      y: y0 - rise,
+      head: ph < 0.35,
+      alpha: (ph < 0.7 ? 1 : Math.floor(t * 30 + i) % 2 ? 0.35 : 1) * dec.d,
+    });
+  }
+  const pulse = tickPulse(dec.reel, t);
+  if (pulse.k > 0) {
+    const q = 1 - pulse.k;
+    for (const side of [-1, 1])
+      out.push({ x: halo.x + side * (halo.r + 1 + 6 * q), y: halo.y - 2 * q - 1, head: q < 0.5, alpha: dec.d });
+  }
+  return out;
 }
 
 const ticks = new WeakMap<Reel, number[]>();
@@ -142,37 +227,79 @@ function tickPulse(r: Reel, t: number): { k: number; n: number } {
   return { k: clamp01(1 - (t - last) / 0.12), n };
 }
 
+/* ------------------------------------------------------------------ the dim */
+
+/** 4×4 Bayer thresholds: a density d lights the cells below d·16. */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const patterns = new Map<number, CanvasPattern | null>();
+function dither(g: G, n: number): CanvasPattern | null {
+  if (patterns.has(n)) return patterns.get(n)!;
+  let pat: CanvasPattern | null = null;
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = c.height = 4;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = '#06030c';
+      for (let i = 0; i < 16; i++) if (BAYER[i] < n) x.fillRect(i % 4, i >> 2, 1, 1);
+      pat = g.createPattern(c, 'repeat');
+    }
+  }
+  patterns.set(n, pat);
+  return pat;
+}
+
 /**
- * Stepped darkness over the world band with an elliptical spotlight on (cx, cy): three hard bands
- * (art px rows), alpha `out` beyond the last.
+ * The world falls back round the hero in ordered-dither steps (art px, the stage's own grid): clear
+ * inside the first ellipse, then 2/16, 4/16, 6/16 and half of the pixels go dark, `k` their opacity.
  */
-function spotlight(g: G, band: Rect, cx: number, cy: number, rx: number, ry: number, out: number) {
-  const radii = [1, 1.4, 1.9];
-  const alpha = [0, out * 0.35, out * 0.65, out];
+function spotlight(g: G, band: Rect, cx: number, cy: number, rx: number, ry: number, k: number) {
+  const radii = [1, 1.18, 1.38, 1.6];
+  const dens = [0, 2, 4, 6, 8];
+  const pats = dens.map((n) => (n ? dither(g, n) : null));
+  if (pats.some((p, i) => i > 0 && !p)) return;
+  g.globalAlpha = k;
   for (let y = Math.floor(band.y); y < band.y + band.h; y++) {
     const dy = y + 0.5 - cy;
-    // Half widths of each ellipse on this row (-1 when the row misses it).
-    const hw = radii.map((k) => {
-      const q = 1 - (dy / (ry * k)) ** 2;
-      return q > 0 ? rx * k * Math.sqrt(q) : -1;
+    const hw = radii.map((m) => {
+      const q = 1 - (dy / (ry * m)) ** 2;
+      return q > 0 ? rx * m * Math.sqrt(q) : -1;
     });
-    for (let b = 3; b >= 0; b--) {
-      // Band b spans outside ellipse b-1 (or everything for b=3) and inside ellipse b (b<3).
-      const inner = b === 0 ? -1 : hw[b - 1];
-      const outer = b === 3 ? Infinity : hw[b];
-      if (alpha[b] <= 0 || outer < 0) continue;
-      g.fillStyle = 'rgba(6,3,12,' + alpha[b].toFixed(3) + ')';
+    for (let b = 4; b >= 1; b--) {
+      const inner = hw[b - 1];
+      const outer = b === 4 ? Infinity : hw[b];
+      if (outer < 0) continue;
+      g.fillStyle = pats[b]!;
       const L = outer === Infinity ? band.x : Math.round(cx - outer),
-        Rr = outer === Infinity ? band.x + band.w : Math.round(cx + outer);
-      if (inner < 0) g.fillRect(L, y, Rr - L, 1);
+        R = outer === Infinity ? band.x + band.w : Math.round(cx + outer);
+      if (inner < 0) g.fillRect(L, y, R - L, 1);
       else {
         const il = Math.round(cx - inner),
           ir = Math.round(cx + inner);
         g.fillRect(L, y, il - L, 1);
-        g.fillRect(ir, y, Rr - ir, 1);
+        g.fillRect(ir, y, R - ir, 1);
       }
     }
   }
+  g.globalAlpha = 1;
+}
+
+/** Motes as pixel sparks: an ivory head with a soul-coloured tail while young, a soul pixel after. */
+function motes(p: G, list: readonly Mote[], c: string) {
+  for (const m of list) {
+    p.globalAlpha = m.alpha;
+    const x = Math.round(m.x),
+      y = Math.round(m.y);
+    p.fillStyle = IRON[0];
+    p.fillRect(x - 1, y, 1, 1);
+    p.fillStyle = m.head ? ivory : c;
+    p.fillRect(x, y, 1, 1);
+    if (m.head) {
+      p.fillStyle = c;
+      p.fillRect(x, y + 1, 1, 1);
+    }
+  }
+  p.globalAlpha = 1;
 }
 
 /** Draw the world's answer to the reels (after the HUD bands). No-op when nothing is happening. */
@@ -186,117 +313,27 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
   const art = (r: Rect): Rect => ({ x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k });
   const band = { x: 0, y: Math.round(l.world.top * k), w: W, h: Math.round(l.world.bottom * k) - Math.round(l.world.top * k) };
   const h = hero ? { x: hero.x * k, y: hero.y * k, r: Math.max(5, hero.r * k) } : null;
-  // His halo sits behind the hood: about 0.4 of the backlight's radius.
-  const halo = h ? { x: h.x, y: h.y - 0.15 * h.r, r: Math.max(5, Math.round(0.42 * h.r)) } : null;
-  const t = s.t;
+  // His halo sits behind the hood.
+  const halo = h ? { x: h.x, y: h.y - 0.15 * h.r, r: Math.max(4, Math.round(0.42 * h.r)) } : null;
   const dec = decidingOf(s);
   const land = landingOf(s);
   if (dec) {
-    const d = dec.d;
-    const match = dec.reel.match as Soul;
-    const c = colors[match];
-    const pulse = dec.landed ? { k: 0, n: 0 } : tickPulse(dec.reel, t);
-    // The world falls back round a spotlight on the hero (no hero on stage: a plain stepped vignette).
-    if (h) spotlight(p, band, h.x, h.y + 0.7 * h.r, 2.4 * h.r, 2.7 * h.r, 0.56 * d);
-    else spotlight(p, band, W / 2, band.y + band.h / 2, W * 0.36, band.h * 0.5, 0.42 * d);
-    if (!dec.landed && halo) {
-      // A thread of light from the deciding reel's top bezel to his halo, beating on each tick.
-      const win = art(l.reels[dec.index]);
-      const sx = win.x + win.w / 2,
-        sy = win.y - 3;
-      p.globalAlpha = d * (0.22 + 0.3 * pulse.k);
-      lineArt(p, sx, sy, halo.x, halo.y, c, 3);
-      p.globalAlpha = d * (0.55 + 0.45 * pulse.k);
-      lineArt(p, sx, sy, halo.x, halo.y, mix(c, ivory, 0.35));
-      if (motion) {
-        // Motes ride the thread up into the world.
-        for (let i = 0; i < 3; i++) {
-          const q = (t * 1.4 + i / 3) % 1;
-          const mx = sx + (halo.x - sx) * q,
-            my = sy + (halo.y - sy) * q;
-          p.globalAlpha = d * (1 - q * 0.5);
-          p.fillStyle = ivory;
-          p.fillRect(Math.round(mx), Math.round(my), 2, 1);
-        }
-      }
-      // His halo takes the match's colour: a ring and eight teeth that ratchet a notch per rune.
-      const rr = halo.r;
-      p.globalAlpha = d * (0.5 + 0.5 * pulse.k);
-      ringArt(p, halo.x, halo.y, rr, c);
-      p.globalAlpha = d * 0.3 * (0.5 + 0.5 * pulse.k);
-      ringArt(p, halo.x, halo.y, rr + 2, c);
-      p.globalAlpha = d;
-      const turn = motion ? (pulse.n * Math.PI) / 8 : 0;
-      for (let i = 0; i < 8; i++) {
-        const a = turn + (i / 8) * Math.PI * 2;
-        const tx = Math.round(halo.x + Math.cos(a) * (rr + 1)),
-          ty = Math.round(halo.y + Math.sin(a) * (rr + 1));
-        p.fillStyle = IRON[0];
-        p.fillRect(tx - 1, ty - 1, 3, 3);
-        p.fillStyle = pulse.k > 0.5 ? ivory : c;
-        p.fillRect(tx - 1, ty - 1, 2, 2);
-      }
-    }
-    p.globalAlpha = 1;
+    // The world falls back round the hero in dithered steps (no hero on stage: a plain vignette).
+    // A wide vignette leaning toward him (never an iris round him: review iter 3, discs and circles):
+    // only the stage's edges and corners fall into the dither.
+    const cx = h ? Math.max(0.38 * W, Math.min(0.62 * W, h.x)) : W / 2;
+    const cy = h ? band.y + band.h * 0.5 + 0.35 * (h.y - (band.y + band.h * 0.5)) : band.y + band.h / 2;
+    spotlight(p, band, cx, cy, W * 0.34, band.h * 0.42, 0.9 * dec.d);
+    if (halo && motion && !dec.landed) motes(p, embersOf(s, halo), colors[dec.reel.match as Soul]);
   }
-  if (land?.kind === 'miss' && halo && land.age < 0.3) {
-    // A miss snuffs the halo ring: it greys and shrinks away.
-    const q = land.age / 0.3;
-    p.globalAlpha = 1 - q;
-    ringArt(p, halo.x, halo.y, Math.max(2, Math.round(halo.r * (1 - 0.5 * q))), IRON[4]);
-    p.globalAlpha = 1;
-  }
-  if (land?.kind === 'hit' && land.soul) {
+  if (land?.kind === 'hit' && land.soul && motion) {
     const tier = payoffTier(land);
-    const a = land.age;
     const c = colors[land.soul];
-    const life = payoffS(tier);
-    const wins: Record<number, Rect> = {};
-    for (const i of land.sockets) wins[i] = art(l.reels[i]);
-    // The world's edges glow the set's colour, stronger and longer as the set grows.
-    const fade = clamp01(1 - a / (0.4 + 0.12 * tier)) * (motion ? 1 : 0.5);
-    if (fade > 0) {
-      const bands = [0.6, 0.34, 0.16].map((x) => x * fade * (0.7 + 0.1 * tier));
-      bands.forEach((al, j) => {
-        p.globalAlpha = al;
-        p.fillStyle = j === 0 ? mix(c, ivory, 0.3) : c;
-        const o = j * 2,
-          th = 2;
-        p.fillRect(band.x, band.y + o, band.w, th);
-        p.fillRect(band.x, band.y + band.h - o - th, band.w, th);
-        p.fillRect(band.x + o, band.y, th, band.h);
-        p.fillRect(band.x + band.w - o - th, band.y, th, band.h);
-      });
-      p.globalAlpha = 1;
-    }
-    if (motion && halo) {
-      // A streak fires from each matched window into the hero; his halo rings out when they arrive.
-      land.sockets.forEach((i, rank) => {
-        const w = wins[i];
-        const at = a - 0.05 * rank;
-        if (at < 0 || at > 0.2) return;
-        const q = (at / 0.2) ** 1.6;
-        const sx = w.x + w.w / 2,
-          sy = w.y - 2;
-        const hx = sx + (halo.x - sx) * q,
-          hy = sy + (halo.y - sy) * q;
-        const tq = Math.max(0, q - 0.3);
-        p.globalAlpha = 0.9;
-        lineArt(p, sx + (halo.x - sx) * tq, sy + (halo.y - sy) * tq, hx, hy, c, 2);
-        p.fillStyle = ivory;
-        p.fillRect(Math.round(hx) - 1, Math.round(hy) - 1, 3, 3);
-      });
-      const ra = a - 0.2;
-      if (ra >= 0 && ra < 0.35) {
-        const q = ra / 0.35;
-        p.globalAlpha = 1 - q;
-        ringArt(p, halo.x, halo.y, Math.round(halo.r * (1.2 + (1.4 + 0.4 * tier) * q)), c);
-        ringArt(p, halo.x, halo.y, Math.round(halo.r * (1 + (1.4 + 0.4 * tier) * q)), ivory);
-      }
-      p.globalAlpha = 1;
-    }
-    if (motion && a < life) {
-      // Coins and sparks burst up out of the deck into the world.
+    if (halo) motes(p, motesOf(land, halo), c);
+    if (land.age < payoffS(tier)) {
+      const wins: Record<number, Rect> = {};
+      for (const i of land.sockets) wins[i] = art(l.reels[i]);
+      // Coins and sparks burst up out of the deck a little way into the world band (never toward him).
       for (const coin of coinsOf(land, wins)) {
         p.globalAlpha = coin.alpha;
         const x = Math.round(coin.x),
@@ -319,22 +356,28 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
         p.fillStyle = coin.spin === 0 ? ivory : mix(c, ivory, 0.5);
         p.fillRect(cx, y, 1, 1);
       }
-      p.globalAlpha = 1;
     }
+    p.globalAlpha = 1;
   }
   layer.blit(g, 0, 0, W / k, H / k);
 }
 
 /**
- * The deck brightens on a hit (an additive wash of the set's colour, screen-res but flat), never
- * dims. Returns the wash strength for tests.
+ * The deck brightens on a hit (an additive wash of the set's colour over the deck only, flat), never
+ * dims. It rises over two frames and stays under a third of the deck's light, so the frame's mean
+ * luminance never jumps (photosensitivity: ≤ ~25 % per frame). Returns the wash strength for tests.
  */
+export function deckWashK(land: Landing | null, motion: number): number {
+  if (!land || land.kind !== 'hit' || !land.soul || land.age < 0) return 0;
+  const tier = payoffTier(land);
+  const rise = clamp01(land.age / 0.07);
+  const fall = clamp01(1 - land.age / (0.3 + 0.06 * tier));
+  return rise * fall * (0.12 + 0.045 * tier) * (motion ? 1 : 0.4);
+}
 export function deckWash(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layout, motion: number): number {
   const land = landingOf(s);
-  if (!land || land.kind !== 'hit' || !land.soul) return 0;
-  const tier = payoffTier(land);
-  const k = clamp01(1 - land.age / (0.3 + 0.06 * tier)) * (0.22 + 0.06 * tier) * (motion ? 1 : 0.4);
-  if (k <= 0) return 0;
+  const k = deckWashK(land, motion);
+  if (k <= 0 || !land?.soul) return 0;
   g.save();
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = k;

@@ -5,7 +5,7 @@ import { layout, tapAction, type Layout } from './layout';
 import { ivory } from './art';
 import { RipAudio } from './audio';
 import { JuiceCamera } from './juice';
-import { overlay, offerOf, bannerOf, disposeHud, type HudState } from './hud';
+import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
@@ -265,6 +265,8 @@ export class Renderer implements GameRenderer {
       tease: decidingOf(s)?.d ?? 0,
       hold: this.rite.holding(t),
     })));
+    // Deck's tease lives on the hero's halo (soul tint, a notch per rune, a flash on the landing).
+    teaseHalo(rigOptions, state, t, this.motion);
     this.drawWorld(g, state, frame, view, dpr, j.flash);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);

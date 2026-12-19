@@ -36,6 +36,11 @@ describe('sound cues', () => {
     expect(soundCues({ ...quiet, mega: 500 }, { ...quiet, mega: 500 })).not.toContain('megaRamp');
     expect(soundCues(quiet, { ...quiet, gliding: true })).toContain('glide');
     expect(soundCues({ ...quiet, gliding: true }, { ...quiet, gliding: true })).not.toContain('glide');
+    // a plain crash is a crash; a leap hazard hit (crash + scorch on the same tick) sizzles instead
+    expect(soundCues(quiet, { ...quiet, crashAt: 99 })).toContain('crash');
+    const hit = soundCues(quiet, { ...quiet, crashAt: 99, scorchAt: 99 });
+    expect(hit).toContain('scorch');
+    expect(hit).not.toContain('crash');
   });
   it('beds: the rocket follows power, the wind speed, and the music follows the layer', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, simOpts: { tour: 'quick' }, seed: 3 });

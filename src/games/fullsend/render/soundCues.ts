@@ -7,7 +7,7 @@ export type Cue =
   | 'land' | 'landHard' | 'perfect' | 'clean' | 'crash' | 'launch' | 'moonShot' | 'arrive' | 'edge' | 'reentry'
   | 'splash' | 'breach' | 'ring' | 'star' | 'smash' | 'roar' | 'rumble' | 'snap' | 'caught' | 'tick' | 'go'
   | 'medal' | 'miss' | 'pace' | 'charge' | 'pb' | 'jetOn' | 'jetWeak' | 'fork' | 'forkPick' | 'menuMove' | 'menuPick' | 'trick'
-  | 'flip' | 'megaRamp' | 'glide';
+  | 'flip' | 'megaRamp' | 'glide' | 'scorch';
 
 type S = FullSendSnapshot;
 
@@ -25,7 +25,9 @@ export function soundCues(a: S | null, b: S): Cue[] {
     else if (b.landGrade === 'good') out.push('clean');
     out.push(b.landImpact > 12 ? 'landHard' : 'land');
   }
-  if (b.crashAt !== a.crashAt) out.push('crash');
+  // a leap hazard hit (SCORCHED) sizzles instead of the generic crash
+  if (b.scorchAt !== a.scorchAt && b.scorchAt > 0) out.push('scorch');
+  else if (b.crashAt !== a.crashAt) out.push('crash');
   if (b.toTier && b.toTier !== a.toTier) {
     out.push(b.toTier === 'sea' ? 'edge' : b.toTier === 'moon' ? 'moonShot' : b.fromTier === 'sea' ? 'breach' : 'launch');
   }

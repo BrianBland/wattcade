@@ -13,7 +13,7 @@ const STOCK: Partial<Record<Cue, [SfxName, number, number?]>> = {
   snap: ['screech', 0.4, 0.6], caught: ['hurt', 0.6], tick: ['count', 0.6], go: ['go', 0.7], medal: ['milestone', 0.6], miss: ['deny', 0.4],
   jetOn: ['ignite', 0.5], jetWeak: ['deny', 0.25, 0.8], fork: ['bell', 0.35], forkPick: ['uiTick', 0.5], menuMove: ['uiMove', 0.5], menuPick: ['uiSelect', 0.6],
   trick: ['whoosh', 0.35, 1.6], pace: ['chime', 0.4, 1.5], charge: ['ignite', 0.8, 0.8], pb: ['reward', 0.55, 1.1],
-  flip: ['railReady', 0.6], megaRamp: ['surge', 0.5, 0.8], glide: ['windGust', 1, 1.2],
+  flip: ['railReady', 0.6], megaRamp: ['surge', 0.5, 0.8], glide: ['windGust', 1, 1.2], scorch: ['flame', 0.6, 0.8],
 };
 
 type Layer = MusicLayer;
@@ -36,7 +36,7 @@ export class FullSendSound {
   private prev: FullSendSnapshot | null = null;
   private bus: GainNode | null = null; private lp: BiquadFilterNode | null = null; private layer: Layer | null = null; private step = 0; private nextAt = 0;
 
-  private ringRun = 0; private ringT = -99;
+  private ringRun = 0; private ringT = -99; private noise: AudioBuffer | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
 
   update(s: FullSendSnapshot, running: boolean): void {
@@ -62,7 +62,8 @@ export class FullSendSound {
         this.ringT = s.t;
         play('pickup', { vol: 0.5, pitch: 1.2 * Math.pow(2, RING_LADDER[this.ringRun] / 12), jitter: 0 });
       } else if (st) play(st[0], { vol: st[1], pitch: (st[2] ?? 1) * (b.muffled ? 0.8 : 1), minGapS: c === 'smash' ? 0.05 : c === 'star' ? 0.06 : undefined });
-      else if (c === 'land' || c === 'landHard') this.thud(c === 'landHard' ? 0.35 : 0.15);
+      if (c === 'land' || c === 'landHard') this.thud(c === 'landHard' ? 0.35 : 0.15);
+      else if (c === 'scorch') this.sizzle();
     }
     this.music(b.music, running, b.musicLp);
   }
@@ -74,6 +75,21 @@ export class FullSendSound {
     o.type = 'sine'; o.frequency.setValueAtTime(110 * pj, t); o.frequency.exponentialRampToValueAtTime(40 * pj, t + 0.18);
     e.gain.setValueAtTime(vol * vj, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
     o.connect(e); e.connect(g.out); o.start(t); o.stop(t + 0.22);
+  }
+
+  /** A hiss that fizzles out under the flame burst: high-passed noise, falling cutoff, budgeted. */
+  private sizzle() {
+    const g = sfxGraph(); if (!g || !claimAudioVoice(0.6)) return;
+    const c = g.ctx, t = c.currentTime;
+    if (!this.noise || this.noise.sampleRate !== c.sampleRate) {
+      this.noise = c.createBuffer(1, Math.floor(c.sampleRate * 0.6), c.sampleRate);
+      const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), e = c.createGain();
+    src.buffer = this.noise; f.type = 'highpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(1800, t + 0.55);
+    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.18, t + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.58);
+    src.connect(f); f.connect(e); e.connect(g.out); src.start(t); src.stop(t + 0.6);
   }
 
   private music(layer: Layer, running: boolean, lpHz: number) {
@@ -118,5 +134,5 @@ export class FullSendSound {
     this.bus = null; this.lp = null; this.layer = null;
   }
 
-  dispose(): void { if (this.idle) clearTimeout(this.idle); stopVoices('fullsend.'); this.stopMusic(); }
+  dispose(): void { if (this.idle) clearTimeout(this.idle); stopVoices('fullsend.'); this.stopMusic(); this.noise = null; }
 }

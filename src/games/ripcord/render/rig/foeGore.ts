@@ -69,8 +69,10 @@ type Body = {
   /** a loose puppet part (dismembered): the cutout it came from and the part's index */
   art?: string;
   part?: number;
+  /** bloodless (porcelain, bone, wax, wood): no spurt, no smear where it lands */
+  dry?: boolean;
 };
-type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean };
+type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean; drift?: boolean };
 type Drop = { x: number; y: number; vx: number; vy: number; c: string; fluid: number; age: number; big: boolean };
 type Decal = { solid: number; x: number; y: number; w: number; c: string; drip: number; vert?: boolean };
 type Puff = { name: FxName; x: number; y: number; age: number; life: number; scale: number; angle: number; pivot: FxPivot; flip: boolean };
@@ -101,7 +103,14 @@ const FLUID: readonly (readonly string[])[] = [
   ['#8af8fb', '#ff8cbc', '#ffd86a', '#a68cff'],
   ['#887d98', '#5c5272', '#b8aec6', '#3c344e'],
   ['#fff1a6', '#ebb853', '#ffffff', '#ffd27a'],
+  // 5 wax (a candle imp): splashes and sets on the floor
+  ['#f4e6c4', '#e0c890', '#fff6dc', '#c9a86a'],
+  // 6 relic motes (a reliquary bursting): drift down slowly and go out
+  ['#ffe9a6', '#d6bbff', '#ffffff', '#a68cff'],
 ];
+/** Fluid indices beyond blood/oil (FLUID rows). */
+export const WAX = 5,
+  MOTES = 6;
 
 let rngState = 1;
 const rnd = () => {
@@ -217,6 +226,59 @@ export class Gore {
       this.addPiece({ ...pieceClass(bit), v: 0, x: foe.x + foe.facing * 0.18, y: foe.y + spec.mid, vx: dir * (2.5 + rnd() * 2) + k * 0.8, vy: 3.5 + rnd() * 2, a: k * 0.4, va: k * (8 + rnd() * 10), age: 0, rest: false });
     }
     if (this.motion > 0) this.puff('sparks2', [foe.x + foe.facing * 0.18, foe.y + spec.mid], 0.12, 0.42, 0, 'c', dir < 0);
+  }
+
+  // ---- spawners for other dying things (fodder and breakables: foeFodder.ts) ----
+  /** A gore piece: a procedural bit or a cutout name (prop shards), thrown from (x, y) (world units, y up). */
+  spawnPiece(bit: PieceName, x: number, y: number, vx: number, vy: number, va: number, v = 0) {
+    this.addPiece({ ...pieceClass(bit), v, x, y, vx, vy, a: rnd() * 6.28, va, age: 0, rest: false });
+  }
+  /** A drop of a FLUID row (0 blood, 1 oil, 2 glass, 3 dust, 4 gold, WAX, MOTES). */
+  spawnDrop(x: number, y: number, vx: number, vy: number, fluid: number, big = false) {
+    this.addDrop(x, y, vx, vy, fluid, big);
+  }
+  spawnPuff(name: FxName, at: readonly [number, number], life: number, scale: number, angle = 0, pivot: FxPivot = 'c', flip = false) {
+    if (this.motion > 0) this.puff(name, at, life, scale, angle, pivot, flip);
+  }
+  /** A loose puppet part of a cutout, its centroid at (x, y), tumbling. `dry`: it does not bleed. */
+  spawnPart(art: string, part: number, x: number, y: number, vx: number, vy: number, va: number, facing: 1 | -1, o: { oil?: boolean; dry?: boolean; r?: number; spurt?: number } = {}) {
+    this.bodies.push({
+      look: 'hound',
+      pose: { anim: 'dead', f: 0, armor: false, id: 0 },
+      angle: 0,
+      side: 1,
+      midY: 0,
+      face: o.oil ? M.oil : M.blood,
+      x,
+      y,
+      vx,
+      vy,
+      a: 0,
+      va,
+      facing,
+      r: o.r ?? 0.08,
+      age: 0,
+      spurt: o.dry ? 0 : (o.spurt ?? 0.3),
+      rest: false,
+      bump: 0,
+      dir: vx >= 0 ? 1 : -1,
+      weight: 1,
+      armor: false,
+      px: 0,
+      py: 0,
+      art,
+      part,
+      ...(o.dry ? { dry: true } : {}),
+    });
+    this.trimBodies();
+  }
+  /** Seeds the gore's random stream (deterministic debris per body). */
+  seed(n: number) {
+    rngState = n | 1;
+  }
+  /** The gore's random stream in [0, 1). */
+  rand() {
+    return rnd();
   }
 
   /** True while this foe's body is still whole on screen (flashing or recoiling). */
@@ -502,7 +564,7 @@ export class Gore {
     // cull what fell out of the world or scrolled far behind
     this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
-    this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.age > 0.9));
+    this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.fluid !== WAX && d.age > (d.fluid === MOTES ? 1.4 : 0.9)));
     this.decals = this.decals.filter((d) => d.x > left);
     this.puffs = this.puffs.filter((p) => p.age < p.life);
   }
@@ -520,7 +582,7 @@ export class Gore {
       b.age += h;
       b.bump += h;
       if (b.pop) continue;
-      if (b.spurt > 0) {
+      if (b.spurt > 0 && !b.dry) {
         b.spurt -= h;
         // fountain out of the cut face, rotating with the half (a launched heavy bleeds from its wound)
         if (rnd() < (b.whole ? 0.5 : 0.75)) {
@@ -563,7 +625,7 @@ export class Gore {
           b.vx *= 0.6;
           b.va *= 0.5;
           if (speed > 3) this.impact(b, b.x, fl.top, fl.id, false, speed);
-          else for (let i = 0; i < 3; i++) this.addDrop(b.x, b.y - b.r + 0.02, (rnd() - 0.5) * 3, 1 + rnd() * 2, b.face === M.oil ? 1 : 0, true);
+          else if (!b.dry) for (let i = 0; i < 3; i++) this.addDrop(b.x, b.y - b.r + 0.02, (rnd() - 0.5) * 3, 1 + rnd() * 2, b.face === M.oil ? 1 : 0, true);
           if (b.whole && b.chop && speed > 6) {
             this.breakWhole(b, bi);
             continue;
@@ -588,7 +650,14 @@ export class Gore {
     for (const p of this.pieces) {
       if (p.rest) continue;
       p.age += h;
-      p.vy -= GRAV * h;
+      if (p.drift) {
+        // a feather: air drag, a slow sway down, rocking like a leaf
+        p.vy = Math.max(-1.1, p.vy - GRAV * 0.14 * h);
+        p.vx *= Math.exp(-2.6 * h);
+        if (p.vy > 0) p.vy *= Math.exp(-3 * h);
+        p.x += Math.sin(p.age * 6 + p.v) * 0.55 * h;
+        p.va = Math.cos(p.age * 5 + p.v) * 3;
+      } else p.vy -= GRAV * h;
       const px = p.x,
         py = p.y;
       const r = p.r * 0.6;
@@ -623,8 +692,8 @@ export class Gore {
     }
     for (const d of this.drops) {
       d.age += h;
-      d.vy -= GRAV * h * (d.fluid === 3 ? 0.3 : d.fluid === 4 ? 0.6 : 1);
-      if (d.fluid === 3) {
+      d.vy -= GRAV * h * (d.fluid === 3 ? 0.3 : d.fluid === 4 ? 0.6 : d.fluid === MOTES ? 0.12 : 1);
+      if (d.fluid === 3 || d.fluid === MOTES) {
         d.vx *= 0.96;
         d.vy *= 0.96;
       }
@@ -635,7 +704,7 @@ export class Gore {
       if (Math.abs(d.vx) > 1) {
         const wall = wallAt(level, d.x, d.y, d.y);
         if (wall && wall.top > d.y + 0.03) {
-          if (d.fluid <= 1) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
+          if (d.fluid <= 1 || d.fluid === WAX) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
           d.age = 99;
           continue;
         }
@@ -644,7 +713,7 @@ export class Gore {
       if (d.vy < 0) {
         const fl = floorUnder(level, d.x, py + 0.01);
         if (fl && d.y <= fl.top) {
-          if (d.fluid <= 1) this.splat(fl.id, d.x, fl.top, d.c, d.big);
+          if (d.fluid <= 1 || d.fluid === WAX) this.splat(fl.id, d.x, fl.top, d.c, d.big);
           d.age = 99; // consumed
         }
       }
@@ -658,6 +727,10 @@ export class Gore {
     const big = b.whole || speed > 6;
     const fluid = b.face === M.oil ? 1 : 0;
     const c = FLUID[fluid][0];
+    if (b.dry) {
+      if (this.motion > 0 && (b.whole || speed > 6)) this.puff('dust1', [x, y], 0.3, 0.26, 0, 'b', b.dir < 0);
+      return;
+    }
     if (wall) {
       for (let i = 0; i < (big ? 4 : 2); i++) this.splat(solid, x, y + (rnd() - 0.5) * 0.4, c, i === 0);
       for (let i = 0; i < 4; i++) this.splat(solid, x, y + (rnd() - 0.3) * 0.5, FLUID[fluid][1], false, true);
@@ -744,7 +817,7 @@ export class Gore {
   private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
     const [sx, sy] = toStage(b.x, b.y);
     if (b.part !== undefined && b.art) {
-      const ps = partSprite(b.art, b.part, u, 'plain', true, b.face === M.oil);
+      const ps = partSprite(b.art, b.part, u, 'plain', !b.dry, b.face === M.oil);
       if (ps) {
         g.save();
         g.translate(Math.round(sx), Math.round(sy));
@@ -857,11 +930,11 @@ export class Gore {
 }
 
 /** Physics class of a piece: radius from the cutout size (or the procedural box), rolling, heavy. */
-function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean; heavy: boolean } {
+function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean; heavy: boolean; drift: boolean } {
   const e = artEntry(bit);
   const pb = procOf(bit);
   const r = e ? (Math.max(e.w, e.h) / e.ref) * 0.5 : BIT_R[pb];
-  return { bit, r, rolls: ROLLS.has(pb) && !bit.startsWith('bit'), heavy: HEAVY.has(pb) || bit.startsWith('shield') || bit === 'houndHead' };
+  return { bit, r, rolls: ROLLS.has(pb) && !bit.startsWith('bit'), heavy: HEAVY.has(pb) || bit.startsWith('shield') || bit === 'houndHead', drift: pb === 'feather' };
 }
 /** The textured half when the cutout is loaded, else the procedural one. */
 export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: number; side: 1 | -1; face: number }, u: number) {

@@ -44,6 +44,31 @@ const BODY_SHEETS = {
     },
   },
 };
+// Fodder (48, presentation-only small fry the hero cuts through between sim foes): idle row over the hop/attack row.
+BODY_SHEETS['48-fodder.png'] = {
+  cols: [0, 260, 500, 650, 820, 1065, 1280],
+  rows: [0, 350, 720],
+  sprites: {
+    rat: { col: 0, h: 0.5 },
+    crow: { col: 1, h: 0.5 },
+    imp: { col: 2, h: 0.62 },
+    doll: { col: 3, h: 0.66 },
+    beetle: { col: 4, h: 0.42 },
+    novice: { col: 5, h: 0.64, flip: true },
+  },
+};
+// Breakables (49): per prop its sheet cell [x0, y0, x1, y1] and the intact prop's height in world units. The largest
+// component is the intact prop (`<name>`); the other big ones are its broken pieces (`<name>-p0..`) at the same scale.
+const PROPS = {
+  urn: [[0, 0, 330, 340], 0.56],
+  candelabra: [[330, 0, 630, 340], 0.78],
+  crate: [[630, 0, 960, 340], 0.56],
+  reliquary: [[960, 0, 1280, 340], 0.5],
+  skulls: [[0, 340, 330, 720], 0.62],
+  lantern: [[330, 340, 630, 720], 0.5],
+  pew: [[630, 340, 960, 720], 0.6],
+  gargoyle: [[960, 340, 1280, 720], 0.66],
+};
 // Elites (concept 19, one pose each): kennelmaster with his hounds, the ossuary queen on her throne, the foundry
 // abbot, the many-armed market saint.
 const ELITES = {
@@ -340,6 +365,19 @@ async function run(file, job) {
           const bh = Math.max(...keep.map((q) => q.y1)) - Math.min(...keep.map((q) => q.y0)) + 1;
           make(name, keep, (len * job.ref) / Math.max(bw, bh), false);
         }
+      if (job.props)
+        for (const [name, [[x0, y0, x1, y1], h]] of Object.entries(job.props)) {
+          const inCell = comps.filter((q) => q.n > 4 && q.cx >= x0 && q.cx < x1 && q.cy >= y0 && q.cy < y1).sort((p, q) => q.n - p.n);
+          if (!inCell.length) continue;
+          const intact = inCell[0];
+          const scale = (h * job.ref) / (intact.y1 - intact.y0 + 1);
+          make(name, [intact], scale, false);
+          inCell
+            .slice(1)
+            .filter((q) => q.n >= 150)
+            .slice(0, 7)
+            .forEach((q, i) => make(`${name}-p${i}`, [q], scale, false));
+        }
       return outs;
     },
     { url, job, REF },
@@ -364,6 +402,7 @@ try {
       const ref = file.startsWith('46') ? 48 : REF;
       save(await run(file, { parts, ref }), ref);
     }
+    save(await run('49-breakables.png', { props: PROPS, ref: REF }), REF);
     writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
     console.log(Object.keys(manifest.sprites).length, 'sprites ->', OUT);
   }

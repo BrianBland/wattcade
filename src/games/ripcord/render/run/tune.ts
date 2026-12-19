@@ -58,9 +58,9 @@ export const PX = 3;
 /** Blade reach (u) in front of the hero's feet at contact. */
 export const REACH = 1.15;
 
-/** Presentation-only fodder and breakables (run/fodder.ts) on the run. Off until Impact's drawFoe draws the
- *  `fodder`/`prop` looks and planStrikes cuts them (that commit flips it); tests turn it on per director. */
-export const FODDER = false;
+/** Presentation-only fodder and breakables (run/fodder.ts) on the run (Impact's foeFodder.ts draws the `fodder`/`prop`
+ *  looks and deaths, planStrikes gives them light swings); tests can still set it per director. */
+export const FODDER = true;
 /** The reel tease (Deck's deciding reel crawling): the world's speed and the camera's push on the hero, at full
  *  motion (both × motionScale). */
 export const TEASE_SLOW = 0.6;

@@ -8,10 +8,13 @@
 //   ?boss=1&idle=1                     the Archbishop unhurt: idle → rear (telegraph) → toll loop
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
+//   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
+//                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
 import type { FoePlace, FoeReaction, Level, LevelChunk, RunFrame, Solid, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 import type { Kind } from '../src/games/ripcord/sim/types';
 import { drawFoe, drawFoeFx } from '../src/games/ripcord/render/rig';
-import { gore } from '../src/games/ripcord/render/rig/foe';
+import { gore, litter } from '../src/games/ripcord/render/rig/foe';
+import type { FodderKind, PropKind } from '../src/games/ripcord/render/run/types';
 import { loadFoeArt } from '../src/games/ripcord/render/rig/foeArt';
 if (!q0().get('procedural')) await loadFoeArt();
 function q0() { return new URLSearchParams(location.search); }
@@ -255,6 +258,40 @@ function bossFrame(t: number) {
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+// ---------- fodder: Run's presentation-only bodies ----------
+const FODDER: FodderKind[] = ['rat', 'crow', 'imp', 'doll', 'beetle', 'novice'];
+const PROPS: PropKind[] = ['urn', 'candelabra', 'crate', 'reliquary', 'skulls', 'lantern', 'pew', 'gargoyle'];
+const FLOOP = 2.6;
+function fodderFrame(t: number) {
+  const foes: FoePlace[] = [];
+  const strikes: Strike[] = [];
+  const loop = Math.floor(t / FLOOP);
+  const lt = t - loop * FLOOP;
+  const one = (i: number, x: number, y: number, extra: { fodder?: FodderKind; prop?: PropKind }, air = false) => {
+    const id = -(1 + i + loop * 100);
+    const die = 1.3 + i * 0.09;
+    const struck = i % 3 !== 2;
+    const prop = !!extra.prop;
+    let r: FoeReaction = prop ? 'idle' : lt < 0.9 ? 'advance' : 'attack';
+    let rs = prop ? lt : lt < 0.9 ? lt : lt - 0.9;
+    let fx = x - (prop ? 0 : Math.min(lt, die) * 0.5),
+      fy = y + (air ? 0.9 - Math.min(lt, die) * 0.35 : 0);
+    let vx = prop ? 0 : -3,
+      vy = air ? -1.5 : 0;
+    if (lt >= die) {
+      r = 'dead';
+      rs = lt - die;
+      vx = struck ? 7 * Math.cos(-0.3) + 1.5 : 6;
+      vy = struck ? 7 * Math.sin(-0.3) + 2.5 : 4;
+    }
+    if (struck) strikes.push({ id: -id, kind: i % 2 ? 'sweep' : 'cleave', startAt: loop * FLOOP + die - 0.12, contactAt: loop * FLOOP + die, endAt: loop * FLOOP + die + 0.4, weight: 1, victims: [id] });
+    foes.push({ id, kind: prop ? 'masonry' : 'monk', x: fx, y: fy, solidId: 0, facing: -1, reaction: r, reactionS: rs, vx, vy, ...extra } as FoePlace);
+  };
+  FODDER.forEach((k, i) => one(i, 0.6 + i * 1.9, 3.3, { fodder: k }, k === 'crow'));
+  PROPS.forEach((p, i) => one(6 + i, 0.2 + i * 1.6 + (i >= 2 ? 0.9 : 0) + (i >= 5 ? 0.6 : 0), 0, { prop: p }));
+  return { foes, strikes: strikes.filter((st) => st.startAt <= t) };
+}
+
 // ---------- loop ----------
 type Win = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __frames?: number; __perf?: unknown };
 const w = window as unknown as Win;
@@ -269,8 +306,20 @@ function render() {
     w.__frames = (w.__frames ?? 0) + 1;
     return;
   }
+  if (q.get('fodder') === '1') {
+    const fr = fodderFrame(t);
+    drawWorld({ ...frameAt(t, fr.foes, fr.strikes), hero: { x: -3, y: 0, vx: 4, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 } });
+    present();
+    w.__frames = (w.__frames ?? 0) + 1;
+    return;
+  }
   if (q.get('perf')) {
     const { foes, strikes } = perfFrame(t);
+    if (q.get('fodder') === 'perf') {
+      const fr = fodderFrame(t);
+      foes.push(...fr.foes);
+      strikes.push(...fr.strikes);
+    }
     drawWorld(frameAt(t, foes, strikes));
     costs.push(fxMs);
     if (costs.length > 600) costs.shift();
@@ -282,6 +331,7 @@ function render() {
     const loop = Math.floor(t / LOOP);
     if (loop !== lastLoop) {
       gore.reset();
+      litter.reset();
       lastLoop = loop;
     }
     const { foes, strikes } = showcase(lt);

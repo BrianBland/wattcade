@@ -31,7 +31,9 @@ export type Bit =
   | 'bar'
   | 'wheel'
   | 'frame'
-  | 'eye';
+  | 'eye'
+  | 'feather'
+  | 'wax';
 
 /** Box half-size in units (the painter draws inside ±r). */
 export const BIT_R: Record<Bit, number> = {
@@ -61,6 +63,8 @@ export const BIT_R: Record<Bit, number> = {
   wheel: 0.11,
   frame: 0.2,
   eye: 0.03,
+  feather: 0.07,
+  wax: 0.035,
 };
 /** Rolls along the floor (rings, wheels) instead of tumbling to rest. */
 export const ROLLS: ReadonlySet<Bit> = new Set(['halo', 'cyanHalo', 'wheel', 'gear']);
@@ -210,6 +214,14 @@ export function paintBit(p: Pix, bit: Bit, a: number, v = 0): void {
       return;
     case 'eye':
       p.next({ shade: 'glow', rim: false }).oval(M.eye, 0, 0, 0.025, 0.025);
+      return;
+    case 'feather':
+      // a crow's flight feather: slate vane, a pale quill so it reads on the dark stage
+      p.next({ shade: 'flat', lift: 0.25 }).poly(M.iron, ...pts(a, -0.07, 0.0, -0.03, -0.022, 0.05, -0.012, 0.07, 0.0, 0.03, 0.02, -0.04, 0.016));
+      p.line(M.lilac, 3, ...R(-0.065, 0.0, a), ...R(0.06, 0.0, a));
+      return;
+    case 'wax':
+      p.next({ lift: 0.25 }).oval(M.cream, 0, 0, 0.035, 0.024 + (v % 2) * 0.008, a);
       return;
   }
 }

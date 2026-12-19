@@ -2,7 +2,7 @@
 // are rasterised once per stage scale (`u`) into small canvases and reused. Bounded; `releaseFoeSprites()` frees all.
 import { BIT_R, paintBit, type Bit } from './foeBits';
 import { paintFoe, type Look, type Pose } from './foeKinds';
-import { rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
+import { liftOf, rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
 import { M, Pix } from './foePix';
 import { partsOf } from './foeParts';
 
@@ -108,7 +108,7 @@ export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Spr
   const key = `A|${name}|${mode}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const r = resample(raw, u / raw.ref, mode);
+  const r = resample(raw, u / raw.ref, mode, true, liftOf(name));
   return remember(key, { c: canvasRGBA(r.data, r.w, r.h), ax: r.ax, ay: r.ay, w: r.w, h: r.h });
 }
 
@@ -173,7 +173,7 @@ export function partSprite(name: string, i: number, u: number, mode: ArtMode = '
   const hit = cache.get(key) as PartSprite | undefined;
   if (hit) return hit;
   const scale = u / raw.ref;
-  const r = resample(raw, scale, mode);
+  const r = resample(raw, scale, mode, true, liftOf(name));
   const { w: W, h: H } = r;
   const pad = 1;
   const p = parts[i];

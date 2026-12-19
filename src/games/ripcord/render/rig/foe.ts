@@ -9,12 +9,15 @@ import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
 import { drawPuppet, flailPose, hurtPose } from './foePuppet';
+import { drawFodderRig, isFodder, Litter } from './foeFodder';
 
 type G = CanvasRenderingContext2D;
 /** Optional extras Run may attach to a placement (structural, no seam change needed). */
 type Extra = { armor?: boolean; ally?: boolean };
 
 export const gore = new Gore();
+/** Fodder and breakable deaths (they feed the gore world). */
+export const litter = new Litter(gore);
 type Track = { reaction: FoePlace['reaction']; seen: number; armor?: boolean };
 const tracks = new Map<number, Track>();
 let motion = 1;
@@ -23,6 +26,7 @@ let motion = 1;
 export function setFoeMotion(m: number) {
   motion = m;
   gore.motion = m;
+  litter.motion = m;
 }
 
 const fps: Partial<Record<string, number>> = { hound: 16, brute: 9, wraith: 8, cage: 10 };
@@ -54,6 +58,16 @@ function snap(g: G) {
 
 /** Draw one foe at the origin (feet), `u` art px per world unit, y down. */
 export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): void {
+  if (isFodder(foe)) {
+    // Run's fodder and breakables: their own cutouts and deaths (a body first seen long dead is not replayed)
+    const tr = tracks.get(foe.id);
+    if (!tr || tr.reaction !== foe.reaction) {
+      if (foe.reaction === 'dead' && (tr || foe.reactionS < 0.2)) litter.kill(foe, frame);
+      tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t });
+    } else tr.seen = frame.t;
+    if (foe.reaction === 'dead') return;
+    if (drawFodderRig(g, foe, frame, u, motion)) return;
+  }
   const look = lookOf(foe.kind, foe.id);
   const spec = SPECS[look];
   const ex = foe as FoePlace & Extra;
@@ -390,13 +404,18 @@ function drawLocalHalves(g: G, foe: FoePlace, frame: RunFrame, u: number) {
 export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, layer: 'back' | 'front'): void {
   if (layer === 'back') {
     gore.advance(frame);
+    litter.advance(frame);
     gore.drawBack(g, frame, u, toStage);
-  } else gore.drawFront(g, frame, u, toStage);
+  } else {
+    gore.drawFront(g, frame, u, toStage);
+    litter.drawFront(g, frame, u, toStage);
+  }
 }
 
 /** Free caches and the gore world (renderer unmount). */
 export function releaseFoes(): void {
   releaseFoeSprites();
   gore.reset();
+  litter.reset();
   tracks.clear();
 }

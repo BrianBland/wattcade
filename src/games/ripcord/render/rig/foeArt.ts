@@ -123,6 +123,10 @@ export function releaseFoeArt() {
 const OUTLINE = [14, 8, 24];
 const RIM_TOP = [255, 214, 236];
 const RIM_BACK = [255, 140, 200];
+/** The edge light on a lifted near-black body: cool moonlight, brighter than the rose rim. */
+const RIM_COOL = [196, 208, 255];
+/** Cutouts too dark to read with the rose rim alone (lifted and given the cool edge). */
+export const liftOf = (name: string) => name.startsWith('crow');
 const GOLD = [
   [42, 20, 6],
   [112, 64, 26],
@@ -143,6 +147,7 @@ export function resample(
   scale: number,
   mode: ArtMode = 'plain',
   outline = true,
+  lift = false,
 ): { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number } {
   const pad = outline ? 1 : 0;
   const ow = Math.max(1, Math.round(r.w * scale)),
@@ -199,6 +204,12 @@ export function resample(
         R = 122 + (R - 128) * 1.16;
         G = 120 + (G - 128) * 1.16;
         B = 124 + (B - 128) * 1.12;
+        if (lift) {
+          // a near-black body (the crow) is lifted to a cool slate so its feathers read on a dark stage
+          R = 40 + R * 1.1;
+          G = 40 + G * 1.12;
+          B = 58 + B * 1.2;
+        }
       } else if (mode === 'ally') {
         const L = (R * 0.3 + G * 0.59 + B * 0.11) / 255;
         const c = GOLD[Math.min(4, Math.floor(L * 5.5))];
@@ -228,8 +239,8 @@ export function resample(
           }
           continue;
         }
-        const m = back ? 0.5 : 0.32;
-        const R = back ? RIM_BACK : RIM_TOP;
+        const m = lift ? (back ? 0.72 : 0.6) : back ? 0.5 : 0.32;
+        const R = lift ? RIM_COOL : back ? RIM_BACK : RIM_TOP;
         o[k] += (R[0] - o[k]) * m;
         o[k + 1] += (R[1] - o[k + 1]) * m;
         o[k + 2] += (R[2] - o[k + 2]) * m;

@@ -11,7 +11,7 @@ describe('RIPCORD', () => {
   for (const scenario of scenarios)
     it(scenario.name, () => {
       const run = runHeadless({ game, ...scenario });
-      expect(run.simMinutes).toBe(12);
+      expect(run.simMinutes).toBe(scenario.minutes);
       expect(scenario.assert(run.summary, run.stats, run)).toEqual([]);
     });
   it('uses local and drafted odds, excludes the discard and bounds echoes', () => {

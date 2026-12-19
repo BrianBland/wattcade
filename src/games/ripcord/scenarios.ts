@@ -1,4 +1,5 @@
 import type { HeadlessResult } from '../../core/headless';
+import { surgeCount } from './sim/course';
 
 type Run = Pick<HeadlessResult, 'isOver' | 'mixerCommands' | 'events'>;
 type Summary = HeadlessResult['summary'];
@@ -11,10 +12,10 @@ type Scenario = {
   assert(s: Summary, stats: HeadlessResult['stats'], run: Run): string[];
 };
 
-function ride(s: Summary, run: Run, fail: string[], fights = true) {
-  if (!run.isOver) fail.push('Ride did not end at 12 minutes');
+function ride(s: Summary, run: Run, fail: string[], fights = true, minutes: 12 | 20 | 32 | 45 = 12) {
+  if (!run.isOver) fail.push('Ride did not end at ' + minutes + ' minutes');
   if (!run.mixerCommands.some((c) => c.mode === 'resistance')) fail.push('Missing resistance');
-  if (run.events.filter((e) => e.type === 'ripcord-finish').length !== 3) fail.push('Wrong finish count');
+  if (run.events.filter((e) => e.type === 'ripcord-finish').length !== surgeCount(minutes)) fail.push('Wrong finish count');
   if (fights && (!s.kills || !s.score)) fail.push('No combat');
 }
 
@@ -89,4 +90,30 @@ const firstRide: Scenario = {
   },
 };
 
-export const scenarios: Scenario[] = [...riders, ...pilots, firstRide];
+// The directed rides (simOpts.minutes). Every finish is a surge on top of a work window: the
+// follow-cue rider earns each one, riders who ignore the cue earn none.
+const directed = ([20, 32, 45] as const).flatMap((minutes) =>
+  ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((script) => ({
+    name: 'ride' + minutes + '-' + script,
+    script,
+    seed: 3,
+    minutes,
+    simOpts: { minutes },
+    assert(s: Summary, _stats: HeadlessResult['stats'], run: Run) {
+      const fail: string[] = [];
+      ride(s, run, fail, script !== 'idle', minutes);
+      if (script === 'follow-cue') {
+        if (s.surges !== surgeCount(minutes)) fail.push('Earned ' + s.surges + ' of ' + surgeCount(minutes) + ' surges');
+        if (s.archbishop !== 'Slain') fail.push('Archbishop ' + s.archbishop);
+      } else if (script === 'mash') {
+        // Random 2 s efforts sometimes do hold a surge's watts and rpm; they never hold them all.
+        if (Number(s.surges) >= surgeCount(minutes)) fail.push('Mashing earned every surge');
+      } else if (s.surges || s.captures || s.archbishop === 'Slain') fail.push('Free bonus');
+      if (script === 'idle' && (s.score || s.awakenings)) fail.push('Idle rewards');
+      if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
+      return fail;
+    },
+  })),
+);
+
+export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed];

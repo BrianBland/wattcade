@@ -541,6 +541,32 @@ describe('RIPCORD run: blade meets victim', () => {
     }
   });
 
+  it('keeps the hero in the left-centre third with the road ahead open (real sim moments)', () => {
+    // iter4: the follow spring's lag let him drift to 0.39-0.49 of the width, half the screen behind him; the follow
+    // now leads by his speed, so he sits at 0.30-0.36 and the frame's middle sits low in the band.
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    let simT = 0;
+    const xs: number[] = [];
+    for (const at of [180, 560, 1003, 1760]) {
+      s.step(Math.round((at - simT) * 30));
+      simT = at + 6;
+      const d = createDirector();
+      for (let i = 0; i < 6 * 30; i++) {
+        s.step(1);
+        const st = s.sim.snapshot() as State;
+        const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+        if (i < 30) continue; // the cold start settles
+        xs.push(project(f.camera, view, f.hero.x, f.hero.y)[0] / view.w);
+      }
+    }
+    xs.sort((a, b) => a - b);
+    expect(xs[Math.floor(xs.length / 2)]).toBeLessThan(0.36);
+    expect(xs.filter((x) => x >= 0.22 && x <= 0.42).length / xs.length).toBeGreaterThan(0.9);
+  });
+
   it('hitstop holds the camera still', () => {
     const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: 3 };
     const cam = new RunCamera();

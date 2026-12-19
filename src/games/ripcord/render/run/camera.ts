@@ -36,9 +36,15 @@ export type CamInput = {
 /** Margins (u) the hero keeps from the band's bottom and top edges. */
 const FOOT_M = 0.32,
   HEAD_M = 0.3;
-/** Screen fraction the hero sits at, at rest and at full speed. */
-const HERO_AT = 0.34,
-  HERO_AT_FAST = 0.24;
+/** Screen fraction the hero sits at, at rest and at full speed: the left-centre third, with the road ahead open. The
+ *  follow leads by his smoothed speed (the spring's lag), so he really sits there (he drifted to 0.39-0.49 before). */
+const HERO_AT = 0.36,
+  HERO_AT_FAST = 0.3;
+/** The follow spring's rate (1/s); its steady lag at speed v is v / FOLLOW_K. */
+const FOLLOW_K = 6;
+/** Where the middle of the shot sits in the band (0 top, 1 bottom): a little low, so the hero plays in the darker
+ *  stage band under the far plate's bright sky (Paint's play band, NOTES.md). */
+export const FOCUS_AT = 0.6;
 /** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
 const HERO_MIN = 0.14;
 /** Hero height plus the hood/halo above it (u). */
@@ -92,8 +98,11 @@ export class RunCamera {
   private last: Camera | null = null;
   /** The shake offset the hitstop froze on (the whole frame holds, the jolt included). */
   private held: { x: number; y: number } | null = null;
+  /** The hero's speed, smoothed (dashes and knocks are spikes), for the follow's lead. */
+  private vs = 0;
 
   reset() {
+    this.vs = 0;
     this.cold = true;
     this.last = null;
     this.held = null;
@@ -148,7 +157,8 @@ export class RunCamera {
     // Horizontal: the hero left of centre, further left (more of the road ahead) the faster he goes.
     const fast = Math.max(0, Math.min(1, (p.speed - 4) / 9));
     const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
-    let tx = h.x + (0.5 - at) * viewW;
+    this.vs = this.cold ? Math.max(0, h.vx) : damp(this.vs, Math.max(-4, Math.min(14, h.vx)), 3, p.dt);
+    let tx = h.x + (0.5 - at) * viewW + this.vs / FOLLOW_K;
     // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left. A floor as well as
     // a target: the follow spring lags ~1 u at a run, which left the Archbishop's right side (and the bell it swings
     // out there) off screen half the time.
@@ -156,7 +166,7 @@ export class RunCamera {
     tx = Math.max(tx, bossFloor);
     // Vertical: the middle of what must be held, nudged so the hero sits a little below centre.
     const mid = (lo + hi) / 2;
-    const focusAt = v.top + band * 0.56;
+    const focusAt = v.top + band * FOCUS_AT;
     let ty = mid + (focusAt - v.bottom / 2) / zoom;
     // Keep the hero and his goal inside, the hero first.
     const [a0, a1] = yRange(zoom, v, lo, hi);
@@ -171,7 +181,7 @@ export class RunCamera {
       this.y = ty;
       this.cold = false;
     }
-    this.x = Math.max(damp(this.x, tx, 6, p.dt), bossFloor);
+    this.x = Math.max(damp(this.x, tx, FOLLOW_K, p.dt), bossFloor);
     this.y = damp(this.y, ty, h.grounded ? 4 : 3, p.dt);
     // Hard limits: the hero never leaves the band, nor the screen sideways.
     this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);

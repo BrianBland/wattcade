@@ -7,7 +7,7 @@ import { createMinimapCache, drawBoxlessMinimap } from './minimap';
 import { BIOME_BANNER_DUR_S, biomeBannerSpec, drawBiomeBanner, type BiomeBannerState } from './biomeBanner';
 import { drawBossTelegraph, drawHeroEffortFx } from './combatFx';
 import { DungeonSound } from './sound';
-import { JuiceEngine, activeBuffs } from './juice';
+import { JuiceEngine, activeBuffs, invulnAlpha } from './juice';
 import { TILE, type World } from '../sim/world';
 import { ELEMENT_COLORS, RARITY_COLORS, SLOTS, type Weapon } from '../sim/loot';
 import { BOSS_ART, anim, heroPalette, sprite, sprite2, type AnimState } from './sprites';
@@ -390,7 +390,7 @@ export function createRenderer(): GameRenderer {
   let reducedMotion = false;
   return {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
-      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; reducedMotion = isReducedMotion(c.profile); void loadArt();
+      color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
       hudOcclusions = c.insets?.occlusions;
       canvas = document.createElement('canvas');
       canvas.style.cssText = 'width:100%;height:100%;display:block;background:#07060b;touch-action:none';
@@ -676,7 +676,7 @@ export function createRenderer(): GameRenderer {
             const trailAlpha = p.bulletTime ? 0.45 : p.phantom ? 0.28 : 0.3;
             drawHero32(gg, px - Math.cos(s.aim.angle) * TS * trailDist, py, { angle: s.aim.angle, moving: true, t: t - 0.08, stance: s.archetype.chassis, hurt: false, weapon: s.weapon, kick: 0, alpha: trailAlpha, ...hKit });
           }
-          drawHero32(gg, px, py + bob, { angle: s.aim.angle, moving: p.moving, t, stance: s.archetype.chassis, hurt: p.hurt < 0.08, weapon: s.weapon, kick, alpha: p.invuln && Math.floor(t * 12) % 2 ? 0.45 : 1, ...hKit });
+          drawHero32(gg, px, py + bob, { angle: s.aim.angle, moving: p.moving, t, stance: s.archetype.chassis, hurt: p.hurt < 0.08, weapon: s.weapon, kick, alpha: p.invuln ? invulnAlpha(t, reducedMotion) : 1, ...hKit });
           if (p.shield > 0.5) {
             const shFrac = Math.min(1, p.shield / Math.max(1, p.maxHp * 0.25));
             pixelRing(gg, p.x * TS, p.y * TS - 8, TS * (0.58 + Math.sin(t * 6) * 0.03), '#66e0ff', true, 0.72, shFrac);
@@ -872,7 +872,7 @@ export function createRenderer(): GameRenderer {
       }
       if(s.curse){gg.fillStyle=s.curse.color+'12';gg.fillRect(0,0,W,H);}
       if (p.hurt < 0.3 || (p.hp > 0 && p.hp < p.maxHp * 0.35)) {
-        const lowA = p.hp < p.maxHp * 0.35 ? 0.16 + 0.14 * Math.sin(t * 7) : 0;
+        const lowA = p.hp < p.maxHp * 0.35 ? 0.16 + (reducedMotion ? 0.06 : 0.14 * Math.sin(t * 7)) : 0; // steady rim, no throb, under reduced motion
         const hurtA = p.hurt < 0.3 ? 0.28 : 0;
         gg.save();
         gg.globalAlpha = Math.max(lowA, hurtA);

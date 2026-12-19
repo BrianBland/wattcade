@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
-import { JuiceEngine, KILL_POP_WINDOW_S, REDUCED_FLASH } from '../render/juice';
+import { JuiceEngine, KILL_POP_WINDOW_S, REDUCED_FLASH, invulnAlpha } from '../render/juice';
 import type { DungeonSnapshot } from '../sim/types';
 
 function baseSnap(): DungeonSnapshot {
@@ -83,5 +83,13 @@ describe('Purgatour reduced-motion juice', () => {
     expect(j.edgeFlash!.alpha).toBeGreaterThan(0);
     expect(j.edgeFlash!.alpha).toBeLessThan(full.edgeFlash!.alpha * (REDUCED_FLASH + 0.1));
     expect(j.particles.length).toBe(full.particles.length);
+  });
+  it('blinks the invulnerable hero by default and holds a steady ghost under reduced motion', () => {
+    const blink = new Set<number>(), steady = new Set<number>();
+    for (let i = 0; i < 60; i++) { blink.add(invulnAlpha(i / 60, false)); steady.add(invulnAlpha(i / 60, true)); }
+    expect(blink.size).toBe(2);
+    expect(steady.size).toBe(1);
+    expect([...steady][0]).toBeGreaterThan(0.4);
+    expect([...steady][0]).toBeLessThan(1);
   });
 });

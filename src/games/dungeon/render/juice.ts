@@ -77,6 +77,11 @@ export function activeBuffs(s: DungeonSnapshot): BuffPill[] {
   return out;
 }
 
+/** Hero opacity while invulnerable: a 6 Hz blink, or a steady ghost under reduced motion (no flicker). */
+export function invulnAlpha(t: number, reduced: boolean): number {
+  return reduced ? 0.6 : Math.floor(t * 12) % 2 ? 0.45 : 1;
+}
+
 export class JuiceEngine {
   trauma = 0;
   shakeX = 0;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { resample, splitRGBA, type Raw } from './foeArt';
+import { resample, SHIELDS, splitRGBA, stripShield, type Raw } from './foeArt';
 import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
@@ -77,6 +77,20 @@ describe('cutout resampling', () => {
     const r = resample(raw, 0.5, 'flash');
     const k = (15 * r.w + 10) * 4;
     expect([r.data[k], r.data[k + 3]]).toEqual([250, 255]);
+  });
+  it('strikes the templar shield off: the overhang goes, the body behind is refilled from his own plate', () => {
+    const W = 100,
+      H = 125;
+    const k: Raw = { data: new Uint8ClampedArray(W * H * 4), w: W, h: H, ax: 40, ay: H, ref: 96, cx: 40 };
+    for (let i = 0; i < W * H; i++) k.data.set([200, 150, 60, 255], i * 4);
+    k.data.set([10, 200, 10, 255], (60 * W + 60) * 4); // a marked pixel outside the shield
+    const bare = stripShield(k, SHIELDS['knight-idle']);
+    const at = (x: number, y: number) => Array.from(bare.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4));
+    expect(at(5, 60)[3]).toBe(0); // overhang cleared
+    expect(at(30, 60)).toEqual([156, 111, 48, 255]); // body: plate from 18 px along, shaded
+    expect(at(60, 60)).toEqual([10, 200, 10, 255]); // outside the shield untouched
+    expect(at(30, 30)).toEqual([200, 150, 60, 255]); // above the shield untouched
+    expect(k.data[(60 * W + 5) * 4 + 3]).toBe(255); // the source raw is not mutated
   });
   it('splits with a centroid on the kept side', () => {
     const r = resample(raw, 1, 'plain', false);

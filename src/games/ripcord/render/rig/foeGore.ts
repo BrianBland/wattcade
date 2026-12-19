@@ -9,7 +9,7 @@
 import type { FoePlace, Level, RunFrame, Solid, Strike, StrikeKind } from '../run/types';
 import { DIR, foeHold } from '../run/strikes';
 import { BIT_R, cutOf, HEAVY, procOf, RECIPES, ROLLS, type PieceName } from './foeBits';
-import { artEntry, hasArt, rawArt } from './foeArt';
+import { artEntry, bodyArt, hasArt, rawArt } from './foeArt';
 import { drawFx, type FxName, type FxPivot } from './fxAtlas';
 import { lookOf, SPECS, type Look, type Pose } from './foeKinds';
 import { M } from './foePix';
@@ -195,6 +195,17 @@ export class Gore {
       const at: [number, number] = [foe.x - dir * 0.12, foe.y + spec.mid + 0.1];
       this.puff('sparks2', at, 0.07, (metal ? 0.28 : 0.2) + 0.04 * w, (rnd() - 0.5) * 0.9, 'c', dir < 0);
     }
+  }
+
+  /** The templar's shield is struck off (its armor broke): the two halves of the kite fly off, sparks and dust. */
+  shieldOff(foe: FoePlace, frame: RunFrame) {
+    const spec = SPECS[lookOf(foe.kind, foe.id)];
+    const dir = foe.x >= frame.hero.x ? 1 : -1;
+    rngState = (foe.id * 104729 + Math.round(frame.t * 100)) | 1;
+    for (const [bit, k] of [['shieldL', -1], ['shieldR', 1]] as const) {
+      this.addPiece({ ...pieceClass(bit), v: 0, x: foe.x + foe.facing * 0.18, y: foe.y + spec.mid, vx: dir * (2.5 + rnd() * 2) + k * 0.8, vy: 3.5 + rnd() * 2, a: k * 0.4, va: k * (8 + rnd() * 10), age: 0, rest: false });
+    }
+    if (this.motion > 0) this.puff('sparks2', [foe.x + foe.facing * 0.18, foe.y + spec.mid], 0.12, 0.42, 0, 'c', dir < 0);
   }
 
   /** True while this foe's body is still whole on screen (flashing or recoiling). */
@@ -661,7 +672,7 @@ export class Gore {
       if (b.rest && !b.pop) continue;
       if (b.pop) {
         const [sx, sy] = toStage(b.x, b.y);
-        const s = artSprite(`${b.look}-idle`, u, 'flash') ?? foeSprite(b.look, { ...b.pose, anim: 'flinch' }, u, true);
+        const s = artSprite(bodyArt(b.look, b.pose.armor), u, 'flash') ?? foeSprite(b.look, { ...b.pose, anim: 'flinch' }, u, true);
         g.save();
         g.translate(Math.round(sx), Math.round(sy));
         g.scale(b.facing, 1);
@@ -698,7 +709,7 @@ export class Gore {
     const motion = clamp01(this.motion);
     // two frames of white, then the rest of the hold bleached with its detail back (a long white blob reads as a ghost)
     const white = flashing && frame.t - d.start < 0.05;
-    const s = artSprite(`${d.look}-idle`, u, white ? 'flash' : flashing ? 'hurt' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, flashing);
+    const s = artSprite(bodyArt(d.look, d.armor), u, white ? 'flash' : flashing ? 'hurt' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, flashing);
     const rk = flashing ? 0 : clamp01((frame.t - d.flashUntil) / Math.max(1e-3, RECOIL[d.weight as 1 | 2 | 3] * (motion > 0 ? 1 : 0.5)));
     const e = 1 - (1 - rk) ** 3;
     const recoil = (0.12 + 0.06 * d.weight) * (motion > 0 ? 1 : 0.5) * e;
@@ -731,11 +742,12 @@ function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean
 }
 /** The textured half when the cutout is loaded, else the procedural one. */
 export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: number; side: 1 | -1; face: number }, u: number) {
-  return (hasArt(`${b.look}-idle`) && artHalf(`${b.look}-idle`, u, b.angle, b.midY, b.side, b.face === M.oil)) || foeHalf(b.look, b.pose, u, b.angle, b.midY, b.side, b.face);
+  const name = bodyArt(b.look, b.pose.armor);
+  return (hasArt(name) && artHalf(name, u, b.angle, b.midY, b.side, b.face === M.oil)) || foeHalf(b.look, b.pose, u, b.angle, b.midY, b.side, b.face);
 }
 /** A whole launched body (the cutout, else the procedural tumble frame). */
 function wholeSprite(look: Look, pose: Pose, u: number): Sprite {
-  return artSprite(`${look}-idle`, u, 'plain') ?? foeSprite(look, { ...pose, anim: 'launched', f: 1 }, u);
+  return artSprite(bodyArt(look, pose.armor), u, 'plain') ?? foeSprite(look, { ...pose, anim: 'launched', f: 1 }, u);
 }
 
 /** A half's spin pivot (its pixel centroid) from the feet, in units (x unflipped, y up). Cut at the stage scale: the

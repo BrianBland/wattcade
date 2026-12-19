@@ -14,6 +14,9 @@ const raws = new Map<string, Raw>();
 let loading: Promise<void> | null = null;
 
 export const hasArt = (name: string) => raws.has(name);
+/** The cutout to draw for a look: the templar's shieldless body once its shield is broken (`-bare`). */
+export const bodyArt = (look: string, armor: boolean, img: 'idle' | 'attack' = 'idle') =>
+  look === 'knight' && !armor && raws.has(`${look}-${img}-bare`) ? `${look}-${img}-bare` : `${look}-${img}`;
 export const artEntry = (name: string): Entry | undefined => ENTRIES[name];
 export const rawArt = (name: string) => raws.get(name);
 
@@ -43,13 +46,72 @@ export function loadFoeArt(): Promise<void> {
             n++;
           }
         const e = ENTRIES[name];
-        raws.set(name, { data, w: c.width, h: c.height, ax: e.ax, ay: e.ay, ref: e.ref, cx: n ? sx / n : e.ax });
+        const raw = { data, w: c.width, h: c.height, ax: e.ax, ay: e.ay, ref: e.ref, cx: n ? sx / n : e.ax };
+        raws.set(name, raw);
+        const sh = SHIELDS[name];
+        if (sh) raws.set(`${name}-bare`, stripShield(raw, sh));
       } catch {
         /* procedural fallback */
       }
     }),
   ).then(() => undefined);
   return loading;
+}
+
+/**
+ * The templar's kite shield in each cutout (source px of tools/ripcord-art/foes.mjs output). Once the shield breaks
+ * (sim: `armor` false) the part overhanging his body is cleared and the rest is refilled from his own plate a little
+ * further along (`from`), shaded: a shieldless templar never carries a red-cross shield.
+ */
+type Shield = {
+  poly: ReadonlyArray<readonly [number, number]>;
+  /** Shield pixels that cover his body (the rest overhang and go). */
+  body: (x: number, y: number) => boolean;
+  /** Where to take the plate that was behind it. */
+  from: (x: number, y: number) => readonly [number, number];
+};
+export const SHIELDS: Record<string, Shield> = {
+  'knight-idle': {
+    poly: [[0, 47], [42, 46], [41, 70], [37, 92], [28, 104], [20, 113], [12, 104], [4, 92], [0, 80]],
+    body: (x, y) => x >= (y < 95 ? 22 : 12),
+    from: (x, y) => [x + (y < 95 ? 18 : 24), y],
+  },
+  'knight-attack': {
+    poly: [[67, 58], [80, 56], [93, 59], [92, 80], [88, 96], [81, 106], [74, 112], [69, 101], [66, 80]],
+    body: (x, y) => x <= (y < 92 ? 70 : 80),
+    from: (x, y) => [x - 14, y],
+  },
+};
+function inPoly(poly: ReadonlyArray<readonly [number, number]>, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i],
+      [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** A copy of a cutout with its shield struck off (pure: exported for tests). */
+export function stripShield(r: Raw, sh: Shield): Raw {
+  const src = r.data;
+  const data = new Uint8ClampedArray(src);
+  for (let y = 0; y < r.h; y++)
+    for (let x = 0; x < r.w; x++) {
+      const i = (y * r.w + x) * 4;
+      if (src[i + 3] < 128 || !inPoly(sh.poly, x + 0.5, y + 0.5)) continue;
+      if (!sh.body(x, y)) {
+        data[i + 3] = 0;
+        continue;
+      }
+      const [sx, sy] = sh.from(x, y);
+      const j = (sy * r.w + sx) * 4;
+      const ok = sx >= 0 && sx < r.w && sy >= 0 && sy < r.h && src[j + 3] >= 128 && !inPoly(sh.poly, sx + 0.5, sy + 0.5);
+      // the plate behind the shield sits in its shadow
+      data[i] = ok ? src[j] * 0.78 : 62;
+      data[i + 1] = ok ? src[j + 1] * 0.74 : 46;
+      data[i + 2] = ok ? src[j + 2] * 0.8 : 58;
+    }
+  return { ...r, data };
 }
 
 /** Test/dispose hook. */
@@ -121,10 +183,17 @@ export function resample(
       B /= A;
       if (mode === 'flash') R = G = B = 250;
       else if (mode === 'hurt') {
-        // the hold after the white frame: bleached toward a hot pink-white, detail kept
-        R = 255 - (255 - R) * 0.5;
-        G = 232 - (255 - G) * 0.62;
-        B = 238 - (255 - B) * 0.6;
+        // the hold after the white frame: washed toward a hot pink, values and detail kept (a fully bleached
+        // gold knight read as a white blob for the whole hold)
+        R = 255 - (255 - R) * 0.66;
+        G = 214 - (255 - G) * 0.78;
+        B = 226 - (255 - B) * 0.74;
+      } else if (mode === 'plain') {
+        // value separation: a touch more internal contrast and a little darker overall, so the rim and ink edge
+        // carry the silhouette on mid-lilac haze (review iter 1, #9: gold brutes blurred into the sky)
+        R = 122 + (R - 128) * 1.16;
+        G = 120 + (G - 128) * 1.16;
+        B = 124 + (B - 128) * 1.12;
       } else if (mode === 'ally') {
         const L = (R * 0.3 + G * 0.59 + B * 0.11) / 255;
         const c = GOLD[Math.min(4, Math.floor(L * 5.5))];
@@ -136,7 +205,9 @@ export function resample(
       o[k + 3] = 255;
     }
   }
-  // rim light: stained-glass rose from above and behind (sprites face +x), so dark iron still reads on violet
+  // rim light: stained-glass rose from above and behind (sprites face +x), so dark iron still reads on violet;
+  // the edges facing away (underside, front) sink into a shadow line inside the ink, so the outline reads 2 px thick
+  // on the dark side
   if (mode !== 'flash' && mode !== 'hurt')
     for (let y = 1; y < H - 1; y++)
       for (let x = 1; x < W - 1; x++) {
@@ -144,7 +215,14 @@ export function resample(
         if (o[k + 3] !== 255) continue;
         const top = o[k - W * 4 + 3] === 0,
           back = o[k - 4 + 3] === 0;
-        if (!top && !back) continue;
+        if (!top && !back) {
+          if (mode === 'plain' && (o[k + W * 4 + 3] === 0 || o[k + 4 + 3] === 0)) {
+            o[k] *= 0.6;
+            o[k + 1] *= 0.56;
+            o[k + 2] *= 0.66;
+          }
+          continue;
+        }
         const m = back ? 0.5 : 0.32;
         const R = back ? RIM_BACK : RIM_TOP;
         o[k] += (R[0] - o[k]) * m;

@@ -4,7 +4,7 @@
 // through `drawFoeFx` (back = decals, front = halves/pieces/confetti). Run calls both layers once per frame.
 import type { FoePlace, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
-import { hasArt, rawArt } from './foeArt';
+import { bodyArt, hasArt, rawArt } from './foeArt';
 import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
 import { artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
@@ -14,7 +14,7 @@ type G = CanvasRenderingContext2D;
 type Extra = { armor?: boolean; ally?: boolean };
 
 export const gore = new Gore();
-type Track = { reaction: FoePlace['reaction']; seen: number };
+type Track = { reaction: FoePlace['reaction']; seen: number; armor?: boolean };
 const tracks = new Map<number, Track>();
 let motion = 1;
 
@@ -62,8 +62,14 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   if (!tr || tr.reaction !== foe.reaction) {
     if (foe.reaction === 'dead') gore.kill(foe, frame, armor, u);
     else if (foe.reaction === 'flinch' || foe.reaction === 'launched') gore.hit(foe, frame, armor);
-    tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t });
-  } else tr.seen = frame.t;
+    // the templar's shield breaking (armor true → false while alive) knocks the kite off in two halves
+    if (tr && tr.armor && !armor && look === 'knight' && foe.reaction !== 'dead') gore.shieldOff(foe, frame);
+    tracks.set(foe.id, { reaction: foe.reaction, seen: frame.t, armor });
+  } else {
+    if (tr.armor && !armor && look === 'knight' && foe.reaction !== 'dead') gore.shieldOff(foe, frame);
+    tr.seen = frame.t;
+    tr.armor = armor;
+  }
   if (tracks.size > 256) for (const [id, t] of tracks) if (t.seen < frame.t - 3 || t.seen > frame.t + 1) tracks.delete(id);
   if (foe.reaction === 'dead') {
     // the fx layer owns the halves; draw them here only if Run has not wired `drawFoeFx`
@@ -76,7 +82,7 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   const flash = motion > 0 && foe.reaction === 'flinch' && foe.reactionS < Math.max(1 / 30, hold);
   const dir = foe.x >= frame.hero.x ? 1 : -1;
   if (hasArt(`${look}-idle`)) {
-    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir);
+    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir, armor);
     return;
   }
   const { anim, f } = frameOf(foe, look);
@@ -208,6 +214,34 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
   }
 }
 
+/** The censer's lid in each acolyte cutout (source px at the art's ref scale). */
+const CENSER: Record<'idle' | 'attack', readonly [number, number]> = { idle: [72, 60], attack: [90, 42] };
+const SMOKE = ['#efe2ff', '#c9b0ea', '#a184c9'];
+/** Incense curling up off the censer and drifting back: stepped pixel puffs that thin out in a dither (no alpha). */
+function censerSmoke(g: G, spr: Sprite, ax: number, img: 'idle' | 'attack', u: number, t: number, id: number) {
+  const raw = rawArt(`acolyte-${img}`);
+  if (!raw) return;
+  const k = u / raw.ref;
+  const [cx, cy] = CENSER[img];
+  const x0 = cx * k + 1 - ax,
+    y0 = cy * k + 1 - spr.ay;
+  for (let i = 0; i < 5; i++) {
+    const age = (t * 0.7 + i / 5 + id * 0.137) % 1;
+    const r = 1 + Math.floor(age * 2.6);
+    const x = Math.round(x0 - age * 0.22 * u + Math.sin(age * 7 + i * 1.9) * 0.04 * u),
+      y = Math.round(y0 - age * 0.36 * u);
+    g.fillStyle = SMOKE[Math.min(2, Math.floor(age * 3))];
+    for (let py = -r; py < r; py++)
+      for (let px = -r; px < r; px++) {
+        if (px * px + py * py > r * r) continue;
+        // thins out: half the pixels past 55 %, a quarter past 80 %
+        if (age > 0.55 && (px + py + i) % 2 !== 0) continue;
+        if (age > 0.8 && (px + 2 * py + i) % 4 !== 0) continue;
+        g.fillRect(x + px, y + py, 1, 1);
+      }
+  }
+}
+
 /** Centre-of-mass aligned anchor x of a frame (so idle ↔ attack swaps keep the body in place). */
 function alignedAx(look: Look, img: 'idle' | 'attack', spr: Sprite, u: number): number {
   if (img === 'idle') return spr.ax;
@@ -217,13 +251,13 @@ function alignedAx(look: Look, img: 'idle' | 'attack', spr: Sprite, u: number): 
   return Math.round((ra.cx + (ri.ax - ri.cx) * (look === 'hound' ? 0.4 : 1)) * (u / ra.ref)) + 1;
 }
 
-function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number) {
+function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number, armor = true) {
   const c = CUT[look]!;
   const spec = SPECS[look];
   const P = cutPose(c, foe, frame.t);
   // white for two frames, then bleached with detail for the rest of the hold
   const mode = flash ? (foe.reactionS < 0.05 ? 'flash' : 'hurt') : ally ? 'ally' : 'plain';
-  const spr = artSprite(`${look}-${P.img}`, u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
+  const spr = artSprite(bodyArt(look, armor, P.img), u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
   const ax = alignedAx(look, P.img, spr, u);
   const st = strikeFor(foe.id, frame.strikes, frame.t);
   const w = st?.weight ?? 1;
@@ -276,6 +310,7 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
     }
   } else g.drawImage(spr.c, -ax, -spr.ay);
   if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
+  if (look === 'acolyte') censerSmoke(g, spr, ax, P.img, u, frame.t, foe.id);
   g.restore();
   telegraph(g, foe, spec.head, u);
 }

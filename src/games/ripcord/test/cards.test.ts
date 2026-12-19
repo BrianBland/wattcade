@@ -42,7 +42,7 @@ describe('RIPCORD card catalog', () => {
       unlocks: [] as string[],
     };
     expect(hubcap.canWork(state)).toBe(false);
-    expect(hubcap.canWork({ ...state, unlocks: ['hubcap-halo'] })).toBe(true);
+    expect(hubcap.canWork({ ...state, unlocks: ['archbishop-slain'] })).toBe(true);
     // Exorcise keeps at least five own teeth; consecrate only targets the local soul.
     expect(cardDef('exorcise:Wolf')!.canWork(state)).toBe(true);
     expect(cardDef('exorcise:Wolf')!.canWork({ ...state, own: { Wolf: 1, Blood: 1, Storm: 1, Bell: 1 } })).toBe(false);

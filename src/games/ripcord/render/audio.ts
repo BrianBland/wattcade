@@ -424,7 +424,7 @@ export class RipAudio {
       district: s.stage.district ?? 0,
       faction: (s.stage as { faction?: string }).faction ?? s.prey,
       boss: !!s.stage.boss && !s.dead,
-      calm: !!s.draft,
+      calm: !!s.offer,
       tension: trialLive ? trial.progress : held ? s.surge : -1,
       countIn: true,
     };

@@ -180,7 +180,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     if (sinceSight < 1 && !r.isOver()) return;
     sinceSight = 0;
     const s = r.snapshot();
-    if (s.draft) persist(sight(meta, s.draft.options));
+    if (s.offer) persist(sight(meta, s.offer.options.map((c) => c.id).filter((id) => id !== 'leave')));
     award('district:' + (s.stage.district + 1), awards.district(s.stage.district + 1));
     if (r.isOver()) award('finished', awards.finished());
   }

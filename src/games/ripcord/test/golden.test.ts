@@ -16,6 +16,12 @@ import { scenarios } from '../scenarios';
 //   command count is unchanged, because combat never touches the load.
 // - W2-A: boss phase events (enter, phase, knee, fled) and the `elites`/`scars` summary fields.
 //   Kills and trainer commands are unchanged.
+// - W1-B build engine (regenerated on purpose): drafts now offer three cards from the build
+//   engine and the timeout takes the best-fit preselect, so the five no-press rides end with a
+//   different build (summary.build, the new summary.tithes), different strikes (kills, score) and
+//   `ripcord-card` instead of `ripcord-mutation` events. Offers draw from ctx.rng, and kills from
+//   strikes, the sacrifice and the Rip feed the build's `killed` hook. Trainer commands (count and
+//   mixer hash) are unchanged for all five.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

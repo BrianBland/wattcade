@@ -1,8 +1,8 @@
 {
   "cathedral-follow-cue": {
     "summary": {
-      "score": 38225,
-      "kills": 531,
+      "score": 35940,
+      "kills": 530,
       "objectives": 7,
       "setPieces": 7,
       "knocks": 0,
@@ -16,13 +16,14 @@
       "sacrifices": 0,
       "onCue": "97%",
       "archbishop": "Slain",
-      "build": "Kennel · Litter · Supercell",
+      "build": "Wolf Maul · Patron of Strays · Requiem Engine",
+      "tithes": 30,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "c7b1c998285c2df9"
+    "events": "40dedc5a7c138b34"
   },
   "cathedral-idle": {
     "summary": {
@@ -41,21 +42,22 @@
       "sacrifices": 0,
       "onCue": "0%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs",
+      "build": "Wolf Hunt II · Tithe Box",
+      "tithes": 0,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "54bb0dddeab6bebc"
+    "events": "91a13e85100665f1"
   },
   "cathedral-z2": {
     "summary": {
-      "score": 12935,
-      "kills": 336,
+      "score": 9661,
+      "kills": 321,
       "objectives": 0,
       "setPieces": 7,
-      "knocks": 86,
+      "knocks": 90,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -66,21 +68,22 @@
       "sacrifices": 0,
       "onCue": "12%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs",
+      "build": "Wolf Maul II · Patron of Strays",
+      "tithes": 0,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "5f9db5af5fb1dba5"
+    "events": "c755705e43ae67c1"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 22862,
-      "kills": 446,
+      "score": 19113,
+      "kills": 430,
       "objectives": 2,
       "setPieces": 7,
-      "knocks": 42,
+      "knocks": 49,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -91,21 +94,22 @@
       "sacrifices": 0,
       "onCue": "44%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs",
+      "build": "Wolf Maul II · Patron of Strays",
+      "tithes": 8,
       "elites": 0,
       "scars": "archbishop:3 cracked knees,scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "f2d309520836db3c"
+    "events": "a36c82ab9f679660"
   },
   "cathedral-spin": {
     "summary": {
-      "score": 22122,
-      "kills": 404,
+      "score": 18393,
+      "kills": 387,
       "objectives": 3,
       "setPieces": 7,
-      "knocks": 54,
+      "knocks": 61,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -116,12 +120,13 @@
       "sacrifices": 0,
       "onCue": "35%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs",
+      "build": "Wolf Maul II · Patron of Strays",
+      "tithes": 13,
       "elites": 0,
       "scars": "archbishop:scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "99738ce9b62269d2"
+    "events": "ed99e79e6333245e"
   }
 }

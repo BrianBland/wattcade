@@ -175,7 +175,8 @@ const legendary = (id: string, name: string, short: string, family?: Soul, canWo
   weight: family ? 2 : 1,
   canWork,
 });
-export const HUBCAP_UNLOCK = 'hubcap-halo';
+/** Set by meta.ts on the first Archbishop kill. */
+export const HUBCAP_UNLOCK = 'archbishop-slain';
 export const LEGENDARIES: readonly CardDef[] = [
   legendary('the-shepherd', 'The Shepherd', 'Wolf-slain brutes fight on', 'Wolf', has('Wolf')),
   legendary('fenrirs-collar', "Fenrir's Collar", 'Wolf Quartets survive once', 'Wolf', has('Wolf')),
@@ -185,7 +186,9 @@ export const LEGENDARIES: readonly CardDef[] = [
   legendary('black-mass', 'Black Mass', 'Rainbow counts as strength 5'),
   legendary('the-ripcord', 'The Ripcord', 'Rips fire twice, 2nd doubled'),
   // Meta unlock: first kill of the Archbishop (W2-D sets the flag).
-  legendary('hubcap-halo', 'Hubcap Halo', 'Sacrifice keeps your hand', undefined, (s) => s.unlocks.includes(HUBCAP_UNLOCK)),
+  legendary('hubcap-halo', 'Hubcap Halo', 'Sacrifice keeps your hand', undefined, (s) =>
+    s.unlocks.includes(HUBCAP_UNLOCK),
+  ),
 ];
 /** Leave a revealed legendary on the altar and take tithes instead. */
 export const LEAVE: CardDef = {

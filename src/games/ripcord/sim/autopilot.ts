@@ -1,7 +1,7 @@
 import type { Hand } from './build';
 import { sockets } from './build';
 import type { Trial } from './trial';
-import type { Autopilot, Soul } from './types';
+import type { Autopilot, Offer, Soul } from './types';
 
 // A deterministic stand-in for the rider's hands, for sims and captures (simOpts.autopilot).
 // It presses through the same tap path as touch input and draws only from its own RNG fork,
@@ -9,7 +9,7 @@ import type { Autopilot, Soul } from './types';
 
 export type PilotView = {
   t: number;
-  draft: { rare: boolean } | null;
+  offer: Offer | null;
   slots: readonly Soul[];
   hand: Hand;
   ready: boolean;
@@ -29,19 +29,28 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
   return function decide(v: PilotView): string | undefined {
     if (!v.ready) readyAt = -1;
     else if (readyAt < 0) readyAt = v.t;
-    if (!v.draft) draftSeen = false;
+    if (!v.offer) draftSeen = false;
     if (v.t < nextAt) return;
     const act = (tap: string) => {
       nextAt = v.t + 0.5 + rng() * 0.6;
       return tap;
     };
-    if (v.draft) {
+    if (v.offer) {
       if (!draftSeen) {
         draftSeen = true;
         nextAt = v.t + 1.5; // read the cards first
         return;
       }
-      return act(mode === 'random' ? pick(['left', 'right']) : v.draft.rare ? 'right' : 'left');
+      const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
+      // Random picks anything. Triples mostly trusts the preselect (the best fit for the
+      // build) and sometimes chases another card. Sacrifice always takes the preselect.
+      const choice =
+        mode === 'random'
+          ? Math.floor(rng() * sides.length)
+          : mode === 'triples' && rng() < 0.35
+            ? Math.floor(rng() * sides.length)
+            : v.offer.preselect;
+      return act(sides[choice]);
     }
     const { lead, count } = v.hand;
     const burn =

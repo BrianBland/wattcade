@@ -276,11 +276,14 @@ describe('RIPCORD effort timeline', () => {
 
 describe('RIPCORD HUD fields', () => {
   it('reads wave-1 offers and objectives, and falls back to drafts and the boss', () => {
-    const draft = snaps.find((s) => s.draft)!;
-    expect(draft).toBeDefined();
-    const legacy = offerOf(draft)!;
-    expect(legacy.options.map((o) => o.name)).toEqual([...draft.draft!.options]);
-    expect(legacy.preselect).toBe(draft.draft!.rare ? 1 : 0);
+    // Live snapshots carry the build engine's offer; a legacy two-option draft still maps.
+    const live = snaps.find((s) => s.offer)!;
+    expect(live).toBeDefined();
+    expect(offerOf(live)!.options.map((o) => o.name)).toEqual(live.offer!.options.map((o) => o.name));
+    const draft = { options: ['Kennel', 'Copper'], until: 9, rare: true };
+    const legacy = offerOf({ ...snaps[0], offer: null, draft } as unknown as HudState)!;
+    expect(legacy.options.map((o) => o.name)).toEqual(draft.options);
+    expect(legacy.preselect).toBe(1);
     expect(offerOf(offer3(snaps[0]))!.options).toHaveLength(3);
     expect(objectiveOf(extra(snaps[0]))).toEqual(objective);
     const boss = snaps.find((s) => s.stage.boss && !s.dead)!;

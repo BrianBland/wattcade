@@ -6,14 +6,15 @@ import { createCombat } from './combat';
 import { createBoss, type BossEvent } from './boss';
 import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
 import { makeRng } from '../../../core/rng';
-import { resolve, strikes, teeth, draw, draftOptions, finishers, sockets, type Mod } from './build';
-import type { Effect, FxKind, Kind, Soul, StageView } from './types';
+import { createBuild, finishers, sockets, souls, type Mod } from './build';
+import { draftKind } from './offers';
+import { cardDef } from './cards';
+import type { Effect, FxKind, KillEvent, Kind, Offer, Soul, StageView, Strike } from './types';
 import type { OathId } from './meta';
 
 // Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
 // enemies in combat.ts, souls and mutations in build.ts. Wave packages change their modules and
 // send call-site patches through NOTES.
-type Draft = { options: [Mod, Mod]; until: number; rare: boolean };
 export type State = ReturnType<ReturnType<typeof createSim>['snapshot']>;
 /** Ride options from the lobby (sim/lobby.ts) or simOpts. 12 minutes, no oath and no onboarding by default. */
 export type RideOpts = {
@@ -34,10 +35,13 @@ export type Checkpoint = {
   rev: number;
   serial: number;
   slots: Soul[];
+  /** Legacy mutation names (a checkpoint without `build` restores these as cards). */
   mods: Mod[];
   history: Soul[];
+  /** The build engine's save (cards, deck edits, tithes, a waiting seal). */
+  build?: unknown;
   captures: Soul[];
-  seal: 'Wolf' | 'Storm';
+  seal: Soul;
   prey: Soul;
   nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
   flags: { rare: boolean; tripled: boolean; dead: boolean };
@@ -74,18 +78,23 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     miss = num('offCueRate', 0.28, 0, 0.6, 0.01);
   const paddle = num('paddle', 0.6, 0.3, 0.9, 0.05),
     rollGap = num('rollGapS', 0.44, 0.25, 0.9, 0.01);
+  // Cards bend the hand and its strikes. Nothing in the build reaches the trainer.
   // Oath of Wolves: start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
-  const mods: Mod[] = oath === 'wolves' ? ['Kennel'] : [],
-    history: Soul[] = [];
-  const pool = (local: Soul) => {
-    const all = teeth(local, mods);
-    return oath === 'wolves' ? all.filter((s) => s !== 'Blood') : all;
-  };
+  const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const build = createBuild({
+    rng: ctx.rng,
+    tuning: ctx.tuning,
+    unlocks: opts?.unlocks ?? [],
+    ban: oath === 'wolves' ? ['Blood'] : [],
+  });
   let where = course.at(0);
-  let wheel = pool(where.stage.faction);
+  build.enterStage(where.stage);
+  if (oath === 'wolves') build.take('kennel');
+  for (const id of strings(extra?.build)) build.take(id);
   // A first-ever ride opens on a Wolf pair.
-  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Wolf' : draw(wheel, ctx.rng, firstRide ? 'Wolf' : undefined))),
-    hand = resolve(slots);
+  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Wolf' : build.draw(ctx.rng, firstRide ? 'Wolf' : undefined))),
+    hand = build.hand(slots);
   let tripled = false;
   let fx: Effect[] = [];
   let t = 0,
@@ -107,10 +116,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   let surge = 0,
     qualified = false,
     nextDraft = 0,
-    drafts = 0,
-    rare = false;
-  let seal: 'Wolf' | 'Storm' = ctx.rng() < 0.5 ? 'Wolf' : 'Storm';
-  let draft: Draft | null = null,
+    drafts = 0;
+  let seal: Soul = souls[Math.floor(ctx.rng() * souls.length)];
+  let offer: Offer | null = null,
     tap: unknown,
     armed = false;
   let release = 0,
@@ -140,6 +148,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   };
   const emit = (type: string, data?: Record<string, string | number | boolean>) =>
     ctx.emit({ type: 'ripcord-' + type, data });
+  // Kills feed the build's `killed` hook at the end of the frame (see settle()).
+  const killed: KillEvent[] = [];
   const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind, extra?: Pick<Effect, 'weight' | 'order'>) =>
     fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, weight: 0, ...extra });
   const combat = createCombat(ctx, {
@@ -151,6 +161,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     score: (n) => (score += n),
     say,
     emit,
+    tithe: (n) => tithe('objective', n), // a won set-piece objective (Debt Collector adds its bonus)
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
   const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;
@@ -161,29 +172,32 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const extra = bossFight.hit(power, base, t);
     if (extra) combat.breakArmor(extra);
   };
-  const available = () => !draft && t >= unlockAt && t < duration && cue.moving;
+  const available = () => !offer && t >= unlockAt && t < duration && cue.moving;
   const ready = () => available() && shadow >= 1;
   const canSwitch = () => available() && captures.length > 0 && slots.some((s) => s !== captures[0]);
-  const usable = (index: number) => available() && (placing ? captures[0] !== slots[index] : reserves > 0);
-  function fire(soul: Soul, power = 1) {
-    for (const hit of strikes(soul, mods, history)) {
-      combat.blast(hit, power);
+  const usable = (index: number) =>
+    available() && (placing ? captures[0] !== slots[index] : reserves >= build.rules().rerollCost);
+  function apply(list: readonly Strike[]) {
+    if (!list.length) return;
+    killed.push(...combat.apply(list));
+    for (const s of list) {
+      const power = s.power * (s.scale ?? 1);
       bossHit(power, 0.011 * power);
     }
-    if (soul !== 'Bell') {
-      history.push(soul);
-      if (history.length > 2) history.shift();
-    }
+  }
+  /** Feed this frame's kills to the build once. Its strikes' own kills wait for the next frame. */
+  function settle() {
+    for (const e of killed.splice(0)) apply(build.killed(e));
+    const gain = build.drainCharge();
+    if (cue.on) shadow = Math.min(1, shadow + gain);
+  }
+  function tithe(source: 'objective' | 'elite' | 'rip', base?: number) {
+    const n = build.reward(source, base);
+    if (n) effect('tithe', 0.5, n);
   }
   function discharge() {
     active = (active + 1) % slots.length;
-    const soul = slots[active];
-    if (hand.name === 'Rainbow') {
-      for (const symbol of slots) fire(symbol, mods.includes('Black mass') ? 2 : 1);
-    } else if (hand.partner) {
-      fire(hand.lead, 2);
-      fire(hand.partner, 2);
-    } else fire(soul, soul === hand.lead ? hand.count : 1);
+    apply(build.pulse(slots, active));
   }
   function replace(index: number) {
     if (!usable(index)) return;
@@ -191,12 +205,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const guaranteed = placing;
     // First ride: by about minute 3 the next reroll of an off-lead socket completes a triple.
     const nudge = firstRide && !tripled && t >= 150 && hand.count === 2 && !hand.partner && previous !== hand.lead;
-    const incoming = guaranteed ? captures.shift()! : nudge ? hand.lead : draw(wheel, ctx.rng, previous);
+    const incoming = guaranteed ? captures.shift()! : nudge ? hand.lead : build.reroll(ctx.rng, slots, index);
     if (guaranteed) stolen++;
-    else reserves--;
+    else reserves -= build.rules().rerollCost;
     slots = [...slots];
     slots[index] = incoming;
-    hand = resolve(slots);
+    const strikes = build.rolled(incoming, slots, index);
+    hand = build.hand(slots);
     rolls++;
     placing = false;
     if (hand.count === 4) quads++;
@@ -206,19 +221,19 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     lastSlot = index;
 
     effect('roll', 0.19, index + 1, incoming);
-    fire(incoming, hand.count);
+    apply(strikes);
     emit('reroll', { index, previous, incoming, guaranteed, hand: hand.name });
     say(hand.count === 4 ? finishers[hand.lead] + ' bound' : previous + ' → ' + incoming);
   }
   function sacrifice() {
     if (!ready()) return;
-    const { strength, lead, partner } = hand;
+    const { strength, lead } = hand;
     shadow = 0;
     casts++;
     effect('shadow', 0.25, strength, lead);
-    combat.blast(lead, 4 + strength);
-    if (partner) combat.blast(partner, 4);
-    combat.hurtAll(50);
+    const burn = build.sacrifice(slots);
+    apply(burn.strikes);
+    killed.push(...combat.hurtAll(50));
     combat.breakArmor(0.09 * strength);
     bossHit(4 + strength, 0.09 * strength);
     // Score, armor penetration and a temporary cutting frenzy scale with the hand.
@@ -227,8 +242,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     immolation = Math.max(immolation, t + 1 + strength);
     say(finishers[lead] + ' ×' + strength, 2.6);
     emit('sacrifice', { hand: hand.name, strength, lead });
-    slots = sockets.map(() => draw(wheel, ctx.rng));
-    hand = resolve(slots);
+    slots = slots.map((s, i) => (burn.keep[i] ? s : build.draw(ctx.rng)));
+    hand = build.hand(slots);
     if (placing && !slots.some((s) => s !== captures[0])) placing = false;
     lastSlot = -1;
     changedAt = t;
@@ -237,19 +252,26 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     unlockAt = t + 1.2;
   }
   function openDraft() {
-    const options = draftOptions(drafts++, mods, ctx.rng, rare, seal);
-    draft = { options, until: t + span(), rare };
+    const owned = build.owned().map((c) => cardDef(c.id)?.kind);
+    const kind = draftKind(where.stage, {
+      aspects: owned.filter((k) => k === 'aspect').length,
+      relics: owned.filter((k) => k === 'relic').length,
+      drafts: drafts++,
+    });
+    // A legendary slot without a cracked seal, or a full relic row, falls back to another kind.
+    const next =
+      build.offer(kind, where.stage, ctx.rng) ?? build.offer('aspect', where.stage, ctx.rng) ?? build.offer('mutation', where.stage, ctx.rng);
+    offer = next && { ...next, until: t + span() };
     armed = false;
   }
   function choose(side: number) {
-    if (!draft) return;
-    const mod = draft.options[side];
-    mods.push(mod);
-    wheel = pool(where.stage.faction);
-    effect('pick', 0.22);
-    emit('mutation', { mod });
-    say(mod + ' equipped');
-    draft = null;
+    if (!offer) return;
+    const card = offer.options[Math.max(0, Math.min(offer.options.length - 1, side))];
+    build.take(card.id);
+    effect('card', 0.22, card.rarity + 1, card.family);
+    emit('card', { id: card.id, kind: offer.kind, name: card.name });
+    say(card.id === 'leave' ? card.short : card.name + ' taken');
+    offer = null;
     armed = false;
     unlockAt = t + rollGap();
   }
@@ -262,7 +284,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       score += 350;
     }
     emit('finish', { room: stage.index, earned: qualified, held: Math.round(surge * 10) / 10 });
-    if (kind === 'seal') rare = qualified;
+    if (kind === 'seal' && qualified) build.crackSeal(seal);
+    if (qualified) tithe('objective');
     pending = combat.chain > 0;
     release = 0;
     if (stage.boss && !combat.dead) emit('escaped');
@@ -275,6 +298,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (e.type === 'boss-slain') {
       score += 600;
       effect('elite', 0.81, 3);
+      tithe('elite');
     }
   }
   function input() {
@@ -282,7 +306,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (pilot && tap === undefined)
       tap = pilot({
         t,
-        draft,
+        offer,
         slots,
         hand,
         ready: ready(),
@@ -295,10 +319,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       r = armed && Math.abs(paddleR) > paddle();
     if (l || r) armed = false;
     if (Math.max(Math.abs(paddleL), Math.abs(paddleR)) < paddle() / 2) armed = true;
-    if (draft) {
+    if (offer) {
+      // Left / up / right; the paddles pick the outer cards; timeout takes the preselect.
+      const last = offer.options.length - 1;
       if (pressed.has('left') || tap === 'left' || l) choose(0);
-      else if (pressed.has('right') || tap === 'right' || r) choose(1);
-      else if (t >= draft.until) choose(draft.rare ? 1 : 0);
+      else if (pressed.has('right') || tap === 'right' || r) choose(last);
+      else if (last === 2 && (pressed.has('up') || tap === 'up')) choose(1);
+      else if (t >= offer.until) choose(offer.preselect);
     } else if (l || tap === 'store') {
       if (canSwitch()) placing = !placing;
     } else if (r || tap === 'cast') sacrifice();
@@ -321,12 +348,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       finish(prev);
       qualified = false;
       surge = 0;
-      wheel = pool(stage.faction);
+      build.enterStage(stage);
       if (stage.draftAt !== undefined) nextDraft = t + stage.draftAt;
     }
     cue = trainer.tick(where, t, dt);
     fx = fx.filter((f) => t - f.at < 2.6);
-    if (nextDraft && t >= nextDraft) {
+    if (nextDraft && t >= nextDraft && extra?.drafts !== false) {
       nextDraft = 0;
       openDraft();
     }
@@ -336,10 +363,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const awakened = challenges.update(stage, sec, hand, cue, dt);
     if (awakened) {
       powers++;
+      tithe('objective');
       score += awakened.strength * 160;
       reserves = Math.min(3, reserves + 1);
       immolation = Math.max(immolation, t + awakened.strength + 1);
-      combat.blast(awakened.soul, 4 + awakened.strength);
+      apply([{ soul: awakened.soul, power: 4 + awakened.strength, tags: [], source: 'trial' }]);
       emit('awaken', { soul: awakened.soul, strength: awakened.strength });
       say(awakened.soul + ' awakened • Frenzy');
     }
@@ -367,7 +395,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     prevRev = crank;
     rev += turns;
     const cuts = Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
-    combat.step(dt, turns, cuts, { hand, slots, mods, burning: t < immolation, qualified });
+    killed.push(...combat.step(dt, turns, cuts, { hand, slots, mods: build.mods(), burning: t < immolation, qualified }));
     if (!noBoss) {
       const { seg, segSec } = where;
       const { on, settling } = cue;
@@ -380,11 +408,16 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       if (release >= releaseS() || sec >= ripDeadline()) {
         if (release >= releaseS()) {
           rips++;
-          score += combat.chain * 15;
+          // Censer Chain and The Ripcord detonate again; each detonation scales the hurt.
+          const blasts = build.rules().rip;
+          score += combat.chain * 15 * blasts.reduce((a, b) => a + b, 0);
           say('Rip ×' + combat.chain, 1.9);
           effect('rip', 0.21, combat.chain, undefined, undefined, { weight: 3 });
           emit('rip', { chain: combat.chain });
-          combat.release(); // threaded victims detonate in order (fx `detonate` with `order`)
+          killed.push(...combat.release().kills); // threaded victims detonate in order (fx `detonate` with `order`)
+          // Censer Chain and The Ripcord detonate again, each scaled.
+          for (const k of blasts.slice(1)) killed.push(...combat.hurtAll(50 * k, 'rip'));
+          tithe('rip');
         } else say('Chain slipped');
         pending = false;
         combat.resetChain();
@@ -406,6 +439,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         discharge();
       }
     }
+    settle();
     if (t === duration) ctx.resistance.clear('ripcord');
   }
   function checkpointData(): Checkpoint {
@@ -417,13 +451,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       rev,
       serial,
       slots: [...slots],
-      mods: [...mods],
-      history: [...history],
+      mods: build.mods(),
+      history: [],
+      build: build.save(),
       captures: [...captures],
       seal,
       prey,
       nums: { ...n, kills: killsBase + combat.kills, ...combat.totals() },
-      flags: { rare, tripled, dead: slainBefore || combat.dead },
+      flags: { rare: false, tripled, dead: slainBefore || combat.dead },
     };
   }
   function restore(c: Checkpoint) {
@@ -431,19 +466,23 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     rev = c.rev;
     serial = c.serial;
     slots = [...c.slots];
-    hand = resolve(slots);
-    mods.splice(0, mods.length, ...c.mods);
-    history.splice(0, history.length, ...c.history);
+    // An older checkpoint carries mutation names and a cracked-seal flag instead of the build.
+    if (c.build) build.load(c.build);
+    else {
+      for (const m of c.mods) if (m !== 'Kennel' || oath !== 'wolves') build.take(m.toLowerCase().replace(/ /g, '-'));
+      if (c.flags.rare) build.crackSeal(c.seal);
+    }
     captures.splice(0, captures.length, ...c.captures);
     seal = c.seal;
     prey = c.prey;
     ({ reserves, fill, shadow, drafts, score, rolls, surges, casts, rips, onS, powers, quads, stolen, earned } = c.nums);
     killsBase = c.nums.kills;
     combat.carry(c.nums);
-    ({ rare, tripled } = c.flags);
+    ({ tripled } = c.flags);
     slainBefore = c.flags.dead;
     where = course.at(t);
-    wheel = pool(where.stage.faction);
+    build.enterStage(where.stage);
+    hand = build.hand(slots);
     boundary = t;
     unlockAt = t + 1;
   }
@@ -483,9 +522,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       combo: combat.combo,
       fx,
       slots,
-      wheel,
-      mods,
-      draft,
+      wheel: build.teeth(),
+      /** Every card's name, for the ending's build card (meta.buildName finds the mutations). */
+      mods: build.view(slots).cards.map((c) => c.name),
+      build: build.view(slots),
+      offer,
       hand,
       trial,
       chain: combat.chain,
@@ -525,15 +566,18 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     update,
     snapshot,
     isOver: () => t >= duration,
-    checkpoint: () => (t - boundary > 4 || t >= duration || draft || pending || challenges.current ? null : checkpointData()),
+    checkpoint: () => (t - boundary > 4 || t >= duration || offer || pending || challenges.current ? null : checkpointData()),
     receive(action: unknown) {
       tap = action;
     },
     hud() {
-      const controls: ControlHint[] = draft
+      const controls: ControlHint[] = offer
         ? [
-            { button: 'left', label: draft.options[0], active: true },
-            { button: 'right', label: draft.options[1], active: true },
+            ...offer.options.map((card, i, all) => ({
+              button: (i === 0 ? 'left' : i === all.length - 1 ? 'right' : 'up') as ControlHint['button'],
+              label: card.name,
+              active: true,
+            })),
             { button: 'paddles', label: 'Choose', active: true },
           ]
         : [
@@ -555,7 +599,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           ];
       // First ride: the coach waits for the first reroll and never blocks anything.
       const cues: CoachCue[] =
-        firstRide && t > 20 && t < duration && !draft && (rolls === 0 || t - changedAt < 1.2)
+        firstRide && t > 20 && t < duration && !offer && (rolls === 0 || t - changedAt < 1.2)
           ? [{ id: 'ripcord.first-reroll', kind: 'teach', priority: 1, show: { button: sockets[0].face, text: 'Reroll one soul to change the hand' }, learned: rolls > 0 }]
           : [];
       return { gears: cue.sim, controls, touchControls: [], ...(cues.length ? { cues } : {}) };
@@ -576,7 +620,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       sacrifices: casts,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
       archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
-      build: mods.join(' · ') || 'None',
+      build: build.name(),
+      tithes: build.view(slots).tithes,
       elites: [...bossFight.slain].filter((id) => id !== 'archbishop').length,
       scars: bossFight.scarLine(),
     }),

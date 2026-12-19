@@ -3,7 +3,7 @@ import { createGameSession, DataHub, runHeadless, testProfile } from '../../../c
 import { InputHub, ScriptedInput } from '../../../input';
 import { module as game } from '../index';
 import { scenarios } from '../scenarios';
-import { draw, teeth, sockets, souls, strikes, resolve } from '../sim/build';
+import { createBuild, draw, teeth, sockets, souls, resolve } from '../sim/build';
 import type { State } from '../sim/game';
 import { layout } from '../render/layout';
 
@@ -23,8 +23,13 @@ describe('RIPCORD', () => {
       const pool = wheel.filter((v) => v !== discard);
       expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);
     }
-    expect(strikes('Storm', ['Copper', 'Conductor'], [])).toEqual(['Storm', 'Blood', 'Storm']);
-    expect(strikes('Bell', ['Choir'], ['Wolf', 'Storm'])).toEqual(['Storm', 'Wolf']);
+    const build = createBuild({ rng: () => 0, tuning: { num: (_k, d) => () => d }, unlocks: [] });
+    build.take('copper');
+    build.take('conductor');
+    expect(build.rolled('Storm', ['Storm', 'Wolf', 'Blood', 'Bell']).map((s) => s.soul)).toEqual(['Storm', 'Blood', 'Storm']);
+    build.take('bell-choir');
+    build.rolled('Wolf', ['Storm', 'Wolf', 'Blood', 'Bell']);
+    expect(build.rolled('Bell', ['Storm', 'Wolf', 'Blood', 'Bell']).map((s) => s.soul)).toEqual(['Wolf', 'Storm']);
   });
   for (const script of ['follow-cue', 'z2'])
     it('ERG ' + script + ' separates the legs from the load', () => {
@@ -151,17 +156,24 @@ describe('RIPCORD', () => {
     expect(state().fx.find((f) => f.kind === 'shadow')?.power).toBe(first);
     expect(state().ready).toBe(false);
     s.step(124 * 30);
-    const right = state().draft!.options[1];
+    // The first draft names the build (an aspect), the second brings a relic. The R paddle
+    // takes the right card, a press takes it too, and the legendary is preselected.
+    const opening = state().offer!;
+    expect(opening.kind).toBe('aspect');
+    expect(opening.options).toHaveLength(3);
+    const right = opening.options[2].id;
     expect(state().canRoll.some(Boolean)).toBe(false);
     s.step(125 * 30);
-    expect(state().mods).toEqual([right]);
-    const second = state().draft!.options[1];
+    const ids = () => state().build.cards.map((c) => c.id);
+    expect(ids()).toEqual([right]);
+    const second = state().offer!;
+    expect(second.kind).toBe('relic');
     tap('right');
     s.step(180 * 30);
-    expect(state().draft?.rare).toBe(true);
-    const prize = state().draft!.options[1];
+    expect(state().offer?.kind).toBe('legendary');
+    const prize = state().offer!.options[0].id;
     s.step(17 * 30);
-    expect(state().mods).toEqual([right, second, prize]);
+    expect(ids()).toEqual([right, second.options[2].id, prize]);
     expect(s.finish().gameSummary.sacrifices).toBe(1);
   });
   it('changes the bonus during the preview, locks it at the bell and never changes trainer commands', () => {

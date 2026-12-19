@@ -47,6 +47,21 @@ export type Checkpoint = {
   nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
   flags: { rare: boolean; tripled: boolean; dead: boolean };
 };
+/** Juice weight per effect (render/juice.ts): 1 tick, 2 heavy (brute/armored kills, big spells, knock), 3 huge (big rips, the sacrifice, a boss kill). */
+export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weight'] =>
+  kind === 'kill'
+    ? power >= 2 || foe === 'brute' ? 2 : 1
+    : kind === 'rip'
+      ? power >= 10 ? 3 : 2
+      : kind === 'spell'
+        ? power >= 5 ? 2 : 0
+        : kind === 'shadow' || kind === 'boss' || kind === 'elite'
+          ? 3
+          : kind === 'knock'
+            ? 2
+            : kind === 'break' || kind === 'detonate'
+              ? 1
+              : 0;
 const counters = [
   'reserves', 'fill', 'shadow', 'drafts', 'score', 'rolls', 'surges', 'casts', 'rips', 'onS',
   'powers', 'quads', 'stolen', 'earned', 'kills',
@@ -157,7 +172,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   // Kills feed the build's `killed` hook at the end of the frame (see settle()).
   const killed: KillEvent[] = [];
   const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind, extra?: Pick<Effect, 'weight' | 'order'>) =>
-    fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, weight: 0, ...extra });
+    fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, ...extra, weight: extra?.weight ?? weightFor(kind, power, foe) });
+  /** Sim time the music bus last ducked for a hit (the sacrifice or a Rip), -1 none. */
+  let mixHole = -1;
   const combat = createCombat(ctx, {
     now: () => t,
     stage: () => where.stage,
@@ -237,6 +254,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     shadow = 0;
     casts++;
     effect('shadow', 0.25, strength, lead);
+    mixHole = t;
     const burn = build.sacrifice(slots);
     apply(burn.strikes);
     killed.push(...combat.hurtAll(50));
@@ -419,11 +437,19 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           const blasts = build.rules().rip;
           score += combat.chain * 15 * blasts.reduce((a, b) => a + b, 0);
           say('Rip ×' + combat.chain, 1.9);
-          effect('rip', 0.21, combat.chain, undefined, undefined, { weight: 3 });
+          effect('rip', 0.21, combat.chain);
           emit('rip', { chain: combat.chain });
-          killed.push(...combat.release().kills); // threaded victims detonate in order (fx `detonate` with `order`)
-          // Censer Chain and The Ripcord detonate again, each scaled.
+          mixHole = t;
+          // Threaded victims detonate in order (fx `detonate` with `order`); the blast's kills burst
+          // after them, left to right. Censer Chain and The Ripcord detonate again, each scaled.
+          const first = fx.length;
+          const { order, kills } = combat.release();
+          killed.push(...kills);
           for (const k of blasts.slice(1)) killed.push(...combat.hurtAll(50 * k, 'rip'));
+          fx.slice(first)
+            .filter((f) => f.kind === 'kill')
+            .sort((a, b) => a.x - b.x)
+            .forEach((f, i) => (f.order = order.length + i));
           tithe('rip');
         } else say('Chain slipped');
         pending = false;
@@ -530,6 +556,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       knocked: combat.knocked,
       combo: combat.combo,
       fx,
+      mixHole,
       slots,
       wheel: build.teeth(),
       /** Every card's name, for the ending's build card (meta.buildName finds the mutations). */

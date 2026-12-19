@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { weightFor } from '../sim/game';
+import type { FxKind } from '../sim/types';
 import { HOLD, JuiceCamera, juiceFrame, weightOf, type JuiceFx } from '../render/juice';
 
 const fx = (kind: string, at: number, power = 1, extra: Partial<JuiceFx> = {}): JuiceFx => ({ id: at * 1000, at, kind, power, ...extra });
 
 describe('ripcord juice', () => {
+  it('the sim weighs effects the way the renderer used to derive them', () => {
+    const kinds: FxKind[] = ['kill', 'slash', 'spell', 'rip', 'shadow', 'boss', 'break', 'knock', 'detonate', 'tithe'];
+    let heavy = 0;
+    for (const kind of kinds)
+      for (const power of [1, 2, 5, 12])
+        for (const foe of [undefined, 'brute'] as const) {
+          const w = weightFor(kind, power, foe);
+          if (w >= 2) heavy++;
+          expect(w).toBe(weightOf(fx(kind, 0, power, { foe })));
+        }
+    expect(heavy).toBeGreaterThan(0);
+  });
   it('derives weights from today’s effects and prefers the sim’s weight', () => {
     expect(weightOf(fx('kill', 0, 1))).toBe(1);
     expect(weightOf(fx('kill', 0, 2))).toBe(2);

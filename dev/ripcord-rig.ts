@@ -260,6 +260,12 @@ function frame(t: number) {
   camY += (Math.max(0, hero.y - 0.6) - camY) * 0.2;
   const FLOOR = baseFloor + Math.round(camY * U);
   const fz = freezeAt(strikes, t, rigOptions.motion);
+  // &halo=r,g,b: the deck's soul tease on the halo teeth, a notch per 0.3 s.
+  if (q.get('halo')) {
+    const c = q.get('halo')!.split(',').map(Number) as [number, number, number];
+    rigOptions.haloTint = { c, k: 0.85 };
+    rigOptions.haloTick = Math.floor(t / 0.3);
+  }
   const rf: RunFrame = {
     t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,
   };

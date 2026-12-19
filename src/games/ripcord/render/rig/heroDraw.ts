@@ -11,7 +11,15 @@ import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 type G = CanvasRenderingContext2D;
 /** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and the
  *  tint of the rim on his metal and bone. The coat always takes a cool lilac rim (`COAT_RIM`). */
-export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number] };
+export const rigOptions: {
+  motion: number;
+  light: [number, number];
+  rim: [number, number, number];
+  /** Tint the halo's teeth toward `c` by `k` (0..1); the lit teeth take the most (the deck's soul tease). */
+  haloTint: { c: readonly [number, number, number]; k: number } | null;
+  /** Bump to ratchet the halo one notch now (one click per rune the deck shows); the idle clicks carry on. */
+  haloTick: number;
+} = { motion: 1, light: [-0.7, -0.7], rim: [255, 214, 160], haloTint: null, haloTick: 0 };
 /** Where the hero's hood was drawn last frame, in stage pixels, and a focus radius (for a painter that wants to cut
  *  haze around him or aim a focal light; nobody should draw a glow disc on him: review iter 2, #6). */
 export const heroFocus = { x: 0, y: 0, r: 0 };
@@ -24,7 +32,7 @@ const SOUL: Record<string, [number, number, number]> = { Wolf: [255, 213, 118], 
 const SMEAR_BASE: [number, number, number] = [255, 226, 160];
 
 const anim = new HeroAnimator();
-let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false };
+let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 
 /** Short-lived FX sprites in the secondary sim's world space (they stay put while the hero runs on). */
 type Puff = { name: FxName; x: number; y: number; at: number; life: number; scale: number; angle: number; pivot: FxPivot };
@@ -75,7 +83,7 @@ export function resetHero() {
   sec.reset();
   anim.reset();
   puffs.length = 0;
-  st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false };
+  st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 }
 
 // ---------- the pixel buffer ----------
@@ -224,6 +232,24 @@ const COAT_BOUNCE: [number, number, number] = [128, 102, 206];
 /** A coat pixel: the violet cloth ramp (blue over red over green, not bright). */
 const isCoat = (r: number, g: number, b: number) => b > r + 6 && r > g + 4 && r + g + b < 520;
 
+/** Halo pixels (id 1) lean toward `c` by `k`, the lit teeth most, the dark ring least (stays a halo, not a disc). */
+function haloTint(c: readonly [number, number, number], k: number) {
+  const kk = Math.max(0, Math.min(1, k));
+  if (kk <= 0) return;
+  for (let i = 0, n = BW * BH; i < n; i++) {
+    if (ids[i] !== 1 || !buf[i]) continue;
+    const p = buf[i];
+    const r = p & 255,
+      g = (p >> 8) & 255,
+      b = (p >> 16) & 255;
+    // The iron halo is dark: the teeth glow in the soul colour (value lifted), the ring keeps some iron.
+    const lit = Math.min(1, (r + g + b) / 420);
+    const m = kk * (0.45 + 0.55 * lit);
+    const v = 0.5 + 0.5 * lit;
+    buf[i] = pack((r * (1 - m) + c[0] * v * m) | 0, (g * (1 - m) + c[1] * v * m) | 0, (b * (1 - m) + c[2] * v * m) | 0);
+  }
+}
+
 /** Outline the silhouette in ink and rim-light it: a tight edge light, never a glow disc behind him. */
 function finish() {
   const [lx, ly] = rigOptions.light;
@@ -289,6 +315,10 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
   st.lastT = t;
+  if (rigOptions.haloTick !== st.haloTick) {
+    if (st.haloTick >= 0) sec.click(sec.shown);
+    st.haloTick = rigOptions.haloTick;
+  }
 
   // Impact: sparks and blood fly once per strike at contact, from where the blade meets the victim.
   if (phase && phase.part !== 'wind' && st.impactId !== phase.strike.id) {
@@ -421,6 +451,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     if (p.id === 10 && hero.grounded) blitClipped(p, 1);
     else blit(p);
   }
+  if (rigOptions.haloTint) haloTint(rigOptions.haloTint.c, rigOptions.haloTint.k);
   finish();
 
   // ---- out to the stage at whole art pixels ----

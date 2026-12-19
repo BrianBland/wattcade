@@ -1,5 +1,5 @@
 // RIPCORD v3 Rite: the four soul strikes, drawn inside the pixel stage against the real level and the real victims.
-//   Wolf  = 2–3 spectral hounds (Bestiary's hound re-lit as dithered soul gold, cyan-ivory edge) running behind the
+//   Wolf  = 2–3 spectral hounds (Bestiary's hound as a solid soul-gold ghost, pale gold edge) running behind the
 //           hero's plane into the foes and biting on the swing's contact.
 //   Storm = pixel lightning from above the frame onto each victim, a scorch on the platform and a lit sky band.
 //   Blood = crystal spikes from the platform top under each real victim, sized to it; they impale and lift it, and
@@ -170,15 +170,17 @@ export class WolfSpell extends Spell {
     for (const d of this.hounds) {
       const age = c.t - d.born;
       if (age < 0 || age > 0.9) continue;
-      out.push([d.x0 + d.v * age, d.y + 0.35, 0.9, 0.3 * (1 - age / 0.9), '#bff4ff']);
+      out.push([d.x0 + d.v * age, d.y + 0.35, 0.9, 0.3 * (1 - age / 0.9), '#ffd576']);
     }
     return out;
   }
 }
 
-/** Ghost hounds (allies): Bestiary's hound at 3/4 size, its body a dithered soul gold you can see the world through,
- *  a pale cyan-ivory edge and a sparse cold glow outside it, no ink outline. Enemies are solid and ink-outlined, so
- *  the two never read alike. Cached per pose, scale and look. */
+/** Ghost hounds (allies): Bestiary's hound at 3/4 size as a solid soul-gold body, lit from within (a lighter core),
+ *  a pale gold edge where enemies have an ink outline, the art's inner lines kept as a deeper gold so legs, jaw and ribs
+ *  read, and an ordered-dither fade only at the trailing end (the rear third and a few wisps behind it). Never brighter
+ *  than the hero's ivory hood; its glow is a pixel light pool behind it (`lights`). Cached per pose, scale and look.
+ *  (iter-3 review #4: the old hollow 1 px outline over checker dither read as a sprite that failed to load.) */
 const ghosts = new Map<string, Canvas>();
 const GHOST_SCALE = 0.74;
 export function drawGhostHound(c: Ctx, sx: number, sy: number, flip: boolean, lunge: boolean, alpha: number) {
@@ -193,7 +195,7 @@ export function drawGhostHound(c: Ctx, sx: number, sy: number, flip: boolean, lu
     g.globalAlpha = prev;
     return;
   }
-  const key = `${name}|${Math.round(c.v.u * 2)}`;
+  const key = `${name}|${Math.round(c.v.u * 2)}|2`;
   let cv = ghosts.get(key);
   if (!cv) {
     cv = ghost(spr.c, spr.w, spr.h);
@@ -204,7 +206,7 @@ export function drawGhostHound(c: Ctx, sx: number, sy: number, flip: boolean, lu
       ghosts.delete(k);
     }
   }
-  const ax = Math.round(spr.ax * GHOST_SCALE) + 1,
+  const ax = Math.round(spr.ax * GHOST_SCALE) + 1 + Math.max(2, Math.round(spr.w * GHOST_SCALE * 0.18)),
     ay = Math.round(spr.ay * GHOST_SCALE) + 1;
   if (flip) {
     g.save();
@@ -219,16 +221,50 @@ export function releaseGhosts() {
   for (const cv of ghosts.values()) releaseCanvas(cv);
   ghosts.clear();
 }
+/** The ghost's ramp, darkest first: inner lines, body, lit body, core, the pale edge (luma ≤ 0.86, under the hood's). */
+const GHOST = [
+  [96, 58, 30],
+  [150, 98, 44],
+  [196, 142, 66],
+  [226, 184, 104],
+  [240, 212, 146],
+] as const;
+const GHOST_EDGE = [236, 214, 160] as const;
 function ghost(src: CanvasImageSource, w: number, h: number): Canvas {
-  const W = Math.max(2, Math.round(w * GHOST_SCALE)) + 2,
-    H = Math.max(2, Math.round(h * GHOST_SCALE)) + 2;
+  // room behind the rear for the wisps
+  const tail = Math.max(2, Math.round(w * GHOST_SCALE * 0.18));
+  const bw = Math.max(2, Math.round(w * GHOST_SCALE)),
+    bh = Math.max(2, Math.round(h * GHOST_SCALE));
+  const W = bw + 2 + tail,
+    H = bh + 2;
   const cv = makeCanvas(W, H);
   const gg = cv.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
   gg.imageSmoothingEnabled = false;
-  gg.drawImage(src, 0, 0, w, h, 1, 1, W - 2, H - 2);
+  gg.drawImage(src, 0, 0, w, h, 1 + tail, 1, bw, bh);
   const im = gg.getImageData(0, 0, W, H);
   const d = im.data;
   const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 100;
+  // distance into the body (4-neighbour chamfer, capped): 1 = the edge
+  const dist = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!solid(x, y)) continue;
+      const up = y ? dist[(y - 1) * W + x] : 0,
+        left = x ? dist[y * W + x - 1] : 0;
+      dist[y * W + x] = Math.min(8, Math.min(solid(x, y - 1) ? up : 0, solid(x - 1, y) ? left : 0) + 1);
+    }
+  for (let y = H - 1; y >= 0; y--)
+    for (let x = W - 1; x >= 0; x--) {
+      const i = y * W + x;
+      if (!dist[i]) continue;
+      const down = y < H - 1 && solid(x, y + 1) ? dist[i + W] : 0,
+        right = x < W - 1 && solid(x + 1, y) ? dist[i + 1] : 0;
+      dist[i] = Math.min(dist[i], Math.min(down, right) + 1);
+    }
+  let x0 = W,
+    x1 = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist[y * W + x]) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x));
+  const span = Math.max(1, x1 - x0);
   const out = new Uint8ClampedArray(d.length);
   const put = (i: number, c: readonly number[]) => {
     out[i * 4] = c[0];
@@ -239,16 +275,24 @@ function ghost(src: CanvasImageSource, w: number, h: number): Canvas {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const lum = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.55 + d[i * 4 + 2] * 0.15) / 255;
-      if (solid(x, y)) {
-        const edge = !solid(x - 1, y) || !solid(x + 1, y) || !solid(x, y - 1) || !solid(x, y + 1);
-        if (edge) put(i, [230, 251, 255]);
-        // the art's inner ink lines stay open (the body reads through as structure: legs, jaw, ribs)
-        else if (lum < 0.16) continue;
-        else if (lum > 0.62) put(i, [255, 241, 206]);
-        else if ((x + y) % 2 === 0) put(i, lum > 0.3 ? [255, 213, 118] : [214, 160, 70]);
-        else if (x % 4 === 1 && y % 2 === 1) put(i, [159, 232, 255]);
-      } else if ((x + 2 * y) % 4 === 0 && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))) put(i, [159, 232, 255]);
+      const k = dist[i];
+      // the trailing end (the rear third, facing +x) thins out in a 4×4 ordered dither
+      const rear = (x - x0) / span;
+      if (k && rear < 0.34 && !dith(x, y, Math.max(0.12, rear / 0.34))) continue;
+      if (k) {
+        if (k === 1) {
+          put(i, GHOST_EDGE);
+          continue;
+        }
+        // the art's own shading mapped onto the gold ramp (fur, legs and jaw stay legible), lit from within: the
+        // deeper into the body, the lighter
+        const lum = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.55 + d[i * 4 + 2] * 0.15) / 255;
+        const tone = (lum < 0.14 ? 0 : lum < 0.3 ? 1 : lum < 0.5 ? 2 : 3) + (k >= 5 ? 2 : k >= 3 ? 1 : 0);
+        put(i, GHOST[Math.min(4, tone)]);
+        continue;
+      }
+      // wisps: a few pixels streaming off the rear, along the body's rows
+      if (x < x0 + 2 && x > x0 - tail && dist[y * W + x0 + 1] && hash(x * 7.1 + y * 3.3) < 0.35 * (1 - (x0 - x) / tail) && dith(x, y, 0.5)) put(i, GHOST[2]);
     }
   im.data.set(out);
   gg.putImageData(im, 0, 0);

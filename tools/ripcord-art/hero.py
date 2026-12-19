@@ -39,7 +39,9 @@ INK = '#170f24'
 RAMPS = {
     'ivory': ['#b09d8e', '#dccdb2', '#f8f0de', '#fffcf2'],  # shadow shared with bone (palette ≤ 32)
     'bone': ['#6a5658', '#b09d8e', '#e2d2b2', '#f2e6c8'],
-    'cloth': ['#150b25', '#291943', '#422963', '#62408b'],
+    # The coat: cool violet with a lighter mid and a lilac top, so his silhouette separates from dark violet stone
+    # (review iter 2, #6: a purple-black coat on purple plates left only the hood and the sword).
+    'cloth': ['#1c1233', '#3d2a66', '#6650a2', '#a28bdb'],
     'iron': ['#1b1522', '#2f2838', '#4a4254', '#787082'],
     'plate': ['#3a3442', '#625a6e', '#8c8290', '#b9aea7'],
     'gold': ['#5c3618', '#9c6629', '#d69d45', '#ffd47c'],

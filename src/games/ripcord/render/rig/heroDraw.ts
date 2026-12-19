@@ -9,12 +9,11 @@ import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 
 type G = CanvasRenderingContext2D;
-/** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and tint.
- *  `backlight`: the banded glow behind his body that pops him off pink skies and dark stone (Impact owns it; Paint
- *  agreed not to draw a second one). */
-export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number], backlight: true };
-/** Where the hero's hood was drawn last frame, in stage pixels, and the backlight's radius (for a painter that wants
- *  to cut haze around him or aim a focal light; nobody else should draw a glow on him). */
+/** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and the
+ *  tint of the rim on his metal and bone. The coat always takes a cool lilac rim (`COAT_RIM`). */
+export const rigOptions = { motion: 1, light: [-0.7, -0.7] as [number, number], rim: [255, 214, 160] as [number, number, number] };
+/** Where the hero's hood was drawn last frame, in stage pixels, and a focus radius (for a painter that wants to cut
+ *  haze around him or aim a focal light; nobody should draw a glow disc on him: review iter 2, #6). */
 export const heroFocus = { x: 0, y: 0, r: 0 };
 
 const atlas = new HeroAtlas();
@@ -30,9 +29,9 @@ let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false };
 /** Short-lived FX sprites in the secondary sim's world space (they stay put while the hero runs on). */
 type Puff = { name: FxName; x: number; y: number; at: number; life: number; scale: number; angle: number; pivot: FxPivot };
 const puffs: Puff[] = [];
-function puff(name: FxName, at: readonly [number, number], t: number, life: number, scale: number, angle = 0, pivot: FxPivot = 'c') {
+function puff(name: FxName, at: readonly [number, number], life: number, scale: number, angle = 0, pivot: FxPivot = 'c') {
   if (puffs.length >= 24) puffs.shift();
-  puffs.push({ name, x: at[0], y: at[1], at: t, life, scale, angle, pivot });
+  puffs.push({ name, x: at[0], y: at[1], at: sec.shown, life, scale, angle, pivot });
 }
 
 /** Load the atlas and pre-build every sprite at `u` art px per unit, a slice per macrotask (call from ready()). */
@@ -219,7 +218,13 @@ function smear(sk: Skeleton, u: number, grounded: boolean) {
   }
 }
 
-/** Outline the silhouette in ink and rim-light the edges that face the key light. */
+/** The coat's rim (cool lilac on the lit edge) and its bounce on the shadow edge (a dimmer violet). */
+const COAT_RIM: [number, number, number] = [206, 188, 255];
+const COAT_BOUNCE: [number, number, number] = [128, 102, 206];
+/** A coat pixel: the violet cloth ramp (blue over red over green, not bright). */
+const isCoat = (r: number, g: number, b: number) => b > r + 6 && r > g + 4 && r + g + b < 520;
+
+/** Outline the silhouette in ink and rim-light it: a tight edge light, never a glow disc behind him. */
 function finish() {
   const [lx, ly] = rigOptions.light;
   const rdx = Math.sign(Math.round(lx * 1.4)),
@@ -227,21 +232,28 @@ function finish() {
   const [rr, rg, rb] = rigOptions.rim;
   const W = BW,
     H = BH;
-  // Rim: lit edges brighten toward the rim colour; shadow edges (opposite) darken a touch.
-  for (let y = 1; y < H - 1; y++)
-    for (let x = 1; x < W - 1; x++) {
+  const open = (j: number) => !buf[j] || ids[j] === SMEAR_ID;
+  const mix = (c: number, t: readonly number[], k: number) =>
+    pack(((c & 255) * (1 - k) + t[0] * k) | 0, (((c >> 8) & 255) * (1 - k) + t[1] * k) | 0, (((c >> 16) & 255) * (1 - k) + t[2] * k) | 0);
+  // Rim: lit edges brighten toward the rim colour (the coat toward lilac, two pixels deep so the violet silhouette
+  // separates from dark violet stone); shadow edges darken a touch, except the coat, which catches a violet bounce.
+  for (let y = 2; y < H - 2; y++)
+    for (let x = 2; x < W - 2; x++) {
       const i = y * W + x;
       const c = buf[i];
       if (!c || ids[i] === SMEAR_ID) continue;
-      const lit = !buf[i + rdy * W + rdx] || ids[i + rdy * W + rdx] === SMEAR_ID;
+      const lit = open(i + rdy * W + rdx);
+      const lit2 = !lit && open(i + 2 * (rdy * W + rdx));
       const dark = !buf[i - rdy * W - rdx];
-      if (!lit && !dark) continue;
+      if (!lit && !lit2 && !dark) continue;
       const r = c & 255,
         g = (c >> 8) & 255,
         b = (c >> 16) & 255;
-      buf[i] = lit
-        ? pack((r * 0.5 + rr * 0.5) | 0, (g * 0.5 + rg * 0.5) | 0, (b * 0.5 + rb * 0.5) | 0)
-        : pack((r * 0.72) | 0, (g * 0.68) | 0, (b * 0.78) | 0);
+      const coat = isCoat(r, g, b);
+      if (lit) buf[i] = coat ? mix(c, COAT_RIM, 0.62) : mix(c, [rr, rg, rb], 0.5);
+      else if (lit2) {
+        if (coat) buf[i] = mix(c, COAT_RIM, 0.28);
+      } else buf[i] = coat ? mix(c, COAT_BOUNCE, 0.34) : pack((r * 0.72) | 0, (g * 0.68) | 0, (b * 0.78) | 0);
     }
   // Ink outline around everything but the smear (written to a second pass so it never thickens itself).
   const mark = ids; // reuse: 255 = outline
@@ -293,19 +305,19 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     // where a heavy blade bites the floor.
     // A struck foe throws its own impact sparks (the gore layer); a blow with no foe under it (the boss, an empty
     // cast) sparks here. Never the big atlas star: its thin rays read as a targeting reticle at this size.
-    if (motion >= 0.5 && !s.victims.length) puff('sparks2', [wx, wy], t, 0.12 + 0.03 * s.weight, 0.26 + 0.08 * s.weight, -(s.dir ?? 0));
+    if (motion >= 0.5 && !s.victims.length) puff('sparks2', [wx, wy], 0.12 + 0.03 * s.weight, 0.26 + 0.08 * s.weight, -(s.dir ?? 0));
     if (s.dead?.length) {
       const travel = sk.smear ? Math.sign(sk.smear.to - sk.smear.from) || 1 : 1;
-      puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], t, 0.1, 0.55 + 0.1 * s.weight, sk.sword + travel * Math.PI * 0.5);
+      puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], 0.1, 0.55 + 0.1 * s.weight, sk.sword + travel * Math.PI * 0.5);
     }
-    if (s.weight >= 2 && sk.scrape) puff('dust1', HeroSecondary.world(hero, face, [sk.tip[0] * 0.85 + sk.grip[0] * 0.15, 0]), t, 0.4, 0.3 + 0.1 * s.weight, 0, 'b');
+    if (s.weight >= 2 && sk.scrape) puff('dust1', HeroSecondary.world(hero, face, [sk.tip[0] * 0.85 + sk.grip[0] * 0.15, 0]), 0.4, 0.3 + 0.1 * s.weight, 0, 'b');
   }
   // Landings kick up dust (and a ring on a hard landing).
   if (hero.move !== st.move) {
     if (st.air && hero.grounded && (hero.move === 'land' || hero.move === 'roll' || hero.move === 'run' || hero.move === 'sprint')) {
       const hard = hero.move === 'land';
-      puff(hard ? 'dust2' : 'dust3', HeroSecondary.world(hero, face, [0.05, 0]), t, 0.38, hard ? 0.5 : 0.38, 0, 'b');
-      if (hard && motion >= 0.5) puff('ring', HeroSecondary.world(hero, face, [0.02, -0.04]), t, 0.22, 0.42);
+      puff(hard ? 'dust2' : 'dust3', HeroSecondary.world(hero, face, [0.05, 0]), 0.38, hard ? 0.5 : 0.38, 0, 'b');
+      if (hard && motion >= 0.5) puff('ring', HeroSecondary.world(hero, face, [0.02, -0.04]), 0.22, 0.42);
     }
     st.move = hero.move;
   }
@@ -335,7 +347,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     return { at: [ax, ay] as [number, number], a: Math.atan2(by - ay, bx - ax) };
   };
   // halo behind everything
-  P('halo', sec.haloAngle(t) + sk.headRot * 0.4, sk.haloAt, 0, 1);
+  P('halo', sec.haloAngle() + sk.headRot * 0.4, sk.haloAt, 0, 1);
   // cape: inner (far, shaded) layer then the outer layer, two segments each
   {
     const c1 = ropeAngle(sec.capeIn, 0, 3),
@@ -429,8 +441,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     g.translate(-hx, 0);
   }
   g.imageSmoothingEnabled = false;
-  // Backlight: a banded (posterised, hard-edged) additive glow behind his chest and hood, so the dark coat and the
-  // ivory hood pop off any plate. Centred between the neck and the hood's crown, following the body (spins too).
+  // Focus point for painters (the hood, between neck and crown). No backlight disc: the rim separates him.
   {
     const cx = Math.round((sk.neck[0] * 0.7 + sk.hip[0] * 0.3) * u),
       cy = Math.round((sk.neck[1] - 0.06) * u);
@@ -438,12 +449,6 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     heroFocus.x = tm.e + tm.a * cx;
     heroFocus.y = tm.f + tm.d * (cy - 0.12 * u);
     heroFocus.r = 0.8 * u;
-    if (rigOptions.backlight) {
-      const glow = backlight(u);
-      g.globalCompositeOperation = 'lighter';
-      g.drawImage(glow, cx - (glow.width >> 1), cy - (glow.height >> 1));
-      g.globalCompositeOperation = 'source-over';
-    }
   }
   g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
   // sparks (rig px; already mirrored by the transform)
@@ -458,7 +463,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   // sprite FX (world-anchored puffs, then the dash's speed lines trailing the hero)
   for (let i = puffs.length - 1; i >= 0; i--) {
     const p = puffs[i];
-    const age = t - p.at;
+    const age = sec.shown - p.at;
     if (age < -0.05 || age > p.life) {
       puffs.splice(i, 1);
       continue;
@@ -482,40 +487,6 @@ function turnX(sk: { turn: number; hip: readonly number[] }, u: number, x: numbe
     sgn = Math.sign(sc),
     hx = sk.hip[0] * u;
   return fwd ? sgn * (hx + (x - hx) * a) : hx + (sgn * x - hx) / a;
-}
-
-let glowCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
-let glowU = -1;
-/** The backlight sprite at `u`: three concentric hard-edged ellipse bands of warm additive light (rim tint). */
-function backlight(u: number): HTMLCanvasElement | OffscreenCanvas {
-  if (glowCanvas && glowU === u) return glowCanvas;
-  const rx = Math.round(0.6 * u),
-    ry = Math.round(0.74 * u);
-  const W = rx * 2 + 1,
-    H = ry * 2 + 1;
-  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
-  const gg = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-  const im = gg.createImageData(W, H);
-  const d = im.data;
-  const [tr, tg, tb] = rigOptions.rim;
-  // band strengths (outer → inner), as a share of the rim tint
-  const BANDS = [0.1, 0.16, 0.24];
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const r = Math.hypot((x - rx) / rx, (y - ry) / ry);
-      if (r > 1) continue;
-      const k = BANDS[r > 0.72 ? 0 : r > 0.42 ? 1 : 2];
-      const o = (y * W + x) * 4;
-      // strength in alpha: adds on an opaque plate, lightens when drawn into a transparent actor layer
-      d[o] = tr;
-      d[o + 1] = tg;
-      d[o + 2] = tb;
-      d[o + 3] = 255 * k;
-    }
-  gg.putImageData(im, 0, 0);
-  glowCanvas = c;
-  glowU = u;
-  return c;
 }
 
 /** Blit a sprite, dropping pixels below the floor line (a grounded blade never shows through the platform). */

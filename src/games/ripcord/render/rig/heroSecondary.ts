@@ -84,6 +84,8 @@ export class HeroSecondary {
   haloFrom = 0;
   haloAt = -1;
   nextClick = 0;
+  /** Shown time: advances with the frame clock except in hitstop, so the halo and FX stand still in a freeze. */
+  shown = 0;
   sparks: Spark[] = [];
   private acc = 0;
   private last = -1;
@@ -125,7 +127,8 @@ export class HeroSecondary {
       this.placed = true;
       this.last = t;
       this.halo = 0;
-      this.nextClick = t + 0.3;
+      this.haloAt = -1;
+      this.nextClick = this.shown + 0.3;
       const g = HeroSecondary.world(hero, face, sk.grip);
       this.gripX = g[0];
       this.gripY = g[1];
@@ -137,6 +140,7 @@ export class HeroSecondary {
     const dt = Math.min(0.1, t - this.last);
     this.last = t;
     if (frozen || dt <= 0) return;
+    this.shown += dt;
     // Accelerations that drive the springs (finite differences at frame rate).
     const hipY = -hero.y + sk.hip[1];
     const hipV = (hipY - this.hipY) / dt;
@@ -184,9 +188,9 @@ export class HeroSecondary {
       this.sword = clamp(this.sword + this.swordV * STEP, -0.45, 0.45) * (1 - strikeW * 0.2);
     }
     // Halo: a ratchet click every so often (faster at speed), snapping 1/8 turn with a little overshoot.
-    if (t >= this.nextClick) {
-      this.click(t);
-      this.nextClick = t + 0.55 - 0.32 * speed;
+    if (this.shown >= this.nextClick) {
+      this.click(this.shown);
+      this.nextClick = this.shown + 0.55 - 0.32 * speed;
     }
     // Sparks: integrate and cull.
     for (const s of this.sparks) {
@@ -203,7 +207,8 @@ export class HeroSecondary {
     this.halo = Math.round(this.haloFrom / (TAU / 8)) * (TAU / 8) + TAU / 8;
     this.haloAt = t;
   }
-  haloAngle(t: number) {
+  /** The halo's angle at shown time `t` (default: now). */
+  haloAngle(t = this.shown) {
     if (this.haloAt < 0) return this.halo;
     const k = clamp((t - this.haloAt) / 0.1, 0, 1);
     const c = 2.2;

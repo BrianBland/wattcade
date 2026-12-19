@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { killPitch, rideCues } from '../render/sound';
+import { COMBO_LOSS_MIN, killPitch, rideCues } from '../render/sound';
 
 type S = Parameters<typeof rideCues>[0];
 const drive = (level: S['drive']['level'], exposed = false) => ({ level, exposed }) as S['drive'];
 const eff = (status: S['effort']['status']) => ({ status, targetWatts: 150, floorWatts: 120, ceilingWatts: 190, erg: false }) as S['effort'];
-const base = (o: Partial<S> = {}): S => ({ phase: 'run', upcoming: null, drive: drive('cruise'), effort: eff('on'), boss: null, bossIn: null, charge: 0, coverLeft: 0, rejoinLeft: 0, gunLevel: 1, ...o });
+const base = (o: Partial<S> = {}): S => ({ phase: 'run', upcoming: null, drive: drive('cruise'), effort: eff('on'), boss: null, bossIn: null, charge: 0, coverLeft: 0, rejoinLeft: 0, gunLevel: 1, combo: 0, ...o });
 const up = (level: S['drive']['level'], left: number) => ({ label: level, level, left, watts: null, rpm: null }) as NonNullable<S['upcoming']>;
 const names = (a: S, b: S) => rideCues(a, b).map(c => c.name);
 
@@ -46,6 +46,16 @@ describe('squadron ride cues', () => {
     expect(names(base(), base({ rejoinLeft: 8 }))).toEqual(['horn']);
     expect(names(base({ rejoinLeft: 8 }), base({ rejoinLeft: 7.9 }))).toEqual([]);
     expect(names(base({ rejoinLeft: 0.05 }), base())).toEqual(['equip']);
+  });
+  it('drops a soft rate-limited falling tick when a real kill chain breaks', () => {
+    const lost = rideCues(base({ combo: COMBO_LOSS_MIN }), base({ combo: 0 }));
+    expect(lost.map(c => c.name)).toEqual(['plop']);
+    expect(lost[0].pitch!).toBeLessThan(1);
+    expect(lost[0].vol).toBeLessThanOrEqual(0.4);
+    expect(lost[0].minGapS!).toBeGreaterThanOrEqual(2);
+    expect(names(base({ combo: COMBO_LOSS_MIN - 1 }), base({ combo: 0 }))).toEqual([]);
+    expect(names(base({ combo: 5 }), base({ combo: 6 }))).toEqual([]);
+    expect(names(base({ phase: 'hangar', combo: 9 }), base({ phase: 'hangar', combo: 0 }))).toEqual([]);
   });
   it('steps kill pitch up a consonant scale with the combo, capped', () => {
     expect(killPitch(0)).toBe(1);

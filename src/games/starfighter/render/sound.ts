@@ -4,7 +4,7 @@ import type { SfSnapshot } from '../sim/types';
 /** One shared-synth cue: `play(name, opts)`. */
 export interface Cue { name: SfxName; vol: number; pitch?: number; priority?: boolean; minGapS?: number }
 
-type CueSnap = Pick<SfSnapshot, 'phase' | 'upcoming' | 'drive' | 'effort' | 'boss' | 'bossIn' | 'charge' | 'coverLeft' | 'rejoinLeft' | 'gunLevel'>;
+type CueSnap = Pick<SfSnapshot, 'phase' | 'upcoming' | 'drive' | 'effort' | 'boss' | 'bossIn' | 'charge' | 'coverLeft' | 'rejoinLeft' | 'gunLevel' | 'combo'>;
 
 /** Kill-chain pitch: each kill in an unbroken combo steps up a major pentatonic (always consonant with the music),
  *  capped at a tenth above the base so long chains ring bright without turning shrill. */
@@ -13,6 +13,9 @@ export function killPitch(combo: number): number {
   const i = Math.max(0, Math.min(KILL_STEPS.length - 1, Math.floor(combo) - 1));
   return 2 ** (KILL_STEPS[i] / 12);
 }
+
+/** Shortest kill chain whose loss is voiced. */
+export const COMBO_LOSS_MIN = 3;
 
 const novaReady = (s: CueSnap) => s.charge >= 100 && s.coverLeft <= 0 && s.rejoinLeft <= 0;
 
@@ -42,5 +45,7 @@ export function rideCues(prev: CueSnap, cur: CueSnap): Cue[] {
   if (cur.rejoinLeft > 0 && prev.rejoinLeft <= 0) out.push({ name: 'horn', vol: 0.45, priority: true, minGapS: 4 });
   if (cur.rejoinLeft <= 0 && prev.rejoinLeft > 0) out.push({ name: 'equip', vol: 0.45, pitch: 1.12, priority: true });
   if (cur.gunLevel > prev.gunLevel) out.push({ name: 'upgrade', vol: 0.3 });
+  // Kill chain broken (a chain worth losing): a short soft falling tick, rate-limited so a messy patch stays quiet.
+  if (cur.combo === 0 && prev.combo >= COMBO_LOSS_MIN) out.push({ name: 'plop', vol: 0.3, pitch: 0.8, minGapS: 3 });
   return out;
 }

@@ -148,7 +148,7 @@ export class Renderer implements GameRenderer {
     const y = track.floor(0.19),
       k = Math.min(1.32, (track.top - 99) / 212);
     if (s.stage.piece === 'mirror') hero(g, s, W * 0.55, track.floor(0.55), 0.88 * k, false, track.jump(0.55));
-    const dying = s.fx.find((f) => f.kind === 'boss' && s.t - f.at < 1.2);
+    const dying = s.fx.find((f) => f.kind === 'boss' && s.t - f.at < 2.6); // the dismemberment (render/bosses.ts)
     if (s.stage.boss && (!s.dead || dying)) {
       const by = track.floor(0.81);
       bishop(g, W * 0.81, by, s, Math.min(1.35, (by - 154) / 305), this.motion);

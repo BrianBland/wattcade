@@ -113,7 +113,8 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     set = 0;
   let current: Stage | null = null;
   let machine: Machine | null = null;
-  const boss = () => !dead && !!host.stage().boss;
+  // Elites (sim/boss.ts) fight on their own; only the Archbishop uses combat's armor and death.
+  const boss = () => !dead && host.stage().boss === 'archbishop';
   const hostile = (e: Enemy) => !e.ally && e.hp > 0;
   const isProp = (e: Enemy) => props.includes(e.kind);
 

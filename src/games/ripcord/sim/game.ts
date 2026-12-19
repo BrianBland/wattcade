@@ -3,6 +3,7 @@ import { ride } from './ride';
 import { trials } from './trial';
 import { buildCourse, surgeOf } from './course';
 import { createCombat } from './combat';
+import { createBoss, type BossEvent } from './boss';
 import { createAutopilot, isAutopilot, trialHooks } from './autopilot';
 import { makeRng } from '../../../core/rng';
 import { resolve, strikes, teeth, draw, draftOptions, finishers, sockets, type Mod } from './build';
@@ -151,12 +152,24 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     say,
     emit,
   });
+  // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
+  const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;
+  const bossFight = createBoss(num);
+  /** A blast landed: elites lose armor, an open Afterimage window strips the Archbishop ×2.5. */
+  const bossHit = (power: number, base: number) => {
+    if (noBoss) return;
+    const extra = bossFight.hit(power, base, t);
+    if (extra) combat.breakArmor(extra);
+  };
   const available = () => !draft && t >= unlockAt && t < duration && cue.moving;
   const ready = () => available() && shadow >= 1;
   const canSwitch = () => available() && captures.length > 0 && slots.some((s) => s !== captures[0]);
   const usable = (index: number) => available() && (placing ? captures[0] !== slots[index] : reserves > 0);
   function fire(soul: Soul, power = 1) {
-    for (const hit of strikes(soul, mods, history)) combat.blast(hit, power);
+    for (const hit of strikes(soul, mods, history)) {
+      combat.blast(hit, power);
+      bossHit(power, 0.011 * power);
+    }
     if (soul !== 'Bell') {
       history.push(soul);
       if (history.length > 2) history.shift();
@@ -207,6 +220,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (partner) combat.blast(partner, 4);
     combat.hurtAll(50);
     combat.breakArmor(0.09 * strength);
+    bossHit(4 + strength, 0.09 * strength);
     // Score, armor penetration and a temporary cutting frenzy scale with the hand.
     // None buy the physical boss seal, bonus captures or a trainer shortcut.
     score += 125 * strength ** 2;
@@ -253,6 +267,15 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     release = 0;
     if (stage.boss && !combat.dead) emit('escaped');
     trainer.save();
+  }
+  function bossEvent(e: BossEvent) {
+    if (e.say) say(e.say);
+    emit(e.type, e.data);
+    if (e.type === 'boss-knee' || e.type === 'boss-pipe') effect('break', 0.81, 2);
+    if (e.type === 'boss-slain') {
+      score += 600;
+      effect('elite', 0.81, 3);
+    }
   }
   function input() {
     const { pressed, paddleL, paddleR } = ctx.input();
@@ -345,6 +368,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     rev += turns;
     const cuts = Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
     combat.step(dt, turns, cuts, { hand, slots, mods, burning: t < immolation, qualified });
+    if (!noBoss) {
+      const { seg, segSec } = where;
+      const { on, settling } = cue;
+      const input = { t, dt, stage, seg, segSec, on, settling, armor: combat.armor, dead: combat.dead, qualified };
+      for (const e of bossFight.tick(input)) bossEvent(e);
+      if (t === duration) for (const e of bossFight.end(t)) bossEvent(e);
+    }
     if (pending) {
       if (cue.on) release += dt;
       if (release >= releaseS() || sec >= ripDeadline()) {
@@ -478,6 +508,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       scars: opts?.scars ?? [],
       minutes,
       bossHp: combat.bossHp(),
+      boss: noBoss ? null : bossFight.view(),
       score,
       prey,
       seal,
@@ -546,6 +577,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
       archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
       build: mods.join(' · ') || 'None',
+      elites: [...bossFight.slain].filter((id) => id !== 'archbishop').length,
+      scars: bossFight.scarLine(),
     }),
     dispose() {
       ctx.resistance.clear('ripcord');

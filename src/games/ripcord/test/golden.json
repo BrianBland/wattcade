@@ -16,11 +16,13 @@
       "sacrifices": 0,
       "onCue": "97%",
       "archbishop": "Slain",
-      "build": "Kennel · Litter · Supercell"
+      "build": "Kennel · Litter · Supercell",
+      "elites": 0,
+      "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "8d18115c0d82ea6c"
+    "events": "c7b1c998285c2df9"
   },
   "cathedral-idle": {
     "summary": {
@@ -39,11 +41,13 @@
       "sacrifices": 0,
       "onCue": "0%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs"
+      "build": "Kennel · Litter · Fangs",
+      "elites": 0,
+      "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "fa01bc1040bb6e7b"
+    "events": "54bb0dddeab6bebc"
   },
   "cathedral-z2": {
     "summary": {
@@ -62,11 +66,13 @@
       "sacrifices": 0,
       "onCue": "12%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs"
+      "build": "Kennel · Litter · Fangs",
+      "elites": 0,
+      "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "d58dc66da4e78a0c"
+    "events": "5f9db5af5fb1dba5"
   },
   "cathedral-mash": {
     "summary": {
@@ -85,11 +91,13 @@
       "sacrifices": 0,
       "onCue": "44%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs"
+      "build": "Kennel · Litter · Fangs",
+      "elites": 0,
+      "scars": "archbishop:3 cracked knees,scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "6a3d18c78e1e824a"
+    "events": "f2d309520836db3c"
   },
   "cathedral-spin": {
     "summary": {
@@ -108,10 +116,12 @@
       "sacrifices": 0,
       "onCue": "35%",
       "archbishop": "Escaped",
-      "build": "Kennel · Litter · Fangs"
+      "build": "Kennel · Litter · Fangs",
+      "elites": 0,
+      "scars": "archbishop:scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "e4e19cbddd443c6b"
+    "events": "99738ce9b62269d2"
   }
 }

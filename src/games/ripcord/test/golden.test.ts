@@ -14,6 +14,8 @@ import { scenarios } from '../scenarios';
 //   the hero knock him back, set-piece objectives and a capped chain. Summaries (kills, score,
 //   new objectives/setPieces/knocks keys) and event hashes were regenerated; every `mixer` hash and
 //   command count is unchanged, because combat never touches the load.
+// - W2-A: boss phase events (enter, phase, knee, fled) and the `elites`/`scars` summary fields.
+//   Kills and trainer commands are unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

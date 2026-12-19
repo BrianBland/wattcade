@@ -10,6 +10,7 @@ import type { Feature, LevelChunk, Solid } from '../run/types';
 import type { TileName } from './art';
 import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
+import { fadeFill } from './light';
 import {
   archR,
   ctx2d,
@@ -27,7 +28,6 @@ import {
   rect,
   release,
   rgb,
-  rgba,
   rng,
   type Canvas,
   type G,
@@ -248,7 +248,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   else if (b.kind === 'floor' || b.kind === 'roof' || b.kind === 'ledge') pilasters(c, b, x0, x1, tMin, bot);
   if (b.kind === 'bridge' && shows) bridgeArches(c, x0, x1, tMin, bot);
   cracks(c, x0, x1, tMin + 5, Math.min(bot, tMin + DEPTH * uc * 0.6), (x1 - x0) / 40);
-  // light from above and the left, falling smoothly into the dark (baked once, so a real gradient is free)
+  // light from above and the left, falling into the dark in dithered steps
   rect(g, look.stone[4], x0, tMin, 1, Math.round(uc * 1.2));
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, tMin, 1, bot - tMin);
   if (b.kind === 'wall' || b.kind === 'pillar') standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
@@ -313,17 +313,23 @@ function patches(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: num
   }
 }
 
-/** Smooth falloff of a face into the abyss: lit band at the top, black by DEPTH units down. */
+/** A face's fall into the abyss: a lit band at the top, black by DEPTH units down, in dithered steps. */
+const FALL: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0.05, 0.12],
+  [0.3, 0.55],
+  [0.7, 0.88],
+  [1, 1],
+];
 function fallOff(g: G, look: Look, x: number, y: number, w: number, h: number, uc: number) {
   const fall = Math.round(uc * DEPTH);
-  const gr = g.createLinearGradient(0, y, 0, y + fall);
-  gr.addColorStop(0, rgba(look.abyss, 0));
-  gr.addColorStop(0.05, rgba(look.abyss, 0.12));
-  gr.addColorStop(0.3, rgba(look.abyss, 0.55));
-  gr.addColorStop(0.7, rgba(look.abyss, 0.88));
-  gr.addColorStop(1, rgba(look.abyss, 1));
-  g.fillStyle = gr;
-  g.fillRect(x, y, w, Math.min(h, fall));
+  // the fade into the abyss is clipped to the face, so the stops are those of the whole fall
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, Math.min(h, fall));
+  g.clip();
+  fadeFill(g, look.abyss, FALL, x, y, w, fall, 5);
+  g.restore();
   if (h > fall) {
     g.fillStyle = look.abyss;
     g.fillRect(x, y + fall, w, h - fall);
@@ -333,13 +339,21 @@ function fallOff(g: G, look: Look, x: number, y: number, w: number, h: number, u
 /** Walls and pillars stand on the floor rather than over the abyss: a soft shadow under the cornice and a gentle
  *  darkening toward the foot keep their stonework readable all the way down. */
 function standShade(g: G, look: Look, x: number, y: number, w: number, h: number) {
-  const gr = g.createLinearGradient(0, y, 0, y + h);
-  gr.addColorStop(0, rgba(look.abyss, 0.3));
-  gr.addColorStop(Math.min(0.5, 6 / Math.max(1, h)), rgba(look.abyss, 0.08));
-  gr.addColorStop(0.6, rgba(look.abyss, 0.22));
-  gr.addColorStop(1, rgba(look.abyss, 0.5));
-  g.fillStyle = gr;
-  g.fillRect(x, y, w, h);
+  fadeFill(
+    g,
+    look.abyss,
+    [
+      [0, 0.3],
+      [Math.min(0.5, 6 / Math.max(1, h)), 0.08],
+      [0.6, 0.22],
+      [1, 0.5],
+    ],
+    x,
+    y,
+    w,
+    h,
+    4,
+  );
 }
 
 function flutes(c: Ctx, x0: number, x1: number, top: number, bot: number) {
@@ -592,11 +606,19 @@ function cragUnder(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
   g.clip();
   g.fillStyle = tilePattern(g, tile(look, 'rubble', -2.5), c.ax, c.ay);
   g.fillRect(x0, bot - 1, W, Math.ceil(maxD) + 12);
-  const gr = g.createLinearGradient(0, bot, 0, bot + maxD + 10);
-  gr.addColorStop(0, rgba(look.abyss, 0.25));
-  gr.addColorStop(1, rgba(look.abyss, 0.95));
-  g.fillStyle = gr;
-  g.fillRect(x0, bot - 1, W, Math.ceil(maxD) + 12);
+  fadeFill(
+    g,
+    look.abyss,
+    [
+      [0, 0.25],
+      [1, 0.95],
+    ],
+    x0,
+    bot - 1,
+    W,
+    Math.ceil(maxD) + 12,
+    4,
+  );
   g.restore();
   // a rim of light along the lit (left) flank of the crag
   for (let i = 2; i + 1 < pts.length && pts[i] < x0 + W * 0.45; i += 2) rect(g, look.stone[3], pts[i], pts[i + 1] - 1, 1, 1);
@@ -659,11 +681,19 @@ function supports(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
     g.fillRect(L, bot, w, fall);
     rect(g, look.stone[4], L, bot, 1, fall);
     rect(g, look.stone[0], L + w - 1, bot, 1, fall);
-    const gr = g.createLinearGradient(0, bot, 0, bot + fall);
-    gr.addColorStop(0, rgba(look.abyss, 0.25));
-    gr.addColorStop(1, rgba(look.abyss, 1));
-    g.fillStyle = gr;
-    g.fillRect(L, bot, w, fall);
+    fadeFill(
+      g,
+      look.abyss,
+      [
+        [0, 0.25],
+        [1, 1],
+      ],
+      L,
+      bot,
+      w,
+      fall,
+      4,
+    );
     g.restore();
     rect(g, look.stone[4], L - 2, bot, w + 4, 2);
   }
@@ -703,11 +733,19 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
   rect(g, w0, x0, top + deck, x1 - x0, 1);
   g.save();
   g.globalCompositeOperation = 'source-atop';
-  const gr = g.createLinearGradient(0, top + deck, 0, fall);
-  gr.addColorStop(0, rgba(look.abyss, 0));
-  gr.addColorStop(1, rgba(look.abyss, 1));
-  g.fillStyle = gr;
-  g.fillRect(x0, top + deck, x1 - x0, fall - top - deck);
+  fadeFill(
+    g,
+    look.abyss,
+    [
+      [0, 0],
+      [1, 1],
+    ],
+    x0,
+    top + deck,
+    x1 - x0,
+    fall - top - deck,
+    4,
+  );
   g.restore();
   void shows;
 }
@@ -941,7 +979,7 @@ function window_(c: Ctx, f: Feature) {
   rect(g, look.stone[4], x - 4, base, w + 8, 2);
   rect(g, look.stone[1], x - 4, base + 2, w + 8, 1);
   const col = look.glass[f.variant % look.glass.length];
-  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.max(f.w, f.h) * 1.1 + 0.8, c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.max(f.w, f.h) * 0.7 + 0.5, c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
   c.out.shafts.push([f.x + f.w * 0.1, f.y + f.h * 0.8, f.w * 0.8, col]);
 }
 

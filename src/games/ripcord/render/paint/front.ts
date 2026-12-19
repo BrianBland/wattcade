@@ -1,11 +1,14 @@
-// Everything in front of the actors: volumetric shafts from stained glass, the dynamic light pass (additive glows at
-// windows, torches, candles, lamps and sword contacts), ground fog, weather particles, fast foreground silhouettes,
-// and the colour grade with a vignette. Glow sprites and fog are cached; per frame is blits and a few dozen rects.
+// The painter's light and air. Behind the actors (called from back()): volumetric shafts from stained glass, the
+// light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
+// contacts. In front of them: ground fog, weather particles, fast foreground silhouettes, the grade and a vignette.
+// Every light and haze is a few flat dithered bands baked at its final pixel size (light.ts), never a smooth
+// gradient scaled up, and nothing additive is drawn over the actors. Per frame is blits and a few dozen rects.
 import type { PropKind, RunFrame, Stage } from '../run/types';
 import type { ChunkArt, Light } from './solids';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rgba, rng, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rng, type Canvas, type G } from './kit';
+import { poolCanvas, steppedCanvas, stops } from './light';
 import { gradeOf } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
@@ -20,48 +23,38 @@ const PROP_LIGHT: Partial<Record<PropKind, { y: number; r: number; k: number; c:
 };
 
 export class Atmosphere {
-  private glows = new CanvasCache(24);
+  private glows = new CanvasCache(48);
   private misc = new CanvasCache(12);
 
-  /** Additive glow sprite: a soft disc of colour c, radius 32 px (scaled at draw); `soft` has no hot core. */
-  private glow(c: string, soft = false): Canvas {
-    const key = c + (soft ? 's' : '');
-    const hit = this.glows.get(key);
-    if (hit) return hit;
-    const S = 64,
-      cv = makeCanvas(S, S),
-      g = cv.getContext('2d')!;
-    const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-    // a window's own glass is already lit, so its glow is hollow: it spills round the frame and onto the wall
-    // without washing the colour out of the panes
-    gr.addColorStop(0, soft ? rgba(c, 0.06) : rgba(mix(c, '#ffffff', 0.35), 0.9));
-    gr.addColorStop(soft ? 0.26 : 0.18, rgba(c, soft ? 0.34 : 0.55));
-    gr.addColorStop(0.5, rgba(c, 0.16));
-    gr.addColorStop(1, rgba(c, 0));
-    g.fillStyle = gr;
-    g.fillRect(0, 0, S, S);
-    return this.glows.set(key, cv);
+  /** A pixel pool of light (light.ts): n flat bands with dithered seams, `hot` adds a pale core band. Radii snap to
+   *  even art px so a zoom or a flicker reuses a handful of cached sprites; drawn 1:1, centred on (x, y). */
+  private pool(g: G, c: string, x: number, y: number, rx: number, ry: number, n: number, hot: boolean) {
+    const RX = Math.max(2, Math.round(rx / 2) * 2),
+      RY = Math.max(2, Math.round(ry / 2) * 2);
+    const key = c + '|' + RX + 'x' + RY + '|' + n + (hot ? 'h' : '');
+    const sp = this.glows.get(key) ?? this.glows.set(key, poolCanvas({ rx: RX, ry: RY, c, core: hot ? mix(c, '#ffffff', 0.4) : undefined, n, a: 1 }));
+    g.drawImage(sp, Math.round(x) - RX, Math.round(y) - RY);
   }
 
-  private shaft(c: string): Canvas {
-    const key = 'shaft' + c;
+  /** A shaft of stained-glass light at its final size: a trapezoid widening downward, leaning right (0.45 px per px
+   *  down), fading in three dithered bands with tapered sides. */
+  private shaft(c: string, ww: number, hh: number): Canvas {
+    const key = 'shaft' + c + ww + 'x' + hh;
     const hit = this.misc.get(key);
     if (hit) return hit;
-    const W = 32,
-      H = 128,
-      cv = makeCanvas(W, H),
-      g = cv.getContext('2d')!;
-    const gr = g.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, rgba(c, 0.5));
-    gr.addColorStop(0.6, rgba(c, 0.18));
-    gr.addColorStop(1, rgba(c, 0));
-    g.fillStyle = gr;
-    // a trapezoid widening downward with soft sides
-    for (let y = 0; y < H; y++) {
-      const w = 10 + (y / H) * 22;
-      g.globalAlpha = 1;
-      g.fillRect(W / 2 - w / 2, y, w, 1);
-    }
+    const lean = 0.45;
+    const fall: ReadonlyArray<readonly [number, number]> = [
+      [0, 1],
+      [0.6, 0.36],
+      [1, 0],
+    ];
+    const cv = steppedCanvas(Math.ceil(ww + hh * lean) + 2, hh, c, 0.5, 3, (x, y) => {
+      const t = y / hh;
+      const w = (ww * (10 + 22 * t)) / 32;
+      const cx = ww / 2 + y * lean;
+      const side = 1 - Math.abs(x - cx) / (w / 2);
+      return side <= 0 ? 0 : stops(fall, t) * Math.min(1, side * 2.2);
+    });
     return this.misc.set(key, cv);
   }
 
@@ -69,29 +62,23 @@ export class Atmosphere {
     const key = 'fog' + scene.district + h;
     const hit = this.misc.get(key);
     if (hit) return hit;
-    const W = 512,
-      cv = makeCanvas(W, h),
-      g = cv.getContext('2d')!;
+    const W = 512;
     const r = rng(h * 31 + scene.district.length);
     // ground mist is the city's cool air, not the pink sky (it sits over the stage, which must stay dark)
     const air = mix(gradeOf(scene.district, 'mid').air, scene.look.fog, 0.35);
-    for (let i = 0; i < 22; i++) {
-      const x = r() * W,
-        y = h * (0.35 + r() * 0.5),
-        rad = 20 + r() * 50;
-      for (const dx of [0, -W, W]) {
-        const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad);
-        gr.addColorStop(0, rgba(air, 0.16));
-        gr.addColorStop(1, rgba(air, 0));
-        g.fillStyle = gr;
-        g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2);
+    const blobs: Array<[number, number, number]> = [];
+    for (let i = 0; i < 22; i++) blobs.push([r() * W, h * (0.35 + r() * 0.5), 20 + r() * 50]);
+    // banks of mist (wrapping at the strip's ends) over a base that thickens to the floor, in two dithered bands
+    const cv = steppedCanvas(W, h, air, 0.3, 2, (x, y) => {
+      let a = y > h * 0.55 ? (0.16 * (y - h * 0.55)) / (h * 0.45) : 0;
+      for (const [bx, by, rad] of blobs) {
+        let dx = Math.abs(x - bx);
+        if (dx > W / 2) dx = W - dx;
+        const d = Math.hypot(dx, y - by) / rad;
+        if (d < 1) a += 0.16 * (1 - d);
       }
-    }
-    const base = g.createLinearGradient(0, h * 0.55, 0, h);
-    base.addColorStop(0, rgba(air, 0));
-    base.addColorStop(1, rgba(air, 0.16));
-    g.fillStyle = base;
-    g.fillRect(0, 0, W, h);
+      return Math.min(1, a / 0.3);
+    });
     return this.misc.set(key, cv);
   }
 
@@ -154,14 +141,12 @@ export class Atmosphere {
     const key = 'vig' + s.w + 'x' + s.h;
     const hit = this.misc.get(key);
     if (hit) return hit;
-    const cv = makeCanvas(s.w, s.h),
-      g = cv.getContext('2d')!;
     const ph = playH(s);
-    const gr = g.createRadialGradient(s.w / 2, ph * 0.48, Math.min(s.w, ph) * 0.35, s.w / 2, ph * 0.48, Math.max(s.w, s.h) * 0.75);
-    gr.addColorStop(0, 'rgba(0,0,0,0)');
-    gr.addColorStop(1, 'rgba(0,0,0,0.62)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, s.w, s.h);
+    const cx = s.w / 2,
+      cy = ph * 0.48,
+      r0 = Math.min(s.w, ph) * 0.35,
+      r1 = Math.max(s.w, s.h) * 0.75;
+    const cv = steppedCanvas(s.w, s.h, '#000000', 0.62, 4, (x, y) => Math.max(0, Math.min(1, (Math.hypot(x - cx, y - cy) - r0) / (r1 - r0))));
     return this.misc.set(key, cv);
   }
 
@@ -194,10 +179,8 @@ export class Atmosphere {
     if (drop < 2.5) {
       const k = 1 - Math.max(0, drop) / 2.5;
       const [px, py] = v.toScreen(h.x + 0.2, gy);
-      const RX = u * 1.9,
-        RY = Math.max(3, u * 0.42);
-      g.globalAlpha = 0.42 * k;
-      g.drawImage(this.glow(look.glow, true), px - RX, py - RY, RX * 2, RY * 2);
+      g.globalAlpha = 0.34 * k;
+      this.pool(g, look.glow, px, py, u * 1.9, Math.max(3, u * 0.42), 3, false);
     }
     // breakables that carry a flame (Run's presentation-only props, drawn by Impact): their pool of light on the
     // stage behind them, in this district's light, which flares as the blade breaks them and then dies
@@ -213,8 +196,8 @@ export class Atmosphere {
       const [lx, ly] = v.toScreen(f.x, f.y + L.y);
       const R = u * L.r;
       if (lx + R < 0 || lx - R > s.w || ly + R < 0 || ly - R > s.h) continue;
-      g.globalAlpha = Math.min(1, k);
-      g.drawImage(this.glow(L.c === 'glow' ? look.glow : L.c), lx - R, ly - R, R * 2, R * 2);
+      g.globalAlpha = Math.min(1, k * 0.62);
+      this.pool(g, L.c === 'glow' ? look.glow : L.c, lx, ly, R * 0.5, R * 0.5, 3, true);
     }
     // sword contacts: a small light on the stage behind the victim, only where the blade meets a body that is on
     // stage (no light on swings at air), at most 1 u across so it never re-blobs Impact's silhouette flash; it ages
@@ -227,8 +210,8 @@ export class Atmosphere {
       const [cx, cy] = v.toScreen(h.x + (st.reach ?? 0.9), h.y + 0.6);
       const c = SOUL_LIGHT[st.soul ?? ''] ?? '#ffe6a0';
       const R = u * Math.min(1, 0.6 + 0.13 * st.weight);
-      g.globalAlpha = Math.min(1, k);
-      g.drawImage(this.glow(c, true), cx - R, cy - R, R * 2, R * 2);
+      g.globalAlpha = Math.min(1, k * 1.2);
+      this.pool(g, c, cx, cy, R, R, 2, false);
     }
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
@@ -241,25 +224,7 @@ export class Atmosphere {
     const { look } = scene;
     const u = v.u;
 
-    // --- volumetric shafts and the light pass (additive) ---
-    g.globalCompositeOperation = 'lighter';
-    for (const a of arts)
-      for (const [x, y, w, c] of a.shafts) {
-        const [sx, sy] = v.toScreen(x, y);
-        if (sx < -120 || sx > s.w + 60) continue;
-        const sh = this.shaft(c);
-        const ww = Math.max(8, w * u * 2.2),
-          hh = u * 5.5;
-        const breathe = m ? 0.85 + 0.15 * Math.sin(t * 0.7 + x) : 1;
-        g.globalAlpha = 0.24 * breathe;
-        g.setTransform(1, 0, 0.45, 1, sx - ww * 0.15, sy);
-        g.drawImage(sh, 0, 0, ww, hh);
-        g.setTransform(1, 0, 0, 1, 0, 0);
-      }
-    for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m);
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
-
+    void arts;
     // --- ground fog rolling past the actors' feet ---
     const fh = Math.round(ph * 0.45);
     const fog = this.fogStrip(scene, fh);
@@ -291,6 +256,34 @@ export class Atmosphere {
     g.drawImage(this.vignette(s), 0, 0);
   }
 
+  /** Stained-glass shafts falling from the windows, drawn behind the play band (back() darkens them where the
+   *  actors play), additive. */
+  shafts(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number) {
+    const u = v.u;
+    g.globalCompositeOperation = 'lighter';
+    for (const a of arts)
+      for (const [x, y, w, c] of a.shafts) {
+        const [sx, sy] = v.toScreen(x, y);
+        if (sx < -120 || sx > s.w + 60) continue;
+        const ww = Math.max(8, Math.round(w * u * 2.2)),
+          hh = Math.round(u * 5.5);
+        const breathe = m ? 0.85 + 0.15 * Math.sin(t * 0.7 + x) : 1;
+        g.globalAlpha = 0.24 * breathe;
+        g.drawImage(this.shaft(c, ww, hh), Math.round(sx - ww * 0.15), Math.round(sy));
+      }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  /** The light pass, behind the actors and over the level: a pixel pool at every window, torch, candle and lamp.
+   *  Flames flicker in alpha; windows are a faint two-band spill (their panes are already lit). */
+  lights(g: G, s: Stage, v: View, arts: readonly ChunkArt[], t: number, m: number) {
+    g.globalCompositeOperation = 'lighter';
+    for (const a of arts) for (const L of a.lights) this.light(g, L, v, s, t, m);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
   private light(g: G, L: Light, v: View, s: Stage, t: number, m: number) {
     const [x, y] = v.toScreen(L.x, L.y);
     const R = L.r * v.u;
@@ -300,8 +293,11 @@ export class Atmosphere {
       const f = Math.sin(t * 11 + L.seed) * 0.5 + Math.sin(t * 17.3 + L.seed * 1.7) * 0.5;
       k *= 0.85 + 0.15 * f;
     }
-    g.globalAlpha = Math.min(1, k * (L.kind === 'window' ? 0.55 : 0.8));
-    g.drawImage(this.glow(L.c, L.kind === 'window'), x - R, y - R, R * 2, R * 2);
+    // flames throw a tight pool (a row of candles must not merge into one cloud); windows a faint wider spill
+    const win = L.kind === 'window';
+    g.globalAlpha = Math.min(1, k * (win ? 0.3 : 0.5));
+    const r = win ? R * 0.8 : R * 0.5;
+    this.pool(g, L.c, x, y, r, r, win ? 2 : 3, !win);
   }
 
   private weather(g: G, s: Stage, scene: Scene, camX: number, camY: number, t: number, m: number, speed: number) {

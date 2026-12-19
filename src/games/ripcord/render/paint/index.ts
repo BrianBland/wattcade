@@ -7,6 +7,7 @@ import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmPlates } from './art';
 import { Backdrop, type PlateHook } from './back';
 import { Atmosphere } from './front';
+import { clearFades } from './light';
 import { release } from './kit';
 import { LOOKS } from './palette';
 import { sceneOf, type Scene } from './scenery';
@@ -44,6 +45,29 @@ function probe(g: G, frame: RunFrame, clock: number) {
   const c = frame.camera;
   w.__ripcordProbe.push([frame.freeze, clock, c.shakeX, c.shakeY, c.roll, c.zoom]);
   w.__ripcordStage = g.canvas;
+}
+
+/** Contrast probe (same opt-in): copies of the stage after back() (`__ripcordBack`) and before front()
+ *  (`__ripcordActors`), and the hero's body box in stage px (`__ripcordHeroBox` = [x0, y0, x1, y1], sword excluded),
+ *  so a capture can mask the hero (actors minus back) and measure him against what the painter put behind him. */
+function snap(g: G, name: '__ripcordBack' | '__ripcordActors', frame?: RunFrame, toScreen?: (x: number, y: number) => [number, number]) {
+  const w = globalThis as Record<string, unknown>;
+  if (!w.__ripcordProbe) return;
+  let c = w[name] as HTMLCanvasElement | undefined;
+  if (!c || c.width !== g.canvas.width || c.height !== g.canvas.height) {
+    c = document.createElement('canvas');
+    c.width = g.canvas.width;
+    c.height = g.canvas.height;
+    w[name] = c;
+  }
+  const cg = c.getContext('2d')!;
+  cg.clearRect(0, 0, c.width, c.height);
+  cg.drawImage(g.canvas as HTMLCanvasElement, 0, 0);
+  if (frame && toScreen) {
+    const [x0, y0] = toScreen(frame.hero.x - 0.45, frame.hero.y + 1.08);
+    const [x1, y1] = toScreen(frame.hero.x + 0.45, frame.hero.y - 0.02);
+    w.__ripcordHeroBox = [x0, y0, x1, y1].map(Math.round);
+  }
 }
 
 /** Rooms within this many view widths ahead of the camera are baked in the background. */
@@ -159,19 +183,28 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     return out;
   }
 
-  function drawLevel(g: G, v: View, frame: RunFrame, s: State) {
+  /** The level: bake what is on screen (and ahead), then `behind` (the stained-glass shafts, which must sit
+   *  under the solids), then blit the solids and their animated props. */
+  function drawLevel(g: G, v: View, frame: RunFrame, s: State, behind: (solids: LevelChunk['solids']) => void) {
     if (!stage) return;
     const uc = Math.max(4, Math.round(v.u));
     const k = v.u / uc;
     const span = frame.level.span(v.x0 - 1, v.x1 + 1);
     visible = [];
     frameBakeMs = 0;
+    const placed: Array<[ChunkArt, LevelChunk]> = [];
+    const solids: LevelChunk['solids'] = [];
     for (const c of span) {
+      for (const b of c.solids) solids.push(b);
       const old = standIn(c, s);
       let a = chunkArt(c, s, uc, old ? SWAP_BUDGET_MS : Infinity);
       if (!a) a = old ?? null;
       if (!a) continue;
       visible.push(a);
+      placed.push([a, c]);
+    }
+    behind(solids);
+    for (const [a, c] of placed) {
       const ka = a.uc === uc ? k : v.u / a.uc;
       const sx = v.ox + a.x * v.u,
         sy = v.oy - a.y * v.u;
@@ -263,13 +296,16 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         }
         backdrop.draw(g, stage, v, scene, progress, t, m, plate);
       }
-      drawLevel(g, v, frame, s);
+      drawLevel(g, v, frame, s, () => atmos.shafts(g, stage!, v, visible, t, m));
+      atmos.lights(g, stage, v, visible, t, m);
       atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m);
+      snap(g, '__ripcordBack');
       void DEPTH;
       void playH;
     },
     front(g, frame, _s, toScreen) {
       if (!stage || !scene) return;
+      snap(g, '__ripcordActors', frame, toScreen);
       const v = viewFrom(stage, toScreen);
       atmos.draw(g, stage, v, scene, frame, visible, clock, m);
     },
@@ -279,6 +315,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       backdrop.dispose();
       prevBackdrop.dispose();
       atmos.dispose();
+      clearFades();
       for (const a of chunks.values()) release(a.canvas);
       chunks.clear();
       jobs.clear();

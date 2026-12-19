@@ -7,7 +7,8 @@ import { gradeOf } from './values';
 import { NEAR_W, buildNear, nearInk } from './near';
 import type { Scene } from './scenery';
 import { playH, type View } from './stage';
-import { CanvasCache, ctx2d, dither, makeCanvas, mix, mod, release, rgba, rng, type Canvas, type G } from './kit';
+import { CanvasCache, ctx2d, dither, makeCanvas, mix, mod, rng, type Canvas, type G } from './kit';
+import { fadeFill, steppedCanvas, stops } from './light';
 
 /** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
  *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
@@ -82,12 +83,21 @@ function walked(src: CanvasImageSource, w: number, h: number, seed: number): Can
 function hazed(c: Canvas, air: string): Canvas {
   const g = ctx2d(c);
   g.globalCompositeOperation = 'source-atop';
-  const gr = g.createLinearGradient(0, 0, 0, c.height);
-  gr.addColorStop(0, rgba(air, 0.5));
-  gr.addColorStop(0.35, rgba(air, 0.22));
-  gr.addColorStop(0.7, rgba(air, 0));
-  g.fillStyle = gr;
-  g.fillRect(0, 0, c.width, c.height);
+  fadeFill(
+    g,
+    air,
+    [
+      [0, 0.5],
+      [0.35, 0.22],
+      [0.7, 0],
+      [1, 0],
+    ],
+    0,
+    0,
+    c.width,
+    c.height,
+    4,
+  );
   g.globalCompositeOperation = 'source-over';
   return c;
 }
@@ -191,35 +201,39 @@ export class Backdrop {
     void NEAR_W;
   }
 
-  private ray: Canvas | null = null;
+  private rayC = new CanvasCache(4);
+  /** A god ray at its final size: a soft-sided beam leaning left as it falls (0.42 px per px), fading down in three
+   *  dithered bands (light.ts), drawn 1:1 so it never bands into scaled steps. */
+  private ray(w: number, h: number): Canvas {
+    const key = w + 'x' + h;
+    const hit = this.rayC.get(key);
+    if (hit) return hit;
+    const lean = 0.42,
+      ox = Math.ceil(h * lean);
+    const fall: ReadonlyArray<readonly [number, number]> = [
+      [0, 1],
+      [0.55, 0.4],
+      [1, 0],
+    ];
+    const c = steppedCanvas(w + ox + 1, h, '#ffebcd', 0.55, 3, (x, y) => {
+      const px = x - ox + y * lean;
+      if (px < 0 || px >= w) return 0;
+      return Math.sin((Math.PI * (px + 0.5)) / w) * stops(fall, y / h);
+    });
+    return this.rayC.set(key, c);
+  }
   private rays(g: G, s: Stage, scene: Scene, camX: number, t: number, m: number) {
-    if (!this.ray) {
-      const W = 24,
-        H = 160;
-      const c = makeCanvas(W, H),
-        rg = c.getContext('2d')!;
-      for (let x = 0; x < W; x++) {
-        const k = Math.sin((Math.PI * (x + 0.5)) / W);
-        const gr = rg.createLinearGradient(0, 0, 0, H);
-        gr.addColorStop(0, `rgba(255,240,210,${0.55 * k})`);
-        gr.addColorStop(0.55, `rgba(255,230,200,${0.22 * k})`);
-        gr.addColorStop(1, 'rgba(255,220,190,0)');
-        rg.fillStyle = gr;
-        rg.fillRect(x, 0, 1, H);
-      }
-      this.ray = c;
-    }
     const ph = playH(s);
     const col = scene.look.outdoor ? 1 : scene.district === 'cathedral' ? 1.1 : 0.7;
     g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 4; i++) {
       const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;
       const x = mod(i * 157 + 60 - camX * 0.04, s.w + 160) - 80;
+      const h = Math.round(ph * (0.85 + 0.1 * i));
+      const c = this.ray(14 + i * 9, h);
       g.globalAlpha = 0.2 * breathe * col;
-      g.setTransform(1, 0, -0.42, 1, x, -6);
-      g.drawImage(this.ray, 0, 0, 14 + i * 9, ph * (0.85 + 0.1 * i));
+      g.drawImage(c, Math.round(x) - Math.ceil(h * 0.42), -6);
     }
-    g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   }
@@ -245,14 +259,22 @@ export class Backdrop {
     return h;
   }
 
-  /** Vertical alpha band of colour c from a0 (top) to a1 (bottom). */
+  /** Vertical alpha band of colour c from a0 (top) to a1 (bottom), in dithered steps. */
   private band(g: G, c: string, a0: number, a1: number, y: number, h: number, w: number) {
     if (h <= 0) return;
-    const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, rgba(c, a0));
-    gr.addColorStop(1, rgba(c, a1));
-    g.fillStyle = gr;
-    g.fillRect(0, y, w, h);
+    fadeFill(
+      g,
+      c,
+      [
+        [0, a0],
+        [1, a1],
+      ],
+      0,
+      y,
+      w,
+      h,
+      4,
+    );
   }
 
   private skyFill(g: G, s: Stage, scene: Scene) {
@@ -282,8 +304,7 @@ export class Backdrop {
     this.mid.clear();
     this.near.clear();
     this.sky.clear();
-    release(this.ray);
-    this.ray = null;
+    this.rayC.clear();
   }
 }
 

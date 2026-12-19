@@ -393,10 +393,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         // near its x that is not far below the hero's tier.
         const half = bossBox(bossOn).w / 2;
         const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1);
-        // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap.
+        // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap, on the
+        // world's clock: it holds through a hitstop and slows with the reel tease like everything else on stage.
+        const wdt = frozen ? 0 : dt * slow;
         if (Number.isFinite(bossX)) {
-          bossX += speed * dt;
-          bossX += Math.max(-BOSS_V * dt, Math.min(BOSS_V * dt, want - bossX));
+          bossX += speed * wdt;
+          bossX += Math.max(-BOSS_V * wdt, Math.min(BOSS_V * wdt, want - bossX));
         } else bossX = want;
         const bx = bossX;
         let ty = -Infinity;
@@ -406,7 +408,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
             if (y >= hero.y - 3.6 && (ty === -Infinity || y < ty)) ty = y;
           }
         if (ty === -Infinity) ty = hero.y;
-        bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * dt)) : ty;
+        bossY = Number.isFinite(bossY) ? bossY + (ty - bossY) * (1 - Math.exp(-3 * wdt)) : ty;
         boss = { x: bx, y: bossY };
       } else bossY = bossX = NaN;
       const land = hero.grounded ? null : choreo.landing();

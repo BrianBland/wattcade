@@ -232,6 +232,33 @@ describe('RIPCORD run: director and camera', () => {
     expect(pushed).toBeGreaterThanOrEqual(2);
     expect(shook).toBeGreaterThan(40);
   });
+
+  it('the boss holds still through hitstop too', () => {
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    s.step(479 * 30);
+    const d = createDirector();
+    let prev: ReturnType<typeof d.frame> | null = null;
+    let pairs = 0,
+      strides = 0;
+    for (let i = 0; i < 6 * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+      if (prev?.boss && f.boss) {
+        if (prev.freeze > 0 && f.freeze > 0) {
+          pairs++;
+          expect(f.boss, `t ${st.t.toFixed(3)}`).toEqual(prev.boss);
+        } else if (f.boss.x !== prev.boss.x) strides++;
+      }
+      prev = f;
+    }
+    // Not vacuous: the boss fights (frozen pairs) and strides between hits.
+    expect(pairs).toBeGreaterThan(10);
+    expect(strides).toBeGreaterThan(30);
+  });
 });
 
 describe('RIPCORD run: blade meets victim', () => {

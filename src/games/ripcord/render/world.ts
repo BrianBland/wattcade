@@ -1104,7 +1104,7 @@ export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
     tp: track.travel * W,
     t: s.t,
     m,
-    hot: s.cue.kind === 'push',
+    hot: s.cue.push,
     prog: pieceProgress(s as Parameters<typeof pieceProgress>[0]),
   };
   const grad = g.createLinearGradient(0, 0, 0, hz);

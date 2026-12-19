@@ -53,7 +53,7 @@ const HERO_X = 0.09;
 const graced = (cue: CueView) => cue.on || (cue.settling && cue.moving);
 
 /** The cue fields combat reads: the ride's own judgment, plus its kind for scroll speed. */
-export type CombatCue = CueView & { kind: string };
+export type CombatCue = CueView & { kind: string; push?: boolean };
 export type CombatHost = {
   now(): number;
   stage(): Stage;
@@ -249,7 +249,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     const out: KillEvent[] = [];
     const t = host.now();
     const seg = stage.segments.find((s) => sec + 1e-6 >= s.at && sec < s.at + s.len - 1e-6) ?? stage.segments[0];
-    const advance = turns * speed() * (rushing.includes(cue.kind) ? 1.28 : resting.includes(cue.kind) ? 0.83 : 1);
+    const advance = turns * speed() * (rushing.includes(cue.kind) || cue.push ? 1.28 : resting.includes(cue.kind) ? 0.83 : 1);
     travel += advance;
     velocity = dt > 0 ? advance / dt : 0;
     // Foes arrive by stage time while the rider moves: spinning faster doesn't farm.

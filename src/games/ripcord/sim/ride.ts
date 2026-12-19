@@ -1,7 +1,7 @@
 import type { GameContext } from '../../../contracts';
 import { fastCadence } from '../../../core/feel';
 import { priorK, canObserve, observeK, levelForTarget } from '../../../core/resistanceCal';
-import type { CourseAt, Pace } from './types';
+import type { CourseAt, Cue, Pace, Segment, SurgeKind } from './types';
 
 // Bands keep today's tunable names (easyFtp, paceFtp, fightFtp…). Until W1-A adds the new
 // archetypes, every course pace borrows the nearest band.
@@ -37,7 +37,9 @@ export function section(at: CourseAt) {
     hunt: next?.stage === stage && !!next.seg.surge,
   };
 }
-export type RideCue = ReturnType<ReturnType<typeof ride>['tick']>;
+/** The shared `Cue` plus the road view the renderer reads. `push` marks a surge segment (the
+ * optional finish push against the current load); `kind` is always the segment's pace. */
+export type RideCue = Cue & { road: ReturnType<typeof section>; seg: Segment; push: boolean; surge?: SurgeKind };
 
 export function ride(ctx: GameContext) {
   const num = ctx.tuning.num.bind(ctx.tuning);
@@ -72,7 +74,7 @@ export function ride(ctx: GameContext) {
     steady = 0;
   let previous = '',
     gearMode = false;
-  function tick(at: CourseAt, t: number, dt: number) {
+  function tick(at: CourseAt, t: number, dt: number): RideCue {
     const sec = at.sec;
     const caps = ctx.trainerCapabilities?.();
     const erg = !!caps?.erg && !caps.resistance;
@@ -87,7 +89,8 @@ export function ride(ctx: GameContext) {
     const road = section(at);
     const heavy = !erg && at.seg.surge === 'seal';
     const { push } = road;
-    const kind = push ? 'push' : road.pace;
+    const kind: Pace = at.seg.pace;
+    const key = push ? 'push' : road.pace;
     const nextRpm = road.hunt
       ? !erg && at.next?.seg.surge === 'seal'
         ? heavyPushRpm()
@@ -95,7 +98,7 @@ export function ride(ctx: GameContext) {
       : road.nextPace
         ? bands[road.nextPace].cadence()
         : null;
-    const wanted = bands[kind],
+    const wanted = bands[key],
       cue = push && heavy ? heavyPushRpm() : wanted.cadence();
     // The optional surge never forces the trainer up. Spin faster against the current load.
     const base = bands[road.pace];
@@ -103,16 +106,16 @@ export function ride(ctx: GameContext) {
     const powerFtp = erg
       ? Math.max(60 / ctx.profile.ftp, Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale))
       : wanted.power() * scale;
-    const easy = kind === 'easy';
+    const easy = key === 'easy';
     const low = cue - allowance(),
-      high = kind === 'grind' || easy ? cue + allowance() : null;
+      high = key === 'grind' || easy ? cue + allowance() : null;
     const moving = rpm >= minRpm() && bike.raw.lastPacketAgeS < staleS();
     const watts = Math.round(powerFtp * ctx.profile.ftp);
     const minW = Math.round(watts * floor()),
       maxW = Math.round(watts * cap());
     const shownRpm = Math.round(rpm),
       shownPower = Math.round(bike.power3s);
-    const fix = !moving
+    const fix: Cue['fix'] = !moving
       ? 'Pedal'
       : high && shownRpm > high
         ? 'Slow spin'
@@ -123,9 +126,9 @@ export function ride(ctx: GameContext) {
             : !easy && shownPower < minW
               ? 'Push'
               : '';
-    if (kind !== previous) {
+    if (key !== previous) {
       goodAt = -10;
-      previous = kind;
+      previous = key;
     }
     if (!fix) goodAt = t;
     const on = moving && t - goodAt <= lag();
@@ -157,22 +160,24 @@ export function ride(ctx: GameContext) {
       }
     }
     return {
-      road,
-      seg: at.seg,
-      nextRpm,
-      erg,
-      rpm,
+      kind,
       on,
       fix,
+      rpm,
       low,
       high,
       minW,
       maxW,
       moving,
       settling,
+      erg,
       sim,
-      kind,
+      nextRpm,
       hooks: { powerFtp, cadence: cue },
+      road,
+      seg: at.seg,
+      push,
+      surge: at.seg.surge,
     };
   }
   return {

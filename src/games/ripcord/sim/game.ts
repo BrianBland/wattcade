@@ -374,7 +374,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (cue.on) {
       onS += dt;
       shadow = Math.min(1, shadow + dt / chargeS());
-      if (cue.kind === 'push' && !cue.settling) {
+      if (cue.push && !cue.settling) {
         surge += dt;
         if (!qualified && surge >= earnS()) {
           qualified = true;

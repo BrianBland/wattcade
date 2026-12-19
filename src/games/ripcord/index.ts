@@ -8,7 +8,7 @@ export const module: GameModule = {
   title: 'RIPCORD',
   accent: '#ff405e',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 4,
+  snapshotFormat: 5, // 5: the cue's kind is the segment's pace (a surge sets push)
   liveCheckpoint: 'at the next district',
   progressLine,
   blurb:

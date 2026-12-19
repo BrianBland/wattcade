@@ -58,6 +58,7 @@ type Loose = {
 };
 type LooseCue = {
   kind: string;
+  push?: boolean; // a surge segment (the cue's kind is the segment's pace)
   on: boolean;
   fix: string;
   rpm: number;
@@ -160,7 +161,7 @@ export function objectiveOf(s: HudState): Objective | null {
       ? 'Break armor'
       : hp > 0
         ? 'Wound him'
-        : cue.kind === 'push'
+        : cue.push
           ? 'Slay · hold ' + (L.sealLeft ?? 0) + 's'
           : 'Slay in the push';
   const progress = armor > 0 ? 1 - armor : hp > 0 ? 1 - hp : (L.surge ?? 0);
@@ -173,7 +174,7 @@ const digits = (seconds: number) => {
 };
 const isPush = (s: HudState) => {
   const cue = s.cue as unknown as LooseCue;
-  if (cue.kind === 'push') return true;
+  if (cue.push) return true;
   const now = timelineOf(s).find((e) => e.start <= s.t + 1e-6 && s.t + 1e-6 < e.end);
   return !!now?.surge;
 };

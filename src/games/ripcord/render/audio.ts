@@ -417,7 +417,7 @@ export class RipAudio {
     const x = s as State & Extra;
     const trial = s.trial;
     const trialLive = !!trial && !trial.won && s.sec >= trial.start && s.sec < trial.end;
-    const held = s.cue.kind === 'push' && !!s.cue.on;
+    const held = !!s.cue.push && !!s.cue.on;
     return {
       pace: x.seg?.pace ?? s.cue.seg?.pace ?? s.cue.kind,
       next: s.cue.road.hunt ? 'push' : (s.cue.road.nextPace ?? undefined),

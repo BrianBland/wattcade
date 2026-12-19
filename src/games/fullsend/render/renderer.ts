@@ -28,8 +28,8 @@ import { HANDOFF, handoffMix, handoffRect, speedZoom } from './handoff';
 import { drawMegaRamp } from './mega';
 import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawSlipstream } from './props';
 import { drawRocket, drawRocketArt, mountFor } from './rockets';
-import { createSpring, isReducedMotion } from '../../../core/feel';
-import { calmMotion, callPop, landSquash } from './feel';
+import { createHitstop, createSpring, createTrauma, isReducedMotion, motionScale } from '../../../core/feel';
+import { calmMotion, callPop, HITSTOP_S, landSquash, SHAKE_MAX, shakeTrauma, TRAUMA_DECAY } from './feel';
 import { BIKES } from '../../../cosmetics/draw/bikes';
 
 const PPM = 5.2;          // low-res px per metre: the bike sprite is ~5 m long, so the ground has to fly past to read as 80+ mph
@@ -68,7 +68,7 @@ export class FullSendRenderer implements GameRenderer {
   private camY = NaN; private lastNow = 0; private riderFrac = 0.28; private warp = 0; private riderY = 0;
   /** Screen shake (buffer px), and the event markers it last reacted to. */
   private trail: Array<{ x: number; y: number; t: number }> = []; private trailWarp = 0;
-  private shake = 0; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
+  private trauma = createTrauma(TRAUMA_DECAY); private hitstop = createHitstop(); private motion = 1; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
   /** No shake / flashes / pulsing type / squash this frame: the rider's "fewer flashes" pick, or reduced motion (profile or OS). */
   private calm = false; private reducedMotion = false;
   /** Landing squash-and-stretch on the rider (1 = resting height) and the landing it last reacted to. */
@@ -98,7 +98,7 @@ export class FullSendRenderer implements GameRenderer {
     this.send = ctx.send ?? null;
     this.units = unitsFor(ctx.profile);
     this.color = ctx.profile.color;
-    this.reducedMotion = isReducedMotion(ctx.profile);
+    this.reducedMotion = isReducedMotion(ctx.profile); this.motion = motionScale(ctx.profile);
     this.look = riderLook({ ...ctx.profile, level: ctx.profile.level ?? 1, achievements: ctx.profile.achievements ?? [] });
     this.roadLook = this.look.bike === 'rocket' ? { ...this.look, bike: 'road' } : null;
     if (ctx.insets) this.insets = ctx.insets;
@@ -163,6 +163,8 @@ export class FullSendRenderer implements GameRenderer {
     const dt = Math.min(0.1, now - (this.lastNow || now)); this.lastNow = now;
     const g = this.b, W = this.LW, H = this.LH, t = now;
     this.calm = calmMotion(!!s.reducedFlash, this.reducedMotion);
+    // hitstop: hold the impact frame on screen for a beat (renderer only; the sim and the sound keep running)
+    if (this.hitstop.tick(dt) && !this.calm) { this.sound.update(s, dt > 0); return; }
     const k = this.dpr / this.px; // CSS px -> buffer px
     const L = this.L, UH = L.UH * k, roadY0 = Math.round(L.roadY * k);
     // In an Outrun the rider moves right so whatever is chasing fits on screen behind them.
@@ -552,19 +554,21 @@ export class FullSendRenderer implements GameRenderer {
 
     // screen shake on big moments (never with fewer flashes on)
     const sn = this.seen, hits = s.piece?.hitAt.length ?? 0;
-    if (s.landAt !== sn.land) { if (s.landImpact > 12) this.shake = Math.max(this.shake, 2 + s.landImpact * 0.08); sn.land = s.landAt; }
-    if (s.crashAt !== sn.crash) { this.shake = Math.max(this.shake, 5); sn.crash = s.crashAt; }
-    if (s.splashAt !== sn.splash) { this.shake = Math.max(this.shake, 6); sn.splash = s.splashAt; }
-    if (hits > sn.hits) this.shake = Math.max(this.shake, 2.5);
+    const kick = (amp: number) => { const tr = shakeTrauma(amp); if (tr > this.trauma.trauma()) this.trauma.add(tr - this.trauma.trauma()); };
+    const stop = () => { if (!this.calm) this.hitstop.trigger(HITSTOP_S); };
+    if (s.landAt !== sn.land) { if (s.landImpact > 12) kick(2 + s.landImpact * 0.08); sn.land = s.landAt; }
+    if (s.crashAt !== sn.crash) { kick(5); sn.crash = s.crashAt; }
+    if (s.splashAt !== sn.splash) { kick(6); sn.splash = s.splashAt; }
+    if (hits > sn.hits) { kick(2.5); stop(); }
     sn.hits = hits;
-    if (s.piece && s.piece.crashAt !== sn.cave) { if (s.piece.crashAt > 0) this.shake = Math.max(this.shake, 9); sn.cave = s.piece.crashAt; }
-    if (s.piece && s.piece.caughtAt !== sn.caught) { if (s.piece.caughtAt > 0) this.shake = Math.max(this.shake, 5); sn.caught = s.piece.caughtAt; }
-    if (s.jet === 'on') this.shake = Math.max(this.shake, 0.8);
-    if (this.heat > 0.45) this.shake = Math.max(this.shake, 0.4 + 1.4 * (this.heat - 0.45) / 0.55);
-    if (s.chargeAt !== this.chargeSeen) { this.chargeSeen = s.chargeAt; if (s.chargeAt > 0 && s.chargeGain > 0.03) { this.shake = Math.max(this.shake, 6); this.chargeShown = { at: now, gain: s.chargeGain }; } }
-    this.shake *= Math.exp(-dt * 7);
-    const sh = this.calm ? 0 : this.shake;
-    const dx = Math.round(Math.sin(t * 91) * sh) * this.px, dy = Math.round(Math.cos(t * 77) * sh) * this.px;
+    if (s.piece && s.piece.crashAt !== sn.cave) { if (s.piece.crashAt > 0) { kick(9); stop(); } sn.cave = s.piece.crashAt; }
+    if (s.piece && s.piece.caughtAt !== sn.caught) { if (s.piece.caughtAt > 0) kick(5); sn.caught = s.piece.caughtAt; }
+    if (s.jet === 'on') kick(0.8);
+    if (this.heat > 0.45) kick(0.4 + 1.4 * (this.heat - 0.45) / 0.55);
+    if (s.chargeAt !== this.chargeSeen) { this.chargeSeen = s.chargeAt; if (s.chargeAt > 0 && s.chargeGain > 0.03) { kick(6); stop(); this.chargeShown = { at: now, gain: s.chargeGain }; } }
+    this.trauma.tick(dt);
+    const sh = this.calm ? 0 : this.trauma.intensity(SHAKE_MAX * this.motion);
+    const dx = Math.round((Math.sin(t * 91) * 0.7 + Math.sin(t * 47.3 + 0.4) * 0.3) * sh) * this.px, dy = Math.round((Math.cos(t * 77) * 0.7 + Math.cos(t * 39.7 + 1.1) * 0.3) * sh) * this.px;
 
     if (Math.abs(s.wind) > 0.05) { // wind: leaves / dust blowing past (fast toward you in a headwind, drifting along in a tailwind)
       g.globalAlpha = Math.min(0.8, Math.abs(s.wind)); g.fillStyle = s.wind < 0 ? '#e8e2c8' : '#c8f0d8';

@@ -29,3 +29,12 @@ export function callPop(age: number): number {
   const k = 1 - age / CALL_POP_S;
   return 1 + CALL_POP_GAIN * k * k;
 }
+
+/** Screen shake: the biggest jolt (buffer px, at full trauma), how fast trauma drains (/s), and the impact hold (s). */
+export const SHAKE_MAX = 10, TRAUMA_DECAY = 1.6, HITSTOP_S = 0.05;
+
+/** Trauma (0..1) that shakes the screen by `amp` buffer px: shake = SHAKE_MAX * trauma², so small jolts stay subtle. */
+export function shakeTrauma(amp: number): number {
+  if (!Number.isFinite(amp) || amp <= 0) return 0;
+  return Math.sqrt(Math.min(1, amp / SHAKE_MAX));
+}

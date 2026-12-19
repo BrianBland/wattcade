@@ -21,7 +21,7 @@ import { AIR_CELL, airItemAt, bumpH, DIVE, diveDip, MEGA, megaLift } from '../si
 import { FullSendSound } from './sound';
 import { countdown, distantSignRect, DISTANT, MonotoneCountdown, planSigns, signMessage, type SignSpec } from './signs';
 import { drawCloudDeck, drawFireball, drawTrail, drawRing, drawLandSparks, drawSeaSurface, drawSplash, drawStar } from './fx';
-import { cardBox, layout, type FullSendLayout } from './layout';
+import { callAnchorY, cardBox, layout, type FullSendLayout } from './layout';
 import { cardHeadline, cardRows, cardVisible, ghostCall, horizonPreview, paceCall, sprintIntensity, zoneNow } from './sprint';
 import { fsFont, loadFonts } from './fonts';
 import { HANDOFF, handoffMix, handoffRect, speedZoom } from './handoff';
@@ -801,7 +801,7 @@ export class FullSendRenderer implements GameRenderer {
     const la = s.t - s.landAt, call = landingCall(s.landGrade, s.flow, s.chain);
     if (call && la >= 0 && la < 1.3) {
       m.globalAlpha = Math.min(1, (1.3 - la) * 2.5); m.textAlign = 'center'; m.font = font(900, call.size * (this.calm ? 1 : callPop(la)), true); m.fillStyle = call.color;
-      const cy = Math.min(L.roadY - 80, this.riderY - 45) - la * 18;
+      const cy = callAnchorY({ camY: this.cam.y, camS: this.cam.s, dpr: d, riderBufY: this.riderBuf.y, UH: L.UH, top: L.banner.y, size: call.size * (this.calm ? 1 : callPop(la)), rise: la * 18 });
       m.lineWidth = 4 * d; m.strokeStyle = 'rgba(10,12,40,0.8)'; m.lineJoin = 'round';
       m.strokeText(call.text, L.riderX * d, cy * d); m.fillText(call.text, L.riderX * d, cy * d);
       m.globalAlpha = 1;

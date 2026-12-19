@@ -22,3 +22,23 @@ describe('layout keeps foreground above the HUD', () => {
     });
   }
 });
+
+describe('landing call-out anchors above the zoomed rider', () => {
+  it('clears the sprite top at every zoom and stays above the HUD', async () => {
+    const { callAnchorY, RIDER_SPRITE_H } = await import('../render/layout');
+    for (const [W, H, inset] of [[1024, 768, 120], [390, 844, 180], [800, 360, 100]] as const) {
+      const L = layout(W, H, inset), dpr = 2, px = 4;
+      for (const z of [1, 1.2, 1.4]) {
+        const camS = px * z, riderBufY = 120, camY = L.roadY * dpr - riderBufY * camS; // camera puts the ground point on the road
+        const spriteTop = (camY + (riderBufY - RIDER_SPRITE_H) * camS) / dpr;
+        const size = 20, y = callAnchorY({ camY, camS, dpr, riderBufY, UH: L.UH, top: L.banner.y, size });
+        expect(y + size * 0.6).toBeLessThanOrEqual(H - inset);
+        if (spriteTop - L.banner.y > size * 2) expect(y + size * 0.6).toBeLessThanOrEqual(spriteTop); // positive: clear of the rider
+        expect(y).toBeGreaterThanOrEqual(L.banner.y);
+      }
+      // a rider dropped off the bottom of the frame still keeps the call above the HUD
+      const y = callAnchorY({ camY: 0, camS: 4, dpr: 2, riderBufY: 10_000, UH: L.UH, top: L.banner.y, size: 20 });
+      expect(y + 12).toBeLessThanOrEqual(H - inset);
+    }
+  });
+});

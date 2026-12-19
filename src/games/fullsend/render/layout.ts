@@ -37,3 +37,20 @@ export function cardBox(L: FullSendLayout, W: number, rows: number): Box & { row
   const h = Math.min(avail, headH + rowH * rows + 14);
   return { x: (W - w) / 2, y, w, h, rowH, headH };
 }
+
+/** The rider sprite's height above its ground point (buffer px): ~24 px rider plus the rocket and helmet. */
+export const RIDER_SPRITE_H = 30;
+
+/**
+ * Centre y (CSS px) for a call-out over the rider (PERFECT / CLEAN / BAD), from where the camera actually put the
+ * sprite: `camY`/`camS` = the buffer's device-px offset and scale (zoom included), `riderBufY` = its ground point in
+ * buffer px. It sits `gap` CSS px above the sprite's zoomed top, rises by `rise`, and stays inside [top, UH] so it is
+ * never under the HUD.
+ */
+export function callAnchorY(o: { camY: number; camS: number; dpr: number; riderBufY: number; UH: number; top: number; size: number; gap?: number; rise?: number }): number {
+  const spriteTop = (o.camY + (o.riderBufY - RIDER_SPRITE_H) * o.camS) / Math.max(0.1, o.dpr);
+  const half = o.size * 0.6;
+  const y = spriteTop - (o.gap ?? 8) - half - (o.rise ?? 0);
+  const lo = o.top + half, hi = o.UH - half - 4;
+  return Number.isFinite(y) ? Math.max(lo, Math.min(hi, y)) : lo;
+}

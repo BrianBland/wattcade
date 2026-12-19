@@ -3272,7 +3272,8 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       triggerImpactFrame(0.055, '#ffd836');
       spawnDebrisBurst(-2.35, py + 1.4, CONVEYOR_Z, 14, 'star', ['#ffd836', '#ffffff', '#7ceeff'], 7.4, 1.2);
       spawnDebrisBurst(-2.35, py + 1.2, CONVEYOR_Z, 12, 'confetti', CONFETTI_COLORS, 7.2, 1.15);
-      spawnImpact(-2.2, py + 1.6, CONVEYOR_Z, 'crash', '#ffd836', {
+      // The callout pops out to the open-sky side of the load so it never covers the piano.
+      spawnImpact(1.4, py + 1.2, CONVEYOR_Z, 'crash', '#ffd836', {
         word: floorWord,
         accent: '#7ceeff',
         ringRadius: 2.8,

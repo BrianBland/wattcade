@@ -371,6 +371,17 @@ export function buildSkyscraperRig(mats: MatFactory): SkyscraperRig {
     const swatArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.5, 4, 8), fur);
     swatArm.position.y = 0.9;
     swat.add(swatArm);
+    // A big fist and a bent forearm so the swat reads as an arm, not a stick.
+    const fore = new THREE.Group();
+    fore.position.y = 1.75;
+    fore.rotation.z = 0.7;
+    const foreArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.8, 4, 8), fur);
+    foreArm.position.y = 0.5;
+    fore.add(foreArm);
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), mats.toon('#5c4030'));
+    fist.position.y = 1.15;
+    fore.add(fist);
+    swat.add(fore);
     kong.add(swat);
     for (const sx of [-0.5, 0.5]) {
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), fur);

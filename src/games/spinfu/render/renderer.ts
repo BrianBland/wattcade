@@ -32,6 +32,7 @@ import {
   type MatFactory,
   type RiderRig,
   type WeaponRig,
+  setOutlineViewport,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
 import { warmScene, withoutDrawing } from '../../kit/warmScene';
@@ -103,8 +104,9 @@ export class SpinFuRenderer implements GameRenderer {
     renderer.setSize(this.width, this.height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    // No tone mapping: ACES greyed every flat cartoon colour (whites to ~#e0e0e2, chalky reds/yellows). The light
+    // rigs per locale (locales.ts LIGHT_RIGS) are tuned so a lit face lands at its albedo.
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
     container.appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -126,9 +128,12 @@ export class SpinFuRenderer implements GameRenderer {
     camera.lookAt(0, 0.65, 0.2);
     this.camera = camera;
 
+    // Named so locales.ts can re-rig them per stage (day / interior / night).
     const hemi = new THREE.HemisphereLight(0xfffdf5, 0x5c428a, 1.15);
+    hemi.name = 'spinfu-hemi';
     scene.add(hemi);
     const key = new THREE.DirectionalLight(0xfffaf0, 1.45);
+    key.name = 'spinfu-key';
     key.position.set(9, 19, 11);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -141,6 +146,7 @@ export class SpinFuRenderer implements GameRenderer {
     key.shadow.bias = -0.0005;
     scene.add(key);
     const rimLight = new THREE.DirectionalLight(0xffb5e8, 0.45);
+    rimLight.name = 'spinfu-rim';
     rimLight.position.set(-11, 9, -10);
     scene.add(rimLight);
 
@@ -977,7 +983,11 @@ export class SpinFuRenderer implements GameRenderer {
 
     // 8. Render 3D scene + Tailored Comic Overlay
     // Backstage the overlay covers everything with the Studio Wall: skip the 3D draw (fill rate).
-    if (snap.phase !== 'lobby') this.renderer.render(this.scene, this.camera);
+    if (snap.phase !== 'lobby') {
+      const pr = this.renderer.getPixelRatio();
+      setOutlineViewport(this.width * pr, this.height * pr, pr);
+      this.renderer.render(this.scene, this.camera);
+    }
     if (this.overlayCtx) {
       drawOverlay(this.overlayCtx, this.width, this.height, computeLayout(this.width, this.height, this.insets), snap, projectedImpacts, this.motion);
     }

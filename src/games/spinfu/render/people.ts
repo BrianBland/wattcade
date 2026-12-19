@@ -62,7 +62,8 @@ export interface Person {
 
 const SKINS = ['#ffd9b8', '#f2bf94', '#d99a6c', '#a8683f', '#7a4a2a', '#ffe3cc'];
 const HAIRS = ['#2b1a12', '#5a3420', '#8a5a2b', '#e0b356', '#1c1c28', '#b8492e', '#d9d4cc'];
-const SHIRTS = ['#ff3b7d', '#2b9eff', '#ffd836', '#2de2a6', '#c75bff', '#ff8a3d', '#70d6ff', '#ff5c5c', '#7bd651', '#ffffff'];
+// A notch softer than the hero/enemy palette so a crowd reads as background, not as more things to hit.
+const SHIRTS = ['#f0628f', '#4fa6e8', '#f2d35a', '#4fd0a6', '#b07ad6', '#f0965a', '#86cbe8', '#e87070', '#8cc866', '#f4f0ea'];
 const PANTS = ['#2d3a66', '#3b2f4f', '#4d6b8a', '#6b4a2e', '#1f2433', '#8c8c99'];
 const HATS = ['#ff3b5c', '#2b9eff', '#ffd836', '#2de2a6', '#ffffff'];
 const SHOES = ['#1c1b29', '#ffffff', '#8a3b2b', '#2b9eff'];
@@ -189,15 +190,21 @@ function hatGeo(style: HatStyle): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** Short sleeve (shirt colour). The bare forearm rides on the hand part, which already follows the arm's pose,
+ *  so raised arms read as arms instead of coloured sticks at no extra draw calls. */
 function armGeo(): THREE.BufferGeometry {
-  const shoulder = new THREE.SphereGeometry(0.068, 10, 8);
-  const sleeve = new THREE.CylinderGeometry(0.062, 0.052, ARM_LEN, 10);
-  sleeve.translate(0, -ARM_LEN / 2, 0);
+  const shoulder = new THREE.SphereGeometry(0.07, 10, 8);
+  const sleeve = new THREE.CylinderGeometry(0.066, 0.06, ARM_LEN * 0.5, 10);
+  sleeve.translate(0, -ARM_LEN * 0.25, 0);
   return merge([shoulder, sleeve]);
 }
 
+/** Hand + forearm (skin), origin at the hand: the forearm runs back up to the sleeve's cuff. */
 function handGeo(): THREE.BufferGeometry {
-  return new THREE.SphereGeometry(0.068, 10, 8);
+  const hand = new THREE.SphereGeometry(0.068, 10, 8);
+  const fore = new THREE.CylinderGeometry(0.05, 0.045, ARM_LEN * 0.5 + 0.03, 8);
+  fore.translate(0, (ARM_LEN * 0.5 + 0.03) / 2, 0);
+  return merge([hand, fore]);
 }
 
 function legsGeo(seated: boolean): THREE.BufferGeometry {
@@ -291,13 +298,13 @@ function poseFor(i: number, t: number, mood: CrowdMood, seated: boolean, out: Pe
   lAz = lerp(lAz, 2.55 + wave, c);
   rAx = lerp(rAx, -0.35, c);
   rAz = lerp(rAz, 2.55 - wave, c);
-  // Gasp: hands to cheeks, lean back. (With the arm raised past horizontal, a positive outward roll swings the
-  // hand in toward the face.)
+  // Gasp: hands up beside the cheeks, lean back. The arm has no elbow, so it points up-and-forward (ax) with a small
+  // outward roll (az < 0 once raised past horizontal): hands land either side of the face, not across it.
   const g = react(mood.gasp, 15);
-  lAx = lerp(lAx, -2.45, g);
-  lAz = lerp(lAz, 0.5, g);
-  rAx = lerp(rAx, -2.45, g);
-  rAz = lerp(rAz, 0.5, g);
+  lAx = lerp(lAx, -2.39, g);
+  lAz = lerp(lAz, -0.18, g);
+  rAx = lerp(rAx, -2.39, g);
+  rAz = lerp(rAz, -0.18, g);
   const idleBob = Math.max(0, Math.sin(t * 2.2 + ph)) * 0.02;
   out.hop = idleBob + c * Math.abs(Math.sin(t * 7.2 + ph)) * (seated ? 0.22 : 0.34);
   out.lean = -0.22 * g + Math.sin(t * 1.1 + ph) * 0.03;

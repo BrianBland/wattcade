@@ -37,12 +37,19 @@ export interface MatFactory {
   disposeAll(): void;
 }
 
+/** Drawing-buffer size + device pixel ratio shared by every outline material (set by the renderer each resize),
+ *  so ink can be clamped in screen pixels instead of growing and shrinking with camera distance. */
+const OUTLINE_VIEW = { value: new THREE.Vector3(1200, 800, 1) };
+export function setOutlineViewport(bufferW: number, bufferH: number, dpr: number): void {
+  OUTLINE_VIEW.value.set(Math.max(1, bufferW), Math.max(1, bufferH), Math.max(1, dpr));
+}
+
 function makeCelGradient(): THREE.DataTexture {
-  // Smooth 4-band Katamari cel-shading ramp: rich shadow -> cool mid -> bright body -> highlight
+  // 4-band cel ramp with cool violet shadows (a hue shift reads as light; neutral grey reads as dirt).
   const data = new Uint8Array([
-    98, 98, 108, 255,
-    162, 162, 168, 255,
-    224, 224, 224, 255,
+    118, 104, 150, 255,
+    184, 176, 204, 255,
+    236, 234, 240, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
@@ -126,9 +133,15 @@ export function createMatFactory(): MatFactory {
           uniforms: {
             uThickness: { value: thickness },
             uColor: { value: new THREE.Color(color) },
+            uView: OUTLINE_VIEW,
+            // Screen-space clamp (CSS px): the world thickness picks a tier, the clamp keeps every line between
+            // half and full tier width however near or far the camera is (hero ~2.9 px, scenery ~2.5, crowds ~1.9).
+            uMaxPx: { value: Math.min(3.4, Math.max(1.5, thickness * 70)) },
           },
           vertexShader: `
             uniform float uThickness;
+            uniform vec3 uView;
+            uniform float uMaxPx;
             void main() {
               vec3 p = position;
               vec3 n = normal;
@@ -137,8 +150,15 @@ export function createMatFactory(): MatFactory {
                 p = (instanceMatrix * vec4(p, 1.0)).xyz;
                 n = mat3(instanceMatrix) * n;
               #endif
-              vec3 inflated = p + normalize(n) * uThickness;
-              gl_Position = projectionMatrix * modelViewMatrix * vec4(inflated, 1.0);
+              vec4 base = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+              vec4 infl = projectionMatrix * modelViewMatrix * vec4(p + normalize(n) * uThickness, 1.0);
+              vec2 halfRes = uView.xy * 0.5;
+              vec2 d = (infl.xy / infl.w - base.xy / base.w) * halfRes;
+              float len = length(d);
+              float px = clamp(len, uMaxPx * 0.5 * uView.z, uMaxPx * uView.z);
+              vec2 off = len > 1e-4 ? d / len * px : vec2(0.0);
+              gl_Position = infl;
+              gl_Position.xy = (base.xy / base.w + off / halfRes) * infl.w;
             }
           `,
           fragmentShader: `

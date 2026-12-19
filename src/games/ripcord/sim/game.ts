@@ -24,7 +24,7 @@ export function createSim(ctx: GameContext, opts?: { seed?: number }) {
     challenges = trials(ctx);
   const num = ctx.tuning.num.bind(ctx.tuning);
   const rollS = num('rollS', 20, 10, 40, 0.5),
-    chargeS = num('chargeS', 32, 20, 80, 1);
+    chargeS = num('chargeS', 50, 20, 80, 1); // the Afterimage: about one sacrifice a minute on cue
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
   const releaseS = num('releaseS', 1, 0.3, 3, 0.1),
     span = num('choiceS', 16, 8, 22, 1);

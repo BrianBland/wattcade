@@ -7,7 +7,8 @@ import type { State } from '../sim/game';
 import { createDirector, type DirFrame } from '../render/run/director';
 import { stageSize, viewOf } from '../render/paint/stage';
 import { createRite, type Rite } from '../render/rite';
-import { CUT, cutDeath } from '../render/rite/afterimage';
+import { Afterimage, CUT, FINISHER_S, HOP_MAX, HOP_MIN, KNEEL_MIN, RELEASE, SPLIT, cutDeath } from '../render/rite/afterimage';
+import { SPECS } from '../render/rig/foeKinds';
 import { KillChain, RIP_LEAD, RIP_STEP, chainLength, ripBurstAt } from '../render/rite/chain';
 import type { RiteFrame } from '../render/rite/ctx';
 
@@ -52,7 +53,8 @@ function ride(from: number, to: number, motion = 1, each?: (r: Rite, f: DirFrame
     for (const k of [0, 0.5]) {
       const t = st.t + k / 30;
       rite.plan(st, t, last);
-      const f = d.frame({ ...st, t, travel: st.travel + (k / 30) * st.velocity }, t, { dt: 1 / 60, motion, view, deathAt: rite.deathAt });
+      // as the renderer does: the rite may hold the world (the Afterimage), then moves the hero and lifts the impaled
+      const f = rite.override(d.frame({ ...st, t, travel: st.travel + (k / 30) * st.velocity }, t, { dt: 1 / 60, motion, view, deathAt: rite.deathAt, hold: rite.holding(t) }));
       const { g, calls } = recorder();
       const v = viewOf(STAGE, f.camera);
       const t0 = performance.now();
@@ -128,22 +130,85 @@ describe('RIPCORD rite: the kill chain', () => {
   });
 });
 
+describe('RIPCORD rite: the Afterimage flash-step', () => {
+  // a long flat floor at y = 0; the camera shows x -7..11 (no stage drawn yet: the camera's ±9 u)
+  const level = { span: () => [{ solids: [{ id: 1, x0: -100, x1: 1000, top: 0 }] }] };
+  const hero = { x: 0, y: 0, vx: 8, vy: 0, move: 'run', moveT: 0, moveS: 0, grounded: true, lean: 0, spin: 0 };
+  const foe = (id: number, kind: string, x: number) => ({ id, kind, x, y: 0, solidId: 1, facing: -1, reaction: 'advance', reactionS: 0 });
+  const foes = [foe(1, 'monk', 3), foe(2, 'brute', 6.5), foe(4, 'hound', -4), foe(3, 'monk', 40)];
+  const frame = { t: 10, hero, level, strikes: [], freeze: 0, foes, camera: { x: 2, y: 1, zoom: 90, shakeX: 0, shakeY: 0, roll: 0 } } as unknown as RiteFrame;
+  const a = new Afterimage();
+  const cuts = new Map<number, string>();
+  a.start(10, 'Blood', 4, [1, 2, 3, 4].map((id, r) => ({ id, at: cutDeath(10, r) })), (id, kind) => cuts.set(id, kind));
+  // sample the hero the rite places, frame by frame (240 Hz)
+  const xs: Array<{ t: number; x: number | null }> = [];
+  for (let t = 9.9; t < 10 + RELEASE + 0.2; t += 1 / 240) xs.push({ t, x: a.heroOverride({ ...frame, t }, t, 1)?.hero.x ?? null });
+  const held = xs.filter((p) => p.x !== null);
+  // runs of one place: stance (home), each hop, the kneel (home)
+  const runs: Array<{ x: number; t0: number; t1: number }> = [];
+  for (const p of held) {
+    const last = runs[runs.length - 1];
+    if (last && Math.abs(last.x - p.x!) < 1e-9) last.t1 = p.t;
+    else runs.push({ x: p.x!, t0: p.t, t1: p.t });
+  }
+
+  it('moves the hero only while it holds the world, and never out of view', () => {
+    expect(held[0].t).toBeGreaterThanOrEqual(10 - 1e-9);
+    expect(held[held.length - 1].t).toBeLessThan(10 + RELEASE);
+    for (const p of held) {
+      expect(p.x!).toBeGreaterThan(-7);
+      expect(p.x!).toBeLessThan(11);
+    }
+    expect(FINISHER_S).toBeLessThanOrEqual(1.8);
+  });
+  it('flash-steps to every foe in view (HOP_MIN–HOP_MAX a hop), clear of its body, and kneels home through the beat', () => {
+    // stance, three hops (hound, monk, brute: left to right), kneel
+    expect(runs.length).toBe(5);
+    expect(runs[0].x).toBe(0);
+    expect(runs[4].x).toBe(0);
+    for (const h of runs.slice(1, 4)) {
+      expect(h.t1 - h.t0 + 1 / 240).toBeGreaterThanOrEqual(HOP_MIN - 1e-6);
+      expect(h.t1 - h.t0).toBeLessThanOrEqual(HOP_MAX + 1e-6);
+    }
+    const near = (x: number) => foes.reduce((b, f) => (Math.abs(f.x - x) < Math.abs(b.x - x) ? f : b));
+    for (const h of runs.slice(1, 4)) {
+      const f = near(h.x);
+      expect(Math.abs(f.x - h.x)).toBeGreaterThanOrEqual(0.45 + 0.35 * SPECS[f.kind as keyof typeof SPECS].w - 1e-6);
+    }
+    // the iaido beat: home and still from at least KNEEL_MIN before the split
+    expect(runs[4].t0).toBeLessThanOrEqual(10 + SPLIT - KNEEL_MIN + 1e-6);
+  });
+  it('names the cut of every foe it steps to; one off screen dies on the split all the same', () => {
+    expect([...cuts.keys()].sort()).toEqual([1, 2, 4]);
+    expect(cutDeath(10, 3)).toBeLessThanOrEqual(10 + SPLIT + 0.04 + 1e-9);
+  });
+});
+
 describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
   const shadows: Array<{ at: number; kills: number[] }> = [];
   const forbidden = new Set<string>();
   const offGrid: string[] = [];
-  let flashFrames = 0;
+  let washFrames = 0,
+    whiteout = 0,
+    heldFrames = 0,
+    outOfView = 0;
   const stats = ride(Math.floor(SAC) - 4, Math.ceil(SAC) + 2, 1, (rite, f, st, calls, t) => {
     for (const fx of st.fx) if (fx.kind === 'shadow' && !shadows.some((s) => s.at === fx.at)) shadows.push({ at: fx.at, kills: [] });
+    let wash = false;
     for (const c of calls) {
       if (/^(arc|arcTo|ellipse|stroke|strokeRect|strokeText|fillText|bezierCurveTo|quadraticCurveTo|createRadialGradient|createLinearGradient)$/.test(c.fn)) forbidden.add(c.fn);
       if (c.fn === 'fillRect' && !(c.args as number[]).every((n) => Number.isInteger(n))) offGrid.push(`fillRect ${JSON.stringify(c.args)}`);
       if (c.fn === 'drawImage' && c.args.length === 3 && !(c.args.slice(1) as number[]).every((n) => Number.isInteger(n))) offGrid.push(`drawImage at ${JSON.stringify(c.args.slice(1))}`);
-      if (c.fn === 'fillRect' && c.style === '#fff4e0' && (c.args[2] as number) >= STAGE.w) flashFrames++;
+      if (c.fn === 'fillRect' && c.op === 'saturation') wash = true;
+      // a light or pale fill over the whole stage is a whiteout
+      if (c.fn === 'fillRect' && (c.args[2] as number) >= STAGE.w && (c.args[3] as number) >= STAGE.h * 0.9 && (c.op === 'lighter' || c.style === '#fff4e0' || c.style === '#ffffff')) whiteout++;
     }
-    void rite;
-    void f;
-    void t;
+    if (wash) washFrames++;
+    if (rite.holding(t)) {
+      heldFrames++;
+      const v = viewOf(STAGE, f.camera);
+      if (f.hero.x < v.x0 || f.hero.x > v.x1) outOfView++;
+    }
   });
 
   it('sees the sacrifice', () => {
@@ -153,8 +218,13 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
     expect([...forbidden]).toEqual([]);
     expect(offGrid.slice(0, 5)).toEqual([]);
   });
-  it('flashes the sky on the cut (positive baseline for the reduced-motion check)', () => {
-    expect(flashFrames).toBeGreaterThan(0);
+  it('drains the world to ink and holds it (positive baseline for the reduced-motion check)', () => {
+    expect(washFrames).toBeGreaterThan(20);
+    expect(heldFrames).toBeGreaterThan(20);
+  });
+  it('never whites out the stage, and keeps the hero in view through the flash-step', () => {
+    expect(whiteout).toBe(0);
+    expect(outOfView).toBe(0);
   });
   it('stays well inside the frame budget (JS cost on a recording context)', () => {
     expect(stats.ms).toBeLessThan(2);
@@ -176,17 +246,20 @@ describe('RIPCORD rite: sacrifice victims and reduced motion', () => {
     expect(Number.isFinite(shadowAt)).toBe(true);
     expect(seen.size).toBeGreaterThan(0);
   });
-  it('shows the cut without any flash under reduced motion', () => {
+  it('plays the whole sequence without any flash under reduced motion', () => {
     let flash = 0,
-      cutLine = 0;
-    ride(Math.floor(SAC) - 1, Math.ceil(SAC) + 2, 0, (_r, _f, _s, calls) => {
+      wash = 0,
+      held = 0;
+    ride(Math.floor(SAC) - 1, Math.ceil(SAC) + 2, 0, (rite, _f, _s, calls, t) => {
+      if (rite.holding(t)) held++;
       for (const c of calls) {
-        if (c.fn === 'fillRect' && c.style === '#fff4e0') flash++;
-        if (c.op === 'lighter' && c.fn === 'fillRect' && (c.args[2] as number) >= STAGE.w) flash++;
-        if (c.fn === 'fillRect' && c.style === '#ffffff') cutLine++;
+        if (c.fn === 'fillRect' && (c.style === '#fff4e0' || c.style === '#ffffff') && (c.args[2] as number) >= STAGE.w) flash++;
+        if (c.op === 'lighter' && c.fn === 'fillRect') flash++;
+        if (c.fn === 'fillRect' && c.op === 'saturation') wash++;
       }
     });
     expect(flash).toBe(0);
-    expect(cutLine).toBeGreaterThan(0); // the cut itself still draws
+    expect(wash).toBeGreaterThan(0); // the world still drains to ink
+    expect(held).toBeGreaterThan(20); // and the hero still flash-steps through it
   });
 });

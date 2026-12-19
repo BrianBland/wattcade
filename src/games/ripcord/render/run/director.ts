@@ -38,6 +38,8 @@ export type DirOpts = {
   deathAt?: (id: number) => number | undefined;
   /** 0..1 while the deciding reel crawls (Deck's `decidingOf(s).d`): the world slows and the camera pushes in. */
   tease?: number;
+  /** Rite's Afterimage: hold the whole presentation (camera, foes, hero, the show clock) like a long hitstop. */
+  hold?: boolean;
 };
 export type DirFrame = RunFrame & {
   foes: readonly Placed[];
@@ -224,7 +226,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
       // the choreographer's clock just runs behind it by the holds so far.
       crashHold = Math.max(0, crashHold - dt);
-      const frozen = freezeAt(lastSwings, t, o.motion).world > 0 || crashHold > 0;
+      const frozen = freezeAt(lastSwings, t, o.motion).world > 0 || crashHold > 0 || !!o.hold;
       // The reel tease: while the deciding reel crawls the world runs at TEASE_SLOW (the hero, the foes, the fodder,
       // the painter's clock), a partial hold the speed spring makes up afterwards, like any hitstop.
       const want = Math.max(0, Math.min(1, o.tease ?? 0)) * Math.max(0, Math.min(1, o.motion));
@@ -380,8 +382,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           enemies: s.enemies,
           hero,
           predict: (at) => choreo.predict(at - holdAcc),
-          deathAt: (id) => deathAt(id) ?? o.deathAt?.(id),
-          strikeOf: (id) => strikeOf(id) as Strike | undefined,
+          // the rite's deaths win (it only names foes it kills: Rip, sacrifice, and kills the sacrifice's frenzy makes
+          // while it holds the world); nothing is yanked or lunges to the blade while the Afterimage holds
+          deathAt: (id) => o.deathAt?.(id) ?? deathAt(id),
+          strikeOf: (id) => (o.hold ? undefined : (strikeOf(id) as Strike | undefined)),
           spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
           viewRight: camera.x + viewW / 2,
         },

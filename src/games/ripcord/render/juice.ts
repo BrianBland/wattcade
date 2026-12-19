@@ -25,7 +25,7 @@ export const HOLD = [0, 1 / 60, 0.045, 0.09] as const;
 export const TRAUMA = [0, 0, 0.25, 0.6] as const;
 /** Peak shake in design units at trauma 1. */
 export const SHAKE = 24;
-/** Screen flash for weight 3, as the share of the strongest allowed flash. */
+/** Screen flash for weight 3 (not the sacrifice: its split is a colour flood out of ink), one frame. */
 const FLASH_S = 1 / 30;
 const DECAY = 1.8;
 const WINDOW = 2.6;
@@ -75,13 +75,14 @@ export function juiceFrame(s: { t: number; fx: readonly JuiceFx[] }, motion: num
   const m = Math.max(0, Math.min(1, motion));
   if (m <= 0 || !s.fx.length) return NONE;
   // Impacts in time order (the boss and sacrifice land later than they spawn).
-  const hits: Array<{ at: number; w: number }> = [];
+  const hits: Array<{ at: number; w: number; flash: boolean }> = [];
   for (const f of s.fx) {
     const w = weightOf(f);
     if (!w) continue;
     const at = impactAt(f);
     if (at > s.t || s.t - at > WINDOW) continue;
-    hits.push({ at, w });
+    // the sacrifice's split floods colour back into an ink-dark world: a white frame there is a whiteout
+    hits.push({ at, w, flash: f.kind !== 'shadow' });
   }
   if (!hits.length) return NONE;
   hits.sort((a, b) => a.at - b.at);
@@ -98,7 +99,7 @@ export function juiceFrame(s: { t: number; fx: readonly JuiceFx[] }, motion: num
     if (stop.remaining() <= 0) start = h.at;
     stop.trigger(HOLD[h.w] * m);
     shake.add(TRAUMA[h.w]);
-    if (h.w >= 3 && s.t - h.at < FLASH_S) flash = 1;
+    if (h.w >= 3 && h.flash && s.t - h.at < FLASH_S) flash = 1;
   }
   const rest = s.t - clock;
   stop.tick(rest);

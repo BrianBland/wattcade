@@ -95,6 +95,8 @@ type Dying = {
   flashUntil: number;
   mode: 'split' | 'launch' | 'shatter' | 'dismember';
   mom: { x: number; y: number };
+  /** Rite's iaido cut (`Strike.sever`): one flash frame, no recoil, apart where it stands. */
+  sever?: boolean;
 };
 
 const FLUID: readonly (readonly string[])[] = [
@@ -153,13 +155,15 @@ export class Gore {
     const dir = foe.x >= frame.hero.x ? 1 : -1;
     rngState = (foe.id * 2654435761) | 1;
     const motion = clamp01(this.motion);
-    const hold = st ? Math.max(0, st.contactAt + foeHold(st, motion) - frame.t) : 0;
+    const hold = st && !st.sever ? Math.max(0, st.contactAt + foeHold(st, motion) - frame.t) : 0;
     const flashUntil = frame.t + (motion > 0 ? Math.max(hold, 1 / 30) : 0);
-    // one white frame on a light cut, two on a heavy one; the rest of the hold is the hurt pose
-    const whiteUntil = frame.t + (motion > 0 ? (w >= 2 ? 0.066 : 0.034) : 0);
-    // light cuts cleave in two; heavier blows take the body apart at its joints; heavies are launched whole
+    // one white frame on a light cut (and on the rite's iaido cut), two on a heavy one; the rest of the hold is the
+    // hurt pose
+    const whiteUntil = frame.t + (motion > 0 ? (w >= 2 && !st?.sever ? 0.066 : 0.034) : 0);
+    // light cuts cleave in two; heavier blows take the body apart at its joints; heavies are launched whole (not by
+    // the rite's iaido cut: everything comes apart where it stands)
     const parts = !!artParts(bodyArt(look, armor));
-    const mode = !rec.halves ? 'shatter' : HEAVIES.has(look) ? (w >= 3 && parts ? 'dismember' : 'launch') : w >= 2 && parts ? 'dismember' : 'split';
+    const mode = !rec.halves ? 'shatter' : HEAVIES.has(look) && !st?.sever ? (w >= 3 && parts ? 'dismember' : 'launch') : w >= 2 && parts ? 'dismember' : 'split';
     this.dying.push({
       id: foe.id,
       look,
@@ -176,6 +180,7 @@ export class Gore {
       flashUntil,
       mode,
       mom: { x: (foe.vx ?? 0) * 0.6, y: (foe.vy ?? 0) * 0.6 },
+      ...(st?.sever ? { sever: true } : {}),
     });
     // The blade's spray: a fan of drops along the swing that hangs in the air through the hitstop.
     const sd = DIR[st?.kind ?? 'cleave'] ?? 0;
@@ -571,7 +576,7 @@ export class Gore {
 
   /** Frame time at which a dying body comes apart: after its flash and its recoil. */
   private breakAt(d: Dying) {
-    if (d.mode === 'launch' || d.mode === 'shatter') return d.flashUntil;
+    if (d.mode === 'launch' || d.mode === 'shatter' || d.sever) return d.flashUntil;
     return d.flashUntil + RECOIL[d.weight as 1 | 2 | 3] * (this.motion > 0 ? 1 : 0.5);
   }
 

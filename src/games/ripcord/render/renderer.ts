@@ -19,6 +19,7 @@ import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
 import { PX } from './run/tune';
 import { createRite, type Rite } from './rite';
+import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
 
 export class Renderer implements GameRenderer {
@@ -236,7 +237,8 @@ export class Renderer implements GameRenderer {
     const ft = fraction / 30;
     const t = state.t + ft;
     // Shake and flash land on the presented contacts (the sim's kill time is the wind-up's start).
-    const j = this.juice.frame({ t, fx: juiceBeats(state.fx, this.lastFrame?.swings ?? []) }, this.motion, performance.now() / 1000);
+    // (the Afterimage's frozen poses are not hits: no beats for them)
+    const j = this.juice.frame({ t, fx: juiceBeats(state.fx, (this.lastFrame?.swings ?? []).filter((st) => !isRitePose(st))) }, this.motion, performance.now() / 1000);
     const view = this.camView(l, w, h);
     const s = {
       ...state,
@@ -248,7 +250,8 @@ export class Renderer implements GameRenderer {
     };
     // The rite names its victims' deaths before the director places them.
     this.rite.plan(s, t, this.lastFrame);
-    const frame = (this.lastFrame = this.director.frame(s, t, {
+    // (the Afterimage holds the world and moves the hero itself; Blood spikes lift their victims: rite.override)
+    const frame = (this.lastFrame = this.rite.override(this.director.frame(s, t, {
       dt: ft,
       motion: this.motion,
       view,
@@ -257,7 +260,8 @@ export class Renderer implements GameRenderer {
       deathAt: this.rite.deathAt,
       // Deck's deciding reel: the world slows and the camera leans in on the hero while it crawls.
       tease: decidingOf(s)?.d ?? 0,
-    }));
+      hold: this.rite.holding(t),
+    })));
     this.drawWorld(g, state, frame, view, dpr, j.flash);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);

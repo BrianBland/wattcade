@@ -1,4 +1,4 @@
-// The shipped hero and FX atlases (tools/ripcord-art/hero.py) agree with the code that reads them: every part sits
+// The shipped hero, FX and ink atlases (tools/ripcord-art/hero.py, rite.py) agree with the code that reads them: every part sits
 // inside its PNG, its pivots inside its rect, and the rig's blade length matches the sword sprite.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,17 +6,19 @@ import { describe, expect, it } from 'vitest';
 import hero from '../render/rig/art/hero.json';
 import fx from '../render/rig/art/fx.json';
 import { RIG } from '../render/rig/heroPose';
+import ink from '../render/rite/art/ink.json';
+import { POSES } from '../render/rite/inkAtlas';
 
 const ART = join(__dirname, '..', 'render', 'rig', 'art');
 /** PNG width and height from the IHDR chunk. */
-function pngSize(file: string): [number, number] {
-  const b = readFileSync(join(ART, file));
+function pngSize(file: string, dir = ART): [number, number] {
+  const b = readFileSync(join(dir, file));
   expect(b.subarray(1, 4).toString('ascii')).toBe('PNG');
   return [b.readUInt32BE(16), b.readUInt32BE(20)];
 }
 
-function checkAtlas(meta: { parts: Record<string, { rect: number[]; pivots: Record<string, number[]> }> }, file: string) {
-  const [W, H] = pngSize(file);
+function checkAtlas(meta: { parts: Record<string, { rect: number[]; pivots: Record<string, number[]> }> }, file: string, dir = ART) {
+  const [W, H] = pngSize(file, dir);
   const names = Object.keys(meta.parts);
   expect(names.length).toBeGreaterThan(5);
   for (const n of names) {
@@ -33,6 +35,12 @@ describe('ripcord hero art', () => {
   it('packs every hero part and FX sprite inside its atlas', () => {
     checkAtlas(hero, 'hero.png');
     checkAtlas(fx, 'fx.png');
+  });
+
+  it("packs the Rite's ink atlas (tools/ripcord-art/rite.py): every afterimage pose with its feet, every ink FX", () => {
+    checkAtlas(ink, 'ink.png', join(__dirname, '..', 'render', 'rite', 'art'));
+    for (const p of POSES) expect(ink.parts[p].pivots).toHaveProperty('b');
+    for (const n of ['slash2', 'slash3', 'splat1', 'splat2', 'feathers', 'ash', 'pillar', 'crescent']) expect(ink.parts).toHaveProperty(n);
   });
 
   it('keeps the rig blade and two-hand grip in step with the sword sprite', () => {

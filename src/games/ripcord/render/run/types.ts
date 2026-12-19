@@ -110,6 +110,8 @@ export type Strike = {
   dir?: number;
   lunge?: number;
   combo?: number;
+  /** Rite (the Afterimage's iaido cut): every victim comes apart where it stands, heavies too (no launch). */
+  sever?: boolean;
 };
 
 /** Presentation-only bodies the run places between sim foes so the blade connects about every 1.5 s: weak fodder

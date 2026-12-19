@@ -44,13 +44,21 @@ describe('ripcord juice', () => {
     expect(juiceFrame({ ...s, t: 11 }, 1)).toEqual({ dx: 0, dy: 0, hold: 0, flash: 0 });
   });
 
-  it("flashes for one frame on a weight-3 impact (the sacrifice lands on the Afterimage's cut)", () => {
-    const cast = fx('shadow', 5, 3);
-    expect(juiceFrame({ t: 5.5, fx: [cast] }, 1).flash).toBe(0);
-    const hit = juiceFrame({ t: 5 + CUT + 0.01, fx: [cast] }, 1);
+  it('flashes for one frame on a weight-3 impact (the boss bursting after its crack-up)', () => {
+    const burst = fx('boss', 5, 6);
+    expect(juiceFrame({ t: 5.5, fx: [burst] }, 1).flash).toBe(0);
+    const hit = juiceFrame({ t: 5 + 1.2 + 0.01, fx: [burst] }, 1);
     expect(hit.flash).toBe(1);
     expect(hit.hold).toBeGreaterThan(0);
-    expect(juiceFrame({ t: 5 + CUT + 0.05, fx: [cast] }, 1).flash).toBe(0);
+    expect(juiceFrame({ t: 5 + 1.2 + 0.05, fx: [burst] }, 1).flash).toBe(0);
+  });
+
+  it("the sacrifice holds and shakes on the Afterimage's split but never flashes the ink-dark world white", () => {
+    const cast = fx('shadow', 5, 3);
+    const hit = juiceFrame({ t: 5 + CUT + 0.01, fx: [cast] }, 1);
+    expect(hit.hold).toBeGreaterThan(0);
+    expect(Math.hypot(hit.dx, hit.dy)).toBeGreaterThan(0);
+    expect(hit.flash).toBe(0);
   });
 
   it("a Rip's detonations shake as its chain reaches each one", () => {

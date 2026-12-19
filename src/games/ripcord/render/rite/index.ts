@@ -2,12 +2,15 @@
 // drawn inside the low-resolution pixel stage in world coordinates. There is no screen-space overlay pass any more.
 //   - the kill chain on the hero's spine with its trophies, and the Rip that whips it through its victims (chain.ts)
 //   - the four soul strikes against the real platforms and victims (spells.ts)
-//   - the Afterimage: a pixel-art shadow executioner inside the parallax and its decisive cut (afterimage.ts)
+//   - the Afterimage: the world drains to ink, the hero flash-steps through every foe leaving ink-shadow afterimages,
+//     kneels, and everything splits at once (afterimage.ts); it moves the hero through `heroOverride`
 //   - small accents: pickup stars at the halo, the Archbishop's holy crack-up, a light pass for all of it
 //
 // Seams with Run and Bestiary: `plan()` runs BEFORE the director each frame and names the render time each Rip and
 // sacrifice victim dies (`deathAt`, the placer keeps those foes on stage until then); `foeFrame()` adds synthetic
-// strikes (kind + weight) for those deaths, so Bestiary's gore splits them along the cut that killed them.
+// strikes (kind + weight) for those deaths, so Bestiary's gore splits them along the cut that killed them. During a
+// sacrifice `holding(t)` asks the run director to hold the world; `override(frame)` (right after the director) puts the
+// hero (and the swing the rig poses him in) where the Afterimage needs him and lifts victims impaled on Blood spikes.
 import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
 import { deathAt as bladeDeathAt } from '../run/strikes';
@@ -15,6 +18,7 @@ import type { Strike, StrikeKind } from '../run/types';
 import { animKick } from '../paint/solids';
 import { playH, type View } from '../paint/stage';
 import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
+import { inkAtlas } from './inkAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
 import { BellSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, StormSpell, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, soulOf, type Ctx, type G, type RiteFrame } from './ctx';
@@ -44,6 +48,12 @@ export interface Rite {
   plan(s: RiteState, t: number, last?: RiteFrame): void;
   /** Render time a sim foe dies by the rite (Rip, sacrifice), else undefined. */
   deathAt(id: number): number | undefined;
+  /** True while a sacrifice freezes the world: the run director holds camera, foes and hero (`DirOpts.hold`). */
+  holding(t: number): boolean;
+  /** The director's frame with what the rite moves: the hero (and the swing the rig poses him in) during the
+   *  Afterimage, victims lifted on Blood spikes. The same frame when nothing is moved. Call right after
+   *  `director.frame`, before anything draws. */
+  override<F extends RiteFrame>(frame: F): F;
   /** The frame Bestiary should draw foes with (its strikes plus the rite's synthetic ones). */
   foeFrame<F extends RiteFrame>(frame: F): F;
   /** Start a frame: the stage context at identity, its view and size. */
@@ -127,8 +137,8 @@ export function createRite(): Rite {
     return best < 0 ? undefined : gone.splice(best, 1)[0].id;
   }
 
-  function die(id: number, at: number, kind: StrikeKind, weight: 1 | 2 | 3, dir: number) {
-    const strike: Strike = { id: -++serial, kind, startAt: at - 0.05, contactAt: at, endAt: at + 0.3, weight, victims: [id], dead: [id], dir, reach: 0 };
+  function die(id: number, at: number, kind: StrikeKind, weight: 1 | 2 | 3, dir: number, sever = false) {
+    const strike: Strike = { id: -++serial, kind, startAt: at - 0.05, contactAt: at, endAt: at + 0.3, weight, victims: [id], dead: [id], dir, reach: 0, ...(sever ? { sever } : {}) };
     deaths.set(id, { at, strike });
   }
 
@@ -142,7 +152,7 @@ export function createRite(): Rite {
     const rip = list.find((f) => f.kind === 'rip');
     const placed = (id: number) => last?.foes.find((f) => f.id === id);
     if (shadow) {
-      // The sacrifice: every foe it kills dies on the giant's cut, in order along the cut.
+      // The sacrifice: every foe it kills splits where it stands on the Afterimage's split (heavies too: `sever`).
       const kills = list.filter((f) => f.kind === 'kill').sort((a, b) => a.x - b.x);
       const ids: number[] = [];
       for (const k of kills) {
@@ -151,8 +161,24 @@ export function createRite(): Rite {
       }
       ids.sort((a, b) => (placed(a)?.x ?? 0) - (placed(b)?.x ?? 0));
       const victims = ids.map((id, rank) => ({ id, at: cutDeath(shadow.at, rank) }));
-      for (const v of victims) die(v.id, v.at, 'cleave', 3, -0.75);
-      after.start(shadow.at, shadow.soul, shadow.power, victims, last?.camera.x ?? NaN, scorch);
+      for (const v of victims) die(v.id, v.at, 'cleave', 3, -0.75, true);
+      // each victim splits along the cut the hero gave it (named once the hops are planned)
+      after.start(shadow.at, shadow.soul, shadow.power, victims, (id, kind, dir) => {
+        const d = deaths.get(id);
+        if (d) {
+          d.strike.kind = kind;
+          d.strike.dir = dir;
+        }
+      });
+    } else if (!rip && after.held(list[0]?.at ?? -Infinity)) {
+      // The sacrifice's frenzy keeps killing while the world is held (foes that walk in): they come apart on the
+      // iaido beat with the rest, where they stand (Run doesn't yank them in or swing at them during the hold).
+      const h = after.held(list[0].at)!;
+      for (const k of list) {
+        if (k.kind !== 'kill' || k.order !== undefined) continue;
+        const id = claim(k.foe, k.x);
+        if (id !== undefined) die(id, Math.max(h.split + 0.02, k.at + 0.05), 'cleave', 3, -0.75, true);
+      }
     } else if (rip) {
       // The Rip: threaded trophies detonate in order, then the foes the blast kills, left to right.
       const nodes: RipNode[] = [];
@@ -218,7 +244,7 @@ export function createRite(): Rite {
     pending = s.pending;
     warm = s.jackpot ? { soul: s.jackpot.lead, quad: s.jackpot.strength >= 5 } : null;
     // Bled foes die on the blade's clock (Blade's lone deaths); on a spike they split upward.
-    for (const sp of [...spells, ...after.active(t).flatMap((r) => (r as unknown as { spells: Spell[] }).spells)]) {
+    for (const sp of spells) {
       if (!(sp instanceof BloodSpell)) continue;
       for (const b of sp.beds) {
         if (b.id < 0 || deaths.has(b.id) || extra.has(b.id)) continue;
@@ -298,7 +324,7 @@ export function createRite(): Rite {
 
   return {
     async ready() {
-      await fxAtlas.load();
+      await Promise.all([fxAtlas.load(), inkAtlas.load()]);
     },
     setMotion(v) {
       m = Math.max(0, Math.min(1, v));
@@ -306,6 +332,39 @@ export function createRite(): Rite {
     plan,
     deathAt(id) {
       return deaths.get(id)?.at;
+    },
+    holding(t) {
+      return after.holding(t);
+    },
+    override(frame) {
+      let out = frame;
+      const t = frame.t;
+      // Impaled on a Blood spike: the victim is held up on it until it splits or the crystal breaks.
+      let lifted: F[] | null = null;
+      type F = (typeof frame.foes)[number];
+      for (const sp of spells) {
+        if (!(sp instanceof BloodSpell)) continue;
+        for (let i = 0; i < frame.foes.length; i++) {
+          const p = frame.foes[i];
+          const up = p.reaction === 'dead' ? 0 : sp.lift(p.id, t);
+          if (up <= 0) continue;
+          lifted ??= [...frame.foes];
+          lifted[i] = { ...lifted[i], y: lifted[i].y + up };
+        }
+      }
+      if (lifted) out = { ...out, foes: lifted };
+      const o = after.heroOverride(frame, t, m);
+      // Blade's swings stay for the foes' gore (not the ones landing while the world is held: those victims are the
+      // rite's); the rite's swing goes last, so the rig poses the hero from it.
+      if (o) {
+        const h = after.held(t);
+        const keep = (list: readonly Strike[]) => (h ? list.filter((st) => st.contactAt < h.at || st.contactAt >= h.release) : list);
+        out = { ...out, hero: o.hero, strikes: [...keep(frame.strikes), ...o.strikes] };
+        // (Run's director: the hero performs `swings`)
+        const sw = (frame as { swings?: readonly Strike[] }).swings;
+        if (sw) out = { ...out, swings: [...keep(sw), ...o.strikes] };
+      }
+      return out;
     },
     foeFrame(frame) {
       if (!deaths.size && !extra.size) return frame;
@@ -326,9 +385,15 @@ export function createRite(): Rite {
     back() {
       if (!c) return;
       for (const q of scorches) drawScorch(c, q);
+      after.drawBack(c);
       // allies (the spectral hounds) run behind the hero's plane
       for (const sp of spells) sp.draw(c, 'back');
       const a = anchor(c);
+      if (after.stepping(c.t)) {
+        // the hero is flash-stepping: the chain would whip across the stage; it re-hangs when he rises
+        chain.reset();
+        return;
+      }
       chain.step(c.t, a[0], a[1], prevChain, c.frame);
       if (!releasing(c.t)) chain.draw(c, trophies, pending);
     },
@@ -360,7 +425,6 @@ export function createRite(): Rite {
         chain.drawRelease(cx, r, [ax, ay]);
       }
       after.drawFront(cx);
-      after.drawRain(cx);
       // Pickups: a star pops at the halo.
       for (const p of picks) {
         const a = cx.t - p;
@@ -435,6 +499,7 @@ export function createRite(): Rite {
       glows.clear();
       if (animKick.fn === kick) animKick.fn = null;
       fxAtlas.release();
+      inkAtlas.release();
       releaseGhosts();
       c = null;
     },

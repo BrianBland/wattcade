@@ -38,3 +38,6 @@ export function shakeTrauma(amp: number): number {
   if (!Number.isFinite(amp) || amp <= 0) return 0;
   return Math.sqrt(Math.min(1, amp / SHAKE_MAX));
 }
+
+/** Rider height the squash spring jumps to on a kicker / hop launch (a tall stretch) and on a ring or star catch (a pop). */
+export const TAKEOFF_STRETCH = 1.14, CATCH_POP = 1.07;

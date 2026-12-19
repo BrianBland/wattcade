@@ -29,7 +29,7 @@ import { drawMegaRamp } from './mega';
 import { drawCanyonFloor, drawCave, drawChaser, drawFlood, drawHazard, drawHayOnRider, drawLoop, drawObstacle, drawSlipstream } from './props';
 import { drawRocket, drawRocketArt, mountFor } from './rockets';
 import { createHitstop, createSpring, createTrauma, isReducedMotion, motionScale } from '../../../core/feel';
-import { calmMotion, callPop, HITSTOP_S, landSquash, SHAKE_MAX, shakeTrauma, TRAUMA_DECAY } from './feel';
+import { calmMotion, callPop, CATCH_POP, HITSTOP_S, landSquash, SHAKE_MAX, shakeTrauma, TAKEOFF_STRETCH, TRAUMA_DECAY } from './feel';
 import { BIKES } from '../../../cosmetics/draw/bikes';
 
 const PPM = 5.2;          // low-res px per metre: the bike sprite is ~5 m long, so the ground has to fly past to read as 80+ mph
@@ -68,7 +68,7 @@ export class FullSendRenderer implements GameRenderer {
   private camY = NaN; private lastNow = 0; private riderFrac = 0.28; private warp = 0; private riderY = 0;
   /** Screen shake (buffer px), and the event markers it last reacted to. */
   private trail: Array<{ x: number; y: number; t: number }> = []; private trailWarp = 0;
-  private trauma = createTrauma(TRAUMA_DECAY); private hitstop = createHitstop(); private motion = 1; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
+  private trauma = createTrauma(TRAUMA_DECAY); private hitstop = createHitstop(); private motion = 1; private popSeen = { mode: '', caught: -1 }; private seen = { land: -99, crash: -99, splash: -99, hits: 0, caught: -99, cave: -99 };
   /** No shake / flashes / pulsing type / squash this frame: the rider's "fewer flashes" pick, or reduced motion (profile or OS). */
   private calm = false; private reducedMotion = false;
   /** Landing squash-and-stretch on the rider (1 = resting height) and the landing it last reacted to. */
@@ -463,6 +463,13 @@ export class FullSendRenderer implements GameRenderer {
       if (!Number.isNaN(this.squashSeen) && s.landAt > 0 && !inLoop && !this.calm) this.squash.squashTo(Math.min(this.squash.value, landSquash(s.landImpact, s.landGrade === 'bad')));
       this.squashSeen = s.landAt;
     }
+    // a launch off a kicker or hop stretches the bike tall, a ring or star catch gives it a small pop (same spring)
+    const caught = s.rings + s.stars, pm = this.popSeen;
+    if (!inLoop && !this.calm && pm.caught >= 0) {
+      if (s.mode === 'air' && pm.mode !== 'air' && pm.mode !== '') this.squash.squashTo(Math.max(this.squash.value, TAKEOFF_STRETCH));
+      else if (caught > pm.caught) this.squash.squashTo(Math.max(this.squash.value, CATCH_POP));
+    }
+    pm.mode = s.mode; pm.caught = caught;
     const sq = this.calm ? 1 : this.squash.step(dt);
     const crash = s.t - s.crashAt; // thrown by a bad landing: the bike flails, the rider sees stars
     if (crash >= 0 && crash < 0.9) rot += Math.sin(crash * 22) * 0.5 * (1 - crash / 0.9);

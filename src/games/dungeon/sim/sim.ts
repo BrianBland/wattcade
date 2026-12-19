@@ -227,6 +227,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   const ergSpinRpm = tn.num('ergSpinSurgeRpm', 100, 80, 140, 1, 'ERG: cadence that counts as a sprint when held (sprints need gears, ERG riders spin instead)');
   const ergSpinHold = tn.num('ergSpinSurgeHoldS', 5, 1, 20, 0.5, 'ERG: seconds at the surge cadence for one sprint');
   const ergSpinCd = tn.num('ergSpinSurgeCdS', 30, 0, 180, 1, 'ERG: rest between cadence surges (and cadence must drop 6 rpm under the mark first)');
+  const ergShrineCd = tn.num('ergSpinSurgeShrineCdS', 8, 0, 60, 1, 'ERG: rest between the two surges at the Shrine of Gold (it already holds a hard ERG target)');
   const ergSpinMinFtp = tn.num('ergSpinSurgeMinFtp', 0.5, 0, 1.5, 0.05, 'ERG: power (x FTP) a cadence surge needs, so a free-spinning trainer never counts');
   const spinGoodFrac = tn.num('spinupGoodFrac', 0.5, 0, 1, 0.05);
   const campGrade = tn.num('gradeCamp', 0, -5, 10, 0.5);
@@ -356,7 +357,9 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const on = ergSpinArmed && ergSpinCdLeft <= 0 && bike.cadence3s >= rpm && bike.ftpFraction >= ergSpinMinFtp();
     ergSpinT = on ? ergSpinT + dt : Math.max(0, ergSpinT - dt);
     if (ergSpinT < ergSpinHold()) return;
-    ergSurges++; ergSpinT = 0; ergSpinArmed = false; ergSpinCdLeft = ergSpinCd();
+    ergSurges++; ergSpinT = 0; ergSpinArmed = false;
+    // The Shrine of Gold already holds a hard ERG target, so its two surges come close together like two real sprints.
+    ergSpinCdLeft = shrines.some((s) => s.state === 'active' && s.kind === 'sprint') ? Math.min(ergSpinCd(), ergShrineCd()) : ergSpinCd();
     toast('Cadence surge! Fired Up', '#ffd84a');
   }
   const cds: Record<ActionId, Cooldown> = { strike: { left: 0, total: 1 }, ward: { left: 0, total: 1 }, rally: { left: 0, total: 1 }, potion: { left: 0, total: 1 } };
@@ -2727,7 +2730,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const target: GameHud['targetZone'] = sh.shielded ? { min: 4, max: 5, label: bs.cycle === 'exposed' ? (erg ? 'Exposed! Hold the surge' : `Exposed! Sprint ${sprintW}`) : 'Big attack: get ready', source: 'power' }
       : act?.kind === 'fury' ? { min: 3, max: 5, label: 'Shrine: Z3+', source: 'power' }
       : act?.kind === 'sprint' ? { min: 5, max: 5, label: erg ? `Shrine: spin ${Math.round(ergSpinRpm())}+ rpm x2` : `Shrine: sprint ${sprintW}`, source: 'power' }
-      : act ? { min: 2, max: 2, label: 'Shrine: hold Z2' }
+      : act?.kind === 'endurance' ? { min: 2, max: 2, label: 'Shrine: hold Z2' }
+      : act?.kind === 'whirl' ? { ...paceZone(), label: 'Shrine: easy gear, fast legs' }
       : paceZone();
     const arch = ARCHETYPES[archetype];
     return {

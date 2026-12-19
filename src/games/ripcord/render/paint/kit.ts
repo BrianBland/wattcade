@@ -98,6 +98,31 @@ export function mix(a: string, b: string, k: number) {
     y = rgb(b);
   return hex([x[0] + (y[0] - x[0]) * k, x[1] + (y[1] - x[1]) * k, x[2] + (y[2] - x[2]) * k]);
 }
+/** Mix two RGB triples (k = 0 gives a). */
+export function mixRGB(a: RGB, b: RGB, k: number): RGB {
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+/** Paints a w x h block pixel by pixel through ImageData, far cheaper than a fillRect per pixel. `px` returns the
+ *  pixel's colour or null to leave it clear. Draw the result with drawImage (clips and compositing apply), then
+ *  release it. */
+export function pixels(w: number, h: number, px: (x: number, y: number) => RGB | null): Canvas {
+  const c = makeCanvas(w, h),
+    g = ctx2d(c);
+  const img = g.createImageData(c.width, c.height),
+    d = img.data;
+  for (let y = 0; y < c.height; y++)
+    for (let x = 0; x < c.width; x++) {
+      const v = px(x, y);
+      if (!v) continue;
+      const i = (y * c.width + x) * 4;
+      d[i] = v[0];
+      d[i + 1] = v[1];
+      d[i + 2] = v[2];
+      d[i + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  return c;
+}
 export const rgba = (h: string, a: number) => {
   const [r, g, b] = rgb(h);
   return `rgba(${r},${g},${b},${a})`;

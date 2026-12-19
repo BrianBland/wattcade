@@ -2,7 +2,7 @@
 // ordered dither, so one shipped atlas serves every district. Procedural brick when the atlas has not loaded.
 import { MANIFEST, art, type TileName } from './art';
 import type { Look } from './palette';
-import { CanvasCache, bayer, ctx2d, makeCanvas, ramp, rgb, rng, type Canvas, type G } from './kit';
+import { CanvasCache, bayer, ctx2d, makeCanvas, ramp, release, rgb, rng, type Canvas, type G } from './kit';
 
 export type Family = 'stone' | 'moss' | 'trim' | 'wood';
 const FAMILY: Record<TileName, Family> = {
@@ -27,6 +27,19 @@ const FAMILY: Record<TileName, Family> = {
 };
 
 const cache = new CanvasCache(96);
+
+// The atlas read back once on a CPU-backed scratch canvas: per-tile getImageData on a GPU canvas stalls (badly on
+// iPad), so every recolour slices this array instead.
+let atlasPx: { src: HTMLImageElement; data: Uint8ClampedArray; w: number } | null = null;
+function atlasPixels(src: HTMLImageElement) {
+  if (atlasPx && atlasPx.src === src) return atlasPx;
+  const c = makeCanvas(src.naturalWidth || src.width, src.naturalHeight || src.height);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(src, 0, 0);
+  atlasPx = { src, data: g.getImageData(0, 0, c.width, c.height).data, w: c.width };
+  release(c);
+  return atlasPx;
+}
 
 function ramps(look: Look): Record<Family, Array<[number, number, number]>> {
   const ext = (r: readonly string[], n: number) => {
@@ -76,9 +89,10 @@ export function tile(look: Look, name: TileName, lift = 0): Canvas {
     return c; // not cached: the real tile replaces it once the atlas decodes
   }
   const [sx, sy] = MANIFEST.tiles.rects[name];
-  g.drawImage(atlas, sx, sy, S, S, 0, 0, S, S);
-  const id = g.getImageData(0, 0, S, S);
+  const A = atlasPixels(atlas);
+  const id = g.createImageData(S, S);
   const d = id.data;
+  for (let y = 0; y < S; y++) d.set(A.data.subarray(((sy + y) * A.w + sx) * 4, ((sy + y) * A.w + sx + S) * 4), y * S * 4);
   const R = ramps(look);
   const fam = FAMILY[name];
   // normalise luminance over the tile so every district uses its whole ramp
@@ -147,4 +161,5 @@ export function tilePattern(g: G, t: Canvas, ax = 0, ay = 0): CanvasPattern | st
 
 export function clearTiles() {
   cache.clear();
+  atlasPx = null;
 }

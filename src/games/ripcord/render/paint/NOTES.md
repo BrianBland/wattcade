@@ -36,9 +36,17 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 - District → plates: bellyard→bellyard, kennel→train, market→market, foundry→foundry, ossuary→ferry, cathedral→cathedral,
   daybreak→rooftops; themed stages (rooftops, kennel/counterweight, ferry/mirror, organ/choir/nave) borrow theirs.
 
+## Look rules
+- Ground masses (floor, ledge, bridge) fall off into the abyss; walls and pillars stand on floors, so they get only a
+  soft cornice shadow and a gentle darkening to their foot (`standShade`). Faces break their tiling with patches.
+- Stained glass is designed, not dithered: a ground colour with mirrored medallions in two accents, saddle bars, a
+  leaded rose (`rose()`) in the head. Window glows are hollow so the panes keep their colour.
+
 ## Cost
-- Headless Chromium (SwiftShader), 1180x820, px 3, GPU flushed: back + front 0.6–0.8 ms/frame across districts
-  (`window.__bench(n)` in `dev/ripcord-world.html`).
+- Headless Chromium (SwiftShader), 1180x820, px 3, GPU flushed: back + front 0.8–1.2 ms/frame across districts
+  (`window.__bench(n)` in `dev/ripcord-world.html`). Chunk bakes (real clock) 1.7–3 ms mean, 4–7 ms worst (train
+  chunks); one bake per frame at most. Per-pixel work goes through ImageData (`kit.pixels`), and the tile atlas is
+  read back once, never per tile. Time-slice bakes if iPad shows a hitch on chunk entry.
 
 ## Harness
 `/dev/ripcord-world.html?district=foundry&speed=8&u=30&px=3&prog=0.5&manual=1` scrolls a sample level (local fake until

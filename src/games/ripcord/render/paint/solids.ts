@@ -20,13 +20,18 @@ import {
   line,
   makeCanvas,
   mix,
+  mixRGB,
   oval,
+  pixels,
   poly,
   rect,
+  release,
+  rgb,
   rgba,
   rng,
   type Canvas,
   type G,
+  type RGB,
   type Rng,
 } from './kit';
 
@@ -801,39 +806,36 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
   const mid = Math.round(x + w / 2);
   const split = w >= 8;
   const bar = Math.max(5, Math.round(w * 0.3));
-  const rows = Math.max(2, Math.ceil(h / bar));
-  for (let i = 0; i < rows; i++) {
-    const y0 = top + i * bar,
-      y1 = Math.min(base, y0 + bar);
-    const fill = (i + (seed & 1)) % 3 === 1 ? acc2 : ground;
-    const med = (i + (seed & 1)) % 3 === 1 ? ground : i % 2 ? acc1 : acc2;
-    const lights = split ? [x, mid + 1] : [x];
-    for (const lx0 of lights) {
-      const lx1 = split ? (lx0 === x ? mid : x + w) : x + w;
-      const pw = lx1 - lx0,
-        ph = y1 - y0;
-      const cxp = lx0 + pw / 2,
-        cyp = y0 + ph / 2,
-        rad = Math.min(pw, ph) * 0.32;
-      for (let yy = y0; yy < y1; yy++) {
-        // light falls off from the head to the sill and toward the jambs
-        const v = (yy - top) / h;
-        for (let xx = lx0; xx < lx1; xx++) {
-          const dx = Math.abs(xx + 0.5 - (x + w / 2)) / (w / 2);
-          const shade = Math.min(0.62, v * 0.5 + dx * dx * 0.22);
-          const inMed = ph >= 5 && pw >= 5 && Math.abs(xx + 0.5 - cxp) + Math.abs(yy + 0.5 - cyp) <= rad + 0.5;
-          let col = inMed ? med : fill;
-          if (yy === y0 + 1 && xx > lx0 && xx < lx1 - 1) col = mix(col, '#fff6e0', 0.28); // glint on the top edge
-          g.fillStyle = mix(col, look.abyss, shade);
-          g.fillRect(xx, yy, 1, 1);
-        }
-      }
-    }
-    if (i > 0) {
-      g.fillStyle = lead;
-      g.fillRect(x, y0, w, 1);
-    }
-  }
+  const G0 = rgb(ground),
+    A1 = rgb(acc1),
+    A2 = rgb(acc2),
+    AB = rgb(look.abyss),
+    GL = rgb('#fff6e0');
+  const mx = mid - x;
+  const pc = pixels(w, h, (X, Y) => {
+    if (split && X === mx) return null; // the mullion's line (the lancet's dark shows through)
+    const i = Math.floor(Y / bar),
+      y0 = i * bar,
+      y1 = Math.min(h, y0 + bar);
+    const odd = (i + (seed & 1)) % 3 === 1;
+    const fill = odd ? A2 : G0,
+      med = odd ? G0 : i % 2 ? A1 : A2;
+    const lx0 = split && X > mx ? mx + 1 : 0,
+      lx1 = split && X < mx ? mx : w;
+    const pw = lx1 - lx0,
+      ph = y1 - y0;
+    const rad = Math.min(pw, ph) * 0.32;
+    const inMed = ph >= 5 && pw >= 5 && Math.abs(X + 0.5 - (lx0 + pw / 2)) + Math.abs(Y + 0.5 - (y0 + ph / 2)) <= rad + 0.5;
+    let col = inMed ? med : fill;
+    if (Y === y0 + 1 && X > lx0 && X < lx1 - 1) col = mixRGB(col, GL, 0.28); // glint on the top edge
+    // light falls off from the head to the sill and toward the jambs
+    const dx = Math.abs(X + 0.5 - w / 2) / (w / 2);
+    return mixRGB(col, AB, Math.min(0.62, (Y / h) * 0.5 + dx * dx * 0.22));
+  });
+  g.drawImage(pc, x, top);
+  release(pc);
+  g.fillStyle = lead;
+  for (let y = top + bar; y < base; y += bar) g.fillRect(x, y, w, 1); // saddle bars
   g.fillStyle = lead;
   if (split) g.fillRect(mid, top + Math.round(pointH * 0.55), 1, h);
   // a leaded rose in the head
@@ -850,24 +852,35 @@ function glassPane(c: Ctx, x: number, base: number, w: number, h: number, seed: 
 function rose(g: G, look: Look, cx: number, cy: number, R: number, cols: readonly string[], lead: string) {
   const inner = R >= 5 ? R * 0.55 : 0,
     outerN = R >= 5 ? 12 : 6;
-  for (let yy = Math.floor(cy - R - 1); yy <= cy + R + 1; yy++)
-    for (let xx = Math.floor(cx - R - 1); xx <= cx + R + 1; xx++) {
-      const dx = xx + 0.5 - cx,
-        dy = yy + 0.5 - cy,
-        d = Math.hypot(dx, dy);
-      if (d > R + 1) continue;
-      const a = Math.atan2(dy, dx) + Math.PI;
-      let col: string;
-      if (d > R) col = lead;
-      else if (d <= 1.6) col = look.lit[2];
-      else if (inner && Math.abs(d - inner) < 0.6) col = lead;
-      else if (d > inner) {
-        col = Math.abs(Math.sin((a * outerN) / 2)) < 0.9 / d ? lead : Math.floor(a / ((Math.PI * 2) / outerN)) % 2 ? cols[1] : cols[0];
-      } else col = Math.abs(Math.sin(a * 3)) < 0.9 / d ? lead : cols[2];
-      if (col !== lead) col = mix(mix(col, '#fff6e0', 0.14), look.abyss, Math.max(0, dy / R) * 0.25);
-      g.fillStyle = col;
-      g.fillRect(xx, yy, 1, 1);
+  const L = rgb(lead),
+    LIT = rgb(look.lit[2]),
+    C = cols.map(rgb),
+    GL = rgb('#fff6e0'),
+    AB = rgb(look.abyss);
+  const x0 = Math.floor(cx - R - 1),
+    y0 = Math.floor(cy - R - 1),
+    n = Math.ceil(2 * R + 4);
+  const pc = pixels(n, n, (X, Y) => {
+    const dx = x0 + X + 0.5 - cx,
+      dy = y0 + Y + 0.5 - cy,
+      d = Math.hypot(dx, dy);
+    if (d > R + 1) return null;
+    const a = Math.atan2(dy, dx) + Math.PI;
+    let col: RGB;
+    if (d > R) return L;
+    if (d <= 1.6) return LIT;
+    if (inner && Math.abs(d - inner) < 0.6) return L;
+    if (d > inner) {
+      if (Math.abs(Math.sin((a * outerN) / 2)) < 0.9 / d) return L;
+      col = Math.floor(a / ((Math.PI * 2) / outerN)) % 2 ? C[1] : C[0];
+    } else {
+      if (Math.abs(Math.sin(a * 3)) < 0.9 / d) return L;
+      col = C[2];
     }
+    return mixRGB(mixRGB(col, GL, 0.14), AB, Math.max(0, dy / R) * 0.25);
+  });
+  g.drawImage(pc, x0, y0);
+  release(pc);
 }
 
 function window_(c: Ctx, f: Feature) {

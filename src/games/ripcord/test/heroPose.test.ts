@@ -2,7 +2,7 @@
 // within reach, planted feet that don't skate, a grounded blade that never sinks through the floor, and smooth
 // motion everywhere except the strike itself (which the smear covers).
 import { describe, expect, it } from 'vitest';
-import { HeroAnimator, RIG, heroSkeleton, near, swingTo, type Skeleton } from '../render/rig/heroPose';
+import { BITE_CAP, BITE_HOLD, HeroAnimator, RIG, heroSkeleton, near, swingTo, type Skeleton } from '../render/rig/heroPose';
 import { ANTICIPATION, FOLLOW, RECOVER, heroHold, heroPhase } from '../render/run/strikes';
 import type { HeroPose, Move, Strike, StrikeKind } from '../render/run/types';
 
@@ -135,6 +135,57 @@ describe('hero skeleton', () => {
       }
       expect(worst, `${a} → ${b}`).toBeLessThan(0.5);
     }
+  });
+
+  it('wrenches a buried blade free before a light follow-up (no 1.6 rad snap out of the bite)', () => {
+    const anim = new HeroAnimator();
+    const s1 = { ...strike('cleave', 2, 0.2), id: 1 };
+    // A light chop cuts into the heavy chop's follow-through, while the blade is still in the floor.
+    const s2 = { ...strike('cleave', 1, s1.contactAt + heroHold(s1) + FOLLOW[2] * 0.6), id: 2 };
+    const coilEnd = s2.startAt + (s2.contactAt - s2.startAt) * 0.7;
+    let start: number | null = null;
+    let atHold = 0,
+      atCoil = 0;
+    for (let i = 0; i < 400; i++) {
+      const t = i / 400;
+      const sk = anim.frame(pose('run', 0, { x: 0, vx: 0 }), heroPhase([s1, s2], t), t);
+      if (t >= s2.startAt && start === null) start = sk.sword;
+      if (start === null) continue;
+      if (t <= s2.startAt + (coilEnd - s2.startAt) * BITE_HOLD) atHold = Math.max(atHold, Math.abs(sk.sword - start));
+      if (t <= coilEnd) atCoil = Math.max(atCoil, Math.abs(sk.sword - near(start, sk.sword)));
+    }
+    expect(Math.sin(start!)).toBeGreaterThan(0.2); // baseline: the blade really was buried forward-down
+    expect(atCoil).toBeGreaterThan(0.3); // and the follow-up really winds
+    expect(atHold).toBeLessThan(0.12); // stuck while the body tugs
+    expect(atCoil).toBeLessThanOrEqual(BITE_CAP[1] + 0.05);
+  });
+
+  it('plants both feet through a heavy swing on the move, but keeps a light one running', () => {
+    const lifted = (w: 1 | 2) => {
+      const s = strike('cleave', w);
+      let up = 0;
+      for (let t = s.contactAt; t < s.contactAt + heroHold(s) + FOLLOW[w]; t += 1 / 120) {
+        const sk = heroSkeleton(pose('run', t, { vx: 2.4 }), heroPhase([s], t));
+        up = Math.max(up, -RIG.sole - Math.max(sk.ankleN[1], sk.ankleF[1]), -RIG.sole - Math.min(sk.ankleN[1], sk.ankleF[1]));
+      }
+      return up;
+    };
+    expect(lifted(1)).toBeGreaterThan(0.03); // baseline: the run cycle lifts a foot
+    expect(lifted(2)).toBeLessThan(0.012);
+  });
+
+  it('turns all the way round in a spin: edge-on, back, edge-on, front', () => {
+    const s = strike('spin', 2);
+    const seen = { back: false, edge: false };
+    let end = 0;
+    for (let t = s.contactAt; t < s.endAt; t += 1 / 240) {
+      const sk = heroSkeleton(pose('run', t, { vx: 0 }), heroPhase([s], t));
+      if (sk.turn < -0.95 && sk.face === -1) seen.back = true;
+      if (Math.abs(sk.turn) < 0.2) seen.edge = true;
+      end = sk.turn;
+    }
+    expect(seen).toEqual({ back: true, edge: true });
+    expect(end).toBe(1);
   });
 
   it('swings a grounded blade up and over instead of through the floor', () => {

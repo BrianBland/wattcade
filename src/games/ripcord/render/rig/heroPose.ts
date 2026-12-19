@@ -7,7 +7,7 @@
 // far hand on the pommel when both hands hold it. Sword angles behind him are authored as π ± x so blends between
 // poses swing the short way round (see `near`).
 import type { HeroPose, Move, Strike, StrikeKind } from '../run/types';
-import { FOLLOW, LUNGE } from '../run/strikes';
+import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
 /** Bone lengths and anchors measured from the cutout atlas (tools/ripcord-art/hero.py), in hero heights. */
 export const RIG = {
@@ -358,7 +358,8 @@ const SETS: Record<StrikeKind, Moveset> = {
   spin: {
     coil: { gX: -0.22, gY: 0.1, sword: PI + 0.1, lean: 0.25, head: 0.05, hipY: RIG.hipY + 0.08, hands: 1, fnX: 0.14, ffX: -0.18 },
     contact: { gX: 0.26, gY: 0.04, sword: 0.05, lean: 0.2, head: 0.05, hipY: RIG.hipY - 0.02, hands: 1, fnX: 0.1, fnY: -0.06, ffX: -0.1, ffY: -0.04 },
-    follow: { gX: -0.2, gY: 0.04, sword: -PI + 0.1, lean: 0.2, head: 0, hipY: RIG.hipY, hands: 1, fnX: 0.12, ffX: -0.14 },
+    // The blade stays out at arm's length: the body's turn (heroSkeleton) carries it round a flat ellipse.
+    follow: { gX: 0.27, gY: 0.06, sword: 0.12, lean: 0.12, head: 0, hipY: RIG.hipY, hands: 1, fnX: 0.12, ffX: -0.14 },
     smear: 'ellipse',
   },
   plunge: {
@@ -385,6 +386,11 @@ const SETS: Record<StrikeKind, Moveset> = {
 const COIL = [0, 0.7, 0.74, 0.8] as const;
 /** Furthest a combo's wind-up can carry the blade (rad) per weight before the strike proper. */
 const WIND_CAP = [0, 1.6, 2.4, 3.2] as const;
+/** The same out of a blade buried in the floor: it has to be wrenched free first (review iter 1, #6: a light
+ *  follow-up snapped 1.6 rad in 84 ms out of a buried chop). */
+export const BITE_CAP = [0, 0.8, 1.2, 1.8] as const;
+/** Share of the coil the buried blade stays stuck while the body tugs at it. */
+export const BITE_HOLD = 0.25;
 
 export type StrikeView = {
   strike: Strike;
@@ -428,14 +434,18 @@ export type Skeleton = {
   scrape: boolean;
   /** Strike contact happening now (0..1 flash strength) and where. */
   impact: number;
-  /** -1 when the body faces back for a frame in a spin. */
+  /** -1 when the body faces back during a spin. */
   face: 1 | -1;
+  /** Body width through a spin turn: cos of the turn angle (1 = facing front, 0 = edge-on, −1 = back). */
+  turn: number;
 };
 
 /** Strike-local pose: keyframes for its kind, blended over the locomotion pose. */
 function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: number): { pose: Pose; w: number; smearFrom: number | null; baseSword: number } {
   const s = v.strike;
   let set = SETS[s.kind];
+  // Wound out of a blade still bitten into the floor (a chop's follow-through), the blade sticks before it comes free.
+  const bitten = grounded && startSword !== undefined && v.part === 'wind' && Math.sin(startSword) > 0.2 && Math.cos(startSword) > -0.3;
   if (startSword !== undefined) {
     // Combos: if the blade already sits behind the contact in this swing's direction (a rising cut straight out of a
     // buried chop, a backhand out of a forehand), wind from there instead of hauling it all the way round to the
@@ -449,7 +459,7 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
       // way back over his shoulder.
       const cu = swingTo(startSword, set.coil.sword, grounded);
       const travel = cu - startSword;
-      const cap = WIND_CAP[s.weight];
+      const cap = (bitten ? BITE_CAP : WIND_CAP)[s.weight];
       if (Math.abs(travel) > cap) set = { ...set, coil: { ...set.coil, sword: startSword + Math.sign(travel) * cap - (cu - set.coil.sword) } };
     }
     // The blade winds from where it was left, not from the carry the body is crossfading back to.
@@ -475,6 +485,8 @@ function strikePose(base: Pose, v: StrikeView, grounded: boolean, startSword?: n
       if (dragged) {
         pose = c < 0.45 ? blendPose(base, key(set.drag!), smooth(c / 0.45)) : blendPose(key(set.drag!), { ...key(set.coil), sword: near(set.coil.sword, set.drag!.sword) }, smooth((c - 0.45) / 0.55));
       } else pose = blendPose(base, key(set.coil), smooth(c));
+      // Stuck in the floor: the body leans into the tug while the blade holds, then eases out of the bite.
+      if (bitten && !dragged) pose.sword = mix(base.sword, set.coil.sword, smooth(clamp((c - BITE_HOLD) / (1 - BITE_HOLD))));
       // Heavy coils tremble with the strain at the top.
       if (s.weight >= 2 && c > 0.8) pose.sword += Math.sin(v.clock * 90) * 0.012 * s.weight;
     } else {
@@ -513,26 +525,50 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
   if (prev && prevK > 0) pose = blendPose(pose, { ...prev, sword: swingTo(pose.sword, prev.sword, hero.grounded) }, smooth(prevK));
   let smear: Skeleton['smear'] = null;
   let impact = 0;
-  let face: 1 | -1 = 1;
+  let turn = 1;
   if (strike) {
     const { pose: sp, w, smearFrom, baseSword } = strikePose(pose, strike, hero.grounded, startSword);
     const s = strike.strike;
-    // Upper body and stance follow the swing; on the run, the legs keep their cycle under a lowered body.
-    const legs = hero.grounded ? clamp(1 - Math.abs(hero.vx) / 4) : s.kind === 'plunge' ? 1 : 0.6;
+    // Upper body and stance follow the swing; on the run, the legs keep their cycle under a lowered body. A heavy
+    // swing plants both feet from late in the coil through the follow-through (Run slows him to ×0.3 there), so the
+    // blow lands from a stance, not a jog; the run cycle takes the legs back through the recovery.
+    const plant = !hero.grounded || s.weight < 2 ? 0
+      : strike.part === 'wind' ? smooth(clamp((strike.k - COIL[s.weight] * 0.6) / (COIL[s.weight] * 0.4)))
+      : strike.part === 'follow' ? 1
+      : 1 - smooth(strike.k);
+    const legs = hero.grounded ? Math.max(clamp(1 - Math.abs(hero.vx) / 4), 0.92 * plant) : s.kind === 'plunge' ? 1 : 0.6;
     // The locomotion carry swings into the strike pose the short way round.
     const bs = strike.part === 'recover' ? swingTo(sp.sword, pose.sword, hero.grounded) : baseSword;
     const blended = blendPose({ ...pose, sword: bs }, sp, w);
     for (const k of ['fnX', 'fnY', 'ffX', 'ffY'] as const) blended[k] = mix(pose[k], sp[k], w * legs);
+    if (plant > 0) {
+      blended.fnY = mix(blended.fnY, -RIG.sole, plant * w);
+      blended.ffY = mix(blended.ffY, -RIG.sole, plant * w);
+    }
     // Follow-through drags the body forward (the sword's momentum), recovery pulls it back under him.
     const lunge = (s.lunge ?? LUNGE[s.kind]) * (strike.part === 'follow' ? easeOut(strike.k) : strike.part === 'recover' ? 1 - smooth(strike.k) : 0);
     blended.hipX += lunge * 0.45;
+    // A planted back foot skids after the lunge instead of lifting off the floor out of reach.
+    if (plant > 0) blended.ffX += lunge * 0.45 * plant;
     pose = blended;
     if (smearFrom !== null) smear = { from: smearFrom, to: sp.sword, style: SETS[s.kind].smear, weight: s.weight, kind: s.kind, soul: s.soul };
     const since = strike.clock - (s.contactAt - s.startAt);
     if (strike.part !== 'wind' && since < 0.07) impact = 1 - since / 0.07;
-    if (s.kind === 'spin' && strike.part === 'follow' && strike.k > 0.15 && strike.k < 0.55) face = -1;
+    // A spin is a real turn on the spot after contact: the body narrows edge-on, shows its back (mirrored) while
+    // the outstretched blade comes round behind, narrows again and faces front. Momentum: fast out of the hit,
+    // settling into the recovery. The smear is the flat ellipse the tip traces (parameter = turn angle).
+    if (s.kind === 'spin' && strike.part !== 'wind') {
+      const k = clamp(since / spinTurnS(s.weight));
+      if (k < 1) {
+        const phi = TAU * (1 - (1 - k) ** 2);
+        turn = Math.cos(phi);
+        smear = phi > 0.05 ? { from: phi - Math.min(1.8, phi), to: phi, style: 'ellipse', weight: s.weight, kind: s.kind, soul: s.soul } : null;
+      }
+    }
   }
-  return solve(hero, pose, smear, impact, face);
+  const sk = solve(hero, pose, smear, impact, turn < 0 ? -1 : 1);
+  sk.turn = turn;
+  return sk;
 }
 
 /** Joint positions from a pose. */
@@ -617,6 +653,7 @@ export function solve(hero: HeroPose, pose: Pose, smear: Skeleton['smear'] = nul
     scrape: bite || (hero.grounded && tip[1] > -0.03),
     impact,
     face,
+    turn: face,
   };
   // Whole-body rotation (flips, rolls, aerial pitch) about the hips.
   const spin = hero.spin + pose.spin;
@@ -711,6 +748,9 @@ function rotateSkeleton(sk: Skeleton, a: number, cx: number, cy: number) {
   }
   sk.scrape = false;
 }
+
+/** Seconds a spin's full body turn takes after contact (strike clock), inside its follow-through and recovery. */
+export const spinTurnS = (w: number) => Math.min(0.3, FOLLOW[w] + RECOVER[w] * 0.8);
 
 /** Seconds of strike clock that count as the "fast" part (exported for tests). */
 export const strikeTiming = (s: Strike) => ({ coil: (s.contactAt - s.startAt) * COIL[s.weight], follow: FOLLOW[s.weight] });

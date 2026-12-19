@@ -180,14 +180,18 @@ function smear(sk: Skeleton, u: number, grounded: boolean) {
     cy = ell ? (sk.hip[1] + 0.02) * u : sk.grip[1] * u;
   const rx = ell ? L * 0.92 : L,
     ry = ell ? L * 0.3 : L;
-  const x0 = Math.floor(cx - rx - 2),
-    x1 = Math.ceil(cx + rx + 2),
+  // Mid-turn the buffer is drawn narrowed about the hip (and mirrored past edge-on); pre-distort the ring so it
+  // lands on screen as a true ellipse in the front-facing frame (turnX: buffer column → that frame's column).
+  const ea = turnX(sk, u, cx - rx - 2),
+    eb = turnX(sk, u, cx + rx + 2);
+  const x0 = Math.floor(Math.min(ea, eb)),
+    x1 = Math.ceil(Math.max(ea, eb)),
     y0 = Math.floor(cy - ry - 2),
     y1 = Math.ceil(cy + ry + 2);
   for (let y = y0; y <= y1; y++) {
     if (grounded && y > 0) continue;
     for (let x = x0; x <= x1; x++) {
-      const nx = (x + 0.5 - cx) / rx,
+      const nx = (turnX(sk, u, x + 0.5, true) - cx) / rx,
         ny = (y + 0.5 - cy) / ry;
       const r = Math.hypot(nx, ny);
       if (r > 1.04 || r < 0.25) continue;
@@ -373,8 +377,10 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   }
   if (sk.smear) {
     const R = (RIG.blade + 0.1) * u;
-    x0 = Math.min(x0, Math.floor(sk.grip[0] * u - R));
-    x1 = Math.max(x1, Math.ceil(sk.grip[0] * u + R));
+    const ea = turnX(sk, u, sk.grip[0] * u - R),
+      eb = turnX(sk, u, sk.grip[0] * u + R);
+    x0 = Math.min(x0, Math.floor(Math.min(ea, eb)));
+    x1 = Math.max(x1, Math.ceil(Math.max(ea, eb)));
     y0 = Math.min(y0, Math.floor(sk.grip[1] * u - R));
     y1 = Math.max(y1, Math.ceil(Math.max(sk.grip[1], sk.hip[1]) * u + R));
   }
@@ -407,6 +413,15 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const m = g.getTransform();
   if (Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6) g.setTransform(m.a, 0, 0, m.d, Math.round(m.e), Math.round(m.f));
   if (face < 0) g.scale(-1, 1);
+  // Spin turn: the body narrows edge-on about the hip (never thinner than 40 %, so it stays a silhouette); the
+  // mirror for its back view is already in `face`.
+  const tw = Math.abs(turnScale(sk.turn));
+  if (tw < 0.999) {
+    const hx = sk.hip[0] * u;
+    g.translate(hx, 0);
+    g.scale(tw, 1);
+    g.translate(-hx, 0);
+  }
   g.imageSmoothingEnabled = false;
   // Backlight: a banded (posterised, hard-edged) additive glow behind his chest and hood, so the dark coat and the
   // ivory hood pop off any plate. Centred between the neck and the hood's crown, following the body (spins too).
@@ -447,28 +462,20 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     drawFx(g, p.name, lx * u, ly * u, u, { scale: p.scale, angle: p.angle, pivot: p.pivot, alpha: fade });
   }
   if (hero.move === 'dash' && motion > 0) drawFx(g, 'speed', -0.12 * u, -0.45 * u, u, { scale: 0.75, pivot: 'r', alpha: 1 - hero.moveT * 0.6 });
-  // procedural impact star (only until the FX atlas has loaded)
-  if (sk.impact > 0 && motion > 0 && phase && !fxAtlas.ready) {
-    const s = phase.strike;
-    const reach = Math.min(RIG.blade * 0.8, (s.reach ?? 2) - sk.grip[0]);
-    const cx = Math.round((sk.grip[0] + Math.cos(sk.sword) * reach) * u),
-      cy = Math.round(Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach) * u);
-    const r = Math.round((3 + s.weight * 3) * sk.impact * motion);
-    g.fillStyle = '#fff6dc';
-    g.fillRect(cx - r, cy, r * 2 + 1, 1);
-    g.fillRect(cx, cy - r, 1, r * 2 + 1);
-    g.fillStyle = '#ffd36a';
-    const d = Math.max(1, (r * 0.45) | 0);
-    for (let k = 1; k <= d; k++) {
-      g.fillRect(cx - k, cy - k, 1, 1);
-      g.fillRect(cx + k, cy - k, 1, 1);
-      g.fillRect(cx - k, cy + k, 1, 1);
-      g.fillRect(cx + k, cy + k, 1, 1);
-    }
-    g.fillStyle = '#ffffff';
-    g.fillRect(cx - 1, cy - 1, 3, 3);
-  }
   g.restore();
+}
+
+/** Horizontal draw scale through a spin turn (signed: negative = mirrored back view), clamped to ±0.4. */
+const turnScale = (turn: number) => (turn < 0 ? -1 : 1) * Math.max(0.4, Math.abs(turn));
+/** Through a spin turn the buffer shows at x' = sgn·(hx + (x − hx)·a) in the front-facing frame (a = |scale|,
+ *  sgn = −1 past edge-on: the mirror about the origin). Maps a front-frame column to its buffer column, or with
+ *  `fwd` a buffer column to the front frame. */
+function turnX(sk: { turn: number; hip: readonly number[] }, u: number, x: number, fwd = false): number {
+  const sc = turnScale(sk.turn);
+  const a = Math.abs(sc),
+    sgn = Math.sign(sc),
+    hx = sk.hip[0] * u;
+  return fwd ? sgn * (hx + (x - hx) * a) : hx + (sgn * x - hx) / a;
 }
 
 let glowCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;

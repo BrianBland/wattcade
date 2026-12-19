@@ -21,7 +21,7 @@ import { drawFlagstone, drawMarsh } from './terrain';
 import { loadArt, artReady, clearDerivedArtCache, ATLAS, hexRgb, sheetImage, zoneRect, cut, charFrame, anim as anim32 } from './art32';
 import { drawPoolLights, drawFog, drawGrit, drawEmbers, drawRefracting, drawCrystalFloor, drawNumber32, isNumberText } from './fx32';
 import { buildBackground32, floorInfo, drawLava, drawPoolGlints, PROP_LIGHT, type FloorBg32, type FloorInfo } from './world32';
-import { muzzleTip, drawMuzzle32, wicks, drawItem32, drawHero32, drawEnemy32, drawFlail32, weaponArt, FLAIL_HAND, drawShot32, drawWeaponIcon32, drawCoin32, drawPuff, drawShrine32, drawSigil, drawZoneProp, zonePropSize } from './actors32';
+import { muzzleTip, drawMuzzle32, wicks, drawItem32, drawHero32, type HeroLook, drawEnemy32, drawFlail32, weaponArt, FLAIL_HAND, drawShot32, drawWeaponIcon32, drawCoin32, drawPuff, drawShrine32, drawSigil, drawZoneProp, zonePropSize } from './actors32';
 import { drawSkillOverlay, type SkillUiHit } from './skillTreeUi';
 import { clearSkillArtCache } from './skillArt';
 import { drawCampUi, type CampUiHit } from './campUi';
@@ -393,6 +393,9 @@ export function createRenderer(): GameRenderer {
   let reducedMotion = false;
   let motionProfile: Readonly<Profile> | null = null, motionFrames = 0; // re-read reduced motion ~1 Hz so a mid-ride toggle (setting or OS) takes effect
   const ergSpec: ErgGaugeSpec = { fill: 0, alpha: 0, color: '', resting: false };
+  // Reused hero looks (body + afterimage) so the hero draw allocates nothing per frame.
+  const heroLook: HeroLook = { angle: 0, moving: false, t: 0, stance: '', hurt: false, weapon: null as unknown as WeaponLook, kick: 0, alpha: 1, kit: null };
+  const trailLook: HeroLook = { ...heroLook };
   return {
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
       color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; motionProfile = c.profile; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
@@ -672,18 +675,24 @@ export function createRenderer(): GameRenderer {
         }
         const px = p.x * TS, py = p.y * TS + p.r * TS * 1.1, face = Math.cos(s.aim.angle) >= 0 ? 1 : -1;
         const bob = p.moving ? -Math.abs(Math.sin(t * 10)) * TS * 0.07 : 0;
-        const shot = s.bullets.some((b) => b.friendly && b.age < 0.12 && Math.hypot(b.x - p.x, b.y - p.y) < 1.6);
+        let shot = false;
+        for (const b of s.bullets) if (b.friendly && b.age < 0.12 && Math.hypot(b.x - p.x, b.y - p.y) < 1.6) { shot = true; break; }
         if (artReady()) {
           shadow(px, py, TS * 0.3);
           const kick = shot ? 2 : 0;
-          const hKit = { kit: s.archetype.kit, ovs: s.archetype.overlays };
+          const hl = heroLook;
+          hl.angle = s.aim.angle; hl.stance = s.archetype.chassis; hl.weapon = s.weapon; hl.kit = s.archetype.kit; hl.ovs = s.archetype.overlays;
           // Spectral / Bullet Time afterimage trails
           if (p.rolling || p.bulletTime || p.phantom) {
             const trailDist = p.bulletTime ? 0.42 : 0.3;
             const trailAlpha = p.bulletTime ? 0.45 : p.phantom ? 0.28 : 0.3;
-            drawHero32(gg, px - Math.cos(s.aim.angle) * TS * trailDist, py, { angle: s.aim.angle, moving: true, t: t - 0.08, stance: s.archetype.chassis, hurt: false, weapon: s.weapon, kick: 0, alpha: trailAlpha, ...hKit });
+            const tl = trailLook;
+            tl.angle = hl.angle; tl.stance = hl.stance; tl.weapon = hl.weapon; tl.kit = hl.kit; tl.ovs = hl.ovs;
+            tl.moving = true; tl.t = t - 0.08; tl.hurt = false; tl.kick = 0; tl.alpha = trailAlpha;
+            drawHero32(gg, px - Math.cos(s.aim.angle) * TS * trailDist, py, tl);
           }
-          drawHero32(gg, px, py + bob, { angle: s.aim.angle, moving: p.moving, t, stance: s.archetype.chassis, hurt: p.hurt < 0.08, weapon: s.weapon, kick, alpha: p.invuln ? invulnAlpha(t, reducedMotion) : 1, ...hKit });
+          hl.moving = p.moving; hl.t = t; hl.hurt = p.hurt < 0.08; hl.kick = kick; hl.alpha = p.invuln ? invulnAlpha(t, reducedMotion) : 1;
+          drawHero32(gg, px, py + bob, hl);
           { const eg = ergGaugeSpec(p.ergSurge, t, reducedMotion, ergSpec); if (eg) drawErgGauge(gg, px, py, eg); }
           if (p.shield > 0.5) {
             const shFrac = Math.min(1, p.shield / Math.max(1, p.maxHp * 0.25));
@@ -936,12 +945,15 @@ export function createRenderer(): GameRenderer {
       ctx.fillRect(0, 0, W, bw); ctx.fillRect(0, H - bw, W, bw); ctx.fillRect(0, 0, bw, H); ctx.fillRect(W - bw, 0, bw, H);
       ctx.restore();
     }
+    // One save/restore around the whole confetti pass (not per particle).
+    let open = false;
     for (const pt of juice.particles) if (pt.screen) {
-      ctx.save(); ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife); ctx.fillStyle = pt.color;
+      if (!open) { ctx.save(); open = true; }
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife); ctx.fillStyle = pt.color;
       const sz = Math.max(2, Math.round(pt.size * dpr));
       ctx.fillRect(Math.round(pt.x * W), Math.round(pt.y * H), sz, sz * 1.4);
-      ctx.restore();
     }
+    if (open) ctx.restore();
   }
 
   function drawDnf(k: number) {

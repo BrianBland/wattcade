@@ -2,7 +2,7 @@
 // are rasterised once per stage scale (`u`) into small canvases and reused. Bounded; `releaseFoeSprites()` frees all.
 import { BIT_R, paintBit, type Bit } from './foeBits';
 import { paintFoe, type Look, type Pose } from './foeKinds';
-import { rawArt, resample, splitRGBA } from './foeArt';
+import { rawArt, resample, splitRGBA, type ArtMode } from './foeArt';
 import { M, Pix } from './foePix';
 
 export type Sprite = { c: HTMLCanvasElement; ax: number; ay: number; w: number; h: number };
@@ -100,7 +100,7 @@ function canvasRGBA(data: Uint8ClampedArray, w: number, h: number): HTMLCanvasEl
 }
 
 /** A cutout body/part at stage scale (null until the art has loaded). `ax` may be overridden (frame alignment). */
-export function artSprite(name: string, u: number, mode: 'plain' | 'flash' | 'ally' = 'plain'): Sprite | null {
+export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Sprite | null {
   const raw = rawArt(name);
   if (!raw) return null;
   check(u);

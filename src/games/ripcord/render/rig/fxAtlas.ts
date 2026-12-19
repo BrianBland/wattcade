@@ -17,7 +17,8 @@ export type FxOpts = {
   pivot?: FxPivot;
   /** Mirror horizontally (before rotation). */
   flip?: boolean;
-  /** 0..1, drawn in three hard steps so the stage stays pixel-crisp. */
+  /** 0..1 coverage: fades by dropping pixels in an ordered 4×4 dither (four steps), never with translucent alpha, so
+   *  a fading sprite stays crisp and never muddies the colours under it. */
   alpha?: number;
 };
 
@@ -26,7 +27,7 @@ const parts = meta.parts as Record<FxName, Part>;
 const TAU = Math.PI * 2;
 const ANGLES = 32;
 const ALPHA_CUT = 0.4;
-const MAX_CACHED = 160;
+const MAX_CACHED = 320;
 
 type Built = { c: HTMLCanvasElement | OffscreenCanvas; ox: number; oy: number };
 
@@ -58,14 +59,15 @@ class FxAtlas {
     this.work = null;
   }
 
-  get(name: FxName, size: number, angle: number, pivot: FxPivot, flip: boolean): Built | null {
+  /** `level` = dither coverage step: 4 full, 3 = 75 %, 2 = 50 %, 1 = 25 %. */
+  get(name: FxName, size: number, angle: number, pivot: FxPivot, flip: boolean, level = 4): Built | null {
     if (!this.img) {
       void this.load();
       return null;
     }
     const b = ((Math.round((angle / TAU) * ANGLES) % ANGLES) + ANGLES) % ANGLES;
     const sz = Math.max(2, Math.round(size * 2) / 2);
-    const key = `${name}|${sz}|${b}|${pivot}|${flip ? 1 : 0}`;
+    const key = `${name}|${sz}|${b}|${pivot}|${flip ? 1 : 0}|${level}`;
     let s = this.cache.get(key);
     if (s) {
       // keep recently used entries at the back
@@ -73,7 +75,7 @@ class FxAtlas {
       this.cache.set(key, s);
       return s;
     }
-    s = this.build(name, sz, (b / ANGLES) * TAU, pivot, flip);
+    s = level >= 4 ? this.build(name, sz, (b / ANGLES) * TAU, pivot, flip) : dither(this.get(name, size, angle, pivot, flip, 4)!, level);
     this.cache.set(key, s);
     if (this.cache.size > MAX_CACHED) this.cache.delete(this.cache.keys().next().value!);
     return s;
@@ -173,6 +175,27 @@ class FxAtlas {
   }
 }
 
+/** Ordered 4×4 Bayer thresholds (0..15). */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Dither coverage step for an alpha: 4 = full … 1 = a quarter of the pixels. */
+export const ditherLevel = (alpha: number) => (alpha > 0.82 ? 4 : alpha > 0.58 ? 3 : alpha > 0.32 ? 2 : 1);
+/** True when the art pixel (x, y) survives a fade at `level` (shared by every sprite fade, so fades match). */
+export const ditherKeep = (x: number, y: number, level: number) => level >= 4 || BAYER[((y & 3) << 2) | (x & 3)] < level * 4;
+
+/** A copy of a built sprite with pixels dropped in the Bayer pattern for coverage `level` (1..3). */
+function dither(src: Built, level: number): Built {
+  const W = src.c.width,
+    H = src.c.height;
+  const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const g = cv.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  g.drawImage(src.c, 0, 0);
+  const im = g.getImageData(0, 0, W, H);
+  const d = im.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!ditherKeep(x, y, level)) d[(y * W + x) * 4 + 3] = 0;
+  g.putImageData(im, 0, 0);
+  return { c: cv, ox: src.ox, oy: src.oy };
+}
+
 /** The shared FX atlas (call `fxAtlas.load()` from a renderer's ready(); `release()` in unmount). */
 export const fxAtlas = new FxAtlas();
 
@@ -182,14 +205,11 @@ export const fxAtlas = new FxAtlas();
  */
 export function drawFx(g: CanvasRenderingContext2D, name: FxName, x: number, y: number, u: number, o: FxOpts = {}): boolean {
   const alpha = o.alpha ?? 1;
-  if (alpha <= 0.05) return true;
-  const s = fxAtlas.get(name, u * (o.scale ?? 1), o.angle ?? 0, o.pivot ?? 'c', !!o.flip);
+  if (alpha <= 0.08) return true;
+  // Fades drop pixels in a dither (four coverage steps) instead of blending: crisp pixels, no muddy translucency.
+  const s = fxAtlas.get(name, u * (o.scale ?? 1), o.angle ?? 0, o.pivot ?? 'c', !!o.flip, ditherLevel(alpha));
   if (!s) return false;
-  const prev = g.globalAlpha;
-  // Three hard steps of fade (full, two thirds, one third): crisp pixels, no smooth ramps.
-  g.globalAlpha = prev * (alpha > 0.7 ? 1 : alpha > 0.38 ? 0.66 : 0.33);
   g.drawImage(s.c, Math.round(x - s.ox), Math.round(y - s.oy));
-  g.globalAlpha = prev;
   return true;
 }
 

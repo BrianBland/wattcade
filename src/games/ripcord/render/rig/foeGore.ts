@@ -1,13 +1,19 @@
-// RIPCORD v3 Bestiary: gore in world space. A death cleaves the foe into two halves that keep the swing's momentum,
-// spurt from the cut, tumble, bounce on the platform they hit and fall into chasms; its recipe throws mask halves,
-// teeth, springs, gears, plates or glass; blood/oil confetti lands as decals keyed by solid id + world x, so the
-// mess scrolls with the level and stays where it fell. Everything is bounded; the physics is render-side only.
-import type { FoePlace, Level, RunFrame, Strike } from '../run/types';
+// RIPCORD v3 Bestiary: gore in world space. Every kill plays as three beats: the struck body freezes in a white flash
+// for the victim's hitstop (shaking, with the blood spray hanging in the air), recoils away from the blade with a
+// squash, THEN comes apart: light foes cleave into two halves that keep the swing's momentum, spurt from the cut,
+// tumble, bounce and lie on the platform; heavies (templars, brutes) are launched whole into the geometry, bounce off
+// walls, tumble off ledges into chasms and split open when a chop slams them into stone. Every body, piece and drop
+// collides with the real solids (tops and sides). Corpses at rest draw behind the actors and stay until they scroll
+// far behind. Blood/oil lands as decals keyed by solid id + world x (walls get vertical smears), so the mess scrolls
+// with the level. Everything is bounded; the physics is render-side only.
+import type { FoePlace, Level, RunFrame, Solid, Strike, StrikeKind } from '../run/types';
+import { DIR, foeHold } from '../run/strikes';
 import { BIT_R, cutOf, HEAVY, procOf, RECIPES, ROLLS, type PieceName } from './foeBits';
-import { artEntry, hasArt } from './foeArt';
+import { artEntry, hasArt, rawArt } from './foeArt';
+import { drawFx, type FxName, type FxPivot } from './fxAtlas';
 import { lookOf, SPECS, type Look, type Pose } from './foeKinds';
 import { M } from './foePix';
-import { artBit, artHalf, artSprite, bitSprite, foeHalf, foeSprite } from './foeSprites';
+import { artBit, artHalf, artSprite, bitSprite, foeHalf, foeSprite, type Sprite } from './foeSprites';
 
 type G = CanvasRenderingContext2D;
 export type ToStage = (x: number, y: number) => [number, number];
@@ -15,8 +21,15 @@ export type ToStage = (x: number, y: number) => [number, number];
 const GRAV = 20;
 const MAX_BODIES = 40,
   MAX_BITS = 170,
-  MAX_DROPS = 420,
-  MAX_DECALS = 280;
+  MAX_DROPS = 320,
+  MAX_DECALS = 280,
+  MAX_PUFFS = 32;
+/** Recoil seconds after the flash (light → huge): pushed away from the blade with a squash before the split. */
+const RECOIL = [0, 0.09, 0.11, 0.14] as const;
+/** Foes the blow launches whole into the geometry. */
+const HEAVIES = new Set<Look>(['knight', 'brute']);
+/** Chops: a launched heavy struck by one of these splits open when it slams into stone. */
+const CHOPS = new Set<StrikeKind | undefined>(['cleave', 'execute', 'plunge', 'aerial', undefined]);
 
 type Body = {
   look: Look;
@@ -36,16 +49,45 @@ type Body = {
   age: number;
   spurt: number;
   rest: boolean;
-  /** pivot (half centroid) from the feet in sprite units, unflipped, y up */
+  /** pivot (half centroid, or the body's mid for a whole body) from the feet in sprite units, unflipped, y up */
   px: number;
   py: number;
   /** whole-sprite flash pop (shatter kinds) */
   pop?: boolean;
+  /** a whole launched body (heavies), not a half */
+  whole?: boolean;
+  /** a whole body splits open when it slams into stone this hard */
+  chop?: boolean;
+  /** seconds since the last impact effect (debounce) */
+  bump: number;
+  dir: 1 | -1;
+  weight: number;
+  armor: boolean;
+  /** a launched heavy already shed its plates on a big hit */
+  shed?: boolean;
 };
 type Piece = { bit: PieceName; r: number; rolls: boolean; heavy: boolean; v: number; x: number; y: number; vx: number; vy: number; a: number; va: number; age: number; rest: boolean };
 type Drop = { x: number; y: number; vx: number; vy: number; c: string; fluid: number; age: number; big: boolean };
-type Decal = { solid: number; x: number; y: number; w: number; c: string; drip: number };
-type Spark = { x: number; y: number; age: number; size: number; a: number };
+type Decal = { solid: number; x: number; y: number; w: number; c: string; drip: number; vert?: boolean };
+type Puff = { name: FxName; x: number; y: number; age: number; life: number; scale: number; angle: number; pivot: FxPivot; flip: boolean };
+/** A body between the blow and coming apart: the flash (frame time, through the victim's hitstop), then the recoil. */
+type Dying = {
+  id: number;
+  look: Look;
+  pose: Pose;
+  armor: boolean;
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  /** +1 when the blade came from the left (the body is thrown toward +x). */
+  dir: 1 | -1;
+  kind?: StrikeKind;
+  weight: number;
+  start: number;
+  flashUntil: number;
+  mode: 'split' | 'launch' | 'shatter';
+  mom: { x: number; y: number };
+};
 
 const FLUID: readonly (readonly string[])[] = [
   ['#ff3054', '#d41a40', '#8a0a2a', '#ff5a74'],
@@ -60,114 +102,79 @@ const rnd = () => {
   rngState = (Math.imul(rngState ^ (rngState >>> 15), 2246822519) + 0x9e3779b9) | 0;
   return ((rngState >>> 0) % 100000) / 100000;
 };
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** The gore world. One per renderer (module default below). */
+/** The gore world. One per renderer (module default in foe.ts). */
 export class Gore {
   bodies: Body[] = [];
   pieces: Piece[] = [];
   drops: Drop[] = [];
   decals: Decal[] = [];
-  sparks: Spark[] = [];
+  puffs: Puff[] = [];
+  dying: Dying[] = [];
   private lastT = NaN;
   motion = 1;
   /** Frame time of the last `advance` (lets drawFoe know whether the fx layer runs). */
   ranAt = -1;
+  /** The stage scale sprites are cut at (kept current by kill/draw: the sprite cache is per scale). */
+  private u = 32;
 
   reset() {
-    this.bodies.length = this.pieces.length = this.drops.length = this.decals.length = this.sparks.length = 0;
+    this.bodies.length = this.pieces.length = this.drops.length = this.decals.length = this.puffs.length = this.dying.length = 0;
     this.lastT = NaN;
   }
 
-  /** A foe died: cleave it along the killing strike, burst its recipe and blood. */
+  /**
+   * A foe died at this frame (its swing's contact). The body flashes white through the victim's hitstop with the
+   * first spray hanging in the air, recoils away from the blade, then comes apart (`resolve`, from `advance`).
+   */
   kill(foe: FoePlace, frame: RunFrame, armor: boolean, u: number) {
+    this.u = u;
     const look = lookOf(foe.kind, foe.id);
     const spec = SPECS[look];
     const rec = RECIPES[look];
     const st = strikeFor(foe.id, frame.strikes, frame.t);
     const w = st?.weight ?? 1;
     const dir = foe.x >= frame.hero.x ? 1 : -1;
-    const cut = cutOf(st?.kind, w);
     rngState = (foe.id * 2654435761) | 1;
-    const facing = foe.facing;
-    const mom = { x: (foe.vx ?? 0) * 0.6, y: (foe.vy ?? 0) * 0.6 };
-    const mid = spec.mid;
-    const pose: Pose = { anim: 'dead', f: 0, armor, id: foe.id };
-    // hounds lie along the cut: their halves split front/back
-    let angle = look === 'hound' ? Math.PI / 2 - 0.25 : cut.angle;
-    // world cut normal (pointing into the upper/forward half), from a line rising toward the travel direction
-    const wx = -Math.sin(angle) * dir,
-      wy = Math.cos(angle);
-    // sprite-space angle: world rising-toward-travel → screen (y down) → sprite (x flips with facing)
-    const sa = look === 'hound' ? angle : -angle * dir * facing;
-    angle = sa;
-    if (rec.halves) {
-      for (const side of [1, -1] as const) {
-        const up = side === 1;
-        const k = up ? 1 : 0.25;
-        const [px, py] = pivotOf(look, pose, u, angle, mid, side, rec.fluid === 1 ? M.oil : M.blood);
-        this.bodies.push({
-          px,
-          py,
-          look,
-          pose,
-          angle,
-          side,
-          midY: mid,
-          face: rec.fluid === 1 ? M.oil : M.blood,
-          x: foe.x + px * facing,
-          y: foe.y + py,
-          vx: mom.x + dir * cut.launch * k + wx * side * 0.8 + (rnd() - 0.5) * 0.6,
-          vy: mom.y + (up ? cut.lift : 0.6) + wy * side * 0.6 + rnd() * 0.5,
-          a: 0,
-          va: -dir * cut.spin * (up ? 1 : 0.35) * (0.8 + rnd() * 0.4),
-          facing,
-          r: up ? (spec.h - mid) * 0.4 : mid * 0.45,
-          age: 0,
-          spurt: up ? 0.45 : 0.75,
-          rest: false,
-        });
-      }
-    } else if (this.motion) {
-      this.bodies.push({ look, pose, angle: 0, side: 1, midY: mid, face: M.blood, x: foe.x, y: foe.y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, pop: true, px: 0, py: 0 });
+    const motion = clamp01(this.motion);
+    const hold = st ? Math.max(0, st.contactAt + foeHold(st, motion) - frame.t) : 0;
+    const flashUntil = frame.t + (motion > 0 ? Math.max(hold, 1 / 30) : 0);
+    const mode = !rec.halves ? 'shatter' : HEAVIES.has(look) ? 'launch' : 'split';
+    this.dying.push({
+      id: foe.id,
+      look,
+      pose: { anim: 'dead', f: 0, armor, id: foe.id },
+      armor,
+      x: foe.x,
+      y: foe.y,
+      facing: foe.facing,
+      dir,
+      kind: st?.kind,
+      weight: w,
+      start: frame.t,
+      flashUntil,
+      mode,
+      mom: { x: (foe.vx ?? 0) * 0.6, y: (foe.vy ?? 0) * 0.6 },
+    });
+    // The blade's spray: a fan of drops along the swing that hangs in the air through the hitstop.
+    const sd = DIR[st?.kind ?? 'cleave'] ?? 0;
+    const metal = armor || look === 'knight';
+    const nSpray = 6 + w * 4;
+    for (let i = 0; i < nSpray; i++) {
+      const ang = sd * 0.6 + 0.35 + (rnd() - 0.5) * 1.3;
+      const sp = 3 + rnd() * 5;
+      this.addDrop(foe.x - dir * 0.05, foe.y + spec.mid + (rnd() - 0.3) * 0.3, dir * Math.cos(ang) * sp, Math.sin(ang) * sp + 1.2, rec.fluid, false);
     }
-    while (this.bodies.length > MAX_BODIES) {
-      const i = this.bodies.findIndex((q) => q.rest);
-      this.bodies.splice(i >= 0 ? i : 0, 1);
+    // A pixel impact star where the blade bites (metal throws a spark spray too); never a vector reticle.
+    if (motion > 0) {
+      // a sparkle cluster at a jittered angle (an axis-aligned star reads as a targeting reticle at this size)
+      const at: [number, number] = [foe.x - dir * 0.12, foe.y + spec.mid + 0.08];
+      this.puff('sparks2', at, 0.07, (metal ? 0.3 : 0.22) + 0.05 * w, (rnd() - 0.5) * 0.9, 'c', dir < 0);
     }
-    // pieces
-    const scale = 1 + (w - 1) * 0.35;
-    for (const [bit, n] of armor && rec.armorBits ? [...rec.bits, ...rec.armorBits] : rec.bits) {
-      const count = Math.max(1, Math.round(n * (bit === 'glass' ? scale : 1)));
-      for (let i = 0; i < count; i++) {
-        const hy = bit.startsWith('mask') || bit === 'helm' || bit === 'halo' || bit === 'cyanHalo' || bit === 'skull' || bit === 'jaw' ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
-        const sp = (2 + rnd() * 4.5) * scale;
-        const ang = (rnd() - 0.5) * 2.1 + (bit === 'halo' || bit === 'cyanHalo' ? 0.9 : 0.25);
-        this.addPiece({
-          ...pieceClass(bit),
-          v: i + foe.id,
-          x: foe.x + (rnd() - 0.5) * 0.3,
-          y: foe.y + hy,
-          vx: mom.x + dir * Math.cos(ang) * sp + (bit === 'maskL' ? -1.2 : bit === 'maskR' ? 1.2 : 0),
-          vy: mom.y + Math.abs(Math.sin(ang)) * sp + 2.5,
-          a: rnd() * 6.28,
-          va: (rnd() - 0.5) * 30,
-          age: 0,
-          rest: false,
-        });
-      }
-    }
-    // the burst: confetti fanned along the swing
-    const nDrops = Math.round(rec.drops * (1 + 0.6 * (w - 1)));
-    for (let i = 0; i < nDrops; i++) {
-      const ang = (rnd() - 0.5) * 2.4 + 0.35;
-      const sp = (1.5 + rnd() * 6) * (1 + (w - 1) * 0.3);
-      this.addDrop(foe.x + (rnd() - 0.5) * 0.2, foe.y + mid + (rnd() - 0.5) * 0.3, dir * Math.cos(ang) * sp + mom.x, Math.sin(ang) * sp + 1.5, rec.fluid, rnd() < 0.3);
-    }
-    if (rec.fluid === 1) for (let i = 0; i < 12; i++) this.addDrop(foe.x, foe.y + mid, dir * (1 + rnd() * 5), 1 + rnd() * 5, 0, false);
-    if (this.motion) this.sparks.push({ x: foe.x - dir * 0.05, y: foe.y + mid + 0.05, age: 0, size: 2 + w, a: angle });
   }
 
-  /** A non-lethal hit: a spray of blood (sparks off armor). */
+  /** A non-lethal hit: a spray of blood (sparks off armor) and a pixel impact star. */
   hit(foe: FoePlace, frame: RunFrame, armor: boolean) {
     const look = lookOf(foe.kind, foe.id);
     const spec = SPECS[look];
@@ -177,14 +184,182 @@ export class Gore {
     rngState = (foe.id * 7919 + Math.round(frame.t * 100)) | 1;
     const metal = armor || look === 'knight' || look === 'hound' || look === 'masonry' || look === 'cage' || look === 'mirror';
     const fluid = look === 'wraith' || look === 'mirror' ? 2 : metal ? 4 : RECIPES[look].fluid;
-    const n = 8 + w * 5;
+    const n = 6 + w * 4;
     for (let i = 0; i < n; i++) {
       const ang = (rnd() - 0.5) * 1.8 + 0.4;
       const sp = 1.5 + rnd() * 4;
       this.addDrop(foe.x - dir * 0.08, foe.y + spec.mid + 0.1, dir * Math.cos(ang) * sp, Math.sin(ang) * sp + 1, fluid, false);
     }
     if (armor && look === 'knight') this.addPiece({ ...pieceClass('plateC'), v: 1, x: foe.x, y: foe.y + spec.mid, vx: dir * 3, vy: 4, a: 0, va: 20, age: 0, rest: false });
-    if (this.motion) this.sparks.push({ x: foe.x - dir * 0.1, y: foe.y + spec.mid + 0.1, age: 0, size: 1 + w, a: 0.6 });
+    if (this.motion > 0) {
+      const at: [number, number] = [foe.x - dir * 0.12, foe.y + spec.mid + 0.1];
+      this.puff('sparks2', at, 0.07, (metal ? 0.28 : 0.2) + 0.04 * w, (rnd() - 0.5) * 0.9, 'c', dir < 0);
+    }
+  }
+
+  /** True while this foe's body is still whole on screen (flashing or recoiling). */
+  isDying(id: number) {
+    return this.dying.some((d) => d.id === id);
+  }
+
+  private puff(name: FxName, at: readonly [number, number], life: number, scale: number, angle = 0, pivot: FxPivot = 'c', flip = false) {
+    if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
+    this.puffs.push({ name, x: at[0], y: at[1], age: 0, life, scale, angle, pivot, flip });
+  }
+
+  /** The flash and recoil are over: break the body apart (halves, a launched whole body, or a shatter). */
+  private resolve(d: Dying) {
+    const look = d.look;
+    const spec = SPECS[look];
+    const rec = RECIPES[look];
+    const w = d.weight;
+    const dir = d.dir;
+    const cut = cutOf(d.kind, w);
+    rngState = (d.id * 2654435761 + 7) | 1;
+    const motion = clamp01(this.motion);
+    const recoil = (0.12 + 0.06 * w) * (motion > 0 ? 1 : 0.5);
+    const x = d.x + dir * recoil,
+      y = d.y;
+    const mom = { x: d.mom.x + dir * 1.2, y: d.mom.y };
+    const mid = spec.mid;
+    const facing = d.facing;
+    const fluid = rec.fluid === 1 ? M.oil : M.blood;
+    if (d.mode === 'launch') {
+      // Heavies: the blow throws the whole body into the geometry (it splits open if a chop slams it into stone).
+      const sd = DIR[d.kind ?? 'cleave'] ?? 0;
+      const sp = (4.5 + 2.2 * w) * (look === 'brute' ? 0.85 : 1);
+      this.bodies.push({
+        look,
+        pose: d.pose,
+        angle: 0,
+        side: 1,
+        midY: mid,
+        face: fluid,
+        x,
+        y: y + mid,
+        vx: mom.x + dir * sp * Math.max(0.55, Math.cos(sd)),
+        vy: Math.max(3 + w * 1.2, Math.sin(sd) * sp + 4),
+        a: 0,
+        va: -dir * (3 + w * 1.6),
+        facing,
+        r: mid * 0.75,
+        age: 0,
+        spurt: 0.35 + 0.1 * w,
+        rest: false,
+        px: 0,
+        py: mid,
+        whole: true,
+        chop: CHOPS.has(d.kind),
+        bump: 0,
+        dir,
+        weight: w,
+        armor: d.armor,
+      });
+    } else if (d.mode === 'split') this.split(look, d.pose, x, y, 0, facing, dir, mom, w, cut, fluid, d.armor);
+    else if (motion > 0) {
+      this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, pop: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
+    }
+    this.trimBodies();
+    // pieces (a launched heavy keeps its plates on until it hits something)
+    if (d.mode !== 'launch') this.burst(look, x, y, dir, mom, w, d.armor);
+  }
+
+  /** Cleave a body into two halves. (x, y) = the feet; `a` = the body's current rotation (a launched heavy). */
+  private split(look: Look, pose: Pose, x: number, y: number, a: number, facing: 1 | -1, dir: 1 | -1, mom: { x: number; y: number }, w: number, cut: ReturnType<typeof cutOf>, fluid: number, armor: boolean) {
+    const spec = SPECS[look];
+    const mid = spec.mid;
+    // hounds lie along the cut: their halves split front/back
+    let angle = look === 'hound' ? Math.PI / 2 - 0.25 : cut.angle;
+    // world cut normal (pointing into the upper/forward half), from a line rising toward the travel direction
+    const wx = -Math.sin(angle) * dir,
+      wy = Math.cos(angle);
+    // sprite-space angle: world rising-toward-travel → screen (y down) → sprite (x flips with facing)
+    angle = look === 'hound' ? angle : -angle * dir * facing;
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    for (const side of [1, -1] as const) {
+      const up = side === 1;
+      const k = up ? 1 : 0.25;
+      const [px, py] = pivotOf(look, pose, this.u, angle, mid, side, fluid);
+      // the half's pivot relative to the body's mid, rotated with the body
+      const ox = px * facing,
+        oy = py - mid;
+      this.bodies.push({
+        px,
+        py,
+        look,
+        pose,
+        angle,
+        side,
+        midY: mid,
+        face: fluid,
+        x: x + ox * c - oy * s,
+        y: y + mid + ox * s + oy * c,
+        vx: mom.x + dir * cut.launch * k + wx * side * 0.8 + (rnd() - 0.5) * 0.6,
+        vy: mom.y + (up ? cut.lift : 0.6) + wy * side * 0.6 + rnd() * 0.5,
+        a,
+        va: -dir * cut.spin * (up ? 1 : 0.35) * (0.8 + rnd() * 0.4),
+        facing,
+        r: up ? (spec.h - mid) * 0.4 : mid * 0.45,
+        age: 0,
+        spurt: up ? 0.45 : 0.75,
+        rest: false,
+        bump: 0,
+        dir,
+        weight: w,
+        armor,
+      });
+    }
+    // The cut opens: a blood burst sprite thrown along the upper half's flight for a few frames.
+    if (this.motion > 0) {
+      const bx = x,
+        by = y + mid;
+      const ang = Math.atan2(-(cut.lift + 1), dir * (cut.launch + 0.5)) + Math.PI / 2;
+      this.puff(w >= 3 ? 'blood3' : w === 2 ? 'blood2' : 'blood1', [bx, by], 0.16 + 0.03 * w, 0.32 + 0.1 * w, ang, 'b', dir < 0);
+    }
+  }
+
+  /** The recipe's pieces and the main confetti burst, fanned along the swing. */
+  private burst(look: Look, x: number, y: number, dir: 1 | -1, mom: { x: number; y: number }, w: number, armor: boolean) {
+    const spec = SPECS[look];
+    const rec = RECIPES[look];
+    const mid = spec.mid;
+    const scale = 1 + (w - 1) * 0.35;
+    for (const [bit, n] of armor && rec.armorBits ? [...rec.bits, ...rec.armorBits] : rec.bits) {
+      const count = Math.max(1, Math.round(n * (bit === 'glass' ? scale : 1)));
+      for (let i = 0; i < count; i++) {
+        const hy = bit.startsWith('mask') || bit === 'helm' || bit === 'halo' || bit === 'cyanHalo' || bit === 'skull' || bit === 'jaw' ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
+        const sp = (2 + rnd() * 4.5) * scale;
+        const ang = (rnd() - 0.5) * 2.1 + (bit === 'halo' || bit === 'cyanHalo' ? 0.9 : 0.25);
+        this.addPiece({
+          ...pieceClass(bit),
+          v: i + look.length,
+          x: x + (rnd() - 0.5) * 0.3,
+          y: y + hy,
+          vx: mom.x + dir * Math.cos(ang) * sp + (bit === 'maskL' ? -1.2 : bit === 'maskR' ? 1.2 : 0),
+          vy: mom.y + Math.abs(Math.sin(ang)) * sp + 2.5,
+          a: rnd() * 6.28,
+          va: (rnd() - 0.5) * 30,
+          age: 0,
+          rest: false,
+        });
+      }
+    }
+    // Fewer, finer drops than v1 (the halves and the burst sprite are the read; confetti is texture).
+    const nDrops = Math.round(rec.drops * 0.5 * (1 + 0.5 * (w - 1)));
+    for (let i = 0; i < nDrops; i++) {
+      const ang = (rnd() - 0.5) * 2.4 + 0.35;
+      const sp = (1.5 + rnd() * 6) * (1 + (w - 1) * 0.3);
+      this.addDrop(x + (rnd() - 0.5) * 0.2, y + mid + (rnd() - 0.5) * 0.3, dir * Math.cos(ang) * sp + mom.x, Math.sin(ang) * sp + 1.5, rec.fluid, rnd() < 0.12);
+    }
+    if (rec.fluid === 1) for (let i = 0; i < 8; i++) this.addDrop(x, y + mid, dir * (1 + rnd() * 5), 1 + rnd() * 5, 0, false);
+  }
+
+  private trimBodies() {
+    while (this.bodies.length > MAX_BODIES) {
+      const i = this.bodies.findIndex((q) => q.rest);
+      this.bodies.splice(i >= 0 ? i : 0, 1);
+    }
   }
 
   private addPiece(p: Piece) {
@@ -200,25 +375,36 @@ export class Gore {
     const pal = FLUID[fluid];
     this.drops.push({ x, y, vx, vy, c: pal[Math.floor(rnd() * pal.length)], fluid, age: 0, big });
   }
-  private splat(solid: number, x: number, y: number, c: string, big: boolean) {
+  private splat(solid: number, x: number, y: number, c: string, big: boolean, vert = false) {
     for (const d of this.decals)
-      if (d.solid === solid && Math.abs(d.x - x) < 0.04) {
+      if (d.solid === solid && !!d.vert === vert && Math.abs(d.x - x) < 0.04 && (!vert || Math.abs(d.y - y) < 0.08)) {
         d.w = Math.min(7, d.w + 1);
         if (big && d.drip < 4) d.drip++;
         return;
       }
     if (this.decals.length >= MAX_DECALS) this.decals.shift();
-    this.decals.push({ solid, x, y, w: big ? 3 : 1 + Math.floor(rnd() * 2), c, drip: big && rnd() < 0.3 ? 1 : 0 });
+    this.decals.push({ solid, x, y, w: big ? 3 : 1 + Math.floor(rnd() * 2), c, drip: big && rnd() < 0.3 ? 1 : 0, ...(vert ? { vert: true } : {}) });
   }
 
   /** Step the world to `frame.t` (frozen during hitstop). Call once per frame. */
   advance(frame: RunFrame) {
     this.ranAt = frame.t;
-    if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) this.lastT = frame.t;
+    if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) {
+      this.lastT = frame.t;
+      this.dying = this.dying.filter((d) => d.start <= frame.t + 0.05 && frame.t - d.start < 2);
+    }
     let dt = Math.min(0.05, frame.t - this.lastT);
     this.lastT = frame.t;
     if (frame.freeze > 0) dt = 0;
     const level = frame.level;
+    // bodies that finished flashing and recoiling come apart (frame time: the flash is the victim's own hold)
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const d = this.dying[i];
+      if (frame.t >= this.breakAt(d)) {
+        this.dying.splice(i, 1);
+        this.resolve(d);
+      }
+    }
     const floorY = frame.camera.y - 30;
     const left = frame.camera.x - 40;
     while (dt > 1e-6) {
@@ -231,45 +417,84 @@ export class Gore {
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
     this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.age > 0.9));
     this.decals = this.decals.filter((d) => d.x > left);
-    this.sparks = this.sparks.filter((s) => s.age < 0.12);
+    this.puffs = this.puffs.filter((p) => p.age < p.life);
+  }
+
+  /** Frame time at which a dying body comes apart: after its flash and its recoil. */
+  private breakAt(d: Dying) {
+    if (d.mode === 'launch' || d.mode === 'shatter') return d.flashUntil;
+    return d.flashUntil + RECOIL[d.weight as 1 | 2 | 3] * (this.motion > 0 ? 1 : 0.5);
   }
 
   private step(h: number, level: Level) {
-    for (const b of this.bodies) {
+    for (const p of this.puffs) p.age += h;
+    for (let bi = 0; bi < this.bodies.length; bi++) {
+      const b = this.bodies[bi];
       b.age += h;
+      b.bump += h;
       if (b.pop) continue;
       if (b.spurt > 0) {
         b.spurt -= h;
-        // fountain out of the cut face, rotating with the half
-        const n = rnd() < 0.9 ? 1 : 0;
-        for (let i = 0; i < n; i++) {
-          const [ox, oy, dx, dy] = this.cutFace(b);
+        // fountain out of the cut face, rotating with the half (a launched heavy bleeds from its wound)
+        if (rnd() < (b.whole ? 0.5 : 0.75)) {
+          const [ox, oy, dx, dy] = b.whole ? [0, 0, -b.dir * 0.4, 1] : this.cutFace(b);
           const sp = 2.5 + rnd() * 3;
-          this.addDrop(b.x + ox, b.y + oy, b.vx * 0.5 + dx * sp + (rnd() - 0.5), b.vy * 0.5 + dy * sp + (rnd() - 0.5), b.face === M.oil ? 1 : 0, rnd() < 0.2);
+          this.addDrop(b.x + ox, b.y + oy, b.vx * 0.5 + dx * sp + (rnd() - 0.5), b.vy * 0.5 + dy * sp + (rnd() - 0.5), b.face === M.oil ? 1 : 0, rnd() < 0.12);
         }
       }
       if (b.rest) continue;
       b.vy -= GRAV * h;
-      const py = b.y;
+      const px = b.x,
+        py = b.y;
       b.x += b.vx * h;
       b.y += b.vy * h;
       b.a += b.va * h;
+      // sides: bounce off walls and the faces of higher blocks (a low step is climbed)
+      const wall = wallAt(level, b.x + Math.sign(b.vx) * b.r * 0.7, b.y, b.y - b.r);
+      if (wall && Math.abs(b.vx) > 0.05) {
+        if (wall.top <= b.y - b.r + 0.22 && b.vy <= 0.5) {
+          b.y = wall.top + b.r;
+        } else {
+          const face = b.vx > 0 ? wall.x0 : wall.x1;
+          const speed = Math.abs(b.vx);
+          b.x = px;
+          b.vx = -b.vx * (b.whole ? 0.32 : 0.4);
+          b.va = -b.va * 0.6 + b.vx * 2;
+          if (speed > 2.5) this.impact(b, face, b.y, wall.id, true, speed);
+          if (b.whole && b.chop && speed > 4) {
+            this.breakWhole(b, bi);
+            continue;
+          }
+        }
+      }
       const fl = floorUnder(level, b.x, py - b.r + 0.02);
       if (fl && b.y - b.r <= fl.top && b.vy < 0) {
         b.y = fl.top + b.r;
         if (b.vy < -2.5) {
-          b.vy = -b.vy * 0.3;
+          const speed = -b.vy;
+          b.vy = -b.vy * (b.whole ? 0.28 : 0.3);
           b.vx *= 0.6;
           b.va *= 0.5;
-          for (let i = 0; i < 4; i++) this.addDrop(b.x, b.y - b.r + 0.02, (rnd() - 0.5) * 3, 1 + rnd() * 2, b.face === M.oil ? 1 : 0, true);
+          if (speed > 3) this.impact(b, b.x, fl.top, fl.id, false, speed);
+          else for (let i = 0; i < 3; i++) this.addDrop(b.x, b.y - b.r + 0.02, (rnd() - 0.5) * 3, 1 + rnd() * 2, b.face === M.oil ? 1 : 0, true);
+          if (b.whole && b.chop && speed > 6) {
+            this.breakWhole(b, bi);
+            continue;
+          }
         } else {
           b.vy = 0;
-          b.vx *= 0.82;
+          b.vx *= 0.86;
           b.va *= 0.8;
-          // settle toward lying flat
+          // settle toward lying flat (a whole corpse lies on its back or front)
           const flat = Math.round(b.a / (Math.PI / 2)) * (Math.PI / 2);
-          b.a += (flat - b.a) * 0.2;
-          if (Math.abs(b.vx) < 0.05 && Math.abs(b.va) < 0.3) b.rest = true;
+          const lie = b.whole && Math.abs(Math.sin(flat)) < 0.5 ? flat + (b.a > flat ? Math.PI / 2 : -Math.PI / 2) : flat;
+          b.a += (lie - b.a) * 0.2;
+          if (Math.abs(b.vx) < 0.05 && Math.abs(b.va) < 0.3 && Math.abs(lie - b.a) < 0.05) {
+            b.a = lie;
+            b.rest = true;
+            // a corpse that comes to rest lies on the floor: its lowest opaque pixel touches the top
+            if (b.whole) b.y = fl.top - lowest(b.look, b.facing, b.midY, b.a);
+          }
         }
       }
     }
@@ -277,11 +502,18 @@ export class Gore {
       if (p.rest) continue;
       p.age += h;
       p.vy -= GRAV * h;
-      const py = p.y;
+      const px = p.x,
+        py = p.y;
       const r = p.r * 0.6;
       p.x += p.vx * h;
       p.y += p.vy * h;
       p.a += p.va * h;
+      const wall = wallAt(level, p.x + Math.sign(p.vx) * r, p.y, p.y - r);
+      if (wall && Math.abs(p.vx) > 0.05 && wall.top > p.y - r + 0.08) {
+        p.x = px;
+        p.vx = -p.vx * (p.heavy ? 0.25 : 0.45);
+        p.va = -p.va * 0.7;
+      }
       const fl = floorUnder(level, p.x, py - r + 0.02);
       if (fl && p.y - r <= fl.top && p.vy < 0) {
         p.y = fl.top + r;
@@ -309,9 +541,19 @@ export class Gore {
         d.vx *= 0.96;
         d.vy *= 0.96;
       }
-      const py = d.y;
+      const px = d.x,
+        py = d.y;
       d.x += d.vx * h;
       d.y += d.vy * h;
+      if (Math.abs(d.vx) > 1) {
+        const wall = wallAt(level, d.x, d.y, d.y);
+        if (wall && wall.top > d.y + 0.03) {
+          if (d.fluid <= 1) this.splat(wall.id, d.vx > 0 ? wall.x0 : wall.x1, d.y, d.c, d.big, true);
+          d.age = 99;
+          continue;
+        }
+      }
+      void px;
       if (d.vy < 0) {
         const fl = floorUnder(level, d.x, py + 0.01);
         if (fl && d.y <= fl.top) {
@@ -320,7 +562,40 @@ export class Gore {
         }
       }
     }
-    for (const s of this.sparks) s.age += h;
+  }
+
+  /** A body slammed into stone: a dust puff, a smear on the surface, a few drops, plates and sparks off armor. */
+  private impact(b: Body, x: number, y: number, solid: number, wall: boolean, speed: number) {
+    if (b.bump < 0.08) return;
+    b.bump = 0;
+    const big = b.whole || speed > 6;
+    const fluid = b.face === M.oil ? 1 : 0;
+    const c = FLUID[fluid][0];
+    if (wall) {
+      for (let i = 0; i < (big ? 4 : 2); i++) this.splat(solid, x, y + (rnd() - 0.5) * 0.4, c, i === 0);
+      for (let i = 0; i < 4; i++) this.splat(solid, x, y + (rnd() - 0.3) * 0.5, FLUID[fluid][1], false, true);
+    } else for (let i = 0; i < (big ? 4 : 2); i++) this.splat(solid, x + (rnd() - 0.5) * 0.5, y, c, i === 0);
+    for (let i = 0; i < (big ? 6 : 3); i++) this.addDrop(x, y + 0.05, (rnd() - 0.5) * 4 + (wall ? -Math.sign(b.vx || 1) * 0 : 0), 1 + rnd() * 3, fluid, false);
+    if (this.motion > 0 && big) {
+      this.puff(wall ? 'dust2' : 'dust1', [x, wall ? y - 0.3 : y], 0.34, b.whole ? 0.42 + 0.06 * b.weight : 0.3, wall ? (b.vx < 0 ? -Math.PI / 2 : Math.PI / 2) : 0, 'b', b.dir < 0);
+      if (b.armor || b.look === 'knight') this.puff('sparks2', [x, y + (wall ? 0 : 0.2)], 0.14, 0.3, 0, 'c', b.dir < 0);
+    }
+    // a heavy loses its plates and teeth on the first big hit
+    if (b.whole && !b.chop && !b.shed) {
+      b.shed = true;
+      this.burst(b.look, b.x, b.y - b.midY, b.vx >= 0 ? 1 : -1, { x: b.vx * 0.3, y: 0 }, b.weight, b.armor);
+    }
+  }
+
+  /** A launched heavy slammed into stone by a chop: it splits open where it hit. */
+  private breakWhole(b: Body, i: number) {
+    this.bodies.splice(i, 1);
+    const dir: 1 | -1 = b.vx >= 0 ? 1 : -1;
+    const cut = cutOf('cleave', b.weight);
+    // split() places the halves about the body's mid at (x, y + mid), rotated by the body's angle
+    this.split(b.look, b.pose, b.x, b.y - b.midY, b.a, b.facing, dir, { x: b.vx * 0.4, y: Math.max(1, b.vy * 0.4) }, b.weight, { ...cut, launch: cut.launch * 0.5, lift: cut.lift * 0.6 }, b.face, b.armor);
+    this.burst(b.look, b.x, b.y - b.midY, dir, { x: b.vx * 0.3, y: 0 }, b.weight, b.armor);
+    this.trimBodies();
   }
 
   /** World offset of a half's cut-face centre from its pivot, and the outward direction. */
@@ -339,28 +614,53 @@ export class Gore {
     return [ox, oy, wx * c - wy * si, wx * si + wy * c];
   }
 
-  /** Decals (behind the actors). */
+  /** Decals and corpses at rest (behind the actors). */
   drawBack(g: G, frame: RunFrame, u: number, toStage: ToStage) {
-    void frame;
     for (const d of this.decals) {
       const [sx, sy] = toStage(d.x, d.y);
+      g.fillStyle = d.c;
+      if (d.vert) {
+        // a smear down the wall face, dripping
+        const x = Math.round(sx) - (d.w > 2 ? 1 : 0),
+          y = Math.round(sy - d.w / 2);
+        g.fillRect(x, y, d.w > 2 ? 2 : 1, d.w);
+        if (d.drip) g.fillRect(x, y + d.w, 1, d.drip * 2 + 1);
+        continue;
+      }
       const x = Math.round(sx - d.w / 2),
         y = Math.round(sy);
-      g.fillStyle = d.c;
       g.fillRect(x, y, d.w, 1);
       if (d.w >= 3) g.fillRect(x + 1, y - 1, d.w - 2, 1);
       if (d.drip) g.fillRect(x + (d.w >> 1), y + 1, 1, d.drip + 1);
     }
-    void u;
+    g.imageSmoothingEnabled = false;
+    for (const b of this.bodies) if (b.rest && !b.pop) this.drawBody(g, b, u, toStage);
+    void frame;
   }
 
-  /** Halves, pieces, confetti and hit sparks (in front of the actors). */
+  private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
+    const [sx, sy] = toStage(b.x, b.y);
+    const s = b.whole ? wholeSprite(b.look, b.pose, u) : halfSprite(b, u);
+    const px = b.whole ? s.ax : (s as Sprite & { px: number }).px,
+      py = b.whole ? s.ay - b.midY * u : (s as Sprite & { py: number }).py;
+    g.save();
+    g.translate(Math.round(sx), Math.round(sy));
+    if (b.a) g.rotate(-b.a);
+    g.scale(b.facing, 1);
+    g.drawImage(s.c, -Math.round(px), -Math.round(py));
+    g.restore();
+  }
+
+  /** Dying bodies, flying halves and corpses, pieces, confetti and impact stars (in front of the actors). */
   drawFront(g: G, frame: RunFrame, u: number, toStage: ToStage) {
-    void frame;
+    this.u = u;
     g.imageSmoothingEnabled = false;
+    // the struck: a white flash through the hitstop (shaking a pixel), then the recoil with a squash
+    for (const d of this.dying) this.drawDying(g, d, frame, u, toStage);
     for (const b of this.bodies) {
-      const [sx, sy] = toStage(b.x, b.y);
+      if (b.rest && !b.pop) continue;
       if (b.pop) {
+        const [sx, sy] = toStage(b.x, b.y);
         const s = artSprite(`${b.look}-idle`, u, 'flash') ?? foeSprite(b.look, { ...b.pose, anim: 'flinch' }, u, true);
         g.save();
         g.translate(Math.round(sx), Math.round(sy));
@@ -369,13 +669,7 @@ export class Gore {
         g.restore();
         continue;
       }
-      const s = halfSprite(b, u);
-      g.save();
-      g.translate(Math.round(sx), Math.round(sy));
-      if (b.a) g.rotate(-b.a);
-      g.scale(b.facing, 1);
-      g.drawImage(s.c, -Math.round(s.px), -Math.round(s.py));
-      g.restore();
+      this.drawBody(g, b, u, toStage);
     }
     for (const p of this.pieces) {
       const s = (hasArt(p.bit) && artBit(p.bit, u, -p.a)) || bitSprite(procOf(p.bit), u, -p.a, p.v);
@@ -385,34 +679,46 @@ export class Gore {
     for (const d of this.drops) {
       const [sx, sy] = toStage(d.x, d.y);
       g.fillStyle = d.c;
-      const sz = d.big ? 2 : 1;
-      // stretch along fast motion: confetti streak
+      const sz = d.big && d.age < 0.4 ? 2 : 1;
+      // stretch along fast motion: a streak, not a square
       const st = Math.min(3, Math.round(Math.hypot(d.vx, d.vy) / 4));
-      g.fillRect(Math.round(sx), Math.round(sy), sz + (Math.abs(d.vx) > Math.abs(d.vy) ? st : 0), sz + (Math.abs(d.vy) >= Math.abs(d.vx) ? st : 0));
+      const horiz = Math.abs(d.vx) > Math.abs(d.vy);
+      g.fillRect(Math.round(sx) - (horiz && d.vx > 0 ? st : 0), Math.round(sy), sz + (horiz ? st : 0), sz + (!horiz ? st : 0));
     }
-    for (const s of this.sparks) {
-      const [sx, sy] = toStage(s.x, s.y);
-      const k = 1 - s.age / 0.12;
-      const L = Math.round(s.size * 3 * (0.6 + k));
-      const x = Math.round(sx),
-        y = Math.round(sy);
-      g.fillStyle = k > 0.5 ? '#ffffff' : '#ffd27a';
-      g.fillRect(x - L, y, L * 2 + 1, 1);
-      g.fillRect(x, y - L, 1, L * 2 + 1);
-      g.fillRect(x - 1, y - 1, 3, 3);
-      const D = Math.round(L * 0.6);
-      for (let i = 1; i < D; i += 2) {
-        g.fillRect(x + i, y + i, 1, 1);
-        g.fillRect(x - i, y - i, 1, 1);
-        g.fillRect(x + i, y - i, 1, 1);
-        g.fillRect(x - i, y + i, 1, 1);
-      }
+    for (const p of this.puffs) {
+      const [sx, sy] = toStage(p.x, p.y);
+      const k = p.age / p.life;
+      drawFx(g, p.name, sx, sy, u, { scale: p.scale * (p.name.startsWith('dust') ? 0.85 + 0.3 * k : 1), angle: p.angle, pivot: p.pivot, flip: p.flip, alpha: k < 0.5 ? 1 : 1 - (k - 0.5) * 2 });
     }
+  }
+
+  private drawDying(g: G, d: Dying, frame: RunFrame, u: number, toStage: ToStage) {
+    const [sx, sy] = toStage(d.x, d.y);
+    const flashing = frame.t < d.flashUntil;
+    const motion = clamp01(this.motion);
+    // two frames of white, then the rest of the hold bleached with its detail back (a long white blob reads as a ghost)
+    const white = flashing && frame.t - d.start < 0.05;
+    const s = artSprite(`${d.look}-idle`, u, white ? 'flash' : flashing ? 'hurt' : 'plain') ?? foeSprite(d.look, { ...d.pose, anim: 'flinch' }, u, flashing);
+    const rk = flashing ? 0 : clamp01((frame.t - d.flashUntil) / Math.max(1e-3, RECOIL[d.weight as 1 | 2 | 3] * (motion > 0 ? 1 : 0.5)));
+    const e = 1 - (1 - rk) ** 3;
+    const recoil = (0.12 + 0.06 * d.weight) * (motion > 0 ? 1 : 0.5) * e;
+    // shake a pixel through the flash (alternate frames), squash on the hit then stretch away from the blade
+    const shake = flashing && motion > 0 ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
+    const sq = flashing ? 0.12 * motion : (1 - rk) * 0.14 * motion;
+    g.save();
+    g.translate(Math.round(sx + d.dir * recoil * u) + shake, Math.round(sy));
+    g.scale(1 + sq, 1 - sq);
+    // lean back away from the blade (a shear about the feet)
+    const lean = flashing ? 0.08 : 0.08 + 0.22 * e;
+    g.transform(1, 0, d.dir * lean * motion, 1, 0, 0);
+    g.scale(d.facing, 1);
+    g.drawImage(s.c, -s.ax, -s.ay);
+    g.restore();
   }
 
   /** Pieces in play (tests/perf). */
   count() {
-    return { bodies: this.bodies.length, pieces: this.pieces.length, drops: this.drops.length, decals: this.decals.length };
+    return { bodies: this.bodies.length, pieces: this.pieces.length, drops: this.drops.length, decals: this.decals.length, dying: this.dying.length };
   }
 }
 
@@ -427,8 +733,13 @@ function pieceClass(bit: PieceName): { bit: PieceName; r: number; rolls: boolean
 export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: number; side: 1 | -1; face: number }, u: number) {
   return (hasArt(`${b.look}-idle`) && artHalf(`${b.look}-idle`, u, b.angle, b.midY, b.side, b.face === M.oil)) || foeHalf(b.look, b.pose, u, b.angle, b.midY, b.side, b.face);
 }
+/** A whole launched body (the cutout, else the procedural tumble frame). */
+function wholeSprite(look: Look, pose: Pose, u: number): Sprite {
+  return artSprite(`${look}-idle`, u, 'plain') ?? foeSprite(look, { ...pose, anim: 'launched', f: 1 }, u);
+}
 
-/** A half's spin pivot (its pixel centroid) from the feet, in units (x unflipped, y up). */
+/** A half's spin pivot (its pixel centroid) from the feet, in units (x unflipped, y up). Cut at the stage scale: the
+ *  sprite cache holds one scale at a time. */
 function pivotOf(look: Look, pose: Pose, u: number, angle: number, mid: number, side: 1 | -1, face: number): [number, number] {
   if (typeof document === 'undefined') return [Math.sin(angle) * 0.2 * side, mid + Math.cos(angle) * 0.25 * side];
   const s = halfSprite({ look, pose, angle, midY: mid, side, face }, u);
@@ -445,14 +756,68 @@ export function strikeFor(id: number, strikes: readonly Strike[], t: number): St
   return best;
 }
 
+/** Opaque box of a look's idle body in units from its feet (x forward, y up), from the cutout (else the spec box). */
+const boxes = new Map<Look, [number, number, number, number]>();
+function bodyBox(look: Look): [number, number, number, number] {
+  const hit = boxes.get(look);
+  if (hit) return hit;
+  const spec = SPECS[look];
+  let box: [number, number, number, number] = [-spec.ax, spec.w - spec.ax, 0, spec.h];
+  const raw = rawArt(`${look}-idle`);
+  if (raw) {
+    let x0 = Infinity,
+      x1 = -Infinity,
+      y0 = Infinity,
+      y1 = -Infinity;
+    for (let y = 0; y < raw.h; y++)
+      for (let x = 0; x < raw.w; x++)
+        if (raw.data[(y * raw.w + x) * 4 + 3] > 127) {
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x + 1);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y + 1);
+        }
+    if (x1 > x0) box = [(x0 - raw.ax) / raw.ref, (x1 - raw.ax) / raw.ref, (raw.ay - y1) / raw.ref, (raw.ay - y0) / raw.ref];
+    boxes.set(look, box);
+  }
+  return box;
+}
+/** How far below its mid (pivot) a whole body rotated by `a` reaches (units, negative = below). */
+function lowest(look: Look, facing: 1 | -1, mid: number, a: number): number {
+  const [x0, x1, y0, y1] = bodyBox(look);
+  const s = Math.sin(a),
+    c = Math.cos(a);
+  let lo = Infinity;
+  for (const x of [x0 * facing, x1 * facing]) for (const y of [y0 - mid, y1 - mid]) lo = Math.min(lo, x * s + y * c);
+  // the box corners overstate a rotated silhouette a little: settle a touch into it
+  return lo * 0.92;
+}
+
+const topOf = (s: Solid, x: number) => (s.topR === undefined ? s.top : s.top + ((s.topR - s.top) * (x - s.x0)) / Math.max(1e-6, s.x1 - s.x0));
+
 /** Highest standable surface at x at or below y (null over a chasm). */
 export function floorUnder(level: Level, x: number, y: number): { top: number; id: number } | null {
   let best: { top: number; id: number } | null = null;
   for (const c of level.span(x, x))
     for (const s of c.solids) {
       if (x < s.x0 || x > s.x1) continue;
-      const top = s.topR === undefined ? s.top : s.top + ((s.topR - s.top) * (x - s.x0)) / Math.max(1e-6, s.x1 - s.x0);
+      const top = topOf(s, x);
       if (top <= y && (!best || top > best.top)) best = { top, id: s.id };
     }
   return best;
+}
+
+/**
+ * The solid whose body (between its bottom and top) holds the point (x, y), ignoring ones whose top is at or below
+ * `feet` (the floor the thing is standing on). Returns its box and its top at x.
+ */
+export function wallAt(level: Level, x: number, y: number, feet: number): { id: number; x0: number; x1: number; top: number } | null {
+  for (const c of level.span(x, x))
+    for (const s of c.solids) {
+      if (x <= s.x0 || x >= s.x1) continue;
+      const top = topOf(s, x);
+      if (top <= feet + 0.01 || y <= s.bottom || y >= top + 0.5) continue;
+      return { id: s.id, x0: s.x0, x1: s.x1, top };
+    }
+  return null;
 }

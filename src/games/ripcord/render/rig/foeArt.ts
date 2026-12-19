@@ -69,6 +69,9 @@ const GOLD = [
   [255, 241, 166],
 ];
 
+/** plain · flash (the white hit frame) · hurt (bleached, detail kept: the rest of the hold) · ally (freed, gold). */
+export type ArtMode = 'plain' | 'flash' | 'hurt' | 'ally';
+
 /**
  * Resample a cutout to `scale` (target px per source px) with a box filter and a hard alpha edge, optionally recolour
  * (ally gold, hit flash white), and wrap it in a 1-px outline. Returns RGBA plus the scaled anchor (1 px padding).
@@ -76,7 +79,7 @@ const GOLD = [
 export function resample(
   r: Raw,
   scale: number,
-  mode: 'plain' | 'flash' | 'ally' = 'plain',
+  mode: ArtMode = 'plain',
   outline = true,
 ): { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number } {
   const pad = outline ? 1 : 0;
@@ -117,7 +120,12 @@ export function resample(
       G /= A;
       B /= A;
       if (mode === 'flash') R = G = B = 250;
-      else if (mode === 'ally') {
+      else if (mode === 'hurt') {
+        // the hold after the white frame: bleached toward a hot pink-white, detail kept
+        R = 255 - (255 - R) * 0.5;
+        G = 232 - (255 - G) * 0.62;
+        B = 238 - (255 - B) * 0.6;
+      } else if (mode === 'ally') {
         const L = (R * 0.3 + G * 0.59 + B * 0.11) / 255;
         const c = GOLD[Math.min(4, Math.floor(L * 5.5))];
         [R, G, B] = c;
@@ -129,7 +137,7 @@ export function resample(
     }
   }
   // rim light: stained-glass rose from above and behind (sprites face +x), so dark iron still reads on violet
-  if (mode !== 'flash')
+  if (mode !== 'flash' && mode !== 'hurt')
     for (let y = 1; y < H - 1; y++)
       for (let x = 1; x < W - 1; x++) {
         const k = (y * W + x) * 4;

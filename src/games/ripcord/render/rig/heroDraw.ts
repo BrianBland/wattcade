@@ -272,12 +272,13 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
       cy = Math.min(-0.05, sk.grip[1] + Math.sin(sk.sword) * reach);
     const [wx, wy] = HeroSecondary.world(hero, face, [cx, cy]);
     const dirW = face > 0 ? -(s.dir ?? 0) : Math.PI + (s.dir ?? 0);
-    sec.burst(wx, wy, 6 + s.weight * 5, dirW, 1.6, 4 + s.weight * 2.5, pack(255, 236, 170), 0.3 + 0.08 * s.weight);
-    sec.burst(wx, wy, 3 + s.weight * 3, dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.45);
+    sec.burst(wx, wy, 3 + s.weight * 3, dirW, 1.6, 4 + s.weight * 2.5, pack(255, 236, 170), 0.26 + 0.06 * s.weight);
+    sec.burst(wx, wy, 2 + s.weight * 2, dirW, 0.9, 3 + s.weight * 2, pack(255, 48, 84), 0.4);
     // Sprite FX: a star flash (not under reduced motion), a spark spray on heavy hits, a cut across a kill, dust
     // where a heavy blade bites the floor.
-    if (motion >= 0.5) puff('star', [wx, wy], t, 0.08 + 0.03 * s.weight, 0.28 + 0.1 * s.weight);
-    if (s.weight >= 2) puff('sparks2', [wx, wy], t, 0.22, 0.32 + 0.1 * s.weight, -(s.dir ?? 0));
+    // A struck foe throws its own impact sparks (the gore layer); a blow with no foe under it (the boss, an empty
+    // cast) sparks here. Never the big atlas star: its thin rays read as a targeting reticle at this size.
+    if (motion >= 0.5 && !s.victims.length) puff('sparks2', [wx, wy], t, 0.12 + 0.03 * s.weight, 0.26 + 0.08 * s.weight, -(s.dir ?? 0));
     if (s.dead?.length) {
       const travel = sk.smear ? Math.sign(sk.smear.to - sk.smear.from) || 1 : 1;
       puff(s.weight >= 3 ? 'slash3' : s.weight === 2 ? 'slash2' : 'slash1', [wx, wy], t, 0.1, 0.55 + 0.1 * s.weight, sk.sword + travel * Math.PI * 0.5);

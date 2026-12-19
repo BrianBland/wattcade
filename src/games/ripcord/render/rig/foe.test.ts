@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
 import { resample, splitRGBA, type Raw } from './foeArt';
 import { RECIPES, procOf } from './foeBits';
-import { floorUnder, Gore } from './foeGore';
+import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
 
 const solids: Solid[] = [
   { id: 1, kind: 'floor', x0: -5, x1: 5, top: 0, bottom: -2, variant: 0 },
   { id: 2, kind: 'ledge', x0: 1, x1: 3, top: 2, bottom: 1.6, variant: 0 },
+  { id: 3, kind: 'wall', x0: 5, x1: 6, top: 6, bottom: -2, variant: 0 },
 ];
 const level: Level = { span: () => [{ x0: -50, x1: 50, solids, features: [], district: 't', seed: 1 }], groundAt: () => 0 };
 const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
@@ -87,35 +88,47 @@ describe('cutout resampling', () => {
 });
 
 describe('gore world', () => {
-  it('cleaves halves that fly, land on the floor and splatter decals', () => {
+  it('flashes through the hold, recoils, then cleaves halves that fly, land and splatter decals', () => {
     const g = new Gore();
     const st: Strike = { id: 1, kind: 'sweep', startAt: 0, contactAt: 0, endAt: 0.3, weight: 3, victims: [7] };
-    g.kill(foe(7, 'monk'), frame(0, [st]), false, 32);
+    g.kill(foe(7, 'monk'), frame(0, [st], 0.21), false, 32);
+    // the body is still whole: the white flash holds through the victim's hitstop, then the recoil
+    expect(g.count().bodies).toBe(0);
+    expect(g.isDying(7)).toBe(true);
+    g.advance(frame(0.1, [st], 0.11));
+    expect(g.count().bodies).toBe(0);
+    g.advance(frame(0.25, [st]));
+    expect(g.isDying(7)).toBe(true); // recoiling
+    g.advance(frame(0.36, [st]));
+    expect(g.isDying(7)).toBe(false);
     expect(g.count().bodies).toBe(2);
     expect(g.count().pieces).toBeGreaterThan(5);
     const top = g.bodies[0];
     expect(top.vx).toBeGreaterThan(2); // flies away from the hero (on the left)
-    for (let i = 1; i <= 180; i++) g.advance(frame(i / 60));
+    for (let i = 1; i <= 180; i++) g.advance(frame(0.36 + i / 60));
     expect(g.count().decals).toBeGreaterThan(3);
     for (const b of g.bodies) expect(b.y).toBeGreaterThanOrEqual(-0.05); // never through the floor
-    expect(g.decals.every((d) => d.solid === 1 || d.solid === 2)).toBe(true);
+    expect(g.decals.every((d) => d.solid >= 1 && d.solid <= 3)).toBe(true);
   });
   it('shatter kinds have no halves; heavier strikes throw more', () => {
     const g = new Gore();
     g.kill(foe(1, 'wraith'), frame(0), false, 32);
+    g.advance(frame(0.2));
     expect(g.bodies.filter((b) => !b.pop).length).toBe(0);
+    expect(g.count().pieces).toBeGreaterThan(5);
     const light = new Gore(),
       heavy = new Gore();
-    light.kill(foe(2, 'brute'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 1, victims: [2] }]), false, 32);
-    heavy.kill(foe(2, 'brute'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 3, victims: [2] }]), false, 32);
+    light.kill(foe(2, 'monk'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 1, victims: [2] }]), false, 32);
+    heavy.kill(foe(2, 'monk'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 3, victims: [2] }]), false, 32);
     expect(heavy.count().drops).toBeGreaterThan(light.count().drops);
   });
   it('freezes during hitstop and stays bounded under a massacre', () => {
     const g = new Gore();
     g.kill(foe(3, 'knight'), frame(0), true, 32);
-    g.advance(frame(0));
+    g.advance(frame(0.04));
+    g.advance(frame(0.06));
     const x0 = g.bodies[0].x;
-    g.advance(frame(0.05, [], 0.1));
+    g.advance(frame(0.1, [], 0.1));
     expect(g.bodies[0].x).toBe(x0);
     for (let i = 0; i < 400; i++) {
       g.kill(foe(100 + i, (['monk', 'hound', 'brute', 'knight'] as const)[i % 4]), frame(i * 0.02), i % 2 === 0, 32);
@@ -126,6 +139,38 @@ describe('gore world', () => {
     expect(c.pieces).toBeLessThanOrEqual(170);
     expect(c.drops).toBeLessThanOrEqual(420);
     expect(c.decals).toBeLessThanOrEqual(280);
+  });
+  it('launches heavies whole into walls: they bounce back and lie on the floor as corpses', () => {
+    const g = new Gore();
+    const st: Strike = { id: 1, kind: 'sweep', startAt: 0, contactAt: 0, endAt: 0.3, weight: 3, victims: [4] };
+    // a brute a step from the wall, struck from the left
+    g.kill({ ...foe(4, 'brute'), x: 3.6 }, frame(0, [st]), false, 32);
+    for (let i = 1; i <= 240; i++) g.advance(frame(i / 60, [st]));
+    const body = g.bodies.find((b) => b.whole);
+    expect(body).toBeDefined();
+    expect(body!.x).toBeLessThan(5); // never inside the wall
+    expect(body!.rest).toBe(true);
+    expect(Math.abs(Math.sin(body!.a))).toBeCloseTo(1, 3); // lying on its side, not standing
+    expect(g.decals.some((d) => d.vert && d.solid === 3)).toBe(true); // a smear down the wall
+    // a whole heavy struck by a chop splits open when it slams into stone
+    const c = new Gore();
+    c.kill({ ...foe(5, 'knight'), x: 3.6 }, frame(0, [{ ...st, kind: 'cleave', victims: [5] }]), false, 32);
+    for (let i = 1; i <= 120; i++) c.advance(frame(i / 60));
+    expect(c.bodies.some((b) => b.whole)).toBe(false);
+    expect(c.bodies.length).toBe(2);
+  });
+  it('keeps corpses on the platform for seconds', () => {
+    const g = new Gore();
+    const st: Strike = { id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0.3, weight: 1, victims: [9] };
+    g.kill({ ...foe(9, 'monk'), x: -1 }, frame(0, [st]), false, 32);
+    for (let i = 1; i <= 60 * 4; i++) g.advance(frame(i / 60));
+    expect(g.bodies.length).toBe(2);
+    expect(g.bodies.every((b) => b.rest && b.y > -0.05)).toBe(true);
+  });
+  it('finds walls by their sides, not the floor under a body', () => {
+    expect(wallAt(level, 5.5, 1, 0.5)?.id).toBe(3);
+    expect(wallAt(level, 0, 0.3, 0)).toBeNull(); // standing on the floor is not a wall
+    expect(wallAt(level, 2, 1.8, 1)?.id).toBe(2); // the ledge's face
   });
   it('finds the floor below, not the ledge above', () => {
     expect(floorUnder(level, 2, 1)?.id).toBe(1);

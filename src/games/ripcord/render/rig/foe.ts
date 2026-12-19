@@ -3,6 +3,7 @@
 // launched) and hands deaths to the gore world, which draws the cleaved halves, pieces and decals in world space
 // through `drawFoeFx` (back = decals, front = halves/pieces/confetti). Run calls both layers once per frame.
 import type { FoePlace, RunFrame } from '../run/types';
+import { foeHold } from '../run/strikes';
 import { hasArt, rawArt } from './foeArt';
 import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
@@ -69,7 +70,10 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     if (Math.abs(gore.ranAt - frame.t) > 0.25) drawLocalHalves(g, foe, frame, u);
     return;
   }
-  const flash = motion > 0 && foe.reaction === 'flinch' && foe.reactionS < 0.045;
+  // The struck body holds a white flash through the victim's whole hitstop (at least one frame), then recoils.
+  const st = foe.reaction === 'flinch' ? strikeFor(foe.id, frame.strikes, frame.t) : undefined;
+  const hold = st ? foeHold(st, motion) : 0;
+  const flash = motion > 0 && foe.reaction === 'flinch' && foe.reactionS < Math.max(1 / 30, hold);
   const dir = foe.x >= frame.hero.x ? 1 : -1;
   if (hasArt(`${look}-idle`)) {
     drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir);
@@ -92,8 +96,8 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     g.globalAlpha = 1;
   }
   if (foe.reaction === 'flinch') {
-    // recoil away from the blade, squash on impact, spring back
-    const k = Math.max(0, 1 - foe.reactionS / 0.28);
+    // recoil away from the blade, squash on impact, spring back (the recoil starts when the hold lets go)
+    const k = flash ? 1 : Math.max(0, 1 - Math.max(0, foe.reactionS - hold) / 0.28);
     const kick = k * k * (0.1 + 0.05 * w) * u * motion;
     g.translate(Math.round(dir * kick), 0);
     const sq = k * k * (0.1 + 0.04 * w) * motion;
@@ -217,10 +221,13 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   const c = CUT[look]!;
   const spec = SPECS[look];
   const P = cutPose(c, foe, frame.t);
-  const mode = flash ? 'flash' : ally ? 'ally' : 'plain';
+  // white for two frames, then bleached with detail for the rest of the hold
+  const mode = flash ? (foe.reactionS < 0.05 ? 'flash' : 'hurt') : ally ? 'ally' : 'plain';
   const spr = artSprite(`${look}-${P.img}`, u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
   const ax = alignedAx(look, P.img, spr, u);
-  const w = strikeFor(foe.id, frame.strikes, frame.t)?.weight ?? 1;
+  const st = strikeFor(foe.id, frame.strikes, frame.t);
+  const w = st?.weight ?? 1;
+  const hold = foe.reaction === 'flinch' && st ? foeHold(st, motion) : 0;
   g.save();
   snap(g);
   g.imageSmoothingEnabled = false;
@@ -233,8 +240,12 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   g.globalAlpha = 1;
   // world-space reactions: recoil away from the blade with squash, ballistic tumble
   if (foe.reaction === 'flinch') {
-    const k = Math.max(0, 1 - foe.reactionS / 0.28);
-    g.translate(Math.round(dir * k * k * (0.1 + 0.05 * w) * u * motion), 0);
+    // squashed and shaking through the hold, then knocked back away from the blade
+    const rs = Math.max(0, foe.reactionS - hold);
+    const k = flash ? 1 : Math.max(0, 1 - rs / 0.28);
+    const push = flash ? 0.02 : 1 - (1 - Math.min(1, rs / 0.12)) ** 3;
+    const shake = flash && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
+    g.translate(Math.round(dir * push * k * (0.14 + 0.06 * w) * u * motion) + shake, 0);
     const sq = k * k * (0.1 + 0.04 * w) * motion;
     if (sq > 0.01) g.scale(1 + sq, 1 - sq);
   } else if (foe.reaction === 'launched') {

@@ -1,7 +1,9 @@
 import type { State } from '../sim/game';
 import type { Layout } from './layout';
 import type { Track } from './terrain';
-import { look } from './scene';
+import { look, outdoor, rideProgress, pieceProgress, districtTint } from './scene';
+import { deadGod, godBox } from './scenes/god';
+import { crash, crashKind, CRASH_S } from './scenes/crash';
 import { poly, line, disc, rune, ink, ivory, gold, red, colors } from './art';
 
 // The moving world behind the fight: sky, three parallax depths of scenery with one huge
@@ -149,6 +151,8 @@ type F = {
   m: number;
   /** A finish push is on. */
   hot: boolean;
+  /** The set piece's objective progress, 0 to 1 (stage time until W1-C publishes one). */
+  prog: number;
 };
 
 function rect(g: G, c: string, x: number, y: number, w: number, h: number) {
@@ -1090,6 +1094,7 @@ export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
     t: s.t,
     m,
     hot: s.cue.kind === 'push',
+    prog: pieceProgress(s as Parameters<typeof pieceProgress>[0]),
   };
   const grad = g.createLinearGradient(0, 0, 0, hz);
   grad.addColorStop(0, th.sky[0]);
@@ -1097,6 +1102,10 @@ export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
   grad.addColorStop(1, th.sky[2]);
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
+  if (outdoor(s.stage.theme)) {
+    const near = rideProgress(s);
+    deadGod(g, godBox(W, hz, 100, near), th.far, districtTint(s), near);
+  }
   back[room](f);
   if (f.hot) {
     // A finish push floods the horizon with the room's glow.
@@ -1106,4 +1115,15 @@ export function world(g: G, s: State, l: Layout, motion: number, track: Track) {
     streaks(f, 8, th.trim + '66', 2.6);
   }
   ground(f, track);
+  // The way in from the last piece: remember its colors so its wall is what breaks.
+  if (s.stage.index !== seen.index) {
+    seen.prev = seen.index >= 0 ? seen.th : th;
+    seen.index = s.stage.index;
+  }
+  seen.th = th;
+  if (s.stage.index > 0 && s.sec < CRASH_S) {
+    const p = seen.prev;
+    crash(g, crashKind(s.stage.theme), s.sec, W, H, 100, track.floor, { wall: p.near, edge: p.trim, glow: p.glow }, m);
+  }
 }
+const seen: { index: number; th: Theme; prev: Theme } = { index: -1, th: themes[0], prev: themes[0] };

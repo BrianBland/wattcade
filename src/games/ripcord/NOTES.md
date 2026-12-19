@@ -35,7 +35,8 @@ Twelve-minute WIP. Each minute brings a different route through a clockwork cath
 - `sim/build.ts`: souls, teeth (local faction from `stage.faction`), hands, strikes and draft options. `sim/wheel.ts` re-exports it for one wave.
 - `sim/trial.ts`: soul trials at `stage.trialAt`.
 - `sim/autopilot.ts`: `simOpts.autopilot` (`'triples' | 'random' | 'sacrifice'`) presses through the tap path from a fork of `ctx.rng`, so rides without it keep the same stream. While a trial is live, its rider rides the trial band through hooks. It never changes load.
-- `render/scene.ts`: maps `stage.theme` to one of the twelve looks (sky, scenery, terrain). Room-specific details use piece names.
+- `render/scene.ts`: maps `stage.theme` to one of the twelve looks (sky, scenery, terrain). Newer themes borrow one (organ → archbishop, choir → censer, counterweight → kennel, elite → foundry). It also holds `outdoor`, `rideProgress` (stage.index/count), `pieceProgress` (objective.progress, else stage time) and `districtTint` (keyed on districtName).
+- `render/scenes/`: per-piece scenery split out of `world.ts`. `god.ts` draws the dead god reclining on every outdoor horizon. It grows and pales with ride progress. `crash.ts` replaces cuts between pieces for the first 1.4 s of a stage: a wall bursts into masonry, a pane into shards, or elevator doors part for counterweight and elite. Scenery never sends trainer commands.
 - `test/golden.test.ts` pins every original scenario's summary, trainer commands and events (`golden.json`). Regenerate it only on purpose with `RIPCORD_GOLDEN=write` and explain the diff in the test comment.
 
 ## Checks

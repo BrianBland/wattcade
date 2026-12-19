@@ -36,6 +36,15 @@ describe('Full Send tips as Coach cues', () => {
     expect(cue(run([{ phase: 'approach', t: 1, gearsWork: false, gear: 11 }]).cues, 'gears')).toBeUndefined();
   });
 
+  it('erg: at GO an ERG-only trainer explains it sets the load; riding the sprint out is learned', () => {
+    expect(cue(run([{ phase: 'effort', t: 1, gearsWork: false }]).cues, 'erg')).toMatchObject({ show: {}, priority: 2 });
+    expect(cue(run([{ phase: 'effort', t: 1, gearsWork: true }]).cues, 'erg')).toBeUndefined(); // sim mode: gears do it
+    expect(cue(run([{ phase: 'approach', t: 1, gearsWork: false }]).cues, 'erg')).toBeUndefined(); // not before GO
+    const done = run([{ phase: 'effort', t: 1, gearsWork: false }, { phase: 'recovery', t: 2, gearsWork: false }]).cues;
+    expect(cue(done, 'erg')?.learned).toBe(true);
+    expect(tipPlate('erg', { jetRpm: 100, moonRings: 4 })).toContain('trainer sets the load');
+  });
+
   it('lean: shows in a hop until the rider leans, learned once per hop', () => {
     expect(cue(run([{ mode: 'hop', hopAge: 0.6, t: 1 }]).cues, 'lean')?.show).toEqual({ button: 'dpad' });
     expect(cue(run([{ mode: 'hop', hopAge: 0.2, t: 1 }]).cues, 'lean')).toBeUndefined(); // not yet: the hop just started

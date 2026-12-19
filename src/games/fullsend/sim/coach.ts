@@ -3,8 +3,8 @@
 // decides whether the rider sees it. Pure and deterministic: it watches a per-tick view of the sim. No DOM, no rng.
 import type { Button, CoachCue, ControlTarget } from '../../../contracts';
 
-export type FsTipId = 'fork' | 'gears' | 'lean' | 'landing' | 'lift' | 'sky' | 'glide' | 'moon' | 'sea' | 'wind';
-export const FS_TIP_IDS: readonly FsTipId[] = ['fork', 'gears', 'lean', 'landing', 'lift', 'sky', 'glide', 'moon', 'sea', 'wind'];
+export type FsTipId = 'fork' | 'gears' | 'lean' | 'landing' | 'lift' | 'sky' | 'glide' | 'moon' | 'sea' | 'wind' | 'erg';
+export const FS_TIP_IDS: readonly FsTipId[] = ['fork', 'gears', 'lean', 'landing', 'lift', 'sky', 'glide', 'moon', 'sea', 'wind', 'erg'];
 /** Coach cue id for a tip ('fs.lean'). */
 export const fsCueId = (tip: FsTipId) => `fs.${tip}`;
 /** The tip a Full Send cue id names, or null for anything else. */
@@ -28,6 +28,7 @@ export const FS_TIPS: Record<FsTipId, { kind: CoachCue['kind']; priority: CoachC
   moon: { kind: 'teach', priority: 1 },
   sea: { kind: 'teach', priority: 1 },
   wind: { kind: 'teach', priority: 1 },
+  erg: { kind: 'teach', priority: 2 },
 };
 
 /** How long `learned: true` stays listed so the shell's ~10 Hz Coach sees it. */
@@ -103,6 +104,7 @@ export class FsCoach {
       if (v.gliding && !p.gliding) this.learn('glide', t);
       if (p.tier === 'moon' && (v.tier !== 'moon' || (v.toTier && !p.toTier))) this.learn('moon', t); // rode a moon visit out
       if (p.tier === 'sea' && v.tier !== 'sea') this.learn('sea', t); // breached back up
+      if (p.phase === 'effort' && v.phase !== 'effort' && !v.gearsWork) this.learn('erg', t); // rode an ERG sprint out
     }
     if (v.wind < -0.3) this.headwind = true;
     else if (this.headwind && v.wind > -0.1) { this.headwind = false; this.learn('wind', t); } // rode a headwind out
@@ -122,6 +124,7 @@ export class FsCoach {
       case 'moon': return v.tier === 'moon' && !v.toTier;
       case 'sea': return v.tier === 'sea' && !v.toTier;
       case 'wind': return v.wind < -0.3;
+      case 'erg': return v.phase === 'effort' && !v.gearsWork; // ERG-only trainer: at GO the target jumps on its own
     }
   }
 

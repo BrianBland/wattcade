@@ -14,6 +14,7 @@ export function tipPlate(tip: FsTipId, s: { jetRpm: number; moonRings: number })
     case 'moon': return 'The Moon: low gravity and limited time. Rings give you more moon time.';
     case 'sea': return 'Splashdown! Keep pedalling: you\'ll breach back up to the road.';
     case 'wind': return 'Headwind: the pedals feel heavier for a while. A tailwind will pay it back.';
+    case 'erg': return 'GO! Your trainer sets the load: no need to shift. Spin hard and hold the sprint target.';
   }
 }
 

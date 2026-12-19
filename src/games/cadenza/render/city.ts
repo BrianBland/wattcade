@@ -202,9 +202,10 @@ export class City {
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(260, 3.2, 8, 96), shader(BEAM_VS, /* glsl */ `uniform float uArt; varying vec2 vUv; void main() { float h = fract(vUv.x + uTime * 0.1); gl_FragColor = vec4(mix(uAcc2, hue2rgb(uArt > 0.5 ? 0.5 + 0.45 * h : h), uAcid) * (0.8 + 2.0 * uBands.x + 1.2 * uDown), 1.0); }`, this.u));
     for (let i = 0; i < 6; i++) {
       const col = i % 2 ? new THREE.Color('#ff8a3d') : new THREE.Color('#3dd8ff');
-      // art: a real searchlight, narrow at the lamp and fanning out as it fades (classic: wide at the base)
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(art ? 26 : 1.5, art ? 1.2 : 22, 520, 16, 1, true).translate(0, 260, 0),
-        shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col }, uOdd: { value: i % 2 } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      // art: a real searchlight, narrow at the lamp and fanning out as it fades (classic: wide at the base). Kept
+      // slim and single-sided: a fat double-sided additive cone filled a quarter of the screen twice over
+      const beam = new THREE.Mesh(art ? new THREE.CylinderGeometry(11, 1.2, 380, 12, 1, true).translate(0, 190, 0) : new THREE.CylinderGeometry(1.5, 22, 520, 16, 1, true).translate(0, 260, 0),
+        shader(BEAM_VS, BEAM_FS, { ...this.u, uCol: { value: col }, uOdd: { value: i % 2 } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: art ? THREE.FrontSide : THREE.DoubleSide }));
       this.beams.push(beam);
     }
   }
@@ -266,6 +267,7 @@ export class City {
       b.position.copy(camera.position).addScaledVector(this.flat, ahead).addScaledVector(this.right, side * (140 + 30 * (i >> 1)));
       b.position.y -= 60;
       const sweep = this.art ? 1 - 0.85 * Math.max(0, (U.uDrop.value - 0.35) / 0.65) : 1; // the drop snaps them up into the sky together
+      b.visible = !this.art || U.uBuild.value < 0.5; // dark in the build: skip the fill entirely
       b.rotation.set(0.45 * Math.sin(t * 0.5 + i) * sweep, 0, 0.4 * Math.sin(t * 0.37 + i * 1.7) * side * sweep);
     }
   }

@@ -9,6 +9,7 @@ import { world } from './world';
 import { hero, foe, bishop } from './cast';
 import { effects } from './effects';
 import { JuiceCamera } from './juice';
+import { drawFinisher } from './finishers';
 import { overlay, offerOf, bannerOf, type HudState } from './hud';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
@@ -142,15 +143,9 @@ export class Renderer implements GameRenderer {
       g.translate(j.dx, j.dy);
     }
     world(g, s, wl, this.motion, track);
+    drawFinisher(g, s, wl, this.motion, track, 'back');
     const y = track.floor(0.19),
       k = Math.min(1.32, (track.top - 99) / 212);
-    const cast = s.fx.find((f) => f.kind === 'shadow' && s.t - f.at < 1.36);
-    if (cast) {
-      g.save();
-      g.globalAlpha = 0.82 * Math.min(1, (1.36 - s.t + cast.at) * 3);
-      hero(g, s, 0.36 * W, track.floor(0.36), Math.min(2.3, (track.floor(0.36) - 95) / 175), true);
-      g.restore();
-    }
     if (s.stage.piece === 'mirror') hero(g, s, W * 0.55, track.floor(0.55), 0.88 * k, false, track.jump(0.55));
     const dying = s.fx.find((f) => f.kind === 'boss' && s.t - f.at < 1.2);
     if (s.stage.boss && (!s.dead || dying)) {
@@ -164,6 +159,7 @@ export class Renderer implements GameRenderer {
     }
     hero(g, s, W * 0.19, y, k, false, track.jump(0.19));
     effects(g, s, wl, this.motion, track);
+    drawFinisher(g, s, wl, this.motion, track, 'front');
     if (j.flash) {
       g.fillStyle = ivory;
       g.globalAlpha = 0.45 * j.flash;

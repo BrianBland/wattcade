@@ -1,16 +1,20 @@
-// Procedural Canvas 2D VFX for Ripcord: executions, gibs, porcelain, sparks,
-// soul spells, sacrifice casts, the kill chain and its rip, and the boss death.
-// Pure drawing: no allocation-heavy caches, every particle count is capped.
-import type { Soul } from '../sim/wheel';
+// Procedural Canvas 2D VFX for Ripcord: executions, death piles, sparks, soul spells,
+// the kill chain and its sequenced release, and the boss death. The sacrifice itself
+// lives in finishers.ts. Pure drawing: no caches, every particle count is capped.
+import type { Soul } from '../sim/types';
 import type { State } from '../sim/game';
 import type { Layout } from './layout';
 import { colors, disc, gold, ink, ivory, line, poly, red, rune } from './art';
+import { foe as drawFoe } from './cast';
+import { piece, strikeDelay, type Piece } from './finishers';
 
 type G = CanvasRenderingContext2D;
 type Fx = State['fx'][number];
 export interface Track {
   floor(x: number): number;
   solid(x: number): number;
+  jump(x: number): number;
+  top: number;
 }
 
 const tau = Math.PI * 2;
@@ -22,8 +26,15 @@ const pink = '#ff7a9c',
   spark = '#ffe9a8',
   steel = '#8d8aa8';
 const MAX_FX = 36;
+/** Debris pieces drawn per frame, across every burst. */
+export const MAX_GIBS = 170;
+/** Victims shown on the chain and detonated by a release. */
+export const CHAIN_SHOWN = 24;
+/** Seconds between detonations in a chain release. */
+export const RELEASE_STEP = 0.06;
 const HERO = 0.19,
   BOSS = 0.81;
+let budget = MAX_GIBS;
 
 /** Stable pseudo-random in [0,1) from a seed (no state, renderer-only). */
 const hash = (n: number) => {
@@ -37,16 +48,14 @@ function lifeOf(f: Fx) {
   switch (f.kind) {
     case 'slash':
       return f.power === 2 ? 0.3 : 0.24;
-    case 'shadow':
-      return 1.5;
     case 'boss':
       return 2.55;
     case 'rip':
-      return 1.25;
+      return Math.min(2.5, 1.1 + RELEASE_STEP * Math.min(CHAIN_SHOWN, f.power) + 0.5);
     case 'spell':
       return f.power >= 5 ? 1.45 : 0.85;
     case 'kill':
-      return f.foe === 'brute' ? 1.1 : 0.9;
+      return f.foe === 'brute' ? 1.9 : 1.6;
     case 'break':
       return 0.8;
     case 'pick':
@@ -54,32 +63,94 @@ function lifeOf(f: Fx) {
     case 'roll':
       return 0.45;
   }
+  if (f.kind === 'knock') return 0.7;
   return 0.6;
+}
+
+/** Screen fraction of something spawned at f.x, after the ground has scrolled since. */
+const scrolled = (s: State, f: Fx) => f.x - (s.travel - f.travel);
+
+type Victim = { x: number; y: number; delay: number; trophy: number; id: number };
+type Release = { f: Fx; victims: Victim[]; done: number; count: number };
+
+/**
+ * Kills that land with a rip or a sacrifice burst in order instead of all at once. Returns
+ * each delayed kill's delay and, for an active rip, its left-to-right detonation list
+ * (threaded trophies plus the foes it kills). The sim can send `order` later.
+ */
+function schedule(s: State, l: Layout, track: Track) {
+  const delays = new Map<number, number>();
+  const casts = new Set<number>();
+  let release: Release | undefined;
+  for (const r of s.fx) {
+    const a = s.t - r.at;
+    if (a < 0 || a > 2.6) continue;
+    if (r.kind === 'shadow') {
+      casts.add(r.at);
+      const kills = s.fx.filter((k) => k.kind === 'kill' && k.at === r.at).sort((p, q) => p.x - q.x);
+      kills.forEach((k, i) => delays.set(k.id, strikeDelay(r.soul as Soul | undefined, k.x, i)));
+    } else if (r.kind === 'rip') {
+      const n = Math.min(CHAIN_SHOWN, Math.max(1, r.power));
+      const W = l.W,
+        hx = W * HERO + 34,
+        hy = track.floor(HERO) - 96;
+      const span = Math.min(W * 0.66, 90 + n * 22);
+      const y1 = track.floor(Math.min(0.98, (hx + span) / W)) - 40;
+      const victims: Victim[] = [];
+      for (let i = 0; i < n; i++) {
+        const u = (i + 1) / (n + 1);
+        victims.push({ x: hx + span * u, y: hy + (y1 - hy) * u + 9, delay: 0, trophy: i, id: -1 });
+      }
+      for (const k of s.fx)
+        if (k.kind === 'kill' && k.at === r.at) {
+          const x = scrolled(s, k);
+          victims.push({ x: x * W, y: track.floor(Math.min(0.99, Math.max(0, x))) - 50, delay: 0, trophy: -1, id: k.id });
+        }
+      victims.sort((p, q) => p.x - q.x);
+      const order = (k: { order?: number }, i: number) => (typeof k.order === 'number' ? k.order : i);
+      victims.forEach((v, i) => {
+        const kf = v.id >= 0 ? (s.fx.find((k) => k.id === v.id) as Fx & { order?: number }) : undefined;
+        v.delay = 0.12 + RELEASE_STEP * Math.min(CHAIN_SHOWN, kf ? order(kf, i) : i);
+        if (v.id >= 0) delays.set(v.id, v.delay);
+      });
+      const done = victims.filter((v) => a >= v.delay).length;
+      release = { f: r, victims, done, count: victims.length };
+    }
+  }
+  return { delays, casts, release };
 }
 
 export function effects(g: G, s: State, l: Layout, motion: number, track: Track): void {
   const { W } = l;
-  const m = motion ? 1 : 0;
+  const m = clamp01(motion);
+  budget = MAX_GIBS;
+  const plan = schedule(s, l, track);
   // Backmost first: decals and the chain, then bursts, then flashes.
-  decals(g, s, l, m, track);
+  decals(g, s, l, track, plan.delays);
   chain(g, s, l, m, track);
   const list = s.fx.length > MAX_FX ? s.fx.slice(-MAX_FX) : s.fx;
+  const k = Math.min(1.32, (track.top - 99) / 212);
   let flash = 0,
     flashC = ivory;
   for (const f of list) {
+    const delay = plan.delays.get(f.id) ?? 0;
     const a = s.t - f.at,
-      life = lifeOf(f);
+      life = Math.min(2.58, lifeOf(f) + delay);
     if (a < 0 || a >= life) continue;
+    // The sacrifice's own blasts are drawn by the finisher.
+    if (f.kind === 'spell' && plan.casts.has(f.at)) continue;
     const p = a / life,
-      x = W * f.x,
-      y = track.floor(f.x);
+      sx = f.kind === 'kill' ? scrolled(s, f) : f.x,
+      x = W * sx,
+      y = track.floor(Math.max(0, Math.min(0.99, sx)));
     g.save();
     switch (f.kind) {
       case 'slash':
         slash(g, f, p, l, m, track);
         break;
       case 'kill':
-        kill(g, f, a, p, x, y, m);
+        if (a < delay) doomed(g, s, f, sx, x, y, k, m, track, plan.casts.has(f.at));
+        else kill(g, f, a - delay, x, y, m, k, l, track, Math.min(lifeOf(f), 2.58 - delay));
         break;
       case 'break':
         shatter(g, f, a, p, x, y - 55, m, 0.8);
@@ -95,53 +166,72 @@ export function effects(g: G, s: State, l: Layout, motion: number, track: Track)
         if (f.soul) {
           spell(g, f, a, p, l, m, track);
           if (f.power >= 5 && a < 0.18) {
-            flash = Math.max(flash, 0.3 * (1 - a / 0.18));
+            flash = Math.max(flash, 0.22 * (1 - a / 0.18));
             flashC = colors[f.soul];
           }
         }
         break;
-      case 'shadow':
-        shadow(g, f, a, p, l, m, track);
-        if (a < 0.2) {
-          flash = Math.max(flash, 0.22 * (1 - a / 0.2));
-          flashC = ink;
-        }
-        break;
       case 'rip':
-        rip(g, f, a, p, l, m, track);
-        if (a < 0.14) {
-          flash = Math.max(flash, 0.26 * (1 - a / 0.14));
-          flashC = red;
-        }
+        if (plan.release?.f === f) rip(g, f, a, p, l, m, track, plan.release);
         break;
       case 'boss':
         boss(g, f, a, p, l, m, track);
-        if (a > 1.15 && a < 1.45) {
-          flash = Math.max(flash, 0.45 * (1 - (a - 1.15) / 0.3));
-          flashC = ivory;
-        }
         break;
     }
+    if (f.kind === 'knock') knock(g, a / life, W * HERO, track.floor(HERO), m, k);
     g.restore();
   }
-  // One screen flash max per frame, never at full strength, none when reduced.
+  // One soft tint per frame, never at full strength, none when reduced. The heavy
+  // white flash for weight-3 impacts comes from juice.ts.
   if (flash > 0 && m) {
     g.save();
-    g.globalAlpha = flash;
+    g.globalAlpha = flash * m;
     g.fillStyle = flashC;
     g.fillRect(0, 0, W, l.H);
     g.restore();
   }
 }
 
+/** A foe the rip or the sacrifice has already killed, trembling until its beat lands. */
+function doomed(g: G, s: State, f: Fx, sx: number, x: number, y: number, k: number, m: number, track: Track, cast: boolean) {
+  if (sx < -0.05 || sx > 1.08) return;
+  const kind = f.foe ?? 'monk';
+  const flight = kind === 'wraith' ? 52 + 18 * Math.sin(s.t * 4 + f.id) : 0;
+  const shake = m * 2.5 * Math.sin(s.t * 71 + f.id);
+  const e = { id: f.id, x: sx, hp: 1, armor: f.power >= 2, hit: -1, bleed: 0, kind };
+  g.save();
+  drawFoe(g, s, e as State['enemies'][number], x + shake, y - flight, k, track.jump(Math.max(0, Math.min(0.99, sx))), m);
+  g.restore();
+  if (cast) return;
+  // Release victims wear a red chain loop.
+  g.beginPath();
+  g.ellipse(x + shake, y - flight - 52 * k, 26 * k, 9 * k, -0.2, 0, tau);
+  g.lineWidth = 5;
+  g.strokeStyle = ink;
+  g.stroke();
+  g.lineWidth = 2.5;
+  g.strokeStyle = red;
+  g.stroke();
+}
+
+function knock(g: G, p: number, x: number, y: number, m: number, k: number) {
+  // Dust and dizzy stars where the hero got hit.
+  g.globalAlpha = 1 - p;
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * tau + p * 5 * m;
+    star(g, x + Math.cos(ang) * 34 * k, y - 175 * k + Math.sin(ang) * 10 * k, 7, 4, i % 2 ? gold : ivory, i);
+  }
+  disc(g, x - 30 * k, y - 8, 20 + 60 * p * (m || 0.3), '#6a5a7a', 4 * (1 - p) + 1);
+}
+
 /* ---------------- floor decals (blood pools from recent kills) ---------------- */
-function decals(g: G, s: State, l: Layout, m: number, track: Track) {
+function decals(g: G, s: State, l: Layout, track: Track, delays: Map<number, number>) {
   let n = 0;
   for (let i = s.fx.length - 1; i >= 0 && n < 10; i--) {
     const f = s.fx[i] as Fx;
     if (f.kind !== 'kill' && f.kind !== 'boss') continue;
     if (f.foe === 'wraith' || f.foe === 'knight') continue;
-    const a = s.t - f.at;
+    const a = s.t - f.at - (delays.get(f.id) ?? 0);
     if (a < 0.25 || a > 2.6) continue;
     n++;
     const grow = easeOut(clamp01((a - 0.25) / 0.5)),
@@ -221,30 +311,46 @@ function chain(g: G, s: State, l: Layout, m: number, track: Track) {
     g.stroke();
     g.restore();
   }
-  // Threaded trophies: one skull per kill (capped), alternating porcelain shards.
-  const skulls = Math.min(12, s.chain);
-  for (let i = 0; i < skulls; i++) {
-    const u = (i + 1) / (skulls + 1),
+  // Threaded trophies: one per kill (capped), skulls, porcelain masks and helms.
+  const shown = Math.min(CHAIN_SHOWN, s.chain);
+  for (let i = 0; i < shown; i++) {
+    const u = (i + 1) / (shown + 1),
       [x, y] = at(u);
     const bob = m * Math.sin(s.t * 3 + i * 1.7) * 0.25;
     g.save();
     g.translate(x, y + 9);
     g.rotate(bob + (taut ? 0 : 0.15 * Math.sin(i)));
-    if (i % 3 === 2) {
-      poly(g, porcelain, -9, -6, 8, -9, 10, 6, -4, 10);
-      line(g, glaze, 1.5, -6, -3, 2, 2, 7, -4);
-    } else skull(g, 0, 4, 0.8);
+    trophy(g, i, shown > 14 ? 0.68 : 0.8);
     g.restore();
   }
   // Hook barb at the far end.
   const [hx, hy] = at(1);
   poly(g, steel, hx - 4, hy - 8, hx + 18, hy, hx - 4, hy + 8, hx + 4, hy);
-  if (s.chain > 12) {
+  if (s.chain > CHAIN_SHOWN) {
     g.save();
     g.globalAlpha = 0.85;
-    rune(g, 'Blood', hx + 24, hy - 18, 10 + Math.min(10, s.chain - 12) * 0.6);
+    rune(g, 'Blood', hx + 24, hy - 18, 18);
     g.restore();
   }
+}
+
+/** A threaded trophy at the origin: a skull, a porcelain mask or a little gold helm. */
+function trophy(g: G, i: number, k: number) {
+  if (i % 3 === 1) {
+    g.save();
+    g.scale(k, k);
+    poly(g, ink, -11, -12, 11, -12, 12, 4, 0, 14, -12, 4);
+    poly(g, porcelain, -9, -10, 9, -10, 10, 3, 0, 12, -10, 3);
+    disc(g, -4, -3, 2.6, ink);
+    disc(g, 4, -3, 2.6, ink);
+    line(g, red, 2, -4, 0, -5, 7);
+    g.restore();
+  } else if (i % 3 === 2) {
+    g.save();
+    g.scale(k * 0.9, k * 0.9);
+    piece(g, 'helm', 11, i);
+    g.restore();
+  } else skull(g, 0, 4, k);
 }
 
 function skull(g: G, x: number, y: number, k: number) {
@@ -321,10 +427,97 @@ function star(g: G, x: number, y: number, r: number, spikes: number, c: string, 
   g.fill();
 }
 
-/* ---------------- executions ---------------- */
-function kill(g: G, f: Fx, a: number, p: number, x: number, y: number, m: number) {
+/* ---------------- executions and death piles ---------------- */
+type Recipe = ReadonlyArray<readonly [Piece, number, number]>;
+/** What each foe breaks into (02-enemies death piles): [piece, count, size]. */
+const recipes: Record<string, Recipe> = {
+  monk: [
+    ['mask', 2, 12],
+    ['shard', 5, 7],
+    ['spring', 2, 8],
+    ['confetti', 8, 7],
+    ['chunk', 2, 6],
+    ['bone', 1, 8],
+  ],
+  knight: [
+    ['helm', 1, 14],
+    ['plate', 5, 9],
+    ['spring', 3, 8],
+    ['gear', 2, 8],
+    ['confetti', 4, 7],
+  ],
+  hound: [
+    ['iron', 5, 10],
+    ['spring', 3, 8],
+    ['tooth', 4, 7],
+    ['chunk', 2, 7],
+    ['confetti', 4, 7],
+  ],
+  wraith: [
+    ['smoke', 6, 16],
+    ['cloth', 2, 12],
+    ['coin', 3, 6],
+    ['glass', 3, 7],
+  ],
+  brute: [
+    ['gear', 4, 10],
+    ['plate', 3, 10],
+    ['chunk', 4, 8],
+    ['bone', 2, 9],
+    ['confetti', 6, 8],
+    ['spring', 2, 9],
+  ],
+};
+
+/**
+ * Pieces fly, land and settle into a pile that scrolls with the ground. Reduced motion shows
+ * the pile without the flight. Every piece spends one unit of the frame's gib budget.
+ */
+function burst(g: G, recipe: Recipe, id: number, a: number, x: number, y: number, floor: number, m: number, k: number, l: Layout, track: Track, fade: number) {
+  let n = 0;
+  for (const [kind, count, size] of recipe)
+    for (let c = 0; c < count; c++, n++) {
+      if (budget-- <= 0) return;
+      const seed = id * 13 + n * 7;
+      const sz = size * k * (0.75 + 0.5 * hash(seed + 3));
+      g.save();
+      g.globalAlpha = fade;
+      if (kind === 'smoke') {
+        const q = m ? a : 0.5;
+        g.translate(x + (hash(seed) - 0.5) * 60 * k + 30 * q * (hash(seed + 1) - 0.5), y - 20 * k - 90 * q * (0.6 + hash(seed + 2)));
+        g.globalAlpha = fade * (1 - clamp01(q / 1.2));
+        piece(g, kind, sz * (1 + q), n);
+        g.restore();
+        continue;
+      }
+      const vx = (hash(seed) - 0.4) * 440 * k,
+        vy = -(240 + 320 * hash(seed + 1)) * k;
+      const drop = Math.max(10, floor - y);
+      const land = (-vy + Math.sqrt(vy * vy + 2 * 980 * drop)) / 980;
+      const t = m ? a : land + 1;
+      let X: number, Y: number;
+      if (t < land) {
+        X = x + vx * t;
+        Y = y + vy * t + 490 * t * t;
+      } else {
+        X = x + vx * land + vx * 0.12 * Math.min(0.25, t - land);
+        Y = track.solid(Math.max(0, Math.min(0.99, X / l.W))) - sz * 0.45;
+      }
+      if (Y < 96) {
+        g.restore();
+        continue;
+      }
+      g.translate(X, Y);
+      g.rotate(seed + (hash(seed + 2) - 0.5) * 22 * Math.min(t, land));
+      piece(g, kind, sz, n);
+      g.restore();
+    }
+}
+
+function kill(g: G, f: Fx, a: number, x: number, y: number, m: number, k: number, l: Layout, track: Track, life: number) {
   const foe = f.foe ?? 'monk';
-  const cy = y - 50;
+  const cy = y - 50 * k;
+  const fade = clamp01((life - a) / 0.4);
   // Pop: white star + ring for the first beat.
   if (a < 0.12) {
     g.globalAlpha = 1;
@@ -333,20 +526,88 @@ function kill(g: G, f: Fx, a: number, p: number, x: number, y: number, m: number
   }
   if (a < 0.35) {
     g.globalAlpha = 1 - a / 0.35;
-    disc(g, x, cy, 20 + 110 * easeOut(a / 0.35), foe === 'knight' ? porcelain : pink, 4);
+    disc(g, x, cy, 20 + 110 * easeOut(a / 0.35) * (0.4 + 0.6 * m), foe === 'knight' ? porcelain : pink, 4);
   }
   g.globalAlpha = 1;
-  if (foe === 'wraith') return ecto(g, f, a, p, x, cy, m);
-  if (foe === 'knight') {
-    shatter(g, f, a, p, x, cy, m, 1.1);
-    sparks(g, f.id, a, x, cy, m, 16, 1.2);
-    return;
+  if (foe === 'wraith') ecto(g, f, a, Math.min(1, a / 0.9), x, cy, m);
+  burst(g, recipes[foe] ?? recipes.monk, f.id, a, x, cy, y, m, k * (foe === 'brute' ? 1.25 : 1), l, track, fade);
+  if (foe === 'knight' || foe === 'brute') sparks(g, f.id, a, x, cy, m, foe === 'knight' ? 14 : 8, 1);
+  if (foe !== 'wraith' && m && a < 0.5) spray(g, f.id, a, x, cy, k);
+  if (foe === 'brute') {
+    // The bell-ringer drops its bell and its halo rolls off like a hubcap.
+    const [bx, by, spin] = toss(f.id * 3 + 5, a, x, cy, y - 20 * k, m, 0.6);
+    g.save();
+    g.globalAlpha = fade;
+    g.translate(bx, Math.min(by, y - 22 * k));
+    g.rotate(spin * 0.3);
+    g.scale(0.55 * k, 0.55 * k);
+    poly(g, ink, -12, -4, 12, -4, 18, 10, 32, 56, 40, 66, -40, 66, -32, 56, -18, 10);
+    poly(g, gold, -8, 0, 8, 0, 14, 14, 26, 60, 34, 70 - 8, -34, 62, -26, 60, -14, 14);
+    disc(g, 0, 70, 7, ink);
+    g.restore();
+    g.save();
+    g.globalAlpha = fade;
+    hubcap(g, x, cy - 60 * k, a, m, track, l.W, 16 * k, -1);
+    g.restore();
   }
-  const big = foe === 'brute' ? 1.45 : 1;
-  gibs(g, f.id, a, x, cy, y, m, foe === 'brute' ? 18 : 12, big);
-  if (foe === 'hound') tufts(g, f.id, a, x, cy, y, m);
-  else skullPop(g, f.id, a, x, cy, y, m);
-  if (foe === 'brute') sparks(g, f.id, a, x, cy, m, 8, 0.8);
+}
+
+/** Red droplet streaks aligned with their velocity. */
+function spray(g: G, id: number, a: number, x: number, y: number, k: number) {
+  g.globalAlpha = 1 - a / 0.5;
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI * (0.1 + 0.8 * hash(id + i * 3.3)),
+      sp = (180 + 260 * hash(id + i)) * k;
+    const r = sp * a;
+    const X = x + Math.cos(ang) * r,
+      Y = y + Math.sin(ang) * r + 500 * a * a;
+    line(g, red, 3, X, Y, X - Math.cos(ang) * 12, Y - Math.sin(ang) * 12 + 6);
+  }
+}
+
+/**
+ * A halo popped off a body: it arcs out, lands on its rim, rolls away and wobbles flat.
+ * `dir` is -1 to roll left.
+ */
+function hubcap(g: G, x0: number, y0: number, b: number, m: number, track: Track, W: number, r: number, dir: number) {
+  const ground = (X: number) => track.solid(Math.max(0, Math.min(0.99, X / W))) - r;
+  const vx = 280 * dir,
+    vy = -430;
+  const fy = ground(x0 + vx * 0.6);
+  const land = (-vy + Math.sqrt(vy * vy + 2 * 980 * Math.max(0, fy - y0))) / 980;
+  const t = m ? b : land + 0.9;
+  let X: number,
+    Y: number,
+    spin: number,
+    flat = 0;
+  if (t < land) {
+    X = x0 + vx * t;
+    Y = y0 + vy * t + 490 * t * t;
+    spin = t * 12;
+  } else {
+    const q = t - land;
+    const d = Math.max(0, 260 * q - 120 * q * q);
+    X = x0 + vx * land + dir * d;
+    Y = ground(X) - Math.abs(Math.sin(q * 13)) * 16 * Math.exp(-q * 6);
+    spin = d / r;
+    flat = clamp01((q - 0.55) / 0.4);
+  }
+  if (Y < 96) return;
+  g.save();
+  g.translate(X, Y + flat * r * 0.75);
+  g.scale(1, 1 - flat * 0.72);
+  g.rotate(dir * spin);
+  disc(g, 0, 0, r + 2.5, ink);
+  disc(g, 0, 0, r, gold);
+  disc(g, 0, 0, r * 0.62, ink);
+  disc(g, 0, 0, r * 0.5, '#ffe7a8');
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * tau;
+    line(g, ink, 2.4, Math.cos(ang) * r * 0.2, Math.sin(ang) * r * 0.2, Math.cos(ang) * r * 0.62, Math.sin(ang) * r * 0.62);
+    poly(g, ivory, Math.cos(ang - 0.18) * r, Math.sin(ang - 0.18) * r, Math.cos(ang) * (r + 8), Math.sin(ang) * (r + 8), Math.cos(ang + 0.18) * r, Math.sin(ang + 0.18) * r);
+  }
+  disc(g, 0, 0, r * 0.16, gold);
+  g.restore();
 }
 
 /** Ballistic point with bounce on the floor line; returns [x, y, spin]. */
@@ -368,6 +629,7 @@ function toss(seed: number, a: number, x: number, y: number, floor: number, m: n
 function gibs(g: G, id: number, a: number, x: number, y: number, floor: number, m: number, n: number, k: number) {
   const fade = clamp01(1.2 - a);
   for (let i = 0; i < n; i++) {
+    if (budget-- <= 0) break;
     const seed = id * 13 + i * 7;
     const [X, Y, spin] = toss(seed, a, x, y, floor, m, k);
     if (Y < 96) continue;
@@ -400,24 +662,6 @@ function gibs(g: G, id: number, a: number, x: number, y: number, floor: number, 
         Y = y + Math.sin(ang) * r + 500 * a * a;
       line(g, red, 3, X, Y, X - Math.cos(ang) * 12, Y - Math.sin(ang) * 12 + 6);
     }
-  }
-}
-
-function skullPop(g: G, id: number, a: number, x: number, y: number, floor: number, m: number) {
-  const [X, Y, spin] = toss(id * 3 + 99, a * 0.9, x, y - 20, floor, m, 1.1);
-  g.save();
-  g.globalAlpha = clamp01(1.3 - a);
-  g.translate(X, Y);
-  g.rotate(spin * 0.6);
-  skull(g, 0, 0, 1.2);
-  g.restore();
-}
-
-function tufts(g: G, id: number, a: number, x: number, y: number, floor: number, m: number) {
-  for (let i = 0; i < 6; i++) {
-    const [X, Y] = toss(id * 5 + i, a * 0.6, x, y, floor, m, 0.7);
-    g.globalAlpha = clamp01(1 - a);
-    line(g, '#4a3a55', 3, X, Y, X + 6, Y - 8, X + 2, Y - 14);
   }
 }
 
@@ -720,119 +964,111 @@ function bell(g: G, f: Fx, a: number, p: number, l: Layout, track: Track, huge: 
   }
 }
 
-/* ---------------- sacrifice shadow cast ---------------- */
-function shadow(g: G, f: Fx, a: number, p: number, l: Layout, m: number, track: Track) {
-  const W = l.W,
-    x = W * 0.32,
-    y = track.floor(0.32);
-  const pw = Math.max(1, Math.min(5, f.power));
-  const env = Math.sin(Math.PI * clamp01(p * 1.05));
-  // Dark radial rays behind the giant (drawn by the parent).
-  g.save();
-  g.globalAlpha = 0.35 * env;
-  g.translate(x, y - 180);
-  g.rotate(m * a * 0.5);
-  const rays = 8 + pw * 2;
-  for (let i = 0; i < rays; i++) {
-    g.rotate(tau / rays);
-    poly(g, i % 2 ? ink : red, 0, 0, -18, -W * 0.7, 18, -W * 0.7);
-  }
-  g.restore();
-  // Ground shockwave arcs.
-  for (let j = 0; j < 2 + Math.ceil(pw / 2); j++) {
-    const q = clamp01(p * 1.4 - j * 0.15);
-    if (q <= 0 || q >= 1) continue;
-    g.globalAlpha = (1 - q) * 0.9;
-    g.beginPath();
-    g.ellipse(x, y, 40 + q * W * 0.6 * (m ? 1 : 0.4), 10 + q * 26, 0, Math.PI, tau);
-    g.lineWidth = 6 * (1 - q) + 1;
-    g.strokeStyle = j % 2 ? ivory : red;
-    g.stroke();
-  }
-  // Embers rising off the giant.
-  const embers = 10 + pw * 4;
-  for (let i = 0; i < embers; i++) {
-    const u = hash(f.id + i);
-    const rise = ((a * (60 + 80 * hash(i + 3)) + u * 300) % 320) * (m ? 1 : 0.2);
-    const X = x + (u - 0.5) * 260 + Math.sin(a * 3 + i) * 12 * m,
-      Y = y - 20 - rise;
-    if (Y < 100) continue;
-    g.globalAlpha = env * (1 - rise / 320);
-    disc(g, X, Y, 2 + 2 * hash(i), i % 3 ? red : gold);
-  }
-  // Power pips: small runes orbiting, one per sacrificed soul.
-  g.globalAlpha = env;
-  for (let i = 0; i < pw; i++) {
-    const ang = (i / pw) * tau + a * 2 * m;
-    rune(g, 'Blood', x + Math.cos(ang) * 150, y - 200 + Math.sin(ang) * 40, 14);
-  }
-}
-
-/* ---------------- the rip: chain recovery ---------------- */
-function rip(g: G, f: Fx, a: number, p: number, l: Layout, m: number, track: Track) {
-  const W = l.W,
-    n = Math.max(1, f.power);
+/* ---------------- the rip: a sequenced chain release ---------------- */
+const debris: Piece[] = ['gear', 'tooth', 'confetti', 'confetti', 'gear', 'confetti', 'tooth', 'spring'];
+function rip(g: G, f: Fx, a: number, p: number, l: Layout, m: number, track: Track, plan: Release) {
+  const W = l.W;
   const hx = W * HERO + 34,
     hy = track.floor(HERO) - 96;
-  const span = Math.min(W * 0.66, 90 + n * 22);
-  // Phase 1 (0..0.25): whip snap; phase 2: links yank home; trophies burst.
-  const yank = m ? easeOut(clamp01((p - 0.08) / 0.5)) : 1;
-  const reach = span * (1 - yank);
-  // Snap wave down the chain.
-  if (reach > 4) {
-    const links = Math.min(42, Math.floor(reach / 15));
-    for (let i = 0; i <= links; i++) {
-      const u = i / Math.max(1, links);
-      const X = hx + reach * u;
-      const wave = m * Math.sin(u * 12 - a * 40) * 24 * (1 - p) * u;
-      const Y = hy + wave - u * 30;
-      g.globalAlpha = 1;
-      g.lineWidth = 5;
-      g.strokeStyle = ink;
-      g.beginPath();
-      g.ellipse(X, Y, 9, i % 2 ? 2.2 : 5.5, 0, 0, tau);
-      g.stroke();
-      g.lineWidth = 2.4;
-      g.strokeStyle = i % 2 ? red : gold;
-      g.stroke();
-    }
+  const vs = plan.victims;
+  const last = vs.length ? vs[vs.length - 1].delay : 0.12;
+  // The chain snaps taut through every victim, holds while they burst, then whips home.
+  const yank = m ? clamp01((a - last - 0.12) / 0.25) : clamp01((a - last - 0.12) / 0.01);
+  if (yank < 1 && vs.length) {
+    const pts: number[] = [hx, hy];
+    for (const v of vs) pts.push(v.x, v.y - 9);
+    const far = (1 - yank) * (pts.length / 2 - 1);
+    const snap = m ? Math.sin(a * 40) * 6 * (1 - clamp01(a / 0.2)) : 0;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.globalAlpha = 0.25 + 0.25 * (1 - yank);
+    trace(g, pts, far, red, 14, snap);
+    g.globalAlpha = 1;
+    trace(g, pts, far, ink, 7, snap);
+    trace(g, pts, far, red, 3.5, snap);
   }
-  // Trophies torn loose: each skull bursts where it hung, staggered by distance.
-  const skulls = Math.min(12, n);
-  for (let i = 0; i < skulls; i++) {
-    const u = (i + 1) / (skulls + 1);
-    const X = hx + span * u,
-      Y = track.floor(Math.min(0.98, X / W)) - 40 - (1 - u) * 56;
-    const t0 = 0.04 + (1 - u) * 0.22;
-    const b = a - t0;
-    if (b < 0) {
-      skull(g, X, Y, 0.8);
-      continue;
+  // Victims burst left to right into gears, teeth and red confetti.
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i];
+    const b = a - v.delay;
+    if (v.trophy >= 0) {
+      if (b < 0) {
+        g.save();
+        g.translate(v.x + (m ? Math.sin(a * 60 + i) * 1.5 : 0), v.y);
+        trophy(g, v.trophy, vs.length > 14 ? 0.68 : 0.8);
+        g.restore();
+        continue;
+      }
+      if (b < 0.1) star(g, v.x, v.y, 26 * (1 - b / 0.1) + 6, 8, i % 2 ? ivory : gold, f.id + i);
+    } else if (b < 0) continue;
+    // Foes killed by the rip burst via kill(); trophies get a confetti puff here.
+    if (v.trophy < 0) continue;
+    for (let j = 0; j < 7; j++) {
+      if (budget-- <= 0) break;
+      const seed = f.id * 41 + i * 9 + j;
+      const [X, Y, spin] = toss(seed, b, v.x, v.y, track.floor(Math.max(0, Math.min(0.99, v.x / W))), m, 0.7);
+      if (Y < 96) continue;
+      g.save();
+      g.globalAlpha = clamp01(1.3 - b);
+      g.translate(X, Y);
+      g.rotate(spin + j);
+      piece(g, debris[(i + j) % debris.length], 6 + 4 * hash(seed), j);
+      g.restore();
     }
-    if (b < 0.1) star(g, X, Y, 30 * (1 - b / 0.1) + 6, 8, ivory, f.id + i);
-    gibs(g, f.id * 41 + i, b, X, Y, Y + 50, m, 5, 0.75);
-    if (i % 3 === 2) shatter(g, { ...f, id: f.id * 7 + i }, b, clamp01(b / 0.9), X, Y, m, 0.5);
   }
   // Heroic rip arc behind the hero's hand.
-  g.globalAlpha = 1 - p;
-  const sweep = Math.min(1, p * 3);
+  g.globalAlpha = clamp01(1 - a / 0.5);
+  const sweep = Math.min(1, a * 6);
   g.lineCap = 'round';
   g.beginPath();
   g.arc(hx - 10, hy + 10, 70 + 40 * sweep, -2.6, -2.6 + 2.8 * sweep);
-  g.lineWidth = 16 * (1 - p);
+  g.lineWidth = 16 * (1 - a / 0.5);
   g.strokeStyle = red;
   g.stroke();
-  g.lineWidth = 6 * (1 - p);
-  g.strokeStyle = ivory;
-  g.stroke();
-  // Shock ring proportional to chain length.
-  const big = Math.min(1, n / 20);
-  g.globalAlpha = (1 - p) * 0.8;
-  disc(g, hx + span * 0.5, hy + 30, 30 + (180 + 260 * big) * easeOut(p) * (m ? 1 : 0.4), red, 5 * (1 - p) + 1);
-  if (n >= 10) {
-    g.globalAlpha = Math.sin(Math.PI * p);
-    rune(g, 'Blood', hx + span * 0.5, hy - 80 - 40 * p * m, 24 + 20 * big);
+  // The count-up: one tick per burst, capped at the chain cap.
+  if (plan.done > 0) {
+    const shown = Math.min(CHAIN_SHOWN, plan.done);
+    const since = a - vs[Math.min(vs.length, plan.done) - 1].delay;
+    const punch = m ? 1 + 0.35 * clamp01(1 - since / 0.08) : 1;
+    const fade = 1 - clamp01((a - last - 0.55) / 0.35);
+    const cx = Math.max(W * 0.3, Math.min(W * 0.7, (hx + (vs[vs.length - 1]?.x ?? hx)) / 2));
+    const cy = Math.max(150, hy - 120);
+    g.save();
+    g.globalAlpha = fade;
+    g.translate(cx, cy);
+    g.scale(punch, punch);
+    g.font = '900 72px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const text = 'RIP ×' + shown;
+    g.lineJoin = 'round';
+    g.lineWidth = 14;
+    g.strokeStyle = ink;
+    g.strokeText(text, 0, 4);
+    g.strokeText(text, 0, 0);
+    g.fillStyle = shown >= CHAIN_SHOWN ? gold : red;
+    g.fillText(text, 0, 0);
+    g.restore();
   }
+  void p;
+}
+
+/** Stroke a polyline through `pts` up to fractional segment `upto`, with a travelling wobble. */
+function trace(g: G, pts: number[], upto: number, c: string, w: number, wobble: number) {
+  const n = pts.length / 2 - 1;
+  if (upto <= 0 || n < 1) return;
+  g.strokeStyle = c;
+  g.lineWidth = w;
+  g.beginPath();
+  g.moveTo(pts[0], pts[1]);
+  for (let i = 1; i <= n; i++) {
+    const q = Math.min(1, upto - (i - 1));
+    if (q <= 0) break;
+    const x = pts[i * 2 - 2] + (pts[i * 2] - pts[i * 2 - 2]) * q,
+      y = pts[i * 2 - 1] + (pts[i * 2 + 1] - pts[i * 2 - 1]) * q + wobble * Math.sin(i * 1.9);
+    g.lineTo(x, y);
+  }
+  g.stroke();
 }
 
 /* ---------------- boss death ---------------- */
@@ -901,6 +1137,8 @@ function boss(g: G, f: Fx, a: number, p: number, l: Layout, m: number, track: Tr
     line(g, gold, 3, -14, -2, 14, -2);
     g.restore();
   }
+  // The halo pops off and rolls away like a hubcap.
+  hubcap(g, x, cy - 150, b, m, track, W, 34, -1);
   // Gold relic coins tumbling out.
   for (let i = 0; i < 10; i++) {
     const [X, Y, spin] = toss(f.id * 19 + i, b, x, cy, floor, m, 1.3);

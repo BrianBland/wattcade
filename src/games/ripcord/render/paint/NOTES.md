@@ -45,7 +45,7 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 | Bell yard | Antenna Roofs | bellyard: teal rain, sodium windows | roofs (MJ 01) + shipped near strip | roofs strip |
 | Kennel Line | Maglev Kennels | kennel: steel-blue, cyan strips | maglev (god ribcage far, MJ 15 mid) | guideway pylons, crate cars |
 | Red Quarter | Night Market | market: magenta neon | market (MJ 07, no god: a cavern) | shanty stacks, neon, lanterns |
-| Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (god spine far, MJ 16 mid) | pipes, girders, furnace mouths |
+| Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (MJ 16 hall + mj 04 god far, MJ 16 mid) | pipes, girders, furnace mouths |
 | Ossuary | Scrapyard | ossuary: rust/khaki, ash | scrapyard (Grok, god skull) | junk towers, magnet cranes |
 | Clockwork cathedral | The Heart | cathedral: crimson/violet biomech | heart (MJ 17 far + mid, indoor) | arcades, organ pipes, pods |
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
@@ -82,8 +82,10 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   share measured on the shipped files with paint.test.ts's rule (non-Heart plates under 0.2 %). The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
 - **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
-  needs an MJ image. The Bone Foundry's far plate is now mj 16's indoor hall, so the god is not in view there (it was
-  the Grok spine).
+  needs an MJ image. The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
+  hires.py SETS: hazed into the hall's smoke at its own height, lit orange from the molten floor by `under`), so the
+  god is in view in every outdoor-or-hall district but the Market and the Heart, and looms with the ride
+  (GOD_GROW) like the other god plates.
 - **Framing (v5b, wide camera)**: the plates compose to Camera's seam, `RunFrame.framing` (`horizonOf`, hires.ts):
   `horizonY` (where the city band's foot stands, 2.4 u above the floor) and `groundY` (the settled floor line), in
   stage art px; without a framing (harness, tests) 0.4 and 0.71 of the play area. The mid plate's foot sits

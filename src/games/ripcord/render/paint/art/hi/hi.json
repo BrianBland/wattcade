@@ -61,10 +61,13 @@
   "far-foundry-foundry": {
    "w": 2000,
    "h": 1120,
-   "god": null,
-   "horizon": "#d68649",
-   "red": 0.0002,
-   "bytes": 170572
+   "god": [
+    0.55,
+    0.46
+   ],
+   "horizon": "#d6874b",
+   "red": 0.00029,
+   "bytes": 208114
   },
   "mid-foundry-foundry": {
    "w": 2000,

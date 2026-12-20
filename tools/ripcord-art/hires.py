@@ -45,7 +45,8 @@ SETS = {
     'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'god': (0.3, 0.22)},
     'maglev': {'far': 'astra2/kennel-far.png', 'mid': 'astra2/kennel-mid.png', 'paste': (0.62, 0.42, 0.2, 0.5), 'god': (0.42, 0.24)},
     'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
-    'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'god': None},
+    # the dead god's carcass lies in the foundry hall, its ribs being cut for the furnaces (lit from the molten floor)
+    'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
     'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36), 'upscale': True},
     'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
 }

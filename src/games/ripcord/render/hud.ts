@@ -337,6 +337,8 @@ export function bannerOf(s: HudState): Banner | null {
 /* ------------------------------------------------------------------ drawing kit */
 
 let floorU = 0;
+/** A font size in design units, never under the floor (rounded up, so the floor never rounds below MIN_TEXT_PX). */
+const fontU = (size: number) => (Math.ceil(Math.max(size, floorU) * 10) / 10).toFixed(1);
 function label(
   g: G,
   text: string,
@@ -348,7 +350,7 @@ function label(
   align: CanvasTextAlign = 'center',
 ) {
   g.fillStyle = c;
-  g.font = '900 ' + Math.max(size, floorU).toFixed(1) + 'px system-ui, sans-serif';
+  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
   g.textAlign = align;
   g.textBaseline = 'middle';
   g.fillText(text.toUpperCase(), x, y, max);
@@ -379,7 +381,7 @@ function rhombus(g: G, x: number, y: number, a: number, b: number, c: string) {
   poly(g, c, x, y - b, x + a, y, x, y + b, x - a, y);
 }
 function wrap(g: G, text: string, max: number, size: number): string[] {
-  g.font = '900 ' + Math.max(size, floorU).toFixed(1) + 'px system-ui, sans-serif';
+  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
   const words = text.toUpperCase().split(/\s+/),
     out: string[] = [];
   let cur = '';
@@ -394,7 +396,7 @@ function wrap(g: G, text: string, max: number, size: number): string[] {
   return out;
 }
 const textW = (g: G, text: string, size: number) => {
-  g.font = '900 ' + Math.max(size, floorU).toFixed(1) + 'px system-ui, sans-serif';
+  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
   return g.measureText(text.toUpperCase()).width;
 };
 
@@ -1030,22 +1032,20 @@ export function dealOf(age: number, i: number, motion: number) {
 
 const inset = (r: Rect, d: number): Rect => ({ x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d });
 /**
- * A draft card's cyber-metal plate (v4: no cream mobile cards): ink edge, a rim in the card's colour, a lit steel
- * bevel over a dark one, a gunmetal face with a darker header band, hazard teeth in its corner and four rivets.
+ * A tray card's cyber-metal plate (v6, compact): ink edge, a rim in the card's colour, a lit steel bevel over a dark
+ * one, a gunmetal face, hazard teeth in its top corner and two rivets.
  */
 function metalPlate(g: G, r: Rect, rim: string, lit: boolean) {
-  panel(g, r, IRON[0], 14);
-  panel(g, inset(r, 2), rim, 13);
-  panel(g, inset(r, 5), IRON[0], 11);
-  panel(g, { x: r.x + 5, y: r.y + 5, w: r.w - 11, h: r.h - 11 }, IRON[5], 11);
-  panel(g, inset(r, 7), lit ? '#1c2532' : IRON[2], 9);
-  g.fillStyle = IRON[1];
-  g.fillRect(r.x + 16, r.y + 8, r.w - 24, 34);
-  const hx = r.x + r.w - 78;
-  for (let k = 0; k < 5; k++) poly(g, k % 2 ? IRON[0] : HAZARD, hx + k * 9, r.y + 8, hx + k * 9 + 9, r.y + 8, hx + k * 9, r.y + 17, hx + k * 9 - 9, r.y + 17);
-  for (const [x, y] of [[r.x + 14, r.y + r.h - 14], [r.x + r.w - 14, r.y + r.h - 14], [r.x + 14, r.y + 52], [r.x + r.w - 14, r.y + 52]]) {
-    disc(g, x, y, 3.5, IRON[0]);
-    disc(g, x - 0.5, y - 0.5, 2.5, STEEL[2]);
+  panel(g, r, IRON[0], 12);
+  panel(g, inset(r, 2), rim, 11);
+  panel(g, inset(r, 4), IRON[0], 10);
+  panel(g, { x: r.x + 4, y: r.y + 4, w: r.w - 9, h: r.h - 9 }, IRON[5], 10);
+  panel(g, inset(r, 6), lit ? '#1c2532' : IRON[2], 8);
+  const hx = r.x + r.w - 54;
+  for (let k = 0; k < 4; k++) poly(g, k % 2 ? IRON[0] : HAZARD, hx + k * 8, r.y + 6, hx + k * 8 + 8, r.y + 6, hx + k * 8, r.y + 13, hx + k * 8 - 8, r.y + 13);
+  for (const [x, y] of [[r.x + 12, r.y + r.h - 12], [r.x + r.w - 12, r.y + r.h - 12]]) {
+    disc(g, x, y, 3, IRON[0]);
+    disc(g, x - 0.5, y - 0.5, 2, STEEL[2]);
   }
 }
 
@@ -1053,43 +1053,86 @@ function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
   const rim = rarity >= 3 ? gold : family ? colorOf(family) : STEEL[2];
   metalPlate(g, r, rim, false);
   const cx = r.x + r.w / 2,
-    cy = r.y + r.h / 2;
+    cy = r.y + r.h / 2,
+    m = Math.min(r.w, r.h);
   // A hazard band across the back and the family's sigil in a socket (a draft card, face down).
-  for (let x = r.x + 10; x < r.x + r.w - 18; x += 16) poly(g, HAZARD, x, cy + 12, x + 8, cy + 12, x + 16, cy - 12, x + 8, cy - 12);
-  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2, IRON[0]);
-  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, IRON[3]);
-  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, rim, 2);
-  if (!family || !drawSigil(g, family, cx, cy, Math.min(r.w, r.h) * 0.36)) rhombus(g, cx, cy, r.w * 0.08, r.h * 0.08, rim);
+  for (let x = r.x + 10; x < r.x + r.w - 18; x += 16) poly(g, HAZARD, x, cy + 8, x + 6, cy + 8, x + 12, cy - 8, x + 6, cy - 8);
+  disc(g, cx, cy, m * 0.3, IRON[0]);
+  disc(g, cx, cy, m * 0.3 - 3, IRON[3]);
+  disc(g, cx, cy, m * 0.3 - 3, rim, 2);
+  if (!family || !drawSigil(g, family, cx, cy, m * 0.5)) rhombus(g, cx, cy, m * 0.12, m * 0.12, rim);
 }
 
-function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {
-  const top = l.world.top,
-    bottom = l.world.bottom;
+/** Card face: badge, the direction to press, the name and one line of what it does (two in portrait's taller card). */
+function cardFace(g: G, r: Rect, card: OfferView['options'][number], dir: 'left' | 'up' | 'right', chosen: boolean, left: number, span: number, portrait: boolean) {
+  const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : STEEL[2];
+  if (chosen) panel(g, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, HAZARD, 14);
+  metalPlate(g, r, rim, chosen);
+  const timer = chosen && span > 0;
+  const tr = 13,
+    tx = r.x + r.w - 10 - tr,
+    ty = r.y + 14 + tr;
+  if (timer) {
+    disc(g, tx, ty, tr + 3, IRON[0]);
+    arc(g, tx, ty, tr, left / span, HAZARD, 3);
+    label(g, String(Math.max(0, Math.ceil(left))), tx, ty + 1, 16, ivory, 2 * tr);
+  }
+  const meta = { family: card.family, name: card.name, rarity: card.rarity };
+  const dirText = ARROW[dir] + ' ' + dir;
+  if (!portrait) {
+    const bx = r.x + 44,
+      by = r.y + r.h / 2;
+    disc(g, bx, by, 32, IRON[0]);
+    drawBadge(g, card.icon, bx, by, 28, meta);
+    const x = r.x + 84,
+      max = r.x + r.w - 12 - x;
+    label(g, dirText, x, r.y + 22, 15, chosen ? HAZARD : STEEL[3], max - (timer ? 2 * tr + 8 : 0), 'left');
+    inked(g, card.name, x, r.y + 48, 21, ivory, max, 'left');
+    label(g, wrap(g, card.short, 1e6, 15)[0] ?? '', x, r.y + 73, 15, STEEL[3], max, 'left');
+    return;
+  }
+  const bx = r.x + 34,
+    by = r.y + 38;
+  disc(g, bx, by, 26, IRON[0]);
+  drawBadge(g, card.icon, bx, by, 23, meta);
+  label(g, dirText, r.x + 66, r.y + 26, 15, chosen ? HAZARD : STEEL[3], r.w - 70 - (timer ? 2 * tr + 12 : 0), 'left');
+  inked(g, card.name, r.x + r.w / 2, r.y + 80, 19, ivory, r.w - 16);
+  label(g, wrap(g, card.short, 1e6, 14)[0] ?? '', r.x + r.w / 2, r.y + 106, 14, STEEL[3], r.w - 16);
+}
+
+/**
+ * The card tray (v6): the offer deals out of the reel cabinet into compact cards docked at the top of the play band.
+ * The world under and round them stays fully lit (no veil: the hero keeps fighting below). Only the tray's own rail is
+ * shaded, so its title reads over a bright sky.
+ */
+function offerTray(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {
   const age = o.at === undefined ? DEAL_S : Math.max(0, s.t - o.at);
   const dealt = age >= DEAL_S || !motion;
-  g.save();
-  g.globalAlpha = Math.min(1, age / 0.15);
-  g.fillStyle = 'rgba(5,7,10,0.84)';
-  g.fillRect(0, top, l.W, bottom - top);
-  g.restore();
   const n = Math.min(3, o.options.length);
   const rects = l.choicesFor(n),
     dirs = offerDirections(n);
-  label(g, OFFER_TITLE[o.kind] ?? 'Choose', l.W / 2, l.offerTitle.y + l.offerTitle.h / 2, 34, gold, l.offerTitle.w);
-  const left = Math.max(0, Math.ceil(o.until - s.t));
+  const span = o.at === undefined ? 0 : o.until - o.at;
+  const left = Math.max(0, o.until - s.t);
+  // The rail: steps in over three frames (no fade from black), never wider than the tray.
+  const k = motion ? Math.min(1, Math.ceil((age / 0.1) * 3) / 3) : 1;
+  g.save();
+  g.globalAlpha = k * 0.62;
+  panel(g, l.tray, IRON[0], 12);
+  g.globalAlpha = k;
+  inked(g, OFFER_TITLE[o.kind] ?? 'Choose', l.offerTitle.x + 4, l.offerTitle.y + l.offerTitle.h / 2, 20, gold, l.offerTitle.w - 4, 'left');
+  label(g, n >= 3 ? 'Tap or ← ↑ →' : 'Tap or ← →', l.offerHint.x + l.offerHint.w - 4, l.offerHint.y + l.offerHint.h / 2, 15, ivory, l.offerHint.w - 4, 'right');
+  g.restore();
   // The deal starts from the reel cabinet in the deck.
   const from = { x: l.cabinet.x + l.cabinet.w / 2, y: l.cabinet.y + l.cabinet.h / 2 };
   rects.forEach((r, i) => {
-    const card = o.options[i],
-      chosen = i === o.preselect;
+    const card = o.options[i];
     const d = dealOf(age, i, motion);
     if (d.alpha <= 0) return;
-    const k = easeOutBack(d.fly);
-    const cx = from.x + (r.x + r.w / 2 - from.x) * k,
-      cy = from.y + (r.y + r.h / 2 - from.y) * k;
+    const e = easeOutBack(d.fly);
+    const cx = from.x + (r.x + r.w / 2 - from.x) * e,
+      cy = from.y + (r.y + r.h / 2 - from.y) * e;
     const sc = 0.25 + 0.75 * Math.min(1, d.fly * 1.2);
     const spin = (1 - d.fly) * (i - (n - 1) / 2) * 0.6;
-    const face = d.flip >= 0.5;
     const sx = Math.max(0.02, Math.abs(Math.cos(d.flip * Math.PI)));
     g.save();
     g.globalAlpha *= d.alpha;
@@ -1097,44 +1140,17 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
     g.rotate(spin);
     g.scale(sc * sx, sc);
     g.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
-    if (!face) {
-      cardBack(g, r, card.family, card.rarity);
-      g.restore();
-      return;
-    }
-    const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : STEEL[2];
-    if (chosen && dealt) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, HAZARD, 16);
-    metalPlate(g, r, rim, chosen && dealt);
-    label(g, ARROW[dirs[i]] + '  ' + dirs[i], r.x + 20, r.y + 26, 18, chosen && dealt ? HAZARD : STEEL[3], r.w - 110, 'left');
-    if (chosen && dealt) {
-      const ax = r.x + r.w - 30,
-        ay = r.y + 28;
-      disc(g, ax, ay, 18, IRON[0]);
-      arc(g, ax, ay, 15, left / 16, HAZARD, 4);
-      label(g, String(left), ax, ay + 1, 18, ivory, 30);
-    }
-    disc(g, r.x + r.w / 2, r.y + 92, 40, IRON[0]);
-    drawBadge(g, card.icon, r.x + r.w / 2, r.y + 92, 36, { family: card.family, name: card.name, rarity: card.rarity });
-    inked(g, card.name, r.x + r.w / 2, r.y + 150, 26, ivory, r.w - 24);
-    wrap(g, card.short, r.w - 28, 18)
-      .slice(0, 3)
-      .forEach((ln, k2) => label(g, ln, r.x + r.w / 2, r.y + 184 + k2 * 23, 18, STEEL[3], r.w - 24));
-    // A glint as each card turns face up (steel, small: the card only).
-    if (d.flip < 1 && motion) {
-      g.globalAlpha *= 0.6 * (1 - d.flip);
-      panel(g, r, STEEL[4], 14);
+    if (d.flip < 0.5) cardBack(g, r, card.family, card.rarity);
+    else {
+      cardFace(g, r, card, dirs[i], i === o.preselect && dealt, left, span, l.portrait);
+      // A glint as each card turns face up (steel, small: the card only).
+      if (d.flip < 1 && motion) {
+        g.globalAlpha *= 0.6 * (1 - d.flip);
+        panel(g, r, STEEL[4], 12);
+      }
     }
     g.restore();
   });
-  label(
-    g,
-    n >= 3 ? 'Tap a card or press ← ↑ →' : 'Tap a card or press ← →',
-    l.W / 2,
-    l.offerHint.y + l.offerHint.h / 2,
-    18,
-    ivory,
-    l.offerHint.w,
-  );
 }
 
 /* ------------------------------------------------------------------ the hanged beat */
@@ -1253,12 +1269,10 @@ export function overlay(g: G, state: State, l: Layout, _power: number, motion: n
   const offer = offerOf(s);
   topBar(g, s, l, offer ? null : chip, motion);
   deckBand(g, s, l, motion);
-  if (offer) {
-    offerPanel(g, s, offer, l, motion);
-    return;
-  }
   focus(g, s, l);
   deckWash(g, s, l, motion);
   drawReelWorld(g, s, l, motion, world?.hero ?? null);
+  // The tray floats over the running world; the stakes' titles stay on top of it.
+  if (offer) offerTray(g, s, offer, l, motion);
   deathTitle(g, s, l, motion);
 }

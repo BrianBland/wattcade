@@ -39,12 +39,17 @@ function cabinet(x: number, y: number, winW: number, winH: number, gap: number, 
   return { box, windows, reels, slots };
 }
 
-/** Offer cards: left / up / right for three options, left / right for two, centred. */
-function cards(W: number, top: number, bottom: number, portrait: boolean) {
-  const w = portrait ? 220 : 300,
-    h = portrait ? 290 : 250,
-    gap = portrait ? 14 : 24;
-  const y = Math.round(top + Math.max(56, (bottom - top - h) / 2 + 12));
+/** The card tray's title row over its cards (design units). */
+export const TRAY_HEAD = 30;
+/**
+ * The card tray (v6): compact cards docked at the top of the play band, over the skyline, so the world under them stays
+ * lit and the hero keeps fighting below. Left / up / right for three options, left / right for two, centred.
+ */
+function cards(W: number, top: number, portrait: boolean) {
+  const gap = portrait ? 10 : 14;
+  const w = Math.floor(Math.min(portrait ? 232 : 300, (W - 2 * PAD - 2 * gap) / 3)),
+    h = portrait ? 128 : 92;
+  const y = Math.round(top + 6 + TRAY_HEAD);
   return (n: number) => {
     const total = n * w + (n - 1) * gap,
       x0 = (W - total) / 2;
@@ -115,8 +120,10 @@ export function layout(width: number, height: number, insets: Insets) {
   const ground = worldH - 205 - (worldH - 580) * 0.24;
   const header = rect(0, 0, W, top - STRIP),
     deck = rect(0, deckTop, W, deckH);
-  const choicesFor = cards(W, top, deckTop, portrait);
+  const choicesFor = cards(W, top, portrait);
   const choices = choicesFor(3);
+  const trayW = choices[2].x + choices[2].w - choices[0].x,
+    headY = choices[0].y - TRAY_HEAD;
   return {
     W,
     H,
@@ -153,8 +160,11 @@ export function layout(width: number, height: number, insets: Insets) {
     castLabel,
     choices,
     choicesFor,
-    offerTitle: rect(W / 2 - 300, choices[0].y - 52, 600, 40),
-    offerHint: rect(W / 2 - 300, choices[0].y + choices[0].h + 12, 600, 32),
+    /** The tray's title (left of its head row) and its key hint (right). */
+    offerTitle: rect(choices[0].x, headY, Math.round(trayW * 0.56), TRAY_HEAD - 4),
+    offerHint: rect(choices[0].x + Math.round(trayW * 0.56) + 8, headY, trayW - Math.round(trayW * 0.56) - 8, TRAY_HEAD - 4),
+    /** Everything the open tray covers: its head row and cards (the world shows round it). */
+    tray: rect(choices[0].x - 6, headY - 4, trayW + 12, TRAY_HEAD + choices[0].h + 10),
     /** Share of the screen above the shell HUD that the game's own chrome covers (both bands). */
     chrome: (top + deckH) / H,
   };

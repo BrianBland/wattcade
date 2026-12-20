@@ -20,6 +20,8 @@ const SIZES = [
 type Text = { text: string; px: number; x: number; y: number };
 function recorder(base: number) {
   const texts: Text[] = [];
+  /** Every fillRect in CSS px (to catch a full-screen veil). */
+  const fills: Rect[] = [];
   let m = { a: base, d: base, e: 0, f: 0 };
   const stack: (typeof m)[] = [];
   const state: Record<string, unknown> = { font: '10px sans-serif', globalAlpha: 1 };
@@ -36,6 +38,9 @@ function recorder(base: number) {
       const size = Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 0);
       texts.push({ text, px: size * Math.min(m.a, m.d), x: m.e + m.a * x, y: m.f + m.d * y });
     },
+    fillRect: (x: number, y: number, w: number, h: number) => {
+      if (Number(state.globalAlpha) > 0) fills.push({ x: m.e + m.a * x, y: m.f + m.d * y, w: m.a * w, h: m.d * h });
+    },
     measureText: (text: string) => ({
       width: text.length * Number(/([\d.]+)px/.exec(String(state.font))?.[1] ?? 10) * 0.6,
     }),
@@ -46,7 +51,7 @@ function recorder(base: number) {
     get: (t, k: string) => (k in api ? api[k] : k in t ? t[k] : () => {}),
     set: (t, k: string, v) => ((t[k] = v), true),
   }) as unknown as CanvasRenderingContext2D;
-  return { g, texts };
+  return { g, texts, fills };
 }
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -204,6 +209,27 @@ describe('RIPCORD HUD layout', () => {
               ...cards,
             }),
           ).toEqual([]);
+        }
+      });
+      it('docks the card tray over the skyline: the world stays lit and the standing hero clear', () => {
+        const band = (l.world.bottom - l.world.top) * l.scale;
+        // The tray sits inside the world band, above where the hero stands (about 1/6 of the play height tall).
+        expect(l.tray.y).toBeGreaterThanOrEqual(l.world.top);
+        expect(l.tray.y + l.tray.h).toBeLessThan(l.ground - (l.world.bottom - l.world.top) / 6 - 8);
+        expect(l.tray.h * l.scale).toBeLessThan(0.4 * band);
+        for (const r of [...l.choicesFor(3), ...l.choicesFor(2), l.offerTitle, l.offerHint]) {
+          expect(r.x).toBeGreaterThanOrEqual(l.tray.x);
+          expect(r.y + r.h).toBeLessThanOrEqual(l.tray.y + l.tray.h);
+        }
+        // With an offer open, nothing fills the world band (v5b drew a 0.84-black veil over all of it).
+        const { g, texts, fills } = recorder(l.scale);
+        overlay(g, offer3(snaps[2]), l, 212, 1, null);
+        expect(texts.some((t) => t.text === 'CHOOSE A RELIC')).toBe(true); // positive baseline: the tray drew
+        const top = l.world.top * l.scale,
+          bottom = l.world.bottom * l.scale;
+        for (const f of fills) {
+          const cover = Math.max(0, Math.min(bottom, f.y + f.h) - Math.max(top, f.y)) * Math.min(f.w, l.W * l.scale);
+          expect(cover, 'a fill over the world band').toBeLessThan(0.25 * band * l.W * l.scale);
         }
       });
       it('keeps every touch target at least 44 CSS px', () => {

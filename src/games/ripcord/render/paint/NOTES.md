@@ -82,7 +82,9 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   share measured on the shipped files with paint.test.ts's rule (non-Heart plates under 0.2 %). The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
 - **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
-  needs an MJ image. The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
+  needs an MJ image. v5b: the god's skull is its landmark, so its junk band draws at `midScale` 0.62 (hi.json mid
+  `scale`, read by `midPlace`) and stays under the skull's jaw at the wide camera, and its sky cools to slate above
+  the rust horizon (SETS `cool`). The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
   hires.py SETS: hazed into the hall's smoke at its own height, lit orange from the molten floor by `under`), so the
   god is in view in every outdoor-or-hall district but the Market and the Heart, and looms with the ride
   (GOD_GROW) like the other god plates.

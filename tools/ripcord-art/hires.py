@@ -47,7 +47,10 @@ SETS = {
     'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
     # the dead god's carcass lies in the foundry hall, its ribs being cut for the furnaces (lit from the molten floor)
     'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
-    'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36), 'upscale': True},
+    # the Scrapyard (no MJ art yet): the god's skull is the landmark, so the junk band is drawn low (midScale) and the
+    # sky over the rust horizon cools to slate (the complement the brief asks for)
+    'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36), 'upscale': True,
+                  'midScale': 0.62, 'cool': ('#3c5462', 0.55, 0.5)},
     'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
 }
 # What each district shows (paint/art.ts HOME): the roofs serve the Antenna Roofs and Daybreak.
@@ -297,6 +300,14 @@ def far_source(src, spec):
     rgb = load(os.path.join(src, spec['far']))
     if spec.get('upscale') and rgb.shape[0] < H:
         rgb = upscale(rgb, H)
+    if 'cool' in spec:
+        # a cool sky over a warm horizon: the upper plate takes a slate tint, fading out by `reach` of its height
+        col, k, reach = spec['cool']
+        yy = np.linspace(0, 1, rgb.shape[0])[:, None, None]
+        w = k * (1 - smooth(0.0, reach, yy))
+        L = luma(rgb)[..., None]
+        tint = hexrgb(col) * (L / max(1e-3, float(luma(hexrgb(col)))))
+        rgb = np.clip(rgb * (1 - w) + np.clip(tint, 0, 1) * w, 0, 1)
     if 'paste' in spec:
         # the dead god (mj 04) over the far city, hazed into its air so he sits behind the skyline's glow
         scale, gx, gy, haze = spec['paste']
@@ -412,7 +423,7 @@ def main():
         fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255
         ms_im = np.asarray(Image.open(os.path.join(o.out, mkey + '.webp')).convert('RGBA'), dtype=np.float32) / 255
         meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'bytes': fs}
-        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
+        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'scale': spec.get('midScale', 1), 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]
             meta_m['top'] = int(rows[0]) if len(rows) else 0

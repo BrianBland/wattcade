@@ -45,7 +45,7 @@ describe('hi-res plates', () => {
           expect(p.bottom, k).toBeLessThan(hz.ground);
           // the plate's roofs are in view (at most its top 22 %, mostly the keyed sky over them, is cut)
           expect(p.y0, k).toBeGreaterThanOrEqual(-p.H * 0.22);
-          expect(p.H, k).toBeGreaterThanOrEqual(ph * 0.55 - 1e-6);
+          expect(p.H, k).toBeGreaterThanOrEqual(ph * 0.55 * (m.scale ?? 1) - 1e-6);
         }
       }
     }

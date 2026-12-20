@@ -14,7 +14,7 @@ import { gradeOf } from './values';
 import { makeCanvas, mix, mod, release, rgb, type Canvas, type G } from './kit';
 import { rng } from './kit';
 
-export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; base?: string; red: number; bytes: number };
+export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; scale?: number; base?: string; red: number; bytes: number };
 export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate> };
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.
@@ -320,7 +320,8 @@ export const MID_FOOT = 0.55;
 export const MID_TALL = 1.22;
 export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = horizonOf(ph)) {
   const foot = hz.horizon + (hz.ground - hz.horizon) * MID_FOOT;
-  const H = Math.max(ph * 0.55, Math.min(ph * 0.95, foot * MID_TALL));
+  // a set may draw its city smaller (`scale`, hires.py SETS midScale: the Scrapyard's junk band stays under the skull)
+  const H = Math.max(ph * 0.55, Math.min(ph * 0.95, foot * MID_TALL)) * (m.scale ?? 1);
   const bottom = foot + camY * 0.26;
   return { W: (m.w * H) / m.h, H, y0: bottom - H, bottom };
 }

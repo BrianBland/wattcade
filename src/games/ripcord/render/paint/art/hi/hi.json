@@ -85,14 +85,15 @@
     0.5,
     0.36
    ],
-   "horizon": "#1d1e1a",
+   "horizon": "#1e1f1b",
    "red": 1e-05,
-   "bytes": 230944
+   "bytes": 222846
   },
   "mid-scrapyard-ossuary": {
    "w": 1991,
    "h": 1120,
    "keyed": true,
+   "scale": 0.62,
    "red": 0.00051,
    "bytes": 305144,
    "top": 392,

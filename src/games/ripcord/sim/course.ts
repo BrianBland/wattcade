@@ -42,7 +42,7 @@ type Room = {
 // Today's twelve-minute cathedral, one 60 s stage per room. `pace` is today's band through the
 // ride's legacy table (tempo = pace, threshold = fight, under = chase).
 const cathedral: readonly Room[] = [
-  { name: 'Bell yard', piece: 'bellyard', faction: 'Siren', rows: [[0, 'easy', 'Wake the bells']] },
+  { name: 'Antenna Roofs', piece: 'bellyard', faction: 'Siren', rows: [[0, 'easy', 'Signal up']] },
   {
     name: 'Puppet march',
     piece: 'rooftops',
@@ -53,7 +53,7 @@ const cathedral: readonly Room[] = [
     ],
   },
   {
-    name: 'Kennel car',
+    name: 'Kennel train',
     piece: 'kennel',
     faction: 'Maw',
     trialAt: 30,
@@ -64,18 +64,18 @@ const cathedral: readonly Room[] = [
     ],
   },
   {
-    name: 'Red market',
+    name: 'Night market',
     piece: 'market',
     faction: 'Volt',
     draftAt: 3,
     offer: 'mutation',
     rows: [
-      [0, 'warm', 'Red market'],
+      [0, 'warm', 'Night market'],
       [37, 'tempo', 'Gate climb'],
     ],
   },
   {
-    name: 'Shield line',
+    name: 'Riot line',
     piece: 'procession',
     faction: 'Maw',
     trialAt: 14,
@@ -93,35 +93,35 @@ const cathedral: readonly Room[] = [
     rows: [[0, 'easy', 'Bone ferry']],
   },
   {
-    name: 'Mirror hall',
+    name: 'Holo hall',
     piece: 'mirror',
     faction: 'Volt',
     trialAt: 30,
     rows: [
-      [0, 'tempo', 'Mirrors'],
+      [0, 'tempo', 'Holo panels'],
       [20, 'spin', 'Twin blades'],
       [50, 'tempo', 'Broken glass'],
     ],
   },
   {
-    name: 'Bell foundry',
+    name: 'Crane foundry',
     piece: 'foundry',
     faction: 'Siren',
     rows: [
       [0, 'grind', 'Iron ascent'],
-      [45, 'grind', 'Sealed relic', 'seal'],
+      [45, 'grind', 'Sealed core', 'seal'],
     ],
   },
   {
-    name: 'Procession',
+    name: 'Cult march',
     piece: 'censer',
     faction: 'Maw',
     draftAt: 7,
     offer: 'legendary',
-    rows: [[0, 'easy', 'Procession']],
+    rows: [[0, 'easy', 'Cult march']],
   },
   {
-    name: 'Archbishop',
+    name: 'War Temple',
     piece: 'archbishop',
     faction: 'Siren',
     boss: 'archbishop',
@@ -129,7 +129,7 @@ const cathedral: readonly Room[] = [
     rows: [
       [0, 'under', 'Pursuit'],
       [23, 'threshold', 'Siege'],
-      [50, 'tempo', 'Cross the nave'],
+      [50, 'tempo', 'Cross the spine'],
     ],
   },
   {
@@ -201,11 +201,11 @@ export function makeCourse(list: readonly Stage[]): Course {
 type PieceDef = { arch: ArchetypeId; name: string; faction: Soul; words: Partial<Record<Role, string>> };
 /** Set pieces (audit §4.2): the archetype each one rides, its title and its segment labels. */
 export const PIECES: Readonly<Record<SetPieceId, PieceDef>> = {
-  bellyard: { arch: 'easy', name: 'Bell yard', faction: 'Siren', words: { main: 'Wake the bells' } },
-  procession: { arch: 'threshold', name: 'Shield line', faction: 'Maw', words: { on: 'Split shields', float: 'Regroup' } },
-  kennel: { arch: 'spin', name: 'Kennel car', faction: 'Maw', words: { main: 'Outrun the cages' } },
-  foundry: { arch: 'grind', name: 'Bell foundry', faction: 'Siren', words: { main: 'Swing the bell' } },
-  organ: { arch: 'vo2', name: 'Organ battery', faction: 'Blood', words: { on: 'Charge a pipe', off: 'Pipes fire' } },
+  bellyard: { arch: 'easy', name: 'Antenna Roofs', faction: 'Siren', words: { main: 'Signal up' } },
+  procession: { arch: 'threshold', name: 'Riot line', faction: 'Maw', words: { on: 'Split shields', float: 'Regroup' } },
+  kennel: { arch: 'spin', name: 'Kennel train', faction: 'Maw', words: { main: 'Outrun the crates' } },
+  foundry: { arch: 'grind', name: 'Crane foundry', faction: 'Siren', words: { main: 'Swing the crane' } },
+  organ: { arch: 'vo2', name: 'Coil battery', faction: 'Blood', words: { on: 'Charge a coil', off: 'Coils fire' } },
   rooftops: { arch: 'sprint-ladder', name: 'Rooftops', faction: 'Blood', words: { go: 'Leap', float: 'Land' } },
   counterweight: {
     arch: 'over-under',
@@ -214,17 +214,17 @@ export const PIECES: Readonly<Record<SetPieceId, PieceDef>> = {
     words: { over: 'Haul a floor', under: 'Hold the line' },
   },
   ferry: { arch: 'easy', name: 'Bone ferry', faction: 'Blood', words: { main: 'Bone ferry' } },
-  market: { arch: 'easy', name: 'Red market', faction: 'Volt', words: { main: 'Red market' } },
-  mirror: { arch: 'tempo', name: 'Mirror hall', faction: 'Volt', words: { main: 'Shatter mirrors' } },
-  censer: { arch: 'pyramid', name: 'Giant censer', faction: 'Maw', words: { step: 'Pump the censer' } },
-  nave: { arch: 'ramp', name: 'Collapsing nave', faction: 'Blood', words: { main: 'Outrun the masonry' } },
-  choir: { arch: 'tempo', name: 'Choir loft', faction: 'Siren', words: { main: 'Hold the note' } },
+  market: { arch: 'easy', name: 'Night market', faction: 'Volt', words: { main: 'Night market' } },
+  mirror: { arch: 'tempo', name: 'Holo hall', faction: 'Volt', words: { main: 'Smash the holos' } },
+  censer: { arch: 'pyramid', name: 'Piston pump', faction: 'Maw', words: { step: 'Pump the piston' } },
+  nave: { arch: 'ramp', name: 'Collapsing spine', faction: 'Blood', words: { main: 'Outrun the scrap' } },
+  choir: { arch: 'tempo', name: 'Signal mast', faction: 'Siren', words: { main: 'Hold the signal' } },
   elite: { arch: 'threshold', name: 'Elite', faction: 'Maw', words: { on: 'Break the guard' } },
   archbishop: {
     arch: 'over-under',
-    name: 'Archbishop',
+    name: 'War Temple',
     faction: 'Siren',
-    words: { over: 'Break the knees', under: 'Hold the line' },
+    words: { over: 'Break its legs', under: 'Hold the line' },
   },
   escape: { arch: 'easy', name: 'Daybreak', faction: 'Volt', words: { main: 'Daybreak' } },
 };
@@ -238,7 +238,7 @@ const ROLE: Record<Role, string> = {
   under: 'Under',
   step: '',
 };
-const STEP_WORDS = ['Swing low', 'Swing higher', 'Top of the arc', 'Swing back'];
+const STEP_WORDS = ['Pump low', 'Pump higher', 'Top stroke', 'Ease back'];
 /** Pieces with their own look in render/scene.ts; others wear their district's theme. */
 const LOOKS: ReadonlySet<SetPieceId> = new Set<SetPieceId>([
   'bellyard',
@@ -410,9 +410,9 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
   const yard = { name: 'Bell yard', theme: 'bellyard' as SetPieceId, faction: 'Siren' as Soul, index: 0 };
   const entry: Draft[] = [
     make('bellyard', yard, timing),
-    make('bellyard', yard, timing, { arch: 'warm', name: 'Bell ropes', words: { main: 'Ring the bells' } }),
+    make('bellyard', yard, timing, { arch: 'warm', name: 'Antenna climb', words: { main: 'Climb the masts' } }),
     make('procession', yard, timing, { arch: 'tempo', name: 'Shield drill', words: { main: 'Shield drill' } }),
-    make('bellyard', yard, timing, { arch: 'warm', name: 'Bell tower', words: { main: 'Climb the tower' } }),
+    make('bellyard', yard, timing, { arch: 'warm', name: 'Relay tower', words: { main: 'Climb the tower' } }),
     make('kennel', yard, timing),
   ].slice(0, plan.entry);
   if (plan.entry === 3) [entry[1], entry[2]] = [entry[2], entry[1]];
@@ -457,7 +457,7 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
           name: ELITE_NAMES[d.boss],
           arch: boss ? 'over-under' : undefined,
           parts: boss ? undefined : [{ len: 60, pace: 'threshold', role: 'on' }],
-          surge: boss ? ['boss', 'Bring it down'] : ['seal', 'Sealed relic'],
+          surge: boss ? ['boss', 'Bring it down'] : ['seal', 'Sealed core'],
         });
         end.faction = d.faction;
         end.boss = d.boss;
@@ -495,13 +495,13 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
   // The Archbishop's last stand: a breath in the organ loft, the pipes, then the final chase.
   const cathedral = { name: 'Cathedral', theme: 'archbishop' as SetPieceId, index: plan.kinds.length };
   const finale = make('archbishop', cathedral, timing, {
-    name: 'Organ loft',
+    name: 'The Heart',
     parts: [
       { len: 30, pace: 'float', role: 'float' },
       { len: 15, pace: 'vo2on', role: 'on' },
       { len: 15, pace: 'under', role: 'under' },
     ],
-    words: { float: 'Climb to the organ', on: 'Organ pipes' },
+    words: { float: 'Into the heart', on: 'Heart guns' },
     surge: ['boss', 'Final chase'],
   });
   finale.boss = 'archbishop';

@@ -374,7 +374,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       dead = true;
       host.score(2000);
       host.effect('boss', 0.81, 6, undefined, undefined, { weight: 3 });
-      host.say('Archbishop slain', 3);
+      host.say('War Temple slain', 3);
       host.emit('boss');
     }
   }

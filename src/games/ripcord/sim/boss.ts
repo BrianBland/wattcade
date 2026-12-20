@@ -71,24 +71,24 @@ const paceToPhase: Partial<Record<Pace, BossPhase>> = {
   sprint: 'chase',
 };
 export const bossNames: Record<BossId, string> = {
-  archbishop: 'Archbishop',
+  archbishop: 'War Temple',
   kennelmaster: 'Kennelmaster',
-  'ossuary-queen': 'Ossuary Queen',
-  'foundry-abbot': 'Foundry Abbot',
-  'market-saint': 'Market Saint',
+  'ossuary-queen': 'The Scrap Queen',
+  'foundry-abbot': 'The Foreman',
+  'market-saint': 'The Broker',
 };
 /** Elite verbs per phase and the scar each leaves if it limps away. */
 const elites: Record<Exclude<BossId, 'archbishop'>, { verbs: [string, string]; scar: [string, string] }> = {
   kennelmaster: { verbs: ['Whip crack', 'Hounds loose'], scar: ['torn whip', 'lost hounds'] },
-  'ossuary-queen': { verbs: ['Bone throne', 'Throne rises'], scar: ['cracked crown', 'broken throne'] },
+  'ossuary-queen': { verbs: ['Scrap throne', 'Throne rises'], scar: ['cracked crown', 'broken throne'] },
   'foundry-abbot': { verbs: ['Furnace belly', 'Molten'], scar: ['cold furnace', 'split belly'] },
-  'market-saint': { verbs: ['Scales tip', 'Four hands'], scar: ['bent scale', 'two hands'] },
+  'market-saint': { verbs: ['Price check', 'Four arms'], scar: ['bent scale', 'two hands'] },
 };
 const archVerb: Record<string, string> = {
-  approach: 'The cathedral walks',
+  approach: 'The temple walks',
   knees: 'Crack its knees',
-  nave: 'Climb the nave',
-  organ: 'Silence the pipes',
+  nave: 'Climb its spine',
+  organ: 'Silence the guns',
   chase: 'Killing blow',
 };
 

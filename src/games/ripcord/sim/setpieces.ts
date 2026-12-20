@@ -29,7 +29,7 @@ const easyPaces: readonly Pace[] = ['easy', 'warm', 'float', 'vo2off'];
 
 /** The thirteen objectives. `ferry`, `market` and `escape` ask nothing of the legs. */
 export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
-  bellyard: { verb: 'Ring the bells', link: 'bell', mode: 'pool', units: 4, unitS: 6, fallback: 'any' },
+  bellyard: { verb: 'Jack the antennas', link: 'bell', mode: 'pool', units: 4, unitS: 6, fallback: 'any' },
   procession: {
     verb: 'Split shields',
     link: 'shield',
@@ -42,7 +42,7 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
   },
   kennel: { verb: 'Free the hounds', link: 'cage', mode: 'pool', units: 3, unitS: 6, paces: ['spin'], fallback: 'hard' },
   foundry: {
-    verb: 'Swing the bell',
+    verb: 'Swing the crane',
     link: 'floor',
     mode: 'pool',
     units: 5,
@@ -51,7 +51,7 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
     fallback: 'hard',
     slip: true,
   },
-  organ: { verb: 'Charge the pipes', link: 'pipe', mode: 'segments', units: 2, unitS: 18, paces: ['vo2on'], fallback: 'hard' },
+  organ: { verb: 'Charge the coils', link: 'pipe', mode: 'segments', units: 2, unitS: 18, paces: ['vo2on'], fallback: 'hard' },
   rooftops: { verb: 'Leap the chasms', link: 'leap', mode: 'segments', units: 3, unitS: 5, paces: ['sprint'], fallback: 'hard' },
   counterweight: {
     verb: 'Haul the floors',
@@ -62,11 +62,11 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
     paces: ['over', 'under'],
     fallback: 'hard',
   },
-  mirror: { verb: 'Shatter mirrors', link: 'mirror', mode: 'pool', units: 6, unitS: 4, fallback: 'any' },
-  censer: { verb: 'Pump the censer', link: 'swing', mode: 'pool', units: 4, unitS: 6, paces: ['pyramid'], fallback: 'any' },
-  nave: { verb: 'Outrun the nave', link: 'span', mode: 'pool', units: 4, unitS: 6, paces: ['ramp'], fallback: 'hard' },
+  mirror: { verb: 'Smash holo panels', link: 'mirror', mode: 'pool', units: 6, unitS: 4, fallback: 'any' },
+  censer: { verb: 'Pump the piston', link: 'swing', mode: 'pool', units: 4, unitS: 6, paces: ['pyramid'], fallback: 'any' },
+  nave: { verb: 'Outrun the scrap', link: 'span', mode: 'pool', units: 4, unitS: 6, paces: ['ramp'], fallback: 'hard' },
   choir: {
-    verb: 'Hold the note',
+    verb: 'Hold the signal',
     link: 'pane',
     mode: 'pool',
     units: 5,
@@ -77,7 +77,7 @@ export const objectiveSpecs: Partial<Record<SetPieceId, ObjectiveSpec>> = {
   },
   // Stubs for W2-A: a plain on-cue pool until the boss and elite phases exist.
   elite: { verb: 'Break the elite', link: 'crack', mode: 'pool', units: 3, unitS: 8, fallback: 'hard' },
-  archbishop: { verb: 'Siege the bishop', link: 'crack', mode: 'pool', units: 3, unitS: 8, fallback: 'hard' },
+  archbishop: { verb: 'Siege the temple', link: 'crack', mode: 'pool', units: 3, unitS: 8, fallback: 'hard' },
 };
 
 /** The cue fields an objective reads: exactly what ride.ts judged this frame. */

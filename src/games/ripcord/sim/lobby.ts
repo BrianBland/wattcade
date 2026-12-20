@@ -202,8 +202,8 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
       if (ride) return ride.hud();
       return {
         controls: [
-          { button: 'left', label: 'Ring ' + (offered[choice - 1] ?? offered[0]) + ' min', active: choice > 0 },
-          { button: 'right', label: 'Ring ' + (offered[choice + 1] ?? offered.at(-1)) + ' min', active: choice < offered.length - 1 },
+          { button: 'left', label: 'Pick ' + (offered[choice - 1] ?? offered[0]) + ' min', active: choice > 0 },
+          { button: 'right', label: 'Pick ' + (offered[choice + 1] ?? offered.at(-1)) + ' min', active: choice < offered.length - 1 },
           ...(ready.length > 1 ? [{ button: 'up' as const, label: 'Change oath', active: true }] : []),
           { button: 'a', label: 'Start (or spin)', active: true },
         ],

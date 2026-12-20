@@ -76,3 +76,21 @@ describe('RIPCORD v4 reels: dread, burn, fusion', () => {
     expect(fusionOf({ t: r2.stop + 2, reels: [null, r2], slots })).toBeNull();
   });
 });
+
+describe('RIPCORD v4 sounds', () => {
+  it('voices every new souls and stakes effect, short and inside the mix', async () => {
+    const { v4Voice } = await import('../render/audio');
+    for (const k of ['clang', 'hurt', 'heal', 'devour', 'thrall', 'burn', 'fuse', 'death', 'respawn', 'blind-cleared', 'blind-failed', 'rite']) {
+      const v = v4Voice(k, 1)!;
+      expect(v, k).not.toBeNull();
+      expect(v.notes.length, k).toBeGreaterThan(1);
+      const len = Math.max(...v.notes.map((n) => (n.at ?? 0) + n.dur));
+      expect(len, k).toBeLessThan(1.8);
+      for (const n of v.notes) expect(n.vol, k).toBeLessThanOrEqual(0.3);
+    }
+    // The run-changing beats outrank the budget; chatter like a clang does not.
+    for (const k of ['death', 'respawn', 'blind-cleared', 'blind-failed', 'burn', 'fuse']) expect(v4Voice(k)!.priority, k).toBe(true);
+    expect(v4Voice('clang')!.priority).toBe(false);
+    expect(v4Voice('kill')).toBeNull();
+  });
+});

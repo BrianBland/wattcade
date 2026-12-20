@@ -1,4 +1,4 @@
-// RIPCORD's bespoke synth: impacts, rising roll, cash-out stings and a restrained gothic drum backing.
+// RIPCORD's bespoke synth: impacts, rising roll, cash-out stings, the v4 souls and stakes, and the drum backing.
 // Call tick() every render. Everything is one-shot and locked to the sim state: no timers, no loops.
 // Nothing but the countdown sounds unless the rider is pedaling.
 import { ambientDucked, claimAudioVoice, sfxGraph } from '../../../audio/sfx';
@@ -218,9 +218,133 @@ function stinger(big: boolean): Note[] {
   ];
 }
 
+/**
+ * v4 voices (souls and stakes): armour turning a blade, the hero hurt and healed, a devour and the thrall rising, an
+ * opposite burning out, a fusion, the hanged death and the new run, a blind paid or missed, a Rite. Null for any
+ * other kind. Cyber-metal timbres: struck steel, sub drops, filtered saw, no church bells.
+ */
+export function v4Voice(kind: string, power = 1): { gap: number; priority: boolean; notes: Note[] } | null {
+  switch (kind) {
+    case 'clang': // a cut turned by armour off the cue: struck plate, a dull ring
+      return {
+        gap: 0.12,
+        priority: false,
+        notes: [
+          { wave: 'square', filter: 'bandpass', f: 1900, to: 1720, dur: 0.16, vol: 0.022, q: 9 },
+          { wave: 'triangle', f: 2630, to: 2560, dur: 0.22, vol: 0.014 },
+          hiss(5200, 0.05, 0.05, 0, 3000, 3),
+          thud(240, 0.05, 0.06),
+        ],
+      };
+    case 'hurt': // the hero is clipped: a body hit and a grunt
+      return {
+        gap: 0.25,
+        priority: true,
+        notes: [thud(92, 0.16, 0.16), hiss(700, 0.07, 0.1, 0, 220, 1.5), { wave: 'sawtooth', filter: 'lowpass', f: 300, to: 150, dur: 0.14, vol: 0.03, q: 3 }],
+      };
+    case 'heal': // a devour's mouthful: a short rising chime
+      return {
+        gap: 0.3,
+        priority: false,
+        notes: [{ wave: 'triangle', f: 523.25, to: 783.99, dur: 0.18, vol: 0.026 }, { wave: 'sine', f: 1046.5, dur: 0.22, vol: 0.016, at: 0.07 }],
+      };
+    case 'devour': // Maw bites down: a wet crunch and a gulp
+      return {
+        gap: 0.15,
+        priority: false,
+        notes: [hiss(900, 0.09, 0.12, 0, 400, 2), thud(110, 0.13, 0.12), { wave: 'sawtooth', filter: 'lowpass', f: 150, to: 62, dur: 0.18, vol: 0.04, at: 0.05, q: 6 }],
+      };
+    case 'thrall': // a devoured foe rises for the cult: a slow uncanny lift
+      return {
+        gap: 0.4,
+        priority: false,
+        notes: [
+          { wave: 'sine', f: 220, to: 330, dur: 0.5, vol: 0.022, atk: 0.2 },
+          { wave: 'triangle', f: 233.08, to: 349.23, dur: 0.5, vol: 0.012, atk: 0.25, at: 0.04 },
+          hiss(1600, 0.025, 0.4, 0, 3200, 2),
+        ],
+      };
+    case 'burn': // an opposite burns out: a short circuit sizzling down
+      return {
+        gap: 0.2,
+        priority: true,
+        notes: [
+          { ...hiss(4200, 0.08, 0.45, 0, 700, 2), atk: 0.01 },
+          { wave: 'square', filter: 'lowpass', f: 196, to: 82, dur: 0.3, vol: 0.04, q: 5 },
+          thud(70, 0.16, 0.2),
+          ...[0.05, 0.11, 0.2].map((at): Note => hiss(2600, 0.04, 0.025, at, undefined, 6)),
+        ],
+      };
+    case 'fuse': // two souls become one: two lines converge on a unison, a struck-steel ring on the merge
+      return {
+        gap: 0.2,
+        priority: true,
+        notes: [
+          { wave: 'triangle', f: 440, to: 523.25, dur: 0.28, vol: 0.03 },
+          { wave: 'triangle', f: 659.25, to: 523.25, dur: 0.28, vol: 0.026 },
+          { wave: 'sawtooth', filter: 'lowpass', f: 261.63, dur: 0.6, vol: 0.03, at: 0.26, q: 3 },
+          { wave: 'triangle', f: 1046.5, dur: 0.5, vol: 0.02, at: 0.26 },
+          thud(130, 0.12, 0.14, 0.26),
+        ],
+      };
+    case 'death': // hanged: the cord whips taut, a sub drop under it
+      return {
+        gap: 1,
+        priority: true,
+        notes: [
+          hiss(2400, 0.12, 0.08, 0, 5200, 2),
+          thud(55, 0.3, 0.7, 0.06),
+          { wave: 'sawtooth', filter: 'lowpass', f: 110, to: 34, dur: 1.3, vol: 0.06, at: 0.06, q: 4 },
+          { wave: 'square', filter: 'lowpass', f: 155.56, to: 146.83, dur: 0.9, vol: 0.02, at: 0.1 },
+        ],
+      };
+    case 'respawn': // a new run: a filtered sweep up into an open fifth
+      return {
+        gap: 1,
+        priority: true,
+        notes: [
+          { wave: 'sawtooth', filter: 'lowpass', f: 60, to: 240, dur: 0.6, vol: 0.04, atk: 0.4, q: 6 },
+          { wave: 'triangle', f: 293.66, dur: 0.5, vol: 0.03, at: 0.55 },
+          { wave: 'triangle', f: 440, dur: 0.5, vol: 0.025, at: 0.57 },
+          hiss(5000, 0.03, 0.3, 0.55, 2500, 1),
+        ],
+      };
+    case 'blind-cleared': // the gate crashes open: a slam and a rising fanfare
+      return { gap: 1, priority: true, notes: [thud(60, 0.26, 0.5), hiss(1500, 0.1, 0.5, 0, 300, 1), ...stinger(true).map((n) => ({ ...n, at: (n.at ?? 0) + 0.12 }))] };
+    case 'blind-failed': // the toll unpaid: a grinding minor second sinking
+      return {
+        gap: 1,
+        priority: true,
+        notes: [
+          { wave: 'sawtooth', filter: 'lowpass', f: 98, to: 82.41, dur: 1, vol: 0.04, q: 3 },
+          { wave: 'sawtooth', filter: 'lowpass', f: 103.83, to: 87.31, dur: 1, vol: 0.035, q: 3 },
+          thud(50, 0.22, 0.5),
+        ],
+      };
+    case 'rite': {
+      // A Rite cast: a breath sucked in, then a wide chord over a slam.
+      const big = power >= 2;
+      return {
+        gap: 0.5,
+        priority: true,
+        notes: [
+          { ...hiss(600, 0.07, 0.25, 0, 5000, 1.5), atk: 0.22 },
+          thud(58, 0.3, 0.6, 0.24),
+          ...[220, 329.63, 440, big ? 659.25 : 554.37].map((f, i): Note => ({ wave: 'sawtooth', filter: 'lowpass', f, dur: 0.9, vol: 0.024, at: 0.24 + i * 0.012, q: 2 })),
+          hiss(6000, 0.05, 0.7, 0.24, 2400, 0.8),
+        ],
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 /** Notes, budget priority and minimum spacing for one sim effect. */
 function voiceOf(f: Effect, legendary: boolean): { key: string; gap: number; priority: boolean; notes: Note[] } {
   const base = { key: f.kind as string, gap: 0, priority: false };
+  const v4 = v4Voice(f.kind, f.power);
+  if (v4) return { ...base, ...v4 };
   switch (f.kind) {
     case 'roll':
       return { ...base, priority: true, notes: roll(f) };

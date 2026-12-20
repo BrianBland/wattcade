@@ -131,6 +131,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   // The tray never opens on a toll's payoff or straight after another pick (v6: no stacked drafts).
   const tollQuiet = num('tollQuietS', 3, 0, 8, 0.5, 'Seconds after a toll resolves before a tray may open'),
     draftGap = num('draftGapS', 8, 0, 30, 1, 'Seconds after a pick before the next tray may open');
+  const endingQuiet = num('endingQuietS', 10, 0, 20, 0.5, "Seconds after the War Temple's fate is decided before a tray may open (its fate plays on the road)");
   /** No tray opens before this (a toll's payoff, the last pick's gap). */
   let quietUntil = 0;
   /** A paid toll's tome, drawn at the toll (so the rng stream is unchanged) and held until the payoff has played. */
@@ -620,8 +621,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   function bossEvent(e: BossEvent) {
     // A slam lands on an off-cue hero; on cue (or settling into a new ask, or while he can't be hurt) he dodges it.
     if (e.type === 'boss-slam') {
-      if (!cue.on && !(cue.settling && cue.moving) && stakes.open()) stakes.hurt(slamHurt(), 'slam');
-      else if (cue.moving) effect('dodge', HERO_X, 1, undefined, undefined, { weight: 0 });
+      const off = !cue.on && !(cue.settling && cue.moving);
+      if (off && stakes.open()) stakes.hurt(slamHurt(), 'slam');
+      // v6: off cue just after a hit it rolls over him (no health, no dodge): only on cue, or where he can't be hurt
+      // (recovery, settling, respawn grace), does he dodge it
+      else if (cue.moving && (!off || stakes.exposure() === 'safe')) effect('dodge', HERO_X, 1, undefined, undefined, { weight: 0 });
     }
     if (e.quiet) return;
     if (e.say) say(e.say);
@@ -691,6 +695,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         // The War Temple's fate is decided: its fight ends with it (one Temple: fallen is its only death), and the
         // codex keeps every ending reached.
         if (!noBoss) bossFight.conclude(e.ending, t);
+        quietUntil = Math.max(quietUntil, t + endingQuiet());
         if (e.ending === 'fallen') {
           score += 2000;
           emit('boss');

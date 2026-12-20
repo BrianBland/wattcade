@@ -319,6 +319,40 @@ describe('RIPCORD stakes: in the ride', () => {
     expect(mash.summary.ending).not.toBe('Fallen');
   }, 120_000);
 
+  it("lands the War Temple's slams on an off-cue rider and lets an on-cue one dodge them", () => {
+    // v6: off cue, a slam that can't hurt (just after a hit) rolls over him instead of showing a free dodge
+    type Atk = { n: number; hit: number; kind: string };
+    const slams = (script: 'follow-cue' | 'z2') => {
+      const profile = testProfile();
+      const s = createGameSession({ game, profile, input: new TimelineInput(SCRIPTS[script].input), seed: 7, simOpts: { minutes: 32 }, fake: { script } });
+      s.step(1500 * 30);
+      let n = 0,
+        hurt = 0,
+        dodge = 0,
+        atk: Atk | null = null;
+      const seen = new Set<number>();
+      for (let i = 0; i < 300 * 30; i++) {
+        s.step(1);
+        const v = s.sim.snapshot() as State;
+        for (const f of v.fx)
+          if (!seen.has(f.id)) {
+            seen.add(f.id);
+            if (atk && Math.abs(f.at - atk.hit) < 0.05) (f.kind === 'hurt' ? hurt++ : f.kind === 'dodge' ? dodge++ : 0);
+          }
+        const a = v.boss?.attack as Atk | undefined;
+        if (a && a.n !== atk?.n) (atk = a), a.kind !== 'summon' && n++;
+      }
+      return { n, hurt, dodge };
+    };
+    const on = slams('follow-cue'),
+      off = slams('z2');
+    expect(on.n).toBeGreaterThan(15);
+    expect(on.hurt).toBe(0);
+    expect(on.dodge).toBeGreaterThan(on.n * 0.8);
+    expect(off.hurt).toBeGreaterThan(0);
+    expect(off.dodge).toBeLessThan(off.n * 0.5);
+  }, 120_000);
+
   it('keeps the ride going through a hanging: inMenu stays false, the hand is dealt again', () => {
     const profile = testProfile();
     const tuning = new TuningRegistry({ profileId: profile.id, storage: null });

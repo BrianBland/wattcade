@@ -57,7 +57,9 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   layer (pixels, between far and mid) and the mid plate (the district's MJ city). `hires.ts` draws them in `under()`
   onto the renderer's canvas at its full resolution, smoothly placed in stage art px (sub-art-pixel parallax). The
   stage is transparent there (`createPixelStage` has alpha; `begin()` clears it).
-- **What stays in the stage**: the near layer, level, props, light, actors, fog, weather, foreground, plus the haze in
+- **What stays in the stage**: the near layer, level, props, light, actors, fog, weather, foreground, the god rays
+  (Heart and Daybreak: smooth stage-res beams under the near layer; scaled additive beams at device res cost ~20 ms a
+  frame under a 4x CPU throttle), plus the haze in
   front of the mid city (its foot's air bank, drawn `destination-over` under the near layer; the drop into the dark;
   the foundry glow) and the play band. Over the hi-res plates these are smooth translucent fills from 1-px strips
   (`strip()`), never dithered (a checker reads badly over a crisp city). The colour grade runs on the stage's own
@@ -78,7 +80,8 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   snapshot's district, then `prefetchAll()` pulls every plate's bytes into the HTTP cache one at a time. A district
   change waits up to 2.5 s for the new plates to decode (it usually finds them cached), then crossfades (0.9 s: the
   old hi-res plates under the new ones at k; the stage's two near layers at 1-k and k); after the wait it fades to
-  the look's flat stage sky. At most 3 districts stay decoded; `dispose()` releases images and canvases.
+  the look's flat stage sky. At most 3 districts stay decoded and 4 scaled plates cached (the district and the one fading out: ~50 MB at DPR 2);
+  `dispose()` releases images and canvases.
 - **Per frame**: each plate is pre-scaled once (high quality) to its device size (`scaledOf`) and copied 1:1 at whole
   device px with the transform reset (no filtering), mirrored copies end to end (far) or the ping-pong walk's segments
   (mid, `pingPong`). It is rebuilt when the device scale settles somewhere new (20 frames: not for a zoom punch, which

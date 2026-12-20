@@ -11,7 +11,7 @@ import type { Scene } from './scenery';
 import { playH, type View } from './stage';
 import { CanvasCache, ctx2d, dither, makeCanvas, mod, type Canvas, type G } from './kit';
 import { fadeFill } from './light';
-import { HI, hashKey, midPlace, strip } from './hires';
+import { HI, hashKey, midPlace, ray, strip } from './hires';
 
 /** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
  *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
@@ -74,7 +74,7 @@ export class Backdrop {
    *  district whose plates are still decoding) the stage paints the look's sky as a fallback. `plate` draws at two
    *  depths: 'sky' between the far plate and the mid skyline (only here in the fallback; the painter gives Rite a
    *  layer for it in the hi-res pass), 'wall' just in front of the mid plate. */
-  draw(g: G, s: Stage, v: View, scene: Scene, _progress: number, _t: number, _m: number, plate?: PlateHook, hi = false) {
+  draw(g: G, s: Stage, v: View, scene: Scene, _progress: number, t: number, m: number, plate?: PlateHook, hi = false) {
     const ph = playH(s);
     const camX = v.cx - v.ox; // camera in art px
     const camY = v.oy - v.cy;
@@ -83,6 +83,21 @@ export class Backdrop {
     if (!hi) {
       this.skyFill(g, s, scene);
       plate?.(g, 'sky', openSky);
+    }
+    // god rays: only the Heart's bioluminescence and the dawn throw shafts (the megacity sky is overcast rain); first
+    // on the stage, so the near layer stands in front of them
+    if (scene.district === 'cathedral' || scene.district === 'daybreak') {
+      const col = scene.district === 'cathedral' ? 0.8 : 1;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 4; i++) {
+        const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;
+        const x = mod(i * 157 + 60 - camX * 0.04, s.w + 160) - 80;
+        const h = Math.round(ph * (0.85 + 0.1 * i));
+        g.globalAlpha = 0.2 * breathe * col;
+        g.drawImage(ray(14 + i * 9, h), Math.round(x) - Math.ceil(h * 0.42), -6);
+      }
+      g.restore();
     }
     plate?.(g, 'wall', openSky);
 
@@ -131,7 +146,7 @@ export class Backdrop {
     g.drawImage(strip(look.abyss, 0, 0.85), 0, ph * 0.62, s.w, s.h - ph * 0.62);
     // the foundry's molten floor glows up out of the dark
     if (look.hot && scene.district === 'foundry') {
-      g.globalAlpha = t0Pulse(_t, _m);
+      g.globalAlpha = t0Pulse(t, m);
       g.drawImage(strip(look.hot[1], 0, 0.36), 0, ph * 0.72, s.w, s.h - ph * 0.72);
     }
     g.restore();

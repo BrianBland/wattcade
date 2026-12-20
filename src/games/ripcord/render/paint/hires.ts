@@ -164,8 +164,8 @@ export function strip(c: string, a0: number, a1: number): Canvas {
 
 const rays = new Map<string, Canvas>();
 /** A god ray at stage-pixel resolution with a continuous falloff (soft sides, leaning left as it falls, fading
- *  down), drawn smoothly scaled so it never bands. */
-function ray(w: number, h: number): Canvas {
+ *  down): no dithered steps, so it never reads as a checker over the hi-res plates. */
+export function ray(w: number, h: number): Canvas {
   const key = w + 'x' + h;
   let c = rays.get(key);
   if (c) return c;
@@ -227,7 +227,7 @@ function scaledOf(key: string, im: HTMLImageElement, wArt: number, hArt: number,
     e = { c, dev: d, h: hArt, pend: d, n: 0, tag, at };
     scaled.delete(key);
     scaled.set(key, e);
-    while (scaled.size > 6) {
+    while (scaled.size > 4) {
       const old = scaled.keys().next().value as string;
       release(scaled.get(old)!.c);
       scaled.delete(old);
@@ -361,22 +361,6 @@ export function drawHi(
       g.fillStyle = fm.horizon;
       g.fillRect(0, yb - 0.5, s.w, s.h - yb + 0.5);
     }
-  }
-
-  // --- god rays: only the Heart's bioluminescence and the dawn throw shafts (the megacity sky is overcast rain) ---
-  if (scene.district === 'cathedral' || scene.district === 'daybreak') {
-    const col = scene.district === 'cathedral' ? 0.8 : 1;
-    g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 4; i++) {
-      const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;
-      const x = mod(i * 157 + 60 - camX * 0.04, s.w + 160) - 80;
-      const h = Math.round(ph * (0.85 + 0.1 * i));
-      const c = ray(14 + i * 9, h);
-      g.globalAlpha = alpha * 0.2 * breathe * col;
-      g.drawImage(c, x - Math.ceil(h * 0.42), -6);
-    }
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = alpha;
   }
 
   // Rite's Afterimage sky (pixel art, nearest-neighbour)

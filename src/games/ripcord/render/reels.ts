@@ -426,8 +426,8 @@ export type CabinetGeo = {
 };
 export type SocketState = { can: boolean; odds: number; placing: Soul | null; struck: boolean };
 
-/** Where the button gem sits in a window (art px): its bottom-left corner. */
-export const gemOf = (w: Win) => ({ x: w.x + 5, y: w.y + w.h - 6, r: 4 });
+/** Where the button gem sits in a window (art px): its bottom-left corner, ~26 CSS px across at 2 CSS px per art px. */
+export const gemOf = (w: Win) => ({ x: w.x + 8, y: w.y + w.h - 9, r: 6 });
 
 /**
  * The cabinet: iron housing, brass bezels, the drums, marquee bulbs, payline pointers, button gems,

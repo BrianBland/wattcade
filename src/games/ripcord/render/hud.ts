@@ -402,7 +402,9 @@ const textW = (g: G, text: string, size: number) => {
 
 /* ------------------------------------------------------------------ pixel bands */
 
-// One layer per band. Art px per design unit is scale / DECK_PX; band rects snap to whole art px.
+// One layer per band. Art px per design unit is scale / DECK_PX (DECK_PX is the world stage's PX since v6), and each
+// band's origin snaps to a whole art px of the stage's grid (CSS multiples of DECK_PX from the canvas corner), so the
+// deck's pixels and the world's pixels are the same size and line up.
 const topLayer = new PixelLayer(),
   deckLayer = new PixelLayer();
 /** Release the HUD's pixel layers and rune sprites (renderer unmount). */
@@ -412,17 +414,22 @@ export function disposeHud() {
   disposeReelWorld();
   releaseSprites();
 }
-type Band = { k: number; oy: number };
+type Band = { k: number; ox: number; oy: number };
+/** A band whose art-px origin sits at or just above/left of design (x, y), on the stage's pixel grid. */
+export function gridBand(l: Pick<Layout, 'scale' | 'x' | 'y'>, x: number, y: number): Band {
+  const snap = (o: number, v: number) => (Math.floor((o + v * l.scale) / DECK_PX + 1e-6) * DECK_PX - o) / l.scale;
+  return { k: l.scale / DECK_PX, ox: snap(l.x, x), oy: snap(l.y, y) };
+}
 const artOf = (b: Band, r: Rect): Win => {
-  const x = Math.round(r.x * b.k),
+  const x = Math.round((r.x - b.ox) * b.k),
     y = Math.round((r.y - b.oy) * b.k);
-  return { x, y, w: Math.round((r.x + r.w) * b.k) - x, h: Math.round((r.y + r.h - b.oy) * b.k) - y };
+  return { x, y, w: Math.round((r.x + r.w - b.ox) * b.k) - x, h: Math.round((r.y + r.h - b.oy) * b.k) - y };
 };
 /** Fine px per art px for a band's layer: the device px an art px lands on (so the hi-res sigils stay crisp), at least
  *  `min`, at most 6. The plates are whole art px either way. */
 const layerRes = (g: G, b: Band, min: number) => Math.max(min, Math.min(6, Math.round(deviceScale(g) / b.k)));
 /** Design units of an art-px point in a band. */
-const unitsOf = (b: Band, x: number, y: number) => ({ x: x / b.k, y: y / b.k + b.oy });
+const unitsOf = (b: Band, x: number, y: number) => ({ x: x / b.k + b.ox, y: y / b.k + b.oy });
 
 /** A ring of `r` art px lit clockwise from the top up to `n` (0..1). */
 function progressRing(g: G, cx: number, cy: number, r: number, n: number, on: string, off: string, thick = 2) {
@@ -605,8 +612,11 @@ function tollArt(p: G, s: HudState, blind: NonNullable<StakesView['blind']>, r: 
 }
 
 function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1) {
-  const b: Band = { k: l.scale / DECK_PX, oy: 0 };
+  const b = gridBand(l, 0, 0);
   const band = artOf(b, { x: 0, y: 0, w: l.W, h: l.world.top });
+  // (the layer starts at the band's grid origin: a band that starts a fraction in still fits)
+  band.w += band.x;
+  band.h += band.y;
   const p = topLayer.ensure(band.w, band.h, layerRes(g, b, 1));
   const ask = askOf(s);
   const banner = bannerOf(s);
@@ -656,7 +666,7 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
       progressRing(p, ringC.x, ringC.y, ringR, won ? 1 : o.progress, won ? gold : missed ? dim : mint, IRON[3], 2);
     }
     stripArt(p, s, l, b);
-    topLayer.blit(g, 0, 0, band.w / b.k, band.h / b.k);
+    topLayer.blit(g, b.ox, b.oy, band.w / b.k, band.h / b.k);
   }
   // Text.
   const cy = l.ask.y + l.ask.h / 2 - 1;
@@ -713,8 +723,10 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
 const HAND_NAMES: Record<string, string> = { 'Two pair': 'Two pair', Rainbow: 'Rainbow', Pair: 'Pair', Triple: 'Triple', Quartet: 'Quartet' };
 
 function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
-  const b: Band = { k: l.scale / DECK_PX, oy: l.deck.y };
+  const b = gridBand(l, 0, l.deck.y);
   const band = artOf(b, l.deck);
+  band.w += band.x;
+  band.h += band.y;
   const p = deckLayer.ensure(band.w, band.h, layerRes(g, b, DECK_SS));
   const L = s as unknown as Loose;
   const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
@@ -807,7 +819,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     if (rite) riteArt(p, b, l, rite);
     shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER }, sockets, motion);
     if (rite && !jp) riteFrames(p, rite, windows, shakes);
-    deckLayer.blit(g, 0, l.deck.y, band.w / b.k, band.h / b.k);
+    deckLayer.blit(g, b.ox, b.oy, band.w / b.k, band.h / b.k);
   }
   // Crisp text over the plates.
   const unit = 1 / b.k;

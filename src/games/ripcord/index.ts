@@ -1,9 +1,14 @@
 import type { GameModule } from '../../contracts';
+import type { SummaryDisplay } from '../../shell/summaryDisplay';
 import { createRipcord } from './sim/lobby';
 import { progressLine } from './sim/meta';
 import { drawCard } from './card';
 
-export const module: GameModule = {
+// The summary key keeps its old id (goldens, achievements); the rider reads the boss's cyber-metal name.
+const summaryDisplay: SummaryDisplay = { archbishop: { label: 'War Temple' } };
+
+export const module: GameModule & { summaryDisplay: SummaryDisplay } = {
+  summaryDisplay,
   id: 'ripcord',
   title: 'RIPCORD',
   accent: '#ff405e',

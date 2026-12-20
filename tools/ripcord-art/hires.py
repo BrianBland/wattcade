@@ -427,6 +427,12 @@ def main():
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]
             meta_m['top'] = int(rows[0]) if len(rows) else 0
+            # the topmost row from which every row down is fully opaque (the renderer skips the far plate under it)
+            full = (ms_im[..., 3] >= 0.999).all(1)
+            r = len(full)
+            while r > 0 and full[r - 1]:
+                r -= 1
+            meta_m['solid'] = int(r)
             foot = mid_a[-24:] >= 0.5
             meta_m['base'] = hexof(mid[-24:][foot].mean(0) if foot.any() else mid[-24:].reshape(-1, 3).mean(0))
         else:

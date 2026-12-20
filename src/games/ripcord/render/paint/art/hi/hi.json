@@ -16,9 +16,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.00039,
    "bytes": 226396,
    "top": 69,
+   "solid": 919,
    "base": "#1a211d"
   },
   "far-maglev-kennel": {
@@ -36,9 +38,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.0,
    "bytes": 281542,
    "top": 15,
+   "solid": 930,
    "base": "#0d1d2f"
   },
   "far-market-market": {
@@ -53,9 +57,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.00021,
    "bytes": 250902,
    "top": 12,
+   "solid": 1120,
    "base": "#2c1928"
   },
   "far-foundry-foundry": {
@@ -73,9 +79,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.00058,
    "bytes": 230224,
    "top": 0,
+   "solid": 978,
    "base": "#1b120f"
   },
   "far-scrapyard-ossuary": {
@@ -97,6 +105,7 @@
    "red": 0.00051,
    "bytes": 305144,
    "top": 392,
+   "solid": 1051,
    "base": "#160f0e"
   },
   "far-heart-cathedral": {
@@ -111,9 +120,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.1189,
    "bytes": 394796,
    "top": 0,
+   "solid": 891,
    "base": "#460c2b"
   },
   "far-roofs-daybreak": {
@@ -131,9 +142,11 @@
    "w": 2000,
    "h": 1120,
    "keyed": true,
+   "scale": 1,
    "red": 0.00055,
    "bytes": 200478,
    "top": 69,
+   "solid": 919,
    "base": "#272827"
   }
  }

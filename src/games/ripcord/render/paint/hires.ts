@@ -14,7 +14,7 @@ import { gradeOf } from './values';
 import { makeCanvas, mix, mod, release, rgb, type Canvas, type G } from './kit';
 import { rng } from './kit';
 
-export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; scale?: number; base?: string; red: number; bytes: number };
+export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; bytes: number };
 export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate> };
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.
@@ -244,34 +244,39 @@ function scaledOf(key: string, im: HTMLImageElement, wArt: number, hArt: number,
 /** Draw source columns [sx, sx + sw) (plate px, of a plate `pw` wide) of a scaled plate at art rect (x, y, w, h),
  *  mirrored when `flip`. With a plain scale-and-translate transform at the plate's device scale it is a 1:1 copy at
  *  whole device px (transform reset); otherwise (a zoom punch, a roll) the cached copy is drawn scaled, smoothly. */
-function blit(g: G, e: Scaled, pw: number, sx: number, sw: number, x: number, y: number, w: number, h: number, flip: boolean) {
+function blit(g: G, e: Scaled, pw: number, sx: number, sw: number, x: number, y: number, w: number, h: number, flip: boolean, r0 = 0, r1 = 1) {
   const k = e.c.width / pw;
   const SX = Math.max(0, Math.round(sx * k)),
     SW = Math.min(e.c.width - SX, Math.round(sw * k));
-  if (SW <= 0) return;
+  // only rows [r0, r1) of the plate (fractions of its height): what nothing opaque covers
+  const SY = Math.max(0, Math.round(r0 * e.c.height)),
+    SH = Math.min(e.c.height, Math.round(r1 * e.c.height)) - SY;
+  if (SW <= 0 || SH <= 0) return;
   const t = g.getTransform();
   if (t.b === 0 && t.c === 0 && t.a > 0 && Math.abs(t.d - t.a) < 1e-6 && Math.abs(t.a - e.dev) < e.dev * 0.01) {
     const X0 = Math.round(t.a * x + t.e),
       X1 = Math.round(t.a * (x + w) + t.e),
-      Y0 = Math.round(t.d * y + t.f);
+      Y0 = Math.round(t.d * y + t.f) + SY;
     g.save();
     g.imageSmoothingEnabled = false;
     if (!flip) {
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(e.c, SX, 0, SW, e.c.height, X0, Y0, X1 - X0, e.c.height);
+      g.drawImage(e.c, SX, SY, SW, SH, X0, Y0, X1 - X0, SH);
     } else {
       g.setTransform(-1, 0, 0, 1, X1, 0);
-      g.drawImage(e.c, SX, 0, SW, e.c.height, 0, Y0, X1 - X0, e.c.height);
+      g.drawImage(e.c, SX, SY, SW, SH, 0, Y0, X1 - X0, SH);
     }
     g.restore();
     return;
   }
-  if (!flip) g.drawImage(e.c, SX, 0, SW, e.c.height, x, y, w, h);
+  const yy = y + (SY / e.c.height) * h,
+    hh = (SH / e.c.height) * h;
+  if (!flip) g.drawImage(e.c, SX, SY, SW, SH, x, yy, w, hh);
   else {
     g.save();
-    g.translate(x + w, y);
+    g.translate(x + w, yy);
     g.scale(-1, 1);
-    g.drawImage(e.c, SX, 0, SW, e.c.height, 0, 0, w, h);
+    g.drawImage(e.c, SX, SY, SW, SH, 0, 0, w, hh);
     g.restore();
   }
 }
@@ -354,6 +359,11 @@ export function drawHi(
   g.imageSmoothingQuality = 'low';
   g.globalAlpha = alpha;
 
+  const mp = midPlace(mm, ph, camY, hz);
+  // the mid plate's solid base and the base fill under it hide everything of the far plate below their top (stage
+  // art px): the far copy stops there (about half its rows), unless the mid is fading in (alpha < 1)
+  const hidden = alpha >= 1 && mm.solid !== undefined ? mp.y0 + (mm.solid / mm.h) * mp.H : Infinity;
+
   // --- far: sky, horizon, the dead god ---
   {
     const f = farPlace(fm, s, ph, camX, camY, scene.par.far, progress, hz);
@@ -380,12 +390,12 @@ export function drawHi(
       const x = start + i * f.W;
       if (x + f.W < 0) continue;
       const odd = i % 2 === 1;
-      blit(g, im, fm.w, 0, fm.w, x, f.y0, f.W, f.H, odd);
+      blit(g, im, fm.w, 0, fm.w, x, f.y0, f.W, f.H, odd, 0, (hidden + 1 - f.y0) / f.H);
     }
     const yb = f.y0 + f.H;
-    if (yb < s.h && fm.horizon) {
+    if (yb < s.h && yb < hidden && fm.horizon) {
       g.fillStyle = fm.horizon;
-      g.fillRect(0, yb - 0.5, s.w, s.h - yb + 0.5);
+      g.fillRect(0, yb - 0.5, s.w, Math.min(s.h, hidden + 1) - yb + 0.5);
     }
   }
 
@@ -397,7 +407,6 @@ export function drawHi(
   }
 
   // --- mid: the district's city, walked ping-pong across the plate so landmarks come round irregularly ---
-  const mp = midPlace(mm, ph, camY, hz);
   {
     const im = scaledOf('mid-' + k, pair.mid, mp.W, mp.H, dev);
     const sc = mp.H / mm.h;
@@ -418,7 +427,7 @@ export function drawHi(
           // overlap the next segment by ~1 source px (every join is a mirror axis, so the overlap is invisible)
           const fwd = b > a;
           const extra = Math.min(1, fwd ? mm.w - b : b);
-          blit(g, im, mm.w, fwd ? a : b - extra, n + extra, x, mp.y0, w + extra * sc, mp.H, !fwd);
+          blit(g, im, mm.w, fwd ? a : b - extra, n + extra, x, mp.y0, w + extra * sc, mp.H, !fwd, (mm.top ?? 0) / mm.h);
         }
         x += w;
       }

@@ -181,6 +181,12 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   read as half the stage gone black (Deck, seed 7 163.9 s r035). Faces break their tiling with patches.
 
 ## Cost
+- v5b (wide camera, 1180x820 DPR 2, 4x CPU throttle, whole renderer, 7 ride moments, headless on a loaded box; runs
+  alternated): Camera's zoom-out alone (81df8a4a) 68–74 ms mean / 88–97 p95; with the v5b paint 55–57 / 70–72 (the
+  mid plate now covers ~0.7 of the play area instead of 1.12). The far copy then stops at the top of the mid plate's
+  solid base (`solid` in hi.json, `hidden` in drawHi; the base fill covers the rest) and the mid copy starts at its
+  first opaque row (`top`): 57–59 → 50–52 mean, 70–73 → 58–62 p95, pixel-identical frames. Skipped during a
+  crossfade (alpha < 1), when the far must show through.
 - v5 hi-res backdrop, whole renderer (sim excluded), real ride moments (seed 7, follow-cue, 32 min: 0/540/1440 s),
   1180x820 at DPR 2, canvas capped at DPR 1.5 (1770x1230), headless Chromium (software raster) on a loaded dev box,
   main and this build measured back to back: main 4.9 ms mean / 5.9 p95, hi-res 8.8 / 10.5. The extra ~3.9 ms is the

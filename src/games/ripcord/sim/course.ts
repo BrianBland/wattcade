@@ -389,11 +389,13 @@ function orders<T>(list: readonly T[]): T[][] {
   return list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((o) => [x, ...o]));
 }
 
-/** Where a trial fits: a whole preview + window inside one steady work segment. */
-export function trialSpot(stage: Draft): number | undefined {
+/** Small D: a trial needs a long work segment (≥ 30 s of a trialable pace); at most one per segment. */
+export const TRIAL_MIN_S = 30;
+/** Where a trial fits: a whole preview + window inside one steady work segment of at least `minS`. */
+export function trialSpot(stage: Draft, minS = TRIAL_MIN_S): number | undefined {
   if (stage.segments.some((s) => s.surge)) return;
   for (const seg of stage.segments) {
-    if (!TRIALABLE.has(seg.pace) || seg.len < 7 + 12 + 2) continue;
+    if (!TRIALABLE.has(seg.pace) || seg.len < Math.max(minS, 7 + 12 + 2)) continue;
     const at = seg.len >= 60 ? seg.at + 30 : seg.at + 14;
     if (at - 7 >= seg.at && at + 12 <= seg.at + seg.len) return at;
   }
@@ -419,7 +421,7 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
   const warm = entry.filter((s) => s.segments[0].pace === 'warm').pop()!;
   warm.draftAt = 7;
   warm.offer = 'aspect';
-  entry[plan.entry === 3 ? 1 : 2].trialAt = trialSpot(entry[plan.entry === 3 ? 1 : 2]);
+  for (const s of entry) s.trialAt = trialSpot(s);
   out.push(...entry);
   let sealed = false,
     last: District | undefined;
@@ -484,11 +486,10 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
       if (fits.length) chosen = [...fits[Math.floor(rng() * fits.length)], ...(end ? [end] : [])];
     }
     if (!chosen) return null;
-    const trials = chosen.filter((s) => trialSpot(s) !== undefined);
-    if (trials.length) {
-      const t = trials[Math.floor(rng() * trials.length)];
-      t.trialAt = trialSpot(t);
-    }
+    // v3 drew one trial per district here. The draw stays (same condition, one rng call) so the course
+    // stream and every later stage are unchanged; small D then offers a trial in every long work segment.
+    if (chosen.some((s) => trialSpot(s, 0) !== undefined)) rng();
+    for (const s of chosen) s.trialAt = trialSpot(s);
     for (const s of chosen) state = walk(state, s) ?? state;
     out.push(...chosen);
   }

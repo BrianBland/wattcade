@@ -43,6 +43,12 @@ import { scenarios } from '../scenarios';
 //   (summary.build names, new `devours`). Kills move slightly, scores rise with gorge. Mixer hashes unchanged.
 // - v4 trial shapes: the hand's form picks the trial (a compound rides both parents' legs) and `ripcord-awaken`
 //   names the rune, so the two rides that win trials changed event hashes. Summaries and mixer unchanged.
+// - v5b visible hits (sim/combat.ts, sim/stakes.ts): foes close in, wind up (`atk`) and strike instead of barging
+//   past; off cue the blow lands (health, a knock) and the wind-up guards against his off-cue blade, on cue it is
+//   blocked or dodged (fx `block`/`dodge`); the off-cue damage ramp is gone and the hanged beat is 1 s (was 2.4).
+//   Held foes meet more soul pulses, so the off-cue rides (z2, mash, spin) kill more (kills, score, devours, knocks,
+//   build) and their event hashes moved; deaths stay (z2 2, spin 1). The cathedral has no blinds, so no `ending`
+//   key. Every `mixer` hash and command count is unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

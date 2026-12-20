@@ -72,6 +72,8 @@ export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weig
             : kind === 'break' || kind === 'detonate'
               ? 1
               : 0;
+/** The War Temple's fate as the summary reads it (`none`: the ride ended before its district did). */
+const ENDING_NAMES = { fallen: 'Fallen', crippled: 'Crippled', whole: 'Whole', none: 'Unfinished' } as const;
 /** The hero's x on screen (combat's HERO_X), for his own fx. */
 const HERO_X = 0.09;
 const counters = [
@@ -268,7 +270,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     emit,
     tithe: (n) => tithe('objective', n), // a won set-piece objective (Debt Collector adds its bonus)
     chainBonus: () => build.rules().chainBonus, // Censer Chain threads more victims
-    reached: (e) => stakes.hit(e.armor),
+    landed: (e) => stakes.hit(e.armor),
+    open: () => stakes.open(),
     dealt: (n, by) => stakes.deal(n, by),
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
@@ -605,8 +608,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     trainer.save();
   }
   function bossEvent(e: BossEvent) {
-    // A slam lands on an off-cue hero; on cue (or settling into a new ask) he is already clear.
-    if (e.type === 'boss-slam' && !cue.on) stakes.hurt(slamHurt(), 'slam');
+    // A slam lands on an off-cue hero; on cue (or settling into a new ask, or while he can't be hurt) he dodges it.
+    if (e.type === 'boss-slam') {
+      if (!cue.on && !(cue.settling && cue.moving) && stakes.open()) stakes.hurt(slamHurt(), 'slam');
+      else if (cue.moving) effect('dodge', HERO_X, 1, undefined, undefined, { weight: 0 });
+    }
     if (e.quiet) return;
     if (e.say) say(e.say);
     emit(e.type, e.data);
@@ -618,7 +624,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
   }
   /** The hanged death: the run ends (cards, relics, hand, tithes, captures and the charge are lost); the ride, the world and the trainer carry on. */
-  function hang(cause: 'health' | 'blind') {
+  function hang() {
     if (build.owned().length) fallen = build.name();
     // build.wipe() drops the run and names the read tomes (the codex keeps them); the next run starts
     // from the ride's opening build (the oath's card, dev presets).
@@ -635,8 +641,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     active = -1;
     for (let i = 0; i < reels.length; i++) if (!landed[i]) [reels[i], landed[i]] = [null, true];
     hand = handNow();
-    say(cause === 'blind' ? 'Toll unpaid • hanged' : 'Hanged', 2.4);
-    emit('death', { run: stakes.run, cause, tomes: read.join(',') });
+    say('Hanged', 2.4);
+    emit('death', { run: stakes.run, cause: 'health', tomes: read.join(',') });
   }
   /** A new run: a fresh starting hand while the ride rolls on. */
   function respawn(run: number) {
@@ -655,7 +661,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       if (e.type === 'hurt') effect('hurt', HERO_X, Math.round(e.amount * 100));
       else if (e.type === 'death') {
         effect('death', HERO_X, stakes.deaths);
-        hang(e.cause);
+        hang();
       } else if (e.type === 'respawn') {
         respawn(e.run);
         effect('respawn', HERO_X, e.run);
@@ -663,12 +669,18 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         tithe('objective', blindTithes());
         tomeDue = true;
         effect('blind-cleared', 0.81, e.district + 1);
-        say(e.name + ' • paid', 2.2);
-        emit('blind-cleared', { district: e.district, name: e.name });
-      } else {
+        say('Stripped its ' + e.layer, 2.2);
+        emit('blind-cleared', { district: e.district, name: e.name, layer: e.layer });
+      } else if (e.type === 'blind-failed') {
         effect('blind-failed', 0.81, e.district + 1);
-        if (!e.hanged) say(e.name + ' • unpaid', 2.2);
-        emit('blind-failed', { district: e.district, name: e.name, hanged: e.hanged });
+        say('Temple keeps its ' + e.layer, 2.2);
+        emit('blind-failed', { district: e.district, name: e.name, layer: e.layer });
+      } else {
+        // The War Temple's fate is decided: the codex keeps every ending reached.
+        effect('ending', 0.81, e.stripped, undefined, undefined, { weight: 0 });
+        emit('ending', { ending: e.ending, stripped: e.stripped, max: e.max });
+        const id = 'ending:' + e.ending;
+        if (!(opts?.unlocks ?? []).includes('seen:' + id)) emit('codex', { ids: id });
       }
     }
   }
@@ -1056,6 +1068,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       runs: stakes.run,
       deaths: stakes.deaths,
       blinds: stakes.cleared,
+      ...(stakes.layers ? { ending: ENDING_NAMES[stakes.ending ?? 'none'] } : {}),
     }),
     dispose() {
       ctx.resistance.clear('ripcord');

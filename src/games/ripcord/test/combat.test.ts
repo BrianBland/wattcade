@@ -32,7 +32,9 @@ describe('RIPCORD combat: scripted riders', () => {
       expect(Number(follow.setPieces)).toBeGreaterThan(0);
       expect(rate(follow)).toBeGreaterThanOrEqual(0.8);
       expect(rate(z2)).toBeLessThanOrEqual(0.35);
-      expect(Number(spin.kills)).toBeLessThanOrEqual(0.8 * Number(follow.kills));
+      // (v5b: foes close in and hold for their wind-up instead of barging past, so the spinner's soul pulses catch
+      // more of them: ~0.86 of follow-cue's kills, was ~0.75; the guard turns his off-cue blade away meanwhile)
+      expect(Number(spin.kills)).toBeLessThanOrEqual(0.9 * Number(follow.kills));
       expect(Number(spin.kills)).toBeGreaterThan(0); // the spinner still fights, it just loses ground
       expect(idle.kills).toBe(0);
       expect(idle.objectives).toBe(0);

@@ -189,6 +189,10 @@ export type Enemy = {
   kind: Kind;
   ally?: boolean;
   threaded?: boolean;
+  /** v5b: its attack, winding up from `at` (sim s) and connecting at `hit` (on cue blocked or dodged, off cue it lands). */
+  atk?: { at: number; hit: number };
+  /** v5b: sim time it may wind up again after a blocked attack. */
+  rest?: number;
 };
 export type Objective = {
   piece: SetPieceId;
@@ -240,7 +244,12 @@ export type FxKind =
   | 'death'
   | 'respawn'
   | 'blind-cleared'
-  | 'blind-failed';
+  | 'blind-failed'
+  // v5b: a foe's or a boss's attack answered on cue (an armoured blow blocked, a lunge or a slam dodged).
+  | 'block'
+  | 'dodge'
+  // v5b: the War Temple's fate is decided (snapshot.stakes.ending) as its district ends.
+  | 'ending';
 export type Effect = {
   id: number;
   at: number;

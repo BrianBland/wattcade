@@ -7,10 +7,11 @@ import { module as game } from '../index';
 import { souls } from '../sim/build';
 import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import { createStakes, planBlinds, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
+import { createStakes, endingOf, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
 import type { Pace } from '../sim/types';
 
-// Stakes (v4): health, the hanged death and the district blinds. None of it may touch the trainer.
+// Stakes (v5b): health from landed hits, the hanged death, the district blinds and the War Temple's condition. None of
+// it may touch the trainer.
 const num: StakesNum = (_k, d) => () => d;
 const tuned =
   (over: Record<string, number>): StakesNum =>
@@ -60,20 +61,25 @@ describe('RIPCORD stakes: health', () => {
     }
   });
 
-  it('lands harder the longer the hero has been off cue, and spaces hits', () => {
+  it('lands the same however long he has been off cue (no ramp), and spaces hits', () => {
     const fresh = createStakes(num, []);
     ride(fresh, 0, 1);
+    expect(fresh.open()).toBe(true);
     fresh.hit(false);
     const late = createStakes(num, []);
     ride(late, 0, 30);
     late.hit(false);
-    expect(1 - late.health).toBeGreaterThan(3 * (1 - fresh.health));
+    expect(1 - late.health).toBeCloseTo(1 - fresh.health);
+    expect(1 - late.health).toBeCloseTo(0.022);
+    // inside hurtGapS the hero is not open: combat blocks the attack, and a hit would cost nothing
     const before = late.health;
-    late.hit(false); // inside hurtGapS
+    expect(late.open()).toBe(false);
+    late.hit(false);
     expect(late.health).toBe(before);
     late.tick(frame(30 + 3.1));
-    late.hit(false);
-    expect(late.health).toBeLessThan(before);
+    expect(late.open()).toBe(true);
+    late.hit(true);
+    expect(before - late.health).toBeCloseTo(0.022 * 1.5);
   });
 
   it('regenerates on cue only, and takes heals', () => {
@@ -133,7 +139,7 @@ describe('RIPCORD stakes: blinds', () => {
 
   it('clears when the toll is paid, counting a ward', () => {
     const s = createStakes(tuned({ blindTollPerS: 1 }), [blind({ ward: { soul: souls[0], rule: 'cancel' } })]);
-    s.tick(frame(1));
+    s.tick(frame(1, { on: true }));
     expect(s.view().blind).toMatchObject({ toll: 100, dealt: 0, state: 'open' });
     s.deal(50, souls[0]); // cancelled
     expect(s.view().blind!.dealt).toBe(0);
@@ -143,24 +149,66 @@ describe('RIPCORD stakes: blinds', () => {
     for (let i = 0; i < 14; i++) s.deal(6, 'blade');
     expect(s.drain()).toEqual([]);
     s.deal(6, 'blade');
-    expect(s.drain()).toEqual([{ type: 'blind-cleared', district: 1, name: 'Night Market toll' }]);
+    expect(s.drain()).toEqual([{ type: 'blind-cleared', district: 1, name: 'Night Market toll', layer: 'heart' }]);
     expect(s.cleared).toBe(1);
     expect(s.view().cleared).toBe(1); // the ride card reads it from snapshot.stakes
     const double = createStakes(tuned({ blindTollPerS: 1 }), [blind({ ward: { soul: souls[1], rule: 'double' } })]);
-    double.tick(frame(1));
+    double.tick(frame(1, { on: true }));
     double.deal(5, souls[1]);
     expect(double.view().blind!.dealt).toBe(10);
+    // Off cue, damage pays only blindOffCue (0.25) of itself.
+    const off = createStakes(tuned({ blindTollPerS: 1 }), [blind()]);
+    off.tick(frame(1));
+    off.deal(4, 'blade');
+    expect(off.view().blind!.dealt).toBe(1);
   });
 
-  it('hangs a rider who misses the toll, but never one who did not ride', () => {
+  it('never hangs anyone for a missed toll: the War Temple keeps that layer', () => {
     const s = createStakes(num, [blind()]);
     const events = ride(s, 0, 101);
-    expect(events).toContainEqual({ type: 'blind-failed', district: 1, name: 'Night Market toll', hanged: true });
-    expect(s.dying?.cause).toBe('blind');
-    const idle = createStakes(num, [blind()]);
-    const quiet = ride(idle, 0, 101, { moving: false });
-    expect(quiet).toEqual([{ type: 'blind-failed', district: 1, name: 'Night Market toll', hanged: false }]);
-    expect(idle.deaths).toBe(0);
+    expect(events).toContainEqual({ type: 'blind-failed', district: 1, name: 'Night Market toll', layer: 'heart' });
+    expect(s.dying).toBeNull();
+    expect(s.deaths).toBe(0);
+    expect(s.view().temple).toEqual({ layers: 1, max: 1, stripped: [] });
+  });
+
+  it('strips one layer per paid blind and decides the ending when the last district ends', () => {
+    const plans = [0, 1, 2, 3].map((i) => blind({ district: i, order: i, last: i === 3, start: i * 10, endsAt: (i + 1) * 10 }));
+    const pay = (paid: number[]) => {
+      const s = createStakes(tuned({ blindTollPerS: 0.1 }), plans);
+      const out: ReturnType<typeof s.drain> = [];
+      for (let i = 0; i <= 40 * 30; i++) {
+        s.tick(frame(i / 30, { on: true }));
+        const d = Math.floor(i / 300);
+        if (paid.includes(d) && i % 300 === 30) s.deal(6, 'blade');
+        out.push(...s.drain());
+      }
+      return { s, out };
+    };
+    const all = pay([0, 1, 2, 3]);
+    expect(all.s.view().temple).toEqual({ layers: 0, max: 4, stripped: ['armour', 'cannons', 'left leg', 'heart'] });
+    expect(all.s.ending).toBe('fallen');
+    expect(all.out.filter((e) => e.type === 'ending')).toEqual([{ type: 'ending', ending: 'fallen', stripped: 4, max: 4 }]);
+    // 60 % or more (templeCrippledShare): it limps off. Fewer: it walks away whole. Before its district ends: undecided.
+    expect(pay([0, 1, 3]).s.ending).toBe('crippled');
+    expect(pay([0, 3]).s.ending).toBe('whole');
+    const few = pay([1]);
+    expect(few.s.ending).toBe('whole');
+    expect(few.out.filter((e) => e.type === 'blind-failed').map((e) => (e as { layer: string }).layer)).toEqual(['armour', 'left leg', 'heart']);
+    const early = createStakes(num, plans);
+    ride(early, 0, 39);
+    expect(early.ending).toBeNull();
+    expect(createStakes(num, []).view()).toMatchObject({ temple: { layers: 0, max: 0, stripped: [] }, ending: null });
+  });
+
+  it('names the Temple layers outermost first, the heart last', () => {
+    expect(templeLayers(1)).toEqual(['heart']);
+    expect(templeLayers(4)).toEqual(['armour', 'cannons', 'left leg', 'heart']);
+    expect(templeLayers(6)).toEqual(['armour', 'cannons', 'left leg', 'bell', 'right leg', 'heart']);
+    expect(new Set(templeLayers(12)).size).toBe(12);
+    expect(endingOf(6, 6, 0.5)).toBe('fallen');
+    expect(endingOf(3, 6, 0.5)).toBe('crippled');
+    expect(endingOf(2, 6, 0.5)).toBe('whole');
   });
 
   it('prorates the toll to the time left after a mid-district death', () => {
@@ -178,6 +226,7 @@ describe('RIPCORD stakes: blinds', () => {
     const s = createStakes(num, [blind()]);
     ride(s, 0, 30);
     s.hurt(0.3, 'slam');
+    s.tick(frame(30, { on: true }));
     s.deal(6, 'blade');
     const copy = createStakes(num, [blind()]);
     copy.load(JSON.parse(JSON.stringify(s.save())));
@@ -198,7 +247,7 @@ describe('RIPCORD stakes: in the ride', () => {
     expect(hanged.mixerCommands).toEqual(spared.mixerCommands);
   }, 60_000);
 
-  it('needs a build for the War Temple blind: plain follow-cue misses it, the triples autopilot pays it', () => {
+  it('needs a build for the War Temple blind: plain follow-cue misses it (crippled), the triples autopilot pays it', () => {
     const last = (r: ReturnType<typeof run32>) => r.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type;
     // Seeds 7 and 9 (v4 souls: seed 3's plain rider now draws Black Mass and out-deals the rest; across seeds
     // 1-10 the triples autopilot deals ~15% more than the plain build, as before).
@@ -206,10 +255,12 @@ describe('RIPCORD stakes: in the ride', () => {
     for (const r of plain) {
       expect(r.summary.blinds).toBe(5);
       expect(last(r)).toBe('ripcord-blind-failed');
+      expect(r.summary.ending).toBe('Crippled');
+      expect(r.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
     }
     // A build pays it on at least one seed (a margin of a few percent today; tune `blindFinale` if builds move).
     const built = [7, 9].map((seed) => run32('follow-cue', seed, undefined, { autopilot: 'triples' }));
-    expect(built.some((r) => r.summary.blinds === 6 && last(r) === 'ripcord-blind-cleared')).toBe(true);
+    expect(built.some((r) => r.summary.blinds === 6 && last(r) === 'ripcord-blind-cleared' && r.summary.ending === 'Fallen')).toBe(true);
   }, 60_000);
 
   it('keeps the ride going through a hanging: inMenu stays false, the hand is dealt again', () => {

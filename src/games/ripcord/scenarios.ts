@@ -120,10 +120,10 @@ const directed = ([20, 32, 45] as const).flatMap((minutes) =>
   })),
 );
 
-// Stakes (v4, sim/stakes.ts) over 32 minutes, six blinds (the entry, four districts, the War Temple).
-// Follow-cue never dies by health and pays every blind but the War Temple's, which needs a build
-// (test/stakes.test.ts checks a build pays it); mash dies about once; z2 about once per district; idle
-// never dies or earns.
+// Stakes (v5b, sim/stakes.ts) over 32 minutes, six blinds (the entry, four districts, the War Temple). Deaths come
+// only from landed hits (riding off cue); missed blinds leave War Temple layers on and hang nobody. Follow-cue never
+// dies and pays every blind but the War Temple's, which needs a build (test/stakes.test.ts: plain is crippled, triples
+// fells it); z2 dies about once per district and leaves the Temple whole; idle never dies or earns.
 const BLINDS_32 = 6;
 const stakes = [3, 7].flatMap((seed) =>
   (['follow-cue', 'triples', 'mash', 'z2', 'idle'] as const).map(
@@ -137,22 +137,27 @@ const stakes = [3, 7].flatMap((seed) =>
         const fail: string[] = [];
         const deaths = Number(s.deaths),
           blinds = Number(s.blinds);
-        const byHealth = run.events.filter((e) => e.type === 'ripcord-death' && e.data?.cause === 'health').length;
+        const byBlind = run.events.filter((e) => e.type === 'ripcord-death' && e.data?.cause !== 'health').length;
         const ended = run.events.filter((e) => e.type === 'ripcord-blind-cleared' || e.type === 'ripcord-blind-failed').length;
+        const endings = run.events.filter((e) => e.type === 'ripcord-ending');
         if (!run.isOver) fail.push('Ride did not end');
         if (ended !== BLINDS_32) fail.push(ended + ' blinds ended, not ' + BLINDS_32);
         if (Number(s.runs) !== deaths + 1) fail.push('runs ' + s.runs + ' after ' + deaths + ' deaths');
+        if (byBlind) fail.push('Hanged for a blind ' + byBlind + '×');
+        if (endings.length !== 1 || String(endings[0].data?.ending) !== String(s.ending).toLowerCase()) fail.push('Ending ' + s.ending + ' (' + endings.length + ' events)');
         if (rider === 'follow-cue' || rider === 'triples') {
-          if (byHealth) fail.push('Hanged by health ' + byHealth + '×');
+          if (deaths) fail.push('Hanged on cue ' + deaths + '×');
           if (blinds < BLINDS_32 - 1) fail.push('Paid only ' + blinds + ' blinds');
+          if (s.ending === 'Whole') fail.push('On cue, the War Temple walked away whole');
+          if (rider === 'triples' && s.ending !== 'Fallen') fail.push('Triples left the War Temple ' + s.ending);
         } else if (rider === 'mash') {
-          if (deaths < 1 || deaths > 3) fail.push('Mash died ' + deaths + '×');
-          if (blinds < 3) fail.push('Mash paid only ' + blinds + ' blinds');
+          if (deaths > 2) fail.push('Mash died ' + deaths + '×');
+          if (blinds < 2) fail.push('Mash paid only ' + blinds + ' blinds');
         } else if (rider === 'z2') {
-          if (deaths < BLINDS_32 - 1 || deaths > 2 * BLINDS_32) fail.push('z2 died ' + deaths + '×');
-          if (!byHealth) fail.push('z2 never hanged by health');
+          if (deaths < BLINDS_32 - 2 || deaths > BLINDS_32 + 3) fail.push('z2 died ' + deaths + '×');
           if (blinds > 2) fail.push('z2 paid ' + blinds + ' blinds');
-        } else if (deaths || blinds || s.score) fail.push('Idle died ' + deaths + '×, paid ' + blinds + ', scored ' + s.score);
+          if (s.ending !== 'Whole') fail.push('z2 left the War Temple ' + s.ending);
+        } else if (deaths || blinds || s.score || s.ending !== 'Whole') fail.push('Idle died ' + deaths + '×, paid ' + blinds + ', scored ' + s.score + ', ' + s.ending);
         return fail;
       },
     }),

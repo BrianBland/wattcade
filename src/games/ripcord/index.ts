@@ -5,7 +5,7 @@ import { progressLine } from './sim/meta';
 import { drawCard } from './card';
 
 // The summary key keeps its old id (goldens, achievements); the rider reads the boss's cyber-metal name.
-const summaryDisplay: SummaryDisplay = { archbishop: { label: 'War Temple' } };
+const summaryDisplay: SummaryDisplay = { archbishop: { label: 'War Temple' }, ending: { label: "Temple's fate" } };
 
 export const module: GameModule & { summaryDisplay: SummaryDisplay } = {
   summaryDisplay,
@@ -13,7 +13,7 @@ export const module: GameModule & { summaryDisplay: SummaryDisplay } = {
   title: 'RIPCORD',
   accent: '#ff405e',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 6, // 6: v4 souls (Rune slots, hand.form/glow, reel burn/fuse, tomes, rite, codex) and stakes
+  snapshotFormat: 7, // 6: v4 souls (Rune slots, hand.form/glow, reel burn/fuse, tomes, rite, codex) and stakes; 7: foe `atk`, block/dodge fx, stakes temple/ending
   liveCheckpoint: 'at the next district',
   progressLine,
   blurb:

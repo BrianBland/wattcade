@@ -68,8 +68,10 @@ export type CombatHost = {
   tithe?(n: number, piece: SetPieceId): void;
   /** Extra chain links from the build (Censer Chain). */
   chainBonus?(): number;
-  /** A hostile reached the hero (stakes: health). */
-  reached?(e: Enemy): void;
+  /** A foe's attack landed on the hero (stakes: health). */
+  landed?(e: Enemy): void;
+  /** Would an attack landing now hurt (stakes' fairness gates and hit gap)? When false he blocks or dodges it. */
+  open?(): boolean;
   /** Damage a foe took, overkill included (stakes: the district's blind caps each hit). */
   dealt?(n: number, by: By): void;
 };
@@ -102,6 +104,12 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const stagger = num('staggerX', 0.04, 0, 0.1, 0.005, 'On-cue cuts shove an armored foe back');
   const forms = readForms(num); // v4 strike shapes (sim/forms.ts, Souls)
   const clangGap = num('clangGapS', 0.2, 0, 1, 0.05, 'Fewest seconds between two clangs off armor');
+  const attackX = num('foeAttackX', 0.2, 0.1, 0.4, 0.01, 'Screens from the hero where a foe starts its wind-up'),
+    windupS = num('foeWindupS', 0.5, 0.2, 1.2, 0.05, "Seconds from a foe's wind-up to its blow"),
+    attackGap = num('foeAttackGapS', 0.9, 0.2, 3, 0.05, 'Seconds a foe waits to wind up again after a blocked attack'),
+    parryPush = num('parryPushX', 0.05, 0, 0.2, 0.01, 'Screens a blocked or dodged foe is thrown back');
+  /** Foes close on the hero to here and hold while they attack (screens past HERO_X). */
+  const HOLD = 0.03;
   const unitS = Object.fromEntries(
     Object.entries(objectiveSpecs).map(([piece, spec]) => [piece, num(piece + 'UnitS', spec.unitS, 2, 30, 0.5)]),
   ) as Partial<Record<SetPieceId, () => number>>;
@@ -115,6 +123,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     kills = 0,
     knocks = 0,
     escaped = 0,
+    blocks = 0,
     combo = 0,
     knocked = -1,
     armor = 1,
@@ -145,10 +154,11 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     propClock = 2.5;
   }
 
-  /** Damage one foe. Armor turns away blades off cue and souls that don't match. */
+  /** Damage one foe. Armor turns away blades off cue and souls that don't match, and so does a foe's guard while it
+   *  winds up (v5b: off cue its blow comes through). */
   function hurt(e: Enemy, n: number, by: By = 'blade', pierce = false): KillEvent | null {
     if (!hostile(e) || isProp(e) || n <= 0) return null;
-    if (e.armor && !pierce) return null;
+    if ((e.armor || e.atk) && !pierce) return null;
     const armored = e.armor;
     host.dealt?.(n, by);
     e.hp -= n;
@@ -314,18 +324,38 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (k) out.push(k);
       }
     }
-    // Threat: whoever reaches the hero barges through. Props roll past; masonry is vaulted on cue.
+    // Threat (v5b): a foe that closes to `attackX` winds up (`atk`), holding just short of him, and its blow resolves at
+    // `hit`. On cue (or settling, or while he can't be hurt) he blocks an armoured blow or sidesteps a lunge and throws
+    // the foe back; off cue it lands (health through stakes, a knock) and the foe barges past. Props roll past; falling
+    // masonry is vaulted on cue and knocks him off it (no health: it has no wind-up).
     for (const e of enemies) {
-      if (!hostile(e) || e.x >= HERO_X) continue;
-      e.hp = 0;
-      if (e.kind === 'cage' || e.kind === 'mirror') continue;
-      if (e.kind === 'masonry' && graced(cue)) {
-        host.effect('break', HERO_X + 0.02, 1, undefined, 'masonry', { weight: 1 });
+      if (!hostile(e)) continue;
+      if (isProp(e)) {
+        if (e.x >= HERO_X) continue;
+        e.hp = 0;
+        if (e.kind === 'cage' || e.kind === 'mirror') continue;
+        if (graced(cue)) host.effect('break', HERO_X + 0.02, 1, undefined, 'masonry', { weight: 1 });
+        else if (cue.moving && t - knocked >= knockCooldown()) knock(t, e.kind);
         continue;
       }
+      const held = stunned.has(e.id);
+      if (e.atk && held) e.atk = undefined;
+      if (!e.atk && !held && cue.moving && e.x < attackX() && t >= (e.rest ?? -Infinity)) e.atk = { at: t, hit: t + windupS() };
+      e.x = Math.max(e.x, HERO_X + HOLD);
+      if (!e.atk || t + 1e-9 < e.atk.hit) continue;
+      e.atk = undefined;
+      if (graced(cue) || !(host.open?.() ?? true)) {
+        const block = e.armor || e.kind === 'brute' || e.kind === 'knight';
+        host.effect(block ? 'block' : 'dodge', e.x, 1, undefined, e.kind, { weight: block ? 1 : 0 });
+        blocks++;
+        e.rest = t + attackGap();
+        e.x += parryPush();
+        continue;
+      }
+      e.hp = 0;
       escaped++;
-      host.reached?.(e);
-      if (cue.moving && t - knocked >= knockCooldown()) knock(t, e.kind);
+      host.landed?.(e);
+      if (t - knocked >= knockCooldown()) knock(t, e.kind);
     }
     if (machine) resolve(machine.tick(dt, sec, cue), f);
     return out;
@@ -346,8 +376,8 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       let target: Enemy | undefined;
       for (const e of enemies) if (e.x < reach && hostile(e) && !isProp(e) && (!target || e.x < target.x)) target = e;
       if (target) {
-        // Off cue the blade glances off armor: a clang the renderer sparks (option C).
-        if (target.armor && !pierce && host.now() - clangAt >= clangGap()) {
+        // Off cue the blade glances off armor or a guard: a clang the renderer sparks (option C).
+        if ((target.armor || target.atk) && !pierce && host.now() - clangAt >= clangGap()) {
           clangAt = host.now();
           host.effect('clang', target.x, 1, undefined, target.kind, { weight: 0 });
         }
@@ -464,6 +494,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     },
     get escaped() {
       return escaped;
+    },
+    /** Attacks blocked or dodged on cue. */
+    get blocks() {
+      return blocks;
     },
     get kills() {
       return kills;

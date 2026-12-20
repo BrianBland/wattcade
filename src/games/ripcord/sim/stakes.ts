@@ -2,12 +2,16 @@ import { makeRng } from '../../../core/rng';
 import { RECOVERY } from './archetypes';
 import type { Course, Pace, Soul } from './types';
 
-// Stakes (v4): health, the hanged death and the district blinds. Pure: no ctx, no DOM, no load.
-// Health drains only when a hostile reaches the hero on a work segment, outside the ride's settle
-// grace, while he is moving; it refills on cue. At zero he is hanged: the run ends (game.ts wipes
-// the build and deals a fresh hand) while the ride, the world and the trainer carry on.
-// Each district has a blind: a damage toll its foes must take before the district ends. A ward can
-// cancel one soul's damage or count it double. Missing the toll hangs the hero too.
+// Stakes (v5b): health, the hanged death, the district blinds and the War Temple's condition. Pure: no ctx, no DOM,
+// no load. Health drops only when a telegraphed attack visibly lands: a foe's wind-up or a boss slam connecting with
+// an off-cue hero on a work segment, outside the settle grace, while he moves (`open()`); on cue he blocks or dodges
+// it. It refills on cue. At zero he is hanged: the run ends (game.ts wipes the build and deals a fresh hand) while
+// the ride, the world and the trainer carry on.
+// Each district has a blind: a damage toll its foes must take before the district ends. A ward can cancel one soul's
+// damage or count it double. A paid blind strips one layer off the War Temple; a missed one leaves it on (nobody is
+// hanged for a blind). Damage dealt off cue pays only `blindOffCue` of itself, so the Temple's condition follows the
+// cue. What is left of it when the War Temple's district ends is the ride's ending: all stripped, it falls; at least
+// `templeCrippledShare` stripped, it limps off; else it walks away whole.
 
 export type Ward = { soul: Soul; rule: 'cancel' | 'double' };
 export type BlindState = 'open' | 'cleared' | 'failed';
@@ -20,8 +24,11 @@ export type Blind = {
   endsAt: number;
   state: BlindState;
 };
-export type Dying = { at: number; cause: 'health' | 'blind'; until: number };
-/** snapshot.stakes (seam, snapshotFormat 6). */
+export type Dying = { at: number; cause: 'health'; until: number };
+export type Ending = 'fallen' | 'crippled' | 'whole';
+/** The War Temple's condition: `max` layers, `stripped` the ones paid blinds took off, in order. */
+export type Temple = { layers: number; max: number; stripped: string[] };
+/** snapshot.stakes (seam, snapshotFormat 7). */
 export type StakesView = {
   health: number;
   hurtAt: number;
@@ -31,14 +38,32 @@ export type StakesView = {
   /** Blinds cleared this ride (every run). */
   cleared: number;
   dying: Dying | null;
-  blind: Blind | null;
+  /** The open blind; `layer` is the War Temple layer paying it strips. */
+  blind: (Blind & { layer: string }) | null;
+  temple: Temple;
+  /** The blind that resolved last (paid or missed) and when, for the gate's outcome title. */
+  last: { district: number; layer: string; state: 'cleared' | 'failed'; at: number } | null;
+  /** Decided when the War Temple's district ends (null before, and on rides without blinds). */
+  ending: Ending | null;
 };
 export type StakesEvent =
   | { type: 'hurt'; amount: number; why: string }
   | { type: 'death'; cause: Dying['cause'] }
   | { type: 'respawn'; run: number }
-  | { type: 'blind-cleared'; district: number; name: string }
-  | { type: 'blind-failed'; district: number; name: string; hanged: boolean };
+  | { type: 'blind-cleared'; district: number; name: string; layer: string }
+  | { type: 'blind-failed'; district: number; name: string; layer: string }
+  | { type: 'ending'; ending: Ending; stripped: number; max: number };
+
+/** The War Temple's layers, outermost first: blind i strips layer i; the last blind always guards its heart. */
+export const TEMPLE_LAYERS = ['armour', 'cannons', 'left leg', 'bell', 'right leg', 'spine', 'organ'] as const;
+export function templeLayers(n: number): string[] {
+  if (n <= 0) return [];
+  return [...TEMPLE_LAYERS.slice(0, Math.min(n - 1, TEMPLE_LAYERS.length)), ...Array.from({ length: Math.max(0, n - 1 - TEMPLE_LAYERS.length) }, (_, i) => 'plating ' + (i + 2)), 'heart'];
+}
+/** The ending for a Temple with `stripped` of `max` layers gone. */
+export function endingOf(stripped: number, max: number, crippledShare: number): Ending {
+  return stripped >= max ? 'fallen' : stripped >= Math.ceil(max * crippledShare - 1e-9) ? 'crippled' : 'whole';
+}
 
 /** A blind as planned before the ride: its place in the order, where its district starts and ends, its ward.
  *  The toll is set from tunables when the blind opens (live tuning applies at the next blind). */
@@ -95,20 +120,19 @@ export type StakesFrame = {
 };
 
 export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
-  const hitHurt = num('hurtPerHit', 0.03, 0, 0.5, 0.005, 'Health a foe takes when it reaches the hero on a work segment'),
+  const hitHurt = num('hurtPerHit', 0.022, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
     armorMult = num('hurtArmorMult', 1.5, 1, 3, 0.1, 'Armored foes hit this much harder'),
     gapS = num('hurtGapS', 3, 0, 6, 0.1, 'Seconds after a hit when the hero cannot be hurt again'),
-    rampS = num('hurtRampS', 20, 0, 60, 1, 'Seconds off cue before a hit deals its full damage'),
-    floor = num('hurtFloor', 0.2, 0, 1, 0.05, 'Share of a hit dealt just after slipping off cue'),
     regen = num('regenPerS', 0.02, 0, 0.1, 0.005, 'Health per second regained on cue'),
-    dyingS = num('dyingS', 2.4, 1, 5, 0.1, 'The hanged beat: seconds before the new run starts'),
+    dyingS = num('dyingS', 1, 0.6, 5, 0.1, 'The hanged beat: seconds before the new run starts (the stage stays dark until then)'),
     graceS = num('respawnGraceS', 4, 0, 10, 0.5, 'Seconds after a respawn when the hero cannot be hurt'),
-    movingShare = num('blindMovingShare', 0.5, 0, 1, 0.05, 'A failed blind hangs only a rider who moved this share of the district');
+    crippledShare = num('templeCrippledShare', 0.6, 0, 1, 0.05, 'Share of the War Temple stripped for the crippled ending (all of it: fallen)');
   const perS = num('blindTollPerS', 2.2, 0, 10, 0.05, 'Blind toll per second of district time at the first blind'),
     ramp = num('blindRamp', 0, 0, 0.5, 0.01, 'Each later blind asks this much more per second'),
-    finale = num('blindFinale', 1.68, 1, 3, 0.01, 'The last blind (the War Temple) asks this much more again');
-  const hitCap = num('blindHitCap', 6, 1, 100, 1, 'Most toll one hit can pay (overkill counts up to this)');
-  const tollOf = (p: BlindPlan) => Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finale() : 1));
+    finaleMul = num('blindFinale', 1.68, 1, 3, 0.01, 'The last blind (the War Temple) asks this much more again');
+  const hitCap = num('blindHitCap', 6, 1, 100, 1, 'Most toll one hit can pay (overkill counts up to this)'),
+    offCuePays = num('blindOffCue', 0.25, 0, 1, 0.05, 'Share of the toll damage pays when dealt off cue');
+  const tollOf = (p: BlindPlan) => Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finaleMul() : 1));
 
   let health = 1,
     hurtAt = -1,
@@ -118,11 +142,15 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     cleared = 0,
     failed = 0,
     safeUntil = -Infinity,
-    offS = 0,
-    dying: Dying | null = null;
+    dying: Dying | null = null,
+    ending: Ending | null = null;
   let frame: StakesFrame = { t: 0, dt: 0, moving: false, on: false, settling: true, pace: 'easy' };
   /** Live blinds in district order; `full` is the planned toll before any proration. */
-  const blinds = plans.map((p) => ({ ...p, full: 0, toll: 0, dealt: 0, state: 'open' as BlindState, moved: 0, seen: 0 }));
+  const layers = templeLayers(plans.length);
+  const blinds = plans.map((p, i) => ({ ...p, layer: layers[i], full: 0, toll: 0, dealt: 0, state: 'open' as BlindState }));
+  /** Layers stripped, in order. */
+  const stripped: string[] = [];
+  let last: StakesView['last'] = null;
   let index = 0;
   const queue: StakesEvent[] = [];
 
@@ -133,20 +161,27 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
   };
   /** The fairness gates: moving, on a work segment, outside the settle grace, not hanged or just respawned. */
   const exposed = () => frame.moving && !frame.settling && !RECOVERY.has(frame.pace) && !dying && frame.t >= safeUntil;
+  /** An attack landing now would hurt: exposed, and past the last hit's gap (else he blocks or dodges it). */
+  const open = () => exposed() && !(hurtAt >= 0 && frame.t - hurtAt < gapS());
 
-  function die(cause: Dying['cause']) {
+  function die() {
     if (dying) return;
-    dying = { at: frame.t, cause, until: frame.t + dyingS() };
+    dying = { at: frame.t, cause: 'health', until: frame.t + dyingS() };
     health = 0;
     deaths++;
-    queue.push({ type: 'death', cause });
+    queue.push({ type: 'death', cause: 'health' });
+  }
+  function decide() {
+    if (ending || !blinds.length) return;
+    ending = endingOf(stripped.length, layers.length, crippledShare());
+    queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
   function lose(n: number, why: string) {
-    if (n <= 0 || !exposed()) return;
+    if (n <= 0 || !open()) return;
     health = Math.max(0, health - n);
     hurtAt = frame.t;
     queue.push({ type: 'hurt', amount: n, why });
-    if (health <= 1e-9) die('health');
+    if (health <= 1e-9) die();
   }
 
   return {
@@ -168,9 +203,6 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         }
         queue.push({ type: 'respawn', run });
       }
-      // Off cue the hero degrades: the longer he has been off it, the harder a hit lands.
-      if (f.on || f.settling) offS = 0;
-      else if (f.moving) offS += f.dt;
       if (!dying && f.moving && f.on && health < 1) {
         health = Math.min(1, health + regen() * f.dt);
         if (health >= 1) healAt = t;
@@ -178,30 +210,27 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
       for (const b of blinds) {
         if (b.state !== 'open' || t + 1e-9 < b.start) continue;
         if (!b.full) b.full = b.toll = Math.max(1, tollOf(b));
-        if (t < b.endsAt - 1e-9) {
-          b.seen += f.dt;
-          if (f.moving) b.moved += f.dt;
-          continue;
-        }
+        if (t < b.endsAt - 1e-9) continue;
+        // Missed: the Temple keeps this layer. Nobody is hanged for it.
         b.state = 'failed';
         failed++;
-        // Idle riders, and riders who stopped for most of it, are never hanged.
-        const hanged = !dying && b.seen > 0 && b.moved >= movingShare() * b.seen;
-        queue.push({ type: 'blind-failed', district: b.district, name: b.name, hanged });
-        if (hanged) die('blind');
+        last = { district: b.district, layer: b.layer, state: 'failed', at: t };
+        queue.push({ type: 'blind-failed', district: b.district, name: b.name, layer: b.layer });
       }
+      const final = blinds.at(-1);
+      if (final && t >= final.endsAt - 1e-9) decide();
     },
     /** Events since the last drain, in order. */
     drain(): StakesEvent[] {
       return queue.splice(0);
     },
-    /** A hostile reached the hero (combat's threat check). */
+    /** Would an attack landing now hurt? Off cue (the caller's judgment) and this: it lands; else it is blocked. */
+    open,
+    /** A foe's attack landed on the hero (combat's wind-up connecting). */
     hit(armored: boolean) {
-      if (hurtAt >= 0 && frame.t - hurtAt < gapS()) return;
-      const exposure = rampS() > 0 ? Math.min(1, floor() + ((1 - floor()) * offS) / rampS()) : 1;
-      lose(hitHurt() * (armored ? armorMult() : 1) * exposure, armored ? 'armor' : 'foe');
+      lose(hitHurt() * (armored ? armorMult() : 1), armored ? 'armor' : 'foe');
     },
-    /** Another hurt source (a boss slam, an unstable compound): the same fairness gates as a hit. */
+    /** Another hurt source (a boss slam): the same fairness gates as a hit. */
     hurt(n: number, why: string) {
       lose(n, why);
     },
@@ -211,16 +240,19 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
       health = Math.min(1, health + n);
       healAt = frame.t;
     },
-    /** Damage the district's foes took. A ward cancels one soul or counts it double. */
+    /** Damage the district's foes took. A ward cancels one soul or counts it double; off cue it pays `blindOffCue`. */
     deal(n: number, by: Source) {
       const b = current(frame.t);
       if (!b || b.state !== 'open' || !b.full || dying || n <= 0) return;
       const w = b.ward && b.ward.soul === by ? (b.ward.rule === 'cancel' ? 0 : 2) : 1;
-      b.dealt += Math.min(n, hitCap()) * w;
+      const cue = frame.on || frame.settling ? 1 : offCuePays();
+      b.dealt += Math.min(n, hitCap()) * w * cue;
       if (b.dealt >= b.toll - 1e-9) {
         b.state = 'cleared';
         cleared++;
-        queue.push({ type: 'blind-cleared', district: b.district, name: b.name });
+        stripped.push(b.layer);
+        last = { district: b.district, layer: b.layer, state: 'cleared', at: frame.t };
+        queue.push({ type: 'blind-cleared', district: b.district, name: b.name, layer: b.layer });
       }
     },
     view(): StakesView {
@@ -234,8 +266,11 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         cleared,
         dying: dying ? { ...dying } : null,
         blind: b
-          ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), ward: b.ward, endsAt: b.endsAt, state: b.state }
+          ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), ward: b.ward, endsAt: b.endsAt, state: b.state, layer: b.layer }
           : null,
+        temple: { layers: layers.length - stripped.length, max: layers.length, stripped: [...stripped] },
+        last: last ? { ...last } : null,
+        ending,
       };
     },
     /** The hanged beat, while it plays (the hero cannot act). */
@@ -257,6 +292,13 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     get failed() {
       return failed;
     },
+    get ending() {
+      return ending;
+    },
+    /** Blinds planned this ride (the Temple's layers). */
+    get layers() {
+      return layers.length;
+    },
     /** Plain data for a live checkpoint (taken only while nobody is dying). */
     save() {
       return {
@@ -265,13 +307,17 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         deaths,
         cleared,
         failed,
-        blinds: blinds.map(({ full, toll, dealt, state, moved, seen }) => ({ full, toll, dealt, state, moved, seen })),
+        ending,
+        stripped: [...stripped],
+        blinds: blinds.map(({ full, toll, dealt, state }) => ({ full, toll, dealt, state })),
       };
     },
     load(data: unknown) {
       const d = data as ReturnType<ReturnType<typeof createStakes>['save']> | null;
       if (!d || typeof d !== 'object') return;
       ({ health, run, deaths, cleared, failed } = d);
+      ending = d.ending ?? null;
+      stripped.splice(0, stripped.length, ...(d.stripped ?? []));
       d.blinds?.forEach((s, i) => blinds[i] && Object.assign(blinds[i], s));
     },
   };

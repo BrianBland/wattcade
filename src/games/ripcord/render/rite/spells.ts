@@ -12,6 +12,7 @@
 import { drawFx } from '../rig/fxAtlas';
 import { heroBlade } from '../rig/heroDraw';
 import { isRune, soulsOf } from '../rig/heroBlade';
+import { HERO_DRAW } from '../run/tune';
 import { blit, bitmap, disc, fillPoly, line, px, ring, shadePoly, type Bitmap } from './pix';
 import { S, clamp01, foeById, hash, liveFoes, rise, step3, type Ctx, type G } from './ctx';
 
@@ -43,7 +44,7 @@ export function tipOf(c: Ctx): [number, number] {
   const h = c.frame.hero;
   const b = heroBlade();
   if (b && Math.abs(b.t - c.frame.t) < 0.1 && Math.hypot(b.tip[0] - h.x, b.tip[1] - h.y) < 3) return [b.tip[0], b.tip[1]];
-  return [h.x + (h.vx < -1 ? -1 : 1) * 1.1, h.y + 0.75];
+  return [h.x + (h.vx < -1 ? -1 : 1) * 1.1 * HERO_DRAW, h.y + 0.75 * HERO_DRAW];
 }
 
 /** Live foes on the stage, and in its play area top to bottom (a flier above the frame is no target). */
@@ -258,7 +259,7 @@ export class BloodSpell extends Spell {
       const h = frame.hero;
       const dir = h.vx < -1 ? -1 : 1;
       const [ox, oy] = tipOf(c);
-      this.path[0] = (ox - h.x) * dir < 0.3 ? [h.x + dir * 0.6, h.y + 0.7] : [ox, oy];
+      this.path[0] = (ox - h.x) * dir < 0.3 ? [h.x + dir * 0.6, h.y + 0.7 * HERO_DRAW] : [ox, oy];
     }
     this.relay();
     const a = t - this.t0;
@@ -305,7 +306,7 @@ export class BloodSpell extends Spell {
     const dir = h.vx < -1 ? -1 : 1;
     // from the blade tip, or from ahead of his chest while the blade is wound up behind him
     let [ox, oy] = tipOf(c);
-    if ((ox - h.x) * dir < 0.3) [ox, oy] = [h.x + dir * 0.6, h.y + 0.7];
+    if ((ox - h.x) * dir < 0.3) [ox, oy] = [h.x + dir * 0.6, h.y + 0.7 * HERO_DRAW];
     const n = this.huge ? 11 : 4 + Math.min(4, Math.round(this.f.power));
     const named = this.forced ? this.targets.map((q) => foeById(frame, q.id)).filter((p) => !!p) : [];
     const cast = new Set(this.targets.map((q) => q.id));
@@ -632,6 +633,74 @@ export class SirenSpell extends Spell {
     const a = c.t - this.t0;
     if (!this.init || a < 0 || a > 0.3) return [];
     return [[this.ox, this.oy, 2.2, 0.55 * Math.min(rise(a), 1 - a / 0.3), '#b45cff'] as [number, number, number, number, string]];
+  }
+}
+
+// ---------------------------------------------------------------- Mend (devour's heal)
+/** The heal: crimson motes stream from what he devoured (else from round him) into his chest, then a pulse rings out
+ *  from it and small crosses rise. Lasts MEND_S. */
+export const MEND_S = 0.75;
+export class MendSpell extends Spell {
+  constructor(
+    f: SpellFx,
+    private from: { id: number; x: number; y: number } | null,
+  ) {
+    super(f);
+  }
+  get end() {
+    return this.f.at + MEND_S;
+  }
+  draw(c: Ctx, layer: 'back' | 'front') {
+    if (layer !== 'front') return;
+    const { g, v, t } = c;
+    const a = t - this.f.at;
+    if (a < 0 || a > MEND_S) return;
+    const h = c.frame.hero;
+    const cx = h.x,
+      cy = h.y + 0.6 * HERO_DRAW;
+    if (this.from && a < 0.1) {
+      const p = foeById(c.frame, this.from.id);
+      if (p) (this.from.x = p.x), (this.from.y = p.y + 0.5);
+    }
+    // the stream: each mote eases in along a low arc, a hot head and a one-pixel trail
+    for (let k = 0; k < 10; k++) {
+      const d = a - k * 0.025;
+      if (d < 0 || d > 0.32) continue;
+      const q = (d / 0.32) ** 2;
+      const ang = hash(this.f.id * 3 + k) * Math.PI * 2;
+      const sx = this.from ? this.from.x + (hash(k * 7.1) - 0.5) * 0.5 : cx + Math.cos(ang) * 1.6,
+        sy = this.from ? this.from.y + (hash(k * 3.3) - 0.5) * 0.5 : cy + Math.sin(ang) * 1.1;
+      const lift = Math.sin(q * Math.PI) * 0.45 * (c.m ? 1 : 0.3);
+      const [x, y] = S(v, sx + (cx - sx) * q, sy + (cy - sy) * q + lift);
+      const [x0, y0] = S(v, sx + (cx - sx) * Math.max(0, q - 0.12), sy + (cy - sy) * Math.max(0, q - 0.12) + lift * 0.9);
+      line(g, x0, y0, x, y, '#b3122f');
+      px(g, x - 1, y - 1, k % 3 ? '#ff8a96' : '#ffd6dc', 2, 2);
+    }
+    // the pulse as the stream lands, and crosses rising off him
+    const b = a - 0.3;
+    if (b >= 0) {
+      const [ox, oy] = S(v, cx, cy);
+      if (b < 0.3) {
+        const R = v.u * HERO_DRAW * (0.3 + b * 2.4);
+        const cover = 1 - b / 0.3;
+        ring(g, ox, oy, R, R * 0.8, '#ffc2cc', 1, cover, [0, 0, c.W, c.ph]);
+        ring(g, ox, oy, R - 1, R * 0.8 - 1, '#ff4869', 1, cover * 0.7, [0, 0, c.W, c.ph]);
+      }
+      for (let k = 0; k < 3; k++) {
+        const q = b - k * 0.06;
+        if (q < 0 || q > 0.4) continue;
+        const [x, y] = S(v, cx + (k - 1) * 0.35, cy + 0.2 + q * 1.6 * (c.m ? 1 : 0.4));
+        const col = q < 0.25 ? '#ffd6dc' : '#ff4869';
+        px(g, x - 1, y, col, 3, 1);
+        px(g, x, y - 1, col, 1, 3);
+      }
+    }
+  }
+  lights(c: Ctx): Array<[number, number, number, number, string]> {
+    const b = c.t - this.f.at - 0.3;
+    if (b < 0 || b > 0.4) return [];
+    const h = c.frame.hero;
+    return [[h.x, h.y + 0.6 * HERO_DRAW, 1.3, 0.45 * Math.min(rise(b), 1 - b / 0.4), '#ff4869']];
   }
 }
 

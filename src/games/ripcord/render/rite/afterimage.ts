@@ -29,7 +29,10 @@ import type { HeroPose, Strike, StrikeKind } from '../run/types';
 import { FOLLOW, HERO_HITSTOP, heroPhase } from '../run/strikes';
 import { dith, hex, line, px } from './pix';
 import { drawInk, inkAtlas } from './inkAtlas';
-import { heroLast, heroStamp, type HeroStamp } from '../rig/heroDraw';
+import { heroBlade, heroLast, heroStamp, type HeroStamp } from '../rig/heroDraw';
+import { HERO_DRAW } from '../run/tune';
+/** Heights on him (in his heights) → world units: he is drawn HERO_DRAW tall. */
+const HU = HERO_DRAW;
 import { isRune, soulsOf } from '../rig/heroBlade';
 import { lightField, lightPool } from './pool';
 import { skyAtlas } from './skyAtlas';
@@ -735,8 +738,8 @@ export class Afterimage {
       for (const leg of legs) {
         const q = t - leg.at;
         if (q < 0 || q > 0.14) continue;
-        const [x0, y0] = S(v, leg.from.x, leg.from.y + 0.55);
-        const [x1, y1] = S(v, leg.to.x, leg.to.y + 0.55);
+        const [x0, y0] = S(v, leg.from.x, leg.from.y + 0.55 * HU);
+        const [x1, y1] = S(v, leg.to.x, leg.to.y + 0.55 * HU);
         const cover = 1 - q / 0.14;
         const skip = (x: number, y: number) => y > c.ph || !dith(x, y, cover);
         line(g, x0, y0, x1, y1, INK, 3, skip);
@@ -813,11 +816,19 @@ export class Afterimage {
     const q = clamp01((t - r.K) / KNEEL);
     const h = c.frame.hero;
     if (t < r.at + SPLIT) {
-      const sk = heroSkeleton(h, heroPhase(c.frame.strikes, t, c.m));
-      const face = (h.vx < -1 ? -1 : 1) * sk.face;
-      const W = (p: readonly [number, number]) => S(v, h.x + p[0] * face, h.y - p[1]);
-      const [gx, gy] = W(sk.grip);
-      let [tx, ty] = W(sk.tip);
+      // the blade as the rig drew it (at his scale), else his skeleton's scaled to HERO_DRAW
+      const b = heroBlade();
+      let gx: number, gy: number, tx: number, ty: number;
+      if (b && Math.abs(b.t - c.frame.t) < 0.06) {
+        [gx, gy] = S(v, b.grip[0], b.grip[1]);
+        [tx, ty] = S(v, b.tip[0], b.tip[1]);
+      } else {
+        const sk = heroSkeleton(h, heroPhase(c.frame.strikes, t, c.m));
+        const face = (h.vx < -1 ? -1 : 1) * sk.face;
+        const W = (p: readonly [number, number]) => S(v, h.x + p[0] * face * HU, h.y - p[1] * HU);
+        [gx, gy] = W(sk.grip);
+        [tx, ty] = W(sk.tip);
+      }
       // the rig draws the planted blade only down to the floor line, so the glint stops there too (a glint run on
       // into the platform reads as a line tying him to the deck)
       const fy = S(v, h.x, h.y)[1] - 1;
@@ -840,7 +851,7 @@ export class Afterimage {
     }
     // ash: motes rising off the kneel and off every afterimage still standing
     const a = t - r.K;
-    const src = [{ x: r.home.kx, y: r.home.floor + 0.6, n: 10 }, ...r.hops.map((hp) => ({ x: hp.x, y: hp.y + 1.1, n: 2 }))];
+    const src = [{ x: r.home.kx, y: r.home.floor + 0.6 * HU, n: 10 }, ...r.hops.map((hp) => ({ x: hp.x, y: hp.y + 1.1 * HU, n: 2 }))];
     let s = 0;
     for (const o of src)
       for (let i = 0; i < o.n; i++, s++) {
@@ -850,7 +861,7 @@ export class Afterimage {
         const [mx, my] = S(v, o.x + (hash(s * 2.3) - 0.5) * 1.2 + sway, o.y + (hash(s * 4.1) - 0.5) * 0.8 + rise);
         if (my < c.ph) px(g, mx, my, s % 4 === 0 ? L.rim : INK, 1, s % 5 === 0 ? 2 : 1);
       }
-    if (a < KNEEL + 0.1) drawInk(g, 'ash', ...S(v, r.home.kx - r.kneelFace * 0.3, r.home.floor + 0.9 + a * 1.2 * c.m), v.u, { scale: 0.5, alpha: 1 - a / (KNEEL + 0.1) });
+    if (a < KNEEL + 0.1) drawInk(g, 'ash', ...S(v, r.home.kx - r.kneelFace * 0.3, r.home.floor + 0.9 * HU + a * 1.2 * c.m), v.u, { scale: 0.5, alpha: 1 - a / (KNEEL + 0.1) });
   }
 
   /** Volt: a forked bolt onto each afterimage as he leaves it, then on the split a barrage onto every victim (scorching
@@ -861,7 +872,7 @@ export class Afterimage {
     r.hops.forEach((hp, i) => {
       const q = t - (hp.at + HOP_S);
       if (q < 0 || q > 0.14) return;
-      const [sx, sy] = S(v, hp.x, hp.y + 1.1);
+      const [sx, sy] = S(v, hp.x, hp.y + 1.1 * HU);
       forkBolt(g, sx, top, sy, Math.round(r.at * 100) + i * 13, q, 0.14, v.u, 3, 2);
     });
     const when = this.strikes(c, r);
@@ -946,7 +957,7 @@ export class Afterimage {
         const when = this.strikes(c, r);
         r.hops.forEach((hp, i) => {
           const q = c.t - (hp.at + HOP_S);
-          if (q >= 0 && q < 0.1 && c.t < r.K + 0.1) out.push([hp.x, hp.y + 0.8, 1.2, 0.4 * (1 - q / 0.1), '#9ff8ff']);
+          if (q >= 0 && q < 0.1 && c.t < r.K + 0.1) out.push([hp.x, hp.y + 0.8 * HU, 1.2, 0.4 * (1 - q / 0.1), '#9ff8ff']);
           // each pillar's foot as it strikes
           const at = when.get('p' + i);
           const qb = at === undefined ? -1 : c.t - at;

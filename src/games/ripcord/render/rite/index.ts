@@ -21,13 +21,14 @@ import { setBladeFrom } from '../rig/heroBlade';
 import { deathAt as bladeDeathAt } from '../run/strikes';
 import type { Strike, StrikeKind } from '../run/types';
 import { animKick } from '../paint/solids';
+import { HERO_DRAW } from '../run/tune';
 import { playH, type View } from '../paint/stage';
 import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
 import { inkAtlas } from './inkAtlas';
 import { lightPool, releasePools } from './pool';
 import { skyAtlas } from './skyAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
-import { SirenSpell, BloodSpell, drawScorch, makeSpells, type Scorch, type Soul, type Spell } from './spells';
+import { SirenSpell, BloodSpell, MawSpell, MendSpell, drawScorch, makeSpells, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
 import { line, px } from './pix';
 
@@ -104,6 +105,8 @@ export function createRite(): Rite {
   let m = 1;
   let c: Ctx | null = null;
   let heroAt: [number, number] | null = null;
+  /** The last foe Maw devoured (the heal streams out of it). */
+  let devoured: { id: number; at: number; x: number; y: number } | null = null;
   let warm: { soul: string; quad: boolean } | null = null;
   /** The rite's clock (render time with hitstops held, then caught up) and the frame time it was last stepped at. */
   let rt = -Infinity;
@@ -144,6 +147,7 @@ export function createRite(): Rite {
     lastFx = -1;
     prevChain = 0;
     heroAt = null;
+    devoured = null;
     rt = rtAt = -Infinity;
   }
 
@@ -225,6 +229,21 @@ export function createRite(): Rite {
         // the blade's form is let loose (a compound: both its parents)
         spells.push(...makeSpells({ id: f.id, at: f.at, soul: f.soul as Soul, power: f.power, rune: f.rune }));
         while (spells.length > 12) spells.shift();
+      } else if (f.kind === 'devour') {
+        // Maw gorges on a foe: the jaws close on it (the sim foe nearest the fx's x of its kind), and the heal that
+        // follows streams from it into him
+        let id = -1,
+          d = 1.5;
+        for (const [eid, e] of prev) if ((!f.foe || e.kind === f.foe) && Math.abs(e.x - f.x) < d) (d = Math.abs(e.x - f.x)), (id = eid);
+        for (const e of gone) if ((!f.foe || e.kind === f.foe) && Math.abs(e.x - f.x) < d) (d = Math.abs(e.x - f.x)), (id = e.id);
+        const p = id >= 0 ? placed(id) : undefined;
+        if (p) {
+          devoured = { id, at: f.at, x: p.x, y: p.y + 0.5 };
+          spells.push(new MawSpell({ id: f.id, at: f.at, soul: 'Maw', power: 2 }, [{ id, at: f.at + 0.12, x: p.x, y: p.y, dead: true }]));
+        }
+      } else if (f.kind === 'heal') {
+        const from = devoured && f.at - devoured.at < 0.6 ? { id: devoured.id, x: devoured.x, y: devoured.y } : null;
+        spells.push(new MendSpell({ id: f.id, at: f.at, soul: 'Blood', power: 1 }, from));
       } else if (f.kind === 'pick') picks.push(f.at);
       else if (f.kind === 'boss') bosses.push(f.at);
     }
@@ -302,9 +321,9 @@ export function createRite(): Rite {
       a = [tip[0] + (h.x - heroAt[0]), tip[1] + (h.y - heroAt[1])];
     } else {
       const sp = h.spin,
-        ox = -0.42,
-        oy = 0.2;
-      a = [h.x + ox * Math.cos(sp) + oy * Math.sin(sp), h.y + 0.5 - ox * Math.sin(sp) + oy * Math.cos(sp)];
+        ox = -0.42 * HERO_DRAW,
+        oy = 0.2 * HERO_DRAW;
+      a = [h.x + ox * Math.cos(sp) + oy * Math.sin(sp), h.y + 0.5 * HERO_DRAW - ox * Math.sin(sp) + oy * Math.cos(sp)];
     }
     heroAt = [h.x, h.y];
     return a;
@@ -369,6 +388,11 @@ export function createRite(): Rite {
       // allies (the spectral hounds) run behind the hero's plane
       for (const sp of spells) sp.draw(c, 'back');
       const a = anchor(c);
+      // the hanged beat (Run's `frame.death`): his own ripcord takes him; the kill chain is not drawn
+      if ((c.frame as { death?: unknown }).death) {
+        chain.reset();
+        return;
+      }
       if (after.stepping(c.t)) {
         // the hero is flash-stepping: the chain would whip across the stage; it re-hangs when he rises
         chain.reset();
@@ -409,7 +433,7 @@ export function createRite(): Rite {
       for (const p of picks) {
         const a = cx.t - p;
         if (a < 0 || a > 0.5) continue;
-        const [hx, hy] = S(cx.v, cx.frame.hero.x, cx.frame.hero.y + 1.15);
+        const [hx, hy] = S(cx.v, cx.frame.hero.x, cx.frame.hero.y + 1.15 * HERO_DRAW);
         drawFx(cx.g, 'star', hx, hy, cx.v.u, { scale: 0.32 + 0.2 * a, alpha: 1 - a / 0.5 });
         for (let k = 0; k < 4; k++) {
           const ang = (k / 4) * Math.PI * 2 + a * 6 * cx.m;

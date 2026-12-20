@@ -41,7 +41,7 @@ const anim = new HeroAnimator();
 const blade = new BladeAnim();
 /** The id the sword's sprite is blitted with (its glow pixels become GLOW_ID). */
 const SWORD_ID = 10;
-let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
+let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1, landed: false };
 
 /** Short-lived FX sprites in the secondary sim's world space (they stay put while the hero runs on). */
 type Puff = { name: FxName; x: number; y: number; at: number; life: number; scale: number; angle: number; pivot: FxPivot };
@@ -162,7 +162,7 @@ export function resetHero() {
   bladeAt.t = -Infinity;
   last.t = -Infinity;
   puffs.length = 0;
-  st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
+  st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1, landed: false };
 }
 
 // ---------- the pixel buffer ----------
@@ -637,9 +637,23 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     bladeAt.tip = toWorld(tx, -ty);
     bladeAt.t = t;
   }
-  // Hanged: he goes to silhouette as he is yanked away (only the eyes and the ripcord keep their colour).
-  if (hanged > 0) {
-    const kk = Math.min(1, hanged * 1.4) * 0.88;
+  // Hanged: he goes to silhouette as he is yanked away (only the eyes and the ripcord keep their colour); on the
+  // respawn drop (Run's `frame.death`, phase 'respawn') he comes back out of it as the iris opens, and lands in a
+  // burst of his blade's soul colour.
+  const death = (frame as { death?: { phase: string; silhouette: number } }).death;
+  const back = death?.phase === 'respawn' ? death.silhouette : 0;
+  if (death?.phase === 'respawn') {
+    if (hero.grounded && !st.landed) {
+      st.landed = true;
+      const souls = blade.glow.length ? blade.glow : (['Blood'] as const);
+      for (let j = 0; j < 6; j++) {
+        const c = SOUL_RGB[souls[j % souls.length]];
+        sec.burst(hero.x + (j - 2.5) * 0.12, -hero.y - 0.05, motion > 0 ? 3 : 1, -Math.PI / 2, Math.PI * 0.9, 3.4, pack(c[0], c[1], c[2]), 0.4);
+      }
+    }
+  } else st.landed = false;
+  if (hanged > 0 || back > 0) {
+    const kk = Math.min(1, Math.max(hanged * 1.4, back)) * 0.88;
     for (let i = 0, n = BW * BH; i < n; i++) {
       const c = buf[i];
       if (!c || ids[i] === 4 || MAT.get(c) === 'eye') continue;

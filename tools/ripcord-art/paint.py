@@ -32,14 +32,15 @@ from key import binary_alpha, chroma, has_chroma, load, palette_of, resize_premu
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 # Plate sets: far / mid / near sources (relative to --src) and the god's chest in the far plate (x, y 0..1, None =
-# not in view). Picks from the 2026-12-19 round (variants stay in the study).
+# not in view). Picks from the 2026-12-19 rounds (variants stay in the study): Midjourney splits (astra*/) wherever
+# the rider's art covers a district; outdoor districts keep a far plate with the dead god on the horizon.
 SETS = {
     'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'near': 'astra/roofs-near.png', 'god': (0.3, 0.22)},
-    'maglev': {'far': 'grok/maglev-far.png', 'mid': 'grok/maglev-mid.png', 'god': (0.5, 0.3)},
+    'maglev': {'far': 'grok/maglev-far.png', 'mid': 'astra2/kennel-mid.png', 'god': (0.5, 0.3)},
     'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
-    'foundry': {'far': 'grok/foundry-far-a.png', 'mid': 'grok/foundry-mid.png', 'god': (0.36, 0.28)},
+    'foundry': {'far': 'grok/foundry-far-a.png', 'mid': 'astra2/foundry-mid.png', 'god': (0.36, 0.28)},
     'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36)},
-    'heart': {'far': 'grok/heart-far-a.png', 'mid': 'grok/heart-mid.png', 'god': None},
+    'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
 }
 # Shipped heights (art px) = the 2-px grid's needs: a 1180x820 stage is 410 art px tall at px 2, the far plate fills
 # 0.98 of it and grows to 1.3x with the god; the mid plate is ~1.12 of the play area; the near strip ~1.05.

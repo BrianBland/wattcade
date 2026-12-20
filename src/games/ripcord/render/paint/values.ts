@@ -67,10 +67,11 @@ const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> =
     far: { map: ['#060706', '#181812', '#34322a', '#5a5644', '#928a6a', '#d2ccac'], sat: 0.75, air: '#685a42', airK: 0.18, redTo: 30, redK: 0.85 },
     mid: { map: ['#070504', '#1a130c', '#32241a', '#503a26', '#76583a'], sat: 0.85, air: '#2a2016', redTo: 30, redK: 0.85 },
   },
-  // The Heart: violet bioluminescence in the god's chest; crimson flesh is the one red a district may carry
+  // The Heart: violet shadows rising to crimson flesh-light in the god's chest (MJ 17); the one district that may
+  // carry red, so its altar glow keeps its own colour
   cathedral: {
-    far: { map: ['#060210', '#160a2c', '#2c1452', '#4c2a82', '#8a62c4', '#dcc8ff'], sat: 1.05, air: '#5a2a78', airK: 0.2, keep: 0.9 },
-    mid: { map: ['#07020a', '#180824', '#2e1240', '#4c2262', '#704684'], air: '#2a1048' },
+    far: { map: ['#07020c', '#1c0828', '#3a0e40', '#62184e', '#a2385e', '#eea0b0'], mapK: 0.5, lo: 0.03, hi: 0.82, gamma: 1.35, sat: 1.05, air: '#5a2068', airK: 0.16, keep: 0.9 },
+    mid: { map: ['#08020a', '#1e0718', '#380c28', '#561638', '#7e2c4c'], air: '#2a0c30', keep: 0.95 },
   },
   // Daybreak: a pale smog dawn, the lightest key of the ride
   daybreak: {

@@ -203,7 +203,17 @@ export class Renderer implements GameRenderer {
     }
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(frame);
-    drawFoeFx(ag, foeFrame, v.u, v.toScreen, 'back', state.fx);
+    // Bestiary (v6): on the fine layer foes, bosses and gore draw at its density (fine u, fine px)
+    const foeFx = (layer: 'back' | 'front', fx?: State['fx']) => {
+      if (!L) return drawFoeFx(ag, foeFrame, v.u, v.toScreen, layer, fx);
+      ag.save();
+      ag.setTransform(1, 0, 0, 1, 0, 0);
+      drawFoeFx(ag, foeFrame, L.u, L.toScreen, layer, fx);
+      ag.restore();
+    };
+    const fineAt = (x: number, y: number, draw: (g: CanvasRenderingContext2D, u: number) => void) =>
+      L ? L.drawSprite(x, y, (lg) => draw(lg, L.u)) : at(x, y, () => draw(g, v.u));
+    foeFx('back', state.fx);
     rite.back();
     const clip = actorClip(view);
     ag.save();
@@ -228,15 +238,15 @@ export class Renderer implements GameRenderer {
       const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
       pose.hitS = b.hit;
       pose.gait = bossGait.update(b.x, frame.show, pose.facing);
-      at(b.x, b.y, () => drawBossRig(ag, boss.id as BossLook, pose, v.u));
+      fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu));
     } else bossGait.reset();
     // A boss attack's telegraph on the floor and its slam, under the bodies.
     if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
-    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(ag, f, foeFrame, v.u));
+    for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
     drawYanks(ag, frame, v.u, v.toScreen, clip);
     if (frame.crash) drawCrash(ag, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     ag.restore();
-    drawFoeFx(ag, foeFrame, v.u, v.toScreen, 'front');
+    foeFx('front');
     // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the deck.
     // He performs only the swings with a body at the blade (no cuts at the air).
     const clipped = (draw: () => void) => {

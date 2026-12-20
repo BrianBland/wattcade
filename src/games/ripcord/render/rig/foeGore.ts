@@ -898,22 +898,23 @@ export class Gore {
 
   /** Decals and corpses at rest (behind the actors). */
   drawBack(g: G, frame: RunFrame, u: number, toStage: ToStage) {
+    const q = gorePx(u);
     for (const d of this.decals) {
       const [sx, sy] = toStage(d.x, d.y);
       g.fillStyle = d.c;
       if (d.vert) {
         // a smear down the wall face, dripping
-        const x = Math.round(sx) - (d.w > 2 ? 1 : 0),
-          y = Math.round(sy - d.w / 2);
-        g.fillRect(x, y, d.w > 2 ? 2 : 1, d.w);
-        if (d.drip) g.fillRect(x, y + d.w, 1, d.drip * 2 + 1);
+        const x = Math.round(sx) - (d.w > 2 ? q : 0),
+          y = Math.round(sy - (d.w * q) / 2);
+        g.fillRect(x, y, (d.w > 2 ? 2 : 1) * q, d.w * q);
+        if (d.drip) g.fillRect(x, y + d.w * q, q, (d.drip * 2 + 1) * q);
         continue;
       }
-      const x = Math.round(sx - d.w / 2),
+      const x = Math.round(sx - (d.w * q) / 2),
         y = Math.round(sy);
-      g.fillRect(x, y, d.w, 1);
-      if (d.w >= 3) g.fillRect(x + 1, y - 1, d.w - 2, 1);
-      if (d.drip) g.fillRect(x + (d.w >> 1), y + 1, 1, d.drip + 1);
+      g.fillRect(x, y, d.w * q, q);
+      if (d.w >= 3) g.fillRect(x + q, y - q, (d.w - 2) * q, q);
+      if (d.drip) g.fillRect(x + (d.w >> 1) * q, y + q, q, (d.drip + 1) * q);
     }
     g.imageSmoothingEnabled = false;
     for (const b of this.bodies) if (b.rest && !b.pop) this.drawBody(g, b, u, toStage);
@@ -991,17 +992,19 @@ export class Gore {
       const [sx, sy] = toStage(p.x, p.y);
       g.drawImage(s.c, Math.round(sx - s.ax), Math.round(sy - s.ay));
     }
+    const q = gorePx(u);
     for (const d of this.drops) {
       const [sx, sy] = toStage(d.x, d.y);
       g.fillStyle = d.c;
       if (d.fluid === GLITCH) {
         // glitch blocks: little horizontal bars that stutter in width
-        g.fillRect(Math.round(sx), Math.round(sy), 1 + ((d.age * 20 + d.x * 7) & 3), d.big ? 2 : 1);
+        g.fillRect(Math.round(sx), Math.round(sy), (1 + ((d.age * 20 + d.x * 7) & 3)) * q, (d.big ? 2 : 1) * q);
         continue;
       }
-      const sz = d.big && d.age < 0.4 ? 2 : 1;
+      // (on the fine layer a small drop is a single fine px: a finer spray; big ones and streaks keep their size)
+      const sz = d.big && d.age < 0.4 ? 2 * q : q > 1 && d.big ? q : 1;
       // stretch along fast motion: a streak, not a square
-      const st = Math.min(3, Math.round(Math.hypot(d.vx, d.vy) / 4));
+      const st = Math.min(3, Math.round(Math.hypot(d.vx, d.vy) / 4)) * q;
       const horiz = Math.abs(d.vx) > Math.abs(d.vy);
       g.fillRect(Math.round(sx) - (horiz && d.vx > 0 ? st : 0), Math.round(sy), sz + (horiz ? st : 0), sz + (!horiz ? st : 0));
     }
@@ -1088,6 +1091,10 @@ export function halfSprite(b: { look: Look; pose: Pose; angle: number; midY: num
   const name = bodyArt(b.look, b.pose.armor);
   return (hasArt(name) && artHalf(name, u, b.angle, b.midY, b.side, b.face === M.oil)) || foeHalf(b.look, b.pose, u, b.angle, b.midY, b.side, b.face);
 }
+/** Screen px per gore pixel: 2 on the fine sprite layer (u ≥ 56), so blood bands, smears and streaks keep their world
+ *  size; the stage draws them 1 px. */
+export const gorePx = (u: number) => (u >= 56 ? 2 : 1);
+
 /** A whole launched body (the cutout, else the procedural tumble frame). */
 function wholeSprite(look: Look, pose: Pose, u: number): Sprite {
   return artSprite(bodyArt(look, pose.armor), u, 'plain') ?? foeSprite(look, { ...pose, anim: 'launched', f: 1 }, u);

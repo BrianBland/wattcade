@@ -11,7 +11,6 @@ export type Half = Sprite & { /** spin pivot (pixel centroid) in sprite px */ px
 
 const MAX = 1600;
 const cache = new Map<string, Sprite | Half>();
-let scale = 0;
 const ROT = 16;
 
 function canvasOf(p: Pix, rgba: Uint8ClampedArray): HTMLCanvasElement {
@@ -33,20 +32,15 @@ function remember<T extends Sprite>(key: string, s: T): T {
   cache.set(key, s);
   return s;
 }
-function check(u: number) {
-  const r = Math.round(u);
-  if (r !== scale) {
-    cache.clear();
-    scale = r;
-  }
-  return r;
-}
+/** The whole scale a sprite is cut at. The cache holds several scales at once (v6: the fine sprite layer's foes and the
+ *  stage's skyline Temple share a frame), every key starts with it, and the size bound evicts the oldest. */
+const check = (u: number) => Math.round(u);
 const allyMap = (m: number) => (m === M.eye || m === M.ink || m === M.lead || m === 0 ? m : M.gold);
 
 /** One pose frame of a look at stage scale `u`. `flash` = the white hit frame; `ally` = freed gold allies. */
 export function foeSprite(look: Look, o: Pose, u: number, flash = false, ally = false): Sprite {
   const r = check(u);
-  const key = `${look}|${o.anim}|${o.f}|${o.armor ? 1 : 0}|${o.id % 3}|${flash ? 1 : 0}|${ally ? 1 : 0}`;
+  const key = `${r}|${look}|${o.anim}|${o.f}|${o.armor ? 1 : 0}|${o.id % 3}|${flash ? 1 : 0}|${ally ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const p = paintFoe(look, o, r);
@@ -60,7 +54,7 @@ export function foeSprite(look: Look, o: Pose, u: number, flash = false, ally = 
 export function foeHalf(look: Look, o: Pose, u: number, angle: number, midY: number, side: 1 | -1, face: number = M.blood): Half {
   const r = check(u);
   const q = Math.round((angle / Math.PI) * 8) & 15;
-  const key = `H|${look}|${o.armor ? 1 : 0}|${o.id % 3}|${q}|${side}|${face}`;
+  const key = `${r}|H|${look}|${o.armor ? 1 : 0}|${o.id % 3}|${q}|${side}|${face}`;
   const hit = cache.get(key) as Half | undefined;
   if (hit) return hit;
   const p = paintFoe(look, o, r);
@@ -76,7 +70,7 @@ export function foeHalf(look: Look, o: Pose, u: number, angle: number, midY: num
 export function bitSprite(bit: Bit, u: number, a: number, v = 0): Sprite {
   const r = check(u);
   const q = ((Math.round((a / (Math.PI * 2)) * ROT) % ROT) + ROT) % ROT;
-  const key = `B|${bit}|${q}|${v % 5}`;
+  const key = `${r}|B|${bit}|${q}|${v % 5}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const half = Math.ceil(BIT_R[bit] * r * 1.45) + 2;
@@ -88,7 +82,6 @@ export function bitSprite(bit: Bit, u: number, a: number, v = 0): Sprite {
 export function releaseFoeSprites(): void {
   cache.clear();
   rs.clear();
-  scale = 0;
 }
 export const foeSpriteCount = () => cache.size;
 
@@ -103,16 +96,17 @@ function canvasRGBA(data: Uint8ClampedArray, w: number, h: number): HTMLCanvasEl
 
 /** One resample per cutout, mode and scale (parts, halves and the whole body share it). */
 const rs = new Map<string, ReturnType<typeof resample>>();
-let rsScale = 0;
 function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u: number, mode: ArtMode) {
-  if (rsScale !== scale) {
-    rs.clear();
-    rsScale = scale;
-  }
-  const key = `${name}|${mode}`;
+  const key = `${Math.round(u)}|${name}|${mode}`;
   let r = rs.get(key);
   if (!r) {
-    if (rs.size > 400) rs.clear();
+    if (rs.size > 400) {
+      let n = 0;
+      for (const k of rs.keys()) {
+        rs.delete(k);
+        if (++n >= 60) break;
+      }
+    }
     r = resample(raw, u / raw.ref, mode, true, name);
     rs.set(key, r);
   }
@@ -125,8 +119,7 @@ export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Spr
   if (name.endsWith('-attack') && !rawArt(name)) name = `${name.slice(0, -7)}-idle`;
   const raw = rawArt(name);
   if (!raw) return null;
-  check(u);
-  const key = `A|${name}|${mode}`;
+  const key = `${check(u)}|A|${name}|${mode}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const r = resampled(name, raw, u, mode);
@@ -137,9 +130,8 @@ export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Spr
 export function artHalf(name: string, u: number, angle: number, midY: number, side: 1 | -1, oil: boolean): Half | null {
   const raw = rawArt(name);
   if (!raw) return null;
-  check(u);
   const q = Math.round((angle / Math.PI) * 8) & 15;
-  const key = `AH|${name}|${q}|${side}|${oil ? 1 : 0}`;
+  const key = `${check(u)}|AH|${name}|${q}|${side}|${oil ? 1 : 0}`;
   const hit = cache.get(key) as Half | undefined;
   if (hit) return hit;
   const r = resampled(name, raw, u, 'plain');
@@ -152,9 +144,8 @@ export function artHalf(name: string, u: number, angle: number, midY: number, si
 export function artBit(name: string, u: number, a: number): Sprite | null {
   const raw = rawArt(name);
   if (!raw) return null;
-  check(u);
   const q = ((Math.round((a / (Math.PI * 2)) * ROT) % ROT) + ROT) % ROT;
-  const key = `AB|${name}|${q}`;
+  const key = `${check(u)}|AB|${name}|${q}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const base = artSprite(name, u)!;
@@ -189,8 +180,7 @@ export function partSprite(name: string, i: number, u: number, mode: ArtMode = '
   const raw = rawArt(name);
   const parts = partsOf(name, raw);
   if (!raw || !parts || !parts[i]) return null;
-  check(u);
-  const key = `P|${name}|${i}|${mode}|${cut ? (oil ? 2 : 1) : 0}`;
+  const key = `${check(u)}|P|${name}|${i}|${mode}|${cut ? (oil ? 2 : 1) : 0}`;
   const hit = cache.get(key) as PartSprite | undefined;
   if (hit) return hit;
   const scale = u / raw.ref;

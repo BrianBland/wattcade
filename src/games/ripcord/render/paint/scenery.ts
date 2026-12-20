@@ -17,13 +17,13 @@ export type Scene = {
 };
 
 const BASE: Record<DistrictKey, { set: PlateSet; near: NearStyle }> = {
-  bellyard: { set: 'rooftops', near: 'spires' },
-  kennel: { set: 'train', near: 'rails' },
+  bellyard: { set: 'roofs', near: 'spires' },
+  kennel: { set: 'maglev', near: 'rails' },
   market: { set: 'market', near: 'stalls' },
   foundry: { set: 'foundry', near: 'forge' },
-  ossuary: { set: 'ferry', near: 'bones' },
-  cathedral: { set: 'cathedral', near: 'organ' },
-  daybreak: { set: 'bellyard', near: 'spires' },
+  ossuary: { set: 'scrapyard', near: 'bones' },
+  cathedral: { set: 'heart', near: 'organ' },
+  daybreak: { set: 'roofs', near: 'spires' },
 };
 
 const cache = new Map<string, Scene>();

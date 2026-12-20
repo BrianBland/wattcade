@@ -2,7 +2,7 @@
 // the mid plate, procedural near silhouettes, and haze between each depth. Each layer is a cached
 // canvas mirrored end to end (seamless), blitted per frame at whole art pixels.
 import type { Stage } from '../run/types';
-import { MANIFEST, farOf, midBase, midOf } from './art';
+import { MANIFEST, midBase, plateOf, sizeOf } from './art';
 import { gradeOf } from './values';
 import { NEAR_W, buildNear, nearInk } from './near';
 import type { Scene } from './scenery';
@@ -13,10 +13,12 @@ import { fadeFill, steppedCanvas, stops } from './light';
 /** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
  *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
 export type PlateHook = (g: G, depth: 'sky' | 'wall', openSky: boolean) => void;
-const WALL_MIDS = new Set(['cathedral', 'foundry', 'ferry']);
+const WALL_MIDS = new Set(['heart']);
 
-/** How much bigger the dead god's plate grows from the first stage to the last. */
-export const GOD_GROW = 0.42;
+/** How much bigger the dead god's plate grows from the first stage to the last (in GOD_STEPS steps, each plate
+ *  rebuilt crisp at its size, never scaled). */
+export const GOD_GROW = 0.3;
+export const GOD_STEPS = 3;
 
 function mirrored(src: CanvasImageSource, w: number, h: number, smooth: boolean): Canvas {
   const c = makeCanvas(w * 2, h),
@@ -123,17 +125,17 @@ export class Backdrop {
     const camY = v.oy - v.cy;
     const { look, par } = scene;
 
-    // --- far: sky, horizon, the god ---
+    // --- far: sky, horizon, the god (crisp at the stage's own size; it grows a step at a time with the ride) ---
     const fm = MANIFEST.sets[scene.set].far;
-    const fimg = farOf(scene.set, scene.district);
-    if (fm && fimg) {
-      const bucket = Math.round(progress * 6) / 6;
-      const grow = fm.god ? 1 + GOD_GROW * bucket : 1;
-      const k = ((s.h * (fm.god ? 0.98 : 1.12)) / fm.h) * grow;
-      const W = Math.round(fm.w * k),
-        H = Math.round(fm.h * k);
+    const bucket = Math.round(Math.max(0, Math.min(1, progress)) * GOD_STEPS) / GOD_STEPS;
+    const grow = fm?.god ? 1 + GOD_GROW * bucket : 1;
+    const fsz = sizeOf('far', scene.set, s.h, ph, grow);
+    const fimg = fsz ? plateOf('far', scene.set, scene.district, fsz.w, fsz.h) : undefined;
+    if (fm && fsz && fimg) {
+      const W = fsz.w,
+        H = fsz.h;
       const key = scene.set + scene.district + '|' + W + 'x' + H;
-      const c = this.far.get(key) ?? this.far.set(key, mirrored(fimg, W, H, true));
+      const c = this.far.get(key) ?? this.far.set(key, mirrored(fimg, W, H, false));
       const [gx, gy] = fm.god ?? [0.5, 0.5];
       // the god sits high in the sky band, above the mid skyline; the plate's horizon colour fills below it
       let y0 = fm.god ? ph * 0.27 - gy * H : (s.h - H) / 2;
@@ -162,13 +164,14 @@ export class Backdrop {
 
     // --- mid plate ---
     const mm = MANIFEST.sets[scene.set].mid;
-    const mimg = midOf(scene.set, scene.district);
+    const msz = sizeOf('mid', scene.set, s.h, ph);
+    const mimg = msz ? plateOf('mid', scene.set, scene.district, msz.w, msz.h) : undefined;
     let midBottom = ph;
-    if (mm && mimg) {
-      const key = scene.set + scene.district;
-      const c = this.mid.get(key) ?? this.mid.set(key, walked(mimg, mm.w, mm.h, hashKey(scene.set)));
-      midBottom = Math.round(ph * 1.2 + camY * 0.26);
-      const y0 = midBottom - mm.h;
+    if (mm && msz && mimg) {
+      const key = scene.set + scene.district + '|' + msz.h;
+      const c = this.mid.get(key) ?? this.mid.set(key, walked(mimg, msz.w, msz.h, hashKey(scene.set)));
+      midBottom = Math.round(ph * 1.25 + camY * 0.26);
+      const y0 = midBottom - msz.h;
       loop(g, c, -camX * par.mid, y0, s.w);
       if (midBottom < s.h) {
         g.fillStyle = midBase(scene.set, scene.district);
@@ -179,15 +182,28 @@ export class Backdrop {
     this.band(g, gradeOf(scene.district, 'mid').air, 0, 0.35, Math.round(midBottom - ph * 0.4), Math.round(ph * 0.45), s.w);
     plate?.(g, 'wall', openSky);
 
-    // --- near silhouettes ---
-    const nh = Math.round(ph * 0.92) + 40;
-    const nkey = scene.district + scene.near + nh;
-    const nc = this.near.get(nkey) ?? this.near.set(nkey, hazed(buildNear(look, scene.near, nh, hashKey(nkey)), gradeOf(scene.district, 'mid').air));
-    const nb = Math.round(ph + 24 + camY * 0.52);
-    loop(g, nc, -camX * par.near, nb - nh, s.w);
-    if (nb < s.h) {
-      g.fillStyle = nearInk(look);
-      g.fillRect(0, nb, s.w, s.h - nb);
+    // --- near silhouettes: the district's shipped strip (the roofs' poles and wires) or procedural ---
+    const nsz = sizeOf('near', scene.set, s.h, ph);
+    const nimg = nsz ? plateOf('near', scene.set, scene.district, nsz.w, nsz.h) : undefined;
+    if (nsz && nimg) {
+      const key = scene.set + scene.district + '|n' + nsz.h;
+      const nc = this.near.get(key) ?? this.near.set(key, mirrored(nimg, nsz.w, nsz.h, false));
+      const nb = Math.round(ph + 18 + camY * 0.52);
+      loop(g, nc, -camX * par.near, nb - nsz.h, s.w);
+      if (nb < s.h) {
+        g.fillStyle = nearInk(look);
+        g.fillRect(0, nb, s.w, s.h - nb);
+      }
+    } else {
+      const nh = Math.round(ph * 0.92) + 40;
+      const nkey = scene.district + scene.near + nh;
+      const nc = this.near.get(nkey) ?? this.near.set(nkey, hazed(buildNear(look, scene.near, nh, hashKey(nkey)), gradeOf(scene.district, 'mid').air));
+      const nb = Math.round(ph + 24 + camY * 0.52);
+      loop(g, nc, -camX * par.near, nb - nh, s.w);
+      if (nb < s.h) {
+        g.fillStyle = nearInk(look);
+        g.fillRect(0, nb, s.w, s.h - nb);
+      }
     }
     // the drop into the dark under the level
     this.band(g, look.abyss, 0, 0.85, Math.round(ph * 0.62), s.h - Math.round(ph * 0.62), s.w);

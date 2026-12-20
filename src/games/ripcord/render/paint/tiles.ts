@@ -6,27 +6,29 @@ import { CanvasCache, bayer, ctx2d, makeCanvas, ramp, release, rgb, rng, type Ca
 
 export type Family = 'stone' | 'moss' | 'trim' | 'wood';
 const FAMILY: Record<TileName, Family> = {
-  brick: 'stone',
-  panel: 'stone',
-  cobble: 'stone',
-  mossbrick: 'stone',
-  flag: 'stone',
-  rubble: 'stone',
-  brass: 'trim',
-  grate: 'stone',
+  plate: 'stone',
+  diamond: 'trim',
+  hazard: 'stone',
   pipes: 'trim',
-  mesh: 'stone',
-  rust: 'wood',
-  organ: 'trim',
-  slate: 'stone',
-  scaffold: 'wood',
-  planks: 'wood',
-  shingle: 'stone',
-  crate: 'wood',
-  ladder: 'wood',
+  concrete: 'stone',
+  corrugated: 'stone',
+  bone: 'stone',
+  vertebrae: 'trim',
+  veins: 'moss',
+  membrane: 'moss',
+  neontile: 'stone',
+  mesh: 'trim',
 };
+/** Tiles whose bright saturated pixels keep a light of their own (neon grout, glowing veins, hazard paint):
+ *  those pixels take the district's hot ramp instead of its stone. */
+const GLOW: Partial<Record<TileName, true>> = { neontile: true, veins: true, hazard: true };
 
 const cache = new CanvasCache(96);
+const HAZARD: Array<[number, number, number]> = [
+  [74, 52, 14],
+  [138, 98, 22],
+  [196, 148, 34],
+];
 
 // The atlas read back once on a CPU-backed scratch canvas: per-tile getImageData on a GPU canvas stalls (badly on
 // iPad), so every recolour slices this array instead.
@@ -100,6 +102,7 @@ export function tile(look: Look, name: TileName, lift = 0, dim = 0): Canvas {
   for (let y = 0; y < S; y++) d.set(A.data.subarray(((sy + y) * A.w + sx) * 4, ((sy + y) * A.w + sx + S) * 4), y * S * 4);
   const R = ramps(look, dim);
   const fam = FAMILY[name];
+  const hot = look.hot ? look.hot.map(rgb) : look.glass.slice(0, 1).map(rgb);
   // normalise luminance over the tile so every district uses its whole ramp
   let lo = 1,
     hi = 0;
@@ -119,6 +122,16 @@ export function tile(look: Look, name: TileName, lift = 0, dim = 0): Canvas {
     let f: Family = fam;
     // only real moss keeps its own ramp; warm specks in the stone stay stone
     if (fam === 'stone' && s > 0.3 && h >= 60 && h < 170) f = 'moss';
+    const x0 = i % S,
+      y0 = (i / S) | 0;
+    if (GLOW[name] && s > 0.45 && Math.max(r, gg, b) > 120 && hot) {
+      // a lit pixel: the district's neon (hazard paint stays a dull warning yellow-orange under the grime)
+      const hv = name === 'hazard' ? HAZARD : hot;
+      const k = Math.max(0, Math.min(hv.length - 1, Math.round(((lum[i] - lo) / span) * (hv.length - 1) + (bayer(x0, y0) - 0.5) * 0.5 - (dim > 0 ? 1 : 0))));
+      [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]] = hv[k];
+      d[i * 4 + 3] = 255;
+      continue;
+    }
     const ramp = R[f];
     const x = i % S,
       y = (i / S) | 0;

@@ -4,8 +4,8 @@
 import type { State } from '../../sim/game';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { rideProgress } from '../scene';
-import { loadArt, releasePlates, warmPlates } from './art';
-import { Backdrop, type PlateHook } from './back';
+import { loadArt, releasePlates, warmStep } from './art';
+import { Backdrop, GOD_GROW, GOD_STEPS, type PlateHook } from './back';
 import { Atmosphere } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
@@ -110,6 +110,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     return lastT - at - (held - h);
   };
   let disposed = false;
+  /** Plates still to build for this stage size (one per frame under the bake budget, art.ts warmStep). */
+  let warming = false;
   let bakes = 0,
     bakeSum = 0,
     bakeMax = 0;
@@ -262,13 +264,14 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     async ready() {
       await loadArt();
       if (disposed) return;
-      warmPlates();
+      warming = true;
       // anything baked from fallbacks before the sheets decoded is stale
       artGen++;
       clearTiles();
     },
     resize(s) {
       stage = s;
+      warming = true;
     },
     setMotion(v) {
       m = v;
@@ -325,11 +328,15 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       }
       drawLevel(g, v, frame, s, (solids) => {
         atmos.shafts(g, stage!, v, visible, t, m);
-        band.draw(g, stage!, scene!.set === 'cathedral' ? 'cathedral' : scene!.district, scene!.look.abyss, solids, v.toScreen, v.u);
+        band.draw(g, stage!, scene!.set === 'heart' ? 'cathedral' : scene!.district, scene!.look.abyss, solids, v.toScreen, v.u);
       });
       const dim = (x: number, y: number) => band.dim(x, y);
       atmos.lights(g, stage, v, visible, t, m, dim);
       atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m, dim);
+      if (warming && frameBakeMs < BAKE_BUDGET_MS) {
+        const b = Math.round(Math.max(0, Math.min(1, progress)) * GOD_STEPS) / GOD_STEPS;
+        warming = warmStep(stage.h, playH(stage), 1 + GOD_GROW * b);
+      }
       snap(g, '__ripcordBack');
       void DEPTH;
       void playH;

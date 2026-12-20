@@ -92,25 +92,26 @@ export function standsOn(b: Solid, all: readonly Solid[]): boolean {
 }
 
 const FLOOR_TILES: Record<Look['key'], TileName[]> = {
-  bellyard: ['brick', 'mossbrick', 'brick', 'flag', 'mossbrick', 'brick', 'panel', 'rubble'],
-  kennel: ['brick', 'flag', 'brick', 'rubble', 'brick', 'flag', 'grate', 'brick'],
-  market: ['cobble', 'brick', 'brick', 'flag', 'cobble', 'brick', 'panel', 'rubble'],
-  foundry: ['brick', 'flag', 'rust', 'brick', 'rubble', 'brick', 'grate', 'flag'],
-  ossuary: ['rubble', 'flag', 'brick', 'rubble', 'flag', 'panel', 'brick', 'cobble'],
-  cathedral: ['brick', 'panel', 'flag', 'brick', 'mossbrick', 'panel', 'brick', 'flag'],
-  daybreak: ['brick', 'mossbrick', 'flag', 'brick', 'cobble', 'brick', 'panel', 'mossbrick'],
+  bellyard: ['concrete', 'plate', 'corrugated', 'concrete', 'diamond', 'plate', 'concrete', 'corrugated'],
+  kennel: ['plate', 'diamond', 'corrugated', 'plate', 'concrete', 'diamond', 'plate', 'concrete'],
+  market: ['concrete', 'neontile', 'plate', 'corrugated', 'concrete', 'mesh', 'neontile', 'plate'],
+  foundry: ['plate', 'diamond', 'concrete', 'plate', 'corrugated', 'pipes', 'plate', 'bone'],
+  ossuary: ['corrugated', 'plate', 'concrete', 'corrugated', 'pipes', 'plate', 'concrete', 'corrugated'],
+  cathedral: ['bone', 'membrane', 'vertebrae', 'bone', 'veins', 'membrane', 'neontile', 'bone'],
+  daybreak: ['concrete', 'plate', 'corrugated', 'concrete', 'diamond', 'concrete', 'plate', 'corrugated'],
 };
 
 function faceTile(look: Look, b: Solid): TileName {
+  const heart = look.key === 'cathedral';
   switch (b.kind) {
     case 'roof':
-      return b.variant % 3 === 2 ? 'shingle' : 'slate';
+      return heart ? 'membrane' : b.variant % 3 === 2 ? 'plate' : 'corrugated';
     case 'car':
-      return b.variant % 2 ? 'rust' : 'brass';
+      return b.variant % 2 ? 'corrugated' : 'plate';
     case 'scaffold':
-      return 'scaffold';
+      return 'mesh';
     case 'pillar':
-      return b.variant % 2 ? 'panel' : 'brick';
+      return heart ? 'vertebrae' : b.variant % 2 ? 'plate' : 'concrete';
     default:
       return FLOOR_TILES[look.key][b.variant & 7];
   }
@@ -292,14 +293,15 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
 /** Irregular patches of a second stone (moss-eaten brick, rubble, a patched panel) so a long face never reads as
  *  one repeated tile. */
 const PATCH: Partial<Record<TileName, TileName[]>> = {
-  brick: ['mossbrick', 'rubble', 'flag'],
-  mossbrick: ['brick', 'rubble'],
-  flag: ['rubble', 'brick'],
-  cobble: ['rubble', 'flag'],
-  panel: ['brick', 'flag'],
-  rubble: ['flag', 'brick'],
-  slate: ['shingle'],
-  shingle: ['slate'],
+  concrete: ['plate', 'corrugated', 'pipes'],
+  plate: ['concrete', 'corrugated'],
+  corrugated: ['plate', 'concrete'],
+  diamond: ['plate'],
+  hazard: ['plate'],
+  neontile: ['concrete'],
+  bone: ['membrane', 'vertebrae'],
+  membrane: ['bone', 'veins'],
+  vertebrae: ['bone'],
 };
 function patches(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
@@ -376,77 +378,155 @@ function standShade(g: G, look: Look, x: number, y: number, w: number, h: number
 function flutes(c: Ctx, x0: number, x1: number, top: number, bot: number) {
   const { g, look } = c;
   for (let x = x0 + 3; x < x1 - 2; x += 5) {
-    rect(g, look.stone[1], x, top, 1, bot - top);
-    rect(g, look.stone[4], x + 1, top, 1, bot - top);
+    rect(g, look.stone[0], x, top, 1, bot - top);
+    rect(g, look.stone[2], x + 1, top, 1, bot - top);
   }
 }
 
-/** Carved structure across a long face: pilasters with capitals under the cornice, and dark niches between them
- *  (candles, skulls or an iron grate), so no face reads as a flat tiled slab. */
+/** Structure across a long face (v4 cyber-metal): riveted I-beam columns under the lip, and between them the city's
+ *  clutter: an AC unit with a fan grille, a neon tube sign, a lit window behind blinds or a breaker box with a status
+ *  LED, so no face reads as a flat tiled slab. In the Heart the columns are ribs and the bays hold glowing pods. */
 function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
   if (x1 - x0 < uc * 2.2) return;
+  const heart = look.key === 'cathedral';
   const step = Math.round(uc * (2.6 + (b.variant % 4) * 0.5));
-  const pw = Math.max(5, Math.round(uc * 0.2));
+  const pw = Math.max(4, Math.round(uc * 0.16));
   const h = Math.min(bot - top, Math.round(uc * 2.6));
   for (let x = x0 + Math.round(step * 0.4); x < x1 - pw - 2; x += step) {
-    rect(g, look.stone[2], x, top + 5, pw, h);
-    rect(g, look.stone[4], x, top + 5, 1, h);
-    rect(g, look.stone[0], x + pw - 1, top + 5, 1, h);
-    rect(g, look.stone[3], x - 1, top + 6, pw + 2, 2); // capital
-    rect(g, look.stone[1], x - 1, top + 8, pw + 2, 1);
-    const nx = x + pw + Math.round((step - pw) / 2) - 5;
-    if (nx + 10 > x1 - 2 || r() < 0.35) continue;
+    if (heart) {
+      // a rib: bone ramp, a little curved, knuckled
+      for (let y = 0; y < h; y++) {
+        const bow = Math.round(Math.sin((y / h) * Math.PI) * 2);
+        rect(g, look.bone[1], x + bow, top + 5 + y, pw, 1);
+        rect(g, look.bone[2], x + bow, top + 5 + y, 1, 1);
+        if (y % 9 === 4) rect(g, look.bone[2], x + bow - 1, top + 5 + y, pw + 2, 1);
+      }
+    } else {
+      // an I-beam: flanges, web, rivets
+      rect(g, look.trim[0], x, top + 5, pw, h);
+      rect(g, look.trim[1], x, top + 5, 1, h);
+      rect(g, look.stone[0], x + pw - 1, top + 5, 1, h);
+      rect(g, look.trim[1], x - 1, top + 5, pw + 2, 2);
+      for (let y = top + 9; y < top + 5 + h; y += 5) rect(g, look.trim[2], x + 1, y, 1, 1);
+    }
+    const nx = x + pw + Math.round((step - pw) / 2) - 6;
+    if (nx + 12 > x1 - 2 || r() < 0.3) continue;
     const ny = top + Math.round(uc * 0.95);
     const kind = r();
-    archR(g, look.stone[4], nx - 1, ny + 1, 12, 15);
-    archR(g, mix(look.abyss, look.stone[0], 0.4), nx, ny, 10, 13);
-    if (kind < 0.4) {
-      for (let i = 0; i < 3; i++) rect(g, look.bone[2], nx + 2 + i * 3, ny - 3 - (i % 2) * 2, 1, 3 + (i % 2) * 2);
-      c.out.anims.push({ kind: 'candle', x: (nx + 5 - c.ax) / uc, y: (c.ay - (ny - 5)) / uc, w: 0, h: 0, variant: 0, seed: nx });
-      c.out.lights.push({ x: (nx + 5 - c.ax) / uc, y: (c.ay - (ny - 5)) / uc, r: 1.4, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
-    } else if (kind < 0.7) {
-      oval(g, look.bone[2], nx + 5, ny - 3, 3, 2.5);
-      rect(g, look.abyss, nx + 3, ny - 4, 1, 1);
-      rect(g, look.abyss, nx + 6, ny - 4, 1, 1);
-      rect(g, look.bone[3], nx + 4, ny - 6, 2, 1);
+    const wx = (nx + 6 - c.ax) / uc,
+      wy = (c.ay - (ny - 5)) / uc;
+    if (heart) {
+      // a bioluminescent pod in a fold of membrane
+      oval(g, look.moss[0], nx + 6, ny - 4, 5, 6);
+      oval(g, look.hot?.[0] ?? look.glow, nx + 6, ny - 4, 3, 4);
+      rect(g, look.hot?.[2] ?? look.lit[2], nx + 5, ny - 6, 2, 2);
+      c.out.anims.push({ kind: 'candle', x: wx, y: wy, w: 0, h: 0, variant: 1, seed: nx });
+      c.out.lights.push({ x: wx, y: wy, r: 1.5, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
+    } else if (kind < 0.3) {
+      // an AC unit on brackets, its fan grille, a drip line under it
+      rect(g, look.trim[0], nx - 1, ny - 10, 14, 11);
+      rect(g, look.trim[1], nx, ny - 9, 12, 9);
+      rect(g, look.trim[2], nx, ny - 9, 12, 1);
+      disc(g, look.stone[0], nx + 4, ny - 5, 3);
+      for (let i = -2; i <= 2; i += 2) rect(g, look.trim[1], nx + 4 + i, ny - 5, 1, 1);
+      for (let i = 0; i < 3; i++) rect(g, look.stone[1], nx + 9, ny - 8 + i * 3, 2, 1);
+      rect(g, look.trim[0], nx + 1, ny + 1, 1, 3);
+      rect(g, look.trim[0], nx + 10, ny + 1, 1, 3);
+      c.out.anims.push({ kind: 'drip', x: (nx + 3 - c.ax) / uc, y: (c.ay - ny - 1) / uc, w: 0, h: 0.5, variant: 0, seed: nx });
+    } else if (kind < 0.55) {
+      // a neon tube sign: abstract glyph strokes (never readable text) in one of the district's neons
+      const col = look.glass[(nx >> 3) % look.glass.length];
+      neonGlyph(g, look, nx, ny - 13, 12, 13, col, nx);
+      c.out.anims.push({ kind: 'candle', x: wx, y: (c.ay - (ny - 7)) / uc, w: 0, h: 0, variant: 2, seed: nx });
+      c.out.lights.push({ x: wx, y: (c.ay - (ny - 7)) / uc, r: 1.7, c: col, k: 0.6, kind: 'lamp', seed: nx });
+    } else if (kind < 0.8) {
+      // a window lit behind blinds
+      rect(g, look.stone[0], nx - 1, ny - 13, 14, 14);
+      const lit = r() < 0.7;
+      rect(g, lit ? look.lit[0] : mix(look.abyss, look.stone[1], 0.4), nx, ny - 12, 12, 12);
+      if (lit) {
+        for (let y = ny - 11; y < ny; y += 2) rect(g, mix(look.lit[0], look.abyss, 0.45), nx, y, 12, 1);
+        rect(g, look.lit[2], nx + 1, ny - 12, 4, 1);
+        c.out.lights.push({ x: wx, y: wy, r: 1.2, c: look.lit[0], k: 0.4, kind: 'window', seed: nx });
+      }
+      rect(g, look.trim[1], nx - 1, ny + 1, 14, 1);
     } else {
-      for (let i = 0; i < 10; i += 3) rect(g, look.trim[0], nx + i, ny - 12, 1, 12);
-      rect(g, look.trim[1], nx, ny - 8, 10, 1);
+      // a breaker box with conduit and a status LED
+      rect(g, look.trim[0], nx + 2, ny - 12, 8, 11);
+      rect(g, look.trim[2], nx + 2, ny - 12, 8, 1);
+      rect(g, look.trim[1], nx + 3, ny - 10, 6, 1);
+      rect(g, look.trim[0], nx + 5, ny - 1, 2, 6);
+      rect(g, look.hot?.[1] ?? look.lit[1], nx + 8, ny - 4, 1, 1);
+      c.out.anims.push({ kind: 'candle', x: (nx + 8.5 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, w: 0, h: 0, variant: 3, seed: nx });
     }
+  }
+}
+
+/** Neon tube strokes in a dark box: a frame and two or three glyph strokes from the seed, the tube's hot core
+ *  lighter than its glass, in pixel lines (abstract: no letters). */
+function neonGlyph(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, seed: number) {
+  const r = rng(seed * 131 + 7);
+  rect(g, mix(look.abyss, look.stone[0], 0.4), x, y, w, h);
+  const hot = mix(col, '#ffffff', 0.45);
+  const tube = (x0: number, y0: number, x1: number, y1: number) => {
+    line(g, col, x0, y0, x1, y1);
+    if (r() < 0.6) rect(g, hot, Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), 1, 1);
+  };
+  rect(g, mix(col, look.abyss, 0.35), x, y, w, 1);
+  rect(g, mix(col, look.abyss, 0.35), x, y + h - 1, w, 1);
+  const n = 2 + Math.floor(r() * 2);
+  for (let i = 0; i < n; i++) {
+    const cy = y + 2 + Math.round(((h - 4) * (i + 0.5)) / n);
+    const a = x + 2 + Math.floor(r() * 3),
+      bb = x + w - 3 - Math.floor(r() * 3);
+    tube(a, cy, bb, cy);
+    if (r() < 0.7) tube(a + Math.floor(r() * (bb - a)), cy - 2, a + Math.floor(r() * (bb - a)), cy + 2);
   }
 }
 
 function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
+  const heart = look.key === 'cathedral';
   const step = Math.round(uc * (1.6 + (b.variant % 3) * 0.4));
   for (let x = x0 + Math.round(step / 2); x < x1 - 6; x += step) {
-    const bw = Math.round(uc * 0.22);
-    rect(g, look.stone[2], x, top + 6, bw, bot - top);
-    rect(g, look.stone[3], x, top + 6, 1, bot - top);
+    const bw = Math.round(uc * 0.2);
+    // a steel rib (a bone rib in the Heart) with a conduit beside it
+    rect(g, heart ? look.bone[1] : look.trim[0], x, top + 6, bw, bot - top);
+    rect(g, heart ? look.bone[2] : look.trim[1], x, top + 6, 1, bot - top);
     rect(g, look.stone[0], x + bw - 1, top + 6, 1, bot - top);
-    // a niche between buttresses with a candle
+    rect(g, heart ? look.moss[1] : look.stone[1], x + bw + 2, top + 6, 2, bot - top);
     if (r() < 0.35 && x + step < x1) {
-      const nx = x + bw + Math.round((step - bw) / 2) - 4;
-      const ny = top + Math.round(uc * 1.1);
-      archR(g, look.stone[0], nx, ny, 8, 12);
-      rect(g, look.lit[2], nx + 3, ny - 5, 2, 3);
-      rect(g, look.bone[3], nx + 3, ny - 2, 2, 2);
-      c.out.lights.push({ x: (nx + 4 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, r: 1.3, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
+      // a neon strip or a vein glowing down the face between ribs
+      const nx = x + bw + Math.round((step - bw) / 2);
+      const ny = top + Math.round(uc * 0.5);
+      const len = Math.round(uc * (0.8 + r() * 0.8));
+      const col = heart ? look.glow : look.glass[(nx >> 2) % look.glass.length];
+      rect(g, mix(look.abyss, look.stone[0], 0.4), nx - 1, ny - 1, 4, len + 2);
+      rect(g, col, nx, ny, 2, len);
+      rect(g, mix(col, '#ffffff', 0.45), nx, ny + 1, 1, len - 2);
+      c.out.lights.push({ x: (nx + 1 - c.ax) / uc, y: (c.ay - (ny + len / 2)) / uc, r: 1.4, c: col, k: 0.5, kind: 'lamp', seed: nx });
     }
   }
 }
 
+/** Under a bridge deck: a steel truss (chords, verticals and X bracing), lit along its top chord. */
 function bridgeArches(c: Ctx, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc } = c;
-  const span = Math.round(uc * 2.4);
   const deck = Math.round(uc * 0.55);
-  if (bot - top < deck + 8) return;
-  for (let x = x0 + 6; x + span <= x1 - 6; x += span + 6) {
-    archR(g, look.stone[4], x - 2, bot, span + 4, bot - top - deck + 2);
-    archR(g, mix(look.abyss, look.mid[1], 0.3), x, bot, span, bot - top - deck - 1);
-    // the keystone
-    rect(g, look.stone[4], x + span / 2 - 2, top + deck - 3, 4, 5);
+  const depth = Math.min(bot - top - deck - 2, Math.round(uc * 1.1));
+  if (depth < 8) return;
+  const y0 = top + deck,
+    y1 = y0 + depth;
+  const span = Math.max(8, Math.round(uc * 0.9));
+  rect(g, look.trim[0], x0 + 2, y0, x1 - x0 - 4, 2);
+  rect(g, look.trim[1], x0 + 2, y0, x1 - x0 - 4, 1);
+  rect(g, look.trim[0], x0 + 2, y1 - 2, x1 - x0 - 4, 2);
+  for (let x = x0 + 3; x + span <= x1 - 3; x += span) {
+    rect(g, look.trim[0], x, y0, 2, depth);
+    line(g, look.trim[0], x + 1, y0 + 1, x + span - 1, y1 - 2);
+    line(g, mix(look.trim[0], look.abyss, 0.4), x + span - 1, y0 + 1, x + 1, y1 - 2);
+    rect(g, look.trim[2], x, y0 + 2, 1, 1);
   }
 }
 
@@ -489,7 +569,8 @@ function cornice(c: Ctx, x0: number, x1: number, y: number, b: Solid, over: numb
   }
   // pebbles and grit on the walking line (a lighter speckle reads as a worn top)
   for (let x = x0; x < x1; x += irange(r, 3, 8)) rect(g, look.stone[r() < 0.5 ? 5 : 3], x, y - 1, r() < 0.3 ? 2 : 1, 1);
-  if (c.outdoor || look.key === 'cathedral')
+  if (look.key === 'cathedral')
+    // flesh-cable tufts on the Heart's ledges
     for (let x = x0 + 2; x < x1 - 2; x += irange(r, 4, 14)) {
       if (r() > 0.45) continue;
       const n = irange(r, 2, 5);
@@ -497,6 +578,13 @@ function cornice(c: Ctx, x0: number, x1: number, y: number, b: Solid, over: numb
         const h = irange(r, 1, 4);
         rect(g, look.moss[i % 2 ? 2 : 1], x + i, y - h, 1, h);
       }
+    }
+  else if (look.weather === 'rain')
+    // rain: wet sheen on the walking line, the neon caught in puddles
+    for (let x = x0 + 2; x < x1 - 4; x += irange(r, 6, 18)) {
+      if (r() > 0.5) continue;
+      const w = irange(r, 3, 9);
+      rect(g, r() < 0.3 ? mix(look.glass[(x >> 3) % look.glass.length], look.stone[4], 0.4) : mix(look.stone[5], look.fog, 0.4), x, y, w, 1);
     }
   moss(c, x0, x1, y + 5, b);
   void uc;
@@ -516,31 +604,41 @@ function roofCap(c: Ctx, b: Solid, x0: number, x1: number, tL: number, tR: numbe
     line(g, look.stone[5], x0, tL, x1, tR);
     line(g, look.stone[3], x0, tL + 1, x1, tR + 1, 2);
   } else {
-    // a ridge of lead with crockets
+    // a corrugated roof edge with a flashing strip
     rect(g, look.trim[0], x0 - 2, tL, x1 - x0 + 4, 3);
     rect(g, look.trim[1], x0 - 2, tL, x1 - x0 + 4, 1);
-    for (let x = x0 + 4; x < x1 - 2; x += 9) {
-      rect(g, look.trim[0], x, tL - 2, 2, 2);
-      rect(g, look.trim[2], x, tL - 2, 1, 1);
-    }
+    for (let x = x0; x < x1; x += 3) rect(g, look.trim[0], x, tL + 3, 1, 1);
   }
   // gutters drip at the eaves
   const y = Math.max(tL, tR) + 3;
   for (let x = x0; x < x1; x += irange(r, 5, 12)) if (r() < 0.4) c.out.anims.push({ kind: 'drip', x: (x - c.ax) / c.uc, y: (c.ay - y) / c.uc, w: 0, h: 0.4 + r() * 0.6, variant: 0, seed: x });
-  // dormer windows, lit
-  if (b.x1 - b.x0 > 3)
-    for (let x = x0 + 14; x < x1 - 14; x += irange(r, 30, 60)) {
-      const yy = Math.round(tL + ((tR - tL) * (x - x0)) / (x1 - x0)) + 10;
-      lancet(g, look.stone[1], x - 1, yy + 12, 9, 13);
-      const lit = r() < 0.6;
-      lancet(g, lit ? look.lit[1] : look.abyss, x + 1, yy + 11, 5, 9);
-      if (lit) {
-        // a warm pane hottest at its sill (candlelight inside), crossed by its glazing bars
-        rect(g, look.lit[0], x + 2, yy + 6, 3, 5);
-        rect(g, look.lit[2], x + 3, yy + 9, 1, 2);
-        rect(g, look.stone[1], x + 1, yy + 6, 5, 1);
-        rect(g, look.stone[1], x + 3, yy + 3, 1, 8);
-        c.out.lights.push({ x: (x + 3 - c.ax) / c.uc, y: (c.ay - yy - 6) / c.uc, r: 1.1, c: look.lit[0], k: 0.45, kind: 'lamp', seed: x });
+  // the Antenna Roofs: masts with crossbars, dishes and water tanks along the ridge (behind the walking line, short
+  // enough to stay under a jump), each mast with a blinking beacon in the district's light
+  if (tL === tR && b.x1 - b.x0 > 2.5 && look.key !== 'cathedral')
+    for (let x = x0 + 10; x < x1 - 10; x += irange(r, 26, 54)) {
+      const kind = r();
+      if (kind < 0.45) {
+        const h = Math.round(c.uc * (0.7 + r() * 0.6));
+        rect(g, look.trim[0], x, tL - h, 1, h);
+        for (let k = 1; k <= 3; k++) {
+          const yy = tL - Math.round((h * k) / 4),
+            hw = 4 - k;
+          rect(g, look.trim[0], x - hw, yy, hw * 2 + 1, 1);
+        }
+        rect(g, look.hot?.[1] ?? look.lit[1], x, tL - h - 1, 1, 1);
+        c.out.anims.push({ kind: 'candle', x: (x + 0.5 - c.ax) / c.uc, y: (c.ay - (tL - h - 1)) / c.uc, w: 0, h: 0, variant: 4, seed: x });
+      } else if (kind < 0.75) {
+        // a satellite dish on a stub
+        rect(g, look.trim[0], x + 2, tL - 4, 1, 4);
+        for (let i = 0; i < 6; i++) rect(g, i < 2 ? look.trim[2] : look.trim[1], x - 1 + (i > 3 ? 1 : 0), tL - 10 + i, Math.max(1, 6 - Math.abs(i - 2) * 2), 1);
+        line(g, look.trim[0], x + 1, tL - 8, x + 5, tL - 10);
+      } else {
+        // a water tank on legs
+        rect(g, look.trim[0], x, tL - 4, 1, 4);
+        rect(g, look.trim[0], x + 8, tL - 4, 1, 4);
+        rect(g, look.wood[1], x - 1, tL - 12, 11, 8);
+        rect(g, look.wood[2], x - 1, tL - 12, 11, 1);
+        rect(g, look.wood[0], x - 1, tL - 9, 11, 1);
       }
     }
   moss(c, x0, x1, Math.max(tL, tR) + 3, b);
@@ -548,7 +646,8 @@ function roofCap(c: Ctx, b: Solid, x0: number, x1: number, tL: number, tR: numbe
 
 function moss(c: Ctx, x0: number, x1: number, y: number, b: Solid) {
   const { g, look, r } = c;
-  const lush = look.key === 'bellyard' || look.key === 'cathedral' || look.key === 'daybreak' || look.key === 'ossuary';
+  // grime and rust streaks (look.moss is the district's grime; the Heart's is flesh)
+  const lush = look.key === 'cathedral' || look.key === 'ossuary';
   const p = (lush ? 0.38 : 0.18) * (b.variant % 3 === 1 ? 1.6 : 1);
   for (let x = x0; x < x1 - 2; ) {
     const w = irange(r, 3, 8);
@@ -567,9 +666,9 @@ function moss(c: Ctx, x0: number, x1: number, y: number, b: Solid) {
         }
       }
     } else if (r() < 0.18) {
-      // a water/wax streak down the face
+      // a rust or water streak down the face
       const len = irange(r, 3, 12);
-      const col = look.key === 'cathedral' ? look.bone[2] : mix(look.stone[4], look.fog, 0.3);
+      const col = look.key === 'cathedral' ? look.moss[2] : r() < 0.5 ? mix(look.trim[1], look.stone[2], 0.5) : mix(look.stone[4], look.fog, 0.3);
       rect(g, col, x, y, 1, len);
       rect(g, look.stone[5], x, y + len, 1, 1);
     }
@@ -621,7 +720,7 @@ function cragUnder(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
   for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
   g.closePath();
   g.clip();
-  g.fillStyle = tilePattern(g, tile(look, 'rubble', -2.5), c.ax, c.ay);
+  g.fillStyle = tilePattern(g, tile(look, look.key === 'cathedral' ? 'membrane' : 'concrete', -2.5), c.ax, c.ay);
   g.fillRect(x0, bot - 1, W, Math.ceil(maxD) + 12);
   fadeFill(
     g,
@@ -694,7 +793,7 @@ function supports(c: Ctx, b: Solid, x0: number, x1: number, bot: number) {
     g.beginPath();
     g.rect(L, bot, w, fall);
     g.clip();
-    g.fillStyle = tilePattern(g, tile(look, 'brick', -1, FACE), c.ax, c.ay);
+    g.fillStyle = tilePattern(g, tile(look, look.key === 'cathedral' ? 'vertebrae' : 'plate', -1, FACE), c.ax, c.ay);
     g.fillRect(L, bot, w, fall);
     rect(g, look.stone[4], L, bot, 1, fall);
     rect(g, look.stone[0], L + w - 1, bot, 1, fall);
@@ -767,8 +866,6 @@ function scaffold(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: nu
   void shows;
 }
 
-const ROSE = ['#e0204a', '#ff4a7a', '#ff7a6a', '#a8183a', '#d83a8a', '#b050e0'];
-
 function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
   const { g, look, uc, r } = c;
   const bodyB = Math.min(bot, top + Math.round(uc * 1.55));
@@ -803,33 +900,37 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
   g.rect(x0, bodyT, W, bodyB - bodyT);
   g.clip();
   g.globalAlpha = 0.35;
-  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'grate' : 'panel', -2.5, 0.3), c.ax, c.ay);
+  g.fillStyle = tilePattern(g, tile(look, b.variant % 2 ? 'diamond' : 'plate', -2.5, 0.3), c.ax, c.ay);
   g.fillRect(x0, bodyT, W, bodyB - bodyT);
   g.globalAlpha = 1;
   g.restore();
-  // windows: tall arched rose glass with brass frames and a hot core, the train's signature
-  const ww = Math.max(7, Math.round(uc * 0.36)),
-    wh = Math.max(12, Math.round(uc * 0.72));
-  const gap = Math.round(ww * 1.75);
+  // kennel bays: barred crate windows over a cyan strip light, the maglev's signature (the car reads as a dark
+  // freight silhouette with glowing slits; red is the hero's, so no rose glass)
+  const ww = Math.max(8, Math.round(uc * 0.42)),
+    wh = Math.max(8, Math.round(uc * 0.4));
+  const gap = Math.round(ww * 1.6);
   const n = Math.max(1, Math.floor((W - ww) / gap));
   const start = x0 + Math.round((W - (n - 1) * gap - ww) / 2);
-  const wy = bodyT + 4 + wh;
+  const wy = bodyT + 4;
+  const strip = look.glass[0];
+  rect(g, strip, x0 + 2, bodyB - 9, W - 4, 1);
+  rect(g, mix(strip, look.abyss, 0.5), x0 + 2, bodyB - 8, W - 4, 1);
   for (let i = 0; i < n; i++) {
     const x = start + i * gap;
-    // pilaster between windows
     if (i > 0) {
       const px = x - Math.round((gap - ww) / 2) - 1;
-      rect(g, iron[0], px, bodyT, 3, bodyB - bodyT - 4);
-      rect(g, t0, px, bodyT, 1, bodyB - bodyT - 4);
-      disc(g, t0, px + 1, bodyT + 3, 1.5);
+      rect(g, iron[0], px, bodyT, 3, bodyB - bodyT - 10);
+      rect(g, t0, px, bodyT, 1, bodyB - bodyT - 10);
     }
-    // dark iron frames: the glass is the light, not the brass (the car is a silhouette with glowing windows)
-    lancet(g, iron[0], x - 2, wy + 2, ww + 4, wh + 4);
-    lancet(g, t0, x - 1, wy + 1, ww + 2, wh + 2);
-    glassPane(c, x, wy, ww, wh, x * 31 + b.id, ROSE);
-    rect(g, t0, x - 2, wy + 1, ww + 4, 2); // sill
-    c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy - wh / 2)) / uc, r: 1.25, c: '#ff5a7a', k: 0.5, kind: 'window', seed: x });
+    rect(g, iron[0], x - 1, wy - 1, ww + 2, wh + 2);
+    const lit = (x * 7 + b.id) % 3 !== 0;
+    rect(g, lit ? mix(look.lit[0], look.abyss, 0.35) : mix(look.abyss, iron[1], 0.5), x, wy, ww, wh);
+    if (lit) rect(g, look.lit[2], x + 1, wy + wh - 2, ww - 2, 1);
+    for (let bx = x + 1; bx < x + ww; bx += 2) rect(g, iron[0], bx, wy, 1, wh);
+    if (lit) c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy + wh / 2)) / uc, r: 1.1, c: look.lit[0], k: 0.4, kind: 'window', seed: x });
   }
+  void t3;
+  void r;
   // rivet rows and the lower belt
   for (let x = x0 + 2; x < x1 - 2; x += 3) {
     rect(g, iron[4], x, bodyT + 1, 1, 1);
@@ -840,23 +941,16 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
   rect(g, iron[0], x0, bodyB - 3, W, 3);
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, bodyT, 1, bodyB - bodyT);
   rect(g, iron[3], x0, bodyT, 1, bodyB - bodyT);
-  // bogies: frames, leaf springs and spoked wheels
+  // levitation pods instead of bogies: low skirts with a guide-strip glow under each (a maglev has no wheels)
   const wr = Math.max(4, Math.round(uc * 0.2));
   for (const fx of [0.17, 0.83]) {
     const cx = Math.round(x0 + W * fx);
-    rect(g, iron[0], cx - wr * 2 - 2, bodyB, wr * 4 + 4, 3);
-    rect(g, t0, cx - wr * 2 - 2, bodyB, wr * 4 + 4, 1);
-    for (const dx of [-wr - 1, wr + 1]) {
-      const wx = cx + dx,
-        wy2 = bodyB + wr + 1;
-      disc(g, iron[0], wx, wy2, wr + 1);
-      disc(g, t0, wx, wy2, wr);
-      disc(g, iron[0], wx, wy2, wr - 1);
-      line(g, t0, wx - wr + 1, wy2, wx + wr - 1, wy2);
-      line(g, t0, wx, wy2 - wr + 1, wx, wy2 + wr - 1);
-      rect(g, t2, wx - 1, wy2 - wr, 2, 1);
-      rect(g, t2, wx, wy2, 1, 1);
-    }
+    const pw = wr * 4 + 4;
+    rect(g, iron[0], cx - pw / 2, bodyB, pw, wr + 2);
+    rect(g, t0, cx - pw / 2, bodyB, pw, 1);
+    rect(g, iron[2], cx - pw / 2 + 1, bodyB + 1, pw - 2, 1);
+    rect(g, look.glass[0], cx - pw / 2 + 2, bodyB + wr + 1, pw - 4, 1);
+    rect(g, t2, cx - pw / 2 + 2, bodyB + 3, 2, 1);
   }
   // couplers with a short chain
   for (const [ex, dir] of [[x0, -1], [x1, 1]] as const) {
@@ -972,17 +1066,82 @@ function rose(g: G, look: Look, cx: number, cy: number, R: number, cols: readonl
   release(pc);
 }
 
+/** A window's spill radius cap (world units): a big billboard or apartment block must not light the whole sky. */
+const WIN_R = 1.8;
+
 function window_(c: Ctx, f: Feature) {
   const { g, look, uc } = c;
   const x = c.X(f.x),
     base = c.Y(f.y),
     w = Math.max(6, Math.round(f.w * uc)),
     h = Math.max(10, Math.round(f.h * uc));
-  // stone surround, tracery, sill
+  // the cult's temple inside the god is the one place stained glass survives
+  if (look.key === 'cathedral') return templeGlass(c, f, x, base, w, h);
+  const v = f.variant % 3;
+  if (v === 1 || w < 10) {
+    // a vertical neon sign on a bracket: a dark box, its tube frame and glyph strokes
+    const col = look.glass[f.variant % look.glass.length];
+    rect(g, look.trim[0], x + w / 2 - 1, base - h - 4, 2, 4);
+    neonGlyph(g, look, x, base - h, w, h, col, f.id);
+    rect(g, col, x, base - h, 1, h);
+    rect(g, col, x + w - 1, base - h, 1, h);
+    c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.5), c: col, k: 0.65, kind: 'window', seed: f.id });
+    c.out.anims.push({ kind: 'candle', x: f.x + f.w / 2, y: f.y + f.h * 0.5, w: f.w, h: f.h, variant: 5, seed: f.id });
+    return;
+  }
+  if (v === 2) {
+    // a holo billboard: a scanlined screen with the cult's sigil (the dead god's skull) in one neon, over a frame
+    const col = look.glass[(f.variant + 1) % look.glass.length];
+    rect(g, look.trim[0], x - 2, base - h - 2, w + 4, h + 4);
+    rect(g, mix(col, look.abyss, 0.72), x, base - h, w, h);
+    for (let yy = base - h; yy < base; yy += 2) rect(g, mix(col, look.abyss, 0.55), x, yy, w, 1);
+    sigil(g, x + w / 2, base - h / 2, Math.min(w, h) * 0.32, col, mix(col, '#ffffff', 0.5), mix(col, look.abyss, 0.72));
+    rect(g, mix(col, '#ffffff', 0.3), x, base - h, w, 1);
+    rect(g, look.trim[0], x + 2, base + 2, 2, Math.round(uc * 0.4));
+    rect(g, look.trim[0], x + w - 4, base + 2, 2, Math.round(uc * 0.4));
+    c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.5, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.7 + 0.5), c: col, k: 0.6, kind: 'window', seed: f.id });
+    return;
+  }
+  // a block of apartment windows: a grid of panes, most dark, some lit sodium or screen-blue, AC units under them
+  rect(g, look.stone[1], x - 2, base - h - 2, w + 4, h + 4);
+  const pw = Math.max(4, Math.round(uc * 0.22)),
+    ph = Math.max(5, Math.round(uc * 0.3));
+  const r = rng(f.id * 37 + 5);
+  for (let yy = base - h + 1; yy + ph <= base - 1; yy += ph + 3)
+    for (let xx = x + 1; xx + pw <= x + w - 1; xx += pw + 2) {
+      const k = r();
+      const col = k < 0.35 ? look.lit[0] : k < 0.5 ? look.lit[1] : mix(look.abyss, look.stone[1], 0.5);
+      rect(g, col, xx, yy, pw, ph);
+      if (k < 0.5) {
+        rect(g, mix(col, look.abyss, 0.4), xx, yy + ph - 2, pw, 2);
+        if (r() < 0.4) rect(g, look.abyss, xx + 1, yy + 2, 2, ph - 2); // a silhouette at the glass
+      }
+      if (r() < 0.25) {
+        rect(g, look.trim[1], xx, yy + ph + 1, pw, 2);
+        rect(g, look.trim[0], xx, yy + ph + 2, pw, 1);
+      }
+    }
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.4), c: look.lit[0], k: 0.45, kind: 'window', seed: f.id });
+}
+
+/** The cult's sigil: the dead god's skull (cranium, two eye sockets, a toothed jaw) in pixel strokes. */
+export function sigil(g: G, cx: number, cy: number, R: number, col: string, hot: string, hole: string) {
+  const r = Math.max(3, Math.round(R));
+  oval(g, col, cx, cy - r * 0.2, r, r * 0.85);
+  rect(g, col, Math.round(cx - r * 0.6), Math.round(cy + r * 0.4), Math.round(r * 1.2), Math.max(2, Math.round(r * 0.5)));
+  const e = Math.max(1, Math.round(r * 0.3));
+  rect(g, hole, Math.round(cx - r * 0.55), Math.round(cy - r * 0.3), e, e);
+  rect(g, hole, Math.round(cx + r * 0.55) - e, Math.round(cy - r * 0.3), e, e);
+  rect(g, hot, Math.round(cx - r * 0.55), Math.round(cy - r * 0.3), 1, 1);
+  for (let i = -1; i <= 1; i++) rect(g, hole, Math.round(cx + i * r * 0.35), Math.round(cy + r * 0.45), 1, Math.max(1, Math.round(r * 0.3)));
+}
+
+/** Temple glass (the Heart only): the v3 stained glass in its surround, its lights and shafts. */
+function templeGlass(c: Ctx, f: Feature, x: number, base: number, w: number, h: number) {
+  const { g, look } = c;
   lancet(g, look.stone[1], x - 3, base + 2, w + 6, h + 5);
   lancet(g, look.stone[3], x - 2, base + 1, w + 4, h + 3);
   if (f.variant % 3 === 2 && w >= 14) {
-    // rose window over twin lancets
     const hw = Math.floor(w / 2) - 1;
     glassPane(c, x, base, hw, Math.round(h * 0.62), f.id);
     glassPane(c, x + w - hw, base, hw, Math.round(h * 0.62), f.id + 5);
@@ -996,7 +1155,7 @@ function window_(c: Ctx, f: Feature) {
   rect(g, look.stone[4], x - 4, base, w + 8, 2);
   rect(g, look.stone[1], x - 4, base + 2, w + 8, 1);
   const col = look.glass[f.variant % look.glass.length];
-  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.max(f.w, f.h) * 0.7 + 0.5, c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.7 + 0.5), c: mix(col, '#fff1ce', 0.3), k: 0.7, kind: 'window', seed: f.id });
   c.out.shafts.push([f.x + f.w * 0.1, f.y + f.h * 0.8, f.w * 0.8, col]);
 }
 
@@ -1050,9 +1209,16 @@ function feature(c: Ctx, f: Feature) {
     case 'torch': {
       const x = c.X(f.x),
         y = c.Y(f.y);
-      rect(g, look.trim[0], x - 1, y + 2, 3, 5);
-      rect(g, look.trim[1], x - 2, y + 1, 5, 2);
-      line(g, look.trim[0], x, y + 7, x - 3, y + 10);
+      if (look.key === 'cathedral') {
+        rect(g, look.trim[0], x - 1, y + 2, 3, 5);
+        rect(g, look.trim[1], x - 2, y + 1, 5, 2);
+        line(g, look.trim[0], x, y + 7, x - 3, y + 10);
+      } else {
+        // a caged sodium lamp on a wall bracket: the bulb is the anim, the cage bars are drawn over it there
+        line(g, look.trim[0], x, y + 4, x - 4, y + 8);
+        rect(g, look.trim[0], x - 2, y - 4, 5, 1);
+        rect(g, look.trim[0], x - 2, y + 3, 5, 1);
+      }
       c.out.anims.push({ kind: 'torch', x: f.x, y: f.y, w: 0, h: 0, variant: f.variant, seed: f.id });
       c.out.lights.push({ x: f.x, y: f.y + 0.1, r: 2.6, c: look.glow, k: 0.85, kind: 'torch', seed: f.id });
       break;
@@ -1077,13 +1243,13 @@ type PropFn = (c: Ctx, x: number, y: number, r: Rng) => number; // returns width
 // does not break reads as a bug). So no urns, crates or skull stacks here: bones lie flat, candles stay floor clusters,
 // lamps stand on tall posts, statues are robed figures on pedestals.
 const PROPS: Record<Look['key'], PropFn[]> = {
-  bellyard: [candles, bones, statue, groundBell, candles, chainPile],
-  kennel: [barrel, cagePile, lampPost, chainPile, barrel],
-  market: [jars, barrel, lampPost, jars, maskStall],
-  foundry: [ingots, anvil, chainPile, barrel, ingots],
-  ossuary: [bones, candles, bones, statue, candles],
-  cathedral: [candles, statue, candles, lectern, candles],
-  daybreak: [candles, bones, statue, groundBell],
+  bellyard: [cables, bollard, lampPost, drum, vent, chainPile],
+  kennel: [drum, cagePile, lampPost, chainPile, bollard],
+  market: [jars, drum, lampPost, jars, maskStall, aSign],
+  foundry: [ingots, anvil, chainPile, drum, ingots, vent],
+  ossuary: [junk, bones, junk, drum, cables],
+  cathedral: [candles, statue, candles, lectern, bones],
+  daybreak: [cables, bollard, vent, lampPost],
 };
 
 function props(c: Ctx, b: Solid, features: readonly Feature[]) {
@@ -1112,7 +1278,7 @@ function candles(c: Ctx, x: number, y: number, r: Rng) {
     rect(g, look.bone[2], cx, y - h, 2, h);
     rect(g, look.bone[3], cx, y - h, 1, h);
     rect(g, look.bone[1], cx + 1, y - 1, 2, 1); // wax pool
-    c.out.anims.push({ kind: 'candle', x: (cx + 1 - c.ax) / c.uc, y: (c.ay - (y - h)) / c.uc, w: 0, h: 0, variant: i, seed: cx });
+    c.out.anims.push({ kind: 'candle', x: (cx + 1 - c.ax) / c.uc, y: (c.ay - (y - h)) / c.uc, w: 0, h: 0, variant: 0, seed: cx });
   }
   c.out.lights.push({ x: (x + n * 1.5 - c.ax) / c.uc, y: (c.ay - y + 6) / c.uc, r: 1.9, c: look.glow, k: 0.6, kind: 'candle', seed: x });
   return n * 3 + 2;
@@ -1160,31 +1326,92 @@ function statue(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, hi, x + 5, top + 4, 1, 3);
   rect(g, sh, x + 5, top + 16, 5, 2); // hands
   for (let i = 0; i < 3; i++) line(g, sh, x + 6 + i * 2, top + 20, x + 5 + i * 2, y - 10); // folds
-  if (r() < 0.5) {
-    // a halo ring (canon)
-    const hx = x + 7,
-      hy = top + 5;
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      rect(g, look.trim[1], Math.round(hx + Math.cos(a) * 6), Math.round(hy + Math.sin(a) * 6), 1, 1);
-    }
-  }
+  // the cult's skull sigil glowing on the robe
+  if (r() < 0.6) sigil(g, x + 7, top + 13, 2.5, look.glass[1 % look.glass.length], look.lit[2], sh);
   return 16;
 }
 
-function barrel(c: Ctx, x: number, y: number, r: Rng) {
+/** A steel oil drum with ribs and a dull hazard band (never a crate: crates break). */
+function drum(c: Ctx, x: number, y: number, r: Rng) {
   const { g, look } = c;
   const h = irange(r, 9, 12),
     w = 8;
-  const [w0, w1, w2] = look.wood;
-  for (let i = 0; i < h; i++) {
-    const bulge = Math.round(Math.sin((i / h) * Math.PI) * 1.5);
-    rect(g, w1, x - bulge, y - h + i, w + bulge * 2, 1);
-    rect(g, w2, x - bulge + 1, y - h + i, 1, 1);
+  const [t0, t1, t2] = look.trim;
+  rect(g, t1, x, y - h, w, h);
+  rect(g, t2, x + 1, y - h, 1, h);
+  rect(g, t0, x + w - 2, y - h, 2, h);
+  rect(g, t0, x - 1, y - h, w + 2, 1);
+  rect(g, t0, x - 1, y - Math.round(h * 0.5), w + 2, 1);
+  rect(g, t0, x - 1, y - 1, w + 2, 1);
+  if (r() < 0.5) {
+    // the dull hazard band (dark yellow, never red)
+    rect(g, '#8a6216', x, y - h + 2, w, 2);
+    for (let i = 0; i < w; i += 3) rect(g, '#2a1e08', x + i, y - h + 2, 1, 2);
   }
-  rect(g, look.trim[0], x - 1, y - h + 2, w + 2, 1);
-  rect(g, look.trim[0], x - 1, y - 3, w + 2, 1);
-  rect(g, w0, x + 1, y - h, w - 2, 1);
+  rect(g, mix(t0, look.abyss, 0.5), x + 1, y - h - 1, w - 2, 1);
+  return w + 3;
+}
+
+/** A coil of thick cable lying on the floor with a loose tail. */
+function cables(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look } = c;
+  const w = irange(r, 9, 14);
+  oval(g, look.trim[0], x + w / 2, y - 2, w / 2, 2);
+  oval(g, look.trim[1], x + w / 2, y - 3, w / 2 - 1, 1.2);
+  rect(g, look.trim[0], x + 2, y - 3, w - 4, 1);
+  line(g, look.trim[0], x + w, y - 2, x + w + irange(r, 4, 8), y - 1);
+  return w + 9;
+}
+
+/** A short steel bollard with a lit cap in the district's light. */
+function bollard(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look, uc } = c;
+  const h = irange(r, 7, 10);
+  rect(g, look.trim[0], x, y - h, 4, h);
+  rect(g, look.trim[1], x, y - h, 1, h);
+  rect(g, look.trim[0], x - 1, y - 2, 6, 2);
+  const col = look.hot?.[1] ?? look.glow;
+  rect(g, col, x, y - h - 1, 4, 2);
+  c.out.lights.push({ x: (x + 2 - c.ax) / uc, y: (c.ay - (y - h)) / uc, r: 1, c: col, k: 0.45, kind: 'lamp', seed: x });
+  return 6;
+}
+
+/** A floor grille breathing steam. */
+function vent(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look, uc } = c;
+  const w = irange(r, 10, 14);
+  rect(g, look.trim[0], x, y - 3, w, 3);
+  for (let i = 1; i < w - 1; i += 2) rect(g, look.abyss, x + i, y - 2, 1, 1);
+  rect(g, look.trim[2], x, y - 3, w, 1);
+  c.out.anims.push({ kind: 'steam', x: (x + w / 2 - c.ax) / uc, y: (c.ay - (y - 3)) / uc, w: w / uc, h: 0.2, variant: 0, seed: x });
+  return w + 2;
+}
+
+/** An A-frame street sign with a neon panel (the Night Market). */
+function aSign(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look, uc } = c;
+  const col = look.glass[Math.floor(r() * look.glass.length)];
+  line(g, look.trim[0], x, y - 1, x + 4, y - 14);
+  line(g, look.trim[0], x + 9, y - 1, x + 5, y - 14);
+  rect(g, mix(col, look.abyss, 0.7), x + 2, y - 13, 6, 9);
+  rect(g, col, x + 2, y - 13, 6, 1);
+  rect(g, col, x + 3, y - 10, 4, 1);
+  rect(g, col, x + 3, y - 7, 3, 1);
+  c.out.lights.push({ x: (x + 5 - c.ax) / uc, y: (c.ay - (y - 9)) / uc, r: 1.3, c: col, k: 0.5, kind: 'lamp', seed: x });
+  return 12;
+}
+
+/** A scrap heap: a tyre, bent pipe and plates, low enough to read as ground (the Scrapyard). */
+function junk(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look } = c;
+  const w = irange(r, 14, 22),
+    h = irange(r, 5, 9);
+  poly(g, look.trim[0], [x, y, x + 3, y - h + 2, x + w * 0.4, y - h, x + w * 0.7, y - h + 3, x + w, y]);
+  line(g, look.trim[1], x + 2, y - 2, x + w * 0.4, y - h);
+  line(g, look.wood[1], x + w * 0.4, y - h + 1, x + w - 2, y - 2);
+  oval(g, look.abyss, x + w * 0.25, y - 3, 3, 2.5);
+  oval(g, look.trim[0], x + w * 0.25, y - 3, 1.5, 1);
+  if (r() < 0.5) line(g, look.trim[2], x + w * 0.55, y - h + 2, x + w * 0.85, y - h - 3); // a bent rod
   return w + 3;
 }
 
@@ -1210,8 +1437,10 @@ function maskStall(c: Ctx, x: number, y: number, r: Rng) {
     oval(g, look.bone[3], x + 4 + i * 8, y - 7, 2.5, 3);
     rect(g, look.abyss, x + 3 + i * 8, y - 8, 1, 1);
     rect(g, look.abyss, x + 5 + i * 8, y - 8, 1, 1);
-    rect(g, '#c0133f', x + 4 + i * 8, y - 5, 1, 1);
+    rect(g, look.glass[i % look.glass.length], x + 4 + i * 8, y - 5, 1, 1);
   }
+  // a neon strip along the stall's awning
+  rect(g, look.glass[0], x, y - 13, 16, 1);
   void r;
   return 18;
 }
@@ -1229,21 +1458,6 @@ function lampPost(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, look.trim[0], x + 1, y - h - 6, 4, 1);
   c.out.lights.push({ x: (x + 3 - c.ax) / uc, y: (c.ay - (y - h - 3)) / uc, r: 2.2, c: col, k: 0.75, kind: 'lamp', seed: x });
   return 8;
-}
-
-function groundBell(c: Ctx, x: number, y: number, r: Rng) {
-  const { g, look } = c;
-  const w = irange(r, 12, 16),
-    h = irange(r, 10, 13);
-  for (let i = 0; i < h; i++) {
-    const t = i / h;
-    const ww = Math.round(w * (0.5 + 0.5 * t * t));
-    rect(g, look.trim[1], x + (w - ww) / 2, y - h + i, ww, 1);
-    rect(g, look.trim[2], x + (w - ww) / 2 + 1, y - h + i, 1, 1);
-  }
-  rect(g, look.trim[0], x - 1, y - 2, w + 2, 2);
-  line(g, look.abyss, x + w / 2, y - h + 3, x + w / 2 + 2, y - 3); // the crack
-  return w + 2;
 }
 
 function cagePile(c: Ctx, x: number, y: number, r: Rng) {
@@ -1294,7 +1508,7 @@ function lectern(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, look.wood[0], x + 1, y - 2, 9, 2);
   poly(g, look.wood[2], [x, y - 10, x + 11, y - 13, x + 11, y - 11, x, y - 8]);
   rect(g, look.bone[3], x + 2, y - 12, 7, 1); // the open book
-  rect(g, '#c0133f', x + 5, y - 12, 1, 3);
+  rect(g, look.cloth[1], x + 5, y - 12, 1, 3);
   void r;
   return 13;
 }
@@ -1335,7 +1549,7 @@ export function drawAnims(
           ey = sy + Math.cos(ang) * len;
         }
         chainLine(g, look, sx, sy, ex, ey);
-        if (a.kind === 'bell') bellSprite(g, look, ex, ey, u, Math.atan2(ex - sx, ey - sy));
+        if (a.kind === 'bell') (look.key === 'cathedral' ? bellSprite : hornSprite)(g, look, ex, ey, u, Math.atan2(ex - sx, ey - sy));
         else if (!near) {
           // hook
           rect(g, look.trim[1], ex - 1, ey, 3, 2);
@@ -1360,30 +1574,68 @@ export function drawAnims(
           const tail = (i % 4 < 2 ? 3 : 0) + (i === Math.floor(w / 2) ? 3 : 0);
           rect(g, col, x0 + i, y0 + wave, 1, h + tail);
         }
-        // the emblem: a gold halo
-        const ex = x0 + w / 2,
-          ey = y0 + h * 0.4;
-        for (let i = 0; i < 8; i++) {
-          const ang = (i / 8) * Math.PI * 2;
-          rect(g, look.trim[2], Math.round(ex + Math.cos(ang) * w * 0.25), Math.round(ey + Math.sin(ang) * w * 0.25), 1, 1);
-        }
+        // the emblem: the cult's skull sigil in gold
+        sigil(g, x0 + w / 2, y0 + h * 0.4, w * 0.22, look.trim[2], look.trim[3], mix(look.cloth[0], look.abyss, 0.4));
         break;
       }
       case 'torch':
       case 'candle': {
-        const big = a.kind === 'torch';
         const fl = Math.sin(t * 13 + a.seed * 3.1) * 0.5 + Math.sin(t * 23 + a.seed) * 0.5;
         const fx = Math.round(sx + (m ? fl * 0.6 : 0)),
           fy = Math.round(sy);
-        if (big) {
-          const h = 6 + Math.round(fl * 1.5 * m);
-          rect(g, '#ff5a1c', fx - 2, fy - h + 3, 5, h - 2);
-          rect(g, '#ffb83a', fx - 1, fy - h + 1, 3, h - 2);
-          rect(g, '#fff0a0', fx, fy - h + 3, 1, h - 5);
-          rect(g, '#ffb83a', fx, fy - h - 1, 1, 2);
-        } else {
-          rect(g, '#ffb83a', fx, fy - 3, 1, 2);
-          rect(g, '#fff0a0', fx, fy - 2, 1, 1);
+        if (a.kind === 'torch') {
+          if (look.key === 'cathedral') {
+            const h = 6 + Math.round(fl * 1.5 * m);
+            rect(g, '#ff5a1c', fx - 2, fy - h + 3, 5, h - 2);
+            rect(g, '#ffb83a', fx - 1, fy - h + 1, 3, h - 2);
+            rect(g, '#fff0a0', fx, fy - h + 3, 1, h - 5);
+            rect(g, '#ffb83a', fx, fy - h - 1, 1, 2);
+          } else {
+            // the sodium bulb in its cage, with a faint mains buzz in brightness (one pixel ring, never a flash)
+            const x = Math.round(sx),
+              y = Math.round(sy);
+            const hot = look.hot ?? [look.glow, look.glow, look.lit[2]];
+            rect(g, hot[1], x - 1, y - 3, 3, 6);
+            rect(g, m && fl > 0.7 ? hot[1] : hot[2], x, y - 2, 1, 4);
+            rect(g, look.trim[0], x - 2, y - 3, 1, 6);
+            rect(g, look.trim[0], x + 2, y - 3, 1, 6);
+            rect(g, look.trim[0], x - 1, y, 3, 1);
+          }
+          break;
+        }
+        const x = Math.round(sx),
+          y = Math.round(sy);
+        switch (a.variant) {
+          case 1: {
+            // a bioluminescent pod: a slow breath
+            const k = m ? 0.5 + 0.5 * Math.sin(t * 1.4 + a.seed) : 0.7;
+            rect(g, mix(look.glow, look.abyss, 0.6 - k * 0.4), x - 1, y - 1, 2, 2);
+            if (k > 0.6) rect(g, look.lit[2], x, y - 1, 1, 1);
+            break;
+          }
+          case 2:
+          case 5: {
+            // a neon sign: lit, with a rare brief stutter on one tube (local, a few pixels: no flash)
+            const ph = (t * 0.37 + a.seed * 0.61) % 7;
+            if (m && ph < 0.12 && Math.floor(t * 30) % 2 === 0) {
+              const w = Math.max(2, Math.round(a.w * u)),
+                h = Math.max(2, Math.round(a.h * u));
+              g.globalAlpha = 0.6;
+              rect(g, look.abyss, x - Math.round(w / 2), y - Math.round(h / 2), 1, h);
+              g.globalAlpha = 1;
+            }
+            break;
+          }
+          case 3:
+          case 4: {
+            // an LED (breaker box) or a mast beacon: a one-pixel blink
+            const on = !m || Math.sin(t * (a.variant === 3 ? 4.1 : 2.2) + a.seed) > 0;
+            rect(g, on ? (look.hot?.[2] ?? look.lit[2]) : mix(look.glow, look.abyss, 0.6), x, y, 1, 1);
+            break;
+          }
+          default:
+            rect(g, '#ffb83a', fx, fy - 3, 1, 2);
+            rect(g, '#fff0a0', fx, fy - 2, 1, 1);
         }
         break;
       }
@@ -1393,6 +1645,20 @@ export function drawAnims(
         const broken = hero.x > a.x + a.w * 0.5;
         const x0 = Math.round(sx),
           y0 = Math.round(sy) - h;
+        if (look.key !== 'cathedral') {
+          // a roll-up steel shutter in a girder frame; smashed through, it hangs torn open over a dark bay
+          rect(g, look.trim[0], x0 - 2, y0 - 3, w + 4, h + 3);
+          rect(g, look.trim[1], x0 - 2, y0 - 3, w + 4, 1);
+          const top = broken ? Math.round(h * 0.35) : h;
+          rect(g, look.abyss, x0, y0, w, h);
+          for (let yy = 0; yy < top; yy++) rect(g, yy % 3 === 0 ? look.trim[0] : yy % 3 === 1 ? look.trim[1] : look.trim[2], x0, y0 + yy, w, 1);
+          if (broken) for (let i = 0; i < w; i += 3) rect(g, look.trim[1], x0 + i, y0 + top, 2, 2 + ((i * 7) % 5));
+          else {
+            rect(g, '#8a6216', x0, y0 + h - 3, w, 2);
+            for (let i = 0; i < w; i += 4) rect(g, '#2a1e08', x0 + i, y0 + h - 3, 2, 2);
+          }
+          break;
+        }
         if (!broken) {
           archR(g, look.stone[2], x0 - 2, y0 + h, w + 4, h + 2);
           archR(g, look.wood[1], x0, y0 + h, w, h);
@@ -1443,6 +1709,29 @@ function chainLine(g: G, look: Look, x0: number, y0: number, x1: number, y1: num
       rect(g, look.trim[2], x - 1, y, 1, 1);
     }
   }
+}
+
+/** A hanging loudspeaker horn (the cult's siren PA; the Heart keeps its bells). */
+function hornSprite(g: G, look: Look, x: number, y: number, u: number, ang: number) {
+  const w = Math.round(u * 0.55),
+    h = Math.round(u * 0.5);
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  g.rotate(-ang * 0.9);
+  g.fillStyle = look.trim[0];
+  g.fillRect(-2, 0, 4, 3); // the driver can
+  for (let i = 0; i < h; i++) {
+    const ww = Math.round(4 + (w - 4) * (i / h) ** 1.6);
+    g.fillStyle = look.trim[1];
+    g.fillRect(-Math.round(ww / 2), 3 + i, ww, 1);
+    g.fillStyle = look.trim[2];
+    g.fillRect(-Math.round(ww / 2), 3 + i, 1, 1);
+  }
+  g.fillStyle = look.trim[0];
+  g.fillRect(-Math.round(w / 2) - 1, 3 + h, w + 2, 1);
+  g.fillStyle = mix(look.abyss, look.trim[0], 0.4);
+  g.fillRect(-Math.round(w / 2) + 1, 3 + h - 1, w - 2, 1);
+  g.restore();
 }
 
 function bellSprite(g: G, look: Look, x: number, y: number, u: number, ang: number) {

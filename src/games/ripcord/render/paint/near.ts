@@ -7,7 +7,6 @@ import {
   ctx2d,
   disc,
   dither,
-  ditherV,
   irange,
   lancet,
   line,
@@ -21,6 +20,7 @@ import {
   type G,
   type Rng,
 } from './kit';
+import { fadeFill } from './light';
 
 export const NEAR_W = 1024;
 
@@ -87,16 +87,6 @@ function lancetWindow(g: G, k: Ink, x: number, base: number, w: number, h: numbe
   }
 }
 
-function cage(g: G, k: Ink, x: number, y: number, r: Rng) {
-  chain(g, k, x, 0, y);
-  const w = irange(r, 9, 13),
-    h = irange(r, 13, 18);
-  rect(g, k.body, x - w / 2, y, w, 2);
-  rect(g, k.body, x - w / 2, y + h, w, 2);
-  for (let i = 0; i <= w; i += 3) rect(g, k.body, x - w / 2 + i, y, 1, h + 2);
-  rect(g, k.rim, x - w / 2, y, 1, h);
-  disc(g, k.body, x, y - 1, 2);
-}
 
 function bell(g: G, k: Ink, x: number, y: number, s: number) {
   chain(g, k, x, 0, y);
@@ -132,21 +122,6 @@ function lanternString(g: G, k: Ink, look: Look, x0: number, x1: number, y: numb
   }
 }
 
-function brokenWall(g: G, k: Ink, x: number, w: number, top: number, base: number, r: Rng, windows: number) {
-  // ragged top
-  for (let i = 0; i < w; i += 2) {
-    const d = Math.round(Math.abs(Math.sin(i * 0.37 + x)) * 4 + r() * 3);
-    rect(g, k.body, x + i, top + d, 2, base - top - d);
-    if (i % 6 === 0) rect(g, k.rim, x + i, top + d, 2, 1);
-  }
-  // brick courses
-  for (let y = top + 10; y < base; y += 6) rect(g, k.dark, x + 1, y, w - 2, 1);
-  for (let i = 0; i < windows; i++) {
-    const ww = irange(r, 4, 6);
-    const wx = x + Math.round(((i + 0.5) * w) / windows - ww / 2);
-    lancetWindow(g, k, wx, top + 34, ww, irange(r, 12, 18), r() < 0.45);
-  }
-}
 
 function chimney(g: G, k: Ink, x: number, w: number, top: number, base: number) {
   rect(g, k.body, x, top, w, base - top);
@@ -259,11 +234,114 @@ function organPipes(g: G, k: Ink, x: number, base: number, r: Rng) {
   rect(g, k.trim, x - 3, base - 8, n * 6 + 6, 1);
 }
 
-function catenary(g: G, k: Ink, x: number, base: number, h: number) {
-  rect(g, k.body, x, base - h, 3, h);
-  rect(g, k.rim, x, base - h, 1, h);
-  rect(g, k.body, x - 8, base - h + 4, 16, 2);
-  rect(g, k.lit, x + 6, base - h + 7, 2, 2); // signal lamp
+
+/** A shanty stack: boxy rooms piled on each other, lit windows behind blinds, AC units, a vertical neon sign. */
+function shanty(g: G, k: Ink, look: Look, x: number, w: number, top: number, base: number, r: Rng) {
+  let y = base;
+  let bx = x,
+    bw = w;
+  while (y > top + 8) {
+    const fh = irange(r, 14, 22);
+    rect(g, k.body, bx, y - fh, bw, fh);
+    rect(g, k.rim, bx, y - fh, bw, 1);
+    rect(g, k.dark, bx, y - 2, bw, 1);
+    for (let wx = bx + 3; wx + 5 < bx + bw - 2; wx += irange(r, 8, 12)) {
+      const lit = r() < 0.4;
+      rect(g, lit ? k.lit : k.dark, wx, y - fh + 5, 5, 6);
+      if (lit) for (let yy = y - fh + 6; yy < y - fh + 11; yy += 2) rect(g, mix(k.lit, k.body, 0.4), wx, yy, 5, 1);
+      if (r() < 0.25) rect(g, k.trim, wx, y - fh + 12, 5, 2);
+    }
+    y -= fh;
+    const nx = bx + irange(r, -4, 6),
+      nw = Math.max(16, bw - irange(r, -4, 10));
+    bx = nx;
+    bw = nw;
+  }
+  if (r() < 0.7) {
+    // the vertical neon sign: a dark box with a tube frame and a few glyph bars
+    const col = mix(look.glass[Math.floor(r() * look.glass.length)], k.body, 0.25);
+    const sx = x + (r() < 0.5 ? -4 : w - 2),
+      sy = irange(r, top + 10, base - 50),
+      sh = irange(r, 22, 34);
+    rect(g, k.dark, sx, sy, 7, sh);
+    rect(g, col, sx, sy, 7, 1);
+    rect(g, col, sx, sy + sh - 1, 7, 1);
+    rect(g, col, sx, sy, 1, sh);
+    rect(g, col, sx + 6, sy, 1, sh);
+    for (let yy = sy + 3; yy < sy + sh - 4; yy += 6) rect(g, col, sx + 2, yy, 3, r() < 0.5 ? 1 : 3);
+  }
+}
+
+/** A maglev guideway pylon: a T of concrete carrying the beam, a cyan guide strip lit along it. */
+function pylon(g: G, k: Ink, x: number, base: number, beamY: number) {
+  rect(g, k.body, x - 5, beamY, 10, base - beamY);
+  rect(g, k.rim, x - 5, beamY, 1, base - beamY);
+  rect(g, k.dark, x + 3, beamY, 2, base - beamY);
+  poly2(g, k.body, x - 16, beamY, x + 16, beamY, x + 6, beamY + 10, x - 6, beamY + 10);
+  for (let y = beamY + 16; y < base; y += 12) rect(g, k.dark, x - 4, y, 8, 1);
+}
+
+function poly2(g: G, c: string, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) {
+  g.fillStyle = c;
+  g.beginPath();
+  g.moveTo(x0, y0);
+  g.lineTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.lineTo(x3, y3);
+  g.closePath();
+  g.fill();
+}
+
+/** A junk tower: crushed car blocks stacked crooked, a tyre or two, rebar sticking out (the Scrapyard). */
+function junkTower(g: G, k: Ink, x: number, w: number, top: number, base: number, r: Rng) {
+  let y = base;
+  while (y > top) {
+    const bh = irange(r, 8, 13),
+      off = irange(r, -3, 3);
+    rect(g, k.body, x + off, y - bh, w, bh);
+    rect(g, k.rim, x + off, y - bh, w, 1);
+    for (let i = 3; i < w - 2; i += irange(r, 3, 6)) rect(g, k.dark, x + off + i, y - bh + 2, 1, bh - 3);
+    if (r() < 0.2) rect(g, k.lit, x + off + irange(r, 2, w - 4), y - bh + 3, 2, 1); // a cracked tail light
+    y -= bh;
+  }
+  if (r() < 0.6) line(g, k.body, x + w / 2, top, x + w / 2 + irange(r, -8, 8), top - irange(r, 8, 18));
+  if (r() < 0.5) {
+    disc(g, k.body, x - 4, base - 6, 6);
+    disc(g, k.dark, x - 4, base - 6, 2.5);
+  }
+}
+
+/** A magnet crane: a lattice jib off a mast, cable and the round magnet hanging over the heaps. */
+function magnetCrane(g: G, k: Ink, x: number, base: number, h: number, r: Rng) {
+  const top = base - h;
+  rect(g, k.body, x, top, 6, h);
+  for (let y = top + 4; y < base; y += 8) {
+    line(g, k.dark, x, y, x + 6, y + 8);
+    rect(g, k.rim, x, y, 1, 1);
+  }
+  const jw = irange(r, 60, 100),
+    dir = r() < 0.5 ? -1 : 1;
+  const x1 = x + 3 + dir * jw;
+  rect(g, k.body, Math.min(x + 3, x1), top, jw, 4);
+  rect(g, k.rim, Math.min(x + 3, x1), top, jw, 1);
+  for (let i = 0; i < jw; i += 6) line(g, k.dark, x + 3 + dir * i, top + 1, x + 3 + dir * (i + 3), top + 3);
+  line(g, k.body, x + 3, top - 10, x1, top);
+  rect(g, k.body, x + 1, top - 10, 4, 10);
+  const cy = top + irange(r, 30, Math.round(h * 0.5));
+  rect(g, k.body, x1 - dir * 4, top + 4, 1, cy - top - 4);
+  oval(g, k.body, x1 - dir * 4, cy + 3, 7, 3);
+  rect(g, k.rim, x1 - dir * 4 - 6, cy + 1, 12, 1);
+  rect(g, k.lit, x + 2, top - 11, 2, 1); // the beacon
+}
+
+/** A hanging flesh pod on a tendril (the Heart's stand-in for cages). */
+function pod(g: G, k: Ink, look: Look, x: number, y: number, r: Rng) {
+  for (let yy = 0; yy < y; yy += 2) rect(g, k.body, x + Math.round(Math.sin(yy * 0.15 + x) * 1.5), yy, 2, 2);
+  const w = irange(r, 6, 9),
+    h = irange(r, 10, 15);
+  oval(g, k.body, x + 1, y + h / 2, w / 2, h / 2);
+  oval(g, mix(look.glow, k.body, 0.55), x + 1, y + h / 2 + 1, w / 4, h / 4);
+  rect(g, k.lit2, x + 1, y + h / 2, 1, 1);
 }
 
 /** Build the strip: height h art px; ground (bottom) at h. */
@@ -341,7 +419,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
           }
           if (style === 'organ' && r() < 0.6) organPipes(g, k, xx + colW + 18, base - 4, r);
           if (r() < 0.5) bell(g, k, xx + colW + Math.round(bay * 0.45), irange(r, 20, Math.round(h * 0.35)), 0.8 + r() * 0.5);
-          else if (r() < 0.5) cage(g, k, xx + colW + Math.round(bay * 0.55), irange(r, 24, Math.round(h * 0.4)), r);
+          else if (r() < 0.5) pod(g, k, look, xx + colW + Math.round(bay * 0.55), irange(r, 24, Math.round(h * 0.4)), r);
         });
       }
       break;
@@ -356,11 +434,13 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
       break;
     }
     case 'rails': {
-      for (let x = 0; x < W; x += 96) wrap(x, 20, r, (xx, r) => catenary(g, k, xx + 40, base, Math.round(h * 0.55)));
-      // the wires
-      const wy = base - Math.round(h * 0.55) + 5;
-      for (let x = 0; x < W; x += 2) rect(g, k.body, x, wy + Math.round(Math.sin((Math.PI * ((x + 56) % 96)) / 96) * 5), 2, 1);
-      // a parked train of cage cars, lit slits
+      // the maglev guideway: a beam on T-pylons with a guide strip, kennel crate cars parked on the low line
+      const beamY = base - Math.round(h * 0.62);
+      for (let x = 0; x < W; x += 128) wrap(x, 40, r, (xx) => pylon(g, k, xx + 60, base, beamY + 10));
+      rect(g, k.body, 0, beamY, W, 10);
+      rect(g, k.rim2, 0, beamY, W, 1);
+      rect(g, mix(look.glass[0], k.body, 0.3), 0, beamY + 6, W, 1);
+      for (let x = 0; x < W; x += 16) rect(g, k.dark, x, beamY + 2, 1, 4);
       for (let x = 10; x < W - 90; x += irange(r, 150, 260)) {
         const w = irange(r, 70, 110);
         wrap(x, w, r, (xx, r) => {
@@ -371,8 +451,8 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
             rect(g, r() < 0.35 ? k.lit : k.dark, i, base - 28, 5, 10);
             for (let b = 0; b < 5; b += 2) rect(g, k.body, i + b, base - 28, 1, 10);
           }
-          disc(g, k.dark, xx + 12, base - 4, 4);
-          disc(g, k.dark, xx + w - 12, base - 4, 4);
+          rect(g, mix(look.glass[0], k.body, 0.35), xx + 2, base - 8, w - 4, 1);
+          rect(g, k.dark, xx + 4, base - 4, w - 8, 4); // the levitation skirt, no wheels
         });
       }
       break;
@@ -381,7 +461,7 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
       for (let x = 0; x < W; ) {
         const w = irange(r, 40, 70);
         wrap(x, w + 10, r, (xx, r) => {
-          brokenWall(g, k, xx, w, base - irange(r, 60, 110), base, r, irange(r, 1, 3));
+          shanty(g, k, look, xx, w, base - irange(r, 60, 120), base, r);
           // an awning and a counter
           const ay = base - irange(r, 26, 36);
           for (let i = 0; i < w + 6; i++) rect(g, i % 6 < 3 ? mix(look.cloth[0], k.body, 0.55) : k.body, xx - 3 + i, ay, 1, 5 + (i % 3 === 0 ? 1 : 0));
@@ -414,17 +494,30 @@ export function buildNear(look: Look, style: NearStyle, h: number, seed: number)
       break;
     }
     case 'bones': {
-      for (let x = 0; x < W; x += irange(r, 70, 120)) {
-        const w = irange(r, 14, 22);
-        wrap(x, w, r, (xx, r) => skullPillar(g, k, look, xx, w, base - irange(r, 70, Math.round(h * 0.8)), base));
+      // the Scrapyard: junk towers, magnet cranes over them, a few god-bones half buried among the wrecks
+      for (let x = 0; x < W; x += irange(r, 60, 110)) {
+        const w = irange(r, 16, 26);
+        wrap(x, w + 10, r, (xx, r) => junkTower(g, k, xx, w, base - irange(r, 40, Math.round(h * 0.7)), base, r));
       }
-      for (let x = 30; x < W; x += irange(r, 80, 140)) cage(g, k, x, irange(r, 20, 60), r);
+      for (let x = 80; x < W - 80; x += irange(r, 260, 380)) wrap(x, 110, r, (xx, r) => magnetCrane(g, k, xx, base, Math.round(h * (0.8 + r() * 0.15)), r));
+      for (let x = 40; x < W; x += irange(r, 180, 300)) wrap(x, 40, r, (xx, r) => skullPillar(g, k, look, xx, irange(r, 10, 14), base - irange(r, 24, 40), base));
       break;
     }
   }
   // depth: the strip fades into the haze toward its feet
   g.globalCompositeOperation = 'source-atop';
-  ditherV(g, mix(k.body, look.fog, 0.3), 0, 0.6, 0, Math.round(h * 0.5), W, Math.round(h * 0.5));
+  fadeFill(
+    g,
+    mix(k.body, look.fog, 0.3),
+    [
+      [0, 0],
+      [1, 0.6],
+    ],
+    0,
+    Math.round(h * 0.5),
+    W,
+    Math.round(h * 0.5),
+  );
   g.globalCompositeOperation = 'source-over';
   return c;
 }

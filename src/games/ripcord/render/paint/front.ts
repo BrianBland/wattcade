@@ -1,6 +1,6 @@
 // The painter's light and air. Behind the actors (called from back()): volumetric shafts from stained glass, the
 // light pass (pixel pools at windows, torches, candles and lamps), the hero's foot pool, prop flames and sword
-// contacts. In front of them: ground fog, weather particles, fast foreground silhouettes, the grade and a vignette.
+// contacts. In front of them: ground fog, weather particles, fast foreground silhouettes, and the grade.
 // Every light and haze is a few flat dithered bands baked at its final pixel size (light.ts), never a smooth
 // gradient scaled up, and nothing additive is drawn over the actors. Per frame is blits and a few dozen rects.
 import type { PropKind, RunFrame, Stage } from '../run/types';
@@ -82,7 +82,8 @@ export class Atmosphere {
     return this.misc.set(key, cv);
   }
 
-  /** Foreground silhouettes: rubble, railings and grave markers along the bottom, chains and vines from the top. */
+  /** Foreground silhouettes: a scrap bank along the bottom with bollards, guard rails and junk; cables (tendrils in
+   *  the Heart) hanging from the top. */
   private fore(scene: Scene, s: Stage): Canvas {
     const ph = playH(s);
     const key = 'fore' + scene.district + scene.near + ph;
@@ -94,9 +95,11 @@ export class Atmosphere {
     const r = rng(ph * 7 + scene.near.length * 131);
     const ink = mix(scene.look.abyss, scene.look.mid[0], 0.25);
     const rim = mix(scene.look.mid[2], scene.look.fog, 0.4);
-    // a ragged bottom bank
+    const heart = scene.look.key === 'cathedral';
+    const glow = scene.look.hot?.[1] ?? scene.look.glow;
+    // a ragged bank of scrap and grit, tall enough to close the floor of the frame
     for (let x = 0; x < FORE_W; x += 2) {
-      const hh = Math.max(1, Math.round(4 + 3 * Math.sin(x * 0.013) + 2 * Math.sin(x * 0.051 + 1) + r() * 2));
+      const hh = Math.max(2, Math.round(7 + 3 * Math.sin(x * 0.013) + 2 * Math.sin(x * 0.051 + 1) + r() * 2));
       rect(g, ink, x, H - hh, 2, hh);
       if (r() < 0.3) rect(g, rim, x, H - hh, 2, 1);
     }
@@ -104,50 +107,43 @@ export class Atmosphere {
       const kind = r();
       const X = Math.round(x);
       if (kind < 0.3) {
-        // grave marker / broken post
-        const h = 10 + Math.round(r() * 10);
-        rect(g, ink, X, H - h, 7, h);
-        rect(g, ink, X - 3, H - h + 4, 13, 3);
-        rect(g, rim, X, H - h, 1, h - 6);
-      } else if (kind < 0.55) {
-        // iron railing
-        const n = 4 + Math.round(r() * 6);
-        for (let i = 0; i < n; i++) {
-          rect(g, ink, X + i * 5, H - 15, 2, 15);
-          rect(g, ink, X + i * 5, H - 18, 2, 2);
-          rect(g, rim, X + i * 5, H - 18, 1, 1);
+        if (heart) {
+          // a rib curving up out of the floor
+          for (let i = 0; i < 16; i++) rect(g, ink, X + Math.round(Math.sin(i * 0.12) * 8), H - 8 - i * 1.4, 4 - (i >> 3), 2);
+          rect(g, rim, X, H - 20, 1, 8);
+        } else {
+          // a steel bollard with a lit cap
+          const h = 12 + Math.round(r() * 8);
+          rect(g, ink, X, H - h, 6, h);
+          rect(g, rim, X, H - h, 1, h - 4);
+          rect(g, mix(glow, ink, 0.45), X, H - h - 1, 6, 2);
         }
-        rect(g, ink, X, H - 12, n * 5, 2);
+      } else if (kind < 0.55 && !heart) {
+        // a guard rail on short posts
+        const n = 3 + Math.round(r() * 4);
+        for (let i = 0; i <= n; i++) rect(g, ink, X + i * 9, H - 16, 2, 16);
+        rect(g, ink, X - 2, H - 17, n * 9 + 6, 4);
+        rect(g, rim, X - 2, H - 17, n * 9 + 6, 1);
       } else if (kind < 0.75) {
-        // hanging chain from the top
+        // a cable (a tendril in the Heart) sagging from the top
         const len = 20 + Math.round(r() * ph * 0.25);
-        for (let y = 0; y < len; y += 3) rect(g, ink, X + (y % 6 ? 0 : -1), y, y % 6 ? 1 : 3, 3);
-        rect(g, ink, X - 2, len, 5, 4);
+        for (let y = 0; y < len; y += 2) rect(g, ink, X + Math.round(Math.sin(y * 0.06) * (heart ? 3 : 1)), y, 2, 2);
+        if (heart) {
+          rect(g, ink, X - 2, len, 6, 5);
+          rect(g, mix(glow, ink, 0.4), X, len + 2, 2, 1);
+        } else rect(g, ink, X - 2, len, 6, 3);
       } else {
-        // a rubble heap
+        // a junk heap: plates, a tyre, a bent rod
         for (let i = 0; i < 18; i++) {
           const bx = X + Math.round(r() * 30),
             bw = 3 + Math.round(r() * 7),
             bh = 2 + Math.round(r() * 8);
-          rect(g, ink, bx, H - 5 - bh, bw, bh + 5);
-          rect(g, rim, bx, H - 5 - bh, bw, 1);
+          rect(g, ink, bx, H - 7 - bh, bw, bh + 7);
+          rect(g, rim, bx, H - 7 - bh, bw, 1);
         }
+        if (!heart && r() < 0.6) line(g, ink, X + 10, H - 14, X + 18 + Math.round(r() * 10), H - 26);
       }
     }
-    return this.misc.set(key, cv);
-  }
-
-  private vignette(s: Stage): Canvas {
-    const key = 'vig' + s.w + 'x' + s.h;
-    const hit = this.misc.get(key);
-    if (hit) return hit;
-    const ph = playH(s);
-    const cx = s.w / 2,
-      cy = ph * 0.48,
-      r0 = Math.min(s.w, ph) * 0.35,
-      r1 = Math.max(s.w, s.h) * 0.75;
-    // three posterized steps with hard edges: a dither fringe here read as checker rings over the sky (review #6)
-    const cv = steppedCanvas(s.w, s.h, '#000000', 0.5, 3, (x, y) => Math.max(0, Math.min(1, (Math.hypot(x - cx, y - cy) - r0) / (r1 - r0))), undefined, false, false);
     return this.misc.set(key, cv);
   }
 
@@ -248,14 +244,13 @@ export class Atmosphere {
       for (let x = Math.round(mod(-camX * scene.par.fore, P)) - P; x < s.w; x += P) g.drawImage(fc, x, y);
     }
 
-    // --- grade + vignette ---
+    // --- grade (no vignette: its stepped rings read as circles over the sky; MJ 01 has none) ---
     g.globalCompositeOperation = 'soft-light';
     g.globalAlpha = 0.14;
     g.fillStyle = look.grade;
     g.fillRect(0, 0, s.w, s.h);
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
-    g.drawImage(this.vignette(s), 0, 0);
   }
 
   /** Stained-glass shafts falling from the windows, drawn behind the play band (back() darkens them where the
@@ -321,7 +316,7 @@ export class Atmosphere {
           y = mod(b * H + t * 320 * sp * depth - camY * depth, H) - 20;
           const len = Math.round(3 + depth * 3);
           g.globalAlpha = 0.25 + 0.3 * c;
-          line(g, look.lit[1], x, y, x - Math.round(len * 0.35), y + len);
+          line(g, mix(look.sky[5], '#d8e4ee', 0.5), x, y, x - Math.round(len * 0.35), y + len);
           break;
         }
         case 'embers': {

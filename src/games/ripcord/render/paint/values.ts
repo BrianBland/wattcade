@@ -34,9 +34,9 @@ export type Grade = {
 };
 
 /** Far plate (sky, horizon city, the dead god): the brightest band, pushed back. */
-const FAR: Grade = { lo: 0.04, hi: 0.84, gamma: 1.3, sat: 1.1, air: '#7a5ab8', airK: 0.15, keep: 0.6, mapK: 0.85, mapAcc: 0.75 };
+const FAR: Grade = { lo: 0.05, hi: 0.8, gamma: 1.08, sat: 1.05, air: '#7a5ab8', airK: 0.15, keep: 0.7, mapK: 0.62, mapAcc: 0.35 };
 /** Mid plate (the city behind the actors): darker and greyer so the actor tier reads light-on-dark. */
-const MID: Grade = { lo: 0.02, hi: 0.36, gamma: 1.18, sat: 0.8, air: '#3e2c66', airK: 0.28, keep: 0.65, mapK: 0.8, mapAcc: 0.6 };
+const MID: Grade = { lo: 0.02, hi: 0.46, gamma: 1.05, sat: 0.9, air: '#3e2c66', airK: 0.22, keep: 0.85, mapK: 0.55, mapAcc: 0.2 };
 
 /** Per-district key colours and value tweaks over the defaults (the plates were painted at very different keys).
  *  The mid plate's air is a darker, greyer step of the far air (depth separation: the far plate sits in a lighter,
@@ -44,37 +44,37 @@ const MID: Grade = { lo: 0.02, hi: 0.36, gamma: 1.18, sat: 0.8, air: '#3e2c66', 
 const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> = {
   // Antenna Roofs: teal rain; sodium windows and amber signs keep their warmth
   bellyard: {
-    far: { map: ['#040b0e', '#0e2228', '#1e4448', '#3e6e6c', '#7aa49a', '#c4dcc8'], hi: 0.72, gamma: 1.35, air: '#3c7874', airK: 0.2, redTo: 36, redK: 0.9 },
-    mid: { map: ['#040a0c', '#0c1c20', '#173236', '#2a4c4c', '#4a6c64'], air: '#14302f', hi: 0.34, redTo: 36, redK: 0.9 },
+    far: { map: ['#040b0e', '#0e2228', '#1e4448', '#3e6e6c', '#7aa49a', '#c4dcc8'], air: '#3c7874', airK: 0.2, redTo: 36, redK: 0.9 },
+    mid: { map: ['#040a0c', '#0c1c20', '#173236', '#2a4c4c', '#4a6c64'], air: '#14302f', redTo: 36, redK: 0.9 },
   },
   // Maglev Kennels: steel-blue night, cyan signal lamps
   kennel: {
-    far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], hi: 0.72, gamma: 1.5, sat: 1.2, air: '#3a5a90', airK: 0.2, redTo: 195, redK: 0.9 },
-    mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], hi: 0.3, air: '#1c2c4a', redTo: 195, redK: 0.9 },
+    far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], sat: 1.2, air: '#3a5a90', airK: 0.2, redTo: 195, redK: 0.9 },
+    mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], air: '#1c2c4a', redTo: 195, redK: 0.9 },
   },
   // Night Market: magenta haze over the stacked walkways (the painted reds go magenta: red is the hero's)
   market: {
-    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], hi: 0.62, gamma: 1.4, sat: 0.95, air: '#6a2462', airK: 0.16, mapK: 0.9, mapAcc: 0.85, redTo: 316, redK: 1 },
-    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', mapK: 0.9, mapAcc: 0.8, redTo: 316, redK: 1 },
+    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], sat: 0.95, air: '#6a2462', airK: 0.16, redTo: 316, redK: 1 },
+    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', redTo: 316, redK: 1 },
   },
   // Bone Foundry: black iron and sodium orange, the darkest key and the hottest light
   foundry: {
-    far: { map: ['#050303', '#170c06', '#3a1c0a', '#86400e', '#e8801c', '#ffc458'], hi: 0.7, gamma: 1.5, sat: 1.15, air: '#6a3414', airK: 0.1, redTo: 30, redK: 0.9 },
-    mid: { map: ['#040202', '#120906', '#26140a', '#482a10', '#7a4a18'], hi: 0.28, gamma: 1.3, sat: 0.85, air: '#2a160a', redTo: 30, redK: 0.9 },
+    far: { map: ['#050303', '#170c06', '#3a1c0a', '#86400e', '#e8801c', '#ffc458'], sat: 1.15, air: '#6a3414', airK: 0.1, redTo: 30, redK: 0.9 },
+    mid: { map: ['#040202', '#120906', '#26140a', '#482a10', '#7a4a18'], sat: 0.85, air: '#2a160a', redTo: 30, redK: 0.9 },
   },
   // Scrapyard: rust and khaki dust; teal lamps stay teal
   ossuary: {
-    far: { map: ['#060706', '#181812', '#34322a', '#5a5644', '#928a6a', '#d2ccac'], hi: 0.7, gamma: 1.3, sat: 0.75, air: '#685a42', airK: 0.18, redTo: 30, redK: 0.85 },
-    mid: { map: ['#070504', '#1a130c', '#32241a', '#503a26', '#76583a'], hi: 0.32, sat: 0.85, air: '#2a2016', redTo: 30, redK: 0.85 },
+    far: { map: ['#060706', '#181812', '#34322a', '#5a5644', '#928a6a', '#d2ccac'], sat: 0.75, air: '#685a42', airK: 0.18, redTo: 30, redK: 0.85 },
+    mid: { map: ['#070504', '#1a130c', '#32241a', '#503a26', '#76583a'], sat: 0.85, air: '#2a2016', redTo: 30, redK: 0.85 },
   },
   // The Heart: violet bioluminescence in the god's chest; crimson flesh is the one red a district may carry
   cathedral: {
-    far: { map: ['#060210', '#160a2c', '#2c1452', '#4c2a82', '#8a62c4', '#dcc8ff'], hi: 0.62, gamma: 1.4, sat: 1.05, air: '#5a2a78', airK: 0.2, keep: 0.9, mapK: 0.75, mapAcc: 0.3 },
-    mid: { map: ['#07020a', '#180824', '#2e1240', '#4c2262', '#704684'], hi: 0.36, air: '#2a1048', mapK: 0.65, mapAcc: 0.2 },
+    far: { map: ['#060210', '#160a2c', '#2c1452', '#4c2a82', '#8a62c4', '#dcc8ff'], sat: 1.05, air: '#5a2a78', airK: 0.2, keep: 0.9 },
+    mid: { map: ['#07020a', '#180824', '#2e1240', '#4c2262', '#704684'], air: '#2a1048' },
   },
   // Daybreak: a pale smog dawn, the lightest key of the ride
   daybreak: {
-    far: { map: ['#262a34', '#4e5460', '#8a8a86', '#d0bc94', '#f4dca8', '#fff6dc'], lo: 0.07, hi: 0.9, gamma: 1.15, sat: 1.0, air: '#b4b0a0', airK: 0.16, redTo: 36, redK: 0.9 },
+    far: { map: ['#2a2434', '#58485a', '#a07a7a', '#e0b08a', '#ffd8a8', '#fff4e0'], lo: 0.07, hi: 0.9, gamma: 1.15, sat: 1.0, air: '#b4b0a0', airK: 0.16, redTo: 36, redK: 0.9 },
     mid: { map: ['#181a20', '#2c3036', '#484c4e', '#6e6e66', '#948e7a'], lo: 0.05, hi: 0.44, air: '#4a4c4c', redTo: 36, redK: 0.9 },
   },
 };

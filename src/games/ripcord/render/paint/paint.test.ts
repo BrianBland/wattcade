@@ -106,7 +106,7 @@ describe('districts', () => {
   });
 
   it('ships the tile atlas the painter reads', () => {
-    expect(Object.keys(MANIFEST.tiles.rects)).toHaveLength(18);
+    expect(Object.keys(MANIFEST.tiles.rects)).toHaveLength(12);
     for (const [x, y, w, h] of Object.values(MANIFEST.tiles.rects)) {
       expect(w).toBe(MANIFEST.tiles.size);
       expect(h).toBe(MANIFEST.tiles.size);
@@ -145,28 +145,21 @@ describe('colour identity', () => {
       s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
-  it('turns the lilac plates into a different key colour in every district', async () => {
+  it('gives every district its own key: sky, far city and lamp light far apart in OKLab', async () => {
     const { gradeOf, gradeRGB } = await import('./values');
-    // the plates' wash: a dusk lilac sky tone and a darker violet stone tone
-    const wash = [
-      [170, 130, 180],
-      [90, 70, 110],
-    ];
-    const key = (d: (typeof DISTRICTS)[number]) => wash.flatMap(([r, g, b]) => ok(gradeRGB(r, g, b, gradeOf(d, 'far'))));
+    const hx = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    // the look's own key colours plus a neutral plate grey through its far grade (v4 plates are painted in key)
+    const key = (d: (typeof DISTRICTS)[number]) => {
+      const L = LOOKS[d];
+      return [hx(L.sky[3]), hx(L.far[1]), hx(L.glow), gradeRGB(140, 140, 140, gradeOf(d, 'far'))].flatMap((c) => ok(c));
+    };
     const keys = DISTRICTS.map((d) => [d, key(d)] as const);
     for (let i = 0; i < keys.length; i++)
       for (let j = i + 1; j < keys.length; j++) {
         const [a, ka] = keys[i],
           [b, kb] = keys[j];
-        const dE = Math.hypot(...ka.map((v, k) => v - kb[k]));
-        // market (crimson) vs foundry (black and orange) is the closest pair on the wash alone (~0.076); their skies,
-        // lamps and stage values separate them further in the frame
-        expect(dE, `${a} vs ${b}`).toBeGreaterThan(0.07);
+        expect(Math.hypot(...ka.map((v, k) => v - kb[k])), `${a} vs ${b}`).toBeGreaterThan(0.12);
       }
-    // and away from lilac: only the Heart stays violet and the Night Market magenta (both brief dominants; the
-    // pairwise check above keeps them apart)
-    const lilac = ok([170, 130, 180]);
-    for (const [d, k] of keys) if (d !== 'cathedral' && d !== 'market') expect(Math.atan2(k[2], k[1]) - Math.atan2(lilac[2], lilac[1]), d).not.toBeCloseTo(0, 0);
   });
 
   it('keeps off-hue accents (gold bells, lamp glass) closer to their own colour than the lilac wash', async () => {

@@ -1,14 +1,16 @@
-// RIPCORD v3 Impact: fodder and breakables (Run's presentation-only bodies, run/fodder.ts: negative ids with `fodder`
-// or `prop` set). Alive, a small cutout moves by its gait: rats and beetles scamper on two frames, crows flap and tilt
-// along their swoop, candle imps hop with a flickering flame, dolls and novices waddle; props stand still. Dead, it
-// flashes its own silhouette white for one frame, holds a short hurt pose when a blade struck it, then dies its own
-// way through the gore world: rats burst into gears and springs, crows into feathers, imps snuff out in wax and
-// smoke, dolls lose their heads, novices are taken apart, beetles crack into bone chips; props shatter into their
-// keyed pieces that bounce on the platforms, and a reliquary bursts with rays of relic light.
+// RIPCORD v4 Bestiary: fodder and breakables (Run's presentation-only bodies, run/fodder.ts: negative ids with `fodder`
+// or `prop` set). Ids stay, the looks are cyber-metal (bestiary.py, Grok sheets): rat = scrap rat-bot, crow = rotor
+// drone, imp = spark gremlin, doll = walker drone, beetle = crawler mine, novice = scavenger kid; urn = oil drum,
+// candelabra = neon lamp post, crate = hazard crate, reliquary = loot terminal, skulls = scrap heap, lantern = caged
+// work lamp, pew = jersey barrier, gargoyle = auto-turret. Alive, a small cutout moves by its gait (two frames).
+// Dead, it flashes its own silhouette white for one frame, holds a short hurt pose when a blade struck it, then dies
+// its own way through the gore world: rat-bots burst into gears, springs and oil, drones drop out of the air in
+// plates and sparks, gremlins short out, walkers lose their camera heads, mines pop, scavenger kids bleed; props
+// shatter into their keyed pieces, lamps blow out in sparks, a loot terminal bursts with motes of data light.
 import type { FodderKind, FoePlace, PropKind, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
 import { artEntry, hasArt, rawArt } from './foeArt';
-import { MOTES, strikeFor, WAX, type Gore, type ToStage } from './foeGore';
+import { COOLANT, MOTES, strikeFor, type Gore, type ToStage } from './foeGore';
 import { artParts, artSprite } from './foeSprites';
 import { drawPuppet, hurtPose } from './foePuppet';
 
@@ -19,14 +21,14 @@ type Gait = 'scurry' | 'swoop' | 'hop' | 'waddle';
 /** How each fodder kind moves (gait, cycle Hz) and dies (bleeds: blood, oil or nothing). */
 export const FODDER: Record<FodderKind, { gait: Gait; hz: number; fluid: 'blood' | 'oil' | 'dry' }> = {
   rat: { gait: 'scurry', hz: 7, fluid: 'oil' },
-  beetle: { gait: 'scurry', hz: 5.5, fluid: 'dry' },
-  crow: { gait: 'swoop', hz: 4.5, fluid: 'blood' },
+  beetle: { gait: 'scurry', hz: 5.5, fluid: 'oil' },
+  crow: { gait: 'swoop', hz: 4.5, fluid: 'oil' },
   imp: { gait: 'hop', hz: 2.6, fluid: 'dry' },
-  doll: { gait: 'waddle', hz: 3.2, fluid: 'dry' },
+  doll: { gait: 'waddle', hz: 3.2, fluid: 'oil' },
   novice: { gait: 'waddle', hz: 2.6, fluid: 'blood' },
 };
 /** Keyed pieces a prop never throws (its candle flames: they snuff into smoke instead). */
-const NO_PIECE: Partial<Record<PropKind, readonly number[]>> = { candelabra: [2, 3] };
+const NO_PIECE: Partial<Record<PropKind, readonly number[]>> = {};
 /** Props whose flame goes out in smoke, and the one that bursts with relic light. */
 const FLAME = new Set<PropKind>(['candelabra', 'lantern']);
 
@@ -137,13 +139,13 @@ type Ray = { x: number; y: number; age: number; life: number; r: number; n: numb
 /** Each fodder kind's pop colours (core, body, fading) and the props' dust burst. */
 const POP: Record<FodderKind | 'prop' | 'relic', readonly [string, string, string]> = {
   rat: ['#fff2c8', '#e8be5a', '#8a6a3a'], // brass and sparks
-  beetle: ['#fff4dc', '#e6d6a8', '#8c7c5a'], // bone chips
-  crow: ['#e8ecf8', '#8a96b8', '#3c4058'], // feathers
-  imp: ['#fff6dc', '#ffcf6a', '#c8a070'], // wax and flame
-  doll: ['#fdf6ea', '#e0d4c0', '#8c8070'], // porcelain
+  beetle: ['#fff4dc', '#ffb24a', '#8c6a3a'], // the mine's amber flash
+  crow: ['#e8f6ff', '#7ae8ff', '#3c4a58'], // drone plates and its lens
+  imp: ['#fffbe0', '#ffe066', '#c89a40'], // a short circuit
+  doll: ['#eef2f6', '#9ab4c4', '#4c5c6a'], // gunmetal
   novice: ['#fff0dc', '#e05a4a', '#7a2a2a'], // blood
   prop: ['#f6ead6', '#c8b496', '#6c5c4c'], // dust and splinters
-  relic: ['#fff6dc', '#ffd86a', '#d8b060'], // relic light
+  relic: ['#e8fff8', '#7af2ff', '#4cb8d8'], // data light
 };
 
 /** The fodder and breakable deaths (one per renderer, beside the gore world it feeds). */
@@ -259,19 +261,22 @@ export class Litter {
         }
       }
       // the urn's own shards are small and dark: a few paler chips make the break read on a dark floor
-      if (p === 'urn') for (let i = 0; i < 3; i++) G.spawnPiece('stone', cx + (r() - 0.5) * w * 0.4, cy, mx + d.dir * r() * 2.5, my + 1.5 + r() * 2.5, (r() - 0.5) * 20, i);
-      if (p === 'gargoyle') for (let i = 0; i < 4; i++) G.spawnPiece('stone', cx + (r() - 0.5) * w * 0.5, cy, mx + d.dir * r() * 3, my + 2 + r() * 3, (r() - 0.5) * 20, i);
-      if (p === 'skulls') for (let i = 0; i < 3; i++) G.spawnPiece('tooth', cx, cy, mx + (r() - 0.5) * 5, my + 2 + r() * 3, (r() - 0.5) * 30, i);
-      if (p === 'reliquary' || p === 'lantern') for (let i = 0; i < (p === 'reliquary' ? 5 : 3); i++) G.spawnPiece('glass', cx, cy, mx + (r() - 0.5) * 6, my + 2 + r() * 4, (r() - 0.5) * 30, i + 1);
-      // dust or ash out of the break
-      const dust = p === 'urn' || p === 'gargoyle' || p === 'crate' || p === 'pew' || p === 'skulls';
+      // the drum bursts its oil; the turret and scrap heap shed gears; terminals and lamps throw boards and glass
+      if (p === 'urn') for (let i = 0; i < 14; i++) G.spawnDrop(cx, cy, mx * 0.5 + d.dir * (1 + r() * 4), 1 + r() * 4, 1, r() < 0.3);
+      if (p === 'gargoyle' || p === 'skulls') for (let i = 0; i < 4; i++) G.spawnPiece(`gear${i}`, cx + (r() - 0.5) * w * 0.5, cy, mx + d.dir * r() * 3, my + 2 + r() * 3, (r() - 0.5) * 20, i);
+      if (p === 'skulls') G.spawnPiece('skull1', cx, cy, mx + (r() - 0.5) * 5, my + 2 + r() * 3, (r() - 0.5) * 30, 0);
+      if (p === 'reliquary' || p === 'lantern' || p === 'candelabra') for (let i = 0; i < 3; i++) G.spawnPiece(p === 'reliquary' ? `board${i}` : 'glass', cx, cy, mx + (r() - 0.5) * 6, my + 2 + r() * 4, (r() - 0.5) * 30, i + 1);
+      if (p === 'gargoyle') G.spawnPuff('sparks2', [cx, cy], 0.1, 0.24, r() * 6, 'c', d.dir < 0);
+      // dust out of the break
+      const dust = p === 'gargoyle' || p === 'crate' || p === 'pew' || p === 'skulls';
       if (dust) {
         for (let i = 0; i < 10; i++) G.spawnDrop(cx + (r() - 0.5) * w * 0.5, cy, mx * 0.5 + (r() - 0.5) * 3, 1 + r() * 3, 3);
         G.spawnPuff(p === 'gargoyle' ? 'dust2' : 'dust1', [d.x, d.y], 0.34, 0.3 + w * 0.25, 0, 'b', d.dir < 0);
       }
       if (FLAME.has(p)) {
-        for (let i = 0; i < 6; i++) G.spawnDrop(cx, d.y + h * 0.85, (r() - 0.5) * 4, 2 + r() * 3, WAX);
-        this.smoke(d.x, d.y + h * 0.9, 7, d.id);
+        // the lamp blows: sparks spit from the socket, a curl of smoke
+        for (let i = 0; i < 8; i++) G.spawnDrop(cx, d.y + h * 0.85, (r() - 0.5) * 5, 2 + r() * 4, 4);
+        this.smoke(d.x, d.y + h * 0.9, 5, d.id);
         G.spawnPuff('sparks2', [d.x, d.y + h * 0.8], 0.1, 0.22, 0, 'c', d.dir < 0);
       }
       if (p === 'reliquary') {
@@ -320,40 +325,43 @@ export class Litter {
       }
     };
     switch (k) {
-      case 'rat': // a clockwork rat bursts into gears, springs and its key
+      case 'rat': // the scrap rat-bot bursts into gears, springs, a cut cable and oil
         fling(null);
-        for (let i = 0; i < 4; i++) G.spawnPiece('gear', cx, cy, mx + (r() - 0.5) * 5, my + 2 + r() * 3.5, (r() - 0.5) * 30, i);
-        for (let i = 0; i < 2; i++) G.spawnPiece('spring', cx, cy, mx + (r() - 0.5) * 4, my + 2.5 + r() * 3, (r() - 0.5) * 30, i);
-        spray(10, 1);
+        for (let i = 0; i < 3; i++) G.spawnPiece(`gear${i + 2}`, cx, cy, mx + (r() - 0.5) * 5, my + 2 + r() * 3.5, (r() - 0.5) * 30, i);
+        G.spawnPiece('spring0', cx, cy, mx + (r() - 0.5) * 4, my + 2.5 + r() * 3, (r() - 0.5) * 30, 0);
+        G.spawnPiece('cable3', cx, cy, mx + (r() - 0.5) * 4, my + 2.5 + r() * 3, (r() - 0.5) * 30, 1);
+        spray(8, 1);
+        spray(6, COOLANT);
         G.spawnPuff('sparks2', [cx, cy], 0.1, 0.2, 0, 'c', d.dir < 0);
         break;
-      case 'beetle': // bone beetle: cracks into chips, its legs and head kicked off
+      case 'beetle': // the crawler mine pops: an amber flash of sparks, its shell plates kicked off
         fling(null);
-        for (let i = 0; i < 5; i++) G.spawnPiece(i % 2 ? 'tooth' : 'shard', cx, cy, mx + (r() - 0.5) * 5, my + 1.5 + r() * 3.5, (r() - 0.5) * 30, i);
-        spray(8, 3);
+        for (let i = 0; i < 3; i++) G.spawnPiece(`plate${i + 3}`, cx, cy, mx + (r() - 0.5) * 5, my + 1.5 + r() * 3.5, (r() - 0.5) * 30, i);
+        spray(14, 4, 0.3);
+        G.spawnPuff('sparks2', [cx, cy], 0.12, 0.3, r() * 6, 'c', d.dir < 0);
         G.spawnPuff('dust1', [d.x, d.y], 0.3, 0.26, 0, 'b', d.dir < 0);
         break;
-      case 'crow': // pops into feathers (its head tumbling out of the cloud)
-        fling(['head'], { head: 2.5 });
-        for (let i = 0; i < 14; i++) {
-          const a = r() * Math.PI * 2;
-          const sp = 1.5 + r() * 3.5;
-          G.spawnPiece('feather', cx + Math.cos(a) * 0.08, cy + Math.sin(a) * 0.08, mx * 0.4 + Math.cos(a) * sp, Math.sin(a) * sp + 1.2, (r() - 0.5) * 12, i);
-        }
-        spray(6, 0);
-        G.spawnPuff('blood1', [cx, cy], 0.14, 0.22, 0, 'c', d.dir < 0);
+      case 'crow': // the rotor drone drops out of the air: rotor off, lens out, plates and sparks
+        fling(null, { rotor: 4, head: 2.5 });
+        G.spawnPiece('lens0', cx, cy, mx + (r() - 0.5) * 4, my + 2 + r() * 3, (r() - 0.5) * 30, 0);
+        for (let i = 0; i < 2; i++) G.spawnPiece(`plate${i}`, cx, cy, mx + (r() - 0.5) * 4, my + 2 + r() * 3, (r() - 0.5) * 30, i);
+        spray(6, 1);
+        G.spawnPuff('sparks2', [cx, cy], 0.1, 0.22, r() * 6, 'c', d.dir < 0);
         break;
-      case 'imp': // snuffed: the flame goes out in smoke, the candle splashes wax and topples
+      case 'imp': // the spark gremlin shorts out: a fizz of sparks, its spark snuffed, a curl of smoke
         fling(['body']);
-        for (let i = 0; i < 4; i++) G.spawnPiece('wax', cx, cy, mx + (r() - 0.5) * 4, my + 1.5 + r() * 3, (r() - 0.5) * 20, i);
-        spray(14, WAX, 0.2);
-        this.smoke(d.x, d.y + h * 0.85, 9, d.id);
+        G.spawnPiece('cable1', cx, cy, mx + (r() - 0.5) * 4, my + 2 + r() * 3, (r() - 0.5) * 30, 0);
+        spray(16, 4, 0.2);
+        G.spawnPuff('sparks2', [cx, d.y + h * 0.85], 0.12, 0.26, r() * 6, 'c', d.dir < 0);
+        this.smoke(d.x, d.y + h * 0.85, 7, d.id);
         break;
-      case 'doll': // loses its head: it pops up spinning, the body topples, porcelain chips
+      case 'doll': // the walker loses its camera head: it pops up spinning, the legs fold, a board and oil
         fling(null, { head: 5.5 });
-        for (let i = 0; i < 5; i++) G.spawnPiece('shard', cx, d.y + h * 0.8, mx + (r() - 0.5) * 4, my + 2 + r() * 3, (r() - 0.5) * 30, i);
+        G.spawnPiece('board1', cx, d.y + h * 0.8, mx + (r() - 0.5) * 4, my + 2 + r() * 3, (r() - 0.5) * 30, 0);
+        spray(6, 1);
+        G.spawnPuff('sparks2', [cx, d.y + h * 0.75], 0.08, 0.16, r() * 6, 'c', d.dir < 0);
         break;
-      case 'novice': // taken apart: hat and head off, staff spinning away, robe scraps
+      case 'novice': // the scavenger kid is taken apart: gas mask off, pipe spinning away, rag scraps
         fling(null, { head: 4, staff: 2.5 });
         for (let i = 0; i < 3; i++) G.spawnPiece('cloth', cx, cy, mx + (r() - 0.5) * 4, my + 1.5 + r() * 3, (r() - 0.5) * 20, 2 + i * 3);
         spray(14, 0, 0.15);

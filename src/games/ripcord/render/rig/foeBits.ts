@@ -238,6 +238,13 @@ export type PieceName = string;
 export function procOf(name: PieceName): Bit {
   if (name in BIT_R) return name as Bit;
   if (name.startsWith('mask')) return 'maskR';
+  if (name.startsWith('visor')) return 'helm';
+  if (name.startsWith('skull')) return 'skull';
+  if (name.startsWith('lens')) return 'eye';
+  if (name.startsWith('servo')) return 'gear';
+  if (name.startsWith('cable') || name.startsWith('board') || name.startsWith('hand')) return 'shard';
+  if (name === 'hull') return 'plate';
+  if (name.startsWith('cage') || name.startsWith('mirror')) return 'frame';
   if (name.startsWith('tooth')) return 'tooth';
   if (name.startsWith('chip')) return 'shard';
   if (name.startsWith('spring')) return 'spring';
@@ -261,15 +268,16 @@ export type Recipe = {
   halves: boolean;
 };
 export const RECIPES: Record<Look, Recipe> = {
-  monk: { bits: [['maskB', 1], ['tooth0', 1], ['tooth1', 1], ['tooth2', 2], ['springA', 1], ['springB', 1], ['chip0', 2], ['chip1', 2], ['chip2', 1], ['gear3', 1], ['cloth', 2]], fluid: 0, drops: 52, halves: true },
-  acolyte: { bits: [['censer', 1], ['skull', 1], ['gear1', 1], ['gear3', 1], ['bit1', 1], ['cloth', 3], ['tooth2', 2], ['springB', 1]], fluid: 0, drops: 44, halves: true },
-  knight: { bits: [['plateA', 1], ['plateB', 1], ['plateC', 1], ['springA', 1], ['springB', 1], ['gear0', 1], ['gear2', 1], ['gear4', 1], ['bit0', 1], ['bit2', 1], ['tooth1', 1]], armorBits: [['shieldR', 1]], fluid: 1, drops: 40, halves: true },
-  hound: { bits: [['gear5', 1], ['gear0', 1], ['springA', 2], ['springB', 1], ['bit3', 1], ['bit4', 1], ['plateC', 1], ['goldtooth', 4], ['eye', 1]], fluid: 1, drops: 44, halves: true },
-  wraith: { bits: [['glass0', 1], ['glass1', 1], ['glass2', 1], ['glass3', 1], ['glass4', 1], ['glass5', 1], ['glass6', 1], ['glass7', 1], ['glass8', 1], ['glass9', 1], ['glass10', 1], ['glass11', 1], ['glass12', 1], ['glass13', 1], ['glass14', 1], ['glass15', 1], ['glass16', 1], ['glass17', 1], ['glass18', 1], ['glass19', 1], ['glass20', 1], ['shard', 2]], fluid: 2, drops: 10, halves: false },
-  brute: { bits: [['halo', 1], ['bell', 1], ['tooth0', 2], ['tooth1', 2], ['plateB', 1], ['plateA', 1], ['fur', 4], ['springA', 1], ['gear4', 1], ['gear2', 1]], fluid: 0, drops: 80, halves: true },
-  masonry: { bits: [['stone', 9]], fluid: 3, drops: 20, halves: false },
-  cage: { bits: [['bar', 6], ['wheel', 2], ['gear1', 2], ['plate', 1], ['eye', 2]], fluid: 3, drops: 10, halves: false },
-  mirror: { bits: [['glass', 14], ['glass3', 1], ['glass7', 1], ['glass12', 1], ['frame', 3], ['plate', 1]], fluid: 2, drops: 8, halves: false },
+  // v4 cyber deaths: chrome plates, gears, severed cables, circuit boards, lenses, servos (gibs from bestiary.py)
+  monk: { bits: [['skull0', 1], ['cable0', 1], ['cable2', 1], ['board0', 1], ['spring0', 1], ['lens1', 1], ['cloth', 2]], fluid: 0, drops: 52, halves: true },
+  acolyte: { bits: [['visor0', 1], ['gear0', 1], ['gear3', 1], ['spring1', 1], ['cable1', 1], ['servo0', 1], ['cloth', 3]], fluid: 0, drops: 44, halves: true },
+  knight: { bits: [['visor1', 1], ['plate0', 1], ['plate1', 1], ['plate3', 1], ['spring2', 1], ['gear1', 1], ['board1', 1], ['cable2', 1]], fluid: 0, drops: 40, halves: true },
+  hound: { bits: [['gear2', 1], ['gear5', 1], ['spring0', 1], ['cable0', 1], ['cable3', 1], ['lens0', 1], ['plate4', 1], ['servo1', 1], ['board2', 1]], fluid: 1, drops: 44, halves: true },
+  wraith: { bits: [['board3', 1], ['lens2', 1]], fluid: 2, drops: 12, halves: false },
+  brute: { bits: [['plate0', 1], ['plate2', 1], ['plate4', 1], ['plate5', 1], ['servo0', 1], ['servo1', 1], ['hand0', 1], ['gear4', 1], ['spring1', 1], ['cable1', 1], ['cable3', 1]], fluid: 1, drops: 70, halves: true },
+  masonry: { bits: [['hull', 1], ['plate1', 1], ['plate3', 1], ['cable0', 1], ['stone', 4]], fluid: 3, drops: 20, halves: false },
+  cage: { bits: [['cage-broken', 1], ['plate2', 1], ['spring0', 1], ['cable1', 1], ['bar', 2]], fluid: 3, drops: 10, halves: false },
+  mirror: { bits: [['board0', 1], ['board2', 1], ['frame', 2], ['cable2', 1]], fluid: 2, drops: 8, halves: false },
 };
 
 /** The cut a strike leaves, in world terms: the cut line's angle (0 = horizontal, + rising toward the strike's

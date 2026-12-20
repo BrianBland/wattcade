@@ -14,7 +14,7 @@ describe('cutout parts', () => {
   it('cuts every opaque pixel into exactly one part, back to front, joints on the parent seam', () => {
     const src = figure();
     const parts = cutParts(src, seedsFor('monk-idle')!);
-    expect(parts.map((p) => p.name).sort()).toEqual(['head', 'legB', 'legF', 'torso']);
+    expect(parts.map((p) => p.name).sort()).toEqual(['cables', 'head', 'legs', 'torso', 'weapon']);
     let opaque = 0;
     for (let i = 0; i < src.w * src.h; i++) if (src.data[i * 4 + 3] >= 128) opaque++;
     expect(parts.reduce((n, p) => n + p.n, 0)).toBe(opaque);

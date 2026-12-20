@@ -58,6 +58,8 @@ type Body = {
   py: number;
   /** whole-sprite flash pop (shatter kinds) */
   pop?: boolean;
+  /** tearing apart in glitch bands (phantoms, holo panels) */
+  glitch?: boolean;
   /** a whole launched body (heavies), not a half */
   whole?: boolean;
   /** a whole body splits open when it slams into stone this hard */
@@ -105,17 +107,28 @@ type Dying = {
 const FLUID: readonly (readonly string[])[] = [
   ['#ff3054', '#d41a40', '#8a0a2a', '#ff5a74'],
   ['#2c2440', '#1c1628', '#100c1a', '#5a5078'],
-  ['#8af8fb', '#ff8cbc', '#ffd86a', '#a68cff'],
+  // 2 glitch blocks (a phantom or a holo panel tearing apart): cyan, magenta, white, black
+  ['#5ff8ff', '#ff4fd8', '#ffffff', '#141018'],
   ['#887d98', '#5c5272', '#b8aec6', '#3c344e'],
   ['#fff1a6', '#ebb853', '#ffffff', '#ffd27a'],
   // 5 wax (a candle imp): splashes and sets on the floor
   ['#f4e6c4', '#e0c890', '#fff6dc', '#c9a86a'],
   // 6 relic motes (a reliquary bursting): drift down slowly and go out
   ['#ffe9a6', '#d6bbff', '#ffffff', '#a68cff'],
+  // 7 coolant (machines bleed it with their oil): mint, never the Volt soul's cyan
+  ['#c6ffe0', '#7af2b4', '#34b884', '#eafff4'],
 ];
 /** Fluid indices beyond blood/oil (FLUID rows). */
 export const WAX = 5,
-  MOTES = 6;
+  MOTES = 6,
+  COOLANT = 7,
+  GLITCH = 2;
+/** Machines (they bleed oil and coolant and spark where they are cut) and cyborgs (blood, plus sparks and cables). */
+const MACHINE = new Set<Look>(['hound', 'brute', 'cage', 'masonry']);
+const CYBORG = new Set<Look>(['monk', 'acolyte', 'knight']);
+/** Tear apart in glitch bands instead of a flash pop. */
+const GLITCHES = new Set<Look>(['wraith', 'mirror']);
+const GLITCH_S = 0.5;
 
 let rngState = 1;
 const rnd = () => {
@@ -211,29 +224,67 @@ export class Gore {
     const dir = foe.x >= frame.hero.x ? 1 : -1;
     rngState = (foe.id * 7919 + Math.round(frame.t * 100)) | 1;
     const metal = armor || look === 'knight' || look === 'hound' || look === 'masonry' || look === 'cage' || look === 'mirror';
-    const fluid = look === 'wraith' || look === 'mirror' ? 2 : metal ? 4 : RECIPES[look].fluid;
+    const fluid = GLITCHES.has(look) ? GLITCH : metal ? 4 : RECIPES[look].fluid;
     const n = 6 + w * 4;
     for (let i = 0; i < n; i++) {
       const ang = (rnd() - 0.5) * 1.8 + 0.4;
       const sp = 1.5 + rnd() * 4;
       this.addDrop(foe.x - dir * 0.08, foe.y + spec.mid + 0.1, dir * Math.cos(ang) * sp, Math.sin(ang) * sp + 1, fluid, false);
     }
-    if (armor && look === 'knight') this.addPiece({ ...pieceClass('plateC'), v: 1, x: foe.x, y: foe.y + spec.mid, vx: dir * 3, vy: 4, a: 0, va: 20, age: 0, rest: false });
+    if (armor && look === 'knight') this.addPiece({ ...pieceClass('plate2'), v: 1, x: foe.x, y: foe.y + spec.mid, vx: dir * 3, vy: 4, a: 0, va: 20, age: 0, rest: false });
     if (this.motion > 0) {
       const at: [number, number] = [foe.x - dir * 0.12, foe.y + spec.mid + 0.1];
       this.puff('sparks2', at, 0.07, (metal ? 0.28 : 0.2) + 0.04 * w, (rnd() - 0.5) * 0.9, 'c', dir < 0);
     }
   }
 
-  /** The templar's shield is struck off (its armor broke): the two halves of the kite fly off, sparks and dust. */
+  /** A blade turned on armour off the cue (`clang`): a hot spark spray off the plate facing the hero, a white contact
+   *  pip and a few sparks skittering to the floor. No blood (nothing went in). */
+  clang(foe: FoePlace, frame: RunFrame) {
+    const spec = SPECS[lookOf(foe.kind, foe.id)];
+    const dir = foe.x >= frame.hero.x ? 1 : -1;
+    rngState = (foe.id * 15485863 + Math.round(frame.t * 100)) | 1;
+    const at: [number, number] = [foe.x - dir * spec.w * 0.42, foe.y + spec.mid + 0.15];
+    for (let i = 0; i < 9; i++) {
+      const ang = (rnd() - 0.5) * 2.2 + 0.5;
+      const sp = 2.5 + rnd() * 4.5;
+      this.addDrop(at[0], at[1], -dir * Math.cos(ang) * sp, Math.sin(ang) * sp + 1.5, 4, false);
+    }
+    if (this.motion > 0) {
+      this.puff('sparks2', at, 0.09, 0.34, Math.PI + (rnd() - 0.5) * 0.8, 'c', dir > 0);
+      this.puff('sparks2', at, 0.06, 0.2, (rnd() - 0.5) * 2, 'c', dir < 0);
+    }
+  }
+
+  /** A devoured foe rises as a thrall: amber embers lift off it and dust kicks from the ground it climbs out of. */
+  rise(foe: FoePlace) {
+    const spec = SPECS[lookOf(foe.kind, foe.id)];
+    rngState = (foe.id * 7727 + 3) | 1;
+    for (let i = 0; i < 10; i++) {
+      const x = foe.x + (rnd() - 0.5) * spec.w;
+      this.addDrop(x, foe.y + rnd() * 0.2, (rnd() - 0.5) * 1.2, 3 + rnd() * 3, 4, false);
+    }
+    if (this.motion > 0) {
+      this.puff('dust1', [foe.x - spec.w * 0.3, foe.y], 0.4, 0.5, 0, 'b', true);
+      this.puff('dust1', [foe.x + spec.w * 0.3, foe.y], 0.4, 0.5, 0, 'b', false);
+    }
+  }
+
+  /** The enforcer's holo shield is shattered (its armor broke): the field tears into glitch blocks and sparks. */
   shieldOff(foe: FoePlace, frame: RunFrame) {
     const spec = SPECS[lookOf(foe.kind, foe.id)];
     const dir = foe.x >= frame.hero.x ? 1 : -1;
     rngState = (foe.id * 104729 + Math.round(frame.t * 100)) | 1;
-    for (const [bit, k] of [['shieldL', -1], ['shieldR', 1]] as const) {
-      this.addPiece({ ...pieceClass(bit), v: 0, x: foe.x + foe.facing * 0.18, y: foe.y + spec.mid, vx: dir * (2.5 + rnd() * 2) + k * 0.8, vy: 3.5 + rnd() * 2, a: k * 0.4, va: k * (8 + rnd() * 10), age: 0, rest: false });
+    const x = foe.x + foe.facing * 0.3;
+    for (let i = 0; i < 26; i++) {
+      const ang = rnd() * Math.PI * 2;
+      const sp = 1 + rnd() * 4;
+      this.addDrop(x + (rnd() - 0.5) * 0.3, foe.y + spec.mid * (0.4 + rnd() * 1.1), dir * 1.5 + Math.cos(ang) * sp, Math.sin(ang) * sp + 1.5, GLITCH, rnd() < 0.5);
     }
-    if (this.motion > 0) this.puff('sparks2', [foe.x + foe.facing * 0.18, foe.y + spec.mid], 0.12, 0.42, 0, 'c', dir < 0);
+    if (this.motion > 0) {
+      this.puff('sparks2', [x, foe.y + spec.mid], 0.12, 0.42, 0, 'c', dir < 0);
+      this.puff('sparks2', [x, foe.y + spec.mid * 1.4], 0.1, 0.3, 1.1, 'c', dir > 0);
+    }
   }
 
   // ---- spawners for other dying things (fodder and breakables: foeFodder.ts) ----
@@ -349,7 +400,10 @@ export class Gore {
       });
     } else if (d.mode === 'split') this.split(look, d.pose, x, y, 0, facing, dir, mom, w, cut, fluid, d.armor);
     else if (d.mode === 'dismember') this.dismember(look, d.pose, x, y, 0, facing, dir, { x: mom.x + dir * cut.launch * 0.5, y: mom.y + cut.lift * 0.4 }, w, fluid, d.armor);
-    else if (motion > 0) {
+    else if (GLITCHES.has(look)) {
+      // glitch-out: the body tears into sliding bands that drop out over GLITCH_S (still on reduced motion: no flash)
+      this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, glitch: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
+    } else if (motion > 0) {
       this.bodies.push({ look, pose: d.pose, angle: 0, side: 1, midY: mid, face: M.blood, x, y, vx: 0, vy: 0, a: 0, va: 0, facing, r: 0.3, age: 0, spurt: 0, rest: true, pop: true, px: 0, py: 0, bump: 0, dir, weight: w, armor: d.armor });
     }
     this.trimBodies();
@@ -485,7 +539,7 @@ export class Gore {
     for (const [bit, n] of armor && rec.armorBits ? [...rec.bits, ...rec.armorBits] : rec.bits) {
       const count = Math.max(1, Math.round(n * (bit === 'glass' ? scale : 1)));
       for (let i = 0; i < count; i++) {
-        const hy = bit.startsWith('mask') || bit === 'helm' || bit === 'halo' || bit === 'cyanHalo' || bit === 'skull' || bit === 'jaw' ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
+        const hy = bit.startsWith('mask') || bit.startsWith('visor') || bit.startsWith('skull') || bit.startsWith('lens') || bit === 'helm' || bit === 'halo' || bit === 'cyanHalo' || bit === 'skull' || bit === 'jaw' ? spec.h * 0.8 : mid + (rnd() - 0.3) * spec.h * 0.5;
         const sp = (2 + rnd() * 4.5) * scale;
         const ang = (rnd() - 0.5) * 2.1 + (bit === 'halo' || bit === 'cyanHalo' ? 0.9 : 0.25);
         this.addPiece({
@@ -510,6 +564,39 @@ export class Gore {
       this.addDrop(x + (rnd() - 0.5) * 0.2, y + mid + (rnd() - 0.5) * 0.3, dir * Math.cos(ang) * sp + mom.x, Math.sin(ang) * sp + 1.5, rec.fluid, rnd() < 0.12);
     }
     if (rec.fluid === 1) for (let i = 0; i < 8; i++) this.addDrop(x, y + mid, dir * (1 + rnd() * 5), 1 + rnd() * 5, 0, false);
+    this.cyber(look, x, y, dir, mom, w);
+  }
+
+  /** Cyber deaths (mj/08): machines vent a coolant jet and spark at the joints in a short stagger of bursts; cyborgs
+   *  spark where their cables part; a phantom or holo panel throws glitch blocks. */
+  private cyber(look: Look, x: number, y: number, dir: 1 | -1, mom: { x: number; y: number }, w: number) {
+    const spec = SPECS[look];
+    const motion = clamp01(this.motion);
+    const machine = MACHINE.has(look),
+      cyborg = CYBORG.has(look);
+    if (machine) {
+      // the coolant jet: a tight fan up and back along the blow
+      const n = 14 + 6 * w;
+      for (let i = 0; i < n; i++) {
+        const ang = 1.05 + (rnd() - 0.5) * 0.55;
+        const sp = 4 + rnd() * 4.5;
+        this.addDrop(x, y + spec.mid, mom.x * 0.4 + dir * Math.cos(ang) * sp, Math.sin(ang) * sp, COOLANT, rnd() < 0.2);
+      }
+    }
+    if (GLITCHES.has(look))
+      for (let i = 0; i < 30 + 8 * w; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const sp = 0.8 + rnd() * 3.5;
+        this.addDrop(x + (rnd() - 0.5) * 0.4, y + spec.h * rnd(), dir * 0.8 + Math.cos(ang) * sp, Math.sin(ang) * sp + 0.8, GLITCH, rnd() < 0.4);
+      }
+    if (motion > 0 && (machine || cyborg)) {
+      // spark bursts down the body, staggered so the death crackles for a beat after the cut
+      const bursts = machine ? 3 : 1;
+      for (let i = 0; i < bursts; i++) {
+        this.puff('sparks2', [x + (rnd() - 0.5) * 0.4, y + spec.h * (0.25 + rnd() * 0.6)], 0.09, 0.2 + 0.05 * w, rnd() * 6.28, 'c', rnd() < 0.5);
+        this.puffs[this.puffs.length - 1].age = -i * 0.07;
+      }
+    }
   }
 
   private trimBodies() {
@@ -577,7 +664,7 @@ export class Gore {
       this.step(h, level);
     }
     // cull what fell out of the world or scrolled far behind
-    this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30));
+    this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30) && !(b.glitch && b.age > GLITCH_S));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
     this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.fluid !== WAX && d.age > (d.fluid === MOTES ? 1.4 : 0.9)));
     this.decals = this.decals.filter((d) => d.x > left);
@@ -596,14 +683,17 @@ export class Gore {
       const b = this.bodies[bi];
       b.age += h;
       b.bump += h;
-      if (b.pop) continue;
+      if (b.pop || b.glitch) continue;
       if (b.spurt > 0 && !b.dry) {
         b.spurt -= h;
         // fountain out of the cut face, rotating with the half (a launched heavy bleeds from its wound)
         if (rnd() < (b.whole ? 0.5 : 0.75)) {
           const [ox, oy, dx, dy] = b.whole ? [0, 0, -b.dir * 0.4, 1] : this.cutFace(b);
           const sp = 2.5 + rnd() * 3;
-          this.addDrop(b.x + ox, b.y + oy, b.vx * 0.5 + dx * sp + (rnd() - 0.5), b.vy * 0.5 + dy * sp + (rnd() - 0.5), b.face === M.oil ? 1 : 0, rnd() < 0.12);
+          const oil = b.face === M.oil;
+          this.addDrop(b.x + ox, b.y + oy, b.vx * 0.5 + dx * sp + (rnd() - 0.5), b.vy * 0.5 + dy * sp + (rnd() - 0.5), oil ? (rnd() < 0.5 ? COOLANT : 1) : 0, rnd() < 0.12);
+          // a severed machine (or a cyborg's cut cables) spits sparks from the wound
+          if ((oil || CYBORG.has(b.look)) && !b.part && rnd() < (oil ? 0.07 : 0.03) && this.motion > 0) this.puff('sparks2', [b.x + ox, b.y + oy], 0.08, 0.16, rnd() * 6.28, 'c', rnd() < 0.5);
         }
       }
       if (b.rest) continue;
@@ -878,6 +968,10 @@ export class Gore {
     // the struck: a white flash through the hitstop (shaking a pixel), then the recoil with a squash
     for (const d of this.dying) this.drawDying(g, d, frame, u, toStage);
     for (const b of this.bodies) {
+      if (b.glitch) {
+        this.drawGlitch(g, b, u, toStage);
+        continue;
+      }
       if (b.rest && !b.pop) continue;
       if (b.pop) {
         const [sx, sy] = toStage(b.x, b.y);
@@ -900,6 +994,11 @@ export class Gore {
     for (const d of this.drops) {
       const [sx, sy] = toStage(d.x, d.y);
       g.fillStyle = d.c;
+      if (d.fluid === GLITCH) {
+        // glitch blocks: little horizontal bars that stutter in width
+        g.fillRect(Math.round(sx), Math.round(sy), 1 + ((d.age * 20 + d.x * 7) & 3), d.big ? 2 : 1);
+        continue;
+      }
       const sz = d.big && d.age < 0.4 ? 2 : 1;
       // stretch along fast motion: a streak, not a square
       const st = Math.min(3, Math.round(Math.hypot(d.vx, d.vy) / 4));
@@ -907,10 +1006,40 @@ export class Gore {
       g.fillRect(Math.round(sx) - (horiz && d.vx > 0 ? st : 0), Math.round(sy), sz + (horiz ? st : 0), sz + (!horiz ? st : 0));
     }
     for (const p of this.puffs) {
+      if (p.age < 0) continue;
       const [sx, sy] = toStage(p.x, p.y);
       const k = p.age / p.life;
       drawFx(g, p.name, sx, sy, u, { scale: p.scale * (p.name.startsWith('dust') ? 0.85 + 0.3 * k : 1), angle: p.angle, pivot: p.pivot, flip: p.flip, alpha: k < 0.5 ? 1 : 1 - (k - 0.5) * 2 });
     }
+  }
+
+  /** Glitch-out: the body in 2-px bands, each torn sideways by a stepped random offset that grows, the bands dropping
+   *  out from the edges in, every other band tinted cyan or magenta (no flash, no translucency). */
+  private drawGlitch(g: G, b: Body, u: number, toStage: ToStage) {
+    const name = bodyArt(b.look, b.armor);
+    const s = artSprite(name, u, 'plain');
+    if (!s) return;
+    const [sx, sy] = toStage(b.x, b.y);
+    const k = clamp01(b.age / GLITCH_S);
+    const step = Math.floor(b.age * 24);
+    const tint = artSprite(name, u, 'flash');
+    g.save();
+    g.translate(Math.round(sx), Math.round(sy));
+    g.scale(b.facing, 1);
+    const band = 2;
+    for (let y = 0; y < s.h; y += band) {
+      const hsh = Math.sin((y * 12.9898 + step * 78.233 + b.pose.id) * 0.731) * 43758.5453;
+      const r = hsh - Math.floor(hsh);
+      if (r < k * 1.15 - 0.1) continue; // dropped out
+      const off = Math.round((r - 0.5) * 2 * k * (6 + 0.4 * u) * Math.max(0.35, this.motion));
+      const src = tint && r > 0.82 && step % 2 ? tint : s;
+      g.drawImage(src.c, 0, y, s.w, band, -s.ax + off, y - s.ay, s.w, band);
+      if (r > 0.9) {
+        g.fillStyle = step % 2 ? '#5ff8ff' : '#ff4fd8';
+        g.fillRect(-s.ax + off + Math.round(r * s.w * 0.6), y - s.ay, Math.round(s.w * 0.25), 1);
+      }
+    }
+    g.restore();
   }
 
   private drawDying(g: G, d: Dying, frame: RunFrame, u: number, toStage: ToStage) {

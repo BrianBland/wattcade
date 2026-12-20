@@ -4,8 +4,9 @@
 //   ?manual=1                          time moves only on window.__advance(ms) (strip capture)
 //   ?sheet=1                           every pose frame of every kind, for close inspection
 //   ?perf=1                            15 foes + continuous deaths; window.__perf = { avg, p95, frames } ms/frame
-//   ?boss=1                            the Archbishop and the four elites through their hit reactions
-//   ?boss=1&idle=1                     the Archbishop unhurt: idle → rear (telegraph) → toll loop
+//   ?boss=1                            the War Temple (boss=elites: the four elites) through their hit reactions
+//   ?boss=1&idle=1                     the War Temple unhurt: its stomp / barrage loop
+//   ...&k=0.7&atk=stomp               pin the damage (0…1) and play a sim attack event every 2.4 s
 //   ...&walk=5.7                       its legs on the gait clock as if striding +x at 5.7 u/s (backing away)
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
@@ -244,10 +245,12 @@ function bossFrame(t: number) {
   list.forEach((b, i) => {
     const [sx, sy] = toStage(xs[i], 0);
     g.setTransform(1, 0, 0, 1, Math.round(sx), Math.round(sy));
-    // &idle=1: unhurt and unhit, to watch the idle → rear (telegraph) → toll loop
+    // &idle=1: unhurt and unhit, to watch the stomp / barrage loop
     const idle = q.get('idle') === '1';
     const lt = idle ? 0 : t % LOOP;
-    const k = lt / LOOP;
+    // &k=0.7: pin the damage sweep (0 whole … 1 heart bare); &atk=stomp|barrage|pulse: a sim attack event every 2.4 s
+    const k = q.get('k') ? Number(q.get('k')) : lt / LOOP;
+    const atk = q.get('atk');
     const hitAt = idle ? undefined : [0.8, 1.5, 2.2, 2.7].find((h) => lt >= h && lt < h + 0.8);
     const dieAt = idle ? Infinity : LOOP - 1.0;
     drawBossRig(g, b, {
@@ -264,6 +267,7 @@ function bossFrame(t: number) {
       pipesMax: 4,
       heart: Math.min(1, k * 1.4),
       ...(WALK ? { gait: gaits[i].update(t * WALK, t, -1) } : {}),
+      ...(atk ? { attack: { kind: atk, s: t % 2.4, wind: 0.7 } } : {}),
     }, U);
   });
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -352,7 +356,7 @@ function benchFrame(t: number) {
   let x = U * 0.7;
   putHero(x, rows[0]);
   x += U * 1.1;
-  for (const n of ['monk-idle', 'acolyte-idle', 'knight-idle', 'hound-idle', 'wraith-idle', 'brute-idle', 'acolyte-attack', 'hound-attack', 'brute-attack']) {
+  for (const n of ['monk-idle', 'acolyte-idle', 'knight-idle', 'hound-idle', 'wraith-idle', 'brute-idle', 'knight-idle-bare', 'masonry-idle', 'cage-idle', 'mirror-idle']) {
     const w = artSprite(n, U)?.w ?? 0;
     put(n, x + w / 2, rows[0]);
     x += w + U * 0.25;
@@ -375,7 +379,7 @@ function benchFrame(t: number) {
     }
     x += U * 0.15;
   }
-  // row 3: fodder and props beside the hero, then the Archbishop at a third scale
+  // row 3: fodder and props beside the hero, then the War Temple at three-quarter scale
   x = U * 0.6;
   putHero(x, rows[2]);
   x += U * 0.9;
@@ -384,7 +388,7 @@ function benchFrame(t: number) {
     put(n, x + w / 2, rows[2]);
     x += w + U * 0.15;
   }
-  const arch = artSprite('archbishop', Math.round(U * 0.75));
+  const arch = artSprite('temple-1', Math.round(U * 0.75));
   if (arch) {
     g.setTransform(1, 0, 0, 1, Math.round(x + arch.ax + U * 0.3), rows[2]);
     g.drawImage(arch.c, -arch.ax, -arch.ay);

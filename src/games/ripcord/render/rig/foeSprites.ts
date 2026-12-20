@@ -121,6 +121,8 @@ function resampled(name: string, raw: NonNullable<ReturnType<typeof rawArt>>, u:
 
 /** A cutout body/part at stage scale (null until the art has loaded). `ax` may be overridden (frame alignment). */
 export function artSprite(name: string, u: number, mode: ArtMode = 'plain'): Sprite | null {
+  // v4 commons have one cutout and swing it as a puppet; an old `<look>-attack` name gets the idle art
+  if (name.endsWith('-attack') && !rawArt(name)) name = `${name.slice(0, -7)}-idle`;
   const raw = rawArt(name);
   if (!raw) return null;
   check(u);

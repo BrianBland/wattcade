@@ -9,44 +9,52 @@
 type Seed = { n: string; x: number; y: number; up?: string; z: number; s?: number; amp?: number };
 
 const SEEDS: Record<string, readonly Seed[]> = {
+  // v4 commons (bestiary.py cutouts). A `weapon` part is what the attack swings (foe.ts `attackPose`).
   monk: [
-    { n: 'torso', x: 0.5, y: 0.45, z: 2, s: 1.3 },
-    { n: 'head', x: 0.62, y: 0.12, up: 'torso', z: 4, amp: 0.7 },
-    { n: 'legB', x: 0.3, y: 0.86, up: 'torso', z: 1, amp: 0.8 },
-    { n: 'legF', x: 0.68, y: 0.86, up: 'torso', z: 3, amp: 0.9 },
+    // the cultist: a robed skeleton under a crown of magenta cables, a reliquary device on a pole
+    { n: 'torso', x: 0.6, y: 0.6, z: 2, s: 1.3 },
+    { n: 'head', x: 0.62, y: 0.3, up: 'torso', z: 4, amp: 0.7 },
+    { n: 'cables', x: 0.2, y: 0.42, up: 'head', z: 1, amp: 1.2, s: 1.1 },
+    { n: 'weapon', x: 0.9, y: 0.42, up: 'torso', z: 5, amp: 1.3, s: 0.8 },
+    { n: 'legs', x: 0.58, y: 0.9, up: 'torso', z: 0, amp: 0.7 },
   ],
   acolyte: [
-    { n: 'torso', x: 0.33, y: 0.46, z: 2, s: 1.3 },
-    { n: 'head', x: 0.36, y: 0.13, up: 'torso', z: 4, amp: 0.7 },
-    { n: 'robe', x: 0.3, y: 0.86, up: 'torso', z: 1, amp: 0.6 },
-    { n: 'censer', x: 0.8, y: 0.66, up: 'torso', z: 5, amp: 1.4, s: 0.9 },
+    // the scavenger: gas mask, scrap pack, a chainsaw held low in front
+    { n: 'torso', x: 0.34, y: 0.42, z: 2, s: 1.3 },
+    { n: 'head', x: 0.4, y: 0.12, up: 'torso', z: 4, amp: 0.6 },
+    { n: 'weapon', x: 0.8, y: 0.66, up: 'torso', z: 5, amp: 1.0, s: 1.15 },
+    { n: 'legs', x: 0.28, y: 0.9, up: 'torso', z: 1, amp: 0.8 },
   ],
   knight: [
-    { n: 'torso', x: 0.62, y: 0.42, z: 2, s: 1.25 },
-    { n: 'head', x: 0.62, y: 0.11, up: 'torso', z: 4, amp: 0.6 },
-    { n: 'shield', x: 0.22, y: 0.58, up: 'torso', z: 5, amp: 1.1 },
-    { n: 'legB', x: 0.45, y: 0.88, up: 'torso', z: 1, amp: 0.8 },
-    { n: 'legF', x: 0.78, y: 0.86, up: 'torso', z: 3, amp: 0.9 },
+    // the riot enforcer: shotgun arm behind, holo shield in front
+    { n: 'torso', x: 0.42, y: 0.42, z: 2, s: 1.25 },
+    { n: 'head', x: 0.46, y: 0.1, up: 'torso', z: 4, amp: 0.6 },
+    { n: 'weapon', x: 0.12, y: 0.6, up: 'torso', z: 1, amp: 1.0 },
+    { n: 'shield', x: 0.76, y: 0.48, up: 'torso', z: 5, amp: 1.1, s: 1.25 },
+    { n: 'legB', x: 0.3, y: 0.9, up: 'torso', z: 0, amp: 0.8 },
+    { n: 'legF', x: 0.56, y: 0.9, up: 'torso', z: 3, amp: 0.9 },
   ],
   hound: [
-    { n: 'chest', x: 0.6, y: 0.42, z: 3, s: 1.2 },
-    { n: 'head', x: 0.88, y: 0.42, up: 'chest', z: 4, amp: 0.8 },
-    { n: 'hind', x: 0.26, y: 0.42, up: 'chest', z: 2, amp: 0.7, s: 1.1 },
-    { n: 'legF', x: 0.66, y: 0.86, up: 'chest', z: 5, amp: 1.0 },
+    { n: 'chest', x: 0.62, y: 0.45, z: 3, s: 1.2 },
+    { n: 'head', x: 0.9, y: 0.4, up: 'chest', z: 4, amp: 0.8 },
+    { n: 'hind', x: 0.28, y: 0.42, up: 'chest', z: 2, amp: 0.7, s: 1.1 },
+    { n: 'legF', x: 0.72, y: 0.86, up: 'chest', z: 5, amp: 1.0 },
     { n: 'legB', x: 0.2, y: 0.86, up: 'hind', z: 1, amp: 1.0 },
   ],
   wraith: [
-    { n: 'torso', x: 0.55, y: 0.38, z: 2, s: 1.2 },
-    { n: 'head', x: 0.6, y: 0.1, up: 'torso', z: 4, amp: 0.6 },
-    { n: 'robe', x: 0.42, y: 0.8, up: 'torso', z: 1, amp: 0.5, s: 1.2 },
-    { n: 'arm', x: 0.88, y: 0.46, up: 'torso', z: 3, amp: 1.2, s: 0.8 },
+    // the glitch phantom
+    { n: 'torso', x: 0.5, y: 0.4, z: 2, s: 1.2 },
+    { n: 'head', x: 0.62, y: 0.12, up: 'torso', z: 4, amp: 0.6 },
+    { n: 'robe', x: 0.48, y: 0.82, up: 'torso', z: 1, amp: 0.5, s: 1.2 },
+    { n: 'weapon', x: 0.85, y: 0.36, up: 'torso', z: 3, amp: 1.2, s: 0.8 },
   ],
   brute: [
-    { n: 'torso', x: 0.45, y: 0.46, z: 2, s: 1.35 },
-    { n: 'head', x: 0.5, y: 0.17, up: 'torso', z: 4, amp: 0.5 },
-    { n: 'bell', x: 0.88, y: 0.76, up: 'torso', z: 5, amp: 1.2 },
-    { n: 'chain', x: 0.1, y: 0.6, up: 'torso', z: 1, amp: 1.0, s: 0.85 },
-    { n: 'legs', x: 0.45, y: 0.9, up: 'torso', z: 0, amp: 0.4 },
+    // the hydraulic heavy: a ram fist in front, a claw arm behind
+    { n: 'torso', x: 0.5, y: 0.38, z: 2, s: 1.35 },
+    { n: 'head', x: 0.8, y: 0.3, up: 'torso', z: 4, amp: 0.5 },
+    { n: 'weapon', x: 0.84, y: 0.82, up: 'torso', z: 5, amp: 1.0, s: 1.1 },
+    { n: 'arm', x: 0.12, y: 0.74, up: 'torso', z: 1, amp: 0.9 },
+    { n: 'legs', x: 0.46, y: 0.9, up: 'torso', z: 0, amp: 0.4 },
   ],
   rat: [
     { n: 'body', x: 0.45, y: 0.5, z: 2, s: 1.2 },
@@ -54,13 +62,15 @@ const SEEDS: Record<string, readonly Seed[]> = {
     { n: 'tail', x: 0.08, y: 0.86, up: 'body', z: 1, amp: 1.4 },
   ],
   crow: [
-    { n: 'body', x: 0.5, y: 0.5, z: 2, s: 1.2 },
-    { n: 'head', x: 0.82, y: 0.25, up: 'body', z: 3, amp: 0.9 },
-    { n: 'tail', x: 0.1, y: 0.82, up: 'body', z: 1, amp: 1.2 },
+    // the rotor drone: rotor on top, lens body, trailing cables
+    { n: 'body', x: 0.5, y: 0.55, z: 2, s: 1.2 },
+    { n: 'rotor', x: 0.5, y: 0.08, up: 'body', z: 3, amp: 1.2 },
+    { n: 'tail', x: 0.35, y: 0.92, up: 'body', z: 1, amp: 1.2 },
   ],
   imp: [
-    { n: 'body', x: 0.5, y: 0.62, z: 1, s: 1.2 },
-    { n: 'flame', x: 0.5, y: 0.12, up: 'body', z: 2, amp: 0.5 },
+    // the spark gremlin: its spark on a wire above its head
+    { n: 'body', x: 0.5, y: 0.65, z: 1, s: 1.2 },
+    { n: 'flame', x: 0.62, y: 0.08, up: 'body', z: 2, amp: 0.5 },
   ],
   doll: [
     { n: 'torso', x: 0.5, y: 0.45, z: 2, s: 1.1 },
@@ -73,9 +83,10 @@ const SEEDS: Record<string, readonly Seed[]> = {
     { n: 'legs', x: 0.45, y: 0.9, up: 'shell', z: 1, amp: 1.0 },
   ],
   novice: [
-    { n: 'body', x: 0.5, y: 0.62, z: 2, s: 1.2 },
-    { n: 'head', x: 0.42, y: 0.22, up: 'body', z: 3, amp: 0.8 },
-    { n: 'staff', x: 0.12, y: 0.5, up: 'body', z: 4, amp: 1.3, s: 0.8 },
+    // the scavenger kid: gas mask, a pipe in the front hand
+    { n: 'body', x: 0.45, y: 0.62, z: 2, s: 1.2 },
+    { n: 'head', x: 0.6, y: 0.18, up: 'body', z: 3, amp: 0.8 },
+    { n: 'staff', x: 0.9, y: 0.6, up: 'body', z: 4, amp: 1.3, s: 0.8 },
   ],
 };
 

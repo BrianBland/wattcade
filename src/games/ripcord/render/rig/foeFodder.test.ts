@@ -71,37 +71,43 @@ describe('fodder and breakables', () => {
     expect(calm.wisps.length).toBe(0);
   });
 
-  it('dies its own way: feathers drift, wax splashes with smoke, a reliquary bursts with relic light', () => {
+  it('dies its own way: a drone sheds plates, a gremlin shorts out in sparks and smoke, a terminal bursts with data light', () => {
     const gore = new Gore();
     const litter = new Litter(gore);
     litter.kill(body(-1, { fodder: 'crow', y: 2 }), frame(0));
     litter.kill(body(-2, { fodder: 'imp' }), frame(0));
     litter.kill(body(-3, { prop: 'reliquary', x: 2 }), frame(0));
     run(gore, litter, 0, 0.05);
-    const feathers = gore.pieces.filter((p) => p.bit === 'feather');
-    expect(feathers.length).toBeGreaterThanOrEqual(12);
-    expect(gore.pieces.filter((p) => p.bit === 'wax').length).toBeGreaterThan(0);
-    expect(gore.drops.some((d) => d.fluid === 5)).toBe(true); // wax
-    expect(gore.drops.filter((d) => d.fluid === 6).length).toBeGreaterThan(10); // relic motes
+    expect(gore.pieces.some((p) => p.bit === 'lens0')).toBe(true); // the drone's lens
+    expect(gore.pieces.filter((p) => p.bit.startsWith('plate')).length).toBeGreaterThanOrEqual(2);
+    expect(gore.drops.filter((d) => d.fluid === 4).length).toBeGreaterThan(8); // the gremlin's sparks
+    expect(gore.drops.filter((d) => d.fluid === 6).length).toBeGreaterThan(10); // data motes
     expect(litter.wisps.length).toBeGreaterThan(0);
-    // every death pops (the crow and imp in their own colours, sized to them), the reliquary with its relic light
+    // every death pops (the drone and gremlin in their own colours, sized to them), the terminal with its data light
     expect(litter.rays.length).toBe(3);
     const relic = litter.rays.find((r) => r.n === 8)!;
-    expect(relic.c[1]).toBe('#ffd86a');
+    expect(relic.c[1]).toBe('#7af2ff');
     const pops = litter.rays.filter((r) => r.n === 7);
     expect(pops.length).toBe(2);
     expect(pops[0].c).not.toEqual(pops[1].c);
-    // positive baseline vs the drift: a gear thrown at the same moment falls much faster than a feather
-    gore.spawnPiece('gear', 0, 2, 0, 0, 0);
-    const gear = gore.pieces[gore.pieces.length - 1];
-    const f0 = feathers.map((p) => p.y);
-    run(gore, litter, 0.05 + 1 / 60, 0.35);
-    const fell = feathers.map((p, i) => f0[i] - p.y);
-    expect(2 - gear.y).toBeGreaterThan(0.6);
-    expect(Math.max(...fell)).toBeLessThan(2 - gear.y);
     // everything settles on the floor (nothing sinks through it)
-    run(gore, litter, 0.35 + 1 / 60, 4);
+    run(gore, litter, 0.05 + 1 / 60, 4);
     for (const p of gore.pieces) expect(p.y).toBeGreaterThanOrEqual(-1e-6);
+  });
+
+  it('bleeds coolant from a rat-bot, blood from a scavenger kid', () => {
+    const gore = new Gore();
+    const litter = new Litter(gore);
+    litter.kill(body(-1, { fodder: 'rat' }), frame(0));
+    run(gore, litter, 0, 0.05);
+    expect(gore.drops.some((d) => d.fluid === 7)).toBe(true);
+    expect(gore.drops.some((d) => d.fluid === 0)).toBe(false);
+    const g2 = new Gore();
+    const l2 = new Litter(g2);
+    l2.kill(body(-2, { fodder: 'novice' }), frame(0));
+    run(g2, l2, 0, 0.05);
+    expect(g2.drops.some((d) => d.fluid === 0)).toBe(true);
+    expect(g2.drops.some((d) => d.fluid === 7)).toBe(false);
   });
 
   it('freezes smoke and the relic rays in hitstop', () => {
@@ -115,18 +121,4 @@ describe('fodder and breakables', () => {
     expect(litter.rays[0].age).toBe(age);
   });
 
-  it('lifts a near-black cutout (the crow) to a slate with a cool edge light', () => {
-    // a 6×6 near-black square, resampled 1:1 plain, with and without the lift
-    const data = new Uint8ClampedArray(6 * 6 * 4);
-    for (let i = 0; i < 36; i++) data.set([18, 16, 24, 255], i * 4);
-    const raw: Raw = { data, w: 6, h: 6, ax: 3, ay: 6, ref: 6, cx: 3 };
-    const at = (r: { data: Uint8ClampedArray; w: number }, x: number, y: number) => [...r.data.subarray((y * r.w + x) * 4, (y * r.w + x) * 4 + 3)];
-    const flat = resample(raw, 1, 'plain'),
-      lit = resample(raw, 1, 'plain', true, 'crow-idle');
-    const L = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-    // inside: lifted and cooler; top edge: a much brighter rim than the rose one
-    expect(L(at(lit, 3, 4))).toBeGreaterThan(L(at(flat, 3, 4)) + 20);
-    expect(at(lit, 3, 4)[2]).toBeGreaterThan(at(lit, 3, 4)[0]);
-    expect(L(at(lit, 3, 1))).toBeGreaterThan(L(at(flat, 3, 1)) + 30);
-  });
 });

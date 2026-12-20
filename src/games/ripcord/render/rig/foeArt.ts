@@ -1,5 +1,5 @@
-// RIPCORD v3 Bestiary: the shipped foe cutouts (tools/ripcord-art/foes.mjs keys and quantises the Grok sheets into
-// art/foes/*.png at `ref` art px per unit). At runtime each is box-resampled to the stage's `u` with a hard alpha
+// RIPCORD v4 Bestiary: the shipped foe cutouts (tools/ripcord-art/bestiary.py keys the MJ cutouts and Grok sheets,
+// bakes the faction colours and quantises them into art/foes/*.png at `ref` art px per unit). At runtime each is box-resampled to the stage's `u` with a hard alpha
 // edge and a 1-px ink outline (pixel discipline at any stage scale), then cached by foeSprites.ts. Until
 // `loadFoeArt()` resolves (or if it fails) the procedural rig draws instead.
 import manifest from './art/foes/manifest.json';
@@ -14,9 +14,10 @@ const raws = new Map<string, Raw>();
 let loading: Promise<void> | null = null;
 
 export const hasArt = (name: string) => raws.has(name);
-/** The cutout to draw for a look: the templar's shieldless body once its shield is broken (`-bare`). */
+/** The cutout to draw for a look: the enforcer's body once his holo shield is shattered (`-bare`). Every common is one
+ *  cutout now; its attack is a puppet swing of its weapon part (foe.ts), so `img` only survives for fodder frames. */
 export const bodyArt = (look: string, armor: boolean, img: 'idle' | 'attack' = 'idle') =>
-  look === 'knight' && !armor && raws.has(`${look}-${img}-bare`) ? `${look}-${img}-bare` : `${look}-${img}`;
+  look === 'knight' && !armor && raws.has(`${look}-idle-bare`) ? `${look}-idle-bare` : raws.has(`${look}-${img}`) ? `${look}-${img}` : `${look}-idle`;
 /**
  * Drawn size per kind (× its manifest scale): fodder was a speck under a 3-u blade (review iter 3, #7), so the small
  * fry stand 0.45–0.65 u tall and props a little larger, so every cut lands on a body worth the swing.
@@ -72,70 +73,12 @@ export function loadFoeArt(): Promise<void> {
         const e = ENTRIES[name];
         const raw = { data, w: c.width, h: c.height, ax: e.ax, ay: e.ay, ref: e.ref / sizeOf(name), cx: n ? sx / n : e.ax };
         raws.set(name, raw);
-        const sh = SHIELDS[name];
-        if (sh) raws.set(`${name}-bare`, stripShield(raw, sh));
       } catch {
         /* procedural fallback */
       }
     }),
   ).then(() => undefined);
   return loading;
-}
-
-/**
- * The templar's kite shield in each cutout (source px of tools/ripcord-art/foes.mjs output). Once the shield breaks
- * (sim: `armor` false) the part overhanging his body is cleared and the rest is refilled from his own plate a little
- * further along (`from`), shaded: a shieldless templar never carries a red-cross shield.
- */
-type Shield = {
-  poly: ReadonlyArray<readonly [number, number]>;
-  /** Shield pixels that cover his body (the rest overhang and go). */
-  body: (x: number, y: number) => boolean;
-  /** Where to take the plate that was behind it. */
-  from: (x: number, y: number) => readonly [number, number];
-};
-export const SHIELDS: Record<string, Shield> = {
-  'knight-idle': {
-    poly: [[0, 47], [42, 46], [41, 70], [37, 92], [28, 104], [20, 113], [12, 104], [4, 92], [0, 80]],
-    body: (x, y) => x >= (y < 95 ? 22 : 12),
-    from: (x, y) => [x + (y < 95 ? 18 : 24), y],
-  },
-  'knight-attack': {
-    poly: [[67, 58], [80, 56], [93, 59], [92, 80], [88, 96], [81, 106], [74, 112], [69, 101], [66, 80]],
-    body: (x, y) => x <= (y < 92 ? 70 : 80),
-    from: (x, y) => [x - 14, y],
-  },
-};
-function inPoly(poly: ReadonlyArray<readonly [number, number]>, x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i],
-      [xj, yj] = poly[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-/** A copy of a cutout with its shield struck off (pure: exported for tests). */
-export function stripShield(r: Raw, sh: Shield): Raw {
-  const src = r.data;
-  const data = new Uint8ClampedArray(src);
-  for (let y = 0; y < r.h; y++)
-    for (let x = 0; x < r.w; x++) {
-      const i = (y * r.w + x) * 4;
-      if (src[i + 3] < 128 || !inPoly(sh.poly, x + 0.5, y + 0.5)) continue;
-      if (!sh.body(x, y)) {
-        data[i + 3] = 0;
-        continue;
-      }
-      const [sx, sy] = sh.from(x, y);
-      const j = (sy * r.w + sx) * 4;
-      const ok = sx >= 0 && sx < r.w && sy >= 0 && sy < r.h && src[j + 3] >= 128 && !inPoly(sh.poly, sx + 0.5, sy + 0.5);
-      // the plate behind the shield sits in its shadow
-      data[i] = ok ? src[j] * 0.78 : 62;
-      data[i + 1] = ok ? src[j + 1] * 0.74 : 46;
-      data[i + 2] = ok ? src[j + 2] * 0.8 : 58;
-    }
-  return { ...r, data };
 }
 
 /** Test/dispose hook. */
@@ -148,10 +91,6 @@ const OUTLINE = [14, 8, 24];
 /** The shared edge light (fodder, props): warm stage light from above and behind, neutral enough for every district. */
 const RIM_TOP = [236, 218, 190];
 const RIM_BACK = [210, 160, 120];
-/** The edge light on a lifted near-black body: cool moonlight. */
-const RIM_COOL = [196, 208, 255];
-/** Cutouts too dark to read with the warm rim alone (lifted and given the cool edge). */
-export const liftOf = (name: string) => name.startsWith('crow');
 
 /**
  * One palette family per faction (review iter 3, #1/#6). The hero is charcoal with a crimson lining, gunmetal limbs,
@@ -187,124 +126,27 @@ function paint(c: number[], h: number, s: number, v: number) {
   c[2] = f(1) * 255;
 }
 const inHue = (h: number, a: number, b: number) => (a <= b ? h >= a && h < b : h >= a || h < b);
-const isViolet = (h: number, s: number) => inHue(h, 248, 335) && s > 0.14;
+/** Siren's violet (the soul colour, #b45cff) stays off foes; magenta (cultist cables, phantom glitch) is a faction's. */
+const isViolet = (h: number, s: number) => inHue(h, 250, 298) && s > 0.14;
 const isRed = (h: number, s: number, v: number) => inHue(h, 335, 14) && s > 0.38 && v > 0.3;
 const isWarm = (h: number) => inHue(h, 14, 75);
 const clampN = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
 export const TONES: Record<string, Tone> = {
-  monk: {
-    top: [236, 214, 160],
-    back: [214, 164, 96],
-    f: (c, _fx, fy) => {
-      const [h, s, v] = hsv(c);
-      if (isViolet(h, s)) paint(c, 26, clampN(s * 0.8 + 0.2, 0.4, 0.62), v * 0.62); // the hood and stole: umber
-      else if (fy < 0.3 && v > 0.55 && s < 0.35) paint(c, 44, 0.14, v * 0.88); // the mask stays bone
-      else if (isRed(h, s, v)) paint(c, 16, s * 0.8, v * 0.72);
-      else if (isWarm(h) || s < 0.2) paint(c, 40, clampN(s * 1.1 + 0.2, 0.36, 0.64), v * 0.86); // ochre sackcloth
-    },
-  },
-  acolyte: {
-    top: [214, 220, 196],
-    back: [170, 196, 128],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isViolet(h, s) && v > 0.66 && s < 0.6) paint(c, 82, 0.55, v * 0.9); // the drawn incense: sickly green
-      else if (isViolet(h, s)) paint(c, 40, 0.07, Math.min(0.74, v * 1.05 + 0.1)); // robe and hood: ash grey
-      else if (isRed(h, s, v)) paint(c, 64, 0.5, v * 0.78); // the censer: tarnished brass going green
-      else if (isWarm(h)) paint(c, 58, Math.min(s, 0.16), v * 0.8); // the under-robe and mask: bone ash
-      else paint(c, h, s * 0.4, v);
-    },
-  },
-  knight: {
-    top: [226, 234, 248],
-    back: [150, 178, 222],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isRed(h, s, v)) paint(c, 222, 0.72, v * 0.8); // tabard, cross and plume: cobalt
-      else if (isWarm(h) && s > 0.18) paint(c, 214, clampN(s * 0.25, 0.05, 0.14), v * 1.02); // plate: pewter
-    },
-  },
-  hound: {
-    top: [198, 212, 255],
-    back: [150, 172, 236],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isRed(h, s, v)) return; // the eyes (painted bigger after the resample)
-      paint(c, 214, Math.min(0.2, s * 0.4 + 0.07), v * 0.82 + 0.02); // cold iron, darker than the templar's pewter
-    },
-  },
-  wraith: {
-    top: [180, 242, 255],
-    back: [156, 204, 255],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isViolet(h, s)) paint(c, 38, Math.max(s, 0.5), v * 0.9); // violet panes and hair: amber glass
-      else paint(c, h, Math.min(1, s * 1.15), v);
-    },
-  },
-  brute: {
-    top: [255, 204, 156],
-    back: [226, 140, 92],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isRed(h, s, v)) paint(c, 76, 0.46, v * 0.66); // rags and mane: olive
-      else if (isWarm(h) && s > 0.15) paint(c, 20, clampN(s * 1.05 + 0.1, 0.4, 0.7), v * 0.86); // rust copper
-    },
-  },
-  novice: {
-    top: [236, 214, 160],
-    back: [214, 164, 96],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if ((inHue(h, 335, 28) && s > 0.3) || isViolet(h, s)) paint(c, 38, clampN(s, 0.4, 0.62), Math.min(1, v * 1.1 + 0.04)); // a little monk's ochre
-    },
-  },
-  kennelmaster: {
-    top: [255, 214, 160],
-    back: [220, 150, 96],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isRed(h, s, v) && !(v > 0.75 && s > 0.8)) paint(c, 22, s, v * 0.95); // the mane: rust orange (eyes kept)
-    },
-  },
-  ossuary: {
-    top: [214, 240, 200],
-    back: [140, 200, 150],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isRed(h, s, v) || (inHue(h, 330, 20) && s > 0.3)) paint(c, 152, s * 0.85, v * 0.82); // the gown: emerald
-    },
-  },
-  foundry: {
-    top: [255, 200, 150],
-    back: [226, 130, 80],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (s < 0.2 && v < 0.62) paint(c, 26, 0.34, Math.min(0.62, v * 1.12 + 0.03)); // the robe: umber, not charcoal
-    },
-  },
-  market: {
-    top: [200, 240, 236],
-    back: [120, 200, 196],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (inHue(h, 285, 345) && s > 0.25) paint(c, 178, s * 0.8, v * 0.85); // the drape: teal
-      else if (v > 0.7 && s < 0.3) paint(c, 44, Math.max(s, 0.22), v * 0.84); // the ivory body: bone
-    },
-  },
-  archbishop: {
-    top: [255, 226, 170],
-    back: [230, 160, 100],
-    f: (c) => {
-      const [h, s, v] = hsv(c);
-      if (isViolet(h, s)) paint(c, 200, s * 0.8, v); // its windows: blue glass
-      else if (isWarm(h) && s > 0.2) paint(c, h, s * 0.86, v * 0.92); // antique brass
-    },
-  },
+  // v4 commons: their colours are baked by bestiary.py; the runtime only gives each faction its rim light
+  monk: { top: [236, 210, 226], back: [232, 92, 196] }, // cultist: bone, magenta cables
+  knight: { top: [255, 232, 150], back: [96, 236, 214] }, // enforcer: hazard yellow, teal shield
+  brute: { top: [255, 196, 150], back: [214, 120, 70] }, // hydraulic heavy: rust
+  hound: { top: [190, 236, 255], back: [69, 220, 240] }, // cyber hound: gunmetal lit cyan
+  wraith: { top: [170, 250, 255], back: [255, 110, 220] }, // glitch phantom: cyan over magenta
+  acolyte: { top: [238, 222, 176], back: [214, 150, 90] }, // scavenger: khaki and rust
+  // v4 elites (Grok, drawn in their colours): only the rim is theirs
+  kennelmaster: { top: [255, 210, 160], back: [200, 130, 80] }, // rust leathers
+  market: { top: [210, 255, 236], back: [230, 190, 90] }, // the Broker: teal coat, gold trim
+  foundry: { top: [255, 214, 150], back: [255, 150, 60] }, // the Foreman: sodium furnace light
+  ossuary: { top: [240, 220, 236], back: [230, 90, 200] }, // the Scrap Queen: bone and magenta
+  temple: { top: [226, 214, 200], back: [255, 120, 90] }, // the War Temple: grey plate, its furnace behind
 };
-TONES.houndHead = TONES.hound;
-TONES.archHeart = TONES.archPriest = TONES.archLeg = TONES.archPipes = TONES.archbishop;
 /** Fodder and props keep their own colours, minus any violet (it belongs to the cathedral and the old hero). */
 const PLAIN: Tone = {
   top: RIM_TOP,
@@ -329,7 +171,7 @@ export function capValue(c: number[]) {
 }
 
 /** Big foes flash a rim, never a full white body (review iter 3, #9: a white brute was the brightest thing on stage). */
-const BIG = new Set(['knight', 'brute', 'wraith', 'kennelmaster', 'ossuary', 'foundry', 'market', 'archbishop', 'archHeart', 'archPriest']);
+const BIG = new Set(['knight', 'brute', 'wraith', 'kennelmaster', 'ossuary', 'foundry', 'market', 'temple', 'cage', 'mirror', 'masonry']);
 export const isBig = (name: string) => BIG.has(name.split('-')[0]);
 /** The hit frame for a cutout: small bodies go white, big ones get a lighter tint inside a white outline. */
 export const flashMode = (name: string): ArtMode => (isBig(name) ? 'tint' : 'flash');
@@ -403,22 +245,26 @@ export function quantise(o: Uint8ClampedArray, K: number) {
     o[i + 2] = cen[k + 2];
   }
 }
-/** Colours per sprite by its pixel count: few ramps on small bodies, more on the big ones, the Archbishop held hard. */
-export const rampsFor = (n: number, name: string) => (name.startsWith('arch') ? (n > 2500 ? 10 : 6) : n < 260 ? 5 : n < 800 ? 7 : n < 2400 ? 9 : 11);
+/** Colours per sprite by its pixel count: few ramps on small bodies, more on the big ones, the War Temple held to 12. */
+export const rampsFor = (n: number, name: string) => (name.startsWith('temple') ? 12 : n < 260 ? 5 : n < 800 ? 7 : n < 2400 ? 9 : 11);
 
-const GOLD = [
-  [42, 20, 6],
-  [112, 64, 26],
-  [185, 131, 47],
-  [235, 184, 83],
-  [255, 241, 166],
+/** Thralls (devoured foes risen to fight for the hero, Maw's family): a charred near-black body whose brightest
+ *  features burn Maw amber (#ffa630), with an amber rim, so they never read as foes or as the hero's red. */
+const THRALL = [
+  [16, 10, 10],
+  [36, 25, 22],
+  [64, 42, 30],
+  [150, 88, 28],
+  [255, 166, 48],
 ];
+const thrallStep = (L: number) => (L < 0.2 ? 0 : L < 0.38 ? 1 : L < 0.6 ? 2 : L < 0.8 ? 3 : 4);
+const RIM_THRALL = [255, 176, 72];
 const WHITE_EDGE = [255, 248, 236];
 const PALE_EDGE = [255, 226, 210];
 
 /**
  * plain · flash (small bodies' white hit frame) · tint (big bodies' hit frame: a lighter tint inside a white outline)
- * · edge (a big body's hold: own colours inside a pale outline) · ally (freed, gold).
+ * · edge (a big body's hold: own colours inside a pale outline) · ally (a thrall: charred, burning Maw amber).
  */
 export type ArtMode = 'plain' | 'flash' | 'tint' | 'edge' | 'ally';
 
@@ -437,7 +283,6 @@ export function resample(
   outline = true,
   name = '',
 ): { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number } {
-  const lift = liftOf(name);
   const tone = toneOf(name);
   const own = mode === 'plain' || mode === 'tint' || mode === 'edge';
   const px = [0, 0, 0];
@@ -482,7 +327,7 @@ export function resample(
       if (!tot || A / tot < 0.42) continue;
       n++;
       const k = ((oy + pad) * W + ox + pad) * 4;
-      if (red && EYED(name) && ox > ow * 0.55 && oy < oh * 0.45) {
+      if (red && (EYED(name) || mode === 'ally') && ox > ow * 0.5 && oy < oh * 0.45) {
         eyeX += (ox + pad) * red;
         eyeY += (oy + pad) * red;
         eyeN += red;
@@ -501,12 +346,6 @@ export function resample(
         R = 122 + (R - 128) * 1.16;
         G = 120 + (G - 128) * 1.16;
         B = 124 + (B - 128) * 1.12;
-        if (lift) {
-          // a near-black body (the crow) is lifted to a cool slate so its feathers read on a dark stage
-          R = 40 + R * 1.1;
-          G = 40 + G * 1.12;
-          B = 58 + B * 1.2;
-        }
         px[0] = Math.max(0, R);
         px[1] = Math.max(0, G);
         px[2] = Math.max(0, B);
@@ -516,8 +355,7 @@ export function resample(
         [R, G, B] = px;
       } else if (mode === 'ally') {
         const L = (R * 0.3 + G * 0.59 + B * 0.11) / 255;
-        const c = GOLD[Math.min(4, Math.floor(L * 5.5))];
-        [R, G, B] = c;
+        [R, G, B] = THRALL[thrallStep(L)];
       }
       o[k] = R;
       o[k + 1] = G;
@@ -543,13 +381,13 @@ export function resample(
           }
           continue;
         }
-        const m = lift ? (back ? 0.72 : 0.6) : back ? 0.42 : 0.28;
-        const C = lift ? RIM_COOL : tone && own ? (back ? tone.back : tone.top) : back ? RIM_BACK : RIM_TOP;
+        const m = back ? 0.42 : 0.28;
+        const C = mode === 'ally' ? RIM_THRALL : tone && own ? (back ? tone.back : tone.top) : back ? RIM_BACK : RIM_TOP;
         o[k] += (C[0] - o[k]) * m;
         o[k + 1] += (C[1] - o[k + 1]) * m;
         o[k + 2] += (C[2] - o[k + 2]) * m;
       }
-  if (eyeN && own) {
+  if (eyeN && (own || mode === 'ally')) {
     // the hound's eye: 2 px of red with a hot core and one pixel of glow ahead of it (review iter 3, #6)
     const ex = Math.round(eyeX / eyeN),
       ey = Math.round(eyeY / eyeN);
@@ -561,10 +399,12 @@ export function resample(
       o[k + 1] = c[1];
       o[k + 2] = c[2];
     };
-    put(ex - 1, ey, [255, 36, 52]);
-    put(ex, ey, [255, 210, 190]);
-    put(ex + 1, ey, [214, 30, 60]);
-    put(ex, ey - 1, [150, 24, 48]);
+    // a thrall's eye burns amber (it fights for the hero now)
+    const hot = mode === 'ally' ? [[255, 166, 48], [255, 236, 190], [220, 120, 30], [150, 80, 20]] : [[255, 36, 52], [255, 210, 190], [214, 30, 60], [150, 24, 48]];
+    put(ex - 1, ey, hot[0]);
+    put(ex, ey, hot[1]);
+    put(ex + 1, ey, hot[2]);
+    put(ex, ey - 1, hot[3]);
   }
   if (mode === 'tint') {
     // the big body's hit frame: one step lighter all through (still under the hood's value), detail kept

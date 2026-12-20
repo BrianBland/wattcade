@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { flashMode, holdMode, hsv, quantise, resample, SHIELDS, splitRGBA, stripShield, VALUE_CAP, type Raw } from './foeArt';
+import { flashMode, holdMode, hsv, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
 import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
@@ -88,20 +88,6 @@ describe('cutout resampling', () => {
     expect(edge).toBeGreaterThanOrEqual(0);
     expect(r.data[edge] + r.data[edge + 1] + r.data[edge + 2]).toBeLessThan(90);
   });
-  it('strikes the templar shield off: the overhang goes, the body behind is refilled from his own plate', () => {
-    const W = 100,
-      H = 125;
-    const k: Raw = { data: new Uint8ClampedArray(W * H * 4), w: W, h: H, ax: 40, ay: H, ref: 96, cx: 40 };
-    for (let i = 0; i < W * H; i++) k.data.set([200, 150, 60, 255], i * 4);
-    k.data.set([10, 200, 10, 255], (60 * W + 60) * 4); // a marked pixel outside the shield
-    const bare = stripShield(k, SHIELDS['knight-idle']);
-    const at = (x: number, y: number) => Array.from(bare.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 4));
-    expect(at(5, 60)[3]).toBe(0); // overhang cleared
-    expect(at(30, 60)).toEqual([156, 111, 48, 255]); // body: plate from 18 px along, shaded
-    expect(at(60, 60)).toEqual([10, 200, 10, 255]); // outside the shield untouched
-    expect(at(30, 30)).toEqual([200, 150, 60, 255]); // above the shield untouched
-    expect(k.data[(60 * W + 5) * 4 + 3]).toBe(255); // the source raw is not mutated
-  });
   it('gives each faction its own palette, none in the hero\'s colours or violet', () => {
     // one tan block and one violet block, resampled plain under each faction name (no name: the untoned baseline)
     const block = (c: number[]): Raw => {
@@ -117,24 +103,20 @@ describe('cutout resampling', () => {
     };
     const base = px(tan, '', 4, 4);
     expect(hsv(base)[1]).toBeGreaterThan(0.4); // the untoned source stays warm tan
-    const monk = hsv(px(tan, 'monk-idle', 4, 6));
-    expect(monk[0]).toBeGreaterThan(28); // ochre sackcloth
-    expect(monk[0]).toBeLessThan(52);
-    expect(hsv(px(violet, 'acolyte-idle', 4, 4))[1]).toBeLessThan(0.15); // ash grey robes
-    const knight = px(tan, 'knight-idle', 4, 4);
-    expect(hsv(knight)[1]).toBeLessThan(0.2); // pewter plate
-    expect(knight[2]).toBeGreaterThan(knight[0]);
-    expect(hsv(px(tan, 'hound-idle', 4, 4))[1]).toBeLessThan(0.25); // cold iron
-    const brute = px(tan, 'brute-idle', 4, 4);
-    expect(hsv(brute)[0]).toBeLessThan(28); // rust copper, redder than the gold
-    // no faction, fodder or prop keeps a violet body
+    // v4: the commons' colours are baked into their cutouts (bestiary.py), so the runtime keeps them
+    expect(hsv(px(tan, 'brute-idle', 4, 4))[0]).toBeCloseTo(hsv(base)[0], -1);
+    // Siren's violet never survives on a foe, fodder or prop; the cultists' magenta cables do
     for (const name of ['monk-idle', 'acolyte-idle', 'knight-idle', 'hound-idle', 'wraith-idle', 'brute-idle', 'novice-idle', 'rat-idle', 'reliquary', 'archbishop']) {
       const [h, sat] = hsv(px(violet, name, 4, 4));
-      expect(sat > 0.15 && h >= 248 && h < 335, name).toBe(false);
+      expect(sat > 0.15 && h >= 250 && h < 298, name).toBe(false);
     }
+    const magenta = block([200, 40, 150]);
+    const cab = hsv(px(magenta, 'monk-idle', 4, 4));
+    expect(cab[0] > 300 && cab[1] > 0.4).toBe(true);
     // the rim on the top edge follows the faction: the hound's is cold
     const rimHound = px(tan, 'hound-idle', 4, 1);
-    expect(rimHound[2]).toBeGreaterThan(rimHound[0]);
+    const bodyHound = px(tan, 'hound-idle', 4, 4);
+    expect(rimHound[2] - rimHound[0]).toBeGreaterThan(bodyHound[2] - bodyHound[0] + 20);
     // the small body's white hit frame is the same whatever the faction
     expect(resample(tan, 1, 'flash', true, 'hound-idle').data).toEqual(resample(tan, 1, 'flash').data);
   });
@@ -151,7 +133,7 @@ describe('cutout resampling', () => {
   });
   it('flashes big bodies as a lighter tint inside a white outline, small ones white', () => {
     expect(flashMode('brute-idle')).toBe('tint');
-    expect(flashMode('archbishop')).toBe('tint');
+    expect(flashMode('temple-1')).toBe('tint');
     expect(flashMode('rat-idle')).toBe('flash');
     expect(holdMode('knight-idle')).toBe('edge');
     const r = resample(raw, 0.5, 'tint', true, 'brute-idle'),
@@ -229,12 +211,30 @@ describe('gore world', () => {
     for (const b of g.bodies) expect(b.y).toBeGreaterThanOrEqual(-0.05); // never through the floor
     expect(g.decals.every((d) => d.solid >= 1 && d.solid <= 3)).toBe(true);
   });
+  it('a clang throws sparks off the plate facing the hero, never blood; a thrall rises in embers', () => {
+    const g = new Gore();
+    const k = foe(1, 'knight', 'idle');
+    g.clang(k, frame(0));
+    expect(g.drops.length).toBeGreaterThan(5);
+    expect(g.drops.every((d) => d.fluid === 4)).toBe(true);
+    // thrown back toward the hero (who stands at -x)
+    expect(g.drops.filter((d) => d.vx < 0).length).toBeGreaterThan(g.drops.length / 2);
+    const r = new Gore();
+    r.rise(foe(2, 'monk', 'idle'));
+    expect(r.drops.length).toBeGreaterThan(5);
+    expect(r.drops.every((d) => d.vy > 0 && d.fluid === 4)).toBe(true); // embers lift
+  });
   it('shatter kinds have no halves; heavier strikes throw more', () => {
     const g = new Gore();
-    g.kill(foe(1, 'wraith'), frame(0), false, 32);
+    g.kill(foe(1, 'mirror'), frame(0), false, 32);
     g.advance(frame(0.2));
-    expect(g.bodies.filter((b) => !b.pop).length).toBe(0);
-    expect(g.count().pieces).toBeGreaterThan(5);
+    // a holo panel glitches out whole: one tearing body, no halves, its boards and frame thrown
+    expect(g.bodies.filter((b) => !b.pop && !b.glitch).length).toBe(0);
+    expect(g.bodies.filter((b) => b.glitch).length).toBe(1);
+    expect(g.count().pieces).toBeGreaterThan(3);
+    expect(g.drops.some((d) => d.fluid === 2)).toBe(true); // glitch blocks
+    for (let t = 0.2; t < 0.9; t += 1 / 30) g.advance(frame(t));
+    expect(g.bodies.filter((b) => b.glitch).length).toBe(0); // gone after GLITCH_S
     const light = new Gore(),
       heavy = new Gore();
     light.kill(foe(2, 'monk'), frame(0, [{ id: 1, kind: 'cleave', startAt: 0, contactAt: 0, endAt: 0, weight: 1, victims: [2] }]), false, 32);
@@ -330,17 +330,44 @@ describe('gore world', () => {
 });
 
 describe('boss pose', () => {
-  it('loops the Archbishop through idle, a rising telegraph and the toll', async () => {
-    const { archCycle, ARCH_CYCLE } = await import('./foeBoss');
-    const T = ARCH_CYCLE.idle + ARCH_CYCLE.rear + ARCH_CYCLE.toll;
-    expect(archCycle(1)).toEqual({ rear: 0, toll: -1 });
-    const mid = archCycle(ARCH_CYCLE.idle + ARCH_CYCLE.rear * 0.5);
-    expect(mid.rear).toBeGreaterThan(0.3);
-    expect(mid.toll).toBe(-1);
-    const toll = archCycle(ARCH_CYCLE.idle + ARCH_CYCLE.rear + 0.2);
-    expect(toll.rear).toBe(0);
-    expect(toll.toll).toBeCloseTo(0.2);
-    expect(archCycle(1 + T * 3)).toEqual(archCycle(1));
+  it('loops the War Temple through stomp and barrage standing, barrage kneeling and pulse with its heart bare', async () => {
+    const { templeCycle, templeState, TEMPLE_ATTACK } = await import('./foeTemple');
+    expect(templeState({ armor: 1, slump: 0, heart: 0 })).toBe(1);
+    expect(templeState({ armor: 0.5, slump: 0, heart: 0 })).toBe(2);
+    expect(templeState({ armor: 0.2, slump: 0.1, heart: 0 })).toBe(3);
+    expect(templeState({ armor: 0.3, slump: 0.25, heart: 0.7 })).toBe(3); // the sim's heart is 1 - armor: still standing
+    expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8 })).toBe(4);
+    expect(templeState({ armor: 0.2, slump: 0.6, heart: 0.8, phase: 'second' })).toBe(5);
+    expect(templeState({ armor: 0.05, slump: 0.25, heart: 0.95 })).toBe(5);
+    expect(templeCycle(1, 1)).toBeNull(); // idle first
+    const st = TEMPLE_ATTACK.stomp;
+    expect(templeCycle(1, 2.3)).toEqual({ kind: 'stomp', s: expect.closeTo(0.3) });
+    const T = 2 + st.wind + st.act + 1.5 + TEMPLE_ATTACK.barrage.wind + TEMPLE_ATTACK.barrage.act;
+    expect(templeCycle(1, 2 + st.wind + st.act + 1.6)?.kind).toBe('barrage');
+    expect(templeCycle(1, 2.3 + T * 3)?.kind).toBe('stomp');
+    expect(templeCycle(4, 2.0)?.kind).toBe('barrage');
+    expect(templeCycle(5, 1.4)?.kind).toBe('pulse');
+  });
+  it('plays the sim\'s attack event when it sends one, and only for the attack\'s length', async () => {
+    const { templeAttackOf, TEMPLE_ATTACK } = await import('./foeTemple');
+    const v = { id: 'archbishop', armor: 1, slump: 0, phase: 'first', slainAt: -1, fledAt: -1, knees: 0, kneesMax: 3, pipes: 0, pipesMax: 4, heart: 0, attack: { kind: 'barrage', n: 1, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
+    const p = bossPoseOf(v, 10, -1, -1, 1); // the show clock alone would be idle
+    expect(p.attack).toEqual({ kind: 'barrage', s: expect.closeTo(0.5), wind: expect.closeTo(0.7) });
+    // the sim's 0.7 s wind-up plays on the art's telegraph, so the volley leaves on the sim's slam
+    expect(templeAttackOf(p, 1)).toEqual({ kind: 'barrage', s: expect.closeTo((0.5 / 0.7) * TEMPLE_ATTACK.barrage.wind) });
+    expect(templeAttackOf(bossPoseOf(v, 10.2, -1, -1, 1), 1)?.s).toBeCloseTo(TEMPLE_ATTACK.barrage.wind);
+    const late = bossPoseOf(v, 10.2 + TEMPLE_ATTACK.barrage.act + 0.05, -1, -1, 1);
+    expect(late.attack).toBeDefined(); // the punish window is still open
+    expect(templeAttackOf(late, 1)).toBeNull(); // but the volley is over
+    expect(bossPoseOf(v, 11.5, -1, -1, 1).attack).toBeUndefined();
+    // a sweep is the heart's pulse once it kneels
+    const sw = { ...v, attack: { kind: 'sweep', n: 2, at: 9.5, hit: 10.2, end: 11.4 } } as unknown as BossView;
+    expect(templeAttackOf(bossPoseOf(sw, 10, -1, -1, 1), 5)?.kind).toBe('pulse');
+    expect(templeAttackOf(bossPoseOf(sw, 10, -1, -1, 1), 1)?.kind).toBe('stomp');
+    // no event: the render-side loop (baseline: the same pose without it is not stuck idle)
+    const { attack: _a, ...bare } = v as unknown as Record<string, unknown>;
+    expect(bossPoseOf(bare as unknown as BossView, 10, -1, -1, 1).attack).toBeUndefined();
+    expect(templeAttackOf(bossPoseOf(bare as unknown as BossView, 10, -1, -1, 2.3), 1)?.kind).toBe('stomp');
   });
   it('steps its legs with its world motion, holds them in hitstop and drops teleports', async () => {
     const { BossGait, GAIT } = await import('./foeBossWarp');
@@ -359,48 +386,6 @@ describe('boss pose', () => {
     const s = new BossGait();
     for (let i = 0; i <= 60; i++) s.update(3, i / 60, -1);
     expect(s.phase).toBeCloseTo(GAIT.idleHz, 1);
-  });
-  it('warps the leg band: identity at rest, lifted feet leave the ground, the rear stretches the legs', async () => {
-    const { legWarp } = await import('./foeBossWarp');
-    const W = 40,
-      split = 10,
-      legH = 20;
-    const src = new Uint8ClampedArray(W * (split + legH) * 4);
-    for (let y = split; y < split + legH; y++) for (let x = 0; x < W; x++) src.set([x * 5, y * 5, 7, 255], (y * W + x) * 4);
-    const pad = 4,
-      ow = W + pad * 2,
-      oh = legH + 10;
-    const out = new Uint8ClampedArray(ow * oh * 4);
-    const rest = { phase: 0.25, amp: 0, lift: 0, sink: 0, rise: 0, tilt: 0, tuck: 0 };
-    const at = (x: number, y: number) => [...out.subarray((y * ow + x) * 4, (y * ow + x) * 4 + 4)];
-    legWarp(src, W, split, legH, rest, out, ow, oh, pad);
-    // at rest the bottom row is the band's bottom row, 1:1 (the column reaches one px higher: the overlap)
-    expect(at(pad + 7, oh - 1)).toEqual([35, (split + legH - 1) * 5, 7, 255]);
-    expect(at(pad + 7, oh - 1 - legH)[3]).toBe(255);
-    expect(at(pad + 7, oh - 2 - legH)[3]).toBe(0);
-    // phase 0: group A (legs 1, 3, 5) lifts; leg 1's column (x 10 %) is off the ground, leg 2's (25 %) is planted
-    legWarp(src, W, split, legH, { ...rest, phase: 0, lift: 4 }, out, ow, oh, pad);
-    expect(at(pad + 4, oh - 1)[3]).toBe(0);
-    expect(at(pad + 10, oh - 1)[3]).toBe(255);
-    // rearing: every column reaches higher, the front (left) most
-    legWarp(src, W, split, legH, { ...rest, rise: 4, tilt: 4 }, out, ow, oh, pad);
-    const top = (x: number) => {
-      for (let y = 0; y < oh; y++) if (at(x, y)[3]) return y;
-      return oh;
-    };
-    expect(top(pad + 2)).toBeLessThan(top(pad + W - 3));
-    expect(top(pad + W - 3)).toBeLessThan(oh - 1 - legH);
-  });
-  it('cuts the bell out at its crown and swings it wider through the telegraph, then clangs', async () => {
-    const { inBell, bellAngle, BELL_PIVOT } = await import('./foeBossWarp');
-    expect(inBell(187 / 221, 60 / 205)).toBe(true); // the bell's body
-    expect(inBell(169 / 221, 45 / 205)).toBe(false); // the frame's left post
-    expect(inBell(120 / 221, 100 / 205)).toBe(false); // the heart
-    expect(BELL_PIVOT[1]).toBeLessThan(45 / 205);
-    const peak = (rear: number) => Math.max(...Array.from({ length: 200 }, (_, i) => Math.abs(bellAngle(i / 100, rear, -1))));
-    expect(peak(1)).toBeGreaterThan(peak(0) * 4);
-    expect(Math.abs(bellAngle(0, 0, 0))).toBeGreaterThan(0.3); // the clang snaps it over
-    expect(Math.abs(bellAngle(0, 0, 0.45))).toBeLessThan(0.05); // and it rings down
   });
   it('maps the sim view: hits fade, death and flight clocks start at their stamps', async () => {
     const { bossPoseOf } = await import('./foeBoss');

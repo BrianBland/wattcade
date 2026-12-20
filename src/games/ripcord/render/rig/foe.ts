@@ -5,9 +5,10 @@
 import type { FoePlace, RunFrame } from '../run/types';
 import { foeHold } from '../run/strikes';
 import { bodyArt, flashMode, hasArt, holdMode, isBig, rawArt } from './foeArt';
+import type { Part } from './foeParts';
 import { Gore, halfSprite, strikeFor, type ToStage } from './foeGore';
 import { FRAMES, lookOf, SPECS, type Anim, type Look, type Pose } from './foeKinds';
-import { artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
+import { artParts, artSprite, foeSprite, releaseFoeSprites, type Sprite } from './foeSprites';
 import { drawPuppet, flailPose, hurtPose } from './foePuppet';
 import { drawFodderRig, isFodder, Litter } from './foeFodder';
 
@@ -18,7 +19,24 @@ type Extra = { armor?: boolean; ally?: boolean };
 export const gore = new Gore();
 /** Fodder and breakable deaths (they feed the gore world). */
 export const litter = new Litter(gore);
-type Track = { reaction: FoePlace['reaction']; seen: number; armor?: boolean; /** when this reaction was first drawn */ at?: number };
+type Track = {
+  reaction: FoePlace['reaction'];
+  seen: number;
+  armor?: boolean;
+  /** when this reaction was first drawn */
+  at?: number;
+  /** when it was first drawn as a thrall (it climbs out of the ground) */
+  allyAt?: number;
+};
+/** The sim's effects the bestiary stages (structural: Run passes `state.fx` to `drawFoeFx`). Their `x` is sim space,
+ *  so they are matched to placed foes by kind and armour, not position. */
+export type FoeFx = { readonly id: number; readonly kind: string; readonly at: number; readonly foe?: string };
+/** Effects already staged (id → sim time), and fresh thrall risings (kind, time) for the foes to pick up. */
+const staged = new Map<number, number>();
+let thralls: { kind?: string; at: number }[] = [];
+let fxFed = false;
+/** Seconds a thrall takes to climb out of the ground. */
+export const RISE_S = 0.45;
 const tracks = new Map<number, Track>();
 let motion = 1;
 
@@ -85,6 +103,15 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
     tr.seen = frame.t;
     tr.armor = armor;
   }
+  const tk = tracks.get(foe.id)!;
+  if (ex.ally && tk.allyAt === undefined) {
+    // a thrall first seen: it rises if it was just made (a fresh `thrall` fx near it; any first sighting without an fx
+    // feed), else it is an old thrall walking into view
+    const i = fxFed ? thralls.findIndex((r) => (!r.kind || r.kind === foe.kind) && frame.t - r.at < 0.6) : -2;
+    tk.allyAt = i !== -1 ? frame.t : -Infinity;
+    if (i >= 0) thralls.splice(i, 1);
+    if (i !== -1) gore.rise(foe);
+  }
   if (tracks.size > 256) for (const [id, t] of tracks) if (t.seen < frame.t - 3 || t.seen > frame.t + 1) tracks.delete(id);
   if (foe.reaction === 'dead') {
     // the fx layer owns the halves; draw them here only if Run has not wired `drawFoeFx`
@@ -97,7 +124,20 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   const flash = motion > 0 && foe.reaction === 'flinch' && foe.reactionS < Math.max(1 / 30, hold);
   const dir = foe.x >= frame.hero.x ? 1 : -1;
   if (hasArt(`${look}-idle`)) {
-    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir, armor, tracks.get(foe.id)?.at === frame.t);
+    const rs = ex.ally ? frame.t - (tk.allyAt ?? -Infinity) : Infinity;
+    if (rs >= 0 && rs < RISE_S && motion > 0) {
+      // climbing out of the ground: clipped at the floor, pushed up in three held steps
+      const k = Math.min(1, Math.floor((rs / RISE_S) * 4 + 1) / 4);
+      g.save();
+      g.beginPath();
+      g.rect(-u * 4, -u * 6, u * 8, u * 6);
+      g.clip();
+      g.translate(0, Math.round((1 - k) * spec.h * u));
+      drawCutout(g, look, foe, frame, u, flash, true, dir, armor, false);
+      g.restore();
+      return;
+    }
+    drawCutout(g, look, foe, frame, u, flash, !!ex.ally, dir, armor, tk.at === frame.t);
     return;
   }
   const { anim, f } = frameOf(foe, look);
@@ -137,20 +177,29 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
 }
 
 // ---------- cutout animation ----------
-type Cut = { raised: boolean; legs: number; hz: number; float?: boolean; quad?: boolean; smear: string };
-/** raised: the sheet's attack frame is the weapon held high (a wind-up), else it is the blow itself. */
+/**
+ * raised: the blow comes down from overhead (the smear arcs high). wind/hit: the weapon part's angle (radians about
+ * its joint, sprite space facing +x, y down: negative lifts it up and back) at the top of the wind-up and on the
+ * blow. Every common is one cutout; its attack is a puppet swing of its `weapon` part, so a cultist really raises its
+ * pole, a heavy really lifts its ram fist and a scavenger drives its chainsaw in.
+ */
+type Cut = { raised: boolean; legs: number; hz: number; float?: boolean; quad?: boolean; smear: string; wind: number; hit: number };
 const CUT: Partial<Record<Look, Cut>> = {
-  monk: { raised: false, legs: 0.26, hz: 1.7, smear: '#fff1ce' },
-  acolyte: { raised: false, legs: 0.22, hz: 1.4, smear: '#c8dc8e' },
-  knight: { raised: true, legs: 0.34, hz: 1.4, smear: '#cfeee2' },
-  hound: { raised: false, legs: 0.42, hz: 2.6, quad: true, smear: '#ffffff' },
-  wraith: { raised: true, legs: 0.3, hz: 0.9, float: true, smear: '#8af8fb' },
-  brute: { raised: true, legs: 0.3, hz: 1.1, smear: '#ffc08a' },
+  monk: { raised: true, legs: 0.24, hz: 1.6, smear: '#ffc8f0', wind: -1.15, hit: 0.75 },
+  acolyte: { raised: false, legs: 0.24, hz: 1.4, smear: '#ffe2b0', wind: -0.55, hit: 0.3 },
+  knight: { raised: false, legs: 0.32, hz: 1.4, smear: '#c8fff4', wind: -0.35, hit: 0.35 },
+  hound: { raised: false, legs: 0.42, hz: 2.6, quad: true, smear: '#d8fbff', wind: -0.4, hit: 0.25 },
+  wraith: { raised: true, legs: 0.3, hz: 0.9, float: true, smear: '#ffb0f0', wind: -1.3, hit: 0.9 },
+  brute: { raised: true, legs: 0.28, hz: 1.1, smear: '#ffd2a8', wind: -1.4, hit: 0.65 },
+  // the sim's props (falling scrap, kennel crate, holo panel) stand still
+  masonry: { raised: false, legs: 0, hz: 0, smear: '#ffffff', wind: 0, hit: 0 },
+  cage: { raised: false, legs: 0, hz: 0, smear: '#ffffff', wind: 0, hit: 0 },
+  mirror: { raised: false, legs: 0, hz: 0, smear: '#ffffff', wind: 0, hit: 0 },
 };
-type CutPose = { img: 'idle' | 'attack'; lean: number; sx: number; sy: number; dx: number; dy: number; legs: number; smear: number; shake: number };
+type CutPose = { swing: number; lean: number; sx: number; sy: number; dx: number; dy: number; legs: number; smear: number; shake: number };
 
 function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
-  const P: CutPose = { img: 'idle', lean: 0, sx: 1, sy: 1, dx: 0, dy: 0, legs: 0, smear: 0, shake: 0 };
+  const P: CutPose = { swing: 0, lean: 0, sx: 1, sy: 1, dx: 0, dy: 0, legs: 0, smear: 0, shake: 0 };
   const s = Math.max(0, foe.reactionS);
   switch (foe.reaction) {
     case 'idle': {
@@ -177,38 +226,35 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
     }
     case 'attack': {
       if (s < 0.36) {
-        const k = s / 0.36;
+        // the wind-up (the telegraph): the weapon comes up and back in three drawn steps, the body coils, and the
+        // last beat trembles
+        const k = Math.min(1, Math.floor((s / 0.36) * 3 + 1) / 3);
         const e = k * k * (3 - 2 * k);
-        if (c.raised && s >= 0.18) {
-          // the weapon is up: coiled, trembling, the telegraph holds
-          P.img = 'attack';
-          P.lean = -0.14;
-          P.sy = 0.97;
-          P.sx = 1.02;
-          P.shake = s > 0.27 ? 1 : 0;
-        } else {
-          P.lean = -0.2 * e;
-          P.sy = 1 - 0.09 * e;
-          P.sx = 1 + 0.07 * e;
-          P.dx = -0.07 * e;
-          P.shake = !c.raised && s > 0.27 ? 1 : 0;
-        }
+        P.swing = c.wind * e;
+        P.lean = -(c.raised ? 0.14 : 0.2) * e;
+        P.sy = 1 - 0.07 * e;
+        P.sx = 1 + 0.05 * e;
+        P.dx = -0.06 * e;
+        P.shake = s > 0.27 ? 1 : 0;
       } else if (s < 0.42) {
-        P.img = 'attack';
-        P.lean = c.raised ? 0.34 : 0.16;
-        P.sx = 1.14;
-        P.sy = 0.9;
+        // the blow: two frames, the weapon already through its arc
+        P.swing = c.hit;
+        P.lean = c.raised ? 0.3 : 0.16;
+        P.sx = 1.12;
+        P.sy = 0.91;
         P.dx = c.quad ? 0.34 : 0.14;
         P.smear = 1;
       } else if (s < 0.56) {
-        P.img = 'attack';
-        P.lean = c.raised ? 0.22 : 0.1;
+        P.swing = c.hit * 0.85;
+        P.lean = c.raised ? 0.2 : 0.1;
         P.sx = 1.05;
         P.sy = 0.97;
         P.dx = c.quad ? 0.3 : 0.12;
         P.smear = s < 0.48 ? 0.5 : 0;
       } else {
+        // recovery: the weapon drags back to rest
         const k = Math.max(0, 1 - (s - 0.56) / 0.25);
+        P.swing = c.hit * 0.6 * k;
         P.lean = 0.06 * k;
         P.dx = 0.08 * k;
       }
@@ -221,7 +267,6 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
       return P;
     }
     case 'launched':
-      P.img = Math.floor(s * 10) % 2 ? 'attack' : 'idle';
       P.legs = Math.sin(s * 30) * 0.3;
       return P;
     default:
@@ -229,23 +274,33 @@ function cutPose(c: Cut, foe: FoePlace, t: number): CutPose {
   }
 }
 
-/** The censer's lid in each acolyte cutout (source px at the art's ref scale). */
-const CENSER: Record<'idle' | 'attack', readonly [number, number]> = { idle: [72, 60], attack: [90, 42] };
-/** Sickly green incense (the acolyte's ash robes carry no colour of their own). */
-const SMOKE = ['#d6eaa0', '#a6c46a', '#71904a'];
-/** Incense curling up off the censer and drifting back: stepped pixel puffs that thin out in a dither (no alpha). */
-function censerSmoke(g: G, spr: Sprite, ax: number, img: 'idle' | 'attack', u: number, t: number, id: number) {
-  const raw = rawArt(`acolyte-${img}`);
+/** The attack as a puppet: the weapon part (or the enforcer's shield while he has it; the hound's jaws) swings about
+ *  its joint, the head follows a little. */
+function attackPose(look: Look, swing: number, armor: boolean): (p: Part) => { a: number } {
+  const arm = look === 'knight' && armor ? 'shield' : look === 'hound' ? 'head' : 'weapon';
+  return (p) => {
+    if (p.name === arm) return { a: swing };
+    if (p.name === 'head') return { a: swing * 0.16 };
+    if (look === 'hound' && p.name === 'legF') return { a: -swing * 0.8 };
+    return { a: 0 };
+  };
+}
+
+/** The scavenger's pack exhaust (fractions of its cutout): the two-stroke on his back puffs as he works. */
+const EXHAUST: readonly [number, number] = [0.3, 0.06];
+const SMOKE = ['#cfc8bc', '#9a948a', '#6a655e'];
+/** Exhaust curling up off the pack and drifting back: stepped pixel puffs that thin out in a dither (no alpha). */
+function exhaust(g: G, spr: Sprite, ax: number, u: number, t: number, id: number) {
+  const raw = rawArt('acolyte-idle');
   if (!raw) return;
   const k = u / raw.ref;
-  const [cx, cy] = CENSER[img];
-  const x0 = cx * k + 1 - ax,
-    y0 = cy * k + 1 - spr.ay;
+  const x0 = EXHAUST[0] * raw.w * k + 1 - ax,
+    y0 = EXHAUST[1] * raw.h * k + 1 - spr.ay;
   for (let i = 0; i < 5; i++) {
-    const age = (t * 0.7 + i / 5 + id * 0.137) % 1;
+    const age = (t * 0.9 + i / 5 + id * 0.137) % 1;
     const r = 1 + Math.floor(age * 2.6);
-    const x = Math.round(x0 - age * 0.22 * u + Math.sin(age * 7 + i * 1.9) * 0.04 * u),
-      y = Math.round(y0 - age * 0.36 * u);
+    const x = Math.round(x0 - age * 0.26 * u + Math.sin(age * 7 + i * 1.9) * 0.04 * u),
+      y = Math.round(y0 - age * 0.32 * u);
     g.fillStyle = SMOKE[Math.min(2, Math.floor(age * 3))];
     for (let py = -r; py < r; py++)
       for (let px = -r; px < r; px++) {
@@ -256,15 +311,6 @@ function censerSmoke(g: G, spr: Sprite, ax: number, img: 'idle' | 'attack', u: n
         g.fillRect(x + px, y + py, 1, 1);
       }
   }
-}
-
-/** Centre-of-mass aligned anchor x of a frame (so idle ↔ attack swaps keep the body in place). */
-function alignedAx(look: Look, img: 'idle' | 'attack', spr: Sprite, u: number): number {
-  if (img === 'idle') return spr.ax;
-  const ri = rawArt(`${look}-idle`),
-    ra = rawArt(`${look}-attack`);
-  if (!ri || !ra) return spr.ax;
-  return Math.round((ra.cx + (ri.ax - ri.cx) * (look === 'hound' ? 0.4 : 1)) * (u / ra.ref)) + 1;
 }
 
 function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number, flash: boolean, ally: boolean, dir: number, armor = true, first = false) {
@@ -279,10 +325,10 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   const big = isBig(look);
   const white = flash && (big ? first : foe.reactionS < (w >= 2 ? 0.066 : 0.034));
   const hurt = flash && !white;
-  const name0 = bodyArt(look, armor, P.img);
+  const name0 = bodyArt(look, armor);
   const mode = white ? flashMode(name0) : ally ? 'ally' : hurt ? holdMode(name0) : 'plain';
-  const spr = artSprite(name0, u, mode) ?? artSprite(bodyArt(look, armor), u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
-  const ax = alignedAx(look, P.img, spr, u);
+  const spr = artSprite(name0, u, mode) ?? artSprite(`${look}-idle`, u, mode)!;
+  const ax = spr.ax;
   g.save();
   snap(g);
   g.imageSmoothingEnabled = false;
@@ -315,7 +361,19 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
   g.scale(foe.facing, 1);
   // puppet poses: the hurt pose bends it back at the joints; a launched body flails its limbs
   const puppet = hurt && motion ? hurtPose(dir * foe.facing, 1) : foe.reaction === 'launched' ? flailPose(foe.reactionS, foe.id) : null;
-  if (puppet && drawPuppet(g, bodyArt(look, armor), u, ally ? 'ally' : hurt ? holdMode(look) : 'plain', puppet)) {
+  if (puppet && drawPuppet(g, name0, u, ally ? 'ally' : hurt ? holdMode(look) : 'plain', puppet)) {
+    g.restore();
+    telegraph(g, foe, spec.head, u);
+    return;
+  }
+  // the attack: the weapon part swings on its joint (a puppet), feet planted, lunging and squashing as a whole
+  if (P.swing && artParts(name0)) {
+    const shake = P.shake && motion ? (Math.floor(frame.t * 30) % 2 ? 1 : -1) : 0;
+    g.translate(Math.round(P.dx * u) + shake, Math.round(P.dy * u));
+    g.scale(P.sx, P.sy);
+    if (P.lean) g.transform(1, 0, -P.lean, 1, 0, 0);
+    drawPuppet(g, name0, u, mode, attackPose(look, P.swing, armor));
+    if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
     g.restore();
     telegraph(g, foe, spec.head, u);
     return;
@@ -340,7 +398,7 @@ function drawCutout(g: G, look: Look, foe: FoePlace, frame: RunFrame, u: number,
     }
   } else g.drawImage(spr.c, -ax, -spr.ay);
   if (P.smear && motion) smearArc(g, c, spr, ax, P.smear);
-  if (look === 'acolyte') censerSmoke(g, spr, ax, P.img, u, frame.t, foe.id);
+  if (look === 'acolyte') exhaust(g, spr, ax, u, frame.t, foe.id);
   g.restore();
   telegraph(g, foe, spec.head, u);
 }
@@ -405,8 +463,9 @@ function drawLocalHalves(g: G, foe: FoePlace, frame: RunFrame, u: number) {
  * The gore layer in world space. Call with layer 'back' after the world's back plate (it also steps the physics,
  * frozen during hitstop) and 'front' after the actors. `toStage` maps world units to stage pixels.
  */
-export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, layer: 'back' | 'front'): void {
+export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, layer: 'back' | 'front', fx?: readonly FoeFx[]): void {
   if (layer === 'back') {
+    if (fx) stageFx(frame, fx);
     gore.advance(frame);
     litter.advance(frame);
     gore.drawBack(g, frame, u, toStage);
@@ -416,10 +475,39 @@ export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, la
   }
 }
 
+/** The sim's fresh effects: a `clang` sparks off the armoured foe nearest it; a `thrall` marks where one will rise. */
+function stageFx(frame: RunFrame, fx: readonly FoeFx[]) {
+  fxFed = true;
+  for (const f of fx) {
+    const age = frame.t - f.at;
+    if (age < 0 || age > 0.3 || staged.has(f.id)) continue;
+    if (f.kind === 'clang') {
+      // the blade turned on the armoured foe nearest the hero (of the clang's kind when it says)
+      staged.set(f.id, f.at);
+      let best: FoePlace | undefined;
+      const d = (p: FoePlace) => Math.abs(p.x - frame.hero.x) + (f.foe && p.kind !== f.foe ? 50 : 0);
+      for (const p of frame.foes) {
+        const ex = p as FoePlace & Extra;
+        if (p.reaction === 'dead' || ex.ally || !(ex.armor ?? p.kind === 'knight')) continue;
+        if (!best || d(p) < d(best)) best = p;
+      }
+      if (best && Math.abs(best.x - frame.hero.x) < 4) gore.clang(best, frame);
+    } else if (f.kind === 'thrall') {
+      staged.set(f.id, f.at);
+      thralls.push({ kind: f.foe, at: f.at });
+    }
+  }
+  if (staged.size > 64) for (const [id, at] of staged) if (at < frame.t - 2 || at > frame.t + 1) staged.delete(id);
+  thralls = thralls.filter((r) => frame.t - r.at < 1 && r.at <= frame.t + 1);
+}
+
 /** Free caches and the gore world (renderer unmount). */
 export function releaseFoes(): void {
   releaseFoeSprites();
   gore.reset();
   litter.reset();
   tracks.clear();
+  staged.clear();
+  thralls = [];
+  fxFed = false;
 }

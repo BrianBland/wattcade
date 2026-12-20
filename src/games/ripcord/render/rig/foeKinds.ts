@@ -649,15 +649,16 @@ function mirror(p: Pix, o: Pose) {
 }
 
 export const SPECS: Record<Look, Spec> = {
-  monk: { w: 1.6, h: 1.5, ax: 0.75, mid: 0.5, head: [0.06, 0.82], paint: monk },
-  acolyte: { w: 1.9, h: 1.6, ax: 0.9, mid: 0.5, head: [0.08, 0.92], paint: acolyte },
-  knight: { w: 2.0, h: 1.9, ax: 0.9, mid: 0.6, head: [0.1, 1.02], paint: templar },
-  hound: { w: 2.0, h: 1.2, ax: 0.95, mid: 0.4, head: [0.45, 0.62], paint: hound },
-  wraith: { w: 1.6, h: 1.9, ax: 0.75, mid: 0.7, head: [0.1, 1.2], paint: saint },
-  brute: { w: 2.6, h: 2.4, ax: 1.25, mid: 0.8, head: [0.22, 1.32], paint: brute },
-  masonry: { w: 1.1, h: 1.1, ax: 0.55, mid: 0.45, head: [0, 0.4], paint: masonry },
+  // w/h/mid/head follow the v4 cutouts (the procedural painters only draw until the art loads)
+  monk: { w: 1.1, h: 1.18, ax: 0.6, mid: 0.55, head: [0.05, 0.85], paint: monk },
+  acolyte: { w: 1.9, h: 1.22, ax: 0.6, mid: 0.55, head: [0.12, 1.08], paint: acolyte },
+  knight: { w: 1.3, h: 1.3, ax: 0.6, mid: 0.65, head: [0.05, 1.18], paint: templar },
+  hound: { w: 1.55, h: 0.84, ax: 0.75, mid: 0.42, head: [0.6, 0.5], paint: hound },
+  wraith: { w: 1.2, h: 1.34, ax: 0.6, mid: 0.7, head: [0.15, 1.2], paint: saint },
+  brute: { w: 2.2, h: 1.85, ax: 1.1, mid: 0.9, head: [0.55, 1.35], paint: brute },
+  masonry: { w: 1.1, h: 1.1, ax: 0.55, mid: 0.4, head: [0, 0.4], paint: masonry },
   cage: { w: 1.3, h: 1.2, ax: 0.65, mid: 0.45, head: [0.22, 0.58], paint: cage },
-  mirror: { w: 0.9, h: 1.65, ax: 0.45, mid: 0.7, head: [0, 0.75], paint: mirror },
+  mirror: { w: 1.1, h: 1.5, ax: 0.55, mid: 0.7, head: [0, 0.75], paint: mirror },
 };
 
 /** Which look a foe gets (the monk splits into puppet monks and censer acolytes by id). */

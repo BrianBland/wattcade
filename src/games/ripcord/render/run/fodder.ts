@@ -15,7 +15,7 @@ import type { Kind } from '../../sim/types';
 import { CHUNK, grammarOf, type Grammar, type RunLevel } from './level';
 import { inside, topAt } from './physics';
 import type { FodderKind, FoePlace, FoeReaction, PropKind, Solid, Strike } from './types';
-import { REACH } from './tune';
+import { bladeReach, HERO_DRAW, REACH } from './tune';
 
 /** One upcoming moment the blade reaches a fodder body or a breakable (render seconds; feet in world units). */
 export type FodderContact = {
@@ -474,7 +474,7 @@ export function createFodder(seed: number): Fodder {
         for (const sw of p.swings) {
           if (t < sw.contactAt || sw.contactAt < t - 0.1 || sw.victims.includes(b.id)) continue;
           const hc = pathAt(p.path, sw.contactAt) ?? { x: hero.x, y: hero.y };
-          const tip = hc.x + (sw.reach ?? 1.4);
+          const tip = hc.x + bladeReach(sw);
           if (b.x > hc.x - 0.2 && b.x < tip + 0.5 + halfOf(b) && Math.abs(b.y - hc.y) < 1.1) {
             const d = sw.dir ?? 0;
             kill(b, sw.contactAt, Math.cos(d) * 6 + 2, Math.sin(d) * 6 + 3);
@@ -531,7 +531,7 @@ export function createFodder(seed: number): Fodder {
         const at = st ? st.contactAt : b.at;
         const hc = pathAt(p.path, at);
         if (hc && at > t) {
-          const reach = st ? (st.reach ?? REACH) * 0.78 : REACH * 0.9;
+          const reach = st ? bladeReach(st, REACH / HERO_DRAW) * 0.78 : REACH * 0.9;
           b.bx = hc.x + reach;
           b.by = b.mode === 'swoop' ? hc.y + (hc.grounded ? 0.35 : 0.5) : b.lane;
         }
@@ -654,7 +654,7 @@ export function createFodder(seed: number): Fodder {
       if (b.mode === 'swoop') return true;
       if (b.mode === 'scurry') return Math.abs(b.lane - hc.y) < 1.0;
       const dx = b.x - hc.x;
-      return dx > -0.4 - halfOf(b) && dx < (st.reach ?? REACH) + 0.45 + halfOf(b) && Math.abs(b.y - hc.y) < 1.0;
+      return dx > -0.4 - halfOf(b) && dx < bladeReach(st, REACH / HERO_DRAW) + 0.45 + halfOf(b) && Math.abs(b.y - hc.y) < 1.0;
     },
     body(id) {
       const b = bodies.get(id);

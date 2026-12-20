@@ -11,7 +11,7 @@ import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, SOUL_REACH, standable, type Placed, type SimFoe } from './place';
 import { freezeAt, planStrikes, deathAt, strikeOf, type StrikeFx } from './strikes';
 import type { RunFrame, Strike } from './types';
-import { BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
+import { bladeReach, BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
@@ -349,7 +349,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         if (hits?.length && Math.max(...hits) < startT - 1e-6) return { swing: false, spell };
         if ((st as { boss?: boolean }).boss) return { swing: !!bossOn, spell };
         const hc = choreo.predict(st.contactAt - holdAcc);
-        const reach = st.reach ?? 1.4;
+        const reach = bladeReach(st);
         let swing = false;
         for (const id of st.victims) {
           if (id < 0) {

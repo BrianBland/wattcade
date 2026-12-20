@@ -27,7 +27,15 @@ export const JUMP_VX_MAX = 13.5;
 export const WALL_V = 10.5;
 export const WALL_G = 17;
 
-/** Hero collision: half width and height of the body box (feet at y). */
+/** The drawn hero is this many world units tall (v4: 1.25× the old 1 u, and the camera 1.2× closer, so he reads
+ *  1.5× bigger than v3-iter4 at 2–3 m). Foes, props and the level keep their sizes: he out-scales the rank and file.
+ *  His body box, the blade's reach and every rig coordinate scale with it (`bladeReach`). */
+export const HERO_DRAW = 1.25;
+/** Art px per hero height for a stage at `u` art px per world unit (whole, so his baked sprites blit 1:1). */
+export const heroU = (u: number) => Math.round(u * HERO_DRAW);
+/** Hero collision: half width and height of the body box (feet at y). These stay at the v3 sizes although he is drawn
+ *  HERO_DRAW tall: the level's clearances were built for them, and a wider box (0.22) or a taller one (0.92) costs
+ *  long airs and watchdog hauls on the procession and foundry seeds. The drawn hood may graze a slide beam. */
 export const HALF = 0.2;
 export const BODY = 0.88;
 /** Height under a beam a slide fits through. */
@@ -45,8 +53,8 @@ export const MAX_RUN_WORK = 0.85;
  *  at least VIEW_W units of width (portrait), and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap
  *  cannot be framed otherwise. 0: at u ≈ 33 a step buys 3 % more view but rebakes every chunk and sprite at the new
  *  u (90–160 ms hitches headless); the framing aims instead. */
-export const VIEW_H = 5.4;
-export const VIEW_W = 9.4;
+export const VIEW_H = 4.5;
+export const VIEW_W = 7.8;
 export const WIDE_STEPS = 0;
 /** Seconds ahead the camera frames the hero's plan. */
 export const LOOK_S = 0.5;
@@ -57,7 +65,9 @@ export const BOSS_GAP = 2.4;
 export const PX = 3;
 
 /** Blade reach (u) in front of the hero's feet at contact. */
-export const REACH = 1.15;
+export const REACH = 1.15 * HERO_DRAW;
+/** A planned swing's reach in world units: Blade's `Strike.reach` is in hero heights (the rig draws it × HERO_DRAW). */
+export const bladeReach = (st: { reach?: number }, fallback = 1.4) => (st.reach ?? fallback) * HERO_DRAW;
 
 /** Presentation-only fodder and breakables (run/fodder.ts) on the run (Impact's foeFodder.ts draws the `fodder`/`prop`
  *  looks and deaths, planStrikes gives them light swings); tests can still set it per director. */

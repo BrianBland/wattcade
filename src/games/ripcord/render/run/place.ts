@@ -9,7 +9,7 @@ import type { Kind } from '../../sim/types';
 import type { RunLevel } from './level';
 import { inside, topAt } from './physics';
 import type { FoePlace, FoeReaction, HeroPose, Solid, Strike } from './types';
-import { U } from './tune';
+import { bladeReach, HERO_DRAW, U } from './tune';
 
 /** What the placer reads from a sim enemy (`State['enemies'][number]` satisfies it). */
 export type SimFoe = { id: number; x: number; kind: Kind; hp?: number; armor?: boolean; ally?: boolean };
@@ -118,6 +118,15 @@ export function standable(level: RunLevel, x: number): Solid[] {
   return out.sort((a, b) => topAt(b, x) - topAt(a, x));
 }
 
+/** The least gap (u, feet to feet) a victim keeps from the hero at contact: his half width, half a hero-width of air
+ *  and its own half width. He never wears a foe at the blade (v3-iter4 #1: he vanished into the brute). */
+export const CONTACT_GAP = 0.25 * HERO_DRAW + 0.3 + 0.3;
+/** How far ahead of the hero's feet a swing's victim stands at contact (the `order`-th victim a little further). */
+export const bladeAhead = (st: { reach?: number }, order: number) => {
+  const reach = bladeReach(st);
+  return clamp(reach * 0.78 + order * 0.32, CONTACT_GAP, reach + 0.3);
+};
+
 /** Where a victim's feet must be when its swing connects: in front of the hero's predicted feet, inside the kind's
  *  band, on its own tier when that tier is there (else in the air: it leapt). Exported for tests. */
 export function bladePoint(
@@ -128,8 +137,7 @@ export function bladePoint(
   ownY: number,
   surfaceY: number | null,
 ): { x: number; y: number; ground: boolean } {
-  const reach = st.reach ?? 1.4;
-  const ahead = clamp(reach * 0.78 + order * 0.32, 0.35, reach + 0.3);
+  const ahead = bladeAhead(st, order);
   const [lo, hi] = BAND[st.kind] ?? DEFAULT_BAND;
   const x = hero.x + face * ahead;
   if (surfaceY !== null && surfaceY >= hero.y + lo && surfaceY <= hero.y + hi) return { x, y: surfaceY, ground: true };
@@ -281,7 +289,7 @@ export function createPlacer(): Placer {
         if (closing && st && (!tr.leap || tr.leap.strike !== st.id)) {
           // First sight of its swing: a soul's far victim is the spell's; everyone else comes to the blade.
           const hc = p.predict(st.contactAt);
-          const far = Math.hypot(tr.x - (hc.x + face * (st.reach ?? 1.4)), tr.y - hc.y) > SOUL_REACH;
+          const far = Math.hypot(tr.x - (hc.x + face * bladeReach(st)), tr.y - hc.y) > SOUL_REACH;
           let ally = false;
           if (far) for (const o of tracks.values()) if (o.ally && Math.abs(o.x - tr.x) < 1.6) ally = true;
           const said = p.spell?.(tr.id, st.id);
@@ -297,7 +305,7 @@ export function createPlacer(): Placer {
           setReaction(tr, 'attack', st.contactAt - SMEAR_AT);
           const hc = p.predict(st.contactAt);
           const order = Math.max(0, st.victims.indexOf(tr.id));
-          const ahead = hc.x + face * clamp((st.reach ?? 1.4) * 0.78 + order * 0.32, 0.35, (st.reach ?? 1.4) + 0.3);
+          const ahead = hc.x + face * bladeAhead(st, order);
           const bp = bladePoint(st, hc, face, order, tr.y, topNear(level, ahead, tr.y));
           const L = tr.leap;
           const span = Math.max(1e-3, st.contactAt - L.t0);
@@ -331,6 +339,10 @@ export function createPlacer(): Placer {
           if (dead) {
             setReaction(tr, 'dead', death ?? p.t);
             tr.leap = undefined;
+            // Its leap tracked the blade, so it moved with the hero: dying with that momentum it rode along beside him
+            // (v3-iter4 #8: the knight on the rope). It keeps a little carry and the blow throws it off him.
+            tr.vx = p.hero.vx * 0.2;
+            tr.vy = Math.min(tr.vy, 0) * 0.3;
           }
         } else if (dead) {
           if (tr.reaction !== 'dead') setReaction(tr, 'dead', death ?? p.t);

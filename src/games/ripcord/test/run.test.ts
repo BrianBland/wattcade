@@ -12,7 +12,7 @@ import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
-import { GRAV } from '../render/run/tune';
+import { bladeReach, GRAV, HERO_DRAW } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame } from '../render/run/director';
 
@@ -463,7 +463,7 @@ describe('RIPCORD run: blade meets victim', () => {
           if (checked.has(k.id) || k.contactAt > st.t || k.contactAt <= prevT) continue;
           checked.add(k.id);
           strikes++;
-          const reach = k.reach ?? 1.4;
+          const reach = bladeReach(k);
           for (const vid of k.victims) {
             const v = f.foes.find((q) => q.id === vid) as Placed | undefined;
             if (!v) {
@@ -476,7 +476,7 @@ describe('RIPCORD run: blade meets victim', () => {
             const face = v.x >= hero.x ? 1 : -1;
             const dx = (v.x - hero.x) * face,
               dy = v.y - hero.y;
-            if (!(dx >= -0.4 && dx <= reach + 0.45 && dy > -1.25 && dy < 1.0))
+            if (!(dx >= -0.4 && dx <= reach + 0.45 && dy > -1.25 * HERO_DRAW && dy < HERO_DRAW))
               misses.push(`${at}: #${k.id} ${k.kind} ${v.kind} dx ${dx.toFixed(2)} dy ${dy.toFixed(2)} reach ${reach}`);
           }
         }

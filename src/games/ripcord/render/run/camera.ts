@@ -5,7 +5,7 @@
 // caller. Pure: the caller passes the play band.
 import { damp } from '../../../../core/feel';
 import type { Camera, FoePlace, HeroPose } from './types';
-import { BOSS_GAP, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
+import { BOSS_GAP, HERO_DRAW, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
  *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
@@ -48,7 +48,7 @@ export const FOCUS_AT = 0.6;
 /** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
 const HERO_MIN = 0.14;
 /** Hero height plus the hood/halo above it (u). */
-const HEAD = 1.15;
+const HEAD = 1.15 * HERO_DRAW;
 
 /** Art pixels per world unit at rest for a band: VIEW_H units fill its height (and at least VIEW_W units its width,
  *  for portrait), rounded so baked art blits 1:1. */

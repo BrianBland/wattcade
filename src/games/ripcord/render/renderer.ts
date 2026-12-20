@@ -17,7 +17,7 @@ import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } fr
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
-import { PX } from './run/tune';
+import { heroU, PX } from './run/tune';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
@@ -93,7 +93,7 @@ export class Renderer implements GameRenderer {
     // The hero's sprites are warmed at the zoom the run camera will use, so the first frame already shows him.
     const w = this.canvas.clientWidth || 1180,
       h = this.canvas.clientHeight || 820;
-    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(baseU(this.camView(layout(w, h, this.insets), w, h))), this.rite.ready()]);
+    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(heroU(baseU(this.camView(layout(w, h, this.insets), w, h)))), this.rite.ready()]);
   }
   /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
    *  stays under the objective panel. */
@@ -174,12 +174,18 @@ export class Renderer implements GameRenderer {
       at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, pose, v.u));
     } else bossGait.reset();
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
-    // The hero performs only the swings with a body at the blade (no cuts at the air).
-    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, v.u));
     drawYanks(g, frame, v.u, v.toScreen, clip);
     if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
     g.restore();
     drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');
+    // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the deck.
+    // He performs only the swings with a body at the blade (no cuts at the air).
+    g.save();
+    g.beginPath();
+    g.rect(clip.x, clip.y, clip.w, clip.h);
+    g.clip();
+    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, heroU(v.u)));
+    g.restore();
     rite.front();
     rite.light();
     painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);

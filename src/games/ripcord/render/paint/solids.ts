@@ -1193,15 +1193,24 @@ function feature(c: Ctx, f: Feature) {
         w = Math.max(3, Math.round(f.w * uc)),
         h = Math.max(3, Math.round(f.h * uc));
       const vertical = h >= w;
-      rect(g, look.trim[1], x0, y0, w, h);
+      // a dark steel conduit (the play band stays dark): one lit edge, flanges with a lit lip
+      const body = mix(look.trim[0], look.trim[1], 0.35),
+        dark = mix(look.trim[0], look.abyss, 0.4);
+      rect(g, body, x0, y0, w, h);
       if (vertical) {
-        rect(g, look.trim[2], x0 + 1, y0, 1, h);
-        rect(g, look.trim[0], x0 + w - 1, y0, 1, h);
-        for (let y = y0 + 4; y < y0 + h; y += 12) rect(g, look.trim[0], x0 - 1, y, w + 2, 2);
+        rect(g, look.trim[1], x0 + 1, y0, 1, h);
+        rect(g, dark, x0 + w - 1, y0, 1, h);
+        for (let y = y0 + 4; y < y0 + h; y += 12) {
+          rect(g, dark, x0 - 1, y, w + 2, 2);
+          rect(g, look.trim[1], x0 - 1, y, w + 2, 1);
+        }
       } else {
-        rect(g, look.trim[2], x0, y0 + 1, w, 1);
-        rect(g, look.trim[0], x0, y0 + h - 1, w, 1);
-        for (let x = x0 + 4; x < x0 + w; x += 12) rect(g, look.trim[0], x, y0 - 1, 2, h + 2);
+        rect(g, look.trim[1], x0, y0 + 1, w, 1);
+        rect(g, dark, x0, y0 + h - 1, w, 1);
+        for (let x = x0 + 4; x < x0 + w; x += 12) {
+          rect(g, dark, x, y0 - 1, 2, h + 2);
+          rect(g, look.trim[1], x, y0 - 1, 1, h + 2);
+        }
       }
       c.out.anims.push({ kind: 'steam', x: f.x + f.w / 2, y: f.y + f.h, w: f.w, h: f.h, variant: f.variant, seed: f.id });
       break;

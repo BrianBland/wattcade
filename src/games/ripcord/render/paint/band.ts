@@ -2,7 +2,7 @@
 // behind the actor tier, from ~2 u over the platform tops down, is darkened and desaturated before the level is
 // drawn, so the hero (ivory hood, crimson lining, gold rim) and the foes read as light and colour on dark. The sky,
 // the dead god and the plates above the band keep their glow. The band's top follows the platforms as a profile
-// that ramps (never steps) between heights, and it fades up in four flat levels with ordered-dither seams (pixel
+// that ramps (never steps) between heights, and it fades up in six flat levels with ordered-dither seams (pixel
 // art, never a smooth fade, never a checker). It covers only backdrop: the level, its props and lights draw on top.
 import type { Solid, Stage } from '../run/types';
 import { BAND } from './values';
@@ -69,7 +69,7 @@ export class PlayBand {
     if (!runs.length) return;
     this.P = P;
     this.keep = 1 - B.a * 0.7;
-    // the core is one flat fill; above it the fade rises in four flat levels whose seams interleave in an ordered
+    // the core is one flat fill; above it the fade rises in six flat levels whose seams interleave in an ordered
     // (Bayer) dither, so the band's edge over the sky reads as haze, not as stepped rings
     const fade = Math.max(4, Math.round(BAND_FADE * u));
     const stops: ReadonlyArray<readonly [number, number]> = [
@@ -81,7 +81,7 @@ export class PlayBand {
     g.fillStyle = dark;
     for (const [x, w, top] of runs) g.fillRect(x, top, w, s.h - top);
     g.globalAlpha = 1;
-    for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 4);
+    for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 6);
     g.restore();
   }
 

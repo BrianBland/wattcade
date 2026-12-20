@@ -130,6 +130,8 @@ export function prefetchAll() {
 
 export function releaseHi() {
   gen++;
+  for (const c of crops.values()) release(c);
+  crops.clear();
   for (const e of scaled.values()) release(e.c);
   scaled.clear();
   for (const p of loaded.values()) p.far.src = p.mid.src = '';
@@ -195,10 +197,29 @@ export function ray(w: number, h: number): Canvas {
  *  whole device pixels with no filtering (crisper, and the cheapest blit there is on a CPU canvas). Rebuilt when the
  *  device scale settles somewhere new (a resize; a zoom punch only draws the cached copy scaled) or the far plate
  *  has grown a step (GROW_STEP of its height) with the ride. */
+/** The mid plate's lower rows (DEPTH_ROW..1) at source resolution, cut once per plate for the lower levels. */
+const crops = new Map<string, Canvas>();
+function cropOf(key: string, im: HTMLImageElement, r0: number): Canvas {
+  let c = crops.get(key);
+  if (c) return c;
+  const w = im.naturalWidth || im.width,
+    h = im.naturalHeight || im.height,
+    y0 = Math.round(h * r0);
+  c = makeCanvas(w, Math.max(1, h - y0));
+  c.getContext('2d')!.drawImage(im, 0, y0, w, h - y0, 0, 0, w, h - y0);
+  crops.set(key, c);
+  while (crops.size > 2) {
+    const old = crops.keys().next().value as string;
+    release(crops.get(old)!);
+    crops.delete(old);
+  }
+  return c;
+}
+
 type Scaled = { c: Canvas; dev: number; h: number; pend: number; n: number; tag: string; at: number };
 const scaled = new Map<string, Scaled>();
 const GROW_STEP = 0.005;
-function scaledOf(key: string, im: HTMLImageElement, wArt: number, hArt: number, dev: number, tag = '', post?: (g: G, k: number) => void, at = 0, slack = Infinity): Scaled {
+function scaledOf(key: string, im: CanvasImageSource, wArt: number, hArt: number, dev: number, tag = '', post?: (g: G, k: number) => void, at = 0, slack = Infinity): Scaled {
   let e = scaled.get(key);
   const devOff = !e || Math.abs(e.dev - dev) > dev * 0.01;
   if (e && devOff) {
@@ -229,7 +250,8 @@ function scaledOf(key: string, im: HTMLImageElement, wArt: number, hArt: number,
     e = { c, dev: d, h: hArt, pend: d, n: 0, tag, at };
     scaled.delete(key);
     scaled.set(key, e);
-    while (scaled.size > 4) {
+    // far + mid + the lower levels' bands (2-3), twice during a crossfade
+    while (scaled.size > 10) {
       const old = scaled.keys().next().value as string;
       release(scaled.get(old)!.c);
       scaled.delete(old);
@@ -331,6 +353,36 @@ export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = hor
   return { W: (m.w * H) / m.h, H, y0: bottom - H, bottom };
 }
 
+/** Under the mid plate's foot the city goes on down into the dark (v6, "backgrounds cut off with a blank space under
+ *  them", worst in portrait where the play area is tall): instead of a flat fill of the plate's base colour, the
+ *  plate's lower part (rows DEPTH_ROW..1: facades and street, not the keyed sky) is drawn again under it, a step
+ *  darker each band (DEPTH_DARK, baked into each band's copy) and shifted along so it reads as the megacity's lower
+ *  levels, not a repeat. It runs to `end`, DEPTH_TAIL of the play area under the floor line (the stage's own drop
+ *  into the dark covers what is deeper), then fades over DEPTH_FADE into flat dark. Each band draws its rows down
+ *  to `r1` (a fraction of the band). Pure; exported for the test. */
+export const DEPTH_ROW = 0.42;
+export const DEPTH_DARK = [0.58, 0.8, 0.9, 0.95, 0.97];
+export const DEPTH_TAIL = 0.14;
+export const DEPTH_FADE = 0.06;
+export type DepthBand = { y: number; top: number; bottom: number; r1: number; a0: number; a1: number; shift: number };
+export function depthEnd(sh: number, ph: number, hz: Horizon) {
+  return Math.min(sh, hz.ground + DEPTH_TAIL * ph);
+}
+export function depthPlan(mp: { H: number; bottom: number }, end: number): DepthBand[] {
+  const out: DepthBand[] = [];
+  const bh = (1 - DEPTH_ROW) * mp.H;
+  if (bh <= 1) return out;
+  let top = mp.bottom;
+  for (let k = 0; top < end && k < 12; k++) {
+    const a0 = DEPTH_DARK[Math.min(k, DEPTH_DARK.length - 1)],
+      a1 = DEPTH_DARK[Math.min(k + 1, DEPTH_DARK.length - 1)];
+    // y: the band's rect top in the walk (its row 0 lands on `top`)
+    out.push({ y: top, top, bottom: top + bh, r1: Math.min(1, (end - top) / bh), a0, a1, shift: 0.37 * (k + 1) });
+    top += bh;
+  }
+  return out;
+}
+
 /** The whole full-resolution backdrop of one scene. `sky` is the pixel layer Rite's Afterimage draws between the far
  *  plate and the mid skyline (stage-sized, drawn nearest-neighbour), `band` the play band's mask (stage-sized, drawn
  *  smooth). Returns false when the scene's plates have not decoded (the stage then paints its fallback sky). */
@@ -417,27 +469,57 @@ export function drawHi(
     let total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.abs(pts[i] - pts[i - 1]);
     const P = total * sc;
-    const start = mod(-camX * scene.par.mid, P) - P;
-    for (let x0 = start; x0 < s.w; x0 += P) {
-      if (x0 + P < 0) continue;
-      let x = x0;
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1],
-          b = pts[i],
-          n = Math.abs(b - a),
-          w = n * sc;
-        if (x + w > 0 && x < s.w) {
-          // overlap the next segment by ~1 source px (every join is a mirror axis, so the overlap is invisible)
-          const fwd = b > a;
-          const extra = Math.min(1, fwd ? mm.w - b : b);
-          blit(g, im, mm.w, fwd ? a : b - extra, n + extra, x, mp.y0, w + extra * sc, mp.H, !fwd, (mm.top ?? 0) / mm.h);
+    // one walk of the plate across the stage: rect top y, rows [r0, r1) of the plate, shifted `shift` periods along
+    const walk = (y: number, r0: number, r1: number, shift: number, e: Scaled = im, h = mp.H) => {
+      const start = mod(-camX * scene.par.mid + shift * P, P) - P;
+      for (let x0 = start; x0 < s.w; x0 += P) {
+        if (x0 + P < 0) continue;
+        let x = x0;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1],
+            b = pts[i],
+            n = Math.abs(b - a),
+            w = n * sc;
+          if (x + w > 0 && x < s.w) {
+            // overlap the next segment by ~1 source px (every join is a mirror axis, so the overlap is invisible)
+            const fwd = b > a;
+            const extra = Math.min(1, fwd ? mm.w - b : b);
+            blit(g, e, mm.w, fwd ? a : b - extra, n + extra, x, y, w + extra * sc, h, !fwd, r0, r1);
+          }
+          x += w;
         }
-        x += w;
       }
-    }
-    if (mp.bottom < s.h && mm.base) {
-      g.fillStyle = mm.base;
-      g.fillRect(0, mp.bottom - 0.5, s.w, s.h - mp.bottom + 0.5);
+    };
+    walk(mp.y0, (mm.top ?? 0) / mm.h, 1, 0);
+    if (mp.bottom < s.h) {
+      // the city's lower levels, down into the dark (no flat band under the plate's foot)
+      // Each band is baked once, opaque, at its device size (the rows over the plate's base colour, faded toward
+      // the district's dark), so a frame only copies it 1:1 like the plates themselves.
+      const dark = scene.look.abyss;
+      const seam = mp.H * 0.05;
+      g.drawImage(strip(dark, 0, DEPTH_DARK[0]), 0, mp.bottom - seam, s.w, seam + 0.5);
+      const crop = cropOf(k, pair.mid, DEPTH_ROW);
+      const bandH = (1 - DEPTH_ROW) * mp.H;
+      const end = depthEnd(s.h, ph, hz);
+      for (const d of depthPlan(mp, end)) {
+        const be = scaledOf(`depth-${d.a0}-${k}`, crop, mp.W, bandH, dev, d.a0 + '|' + d.a1, (cg) => {
+          cg.globalCompositeOperation = 'destination-over';
+          cg.fillStyle = mm.base ?? dark;
+          cg.fillRect(0, 0, mp.W, bandH);
+          cg.globalCompositeOperation = 'source-over';
+          cg.imageSmoothingEnabled = true;
+          cg.drawImage(strip(dark, d.a0, d.a1), 0, 0, mp.W, bandH);
+        });
+        walk(d.y, 0, d.r1, d.shift, be, bandH);
+      }
+      // ...and on down into the dark
+      const fy = Math.max(mp.bottom, end - DEPTH_FADE * ph),
+        fe = Math.max(mp.bottom, end);
+      if (fe > fy) g.drawImage(strip(dark, 0, 1), 0, fy, s.w, fe - fy);
+      if (fe < s.h) {
+        g.fillStyle = dark;
+        g.fillRect(0, fe - 0.5, s.w, s.h - fe + 0.5);
+      }
     }
   }
   g.restore();

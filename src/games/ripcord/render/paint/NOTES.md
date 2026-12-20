@@ -97,6 +97,14 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   the floor (its skyline shows between the mid towers); the god's far plate keeps his chest at 0.27. The drop into
   the dark (and the foundry's floor glow) starts at the floor line. Plates are sized to the screen (play-area
   height), not to world units, so the wider camera shows more world in front of the same composition.
+- **Lower levels (v6, "backgrounds cut off, with a blank space under them", portrait)**: under the mid plate's foot
+  the city goes on down (`depthPlan`, hires.ts) instead of a flat base fill: the plate's rows `DEPTH_ROW` 0.42..1
+  again, walked shifted 0.37 period per band, each band baked once opaque at device size over the plate's base and
+  faded toward `look.abyss` (`DEPTH_DARK` 0.58 -> 0.8 -> 0.9), down to `DEPTH_TAIL` 0.14 of the play area under the
+  floor line, then a `DEPTH_FADE` into flat abyss (the stage's own drop into the dark covers it). hires.test.ts
+  checks every district and Daybreak at 1180x820, 820x1180, 390x844, 844x390 and 1366x1024 both ways, with Camera's
+  framing and the fallback, at five camera heights: sky top never cut, the far plate behind the mid's opaque base,
+  roofs in view, plate art past the floor line. Cost within noise (4x throttle, 1180x820 DPR 2).
 - **Loading**: per district. `ready()` loads the Antenna Roofs (every ride starts there), `prepare(snapshot)` the
   snapshot's district, then `prefetchAll()` pulls every plate's bytes into the HTTP cache one at a time. A district
   change waits up to 2.5 s for the new plates to decode (it usually finds them cached), then crossfades (0.9 s: the

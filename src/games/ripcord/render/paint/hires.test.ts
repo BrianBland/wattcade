@@ -62,3 +62,74 @@ describe('hi-res plates', () => {
     expect(VEIL).toBeLessThanOrEqual(0.1);
   });
 });
+
+describe('full-bleed framing (v6: "backgrounds cut off, with a blank space under them" in portrait)', () => {
+  it('covers the whole surface with plate art in every district, portrait and landscape, at any camera height', async () => {
+    const { depthPlan, depthEnd } = await import('./hires');
+    const { framingOf, baseU } = await import('../run/camera');
+    const pairs = Object.keys(HI.plates)
+      .filter((k) => k.startsWith('far-'))
+      .map((k) => k.slice(4));
+    // every district and Daybreak (the roofs set serves both the Antenna Roofs and Daybreak)
+    expect(pairs).toEqual(expect.arrayContaining(['roofs-bellyard', 'roofs-daybreak', 'market-market', 'foundry-foundry', 'maglev-kennel', 'scrapyard-ossuary', 'heart-cathedral']));
+    let checked = 0,
+      under = 0;
+    for (const [w, h] of [[1180, 820], [820, 1180], [390, 844], [844, 390], [1366, 1024], [1024, 1366]] as const) {
+      const inset = 92;
+      const s = stageSize(w, h, 2, inset);
+      const ph = playH(s);
+      // Camera's own framing for this surface (the band under the timeline strip, over the deck), and the fallback
+      const deck = h > w ? 190 : 120;
+      const view = { w, h, top: 60, bottom: h - inset - deck, px: 2 };
+      for (const f of [undefined, framingOf(view, baseU(view))]) {
+        const hz = horizonOf(ph, f);
+        for (const camY of [-ph * 0.3, -ph * 0.1, 0, ph * 0.1, ph * 0.3]) {
+          for (const k of pairs) {
+            const fm = HI.plates['far-' + k],
+              mm = HI.plates['mid-' + k];
+            const fp = farPlace(fm, s, ph, 0, camY, 0.025, 0.5, hz);
+            const mp = midPlace(mm, ph, camY, hz);
+            const tag = `${k} ${w}x${h} camY ${camY.toFixed(0)} ${f ? 'camera' : 'default'}`;
+            // the sky is never cut off at the top
+            expect(fp.y0, tag).toBeLessThanOrEqual(0);
+            // the far plate reaches down behind the mid city's opaque base (no flat horizon band between them)
+            const opaque = mp.y0 + (Math.min(mm.solid ?? mm.h, mm.h) / mm.h) * mp.H;
+            expect(fp.y0 + fp.H, tag).toBeGreaterThanOrEqual(Math.min(opaque, s.h) - 1);
+            // the mid city's roofs are in view, not cut away
+            expect(mp.y0 + ((mm.top ?? 0) / mm.h) * mp.H, tag).toBeLessThan(hz.horizon);
+            // and under its foot the city goes on down past the floor line (no flat band where the backdrop shows
+            // behind and between the platforms), fading into the dark only below it
+            const end = depthEnd(s.h, ph, hz);
+            expect(end, tag).toBeGreaterThanOrEqual(Math.min(s.h, hz.ground + ph * 0.1));
+            const bands = depthPlan(mp, end);
+            if (mp.bottom < s.h * 0.9) under++;
+            let y = mp.bottom;
+            for (const b of bands) {
+              expect(b.top, tag).toBeLessThanOrEqual(y + 1e-6);
+              y = Math.max(y, b.top + (b.bottom - b.top) * b.r1);
+              // each lower level is darker than the one above it
+              expect(b.a1, tag).toBeGreaterThanOrEqual(b.a0);
+            }
+            expect(y, tag).toBeGreaterThanOrEqual(end - 1e-6);
+            checked++;
+          }
+        }
+      }
+    }
+    expect(checked).toBe(6 * 2 * 5 * pairs.length);
+    // a positive baseline: the plates alone stop well above the bottom (the old blank band), so the lower levels matter
+    expect(under).toBeGreaterThan(checked * 0.8);
+  });
+
+  it('starts the lower levels a step darker than the city and stops where the dark takes over', async () => {
+    const { depthPlan, DEPTH_DARK } = await import('./hires');
+    expect(depthPlan({ H: 100, bottom: 50 }, 40)).toEqual([]);
+    const b = depthPlan({ H: 100, bottom: 50 }, 200);
+    expect(b[0].top).toBe(50);
+    expect(b[0].a0).toBe(DEPTH_DARK[0]);
+    expect(b[0].a0).toBeGreaterThan(0.4);
+    const last = b[b.length - 1];
+    expect(last.top + (last.bottom - last.top) * last.r1).toBeCloseTo(200, 6);
+    expect(b.slice(0, -1).every((x) => x.r1 === 1)).toBe(true);
+  });
+});

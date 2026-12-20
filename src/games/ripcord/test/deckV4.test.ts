@@ -7,6 +7,7 @@ import { haloDrive } from '../render/reelWorld';
 import { riteChips, riteOf } from '../render/hud';
 import { layout } from '../render/layout';
 import { stakesLine } from '../render/buildCard';
+import { v4Voice } from '../render/audio';
 
 const land = runesFor(0.9);
 const reel = (over: Partial<Reel> = {}): Reel => ({
@@ -81,8 +82,7 @@ describe('RIPCORD v4 reels: dread, burn, fusion', () => {
 });
 
 describe('RIPCORD v4 sounds', () => {
-  it('voices every new souls and stakes effect, short and inside the mix', async () => {
-    const { v4Voice } = await import('../render/audio');
+  it('voices every new souls and stakes effect, short and inside the mix', () => {
     for (const k of ['clang', 'hurt', 'heal', 'devour', 'thrall', 'burn', 'fuse', 'death', 'respawn', 'blind-cleared', 'blind-failed', 'rite']) {
       const v = v4Voice(k, 1)!;
       expect(v, k).not.toBeNull();

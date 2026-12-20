@@ -70,7 +70,7 @@ describe('RIPCORD stakes: health', () => {
     ride(late, 0, 30);
     late.hit(false);
     expect(1 - late.health).toBeCloseTo(1 - fresh.health);
-    expect(1 - late.health).toBeCloseTo(0.022);
+    expect(1 - late.health).toBeCloseTo(0.026);
     // inside hurtGapS the hero is not open: combat blocks the attack, and a hit would cost nothing
     const before = late.health;
     expect(late.open()).toBe(false);
@@ -79,7 +79,7 @@ describe('RIPCORD stakes: health', () => {
     late.tick(frame(30 + 3.1));
     expect(late.open()).toBe(true);
     late.hit(true);
-    expect(before - late.health).toBeCloseTo(0.022 * 1.5);
+    expect(before - late.health).toBeCloseTo(0.026 * 1.5);
   });
 
   it('regenerates on cue only, and takes heals', () => {

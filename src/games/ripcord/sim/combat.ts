@@ -70,8 +70,9 @@ export type CombatHost = {
   chainBonus?(): number;
   /** A foe's attack landed on the hero (stakes: health). */
   landed?(e: Enemy): void;
-  /** Would an attack landing now hurt (stakes' fairness gates and hit gap)? When false he blocks or dodges it. */
-  open?(): boolean;
+  /** Off cue, would a blow hurt now (`hit`), barge past him just after a hit (`gap`), or be blocked (`safe`: recovery,
+   *  settling, standstill, respawn grace)? Stakes' fairness gates. */
+  exposure?(): 'hit' | 'gap' | 'safe';
   /** Damage a foe took, overkill included (stakes: the district's blind caps each hit). */
   dealt?(n: number, by: By): void;
 };
@@ -325,8 +326,9 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       }
     }
     // Threat (v5b): a foe that closes to `attackX` winds up (`atk`), holding just short of him, and its blow resolves at
-    // `hit`. On cue (or settling, or while he can't be hurt) he blocks an armoured blow or sidesteps a lunge and throws
-    // the foe back; off cue it lands (health through stakes, a knock) and the foe barges past. Props roll past; falling
+    // `hit`. On cue (or settling, recovering, standing still) he blocks an armoured blow or sidesteps a lunge and throws
+    // the foe back; off cue it lands (health through stakes, a knock) and the foe barges past (within `hurtGapS` of the
+    // last hit it only barges past). Props roll past; falling
     // masonry is vaulted on cue and knocks him off it (no health: it has no wind-up).
     for (const e of enemies) {
       if (!hostile(e)) continue;
@@ -344,7 +346,8 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       e.x = Math.max(e.x, HERO_X + HOLD);
       if (!e.atk || t + 1e-9 < e.atk.hit) continue;
       e.atk = undefined;
-      if (graced(cue) || !(host.open?.() ?? true)) {
+      const exposure = graced(cue) ? 'safe' : (host.exposure?.() ?? 'hit');
+      if (exposure === 'safe') {
         const block = e.armor || e.kind === 'brute' || e.kind === 'knight';
         host.effect(block ? 'block' : 'dodge', e.x, 1, undefined, e.kind, { weight: block ? 1 : 0 });
         blocks++;
@@ -352,8 +355,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         e.x += parryPush();
         continue;
       }
+      // Off cue it gets through: just after a hit it shoulders past him; otherwise the blow lands.
       e.hp = 0;
       escaped++;
+      if (exposure === 'gap') continue;
       host.landed?.(e);
       if (t - knocked >= knockCooldown()) knock(t, e.kind);
     }

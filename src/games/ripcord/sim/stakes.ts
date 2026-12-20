@@ -120,7 +120,7 @@ export type StakesFrame = {
 };
 
 export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
-  const hitHurt = num('hurtPerHit', 0.022, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
+  const hitHurt = num('hurtPerHit', 0.026, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
     armorMult = num('hurtArmorMult', 1.5, 1, 3, 0.1, 'Armored foes hit this much harder'),
     gapS = num('hurtGapS', 3, 0, 6, 0.1, 'Seconds after a hit when the hero cannot be hurt again'),
     regen = num('regenPerS', 0.02, 0, 0.1, 0.005, 'Health per second regained on cue'),
@@ -224,8 +224,13 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     drain(): StakesEvent[] {
       return queue.splice(0);
     },
-    /** Would an attack landing now hurt? Off cue (the caller's judgment) and this: it lands; else it is blocked. */
+    /** Would an attack landing now hurt? Off cue (the caller's judgment) and this: it lands. */
     open,
+    /** Off cue, why a blow would not hurt: `safe` (recovery, settling, standstill, respawn grace: he blocks it) or
+     *  `gap` (just hit: it barges past him), else `hit`. */
+    exposure(): 'hit' | 'gap' | 'safe' {
+      return !exposed() ? 'safe' : open() ? 'hit' : 'gap';
+    },
     /** A foe's attack landed on the hero (combat's wind-up connecting). */
     hit(armored: boolean) {
       lose(hitHurt() * (armored ? armorMult() : 1), armored ? 'armor' : 'foe');

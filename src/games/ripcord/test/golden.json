@@ -67,11 +67,11 @@
   },
   "cathedral-z2": {
     "summary": {
-      "score": 13413,
-      "kills": 395,
+      "score": 10043,
+      "kills": 285,
       "objectives": 0,
       "setPieces": 7,
-      "knocks": 114,
+      "knocks": 93,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -83,10 +83,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 19,
+      "devours": 28,
       "onCue": "12%",
       "archbishop": "Escaped",
-      "build": "Volt Overload",
+      "build": "Maw Maul",
       "tithes": 0,
       "elites": 0,
       "scars": "None",
@@ -96,15 +96,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "e19c75290237aaa1"
+    "events": "14af16e82e2064a0"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 21584,
-      "kills": 485,
+      "score": 19720,
+      "kills": 432,
       "objectives": 2,
       "setPieces": 7,
-      "knocks": 45,
+      "knocks": 41,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -116,7 +116,7 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 48,
+      "devours": 45,
       "onCue": "44%",
       "archbishop": "Escaped",
       "build": "Maw Maul II · Exhaust Chain",
@@ -129,15 +129,15 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "fdc0be0d3e2d609c"
+    "events": "75eec5e7b4209e1f"
   },
   "cathedral-spin": {
     "summary": {
-      "score": 21845,
-      "kills": 455,
+      "score": 18142,
+      "kills": 367,
       "objectives": 3,
       "setPieces": 7,
-      "knocks": 64,
+      "knocks": 59,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -149,10 +149,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
-      "devours": 39,
+      "devours": 46,
       "onCue": "35%",
       "archbishop": "Escaped",
-      "build": "Maw Maul II · Patron of Strays",
+      "build": "Maw Maul II · Exhaust Chain",
       "tithes": 0,
       "elites": 0,
       "scars": "archbishop:scaled spine",
@@ -162,6 +162,6 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "5ebf751d5fc68d92"
+    "events": "c767593d8ddd0e30"
   }
 }

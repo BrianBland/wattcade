@@ -7,7 +7,7 @@
 // and fires from there; with its heart exposed the heart races and throws a PULSE. The plates crack as its armor goes,
 // hits shake it and knock gibs off, and it dies split down its length with its heart bursting. Drawn at the origin
 // (its feet), `u` art px per unit, the cutout facing +x. Pure timing helpers are exported for tests.
-import type { BossPose } from './foeBoss';
+import { bossHitMode, type BossPose } from './foeBoss';
 import { drawFx } from './fxAtlas';
 import { artBit, artHalf, artSprite, type Sprite } from './foeSprites';
 import type { ArtMode } from './foeArt';
@@ -65,10 +65,7 @@ const hash = (n: number) => {
 const step = (k: number, n: number) => Math.min(1, Math.floor(k * n + 1e-6) / n); // drawn in n steps
 const smooth = (k: number) => k * k * (3 - 2 * k);
 
-function hitMode(p: BossPose): ArtMode {
-  if (motion <= 0 || p.hitS < 0) return 'plain';
-  return (p.flashS ?? p.hitS) < 0.03 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
-}
+const hitMode = (p: BossPose): ArtMode => bossHitMode(p, motion);
 function crack(g: G, x: number, y: number, len: number, seed: number) {
   g.fillStyle = '#14081a';
   let cx = Math.round(x),

@@ -89,11 +89,15 @@ function attackOf(v: BossView, t: number): { attack?: { kind: string; s: number;
 
 
 let hitMemo = { at: -1, clock: 0, t0: 0 };
-/** The hit frame and hold modes: one lighter frame inside a white outline, then a pale outline through the hold. */
-function hitMode(p: BossPose): ArtMode {
-  if (motion <= 0 || p.hitS < 0) return 'plain';
-  return (p.flashS ?? p.hitS) < 0.03 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
+/** The hit frame and hold modes: one lighter frame inside a white outline, then a pale outline through the hold.
+ *  `flashS` < 0 means unknown (the renderer feeds only the director's `hitS`): then the show clock alone times the
+ *  tint, so it never sticks (v5b #8: with flashS -1 the Broker drew bleached for the whole 1.8 s of a flurry). */
+export function bossHitMode(p: Pick<BossPose, 'hitS' | 'flashS'>, m = motion): ArtMode {
+  if (m <= 0 || p.hitS < 0) return 'plain';
+  const f = p.flashS !== undefined && p.flashS >= 0 ? p.flashS : p.hitS;
+  return f < 0.034 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
 }
+const hitMode = (p: BossPose) => bossHitMode(p);
 
 const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const hash = (n: number) => {

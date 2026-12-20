@@ -193,14 +193,50 @@ export function quantise(o: Uint8ClampedArray, K: number) {
       idx[j] = i;
       L[j++] = o[i] * 0.3 + o[i + 1] * 0.59 + o[i + 2] * 0.11;
     }
-  // seeds along the value ramp (quantiles of luma)
+  // seeds along the value ramp (quantiles of luma), plus (v6) a third of them on the most saturated distinct colours,
+  // so small accents (a hound's cyan ribs, a lamp, an eye) keep their own cluster instead of melting into the greys
   const order = Array.from({ length: n }, (_, j) => j).sort((a, b) => L[a] - L[b]);
   const cen = new Float64Array(K * 3);
-  for (let k = 0; k < K; k++) {
-    const i = idx[order[Math.floor(((k + 0.5) / K) * n)]];
+  const KA = K >= 8 ? Math.floor(K / 3) : 0,
+    KL = K - KA;
+  for (let k = 0; k < KL; k++) {
+    const i = idx[order[Math.floor(((k + 0.5) / KL) * n)]];
     cen[k * 3] = o[i];
     cen[k * 3 + 1] = o[i + 1];
     cen[k * 3 + 2] = o[i + 2];
+  }
+  if (KA) {
+    const chroma = (j: number) => {
+      const i = idx[j];
+      return Math.max(o[i], o[i + 1], o[i + 2]) - Math.min(o[i], o[i + 1], o[i + 2]);
+    };
+    const bySat = Array.from({ length: n }, (_, j) => j)
+      .filter((j) => chroma(j) > 48)
+      .sort((a, b) => chroma(b) - chroma(a));
+    let k = KL;
+    for (const j of bySat) {
+      if (k >= K) break;
+      const i = idx[j];
+      let near = false;
+      for (let c = 0; c < k && !near; c++) {
+        const dr = o[i] - cen[c * 3],
+          dg = o[i + 1] - cen[c * 3 + 1],
+          db = o[i + 2] - cen[c * 3 + 2];
+        near = dr * dr + dg * dg + db * db < 56 * 56;
+      }
+      if (near) continue;
+      cen[k * 3] = o[i];
+      cen[k * 3 + 1] = o[i + 1];
+      cen[k * 3 + 2] = o[i + 2];
+      k++;
+    }
+    // too few distinct accents: the rest go back on the value ramp's midpoints
+    for (; k < K; k++) {
+      const i = idx[order[Math.floor(((k - KL + 0.25) / Math.max(1, K - KL)) * n)]];
+      cen[k * 3] = o[i] + 1;
+      cen[k * 3 + 1] = o[i + 1];
+      cen[k * 3 + 2] = o[i + 2];
+    }
   }
   const asg = new Uint8Array(n);
   const acc = new Float64Array(K * 4);
@@ -245,8 +281,10 @@ export function quantise(o: Uint8ClampedArray, K: number) {
     o[i + 2] = cen[k + 2];
   }
 }
-/** Colours per sprite by its pixel count: few ramps on small bodies, more on the big ones, the War Temple held to 12. */
-export const rampsFor = (n: number, name: string) => (name.startsWith('temple') ? 12 : n < 260 ? 5 : n < 800 ? 7 : n < 2400 ? 9 : 11);
+/** Colours per sprite by its pixel count: few ramps on small bodies, more on the big ones. On the fine sprite layer
+ *  (v6, ~4x the pixels) a common carries 14–18 colours and the War Temple 22, so the MJ detail survives. */
+export const rampsFor = (n: number, name: string) =>
+  name.startsWith('temple') ? (n < 6000 ? 12 : 22) : n < 260 ? 5 : n < 800 ? 7 : n < 2400 ? 9 : n < 4500 ? 12 : n < 9000 ? 15 : 18;
 
 /** Thralls (devoured foes risen to fight for the hero, Maw's family): a charred near-black body whose brightest
  *  features burn Maw amber (#ffa630), with an amber rim, so they never read as foes or as the hero's red. */
@@ -267,6 +305,10 @@ const PALE_EDGE = [255, 226, 210];
  * · edge (a big body's hold: own colours inside a pale outline) · ally (a thrall: charred, burning Maw amber).
  */
 export type ArtMode = 'plain' | 'flash' | 'tint' | 'edge' | 'ally';
+
+/** Output px per source px from which a cutout resamples by majority vote (the fine sprite layer: art at 112–128 px
+ *  per unit drawn at ~74–92). The coarse PX-2 stage (~37 px per unit) keeps the blended, re-quantised path. */
+export const FINE_SCALE = 0.45;
 
 /** Hound eyes: where the red eye sits in a hound cutout's head (output px), painted 2 px wide with a hot core. */
 const EYED = (name: string) => name.startsWith('hound');
@@ -289,6 +331,10 @@ export function resample(
   const pad = outline ? 1 : 0;
   const ow = Math.max(1, Math.round(r.w * scale)),
     oh = Math.max(1, Math.round(r.h * scale));
+  // v6 fine sprite layer (≥ FINE_SCALE output px per source px): each output pixel takes its box's most common source
+  // colour, so the baked palette survives exactly (crisp MJ detail, no blends, no runtime k-means)
+  const fine = scale >= FINE_SCALE;
+  const votes = fine ? new Map<number, number>() : null;
   const W = ow + pad * 2,
     H = oh + pad * 2;
   const o = new Uint8ClampedArray(W * H * 4);
@@ -322,9 +368,16 @@ export function resample(
           R += s[i];
           G += s[i + 1];
           B += s[i + 2];
+          if (votes) {
+            const c = (s[i] << 16) | (s[i + 1] << 8) | s[i + 2];
+            votes.set(c, (votes.get(c) ?? 0) + 1);
+          }
           if (s[i] > 150 && s[i + 1] < 90 && s[i + 2] < 100) red++;
         }
-      if (!tot || A / tot < 0.42) continue;
+      if (!tot || A / tot < 0.42) {
+        votes?.clear();
+        continue;
+      }
       n++;
       const k = ((oy + pad) * W + ox + pad) * 4;
       if (red && (EYED(name) || mode === 'ally') && ox > ow * 0.5 && oy < oh * 0.45) {
@@ -335,6 +388,23 @@ export function resample(
       R /= A;
       G /= A;
       B /= A;
+      if (votes) {
+        let best = -1,
+          bn = 0,
+          bd = Infinity;
+        for (const [c, m] of votes) {
+          const d = Math.abs(((c >> 16) & 255) - R) + Math.abs(((c >> 8) & 255) - G) + Math.abs((c & 255) - B);
+          if (m > bn || (m === bn && d < bd)) {
+            best = c;
+            bn = m;
+            bd = d;
+          }
+        }
+        votes.clear();
+        R = (best >> 16) & 255;
+        G = (best >> 8) & 255;
+        B = best & 255;
+      }
       if (mode === 'flash') {
         // a small victim's own silhouette lit white for a frame, its darkest features kept pale so it reads as that
         // body, never a blob; the ink outline stays dark
@@ -343,9 +413,11 @@ export function resample(
       } else if (own) {
         // value separation: a touch more internal contrast, a little darker overall, so the rim and ink carry the
         // silhouette on every district
-        R = 122 + (R - 128) * 1.16;
-        G = 120 + (G - 128) * 1.16;
-        B = 124 + (B - 128) * 1.12;
+        // (the fine layer keeps the MJ values closer: a lighter push)
+        const kc = fine ? 1.06 : 1.16;
+        R = (fine ? 126 : 122) + (R - 128) * kc;
+        G = (fine ? 125 : 120) + (G - 128) * kc;
+        B = (fine ? 127 : 124) + (B - 128) * (fine ? 1.04 : 1.12);
         px[0] = Math.max(0, R);
         px[1] = Math.max(0, G);
         px[2] = Math.max(0, B);
@@ -363,7 +435,7 @@ export function resample(
       o[k + 3] = 255;
     }
   }
-  if (own || mode === 'ally') quantise(o, mode === 'ally' ? 5 : rampsFor(n, name));
+  if (mode === 'ally' || (own && !fine)) quantise(o, mode === 'ally' ? 5 : rampsFor(n, name));
   // rim light from above and behind (sprites face +x); the edges facing away (underside, front) sink into a shadow
   // line inside the ink, so the outline reads 2 px thick on the dark side
   if (mode !== 'flash')

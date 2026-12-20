@@ -27,7 +27,11 @@ from key import binary_alpha, chroma, load, palette_of, quantise, resize_premul 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 OUT = os.path.join(ROOT, 'src/games/ripcord/render/rig/art/foes')
 ORCH = os.path.join(ROOT, 'dev/art-lab/studies/ripcord')  # the Art Lab's (gitignored) studies
-REF = 96
+# v6 re-sprite: foes draw on the fine sprite layer (1 CSS px per art px, ~74–92 px per unit on an iPad), so every
+# cutout ships above that density and the runtime only ever box-downsamples it.
+REF = 128
+ELITE_REF = 128
+TEMPLE_REF = 112
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--mj', default=os.path.join(ORCH, 'mj'))
@@ -83,16 +87,17 @@ def recolour(rgb, mask, kind):
         if val is not None:
             out_v[m] = val if np.isscalar(val) else val[m]
 
-    if kind == 'brute':  # hydraulic heavy: rust, not red; the visor glint stays
+    if kind == 'brute':  # hydraulic heavy: burnt rust-orange plate with hazard-orange lights (v6: it was mud brown),
+        # a step off the hero's pure red; the visor glint stays
         eye = glow & (fx > 0.72) & (fy < 0.35)
         m = red & ~eye
-        setp(m, 20, np.clip(s * 0.85, 0.45, 0.75), v * 0.7)
+        setp(m, 14, np.clip(s, 0.58, 0.8), v * 0.9)
         warm = in_hue(h, 22, 45) & (s > 0.3) & ~eye
-        setp(warm, 26, np.clip(s * 0.85, 0.4, 0.72), v * 0.78)
+        setp(warm, 22, np.clip(s, 0.55, 0.85), v * 0.92)
     elif kind == 'acolyte':  # scavenger: rust and khaki; the laser eye stays
         eye = glow & (fx > 0.3) & (fx < 0.6) & (fy < 0.3)
         m = red & ~eye
-        setp(m, 23, np.clip(s * 0.8, 0.35, 0.7), v * 0.84)
+        setp(m, 17, np.clip(s, 0.6, 0.88), v * 0.94)  # a hazard-orange chainsaw and rust plate
     elif kind == 'wraith':  # glitch phantom: the red body goes magenta, a cyan band through it
         m = red | (in_hue(h, 0, 30) & (s > 0.5))
         band = ((yy // 3) % 7 == 0) | ((yy // 5) % 11 == 3)
@@ -111,9 +116,17 @@ def recolour(rgb, mask, kind):
         setp(red & ~eye, 30, np.clip(s, 0.6, 0.9), v)
         yel = in_hue(h, 28, 62) & (s > 0.3) & (v > 0.3)
         setp(yel, 46, np.clip(s * 1.15, 0.6, 0.9), np.minimum(1, v * 1.12))
+        # the holo shield: a deep, see-through teal a step under the hero's values (v6: the mint slab was the brightest
+        # thing on stage); only its scan lines and rim keep a brighter teal
+        teal = in_hue(h, 140, 215) & (s > 0.12) & (fx > 0.5)
+        scan = teal & ((yy % 6) == 0)
+        setp(teal & ~scan, 182, np.clip(s * 1.1, 0.45, 0.8), np.clip(v * 0.58, 0.16, 0.5))
+        setp(scan, 178, 0.55, np.clip(v * 0.8, 0.3, 0.66))
     elif kind == 'temple':
-        setp(red & ~glow, 12, np.clip(s * 0.7, 0.3, 0.6), v * 0.72)
-        setp(in_hue(h, 70, 230), None, s * 0.3, None)  # its grey plate, not mint
+        # v6: its war-red plating stays a deep crimson (a step darker than the hero's red, never brown); eyes, vents and
+        # the heart keep their hot danger red; the grey plate loses the scenery's mint cast
+        setp(red & ~glow, 356, np.clip(s * 0.95, 0.55, 0.85), np.clip(v * 0.8, 0.18, 0.66))
+        setp(in_hue(h, 70, 230), None, s * 0.3, None)
     elif kind.startswith('elite-'):
         hue = {'elite-kennel': 318, 'elite-queen': 318, 'elite-broker': 34, 'elite-foreman': 22}[kind]
         m = red & ~glow
@@ -190,7 +203,20 @@ def save_png(name, rgb, mask, ax, manifest, ref=REF):
     arr[..., :3] = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
     arr[..., 3] = mask * 255
     arr[~mask, :3] = 0
-    Image.fromarray(arr, 'RGBA').save(os.path.join(OUT, name + '.png'), optimize=True)
+    im = Image.fromarray(arr, 'RGBA')
+    cols = len(np.unique(arr[mask][:, :3], axis=0)) if mask.any() else 0
+    if 0 < cols <= 255:
+        # quantised art: an indexed PNG with one transparent entry (3-4x smaller than RGBA, same pixels)
+        uniq, inv = np.unique(arr[mask][:, :3], axis=0, return_inverse=True)
+        idx = np.zeros((h, w), np.uint8)
+        idx[mask] = inv.reshape(-1) + 1
+        pal_img = Image.fromarray(idx, 'P')
+        flat = [0, 0, 0] + [int(v) for c in uniq for v in c]
+        pal_img.putpalette(flat + [0] * (768 - len(flat)))
+        pal_img.info['transparency'] = 0
+        pal_img.save(os.path.join(OUT, name + '.png'), optimize=True, transparency=0)
+    else:
+        im.save(os.path.join(OUT, name + '.png'), optimize=True)
     manifest['sprites'][name] = {'w': w, 'h': h, 'ax': ax, 'ay': h, 'ref': ref}
     print(f'{name:22s} {w:4d}x{h:<4d}')
 
@@ -227,12 +253,12 @@ HALOS = {'brute': (0.6, 0.1, 1.0, 0.45)}
 
 COMMONS = {
     # kind: (cutout, height in world units, colours)
-    'monk': ('enemy-cultist', 1.18, 22),
-    'knight': ('enemy-enforcer', 1.3, 22),
-    'brute': ('enemy-heavy', 1.85, 26),
-    'hound': ('enemy-hound', 0.84, 22),
-    'wraith': ('enemy-phantom', 1.34, 18),
-    'acolyte': ('enemy-scavenger', 1.22, 24),
+    'monk': ('enemy-cultist', 1.18, 32),
+    'knight': ('enemy-enforcer', 1.3, 32),
+    'brute': ('enemy-heavy', 1.85, 36),
+    'hound': ('enemy-hound', 0.84, 32),
+    'wraith': ('enemy-phantom', 1.34, 24),
+    'acolyte': ('enemy-scavenger', 1.22, 32),
 }
 
 def label(m):
@@ -418,8 +444,8 @@ for name, src in ELITES:
     rgb, a = chroma(load(os.path.join(args.mj, 'cut', f'elite-{src}.png')))
     m = keep_components(a >= 0.5, 30)
     x0, y0, x1, y1 = bbox(m)
-    out, mask, ax = sprite(rgb, a, (y1 - y0) / 327, 'elite-' + src, 28, ref=64, flip=True, min_px=30)
-    save_png(name, out, mask, ax, manifest, ref=64)
+    out, mask, ax = sprite(rgb, a, (y1 - y0) / 327, 'elite-' + src, 40, ref=ELITE_REF, flip=True, min_px=30)
+    save_png(name, out, mask, ax, manifest, ref=ELITE_REF)
 
 # ---- the War Temple (mj/14, five damage states cut by Astra): a walking skull-faced cult tower. The states share one
 # source scale; plating reds go oxblood rust, its glowing eyes, vents and heart stay danger red.
@@ -430,8 +456,8 @@ for i in range(1, 6):
     m = keep_components(a >= 0.5, 80)
     x0, y0, x1, y1 = bbox(m)
     hu = 4.2 * (y1 - y0) / 1026  # boss-1's silhouette is 1026 source px tall: 4.2 u (its face stays under the HUD)
-    out, mask, ax = sprite(rgb, a, hu, 'temple', 30, ref=48, min_px=80)
-    save_png(f'temple-{i}', out, mask, ax, manifest, ref=48)
+    out, mask, ax = sprite(rgb, a, hu, 'temple', 48, ref=TEMPLE_REF, min_px=80)
+    save_png(f'temple-{i}', out, mask, ax, manifest, ref=TEMPLE_REF)
 
 manifest['sprites'] = dict(sorted(manifest['sprites'].items()))
 json.dump(manifest, open(mpath, 'w'), indent=1)

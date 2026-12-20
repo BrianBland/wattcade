@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { flashMode, holdMode, hsv, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
+import { FINE_SCALE, flashMode, holdMode, hsv, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
 import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
-import { bossPoseOf } from './foeBoss';
+import { bossHitMode, bossPoseOf } from './foeBoss';
 import type { BossView } from '../../sim/boss';
 
 const solids: Solid[] = [
@@ -152,7 +152,8 @@ describe('cutout resampling', () => {
   it('quantises a soft gradient to a few crisp ramps', () => {
     const g: Raw = { data: new Uint8ClampedArray(30 * 30 * 4), w: 30, h: 30, ax: 15, ay: 30, ref: 30, cx: 15 };
     for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) g.data.set([60 + x * 4, 50 + y * 3, 40 + x * 2, 255], (y * 30 + x) * 4);
-    const soft = resample(g, 1, 'plain', false);
+    // the coarse PX-2 stage path (below FINE_SCALE) blends and re-quantises
+    const soft = resample(g, 0.4, 'plain', false);
     const cols = new Set<string>();
     for (let k = 0; k < soft.data.length; k += 4) if (soft.data[k + 3] === 255) cols.add(soft.data.subarray(k, k + 3).join());
     // the inner body (before the rim) is a handful of ramps, not 900 shades
@@ -162,6 +163,26 @@ describe('cutout resampling', () => {
     const c2 = new Set<string>();
     for (let k = 0; k < flat.length; k += 4) if (flat[k + 3] === 255) c2.add(flat.subarray(k, k + 3).join());
     expect(c2.size).toBeLessThanOrEqual(6);
+  });
+  it('keeps baked palette art crisp on the fine sprite layer (majority vote, no blends)', () => {
+    // a 4-colour checker of 2x2 blocks: blending would mint in-between shades, the vote keeps the four
+    const pal = [[40, 30, 60], [120, 60, 50], [70, 140, 150], [180, 170, 150]];
+    const g: Raw = { data: new Uint8ClampedArray(40 * 40 * 4), w: 40, h: 40, ax: 20, ay: 40, ref: 40, cx: 20 };
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) g.data.set([...pal[((x >> 2) + (y >> 2)) % 4], 255], (y * 40 + x) * 4);
+    const count = (scale: number) => {
+      const r = resample(g, scale, 'flash', false); // flash: no tone, rim or contrast (only the vote/blend shows)
+      const c = new Set<string>();
+      for (let k = 0; k < r.data.length; k += 4) if (r.data[k + 3] === 255) c.add(r.data.subarray(k, k + 3).join());
+      return c.size;
+    };
+    expect(FINE_SCALE).toBeLessThanOrEqual(0.6);
+    expect(count(0.6)).toBeLessThanOrEqual(2); // flash maps every colour to one of two whites: no blend survives
+    const plainFine = resample(g, 0.6, 'plain', false, 'monk-idle');
+    const c = new Set<string>();
+    for (let k = 0; k < plainFine.data.length; k += 4) if (plainFine.data[k + 3] === 255) c.add(plainFine.data.subarray(k, k + 3).join());
+    // four source colours (+ their rim-lit and shadow-line variants), never a smear of blends
+    expect(c.size).toBeLessThanOrEqual(12);
+    expect(c.size).toBeGreaterThanOrEqual(4);
   });
   it('paints the hound\'s red eye 2 px wide with a hot core', () => {
     const W = 40,
@@ -414,5 +435,18 @@ describe('boss pose', () => {
     // and it resumes when the show clock moves again (baseline: it is not stuck at zero)
     expect(bossPoseOf(v, 10.3, 10, -1, 8.1).hitS).toBeCloseTo(0.1);
     expect(bossPoseOf(v, 10.3, -1, -1, 8.1).hitS).toBe(-1);
+  });
+});
+
+describe('boss hit modes', () => {
+  it('tints one frame only, even when the renderer has no flash clock (v5b #8: the bleached Broker)', () => {
+    // baseline: the very first frame of a blow is the lighter tint
+    expect(bossHitMode({ hitS: 0, flashS: -1 }, 1)).toBe('tint');
+    // the renderer passes flashS -1 (unknown): 0.1 s into the blow it is the pale-outline hold, not the tint
+    expect(bossHitMode({ hitS: 0.1, flashS: -1 }, 1)).toBe('edge');
+    expect(bossHitMode({ hitS: 0.5, flashS: -1 }, 1)).toBe('plain');
+    // a known flash clock wins: frozen show clock, real time moved on
+    expect(bossHitMode({ hitS: 0, flashS: 0.2 }, 1)).toBe('edge');
+    expect(bossHitMode({ hitS: 0, flashS: -1 }, 0)).toBe('plain');
   });
 });

@@ -1,7 +1,7 @@
 import type { State } from '../sim/game';
 import { brakeAt, passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
 import type { Compound, Rune, Soul } from '../sim/types';
-import { PARENTS, opposes, soulOfRune } from '../sim/souls';
+import { PARENTS, isCompound, opposes, soulOfRune } from '../sim/souls';
 import { gold, ivory, red } from './art';
 import { colorOf, colorsOf } from './sigils';
 import { STEEL, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
@@ -129,12 +129,35 @@ export function dreadOf(s: Pick<State, 't' | 'reels' | 'slots'>, i: number): { k
   return k > 0.05 ? { k, rune, threatened } : null;
 }
 
-export type Burn = { index: number; with: number; age: number; rune: Rune };
-/** Landed reels burning out with the held opposite (`reel.burn`), for `BURN_S`. */
-export function burnsOf(s: Pick<State, 't' | 'reels'>): Burn[] {
+export type Burn = { index: number; with: number; age: number; rune: Rune; other?: Rune };
+type FxLite = { at: number; kind: string; power: number; soul?: Soul; rune?: Rune };
+/** The socket whose free respin (`kind: 'free'`) started at `at` (the sim respins on the landing tick), other than `not`. */
+const freeAt = (s: Pick<State, 'reels'>, at: number, not = -1) =>
+  (s.reels ?? []).findIndex((r, j) => j !== not && !!r && r.kind === 'free' && Math.abs(r.start - at) < 1e-3);
+/** The soul a landing put in socket `index` at `at` (its `roll` fx, emitted on the same tick). */
+const rolledAt = (s: { fx?: State['fx'] }, at: number, index: number): Rune | undefined => {
+  const f = (s.fx as readonly FxLite[] | undefined)?.find((e) => e.kind === 'roll' && Math.abs(e.at - at) < 1e-3 && e.power === index + 1);
+  return f ? (f.rune ?? f.soul) : undefined;
+};
+
+/**
+ * Burns playing out, for `BURN_S`: a landing that burnt out with the held opposite. The sim respins both sockets free
+ * on the landing tick (their reels replace the burning one), so the `burn` fx carries it: socket `power - 1` landed
+ * `soul` and burnt the opposite (`rune`) in the socket whose free respin started with it. A landed `reel.burn` still
+ * counts (no respin yet).
+ */
+export function burnsOf(s: Pick<State, 't' | 'reels'> & { fx?: State['fx'] }): Burn[] {
   const out: Burn[] = [];
+  for (const f of (s.fx ?? []) as readonly FxLite[]) {
+    const age = s.t - f.at;
+    if (f.kind !== 'burn' || age < 0 || age > BURN_S || !f.soul) continue;
+    const index = f.power - 1;
+    const w = freeAt(s, f.at, index);
+    if (w < 0) continue;
+    out.push({ index, with: w, age, rune: f.soul, other: f.rune });
+  }
   for (const r of s.reels ?? []) {
-    if (!r?.burn || s.t < r.stop || s.t - r.stop > BURN_S) continue;
+    if (!r?.burn || s.t < r.stop || s.t - r.stop > BURN_S || out.some((b) => b.index === r.index)) continue;
     out.push({ index: r.index, with: r.burn.with, age: s.t - r.stop, rune: r.strip[r.land] });
   }
   return out;
@@ -142,31 +165,45 @@ export function burnsOf(s: Pick<State, 't' | 'reels'>): Burn[] {
 
 export type Fusion = { index: number; into: Compound; keep: number; freed: number; flying: Rune; stays: Rune; age: number };
 /**
- * A landed reel fusing with its neighbour (`reel.fuse`), for `FUSE_S`: `flying` leaves socket `freed` and merges into
- * socket `keep` (which shows `stays` until the merge, then the compound).
+ * A landing fusing with its neighbour, for `FUSE_S`: `flying` leaves socket `freed` and merges into socket `keep`
+ * (which shows `stays` until the merge, then the compound). From the `fuse` fx (socket `power - 1`, `rune` the
+ * compound; the freed socket's free respin starts on the same tick), else a landed `reel.fuse`.
  */
-export function fusionOf(s: Pick<State, 't' | 'reels' | 'slots'>): Fusion | null {
+export function fusionOf(s: Pick<State, 't' | 'reels' | 'slots'> & { fx?: State['fx'] }): Fusion | null {
+  const make = (index: number, into: Compound, freed: number, landed: Rune, age: number): Fusion => {
+    const other = PARENTS[into].find((p) => p !== landed) ?? PARENTS[into][0];
+    let keep = index;
+    if (freed === index) {
+      const j = s.slots.findIndex((v, k) => k !== index && v === into);
+      keep = j >= 0 ? j : index;
+    }
+    return { index, into, keep, freed, flying: freed === index ? landed : other, stays: freed === index ? other : landed, age };
+  };
+  for (const f of (s.fx ?? []) as readonly FxLite[]) {
+    const age = s.t - f.at;
+    if (f.kind !== 'fuse' || age < 0 || age > FUSE_S || !f.rune || !isCompound(f.rune)) continue;
+    const index = f.power - 1;
+    const freed = freeAt(s, f.at);
+    if (freed < 0) continue;
+    const into = f.rune as Compound;
+    const landed = rolledAt(s, f.at, index) ?? PARENTS[into][0];
+    return make(index, into, freed, landed, age);
+  }
   for (const r of s.reels ?? []) {
     if (!r?.fuse || s.t < r.stop || s.t - r.stop > FUSE_S) continue;
-    const { into, freed } = r.fuse;
-    const landed = r.strip[r.land];
-    const other = PARENTS[into].find((p) => p !== landed) ?? PARENTS[into][0];
-    let keep = r.index;
-    if (freed === r.index) {
-      const j = s.slots.findIndex((v, k) => k !== r.index && v === into);
-      keep = j >= 0 ? j : r.index;
-    }
-    return {
-      index: r.index,
-      into,
-      keep,
-      freed,
-      flying: freed === r.index ? landed : other,
-      stays: freed === r.index ? other : landed,
-      age: s.t - r.stop,
-    };
+    return make(r.index, r.fuse.into, r.fuse.freed, r.strip[r.land], s.t - r.stop);
   }
   return null;
+}
+
+/**
+ * While a burn or a fusion plays, the socket's free respin holds still (the sim starts it on the landing tick): the
+ * window shows the burning rune, or the fusing soul leaving, and the respin's drum turns once it is done (picking up
+ * mid-spin). Pure.
+ */
+export function heldLook(look: ReelLook, held: boolean): ReelLook {
+  if (!held || !look.spinning || look.reel?.kind !== 'free') return look;
+  return { reel: null, spinning: false, pos: 0, speed: 0, u: 1, age: Infinity };
 }
 
 /**
@@ -459,11 +496,11 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
   const fusion = fusionOf(s);
   windows.forEach((w0, k) => {
     const i = order[k];
-    const look = reelLook(s, i, motion);
+    const burnIt = burns.find((b) => b.index === i || b.with === i);
+    const look = heldLook(reelLook(s, i, motion), !!burnIt || (!!fusion && fusion.freed === i && fusion.age < FUSE_MERGE_S + 0.08));
     const held = s.slots[i] as Rune;
     const myDread = dreads[i];
     const threatK = threat.get(i) ?? 0;
-    const burnIt = burns.find((b) => b.index === i || b.with === i);
     const burnAge = burnIt ? burnIt.age - (burnIt.index === i ? 0 : 0.05) : -1;
     const st = sockets[i];
     const myTease = look.spinning && !!look.reel?.stake;
@@ -524,7 +561,10 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     px(g, w.x - 1, w.y - 1, 1, w.h + 1, inner);
     const drumLook = inSet ? { ...look, age: setAge } : look;
     let pay: { variant?: RuneVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null;
-    if (burnAge >= 0) pay = burnAge < 0.06 ? { variant: 'flash', rune: burnIt!.index === i ? burnIt!.rune : undefined } : { variant: 'dead', scale: 1 - (motion ? 0.4 : 0.2) * clamp01((burnAge - 0.06) / (BURN_S - 0.06)), rune: burnIt!.index === i ? burnIt!.rune : undefined };
+    if (burnAge >= 0) {
+      const rune = burnIt!.index === i ? burnIt!.rune : burnIt!.other;
+      pay = burnAge < 0.06 ? { variant: 'flash', rune } : { variant: 'dead', scale: 1 - (motion ? 0.4 : 0.2) * clamp01((burnAge - 0.06) / (BURN_S - 0.06)), rune };
+    }
     else if (fusion && i === fusion.freed) pay = { hide: true };
     else if (fusion && i === fusion.keep) {
       const q = fusion.age - FUSE_MERGE_S;

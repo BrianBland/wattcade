@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { passTimes, reelPos, runesFor, type Reel } from '../sim/reel';
 import type { Rune } from '../sim/types';
-import { BURN_S, DREAD_SPEED, FUSE_MERGE_S, burnsOf, dreadOf, fusionOf, reelLook } from '../render/reels';
+import { BURN_S, DREAD_SPEED, FUSE_MERGE_S, burnsOf, dreadOf, fusionOf, heldLook, reelLook } from '../render/reels';
 import { haloDrive } from '../render/reelWorld';
 import { riteChips, riteOf } from '../render/hud';
 import { layout } from '../render/layout';
@@ -149,5 +149,34 @@ describe('RIPCORD v4 ride card stakes line (render/buildCard.ts)', () => {
     expect(stakesLine({ runs: 3, deaths: 2, blinds: 1 })).toBe('Run 3  ·  2 deaths  ·  1 blind cleared');
     expect(stakesLine({ runs: 1, deaths: 0, blinds: 4 })).toBe('Run 1  ·  never hanged  ·  4 blinds cleared');
     expect(stakesLine({})).toBe('');
+  });
+});
+
+describe('RIPCORD v4 burns and fusions from the sim fx (respins start on the landing tick)', () => {
+  const free = (index: number, at: number): Reel => reel({ id: 50 + index, index, kind: 'free', start: at, stop: at + 0.75 });
+  const fx = (kind: string, at: number, power: number, soul?: string, rune?: string) => ({ id: power * 7 + at, at, travel: 0, x: 0.19, kind, power, soul, rune, weight: 0 });
+  it('reads a burn off its fx and the two free respins, and holds those windows still while it plays', () => {
+    const at = 20;
+    // Socket 2 landed Blood and burnt the Volt held in socket 1; both respin free from `at`.
+    const s = { t: at + 0.2, slots: ['Maw', 'Volt', 'Blood', 'Siren'] as Rune[], reels: [null, free(1, at), free(2, at), null], fx: [fx('roll', at, 3, 'Blood'), fx('burn', at, 3, 'Blood', 'Volt')] };
+    const [b] = burnsOf(s as never);
+    expect(b).toMatchObject({ index: 2, with: 1, rune: 'Blood', other: 'Volt' });
+    expect(b.age).toBeCloseTo(0.2, 5);
+    const spinning = reelLook(s as never, 1);
+    expect(spinning.spinning).toBe(true);
+    expect(heldLook(spinning, true).spinning).toBe(false);
+    // Baseline: an ordinary reroll (not a free respin) is never held.
+    const roll = reel({ start: at, stop: at + 1 });
+    expect(heldLook(reelLook({ t: at + 0.2, reels: [roll] } as never, 0), true).spinning).toBe(true);
+    // Past BURN_S it is over.
+    expect(burnsOf({ ...s, t: at + BURN_S + 0.01 } as never)).toEqual([]);
+  });
+  it('reads a fusion whose landing socket is the freed one (its reel is already the respin)', () => {
+    const at = 30;
+    // Socket 0 landed Siren beside Blood in socket 2 (learned Banshee): socket 2 becomes Banshee, socket 0 respins free.
+    const s = { t: at + 0.1, slots: ['Siren', 'Maw', 'Banshee', 'Volt'] as Rune[], reels: [free(0, at), null, null, null], fx: [fx('roll', at, 1, 'Siren'), fx('fuse', at, 1, 'Blood', 'Banshee')] };
+    const f = fusionOf(s as never)!;
+    expect(f).toMatchObject({ index: 0, freed: 0, keep: 2, into: 'Banshee', flying: 'Siren', stays: 'Blood' });
+    expect(fusionOf({ ...s, fx: [] } as never)).toBeNull();
   });
 });

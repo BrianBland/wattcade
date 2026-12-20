@@ -22,7 +22,8 @@ export type DirState = {
   enemies: readonly (SimFoe & { hit?: number; kind: Kind })[];
   fx: readonly (StrikeFx & { travel?: number })[];
   stage: { index: number; theme: SetPieceId; boss?: string | null };
-  cue: { kind: Pace; on: boolean; moving: boolean };
+  /** `settling`: inside the settle grace of a new ask (no option C penalty); `push`: a surge segment. */
+  cue: { kind: Pace; on: boolean; moving: boolean; settling?: boolean; push?: boolean };
   /** The stage's boss is slain (it stays on stage only while its death plays). */
   dead?: boolean;
 };
@@ -122,6 +123,25 @@ const bossFrame = (b: { x: number; y: number }, id: string) => {
     out = id === 'archbishop' ? 1 : 0;
   return { x: b.x + out / 2, y: b.y, w: box.w + out, h: box.h };
 };
+/** Option C: off the cue (moving, not settling) the speedrun degrades. Slop starts after `SLOP_DELAY` s off and is full
+ *  `SLOP_RAMP` s later (inside a second); back on the cue it drains at `SLOP_DRAIN` per second. */
+export const SLOP_DELAY = 0.2,
+  SLOP_RAMP = 0.6,
+  SLOP_DRAIN = 2.5;
+/** A surge held on the cue this long (s) earns a heavier swing tier (+1 weight, up to 3); slop past `SLOP_LIGHT`
+ *  takes a tier off (the blade bites lighter: less hitstop, smaller smear). */
+export const SURGE_HEAVY = 1.2,
+  SLOP_LIGHT = 0.5;
+/** A clang (the blade turned on armour off the cue) jars him back: the run checks for this long (s). */
+const CLANG_S = 0.22;
+/** Option C's pure state step: seconds off the cue → slop 0..1 (exported for tests). */
+export function slopStep(prev: { off: number; slop: number }, cue: DirState['cue'], dt: number) {
+  const off = cue.moving && !cue.on && !cue.settling;
+  const offS = off ? prev.off + dt : 0;
+  const want = Math.max(0, Math.min(1, (offS - SLOP_DELAY) / SLOP_RAMP));
+  const slop = off ? Math.max(prev.slop, want) : cue.settling || !cue.moving ? 0 : Math.max(0, prev.slop - SLOP_DRAIN * dt);
+  return { off: offS, slop };
+}
 /** Heavy contacts plant the hero: his run slows to this share of its speed around the contact. */
 const PLANT = 0.3;
 const PLANT_IN = 0.07,
@@ -132,7 +152,7 @@ const JUDGE_LEAD = 0.02,
   UPGRADE_LEFT = 0.06;
 /** What the hero does with one planned strike: swing it (a body will be at the blade), and which of its victims a soul
  *  spell or an allied hound delivers where they stand instead. */
-type Verdict = { swing: boolean; spell: Set<number> };
+type Verdict = { swing: boolean; spell: Set<number>; bump?: number };
 const SEED = 0x51ce;
 
 export interface Director {
@@ -177,6 +197,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   /** Show-clock time of each blow the boss took, keyed by sim fx id, presented when its swing connects. */
   const bossHits = new Map<number, number>();
   const crash = createCrash();
+  /** Option C: seconds off the cue and the slop it built; seconds a surge has been held on the cue; the last clang. */
+  let slopS = { off: 0, slop: 0 };
+  let surgeS = 0,
+    clangAt = -Infinity;
   let crashHold = 0,
     armFor: LevelStage | null = null;
 
@@ -212,6 +236,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     crash.clear();
     crashHold = 0;
     armFor = null;
+    slopS = { off: 0, slop: 0 };
+    surgeS = 0;
+    clangAt = -Infinity;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -242,7 +269,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // A boss stands in the frame while it lives and while its death plays (the renderer draws it then too).
       const bossOn = s.stage.boss && (!s.dead || s.fx.some((f) => f.kind === 'boss' && t - f.at < 2.6)) ? s.stage.boss : null;
       const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
-      const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on ? 1 : 0.75);
+      const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on || s.cue.settling ? 1 : 0.75);
+      // Option C: the cue's state branches the choreography (judged on cue state only: ERG and grade alike).
+      slopS = slopStep(slopS, s.cue, dt);
+      const slop = slopS.slop;
+      surgeS = s.cue.push && s.cue.on && s.cue.moving ? surgeS + dt : 0;
       // Hitstop: on a contact the whole presentation holds for the attacker's hold (camera, parallax, hero, foes, the
       // painter's clock, the gore world: frame.freeze); the victim's own flash holds longer. The sim never pauses;
       // the choreographer's clock just runs behind it by the holds so far.
@@ -273,13 +304,20 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         const k = since < 0 ? 1 + since / PLANT_IN : 1 - since / PLANT_OUT;
         plant = Math.min(plant, 1 - (1 - PLANT) * Math.max(0, Math.min(1, k)));
       }
+      // A clang checks the run: the blade bounced and his arms took it.
+      if (t - clangAt < CLANG_S) plant = Math.min(plant, 0.35 + 0.65 * ((t - clangAt) / CLANG_S));
       const hero = choreo.step(pt, {
         nominal,
         speed,
         intensity,
         foes: live.map((f) => ({ x: f.x, y: f.y })),
         plant,
+        slop,
       });
+      if (t - clangAt < CLANG_S && hero.grounded && !hero.slop) {
+        hero.slop = { kind: 'recoil', k: 1 - (t - clangAt) / CLANG_S };
+        hero.lean = Math.min(hero.lean, -0.3 * hero.slop.k);
+      }
       if (!frozen) drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
       // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.
       if (armFor) {
@@ -291,9 +329,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       crashHold = Math.max(crashHold, crash.step(hero, show, o.motion));
       // Thrown back by a foe that got through.
+      // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
-        if (f.kind === 'knock') choreo.knock();
+        if (f.kind === 'knock' || f.kind === 'hurt') choreo.knock();
+        else if (f.kind === 'clang') clangAt = t;
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
       // Fodder and breakables between the sim's waves: a body on the blade about every 1.5 s. Stepped before the
@@ -372,15 +412,23 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         }
         return { swing, spell };
       };
+      // A held surge swings a tier heavier; deep off the cue a tier lighter (the Afterimage's poses keep theirs).
+      const bump = (surgeS >= SURGE_HEAVY ? 1 : 0) - (slop >= SLOP_LIGHT ? 1 : 0);
+      // (fixed when the swing is judged, so a surge crossing the line mid wind-up doesn't change the blow it is)
+      const tier = (st: Strike, b = 0): Strike => {
+        if (!b || st.sever) return st;
+        const weight = Math.max(1, Math.min(3, st.weight + b)) as Strike['weight'];
+        return weight === st.weight ? st : { ...st, weight };
+      };
       const swings: Strike[] = [];
       for (const st of strikes) {
         let v = verdicts.get(st.id);
-        if (!v && t >= st.startAt - JUDGE_LEAD) verdicts.set(st.id, (v = judge(st)));
+        if (!v && t >= st.startAt - JUDGE_LEAD) verdicts.set(st.id, (v = { ...judge(st), bump }));
         else if (v && !v.swing && st.contactAt - t > UPGRADE_LEFT) {
           const again = judge(st);
-          if (again.swing) verdicts.set(st.id, (v = again));
+          if (again.swing) verdicts.set(st.id, (v = { ...again, bump }));
         }
-        if (v?.swing) swings.push(st);
+        if (v?.swing) swings.push(tier(st, v.bump));
       }
       lastSwings = swings;
       if (verdicts.size > 96) for (const id of verdicts.keys()) if (!strikes.some((st) => st.id === id)) verdicts.delete(id);

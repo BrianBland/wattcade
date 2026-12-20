@@ -85,7 +85,14 @@ export type HeroPose = {
   spin: number;
   /** The move that follows, if already planned (rig anticipation), and seconds until it starts. */
   next?: { move: Move; inS: number };
+  /** Option C (v4): an off-cue blunder this move shows, and how far off the cue the rider is (`k` 0..1). The run
+   *  already sells it with the move, lean, spin and timing; the rig may pose it too. `stumble`: a trip or a heavy,
+   *  buckling landing (move `land`). `scramble`: a jump that fell short, hauling up a lip (move `ledge`). `flail`: an
+   *  off-balance arc (air moves). `clipped`: a foe got through and threw him (`fall`, then `roll`). `recoil`: the blade
+   *  turned on armour (a clang), arms jarred back. `hanged`: the death beat (see `RunFrame.death`). */
+  slop?: { kind: SlopKind; k: number };
 };
+export type SlopKind = 'stumble' | 'scramble' | 'flail' | 'clipped' | 'recoil' | 'hanged';
 
 /** One attack the hero performs. The sim decides hits instantly; the renderer presents them with weight:
  *  wind-up before `contactAt`, impact (hitstop) at it, follow-through after. Victims die visually at contact. */

@@ -4,7 +4,7 @@
 // lines its arcs up with the foes ahead. Every air move is one ballistic arc under GRAV; dives, double jumps
 // and dashes are impulses. Ground runs are elastic: their speed tracks the rider (sim velocity) so the hero
 // stays near the sim's own position, and only the take-off speed is fixed when a jump is planned.
-import type { HeroPose, Move, Solid } from './types';
+import type { HeroPose, Move, SlopKind, Solid } from './types';
 import type { RunLevel } from './level';
 import { TIER } from './level';
 import { arcAt, inside, launchVy, slopeOf, sweep, topAt, type Hit } from './physics';
@@ -39,6 +39,13 @@ const POP_VY = 4.6;
 /** Chain swings: the pendulum's gravity (× GRAV: a quick sweep, not a lazy hang), the longest release flight (s). */
 export const SWING_G = 2.3,
   SWING_REL = 0.62;
+/** Option C: past this much slop the flourishes stop and the blunders start. */
+const SLOP_ON = 0.3;
+/** A trip on open ground costs this long (s), and he trips at most this often (s between). */
+const STUMBLE_S = 0.3,
+  STUMBLE_EVERY = 3;
+/** A jump that falls short of a lip, at most this often (s between): the blunders punctuate, they don't take over. */
+const SHORT_EVERY = 2.8;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const fr = (n: number) => n - Math.floor(n);
 const hash = (a: number, b = 0) => fr(Math.sin(a * 91.17 + b * 47.3 + 3.1) * 43758.5453);
@@ -87,6 +94,8 @@ export type Seg = {
   sb?: number;
   /** Strike this move was bent for (intercepts). */
   strike?: number;
+  /** Option C: an off-cue blunder this move shows (the pose carries it as `HeroPose.slop`). */
+  slop?: SlopKind;
 };
 
 export type Foe = { x: number; y: number };
@@ -99,6 +108,10 @@ export type Drive = {
   foes?: readonly Foe[];
   /** 0..1 share of the run speed kept right now (heavy contacts plant the stance). */
   plant?: number;
+  /** Option C, 0..1: how far off the cue the rider has been (ramped in by the director; 0 inside the settle grace).
+   *  The speedrun degrades with it: no flips, wall pops or swings, mistimed take-offs, jumps that fall short of a lip
+   *  and scramble up its face, heavy landings, trips on open ground and a flailing air. */
+  slop?: number;
 };
 
 export interface Choreo {
@@ -212,6 +225,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   /** Recent decisions (move tags) for anti-repeat. */
   const history: string[] = [];
   let groundS = 0; // seconds on the ground since the last air move
+  /** When the last off-cue trip was planned (render s). */
+  let tripAt = -Infinity,
+    shortAt = -Infinity;
   let stuckS = 0;
   let decisions = 0;
   let lean = 0,
@@ -300,7 +316,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   // ---------- planning helpers ----------
   const intensity = () => clamp(drive.intensity, 0, 1);
   /** Take-off speed: the rider's, nudged to close any gap to the sim's own position. */
-  const planSpeed = () => clamp(drive.speed * 1.04 + clamp((drive.nominal - last.x) * 0.3, -3, 3), JUMP_VX_MIN, JUMP_VX_MAX);
+  const planSpeed = () => clamp(drive.speed * (1.04 - 0.1 * slop()) + clamp((drive.nominal - last.x) * 0.3, -3, 3), JUMP_VX_MIN, JUMP_VX_MAX);
+  const slop = () => clamp(drive.slop ?? 0, 0, 1);
   const maxRun = () => MAX_RUN_EASY + (MAX_RUN_WORK - MAX_RUN_EASY) * intensity();
 
   /** Continuous ground ahead of x on s: the surfaces it flows onto and where the run must stop. */
@@ -341,6 +358,14 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   function landing(hit: Hit, vxIn: number, vyIn: number): Seg[] {
     const surf = hit.solid;
     const roomLeft = Math.min(surf.x1 - HALF, groundAhead(surf, hit.x).edge) - hit.x;
+    const sl = slop();
+    if (sl > SLOP_ON && vyIn < -9.5 && hash(hit.x * 1.7, decisions) < 0.6) {
+      // Off cue: no roll, he lands heavy and staggers (knees buckle, the run checks).
+      const dur = 0.12 + 0.1 * sl;
+      const seg = groundSeg('land', surf, hit.x, Math.min(vxIn * 0.65, Math.max(0, roomLeft) / dur), dur);
+      seg.slop = 'stumble';
+      return [seg];
+    }
     if (vyIn < -12.5 && roomLeft > 2.2) {
       const dur = 0.34;
       const vx = Math.min(vxIn, roomLeft / dur) * 0.95;
@@ -364,7 +389,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   /** Flips for an arc of T seconds at this intensity (deterministic variety). */
   function flipsFor(T: number, seed: number) {
     const w = intensity();
-    if (T < 0.42 || w < 0.25) return 0;
+    if (T < 0.42 || w < 0.25 || slop() > SLOP_ON) return 0;
     const r = hash(seed, decisions);
     if (T > 0.95 && w > 0.7 && r < 0.35) return 2;
     return r < 0.25 + 0.6 * w ? 1 : 0;
@@ -376,6 +401,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const xa = run.x0;
     const va = planSpeed();
     const w = intensity();
+    const sl = slop();
     const out: Cand[] = [];
     const ga = groundAhead(S, xa);
     const edge = ga.edge;
@@ -500,13 +526,15 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               if (h1) continue;
               const hit = sweep(near, p.x, p.y, vx, vy2, GRAV, T2 + 0.05);
               if (!hit || hit.type !== 'top' || hit.solid !== T || Math.abs(hit.x - lx) > 0.25) continue;
-              flips = w > 0.3 || hash(T.id, 7) < 0.4 ? 1 : 0;
+              flips = sl <= SLOP_ON && (w > 0.3 || hash(T.id, 7) < 0.4) ? 1 : 0;
               plan = jumpSegs(xt, y0, vx, JUMP_V, at, 0, { at, vy: vy2, T2: hit.t, flips });
               plan.push(...finishOn([], hit, vx, vy2 - GRAV * hit.t));
               air = at + hit.t;
               tag = 'double';
             } else continue;
             const built = plan;
+            // Off cue the air is all elbows: every arc flails (the rig wobbles him off balance).
+            if (sl > SLOP_ON) for (const q of built) if (q.kind === 'air') q.slop = 'flail';
             const style = Math.min(air, AIR_SOFT) * (0.15 + 0.7 * w) + (flips ? 0.25 + 0.35 * w : 0) + (tag === 'double' ? 0.1 * w : 0);
             const calm = (1 - w) * (Math.max(0, air - 0.45) * 1.6 + Math.abs(dy) * 0.14 + flips * 0.6 + (tag === 'double' ? 0.7 : 0));
             const v1 = tag === 'double' ? JUMP_V : vy;
@@ -538,7 +566,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               dx * 0.03 -
               // Every second in the air costs (floaty air reads as drifting): leaps are for chasms and tier changes.
               air * AIR_COST * (1.6 - 0.6 * w) -
-              (same ? 1.6 - 1.1 * w : 0) +
+              (same ? 1.6 - 1.1 * w : 0) -
+              sl * (style + (tag === 'double' ? 1.4 : 0)) +
               (hash(lx * 3.1, T.id + decisions) - 0.5) * 0.35;
             out.push({ score, tag, build: () => [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), ...built] });
             break; // one speed per (xt, lx) is enough
@@ -580,7 +609,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         // the top (a full-speed run-up crested at 9 u/s and drifted 1.1 u over the lip for half a second).
         const wp = Math.max(pc.vy + 2, Math.sqrt(Math.max(0, 2 * WALL_G * (Wl.top + 0.08 - pc.y)) + POP_VY * POP_VY));
         // (recovery catches the lip and mantles where it can: hands on stone, no pop through the air)
-        const mantle = w < 0.4 && !thin && reachTop > Wl.top - 1.05;
+        const mantle = (w < 0.4 || sl > SLOP_ON) && !thin && reachTop > Wl.top - 1.05;
         if (reachTop > Wl.top + 0.35 && wp <= wv * 1.15 && !mantle) {
           // Run up the face and pop over the lip (onto it, or clean over it).
           const disc = wp * wp - 2 * WALL_G * (Wl.top + 0.08 - pc.y);
@@ -589,7 +618,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           for (const pvx of [clamp(va * 0.85, 4.5, 8), 3.2]) {
             const hit = sweep(near, fx - HALF, Wl.top + 0.08, pvx, vyTop, GRAV, 1.5);
             if (!hit || hit.type !== 'top' || hit.x < fx + 0.3 || hit.t > AIR_HARD) continue;
-            const kick = w > 0.45 && hit.t > 0.32 ? TAU : 0;
+            const kick = w > 0.45 && hit.t > 0.32 && sl <= SLOP_ON ? TAU : 0;
             built.push({ move: 'wallrun', kind: 'wall', dur: tw, x0: fx - HALF, y0: pc.y, vx: 0, vy: wp, g: WALL_G, spin0: 0, spin1: 0 });
             built.push({ move: 'walljump', kind: 'air', dur: hit.t, x0: fx - HALF, y0: Wl.top + 0.08, vx: pvx, vy: vyTop, g: GRAV, spin0: 0, spin1: kick, sa: 0.1, sb: 0.9 });
             built.push(...finishOn([], hit, pvx, vyTop - GRAV * hit.t));
@@ -603,8 +632,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           const disc = Math.max(0, wv * wv - 2 * WALL_G * (yl - pc.y));
           const tw = Math.max(0.05, (wv - Math.sqrt(disc)) / WALL_G);
           built.push({ move: 'wallrun', kind: 'wall', dur: tw, x0: fx - HALF, y0: pc.y, vx: 0, vy: wv, g: WALL_G, spin0: 0, spin1: 0 });
-          built.push({ move: 'ledge', kind: 'ledge', dur: 0.2, x0: fx - HALF, y0: yl, x1: fx + 0.45, y1: Wl.top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
-          built.push(openRun(Wl, fx + 0.45, Math.max(4, va * 0.7)));
+          const scramble = sl > SLOP_ON;
+          built.push({ move: 'ledge', kind: 'ledge', dur: 0.2 + 0.12 * sl, x0: fx - HALF, y0: yl, x1: fx + 0.45, y1: Wl.top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0, ...(scramble ? { slop: 'scramble' as const } : {}) });
+          built.push(openRun(Wl, fx + 0.45, Math.max(4, va * (0.7 - 0.15 * sl))));
           tag = 'ledge';
         }
         if (!tag) continue;
@@ -617,6 +647,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           recent(tag) -
           runPenalty(xt) -
           hang(popAir, 0, 0) +
+          sl * (tag === 'wallrun' ? -1.6 : 0.9) +
           (hash(fx, xt) - 0.5) * 0.3;
         out.push({ score, tag, build: () => built });
         break;
@@ -684,13 +715,13 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         built.push({ move: 'jump', kind: 'air', dur: tc, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
         const sdt = 1 / 90;
         built.push({ move: 'swing', kind: 'swing', dur: (b.th.length - 1) * sdt, x0: cx, y0: cy, vx: 0, vy: 0, g: 0, ax: f.x, ay: f.y, r, th: b.th, sdt, spin0: 0, spin1: 0 });
-        const flips = w > 0.35 && b.hit.t > 0.45 ? 1 : 0;
+        const flips = w > 0.35 && b.hit.t > 0.45 && sl <= SLOP_ON ? 1 : 0;
         const rs = -b.rel * 0.9;
         built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: b.hit.t, x0: f.x + r * Math.sin(b.rel), y0: f.y - r * Math.cos(b.rel), vx: b.rvx, vy: b.rvy, g: GRAV, spin0: rs, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85 });
         built.push(...finishOn([], b.hit, b.rvx, b.rvy - GRAV * b.hit.t));
         const air = tc + b.hit.t;
         const score =
-          heightScore(b.hit.y, y0) + 0.2 + 2.1 * w - (tc + b.hit.t + b.th.length / 90) * AIR_COST * (1 - w) - recent('swing') - runPenalty(xt) + 0.3 + engage(xt, b.hit.x, b.hit.y) - Math.max(0, b.hit.t - AIR_SOFT) * 3 - (air > AIR_HARD + 0.8 ? 4 : 0);
+          heightScore(b.hit.y, y0) + 0.2 + 2.1 * w - (tc + b.hit.t + b.th.length / 90) * AIR_COST * (1 - w) - recent('swing') - runPenalty(xt) + 0.3 + engage(xt, b.hit.x, b.hit.y) - Math.max(0, b.hit.t - AIR_SOFT) * 3 - (air > AIR_HARD + 0.8 ? 4 : 0) - sl * 2.2;
         out.push({ score, tag: 'swing', build: () => built });
         break;
       }
@@ -795,8 +826,49 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
         built.push(groundSeg(move, surf, xt, v, dur, spin, false, undefined, ga.chain.slice(ga.chain.indexOf(surf))));
         built.push(openRun(surf, xt + len, v, ga.chain.slice(ga.chain.indexOf(surf))));
-        const score = 0.1 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + engage(xt + len, xt + len, topAt(surf, xt + len)) + (hash(xt, 11) - 0.5) * 0.2;
+        const score = 0.1 + 0.35 * w - recent(move) * 1.5 - runPenalty(xt) + engage(xt + len, xt + len, topAt(surf, xt + len)) + (hash(xt, 11) - 0.5) * 0.2 - sl * 1.2;
         out.push({ score, tag: move, build: () => built });
+      }
+    }
+
+    // 8) Option C, off cue: a jump that comes up short of a higher lip (feet against the face, hands on the edge) and
+    //    a scramble up over it; and a trip on open ground. Only while the rider is off the cue.
+    if (sl > SLOP_ON) {
+      for (const T of near) {
+        if (T.x0 < xa + 1.4 || T.x0 > Math.min(edge + 3.2, xa + 9) || T.x1 - T.x0 < 1) continue;
+        const top = topAt(T, T.x0);
+        const xt = Math.min(edge, T.x0 - HALF - 1.1 - 0.6 * hash(T.id, decisions));
+        if (xt < xa + 0.05) continue;
+        const y0 = yAt(xt);
+        if (top - y0 < 0.55 || top - y0 > 2.6) continue;
+        const fx = T.x0 - HALF;
+        const vx = clamp(va * 0.85, JUMP_VX_MIN, 9);
+        // Aim the feet 0.5 u under the lip: he reaches the face low, catches the edge and hauls himself up.
+        const vy = launchVy(fx - xt, top - 0.5 - y0, vx, GRAV);
+        if (vy < 2.4 || vy > JUMP_V) continue;
+        const hit = sweep(near, xt, y0 + 0.001, vx, vy, GRAV, 1.2, BODY, 1e-4, ga.chain);
+        if (!hit || hit.type !== 'face' || hit.solid !== T) continue;
+        const hy = arcAt(xt, y0, vx, vy, GRAV, hit.t).y;
+        if (hy > top - 0.25 || hy < top - 1.05) continue;
+        const x1 = Math.min(T.x1 - HALF, T.x0 + 0.45);
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+        built.push({ move: 'jump', kind: 'air', dur: hit.t, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0, slop: 'flail' });
+        built.push({ move: 'ledge', kind: 'ledge', dur: 0.26 + 0.14 * sl, x0: fx, y0: hy, x1, y1: top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0, slop: 'scramble' });
+        built.push(openRun(T, x1, Math.max(3, va * 0.5)));
+        out.push({ score: 0.6 + 1.6 * sl - (now - shortAt < SHORT_EVERY ? 3 : 0) - runPenalty(xt) + heightScore(top, y0) * 0.3 + engage(xt, x1, top), tag: 'short', build: () => built });
+        break;
+      }
+      const lastTrip = history.lastIndexOf('trip');
+      const xt = Math.min(edge, xa + 0.3 + 0.7 * hash(xa, decisions + 5));
+      const v = Math.max(3, va * 0.55);
+      if (xt + v * STUMBLE_S < edge - 1 && !(ga.blocker && xt + v * STUMBLE_S > ga.blocker.solid.x0 - HALF - 1.2)) {
+        const surf = surfAt(ga.chain, xt);
+        const trip = groundSeg('land', surf, xt, v, STUMBLE_S, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(surf)));
+        trip.slop = 'stumble';
+        const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain), trip];
+        built.push(openRun(surf, xt + v * STUMBLE_S, Math.max(3, va * 0.6), ga.chain.slice(ga.chain.indexOf(surf))));
+        const since = now - tripAt;
+        out.push({ score: 0.4 + 1.3 * sl - (since < STUMBLE_EVERY ? 3 : 0) - (lastTrip >= history.length - 2 && lastTrip >= 0 ? 2 : 0) + engage(xt, xt, yAt(xt)), tag: 'trip', build: () => built });
       }
     }
 
@@ -970,6 +1042,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     }
     stuckS = 0;
     history.push(best?.tag ?? 'rescue');
+    if (best?.tag === 'trip') tripAt = now;
+    if (best?.tag === 'short') shortAt = now;
     if (history.length > 6) history.shift();
     // The first built seg replaces the open run (same surface/start, now with an end).
     const head = built[0];
@@ -1124,6 +1198,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const grounded = s.kind === 'ground';
     // Lean: forward with speed on the ground, into the slope, back on a hard landing.
     leanTarget = grounded ? clamp(e.vx / 40, -0.1, 0.32) + (move === 'land' ? -0.15 : 0) : clamp(e.vy / 60, -0.25, 0.2);
+    // Option C: a trip pitches him forward and he catches himself; a heavy landing buckles back.
+    const sl = slop();
+    if (s.slop === 'stumble') leanTarget = s.dur > 0.25 ? 0.75 * Math.sin(Math.PI * clamp(e.u * 1.15, 0, 1)) - 0.1 : -0.3;
+    let spin = e.spin % TAU;
+    if (s.slop === 'flail') spin += 0.2 * sl * Math.sin(tau * 21) * Math.min(1, tau * 6);
     let next: HeroPose['next'];
     if (segs[1]) {
       const inS = Math.max(0, startOf(1) - now);
@@ -1141,8 +1220,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       moveS,
       grounded,
       lean,
-      spin: e.spin % TAU,
+      spin,
       ...(next ? { next } : {}),
+      ...(s.slop ? { slop: { kind: s.slop, k: sl } } : {}),
     };
     return last;
   }
@@ -1306,7 +1386,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     ]) {
       const hit = sweep(near, cur.x, cur.y + 0.001, vx, vy, GRAV, 1.6);
       if (!hit || hit.type !== 'top') continue;
-      const out: Seg[] = [{ move: 'fall', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx, vy, g: GRAV, spin0: 0, spin1: -TAU, sa: 0, sb: 1 }];
+      const out: Seg[] = [{ move: 'fall', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx, vy, g: GRAV, spin0: 0, spin1: -TAU, sa: 0, sb: 1, slop: 'clipped' }];
       out.push(groundSeg('roll', hit.solid, hit.x, Math.min(2, Math.max(0, hit.solid.x1 - HALF - hit.x) / 0.3), 0.3, 0));
       out.push(openRun(hit.solid, Math.min(hit.solid.x1, hit.x + 0.6), 2));
       splice(out);

@@ -6,7 +6,7 @@ import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
-import { createDirector, heldBoss } from '../render/run/director';
+import { createDirector, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
 import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
@@ -21,9 +21,9 @@ const bodyOf = (m: HeroPose['move']) =>
   m === 'slide' || m === 'roll' ? 0.42 : m === 'flip' || m === 'double' || m === 'ledge' ? 0.55 : m === 'run' || m === 'sprint' || m === 'wallrun' ? 0.8 : 0.7;
 
 /** Drive the choreographer like the director does at a steady sim speed. */
-function ride(theme: SetPieceId, intensity: number, speed: number, seconds: number, seed = 7, boss?: string) {
+function ride(theme: SetPieceId, intensity: number, speed: number, seconds: number, seed = 7, boss?: string, slop = 0, debug?: (m: string) => void) {
   const level = createLevel(seed, [{ index: 0, theme, ...(boss ? { boss } : {}) }]);
-  const c = createChoreo(level);
+  const c = createChoreo(level, debug);
   const poses: HeroPose[] = [];
   let t = 0,
     nominal = 10;
@@ -31,7 +31,7 @@ function ride(theme: SetPieceId, intensity: number, speed: number, seconds: numb
   for (let i = 0; i < seconds * 60; i++) {
     t += 1 / 60;
     nominal += speed / 60;
-    poses.push({ ...c.step(t, { nominal, speed, intensity }) });
+    poses.push({ ...c.step(t, { nominal, speed, intensity, slop }) });
   }
   return { level, poses, nominal, ms: (performance.now() - t0) / (seconds * 60) };
 }
@@ -63,6 +63,53 @@ describe('RIPCORD run: level', () => {
         expect(new Set([...tiers(i), ...tiers(i + 1)]).size, `${theme} rooms ${i}-${i + 1}`).toBeGreaterThanOrEqual(3);
       }
     }
+  });
+});
+
+describe('RIPCORD run: option C (off cue the speedrun degrades)', () => {
+  it('slop builds within a second off the cue, never inside the settle grace or at a standstill, and drains on cue', () => {
+    const cue = (on: boolean, settling = false, moving = true) => ({ kind: 'threshold' as const, on, moving, settling });
+    let st = { off: 0, slop: 0 };
+    for (let i = 0; i < 30; i++) st = slopStep(st, cue(false), 1 / 30);
+    expect(SLOP_DELAY + SLOP_RAMP).toBeLessThanOrEqual(1);
+    expect(st.slop).toBe(1);
+    // positive baseline above; the grace and a standstill never build any
+    let g = { off: 0, slop: 0 };
+    for (let i = 0; i < 90; i++) g = slopStep(g, cue(false, true), 1 / 30);
+    expect(g.slop).toBe(0);
+    for (let i = 0; i < 90; i++) g = slopStep(g, cue(false, false, false), 1 / 30);
+    expect(g.slop).toBe(0);
+    for (let i = 0; i < 15; i++) st = slopStep(st, cue(true), 1 / 30);
+    expect(st.slop).toBe(0);
+  });
+
+  it('off cue: no flips, doubles, wall pops or swings; trips, heavy landings and short jumps that scramble up a lip', () => {
+    const kinds = new Map<string, number>();
+    let clean = 0,
+      sloppy = 0;
+    const hauls: string[] = [];
+    for (const theme of THEMES) {
+      const on = ride(theme, 0.9, 8.5, 40);
+      const off = ride(theme, 0.9 * 0.75, 8.5, 40, 7, undefined, 1, (m) => m.startsWith('unstick') && hauls.push(`${theme} ${m}`));
+      const showy = (p: HeroPose) => p.move === 'flip' || p.move === 'double' || p.move === 'swing' || p.move === 'walljump' || (p.move !== 'roll' && Math.abs(p.spin) > 1.2);
+      clean += on.poses.filter(showy).length;
+      sloppy += off.poses.filter(showy).length;
+      expect(off.poses.filter((p) => p.move === 'flip').length, theme).toBe(0);
+      for (const p of off.poses) {
+        if (p.slop) kinds.set(p.slop.kind, (kinds.get(p.slop.kind) ?? 0) + 1);
+        const hit = inside(off.level.solids(p.x - 1, p.x + 1), p.x, p.y + 0.002, bodyOf(p.move), 0.09, p.grounded ? 0.3 : 0);
+        expect(hit, `${theme} off cue at ${p.x.toFixed(2)},${p.y.toFixed(2)} ${p.move}`).toBeNull();
+      }
+      // still keeps up with the sim (degraded, not stopped)
+      expect(Math.abs(off.poses[off.poses.length - 1].x - off.nominal), theme).toBeLessThan(25);
+    }
+    expect(clean).toBeGreaterThan(200);
+    // (a double or a swing stays when a chasm needs one: a fraction of the speedrun's flourishes)
+    expect(sloppy).toBeLessThan(clean * 0.25);
+    expect(kinds.get('stumble') ?? 0).toBeGreaterThan(60);
+    expect(kinds.get('scramble') ?? 0).toBeGreaterThan(30);
+    expect(kinds.get('flail') ?? 0).toBeGreaterThan(60);
+    expect(hauls).toEqual([]);
   });
 });
 

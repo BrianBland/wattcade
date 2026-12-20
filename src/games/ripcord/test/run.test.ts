@@ -1044,13 +1044,15 @@ describe('RIPCORD run: boss attacks staged (v4)', () => {
     for (const e of seen) expect(e.windup, `${e.kind} #${e.n} telegraphed`).toBeGreaterThan(10);
     // the wave's strip runs from the boss's front to a stride behind him
     for (const e of stomps) expect(e.strip!.x1).toBeLessThan(e.strip!.hx);
-    // Clear at the slam: off the ground or rolling low (mid-traversal counts: he is already out of its way).
-    const clear = (e: Seen) => !e.atHit!.grounded || e.atHit!.move === 'roll';
-    expect(stomps.filter(clear).length / stomps.length).toBeGreaterThanOrEqual(0.66);
-    expect(volleys.filter(clear).length / volleys.length).toBeGreaterThanOrEqual(0.66);
+    // Clear at the slam: off the ground over a wave; off the ground, rolling or sliding under a volley (mid-traversal
+    // counts: he is already out of its way).
+    const over = (e: Seen) => !e.atHit!.grounded;
+    const under = (e: Seen) => over(e) || e.atHit!.move === 'roll' || e.atHit!.move === 'slide';
+    expect(stomps.filter(over).length / stomps.length).toBeGreaterThanOrEqual(0.66);
+    expect(volleys.filter(under).length / volleys.length).toBeGreaterThanOrEqual(0.66);
     // positive baselines: the answers themselves fire (a hop into a stomp, a roll under a volley)
     expect(stomps.some((e) => e.atHit!.move === 'jump')).toBe(true);
-    expect(volleys.some((e) => e.atHit!.move === 'roll')).toBe(true);
+    expect(volleys.some((e) => e.atHit!.move === 'roll' || e.atHit!.move === 'slide')).toBe(true);
     // the slam kicks the camera
     expect(Math.max(...stomps.map((e) => e.kick))).toBeGreaterThan(1);
   });

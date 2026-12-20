@@ -369,8 +369,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // off cue he runs on into it and the sim's `hurt` clips him (the knock below).
       const atk = bossOn && !dying && !s.stakes?.dying ? s.boss?.attack : null;
       const answer = atk ? DODGE[atk.kind] : null;
-      if (atk && answer && dodged !== atk.n && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) {
-        // (already in the air or mid-move: he tries again next frame, up to the slam)
+      // (each frame up to the slam while he is not yet clear: mid-move he tries again, and a strike that re-plans over
+      // the answer gets it back)
+      const cp = choreo.pose();
+      const clear = !cp.grounded || (answer === 'roll' && (cp.move === 'roll' || cp.move === 'slide'));
+      if (atk && answer && !clear && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) {
         if (choreo.dodge(answer)) dodged = atk.n;
       }
       const hero = choreo.step(pt, {

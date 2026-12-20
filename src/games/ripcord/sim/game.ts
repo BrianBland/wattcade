@@ -144,8 +144,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     freeSpinS = num('freeSpinS', 0.75, 0.4, 1.4, 0.05),
     // The free respin can wait for the burn (Deck's BURN_S 0.45) or the fusing soul's arrival (FUSE_MERGE_S 0.26)
     // on the still window. Off (0) until Run's boss-slam dodges stop leaning on seed-7 timing (see NOTES).
-    respinBurnS = num('respinBurnS', 0, 0, 1, 0.05),
-    respinFuseS = num('respinFuseS', 0, 0, 1, 0.02),
+    respinBurnS = num('respinBurnS', 0.45, 0, 1, 0.05),
+    respinFuseS = num('respinFuseS', 0.26, 0, 1, 0.02),
     burnChain = num('burnChain', 0, 0, 1, 1);
   // The Maw devour family: heal per devour, gorge stacks (sustain soul; Stakes owns health).
   const devourHeal = num('devourHeal', 0.008, 0, 0.05, 0.001),

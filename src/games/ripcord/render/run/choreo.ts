@@ -131,8 +131,9 @@ export interface Choreo {
   attack(id: number, at: number, x: number, y: number, weight: number): Move | null;
   /** Thrown back by a foe. */
   knock(): void;
-  /** Clear a boss's slam from open ground: a hop over a ground wave (peaking ~0.27 s on) or a low forward roll.
-   *  Returns false when he is not on open ground (airborne, mid-mantle) or the hop has nowhere to land. */
+  /** Clear a boss's slam from a run, a dash or a slide: a hop over a ground wave (peaking ~0.27 s on) or a low
+   *  forward roll (a slide already is one). Returns false when he is airborne or mid-move, or the hop has nowhere
+   *  to land. */
   dodge(kind: 'hop' | 'roll'): boolean;
   /** Start over at x (cold start or seek). */
   reset(t: number, x: number, speed: number): void;
@@ -1413,7 +1414,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   function dodge(kind: 'hop' | 'roll'): boolean {
     const cur = poseAt();
     const s = segs[0];
-    if (!cur.grounded || !s || s.kind !== 'ground' || s.move !== 'run') return false;
+    // (from a run, a dash or a slide: a slide is already under a volley)
+    if (!cur.grounded || !s || s.kind !== 'ground' || (s.move !== 'run' && s.move !== 'dash' && s.move !== 'slide')) return false;
+    if (kind === 'roll' && s.move === 'slide') return true;
     const v = clamp(Math.abs(gv), 3, 9);
     if (kind === 'roll') {
       const surf = surfIn(s.chain ?? [s.surf!], cur.x);

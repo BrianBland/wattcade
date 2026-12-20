@@ -141,7 +141,7 @@ describe('RIPCORD souls: in a ride', () => {
     expect(states.some((st) => st.reels.some((r) => r?.burn && r.stop > st.t))).toBe(true);
     expect(states.some((st) => st.fx.some((f) => f.kind === 'burn'))).toBe(true);
   });
-  it('respinBurnS holds a burn\'s free respins still on the window first (off by default)', () => {
+  it('respinBurnS holds a burn\'s free respins still on the window first (0.45 s by default)', () => {
     const firstFree = (delay?: number) => {
       const events: Array<{ type: string; t: number }> = [];
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 12, autopilot: 'triples' }, onEmit: (e) => events.push(e) });
@@ -156,8 +156,9 @@ describe('RIPCORD souls: in a ride', () => {
       }
       throw new Error('no burn');
     };
-    // Baseline: the respin starts at the landing.
-    expect(firstFree().lag).toBeCloseTo(0, 6);
+    // Baseline: at 0 the respin starts at the landing.
+    expect(firstFree(0).lag).toBeCloseTo(0, 6);
+    expect(firstFree().lag).toBeCloseTo(0.45, 6);
     const held = firstFree(0.45);
     expect(held.lag).toBeCloseTo(0.45, 6);
     expect(held.t).toBeLessThan(held.start);

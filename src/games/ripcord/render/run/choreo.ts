@@ -23,6 +23,7 @@ import {
   SLIDE_H,
   WALL_G,
   WALL_V,
+  LIFT,
 } from './tune';
 
 const TAU = Math.PI * 2;
@@ -34,12 +35,14 @@ const ENGAGE_AT = 1.3;
  *  beat comes down onto something within about 0.6 s. */
 const AIR_SOFT = 0.42,
   AIR_HARD = 0.62;
+/** Least ground time (s) between a landing and the next take-off (v5b). */
+const TOUCH_S = 0.07;
 /** Score cost per second of air on every jump (× 1.6 in recovery, × 1 in work). */
 const AIR_COST = 2.6;
 /** A wall-run crests the lip this fast (u/s): enough to pop onto the top, not to sail over it. */
-const POP_VY = 4.6;
+const POP_VY = 4.6 * LIFT;
 /** Chain swings: the pendulum's gravity (× GRAV: a quick sweep, not a lazy hang), the longest release flight (s). */
-export const SWING_G = 2.3,
+export const SWING_G = 2.3 / LIFT,
   SWING_REL = 0.62;
 /** Option C: past this much slop the flourishes stop and the blunders start. */
 const SLOP_ON = 0.3;
@@ -452,7 +455,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     };
     /** Dead air: long hangs and high arcs over nothing cost (more in recovery, where the run should flow). */
     const hang = (air: number, apex: number, base: number) =>
-      Math.max(0, air - AIR_SOFT + 0.12 * (1 - w)) * (4 + 4 * (1 - w)) + Math.max(0, apex - base - 1.8) * 1.4 + (air > AIR_HARD ? 5 : 0);
+      Math.max(0, air - AIR_SOFT + 0.12 * (1 - w)) * (4 + 4 * (1 - w)) + Math.max(0, apex - base - 1.8 * LIFT) * 1.4 + (air > AIR_HARD ? 5 : 0);
     // Work takes the high line; recovery hugs the ground: a climb there costs (it is air, then more air to come
     // back down).
     const heightScore = (ly: number, y0: number) => {
@@ -460,9 +463,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       return (d > 0 ? d * (1.05 * w - 0.4) : d * 0.22) + ((ly - ref) / TIER) * 0.05;
     };
     const takeoffs: number[] = [];
+    // (a foot down before the next take-off: a touch-and-go off a short top read as one long drift)
+    const plant0 = xa + Math.max(0.02, TOUCH_S * va);
     for (const back of [0, 0.7, 1.6, 2.8, 4.2]) {
       const xt = edge - back;
-      if (xt >= xa + 0.02) takeoffs.push(xt);
+      if (xt >= plant0) takeoffs.push(xt);
     }
     if (!takeoffs.length) takeoffs.push(edge > xa ? Math.max(xa + 0.05, edge) : xa);
 
@@ -504,7 +509,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
             let tag = 'jump',
               air = T1,
               flips = 0;
-            if (vy >= 2.6 && vy <= JUMP_V) {
+            if (vy >= 2.6 * LIFT && vy <= JUMP_V) {
               const skip = same ? undefined : ga.chain;
               let jv = vy;
               let hit = sweep(near, xt, y0 + 0.001, vx, jv, GRAV, T1 + 0.05, BODY, 1e-4, skip);
@@ -530,7 +535,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               const T2 = (lx - p.x) / vx;
               if (T2 < 0.2) continue;
               const vy2 = launchVy(lx - p.x, ly - p.y, vx, GRAV);
-              if (vy2 < 2.3 || vy2 > DOUBLE_V) continue;
+              if (vy2 < 2.3 * LIFT || vy2 > DOUBLE_V) continue;
               const h1 = sweep(near, xt, y0 + 0.001, vx, JUMP_V, GRAV, at);
               if (h1) continue;
               const hit = sweep(near, p.x, p.y, vx, vy2, GRAV, T2 + 0.05);
@@ -599,7 +604,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       for (const xt of xts) {
         const y0 = yAt(xt);
         const vx = clamp(va, 5, 10);
-        const vy = 9.9;
+        const vy = 9.9 * LIFT;
         const tc = (fx - HALF - xt) / vx;
         const atWall = tc < 0.035;
         const pc = atWall ? { x: xt, y: y0, vx: 0, vy: WALL_V - 2 } : arcAt(xt, y0, vx, vy, GRAV, tc);
@@ -739,7 +744,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // 4) Walk or hop off the edge onto whatever is below.
     if (!ga.blocker) {
       const y0 = yAt(edge);
-      for (const vy of [0, 5.2]) {
+      for (const vy of [0, 5.2 * LIFT]) {
         const vx = Math.max(4, va);
         const hit = sweep(near, edge, y0 + 0.001, vx, vy, GRAV, 2.5, BODY, 1e-4, ga.chain);
         if (!hit || hit.type !== 'top') continue;
@@ -905,9 +910,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const near = solidsNear(run.x0 - 2, run.x0 + 24);
     for (const xt of [Math.max(run.x0, ga.edge), run.x0]) {
       const y0 = topAt(surfAt(ga.chain, xt), xt);
-      for (const vy1 of [JUMP_V, 9, 6])
+      for (const vy1 of [JUMP_V, 9 * LIFT, 6 * LIFT])
         for (const vx of [7, 9, 5, 11, 3.5, 13, 2])
-          for (const vy2 of [0, DOUBLE_V, 7]) {
+          for (const vy2 of [0, DOUBLE_V, 7 * LIFT]) {
             const out: Seg[] = [groundSeg('run', S, run.x0, vx, 0, 0, true, xt, ga.chain)];
             let hit: Hit | null;
             if (!vy2) {
@@ -1372,7 +1377,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // Air intercept: one impulse onto a ballistic arc that reaches the victim on time.
     const ix = (target.x - cur.x) / tau;
     const iy = (target.y + 0.15 - cur.y + (GRAV * tau * tau) / 2) / tau;
-    if (Math.abs(ix) > 20 || iy > JUMP_V + 1 || iy < -26) return null;
+    if (Math.abs(ix) > 20 || iy > JUMP_V + 1 || iy < -26 * LIFT) return null;
     const hit = sweep(near, cur.x, cur.y + 0.001, ix, iy, GRAV, tau + 1.2);
     if (hit && hit.t < tau - 0.04 && !(hit.type === 'top' && hit.t > tau * 0.7)) return null;
     let move: Move = iy < -3 ? (Math.abs(ix) < 4 && cur.y - fy > 1.5 ? 'plunge' : 'dive') : cur.grounded ? 'jump' : iy > 2 ? 'double' : 'dash';
@@ -1397,9 +1402,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     const cur = poseAt();
     const near = solidsNear(cur.x - 6, cur.x + 4);
     for (const [vx, vy] of [
-      [-3.5, 8.1],
-      [-1.5, 5.8],
-      [0, 4.65],
+      [-3.5, 8.1 * LIFT],
+      [-1.5, 5.8 * LIFT],
+      [0, 4.65 * LIFT],
     ]) {
       const hit = sweep(near, cur.x, cur.y + 0.001, vx, vy, GRAV, 1.6);
       if (!hit || hit.type !== 'top') continue;

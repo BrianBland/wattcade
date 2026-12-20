@@ -13,19 +13,22 @@ export const worldX = (travel: number, q: number) => (travel + q) * U;
 /** Where the sim says the drawn hero is (u). */
 export const nominalX = (travel: number) => worldX(travel, HERO_Q);
 
+/** Vertical scale of every arc (v5b): gravity and the take-off impulses both × LIFT, so each leap rises LIFT× higher
+ *  in the same air time (the wider camera has the room; no more float). */
+export const LIFT = 1.3;
 /** Gravity (u/s²). Every air move uses it; dives and double jumps are impulses, never a second gravity. Heavy, so
  *  arcs rise fast and drop fast (34 read as drifting, iter3 #8); the impulses keep the same apex heights. */
-export const GRAV = 46;
-/** Strongest single jump take-off (u/s): apex ≈ 2.1 u in 0.3 s. */
-export const JUMP_V = 13.9;
-/** Double-jump impulse (u/s): ≈ +1.6 u. */
-export const DOUBLE_V = 12.2;
+export const GRAV = 46 * LIFT;
+/** Strongest single jump take-off (u/s): apex ≈ 2.1 × LIFT u in 0.3 s. */
+export const JUMP_V = 13.9 * LIFT;
+/** Double-jump impulse (u/s): ≈ +1.6 × LIFT u. */
+export const DOUBLE_V = 12.2 * LIFT;
 /** Running take-off speed range (u/s) the planner may use for a jump. */
 export const JUMP_VX_MIN = 5;
 export const JUMP_VX_MAX = 13.5;
 /** Wall-run: initial climb speed and the wall's own deceleration. */
-export const WALL_V = 10.5;
-export const WALL_G = 17;
+export const WALL_V = 10.5 * LIFT;
+export const WALL_G = 17 * LIFT;
 
 /** The drawn hero is this many world units tall (v4: 1.25× the old 1 u, and the camera 1.2× closer, so he reads
  *  1.5× bigger than v3-iter4 at 2–3 m). Foes, props and the level keep their sizes: he out-scales the rank and file.

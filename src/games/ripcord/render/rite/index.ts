@@ -17,6 +17,7 @@
 // world on a heavy contact instead of running through it.
 import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
+import { setBladeFrom } from '../rig/heroBlade';
 import { deathAt as bladeDeathAt } from '../run/strikes';
 import type { Strike, StrikeKind } from '../run/types';
 import { animKick } from '../paint/solids';
@@ -40,6 +41,8 @@ export type RiteState = {
   pending: boolean;
   /** A sacrifice spinning up (the Afterimage's plates bake during it, not on the cut's frame). */
   jackpot?: { strength: number; lead: string } | null;
+  /** The hand: its form and glow souls drive the hero's blade (rig/heroBlade.ts `bladeOf`). */
+  hand?: { form?: unknown; glow?: unknown; lead?: unknown; partner?: unknown; count?: number; name?: string } | null;
 };
 type Death = { at: number; strike: Strike };
 
@@ -237,6 +240,8 @@ export function createRite(): Rite {
       lastFx = s.fx.reduce((mx, f) => (t - f.at < FINISHER_S ? Math.min(mx, f.id - 1) : mx), lastFx);
     }
     lastT = t;
+    // The blade wears the hand (Rite is the per-frame reader of the sim state the rig needs).
+    setBladeFrom(s);
     // Foes that left the sim list wait briefly to be claimed by a kill fx.
     const cur = new Map<number, { kind: string; x: number }>();
     for (const e of s.enemies) if ((e.hp === undefined || e.hp > 0) && !e.ally) cur.set(e.id, { kind: e.kind, x: e.x });

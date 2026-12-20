@@ -1,5 +1,6 @@
-// RIPCORD v3 hero cutout sprites (owner: Blade). The atlas (tools/ripcord-art/hero.py) holds every part at MASTER px per
-// world unit with soft alpha. Each part is rotated at master resolution, box-filtered down to the stage's `u` art px per
+// RIPCORD v4 hero cutout sprites (owner: Blade). The atlas (tools/ripcord-art/hero.py) holds every part at MASTER px per
+// world unit with soft alpha: the canon body (hood and skull mask, coat, coat tails, sleeves, skeletal legs) and the
+// swords (the cleaver and the four soul forms, the Maw in three jaw states). Each part is rotated at master resolution, box-filtered down to the stage's `u` art px per
 // unit, thresholded to hard pixel-art edges and snapped to the hero palette, once per (part, angle bucket, shade), and
 // cached as plain pixels the compositor blits. Renderer-only (canvas).
 import heroUrl from './art/hero.png';
@@ -7,19 +8,23 @@ import meta from './art/hero.json';
 
 export type PartName = keyof typeof meta.parts;
 export type Sprite = { w: number; h: number; /** pivot position inside the sprite (art px, fractional) */ ox: number; oy: number; px: Uint32Array };
-/** 0 near (lit), 1 far (in shadow, pushed back), 2 the cape's crimson lining (its inner layer: the charcoal turned
- *  to the lining ramp band for band, so the inside of the cape shows as one red mass under the dark outer layer). */
+/** 0 near (lit), 1 far (in shadow, pushed back), 2 the coat's crimson lining (its inner layer: the black turned to the
+ *  lining ramp band for band, so the inside of the coat shows as one red mass under the dark outer layer). */
 export type Shade = 0 | 1 | 2;
 
 const TAU = Math.PI * 2;
-/** Angle buckets per part: the long sword needs fine steps, the halo spins in clicks. */
-const BUCKETS: Partial<Record<PartName, number>> = { sword: 192, halo: 48, tailA: 48, tailB: 48 };
+/** Every sword sprite: the resting cleaver and the soul forms (render/rig/heroBlade.ts picks one per frame). */
+export const SWORDS = ['sword', 'swordMaw0', 'swordMaw1', 'swordMaw2', 'swordBlood', 'swordVolt', 'swordSiren'] as const;
+export type SwordPart = (typeof SWORDS)[number];
+const isSword = (n: string): n is SwordPart => (SWORDS as readonly string[]).includes(n);
+/** The body and the resting cleaver: what `warm()` builds up front (forms warm on first use, `warmPart`). */
+const BODY = (Object.keys(meta.parts) as PartName[]).filter((n) => !isSword(n) || n === 'sword');
+/** Angle buckets per part: the long swords need fine steps. */
+const BUCKETS: Partial<Record<PartName, number>> = { tailA: 48, tailB: 48 };
+const SWORD_BUCKETS = 192;
 const DEFAULT_BUCKETS = 64;
 /** The rotation pivot of each part (the joint it hangs from). */
-const PIVOT: Record<PartName, string> = {
-  sword: 'grip', torso: 'hip', hood: 'neck', tailA: 'root', tailB: 'root', halo: 'c', chain: 'a',
-  legAU: 'a', legAL: 'a', legBU: 'a', legBL: 'a', armAU: 'a', armAF: 'a', armBU: 'a', armBF: 'a',
-};
+const pivotOf = (n: PartName) => (isSword(n) ? 'grip' : n === 'torso' ? 'hip' : n === 'hood' ? 'neck' : n.startsWith('tail') ? 'root' : 'a');
 /** Alpha kept as opaque after the box filter (a little under half keeps tatters, spikes and chain links). */
 const ALPHA_CUT = 0.42;
 
@@ -34,6 +39,7 @@ export function restAngle(name: PartName): number {
   const p = parts[name].pivots;
   if (p.a && p.b) return Math.atan2(p.b[1] - p.a[1], p.b[0] - p.a[0]);
   if (name === 'hood') return Math.atan2(p.tip[1] - p.neck[1], p.tip[0] - p.neck[0]);
+  if (isSword(name)) return 0;
   if (name === 'torso') return Math.atan2(p.neck[1] - p.hip[1], p.neck[0] - p.hip[0]);
   if (name === 'tailA' || name === 'tailB') return Math.atan2(p.end[1] - p.root[1], p.end[0] - p.root[0]);
   return 0;
@@ -58,15 +64,17 @@ export class HeroAtlas {
   u = 0;
 
   constructor() {
-    // Far-side parts: each palette colour mapped to a darker, cooler one from the same palette.
-    this.far = this.pal.map(([r, g, b]) => this.nearestIndex(r * 0.55 + 18, g * 0.5 + 10, b * 0.6 + 26));
-    // Lining: coat, iron and plate bands take the crimson band of the same rank (the top band one step down: the
-    // inside of the cape is never the brightest red); lining and gold stay; anything else goes to the far shade.
+    // Far-side parts: each colour one band down its own material's ramp (two for the pale bone), so the far limbs sit
+    // back without changing material (a muddy average never turns into the glow marker or the eyes).
     const ramps = meta.ramps as Record<string, string[]>;
     const at = (h: string) => meta.palette.indexOf(h);
+    this.far = this.pal.map((_, i) => i);
+    for (const [m, ramp] of Object.entries(ramps)) ramp.forEach((h, b) => (this.far[at(h)] = at(ramp[Math.max(0, b - (m === 'bone' ? 2 : 1))])));
+    // Lining: coat and iron bands take the crimson band of the same rank (the top band one step down: the inside of
+    // the coat is never the brightest red); everything else goes to the far shade.
     this.lining = this.far.slice();
-    for (const m of ['coat', 'iron', 'plate']) ramps[m].forEach((h, b) => (this.lining[at(h)] = at(ramps.lining[Math.min(2, b)])));
-    for (const m of ['lining', 'gold']) for (const h of ramps[m]) this.lining[at(h)] = at(h);
+    for (const m of ['coat', 'iron']) ramps[m].forEach((h, b) => (this.lining[at(h)] = at(ramps.lining[Math.min(2, b)])));
+    for (const h of ramps.lining) this.lining[at(h)] = at(h);
   }
   get ready() {
     return !!this.img;
@@ -108,11 +116,11 @@ export class HeroAtlas {
   }
   private get total() {
     let n = 0;
-    for (const name of Object.keys(parts) as PartName[]) if (name !== 'chain') n += this.buckets(name) * (name.startsWith('tail') ? 2 : 1);
+    for (const name of BODY) n += this.buckets(name) * (name.startsWith('tail') ? 2 : name.startsWith('arm') || name.startsWith('leg') ? 2 : 1);
     return n;
   }
   buckets(name: PartName) {
-    return BUCKETS[name] ?? DEFAULT_BUCKETS;
+    return isSword(name) ? SWORD_BUCKETS : (BUCKETS[name] ?? DEFAULT_BUCKETS);
   }
   /** The sprite of a part rotated by `angle` (radians from its rest orientation). */
   sprite(name: PartName, angle: number, shade: Shade = 0): Sprite | null {
@@ -127,17 +135,26 @@ export class HeroAtlas {
     }
     return s;
   }
-  /** Pre-build every bucket (time-sliced by the caller: yields after each sprite). */
+  /** Pre-build every bucket of the body and the resting cleaver (time-sliced by the caller: yields after each
+   *  sprite). Limbs draw near and far (shaded); the coat tails draw their lining (inner) and outer layers. */
   *warm(): Generator<void> {
-    for (const name of Object.keys(parts) as PartName[]) {
-      if (name === 'chain') continue;
-      // The far limbs only ever draw shaded; the cape draws its lining (inner) and near (outer) layers.
-      const shades: Shade[] = name.startsWith('armB') || name.startsWith('legB') ? [1] : name.startsWith('tail') ? [0, 2] : [0];
-      for (const shade of shades) for (let b = 0; b < this.buckets(name); b++) {
+    for (const name of BODY) yield* this.warmPart(name);
+  }
+  /** Every bucket of one part (a sword form warms this way when the hand first takes it). */
+  *warmPart(name: PartName): Generator<void> {
+    const shades: Shade[] = name.startsWith('arm') || name.startsWith('leg') ? [0, 1] : name.startsWith('tail') ? [0, 2] : [0];
+    for (const shade of shades)
+      for (let b = 0; b < this.buckets(name); b++) {
         this.sprite(name, (b / this.buckets(name)) * TAU, shade);
         yield;
       }
-    }
+  }
+  /** Whether every bucket of `name` is built at the current scale. */
+  has(name: PartName) {
+    const n = this.buckets(name);
+    const base = INDEX.get(name)! * 256;
+    for (let b = 0; b < n; b += Math.max(1, n >> 3)) if (!this.cache.has((base + b) * 3)) return false;
+    return true;
   }
 
   private nearestIndex(r: number, g: number, b: number) {
@@ -178,7 +195,7 @@ export class HeroAtlas {
   private build(name: PartName, angle: number, shade: Shade): Sprite {
     const part = parts[name];
     const [rx, ry, rw, rh] = part.rect;
-    const pv = part.pivots[PIVOT[name]];
+    const pv = part.pivots[pivotOf(name)];
     const c = Math.cos(angle),
       s = Math.sin(angle);
     // Rotated box around the pivot at master scale.

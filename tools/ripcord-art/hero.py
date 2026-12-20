@@ -2,128 +2,275 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10", "numpy>=1.26", "scipy>=1.11"]
 # ///
-"""RIPCORD hero cutout atlas (Blade): keys the Grok hero parts on #00FF00, splits limbs at their joints, scales them to
-one master resolution (MASTER px per world unit; the rig rotates and downsamples at runtime) and packs them with their
-pivots and a shared palette.
+"""RIPCORD canon hero atlas (Blade, v4): the hooded skull-mask executioner with the segmented cleaver.
 
-    uv run tools/ripcord-art/hero.py <dir with 52-hero-parts-v2.png (else 40-hero-parts.png), 41-hero-sword.png, 47-fx.png>
+    uv run tools/ripcord-art/hero.py <mj/cut dir>   # hero-front.png, hero-idle.png, maw-*.png, sword-*.png
 
-Writes src/games/ripcord/render/rig/art/hero.png + hero.json, and the shared strike FX atlas fx.png + fx.json (smears,
-blood bursts, sparks, dust, landing ring, speed lines; Bestiary uses the blood). The Grok originals are reference art
-and are never committed; only the small processed atlases ship.
+Writes src/games/ripcord/render/rig/art/hero.png + hero.json: every part at MASTER px per world unit with its pivots,
+a material per colour (`ramps`) and one shared palette. The Midjourney cutouts (dev/art-lab/studies/ripcord/mj/cut,
+gitignored) are reference art and never committed.
+
+- The body parts are painted here, shape by shape, from the canon sheets (02, 11): a hood over a bone skull mask with
+  glowing red eyes, a tattered black coat with a crimson lining, sleeves ending in red skeletal hands, skeletal cyber
+  legs with red joints and claw feet. At the stage's 45-55 art px per hero the cutouts' own limbs and heads posterise
+  into noise (glow smears, sleeves fused to the coat), so the silhouettes are drawn clean and only the coat's surface
+  is taken from the cutouts (its folds and tatters, `coat_texture`).
+- The swords are keyed from the cutouts: the canon cleaver (hero-front, rotated level), the Maw jaws in three states
+  (12: closed, opening, biting), the Blood saw, the Volt lance and the Siren hammer (03). Their emissive parts go to
+  the `glow` ramp, a marker the runtime recolours in the hand's soul colours (bare steel when nothing glows); hazard
+  orange stays orange.
 """
 import json
+import math
 import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage
+
+sys.path.insert(0, os.path.dirname(__file__))
+from key import chroma  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rig', 'art')
-# Source px per world unit (hood tip to boot sole in the parts sheet) and the shipped master px per unit.
-SRC_U = 400.0
-# The v2 parts sheet (52) is drawn ~10 % larger than 40 (its shin, thigh and hood land on the same rig lengths at 440).
-SRC_U_V2 = 440.0
 MASTER = 110.0
-# Sword scale relative to the body (1.0 makes it ~3 hero heights long; the targets read best at ~1.8).
-SWORD_SCALE = 0.6
-# The cone hood drawn larger than the sheet: at 2–3 m on an iPad the head is the read (review iter 3, #1), so it carries
-# a little more of his height than a realistic head would.
-HOOD_SCALE = 1.22
-# The black iron halo grows with it, so its ring and ivory teeth still crown the bigger hood.
-HALO_SCALE = 1.15
-# Runtime u the cel bands are sized for (art px per unit at px = 3).
-PALETTE_U = 36.0
+# Supersampling for painted shapes (coverage → soft alpha the runtime box filter and alpha cut turn into hard edges).
+SS = 4
+# Rig lengths in hero heights (render/rig/heroPose.ts RIG must agree: test/heroArt.test.ts).
+RIG = {'thigh': 0.225, 'shin': 0.245, 'sole': 0.03, 'upper': 0.2, 'fore': 0.2, 'torso': 0.23, 'blade': 1.452, 'pommel': 0.141}
+# The head drawn larger than life: at 2-3 m on an iPad the skull mask and its eyes are the read.
+HEAD = 1.22
+# Runtime u the cel bands are sized for (art px per unit).
+PALETTE_U = 48.0
 
-# Cel ramps, dark to light, one per material. Every part is posterised into these at master resolution so the runtime
-# downsample lands on clean pixel clusters; the ramps plus ink are the whole palette (≤ 32 colours). Value structure
-# (review iter 3, #1: "make the hero impossible to miss"): a near-black charcoal coat with a vivid crimson lining, thin
-# dirty-gold trim, dark iron gloves and boots over gunmetal plate, and the ivory cone hood as the brightest value on
-# the stage. No foe or district uses this family; the steel and the halo teeth stay below the hood.
-INK = '#170f24'
+INK = '#120c18'
+# Cel ramps, dark to light, one per material; the ramps plus ink are the whole palette. Value structure: the bone mask
+# is the brightest thing on him, then the eyes; the coat is near-black with a crimson lining; red belongs to him (the
+# lining, the joints, the eyes); hazard orange and the soul glow belong to the sword.
 RAMPS = {
-    'ivory': ['#b09d8e', '#dccdb2', '#f8f0de', '#fffcf2'],  # shadow shared with bone (palette ≤ 32)
-    'bone': ['#6a5658', '#b09d8e', '#e2d2b2', '#f2e6c8'],
-    'coat': ['#0e0a10', '#1d1620', '#30262f', '#4b3c44'],
-    'lining': ['#4c0a16', '#8e1428', '#c8223a', '#f24a58'],
-    'iron': ['#0d0c10', '#1c1a1f', '#2e2a30', '#4a4248'],
-    'plate': ['#1a1c24', '#30343e', '#4f5562', '#7e8592'],
-    'gold': ['#3e2a12', '#735226', '#ab8540', '#dcb866'],
-    # A dark gunmetal blade with one bright bevel line: the sword is the second read, never a grey slab over him.
-    'steel': ['#1e1b24', '#36313c', '#554d58', '#a69c92'],
+    'bone': ['#8a7a72', '#d2c6b6', '#f2eadc', '#fffcf4'],
+    'coat': ['#0b090d', '#19151b', '#29232a', '#3f363d'],
+    'lining': ['#4a0612', '#8a1022', '#c81c32', '#f2404e'],
+    'iron': ['#0d0d12', '#1d1c23', '#33313a', '#4f4c56'],
+    'steel': ['#2a2831', '#4a4752', '#79747e', '#bab4b9'],
+    'hazard': ['#5c2608', '#a64a0c', '#f07c14', '#ffb54a'],
+    # Marker ramp (saturated green appears nowhere else): the runtime paints these pixels in the soul glow, or steel.
+    'glow': ['#0c4016', '#1e7e2e', '#40c656', '#aaffb6'],
+    'eye': ['#a00e18', '#ff2a1a', '#ff8c48', '#ffe4a2'],
 }
-# Share of a material's pixels in each band (darkest first): a dark base, two mids, a small highlight.
-BANDS = (0.22, 0.58, 0.88)
-# The hood is lit: a thin shadow, then mostly light and highlight.
-HOOD_BANDS = (0.08, 0.3, 0.6)
-
-
-def key(path):
-    rgb = np.asarray(Image.open(path).convert('RGB'), dtype=np.float32) / 255
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    k = g - np.maximum(r, b)
-    a = np.clip((0.5 - k) / (0.5 - 0.16), 0, 1)
-    out = rgb.copy()
-    # despill: green never exceeds the brighter of red/blue on keyed edges
-    out[..., 1] = np.where(a < 0.999, np.minimum(g, np.maximum(r, b)), g)
-    return out, a
-
-
-def components(a):
-    m = ndimage.binary_dilation(a > 0.3, iterations=6)
-    lab, n = ndimage.label(m)
-    objs = ndimage.find_objects(lab)
-    out = []
-    for i, sl in enumerate(objs):
-        area = int((lab[sl] == i + 1).sum())
-        if area < 400:
-            continue
-        out.append((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop, lab == i + 1))
-    return out
-
-
-def find(comps, x, y):
-    """The component whose box holds (x, y)."""
-    for c in comps:
-        if c[0] <= x < c[2] and c[1] <= y < c[3]:
-            return c
-    raise SystemExit(f'no part at {x},{y}')
-
-
-def premul_resize(rgb, a, scale):
-    h, w = a.shape
-    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
-    pm = np.concatenate([rgb * a[..., None], a[..., None]], axis=-1)
-    chans = [np.asarray(Image.fromarray(pm[..., c].astype(np.float32), mode='F').resize((nw, nh), Image.BOX), dtype=np.float32) for c in range(4)]
-    pm2 = np.stack(chans, axis=-1)
-    a2 = np.clip(pm2[..., 3], 0, 1)
-    rgb2 = np.clip(pm2[..., :3] / np.maximum(a2[..., None], 1e-4), 0, 1)
-    return rgb2, a2
-
-
-def crop(rgb, a, comp, rows=(0.0, 1.0), pad=2):
-    x0, y0, x1, y1, mask = comp
-    aa = np.where(mask, a, 0)
-    h = y1 - y0
-    r0, r1 = y0 + int(h * rows[0]), y0 + int(round(h * rows[1]))
-    sub_a = aa[r0:r1, x0:x1]
-    ys, xs = np.nonzero(sub_a > 0.02)
-    cy0, cy1, cx0, cx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-    cy0, cx0 = max(0, cy0 - pad), max(0, cx0 - pad)
-    cy1, cx1 = min(sub_a.shape[0], cy1 + pad), min(sub_a.shape[1], cx1 + pad)
-    ox, oy = x0 + cx0, r0 + cy0
-    return rgb[oy:oy + cy1 - cy0, ox:ox + cx1 - cx0], sub_a[cy0:cy1, cx0:cx1], (ox, oy)
+MATS = list(RAMPS)
+M = {m: i for i, m in enumerate(MATS)}
 
 
 def hexrgb(h):
     return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32) / 255
 
 
+# ---------------------------------------------------------------- painted parts
+class Paint:
+    """A part canvas in world units (y down) at MASTER px per unit: shapes write a material and a cel band where they
+    cover more than half a master pixel, and the union of their coverage is the alpha."""
+
+    def __init__(self, x0, y0, x1, y1):
+        self.x0, self.y0 = x0, y0
+        self.w = int(math.ceil((x1 - x0) * MASTER)) + 4
+        self.h = int(math.ceil((y1 - y0) * MASTER)) + 4
+        self.a = np.zeros((self.h, self.w), np.float32)
+        self.mat = np.zeros((self.h, self.w), np.int32)
+        self.band = np.zeros((self.h, self.w), np.int32)
+        ys, xs = np.mgrid[0:self.h, 0:self.w]
+        self.X = (xs + 0.5 - 2) / MASTER + x0
+        self.Y = (ys + 0.5 - 2) / MASTER + y0
+
+    def px(self, x, y):
+        return ((x - self.x0) * MASTER + 2) * SS, ((y - self.y0) * MASTER + 2) * SS
+
+    def _cover(self, draw):
+        im = Image.new('L', (self.w * SS, self.h * SS), 0)
+        draw(ImageDraw.Draw(im))
+        cov = np.asarray(im.resize((self.w, self.h), Image.BOX), np.float32) / 255
+        return cov
+
+    def _put(self, cov, mat, band):
+        m = cov > 0.5
+        self.a = np.maximum(self.a, cov)
+        self.mat[m] = M[mat]
+        b = band(self.X, self.Y) if callable(band) else np.full(cov.shape, band)
+        self.band[m] = np.clip(np.asarray(b, np.int32), 0, 3)[m] if np.ndim(b) else band
+
+    def poly(self, pts, mat, band):
+        self._put(self._cover(lambda d: d.polygon([self.px(x, y) for x, y in pts], fill=255)), mat, band)
+
+    def ellipse(self, cx, cy, rx, ry, mat, band):
+        x0, y0 = self.px(cx - rx, cy - ry)
+        x1, y1 = self.px(cx + rx, cy + ry)
+        self._put(self._cover(lambda d: d.ellipse([x0, y0, x1, y1], fill=255)), mat, band)
+
+    def line(self, pts, width, mat, band):
+        w = max(1, int(round(width * MASTER * SS)))
+        def draw(d):
+            d.line([self.px(x, y) for x, y in pts], fill=255, width=w, joint='curve')
+            for x, y in pts:
+                cx, cy = self.px(x, y)
+                d.ellipse([cx - w / 2, cy - w / 2, cx + w / 2, cy + w / 2], fill=255)
+        self._put(self._cover(draw), mat, band)
+
+    def pivot(self, x, y):
+        return [round((x - self.x0) * MASTER + 2, 2), round((y - self.y0) * MASTER + 2, 2)]
+
+    def part(self, pivots):
+        return {'mat': self.mat.copy(), 'band': self.band.copy(), 'a': self.a.copy(), 'pivots': {k: self.pivot(*v) for k, v in pivots.items()}}
+
+
+def shade(lx=-0.6, ly=-0.8, base=1.5, k=6.0, cx=0.0, cy=0.0, tex=None, tk=0.0):
+    """A band field lit from (lx, ly): +k per unit toward the light, plus an optional texture (zero-mean, unit spread)."""
+    def f(X, Y):
+        v = base + k * (-(X - cx) * lx - (Y - cy) * ly)
+        if tex is not None:
+            v = v + tk * tex(X, Y)
+        return np.floor(v)
+    return f
+
+
+def coat_texture(src):
+    """Zero-mean luminance of the idle sheet's front coat panel (folds, seams, tatters), tiled over unit space."""
+    rgb, a = chroma(np.asarray(Image.open(os.path.join(src, 'hero-idle.png')).convert('RGB'), np.float32) / 255)
+    patch = rgb[260:540, 350:435]
+    lum = 0.3 * patch[..., 0] + 0.55 * patch[..., 1] + 0.15 * patch[..., 2]
+    lum = ndimage.gaussian_filter(lum, 2.0)
+    lum = (lum - lum.mean()) / max(1e-4, lum.std())
+    h, w = lum.shape
+    per = 500.0  # source px per hero height
+
+    def tex(X, Y):
+        xi = (np.floor(X * per).astype(int) % w)
+        yi = (np.floor(Y * per).astype(int) % h)
+        return lum[yi, xi]
+    return tex
+
+
+def paint_body(src):
+    tex = coat_texture(src)
+    parts = {}
+
+    # Head: pivot at the neck, facing +x. A peaked hood (darker toward the back), its crimson rim round a dark opening,
+    # the bone skull mask inside with two glowing red eyes (2 art px each at u 48: the read at 3 m).
+    K = HEAD
+    p = Paint(-0.16 * K, -0.32 * K, 0.14 * K, 0.06 * K)
+    S = lambda pts: [(x * K, y * K) for x, y in pts]
+    hood = [(-0.11, 0.04), (-0.135, -0.04), (-0.145, -0.13), (-0.13, -0.21), (-0.09, -0.27), (-0.04, -0.305),
+            (0.01, -0.295), (0.055, -0.27), (0.09, -0.225), (0.112, -0.16), (0.12, -0.09), (0.11, -0.025),
+            (0.085, 0.025), (0.02, 0.05)]
+    p.poly(S(hood), 'coat', shade(base=1.9, k=7 / K, cy=-0.12 * K, tex=tex, tk=0.35))
+    p.ellipse(0.05 * K, -0.115 * K, 0.068 * K, 0.098 * K, 'lining', 1)
+    p.ellipse(0.056 * K, -0.112 * K, 0.056 * K, 0.086 * K, 'coat', 0)
+    # cranium, cheekbones, jaw
+    p.ellipse(0.058 * K, -0.128 * K, 0.05 * K, 0.05 * K, 'bone', shade(base=2.5, k=9 / K, cx=0.058 * K, cy=-0.128 * K))
+    p.poly(S([(0.018, -0.11), (0.1, -0.11), (0.094, -0.062), (0.074, -0.048), (0.04, -0.048), (0.024, -0.064)]), 'bone', shade(base=1.9, k=8 / K, cx=0.06 * K, cy=-0.08 * K))
+    p.line(S([(0.03, -0.068), (0.09, -0.068)]), 0.008 * K, 'coat', 0)
+    for x in (0.042, 0.056, 0.07, 0.084):
+        p.line(S([(x, -0.074), (x, -0.06)]), 0.005 * K, 'coat', 0)
+    p.poly(S([(0.06, -0.103), (0.068, -0.088), (0.053, -0.088)]), 'coat', 0)
+    # eye sockets: red with a hot core; the far eye a touch smaller and lower
+    p.ellipse(0.082 * K, -0.126 * K, 0.025 * K, 0.022 * K, 'eye', 1)
+    p.ellipse(0.085 * K, -0.127 * K, 0.01 * K, 0.009 * K, 'eye', 3)
+    p.ellipse(0.038 * K, -0.123 * K, 0.021 * K, 0.019 * K, 'eye', 1)
+    p.ellipse(0.042 * K, -0.124 * K, 0.008 * K, 0.008 * K, 'eye', 2)
+    parts['hood'] = p.part({'neck': (0.0, 0.0), 'tip': (-0.04 * K, -0.3 * K)})
+
+    # Torso (coat from the hip to a high collar): pivot at the hip, the neck above it. The coat hangs open at the front
+    # over a dark harness, its crimson lapel running down the opening; a belt with a small hazard buckle.
+    t = RIG['torso']
+    p = Paint(-0.13, -t - 0.06, 0.13, 0.1)
+    coat = [(-0.09, 0.09), (-0.1, -0.02), (-0.108, -0.12), (-0.1, -0.2), (-0.07, -t - 0.025), (-0.02, -t - 0.045),
+            (0.03, -t - 0.03), (0.075, -t + 0.01), (0.1, -t + 0.06), (0.098, -0.1), (0.088, 0.0), (0.095, 0.09)]
+    p.poly(coat, 'coat', shade(base=1.7, k=6, cy=-0.1, tex=tex, tk=0.45))
+    p.poly([(0.028, -t + 0.005), (0.07, -t + 0.03), (0.082, -0.08), (0.07, 0.03), (0.038, 0.04)], 'iron', shade(base=1.4, k=5, cx=0.05, cy=-0.1))
+    for y0 in (-0.17, -0.11):
+        p.line([(0.034, y0), (0.08, y0 - 0.035)], 0.012, 'iron', 3)
+    p.line([(0.03, -t + 0.0), (0.034, 0.05)], 0.018, 'lining', shade(base=2.3, k=4))
+    p.poly([(-0.02, -t - 0.04), (0.03, -t - 0.026), (0.03, -t + 0.03)], 'lining', 1)
+    p.line([(-0.1, 0.002), (0.09, 0.002)], 0.026, 'iron', 1)
+    p.line([(0.052, -0.004), (0.068, -0.004)], 0.022, 'hazard', 2)
+    for y0 in (-0.16, -0.1):
+        p.ellipse(0.006, y0, 0.008, 0.008, 'bone', 1)
+    parts['torso'] = p.part({'neck': (0.0, -t), 'hip': (0.0, 0.0)})
+
+    # Coat tails on the cape ropes (heroSecondary): an upper back panel from the shoulder blades and a lower one with a
+    # torn hem. The runtime also draws them in the lining (shade 2) as the coat's red inside.
+    def tail(name, length, w0, w1, torn, seed):
+        rng = np.random.default_rng(seed)
+        p = Paint(-w1 * 0.7, -0.02, w1 * 0.7, length + 0.08)
+        pts = [(-w0 / 2, 0.0), (w0 / 2, 0.0), (w1 / 2, length)]
+        if torn:
+            n = 9
+            for i in range(1, n):
+                x = w1 / 2 - w1 * i / n
+                pts.append((x, length + (rng.uniform(0.02, 0.075) if i % 2 else rng.uniform(-0.03, 0.0))))
+        pts.append((-w1 / 2, length))
+        p.poly(pts, 'coat', shade(base=1.6, k=5, cy=length / 2, tex=tex, tk=0.5))
+        # a seam down the panel
+        p.line([(0.0, 0.03), (w1 * 0.08, length * 0.9)], 0.008, 'coat', 0)
+        return p.part({'root': (0.0, 0.02), 'end': (0.0, length)})
+    parts['tailA'] = tail('tailA', 0.42, 0.13, 0.17, False, 3)
+    parts['tailB'] = tail('tailB', 0.44, 0.16, 0.22, True, 7)
+
+    # Arms: a coat sleeve (upper), the forearm sleeve flaring to a crimson cuff, a red skeletal hand past the wrist.
+    u, f = RIG['upper'], RIG['fore']
+    p = Paint(-0.06, -0.04, 0.06, u + 0.04)
+    p.poly([(-0.045, -0.01), (0.045, -0.01), (0.04, u + 0.02), (-0.036, u + 0.02)], 'coat', shade(base=1.7, k=6, cy=u / 2, tex=tex, tk=0.4))
+    p.ellipse(0.0, 0.0, 0.048, 0.034, 'coat', 2)
+    parts['armU'] = p.part({'a': (0.0, 0.0), 'b': (0.0, u)})
+    p = Paint(-0.07, -0.03, 0.07, f + 0.1)
+    p.poly([(-0.036, -0.01), (0.036, -0.01), (0.048, f - 0.02), (-0.046, f - 0.02)], 'coat', shade(base=1.6, k=6, cy=f / 2, tex=tex, tk=0.4))
+    p.poly([(-0.05, f - 0.05), (0.05, f - 0.05), (0.052, f - 0.012), (-0.052, f - 0.012)], 'lining', shade(base=1.9, k=5, cy=f - 0.03))
+    # hand: palm block, knuckles, curled fingers (red bone with pale highlights)
+    p.poly([(-0.026, f - 0.015), (0.026, f - 0.015), (0.03, f + 0.035), (-0.022, f + 0.04)], 'lining', 2)
+    for i, x in enumerate((-0.016, -0.004, 0.008, 0.02)):
+        p.line([(x, f + 0.03), (x + 0.004, f + 0.062)], 0.009, 'lining', 1 + i % 2)
+        p.ellipse(x, f + 0.03, 0.006, 0.006, 'bone', 2)
+    p.line([(0.026, f + 0.005), (0.038, f + 0.04)], 0.009, 'lining', 2)
+    parts['armF'] = p.part({'a': (0.0, 0.0), 'b': (0.0, f)})
+
+    # Legs: skeletal cyber struts. Thigh: an iron strut with a steel piston beside it and a red hip joint. Shin: a red
+    # knee, a thin strut, a red ankle and a claw foot (two toes forward, a heel spur) whose sole sits `sole` below.
+    th, sh, so = RIG['thigh'], RIG['shin'], RIG['sole']
+    p = Paint(-0.05, -0.04, 0.05, th + 0.04)
+    p.line([(0.0, 0.0), (0.0, th)], 0.036, 'iron', shade(base=1.6, k=8))
+    p.line([(0.018, 0.04), (0.016, th - 0.04)], 0.012, 'steel', 2)
+    p.ellipse(0.0, 0.0, 0.03, 0.03, 'lining', shade(base=2.0, k=14))
+    parts['legU'] = p.part({'a': (0.0, 0.0), 'b': (0.0, th)})
+    p = Paint(-0.08, -0.04, 0.13, sh + so + 0.02)
+    p.line([(0.0, 0.0), (0.004, sh)], 0.028, 'iron', shade(base=1.6, k=8))
+    p.line([(-0.012, 0.03), (-0.01, sh - 0.05)], 0.008, 'steel', 1)
+    p.ellipse(0.0, 0.0, 0.03, 0.03, 'lining', shade(base=2.0, k=14))
+    p.ellipse(0.004, sh, 0.022, 0.022, 'lining', 2)
+    p.poly([(-0.01, sh), (0.03, sh + 0.004), (0.1, sh + so - 0.004), (0.104, sh + so), (0.03, sh + so), (-0.02, sh + so - 0.002)], 'iron', shade(base=1.6, k=10, cy=sh))
+    p.poly([(0.06, sh + so - 0.012), (0.115, sh + so - 0.004), (0.11, sh + so + 0.004), (0.06, sh + so)], 'lining', 1)
+    p.poly([(-0.012, sh + 0.006), (-0.05, sh + so), (-0.02, sh + so)], 'iron', 1)
+    parts['legL'] = p.part({'a': (0.0, 0.0), 'b': (0.004, sh)})
+    return parts
+
+
+# ---------------------------------------------------------------- keyed swords
+def key_cut(path):
+    rgb = np.asarray(Image.open(path).convert('RGB'), np.float32) / 255
+    return chroma(rgb)
+
+
+def premul_resize(rgb, a, scale):
+    h, w = a.shape
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+    pm = np.concatenate([rgb * a[..., None], a[..., None]], axis=-1)
+    chans = [np.asarray(Image.fromarray(pm[..., c].astype(np.float32), mode='F').resize((nw, nh), Image.BOX), np.float32) for c in range(4)]
+    pm2 = np.stack(chans, axis=-1)
+    a2 = np.clip(pm2[..., 3], 0, 1)
+    return np.clip(pm2[..., :3] / np.maximum(a2[..., None], 1e-4), 0, 1), a2
+
+
 def mode_filter(lab, n, size):
-    """Majority label in a size×size window (speckle removal)."""
-    best = np.zeros(lab.shape, dtype=np.float32) - 1
+    best = np.full(lab.shape, -1.0, np.float32)
     out = lab.copy()
     for v in range(n):
         c = ndimage.uniform_filter((lab == v).astype(np.float32), size=size, mode='nearest')
@@ -133,168 +280,148 @@ def mode_filter(lab, n, size):
     return out
 
 
-def cel(rgb, a, name, scale_px, blade_x0=None):
-    """Posterise one part into material ramps. `scale_px` = master px per runtime art px (band feature size)."""
-    mats = list(RAMPS)
+def classify_sword(rgb, a, form, guard_x):
+    """Materials for a keyed sword at master scale: hazard orange, the glowing parts (per form), bone teeth, red
+    accents, steel by value; hilt clutter left of the guard is iron."""
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     mx, mn = rgb.max(-1), rgb.min(-1)
-    val = mx
     sat = np.where(mx > 1e-4, (mx - mn) / np.maximum(mx, 1e-4), 0)
-    hue = np.zeros_like(mx)
     d = np.maximum(mx - mn, 1e-4)
     hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
-    lum = 0.3 * r + 0.55 * g + 0.15 * b
-    m = np.full(a.shape, mats.index('iron'), dtype=np.int32)
-    bright = (val > 0.55) & (sat < 0.35)
-    red = ((hue >= 330) | (hue < 20)) & (sat > 0.4) & (val > 0.15)
-    gold = (hue >= 20) & (hue < 65) & (sat > 0.3) & (val > 0.22)
-    if name == 'hood':
-        m[bright | (val > 0.45)] = mats.index('ivory')
-    elif name == 'halo':
-        # Black iron ring (gunmetal, so it still rings the hood on a dark stage), ivory teeth.
-        m[:] = mats.index('plate')
-        m[(val > 0.36) & (sat < 0.4)] = mats.index('bone')
-    elif name == 'sword':
-        m[:] = mats.index('steel')
-        m[gold] = mats.index('gold')
-        m[red & (val > 0.25)] = mats.index('lining')
-    elif name.startswith(('arm', 'leg')):
-        # Gunmetal plate over dark iron gloves and boots, gold buckles.
-        m[(val > 0.2) & (sat < 0.45) & ~gold] = mats.index('plate')
-        m[gold] = mats.index('gold')
-        m[red] = mats.index('lining')
-    else:
-        # The coat and its tails: charcoal, the crimson lining, the gold trim and clasp.
-        m[:] = mats.index('coat')
-        m[red] = mats.index('lining')
-        m[gold] = mats.index('gold')
-    ink = (val < 0.045) | ((name == 'hood') & (val < 0.3))
-    m = mode_filter(m, len(mats), max(3, int(round(scale_px))))
-    solid = a > 0.5
-    # Luminance bands per material, from its own distribution, smoothed so a band is at least ~an art pixel wide.
-    sl = ndimage.gaussian_filter(lum, sigma=scale_px * 0.45)
-    band = np.zeros(a.shape, dtype=np.int32)
-    for i, mat in enumerate(mats):
-        sel = (m == i) & solid
-        if sel.sum() < 4:
-            continue
-        # The hood and the halo's teeth are lit: light-heavy bands.
-        q = np.quantile(sl[sel], HOOD_BANDS if mat == 'ivory' or (name == 'halo' and mat == 'bone') else BANDS)
-        band[m == i] = np.digitize(sl[m == i], q)
-    band = mode_filter(band, 4, max(3, int(round(scale_px * 0.8))))
-    if blade_x0 is not None:
-        # The blade is shaded by its cross-section, not the source's stains: a bright bevel on the lit (top) edge,
-        # two flat mids, a dark fuller groove down the first two thirds and a dark lower edge.
-        ys = np.arange(a.shape[0])[:, None]
-        cols = np.arange(a.shape[1])
+    m = np.full(a.shape, M['steel'], np.int32)
+    m[mx < 0.2] = M['iron']
+    red = ((hue >= 335) | (hue < 14)) & (sat > 0.45) & (mx > 0.3)
+    pink = ((hue >= 300) | (hue < 14)) & (sat > 0.2) & (mx > 0.6)
+    orange = (hue >= 14) & (hue < 48) & (sat > 0.55) & (mx > 0.42)
+    cyan = (hue >= 160) & (hue < 215) & (sat > 0.35) & (mx > 0.45)
+    magenta = (hue >= 280) & (hue < 345) & (sat > 0.3) & (mx > 0.45)
+    pale = (sat < 0.28) & (mx > 0.62)
+    gum = (hue >= 290) & (hue < 350) & (sat > 0.2) & (mx > 0.16) & (mx < 0.5)
+    m[orange] = M['hazard']
+    cols = np.arange(a.shape[1])[None, :]
+    blade = cols >= guard_x
+    if form == 'base':
+        m[(red | pink) & blade] = M['glow']
+    elif form.startswith('maw'):
+        m[pale & blade] = M['bone']
+        m[gum & blade] = M['glow']
+        m[red & blade] = M['lining']
+        # The throat between the jaws (the dark gap behind the teeth) and the red tips are lit: the jaws glow amber.
+        solid = a > 0.5
         top = np.where(solid.any(0), solid.argmax(0), 0)
         bot = np.where(solid.any(0), a.shape[0] - 1 - solid[::-1].argmax(0), 0)
+        v = (np.arange(a.shape[0])[:, None] - top[None, :]) / np.maximum(1, bot - top)[None, :]
+        throat = (mx < 0.16) & (v > 0.3) & (v < 0.78) & (cols > guard_x + (a.shape[1] - guard_x) * 0.22)
+        m[throat & solid] = M['glow']
+        m[red & blade] = M['glow']
+        if form == 'maw2':
+            m[((hue >= 14) & (hue < 70) & (sat > 0.45) & (mx > 0.55)) & blade & (cols < a.shape[1] * 0.75)] = M['glow']
+    elif form == 'blood':
+        m[(red | pink | ((hue >= 345) | (hue < 25)) & (sat > 0.5) & (mx > 0.25)) & blade] = M['glow']
+    elif form == 'volt':
+        m[cyan & blade] = M['glow']
+        m[pale & blade & (cols > guard_x + 20)] = M['glow']
+    elif form == 'siren':
+        m[(magenta | pink) & blade] = M['glow']
+    m[(m == M['glow']) & ~blade] = M['iron']
+    m[(m == M['lining']) & ~blade] = M['iron']
+    return m
+
+
+def sword_part(src, file, form, grip, pommel_end, guard, tip, length=1.0, crop_poly=None, rotate=0.0, blade_x=None, thick=1.0):
+    rgb, a = key_cut(os.path.join(src, file))
+    if rotate:
+        h, w = a.shape
+        rgba = np.concatenate([rgb * a[..., None], a[..., None]], -1)
+        chans = [np.asarray(Image.fromarray(rgba[..., c].astype(np.float32), mode='F').rotate(rotate, Image.BILINEAR, expand=True), np.float32) for c in range(4)]
+        pm = np.stack(chans, -1)
+        a = np.clip(pm[..., 3], 0, 1)
+        rgb = np.clip(pm[..., :3] / np.maximum(a[..., None], 1e-4), 0, 1)
+    if crop_poly is not None:
+        im = Image.new('L', (a.shape[1], a.shape[0]), 0)
+        ImageDraw.Draw(im).polygon(crop_poly, fill=255)
+        a = a * (np.asarray(im, np.float32) / 255)
+    ys, xs = np.nonzero(a > 0.05)
+    x0, y0, x1, y1 = max(0, xs.min() - 2), max(0, ys.min() - 2), xs.max() + 3, ys.max() + 3
+    x0 = min(x0, int(pommel_end[0]) - 2)
+    rgb, a = rgb[y0:y1, x0:x1], a[y0:y1, x0:x1]
+    s = RIG['blade'] * length * MASTER / (tip[0] - grip[0])
+    r2, a2 = premul_resize(rgb, a, s)
+    gx, gy = (grip[0] - x0) * s, (grip[1] - y0) * s
+    if thick != 1.0:
+        # The 03 forms are drawn long and thin; at 45-55 art px per hero they would be 3 px wires beside the cleaver,
+        # so they are thickened (about the grip line) to the cleaver's weight.
+        h, w = a2.shape
+        nh = max(1, round(h * thick))
+        pm = np.concatenate([r2 * a2[..., None], a2[..., None]], -1)
+        pm = np.stack([np.asarray(Image.fromarray(pm[..., c].astype(np.float32), mode='F').resize((w, nh), Image.BILINEAR), np.float32) for c in range(4)], -1)
+        a2 = np.clip(pm[..., 3], 0, 1)
+        r2 = np.clip(pm[..., :3] / np.maximum(a2[..., None], 1e-4), 0, 1)
+        gy *= nh / h
+    mat = classify_sword(r2, a2, form, int((guard[0] - x0) * s))
+    mat = mode_filter(mat, len(MATS), 3)
+    lum = ndimage.gaussian_filter(0.3 * r2[..., 0] + 0.55 * r2[..., 1] + 0.15 * r2[..., 2], MASTER / PALETTE_U * 0.4)
+    band = np.zeros(a2.shape, np.int32)
+    for i in range(len(MATS)):
+        sel = (mat == i) & (a2 > 0.5)
+        if sel.sum() < 4:
+            continue
+        q = np.quantile(lum[sel], (0.2, 0.55, 0.86))
+        band[mat == i] = np.digitize(lum[mat == i], q)
+    band = mode_filter(band, 4, 3)
+    # The glow reads as light: its top band never goes dark, so a lit blade glows across its whole edge.
+    band[mat == M['glow']] = np.maximum(band[mat == M['glow']], 1)
+    if form == 'base':
+        # The cleaver's blade is shaded by its cross-section, not the source's glow smears: a bright bevel along the
+        # spine, a flat face, a dark fuller groove, then the edge band (the glow marker: bare steel at rest, the soul's
+        # colour when lit) hottest at the edge. The source's darkest marks stay as seams between the segments.
+        bx = int((blade_x - x0) * s)
+        solid = a2 > 0.5
+        cols = np.arange(a2.shape[1])
+        top = np.where(solid.any(0), solid.argmax(0), 0)
+        bot = np.where(solid.any(0), a2.shape[0] - 1 - solid[::-1].argmax(0), 0)
+        ys = np.arange(a2.shape[0])[:, None]
         v = (ys - top[None, :]) / np.maximum(1, bot - top)[None, :]
-        blade = (cols[None, :] >= blade_x0) & (m == mats.index('steel'))
-        L = a.shape[1] - blade_x0
-        fuller = (cols[None, :] < blade_x0 + L * 0.68) & (np.abs(v - 0.5) < 0.07)
-        bb = np.where(v < 0.16, 3, np.where(v < 0.5, 2, np.where(v < 0.84, 1, 0)))
-        bb = np.where(fuller, 0, bb)
-        band = np.where(blade, bb, band)
-    out = np.zeros_like(rgb)
-    for i, mat in enumerate(mats):
-        ramp = np.stack([hexrgb(h) for h in RAMPS[mat]])
-        sel = m == i
-        out[sel] = ramp[band[sel]]
-    # Deep holes (eye sockets, gaps between plates) stay ink.
-    inkm = ndimage.binary_opening(ink & solid, iterations=1)
-    out[inkm] = hexrgb(INK)
+        zone = (cols[None, :] >= bx) & solid & (mat != M['hazard'])
+        seam = zone & (r2.max(-1) < 0.13) & (v > 0.1) & (v < 0.6)
+        mm = np.where(v < 0.58, M['steel'], M['glow'])
+        bb = np.select([v < 0.1, v < 0.44, v < 0.52, v < 0.58, v < 0.7, v < 0.9], [3, 1, 0, 2, 1, 2], 3)
+        mat = np.where(zone, mm, mat)
+        band = np.where(zone, bb, band)
+        # segment seams: a dark notch every ~0.18 u down the face where the source has one nearby
+        mat = np.where(seam, M['iron'], mat)
+        band = np.where(seam, 1, band)
+    piv = {
+        'grip': [round(gx, 2), round(gy, 2)],
+        'pommel': [round(gx - RIG['pommel'] * MASTER, 2), round(gy, 2)],
+        'guard': [round((guard[0] - x0) * s, 2), round(gy, 2)],
+        'tip': [round(gx + RIG['blade'] * length * MASTER, 2), round(gy, 2)],
+    }
+    return {'mat': mat, 'band': band, 'a': a2, 'pivots': piv}
+
+
+def swords(src):
+    out = {}
+    # The canon cleaver from hero-front, rotated level (its hilt was at 24.6° down to the right); the polygon keeps the
+    # sword and leaves the coat and legs behind it.
+    poly = [(110, 468), (272, 468), (272, 440), (832, 438), (832, 532), (720, 541), (452, 549), (356, 572), (244, 572), (238, 502), (110, 502)]
+    out['sword'] = sword_part(src, 'hero-front.png', 'base', grip=(250, 485), pommel_end=(118, 485), guard=(285, 485), tip=(825, 485), crop_poly=poly, rotate=24.6, blade_x=452)
+    for i, f in enumerate(('maw-closed.png', 'maw-opening.png', 'maw-biting.png')):
+        gy = (205, 180, 193)[i]
+        out[f'swordMaw{i}'] = sword_part(src, f, f'maw{i}', grip=(300, gy), pommel_end=(40, gy), guard=(380, gy), tip=(1900, gy), length=1.08)
+    out['swordBlood'] = sword_part(src, 'sword-blood.png', 'blood', grip=(300, 115), pommel_end=(40, 115), guard=(345, 115), tip=(1928, 115), thick=2.2)
+    out['swordVolt'] = sword_part(src, 'sword-volt.png', 'volt', grip=(300, 132), pommel_end=(40, 132), guard=(345, 132), tip=(1845, 132), thick=2.2)
+    out['swordSiren'] = sword_part(src, 'sword-siren.png', 'siren', grip=(300, 123), pommel_end=(40, 123), guard=(340, 123), tip=(1568, 123), length=0.92, thick=1.8)
     return out
 
 
-def end_point(a, which):
-    """Mean opaque position of the top/bottom 8 % rows (a limb's joint)."""
-    ys, xs = np.nonzero(a > 0.5)
-    h = ys.max() - ys.min() + 1
-    if which == 'top':
-        sel = ys <= ys.min() + max(2, h * 0.08)
-    else:
-        sel = ys >= ys.max() - max(2, h * 0.08)
-    return float(xs[sel].mean()), float(ys[sel].mean())
-
-
 def main(src):
-    sheet = '52-hero-parts-v2.png' if os.path.exists(os.path.join(src, '52-hero-parts-v2.png')) else '40-hero-parts.png'
-    rgb, a = key(os.path.join(src, sheet))
-    comps = components(a)
-    srgb, sa = key(os.path.join(src, '41-hero-sword.png'))
-    scomps = components(sa)
-    s = MASTER / (SRC_U_V2 if sheet.startswith('52') else SRC_U)
-    parts = {}
-
-    def add(name, comp, rows=(0.0, 1.0), pivots=None, scale=s, source=(rgb, a)):
-        prgb, pa, (ox, oy) = crop(source[0], source[1], comp, rows)
-        r2, a2 = premul_resize(prgb, pa, scale)
-        piv = {}
-        for k, (px, py) in (pivots or {}).items():
-            # pivots are given in crop-local source px (callables get the cropped alpha)
-            if callable(px):
-                px, py = px(pa)
-            piv[k] = [round(px * scale, 2), round(py * scale, 2)]
-        parts[name] = {'rgb': r2, 'a': a2, 'pivots': piv}
-
-    top = lambda pa: end_point(pa, 'top')
-    bot = lambda pa: end_point(pa, 'bottom')
-    T = lambda pa: (top(pa)[0], top(pa)[1] + 6)
-    B = lambda pa: (bot(pa)[0], bot(pa)[1] - 6)
-
-    hood = find(comps, 150, 200)
-    # The neck sits in the bulb, left of the eyes; the tip is the top-left point.
-    add('hood', hood, scale=s * HOOD_SCALE, pivots={'neck': (lambda pa: (end_point(pa, 'bottom')[0] - 10, end_point(pa, 'bottom')[1] - 22), None),
-                              'tip': (lambda pa: end_point(pa, 'top'), None)})
-    torso = find(comps, 350, 200)
-    add('torso', torso, pivots={'neck': (lambda pa: (top(pa)[0], top(pa)[1] + 14), None),
-                                'hip': (lambda pa: (pa.shape[1] * 0.5, pa.shape[0] * 0.5), None)})
-    for name, (x, y) in {'tailA': (560, 230), 'tailB': (760, 230)}.items():
-        c = find(comps, x, y)
-        add(name, c, pivots={'root': (lambda pa: (top(pa)[0] + 10, top(pa)[1] + 10), None),
-                             'end': (lambda pa: (pa.shape[1] * 0.12, pa.shape[0] * 0.95), None)})
-    # Arms (shoulder plate, elbow, gauntlet) and legs (thigh, knee, boot) split at the joint with a little overlap.
-    for name, (x, y), cut in (('armA', (1140, 220), 0.5), ('armB', (150, 470), 0.5)):
-        c = find(comps, x, y)
-        add(name + 'U', c, rows=(0.0, cut + 0.04), pivots={'a': (T, None), 'b': (B, None)})
-        add(name + 'F', c, rows=(cut - 0.06, 1.0), pivots={'a': (T, None), 'b': (lambda pa: (bot(pa)[0], bot(pa)[1] - 14), None)})
-    for name, (x, y), cut in (('legA', (520, 470), 0.46), ('legB', (700, 470), 0.46)):
-        c = find(comps, x, y)
-        add(name + 'U', c, rows=(0.0, cut + 0.05), pivots={'a': (T, None), 'b': (B, None)})
-        add(name + 'L', c, rows=(cut - 0.06, 1.0), pivots={'a': (T, None), 'b': (lambda pa: (bot(pa)[0] - 10, bot(pa)[1] - 4), None)})
-    halo = find(comps, 900, 470)
-    add('halo', halo, scale=s * HALO_SCALE, pivots={'c': (lambda pa: (pa.shape[1] / 2, pa.shape[0] / 2), None)})
-    chain = find(comps, 1120, 480)
-    add('chain', chain, pivots={'a': (lambda pa: (0, 0), None)})
-    sword = scomps[0]
-    # The grip runs from x 135 to 280 at y 348 in the source sheet; crop offsets are subtracted below.
-    sx0, sy0 = sword[0], sword[1]
-    prgb, pa, (ox, oy) = crop(srgb, sa, sword)
-    ss = MASTER / SRC_U * SWORD_SCALE
-    r2, a2 = premul_resize(prgb, pa, ss)
-    tipx = np.nonzero(pa > 0.5)[1].max()
-    parts['sword'] = {'rgb': r2, 'a': a2, 'pivots': {
-        'grip': [round((262 - ox) * ss, 2), round((348 - oy) * ss, 2)],
-        'pommel': [round((168 - ox) * ss, 2), round((348 - oy) * ss, 2)],
-        'guard': [round((330 - ox) * ss, 2), round((348 - oy) * ss, 2)],
-        'tip': [round(tipx * ss, 2), round((348 - oy) * ss, 2)],
-    }}
-
-    # Fix pivot tuples produced by the lambdas above ((fn, None) pairs).
-    for p in parts.values():
-        for k, v in list(p['pivots'].items()):
-            if isinstance(v, list) and len(v) == 2 and all(isinstance(t, (int, float)) for t in v):
-                continue
-    # Posterise every part into the material ramps (the palette is exactly the ramps plus ink).
-    for n, p in parts.items():
-        bx = int(p['pivots']['guard'][0] + 0.06 * MASTER) if n == 'sword' else None
-        p['rgb'] = cel(p['rgb'], p['a'], n, MASTER / PALETTE_U, bx)
-    palette = list(dict.fromkeys([INK] + [h for ramp in RAMPS.values() for h in ramp]))
-
-    # Shelf-pack the parts (sorted by height) into one atlas.
+    parts = paint_body(src)
+    parts.update(swords(src))
+    ramps = {m: np.stack([hexrgb(h) for h in RAMPS[m]]) for m in MATS}
+    palette = list(dict.fromkeys([INK] + [h for m in MATS for h in RAMPS[m]]))
     names = sorted(parts, key=lambda n: -parts[n]['a'].shape[0])
-    W = 512
+    W = 1024
     x = y = shelf = 0
     rects = {}
     for n in names:
@@ -305,91 +432,27 @@ def main(src):
         x += w + 1
         shelf = max(shelf, h)
     H = y + shelf
-    atlas = np.zeros((H, W, 4), dtype=np.uint8)
-    meta = {'master': MASTER, 'palette': palette, 'ramps': RAMPS, 'parts': {}}
+    atlas = np.zeros((H, W, 4), np.uint8)
+    meta = {'master': MASTER, 'rig': RIG, 'palette': palette, 'ramps': RAMPS, 'parts': {}}
     for n, (x, y, w, h) in rects.items():
         p = parts[n]
-        atlas[y:y + h, x:x + w, :3] = (np.clip(p['rgb'], 0, 1) * 255 + 0.5).astype(np.uint8)
-        atlas[y:y + h, x:x + w, 3] = (np.clip(p['a'], 0, 1) * 255 + 0.5).astype(np.uint8)
-        meta['parts'][n] = {'rect': [x, y, w, h], 'pivots': p['pivots']}
-    os.makedirs(OUT, exist_ok=True)
-    atlas[atlas[..., 3] == 0, :3] = 0
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'hero.png'), optimize=True)
-    with open(os.path.join(OUT, 'hero.json'), 'w') as f:
-        json.dump(meta, f, separators=(',', ':'))
-    print('atlas', W, H, os.path.getsize(os.path.join(OUT, 'hero.png')), 'bytes;', len(palette), 'colours')
-    for n, m in meta['parts'].items():
-        print(n, m['rect'], m['pivots'])
-
-
-# FX sheet (47-fx.png, 1280x720): one box per effect, everything keyed inside it belongs to it.
-FX_BOXES = {
-    'slash1': (50, 40, 240, 190), 'slash2': (40, 200, 240, 400), 'slash3': (35, 405, 245, 665),
-    'blood1': (255, 35, 540, 190), 'blood2': (250, 200, 540, 440), 'blood3': (250, 445, 540, 670),
-    'sparks1': (570, 35, 950, 190), 'star': (610, 60, 730, 185), 'sparks2': (565, 200, 955, 445),
-    'ring': (560, 515, 915, 650), 'dust1': (975, 35, 1225, 195), 'dust2': (975, 200, 1225, 370),
-    'dust3': (975, 390, 1225, 505), 'speed': (930, 515, 1240, 660),
-}
-# Source px per world unit for the FX sheet, and the shipped master px per unit (runtime downsamples to u).
-FX_SRC_U = 170.0
-FX_MASTER = 72.0
-
-
-def fx(src):
-    rgb, a = key(os.path.join(src, '47-fx.png'))
-    s = FX_MASTER / FX_SRC_U
-    parts = {}
-    for name, (x0, y0, x1, y1) in FX_BOXES.items():
-        sub_a = a[y0:y1, x0:x1].copy()
-        sub_a[sub_a < 0.08] = 0
-        ys, xs = np.nonzero(sub_a > 0.08)
-        cy0, cy1, cx0, cx1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-        prgb = rgb[y0 + cy0:y0 + cy1, x0 + cx0:x0 + cx1]
-        pa = sub_a[cy0:cy1, cx0:cx1]
-        r2, a2 = premul_resize(prgb, pa, s)
-        h, w = a2.shape
-        parts[name] = {'rgb': r2, 'a': a2, 'pivots': {'c': [w / 2, h / 2], 'b': [w / 2, h], 'r': [w, h / 2]}}
-    # One shared palette (median cut) so the FX sit with the hero's flat ramps.
-    pts = np.concatenate([p['rgb'][p['a'] >= 0.4] for p in parts.values()])
-    side = int(np.ceil(np.sqrt(len(pts))))
-    pad = np.zeros((side * side, 3), dtype=np.float32)
-    pad[: len(pts)] = pts
-    pad[len(pts):] = pts[0]
-    q = Image.fromarray((pad.reshape(side, side, 3) * 255).astype(np.uint8)).quantize(colors=24, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    pal = np.array(q.getpalette()[:24 * 3], dtype=np.float32).reshape(-1, 3) / 255
-    for p in parts.values():
-        flat = p['rgb'].reshape(-1, 3)
-        d = ((flat[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
-        p['rgb'] = pal[d.argmin(1)].reshape(p['rgb'].shape)
-    names = sorted(parts, key=lambda n: -parts[n]['a'].shape[0])
-    W = 512
-    x = y = shelf = 0
-    rects = {}
-    for n in names:
-        h, w = parts[n]['a'].shape
-        if x + w + 1 > W:
-            x, y, shelf = 0, y + shelf + 1, 0
-        rects[n] = (x, y, w, h)
-        x += w + 1
-        shelf = max(shelf, h)
-    H = y + shelf
-    atlas = np.zeros((H, W, 4), dtype=np.uint8)
-    meta = {'master': FX_MASTER, 'parts': {}}
-    for n, (x, y, w, h) in rects.items():
-        p = parts[n]
-        atlas[y:y + h, x:x + w, :3] = (np.clip(p['rgb'], 0, 1) * 255 + 0.5).astype(np.uint8)
-        # Eight alpha levels are plenty for the runtime threshold and keep the PNG small.
+        rgb = np.zeros((h, w, 3), np.float32)
+        for i, m in enumerate(MATS):
+            sel = p['mat'] == i
+            rgb[sel] = ramps[m][p['band'][sel]]
+        atlas[y:y + h, x:x + w, :3] = (rgb * 255 + 0.5).astype(np.uint8)
+        # Eight alpha levels keep the PNG small and are plenty for the runtime's alpha cut.
         atlas[y:y + h, x:x + w, 3] = (np.round(np.clip(p['a'], 0, 1) * 7) / 7 * 255 + 0.5).astype(np.uint8)
-        meta['parts'][n] = {'rect': [x, y, w, h], 'pivots': {k: [round(v[0], 2), round(v[1], 2)] for k, v in p['pivots'].items()}}
+        meta['parts'][n] = {'rect': [x, y, w, h], 'pivots': p['pivots']}
     atlas[atlas[..., 3] == 0, :3] = 0
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'fx.png'), optimize=True)
-    with open(os.path.join(OUT, 'fx.json'), 'w') as f:
-        json.dump(meta, f, separators=(',', ':'))
-    print('fx atlas', W, H, os.path.getsize(os.path.join(OUT, 'fx.png')), 'bytes')
+    os.makedirs(OUT, exist_ok=True)
+    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'hero.png'), optimize=True)
+    with open(os.path.join(OUT, 'hero.json'), 'w') as fh:
+        json.dump(meta, fh, separators=(',', ':'))
+    print('atlas', W, H, os.path.getsize(os.path.join(OUT, 'hero.png')), 'bytes;', len(palette), 'colours')
     for n, m in meta['parts'].items():
         print(' ', n, m['rect'])
 
 
 if __name__ == '__main__':
     main(sys.argv[1])
-    fx(sys.argv[1])

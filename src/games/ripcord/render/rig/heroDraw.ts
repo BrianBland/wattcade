@@ -1,10 +1,12 @@
-// RIPCORD v3 hero compositor (owner: Blade): poses the skeleton, steps the secondary motion, blits the cutout sprites
-// into a small pixel buffer in depth order, adds the pixel-art smear, outlines and rim-lights the silhouette, and draws
-// the result into the low-res stage at whole art pixels. Sparks and impact stars go straight to the stage.
+// RIPCORD v4 hero compositor (owner: Blade): poses the skeleton, steps the secondary motion, blits the cutout sprites
+// into a small pixel buffer in depth order, adds the pixel-art smear, paints the soul glow on the blade (heroBlade.ts),
+// outlines and rim-lights the silhouette, and draws the result into the low-res stage at whole art pixels. Sparks and
+// impact puffs go straight to the stage.
 import type { HeroPose, RunFrame, Strike } from '../run/types';
 import { heroPhase } from '../run/strikes';
-import { HeroAnimator, RIG, type Skeleton, type StrikeForm, type StrikeView } from './heroPose';
+import { HeroAnimator, RIG, near, solve, type Skeleton, type StrikeForm, type StrikeView } from './heroPose';
 import { HeroAtlas, pack, restAngle, type PartName, type Shade, type Sprite } from './heroAtlas';
+import { BLADE_FX_ID, BladeAnim, GLOW_ID, SOUL_RGB, bladeInput, soulsOf } from './heroBlade';
 import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 import heroMeta from './art/hero.json';
@@ -16,9 +18,10 @@ export const rigOptions: {
   motion: number;
   light: [number, number];
   rim: [number, number, number];
-  /** Tint the halo's teeth toward `c` by `k` (0..1); the lit teeth take the most (the deck's soul tease). */
+  /** The deck's soul tease (the name is the v3 halo's): the blade's glow and its bright bevel lean toward `c` by `k`
+   *  (0..1), so a crawling reel shows on the sword. */
   haloTint: { c: readonly [number, number, number]; k: number } | null;
-  /** Bump to ratchet the halo one notch now (one click per rune the deck shows); the idle clicks carry on. */
+  /** Bump to light the next glow segment of the blade for a moment (one per rune the deck shows). */
   haloTick: number;
 } = { motion: 1, light: [-0.7, -0.7], rim: [255, 196, 104], haloTint: null, haloTick: 0 };
 /** Where the hero's hood was drawn last frame, in stage pixels, and a focus radius (for a painter that wants to cut
@@ -29,11 +32,14 @@ const atlas = new HeroAtlas();
 const sec = new HeroSecondary();
 const INK = pack(13, 8, 22);
 const SMEAR_ID = 200;
-const SOUL: Record<string, [number, number, number]> = { Maw: [255, 213, 118], Blood: [255, 72, 105], Volt: [117, 245, 250], Siren: [220, 164, 255] };
+const SOUL: Record<string, readonly [number, number, number]> = SOUL_RGB;
 /** Plain steel smears take a warm ivory-gold (the hero's trim), never a flat cream. */
 const SMEAR_BASE: [number, number, number] = [242, 200, 120];
 
 const anim = new HeroAnimator();
+const blade = new BladeAnim();
+/** The id the sword's sprite is blitted with (its glow pixels become GLOW_ID). */
+const SWORD_ID = 10;
 let st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 
 /** Short-lived FX sprites in the secondary sim's world space (they stay put while the hero runs on). */
@@ -74,16 +80,42 @@ async function warmAt(u: number, sliceMs: number): Promise<void> {
   }
 }
 
-/** Forget secondary motion (a new run, a teleport). */
+/** Build every bucket of one sword form at `u` in the background (the first time the hand takes that form). */
+const warmingPart = new Set<string>();
+async function warmPart(u: number, name: PartName): Promise<void> {
+  const key = `${Math.round(u * 2) / 2}:${name}`;
+  if (warmingPart.has(key)) return;
+  warmingPart.add(key);
+  try {
+    const it = atlas.warmPart(name);
+    for (let done = false; !done; ) {
+      const was = atlas.u;
+      atlas.setU(u);
+      const t0 = performance.now();
+      while (performance.now() - t0 < 3) if (it.next().done) {
+        done = true;
+        break;
+      }
+      if (was) atlas.setU(was);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally {
+    warmingPart.delete(key);
+  }
+}
+const dripColour = (): [number, number, number] => [SOUL_RGB.Blood[0], SOUL_RGB.Blood[1], SOUL_RGB.Blood[2]];
+
 /** World point (x, y up) where the rig's spine chain ends as of the last drawn frame (Rite hangs the kill chain on it). */
 export function heroChainTip(): [number, number] | null {
   const r = sec.chain;
   return r.n ? [r.x[r.n - 1], -r.y[r.n - 1]] : null;
 }
 
+/** Forget secondary motion (a new run, a teleport). */
 export function resetHero() {
   sec.reset();
   anim.reset();
+  blade.reset();
   puffs.length = 0;
   st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 }
@@ -154,7 +186,7 @@ function plot(x: number, y: number, c: number, id: number) {
   ids[by * BW + bx] = id;
 }
 
-const lerp3 = (a: [number, number, number], b: [number, number, number], k: number) =>
+const lerp3 = (a: readonly [number, number, number], b: readonly [number, number, number], k: number) =>
   pack(Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k));
 
 /**
@@ -273,8 +305,8 @@ function smear(sk: Skeleton, u: number, grounded: boolean) {
 }
 
 /** Materials by palette colour (hero.json `ramps`): the rim and bounce passes treat the dark coat, the crimson lining
- *  and the ivory hood differently from metal and bone. */
-type Mat = 'ivory' | 'bone' | 'coat' | 'lining' | 'iron' | 'plate' | 'gold' | 'steel';
+ *  and the bone mask differently from metal; the eyes and the glow are light sources and take neither. */
+type Mat = 'bone' | 'coat' | 'lining' | 'iron' | 'steel' | 'hazard' | 'glow' | 'eye';
 const MAT = new Map<number, Mat>();
 for (const [m, ramp] of Object.entries(heroMeta.ramps as Record<Mat, string[]>))
   for (const h of ramp) {
@@ -283,50 +315,32 @@ for (const [m, ramp] of Object.entries(heroMeta.ramps as Record<Mat, string[]>))
   }
 /** The crimson bounce on the coat's shadow edge (the lining catching light round the front of the coat). */
 const BOUNCE: [number, number, number] = [200, 34, 58];
-/** Dark materials take the warm rim two pixels deep so the near-black coat keeps a gold edge on any stage. */
+/** Dark materials take the warm rim two pixels deep so the near-black coat keeps an edge on any stage. */
 const DARK = new Set<Mat | undefined>(['coat', 'iron', 'lining']);
+/** The hood's id (its bone mask keeps its pale value: no rim, the brightest thing on him). */
+const HOOD_ID = 11;
 
-/** Halo pixels (id 1) lean toward `c` by `k`, the lit teeth most, the dark ring least (stays a halo, not a disc). */
-function haloTint(c: readonly [number, number, number], k: number) {
-  const kk = Math.max(0, Math.min(1, k));
-  if (kk <= 0) return;
-  for (let i = 0, n = BW * BH; i < n; i++) {
-    if (ids[i] !== 1 || !buf[i]) continue;
-    const p = buf[i];
-    const r = p & 255,
-      g = (p >> 8) & 255,
-      b = (p >> 16) & 255;
-    // The iron halo is dark: the teeth glow in the soul colour (value lifted), the ring keeps some iron.
-    const lit = Math.min(1, (r + g + b) / 420);
-    const m = kk * (0.45 + 0.55 * lit);
-    const v = 0.5 + 0.5 * lit;
-    buf[i] = pack((r * (1 - m) + c[0] * v * m) | 0, (g * (1 - m) + c[1] * v * m) | 0, (b * (1 - m) + c[2] * v * m) | 0);
-  }
-}
-
-/** Outline the silhouette in ink and rim-light it: a tight warm edge light from the key, never a glow disc behind him. */
-function finish() {
+/** Outline the silhouette in ink and rim-light it: a tight warm edge light from the key, never a glow disc behind him.
+ *  Glowing blade pixels are outlined in their soul's deep colour (`glowEdge`), so the lit blade reads at 3 m. */
+function finish(glowEdge: number) {
   const [lx, ly] = rigOptions.light;
   const rdx = Math.sign(Math.round(lx * 1.4)),
     rdy = Math.sign(Math.round(ly * 1.4));
   const rim = rigOptions.rim;
   const W = BW,
     H = BH;
-  const open = (j: number) => !buf[j] || ids[j] === SMEAR_ID;
+  const open = (j: number) => !buf[j] || ids[j] >= SMEAR_ID;
   const mix = (c: number, t: readonly number[], k: number) =>
     pack(((c & 255) * (1 - k) + t[0] * k) | 0, (((c >> 8) & 255) * (1 - k) + t[1] * k) | 0, (((c >> 16) & 255) * (1 - k) + t[2] * k) | 0);
-  // Rim: lit edges warm toward the key's gold (the dark coat, iron and lining two pixels deep, so the near-black body
-  // keeps a gold edge on a dark stage); the coat's shadow edge catches a crimson bounce, other shadow edges darken a
-  // touch. The hood keeps its pure ivory: it stays the brightest value on the stage.
+  // Rim: lit edges warm toward the key (the dark coat, iron and lining two pixels deep, so the near-black body keeps
+  // an edge on a dark stage); the coat's shadow edge catches a crimson bounce, other shadow edges darken a touch.
   for (let y = 2; y < H - 2; y++)
     for (let x = 2; x < W - 2; x++) {
       const i = y * W + x;
       const c = buf[i];
-      // The hood keeps its pure ivory and the halo its ivory teeth (a gold rim turned them into a crown of spikes); the
-      // black iron ring does take the rim, or it vanishes on a dark stage.
-      if (!c || ids[i] === SMEAR_ID || ids[i] === 11) continue;
+      if (!c || ids[i] >= SMEAR_ID || ids[i] === GLOW_ID) continue;
       const m = MAT.get(c);
-      if (ids[i] === 1 && m === 'bone') continue;
+      if (m === 'eye' || m === 'glow' || (ids[i] === HOOD_ID && m === 'bone')) continue;
       const lit = open(i + rdy * W + rdx);
       const lit2 = !lit && open(i + 2 * (rdy * W + rdx));
       const dark = !buf[i - rdy * W - rdx];
@@ -337,28 +351,25 @@ function finish() {
       } else if (m === 'coat') buf[i] = mix(c, BOUNCE, 0.42);
       else if (m !== 'lining') buf[i] = pack(((c & 255) * 0.72) | 0, (((c >> 8) & 255) * 0.68) | 0, (((c >> 16) & 255) * 0.78) | 0);
     }
-  // Ink outline around everything but the smear (written to a second pass so it never thickens itself). While the deck
-  // teases a soul on the halo, the outline round its lit teeth glows a deep soul colour instead of ink, so the tinted
-  // teeth read at 3 m (the tease lives on him, not on a HUD line).
-  const tint = rigOptions.haloTint && rigOptions.haloTint.k > 0.25 ? rigOptions.haloTint : null;
-  const glow = tint ? pack((tint.c[0] * 0.5) | 0, (tint.c[1] * 0.5) | 0, (tint.c[2] * 0.5) | 0) : INK;
+  // Outline (written to a second pass so it never thickens itself): ink round everything but the smear and the form's
+  // overlay; the soul's deep colour next to glowing blade pixels.
   const mark = ids; // reuse: 255 = outline, 253 = glowing outline
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       if (buf[i]) continue;
-      const solid = (j: number) => buf[j] !== 0 && ids[j] !== SMEAR_ID && ids[j] < 253;
-      const tooth = (j: number) => ids[j] === 1 && (buf[j] & 255) + ((buf[j] >> 8) & 255) + ((buf[j] >> 16) & 255) > 300;
+      const solid = (j: number) => buf[j] !== 0 && ids[j] < SMEAR_ID;
       const l = x > 0 && solid(i - 1),
         r = x < W - 1 && solid(i + 1),
         u = y > 0 && solid(i - W),
         d = y < H - 1 && solid(i + W);
       if (!(l || r || u || d)) continue;
-      mark[i] = tint && ((l && tooth(i - 1)) || (r && tooth(i + 1)) || (u && tooth(i - W)) || (d && tooth(i + W))) ? 253 : 254;
+      const g = (l && ids[i - 1] === GLOW_ID) || (r && ids[i + 1] === GLOW_ID) || (u && ids[i - W] === GLOW_ID) || (d && ids[i + W] === GLOW_ID);
+      mark[i] = g ? 253 : 254;
     }
   for (let i = 0; i < W * H; i++)
     if (mark[i] >= 253 && mark[i] < 255) {
-      buf[i] = mark[i] === 253 ? glow : INK;
+      buf[i] = mark[i] === 253 ? glowEdge : INK;
       mark[i] = 255;
     }
 }
@@ -380,13 +391,22 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   // The planner's hints ride on its strikes (run/strikes.ts PlannedStrike): a fodder kick or flick, the victim's size.
   const hint = ph ? (ph.strike as Strike & { form?: StrikeForm; size?: number }) : null;
   const phase: StrikeView | null = ph ? { ...ph, form: hint!.form, size: hint!.size } : null;
-  const sk = anim.frame(hero, phase, t);
+  let sk = anim.frame(hero, phase, t);
+  // The blade's form and glow (the transform beat runs on the shown clock, so it holds in hitstop).
+  blade.step(sec.shown, bladeInput);
+  const beat = blade.beat(sec.shown);
+  if (beat >= 0 && !phase) {
+    // Transform flourish: free hands raise the blade upright beside him while it burns and changes, then settle.
+    const k = Math.sin(Math.PI * Math.min(1, beat * 1.15)) * 0.85;
+    const p = sk.pose;
+    sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, 0, sk.face);
+  }
   const face = (hero.vx < -1 ? -1 : 1) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
   st.lastT = t;
   if (rigOptions.haloTick !== st.haloTick) {
-    if (st.haloTick >= 0) sec.click(sec.shown);
+    if (st.haloTick >= 0) blade.tick(sec.shown);
     st.haloTick = rigOptions.haloTick;
   }
 
@@ -457,9 +477,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     const [bx, by] = local(r.x[j], r.y[j]);
     return { at: [ax, ay] as [number, number], a: Math.atan2(by - ay, bx - ax) };
   };
-  // halo behind everything
-  P('halo', sec.haloAngle() + sk.headRot * 0.4, sk.haloAt, 0, 1);
-  // cape: the inner layer in its crimson lining, then the charcoal outer layer, two segments each
+  // coat tails: the inner layer in its crimson lining, then the black outer layer, two segments each
   {
     const c1 = ropeAngle(sec.capeIn, 0, 3),
       c2 = ropeAngle(sec.capeIn, 2, 5);
@@ -473,25 +491,29 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const chainAt = list.length;
   // A blade pointing back (carried on the shoulder, dragged, wound up overhead) passes behind his body and hood; a
   // blade swung forward is in front. The near hand holds it either way (drawn last).
-  const swordA = sk.sword + sec.sword * (1 - striking);
+  // The transform beat shudders the burning blade (not under reduced motion).
+  const shudder = beat >= 0 && beat < 0.45 && motion > 0 ? Math.sin(sec.shown * 90) * 0.05 * motion : 0;
+  const swordA = sk.sword + sec.sword * (1 - striking) + shudder;
+  const swordPart = blade.part(sec.shown, phase);
+  if (!atlas.has(swordPart)) void warmPart(u, swordPart);
   const behind = Math.cos(swordA) < -0.1;
   let swordAt = -1;
   const sword = () => {
     swordAt = list.length;
-    P('sword', swordA, sk.grip, 0, 10);
+    P(swordPart, swordA, sk.grip, 0, SWORD_ID);
   };
   if (behind) sword();
-  bone('armBU', sk.shoulderF, sk.elbowF, 1, 5);
-  bone('armBF', sk.elbowF, sk.handF, 1, 5);
-  bone('legBU', sk.hipF, sk.kneeF, 1, 6);
-  bone('legBL', sk.kneeF, sk.ankleF, 1, 6);
+  bone('armU', sk.shoulderF, sk.elbowF, 1, 5);
+  bone('armF', sk.elbowF, sk.handF, 1, 5);
+  bone('legU', sk.hipF, sk.kneeF, 1, 6);
+  bone('legL', sk.kneeF, sk.ankleF, 1, 6);
   P('torso', sk.torsoRot, sk.hip, 0, 7);
-  bone('legAU', sk.hipN, sk.kneeN, 0, 8);
-  bone('legAL', sk.kneeN, sk.ankleN, 0, 8);
+  bone('legU', sk.hipN, sk.kneeN, 0, 8);
+  bone('legL', sk.kneeN, sk.ankleN, 0, 8);
   if (!behind) sword();
-  P('hood', sk.headRot + sec.hood, sk.head, 0, 11);
-  bone('armAU', sk.shoulderN, sk.elbowN, 0, 12);
-  bone('armAF', sk.elbowN, sk.handN, 0, 12);
+  P('hood', sk.headRot + sec.hood, sk.head, 0, HOOD_ID);
+  bone('armU', sk.shoulderN, sk.elbowN, 0, 12);
+  bone('armF', sk.elbowN, sk.handN, 0, 12);
 
   // ---- bounds (sprites, smear, chain, sparks stay outside) ----
   let x0 = 1e9,
@@ -529,11 +551,29 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     if (i === chainAt) chainPixels(local, u);
     if (i === swordAt) smear(sk, u, hero.grounded);
     const p = list[i];
-    if (p.id === 10 && hero.grounded) blitClipped(p, 1);
+    if (p.id === SWORD_ID && hero.grounded) blitClipped(p, 1);
     else blit(p);
   }
-  if (rigOptions.haloTint) haloTint(rigOptions.haloTint.c, rigOptions.haloTint.k);
-  finish();
+  // The soul glow on the blade, then the form's overlay (arcs, rings) and its drips.
+  const gripPx: [number, number] = [sk.grip[0] * u - X0, sk.grip[1] * u - Y0];
+  const Lpx = RIG.blade * u;
+  const tease = rigOptions.haloTint;
+  blade.recolour(buf, ids, BW, BH, SWORD_ID, gripPx, swordA, Lpx, sec.shown, tease);
+  blade.overlay((x, y, c, id) => plot(x + X0, y + Y0, c, id), gripPx, swordA, Lpx, sec.shown, motion, (along) => {
+    const [wx, wy] = HeroSecondary.world(hero, face, [sk.grip[0] + Math.cos(swordA) * RIG.blade * along, sk.grip[1] + Math.sin(swordA) * RIG.blade * along + 0.04]);
+    sec.burst(wx, wy, 1, Math.PI / 2, 0.3, 0.6, pack(...dripColour()), 0.5);
+  });
+  if (blade.swapped) {
+    // The swap: a burst of the new form's colours off the blade.
+    const souls = blade.form ? soulsOf(blade.form) : [];
+    for (let j = 0; j < 5; j++) {
+      const along = 0.2 + j * 0.18;
+      const [wx, wy] = HeroSecondary.world(hero, face, [sk.grip[0] + Math.cos(swordA) * RIG.blade * along, sk.grip[1] + Math.sin(swordA) * RIG.blade * along]);
+      const c = souls.length ? SOUL_RGB[souls[j % souls.length]] : ([220, 220, 230] as const);
+      sec.burst(wx, wy, motion > 0 ? 3 : 1, -Math.PI / 2, Math.PI * 1.6, 3.2, pack(c[0], c[1], c[2]), 0.32);
+    }
+  }
+  finish(blade.outline(sec.shown, tease));
 
   // ---- out to the stage at whole art pixels ----
   const IW = img!.width;
@@ -604,7 +644,7 @@ function probeHero(g: G, frame: RunFrame) {
     for (let x = 0; x < BW; x++) {
       const i = y * BW + x;
       if (!buf[i]) continue;
-      const k = ids[i] === 11 ? 1 : ids[i] === 255 ? 2 : ids[i] === SMEAR_ID ? 4 : 3;
+      const k = ids[i] === HOOD_ID ? 1 : ids[i] === 255 ? 2 : ids[i] === SMEAR_ID ? 4 : 3;
       px.push(Math.floor(m.a * (X0 + x + 0.5) + m.c * (Y0 + y + 0.5) + m.e), Math.floor(m.b * (X0 + x + 0.5) + m.d * (Y0 + y + 0.5) + m.f), k);
     }
   probe.px = px;

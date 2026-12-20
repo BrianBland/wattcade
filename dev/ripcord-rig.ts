@@ -1,4 +1,4 @@
-// RIPCORD v3 hero rig bench (Blade): loops every move and every strike kind on a test platform, drawn through the real
+// RIPCORD v4 hero rig bench (Blade): loops every move and every strike kind on a test platform, drawn through the real
 // drawHero into a low-res pixel stage scaled up nearest-neighbour.
 //   /dev/ripcord-rig.html                      all moves, then every strike kind at each weight
 //   ?mode=moves | strikes | planner            one family (planner: a sim-like kill stream through planStrikes)
@@ -7,9 +7,11 @@
 //   &label=0                                   no text overlay (art-pixel captures at px=1)
 //   &bg=pink                                   the bell yard's mid-value pink sky (readability checks)
 //   &form=kick|flick &size=0.3                 a fodder kick or flick, and the victim size the smear scales by
+//   &rune=Maw|Blood|…|Feedback|cycle &glow=Maw,Blood   the blade's form (cycle: every form in turn, 1.6 s each) and glow
 //   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (strip.mjs)
 // Keys: space pause, ←/→ step a frame, o onion skin, s slow motion.
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
+import { bladeInput, isRune, isSoul, soulsOf, type Rune } from '../src/games/ripcord/render/rig/heroBlade';
 import { ANTICIPATION, DIR, FOLLOW, REACH, RECOVER, createStrikePlanner, foeHold, freezeAt, heroHold } from '../src/games/ripcord/render/run/strikes';
 import type { FoePlace, HeroPose, Level, Move, RunFrame, Strike, StrikeKind } from '../src/games/ripcord/render/run/types';
 
@@ -268,6 +270,12 @@ function frame(t: number) {
     const c = q.get('halo')!.split(',').map(Number) as [number, number, number];
     rigOptions.haloTint = { c, k: 0.85 };
     rigOptions.haloTick = Math.floor(t / 0.3);
+  }
+  if (q.get('rune')) {
+    const RUNES: Array<Rune | null> = [null, 'Maw', 'Blood', 'Volt', 'Siren', 'Frenzy', 'Grinder', 'Banshee', 'Feedback'];
+    const r = q.get('rune') === 'cycle' ? RUNES[Math.floor(t / 1.6) % RUNES.length] : isRune(q.get('rune')) ? (q.get('rune') as Rune) : null;
+    bladeInput.form = r;
+    bladeInput.glow = q.get('glow') ? q.get('glow')!.split(',').filter(isSoul) : r ? soulsOf(r) : [];
   }
   const rf: RunFrame = {
     t, level, hero, strikes, foes: [] as FoePlace[], camera: { x: camX, y: 0, zoom: U * PX, shakeX: 0, shakeY: 0, roll: 0 }, speed: Math.min(1, Math.abs(hero.vx) / 12), freeze: fz.hero,

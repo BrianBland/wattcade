@@ -1,5 +1,5 @@
 // RIPCORD v3 hero skeleton (owner: Blade). Pure maths: from the run's HeroPose and the strike the hero is performing,
-// compute every joint of the executioner, his sword and the anchors his cape, chain and halo hang from. No DOM.
+// compute every joint of the executioner, his sword and the anchors his coat tails and ripcord hang from. No DOM.
 //
 // Rig space: world units (1 = hero height), origin at the feet, +x forward, +y DOWN (the drawing convention).
 // Angles: 0 = +x, +π/2 = down (clockwise on screen). Limbs are solved with two-bone IK from hand/foot targets; the
@@ -9,20 +9,22 @@
 import type { HeroPose, Move, Strike, StrikeKind } from '../run/types';
 import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
-/** Bone lengths and anchors measured from the cutout atlas (tools/ripcord-art/hero.py), in hero heights. */
+/** Bone lengths and anchors of the canon hero (tools/ripcord-art/hero.py RIG paints the parts to them), in hero heights:
+ *  long skeletal legs under a long coat, the hip at half his height, the hooded skull on top. */
 export const RIG = {
-  thigh: 0.186,
-  shin: 0.231,
-  /** Ankle pivot above the boot sole. */
-  sole: 0.035,
-  upper: 0.188,
-  fore: 0.186,
-  torso: 0.186,
-  hood: 0.454,
+  thigh: 0.225,
+  shin: 0.245,
+  /** Ankle pivot above the claw foot's sole. */
+  sole: 0.03,
+  upper: 0.2,
+  fore: 0.2,
+  torso: 0.23,
+  /** Neck to the hood's peak. */
+  hood: 0.3,
   /** Grip (front hand) to blade tip, and to the pommel hand. */
   blade: 1.452,
   pommel: 0.141,
-  hipY: -0.44,
+  hipY: -0.488,
 };
 const PI = Math.PI;
 const TAU = PI * 2;

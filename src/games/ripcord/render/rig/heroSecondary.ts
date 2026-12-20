@@ -1,11 +1,10 @@
-// RIPCORD v3 hero secondary motion (owner: Blade): the cape and the red spine chain as verlet ropes in world space, the
-// hood's lag, the sword's inertia on the run, the halo's clicking spin and a small spark pool. Stateful but deterministic
+// RIPCORD v4 hero secondary motion (owner: Blade): the coat tails and the crimson ripcord as verlet ropes in world
+// space, the hood's lag, the sword's inertia on the run and a small spark pool. Stateful but deterministic
 // for a given frame sequence (fixed 120 Hz substeps, hash noise keyed on time). No DOM.
 import type { HeroPose } from '../run/types';
 import type { Skeleton } from './heroPose';
 
 const STEP = 1 / 120;
-const TAU = Math.PI * 2;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 /** Deterministic hash noise in [0, 1). */
 export const hash = (n: number) => {
@@ -80,11 +79,7 @@ export class HeroSecondary {
   hoodV = 0;
   sword = 0;
   swordV = 0;
-  halo = 0;
-  haloFrom = 0;
-  haloAt = -1;
-  nextClick = 0;
-  /** Shown time: advances with the frame clock except in hitstop, so the halo and FX stand still in a freeze. */
+  /** Shown time: advances with the frame clock except in hitstop, so the blade's glow and FX stand still in a freeze. */
   shown = 0;
   sparks: Spark[] = [];
   private acc = 0;
@@ -126,9 +121,6 @@ export class HeroSecondary {
       this.chain.place(chainA[0], chainA[1], -face * 0.5, 0.85);
       this.placed = true;
       this.last = t;
-      this.halo = 0;
-      this.haloAt = -1;
-      this.nextClick = this.shown + 0.3;
       const g = HeroSecondary.world(hero, face, sk.grip);
       this.gripX = g[0];
       this.gripY = g[1];
@@ -187,11 +179,6 @@ export class HeroSecondary {
       this.swordV += (-55 * this.sword - 7 * this.swordV - perp * 0.9 * (1 - strikeW)) * STEP;
       this.sword = clamp(this.sword + this.swordV * STEP, -0.45, 0.45) * (1 - strikeW * 0.2);
     }
-    // Halo: a ratchet click every so often (faster at speed), snapping 1/8 turn with a little overshoot.
-    if (this.shown >= this.nextClick) {
-      this.click(this.shown);
-      this.nextClick = this.shown + 0.55 - 0.32 * speed;
-    }
     // Sparks: integrate and cull.
     for (const s of this.sparks) {
       s.vy += 16 * dt;
@@ -201,19 +188,6 @@ export class HeroSecondary {
       s.life -= dt;
     }
     if (this.sparks.length) this.sparks = this.sparks.filter((s) => s.life > 0);
-  }
-  click(t: number) {
-    this.haloFrom = this.haloAngle(t);
-    this.halo = Math.round(this.haloFrom / (TAU / 8)) * (TAU / 8) + TAU / 8;
-    this.haloAt = t;
-  }
-  /** The halo's angle at shown time `t` (default: now). */
-  haloAngle(t = this.shown) {
-    if (this.haloAt < 0) return this.halo;
-    const k = clamp((t - this.haloAt) / 0.1, 0, 1);
-    const c = 2.2;
-    const e = 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
-    return this.haloFrom + (this.halo - this.haloFrom) * e;
   }
   /** Throw `n` sparks from a world point (y down) in a cone around `dir` (radians). */
   burst(x: number, y: number, n: number, dir: number, spread: number, speed: number, colour: number, life = 0.35) {

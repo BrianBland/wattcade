@@ -43,14 +43,24 @@ describe('ripcord hero art', () => {
     for (const n of ['slash2', 'slash3', 'splat1', 'splat2', 'feathers', 'ash', 'pillar', 'crescent']) expect(ink.parts).toHaveProperty(n);
   });
 
-  it('keeps the rig blade and two-hand grip in step with the sword sprite', () => {
-    const p = hero.parts.sword.pivots;
-    expect((p.tip[0] - p.grip[0]) / hero.master).toBeCloseTo(RIG.blade, 2);
-    expect((p.grip[0] - p.pommel[0]) / hero.master).toBeCloseTo(RIG.pommel, 2);
+  it('keeps the rig blade and two-hand grip in step with every sword form, and the bones with the painted parts', () => {
+    const forms = { sword: 1, swordMaw0: 1.08, swordMaw1: 1.08, swordMaw2: 1.08, swordBlood: 1, swordVolt: 1, swordSiren: 0.92 } as const;
+    for (const [n, len] of Object.entries(forms)) {
+      const p = hero.parts[n as keyof typeof forms].pivots;
+      expect((p.tip[0] - p.grip[0]) / hero.master, n).toBeCloseTo(RIG.blade * len, 2);
+      expect((p.grip[0] - p.pommel[0]) / hero.master, n).toBeCloseTo(RIG.pommel, 2);
+    }
+    for (const k of ['thigh', 'shin', 'sole', 'upper', 'fore', 'torso', 'blade', 'pommel'] as const) expect(hero.rig[k], k).toBeCloseTo(RIG[k], 3);
+    const bone = (n: 'armU' | 'armF' | 'legU' | 'legL') => Math.hypot(hero.parts[n].pivots.b[0] - hero.parts[n].pivots.a[0], hero.parts[n].pivots.b[1] - hero.parts[n].pivots.a[1]) / hero.master;
+    expect(bone('armU')).toBeCloseTo(RIG.upper, 2);
+    expect(bone('armF')).toBeCloseTo(RIG.fore, 2);
+    expect(bone('legU')).toBeCloseTo(RIG.thigh, 2);
+    expect(bone('legL')).toBeCloseTo(RIG.shin, 2);
   });
 
-  it('ships the hero palette as flat ramps and the FX Bestiary draws (blood bursts)', () => {
-    expect(hero.palette.length).toBeLessThanOrEqual(32);
+  it('ships the hero palette as flat ramps (eight materials + ink) and the FX Bestiary draws (blood bursts)', () => {
+    expect(hero.palette.length).toBeLessThanOrEqual(33);
+    expect(Object.keys(hero.ramps).sort()).toEqual(['bone', 'coat', 'eye', 'glow', 'hazard', 'iron', 'lining', 'steel']);
     for (const n of ['blood1', 'blood2', 'blood3', 'dust1', 'sparks2', 'star', 'ring', 'speed', 'slash1']) expect(fx.parts).toHaveProperty(n);
   });
 });

@@ -5,7 +5,7 @@
 import type { Kind, Pace, SetPieceId } from '../../sim/types';
 import { RunCamera, type CamView } from './camera';
 import { createChoreo, type Choreo } from './choreo';
-import { barrierFor, crashKick, createCrash, type CrashView } from './crash';
+import { barrierFor, crashKick, createCrash, GATE_ARM, gateAt, type CrashView } from './crash';
 import { createFodder, FODDER_HORIZON, type Fodder, type PathPt } from './fodder';
 import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, SOUL_REACH, standable, type Placed, type SimFoe } from './place';
@@ -13,6 +13,8 @@ import { freezeAt, planStrikes, deathAt, strikeOf, type StrikeFx } from './strik
 import type { RunFrame, Strike } from './types';
 import { bladeReach, BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
+import { DEATH, deathView, type DeathView, type Dying } from './death';
+import type { HeroPose } from './types';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
 export type DirState = {
@@ -26,6 +28,11 @@ export type DirState = {
   cue: { kind: Pace; on: boolean; moving: boolean; settling?: boolean; push?: boolean };
   /** The stage's boss is slain (it stays on stage only while its death plays). */
   dead?: boolean;
+  /** Stakes (v4): the hanged beat while it plays, and the district's blind (absent fields = no death, no gate). */
+  stakes?: {
+    dying?: Dying | null;
+    blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed' } | null;
+  } | null;
 };
 export type DirOpts = {
   /** Real seconds since the last frame (clamped by the caller). */
@@ -55,6 +62,8 @@ export type DirFrame = RunFrame & {
   boss?: { x: number; y: number; hit: number };
   /** The barrier the hero crashes through into the next district (`run/crash.ts`). */
   crash?: CrashView;
+  /** The hanged death beat or the respawn drop (`run/death.ts`): the hero is drawn from `death.hero` (also `hero`). */
+  death?: DeathView;
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
@@ -132,6 +141,10 @@ export const SLOP_DELAY = 0.2,
  *  takes a tier off (the blade bites lighter: less hitstop, smaller smear). */
 export const SURGE_HEAVY = 1.2,
   SLOP_LIGHT = 0.5;
+/** A blind's gate goes up this long (s) before its toll comes due, this far (u) past where the run will be then. */
+const GATE_LEAD = 2.4,
+  GATE_PAST = 1.4,
+  GATE_W_HALF = 0.75;
 /** A clang (the blade turned on armour off the cue) jars him back: the run checks for this long (s). */
 const CLANG_S = 0.22;
 /** Option C's pure state step: seconds off the cue → slop 0..1 (exported for tests). */
@@ -199,10 +212,21 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   const crash = createCrash();
   /** Option C: seconds off the cue and the slop it built; seconds a surge has been held on the cue; the last clang. */
   let slopS = { off: 0, slop: 0 };
+  /** The death being presented (kept through the respawn after Stakes clears it), and the pose it froze. */
+  let dying: Dying | null = null,
+    deathPose: HeroPose | null = null,
+    respawned = false;
   let surgeS = 0,
     clangAt = -Infinity;
   let crashHold = 0,
     armFor: LevelStage | null = null;
+  /** The district whose blind gate was armed (one gate per blind). */
+  let gateFor = -1;
+  /** A failed blind's gate lintel the noose hangs from (only while that gate stands near the hero). */
+  const gateAnchor = (): { x: number; y: number } | null => {
+    const v = crash.view;
+    return v && v.blind === 'failed' ? { x: v.x - GATE_W_HALF - GATE_ARM + 0.15, y: v.y1 - 0.05 } : null;
+  };
 
   const stageOf = (s: DirState): LevelStage => ({
     index: s.stage.index,
@@ -237,6 +261,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     crashHold = 0;
     armFor = null;
     slopS = { off: 0, slop: 0 };
+    dying = null;
+    deathPose = null;
+    gateFor = -1;
     surgeS = 0;
     clangAt = -Infinity;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
@@ -306,12 +333,15 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       // A clang checks the run: the blade bounced and his arms took it.
       if (t - clangAt < CLANG_S) plant = Math.min(plant, 0.35 + 0.65 * ((t - clangAt) / CLANG_S));
+      // A blind gate still open when he reaches it stops him at its face (he hacks at it) until the toll resolves.
+      const gv = crash.view;
+      const atGate = !!gv && gv.kind === 'gate' && gv.at < 0 && gv.blind === 'open' && choreo.pose().grounded && choreo.pose().x > gv.x - GATE_W_HALF - 1.4 && choreo.pose().x < gv.x;
       const hero = choreo.step(pt, {
         nominal,
-        speed,
+        speed: atGate ? 0 : speed,
         intensity,
         foes: live.map((f) => ({ x: f.x, y: f.y })),
-        plant,
+        plant: atGate ? 0 : plant,
         slop,
       });
       if (t - clangAt < CLANG_S && hero.grounded && !hero.slop) {
@@ -319,6 +349,43 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         hero.lean = Math.min(hero.lean, -0.3 * hero.slop.k);
       }
       if (!frozen) drift += (hero.x - nominal - drift) * (1 - Math.exp(-1.4 * dt));
+      // The hanged beat (Stakes' `dying`): the pose freezes where it struck and the beat takes the hero over; the run
+      // goes on underneath (the world keeps moving) and he respawns into it.
+      const sd = s.stakes?.dying;
+      if (sd && (!dying || sd.at !== dying.at)) {
+        dying = sd;
+        deathPose = { ...hero };
+        respawned = false;
+      } else if (sd && dying) dying = sd;
+      const zNow = Math.max(1, camera.u * o.view.px || 1);
+      const top = camera.y + (o.view.bottom / 2 - o.view.top) / zNow + 0.6;
+      const death = dying && deathPose ? deathView(dying, t, deathPose, hero, top, o.motion, gateAnchor()) : null;
+      if (dying && !death && t - dying.until > DEATH.respawn) {
+        dying = null;
+        deathPose = null;
+      }
+      if (death?.phase === 'respawn' && !respawned) {
+        // a cut under the closed iris: the camera snaps back onto the run
+        respawned = true;
+        camera.reset();
+      }
+      // The district's blind (Stakes): its gate stands across the route where the run will reach it as the toll comes
+      // due; cleared, he crashes through it; failed, it holds and the noose drops from its lintel.
+      const blind = s.stakes?.blind;
+      if (blind && blind.state === 'open' && blind.district !== gateFor && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
+        const at = choreo.predict(blind.endsAt - holdAcc);
+        crash.arm(gateAt(level, at.x + GATE_PAST, blind.toll > 0 ? blind.dealt / blind.toll : 0, seed ^ blind.district));
+        gateFor = blind.district;
+      }
+      // (re-aimed at where the run will meet it while it is still off the right edge of the frame)
+      const zg = Math.max(1, camera.u * o.view.px || 1);
+      if (blind && blind.district === gateFor && blind.state === 'open' && crash.view?.kind === 'gate' && crash.view.x - camera.x > o.view.w / 2 / zg + GATE_W_HALF) {
+        const at = choreo.predict(blind.endsAt - holdAcc);
+        crash.arm({ ...gateAt(level, Math.max(at.x + GATE_PAST, camera.x + o.view.w / 2 / zg + GATE_W_HALF + 0.1), 0, seed ^ blind.district) });
+      }
+      if (blind && blind.district === gateFor) crash.blind(blind.state, blind.toll > 0 ? Math.min(1, blind.dealt / blind.toll) : 0);
+      // (the gate is the district's barrier: the stage change it closes arms no second one while it stands ahead)
+      if (armFor && crash.view?.kind === 'gate' && crash.view.at < 0 && crash.view.blind !== 'failed' && hero.x < crash.view.x + 2) armFor = null;
       // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.
       if (armFor) {
         const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);
@@ -327,12 +394,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           armFor = null;
         }
       }
-      crashHold = Math.max(crashHold, crash.step(hero, show, o.motion));
+      crashHold = Math.max(crashHold, crash.step(death ? death.hero : hero, show, o.motion));
       // Thrown back by a foe that got through.
       // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
-        if (f.kind === 'knock' || f.kind === 'hurt') choreo.knock();
+        if ((f.kind === 'knock' || f.kind === 'hurt') && !dying) choreo.knock();
         else if (f.kind === 'clang') clangAt = t;
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
@@ -428,7 +495,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           const again = judge(st);
           if (again.swing) verdicts.set(st.id, (v = { ...again, bump }));
         }
-        if (v?.swing) swings.push(tier(st, v.bump));
+        // (no blows while he hangs: the beat owns him)
+        if (v?.swing && !death) swings.push(tier(st, v.bump));
       }
       lastSwings = swings;
       if (verdicts.size > 96) for (const id of verdicts.keys()) if (!strikes.some((st) => st.id === id)) verdicts.delete(id);
@@ -527,13 +595,15 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       for (const [id, at] of punchAt) if (show - at > 1) punchAt.delete(id);
       punch *= Math.max(0, Math.min(1, o.motion));
+      // Through the beat the shot holds where he died (he leaves out of the top); the respawn frames the run again.
+      const held = death && death.phase !== 'respawn' && deathPose;
       const camera_ = camera.update(
         {
           dt,
-          hero,
-          landing: land,
-          ahead,
-          target,
+          hero: held ? deathPose! : hero,
+          landing: held ? null : land,
+          ahead: held ? undefined : ahead,
+          target: held ? undefined : target,
           speed,
           foes,
           shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion),
@@ -551,7 +621,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       return {
         t,
         level,
-        hero,
+        hero: death ? death.hero : hero,
         strikes,
         foes: extras.length ? [...foes, ...extras] : foes,
         camera: cam,
@@ -564,6 +634,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         show,
         ...(boss ? { boss } : {}),
         ...(crash.view ? { crash: crash.view } : {}),
+        ...(death ? { death } : {}),
       };
     },
   };

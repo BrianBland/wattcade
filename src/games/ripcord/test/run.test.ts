@@ -14,7 +14,7 @@ import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
 import { bladeReach, GRAV, HERO_DRAW } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
-import type { DirFrame } from '../render/run/director';
+import type { DirFrame, DirState } from '../render/run/director';
 
 const THEMES: SetPieceId[] = ['bellyard', 'rooftops', 'kennel', 'market', 'foundry', 'procession', 'ferry', 'mirror', 'escape'];
 const bodyOf = (m: HeroPose['move']) =>
@@ -837,5 +837,98 @@ describe('RIPCORD run: the reel tease', () => {
     // Reduced motion: no slow motion, no push.
     expect(calm.show).toBeCloseTo(go(0, 0).show, 5);
     expect(calm.push).toBe(0);
+  });
+});
+
+describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', () => {
+  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+  const l = layout(1180, 820, insets);
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  /** Real sim frames from 240 s with Stakes' fields grafted on (they land separately): `stakes(t)` per frame. */
+  const run = (stakes: (t: number) => DirState['stakes'], seconds: number, motion = 1) => {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    s.step(240 * 30);
+    const d = createDirector();
+    const frames: DirFrame[] = [];
+    for (let i = 0; i < seconds * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      frames.push(d.frame({ ...st, stakes: stakes(st.t) }, st.t, { dt: 1 / 30, motion, view }));
+    }
+    return frames;
+  };
+
+  it('is quick: silhouette at once, yanked out of the frame, a short dark, respawned into the run by `until`', () => {
+    const at = 241,
+      until = 242.6;
+    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
+    const beat = frames.filter((f) => f.death);
+    expect(frames.filter((f) => f.t < at).every((f) => !f.death)).toBe(true);
+    expect(beat.length).toBeGreaterThan(30);
+    // never lingering: the whole beat plus the respawn drop is over within 0.3 s of the new run
+    expect(Math.max(...beat.map((f) => f.t))).toBeLessThan(until + 0.3);
+    const respawn = beat.find((f) => f.death!.phase === 'respawn')!;
+    expect(respawn.t).toBeLessThan(until);
+    // the silhouette is full within 0.12 s; no swings while he hangs
+    expect(beat.find((f) => f.t >= at + 0.12)!.death!.silhouette).toBe(1);
+    expect(beat.filter((f) => f.death!.phase !== 'respawn').every((f) => f.swings.length === 0)).toBe(true);
+    // yanked out of the top of the band before the dark; the camera holds where he died meanwhile
+    const out = beat.find((f) => f.death!.phase === 'dark')!;
+    const [, headY] = project(out.camera, view, out.hero.x, out.hero.y);
+    expect(headY).toBeLessThan(view.top);
+    const held = beat.filter((f) => f.death!.phase === 'yank');
+    expect(Math.abs(held[held.length - 1].camera.x - held[0].camera.x)).toBeLessThan(0.6);
+    // the respawn ends on the run's own hero
+    const after = frames.find((f) => f.t > until + 0.4)!;
+    expect(after.death).toBeUndefined();
+    expect(Math.abs(after.hero.x - after.camera.x)).toBeLessThan(6);
+  });
+
+  it("at Stakes' 2.4 s beat the dark still holds no more than about 0.6 s", () => {
+    const at = 241,
+      until = 243.4;
+    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
+    const dark = frames.filter((f) => f.death?.phase === 'dark');
+    expect(dark.length).toBeGreaterThan(3);
+    expect(dark[dark.length - 1].t - dark[0].t).toBeLessThan(0.65);
+    expect(frames.some((f) => f.death?.phase === 'respawn')).toBe(true);
+  });
+
+  it('reduced motion: no yank, the beat fades him to silhouette in place', () => {
+    const at = 241,
+      until = 242.6;
+    const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 2.5, 0);
+    const beat = frames.filter((f) => f.death && f.death.phase !== 'respawn');
+    const y0 = beat[0].hero.y;
+    expect(beat.length).toBeGreaterThan(20);
+    expect(Math.max(...beat.map((f) => Math.abs(f.hero.y - y0)))).toBeLessThan(0.01);
+  });
+
+  it('a blind gate goes up ahead as the toll comes due: cleared, he crashes through; failed, it holds and he hangs from it', () => {
+    const endsAt = 243;
+    const blind = (state: 'cleared' | 'failed') => (t: number): DirState['stakes'] => ({
+      blind: { district: 1, toll: 100, dealt: Math.min(100, (t - 240) * 40), endsAt, state: t < endsAt ? 'open' : state },
+      dying: state === 'failed' && t >= endsAt && t < endsAt + 1.6 ? { at: endsAt, cause: 'blind', until: endsAt + 1.6 } : null,
+    });
+    const ok = run(blind('cleared'), 5);
+    const gate = ok.find((f) => f.crash?.kind === 'gate');
+    expect(gate, 'gate armed').toBeDefined();
+    expect(gate!.t).toBeGreaterThan(endsAt - 2.6);
+    expect(ok.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(true);
+    const bad = run(blind('failed'), 5);
+    expect(bad.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(false);
+    // reached early, he is held at its face until the toll resolves (never through a closed gate)
+    for (const f of ok) if (f.crash?.kind === 'gate' && f.crash.at < 0) expect(f.hero.x, `t ${f.t.toFixed(2)}`).toBeLessThan(f.crash.x);
+    const hang = bad.filter((f) => f.death?.cause === 'blind' && f.death.phase === 'dark');
+    expect(hang.length).toBeGreaterThan(0);
+    // he hangs from the gate's arm, inside the frame (not yanked off into the sky)
+    for (const f of hang) {
+      const g = f.crash!;
+      expect(g.kind).toBe('gate');
+      expect(f.death!.cord, 'noose').not.toBeNull();
+      expect(Math.abs(f.death!.cord!.x0 - (g.x - 0.75 - 1.1 + 0.15))).toBeLessThan(0.01);
+      const [, headY] = project(f.camera, view, f.hero.x, f.hero.y + 1.2);
+      expect(headY).toBeGreaterThan(view.top - 10);
+    }
   });
 });

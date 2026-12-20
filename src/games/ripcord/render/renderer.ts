@@ -17,6 +17,7 @@ import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } fr
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
+import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU, PX } from './run/tune';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
@@ -45,6 +46,8 @@ export class Renderer implements GameRenderer {
    *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
+  private silhouette = new Silhouette();
+  private respawning = false;
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
       const b = this.canvas.getBoundingClientRect(),
@@ -180,15 +183,38 @@ export class Renderer implements GameRenderer {
     drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');
     // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the deck.
     // He performs only the swings with a body at the blade (no cuts at the air).
-    g.save();
-    g.beginPath();
-    g.rect(clip.x, clip.y, clip.w, clip.h);
-    g.clip();
-    at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, heroU(v.u)));
-    g.restore();
+    const clipped = (draw: () => void) => {
+      g.save();
+      g.beginPath();
+      g.rect(clip.x, clip.y, clip.w, clip.h);
+      g.clip();
+      draw();
+      g.restore();
+    };
+    const death = frame.death;
+    // The respawn cuts under the closed iris: the rig's coat, chain and puffs start over where he drops in.
+    const respawning = death?.phase === 'respawn';
+    if (respawning && !this.respawning) resetHero();
+    this.respawning = respawning;
+    if (!death) clipped(() => at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, heroU(v.u))));
     rite.front();
     rite.light();
     painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);
+    if (death) {
+      // The hanged beat: the stage irises to near-black, his own crimson cord, and him as a silhouette over the dark.
+      drawDark(g, death, v.toScreen, v.u, st.stage.w, st.stage.h);
+      clipped(() => {
+        drawCord(g, death, v.toScreen);
+        const hu = heroU(v.u);
+        if (death.silhouette <= 0.01) at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, [], frame, hu));
+        else
+          this.silhouette.draw(g, death.silhouette, (h) => {
+            const [sx, sy] = v.toScreen(frame.hero.x, frame.hero.y);
+            h.translate(Math.round(sx), Math.round(sy));
+            drawHero(h, frame.hero, [], frame, hu);
+          });
+      });
+    }
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     // (and the reel tease's slow push on him)

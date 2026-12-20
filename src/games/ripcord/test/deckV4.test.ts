@@ -4,6 +4,8 @@ import { passTimes, reelPos, runesFor, type Reel } from '../sim/reel';
 import type { Rune } from '../sim/types';
 import { BURN_S, DREAD_SPEED, FUSE_MERGE_S, burnsOf, dreadOf, fusionOf, reelLook } from '../render/reels';
 import { haloDrive } from '../render/reelWorld';
+import { riteChips, riteOf } from '../render/hud';
+import { layout } from '../render/layout';
 
 const land = runesFor(0.9);
 const reel = (over: Partial<Reel> = {}): Reel => ({
@@ -93,4 +95,50 @@ describe('RIPCORD v4 sounds', () => {
     expect(v4Voice('clang')!.priority).toBe(false);
     expect(v4Voice('kill')).toBeNull();
   });
+});
+
+describe('RIPCORD v4 Rite hint (render/hud.ts)', () => {
+  const schism = { id: 'rite:schism', name: 'Schism', kind: 'rite', recipe: ['Maw', 'Siren', 'Maw'] as Rune[] };
+  const fusion = { id: 'tome:frenzy', name: 'Tome of Frenzy', kind: 'fusion', teaches: 'Frenzy' };
+  it('names no Rite without a Rite tome', () => {
+    expect(riteOf({ slots: ['Maw', 'Siren', 'Maw', 'Blood'], tomes: [fusion], rite: null } as never)).toBeNull();
+  });
+  it('rings the sockets clockwise from where a ready recipe starts', () => {
+    // RING is Y(0) → A(2) → B(3) → Z(1). Maw at A, Siren at B, Maw at Z: the recipe starts at A.
+    const slots: Rune[] = ['Volt', 'Maw', 'Maw', 'Siren'];
+    const hint = riteOf({ slots, tomes: [fusion, schism], rite: { id: schism.id, name: schism.name, recipe: schism.recipe } } as never)!;
+    expect(hint.ready).toBe(true);
+    expect(hint.sockets).toEqual([2, 3, 1]);
+    expect(hint.lit).toEqual([true, true, true]);
+  });
+  it('shows a held recipe with the sigils that already sit lit, best start first', () => {
+    const slots: Rune[] = ['Maw', 'Blood', 'Volt', 'Maw'];
+    const hint = riteOf({ slots, tomes: [schism], rite: null } as never)!;
+    expect(hint.ready).toBe(false);
+    // Best placement keeps two of three: Maw at B(3) … Maw at Y(0) with Z(1) wanting Siren.
+    expect(hint.lit.filter(Boolean)).toHaveLength(2);
+    expect(hint.sockets.map((i) => slots[i] === hint.recipe[hint.sockets.indexOf(i)])).toEqual(hint.lit);
+  });
+  for (const [w, h] of [
+    [1180, 820],
+    [820, 1180],
+  ] as const) {
+    it(`fits the recipe chips inside the cast label at ${w}×${h}, clear of the medallion`, () => {
+      const l = layout(w, h, { top: 0, right: 0, bottom: 0, left: 0 });
+      const t = l.castLabel;
+      const hint = { id: 'rite:schism', name: 'Schism', recipe: schism.recipe, ready: false, sockets: [0, 2, 3], lit: [true, false, true] };
+      const { rects } = riteChips(l, hint);
+      expect(rects).toHaveLength(3);
+      for (const r of rects) {
+        expect(r.x).toBeGreaterThanOrEqual(t.x);
+        expect(r.x + r.w).toBeLessThanOrEqual(t.x + t.w + 0.01);
+        expect(r.y).toBeGreaterThanOrEqual(t.y + 22); // below the Rite's name
+        expect(r.y + r.h).toBeLessThanOrEqual(t.y + t.h);
+        expect(r.x + r.w).toBeLessThanOrEqual(l.cast.x);
+        expect(r.w * l.scale).toBeGreaterThanOrEqual(24); // a sigil chip reads at ≥ 24 CSS px
+      }
+      // Portrait gives the row to "R casts it" once the recipe sits; landscape keeps the chips.
+      expect(riteChips(l, { ...hint, ready: true }).rects).toHaveLength(t.h >= 70 ? 3 : 0);
+    });
+  }
 });

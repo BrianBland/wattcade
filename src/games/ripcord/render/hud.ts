@@ -1,6 +1,6 @@
 import type { State } from '../sim/game';
-import type { BuildView, Card, CourseWindow, Objective, OfferKind, Pace, SnapshotV3Extra, Soul } from '../sim/types';
-import { soulOfRune } from '../sim/souls';
+import type { BuildView, Card, CourseWindow, Objective, OfferKind, Pace, Rune, SnapshotV3Extra, Soul } from '../sim/types';
+import { RING, recipeAt, soulOfRune } from '../sim/souls';
 import * as build from '../sim/build';
 import { cathedralCourse } from '../sim/course';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
@@ -220,6 +220,39 @@ export type StakesView = {
     state: 'open' | 'cleared' | 'failed';
   } | null;
 };
+/** The Rite the deck shows: the one R would cast now, else the held Rite tome closest to sitting in the sockets. */
+export type RiteHint = {
+  id: string;
+  name: string;
+  recipe: readonly Rune[];
+  /** True when the recipe sits clockwise in the landed sockets (snapshot.rite): R casts it. */
+  ready: boolean;
+  /** Sockets the recipe runs through, clockwise from its first; `lit[k]` when socket `sockets[k]` holds `recipe[k]`. */
+  sockets: number[];
+  lit: boolean[];
+};
+type RiteSnap = { rite?: { id: string; name: string; recipe: readonly Rune[] } | null; tomes?: readonly { id: string; name: string; kind: string; recipe?: readonly Rune[] }[] };
+export function riteOf(s: Pick<HudState, 'slots'>): RiteHint | null {
+  const r = s as RiteSnap;
+  const chain = (start: number, n: number) => Array.from({ length: n }, (_, k) => RING[(RING.indexOf(start as 0) + k) % RING.length] as number);
+  if (r.rite?.recipe?.length) {
+    const at = recipeAt(s.slots, r.rite.recipe);
+    if (at >= 0) return { ...r.rite, ready: true, sockets: chain(at, r.rite.recipe.length), lit: r.rite.recipe.map(() => true) };
+  }
+  let best: RiteHint | null = null,
+    bestN = -1;
+  for (const t of r.tomes ?? []) {
+    if (t.kind !== 'rite' || !t.recipe?.length) continue;
+    for (const start of RING) {
+      const sockets = chain(start, t.recipe.length);
+      const lit = sockets.map((i, k) => s.slots[i] === t.recipe![k]);
+      const n = lit.filter(Boolean).length;
+      if (n > bestN) [best, bestN] = [{ id: t.id, name: t.name, recipe: t.recipe, ready: false, sockets, lit }, n];
+    }
+  }
+  return best;
+}
+
 export const stakesOf = (s: Pick<HudState, 't'>): StakesView | null => (s as { stakes?: StakesView | null }).stakes ?? null;
 /** The newest effect of `kind` that fired within the last `win` seconds. */
 export function recentFx(s: Pick<HudState, 't' | 'fx'>, kind: string, win: number) {
@@ -685,6 +718,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
   const sockC = { x: hd.x + socketR + 4, y: hd.y + Math.round(hd.h / 2) };
   const rolling = anySpinning(s);
   const h = s.hand;
+  const rite = riteOf(s);
   let shakes = windows.map(() => ({ dx: 0, dy: 0 }));
   if (p) {
     // The deck: iron with seams and rivets under a brass lip.
@@ -741,7 +775,9 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
         p.globalAlpha = 1;
         dot(p, sockC.x, sockC.y, socketR - 2, IRON[1]);
       }
-      const souls: Soul[] = h.name === 'Rainbow' ? s.slots.map(soulOfRune) : h.partner ? [h.lead, h.partner] : [h.lead];
+      // A lone lead carried by a compound shows the blade's form (hand.form: the fused sigil it swings).
+      const form = (h as { form?: Rune | null }).form;
+      const souls: Rune[] = h.name === 'Rainbow' ? s.slots.map(soulOfRune) : h.partner ? [h.lead, h.partner] : [form ?? h.lead];
       const size = Math.round(souls.length === 1 ? socketR * 1.25 : souls.length === 2 ? socketR * 0.95 : socketR * 0.8);
       const offs = souls.length === 1 ? [[0, 0]] : souls.length === 2 ? [[-0.42, 0], [0.42, 0]] : [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]];
       souls.forEach((soul, i) => {
@@ -750,8 +786,10 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       });
     }
     // The Afterimage medallion: ten teeth light as it charges; ready, it glows and asks for the paddle.
-    medallionArt(p, s, md, motion, jp);
+    medallionArt(p, s, md, motion, jp, rite);
+    if (rite) riteArt(p, b, l, rite);
     shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER }, sockets, motion);
+    if (rite && !jp) riteFrames(p, rite, windows, shakes);
     deckLayer.blit(g, 0, l.deck.y, band.w / b.k, band.h / b.k);
   }
   // Crisp text over the plates.
@@ -794,12 +832,94 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     lead = s.hand.lead,
     t = l.castLabel,
     lx = t.x + t.w;
-  inked(g, build.finishers[lead], lx, t.y + t.h / 2 - (ready ? 12 : 0), 20, ready ? colorOf(lead) : dim, t.w, 'right');
-  if (ready) inked(g, 'R paddle', lx, t.y + t.h / 2 + 14, 18, gold, t.w, 'right');
+  if (rite) {
+    // A held Rite: its name over its clockwise recipe; once the recipe sits in the sockets, R casts it.
+    const tall = t.h >= 70;
+    riteSigils(g, l, rite);
+    inked(g, rite.name, lx, t.y + (tall ? 12 : 13), 20, rite.ready ? HAZARD : dim, t.w, 'right');
+    if (ready && (tall || rite.ready)) {
+      const say = rite.ready ? 'R casts it' : 'R · ' + build.finishers[lead];
+      inked(g, say, lx, t.y + t.h - (tall ? 10 : 14), 18, rite.ready ? HAZARD : gold, t.w, 'right');
+    }
+  } else {
+    inked(g, build.finishers[lead], lx, t.y + t.h / 2 - (ready ? 12 : 0), 20, ready ? colorOf(lead) : dim, t.w, 'right');
+    if (ready) inked(g, 'R paddle', lx, t.y + t.h / 2 + 14, 18, gold, t.w, 'right');
+  }
   return windows;
 }
 
-function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: number; fire: number } | null | undefined) {
+/**
+ * The Rite's recipe chips in the cast label, in design units: right-aligned in the middle row
+ * (landscape), or the bottom row (portrait, until the recipe sits: then the reel windows carry it
+ * and the row says "R casts it").
+ */
+export function riteChips(l: Layout, rite: RiteHint): { rects: Rect[]; w: number } {
+  const t = l.castLabel,
+    tall = t.h >= 70;
+  const cs = tall ? 28 : 24,
+    gap = 10,
+    n = rite.recipe.length;
+  const w = n * cs + (n - 1) * gap;
+  const cy = tall ? t.y + t.h / 2 + 1 : t.y + t.h - 14;
+  const x0 = t.x + t.w - w;
+  // Portrait has one row under the name: once the recipe sits, it gives way to "R casts it".
+  if (!tall && rite.ready) return { rects: [], w: 0 };
+  return { rects: rite.recipe.map((_, k) => ({ x: x0 + k * (cs + gap), y: cy - cs / 2, w: cs, h: cs })), w };
+}
+
+/** The recipe chips' plates (art pixels): dark wells rimmed when their sigil sits, chevrons reading clockwise. The sigils go on crisp (riteSigils). */
+function riteArt(p: G, b: Band, l: Layout, rite: RiteHint) {
+  const { rects } = riteChips(l, rite);
+  rects.forEach((r, k) => {
+    const a = artOf(b, r);
+    const lit = rite.lit[k];
+    const rim = lit ? (rite.ready ? HAZARD : STEEL[2]) : IRON[3];
+    px(p, a.x - 1, a.y - 1, a.w + 2, a.h + 2, rim);
+    px(p, a.x, a.y, a.w, a.h, IRON[0]);
+    if (k < rects.length - 1) {
+      const nx = artOf(b, rects[k + 1]).x;
+      const cx = Math.round((a.x + a.w + nx) / 2) - 1,
+        cy = Math.round(a.y + a.h / 2);
+      const c = rite.ready ? HAZARD : STEEL[2];
+      px(p, cx - 1, cy - 2, 1, 1, c);
+      px(p, cx, cy - 1, 1, 1, c);
+      px(p, cx + 1, cy, 1, 1, c);
+      px(p, cx, cy + 1, 1, 1, c);
+      px(p, cx - 1, cy + 2, 1, 1, c);
+    }
+  });
+}
+
+/** The recipe's sigils, crisp over the deck (2 CSS px per art pixel: a chip is too small for the deck's 3). */
+function riteSigils(g: G, l: Layout, rite: RiteHint) {
+  riteChips(l, rite).rects.forEach((r, k) => {
+    g.globalAlpha = rite.lit[k] ? 1 : 0.4;
+    drawSigil(g, rite.recipe[k], r.x + r.w / 2, r.y + r.h / 2, r.w - 2, 2);
+  });
+  g.globalAlpha = 1;
+}
+
+/** A ready Rite rings its sockets on the cabinet: hazard frames round the windows it runs through, numbered clockwise by pips. */
+function riteFrames(p: G, rite: RiteHint, windows: Win[], shakes: { dx: number; dy: number }[]) {
+  if (!rite.ready) return;
+  rite.sockets.forEach((socket, k) => {
+    const w = REEL_ORDER.indexOf(socket as 0);
+    if (w < 0) return;
+    const r = windows[w],
+      d = shakes[w];
+    const x = Math.round(r.x + d.dx) - 3,
+      y = Math.round(r.y + d.dy) - 3,
+      ww = r.w + 6,
+      hh = r.h + 6;
+    px(p, x, y, ww, 1, HAZARD);
+    px(p, x, y + hh - 1, ww, 1, HAZARD);
+    px(p, x, y, 1, hh, HAZARD);
+    px(p, x + ww - 1, y, 1, hh, HAZARD);
+    for (let n = 0; n <= k; n++) px(p, x + 3 + n * 4, y + hh - 4, 2, 2, HAZARD);
+  });
+}
+
+function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: number; fire: number } | null | undefined, rite: RiteHint | null = null) {
   const cx = md.x + Math.floor(md.w / 2),
     cy = md.y + Math.floor(md.h / 2),
     R = Math.max(8, Math.floor(Math.min(md.w, md.h) / 2) - 2);
@@ -822,13 +942,14 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
       ty = Math.round(cy + Math.sin(a) * R * out);
     const lit = ready || !!jp || i < Math.floor(fill * 10);
     px(p, tx - 1, ty - 1, 3, 3, IRON[0]);
-    px(p, tx - 1, ty - 1, 2, 2, lit ? STEEL[3] : IRON[3]);
+    px(p, tx - 1, ty - 1, 2, 2, lit ? (rite?.ready ? HAZARD : STEEL[3]) : IRON[3]);
   }
   dot(p, cx, cy, R - 3, IRON[0]);
   dot(p, cx, cy, R - 4, ready ? '#2a0f14' : IRON[2]);
   progressRing(p, cx, cy, R - 4, fill, ready ? STEEL[3] : mix(colorOf(lead), IRON[2], 0.35), IRON[1], 1);
   const size = Math.round(R * 1.05);
-  const spr = runeSprite(lead, size);
+  // A sitting Rite shows its heart (the recipe's middle rune): R casts that, not the finisher.
+  const spr = runeSprite(rite?.ready ? rite.recipe[Math.floor(rite.recipe.length / 2)] : lead, size);
   if (spr) {
     p.globalAlpha = ready || jp ? 1 : 0.5;
     p.drawImage(spr, Math.round(cx - size / 2), Math.round(cy - size / 2), size, size);

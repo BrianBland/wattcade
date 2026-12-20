@@ -354,7 +354,7 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
     // Landed: ivory-hot teeth, then the soul colour lets go.
     const land = haloDrive({ t: hit.stop + 0.01, reels, slots }, 1);
     expect(land.tint!.k).toBe(1);
-    expect(land.tint!.c[2]).toBeGreaterThan(160); // Maw gold pushed toward ivory
+    expect(land.tint!.c[2]).toBeGreaterThan(0x30 + 60); // Maw amber (blue 0x30) pushed toward ivory
     expect(haloDrive({ t: hit.stop + haloHoldS(2) + 0.02, reels, slots }, 1).tint).toBeNull();
     // Motes burst off the halo, more for a bigger hand; none on a miss.
     const L = landingOf({ t: hit.stop + 0.15, reels, slots })!;

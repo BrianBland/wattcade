@@ -1,7 +1,8 @@
 import type { State } from '../sim/game';
 import { brakeAt, passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
-import { colors, gold, ivory } from './art';
+import { gold, ivory } from './art';
+import { colorOf } from './sigils';
 import { BRASS, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
 
 // The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
@@ -347,7 +348,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     if (hitSet && hitSet.age < 0.5 + 0.2 * tier) {
       const ph = Math.floor(hitSet.age * (14 + 4 * tier) + b);
       lit = motion ? ph % 3 !== 2 : true;
-      c = ph % 3 === 0 ? ivory : colors[hitSet.soul!];
+      c = ph % 3 === 0 ? ivory : colorOf(hitSet.soul!);
     } else if (jp) {
       lit = motion ? (b + Math.floor(t * 18)) % 2 === 0 : true;
       c = b % 3 ? BRASS[3] : ivory;
@@ -355,7 +356,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       const k = windows.findIndex((_, j) => order[j] === deciding.index);
       const over = bx >= windows[k].x - 2 && bx <= windows[k].x + windows[k].w;
       lit = over ? (motion ? (b + Math.floor(t * 30)) % 3 === 0 : true) : false;
-      c = over ? colors[deciding.reel.match!] : c;
+      c = over ? colorOf(deciding.reel.match!) : c;
     } else if (landing?.kind === 'miss' && landing.age < 0.35) lit = false;
     else if (spinning) lit = motion ? (b + Math.floor(t * 14)) % 4 === 0 : b % 4 === 0;
     else lit = b % 6 === 0;
@@ -379,9 +380,9 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     const teased = !inSet && tease && !look.spinning && held === tease.match;
     const beat = teased && motion ? 0.5 + 0.5 * Math.sin(t * (8 + 18 * tease.u)) : 1;
     const glow = inSet
-      ? { c: colors[hitSet!.soul!], k: winFade(hitSet!.age) * (setAge >= 0 && setAge < 0.2 ? 1 : 0.75) }
+      ? { c: colorOf(hitSet!.soul!), k: winFade(hitSet!.age) * (setAge >= 0 && setAge < 0.2 ? 1 : 0.75) }
       : teased
-        ? { c: colors[held], k: (0.3 + 0.35 * tease.u) * (0.45 + 0.55 * beat) }
+        ? { c: colorOf(held), k: (0.3 + 0.35 * tease.u) * (0.45 + 0.55 * beat) }
         : null;
     const mine = landing && landing.reel.index === i;
     const missed = mine && landing!.kind === 'miss';
@@ -406,7 +407,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     else if (myTease || (look.spinning && look.reel?.kind === 'jackpot')) {
       const on = Math.floor(t * 12) % 2 === 0;
       [outer, inner, hi] = [BRASS[2], on ? BRASS[3] : BRASS[4], ivory];
-    } else if (st.struck) [outer, inner, hi] = [mix(colors[held], IRON[0], 0.4), colors[held], ivory];
+    } else if (st.struck) [outer, inner, hi] = [mix(colorOf(held), IRON[0], 0.4), colorOf(held), ivory];
     px(g, w.x - 2, w.y - 2, w.w + 4, w.h + 4, IRON[0]);
     px(g, w.x - 1, w.y - 1, w.w + 2, w.h + 2, outer);
     px(g, w.x - 1, w.y - 1, w.w + 1, 1, hi);
@@ -441,13 +442,13 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     // Placing a capture: the sockets that can take it glow its colour.
     if (st.placing && st.can && !look.spinning) {
       g.globalAlpha = motion ? 0.5 + 0.4 * Math.sin(t * 6) : 0.8;
-      ring1(g, w, colors[st.placing], 3);
+      ring1(g, w, colorOf(st.placing), 3);
       g.globalAlpha = 1;
     }
     // Tease: a dashed ring that marches and beats (win frames are solid).
     if (teased) {
       g.globalAlpha = 0.4 + 0.6 * beat;
-      dashRing(g, w, colors[held], 1, motion ? Math.floor(t * 16) : 0);
+      dashRing(g, w, colorOf(held), 1, motion ? Math.floor(t * 16) : 0);
       g.globalAlpha = 1;
     }
     // The deciding reel: its match's colour marching round it, an ivory pulse on every rune that clicks past.
@@ -455,7 +456,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       const since = t - lastTickBefore(look.reel, t);
       const k2 = clamp01(1 - since / 0.12);
       g.globalAlpha = deciding.d;
-      dashRing(g, w, colors[look.reel.match!], 1, motion ? Math.floor(t * 24) : 0);
+      dashRing(g, w, colorOf(look.reel.match!), 1, motion ? Math.floor(t * 24) : 0);
       g.globalAlpha = deciding.d * (0.25 + 0.75 * k2);
       ring1(g, w, ivory, 2 + Math.round(k2 * 2));
       g.globalAlpha = 1;
@@ -463,7 +464,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     // A set's frame: solid, ink outside and ivory inside, so a gold (Maw) set never melts into the
     // brass. On the pop a ring of its colour bursts out of the window.
     if (inSet && glow) {
-      const c = colors[hitSet!.soul!];
+      const c = colorOf(hitSet!.soul!);
       g.globalAlpha = glow.k > 0 ? Math.min(1, 0.4 + glow.k) : 0;
       ring1(g, w, ivory, 0);
       ring1(g, w, c, 1);
@@ -486,7 +487,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     const py = Math.round(windows[0].y + windows[0].h / 2);
     for (const set of win.sets) {
       const ks = set.sockets.map((i) => order.indexOf(i)).sort((a, b) => a - b);
-      const c = colors[set.soul];
+      const c = colorOf(set.soul);
       const ax = windows[ks[0]].x + windows[ks[0]].w,
         bx = windows[ks[ks.length - 1]].x;
       const ex = ax + (bx - ax) * draw;

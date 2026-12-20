@@ -1,5 +1,6 @@
 import type { IconId, Soul } from '../sim/types';
 import { colors, disc, gold, ink, ivory, line, poly, red, rune } from './art';
+import { drawSigil } from './sigils';
 
 // Card and relic badges (concept 20-relic-icons): one bold object on a dark circle, readable at
 // 30–40 CSS px from the saddle. IconIds are matched by keyword, so the catalog can name them freely
@@ -7,7 +8,8 @@ import { colors, disc, gold, ink, ivory, line, poly, red, rune } from './art';
 // card's family rune plus its first letter.
 
 type G = CanvasRenderingContext2D;
-type Draw = (g: G) => void;
+/** Draws in a 40-unit badge space; `k` is CSS px per unit (pixel sprites pick their art size from it). */
+type Draw = (g: G, k?: number) => void;
 const bone = '#f2dcae',
   brass = '#d9a441',
   rust = '#9c4a26',
@@ -181,7 +183,7 @@ const drawers: Array<[RegExp, Draw]> = [
   ],
 ];
 const families: Array<[RegExp, Soul]> = [
-  [/maw|wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Maw'],
+  [/maw|brood|spawn|thrall|devour|gorge|wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Maw'],
   [/blood|jaw|leech|red/, 'Blood'],
   [/volt|storm|dynamo|copper|fork|magnet|lightning/, 'Volt'],
   [/siren|bell|choir|sanctuary|echo|knell|requiem/, 'Siren'],
@@ -191,7 +193,12 @@ const families: Array<[RegExp, Soul]> = [
 export function iconDrawer(id: IconId): Draw | null {
   const key = id.toLowerCase().replace(/[^a-z]+/g, ' ');
   for (const [re, draw] of drawers) if (re.test(key)) return draw;
-  for (const [re, soul] of families) if (re.test(key)) return (g) => rune(g, soul, 0, 0, 14);
+  for (const [re, soul] of families)
+    if (re.test(key))
+      return (g, k = 1) => {
+        // The soul's sigil at the deck's pixel size (3 CSS px per art px), else the vector rune.
+        if (!drawSigil(g, soul, 0, 0, 30, 3 / k)) rune(g, soul, 0, 0, 14);
+      };
   return null;
 }
 
@@ -211,12 +218,12 @@ export function drawBadge(
   disc(g, 0, 0, 20, dark);
   ring(g, 18.6, rarityRim[Math.max(0, Math.min(3, o.rarity ?? 0))], 2.8);
   const draw = iconDrawer(icon);
-  if (draw) draw(g);
+  if (draw) draw(g, r / 20);
   else {
     const soul = o.family;
     if (soul) {
       g.globalAlpha *= 0.55;
-      rune(g, soul, 0, -1, 13);
+      if (!drawSigil(g, soul, 0, -1, 28, (3 * 20) / r)) rune(g, soul, 0, -1, 13);
       g.globalAlpha /= 0.55;
     }
     g.fillStyle = soul ? ivory : colors.Maw;
@@ -233,15 +240,15 @@ export const modIcons: Record<string, IconId> = {
   Kennel: 'collar',
   Copper: 'nail',
   Litter: 'dog',
-  Choir: 'bell',
-  Fangs: 'wolf',
+  Choir: 'siren',
+  Fangs: 'maw',
   Conductor: 'weathervane',
   'Black mass': 'censer',
-  'Pack lord': 'wolf',
-  'Moon howl': 'wolf',
+  'Pack lord': 'maw',
+  'Moon howl': 'maw',
   'Thunder god': 'thunderhead',
   Supercell: 'thunderhead',
-  Sanctuary: 'bell',
-  Dynamo: 'storm',
+  Sanctuary: 'siren',
+  Dynamo: 'volt',
   'Red tide': 'wound',
 };

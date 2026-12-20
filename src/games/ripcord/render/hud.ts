@@ -5,7 +5,8 @@ import { cathedralCourse } from '../sim/course';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
-import { disc, ink, ivory, gold, red, line, poly, colors } from './art';
+import { disc, ink, ivory, gold, red, line, poly } from './art';
+import { colorOf } from './sigils';
 import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
 import { deckWash, disposeReelWorld, drawReelWorld, haloDrive, type HeroMark } from './reelWorld';
 import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
@@ -232,7 +233,7 @@ export function bannerOf(s: HudState): Banner | null {
       trial.soul === 'Blood' && !c.erg
         ? trial.watts + ' W'
         : trial.low + (trial.high ? '–' + trial.high : '+') + ' rpm';
-    color = colors[trial.soul];
+    color = colorOf(trial.soul);
     text =
       wait > 0
         ? trial.soul + ' bonus in ' + Math.ceil(wait) + ' · ' + target
@@ -394,8 +395,8 @@ function stripArt(p: G, s: HudState, l: Layout, b: Band) {
     const at = s.stage.start + L.trial.start;
     if (at >= s.t && at <= s.t + AHEAD) {
       const x = Math.round((l.timeline.x + 16 + ((at - s.t) * (l.timeline.w - 32)) / AHEAD) * b.k);
-      px(p, x, r.y - 2, 1, r.h + 2, colors[L.trial.soul]);
-      px(p, x + 1, r.y - 2, 2, 2, colors[L.trial.soul]);
+      px(p, x, r.y - 2, 1, r.h + 2, colorOf(L.trial.soul));
+      px(p, x + 1, r.y - 2, 2, 2, colorOf(L.trial.soul));
     }
   }
   const nx = Math.round((l.timeline.x + 16) * b.k);
@@ -549,7 +550,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     }
     // The wild chip.
     if (L.capture) {
-      const c = colors[L.capture];
+      const c = colorOf(L.capture);
       if (L.placing && motion) {
         p.globalAlpha = 0.5 + 0.3 * Math.sin(s.t * 6);
         px(p, sc.x - 1, sc.y - 1, sc.w + 2, sc.h + 2, c);
@@ -575,7 +576,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     } else if (h.count > 0) {
       if (punch.flash > 0) {
         p.globalAlpha = punch.flash;
-        dot(p, sockC.x, sockC.y, socketR + 1, colors[h.lead]);
+        dot(p, sockC.x, sockC.y, socketR + 1, colorOf(h.lead));
         p.globalAlpha = 1;
         dot(p, sockC.x, sockC.y, socketR - 2, IRON[1]);
       }
@@ -611,7 +612,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     inked(g, String(s.reserves), rcx, l.reroll.y + l.reroll.h / 2 + 4, 34, s.reserves ? gold : dim, l.reroll.w - 10);
   }
   if (L.capture)
-    inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colors[L.capture], l.store.w - 8);
+    inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colorOf(L.capture), l.store.w - 8);
   // The hand's name, only once every reel has landed; a hit punches it in.
   const tx = l.hand.x + (2 * socketR + 10) * unit,
     room = l.hand.x + l.hand.w - tx - 8,
@@ -621,7 +622,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     const punch = handPunch(s, motion);
     const name = HAND_NAMES[h.name] ?? h.name;
     const strong = h.count >= 3 || h.name === 'Two pair';
-    const c = h.name === 'Rainbow' ? ivory : colors[h.lead];
+    const c = h.name === 'Rainbow' ? ivory : colorOf(h.lead);
     g.save();
     g.translate(tx, hy);
     g.scale(punch.scale, punch.scale);
@@ -632,7 +633,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     lead = s.hand.lead,
     t = l.castLabel,
     lx = t.x + t.w;
-  inked(g, build.finishers[lead], lx, t.y + t.h / 2 - (ready ? 12 : 0), 20, ready ? colors[lead] : dim, t.w, 'right');
+  inked(g, build.finishers[lead], lx, t.y + t.h / 2 - (ready ? 12 : 0), 20, ready ? colorOf(lead) : dim, t.w, 'right');
   if (ready) inked(g, 'R paddle', lx, t.y + t.h / 2 + 14, 18, gold, t.w, 'right');
   return windows;
 }
@@ -664,7 +665,7 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
   }
   dot(p, cx, cy, R - 3, IRON[0]);
   dot(p, cx, cy, R - 4, ready ? '#3a1f2e' : IRON[2]);
-  progressRing(p, cx, cy, R - 4, fill, ready ? BRASS[3] : mix(colors[lead], IRON[2], 0.35), IRON[1], 1);
+  progressRing(p, cx, cy, R - 4, fill, ready ? BRASS[3] : mix(colorOf(lead), IRON[2], 0.35), IRON[1], 1);
   const size = Math.round(R * 1.05);
   const spr = runeSprite(lead, size);
   if (spr) {
@@ -733,7 +734,7 @@ export function dealOf(age: number, i: number, motion: number) {
 }
 
 function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
-  const rim = rarity >= 3 ? gold : family ? colors[family] : '#6a4a7a';
+  const rim = rarity >= 3 ? gold : family ? colorOf(family) : '#6a4a7a';
   framed(g, r, '#22142f', rim);
   const cx = r.x + r.w / 2,
     cy = r.y + r.h / 2;
@@ -783,7 +784,7 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
       g.restore();
       return;
     }
-    const rim = card.rarity >= 3 ? gold : card.family ? colors[card.family] : ivory;
+    const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : ivory;
     if (chosen && dealt) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, gold, 14);
     framed(g, r, chosen && dealt ? '#fff1ce' : '#e9d9b8', rim);
     label(g, ARROW[dirs[i]] + '  ' + dirs[i], r.x + 18, r.y + 24, 18, ink, r.w - 80, 'left');

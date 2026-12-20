@@ -1,7 +1,8 @@
 import type { State } from '../sim/game';
 import { passTimes, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
-import { colors, ivory } from './art';
+import { ivory } from './art';
+import { colorOf } from './sigils';
 import type { Layout, Rect } from './layout';
 import { decidingOf, landingOf, payoffTier, type Landing } from './reels';
 import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
@@ -122,7 +123,7 @@ export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: numbe
     const a = land.age;
     const hold = haloHoldS(tier);
     if (a >= 0 && a < hold) {
-      const c = rgbOf(colors[land.soul]);
+      const c = rgbOf(colorOf(land.soul));
       // Two frames of ivory-hot teeth, then the soul colour, then let go.
       const hot = clamp01(1 - a / 0.07);
       const k = a < hold * 0.5 ? 1 : 1 - (a - hold * 0.5) / (hold * 0.5);
@@ -132,7 +133,7 @@ export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: numbe
   }
   if (land?.kind === 'miss' && land.age >= 0 && land.age < 0.4) return { tint: { c: DEAD, k: 1 - land.age / 0.4 }, tick: null };
   if (dec && !dec.landed) {
-    const c = rgbOf(colors[dec.reel.match as Soul]);
+    const c = rgbOf(colorOf(dec.reel.match as Soul));
     const pulse = tickPulse(dec.reel, s.t);
     // Lifted toward ivory so the teeth are the brightest soul colour on him, hotter on each tick.
     return { tint: { c: mixRgb(c, IVORY, 0.2 + 0.4 * pulse.k), k: dec.d * (0.8 + 0.2 * pulse.k) }, tick: motion ? dec.reel.id * 64 + Math.min(39, pulse.n) : null };
@@ -324,11 +325,11 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
     const cx = h ? Math.max(0.38 * W, Math.min(0.62 * W, h.x)) : W / 2;
     const cy = h ? band.y + band.h * 0.5 + 0.35 * (h.y - (band.y + band.h * 0.5)) : band.y + band.h / 2;
     spotlight(p, band, cx, cy, W * 0.34, band.h * 0.42, 0.9 * dec.d);
-    if (halo && motion && !dec.landed) motes(p, embersOf(s, halo), colors[dec.reel.match as Soul]);
+    if (halo && motion && !dec.landed) motes(p, embersOf(s, halo), colorOf(dec.reel.match as Soul));
   }
   if (land?.kind === 'hit' && land.soul && motion) {
     const tier = payoffTier(land);
-    const c = colors[land.soul];
+    const c = colorOf(land.soul);
     if (halo) motes(p, motesOf(land, halo), c);
     if (land.age < payoffS(tier)) {
       const wins: Record<number, Rect> = {};
@@ -381,7 +382,7 @@ export function deckWash(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: Layou
   g.save();
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = k;
-  g.fillStyle = colors[land.soul];
+  g.fillStyle = colorOf(land.soul);
   g.fillRect(l.deck.x, l.deck.y, l.deck.w, l.deck.h);
   g.restore();
   return k;

@@ -5,7 +5,8 @@ export const ink = '#170f24',
   ivory = '#fff1ce',
   gold = '#ffbf61',
   red = '#ff3054';
-export const colors: Record<Soul, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
+/** v4 soul colours (the colour rule): Maw amber, Blood crimson, Volt cyan, Siren violet. */
+export const colors: Record<Soul, string> = { Maw: '#ffa630', Blood: '#e8203a', Volt: '#45f0ff', Siren: '#b45cff' };
 const tau = Math.PI * 2;
 export function poly(g: G, c: string, ...xy: number[]) {
   g.fillStyle = c;

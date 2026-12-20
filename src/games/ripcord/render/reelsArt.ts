@@ -1,5 +1,6 @@
 import type { Soul } from '../sim/types';
 import { colors, ink, ivory, rune } from './art';
+import { colorOf, releaseSigils, sigilSprite, soulsOf, type Rune } from './sigils';
 import { PX } from './run/tune';
 
 // Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip). Everything is
@@ -136,21 +137,25 @@ export function dot(g: G, cx: number, cy: number, r: number, c: string) {
 
 /* ------------------------------------------------------------------ rune sprites */
 
-export type RuneVariant = 'normal' | 'flash';
+export type RuneVariant = 'normal' | 'flash' | 'dead';
 const sprites = new Map<string, HTMLCanvasElement>();
 
-/** The soul's ramp: shadow, body, light. */
-export function ramp(s: Soul): [string, string, string] {
-  const c = colors[s];
+/** The rune's ramp: shadow, body, light (a compound's lead parent). */
+export function ramp(s: Rune): [string, string, string] {
+  const c = colorOf(s);
   return [mix(c, ink, 0.48), c, mix(c, ivory, 0.55)];
 }
 
 /**
- * A `size` × `size` pixel sprite of the soul's rune (null without a DOM). `flash` is a solid ivory
- * silhouette with an ink outline (the landing flash).
+ * A `size` × `size` pixel sprite of a rune (null without a DOM): its v4 sigil (render/sigils.ts) once the atlas has
+ * loaded, else the vector rune snapped to pixels (a compound falls back to its lead parent). `flash` is a solid ivory
+ * silhouette with an ink outline (the landing flash); `dead` cold iron (a burnt-out socket).
  */
-export function runeSprite(soul: Soul, size: number, variant: RuneVariant = 'normal'): HTMLCanvasElement | null {
+export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal'): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  const sigil = sigilSprite(r, size, variant);
+  if (sigil) return sigil;
+  const soul = soulsOf(r)[0];
   size = Math.max(6, Math.round(size));
   const key = soul + ':' + size + ':' + variant;
   const hit = sprites.get(key);
@@ -199,6 +204,7 @@ export function runeSprite(soul: Soul, size: number, variant: RuneVariant = 'nor
         // Ink outline around the silhouette.
         if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) c = ink;
       } else if (variant === 'flash') c = v === 1 ? mix(ivory, colors[soul], 0.3) : ivory;
+      else if (variant === 'dead') c = v === 1 ? ink : v === 3 ? '#6a6f7a' : '#3a3e48';
       else if (v === 1) c = ink;
       else if (v === 3) c = ivory;
       else if (!at(x, y - 1) || !at(x - 1, y)) c = light; // lit from the top left
@@ -217,4 +223,5 @@ export function runeSprite(soul: Soul, size: number, variant: RuneVariant = 'nor
 export function releaseSprites() {
   for (const c of sprites.values()) c.width = c.height = 0;
   sprites.clear();
+  releaseSigils();
 }

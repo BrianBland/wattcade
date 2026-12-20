@@ -326,7 +326,9 @@ export function horizonOf(ph: number, f?: { horizonY?: number; groundY?: number 
 /** Where the far plate sits on a stage (art px): size, top and scroll. Pure; exported for the test. */
 export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: number, parFar: number, progress: number, hz: Horizon = horizonOf(ph)) {
   const grow = m.god ? 1 + GOD_GROW * Math.max(0, Math.min(1, progress)) : 1;
-  const H = s.h * (m.god ? 0.98 : 1.06) * grow;
+  // a set may draw its far plate smaller (`scale`, hires.py SETS farScale: the Scrapyard's skull fits whole under
+  // the top bar and over the junk sea)
+  const H = s.h * (m.god ? 0.98 : 1.06) * grow * (m.scale ?? 1);
   const W = (m.w * H) / m.h;
   const [gx, gy] = m.god ?? [0.5, 0.5];
   // the god sits high in the sky band, above the mid skyline; otherwise the plate's foot (its own horizon city)

@@ -46,7 +46,7 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 | Kennel Line | Maglev Kennels | kennel: steel-blue, cyan strips | maglev (god ribcage far, MJ 15 mid) | guideway pylons, crate cars |
 | Red Quarter | Night Market | market: magenta neon, red lanterns | market (MJ 07, no god: a teal cavern) | shanty stacks, neon, red lanterns |
 | Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (MJ 16 hall + mj 04 god far, MJ 16 mid) | pipes, girders, furnace mouths |
-| Ossuary | Scrapyard | ossuary: rust/khaki, ash | scrapyard (Grok, god skull) | junk towers, magnet cranes |
+| Ossuary | Scrapyard | ossuary: rust/iron, slate-teal storm | scrapyard (Grok v6, god skull) | junk towers, magnet cranes |
 | Clockwork cathedral | The Heart | cathedral: crimson/violet biomech | heart (MJ 17 far + mid, indoor) | arcades, organ pipes, pods |
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
 **Red policy (v6, the rider: "pops of color like red would also really help")**: backdrops carry warm reds again
@@ -87,10 +87,14 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   so `save_unred` decodes each file, darkens the pixels it shows in that band and saves again; `hi.json` records the
   broad `red` share and the `hero` share measured on the shipped files with paint.test.ts's rules. The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
-- **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
-  needs an MJ image. v5b: the god's skull is its landmark, so its junk band draws at `midScale` 0.62 (hi.json mid
-  `scale`, read by `midPlace`) and stays under the skull's jaw at the wide camera, and its sky cools to slate above
-  the rust horizon (SETS `cool`). The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
+- **The Scrapyard has no MJ art** (v6): its plates are a second Grok pass (`dev/art-lab/studies/ripcord/v6/scrapyard/`,
+  1280x720, Grok's largest 16:9, prompts in its README): the god's skull rising from the horizon over a rust glow under
+  a slate-teal storm (far), and a junk sea with a severed robot hand, magnet cranes and an ember smelter (mid, keyed),
+  Lanczos-upscaled to 1120 and sharpened. hires.py `SCRAPYARD` lists the sources best first: a rider's MJ split saved
+  as `v6/scrapyard/mj-far.png` + `mj-mid.png` takes precedence with no code change (set the skull's centre on its
+  row, run `--only ossuary`). The skull is the landmark: the far plate draws at `scale` 0.74 (hi.json far `scale`,
+  read by `farPlace`) so the whole skull sits between the top bar and the junk sea, which draws at `midScale` 0.62.
+  The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
   hires.py SETS: hazed into the hall's smoke at its own height, lit orange from the molten floor by `under`), so the
   god is in view in every outdoor-or-hall district but the Market and the Heart, and looms with the ride
   (GOD_GROW) like the other god plates.

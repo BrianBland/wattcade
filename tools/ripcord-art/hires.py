@@ -47,12 +47,42 @@ SETS = {
     'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
     # the dead god's carcass lies in the foundry hall, its ribs being cut for the furnaces (lit from the molten floor)
     'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
-    # the Scrapyard (no MJ art yet): the god's skull is the landmark, so the junk band is drawn low (midScale) and the
-    # sky over the rust horizon cools to slate (the complement the brief asks for)
-    'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36), 'upscale': True,
-                  'midScale': 0.62, 'cool': ('#3c5462', 0.55, 0.5)},
+    # the Scrapyard (no MJ art yet): the god's skull rising from the horizon is the landmark, so the junk sea is drawn
+    # low (midScale) under its jaw. Sources are picked by `pick` from SCRAPYARD (first that exists), so a rider's MJ
+    # plate drops in without code changes; see SCRAPYARD.
+    'scrapyard': {'pick': 'SCRAPYARD', 'upscale': True, 'midScale': 0.62, 'farScale': 0.74},
     'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
 }
+# The Scrapyard's sources, best first (paths relative to --src, i.e. <study>/v4/paint). To swap in a Midjourney image:
+# split it (as Astra split the others) into a full-bleed far layer (sky, the god's skull on the horizon) and a mid
+# layer keyed on #00FF00 (the junk sea, solid to the bottom edge), save them as <study>/v6/scrapyard/mj-far.png and
+# mj-mid.png, set the skull's centre (x, y as fractions of the far plate) on that row, and run
+# `uv run tools/ripcord-art/hires.py --src <study>/v4/paint --only ossuary`. Any size works (under 1120 px tall is
+# Lanczos-upscaled and sharpened). Each row: far, mid, the skull's centre in the far plate, a cool-sky tint or None.
+SCRAPYARD = [
+    ('../../v6/scrapyard/mj-far.png', '../../v6/scrapyard/mj-mid.png', (0.5, 0.36), None),
+    # v6: Grok, 1280x720 (its largest 16:9): the skull rising from the horizon over a rust glow, a junk sea with a
+    # severed robot hand, magnet cranes and an ember smelter (prompts in the study's README)
+    ('../../v6/scrapyard/scrapyard-far-1.png', '../../v6/scrapyard/scrapyard-mid-2.png', (0.4, 0.24), None),
+    # v4: Grok's first pass (the v5b fallback)
+    ('grok/scrapyard-far.png', 'grok/scrapyard-mid.png', (0.5, 0.36), ('#3c5462', 0.55, 0.5)),
+]
+
+
+def pick(src, spec):
+    """A set's sources: its own far/mid, or the first row of its candidate list whose files both exist."""
+    if 'pick' not in spec:
+        return spec
+    for far, mid, god, cool in globals()[spec['pick']]:
+        if os.path.exists(os.path.join(src, far)) and os.path.exists(os.path.join(src, mid)):
+            out = dict(spec, far=far, mid=mid, god=god)
+            if cool:
+                out['cool'] = cool
+            print(f'  {spec["pick"].lower()}: {far} + {mid}')
+            return out
+    raise FileNotFoundError(f'no {spec["pick"]} sources under {src}')
+
+
 # What each district shows (paint/art.ts HOME): the roofs serve the Antenna Roofs and Daybreak.
 PAIRS = [
     ('roofs', 'bellyard'),
@@ -101,10 +131,11 @@ KEYS = {
         'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
         'red': 'warm',
     },
-    # Scrapyard (Grok, no MJ yet): rust and khaki under a dusky sky, teal lamps kept
+    # Scrapyard (Grok v6, no MJ yet): rust and iron under a slate-teal storm, the rust glow on the horizon, the skull's
+    # teal eye, ember smelter and amber windows kept (a light key: the plate is painted close to it)
     'ossuary': {
-        'far': {'ramp': ['#0a0806', '#221a12', '#44321f', '#6e5232', '#a88458', '#dcc8a0'], 'air': '#7a6044', 'sat': 0.8, 'hi': 0.72},
-        'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016'},
+        'far': {'ramp': ['#07090a', '#151c1e', '#2a3434', '#4a5450', '#828a7e', '#cfd2c2'], 'air': '#4a5a5c', 'sat': 1.05, 'hi': 0.76, 'mapK': 0.22, 'dehaze': 0.35},
+        'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016', 'mapK': 0.28},
         'red': 'warm',
     },
     # The Heart (MJ 17): dark violet hall, crimson flesh-light (the one district that keeps red), teal accents
@@ -463,7 +494,7 @@ def main():
     for name, district in PAIRS:
         if only and district not in only:
             continue
-        spec = SETS[name]
+        spec = pick(o.src, SETS[name])
         if name not in cache:
             cache[name] = (far_source(o.src, spec), mid_source(o.src, spec))
         far_rgb, (mid_rgb, mid_a) = cache[name]
@@ -476,7 +507,7 @@ def main():
         # the red share is measured on the shipped (lossy, chroma-subsampled) files: WebP drifts hues near the line
         fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255
         ms_im = np.asarray(Image.open(os.path.join(o.out, mkey + '.webp')).convert('RGBA'), dtype=np.float32) / 255
-        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'hero': round(hero_red_share(fs_rgb), 5), 'bytes': fs}
+        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'scale': spec.get('farScale', 1), 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'hero': round(hero_red_share(fs_rgb), 5), 'bytes': fs}
         meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'scale': spec.get('midScale', 1), 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'hero': round(hero_red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]

@@ -89,10 +89,12 @@ export type HeroPose = {
    *  already sells it with the move, lean, spin and timing; the rig may pose it too. `stumble`: a trip or a heavy,
    *  buckling landing (move `land`). `scramble`: a jump that fell short, hauling up a lip (move `ledge`). `flail`: an
    *  off-balance arc (air moves). `clipped`: a foe got through and threw him (`fall`, then `roll`). `recoil`: the blade
-   *  turned on armour (a clang), arms jarred back. `hanged`: the death beat (see `RunFrame.death`). */
-  slop?: { kind: SlopKind; k: number };
+   *  turned on armour (a clang), arms jarred back. `hanged`: the death beat (see `RunFrame.death`). `hurt` (v6): an
+   *  off-cue blow landed on him: a short knock-back hop and a stagger, no flip (`k` 1 → 0 through the stagger). */
+  /** `dir` (hurt only): +1 thrown forward (struck from behind), -1 thrown back (struck from the front). */
+  slop?: { kind: SlopKind; k: number; dir?: number };
 };
-export type SlopKind = 'stumble' | 'scramble' | 'flail' | 'clipped' | 'recoil' | 'hanged';
+export type SlopKind = 'stumble' | 'scramble' | 'flail' | 'clipped' | 'recoil' | 'hanged' | 'hurt';
 
 /** One attack the hero performs. The sim decides hits instantly; the renderer presents them with weight:
  *  wind-up before `contactAt`, impact (hitstop) at it, follow-through after. Victims die visually at contact. */

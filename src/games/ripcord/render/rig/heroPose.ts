@@ -635,7 +635,7 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
   }
   if (prev && prevK > 0) pose = blendPose(pose, { ...prev, sword: swingTo(pose.sword, prev.sword, hero.grounded) }, smooth(prevK));
   // Option C's blunders pose the body under any swing; the hanged beat overrides everything (below).
-  if (hero.slop && hero.slop.kind !== 'hanged') pose = slopPose(pose, hero.slop.kind, hero.slop.k, hero.moveS);
+  if (hero.slop && hero.slop.kind !== 'hanged') pose = slopPose(pose, hero.slop.kind, hero.slop.k, hero.moveS, hero.slop.dir);
   let smear: Skeleton['smear'] = null;
   let impact = 0;
   let turn = 1;
@@ -714,11 +714,12 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
  * - flail: off balance in the air: the free arm windmilling, legs split, the blade waving, leaning back;
  * - clipped: a foe got through and threw him: head and chest thrown back, arms up, legs trailing;
  * - recoil: the blade turned on armour: arms jarred back, the tip bounced high, the head snapping back;
+ * - hurt: a foe's blow landed: folded back, head snapped back, knees buckled, the blade flung low behind him;
  * - hanged: the death beat, yanked up by his own ripcord: limp, head slumped, arms and legs dangling, the blade
  *   hanging straight down from a slack hand.
  * Pure: `t` (seconds into the move) drives the windmill and the kicks.
  */
-export function slopPose(p: Pose, kind: SlopKind, k: number, t: number): Pose {
+export function slopPose(p: Pose, kind: SlopKind, k: number, t: number, dir = -1): Pose {
   k = clamp(k);
   if (k <= 0) return p;
   const o: Pose = { ...p };
@@ -771,6 +772,42 @@ export function slopPose(p: Pose, kind: SlopKind, k: number, t: number): Pose {
       to('sword', near(-PI / 2 - 0.9, o.sword));
       o.fnX -= 0.1 * k;
       o.ffX -= 0.18 * k;
+      o.billow = Math.max(o.billow, k);
+      break;
+    case 'hurt':
+      if (dir > 0) {
+        // Struck from behind (v6): pitched forward off his feet, head down, the blade arm flung back, the free hand
+        // thrown out to catch himself.
+        o.lean += 0.55 * k;
+        o.head += 0.3 * k;
+        o.hipY += 0.05 * k;
+        to('hands', 0);
+        to('hX', 0.22);
+        to('hY', 0.06);
+        to('gX', -0.12);
+        to('gY', -0.06);
+        to('sword', near(PI + 0.5, o.sword));
+        to('knee', 1);
+        o.fnX += 0.08 * k;
+        o.ffX -= 0.16 * k;
+        o.billow = Math.max(o.billow, k);
+        break;
+      }
+      // Struck (v6): the blow folds him back off his feet: chest caved, head snapped back, knees buckled, the free
+      // hand clutching at the hit, the blade flung low behind him.
+      o.lean -= 0.5 * k;
+      o.head -= 0.45 * k;
+      o.hipY += 0.06 * k;
+      o.hipX -= 0.05 * k;
+      to('hands', 0);
+      to('hX', 0.1);
+      to('hY', -0.13);
+      to('gX', -0.1);
+      to('gY', 0.06);
+      to('sword', near(PI - 0.4, o.sword));
+      to('knee', 1);
+      o.fnX -= 0.06 * k;
+      o.ffX -= 0.12 * k;
       o.billow = Math.max(o.billow, k);
       break;
     case 'recoil':

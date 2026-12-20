@@ -286,3 +286,20 @@ describe('hero skeleton', () => {
     expect(run.haloAt[1]).toBeLessThan(run.neck[1] - 0.15);
   });
 });
+
+describe('the struck pose (v6, review #4)', () => {
+  it('folds him back when struck from the front and pitches him forward from behind, the blade flung low', async () => {
+    const { slopPose } = await import('../render/rig/heroPose');
+    const base = { hipX: 0, hipY: 0, lean: 0, head: 0, fnX: 0, fnY: 0, ffX: 0, ffY: 0, gX: 0.1, gY: 0.1, sword: 0, hands: 1, hX: 0, hY: 0, spin: 0, twist: 0, hipTw: 0, knee: 0, billow: 0 };
+    // positive baseline: no hurt, no change
+    expect(slopPose(base, 'hurt', 0, 0)).toEqual(base);
+    const front = slopPose(base, 'hurt', 1, 0, -1);
+    expect(front.lean).toBeLessThan(-0.3);
+    expect(front.head).toBeLessThan(-0.3);
+    expect(Math.cos(front.sword)).toBeLessThan(0); // the blade behind him, not swung at the attacker
+    expect(front.hands).toBe(0);
+    const back = slopPose(base, 'hurt', 1, 0, 1);
+    expect(back.lean).toBeGreaterThan(0.3);
+    expect(front.spin).toBe(0);
+  });
+});

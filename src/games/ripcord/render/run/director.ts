@@ -233,6 +233,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     respawned = false;
   let surgeS = 0,
     clangAt = -Infinity;
+  /** v6: each foe's coming blow (sim hit time), and foes whose blow landed on him (id → until): never cut after it. */
+  const atkHit = new Map<number, number>();
+  const landed = new Map<number, number>();
   let crashHold = 0,
     armFor: LevelStage | null = null;
   /** The district whose blind gate was armed (one gate per blind). */
@@ -289,6 +292,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     dodged = -1;
     surgeS = 0;
     clangAt = -Infinity;
+    atkHit.clear();
+    landed.clear();
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -488,7 +493,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
-        if ((f.kind === 'knock' || f.kind === 'hurt') && !dying) choreo.knock();
+        if (f.kind === 'hurt' && !dying) {
+          // thrown away from whoever landed it (the nearest foe in its swing), never over it
+          let by: Placed | undefined;
+          for (const q of foes) if (q.id > 0 && q.reaction === 'attack' && (!by || Math.abs(q.x - hero.x) < Math.abs(by.x - hero.x))) by = q;
+          choreo.knock('hurt', by && by.x < hero.x ? 1 : -1);
+        } else if (f.kind === 'knock' && !dying) choreo.knock();
         else if (f.kind === 'clang' || f.kind === 'block') clangAt = t; // (a parried blow jars him like a clang)
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
@@ -539,6 +549,28 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // Swings (Blade's planner), judged: the hero swings only where a body will be at the blade. A soul cast with
       // nobody in reach, a far spell victim or a wind-up left from before a cold start is not swung at the air.
       const strikes = planStrikes(s, t, hero, extras.length ? [...foes, ...extras] : foes);
+      // v6 hits that read: off cue, a foe winding up is about to land its blow. He doesn't swing at it and it doesn't
+      // flinch from his cuts (the sim's survivor slashes): the wind-up connects and he is the one struck.
+      // A foe the sim dropped at its own blow (it landed, or shouldered past) stays one for a moment: the blade never
+      // finds it after (it barges on past him, place.ts).
+      const menace = new Set<number>();
+      const offCue = !(s.cue.on || s.cue.settling);
+      const listed = new Set<number>();
+      for (const e of s.enemies) {
+        listed.add(e.id);
+        const a = (e as { atk?: { at: number; hit: number } }).atk;
+        if (a && !e.ally) atkHit.set(e.id, a.hit);
+        if (a && !e.ally && offCue && t <= a.hit + 0.05) menace.add(e.id);
+      }
+      for (const [id, hit] of atkHit) {
+        if (listed.has(id) && t <= hit + 0.3) continue;
+        atkHit.delete(id);
+        if (!listed.has(id) && Math.abs(t - hit) < 0.2) landed.set(id, t + 1.5);
+      }
+      for (const [id, until] of landed) {
+        if (t > until) landed.delete(id);
+        else menace.add(id);
+      }
       const judge = (st: Strike): Verdict => {
         const spell = new Set<number>();
         const hits = (st as { hits?: readonly number[] }).hits;
@@ -552,6 +584,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
             if (fodder.deliverable(id, st, hc)) swing = true;
             continue;
           }
+          if (menace.has(id)) continue;
           const f = foes.find((q) => q.id === id);
           if (!f || (f.reaction === 'dead' && f.reactionS > 0.05)) continue;
           if (f.spell || f.byAlly) {
@@ -585,7 +618,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           if (again.swing) verdicts.set(st.id, (v = { ...again, bump }));
         }
         // (no blows while he hangs: the beat owns him)
-        if (v?.swing && !death) swings.push(tier(st, v.bump));
+        // (nor at a foe whose blow is about to land on him: it reads as him being struck, not trading cuts)
+        const atMenace = st.victims.length > 0 && st.victims.every((id) => menace.has(id));
+        if (v?.swing && !death && !(atMenace && t < st.contactAt)) swings.push(tier(st, v.bump));
       }
       lastSwings = swings;
       if (verdicts.size > 96) for (const id of verdicts.keys()) if (!strikes.some((st) => st.id === id)) verdicts.delete(id);
@@ -613,7 +648,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           // the rite's deaths win (it only names foes it kills: Rip, sacrifice, and kills the sacrifice's frenzy makes
           // while it holds the world); nothing is yanked or lunges to the blade while the Afterimage holds
           deathAt: (id) => o.deathAt?.(id) ?? deathAt(id),
-          strikeOf: (id) => (o.hold ? undefined : (strikeOf(id) as Strike | undefined)),
+          strikeOf: (id) => (o.hold || menace.has(id) ? undefined : (strikeOf(id) as Strike | undefined)),
           spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
           viewRight: camera.x + viewW / 2,
         },

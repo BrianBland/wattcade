@@ -44,6 +44,10 @@ const POP_VY = 4.6 * LIFT;
 /** Chain swings: the pendulum's gravity (× GRAV: a quick sweep, not a lazy hang), the longest release flight (s). */
 export const SWING_G = 2.3 / LIFT,
   SWING_REL = 0.62;
+/** A foe's landed blow (v6): the knock-back hop (u/s back and up: ~0.9 u back, ~0.15 u up) and the stagger after it. */
+const HURT_VX = 5;
+const HURT_VY = 4 * LIFT;
+const HURT_STAGGER = 0.2;
 /** Option C: past this much slop the flourishes stop and the blunders start. */
 const SLOP_ON = 0.3;
 /** A trip on open ground costs this long (s), and he trips at most this often (s between). */
@@ -101,6 +105,8 @@ export type Seg = {
   strike?: number;
   /** Option C: an off-cue blunder this move shows (the pose carries it as `HeroPose.slop`). */
   slop?: SlopKind;
+  /** A landed blow's direction (`HeroPose.slop.dir`). */
+  slopDir?: number;
 };
 
 export type Foe = { x: number; y: number };
@@ -132,8 +138,9 @@ export interface Choreo {
   landing(): { x: number; y: number; t: number } | null;
   /** Bend the plan so the blade meets a victim at (x, y) at time `at`. Returns the move used, or null. */
   attack(id: number, at: number, x: number, y: number, weight: number): Move | null;
-  /** Thrown back by a foe. */
-  knock(): void;
+  /** Thrown back: by a prop or a gate (a backflip), or `hurt` by a foe's landed blow (a short knock-back hop of about
+   *  a tile and a stagger, no flip, so he reads as struck, never as vaulting the attacker). */
+  knock(kind?: 'clipped' | 'hurt', dir?: number): void;
   /** Clear a boss's slam from a run, a dash or a slide: a hop over a ground wave (peaking ~0.27 s on) or a low
    *  forward roll (a slide already is one). Returns false when he is airborne or mid-move, or the hop has nowhere
    *  to land. */
@@ -1241,7 +1248,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       lean,
       spin,
       ...(next ? { next } : {}),
-      ...(s.slop ? { slop: { kind: s.slop, k: sl } } : {}),
+      // (a landed blow's stagger fades out across its landing; the knock-back hop holds it full)
+      ...(s.slop ? { slop: { kind: s.slop, k: s.slop === 'hurt' ? (s.kind === 'ground' ? clamp(1 - e.u, 0, 1) : 1) : sl, ...(s.slopDir ? { dir: s.slopDir } : {}) } } : {}),
     };
     return last;
   }
@@ -1398,18 +1406,27 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     return move;
   }
 
-  function knock() {
+  function knock(kind: 'clipped' | 'hurt' = 'clipped', dir = -1) {
     const cur = poseAt();
     const near = solidsNear(cur.x - 6, cur.x + 4);
-    for (const [vx, vy] of [
-      [-3.5, 8.1 * LIFT],
-      [-1.5, 5.8 * LIFT],
-      [0, 4.65 * LIFT],
-    ]) {
+    const hurt = kind === 'hurt';
+    const tries = hurt
+      ? [
+          [dir * HURT_VX, HURT_VY],
+          [dir * HURT_VX * 0.5, HURT_VY * 0.8],
+          [0, HURT_VY * 0.7],
+        ]
+      : [
+          [-3.5, 8.1 * LIFT],
+          [-1.5, 5.8 * LIFT],
+          [0, 4.65 * LIFT],
+        ];
+    for (const [vx, vy] of tries) {
       const hit = sweep(near, cur.x, cur.y + 0.001, vx, vy, GRAV, 1.6);
       if (!hit || hit.type !== 'top') continue;
-      const out: Seg[] = [{ move: 'fall', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx, vy, g: GRAV, spin0: 0, spin1: -TAU, sa: 0, sb: 1, slop: 'clipped' }];
-      out.push(groundSeg('roll', hit.solid, hit.x, Math.min(2, Math.max(0, hit.solid.x1 - HALF - hit.x) / 0.3), 0.3, 0));
+      const out: Seg[] = [{ move: 'fall', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx, vy, g: GRAV, spin0: 0, spin1: hurt ? 0 : -TAU, sa: 0, sb: 1, slop: kind, ...(hurt ? { slopDir: dir } : {}) }];
+      if (hurt) out.push({ ...groundSeg('land', hit.solid, hit.x, 0, HURT_STAGGER), slop: 'hurt', slopDir: dir });
+      else out.push(groundSeg('roll', hit.solid, hit.x, Math.min(2, Math.max(0, hit.solid.x1 - HALF - hit.x) / 0.3), 0.3, 0));
       out.push(openRun(hit.solid, Math.min(hit.solid.x1, hit.x + 0.6), 2));
       splice(out);
       return;

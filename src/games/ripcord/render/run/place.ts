@@ -49,6 +49,10 @@ export type Placed = FoePlace & { armor?: boolean; ally?: boolean; spell?: boole
 const G = 34;
 /** Seconds a killed foe waits for its swing before dying on its own; how long dead foes stay listed. */
 const GONE_MAX = 0.7;
+/** A foe that landed its blow (or shouldered past) barges on behind him at this speed (u/s), and is gone after
+ *  BARGE_MAX s. */
+const BARGE_V = 4.5;
+const BARGE_MAX = 1.1;
 const DEAD_KEEP = 1.2;
 /** Bestiary's attack timing: the smear frame lands this long after the wind-up starts. */
 const SMEAR_AT = 0.42;
@@ -105,7 +109,9 @@ type Track = {
   want?: number;
   /** v5b: its attack (sim time it connects), while it winds up, and the lunge that carries it onto him. */
   atk?: { at: number; hit: number };
-  lunge?: { hit: number; t0: number; x0: number; y0: number };
+  /** v6: when it vanished at its own blow (landed or shouldered past): it barges on past him instead of dying. */
+  barge?: number;
+  lunge?: { hit: number; t0: number; x0: number; y0: number; side: 1 | -1 };
 };
 
 export interface Placer {
@@ -280,14 +286,18 @@ export function createPlacer(): Placer {
         if (tr.goneAt === Infinity) tr.goneAt = p.t;
         const death = p.deathAt(id);
         const deadFor = death !== undefined ? p.t - death : p.t - tr.goneAt - 0.08;
-        if (deadFor > DEAD_KEEP || (death === undefined && p.t - tr.goneAt > GONE_MAX) || p.t < tr.goneAt - 0.5) tracks.delete(id);
+        const gone = tr.barge !== undefined ? p.t - tr.barge > BARGE_MAX : p.t - tr.goneAt > GONE_MAX;
+        if (deadFor > DEAD_KEEP || (death === undefined && gone) || p.t < tr.goneAt - 0.5) tracks.delete(id);
       }
       const face: 1 | -1 = p.hero.vx < -1 ? -1 : 1;
       for (const tr of tracks.values()) {
         const listed = live.has(tr.id);
         const death = p.deathAt(tr.id);
         const st = p.strikeOf(tr.id);
-        const dead = (death !== undefined && p.t >= death) || (!listed && p.t - tr.goneAt > 0.08 && death === undefined);
+        // v6: a foe that vanished at its own blow's hit (it landed on him, or shouldered past just after a hit) was
+        // never killed: it barges on past him and away, never a death.
+        if (!listed && death === undefined && tr.atk && !tr.barge && Math.abs(tr.goneAt - tr.atk.hit) < 0.2) tr.barge = tr.goneAt;
+        const dead = (death !== undefined && p.t >= death) || (!listed && p.t - tr.goneAt > 0.08 && death === undefined && !tr.barge);
         // A victim keeps closing on the blade until its contact; the frame that reaches the contact finishes the move
         // (it dies, or flinches, exactly at the blade).
         let closing =
@@ -367,6 +377,21 @@ export function createPlacer(): Placer {
             tr.air = true;
           }
           if (dt > 0 && tr.air) fall(tr, level, dt);
+        } else if (tr.barge !== undefined && !tr.ally) {
+          // ---- barging past him after its blow (v6): it shoulders on through, behind him, and off ----
+          tr.lunge = undefined;
+          if (tr.reaction !== 'advance') setReaction(tr, 'advance', p.t);
+          tr.vx = -BARGE_V;
+          tr.x -= BARGE_V * dt;
+          if (tr.air) {
+            if (dt > 0) fall(tr, level, dt);
+          } else {
+            const here = topNear(level, tr.x, tr.lane);
+            if (here === null || here < tr.y - 0.05) {
+              tr.air = true;
+              tr.vy = 0;
+            } else tr.y = here;
+          }
         } else if (tr.atk && !tr.ally && !spell && p.t <= tr.atk.hit + 0.05) {
           // ---- winding up (Stakes v5b): it lunges onto his front so its smear lands on him at the sim's hit ----
           const a = tr.atk;
@@ -379,13 +404,14 @@ export function createPlacer(): Placer {
               tr.y = p.hero.y + 0.6;
               tr.drift = p.drift;
             }
-            tr.lunge = { hit: a.hit, t0: p.t, x0: tr.x, y0: tr.y };
+            tr.lunge = { hit: a.hit, t0: p.t, x0: tr.x, y0: tr.y, side: tr.x >= p.hero.x ? 1 : -1 };
           }
           const L = tr.lunge;
           // (aimed at the live hero, led by his run: the eased lunge converges on him exactly at the hit)
           const left = Math.max(0, a.hit - p.t);
           const hc = p.predict(a.hit);
-          const side = L.x0 >= p.hero.x ? 1 : -1;
+          // (the side it came from, fixed at the lunge's start: his run passing its start must not swap it behind him)
+          const side = L.side;
           // (an airborne hero is met in the air: it leaps at where he will be)
           const tx = p.hero.x + p.hero.vx * left + side * STRIKE_GAP,
             ty = left < 0.12 ? p.hero.y : hc.y;
@@ -394,6 +420,8 @@ export function createPlacer(): Placer {
           const px = tr.x,
             py = tr.y;
           tr.x = L.x0 + (tx - L.x0) * e;
+          // (never through him: if his run outpaces the lead it stays on its own side, so the blow comes from there)
+          if (k > 0.5) tr.x = side > 0 ? Math.max(tr.x, p.hero.x + STRIKE_GAP * 0.8) : Math.min(tr.x, p.hero.x - STRIKE_GAP * 0.8);
           const bump = Math.abs(ty - L.y0) > 0.3 || Math.abs(tx - L.x0) > 2.5 ? clamp(0.4 + 0.25 * Math.abs(tx - L.x0), 0.4, 1.4) : 0;
           tr.y = L.y0 + (ty - L.y0) * e + bump * 4 * e * (1 - e);
           tr.air = (bump > 0 && k < 1) || Math.abs(tr.y - (topNear(level, tr.x, tr.y) ?? tr.y)) > 0.05;
@@ -492,7 +520,7 @@ export function createPlacer(): Placer {
           x: tr.x,
           y: tr.y + float,
           solidId: tr.solidId,
-          facing: tr.ally ? 1 : tr.x >= p.hero.x ? -1 : 1,
+          facing: tr.ally ? 1 : tr.barge !== undefined || tr.x >= p.hero.x ? -1 : 1,
           reaction: tr.reaction,
           reactionS: Math.max(0, p.t - tr.since),
           ...(tr.air || tr.leap ? { vx: tr.vx, vy: tr.vy } : {}),

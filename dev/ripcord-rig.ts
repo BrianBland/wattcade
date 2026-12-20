@@ -8,7 +8,7 @@
 //   &bg=pink                                   the bell yard's mid-value pink sky (readability checks)
 //   &form=kick|flick &size=0.3                 a fodder kick or flick, and the victim size the smear scales by
 //   &rune=Maw|Blood|…|Feedback|cycle &glow=Maw,Blood   the blade's form (cycle: every form in turn, 1.6 s each) and glow
-//   &slop=stumble|scramble|flail|clipped|recoil|hanged|cycle   option C's blunder poses (cycle: each for 1 s)
+//   &slop=stumble|scramble|flail|clipped|recoil|hanged|hurt|cycle  option C's blunder poses (cycle: each for 1 s)
 //   &manual=1                                  frame-exact: time moves only via window.__advance(ms) (strip.mjs)
 // Keys: space pause, ←/→ step a frame, o onion skin, s slow motion.
 import { drawHero, heroReady, rigOptions } from '../src/games/ripcord/render/rig';
@@ -261,7 +261,7 @@ function frame(t: number) {
     label = c.label + ' · ' + c.move;
   }
   if (q.get('slop')) {
-    const KINDS = ['stumble', 'scramble', 'flail', 'clipped', 'recoil', 'hanged'] as const;
+    const KINDS = ['stumble', 'scramble', 'flail', 'clipped', 'recoil', 'hanged', 'hurt'] as const;
     const kind = q.get('slop') === 'cycle' ? KINDS[Math.floor(t) % KINDS.length] : (q.get('slop') as (typeof KINDS)[number]);
     hero = { ...hero, slop: { kind, k: Math.min(1, (t % 1) * 4) } };
   }

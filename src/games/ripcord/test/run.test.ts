@@ -1111,4 +1111,47 @@ describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
     expect(near / n).toBeGreaterThan(0.8);
     expect(swinging / n).toBeGreaterThan(0.75);
   }, 60_000);
+
+  it('a landed blow reads as him struck: a knock-back without a flip, and the attacker barges past instead of dying (v6)', () => {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
+    s.step(120 * 30);
+    const d = createDirector(undefined, { fodder: true });
+    let seenFx = -1,
+      hurts = 0,
+      staged = 0,
+      flips = 0,
+      killedAttacker = 0;
+    // the foe each blow came from, and when
+    let watch: Array<{ id: number; until: number }> = [];
+    let prevAtk = new Map<number, number>();
+    for (let i = 0; i < 90 * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+      const listed = new Set(st.enemies.map((e) => e.id));
+      for (const fx of st.fx) {
+        if (fx.id <= seenFx) continue;
+        if (fx.kind === 'hurt') {
+          hurts++;
+          for (const [id, hit] of prevAtk) if (!listed.has(id) && Math.abs(hit - st.t) < 0.1) watch.push({ id, until: st.t + 0.6 });
+        }
+      }
+      if (st.fx.length) seenFx = Math.max(seenFx, st.fx[st.fx.length - 1].id);
+      if (f.hero.slop?.kind === 'hurt') {
+        staged++;
+        if (Math.abs(f.hero.spin) > 0.3) flips++;
+      }
+      watch = watch.filter((w) => w.until > st.t);
+      for (const w of watch) {
+        const p = f.foes.find((q) => q.id === w.id);
+        if (p && (p.reaction === 'dead' || p.reaction === 'flinch')) killedAttacker++;
+      }
+      prevAtk = new Map(st.enemies.filter((e) => e.atk).map((e) => [e.id, e.atk!.hit]));
+    }
+    // positive baseline: blows land and are staged
+    expect(hurts).toBeGreaterThan(5);
+    expect(staged).toBeGreaterThan(hurts * 3);
+    expect(flips).toBe(0);
+    expect(killedAttacker).toBe(0);
+  }, 60_000);
 });

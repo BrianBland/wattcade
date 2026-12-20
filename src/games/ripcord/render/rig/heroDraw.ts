@@ -379,6 +379,10 @@ const RIM: Record<string, readonly [number, number, number]> = {
   daybreak: [255, 204, 128],
 };
 export const heroRimFor = (district: string): readonly [number, number, number] => RIM[district] ?? RIM.bellyard;
+/** A landed blow (v6, review #4): the flash on him (never the foe), the red edge through the stagger, the dimmed blade. */
+const HURT_RED: [number, number, number] = [255, 46, 58];
+const HURT_EDGE: [number, number, number] = [178, 14, 38];
+const HURT_FLASH_S = 0.1;
 
 /** Outline the silhouette in ink and rim-light it: a tight edge light from the key, never a glow disc behind him.
  *  Glowing blade pixels are outlined in their soul's deep colour (`glowEdge`), so the lit blade reads at 3 m. */
@@ -445,6 +449,25 @@ function finish(glowEdge: number, u: number) {
     }
 }
 
+/** A landed blow on him: a red flash over his body for the first frames (motion only), then a red edge through the
+ *  stagger, and the blade's light dimmed. `k` 1 → 0 through the stagger, `flash` 0..1. */
+function hurtPass(k: number, flash: number) {
+  if (k <= 0) return;
+  const mix = (c: number, t: readonly number[], a: number) =>
+    pack(((c & 255) * (1 - a) + t[0] * a) | 0, (((c >> 8) & 255) * (1 - a) + t[1] * a) | 0, (((c >> 16) & 255) * (1 - a) + t[2] * a) | 0);
+  const dim = 0.5 * k;
+  for (let i = 0, n = BW * BH; i < n; i++) {
+    const c = buf[i];
+    if (!c) continue;
+    const id = ids[i];
+    if (id === 255) buf[i] = mix(c, flash > 0 ? [96, 0, 16] : HURT_EDGE, flash > 0 ? 0.9 : 0.85 * Math.min(1, k * 1.6));
+    else if (id >= SMEAR_ID || id === 4) continue;
+    else if (MAT.get(c) === 'eye') continue;
+    else if (flash > 0) buf[i] = mix(c, HURT_RED, 0.72 * flash);
+    else if (id === GLOW_ID) buf[i] = pack(((c & 255) * (1 - dim)) | 0, (((c >> 8) & 255) * (1 - dim)) | 0, (((c >> 16) & 255) * (1 - dim)) | 0);
+  }
+}
+
 /** The hero for one frame, feet at the origin of `g` (art px, y down), facing +x. */
 export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], frame: RunFrame, u: number): void {
   if (!atlas.ready) {
@@ -473,7 +496,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, 0, sk.face);
   }
   // (a landed blow throws him back without turning him round)
-  const face = (hero.vx < -1 ? -1 : 1) * sk.face;
+  const face = (hero.vx < -1 && hero.slop?.kind !== 'hurt' ? -1 : 1) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
   st.lastT = t;
@@ -656,6 +679,11 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     }
   }
   finish(blade.outline(sec.shown, tease), u);
+  {
+    const hk = hero.slop?.kind === 'hurt' ? hero.slop.k : 0;
+    const flash = hk > 0 && hero.move === 'fall' && motion > 0 ? Math.max(0, 1 - hero.moveS / HURT_FLASH_S) : 0;
+    hurtPass(hk, flash);
+  }
   feet = [hero.x, hero.y];
   {
     const [gx, gy] = HeroSecondary.world(hero, face, sk.grip);

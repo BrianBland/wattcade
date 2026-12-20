@@ -5,13 +5,13 @@ type G = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
 const INK = '#09060d';
 const BONE = '#fff3d4';
-const BONE2 = '#e6d0a4';
 const VERM = '#ff2d52';
 const VERM2 = '#b81234';
 const GOLD = '#ffc56a';
-const ORANGE = '#ff7a32';
 const COAT = '#3a1a38';
 const COAT2 = '#241228';
+const CHROME = '#c3ccd8';
+const CHROME2 = '#7b8798';
 
 function poly(g: G, c: string, ...xy: number[]) {
   g.fillStyle = c;
@@ -63,123 +63,95 @@ function glow(g: G, x: number, y: number, r: number, inner: string) {
   g.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-function tower(g: G, x: number, base: number, h: number, w: number, body: string, slit: string) {
-  g.fillStyle = body;
-  g.fillRect(x - w, base - h, w * 2, h);
-  poly(g, body, x - w * 1.2, base - h, x, base - h - w * 3.5, x + w * 1.2, base - h);
-  g.fillRect(x - 0.7, base - h - w * 3.5 - 4.5, 1.4, 5);
-  g.fillStyle = slit;
-  for (let i = -1; i <= 1; i++) {
-    const sx = x + i * w * 0.5;
-    poly(
-      g,
-      slit,
-      sx - 1.2,
-      base - h + 18,
-      sx,
-      base - h + 10,
-      sx + 1.2,
-      base - h + 18,
-      sx + 1.2,
-      base - h + 28,
-      sx - 1.2,
-      base - h + 28,
-    );
-  }
-}
-
-function cathedral(g: G, t: number) {
+/** Night over the scrap city: a dead god's helm sunk in the skyline (one ember eye), antenna masts, rain. */
+function scrapCity(g: G, t: number) {
   const sky = g.createLinearGradient(0, 0, 0, 100);
-  sky.addColorStop(0, '#10060e');
-  sky.addColorStop(0.4, '#2c0c16');
-  sky.addColorStop(0.74, '#7c2418');
-  sky.addColorStop(1, '#d45a28');
+  sky.addColorStop(0, '#05070b');
+  sky.addColorStop(0.45, '#0f1824');
+  sky.addColorStop(0.8, '#3a1020');
+  sky.addColorStop(1, '#6a1a22');
   g.fillStyle = sky;
   g.fillRect(0, 0, 230, 100);
+  glow(g, 150, 60, 70, 'rgba(232,32,58,0.22)');
 
-  glow(g, 168, 36, 62, 'rgba(255,150,60,0.48)');
-  glow(g, 70, 72, 36, 'rgba(255,45,82,0.14)');
-
-  g.globalAlpha = 0.5;
-  tower(g, 12, 82, 36, 5.5, '#1a0a14', '#ff8a4055');
-  tower(g, 32, 82, 50, 6.5, '#1c0c16', '#ffb06055');
-  tower(g, 52, 82, 32, 5, '#180a12', '#ff8a4044');
-  tower(g, 214, 82, 42, 6.5, '#1a0a14', '#ffb06055');
-  g.globalAlpha = 1;
-
-  g.fillStyle = '#12080f';
-  g.fillRect(86, 48, 92, 38);
-  tower(g, 98, 86, 54, 9, '#140910', '#ff9a4acc');
-  tower(g, 148, 86, 68, 11, '#160a12', '#ffc56acc');
-  tower(g, 176, 86, 50, 8, '#140910', '#ff9a4abb');
-
-  const pulse = 0.6 + 0.4 * Math.sin(t * 1.5);
-  disc(g, 148, 52, 12, '#2a0c16');
-  disc(g, 148, 52, 9.6, `rgba(255,122,50,${0.55 + 0.3 * pulse})`);
-  disc(g, 148, 52, 3.6, GOLD);
-  g.strokeStyle = '#ffe2a0';
-  g.lineWidth = 0.75;
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + t * 0.06;
-    g.beginPath();
-    g.moveTo(148 + Math.cos(a) * 4, 52 + Math.sin(a) * 4);
-    g.lineTo(148 + Math.cos(a) * 9.4, 52 + Math.sin(a) * 9.4);
-    g.stroke();
-  }
-  g.strokeStyle = GOLD;
-  g.lineWidth = 1;
+  // The dead god's helm: plated, cracked, a visor slit with one steady ember eye.
+  poly(g, '#18202c', 92, 86, 98, 54, 122, 30, 158, 24, 192, 36, 208, 62, 212, 86);
+  g.strokeStyle = '#33405a';
+  g.lineWidth = 0.9;
   g.beginPath();
-  g.arc(148, 52, 11.2, 0, TAU);
+  g.moveTo(92, 86);
+  g.lineTo(98, 54);
+  g.lineTo(122, 30);
+  g.lineTo(158, 24);
+  g.lineTo(192, 36);
+  g.lineTo(208, 62);
+  g.lineTo(212, 86);
   g.stroke();
+  poly(g, '#05070b', 150, 24, 156, 46, 151, 50);
+  g.fillStyle = '#05070b';
+  g.fillRect(110, 56, 92, 6);
+  const pulse = 0.85 + 0.15 * Math.sin(t * 1.2);
+  glow(g, 172, 59, 16, `rgba(232,32,58,${0.5 * pulse})`);
+  g.fillStyle = '#ff3a50';
+  g.fillRect(164, 57.5, 16, 3);
 
-  for (const wx of [104, 120, 164]) {
-    poly(g, `rgba(255,150,70,${0.42 + 0.22 * pulse})`, wx - 3, 82, wx, 64, wx + 3, 82);
+  // Skyline blocks with lit windows, and masts with slow red lamps.
+  for (let i = 0; i < 16; i++) {
+    const bw = 8 + ((i * 37) % 9),
+      bx = i * 15 - 4,
+      bh = 10 + ((i * 53) % 22);
+    g.fillStyle = i % 2 ? '#0a0e15' : '#0d121b';
+    g.fillRect(bx, 86 - bh, bw, bh);
+    for (let k = 0; k < 4; k++) {
+      if ((i * 7 + k * 3) % 5 > 1) continue;
+      g.fillStyle = (i + k) % 2 ? 'rgba(69,240,255,0.55)' : 'rgba(255,166,48,0.55)';
+      g.fillRect(bx + 2 + (k % 2) * (bw * 0.5), 86 - bh + 3 + Math.floor(k / 2) * 5, 1.2, 1.6);
+    }
+    if (i % 5 === 2) {
+      g.fillStyle = '#121925';
+      g.fillRect(bx + bw / 2 - 0.4, 86 - bh - 14, 0.8, 14);
+      g.fillStyle = `rgba(232,32,58,${0.45 + 0.3 * Math.sin(t * 1.6 + i)})`;
+      g.fillRect(bx + bw / 2 - 1, 86 - bh - 15, 2, 2);
+    }
   }
 
-  g.strokeStyle = '#1a0a12';
-  g.lineWidth = 2.4;
-  g.beginPath();
-  g.moveTo(86, 58);
-  g.quadraticCurveTo(70, 72, 56, 86);
-  g.moveTo(188, 56);
-  g.quadraticCurveTo(204, 70, 218, 86);
-  g.stroke();
-
-  g.fillStyle = '#0a060c';
+  // A steel deck with a hazard edge.
+  g.fillStyle = '#0b0d12';
   g.fillRect(0, 86, 230, 14);
-  const floor = g.createLinearGradient(0, 86, 0, 100);
-  floor.addColorStop(0, 'rgba(255,122,50,0.3)');
+  for (let x = -4; x < 232; x += 8) poly(g, '#ffc21a', x, 88, x + 2, 86, x + 4, 86, x + 2, 88);
+  const floor = g.createLinearGradient(0, 88, 0, 100);
+  floor.addColorStop(0, 'rgba(232,32,58,0.22)');
   floor.addColorStop(1, 'rgba(9,6,13,0)');
   g.fillStyle = floor;
-  g.fillRect(0, 86, 230, 14);
+  g.fillRect(0, 88, 230, 12);
 }
 
-/** Angular spectral wolf, facing +x, paws at y=0. */
+/** Angular chrome hound (Maw), facing +x, paws at y=0: steel plates, amber eye, red maw. */
 function wolf(g: G, t: number, phase: number) {
   const bound = Math.sin(t * 3.4 + phase);
   g.translate(0, -Math.max(0, bound) * 2.2);
-  inked(g, '#cbb892', 1.25, -24, -6, -18, -15, -6, -18, 8, -14, 16, -8, 14, -3, 2, -2, -14, -2);
-  poly(g, BONE, 6, -12, 11, -21, 17, -14, 14, -9, 7, -9);
-  inked(g, BONE, 1.2, 12, -12, 20, -17, 30, -15, 44, -12, 46, -9, 32, -7, 16, -8);
+  inked(g, CHROME2, 1.25, -24, -6, -18, -15, -6, -18, 8, -14, 16, -8, 14, -3, 2, -2, -14, -2);
+  poly(g, CHROME, 6, -12, 11, -21, 17, -14, 14, -9, 7, -9);
+  inked(g, CHROME, 1.2, 12, -12, 20, -17, 30, -15, 44, -12, 46, -9, 32, -7, 16, -8);
   poly(g, INK, 32, -11.2, 47, -10.2, 45, -6.6, 30, -7.6);
-  poly(g, BONE, 34, -10.6, 35.4, -7.2, 36.8, -10.4);
-  poly(g, BONE, 37.6, -10.2, 39, -6.8, 40.4, -10);
+  poly(g, CHROME, 34, -10.6, 35.4, -7.2, 36.8, -10.4);
+  poly(g, CHROME, 37.6, -10.2, 39, -6.8, 40.4, -10);
   poly(g, VERM2, 33, -8.6, 44, -7.8, 42.5, -7, 32, -7.6);
-  inked(g, BONE, 1.05, 16, -16, 15.5, -27, 21, -16);
-  inked(g, BONE, 1.05, 21, -16, 26, -26, 27, -15);
-  oval(g, 24.4, -13.8, 2, 1.25, VERM, -0.28);
-  disc(g, 23.8, -14.2, 0.48, BONE);
+  inked(g, CHROME, 1.05, 16, -16, 15.5, -27, 21, -16);
+  inked(g, CHROME, 1.05, 21, -16, 26, -26, 27, -15);
+  oval(g, 24.4, -13.8, 2, 1.25, '#ffa630', -0.28);
+  disc(g, 23.8, -14.2, 0.48, '#fff2c8');
   const step = Math.sin(t * 6.5 + phase);
   const leg = (x0: number, y0: number, x1: number) => {
     stroke(g, INK, 3.2, x0, y0, x1, 1);
-    stroke(g, BONE2, 1.9, x0, y0, x1, 1);
+    stroke(g, CHROME2, 1.9, x0, y0, x1, 1);
   };
   leg(-14, -6, -16 + step * 5);
   leg(-5, -5, -3 - step * 5);
   leg(6, -6, 8 + step * 5);
   leg(12, -5, 15 - step * 4);
   stroke(g, INK, 3.4, -22, -11, -32, -17 + bound * 2, -38, -9);
-  stroke(g, BONE, 2, -22, -11, -32, -17 + bound * 2, -38, -9);
+  stroke(g, CHROME, 2, -22, -11, -32, -17 + bound * 2, -38, -9);
 }
 
 function halo(g: G, t: number, color: string) {
@@ -357,7 +329,7 @@ function hero(g: G, t: number, color: string) {
   g.restore();
 }
 
-/** 230×100 units (~16:7): cathedral, spectral wolves, sprinting executioner. */
+/** 230×100 units (~16:7): the scrap city under a dead god, chrome hounds, the sprinting executioner. */
 export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: number, color: string): void {
   g.save();
   g.scale(w / 230, h / 100);
@@ -365,7 +337,7 @@ export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: n
   g.rect(0, 0, 230, 100);
   g.clip();
 
-  cathedral(g, t);
+  scrapCity(g, t);
 
   g.save();
   g.globalAlpha = 0.52;
@@ -394,7 +366,7 @@ export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: n
     const x = (i * 41 + t * (5 + (i % 3) * 2)) % 240;
     const y = 14 + ((i * 17 + t * 7) % 64);
     g.globalAlpha = 0.22 + 0.3 * Math.abs(Math.sin(t * 1.3 + i));
-    disc(g, x - 4, y, i % 2 ? 0.7 : 1.05, i % 3 ? ORANGE : GOLD);
+    disc(g, x - 4, y, i % 2 ? 0.7 : 1.05, i % 3 ? '#45f0ff' : '#ffc21a');
   }
   g.globalAlpha = 1;
 

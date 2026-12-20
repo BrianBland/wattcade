@@ -10,6 +10,9 @@
 //   ...&walk=5.7                       its legs on the gait clock as if striding +x at 5.7 u/s (backing away)
 //   &px=3&u=36                         screen px per art px, art px per world unit
 //   &bg=lilac                          mid-lilac backdrop (value-separation check)
+//   ?temple=1                          the v6 War Temple rig (render/rig/temple.ts): five damage states side by side
+//   ...&anim=walk|windup|slam|recoil|break|fall|limp|strideOff|stand|blow   one anim looping (blow = windup → slam)
+//   ?temple=sheet                      every anim × state at fixed seconds (a contact sheet)
 //   ?fodder=1                          Run's fodder (ledge) and breakables (floor) alive, then struck down in turn
 //                                      (odd ones trampled, no strike); &fodder=perf adds them to the perf count
 //   ?bench=cathedral                   every kind standing beside the hero on a district's plates (ferry, market,
@@ -29,6 +32,7 @@ import { BossGait } from '../src/games/ripcord/render/rig/foeBossWarp';
 import { drawHero, heroReady } from '../src/games/ripcord/render/rig';
 import { artSprite } from '../src/games/ripcord/render/rig/foeSprites';
 import { flashMode, holdMode, type ArtMode } from '../src/games/ripcord/render/rig/foeArt';
+import { drawWarTemple, TEMPLE_ANIM, type TempleAnim, type TempleLook, type TempleState } from '../src/games/ripcord/render/rig/temple';
 import paintManifest from '../src/games/ripcord/render/paint/art/manifest.json';
 
 const q = new URLSearchParams(location.search);
@@ -398,6 +402,48 @@ function benchFrame(t: number) {
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+// ---------- v6 War Temple rig ----------
+const ANIMS: TempleAnim[] = ['stand', 'walk', 'windup', 'slam', 'recoil', 'break', 'fall', 'limp', 'strideOff'];
+function templeLook(state: TempleState, anim: string, tt: number): TempleLook {
+  const lenOf: Record<string, number> = { windup: TEMPLE_ANIM.windup + 0.5, slam: TEMPLE_ANIM.slam + 0.6, recoil: TEMPLE_ANIM.recoil + 0.5, break: TEMPLE_ANIM.break + 0.6, fall: TEMPLE_ANIM.fallDust + 0.8, blow: TEMPLE_ANIM.windup + TEMPLE_ANIM.slam + 1 };
+  const L = lenOf[anim] ?? 1e9;
+  let s = tt % L;
+  let a = anim as TempleAnim;
+  if (anim === 'blow') {
+    if (s < 0.6) a = 'stand';
+    else if (s < 0.6 + TEMPLE_ANIM.windup) ((a = 'windup'), (s -= 0.6));
+    else ((a = 'slam'), (s -= 0.6 + TEMPLE_ANIM.windup));
+  }
+  return { layers: 0, max: 0, state, anim: a, s, facing: 1, t: tt, lost: anim === 'break' ? s : undefined };
+}
+function templeFrame(tt: number) {
+  g.fillStyle = '#1a1424';
+  g.fillRect(0, 0, stage.width, stage.height);
+  const sheetMode = q.get('temple') === 'sheet';
+  const anims: string[] = sheetMode ? ANIMS : [q.get('anim') ?? 'walk'];
+  const rows = anims.length;
+  const rowH = stage.height / rows;
+  const tu = sheetMode ? Math.max(6, Math.floor((rowH * 0.8) / 4.4)) : U;
+  for (let r = 0; r < rows; r++) {
+    const floor = Math.round(rowH * (r + 1) - (sheetMode ? 4 : stage.height * 0.12));
+    g.fillStyle = '#3a2d40';
+    g.fillRect(0, floor, stage.width, 2);
+    for (let st = 1 as TempleState; st <= 5; st = (st + 1) as TempleState) {
+      const x = Math.round(stage.width * (0.08 + (st - 1) * (sheetMode ? 0.12 : 0.19)));
+      const sample = sheetMode ? ({ stand: 0.5, walk: 0.3, windup: 0.55, slam: 0.08, recoil: 0.12, break: 0.18, fall: 1.7, limp: 0.25, strideOff: 0.4 } as Record<string, number>)[anims[r]] : tt;
+      g.save();
+      g.translate(x, floor);
+      drawWarTemple(g, templeLook(st, anims[r], sample), tu);
+      g.restore();
+    }
+    if (sheetMode) {
+      g.fillStyle = '#d8c8e0';
+      g.font = '10px monospace';
+      g.fillText(anims[r], stage.width * 0.66, floor - 6);
+    }
+  }
+}
+
 // ---------- loop ----------
 type Win = { __advance?: (ms: number) => void; __vclock?: (ms: number) => void; __frames?: number; __perf?: unknown };
 const w = window as unknown as Win;
@@ -406,6 +452,12 @@ let lastLoop = -1;
 const costs: number[] = [];
 function render() {
   if (q.get('sheet')) return sheet();
+  if (q.get('temple')) {
+    templeFrame(t);
+    present();
+    w.__frames = (w.__frames ?? 0) + 1;
+    return;
+  }
   if (BENCH) {
     benchFrame(t);
     present();

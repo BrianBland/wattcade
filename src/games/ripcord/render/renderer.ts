@@ -160,7 +160,7 @@ export class Renderer implements GameRenderer {
   /** The War Temple on the horizon (rig/templeFar.ts): its stripped layers, and its ending beat at daybreak. */
   private farTemple(g: CanvasRenderingContext2D, depth: 'sky' | 'wall', openSky: boolean, state: State, frame: DirFrame, u: number) {
     const st = this.stage;
-    const k = state.stakes as { temple?: FarTemple; ending?: Ending | null; endedAt?: number | null } | undefined;
+    const k = state.stakes as { temple?: FarTemple; ending?: Ending | null; endedAt?: number | null; last?: { state: string; at: number } | null } | undefined;
     if (!st || !k?.temple || k.temple.max <= 0) return;
     const ending = k.ending ?? null;
     // behind the city on the skyline; once its fate is decided (daybreak), in front of the dawn city
@@ -171,7 +171,7 @@ export class Renderer implements GameRenderer {
     const s = st.stage,
       ph = playH(s),
       hz = horizonOf(ph, frame.framing);
-    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near);
+    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near, k.last?.state === 'cleared' ? state.t - k.last.at : -1);
   }
   private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,

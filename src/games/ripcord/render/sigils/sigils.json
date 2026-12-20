@@ -1,5 +1,5 @@
 {
- "master": 48,
+ "cell": 192,
  "order": [
   "Maw",
   "Blood",
@@ -10,90 +10,183 @@
   "Banshee",
   "Feedback"
  ],
- "palettes": {
-  "Maw": [
-   "#0c0a10",
-   "#503619",
-   "#996423",
-   "#ffa630",
-   "#ffc97d",
-   "#ffe6bd"
-  ],
-  "Blood": [
-   "#0c0a10",
-   "#4a101c",
-   "#8c1728",
-   "#e8203a",
-   "#f27f83",
-   "#fbcebf"
-  ],
-  "Volt": [
-   "#0c0a10",
-   "#1c4a53",
-   "#2d8f9b",
-   "#45f0ff",
-   "#99f2ef",
-   "#def3e2"
-  ],
-  "Siren": [
-   "#0c0a10",
-   "#3b2153",
-   "#6d3a9b",
-   "#b45cff",
-   "#d6a0ef",
-   "#f2d9e2"
-  ],
-  "Frenzy": [
-   "#0c0a10",
-   "#4a101c",
-   "#503619",
-   "#8c1728",
-   "#996423",
-   "#e8203a",
-   "#f27f83",
-   "#fbcebf",
-   "#ffa630",
-   "#ffc97d",
-   "#ffe6bd"
-  ],
-  "Grinder": [
-   "#0c0a10",
-   "#1c4a53",
-   "#2d8f9b",
-   "#45f0ff",
-   "#503619",
-   "#99f2ef",
-   "#996423",
-   "#def3e2",
-   "#ffa630",
-   "#ffc97d",
-   "#ffe6bd"
-  ],
-  "Banshee": [
-   "#0c0a10",
-   "#3b2153",
-   "#4a101c",
-   "#6d3a9b",
-   "#8c1728",
-   "#b45cff",
-   "#d6a0ef",
-   "#e8203a",
-   "#f2d9e2",
-   "#f27f83",
-   "#fbcebf"
-  ],
-  "Feedback": [
-   "#0c0a10",
-   "#1c4a53",
-   "#2d8f9b",
-   "#3b2153",
-   "#45f0ff",
-   "#6d3a9b",
-   "#99f2ef",
-   "#b45cff",
-   "#d6a0ef",
-   "#def3e2",
-   "#f2d9e2"
-  ]
+ "tiers": [
+  "detail",
+  "bold"
+ ],
+ "boldBelow": 72,
+ "disc": 0.94,
+ "screen": 0.86,
+ "colors": {
+  "Maw": "#ffa630",
+  "Blood": "#e8203a",
+  "Volt": "#45f0ff",
+  "Siren": "#b45cff"
+ },
+ "stats": {
+  "detail": {
+   "Maw": {
+    "hues": {
+     "Maw": 1.0,
+     "Blood": 0.0,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.144,
+    "ivory": 0.026
+   },
+   "Blood": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 1.0,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.283,
+    "ivory": 0.011
+   },
+   "Volt": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 1.0,
+     "Siren": 0.0
+    },
+    "dark": 0.169,
+    "ivory": 0.138
+   },
+   "Siren": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 0.0,
+     "Siren": 0.999
+    },
+    "dark": 0.261,
+    "ivory": 0.042
+   },
+   "Frenzy": {
+    "hues": {
+     "Maw": 0.405,
+     "Blood": 0.609,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.332,
+    "ivory": 0.021
+   },
+   "Grinder": {
+    "hues": {
+     "Maw": 0.844,
+     "Blood": 0.0,
+     "Volt": 0.153,
+     "Siren": 0.0
+    },
+    "dark": 0.176,
+    "ivory": 0.102
+   },
+   "Banshee": {
+    "hues": {
+     "Maw": 0.001,
+     "Blood": 0.287,
+     "Volt": 0.0,
+     "Siren": 0.674
+    },
+    "dark": 0.059,
+    "ivory": 0.047
+   },
+   "Feedback": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 0.097,
+     "Siren": 0.77
+    },
+    "dark": 0.134,
+    "ivory": 0.125
+   }
+  },
+  "bold": {
+   "Maw": {
+    "hues": {
+     "Maw": 1.0,
+     "Blood": 0.0,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.144,
+    "ivory": 0.055
+   },
+   "Blood": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 1.0,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.474,
+    "ivory": 0.01
+   },
+   "Volt": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 1.0,
+     "Siren": 0.0
+    },
+    "dark": 0.095,
+    "ivory": 0.177
+   },
+   "Siren": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 0.0,
+     "Siren": 1.0
+    },
+    "dark": 0.414,
+    "ivory": 0.005
+   },
+   "Frenzy": {
+    "hues": {
+     "Maw": 0.731,
+     "Blood": 0.283,
+     "Volt": 0.0,
+     "Siren": 0.0
+    },
+    "dark": 0.221,
+    "ivory": 0.029
+   },
+   "Grinder": {
+    "hues": {
+     "Maw": 0.924,
+     "Blood": 0.0,
+     "Volt": 0.07,
+     "Siren": 0.0
+    },
+    "dark": 0.065,
+    "ivory": 0.107
+   },
+   "Banshee": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.609,
+     "Volt": 0.0,
+     "Siren": 0.364
+    },
+    "dark": 0.335,
+    "ivory": 0.004
+   },
+   "Feedback": {
+    "hues": {
+     "Maw": 0.0,
+     "Blood": 0.0,
+     "Volt": 0.062,
+     "Siren": 0.875
+    },
+    "dark": 0.448,
+    "ivory": 0.08
+   }
+  }
  }
 }

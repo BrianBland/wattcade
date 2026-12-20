@@ -4,7 +4,7 @@ import type { Compound, Rune, Soul } from '../sim/types';
 import { PARENTS, isCompound, opposes, soulOfRune } from '../sim/souls';
 import { gold, ivory, red } from './art';
 import { colorOf, colorsOf } from './sigils';
-import { STEEL, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
+import { STEEL, BUTTON, IRON, bulb, mix, px, resOf, rivet, runeSprite, type RuneVariant } from './reelsArt';
 
 // The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
 // is a drum seen through glass, painted in art pixels: the rune on the payline with the one above
@@ -284,6 +284,8 @@ export type Win = { x: number; y: number; w: number; h: number };
 /** Fine pixels per art pixel in the deck layer (`PixelLayer.ensure(…, DECK_SS)`): drum motion snaps to these. */
 export const DECK_SS = 3;
 const fine = (v: number) => Math.round(v * DECK_SS) / DECK_SS;
+/** A payline rune's size as a share of the window's height (its sigil carries its own bezel since v5). */
+const RUNE_H = 0.64;
 /** Ghost repeats behind a moving rune, nearest first. */
 const GHOST_A = [0.5, 0.32, 0.18];
 
@@ -314,6 +316,9 @@ export function drawDrum(
   g.beginPath();
   g.rect(x, y, w, h);
   g.clip();
+  // The runes are hi-res sigils drawn at the layer's fine pixels: scale them smoothly (restored with the clip).
+  const res = resOf(g);
+  g.imageSmoothingEnabled = true;
   // Drum: stepped bands, darkest at the rims; a completed set lights it from behind.
   const bands = glow ? DRUM.map((c, i) => mix(c, glow.c, glow.k * (0.18 + 0.12 * i))) : DRUM;
   for (let row = 0; row < h; row++) {
@@ -324,7 +329,7 @@ export function drawDrum(
   const strip = r?.strip ?? [held];
   const pos = r ? look.pos : 0;
   const speed = look.spinning ? Math.abs(look.speed) : 0;
-  const size = Math.max(8, Math.round(Math.min(w - 8, h * 0.56)));
+  const size = Math.max(8, Math.round(Math.min(w - 6, h * RUNE_H)));
   // Slats between runes: the drum's teeth, always crisp, they carry its travel.
   for (let k = Math.floor(pos) - 2; k <= Math.floor(pos) + 3; k++) {
     const a = (pos - k + 0.5) * STEP;
@@ -347,7 +352,7 @@ export function drawDrum(
     const onPay = landedPay && pay;
     if (onPay && pay.hide) continue;
     const ps = onPay && pay.scale ? Math.max(4, Math.round(size * pay.scale)) : size;
-    const sprite = runeSprite(soul, ps, onPay && pay.variant ? pay.variant : 'normal');
+    const sprite = runeSprite(soul, ps, onPay && pay.variant ? pay.variant : 'normal', res);
     if (onPay && ps !== size) {
       if (sprite) g.drawImage(sprite, Math.round(x + (w - ps) / 2), Math.round(mid - ps / 2), ps, ps);
       continue;
@@ -399,7 +404,7 @@ export function drawDrum(
     g.globalAlpha = 1;
   }
   if (age >= 0 && age < (landing === 'hit' ? 0.12 : 0.07) && landing !== 'miss') {
-    const sprite = runeSprite(held, size, 'flash' as RuneVariant);
+    const sprite = runeSprite(held, size, 'flash' as RuneVariant, res);
     if (sprite) g.drawImage(sprite, dx, Math.round(mid - size / 2), size, size);
   } else if (age >= 0 && age < 0.3 && landing === 'miss') {
     // A tease misses: the drum goes dead for a beat (no flash), then lifts.
@@ -732,7 +737,7 @@ function drawFusion(g: G, f: Fusion, windows: Win[], order: readonly number[], s
   if (a < 0 || b < 0) return;
   const wa = windows[a],
     wb = windows[b];
-  const size = Math.max(8, Math.round(Math.min(wa.w - 8, wa.h * 0.56)));
+  const size = Math.max(8, Math.round(Math.min(wa.w - 6, wa.h * RUNE_H)));
   const ax = wa.x + wa.w / 2 + shakes[a].dx,
     bx = wb.x + wb.w / 2 + shakes[b].dx,
     cy = wa.y + wa.h / 2;
@@ -740,14 +745,16 @@ function drawFusion(g: G, f: Fusion, windows: Win[], order: readonly number[], s
   if (f.age < FUSE_MERGE_S) {
     const u = motion ? (f.age / FUSE_MERGE_S) ** 2 : 1;
     const x = ax + (bx - ax) * u;
-    const spr = runeSprite(f.flying, size);
+    const spr = runeSprite(f.flying, size, 'normal', resOf(g));
     if (spr) {
+      g.imageSmoothingEnabled = true;
       for (let j = 3; j >= 1; j--) {
         g.globalAlpha = 0.18 * (4 - j);
         g.drawImage(spr, Math.round(x - size / 2 - (bx - ax) * 0.07 * j), Math.round(cy - size / 2), size, size);
       }
       g.globalAlpha = 1;
       g.drawImage(spr, Math.round(x - size / 2), Math.round(cy - size / 2), size, size);
+      g.imageSmoothingEnabled = false;
     }
     // The payline joint lights in the flyer's colour as it passes.
     px(g, Math.min(ax, x), Math.round(cy), Math.abs(x - ax), 1, colorOf(f.flying));

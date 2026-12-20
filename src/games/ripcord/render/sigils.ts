@@ -1,13 +1,16 @@
-// RIPCORD v4 soul sigils (Deck). One small pixel atlas (`sigils/sigils.png`, tools/ripcord-art/sigils.py from the rider's
-// mj/10 sheet) holds the four souls and the four compounds at MASTER px. `sigilSprite` boxes a cell down to the size a
-// socket, a card or a badge needs, cuts it to a hard edge, snaps it back onto the sigil's own palette (one pixel style
-// at any size) and rings it in ink. Colour rule: Maw amber, Blood crimson, Volt cyan, Siren violet; a compound wears
-// its two parents. Renderer-only (canvas); the pure colour helpers are safe anywhere.
-import sigilUrl from './sigils/sigils.png';
+// RIPCORD soul sigils, hi-res since v5 (Hi-res Icons). One atlas (`sigils/sigils.webp`, tools/ripcord-art/sigils.py from
+// the rider's mj/10 sheet) holds the four souls and the four compounds in two tiers of CELL px cells:
+// - `detail`: the MJ socket itself (riveted bezel, painted subject, glow), graded to the soul colour rule;
+// - `bold`: the same bezel squeezed thinner around one bold glyph designed for reel size (Maw an open jaw, not a coin).
+// `sigilSprite` scales a cell smoothly to the device pixels a socket, a card or a badge needs (no palette snap, no
+// box-filtered pixel art), so it is crisp at any DPR. Below `boldBelow` CSS px the bold tier reads at 2–3 m.
+// Colour rule: Maw amber, Blood crimson, Volt cyan, Siren violet; a compound wears its two parents. Renderer-only
+// (canvas); the pure colour and tier helpers are safe anywhere.
+import sigilUrl from './sigils/sigils.webp';
 import meta from './sigils/sigils.json';
 import type { Compound, Rune, Soul } from '../sim/types';
 import { COMPOUND_LIST, OPPOSITE, PARENTS, isCompound } from '../sim/souls';
-import { colors, ink, ivory } from './art';
+import { colors, ivory } from './art';
 
 export type { Compound, Rune };
 export { OPPOSITE, PARENTS, isCompound };
@@ -25,10 +28,15 @@ export function colorsOf(r: Rune | string): [string, string] {
 /** A rune's colour for frame `k` of a two-tone chase (a compound alternates its parents). */
 export const chaseColor = (r: Rune | string, k: number) => colorsOf(r)[k & 1];
 
-type Meta = { master: number; order: string[]; palettes: Record<string, string[]> };
+type Meta = { cell: number; order: string[]; tiers: string[]; boldBelow: number; disc: number; screen: number; colors: Record<string, string> };
 const M = meta as Meta;
-export const SIGIL_MASTER = M.master;
+export const SIGIL_CELL = M.cell;
 export const SIGILS = M.order as Rune[];
+export type SigilTier = 'detail' | 'bold';
+/** The tier a sigil drawn `cssPx` CSS px across should use: the designed bold glyph below `boldBelow`. */
+export const tierFor = (cssPx: number): SigilTier => (cssPx < M.boldBelow ? 'bold' : 'detail');
+/** Device px a sprite is rendered at for a draw `devPx` across: steps of 8 (bounded cache churn), never above the cell. */
+export const spriteSize = (devPx: number) => Math.max(8, Math.min(M.cell, Math.ceil(devPx / 8) * 8));
 
 let img: HTMLImageElement | null = null;
 let loading: Promise<void> | null = null;
@@ -52,104 +60,124 @@ export const sigilsReady = () => !!img;
 if (typeof Image !== 'undefined') void loadSigils();
 
 export type SigilVariant = 'normal' | 'flash' | 'dead';
+/** `disc`: the whole socket (bezel and halo). `screen`: just its screen, the glyph filling the sprite (for chips and
+ *  sockets too small for a bezel, which draw their own rim). */
+export type SigilCrop = 'disc' | 'screen';
 const cache = new Map<string, HTMLCanvasElement>();
-const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 /**
- * A `size` × `size` pixel sprite of a rune's sigil, or null without a DOM or before the atlas has loaded (callers fall
- * back to the vector rune). `flash`: an ivory silhouette with its darks tinted (a landing). `dead`: cold iron greys (a
- * burnt-out socket).
+ * A rune's sigil as a square canvas `spriteSize(devPx)` device px across, or null without a DOM or before the atlas has
+ * loaded (callers fall back to the vector rune). Draw it scaled to the size you need with smoothing on. `flash`: washed
+ * ivory, the detail just showing (a landing). `dead`: cold iron greys (a burnt-out socket).
  */
-export function sigilSprite(rune: Rune, size: number, variant: SigilVariant = 'normal'): HTMLCanvasElement | null {
+export function sigilSprite(
+  rune: Rune,
+  devPx: number,
+  variant: SigilVariant = 'normal',
+  tier: SigilTier = 'bold',
+  crop: SigilCrop = 'disc',
+): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   if (!img) {
     void loadSigils();
     return null;
   }
-  const cell = SIGILS.indexOf(rune);
-  if (cell < 0) return null;
-  size = Math.max(6, Math.round(size));
-  const key = rune + ':' + size + ':' + variant;
+  const col = SIGILS.indexOf(rune);
+  if (col < 0) return null;
+  const n = spriteSize(devPx);
+  const key = rune + ':' + n + ':' + variant + ':' + tier + ':' + crop;
   const hit = cache.get(key);
   if (hit) return hit;
-  const inner = size - 2;
-  const work = document.createElement('canvas');
-  work.width = work.height = inner;
-  const wg = work.getContext('2d', { willReadFrequently: true });
-  if (!wg) return null;
-  wg.imageSmoothingEnabled = true;
-  wg.imageSmoothingQuality = 'high';
-  wg.drawImage(img, cell * SIGIL_MASTER, 0, SIGIL_MASTER, SIGIL_MASTER, 0, 0, inner, inner);
-  const src = wg.getImageData(0, 0, inner, inner).data;
-  const pal = (M.palettes[rune] ?? [colorOf(rune)]).map(hex);
   const out = document.createElement('canvas');
-  out.width = out.height = size;
-  const og = out.getContext('2d')!;
-  const solid = new Uint8Array(size * size);
-  const img2 = og.createImageData(size, size);
-  const d = img2.data;
-  const [ir, ig, ib] = hex(ink),
-    [vr, vg, vb] = hex(ivory),
-    [cr, cg, cb] = hex(colorOf(rune));
-  for (let y = 0; y < inner; y++)
-    for (let x = 0; x < inner; x++) {
-      const i = (y * inner + x) * 4;
-      const a = src[i + 3];
-      if (a < 128) continue;
-      // Un-premultiply what smoothing blended toward transparent, then snap to the sigil's palette.
-      const r = (src[i] * 255) / a,
-        gg = (src[i + 1] * 255) / a,
-        b = (src[i + 2] * 255) / a;
-      let best = pal[0],
-        bd = Infinity;
-      for (const p of pal) {
-        const dd = (r - p[0]) ** 2 + (gg - p[1]) ** 2 + (b - p[2]) ** 2;
-        if (dd < bd) {
-          bd = dd;
-          best = p;
-        }
-      }
-      let c = best;
-      const L = best[0] * 0.3 + best[1] * 0.55 + best[2] * 0.15;
-      if (variant === 'flash') c = L < 70 ? [cr, cg, cb] : [vr, vg, vb];
-      else if (variant === 'dead') {
-        const v = Math.round(28 + L * 0.32);
-        c = [v, v + 2, v + 8];
-      }
-      const o = ((y + 1) * size + x + 1) * 4;
-      d[o] = c[0];
-      d[o + 1] = c[1];
-      d[o + 2] = c[2];
-      d[o + 3] = 255;
-      solid[(y + 1) * size + x + 1] = 1;
-    }
-  // A closed ink outline round the silhouette, so the sigil reads on any drum or plate.
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? 0 : solid[y * size + x]);
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      if (at(x, y) || !(at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1))) continue;
-      const o = (y * size + x) * 4;
-      d[o] = ir;
-      d[o + 1] = ig;
-      d[o + 2] = ib;
-      d[o + 3] = 255;
-    }
-  og.putImageData(img2, 0, 0);
-  if (cache.size > 96) {
-    for (const c of cache.values()) c.width = c.height = 0;
-    cache.clear();
+  out.width = out.height = n;
+  const g = out.getContext('2d', variant === 'dead' ? { willReadFrequently: true } : undefined);
+  if (!g) return null;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  const C = M.cell,
+    row = Math.max(0, M.tiers.indexOf(tier));
+  // Halve in steps while far above the target (one big smooth downscale aliases fine detail on some canvases).
+  const inset = crop === 'screen' ? Math.floor((C * (1 - M.disc * M.screen * 1.02)) / 2) : 0;
+  let src: CanvasImageSource = img,
+    sx = col * C + inset,
+    sy = row * C + inset,
+    sw = C - 2 * inset;
+  while (sw >= n * 2.5) {
+    const half = document.createElement('canvas');
+    half.width = half.height = Math.ceil(sw / 2);
+    const hg = half.getContext('2d')!;
+    hg.imageSmoothingEnabled = true;
+    hg.imageSmoothingQuality = 'high';
+    hg.drawImage(src, sx, sy, sw, sw, 0, 0, half.width, half.width);
+    if (src !== img) (src as HTMLCanvasElement).width = 0;
+    src = half;
+    sx = sy = 0;
+    sw = half.width;
   }
+  g.drawImage(src, sx, sy, sw, sw, 0, 0, n, n);
+  if (src !== img) (src as HTMLCanvasElement).width = 0;
+  if (crop === 'screen') {
+    // A round screen: clip the square crop to its disc.
+    g.globalCompositeOperation = 'destination-in';
+    g.beginPath();
+    g.arc(n / 2, n / 2, n / 2, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+  }
+  if (variant === 'flash') {
+    g.globalCompositeOperation = 'source-atop';
+    g.globalAlpha = 0.72;
+    g.fillStyle = ivory;
+    g.fillRect(0, 0, n, n);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  } else if (variant === 'dead') {
+    // Once per cached sprite (never per frame): luminance onto cold iron.
+    const im = g.getImageData(0, 0, n, n);
+    const d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const L = d[i] * 0.3 + d[i + 1] * 0.55 + d[i + 2] * 0.15;
+      const v = 20 + L * 0.34;
+      d[i] = v;
+      d[i + 1] = v + 3;
+      d[i + 2] = v + 10;
+    }
+    g.putImageData(im, 0, 0);
+  }
+  if (cache.size > 96) releaseSigils();
   cache.set(key, out);
   return out;
 }
 
-/** Draw a rune's sigil centred at (x, y) on a smooth (non-pixel) canvas, e.g. a card or the lobby. */
-export function drawSigil(g: CanvasRenderingContext2D, rune: Rune, x: number, y: number, size: number, artPx = 3): boolean {
-  const spr = sigilSprite(rune, Math.max(8, Math.round(size / artPx)));
+/** Device px per unit of `g` (its current transform's scale; 1 for a context without `getTransform`, e.g. a recorder). */
+export const deviceScale = (g: CanvasRenderingContext2D) => {
+  const m = typeof g.getTransform === 'function' ? g.getTransform() : null;
+  return (m && Math.hypot(m.a, m.b)) || 1;
+};
+/** Device px per CSS px of the canvas `g` draws into (1 for a detached canvas without layout). */
+function cssRatio(g: CanvasRenderingContext2D) {
+  const c = g.canvas as HTMLCanvasElement;
+  return c && c.clientWidth > 0 ? c.width / c.clientWidth : typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
+}
+
+/**
+ * Draw a rune's sigil centred at (x, y), `size` units across in `g`'s current transform, crisp at the device pixels it
+ * lands on. The tier follows the CSS size unless given. Returns false before the atlas has loaded.
+ */
+export function drawSigil(
+  g: CanvasRenderingContext2D,
+  rune: Rune,
+  x: number,
+  y: number,
+  size: number,
+  o: { tier?: SigilTier; variant?: SigilVariant; crop?: SigilCrop; css?: number } = {},
+): boolean {
+  const dev = size * deviceScale(g);
+  const spr = sigilSprite(rune, dev, o.variant, o.tier ?? tierFor(o.css ?? dev / cssRatio(g)), o.crop);
   if (!spr) return false;
   const smooth = g.imageSmoothingEnabled;
-  g.imageSmoothingEnabled = false;
-  g.drawImage(spr, Math.round(x - size / 2), Math.round(y - size / 2), Math.round(size), Math.round(size));
+  g.imageSmoothingEnabled = true;
+  g.drawImage(spr, x - size / 2, y - size / 2, size, size);
   g.imageSmoothingEnabled = smooth;
   return true;
 }

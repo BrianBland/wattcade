@@ -7,11 +7,11 @@ import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly } from './art';
-import { colorOf, drawSigil } from './sigils';
+import { colorOf, deviceScale, drawSigil } from './sigils';
 import { colors } from './art';
 import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
 import { deckWash, disposeReelWorld, drawReelWorld, haloDrive, type HeroMark } from './reelWorld';
-import { HAZARD, STEEL, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
+import { HAZARD, STEEL, DECK_PX, IRON, PixelLayer, dot, drawRune, mix, plate, px, releaseSprites, ring, rivet, well } from './reelsArt';
 
 // RIPCORD's own HUD: two pixel-art bands and nothing over the world between them. The top bar holds
 // the status slot (a banner, a coach chip or the stage and its clock), the ask and the objective,
@@ -407,6 +407,9 @@ const artOf = (b: Band, r: Rect): Win => {
     y = Math.round((r.y - b.oy) * b.k);
   return { x, y, w: Math.round((r.x + r.w) * b.k) - x, h: Math.round((r.y + r.h - b.oy) * b.k) - y };
 };
+/** Fine px per art px for a band's layer: the device px an art px lands on (so the hi-res sigils stay crisp), at least
+ *  `min`, at most 6. The plates are whole art px either way. */
+const layerRes = (g: G, b: Band, min: number) => Math.max(min, Math.min(6, Math.round(deviceScale(g) / b.k)));
 /** Design units of an art-px point in a band. */
 const unitsOf = (b: Band, x: number, y: number) => ({ x: x / b.k, y: y / b.k + b.oy });
 
@@ -557,8 +560,7 @@ function wardArt(p: G, blind: NonNullable<StakesView['blind']>, x: number, y: nu
   }
   ring(p, cx, cy, R, colorOf(w.soul));
   const sz = Math.max(6, size - 4);
-  const spr = runeSprite(w.soul, sz);
-  if (spr) p.drawImage(spr, cx - Math.floor(sz / 2), cy - Math.floor(sz / 2), sz, sz);
+  drawRune(p, w.soul, cx - Math.floor(sz / 2), cy - Math.floor(sz / 2), sz, { crop: 'screen' });
   if (w.rule === 'cancel') {
     for (let k = -R + 2; k <= R - 2; k++) {
       px(p, cx + k, cy - k + 1, 1, 1, IRON[0]);
@@ -594,7 +596,7 @@ function tollArt(p: G, s: HudState, blind: NonNullable<StakesView['blind']>, r: 
 function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1) {
   const b: Band = { k: l.scale / DECK_PX, oy: 0 };
   const band = artOf(b, { x: 0, y: 0, w: l.W, h: l.world.top });
-  const p = topLayer.ensure(band.w, band.h);
+  const p = topLayer.ensure(band.w, band.h, layerRes(g, b, 1));
   const ask = askOf(s);
   const banner = bannerOf(s);
   const o = objectiveOf(s);
@@ -702,7 +704,7 @@ const HAND_NAMES: Record<string, string> = { 'Two pair': 'Two pair', Rainbow: 'R
 function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
   const b: Band = { k: l.scale / DECK_PX, oy: l.deck.y };
   const band = artOf(b, l.deck);
-  const p = deckLayer.ensure(band.w, band.h, DECK_SS);
+  const p = deckLayer.ensure(band.w, band.h, layerRes(g, b, DECK_SS));
   const L = s as unknown as Loose;
   const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
   const odds = buildOf(s).odds;
@@ -760,8 +762,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       }
       plate(p, sc.x, sc.y, sc.w, sc.h, L.placing ? '#2a2410' : IRON[2], c, mix(c, IRON[0], 0.6));
       const size = Math.round(Math.min(sc.w - 6, sc.h * 0.5));
-      const spr = runeSprite(L.capture, size);
-      if (spr) p.drawImage(spr, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size, size);
+      drawRune(p, L.capture, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size);
     }
     // The hand: a sunken plate with the lead soul in a brass socket.
     well(p, hd.x, hd.y, hd.w, hd.h, IRON[0], IRON[3], IRON[0]);
@@ -787,10 +788,8 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       const souls: Rune[] = h.name === 'Rainbow' ? s.slots.map(soulOfRune) : h.partner ? [h.lead, h.partner] : [form ?? h.lead];
       const size = Math.round(souls.length === 1 ? socketR * 1.25 : souls.length === 2 ? socketR * 0.95 : socketR * 0.8);
       const offs = souls.length === 1 ? [[0, 0]] : souls.length === 2 ? [[-0.42, 0], [0.42, 0]] : [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]];
-      souls.forEach((soul, i) => {
-        const spr = runeSprite(soul, size);
-        if (spr) p.drawImage(spr, Math.round(sockC.x + offs[i][0] * socketR * 1.1 - size / 2), Math.round(sockC.y + offs[i][1] * socketR * 1.1 - size / 2), size, size);
-      });
+      // The socket is its own bezel: the sigils' screens only, so the glyphs get the room.
+      souls.forEach((soul, i) => drawRune(p, soul, Math.round(sockC.x + offs[i][0] * socketR * 1.1 - size / 2), Math.round(sockC.y + offs[i][1] * socketR * 1.1 - size / 2), size, { crop: 'screen' }));
     }
     // The Afterimage medallion: ten teeth light as it charges; ready, it glows and asks for the paddle.
     medallionArt(p, s, md, motion, jp, rite);
@@ -901,7 +900,7 @@ function riteArt(p: G, b: Band, l: Layout, rite: RiteHint) {
 function riteSigils(g: G, l: Layout, rite: RiteHint) {
   riteChips(l, rite).rects.forEach((r, k) => {
     g.globalAlpha = rite.lit[k] ? 1 : 0.4;
-    drawSigil(g, rite.recipe[k], r.x + r.w / 2, r.y + r.h / 2, r.w - 2, 2);
+    drawSigil(g, rite.recipe[k], r.x + r.w / 2, r.y + r.h / 2, r.w - 2, { tier: 'bold', crop: 'screen' });
   });
   g.globalAlpha = 1;
 }
@@ -956,12 +955,9 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
   progressRing(p, cx, cy, R - 4, fill, ready ? STEEL[3] : mix(colorOf(lead), IRON[2], 0.35), IRON[1], 1);
   const size = Math.round(R * 1.05);
   // A sitting Rite shows its heart (the recipe's middle rune): R casts that, not the finisher.
-  const spr = runeSprite(rite?.ready ? rite.recipe[Math.floor(rite.recipe.length / 2)] : lead, size);
-  if (spr) {
-    p.globalAlpha = ready || jp ? 1 : 0.5;
-    p.drawImage(spr, Math.round(cx - size / 2), Math.round(cy - size / 2), size, size);
-    p.globalAlpha = 1;
-  }
+  p.globalAlpha = ready || jp ? 1 : 0.5;
+  drawRune(p, rite?.ready ? rite.recipe[Math.floor(rite.recipe.length / 2)] : lead, Math.round(cx - size / 2), Math.round(cy - size / 2), size);
+  p.globalAlpha = 1;
 }
 
 /* ------------------------------------------------------------------ focus */
@@ -1054,7 +1050,7 @@ function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
   disc(g, cx, cy, Math.min(r.w, r.h) * 0.2, IRON[0]);
   disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, IRON[3]);
   disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, rim, 2);
-  if (!family || !drawSigil(g, family, cx, cy, Math.min(r.w, r.h) * 0.28, 3)) rhombus(g, cx, cy, r.w * 0.08, r.h * 0.08, rim);
+  if (!family || !drawSigil(g, family, cx, cy, Math.min(r.w, r.h) * 0.36)) rhombus(g, cx, cy, r.w * 0.08, r.h * 0.08, rim);
 }
 
 function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {

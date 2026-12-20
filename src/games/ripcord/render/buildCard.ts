@@ -128,7 +128,7 @@ export function drawBuildCard(g: CanvasRenderingContext2D, w: number, h: number,
     g.strokeStyle = colorOf(rune as Rune) ?? IVORY;
     g.lineWidth = 2;
     g.strokeRect(x + 2, y0 + 2, size - 4, size - 4);
-    if (!drawSigil(g, rune as Rune, x + size / 2, y0 + size / 2, size - 10, 3)) {
+    if (!drawSigil(g, rune as Rune, x + size / 2, y0 + size / 2, size - 6)) {
       g.fillStyle = colorOf(rune as Rune) ?? IVORY;
       g.font = font(800, 14 * u);
       g.fillText(rune, x + size / 2, y0 + size / 2, size - 6);

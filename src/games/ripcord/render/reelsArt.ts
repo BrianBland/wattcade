@@ -1,6 +1,6 @@
 import type { Soul } from '../sim/types';
 import { colors, ink, ivory, rune } from './art';
-import { colorOf, releaseSigils, sigilSprite, soulsOf, type Rune } from './sigils';
+import { colorOf, deviceScale, releaseSigils, sigilSprite, soulsOf, type Rune, type SigilCrop } from './sigils';
 import { PX } from './run/tune';
 
 // Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal since v4. Everything is
@@ -148,14 +148,18 @@ export function ramp(s: Rune): [string, string, string] {
   return [mix(c, ink, 0.48), c, mix(c, ivory, 0.55)];
 }
 
+/** Fine (device) px per art px of a pixel layer's context: what `runeSprite`'s `res` wants. */
+export const resOf = deviceScale;
+
 /**
- * A `size` × `size` pixel sprite of a rune (null without a DOM): its v4 sigil (render/sigils.ts) once the atlas has
- * loaded, else the vector rune snapped to pixels (a compound falls back to its lead parent). `flash` is a solid ivory
- * silhouette with an ink outline (the landing flash); `dead` cold iron (a burnt-out socket).
+ * A sprite of a rune to draw `size` × `size` art px (null without a DOM): its hi-res bold sigil (render/sigils.ts),
+ * rendered at `size * res` device px, once the atlas has loaded, else the vector rune snapped to `size` art px (a
+ * compound falls back to its lead parent). Draw it at `size` art px with smoothing on (`drawRune`). `flash` washes
+ * it ivory (the landing flash); `dead` cold iron (a burnt-out socket).
  */
-export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal'): HTMLCanvasElement | null {
+export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal', res = 1, crop: SigilCrop = 'disc'): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const sigil = sigilSprite(r, size, variant);
+  const sigil = sigilSprite(r, size * res, variant, 'bold', crop);
   if (sigil) return sigil;
   const soul = soulsOf(r)[0];
   size = Math.max(6, Math.round(size));
@@ -220,6 +224,17 @@ export function runeSprite(r: Rune, size: number, variant: RuneVariant = 'normal
   if (sprites.size > 64) sprites.clear();
   sprites.set(key, out);
   return out;
+}
+
+/** Draw a rune `size` art px square at (x, y) in a pixel layer, crisp at the layer's fine pixels (smoothing on for the
+ *  scaled hi-res sigil, whatever the layer's setting). `crop: 'screen'` for a socket that draws its own rim. */
+export function drawRune(g: G, r: Rune, x: number, y: number, size: number, o: { variant?: RuneVariant; crop?: SigilCrop } = {}) {
+  const sprite = runeSprite(r, size, o.variant, resOf(g), o.crop);
+  if (!sprite) return;
+  const smooth = g.imageSmoothingEnabled;
+  g.imageSmoothingEnabled = true;
+  g.drawImage(sprite, x, y, size, size);
+  g.imageSmoothingEnabled = smooth;
 }
 
 export function releaseSprites() {

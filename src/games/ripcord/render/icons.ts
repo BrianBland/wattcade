@@ -196,9 +196,9 @@ export function iconDrawer(id: IconId): Draw | null {
   for (const [re, draw] of drawers) if (re.test(key)) return draw;
   for (const [re, soul] of families)
     if (re.test(key))
-      return (g, k = 1) => {
-        // The soul's sigil at the deck's pixel size (3 CSS px per art px), else the vector rune.
-        if (!drawSigil(g, soul, 0, 0, 30, 3 / k)) rune(g, soul, 0, 0, 14);
+      return (g) => {
+        // The soul's sigil filling the badge (crisp at device px), else the vector rune.
+        if (!drawSigil(g, soul, 0, 0, 34)) rune(g, soul, 0, 0, 14);
       };
   return null;
 }
@@ -224,7 +224,7 @@ export function drawBadge(
     const soul = o.family;
     if (soul) {
       g.globalAlpha *= 0.55;
-      if (!drawSigil(g, soul, 0, -1, 28, (3 * 20) / r)) rune(g, soul, 0, -1, 13);
+      if (!drawSigil(g, soul, 0, -1, 30)) rune(g, soul, 0, -1, 13);
       g.globalAlpha /= 0.55;
     }
     g.fillStyle = soul ? ivory : colors.Maw;

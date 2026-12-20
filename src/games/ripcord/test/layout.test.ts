@@ -6,7 +6,7 @@ import type { State } from '../sim/game';
 import type { BuildView, Card, Objective, Offer, SnapshotV3Extra } from '../sim/types';
 import { cathedralCourse } from '../sim/course';
 import { hudCoverage, hudRects, layout, tapAction, COVER, MIN_TEXT_PX, REEL_ORDER, type Layout, type Rect } from '../render/layout';
-import { overlay, timelineBlocks, timelineOf, offerOf, objectiveOf, bannerOf, type HudState } from '../render/hud';
+import { overlay, timelineBlocks, timelineOf, offerOf, objectiveOf, bannerOf, stakesOf, wardText, type HudState, type StakesView } from '../render/hud';
 import { createCoach, COACH_MAX, COACH_TEXT } from '../render/coach';
 import { iconDrawer } from '../render/icons';
 
@@ -383,5 +383,73 @@ describe('RIPCORD coach', () => {
     expect(c.next({ ...base, lastSlot: 2, pending: true })).toBeNull();
     // A sim-provided line wins, capped at 24 characters.
     expect(c.next({ ...base, coach: 'x'.repeat(40) })?.text).toHaveLength(COACH_MAX);
+  });
+});
+
+describe('RIPCORD stakes HUD (v4)', () => {
+  const base = snaps[1];
+  const stakes = (o: Partial<StakesView> = {}): StakesView => ({
+    health: 0.6,
+    hurtAt: base.t - 0.1,
+    healAt: -1,
+    run: 2,
+    deaths: 1,
+    dying: null,
+    blind: { district: 1, name: 'Antenna toll', toll: 500, dealt: 340, ward: { soul: 'Siren', rule: 'cancel' }, endsAt: base.t + 40, state: 'open' },
+    ...o,
+  });
+  const withStakes = (st: StakesView | null, fx: State['fx'] = base.fx) => ({ ...extra(base), stakes: st, fx }) as unknown as HudState;
+  const draw = (s: HudState, l: Layout) => {
+    const { g, texts } = recorder(l.scale);
+    overlay(g, s, l, 200, 1, null);
+    return texts;
+  };
+  for (const [w, h] of SIZES)
+    it(w + '×' + h + ': the health bar and toll meter sit in the top bar, labels legible', () => {
+      const l = layout(w, h, INSETS);
+      const inside = (a: Rect, b: Rect) => a.x >= b.x - 1e-6 && a.y >= b.y - 1e-6 && a.x + a.w <= b.x + b.w + 1e-6 && a.y + a.h <= b.y + b.h + 1e-6;
+      expect(inside(l.health, l.status)).toBe(true);
+      expect(inside(l.toll, l.objective)).toBe(true);
+      for (const r of [l.health, l.toll]) expect(r.y + r.h).toBeLessThanOrEqual(l.world.top);
+      for (const st of [stakes(), stakes({ dying: { at: base.t - 0.3, cause: 'health', until: base.t + 1 }, health: 0 }), stakes({ blind: null })]) {
+        const texts = draw(withStakes(st), l);
+        for (const t of texts) {
+          expect(t.px, t.text).toBeGreaterThanOrEqual(MIN_TEXT_PX);
+          expect(t.y, t.text).toBeLessThanOrEqual(h - INSETS.bottom);
+          expect(t.x, t.text).toBeGreaterThanOrEqual(0);
+          expect(t.x, t.text).toBeLessThanOrEqual(w);
+        }
+      }
+    });
+  it('names the blind, its toll and its ward; hides everything without the seam', () => {
+    const l = layout(1180, 820, INSETS);
+    // Without a set-piece objective the blind's name and toll ride the row above the meter (with one, its count does).
+    const open = draw({ ...withStakes(stakes()), objective: null } as HudState, l)
+      .map((t) => t.text)
+      .join(' | ');
+    expect(open).toContain('340/500');
+    expect(open).toContain('ANTENNA TOLL');
+    expect(draw(withStakes(stakes()), l).map((t) => t.text).join(' | ')).toContain('2/5');
+    expect(wardText(stakes().blind!.ward)).toBe('Siren cancels');
+    expect(wardText({ soul: 'Blood', rule: 'double' })).toBe('Blood ×2');
+    // Without the stakes seam nothing of it shows (the positive case above shows it does draw).
+    expect(stakesOf({ ...base, stakes: undefined } as unknown as HudState)).toBeNull();
+    const none = draw({ ...withStakes(null), objective: null } as HudState, l).map((t) => t.text).join(' | ');
+    expect(none).not.toContain('340/500');
+    expect(none).not.toContain('HANGED');
+  });
+  it('plays the hanged beat and the new run: banner and title over the world', () => {
+    const l = layout(1180, 820, INSETS);
+    const dying = stakes({ health: 0, dying: { at: base.t - 0.4, cause: 'blind', until: base.t + 0.8 } });
+    expect(bannerOf(withStakes(dying))?.text).toBe('Hanged · toll unpaid');
+    const titles = draw(withStakes(dying), l).map((t) => t.text);
+    expect(titles).toContain('HANGED');
+    expect(titles).toContain('THE TOLL WENT UNPAID');
+    const fx = [...base.fx, { id: 99999, at: base.t - 0.5, travel: 0, kind: 'respawn', x: 0, power: 1 } as unknown as State['fx'][number]];
+    const reborn = withStakes(stakes({ run: 3, deaths: 2 }), fx);
+    expect(bannerOf(reborn)?.text).toBe('Run 3 · start again');
+    expect(draw(reborn, l).map((t) => t.text)).toContain('RUN 3');
+    // Long after, the title is gone.
+    expect(draw({ ...reborn, t: base.t + 5 } as HudState, l).map((t) => t.text)).not.toContain('RUN 3');
   });
 });

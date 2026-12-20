@@ -8,6 +8,7 @@ import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly } from './art';
 import { colorOf } from './sigils';
+import { colors } from './art';
 import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
 import { deckWash, disposeReelWorld, drawReelWorld, haloDrive, type HeroMark } from './reelWorld';
 import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
@@ -201,8 +202,48 @@ export function askOf(s: HudState) {
   return { word, target: watts + ' W · ' + c.low + (c.high ? '–' + c.high : '+') + ' rpm', on: c.on };
 }
 
+/** v4 stakes (sim/stakes.ts), read structurally until the Stakes seam lands: absent = hidden UI. */
+export type StakesView = {
+  health: number;
+  hurtAt: number;
+  healAt: number;
+  run: number;
+  deaths: number;
+  dying: { at: number; cause: 'health' | 'blind'; until: number } | null;
+  blind: {
+    district: number;
+    name: string;
+    toll: number;
+    dealt: number;
+    ward: { soul: Soul; rule: 'cancel' | 'double' } | null;
+    endsAt: number;
+    state: 'open' | 'cleared' | 'failed';
+  } | null;
+};
+export const stakesOf = (s: Pick<HudState, 't'>): StakesView | null => (s as { stakes?: StakesView | null }).stakes ?? null;
+/** The newest effect of `kind` that fired within the last `win` seconds. */
+export function recentFx(s: Pick<HudState, 't' | 'fx'>, kind: string, win: number) {
+  let best: HudState['fx'][number] | null = null;
+  for (const f of s.fx) if ((f.kind as string) === kind && s.t >= f.at && s.t - f.at < win && (!best || f.at > best.at)) best = f;
+  return best;
+}
+/** The blind's ward in words (≤ 18 chars): "Siren cancels", "Blood ×2". */
+export const wardText = (w: NonNullable<StakesView['blind']>['ward']) => (w ? w.soul + (w.rule === 'cancel' ? ' cancels' : ' ×2') : '');
+
+/** The stakes' banner, when one outranks everything else: the hanged beat, a new run, a blind paid or missed. */
+function stakesBanner(s: HudState): Banner | null {
+  const st = stakesOf(s);
+  if (!st) return null;
+  if (st.dying) return { text: st.dying.cause === 'blind' ? 'Hanged · toll unpaid' : 'Hanged · run ' + st.run + ' lost', color: red };
+  if (recentFx(s, 'respawn', 3)) return { text: 'Run ' + st.run + ' · start again', color: ivory };
+  if (recentFx(s, 'blind-cleared', 3)) return { text: 'Toll paid' + (st.blind ? ' · ' + st.blind.name : ''), color: mint };
+  return null;
+}
+
 /** The one transient line under the header. Rules are taught by coach chips, not here. */
 export function bannerOf(s: HudState): Banner | null {
+  const top = stakesBanner(s);
+  if (top) return top;
   const L = s as unknown as Loose,
     c = s.cue as unknown as LooseCue;
   const prize = L.surgeKind === 'seal' ? L.seal + ' relic' : 'Capture ' + L.prey;
@@ -405,7 +446,113 @@ function stripArt(p: G, s: HudState, l: Layout, b: Band) {
   px(p, nx - 1, r.y - 2, 3, 1, ivory);
 }
 
-function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
+/* ------------------------------------------------------------------ stakes */
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const HAZARD = '#ffc21a';
+/** The health bar's damage trail: holds where a hit left it for a beat, then drains to the health (renderer state). */
+const trail = { hp: 1, t: -1 };
+export function trailOf(t: number, hp: number, hurtAt: number): number {
+  if (t < trail.t || t - trail.t > 1 || hp >= trail.hp) trail.hp = hp;
+  else if (t - hurtAt > 0.35) trail.hp = Math.max(hp, trail.hp - (t - trail.t) * 0.9);
+  trail.t = t;
+  return trail.hp;
+}
+/** A 5 × 4 skull mask (the hero's), eyes lit. */
+function skull(p: G, x: number, y: number, eye: string) {
+  px(p, x + 1, y, 3, 1, '#e9e2d0');
+  px(p, x, y + 1, 5, 2, '#e9e2d0');
+  px(p, x + 1, y + 1, 1, 1, eye);
+  px(p, x + 3, y + 1, 1, 1, eye);
+  px(p, x + 1, y + 3, 1, 1, '#b9b09c');
+  px(p, x + 3, y + 3, 1, 1, '#b9b09c');
+}
+/**
+ * The hero's health (art px): a segmented crimson bar behind a skull. A hit leaves an ivory chunk that holds, then
+ * drains dark; a heal sparks amber at the bar's end (Maw's devour heals); low health beats; the hanged beat empties it.
+ */
+function healthArt(p: G, s: HudState, st: StakesView, r: Win, motion: number) {
+  const hp = st.dying ? 0 : clamp01(st.health);
+  const tr = trailOf(s.t, hp, st.hurtAt);
+  const hurt = st.hurtAt >= 0 && s.t >= st.hurtAt && s.t - st.hurtAt < 0.22;
+  const low = hp > 0 && hp < 0.3;
+  px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, hurt ? red : IRON[0]);
+  px(p, r.x, r.y, r.w, r.h, IRON[0]);
+  let bx = r.x + 1;
+  if (r.h >= 4) {
+    const blink = st.dying ? (motion ? Math.floor(s.t * 6) % 2 === 0 : true) : low && motion ? Math.floor(s.t * 3) % 2 === 0 : true;
+    skull(p, r.x + 1, r.y + Math.floor((r.h - 4) / 2), blink ? red : '#3a0c16');
+    bx = r.x + 8;
+  }
+  const by = r.y + 1,
+    bw = r.x + r.w - 1 - bx,
+    bh = r.h - 2;
+  px(p, bx, by, bw, bh, '#2a0a12');
+  if (tr > hp) px(p, bx, by, Math.round(bw * tr), bh, s.t - st.hurtAt < 0.35 ? ivory : '#7a1424');
+  const beat = low && motion ? 0.5 + 0.5 * Math.sin(s.t * 9) : 0;
+  const w = Math.round(bw * hp);
+  px(p, bx, by, w, bh, beat > 0.5 ? '#ff6078' : red);
+  px(p, bx, by, w, 1, '#ff9aa8');
+  if (bh > 2) px(p, bx, by + bh - 1, w, 1, '#a8102c');
+  for (let k = 1; k < 10; k++) px(p, bx + Math.round((bw * k) / 10), by, 1, bh, IRON[0]);
+  if (st.healAt >= 0 && s.t >= st.healAt && s.t - st.healAt < 0.5) {
+    const q = (s.t - st.healAt) / 0.5;
+    for (let k = 0; k < 4; k++) {
+      const sx = bx + w - 1 - ((k * 3 + Math.floor(q * 6)) % 7);
+      if (sx >= bx) px(p, sx, by - (k % 2), 1, 1, k % 2 ? colors.Maw : ivory);
+    }
+  }
+}
+/** The blind's ward badge (art px): a dark socket with the warded soul's sigil, a slash (cancels) or ×2 (counts double). */
+function wardArt(p: G, blind: NonNullable<StakesView['blind']>, x: number, y: number, size: number) {
+  const R = Math.floor(size / 2),
+    cx = x + R,
+    cy = y + R;
+  dot(p, cx, cy, R, IRON[0]);
+  dot(p, cx, cy, R - 1, IRON[2]);
+  const w = blind.ward;
+  if (!w) {
+    // No ward: a hazard-striped gate.
+    for (let k = -R; k < R; k += 3) px(p, cx + k, cy - 1, 2, 3, HAZARD);
+    return;
+  }
+  ring(p, cx, cy, R, colorOf(w.soul));
+  const sz = Math.max(6, size - 4);
+  const spr = runeSprite(w.soul, sz);
+  if (spr) p.drawImage(spr, cx - Math.floor(sz / 2), cy - Math.floor(sz / 2), sz, sz);
+  if (w.rule === 'cancel') {
+    for (let k = -R + 2; k <= R - 2; k++) {
+      px(p, cx + k, cy - k + 1, 1, 1, IRON[0]);
+      px(p, cx + k, cy - k, 1, 1, red);
+    }
+  } else {
+    // ×2 in the corner, pixel glyphs (an x and a 2), hazard yellow on ink.
+    const gx = x + size - 7,
+      gy = y + size - 5;
+    px(p, gx - 1, gy - 1, 9, 7, IRON[0]);
+    for (const [dx, dy] of [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2], [4, 0], [5, 0], [6, 0], [6, 1], [5, 2], [4, 3], [4, 4], [5, 4], [6, 4]]) px(p, gx + dx, gy + dy, 1, 1, HAZARD);
+  }
+}
+/** The toll meter (art px): damage dealt to the gate against the blind's toll. Paid: mint; missed: dried blood. */
+function tollArt(p: G, s: HudState, blind: NonNullable<StakesView['blind']>, r: Win, motion: number) {
+  const k = clamp01(blind.dealt / Math.max(1, blind.toll));
+  const fill = blind.state === 'cleared' || k >= 1 ? mint : blind.state === 'failed' ? '#5a1420' : HAZARD;
+  px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
+  px(p, r.x, r.y, r.w, r.h, '#1e1a10');
+  const w = Math.round(r.w * k);
+  px(p, r.x, r.y, w, r.h, fill);
+  px(p, r.x, r.y, w, 1, mix(fill, ivory, 0.5));
+  // Hazard teeth on the unpaid part, so the empty bar still reads as a toll.
+  for (let x = r.x + w + 1; x < r.x + r.w - 1; x += 4) px(p, x, r.y + r.h - 1, 2, 1, '#4a3a10');
+  // The last few seconds: the frame ticks.
+  const left = blind.endsAt - s.t;
+  if (blind.state === 'open' && left < 10 && left > 0 && motion && Math.floor(left * 4) % 2 === 0) {
+    px(p, r.x - 1, r.y - 1, r.w + 2, 1, red);
+    px(p, r.x - 1, r.y + r.h, r.w + 2, 1, red);
+  }
+}
+
+function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1) {
   const b: Band = { k: l.scale / DECK_PX, oy: 0 };
   const band = artOf(b, { x: 0, y: 0, w: l.W, h: l.world.top });
   const p = topLayer.ensure(band.w, band.h);
@@ -416,8 +563,13 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
   const st = artOf(b, l.status),
     ob = artOf(b, l.objective),
     ak = artOf(b, l.ask);
-  const ringR = Math.max(4, Math.round(ob.h * 0.32));
+  const stakes = stakesOf(s);
+  const blind = stakes?.blind ?? null;
+  // With a blind open the objective slot leads with the ward badge; the ring gives way (the count stays).
+  const badge = blind ? ob.h - 2 : 0;
+  const ringR = blind ? 0 : Math.max(4, Math.round(ob.h * 0.32));
   const ringC = { x: ob.x + ringR + 2, y: ob.y + Math.round(ob.h / 2) - 1 };
+  const tollR = blind ? artOf(b, { x: l.toll.x + (badge + 3) / b.k, y: l.toll.y, w: l.toll.w - (badge + 3) / b.k, h: l.toll.h }) : null;
   if (p) {
     // Iron band with seams and rivets, a brass rule along its foot.
     px(p, 0, 0, band.w, head.h, IRON[1]);
@@ -433,13 +585,19 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
     px(p, 0, head.h - 1, band.w, 1, IRON[0]);
     // The ask: a plaque, mint-rimmed on cue, brass off it.
     plate(p, ak.x, ak.y + 1, ak.w, ak.h - 3, ask.on ? '#14262a' : '#2a1820', ask.on ? '#5fbf98' : BRASS[3], ask.on ? '#2a5a4a' : BRASS[1], IRON[0]);
-    // A banner's fill: a meter along the foot of the status slot.
+    // A banner's fill: a meter along the foot of the status slot (above the health bar when there is one).
     if (banner?.fill !== undefined) {
       const w = st.w - 4;
-      px(p, st.x, st.y + st.h - 5, w, 2, IRON[0]);
-      px(p, st.x, st.y + st.h - 5, Math.round(w * Math.max(0, Math.min(1, banner.fill))), 2, mint);
+      const fy = stakes ? artOf(b, l.health).y - 3 : st.y + st.h - 5;
+      px(p, st.x, fy, w, stakes ? 1 : 2, IRON[0]);
+      px(p, st.x, fy, Math.round(w * Math.max(0, Math.min(1, banner.fill))), stakes ? 1 : 2, mint);
     }
-    if (o) {
+    if (stakes) healthArt(p, s, stakes, artOf(b, l.health), motion);
+    if (blind && tollR) {
+      wardArt(p, blind, ob.x, ob.y + 1, badge);
+      tollArt(p, s, blind, tollR, motion);
+    }
+    if (o && !blind) {
       const won = o.state === 'won',
         missed = o.state === 'missed';
       dot(p, ringC.x, ringC.y, ringR, IRON[0]);
@@ -459,7 +617,7 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
   const ax = l.ask.x + l.ask.w / 2 - (total * k) / 2;
   inked(g, ask.word, ax, cy, 26, color, ww * k, 'left');
   inked(g, ask.target, ax + (ww + 14) * k, cy + 1, 20, ivory, tw * k, 'left');
-  const sy = l.status.y + l.status.h / 2 - (banner?.fill !== undefined ? 3 : 1);
+  const sy = stakes ? l.status.y + (l.health.y - l.status.y) / 2 : l.status.y + l.status.h / 2 - (banner?.fill !== undefined ? 3 : 1);
   if (banner) inked(g, banner.text, l.status.x + 2, sy, 20, banner.color, l.status.w - 6, 'left');
   else if (chip) {
     disc(g, l.status.x + 8, sy, 5, gold);
@@ -475,18 +633,21 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null) {
   const n = Math.min(3, cards.length);
   const relicX = l.relics.x + l.relics.w - n * 32;
   const objEnd = l.objective.x + l.objective.w;
-  if (o) {
-    const won = o.state === 'won',
-      missed = o.state === 'missed';
+  // With a blind the objective's text (else the blind's name and toll) rides the row above the toll meter.
+  const oy = blind ? l.objective.y + (l.toll.y - l.objective.y) / 2 : cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0);
+  const line1 = o ?? (blind ? ({ piece: s.stage.piece, verb: blind.state === 'open' ? blind.name : blind.state === 'cleared' ? 'Toll paid' : 'Toll unpaid', progress: blind.dealt / Math.max(1, blind.toll), count: [Math.round(blind.dealt), Math.round(blind.toll)] as [number, number], state: blind.state === 'cleared' ? 'won' : blind.state === 'failed' ? 'missed' : 'active' } as Objective) : null);
+  if (line1) {
+    const won = line1.state === 'won',
+      missed = line1.state === 'missed';
     const c = unitsOf(b, ringC.x, ringC.y);
-    if (won) line(g, gold, 3, c.x - 6, c.y, c.x - 1, c.y + 5, c.x + 7, c.y - 6);
-    const count = o.count ? o.count[0] + '/' + o.count[1] : won ? 'Done' : missed ? 'Missed' : Math.round(o.progress * 100) + '%';
-    const tx = c.x + ringR / b.k + 10,
+    if (won && !blind) line(g, gold, 3, c.x - 6, c.y, c.x - 1, c.y + 5, c.x + 7, c.y - 6);
+    const count = line1.count ? line1.count[0] + '/' + line1.count[1] : won ? 'Done' : missed ? 'Missed' : Math.round(line1.progress * 100) + '%';
+    const tx = blind ? l.objective.x + (badge + 4) / b.k : c.x + ringR / b.k + 10,
       max = objEnd - tx;
     const cw = textW(g, count, 18);
-    const vw = Math.min(textW(g, o.verb, 18), Math.max(20, max - cw - 10));
-    inked(g, o.verb, tx, cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0), 18, missed ? dim : ivory, vw, 'left');
-    inked(g, count, tx + vw + 10, cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0), 18, won ? gold : missed ? dim : mint, Math.max(10, max - vw - 10), 'left');
+    const vw = Math.min(textW(g, line1.verb, 18), Math.max(20, max - cw - 10));
+    inked(g, line1.verb, tx, oy, 18, missed ? dim : ivory, vw, 'left');
+    inked(g, count, tx + vw + 10, oy, 18, won ? gold : missed ? dim : mint, Math.max(10, max - vw - 10), 'left');
   }
   const ry = l.relics.y + l.relics.h / 2;
   [...cards]
@@ -820,6 +981,58 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
   );
 }
 
+/* ------------------------------------------------------------------ the hanged beat */
+
+/**
+ * The stakes' title over the world, only for the beat itself (the world keeps moving under it): HANGED while the hero
+ * dies (the cause under it), then the new run's number for 1.6 s. Fades in and out in steps; no flash.
+ */
+export function deathTitle(g: G, s: HudState, l: Layout, motion: number) {
+  const st = stakesOf(s);
+  if (!st) return;
+  const cx = l.W / 2,
+    cy = l.world.top + (l.world.bottom - l.world.top) * 0.3;
+  let text = '',
+    sub = '',
+    c = red,
+    age = 0,
+    life = 1;
+  if (st.dying) {
+    text = 'Hanged';
+    sub = st.dying.cause === 'blind' ? 'The toll went unpaid' : 'Run ' + st.run + ' is lost';
+    age = s.t - st.dying.at;
+    life = Math.max(0.4, st.dying.until - st.dying.at);
+  } else {
+    const f = recentFx(s, 'respawn', 1.6);
+    if (!f) return;
+    text = 'Run ' + st.run;
+    sub = st.deaths === 1 ? '1 death this ride' : st.deaths + ' deaths this ride';
+    c = ivory;
+    age = s.t - f.at;
+    life = 1.6;
+  }
+  // Three steps in, hold, three steps out.
+  const k = Math.min(1, Math.ceil(Math.min(age / 0.12, (life - age) / 0.25) * 3) / 3);
+  if (k <= 0) return;
+  const sc = motion ? 1 + 0.25 * Math.max(0, 1 - age / 0.12) : 1;
+  g.save();
+  g.globalAlpha = k;
+  g.translate(cx, cy);
+  g.scale(sc, sc);
+  // A heavy ink rim, so a crimson title still reads over a crimson district.
+  const size = l.portrait ? 54 : 64;
+  g.font = '900 ' + size + 'px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 9;
+  g.strokeStyle = IRON[0];
+  g.strokeText(text.toUpperCase(), 0, 0, l.W * 0.8);
+  inked(g, text, 0, 0, size, c, l.W * 0.8, 'center', 2);
+  inked(g, sub, 0, l.portrait ? 44 : 50, 22, ivory, l.W * 0.8);
+  g.restore();
+}
+
 /* ------------------------------------------------------------------ entry */
 
 /** What the renderer knows about the world this frame: the interpolated render time and the hero's hood. */
@@ -855,7 +1068,7 @@ export function overlay(g: G, state: State, l: Layout, _power: number, motion: n
   const s = (world ? { ...state, t: hudTime(state, world.t) } : state) as HudState;
   floorU = l.minFont;
   const offer = offerOf(s);
-  topBar(g, s, l, offer ? null : chip);
+  topBar(g, s, l, offer ? null : chip, motion);
   deckBand(g, s, l, motion);
   if (offer) {
     offerPanel(g, s, offer, l, motion);
@@ -864,4 +1077,5 @@ export function overlay(g: G, state: State, l: Layout, _power: number, motion: n
   focus(g, s, l);
   deckWash(g, s, l, motion);
   drawReelWorld(g, s, l, motion, world?.hero ?? null);
+  deathTitle(g, s, l, motion);
 }

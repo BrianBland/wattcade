@@ -63,7 +63,7 @@ export function layout(width: number, height: number, insets: Insets) {
   const top = portrait ? HEADER + ROW2 + STRIP : HEADER + STRIP;
   let deckH: number;
   let store: Rect, reroll: Rect, hand: Rect, relics: Rect, cast: Rect, castLabel: Rect, cab: ReturnType<typeof cabinet>;
-  let ask: Rect, status: Rect, objective: Rect, timeline: Rect;
+  let ask: Rect, status: Rect, objective: Rect, timeline: Rect, health: Rect, toll: Rect;
   if (!portrait) {
     deckH = Math.floor(Math.max(DECK_MIN, Math.min(DECK_MAX, COVER * H - top)));
     const y = H - deckH;
@@ -82,6 +82,8 @@ export function layout(width: number, height: number, insets: Insets) {
     relics = rect(W - PAD - 3 * 32, 4, 3 * 32, HEADER - 8);
     objective = rect(ask.x + ask.w + PAD, 0, relics.x - 6 - (ask.x + ask.w + PAD), HEADER);
     timeline = rect(0, HEADER, W, STRIP);
+    health = rect(status.x, 24, status.w - 8, 13);
+    toll = rect(objective.x, 24, objective.w, 13);
   } else {
     // Portrait diet (≤ 26 % of the play height at 820 × 1180 over the shell bar): drums as tall as
     // landscape's (≈ 105 CSS px), one slim row under them for the bank, the wild chip, the hand and
@@ -104,6 +106,8 @@ export function layout(width: number, height: number, insets: Insets) {
     relics = rect(W - PAD - 3 * 32, HEADER + 1, 3 * 32, ROW2 - 2);
     objective = rect(W / 2 + 6, HEADER, relics.x - 6 - (W / 2 + 6), ROW2);
     timeline = rect(0, HEADER + ROW2, W, STRIP);
+    health = rect(status.x, HEADER + 17, status.w - 6, 12);
+    toll = rect(objective.x, HEADER + 17, objective.w, 12);
   }
   const deckTop = H - deckH;
   // The world keeps its original framing rules: it was tuned for a 166 u deck under the floor.
@@ -130,6 +134,9 @@ export function layout(width: number, height: number, insets: Insets) {
     /** The top bar's left slot: a banner when one is up, else a coach chip, else the stage and its clock. */
     status,
     objective,
+    /** v4 stakes: the health bar along the foot of the status slot, the blind's toll meter along the objective's. */
+    health,
+    toll,
     timeline,
     deck,
     reroll,

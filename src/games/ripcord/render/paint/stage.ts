@@ -1,6 +1,8 @@
 // The pixel stage: the world is drawn into a low-resolution buffer (`px` screen pixels per art pixel), with the camera
 // snapped to whole art pixels so static art never shimmers, then scaled up nearest-neighbour; the HUD draws crisp on
 // top at full resolution. Run owns the renderer and creates one stage; Paint, Blade and Bestiary draw into `g`.
+// The buffer is transparent where the sky shows: present() draws the painter's full-resolution backdrop (`under`)
+// first, in the same shake, roll and zoom, then the stage over it.
 import type { Camera, Stage } from '../run/types';
 
 /** Art-pixel size of the stage for a CSS-pixel surface. The HUD inset is kept in CSS px (the stage covers it too,
@@ -77,6 +79,8 @@ export function viewFrom(s: Stage, toScreen: (x: number, y: number) => [number, 
   };
 }
 
+export type StageLayers = { under?: (g: CanvasRenderingContext2D) => void };
+
 export interface PixelStage {
   readonly canvas: HTMLCanvasElement;
   readonly g: CanvasRenderingContext2D;
@@ -87,14 +91,15 @@ export interface PixelStage {
   /** Ready the buffer for a frame (identity transform, no smoothing). */
   begin(): CanvasRenderingContext2D;
   /** Blit the buffer to `target` covering (x, y, w, h) CSS px, nearest-neighbour, with the camera's shake (screen
-   *  px) and roll. The caller's transform applies (pass its DPR transform). */
-  present(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cam?: Partial<Camera>): void;
+   *  px) and roll. The caller's transform applies (pass its DPR transform). `layers.under` draws at the target's full
+   *  resolution before the stage, with a transform mapping 1 unit to 1 stage art px. */
+  present(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cam?: Partial<Camera>, layers?: StageLayers): void;
   dispose(): void;
 }
 
 export function createPixelStage(): PixelStage {
   const canvas = document.createElement('canvas');
-  const g = canvas.getContext('2d', { alpha: false })!;
+  const g = canvas.getContext('2d')!;
   let stage: Stage = stageSize(320, 240, 3);
   canvas.width = stage.w;
   canvas.height = stage.h;
@@ -121,25 +126,34 @@ export function createPixelStage(): PixelStage {
       g.globalAlpha = 1;
       g.globalCompositeOperation = 'source-over';
       g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, canvas.width, canvas.height);
       return g;
     },
-    present(target, x, y, w, h, cam) {
+    present(target, x, y, w, h, cam, layers) {
       const sx = cam?.shakeX ?? 0,
         sy = cam?.shakeY ?? 0,
         roll = cam?.roll ?? 0;
       const smooth = target.imageSmoothingEnabled;
-      target.imageSmoothingEnabled = false;
       const dw = stage.w * stage.px,
         dh = stage.h * stage.px;
+      target.save();
+      let k = 1;
       if (roll) {
-        target.save();
         target.translate(x + w / 2 + sx, y + h / 2 + sy);
         target.rotate(roll);
         // a rolled frame overscans a little so its corners stay covered
-        const k = 1 + Math.abs(roll) * 1.2;
-        target.drawImage(canvas, (-dw * k) / 2, (-dh * k) / 2, dw * k, dh * k);
+        k = 1 + Math.abs(roll) * 1.2;
+        target.translate((-dw * k) / 2, (-dh * k) / 2);
+      } else target.translate(Math.round(x + sx), Math.round(y + sy));
+      if (layers?.under) {
+        target.save();
+        target.scale(stage.px * k, stage.px * k);
+        layers.under(target);
         target.restore();
-      } else target.drawImage(canvas, Math.round(x + sx), Math.round(y + sy), dw, dh);
+      }
+      target.imageSmoothingEnabled = false;
+      target.drawImage(canvas, 0, 0, dw * k, dh * k);
+      target.restore();
       target.imageSmoothingEnabled = smooth;
     },
     dispose() {

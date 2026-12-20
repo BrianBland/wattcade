@@ -61,14 +61,9 @@ describe('plates on the art-pixel grid', () => {
     expect(m.h).toBe(Math.round(243 * 1.12));
   });
 
-  it('ships a far and a mid plate with a palette for every set', () => {
-    for (const [set, m] of Object.entries(MANIFEST.sets)) {
-      expect(m.far?.pal.length, set).toBeGreaterThan(16);
-      expect(m.mid?.pal.length, set).toBeGreaterThan(16);
-      expect(m.mid?.keyed, set).toBe(true);
-      // big enough for the 2-px grid
-      expect(m.far!.h).toBeGreaterThanOrEqual(530);
-      expect(m.mid!.h).toBeGreaterThanOrEqual(420);
-    }
+  it('ships the roofs near strip with a palette (the far and mid plates are hi-res now: hires.test.ts)', () => {
+    const n = MANIFEST.sets.roofs.near;
+    expect(n?.pal.length).toBeGreaterThanOrEqual(2);
+    expect(n!.h).toBeGreaterThanOrEqual(360);
   });
 });

@@ -9,6 +9,7 @@ import { BAND } from './values';
 import type { DistrictKey } from './palette';
 import { type G } from './kit';
 import { fadeFill } from './light';
+import { strip } from './hires';
 
 /** Height of the band's core over a platform top, the fade above it and the reach past each end (units). */
 export const BAND_H = 2.1;
@@ -60,13 +61,15 @@ export class PlayBand {
   private P: Float32Array | null = null;
   private keep = 1;
 
-  draw(g: G, s: Stage, district: DistrictKey, dark: string, solids: readonly Solid[], toScreen: (x: number, y: number) => [number, number], u: number) {
+  /** `smooth`: over the full-resolution plates (the stage is transparent there) the fade is a smooth translucent
+   *  strip instead of dithered steps, which would read as a checker over the crisp city. Returns whether it drew. */
+  draw(g: G, s: Stage, district: DistrictKey, dark: string, solids: readonly Solid[], toScreen: (x: number, y: number) => [number, number], u: number, smooth = false): boolean {
     this.P = null;
     const B = BAND[district];
-    if (!B || !solids.length) return;
+    if (!B || !solids.length) return false;
     const P = bandProfile(solids, toScreen, s.w, s.h);
     const runs = bandRuns(P, s.h);
-    if (!runs.length) return;
+    if (!runs.length) return false;
     this.P = P;
     this.keep = 1 - B.a * 0.7;
     // the core is one flat fill; above it the fade rises in six flat levels whose seams interleave in an ordered
@@ -81,8 +84,13 @@ export class PlayBand {
     g.fillStyle = dark;
     for (const [x, w, top] of runs) g.fillRect(x, top, w, s.h - top);
     g.globalAlpha = 1;
-    for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 6);
+    if (smooth) {
+      const st = strip(dark, 0, B.a);
+      g.imageSmoothingEnabled = true;
+      for (const [x, w, top] of runs) g.drawImage(st, x, top - fade, w, fade);
+    } else for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 6);
     g.restore();
+    return true;
   }
 
   /** How much of its strength a light at stage (x, y) keeps: lights whose source sits inside the band (candles on a

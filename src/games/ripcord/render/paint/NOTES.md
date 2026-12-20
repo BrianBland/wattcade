@@ -1,20 +1,23 @@
 # RIPCORD painter (render/paint)
 
-The v4 cyber-metal world in pixel art: a low-resolution stage scaled up nearest-neighbour, deep parallax from plates
-split out of the rider's Midjourney art, level solids baked per chunk, per-frame light, fog and weather. Owner: the
-Paint workstream.
+The cyber-metal world: the sky, the dead god and the district's Midjourney city plates at full resolution (v5), under
+a low-resolution pixel stage scaled up nearest-neighbour that holds the near layer, level solids baked per chunk,
+per-frame light, fog and weather. Owner: the Paint workstream.
 
 ## How Run uses it
 ```ts
 const stage = createPixelStage();             // render/paint/stage.ts
-const painter = createPainter({ motion });    // render/paint/index.ts; await painter.ready() in Renderer.ready()
+const painter = createPainter({ motion });    // render/paint/index.ts; await painter.ready() in Renderer.ready(),
+                                              // painter.prepare(snapshot) in Renderer.prepare() (its district's plates)
 // each frame
 if (stage.resize(cssW, cssH, px, insets.bottom)) painter.resize(stage.stage);
 const g = stage.begin(), v = stage.view(frame.camera);
 painter.back(g, frame, state, v.toScreen);    // sky, plates, shafts, play band, level, props, light pools
 /* actors: hero, foes, effects in the same g (u = v.u art px per unit) */
 painter.front(g, frame, state, v.toScreen);   // ground fog, weather, foreground, grade (nothing additive)
-stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale with shake + roll; HUD on top
+stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under(g) });
+// under() draws the hi-res backdrop first (same shake, roll and zoom punch; 1 unit = 1 art px), then the
+// transparent-skied stage is upscaled over it nearest-neighbour; HUD on top
 ```
 - **For Deck (reel tease)**: `painter.spot(g, x, y, r, k, c?)` after `front()` darkens the whole stage by k toward c
   (default black) except a pixel pool of radius r around (x, y) in stage px, whose edge steps in three dithered
@@ -49,23 +52,42 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera); // nearest-neighbour upscale
 Red belongs to the hero, blood and danger: every grade but the Heart's turns saturated reds to the district hue
 (`redTo`, values.ts), and `paint.test.ts` fails if a non-Heart look carries red.
 
-## Art
-- `tools/ripcord-art/paint.py` (uv) turns the originals in the gitignored Art Lab study
-  (`dev/art-lab/studies/ripcord/v4/paint/`: `astra/`, `astra2/` = Midjourney splits, `grok/`) into `art/*.webp` +
-  `manifest.json`: far plates 560 px tall, mid 430, the roofs near strip 380 (the 2-px grid's needs), lossy WebP with
-  hard alpha, each with a 56–64 colour palette taken at the 3-px size; a 12-tile 36 px atlas. ~660 KiB. Run it with
-  `--src <study dir>`; shared keying helpers in `tools/ripcord-art/key.py`.
-- Runtime (`art.ts` + pure `plates.ts`): each plate is read back once, area-resampled (premultiplied) to the stage's
-  size, hard-cut, snapped to its palette through an ordered 4x4 dither (spread 0.1 far, 0.06 mid: wide enough that
-  smooth fog never shows contours) and graded per district (`gradePixels`). Cached per (layer, set, district, size)
-  and warmed a plate per frame under the bake budget (`warmStep`). Plates stay crisp at any px.
-- The dead god: outdoor far plates mark his chest (`god`); the far plate is rebuilt crisp at 1 + 0.3·step in
-  `GOD_STEPS` 3 steps of ride progress, anchored so he looms closer each third of the ride.
-- Mid plates walk ping-pong with random turns; the Heart's mid is a wall (no open sky above it).
-- Faces use the tile atlas (plate, diamond, pipes, concrete, corrugated, mesh; bone/vertebrae/veins/membrane in the
-  Heart), gradient-mapped to the look; neon grout, veins and hazard paint keep their own light (`GLOW` in tiles.ts).
+## Hi-res backdrops (v5, art brief "Hi-res Paint")
+- **What is hi-res**: the far plate (sky, horizon city, the dead god), the veil of air over it, Rite's Afterimage sky
+  layer (pixels, between far and mid) and the mid plate (the district's MJ city). `hires.ts` draws them in `under()`
+  onto the renderer's canvas at its full resolution, smoothly placed in stage art px (sub-art-pixel parallax). The
+  stage is transparent there (`createPixelStage` has alpha; `begin()` clears it).
+- **What stays in the stage**: the near layer, level, props, light, actors, fog, weather, foreground, plus the haze in
+  front of the mid city (its foot's air bank, drawn `destination-over` under the near layer; the drop into the dark;
+  the foundry glow) and the play band. Over the hi-res plates these are smooth translucent fills from 1-px strips
+  (`strip()`), never dithered (a checker reads badly over a crisp city). The colour grade runs on the stage's own
+  pixels only (soft-light, then cut back to the stage's alpha with `destination-in` from a copy), since soft-light
+  would wash the transparent sky; the plates are graded offline.
+- **Art**: `tools/ripcord-art/hires.py` (uv) turns the gitignored study (`dev/art-lab/studies/ripcord/v4/paint/`:
+  `astra/` mj 01 roofs + mj 04 god + mj 07 market, `astra2/` mj 15 maglev + mj 16 foundry + mj 17 heart, `grok/`
+  scrapyard) into `art/hi/{far,mid}-<set>-<district>.webp` + `hi.json` (1120 px tall, WebP q82, 1.58 MB for 14
+  plates). The grade is per (set, district), a hue and value grade, never a quantize: neutral tones take the key ramp,
+  bright saturated accents keep their own colour and value (the MJ glow), saturated reds turn to the district hue
+  except in the Heart, far plates get atmospheric value compression in the district air, mid plates sit darker. The
+  maglev far plate is astra2's kennel city with mj 04's god hazed into it. `hi.json` records each plate's red share
+  with paint.test.ts's rule; the test holds non-Heart plates under 0.2 %.
+- **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
+  needs an MJ image. The Bone Foundry's far plate is now mj 16's indoor hall, so the god is not in view there (it was
+  the Grok spine).
+- **Loading**: per district. `ready()` loads the Antenna Roofs (every ride starts there), `prepare(snapshot)` the
+  snapshot's district, then `prefetchAll()` pulls every plate's bytes into the HTTP cache one at a time. A district
+  change waits up to 2.5 s for the new plates to decode (it usually finds them cached), then crossfades (0.9 s: the
+  old hi-res plates under the new ones at k; the stage's two near layers at 1-k and k); after the wait it fades to
+  the look's flat stage sky. At most 3 districts stay decoded; `dispose()` releases images and canvases.
+- **Per frame**: each plate is pre-scaled once (high quality) to its device size (`scaledOf`) and copied 1:1 at whole
+  device px with the transform reset (no filtering), mirrored copies end to end (far) or the ping-pong walk's segments
+  (mid, `pingPong`). It is rebuilt when the device scale settles somewhere new (20 frames: not for a zoom punch, which
+  draws the cached copy scaled) and every 0.5 % of growth as the god's far plate looms (GOD_GROW 0.3, continuous with
+  ride progress, no more steps). The veil is baked into the far plate's scaled copy.
+- **Pixel-stage art** (`tools/ripcord-art/paint.py`): the roofs' near strip (palette-snapped at runtime, plates.ts) and
+  the 12-tile 36 px atlas.
 
-## Play band (iter-3 review #1, "violet on a violet cathedral")
+## Play band (iter-3 review #1, "violet on a violet cathedral"; v5: a smooth fade over the hi-res plates)
 - `band.ts`: before the level is blitted, the backdrop behind the actor tier is mixed toward the district's dark
   (`look.abyss`) so the hero and foes read as light and colour on dark; the sky, the god and the plates above keep
   their glow. `bandProfile` gives the band's core top per stage column: `BAND_H` 2.1 u over every platform top in
@@ -94,14 +116,14 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   actors → front (fog, weather, foreground, grade). Nothing additive is drawn over the actors any more.
 
 ## Look rules
-- **Value structure** (review #7, `values.ts`): each depth has its own value range, graded once per sheet at load
-  (`warmPlates()` in ready()): far plate = the brightest band (sky glow in the district's air, accents kept),
-  mid plate = a dark, greyer city (lo 0.02, hi ~0.36), near silhouettes near-black with sky rim and haze on their upper
+- **Value structure** (review #7): each depth has its own value range: far plate = the brightest band (sky glow in the
+  district's air, accents kept), mid plate = a darker city whose lit accents keep their glow (both graded offline in
+  hires.py since v5; `values.ts` keeps the air colours, band strengths and the near strip's grade), near silhouettes near-black with sky rim and haze on their upper
   reaches, the stage darkest (every face's tile ramp pulled 42 % toward the abyss, `FACE` in solids.ts, so texture
   survives). Haze is the district's air, never pink: a lighter veil of the far air over the horizon (0.3) separates
   the mid city from the far plate, a darker mid-air bank sits at the mid plate's foot, ground mist mixes the mid air
   with the look's fog; the soft-light grade is 0.14. Targets measure ~60–70 % of pixels under 20 % luma;
-  the frames now sit at 50–90 %. Per-district tweaks live in `values.ts` TWEAK.
+  the frames now sit at 50–90 %. Per-district plate keys live in hires.py KEYS.
 - Windows are the city's: apartment grids behind blinds, vertical neon signs, holo billboards with the cult's skull
   sigil; window spill is capped at 1.8 u. Stained glass survives only in the Heart's temple. Maglev cars are dark
   freight with barred crate bays over a cyan strip, floating on levitation pods (no wheels).
@@ -135,12 +157,15 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   read as half the stage gone black (Deck, seed 7 163.9 s r035). Faces break their tiling with patches.
 
 ## Cost
-- (v3 numbers; v4 grid measurement above.) Headless Chromium (SwiftShader), 1180x820, px 3, u 36, GPU flushed, 900 frames at 14 u/s
-  (`window.__bench(n)` in `dev/ripcord-world.html`, which also reports the worst frame): back + front 0.95–1.3 ms
-  mean, worst frame 2.8–4.2 ms across districts (iter 3: 0.64–0.68 / 2.4–4.0). The band is ~0.45 ms of that on
-  SwiftShader (CPU fills of ~3 x 60k px); a light pool or fade sprite is built once per (colour, size). A chunk is 2.6–3.4 ms of bake in all;
-  the heaviest single step is a train car (~1.4 ms, its glass panes). Plate grading is ~14 sheets once in ready().
-  Per-pixel work goes through ImageData (`kit.pixels`), and the tile atlas is read back once, never per tile.
+- v5 hi-res backdrop, whole renderer (sim excluded), real ride moments (seed 7, follow-cue, 32 min: 0/540/1440 s),
+  1180x820 at DPR 2, canvas capped at DPR 1.5 (1770x1230), headless Chromium (software raster) on a loaded dev box,
+  main and this build measured back to back: main 4.9 ms mean / 5.9 p95, hi-res 8.8 / 10.5. The extra ~3.9 ms is the
+  far and mid plates' two full-screen 1:1 copies (~1.8 + 1.2 ms on a CPU canvas; a GPU canvas composites them almost
+  free); bilinear scaling the 2000-px sources per frame cost 7.7 ms and a canvas gradient band 3 ms, hence the
+  pre-scaled copies and stage-side strips. A plate's rebuild (resize, every 0.5 % of god growth) is a one-frame
+  ~5 ms spike. See the v5 evidence README for the throttled numbers.
+- (v3) painter back + front 0.95–1.3 ms mean in `window.__bench(n)` (`dev/ripcord-world.html`); a chunk is 2.6–3.4 ms
+  of bake in all, the heaviest step a train car (~1.4 ms). Per-pixel work goes through ImageData (`kit.pixels`).
 
 ## 2-px vs 3-px grid (v4 measurement; PX stays 3, no stage.ts change)
 `window.__bench(240)` x2 after a 2 s warm-up, 1180x820, hero off, same screen scale (px 3 u 30 vs px 2 u 45),
@@ -152,9 +177,7 @@ painter back + front only (present and actors excluded), headless Chromium on th
 | Bone Foundry | 0.75–0.87 | 1.44–1.53 | 3.3–3.9 | 6.1–6.8 | 14.3 / 12.0 |
 | The Heart | 0.67 | 1.27 | | | |
 The 2-px stage has 2.24x the pixels (590x410 vs 394x274) and costs ~1.8x (throttled ~1.5x); chunk bakes scale with
-area. iPad estimate (throttled numbers as the proxy, not measured on a device): px 3 ~3–4 ms of the 16.7 ms frame for
-the painter, px 2 ~5–7 ms with 10–14 ms bake spikes. Verdict: keep px 3; the plates are already shipped at the 2-px
-grid's size and resample at load, so a later switch is a Run tunable (`run/tune.ts` PX) plus a device check.
+area. Verdict: keep px 3 (v4; the far and mid plates no longer depend on it since v5).
 
 ## Blind gate dressing (seam for Run)
 Run draws the gate (`render/run/crash.ts`: shutter, hazard pylons, toll cracks, lamp, noose, debris). Paint adds the

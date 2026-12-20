@@ -3,6 +3,7 @@ import { playH, stageSize, viewOf } from './stage';
 import { DISTRICTS, LOOKS, districtOf } from './palette';
 import { sceneOf } from './scenery';
 import { MANIFEST } from './art';
+import { HI } from './hires';
 
 describe('pixel stage', () => {
   it('sizes the buffer in art pixels and clamps px', () => {
@@ -71,8 +72,8 @@ describe('districts', () => {
       expect(L.trim).toHaveLength(4);
       expect(L.sky.length).toBeGreaterThanOrEqual(4);
       const sc = sceneOf(d);
-      expect(MANIFEST.sets[sc.set].far).toBeTruthy();
-      expect(MANIFEST.sets[sc.set].mid).toBeTruthy();
+      expect(HI.plates[`far-${sc.set}-${d}`], d).toBeTruthy();
+      expect(HI.plates[`mid-${sc.set}-${d}`], d).toBeTruthy();
       expect(sc.par.far).toBeLessThan(sc.par.mid);
       expect(sc.par.mid).toBeLessThan(sc.par.near);
       expect(sc.par.near).toBeLessThan(1);
@@ -105,6 +106,17 @@ describe('districts', () => {
     }
   });
 
+  it('keeps red out of every hi-res plate but the Heart (hires.py measures the share with this test\'s rule)', () => {
+    let heart = 0;
+    for (const [key, p] of Object.entries(HI.plates)) {
+      if (key.endsWith('-cathedral')) heart = Math.max(heart, p.red);
+      // a lamp's anti-aliased rim may land in the band; nothing that reads as red
+      else expect(p.red, key).toBeLessThan(0.002);
+    }
+    // the Heart keeps its crimson (a positive baseline: the measure does see red)
+    expect(heart).toBeGreaterThan(0.01);
+  });
+
   it('ships the tile atlas the painter reads', () => {
     expect(Object.keys(MANIFEST.tiles.rects)).toHaveLength(12);
     for (const [x, y, w, h] of Object.values(MANIFEST.tiles.rects)) {
@@ -118,7 +130,7 @@ describe('districts', () => {
 
 describe('mid plate walk', () => {
   it('ping-pongs across the plate with seamless turns and wraps through 0', async () => {
-    const { pingPong } = await import('./back');
+    const { pingPong } = await import('./hires');
     for (const seed of [1, 2, 3, 99, 12345]) {
       const p = pingPong(391, seed);
       expect(p[0]).toBe(0);

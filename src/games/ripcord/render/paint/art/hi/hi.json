@@ -1,0 +1,136 @@
+{
+ "h": 1120,
+ "plates": {
+  "far-roofs-bellyard": {
+   "w": 2000,
+   "h": 1120,
+   "god": [
+    0.3,
+    0.22
+   ],
+   "horizon": "#2b4645",
+   "red": 0.0,
+   "bytes": 33760
+  },
+  "mid-roofs-bellyard": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.0003,
+   "bytes": 155156,
+   "top": 69,
+   "base": "#101a17"
+  },
+  "far-maglev-kennel": {
+   "w": 2000,
+   "h": 1120,
+   "god": [
+    0.42,
+    0.24
+   ],
+   "horizon": "#4b6882",
+   "red": 0.0,
+   "bytes": 82328
+  },
+  "mid-maglev-kennel": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.0,
+   "bytes": 185252,
+   "top": 15,
+   "base": "#091321"
+  },
+  "far-market-market": {
+   "w": 2000,
+   "h": 1120,
+   "god": null,
+   "horizon": "#4e2649",
+   "red": 0.0,
+   "bytes": 23130
+  },
+  "mid-market-market": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.00037,
+   "bytes": 198024,
+   "top": 12,
+   "base": "#200c1d"
+  },
+  "far-foundry-foundry": {
+   "w": 2000,
+   "h": 1120,
+   "god": null,
+   "horizon": "#946034",
+   "red": 0.0,
+   "bytes": 45070
+  },
+  "mid-foundry-foundry": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 2e-05,
+   "bytes": 172134,
+   "top": 0,
+   "base": "#140c09"
+  },
+  "far-scrapyard-ossuary": {
+   "w": 1991,
+   "h": 1120,
+   "god": [
+    0.5,
+    0.36
+   ],
+   "horizon": "#3f3529",
+   "red": 0.0,
+   "bytes": 55806
+  },
+  "mid-scrapyard-ossuary": {
+   "w": 1991,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.0,
+   "bytes": 219358,
+   "top": 392,
+   "base": "#100b09"
+  },
+  "far-heart-cathedral": {
+   "w": 2000,
+   "h": 1120,
+   "god": null,
+   "horizon": "#693161",
+   "red": 0.0,
+   "bytes": 65144
+  },
+  "mid-heart-cathedral": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.07703,
+   "bytes": 179876,
+   "top": 0,
+   "base": "#190514"
+  },
+  "far-roofs-daybreak": {
+   "w": 2000,
+   "h": 1120,
+   "god": [
+    0.3,
+    0.22
+   ],
+   "horizon": "#625c5e",
+   "red": 0.0,
+   "bytes": 43882
+  },
+  "mid-roofs-daybreak": {
+   "w": 2000,
+   "h": 1120,
+   "keyed": true,
+   "red": 0.00035,
+   "bytes": 161264,
+   "top": 69,
+   "base": "#202120"
+  }
+ }
+}

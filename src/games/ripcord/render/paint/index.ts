@@ -1,11 +1,14 @@
-// RIPCORD v3 world painter (owner: the Paint workstream): parallax plates, level tiles, props, lighting and
-// atmosphere, drawn into the low-resolution pixel stage (stage.ts). Run calls back() before the actors and front()
-// after them, with the stage context at identity and a toScreen from the stage's view (stage.ts viewOf).
+// RIPCORD world painter (owner: the Paint workstream): parallax plates, level tiles, props, lighting and
+// atmosphere. The level and its light draw into the low-resolution pixel stage (stage.ts): Run calls back() before
+// the actors and front() after them, with the stage context at identity and a toScreen from the stage's view
+// (stage.ts viewOf). The sky, the dead god and the far and mid plates draw at full resolution under the stage
+// (hires.ts): the stage's present() calls under() before it blits the (transparent-skied) stage.
 import type { State } from '../../sim/game';
 import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmStep } from './art';
-import { Backdrop, GOD_GROW, GOD_STEPS, type PlateHook } from './back';
+import { Backdrop, type PlateHook } from './back';
+import { disposeHi, drawHi, hiOf, loadHi, prefetchAll, releaseHi } from './hires';
 import { Atmosphere } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
@@ -23,6 +26,11 @@ type G = CanvasRenderingContext2D;
 export interface Painter {
   /** Load/decode assets; resolves when the painter can draw its full look (the renderer's ready()). */
   ready(): Promise<void>;
+  /** Load what the first frame of this snapshot shows (its district's full-resolution plates). */
+  prepare?(s: State): Promise<void>;
+  /** The full-resolution backdrop of the last back() (sky, god, far and mid plates, haze, the play band), into a
+   *  context whose transform maps 1 unit to 1 stage art px (PixelStage.present's `under`). */
+  under?(g: G): void;
   resize(stage: Stage): void;
   /** Everything behind the actors (sky, plates, level solids, back props). */
   back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], plate?: PlateHook): void;
@@ -83,6 +91,8 @@ const BAKE_BUDGET_MS = 1.5;
 const SWAP_BUDGET_MS = 3;
 const MAX_CHUNKS = 10;
 const FADE_S = 0.9;
+/** Longest a district change waits for its plates before it crossfades to the look's flat sky instead. */
+const WAIT_S = 2.5;
 
 export function createPainter(opts: PainterOptions = {}): Painter {
   let stage: Stage | null = null;
@@ -96,6 +106,51 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let scene: Scene | null = null;
   let prev: Scene | null = null;
   let fadeAt = -1;
+  /** A district change waits (up to WAIT_S) for the new district's plates to decode before it crossfades. */
+  let want: Scene | null = null,
+    wantSince = 0;
+  /** What under() draws: the last back()'s scenes, crossfade and camera. */
+  let hiFrame: { camX: number; camY: number; progress: number; t: number; k: number } | null = null;
+  /** Rite's Afterimage sky (pixels) belongs between the far plate and the mid skyline, so the hi-res pass draws it
+   *  from a stage-sized layer, handed to Rite through a proxy that notes whether anything was drawn (an idle hook
+   *  costs no clear and no blit). `gradeC` holds the stage's alpha for its colour grade. */
+  let gradeC: HTMLCanvasElement | null = null;
+  let skyC: HTMLCanvasElement | null = null,
+    skyProxy: G | null = null,
+    skyDrew = false,
+    skyDirty = false;
+  const layer = (c: HTMLCanvasElement | null, s: Stage) => {
+    if (c && c.width === s.w && c.height === s.h) return c;
+    release(c);
+    const n = document.createElement('canvas');
+    n.width = s.w;
+    n.height = s.h;
+    return n;
+  };
+  const DRAWS = new Set(['drawImage', 'fill', 'fillRect', 'stroke', 'strokeRect', 'fillText', 'strokeText', 'putImageData']);
+  const skyLayer = (s: Stage): G => {
+    if (!skyC || skyC.width !== s.w || skyC.height !== s.h || !skyProxy) {
+      skyC = layer(skyC, s);
+      const sg = skyC.getContext('2d')!;
+      sg.imageSmoothingEnabled = false;
+      skyProxy = new Proxy(sg, {
+        get(o, k) {
+          const v = (o as unknown as Record<string | symbol, unknown>)[k];
+          if (typeof v !== 'function') return v;
+          if (DRAWS.has(k as string)) skyDrew = true;
+          return (v as (...a: unknown[]) => unknown).bind(o);
+        },
+        set(o, k, v) {
+          (o as unknown as Record<string | symbol, unknown>)[k] = v;
+          return true;
+        },
+      });
+      skyDirty = false;
+    }
+    if (skyDirty) skyC.getContext('2d')!.clearRect(0, 0, s.w, s.h);
+    skyDrew = false;
+    return skyProxy;
+  };
   let visible: ChunkArt[] = [];
   let artGen = 0;
   let clock = 0,
@@ -262,16 +317,31 @@ export function createPainter(opts: PainterOptions = {}): Painter {
 
   return {
     async ready() {
-      await loadArt();
+      // the ride starts on the Antenna Roofs; prepare() loads a later district when the ride starts elsewhere
+      await Promise.all([loadArt(), loadHi('roofs', 'bellyard')]);
       if (disposed) return;
+      prefetchAll();
       warming = true;
       // anything baked from fallbacks before the sheets decoded is stale
       artGen++;
       clearTiles();
     },
+    async prepare(s) {
+      const sc = sceneFor(undefined, s);
+      await loadHi(sc.set, sc.district);
+      if (!disposed) prefetchAll();
+    },
     resize(s) {
       stage = s;
       warming = true;
+    },
+    under(g) {
+      const f = hiFrame;
+      if (!stage || !scene || !f) return;
+      const ph = playH(stage);
+      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, f.t, m, 1, null);
+      const sky = skyDirty ? skyC : null;
+      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky);
     },
     setMotion(v) {
       m = v;
@@ -299,44 +369,68 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const t = clock;
       if (!scene) scene = next;
       if (next.key !== scene.key) {
-        prev = scene;
-        scene = next;
-        fadeAt = t;
-      }
+        // a district change waits for its full-resolution plates (they decode in the background, usually from the
+        // HTTP cache prefetchAll() filled), then crossfades; it gives up after WAIT_S and fades to the flat sky
+        const ready = !!hiOf(next.set, next.district) || !hiOf(scene.set, scene.district);
+        if (!ready && want?.key !== next.key) {
+          want = next;
+          wantSince = t;
+          void loadHi(next.set, next.district);
+        }
+        if (ready || t - wantSince > WAIT_S) {
+          prev = scene;
+          scene = next;
+          fadeAt = t;
+          want = null;
+        }
+      } else want = null;
+      if (!hiOf(scene.set, scene.district)) void loadHi(scene.set, scene.district);
+      const hi = !!hiOf(scene.set, scene.district);
       const progress = s?.stage ? rideProgress(s as { stage: { index: number; count?: number } }) : 0;
       const k = prev && fadeAt >= 0 ? Math.min(1, (t - fadeAt) / FADE_S) : 1;
-      if (prev && k < 1 && m) {
-        prevBackdrop.draw(g, stage, v, prev, progress, t, m);
-        if (!fade || fade.width !== stage.w || fade.height !== stage.h) {
-          release(fade);
-          fade = document.createElement('canvas');
-          fade.width = stage.w;
-          fade.height = stage.h;
-        }
+      if (prev && (k >= 1 || !m)) {
+        prev = null;
+        prevBackdrop.dispose();
+      }
+      g.clearRect(0, 0, stage.w, stage.h);
+      // Rite's Afterimage sky goes on its own layer, between the far plate and the mid skyline of the hi-res pass
+      let hook = plate;
+      if (plate && hi) {
+        const openSky = scene.look.outdoor && scene.set !== 'heart';
+        if (openSky) {
+          plate(skyLayer(stage), 'sky', true);
+          skyDirty = skyDrew;
+        } else skyDirty = false;
+        hook = (pg, depth, open) => {
+          if (depth === 'wall') plate(pg, depth, open);
+        };
+      } else skyDirty = false;
+      hiFrame = { camX: v.cx - v.ox, camY: v.oy - v.cy, progress, t, k };
+      if (prev) {
+        // the stage's part of the two backdrops (near silhouettes, or the flat sky while plates decode) crossfades
+        fade = layer(fade, stage);
         const fg = fade.getContext('2d')!;
         fg.imageSmoothingEnabled = false;
-        backdrop.draw(fg, stage, v, scene, progress, t, m, plate);
+        fg.clearRect(0, 0, stage.w, stage.h);
+        prevBackdrop.draw(fg, stage, v, prev, progress, t, m, undefined, !!hiOf(prev.set, prev.district));
+        g.globalAlpha = 1 - k;
+        g.drawImage(fade, 0, 0);
+        fg.clearRect(0, 0, stage.w, stage.h);
+        backdrop.draw(fg, stage, v, scene, progress, t, m, hook, hi);
         g.globalAlpha = k;
         g.drawImage(fade, 0, 0);
         g.globalAlpha = 1;
-      } else {
-        if (prev) {
-          prev = null;
-          prevBackdrop.dispose();
-        }
-        backdrop.draw(g, stage, v, scene, progress, t, m, plate);
-      }
+      } else backdrop.draw(g, stage, v, scene, progress, t, m, hook, hi);
+      const bandKey = scene.set === 'heart' ? 'cathedral' : scene.district;
       drawLevel(g, v, frame, s, (solids) => {
         atmos.shafts(g, stage!, v, visible, t, m);
-        band.draw(g, stage!, scene!.set === 'heart' ? 'cathedral' : scene!.district, scene!.look.abyss, solids, v.toScreen, v.u);
+        // over the hi-res plates the band's fade is smooth (a dithered one would read as a checker)
+        band.draw(g, stage!, bandKey, scene!.look.abyss, solids, v.toScreen, v.u, hi);
       });
       const dim = (x: number, y: number) => band.dim(x, y);
       atmos.lights(g, stage, v, visible, t, m, dim);
       atmos.focal(g, stage, v, scene, frame, solidsNear(frame), shownSince, t, m, dim);
-      if (warming && frameBakeMs < BAKE_BUDGET_MS) {
-        const b = Math.round(Math.max(0, Math.min(1, progress)) * GOD_STEPS) / GOD_STEPS;
-        warming = warmStep(stage.h, playH(stage), 1 + GOD_GROW * b);
-      }
+      if (warming && frameBakeMs < BAKE_BUDGET_MS) warming = warmStep(stage.h, playH(stage));
       snap(g, '__ripcordBack');
       void DEPTH;
       void playH;
@@ -345,11 +439,35 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       if (!stage || !scene) return;
       snap(g, '__ripcordActors', frame, toScreen);
       const v = viewFrom(stage, toScreen);
-      atmos.draw(g, stage, v, scene, frame, visible, clock, m);
+      const hi = !!hiOf(scene.set, scene.district);
+      atmos.draw(g, stage, v, scene, frame, visible, clock, m, !hi);
+      if (hi) {
+        // the colour grade on the stage's own pixels only (its soft-light would wash the transparent sky; the hi-res
+        // plates are graded offline): grade, then cut back to the alpha the stage had
+        gradeC = layer(gradeC, stage);
+        const gc = gradeC.getContext('2d')!;
+        gc.clearRect(0, 0, stage.w, stage.h);
+        gc.drawImage(g.canvas, 0, 0);
+        g.globalCompositeOperation = 'soft-light';
+        g.globalAlpha = 0.14;
+        g.fillStyle = scene.look.grade;
+        g.fillRect(0, 0, stage.w, stage.h);
+        g.globalAlpha = 1;
+        g.globalCompositeOperation = 'destination-in';
+        g.drawImage(gradeC, 0, 0);
+        g.globalCompositeOperation = 'source-over';
+      }
     },
     dispose() {
       disposed = true;
       releasePlates();
+      releaseHi();
+      disposeHi();
+      release(skyC);
+      release(gradeC);
+      skyC = gradeC = null;
+      skyProxy = null;
+      hiFrame = null;
       backdrop.dispose();
       prevBackdrop.dispose();
       atmos.dispose();

@@ -99,6 +99,11 @@ export class Renderer implements GameRenderer {
       h = this.canvas.clientHeight || 820;
     await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(heroU(baseU(this.camView(layout(w, h, this.insets), w, h)))), this.rite.ready()]);
   }
+  /** The first frame's district plates (the painter loads them per district; a ride usually starts on the roofs). */
+  async prepare(snapshot: unknown) {
+    const s = snapshot as State;
+    if ((snapshot as { phase?: string })?.phase !== 'lobby' && s?.stage) await this.painter?.prepare?.(s);
+  }
   /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
    *  stays under the objective panel. */
   private camView(l: Layout, w: number, h: number): CamView {
@@ -218,8 +223,10 @@ export class Renderer implements GameRenderer {
           });
       });
     }
-    // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits.
+    // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits. The painter's backdrop
+    // (sky, god, far and mid plates) draws at full resolution under the stage, in the same shake, roll and punch.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const layers = { under: (g: CanvasRenderingContext2D) => painter.under?.(g) };
     // (and the reel tease's slow push on him)
     if (frame.punch + frame.push > 0.002) {
       const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
@@ -230,9 +237,9 @@ export class Renderer implements GameRenderer {
       target.translate(cx, cy);
       target.scale(k, k);
       target.translate(-cx, -cy);
-      st.present(target, 0, 0, view.w, view.h, frame.camera);
+      st.present(target, 0, 0, view.w, view.h, frame.camera, layers);
       target.restore();
-    } else st.present(target, 0, 0, view.w, view.h, frame.camera);
+    } else st.present(target, 0, 0, view.w, view.h, frame.camera, layers);
   }
   render(
     raw: unknown,

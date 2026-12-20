@@ -215,7 +215,8 @@ export class Atmosphere {
     g.globalCompositeOperation = 'source-over';
   }
 
-  draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, arts: readonly ChunkArt[], t: number, m: number) {
+  /** `grade`: false when the painter grades the presented world at full resolution instead (painter over()). */
+  draw(g: G, s: Stage, v: View, scene: Scene, frame: RunFrame, arts: readonly ChunkArt[], t: number, m: number, grade = true) {
     const ph = playH(s);
     const camX = v.cx - v.ox,
       camY = v.oy - v.cy;
@@ -245,6 +246,7 @@ export class Atmosphere {
     }
 
     // --- grade (no vignette: its stepped rings read as circles over the sky; MJ 01 has none) ---
+    if (!grade) return;
     g.globalCompositeOperation = 'soft-light';
     g.globalAlpha = 0.14;
     g.fillStyle = look.grade;

@@ -2,22 +2,20 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10", "numpy>=1.26"]
 # ///
-"""RIPCORD v4 painter art (cyber-metal): turns the district originals into the shipped plates and tile atlas.
+"""RIPCORD painter art for the pixel stage: the roofs' near strip and the tile atlas.
+
+v5: the far and mid plates are full-resolution now (tools/ripcord-art/hires.py, drawn under the stage by
+render/paint/hires.ts); this script keeps the pixel-stage art only.
 
     uv run tools/ripcord-art/paint.py [--src <study>/v4/paint] [--out src/games/ripcord/render/paint/art]
 
-Inputs (the gitignored Art Lab study `dev/art-lab/studies/ripcord/v4/paint/`, never committed): `astra/` holds layers
-Astra split out of the rider's Midjourney targets (mj/01 → roofs far/mid/near, mj/07 → market far/mid), `grok/` the
-Grok generations in the mj/01 style for the districts with no MJ art (maglev, foundry, scrapyard, heart, tiles). The
-far plates carry the dead god where the district sees it: far on the Antenna Roofs, the ribcage over the maglev
-lines, the spine over the foundry, the skull looming over the scrapyard; the Night Market lies under the decks and
-the Heart is inside him.
+Inputs (the gitignored Art Lab study `dev/art-lab/studies/ripcord/v4/paint/`, never committed): `astra/roofs-near.png`
+(split out of the rider's Midjourney mj/01) and the Grok tile sheets (`grok/tiles-*.png`).
 
-Plates ship once, at the size the 2-px art grid needs (the largest), as lossy WebP plus an offline palette per plate.
-At runtime the painter area-resamples each plate to the stage's own size (any px, and the far plate grows with ride
-progress), cuts a hard alpha and snaps every pixel to that palette with a 4x4 ordered dither, so every layer lands on
-the art-pixel grid in limited ramps (no smooth upscaled skies, iter-4 review #7) at whatever grid the renderer uses.
-Tiles stay hard-edged and lossless (36 px; recoloured per district at runtime).
+The near strip ships at the size the 2-px art grid needs, as lossy WebP plus an offline palette; at runtime the
+painter area-resamples it to the stage's own size, cuts a hard alpha and snaps it to that palette with a 4x4 ordered
+dither (plates.ts), so it lands on the art-pixel grid. Tiles stay hard-edged and lossless (36 px; recoloured per
+district at runtime).
 """
 import argparse
 import json
@@ -31,26 +29,15 @@ from key import binary_alpha, chroma, has_chroma, load, palette_of, resize_premu
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
-# Plate sets: far / mid / near sources (relative to --src) and the god's chest in the far plate (x, y 0..1, None =
-# not in view). Picks from the 2026-12-19 rounds (variants stay in the study): Midjourney splits (astra*/) wherever
-# the rider's art covers a district; outdoor districts keep a far plate with the dead god on the horizon.
+# The near strip (relative to --src); the far and mid plates are hires.py's.
 SETS = {
-    'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'near': 'astra/roofs-near.png', 'god': (0.3, 0.22)},
-    'maglev': {'far': 'grok/maglev-far.png', 'mid': 'astra2/kennel-mid.png', 'god': (0.5, 0.3)},
-    'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
-    'foundry': {'far': 'grok/foundry-far-a.png', 'mid': 'astra2/foundry-mid.png', 'god': (0.36, 0.28)},
-    'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36)},
-    'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
+    'roofs': {'near': 'astra/roofs-near.png'},
 }
-# Shipped heights (art px) = the 2-px grid's needs: a 1180x820 stage is 410 art px tall at px 2, the far plate fills
-# 0.98 of it and grows to 1.3x with the god; the mid plate is ~1.12 of the play area; the near strip ~1.05.
-FAR_H = 560
-MID_H = 430
+# Shipped height (art px) = the 2-px grid's needs: a 1180x820 stage is 410 art px tall at px 2; the near strip is
+# ~1.05 of the play area.
 NEAR_H = 380
-# The palette is taken at the 3-px size (what most frames show): enough steps for the skies, no smooth ramps.
+# The palette is taken at the 3-px size (what most frames show).
 PAL_SCALE = 2 / 3
-FAR_COLORS = 64
-MID_COLORS = 56
 NEAR_COLORS = 16
 QUALITY = 84
 TILE = 36
@@ -165,12 +152,10 @@ def main():
     total = 0
     for name, spec in SETS.items():
         meta = {}
-        for layer, H, n in (('far', FAR_H, FAR_COLORS), ('mid', MID_H, MID_COLORS), ('near', NEAR_H, NEAR_COLORS)):
+        for layer, H, n in (('near', NEAR_H, NEAR_COLORS),):
             if layer not in spec:
                 continue
             m, size = plate(o.src, o.out, name, layer, spec[layer], H, n)
-            if layer == 'far':
-                m['god'] = spec['god']
             meta[layer] = m
             total += size
         manifest['sets'][name] = meta

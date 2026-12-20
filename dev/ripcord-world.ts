@@ -206,7 +206,7 @@ function frame(dt: number) {
   const t3 = performance.now();
   const out = canvas.getContext('2d', { alpha: false })!;
   out.setTransform(dpr, 0, 0, dpr, 0, 0);
-  stage.present(out, 0, 0, w, h, rf.camera);
+  stage.present(out, 0, 0, w, h, rf.camera, { under: (g) => painter.under?.(g) });
   // HUD inset guide
   out.fillStyle = 'rgba(10,8,20,0.82)';
   out.fillRect(0, h - insetB, w, insetB);

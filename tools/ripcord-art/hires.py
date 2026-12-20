@@ -1,0 +1,338 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pillow>=10", "numpy>=1.26"]
+# ///
+"""RIPCORD v5 hi-res backdrops: the far and mid plates at full resolution, graded into each district's key.
+
+    uv run tools/ripcord-art/hires.py [--src <study>/v4/paint] [--out src/games/ripcord/render/paint/art/hi]
+                                      [--preview <dir>]
+
+The painter draws these on the full-resolution canvas UNDER the pixel stage (render/paint/hires.ts), smoothly scaled
+to the device: no palette snap, no ordered dither, no checker fades (v5 art brief). So everything a plate needs is
+done here, once:
+- the layer split: Astra's splits of the rider's Midjourney art (astra/ = mj 01 roofs, mj 04 god, mj 07 market;
+  astra2/ = mj 15 maglev, mj 16 foundry, mj 17 heart); the Scrapyard has no MJ art yet, so it is the Grok plate
+  (1280x720) upscaled and sharpened (flagged: needs an MJ image);
+- the grade, per (plate set, district): a hue and value grade, never a quantize. Neutral tones take the district's key
+  ramp (a gradient map by value), bright saturated accents (lit windows, neon, signal lamps) keep most of their own
+  colour and value so the plate glows like the MJ art, and saturated reds turn to the district's hue (red belongs to
+  the hero, blood and danger; only the Heart keeps it). Far plates get atmospheric value compression (lower contrast,
+  lighter and cooler, in the district's air); mid plates are darker and calmer so the actor tier reads in front;
+- keyed (#00FF00) mid plates get a soft premultiplied alpha edge.
+Output: lossy WebP (photo-like plates, quality ~82) and `hi.json` with each plate's size, the dead god's chest, the
+colour that continues below it and its saturated-red share (paint.test.ts holds non-Heart plates to ~0).
+Originals stay in the gitignored Art Lab study; never commit them.
+"""
+import argparse
+import colorsys  # noqa: F401  (kept for ad-hoc checks)
+import json
+import os
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+from key import chroma, has_chroma, load
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+QUALITY = 82
+# Shipped plate height (px): the sources' own 1120 (the Grok scrapyard is upscaled to it). The renderer scales them
+# to the device (~1.1x at DPR 1.5, up to ~1.9x for a grown far plate at DPR 2).
+H = 1120
+
+# Plate sets: far / mid sources (relative to --src), the god composited onto the far plate (scale, chest x/y 0..1 in
+# the plate, haze) and the god's chest in the finished far plate (None: not in view: indoor sets).
+SETS = {
+    'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'god': (0.3, 0.22)},
+    'maglev': {'far': 'astra2/kennel-far.png', 'mid': 'astra2/kennel-mid.png', 'paste': (0.62, 0.42, 0.2, 0.5), 'god': (0.42, 0.24)},
+    'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
+    'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'god': None},
+    'scrapyard': {'far': 'grok/scrapyard-far.png', 'mid': 'grok/scrapyard-mid.png', 'god': (0.5, 0.36), 'upscale': True},
+    'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
+}
+# What each district shows (paint/art.ts HOME): the roofs serve the Antenna Roofs and Daybreak.
+PAIRS = [
+    ('roofs', 'bellyard'),
+    ('maglev', 'kennel'),
+    ('market', 'market'),
+    ('foundry', 'foundry'),
+    ('scrapyard', 'ossuary'),
+    ('heart', 'cathedral'),
+    ('roofs', 'daybreak'),
+]
+
+# The grade per depth: value range [lo, hi] and curve for neutral tones, how much of the key ramp they take (mapK),
+# how much bright saturated accents keep of their own colour (keep) and take of the ramp (mapAcc), saturation, the
+# air (aerial perspective) and how much of it the layer sits in.
+FAR = dict(lo=0.05, hi=0.62, gamma=1.1, mapK=0.6, keep=0.85, mapAcc=0.25, sat=0.88, airK=0.18)
+MID = dict(lo=0.015, hi=0.42, gamma=1.12, mapK=0.5, keep=1.0, mapAcc=0.12, sat=1.05, airK=0.08)
+
+# District keys: the ramp (dark -> light), the air, the hue saturated reds turn to (None keeps red: the Heart only).
+# Dominants per the brief: Antenna Roofs teal, Maglev steel-blue/cyan, Night Market magenta, Bone Foundry sodium
+# orange, Scrapyard rust, the Heart crimson/violet, Daybreak pale dawn.
+KEYS = {
+    'bellyard': {
+        'far': {'ramp': ['#06100f', '#123032', '#24524f', '#4b7c74', '#8cb4a4', '#d0e6d4'], 'air': '#5c948a'},
+        'mid': {'ramp': ['#030908', '#0a1d1e', '#163636', '#2a5450', '#4e7a70'], 'air': '#123230'},
+        'red': 34,
+    },
+    'kennel': {
+        'far': {'ramp': ['#050a16', '#0f1f3c', '#1f3c64', '#3e6690', '#84aed0', '#d0e4f2'], 'air': '#3e6494', 'hi': 0.55, 'gamma': 1.25},
+        'mid': {'ramp': ['#03060f', '#0b1830', '#183052', '#2e5480', '#5480aa'], 'air': '#142844'},
+        'red': 192,
+    },
+    'market': {
+        'far': {'ramp': ['#0e040c', '#2a0a26', '#4c1642', '#782c66', '#b85c96', '#f0acd2'], 'air': '#5a2254', 'sat': 0.8, 'hi': 0.55},
+        'mid': {'ramp': ['#0c030c', '#240822', '#441440', '#6c2464', '#98508c'], 'air': '#300e2c'},
+        'red': 318,
+    },
+    'foundry': {
+        'far': {'ramp': ['#080402', '#1e0f08', '#40200c', '#7a3e12', '#d07c28', '#ffc870'], 'air': '#6a3814', 'hi': 0.52, 'gamma': 1.3},
+        'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
+        'red': 28,
+    },
+    'ossuary': {
+        'far': {'ramp': ['#0a0806', '#221a12', '#44321f', '#6e5232', '#a88458', '#dcc8a0'], 'air': '#7a6044', 'sat': 0.9},
+        'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016'},
+        'red': 30,
+    },
+    'cathedral': {
+        'far': {'ramp': ['#08030c', '#1c0826', '#36103c', '#5a1a4a', '#963660', '#e898b0'], 'air': '#4a1a54', 'gamma': 1.3, 'hi': 0.52, 'sat': 0.8},
+        'mid': {'ramp': ['#080209', '#1e0718', '#3a0c2a', '#5a163a', '#843050'], 'air': '#2a0c30'},
+        'red': None,
+    },
+    'daybreak': {
+        'far': {'ramp': ['#2c2634', '#5c4c5e', '#a47e7c', '#e2b28c', '#ffdcac', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.1, 'hi': 0.88},
+        'mid': {'ramp': ['#16181e', '#2a2e36', '#464a4e', '#6c6c66', '#948e7c'], 'air': '#4a4c4c', 'lo': 0.04, 'hi': 0.46},
+        'red': 36,
+    },
+}
+
+
+def hexrgb(h):
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32) / 255.0
+
+
+def luma(c):
+    return 0.2126 * c[..., 0] + 0.7152 * c[..., 1] + 0.0722 * c[..., 2]
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def rgb_to_hsv(c):
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    mx = c.max(-1)
+    mn = c.min(-1)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    safe = np.where(d > 1e-6, d, 1.0)
+    h = np.where(mx == r, ((g - b) / safe) % 6, h)
+    h = np.where(mx == g, (b - r) / safe + 2, h)
+    h = np.where(mx == b, (r - g) / safe + 4, h)
+    h = np.where(d > 1e-6, h * 60.0, 0.0)
+    s = np.where(mx > 1e-6, d / np.maximum(mx, 1e-6), 0.0)
+    return h, s, mx
+
+
+def hsv_to_rgb(h, s, v):
+    h = (h % 360.0) / 60.0
+    i = np.floor(h).astype(np.int32) % 6
+    f = h - np.floor(h)
+    p = v * (1 - s)
+    q = v * (1 - s * f)
+    t = v * (1 - s * (1 - f))
+    r = np.choose(i, [v, q, p, p, t, v])
+    g = np.choose(i, [t, v, v, q, p, p])
+    b = np.choose(i, [p, p, t, v, v, q])
+    return np.stack([r, g, b], -1)
+
+
+def red_share(c, a=None):
+    """Share of (opaque) pixels paint.test.ts would call saturated red: HSV hue within 18 deg of red, saturation
+    >= 0.45, value >= 0.3 (the test's rule for the looks' colours)."""
+    h, s, v = rgb_to_hsv(c)
+    dh = np.minimum(h, 360 - h)
+    red = (dh < 18) & (s >= 0.45) & (v >= 0.3)
+    if a is not None:
+        m = a >= 0.5
+        return float(red[m].mean()) if m.any() else 0.0
+    return float(red.mean())
+
+
+def unred(c, to):
+    """Saturated reds (and the crimson-pinks MJ paints neon with) turn to hue `to`, keeping value and saturation."""
+    h, s, v = rgb_to_hsv(c)
+    dh = (h + 180) % 360 - 180  # -180..180, red at 0
+    w = (1 - smooth(22, 40, np.abs(dh))) * smooth(0.18, 0.4, s) * smooth(0.08, 0.22, v)
+    diff = (to - h + 540) % 360 - 180
+    h2 = h + w * diff
+    return hsv_to_rgb(h2, s, v)
+
+
+def ramp_at(ramp, t):
+    stops = np.stack([hexrgb(h) for h in ramp])
+    x = np.clip(t, 0, 1) * (len(ramp) - 1)
+    i = np.minimum(len(ramp) - 2, np.floor(x).astype(np.int32))
+    k = (x - i)[..., None]
+    return stops[i] * (1 - k) + stops[i + 1] * k
+
+
+def grade(c, layer, district):
+    spec = dict(FAR if layer == 'far' else MID)
+    key = KEYS[district]
+    spec.update({k: v for k, v in key[layer].items() if k not in ('ramp', 'air')})
+    ramp, air = key[layer]['ramp'], hexrgb(key[layer]['air'])
+    if key['red'] is not None:
+        c = unred(c, key['red'])
+    Y = luma(c)
+    mx, mn = c.max(-1), c.min(-1)
+    # accents: bright, saturated pixels (lit windows, neon, signal lamps, molten metal)
+    acc = smooth(0.18, 0.5, mx - mn) * smooth(0.3, 0.7, mx)
+    acc = acc[..., None]
+    t = Y ** spec['gamma']
+    Yc = spec['lo'] + (spec['hi'] - spec['lo']) * t
+    tint = ramp_at(ramp, t)
+    tint = tint * (Yc / np.maximum(luma(tint), 1e-4))[..., None]
+    kept = c * (Yc / np.maximum(Y, 1e-4))[..., None]
+    base = kept * (1 - spec['mapK']) + tint * spec['mapK']
+    # accents keep their own value and colour (scaled into the layer's ceiling a little), taking a touch of the key
+    accv = c * (0.82 if layer == 'mid' else 0.9)
+    acct = ramp_at(ramp, np.clip(Y, 0, 1)) * (Y / np.maximum(luma(ramp_at(ramp, np.clip(Y, 0, 1))), 1e-4))[..., None]
+    accent = accv * (1 - spec['mapAcc']) + np.clip(acct, 0, 1) * spec['mapAcc']
+    out = base * (1 - acc * spec['keep']) + accent * (acc * spec['keep'])
+    # saturation around luma
+    L = luma(out)[..., None]
+    out = L + (out - L) * spec['sat']
+    # the layer's air (aerial perspective), lighter on what is already light so the glow lifts out of the haze
+    out = out * (1 - spec['airK']) + air * spec['airK'] * (1 - 0.5 * acc)
+    out = np.clip(out, 0, 1)
+    if key['red'] is not None:
+        out = unred(out, key['red'])  # the air or ramp mix may push a lamp back toward red
+    return np.clip(out, 0, 1)
+
+
+def upscale(rgb, h):
+    im = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8))
+    w = round(im.width * h / im.height)
+    im = im.resize((w, h), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=1.6, percent=60, threshold=2))
+    return np.asarray(im, dtype=np.float32) / 255.0
+
+
+def far_source(src, spec):
+    rgb = load(os.path.join(src, spec['far']))
+    if spec.get('upscale') and rgb.shape[0] < H:
+        rgb = upscale(rgb, H)
+    if 'paste' in spec:
+        # the dead god (mj 04) over the far city, hazed into its air so he sits behind the skyline's glow
+        scale, gx, gy, haze = spec['paste']
+        god = load(os.path.join(src, 'astra/god.png'))
+        crgb, a = chroma(god)
+        gh, gw = round(god.shape[0] * scale * 1.6), round(god.shape[1] * scale * 1.6)
+        pm = np.concatenate([crgb * a[..., None], a[..., None]], -1)
+        chans = [np.asarray(Image.fromarray(pm[..., k].astype(np.float32), 'F').resize((gw, gh), Image.LANCZOS)) for k in range(4)]
+        pm = np.clip(np.stack(chans, -1), 0, 1)
+        # the god's own chest sits about (0.62, 0.38) of its sheet: put it at (gx, gy) of the plate
+        ox, oy = round(gx * rgb.shape[1] - 0.62 * gw), round(gy * rgb.shape[0] - 0.38 * gh)
+        sky = rgb[: rgb.shape[0] // 3].reshape(-1, 3).mean(0)
+        y0, y1 = max(0, oy), min(rgb.shape[0], oy + gh)
+        x0, x1 = max(0, ox), min(rgb.shape[1], ox + gw)
+        p = pm[y0 - oy:y1 - oy, x0 - ox:x1 - ox]
+        al = p[..., 3:4] * 0.92
+        col = p[..., :3] / np.maximum(p[..., 3:4], 1e-4)
+        col = col * (1 - haze) + sky * haze
+        rgb[y0:y1, x0:x1] = rgb[y0:y1, x0:x1] * (1 - al) + col * al
+    return rgb
+
+
+def mid_source(src, spec):
+    rgb = load(os.path.join(src, spec['mid']))
+    if spec.get('upscale') and rgb.shape[0] < H:
+        rgb = upscale(rgb, H)
+    if not has_chroma(rgb):
+        return rgb, None
+    crgb, a = chroma(rgb)
+    # soft but tight edge: no green fringe, no lone speckles from the key
+    a = smooth(0.25, 0.75, a)
+    return crgb, a
+
+
+def save(path, rgb, a=None):
+    arr = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
+    if a is not None:
+        al = (np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)
+        arr = np.concatenate([arr, al[..., None]], -1)
+        arr[al == 0, :3] = 0
+        Image.fromarray(arr, 'RGBA').save(path, 'WEBP', quality=QUALITY, method=6, alpha_quality=80, exact=False)
+    else:
+        Image.fromarray(arr, 'RGB').save(path, 'WEBP', quality=QUALITY, method=6)
+    return os.path.getsize(path)
+
+
+def hexof(c):
+    return '#%02x%02x%02x' % tuple(int(round(float(v) * 255)) for v in np.clip(c, 0, 1))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--src', default=os.path.join(ROOT, 'dev/art-lab/studies/ripcord/v4/paint'))
+    ap.add_argument('--out', default=os.path.join(ROOT, 'src/games/ripcord/render/paint/art/hi'))
+    ap.add_argument('--preview', default=None, help='also write a PNG per plate and a far+mid composite here')
+    ap.add_argument('--only', default=None, help='comma list of districts')
+    o = ap.parse_args()
+    os.makedirs(o.out, exist_ok=True)
+    only = set(o.only.split(',')) if o.only else None
+    manifest = {'h': H, 'plates': {}}
+    mpath = os.path.join(o.out, 'hi.json')
+    if only and os.path.exists(mpath):
+        with open(mpath) as f:
+            manifest = json.load(f)
+    total = 0
+    cache = {}
+    for name, district in PAIRS:
+        if only and district not in only:
+            continue
+        spec = SETS[name]
+        if name not in cache:
+            cache[name] = (far_source(o.src, spec), mid_source(o.src, spec))
+        far_rgb, (mid_rgb, mid_a) = cache[name]
+        far = grade(far_rgb, 'far', district)
+        mid = grade(mid_rgb, 'mid', district)
+        fkey, mkey = f'far-{name}-{district}', f'mid-{name}-{district}'
+        fs = save(os.path.join(o.out, fkey + '.webp'), far)
+        ms = save(os.path.join(o.out, mkey + '.webp'), mid, mid_a)
+        total += fs + ms
+        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(far), 5), 'bytes': fs}
+        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'red': round(red_share(mid, mid_a), 5), 'bytes': ms}
+        if mid_a is not None:
+            rows = np.where((mid_a >= 0.5).any(1))[0]
+            meta_m['top'] = int(rows[0]) if len(rows) else 0
+            foot = mid_a[-24:] >= 0.5
+            meta_m['base'] = hexof(mid[-24:][foot].mean(0) if foot.any() else mid[-24:].reshape(-1, 3).mean(0))
+        else:
+            meta_m['base'] = hexof(mid[-6:].reshape(-1, 3).mean(0))
+        manifest['plates'][fkey] = meta_f
+        manifest['plates'][mkey] = meta_m
+        print(f'  {district:9s} far {fs / 1024:5.0f} KiB red {meta_f["red"]:.4f}   mid {ms / 1024:5.0f} KiB red {meta_m["red"]:.4f}')
+        if o.preview:
+            os.makedirs(o.preview, exist_ok=True)
+            comp = far.copy()
+            if mid_a is not None:
+                # mid plate over the lower part of the far plate, as the painter stacks them (roughly)
+                mh = round(H * 0.82)
+                mw = round(mid.shape[1] * mh / mid.shape[0])
+                mi = np.asarray(Image.fromarray((np.concatenate([mid, mid_a[..., None]], -1) * 255).astype(np.uint8), 'RGBA').resize((mw, mh), Image.LANCZOS), dtype=np.float32) / 255
+                y0 = H - mh + round(H * 0.12)
+                sub = mi[: H - y0, : comp.shape[1]]
+                al = sub[..., 3:4]
+                comp[y0:y0 + sub.shape[0], : sub.shape[1]] = comp[y0:y0 + sub.shape[0], : sub.shape[1]] * (1 - al) + sub[..., :3] * al
+            Image.fromarray((comp * 255).astype(np.uint8)).save(os.path.join(o.preview, f'{district}.jpg'), quality=88)
+    with open(mpath, 'w') as f:
+        json.dump(manifest, f, indent=1)
+    allb = sum(p['bytes'] for p in manifest['plates'].values())
+    print(f'hi-res plates: {allb / 1024:.0f} KiB in {o.out} (this run {total / 1024:.0f} KiB)')
+
+
+if __name__ == '__main__':
+    main()

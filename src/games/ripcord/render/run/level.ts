@@ -12,6 +12,8 @@ import { topAt } from './physics';
 export const CHUNK = 28;
 /** Height between tiers (u). One jump climbs a tier; walls and double jumps climb two. */
 export const TIER = 1.8;
+/** A route top longer than this (u) gets a high line over it (v5b's wide camera would show it as bare floor). */
+const WIDE_RUN = 7.5;
 
 export type LevelStage = { index: number; theme: SetPieceId; boss?: string };
 export type Grammar = 'yard' | 'roofs' | 'train' | 'market' | 'foundry' | 'cathedral' | 'ferry' | 'ossuary' | 'viaduct' | 'arena';
@@ -609,6 +611,26 @@ export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChun
         if (s.bottom > F + 0.01) s.bottom += dy;
       }
     }
+  }
+  // v5b (the camera shows ~16 u): no long bare stretch in view. A route top over WIDE_RUN u with open air over it
+  // gets a high line over part of it (the speedrunner's line, a climb and a leap down), longest first.
+  const open = (a: number, z: number, lo: number, self: Solid) =>
+    !b.solids.some((q) => q !== self && q.x1 > a && q.x0 < z && Math.max(q.top, q.topR ?? q.top) > lo && q.bottom < lo + TIER * 2.6);
+  // (not in a boss arena: its floating ledges are the fight's stage)
+  const bare = kit === KITS.arena ? [] : b.solids
+    .filter((q) => q.topR === undefined && q.x1 - q.x0 > WIDE_RUN && q.top > F + 0.5)
+    .sort((p, q) => q.x1 - q.x0 - (p.x1 - p.x0));
+  for (const q of bare.slice(0, 2)) {
+    const len = b.r(3.2, 5),
+      up = TIER * b.r(1.1, 1.35);
+    // (wherever along it the air is open: crates, pillars and other lines keep their room, and the first 3 u stay
+    // clear for landings off a leap into the top)
+    const fits: number[] = [];
+    for (let x = q.x0 + 3.2; x + len <= q.x1 - 1.6; x += 0.8) if (open(x - 1.6, x + len + 1.6, q.top + 0.05, q)) fits.push(x);
+    const pick = b.r(0, 1);
+    if (!fits.length) continue;
+    const lx0 = fits[Math.min(fits.length - 1, Math.floor(pick * fits.length))];
+    b.add(kit.alt, lx0, lx0 + len, q.top + up, q.top + up - 0.5);
   }
   // Dressing: lights and banners on the route; chains over chasms get a light.
   const route = b.solids.filter((s) => s.top > F + 0.5);

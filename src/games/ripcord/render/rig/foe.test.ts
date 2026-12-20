@@ -5,7 +5,7 @@ import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
-import { bossHitMode, bossPoseOf } from './foeBoss';
+import { bossHitMode, bossPoseOf, tintFrames } from './foeBoss';
 import type { BossView } from '../../sim/boss';
 
 const solids: Solid[] = [
@@ -448,5 +448,8 @@ describe('boss hit modes', () => {
     // a known flash clock wins: frozen show clock, real time moved on
     expect(bossHitMode({ hitS: 0, flashS: 0.2 }, 1)).toBe('edge');
     expect(bossHitMode({ hitS: 0, flashS: -1 }, 0)).toBe('plain');
+    // a frozen show clock (hitS held at 0): only the first drawn frame of the blow is the tint
+    const seq = [0, 0, 0, 0.1, 0].map((h) => bossHitMode({ hitS: h, flashS: -1 }, 1, tintFrames('t', h)));
+    expect(seq).toEqual(['tint', 'edge', 'edge', 'edge', 'tint']); // a new blow (hitS fell back) tints again
   });
 });

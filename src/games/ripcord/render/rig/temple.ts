@@ -11,7 +11,7 @@
 // Drawn at the origin (its feet's anchor), y down, `u` art px per world unit, the cutout facing +x (`facing` flips it).
 import { drawFx } from './fxAtlas';
 import { artBit, artSprite, type Sprite } from './foeSprites';
-import { bossHitMode } from './foeBoss';
+import { bossHitMode, tintFrames } from './foeBoss';
 import type { ArtMode } from './foeArt';
 
 type G = CanvasRenderingContext2D;
@@ -315,7 +315,7 @@ function gibs(g: G, u: number, ox: number, oy: number, s: number, seed: number, 
 export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   const state = stateOf(l);
   const mt = (l.motion ?? motion) * motion;
-  const mode: ArtMode = l.hitS !== undefined ? bossHitMode({ hitS: l.hitS, flashS: l.flashS }, mt) : 'plain';
+  const mode: ArtMode = l.hitS !== undefined ? bossHitMode({ hitS: l.hitS, flashS: l.flashS }, mt, tintFrames('temple', l.hitS)) : 'plain';
   const lostFlash = l.lost !== undefined && l.lost >= 0 && l.lost < 0.05 && mt > 0;
   const spr = artSprite(`temple-${state}`, u, lostFlash ? 'tint' : mode) ?? artSprite('temple-1', u, mode);
   if (!spr) return;

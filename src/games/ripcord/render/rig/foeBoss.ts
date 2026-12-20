@@ -90,14 +90,26 @@ function attackOf(v: BossView, t: number): { attack?: { kind: string; s: number;
 
 let hitMemo = { at: -1, clock: 0, t0: 0 };
 /** The hit frame and hold modes: one lighter frame inside a white outline, then a pale outline through the hold.
- *  `flashS` < 0 means unknown (the renderer feeds only the director's `hitS`): then the show clock alone times the
- *  tint, so it never sticks (v5b #8: with flashS -1 the Broker drew bleached for the whole 1.8 s of a flurry). */
-export function bossHitMode(p: Pick<BossPose, 'hitS' | 'flashS'>, m = motion): ArtMode {
+ *  `flashS` < 0 means unknown (the renderer feeds only the director's `hitS`): then the tint lasts one DRAWN frame per
+ *  blow (`tintFrames`), so neither a flurry (v5b #8: the Broker bleached for 1.8 s) nor a frozen show clock (the
+ *  Afterimage's hold, v6: the Temple bleached through the freeze) can stretch it. */
+export function bossHitMode(p: Pick<BossPose, 'hitS' | 'flashS'>, m = motion, drawn = 0): ArtMode {
   if (m <= 0 || p.hitS < 0) return 'plain';
-  const f = p.flashS !== undefined && p.flashS >= 0 ? p.flashS : p.hitS;
-  return f < 0.034 ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
+  const tint = p.flashS !== undefined && p.flashS >= 0 ? p.flashS < 0.034 : p.hitS < 0.034 && drawn <= 1;
+  return tint ? 'tint' : p.hitS < 0.2 ? 'edge' : 'plain';
 }
-const hitMode = (p: BossPose) => bossHitMode(p);
+/** Frames drawn since the latest blow per body (a blow = `hitS` falling back): renderer-side, one call per frame. */
+const tintMemo = new Map<string, { h: number; n: number }>();
+export function tintFrames(key: string, hitS: number): number {
+  const m = tintMemo.get(key);
+  if (!m || hitS < m.h - 1e-6 || hitS < 0) {
+    tintMemo.set(key, { h: hitS, n: 1 });
+    return 1;
+  }
+  m.h = hitS;
+  return ++m.n;
+}
+const hitMode = (p: BossPose, key: string) => bossHitMode(p, motion, tintFrames(key, p.hitS));
 
 const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const hash = (n: number) => {
@@ -215,7 +227,7 @@ function eliteFlavour(g: G, look: BossLook, s: number, x: number, y: number, u: 
 function elite(g: G, look: BossLook, p: BossPose, u: number) {
   const d = p.dying;
   if (d > 2.4) return;
-  const spr = artSprite(look, u, hitMode(p))!;
+  const spr = artSprite(look, u, hitMode(p, look))!;
   g.scale(p.facing === 1 ? 1 : -1, 1);
   if (d >= 0) {
     // cleaved on the diagonal: the top slides off and spins, the legs buckle

@@ -8,7 +8,7 @@ import type { LevelChunk, RunFrame, Stage } from '../run/types';
 import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmStep } from './art';
 import { Backdrop, type PlateHook } from './back';
-import { disposeHi, drawHi, hiOf, loadHi, prefetchAll, releaseHi } from './hires';
+import { disposeHi, drawHi, hiOf, horizonOf, loadHi, prefetchAll, releaseHi, type Horizon } from './hires';
 import { Atmosphere } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
@@ -110,7 +110,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let want: Scene | null = null,
     wantSince = 0;
   /** What under() draws: the last back()'s scenes, crossfade and camera. */
-  let hiFrame: { camX: number; camY: number; progress: number; t: number; k: number } | null = null;
+  let hiFrame: { camX: number; camY: number; progress: number; t: number; k: number; hz: Horizon } | null = null;
   /** Rite's Afterimage sky (pixels) belongs between the far plate and the mid skyline, so the hi-res pass draws it
    *  from a stage-sized layer, handed to Rite through a proxy that notes whether anything was drawn (an idle hook
    *  costs no clear and no blit). `gradeC` holds the stage's alpha for its colour grade. */
@@ -339,9 +339,9 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const f = hiFrame;
       if (!stage || !scene || !f) return;
       const ph = playH(stage);
-      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, f.t, m, 1, null);
+      if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, f.t, m, 1, null, f.hz);
       const sky = skyDirty ? skyC : null;
-      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky);
+      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky, f.hz);
     },
     setMotion(v) {
       m = v;
@@ -405,22 +405,24 @@ export function createPainter(opts: PainterOptions = {}): Painter {
           if (depth === 'wall') plate(pg, depth, open);
         };
       } else skyDirty = false;
-      hiFrame = { camX: v.cx - v.ox, camY: v.oy - v.cy, progress, t, k };
+      // Camera's framing seam (RunFrame.framing): where the city band's foot and the floor line sit this frame
+      const horizon = horizonOf(playH(stage), frame.framing);
+      hiFrame = { camX: v.cx - v.ox, camY: v.oy - v.cy, progress, t, k, hz: horizon };
       if (prev) {
         // the stage's part of the two backdrops (near silhouettes, or the flat sky while plates decode) crossfades
         fade = layer(fade, stage);
         const fg = fade.getContext('2d')!;
         fg.imageSmoothingEnabled = false;
         fg.clearRect(0, 0, stage.w, stage.h);
-        prevBackdrop.draw(fg, stage, v, prev, progress, t, m, undefined, !!hiOf(prev.set, prev.district));
+        prevBackdrop.draw(fg, stage, v, prev, progress, t, m, undefined, !!hiOf(prev.set, prev.district), horizon);
         g.globalAlpha = 1 - k;
         g.drawImage(fade, 0, 0);
         fg.clearRect(0, 0, stage.w, stage.h);
-        backdrop.draw(fg, stage, v, scene, progress, t, m, hook, hi);
+        backdrop.draw(fg, stage, v, scene, progress, t, m, hook, hi, horizon);
         g.globalAlpha = k;
         g.drawImage(fade, 0, 0);
         g.globalAlpha = 1;
-      } else backdrop.draw(g, stage, v, scene, progress, t, m, hook, hi);
+      } else backdrop.draw(g, stage, v, scene, progress, t, m, hook, hi, horizon);
       const bandKey = scene.set === 'heart' ? 'cathedral' : scene.district;
       drawLevel(g, v, frame, s, (solids) => {
         atmos.shafts(g, stage!, v, visible, t, m);

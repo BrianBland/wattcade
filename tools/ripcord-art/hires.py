@@ -34,7 +34,7 @@ from PIL import Image, ImageFilter
 from key import chroma, has_chroma, load
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-QUALITY = 82
+QUALITY = 78
 # Shipped plate height (px): the sources' own 1120 (the Grok scrapyard is upscaled to it). The renderer scales them
 # to the device (~1.1x at DPR 1.5, up to ~1.9x for a grown far plate at DPR 2).
 H = 1120
@@ -60,49 +60,58 @@ PAIRS = [
     ('roofs', 'daybreak'),
 ]
 
-# The grade per depth: value range [lo, hi] and curve for neutral tones, how much of the key ramp they take (mapK),
-# how much bright saturated accents keep of their own colour (keep) and take of the ramp (mapAcc), saturation, the
-# air (aerial perspective) and how much of it the layer sits in.
-FAR = dict(lo=0.05, hi=0.62, gamma=1.1, mapK=0.6, keep=0.85, mapAcc=0.25, sat=0.88, airK=0.18)
-MID = dict(lo=0.015, hi=0.42, gamma=1.12, mapK=0.5, keep=1.0, mapAcc=0.12, sat=1.05, airK=0.08)
-
+# The grade per depth (v5b, "loosen the grade and haze"). Neutral tones take the district's key (a gradient map by
+# value, `mapK`); anything with its own colour keeps it (`keepSat`: warm sky against cyan and magenta neon, lantern
+# light against teal), so the key is the plate's dominant tone, never its only one. Far plates are de-hazed
+# (`dehaze`: a dark-channel haze estimate, so the fogged MJ splits get their silhouettes back) and keep a lit,
+# detailed value range; mid plates sit a step darker so the actor tier reads in front. Depth comes from value and
+# silhouette, so the air (`airK`) is a whisper.
+FAR = dict(lo=0.03, hi=0.78, gamma=1.0, mapK=0.42, keepSat=0.85, sat=1.08, airK=0.04, dehaze=0.7, local=0.35)
+MID = dict(lo=0.012, hi=0.66, gamma=1.08, mapK=0.36, keepSat=0.95, sat=1.1, airK=0.0, dehaze=0.0, local=0.25)
 # District keys: the ramp (dark -> light), the air, the hue saturated reds turn to (None keeps red: the Heart only).
 # Dominants per the brief: Antenna Roofs teal, Maglev steel-blue/cyan, Night Market magenta, Bone Foundry sodium
 # orange, Scrapyard rust, the Heart crimson/violet, Daybreak pale dawn.
 KEYS = {
+    # Antenna Roofs (MJ 01): teal rain in the shadows, the warm smog sky and the cyan/magenta neon kept
     'bellyard': {
         'far': {'ramp': ['#06100f', '#123032', '#24524f', '#4b7c74', '#8cb4a4', '#d0e6d4'], 'air': '#5c948a'},
         'mid': {'ramp': ['#030908', '#0a1d1e', '#163636', '#2a5450', '#4e7a70'], 'air': '#123230'},
         'red': 34,
     },
+    # Maglev Kennels (MJ 15): steel-blue city, cyan signal strips; its red neon turns amber (the warm complement)
     'kennel': {
-        'far': {'ramp': ['#050a16', '#0f1f3c', '#1f3c64', '#3e6690', '#84aed0', '#d0e4f2'], 'air': '#3e6494', 'hi': 0.55, 'gamma': 1.25},
+        'far': {'ramp': ['#050a16', '#0f1f3c', '#1f3c64', '#3e6690', '#84aed0', '#d0e4f2'], 'air': '#3e6494', 'hi': 0.7, 'sat': 0.95, 'mapK': 0.36},
         'mid': {'ramp': ['#03060f', '#0b1830', '#183052', '#2e5480', '#5480aa'], 'air': '#142844'},
-        'red': 192,
+        'red': 34,
     },
+    # Night Market (MJ 07): violet-magenta dark, hot pink neon (its reds), amber lanterns and teal lamps kept
     'market': {
-        'far': {'ramp': ['#0e040c', '#2a0a26', '#4c1642', '#782c66', '#b85c96', '#f0acd2'], 'air': '#5a2254', 'sat': 0.8, 'hi': 0.55},
-        'mid': {'ramp': ['#0c030c', '#240822', '#441440', '#6c2464', '#98508c'], 'air': '#300e2c'},
-        'red': 318,
+        'far': {'ramp': ['#0a050e', '#1e0c26', '#3a1644', '#5e2a66', '#946096', '#d8b0d4'], 'air': '#3a1e48', 'mapK': 0.3, 'sat': 0.9, 'hi': 0.7},
+        'mid': {'ramp': ['#0a040c', '#1e0a20', '#38143a', '#58245a', '#80507e'], 'air': '#300e2c', 'mapK': 0.42, 'sat': 0.95},
+        'red': 326,
     },
+    # Bone Foundry (MJ 16): sodium orange glow, grey-brown smoke, the teal ceiling lamps kept
     'foundry': {
-        'far': {'ramp': ['#080402', '#1e0f08', '#40200c', '#7a3e12', '#d07c28', '#ffc870'], 'air': '#6a3814', 'hi': 0.52, 'gamma': 1.3},
+        'far': {'ramp': ['#080504', '#1c120c', '#382418', '#5e4030', '#9a7458', '#e0c4a0'], 'air': '#6a3814', 'mapK': 0.5, 'sat': 0.85, 'hi': 0.72},
         'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
-        'red': 28,
+        'red': 26,
     },
+    # Scrapyard (Grok, no MJ yet): rust and khaki under a dusky sky, teal lamps kept
     'ossuary': {
-        'far': {'ramp': ['#0a0806', '#221a12', '#44321f', '#6e5232', '#a88458', '#dcc8a0'], 'air': '#7a6044', 'sat': 0.9},
+        'far': {'ramp': ['#0a0806', '#221a12', '#44321f', '#6e5232', '#a88458', '#dcc8a0'], 'air': '#7a6044', 'sat': 0.8, 'hi': 0.72},
         'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016'},
         'red': 30,
     },
+    # The Heart (MJ 17): dark violet hall, crimson flesh-light (the one district that keeps red), teal accents
     'cathedral': {
-        'far': {'ramp': ['#08030c', '#1c0826', '#36103c', '#5a1a4a', '#963660', '#e898b0'], 'air': '#4a1a54', 'gamma': 1.3, 'hi': 0.52, 'sat': 0.8},
+        'far': {'ramp': ['#07030c', '#180826', '#2e0e3a', '#4a1848', '#7a3058', '#c87894'], 'air': '#3a1444', 'dehaze': 0.45, 'hi': 0.46, 'mapK': 0.62, 'sat': 0.72, 'gamma': 1.25, 'keepSat': 0.45, 'glow': 0.25},
         'mid': {'ramp': ['#080209', '#1e0718', '#3a0c2a', '#5a163a', '#843050'], 'air': '#2a0c30'},
         'red': None,
     },
+    # Daybreak: the roofs at a pale smog dawn
     'daybreak': {
-        'far': {'ramp': ['#2c2634', '#5c4c5e', '#a47e7c', '#e2b28c', '#ffdcac', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.1, 'hi': 0.88},
-        'mid': {'ramp': ['#16181e', '#2a2e36', '#464a4e', '#6c6c66', '#948e7c'], 'air': '#4a4c4c', 'lo': 0.04, 'hi': 0.46},
+        'far': {'ramp': ['#2c2634', '#5c4c5e', '#a47e7c', '#e2b28c', '#ffdcac', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.12, 'hi': 0.94, 'dehaze': 0.25, 'mapK': 0.6, 'sat': 0.85, 'airK': 0.14, 'gamma': 0.9},
+        'mid': {'ramp': ['#16181e', '#2a2e36', '#464a4e', '#6c6c66', '#948e7c'], 'air': '#4a4c4c', 'lo': 0.04, 'hi': 0.62, 'mapK': 0.5, 'airK': 0.1},
         'red': 36,
     },
 }
@@ -162,13 +171,72 @@ def red_share(c, a=None):
 
 
 def unred(c, to):
-    """Saturated reds (and the crimson-pinks MJ paints neon with) turn to hue `to`, keeping value and saturation."""
+    """Only saturated red turns to hue `to` (keeping value and saturation): the hue band paint.test.ts calls red, with
+    a soft edge, so magenta and pink neon (MJ's 320-340 deg) and amber (30-45) keep their own colour."""
     h, s, v = rgb_to_hsv(c)
     dh = (h + 180) % 360 - 180  # -180..180, red at 0
-    w = (1 - smooth(22, 40, np.abs(dh))) * smooth(0.18, 0.4, s) * smooth(0.08, 0.22, v)
+    w = (1 - smooth(19, 27, np.abs(dh))) * smooth(0.3, 0.45, s) * smooth(0.12, 0.28, v)
     diff = (to - h + 540) % 360 - 180
     h2 = h + w * diff
     return hsv_to_rgb(h2, s, v)
+
+
+def box(a, r):
+    """Box blur of a 2-D array with radius r (separable cumulative sums; edges clamp)."""
+    if r < 1:
+        return a
+    out = a
+    for ax in (0, 1):
+        n = out.shape[ax]
+        pad = [(0, 0), (0, 0)]
+        pad[ax] = (r + 1, r)
+        cs = np.cumsum(np.pad(out, pad, mode='edge'), axis=ax)
+        hi = np.take(cs, np.arange(2 * r + 1, 2 * r + 1 + n), axis=ax)
+        lo = np.take(cs, np.arange(0, n), axis=ax)
+        out = (hi - lo) / (2 * r + 1)
+    return out
+
+
+def dehaze(c, k, a=None):
+    """Lift the MJ splits' fog (dark-channel prior): the haze colour is the brightest low-detail sky, the transmission
+    comes from a local min of the dark channel; k (0..1) is how much of the fog to take out. Sky stays sky (t is
+    floored), silhouettes and lit windows come back."""
+    if k <= 0:
+        return c
+    dark = c.min(-1)
+    # local min ~ erode: a cheap stand-in with a small box of the dark channel, biased low
+    loc = np.minimum(dark, box(dark, 6))
+    m = loc if a is None else np.where(a >= 0.5, loc, np.nan)
+    thr = np.nanpercentile(m, 99.5)
+    sel = (loc >= thr) if a is None else ((loc >= thr) & (a >= 0.5))
+    A = c[sel].mean(0) if sel.any() else c.reshape(-1, 3).mean(0)
+    A = np.maximum(A, 0.2)
+    t = 1 - k * box(loc / A.max(), 12)
+    t = np.clip(t, 0.45, 1)
+    # on luma, then the pixel scaled to it: a per-channel lift clips dark silhouettes in a warm haze to pure blue
+    Y, Ay = luma(c), float(luma(A))
+    Yj = np.clip((Y - Ay) / t + Ay, 0, 1)
+    out = c * (Yj / np.maximum(Y, 1e-4))[..., None]
+    # take the haze's tint out of what was fogged, in proportion to the fog lifted
+    out = out - (A - Ay)[None, None, :] * (1 - t)[..., None] * 0.25
+    return np.clip(out, 0, 1)
+
+
+def local_contrast(c, k, r=28):
+    """Large-radius unsharp mask on luma (local contrast: silhouettes separate from what is behind them)."""
+    if k <= 0:
+        return c
+    Y = luma(c)
+    d = Y - box(Y, r)
+    return np.clip(c + (k * d)[..., None], 0, 1)
+
+
+def levels(c, a=None, lo_p=0.6, hi_p=99.7):
+    """Stretch the plate's own black and white points (MJ splits come out milky)."""
+    Y = luma(c)
+    v = Y[a >= 0.5] if a is not None else Y
+    lo, hi = np.percentile(v, lo_p), np.percentile(v, hi_p)
+    return np.clip((c - lo) / max(1e-3, hi - lo), 0, 1)
 
 
 def ramp_at(ramp, t):
@@ -179,37 +247,41 @@ def ramp_at(ramp, t):
     return stops[i] * (1 - k) + stops[i + 1] * k
 
 
-def grade(c, layer, district):
+def grade(c, layer, district, a=None):
     spec = dict(FAR if layer == 'far' else MID)
     key = KEYS[district]
     spec.update({k: v for k, v in key[layer].items() if k not in ('ramp', 'air')})
     ramp, air = key[layer]['ramp'], hexrgb(key[layer]['air'])
+    c = dehaze(c, spec['dehaze'], a)
+    c = levels(c, a)
+    c = local_contrast(c, spec['local'])
     if key['red'] is not None:
         c = unred(c, key['red'])
     Y = luma(c)
     mx, mn = c.max(-1), c.min(-1)
-    # accents: bright, saturated pixels (lit windows, neon, signal lamps, molten metal)
-    acc = smooth(0.18, 0.5, mx - mn) * smooth(0.3, 0.7, mx)
-    acc = acc[..., None]
-    t = Y ** spec['gamma']
+    chroma_ = mx - mn
+    # own colour: anything saturated (warm sky, neon, lamps, molten metal), more so when it is bright
+    own = smooth(0.07, 0.28, chroma_) * (0.55 + 0.45 * smooth(0.15, 0.55, mx))
+    own = (own * spec['keepSat'])[..., None]
+    t = np.clip(Y, 0, 1) ** spec['gamma']
     Yc = spec['lo'] + (spec['hi'] - spec['lo']) * t
+    # neutrals: the key ramp at their value (a gradient map), blended over the painted colour
     tint = ramp_at(ramp, t)
     tint = tint * (Yc / np.maximum(luma(tint), 1e-4))[..., None]
     kept = c * (Yc / np.maximum(Y, 1e-4))[..., None]
-    base = kept * (1 - spec['mapK']) + tint * spec['mapK']
-    # accents keep their own value and colour (scaled into the layer's ceiling a little), taking a touch of the key
-    accv = c * (0.82 if layer == 'mid' else 0.9)
-    acct = ramp_at(ramp, np.clip(Y, 0, 1)) * (Y / np.maximum(luma(ramp_at(ramp, np.clip(Y, 0, 1))), 1e-4))[..., None]
-    accent = accv * (1 - spec['mapAcc']) + np.clip(acct, 0, 1) * spec['mapAcc']
-    out = base * (1 - acc * spec['keep']) + accent * (acc * spec['keep'])
-    # saturation around luma
+    neutral = kept * (1 - spec['mapK']) + tint * spec['mapK']
+    # coloured pixels keep their colour; bright ones keep their value too (the MJ glow), dim ones take the layer's
+    glow = (smooth(0.45, 0.85, mx) * spec.get('glow', 1.0))[..., None]
+    col = kept * (1 - glow) + c * glow
+    out = neutral * (1 - own) + col * own
+    # a touch of the key in the shadows of coloured pixels too (they sit in the same light)
+    out = out * (1 - 0.12 * own) + tint * (0.12 * own)
     L = luma(out)[..., None]
     out = L + (out - L) * spec['sat']
-    # the layer's air (aerial perspective), lighter on what is already light so the glow lifts out of the haze
-    out = out * (1 - spec['airK']) + air * spec['airK'] * (1 - 0.5 * acc)
+    out = out * (1 - spec['airK']) + air * spec['airK']
     out = np.clip(out, 0, 1)
     if key['red'] is not None:
-        out = unred(out, key['red'])  # the air or ramp mix may push a lamp back toward red
+        out = unred(out, key['red'])
     return np.clip(out, 0, 1)
 
 
@@ -235,13 +307,18 @@ def far_source(src, spec):
         pm = np.clip(np.stack(chans, -1), 0, 1)
         # the god's own chest sits about (0.62, 0.38) of its sheet: put it at (gx, gy) of the plate
         ox, oy = round(gx * rgb.shape[1] - 0.62 * gw), round(gy * rgb.shape[0] - 0.38 * gh)
-        sky = rgb[: rgb.shape[0] // 3].reshape(-1, 3).mean(0)
+        # the air at the god's height (the hall's smoke for the foundry, the sky for the maglev city)
+        sky = rgb[max(0, round((gy - 0.2) * rgb.shape[0])): round((gy + 0.1) * rgb.shape[0])].reshape(-1, 3).mean(0) if 'under' in spec else rgb[: rgb.shape[0] // 3].reshape(-1, 3).mean(0)
         y0, y1 = max(0, oy), min(rgb.shape[0], oy + gh)
         x0, x1 = max(0, ox), min(rgb.shape[1], ox + gw)
         p = pm[y0 - oy:y1 - oy, x0 - ox:x1 - ox]
         al = p[..., 3:4] * 0.92
         col = p[..., :3] / np.maximum(p[..., 3:4], 1e-4)
         col = col * (1 - haze) + sky * haze
+        if 'under' in spec:
+            # furnace light from below: the carcass's lower half takes the floor's glow
+            yy = np.linspace(0, 1, gh)[y0 - oy:y1 - oy, None, None]
+            col = col + hexrgb(spec['under']) * smooth(0.35, 1.0, yy) * 0.35 * (0.3 + col)
         rgb[y0:y1, x0:x1] = rgb[y0:y1, x0:x1] * (1 - al) + col * al
     return rgb
 
@@ -268,6 +345,33 @@ def save(path, rgb, a=None):
     else:
         Image.fromarray(arr, 'RGB').save(path, 'WEBP', quality=QUALITY, method=6)
     return os.path.getsize(path)
+
+
+def red_mask(c, a=None):
+    h, s, v = rgb_to_hsv(c)
+    dh = np.minimum(h, 360 - h)
+    m = (dh < 18) & (s >= 0.45) & (v >= 0.3)
+    return m if a is None else m & (a >= 0.5)
+
+
+def save_unred(path, rgb, a, to, tries=3):
+    """Save, then fix what the lossy file turns red: WebP's chroma subsampling averages neighbours, so a magenta sign
+    next to an amber lamp comes back red at their seam. Pixels the decoded file shows red (and their neighbours) are
+    desaturated toward their own luma in the source and the file saved again."""
+    size = save(path, rgb, a)
+    if to is None:
+        return size, rgb
+    rgb = rgb.copy()
+    for _ in range(tries):
+        im = np.asarray(Image.open(path).convert('RGBA' if a is not None else 'RGB'), dtype=np.float32) / 255
+        m = red_mask(im[..., :3], im[..., 3] if a is not None else None)
+        if m.mean() < 0.0004:
+            break
+        grow = box(m.astype(np.float32), 1) > 0
+        L = luma(rgb)[..., None]
+        rgb = np.where(grow[..., None], L + (rgb - L) * 0.45, rgb)
+        size = save(path, rgb, a)
+    return size, rgb
 
 
 def hexof(c):
@@ -298,13 +402,16 @@ def main():
             cache[name] = (far_source(o.src, spec), mid_source(o.src, spec))
         far_rgb, (mid_rgb, mid_a) = cache[name]
         far = grade(far_rgb, 'far', district)
-        mid = grade(mid_rgb, 'mid', district)
+        mid = grade(mid_rgb, 'mid', district, mid_a)
         fkey, mkey = f'far-{name}-{district}', f'mid-{name}-{district}'
-        fs = save(os.path.join(o.out, fkey + '.webp'), far)
-        ms = save(os.path.join(o.out, mkey + '.webp'), mid, mid_a)
+        fs, far = save_unred(os.path.join(o.out, fkey + '.webp'), far, None, KEYS[district]['red'])
+        ms, mid = save_unred(os.path.join(o.out, mkey + '.webp'), mid, mid_a, KEYS[district]['red'])
         total += fs + ms
-        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(far), 5), 'bytes': fs}
-        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'red': round(red_share(mid, mid_a), 5), 'bytes': ms}
+        # the red share is measured on the shipped (lossy, chroma-subsampled) files: WebP drifts hues near the line
+        fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255
+        ms_im = np.asarray(Image.open(os.path.join(o.out, mkey + '.webp')).convert('RGBA'), dtype=np.float32) / 255
+        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'bytes': fs}
+        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]
             meta_m['top'] = int(rows[0]) if len(rows) else 0

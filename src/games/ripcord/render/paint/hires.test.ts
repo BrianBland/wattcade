@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GOD_GROW, HI, farPlace, midPlace } from './hires';
+import { GOD_GROW, HI, VEIL, farPlace, horizonOf, midPlace } from './hires';
 import { stageSize, playH } from './stage';
 
 describe('hi-res plates', () => {
@@ -32,14 +32,33 @@ describe('hi-res plates', () => {
     }
   });
 
-  it('stands the mid city over the play area with its foot below it', () => {
-    const s = stageSize(1180, 820, 3, 92);
-    const ph = playH(s);
-    for (const [k, m] of Object.entries(HI.plates)) {
-      if (!k.startsWith('mid-')) continue;
-      const p = midPlace(m, ph, 0);
-      expect(p.bottom, k).toBeGreaterThan(ph);
-      expect(p.y0, k).toBeLessThan(ph * 0.3);
+  it('stands the mid city in the open part of the screen, its foot between the horizon and the floor (v5b)', () => {
+    for (const [w, h, px] of [[1180, 820, 2], [1180, 820, 3], [820, 1180, 2]] as const) {
+      const s = stageSize(w, h, px, 92);
+      const ph = playH(s);
+      for (const f of [undefined, { horizonY: ph * 0.32, groundY: ph * 0.66 }, { horizonY: ph * 0.45, groundY: ph * 0.76 }]) {
+        const hz = horizonOf(ph, f);
+        for (const [k, m] of Object.entries(HI.plates)) {
+          if (!k.startsWith('mid-')) continue;
+          const p = midPlace(m, ph, 0, hz);
+          expect(p.bottom, k).toBeGreaterThan(hz.horizon);
+          expect(p.bottom, k).toBeLessThan(hz.ground);
+          // the plate's roofs are in view (at most its top 22 %, mostly the keyed sky over them, is cut)
+          expect(p.y0, k).toBeGreaterThanOrEqual(-p.H * 0.22);
+          expect(p.H, k).toBeGreaterThanOrEqual(ph * 0.55 - 1e-6);
+        }
+      }
     }
+  });
+
+  it('takes Camera\'s framing when it has one', () => {
+    expect(horizonOf(300, { horizonY: 120, groundY: 210 })).toEqual({ horizon: 120, ground: 210 });
+    expect(horizonOf(300, null)).toEqual({ horizon: 120, ground: 213 });
+    // a horizon under the floor is held at the floor
+    expect(horizonOf(300, { horizonY: 250, groundY: 210 }).horizon).toBe(210);
+  });
+
+  it('keeps the haze a whisper (depth from value and silhouette, v5b)', () => {
+    expect(VEIL).toBeLessThanOrEqual(0.1);
   });
 });

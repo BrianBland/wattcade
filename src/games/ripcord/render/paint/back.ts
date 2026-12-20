@@ -11,7 +11,7 @@ import type { Scene } from './scenery';
 import { playH, type View } from './stage';
 import { CanvasCache, ctx2d, dither, makeCanvas, mod, type Canvas, type G } from './kit';
 import { fadeFill } from './light';
-import { HI, hashKey, midPlace, ray, strip } from './hires';
+import { HI, hashKey, horizonOf, midPlace, ray, strip, type Horizon } from './hires';
 
 /** A draw hook inside the parallax (see `Backdrop.draw`). `openSky`: the mid plate is a skyline with sky above it,
  *  not a solid wall (indoor sets, the foundry, the ossuary ferry). */
@@ -74,7 +74,7 @@ export class Backdrop {
    *  district whose plates are still decoding) the stage paints the look's sky as a fallback. `plate` draws at two
    *  depths: 'sky' between the far plate and the mid skyline (only here in the fallback; the painter gives Rite a
    *  layer for it in the hi-res pass), 'wall' just in front of the mid plate. */
-  draw(g: G, s: Stage, v: View, scene: Scene, _progress: number, t: number, m: number, plate?: PlateHook, hi = false) {
+  draw(g: G, s: Stage, v: View, scene: Scene, _progress: number, t: number, m: number, plate?: PlateHook, hi = false, hz: Horizon = horizonOf(playH(s))) {
     const ph = playH(s);
     const camX = v.cx - v.ox; // camera in art px
     const camY = v.oy - v.cy;
@@ -135,19 +135,21 @@ export class Backdrop {
     g.imageSmoothingEnabled = true;
     const mm = HI.plates['mid-' + scene.set + '-' + scene.district];
     if (mm) {
-      // a bank of the city's air at the mid plate's foot separates it from the near architecture (drawn under the
-      // near layer: destination-over keeps the silhouettes in front of it)
-      const mp = midPlace(mm, ph, camY);
+      // a thin bank of the city's air at the mid plate's foot separates it from the near architecture (drawn under
+      // the near layer: destination-over keeps the silhouettes in front of it). v5b: 0.12 (was 0.35)
+      const mp = midPlace(mm, ph, camY, hz);
       g.globalCompositeOperation = 'destination-over';
-      g.drawImage(strip(gradeOf(scene.district, 'mid').air, 0, 0.35), 0, mp.bottom - ph * 0.4, s.w, ph * 0.45);
+      g.drawImage(strip(gradeOf(scene.district, 'mid').air, 0, 0.12), 0, mp.bottom - ph * 0.3, s.w, ph * 0.32);
       g.globalCompositeOperation = 'source-over';
     }
-    // the drop into the dark under the level
-    g.drawImage(strip(look.abyss, 0, 0.85), 0, ph * 0.62, s.w, s.h - ph * 0.62);
+    // the drop into the dark under the level: from the floor line down, so the city above it stays clear
+    const dy = Math.round(hz.ground + ph * 0.02);
+    g.drawImage(strip(look.abyss, 0, 0.85), 0, dy, s.w, s.h - dy);
     // the foundry's molten floor glows up out of the dark
     if (look.hot && scene.district === 'foundry') {
       g.globalAlpha = t0Pulse(t, m);
-      g.drawImage(strip(look.hot[1], 0, 0.36), 0, ph * 0.72, s.w, s.h - ph * 0.72);
+      const gy = Math.round(hz.ground + ph * 0.04);
+      g.drawImage(strip(look.hot[1], 0, 0.36), 0, gy, s.w, s.h - gy);
     }
     g.restore();
   }

@@ -26,6 +26,8 @@ const urlOf = (key: string) => URLS[`./art/hi/${key}.webp`];
 export const GOD_GROW = 0.3;
 /** Keep at most this many districts' images decoded (the current, the one fading out, one ahead). */
 const KEEP = 3;
+/** The far plate's veil of air over the horizon (v5: 0.26). */
+export const VEIL = 0.07;
 
 type Pair = { far: HTMLImageElement; mid: HTMLImageElement };
 const loaded = new Map<string, Pair>();
@@ -280,24 +282,46 @@ const devOf = (g: G) => {
   return Math.hypot(t.a, t.b) || 1;
 };
 
+/** Run's camera framing as the plates use it (stage art px from the top): `horizon`, where the city band's foot
+ *  stands (Camera's `Framing.horizonY`, HORIZON_RISE above the floor, so the city shows above the play band instead
+ *  of behind the level strip), and `ground`, the settled floor line (`Framing.groundY`). Without a framing (the
+ *  world harness, tests) they sit at the wide camera's usual fractions of the play area. */
+export type Horizon = { horizon: number; ground: number };
+export const HORIZON_AT = 0.4;
+export const GROUND_AT = 0.71;
+export function horizonOf(ph: number, f?: { horizonY?: number; groundY?: number } | null): Horizon {
+  const ok = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
+  const ground = ok(f?.groundY) ? f!.groundY! : ph * GROUND_AT;
+  const horizon = ok(f?.horizonY) ? Math.min(f!.horizonY!, ground) : ph * HORIZON_AT;
+  return { horizon, ground };
+}
+
 /** Where the far plate sits on a stage (art px): size, top and scroll. Pure; exported for the test. */
-export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: number, parFar: number, progress: number) {
+export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: number, parFar: number, progress: number, hz: Horizon = horizonOf(ph)) {
   const grow = m.god ? 1 + GOD_GROW * Math.max(0, Math.min(1, progress)) : 1;
-  const H = s.h * (m.god ? 0.98 : 1.12) * grow;
+  const H = s.h * (m.god ? 0.98 : 1.06) * grow;
   const W = (m.w * H) / m.h;
   const [gx, gy] = m.god ?? [0.5, 0.5];
-  // the god sits high in the sky band, above the mid skyline; the plate's horizon colour fills below it
-  let y0 = m.god ? ph * 0.27 - gy * H : (s.h - H) / 2;
+  // the god sits high in the sky band, above the mid skyline; otherwise the plate's foot (its own horizon city)
+  // stands a little under the floor line, so its skyline shows over and between the mid city's towers; the plate's
+  // horizon colour fills below it
+  let y0 = m.god ? ph * 0.27 - gy * H : hz.ground + ph * 0.1 - H;
   y0 += camY * 0.035;
-  y0 = Math.min(0, m.god ? y0 : Math.max(s.h - H, y0));
+  y0 = Math.min(0, y0);
   return { W, H, y0, x: -camX * parFar - (gx * W - s.w * 0.62) };
 }
 
-/** Where the mid plate sits (art px): its height (~1.12 of the play area, MJ's towers rise most of the frame) and its
- *  foot, which rides a little with the camera's height. */
-export function midPlace(m: HiPlate, ph: number, camY: number) {
-  const H = ph * 1.12;
-  const bottom = ph * 1.25 + camY * 0.26;
+/** Where the mid plate sits (art px): the district's city whole, roofs to street, in the open part of the screen.
+ *  Its foot stands between the horizon and the floor (the play band darkens what is behind the actors) and it is as
+ *  tall as the room above that (0.55–0.95 of the play area), riding a little with the camera's height. */
+/** The mid plate's foot between the horizon (0) and the floor (1), and its height over the foot's screen y (> 1 lets
+ *  the keyed sky over its roofs run off the top). */
+export const MID_FOOT = 0.55;
+export const MID_TALL = 1.22;
+export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = horizonOf(ph)) {
+  const foot = hz.horizon + (hz.ground - hz.horizon) * MID_FOOT;
+  const H = Math.max(ph * 0.55, Math.min(ph * 0.95, foot * MID_TALL));
+  const bottom = foot + camY * 0.26;
   return { W: (m.w * H) / m.h, H, y0: bottom - H, bottom };
 }
 
@@ -316,6 +340,7 @@ export function drawHi(
   m: number,
   alpha: number,
   sky: Canvas | null,
+  hz: Horizon = horizonOf(ph),
 ): boolean {
   const pair = hiOf(scene.set, scene.district);
   const k = pairKey(scene.set, scene.district);
@@ -330,18 +355,18 @@ export function drawHi(
 
   // --- far: sky, horizon, the dead god ---
   {
-    const f = farPlace(fm, s, ph, camX, camY, scene.par.far, progress);
-    // the district's air over the horizon, a step lighter than the far air, baked into the scaled plate (it sits at
-    // a fixed height on the stage; the plate drifts only camY * 0.035 under it): the far city sits back behind a
-    // veil and the darker mid city in front of it separates from it (aerial perspective)
+    const f = farPlace(fm, s, ph, camX, camY, scene.par.far, progress, hz);
+    // a whisper of the district's air over the horizon, baked into the scaled plate (it sits at a fixed height on
+    // the stage; the plate drifts only camY * 0.035 under it). v5b: depth comes from value and silhouette (the far
+    // plate is lit and detailed, the mid city darker), not fog, so this is 0.07 where it was 0.26
     const fg = gradeOf(scene.district, 'far');
     const veil = fg.map ? mix(fg.air, fg.map[fg.map.length - 2], 0.3) : fg.air;
-    const vy = ph * 0.35 - f.y0;
+    const vy = hz.horizon - ph * 0.2 - f.y0;
     const im = scaledOf('far-' + k, pair.far, f.W, f.H, dev, veil, (cg) => {
       cg.imageSmoothingEnabled = true;
-      cg.drawImage(strip(veil, 0, 0.26), 0, vy, f.W, ph * 0.7);
+      cg.drawImage(strip(veil, 0, VEIL), 0, vy, f.W, ph * 0.7);
       if (vy + ph * 0.7 < f.H) {
-        cg.globalAlpha = 0.26;
+        cg.globalAlpha = VEIL;
         cg.fillStyle = veil;
         cg.fillRect(0, vy + ph * 0.7, f.W, f.H - vy - ph * 0.7);
       }
@@ -371,7 +396,7 @@ export function drawHi(
   }
 
   // --- mid: the district's city, walked ping-pong across the plate so landmarks come round irregularly ---
-  const mp = midPlace(mm, ph, camY);
+  const mp = midPlace(mm, ph, camY, hz);
   {
     const im = scaledOf('mid-' + k, pair.mid, mp.W, mp.H, dev);
     const sc = mp.H / mm.h;

@@ -59,23 +59,40 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   stage is transparent there (`createPixelStage` has alpha; `begin()` clears it).
 - **What stays in the stage**: the near layer, level, props, light, actors, fog, weather, foreground, the god rays
   (Heart and Daybreak: smooth stage-res beams under the near layer; scaled additive beams at device res cost ~20 ms a
-  frame under a 4x CPU throttle), plus the haze in
-  front of the mid city (its foot's air bank, drawn `destination-over` under the near layer; the drop into the dark;
-  the foundry glow) and the play band. Over the hi-res plates these are smooth translucent fills from 1-px strips
+  frame under a 4x CPU throttle), plus a little air in
+  front of the mid city (its foot's air bank at 0.12, drawn `destination-over` under the near layer; the drop into the
+  dark from the horizon down; the foundry glow) and the play band. Over the hi-res plates these are smooth translucent fills from 1-px strips
   (`strip()`), never dithered (a checker reads badly over a crisp city). The colour grade runs on the stage's own
   pixels only (soft-light, then cut back to the stage's alpha with `destination-in` from a copy), since soft-light
   would wash the transparent sky; the plates are graded offline.
 - **Art**: `tools/ripcord-art/hires.py` (uv) turns the gitignored study (`dev/art-lab/studies/ripcord/v4/paint/`:
   `astra/` mj 01 roofs + mj 04 god + mj 07 market, `astra2/` mj 15 maglev + mj 16 foundry + mj 17 heart, `grok/`
-  scrapyard) into `art/hi/{far,mid}-<set>-<district>.webp` + `hi.json` (1120 px tall, WebP q82, 1.58 MB for 14
-  plates). The grade is per (set, district), a hue and value grade, never a quantize: neutral tones take the key ramp,
-  bright saturated accents keep their own colour and value (the MJ glow), saturated reds turn to the district hue
-  except in the Heart, far plates get atmospheric value compression in the district air, mid plates sit darker. The
-  maglev far plate is astra2's kennel city with mj 04's god hazed into it. `hi.json` records each plate's red share
-  with paint.test.ts's rule; the test holds non-Heart plates under 0.2 %.
+  scrapyard) into `art/hi/{far,mid}-<set>-<district>.webp` + `hi.json` (1120 px tall, WebP q78, ~3 MB for 14
+  plates; each district loads only its pair, ~0.4 MB). The grade (v5b, "loosen the grade and haze") is per (set,
+  district), a hue and value grade, never a quantize: far plates are de-hazed first (a dark-channel haze estimate on
+  luma, so the fogged MJ splits get their silhouettes back), levels-stretched and given large-radius local contrast.
+  Then neutral tones take the district's key ramp (`mapK` ~0.36–0.6) and anything with its own colour keeps it
+  (`keepSat`): the warm smog sky against cyan and magenta neon on the Antenna Roofs, amber lanterns and teal lamps
+  in the Night Market, teal ceiling lamps over the Foundry's orange. The key is each plate's dominant tone, never its
+  only one. Only saturated red is remapped (hue within ~19° of red, soft edge to 27°, so magenta, pink and amber
+  keep their colour), to a per-district hue (amber on the roofs and in the Kennels, hot pink at 326° in the Market,
+  orange in the Foundry); the Heart keeps red. Far plates carry a lit, detailed value range (to ~0.78), mid plates a
+  darker one (to ~0.66) whose lit accents keep their glow. WebP's chroma subsampling turns a magenta/amber seam red,
+  so `save_unred` decodes each file, desaturates the pixels it shows red and saves again; `hi.json` records the red
+  share measured on the shipped files with paint.test.ts's rule (non-Heart plates under 0.2 %). The maglev far plate
+  is astra2's kennel city with mj 04's god hazed into it.
 - **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
   needs an MJ image. The Bone Foundry's far plate is now mj 16's indoor hall, so the god is not in view there (it was
   the Grok spine).
+- **Framing (v5b, wide camera)**: the plates compose to Camera's seam, `RunFrame.framing` (`horizonOf`, hires.ts):
+  `horizonY` (where the city band's foot stands, 2.4 u above the floor) and `groundY` (the settled floor line), in
+  stage art px; without a framing (harness, tests) 0.4 and 0.71 of the play area. The mid plate's foot sits
+  `MID_FOOT` 0.55 of the way from the horizon down to the floor (the play band darkens what is behind the actors)
+  and it is `MID_TALL` 1.22× the foot's height (0.55–0.95 of the play area), so the city's roofs stand in the open
+  upper screen and only the keyed sky over them runs off the top. A far plate without the god has its foot 0.1 under
+  the floor (its skyline shows between the mid towers); the god's far plate keeps his chest at 0.27. The drop into
+  the dark (and the foundry's floor glow) starts at the floor line. Plates are sized to the screen (play-area
+  height), not to world units, so the wider camera shows more world in front of the same composition.
 - **Loading**: per district. `ready()` loads the Antenna Roofs (every ride starts there), `prepare(snapshot)` the
   snapshot's district, then `prefetchAll()` pulls every plate's bytes into the HTTP cache one at a time. A district
   change waits up to 2.5 s for the new plates to decode (it usually finds them cached), then crossfades (0.9 s: the
@@ -119,13 +136,13 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   actors → front (fog, weather, foreground, grade). Nothing additive is drawn over the actors any more.
 
 ## Look rules
-- **Value structure** (review #7): each depth has its own value range: far plate = the brightest band (sky glow in the
-  district's air, accents kept), mid plate = a darker city whose lit accents keep their glow (both graded offline in
+- **Value structure** (review #7; v5b: depth from value and silhouette, not fog): each depth has its own value
+  range: far plate = the brightest, most detailed band (accents kept, de-hazed), mid plate = a darker city whose lit accents keep their glow (both graded offline in
   hires.py since v5; `values.ts` keeps the air colours, band strengths and the near strip's grade), near silhouettes near-black with sky rim and haze on their upper
   reaches, the stage darkest (every face's tile ramp pulled 42 % toward the abyss, `FACE` in solids.ts, so texture
-  survives). Haze is the district's air, never pink: a lighter veil of the far air over the horizon (0.3) separates
-  the mid city from the far plate, a darker mid-air bank sits at the mid plate's foot, ground mist mixes the mid air
-  with the look's fog; the soft-light grade is 0.14. Targets measure ~60–70 % of pixels under 20 % luma;
+  survives). Haze is a whisper of the district's air, never pink: a veil of the far air over the horizon (`VEIL` 0.07,
+  was 0.26), a 0.12 mid-air bank at the mid plate's foot (was 0.35), ground mist capped at 0.2 (was 0.3) mixing the
+  mid air with the look's fog; the soft-light grade is 0.14. Targets measure ~60–70 % of pixels under 20 % luma;
   the frames now sit at 50–90 %. Per-district plate keys live in hires.py KEYS.
 - Windows are the city's: apartment grids behind blinds, vertical neon signs, holo billboards with the cult's skull
   sigil; window spill is capped at 1.8 u. Stained glass survives only in the Heart's temple. Maglev cars are dark

@@ -69,7 +69,7 @@ export class Atmosphere {
     const blobs: Array<[number, number, number]> = [];
     for (let i = 0; i < 22; i++) blobs.push([r() * W, h * (0.35 + r() * 0.5), 20 + r() * 50]);
     // banks of mist (wrapping at the strip's ends) over a base that thickens to the floor, in two dithered bands
-    const cv = steppedCanvas(W, h, air, 0.3, 2, (x, y) => {
+    const cv = steppedCanvas(W, h, air, 0.2, 2, (x, y) => {
       let a = y > h * 0.55 ? (0.16 * (y - h * 0.55)) / (h * 0.45) : 0;
       for (const [bx, by, rad] of blobs) {
         let dx = Math.abs(x - bx);

@@ -26,6 +26,8 @@ import {
 } from './tune';
 
 const TAU = Math.PI * 2;
+/** How far back (u) an attack may still reach for a victim he has run past (further back, the victim comes to him). */
+const BACK_INTERCEPT = 0.5;
 /** Striking range the route aims to arrive in, behind a foe (u). */
 const ENGAGE_AT = 1.3;
 /** Air time (s) past which a move starts to cost, and past which it is out (only chains hang longer): every airborne
@@ -1347,6 +1349,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     if (dxp > -0.4 && dxp < REACH + 0.5 && Math.abs(dyp) < 1.0) return null; // the plan already meets it
     const cur = poseAt();
     const target = { x: fx - REACH * 0.75, y: fy };
+    // A victim he has already run past comes to the blade (the placer's yank): turning back to hop at it left the
+    // hero trailing a running boss off screen.
+    if (target.x < cur.x - BACK_INTERCEPT) return null;
     const near = solidsNear(cur.x - 2, target.x + 6);
     const s0 = segs[0];
     // Same ground, victim ahead: a dash along it.

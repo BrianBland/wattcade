@@ -79,7 +79,11 @@ export function viewFrom(s: Stage, toScreen: (x: number, y: number) => [number, 
   };
 }
 
-export type StageLayers = { under?: (g: CanvasRenderingContext2D) => void };
+export type StageLayers = {
+  under?: (g: CanvasRenderingContext2D) => void;
+  /** v6 sprite layer: blit this canvas (the stage upscaled k× with the fine sprites over it) in the buffer's place. */
+  top?: HTMLCanvasElement;
+};
 
 export interface PixelStage {
   readonly canvas: HTMLCanvasElement;
@@ -152,7 +156,7 @@ export function createPixelStage(): PixelStage {
         target.restore();
       }
       target.imageSmoothingEnabled = false;
-      target.drawImage(canvas, 0, 0, dw * k, dh * k);
+      target.drawImage(layers?.top ?? canvas, 0, 0, dw * k, dh * k);
       target.restore();
       target.imageSmoothingEnabled = smooth;
     },

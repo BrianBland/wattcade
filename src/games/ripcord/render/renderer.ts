@@ -20,6 +20,8 @@ import { drawCrash } from './run/crash';
 import { drawSlam } from './run/slam';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU, PX } from './run/tune';
+import { createFineLayer, fineOn, type FineLayer } from './run/sprites';
+import type { HeroPose, SpriteLayer, Strike } from './run/types';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
@@ -52,6 +54,9 @@ export class Renderer implements GameRenderer {
   private rite: Rite = createRite();
   private silhouette = new Silhouette();
   private respawning = false;
+  /** The v6 fine sprite layer when on (`fineOn()`), and the CSS px per px of the context the hero was last drawn in. */
+  private fine?: FineLayer;
+  private focusPx = PX;
   private tap = (e: PointerEvent) => {
     if (this.lobby) {
       const b = this.canvas.getBoundingClientRect(),
@@ -89,6 +94,7 @@ export class Renderer implements GameRenderer {
     this.stage = createPixelStage();
     this.painter = createPainter({ motion: this.motion });
     this.director = createDirector();
+    this.fine = fineOn() ? createFineLayer() : undefined;
     this.rite = createRite();
     this.rite.setMotion(this.motion);
     setFoeMotion(this.motion);
@@ -100,7 +106,8 @@ export class Renderer implements GameRenderer {
     // The hero's sprites are warmed at the zoom the run camera will use, so the first frame already shows him.
     const w = this.canvas.clientWidth || 1180,
       h = this.canvas.clientHeight || 820;
-    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(heroU(baseU(this.camView(layout(w, h, this.insets), w, h)))), this.rite.ready()]);
+    const u = baseU(this.camView(layout(w, h, this.insets), w, h)) * (this.fine ? PX : 1);
+    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(heroU(u)), this.rite.ready()]);
   }
   /** The first frame's district plates (the painter loads them per district; a ride usually starts on the roofs). */
   async prepare(snapshot: unknown) {
@@ -126,6 +133,8 @@ export class Renderer implements GameRenderer {
     this.audio.dispose();
     this.painter?.dispose();
     this.stage?.dispose();
+    this.fine?.dispose();
+    this.fine = undefined;
     this.painter = undefined;
     this.stage = undefined;
     this.lastFrame = undefined;
@@ -177,16 +186,32 @@ export class Renderer implements GameRenderer {
       this.farTemple(pg, depth, openSky, state, frame, v.u);
       rite.plate(pg, depth, openSky);
     });
+    const frontFrame = frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings };
+    // v6 sprite layer (run/sprites.ts): the level stays on the PX stage; the stage (graded) goes into the fine layer
+    // and every actor, the gore and the rite draw there, the hero at 1 CSS px per art px. `ag` is the actor tier's
+    // context in stage px (the fine layer through a ×k transform, or the stage itself).
+    let L: SpriteLayer | undefined;
+    let ag = g;
+    if (this.fine) {
+      painter.front(g, frontFrame, state, v.toScreen, 'grade');
+      L = this.fine.begin(st.canvas, st.stage, v);
+      ag = L.g;
+      ag.save();
+      ag.setTransform(L.k, 0, 0, L.k, 0, 0);
+      ag.imageSmoothingEnabled = false;
+      rite.begin(ag, v, st.stage, frame, frame.t);
+    }
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(frame);
-    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'back', state.fx);
+    drawFoeFx(ag, foeFrame, v.u, v.toScreen, 'back', state.fx);
     rite.back();
     const clip = actorClip(view);
-    g.save();
-    g.beginPath();
-    g.rect(clip.x, clip.y, clip.w, clip.h);
-    g.clip();
+    ag.save();
+    ag.beginPath();
+    ag.rect(clip.x, clip.y, clip.w, clip.h);
+    ag.clip();
     const at = (x: number, y: number, draw: () => void) => {
+      if (L) return L.drawSprite(x, y, draw, { coarse: true });
       const [sx, sy] = v.toScreen(x, y);
       if (sx < -v.u * 6 || sx > st.stage.w + v.u * 6) return;
       g.save();
@@ -203,53 +228,65 @@ export class Renderer implements GameRenderer {
       const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
       pose.hitS = b.hit;
       pose.gait = bossGait.update(b.x, frame.show, pose.facing);
-      at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, pose, v.u));
+      at(b.x, b.y, () => drawBossRig(ag, boss.id as BossLook, pose, v.u));
     } else bossGait.reset();
     // A boss attack's telegraph on the floor and its slam, under the bodies.
-    if (frame.slam) drawSlam(g, frame.slam, v.u, v.toScreen, this.motion);
-    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
-    drawYanks(g, frame, v.u, v.toScreen, clip);
-    if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);
-    g.restore();
-    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'front');
+    if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
+    for (const f of frame.foes) at(f.x, f.y, () => drawFoe(ag, f, foeFrame, v.u));
+    drawYanks(ag, frame, v.u, v.toScreen, clip);
+    if (frame.crash) drawCrash(ag, frame.crash, frame.show, v.u, v.toScreen, this.motion);
+    ag.restore();
+    drawFoeFx(ag, foeFrame, v.u, v.toScreen, 'front');
     // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the deck.
     // He performs only the swings with a body at the blade (no cuts at the air).
     const clipped = (draw: () => void) => {
-      g.save();
-      g.beginPath();
-      g.rect(clip.x, clip.y, clip.w, clip.h);
-      g.clip();
+      ag.save();
+      ag.beginPath();
+      ag.rect(clip.x, clip.y, clip.w, clip.h);
+      ag.clip();
       draw();
-      g.restore();
+      ag.restore();
+    };
+    // On the fine layer he is drawn at its density (heroU of the fine u: ~2× the stage's art px).
+    const hu = L ? heroU(L.u) : heroU(v.u);
+    const hero = (h: HeroPose, swings: readonly Strike[]) => {
+      if (L) L.drawSprite(h.x, h.y, (lg) => drawHero(lg, h, swings, frame, hu));
+      else at(h.x, h.y, () => drawHero(g, h, swings, frame, hu));
     };
     const death = frame.death;
     // The respawn cuts under the closed iris: the rig's coat, chain and puffs start over where he drops in.
     const respawning = death?.phase === 'respawn';
     if (respawning && !this.respawning) resetHero();
     this.respawning = respawning;
-    if (!death) clipped(() => at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, frame.swings, frame, heroU(v.u))));
+    if (!death) clipped(() => hero(frame.hero, frame.swings));
     rite.front();
     rite.light();
-    painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);
+    painter.front(ag, frontFrame, state, v.toScreen, L ? 'over' : undefined);
     if (death) {
       // The hanged beat: the stage irises to near-black, his own crimson cord, and him as a silhouette over the dark.
-      drawDark(g, death, v.toScreen, v.u, st.stage.w, st.stage.h);
+      drawDark(ag, death, v.toScreen, v.u, st.stage.w, st.stage.h);
       clipped(() => {
-        drawCord(g, death, v.toScreen);
-        const hu = heroU(v.u);
-        if (death.silhouette <= 0.01) at(frame.hero.x, frame.hero.y, () => drawHero(g, frame.hero, [], frame, hu));
-        else
-          this.silhouette.draw(g, death.silhouette, (h) => {
-            const [sx, sy] = v.toScreen(frame.hero.x, frame.hero.y);
+        drawCord(ag, death, v.toScreen);
+        if (death.silhouette <= 0.01) hero(frame.hero, []);
+        else {
+          // (the silhouette buffer copies the context's transform: on the fine layer, identity in fine px)
+          const fine = L;
+          if (fine) ag.setTransform(1, 0, 0, 1, 0, 0);
+          this.silhouette.draw(ag, death.silhouette, (h) => {
+            const [sx, sy] = fine ? fine.toScreen(frame.hero.x, frame.hero.y) : v.toScreen(frame.hero.x, frame.hero.y);
             h.translate(Math.round(sx), Math.round(sy));
             drawHero(h, frame.hero, [], frame, hu);
           });
+        }
       });
     }
+    if (L) ag.restore();
+    // heroFocus is in the context's px: fine px are CSS px.
+    this.focusPx = L ? 1 : st.stage.px;
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits. The painter's backdrop
     // (sky, god, far and mid plates) draws at full resolution under the stage, in the same shake, roll and punch.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const layers = { under: (g: CanvasRenderingContext2D) => painter.under?.(g) };
+    const layers = { under: (g: CanvasRenderingContext2D) => painter.under?.(g), top: L ? this.fine?.canvas : undefined };
     // (and the reel tease's slow push on him)
     if (frame.punch + frame.push > 0.002) {
       const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
@@ -337,7 +374,7 @@ export class Renderer implements GameRenderer {
       busy: !!offer || !!bannerOf(hs),
     });
     // The deck's tease and payoff reach into the world: it needs the render time and where the hero's hood is.
-    const spx = this.stage?.stage.px ?? PX;
+    const spx = this.focusPx;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
     overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
     if (this.endAt) {

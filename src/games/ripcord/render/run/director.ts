@@ -333,6 +333,17 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       // A clang checks the run: the blade bounced and his arms took it.
       if (t - clangAt < CLANG_S) plant = Math.min(plant, 0.35 + 0.65 * ((t - clangAt) / CLANG_S));
+      // A breakable stands still: he checks his run short of one about to take the blade (sim foes and scurrying or
+      // swooping fodder come to the blade on their own).
+      let cap = Infinity;
+      const hp = choreo.pose();
+      for (const st of lastSwings) {
+        if (st.contactAt < t || st.contactAt > t + 0.6) continue;
+        for (const id of st.victims) {
+          const b = id < 0 ? fodder.body(id) : undefined;
+          if (b?.prop && b.reaction !== 'dead' && Math.abs(b.y - hp.y) < 1 && b.x > hp.x - 0.2) cap = Math.min(cap, b.x - 0.45);
+        }
+      }
       // A blind gate still open when he reaches it stops him at its face (he hacks at it) until the toll resolves.
       const gv = crash.view;
       const atGate = !!gv && gv.kind === 'gate' && gv.at < 0 && gv.blind === 'open' && choreo.pose().grounded && choreo.pose().x > gv.x - GATE_W_HALF - 1.4 && choreo.pose().x < gv.x;
@@ -342,6 +353,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         intensity,
         foes: live.map((f) => ({ x: f.x, y: f.y })),
         plant: atGate ? 0 : plant,
+        cap: cap < Infinity ? cap : undefined,
         slop,
       });
       if (t - clangAt < CLANG_S && hero.grounded && !hero.slop) {

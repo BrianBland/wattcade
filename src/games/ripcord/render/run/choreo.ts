@@ -108,6 +108,9 @@ export type Drive = {
   foes?: readonly Foe[];
   /** 0..1 share of the run speed kept right now (heavy contacts plant the stance). */
   plant?: number;
+  /** The feet may not pass this x on a ground run (a breakable about to take the blade stands there; he checks his
+   *  run short of it instead of sprinting past and swinging back at the air). */
+  cap?: number;
   /** Option C, 0..1: how far off the cue the rider has been (ramped in by the director; 0 inside the settle grace).
    *  The speedrun degrades with it: no flips, wall pops or swings, mistimed take-offs, jumps that fall short of a lip
    *  and scramble up its face, heavy landings, trips on open ground and a flailing air. */
@@ -1157,8 +1160,13 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
             target *= plant;
             gv += (target - gv) * (1 - Math.exp(-22 * dt));
           } else gv += (target - gv) * (1 - Math.exp(-7 * dt));
+          const cap = drive.cap !== undefined && gx <= drive.cap ? drive.cap : Infinity;
+          if (cap < Infinity) {
+            target = Math.min(target, (cap - gx) * 6);
+            gv = Math.min(gv, Math.max(target, (cap - gx) * 10));
+          }
           if (gv < 0.02 && target < 0.02) gv = 0;
-          const nx = gx + gv * dt;
+          const nx = Math.min(gx + gv * dt, cap);
           if (nx >= end - 1e-9 && Number.isFinite(s.xEnd!) && !(s as Seg & { stop?: boolean }).stop) {
             const used = gv > 1e-6 ? (end - gx) / gv : 0;
             gx = end;

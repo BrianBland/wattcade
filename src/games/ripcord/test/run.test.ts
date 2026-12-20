@@ -728,7 +728,7 @@ describe('RIPCORD run: contact is the rhythm', () => {
             continue;
           }
           run.swings++;
-          const reach = k.reach ?? 1.4;
+          const reach = bladeReach(k); // the blade as drawn (the hero is HERO_DRAW × his collision size)
           let body = !!(k as { boss?: boolean }).boss && !!f.boss;
           for (const vid of k.victims) {
             const v = f.foes.find((q) => q.id === vid) as Placed | undefined;

@@ -114,6 +114,11 @@ export function sight(m: MetaSave, ids: readonly string[]): MetaSave {
   return fresh.length ? { ...m, codex: [...m.codex, ...fresh] } : m;
 }
 
+/** Tome card ids (fusion tomes and Rites): they enter the codex only once read. */
+export const isTomeId = (id: string) => id.startsWith('tome:') || id.startsWith('rite:');
+/** Tomes in the codex: read in an earlier ride (at death or the ride's end); they can turn up again. */
+export const codexTomes = (m: MetaSave) => m.codex.filter(isTomeId);
+
 /** Unlock strings for buildCourse / createBuild: flags, oath and every card seen. */
 export function unlockList(m: MetaSave, oath: OathId): string[] {
   return [...m.unlocks, ...(oath === 'none' ? [] : ['oath:' + oath]), ...m.codex.map((id) => 'seen:' + id)];

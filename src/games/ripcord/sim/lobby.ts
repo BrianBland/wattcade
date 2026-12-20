@@ -6,6 +6,7 @@ import {
   awards,
   beginRide,
   grant,
+  isTomeId,
   readMeta,
   readyOaths,
   sight,
@@ -84,6 +85,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     if (e.type === 'ripcord-boss') award('slain:archbishop', awards.slain('archbishop'));
     else if (e.type === 'ripcord-escaped') award('escaped:archbishop', awards.escaped('archbishop'));
     else if (e.type === 'ripcord-mutation' && typeof e.data?.mod === 'string') persist(sight(meta, [e.data.mod]));
+    else if (e.type === 'ripcord-codex' && typeof e.data?.ids === 'string') persist(sight(meta, e.data.ids.split(','))); // read tomes (v4)
   };
 
   let ride: Ride | null = null;
@@ -180,7 +182,8 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     if (sinceSight < 1 && !r.isOver()) return;
     sinceSight = 0;
     const s = r.snapshot();
-    if (s.offer) persist(sight(meta, s.offer.options.map((c) => c.id).filter((id) => id !== 'leave')));
+    // Tomes enter the codex only once read (the `ripcord-codex` event), not when offered.
+    if (s.offer) persist(sight(meta, s.offer.options.map((c) => c.id).filter((id) => id !== 'leave' && !isTomeId(id))));
     award('district:' + (s.stage.district + 1), awards.district(s.stage.district + 1));
     if (r.isOver()) award('finished', awards.finished());
   }

@@ -141,7 +141,7 @@ const drawers: Array<[RegExp, Draw]> = [
     },
   ],
   [
-    /ledger|debt|book|tally/,
+    /ledger|debt|book|tally|tome|rite|splice|gut/,
     (g) => {
       poly(g, '#8e2434', -15, -9, 0, -6, 15, -9, 15, 11, 0, 13, -15, 11);
       poly(g, bone, -13, -8, -1, -5, -1, 11, -13, 9);
@@ -150,7 +150,7 @@ const drawers: Array<[RegExp, Draw]> = [
     },
   ],
   [
-    /collar|kennel|leash/,
+    /collar|kennel|leash|ripcord/,
     (g) => {
       g.save();
       g.scale(1, 0.55);

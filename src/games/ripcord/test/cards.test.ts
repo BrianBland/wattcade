@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { ASPECTS, CATALOG, LEAVE, LEGENDARIES, MUTATIONS, RELICS, SOULS, cardAt, cardDef } from '../sim/cards';
 
 describe('RIPCORD card catalog', () => {
-  it('ships 12 aspects (3 per family), 12 relics, 8 legendaries and the thinning mutations', () => {
+  it('ships 12 aspects (3 per family), 14 relics (2 teach a fusion), 8 legendaries and the thinning mutations', () => {
     expect(ASPECTS).toHaveLength(12);
     for (const soul of SOULS) expect(ASPECTS.filter((a) => a.family === soul)).toHaveLength(3);
-    expect(RELICS).toHaveLength(12);
+    expect(RELICS).toHaveLength(14);
+    expect(RELICS.filter((r) => r.teaches).map((r) => r.teaches)).toEqual(['Feedback', 'Grinder']);
     expect(LEGENDARIES).toHaveLength(8);
     for (const verb of ['exorcise', 'consecrate', 'twin'])
       expect(MUTATIONS.filter((m) => m.id.startsWith(verb + ':'))).toHaveLength(4);

@@ -63,26 +63,31 @@ describe('RIPCORD', () => {
     expect(counts).toEqual([24, 144, 36, 48, 4]);
   });
   function play(input = new InputHub(), seed = 7) {
-    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
+    const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
+    const session = createGameSession({ game, profile: testProfile(), input, seed, fake: { script: 'follow-cue' }, simOpts: { minutes: 12 }, onEmit: (e) => events.push(e) });
     const state = () => session.sim.snapshot() as State;
     const tap = (key: string) => {
       session.sim.receive?.(key);
       session.step(1);
     };
-    return { session, state, tap };
+    return { session, state, tap, events };
   }
   for (const [index, slot] of sockets.entries())
     for (const button of [slot.arrow, slot.face]) {
       it('rerolls only ' + slot.face + ' once when holding ' + button, () => {
         const input = new InputHub();
         input.setScript(new ScriptedInput([{ t: 49, press: button }]));
-        const { session, state } = play(input);
+        const { session, state, events } = play(input);
         session.step(48 * 30);
         const before = state().slots;
         expect(state().reserves).toBe(3);
         session.step(4 * 30);
         expect(state().reserves).toBe(2);
-        expect(state().slots.map((v, i) => v !== before[i])).toEqual(sockets.map((_, i) => index === i));
+        // v4: landing beside a held opposite burns both out and they respin free (`ripcord-burn` names the other).
+        const burn = events.find((e) => e.type === 'ripcord-burn');
+        const changed = state().slots.map((v, i) => v !== before[i]);
+        if (burn) expect(changed.every((c, i) => !c || i === index || i === burn.data?.with)).toBe(true);
+        else expect(changed).toEqual(sockets.map((_, i) => index === i));
         expect(session.finish().gameSummary.rerolls).toBe(1);
       });
     }

@@ -1,5 +1,6 @@
 import type { Hand } from './build';
 import { sockets } from './build';
+import { OPPOSITE, parentsOf } from './souls';
 import type { Trial } from './trial';
 import type { Autopilot, Offer, Rune, Soul } from './types';
 
@@ -70,7 +71,12 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
     if (!open.length) return;
     if (mode === 'random') return rng() < 0.3 ? act(sockets[pick(open)].face) : undefined;
     if (count === 4) return;
-    const off = open.filter((i) => v.slots[i] !== lead);
+    // v4: a landing opposite burns a held soul. Reroll the lead's opposite first (the discard never comes
+    // back, so the lead is safe); with a triple and only risky sockets left, hold.
+    const off = open.filter((i) => !parentsOf(v.slots[i]).includes(lead));
+    const safe = off.filter((i) => v.slots[i] === OPPOSITE[lead]);
+    if (safe.length) return act(sockets[pick(safe)].face);
+    if (count >= 3) return;
     return off.length ? act(sockets[pick(off)].face) : undefined;
   };
 }

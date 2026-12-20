@@ -555,13 +555,18 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         // Its blows (the sim's hits on it, spells reaching it at the far side): presented when the swing that carries
         // them connects (not at the sim's time, up to 0.35 s earlier), and aged on the show clock.
         let lastHit = -Infinity;
-        for (let i = s.fx.length - 1; i >= 0 && i >= s.fx.length - 8; i--) {
+        // The newest 8 blow-like fx (boss blows, kills and spells): other fx (the reels' burns and fusions, heals)
+        // must not push a blow out of the window.
+        for (let i = s.fx.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
           const f = s.fx[i];
-          if (!(f.kind === 'boss' || ((f.kind === 'kill' || f.kind === 'spell') && f.x >= 0.6))) continue;
+          if (!(f.kind === 'boss' || f.kind === 'kill' || f.kind === 'spell')) continue;
+          seen++;
+          if (f.x < 0.6 && f.kind !== 'boss') continue;
           if (!bossHits.has(f.id)) {
             const due = f.kind === 'boss' ? f.at + 1.2 : f.at;
             const sw = swings.find((st) => ((st as { hits?: readonly number[] }).hits ?? []).some((h) => Math.abs(h - f.at) < 1e-6 || Math.abs(h - due) < 1e-6));
-            if (f.at >= startT - 1e-6 && t >= (sw ? sw.contactAt : due)) bossHits.set(f.id, show);
+            // A blow its own swing carries lands at contact; a lone far kill waits out a running freeze.
+            if (f.at >= startT - 1e-6 && t >= (sw ? sw.contactAt : due) && (sw || !frozen)) bossHits.set(f.id, show);
           }
           lastHit = Math.max(lastHit, bossHits.get(f.id) ?? -Infinity);
         }

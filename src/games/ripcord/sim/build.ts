@@ -1,12 +1,13 @@
 import { CATALOG, LEAVE, MOD_TEETH, SOULS, cardAt, cardDef, type BuildState, type Mod } from './cards';
 import { makeOffer } from './offers';
-import { isCompound, parentsOf, PARENTS, soulCounts } from './souls';
+import { isCompound, parentsOf, PARENTS, recipeAt, soulCounts } from './souls';
 import type {
   BuildEngine,
   BuildOptions,
   BuildView,
   Card,
   CardId,
+  Compound,
   HandResult,
   KillEvent,
   Offer,
@@ -16,6 +17,7 @@ import type {
   Stage,
   Strike,
   StrikeTag,
+  Tome,
 } from './types';
 
 // The build engine (audit §5, W1-B): souls, teeth, hands, strikes and the cards that bend them.
@@ -157,6 +159,19 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   killCeiling(): number;
   /** Owned card ids with aspect levels, for tests and reports. */
   owned(): ReadonlyArray<{ id: CardId; level: number }>;
+  /** v4: tomes held this run (fusions and Rites), in the order read. */
+  tomes(): Tome[];
+  /** v4: compounds this run can fuse (tomes and fusion relics). */
+  learned(): ReadonlySet<Compound>;
+  /** v4: the held Rite whose recipe sits clockwise in the landed sockets, else null. */
+  rite(slots: readonly Rune[], live?: readonly boolean[]): Tome | null;
+  /** v4: a Rite's finisher strikes for a hand (sim/cards.ts RITES). */
+  riteStrikes(id: CardId, hand: Hand): Strike[];
+  /**
+   * v4 death (Stakes calls it): the run ends. Drops cards, relics, aspects, mutations, deck edits,
+   * tithes and tomes and returns the read tome ids for the codex. Ride counters (kills) stay.
+   */
+  wipe(): CardId[];
 };
 
 /** `ban`: souls the wheel never draws (Oath of Wolves bans Blood). */
@@ -497,6 +512,55 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     });
   }
 
+  const tomeIds = () => taken.filter((id) => cardDef(id)?.kind === 'tome');
+  const learned = memo(() => new Set([...levels.keys()].flatMap((id) => (cardDef(id)?.teaches ? [cardDef(id)!.teaches!] : []))));
+  const tomes = memo((): Tome[] =>
+    tomeIds().map((id) => {
+      const d = cardDef(id)!;
+      const t: Tome = { id, name: d.name, kind: d.recipe ? 'rite' : 'fusion' };
+      if (d.recipe) t.recipe = [...d.recipe];
+      if (d.teaches) t.teaches = d.teaches;
+      return t;
+    }),
+  );
+  const ritePower = num('ritePower', 6, 2, 12, 0.5),
+    riteThralls = num('riteThralls', 3, 0, 6, 1);
+  function riteStrikes(id: CardId, h: Hand): Strike[] {
+    const p = ritePower() + h.strength;
+    const big: StrikeTag[] = ['wide', 'armor'];
+    const thrall = (n: number) => Array.from({ length: n }, (): Strike => ({ soul: 'Maw', power: 0, tags: ['ally'], source: 'rite', thrall: 'monk' }));
+    switch (id) {
+      case 'rite:gorge':
+        return [strike('Maw', p, 'rite', big, 'Frenzy'), strike('Maw', p, 'rite', big, 'Maw'), ...thrall(Math.round(riteThralls()))];
+      case 'rite:dead-signal':
+        return [strike('Volt', p, 'rite', [...big, 'stun'], 'Feedback'), strike('Siren', p, 'rite', [...big, 'stun'], 'Siren')];
+      case 'rite:schism':
+        return [strike('Maw', p + 2, 'rite', big, 'Maw'), strike('Siren', p + 2, 'rite', [...big, 'stun'], 'Siren')];
+      case 'rite:short':
+        return [strike('Blood', p + 2, 'rite', [...big, 'bleed'], 'Blood'), strike('Volt', p + 2, 'rite', big, 'Volt')];
+      case 'rite:red-choir':
+        return [strike('Blood', p, 'rite', [...big, 'bleed', 'stun'], 'Banshee'), strike('Siren', p, 'rite', [...big, 'stun'], 'Banshee')];
+      case 'rite:teeth':
+        return [strike('Maw', p + 1, 'rite', big, 'Grinder'), strike('Volt', p + 1, 'rite', big, 'Grinder'), ...thrall(1)];
+      default:
+        return [strike(h.lead, 4 + h.strength, 'sacrifice', ['wide'])];
+    }
+  }
+  function wipe(): CardId[] {
+    const read = tomeIds();
+    version++;
+    levels.clear();
+    taken.splice(0);
+    edits.splice(0);
+    tithes = 0;
+    charge = 0;
+    seal = null;
+    history = [];
+    lastSacrifice = [];
+    recency = [0, 0, 0, 0];
+    return read;
+  }
+
   const ownedCards = (): Card[] =>
     [...levels.entries()].map(([id, lv]) => cardAt(cardDef(id)!, lv));
 
@@ -517,7 +581,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     sacrifice,
     killed,
     offer(kind: OfferKind, stage: Stage, rng: () => number): Offer | null {
-      return makeOffer(kind, stage, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean() });
+      return makeOffer(kind, stage, rng, { ...state(), slots: lastSlots, seal, size: offerSize(), lean: lean(), learned: learned() });
     },
     take,
     load(data) {
@@ -609,6 +673,14 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     state,
     killCeiling,
     owned: () => [...levels.entries()].map(([id, lv]) => ({ id, level: lv })),
+    tomes,
+    learned,
+    rite(slots, live) {
+      for (const t of tomes()) if (t.recipe && recipeAt(slots, t.recipe, live) >= 0) return t;
+      return null;
+    },
+    riteStrikes,
+    wipe,
   };
   const engine: BuildEngine = build; // the §7 contract still holds
   void engine;

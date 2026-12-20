@@ -1,4 +1,5 @@
-import type { Card, CardId, Soul } from './types';
+import { PARENTS } from './souls';
+import type { Card, CardId, Compound, Rune, Soul } from './types';
 
 // The RIPCORD card catalog (audit §5): data only. Aspects change what a soul's pulse does,
 // mutations shape the draw wheel, relics bend hand rules, legendaries come from cracked seals.
@@ -162,6 +163,8 @@ export const RELICS: readonly CardDef[] = [
   relic('weathervane', 'Weathervane', 'Tied leads both strike +1'),
   relic('lantern-of-ash', 'Lantern of Ash', 'A Siren repeats relic hits', (s) => has('Siren')(s) && TRIGGER_RELICS.some((id) => s.owned.has(id))),
   relic('debt-collector', 'Debt Collector', 'Objectives pay +2 tithes'),
+  { ...relic('splice-coil', 'Splice Coil', 'Volt + Siren fuse: Feedback'), teaches: 'Feedback' },
+  { ...relic('gut-engine', 'Gut Engine', 'Maw + Volt fuse: Grinder'), teaches: 'Grinder' },
 ];
 
 const legendary = (id: string, name: string, short: string, family?: Soul, canWork: CardDef['canWork'] = always): CardDef => ({
@@ -202,7 +205,51 @@ export const LEAVE: CardDef = {
   canWork: always,
 };
 
-export const CATALOG: readonly CardDef[] = [...ASPECTS, ...MUTATIONS, ...RELICS, ...LEGENDARIES];
+// ---------- tomes (v4) ----------
+// Fusion tomes teach one fusion for the run. Rite tomes give a clockwise recipe around the diamond;
+// while it sits in the sockets, R casts the Rite instead of the plain finisher. Read tomes enter the
+// persistent codex (meta.ts) at death and at the ride's end; `deep` Rites only turn up once read.
+const fusionTome = (into: Compound, name: string): CardDef => ({
+  id: 'tome:' + into.toLowerCase(),
+  kind: 'tome',
+  name,
+  short: PARENTS[into].join(' + ') + ' fuse: ' + into,
+  icon: 'tome-' + into.toLowerCase(),
+  rarity: 1,
+  weight: 1,
+  teaches: into,
+  canWork: always,
+});
+export type RiteDef = { id: CardId; name: string; recipe: readonly Rune[]; deep?: boolean };
+export const RITES: readonly RiteDef[] = [
+  { id: 'rite:gorge', name: 'Rite of Gorging', recipe: ['Maw', 'Frenzy', 'Maw'] },
+  { id: 'rite:dead-signal', name: 'Dead Signal', recipe: ['Volt', 'Feedback', 'Siren'] },
+  { id: 'rite:schism', name: 'Schism', recipe: ['Maw', 'Siren', 'Maw'] },
+  { id: 'rite:short', name: 'Short Circuit', recipe: ['Blood', 'Volt', 'Blood'] },
+  { id: 'rite:red-choir', name: 'Red Choir', recipe: ['Blood', 'Banshee', 'Siren'], deep: true },
+  { id: 'rite:teeth', name: 'Rite of Teeth', recipe: ['Grinder', 'Maw', 'Grinder'], deep: true },
+];
+const riteTome = (r: RiteDef): CardDef => ({
+  id: r.id,
+  kind: 'tome',
+  name: r.name,
+  short: 'Rite: ' + r.recipe.join(' '),
+  icon: 'tome-rite',
+  rarity: r.deep ? 2 : 1,
+  weight: r.deep ? 0.2 : 0.7,
+  recipe: r.recipe,
+  canWork: always,
+});
+export const TOMES: readonly CardDef[] = [
+  fusionTome('Frenzy', 'Tome of Frenzy'),
+  fusionTome('Grinder', 'Tome of the Grinder'),
+  fusionTome('Banshee', 'Tome of the Banshee'),
+  fusionTome('Feedback', 'Tome of Feedback'),
+  ...RITES.map(riteTome),
+];
+export const riteDef = (id: CardId) => RITES.find((r) => r.id === id);
+
+export const CATALOG: readonly CardDef[] = [...ASPECTS, ...MUTATIONS, ...RELICS, ...LEGENDARIES, ...TOMES];
 const byId = new Map<CardId, CardDef>([...CATALOG, LEAVE].map((c) => [c.id, c]));
 export const cardDef = (id: CardId) => byId.get(id);
 /** The card as offered or held at an aspect level (0 common, 1 rare, 2 epic). */
@@ -212,5 +259,7 @@ export function cardAt(def: CardDef, level = 0): Card {
     ? { id, kind, name: name + ['', ' II', ' III'][level], short: def.lines[level], icon, rarity: level as 0 | 1 | 2 }
     : { id, kind, name, short, icon, rarity };
   if (family) card.family = family;
+  if (def.teaches) card.teaches = def.teaches;
+  if (def.recipe) card.recipe = def.recipe;
   return card;
 }

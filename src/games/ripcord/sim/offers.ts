@@ -1,4 +1,5 @@
-import { ASPECTS, LEAVE, LEGENDARIES, MUTATIONS, RELICS, SOULS, cardAt, type BuildState, type CardDef } from './cards';
+import { ASPECTS, LEAVE, LEGENDARIES, MUTATIONS, RELICS, SOULS, TOMES, cardAt, riteDef, type BuildState, type CardDef } from './cards';
+import { isCompound, PARENTS } from './souls';
 import { soulCounts } from './souls';
 import type { Card, Offer, OfferKind, Rune, Soul, Stage } from './types';
 
@@ -14,6 +15,8 @@ export type OfferContext = BuildState & {
   /** Tunables: offer size and how strongly offers lean into the build. */
   size: number;
   lean: number;
+  /** Compounds the run has learned (tomes, fusion relics). */
+  learned?: ReadonlySet<string>;
 };
 
 type Option = { card: Card; fit: number };
@@ -76,6 +79,25 @@ function finish(kind: OfferKind, options: Option[]): Offer | null {
   return { kind, options: options.map((o) => o.card), preselect, until: 0 };
 }
 
+/**
+ * Tome options: unread fusions lean toward the souls the rider holds; Rites whose compounds are not
+ * learned yet weigh less; deep Rites turn up only rarely until the codex holds them (`seen:` unlock).
+ */
+function tomeOptions(c: OfferContext): Option[] {
+  const learned = c.learned ?? new Set<string>();
+  return TOMES.filter((d) => !c.owned.has(d.id) && !(d.teaches && learned.has(d.teaches))).map((d) => {
+    let fit = d.weight;
+    if (d.teaches) fit *= (affinity(c, PARENTS[d.teaches][0]) + affinity(c, PARENTS[d.teaches][1])) / 2;
+    else {
+      const rite = riteDef(d.id)!;
+      const missing = rite.recipe.filter((r) => isCompound(r) && !learned.has(r)).length;
+      fit *= missing ? 0.35 : 1.4;
+      if (rite.deep && c.unlocks.includes('seen:' + d.id)) fit *= 4;
+    }
+    return { card: cardAt(d), fit };
+  });
+}
+
 export function makeOffer(kind: OfferKind, _stage: Stage, rng: () => number, c: OfferContext): Offer | null {
   const n = Math.max(2, Math.min(3, Math.round(c.size)));
   if (kind === 'legendary') {
@@ -92,6 +114,7 @@ export function makeOffer(kind: OfferKind, _stage: Stage, rng: () => number, c: 
     return { kind, options: [pick.card, cardAt(LEAVE)], preselect: 0, until: 0 };
   }
   if (kind === 'aspect') return finish(kind, sample(aspectOptions(c), n, rng, (o) => o.card.family ?? o.card.id));
+  if (kind === 'tome') return finish(kind, sample(tomeOptions(c), n, rng));
   if (kind === 'relic') return c.relics >= c.relicSlots ? null : finish(kind, sample(plain(RELICS, c), n, rng));
   if (kind === 'mutation') {
     // At most one card per thinning verb, so a draft is never three Exorcises.

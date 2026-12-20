@@ -36,6 +36,8 @@ import { scenarios } from '../scenarios';
 // - v4 boss attacks (sim/boss.ts): bosses wind up, slam and leave a punish window on their own clock; a slam
 //   takes `bossSlamHurt` from an off-cue hero, so the off-cue rides' health and hangings can move. The attack
 //   events stay in the sim (quiet). Mixer hashes unchanged.
+// - v4 opposites, fusions and tomes: two fusion relics join the relic pool and summaries gain burns, fusions
+//   and rites, so event hashes changed. The no-press rides never burn or fuse; their kills match. Mixer unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

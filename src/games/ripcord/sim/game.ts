@@ -12,7 +12,7 @@ import { createBuild, finishers, sockets, souls, type Mod } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
 import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
-import { isCompound, soulOfRune } from './souls';
+import { compoundOf, isCompound, NEIGHBOURS, opposes, OPPOSITE, RING, soulOfRune } from './souls';
 import type { Effect, FxKind, KillEvent, Kind, Offer, OfferKind, Rune, Soul, StageView, Strike, Tome } from './types';
 import type { Hand } from './build';
 import type { OathId } from './meta';
@@ -122,6 +122,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     fallen = '';
   const rollS = num('rollS', 20, 10, 40, 0.5),
     chargeS = num('chargeS', 50, 20, 80, 1); // the Afterimage: about one sacrifice a minute on cue
+  const riteHeal = num('riteHeal', 0.25, 0, 0.6, 0.05);
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
   const releaseS = num('releaseS', 1, 0.3, 3, 0.1),
     span = num('choiceS', 16, 8, 22, 1);
@@ -137,6 +138,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     teaseS = num('reelTeaseS', 0.55, 0.2, 1, 0.05),
     quadTeaseS = num('reelQuadTeaseS', 0.85, 0.3, 1.2, 0.05),
     staggerS = num('reelStaggerS', 0.3, 0.15, 0.6, 0.01);
+  // v4 souls: an opposite burns out with a small free burst and both sockets respin free; a learned
+  // pair fuses and the freed socket respins free. Free respins never burn again unless `burnChain`.
+  const burnPower = num('burnPower', 1.5, 0, 4, 0.25),
+    freeSpinS = num('freeSpinS', 0.75, 0.4, 1.4, 0.05),
+    burnChain = num('burnChain', 0, 0, 1, 1);
   // The sacrifice jackpot: all four reels spin up and the new souls land left to right (Z, Y, B, A),
   // the first `jackpotLandS` after the press, then `jackpotStaggerS` apart; only the deciding (last)
   // reel teases, for `jackpotTeaseS`. The finisher fires `jackpotPunchS` after the last landing, so
@@ -159,7 +165,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   build.enterStage(where.stage);
   if (oath === 'wolves') build.take('kennel');
   for (const id of strings(extra?.build)) build.take(id);
-  /** The build a new run starts from, if the build engine has no `wipe` (Souls). */
+  /** The build a new run starts from (the oath's card, dev presets): `hang` restores it after `build.wipe()`. */
   const fresh = build.save();
   // A first-ever ride opens on a Maw pair.
   let slots: Rune[] = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
@@ -198,7 +204,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const landed = sockets.map(() => true);
   let reelSerial = 0;
   /** A sacrifice waiting for its jackpot to spin up: the hand and the burn were locked at the press. */
-  let jackpot: { at: number; fire: number; hand: Hand; strikes: Strike[] } | null = null;
+  let jackpot: { at: number; fire: number; hand: Hand; strikes: Strike[]; rite?: Tome } | null = null;
+  /** Tomes read this ride that already went to the codex (death or the ride's end), and the codex's size. */
+  const codexBase = (opts?.unlocks ?? []).filter((u) => /^seen:(tome|rite):/.test(u)).length;
+  const codexed = new Set<string>();
+  let rites = 0;
   // Dev captures: simOpts.taps = [[t, action], …] presses through the tap path at sim time t.
   const taps = (Array.isArray((opts as { taps?: unknown } | undefined)?.taps) ? (opts as { taps: unknown[] }).taps : [])
     .filter((x): x is [number, string] => Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'string')
@@ -211,7 +221,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     onS = 0,
     powers = 0,
     quads = 0,
-    stolen = 0;
+    stolen = 0,
+    burns = 0,
+    fusions = 0;
   // Live checkpoints open for a few seconds after a district boundary (every fourth room on the
   // single-district cathedral). Kills before a resume are carried as a base.
   const single = course.stages.every((s) => s.district === course.stages[0].district);
@@ -288,7 +300,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       });
     const base = Math.max(earliest, minStop);
     // A reroll never repeats its discard; a jackpot draw (or a kept soul) can land anything.
-    const { stake, match } = anticipation(others(base), kind === 'roll' ? slots[index] : (null as unknown as Soul), pool());
+    const { stake, match } = anticipation(others(base), kind !== 'jackpot' ? slots[index] : (null as unknown as Soul), pool());
     const stop = base + tease(stake as Stake);
     const id = ++reelSerial;
     const land = runesFor(stop - from, stake as Stake);
@@ -304,8 +316,38 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       decay: decayFor(stake as Stake),
     };
     if (stake && match) reel.match = match;
+    // The reel tease can carry dread: say now whether this landing will burn out or fuse.
+    if (kind !== 'jackpot') {
+      const at = (j: number) => (j === index ? target : shownAt(j, stop));
+      Object.assign(reel, forecast(index, target, at, kind));
+    }
     reels[index] = reel;
     landed[index] = false;
+  }
+  /** What landing `incoming` at `index` would do, given what socket j shows (`at(j)`, null while spinning). */
+  function forecast(index: number, incoming: Rune, at: (j: number) => Rune | null, kind: Reel['kind']): Pick<Reel, 'burn' | 'fuse'> {
+    if (isCompound(incoming)) return {};
+    if (kind === 'roll' || burnChain() >= 1) {
+      // Clockwise from this socket: the first held opposite burns with it.
+      const k = RING.indexOf(index as 0 | 1 | 2 | 3);
+      for (let step = 1; step < RING.length; step++) {
+        const j = RING[(k + step) % RING.length];
+        const v = at(j);
+        if (v && opposes(incoming, v)) return { burn: { with: j } };
+      }
+    }
+    const learned = build.learned();
+    for (const j of NEIGHBOURS[index]) {
+      const v = at(j);
+      const into = v && !isCompound(v) ? compoundOf(incoming, v) : undefined;
+      if (into && learned.has(into)) return { fuse: { into, freed: j } };
+    }
+    return {};
+  }
+  /** A free respin (after a burn or a fusion): no reserve, drawn now, it lands after the others. */
+  function freeSpin(index: number) {
+    const incoming = build.reroll(ctx.rng, slots, index);
+    spin(index, incoming, 'free', t, t + freeSpinS(), lastStop() + staggerS());
   }
   /** Latest stop among spinning reels (staggers a new reel behind them). */
   const lastStop = () => Math.max(-Infinity, ...reels.map((r, i) => (r && !landed[i] ? r.stop : -Infinity)));
@@ -370,15 +412,49 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       lastSlot = -1;
       return;
     }
+    const kind = reels[index]?.kind;
     const strikes = build.rolled(incoming, liveSlots(), index);
-    rolls++;
+    if (kind !== 'free') rolls++;
     if (hand.count === 4) quads++;
     if (hand.count >= 3) tripled = true;
     changedAt = t;
     lastSlot = index;
     effect('roll', 0.19, index + 1, soulOfRune(incoming), undefined, isCompound(incoming) ? { rune: incoming } : undefined);
     apply(strikes);
-    emit('reroll', { index, previous, incoming, guaranteed: placed, hand: hand.name });
+    emit('reroll', { index, previous, incoming, guaranteed: placed, hand: hand.name, ...(kind === 'free' ? { free: true } : {}) });
+    if (!placed && kind) settleRunes(index, kind);
+  }
+  /** After a landing: an opposite burns out (both respin free), else a learned pair fuses (the freed one respins free). */
+  function settleRunes(index: number, kind: Reel['kind']) {
+    const reel = reels[index]!;
+    const now = forecast(index, slots[index], (j) => (landed[j] ? slots[j] : null), kind);
+    delete reel.burn;
+    delete reel.fuse;
+    if (now.burn) {
+      const j = now.burn.with;
+      const soul = slots[index] as Soul;
+      reel.burn = { with: j };
+      burns++;
+      effect('burn', 0.19, index + 1, soul, undefined, { rune: OPPOSITE[soul] });
+      emit('burn', { index, with: j, soul, opposite: OPPOSITE[soul] });
+      apply([
+        { soul, power: burnPower(), tags: ['wide'], source: 'burn' },
+        { soul: OPPOSITE[soul], power: burnPower(), tags: ['wide'], source: 'burn' },
+      ]);
+      freeSpin(index);
+      freeSpin(j);
+      hand = handNow();
+    } else if (now.fuse) {
+      const { into, freed } = now.fuse;
+      reel.fuse = { into, freed };
+      slots = [...slots];
+      slots[index] = into;
+      fusions++;
+      effect('fuse', 0.19, index + 1, soulOfRune(into), undefined, { rune: into });
+      emit('fuse', { index, freed, into });
+      freeSpin(freed);
+      hand = handNow();
+    }
   }
   /** Land every reel whose stop has come. */
   function landReels() {
@@ -395,6 +471,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   function sacrifice() {
     if (!ready()) return;
     shadow = 0;
+    const rite = riteNow();
     const burn = build.sacrifice(slots);
     const next = slots.map((s, i) => (burn.keep[i] ? s : build.draw(ctx.rng)));
     // Left to right across the diamond: Z, Y, B, A. Clear first, so each reel's tease sees only
@@ -408,17 +485,39 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         k === 3 && stake ? jackpotTeaseS() : 0,
       ),
     );
-    jackpot = { at: t, fire: lastStop() + jackpotPunchS(), hand, strikes: burn.strikes };
+    jackpot = { at: t, fire: lastStop() + jackpotPunchS(), hand, strikes: rite ? build.riteStrikes(rite.id, hand) : burn.strikes };
+    if (rite) jackpot.rite = rite;
     hand = handNow();
     active = -1;
     pulse = 0;
   }
+  /** The Rite R would cast now: a held Rite tome whose recipe sits clockwise in the landed sockets. */
+  const riteNow = () => (landed.every(Boolean) ? build.rite(slots) : null);
+  /** Maw's sustain and the Rite of Gorging heal through Stakes; the fx shows only when it mends something. */
+  function heal(n: number) {
+    if (n <= 0 || stakes.dying || stakes.view().health >= 1) return;
+    stakes.heal(n);
+    effect('heal', HERO_X, Math.round(n * 100));
+  }
+  /** Read tomes go to the persistent codex (meta.ts via the lobby's `ripcord-codex` event). */
+  function toCodex(ids: readonly string[]) {
+    const fresh = ids.filter((id) => !codexed.has(id) && !(opts?.unlocks ?? []).includes('seen:' + id));
+    for (const id of ids) codexed.add(id);
+    if (fresh.length) emit('codex', { ids: fresh.join(',') });
+  }
   function fire() {
-    const { strength, lead, name } = jackpot!.hand;
-    const strikes = jackpot!.strikes;
+    const { strength, lead, name, form } = jackpot!.hand;
+    const { strikes, rite } = jackpot!;
     jackpot = null;
     casts++;
     effect('shadow', 0.25, strength, lead);
+    // A Rite rides on the finisher's beat: the renderer draws it over (or instead of) the Afterimage.
+    if (rite) {
+      rites++;
+      effect('rite', 0.25, strength, lead, undefined, { rune: form ?? lead, weight: 3 });
+      emit('rite', { id: rite.id, name: rite.name, strength });
+      if (rite.id === 'rite:gorge') heal(riteHeal());
+    }
     mixHole = t;
     apply(strikes);
     killed.push(...combat.hurtAll(50));
@@ -428,7 +527,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // None buy the physical boss seal, bonus captures or a trainer shortcut.
     score += 125 * strength ** 2;
     immolation = Math.max(immolation, t + 1 + strength);
-    say(finishers[lead] + ' ×' + strength, 2.6);
+    say(rite ? rite.name : finishers[lead] + ' ×' + strength, 2.6);
     emit('sacrifice', { hand: name, strength, lead });
     unlockAt = t + 1.2;
   }
@@ -488,8 +587,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   /** The hanged death: the run ends (cards, relics, hand, tithes, captures and the charge are lost); the ride, the world and the trainer carry on. */
   function hang(cause: 'health' | 'blind') {
     if (build.owned().length) fallen = build.name();
-    const wipe = (build as { wipe?: () => readonly string[] }).wipe;
-    const read = wipe ? wipe.call(build) : (build.load(fresh), []);
+    // build.wipe() drops the run and names the read tomes (the codex keeps them); the next run starts
+    // from the ride's opening build (the oath's card, dev presets).
+    const read = build.wipe();
+    build.load(fresh);
+    toCodex(read);
     captures.length = 0;
     placing = armed = pending = false;
     offer = jackpot = null;
@@ -599,7 +701,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A paid blind offers a tome (Souls' build.offer) once nothing else is open.
     if (tomeDue && !offer && !jackpot && !stakes.dying) {
       tomeDue = false;
-      const next = build.offer('tome' as OfferKind, where.stage, ctx.rng);
+      const next = build.offer('tome', where.stage, ctx.rng);
       if (next) offer = { ...next, until: t + span(), at: t };
     }
     if (jackpot && t >= jackpot.fire - 1e-9) fire();
@@ -702,7 +804,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     settle();
     stakeEvents();
-    if (t === duration) ctx.resistance.clear('ripcord');
+    if (t === duration) {
+      ctx.resistance.clear('ripcord');
+      toCodex(build.tomes().map((x) => x.id));
+    }
   }
   function checkpointData(): Checkpoint {
     const n = { reserves, fill, shadow, drafts, score, rolls, surges, casts, rips, onS, powers, quads, stolen, earned };
@@ -814,9 +919,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       lastSlot,
       changedAt,
       /** v4 souls: tomes held this run, the Rite R would cast (its recipe sits in the sockets), tomes in the codex. */
-      tomes: [] as Tome[],
-      rite: null as { id: string; name: string; recipe: Rune[] } | null,
-      codex: 0,
+      tomes: build.tomes(),
+      rite: ((r) => (r ? { id: r.id, name: r.name, recipe: r.recipe ?? [] } : null))(riteNow()),
+      codex: codexBase + [...codexed].filter((id) => !(opts?.unlocks ?? []).includes('seen:' + id)).length,
       /** Per socket: its latest reel (spinning while t < stop; the HUD settles and links after). */
       reels: reels.map((r) => r),
       /** A sacrifice spinning up: the finisher fires at `fire`. */
@@ -871,7 +976,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
             {
               button: 'paddles',
               label:
-                [canSwitch() ? 'L • ' + (placing ? 'Store' : 'Place') : '', ready() ? 'R • Sacrifice' : '']
+                [canSwitch() ? 'L • ' + (placing ? 'Store' : 'Place') : '', ready() ? 'R • ' + (riteNow()?.name ?? 'Sacrifice') : '']
                   .filter(Boolean)
                   .join(' / ') || 'Sacrifice',
               active: ready() || canSwitch(),
@@ -898,6 +1003,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       awakenings: powers,
       rips,
       sacrifices: casts,
+      burns,
+      fusions,
+      rites,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
       archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
       build: build.owned().length || !fallen ? build.name() : fallen,

@@ -357,7 +357,8 @@ describe('RIPCORD run: director and camera', () => {
       punched = 0,
       pushed = 0,
       shook = 0;
-    for (let i = 0; i < 75; i++) {
+    // Ride on (up to 20 s) until the window has shown enough freezes: the hand's burns and fusions move them.
+    for (let i = 0; i < 600 && (i < 75 || pairs < 4 || punched < 4 || pushed < 2); i++) {
       s.step(1);
       const st = s.sim.snapshot() as State;
       // The juice shake jitters every frame (as the live one does); the reel tease eases in mid-window.
@@ -430,11 +431,11 @@ describe('RIPCORD run: director and camera', () => {
       strides = 0,
       blows = 0,
       simMoved = 0;
-    // 479 s: the first boss; 1505-1535 s: the Archbishop (iter3 #10: it shook and buckled through the freeze at 1520,
+    // 479 s: the first boss; 1505-1625 s: the Archbishop (v4: two minutes, since the hand's burns move its blows) (iter3 #10: it shook and buckled through the freeze at 1520,
     // its blow aged on the render clock from the sim's hit, not the presented contact).
     for (const [at, secs] of [
       [479, 6],
-      [1505, 30],
+      [1505, 120],
     ]) {
       s.step(Math.round((at - simT) * 30));
       simT = at + secs;

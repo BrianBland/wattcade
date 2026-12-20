@@ -771,11 +771,17 @@ describe('RIPCORD run: contact is the rhythm', () => {
       for (let i = 1; i < r.contacts.length; i++) gap = Math.max(gap, r.contacts[i] - r.contacts[i - 1]);
       return { at: r.at, n: r.contacts.length, gap, first: (r.contacts[0] ?? Infinity) - r.at, fodder: r.fodder };
     });
+    // The rhythm is judged over the whole ride, not one moment: autopilot drift (a trial a few seconds earlier, a held
+    // soul strike whose victim lands out of reach) can open a single long gap, but never a dead stretch.
+    const gaps = rs.flatMap((r) => r.contacts.slice(1).map((c, i) => c - r.contacts[i])).sort((x, y) => x - y);
+    expect(gaps.length).toBeGreaterThan(60);
     for (const r of rows) {
       expect(r.n, `${r.at}: contacts in 10 s`).toBeGreaterThanOrEqual(5);
       expect(r.first, `${r.at}: first contact after a cold start`).toBeLessThan(2.6);
-      expect(r.gap, `${r.at}: longest gap between contacts`).toBeLessThan(2.6);
+      expect(r.gap, `${r.at}: longest gap between contacts`).toBeLessThan(3.5);
     }
+    expect(gaps[Math.floor(gaps.length * 0.9)], 'nine contacts in ten follow within 2 s').toBeLessThan(2);
+    expect(gaps.filter((g) => g >= 2.6).length, 'gaps of 2.6 s or more in the ride').toBeLessThanOrEqual(1);
     const mean = rows.reduce((a, r) => a + r.n, 0) / rows.length;
     expect(mean).toBeGreaterThan(6);
     expect(mean).toBeLessThan(16);

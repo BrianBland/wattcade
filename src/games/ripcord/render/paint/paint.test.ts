@@ -50,9 +50,15 @@ describe('districts', () => {
     expect(districtOf('Cathedral')).toBe('cathedral');
     expect(districtOf('Bell yard')).toBe('bellyard');
     expect(districtOf(undefined, 'escape')).toBe('daybreak');
-    // Run's chunk grammars: the bone ferry is underground teal, the roofs have their own sunset
+    // v4 names and Run's chunk grammars
+    expect(districtOf('Antenna Roofs')).toBe('bellyard');
+    expect(districtOf('Maglev Kennels')).toBe('kennel');
+    expect(districtOf('Night Market')).toBe('market');
+    expect(districtOf('Bone Foundry')).toBe('foundry');
+    expect(districtOf('Scrapyard')).toBe('ossuary');
+    expect(districtOf('The Heart')).toBe('cathedral');
     expect(districtOf('ferry', 'ferry')).toBe('ossuary');
-    expect(districtOf('roofs', 'rooftops')).toBe('rooftops');
+    expect(districtOf('roofs', 'rooftops')).toBe('bellyard');
     expect(districtOf('viaduct', 'escape')).toBe('daybreak');
     expect(districtOf('train', 'kennel')).toBe('kennel');
     expect(districtOf('???')).toBe('bellyard');
@@ -74,11 +80,29 @@ describe('districts', () => {
     }
   });
 
-  it('lets a themed stage borrow its own plates inside any district', () => {
-    expect(sceneOf('Foundry', 'rooftops').set).toBe('rooftops');
-    expect(sceneOf('Foundry', 'rooftops').district).toBe('foundry');
-    expect(sceneOf('Red Quarter', 'ferry').set).toBe('ferry');
-    expect(sceneOf('roofs', 'rooftops').district).toBe('rooftops');
+  it('keeps one look per district whatever the stage theme (v4: a district is one identity)', () => {
+    expect(sceneOf('Foundry', 'rooftops').key).toBe(sceneOf('Foundry').key);
+    expect(sceneOf('Red Quarter', 'ferry').key).toBe(sceneOf('Red Quarter').key);
+    expect(sceneOf('Bell yard', 'procession').district).toBe('bellyard');
+    // a grammar alone (the world harness) still finds its district
+    expect(sceneOf('foundry').district).toBe('foundry');
+  });
+
+  it('keeps red out of every district but the Heart', () => {
+    const red = (c: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+      const mx = Math.max(r, g, b),
+        mn = Math.min(r, g, b),
+        d = mx - mn;
+      if (d / (mx || 1) < 0.45 || mx < 0.3 || mx !== r) return false;
+      const h = (((g - b) / d) % 6) * 60;
+      return h > -18 && h < 18;
+    };
+    for (const d of DISTRICTS) {
+      if (d === 'cathedral') continue;
+      const L = LOOKS[d];
+      for (const c of [...L.glass, ...L.lit, ...L.cloth, L.glow, ...(L.hot ?? []), ...L.sky]) expect(red(c), `${d} ${c}`).toBe(false);
+    }
   });
 
   it('ships the tile atlas the painter reads', () => {
@@ -139,9 +163,10 @@ describe('colour identity', () => {
         // lamps and stage values separate them further in the frame
         expect(dE, `${a} vs ${b}`).toBeGreaterThan(0.07);
       }
-    // and away from lilac: only the cathedral stays violet
+    // and away from lilac: only the Heart stays violet and the Night Market magenta (both brief dominants; the
+    // pairwise check above keeps them apart)
     const lilac = ok([170, 130, 180]);
-    for (const [d, k] of keys) if (d !== 'cathedral') expect(Math.atan2(k[2], k[1]) - Math.atan2(lilac[2], lilac[1]), d).not.toBeCloseTo(0, 0);
+    for (const [d, k] of keys) if (d !== 'cathedral' && d !== 'market') expect(Math.atan2(k[2], k[1]) - Math.atan2(lilac[2], lilac[1]), d).not.toBeCloseTo(0, 0);
   });
 
   it('keeps off-hue accents (gold bells, lamp glass) closer to their own colour than the lilac wash', async () => {

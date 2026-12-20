@@ -114,8 +114,25 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     bakeSum = 0,
     bakeMax = 0;
 
-  const sceneFor = (c: LevelChunk | undefined, s: State) =>
-    sceneOf(c?.district ?? s?.stage?.districtName, (s?.stage as { theme?: string } | undefined)?.theme);
+  /** Stage index → the sim's district name, learned as the ride passes through them: a room wears the district of
+   *  the stage that built it (Run's level knows that stage), not its grammar, so a district keeps one look across
+   *  its themed stages. Rooms of a stage not seen yet (ahead of a seek) take the newest district known. */
+  const names = new Map<number, string>();
+  let newest = { index: -1, name: '' };
+  let levelRef: RunFrame['level'] | null = null;
+  const learn = (s: State, level: RunFrame['level']) => {
+    levelRef = level;
+    const st = s?.stage as { index?: number; districtName?: string } | undefined;
+    if (!st || st.index === undefined || !st.districtName) return;
+    names.set(st.index, st.districtName);
+    if (st.index >= newest.index) newest = { index: st.index, name: st.districtName };
+  };
+  const sceneFor = (c: LevelChunk | undefined, s: State) => {
+    const stageAt = (levelRef as { stageAt?: (x: number) => { index: number } | undefined } | null)?.stageAt;
+    const at = c && stageAt ? stageAt(c.x0 + 0.5) : undefined;
+    const name = (at && names.get(at.index)) || (at && at.index > newest.index ? newest.name : '') || s?.stage?.districtName;
+    return sceneOf(name || c?.district, c?.district ?? (s?.stage as { theme?: string } | undefined)?.theme);
+  };
 
   const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   type Job = { it: Generator<void, ChunkArt>; ms: number };
@@ -263,6 +280,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     back(g, frame, s, toScreen, plate) {
       if (!stage) return;
       const v = viewFrom(stage, toScreen);
+      learn(s, frame.level);
       const here = frame.level.span(frame.camera.x, frame.camera.x)[0];
       const next = sceneFor(here, s);
       // the painter's own clock stops during hitstop (Run freezes the camera; flames, sways, weather and drifting

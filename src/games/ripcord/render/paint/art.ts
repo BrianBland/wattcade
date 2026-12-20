@@ -95,14 +95,13 @@ export const art = (key: string): HTMLImageElement | undefined => images.get(key
 /** The look each plate set is graded for when warming (a set can also be graded for another look: a themed stage
  *  inside a district wears that district's key colour on the borrowed plates). */
 const HOME: Array<[PlateSet, DistrictKey]> = [
-  ['bellyard', 'bellyard'],
-  ['rooftops', 'rooftops'],
-  ['rooftops', 'daybreak'],
+  ['rooftops', 'bellyard'],
   ['train', 'kennel'],
   ['market', 'market'],
   ['foundry', 'foundry'],
   ['ferry', 'ossuary'],
   ['cathedral', 'cathedral'],
+  ['bellyard', 'daybreak'],
 ];
 
 const graded = new Map<string, Canvas>();

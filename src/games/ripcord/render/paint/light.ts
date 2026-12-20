@@ -8,7 +8,7 @@ import { bayer, makeCanvas, ctx2d, rgb, type Canvas } from './kit';
 /** Quantise a smooth alpha field (0..1, row-major w x h) to n flat levels (0..n), then fringe every seam: a pixel
  *  just below a brighter neighbour takes the brighter level on a checker (1 px away) or on a sparse 1-in-4 Bayer
  *  dot (2 px away), so bands meet in a short dithered edge instead of a hard contour or a wide screen door. */
-export function quantize(a: ArrayLike<number>, w: number, h: number, n: number, dissolve = false): Uint8Array {
+export function quantize(a: ArrayLike<number>, w: number, h: number, n: number, dissolve = false, fringe = true): Uint8Array {
   const L = new Uint8Array(w * h);
   for (let i = 0; i < L.length; i++) {
     const q = a[i] * n;
@@ -17,6 +17,7 @@ export function quantize(a: ArrayLike<number>, w: number, h: number, n: number, 
     if (dissolve && q < 1) L[i] = q > 0.06 && q > bayer(i % w, (i / w) | 0) ? 1 : 0;
     else L[i] = Math.max(dissolve ? 1 : 0, Math.min(n, Math.round(q)));
   }
+  if (!fringe) return L;
   const out = L.slice();
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : L[y * w + x]);
   for (let y = 0; y < h; y++)
@@ -47,6 +48,7 @@ export function steppedCanvas(
   alphaAt: (x: number, y: number) => number,
   core?: string,
   dissolve = false,
+  fringe = true,
 ): Canvas {
   const cv = makeCanvas(w, h),
     g = ctx2d(cv);
@@ -54,7 +56,7 @@ export function steppedCanvas(
     H = cv.height;
   const a = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = alphaAt(x, y);
-  const L = quantize(a, W, H, n, dissolve);
+  const L = quantize(a, W, H, n, dissolve, fringe);
   const img = g.createImageData(W, H),
     d = img.data;
   const [r, gg, b] = rgb(c);

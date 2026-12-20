@@ -27,6 +27,10 @@ export type Grade = {
   mapK?: number;
   /** How much of the key hue the lilac/pink ACCENTS take (sky glow, plate lanterns): 0 keeps them as painted. */
   mapAcc?: number;
+  /** Red belongs to the hero, blood and danger: saturated reds in a plate (painted neon, lanterns) turn to this hue
+   *  (degrees) by `redK`, keeping their value and saturation. Unset (the Heart) keeps them red. */
+  redTo?: number;
+  redK?: number;
 };
 
 /** Far plate (sky, horizon city, the dead god): the brightest band, pushed back. */
@@ -38,59 +42,53 @@ const MID: Grade = { lo: 0.02, hi: 0.36, gamma: 1.18, sat: 0.8, air: '#3e2c66', 
  *  The mid plate's air is a darker, greyer step of the far air (depth separation: the far plate sits in a lighter,
  *  bluer veil, the mid city in its own darker one). */
 const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> = {
-  // cold blue-grey dusk; the horizon glow and the bells are warm gold
+  // Antenna Roofs: teal rain; sodium windows and amber signs keep their warmth
   bellyard: {
-    far: { map: ['#10151f', '#26324a', '#4c5e7a', '#8a96a6', '#d6b880', '#ffd080'], air: '#6a7a98', airK: 0.18 },
-    mid: { map: ['#0b0e15', '#1c2432', '#344052', '#5a6270', '#8a7a62'], air: '#2a3446', hi: 0.34 },
+    far: { map: ['#040b0e', '#0e2228', '#1e4448', '#3e6e6c', '#7aa49a', '#c4dcc8'], hi: 0.72, gamma: 1.35, air: '#3c7874', airK: 0.2, redTo: 36, redK: 0.9 },
+    mid: { map: ['#040a0c', '#0c1c20', '#173236', '#2a4c4c', '#4a6c64'], air: '#14302f', hi: 0.34, redTo: 36, redK: 0.9 },
   },
-  // steel-blue night, rose glass in the cars
+  // Maglev Kennels: steel-blue night, cyan signal lamps
   kennel: {
-    far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], hi: 0.72, gamma: 1.5, sat: 1.2, air: '#3a5a90', airK: 0.2 },
-    mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], hi: 0.3, air: '#1c2c4a' },
+    far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], hi: 0.72, gamma: 1.5, sat: 1.2, air: '#3a5a90', airK: 0.2, redTo: 195, redK: 0.9 },
+    mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], hi: 0.3, air: '#1c2c4a', redTo: 195, redK: 0.9 },
   },
-  // deep crimson under lantern warmth
+  // Night Market: magenta haze over the stacked walkways (the painted reds go magenta: red is the hero's)
   market: {
-    far: { map: ['#0e0306', '#2a0a10', '#4c161c', '#743228', '#b4643c', '#ffb060'], hi: 0.62, gamma: 1.45, sat: 0.9, air: '#6a2228', airK: 0.14 },
-    mid: { map: ['#100306', '#2a080e', '#4e121a', '#7a2422', '#a04a2a'], sat: 0.85, air: '#3e1016' },
+    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], hi: 0.62, gamma: 1.4, sat: 0.95, air: '#6a2462', airK: 0.16, mapK: 0.9, mapAcc: 0.85, redTo: 316, redK: 1 },
+    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', mapK: 0.9, mapAcc: 0.8, redTo: 316, redK: 1 },
   },
-  // black iron and molten orange: the darkest key, the hottest light
+  // Bone Foundry: black iron and sodium orange, the darkest key and the hottest light
   foundry: {
-    far: { map: ['#050303', '#170b06', '#3a1a0a', '#86380e', '#e8761c', '#ffc458'], hi: 0.7, gamma: 1.5, sat: 1.15, air: '#6a2e14', airK: 0.1 },
-    mid: { map: ['#040202', '#120906', '#26130a', '#482610', '#7a4418'], hi: 0.28, gamma: 1.3, sat: 0.85, air: '#2a140a' },
+    far: { map: ['#050303', '#170c06', '#3a1c0a', '#86400e', '#e8801c', '#ffc458'], hi: 0.7, gamma: 1.5, sat: 1.15, air: '#6a3414', airK: 0.1, redTo: 30, redK: 0.9 },
+    mid: { map: ['#040202', '#120906', '#26140a', '#482a10', '#7a4a18'], hi: 0.28, gamma: 1.3, sat: 0.85, air: '#2a160a', redTo: 30, redK: 0.9 },
   },
-  // the bone ferry's teal-green underground; the plate's lilac lanterns keep their colour
+  // Scrapyard: rust and khaki dust; teal lamps stay teal
   ossuary: {
-    far: { map: ['#020c0c', '#08221f', '#144038', '#2a6a5a', '#62a890', '#b8e6cc'], lo: 0.04, hi: 0.6, gamma: 1.05, sat: 1.0, air: '#2a6a62', mapAcc: 0 },
-    mid: { map: ['#020909', '#071a19', '#11302c', '#204c44', '#3a7262'], lo: 0.03, hi: 0.42, gamma: 1.0, sat: 0.8, air: '#163a36', mapAcc: 0 },
+    far: { map: ['#060706', '#181812', '#34322a', '#5a5644', '#928a6a', '#d2ccac'], hi: 0.7, gamma: 1.3, sat: 0.75, air: '#685a42', airK: 0.18, redTo: 30, redK: 0.85 },
+    mid: { map: ['#070504', '#1a130c', '#32241a', '#503a26', '#76583a'], hi: 0.32, sat: 0.85, air: '#2a2016', redTo: 30, redK: 0.85 },
   },
-  // the one violet district, lit gold, its glass kept as jewels
+  // The Heart: violet bioluminescence in the god's chest; crimson flesh is the one red a district may carry
   cathedral: {
-    far: { map: ['#08030f', '#1a0e2e', '#342050', '#5e4080', '#a888b8', '#ffd890'], hi: 0.62, gamma: 1.4, sat: 1.05, air: '#6a48b8', airK: 0.2, keep: 0.9, mapK: 0.7, mapAcc: 0.3 },
-    mid: { map: ['#07030d', '#170a28', '#2c1646', '#4a2c6a', '#6e4c7a'], hi: 0.36, air: '#2e1c54', mapK: 0.6, mapAcc: 0.2 },
+    far: { map: ['#060210', '#160a2c', '#2c1452', '#4c2a82', '#8a62c4', '#dcc8ff'], hi: 0.62, gamma: 1.4, sat: 1.05, air: '#5a2a78', airK: 0.2, keep: 0.9, mapK: 0.75, mapAcc: 0.3 },
+    mid: { map: ['#07020a', '#180824', '#2e1240', '#4c2262', '#704684'], hi: 0.36, air: '#2a1048', mapK: 0.65, mapAcc: 0.2 },
   },
-  // a magenta-orange sunset over the roofs
-  rooftops: {
-    far: { map: ['#140616', '#30102e', '#5a1e44', '#94404a', '#d87a4c', '#ffc478'], hi: 0.76, gamma: 1.4, sat: 0.95, air: '#7a2e5a', airK: 0.12 },
-    mid: { map: ['#0f0414', '#260a26', '#481436', '#70223e', '#94402e'], air: '#3a1230' },
-  },
-  // pale dawn gold: the lightest key of the ride
+  // Daybreak: a pale smog dawn, the lightest key of the ride
   daybreak: {
-    far: { map: ['#2e2634', '#5e4e5c', '#a88a78', '#ecc48a', '#ffe4a8', '#fff6dc'], lo: 0.07, hi: 0.9, gamma: 1.15, sat: 1.05, air: '#d0b48c', airK: 0.16 },
-    mid: { map: ['#1c1820', '#383036', '#5c4c4a', '#8a7460', '#b4966a'], lo: 0.05, hi: 0.44, air: '#5e5048' },
+    far: { map: ['#262a34', '#4e5460', '#8a8a86', '#d0bc94', '#f4dca8', '#fff6dc'], lo: 0.07, hi: 0.9, gamma: 1.15, sat: 1.0, air: '#b4b0a0', airK: 0.16, redTo: 36, redK: 0.9 },
+    mid: { map: ['#181a20', '#2c3036', '#484c4e', '#6e6e66', '#948e7a'], lo: 0.05, hi: 0.44, air: '#4a4c4c', redTo: 36, redK: 0.9 },
   },
 };
 
 /** The play band behind the actors (band.ts): how far the backdrop there mixes toward the district's dark (value
- *  and chroma drop together). The violet cathedral, whose plates glow brightest behind the hero, is pulled down
- *  hardest; daybreak, the lightest key, keeps more of its dawn. */
+ *  and chroma drop together). The Heart, whose back wall glows behind the hero, is pulled down hardest; daybreak,
+ *  the lightest key, keeps more of its dawn. */
 export const BAND: Record<DistrictKey, { a: number }> = {
   bellyard: { a: 0.5 },
   kennel: { a: 0.46 },
-  market: { a: 0.48 },
-  foundry: { a: 0.42 },
+  market: { a: 0.52 },
+  foundry: { a: 0.44 },
   ossuary: { a: 0.48 },
   cathedral: { a: 0.6 },
-  rooftops: { a: 0.48 },
   daybreak: { a: 0.4 },
 };
 
@@ -148,11 +146,53 @@ function lilac(r: number, g: number, b: number): number {
   return Math.max(grey, band);
 }
 
+/** Turn a saturated red (hue 335..25 degrees) toward hue `to` by k (0..1) at the same value and saturation; other
+ *  colours pass through. Channels 0..1, written into `o`. Pure. */
+export function shiftRed(r: number, g: number, b: number, to: number, k: number, o: [number, number, number]) {
+  const mx = Math.max(r, g, b),
+    mn = Math.min(r, g, b),
+    d = mx - mn;
+  o[0] = r;
+  o[1] = g;
+  o[2] = b;
+  if (d <= 0 || mx <= 0) return o;
+  const S = d / mx;
+  let h: number;
+  if (mx === r) h = (((g - b) / d) % 6) * 60;
+  else if (mx === g) h = ((b - r) / d + 2) * 60;
+  else h = ((r - g) / d + 4) * 60;
+  if (h < 0) h += 360;
+  const off = h >= 180 ? h - 360 : h; // -180..180, red at 0
+  if (off < -25 || off > 25) return o;
+  const w = k * Math.min(1, (25 - Math.abs(off)) / 10) * Math.min(1, (S - 0.2) / 0.25);
+  if (w <= 0) return o;
+  let dh = to - h;
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  const H = (((h + dh * w) % 360) + 360) % 360;
+  // HSV back to RGB at the same value and saturation
+  const c = mx * S,
+    x = c * (1 - Math.abs(((H / 60) % 2) - 1)),
+    m = mx - c;
+  const [a, bb, cc] = H < 60 ? [c, x, 0] : H < 120 ? [x, c, 0] : H < 180 ? [0, c, x] : H < 240 ? [0, x, c] : H < 300 ? [x, 0, c] : [c, 0, x];
+  o[0] = a + m;
+  o[1] = bb + m;
+  o[2] = cc + m;
+  return o;
+}
+
+const red3: [number, number, number] = [0, 0, 0];
 /** One colour through a grade (0..255 channels), written into `out`. */
 export function gradeRGB(r: number, g: number, b: number, G: Grade, air: RGB = rgb(G.air), out: RGB = [0, 0, 0]): RGB {
-  const R = r / 255,
+  let R = r / 255,
     Gc = g / 255,
     B = b / 255;
+  if (G.redTo !== undefined && G.redK) {
+    shiftRed(R, Gc, B, G.redTo, G.redK, red3);
+    R = red3[0];
+    Gc = red3[1];
+    B = red3[2];
+  }
   const L = luma(R, Gc, B);
   const mx = Math.max(R, Gc, B),
     mn = Math.min(R, Gc, B);

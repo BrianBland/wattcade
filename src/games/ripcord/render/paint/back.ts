@@ -219,12 +219,14 @@ export class Backdrop {
       const px = x - ox + y * lean;
       if (px < 0 || px >= w) return 0;
       return Math.sin((Math.PI * (px + 0.5)) / w) * stops(fall, y / h);
-    });
+    }, undefined, false, false);
     return this.rayC.set(key, c);
   }
   private rays(g: G, s: Stage, scene: Scene, camX: number, t: number, m: number) {
+    // v4: the megacity sky is overcast rain; only the Heart's bioluminescence and the dawn throw shafts
+    if (scene.district !== 'cathedral' && scene.district !== 'daybreak') return;
     const ph = playH(s);
-    const col = scene.look.outdoor ? 1 : scene.district === 'cathedral' ? 1.1 : 0.7;
+    const col = scene.district === 'cathedral' ? 0.8 : 1;
     g.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 4; i++) {
       const breathe = m ? 0.6 + 0.4 * Math.sin(t * (0.21 + i * 0.07) + i * 2.1) : 0.8;

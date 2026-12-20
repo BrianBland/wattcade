@@ -98,7 +98,6 @@ const FLOOR_TILES: Record<Look['key'], TileName[]> = {
   foundry: ['brick', 'flag', 'rust', 'brick', 'rubble', 'brick', 'grate', 'flag'],
   ossuary: ['rubble', 'flag', 'brick', 'rubble', 'flag', 'panel', 'brick', 'cobble'],
   cathedral: ['brick', 'panel', 'flag', 'brick', 'mossbrick', 'panel', 'brick', 'flag'],
-  rooftops: ['brick', 'flag', 'cobble', 'brick', 'panel', 'brick', 'rubble', 'flag'],
   daybreak: ['brick', 'mossbrick', 'flag', 'brick', 'cobble', 'brick', 'panel', 'mossbrick'],
 };
 
@@ -1084,7 +1083,6 @@ const PROPS: Record<Look['key'], PropFn[]> = {
   foundry: [ingots, anvil, chainPile, barrel, ingots],
   ossuary: [bones, candles, bones, statue, candles],
   cathedral: [candles, statue, candles, lectern, candles],
-  rooftops: [barrel, lampPost, chainPile, barrel, jars],
   daybreak: [candles, bones, statue, groundBell],
 };
 

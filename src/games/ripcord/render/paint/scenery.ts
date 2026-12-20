@@ -1,4 +1,6 @@
 // Which plates, silhouettes and weather a district wears. Pure data and lookups (no DOM).
+// v4: the district alone picks the look (a stage's theme only shapes Run's level grammar), so every district keeps
+// one identity: the Bell yard no longer paints a violet cathedral for its procession stage.
 import type { PlateSet } from './art';
 import { LOOKS, districtOf, type DistrictKey, type Look } from './palette';
 
@@ -15,36 +17,24 @@ export type Scene = {
 };
 
 const BASE: Record<DistrictKey, { set: PlateSet; near: NearStyle }> = {
-  bellyard: { set: 'bellyard', near: 'spires' },
+  bellyard: { set: 'rooftops', near: 'spires' },
   kennel: { set: 'train', near: 'rails' },
   market: { set: 'market', near: 'stalls' },
   foundry: { set: 'foundry', near: 'forge' },
   ossuary: { set: 'ferry', near: 'bones' },
   cathedral: { set: 'cathedral', near: 'organ' },
-  rooftops: { set: 'rooftops', near: 'spires' },
-  daybreak: { set: 'rooftops', near: 'spires' },
-};
-/** Stage themes with their own plates inside any district. */
-const THEMED: Partial<Record<string, { set: PlateSet; near: NearStyle }>> = {
-  rooftops: { set: 'rooftops', near: 'spires' },
-  kennel: { set: 'train', near: 'rails' },
-  counterweight: { set: 'train', near: 'rails' },
-  ferry: { set: 'ferry', near: 'bones' },
-  mirror: { set: 'ferry', near: 'bones' },
-  organ: { set: 'cathedral', near: 'organ' },
-  choir: { set: 'cathedral', near: 'organ' },
-  nave: { set: 'cathedral', near: 'organ' },
+  daybreak: { set: 'bellyard', near: 'spires' },
 };
 
 const cache = new Map<string, Scene>();
-/** The scene for a chunk's district string (or the stage's district name) and the stage theme. */
+/** The scene for a district name (the sim's stage district, a chunk grammar or a painter key); `theme` is only a
+ *  fallback when the name says nothing (the world harness passes a grammar). */
 export function sceneOf(district: string | undefined, theme?: string): Scene {
   const key = (district ?? '') + '|' + (theme ?? '');
   let s = cache.get(key);
   if (!s) {
     const d = districtOf(district, theme);
-    const t = theme ? THEMED[theme] : undefined;
-    const b = t ?? BASE[d];
+    const b = BASE[d];
     const indoor = !LOOKS[d].outdoor;
     s = {
       key: d + ':' + b.set,
@@ -52,9 +42,7 @@ export function sceneOf(district: string | undefined, theme?: string): Scene {
       look: LOOKS[d],
       set: b.set,
       near: b.near,
-      par: indoor
-        ? { far: 0.08, mid: 0.28, near: 0.6, fore: 1.55 }
-        : { far: 0.025, mid: 0.24, near: 0.55, fore: 1.6 },
+      par: indoor ? { far: 0.08, mid: 0.28, near: 0.6, fore: 1.55 } : { far: 0.025, mid: 0.24, near: 0.55, fore: 1.6 },
     };
     cache.set(key, s);
   }

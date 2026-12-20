@@ -146,7 +146,8 @@ export class Atmosphere {
       cy = ph * 0.48,
       r0 = Math.min(s.w, ph) * 0.35,
       r1 = Math.max(s.w, s.h) * 0.75;
-    const cv = steppedCanvas(s.w, s.h, '#000000', 0.62, 4, (x, y) => Math.max(0, Math.min(1, (Math.hypot(x - cx, y - cy) - r0) / (r1 - r0))));
+    // three posterized steps with hard edges: a dither fringe here read as checker rings over the sky (review #6)
+    const cv = steppedCanvas(s.w, s.h, '#000000', 0.5, 3, (x, y) => Math.max(0, Math.min(1, (Math.hypot(x - cx, y - cy) - r0) / (r1 - r0))), undefined, false, false);
     return this.misc.set(key, cv);
   }
 

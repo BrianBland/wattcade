@@ -5,6 +5,7 @@ import { sockets } from './build';
 import {
   awards,
   beginRide,
+  codexTomes,
   grant,
   isTomeId,
   readMeta,
@@ -53,6 +54,8 @@ export type LobbyView = {
   bestDistrict: number;
   bossesSlain: number;
   scars: string[];
+  /** Tomes in the persistent codex (read in earlier rides). */
+  codex: number;
 };
 
 export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
@@ -168,6 +171,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
       bestDistrict: meta.bestDistrict,
       bossesSlain: meta.bossesSlain,
       scars: meta.scars,
+      codex: codexTomes(meta).length,
     };
   }
   const playControls: ControlHint[] = [

@@ -71,6 +71,12 @@ describe('lobby', () => {
     expect((s.sim.snapshot() as { phase?: string }).phase).toBeUndefined();
   }, 30_000);
 
+  it('shows the codex size in the lobby (tomes only), zero at first', () => {
+    expect((session().sim.snapshot() as { codex: number }).codex).toBe(0);
+    const s = session(undefined, { ripcord: { codex: ['tome:frenzy', 'rite:schism', 'maw-brood'] } });
+    expect((s.sim.snapshot() as { codex: number }).codex).toBe(2);
+  });
+
   it('skips the lobby when simOpts.minutes is given', () => {
     expect(session({ minutes: 12 }).sim.inMenu!()).toBe(false);
   });

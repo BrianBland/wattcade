@@ -28,6 +28,8 @@ export type StakesView = {
   healAt: number;
   run: number;
   deaths: number;
+  /** Blinds cleared this ride (every run). */
+  cleared: number;
   dying: Dying | null;
   blind: Blind | null;
 };
@@ -229,6 +231,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         healAt,
         run,
         deaths,
+        cleared,
         dying: dying ? { ...dying } : null,
         blind: b
           ? { district: b.district, name: b.name, toll: b.toll, dealt: Math.min(b.toll, b.dealt), ward: b.ward, endsAt: b.endsAt, state: b.state }

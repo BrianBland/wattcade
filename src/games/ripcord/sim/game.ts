@@ -142,6 +142,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   // pair fuses and the freed socket respins free. Free respins never burn again unless `burnChain`.
   const burnPower = num('burnPower', 1.5, 0, 4, 0.25),
     freeSpinS = num('freeSpinS', 0.75, 0.4, 1.4, 0.05),
+    // The free respin can wait for the burn (Deck's BURN_S 0.45) or the fusing soul's arrival (FUSE_MERGE_S 0.26)
+    // on the still window. Off (0) until Run's boss-slam dodges stop leaning on seed-7 timing (see NOTES).
+    respinBurnS = num('respinBurnS', 0, 0, 1, 0.05),
+    respinFuseS = num('respinFuseS', 0, 0, 1, 0.02),
     burnChain = num('burnChain', 0, 0, 1, 1);
   // The Maw devour family: heal per devour, gorge stacks (sustain soul; Stakes owns health).
   const devourHeal = num('devourHeal', 0.008, 0, 0.05, 0.001),
@@ -353,9 +357,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     return {};
   }
   /** A free respin (after a burn or a fusion): no reserve, drawn now, it lands after the others. */
-  function freeSpin(index: number) {
+  /** A free respin, starting `delay` s from now (the burn or the merge plays on the still window first). */
+  function freeSpin(index: number, delay = 0) {
     const incoming = build.reroll(ctx.rng, slots, index);
-    spin(index, incoming, 'free', t, t + freeSpinS(), lastStop() + staggerS());
+    spin(index, incoming, 'free', t + delay, t + delay + freeSpinS(), lastStop() + staggerS());
   }
   /** Latest stop among spinning reels (staggers a new reel behind them). */
   const lastStop = () => Math.max(-Infinity, ...reels.map((r, i) => (r && !landed[i] ? r.stop : -Infinity)));
@@ -469,8 +474,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         { soul, power: burnPower(), tags: ['wide'], source: 'burn' },
         { soul: OPPOSITE[soul], power: burnPower(), tags: ['wide'], source: 'burn' },
       ]);
-      freeSpin(index);
-      freeSpin(j);
+      freeSpin(index, respinBurnS());
+      freeSpin(j, respinBurnS());
       hand = handNow();
     } else if (now.fuse) {
       const { into, freed } = now.fuse;
@@ -480,7 +485,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       fusions++;
       effect('fuse', 0.19, index + 1, soulOfRune(into), undefined, { rune: into });
       emit('fuse', { index, freed, into });
-      freeSpin(freed);
+      freeSpin(freed, respinFuseS());
       hand = handNow();
     }
   }

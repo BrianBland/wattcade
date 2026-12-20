@@ -6,6 +6,7 @@ import { createBuild, resolve } from '../sim/build';
 import { RITES, TOMES } from '../sim/cards';
 import { formHits, FORM_DEFAULTS } from '../sim/forms';
 import { makeOffer } from '../sim/offers';
+import { reelPos } from '../sim/reel';
 import { compoundOf, opposes, recipeAt, soulCounts } from '../sim/souls';
 import type { Enemy, Rune } from '../sim/types';
 
@@ -139,6 +140,28 @@ describe('RIPCORD souls: in a ride', () => {
     expect(frees).toBeGreaterThanOrEqual(2);
     expect(states.some((st) => st.reels.some((r) => r?.burn && r.stop > st.t))).toBe(true);
     expect(states.some((st) => st.fx.some((f) => f.kind === 'burn'))).toBe(true);
+  });
+  it('respinBurnS holds a burn\'s free respins still on the window first (off by default)', () => {
+    const firstFree = (delay?: number) => {
+      const events: Array<{ type: string; t: number }> = [];
+      const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 12, autopilot: 'triples' }, onEmit: (e) => events.push(e) });
+      if (delay !== undefined) s.tuning.set('ripcord.respinBurnS', delay);
+      for (let i = 0; i < 240 * 30; i++) {
+        s.step(1);
+        const burn = events.find((e) => e.type === 'ripcord-burn');
+        if (!burn) continue;
+        const st = s.sim.snapshot() as State;
+        const r = st.reels.find((q) => q?.kind === 'free')!;
+        return { lag: r.start - burn.t, pos: reelPos(r, st.t), t: st.t, start: r.start };
+      }
+      throw new Error('no burn');
+    };
+    // Baseline: the respin starts at the landing.
+    expect(firstFree().lag).toBeCloseTo(0, 6);
+    const held = firstFree(0.45);
+    expect(held.lag).toBeCloseTo(0.45, 6);
+    expect(held.t).toBeLessThan(held.start);
+    expect(held.pos).toBe(0);
   });
   it('a learned pair fuses on landing into a compound socket and the freed socket spins free', () => {
     const { events, states } = ride({ autopilot: 'triples', build: ['tome:frenzy', 'tome:grinder', 'tome:banshee', 'tome:feedback'] }, 300);

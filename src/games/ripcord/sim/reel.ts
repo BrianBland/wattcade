@@ -117,6 +117,7 @@ export const decayFor = (stake: Stake) => (stake ? 4 : 3.2);
  */
 export function reelPos(r: Timing, t: number): number {
   if (t >= r.stop) return r.land;
+  if (t <= r.start) return 0; // a free respin waiting for its burn or merge shows the old rune, still
   const s = shapeOf(r.stop - r.start, r.stake ?? 0, r.land);
   return along(s, t - r.start)[0] * s.norm;
 }

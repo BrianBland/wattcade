@@ -145,6 +145,7 @@ describe('RIPCORD stakes: blinds', () => {
     s.deal(6, 'blade');
     expect(s.drain()).toEqual([{ type: 'blind-cleared', district: 1, name: 'Night Market toll' }]);
     expect(s.cleared).toBe(1);
+    expect(s.view().cleared).toBe(1); // the ride card reads it from snapshot.stakes
     const double = createStakes(tuned({ blindTollPerS: 1 }), [blind({ ward: { soul: souls[1], rule: 'double' } })]);
     double.tick(frame(1));
     double.deal(5, souls[1]);

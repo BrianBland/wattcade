@@ -405,6 +405,16 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
   st.lastT = t;
+  const hanged = hero.slop?.kind === 'hanged' ? hero.slop.k : 0;
+  if (hanged > 0) {
+    // The hanged beat: his own crimson ripcord runs taut straight up from his back into the dark.
+    const r = sec.chain;
+    const [ax, ay] = HeroSecondary.world(hero, face, sk.chainRoot);
+    for (let i = 0; i < r.n; i++) {
+      r.x[i] = r.px[i] = ax + Math.sin(i * 1.7) * 0.004;
+      r.y[i] = r.py[i] = ay - r.seg * 1.6 * i;
+    }
+  }
   if (rigOptions.haloTick !== st.haloTick) {
     if (st.haloTick >= 0) blade.tick(sec.shown);
     st.haloTick = rigOptions.haloTick;
@@ -574,6 +584,15 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     }
   }
   finish(blade.outline(sec.shown, tease));
+  // Hanged: he goes to silhouette as he is yanked away (only the eyes and the ripcord keep their colour).
+  if (hanged > 0) {
+    const kk = Math.min(1, hanged * 1.4) * 0.88;
+    for (let i = 0, n = BW * BH; i < n; i++) {
+      const c = buf[i];
+      if (!c || ids[i] === 4 || MAT.get(c) === 'eye') continue;
+      buf[i] = pack(((c & 255) * (1 - kk) + 18 * kk) | 0, (((c >> 8) & 255) * (1 - kk) + 12 * kk) | 0, (((c >> 16) & 255) * (1 - kk) + 24 * kk) | 0);
+    }
+  }
 
   // ---- out to the stage at whole art pixels ----
   const IW = img!.width;

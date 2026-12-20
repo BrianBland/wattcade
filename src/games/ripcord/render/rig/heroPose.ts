@@ -6,7 +6,7 @@
 // sword is a rigid body (~1.8 hero heights, see SWORD_SCALE in tools/ripcord-art/hero.py) gripped at its handle, the
 // far hand on the pommel when both hands hold it. Sword angles behind him are authored as π ± x so blends between
 // poses swing the short way round (see `near`).
-import type { HeroPose, Move, Strike, StrikeKind } from '../run/types';
+import type { HeroPose, Move, SlopKind, Strike, StrikeKind } from '../run/types';
 import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
 /** Bone lengths and anchors of the canon hero (tools/ripcord-art/hero.py RIG paints the parts to them), in hero heights:
@@ -634,6 +634,8 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
     }
   }
   if (prev && prevK > 0) pose = blendPose(pose, { ...prev, sword: swingTo(pose.sword, prev.sword, hero.grounded) }, smooth(prevK));
+  // Option C's blunders pose the body under any swing; the hanged beat overrides everything (below).
+  if (hero.slop && hero.slop.kind !== 'hanged') pose = slopPose(pose, hero.slop.kind, hero.slop.k, hero.moveS);
   let smear: Skeleton['smear'] = null;
   let impact = 0;
   let turn = 1;
@@ -694,10 +696,113 @@ export function heroSkeleton(hero: HeroPose, strike: StrikeView | null, prev: Po
       }
     }
   }
+  if (hero.slop?.kind === 'hanged') {
+    pose = slopPose(pose, 'hanged', hero.slop.k, hero.moveS);
+    smear = null;
+  }
   const sk = solve(hero, pose, smear, impact, turn < 0 ? -1 : 1);
   sk.turn = turn;
   sk.plant = planted;
   return sk;
+}
+
+/**
+ * Option C's visible blunders (Run sets `HeroPose.slop`, `k` 0..1 how far off the cue), layered on the move's pose:
+ * - stumble: a trip or a buckling landing: hips drop, the body pitches forward, the free arm flung out for balance,
+ *   the blade's tip dragging behind him;
+ * - scramble: a jump that fell short, hauling up a lip: the free hand clawing high, knees kicking, the blade hanging;
+ * - flail: off balance in the air: the free arm windmilling, legs split, the blade waving, leaning back;
+ * - clipped: a foe got through and threw him: head and chest thrown back, arms up, legs trailing;
+ * - recoil: the blade turned on armour: arms jarred back, the tip bounced high, the head snapping back;
+ * - hanged: the death beat, yanked up by his own ripcord: limp, head slumped, arms and legs dangling, the blade
+ *   hanging straight down from a slack hand.
+ * Pure: `t` (seconds into the move) drives the windmill and the kicks.
+ */
+export function slopPose(p: Pose, kind: SlopKind, k: number, t: number): Pose {
+  k = clamp(k);
+  if (k <= 0) return p;
+  const o: Pose = { ...p };
+  const to = (key: keyof Pose, v: number, w = k) => (o[key] = mix(o[key], v, w));
+  switch (kind) {
+    case 'stumble':
+      o.hipY += 0.09 * k;
+      o.lean += 0.55 * k;
+      o.head += 0.3 * k;
+      to('hands', 0);
+      to('hX', 0.24);
+      to('hY', 0.12);
+      to('sword', near(PI - 0.55, o.sword));
+      to('knee', 1);
+      o.billow = Math.max(o.billow, 0.5 * k);
+      break;
+    case 'scramble': {
+      const kick = Math.sin(t * 22);
+      o.lean += 0.35 * k;
+      to('hands', 0);
+      to('hX', 0.16);
+      to('hY', -0.36);
+      to('sword', near(PI / 2 + 0.45, o.sword));
+      o.fnX += 0.05 * kick * k;
+      o.fnY -= Math.max(0, kick) * 0.1 * k;
+      o.ffY -= Math.max(0, -kick) * 0.1 * k;
+      break;
+    }
+    case 'flail': {
+      const w = t * 13;
+      o.lean -= 0.3 * k;
+      o.head -= 0.2 * k;
+      to('hands', 0);
+      to('hX', 0.05 + 0.2 * Math.cos(w));
+      to('hY', -0.08 + 0.2 * Math.sin(w));
+      o.sword += 0.55 * Math.sin(w * 0.8 + 1) * k;
+      o.fnX += 0.12 * k;
+      o.ffX -= 0.16 * k;
+      o.billow = Math.max(o.billow, 0.8 * k);
+      break;
+    }
+    case 'clipped':
+      o.lean -= 0.65 * k;
+      o.head -= 0.35 * k;
+      to('hands', 0);
+      to('hX', -0.05);
+      to('hY', -0.34);
+      to('gX', -0.06);
+      to('gY', -0.12);
+      to('sword', near(-PI / 2 - 0.9, o.sword));
+      o.fnX -= 0.1 * k;
+      o.ffX -= 0.18 * k;
+      o.billow = Math.max(o.billow, k);
+      break;
+    case 'recoil':
+      o.lean -= 0.28 * k;
+      o.head -= 0.22 * k;
+      o.gX -= 0.14 * k;
+      o.gY -= 0.06 * k;
+      o.sword -= 0.85 * k;
+      o.hipX -= 0.04 * k;
+      break;
+    case 'hanged':
+      // From the ripcord at his back: limp, head slumped, everything hanging.
+      to('lean', 0.12);
+      to('head', 0.55);
+      to('spin', 0);
+      to('twist', 0);
+      to('hipTw', 0);
+      to('hands', 0);
+      to('gX', 0.04);
+      to('gY', RIG.upper + RIG.fore - 0.02);
+      to('hX', -0.04);
+      to('hY', RIG.upper + RIG.fore - 0.03);
+      to('sword', near(PI / 2, o.sword));
+      to('fnX', o.hipX + 0.03);
+      to('fnY', o.hipY + RIG.thigh + RIG.shin - 0.01);
+      to('ffX', o.hipX - 0.03);
+      to('ffY', o.hipY + RIG.thigh + RIG.shin - 0.02);
+      to('knee', 1);
+      to('billow', 0);
+      break;
+  }
+  return o;
 }
 
 /** Joint positions from a pose. */

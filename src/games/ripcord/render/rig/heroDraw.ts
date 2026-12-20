@@ -11,6 +11,7 @@ import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 import heroMeta from './art/hero.json';
 import { HERO_DRAW } from '../run/tune';
+import { HERO_LOOK_KEY, MJ_SCALE, blitMj, composeMj, heroLookFrom, mjAtlas, mjDensity, stampMj, type HeroLook } from './heroMj';
 
 type G = CanvasRenderingContext2D;
 /** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and the
@@ -24,7 +25,30 @@ export const rigOptions: {
   haloTint: { c: readonly [number, number, number]; k: number } | null;
   /** Bump to light the next glow segment of the blade for a moment (one per rune the deck shows). */
   haloTick: number;
-} = { motion: 1, light: [-0.7, -0.7], rim: [255, 196, 104], haloTint: null, haloTick: 0 };
+  /** v7: 'mj' draws Astra's painted parts (heroMj.ts) instead of the canon pixel sprite (`?hero=mj`, off by default). */
+  look: HeroLook;
+} = { motion: 1, light: [-0.7, -0.7], rim: [255, 196, 104], haloTint: null, haloTick: 0, look: initialLook() };
+
+function initialLook(): HeroLook {
+  try {
+    let stored: string | null = null;
+    try {
+      stored = globalThis.localStorage?.getItem(HERO_LOOK_KEY) ?? null;
+    } catch {
+      stored = null;
+    }
+    const r = heroLookFrom(globalThis.location?.search ?? '', stored);
+    try {
+      if (r.store === null) globalThis.localStorage?.removeItem(HERO_LOOK_KEY);
+      else if (r.store) globalThis.localStorage?.setItem(HERO_LOOK_KEY, r.store);
+    } catch {
+      /* storage blocked: the query alone decides */
+    }
+    return r.look;
+  } catch {
+    return 'canon';
+  }
+}
 /** Where the hero's hood was drawn last frame, in stage pixels, and a focus radius (for a painter that wants to cut
  *  haze around him or aim a focal light; nobody should draw a glow disc on him: review iter 2, #6). */
 export const heroFocus = { x: 0, y: 0, r: 0 };
@@ -53,7 +77,7 @@ function puff(name: FxName, at: readonly [number, number], life: number, scale: 
 
 /** Load the atlas and pre-build every sprite at `u` art px per unit, a slice per macrotask (call from ready()). */
 export async function heroReady(u = 36): Promise<void> {
-  await Promise.all([atlas.load(), fxAtlas.load()]);
+  await Promise.all([atlas.load(), fxAtlas.load(), rigOptions.look === 'mj' ? mjAtlas.load() : null]);
   if (!atlas.ready) return;
   await warmAt(u, 6);
 }
@@ -121,13 +145,17 @@ export function heroBlade(): Readonly<typeof bladeAt> | null {
 }
 
 /** The last drawn frame's place (the Afterimage stamps him from it). */
-const last = { t: -Infinity, x: 0, y: 0, face: 1, X0: 0, Y0: 0 };
+const last = { t: -Infinity, x: 0, y: 0, face: 1, X0: 0, Y0: 0, mj: false };
 /** A flat silhouette of the hero as last drawn: `c` holds it in rig px (box at X0, Y0 from his feet, mirrored when
  *  `face` < 0), at world feet (x, y) and frame time `t`. */
-export type HeroStamp = { c: HTMLCanvasElement | OffscreenCanvas; x: number; y: number; face: number; X0: number; Y0: number; t: number };
+export type HeroStamp = { c: HTMLCanvasElement | OffscreenCanvas; x: number; y: number; face: number; X0: number; Y0: number; t: number; /** canvas px per rig px (the painted hero's is the screen density) */ scale?: number };
 /** Stamp the last drawn frame as one flat `fill` colour with an `edge` rim (the Afterimage's afterimages: his own
  *  silhouette at his scale); null before a frame is drawn or without a canvas (node). */
 export function heroStamp(fill: readonly [number, number, number], edge: readonly [number, number, number]): HeroStamp | null {
+  if (last.mj) {
+    const s = Number.isFinite(last.t) ? stampMj(fill, edge) : null;
+    return s && { c: s.c, x: last.x, y: last.y, face: last.face, X0: s.X0, Y0: s.Y0, t: last.t, scale: s.scale };
+  }
   if (!Number.isFinite(last.t) || !BW || !BH || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) return null;
   const w = BW,
     h = BH;
@@ -223,7 +251,11 @@ function blit(p: Placed) {
   }
 }
 
+/** When set, `plot` draws there instead of the buffer (the painted hero draws the smear, chain and blade FX straight
+ *  onto its canvas). */
+let plotTo: ((x: number, y: number, c: number, id: number) => void) | null = null;
 function plot(x: number, y: number, c: number, id: number) {
+  if (plotTo) return plotTo(x, y, c, id);
   const bx = x - X0,
     by = y - Y0;
   if (bx < 0 || by < 0 || bx >= BW || by >= BH) return;
@@ -470,6 +502,7 @@ function hurtPass(k: number, flash: number) {
 
 /** The hero for one frame, feet at the origin of `g` (art px, y down), facing +x. */
 export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], frame: RunFrame, u: number): void {
+  const uRig = u;
   if (!atlas.ready) {
     void atlas.load();
     return;
@@ -569,105 +602,190 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   }
 
   // ---- place sprites in depth order ----
-  list.length = 0;
-  const P = (name: PartName, angle: number, at: readonly [number, number], shade: Shade, id: number) => {
-    const s = atlas.sprite(name, angle, shade);
-    if (s) list.push({ s, x: Math.round(at[0] * u - s.ox), y: Math.round(at[1] * u - s.oy), id });
-  };
-  const bone = (name: PartName, a: readonly [number, number], b: readonly [number, number], shade: Shade, id: number) =>
-    P(name, Math.atan2(b[1] - a[1], b[0] - a[0]) - restAngle(name), a, shade, id);
   const local = (x: number, y: number): [number, number] => [(x - hero.x) * face, y + hero.y];
   const ropeAngle = (r: { x: Float64Array; y: Float64Array }, i: number, j: number) => {
     const [ax, ay] = local(r.x[i], r.y[i]);
     const [bx, by] = local(r.x[j], r.y[j]);
     return { at: [ax, ay] as [number, number], a: Math.atan2(by - ay, bx - ax) };
   };
-  // coat tails: the inner layer in its crimson lining, then the black outer layer, two segments each
-  {
-    const c1 = ropeAngle(sec.capeIn, 0, 3),
-      c2 = ropeAngle(sec.capeIn, 2, 5);
-    P('tailB', c2.a - restAngle('tailB'), c2.at, 2, 2);
-    P('tailA', c1.a - restAngle('tailA'), c1.at, 2, 2);
-    const o1 = ropeAngle(sec.cape, 0, 3),
-      o2 = ropeAngle(sec.cape, 3, 6);
-    P('tailB', o2.a - restAngle('tailB'), o2.at, 0, 3);
-    P('tailA', o1.a - restAngle('tailA'), o1.at, 0, 3);
-  }
-  const chainAt = list.length;
-  // A blade pointing back (carried on the shoulder, dragged, wound up overhead) passes behind his body and hood; a
-  // blade swung forward is in front. The near hand holds it either way (drawn last).
   // The transform beat shudders the burning blade (not under reduced motion).
   const shudder = beat >= 0 && beat < 0.45 && motion > 0 ? Math.sin(sec.shown * 90) * 0.05 * motion : 0;
   const swordA = sk.sword + sec.sword * (1 - striking) + shudder;
   const swordPart = blade.part(sec.shown, phase);
-  if (!atlas.has(swordPart)) void warmPart(u, swordPart);
-  const behind = Math.cos(swordA) < -0.1;
-  let swordAt = -1;
-  const sword = () => {
-    swordAt = list.length;
-    P(swordPart, swordA, sk.grip, 0, SWORD_ID);
-  };
-  if (behind) sword();
-  bone('armU', sk.shoulderF, sk.elbowF, 1, 5);
-  bone('armF', sk.elbowF, sk.handF, 1, 5);
-  bone('legU', sk.hipF, sk.kneeF, 1, 6);
-  bone('legL', sk.kneeF, sk.ankleF, 1, 6);
-  P('torso', sk.torsoRot, sk.hip, 0, 7);
-  bone('legU', sk.hipN, sk.kneeN, 0, 8);
-  bone('legL', sk.kneeN, sk.ankleN, 0, 8);
-  if (!behind) sword();
-  P('hood', sk.headRot + sec.hood, sk.head, 0, HOOD_ID);
-  bone('armU', sk.shoulderN, sk.elbowN, 0, 12);
-  bone('armF', sk.elbowN, sk.handN, 0, 12);
-
-  // ---- bounds (sprites, smear, chain, sparks stay outside) ----
-  let x0 = 1e9,
-    y0 = 1e9,
-    x1 = -1e9,
-    y1 = -1e9;
-  for (const p of list) {
-    x0 = Math.min(x0, p.x);
-    y0 = Math.min(y0, p.y);
-    x1 = Math.max(x1, p.x + p.s.w);
-    y1 = Math.max(y1, p.y + p.s.h);
-  }
-  if (sk.smear) {
-    const R = (RIG.blade + 0.1) * u;
-    const ea = turnX(sk, u, sk.grip[0] * u - R),
-      eb = turnX(sk, u, sk.grip[0] * u + R);
-    x0 = Math.min(x0, Math.floor(Math.min(ea, eb)));
-    x1 = Math.max(x1, Math.ceil(Math.max(ea, eb)));
-    y0 = Math.min(y0, Math.floor(sk.grip[1] * u - R));
-    y1 = Math.max(y1, Math.ceil(Math.max(sk.grip[1], sk.hip[1]) * u + R));
-  }
-  for (let i = 0; i < sec.chain.n; i++) {
-    const [cx, cy] = local(sec.chain.x[i], sec.chain.y[i]);
-    x0 = Math.min(x0, Math.floor(cx * u) - 2);
-    x1 = Math.max(x1, Math.ceil(cx * u) + 2);
-    y0 = Math.min(y0, Math.floor(cy * u) - 2);
-    y1 = Math.max(y1, Math.ceil(cy * u) + 2);
-  }
-  X0 = x0 - 2;
-  Y0 = y0 - 2;
-  alloc(Math.min(1024, x1 - x0 + 4), Math.min(1024, y1 - y0 + 4));
-
-  // ---- composite ----
-  for (let i = 0; i < list.length; i++) {
-    if (i === chainAt) chainPixels(local, u);
-    if (i === swordAt) smear(sk, u, hero.grounded);
-    const p = list[i];
-    if (p.id === SWORD_ID && hero.grounded) blitClipped(p, 1);
-    else blit(p);
-  }
-  // The soul glow on the blade, then the form's overlay (arcs, rings) and its drips.
-  const gripPx: [number, number] = [sk.grip[0] * u - X0, sk.grip[1] * u - Y0];
+  const hk = hero.slop?.kind === 'hurt' ? hero.slop.k : 0;
+  const hurtFlash = hk > 0 && hero.move === 'fall' && motion > 0 ? Math.max(0, 1 - hero.moveS / HURT_FLASH_S) : 0;
+  const death = (frame as { death?: { phase: string; silhouette: number } }).death;
+  const back = death?.phase === 'respawn' ? death.silhouette : 0;
+  const gripPx: [number, number] = [0, 0];
   const Lpx = RIG.blade * u;
   const tease = rigOptions.haloTint;
-  blade.recolour(buf, ids, BW, BH, SWORD_ID, gripPx, swordA, Lpx, sec.shown, tease);
-  blade.overlay((x, y, c, id) => plot(x + X0, y + Y0, c, id), gripPx, swordA, Lpx, sec.shown, motion, (along) => {
+  const drip = (along: number) => {
     const [wx, wy] = HeroSecondary.world(hero, face, [sk.grip[0] + Math.cos(swordA) * RIG.blade * along, sk.grip[1] + Math.sin(swordA) * RIG.blade * along + 0.04]);
     sec.burst(wx, wy, 1, Math.PI / 2, 0.3, 0.6, pack(...dripColour()), 0.5);
-  });
+  };
+  // v7 painted hero (`?hero=mj`): Astra's parts in full colour on their own canvas; the canon sprite until it loads.
+  const mjOn = rigOptions.look === 'mj' && (mjAtlas.ready || (void mjAtlas.load(), false)) && composeMjFrame();
+  function composeMjFrame(): boolean {
+    // (drawn MJ_SCALE larger about his feet: blade, smear and FX with him, so they stay on his hands)
+    const u = uRig * MJ_SCALE;
+    const sm = sk.smear;
+    const art = !!sm && (sm.style === 'arc' || sm.style === 'ellipse');
+    const span = sm ? Math.abs(sm.to - sm.from) : 0;
+    // The chain, a thrust's or kick's pixel streaks and the form's arcs and rings draw straight onto the canvas at
+    // whole art pixels (S device px each).
+    const css = new Map<number, string>();
+    const plotter = (pg: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, S: number, X0d: number, Y0d: number) => (x: number, y: number, c: number) => {
+      let s = css.get(c);
+      if (!s) css.set(c, (s = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`));
+      pg.fillStyle = s;
+      pg.fillRect(x * S - X0d, y * S - Y0d, S, S);
+    };
+    const S = mjDensity(g.getTransform().a);
+    let x0 = Math.min(sk.grip[0], sk.tip[0]) - 0.5,
+      y0 = Math.min(sk.grip[1], sk.tip[1]) - 0.5,
+      x1 = Math.max(sk.grip[0], sk.tip[0]) + 0.5,
+      y1 = Math.max(sk.grip[1], sk.tip[1]) + 0.5;
+    for (let i = 0; i < sec.chain.n; i++) {
+      const [cx, cy] = local(sec.chain.x[i], sec.chain.y[i]);
+      x0 = Math.min(x0, cx - 0.05);
+      x1 = Math.max(x1, cx + 0.05);
+      y0 = Math.min(y0, cy - 0.05);
+      y1 = Math.max(y1, cy + 0.05);
+    }
+    if (sm && !art) {
+      const R = RIG.blade + 0.15;
+      x0 = Math.min(x0, sk.grip[0] - R, sk.hip[0] - 0.6);
+      x1 = Math.max(x1, sk.grip[0] + R, sk.hip[0] + 0.6);
+      y0 = Math.min(y0, sk.grip[1] - R);
+      y1 = Math.max(y1, sk.grip[1] + R);
+    }
+    const run = (pg: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, R: number, X0d: number, Y0d: number, f: () => void) => {
+      plotTo = plotter(pg, R / u, X0d, Y0d);
+      try {
+        f();
+      } finally {
+        plotTo = null;
+      }
+    };
+    return composeMj(
+      {
+        sk,
+        grounded: hero.grounded,
+        extra: {
+          tail: ropeAngle(sec.cape, 0, 4).a,
+          lining: ropeAngle(sec.capeIn, 0, 4).a,
+          swordA,
+          sword: swordPart,
+          smear: art && span > 0.05 ? Math.min(1, span / 0.6) * (0.4 + 0.45 * Math.min(1, sm!.size)) : 0,
+          smearDir: sm && sm.to < sm.from ? -1 : 1,
+        },
+        u,
+        also: [x0, y0, x1, y1],
+        blade,
+        now: sec.shown,
+        tease,
+        rim: rigOptions.rim,
+        light: rigOptions.light,
+        hurt: hk,
+        flash: hurtFlash,
+        dark: Math.min(1, Math.max(hanged * 1.4, back)),
+        layers: {
+          under: (pg, R, X0d, Y0d) => run(pg, R, X0d, Y0d, () => chainPixels(local, u)),
+          smear: sm && !art ? (pg, R, X0d, Y0d) => run(pg, R, X0d, Y0d, () => smear(sk, u, hero.grounded)) : undefined,
+          over: (pg, R, X0d, Y0d) =>
+            run(pg, R, X0d, Y0d, () => blade.overlay((x, y, c, id) => plot(x, y, c, id), [sk.grip[0] * u, sk.grip[1] * u], swordA, Lpx, sec.shown, motion, drip)),
+        },
+      },
+      S,
+    );
+  }
+  if (!mjOn) {
+    list.length = 0;
+    const P = (name: PartName, angle: number, at: readonly [number, number], shade: Shade, id: number) => {
+      const s = atlas.sprite(name, angle, shade);
+      if (s) list.push({ s, x: Math.round(at[0] * u - s.ox), y: Math.round(at[1] * u - s.oy), id });
+    };
+    const bone = (name: PartName, a: readonly [number, number], b: readonly [number, number], shade: Shade, id: number) =>
+      P(name, Math.atan2(b[1] - a[1], b[0] - a[0]) - restAngle(name), a, shade, id);
+    // coat tails: the inner layer in its crimson lining, then the black outer layer, two segments each
+    {
+      const c1 = ropeAngle(sec.capeIn, 0, 3),
+        c2 = ropeAngle(sec.capeIn, 2, 5);
+      P('tailB', c2.a - restAngle('tailB'), c2.at, 2, 2);
+      P('tailA', c1.a - restAngle('tailA'), c1.at, 2, 2);
+      const o1 = ropeAngle(sec.cape, 0, 3),
+        o2 = ropeAngle(sec.cape, 3, 6);
+      P('tailB', o2.a - restAngle('tailB'), o2.at, 0, 3);
+      P('tailA', o1.a - restAngle('tailA'), o1.at, 0, 3);
+    }
+    const chainAt = list.length;
+    // A blade pointing back (carried on the shoulder, dragged, wound up overhead) passes behind his body and hood; a
+    // blade swung forward is in front. The near hand holds it either way (drawn last).
+    if (!atlas.has(swordPart)) void warmPart(u, swordPart);
+    const behind = Math.cos(swordA) < -0.1;
+    let swordAt = -1;
+    const sword = () => {
+      swordAt = list.length;
+      P(swordPart, swordA, sk.grip, 0, SWORD_ID);
+    };
+    if (behind) sword();
+    bone('armU', sk.shoulderF, sk.elbowF, 1, 5);
+    bone('armF', sk.elbowF, sk.handF, 1, 5);
+    bone('legU', sk.hipF, sk.kneeF, 1, 6);
+    bone('legL', sk.kneeF, sk.ankleF, 1, 6);
+    P('torso', sk.torsoRot, sk.hip, 0, 7);
+    bone('legU', sk.hipN, sk.kneeN, 0, 8);
+    bone('legL', sk.kneeN, sk.ankleN, 0, 8);
+    if (!behind) sword();
+    P('hood', sk.headRot + sec.hood, sk.head, 0, HOOD_ID);
+    bone('armU', sk.shoulderN, sk.elbowN, 0, 12);
+    bone('armF', sk.elbowN, sk.handN, 0, 12);
+
+    // ---- bounds (sprites, smear, chain, sparks stay outside) ----
+    let x0 = 1e9,
+      y0 = 1e9,
+      x1 = -1e9,
+      y1 = -1e9;
+    for (const p of list) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x + p.s.w);
+      y1 = Math.max(y1, p.y + p.s.h);
+    }
+    if (sk.smear) {
+      const R = (RIG.blade + 0.1) * u;
+      const ea = turnX(sk, u, sk.grip[0] * u - R),
+        eb = turnX(sk, u, sk.grip[0] * u + R);
+      x0 = Math.min(x0, Math.floor(Math.min(ea, eb)));
+      x1 = Math.max(x1, Math.ceil(Math.max(ea, eb)));
+      y0 = Math.min(y0, Math.floor(sk.grip[1] * u - R));
+      y1 = Math.max(y1, Math.ceil(Math.max(sk.grip[1], sk.hip[1]) * u + R));
+    }
+    for (let i = 0; i < sec.chain.n; i++) {
+      const [cx, cy] = local(sec.chain.x[i], sec.chain.y[i]);
+      x0 = Math.min(x0, Math.floor(cx * u) - 2);
+      x1 = Math.max(x1, Math.ceil(cx * u) + 2);
+      y0 = Math.min(y0, Math.floor(cy * u) - 2);
+      y1 = Math.max(y1, Math.ceil(cy * u) + 2);
+    }
+    X0 = x0 - 2;
+    Y0 = y0 - 2;
+    alloc(Math.min(1024, x1 - x0 + 4), Math.min(1024, y1 - y0 + 4));
+
+    // ---- composite ----
+    for (let i = 0; i < list.length; i++) {
+      if (i === chainAt) chainPixels(local, u);
+      if (i === swordAt) smear(sk, u, hero.grounded);
+      const p = list[i];
+      if (p.id === SWORD_ID && hero.grounded) blitClipped(p, 1);
+      else blit(p);
+    }
+    // The soul glow on the blade, then the form's overlay (arcs, rings) and its drips.
+    gripPx[0] = sk.grip[0] * u - X0;
+    gripPx[1] = sk.grip[1] * u - Y0;
+    blade.recolour(buf, ids, BW, BH, SWORD_ID, gripPx, swordA, Lpx, sec.shown, tease);
+    blade.overlay((x, y, c, id) => plot(x + X0, y + Y0, c, id), gripPx, swordA, Lpx, sec.shown, motion, drip);
+  }
   if (blade.swapped) {
     // The swap: a burst of the new form's colours off the blade.
     const souls = blade.form ? soulsOf(blade.form) : [];
@@ -678,11 +796,9 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
       sec.burst(wx, wy, motion > 0 ? 3 : 1, -Math.PI / 2, Math.PI * 1.6, 3.2, pack(c[0], c[1], c[2]), 0.32);
     }
   }
-  finish(blade.outline(sec.shown, tease), u);
-  {
-    const hk = hero.slop?.kind === 'hurt' ? hero.slop.k : 0;
-    const flash = hk > 0 && hero.move === 'fall' && motion > 0 ? Math.max(0, 1 - hero.moveS / HURT_FLASH_S) : 0;
-    hurtPass(hk, flash);
+  if (!mjOn) {
+    finish(blade.outline(sec.shown, tease), u);
+    hurtPass(hk, hurtFlash);
   }
   feet = [hero.x, hero.y];
   {
@@ -695,8 +811,6 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   // Hanged: he goes to silhouette as he is yanked away (only the eyes and the ripcord keep their colour); on the
   // respawn drop (Run's `frame.death`, phase 'respawn') he comes back out of it as the iris opens, and lands in a
   // burst of his blade's soul colour.
-  const death = (frame as { death?: { phase: string; silhouette: number } }).death;
-  const back = death?.phase === 'respawn' ? death.silhouette : 0;
   if (death?.phase === 'respawn') {
     if (hero.grounded && !st.landed) {
       st.landed = true;
@@ -707,7 +821,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
       }
     }
   } else st.landed = false;
-  if (hanged > 0 || back > 0) {
+  if (!mjOn && (hanged > 0 || back > 0)) {
     const kk = Math.min(1, Math.max(hanged * 1.4, back)) * 0.88;
     for (let i = 0, n = BW * BH; i < n; i++) {
       const c = buf[i];
@@ -717,9 +831,11 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   }
 
   // ---- out to the stage at whole art pixels ----
-  const IW = img!.width;
-  for (let y = 0; y < BH; y++) imgPx.set(buf.subarray(y * BW, y * BW + BW), y * IW);
-  og!.putImageData(img!, 0, 0, 0, 0, BW, BH);
+  if (!mjOn) {
+    const IW = img!.width;
+    for (let y = 0; y < BH; y++) imgPx.set(buf.subarray(y * BW, y * BW + BW), y * IW);
+    og!.putImageData(img!, 0, 0, 0, 0, BW, BH);
+  }
   g.save();
   const m = g.getTransform();
   if (Math.abs(m.b) < 1e-6 && Math.abs(m.c) < 1e-6) g.setTransform(m.a, 0, 0, m.d, Math.round(m.e), Math.round(m.f));
@@ -736,16 +852,20 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
   g.imageSmoothingEnabled = false;
   // Focus point for painters (the hood, between neck and crown). No backlight disc: the rim separates him.
   {
-    const cx = Math.round((sk.neck[0] * 0.7 + sk.hip[0] * 0.3) * u),
-      cy = Math.round((sk.neck[1] - 0.06) * u);
+    const fu = mjOn ? u * MJ_SCALE : u;
+    const cx = Math.round((sk.neck[0] * 0.7 + sk.hip[0] * 0.3) * fu),
+      cy = Math.round((sk.neck[1] - 0.06) * fu);
     const tm = g.getTransform();
     heroFocus.x = tm.e + tm.a * cx;
-    heroFocus.y = tm.f + tm.d * (cy - 0.12 * u);
-    heroFocus.r = 0.8 * u;
+    heroFocus.y = tm.f + tm.d * (cy - 0.12 * fu);
+    heroFocus.r = 0.8 * fu;
   }
-  g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
-  Object.assign(last, { t, x: hero.x, y: hero.y, face, X0, Y0 });
-  probeHero(g, frame);
+  if (mjOn) {
+    blitMj(g);
+    g.imageSmoothingEnabled = false;
+  } else g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
+  Object.assign(last, { t, x: hero.x, y: hero.y, face, X0, Y0, mj: mjOn });
+  if (!mjOn) probeHero(g, frame);
   // sparks (rig px; already mirrored by the transform)
   for (const s of sec.sparks) {
     const [lx, ly] = local(s.x, s.y);

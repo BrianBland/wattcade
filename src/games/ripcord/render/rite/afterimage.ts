@@ -177,7 +177,10 @@ function blitStamp(g: G, v: Ctx['v'], st: HeroStamp, x: number, y: number, k: nu
   g.save();
   g.translate(fx, fy);
   if (st.face < 0) g.scale(-1, 1);
-  g.drawImage(st.c, st.X0, st.Y0);
+  // (the painted hero's stamp is at the screen's density: `scale` canvas px per rig px)
+  const sc = st.scale ?? 1;
+  if (sc !== 1) g.drawImage(st.c, 0, 0, st.c.width, st.c.height, st.X0, st.Y0, st.c.width / sc, st.c.height / sc);
+  else g.drawImage(st.c, st.X0, st.Y0);
   g.restore();
   g.globalAlpha = prev;
 }

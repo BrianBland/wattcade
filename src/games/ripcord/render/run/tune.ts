@@ -36,6 +36,23 @@ export const WALL_G = 17 * LIFT;
 export const HERO_DRAW = 1.25;
 /** Art px per hero height for a stage at `u` art px per world unit (whole, so his baked sprites blit 1:1). */
 export const heroU = (u: number) => Math.round(u * HERO_DRAW);
+/** The painted hero's rim light (v7, `?hero=mj`, render/rig/heroMj.ts), in fine px (CSS px; ×2 device px at dpr 2):
+ *  a band on his lit edge in the district's key colour with a white-hot core, a faint light line just outside the lit
+ *  silhouette and a dark ink line outside the shadow side (so he holds against neon and sky as well as a dark city). */
+export const HERO_RIM = {
+  /** Overall opacity of the rim bands (0..1). */
+  strength: 1,
+  /** Width of the tinted band and of its white-hot core. */
+  band: 2,
+  core: 1,
+  /** How far the core leans from the district colour to white (0 = the tint, 1 = white). */
+  hot: 0.6,
+  /** The tinted band's share of the district colour against his own paint (0..1). */
+  tint: 0.8,
+  /** Opacity of the 1 px light line outside his lit edge, and of the dark line outside his shadow side. */
+  glow: 0.6,
+  ink: 0.55,
+};
 /** Hero collision: half width and height of the body box (feet at y). These stay at the v3 sizes although he is drawn
  *  HERO_DRAW tall: the level's clearances were built for them, and a wider box (0.22) or a taller one (0.92) costs
  *  long airs and watchdog hauls on the procession and foundry seeds. The drawn hood may graze a slide beam. */

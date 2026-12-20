@@ -178,6 +178,10 @@ export class BladeAnim {
     this.tickAt = now;
     this.tickN++;
   }
+  /** The glow segment (0..SEGS-1) a deck tick is lighting now, else -1 (the painted hero's blade, heroMj.ts). */
+  tickSeg(now: number): number {
+    return this.tickAt >= 0 && now - this.tickAt < TICK_S ? this.tickN % SEGS : -1;
+  }
 
   /** The sword sprite for this frame: the form's body, the Maw's jaws opening on the wind-up and biting through the
    *  contact (and an idle chomp now and then). `phase` is the strike part, if any. */

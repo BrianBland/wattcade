@@ -1,10 +1,10 @@
 import type { State } from '../sim/game';
 import { passTimes, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
-import { ivory } from './art';
+import { ivory, red as DANGER } from './art';
 import { colorOf } from './sigils';
 import type { Layout, Rect } from './layout';
-import { decidingOf, landingOf, payoffTier, type Landing } from './reels';
+import { BURN_S, burnsOf, decidingOf, dreadOf, landingOf, payoffTier, type Landing } from './reels';
 import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 
 // The world answers the reels (deck-owned). Nothing is drawn from the HUD into the world: the tease
@@ -132,12 +132,21 @@ export function haloDrive(s: Pick<State, 't' | 'reels' | 'slots'>, motion: numbe
     }
   }
   if (land?.kind === 'miss' && land.age >= 0 && land.age < 0.4) return { tint: { c: DEAD, k: 1 - land.age / 0.4 }, tick: null };
+  // v4: a burn sears the halo orange; an opposite crossing a crawling payline turns it to danger red (hope and dread
+  // trade places rune by rune).
+  const burn = burnsOf(s)[0];
+  if (burn) return { tint: { c: rgbOf('#ff5a1a'), k: 1 - burn.age / BURN_S }, tick: null };
+  let dread = 0;
+  for (let i = 0; i < 4; i++) dread = Math.max(dread, dreadOf(s, i)?.k ?? 0);
   if (dec && !dec.landed) {
     const c = rgbOf(colorOf(dec.reel.match as Soul));
     const pulse = tickPulse(dec.reel, s.t);
+    const tick = motion ? dec.reel.id * 64 + Math.min(39, pulse.n) : null;
+    if (dread > 0.3) return { tint: { c: rgbOf(DANGER), k: Math.max(dread, dec.d) }, tick };
     // Lifted toward ivory so the teeth are the brightest soul colour on him, hotter on each tick.
-    return { tint: { c: mixRgb(c, IVORY, 0.2 + 0.4 * pulse.k), k: dec.d * (0.8 + 0.2 * pulse.k) }, tick: motion ? dec.reel.id * 64 + Math.min(39, pulse.n) : null };
+    return { tint: { c: mixRgb(c, IVORY, 0.2 + 0.4 * pulse.k), k: dec.d * (0.8 + 0.2 * pulse.k) }, tick };
   }
+  if (dread > 0.3) return { tint: { c: rgbOf(DANGER), k: dread }, tick: null };
   return { tint: null, tick: null };
 }
 

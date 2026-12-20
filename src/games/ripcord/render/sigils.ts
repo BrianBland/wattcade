@@ -5,26 +5,16 @@
 // its two parents. Renderer-only (canvas); the pure colour helpers are safe anywhere.
 import sigilUrl from './sigils/sigils.png';
 import meta from './sigils/sigils.json';
-import type { Soul } from '../sim/types';
+import type { Compound, Rune, Soul } from '../sim/types';
+import { COMPOUND_LIST, OPPOSITE, PARENTS, isCompound } from '../sim/souls';
 import { colors, ink, ivory } from './art';
 
-/** The fused souls (sim/types `Compound` once Souls lands it; kept structural here). */
-export type Compound = 'Frenzy' | 'Grinder' | 'Banshee' | 'Feedback';
-/** What a socket can hold: a soul or a compound. */
-export type Rune = Soul | Compound;
-export const COMPOUNDS: readonly Compound[] = ['Frenzy', 'Grinder', 'Banshee', 'Feedback'];
-export const PARENTS: Record<Compound, readonly [Soul, Soul]> = {
-  Frenzy: ['Maw', 'Blood'],
-  Grinder: ['Maw', 'Volt'],
-  Banshee: ['Blood', 'Siren'],
-  Feedback: ['Volt', 'Siren'],
-};
-/** Opposites cross flesh and machine: Maw↔Siren, Blood↔Volt. */
-export const OPPOSITE: Record<Soul, Soul> = { Maw: 'Siren', Siren: 'Maw', Blood: 'Volt', Volt: 'Blood' };
+export type { Compound, Rune };
+export { OPPOSITE, PARENTS, isCompound };
+export const COMPOUNDS: readonly Compound[] = COMPOUND_LIST;
 
-export const isCompound = (r: string): r is Compound => r in PARENTS;
 /** The souls a rune is made of (one for a soul, its two parents for a compound). */
-export const soulsOf = (r: Rune | string): readonly Soul[] => (isCompound(r) ? PARENTS[r] : [r as Soul]);
+export const soulsOf = (r: Rune | string): readonly Soul[] => (isCompound(r as Rune) ? PARENTS[r as Compound] : [r as Soul]);
 /** A rune's lead colour (a compound's first parent). Unknown names fall back to ivory. */
 export const colorOf = (r: Rune | string | null | undefined): string => (r ? (colors[soulsOf(r)[0]] ?? ivory) : ivory);
 /** Both colours a rune wears (the same twice for a plain soul). */

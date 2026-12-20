@@ -1,9 +1,9 @@
 import type { State } from '../sim/game';
 import { brakeAt, passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
-import type { Soul } from '../sim/types';
-import { soulOfRune } from '../sim/souls';
-import { gold, ivory } from './art';
-import { colorOf } from './sigils';
+import type { Compound, Rune, Soul } from '../sim/types';
+import { PARENTS, opposes, soulOfRune } from '../sim/souls';
+import { gold, ivory, red } from './art';
+import { colorOf, colorsOf } from './sigils';
 import { BRASS, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
 
 // The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
@@ -95,6 +95,79 @@ export function decidingOf(s: Pick<State, 't' | 'reels'>): { index: number; reel
 }
 /** Seconds the tease's focus takes to let go after the deciding reel lands. */
 export const LET_GO_S = 0.16;
+
+/* ------------------------------------------------------------------ v4: dread, burn, fusion */
+
+/** Below this speed (runes/s) a passing rune is readable, so an opposite on the payline is a threat. */
+export const DREAD_SPEED = 9;
+/** Seconds a burn and a fusion play after the reel lands (Souls: start the free respin no sooner). */
+export const BURN_S = 0.45,
+  FUSE_S = 0.55;
+/** When the fusing soul arrives in the compound's socket (the merge flash), seconds after the landing. */
+export const FUSE_MERGE_S = 0.26;
+
+/**
+ * The opposite's dread: a crawling reel whose payline rune would burn out a held soul (Maw↔Siren, Blood↔Volt). `k`
+ * (0..1) grows as the rune centres and the reel slows; `threatened` are the sockets whose soul it would take. Read
+ * from the runes passing, never the outcome (the same honesty as the tease).
+ */
+export function dreadOf(s: Pick<State, 't' | 'reels' | 'slots'>, i: number): { k: number; rune: Rune; threatened: number[] } | null {
+  const l = reelLook(s, i);
+  const r = l.reel;
+  if (!l.spinning || !r) return null;
+  const speed = Math.abs(l.speed);
+  // Only the crawl after the brake (the lever's kick-back is slow too, but nothing is readable yet).
+  if (speed >= DREAD_SPEED || s.t < brakeAt(r)) return null;
+  const n = Math.round(l.pos);
+  const rune = r.strip[n];
+  if (!rune) return null;
+  const threatened: number[] = [];
+  for (let j = 0; j < s.slots.length; j++) if (j !== i && !reelLook(s, j).spinning && opposes(rune, s.slots[j])) threatened.push(j);
+  if (!threatened.length) return null;
+  const near = 1 - clamp01(Math.abs(l.pos - n) * 2);
+  const k = near * (0.45 + 0.55 * (1 - speed / DREAD_SPEED));
+  return k > 0.05 ? { k, rune, threatened } : null;
+}
+
+export type Burn = { index: number; with: number; age: number; rune: Rune };
+/** Landed reels burning out with the held opposite (`reel.burn`), for `BURN_S`. */
+export function burnsOf(s: Pick<State, 't' | 'reels'>): Burn[] {
+  const out: Burn[] = [];
+  for (const r of s.reels ?? []) {
+    if (!r?.burn || s.t < r.stop || s.t - r.stop > BURN_S) continue;
+    out.push({ index: r.index, with: r.burn.with, age: s.t - r.stop, rune: r.strip[r.land] });
+  }
+  return out;
+}
+
+export type Fusion = { index: number; into: Compound; keep: number; freed: number; flying: Rune; stays: Rune; age: number };
+/**
+ * A landed reel fusing with its neighbour (`reel.fuse`), for `FUSE_S`: `flying` leaves socket `freed` and merges into
+ * socket `keep` (which shows `stays` until the merge, then the compound).
+ */
+export function fusionOf(s: Pick<State, 't' | 'reels' | 'slots'>): Fusion | null {
+  for (const r of s.reels ?? []) {
+    if (!r?.fuse || s.t < r.stop || s.t - r.stop > FUSE_S) continue;
+    const { into, freed } = r.fuse;
+    const landed = r.strip[r.land];
+    const other = PARENTS[into].find((p) => p !== landed) ?? PARENTS[into][0];
+    let keep = r.index;
+    if (freed === r.index) {
+      const j = s.slots.findIndex((v, k) => k !== r.index && v === into);
+      keep = j >= 0 ? j : r.index;
+    }
+    return {
+      index: r.index,
+      into,
+      keep,
+      freed,
+      flying: freed === r.index ? landed : other,
+      stays: freed === r.index ? other : landed,
+      age: s.t - r.stop,
+    };
+  }
+  return null;
+}
 
 /**
  * The hand once the last reel has landed: the sets on the deck (sockets sharing a soul), the set the
@@ -191,10 +264,11 @@ export function drawDrum(
   g: G,
   win: Win,
   look: ReelLook,
-  held: Soul,
+  held: Rune,
   motion: number,
   glow: { c: string; k: number } | null = null,
   landing: 'hit' | 'miss' | 'plain' = 'plain',
+  pay: { variant?: RuneVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null,
 ) {
   const { x, y, w, h } = win;
   const R = h / 2 / Math.sin(VIEW);
@@ -228,10 +302,19 @@ export function drawDrum(
   const dx = Math.round(x + (w - size) / 2);
   for (let k = base - 2; k <= base + 2; k++) {
     if (r && (k < 0 || k >= strip.length)) continue;
-    const soul = (r ? strip[k] : held) as Soul;
+    // Landed, the payline shows what the socket holds (a fusion's compound), or a burn's or a fusion's override (v4).
+    const landedPay = !look.spinning && k === base;
+    const soul = (landedPay ? (pay?.rune ?? held) : r ? strip[k] : held) as Rune;
     const a = (pos - k) * STEP;
     if (Math.abs(a) >= Math.PI / 2 - 0.05) continue;
-    const sprite = runeSprite(soul, size);
+    const onPay = landedPay && pay;
+    if (onPay && pay.hide) continue;
+    const ps = onPay && pay.scale ? Math.max(4, Math.round(size * pay.scale)) : size;
+    const sprite = runeSprite(soul, ps, onPay && pay.variant ? pay.variant : 'normal');
+    if (onPay && ps !== size) {
+      if (sprite) g.drawImage(sprite, Math.round(x + (w - ps) / 2), Math.round(mid - ps / 2), ps, ps);
+      continue;
+    }
     if (!sprite) continue;
     const ch = Math.cos(a);
     const sh = Math.max(1, fine(size * ch));
@@ -368,10 +451,20 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
   // A miss lands with a dull clunk: every window drops a pixel and rattles once.
   const missJolt = landing?.kind === 'miss' && motion && landing.age < 0.22 ? Math.round(3 * motion * Math.sin(landing.age * 55) * Math.exp(-landing.age / 0.08)) : 0;
   const shakes: { dx: number; dy: number }[] = [];
+  // v4: the opposite's dread (the crawling reel and the sockets it would burn), burns and the fusion merge.
+  const dreads = [0, 1, 2, 3].map((i) => dreadOf(s, i));
+  const threat = new Map<number, number>();
+  for (const d of dreads) if (d) for (const j of d.threatened) threat.set(j, Math.max(threat.get(j) ?? 0, d.k));
+  const burns = burnsOf(s);
+  const fusion = fusionOf(s);
   windows.forEach((w0, k) => {
     const i = order[k];
     const look = reelLook(s, i, motion);
-    const held = s.slots[i] as Soul;
+    const held = s.slots[i] as Rune;
+    const myDread = dreads[i];
+    const threatK = threat.get(i) ?? 0;
+    const burnIt = burns.find((b) => b.index === i || b.with === i);
+    const burnAge = burnIt ? burnIt.age - (burnIt.index === i ? 0 : 0.05) : -1;
     const st = sockets[i];
     const myTease = look.spinning && !!look.reel?.stake;
     // In the lit set: every window of it pops in turn, left to right, and burns in the set's colour.
@@ -382,11 +475,16 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     // faster toward the stop (a pulse, never the solid frame a win gets).
     const teased = !inSet && tease && !look.spinning && held === tease.match;
     const beat = teased && motion ? 0.5 + 0.5 * Math.sin(t * (8 + 18 * tease.u)) : 1;
-    const glow = inSet
-      ? { c: colorOf(hitSet!.soul!), k: winFade(hitSet!.age) * (setAge >= 0 && setAge < 0.2 ? 1 : 0.75) }
-      : teased
-        ? { c: colorOf(held), k: (0.3 + 0.35 * tease.u) * (0.45 + 0.55 * beat) }
-        : null;
+    const dreadBeat = motion ? 0.5 + 0.5 * Math.sin(t * 22) : 1;
+    const glow = burnAge >= 0
+      ? { c: '#ff5a1a', k: 0.9 * (1 - clamp01(burnAge / BURN_S)) }
+      : threatK > 0
+        ? { c: red, k: (0.25 + 0.45 * threatK) * (0.5 + 0.5 * dreadBeat) }
+        : inSet
+          ? { c: colorOf(hitSet!.soul!), k: winFade(hitSet!.age) * (setAge >= 0 && setAge < 0.2 ? 1 : 0.75) }
+          : teased
+            ? { c: colorOf(held), k: (0.3 + 0.35 * tease.u) * (0.45 + 0.55 * beat) }
+            : null;
     const mine = landing && landing.reel.index === i;
     const missed = mine && landing!.kind === 'miss';
     let dx = 0,
@@ -396,6 +494,9 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       else if (deciding && !deciding.landed && deciding.index === i && deciding.d > 0.5) dx = Math.round(Math.sin(t * 70)) * (look.u > 0.85 ? 1 : 0);
       if (inSet && setAge >= 0 && setAge < 0.22) dy -= Math.round((2 + tier) * Math.sin((Math.PI * setAge) / 0.22));
       dx += missJolt;
+      // Dread: the threatened sockets shudder; a burn jolts both windows once.
+      if (threatK > 0.35) dx += Math.round(Math.sin(t * 63 + i)) * (threatK > 0.7 ? 2 : 1);
+      if (burnAge >= 0 && burnAge < 0.12) dy += Math.round(2 * Math.sin(burnAge * 70));
     }
     shakes.push({ dx, dy });
     const w = { x: w0.x + dx, y: w0.y + dy, w: w0.w, h: w0.h };
@@ -405,7 +506,13 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     let outer: string = BRASS[1],
       inner: string = BRASS[2],
       hi: string = BRASS[3];
-    if (missed && landing!.age < 0.35) [outer, inner, hi] = [IRON[2], IRON[3], IRON[4]];
+    if (burnAge >= 0) [outer, inner, hi] = burnAge < 0.06 ? [ivory, ivory, ivory] : ['#7a1a08', '#ff5a1a', '#ffb060'];
+    else if (myDread) {
+      // The crawling reel turns hazard: crimson and ink, faster as the threat centres.
+      const on = Math.floor(t * (8 + 10 * myDread.k)) % 2 === 0 || !motion;
+      [outer, inner, hi] = on ? ['#5a0a14', red, '#ff9aa8'] : [IRON[0], '#5a0a14', red];
+    } else if (threatK > 0) [outer, inner, hi] = ['#5a0a14', mix(red, IRON[0], 0.3 * (1 - dreadBeat)), red];
+    else if (missed && landing!.age < 0.35) [outer, inner, hi] = [IRON[2], IRON[3], IRON[4]];
     else if (flash) [outer, inner, hi] = [ivory, ivory, ivory];
     else if (myTease || (look.spinning && look.reel?.kind === 'jackpot')) {
       const on = Math.floor(t * 12) % 2 === 0;
@@ -416,7 +523,29 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     px(g, w.x - 1, w.y - 1, w.w + 1, 1, hi);
     px(g, w.x - 1, w.y - 1, 1, w.h + 1, inner);
     const drumLook = inSet ? { ...look, age: setAge } : look;
-    drawDrum(g, w, drumLook, held, motion, glow, missed ? 'miss' : inSet ? 'hit' : 'plain');
+    let pay: { variant?: RuneVariant; scale?: number; hide?: boolean; rune?: Rune } | null = null;
+    if (burnAge >= 0) pay = burnAge < 0.06 ? { variant: 'flash', rune: burnIt!.index === i ? burnIt!.rune : undefined } : { variant: 'dead', scale: 1 - (motion ? 0.4 : 0.2) * clamp01((burnAge - 0.06) / (BURN_S - 0.06)), rune: burnIt!.index === i ? burnIt!.rune : undefined };
+    else if (fusion && i === fusion.freed) pay = { hide: true };
+    else if (fusion && i === fusion.keep) {
+      const q = fusion.age - FUSE_MERGE_S;
+      pay = q < 0 ? { rune: fusion.stays } : { rune: fusion.into, scale: motion ? 1 + 0.35 * Math.exp(-q / 0.07) : 1, variant: q < 0.05 ? 'flash' : 'normal' };
+    }
+    drawDrum(g, w, drumLook, held, motion, glow, missed ? 'miss' : inSet ? 'hit' : 'plain', pay);
+    if (myDread) {
+      // Danger inside the crawling drum: a crimson rim that closes in as the opposite centres.
+      g.globalAlpha = 0.35 + 0.5 * myDread.k;
+      const th = 1 + Math.round(myDread.k * 2);
+      px(g, w.x, w.y, w.w, th, red);
+      px(g, w.x, w.y + w.h - th, w.w, th, red);
+      px(g, w.x, w.y, th, w.h, red);
+      px(g, w.x + w.w - th, w.y, th, w.h, red);
+      g.globalAlpha = 1;
+    }
+    if (threatK > 0.55) cracks(g, w, i * 7 + 3, Math.min(1, (threatK - 0.55) / 0.35), red);
+    if (burnAge >= 0) {
+      cracks(g, w, i * 7 + 1, 1, '#ffb060');
+      embers(g, w, burnAge / BURN_S, i, motion);
+    }
     // Payline pointers on both sides.
     const py = Math.round(w.y + w.h / 2);
     const pc = glow ? ivory : myTease ? gold : look.spinning ? ivory : BRASS[2];
@@ -449,9 +578,15 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       g.globalAlpha = 1;
     }
     // Tease: a dashed ring that marches and beats (win frames are solid).
-    if (teased) {
+    if (teased && !threatK) {
       g.globalAlpha = 0.4 + 0.6 * beat;
       dashRing(g, w, colorOf(held), 1, motion ? Math.floor(t * 16) : 0);
+      g.globalAlpha = 1;
+    }
+    if (threatK > 0) {
+      // Threatened: a crimson ring marching the other way (dread, not hope).
+      g.globalAlpha = 0.5 + 0.5 * threatK;
+      dashRing(g, w, red, 1, motion ? -Math.floor(t * 20) & 3 : 0);
       g.globalAlpha = 1;
     }
     // The deciding reel: its match's colour marching round it, an ivory pulse on every rune that clicks past.
@@ -482,6 +617,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       g.globalAlpha = 1;
     }
   });
+  if (fusion) drawFusion(g, fusion, windows, order, shakes, motion);
   // A completed set: a beam runs left to right along the payline, across the joints between its
   // windows and thin over any window between that isn't part of it.
   if (win && win.hit && landing?.kind === 'hit') {
@@ -510,6 +646,82 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     }
   }
   return shakes;
+}
+
+/** Deterministic 0..1 hash for decoration. */
+const hash = (n: number) => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+/** Hairline cracks across a window's glass, `k` (0..1) of the way grown. */
+function cracks(g: G, w: Win, seed: number, k: number, c: string) {
+  g.fillStyle = c;
+  for (let n = 0; n < 3; n++) {
+    let x = w.x + Math.round(w.w * (0.25 + 0.5 * hash(seed + n))),
+      y = w.y + Math.round(w.h * (0.3 + 0.4 * hash(seed + n + 9)));
+    const steps = Math.round((5 + 5 * hash(seed + n + 3)) * k);
+    const dx = hash(seed + n + 5) < 0.5 ? -1 : 1;
+    for (let st = 0; st < steps; st++) {
+      g.fillRect(x, y, 1, 1);
+      x += dx * (hash(seed * 3 + st + n) < 0.6 ? 1 : 0);
+      y += hash(seed * 5 + st + n) < 0.5 ? -1 : 1;
+      if (x <= w.x || x >= w.x + w.w - 1 || y <= w.y || y >= w.y + w.h - 1) break;
+    }
+  }
+}
+/** A burn: embers and cinders rising out of the window (u 0..1 over BURN_S). */
+function embers(g: G, w: Win, u: number, seed: number, motion: number) {
+  const n = motion ? 10 : 4;
+  for (let e = 0; e < n; e++) {
+    const life = 0.5 + 0.5 * hash(seed * 13 + e);
+    const q = u / life;
+    if (q > 1) continue;
+    const x = w.x + Math.round(w.w * (0.2 + 0.6 * hash(seed * 7 + e)) + Math.sin(q * 6 + e) * 2);
+    const y = w.y + Math.round(w.h * 0.55 - q * w.h * (0.5 + 0.5 * hash(e + seed)));
+    g.fillStyle = q < 0.3 ? ivory : e % 3 ? '#ff5a1a' : '#ffb060';
+    g.fillRect(x, y, 1, q < 0.5 ? 2 : 1);
+  }
+}
+/**
+ * The fusion merge: the freed socket's soul slides along the payline into the compound's socket, trailing ghosts in its
+ * colour; on arrival the window bursts a two-colour ring (the compound wears both parents).
+ */
+function drawFusion(g: G, f: Fusion, windows: Win[], order: readonly number[], shakes: { dx: number; dy: number }[], motion: number) {
+  const a = order.indexOf(f.freed),
+    b = order.indexOf(f.keep);
+  if (a < 0 || b < 0) return;
+  const wa = windows[a],
+    wb = windows[b];
+  const size = Math.max(8, Math.round(Math.min(wa.w - 8, wa.h * 0.56)));
+  const ax = wa.x + wa.w / 2 + shakes[a].dx,
+    bx = wb.x + wb.w / 2 + shakes[b].dx,
+    cy = wa.y + wa.h / 2;
+  const [c1, c2] = colorsOf(f.into);
+  if (f.age < FUSE_MERGE_S) {
+    const u = motion ? (f.age / FUSE_MERGE_S) ** 2 : 1;
+    const x = ax + (bx - ax) * u;
+    const spr = runeSprite(f.flying, size);
+    if (spr) {
+      for (let j = 3; j >= 1; j--) {
+        g.globalAlpha = 0.18 * (4 - j);
+        g.drawImage(spr, Math.round(x - size / 2 - (bx - ax) * 0.07 * j), Math.round(cy - size / 2), size, size);
+      }
+      g.globalAlpha = 1;
+      g.drawImage(spr, Math.round(x - size / 2), Math.round(cy - size / 2), size, size);
+    }
+    // The payline joint lights in the flyer's colour as it passes.
+    px(g, Math.min(ax, x), Math.round(cy), Math.abs(x - ax), 1, colorOf(f.flying));
+    return;
+  }
+  const q = (f.age - FUSE_MERGE_S) / (FUSE_S - FUSE_MERGE_S);
+  if (q > 1) return;
+  const w = { x: wb.x + shakes[b].dx, y: wb.y + shakes[b].dy, w: wb.w, h: wb.h };
+  const grow = motion ? Math.round(q * 8) : 2;
+  g.globalAlpha = 1 - q;
+  ring1(g, w, c1, 2 + grow);
+  ring1(g, w, c2, 3 + grow);
+  ring1(g, w, ivory, 1 + grow);
+  g.globalAlpha = 1;
 }
 
 /** A set's light: full on the landing, fading over the last 0.4 s of WIN_S. */

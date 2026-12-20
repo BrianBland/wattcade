@@ -7,12 +7,12 @@ import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
 import { createDirector, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
-import { actorClip, baseU, bossU, project, RunCamera, type CamView } from '../render/run/camera';
+import { actorClip, baseU, bossU, framingOf, project, RunCamera, type CamView } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
 import type { Placed } from '../render/run/place';
 import { barrierFor, crashKick, createCrash } from '../render/run/crash';
-import { bladeReach, GRAV, HERO_DRAW } from '../render/run/tune';
+import { bladeReach, GRAV, HERO_DRAW, PX } from '../render/run/tune';
 import { drawYanks } from '../render/run/yank';
 import type { DirFrame, DirState } from '../render/run/director';
 
@@ -302,7 +302,7 @@ describe('RIPCORD run: director and camera', () => {
       [820, 1180],
     ]) {
       const l = layout(w, h, insets);
-      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
       // The actors' clip never reaches the HUD inset.
       expect(actorClip(view).h * view.px).toBeLessThanOrEqual(h - insets.bottom);
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
@@ -345,10 +345,27 @@ describe('RIPCORD run: director and camera', () => {
     }
   });
 
+  it('v5b: shows ~1.6-2x the old 8.4 u across with the hero 1/5-1/6 of the band, and frames a horizon for Paint', () => {
+    const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+    const l = layout(1180, 820, insets);
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
+    const f = framingOf(view);
+    expect(f.worldW).toBeGreaterThan(8.4 * 1.6);
+    expect(f.worldW).toBeLessThan(9.6 * 2);
+    const hero = (HERO_DRAW * f.u) / (f.bandBottom - f.bandTop);
+    expect(hero).toBeGreaterThan(1 / 6.5);
+    expect(hero).toBeLessThan(1 / 4.8);
+    // the floor line sits in the lower part of the band, the horizon above it and well inside the band
+    expect(f.groundY).toBeLessThan(f.bandBottom);
+    expect(f.groundY).toBeGreaterThan(f.bandTop + (f.bandBottom - f.bandTop) * 0.55);
+    expect(f.horizonY).toBeLessThan(f.groundY - f.u * 2);
+    expect(f.horizonY).toBeGreaterThan(f.bandTop + (f.bandBottom - f.bandTop) * 0.25);
+  });
+
   it('a hitstop frame holds still: camera, shake, zoom punch and reel push (paint3 freeze audit)', () => {
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(180 * 30);
     const d = createDirector();
@@ -389,7 +406,7 @@ describe('RIPCORD run: director and camera', () => {
     // 1003 s in iter3: a 0.85 s jump, wall-run and pop played at the tease's 0.6x took 1.4 s.
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     s.step(1000 * 30);
     const d = createDirector();
@@ -423,7 +440,7 @@ describe('RIPCORD run: director and camera', () => {
   it('the boss holds still through hitstop too', () => {
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     let simT = 0,
       pairs = 0,
@@ -481,7 +498,7 @@ describe('RIPCORD run: blade meets victim', () => {
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const [w, h] = [1180, 820];
     const l = layout(w, h, insets);
-    const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const s = createGameSession({
       game,
       profile: testProfile(),
@@ -548,7 +565,7 @@ describe('RIPCORD run: blade meets victim', () => {
         h,
         top: l.y + l.world.top * l.scale,
         bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale),
-        px: 3,
+        px: PX,
         clearTop: l.y + (l.objective.y + l.objective.h) * l.scale + 4,
       };
       const cam = new RunCamera();
@@ -579,7 +596,7 @@ describe('RIPCORD run: blade meets victim', () => {
     ]) {
       const insets = { top: 0, left: 0, right: 0, bottom: 92 };
       const l = layout(w, h, insets);
-      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+      const view: CamView = { w, h, top: l.y + l.world.top * l.scale, bottom: Math.min(h - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
       s.step(1505 * 30);
       const d = createDirector();
@@ -608,7 +625,7 @@ describe('RIPCORD run: blade meets victim', () => {
     // now leads by his speed, so he sits at 0.30-0.36 and the frame's middle sits low in the band.
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
     let simT = 0;
     const xs: number[] = [];
@@ -646,7 +663,7 @@ describe('RIPCORD run: blade meets victim', () => {
   });
 
   it('hitstop holds the camera still', () => {
-    const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: PX };
     const cam = new RunCamera();
     const input = (x: number, frozen: boolean) => ({ dt: 1 / 30, hero: pose(x, 0), landing: null, speed: 8, foes: [], shakeX: 0, shakeY: 0, punch: 0, frozen });
     for (let i = 0; i < 30; i++) cam.update(input(10 + i * 0.28, false), view);
@@ -698,7 +715,7 @@ describe('RIPCORD run: contact is the rhythm', () => {
   const MOMENTS = [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760];
   const insets = { top: 0, left: 0, right: 0, bottom: 92 };
   const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
   type Run = { at: number; contacts: number[]; swings: number; skipped: number; misses: string[]; fodder: number };
   let runs: Run[] | null = null;
   /** One pass over the moments (a fresh director at each, like a capture), fodder on, `secs` of render each. */
@@ -816,7 +833,7 @@ describe('RIPCORD run: the reel tease', () => {
   it('slows the world to ~0.6x and leans the camera in while the deciding reel crawls (x motion)', () => {
     const insets = { top: 0, left: 0, right: 0, bottom: 92 };
     const l = layout(1180, 820, insets);
-    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+    const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
     const go = (tease: number, motion: number) => {
       const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 12 } });
       s.step(240 * 30);
@@ -850,7 +867,7 @@ describe('RIPCORD run: the reel tease', () => {
 describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', () => {
   const insets = { top: 0, left: 0, right: 0, bottom: 92 };
   const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
   /** Real sim frames from 240 s with Stakes' fields grafted on (they land separately): `stakes(t)` per frame. */
   const run = (stakes: (t: number) => DirState['stakes'], seconds: number, motion = 1) => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
@@ -943,7 +960,7 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
 describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', () => {
   const insets = { top: 0, left: 0, right: 0, bottom: 92 };
   const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
   const ride = (from: number, secs: number) => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 } });
     s.step(from * 30);
@@ -1005,7 +1022,7 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
 describe('RIPCORD run: boss attacks staged (v4)', () => {
   const insets = { top: 0, left: 0, right: 0, bottom: 92 };
   const l = layout(1180, 820, insets);
-  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
   type Seen = { kind: string; n: number; on: boolean; windup: number; atHit?: HeroPose; kick: number; strip?: { x0: number; x1: number; hx: number } };
   const watch = (from: number, secs: number, motion = 1) => {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });

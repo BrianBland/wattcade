@@ -49,20 +49,26 @@ export const HORIZON = 1.4;
 export const MAX_RUN_EASY = 3.2;
 export const MAX_RUN_WORK = 0.85;
 
-/** Camera: world units of play-area height at rest (the hero ≈ 33 art px at px 3 in a 1180×820 landscape band),
- *  at least VIEW_W units of width (portrait), and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap
- *  cannot be framed otherwise. 0: at u ≈ 33 a step buys 3 % more view but rebakes every chunk and sprite at the new
- *  u (90–160 ms hitches headless); the framing aims instead. */
-export const VIEW_H = 4.5;
-export const VIEW_W = 7.8;
+/** Camera (v5b, zoomed out): world units of play-area height at rest, at least VIEW_W units of width (portrait),
+ *  and a zoom-out of up to WIDE_STEPS art pixels per unit when a leap cannot be framed otherwise. VIEW_H 7.5 puts the
+ *  1.25 u hero at 1/6 of the band and shows ~14 u across a 1180×820 landscape (v4: 4.5 → 8.4 u, the hero a third of
+ *  the screen, mostly sky and haze). At px 2 that is u ≈ 41 art px per unit, the hero ≈ 52 art px. WIDE_STEPS 0: a
+ *  step buys ~2 % more view but rebakes every chunk and sprite at the new u (90–160 ms hitches headless); the framing
+ *  aims instead. */
+export const VIEW_H = 7.5;
+export const VIEW_W = 11.5;
 export const WIDE_STEPS = 0;
+/** Camera ↔ Paint seam (v5b): the far city's horizon sits this many units above a grounded hero's feet at rest, so the
+ *  city band shows above the level's dark strip (the play band core is 2.1 u over platform tops). See `framingOf`. */
+export const HORIZON_RISE = 2.4;
 /** Seconds ahead the camera frames the hero's plan. */
 export const LOOK_S = 0.5;
 /** A boss stands this far (u) past the hero's sim position, beyond its half width: close enough that the hero
  *  fights at its feet and both fit the frame (the sim's 0.81 screen fraction would be 12 u off, past the edge). */
 export const BOSS_GAP = 2.4;
-/** Screen pixels per art pixel of the low-resolution pixel stage. */
-export const PX = 3;
+/** Screen pixels per art pixel of the low-resolution pixel stage. v5b: 3 → 2, so the stage holds 1.5× the art pixels:
+ *  sprites keep their pixel counts and draw 2/3 the size, pixels are finer (closer to the MJ plates' 1–2 px look). */
+export const PX = 2;
 
 /** Blade reach (u) in front of the hero's feet at contact. */
 export const REACH = 1.15 * HERO_DRAW;

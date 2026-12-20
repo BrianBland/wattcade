@@ -4,7 +4,7 @@
 // the clock, the motion scale and the play band. A jump in the clock (cold start, seek, resume) starts over.
 import type { GateWard } from '../paint/gate';
 import type { Kind, Pace, SetPieceId } from '../../sim/types';
-import { RunCamera, type CamView } from './camera';
+import { framingOf, RunCamera, type CamView } from './camera';
 import { createChoreo, type Choreo } from './choreo';
 import { barrierFor, crashKick, createCrash, GATE_ARM, gateAt, type CrashView } from './crash';
 import { createFodder, FODDER_HORIZON, type Fodder, type PathPt } from './fodder';
@@ -705,6 +705,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
         freeze: Math.max(freezeAt(swings, t, o.motion).world, crashHold),
+        framing: framingOf(o.view, camera.u),
         swings,
         punch,
         push: TEASE_PUSH * tease,

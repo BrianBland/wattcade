@@ -1,11 +1,11 @@
-// The run camera (owner: Run): a tight follow that keeps the hero big (about 33 art px tall in landscape), leads
+// The run camera (owner: Run): a wide follow (v5b: ~14 u across a landscape iPad, the hero 1/6 of the band), leads
 // along his travel (the faster he goes, the further left he sits), frames vertically toward where he is going (his
 // landing, his next victim, the foes ahead), zooms out WIDE_STEPS whole art pixels when a move cannot be framed, holds
 // still through hitstop and keeps a boss's whole body under the HUD panels. Every offset is × motionScale by the
 // caller. Pure: the caller passes the play band.
 import { damp } from '../../../../core/feel';
-import type { Camera, FoePlace, HeroPose } from './types';
-import { BOSS_GAP, HERO_DRAW, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
+import type { Camera, FoePlace, Framing, HeroPose } from './types';
+import { BOSS_GAP, HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W, WIDE_STEPS } from './tune';
 
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
  *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
@@ -64,6 +64,24 @@ export function bossU(v: CamView, h: number, w = 0) {
   const top = Math.max(v.top, v.clearTop ?? v.top);
   const across = w > 0 ? Math.floor(v.w / ((w + BOSS_GAP + 1.6) / (1 - HERO_MIN)) / v.px) : Infinity;
   return Math.max(4, Math.min(baseU(v), across, Math.floor((v.bottom - top) / (h + 0.75) / v.px)));
+}
+
+/** The Paint seam (`RunFrame.framing`): band edges, the settled floor line and the horizon in stage art px, and the
+ *  world the stage shows, for art px per unit `u` (the camera's, or `baseU(v)` at rest). */
+export function framingOf(v: CamView, u = baseU(v)): Framing {
+  const band = v.bottom - v.top,
+    zoom = u * v.px;
+  // a grounded hero's shot centres feet..head on FOCUS_AT of the band
+  const ground = v.top + band * FOCUS_AT + (HEAD / 2) * zoom;
+  return {
+    u,
+    worldW: v.w / zoom,
+    worldH: band / zoom,
+    bandTop: v.top / v.px,
+    bandBottom: v.bottom / v.px,
+    groundY: ground / v.px,
+    horizonY: (ground - HORIZON_RISE * zoom) / v.px,
+  };
 }
 
 /** World → CSS px for a camera (the stage's mapping before its snap to whole art pixels). */
@@ -132,7 +150,8 @@ export class RunCamera {
     }
     // The next foes ahead stay in the shot too, as long as the hero and his goal still fit.
     const fit = (band - 6) / (base * v.px) - FOOT_M - HEAD_M;
-    const ahead = p.foes.filter((f) => f.reaction !== 'dead' && f.x > h.x - 0.5 && f.x < h.x + 7).sort((a, b) => a.x - b.x);
+    const reach = (v.w / (base * v.px)) * (1 - HERO_AT_FAST) - 0.8;
+    const ahead = p.foes.filter((f) => f.reaction !== 'dead' && f.x > h.x - 0.5 && f.x < h.x + reach).sort((a, b) => a.x - b.x);
     for (const f of ahead.slice(0, 3)) {
       const l2 = Math.min(lo, f.y),
         h2 = Math.max(hi, f.y + 1);

@@ -1,16 +1,15 @@
 import type { Soul } from '../sim/types';
 import { colors, ink, ivory, rune } from './art';
 import { colorOf, deviceScale, releaseSigils, sigilSprite, soulsOf, type Rune, type SigilCrop } from './sigils';
-import { PX } from './run/tune';
 
 // Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal since v4. Everything is
-// drawn with integer rects into small low-resolution canvases at the world stage's own pixel size
-// (`PX` CSS px per art pixel) and scaled up nearest-neighbour, so the HUD and the world share one
-// pixel grid. The rune sprites are made once per size from the vector runes: supersampled, cut to a
+// drawn with integer rects into small low-resolution canvases at `DECK_PX` CSS px per art pixel (the world stage's
+// pixel size until v5b, when the stage went to 2 for a wider camera; the deck kept its chunkier 3) and scaled up
+// nearest-neighbour. The rune sprites are made once per size from the vector runes: supersampled, cut to a
 // hard alpha, snapped to a three-tone ramp per soul, lit from the top left and outlined in ink.
 
 type G = CanvasRenderingContext2D;
-export const DECK_PX = PX;
+export const DECK_PX = 3;
 
 /** v4 cyber-metal ramps: gunmetal plate and bare steel trim (the soul colours and hazard yellow carry the colour). Dark → light. */
 export const IRON = ['#07090d', '#0d1117', '#151b24', '#1f2733', '#2c3746', '#3f4d60'] as const;

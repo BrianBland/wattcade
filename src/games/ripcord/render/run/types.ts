@@ -162,6 +162,24 @@ export type Camera = {
   roll: number;
 };
 
+/** Camera ↔ Paint seam (v5b): how the run camera frames the world this frame, in stage art px (y down from the stage
+ *  top) and world units. Paint composes its plates to it: the far city's foot on `horizonY`, so the city band shows in
+ *  the open part of the screen instead of behind the level strip. Pure numbers from `framingOf` (run/camera.ts). */
+export type Framing = {
+  /** Art px per world unit (the stage's `u`). */
+  u: number;
+  /** World units visible across the stage, and down the play band. */
+  worldW: number;
+  worldH: number;
+  /** Stage art-px y of the play band's top (under the timeline strip) and bottom (the deck's top). */
+  bandTop: number;
+  bandBottom: number;
+  /** Stage art-px y where a grounded hero's feet rest with the camera settled (the floor line of a flat run). */
+  groundY: number;
+  /** Stage art-px y of the horizon Paint aims the far city's foot at: HORIZON_RISE units above `groundY`. */
+  horizonY: number;
+};
+
 /** Everything the painters need for one frame of the run. Produced by run/director.ts each render frame. */
 export type RunFrame = {
   t: number;
@@ -174,6 +192,8 @@ export type RunFrame = {
   speed: number;
   /** Hitstop: >0 while the presentation is frozen on an impact (seconds left). */
   freeze: number;
+  /** The camera's framing (Paint's horizon and view width seam, v5b). */
+  framing?: Framing;
 };
 
 /** The pixel stage: the world is drawn into a low-resolution buffer and scaled up with nearest-neighbour;

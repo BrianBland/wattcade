@@ -9,7 +9,7 @@ import { DECK_PX, IRON, PixelLayer, mix } from './reelsArt';
 
 // The world answers the reels (deck-owned). Nothing is drawn from the HUD into the world: the tease
 // lives on the hero's own halo (`haloDrive` → `rigOptions.haloTint` / `haloTick`: its teeth glow in
-// the match's colour and ratchet a notch per rune) while the world falls back round him in dithered
+// the match's colour and ratchet a notch per rune) while the world falls back round him in posterized
 // steps (drawn here, after both HUD bands, on the stage's art grid; Run slows the world and leans the
 // camera in). When a set lands his halo flashes, spins and sheds soul-coloured motes (`motesOf`), and
 // coins and sparks burst a little way up out of the deck; a pair, a triple, a quartet and a jackpot
@@ -239,36 +239,17 @@ function tickPulse(r: Reel, t: number): { k: number; n: number } {
 
 /* ------------------------------------------------------------------ the dim */
 
-/** 4×4 Bayer thresholds: a density d lights the cells below d·16. */
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const patterns = new Map<number, CanvasPattern | null>();
-function dither(g: G, n: number): CanvasPattern | null {
-  if (patterns.has(n)) return patterns.get(n)!;
-  let pat: CanvasPattern | null = null;
-  if (typeof document !== 'undefined') {
-    const c = document.createElement('canvas');
-    c.width = c.height = 4;
-    const x = c.getContext('2d');
-    if (x) {
-      x.fillStyle = '#06030c';
-      for (let i = 0; i < 16; i++) if (BAYER[i] < n) x.fillRect(i % 4, i >> 2, 1, 1);
-      pat = g.createPattern(c, 'repeat');
-    }
-  }
-  patterns.set(n, pat);
-  return pat;
-}
+/** The dim's posterized steps outward from the hero: clear inside, then flat alpha bands (v6: no checker dither). */
+export const DIM_STEPS = [0, 0.1, 0.18, 0.26, 0.34] as const;
+const DIM_INK = '#06030c';
 
 /**
- * The world falls back round the hero in ordered-dither steps (art px, the stage's own grid): clear
- * inside the first ellipse, then 2/16, 4/16, 6/16 and half of the pixels go dark, `k` their opacity.
+ * The world falls back round the hero in posterized steps (art px, the stage's own grid): clear inside the first
+ * ellipse, then four flat bands of ink at `DIM_STEPS` alpha, `k` their strength. Solid fills, never a screen-door.
  */
 function spotlight(g: G, band: Rect, cx: number, cy: number, rx: number, ry: number, k: number) {
   const radii = [1, 1.18, 1.38, 1.6];
-  const dens = [0, 2, 4, 6, 8];
-  const pats = dens.map((n) => (n ? dither(g, n) : null));
-  if (pats.some((p, i) => i > 0 && !p)) return;
-  g.globalAlpha = k;
+  g.fillStyle = DIM_INK;
   for (let y = Math.floor(band.y); y < band.y + band.h; y++) {
     const dy = y + 0.5 - cy;
     const hw = radii.map((m) => {
@@ -279,7 +260,7 @@ function spotlight(g: G, band: Rect, cx: number, cy: number, rx: number, ry: num
       const inner = hw[b - 1];
       const outer = b === 4 ? Infinity : hw[b];
       if (outer < 0) continue;
-      g.fillStyle = pats[b]!;
+      g.globalAlpha = k * DIM_STEPS[b];
       const L = outer === Infinity ? band.x : Math.round(cx - outer),
         R = outer === Infinity ? band.x + band.w : Math.round(cx + outer);
       if (inner < 0) g.fillRect(L, y, R - L, 1);
@@ -328,12 +309,12 @@ export function drawReelWorld(g: G, s: Pick<State, 't' | 'reels' | 'slots'>, l: 
   const dec = decidingOf(s);
   const land = landingOf(s);
   if (dec) {
-    // The world falls back round the hero in dithered steps (no hero on stage: a plain vignette).
+    // The world falls back round the hero in flat posterized steps (no hero on stage: a plain vignette).
     // A wide vignette leaning toward him (never an iris round him: review iter 3, discs and circles):
-    // only the stage's edges and corners fall into the dither.
+    // only the stage's edges and corners dim.
     const cx = h ? Math.max(0.38 * W, Math.min(0.62 * W, h.x)) : W / 2;
     const cy = h ? band.y + band.h * 0.5 + 0.35 * (h.y - (band.y + band.h * 0.5)) : band.y + band.h / 2;
-    spotlight(p, band, cx, cy, W * 0.34, band.h * 0.42, 0.9 * dec.d);
+    spotlight(p, band, cx, cy, W * 0.34, band.h * 0.42, dec.d);
     if (halo && motion && !dec.landed) motes(p, embersOf(s, halo), colorOf(dec.reel.match as Soul));
   }
   if (land?.kind === 'hit' && land.soul && motion) {

@@ -10,11 +10,10 @@
 // hero's swing victims for this cast (Blade's planner: the cast's soul, `hits` holds the cast) and die at its contact,
 // so the strike lands on the frame the blade does. State is per instance and render-side only.
 import { drawFx } from '../rig/fxAtlas';
-import { artSprite } from '../rig/foeSprites';
 import { heroBlade } from '../rig/heroDraw';
 import { isRune, soulsOf } from '../rig/heroBlade';
-import { blit, bitmap, disc, dith, fillPoly, hasCanvas, line, makeCanvas, px, releaseCanvas, ring, shadePoly, type Bitmap, type Canvas } from './pix';
-import { S, clamp01, floorAt, foeById, hash, liveFoes, rise, step3, type Ctx, type G } from './ctx';
+import { blit, bitmap, disc, fillPoly, line, px, ring, shadePoly, type Bitmap } from './pix';
+import { S, clamp01, foeById, hash, liveFoes, rise, step3, type Ctx, type G } from './ctx';
 
 export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 /** A cast: `soul` is the strike drawn, `lead` the fx's own soul (a compound's other parent matches its swing by it). */
@@ -25,17 +24,6 @@ export type Target = { id: number; at: number; x: number; y: number; dead: boole
 export const SPELL_LIFE: Record<Soul, number> = { Maw: 1.0, Volt: 0.9, Blood: 1.0, Siren: 1.05 };
 export const lifeOf = (f: SpellFx) => SPELL_LIFE[f.soul] * (f.power >= 5 ? 1.35 : 1);
 
-/** Ghost-pack fallback hound (until Bestiary's cutouts load), facing +x. */
-const HOUND: Bitmap = bitmap([
-  '..........kk..',
-  '.........kgGk.',
-  'kk......kgggkk',
-  'kgkkkkkkggggyk',
-  '.kgggggggggGk.',
-  '..kgGGGGGgk...',
-  '..kgk...kgk...',
-  '..kk.....kk...',
-]);
 const STAR: Bitmap = bitmap(['.y.', 'yly', '.y.']);
 
 /** Swing victims of this cast from Blade's plan (the cast's soul, the cast's time in `hits`). */
@@ -522,129 +510,6 @@ export function arcPath(x0: number, y0: number, x1: number, y1: number, seed: nu
   return pts;
 }
 
-/** Ghost hounds (allies): Bestiary's hound at 3/4 size as a solid soul-gold body, lit from within (a lighter core),
- *  a pale gold edge where enemies have an ink outline, the art's inner lines kept as a deeper gold so legs, jaw and ribs
- *  read, and an ordered-dither fade only at the trailing end (the rear third and a few wisps behind it). Never brighter
- *  than the hero's ivory hood; its glow is a pixel light pool behind it (`lights`). Cached per pose, scale and look.
- *  (iter-3 review #4: the old hollow 1 px outline over checker dither read as a sprite that failed to load.) */
-const ghosts = new Map<string, Canvas>();
-const GHOST_SCALE = 0.74;
-export function drawGhostHound(c: Ctx, sx: number, sy: number, flip: boolean, lunge: boolean, alpha: number) {
-  if (alpha <= 0.05) return;
-  const g = c.g;
-  const name = lunge ? 'hound-attack' : 'hound-idle';
-  const spr = artSprite(name, c.v.u, 'plain');
-  const prev = g.globalAlpha;
-  g.globalAlpha = prev * alpha;
-  if (!spr || !hasCanvas()) {
-    blit(g, HOUND, sx - 7, sy - 8, flip, '#ffd576');
-    g.globalAlpha = prev;
-    return;
-  }
-  const key = `${name}|${Math.round(c.v.u * 2)}|2`;
-  let cv = ghosts.get(key);
-  if (!cv) {
-    cv = ghost(spr.c, spr.w, spr.h);
-    ghosts.set(key, cv);
-    while (ghosts.size > 8) {
-      const k = ghosts.keys().next().value as string;
-      releaseCanvas(ghosts.get(k));
-      ghosts.delete(k);
-    }
-  }
-  const ax = Math.round(spr.ax * GHOST_SCALE) + 1 + Math.max(2, Math.round(spr.w * GHOST_SCALE * 0.18)),
-    ay = Math.round(spr.ay * GHOST_SCALE) + 1;
-  if (flip) {
-    g.save();
-    g.translate(Math.round(sx), Math.round(sy));
-    g.scale(-1, 1);
-    g.drawImage(cv, -ax, -ay);
-    g.restore();
-  } else g.drawImage(cv, Math.round(sx) - ax, Math.round(sy) - ay);
-  g.globalAlpha = prev;
-}
-export function releaseGhosts() {
-  for (const cv of ghosts.values()) releaseCanvas(cv);
-  ghosts.clear();
-}
-/** The ghost's ramp, darkest first: inner lines, body, lit body, core, the pale edge (luma ≤ 0.86, under the hood's). */
-const GHOST = [
-  [96, 58, 30],
-  [150, 98, 44],
-  [196, 142, 66],
-  [226, 184, 104],
-  [240, 212, 146],
-] as const;
-const GHOST_EDGE = [236, 214, 160] as const;
-function ghost(src: CanvasImageSource, w: number, h: number): Canvas {
-  // room behind the rear for the wisps
-  const tail = Math.max(2, Math.round(w * GHOST_SCALE * 0.18));
-  const bw = Math.max(2, Math.round(w * GHOST_SCALE)),
-    bh = Math.max(2, Math.round(h * GHOST_SCALE));
-  const W = bw + 2 + tail,
-    H = bh + 2;
-  const cv = makeCanvas(W, H);
-  const gg = cv.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-  gg.imageSmoothingEnabled = false;
-  gg.drawImage(src, 0, 0, w, h, 1 + tail, 1, bw, bh);
-  const im = gg.getImageData(0, 0, W, H);
-  const d = im.data;
-  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 100;
-  // distance into the body (4-neighbour chamfer, capped): 1 = the edge
-  const dist = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (!solid(x, y)) continue;
-      const up = y ? dist[(y - 1) * W + x] : 0,
-        left = x ? dist[y * W + x - 1] : 0;
-      dist[y * W + x] = Math.min(8, Math.min(solid(x, y - 1) ? up : 0, solid(x - 1, y) ? left : 0) + 1);
-    }
-  for (let y = H - 1; y >= 0; y--)
-    for (let x = W - 1; x >= 0; x--) {
-      const i = y * W + x;
-      if (!dist[i]) continue;
-      const down = y < H - 1 && solid(x, y + 1) ? dist[i + W] : 0,
-        right = x < W - 1 && solid(x + 1, y) ? dist[i + 1] : 0;
-      dist[i] = Math.min(dist[i], Math.min(down, right) + 1);
-    }
-  let x0 = W,
-    x1 = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist[y * W + x]) (x0 = Math.min(x0, x)), (x1 = Math.max(x1, x));
-  const span = Math.max(1, x1 - x0);
-  const out = new Uint8ClampedArray(d.length);
-  const put = (i: number, c: readonly number[]) => {
-    out[i * 4] = c[0];
-    out[i * 4 + 1] = c[1];
-    out[i * 4 + 2] = c[2];
-    out[i * 4 + 3] = 255;
-  };
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const k = dist[i];
-      // the trailing end (the rear third, facing +x) thins out in a 4×4 ordered dither
-      const rear = (x - x0) / span;
-      if (k && rear < 0.34 && !dith(x, y, Math.max(0.12, rear / 0.34))) continue;
-      if (k) {
-        if (k === 1) {
-          put(i, GHOST_EDGE);
-          continue;
-        }
-        // the art's own shading mapped onto the gold ramp (fur, legs and jaw stay legible), lit from within: the
-        // deeper into the body, the lighter
-        const lum = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.55 + d[i * 4 + 2] * 0.15) / 255;
-        const tone = (lum < 0.14 ? 0 : lum < 0.3 ? 1 : lum < 0.5 ? 2 : 3) + (k >= 5 ? 2 : k >= 3 ? 1 : 0);
-        put(i, GHOST[Math.min(4, tone)]);
-        continue;
-      }
-      // wisps: a few pixels streaming off the rear, along the body's rows
-      if (x < x0 + 2 && x > x0 - tail && dist[y * W + x0 + 1] && hash(x * 7.1 + y * 3.3) < 0.35 * (1 - (x0 - x) / tail) && dith(x, y, 0.5)) put(i, GHOST[2]);
-    }
-  im.data.set(out);
-  gg.putImageData(im, 0, 0);
-  return cv;
-}
-
 // ---------------------------------------------------------------- Sacrifice bolts (afterimage.ts)
 /** A scorch mark left on a platform top (world). */
 export type Scorch = { x: number; y: number; w: number; at: number };
@@ -770,23 +635,23 @@ export class SirenSpell extends Spell {
   }
 }
 
-function spellOf(f: SpellFx): Spell {
+function spellOf(f: SpellFx, targets?: Target[]): Spell {
   switch (f.soul) {
     case 'Maw':
-      return new MawSpell(f);
+      return new MawSpell(f, targets);
     case 'Volt':
-      return new VoltSpell(f);
+      return new VoltSpell(f, targets);
     case 'Blood':
-      return new BloodSpell(f);
+      return new BloodSpell(f, targets);
     default:
-      return new SirenSpell(f);
+      return new SirenSpell(f, targets);
   }
 }
 /** The strikes a cast lets loose: its form's (`rune`, the strike's form when it isn't the fx's soul), both parents'
  *  for a compound. (Sacrifices build theirs in afterimage.ts with their victims named.) */
-export function makeSpells(f: SpellFx & { rune?: unknown }): Spell[] {
+export function makeSpells(f: SpellFx & { rune?: unknown }, targets?: Target[]): Spell[] {
   const souls = isRune(f.rune) ? soulsOf(f.rune) : [f.soul];
-  return souls.map((soul) => spellOf({ id: f.id, at: f.at, power: f.power, soul, lead: f.soul }));
+  return souls.map((soul) => spellOf({ id: f.id, at: f.at, power: f.power, soul, lead: f.soul }, targets));
 }
 
 /** A small star pop at a world point (pickups, trophy bursts) when the FX atlas is not up. */

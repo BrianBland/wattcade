@@ -120,12 +120,47 @@ export function heroBlade(): Readonly<typeof bladeAt> | null {
   return Number.isFinite(bladeAt.t) ? bladeAt : null;
 }
 
+/** The last drawn frame's place (the Afterimage stamps him from it). */
+const last = { t: -Infinity, x: 0, y: 0, face: 1, X0: 0, Y0: 0 };
+/** A flat silhouette of the hero as last drawn: `c` holds it in rig px (box at X0, Y0 from his feet, mirrored when
+ *  `face` < 0), at world feet (x, y) and frame time `t`. */
+export type HeroStamp = { c: HTMLCanvasElement | OffscreenCanvas; x: number; y: number; face: number; X0: number; Y0: number; t: number };
+/** Stamp the last drawn frame as one flat `fill` colour with an `edge` rim (the Afterimage's afterimages: his own
+ *  silhouette at his scale); null before a frame is drawn or without a canvas (node). */
+export function heroStamp(fill: readonly [number, number, number], edge: readonly [number, number, number]): HeroStamp | null {
+  if (!Number.isFinite(last.t) || !BW || !BH || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) return null;
+  const w = BW,
+    h = BH;
+  const im = new ImageData(w, h);
+  const o = new Uint32Array(im.data.buffer);
+  const F = pack(fill[0], fill[1], fill[2]),
+    E = pack(edge[0], edge[1], edge[2]),
+    EYE = pack(255, 250, 240);
+  // his body and blade only: no smear, sparks or blade FX (ids ≥ SMEAR_ID), no ripcord (4)
+  const on = (i: number) => buf[i] !== 0 && ids[i] < SMEAR_ID && ids[i] !== 4;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!on(i)) continue;
+      const rim = !x || !y || x === w - 1 || y === h - 1 || !on(i - 1) || !on(i + 1) || !on(i - w) || !on(i + w);
+      o[i] = MAT.get(buf[i]) === 'eye' ? EYE : rim ? E : F;
+    }
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  (c.getContext('2d') as CanvasRenderingContext2D).putImageData(im, 0, 0);
+  return { c, x: last.x, y: last.y, face: last.face, X0: last.X0, Y0: last.Y0, t: last.t };
+}
+/** Where and when the hero was last drawn (world feet), else null. */
+export function heroLast(): { x: number; y: number; t: number } | null {
+  return Number.isFinite(last.t) ? last : null;
+}
+
 /** Forget secondary motion (a new run, a teleport). */
 export function resetHero() {
   sec.reset();
   anim.reset();
   blade.reset();
   bladeAt.t = -Infinity;
+  last.t = -Infinity;
   puffs.length = 0;
   st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 }
@@ -640,6 +675,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     heroFocus.r = 0.8 * u;
   }
   g.drawImage(out!, 0, 0, BW, BH, X0, Y0, BW, BH);
+  Object.assign(last, { t, x: hero.x, y: hero.y, face, X0, Y0 });
   probeHero(g, frame);
   // sparks (rig px; already mirrored by the transform)
   for (const s of sec.sparks) {

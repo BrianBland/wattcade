@@ -27,7 +27,7 @@ import { inkAtlas } from './inkAtlas';
 import { lightPool, releasePools } from './pool';
 import { skyAtlas } from './skyAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
-import { SirenSpell, BloodSpell, drawScorch, makeSpells, releaseGhosts, type Scorch, type Soul, type Spell } from './spells';
+import { SirenSpell, BloodSpell, drawScorch, makeSpells, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
 import { line, px } from './pix';
 
@@ -174,6 +174,7 @@ export function createRite(): Rite {
 
   function group(list: readonly RiteFx[], last: RiteFrame | undefined) {
     const shadow = list.find((f) => f.kind === 'shadow');
+    const rite = list.find((f) => f.kind === 'rite');
     const rip = list.find((f) => f.kind === 'rip');
     const placed = (id: number) => last?.foes.find((f) => f.id === id);
     if (shadow) {
@@ -194,7 +195,7 @@ export function createRite(): Rite {
           d.strike.kind = kind;
           d.strike.dir = dir;
         }
-      });
+      }, rite ? (rite.rune ?? rite.soul) : undefined);
     } else if (!rip && after.held(list[0]?.at ?? -Infinity)) {
       // The sacrifice's frenzy keeps killing while the world is held (foes that walk in): they come apart on the
       // iaido beat with the rest, where they stand (Run doesn't yank them in or swing at them during the hold).
@@ -477,7 +478,6 @@ export function createRite(): Rite {
       if (animKick.fn === kick) animKick.fn = null;
       fxAtlas.release();
       inkAtlas.release();
-      releaseGhosts();
       c = null;
     },
     stats: () => ({ spells: spells.length, plates: after.cached, deaths: deaths.size }),

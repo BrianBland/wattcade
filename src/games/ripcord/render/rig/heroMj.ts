@@ -216,6 +216,8 @@ function surf(s: Surf | null, w: number, h: number): Surf {
 let H: Surf | null = null;
 let M: Surf | null = null;
 let E: Surf | null = null;
+/** His body alone (no blade, smear or FX), box-sized: the mask the rim and hurt edge are cut from. */
+let B: Surf | null = null;
 
 /** Soul-tinted glow masks, per (blade, colours): a multiply of the white mask, its alpha restored. */
 const tinted = new Map<string, Canvas>();
@@ -314,15 +316,15 @@ export function composeMj(d: MjDraw, S: number): boolean {
   // (bilinear: the atlas is drawn near 1:1, and 'high' is a costly filter on a CPU-backed canvas)
   (g as CanvasRenderingContext2D).imageSmoothingQuality = 'low';
   const k = R / MJ.master;
-  const put = (dr: Draw, name = dr.name, alpha = 1) => {
+  const put = (dr: Draw, name = dr.name, alpha = 1, to: Ctx = g, ox = X0, oy = Y0) => {
     const p = MJ.parts[name];
     if (!p) return;
     const c = Math.cos(dr.rot),
       s = Math.sin(dr.rot);
-    g.setTransform(c * dr.sx * k, s * dr.sx * k, -s * dr.sy * k, c * dr.sy * k, dr.x * R - X0, dr.y * R - Y0);
-    g.globalAlpha = alpha;
+    to.setTransform(c * dr.sx * k, s * dr.sx * k, -s * dr.sy * k, c * dr.sy * k, dr.x * R - ox, dr.y * R - oy);
+    to.globalAlpha = alpha;
     const [x, y, pw, ph] = p.rect;
-    g.drawImage(img!, x, y, pw, ph, -p.pivot[0], -p.pivot[1], pw, ph);
+    to.drawImage(img!, x, y, pw, ph, -p.pivot[0], -p.pivot[1], pw, ph);
   };
   let under = false;
   for (const dr of ds) {
@@ -349,8 +351,17 @@ export function composeMj(d: MjDraw, S: number): boolean {
         g.setTransform(1, 0, 0, 1, 0, 0);
         d.layers.smear(g, R, X0, Y0);
       }
+      // (a grounded blade never shows through the platform: cut a fine px below the floor, as the canon does)
+      g.save();
+      if (d.grounded) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.beginPath();
+        g.rect(0, 0, w, Math.max(0, S - Y0));
+        g.clip();
+      }
       put(dr);
       bladeGlow(g, dr, d, k, R, X0, Y0);
+      g.restore();
       continue;
     }
     put(dr);
@@ -359,7 +370,8 @@ export function composeMj(d: MjDraw, S: number): boolean {
   g.setTransform(1, 0, 0, 1, 0, 0);
   if (d.layers.over) d.layers.over(g, R, X0, Y0);
   // his body's box (every part but the blade and its smear), padded for the outer line
-  const [bx0, by0, bx1, by1] = drawBounds(ds.filter((dr) => dr.z !== 23 && dr.z !== 22));
+  const body = ds.filter((dr) => dr.z !== 23 && dr.z !== 22);
+  const [bx0, by0, bx1, by1] = drawBounds(body);
   const bp = Math.ceil(3 * S);
   const box: Box = { x: Math.max(0, Math.floor(bx0 * R) - X0 - bp), y: Math.max(0, Math.floor(by0 * R) - Y0 - bp), w: 0, h: 0 };
   box.w = Math.min(w, Math.ceil(bx1 * R) - X0 + bp) - box.x;
@@ -367,6 +379,17 @@ export function composeMj(d: MjDraw, S: number): boolean {
   mjLast.w = w;
   mjLast.h = h;
   if (box.w > 0 && box.h > 0) {
+    // (the mask is his body only: a translucent smear or FX in H would leak the rim across their whole box)
+    B = surf(B, box.w, box.h);
+    const bg = B.g;
+    bg.setTransform(1, 0, 0, 1, 0, 0);
+    bg.globalCompositeOperation = 'source-over';
+    bg.globalAlpha = 1;
+    bg.clearRect(0, 0, box.w, box.h);
+    bg.imageSmoothingEnabled = true;
+    (bg as CanvasRenderingContext2D).imageSmoothingQuality = 'low';
+    for (const dr of body) put(dr, dr.name, 1, bg, X0 + box.x, Y0 + box.y);
+    bg.globalAlpha = 1;
     rimPass(box, d.rim, d.light, S);
     if (d.hurt > 0) hurtPass(box, d.hurt, d.flash, S);
   }
@@ -444,9 +467,9 @@ function edgeBand(b: Box, dx: number, dy: number) {
   m.setTransform(1, 0, 0, 1, 0, 0);
   m.globalAlpha = 1;
   m.globalCompositeOperation = 'copy';
-  m.drawImage(H!.c, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
   m.globalCompositeOperation = 'destination-out';
-  m.drawImage(H!.c, b.x, b.y, b.w, b.h, dx, dy, b.w, b.h);
+  m.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
   return m;
 }
 
@@ -481,9 +504,9 @@ function rimPass(b: Box, rim: RGB, light: [number, number], S: number) {
     m.setTransform(1, 0, 0, 1, 0, 0);
     m.globalAlpha = 1;
     m.globalCompositeOperation = 'copy';
-    m.drawImage(H!.c, b.x, b.y, b.w, b.h, dx, dy, b.w, b.h);
+    m.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
     m.globalCompositeOperation = 'destination-out';
-    m.drawImage(H!.c, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+    m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
     m.globalCompositeOperation = 'source-in';
     m.fillStyle = colour;
     m.fillRect(0, 0, b.w, b.h);
@@ -514,7 +537,7 @@ function hurtPass(b: Box, k: number, flash: number, S: number) {
   e.setTransform(1, 0, 0, 1, 0, 0);
   e.globalAlpha = 1;
   e.globalCompositeOperation = 'copy';
-  e.drawImage(H!.c, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  e.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
   e.globalCompositeOperation = 'destination-in';
   for (const [dx, dy] of [
     [r, 0],
@@ -522,13 +545,13 @@ function hurtPass(b: Box, k: number, flash: number, S: number) {
     [0, r],
     [0, -r],
   ])
-    e.drawImage(H!.c, b.x, b.y, b.w, b.h, dx, dy, b.w, b.h);
+    e.drawImage(B!.c, 0, 0, b.w, b.h, dx, dy, b.w, b.h);
   M = surf(M, b.w, b.h);
   const m = M.g;
   m.setTransform(1, 0, 0, 1, 0, 0);
   m.globalAlpha = 1;
   m.globalCompositeOperation = 'copy';
-  m.drawImage(H!.c, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  m.drawImage(B!.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
   m.globalCompositeOperation = 'destination-out';
   m.drawImage(E.c, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
   m.globalCompositeOperation = 'source-in';

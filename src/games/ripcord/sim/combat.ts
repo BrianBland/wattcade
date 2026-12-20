@@ -68,6 +68,10 @@ export type CombatHost = {
   tithe?(n: number, piece: SetPieceId): void;
   /** Extra chain links from the build (Censer Chain). */
   chainBonus?(): number;
+  /** A hostile reached the hero (stakes: health). */
+  reached?(e: Enemy): void;
+  /** Damage a foe took, overkill included (stakes: the district's blind caps each hit). */
+  dealt?(n: number, by: By): void;
 };
 export type Frame = { hand: Hand; slots: readonly Rune[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
 type Victim = { id: number; kind: Kind; x: number };
@@ -97,6 +101,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const maxAllies = num('maxAllies', 3, 0, 6, 1);
   const stagger = num('staggerX', 0.04, 0, 0.1, 0.005, 'On-cue cuts shove an armored foe back');
   const forms = readForms(num); // v4 strike shapes (sim/forms.ts, Souls)
+  const clangGap = num('clangGapS', 0.2, 0, 1, 0.05, 'Fewest seconds between two clangs off armor');
   const unitS = Object.fromEntries(
     Object.entries(objectiveSpecs).map(([piece, spec]) => [piece, num(piece + 'UnitS', spec.unitS, 2, 30, 0.5)]),
   ) as Partial<Record<SetPieceId, () => number>>;
@@ -115,6 +120,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     armor = 1,
     bossWork = 0,
     dead = false,
+    clangAt = -Infinity,
     won = 0,
     set = 0;
   let current: Stage | null = null;
@@ -144,6 +150,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     if (!hostile(e) || isProp(e) || n <= 0) return null;
     if (e.armor && !pierce) return null;
     const armored = e.armor;
+    host.dealt?.(n, by);
     e.hp -= n;
     e.hit = host.now();
     if (e.hp > 0) return null;
@@ -317,6 +324,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         continue;
       }
       escaped++;
+      host.reached?.(e);
       if (cue.moving && t - knocked >= knockCooldown()) knock(t, e.kind);
     }
     if (machine) resolve(machine.tick(dt, sec, cue), f);
@@ -338,6 +346,11 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       let target: Enemy | undefined;
       for (const e of enemies) if (e.x < reach && hostile(e) && !isProp(e) && (!target || e.x < target.x)) target = e;
       if (target) {
+        // Off cue the blade glances off armor: a clang the renderer sparks (option C).
+        if (target.armor && !pierce && host.now() - clangAt >= clangGap()) {
+          clangAt = host.now();
+          host.effect('clang', target.x, 1, undefined, target.kind, { weight: 0 });
+        }
         push(hurt(target, cutDamage() * power, 'blade', pierce));
         if (target.hp > 0 && target.armor && pierce) target.x += stagger();
       }

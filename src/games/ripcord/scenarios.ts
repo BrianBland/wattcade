@@ -116,4 +116,43 @@ const directed = ([20, 32, 45] as const).flatMap((minutes) =>
   })),
 );
 
-export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed];
+// Stakes (v4, sim/stakes.ts) over 32 minutes, six blinds (the entry, four districts, the War Temple).
+// Follow-cue never dies by health and pays every blind but the War Temple's, which needs a build
+// (test/stakes.test.ts checks a build pays it); mash dies about once; z2 about once per district; idle
+// never dies or earns.
+const BLINDS_32 = 6;
+const stakes = [3, 7].flatMap((seed) =>
+  (['follow-cue', 'triples', 'mash', 'z2', 'idle'] as const).map(
+    (rider): Scenario => ({
+      name: 'stakes32-' + rider + '-' + seed,
+      script: rider === 'triples' ? 'follow-cue' : rider,
+      seed,
+      minutes: 32,
+      simOpts: rider === 'triples' ? { minutes: 32, autopilot: 'triples' } : { minutes: 32 },
+      assert(s, _stats, run) {
+        const fail: string[] = [];
+        const deaths = Number(s.deaths),
+          blinds = Number(s.blinds);
+        const byHealth = run.events.filter((e) => e.type === 'ripcord-death' && e.data?.cause === 'health').length;
+        const ended = run.events.filter((e) => e.type === 'ripcord-blind-cleared' || e.type === 'ripcord-blind-failed').length;
+        if (!run.isOver) fail.push('Ride did not end');
+        if (ended !== BLINDS_32) fail.push(ended + ' blinds ended, not ' + BLINDS_32);
+        if (Number(s.runs) !== deaths + 1) fail.push('runs ' + s.runs + ' after ' + deaths + ' deaths');
+        if (rider === 'follow-cue' || rider === 'triples') {
+          if (byHealth) fail.push('Hanged by health ' + byHealth + '×');
+          if (blinds < BLINDS_32 - 1) fail.push('Paid only ' + blinds + ' blinds');
+        } else if (rider === 'mash') {
+          if (deaths < 1 || deaths > 3) fail.push('Mash died ' + deaths + '×');
+          if (blinds < 3) fail.push('Mash paid only ' + blinds + ' blinds');
+        } else if (rider === 'z2') {
+          if (deaths < BLINDS_32 - 1 || deaths > 2 * BLINDS_32) fail.push('z2 died ' + deaths + '×');
+          if (!byHealth) fail.push('z2 never hanged by health');
+          if (blinds > 2) fail.push('z2 paid ' + blinds + ' blinds');
+        } else if (deaths || blinds || s.score) fail.push('Idle died ' + deaths + '×, paid ' + blinds + ', scored ' + s.score);
+        return fail;
+      },
+    }),
+  ),
+);
+
+export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed, ...stakes];

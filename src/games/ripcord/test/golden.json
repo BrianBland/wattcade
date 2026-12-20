@@ -19,7 +19,10 @@
       "build": "Maw Maul · Patron of Strays · Requiem Engine",
       "tithes": 30,
       "elites": 0,
-      "scars": "None"
+      "scars": "None",
+      "runs": 1,
+      "deaths": 0,
+      "blinds": 0
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
@@ -45,7 +48,10 @@
       "build": "Maw Hunt II · Tithe Box",
       "tithes": 0,
       "elites": 0,
-      "scars": "None"
+      "scars": "None",
+      "runs": 1,
+      "deaths": 0,
+      "blinds": 0
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
@@ -53,11 +59,11 @@
   },
   "cathedral-z2": {
     "summary": {
-      "score": 9681,
-      "kills": 323,
+      "score": 9167,
+      "kills": 317,
       "objectives": 0,
       "setPieces": 7,
-      "knocks": 91,
+      "knocks": 94,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -68,14 +74,17 @@
       "sacrifices": 0,
       "onCue": "12%",
       "archbishop": "Escaped",
-      "build": "Maw Maul II · Patron of Strays",
+      "build": "Maw Maul",
       "tithes": 0,
       "elites": 0,
-      "scars": "None"
+      "scars": "None",
+      "runs": 2,
+      "deaths": 1,
+      "blinds": 0
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "d778fedc93642abb"
+    "events": "f29d5046990227ec"
   },
   "cathedral-mash": {
     "summary": {
@@ -97,7 +106,10 @@
       "build": "Maw Maul II · Patron of Strays",
       "tithes": 8,
       "elites": 0,
-      "scars": "archbishop:3 cracked knees,scaled spine"
+      "scars": "archbishop:3 cracked knees,scaled spine",
+      "runs": 1,
+      "deaths": 0,
+      "blinds": 0
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
@@ -105,11 +117,11 @@
   },
   "cathedral-spin": {
     "summary": {
-      "score": 18393,
-      "kills": 387,
+      "score": 18197,
+      "kills": 383,
       "objectives": 3,
       "setPieces": 7,
-      "knocks": 61,
+      "knocks": 62,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -121,12 +133,15 @@
       "onCue": "35%",
       "archbishop": "Escaped",
       "build": "Maw Maul II · Patron of Strays",
-      "tithes": 13,
+      "tithes": 0,
       "elites": 0,
-      "scars": "archbishop:scaled spine"
+      "scars": "archbishop:scaled spine",
+      "runs": 2,
+      "deaths": 1,
+      "blinds": 0
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "3cf8962abf119c32"
+    "events": "42980a068160403b"
   }
 }

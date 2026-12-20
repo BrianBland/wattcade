@@ -29,6 +29,10 @@ import { scenarios } from '../scenarios';
 //   event hash and summary.build string was regenerated. Kills, scores and every mixer hash are unchanged.
 // - v4 strike forms (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings and shoves,
 //   so pulses hit different foes: kills, knocks, score and event hashes moved a little. Mixer hashes unchanged.
+// - v4 Stakes (sim/stakes.ts): summaries gain `runs`, `deaths` and `blinds`. The 12-minute cathedral has one
+//   district, so it has no blinds; z2 and spin are hanged once by health (foes reaching an off-cue hero), and
+//   the new run's fresh hand changes their kills, score, knocks, build, tithes and event hashes. Every `mixer`
+//   hash and command count is unchanged (stakes never touch the load; also checked against main for 20/32/45).
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
@@ -52,8 +56,10 @@ it('replays every original scenario exactly', () => {
 }, 60_000);
 
 it('never changes trainer commands when the autopilot plays the hand', () => {
-  const plain = runHeadless({ game, ...scenarios.find((s) => s.name === 'cathedral-follow-cue')! });
   for (const scenario of scenarios.filter((s) => s.simOpts?.autopilot)) {
+    // The same ride without the autopilot (same length and seed).
+    const { autopilot: _a, ...simOpts } = scenario.simOpts!;
+    const plain = runHeadless({ game, ...scenario, simOpts });
     const run = runHeadless({ game, ...scenario });
     expect(run.summary.sacrifices).toBeGreaterThan(0);
     expect(run.mixerCommands).toEqual(plain.mixerCommands);

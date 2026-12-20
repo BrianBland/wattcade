@@ -233,7 +233,14 @@ export type FxKind =
   | 'devour'
   | 'heal'
   | 'thrall'
-  | 'rite';
+  | 'rite'
+  // v4 Stakes: a blade turned by armour off cue, health lost, the hanged death and the new run, a blind's end.
+  | 'clang'
+  | 'hurt'
+  | 'death'
+  | 'respawn'
+  | 'blind-cleared'
+  | 'blind-failed';
 export type Effect = {
   id: number;
   at: number;

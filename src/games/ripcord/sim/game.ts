@@ -1,7 +1,8 @@
 import type { GameContext, GameSim, ControlHint, CoachCue } from '../../../contracts';
 import { ride } from './ride';
 import { trials } from './trial';
-import { archbishop, buildCourse, surgeOf } from './course';
+import { ELITE_NAMES, archbishop, buildCourse, districtLabel, surgeOf } from './course';
+import { createStakes, planBlinds } from './stakes';
 import { readTiming } from './archetypes';
 import { createCombat } from './combat';
 import { createBoss, type BossEvent } from './boss';
@@ -12,7 +13,7 @@ import { draftKind } from './offers';
 import { cardDef } from './cards';
 import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
 import { isCompound, soulOfRune } from './souls';
-import type { Effect, FxKind, KillEvent, Kind, Offer, Rune, Soul, StageView, Strike, Tome } from './types';
+import type { Effect, FxKind, KillEvent, Kind, Offer, OfferKind, Rune, Soul, StageView, Strike, Tome } from './types';
 import type { Hand } from './build';
 import type { OathId } from './meta';
 
@@ -49,6 +50,8 @@ export type Checkpoint = {
   prey: Soul;
   nums: Record<(typeof counters)[number], number> & { objectives?: number; setPieces?: number; knocks?: number };
   flags: { rare: boolean; tripled: boolean; dead: boolean };
+  /** Health, runs, deaths and the blinds (sim/stakes.ts). */
+  stakes?: unknown;
 };
 /** Juice weight per effect (render/juice.ts): 1 tick, 2 heavy (brute/armored kills, big spells, knock), 3 huge (big rips, the sacrifice, a boss kill). */
 export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weight'] =>
@@ -58,13 +61,19 @@ export const weightFor = (kind: FxKind, power: number, foe?: Kind): Effect['weig
       ? power >= 10 ? 3 : 2
       : kind === 'spell'
         ? power >= 5 ? 2 : 0
-        : kind === 'shadow' || kind === 'boss' || kind === 'elite'
+        : kind === 'shadow' || kind === 'boss' || kind === 'elite' || kind === 'death' || kind === 'blind-cleared' || kind === 'blind-failed'
           ? 3
+          : kind === 'respawn'
+            ? 2
+            : kind === 'hurt'
+              ? 1
           : kind === 'knock'
             ? 2
             : kind === 'break' || kind === 'detonate'
               ? 1
               : 0;
+/** The hero's x on screen (combat's HERO_X), for his own fx. */
+const HERO_X = 0.09;
 const counters = [
   'reserves', 'fill', 'shadow', 'drafts', 'score', 'rolls', 'surges', 'casts', 'rips', 'onS',
   'powers', 'quads', 'stolen', 'earned', 'kills',
@@ -90,6 +99,26 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const trainer = ride(ctx),
     challenges = trials(ctx);
   const num = ctx.tuning.num.bind(ctx.tuning);
+  // Stakes (sim/stakes.ts): health, the hanged death and one blind per district. Wards draw from
+  // their own fork of the course seed, so the course and the trainer never move.
+  const districtStages = (d: number) => course.stages.filter((s) => s.district === d);
+  const stakes = createStakes(
+    num,
+    planBlinds(course, courseSeed, {
+      wardChance: num('blindWardChance', 0.5, 0, 1, 0.05, 'Chance a blind carries a ward')(),
+      wardFrom: num('blindWardFrom', 2, 0, 6, 1, 'The first blind that may carry a ward')(),
+      souls,
+      name: (d) => {
+        const boss = districtStages(d).find((s) => s.boss)?.boss;
+        return boss ? ELITE_NAMES[boss] : districtLabel(districtStages(d)[0]) + ' toll';
+      },
+      skip: (d) => districtStages(d).every((s) => s.piece === 'escape'),
+    }),
+  );
+  const blindTithes = num('blindTithes', 4, 0, 12, 1, 'Tithes for paying a blind');
+  let tomeDue = false,
+    /** The last hanged run's build name, for an ending reached before the new run has drafted a card. */
+    fallen = '';
   const rollS = num('rollS', 20, 10, 40, 0.5),
     chargeS = num('chargeS', 50, 20, 80, 1); // the Afterimage: about one sacrifice a minute on cue
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
@@ -129,6 +158,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   build.enterStage(where.stage);
   if (oath === 'wolves') build.take('kennel');
   for (const id of strings(extra?.build)) build.take(id);
+  /** The build a new run starts from, if the build engine has no `wipe` (Souls). */
+  const fresh = build.save();
   // A first-ever ride opens on a Maw pair.
   let slots: Rune[] = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
     hand = build.hand(slots);
@@ -212,6 +243,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     emit,
     tithe: (n) => tithe('objective', n), // a won set-piece objective (Debt Collector adds its bonus)
     chainBonus: () => build.rules().chainBonus, // Censer Chain threads more victims
+    reached: (e) => stakes.hit(e.armor),
+    dealt: (n, by) => stakes.deal(n, by),
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
   const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;
@@ -222,7 +255,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const extra = bossFight.hit(power, base, t);
     if (extra) combat.breakArmor(extra);
   };
-  const available = () => !offer && !jackpot && t >= unlockAt && t < duration && cue.moving;
+  const available = () => !offer && !jackpot && !stakes.dying && t >= unlockAt && t < duration && cue.moving;
   const ready = () => available() && shadow >= 1;
   const canSwitch = () => available() && captures.length > 0 && slots.some((s) => s !== captures[0]);
   const usable = (index: number) =>
@@ -448,6 +481,58 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       tithe('elite');
     }
   }
+  /** The hanged death: the run ends (cards, relics, hand, tithes, captures and the charge are lost); the ride, the world and the trainer carry on. */
+  function hang(cause: 'health' | 'blind') {
+    if (build.owned().length) fallen = build.name();
+    const wipe = (build as { wipe?: () => readonly string[] }).wipe;
+    const read = wipe ? wipe.call(build) : (build.load(fresh), []);
+    captures.length = 0;
+    placing = armed = pending = false;
+    offer = jackpot = null;
+    tomeDue = false;
+    combat.resetChain();
+    shadow = fill = immolation = pulse = release = 0;
+    reserves = 1;
+    active = -1;
+    for (let i = 0; i < reels.length; i++) if (!landed[i]) [reels[i], landed[i]] = [null, true];
+    hand = handNow();
+    say(cause === 'blind' ? 'Toll unpaid • hanged' : 'Hanged', 2.4);
+    emit('death', { run: stakes.run, cause, tomes: read.join(',') });
+  }
+  /** A new run: a fresh starting hand while the ride rolls on. */
+  function respawn(run: number) {
+    slots = sockets.map(() => build.draw(ctx.rng));
+    for (let i = 0; i < reels.length; i++) [reels[i], landed[i]] = [null, true];
+    hand = handNow();
+    prey = hand.lead;
+    changedAt = t;
+    lastSlot = -1;
+    unlockAt = t + rollGap();
+    say('Run ' + run, 2);
+    emit('respawn', { run });
+  }
+  function stakeEvents() {
+    for (const e of stakes.drain()) {
+      if (e.type === 'hurt') effect('hurt', HERO_X, Math.round(e.amount * 100));
+      else if (e.type === 'death') {
+        effect('death', HERO_X, stakes.deaths);
+        hang(e.cause);
+      } else if (e.type === 'respawn') {
+        respawn(e.run);
+        effect('respawn', HERO_X, e.run);
+      } else if (e.type === 'blind-cleared') {
+        tithe('objective', blindTithes());
+        tomeDue = true;
+        effect('blind-cleared', 0.81, e.district + 1);
+        say(e.name + ' • paid', 2.2);
+        emit('blind-cleared', { district: e.district, name: e.name });
+      } else {
+        effect('blind-failed', 0.81, e.district + 1);
+        if (!e.hanged) say(e.name + ' • unpaid', 2.2);
+        emit('blind-failed', { district: e.district, name: e.name, hanged: e.hanged });
+      }
+    }
+  }
   function input() {
     const { pressed, paddleL, paddleR } = ctx.input();
     if (tap === undefined && taps.length && t >= taps[0][0]) {
@@ -505,9 +590,17 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     }
     cue = trainer.tick(where, t, dt);
     fx = fx.filter((f) => t - f.at < 2.6);
+    stakes.tick({ t, dt, moving: cue.moving, on: cue.on, settling: cue.settling, pace: where.seg.pace });
+    stakeEvents();
+    // A paid blind offers a tome (Souls' build.offer) once nothing else is open.
+    if (tomeDue && !offer && !jackpot && !stakes.dying) {
+      tomeDue = false;
+      const next = build.offer('tome' as OfferKind, where.stage, ctx.rng);
+      if (next) offer = { ...next, until: t + span(), at: t };
+    }
     if (jackpot && t >= jackpot.fire - 1e-9) fire();
     landReels();
-    if (nextDraft && t >= nextDraft && extra?.drafts !== false) {
+    if (nextDraft && t >= nextDraft && !offer && extra?.drafts !== false) {
       nextDraft = 0;
       openDraft();
     }
@@ -549,7 +642,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const turns = cue.moving ? Math.max(0, crank - prevRev) : 0;
     prevRev = crank;
     rev += turns;
-    const cuts = Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
+    // Hanged, the hero swings nothing; the world keeps moving.
+    const cuts = stakes.dying ? 0 : Math.floor(rev * blades()) - Math.floor((rev - turns) * blades());
     killed.push(...combat.step(dt, turns, cuts, { hand, slots: liveSlots(), mods: build.mods(), burning: t < immolation, qualified }));
     if (!noBoss) {
       const { seg, segSec } = where;
@@ -596,13 +690,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           effect('pick', 0.19);
         }
       }
-      pulse += (turns * rate * (hand.count >= 3 ? 1.35 : 1)) / pulseRevs();
+      if (!stakes.dying) pulse += (turns * rate * (hand.count >= 3 ? 1.35 : 1)) / pulseRevs();
       if (pulse >= 1) {
         pulse -= 1;
         discharge();
       }
     }
     settle();
+    stakeEvents();
     if (t === duration) ctx.resistance.clear('ripcord');
   }
   function checkpointData(): Checkpoint {
@@ -622,6 +717,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       prey,
       nums: { ...n, kills: killsBase + combat.kills, ...combat.totals() },
       flags: { rare: false, tripled, dead: slainBefore || combat.dead },
+      stakes: stakes.save(),
     };
   }
   function restore(c: Checkpoint) {
@@ -643,6 +739,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     combat.carry(c.nums);
     ({ tripled } = c.flags);
     slainBefore = c.flags.dead;
+    if (c.stakes) stakes.load(c.stakes);
     where = course.at(t);
     build.enterStage(where.stage);
     hand = build.hand(slots);
@@ -655,13 +752,15 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     const trial = challenges.current;
     const { stage, sec } = where;
     const preview = trial && sec < trial.start;
-    const view: StageView = {
+    const view: StageView & { label: string } = {
       index: stage.index,
       count: course.stages.length,
       piece: stage.piece,
       theme: stage.theme,
       district: stage.district,
       districtName: stage.districtName,
+      /** Player-facing district name (districtName stays the renderers' key). */
+      label: districtLabel(stage),
       name: stage.name,
       boss: stage.boss,
       start: stage.start,
@@ -687,6 +786,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       combo: combat.combo,
       fx,
       mixHole,
+      /** Health, the run, the hanged beat and the district's blind (sim/stakes.ts). */
+      stakes: stakes.view(),
       slots,
       wheel: build.teeth(),
       /** Every card's name, for the ending's build card (meta.buildName finds the mutations). */
@@ -741,7 +842,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     snapshot,
     isOver: () => t >= duration,
     checkpoint: () =>
-      t - boundary > 4 || t >= duration || offer || pending || jackpot || !landed.every(Boolean) || challenges.current ? null : checkpointData(),
+      t - boundary > 4 || t >= duration || offer || pending || jackpot || stakes.dying || !landed.every(Boolean) || challenges.current ? null : checkpointData(),
     receive(action: unknown) {
       tap = action;
     },
@@ -795,10 +896,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       sacrifices: casts,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
       archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
-      build: build.name(),
+      build: build.owned().length || !fallen ? build.name() : fallen,
       tithes: build.view(slots).tithes,
       elites: [...bossFight.slain].filter((id) => id !== 'archbishop').length,
       scars: bossFight.scarLine(),
+      runs: stakes.run,
+      deaths: stakes.deaths,
+      blinds: stakes.cleared,
     }),
     dispose() {
       ctx.resistance.clear('ripcord');

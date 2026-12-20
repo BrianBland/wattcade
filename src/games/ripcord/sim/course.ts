@@ -262,13 +262,26 @@ const DISTRICTS: readonly District[] = [
   { name: 'Foundry', theme: 'foundry', faction: 'Siren', boss: 'foundry-abbot' },
   { name: 'Ossuary', theme: 'mirror', faction: 'Volt', boss: 'ossuary-queen' },
 ];
-const ELITE_NAMES: Record<BossId, string> = {
+/** Player-facing boss names (v4 cyber-metal theme; the ids stay). */
+export const ELITE_NAMES: Record<BossId, string> = {
   kennelmaster: 'Kennelmaster',
-  'market-saint': 'Market Saint',
-  'foundry-abbot': 'Foundry Abbot',
-  'ossuary-queen': 'Ossuary Queen',
-  archbishop: 'Archbishop',
+  'market-saint': 'The Broker',
+  'foundry-abbot': 'The Foreman',
+  'ossuary-queen': 'The Scrap Queen',
+  archbishop: 'War Temple',
 };
+/** Player-facing district names. `districtName` stays the internal key the renderers match on. */
+const DISTRICT_LABELS: Record<string, string> = {
+  'Bell yard': 'Antenna Roofs',
+  'Kennel Line': 'Maglev Kennels',
+  'Red Quarter': 'Night Market',
+  Foundry: 'Bone Foundry',
+  Ossuary: 'Scrapyard',
+  Cathedral: 'The Heart',
+  'Clockwork cathedral': 'The Heart',
+  Daybreak: 'Daybreak',
+};
+export const districtLabel = (stage: Pick<Stage, 'districtName'>) => DISTRICT_LABELS[stage.districtName] ?? stage.districtName;
 /** Work pieces a district draws from: 60 s stages, 120 s intervals and recoveries. */
 export const WORK: readonly SetPieceId[] = ['kennel', 'mirror', 'censer', 'choir', 'procession', 'foundry', 'rooftops'];
 export const BIG: readonly SetPieceId[] = ['organ', 'counterweight'];

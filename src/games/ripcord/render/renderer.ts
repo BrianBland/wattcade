@@ -251,7 +251,8 @@ export class Renderer implements GameRenderer {
     const c = this.canvas,
       w = c.clientWidth,
       h = c.clientHeight,
-      dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      // the iPad's own density (2): the hi-res backdrop, sigils and HUD are crisp, not enlarged 1.33x from 1.5
+      dpr = Math.min(2, window.devicePixelRatio || 1);
     if (!w || !h) return;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
       c.width = Math.round(w * dpr);

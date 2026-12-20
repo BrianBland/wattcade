@@ -27,6 +27,8 @@ const showHero = q.get('hero') !== '0';
 /** &props=1: flame-carrying breakables (FoePlace.prop) on the floor ahead, broken as the hero runs through them, to
  *  check the painter's light pools (the harness draws no foe sprites, only a placeholder post). */
 const withProps = q.get('props') === '1';
+/** &level=0: no solids or features (the backdrop alone, for plate checks). */
+const noLevel = q.get('level') === '0';
 
 // ---------- a small deterministic sample level (Run's real one replaces it in the game) ----------
 const CH = 24;
@@ -36,6 +38,7 @@ function hash(a: number, b: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 function makeChunk(i: number): LevelChunk {
+  if (noLevel) return { x0: i * CH, x1: i * CH + CH, solids: [], features: [], district: districtAt(i), seed: i * 7919 + 17 };
   const x0 = i * CH,
     x1 = x0 + CH;
   const R = (k: number) => hash(i + 101, k);

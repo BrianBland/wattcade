@@ -114,6 +114,12 @@ export const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c:
   },
 };
 
+/** `#rrggbb` → `rgba(r,g,b,a)`. */
+export function rgba(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 function wash(g: G, w: Wash, x: number, y: number, W: number, H: number, k: number) {
   if (k <= 0.005) return;
   g.save();
@@ -132,9 +138,22 @@ function wash(g: G, w: Wash, x: number, y: number, W: number, H: number, k: numb
 export function drawFinaleSky(g: G, ending: Ending, k: number, W: number, H: number, horizon: number, sunX = W * 0.72) {
   if (k <= 0.005) return;
   const look = FINALE_SKY[ending];
-  for (const w of look.sky) wash(g, w, 0, 0, W, Math.max(1, horizon), k);
-  // below the horizon the backdrop's far city takes the same light, a little less
-  for (const w of look.sky) wash(g, { ...w, top: w.low, a: w.a * 0.6 }, 0, Math.max(0, horizon), W, Math.max(1, H - horizon), k);
+  // one gradient down the whole backdrop: top colour to the horizon's, then the far city below it takes the same light
+  // fading to 60 % (no step at the horizon)
+  const h = Math.min(0.98, Math.max(0.02, horizon / Math.max(1, H)));
+  for (const w of look.sky) {
+    if (k * w.a <= 0.005) continue;
+    g.save();
+    g.globalCompositeOperation = w.op;
+    g.globalAlpha = Math.min(1, w.a * k);
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, rgba(w.top, 1));
+    gr.addColorStop(h, rgba(w.low, 1));
+    gr.addColorStop(1, rgba(w.low, 0.6));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+    g.restore();
+  }
   if (look.sun) {
     const r = Math.max(8, H * look.sun.r);
     g.save();

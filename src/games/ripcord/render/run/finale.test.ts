@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { templeAnimOf, templeState } from '../rig/foeTemple';
 import type { BossPose } from '../rig/foeBoss';
-import { FINALE_DELAY, FINALE_S, finaleDrift, finaleHolds, finaleLight, finaleOf, finalePose, templeLook, type Ending } from './finale';
+import { FINALE_DELAY, FINALE_S, finaleDrift, finaleHolds, finaleLight, finaleOf, finalePose, rgba, templeLook, type Ending } from './finale';
 
 const temple = (stripped: number, max = 6) => ({ layers: max - stripped, max, stripped: Array.from({ length: stripped }, (_, i) => 'l' + i) });
 const at = (ending: Ending | null, t: number, fate = true) => ({
@@ -55,5 +55,9 @@ describe('RIPCORD finale: the War Temple plays its fate', () => {
     expect(finaleLight('fallen', 0.5)).toBeLessThan(0.1);
     expect(finaleLight('whole', 10)).toBe(1);
     expect(finaleLight(null, 10)).toBe(0);
+  });
+  it('converts the washes\' hex colours for the seamless sky gradient', () => {
+    expect(rgba('#ffc070', 0.6)).toBe('rgba(255,192,112,0.6)');
+    expect(rgba('#000000', 1)).toBe('rgba(0,0,0,1)');
   });
 });

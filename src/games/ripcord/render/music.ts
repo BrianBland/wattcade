@@ -118,7 +118,7 @@ const MOTIFS = [
   [7, 5, 4, 1],
   [0, 3, 1, 0],
 ];
-const LIFT: Record<string, number> = { Wolf: 0, Blood: 1, Storm: 2, Bell: 4 };
+const LIFT: Record<string, number> = { Maw: 0, Blood: 1, Volt: 2, Siren: 4 };
 const degree = (d: number): number => SCALE[d % 8]! * 2 ** Math.floor(d / 8);
 /** The motif for a district and faction, as frequencies. */
 export const motif = (district: number, faction: string | undefined): number[] =>

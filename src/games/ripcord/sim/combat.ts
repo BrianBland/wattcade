@@ -40,7 +40,7 @@ const rosters: Partial<Record<SetPieceId, Roster>> = {
   escape: { mix: ['hound', 'monk', 'wraith'], every: 1.6 },
 };
 /** The soul that cuts through each armored kind. */
-const weakness: Partial<Record<Kind, Soul>> = { knight: 'Bell', brute: 'Blood', monk: 'Storm' };
+const weakness: Partial<Record<Kind, Soul>> = { knight: 'Siren', brute: 'Blood', monk: 'Volt' };
 /** Objective props and hazards: no blade or soul hurts them. */
 const props: readonly Kind[] = ['cage', 'mirror', 'masonry'];
 /** Recovery paces never field armor: easy stages ask nothing of the legs. */
@@ -157,7 +157,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const soulPierces = (e: Enemy, s: Strike) =>
     s.tags.includes('armor') || s.source === 'sacrifice' || s.source === 'trial' || weakness[e.kind] === s.soul;
 
-  /** Soul strikes: Wolf mauls a few, Blood bleeds, Storm and Bell hit the whole screen. */
+  /** Soul strikes: Maw mauls a few, Blood bleeds, Volt and Siren hit the whole screen. */
   function apply(strikes: readonly Strike[]): KillEvent[] {
     const out: KillEvent[] = [];
     for (const s of strikes) {
@@ -165,14 +165,14 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       host.effect('spell', 0.21, power, s.soul);
       // Tags: `wide` reaches two more foes, `bleed` opens a wound, `stun` holds foes, `ally` frees a hound.
       const tag = (t: Strike['tags'][number]) => s.tags.includes(t);
-      let left = (s.soul === 'Wolf' ? 2 * power : 20) + (tag('wide') ? 2 : 0);
+      let left = (s.soul === 'Maw' ? 2 * power : 20) + (tag('wide') ? 2 : 0);
       for (const e of enemies) {
         if (!hostile(e) || isProp(e) || left <= 0) continue;
         const pierce = soulPierces(e, s);
         if (s.soul === 'Blood') {
           if (!e.armor || pierce) e.bleed = host.now() + 0.35;
         } else {
-          const k = hurt(e, power * (s.soul === 'Wolf' ? 5 : 2), s.soul, pierce);
+          const k = hurt(e, power * (s.soul === 'Maw' ? 5 : 2), s.soul, pierce);
           if (k) out.push(k);
           else if (tag('bleed') && (!e.armor || pierce) && !e.bleed) e.bleed = host.now() + 0.35;
         }
@@ -224,7 +224,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
           monk.hp = 2;
           monk.threaded = true; // open monks join the chain
           x = monk.x;
-          host.effect('break', x, 2, 'Storm', monk.kind, { weight: 2 });
+          host.effect('break', x, 2, 'Volt', monk.kind, { weight: 2 });
         }
       } else if (ev.link === 'cage' || ev.link === 'mirror') {
         const prop = front(ev.link);
@@ -234,7 +234,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
           host.effect('break', x, 2, undefined, prop.kind, { weight: 2 });
         }
         if (ev.link === 'cage') {
-          const pack = f && f.hand.lead === 'Wolf' && f.hand.count >= 2 ? 3 : 2;
+          const pack = f && f.hand.lead === 'Maw' && f.hand.count >= 2 ? 3 : 2;
           for (let i = 0; i < pack; i++)
             enemies.push({ id: host.id(), x: Math.min(x, 0.6) - i * 0.04, hp: 2, armor: false, hit: -1, bleed: 0, kind: 'hound', ally: true });
         }
@@ -286,7 +286,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         e.x += allySpeed() * dt;
         const foe = enemies.find((o) => hostile(o) && !isProp(o) && Math.abs(o.x - e.x) < 0.04);
         if (foe) {
-          const k = hurt(foe, allyDamage(), 'Wolf', true);
+          const k = hurt(foe, allyDamage(), 'Maw', true);
           if (k) out.push(k);
           e.hp--;
         }
@@ -342,8 +342,8 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (roster.twin && e.x > 0.55 && e.x < 0.79) push(hurt(e, 2 * power, 'blade', pierce));
         if (f.burning || (f.hand.count >= 3 && e.x < reach + 0.12)) push(hurt(e, f.burning ? 8 : power, 'blade', pierce));
       }
-      if (f.mods.includes('Litter') && f.slots.filter((x) => x === 'Wolf').length >= 2 && target)
-        out.push(...apply([{ soul: 'Wolf', power: 1, tags: [], source: 'card' }]));
+      if (f.mods.includes('Litter') && f.slots.filter((x) => x === 'Maw').length >= 2 && target)
+        out.push(...apply([{ soul: 'Maw', power: 1, tags: [], source: 'card' }]));
       host.effect('slash', target?.x ?? 0.34, target ? 2 : 1);
       if (boss() && cue.on) armor = Math.max(0, armor - 0.002);
     }

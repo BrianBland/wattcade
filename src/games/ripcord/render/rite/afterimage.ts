@@ -13,11 +13,11 @@
 // and ink bursting out, colour floods back out of the kneel in three stepped bands with ink motes riding its front (no
 // rings), and the afterimages shatter as the colour reaches them. Per soul:
 //   Blood = the blood moon (Grok's 54-sky-moons, `skyAtlas`) rises behind it all; blood rain, a crescent on each victim.
-//   Storm = the storm-cloud bank rolls in over the frozen sky while it drains; a forked bolt strikes each afterimage as he
+//   Volt = the storm-cloud bank rolls in over the frozen sky while it drains; a forked bolt strikes each afterimage as he
 //           leaves it, and on the split a barrage: a bolt onto every victim (forks, scorch on the floor), the veins of
 //           the clouds lit, a pillar on each afterimage as it shatters.
-//   Wolf  = the gold moon rises; a ghost hound bursts from each afterimage at the split and bites its victim.
-//   Bell  = no sky; the flood rings the bells as it passes them (`kick`).
+//   Maw  = the gold moon rises; a ghost hound bursts from each afterimage at the split and bites its victim.
+//   Siren  = no sky; the flood rings the bells as it passes them (`kick`).
 // A Quartet (power ≥ 5: four of one soul) leaves an echo afterimage mid-way along every streak, a bigger moon and a
 // wider flood front. The hero's place, pose and strikes come from `heroOverride` (index.ts wires it into the frame Run
 // draws). Every light is a dithered pixel pool (`pool.ts`).
@@ -54,7 +54,7 @@ const FLOOD_N = 30;
 /** Heartbeats in the iaido beat (s after the kneel) and how long each darkens the stage (one or two frames). */
 export const BEATS = [0.02, 0.14] as const;
 const BEAT_S = 0.05;
-/** The least time between two strikes of the Storm's barrage (s). */
+/** The least time between two strikes of the Volt's barrage (s). */
 const STRIKE_GAP = 0.05;
 /** The moon's rise and the clouds' roll (s from the fire). */
 const RISE_S = 0.5;
@@ -135,8 +135,8 @@ function inkLook(soul: string | undefined) {
   const s = soulOf(soul);
   if (soul === 'Blood') return { rim: '#ff6a3d', eye: '#ffd6b8', wash: '#5a3a46', hot: '#ff6a3d' };
   // (a lighter ink under the storm: the bolts read against it without a big swing)
-  if (soul === 'Storm') return { rim: '#9ff8ff', eye: '#ffffff', wash: '#4a5080', hot: s.c };
-  if (soul === 'Wolf') return { rim: '#ffe39a', eye: '#e8fbff', wash: '#463e4c', hot: s.c };
+  if (soul === 'Volt') return { rim: '#9ff8ff', eye: '#ffffff', wash: '#4a5080', hot: s.c };
+  if (soul === 'Maw') return { rim: '#ffe39a', eye: '#e8fbff', wash: '#463e4c', hot: s.c };
   return { rim: '#e7c4ff', eye: '#fff1ce', wash: '#413857', hot: s.c };
 }
 /** Rec. 709 luma of an sRGB colour (0..1): how much a multiply by it keeps. */
@@ -358,15 +358,15 @@ export class Afterimage {
 
   /** Scale the soul's sky plates a coming sacrifice will need, one a frame (each is a canvas readback). */
   warm(c: Ctx, soul: string, quad: boolean) {
-    if (!skyAtlas.ready && soul !== 'Bell') void skyAtlas.load();
+    if (!skyAtlas.ready && soul !== 'Siren') void skyAtlas.load();
     const look = this.look(soul),
       u = c.v.u;
     const jobs: Array<[string, () => unknown]> = [];
     if (skyAtlas.ready) {
-      if (soul === 'Blood' || soul === 'Wolf') {
+      if (soul === 'Blood' || soul === 'Maw') {
         const d = moonD(c.ph, quad);
         for (const lv of [4, 1, 2, 3]) jobs.push([`moon${lv}`, () => skyAtlas.plate(soul === 'Blood' ? 'moonBlood' : 'moonGold', d, d, lv)]);
-      } else if (soul === 'Storm') {
+      } else if (soul === 'Volt') {
         const [w, h] = cloudSize(c.W);
         for (const lv of [4, 1, 2, 3]) jobs.push([`cloud${lv}`, () => skyAtlas.plate('cloud', w, h, lv)]);
         for (const lv of [4, 2, 1]) jobs.push([`veins${lv}`, () => skyAtlas.plate('veins', w, h, lv)]);
@@ -377,7 +377,7 @@ export class Afterimage {
         for (const flip of [false, true]) for (const lv of [4, 3, 2]) jobs.push([`${p}${flip}${lv}`, () => inkAtlas.pose(p, u, flip, look, lv)]);
       jobs.push(['splat1', () => inkAtlas.fx('splat1', u * 0.75, 0, 'c', false)], ['splat2', () => inkAtlas.fx('splat2', u * 0.75, 0, 'c', false)]);
       jobs.push(['ash', () => inkAtlas.fx('ash', u * 0.7, 0, 'c', false)], ['feathers', () => inkAtlas.fx('feathers', u * 0.6, 0, 'c', false)]);
-      if (soul === 'Storm') jobs.push(['pillar', () => inkAtlas.fx('pillar', u * (quad ? 1.7 : 1.4), 0, 'b', false)]);
+      if (soul === 'Volt') jobs.push(['pillar', () => inkAtlas.fx('pillar', u * (quad ? 1.7 : 1.4), 0, 'b', false)]);
     }
     for (const [k, fn] of jobs) {
       const key = `${soul}|${quad}|${u}|${c.W}|${c.ph}|${k}`;
@@ -408,12 +408,12 @@ export class Afterimage {
       const vis = Math.min(clamp01((a + 0.02) / 0.16), fl < 0 ? 1 : 1 - clamp01(fl / 0.5));
       if (vis <= 0.08) continue;
       const level = ditherLevel(vis);
-      // (the Storm's bank is drawn over the wash in drawBack: its own sky, not drained to black with the world)
-      if (r.soul === 'Blood' || r.soul === 'Wolf') this.moon(c, r, a, level);
+      // (the Volt's bank is drawn over the wash in drawBack: its own sky, not drained to black with the world)
+      if (r.soul === 'Blood' || r.soul === 'Maw') this.moon(c, r, a, level);
     }
   }
 
-  /** Blood's and Wolf's moon: Grok's plate rising from behind the skyline into the upper sky, a soul light pool round it. */
+  /** Blood's and Maw's moon: Grok's plate rising from behind the skyline into the upper sky, a soul light pool round it. */
   private moon(c: Ctx, r: Run, a: number, level: number) {
     const { g, W, ph } = c;
     const d = moonD(ph, r.quad);
@@ -444,7 +444,7 @@ export class Afterimage {
     r.moon = [cx, cy, d / 2 + 1];
   }
 
-  /** Storm's cloud bank: three of Grok's thunderheads rolling down over the top of the stage while it drains (over the
+  /** Volt's cloud bank: three of Grok's thunderheads rolling down over the top of the stage while it drains (over the
    *  wash, so the soul's sky keeps its colour like the moons do); their veins light only when a bolt strikes (a faint
    *  flicker per afterimage, full on the split's barrage). */
   private clouds(c: Ctx, r: Run, a: number) {
@@ -512,7 +512,7 @@ export class Afterimage {
         this.wash(c, layers);
         this.front(c, r, R, B, L);
       }
-      if (r.soul === 'Storm' && washed) this.clouds(c, r, a);
+      if (r.soul === 'Volt' && washed) this.clouds(c, r, a);
       // The afterimages: where he stood, from the moment he left until the flood shatters them.
       const look = this.look(r.soul);
       r.hops.forEach((hp, i) => {
@@ -583,7 +583,7 @@ export class Afterimage {
     const k = Math.floor(q);
     return { R: mix(tab.R[k], tab.R[k + 1], q - k), B: tab.B, done: false };
   }
-  /** The Storm barrage's schedule (key 'v<id>' per victim, 'p<hop>' per pillar → start time): every victim wants its
+  /** The Volt barrage's schedule (key 'v<id>' per victim, 'p<hop>' per pillar → start time): every victim wants its
    *  bolt just after the split and every pillar (one where afterimages crowd) as the flood breaks its afterimage, but
    *  none starts within STRIKE_GAP of the one before, so the barrage lights the stage a strike at a time (a pile of
    *  bolts landing on one frame stepped the light past the photosensitivity limit). */
@@ -699,10 +699,10 @@ export class Afterimage {
     if (q < 0.2) drawInk(g, i % 2 ? 'splat1' : 'splat2', sx, cy, v.u, { scale: 1, alpha: 1 - q / 0.2 });
     const up = Math.round(q * v.u * (c.m ? 1.6 : 0.6));
     drawInk(g, 'ash', sx + Math.round(hp.face * q * v.u * 0.5), cy - up, v.u, { scale: 0.7, alpha: 1 - q / 0.6 });
-    if (r.soul !== 'Storm') drawInk(g, 'feathers', sx - Math.round(hp.face * q * v.u * 0.8), cy - up - 2, v.u, { scale: 0.6, alpha: 0.8 - q / 0.6 });
+    if (r.soul !== 'Volt') drawInk(g, 'feathers', sx - Math.round(hp.face * q * v.u * 0.8), cy - up - 2, v.u, { scale: 0.6, alpha: 0.8 - q / 0.6 });
   }
 
-  /** In front of the actors: the streaks, the ink cuts, the iaido beat (glint, ash), the split's payoff, the Storm's
+  /** In front of the actors: the streaks, the ink cuts, the iaido beat (glint, ash), the split's payoff, the Volt's
    *  bolts, Blood's rain. */
   drawFront(c: Ctx) {
     const { g, v, t } = c;
@@ -741,7 +741,7 @@ export class Afterimage {
           }
         }
       if (t >= r.K && a < SPLIT + 0.1) this.beat(c, r, L);
-      if (r.soul === 'Storm') this.barrage(c, r);
+      if (r.soul === 'Volt') this.barrage(c, r);
       const fl = a - SPLIT;
       if (fl < 0) continue;
       // The split: on every victim a bright cut line for two frames, blood and ink bursting out, the soul's mark.
@@ -773,8 +773,8 @@ export class Afterimage {
             else drawFx(g, 'slash2', vx, vy, v.u, { scale: 0.8, angle: ang + Math.PI / 2, alpha: Math.min(pop, 1 - fl / 0.2) });
           }
         }
-      // Wolf: a ghost hound bursts out of each afterimage as the flood breaks it and lunges at its victim.
-      if (r.soul === 'Wolf')
+      // Maw: a ghost hound bursts out of each afterimage as the flood breaks it and lunges at its victim.
+      if (r.soul === 'Maw')
         r.hops.forEach((hp) => {
           const [sx, sy] = S(v, hp.x, hp.y);
           const q = t - this.breakAt(c, r, sx, sy);
@@ -842,7 +842,7 @@ export class Afterimage {
     if (a < KNEEL + 0.1) drawInk(g, 'ash', ...S(v, r.home.kx - r.kneelFace * 0.3, r.home.floor + 0.9 + a * 1.2 * c.m), v.u, { scale: 0.5, alpha: 1 - a / (KNEEL + 0.1) });
   }
 
-  /** Storm: a forked bolt onto each afterimage as he leaves it, then on the split a barrage onto every victim (scorching
+  /** Volt: a forked bolt onto each afterimage as he leaves it, then on the split a barrage onto every victim (scorching
    *  the floor) and a pillar on each afterimage as the flood breaks it. Thin channels: the light pools carry the glow. */
   private barrage(c: Ctx, r: Run) {
     const { g, v, t, ph } = c;
@@ -903,7 +903,7 @@ export class Afterimage {
   }
 
   /** Light pools: the kneel's soul light (swelling on each heartbeat, bursting on the split), each victim as it splits,
-   *  the Storm's strike feet. Every light the split lights climbs in over four frames (`rise`), so the payoff brightens
+   *  the Volt's strike feet. Every light the split lights climbs in over four frames (`rise`), so the payoff brightens
    *  the stage inside the photosensitivity step instead of leaning on the guard. */
   lights(c: Ctx) {
     const out: Array<[number, number, number, number, string]> = [];
@@ -911,17 +911,17 @@ export class Afterimage {
       const L = inkLook(r.soul);
       const a = c.t - r.at;
       const fl = a - SPLIT;
-      // (the Storm's cyan is the brightest soul light: its pools burn lower)
-      const s = r.soul === 'Storm' ? 0.65 : 1;
+      // (the Volt's cyan is the brightest soul light: its pools burn lower)
+      const s = r.soul === 'Volt' ? 0.65 : 1;
       if (c.t >= r.K && fl < 0.4) out.push([r.home.kx, r.home.floor + 0.5, fl < 0 ? 1.2 : 2, fl < 0 ? (beatAt(a) ? 0.5 : 0.25) * s : 0.6 * s * Math.min(rise(fl), clamp01((0.4 - fl) / 0.2)), L.hot]);
       if (fl >= 0 && fl < 0.32)
         for (const vic of r.victims) {
           const p = r.seen.get(vic.id);
-          // (a Storm victim lights up with its own bolt)
-          const q = r.soul === 'Storm' ? c.t - (this.strikes(c, r).get('v' + vic.id) ?? c.t) : fl;
+          // (a Volt victim lights up with its own bolt)
+          const q = r.soul === 'Volt' ? c.t - (this.strikes(c, r).get('v' + vic.id) ?? c.t) : fl;
           if (p && q >= 0) out.push([p.x, p.y + 0.6, 1.3, 0.55 * s * Math.min(rise(q), clamp01((0.32 - q) / 0.12)), L.hot]);
         }
-      if (r.soul === 'Storm' && c.m) {
+      if (r.soul === 'Volt' && c.m) {
         const when = this.strikes(c, r);
         r.hops.forEach((hp, i) => {
           const q = c.t - (hp.at + HOP_S);
@@ -938,11 +938,11 @@ export class Afterimage {
     for (const p of out) if (!kept.some((q) => q[4] === p[4] && Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.max(q[2], p[2]) * 0.9)) kept.push(p);
     return kept;
   }
-  /** Extra swing for a hanging bell/chain at (x, y): the flood passing it (Bell's toll; a Quartet rings any). */
+  /** Extra swing for a hanging bell/chain at (x, y): the flood passing it (Siren's toll; a Quartet rings any). */
   kick(x: number, y: number, t: number) {
     let k = 0;
     for (const r of this.runs) {
-      if (r.soul !== 'Bell' && !r.quad) continue;
+      if (r.soul !== 'Siren' && !r.quad) continue;
       const q = t - (r.at + SPLIT + Math.hypot(x - r.home.kx, y - r.home.floor) / 40);
       if (q < 0 || q > 2) continue;
       k += (r.quad ? 0.6 : 0.45) * Math.sin(q * 13) * Math.exp(-q * 2.4);

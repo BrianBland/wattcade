@@ -334,7 +334,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
   const tier = landing ? payoffTier(landing) : 0;
   const hitSet = landing?.kind === 'hit' ? landing : null;
   // Marquee bulbs along the top rail: idle, a chase while reels turn, a race over the deciding reel,
-  // all blinking in the jackpot, the set's colour against ivory after a hit (so Wolf's gold never
+  // all blinking in the jackpot, the set's colour against ivory after a hit (so Maw's gold never
   // reads as the brass).
   const bulbY = box.y + Math.max(1, Math.floor((windows[0].y - box.y - 2) / 2));
   const step = 5;
@@ -460,7 +460,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       ring1(g, w, ivory, 2 + Math.round(k2 * 2));
       g.globalAlpha = 1;
     }
-    // A set's frame: solid, ink outside and ivory inside, so a gold (Wolf) set never melts into the
+    // A set's frame: solid, ink outside and ivory inside, so a gold (Maw) set never melts into the
     // brass. On the pop a ring of its colour bursts out of the window.
     if (inSet && glow) {
       const c = colors[hitSet!.soul!];

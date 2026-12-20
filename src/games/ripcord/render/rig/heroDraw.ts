@@ -29,7 +29,7 @@ const atlas = new HeroAtlas();
 const sec = new HeroSecondary();
 const INK = pack(13, 8, 22);
 const SMEAR_ID = 200;
-const SOUL: Record<string, [number, number, number]> = { Wolf: [255, 213, 118], Blood: [255, 72, 105], Storm: [117, 245, 250], Bell: [220, 164, 255] };
+const SOUL: Record<string, [number, number, number]> = { Maw: [255, 213, 118], Blood: [255, 72, 105], Volt: [117, 245, 250], Siren: [220, 164, 255] };
 /** Plain steel smears take a warm ivory-gold (the hero's trim), never a flat cream. */
 const SMEAR_BASE: [number, number, number] = [242, 200, 120];
 

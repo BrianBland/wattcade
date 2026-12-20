@@ -75,7 +75,7 @@ const pilots = [
   },
 }));
 
-// A first-ever ride with zero presses: the Wolf opening, the coach and the triple nudge never block it.
+// A first-ever ride with zero presses: the Maw opening, the coach and the triple nudge never block it.
 const firstRide: Scenario = {
   name: 'cathedral-first-ride',
   script: 'follow-cue',

@@ -11,7 +11,7 @@ import { CanvasCache, ctx2d, hash3, line, makeCanvas, mix, mod, rect, rng, type 
 import { poolCanvas, steppedCanvas, stops } from './light';
 import { gradeOf } from './values';
 
-const SOUL_LIGHT: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
+const SOUL_LIGHT: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
 const FORE_W = 2048;
 /** Light of the flame-carrying breakables, like the static candles and lamps (a hot core at the flame, behind the
  *  sprite): height of the flame over the feet and radius (u), strength, colour ('glow' = the district's lamp colour;

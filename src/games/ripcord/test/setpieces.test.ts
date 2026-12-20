@@ -15,7 +15,7 @@ function stage(piece: SetPieceId, rows: ReadonlyArray<readonly [number, Pace]>):
     segments.push({ at, len, pace, label: pace });
     at += len;
   }
-  return { index: 0, start: 0, len: at, name: piece, district: 0, districtName: '', piece, faction: 'Wolf', theme: piece, segments };
+  return { index: 0, start: 0, len: at, name: piece, district: 0, districtName: '', piece, faction: 'Maw', theme: piece, segments };
 }
 /** One stage per §4.2 piece in its §4.1 archetype shape. */
 const shapes: Record<string, Stage> = {

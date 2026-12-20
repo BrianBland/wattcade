@@ -115,7 +115,7 @@ const card = (id: string, kind: Card['kind'], icon: string, rarity: Card['rarity
   short: 'Two pair counts as Triple',
   icon,
   rarity,
-  family: 'Wolf',
+  family: 'Maw',
 });
 const relics: Card[] = ['Rusted Rosary', 'Bent Halo', 'Tithe Box', 'Crooked Die', 'Lantern of Ash', 'Debt Ledger'].map(
   (n, i) => card(n, 'relic', n.toLowerCase().replace(/ /g, '-'), (i % 4) as Card['rarity']),
@@ -130,7 +130,7 @@ const objective: Objective = {
 function extra(s: State, o: Partial<SnapshotV3Extra> = {}): HudState {
   const build: BuildView = {
     cards: relics,
-    teeth: { Wolf: 4, Blood: 2, Storm: 2, Bell: 2 },
+    teeth: { Maw: 4, Blood: 2, Volt: 2, Siren: 2 },
     tithes: 3,
     odds: [0, 0.4, 0.7, 0.1],
   };

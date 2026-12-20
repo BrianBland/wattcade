@@ -4,7 +4,7 @@ import type { Card, CardId, Soul } from './types';
 // mutations shape the draw wheel, relics bend hand rules, legendaries come from cracked seals.
 // Effects live in build.ts and read cards by id. `short` is the ≤ 28-char line on the card.
 
-export const SOULS = ['Wolf', 'Blood', 'Storm', 'Bell'] as const satisfies readonly Soul[];
+export const SOULS = ['Maw', 'Blood', 'Volt', 'Siren'] as const satisfies readonly Soul[];
 
 /** What `canWork` sees: the build at offer time. */
 export type BuildState = {
@@ -49,18 +49,18 @@ const aspect = (
 });
 
 export const ASPECTS: readonly CardDef[] = [
-  aspect('Wolf', 'hunt', 'Hunt', ['Wolf strikes bring a pup', 'Wolf strikes bring 2 pups', 'Wolf strikes bring 3 pups']),
-  aspect('Wolf', 'maul', 'Maul', ['Wolf bites open wounds', 'Bites open deep wounds', 'Bites open savage wounds']),
-  aspect('Wolf', 'herd', 'Herd', ['Wolves herd foes into chains', 'Herding wolves hit +50%', 'Herding wolves hit +75%']),
+  aspect('Maw', 'hunt', 'Hunt', ['Maw strikes bring a pup', 'Maw strikes bring 2 pups', 'Maw strikes bring 3 pups']),
+  aspect('Maw', 'maul', 'Maul', ['Maw bites open wounds', 'Bites open deep wounds', 'Bites open savage wounds']),
+  aspect('Maw', 'herd', 'Herd', ['Wolves herd foes into chains', 'Herding wolves hit +50%', 'Herding wolves hit +75%']),
   aspect('Blood', 'jaws', 'Jaws', ['Blood kills bite another foe', 'Blood kills bite twice', 'Blood kills bite three times']),
   aspect('Blood', 'leech', 'Leech', ['Blood kills feed Afterimage', 'Blood kills feed it more', 'Blood kills gorge Afterimage']),
   aspect('Blood', 'tide', 'Tide', ['Wounds splash to neighbours', 'Wounds splash harder', 'Wounds flood the rank']),
-  aspect('Storm', 'fork', 'Fork', ['Lightning forks 3 ways', 'Lightning forks 4 ways', 'Lightning forks 5 ways']),
-  aspect('Storm', 'magnet', 'Magnet', ['Lightning rips armor off', 'Lightning hits +60%', 'Lightning hits double']),
-  aspect('Storm', 'squall', 'Squall', ['Gusts knock the front back', 'Gusts hit harder', 'Gales stun the rank']),
-  aspect('Bell', 'echo', 'Echo', ['Echoes strike 50% harder', 'Echoes strike twice as hard', 'Echoes strike 2.5× as hard']),
-  aspect('Bell', 'knell', 'Knell', ['Bells stun with a shockwave', 'Shockwaves hit harder', 'Shockwaves shatter ranks']),
-  aspect('Bell', 'choir', 'Choir', ['Bells repeat your last pair', 'Choir echoes ring louder', 'Bells repeat your last three']),
+  aspect('Volt', 'fork', 'Fork', ['Lightning forks 3 ways', 'Lightning forks 4 ways', 'Lightning forks 5 ways']),
+  aspect('Volt', 'magnet', 'Magnet', ['Lightning rips armor off', 'Lightning hits +60%', 'Lightning hits double']),
+  aspect('Volt', 'squall', 'Squall', ['Gusts knock the front back', 'Gusts hit harder', 'Gales stun the rank']),
+  aspect('Siren', 'echo', 'Echo', ['Echoes strike 50% harder', 'Echoes strike twice as hard', 'Echoes strike 2.5× as hard']),
+  aspect('Siren', 'knell', 'Knell', ['Bells stun with a shockwave', 'Shockwaves hit harder', 'Shockwaves shatter ranks']),
+  aspect('Siren', 'choir', 'Choir', ['Bells repeat your last pair', 'Choir echoes ring louder', 'Bells repeat your last three']),
 ];
 
 /** Legacy mutation names, still read by combat (`Litter`) and the HUD. */
@@ -80,13 +80,13 @@ export type Mod =
   | 'Red tide';
 /** Teeth a mutation adds to the rider's own wheel when taken (the legacy push order). */
 export const MOD_TEETH: Readonly<Partial<Record<Mod, readonly Soul[]>>> = {
-  Sanctuary: ['Bell', 'Bell'],
-  Dynamo: ['Storm', 'Storm'],
+  Sanctuary: ['Siren', 'Siren'],
+  Dynamo: ['Volt', 'Volt'],
   'Red tide': ['Blood', 'Blood'],
-  Copper: ['Storm'],
-  Litter: ['Wolf'],
-  Belfry: ['Bell'],
-  Fangs: ['Wolf'],
+  Copper: ['Volt'],
+  Litter: ['Maw'],
+  Belfry: ['Siren'],
+  Fangs: ['Maw'],
   Conductor: ['Blood'],
 };
 const mutation = (name: Mod, short: string, rarity: 0 | 1 | 2 = 0, canWork: CardDef['canWork'] = always): CardDef => ({
@@ -121,18 +121,18 @@ const thinning = (key: 'exorcise' | 'consecrate' | 'twin', soul: Soul): CardDef 
 });
 
 export const MUTATIONS: readonly CardDef[] = [
-  mutation('Kennel', 'Trade a Blood tooth for Wolf', 0, (s) => s.own.Blood > 0),
-  mutation('Copper', '+1 Storm • Lightning wounds'),
-  mutation('Litter', '+1 Wolf • Pairs add pups'),
-  mutation('Belfry', '+1 Bell • Echoes hit harder'),
-  mutation('Fangs', '+1 Wolf • Wolves bite twice'),
+  mutation('Kennel', 'Trade a Blood tooth for Maw', 0, (s) => s.own.Blood > 0),
+  mutation('Copper', '+1 Volt • Lightning wounds'),
+  mutation('Litter', '+1 Maw • Pairs add pups'),
+  mutation('Belfry', '+1 Siren • Echoes hit harder'),
+  mutation('Fangs', '+1 Maw • Wolves bite twice'),
   mutation('Conductor', '+1 Blood • Wounds call storm'),
-  mutation('Pack lord', 'Each wolf calls a pack', 2, has('Wolf')),
-  mutation('Moon howl', 'Wolf copies your last strike', 2, has('Wolf')),
-  mutation('Thunder god', 'Storm strikes three times', 2, has('Storm')),
-  mutation('Supercell', 'Storm also calls a pack', 2, has('Storm')),
-  mutation('Sanctuary', 'Add two Bell teeth'),
-  mutation('Dynamo', 'Add two Storm teeth'),
+  mutation('Pack lord', 'Each wolf calls a pack', 2, has('Maw')),
+  mutation('Moon howl', 'Maw copies your last strike', 2, has('Maw')),
+  mutation('Thunder god', 'Volt strikes three times', 2, has('Volt')),
+  mutation('Supercell', 'Volt also calls a pack', 2, has('Volt')),
+  mutation('Sanctuary', 'Add two Siren teeth'),
+  mutation('Dynamo', 'Add two Volt teeth'),
   mutation('Red tide', 'Add two Blood teeth'),
   ...(['exorcise', 'consecrate', 'twin'] as const).flatMap((key) => SOULS.map((soul) => thinning(key, soul))),
 ];
@@ -157,10 +157,10 @@ export const RELICS: readonly CardDef[] = [
   relic('crooked-die', 'Crooked Die', 'Rerolls keep the better of 2', always, 2),
   relic('martyrs-nail', "Martyr's Nail", 'Sacrifice keeps last reroll'),
   relic('glass-reliquary', 'Glass Reliquary', '×2 power • rerolls cost 2', always, 2),
-  relic('patron-of-strays', 'Patron of Strays', 'One Wolf: a stray each pulse', has('Wolf')),
+  relic('patron-of-strays', 'Patron of Strays', 'One Maw: a stray each pulse', has('Maw')),
   relic('censer-chain', 'Censer Chain', '+8 chain • Rip fires twice'),
   relic('weathervane', 'Weathervane', 'Tied leads both strike +1'),
-  relic('lantern-of-ash', 'Lantern of Ash', 'A Bell repeats relic hits', (s) => has('Bell')(s) && TRIGGER_RELICS.some((id) => s.owned.has(id))),
+  relic('lantern-of-ash', 'Lantern of Ash', 'A Siren repeats relic hits', (s) => has('Siren')(s) && TRIGGER_RELICS.some((id) => s.owned.has(id))),
   relic('debt-collector', 'Debt Collector', 'Objectives pay +2 tithes'),
 ];
 
@@ -178,11 +178,11 @@ const legendary = (id: string, name: string, short: string, family?: Soul, canWo
 /** Set by meta.ts on the first Archbishop kill. */
 export const HUBCAP_UNLOCK = 'archbishop-slain';
 export const LEGENDARIES: readonly CardDef[] = [
-  legendary('the-shepherd', 'The Shepherd', 'Wolf-slain brutes fight on', 'Wolf', has('Wolf')),
-  legendary('fenrirs-collar', "Fenrir's Collar", 'Wolf Quartets survive once', 'Wolf', has('Wolf')),
+  legendary('the-shepherd', 'The Shepherd', 'Maw-slain brutes fight on', 'Maw', has('Maw')),
+  legendary('fenrirs-collar', "Fenrir's Collar", 'Maw Quartets survive once', 'Maw', has('Maw')),
   legendary('the-ninth-wound', 'The Ninth Wound', 'Every 9th kill bursts wounds', 'Blood'),
-  legendary('thunderhead', 'Thunderhead', 'A thundercloud joins pulses', 'Storm'),
-  legendary('requiem-engine', 'Requiem Engine', 'Bell replays your sacrifice', 'Bell', has('Bell')),
+  legendary('thunderhead', 'Thunderhead', 'A thundercloud joins pulses', 'Volt'),
+  legendary('requiem-engine', 'Requiem Engine', 'Siren replays your sacrifice', 'Siren', has('Siren')),
   legendary('black-mass', 'Black Mass', 'Rainbow counts as strength 5'),
   legendary('the-ripcord', 'The Ripcord', 'Rips fire twice, 2nd doubled'),
   // Meta unlock: first kill of the Archbishop (W2-D sets the flag).

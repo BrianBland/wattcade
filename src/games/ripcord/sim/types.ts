@@ -1,7 +1,7 @@
 // Shared RIPCORD types (audit §7). Wave 0 created this file so parallel packages compile against
 // one set of shapes. Changes go through the orchestrator. Some types are not used yet.
 
-export type Soul = 'Wolf' | 'Blood' | 'Storm' | 'Bell';
+export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 export type Kind = 'monk' | 'hound' | 'knight' | 'wraith' | 'brute' | 'masonry' | 'cage' | 'mirror';
 export type Pace =
   | 'easy'

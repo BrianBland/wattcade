@@ -16,14 +16,14 @@
       "sacrifices": 0,
       "onCue": "97%",
       "archbishop": "Slain",
-      "build": "Wolf Maul · Patron of Strays · Requiem Engine",
+      "build": "Maw Maul · Patron of Strays · Requiem Engine",
       "tithes": 30,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "40dedc5a7c138b34"
+    "events": "c96e925370e53907"
   },
   "cathedral-idle": {
     "summary": {
@@ -42,14 +42,14 @@
       "sacrifices": 0,
       "onCue": "0%",
       "archbishop": "Escaped",
-      "build": "Wolf Hunt II · Tithe Box",
+      "build": "Maw Hunt II · Tithe Box",
       "tithes": 0,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "91a13e85100665f1"
+    "events": "fabcc5d2ec9a4e7f"
   },
   "cathedral-z2": {
     "summary": {
@@ -68,14 +68,14 @@
       "sacrifices": 0,
       "onCue": "12%",
       "archbishop": "Escaped",
-      "build": "Wolf Maul II · Patron of Strays",
+      "build": "Maw Maul II · Patron of Strays",
       "tithes": 0,
       "elites": 0,
       "scars": "None"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "c755705e43ae67c1"
+    "events": "f139e9add120eee1"
   },
   "cathedral-mash": {
     "summary": {
@@ -94,14 +94,14 @@
       "sacrifices": 0,
       "onCue": "44%",
       "archbishop": "Escaped",
-      "build": "Wolf Maul II · Patron of Strays",
+      "build": "Maw Maul II · Patron of Strays",
       "tithes": 8,
       "elites": 0,
       "scars": "archbishop:3 cracked knees,scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "a36c82ab9f679660"
+    "events": "324a2f396965df89"
   },
   "cathedral-spin": {
     "summary": {
@@ -120,13 +120,13 @@
       "sacrifices": 0,
       "onCue": "35%",
       "archbishop": "Escaped",
-      "build": "Wolf Maul II · Patron of Strays",
+      "build": "Maw Maul II · Patron of Strays",
       "tithes": 13,
       "elites": 0,
       "scars": "archbishop:scaled spine"
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "ed99e79e6333245e"
+    "events": "3cf8962abf119c32"
   }
 }

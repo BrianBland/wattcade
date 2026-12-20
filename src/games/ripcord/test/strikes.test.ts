@@ -72,7 +72,7 @@ describe('ripcord strike planner', () => {
   it('gives heavy and huge hits longer wind-ups and spaces them out', () => {
     const fx: StrikeFx[] = [
       { id: 1, at: 1, kind: 'kill', x: 0.3, power: 2, weight: 2, foe: 'knight' },
-      { id: 2, at: 3, kind: 'spell', x: 0.21, power: 6, weight: 2, soul: 'Storm' },
+      { id: 2, at: 3, kind: 'spell', x: 0.21, power: 6, weight: 2, soul: 'Volt' },
       { id: 3, at: 3, kind: 'kill', x: 0.5, power: 1, weight: 1, foe: 'monk' },
       { id: 4, at: 5, kind: 'kill', x: 0.3, power: 1, weight: 1, foe: 'monk' },
     ];
@@ -80,8 +80,8 @@ describe('ripcord strike planner', () => {
     checkInvariants(out);
     expect(out.map((s) => s.weight)).toEqual([2, 3, 1]);
     expect(out[0].kind).toBe('cleave'); // armored: an overhead chop
-    expect(out[1].kind).toBe('thrust'); // Storm's lance
-    expect(out[1].soul).toBe('Storm');
+    expect(out[1].kind).toBe('thrust'); // Volt's lance
+    expect(out[1].soul).toBe('Volt');
     expect(out[1].contactAt - out[1].startAt).toBeCloseTo(ANTICIPATION[3], 6);
   });
 

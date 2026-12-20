@@ -32,14 +32,14 @@ export const sockets = [
 export const mutations: Record<Mod, string> = Object.fromEntries(
   CATALOG.filter((c) => c.kind === 'mutation' && !c.repeatable).map((c) => [c.name, c.short]),
 ) as Record<Mod, string>;
-export const finishers: Record<Soul, string> = { Wolf: 'Fenrir', Blood: 'Blood moon', Storm: 'Tempest', Bell: 'Requiem' };
+export const finishers: Record<Soul, string> = { Maw: 'Fenrir', Blood: 'Blood moon', Volt: 'Tempest', Siren: 'Requiem' };
 
 /** One rerolled socket's draw edits: `add` grows the rider's own teeth, `remove` thins them. */
 type Edit = { add?: Soul; remove?: Soul };
 
 /** The rider's own teeth: the six base teeth, mutation teeth in the legacy order, then edits. */
 export function ownTeeth(mods: readonly Mod[], edits: readonly Edit[] = []): Soul[] {
-  const own: Soul[] = [...souls, 'Wolf', mods.includes('Kennel') ? 'Wolf' : 'Blood'];
+  const own: Soul[] = [...souls, 'Maw', mods.includes('Kennel') ? 'Maw' : 'Blood'];
   for (const mod of ['Sanctuary', 'Dynamo', 'Red tide', 'Copper', 'Litter', 'Belfry', 'Fangs', 'Conductor'] as const)
     if (mods.includes(mod)) own.push(...MOD_TEETH[mod]!);
   for (const e of edits) {
@@ -120,7 +120,7 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   crackSeal(family: Soul): void;
   /** Afterimage charge earned by cards since the last call (0..1). */
   drainCharge(): number;
-  /** A short name for the build ("Storm Fork · Rusted Rosary"). */
+  /** A short name for the build ("Volt Fork · Rusted Rosary"). */
   name(): string;
   /** What offers and `canWork` see. */
   state(): BuildState;
@@ -175,7 +175,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   const taken: CardId[] = []; // every take in order, including repeatable thinning
   const edits: Edit[] = [];
   let tithes = 0,
-    local: Soul = 'Bell',
+    local: Soul = 'Siren',
     district = -1,
     districtKills = 0,
     kills = 0,
@@ -285,53 +285,53 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     const out: Strike[] = [];
     const L = (soul: Soul, key: string) => level(soul.toLowerCase() + '-' + key);
     const previous = history.at(-1);
-    if (soul === 'Bell') {
-      const choir = L('Bell', 'choir');
-      const echo = L('Bell', 'echo');
-      const knell = L('Bell', 'knell');
-      if (!previous) out.push(strike('Bell', power, source));
+    if (soul === 'Siren') {
+      const choir = L('Siren', 'choir');
+      const echo = L('Siren', 'echo');
+      const knell = L('Siren', 'knell');
+      if (!previous) out.push(strike('Siren', power, source));
       else {
         const n = choir >= 2 ? 3 : choir >= 0 ? 2 : 1;
         const scale =
           1 + (echo >= 0 ? echoBoost() * (echo + 1) : 0) + (choir >= 1 ? 0.25 : 0) + (mods().includes('Belfry') ? belfryBoost() : 0);
         for (const h of history.slice(-n).reverse()) out.push(strike(h.soul, power * scale, 'echo', ['echo']));
       }
-      if (knell >= 0) out.push(strike('Bell', knellPower() * (knell + 1), 'card', knell >= 2 ? ['stun', 'wide', 'armor'] : ['stun', 'wide']));
+      if (knell >= 0) out.push(strike('Siren', knellPower() * (knell + 1), 'card', knell >= 2 ? ['stun', 'wide', 'armor'] : ['stun', 'wide']));
       return out;
     }
     const m = mods();
-    const herd = L('Wolf', 'herd'),
-      magnet = L('Storm', 'magnet');
+    const herd = L('Maw', 'herd'),
+      magnet = L('Volt', 'magnet');
     const lead =
-      soul === 'Wolf' && herd >= 0
-        ? strike('Wolf', power * (1 + herdBoost() * (herd + 1)), source, ['chain', 'wide'])
-        : soul === 'Storm' && magnet >= 0
-          ? strike('Storm', power * (1 + magnetBoost() * (magnet + 1)), source, ['armor'])
+      soul === 'Maw' && herd >= 0
+        ? strike('Maw', power * (1 + herdBoost() * (herd + 1)), source, ['chain', 'wide'])
+        : soul === 'Volt' && magnet >= 0
+          ? strike('Volt', power * (1 + magnetBoost() * (magnet + 1)), source, ['armor'])
           : strike(soul, power, source);
     out.push(lead);
-    if (soul === 'Wolf') {
-      if (m.includes('Fangs')) out.push(strike('Wolf', power, 'card'));
-      if (m.includes('Pack lord')) out.push(strike('Wolf', power, 'card', ['pack']), strike('Wolf', power, 'card', ['pack']));
+    if (soul === 'Maw') {
+      if (m.includes('Fangs')) out.push(strike('Maw', power, 'card'));
+      if (m.includes('Pack lord')) out.push(strike('Maw', power, 'card', ['pack']), strike('Maw', power, 'card', ['pack']));
       if (m.includes('Moon howl') && previous) out.push(strike(previous.soul, power, 'echo', ['echo']));
-      const hunt = L('Wolf', 'hunt');
-      for (let i = 0; i <= hunt; i++) out.push(strike('Wolf', pupPower(), 'card', ['pack']));
-      const maul = L('Wolf', 'maul');
+      const hunt = L('Maw', 'hunt');
+      for (let i = 0; i <= hunt; i++) out.push(strike('Maw', pupPower(), 'card', ['pack']));
+      const maul = L('Maw', 'maul');
       if (maul >= 0) out.push(strike('Blood', maulPower() * (maul + 1), 'card', ['bleed']));
     }
-    if (soul === 'Storm') {
-      if (m.includes('Thunder god')) out.push(strike('Storm', power, 'card'), strike('Storm', power, 'card'));
-      if (m.includes('Supercell')) out.push(strike('Wolf', power, 'card', ['pack']), strike('Wolf', power, 'card', ['pack']));
+    if (soul === 'Volt') {
+      if (m.includes('Thunder god')) out.push(strike('Volt', power, 'card'), strike('Volt', power, 'card'));
+      if (m.includes('Supercell')) out.push(strike('Maw', power, 'card', ['pack']), strike('Maw', power, 'card', ['pack']));
       if (m.includes('Copper')) out.push(strike('Blood', power, 'card', ['bleed']));
-      const fork = L('Storm', 'fork');
-      for (let i = 0; i < (fork >= 0 ? fork + 2 : 0); i++) out.push(strike('Storm', power * forkScale(), 'card', ['chain']));
-      const squall = L('Storm', 'squall');
-      if (squall >= 0) out.push(strike('Storm', squallPower() * (squall + 1), 'card', squall >= 2 ? ['wide', 'stun'] : ['wide']));
+      const fork = L('Volt', 'fork');
+      for (let i = 0; i < (fork >= 0 ? fork + 2 : 0); i++) out.push(strike('Volt', power * forkScale(), 'card', ['chain']));
+      const squall = L('Volt', 'squall');
+      if (squall >= 0) out.push(strike('Volt', squallPower() * (squall + 1), 'card', squall >= 2 ? ['wide', 'stun'] : ['wide']));
     }
     if (soul === 'Blood') {
       const tide = L('Blood', 'tide');
       if (tide >= 0) out.push(strike('Blood', tidePower() * (tide + 1), 'card', ['bleed', 'wide']));
     }
-    if (out.some((s) => s.soul === 'Blood') && m.includes('Conductor')) out.push(strike('Storm', power, 'card'));
+    if (out.some((s) => s.soul === 'Blood') && m.includes('Conductor')) out.push(strike('Volt', power, 'card'));
     history.push(orig);
     if (history.length > 3) history.shift();
     return out;
@@ -348,17 +348,17 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       const soul = slots[((active % slots.length) + slots.length) % slots.length];
       originals = [{ soul, power: soul === h.lead ? h.count : soul === h.partner ? 2 : 1 }];
     }
-    // Scalers add to the first original. A Bell in hand with the Lantern repeats relic triggers.
-    const lantern = owns('lantern-of-ash') && slots.includes('Bell') ? 2 : 1;
+    // Scalers add to the first original. A Siren in hand with the Lantern repeats relic triggers.
+    const lantern = owns('lantern-of-ash') && slots.includes('Siren') ? 2 : 1;
     let bonus = 0;
     if (owns('tithe-box')) bonus += Math.min(titheBoxCap(), Math.floor(tithes / titheBoxPer()));
     if (owns('gravedigger')) bonus += Math.min(graveCap(), Math.floor(districtKills / graveEvery()));
     originals[0] = { ...originals[0], power: originals[0].power + bonus * lantern };
     const out = originals.flatMap((orig) => expand(orig, 'pulse'));
-    if (owns('patron-of-strays') && slots.filter((s) => s === 'Wolf').length === 1)
-      for (let i = 0; i < lantern; i++) out.push(strike('Wolf', strayPower(), 'card', ['ally', 'pack']));
-    if (owns('thunderhead')) out.push(strike('Storm', thunderPower(), 'card', ['chain']));
-    if (owns('requiem-engine') && !requiemUsed && lastSacrifice.length && originals.some((x) => x.soul === 'Bell')) {
+    if (owns('patron-of-strays') && slots.filter((s) => s === 'Maw').length === 1)
+      for (let i = 0; i < lantern; i++) out.push(strike('Maw', strayPower(), 'card', ['ally', 'pack']));
+    if (owns('thunderhead')) out.push(strike('Volt', thunderPower(), 'card', ['chain']));
+    if (owns('requiem-engine') && !requiemUsed && lastSacrifice.length && originals.some((x) => x.soul === 'Siren')) {
       requiemUsed = true;
       for (const s of lastSacrifice) out.push({ ...s, power: s.power * requiemScale(), source: 'echo', tags: [...s.tags, 'echo'] });
     }
@@ -381,7 +381,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     lastSacrifice = out;
     let keep = slots.map(() => false);
     if (owns('hubcap-halo')) keep = slots.map(() => true);
-    else if (owns('fenrirs-collar') && !fenrirUsed && slots.every((s) => s === 'Wolf')) {
+    else if (owns('fenrirs-collar') && !fenrirUsed && slots.every((s) => s === 'Maw')) {
       fenrirUsed = true;
       keep = slots.map(() => true);
     } else if (owns('martyrs-nail')) {
@@ -408,9 +408,9 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     }
     if (owns('the-ninth-wound') && kills % Math.round(ninthEvery()) === 0)
       out.push(strike('Blood', 2 + lastSlots.filter((s) => s === 'Blood').length, 'card', ['bleed', 'wide']));
-    if (owns('the-shepherd') && e.armored && e.by === 'Wolf' && shepherdStage < shepherdPerStage()) {
+    if (owns('the-shepherd') && e.armored && e.by === 'Maw' && shepherdStage < shepherdPerStage()) {
       shepherdStage++;
-      out.push(strike('Wolf', shepherdPower(), 'card', ['ally', 'pack']));
+      out.push(strike('Maw', shepherdPower(), 'card', ['ally', 'pack']));
     }
     return cap(out);
   }

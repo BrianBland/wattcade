@@ -7,7 +7,7 @@ import type { State } from '../sim/game';
 import { anticipation, brakeAt, passTimes, reelPos, reelSpeed, runesFor, stripFor, timeAt, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
 
-const SOULS: Soul[] = ['Wolf', 'Blood', 'Storm', 'Bell'];
+const SOULS: Soul[] = ['Maw', 'Blood', 'Volt', 'Siren'];
 const reel = (over: Partial<Reel> = {}): Reel => ({
   id: 1,
   index: 0,
@@ -88,21 +88,21 @@ describe('RIPCORD reel math', () => {
   });
 
   it('teases only when a triple or quartet is in play and never on the discard', () => {
-    expect(anticipation(['Wolf', 'Wolf', 'Storm'], 'Bell', SOULS)).toEqual({ stake: 3, match: 'Wolf' });
-    expect(anticipation(['Wolf', 'Wolf', 'Wolf'], 'Storm', SOULS)).toEqual({ stake: 4, match: 'Wolf' });
-    expect(anticipation(['Wolf', 'Wolf', 'Storm'], 'Wolf', SOULS)).toEqual({ stake: 0 }); // breaking the pair
-    expect(anticipation(['Wolf', 'Storm', 'Bell'], 'Blood', SOULS)).toEqual({ stake: 0 }); // a pair is always one away
-    expect(anticipation(['Wolf', 'Wolf', 'Storm'], 'Bell', ['Storm', 'Bell', 'Blood'])).toEqual({ stake: 0 }); // banned
+    expect(anticipation(['Maw', 'Maw', 'Volt'], 'Siren', SOULS)).toEqual({ stake: 3, match: 'Maw' });
+    expect(anticipation(['Maw', 'Maw', 'Maw'], 'Volt', SOULS)).toEqual({ stake: 4, match: 'Maw' });
+    expect(anticipation(['Maw', 'Maw', 'Volt'], 'Maw', SOULS)).toEqual({ stake: 0 }); // breaking the pair
+    expect(anticipation(['Maw', 'Volt', 'Siren'], 'Blood', SOULS)).toEqual({ stake: 0 }); // a pair is always one away
+    expect(anticipation(['Maw', 'Maw', 'Volt'], 'Siren', ['Volt', 'Siren', 'Blood'])).toEqual({ stake: 0 }); // banned
   });
 
   it('builds strips from the left soul to the outcome with near-misses on a tease', () => {
     for (let id = 1; id < 60; id++) {
       const land = 10 + (id % 9);
-      const match = id % 3 ? ('Wolf' as Soul) : undefined;
+      const match = id % 3 ? ('Maw' as Soul) : undefined;
       const target = SOULS[id % 4];
-      const strip = stripFor({ id, from: 'Bell', target, land, pool: SOULS, match });
+      const strip = stripFor({ id, from: 'Siren', target, land, pool: SOULS, match });
       expect(strip).toHaveLength(land + 2);
-      expect(strip[0]).toBe('Bell');
+      expect(strip[0]).toBe('Siren');
       expect(strip[land]).toBe(target);
       for (let i = 1; i < strip.length; i++) expect(strip[i], 'no repeated neighbours').not.toBe(strip[i - 1]);
       if (match && target !== match) {
@@ -113,7 +113,7 @@ describe('RIPCORD reel math', () => {
         expect(strip[land + 1]).not.toBe(match);
         expect(strip[land - 4]).toBe(match); // flies by once a few runes early
       }
-      expect(stripFor({ id, from: 'Bell', target, land, pool: SOULS, match })).toEqual(strip);
+      expect(stripFor({ id, from: 'Siren', target, land, pool: SOULS, match })).toEqual(strip);
     }
   });
 });
@@ -179,15 +179,15 @@ describe('RIPCORD reels in the sim', () => {
   });
 
   it('spins longer with near-misses when the reel can complete a triple', () => {
-    // A first ride opens on a Wolf pair in Y and Z; A and B never start as Wolf.
+    // A first ride opens on a Maw pair in Y and Z; A and B never start as Maw.
     const { session, state } = play({ firstRide: true, taps: [[60, 'a']] });
     session.step(60 * 30 + 2);
     const r = state().reels[2]!;
-    expect(state().slots.slice(0, 2)).toEqual(['Wolf', 'Wolf']);
+    expect(state().slots.slice(0, 2)).toEqual(['Maw', 'Maw']);
     expect(r.stake).toBe(3);
-    expect(r.match).toBe('Wolf');
+    expect(r.match).toBe('Maw');
     expect(r.stop - r.start).toBeCloseTo(0.9 + 0.55, 6);
-    if (r.strip[r.land] !== 'Wolf') expect(r.strip[r.land - 1]).toBe('Wolf');
+    if (r.strip[r.land] !== 'Maw') expect(r.strip[r.land - 1]).toBe('Maw');
     // Every reel follows the same rule: no set in play (or only on the discard), no tease.
     let plainSeen = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
@@ -267,7 +267,7 @@ describe('RIPCORD reel audio', () => {
   it('ticks per rune (thinned in the blur), clunks on the stop and chords a completed set', async () => {
     const { reelNotes } = await import('../render/reelAudio');
     const land = runesFor(1.45);
-    const r = reel({ stop: 11.45, land, stake: 3, match: 'Wolf', decay: 4, strip: stripFor({ id: 3, from: 'Bell', target: 'Wolf', land, pool: SOULS, match: 'Wolf' }) });
+    const r = reel({ stop: 11.45, land, stake: 3, match: 'Maw', decay: 4, strip: stripFor({ id: 3, from: 'Siren', target: 'Maw', land, pool: SOULS, match: 'Maw' }) });
     const plain = reelNotes({ ...r, stake: 0 }, r.start, 1);
     const ticks = plain.filter((n) => n.wave === 'noise' && n.q === 9).map((n) => n.at!);
     expect(ticks.length).toBeGreaterThan(8);
@@ -298,19 +298,19 @@ describe('RIPCORD draft deal', () => {
 describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
   const spun = (over: Partial<Reel>): Reel => {
     const land = runesFor(1.45, 3);
-    const r = reel({ stop: 11.45, land, stake: 3, match: 'Wolf', ...over });
-    return { ...r, strip: stripFor({ id: r.id, from: 'Bell', target: (over.strip?.[0] as Soul) ?? 'Wolf', land, pool: SOULS, match: r.match }) };
+    const r = reel({ stop: 11.45, land, stake: 3, match: 'Maw', ...over });
+    return { ...r, strip: stripFor({ id: r.id, from: 'Siren', target: (over.strip?.[0] as Soul) ?? 'Maw', land, pool: SOULS, match: r.match }) };
   };
   it('lands a tease as a hit (a set it completed) or a miss, and escalates by set size', async () => {
     const { landingOf, payoffTier, decidingOf, LET_GO_S } = await import('../render/reels');
-    const hit = spun({ strip: ['Wolf'] });
-    const s = { t: hit.stop + 0.1, reels: [null, null, hit, null], slots: ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[] };
+    const hit = spun({ strip: ['Maw'] });
+    const s = { t: hit.stop + 0.1, reels: [null, null, hit, null], slots: ['Maw', 'Maw', 'Maw', 'Volt'] as Soul[] };
     const l = landingOf(s)!;
-    expect(l).toMatchObject({ kind: 'hit', soul: 'Wolf', size: 3 });
+    expect(l).toMatchObject({ kind: 'hit', soul: 'Maw', size: 3 });
     expect(l.sockets.sort()).toEqual([0, 1, 2]);
     expect(payoffTier(l)).toBe(2);
-    const miss = spun({ strip: ['Bell'] });
-    const m = landingOf({ t: miss.stop + 0.1, reels: [null, null, miss, null], slots: ['Wolf', 'Wolf', 'Bell', 'Storm'] as Soul[] })!;
+    const miss = spun({ strip: ['Siren'] });
+    const m = landingOf({ t: miss.stop + 0.1, reels: [null, null, miss, null], slots: ['Maw', 'Maw', 'Siren', 'Volt'] as Soul[] })!;
     expect(m.kind).toBe('miss');
     expect(payoffTier(m)).toBe(0);
     // The tease's focus is up through the crawl and lets go right after the landing: no dim-out.
@@ -320,8 +320,8 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
   it('bursts coins up out of the matched windows, deterministic and gone by the end', async () => {
     const { landingOf } = await import('../render/reels');
     const { coinsOf, payoffS } = await import('../render/reelWorld');
-    const hit = spun({ strip: ['Wolf'] });
-    const slots = ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[];
+    const hit = spun({ strip: ['Maw'] });
+    const slots = ['Maw', 'Maw', 'Maw', 'Volt'] as Soul[];
     const wins = { 0: { x: 0, y: 200, w: 30 }, 1: { x: 40, y: 200, w: 30 }, 2: { x: 80, y: 200, w: 30 } };
     const at = (age: number) => coinsOf(landingOf({ t: hit.stop + age, reels: [null, null, hit, null], slots })!, wins);
     const early = at(0.25);
@@ -331,16 +331,16 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
     expect(at(payoffS(2))).toEqual([]);
     // Coins stay near the deck (a little way into the world band), and a bigger hand throws more, higher.
     expect(Math.min(...early.map((c) => c.y))).toBeGreaterThan(200 - 120);
-    const pair = spun({ strip: ['Wolf'] });
-    const pairCoins = coinsOf(landingOf({ t: pair.stop + 0.25, reels: [null, null, pair, null], slots: ['Wolf', 'Storm', 'Wolf', 'Bell'] as Soul[] })!, wins);
+    const pair = spun({ strip: ['Maw'] });
+    const pairCoins = coinsOf(landingOf({ t: pair.stop + 0.25, reels: [null, null, pair, null], slots: ['Maw', 'Volt', 'Maw', 'Siren'] as Soul[] })!, wins);
     expect(pairCoins.length).toBeGreaterThan(0);
     expect(pairCoins.length).toBeLessThan(early.length / 2);
   });
   it('teases on the hero halo: tint and a notch per rune, a flash and motes on a set, grey on a miss', async () => {
     const { landingOf } = await import('../render/reels');
     const { haloDrive, motesOf, deckWashK, haloHoldS } = await import('../render/reelWorld');
-    const slots = ['Wolf', 'Wolf', 'Wolf', 'Storm'] as Soul[];
-    const hit = spun({ strip: ['Wolf'] });
+    const slots = ['Maw', 'Maw', 'Maw', 'Volt'] as Soul[];
+    const hit = spun({ strip: ['Maw'] });
     const reels = [null, null, hit, null];
     // Crawling: the halo glows the match's colour and ticks once per rune that passes.
     const pt = passTimes(hit);
@@ -354,16 +354,16 @@ describe('RIPCORD reel payoff (deck v3 iter 3)', () => {
     // Landed: ivory-hot teeth, then the soul colour lets go.
     const land = haloDrive({ t: hit.stop + 0.01, reels, slots }, 1);
     expect(land.tint!.k).toBe(1);
-    expect(land.tint!.c[2]).toBeGreaterThan(160); // Wolf gold pushed toward ivory
+    expect(land.tint!.c[2]).toBeGreaterThan(160); // Maw gold pushed toward ivory
     expect(haloDrive({ t: hit.stop + haloHoldS(2) + 0.02, reels, slots }, 1).tint).toBeNull();
     // Motes burst off the halo, more for a bigger hand; none on a miss.
     const L = landingOf({ t: hit.stop + 0.15, reels, slots })!;
     const motes = motesOf(L, { x: 100, y: 100, r: 8 });
     expect(motes.length).toBeGreaterThan(5);
     expect(motes.every((m) => Math.hypot(m.x - 100, m.y - 100) < 60)).toBe(true);
-    const miss = spun({ strip: ['Bell'] });
+    const miss = spun({ strip: ['Siren'] });
     const mreels = [null, null, miss, null];
-    const mslots = ['Wolf', 'Wolf', 'Bell', 'Storm'] as Soul[];
+    const mslots = ['Maw', 'Maw', 'Siren', 'Volt'] as Soul[];
     const mland = landingOf({ t: miss.stop + 0.1, reels: mreels, slots: mslots })!;
     expect(motesOf(mland, { x: 0, y: 0, r: 8 })).toEqual([]);
     expect(haloDrive({ t: miss.stop + 0.1, reels: mreels, slots: mslots }, 1).tint?.k).toBeGreaterThan(0);

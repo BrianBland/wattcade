@@ -15,10 +15,10 @@ describe('RIPCORD', () => {
       expect(scenario.assert(run.summary, run.stats, run)).toEqual([]);
     });
   it('uses local and drafted odds, excludes the discard and bounds echoes', () => {
-    const wheel = teeth('Wolf', ['Kennel']);
-    expect(wheel.filter((v) => v === 'Wolf')).toHaveLength(5);
+    const wheel = teeth('Maw', ['Kennel']);
+    expect(wheel.filter((v) => v === 'Maw')).toHaveLength(5);
     expect(teeth('Blood', []).filter((v) => v === 'Blood')).toHaveLength(4);
-    expect(teeth('Blood', ['Sanctuary']).filter((v) => v === 'Bell')).toHaveLength(3);
+    expect(teeth('Blood', ['Sanctuary']).filter((v) => v === 'Siren')).toHaveLength(3);
     for (const discard of souls) {
       const pool = wheel.filter((v) => v !== discard);
       expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);
@@ -26,10 +26,10 @@ describe('RIPCORD', () => {
     const build = createBuild({ rng: () => 0, tuning: { num: (_k, d) => () => d }, unlocks: [] });
     build.take('copper');
     build.take('conductor');
-    expect(build.rolled('Storm', ['Storm', 'Wolf', 'Blood', 'Bell']).map((s) => s.soul)).toEqual(['Storm', 'Blood', 'Storm']);
-    build.take('bell-choir');
-    build.rolled('Wolf', ['Storm', 'Wolf', 'Blood', 'Bell']);
-    expect(build.rolled('Bell', ['Storm', 'Wolf', 'Blood', 'Bell']).map((s) => s.soul)).toEqual(['Wolf', 'Storm']);
+    expect(build.rolled('Volt', ['Volt', 'Maw', 'Blood', 'Siren']).map((s) => s.soul)).toEqual(['Volt', 'Blood', 'Volt']);
+    build.take('siren-choir');
+    build.rolled('Maw', ['Volt', 'Maw', 'Blood', 'Siren']);
+    expect(build.rolled('Siren', ['Volt', 'Maw', 'Blood', 'Siren']).map((s) => s.soul)).toEqual(['Maw', 'Volt']);
   });
   for (const script of ['follow-cue', 'z2'])
     it('ERG ' + script + ' separates the legs from the load', () => {
@@ -181,7 +181,7 @@ describe('RIPCORD', () => {
     const control = play();
     session.step(145 * 30);
     const before = state().trial!;
-    expect(before.soul).toBe('Wolf');
+    expect(before.soul).toBe('Maw');
     tap('y');
     session.step(2 * 30); // the reel lands before the new hand counts
     expect(state().trial!.soul).not.toBe(before.soul);

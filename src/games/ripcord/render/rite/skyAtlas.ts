@@ -1,5 +1,5 @@
 // RIPCORD v3 Rite: the sky plates (`art/sky.png`, tools/ripcord-art/rite.py from Grok's 54-sky-moons sheet, keyed and
-// quantised to small pixel-art masters): the blood moon (Blood), the gold moon (Wolf), and the storm-cloud bank (Storm)
+// quantised to small pixel-art masters): the blood moon (Blood), the gold moon (Maw), and the storm-cloud bank (Volt)
 // with its lightning veins on a layer of their own, lit only when a bolt strikes. `plate` scales a part to the size the
 // stage draws it at (2×2 box halvings, then one smooth step), cuts the alpha hard and caches it; `level` 1..3 is a
 // Bayer-dithered fade (`ditherKeep`, shared with every sprite fade). Renderer-only (canvas).

@@ -42,7 +42,7 @@ type Room = {
 // Today's twelve-minute cathedral, one 60 s stage per room. `pace` is today's band through the
 // ride's legacy table (tempo = pace, threshold = fight, under = chase).
 const cathedral: readonly Room[] = [
-  { name: 'Bell yard', piece: 'bellyard', faction: 'Bell', rows: [[0, 'easy', 'Wake the bells']] },
+  { name: 'Bell yard', piece: 'bellyard', faction: 'Siren', rows: [[0, 'easy', 'Wake the bells']] },
   {
     name: 'Puppet march',
     piece: 'rooftops',
@@ -55,7 +55,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Kennel car',
     piece: 'kennel',
-    faction: 'Wolf',
+    faction: 'Maw',
     trialAt: 30,
     rows: [
       [0, 'tempo', 'The kennels'],
@@ -66,7 +66,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Red market',
     piece: 'market',
-    faction: 'Storm',
+    faction: 'Volt',
     draftAt: 3,
     offer: 'mutation',
     rows: [
@@ -77,7 +77,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Shield line',
     piece: 'procession',
-    faction: 'Wolf',
+    faction: 'Maw',
     trialAt: 14,
     rows: [
       [0, 'threshold', 'Shield wall'],
@@ -95,7 +95,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Mirror hall',
     piece: 'mirror',
-    faction: 'Storm',
+    faction: 'Volt',
     trialAt: 30,
     rows: [
       [0, 'tempo', 'Mirrors'],
@@ -106,7 +106,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Bell foundry',
     piece: 'foundry',
-    faction: 'Bell',
+    faction: 'Siren',
     rows: [
       [0, 'grind', 'Iron ascent'],
       [45, 'grind', 'Sealed relic', 'seal'],
@@ -115,7 +115,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Procession',
     piece: 'censer',
-    faction: 'Wolf',
+    faction: 'Maw',
     draftAt: 7,
     offer: 'legendary',
     rows: [[0, 'easy', 'Procession']],
@@ -123,7 +123,7 @@ const cathedral: readonly Room[] = [
   {
     name: 'Archbishop',
     piece: 'archbishop',
-    faction: 'Bell',
+    faction: 'Siren',
     boss: 'archbishop',
     trialAt: 30,
     rows: [
@@ -143,7 +143,7 @@ const cathedral: readonly Room[] = [
       [45, 'under', 'Soul hunt', 'capture'],
     ],
   },
-  { name: 'Daybreak', piece: 'escape', faction: 'Storm', rows: [[0, 'easy', 'Daybreak']] },
+  { name: 'Daybreak', piece: 'escape', faction: 'Volt', rows: [[0, 'easy', 'Daybreak']] },
 ];
 
 function stages(rooms: readonly Room[], len = 60): Stage[] {
@@ -201,32 +201,32 @@ export function makeCourse(list: readonly Stage[]): Course {
 type PieceDef = { arch: ArchetypeId; name: string; faction: Soul; words: Partial<Record<Role, string>> };
 /** Set pieces (audit §4.2): the archetype each one rides, its title and its segment labels. */
 export const PIECES: Readonly<Record<SetPieceId, PieceDef>> = {
-  bellyard: { arch: 'easy', name: 'Bell yard', faction: 'Bell', words: { main: 'Wake the bells' } },
-  procession: { arch: 'threshold', name: 'Shield line', faction: 'Wolf', words: { on: 'Split shields', float: 'Regroup' } },
-  kennel: { arch: 'spin', name: 'Kennel car', faction: 'Wolf', words: { main: 'Outrun the cages' } },
-  foundry: { arch: 'grind', name: 'Bell foundry', faction: 'Bell', words: { main: 'Swing the bell' } },
+  bellyard: { arch: 'easy', name: 'Bell yard', faction: 'Siren', words: { main: 'Wake the bells' } },
+  procession: { arch: 'threshold', name: 'Shield line', faction: 'Maw', words: { on: 'Split shields', float: 'Regroup' } },
+  kennel: { arch: 'spin', name: 'Kennel car', faction: 'Maw', words: { main: 'Outrun the cages' } },
+  foundry: { arch: 'grind', name: 'Bell foundry', faction: 'Siren', words: { main: 'Swing the bell' } },
   organ: { arch: 'vo2', name: 'Organ battery', faction: 'Blood', words: { on: 'Charge a pipe', off: 'Pipes fire' } },
   rooftops: { arch: 'sprint-ladder', name: 'Rooftops', faction: 'Blood', words: { go: 'Leap', float: 'Land' } },
   counterweight: {
     arch: 'over-under',
     name: 'Counterweight',
-    faction: 'Bell',
+    faction: 'Siren',
     words: { over: 'Haul a floor', under: 'Hold the line' },
   },
   ferry: { arch: 'easy', name: 'Bone ferry', faction: 'Blood', words: { main: 'Bone ferry' } },
-  market: { arch: 'easy', name: 'Red market', faction: 'Storm', words: { main: 'Red market' } },
-  mirror: { arch: 'tempo', name: 'Mirror hall', faction: 'Storm', words: { main: 'Shatter mirrors' } },
-  censer: { arch: 'pyramid', name: 'Giant censer', faction: 'Wolf', words: { step: 'Pump the censer' } },
+  market: { arch: 'easy', name: 'Red market', faction: 'Volt', words: { main: 'Red market' } },
+  mirror: { arch: 'tempo', name: 'Mirror hall', faction: 'Volt', words: { main: 'Shatter mirrors' } },
+  censer: { arch: 'pyramid', name: 'Giant censer', faction: 'Maw', words: { step: 'Pump the censer' } },
   nave: { arch: 'ramp', name: 'Collapsing nave', faction: 'Blood', words: { main: 'Outrun the masonry' } },
-  choir: { arch: 'tempo', name: 'Choir loft', faction: 'Bell', words: { main: 'Hold the note' } },
-  elite: { arch: 'threshold', name: 'Elite', faction: 'Wolf', words: { on: 'Break the guard' } },
+  choir: { arch: 'tempo', name: 'Choir loft', faction: 'Siren', words: { main: 'Hold the note' } },
+  elite: { arch: 'threshold', name: 'Elite', faction: 'Maw', words: { on: 'Break the guard' } },
   archbishop: {
     arch: 'over-under',
     name: 'Archbishop',
-    faction: 'Bell',
+    faction: 'Siren',
     words: { over: 'Break the knees', under: 'Hold the line' },
   },
-  escape: { arch: 'easy', name: 'Daybreak', faction: 'Storm', words: { main: 'Daybreak' } },
+  escape: { arch: 'easy', name: 'Daybreak', faction: 'Volt', words: { main: 'Daybreak' } },
 };
 const ROLE: Record<Role, string> = {
   main: '',
@@ -257,10 +257,10 @@ const LOOKS: ReadonlySet<SetPieceId> = new Set<SetPieceId>([
 
 type District = { name: string; theme: SetPieceId; faction: Soul; boss: BossId };
 const DISTRICTS: readonly District[] = [
-  { name: 'Kennel Line', theme: 'kennel', faction: 'Wolf', boss: 'kennelmaster' },
+  { name: 'Kennel Line', theme: 'kennel', faction: 'Maw', boss: 'kennelmaster' },
   { name: 'Red Quarter', theme: 'market', faction: 'Blood', boss: 'market-saint' },
-  { name: 'Foundry', theme: 'foundry', faction: 'Bell', boss: 'foundry-abbot' },
-  { name: 'Ossuary', theme: 'mirror', faction: 'Storm', boss: 'ossuary-queen' },
+  { name: 'Foundry', theme: 'foundry', faction: 'Siren', boss: 'foundry-abbot' },
+  { name: 'Ossuary', theme: 'mirror', faction: 'Volt', boss: 'ossuary-queen' },
 ];
 const ELITE_NAMES: Record<BossId, string> = {
   kennelmaster: 'Kennelmaster',
@@ -394,7 +394,7 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
     themes = bag(DISTRICTS, rng);
   const out: Draft[] = [];
   // Entry: wake the bells, warm up, a first drill and the first draft on a warm stage.
-  const yard = { name: 'Bell yard', theme: 'bellyard' as SetPieceId, faction: 'Bell' as Soul, index: 0 };
+  const yard = { name: 'Bell yard', theme: 'bellyard' as SetPieceId, faction: 'Siren' as Soul, index: 0 };
   const entry: Draft[] = [
     make('bellyard', yard, timing),
     make('bellyard', yard, timing, { arch: 'warm', name: 'Bell ropes', words: { main: 'Ring the bells' } }),
@@ -416,7 +416,7 @@ function attempt(minutes: 20 | 32 | 45, rng: () => number, timing: Timing): Draf
     const index = i + 1;
     const d: District =
       kind === 'cathedral'
-        ? { name: 'Cathedral', theme: 'archbishop', faction: 'Bell', boss: 'archbishop' }
+        ? { name: 'Cathedral', theme: 'archbishop', faction: 'Siren', boss: 'archbishop' }
         : themes.draw((v) => v === last);
     last = d;
     const where = { ...d, index };

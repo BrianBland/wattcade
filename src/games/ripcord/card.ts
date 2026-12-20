@@ -419,7 +419,7 @@ export type BuildCard = {
   oath: string;
   minutes: number;
 };
-const soulInk: Record<string, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
+const soulInk: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
 
 /** Pure layout: the card's box inside the area above the HUD. */
 export function buildCardRect(w: number, h: number, bottomInset: number) {

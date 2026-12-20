@@ -5,7 +5,7 @@ export const ink = '#170f24',
   ivory = '#fff1ce',
   gold = '#ffbf61',
   red = '#ff3054';
-export const colors: Record<Soul, string> = { Wolf: '#ffd576', Blood: '#ff4869', Storm: '#75f5fa', Bell: '#dca4ff' };
+export const colors: Record<Soul, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
 const tau = Math.PI * 2;
 export function poly(g: G, c: string, ...xy: number[]) {
   g.fillStyle = c;
@@ -43,7 +43,7 @@ export function rune(g: G, s: Soul, x: number, y: number, size: number, c = colo
   g.save();
   g.translate(x, y);
   g.scale(size / 20, size / 20);
-  if (s === 'Wolf') {
+  if (s === 'Maw') {
     poly(g, c, -19, -19, -6, -11, 6, -11, 19, -19, 15, -3, 18, 5, 10, 5, 0, 20, -10, 5, -18, 5, -15, -3);
     for (const k of [-1, 1]) poly(g, ink, k * 12, -4, k * 3, 0, k * 3, 4, k * 10, 1);
     disc(g, 0, 12, 2.6, ink);
@@ -51,7 +51,7 @@ export function rune(g: G, s: Soul, x: number, y: number, size: number, c = colo
     poly(g, c, 0, -21, -12, 1, 12, 1);
     disc(g, 0, 5, 12.7, c);
     disc(g, -5, 7, 3, ivory);
-  } else if (s === 'Storm') poly(g, c, 0, -19, 15, -19, 3, -3, 15, -3, -10, 22, -3, 4, -15, 4);
+  } else if (s === 'Volt') poly(g, c, 0, -19, 15, -19, 3, -3, 15, -3, -10, 22, -3, 4, -15, 4);
   else {
     disc(g, 0, -5, 11, c);
     disc(g, 0, -16, 3, c);

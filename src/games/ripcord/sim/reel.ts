@@ -206,7 +206,7 @@ export function stripFor(o: {
     // A hit must not tease with the matching soul right beside the stop.
     if (o.match && !miss && (i === o.land - 1 || i === o.land + 1)) avoid.add(o.match);
     const options = pool.filter((s) => !avoid.has(s));
-    const from = options.length ? options : (['Wolf', 'Blood', 'Storm', 'Bell'] as Soul[]).filter((s) => !avoid.has(s));
+    const from = options.length ? options : (['Maw', 'Blood', 'Volt', 'Siren'] as Soul[]).filter((s) => !avoid.has(s));
     strip[i] = from[Math.floor(rng() * from.length)];
   }
   return strip;

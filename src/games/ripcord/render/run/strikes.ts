@@ -97,7 +97,7 @@ export const LUNGE: Record<StrikeKind, number> = {
   aerial: 0.16,
   execute: 0.45,
 };
-const SOUL_KIND: Record<Soul, StrikeKind> = { Wolf: 'sweep', Blood: 'cleave', Storm: 'thrust', Bell: 'spin' };
+const SOUL_KIND: Record<Soul, StrikeKind> = { Maw: 'sweep', Blood: 'cleave', Volt: 'thrust', Siren: 'spin' };
 /** The light combo string for the greatsword: a forehand chop, a rising backhand, a flat sweep, a lunge. */
 const STRING: readonly StrikeKind[] = ['cleave', 'uppercut', 'sweep', 'thrust'];
 const LIGHT_FOES = new Set(['monk', 'hound', 'wraith']);
@@ -142,7 +142,7 @@ type Hit = {
 };
 
 const clampW = (n: number): W => (n >= 3 ? 3 : n >= 2 ? 2 : 1);
-const isSoul = (s: string | undefined): s is Soul => s === 'Wolf' || s === 'Blood' || s === 'Storm' || s === 'Bell';
+const isSoul = (s: string | undefined): s is Soul => s === 'Maw' || s === 'Blood' || s === 'Volt' || s === 'Siren';
 
 /** Seconds of attacker hitstop for one strike at this motion scale. */
 export const heroHold = (s: Pick<Strike, 'weight'>, motion = 1) => HERO_HITSTOP[s.weight] * clamp01(motion);

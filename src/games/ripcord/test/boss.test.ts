@@ -18,7 +18,7 @@ function stage(boss: BossId, rows: Array<[number, Pace, string?]>, index = 0, pi
     district: 0,
     districtName: 'test',
     piece,
-    faction: 'Bell',
+    faction: 'Siren',
     theme: piece,
     boss,
     segments: rows.map(([at, pace, label], i): Segment => ({ at, len: (rows[i + 1]?.[0] ?? 60) - at, pace, label: label ?? pace })),

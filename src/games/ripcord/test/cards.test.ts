@@ -33,8 +33,8 @@ describe('RIPCORD card catalog', () => {
   it('gates the Hubcap Halo behind the meta unlock', () => {
     const hubcap = cardDef('hubcap-halo')!;
     const state = {
-      own: { Wolf: 2, Blood: 2, Storm: 1, Bell: 1 },
-      local: 'Bell' as const,
+      own: { Maw: 2, Blood: 2, Volt: 1, Siren: 1 },
+      local: 'Siren' as const,
       aspects: {},
       owned: new Set<string>(),
       relics: 0,
@@ -44,9 +44,9 @@ describe('RIPCORD card catalog', () => {
     expect(hubcap.canWork(state)).toBe(false);
     expect(hubcap.canWork({ ...state, unlocks: ['archbishop-slain'] })).toBe(true);
     // Exorcise keeps at least five own teeth; consecrate only targets the local soul.
-    expect(cardDef('exorcise:Wolf')!.canWork(state)).toBe(true);
-    expect(cardDef('exorcise:Wolf')!.canWork({ ...state, own: { Wolf: 1, Blood: 1, Storm: 1, Bell: 1 } })).toBe(false);
-    expect(cardDef('consecrate:Bell')!.canWork(state)).toBe(true);
-    expect(cardDef('consecrate:Wolf')!.canWork(state)).toBe(false);
+    expect(cardDef('exorcise:Maw')!.canWork(state)).toBe(true);
+    expect(cardDef('exorcise:Maw')!.canWork({ ...state, own: { Maw: 1, Blood: 1, Volt: 1, Siren: 1 } })).toBe(false);
+    expect(cardDef('consecrate:Siren')!.canWork(state)).toBe(true);
+    expect(cardDef('consecrate:Maw')!.canWork(state)).toBe(false);
   });
 });

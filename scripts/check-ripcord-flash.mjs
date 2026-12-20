@@ -30,7 +30,7 @@ const TRIPLES = '{"minutes":32,"autopilot":"triples"}';
 const RAND20 = '{"minutes":20,"autopilot":"random"}';
 // seed 7 = the nine moments every iteration tunes against; seed 3 and a 20-minute random ride (seed 11) are untuned;
 // deck = the moments Deck's iteration-4 evidence flagged (a yank line, the jackpot moon popping in, a ring reticle, the
-// Storm sacrifice's bolts over the cap: out/ripcord/v3-evidence/deck4/README.md)
+// Volt sacrifice's bolts over the cap: out/ripcord/v3-evidence/deck4/README.md)
 const SETS = {
   standard: [180, 420, 560, 694, 1003, 1300, 1323.5, 1520, 1760].map((at) => ({ at, seed: 7, opts: TRIPLES })),
   untuned: [

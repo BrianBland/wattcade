@@ -128,8 +128,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   build.enterStage(where.stage);
   if (oath === 'wolves') build.take('kennel');
   for (const id of strings(extra?.build)) build.take(id);
-  // A first-ever ride opens on a Wolf pair.
-  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Wolf' : build.draw(ctx.rng, firstRide ? 'Wolf' : undefined))),
+  // A first-ever ride opens on a Maw pair.
+  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
     hand = build.hand(slots);
   let tripled = false;
   let fx: Effect[] = [];

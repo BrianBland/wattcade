@@ -26,34 +26,34 @@ function checkStrikes(list: readonly Strike[]) {
 describe('RIPCORD build engine', () => {
   it('gives lead ties to the most recently rolled socket, else the earliest', () => {
     const b = make();
-    const slots: Soul[] = ['Wolf', 'Storm', 'Wolf', 'Storm'];
-    expect(b.hand(slots).lead).toBe('Wolf');
-    b.rolled('Storm', slots, 3);
-    expect(b.hand(slots)).toMatchObject({ name: 'Two pair', lead: 'Storm', partner: 'Wolf' });
-    b.rolled('Wolf', slots, 0);
-    expect(b.hand(slots).lead).toBe('Wolf');
-    expect(b.hand(['Bell', 'Wolf', 'Storm', 'Blood']).lead).toBe('Bell'); // rainbow: the last rolled socket (Y)
-    expect(make().hand(['Bell', 'Wolf', 'Storm', 'Blood']).lead).toBe('Bell'); // no rolls: the earliest socket
+    const slots: Soul[] = ['Maw', 'Volt', 'Maw', 'Volt'];
+    expect(b.hand(slots).lead).toBe('Maw');
+    b.rolled('Volt', slots, 3);
+    expect(b.hand(slots)).toMatchObject({ name: 'Two pair', lead: 'Volt', partner: 'Maw' });
+    b.rolled('Maw', slots, 0);
+    expect(b.hand(slots).lead).toBe('Maw');
+    expect(b.hand(['Siren', 'Maw', 'Volt', 'Blood']).lead).toBe('Siren'); // rainbow: the last rolled socket (Y)
+    expect(make().hand(['Siren', 'Maw', 'Volt', 'Blood']).lead).toBe('Siren'); // no rolls: the earliest socket
   });
   it('bends hand rules with relics and legendaries', () => {
     const b = make();
-    expect(b.hand(['Wolf', 'Wolf', 'Bell', 'Bell'])).toMatchObject({ name: 'Two pair', strength: 3 });
+    expect(b.hand(['Maw', 'Maw', 'Siren', 'Siren'])).toMatchObject({ name: 'Two pair', strength: 3 });
     b.take('rusted-rosary');
-    expect(b.hand(['Wolf', 'Wolf', 'Bell', 'Bell'])).toMatchObject({ name: 'Triple', strength: 4, count: 3 });
-    expect(b.hand(['Wolf', 'Blood', 'Storm', 'Bell']).strength).toBe(1);
+    expect(b.hand(['Maw', 'Maw', 'Siren', 'Siren'])).toMatchObject({ name: 'Triple', strength: 4, count: 3 });
+    expect(b.hand(['Maw', 'Blood', 'Volt', 'Siren']).strength).toBe(1);
     b.take('black-mass');
-    expect(b.hand(['Wolf', 'Blood', 'Storm', 'Bell']).strength).toBe(5);
+    expect(b.hand(['Maw', 'Blood', 'Volt', 'Siren']).strength).toBe(5);
     b.take('bent-halo');
-    b.enterStage(stages[0]); // local Bell: Storm is the rarest soul on the wheel
-    expect(b.hand(['Wolf', 'Blood', 'Storm', 'Bell'])).toMatchObject({ name: 'Quartet', lead: 'Storm', count: 4 });
+    b.enterStage(stages[0]); // local Siren: Volt is the rarest soul on the wheel
+    expect(b.hand(['Maw', 'Blood', 'Volt', 'Siren'])).toMatchObject({ name: 'Quartet', lead: 'Volt', count: 4 });
     b.take('glass-reliquary');
-    expect(b.hand(['Wolf', 'Wolf', 'Wolf', 'Bell']).mult).toBe(2);
+    expect(b.hand(['Maw', 'Maw', 'Maw', 'Siren']).mult).toBe(2);
     expect(b.rules().rerollCost).toBe(2);
   });
   it('reports the exact odds that a reroll improves the hand', () => {
     const b = make();
     b.enterStage(stages[0]);
-    const slots: Soul[] = ['Wolf', 'Wolf', 'Storm', 'Bell'];
+    const slots: Soul[] = ['Maw', 'Maw', 'Volt', 'Siren'];
     const wheel = b.teeth();
     const odds = b.view(slots).odds;
     slots.forEach((held, i) => {
@@ -62,7 +62,7 @@ describe('RIPCORD build engine', () => {
       const better = pool.filter((x) => b.hand(slots.map((s, j) => (j === i ? x : s))).strength > base).length;
       expect(odds[i]).toBeCloseTo(better / pool.length);
     });
-    // A Wolf socket can only improve to Two pair by drawing Storm or Bell.
+    // A Maw socket can only improve to Two pair by drawing Volt or Siren.
     expect(odds[2]).toBeGreaterThan(0);
     b.take('crooked-die');
     const twice = b.view(slots).odds;
@@ -70,10 +70,10 @@ describe('RIPCORD build engine', () => {
   });
   it('caps strikes per pulse and merges the overflow into one larger strike', () => {
     const b = make();
-    for (const id of ['wolf-hunt', 'wolf-hunt', 'wolf-hunt', 'fangs', 'pack-lord', 'patron-of-strays', 'thunderhead', 'wolf-maul'])
+    for (const id of ['maw-hunt', 'maw-hunt', 'maw-hunt', 'fangs', 'pack-lord', 'patron-of-strays', 'thunderhead', 'maw-maul'])
       b.take(id);
     const plain = make();
-    const quartet: Soul[] = ['Wolf', 'Wolf', 'Wolf', 'Wolf'];
+    const quartet: Soul[] = ['Maw', 'Maw', 'Maw', 'Maw'];
     expect(plain.pulse(quartet, 0)).toHaveLength(1);
     const list = b.pulse(quartet, 0);
     expect(list).toHaveLength(MAX);
@@ -82,26 +82,26 @@ describe('RIPCORD build engine', () => {
   });
   it('never echoes an echo', () => {
     const b = make();
-    b.take('bell-choir');
-    b.take('bell-choir');
-    b.take('bell-choir');
+    b.take('siren-choir');
+    b.take('siren-choir');
+    b.take('siren-choir');
     b.take('moon-howl');
-    const bells: Soul[] = ['Bell', 'Bell', 'Bell', 'Bell'];
-    for (let i = 0; i < 20; i++) expect(b.pulse(bells, i).every((s) => s.soul === 'Bell' && s.source !== 'echo')).toBe(true);
-    b.rolled('Wolf', ['Wolf', 'Bell', 'Bell', 'Bell'], 0);
+    const bells: Soul[] = ['Siren', 'Siren', 'Siren', 'Siren'];
+    for (let i = 0; i < 20; i++) expect(b.pulse(bells, i).every((s) => s.soul === 'Siren' && s.source !== 'echo')).toBe(true);
+    b.rolled('Maw', ['Maw', 'Siren', 'Siren', 'Siren'], 0);
     for (let i = 0; i < 20; i++) {
       const echoes = b.pulse(bells, i).filter((s) => s.source === 'echo');
       expect(echoes.length).toBeGreaterThan(0);
       expect(echoes.length).toBeLessThanOrEqual(3);
-      expect(echoes.every((s) => s.soul === 'Wolf')).toBe(true);
+      expect(echoes.every((s) => s.soul === 'Maw')).toBe(true);
     }
   });
   it('keeps sockets through a sacrifice only with the right cards', () => {
-    const slots: Soul[] = ['Wolf', 'Wolf', 'Wolf', 'Wolf'];
+    const slots: Soul[] = ['Maw', 'Maw', 'Maw', 'Maw'];
     expect(make().sacrifice(slots).keep).toEqual([false, false, false, false]);
     const nail = make();
     nail.take('martyrs-nail');
-    nail.rolled('Wolf', slots, 2);
+    nail.rolled('Maw', slots, 2);
     expect(nail.sacrifice(slots).keep).toEqual([false, false, true, false]);
     const collar = make();
     collar.take('fenrirs-collar');
@@ -112,7 +112,7 @@ describe('RIPCORD build engine', () => {
     expect(collar.sacrifice(slots).keep.every(Boolean)).toBe(true);
     const halo = make();
     halo.take('hubcap-halo');
-    expect(halo.sacrifice(['Wolf', 'Bell', 'Storm', 'Blood']).keep.every(Boolean)).toBe(true);
+    expect(halo.sacrifice(['Maw', 'Siren', 'Volt', 'Blood']).keep.every(Boolean)).toBe(true);
   });
   it('pays tithes for objectives, elites and Rips, never per kill', () => {
     const b = make();
@@ -135,7 +135,7 @@ describe('RIPCORD build engine', () => {
     b.take('blood-jaws');
     b.take('blood-jaws');
     expect(b.killed(kill('Blood'))).toHaveLength(2);
-    expect(b.killed(kill('Wolf'))).toHaveLength(0);
+    expect(b.killed(kill('Maw'))).toHaveLength(0);
     const leech = make();
     leech.take('blood-leech');
     for (let i = 0; i < 100; i++) leech.killed(kill('Blood'));
@@ -151,24 +151,24 @@ describe('RIPCORD build engine', () => {
     expect(b.offer('legendary', stages[8], makeRng(1))).toBeNull();
     for (let i = 0; i < 40; i++) {
       const fresh = make();
-      fresh.crackSeal('Storm');
+      fresh.crackSeal('Volt');
       const o = fresh.offer('legendary', stages[8], makeRng(i))!;
       expect(o.options.map((c) => c.id)).toContain('leave');
       expect(o.options).toHaveLength(2);
       expect(o.preselect).toBe(0);
-      expect([undefined, 'Storm']).toContain(o.options[0].family);
+      expect([undefined, 'Volt']).toContain(o.options[0].family);
       expect(o.options[0].id).not.toBe('hubcap-halo');
     }
     const ids = new Set(
       Array.from({ length: 80 }, (_, i) => {
         const fresh = make(undefined, ['archbishop-slain']);
-        fresh.crackSeal('Bell');
+        fresh.crackSeal('Siren');
         return fresh.offer('legendary', stages[8], makeRng(i))!.options[0].id;
       }),
     );
     expect(ids.has('hubcap-halo')).toBe(true);
     const leave = make();
-    leave.crackSeal('Wolf');
+    leave.crackSeal('Maw');
     leave.take('leave');
     expect(leave.view([]).tithes).toBe(3);
     expect(leave.offer('legendary', stages[8], makeRng(1))).toBeNull();
@@ -200,7 +200,7 @@ describe('RIPCORD build engine', () => {
           slots = [...slots];
           slots[i] = b.reroll(rng, slots, i);
           checkStrikes(b.rolled(slots[i], slots, i));
-        } else if (op < 0.7) checkStrikes(b.killed(kill(pick(['Wolf', 'Blood', 'Storm', 'Bell', 'blade', 'rip'] as const), rng() < 0.3)));
+        } else if (op < 0.7) checkStrikes(b.killed(kill(pick(['Maw', 'Blood', 'Volt', 'Siren', 'blade', 'rip'] as const), rng() < 0.3)));
         else if (op < 0.75) {
           const burn = b.sacrifice(slots);
           checkStrikes(burn.strikes);
@@ -226,7 +226,7 @@ describe('RIPCORD build engine', () => {
         } else {
           stage = pick(stages);
           b.enterStage(stage);
-          if (rng() < 0.3) b.crackSeal(pick(['Wolf', 'Blood', 'Storm', 'Bell'] as const));
+          if (rng() < 0.3) b.crackSeal(pick(['Maw', 'Blood', 'Volt', 'Siren'] as const));
         }
       }
       const view = b.view(slots);
@@ -255,10 +255,10 @@ describe('RIPCORD build engine', () => {
     const ceiling = make().killCeiling();
     const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, drafts: false } }).summary.kills);
     const strong = [
-      ['wolf-hunt', 'wolf-hunt', 'wolf-hunt', 'pack-lord', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
-      ['storm-fork', 'storm-fork', 'storm-fork', 'thunder-god', 'dynamo', 'glass-reliquary', 'black-mass', 'tithe-box'],
+      ['maw-hunt', 'maw-hunt', 'maw-hunt', 'pack-lord', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
+      ['volt-fork', 'volt-fork', 'volt-fork', 'thunder-god', 'dynamo', 'glass-reliquary', 'black-mass', 'tithe-box'],
       ['blood-jaws', 'blood-jaws', 'blood-jaws', 'red-tide', 'the-ninth-wound', 'glass-reliquary', 'gravedigger'],
-      ['bell-choir', 'bell-choir', 'bell-choir', 'sanctuary', 'belfry', 'glass-reliquary', 'requiem-engine', 'weathervane'],
+      ['siren-choir', 'siren-choir', 'siren-choir', 'sanctuary', 'belfry', 'glass-reliquary', 'requiem-engine', 'weathervane'],
     ];
     let best = 0;
     for (const build of strong)

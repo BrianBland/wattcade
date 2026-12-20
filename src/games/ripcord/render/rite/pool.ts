@@ -1,5 +1,5 @@
 // RIPCORD v3 Rite: light in the painter's one pixel style. Every glow the rite draws (a strike's foot, the kneel, a
-// hound, the moon's halo, a heavy contact, the Storm's sky) is the painter's pool (`paint/light.ts`): three flat bands
+// hound, the moon's halo, a heavy contact, the Volt's sky) is the painter's pool (`paint/light.ts`): three flat bands
 // whose seams are a 1–2 px ordered-dither fringe and whose rim dissolves into dither, baked at its final pixel size
 // and blitted 1:1. Never a smooth gradient or a flat disc, and the same recipe as the district's lamps, so the stage
 // has one kind of light. This module only caches them at Rite's sizes.
@@ -37,7 +37,7 @@ export function lightPool(col: string, R: number, ry = 1): Canvas | null {
 }
 
 /** A band of light W × H fading from `top` alpha at its top edge to `foot` at its foot, in the painter's flat fringed
- *  steps (`fadeV`): the Storm's lit sky (bright above), the lit underside of the cloud bank (bright below). */
+ *  steps (`fadeV`): the Volt's lit sky (bright above), the lit underside of the cloud bank (bright below). */
 export function lightField(col: string, W: number, H: number, top: number, foot = 0): Canvas | null {
   if (W < 1 || H < 1) return null;
   const a = Math.round(top * 20) / 20,

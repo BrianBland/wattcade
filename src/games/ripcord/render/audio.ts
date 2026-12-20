@@ -45,7 +45,7 @@ function roll(f: Effect): Note[] {
   const slot = Math.max(1, Math.min(4, Math.round(f.power)));
   const pitch = ROLL[slot - 1]!;
   const land: Note[] =
-    f.soul === 'Wolf'
+    f.soul === 'Maw'
       ? [
           {
             wave: 'sawtooth',
@@ -70,7 +70,7 @@ function roll(f: Effect): Note[] {
         ]
       : f.soul === 'Blood'
         ? [thud(95, 0.1, 0.16), { ...hiss(420, 0.07, 0.12, 0.01, 140, 2.5), filter: 'lowpass' }]
-        : f.soul === 'Storm'
+        : f.soul === 'Volt'
           ? [
               {
                 wave: 'square',
@@ -114,7 +114,7 @@ function spell(f: Effect): Note[] {
       ...toll(293.66, 0.07, 1.2, 0.07),
     ];
   switch (f.soul) {
-    case 'Wolf':
+    case 'Maw':
       return [
         {
           wave: 'sawtooth',
@@ -134,7 +134,7 @@ function spell(f: Effect): Note[] {
         thud(185, 0.11, 0.16, 0.02),
         { f: 520, to: 115, dur: 0.14, vol: 0.05 },
       ];
-    case 'Storm':
+    case 'Volt':
       return [
         hiss(6500, 0.15, 0.045, 0, 2400, 0.7),
         {

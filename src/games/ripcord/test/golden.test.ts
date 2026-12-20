@@ -25,6 +25,8 @@ import { scenarios } from '../scenarios';
 // - v3 Reels: rerolls spin before they count and the sacrifice fires after a jackpot spin-up. The five
 //   rides never press, so summaries, trainer commands and event hashes are all unchanged (only
 //   autopilot rides, which this file does not pin, see the delays).
+// - v4 soul rename (Wolf→Maw, Storm→Volt, Bell→Siren): soul strings in events and card names change, so every
+//   event hash and summary.build string was regenerated. Kills, scores and every mixer hash are unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

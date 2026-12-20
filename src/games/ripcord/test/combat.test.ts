@@ -100,7 +100,7 @@ function room(piece: SetPieceId, pace: Pace, len = 60, surge?: SurgeKind): Omit<
     district: 0,
     districtName: '',
     piece,
-    faction: 'Wolf',
+    faction: 'Maw',
     theme: piece,
     segments: surge ? [{ at: 0, len, pace, label: pace, surge }] : [{ at: 0, len, pace, label: pace }],
   };
@@ -124,7 +124,7 @@ function harness(rooms: Array<Omit<Stage, 'index' | 'start'>>, seed = 1) {
     say: () => {},
     emit: (type) => events.push({ t, type }),
   });
-  const frame: Frame = { hand: resolve(['Wolf', 'Blood', 'Storm', 'Bell']), slots: [], mods: [], burning: false, qualified: false };
+  const frame: Frame = { hand: resolve(['Maw', 'Blood', 'Volt', 'Siren']), slots: [], mods: [], burning: false, qualified: false };
   let rev = 0;
   return {
     combat,
@@ -175,10 +175,10 @@ describe('RIPCORD combat: module', () => {
     h.cue.on = false;
     h.combat.blade(10, h.cue, { ...frameOf(), burning: false });
     expect(knight.hp).toBe(5);
-    h.combat.apply([{ soul: 'Storm', power: 3, tags: [], source: 'pulse' }]);
-    expect(knight.hp).toBe(5); // Storm doesn't match a knight
-    h.combat.apply([{ soul: 'Bell', power: 1, tags: [], source: 'pulse' }]);
-    expect(knight.hp).toBe(3); // Bell does
+    h.combat.apply([{ soul: 'Volt', power: 3, tags: [], source: 'pulse' }]);
+    expect(knight.hp).toBe(5); // Volt doesn't match a knight
+    h.combat.apply([{ soul: 'Siren', power: 1, tags: [], source: 'pulse' }]);
+    expect(knight.hp).toBe(3); // Siren does
     h.cue.on = true;
     expect(h.combat.blade(1, h.cue, frameOf())).toHaveLength(1);
     expect(knight.hp).toBeLessThanOrEqual(0);
@@ -286,7 +286,7 @@ describe('RIPCORD combat: module', () => {
       h.cue.on = rng() < 0.6;
       h.cue.moving = rng() < 0.95;
       h.ride(2, 60 + rng() * 60);
-      if (rng() < 0.05) h.combat.apply([{ soul: (['Wolf', 'Blood', 'Storm', 'Bell'] as Soul[])[Math.floor(rng() * 4)], power: 2, tags: [], source: 'pulse' }]);
+      if (rng() < 0.05) h.combat.apply([{ soul: (['Maw', 'Blood', 'Volt', 'Siren'] as Soul[])[Math.floor(rng() * 4)], power: 2, tags: [], source: 'pulse' }]);
       if (rng() < 0.02) h.combat.release();
       expect(h.combat.enemies.length).toBeLessThanOrEqual(32);
       expect(h.combat.chain).toBeLessThanOrEqual(24);
@@ -303,7 +303,7 @@ describe('RIPCORD combat: module', () => {
 });
 
 function frameOf(): Frame {
-  return { hand: resolve(['Wolf', 'Blood', 'Storm', 'Bell']), slots: [], mods: [], burning: false, qualified: false };
+  return { hand: resolve(['Maw', 'Blood', 'Volt', 'Siren']), slots: [], mods: [], burning: false, qualified: false };
 }
 
 describe('RIPCORD combat: strike tags', () => {
@@ -317,7 +317,7 @@ describe('RIPCORD combat: strike tags', () => {
     const h = crowd();
     const before = new Map(foes(h).map((e) => [e.id, e.x]));
     expect(before.size).toBeGreaterThan(2);
-    h.combat.apply([{ soul: 'Bell', power: 0, tags: ['stun'], source: 'card' }]);
+    h.combat.apply([{ soul: 'Siren', power: 0, tags: ['stun'], source: 'card' }]);
     h.combat.step(DT, 0.2, 0, frameOf());
     for (const e of foes(h)) if (before.has(e.id)) expect(e.x).toBe(before.get(e.id));
     // Positive baseline: without the stun the same frame moves them.
@@ -328,15 +328,15 @@ describe('RIPCORD combat: strike tags', () => {
   });
   it('ally frees a bounded number of gold hounds', () => {
     const h = crowd();
-    h.combat.apply([{ soul: 'Bell', power: 0, tags: [], source: 'card' }]);
+    h.combat.apply([{ soul: 'Siren', power: 0, tags: [], source: 'card' }]);
     expect(h.combat.enemies.filter((e) => e.ally).length).toBe(0);
-    for (let i = 0; i < 6; i++) h.combat.apply([{ soul: 'Bell', power: 0, tags: ['ally'], source: 'card' }]);
+    for (let i = 0; i < 6; i++) h.combat.apply([{ soul: 'Siren', power: 0, tags: ['ally'], source: 'card' }]);
     expect(h.combat.enemies.filter((e) => e.ally).length).toBe(3);
   });
-  it('wide reaches two more foes for a Wolf maul', () => {
+  it('wide reaches two more foes for a Maw maul', () => {
     const touched = (tags: Strike['tags']) => {
       const h = crowd();
-      h.combat.apply([{ soul: 'Wolf', power: 0.2, tags: [...tags, 'stun'], source: 'card' }]);
+      h.combat.apply([{ soul: 'Maw', power: 0.2, tags: [...tags, 'stun'], source: 'card' }]);
       const held = foes(h).map((e) => [e.id, e.x] as const);
       h.combat.step(DT, 0.2, 0, frameOf());
       return foes(h).filter((e) => held.some(([id, x]) => id === e.id && x === e.x)).length;

@@ -181,10 +181,10 @@ const drawers: Array<[RegExp, Draw]> = [
   ],
 ];
 const families: Array<[RegExp, Soul]> = [
-  [/wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Wolf'],
+  [/maw|wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Maw'],
   [/blood|jaw|leech|red/, 'Blood'],
-  [/storm|dynamo|copper|fork|magnet|lightning/, 'Storm'],
-  [/bell|choir|sanctuary|echo|knell|requiem/, 'Bell'],
+  [/volt|storm|dynamo|copper|fork|magnet|lightning/, 'Volt'],
+  [/siren|bell|choir|sanctuary|echo|knell|requiem/, 'Siren'],
 ];
 
 /** The drawer for an IconId, or null to use the fallback. Exported for tests. */
@@ -219,7 +219,7 @@ export function drawBadge(
       rune(g, soul, 0, -1, 13);
       g.globalAlpha /= 0.55;
     }
-    g.fillStyle = soul ? ivory : colors.Wolf;
+    g.fillStyle = soul ? ivory : colors.Maw;
     g.font = '900 22px system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';

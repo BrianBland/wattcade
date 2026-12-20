@@ -49,8 +49,8 @@ describe('meta rules', () => {
   it('reads the legacy calibration record and names builds', () => {
     expect(readMeta({ k: 3 }).k).toBe(3);
     expect(readMeta({ k: 3 }).rides).toBe(0);
-    expect(buildName(['Copper'], { name: 'Triple', lead: 'Wolf' })).toBe('Electrified Pack');
-    expect(buildName([], { name: 'Quartet', lead: 'Bell' })).toBe('Absolute Choir');
+    expect(buildName(['Copper'], { name: 'Triple', lead: 'Maw' })).toBe('Electrified Pack');
+    expect(buildName([], { name: 'Quartet', lead: 'Siren' })).toBe('Absolute Choir');
   });
 });
 
@@ -119,9 +119,9 @@ describe('checkpoint', () => {
     expect(a.meta.ride!.awards.filter((k) => k === 'finished')).toHaveLength(1);
   }, 60_000);
 
-  it('a first ride opens on a Wolf pair and asks for the first reroll without blocking', () => {
+  it('a first ride opens on a Maw pair and asks for the first reroll without blocking', () => {
     const s = session({ minutes: 12, firstRide: true });
-    expect((s.sim.snapshot() as { slots: string[] }).slots.slice(0, 2)).toEqual(['Wolf', 'Wolf']);
+    expect((s.sim.snapshot() as { slots: string[] }).slots.slice(0, 2)).toEqual(['Maw', 'Maw']);
     s.step(30 * 30);
     expect(s.sim.hud!().cues?.[0]?.id).toBe('ripcord.first-reroll');
     expect(session({ minutes: 12 }).sim.hud!().cues).toBeUndefined();

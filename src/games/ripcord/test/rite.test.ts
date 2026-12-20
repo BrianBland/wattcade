@@ -190,7 +190,7 @@ describe('RIPCORD rite: the Afterimage flash-step', () => {
   it('one foe in view takes every cut, criss-crossing it and up over it', () => {
     const one = { ...frame, foes: [foe(1, 'monk', 3)] } as unknown as RiteFrame;
     const b = new Afterimage();
-    b.start(10, 'Wolf', 3, [{ id: 1, at: cutDeath(10, 0) }], () => {});
+    b.start(10, 'Maw', 3, [{ id: 1, at: cutDeath(10, 0) }], () => {});
     const spots = spotsOf(b, one);
     for (const h of spots) expect(clear(h, { x: 3, y: 0, kind: 'monk' })).toBe(true);
     expect(new Set(spots.map((h) => Math.sign(h.x - 3))).size).toBe(2);

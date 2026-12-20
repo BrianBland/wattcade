@@ -19,9 +19,9 @@ export type Trial = {
 // announced separately. Let the rider steer the preview, then lock the wager at the bell.
 export function trials(ctx: GameContext) {
   const num = ctx.tuning.num.bind(ctx.tuning);
-  const sprint = num('stormLiftRpm', 10, 6, 15, 1);
-  const steady = num('bellWindowRpm', 3, 2, 5, 1);
-  const wolf = num('wolfLiftRpm', 5, 3, 9, 1);
+  const sprint = num('voltLiftRpm', 10, 6, 15, 1);
+  const steady = num('sirenWindowRpm', 3, 2, 5, 1);
+  const wolf = num('mawLiftRpm', 5, 3, 9, 1);
   const blood = num('bloodPower', 1.05, 1, 1.12, 0.01);
   const cap = num('bonusMaxRpm', 108, 98, 120, 1);
   const hold = num('bonusHoldS', 6, 4, 7, 0.25);
@@ -40,12 +40,12 @@ export function trials(ctx: GameContext) {
         const erg = cue.erg;
         const rpm = cue.hooks.cadence;
         const low =
-          soul === 'Bell'
+          soul === 'Siren'
             ? rpm - steady()
             : soul === 'Blood' && !erg
               ? cue.low
-              : Math.min(cap(), rpm + (soul === 'Storm' ? sprint() : wolf()));
-        const high = soul === 'Bell' ? rpm + steady() : soul === 'Wolf' ? low + steady() * 2 : null;
+              : Math.min(cap(), rpm + (soul === 'Volt' ? sprint() : wolf()));
+        const high = soul === 'Siren' ? rpm + steady() : soul === 'Maw' ? low + steady() * 2 : null;
 
         trial = {
           soul,

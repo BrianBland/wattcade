@@ -1,10 +1,10 @@
 // RIPCORD v3 Rite: the four soul strikes, drawn inside the pixel stage against the real level and the real victims.
-//   Wolf  = 2–3 spectral hounds (Bestiary's hound as a solid soul-gold ghost, pale gold edge) running behind the
+//   Maw  = 2–3 spectral hounds (Bestiary's hound as a solid soul-gold ghost, pale gold edge) running behind the
 //           hero's plane into the foes and biting on the swing's contact.
-//   Storm = pixel lightning from above the frame onto each victim, a scorch on the platform and a lit sky band.
+//   Volt = pixel lightning from above the frame onto each victim, a scorch on the platform and a lit sky band.
 //   Blood = crystal spikes from the platform top under each real victim, sized to it; they impale and lift it, and
 //           break into shards when it dies, the hold runs out, or the hero runs into them.
-//   Bell  = a pixel shockwave ring from the halo that rattles the hanging bells and chains and stuns what it passes.
+//   Siren  = a pixel shockwave ring from the halo that rattles the hanging bells and chains and stuns what it passes.
 // Each scales with the strike's power (count, size, reach); a sacrifice's (power ≥ 5) is bigger still. Victims are the
 // hero's swing victims for this cast (Blade's planner: same soul, `hits` holds the cast) and die at its contact, so the
 // strike lands on the frame the blade does. State is per instance and render-side only.
@@ -15,12 +15,12 @@ import type { Kind } from '../../sim/types';
 import { beam, blit, bitmap, disc, dith, hasCanvas, line, makeCanvas, px, releaseCanvas, ring, type Bitmap, type Canvas } from './pix';
 import { S, clamp01, easeOut, floorAt, foeById, hash, liveFoes, rise, soulOf, step3, type Ctx, type G } from './ctx';
 
-export type Soul = 'Wolf' | 'Blood' | 'Storm' | 'Bell';
+export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 export type SpellFx = { id: number; at: number; soul: Soul; power: number };
 /** A victim this cast reaches: sim id, the render time it dies (or is struck), and where it was last seen. */
 export type Target = { id: number; at: number; x: number; y: number; dead: boolean; seen?: boolean };
 
-export const SPELL_LIFE: Record<Soul, number> = { Wolf: 1.25, Storm: 0.95, Blood: 1.15, Bell: 1.05 };
+export const SPELL_LIFE: Record<Soul, number> = { Maw: 1.25, Volt: 0.95, Blood: 1.15, Siren: 1.05 };
 export const lifeOf = (f: SpellFx) => SPELL_LIFE[f.soul] * (f.power >= 5 ? 1.35 : 1);
 
 /** Ghost-pack fallback hound (until Bestiary's cutouts load), facing +x. */
@@ -99,11 +99,11 @@ export abstract class Spell {
   }
 }
 
-// ---------------------------------------------------------------- Wolf
+// ---------------------------------------------------------------- Maw
 type Hound = { x0: number; v: number; born: number; y: number; vy: number; last: number; target: number; bit: boolean };
 /** Spectral hounds for a cast: 2, 3 from power 3 (a sacrifice's ghost pack is the Afterimage's). */
 export const houndsFor = (power: number) => (power >= 3 ? 3 : 2);
-export class WolfSpell extends Spell {
+export class MawSpell extends Spell {
   hounds: Hound[] = [];
   draw(c: Ctx, layer: 'back' | 'front') {
     this.track(c);
@@ -299,11 +299,11 @@ function ghost(src: CanvasImageSource, w: number, h: number): Canvas {
   return cv;
 }
 
-// ---------------------------------------------------------------- Storm
+// ---------------------------------------------------------------- Volt
 type Bolt = { at: number; x: number; y: number; top: number; seed: number; ground: boolean; id: number };
 /** A scorch mark left on a platform top (world). */
 export type Scorch = { x: number; y: number; w: number; at: number };
-export class StormSpell extends Spell {
+export class VoltSpell extends Spell {
   bolts: Bolt[] = [];
   constructor(
     f: SpellFx,
@@ -621,9 +621,9 @@ export class BloodSpell extends Spell {
   }
 }
 
-// ---------------------------------------------------------------- Bell
+// ---------------------------------------------------------------- Siren
 export const RING_SPEED = 15;
-export class BellSpell extends Spell {
+export class SirenSpell extends Spell {
   ox = 0;
   oy = 0;
   t0 = 0;
@@ -716,14 +716,14 @@ export class BellSpell extends Spell {
 export function makeSpell(f: SpellFx, scorch: (s: Scorch) => void): Spell {
   // (sacrifices build theirs in afterimage.ts with their victims named)
   switch (f.soul) {
-    case 'Wolf':
-      return new WolfSpell(f);
-    case 'Storm':
-      return new StormSpell(f, scorch);
+    case 'Maw':
+      return new MawSpell(f);
+    case 'Volt':
+      return new VoltSpell(f, scorch);
     case 'Blood':
       return new BloodSpell(f);
     default:
-      return new BellSpell(f);
+      return new SirenSpell(f);
   }
 }
 

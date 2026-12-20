@@ -130,7 +130,7 @@ export function progressLine(raw: unknown): string | null {
 }
 
 // ---------- build card name ----------
-const nouns: Record<Soul, string> = { Wolf: 'Pack', Blood: 'Feast', Storm: 'Tempest', Bell: 'Choir' };
+const nouns: Record<Soul, string> = { Maw: 'Pack', Blood: 'Feast', Volt: 'Tempest', Siren: 'Choir' };
 // Keyed by card name (the snapshot's `mods` lists every card; aspects and relics have none yet).
 const adjectives: Partial<Record<string, string>> = {
   Kennel: 'Kennelled',

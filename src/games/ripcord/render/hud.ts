@@ -105,14 +105,14 @@ export function oddsFromWheel(slots: readonly Soul[], wheel: readonly Soul[]): n
 const mutationText = (mod: string) =>
   ((build as unknown as { mutations?: Record<string, string> }).mutations ?? {})[mod] ?? '';
 const familyOf = (name: string): Soul | undefined =>
-  /wolf|fang|pack|moon|kennel|litter/i.test(name)
-    ? 'Wolf'
+  /maw|wolf|fang|pack|moon|kennel|litter/i.test(name)
+    ? 'Maw'
     : /blood|red|conductor/i.test(name)
       ? 'Blood'
-      : /storm|thunder|dynamo|copper|supercell/i.test(name)
-        ? 'Storm'
-        : /bell|choir|sanctuary/i.test(name)
-          ? 'Bell'
+      : /volt|storm|thunder|dynamo|copper|supercell/i.test(name)
+        ? 'Volt'
+        : /siren|bell|choir|sanctuary/i.test(name)
+          ? 'Siren'
           : undefined;
 
 /** The timeline the strip draws: the snapshot's own window, or today's fixed course. */
@@ -149,7 +149,7 @@ export function buildOf(s: HudState): BuildView {
     family: familyOf(name),
     kind: 'mutation' as const,
   }));
-  const teeth = { Wolf: 0, Blood: 0, Storm: 0, Bell: 0 };
+  const teeth = { Maw: 0, Blood: 0, Volt: 0, Siren: 0 };
   for (const v of L.wheel ?? []) teeth[v]++;
   return { cards, teeth, tithes: 0, odds: L.wheel ? oddsFromWheel(s.slots, L.wheel) : s.slots.map(() => 0) };
 }

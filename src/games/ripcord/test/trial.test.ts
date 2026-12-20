@@ -13,9 +13,9 @@ const stage = (room: number) => cathedralCourse.stages[room];
 const session = () =>
   createGameSession({ game, input: new InputHub(), profile: testProfile(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
 for (const [soul, erg, low, high, watts] of [
-  ['Wolf', false, 101, 107, 140],
-  ['Storm', false, 106, null, 140],
-  ['Bell', false, 93, 99, 140],
+  ['Maw', false, 101, 107, 140],
+  ['Volt', false, 106, null, 140],
+  ['Siren', false, 93, 99, 140],
   ['Blood', false, 88, null, 164],
   ['Blood', true, 101, null, 140],
 ] as const)

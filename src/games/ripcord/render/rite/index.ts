@@ -26,7 +26,7 @@ import { inkAtlas } from './inkAtlas';
 import { lightField, lightPool, releasePools } from './pool';
 import { skyAtlas } from './skyAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
-import { BellSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, StormSpell, type Scorch, type Soul, type Spell } from './spells';
+import { SirenSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, VoltSpell, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
 import { line, px } from './pix';
 
@@ -43,7 +43,7 @@ export type RiteState = {
 };
 type Death = { at: number; strike: Strike };
 
-const SOULS = new Set(['Wolf', 'Blood', 'Storm', 'Bell']);
+const SOULS = new Set(['Maw', 'Blood', 'Volt', 'Siren']);
 const KEEP = 3;
 
 export interface Rite {
@@ -121,7 +121,7 @@ export function createRite(): Rite {
 
   const kick = (x: number, y: number, t: number) => {
     let k = after.kick(x, y, t);
-    for (const sp of spells) if (sp instanceof BellSpell) k += sp.kick(x, y, t);
+    for (const sp of spells) if (sp instanceof SirenSpell) k += sp.kick(x, y, t);
     return k;
   };
   animKick.fn = kick;
@@ -472,10 +472,10 @@ export function createRite(): Rite {
         g.globalAlpha = (Math.ceil(Math.min(1, k) * 6) / 6) * (cx.m ? 1 : 0.6);
         g.drawImage(tex, sx - R, sy - R);
       }
-      // A Storm cast lights the sky band once (a stepped fade of storm light from the top, never a strobe per bolt);
+      // A Volt cast lights the sky band once (a stepped fade of storm light from the top, never a strobe per bolt);
       // none without motion.
       let f = 0;
-      for (const sp of spells) if (sp instanceof StormSpell) f = Math.max(f, sp.flash(cx.t) * cx.m);
+      for (const sp of spells) if (sp instanceof VoltSpell) f = Math.max(f, sp.flash(cx.t) * cx.m);
       if (f > 0.01) {
         const band = Math.round(cx.ph * 0.3);
         const tex = lightField('#75f5fa', cx.W, band, 0.3);

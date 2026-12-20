@@ -55,9 +55,9 @@ export const rise = (q: number) => (q < 0 ? 0 : Math.min(1, (Math.pow(3, (q + 1 
 export const step3 = (a: number) => (a > 0.7 ? 1 : a > 0.38 ? 0.66 : a > 0.05 ? 0.33 : 0);
 
 export const SOUL: Record<string, { c: string; hi: string; lo: string; deep: string }> = {
-  Wolf: { c: '#ffd576', hi: '#fff1ce', lo: '#c98a2c', deep: '#6a3e10' },
+  Maw: { c: '#ffd576', hi: '#fff1ce', lo: '#c98a2c', deep: '#6a3e10' },
   Blood: { c: '#ff4869', hi: '#ffc2cc', lo: '#b3122f', deep: '#5c0618' },
-  Storm: { c: '#75f5fa', hi: '#ffffff', lo: '#2f8fc4', deep: '#12305a' },
-  Bell: { c: '#dca4ff', hi: '#fff1ce', lo: '#8a5ac0', deep: '#3a2058' },
+  Volt: { c: '#75f5fa', hi: '#ffffff', lo: '#2f8fc4', deep: '#12305a' },
+  Siren: { c: '#dca4ff', hi: '#fff1ce', lo: '#8a5ac0', deep: '#3a2058' },
 };
-export const soulOf = (s: string | undefined) => SOUL[s ?? ''] ?? SOUL.Bell;
+export const soulOf = (s: string | undefined) => SOUL[s ?? ''] ?? SOUL.Siren;

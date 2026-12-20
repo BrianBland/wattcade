@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fineSize, fineView, fineOn } from './sprites';
+import { fineSize, fineView } from './sprites';
 import { stageSize, viewOf } from '../paint/stage';
-import { FINE_SPRITES } from './tune';
 
 describe('fine sprite layer (v6 seam)', () => {
   it('is one CSS px per fine px and k fine px per stage px', () => {
@@ -25,12 +24,5 @@ describe('fine sprite layer (v6 seam)', () => {
         expect(fy).toBeCloseTo(sy * 2, 9);
       }
     }
-  });
-  it('follows the tune flag unless the session overrides it', () => {
-    const gl = globalThis as { __ripcordFine?: boolean };
-    expect(fineOn()).toBe(FINE_SPRITES);
-    gl.__ripcordFine = !FINE_SPRITES;
-    expect(fineOn()).toBe(!FINE_SPRITES);
-    delete gl.__ripcordFine;
   });
 });

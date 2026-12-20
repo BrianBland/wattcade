@@ -34,10 +34,8 @@ export interface Painter {
   resize(stage: Stage): void;
   /** Everything behind the actors (sky, plates, level solids, back props). */
   back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], plate?: PlateHook): void;
-  /** Everything in front of the actors (foreground props, fog, lighting, colour grade). `part` (v6 sprite layer)
-   *  splits it: 'grade' grades the stage's own pixels only (call before the stage goes into the fine layer), 'over'
-   *  draws only the fog, weather and foreground (into the fine layer through a ×k transform, over the actors). */
-  front(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], part?: 'grade' | 'over'): void;
+  /** Everything in front of the actors (foreground props, fog, lighting, colour grade). */
+  front(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number]): void;
   /** A stage-shaped spotlight for presentation beats (Deck's reel tease): darken the whole stage by k (0..1) toward
    *  c (default black) except a dithered pixel pool of radius r around (x, y), all in stage px. Call after front(). */
   spot?(g: G, x: number, y: number, r: number, k: number, c?: string): void;
@@ -497,21 +495,12 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       void DEPTH;
       void playH;
     },
-    front(g, frame, _s, toScreen, part) {
+    front(g, frame, _s, toScreen) {
       if (!stage || !scene) return;
-      if (part !== 'over') snap(g, '__ripcordActors', frame, toScreen);
+      snap(g, '__ripcordActors', frame, toScreen);
       const v = viewFrom(stage, toScreen);
       const hi = !!hiOf(scene.set, scene.district);
-      if (part !== 'grade') atmos.draw(g, stage, v, scene, frame, visible, clock, m, !hi && !part);
-      if (part === 'over') return;
-      if (!hi && part === 'grade') {
-        g.globalCompositeOperation = 'soft-light';
-        g.globalAlpha = 0.14;
-        g.fillStyle = scene.look.grade;
-        g.fillRect(0, 0, stage.w, stage.h);
-        g.globalCompositeOperation = 'source-over';
-        g.globalAlpha = 1;
-      }
+      atmos.draw(g, stage, v, scene, frame, visible, clock, m, !hi);
       if (hi) {
         // the colour grade on the stage's own pixels only (its soft-light would wash the transparent sky; the hi-res
         // plates are graded offline): grade, then cut back to the alpha the stage had

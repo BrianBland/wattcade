@@ -201,9 +201,9 @@ export type RunFrame = {
 export type Stage = { w: number; h: number; px: number; insetBottom: number };
 
 /** The fine sprite layer (v6, Hero re-sprite seam): hero, foes and fx draw at 1 CSS px per art px (2 device px on an
- *  iPad) instead of the stage's `px`, with the same camera. The layer holds the stage upscaled nearest-neighbour (the
- *  level stays on the coarse grid), then the actors, then the painter's front (fog, weather, foreground), so depth is
- *  unchanged; present() blits it in the stage's place. Renderer-only (the context is a canvas). */
+ *  iPad) instead of the stage's `px`, with the same camera, straight onto the full-resolution canvas after the stage
+ *  (the level, fog, weather and foreground stay on the coarse grid behind them). `g` carries present's transform (1
+ *  unit = 1 stage px, with its shake, roll and zoom punch): draw relative to it, never `setTransform`. Renderer-only. */
 export type SpriteLayer = {
   g: CanvasRenderingContext2D;
   /** Fine art px per stage art px (the stage's `px`: one fine px is one CSS px). */
@@ -216,7 +216,7 @@ export type SpriteLayer = {
   /** World → fine px. The origin is k × the stage's snapped origin, so whole fine px never crawl against the level. */
   toScreen(x: number, y: number): [number, number];
   /** Draw at world (x, y): the context is translated to the whole fine px there (feet at the origin, y down), and
-   *  `draw` paints in fine art px (art built at `u`). `coarse`: scaled by k instead, so stage-density art (built at
+   *  `draw` paints in fine art px (art built at `u`). `coarse`: in stage px instead, so stage-density art (built at
    *  the stage's u) keeps its look while its position snaps to the fine grid. Bodies more than `margin` world units
    *  (default 6) off the layer's sides are skipped. Smoothing is off. */
   drawSprite(x: number, y: number, draw: (g: CanvasRenderingContext2D) => void, opts?: { coarse?: boolean; margin?: number }): void;

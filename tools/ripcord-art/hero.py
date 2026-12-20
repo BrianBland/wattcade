@@ -34,15 +34,15 @@ from key import chroma  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rig', 'art')
-MASTER = 110.0
+MASTER = 224.0
 # Supersampling for painted shapes (coverage → soft alpha the runtime box filter and alpha cut turn into hard edges).
 SS = 4
 # Rig lengths in hero heights (render/rig/heroPose.ts RIG must agree: test/heroArt.test.ts).
 RIG = {'thigh': 0.225, 'shin': 0.245, 'sole': 0.03, 'upper': 0.2, 'fore': 0.2, 'torso': 0.23, 'blade': 1.452, 'pommel': 0.141}
 # The head drawn larger than life: at 2-3 m on an iPad the skull mask and its eyes are the read.
-HEAD = 1.22
+HEAD = 1.14
 # Runtime u the cel bands are sized for (art px per unit).
-PALETTE_U = 48.0
+PALETTE_U = 100.0
 
 INK = '#120c18'
 # Cel ramps, dark to light, one per material; the ramps plus ink are the whole palette. Value structure: the bone mask
@@ -50,7 +50,7 @@ INK = '#120c18'
 # lining, the joints, the eyes); hazard orange and the soul glow belong to the sword.
 RAMPS = {
     'bone': ['#8a7a72', '#d2c6b6', '#f2eadc', '#fffcf4'],
-    'coat': ['#0b090d', '#19151b', '#29232a', '#3f363d'],
+    'coat': ['#100b0e', '#22191c', '#382b2d', '#594844'],
     'lining': ['#4a0612', '#8a1022', '#c81c32', '#f2404e'],
     'iron': ['#0d0d12', '#1d1c23', '#33313a', '#4f4c56'],
     'steel': ['#2a2831', '#4a4752', '#79747e', '#bab4b9'],
@@ -151,104 +151,155 @@ def coat_texture(src):
 
 
 def paint_body(src):
+    """v6: the canon at ~2x the art pixels (the fine sprite layer draws him ~100 art px tall): a peaked, ragged hood
+    with a crimson rim round a bone skull (brow, sockets with glowing red eyes, nasal notch, a row of teeth), a
+    charcoal greatcoat with a high collar, crimson lapel and lining, brass buttons, a harness and a hazard buckle,
+    sleeves ending in red skeletal hands, red skeletal cyber legs with iron pistons and claw feet (MJ 02/11)."""
     tex = coat_texture(src)
     parts = {}
 
-    # Head: pivot at the neck, facing +x. A peaked hood (darker toward the back), its crimson rim round a dark opening,
-    # the bone skull mask inside with two glowing red eyes (2 art px each at u 48: the read at 3 m).
+    # Head: pivot at the neck, facing +x.
     K = HEAD
-    p = Paint(-0.16 * K, -0.32 * K, 0.14 * K, 0.06 * K)
+    p = Paint(-0.17 * K, -0.33 * K, 0.15 * K, 0.07 * K)
     S = lambda pts: [(x * K, y * K) for x, y in pts]
-    hood = [(-0.11, 0.04), (-0.135, -0.04), (-0.145, -0.13), (-0.13, -0.21), (-0.09, -0.27), (-0.04, -0.305),
-            (0.01, -0.295), (0.055, -0.27), (0.09, -0.225), (0.112, -0.16), (0.12, -0.09), (0.11, -0.025),
-            (0.085, 0.025), (0.02, 0.05)]
-    p.poly(S(hood), 'coat', shade(base=1.9, k=7 / K, cy=-0.12 * K, tex=tex, tk=0.35))
-    p.ellipse(0.05 * K, -0.115 * K, 0.068 * K, 0.098 * K, 'lining', 1)
-    p.ellipse(0.056 * K, -0.112 * K, 0.056 * K, 0.086 * K, 'coat', 0)
-    # cranium, cheekbones, jaw
-    p.ellipse(0.058 * K, -0.128 * K, 0.05 * K, 0.05 * K, 'bone', shade(base=2.5, k=9 / K, cx=0.058 * K, cy=-0.128 * K))
-    p.poly(S([(0.018, -0.11), (0.1, -0.11), (0.094, -0.062), (0.074, -0.048), (0.04, -0.048), (0.024, -0.064)]), 'bone', shade(base=1.9, k=8 / K, cx=0.06 * K, cy=-0.08 * K))
-    p.line(S([(0.03, -0.068), (0.09, -0.068)]), 0.008 * K, 'coat', 0)
-    for x in (0.042, 0.056, 0.07, 0.084):
-        p.line(S([(x, -0.074), (x, -0.06)]), 0.005 * K, 'coat', 0)
-    p.poly(S([(0.06, -0.103), (0.068, -0.088), (0.053, -0.088)]), 'coat', 0)
-    # eye sockets: red with a hot core; the far eye a touch smaller and lower
-    p.ellipse(0.082 * K, -0.126 * K, 0.025 * K, 0.022 * K, 'eye', 1)
-    p.ellipse(0.085 * K, -0.127 * K, 0.01 * K, 0.009 * K, 'eye', 3)
-    p.ellipse(0.038 * K, -0.123 * K, 0.021 * K, 0.019 * K, 'eye', 1)
-    p.ellipse(0.042 * K, -0.124 * K, 0.008 * K, 0.008 * K, 'eye', 2)
-    parts['hood'] = p.part({'neck': (0.0, 0.0), 'tip': (-0.04 * K, -0.3 * K)})
+    hood = [(-0.112, 0.05), (-0.132, 0.0), (-0.148, -0.06), (-0.156, -0.13), (-0.142, -0.2), (-0.11, -0.255),
+            (-0.07, -0.29), (-0.035, -0.318), (-0.012, -0.31), (0.02, -0.29), (0.06, -0.262), (0.092, -0.22),
+            (0.114, -0.165), (0.124, -0.1), (0.118, -0.03), (0.098, 0.02), (0.06, 0.05), (0.0, 0.058)]
+    p.poly(S(hood), 'coat', shade(base=2.0, k=7 / K, cy=-0.13 * K, tex=tex, tk=0.28))
+    # ragged drape at the back of the hood and a seam over the crown
+    for x0, y0, x1, y1 in ((-0.148, -0.02, -0.17, 0.04), (-0.14, 0.02, -0.15, 0.07), (-0.12, 0.04, -0.118, 0.075)):
+        p.poly(S([(x0, y0 - 0.03), (x0 + 0.02, y0), (x1, y1)]), 'coat', 1)
+    p.line(S([(-0.03, -0.31), (-0.08, -0.22), (-0.11, -0.12), (-0.11, -0.02)]), 0.006 * K, 'coat', 0)
+    p.line(S([(-0.012, -0.305), (0.05, -0.262), (0.09, -0.21)]), 0.007 * K, 'coat', 3)
+    # crimson rim round the opening, then the shadowed hollow
+    p.ellipse(0.052 * K, -0.118 * K, 0.072 * K, 0.104 * K, 'lining', shade(base=2.4, k=10 / K, cx=0.05 * K, cy=-0.118 * K))
+    p.ellipse(0.058 * K, -0.114 * K, 0.06 * K, 0.092 * K, 'coat', 0)
+    # skull: cranium, brow ridge, cheekbones, upper jaw with a row of teeth, the lower jaw in shadow
+    p.ellipse(0.06 * K, -0.132 * K, 0.052 * K, 0.054 * K, 'bone', shade(base=2.6, k=11 / K, cx=0.06 * K, cy=-0.14 * K))
+    p.poly(S([(0.016, -0.118), (0.106, -0.118), (0.1, -0.07), (0.078, -0.054), (0.04, -0.054), (0.022, -0.07)]), 'bone', shade(base=2.0, k=9 / K, cx=0.06 * K, cy=-0.09 * K))
+    p.poly(S([(0.03, -0.062), (0.094, -0.062), (0.088, -0.034), (0.07, -0.026), (0.046, -0.026), (0.034, -0.036)]), 'bone', 1)
+    p.line(S([(0.028, -0.062), (0.096, -0.062)]), 0.006 * K, 'coat', 0)
+    for x in (0.04, 0.051, 0.062, 0.073, 0.084):
+        p.line(S([(x, -0.072), (x, -0.052)]), 0.004 * K, 'coat', 0)
+    p.line(S([(0.022, -0.152), (0.104, -0.152)]), 0.005 * K, 'bone', 3)
+    p.poly(S([(0.063, -0.104), (0.072, -0.084), (0.055, -0.084)]), 'coat', 0)
+    p.line(S([(0.034, -0.168), (0.052, -0.176)]), 0.004 * K, 'bone', 1)
+    # sockets glowing red, a hot core; the far eye a touch smaller and lower
+    p.ellipse(0.084 * K, -0.128 * K, 0.026 * K, 0.022 * K, 'coat', 0)
+    p.ellipse(0.085 * K, -0.128 * K, 0.019 * K, 0.016 * K, 'eye', 1)
+    p.ellipse(0.087 * K, -0.129 * K, 0.009 * K, 0.008 * K, 'eye', 3)
+    p.ellipse(0.04 * K, -0.125 * K, 0.021 * K, 0.019 * K, 'coat', 0)
+    p.ellipse(0.042 * K, -0.125 * K, 0.015 * K, 0.013 * K, 'eye', 1)
+    p.ellipse(0.044 * K, -0.126 * K, 0.007 * K, 0.006 * K, 'eye', 2)
+    parts['hood'] = p.part({'neck': (0.0, 0.0), 'tip': (-0.035 * K, -0.31 * K)})
 
-    # Torso (coat from the hip to a high collar): pivot at the hip, the neck above it. The coat hangs open at the front
-    # over a dark harness, its crimson lapel running down the opening; a belt with a small hazard buckle.
+    # Torso (coat from the hip to a high collar): pivot at the hip, the neck above it.
     t = RIG['torso']
-    p = Paint(-0.13, -t - 0.06, 0.13, 0.1)
-    coat = [(-0.09, 0.09), (-0.1, -0.02), (-0.108, -0.12), (-0.1, -0.2), (-0.07, -t - 0.025), (-0.02, -t - 0.045),
-            (0.03, -t - 0.03), (0.075, -t + 0.01), (0.1, -t + 0.06), (0.098, -0.1), (0.088, 0.0), (0.095, 0.09)]
-    p.poly(coat, 'coat', shade(base=1.7, k=6, cy=-0.1, tex=tex, tk=0.45))
-    p.poly([(0.028, -t + 0.005), (0.07, -t + 0.03), (0.082, -0.08), (0.07, 0.03), (0.038, 0.04)], 'iron', shade(base=1.4, k=5, cx=0.05, cy=-0.1))
-    for y0 in (-0.17, -0.11):
-        p.line([(0.034, y0), (0.08, y0 - 0.035)], 0.012, 'iron', 3)
-    p.line([(0.03, -t + 0.0), (0.034, 0.05)], 0.018, 'lining', shade(base=2.3, k=4))
-    p.poly([(-0.02, -t - 0.04), (0.03, -t - 0.026), (0.03, -t + 0.03)], 'lining', 1)
-    p.line([(-0.1, 0.002), (0.09, 0.002)], 0.026, 'iron', 1)
-    p.line([(0.052, -0.004), (0.068, -0.004)], 0.022, 'hazard', 2)
-    for y0 in (-0.16, -0.1):
-        p.ellipse(0.006, y0, 0.008, 0.008, 'bone', 1)
+    p = Paint(-0.14, -t - 0.08, 0.14, 0.11)
+    coat = [(-0.094, 0.1), (-0.104, -0.02), (-0.112, -0.12), (-0.106, -0.2), (-0.08, -t - 0.03), (-0.04, -t - 0.06),
+            (0.0, -t - 0.07), (0.04, -t - 0.045), (0.08, -t + 0.0), (0.104, -t + 0.06), (0.104, -0.1), (0.094, 0.0), (0.1, 0.1)]
+    p.poly(coat, 'coat', shade(base=1.8, k=6, cy=-0.1, tex=tex, tk=0.28))
+    # popped collar at the back of the neck (lining inside)
+    p.poly([(-0.07, -t - 0.02), (-0.05, -t - 0.075), (-0.01, -t - 0.08), (0.0, -t - 0.04)], 'lining', 1)
+    p.poly([(-0.06, -t - 0.01), (-0.04, -t - 0.07), (-0.02, -t - 0.07), (-0.02, -t - 0.02)], 'coat', 2)
+    # the open front: grey shirt, a red sash across it, harness straps with steel buckles
+    p.poly([(0.026, -t + 0.0), (0.074, -t + 0.025), (0.088, -0.08), (0.076, 0.03), (0.036, 0.042)], 'steel', shade(base=0.9, k=5, cx=0.05, cy=-0.1))
+    p.line([(0.032, -t + 0.02), (0.08, -0.12)], 0.016, 'lining', 2)
+    p.line([(0.036, -0.15), (0.084, -0.09)], 0.01, 'lining', 1)
+    for y0 in (-0.17, -0.1):
+        p.line([(0.03, y0), (0.084, y0 - 0.03)], 0.012, 'iron', 2)
+        p.ellipse(0.06, y0 - 0.016, 0.008, 0.007, 'steel', 3)
+    # crimson lapel down the opening
+    p.line([(0.028, -t - 0.01), (0.03, 0.06)], 0.02, 'lining', shade(base=2.5, k=5))
+    p.poly([(-0.02, -t - 0.05), (0.034, -t - 0.03), (0.032, -t + 0.04)], 'lining', 2)
+    # belt with a hazard buckle and a pouch
+    p.line([(-0.104, 0.004), (0.094, 0.004)], 0.03, 'iron', 1)
+    p.line([(-0.104, -0.008), (0.094, -0.008)], 0.005, 'iron', 3)
+    p.poly([(0.05, -0.012), (0.074, -0.012), (0.074, 0.02), (0.05, 0.02)], 'hazard', 2)
+    p.poly([(0.056, -0.006), (0.068, -0.006), (0.068, 0.014), (0.056, 0.014)], 'hazard', 0)
+    p.poly([(-0.07, 0.012), (-0.034, 0.012), (-0.036, 0.05), (-0.068, 0.05)], 'iron', 2)
+    # brass buttons (two rows) and a breast-pocket flap
+    for x0, y0 in ((0.0, -0.17), (0.002, -0.11), (0.004, -0.05), (-0.05, -0.17), (-0.05, -0.11)):
+        p.ellipse(x0, y0, 0.009, 0.009, 'hazard', 3)
+        p.ellipse(x0 + 0.002, y0 + 0.002, 0.004, 0.004, 'hazard', 1)
+    p.poly([(-0.08, -0.2), (-0.03, -0.2), (-0.034, -0.18), (-0.078, -0.18)], 'coat', 3)
+    p.line([(-0.09, -0.06), (-0.086, 0.09)], 0.006, 'coat', 0)
     parts['torso'] = p.part({'neck': (0.0, -t), 'hip': (0.0, 0.0)})
 
-    # Coat tails on the cape ropes (heroSecondary): an upper back panel from the shoulder blades and a lower one with a
-    # torn hem. The runtime also draws them in the lining (shade 2) as the coat's red inside.
+    # Coat tails on the cape ropes (heroSecondary): an upper back panel and a lower one with a ragged hem. The runtime
+    # also draws them in the lining (shade 2): the coat's red inside, the big read of MJ 02/11.
     def tail(name, length, w0, w1, torn, seed):
         rng = np.random.default_rng(seed)
-        p = Paint(-w1 * 0.7, -0.02, w1 * 0.7, length + 0.08)
+        p = Paint(-w1 * 0.75, -0.02, w1 * 0.75, length + 0.1)
         pts = [(-w0 / 2, 0.0), (w0 / 2, 0.0), (w1 / 2, length)]
-        if torn:
-            n = 9
-            for i in range(1, n):
-                x = w1 / 2 - w1 * i / n
-                pts.append((x, length + (rng.uniform(0.02, 0.075) if i % 2 else rng.uniform(-0.03, 0.0))))
+        n = 13 if torn else 5
+        for i in range(1, n):
+            x = w1 / 2 - w1 * i / n
+            if torn:
+                pts.append((x, length + (rng.uniform(0.03, 0.09) if i % 2 else rng.uniform(-0.04, 0.0))))
+            else:
+                pts.append((x, length + rng.uniform(-0.01, 0.02)))
         pts.append((-w1 / 2, length))
-        p.poly(pts, 'coat', shade(base=1.6, k=5, cy=length / 2, tex=tex, tk=0.5))
-        # a seam down the panel
-        p.line([(0.0, 0.03), (w1 * 0.08, length * 0.9)], 0.008, 'coat', 0)
+        p.poly(pts, 'coat', shade(base=1.7, k=5, cy=length / 2, tex=tex, tk=0.28))
+        # seams and fold lines down the panel, a rivet row near the top
+        p.line([(0.0, 0.03), (w1 * 0.08, length * 0.92)], 0.007, 'coat', 0)
+        p.line([(-w0 * 0.3, 0.05), (-w1 * 0.32, length * 0.85)], 0.005, 'coat', 0)
+        p.line([(w0 * 0.3, 0.05), (w1 * 0.3, length * 0.8)], 0.005, 'coat', 3)
+        for x in (-w0 * 0.3, 0.0, w0 * 0.3):
+            p.ellipse(x, 0.03, 0.006, 0.006, 'iron', 3)
         return p.part({'root': (0.0, 0.02), 'end': (0.0, length)})
-    parts['tailA'] = tail('tailA', 0.42, 0.13, 0.17, False, 3)
-    parts['tailB'] = tail('tailB', 0.44, 0.16, 0.22, True, 7)
+    parts['tailA'] = tail('tailA', 0.44, 0.14, 0.19, False, 3)
+    parts['tailB'] = tail('tailB', 0.47, 0.17, 0.24, True, 7)
 
-    # Arms: a coat sleeve (upper), the forearm sleeve flaring to a crimson cuff, a red skeletal hand past the wrist.
+    # Arms: a sleeve with a shoulder cap and fold lines; the forearm sleeve flaring to a crimson cuff; a red skeletal
+    # hand past the wrist (carpals, four segmented fingers, a thumb).
     u, f = RIG['upper'], RIG['fore']
-    p = Paint(-0.06, -0.04, 0.06, u + 0.04)
-    p.poly([(-0.045, -0.01), (0.045, -0.01), (0.04, u + 0.02), (-0.036, u + 0.02)], 'coat', shade(base=1.7, k=6, cy=u / 2, tex=tex, tk=0.4))
-    p.ellipse(0.0, 0.0, 0.048, 0.034, 'coat', 2)
+    p = Paint(-0.065, -0.05, 0.065, u + 0.04)
+    p.poly([(-0.047, -0.012), (0.047, -0.012), (0.042, u + 0.02), (-0.038, u + 0.02)], 'coat', shade(base=1.8, k=6, cy=u / 2, tex=tex, tk=0.28))
+    p.ellipse(0.0, 0.0, 0.05, 0.036, 'coat', 2)
+    p.line([(-0.03, 0.03), (-0.024, u - 0.03)], 0.005, 'coat', 0)
+    p.line([(0.02, 0.07), (0.03, 0.11)], 0.005, 'coat', 0)
+    p.ellipse(0.018, 0.0, 0.007, 0.007, 'hazard', 3)
     parts['armU'] = p.part({'a': (0.0, 0.0), 'b': (0.0, u)})
-    p = Paint(-0.07, -0.03, 0.07, f + 0.1)
-    p.poly([(-0.036, -0.01), (0.036, -0.01), (0.048, f - 0.02), (-0.046, f - 0.02)], 'coat', shade(base=1.6, k=6, cy=f / 2, tex=tex, tk=0.4))
-    p.poly([(-0.05, f - 0.05), (0.05, f - 0.05), (0.052, f - 0.012), (-0.052, f - 0.012)], 'lining', shade(base=1.9, k=5, cy=f - 0.03))
-    # hand: palm block, knuckles, curled fingers (red bone with pale highlights)
-    p.poly([(-0.026, f - 0.015), (0.026, f - 0.015), (0.03, f + 0.035), (-0.022, f + 0.04)], 'lining', 2)
-    for i, x in enumerate((-0.016, -0.004, 0.008, 0.02)):
-        p.line([(x, f + 0.03), (x + 0.004, f + 0.062)], 0.009, 'lining', 1 + i % 2)
-        p.ellipse(x, f + 0.03, 0.006, 0.006, 'bone', 2)
-    p.line([(0.026, f + 0.005), (0.038, f + 0.04)], 0.009, 'lining', 2)
+    p = Paint(-0.075, -0.035, 0.075, f + 0.105)
+    p.poly([(-0.037, -0.01), (0.037, -0.01), (0.05, f - 0.02), (-0.048, f - 0.02)], 'coat', shade(base=1.7, k=6, cy=f / 2, tex=tex, tk=0.28))
+    p.line([(-0.02, 0.04), (-0.03, f - 0.05)], 0.005, 'coat', 0)
+    p.poly([(-0.052, f - 0.055), (0.052, f - 0.055), (0.054, f - 0.012), (-0.054, f - 0.012)], 'lining', shade(base=2.0, k=6, cy=f - 0.03))
+    p.line([(-0.052, f - 0.05), (0.052, f - 0.05)], 0.004, 'lining', 3)
+    # hand: carpal block, knuckles, segmented fingers, a thumb
+    p.poly([(-0.024, f - 0.014), (0.024, f - 0.014), (0.028, f + 0.026), (-0.02, f + 0.03)], 'lining', 2)
+    for i, x in enumerate((-0.016, -0.005, 0.006, 0.017)):
+        p.line([(x, f + 0.026), (x + 0.002, f + 0.046)], 0.0075, 'lining', 2)
+        p.line([(x + 0.002, f + 0.048), (x + 0.004, f + 0.066)], 0.0065, 'lining', 1)
+        p.ellipse(x, f + 0.027, 0.005, 0.005, 'bone', 2)
+        p.ellipse(x + 0.002, f + 0.047, 0.0035, 0.0035, 'bone', 1)
+    p.line([(0.024, f + 0.004), (0.036, f + 0.026), (0.04, f + 0.044)], 0.008, 'lining', 2)
     parts['armF'] = p.part({'a': (0.0, 0.0), 'b': (0.0, f)})
 
-    # Legs: skeletal cyber struts. Thigh: an iron strut with a steel piston beside it and a red hip joint. Shin: a red
-    # knee, a thin strut, a red ankle and a claw foot (two toes forward, a heel spur) whose sole sits `sole` below.
+    # Legs: red skeletal cyber legs. Thigh: a red bone with an iron piston beside it, an iron hip joint with a red core.
+    # Shin: an iron knee cap over a red joint, a red bone with a steel rod, a red ankle and an iron claw foot (two toes
+    # forward with red tips, a heel spur) whose sole sits `sole` below.
     th, sh, so = RIG['thigh'], RIG['shin'], RIG['sole']
-    p = Paint(-0.05, -0.04, 0.05, th + 0.04)
-    p.line([(0.0, 0.0), (0.0, th)], 0.036, 'iron', shade(base=1.6, k=8))
-    p.line([(0.018, 0.04), (0.016, th - 0.04)], 0.012, 'steel', 2)
-    p.ellipse(0.0, 0.0, 0.03, 0.03, 'lining', shade(base=2.0, k=14))
+    p = Paint(-0.055, -0.045, 0.055, th + 0.045)
+    p.line([(0.0, 0.0), (0.0, th)], 0.026, 'lining', shade(base=1.8, k=9))
+    p.line([(0.006, 0.02), (0.006, th - 0.02)], 0.006, 'lining', 3)
+    p.line([(-0.02, 0.035), (-0.018, th - 0.05)], 0.012, 'iron', 2)
+    p.line([(-0.019, 0.045), (-0.018, th - 0.07)], 0.004, 'steel', 3)
+    p.ellipse(0.0, 0.0, 0.032, 0.032, 'iron', shade(base=1.6, k=14))
+    p.ellipse(0.0, 0.0, 0.016, 0.016, 'lining', 3)
     parts['legU'] = p.part({'a': (0.0, 0.0), 'b': (0.0, th)})
-    p = Paint(-0.08, -0.04, 0.13, sh + so + 0.02)
-    p.line([(0.0, 0.0), (0.004, sh)], 0.028, 'iron', shade(base=1.6, k=8))
-    p.line([(-0.012, 0.03), (-0.01, sh - 0.05)], 0.008, 'steel', 1)
+    p = Paint(-0.085, -0.045, 0.14, sh + so + 0.025)
+    p.line([(0.0, 0.0), (0.004, sh)], 0.022, 'lining', shade(base=1.8, k=9))
+    p.line([(0.006, 0.02), (0.009, sh - 0.02)], 0.005, 'lining', 3)
+    p.line([(0.018, 0.04), (0.02, sh - 0.05)], 0.008, 'steel', 1)
     p.ellipse(0.0, 0.0, 0.03, 0.03, 'lining', shade(base=2.0, k=14))
-    p.ellipse(0.004, sh, 0.022, 0.022, 'lining', 2)
-    p.poly([(-0.01, sh), (0.03, sh + 0.004), (0.1, sh + so - 0.004), (0.104, sh + so), (0.03, sh + so), (-0.02, sh + so - 0.002)], 'iron', shade(base=1.6, k=10, cy=sh))
-    p.poly([(0.06, sh + so - 0.012), (0.115, sh + so - 0.004), (0.11, sh + so + 0.004), (0.06, sh + so)], 'lining', 1)
-    p.poly([(-0.012, sh + 0.006), (-0.05, sh + so), (-0.02, sh + so)], 'iron', 1)
+    p.poly([(-0.01, -0.03), (0.032, -0.022), (0.03, 0.02), (0.006, 0.026)], 'iron', shade(base=1.8, k=12))
+    p.ellipse(0.004, sh, 0.02, 0.02, 'lining', 2)
+    p.ellipse(0.004, sh, 0.008, 0.008, 'iron', 3)
+    p.poly([(-0.012, sh), (0.03, sh + 0.004), (0.1, sh + so - 0.006), (0.106, sh + so), (0.03, sh + so), (-0.022, sh + so - 0.002)], 'iron', shade(base=1.7, k=12, cy=sh))
+    p.poly([(0.064, sh + so - 0.014), (0.122, sh + so - 0.005), (0.116, sh + so + 0.004), (0.064, sh + so)], 'lining', 2)
+    p.poly([(0.03, sh + so - 0.01), (0.07, sh + so - 0.004), (0.066, sh + so + 0.004), (0.03, sh + so)], 'lining', 1)
+    p.poly([(-0.014, sh + 0.006), (-0.054, sh + so + 0.002), (-0.022, sh + so)], 'iron', 2)
     parts['legL'] = p.part({'a': (0.0, 0.0), 'b': (0.004, sh)})
     return parts
 

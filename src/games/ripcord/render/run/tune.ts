@@ -85,6 +85,3 @@ export const FODDER = true;
  *  motion (both × motionScale). */
 export const TEASE_SLOW = 0.6;
 export const TEASE_PUSH = 0.06;
-/** v6 sprite layer: the hero, foes and fx draw on the fine layer (1 CSS px per art px, run/sprites.ts) instead of the
- *  PX stage. Off until the re-sprite lands; `?fine=1` (or `globalThis.__ripcordFine = true`) turns it on to test. */
-export const FINE_SPRITES = false;

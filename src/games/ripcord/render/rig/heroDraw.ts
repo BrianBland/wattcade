@@ -18,7 +18,7 @@ type G = CanvasRenderingContext2D;
 export const rigOptions: {
   motion: number;
   light: [number, number];
-  rim: [number, number, number];
+  rim: readonly [number, number, number];
   /** The deck's soul tease (the name is the v3 halo's): the blade's glow and its bright bevel lean toward `c` by `k`
    *  (0..1), so a crawling reel shows on the sword. */
   haloTint: { c: readonly [number, number, number]; k: number } | null;
@@ -365,40 +365,64 @@ const DARK = new Set<Mat | undefined>(['coat', 'iron', 'lining']);
 /** The hood's id (its bone mask keeps its pale value: no rim, the brightest thing on him). */
 const HOOD_ID = 11;
 
-/** Outline the silhouette in ink and rim-light it: a tight warm edge light from the key, never a glow disc behind him.
+/** At or above this many art px per hero height (the v6 fine sprite layer) the rim runs three pixels deep and the
+ *  outline on his lit side takes the rim colour (a light edge that holds him against a busy, dark city). */
+const FINE_U = 72;
+/** The rim light by district (v6, review #9): the complement of the district's key, so he never melts into it. */
+const RIM: Record<string, readonly [number, number, number]> = {
+  bellyard: [255, 196, 104],
+  kennel: [255, 178, 96],
+  market: [116, 236, 228],
+  foundry: [128, 222, 255],
+  ossuary: [150, 232, 214],
+  cathedral: [255, 222, 150],
+  daybreak: [255, 204, 128],
+};
+export const heroRimFor = (district: string): readonly [number, number, number] => RIM[district] ?? RIM.bellyard;
+
+/** Outline the silhouette in ink and rim-light it: a tight edge light from the key, never a glow disc behind him.
  *  Glowing blade pixels are outlined in their soul's deep colour (`glowEdge`), so the lit blade reads at 3 m. */
-function finish(glowEdge: number) {
+function finish(glowEdge: number, u: number) {
   const [lx, ly] = rigOptions.light;
   const rdx = Math.sign(Math.round(lx * 1.4)),
     rdy = Math.sign(Math.round(ly * 1.4));
   const rim = rigOptions.rim;
+  const fine = u >= FINE_U;
+  const deep = fine ? 3 : 2;
   const W = BW,
     H = BH;
+  const step = rdy * W + rdx;
   const open = (j: number) => !buf[j] || ids[j] >= SMEAR_ID;
   const mix = (c: number, t: readonly number[], k: number) =>
     pack(((c & 255) * (1 - k) + t[0] * k) | 0, (((c >> 8) & 255) * (1 - k) + t[1] * k) | 0, (((c >> 16) & 255) * (1 - k) + t[2] * k) | 0);
-  // Rim: lit edges warm toward the key (the dark coat, iron and lining two pixels deep, so the near-black body keeps
+  // Rim: lit edges warm toward the key (the dark coat, iron and lining `deep` pixels deep, so the near-black body keeps
   // an edge on a dark stage); the coat's shadow edge catches a crimson bounce, other shadow edges darken a touch.
-  for (let y = 2; y < H - 2; y++)
-    for (let x = 2; x < W - 2; x++) {
+  const RIM_K = fine ? [0, 0.62, 0.34, 0.16] : [0, 0.58, 0.22, 0];
+  for (let y = 3; y < H - 3; y++)
+    for (let x = 3; x < W - 3; x++) {
       const i = y * W + x;
       const c = buf[i];
       if (!c || ids[i] >= SMEAR_ID || ids[i] === GLOW_ID) continue;
       const m = MAT.get(c);
       if (m === 'eye' || m === 'glow' || (ids[i] === HOOD_ID && m === 'bone')) continue;
-      const lit = open(i + rdy * W + rdx);
-      const lit2 = !lit && open(i + 2 * (rdy * W + rdx));
-      const dark = !buf[i - rdy * W - rdx];
-      if (!lit && !lit2 && !dark) continue;
-      if (lit) buf[i] = mix(c, rim, DARK.has(m) ? 0.58 : 0.45);
-      else if (lit2) {
-        if (m === 'coat') buf[i] = mix(c, rim, 0.22);
+      let d = 0;
+      for (let j = 1; j <= deep; j++)
+        if (open(i + j * step)) {
+          d = j;
+          break;
+        }
+      const dark = !buf[i - step];
+      if (!d && !dark) continue;
+      if (d === 1) buf[i] = mix(c, rim, DARK.has(m) ? RIM_K[1] : 0.45);
+      else if (d > 1) {
+        if (DARK.has(m) && (m === 'coat' || fine)) buf[i] = mix(c, rim, RIM_K[d]);
       } else if (m === 'coat') buf[i] = mix(c, BOUNCE, 0.42);
       else if (m !== 'lining') buf[i] = pack(((c & 255) * 0.72) | 0, (((c >> 8) & 255) * 0.68) | 0, (((c >> 16) & 255) * 0.78) | 0);
     }
   // Outline (written to a second pass so it never thickens itself): ink round everything but the smear and the form's
-  // overlay; the soul's deep colour next to glowing blade pixels.
-  const mark = ids; // reuse: 255 = outline, 253 = glowing outline
+  // overlay; the soul's deep colour next to glowing blade pixels; on the fine layer, the rim colour on his lit side.
+  const mark = ids; // reuse: 255 = outline, 253 = glowing outline, 252 = lit outline
+  const edge = mix(pack(rim[0], rim[1], rim[2]), [255, 250, 236], 0.25);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -410,11 +434,13 @@ function finish(glowEdge: number) {
         d = y < H - 1 && solid(i + W);
       if (!(l || r || u || d)) continue;
       const g = (l && ids[i - 1] === GLOW_ID) || (r && ids[i + 1] === GLOW_ID) || (u && ids[i - W] === GLOW_ID) || (d && ids[i + W] === GLOW_ID);
-      mark[i] = g ? 253 : 254;
+      // lit side: the body lies away from the key (light up-left → body to the right of or below this pixel)
+      const lit = fine && ((rdx < 0 ? r : rdx > 0 ? l : false) || (rdy < 0 ? d : rdy > 0 ? u : false));
+      mark[i] = g ? 253 : lit ? 252 : 254;
     }
   for (let i = 0; i < W * H; i++)
-    if (mark[i] >= 253 && mark[i] < 255) {
-      buf[i] = mark[i] === 253 ? glowEdge : INK;
+    if (mark[i] >= 252 && mark[i] < 255) {
+      buf[i] = mark[i] === 253 ? glowEdge : mark[i] === 252 ? edge : INK;
       mark[i] = 255;
     }
 }
@@ -446,6 +472,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     const p = sk.pose;
     sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, 0, sk.face);
   }
+  // (a landed blow throws him back without turning him round)
   const face = (hero.vx < -1 ? -1 : 1) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
@@ -628,7 +655,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
       sec.burst(wx, wy, motion > 0 ? 3 : 1, -Math.PI / 2, Math.PI * 1.6, 3.2, pack(c[0], c[1], c[2]), 0.32);
     }
   }
-  finish(blade.outline(sec.shown, tease));
+  finish(blade.outline(sec.shown, tease), u);
   feet = [hero.x, hero.y];
   {
     const [gx, gy] = HeroSecondary.world(hero, face, sk.grip);

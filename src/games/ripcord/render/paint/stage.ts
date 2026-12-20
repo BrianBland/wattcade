@@ -81,8 +81,9 @@ export function viewFrom(s: Stage, toScreen: (x: number, y: number) => [number, 
 
 export type StageLayers = {
   under?: (g: CanvasRenderingContext2D) => void;
-  /** v6 sprite layer: blit this canvas (the stage upscaled k× with the fine sprites over it) in the buffer's place. */
-  top?: HTMLCanvasElement;
+  /** v6 sprite layer: drawn at the target's full resolution after the stage, in the same shake, roll and zoom, with a
+   *  transform mapping 1 unit to 1 stage art px (the actors at 1 CSS px per art px: run/sprites.ts). */
+  over?: (g: CanvasRenderingContext2D) => void;
 };
 
 export interface PixelStage {
@@ -156,7 +157,14 @@ export function createPixelStage(): PixelStage {
         target.restore();
       }
       target.imageSmoothingEnabled = false;
-      target.drawImage(layers?.top ?? canvas, 0, 0, dw * k, dh * k);
+      target.drawImage(canvas, 0, 0, dw * k, dh * k);
+      if (layers?.over) {
+        target.save();
+        target.scale(stage.px * k, stage.px * k);
+        target.imageSmoothingEnabled = false;
+        layers.over(target);
+        target.restore();
+      }
       target.restore();
       target.imageSmoothingEnabled = smooth;
     },

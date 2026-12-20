@@ -9,6 +9,9 @@ import type { BossId, Pace, Segment, Stage } from './types';
 
 export type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
 export type Scar = { boss: BossId; mark: string };
+/** A boss attack the renderer stages: wind-up from `at`, the slam at `hit`, a punish window until `end`. */
+export type AttackKind = 'stomp' | 'barrage' | 'sweep' | 'whip' | 'loose' | 'slag' | 'grab' | 'summon';
+export type BossAttack = { kind: AttackKind; n: number; at: number; hit: number; end: number };
 export type BossView = {
   id: BossId;
   phase: BossPhase;
@@ -34,6 +37,8 @@ export type BossView = {
   sealWon: boolean;
   verb: string;
   scars: readonly string[];
+  /** The current attack (until its punish window closes), null between attacks. */
+  attack?: BossAttack | null;
 };
 export type BossInput = {
   t: number;
@@ -49,7 +54,8 @@ export type BossInput = {
   /** The stage surge was earned (game's `qualified`). */
   qualified: boolean;
 };
-export type BossEvent = { type: string; say?: string; data: Record<string, string | number | boolean> };
+/** `quiet` events stay in the sim (game.ts reads them) and are not emitted to the session. */
+export type BossEvent = { type: string; say?: string; quiet?: boolean; data: Record<string, string | number | boolean> };
 type Num = (k: string, d: number, lo: number, hi: number, step: number) => () => number;
 
 const order: Record<BossPhase, number> = { approach: 0, knees: 1, nave: 2, organ: 3, chase: 4, first: 0, second: 1, slain: 9, fled: 9 };
@@ -86,6 +92,15 @@ const archVerb: Record<string, string> = {
   chase: 'Killing blow',
 };
 
+/** Each boss's attack rotation: the first phase, then a faster second phase (elites' second, the War Temple from the organ on). */
+const ATTACKS: Record<BossId, readonly [first: readonly AttackKind[], second: readonly AttackKind[]]> = {
+  archbishop: [['stomp', 'barrage'], ['barrage', 'sweep', 'stomp']],
+  kennelmaster: [['whip', 'loose'], ['loose', 'whip', 'whip']],
+  'market-saint': [['barrage', 'grab'], ['barrage', 'barrage', 'grab']],
+  'foundry-abbot': [['slag', 'stomp'], ['slag', 'slag', 'stomp']],
+  'ossuary-queen': [['barrage', 'summon'], ['summon', 'barrage', 'barrage']],
+};
+
 /** The phase a boss stage segment stands for. The legacy course's Last chase (piece `nave`) is the chase. */
 export function phaseOf(stage: Stage, seg: Segment): BossPhase | null {
   if (seg.surge === 'boss' || stage.piece === 'nave') return 'chase';
@@ -100,7 +115,12 @@ export function createBoss(num: Num) {
     windowS = num('bossWindowS', 6, 3, 10, 0.5),
     windowMult = num('bossWindowMult', 2.5, 1, 4, 0.1),
     eliteWork = num('eliteArmorPerS', 0.014, 0.005, 0.06, 0.001),
-    eliteHit = num('eliteArmorPerHit', 0.004, 0, 0.03, 0.001);
+    eliteHit = num('eliteArmorPerHit', 0.004, 0, 0.03, 0.001),
+    attackS = num('bossAttackS', 7, 3, 15, 0.5),
+    attackDelayS = num('bossAttackDelayS', 4, 1, 10, 0.5),
+    windupS = num('bossWindupS', 0.7, 0.3, 1.5, 0.05),
+    punishS = num('bossPunishS', 1.2, 0.4, 3, 0.1),
+    rage = num('bossRageMult', 0.75, 0.4, 1, 0.05);
   let id: BossId | null = null;
   let phase: BossPhase = 'approach',
     phaseAt = 0,
@@ -116,7 +136,11 @@ export function createBoss(num: Num) {
     segRef: Segment | null = null,
     segOn = 0,
     segPaid = false,
-    stageRef: Stage | null = null;
+    stageRef: Stage | null = null,
+    attack: BossAttack | null = null,
+    attacks = 0,
+    nextAttack = Infinity,
+    slammed = false;
   const scars: Scar[] = [];
   const slain = new Set<BossId>();
   const archScars = () => {
@@ -162,12 +186,36 @@ export function createBoss(num: Num) {
     sealWon = false;
     phase = id === 'archbishop' ? 'approach' : 'first';
     phaseAt = t;
+    attack = null;
+    attacks = 0;
+    nextAttack = id ? t + attackDelayS() : Infinity;
     if (id) out.push({ type: 'boss-enter', say: bossNames[id], data: { boss: id } });
+  }
+  /** Telegraphed attacks on their own clock, so the boss visibly fights whatever the rider does. */
+  function strike(t: number, out: BossEvent[]) {
+    if (!id || phase === 'slain' || phase === 'fled') {
+      attack = null;
+      return;
+    }
+    if (attack && t >= attack.end) attack = null;
+    if (attack && !slammed && t >= attack.hit - 1e-9) {
+      slammed = true;
+      out.push({ type: 'boss-slam', quiet: true, data: { boss: id, kind: attack.kind, n: attack.n } });
+    }
+    if (!attack && t >= nextAttack - 1e-9) {
+      const late = id === 'archbishop' ? order[phase] >= order.organ : phase === 'second';
+      const list = ATTACKS[id][late ? 1 : 0];
+      attack = { kind: list[attacks % list.length], n: ++attacks, at: t, hit: t + windupS(), end: t + windupS() + punishS() };
+      slammed = false;
+      nextAttack = t + attackS() * (late ? rage() : 1);
+      out.push({ type: 'boss-attack', quiet: true, data: { boss: id, kind: attack.kind, n: attack.n } });
+    }
   }
   function tick(i: BossInput): BossEvent[] {
     const out: BossEvent[] = [];
     if (i.stage !== stageRef) enter(i.stage, i.t, out);
     if (!id) return out;
+    strike(i.t, out);
     const working = i.on && !i.settling;
     const fresh = i.seg !== segRef;
     if (fresh) {
@@ -274,6 +322,7 @@ export function createBoss(num: Num) {
         fledAt,
         phaseAt,
         sealWon,
+        attack: attack && phase !== 'slain' && phase !== 'fled' ? { ...attack } : null,
         verb: verbOf(),
         scars: scars.filter((s) => s.boss === id).map((s) => s.mark),
       };

@@ -115,7 +115,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       skip: (d) => districtStages(d).every((s) => s.piece === 'escape'),
     }),
   );
-  const blindTithes = num('blindTithes', 4, 0, 12, 1, 'Tithes for paying a blind');
+  const blindTithes = num('blindTithes', 4, 0, 12, 1, 'Tithes for paying a blind'),
+    slamHurt = num('bossSlamHurt', 0.05, 0, 0.5, 0.01, 'Health a boss slam takes from an off-cue hero');
   let tomeDue = false,
     /** The last hanged run's build name, for an ending reached before the new run has drafted a card. */
     fallen = '';
@@ -472,6 +473,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     trainer.save();
   }
   function bossEvent(e: BossEvent) {
+    // A slam lands on an off-cue hero; on cue (or settling into a new ask) he is already clear.
+    if (e.type === 'boss-slam' && !cue.on) stakes.hurt(slamHurt(), 'slam');
+    if (e.quiet) return;
     if (e.say) say(e.say);
     emit(e.type, e.data);
     if (e.type === 'boss-knee' || e.type === 'boss-pipe') effect('break', 0.81, 2);

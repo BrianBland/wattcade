@@ -33,6 +33,9 @@ import { scenarios } from '../scenarios';
 //   district, so it has no blinds; z2 and spin are hanged once by health (foes reaching an off-cue hero), and
 //   the new run's fresh hand changes their kills, score, knocks, build, tithes and event hashes. Every `mixer`
 //   hash and command count is unchanged (stakes never touch the load; also checked against main for 20/32/45).
+// - v4 boss attacks (sim/boss.ts): bosses wind up, slam and leave a punish window on their own clock; a slam
+//   takes `bossSlamHurt` from an off-cue hero, so the off-cue rides' health and hangings can move. The attack
+//   events stay in the sim (quiet). Mixer hashes unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

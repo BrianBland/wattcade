@@ -192,7 +192,7 @@ describe('RIPCORD stakes: in the ride', () => {
   it('never touches the trainer: hangings leave every trainer command as it was', () => {
     const hanged = run32('z2', 7);
     expect(Number(hanged.summary.deaths)).toBeGreaterThan(3); // positive baseline
-    const spared = run32('z2', 7, { 'ripcord.hurtPerHit': 0, 'ripcord.blindTollPerS': 0.01 });
+    const spared = run32('z2', 7, { 'ripcord.hurtPerHit': 0, 'ripcord.bossSlamHurt': 0, 'ripcord.blindTollPerS': 0.01 });
     expect(spared.summary.deaths).toBe(0);
     expect(hanged.mixerCommands).toEqual(spared.mixerCommands);
   }, 60_000);

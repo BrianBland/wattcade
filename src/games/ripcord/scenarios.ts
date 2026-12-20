@@ -184,7 +184,8 @@ const souls = [7, 11].map(
       if (Number(s.rites) < 4 || cast !== Number(s.rites)) fail.push('Cast ' + s.rites + ' Rites (' + cast + ' events)');
       if (Number(s.burns) < 10) fail.push('Burned only ' + s.burns);
       if (Number(s.fusions) < 10) fail.push('Fused only ' + s.fusions);
-      if (Number(s.devours) < 100) fail.push('Devoured only ' + s.devours);
+      // (devours follow the build: v6's toll pause lets seed 7's pilot roll into a Siren-led build, 96 devours)
+      if (Number(s.devours) < 80) fail.push('Devoured only ' + s.devours);
       const codex = run.events.filter((e) => e.type === 'ripcord-codex').flatMap((e) => String(e.data?.ids ?? '').split(','));
       if (!codex.some((id) => id.startsWith('rite:'))) fail.push('No Rite reached the codex');
       if (run.events.some((e) => e.type === 'ripcord-death' && e.data?.cause === 'health')) fail.push('Hanged by health on cue');

@@ -1,7 +1,7 @@
 {
   "cathedral-follow-cue": {
     "summary": {
-      "score": 37184,
+      "score": 37199,
       "kills": 530,
       "objectives": 7,
       "setPieces": 7,
@@ -30,7 +30,7 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "566ecc579b8ff574"
+    "events": "bf2b958e023e1e1c"
   },
   "cathedral-idle": {
     "summary": {
@@ -63,11 +63,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "7222f420b1ab3aaa"
+    "events": "a25d1132dddf01b0"
   },
   "cathedral-z2": {
     "summary": {
-      "score": 10043,
+      "score": 10058,
       "kills": 285,
       "objectives": 0,
       "setPieces": 7,
@@ -96,11 +96,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "14af16e82e2064a0"
+    "events": "ca4527b5e98332a5"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 19720,
+      "score": 19750,
       "kills": 432,
       "objectives": 2,
       "setPieces": 7,
@@ -129,11 +129,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "75eec5e7b4209e1f"
+    "events": "1e028c0a8cbff8e1"
   },
   "cathedral-spin": {
     "summary": {
-      "score": 18142,
+      "score": 18172,
       "kills": 367,
       "objectives": 3,
       "setPieces": 7,
@@ -162,6 +162,6 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "c767593d8ddd0e30"
+    "events": "45c1ca5a805f1ccc"
   }
 }

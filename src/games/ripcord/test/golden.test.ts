@@ -49,6 +49,8 @@ import { scenarios } from '../scenarios';
 //   gone (`hurtPerHit` 0.026) and the hanged beat is 1 s (was 2.4). The off-cue rides (z2, mash, spin) kill less
 //   (kills, score, devours, knocks, build) and their event hashes moved; deaths stay (z2 2, spin 1). The cathedral
 //   has no blinds, so no `ending` key. Every `mixer` hash and command count is unchanged.
+// - v6 card tray: `choiceS` 16 → 10, so the no-press rides take each preselect 6 s sooner and the cathedral's scores
+//   move by a few points (event hashes too). No blinds in the cathedral, so the toll pause never runs. Mixer unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

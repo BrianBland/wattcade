@@ -127,7 +127,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const riteHeal = num('riteHeal', 0.25, 0, 0.6, 0.05);
   const earnS = num('surgeHoldS', 9, 5, 12, 0.5);
   const releaseS = num('releaseS', 1, 0.3, 3, 0.1),
-    span = num('choiceS', 16, 8, 22, 1);
+    span = num('choiceS', 10, 4, 22, 1, 'Seconds a card tray stays open before it takes the preselect');
+  // The tray never opens on a toll's payoff or straight after another pick (v6: no stacked drafts).
+  const tollQuiet = num('tollQuietS', 3, 0, 8, 0.5, 'Seconds after a toll resolves before a tray may open'),
+    draftGap = num('draftGapS', 8, 0, 30, 1, 'Seconds after a pick before the next tray may open');
+  /** No tray opens before this (a toll's payoff, the last pick's gap). */
+  let quietUntil = 0;
+  /** A paid toll's tome, drawn at the toll (so the rng stream is unchanged) and held until the payoff has played. */
+  let heldTome: Omit<Offer, 'until' | 'at'> | null = null;
   const blades = num('cutsPerRev', 2, 1, 4, 1),
     warning = num('warningS', 8, 5, 10, 1);
   const ripDeadline = num('ripDeadlineS', 6, 4, 7, 0.25);
@@ -592,6 +599,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     offer = null;
     armed = false;
     unlockAt = t + rollGap();
+    quietUntil = Math.max(quietUntil, t + draftGap());
   }
   /** Close a finish stage: pay the surge, arm the Rip and remember a cracked seal. */
   function finish(stage = where.stage) {
@@ -635,7 +643,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     toCodex(read);
     captures.length = 0;
     placing = armed = pending = false;
-    offer = jackpot = null;
+    offer = jackpot = heldTome = null;
     tomeDue = false;
     combat.resetChain();
     shadow = fill = immolation = pulse = release = 0;
@@ -670,10 +678,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       } else if (e.type === 'blind-cleared') {
         tithe('objective', blindTithes());
         tomeDue = true;
+        quietUntil = Math.max(quietUntil, t + tollQuiet());
         effect('blind-cleared', 0.81, e.district + 1);
         say('Stripped its ' + e.layer, 2.2);
         emit('blind-cleared', { district: e.district, name: e.name, layer: e.layer });
       } else if (e.type === 'blind-failed') {
+        quietUntil = Math.max(quietUntil, t + tollQuiet());
         effect('blind-failed', 0.81, e.district + 1);
         say('Temple keeps its ' + e.layer, 2.2);
         emit('blind-failed', { district: e.district, name: e.name, layer: e.layer });
@@ -756,12 +766,15 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     // A paid blind offers a tome (Souls' build.offer) once nothing else is open.
     if (tomeDue && !offer && !jackpot && !stakes.dying) {
       tomeDue = false;
-      const next = build.offer('tome', where.stage, ctx.rng);
-      if (next) offer = { ...next, until: t + span(), at: t };
+      heldTome = build.offer('tome', where.stage, ctx.rng);
+    }
+    if (heldTome && !offer && !jackpot && !stakes.dying && t >= quietUntil) {
+      offer = { ...heldTome, until: t + span(), at: t };
+      heldTome = null;
     }
     if (jackpot && t >= jackpot.fire - 1e-9) fire();
     landReels();
-    if (nextDraft && t >= nextDraft && !offer && extra?.drafts !== false) {
+    if (nextDraft && t >= nextDraft && t >= quietUntil && !offer && extra?.drafts !== false) {
       nextDraft = 0;
       openDraft();
     }
@@ -1012,7 +1025,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     snapshot,
     isOver: () => t >= duration,
     checkpoint: () =>
-      t - boundary > 4 || t >= duration || offer || pending || jackpot || stakes.dying || !landed.every(Boolean) || challenges.current ? null : checkpointData(),
+      t - boundary > 4 || t >= duration || offer || tomeDue || heldTome || pending || jackpot || stakes.dying || !landed.every(Boolean) || challenges.current ? null : checkpointData(),
     receive(action: unknown) {
       tap = action;
     },

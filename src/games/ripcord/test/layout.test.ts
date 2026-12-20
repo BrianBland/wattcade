@@ -330,6 +330,9 @@ describe('RIPCORD HUD fields', () => {
     expect(objectiveOf(extra(snaps[0]))).toEqual(objective);
     const boss = snaps.find((s) => s.stage.boss && !s.dead)!;
     expect(objectiveOf(boss)?.verb).toBeTruthy();
+    // v6: on a ride with blinds the War Temple is fought through its heart toll, never "Slay in the push"
+    const story = { ...boss, stakes: { temple: { layers: 1, max: 6, stripped: [] } } } as unknown as HudState;
+    expect(objectiveOf(story)).toBeNull();
     expect(objectiveOf(snaps[0])?.verb).toBe('Jack the antennas'); // the sim's set-piece objective (W1-C)
     expect(objectiveOf({ ...snaps[0], objective: null })).toBeNull();
     // Elites meter their own armor from the boss view.

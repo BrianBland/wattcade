@@ -273,10 +273,12 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     landed: (e) => stakes.hit(e.armor),
     exposure: () => stakes.exposure(),
     dealt: (n, by) => stakes.deal(n, by),
+    // v6: with blinds there is one War Temple and its fate is the ending; no blow slays it mid-fight
+    mortal: () => !stakes.layers,
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
   const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;
-  const bossFight = createBoss(num);
+  const bossFight = createBoss(num, { story: stakes.layers > 0 });
   /** A blast landed: elites lose armor, an open Afterimage window strips the Archbishop ×2.5. */
   const bossHit = (power: number, base: number) => {
     if (noBoss) return;
@@ -604,7 +606,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (qualified) tithe('objective');
     pending = combat.chain > 0;
     release = 0;
-    if (archbishop(stage) && !combat.dead) emit('escaped');
+    if (archbishop(stage) && !combat.dead && !stakes.layers) emit('escaped');
     trainer.save();
   }
   function bossEvent(e: BossEvent) {
@@ -676,7 +678,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         say('Temple keeps its ' + e.layer, 2.2);
         emit('blind-failed', { district: e.district, name: e.name, layer: e.layer });
       } else {
-        // The War Temple's fate is decided: the codex keeps every ending reached.
+        // The War Temple's fate is decided: its fight ends with it (one Temple: fallen is its only death), and the
+        // codex keeps every ending reached.
+        if (!noBoss) bossFight.conclude(e.ending, t);
+        if (e.ending === 'fallen') {
+          score += 2000;
+          emit('boss');
+        } else emit('escaped');
         effect('ending', 0.81, e.stripped, undefined, undefined, { weight: 0 });
         emit('ending', { ending: e.ending, stripped: e.stripped, max: e.max });
         const id = 'ending:' + e.ending;
@@ -979,7 +987,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       /** A sacrifice spinning up: the finisher fires at `fire`. */
       jackpot: jackpot ? { at: jackpot.at, fire: jackpot.fire, strength: jackpot.hand.strength, lead: jackpot.hand.lead } : null,
       armor: combat.armor,
-      dead: slainBefore || combat.dead,
+      /** The War Temple is dead: slain in the cathedral, or (rides with blinds) its fate is `fallen`. */
+      dead: slainBefore || combat.dead || stakes.ending === 'fallen',
       kills: killsBase + combat.kills,
       oath,
       scars: opts?.scars ?? [],
@@ -1060,7 +1069,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       rites,
       devours,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
-      archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
+      archbishop: stakes.layers
+        ? { fallen: 'Slain', crippled: 'Crippled', whole: 'Escaped', none: 'Unfinished' }[stakes.ending ?? 'none']
+        : slainBefore || combat.dead
+          ? 'Slain'
+          : where.stage.index < course.stages.length - 1
+            ? 'Unfinished'
+            : 'Escaped',
       build: build.owned().length || !fallen ? build.name() : fallen,
       tithes: build.view(slots).tithes,
       elites: [...bossFight.slain].filter((id) => id !== 'archbishop').length,

@@ -75,6 +75,9 @@ export type CombatHost = {
   exposure?(): 'hit' | 'gap' | 'safe';
   /** Damage a foe took, overkill included (stakes: the district's blind caps each hit). */
   dealt?(n: number, by: By): void;
+  /** Can the War Temple fall to the final chase's blow? Rides with blinds say no: there its fate is the ending
+   *  (sim/stakes.ts), decided when its district ends. Absent = yes (the 12-minute cathedral). */
+  mortal?(): boolean;
 };
 export type Frame = { hand: Hand; slots: readonly Rune[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
 type Victim = { id: number; kind: Kind; x: number };
@@ -405,7 +408,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     if (!boss() || !cue.on) return;
     bossWork += dt;
     // Only the final chase's surge can land the killing blow.
-    if (bossWork >= bossS() && armor <= 0 && f.qualified) {
+    if (bossWork >= bossS() && armor <= 0 && f.qualified && (host.mortal?.() ?? true)) {
       dead = true;
       host.score(2000);
       host.effect('boss', 0.81, 6, undefined, undefined, { weight: 3 });

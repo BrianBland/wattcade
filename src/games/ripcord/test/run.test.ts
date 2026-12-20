@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile } from '../../../core';
+import { createGameSession, NullInput, testProfile, TuningRegistry } from '../../../core';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { SetPieceId } from '../sim/types';
@@ -966,8 +966,11 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
   const insets = { top: 0, left: 0, right: 0, bottom: 92 };
   const l = layout(1180, 820, insets);
   const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: PX };
-  const ride = (from: number, secs: number) => {
-    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 } });
+  const ride = (from: number, secs: number, tuning: Record<string, number> = {}) => {
+    const profile = testProfile();
+    const tuningRegistry = new TuningRegistry({ profileId: profile.id, storage: null });
+    const s = createGameSession({ game, profile, input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 }, tuningRegistry });
+    for (const [k, v] of Object.entries(tuning)) tuningRegistry.set('ripcord.' + k, v);
     s.step(from * 30);
     const d = createDirector(undefined, { fodder: true });
     const out: Array<{ f: DirFrame; st: State }> = [];
@@ -998,7 +1001,8 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
   });
 
   it("the finale's toll is missed at its gate: in view, he is held at its face, it holds a beat, then rolls up (nobody hangs)", () => {
-    const fr = ride(1790, 13);
+    // (v6: plain follow-cue pays the War Temple fight on seed 7; a heavier heart toll makes it miss)
+    const fr = ride(1790, 13, { blindFinale: 3 });
     const armed = fr.filter((x) => x.f.crash?.kind === 'gate' && x.st.t < 1800);
     expect(armed.length).toBeGreaterThan(60);
     expect(armed[0].st.t).toBeLessThan(1797.7);

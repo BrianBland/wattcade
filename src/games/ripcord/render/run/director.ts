@@ -526,7 +526,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
                 const st = strikeOf(id);
                 return st && verdicts.get(st.id)?.swing === false ? undefined : deathAt(id);
               },
-              hold: !!bossOn,
+              hold: !!atk, // (fodder steps aside only while a boss telegraphs or slams)
             },
             level,
           );

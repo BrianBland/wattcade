@@ -25,9 +25,9 @@ function stage(boss: BossId, rows: Array<[number, Pace, string?]>, index = 0, pi
   };
 }
 /** Ride a course through the boss module at 10 Hz with `on` deciding work on cue. */
-function ride(stages: Stage[], on: (t: number) => boolean, armor = () => 1, strikes = false) {
+function ride(stages: Stage[], on: (t: number) => boolean, armor = () => 1, strikes = false, story = false) {
   const course = makeCourse(stages);
-  const boss = createBoss(num);
+  const boss = createBoss(num, { story });
   const events: string[] = [];
   const dt = 0.1;
   let hits = 0;
@@ -76,6 +76,31 @@ describe('RIPCORD bosses', () => {
     expect(end.map((e) => e.type)).toEqual(['boss-fled']);
     expect(boss.scars.map((s) => s.mark)).toContain('2 cracked knees');
     expect(boss.scarLine()).toMatch(/^archbishop:/);
+  });
+  it('v6 story rides: one War Temple fight across its stages, steps back between them, and ends only with the ride', () => {
+    // knees, a rest with no boss, then the heart: no "limps away" at the rest, and the cracked knees come back with it
+    const rest = { ...stage('archbishop', [[0, 'easy']], 1, 'ferry'), boss: undefined };
+    const stages = [archbishop()[0], rest, { ...archbishop()[3], index: 2 }];
+    const plain = ride(stages, () => true);
+    expect(plain.events).toContain('boss-fled'); // positive baseline: without story it flees at the rest
+    const r = ride(stages, () => true, () => 1, false, true);
+    expect(r.events).not.toContain('boss-fled');
+    expect(r.events.filter((e) => e === 'boss-enter')).toHaveLength(2); // walks in, steps back, walks in again
+    expect(r.view).toMatchObject({ id: 'archbishop', knees: 3, phase: 'chase' });
+    // the ending concludes it: fallen slays it, the others send it off scarred; its view stays up after its stages
+    for (const [ending, phase] of [['fallen', 'slain'], ['crippled', 'fled'], ['whole', 'fled']] as const) {
+      const f = ride(stages, () => true, () => 1, false, true);
+      f.boss.conclude(ending, 180);
+      const v = f.boss.view()!;
+      expect(v).toMatchObject({ id: 'archbishop', phase, fate: ending, attack: null });
+      expect(ending === 'fallen' ? v.slainAt : v.fledAt).toBe(180);
+      expect(f.boss.slain.has('archbishop')).toBe(ending === 'fallen');
+      expect(f.boss.end(190)).toEqual([]); // nothing more to say
+      const daybreak = { ...stage('archbishop', [[0, 'easy']], 3, 'escape'), boss: undefined, start: 180 };
+      const at = { t: 181, dt: 0.1, stage: daybreak, seg: daybreak.segments[0], segSec: 1, on: true, settling: false, armor: 1, dead: false, qualified: false };
+      expect(f.boss.tick(at)).toEqual([]);
+      expect(f.boss.view()).toMatchObject({ id: 'archbishop', phase, fate: ending });
+    }
   });
   it('elites take two phases, fall to steady work and flee scarred when unfinished', () => {
     const kennel = stage('kennelmaster', [[0, 'threshold'], [45, 'threshold']], 0, 'elite');

@@ -7,7 +7,7 @@ import { module as game } from '../index';
 import { souls } from '../sim/build';
 import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import { createStakes, endingOf, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
+import { createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
 import type { Pace } from '../sim/types';
 
 // Stakes (v5b): health from landed hits, the hanged death, the district blinds and the War Temple's condition. None of
@@ -192,9 +192,12 @@ describe('RIPCORD stakes: blinds', () => {
     // decided as the last district ends, not when its toll was paid (the horizon Temple's ending beat starts here)
     expect(all.s.view().last!.at).toBeCloseTo(31, 0);
     expect(all.s.view().endedAt).toBeCloseTo(40, 1);
-    // 60 % or more (templeCrippledShare): it limps off. Fewer: it walks away whole. Before its district ends: undecided.
-    expect(pay([0, 1, 3]).s.ending).toBe('crippled');
-    expect(pay([0, 3]).s.ending).toBe('whole');
+    // v6: paying the War Temple fight (the heart) fells it whatever it still carried (that only made its toll bigger).
+    // Missed: 60 % or more stripped (templeCrippledShare) limps off, fewer walks away whole. Before its end: undecided.
+    expect(pay([0, 1, 3]).s.ending).toBe('fallen');
+    expect(pay([0, 3]).s.ending).toBe('fallen');
+    expect(pay([0, 1, 2]).s.ending).toBe('crippled');
+    expect(pay([0, 1]).s.ending).toBe('whole');
     const few = pay([1]);
     expect(few.s.ending).toBe('whole');
     expect(few.out.filter((e) => e.type === 'blind-failed').map((e) => (e as { layer: string }).layer)).toEqual(['armour', 'left leg', 'heart']);
@@ -213,6 +216,42 @@ describe('RIPCORD stakes: blinds', () => {
     expect(endingOf(6, 6, 0.5)).toBe('fallen');
     expect(endingOf(3, 6, 0.5)).toBe('crippled');
     expect(endingOf(2, 6, 0.5)).toBe('whole');
+    expect(endingOf(4, 6, 0.6, true)).toBe('fallen');
+    expect(endingOf(5, 6, 0.6, false)).toBe('crippled');
+  });
+
+  it('carries every layer the ride kept into the War Temple fight: its toll grows by blindCarry per layer', () => {
+    expect(finaleMult(1.2, 0.25, 0)).toBeCloseTo(1.2);
+    expect(finaleMult(1.2, 0.25, 2)).toBeCloseTo(1.7);
+    const plans = [0, 1, 2].map((i) => blind({ district: i, order: i, last: i === 2, start: i * 100, endsAt: (i + 1) * 100 }));
+    const toll = (paid: number[]) => {
+      const s = createStakes(tuned({ blindTollPerS: 1, blindCarry: 0.25, blindFinale: 1.2 }), plans);
+      ride(s, 0, 203, { on: true }, (t) => {
+        if (paid.includes(Math.floor(t / 100)) && t % 100 > 1) s.deal(6, 'blade');
+      });
+      return s.view().blind!.toll;
+    };
+    expect(toll([0, 1])).toBe(120); // every outer layer stripped: the bare heart
+    expect(toll([0])).toBe(145);
+    expect(toll([])).toBe(170);
+  });
+
+  it("holds the next toll's meter while a missed blind's title shows (blows in the hold still count)", () => {
+    const plans = [0, 1].map((i) => blind({ district: i, order: i, last: i === 1, start: i * 100, endsAt: (i + 1) * 100 }));
+    const s = createStakes(tuned({ blindHoldS: 2.4 }), plans);
+    ride(s, 0, 100.5);
+    expect(s.view().last).toMatchObject({ district: 0, state: 'failed' });
+    expect(s.view().blind).toBeNull(); // "TEMPLE KEEPS ITS ARMOUR" reads alone
+    s.deal(4, 'blade');
+    ride(s, 100.5, 102.3);
+    expect(s.view().blind).toBeNull();
+    ride(s, 102.3, 103);
+    expect(s.view().blind).toMatchObject({ district: 1, dealt: 1 }); // off cue: 4 × blindOffCue 0.25
+    // a blind paid early holds nothing: the next district's meter opens at its start
+    const early = createStakes(tuned({ blindTollPerS: 0.01 }), plans);
+    ride(early, 0, 10, { on: true }, () => early.deal(6, 'blade'));
+    ride(early, 10, 100.1);
+    expect(early.view().blind).toMatchObject({ district: 1 });
   });
 
   it('prorates the toll to the time left after a mid-district death', () => {
@@ -251,21 +290,34 @@ describe('RIPCORD stakes: in the ride', () => {
     expect(hanged.mixerCommands).toEqual(spared.mixerCommands);
   }, 60_000);
 
-  it('needs a build for the War Temple blind: plain follow-cue misses it (crippled), the triples autopilot pays it', () => {
+  it('fells the War Temple for a rider who stripped it all ride, with room to spare; off cue it carries layers and stands', () => {
     const last = (r: ReturnType<typeof run32>) => r.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type;
-    // Seeds 7 and 9 (v4 souls: seed 3's plain rider now draws Black Mass and out-deals the rest; across seeds
-    // 1-10 the triples autopilot deals ~15% more than the plain build, as before).
-    const plain = [7, 9].map((seed) => run32('follow-cue', seed));
-    for (const r of plain) {
-      expect(r.summary.blinds).toBe(5);
-      expect(last(r)).toBe('ripcord-blind-failed');
-      expect(r.summary.ending).toBe('Crippled');
-      expect(r.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
+    // v6: the plain follow-cue rider pays every toll on seeds 7 and 9 (seed 9 was its thinnest heart margin over
+    // seeds 1-10 at 32 min: 11 %), so the War Temple falls, and its only death is the ending (no mid-fight "slain").
+    for (const seed of [7, 9]) {
+      const r = run32('follow-cue', seed);
+      expect(r.summary.blinds).toBe(6);
+      expect(last(r)).toBe('ripcord-blind-cleared');
+      expect(r.summary.ending).toBe('Fallen');
+      expect(r.summary.archbishop).toBe('Slain');
+      const boss = r.events.filter((e) => e.type === 'ripcord-boss');
+      expect(boss).toHaveLength(1);
+      expect(boss[0].t).toBeCloseTo(r.events.find((e) => e.type === 'ripcord-ending')!.t, 3);
+      // the fight never says "slain" or "limps away" for the War Temple on its own
+      expect(r.events.some((e) => e.type === 'ripcord-boss-fled' && e.data?.boss === 'archbishop')).toBe(false);
+      // still slain only by paying it: a heavier heart toll leaves it crippled, and no "boss" event fires
+      const heavy = run32('follow-cue', seed, { 'ripcord.blindFinale': 3 });
+      expect(heavy.summary.ending).toBe('Crippled');
+      expect(heavy.summary.archbishop).toBe('Crippled');
+      expect(heavy.events.some((e) => e.type === 'ripcord-boss')).toBe(false);
+      expect(heavy.summary.deaths).toBe(0); // missing the Temple's blind hangs nobody
     }
-    // A build pays it on at least one seed (a margin of a few percent today; tune `blindFinale` if builds move).
-    const built = [7, 9].map((seed) => run32('follow-cue', seed, undefined, { autopilot: 'triples' }));
-    expect(built.some((r) => r.summary.blinds === 6 && last(r) === 'ripcord-blind-cleared' && r.summary.ending === 'Fallen')).toBe(true);
-  }, 60_000);
+    // Mash (≈45 % on cue) misses outer tolls, so the Temple brings them into the fight and its heart holds.
+    const mash = run32('mash', 7);
+    expect(Number(mash.summary.blinds)).toBeLessThan(6);
+    expect(last(mash)).toBe('ripcord-blind-failed');
+    expect(mash.summary.ending).not.toBe('Fallen');
+  }, 120_000);
 
   it('keeps the ride going through a hanging: inMenu stays false, the hand is dealt again', () => {
     const profile = testProfile();

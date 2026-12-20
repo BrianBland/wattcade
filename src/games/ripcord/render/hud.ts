@@ -172,6 +172,8 @@ export function objectiveOf(s: HudState): Objective | null {
     return { piece: s.stage.piece, verb: a > 0 ? 'Break armor' : 'Finish him', progress: 1 - a, state: 'active' };
   }
   if (s.stage.boss !== 'archbishop' || L.dead) return null;
+  // v6: on a ride with blinds the War Temple fight's meter is its heart toll (the blind row), never "Slay"
+  if (stakesOf(s)?.temple?.max) return null;
   const armor = L.armor ?? 0,
     hp = L.bossHp ?? 0;
   const verb =
@@ -293,7 +295,8 @@ export function bannerOf(s: HudState): Banner | null {
   let text = L.banner ?? '',
     color = gold,
     fill: number | undefined;
-  if (!text && s.stage.index === s.stage.count - 1 && s.sec > 6 && s.sec < 14)
+  // (the cathedral's last word; a ride with blinds stages the War Temple's fate instead)
+  if (!text && s.stage.index === s.stage.count - 1 && s.sec > 6 && s.sec < 14 && !stakesOf(s)?.temple?.max)
     text = L.dead ? 'War Temple slain' : 'War Temple escaped';
   if (L.pending) text = 'Rip ×' + (L.chain ?? 0);
   if (L.warning && L.warning !== 'trial') {
@@ -1140,9 +1143,9 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
 const KEEP_S = 1.8,
   ENDING_S = 4.5;
 const ENDING_TITLE: Record<'fallen' | 'crippled' | 'whole', [string, string, string]> = {
-  fallen: ['The War Temple falls', 'Every layer stripped · daybreak', gold],
-  crippled: ['The War Temple limps away', 'Crippled, not felled · a dim dawn', ivory],
-  whole: ['The War Temple walks away whole', 'The city keeps its god', red],
+  fallen: ['The War Temple falls', 'Its heart is broken · daybreak', gold],
+  crippled: ['The War Temple limps away', 'Its heart held · a dim dawn', ivory],
+  whole: ['The War Temple walks away whole', 'The city stays dark', red],
 };
 
 /**

@@ -10,8 +10,11 @@ import type { Course, Pace, Soul } from './types';
 // Each district has a blind: a damage toll its foes must take before the district ends. A ward can cancel one soul's
 // damage or count it double. A paid blind strips one layer off the War Temple; a missed one leaves it on (nobody is
 // hanged for a blind). Damage dealt off cue pays only `blindOffCue` of itself, so the Temple's condition follows the
-// cue. What is left of it when the War Temple's district ends is the ride's ending: all stripped, it falls; at least
-// `templeCrippledShare` stripped, it limps off; else it walks away whole.
+// cue. The last blind is the War Temple fight itself (its heart). v6: the Temple carries every layer the ride failed
+// to strip into that fight, so its heart toll grows by `blindCarry` per layer kept: the whole ride's tolls set how
+// hard the fight is, not the last few points of one meter. Pay the heart and it falls; otherwise, with at least
+// `templeCrippledShare` of it stripped, it limps off, else it walks away whole. A resolved blind's outcome title holds
+// the next toll's meter back for `blindHoldS` (it never starts under "TEMPLE KEEPS ITS …"; blows still count).
 
 export type Ward = { soul: Soul; rule: 'cancel' | 'double' };
 export type BlindState = 'open' | 'cleared' | 'failed';
@@ -62,10 +65,13 @@ export function templeLayers(n: number): string[] {
   if (n <= 0) return [];
   return [...TEMPLE_LAYERS.slice(0, Math.min(n - 1, TEMPLE_LAYERS.length)), ...Array.from({ length: Math.max(0, n - 1 - TEMPLE_LAYERS.length) }, (_, i) => 'plating ' + (i + 2)), 'heart'];
 }
-/** The ending for a Temple with `stripped` of `max` layers gone. */
-export function endingOf(stripped: number, max: number, crippledShare: number): Ending {
-  return stripped >= max ? 'fallen' : stripped >= Math.ceil(max * crippledShare - 1e-9) ? 'crippled' : 'whole';
+/** The ending for a Temple with `stripped` of `max` layers gone, `heart` = the War Temple fight's toll was paid
+ *  (it falls whatever it still carried: those layers only made the fight harder). */
+export function endingOf(stripped: number, max: number, crippledShare: number, heart = stripped >= max): Ending {
+  return heart ? 'fallen' : stripped >= Math.ceil(max * crippledShare - 1e-9) ? 'crippled' : 'whole';
 }
+/** The War Temple fight's toll multiplier: its bare heart (`finale`) plus `carry` per outer layer it still carries. */
+export const finaleMult = (finale: number, carry: number, kept: number) => finale + carry * Math.max(0, kept);
 
 /** A blind as planned before the ride: its place in the order, where its district starts and ends, its ward.
  *  The toll is set from tunables when the blind opens (live tuning applies at the next blind). */
@@ -131,10 +137,13 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     crippledShare = num('templeCrippledShare', 0.6, 0, 1, 0.05, 'Share of the War Temple stripped for the crippled ending (all of it: fallen)');
   const perS = num('blindTollPerS', 2.2, 0, 10, 0.05, 'Blind toll per second of district time at the first blind'),
     ramp = num('blindRamp', 0, 0, 0.5, 0.01, 'Each later blind asks this much more per second'),
-    finaleMul = num('blindFinale', 1.68, 1, 3, 0.01, 'The last blind (the War Temple) asks this much more again');
+    finaleMul = num('blindFinale', 1.2, 1, 3, 0.01, "The War Temple fight's toll (its heart) with every outer layer stripped: this much more per second"),
+    carry = num('blindCarry', 0.25, 0, 1, 0.01, 'Each outer layer the War Temple still carries into its fight adds this much to its toll'),
+    holdS = num('blindHoldS', 2.4, 0, 6, 0.1, "Seconds a resolved blind's outcome title hides the next toll's meter (blows still count)");
   const hitCap = num('blindHitCap', 6, 1, 100, 1, 'Most toll one hit can pay (overkill counts up to this)'),
     offCuePays = num('blindOffCue', 0.25, 0, 1, 0.05, 'Share of the toll damage pays when dealt off cue');
-  const tollOf = (p: BlindPlan) => Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finaleMul() : 1));
+  const kept = () => blinds.filter((b) => !b.last && b.state === 'failed').length;
+  const tollOf = (p: BlindPlan) => Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finaleMult(finaleMul(), carry(), kept()) : 1));
 
   let health = 1,
     hurtAt = -1,
@@ -162,6 +171,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     const b = blinds[index];
     return b && t + 1e-9 >= b.start ? b : null;
   };
+  /** The view holds a new toll's meter back while the last blind's outcome title shows (blows still count). */
+  const held = (b: { start: number }, t: number) => !!last && last.at <= b.start + 1e-9 && t < last.at + holdS();
   /** The fairness gates: moving, on a work segment, outside the settle grace, not hanged or just respawned. */
   const exposed = () => frame.moving && !frame.settling && !RECOVERY.has(frame.pace) && !dying && frame.t >= safeUntil;
   /** An attack landing now would hurt: exposed, and past the last hit's gap (else he blocks or dodges it). */
@@ -176,7 +187,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
   }
   function decide() {
     if (ending || !blinds.length) return;
-    ending = endingOf(stripped.length, layers.length, crippledShare());
+    ending = endingOf(stripped.length, layers.length, crippledShare(), blinds.at(-1)!.state === 'cleared');
     endedAt = frame.t;
     queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
@@ -265,7 +276,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
       }
     },
     view(): StakesView {
-      const b = current(frame.t);
+      const open = current(frame.t);
+      const b = open && !held(open, frame.t) ? open : null;
       return {
         health,
         hurtAt,

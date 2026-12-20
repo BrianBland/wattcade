@@ -6,6 +6,10 @@ import type { BossId, Pace, Segment, Stage } from './types';
 // still follow the clock so a fight can never stall. The Archbishop's death stays in combat
 // (armor, sustained work, the final chase surge); this module stages the phases around it and
 // adds the optional Afterimage window bonus. Elites live here entirely.
+// v6: on rides with blinds there is one War Temple and its fight is the ending. Combat never slays it mid-fight;
+// when its district ends the stakes decide its fate and `conclude()` closes the fight with it: fallen → `slain`,
+// crippled or whole → `fled` (no "slain" or "limps away" line of its own: the ending scene says it). Its view then
+// stays up through daybreak so the renderer can stage that fate on the same giant.
 
 export type BossPhase = 'approach' | 'knees' | 'nave' | 'organ' | 'chase' | 'first' | 'second' | 'slain' | 'fled';
 export type Scar = { boss: BossId; mark: string };
@@ -39,6 +43,8 @@ export type BossView = {
   scars: readonly string[];
   /** The current attack (until its punish window closes), null between attacks. */
   attack?: BossAttack | null;
+  /** v6: the ride's ending closed this fight (War Temple only): how, and the view stays up after its stages. */
+  fate?: 'fallen' | 'crippled' | 'whole';
 };
 export type BossInput = {
   t: number;
@@ -107,7 +113,9 @@ export function phaseOf(stage: Stage, seg: Segment): BossPhase | null {
   return paceToPhase[seg.pace] ?? null;
 }
 
-export function createBoss(num: Num) {
+/** `story` (v6, rides with blinds): the War Temple's fight runs across its district's boss stages and ends only with
+ *  `conclude()`: between them it steps back (no view, no "limps away"), and it keeps its cracked knees and pipes. */
+export function createBoss(num: Num, opts: { story?: boolean } = {}) {
   const kneesMax = num('bossKnees', 4, 2, 6, 1),
     kneeFrac = num('bossKneeFrac', 0.6, 0.3, 0.9, 0.05),
     kneeS = num('bossKneeS', 5, 3, 12, 0.5),
@@ -141,6 +149,10 @@ export function createBoss(num: Num) {
     attacks = 0,
     nextAttack = Infinity,
     slammed = false;
+  /** The ending that closed the War Temple's fight (v6), null while it is open. */
+  let fate: BossView['fate'] | null = null,
+    /** Story rides: the War Temple stepped back between its boss stages (its fight state kept). */
+    away = false;
   const scars: Scar[] = [];
   const slain = new Set<BossId>();
   const archScars = () => {
@@ -159,7 +171,8 @@ export function createBoss(num: Num) {
   }
   function verbOf() {
     if (!id) return '';
-    if (id === 'archbishop') return archVerb[phase] ?? '';
+    // (story rides: no blow kills it, the heart toll does)
+    if (id === 'archbishop') return opts.story && phase === 'chase' ? 'Break its heart' : (archVerb[phase] ?? '');
     if (phase === 'slain') return 'Slain';
     if (phase === 'fled') return 'Limps away';
     return elites[id].verbs[phase === 'second' ? 1 : 0];
@@ -177,11 +190,36 @@ export function createBoss(num: Num) {
   function enter(stage: Stage, t: number, out: BossEvent[]) {
     const next = stage.boss ?? null;
     if (next === id && next) return; // the Archbishop spans several stages
+    if (fate && !next) {
+      // its fate is decided: it stays (fallen or walking off) through daybreak
+      stageRef = stage;
+      return;
+    }
+    if (opts.story && !fate && (id === 'archbishop' || away) && (!next || next === 'archbishop')) {
+      // one fight across the district's boss stages: it steps back to the skyline between them and returns as it was
+      stageRef = stage;
+      if (!next) {
+        if (id) away = true;
+        id = null;
+        attack = null;
+        window = -1;
+        return;
+      }
+      if (away) {
+        away = false;
+        id = next;
+        attack = null;
+        nextAttack = t + attackDelayS();
+        out.push({ type: 'boss-enter', say: bossNames[next], data: { boss: next } });
+        return;
+      }
+    }
     leave(t, out);
     id = next;
     stageRef = stage;
     knees = climb = pipes = work = 0;
     window = slainAt = fledAt = -1;
+    fate = null;
     armor = 1;
     sealWon = false;
     phase = id === 'archbishop' ? 'approach' : 'first';
@@ -216,6 +254,7 @@ export function createBoss(num: Num) {
     if (i.stage !== stageRef) enter(i.stage, i.t, out);
     if (!id) return out;
     strike(i.t, out);
+    if (fate) return out;
     const working = i.on && !i.settling;
     const fresh = i.seg !== segRef;
     if (fresh) {
@@ -282,8 +321,27 @@ export function createBoss(num: Num) {
     }
     return out;
   }
+  /** v6: the ride's ending closes the War Temple's fight (sim/stakes.ts decides it when its district ends): fallen
+   *  slays it, crippled or whole sends it off wearing its scars. Silent: the ending scene speaks for it. */
+  function conclude(ending: NonNullable<BossView['fate']>, t: number) {
+    if (id !== 'archbishop' || fate) return;
+    fate = ending;
+    attack = null;
+    window = -1;
+    if (ending === 'fallen') {
+      phase = 'slain';
+      slainAt = t;
+      slain.add(id);
+    } else {
+      for (const mark of archScars()) scars.push({ boss: id, mark });
+      phase = 'fled';
+      fledAt = t;
+    }
+    phaseAt = t;
+  }
   return {
     tick,
+    conclude,
     /** Close out an unfinished fight at the end of the ride. */
     end(t: number): BossEvent[] {
       const out: BossEvent[] = [];
@@ -323,6 +381,7 @@ export function createBoss(num: Num) {
         phaseAt,
         sealWon,
         attack: attack && phase !== 'slain' && phase !== 'fled' ? { ...attack } : null,
+        ...(fate ? { fate } : {}),
         verb: verbOf(),
         scars: scars.filter((s) => s.boss === id).map((s) => s.mark),
       };

@@ -18,7 +18,7 @@ describe('RIPCORD', () => {
     const wheel = teeth('Maw', ['Kennel']);
     expect(wheel.filter((v) => v === 'Maw')).toHaveLength(5);
     expect(teeth('Blood', []).filter((v) => v === 'Blood')).toHaveLength(4);
-    expect(teeth('Blood', ['Sanctuary']).filter((v) => v === 'Siren')).toHaveLength(3);
+    expect(teeth('Blood', ['Speaker stack']).filter((v) => v === 'Siren')).toHaveLength(3);
     for (const discard of souls) {
       const pool = wheel.filter((v) => v !== discard);
       expect(pool.map((_, i) => draw(wheel, () => (i + 0.5) / pool.length, discard))).toEqual(pool);

@@ -108,13 +108,13 @@ export function oddsFromWheel(slots: readonly Soul[], wheel: readonly Soul[]): n
 const mutationText = (mod: string) =>
   ((build as unknown as { mutations?: Record<string, string> }).mutations ?? {})[mod] ?? '';
 const familyOf = (name: string): Soul | undefined =>
-  /maw|wolf|fang|pack|moon|kennel|litter/i.test(name)
+  /maw|brood|spawn|mimic|wolf|fang|pack|moon|kennel|litter/i.test(name)
     ? 'Maw'
     : /blood|red|conductor/i.test(name)
       ? 'Blood'
       : /volt|storm|thunder|dynamo|copper|supercell/i.test(name)
         ? 'Volt'
-        : /siren|bell|choir|sanctuary/i.test(name)
+        : /siren|amplifier|speaker|bell|choir|sanctuary/i.test(name)
           ? 'Siren'
           : undefined;
 

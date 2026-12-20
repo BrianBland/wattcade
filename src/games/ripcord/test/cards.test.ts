@@ -10,7 +10,7 @@ describe('RIPCORD card catalog', () => {
     expect(LEGENDARIES).toHaveLength(8);
     for (const verb of ['exorcise', 'consecrate', 'twin'])
       expect(MUTATIONS.filter((m) => m.id.startsWith(verb + ':'))).toHaveLength(4);
-    for (const legacy of ['Kennel', 'Copper', 'Litter', 'Fangs', 'Conductor', 'Pack lord', 'Moon howl', 'Thunder god', 'Supercell', 'Sanctuary', 'Dynamo', 'Red tide'])
+    for (const legacy of ['Kennel', 'Copper', 'Spawn', 'Fangs', 'Conductor', 'Broodmother', 'Mimic jaw', 'Thunder god', 'Supercell', 'Speaker stack', 'Dynamo', 'Red tide'])
       expect(MUTATIONS.some((m) => m.name === legacy)).toBe(true);
   });
   it('has unique ids, icons, rarities and card lines of at most 28 characters', () => {

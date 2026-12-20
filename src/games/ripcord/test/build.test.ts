@@ -70,14 +70,14 @@ describe('RIPCORD build engine', () => {
   });
   it('caps strikes per pulse and merges the overflow into one larger strike', () => {
     const b = make();
-    for (const id of ['maw-hunt', 'maw-hunt', 'maw-hunt', 'fangs', 'pack-lord', 'patron-of-strays', 'thunderhead', 'maw-maul'])
+    for (const id of ['volt-fork', 'volt-fork', 'volt-fork', 'thunder-god', 'supercell', 'copper', 'thunderhead', 'volt-squall'])
       b.take(id);
     const plain = make();
-    const quartet: Soul[] = ['Maw', 'Maw', 'Maw', 'Maw'];
+    const quartet: Soul[] = ['Volt', 'Volt', 'Volt', 'Volt'];
     expect(plain.pulse(quartet, 0)).toHaveLength(1);
     const list = b.pulse(quartet, 0);
     expect(list).toHaveLength(MAX);
-    // Hunt III (3 pups) + Fangs + Pack lord (2) + the lead + Thunderhead = 8 strikes before merging.
+    // The lead + Thunder god (2) + Supercell (2) + Copper + Fork III (4) + Overload + Thunderhead = 12 before merging.
     expect(list.reduce((n, s) => n + s.power, 0)).toBeGreaterThan(plain.pulse(quartet, 0)[0].power);
   });
   it('never echoes an echo', () => {
@@ -85,7 +85,7 @@ describe('RIPCORD build engine', () => {
     b.take('siren-choir');
     b.take('siren-choir');
     b.take('siren-choir');
-    b.take('moon-howl');
+    b.take('mimic-jaw');
     const bells: Soul[] = ['Siren', 'Siren', 'Siren', 'Siren'];
     for (let i = 0; i < 20; i++) expect(b.pulse(bells, i).every((s) => s.soul === 'Siren' && s.source !== 'echo')).toBe(true);
     b.rolled('Maw', ['Maw', 'Siren', 'Siren', 'Siren'], 0);
@@ -255,10 +255,10 @@ describe('RIPCORD build engine', () => {
     const ceiling = make().killCeiling();
     const plain = Number(runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, drafts: false } }).summary.kills);
     const strong = [
-      ['maw-hunt', 'maw-hunt', 'maw-hunt', 'pack-lord', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
+      ['maw-brood', 'maw-brood', 'maw-brood', 'broodmother', 'fangs', 'glass-reliquary', 'thunderhead', 'patron-of-strays'],
       ['volt-fork', 'volt-fork', 'volt-fork', 'thunder-god', 'dynamo', 'glass-reliquary', 'black-mass', 'tithe-box'],
       ['blood-jaws', 'blood-jaws', 'blood-jaws', 'red-tide', 'the-ninth-wound', 'glass-reliquary', 'gravedigger'],
-      ['siren-choir', 'siren-choir', 'siren-choir', 'sanctuary', 'belfry', 'glass-reliquary', 'requiem-engine', 'weathervane'],
+      ['siren-choir', 'siren-choir', 'siren-choir', 'speaker-stack', 'amplifier', 'glass-reliquary', 'requiem-engine', 'weathervane'],
     ];
     let best = 0;
     for (const build of strong)

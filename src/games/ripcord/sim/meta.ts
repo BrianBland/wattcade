@@ -57,7 +57,7 @@ export function readMeta(raw: unknown): MetaSave {
 const oathIds: OathId[] = ['none', 'wolves', 'gallows', 'penitent', 'glass'];
 const oathText: Record<OathId, [string, string]> = {
   none: ['No oath', 'The plain road'],
-  wolves: ['Oath of Wolves', 'Start with Kennel • no Blood teeth'],
+  wolves: ['Oath of the Maw', 'Start with Kennel • no Blood teeth'],
   gallows: ['Oath of Gallows', 'No reroll regen • captures ×2'],
   penitent: ['Oath of the Penitent', 'Seals hide their family'],
   glass: ['Oath of Glass', 'All relics cursed • +1 relic slot'],
@@ -124,32 +124,32 @@ export function unlockList(m: MetaSave, oath: OathId): string[] {
   return [...m.unlocks, ...(oath === 'none' ? [] : ['oath:' + oath]), ...m.codex.map((id) => 'seen:' + id)];
 }
 
-/** Arcade card line, e.g. "4 rides • Archbishop slain ×1". */
+/** Arcade card line, e.g. "4 rides • War Temple slain ×1". */
 export function progressLine(raw: unknown): string | null {
   const m = readMeta(raw);
   if (!m.rides) return null;
   const parts = [m.rides + (m.rides === 1 ? ' ride' : ' rides')];
-  if (m.bossesSlain) parts.push('Archbishop slain ×' + m.bossesSlain);
-  else if (m.scars.length) parts.push('Archbishop scarred');
+  if (m.bossesSlain) parts.push('War Temple slain ×' + m.bossesSlain);
+  else if (m.scars.length) parts.push('War Temple scarred');
   return parts.join(' • ');
 }
 
 // ---------- build card name ----------
-const nouns: Record<Soul, string> = { Maw: 'Pack', Blood: 'Feast', Volt: 'Tempest', Siren: 'Choir' };
+const nouns: Record<Soul, string> = { Maw: 'Brood', Blood: 'Feast', Volt: 'Current', Siren: 'Static' };
 // Keyed by card name (the snapshot's `mods` lists every card; aspects and relics have none yet).
 const adjectives: Partial<Record<string, string>> = {
   Kennel: 'Kennelled',
   Copper: 'Electrified',
-  Litter: 'Teeming',
-  Belfry: 'Echoing',
+  Spawn: 'Teeming',
+  Amplifier: 'Echoing',
   Fangs: 'Fanged',
   Conductor: 'Conducting',
   'Black Mass': 'Profane',
-  'Pack lord': 'Lordly',
-  'Moon howl': 'Moonstruck',
+  Broodmother: 'Swarming',
+  'Mimic jaw': 'Mimicking',
   'Thunder god': 'Thundering',
   Supercell: 'Supercharged',
-  Sanctuary: 'Hallowed',
+  'Speaker stack': 'Deafening',
   Dynamo: 'Humming',
   'Red tide': 'Crimson',
 };

@@ -184,10 +184,10 @@ const drawers: Array<[RegExp, Draw]> = [
   ],
 ];
 const families: Array<[RegExp, Soul]> = [
-  [/maw|brood|spawn|thrall|devour|gorge|wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Maw'],
+  [/maw|brood|spawn|thrall|devour|gorge|mimic|wolf|fang|pack|moon|howl|fenrir|hunt|maul|herd|shepherd/, 'Maw'],
   [/blood|jaw|leech|red/, 'Blood'],
   [/volt|storm|dynamo|copper|fork|magnet|lightning/, 'Volt'],
-  [/siren|bell|choir|sanctuary|echo|knell|requiem/, 'Siren'],
+  [/siren|bell|choir|sanctuary|amplifier|speaker|loop|echo|knell|requiem/, 'Siren'],
 ];
 
 /** The drawer for an IconId, or null to use the fallback. Exported for tests. */
@@ -240,16 +240,17 @@ export function drawBadge(
 export const modIcons: Record<string, IconId> = {
   Kennel: 'collar',
   Copper: 'nail',
-  Litter: 'dog',
+  Spawn: 'dog',
   Choir: 'siren',
   Fangs: 'maw',
   Conductor: 'weathervane',
   'Black mass': 'censer',
-  'Pack lord': 'maw',
-  'Moon howl': 'maw',
+  Broodmother: 'maw',
+  'Mimic jaw': 'maw',
   'Thunder god': 'thunderhead',
   Supercell: 'thunderhead',
-  Sanctuary: 'siren',
+  'Speaker stack': 'siren',
+  Amplifier: 'siren',
   Dynamo: 'volt',
   'Red tide': 'wound',
 };

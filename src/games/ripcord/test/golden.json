@@ -1,7 +1,7 @@
 {
   "cathedral-follow-cue": {
     "summary": {
-      "score": 37140,
+      "score": 37184,
       "kills": 530,
       "objectives": 7,
       "setPieces": 7,
@@ -17,9 +17,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
+      "devours": 62,
       "onCue": "97%",
       "archbishop": "Slain",
-      "build": "Maw Maul · Censer Chain · Requiem Engine",
+      "build": "Maw Maul · Exhaust Chain · Dirge Engine",
       "tithes": 30,
       "elites": 0,
       "scars": "None",
@@ -29,7 +30,7 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "ed7b185f39e9008b"
+    "events": "566ecc579b8ff574"
   },
   "cathedral-idle": {
     "summary": {
@@ -49,9 +50,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
+      "devours": 0,
       "onCue": "0%",
       "archbishop": "Escaped",
-      "build": "Maw Hunt II · Gravedigger",
+      "build": "Maw Brood II · Gravedigger",
       "tithes": 0,
       "elites": 0,
       "scars": "None",
@@ -61,11 +63,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "a01baff43a11d38d"
+    "events": "7222f420b1ab3aaa"
   },
   "cathedral-z2": {
     "summary": {
-      "score": 9528,
+      "score": 9549,
       "kills": 318,
       "objectives": 0,
       "setPieces": 7,
@@ -81,6 +83,7 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
+      "devours": 28,
       "onCue": "12%",
       "archbishop": "Escaped",
       "build": "Maw Maul",
@@ -93,11 +96,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "4661e059d7c3663a"
+    "events": "590e5a70c84cd97e"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 19095,
+      "score": 19153,
       "kills": 429,
       "objectives": 2,
       "setPieces": 7,
@@ -113,9 +116,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
+      "devours": 45,
       "onCue": "44%",
       "archbishop": "Escaped",
-      "build": "Maw Maul II · Censer Chain",
+      "build": "Maw Maul II · Exhaust Chain",
       "tithes": 8,
       "elites": 0,
       "scars": "archbishop:3 cracked knees,scaled spine",
@@ -125,11 +129,11 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "69132f2ffdf74b84"
+    "events": "39451bc343c4397e"
   },
   "cathedral-spin": {
     "summary": {
-      "score": 18064,
+      "score": 18127,
       "kills": 386,
       "objectives": 3,
       "setPieces": 7,
@@ -145,9 +149,10 @@
       "burns": 0,
       "fusions": 0,
       "rites": 0,
+      "devours": 46,
       "onCue": "35%",
       "archbishop": "Escaped",
-      "build": "Maw Maul II · Censer Chain",
+      "build": "Maw Maul II · Exhaust Chain",
       "tithes": 0,
       "elites": 0,
       "scars": "archbishop:scaled spine",
@@ -157,6 +162,6 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "e45ff4e24e4bb815"
+    "events": "3e24f9a8cea1501e"
   }
 }

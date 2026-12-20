@@ -87,7 +87,7 @@ describe('RIPCORD souls: tomes, Rites and the codex', () => {
   });
   it('wipe() drops the run and returns the read tomes for the codex', () => {
     const b = createBuild({ rng: () => 0.5, tuning, unlocks: [] });
-    b.take('maw-hunt');
+    b.take('maw-brood');
     b.take('rusted-rosary');
     b.take('tome:feedback');
     b.earn(9);

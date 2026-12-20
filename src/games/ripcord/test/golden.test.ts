@@ -38,6 +38,9 @@ import { scenarios } from '../scenarios';
 //   events stay in the sim (quiet). Mixer hashes unchanged.
 // - v4 opposites, fusions and tomes: two fusion relics join the relic pool and summaries gain burns, fusions
 //   and rites, so event hashes changed. The no-press rides never burn or fuse; their kills match. Mixer unchanged.
+// - v4 Maw devours (game.ts `devour`): a Maw kill stacks gorge (`gorgeBoost` per stack on Maw strikes, round score)
+//   and heals on cue; Brood raises thralls every few devours instead of Hunt's pups, and cards speak cyber-metal
+//   (summary.build names, new `devours`). Kills move slightly, scores rise with gorge. Mixer hashes unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

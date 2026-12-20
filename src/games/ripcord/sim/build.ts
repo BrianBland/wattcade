@@ -36,7 +36,7 @@ export const sockets = [
 export const mutations: Record<Mod, string> = Object.fromEntries(
   CATALOG.filter((c) => c.kind === 'mutation' && !c.repeatable).map((c) => [c.name, c.short]),
 ) as Record<Mod, string>;
-export const finishers: Record<Soul, string> = { Maw: 'Fenrir', Blood: 'Blood moon', Volt: 'Tempest', Siren: 'Requiem' };
+export const finishers: Record<Soul, string> = { Maw: 'Devour', Blood: 'Blood moon', Volt: 'Overload', Siren: 'Shatter' };
 
 /** One rerolled socket's draw edits: `add` grows the rider's own teeth, `remove` thins them. */
 type Edit = { add?: Soul; remove?: Soul };
@@ -44,7 +44,7 @@ type Edit = { add?: Soul; remove?: Soul };
 /** The rider's own teeth: the six base teeth, mutation teeth in the legacy order, then edits. */
 export function ownTeeth(mods: readonly Mod[], edits: readonly Edit[] = []): Soul[] {
   const own: Soul[] = [...souls, 'Maw', mods.includes('Kennel') ? 'Maw' : 'Blood'];
-  for (const mod of ['Sanctuary', 'Dynamo', 'Red tide', 'Copper', 'Litter', 'Belfry', 'Fangs', 'Conductor'] as const)
+  for (const mod of ['Speaker stack', 'Dynamo', 'Red tide', 'Copper', 'Spawn', 'Amplifier', 'Fangs', 'Conductor'] as const)
     if (mods.includes(mod)) own.push(...MOD_TEETH[mod]!);
   for (const e of edits) {
     if (e.remove) {
@@ -174,7 +174,7 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   wipe(): CardId[];
 };
 
-/** `ban`: souls the wheel never draws (Oath of Wolves bans Blood). */
+/** `ban`: souls the wheel never draws (the Oath of the Maw bans Blood). */
 export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build {
   const ban = o.ban ?? [];
   const num = (k: string, d: number, lo: number, hi: number, step: number) => o.tuning.num(k, d, lo, hi, step);
@@ -182,7 +182,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     relicSlots = num('relicSlots', 5, 3, 6, 1),
     offerSize = num('offerSize', 3, 2, 3, 1),
     lean = num('offerLean', 0.6, 0, 2, 0.05);
-  const pupPower = num('huntPupPower', 1, 0.5, 3, 0.25),
+  const broodEvery = num('broodEvery', 3, 1, 6, 1),
     maulPower = num('maulPower', 1, 0.5, 3, 0.25),
     herdBoost = num('herdBoost', 0.25, 0, 1, 0.05),
     jawsPower = num('jawsPower', 1, 0.5, 3, 0.25),
@@ -223,6 +223,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     district = -1,
     districtKills = 0,
     kills = 0,
+    devours = 0,
     charge = 0,
     leechStage = 0,
     shepherdStage = 0,
@@ -335,7 +336,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       else {
         const n = choir >= 2 ? 3 : choir >= 0 ? 2 : 1;
         const scale =
-          1 + (echo >= 0 ? echoBoost() * (echo + 1) : 0) + (choir >= 1 ? 0.25 : 0) + (mods().includes('Belfry') ? belfryBoost() : 0);
+          1 + (echo >= 0 ? echoBoost() * (echo + 1) : 0) + (choir >= 1 ? 0.25 : 0) + (mods().includes('Amplifier') ? belfryBoost() : 0);
         for (const h of history.slice(-n).reverse()) out.push(strike(h.soul, power * scale, 'echo', ['echo'], h.form));
       }
       if (knell >= 0) out.push(strike('Siren', knellPower() * (knell + 1), 'card', knell >= 2 ? ['stun', 'wide', 'armor'] : ['stun', 'wide']));
@@ -353,10 +354,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     out.push(lead);
     if (soul === 'Maw') {
       if (m.includes('Fangs')) out.push(strike('Maw', power, 'card'));
-      if (m.includes('Pack lord')) out.push(strike('Maw', power, 'card', ['pack']), strike('Maw', power, 'card', ['pack']));
-      if (m.includes('Moon howl') && previous) out.push(strike(previous.soul, power, 'echo', ['echo']));
-      const hunt = L('Maw', 'hunt');
-      for (let i = 0; i <= hunt; i++) out.push(strike('Maw', pupPower(), 'card', ['pack']));
+      if (m.includes('Mimic jaw') && previous) out.push(strike(previous.soul, power, 'echo', ['echo'], previous.form));
       const maul = L('Maw', 'maul');
       if (maul >= 0) out.push(strike('Blood', maulPower() * (maul + 1), 'card', ['bleed']));
     }
@@ -454,9 +452,15 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     }
     if (owns('the-ninth-wound') && kills % Math.round(ninthEvery()) === 0)
       out.push(strike('Blood', 2 + soulCounts(lastSlots).Blood, 'card', ['bleed', 'wide']));
-    if (owns('the-shepherd') && e.armored && e.by === 'Maw' && shepherdStage < shepherdPerStage()) {
-      shepherdStage++;
-      out.push(strike('Maw', shepherdPower(), 'card', ['ally', 'pack']));
+    // The devour family: Maw kills rise as cult thralls (combat caps them with `maxAllies`).
+    if (e.by === 'Maw') {
+      devours++;
+      const brood = level('maw-brood');
+      const every = mods().includes('Broodmother') ? 1 : brood >= 0 ? Math.max(1, Math.round(broodEvery()) - brood) : 0;
+      if (owns('the-shepherd') && e.armored && shepherdStage < shepherdPerStage()) {
+        shepherdStage++;
+        out.push({ ...strike('Maw', shepherdPower(), 'card', ['ally', 'pack']), thrall: e.kind });
+      } else if (every && devours % every === 0) out.push({ ...strike('Maw', 0, 'card', ['ally']), thrall: e.kind });
     }
     return cap(out);
   }

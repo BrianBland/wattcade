@@ -49,8 +49,8 @@ describe('meta rules', () => {
   it('reads the legacy calibration record and names builds', () => {
     expect(readMeta({ k: 3 }).k).toBe(3);
     expect(readMeta({ k: 3 }).rides).toBe(0);
-    expect(buildName(['Copper'], { name: 'Triple', lead: 'Maw' })).toBe('Electrified Pack');
-    expect(buildName([], { name: 'Quartet', lead: 'Siren' })).toBe('Absolute Choir');
+    expect(buildName(['Copper'], { name: 'Triple', lead: 'Maw' })).toBe('Electrified Brood');
+    expect(buildName([], { name: 'Quartet', lead: 'Siren' })).toBe('Absolute Static');
   });
 });
 
@@ -82,7 +82,7 @@ describe('lobby', () => {
     s.step(30 * 20);
     expect(s.sim.inMenu!()).toBe(false);
     expect(readMeta(saves.at(-1)).rides).toBe(3);
-    expect((s.sim.snapshot() as { mods: string[] }).mods).toContain('Kennel'); // Oath of Wolves
+    expect((s.sim.snapshot() as { mods: string[] }).mods).toContain('Kennel'); // Oath of the Maw
   });
 });
 

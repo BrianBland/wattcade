@@ -12,7 +12,7 @@ import { createBuild, finishers, sockets, souls, type Mod } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
 import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
-import { compoundOf, isCompound, NEIGHBOURS, opposes, OPPOSITE, RING, soulOfRune } from './souls';
+import { compoundOf, isCompound, NEIGHBOURS, opposes, OPPOSITE, parentsOf, RING, soulOfRune } from './souls';
 import type { Effect, FxKind, KillEvent, Kind, Offer, OfferKind, Rune, Soul, StageView, Strike, Tome } from './types';
 import type { Hand } from './build';
 import type { OathId } from './meta';
@@ -143,6 +143,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const burnPower = num('burnPower', 1.5, 0, 4, 0.25),
     freeSpinS = num('freeSpinS', 0.75, 0.4, 1.4, 0.05),
     burnChain = num('burnChain', 0, 0, 1, 1);
+  // The Maw devour family: heal per devour, gorge stacks (sustain soul; Stakes owns health).
+  const devourHeal = num('devourHeal', 0.008, 0, 0.05, 0.001),
+    gorgeS = num('gorgeS', 2.5, 0.5, 6, 0.25),
+    gorgeMax = num('gorgeMax', 5, 1, 8, 1),
+    gorgeBoost = num('gorgeBoost', 0.12, 0, 0.4, 0.01);
   // The sacrifice jackpot: all four reels spin up and the new souls land left to right (Z, Y, B, A),
   // the first `jackpotLandS` after the press, then `jackpotStaggerS` apart; only the deciding (last)
   // reel teases, for `jackpotTeaseS`. The finisher fires `jackpotPunchS` after the last landing, so
@@ -152,7 +157,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     jackpotTeaseS = num('jackpotTeaseS', 0.3, 0, 0.5, 0.05),
     jackpotPunchS = num('jackpotPunchS', 0.15, 0.05, 0.4, 0.01);
   // Cards bend the hand and its strikes. Nothing in the build reaches the trainer.
-  // Oath of Wolves: start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
+  // Oath of the Maw (id `wolves`): start with Kennel and draw no Blood teeth. Oaths are rules, never watts.
   const extra = opts as { build?: unknown; drafts?: unknown } | undefined; // simOpts: preset card ids, `drafts: false`
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   const build = createBuild({
@@ -223,7 +228,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     quads = 0,
     stolen = 0,
     burns = 0,
-    fusions = 0;
+    fusions = 0,
+    devours = 0,
+    gorge = 0,
+    gorgeAt = -Infinity;
   // Live checkpoints open for a few seconds after a district boundary (every fourth room on the
   // single-district cathedral). Kills before a resume are carried as a base.
   const single = course.stages.every((s) => s.district === course.stages[0].district);
@@ -354,6 +362,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
 
   function apply(list: readonly Strike[]) {
     if (!list.length) return;
+    // A gorged Maw bites bigger: every strike carrying Maw grows with the stacks.
+    if (gorge > 0) {
+      const k = 1 + gorgeBoost() * gorge;
+      list = list.map((s) => (parentsOf(s.form ?? s.soul).includes('Maw') && s.power > 0 ? { ...s, scale: (s.scale ?? 1) * k } : s));
+    }
     killed.push(...combat.apply(list));
     for (const s of list) {
       const power = s.power * (s.scale ?? 1);
@@ -362,9 +375,24 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   }
   /** Feed this frame's kills to the build once. Its strikes' own kills wait for the next frame. */
   function settle() {
-    for (const e of killed.splice(0)) apply(build.killed(e));
+    for (const e of killed.splice(0)) {
+      if (e.by === 'Maw') devour(e);
+      apply(build.killed(e));
+    }
     const gain = build.drainCharge();
     if (cue.on) shadow = Math.min(1, shadow + gain);
+  }
+  /**
+   * Maw devours what it kills: it heals (the sustain soul, through Stakes), and devours in quick succession
+   * gorge the jaws (up to `gorgeMax` stacks, each `gorgeBoost` more Maw power; they fall away after `gorgeS`).
+   */
+  function devour(e: KillEvent) {
+    devours++;
+    gorge = t - gorgeAt <= gorgeS() ? Math.min(gorgeMax(), gorge + 1) : 1;
+    gorgeAt = t;
+    effect('devour', e.x, gorge, 'Maw', e.kind);
+    // Sustain judges the cue like everything else: an off-cue rider's devours don't mend him.
+    if (cue.on || (cue.settling && cue.moving)) heal(devourHeal() * (1 + 0.1 * (gorge - 1)));
   }
   function tithe(source: 'objective' | 'elite' | 'rip', base?: number) {
     const n = build.reward(source, base);
@@ -803,6 +831,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       }
     }
     settle();
+    if (gorge && t - gorgeAt > gorgeS()) gorge = 0;
     stakeEvents();
     if (t === duration) {
       ctx.resistance.clear('ripcord');
@@ -921,6 +950,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       /** v4 souls: tomes held this run, the Rite R would cast (its recipe sits in the sockets), tomes in the codex. */
       tomes: build.tomes(),
       rite: ((r) => (r ? { id: r.id, name: r.name, recipe: r.recipe ?? [] } : null))(riteNow()),
+      /** Maw's gorge: stacks (0 none) and the sim time of the last devour. */
+      gorge: { stacks: gorge, at: Number.isFinite(gorgeAt) ? gorgeAt : -1 },
       codex: codexBase + [...codexed].filter((id) => !(opts?.unlocks ?? []).includes('seen:' + id)).length,
       /** Per socket: its latest reel (spinning while t < stop; the HUD settles and links after). */
       reels: reels.map((r) => r),
@@ -1006,6 +1037,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       burns,
       fusions,
       rites,
+      devours,
       onCue: Math.round((onS / Math.max(1, t)) * 100) + '%',
       archbishop: slainBefore || combat.dead ? 'Slain' : where.stage.index < course.stages.length - 1 ? 'Unfinished' : 'Escaped',
       build: build.owned().length || !fallen ? build.name() : fallen,

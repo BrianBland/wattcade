@@ -192,7 +192,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (s.thrall) host.effect('thrall', 0.12, 1, 'Maw', s.thrall);
       }
       if (boss()) armor = Math.max(0, armor - 0.011 * power);
-      host.score(power * 15);
+      host.score(Math.round(power * 15));
     }
     return out;
   }
@@ -358,7 +358,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
         if (roster.twin && e.x > 0.55 && e.x < 0.79) push(hurt(e, 2 * power, 'blade', pierce));
         if (f.burning || (f.hand.count >= 3 && e.x < reach + 0.12)) push(hurt(e, f.burning ? 8 : power, 'blade', pierce));
       }
-      if (f.mods.includes('Litter') && f.slots.filter((x) => x === 'Maw').length >= 2 && target)
+      if (f.mods.includes('Spawn') && f.slots.filter((x) => x === 'Maw').length >= 2 && target)
         out.push(...apply([{ soul: 'Maw', power: 1, tags: [], source: 'card' }]));
       host.effect('slash', target?.x ?? 0.34, target ? 2 : 1);
       if (boss() && cue.on) armor = Math.max(0, armor - 0.002);

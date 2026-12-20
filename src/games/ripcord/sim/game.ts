@@ -11,7 +11,8 @@ import { createBuild, finishers, sockets, souls, type Mod } from './build';
 import { draftKind } from './offers';
 import { cardDef } from './cards';
 import { anticipation, decayFor, runesFor, stripFor, type Reel, type Stake } from './reel';
-import type { Effect, FxKind, KillEvent, Kind, Offer, Soul, StageView, Strike } from './types';
+import { isCompound, soulOfRune } from './souls';
+import type { Effect, FxKind, KillEvent, Kind, Offer, Rune, Soul, StageView, Strike, Tome } from './types';
 import type { Hand } from './build';
 import type { OathId } from './meta';
 
@@ -37,7 +38,7 @@ export type Checkpoint = {
   t: number;
   rev: number;
   serial: number;
-  slots: Soul[];
+  slots: Rune[];
   /** Legacy mutation names (a checkpoint without `build` restores these as cards). */
   mods: Mod[];
   history: Soul[];
@@ -129,7 +130,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   if (oath === 'wolves') build.take('kennel');
   for (const id of strings(extra?.build)) build.take(id);
   // A first-ever ride opens on a Maw pair.
-  let slots = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
+  let slots: Rune[] = sockets.map((_, i) => (firstRide && i < 2 ? 'Maw' : build.draw(ctx.rng, firstRide ? 'Maw' : undefined))),
     hand = build.hand(slots);
   let tripled = false;
   let fx: Effect[] = [];
@@ -196,7 +197,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     ctx.emit({ type: 'ripcord-' + type, data });
   // Kills feed the build's `killed` hook at the end of the frame (see settle()).
   const killed: KillEvent[] = [];
-  const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind, extra?: Pick<Effect, 'weight' | 'order'>) =>
+  const effect = (kind: FxKind, x: number, power = 1, soul?: Soul, foe?: Kind, extra?: Partial<Pick<Effect, 'weight' | 'order' | 'rune'>>) =>
     fx.push({ id: ++serial, at: t, travel: combat.travel, kind, x, power, soul, foe, ...extra, weight: extra?.weight ?? weightFor(kind, power, foe) });
   /** Sim time the music bus last ducked for a hit (the sacrifice or a Rip), -1 none. */
   let mixHole = -1;
@@ -232,14 +233,14 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const handNow = (): Hand =>
     landed.some(Boolean)
       ? build.hand(slots, landed.every(Boolean) ? undefined : live())
-      : { name: 'Rainbow', strength: 1, lead: hand.lead, count: 0, mult: 1, notes: [], passive: 'The reels are spinning' };
+      : { name: 'Rainbow', strength: 1, lead: hand.lead, count: 0, mult: 1, notes: [], passive: 'The reels are spinning', form: null, glow: [] };
   const liveSlots = () => (landed.every(Boolean) ? slots : slots.filter((_, i) => landed[i]));
   /** What socket j will show when a reel stopping at `stop` lands. */
   const shownAt = (j: number, stop: number) => (landed[j] || !reels[j] || reels[j]!.stop >= stop ? (landed[j] ? slots[j] : null) : reels[j]!.strip[reels[j]!.land]);
   /** Start socket `index` spinning toward `target`, stopping no earlier than `earliest`; a stake adds `tease(stake)`. */
   function spin(
     index: number,
-    target: Soul,
+    target: Rune,
     kind: Reel['kind'],
     from: number,
     earliest: number,
@@ -322,7 +323,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     hand = handNow();
   }
   /** A socket lands: it counts again, its roll strikes fire and the hand is told. */
-  function landSocket(index: number, incoming: Soul, placed = false) {
+  function landSocket(index: number, incoming: Rune, placed = false) {
     const previous = slots[index];
     const roll = reels[index]?.kind !== 'jackpot' || placed;
     slots = [...slots];
@@ -341,7 +342,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (hand.count >= 3) tripled = true;
     changedAt = t;
     lastSlot = index;
-    effect('roll', 0.19, index + 1, incoming);
+    effect('roll', 0.19, index + 1, soulOfRune(incoming), undefined, isCompound(incoming) ? { rune: incoming } : undefined);
     apply(strikes);
     emit('reroll', { index, previous, incoming, guaranteed: placed, hand: hand.name });
   }
@@ -707,6 +708,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       pulse,
       lastSlot,
       changedAt,
+      /** v4 souls: tomes held this run, the Rite R would cast (its recipe sits in the sockets), tomes in the codex. */
+      tomes: [] as Tome[],
+      rite: null as { id: string; name: string; recipe: Rune[] } | null,
+      codex: 0,
       /** Per socket: its latest reel (spinning while t < stop; the HUD settles and links after). */
       reels: reels.map((r) => r),
       /** A sacrifice spinning up: the finisher fires at `fire`. */

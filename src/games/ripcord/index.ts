@@ -8,7 +8,7 @@ export const module: GameModule = {
   title: 'RIPCORD',
   accent: '#ff405e',
   tags: ['intervals', 'sprint'],
-  snapshotFormat: 5, // 5: the cue's kind is the segment's pace (a surge sets push)
+  snapshotFormat: 6, // 6: v4 souls (Rune slots, hand.form/glow, reel burn/fuse, tomes, rite, codex) and stakes
   liveCheckpoint: 'at the next district',
   progressLine,
   blurb:

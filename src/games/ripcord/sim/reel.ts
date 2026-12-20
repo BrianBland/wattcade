@@ -1,11 +1,12 @@
 import { makeRng } from '../../../core/rng';
-import type { Soul } from './types';
+import { parentsOf } from './souls';
+import type { Rune, Soul } from './types';
 
 // Slot reels (pure, sim-safe). A reroll draws its outcome from ctx.rng at press time, then the
 // socket spins for a while before it counts: the strip, the stop time and the easing live here so
 // the sim, the HUD and the audio agree on every rune that passes the payline.
 
-export type ReelKind = 'roll' | 'jackpot';
+export type ReelKind = 'roll' | 'jackpot' | 'free';
 /** Slot anticipation: 0 none, 3 the reel can complete a triple, 4 a quartet. */
 export type Stake = 0 | 3 | 4;
 export type Reel = {
@@ -17,11 +18,15 @@ export type Reel = {
   /** Sim time the reel lands on `strip[land]` and the socket counts again. */
   stop: number;
   /** `strip[0]` is the soul it left, `strip[land]` the outcome, `strip[land + 1]` peeks in the bounce. */
-  strip: Soul[];
+  strip: Rune[];
   land: number;
   stake: Stake;
   /** The soul that completes the stake. */
   match?: Soul;
+  /** v4: landing here burns out with the opposite soul held in socket `with` (both respin free). */
+  burn?: { with: number };
+  /** v4: landing here fuses with a neighbour into `into`; socket `freed` spins again for free. */
+  fuse?: { into: import('./types').Compound; freed: number };
   /** @deprecated Legacy shape number (older renderers); the spin's shape follows `stake`. */
   decay: number;
 };
@@ -155,12 +160,13 @@ export function passTimes(r: Timing): number[] {
  * stops. With three other sockets a pair is always one rune away, so only a triple or a quartet in
  * play counts. The discard can never come back, so a set built on it is no tease.
  */
-export function anticipation(others: readonly Soul[], discard: Soul, pool: readonly Soul[]): { stake: Stake; match?: Soul } {
+export function anticipation(others: readonly Rune[], discard: Rune, pool: readonly Soul[]): { stake: Stake; match?: Soul } {
   let best: Soul | undefined,
     n = 0;
-  for (const s of others) {
+  const souls = others.flatMap(parentsOf);
+  for (const s of souls) {
     if (s === discard || !pool.includes(s)) continue;
-    const c = others.filter((x) => x === s).length;
+    const c = souls.filter((x) => x === s).length;
     if (c > n) {
       n = c;
       best = s;
@@ -178,25 +184,25 @@ export function anticipation(others: readonly Soul[], discard: Soul, pool: reado
  */
 export function stripFor(o: {
   id: number;
-  from: Soul;
-  target: Soul;
+  from: Rune;
+  target: Rune;
   land: number;
   pool: readonly Soul[];
   match?: Soul;
-}): Soul[] {
+}): Rune[] {
   const rng = makeRng(0x5eed + o.id * 7919);
-  const pool = o.pool.length ? o.pool : [o.target];
-  const strip: Soul[] = new Array(o.land + 2);
+  const pool: readonly Rune[] = o.pool.length ? o.pool : [o.target];
+  const strip: Rune[] = new Array(o.land + 2);
   strip[0] = o.from;
   strip[o.land] = o.target;
-  const fixed = new Map<number, Soul>([[o.land, o.target]]);
+  const fixed = new Map<number, Rune>([[o.land, o.target]]);
   const miss = o.match && o.match !== o.target;
   if (o.match && miss) {
     fixed.set(o.land - 1, o.match);
     fixed.set(o.land + 1, o.match);
   } else if (o.match && o.land >= 6) fixed.set(o.land - 4, o.match);
   for (const [i, s] of fixed) strip[i] = s;
-  const avoid = new Set<Soul>();
+  const avoid = new Set<Rune>();
   for (let i = 1; i < strip.length; i++) {
     if (fixed.has(i)) continue;
     avoid.clear();
@@ -206,11 +212,11 @@ export function stripFor(o: {
     // A hit must not tease with the matching soul right beside the stop.
     if (o.match && !miss && (i === o.land - 1 || i === o.land + 1)) avoid.add(o.match);
     const options = pool.filter((s) => !avoid.has(s));
-    const from = options.length ? options : (['Maw', 'Blood', 'Volt', 'Siren'] as Soul[]).filter((s) => !avoid.has(s));
+    const from = options.length ? options : (['Maw', 'Blood', 'Volt', 'Siren'] as Rune[]).filter((s) => !avoid.has(s));
     strip[i] = from[Math.floor(rng() * from.length)];
   }
   return strip;
 }
 
 /** The soul a reel shows at the payline (spinning: the nearest rune). */
-export const showing = (r: Reel, t: number): Soul => r.strip[Math.min(r.land, Math.round(reelPos(r, t)))];
+export const showing = (r: Reel, t: number): Rune => r.strip[Math.min(r.land, Math.round(reelPos(r, t)))];

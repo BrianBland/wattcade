@@ -1,6 +1,6 @@
 import type { State } from '../sim/game';
 import { passTimes, type Reel } from '../sim/reel';
-import type { Soul } from '../sim/types';
+import type { Rune } from '../sim/types';
 import { hiss, thud, toll, type Note } from './music';
 
 // Reel sounds as pure note lists (audio.ts voices them, one composite per reel). The ticks come from
@@ -22,7 +22,7 @@ export function setSize(s: Pick<State, 'slots' | 'reels' | 't'>, r: Reel): numbe
     if (j === r.index) continue;
     const o = s.reels?.[j];
     const spinning = o && o.stop > s.t && o !== r;
-    const v: Soul | null = spinning ? (o.stop < r.stop ? o.strip[o.land] : null) : s.slots[j];
+    const v: Rune | null = spinning ? (o.stop < r.stop ? o.strip[o.land] : null) : s.slots[j];
     if (v === target) n++;
   }
   return n;

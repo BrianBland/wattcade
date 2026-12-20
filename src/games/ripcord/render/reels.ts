@@ -1,6 +1,7 @@
 import type { State } from '../sim/game';
 import { brakeAt, passTimes, reelPos, reelSpeed, type Reel } from '../sim/reel';
 import type { Soul } from '../sim/types';
+import { soulOfRune } from '../sim/souls';
 import { gold, ivory } from './art';
 import { colorOf } from './sigils';
 import { BRASS, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
@@ -108,14 +109,16 @@ export function winOf(s: Pick<State, 't' | 'reels' | 'slots'>): { sets: { soul: 
   const age = s.t - newest.stop;
   if (age > WIN_S) return null;
   const sets: { soul: Soul; sockets: number[] }[] = [];
-  for (const soul of new Set(s.slots)) {
-    const sockets = s.slots.flatMap((v, i) => (v === soul ? [i] : []));
+  // Compounds draw as their first parent until the deck has compound sigils.
+  const shown = s.slots.map(soulOfRune);
+  for (const soul of new Set(shown)) {
+    const sockets = shown.flatMap((v, i) => (v === soul ? [i] : []));
     if (sockets.length >= 2) sets.push({ soul, sockets });
   }
   sets.sort((a, b) => b.sockets.length - a.sockets.length);
   const jackpot = newest.kind === 'jackpot';
-  const mine = s.slots[newest.index];
-  const hit = mine === newest.strip[newest.land] && sets.some((x) => x.soul === mine) ? mine : jackpot && sets.length ? sets[0].soul : null;
+  const mine = shown[newest.index];
+  const hit = mine === soulOfRune(newest.strip[newest.land]) && sets.some((x) => x.soul === mine) ? mine : jackpot && sets.length ? sets[0].soul : null;
   return { sets, hit, age, jackpot };
 }
 

@@ -53,11 +53,11 @@
   },
   "cathedral-z2": {
     "summary": {
-      "score": 9661,
-      "kills": 321,
+      "score": 9681,
+      "kills": 323,
       "objectives": 0,
       "setPieces": 7,
-      "knocks": 90,
+      "knocks": 91,
       "rerolls": 0,
       "quartets": 0,
       "surges": 0,
@@ -75,12 +75,12 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "f139e9add120eee1"
+    "events": "d778fedc93642abb"
   },
   "cathedral-mash": {
     "summary": {
-      "score": 19113,
-      "kills": 430,
+      "score": 19095,
+      "kills": 429,
       "objectives": 2,
       "setPieces": 7,
       "knocks": 49,

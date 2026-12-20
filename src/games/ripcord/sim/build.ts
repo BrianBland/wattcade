@@ -1,5 +1,6 @@
 import { CATALOG, LEAVE, MOD_TEETH, SOULS, cardAt, cardDef, type BuildState, type Mod } from './cards';
 import { makeOffer } from './offers';
+import { isCompound, parentsOf, PARENTS, soulCounts } from './souls';
 import type {
   BuildEngine,
   BuildOptions,
@@ -10,6 +11,7 @@ import type {
   KillEvent,
   Offer,
   OfferKind,
+  Rune,
   Soul,
   Stage,
   Strike,
@@ -56,13 +58,14 @@ export function teeth(local: Soul, mods: readonly Mod[], edits: readonly Edit[] 
   const own = ownTeeth(mods, edits);
   return [...own.slice(0, 6), local, local, ...own.slice(6)];
 }
-export function draw(wheel: readonly Soul[], rng: () => number, discard?: Soul): Soul {
+export function draw(wheel: readonly Soul[], rng: () => number, discard?: Rune): Soul {
   const filtered = discard ? wheel.filter((x) => x !== discard) : wheel;
   const pool = filtered.length ? filtered : wheel;
   return pool[Math.floor(rng() * pool.length)];
 }
 
-export type Hand = HandResult & { passive: string };
+/** `form` drives the blade's shape and the strikes' (sim/forms.ts), `glow` its colours (0–2 souls). */
+export type Hand = HandResult & { passive: string; form: Rune | null; glow: Soul[] };
 const passives: Record<HandResult['name'], (lead: Soul) => string> = {
   Quartet: () => 'Every pulse unleashes a swarm',
   Triple: () => 'Faster pulses • cleave',
@@ -71,30 +74,56 @@ const passives: Record<HandResult['name'], (lead: Soul) => string> = {
   Pair: (lead) => lead + ' hits twice as hard',
 };
 /**
- * The plain hand. Ties for the lead go to the most recently rolled socket (`recency`, higher is
- * newer); without rolls, to the earliest socket (Y, Z, A, B).
+ * The blade's form: a compound carrying the lead (its other parent strongest first), else the lead.
+ * A compound wears both parents' colours.
  */
-export function resolve(slots: readonly Soul[], recency: readonly number[] = []): Hand {
-  const count = (type: Soul) => slots.filter((s) => s === type).length;
-  const latest = (type: Soul) => Math.max(0, ...slots.map((s, i) => (s === type ? (recency[i] ?? 0) : 0)));
-  const types = Array.from(new Set(slots));
+export function formFor(slots: readonly Rune[], lead: Soul): Rune {
+  const n = soulCounts(slots);
+  let best: Rune = lead,
+    score = -1;
+  for (const r of slots)
+    if (isCompound(r) && PARENTS[r].includes(lead)) {
+      const other = PARENTS[r].find((p) => p !== lead)!;
+      if (n[other] > score) {
+        score = n[other];
+        best = r;
+      }
+    }
+  return best;
+}
+/** The soul a rune strikes with: the lead when it carries it, else its first parent. */
+export const primaryOf = (r: Rune, lead?: Soul): Soul => {
+  const ps = parentsOf(r);
+  return lead && ps.includes(lead) ? lead : ps[0];
+};
+
+/**
+ * The plain hand. A compound socket counts for both its parents. Ties for the lead go to the most
+ * recently rolled socket (`recency`, higher is newer); without rolls, to the earliest socket (Y, Z, A, B).
+ */
+export function resolve(slots: readonly Rune[], recency: readonly number[] = []): Hand {
+  const counts = soulCounts(slots);
+  const count = (type: Soul) => counts[type];
+  const latest = (type: Soul) => Math.max(0, ...slots.map((s, i) => (parentsOf(s).includes(type) ? (recency[i] ?? 0) : 0)));
+  const types = Array.from(new Set(slots.flatMap(parentsOf)));
   // Stable sort: equal count and recency keep first-occurrence order.
   types.sort((a, b) => count(b) - count(a) || latest(b) - latest(a));
   const [lead, second] = types;
-  const n = count(lead);
+  const n = Math.min(4, count(lead));
   const make = (name: HandResult['name'], strength: number, partner?: Soul): Hand => {
-    const hand: Hand = { name, strength, lead, count: n, mult: 1, notes: [], passive: passives[name](lead) };
+    const form = formFor(slots, lead);
+    const hand: Hand = { name, strength, lead, count: n, mult: 1, notes: [], passive: passives[name](lead), form, glow: [...parentsOf(form)] };
     if (partner) hand.partner = partner;
     return hand;
   };
   if (n === 4) return make('Quartet', 5);
   if (n === 3) return make('Triple', 4);
   if (n === 1) return make('Rainbow', 1);
-  if (count(second) === 2) return make('Two pair', 3, second);
+  if (second && count(second) >= 2) return make('Two pair', 3, second);
   return make('Pair', 2);
 }
 
-type Original = { soul: Soul; power: number };
+type Original = { soul: Soul; power: number; form?: Rune };
 export type BuildRules = {
   /** Banked rerolls one reroll spends. */
   rerollCost: number;
@@ -107,10 +136,10 @@ export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
   /** Restore a `save()` (live checkpoints). */
   load(data: unknown): void;
   /** `live` masks out spinning sockets (sim/reel.ts): they do not count until they land. */
-  hand(slots: readonly Soul[], live?: readonly boolean[]): Hand;
+  hand(slots: readonly Rune[], live?: readonly boolean[]): Hand;
   /** Reroll socket `index`: draws without the discard (Crooked Die keeps the better of two). */
-  reroll(rng: () => number, slots: readonly Soul[], index: number): Soul;
-  rolled(incoming: Soul, slots: readonly Soul[], index?: number): Strike[];
+  reroll(rng: () => number, slots: readonly Rune[], index: number): Soul;
+  rolled(incoming: Rune, slots: readonly Rune[], index?: number): Strike[];
   teeth(): Soul[];
   mods(): Mod[];
   rules(): BuildRules;
@@ -189,7 +218,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   let recency = [0, 0, 0, 0];
   let history: Original[] = [];
   let lastSacrifice: Strike[] = [];
-  let lastSlots: readonly Soul[] = [];
+  let lastSlots: readonly Rune[] = [];
   let viewKey = '',
     viewed: BuildView | null = null;
 
@@ -230,7 +259,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
   });
 
   /** Hand rank with relic and legendary rules applied. */
-  function hand(slots: readonly Soul[], rec: readonly number[] = recency, held = true): Hand & { virtual?: boolean } {
+  function hand(slots: readonly Rune[], rec: readonly number[] = recency, held = true): Hand & { virtual?: boolean } {
     if (held) lastSlots = slots;
     const h: Hand & { virtual?: boolean } = { ...resolve(slots, rec) };
     const notes: string[] = [];
@@ -253,9 +282,11 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       notes.push('Glass Reliquary');
     }
     h.notes = notes;
+    if (h.virtual) Object.assign(h, { form: h.lead, glow: [h.lead] });
+    else if (h.lead !== resolve(slots, rec).lead) Object.assign(h, { form: formFor(slots, h.lead), glow: [...parentsOf(formFor(slots, h.lead))] });
     return h;
   }
-  const strength = (slots: readonly Soul[]) => hand(slots, [0, 0, 0, 0], false).strength;
+  const strength = (slots: readonly Rune[]) => hand(slots, [0, 0, 0, 0], false).strength;
 
   /** Keep at most maxStrikes: the overflow merges into one larger strike. */
   function cap(list: Strike[]): Strike[] {
@@ -269,19 +300,15 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     const soul = souls[bySoul.indexOf(Math.max(...bySoul))];
     return [...keep, { soul, power, tags, source: 'card' }];
   }
-  const strike = (soul: Soul, power: number, source: Strike['source'], tags: readonly StrikeTag[] = []): Strike => ({
-    soul,
-    power,
-    tags,
-    source,
-  });
+  const strike = (soul: Soul, power: number, source: Strike['source'], tags: readonly StrikeTag[] = [], form?: Rune): Strike =>
+    form && form !== soul ? { soul, power, tags, source, form } : { soul, power, tags, source };
 
   /**
    * One original attack and what the build adds to it. Echoes and copies replay entries of
    * `history`, which holds originals only, so nothing can echo an echo.
    */
   function expand(orig: Original, source: 'pulse' | 'roll'): Strike[] {
-    const { soul, power } = orig;
+    const { soul, power, form } = orig;
     const out: Strike[] = [];
     const L = (soul: Soul, key: string) => level(soul.toLowerCase() + '-' + key);
     const previous = history.at(-1);
@@ -289,12 +316,12 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       const choir = L('Siren', 'choir');
       const echo = L('Siren', 'echo');
       const knell = L('Siren', 'knell');
-      if (!previous) out.push(strike('Siren', power, source));
+      if (!previous) out.push(strike('Siren', power, source, [], form));
       else {
         const n = choir >= 2 ? 3 : choir >= 0 ? 2 : 1;
         const scale =
           1 + (echo >= 0 ? echoBoost() * (echo + 1) : 0) + (choir >= 1 ? 0.25 : 0) + (mods().includes('Belfry') ? belfryBoost() : 0);
-        for (const h of history.slice(-n).reverse()) out.push(strike(h.soul, power * scale, 'echo', ['echo']));
+        for (const h of history.slice(-n).reverse()) out.push(strike(h.soul, power * scale, 'echo', ['echo'], h.form));
       }
       if (knell >= 0) out.push(strike('Siren', knellPower() * (knell + 1), 'card', knell >= 2 ? ['stun', 'wide', 'armor'] : ['stun', 'wide']));
       return out;
@@ -304,10 +331,10 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       magnet = L('Volt', 'magnet');
     const lead =
       soul === 'Maw' && herd >= 0
-        ? strike('Maw', power * (1 + herdBoost() * (herd + 1)), source, ['chain', 'wide'])
+        ? strike('Maw', power * (1 + herdBoost() * (herd + 1)), source, ['chain', 'wide'], form)
         : soul === 'Volt' && magnet >= 0
-          ? strike('Volt', power * (1 + magnetBoost() * (magnet + 1)), source, ['armor'])
-          : strike(soul, power, source);
+          ? strike('Volt', power * (1 + magnetBoost() * (magnet + 1)), source, ['armor'], form)
+          : strike(soul, power, source, [], form);
     out.push(lead);
     if (soul === 'Maw') {
       if (m.includes('Fangs')) out.push(strike('Maw', power, 'card'));
@@ -337,25 +364,28 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     return out;
   }
 
-  function pulse(slots: readonly Soul[], active: number): Strike[] {
+  function pulse(slots: readonly Rune[], active: number): Strike[] {
     const h = hand(slots);
     const vane = owns('weathervane') ? 1 : 0;
+    const form = (soul: Soul) => (h.form && parentsOf(h.form).includes(soul) ? h.form : undefined);
     let originals: Original[];
     if (h.virtual) originals = [{ soul: h.lead, power: h.count }];
-    else if (h.name === 'Rainbow') originals = slots.map((soul) => ({ soul, power: (h.strength >= 5 ? 2 : 1) + vane }));
-    else if (h.name === 'Two pair') originals = [h.lead, h.partner!].map((soul) => ({ soul, power: 2 + vane }));
+    else if (h.name === 'Rainbow') originals = slots.map((r) => ({ soul: primaryOf(r), power: (h.strength >= 5 ? 2 : 1) + vane, form: r }));
+    else if (h.name === 'Two pair') originals = [h.lead, h.partner!].map((soul) => ({ soul, power: 2 + vane, form: form(soul) }));
     else {
-      const soul = slots[((active % slots.length) + slots.length) % slots.length];
-      originals = [{ soul, power: soul === h.lead ? h.count : soul === h.partner ? 2 : 1 }];
+      const rune = slots[((active % slots.length) + slots.length) % slots.length];
+      const soul = primaryOf(rune, h.lead);
+      originals = [{ soul, power: soul === h.lead ? h.count : soul === h.partner ? 2 : 1, form: rune }];
     }
     // Scalers add to the first original. A Siren in hand with the Lantern repeats relic triggers.
-    const lantern = owns('lantern-of-ash') && slots.includes('Siren') ? 2 : 1;
+    const counts = soulCounts(slots);
+    const lantern = owns('lantern-of-ash') && counts.Siren > 0 ? 2 : 1;
     let bonus = 0;
     if (owns('tithe-box')) bonus += Math.min(titheBoxCap(), Math.floor(tithes / titheBoxPer()));
     if (owns('gravedigger')) bonus += Math.min(graveCap(), Math.floor(districtKills / graveEvery()));
     originals[0] = { ...originals[0], power: originals[0].power + bonus * lantern };
     const out = originals.flatMap((orig) => expand(orig, 'pulse'));
-    if (owns('patron-of-strays') && slots.filter((s) => s === 'Maw').length === 1)
+    if (owns('patron-of-strays') && counts.Maw === 1)
       for (let i = 0; i < lantern; i++) out.push(strike('Maw', strayPower(), 'card', ['ally', 'pack']));
     if (owns('thunderhead')) out.push(strike('Volt', thunderPower(), 'card', ['chain']));
     if (owns('requiem-engine') && !requiemUsed && lastSacrifice.length && originals.some((x) => x.soul === 'Siren')) {
@@ -365,15 +395,16 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     return cap(out.map((s) => (h.mult !== 1 ? { ...s, power: s.power * h.mult } : s)));
   }
 
-  function rolled(incoming: Soul, slots: readonly Soul[], index?: number): Strike[] {
+  function rolled(incoming: Rune, slots: readonly Rune[], index?: number): Strike[] {
     if (index !== undefined && index >= 0 && index < recency.length) {
       recency = [...recency];
       recency[index] = ++serial;
     }
-    return cap(expand({ soul: incoming, power: hand(slots).count }, 'roll'));
+    const h = hand(slots);
+    return cap(expand({ soul: primaryOf(incoming, h.lead), power: h.count, form: incoming }, 'roll'));
   }
 
-  function sacrifice(slots: readonly Soul[]) {
+  function sacrifice(slots: readonly Rune[]) {
     const h = hand(slots);
     const tie = owns('weathervane') && (h.name === 'Two pair' || h.name === 'Rainbow');
     const out: Strike[] = [strike(h.lead, 4 + h.strength, 'sacrifice', ['wide'])];
@@ -381,7 +412,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     lastSacrifice = out;
     let keep = slots.map(() => false);
     if (owns('hubcap-halo')) keep = slots.map(() => true);
-    else if (owns('fenrirs-collar') && !fenrirUsed && slots.every((s) => s === 'Maw')) {
+    else if (owns('fenrirs-collar') && !fenrirUsed && slots.every((s) => parentsOf(s).includes('Maw'))) {
       fenrirUsed = true;
       keep = slots.map(() => true);
     } else if (owns('martyrs-nail')) {
@@ -407,7 +438,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       }
     }
     if (owns('the-ninth-wound') && kills % Math.round(ninthEvery()) === 0)
-      out.push(strike('Blood', 2 + lastSlots.filter((s) => s === 'Blood').length, 'card', ['bleed', 'wide']));
+      out.push(strike('Blood', 2 + soulCounts(lastSlots).Blood, 'card', ['bleed', 'wide']));
     if (owns('the-shepherd') && e.armored && e.by === 'Maw' && shepherdStage < shepherdPerStage()) {
       shepherdStage++;
       out.push(strike('Maw', shepherdPower(), 'card', ['ally', 'pack']));
@@ -449,7 +480,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     levels.set(id, 0);
   }
 
-  function odds(slots: readonly Soul[]): number[] {
+  function odds(slots: readonly Rune[]): number[] {
     const base = strength(slots);
     const pool = wheel();
     const twice = owns('crooked-die');
@@ -457,7 +488,7 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
       const options = pool.filter((x) => x !== held);
       if (!options.length) return 0;
       const better = options.filter((x) => {
-        const next = [...slots];
+        const next: Rune[] = [...slots];
         next[i] = x;
         return strength(next) > base;
       }).length;

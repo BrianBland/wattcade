@@ -2,6 +2,12 @@
 // one set of shapes. Changes go through the orchestrator. Some types are not used yet.
 
 export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
+/** Two adjacent souls of a learned pair fused into one socket (v4, sim/souls.ts). */
+export type Compound = 'Frenzy' | 'Grinder' | 'Banshee' | 'Feedback';
+/** What a socket holds: a soul or a compound (snapshot.slots). */
+export type Rune = Soul | Compound;
+/** A tome held this run: a fusion it teaches, or a Rite's clockwise recipe around the diamond. */
+export type Tome = { id: string; name: string; kind: 'fusion' | 'rite'; recipe?: Rune[]; teaches?: Compound };
 export type Kind = 'monk' | 'hound' | 'knight' | 'wraith' | 'brute' | 'masonry' | 'cage' | 'mirror';
 export type Pace =
   | 'easy'
@@ -37,7 +43,7 @@ export type SetPieceId =
   | 'escape';
 export type BossId = 'kennelmaster' | 'ossuary-queen' | 'foundry-abbot' | 'market-saint' | 'archbishop';
 export type SurgeKind = 'capture' | 'seal' | 'boss';
-export type OfferKind = 'aspect' | 'mutation' | 'relic' | 'legendary' | 'shop';
+export type OfferKind = 'aspect' | 'mutation' | 'relic' | 'legendary' | 'shop' | 'tome';
 
 export type Segment = { at: number; len: number; pace: Pace; label: string; surge?: SurgeKind };
 export type Stage = {
@@ -96,8 +102,12 @@ export type CardId = string;
 export type IconId = string; // drawn by render/icons in W1-E (fallback: rune + letter)
 export type Card = {
   id: CardId;
-  kind: 'aspect' | 'mutation' | 'relic' | 'legendary' | 'duo' | 'curse';
+  kind: 'aspect' | 'mutation' | 'relic' | 'legendary' | 'duo' | 'curse' | 'tome';
   family?: Soul;
+  /** Tomes and fusion relics: the compound it teaches. */
+  teaches?: Compound;
+  /** Rite tomes: the clockwise recipe that readies the Rite. */
+  recipe?: readonly Rune[];
   name: string;
   short: string /* ≤ 28 chars */;
   icon: IconId;
@@ -108,8 +118,12 @@ export type Strike = {
   soul: Soul;
   power: number;
   tags: readonly StrikeTag[];
-  source: 'pulse' | 'roll' | 'echo' | 'card' | 'sacrifice' | 'trial' | 'rip';
+  source: 'pulse' | 'roll' | 'echo' | 'card' | 'sacrifice' | 'trial' | 'rip' | 'rite' | 'burn';
   scale?: number;
+  /** The attack's shape (sim/forms.ts) and what the renderer draws; defaults to `soul`. */
+  form?: Rune;
+  /** With the `ally` tag: the devoured foe that rises as a thrall (default a chrome hound). */
+  thrall?: Kind;
 };
 export type HandResult = {
   name: 'Rainbow' | 'Pair' | 'Two pair' | 'Triple' | 'Quartet';
@@ -144,18 +158,18 @@ export type BuildView = {
   odds: readonly number[] /* per socket, 0..1 chance to improve hand */;
 };
 export interface BuildEngine {
-  hand(slots: readonly Soul[]): HandResult;
+  hand(slots: readonly Rune[]): HandResult;
   draw(rng: () => number, discard?: Soul): Soul;
-  pulse(slots: readonly Soul[], active: number): Strike[]; // ≤ maxStrikes; overflow merged
-  rolled(incoming: Soul, slots: readonly Soul[]): Strike[];
-  sacrifice(slots: readonly Soul[]): { strikes: Strike[]; keep: readonly boolean[] };
+  pulse(slots: readonly Rune[], active: number): Strike[]; // ≤ maxStrikes; overflow merged
+  rolled(incoming: Rune, slots: readonly Rune[]): Strike[];
+  sacrifice(slots: readonly Rune[]): { strikes: Strike[]; keep: readonly boolean[] };
   killed(e: KillEvent): Strike[]; // bounded, never recursive
   offer(kind: OfferKind, stage: Stage, rng: () => number): Offer | null;
   take(id: CardId): void;
   earn(tithes: number): void;
   spend(tithes: number): boolean;
   enterStage(stage: Stage): void; // district-scoped counters
-  view(slots: readonly Soul[]): BuildView;
+  view(slots: readonly Rune[]): BuildView;
   save(): unknown; // plain data for checkpoint (W2-D)
 }
 export type BuildOptions = {
@@ -212,7 +226,14 @@ export type FxKind =
   | 'trial'
   | 'tithe'
   | 'elite'
-  | 'detonate';
+  | 'detonate'
+  // v4 souls: an opposite burns out, a learned pair fuses, a Maw kill devours (heal, thrall), a Rite is cast
+  | 'burn'
+  | 'fuse'
+  | 'devour'
+  | 'heal'
+  | 'thrall'
+  | 'rite';
 export type Effect = {
   id: number;
   at: number;
@@ -224,6 +245,8 @@ export type Effect = {
   foe?: Kind;
   weight: 0 | 1 | 2 | 3; // juice: 0 none · 1 tick · 2 hitstop 45 ms · 3 hitstop 90 ms + flash (W1-D sets it; 0 for now)
   order?: number; // detonation index for chain release
+  /** v4: the rune involved (a compound for `fuse`, the strike's form for `spell`). */
+  rune?: Rune;
 };
 
 // ---------- snapshot additions (snapshotFormat 3) ----------
@@ -251,4 +274,4 @@ export type SnapshotV3Extra = {
   mixHole: number; // sim time a mix hole starts (rip/sacrifice), -1 none
   coach: string | null; // set by sim from state, ≤ 24 chars
 };
-export type Autopilot = 'triples' | 'random' | 'sacrifice';
+export type Autopilot = 'triples' | 'random' | 'sacrifice' | 'rites';

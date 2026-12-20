@@ -1,5 +1,6 @@
 import { ASPECTS, LEAVE, LEGENDARIES, MUTATIONS, RELICS, SOULS, cardAt, type BuildState, type CardDef } from './cards';
-import type { Card, Offer, OfferKind, Soul, Stage } from './types';
+import { soulCounts } from './souls';
+import type { Card, Offer, OfferKind, Rune, Soul, Stage } from './types';
 
 // Draft offers (audit §5): up to three options (left / up / right), each one that can work in
 // this build and none the rider already owns. Legendaries come only from a cracked seal and are
@@ -7,7 +8,7 @@ import type { Card, Offer, OfferKind, Soul, Stage } from './types';
 
 export type OfferContext = BuildState & {
   /** Souls in the current hand, for synergy. */
-  slots: readonly Soul[];
+  slots: readonly Rune[];
   /** A cracked seal's family waiting for its reveal, else null. */
   seal: Soul | null;
   /** Tunables: offer size and how strongly offers lean into the build. */
@@ -40,7 +41,7 @@ function sample(list: Option[], n: number, rng: () => number, distinct?: (o: Opt
 /** How much a family matters to the rider right now: held sockets, own teeth, local faction. */
 function affinity(c: OfferContext, soul: Soul | undefined) {
   if (!soul) return 1;
-  const held = c.slots.filter((s) => s === soul).length;
+  const held = soulCounts(c.slots)[soul];
   const teeth = c.own[soul];
   return 1 + c.lean * (held * 0.5 + teeth * 0.15 + (c.aspects[soul] ? 1 : 0)) + (c.local === soul ? 0.25 : 0);
 }

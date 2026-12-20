@@ -1,5 +1,6 @@
 import type { State } from '../sim/game';
 import type { BuildView, Card, CourseWindow, Objective, OfferKind, Pace, SnapshotV3Extra, Soul } from '../sim/types';
+import { soulOfRune } from '../sim/souls';
 import * as build from '../sim/build';
 import { cathedralCourse } from '../sim/course';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
@@ -152,7 +153,7 @@ export function buildOf(s: HudState): BuildView {
   }));
   const teeth = { Maw: 0, Blood: 0, Volt: 0, Siren: 0 };
   for (const v of L.wheel ?? []) teeth[v]++;
-  return { cards, teeth, tithes: 0, odds: L.wheel ? oddsFromWheel(s.slots, L.wheel) : s.slots.map(() => 0) };
+  return { cards, teeth, tithes: 0, odds: L.wheel ? oddsFromWheel(s.slots.map(soulOfRune), L.wheel) : s.slots.map(() => 0) };
 }
 
 /** The objective card: the set piece's objective, else the Archbishop's state. */
@@ -580,7 +581,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
         p.globalAlpha = 1;
         dot(p, sockC.x, sockC.y, socketR - 2, IRON[1]);
       }
-      const souls: Soul[] = h.name === 'Rainbow' ? [...s.slots] : h.partner ? [h.lead, h.partner] : [h.lead];
+      const souls: Soul[] = h.name === 'Rainbow' ? s.slots.map(soulOfRune) : h.partner ? [h.lead, h.partner] : [h.lead];
       const size = Math.round(souls.length === 1 ? socketR * 1.25 : souls.length === 2 ? socketR * 0.95 : socketR * 0.8);
       const offs = souls.length === 1 ? [[0, 0]] : souls.length === 2 ? [[-0.42, 0], [0.42, 0]] : [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]];
       souls.forEach((soul, i) => {
@@ -719,6 +720,7 @@ const OFFER_TITLE: Record<OfferKind, string> = {
   relic: 'Choose a relic',
   legendary: 'Legendary revealed',
   shop: 'Red market',
+  tome: 'Choose a tome',
 };
 const ARROW = { left: '←', up: '↑', right: '→' } as const;
 

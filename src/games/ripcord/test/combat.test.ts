@@ -178,9 +178,10 @@ describe('RIPCORD combat: module', () => {
     h.combat.apply([{ soul: 'Volt', power: 3, tags: [], source: 'pulse' }]);
     expect(knight.hp).toBe(5); // Volt doesn't match a knight
     h.combat.apply([{ soul: 'Siren', power: 1, tags: [], source: 'pulse' }]);
-    expect(knight.hp).toBe(3); // Siren does
+    expect(knight.hp).toBeLessThan(5); // Siren does (its ring falls off with distance)
+    expect(knight.hp).toBeGreaterThan(0);
     h.cue.on = true;
-    expect(h.combat.blade(1, h.cue, frameOf())).toHaveLength(1);
+    expect(h.combat.blade(2, h.cue, frameOf())).toHaveLength(1);
     expect(knight.hp).toBeLessThanOrEqual(0);
     // Unarmored fodder still takes a weakened off-cue cut (offCueCutPower).
     const monk = { id: 1000, x: 0.3, hp: 2, armor: false, hit: -1, bleed: 0, kind: 'monk' as const };
@@ -336,6 +337,7 @@ describe('RIPCORD combat: strike tags', () => {
   it('wide reaches two more foes for a Maw maul', () => {
     const touched = (tags: Strike['tags']) => {
       const h = crowd();
+      foes(h).forEach((e, i) => (e.x = 0.15 + i * 0.04)); // the jaws bite close: bring the crowd in
       h.combat.apply([{ soul: 'Maw', power: 0.2, tags: [...tags, 'stun'], source: 'card' }]);
       const held = foes(h).map((e) => [e.id, e.x] as const);
       h.combat.step(DT, 0.2, 0, frameOf());

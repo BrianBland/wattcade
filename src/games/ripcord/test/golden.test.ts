@@ -27,6 +27,8 @@ import { scenarios } from '../scenarios';
 //   autopilot rides, which this file does not pin, see the delays).
 // - v4 soul rename (Wolf→Maw, Storm→Volt, Bell→Siren): soul strings in events and card names change, so every
 //   event hash and summary.build string was regenerated. Kills, scores and every mixer hash are unchanged.
+// - v4 strike forms (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings and shoves,
+//   so pulses hit different foes: kills, knocks, score and event hashes moved a little. Mixer hashes unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

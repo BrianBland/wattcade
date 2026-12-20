@@ -1,8 +1,9 @@
 import type { GameContext } from '../../../contracts';
 import type { Hand, Mod } from './build';
 import { climbs } from './course';
+import { formHits, readForms } from './forms';
 import { createObjective, objectiveSpecs, type CueView, type Machine, type ObjectiveEvent } from './setpieces';
-import type { Effect, Enemy, FxKind, KillEvent, Kind, Objective, Pace, SetPieceId, Soul, Stage, Strike } from './types';
+import type { Effect, Enemy, FxKind, KillEvent, Kind, Objective, Pace, Rune, SetPieceId, Soul, Stage, Strike } from './types';
 
 // Enemies, spawning, damage, threat, the kill chain and set-piece objectives (audit W1-C).
 // One frame runs tick (move, spawn, threat, objective) → blade (cuts) → apply (strikes).
@@ -59,7 +60,7 @@ export type CombatHost = {
   stage(): Stage;
   cue(): CombatCue;
   id(): number;
-  effect(kind: FxKind, x: number, power?: number, soul?: Soul, foe?: Kind, extra?: Pick<Effect, 'weight' | 'order'>): void;
+  effect(kind: FxKind, x: number, power?: number, soul?: Soul, foe?: Kind, extra?: Partial<Pick<Effect, 'weight' | 'order' | 'rune'>>): void;
   score(n: number): void;
   say(message: string, s?: number): void;
   emit(type: string, data?: Record<string, string | number | boolean>): void;
@@ -68,7 +69,7 @@ export type CombatHost = {
   /** Extra chain links from the build (Censer Chain). */
   chainBonus?(): number;
 };
-export type Frame = { hand: Hand; slots: readonly Soul[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
+export type Frame = { hand: Hand; slots: readonly Rune[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
 type Victim = { id: number; kind: Kind; x: number };
 type By = KillEvent['by'];
 
@@ -95,6 +96,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const stunS = num('stunS', 0.6, 0.2, 1.5, 0.05, 'A stun strike holds foes this long');
   const maxAllies = num('maxAllies', 3, 0, 6, 1);
   const stagger = num('staggerX', 0.04, 0, 0.1, 0.005, 'On-cue cuts shove an armored foe back');
+  const forms = readForms(num); // v4 strike shapes (sim/forms.ts, Souls)
   const unitS = Object.fromEntries(
     Object.entries(objectiveSpecs).map(([piece, spec]) => [piece, num(piece + 'UnitS', spec.unitS, 2, 30, 0.5)]),
   ) as Partial<Record<SetPieceId, () => number>>;
@@ -157,30 +159,31 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   const soulPierces = (e: Enemy, s: Strike) =>
     s.tags.includes('armor') || s.source === 'sacrifice' || s.source === 'trial' || weakness[e.kind] === s.soul;
 
-  /** Soul strikes: Maw mauls a few, Blood bleeds, Volt and Siren hit the whole screen. */
+  /** Soul strikes take their form's shape (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings. */
   function apply(strikes: readonly Strike[]): KillEvent[] {
     const out: KillEvent[] = [];
     for (const s of strikes) {
       const power = s.power * (s.scale ?? 1);
-      host.effect('spell', 0.21, power, s.soul);
-      // Tags: `wide` reaches two more foes, `bleed` opens a wound, `stun` holds foes, `ally` frees a hound.
+      if (power > 0) host.effect('spell', 0.21, power, s.soul, undefined, s.form && s.form !== s.soul ? { rune: s.form } : undefined);
+      // Tags: `wide` widens the form, `bleed` opens a wound, `stun` holds foes, `ally` raises a thrall (or frees a hound).
       const tag = (t: Strike['tags'][number]) => s.tags.includes(t);
-      let left = (s.soul === 'Maw' ? 2 * power : 20) + (tag('wide') ? 2 : 0);
-      for (const e of enemies) {
-        if (!hostile(e) || isProp(e) || left <= 0) continue;
+      const foes = enemies.filter((e) => hostile(e) && !isProp(e));
+      for (const h of formHits({ ...s, power }, foes, HERO_X, forms())) {
+        const e = h.e;
         const pierce = soulPierces(e, s);
-        if (s.soul === 'Blood') {
-          if (!e.armor || pierce) e.bleed = host.now() + 0.35;
-        } else {
-          const k = hurt(e, power * (s.soul === 'Maw' ? 5 : 2), s.soul, pierce);
+        const open = !e.armor || pierce;
+        if (h.dmg > 0) {
+          const k = hurt(e, h.dmg, s.soul, pierce);
           if (k) out.push(k);
-          else if (tag('bleed') && (!e.armor || pierce) && !e.bleed) e.bleed = host.now() + 0.35;
-        }
-        if (tag('stun') && e.hp > 0) stunned.set(e.id, host.now() + stunS());
-        left--;
+          else if ((h.bleed || tag('bleed')) && open && !e.bleed) e.bleed = host.now() + 0.35;
+        } else if (h.bleed && open) e.bleed = host.now() + 0.35;
+        if (e.hp > 0 && (h.stun || tag('stun'))) stunned.set(e.id, host.now() + stunS());
+        if (e.hp > 0 && h.push && open) e.x += h.push;
       }
-      if (tag('ally') && enemies.filter((e) => e.ally && e.hp > 0).length < maxAllies())
-        enemies.push({ id: host.id(), x: 0.12, hp: 2, armor: false, hit: -1, bleed: 0, kind: 'hound', ally: true });
+      if (tag('ally') && enemies.filter((e) => e.ally && e.hp > 0).length < maxAllies()) {
+        enemies.push({ id: host.id(), x: 0.12, hp: 2, armor: false, hit: -1, bleed: 0, kind: s.thrall ?? 'hound', ally: true });
+        if (s.thrall) host.effect('thrall', 0.12, 1, 'Maw', s.thrall);
+      }
       if (boss()) armor = Math.max(0, armor - 0.011 * power);
       host.score(power * 15);
     }

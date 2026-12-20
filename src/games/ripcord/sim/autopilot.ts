@@ -1,7 +1,7 @@
 import type { Hand } from './build';
 import { sockets } from './build';
 import type { Trial } from './trial';
-import type { Autopilot, Offer, Soul } from './types';
+import type { Autopilot, Offer, Rune, Soul } from './types';
 
 // A deterministic stand-in for the rider's hands, for sims and captures (simOpts.autopilot).
 // It presses through the same tap path as touch input and draws only from its own RNG fork,
@@ -10,7 +10,7 @@ import type { Autopilot, Offer, Soul } from './types';
 export type PilotView = {
   t: number;
   offer: Offer | null;
-  slots: readonly Soul[];
+  slots: readonly Rune[];
   hand: Hand;
   ready: boolean;
   capture?: Soul;

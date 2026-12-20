@@ -7,7 +7,7 @@ import type { Solid } from '../run/types';
 describe('play band', () => {
   const u = 30,
     H = 240,
-    W = 400;
+    W = 1200; // wide enough for the band's gentle ramps to come back down inside the view
   // camera: world (0, 0) at stage (0, 200)
   const toScreen = (x: number, y: number): [number, number] => [x * u, 200 - y * u];
   const solid = (kind: Solid['kind'], x0: number, x1: number, top: number): Solid => ({ id: 1, kind, x0, x1, top, bottom: top - 4, variant: 0 });
@@ -23,13 +23,13 @@ describe('play band', () => {
   });
 
   it('ramps between heights instead of stepping (no box edges in mid-air)', () => {
-    const P = bandProfile([solid('floor', 0, 13.3, 0), solid('ledge', 4, 6, 3)], toScreen, W, H);
+    const P = bandProfile([solid('floor', 0, 40, 0), solid('ledge', 4, 6, 3)], toScreen, W, H);
     let worst = 0;
     for (let x = 1; x < W; x++) worst = Math.max(worst, Math.abs(P[x] - P[x - 1]));
     expect(worst).toBeLessThanOrEqual(2);
     // the ledge's band is higher than the floor's, and it comes down to the floor's away from the ledge
-    expect(P[5 * u]).toBeLessThan(P[12 * u]);
-    expect(Math.abs(P[12 * u] - (200 - BAND_H * u))).toBeLessThanOrEqual(1);
+    expect(P[5 * u]).toBeLessThan(P[30 * u]);
+    expect(Math.abs(P[30 * u] - (200 - BAND_H * u))).toBeLessThanOrEqual(1);
   });
 
   it('ignores walls that rise out of the view (they are not platforms)', () => {

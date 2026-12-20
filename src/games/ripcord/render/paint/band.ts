@@ -2,19 +2,20 @@
 // behind the actor tier, from ~2 u over the platform tops down, is darkened and desaturated before the level is
 // drawn, so the hero (ivory hood, crimson lining, gold rim) and the foes read as light and colour on dark. The sky,
 // the dead god and the plates above the band keep their glow. The band's top follows the platforms as a profile
-// that ramps (never steps) between heights, and it fades up in three flat levels with checker seams (pixel art,
-// never a smooth fade). It covers only backdrop: the level, its props and lights draw on top.
+// that ramps (never steps) between heights, and it fades up in four flat levels with ordered-dither seams (pixel
+// art, never a smooth fade, never a checker). It covers only backdrop: the level, its props and lights draw on top.
 import type { Solid, Stage } from '../run/types';
 import { BAND } from './values';
 import type { DistrictKey } from './palette';
-import { ditherPattern, type G } from './kit';
+import { type G } from './kit';
+import { fadeFill } from './light';
 
 /** Height of the band's core over a platform top, the fade above it and the reach past each end (units). */
 export const BAND_H = 2.1;
-export const BAND_FADE = 0.9;
+export const BAND_FADE = 3;
 export const BAND_SIDE = 0.6;
 /** Steepest the band's top may rise or fall: art px per art px (a ledge's band ramps down into the gap). */
-export const BAND_SLOPE = 1.25;
+export const BAND_SLOPE = 0.35;
 
 /** Pure: the band's core top per stage column (art px; `h` = no band in that column). Each solid in view raises
  *  the band to BAND_H over its top across its width plus BAND_SIDE, then the profile is slope-limited both ways so
@@ -52,10 +53,9 @@ export function bandRuns(P: Float32Array, h: number): Array<[number, number, num
 }
 
 export class PlayBand {
-  /** Darken what is already on the stage (the backdrop) under the band of `solids`: three stacked levels of the
-   *  district's dark (the fade's two upper steps and the core), each a flat fill with a 2-row checker seam on top.
-   *  Mixing toward a near-neutral dark pulls value and chroma down together. Each level is one path of whole-pixel
-   *  rects (no anti-aliasing), so the band costs six fills a frame and never reads the stage back. */
+  /** Darken what is already on the stage (the backdrop) under the band of `solids`: a flat core of the district's
+   *  dark and a stepped fade above it (light.ts fadeFill, a cached pattern). Mixing toward a near-neutral dark pulls
+   *  value and chroma down together. Two whole-pixel fills per run, and it never reads the stage back. */
   /** The profile drawn last (stage px per column) and how much a light inside the band keeps (see `dim`). */
   private P: Float32Array | null = null;
   private keep = 1;
@@ -69,21 +69,19 @@ export class PlayBand {
     if (!runs.length) return;
     this.P = P;
     this.keep = 1 - B.a * 0.7;
-    // per-level alpha so three levels stack to the core strength: 1 - (1 - a)^3 = B.a
-    const a = 1 - Math.cbrt(1 - B.a);
-    const fade = Math.max(3, Math.round(BAND_FADE * u));
+    // the core is one flat fill; above it the fade rises in four flat levels whose seams interleave in an ordered
+    // (Bayer) dither, so the band's edge over the sky reads as haze, not as stepped rings
+    const fade = Math.max(4, Math.round(BAND_FADE * u));
+    const stops: ReadonlyArray<readonly [number, number]> = [
+      [0, 0],
+      [1, B.a],
+    ];
     g.save();
-    g.globalAlpha = a;
-    const seam = ditherPattern(g, dark, 8);
-    for (const st of [fade, Math.round(fade / 2), 0]) {
-      g.fillStyle = dark;
-      for (const [x, w, top] of runs) {
-        const y = Math.max(0, top - st);
-        g.fillRect(x, y + 2, w, s.h - y - 2);
-      }
-      g.fillStyle = seam;
-      for (const [x, w, top] of runs) g.fillRect(x, Math.max(0, top - st), w, 2);
-    }
+    g.globalAlpha = B.a;
+    g.fillStyle = dark;
+    for (const [x, w, top] of runs) g.fillRect(x, top, w, s.h - top);
+    g.globalAlpha = 1;
+    for (const [x, w, top] of runs) fadeFill(g, dark, stops, x, top - fade, w, fade, 4);
     g.restore();
   }
 

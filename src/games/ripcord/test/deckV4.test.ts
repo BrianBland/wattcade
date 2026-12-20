@@ -6,6 +6,7 @@ import { BURN_S, DREAD_SPEED, FUSE_MERGE_S, burnsOf, dreadOf, fusionOf, reelLook
 import { haloDrive } from '../render/reelWorld';
 import { riteChips, riteOf } from '../render/hud';
 import { layout } from '../render/layout';
+import { stakesLine } from '../render/buildCard';
 
 const land = runesFor(0.9);
 const reel = (over: Partial<Reel> = {}): Reel => ({
@@ -141,4 +142,12 @@ describe('RIPCORD v4 Rite hint (render/hud.ts)', () => {
       expect(riteChips(l, { ...hint, ready: true }).rects).toHaveLength(t.h >= 70 ? 3 : 0);
     });
   }
+});
+
+describe('RIPCORD v4 ride card stakes line (render/buildCard.ts)', () => {
+  it('counts runs, deaths and blinds cleared, and hides without stakes', () => {
+    expect(stakesLine({ runs: 3, deaths: 2, blinds: 1 })).toBe('Run 3  ·  2 deaths  ·  1 blind cleared');
+    expect(stakesLine({ runs: 1, deaths: 0, blinds: 4 })).toBe('Run 1  ·  never hanged  ·  4 blinds cleared');
+    expect(stakesLine({})).toBe('');
+  });
 });

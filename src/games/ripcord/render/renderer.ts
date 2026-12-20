@@ -10,7 +10,7 @@ import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
-import { drawBuildCard } from '../card';
+import { drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
 import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
@@ -327,6 +327,7 @@ export class Renderer implements GameRenderer {
           slain: state.dead,
           oath: state.oath,
           minutes: state.minutes,
+          ...(hs.stakes ? { runs: hs.stakes.run, deaths: hs.stakes.deaths, blinds: (hs.stakes as { cleared?: number }).cleared } : {}),
         },
         k,
       );

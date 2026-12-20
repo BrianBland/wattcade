@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { lobbyLayout } from '../render/lobby';
-import { buildCardRect } from '../card';
+import { buildCardRect } from '../render/buildCard';
 
 it('keeps every bell, the oath plate, the start meter and the build card above the HUD', () => {
   for (const [w, h, b] of [[1180, 820, 92], [820, 1180, 92], [640, 360, 120], [1366, 1024, 140]]) {

@@ -1,3 +1,4 @@
+import { FINALE_DELAY } from './run/finale';
 import type { State } from '../sim/game';
 import type { BuildView, Card, CourseWindow, Objective, OfferKind, Pace, Rune, SnapshotV3Extra, Soul } from '../sim/types';
 import { RING, recipeAt, soulOfRune } from '../sim/souls';
@@ -230,6 +231,8 @@ export type StakesView = {
   /** v5b: the last blind resolved (paid: stripped; missed: the Temple keeps it) and the ride's ending. */
   last?: { district: number; layer: string; state: 'cleared' | 'failed'; at: number } | null;
   ending?: 'fallen' | 'crippled' | 'whole' | null;
+  /** v6: when the ending was decided (its fate plays on the road from FINALE_DELAY after, run/finale.ts). */
+  endedAt?: number | null;
   temple?: { layers: number; max: number; stripped: readonly string[] };
 };
 /** The Rite the deck shows: the one R would cast now, else the held Rite tome closest to sitting in the sockets. */
@@ -1170,6 +1173,8 @@ function offerTray(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {
 /** A blind's outcome title holds this long (the gate's beat and its lift), and the ending's at daybreak. */
 const KEEP_S = 1.8,
   ENDING_S = 4.5;
+/** Seconds into its fate's beat the ending's caption waits for: the split, the turn. */
+const CAPTION_AT: Record<'fallen' | 'crippled' | 'whole', number> = { fallen: 2.4, crippled: 1.6, whole: 1.6 };
 const ENDING_TITLE: Record<'fallen' | 'crippled' | 'whole', [string, string, string]> = {
   fallen: ['The War Temple falls', 'Its heart is broken · daybreak', gold],
   crippled: ['The War Temple limps away', 'Its heart held · a dim dawn', ivory],
@@ -1191,9 +1196,12 @@ export function deathTitle(g: G, s: HudState, l: Layout, motion: number) {
     age = 0,
     life = 1;
   const keep = st.last && s.t >= st.last.at ? s.t - st.last.at : Infinity;
-  const end = st.ending ? recentFx(s, 'ending', ENDING_S + KEEP_S) : null;
+  // (v6: from endedAt when the sim sends it: its fx expire long before the delayed caption)
+  const end = st.ending ? (st.endedAt != null ? { at: st.endedAt } : recentFx(s, 'ending', ENDING_S + KEEP_S)) : null;
   // (the ending waits for a finale gate's beat that resolved with it)
-  const endAt = end ? (st.last && Math.abs(st.last.at - end.at) < 0.5 ? st.last.at + KEEP_S : end.at) : Infinity;
+  const gateEnd = end ? (st.last && Math.abs(st.last.at - end.at) < 0.5 ? st.last.at + KEEP_S : end.at) : Infinity;
+  // v6: the caption follows its fate on the road (the fall, the turn to limp off, the turn to stride off), never first
+  const endAt = end && st.ending && st.endedAt != null ? Math.max(gateEnd, st.endedAt + FINALE_DELAY + CAPTION_AT[st.ending]) : gateEnd;
   let size = l.portrait ? 54 : 64;
   if (st.dying) {
     text = 'Hanged';
@@ -1217,11 +1225,12 @@ export function deathTitle(g: G, s: HudState, l: Layout, motion: number) {
     life = KEEP_S;
     size = l.portrait ? 36 : 44;
   } else if (st.ending && end && s.t >= endAt && s.t - endAt < ENDING_S) {
-    // The War Temple's fate (after the finale gate's own beat) at daybreak: it falls, it limps off, or it walks away whole.
+    // The War Temple's fate (after the finale gate's own beat and once the giant has shown it): it falls, it limps
+    // off, or it walks away whole. A caption under the scene, not a card over it.
     [text, sub, c] = ENDING_TITLE[st.ending];
     age = s.t - endAt;
     life = ENDING_S;
-    size = l.portrait ? 40 : 48;
+    size = l.portrait ? 32 : 38;
   } else return;
   // Three steps in, hold, three steps out.
   const k = Math.min(1, Math.ceil(Math.min(age / 0.12, (life - age) / 0.25) * 3) / 3);

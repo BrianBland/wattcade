@@ -491,6 +491,12 @@ describe('RIPCORD stakes HUD (v4)', () => {
     const fx = [...base.fx, { id: 99998, at: base.t - 1, travel: 0, kind: 'ending', x: 0.81, power: 4 } as unknown as State['fx'][number]];
     for (const [ending, title] of [['fallen', 'THE WAR TEMPLE FALLS'], ['crippled', 'THE WAR TEMPLE LIMPS AWAY'], ['whole', 'THE WAR TEMPLE WALKS AWAY WHOLE']] as const)
       expect(draw(withStakes(stakes({ blind: null, ending }), fx), l).map((t) => t.text)).toContain(title);
+    // v6: with endedAt the caption waits for the giant to show its fate (after its fx have expired), then reads
+    const decided = (ending: 'fallen' | 'whole', since: number) => withStakes({ ...stakes({ blind: null, ending }), endedAt: base.t - since });
+    expect(draw(decided('fallen', 1), l).map((t) => t.text)).not.toContain('THE WAR TEMPLE FALLS');
+    expect(draw(decided('fallen', 4), l).map((t) => t.text)).toContain('THE WAR TEMPLE FALLS');
+    expect(draw(decided('whole', 3.5), l).map((t) => t.text)).toContain('THE WAR TEMPLE WALKS AWAY WHOLE');
+    expect(draw(decided('whole', 12), l).map((t) => t.text)).not.toContain('THE WAR TEMPLE WALKS AWAY WHOLE');
     // (no ending fx, no title: the positive cases above draw it)
     expect(draw(withStakes(stakes({ blind: null, ending: 'whole' })), l).map((t) => t.text)).not.toContain('THE WAR TEMPLE WALKS AWAY WHOLE');
   });

@@ -27,6 +27,7 @@ import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
 import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, type Ending, type FarTemple } from './rig/templeFar';
 import { horizonOf } from './paint/hires';
+import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
 import { playH } from './paint/stage';
 
 export class Renderer implements GameRenderer {
@@ -231,12 +232,15 @@ export class Renderer implements GameRenderer {
     };
     const boss = (this.bossHeld = heldBoss(this.bossHeld, state.boss, frame.freeze > 0));
     const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
-    if (frame.boss && boss && (!state.dead || dying)) {
+    // v6 (run/finale.ts): the War Temple carries the layers the ride kept, and stays on the road to play its fate
+    const fin = finaleOf(state, frame.t);
+    if (frame.boss && boss && (!state.dead || dying || finaleHolds(state, frame.t))) {
       const b = frame.boss;
       // the idle/telegraph/toll loop runs on the show clock and its blows age on it from the presented contact (the
       // director's `hit`), so a hitstop holds the whole giant; the legs step with its world x
       const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
       pose.hitS = b.hit;
+      if (boss.id === 'archbishop') Object.assign(pose, templeLook(state.stakes, pose), fin && boss.fate ? finalePose(fin.ending, fin.e) : {});
       pose.gait = bossGait.update(b.x, frame.show, pose.facing);
       fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu));
     } else bossGait.reset();
@@ -296,7 +300,19 @@ export class Renderer implements GameRenderer {
     // Nearest-neighbour upscale with shake, and a zoom punch around the hero on heavy hits. The painter's backdrop
     // (sky, god, far and mid plates) draws at full resolution under the stage, in the same shake, roll and punch.
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const layers = { under: (g: CanvasRenderingContext2D) => painter.under?.(g), top: L ? this.fine?.canvas : undefined };
+    const layers = {
+      under: (g: CanvasRenderingContext2D) => {
+        painter.under?.(g);
+        // the War Temple's fate takes the sky: a bright dawn, a dim one, or a city that stays dark (run/finale.ts)
+        const k = fin ? finaleLight(fin.ending, fin.e, this.motion) : 0;
+        if (fin && k > 0) {
+          const ph = playH(st.stage);
+          const sunX = frame.boss ? v.toScreen(frame.boss.x, frame.boss.y)[0] : st.stage.w * 0.72;
+          drawFinaleSky(g, fin.ending, k, st.stage.w, ph, horizonOf(ph, frame.framing).horizon, sunX);
+        }
+      },
+      top: L ? this.fine?.canvas : undefined,
+    };
     // (and the reel tease's slow push on him)
     if (frame.punch + frame.push > 0.002) {
       const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
@@ -373,6 +389,9 @@ export class Renderer implements GameRenderer {
     // Deck's tease lives on the hero's halo (soul tint, a notch per rune, a flash on the landing).
     teaseHalo(rigOptions, state, t, this.motion);
     this.drawWorld(g, state, frame, view, dpr);
+    // (the fate's light reaches the road too, lighter than the sky)
+    const fin = finaleOf(state, t);
+    if (fin) drawFinaleWorld(g, fin.ending, finaleLight(fin.ending, fin.e, this.motion), 0, 0, view.w, view.h);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.translate(l.x, l.y);
     g.scale(l.scale, l.scale);

@@ -17,6 +17,7 @@ import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
 import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
 import type { HeroPose } from './types';
+import { finaleDrift, finaleHolds, finaleOf, type Ending } from './finale';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
 export type DirState = {
@@ -30,12 +31,15 @@ export type DirState = {
   cue: { kind: Pace; on: boolean; moving: boolean; settling?: boolean; push?: boolean };
   /** The stage's boss is slain (it stays on stage only while its death plays). */
   dead?: boolean;
-  /** The boss's attack (v4, `sim/boss.ts`): wind-up from `at`, the slam at `hit`, a punish window to `end`. */
-  boss?: { attack?: Attack | null } | null;
+  /** The boss's attack (v4, `sim/boss.ts`): wind-up from `at`, the slam at `hit`, a punish window to `end`; v6 `fate`:
+   *  the ride's ending closed the War Temple's fight (it stays on the road while that plays, run/finale.ts). */
+  boss?: { attack?: Attack | null; id?: string; fate?: Ending } | null;
   /** Stakes (v4): the hanged beat while it plays, and the district's blind (absent fields = no death, no gate). */
   stakes?: {
     dying?: Dying | null;
     blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed'; ward?: GateWard } | null;
+    ending?: Ending | null;
+    endedAt?: number | null;
   } | null;
 };
 export type DirOpts = {
@@ -313,7 +317,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       const nominal = nominalX(s.travel);
       // A boss stands in the frame while it lives and while its death plays (the renderer draws it then too).
-      const bossOn = s.stage.boss && (!s.dead || s.fx.some((f) => f.kind === 'boss' && t - f.at < 2.6)) ? s.stage.boss : null;
+      // v6: the War Temple stays on the road after its fight while its fate plays (run/finale.ts)
+      const fin = finaleOf(s, t);
+      const bossOn = s.stage.boss && (!s.dead || s.fx.some((f) => f.kind === 'boss' && t - f.at < 2.6)) ? s.stage.boss : finaleHolds(s, t) ? 'archbishop' : null;
       const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
       const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on || s.cue.settling ? 1 : 0.75);
       // Option C: the cue's state branches the choreography (judged on cue state only: ERG and grade alike).
@@ -618,14 +624,17 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         // The boss is a giant a few strides ahead of the hero, never on top of him; it stands on the lowest ground
         // near its x that is not far below the hero's tier.
         const half = bossBox(bossOn).w / 2;
-        const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1);
+        const leave = fin && bossOn === 'archbishop' ? finaleDrift(fin.ending, fin.e) : 0;
+        const want = Math.max(nominal + drift + half + BOSS_GAP, hero.x + half + 1.1) + leave;
         // It strides along with the run (the sim keeps it level with the rider) and shuffles to hold the gap, on the
         // world's clock: it holds through a hitstop and slows with the reel tease like everything else on stage.
         const wdt = frozen ? 0 : dt * slow;
         if (Number.isFinite(bossX)) {
           bossX += speed * wdt;
+          // (walking off it moves at its own pace: the shuffle's clamp would hold it back)
+          if (leave) bossX = Math.max(bossX, want - BOSS_GAP * 0.5);
           bossX += Math.max(-BOSS_V * wdt, Math.min(BOSS_V * wdt, want - bossX));
-        } else bossX = want;
+        } else bossX = fin ? want : Math.max(want, camera.x + viewW / 2 + half); // it walks on from the right
         const bx = bossX;
         let ty = -Infinity;
         for (const dx of [-3, -1.5, 0, 1.5, 3])
@@ -704,7 +713,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)) + slamKick(slam, o.motion),
           punch,
           frozen,
-          ...(boss && bossOn ? { boss: bossFrame(boss, bossOn) } : {}),
+          // (walking off after its fate, the camera lets it go)
+          ...(boss && bossOn && !(fin && fin.e > 0 && fin.ending !== 'fallen') ? { boss: bossFrame(boss, bossOn) } : {}),
         },
         o.view,
       );

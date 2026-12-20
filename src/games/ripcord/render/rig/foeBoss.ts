@@ -35,6 +35,8 @@ export type BossPose = {
   heart?: number;
   /** Seconds since it fled (-1 not fleeing): the limp. */
   fled?: number;
+  /** How a boss that lives through its last fight leaves (the War Temple's fate: run/finale.ts). */
+  leave?: 'limp' | 'strideOff';
   /** Leg phase in cycles from its world motion (`bossGait`); without it the legs shuffle in place. */
   gait?: number;
   /** The sim's attack (`BossView.attack`): its kind, seconds since the wind-up began and the wind-up's length (the

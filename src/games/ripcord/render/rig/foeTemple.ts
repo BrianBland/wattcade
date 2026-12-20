@@ -98,6 +98,7 @@ export function templeAttackOf(p: BossPose, state: number): { kind: TempleAttack
  *  through a barrage, else striding on the gait clock. */
 export function templeAnimOf(p: BossPose, state: number): { anim: TempleAnim; s: number; atk: { kind: TempleAttack; s: number } | null } {
   if (p.dying >= 0) return { anim: 'fall', s: p.dying, atk: null };
+  if (p.leave) return { anim: p.leave, s: Math.max(0, p.fled ?? 0), atk: null };
   const atk = templeAttackOf(p, state);
   if (atk) {
     const A = TEMPLE_ATTACK[atk.kind];

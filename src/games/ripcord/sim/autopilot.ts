@@ -1,6 +1,6 @@
 import type { Hand } from './build';
 import { sockets } from './build';
-import { OPPOSITE, parentsOf } from './souls';
+import { OPPOSITE, parentsOf, RING } from './souls';
 import type { Trial } from './trial';
 import type { Autopilot, Offer, Rune, Soul } from './types';
 
@@ -18,9 +18,26 @@ export type PilotView = {
   placing: boolean;
   canSwitch: boolean;
   canRoll: readonly boolean[];
+  /** Rite recipes the build holds (clockwise from any socket), and the Rite that R would cast now. */
+  recipes?: readonly (readonly Rune[])[];
+  rite?: string | null;
 };
 
-export const isAutopilot = (v: unknown): v is Autopilot => v === 'triples' || v === 'random' || v === 'sacrifice';
+/** The sockets a recipe wants at its best-matching rotation (null: a socket the recipe leaves free). */
+export function riteAim(slots: readonly Rune[], recipes: readonly (readonly Rune[])[]): (Rune | null)[] | null {
+  let best: (Rune | null)[] | null = null,
+    score = -1;
+  for (const recipe of recipes)
+    for (let r = 0; r < RING.length; r++) {
+      const want: (Rune | null)[] = slots.map(() => null);
+      recipe.forEach((rune, k) => (want[RING[(r + k) % RING.length]] = rune));
+      const n = want.filter((w, i) => w === slots[i]).length;
+      if (n > score) [best, score] = [want, n];
+    }
+  return best;
+}
+
+export const isAutopilot = (v: unknown): v is Autopilot => v === 'triples' || v === 'random' || v === 'sacrifice' || v === 'rites';
 
 export function createAutopilot(mode: Autopilot, rng: () => number) {
   let nextAt = 0,
@@ -45,17 +62,35 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
       const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
       // Random picks anything. Triples mostly trusts the preselect (the best fit for the
       // build) and sometimes chases another card. Sacrifice always takes the preselect.
+      // Rites takes a Rite tome first, then a fusion tome one of its recipes needs, else the preselect.
+      const ids = v.offer.options.map((c) => c.id);
+      const wanted = new Set((v.recipes ?? []).flat());
+      const riteCard = mode === 'rites' ? ids.findIndex((id) => id.startsWith('rite:')) : -1;
+      const teach = mode === 'rites' ? v.offer.options.findIndex((c) => c.teaches && wanted.has(c.teaches)) : -1;
       const choice =
-        mode === 'random'
+        riteCard >= 0
+          ? riteCard
+          : teach >= 0
+            ? teach
+            : mode === 'random'
           ? Math.floor(rng() * sides.length)
-          : mode === 'triples' && rng() < 0.35
-            ? Math.floor(rng() * sides.length)
-            : v.offer.preselect;
+            : mode === 'triples' && rng() < 0.35
+              ? Math.floor(rng() * sides.length)
+              : v.offer.preselect;
       return act(sides[choice]);
     }
     const { lead, count } = v.hand;
+    // Rites: cast the Rite the moment its recipe sits in the sockets (a plain finisher after 20 s of waiting),
+    // and reroll only the sockets that miss the recipe's best rotation.
+    if (mode === 'rites' && v.recipes?.length) {
+      if (v.ready && (v.rite || v.t - readyAt > 20)) return act('cast');
+      if (v.placing) return act('store');
+      const want = riteAim(v.slots, v.recipes)!;
+      const miss = sockets.map((_, i) => i).filter((i) => v.canRoll[i] && want[i] !== null && v.slots[i] !== want[i]);
+      return miss.length ? act(sockets[pick(miss)].face) : undefined;
+    }
     const burn =
-      mode === 'sacrifice' ? true : mode === 'triples' ? count >= 3 || v.t - readyAt > 8 : rng() < 0.05;
+      mode === 'sacrifice' ? true : mode === 'triples' || mode === 'rites' ? count >= 3 || v.t - readyAt > 8 : rng() < 0.05;
     if (v.ready && burn) return act('cast');
     // A waiting capture: arm it, then drop it where it grows the lead (or breaks the lead's
     // only rival when it is the lead itself).

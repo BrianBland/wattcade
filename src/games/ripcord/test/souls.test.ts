@@ -156,3 +156,17 @@ describe('RIPCORD souls: in a ride', () => {
     expect(ride({ drafts: false }, 721).events.some((e) => e.type === 'ripcord-codex')).toBe(false);
   });
 });
+
+describe('rites autopilot aim', () => {
+  it('picks the recipe rotation that already matches most sockets and leaves the free socket alone', async () => {
+    const { riteAim } = await import('../sim/autopilot');
+    // Ring clockwise: Y(0) → A(2) → B(3) → Z(1). [Maw, Siren, Maw] already sits Y, A with B wrong.
+    const slots: Rune[] = ['Maw', 'Blood', 'Siren', 'Volt'];
+    expect(riteAim(slots, [['Maw', 'Siren', 'Maw']])).toEqual(['Maw', null, 'Siren', 'Maw']);
+    // Baseline: with the recipe in place every wanted socket already matches.
+    const done: Rune[] = ['Maw', 'Blood', 'Siren', 'Maw'];
+    const want = riteAim(done, [['Maw', 'Siren', 'Maw']])!;
+    expect(want.filter((w, i) => w !== null && w !== done[i])).toEqual([]);
+    expect(recipeAt(done, ['Maw', 'Siren', 'Maw'])).toBeGreaterThanOrEqual(0);
+  });
+});

@@ -34,6 +34,7 @@ const riders = ['follow-cue', 'idle', 'z2', 'mash', 'spin'].map((script) => ({
     } else if (s.surges || s.captures || s.archbishop === 'Slain') fail.push('Free bonus');
     if (script === 'idle' && (s.score || s.awakenings)) fail.push('Idle rewards');
     if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
+    if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
     return fail;
   },
 }));
@@ -86,6 +87,7 @@ const firstRide: Scenario = {
     const fail: string[] = [];
     ride(s, run, fail);
     if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
+    if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
     return fail;
   },
 };
@@ -111,6 +113,8 @@ const directed = ([20, 32, 45] as const).flatMap((minutes) =>
       } else if (s.surges || s.captures || s.archbishop === 'Slain') fail.push('Free bonus');
       if (script === 'idle' && (s.score || s.awakenings)) fail.push('Idle rewards');
       if (s.rerolls || s.sacrifices || s.placed) fail.push('Spent a hand without rider input');
+    if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
+      if (s.burns || s.fusions || s.rites) fail.push('Souls burned, fused or cast without rider input');
       return fail;
     },
   })),
@@ -155,4 +159,30 @@ const stakes = [3, 7].flatMap((seed) =>
   ),
 );
 
-export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed, ...stakes];
+// Souls (v4): the rites autopilot takes Rite tomes from paid blinds, rerolls toward a recipe and casts it with R
+// (the triples pilot on the same seeds casts at most one, by luck). Both burn opposites and fuse learned pairs;
+// Maw devours; the Rites read reach the codex at the end; on cue nobody hangs by health.
+const souls = [7, 11].map(
+  (seed): Scenario => ({
+    name: 'souls32-rites-' + seed,
+    script: 'follow-cue',
+    seed,
+    minutes: 32,
+    simOpts: { minutes: 32, autopilot: 'rites' },
+    assert(s, _stats, run) {
+      const fail: string[] = [];
+      const cast = run.events.filter((e) => e.type === 'ripcord-rite').length;
+      if (!run.isOver) fail.push('Ride did not end');
+      if (Number(s.rites) < 4 || cast !== Number(s.rites)) fail.push('Cast ' + s.rites + ' Rites (' + cast + ' events)');
+      if (Number(s.burns) < 10) fail.push('Burned only ' + s.burns);
+      if (Number(s.fusions) < 10) fail.push('Fused only ' + s.fusions);
+      if (Number(s.devours) < 100) fail.push('Devoured only ' + s.devours);
+      const codex = run.events.filter((e) => e.type === 'ripcord-codex').flatMap((e) => String(e.data?.ids ?? '').split(','));
+      if (!codex.some((id) => id.startsWith('rite:'))) fail.push('No Rite reached the codex');
+      if (run.events.some((e) => e.type === 'ripcord-death' && e.data?.cause === 'health')) fail.push('Hanged by health on cue');
+      return fail;
+    },
+  }),
+);
+
+export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed, ...stakes, ...souls];

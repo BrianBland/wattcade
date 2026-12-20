@@ -685,6 +685,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         placing,
         canSwitch: canSwitch(),
         canRoll: sockets.map((_, i) => usable(i)),
+        recipes: build.tomes().flatMap((b) => (b.recipe ? [b.recipe] : [])),
+        rite: riteNow()?.id ?? null,
       });
     const l = armed && Math.abs(paddleL) > paddle(),
       r = armed && Math.abs(paddleR) > paddle();

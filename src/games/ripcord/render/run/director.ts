@@ -2,6 +2,7 @@
 // choreographer, foe placement and the camera, asks Blade's planner for the swings (strikes.ts), bends the hero's
 // plan to meet victims on other tiers, and freezes the hero's clock on hitstop. Pure (no DOM): the renderer passes
 // the clock, the motion scale and the play band. A jump in the clock (cold start, seek, resume) starts over.
+import type { GateWard } from '../paint/gate';
 import type { Kind, Pace, SetPieceId } from '../../sim/types';
 import { RunCamera, type CamView } from './camera';
 import { createChoreo, type Choreo } from './choreo';
@@ -34,7 +35,7 @@ export type DirState = {
   /** Stakes (v4): the hanged beat while it plays, and the district's blind (absent fields = no death, no gate). */
   stakes?: {
     dying?: Dying | null;
-    blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed' } | null;
+    blind?: { district: number; toll: number; dealt: number; endsAt: number; state: 'open' | 'cleared' | 'failed'; ward?: GateWard } | null;
   } | null;
 };
 export type DirOpts = {
@@ -411,7 +412,13 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         const at = choreo.predict(blind.endsAt - holdAcc);
         crash.arm({ ...gateAt(level, Math.max(at.x + GATE_PAST, camera.x + o.view.w / 2 / zg + GATE_W_HALF + 0.1), 0, seed ^ blind.district) });
       }
-      if (blind && blind.district === gateFor) crash.blind(blind.state, blind.toll > 0 ? Math.min(1, blind.dealt / blind.toll) : 0);
+      if (blind && blind.district === gateFor)
+        crash.blind(blind.state, blind.toll > 0 ? Math.min(1, blind.dealt / blind.toll) : 0, {
+          dealt: blind.dealt,
+          toll: blind.toll,
+          ward: blind.ward ?? null,
+          state: blind.state,
+        });
       // (the gate is the district's barrier: the stage change it closes arms no second one while it stands ahead)
       if (armFor && crash.view?.kind === 'gate' && crash.view.at < 0 && crash.view.blind !== 'failed' && hero.x < crash.view.x + 2) armFor = null;
       // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.

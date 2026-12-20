@@ -6,6 +6,7 @@
 // Reduced motion keeps the broken frame, drops the flying debris, the hold and the kick.
 import type { SetPieceId } from '../../sim/types';
 import { CHUNK, floorY, seamY, type RunLevel } from './level';
+import { drawGateDress, type GateDress } from '../paint/gate';
 
 export type CrashKind = 'wall' | 'glass' | 'doors' | 'gate';
 /** What the director hands the renderer: the barrier (world u), and when it broke (show clock, -1 = intact). */
@@ -21,6 +22,8 @@ export type CrashView = {
    *  through; failed: it holds and the noose drops from its lintel). Undefined for a plain district barrier. */
   blind?: 'open' | 'cleared' | 'failed';
   toll?: number;
+  /** The blind's toll counter and ward (Paint's dressing, drawn on the intact gate). */
+  dress?: GateDress;
 };
 
 /** World hold (s) and camera kick (CSS px) at the smash, at full motion. */
@@ -80,8 +83,8 @@ export function createCrash() {
       view = v;
     },
     /** Update a standing blind gate's toll and outcome. */
-    blind(state: CrashView['blind'], toll: number) {
-      if (view?.kind === 'gate' && view.at < 0) view = { ...view, blind: state, toll };
+    blind(state: CrashView['blind'], toll: number, dress?: GateDress) {
+      if (view?.kind === 'gate' && view.at < 0) view = { ...view, blind: state, toll, dress };
     },
     clear() {
       view = null;
@@ -256,6 +259,10 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
   }
   if (k < 0) {
     panel(T, B);
+    if (v.kind === 'gate' && v.dress) {
+      const lt = Math.max(2 * px, Math.round(u * 0.28));
+      drawGateDress(g, { L, R, T, B, lintel: lt, pylon: Math.max(2 * px, Math.round(u * 0.14)) }, v.dress, show, m);
+    }
     return;
   }
   // Broken: a jagged lintel above the hole and a stub below it.

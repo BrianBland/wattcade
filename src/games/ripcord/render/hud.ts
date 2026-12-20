@@ -213,7 +213,7 @@ export type StakesView = {
   healAt: number;
   run: number;
   deaths: number;
-  dying: { at: number; cause: 'health' | 'blind'; until: number } | null;
+  dying: { at: number; cause: 'health'; until: number } | null;
   blind: {
     district: number;
     name: string;
@@ -222,7 +222,13 @@ export type StakesView = {
     ward: { soul: Soul; rule: 'cancel' | 'double' } | null;
     endsAt: number;
     state: 'open' | 'cleared' | 'failed';
+    /** v5b: the War Temple layer paying it strips. */
+    layer?: string;
   } | null;
+  /** v5b: the last blind resolved (paid: stripped; missed: the Temple keeps it) and the ride's ending. */
+  last?: { district: number; layer: string; state: 'cleared' | 'failed'; at: number } | null;
+  ending?: 'fallen' | 'crippled' | 'whole' | null;
+  temple?: { layers: number; max: number; stripped: readonly string[] };
 };
 /** The Rite the deck shows: the one R would cast now, else the held Rite tome closest to sitting in the sockets. */
 export type RiteHint = {
@@ -271,9 +277,9 @@ export const wardText = (w: NonNullable<StakesView['blind']>['ward']) => (w ? w.
 function stakesBanner(s: HudState): Banner | null {
   const st = stakesOf(s);
   if (!st) return null;
-  if (st.dying) return { text: st.dying.cause === 'blind' ? 'Hanged · toll unpaid' : 'Hanged · run ' + st.run + ' lost', color: red };
+  if (st.dying) return { text: 'Hanged · run ' + st.run + ' lost', color: red };
   if (recentFx(s, 'respawn', 3)) return { text: 'Run ' + st.run + ' · start again', color: ivory };
-  if (recentFx(s, 'blind-cleared', 3)) return { text: 'Toll paid' + (st.blind ? ' · ' + st.blind.name : ''), color: mint };
+  if (recentFx(s, 'blind-cleared', 3)) return { text: st.last?.state === 'cleared' ? 'Stripped its ' + st.last.layer : 'Toll paid', color: mint };
   return null;
 }
 
@@ -676,7 +682,7 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
   const objEnd = l.objective.x + l.objective.w;
   // With a blind the objective's text (else the blind's name and toll) rides the row above the toll meter.
   const oy = blind ? l.objective.y + (l.toll.y - l.objective.y) / 2 : cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0);
-  const line1 = o ?? (blind ? ({ piece: s.stage.piece, verb: blind.state === 'open' ? blind.name : blind.state === 'cleared' ? 'Toll paid' : 'Toll unpaid', progress: blind.dealt / Math.max(1, blind.toll), count: [Math.round(blind.dealt), Math.round(blind.toll)] as [number, number], state: blind.state === 'cleared' ? 'won' : blind.state === 'failed' ? 'missed' : 'active' } as Objective) : null);
+  const line1 = o ?? (blind ? ({ piece: s.stage.piece, verb: blind.state === 'open' ? (blind.layer ? 'Strip the ' + blind.layer : blind.name) : blind.state === 'cleared' ? 'Stripped' : 'Kept', progress: blind.dealt / Math.max(1, blind.toll), count: [Math.round(blind.dealt), Math.round(blind.toll)] as [number, number], state: blind.state === 'cleared' ? 'won' : blind.state === 'failed' ? 'missed' : 'active' } as Objective) : null);
   if (line1) {
     const won = line1.state === 'won',
       missed = line1.state === 'missed';
@@ -1130,6 +1136,15 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
 
 /* ------------------------------------------------------------------ the hanged beat */
 
+/** A blind's outcome title holds this long (the gate's beat and its lift), and the ending's at daybreak. */
+const KEEP_S = 1.8,
+  ENDING_S = 4.5;
+const ENDING_TITLE: Record<'fallen' | 'crippled' | 'whole', [string, string, string]> = {
+  fallen: ['The War Temple falls', 'Every layer stripped · daybreak', gold],
+  crippled: ['The War Temple limps away', 'Crippled, not felled · a dim dawn', ivory],
+  whole: ['The War Temple walks away whole', 'The city keeps its god', red],
+};
+
 /**
  * The stakes' title over the world, only for the beat itself (the world keeps moving under it): HANGED while the hero
  * dies (the cause under it), then the new run's number for 1.6 s. Fades in and out in steps; no flash.
@@ -1144,20 +1159,39 @@ export function deathTitle(g: G, s: HudState, l: Layout, motion: number) {
     c = red,
     age = 0,
     life = 1;
+  const keep = st.last && s.t >= st.last.at ? s.t - st.last.at : Infinity;
+  const end = st.ending ? recentFx(s, 'ending', ENDING_S + KEEP_S) : null;
+  // (the ending waits for a finale gate's beat that resolved with it)
+  const endAt = end ? (st.last && Math.abs(st.last.at - end.at) < 0.5 ? st.last.at + KEEP_S : end.at) : Infinity;
+  let size = l.portrait ? 54 : 64;
   if (st.dying) {
     text = 'Hanged';
-    sub = st.dying.cause === 'blind' ? 'The toll went unpaid' : 'Run ' + st.run + ' is lost';
+    sub = 'Run ' + st.run + ' is lost';
     age = s.t - st.dying.at;
     life = Math.max(0.4, st.dying.until - st.dying.at);
-  } else {
-    const f = recentFx(s, 'respawn', 1.6);
-    if (!f) return;
+  } else if (recentFx(s, 'respawn', 1.6)) {
+    const f = recentFx(s, 'respawn', 1.6)!;
     text = 'Run ' + st.run;
     sub = st.deaths === 1 ? '1 death this ride' : st.deaths + ' deaths this ride';
     c = ivory;
     age = s.t - f.at;
     life = 1.6;
-  }
+  } else if (st.last && keep < KEEP_S) {
+    // A missed toll: the gate holds a beat ("Temple keeps its bell"), then rolls up. A paid one: the layer comes off.
+    const kept = st.last.state === 'failed';
+    text = (kept ? 'Temple keeps its ' : 'Stripped its ') + st.last.layer;
+    sub = kept ? 'The toll went unpaid' : st.temple && st.temple.layers ? st.temple.layers + ' of ' + st.temple.max + ' left on the War Temple' : 'The War Temple is bare';
+    c = kept ? red : mint;
+    age = keep;
+    life = KEEP_S;
+    size = l.portrait ? 36 : 44;
+  } else if (st.ending && end && s.t >= endAt && s.t - endAt < ENDING_S) {
+    // The War Temple's fate (after the finale gate's own beat) at daybreak: it falls, it limps off, or it walks away whole.
+    [text, sub, c] = ENDING_TITLE[st.ending];
+    age = s.t - endAt;
+    life = ENDING_S;
+    size = l.portrait ? 40 : 48;
+  } else return;
   // Three steps in, hold, three steps out.
   const k = Math.min(1, Math.ceil(Math.min(age / 0.12, (life - age) / 0.25) * 3) / 3);
   if (k <= 0) return;
@@ -1167,7 +1201,6 @@ export function deathTitle(g: G, s: HudState, l: Layout, motion: number) {
   g.translate(cx, cy);
   g.scale(sc, sc);
   // A heavy ink rim, so a crimson title still reads over a crimson district.
-  const size = l.portrait ? 54 : 64;
   g.font = '900 ' + size + 'px system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';

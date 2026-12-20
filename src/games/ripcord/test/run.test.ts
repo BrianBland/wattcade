@@ -6,7 +6,7 @@ import type { SetPieceId } from '../sim/types';
 import { CHUNK, createLevel, seamY } from '../render/run/level';
 import { createChoreo, SWING_G, SWING_REL, type Seg } from '../render/run/choreo';
 import { inside, topAt } from '../render/run/physics';
-import { createDirector, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
+import { createDirector, GATE_KEEP, heldBoss, slopStep, SLOP_DELAY, SLOP_RAMP } from '../render/run/director';
 import { actorClip, baseU, bossU, framingOf, project, RunCamera, type CamView } from '../render/run/camera';
 import { layout } from '../render/layout';
 import type { HeroPose, Solid } from '../render/run/types';
@@ -884,15 +884,18 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
 
   it('is quick: silhouette at once, yanked out of the frame, a short dark, respawned into the run by `until`', () => {
     const at = 241,
-      until = 242.6;
+      until = 242;
     const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
     const beat = frames.filter((f) => f.death);
     expect(frames.filter((f) => f.t < at).every((f) => !f.death)).toBe(true);
     expect(beat.length).toBeGreaterThan(30);
-    // never lingering: the whole beat plus the respawn drop is over within 0.3 s of the new run
-    expect(Math.max(...beat.map((f) => f.t))).toBeLessThan(until + 0.3);
+    // never lingering: the whole beat plus the respawn drop is over within 0.5 s of the new run
+    expect(Math.max(...beat.map((f) => f.t))).toBeLessThan(until + 0.5);
+    // the drop starts just before the new run is dealt, while he is still a silhouette (the dead run's hand never shows)
     const respawn = beat.find((f) => f.death!.phase === 'respawn')!;
     expect(respawn.t).toBeLessThan(until);
+    expect(respawn.t).toBeGreaterThan(until - 0.2);
+    for (const f of beat.filter((f) => f.death!.phase === 'respawn' && f.t < until)) expect(f.death!.silhouette).toBeGreaterThan(0.5);
     // the silhouette is full within 0.12 s; no swings while he hangs
     expect(beat.find((f) => f.t >= at + 0.12)!.death!.silhouette).toBe(1);
     expect(beat.filter((f) => f.death!.phase !== 'respawn').every((f) => f.swings.length === 0)).toBe(true);
@@ -901,26 +904,29 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     const [, headY] = project(out.camera, view, out.hero.x, out.hero.y);
     expect(headY).toBeLessThan(view.top);
     const held = beat.filter((f) => f.death!.phase === 'yank');
-    expect(Math.abs(held[held.length - 1].camera.x - held[0].camera.x)).toBeLessThan(0.6);
+    // (under 6 % of the v5b view's ~16 u width: the camera settles onto where he died)
+    expect(Math.abs(held[held.length - 1].camera.x - held[0].camera.x)).toBeLessThan(0.9);
     // the respawn ends on the run's own hero
-    const after = frames.find((f) => f.t > until + 0.4)!;
+    const after = frames.find((f) => f.t > until + 0.5)!;
     expect(after.death).toBeUndefined();
     expect(Math.abs(after.hero.x - after.camera.x)).toBeLessThan(6);
   });
 
-  it("at Stakes' 2.4 s beat the dark still holds no more than about 0.6 s", () => {
+  it("at Stakes' 1 s beat the dark holds until the new run, about 0.4 s after he is gone", () => {
     const at = 241,
-      until = 243.4;
+      until = 242;
     const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 4);
     const dark = frames.filter((f) => f.death?.phase === 'dark');
     expect(dark.length).toBeGreaterThan(3);
-    expect(dark[dark.length - 1].t - dark[0].t).toBeLessThan(0.65);
+    expect(dark[dark.length - 1].t - dark[0].t).toBeLessThan(0.5);
+    // never near-black for long
+    expect(frames.filter((f) => (f.death?.dark ?? 0) >= 0.6).length / 30).toBeLessThanOrEqual(0.8);
     expect(frames.some((f) => f.death?.phase === 'respawn')).toBe(true);
   });
 
   it('reduced motion: no yank, the beat fades him to silhouette in place', () => {
     const at = 241,
-      until = 242.6;
+      until = 242;
     const frames = run((t) => ({ dying: t >= at && t < until ? { at, cause: 'health', until } : null }), 2.5, 0);
     const beat = frames.filter((f) => f.death && f.death.phase !== 'respawn');
     const y0 = beat[0].hero.y;
@@ -928,32 +934,31 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     expect(Math.max(...beat.map((f) => Math.abs(f.hero.y - y0)))).toBeLessThan(0.01);
   });
 
-  it('a blind gate goes up ahead as the toll comes due: cleared, he crashes through; failed, it holds and he hangs from it', () => {
+  it('a blind gate goes up ahead as the toll comes due: cleared, he crashes through; missed, it holds a beat and rolls up', () => {
     const endsAt = 243;
     const blind = (state: 'cleared' | 'failed') => (t: number): DirState['stakes'] => ({
-      blind: { district: 1, toll: 100, dealt: Math.min(100, (t - 240) * 40), endsAt, state: t < endsAt ? 'open' : state },
-      dying: state === 'failed' && t >= endsAt && t < endsAt + 1.6 ? { at: endsAt, cause: 'blind', until: endsAt + 1.6 } : null,
+      blind: { district: 1, toll: 100, dealt: Math.min(state === 'failed' ? 60 : 100, (t - 240) * 40), endsAt, state: t < endsAt ? 'open' : state },
+      dying: null,
     });
     const ok = run(blind('cleared'), 5);
     const gate = ok.find((f) => f.crash?.kind === 'gate');
     expect(gate, 'gate armed').toBeDefined();
     expect(gate!.t).toBeGreaterThan(endsAt - 2.6);
     expect(ok.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(true);
-    const bad = run(blind('failed'), 5);
+    const bad = run(blind('failed'), 6);
     expect(bad.some((f) => f.crash?.kind === 'gate' && f.crash.at >= 0)).toBe(false);
     // reached early, he is held at its face until the toll resolves (never through a closed gate)
     for (const f of ok) if (f.crash?.kind === 'gate' && f.crash.at < 0) expect(f.hero.x, `t ${f.t.toFixed(2)}`).toBeLessThan(f.crash.x);
-    const hang = bad.filter((f) => f.death?.cause === 'blind' && f.death.phase === 'dark');
-    expect(hang.length).toBeGreaterThan(0);
-    // he hangs from the gate's arm, inside the frame (not yanked off into the sky)
-    for (const f of hang) {
-      const g = f.crash!;
-      expect(g.kind).toBe('gate');
-      expect(f.death!.cord, 'noose').not.toBeNull();
-      expect(Math.abs(f.death!.cord!.x0 - (g.x - 0.75 - 1.1 + 0.15))).toBeLessThan(0.01);
-      const [, headY] = project(f.camera, view, f.hero.x, f.hero.y + 1.2);
-      expect(headY, `hero ${f.hero.x.toFixed(2)},${f.hero.y.toFixed(2)} gate ${g.x.toFixed(2)} ${g.y0.toFixed(2)}-${g.y1.toFixed(2)} cam ${f.camera.x.toFixed(2)},${f.camera.y.toFixed(2)}`).toBeGreaterThan(view.top - 10);
-    }
+    // missed: nobody hangs; the gate holds ~GATE_KEEP still shut, then its shutter rolls up and he runs on under it
+    expect(bad.some((f) => f.death)).toBe(false);
+    const failed = bad.filter((f) => f.crash?.kind === 'gate' && f.crash.blind === 'failed');
+    expect(failed.length).toBeGreaterThan(30);
+    const lifted = failed.find((f) => f.crash!.liftAt !== undefined)!;
+    expect(lifted, 'rolled up').toBeDefined();
+    expect(lifted.t - failed[0].t).toBeGreaterThan(GATE_KEEP - 0.05);
+    for (const f of failed.filter((f) => f.crash!.liftAt === undefined)) expect(f.hero.x, `held ${f.t.toFixed(2)}`).toBeLessThan(f.crash!.x);
+    const last = bad[bad.length - 1];
+    expect(last.hero.x).toBeGreaterThan(lifted.crash!.x);
   });
 });
 
@@ -992,7 +997,7 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
     expect(after.every((x) => !x.f.crash || x.f.crash.kind === 'gate')).toBe(true);
   });
 
-  it('the finale fails at its gate: in view, he is held at its face, then hangs from its arm (the sim drops the blind)', () => {
+  it("the finale's toll is missed at its gate: in view, he is held at its face, it holds a beat, then rolls up (nobody hangs)", () => {
     const fr = ride(1790, 13);
     const armed = fr.filter((x) => x.f.crash?.kind === 'gate' && x.st.t < 1800);
     expect(armed.length).toBeGreaterThan(60);
@@ -1000,22 +1005,16 @@ describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', 
     const shown = armed.filter((x) => onScreen(x.f)).length / armed.length;
     expect(shown).toBeGreaterThan(0.9);
     for (const x of armed) expect(x.f.hero.x, `${x.st.t.toFixed(2)} not through an open gate`).toBeLessThan(x.f.crash!.x);
-    const hang = fr.filter((x) => x.f.death?.cause === 'blind' && x.f.death.cord);
-    expect(hang.length).toBeGreaterThan(5);
     expect(fr.find((x) => x.st.t > 1800.05 && x.st.t < 1800.1)!.st.stakes!.blind ?? null).toBeNull();
-    for (const x of hang) {
-      expect(x.f.crash?.kind).toBe('gate');
-      expect(x.f.crash!.blind).toBe('failed');
-      expect(Math.abs(x.f.death!.cord!.x0 - (x.f.crash!.x - 0.75 - 1.1 + 0.15))).toBeLessThan(0.01);
-    }
-    // never near-black for more than 0.6 s
-    const black = fr.filter((x) => (x.f.death?.dark ?? 0) >= 0.6).length / 30;
-    expect(black).toBeGreaterThan(0.2);
-    expect(black).toBeLessThanOrEqual(0.6);
-    // the new run starts on open ground: the failed gate went with the cut, he runs on
+    expect(fr.some((x) => x.f.death || x.st.stakes!.dying)).toBe(false);
+    expect(fr.at(-1)!.st.stakes!.last).toMatchObject({ layer: 'heart', state: 'failed' });
+    const lifted = fr.find((x) => x.f.crash?.kind === 'gate' && x.f.crash.liftAt !== undefined);
+    expect(lifted, 'rolled up').toBeDefined();
+    expect(lifted!.st.t).toBeGreaterThan(1800 + GATE_KEEP - 0.1);
+    expect(lifted!.st.t).toBeLessThan(1800 + GATE_KEEP + 0.5);
+    // he runs on under it
     const last = fr[fr.length - 1];
-    expect(last.f.crash?.kind === 'gate' && last.f.crash.blind === 'failed').toBe(false);
-    expect(last.f.hero.x).toBeGreaterThan(hang[0].f.hero.x + 3);
+    expect(last.f.hero.x).toBeGreaterThan(lifted!.f.crash!.x + 2);
   });
 });
 

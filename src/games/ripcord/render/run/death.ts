@@ -1,8 +1,9 @@
 // The hanged death beat and the respawn (owner: Run). Stakes' `stakes.dying` ({ at, cause, until }) starts it; the
 // world keeps moving. Quick and stylised, never lingering: the hero freezes and goes to silhouette, his own crimson
 // ripcord whips down from the dark and snaps taut, and he is yanked straight up out of the frame while the stage
-// irises to near-black around the cord. At `until` the iris opens on him dropping back into the run (a new run, the
-// same ride). A failed blind hangs him from the gate's lintel instead of the sky. Pure timeline math here (tests);
+// irises to near-black around the cord. The dark holds until the new run is dealt: just before `until` the iris opens
+// on him dropping back in, still a silhouette, so the dead run's hand and blade never show (a new run, the same ride).
+// Pure timeline math here (tests);
 // the drawing is plain pixel fills into the stage. Reduced motion: no yank or whip (he fades to silhouette and the
 // iris closes and opens), the darkness ramps the same (the photosensitivity guard holds it to its luma limits).
 import type { HeroPose } from './types';
@@ -21,7 +22,7 @@ export const DEATH = {
   gone: 0.72,
   /** the respawn drop */
   respawn: 0.55,
-  /** longest the dark holds after he is gone (s) */
+  /** the respawn drop starts this long before the new run (s): his silhouette covers the hand change */
   hold: 0.12,
   /** how dark the stage gets (black overlay alpha), outside the iris */
   dark: 0.86,
@@ -73,9 +74,9 @@ export function deathView(
   const neck = (p: { x: number; y: number }) => ({ x: p.x + 0.04, y: p.y + 0.86 * HERO_DRAW });
   const ax = anchor ? anchor.x : pose.x + 0.04;
   const ay = anchor ? anchor.y : top;
-  // The black never lingers: the respawn drop starts `DEATH.respawn` × 0.7 before `until`, at least 0.15 s and at
-  // most `DEATH.hold` after he is out of the frame (Stakes' beat is 2.4 s: the new run's title plays over him running).
-  const back = clamp(len - DEATH.respawn * 0.7, go + 0.15, go + DEATH.hold);
+  // The respawn drop starts `DEATH.hold` before `until` (he is still a silhouette when the sim deals the new run), at
+  // least 0.15 s after he is out of the frame. Stakes' beat is 1 s, so the black holds about 0.7 s.
+  const back = Math.max(go + 0.15, len - DEATH.hold);
   if (s < back) {
     // ---- the beat ----
     const phase: DeathView['phase'] = s < fz ? 'freeze' : s < ta ? 'whip' : s < go ? 'yank' : 'dark';

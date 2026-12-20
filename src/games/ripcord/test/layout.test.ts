@@ -440,16 +440,29 @@ describe('RIPCORD stakes HUD (v4)', () => {
   });
   it('plays the hanged beat and the new run: banner and title over the world', () => {
     const l = layout(1180, 820, INSETS);
-    const dying = stakes({ health: 0, dying: { at: base.t - 0.4, cause: 'blind', until: base.t + 0.8 } });
-    expect(bannerOf(withStakes(dying))?.text).toBe('Hanged · toll unpaid');
+    const dying = stakes({ health: 0, dying: { at: base.t - 0.4, cause: 'health', until: base.t + 0.6 } });
+    expect(bannerOf(withStakes(dying))?.text).toBe('Hanged · run 2 lost');
     const titles = draw(withStakes(dying), l).map((t) => t.text);
     expect(titles).toContain('HANGED');
-    expect(titles).toContain('THE TOLL WENT UNPAID');
+    expect(titles).toContain('RUN 2 IS LOST');
     const fx = [...base.fx, { id: 99999, at: base.t - 0.5, travel: 0, kind: 'respawn', x: 0, power: 1 } as unknown as State['fx'][number]];
     const reborn = withStakes(stakes({ run: 3, deaths: 2 }), fx);
     expect(bannerOf(reborn)?.text).toBe('Run 3 · start again');
     expect(draw(reborn, l).map((t) => t.text)).toContain('RUN 3');
     // Long after, the title is gone.
     expect(draw({ ...reborn, t: base.t + 5 } as HudState, l).map((t) => t.text)).not.toContain('RUN 3');
+  });
+  it('reads the blind as the War Temple layer it strips, and titles a missed one and the ending', () => {
+    const l = layout(1180, 820, INSETS);
+    const layered = stakes({ blind: { ...stakes().blind!, layer: 'bell' } });
+    expect(draw({ ...withStakes(layered), objective: null } as HudState, l).map((t) => t.text).join(' | ')).toContain('STRIP THE BELL');
+    const kept = stakes({ blind: null, last: { district: 1, layer: 'bell', state: 'failed', at: base.t - 0.5 } });
+    expect(draw(withStakes(kept), l).map((t) => t.text)).toContain('TEMPLE KEEPS ITS BELL');
+    expect(draw({ ...withStakes(kept), t: base.t + 3 } as HudState, l).map((t) => t.text)).not.toContain('TEMPLE KEEPS ITS BELL');
+    const fx = [...base.fx, { id: 99998, at: base.t - 1, travel: 0, kind: 'ending', x: 0.81, power: 4 } as unknown as State['fx'][number]];
+    for (const [ending, title] of [['fallen', 'THE WAR TEMPLE FALLS'], ['crippled', 'THE WAR TEMPLE LIMPS AWAY'], ['whole', 'THE WAR TEMPLE WALKS AWAY WHOLE']] as const)
+      expect(draw(withStakes(stakes({ blind: null, ending }), fx), l).map((t) => t.text)).toContain(title);
+    // (no ending fx, no title: the positive cases above draw it)
+    expect(draw(withStakes(stakes({ blind: null, ending: 'whole' })), l).map((t) => t.text)).not.toContain('THE WAR TEMPLE WALKS AWAY WHOLE');
   });
 });

@@ -18,10 +18,13 @@ export type CrashView = {
   at: number;
   hitY: number;
   seed: number;
-  /** A district's blind gate (v4): `toll` 0..1 dealt so far (cracks), and how it resolved (cleared: he crashes
-   *  through; failed: it holds and the noose drops from its lintel). Undefined for a plain district barrier. */
+  /** A district's blind gate (v4): `toll` 0..1 dealt so far (dents and torn slats), and how it resolved (cleared: he
+   *  crashes through; failed: it holds a beat, then its shutter lifts into the lintel and he runs on under it).
+   *  Undefined for a plain district barrier. */
   blind?: 'open' | 'cleared' | 'failed';
   toll?: number;
+  /** v5b: show-clock time a failed gate's shutter started to lift (absent: down). */
+  liftAt?: number;
   /** The blind's toll counter and ward (Paint's dressing, drawn on the intact gate). */
   dress?: GateDress;
 };
@@ -36,6 +39,14 @@ const THICK = 1.0;
 const GATE_W = 1.5;
 export const GATE_ARM = 1.1;
 const DEBRIS_G = 26;
+/** Seconds a failed gate's shutter takes to roll up into its lintel (in 4 steps). */
+export const GATE_LIFT_S = 0.5;
+/** How far a failed gate's shutter has rolled up (0 down … 1 open) at show time `show`. */
+export const liftOf = (v: Pick<CrashView, 'liftAt'> | null | undefined, show: number) =>
+  v?.liftAt === undefined ? 0 : Math.min(1, Math.max(0, Math.ceil(((show - v.liftAt) / GATE_LIFT_S) * 4) / 4));
+/** The gate still bars the way: open (the toll is still being paid) or failed and not yet rolled up past his head. */
+export const gateShut = (v: CrashView | null | undefined, show: number) =>
+  !!v && v.kind === 'gate' && v.at < 0 && (v.blind === 'open' || (v.blind === 'failed' && liftOf(v, show) < 0.75));
 
 export function crashKind(theme: SetPieceId): CrashKind {
   if (theme === 'counterweight' || theme === 'elite' || theme === 'kennel') return 'doors';
@@ -88,6 +99,10 @@ export function createCrash() {
     blind(state: CrashView['blind'], toll: number, dress?: GateDress) {
       if (view?.kind === 'gate' && view.at < 0) view = { ...view, blind: state, toll, dress };
     },
+    /** A failed gate's shutter rolls up into its lintel (the Temple kept its layer; the run goes on). */
+    lift(show: number) {
+      if (view?.kind === 'gate' && view.at < 0 && view.blind === 'failed' && view.liftAt === undefined) view = { ...view, liftAt: show };
+    },
     clear() {
       view = null;
     },
@@ -105,6 +120,79 @@ export function createCrash() {
   };
 }
 
+/**
+ * What the toll does to the shutter, in steel (not glowing paint): `toll` 0..1 dents the slats (a dark recess with a
+ * lit lower lip), splits them along 1-px fracture lines with bright torn edges, and past 60 % tears whole slats open
+ * (a black gap with bent, ragged ends and a hot ember at the deepest tear). Everything is 1 art px wide and seeded.
+ */
+function steelDamage(g: CanvasRenderingContext2D, L: number, R: number, y0: number, y1: number, T: number, B: number, toll: number, seed: number, u: number, slat: number, p: Pal) {
+  const W = R - L,
+    H = B - T;
+  if (W < 6 || toll <= 0) return;
+  const inside = (x: number, y: number) => x >= L && x < R && y >= y0 && y < y1;
+  const dot = (x: number, y: number, c: string) => {
+    if (!inside(x, y)) return;
+    g.fillStyle = c;
+    g.fillRect(x, y, 1, 1);
+  };
+  // dents: a recess the width of a fist, darker steel with a lit lower lip
+  const dents = Math.round(toll * 5);
+  for (let i = 0; i < dents; i++) {
+    const w = Math.max(3, Math.round(u * (0.16 + 0.12 * hash(i, seed + 21)))),
+      h = Math.max(2, Math.round(w * 0.55));
+    const x = Math.round(L + 1 + hash(i, seed + 22) * Math.max(1, W - w - 2)),
+      y = Math.round(T + (0.1 + 0.75 * hash(i, seed + 23)) * H);
+    if (y + h >= y1 || y < y0) continue;
+    g.fillStyle = p.accent[3];
+    g.fillRect(x + 1, y, w - 2, h);
+    g.fillRect(x, y + 1, w, h - 2);
+    g.fillStyle = p.dark;
+    g.fillRect(x + 1, y, w - 2, 1);
+    g.fillStyle = p.lite;
+    g.fillRect(x + 1, y + h - 1, w - 2, 1);
+  }
+  // fractures: 1-px dark lines wandering down the slats, the torn edge lit on their right
+  const cracks = Math.round(toll * 4);
+  for (let c = 0; c < cracks; c++) {
+    let x = Math.round(L + 2 + hash(c, seed + 31) * Math.max(1, W - 4)),
+      y = Math.round(T + (0.1 + 0.6 * hash(c, seed + 32)) * H);
+    const len = Math.round(u * (0.35 + 0.35 * hash(c, seed + 33)));
+    for (let j = 0; j < len; j++) {
+      dot(x, y, p.dark);
+      if (j % 2 === 0) dot(x + 1, y, p.lite);
+      // a short branch off the main split now and then
+      if (j % 5 === 4) dot(x + (hash(c * 5 + j, seed) < 0.5 ? -1 : 1), y + 1, p.dark);
+      y += 1;
+      const r = hash(c * 17 + j, seed + 34);
+      x += r < 0.3 ? -1 : r > 0.7 ? 1 : 0;
+    }
+  }
+  // torn slats: a black gap across the slat with bent, ragged ends; the deepest one keeps an ember at its core
+  const tears = toll >= 0.6 ? 1 + Math.floor((toll - 0.6) * 5) : 0;
+  for (let i = 0; i < tears; i++) {
+    const row = Math.floor(hash(i, seed + 41) * Math.max(1, Math.floor(H / slat) - 1));
+    const y = T + row * slat + Math.round(slat * 0.35);
+    const gw = Math.max(4, Math.round(W * (0.3 + 0.25 * hash(i, seed + 42)))),
+      gx = Math.round(L + hash(i, seed + 43) * Math.max(1, W - gw));
+    const gh = Math.max(1, Math.round(slat * 0.3));
+    if (y + gh >= y1) continue;
+    for (let x = gx; x < gx + gw; x++) {
+      // ragged: the gap's height wobbles, thinner at its ends
+      const edge = Math.min(x - gx, gx + gw - 1 - x);
+      const hh = edge < 2 ? Math.max(1, gh - 1) : gh + (hash(x, seed + 44) < 0.3 ? 1 : 0);
+      g.fillStyle = '#05070a';
+      g.fillRect(x, y, 1, hh);
+      dot(x, y - 1, p.lite); // the bent upper lip catches the light
+      if (hash(x, seed + 45) < 0.4) dot(x, y + hh, p.accent[3]);
+    }
+    if (i === 0 && toll >= 0.8) {
+      const ex = gx + Math.round(gw * (0.4 + 0.2 * hash(i, seed + 46)));
+      dot(ex, y, p.accent[0]);
+      dot(ex + 1, y, p.accent[2]);
+    }
+  }
+}
+
 /** Camera kick (CSS px, × motion) this long after the smash. */
 export function crashKick(v: CrashView | null | undefined, show: number, motion: number): number {
   if (!v || v.at < 0 || motion <= 0) return 0;
@@ -118,8 +206,8 @@ const PAL: Record<CrashKind, Pal> = {
   wall: { body: '#3b3040', dark: '#17111c', lite: '#6e5c6c', accent: ['#47394b', '#2b2231'] },
   glass: { body: '#4a3f52', dark: '#120d17', lite: '#efe0b0', accent: ['#93304e', '#2f5794', '#b98c36', '#3f7f55', '#683c94', '#93304e'] },
   doors: { body: '#2f2a36', dark: '#16131b', lite: '#c9a24a', accent: ['#3d3746', '#8a7f6a'] },
-  // a district's blind gate: a gunmetal blast shutter between hazard-striped pylons (cracks glow sodium orange)
-  gate: { body: '#3a4049', dark: '#0f1216', lite: '#8d98a6', accent: ['#ff8a1c', '#1c1f25', '#ffd08a'] },
+  // a district's blind gate: a gunmetal blast shutter between hazard-striped pylons (the toll dents and tears it)
+  gate: { body: '#3a4049', dark: '#0f1216', lite: '#8d98a6', accent: ['#ff8a1c', '#1c1f25', '#ffd08a', '#262b33'] },
 };
 
 /**
@@ -217,18 +305,7 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
         for (let y = y0; y < y1; y += px)
           for (let x = x0; x < x0 + pyl; x += px) if (Math.floor((y - T + x - x0) / step) % 2 === 0) g.fillRect(x, y, px, px);
       }
-      const cracks = Math.round(Math.min(1, v.toll ?? 0) * 5);
-      g.fillStyle = p.accent[0];
-      for (let c = 0; c < cracks; c++) {
-        let x = L + pyl + 2 * px + Math.round(hash(c, v.seed) * Math.max(1, W - 2 * pyl - 4 * px)),
-          y = y0 + Math.round((0.15 + 0.7 * hash(c, v.seed + 1)) * (y1 - y0));
-        for (let j = 0; j < Math.round(u * 0.35); j++) {
-          if (x < L + pyl || x >= R - pyl || y >= y1) break;
-          g.fillRect(x, y, px, px);
-          x += hash(c * 13 + j, 3) < 0.5 ? px : -px;
-          y += hash(c * 7 + j, 5) < 0.7 ? px : 0;
-        }
-      }
+      steelDamage(g, L + pyl, R - pyl, y0, y1, T, B, Math.min(1, v.toll ?? 0), v.seed, u, slat, p);
     } else {
       // riveted iron with a gold seam
       g.fillStyle = p.accent[0];
@@ -243,7 +320,7 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
     }
   };
   if (v.kind === 'gate') {
-    // the lintel beam over it (the noose hangs from it on a failed blind) and a warning lamp: amber while the toll is
+    // the lintel beam over it and a warning lamp: amber while the toll is
     // open, red when it failed (a slow 1.5 Hz blink), dark once it is cleared
     const lt = Math.max(2 * px, Math.round(u * 0.28));
     const arm = Math.round(GATE_ARM * u);
@@ -260,7 +337,11 @@ export function drawCrash(g: CanvasRenderingContext2D, v: CrashView, show: numbe
     g.fillRect(L + Math.round(W / 2) - px, T - lt + px, 2 * px, Math.max(px, lt - 2 * px));
   }
   if (k < 0) {
-    panel(T, B);
+    // a failed gate rolls its shutter up into the lintel, a slat-step at a time, and he runs on under it
+    const up = v.kind === 'gate' ? liftOf(v, show) : 0;
+    if (up >= 1) return;
+    panel(T, B - Math.round(up * (B - T)));
+    if (up > 0) return;
     if (v.kind === 'gate' && v.dress) {
       const lt = Math.max(2 * px, Math.round(u * 0.28));
       drawGateDress(g, { L, R, T, B, lintel: lt, pylon: Math.max(2 * px, Math.round(u * 0.14)) }, v.dress, show, m);

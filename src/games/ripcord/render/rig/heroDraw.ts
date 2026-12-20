@@ -10,6 +10,7 @@ import { BLADE_FX_ID, BladeAnim, GLOW_ID, SOUL_RGB, bladeInput, soulsOf } from '
 import { HeroSecondary } from './heroSecondary';
 import { drawFx, fxAtlas, type FxName, type FxPivot } from './fxAtlas';
 import heroMeta from './art/hero.json';
+import { HERO_DRAW } from '../run/tune';
 
 type G = CanvasRenderingContext2D;
 /** Run sets these: motion scale (reduced motion → 0), the key light's direction (screen, toward the light) and the
@@ -105,10 +106,18 @@ async function warmPart(u: number, name: PartName): Promise<void> {
 }
 const dripColour = (): [number, number, number] => [SOUL_RGB.Blood[0], SOUL_RGB.Blood[1], SOUL_RGB.Blood[2]];
 
+/** Rig coordinates are in hero heights about his feet; the stage draws him HERO_DRAW world units tall. */
+let feet: [number, number] = [0, 0];
+const toWorld = (x: number, yUp: number): [number, number] => [feet[0] + (x - feet[0]) * HERO_DRAW, feet[1] + (yUp - feet[1]) * HERO_DRAW];
 /** World point (x, y up) where the rig's spine chain ends as of the last drawn frame (Rite hangs the kill chain on it). */
 export function heroChainTip(): [number, number] | null {
   const r = sec.chain;
-  return r.n ? [r.x[r.n - 1], -r.y[r.n - 1]] : null;
+  return r.n ? toWorld(r.x[r.n - 1], -r.y[r.n - 1]) : null;
+}
+/** The blade as of the last drawn frame, world (x, y up): grip and tip, and the frame time (Rite casts from it). */
+const bladeAt = { grip: [0, 0] as [number, number], tip: [0, 0] as [number, number], t: -Infinity };
+export function heroBlade(): Readonly<typeof bladeAt> | null {
+  return Number.isFinite(bladeAt.t) ? bladeAt : null;
 }
 
 /** Forget secondary motion (a new run, a teleport). */
@@ -116,6 +125,7 @@ export function resetHero() {
   sec.reset();
   anim.reset();
   blade.reset();
+  bladeAt.t = -Infinity;
   puffs.length = 0;
   st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1 };
 }
@@ -584,6 +594,14 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     }
   }
   finish(blade.outline(sec.shown, tease));
+  feet = [hero.x, hero.y];
+  {
+    const [gx, gy] = HeroSecondary.world(hero, face, sk.grip);
+    const [tx, ty] = HeroSecondary.world(hero, face, [sk.grip[0] + Math.cos(swordA) * RIG.blade, sk.grip[1] + Math.sin(swordA) * RIG.blade]);
+    bladeAt.grip = toWorld(gx, -gy);
+    bladeAt.tip = toWorld(tx, -ty);
+    bladeAt.t = t;
+  }
   // Hanged: he goes to silhouette as he is yanked away (only the eyes and the ripcord keep their colour).
   if (hanged > 0) {
     const kk = Math.min(1, hanged * 1.4) * 0.88;

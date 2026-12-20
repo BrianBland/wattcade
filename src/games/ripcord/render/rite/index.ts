@@ -1,7 +1,7 @@
-// RIPCORD v3 Rite (owner: the Rite workstream): the payoff of the rider's agency (the soul hand and the sacrifice),
+// RIPCORD v4 Rite (owner: the Rite workstream): the payoff of the rider's agency (the soul hand and the sacrifice),
 // drawn inside the low-resolution pixel stage in world coordinates. There is no screen-space overlay pass any more.
 //   - the kill chain on the hero's spine with its trophies, and the Rip that whips it through its victims (chain.ts)
-//   - the four soul strikes against the real platforms and victims (spells.ts)
+//   - the four soul strikes cast off the blade against the real platforms and victims, compounds as both parents (spells.ts)
 //   - the Afterimage: the world drains to ink, the hero flash-steps through every foe leaving ink-shadow afterimages,
 //     kneels, and everything splits at once (afterimage.ts); it moves the hero through `heroOverride`
 //   - small accents: pickup stars at the halo, the Archbishop's holy crack-up, a light pass for all of it: every light
@@ -11,9 +11,9 @@
 // sacrifice victim dies (`deathAt`, the placer keeps those foes on stage until then); `foeFrame()` adds synthetic
 // strikes (kind + weight) for those deaths, so Bestiary's gore splits them along the cut that killed them. During a
 // sacrifice `holding(t)` asks the run director to hold the world; `override(frame)` (right after the director) puts the
-// hero (and the swing the rig poses him in) where the Afterimage needs him and lifts victims impaled on Blood spikes.
+// hero (and the swing the rig poses him in) where the Afterimage needs him.
 // Hitstop: every rite layer runs on its own clock (`clock`), which stops while the director's frame is frozen
-// (`frame.freeze`) and catches up at twice speed after, so wolves, bolts, spikes, the chain and the light hold with the
+// (`frame.freeze`) and catches up at twice speed after, so jaws, arcs, the saw, the chain and the light hold with the
 // world on a heavy contact instead of running through it.
 import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
@@ -24,15 +24,15 @@ import { animKick } from '../paint/solids';
 import { playH, type View } from '../paint/stage';
 import { Afterimage, FINISHER_S, cutDeath } from './afterimage';
 import { inkAtlas } from './inkAtlas';
-import { lightField, lightPool, releasePools } from './pool';
+import { lightPool, releasePools } from './pool';
 import { skyAtlas } from './skyAtlas';
 import { KillChain, RIP_LEAD, RIP_STEP, TROPHY_OF, chainPixels, ripBurstAt, trophyFor, type Release, type RipNode, type Trophy } from './chain';
-import { SirenSpell, BloodSpell, drawScorch, makeSpell, releaseGhosts, VoltSpell, type Scorch, type Soul, type Spell } from './spells';
+import { SirenSpell, BloodSpell, drawScorch, makeSpells, releaseGhosts, type Scorch, type Soul, type Spell } from './spells';
 import { S, clamp01, hash, foeById, rise, type Ctx, type G, type RiteFrame } from './ctx';
 import { line, px } from './pix';
 
 /** The sim fields the rite reads (`State` satisfies it). */
-export type RiteFx = { id: number; at: number; kind: string; x: number; power: number; soul?: string; foe?: string; order?: number };
+export type RiteFx = { id: number; at: number; kind: string; x: number; power: number; soul?: string; foe?: string; order?: number; rune?: string };
 export type RiteState = {
   t: number;
   fx: readonly RiteFx[];
@@ -60,7 +60,7 @@ export interface Rite {
   /** True while a sacrifice freezes the world: the run director holds camera, foes and hero (`DirOpts.hold`). */
   holding(t: number): boolean;
   /** The director's frame with what the rite moves: the hero (and the swing the rig poses him in) during the
-   *  Afterimage, victims lifted on Blood spikes. The same frame when nothing is moved. Call right after
+   *  Afterimage. The same frame when nothing is moved. Call right after
    *  `director.frame`, before anything draws. */
   override<F extends RiteFrame>(frame: F): F;
   /** The frame Bestiary should draw foes with (its strikes plus the rite's synthetic ones). */
@@ -92,7 +92,7 @@ export function createRite(): Rite {
   let picks: number[] = [];
   let bosses: number[] = [];
   const deaths = new Map<number, Death>();
-  /** Synthetic gore strikes for deaths the blade doesn't own (bleeds on spikes). */
+  /** Synthetic gore strikes for deaths the blade doesn't own (bleeds the saw ran through). */
   const extra = new Map<number, Strike>();
   let prev = new Map<number, { kind: string; x: number }>();
   let gone: Array<{ id: number; kind: string; x: number; t: number }> = [];
@@ -221,8 +221,9 @@ export function createRite(): Rite {
     }
     for (const f of list) {
       if (f.kind === 'spell' && !shadow && SOULS.has(f.soul ?? '')) {
-        spells.push(makeSpell({ id: f.id, at: f.at, soul: f.soul as Soul, power: f.power }, scorch));
-        if (spells.length > 12) spells.shift();
+        // the blade's form is let loose (a compound: both its parents)
+        spells.push(...makeSpells({ id: f.id, at: f.at, soul: f.soul as Soul, power: f.power, rune: f.rune }));
+        while (spells.length > 12) spells.shift();
       } else if (f.kind === 'pick') picks.push(f.at);
       else if (f.kind === 'boss') bosses.push(f.at);
     }
@@ -270,14 +271,15 @@ export function createRite(): Rite {
     prevChain = s.chain;
     pending = s.pending;
     warm = s.jackpot ? { soul: s.jackpot.lead, quad: s.jackpot.strength >= 5 } : null;
-    // Bled foes die on the blade's clock (Blade's lone deaths); on a spike they split upward.
+    // Bled foes die on the blade's clock (Blade's lone deaths); one the saw has just run through splits along it.
     for (const sp of spells) {
       if (!(sp instanceof BloodSpell)) continue;
-      for (const b of sp.beds) {
-        if (b.id < 0 || deaths.has(b.id) || extra.has(b.id)) continue;
-        const d = bladeDeathAt(b.id);
-        if (d !== undefined && sp.impaled(b.id, d))
-          extra.set(b.id, { id: -++serial, kind: 'uppercut', startAt: d - 0.05, contactAt: d, endAt: d + 0.3, weight: 2, victims: [b.id], dead: [b.id], dir: Math.PI / 2, reach: 0 });
+      for (const n of sp.nodes) {
+        if (n.id < 0 || deaths.has(n.id) || extra.has(n.id)) continue;
+        const d = bladeDeathAt(n.id);
+        const at = sp.passAt(n.id);
+        if (d !== undefined && at !== undefined && d >= at - 0.05 && d < at + 0.6)
+          extra.set(n.id, { id: -++serial, kind: 'sweep', startAt: d - 0.05, contactAt: d, endAt: d + 0.3, weight: 2, victims: [n.id], dead: [n.id], dir: 0, reach: 0 });
       }
     }
     // Forget what is long over.
@@ -328,20 +330,6 @@ export function createRite(): Rite {
     override(frame) {
       let out = frame;
       const t = clock(frame);
-      // Impaled on a Blood spike: the victim is held up on it until it splits or the crystal breaks.
-      let lifted: F[] | null = null;
-      type F = (typeof frame.foes)[number];
-      for (const sp of spells) {
-        if (!(sp instanceof BloodSpell)) continue;
-        for (let i = 0; i < frame.foes.length; i++) {
-          const p = frame.foes[i];
-          const up = p.reaction === 'dead' ? 0 : sp.lift(p.id, t);
-          if (up <= 0) continue;
-          lifted ??= [...frame.foes];
-          lifted[i] = { ...lifted[i], y: lifted[i].y + up };
-        }
-      }
-      if (lifted) out = { ...out, foes: lifted };
       const o = after.heroOverride(frame, t, m);
       // Blade's swings stay for the foes' gore (not the ones landing while the world is held: those victims are the
       // rite's); the rite's swing goes last, so the rig poses the hero from it.
@@ -476,18 +464,6 @@ export function createRite(): Rite {
         // strength in hard steps too, so a fading light doesn't smear between levels
         g.globalAlpha = (Math.ceil(Math.min(1, k) * 6) / 6) * (cx.m ? 1 : 0.6);
         g.drawImage(tex, sx - R, sy - R);
-      }
-      // A Volt cast lights the sky band once (a stepped fade of storm light from the top, never a strobe per bolt);
-      // none without motion.
-      let f = 0;
-      for (const sp of spells) if (sp instanceof VoltSpell) f = Math.max(f, sp.flash(cx.t) * cx.m);
-      if (f > 0.01) {
-        const band = Math.round(cx.ph * 0.3);
-        const tex = lightField('#75f5fa', cx.W, band, 0.3);
-        if (tex) {
-          g.globalAlpha = 0.6 * f;
-          g.drawImage(tex, 0, 0);
-        }
       }
       g.globalAlpha = 1;
       g.globalCompositeOperation = prevOp;

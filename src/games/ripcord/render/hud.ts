@@ -7,11 +7,11 @@ import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly } from './art';
-import { colorOf } from './sigils';
+import { colorOf, drawSigil } from './sigils';
 import { colors } from './art';
 import { DECK_SS, anySpinning, decidingOf, drawCabinet, gemOf, handPunch, reelLook, type SocketState, type Win } from './reels';
 import { deckWash, disposeReelWorld, drawReelWorld, haloDrive, type HeroMark } from './reelWorld';
-import { BRASS, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
+import { HAZARD, STEEL, DECK_PX, IRON, PixelLayer, dot, mix, plate, px, releaseSprites, ring, rivet, runeSprite, well } from './reelsArt';
 
 // RIPCORD's own HUD: two pixel-art bands and nothing over the world between them. The top bar holds
 // the status slot (a banner, a coach chip or the stage and its clock), the ask and the objective,
@@ -157,12 +157,12 @@ export function buildOf(s: HudState): BuildView {
   return { cards, teeth, tithes: 0, odds: L.wheel ? oddsFromWheel(s.slots.map(soulOfRune), L.wheel) : s.slots.map(() => 0) };
 }
 
-/** The objective card: the set piece's objective, else the Archbishop's state. */
+/** The objective card: the set piece's objective, else the War Temple's state. */
 export function objectiveOf(s: HudState): Objective | null {
   if (s.objective) return s.objective;
   const L = s as unknown as Loose,
     cue = s.cue as unknown as LooseCue;
-  // Elites meter their own armor (sim/boss.ts); combat's armor and wounds are the Archbishop's.
+  // Elites meter their own armor (sim/boss.ts); combat's armor and wounds are the War Temple's.
   if (s.stage.boss && s.stage.boss !== 'archbishop' && L.boss?.id === s.stage.boss) {
     const a = Math.max(0, Math.min(1, L.boss.armor));
     return { piece: s.stage.piece, verb: a > 0 ? 'Break armor' : 'Finish him', progress: 1 - a, state: 'active' };
@@ -251,7 +251,7 @@ export function bannerOf(s: HudState): Banner | null {
     color = gold,
     fill: number | undefined;
   if (!text && s.stage.index === s.stage.count - 1 && s.sec > 6 && s.sec < 14)
-    text = L.dead ? 'Archbishop slain' : 'Archbishop escaped';
+    text = L.dead ? 'War Temple slain' : 'War Temple escaped';
   if (L.pending) text = 'Rip ×' + (L.chain ?? 0);
   if (L.warning && L.warning !== 'trial') {
     const tl = timelineOf(s);
@@ -268,7 +268,7 @@ export function bannerOf(s: HudState): Banner | null {
     fill = L.surge;
     const left = s.seg?.left ?? c.road?.left ?? 99;
     if (L.qualified && left <= 3) text = 'Recovery in ' + Math.ceil(left);
-    if (L.dead && L.banner === 'Archbishop slain') text = L.banner;
+    if (L.dead && L.banner === 'War Temple slain') text = L.banner;
   } else if (trial && !trial.won) {
     const wait = trial.start - s.sec;
     const target =
@@ -449,7 +449,6 @@ function stripArt(p: G, s: HudState, l: Layout, b: Band) {
 /* ------------------------------------------------------------------ stakes */
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const HAZARD = '#ffc21a';
 /** The health bar's damage trail: holds where a hit left it for a beat, then drains to the health (renderer state). */
 const trail = { hp: 1, t: -1 };
 export function trailOf(t: number, hp: number, hurtAt: number): number {
@@ -581,10 +580,10 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
       rivet(p, x - 3, head.h - 5);
     }
     if (l.portrait) px(p, 0, st.y, band.w, 1, IRON[0]);
-    px(p, 0, head.h - 2, band.w, 1, BRASS[2]);
+    px(p, 0, head.h - 2, band.w, 1, STEEL[2]);
     px(p, 0, head.h - 1, band.w, 1, IRON[0]);
     // The ask: a plaque, mint-rimmed on cue, brass off it.
-    plate(p, ak.x, ak.y + 1, ak.w, ak.h - 3, ask.on ? '#14262a' : '#2a1820', ask.on ? '#5fbf98' : BRASS[3], ask.on ? '#2a5a4a' : BRASS[1], IRON[0]);
+    plate(p, ak.x, ak.y + 1, ak.w, ak.h - 3, ask.on ? '#14262a' : '#1f1a10', ask.on ? '#5fbf98' : STEEL[3], ask.on ? '#2a5a4a' : STEEL[1], IRON[0]);
     // A banner's fill: a meter along the foot of the status slot (above the health bar when there is one).
     if (banner?.fill !== undefined) {
       const w = st.w - 4;
@@ -623,7 +622,7 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
     disc(g, l.status.x + 8, sy, 5, gold);
     inked(g, chip.text, l.status.x + 20, sy, 18, ivory, l.status.w - 24, 'left');
   } else {
-    const name = s.stage.name,
+    const name = (s.stage as { label?: string }).label ?? s.stage.name,
       clock = digits(s.stage.len - s.sec) + ' · ' + (s.stage.index + 1) + '/' + s.stage.count;
     const nw = Math.min(textW(g, name, 20), l.status.w * 0.62);
     inked(g, name, l.status.x + 2, sy, 20, ivory, nw, 'left');
@@ -691,8 +690,8 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     // The deck: iron with seams and rivets under a brass lip.
     px(p, 0, 0, band.w, band.h, IRON[1]);
     px(p, 0, 0, band.w, 1, IRON[0]);
-    px(p, 0, 1, band.w, 1, BRASS[2]);
-    px(p, 0, 2, band.w, 1, BRASS[1]);
+    px(p, 0, 1, band.w, 1, STEEL[2]);
+    px(p, 0, 2, band.w, 1, STEEL[1]);
     px(p, 0, 3, band.w, 1, IRON[0]);
     for (let x = 20; x < band.w; x += 40) {
       px(p, x, 4, 1, band.h - 4, IRON[0]);
@@ -708,7 +707,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
         ly = rr.y + rr.h - 5;
       px(p, lx, ly, lw, 3, IRON[0]);
       const k = n < s.reserves ? 1 : n === s.reserves ? s.fill : 0;
-      if (k > 0) px(p, lx, ly, Math.max(1, Math.round(lw * k)), 2, n < s.reserves ? BRASS[3] : BRASS[2]);
+      if (k > 0) px(p, lx, ly, Math.max(1, Math.round(lw * k)), 2, n < s.reserves ? STEEL[3] : STEEL[2]);
     }
     // The wild chip.
     if (L.capture) {
@@ -718,7 +717,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
         px(p, sc.x - 1, sc.y - 1, sc.w + 2, sc.h + 2, c);
         p.globalAlpha = 1;
       }
-      plate(p, sc.x, sc.y, sc.w, sc.h, L.placing ? '#3a2240' : IRON[2], c, mix(c, IRON[0], 0.6));
+      plate(p, sc.x, sc.y, sc.w, sc.h, L.placing ? '#2a2410' : IRON[2], c, mix(c, IRON[0], 0.6));
       const size = Math.round(Math.min(sc.w - 6, sc.h * 0.5));
       const spr = runeSprite(L.capture, size);
       if (spr) p.drawImage(spr, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size, size);
@@ -726,14 +725,14 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     // The hand: a sunken plate with the lead soul in a brass socket.
     well(p, hd.x, hd.y, hd.w, hd.h, IRON[0], IRON[3], IRON[0]);
     dot(p, sockC.x, sockC.y, socketR, IRON[1]);
-    ring(p, sockC.x, sockC.y, socketR, BRASS[2]);
-    ring(p, sockC.x, sockC.y, socketR - 1, BRASS[1]);
+    ring(p, sockC.x, sockC.y, socketR, STEEL[2]);
+    ring(p, sockC.x, sockC.y, socketR - 1, STEEL[1]);
     const punch = handPunch(s, motion);
     if (rolling) {
       // No result while any reel turns: three dots chase in the socket.
       for (let d = 0; d < 3; d++) {
         const lit = motion ? Math.floor(s.t * 8) % 3 === d : d === 1;
-        px(p, sockC.x - 5 + d * 4, sockC.y - 1, 2, 2, lit ? BRASS[3] : IRON[3]);
+        px(p, sockC.x - 5 + d * 4, sockC.y - 1, 2, 2, lit ? STEEL[3] : IRON[3]);
       }
     } else if (h.count > 0) {
       if (punch.flash > 0) {
@@ -811,9 +810,9 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
   const spin = jp ? ((s.t - jp.at) / Math.max(0.2, jp.fire - jp.at)) ** 2 * Math.PI * 3 : 0;
   if (ready && motion) {
     const on = Math.floor(s.t * 4) % 2 === 0;
-    ring(p, cx, cy, R + 2, on ? BRASS[3] : BRASS[2]);
+    ring(p, cx, cy, R + 2, on ? STEEL[3] : STEEL[2]);
     p.globalAlpha = 0.5;
-    ring(p, cx, cy, R + 3, BRASS[3]);
+    ring(p, cx, cy, R + 3, STEEL[3]);
     p.globalAlpha = 1;
   }
   for (let i = 0; i < 10; i++) {
@@ -823,11 +822,11 @@ function medallionArt(p: G, s: HudState, md: Win, motion: number, jp: { at: numb
       ty = Math.round(cy + Math.sin(a) * R * out);
     const lit = ready || !!jp || i < Math.floor(fill * 10);
     px(p, tx - 1, ty - 1, 3, 3, IRON[0]);
-    px(p, tx - 1, ty - 1, 2, 2, lit ? BRASS[3] : IRON[3]);
+    px(p, tx - 1, ty - 1, 2, 2, lit ? STEEL[3] : IRON[3]);
   }
   dot(p, cx, cy, R - 3, IRON[0]);
-  dot(p, cx, cy, R - 4, ready ? '#3a1f2e' : IRON[2]);
-  progressRing(p, cx, cy, R - 4, fill, ready ? BRASS[3] : mix(colorOf(lead), IRON[2], 0.35), IRON[1], 1);
+  dot(p, cx, cy, R - 4, ready ? '#2a0f14' : IRON[2]);
+  progressRing(p, cx, cy, R - 4, fill, ready ? STEEL[3] : mix(colorOf(lead), IRON[2], 0.35), IRON[1], 1);
   const size = Math.round(R * 1.05);
   const spr = runeSprite(lead, size);
   if (spr) {
@@ -896,15 +895,38 @@ export function dealOf(age: number, i: number, motion: number) {
   return { fly, flip, alpha: fly > 0 ? 1 : 0 };
 }
 
+const inset = (r: Rect, d: number): Rect => ({ x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d });
+/**
+ * A draft card's cyber-metal plate (v4: no cream mobile cards): ink edge, a rim in the card's colour, a lit steel
+ * bevel over a dark one, a gunmetal face with a darker header band, hazard teeth in its corner and four rivets.
+ */
+function metalPlate(g: G, r: Rect, rim: string, lit: boolean) {
+  panel(g, r, IRON[0], 14);
+  panel(g, inset(r, 2), rim, 13);
+  panel(g, inset(r, 5), IRON[0], 11);
+  panel(g, { x: r.x + 5, y: r.y + 5, w: r.w - 11, h: r.h - 11 }, IRON[5], 11);
+  panel(g, inset(r, 7), lit ? '#1c2532' : IRON[2], 9);
+  g.fillStyle = IRON[1];
+  g.fillRect(r.x + 16, r.y + 8, r.w - 24, 34);
+  const hx = r.x + r.w - 78;
+  for (let k = 0; k < 5; k++) poly(g, k % 2 ? IRON[0] : HAZARD, hx + k * 9, r.y + 8, hx + k * 9 + 9, r.y + 8, hx + k * 9, r.y + 17, hx + k * 9 - 9, r.y + 17);
+  for (const [x, y] of [[r.x + 14, r.y + r.h - 14], [r.x + r.w - 14, r.y + r.h - 14], [r.x + 14, r.y + 52], [r.x + r.w - 14, r.y + 52]]) {
+    disc(g, x, y, 3.5, IRON[0]);
+    disc(g, x - 0.5, y - 0.5, 2.5, STEEL[2]);
+  }
+}
+
 function cardBack(g: G, r: Rect, family: Soul | undefined, rarity: number) {
-  const rim = rarity >= 3 ? gold : family ? colorOf(family) : '#6a4a7a';
-  framed(g, r, '#22142f', rim);
+  const rim = rarity >= 3 ? gold : family ? colorOf(family) : STEEL[2];
+  metalPlate(g, r, rim, false);
   const cx = r.x + r.w / 2,
     cy = r.y + r.h / 2;
-  rhombus(g, cx, cy, r.w * 0.32, r.h * 0.3, '#3a2347');
-  rhombus(g, cx, cy, r.w * 0.27, r.h * 0.25, '#170f24');
-  disc(g, cx, cy, Math.min(r.w, r.h) * 0.14, rim, 3);
-  for (let k = 0; k < 4; k++) disc(g, cx + (k % 2 ? 1 : -1) * r.w * 0.32, cy + (k < 2 ? -1 : 1) * r.h * 0.36, 4, rim);
+  // A hazard band across the back and the family's sigil in a socket (a draft card, face down).
+  for (let x = r.x + 10; x < r.x + r.w - 18; x += 16) poly(g, HAZARD, x, cy + 12, x + 8, cy + 12, x + 16, cy - 12, x + 8, cy - 12);
+  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2, IRON[0]);
+  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, IRON[3]);
+  disc(g, cx, cy, Math.min(r.w, r.h) * 0.2 - 3, rim, 2);
+  if (!family || !drawSigil(g, family, cx, cy, Math.min(r.w, r.h) * 0.28, 3)) rhombus(g, cx, cy, r.w * 0.08, r.h * 0.08, rim);
 }
 
 function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) {
@@ -914,7 +936,7 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
   const dealt = age >= DEAL_S || !motion;
   g.save();
   g.globalAlpha = Math.min(1, age / 0.15);
-  g.fillStyle = '#100718d0';
+  g.fillStyle = 'rgba(5,7,10,0.84)';
   g.fillRect(0, top, l.W, bottom - top);
   g.restore();
   const n = Math.min(3, o.options.length);
@@ -947,26 +969,27 @@ function offerPanel(g: G, s: HudState, o: OfferView, l: Layout, motion: number) 
       g.restore();
       return;
     }
-    const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : ivory;
-    if (chosen && dealt) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, gold, 14);
-    framed(g, r, chosen && dealt ? '#fff1ce' : '#e9d9b8', rim);
-    label(g, ARROW[dirs[i]] + '  ' + dirs[i], r.x + 18, r.y + 24, 18, ink, r.w - 80, 'left');
+    const rim = card.rarity >= 3 ? gold : card.family ? colorOf(card.family) : STEEL[2];
+    if (chosen && dealt) panel(g, { x: r.x - 6, y: r.y - 6, w: r.w + 12, h: r.h + 12 }, HAZARD, 16);
+    metalPlate(g, r, rim, chosen && dealt);
+    label(g, ARROW[dirs[i]] + '  ' + dirs[i], r.x + 20, r.y + 26, 18, chosen && dealt ? HAZARD : STEEL[3], r.w - 110, 'left');
     if (chosen && dealt) {
       const ax = r.x + r.w - 30,
         ay = r.y + 28;
-      disc(g, ax, ay, 18, ink);
-      arc(g, ax, ay, 15, left / 16, gold, 4);
+      disc(g, ax, ay, 18, IRON[0]);
+      arc(g, ax, ay, 15, left / 16, HAZARD, 4);
       label(g, String(left), ax, ay + 1, 18, ivory, 30);
     }
+    disc(g, r.x + r.w / 2, r.y + 92, 40, IRON[0]);
     drawBadge(g, card.icon, r.x + r.w / 2, r.y + 92, 36, { family: card.family, name: card.name, rarity: card.rarity });
-    label(g, card.name, r.x + r.w / 2, r.y + 150, 26, ink, r.w - 24);
+    inked(g, card.name, r.x + r.w / 2, r.y + 150, 26, ivory, r.w - 24);
     wrap(g, card.short, r.w - 28, 18)
       .slice(0, 3)
-      .forEach((ln, k2) => label(g, ln, r.x + r.w / 2, r.y + 184 + k2 * 23, 18, '#4a2f4f', r.w - 24));
-    // A flash as each card turns face up.
+      .forEach((ln, k2) => label(g, ln, r.x + r.w / 2, r.y + 184 + k2 * 23, 18, STEEL[3], r.w - 24));
+    // A glint as each card turns face up (steel, small: the card only).
     if (d.flip < 1 && motion) {
-      g.globalAlpha *= 1 - d.flip;
-      panel(g, r, ivory);
+      g.globalAlpha *= 0.6 * (1 - d.flip);
+      panel(g, r, STEEL[4], 14);
     }
     g.restore();
   });

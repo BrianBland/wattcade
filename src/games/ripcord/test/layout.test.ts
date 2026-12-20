@@ -249,7 +249,7 @@ describe('RIPCORD HUD layout', () => {
         const { g, texts } = recorder(l.scale);
         overlay(g, snaps[1], l, 200, 1, null);
         const all = texts.map((t) => t.text).join(' | ');
-        expect(all).toContain(snaps[1].stage.name.toUpperCase());
+        expect(all).toContain(((snaps[1].stage as { label?: string }).label ?? snaps[1].stage.name).toUpperCase());
         for (const gone of ['DRAW POOL', 'DISCARDED', 'CHAIN ×0', 'PTS', snaps[1].hand.passive.toUpperCase()])
           expect(all).not.toContain(gone);
         // One clock: the stage's time left. No live watts or rpm: the shell's bar shows them.

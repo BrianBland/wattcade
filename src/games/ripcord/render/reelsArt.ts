@@ -3,7 +3,7 @@ import { colors, ink, ivory, rune } from './art';
 import { colorOf, releaseSigils, sigilSprite, soulsOf, type Rune } from './sigils';
 import { PX } from './run/tune';
 
-// Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip). Everything is
+// Pixel art for the deck (the reel cabinet, plaques, bulbs, medallion, effort strip), cyber-metal since v4. Everything is
 // drawn with integer rects into small low-resolution canvases at the world stage's own pixel size
 // (`PX` CSS px per art pixel) and scaled up nearest-neighbour, so the HUD and the world share one
 // pixel grid. The rune sprites are made once per size from the vector runes: supersampled, cut to a
@@ -12,9 +12,11 @@ import { PX } from './run/tune';
 type G = CanvasRenderingContext2D;
 export const DECK_PX = PX;
 
-/** Iron, stone and brass ramps (canon: violet grounds, dirty gold). Dark → light. */
-export const IRON = ['#0a0612', '#100a1a', '#1b1230', '#291b42', '#3a2856', '#523b70'] as const;
-export const BRASS = ['#2a1a0c', '#4a2e14', '#94622a', '#ffbf61', '#ffe6a0'] as const;
+/** v4 cyber-metal ramps: gunmetal plate and bare steel trim (the soul colours and hazard yellow carry the colour). Dark → light. */
+export const IRON = ['#07090d', '#0d1117', '#151b24', '#1f2733', '#2c3746', '#3f4d60'] as const;
+export const STEEL = ['#1a1f27', '#38414f', '#7b8798', '#c3ccd8', '#eef2f7'] as const;
+/** Hazard yellow: warnings, the toll, the paddle prompt (never a soul). */
+export const HAZARD = '#ffc21a';
 /** Controller face-button colours (shell padModel.FACE_COLOR), by socket Y, Z, A, B. */
 export const BUTTON = ['#23aee0', '#f0602e', '#3cc062', '#e23ca4'] as const;
 
@@ -102,14 +104,14 @@ export function well(g: G, x: number, y: number, w: number, h: number, face: str
   px(g, x + 1, y + 1, w - 2, h - 2, face);
 }
 export function rivet(g: G, x: number, y: number) {
-  px(g, x, y, 2, 2, BRASS[1]);
-  px(g, x, y, 1, 1, BRASS[3]);
+  px(g, x, y, 2, 2, STEEL[1]);
+  px(g, x, y, 1, 1, STEEL[3]);
 }
 /** A 2 × 2 bulb: off (dim amber) or lit in `c` with a hot pixel. */
-export function bulb(g: G, x: number, y: number, lit: boolean, c: string = BRASS[3]) {
+export function bulb(g: G, x: number, y: number, lit: boolean, c: string = STEEL[3]) {
   if (!lit) {
-    px(g, x, y, 2, 2, '#3a2412');
-    px(g, x, y, 1, 1, '#6b4a20');
+    px(g, x, y, 2, 2, '#1c2430');
+    px(g, x, y, 1, 1, '#34404f');
     return;
   }
   px(g, x - 1, y, 4, 2, mix(c, IRON[1], 0.55));

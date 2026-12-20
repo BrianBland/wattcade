@@ -4,7 +4,7 @@ import type { Compound, Rune, Soul } from '../sim/types';
 import { PARENTS, opposes, soulOfRune } from '../sim/souls';
 import { gold, ivory, red } from './art';
 import { colorOf, colorsOf } from './sigils';
-import { BRASS, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
+import { STEEL, BUTTON, IRON, bulb, mix, px, rivet, runeSprite, type RuneVariant } from './reelsArt';
 
 // The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
 // is a drum seen through glass, painted in art pixels: the rune on the payline with the one above
@@ -239,7 +239,7 @@ export const payoffTier = (l: Landing) => (l.kind === 'hit' ? Math.min(4, l.size
 
 /* ------------------------------------------------------------------ the drum */
 
-const DRUM = ['#0d0818', '#171029', '#211735', '#2b1e42'] as const;
+const DRUM = ['#090c11', '#10151c', '#171e28', '#1e2733'] as const;
 
 /** Art-px geometry of one window inside the deck layer. */
 export type Win = { x: number; y: number; w: number; h: number };
@@ -293,9 +293,9 @@ export function drawDrum(
     const a = (pos - k + 0.5) * STEP;
     if (Math.abs(a) >= Math.PI / 2) continue;
     const sy = fine(mid + R * Math.sin(a));
-    g.fillStyle = Math.cos(a) > 0.8 ? '#3d2c58' : '#2a1d3f';
+    g.fillStyle = Math.cos(a) > 0.8 ? '#2e3a4a' : '#1f2833';
     g.fillRect(x + 1, sy, w - 2, 1);
-    g.fillStyle = '#0b0714';
+    g.fillStyle = '#06080b';
     g.fillRect(x + 1, sy + 1, w - 2, 1);
   }
   const base = Math.round(pos);
@@ -406,8 +406,8 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
   px(g, box.x + 1, box.y + 1, box.w - 2, 1, IRON[4]);
   px(g, box.x + 1, box.y + box.h - 2, box.w - 2, 1, IRON[1]);
   // Brass rails top and bottom, a rivet on each pillar.
-  px(g, box.x + 2, box.y + 2, box.w - 4, 1, BRASS[2]);
-  px(g, box.x + 2, box.y + box.h - 3, box.w - 4, 1, BRASS[1]);
+  px(g, box.x + 2, box.y + 2, box.w - 4, 1, STEEL[2]);
+  px(g, box.x + 2, box.y + box.h - 3, box.w - 4, 1, STEEL[1]);
   for (let k = 0; k <= windows.length; k++) {
     const px0 = k === 0 ? box.x + 2 : k === windows.length ? windows[k - 1].x + windows[k - 1].w + 3 : windows[k - 1].x + windows[k - 1].w + 2;
     const pw = k === 0 ? windows[0].x - 3 - px0 : k === windows.length ? box.x + box.w - 2 - px0 : windows[k].x - 2 - px0;
@@ -430,14 +430,14 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
   for (let b = 0; b < n; b++) {
     const bx = x0 + b * step;
     let lit = false,
-      c: string = BRASS[3];
+      c: string = STEEL[3];
     if (hitSet && hitSet.age < 0.5 + 0.2 * tier) {
       const ph = Math.floor(hitSet.age * (14 + 4 * tier) + b);
       lit = motion ? ph % 3 !== 2 : true;
       c = ph % 3 === 0 ? ivory : colorOf(hitSet.soul!);
     } else if (jp) {
       lit = motion ? (b + Math.floor(t * 18)) % 2 === 0 : true;
-      c = b % 3 ? BRASS[3] : ivory;
+      c = b % 3 ? STEEL[3] : ivory;
     } else if (deciding && !deciding.landed) {
       const k = windows.findIndex((_, j) => order[j] === deciding.index);
       const over = bx >= windows[k].x - 2 && bx <= windows[k].x + windows[k].w;
@@ -503,9 +503,9 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     // Bezel: brass, ivory on a plain landing's flash, dead iron on a miss, gold-and-ivory ticking while
     // teasing, the socket's soul when it can take the capture. A set's frame is drawn after the drum.
     const flash = look.age >= 0 && look.age < 0.07 && !missed;
-    let outer: string = BRASS[1],
-      inner: string = BRASS[2],
-      hi: string = BRASS[3];
+    let outer: string = STEEL[1],
+      inner: string = STEEL[2],
+      hi: string = STEEL[3];
     if (burnAge >= 0) [outer, inner, hi] = burnAge < 0.06 ? [ivory, ivory, ivory] : ['#7a1a08', '#ff5a1a', '#ffb060'];
     else if (myDread) {
       // The crawling reel turns hazard: crimson and ink, faster as the threat centres.
@@ -516,7 +516,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     else if (flash) [outer, inner, hi] = [ivory, ivory, ivory];
     else if (myTease || (look.spinning && look.reel?.kind === 'jackpot')) {
       const on = Math.floor(t * 12) % 2 === 0;
-      [outer, inner, hi] = [BRASS[2], on ? BRASS[3] : BRASS[4], ivory];
+      [outer, inner, hi] = [STEEL[2], on ? STEEL[3] : STEEL[4], ivory];
     } else if (st.struck) [outer, inner, hi] = [mix(colorOf(held), IRON[0], 0.4), colorOf(held), ivory];
     px(g, w.x - 2, w.y - 2, w.w + 4, w.h + 4, IRON[0]);
     px(g, w.x - 1, w.y - 1, w.w + 2, w.h + 2, outer);
@@ -548,7 +548,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     }
     // Payline pointers on both sides.
     const py = Math.round(w.y + w.h / 2);
-    const pc = glow ? ivory : myTease ? gold : look.spinning ? ivory : BRASS[2];
+    const pc = glow ? ivory : myTease ? gold : look.spinning ? ivory : STEEL[2];
     px(g, w.x - 2, py - 1, 2, 3, pc);
     px(g, w.x, py, 1, 1, pc);
     px(g, w.x + w.w, py - 1, 2, 3, pc);
@@ -558,7 +558,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     for (let p = 0; p < 3; p++) {
       const sx = w.x + w.w - 5 - p * 4;
       px(g, sx, w.y - 2, 3, 2, IRON[0]);
-      px(g, sx, w.y - 2, 2, 1, p < studs ? BRASS[4] : IRON[3]);
+      px(g, sx, w.y - 2, 2, 1, p < studs ? STEEL[4] : IRON[3]);
     }
     // Button gem in the bottom-left corner (its letter is drawn crisp by the HUD).
     const gem = gemOf(w);

@@ -1,9 +1,9 @@
 import type { Soul } from '../sim/types';
 
 type G = CanvasRenderingContext2D;
-export const ink = '#170f24',
+export const ink = '#0b0d12',
   ivory = '#fff1ce',
-  gold = '#ffbf61',
+  gold = '#ffc21a', // hazard yellow (v4: UI accent, never a soul)
   red = '#ff3054';
 /** v4 soul colours (the colour rule): Maw amber, Blood crimson, Volt cyan, Siren violet. */
 export const colors: Record<Soul, string> = { Maw: '#ffa630', Blood: '#e8203a', Volt: '#45f0ff', Siren: '#b45cff' };

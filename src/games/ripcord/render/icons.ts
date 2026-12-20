@@ -14,9 +14,10 @@ const bone = '#f2dcae',
   brass = '#d9a441',
   rust = '#9c4a26',
   steel = '#9aa6b8',
-  dark = '#1c1230';
+  dark = '#10151c';
 
-const rarityRim = ['#6f5a78', '#75f5fa', '#dca4ff', gold] as const;
+/** Rarity rims in bare steel tiers (soul colours belong to the souls), legendary in hazard gold. */
+const rarityRim = ['#4a5668', '#9aa6b8', '#e6ecf4', gold] as const;
 
 function ring(g: G, r: number, c: string, w: number) {
   disc(g, 0, 0, r, c, w);

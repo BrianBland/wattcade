@@ -129,6 +129,9 @@ export interface Choreo {
   attack(id: number, at: number, x: number, y: number, weight: number): Move | null;
   /** Thrown back by a foe. */
   knock(): void;
+  /** Clear a boss's slam from open ground: a hop over a ground wave (peaking ~0.27 s on) or a low forward roll.
+   *  Returns false when he is not on open ground (airborne, mid-mantle) or the hop has nowhere to land. */
+  dodge(kind: 'hop' | 'roll'): boolean;
   /** Start over at x (cold start or seek). */
   reset(t: number, x: number, speed: number): void;
   /** For tests: the planned segments from now. */
@@ -1402,6 +1405,27 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     }
   }
 
+  function dodge(kind: 'hop' | 'roll'): boolean {
+    const cur = poseAt();
+    const s = segs[0];
+    if (!cur.grounded || !s || s.kind !== 'ground' || s.move !== 'run') return false;
+    const v = clamp(Math.abs(gv), 3, 9);
+    if (kind === 'roll') {
+      const surf = surfIn(s.chain ?? [s.surf!], cur.x);
+      const dur = 0.4;
+      const room = surf.x1 - HALF - cur.x;
+      if (room < 1) return false;
+      const vx = Math.min(v * 1.1, room / dur);
+      splice([groundSeg('roll', surf, cur.x, vx, dur, TAU), openRun(surf, cur.x + vx * dur, vx)]);
+      return true;
+    }
+    const vy = GRAV * 0.27;
+    const hit = sweep(solidsNear(cur.x - 1, cur.x + 8), cur.x, cur.y + 0.001, v, vy, GRAV, 1.2);
+    if (!hit || hit.type !== 'top') return false;
+    splice(finishOn([{ move: 'jump', kind: 'air', dur: hit.t, x0: cur.x, y0: cur.y + 0.001, vx: v, vy, g: GRAV, spin0: 0, spin1: 0, sa: 0, sb: 1 }], hit, v, vy - GRAV * hit.t));
+    return true;
+  }
+
   return {
     step(t, d) {
       drive = d;
@@ -1435,6 +1459,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     },
     attack,
     knock,
+    dodge,
     reset,
     get plan() {
       return segs;

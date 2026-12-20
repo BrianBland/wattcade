@@ -939,3 +939,63 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
     }
   });
 });
+
+describe('RIPCORD run: boss attacks staged (v4)', () => {
+  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+  const l = layout(1180, 820, insets);
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  type Seen = { kind: string; n: number; on: boolean; windup: number; atHit?: HeroPose; kick: number; strip?: { x0: number; x1: number; hx: number } };
+  const watch = (from: number, secs: number, motion = 1) => {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, autopilot: 'triples' } });
+    s.step(from * 30);
+    const d = createDirector(undefined, { fodder: true });
+    const seen = new Map<number, Seen>();
+    for (let i = 0; i < secs * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion, view });
+      const a = st.boss?.attack;
+      if (!a) continue;
+      const e = seen.get(a.n) ?? { kind: a.kind, n: a.n, on: st.cue.on, windup: 0, kick: 0 };
+      seen.set(a.n, e);
+      if (f.slam?.phase === 'windup') {
+        e.windup++;
+        if (f.slam.marks.length === 0) e.strip = { x0: f.slam.x0, x1: f.slam.x1, hx: f.hero.x };
+      }
+      if (t0(a.hit, st.t)) {
+        e.atHit = f.hero;
+        e.on = st.cue.on;
+      }
+      e.kick = Math.max(e.kick, Math.abs(f.camera.shakeY));
+    }
+    return [...seen.values()];
+  };
+  // The first frame at or after the slam.
+  const t0 = (hit: number, t: number) => t >= hit - 1e-6 && t < hit + 1 / 30 - 1e-6;
+
+  it("telegraphs every slam and is clear of it on cue: hops over a stomp, rolls under a barrage", () => {
+    const seen = watch(1500, 42);
+    const stomps = seen.filter((e) => e.kind === 'stomp' && e.on && e.atHit);
+    const volleys = seen.filter((e) => e.kind === 'barrage' && e.on && e.atHit);
+    expect(stomps.length).toBeGreaterThanOrEqual(2);
+    expect(volleys.length).toBeGreaterThanOrEqual(2);
+    for (const e of seen) expect(e.windup, `${e.kind} #${e.n} telegraphed`).toBeGreaterThan(10);
+    // the wave's strip runs from the boss's front to a stride behind him
+    for (const e of stomps) expect(e.strip!.x1).toBeLessThan(e.strip!.hx);
+    // Clear at the slam: off the ground or rolling low (mid-traversal counts: he is already out of its way).
+    const clear = (e: Seen) => !e.atHit!.grounded || e.atHit!.move === 'roll';
+    expect(stomps.filter(clear).length / stomps.length).toBeGreaterThanOrEqual(0.66);
+    expect(volleys.filter(clear).length / volleys.length).toBeGreaterThanOrEqual(0.66);
+    // positive baselines: the answers themselves fire (a hop into a stomp, a roll under a volley)
+    expect(stomps.some((e) => e.atHit!.move === 'jump')).toBe(true);
+    expect(volleys.some((e) => e.atHit!.move === 'roll')).toBe(true);
+    // the slam kicks the camera
+    expect(Math.max(...stomps.map((e) => e.kick))).toBeGreaterThan(1);
+  });
+
+  it('no camera kick at reduced motion', () => {
+    const seen = watch(1500, 12, 0);
+    expect(seen.some((e) => e.kind === 'stomp' && e.atHit)).toBe(true);
+    expect(Math.max(...seen.map((e) => e.kick))).toBe(0);
+  });
+});

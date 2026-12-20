@@ -17,6 +17,7 @@ import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } fr
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
+import { drawSlam } from './run/slam';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU, PX } from './run/tune';
 import { createRite, type Rite } from './rite';
@@ -150,7 +151,7 @@ export class Renderer implements GameRenderer {
     painter.back(g, frame, state, v.toScreen, (pg, depth, openSky) => rite.plate(pg, depth, openSky));
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(frame);
-    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'back');
+    drawFoeFx(g, foeFrame, v.u, v.toScreen, 'back', state.fx);
     rite.back();
     const clip = actorClip(view);
     g.save();
@@ -176,6 +177,8 @@ export class Renderer implements GameRenderer {
       pose.gait = bossGait.update(b.x, frame.show, pose.facing);
       at(b.x, b.y, () => drawBossRig(g, boss.id as BossLook, pose, v.u));
     } else bossGait.reset();
+    // A boss attack's telegraph on the floor and its slam, under the bodies.
+    if (frame.slam) drawSlam(g, frame.slam, v.u, v.toScreen, this.motion);
     for (const f of frame.foes) at(f.x, f.y, () => drawFoe(g, f, foeFrame, v.u));
     drawYanks(g, frame, v.u, v.toScreen, clip);
     if (frame.crash) drawCrash(g, frame.crash, frame.show, v.u, v.toScreen, this.motion);

@@ -14,6 +14,7 @@ import type { RunFrame, Strike } from './types';
 import { bladeReach, BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
+import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
 import type { HeroPose } from './types';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
@@ -28,6 +29,8 @@ export type DirState = {
   cue: { kind: Pace; on: boolean; moving: boolean; settling?: boolean; push?: boolean };
   /** The stage's boss is slain (it stays on stage only while its death plays). */
   dead?: boolean;
+  /** The boss's attack (v4, `sim/boss.ts`): wind-up from `at`, the slam at `hit`, a punish window to `end`. */
+  boss?: { attack?: Attack | null } | null;
   /** Stakes (v4): the hanged beat while it plays, and the district's blind (absent fields = no death, no gate). */
   stakes?: {
     dying?: Dying | null;
@@ -64,6 +67,8 @@ export type DirFrame = RunFrame & {
   crash?: CrashView;
   /** The hanged death beat or the respawn drop (`run/death.ts`): the hero is drawn from `death.hero` (also `hero`). */
   death?: DeathView;
+  /** A boss attack's telegraph and slam (`run/slam.ts`), and the hero's answer to it. */
+  slam?: SlamView;
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
@@ -222,6 +227,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     armFor: LevelStage | null = null;
   /** The district whose blind gate was armed (one gate per blind). */
   let gateFor = -1;
+  /** The boss attack the hero has already answered (its `n`). */
+  let dodged = -1;
   /** A failed blind's gate lintel the noose hangs from (only while that gate stands near the hero). */
   const gateAnchor = (): { x: number; y: number } | null => {
     const v = crash.view;
@@ -264,6 +271,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     dying = null;
     deathPose = null;
     gateFor = -1;
+    dodged = -1;
     surgeS = 0;
     clangAt = -Infinity;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
@@ -347,6 +355,14 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // A blind gate still open when he reaches it stops him at its face (he hacks at it) until the toll resolves.
       const gv = crash.view;
       const atGate = !!gv && gv.kind === 'gate' && gv.at < 0 && gv.blind === 'open' && choreo.pose().grounded && choreo.pose().x > gv.x - GATE_W_HALF - 1.4 && choreo.pose().x < gv.x;
+      // A boss slam: on cue he answers it at the slam (a hop over a ground wave, a roll under a volley or a grab);
+      // off cue he runs on into it and the sim's `hurt` clips him (the knock below).
+      const atk = bossOn && !dying && !s.stakes?.dying ? s.boss?.attack : null;
+      const answer = atk ? DODGE[atk.kind] : null;
+      if (atk && answer && dodged !== atk.n && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) {
+        // (already in the air or mid-move: he tries again next frame, up to the slam)
+        if (choreo.dodge(answer)) dodged = atk.n;
+      }
       const hero = choreo.step(pt, {
         nominal,
         speed: atGate ? 0 : speed,
@@ -585,6 +601,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         if (bossHits.size > 16) for (const [id, at] of bossHits) if (show - at > 2) bossHits.delete(id);
         boss = { x: bx, y: bossY, hit: show - lastHit < 0.8 ? show - lastHit : -1 };
       } else bossY = bossX = NaN;
+      // (a volley's marks go on the ground he will be over at the slam: his feet, or his landing if he is in the air)
+      const ph = atk ? choreo.predict(Math.max(pt, atk.hit - holdAcc)) : null;
+      const slam =
+        atk && boss && bossOn && ph
+          ? slamView(atk, t, boss.x - bossBox(bossOn).w / 2, boss.y, hero.x, { x: ph.x, y: ph.grounded ? ph.y : (choreo.landing()?.y ?? boss.y) }, s.cue.on || !!s.cue.settling)
+          : null;
       const land = hero.grounded ? null : choreo.landing();
       // The next swing's victim (still alive) and where the plan puts the hero in half a second, for the framing.
       let target: { x: number; y: number } | undefined;
@@ -623,8 +645,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           target: held ? undefined : target,
           speed,
           foes,
-          shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion),
-          shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)),
+          shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion) + 0.4 * slamKick(slam, o.motion),
+          shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)) + slamKick(slam, o.motion),
           punch,
           frozen,
           ...(boss && bossOn ? { boss: bossFrame(boss, bossOn) } : {}),
@@ -652,6 +674,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         ...(boss ? { boss } : {}),
         ...(crash.view ? { crash: crash.view } : {}),
         ...(death ? { death } : {}),
+        ...(slam ? { slam } : {}),
       };
     },
   };

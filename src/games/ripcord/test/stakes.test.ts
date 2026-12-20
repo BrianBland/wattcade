@@ -131,6 +131,8 @@ describe('RIPCORD stakes: blinds', () => {
     expect(a.map((b) => b.district)).toEqual([...new Set(course.stages.map((s) => s.district))].filter((d) => d !== 6));
     expect(a.at(-1)!.last).toBe(true);
     expect(a.slice(0, 2).every((b) => !b.ward)).toBe(true);
+    // never on the heart (the last blind), while the others still roll theirs
+    expect(Array.from({ length: 40 }, (_, i) => planBlinds(course, i, opts).at(-1)!.ward).every((w) => !w)).toBe(true);
     const wards = Array.from({ length: 40 }, (_, i) => planBlinds(course, i, opts).filter((b) => b.ward).length);
     expect(Math.max(...wards)).toBeGreaterThan(0);
     expect(Math.min(...wards)).toBeLessThan(a.length - 2);

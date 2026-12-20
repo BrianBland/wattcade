@@ -106,7 +106,9 @@ export function planBlinds(course: Course, seed: number, o: BlindOpts): BlindPla
     const roll = rng(),
       pick = rng();
     let ward: Ward | null = null;
-    if (i >= o.wardFrom && roll < o.wardChance) {
+    // v6: never on the heart: the ending reflects the whole ride, not one district's twist against the build it made
+    // (a Maw-cancel heart halved a plain Maw rider's damage on a 20-min seed 11 ride: crippled after every outer toll)
+    if (i >= o.wardFrom && i < list.length - 1 && roll < o.wardChance) {
       const k = Math.floor(pick * o.souls.length * 2);
       ward = { soul: o.souls[k % o.souls.length], rule: k < o.souls.length ? 'cancel' : 'double' };
     }

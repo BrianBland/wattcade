@@ -22,7 +22,7 @@ export const DEATH = {
   /** the respawn drop */
   respawn: 0.55,
   /** longest the dark holds after he is gone (s) */
-  hold: 0.6,
+  hold: 0.12,
   /** how dark the stage gets (black overlay alpha), outside the iris */
   dark: 0.86,
   /** how far up he is yanked (u): well past the top of the band */
@@ -83,7 +83,8 @@ export function deathView(
     // the snap: a 0.08 s jolt up as the cord takes him, then the haul (none at reduced motion: he stays and fades)
     const jolt = phase === 'whip' ? 0 : phase === 'yank' ? 0.18 * Math.sin(Math.min(1, (s - ta) / 0.08) * Math.PI) * (1 - yu) : 0;
     const lift = (yu * DEATH.lift + jolt) * m;
-    const y = Math.min(pose.y + lift, anchor ? Math.max(pose.y, anchor.y - 0.86 * HERO_DRAW) + jolt * m : Infinity);
+    // (a gate's noose lifts him at most 1 u off where he stood, so the held shot keeps him: a tall lintel pays out cord)
+    const y = Math.min(pose.y + lift, anchor ? Math.max(pose.y, Math.min(anchor.y - 0.86 * HERO_DRAW, pose.y + 1)) + jolt * m : Infinity);
     const swing = phase === 'yank' || phase === 'dark' ? 0.25 * Math.sin((s - ta) * 13) * (1 - yu * 0.6) * m : 0;
     // on a gate's noose he is hauled in under its lintel as he rises
     const x = anchor ? pose.x + (anchor.x - 0.04 - pose.x) * clamp(yu * 1.6 + (phase === 'yank' ? 0.2 : 0), 0, 1) * (m > 0 ? 1 : 0) : pose.x;

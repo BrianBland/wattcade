@@ -64,12 +64,14 @@ export function barrierFor(level: RunLevel, seed: number, index: number, theme: 
 }
 
 /** A district's blind gate standing across the route at x (where the run reaches it as the blind resolves). */
-export function gateAt(level: RunLevel, x: number, toll: number, seed: number): CrashView {
-  const ground = level.groundAt(x);
+/** A blind gate at x, standing on `on` (the top of the hero's tier there; default the level's ground at x). */
+export function gateAt(level: RunLevel, x: number, toll: number, seed: number, on?: number): CrashView {
+  const ground = on ?? level.groundAt(x);
   const base = Number.isFinite(ground) ? ground : 0;
   let high = base;
   for (const q of level.solids(x - 3, x + 1)) high = Math.max(high, Math.min(q.top, base + 1.5));
-  return { kind: 'gate', x, y0: base - 0.4, y1: Math.max(base + 2.7, high + 2.2), at: -1, hitY: base + 0.6, seed: Math.floor(x), blind: 'open', toll };
+  // (on his tier it stays 2.7 u, its lintel and toll in the shot; a leap into it rebounds off the shutter)
+  return { kind: 'gate', x, y0: base - 0.4, y1: on !== undefined ? base + 2.7 : Math.max(base + 2.7, high + 2.2), at: -1, hitY: base + 0.6, seed: Math.floor(x), blind: 'open', toll };
 }
 
 /** Tracks the armed barrier; `step` breaks it when the hero reaches it and returns the hold to add (s). */

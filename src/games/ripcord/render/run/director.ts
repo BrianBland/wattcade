@@ -147,8 +147,10 @@ export const SLOP_DELAY = 0.2,
  *  takes a tier off (the blade bites lighter: less hitstop, smaller smear). */
 export const SURGE_HEAVY = 1.2,
   SLOP_LIGHT = 0.5;
-/** A blind's gate goes up this long (s) before its toll comes due, this far (u) past where the run will be then. */
-const GATE_LEAD = 2.4,
+/** A blind's gate goes up this long (s) before its district ends, this far (u) past where the run will be then, but
+ *  never further than just inside the right edge of the frame: it stands in view for the whole lead (he runs up to it
+ *  and is held at its face while the toll is still open). */
+export const GATE_LEAD = 2.4,
   GATE_PAST = 1.4,
   GATE_W_HALF = 0.75;
 /** A clang (the blade turned on armour off the cue) jars him back: the run checks for this long (s). */
@@ -228,6 +230,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     armFor: LevelStage | null = null;
   /** The district whose blind gate was armed (one gate per blind). */
   let gateFor = -1;
+  let gateBounce = -Infinity;
+  /** The gate's blind as last seen (the sim drops a failed blind from its view the frame it fails). */
+  let gateBlind: NonNullable<NonNullable<DirState['stakes']>['blind']> | null = null;
   /** The boss attack the hero has already answered (its `n`). */
   let dodged = -1;
   /** A failed blind's gate lintel the noose hangs from (only while that gate stands near the hero). */
@@ -272,6 +277,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     dying = null;
     deathPose = null;
     gateFor = -1;
+    gateBounce = -Infinity;
+    gateBlind = null;
     dodged = -1;
     surgeS = 0;
     clangAt = -Infinity;
@@ -353,6 +360,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           if (b?.prop && b.reaction !== 'dead' && Math.abs(b.y - hp.y) < 1 && b.x > hp.x - 0.2) cap = Math.min(cap, b.x - 0.45);
         }
       }
+      const gc = crash.view;
+      if (gc && gc.kind === 'gate' && gc.at < 0 && gc.blind === 'open' && gc.x > hp.x - 0.4) cap = Math.min(cap, gc.x - GATE_W_HALF - 0.35);
       // A blind gate still open when he reaches it stops him at its face (he hacks at it) until the toll resolves.
       const gv = crash.view;
       const atGate = !!gv && gv.kind === 'gate' && gv.at < 0 && gv.blind === 'open' && choreo.pose().grounded && choreo.pose().x > gv.x - GATE_W_HALF - 1.4 && choreo.pose().x < gv.x;
@@ -373,6 +382,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         cap: cap < Infinity ? cap : undefined,
         slop,
       });
+      // A lunge or a leap that carries him into the face of a gate still open: he rebounds off the shutter.
+      if (gc && gc.kind === 'gate' && gc.at < 0 && gc.blind === 'open' && hero.x > gc.x - GATE_W_HALF - 0.2 && hero.x < gc.x + 1 && t - gateBounce > 0.35 && !dying) {
+        gateBounce = t;
+        clangAt = t;
+        choreo.knock();
+      }
       if (t - clangAt < CLANG_S && hero.grounded && !hero.slop) {
         hero.slop = { kind: 'recoil', k: 1 - (t - clangAt) / CLANG_S };
         hero.lean = Math.min(hero.lean, -0.3 * hero.slop.k);
@@ -397,30 +412,44 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         // a cut under the closed iris: the camera snaps back onto the run
         respawned = true;
         camera.reset();
+        // (a failed gate goes with the cut: the new run starts on open ground)
+        if (crash.view?.kind === 'gate' && crash.view.blind === 'failed') crash.clear();
       }
       // The district's blind (Stakes): its gate stands across the route where the run will reach it as the toll comes
       // due; cleared, he crashes through it; failed, it holds and the noose drops from its lintel.
       const blind = s.stakes?.blind;
-      if (blind && blind.state === 'open' && blind.district !== gateFor && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
+      if (blind && blind.district === gateFor) gateBlind = blind;
+      if (blind && blind.district !== gateFor && blind.state !== 'failed' && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
+        const zg = Math.max(1, camera.u * o.view.px || 1);
+        const right = Math.max(hero.x, camera.x) + o.view.w / 2 / zg;
         const at = choreo.predict(blind.endsAt - holdAcc);
-        crash.arm(gateAt(level, at.x + GATE_PAST, blind.toll > 0 ? blind.dealt / blind.toll : 0, seed ^ blind.district));
+        const x = Math.max(hero.x + 2.5, Math.min(at.x + GATE_PAST, right - GATE_W_HALF - 0.8));
+        // on his tier there (the standable top nearest his feet or his landing), not a ledge over his head
+        const tier = hero.grounded ? hero.y : (choreo.landing()?.y ?? hero.y);
+        let on: number | undefined;
+        for (const q of standable(level, x)) {
+          const y = topAt(q, x);
+          if (on === undefined || Math.abs(y - tier) < Math.abs(on - tier)) on = y;
+        }
+        crash.arm(gateAt(level, x, blind.toll > 0 ? blind.dealt / blind.toll : 0, seed ^ blind.district, on));
         gateFor = blind.district;
+        gateBlind = blind;
       }
-      // (re-aimed at where the run will meet it while it is still off the right edge of the frame)
-      const zg = Math.max(1, camera.u * o.view.px || 1);
-      if (blind && blind.district === gateFor && blind.state === 'open' && crash.view?.kind === 'gate' && crash.view.x - camera.x > o.view.w / 2 / zg + GATE_W_HALF) {
-        const at = choreo.predict(blind.endsAt - holdAcc);
-        crash.arm({ ...gateAt(level, Math.max(at.x + GATE_PAST, camera.x + o.view.w / 2 / zg + GATE_W_HALF + 0.1), 0, seed ^ blind.district) });
+      // Gone from the sim's view at its end while still open (or the hanged beat it caused started): it failed.
+      if (gateBlind && gateBlind.district === gateFor && gateBlind.state === 'open' && (!blind || blind.district !== gateFor)) {
+        if (t >= gateBlind.endsAt - 1e-3 || s.stakes?.dying?.cause === 'blind') gateBlind = { ...gateBlind, state: 'failed' };
       }
-      if (blind && blind.district === gateFor)
-        crash.blind(blind.state, blind.toll > 0 ? Math.min(1, blind.dealt / blind.toll) : 0, {
-          dealt: blind.dealt,
-          toll: blind.toll,
-          ward: blind.ward ?? null,
-          state: blind.state,
+      const gb = gateBlind && gateBlind.district === gateFor ? gateBlind : null;
+      if (gb)
+        crash.blind(gb.state, gb.toll > 0 ? Math.min(1, gb.dealt / gb.toll) : 0, {
+          dealt: gb.dealt,
+          toll: gb.toll,
+          ward: gb.ward ?? null,
+          state: gb.state,
         });
       // (the gate is the district's barrier: the stage change it closes arms no second one while it stands ahead)
-      if (armFor && crash.view?.kind === 'gate' && crash.view.at < 0 && crash.view.blind !== 'failed' && hero.x < crash.view.x + 2) armFor = null;
+      // (standing, smashed or failed: a failed one keeps its noose through the hanged beat and goes with the respawn cut)
+      if (armFor && crash.view?.kind === 'gate' && hero.x < crash.view.x + 14) armFor = null;
       // A new stage: a barrier across the route where its first room begins, smashed when the hero gets there.
       if (armFor) {
         const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);

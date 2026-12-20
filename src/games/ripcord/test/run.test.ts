@@ -935,8 +935,70 @@ describe('RIPCORD run: the hanged beat and the blind gate (v4 stakes seams)', ()
       expect(f.death!.cord, 'noose').not.toBeNull();
       expect(Math.abs(f.death!.cord!.x0 - (g.x - 0.75 - 1.1 + 0.15))).toBeLessThan(0.01);
       const [, headY] = project(f.camera, view, f.hero.x, f.hero.y + 1.2);
-      expect(headY).toBeGreaterThan(view.top - 10);
+      expect(headY, `hero ${f.hero.x.toFixed(2)},${f.hero.y.toFixed(2)} gate ${g.x.toFixed(2)} ${g.y0.toFixed(2)}-${g.y1.toFixed(2)} cam ${f.camera.x.toFixed(2)},${f.camera.y.toFixed(2)}`).toBeGreaterThan(view.top - 10);
     }
+  });
+});
+
+describe('RIPCORD run: blind gates in real rides (seed 7, follow-cue, 32 min)', () => {
+  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+  const l = layout(1180, 820, insets);
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 3 };
+  const ride = (from: number, secs: number) => {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32 } });
+    s.step(from * 30);
+    const d = createDirector(undefined, { fodder: true });
+    const out: Array<{ f: DirFrame; st: State }> = [];
+    for (let i = 0; i < secs * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      out.push({ f: d.frame(st, st.t, { dt: 1 / 30, motion: 1, view }), st });
+    }
+    return out;
+  };
+  const onScreen = (f: DirFrame) => {
+    const [sx] = project(f.camera, view, f.crash!.x, f.crash!.y0);
+    return sx > 0 && sx < view.w;
+  };
+
+  it('a district cleared early still ends at its gate: up in view 2.4 s before the end, smashed when he reaches it', () => {
+    const fr = ride(230, 12); // district 0 is cleared at 176.4 s and ends at 240 s
+    expect(fr[0].st.stakes!.blind!.state).toBe('cleared');
+    const armed = fr.findIndex((x) => x.f.crash?.kind === 'gate');
+    expect(armed).toBeGreaterThan(0);
+    expect(fr[armed].st.t).toBeGreaterThan(240 - 2.5);
+    expect(onScreen(fr[armed].f), `in view when it goes up: gate ${fr[armed].f.crash!.x.toFixed(2)} cam ${fr[armed].f.camera.x.toFixed(2)} sx ${project(fr[armed].f.camera, view, fr[armed].f.crash!.x, 0)[0].toFixed(0)}`).toBe(true);
+    const smash = fr.find((x) => x.f.crash?.kind === 'gate' && x.f.crash.at >= 0);
+    expect(smash, 'smashed').toBeDefined();
+    // its debris is not replaced by the next district's barrier
+    const after = fr.filter((x) => x.st.t > smash!.st.t && x.st.t < smash!.st.t + 3);
+    expect(after.every((x) => !x.f.crash || x.f.crash.kind === 'gate')).toBe(true);
+  });
+
+  it('the finale fails at its gate: in view, he is held at its face, then hangs from its arm (the sim drops the blind)', () => {
+    const fr = ride(1790, 13);
+    const armed = fr.filter((x) => x.f.crash?.kind === 'gate' && x.st.t < 1800);
+    expect(armed.length).toBeGreaterThan(60);
+    expect(armed[0].st.t).toBeLessThan(1797.7);
+    const shown = armed.filter((x) => onScreen(x.f)).length / armed.length;
+    expect(shown).toBeGreaterThan(0.9);
+    for (const x of armed) expect(x.f.hero.x, `${x.st.t.toFixed(2)} not through an open gate`).toBeLessThan(x.f.crash!.x);
+    const hang = fr.filter((x) => x.f.death?.cause === 'blind' && x.f.death.cord);
+    expect(hang.length).toBeGreaterThan(5);
+    expect(fr.find((x) => x.st.t > 1800.05 && x.st.t < 1800.1)!.st.stakes!.blind ?? null).toBeNull();
+    for (const x of hang) {
+      expect(x.f.crash?.kind).toBe('gate');
+      expect(x.f.crash!.blind).toBe('failed');
+      expect(Math.abs(x.f.death!.cord!.x0 - (x.f.crash!.x - 0.75 - 1.1 + 0.15))).toBeLessThan(0.01);
+    }
+    // never near-black for more than 0.6 s
+    const black = fr.filter((x) => (x.f.death?.dark ?? 0) >= 0.6).length / 30;
+    expect(black).toBeGreaterThan(0.2);
+    expect(black).toBeLessThanOrEqual(0.6);
+    // the new run starts on open ground: the failed gate went with the cut, he runs on
+    const last = fr[fr.length - 1];
+    expect(last.f.crash?.kind === 'gate' && last.f.crash.blind === 'failed').toBe(false);
+    expect(last.f.hero.x).toBeGreaterThan(hang[0].f.hero.x + 3);
   });
 });
 

@@ -23,6 +23,9 @@ import { heroU, PX } from './run/tune';
 import { createRite, type Rite } from './rite';
 import { isRitePose } from './rite/afterimage';
 import { decidingOf } from './reels';
+import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, type Ending, type FarTemple } from './rig/templeFar';
+import { horizonOf } from './paint/hires';
+import { playH } from './paint/stage';
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -129,6 +132,7 @@ export class Renderer implements GameRenderer {
     this.rite.dispose();
     this.guard.dispose();
     releaseFoes();
+    releaseFarTemple();
     disposeHud();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
@@ -144,6 +148,22 @@ export class Renderer implements GameRenderer {
   /** Pixel stage: painter back (Rite's Afterimage between the far plate and the mid skyline) → gore decals → Rite back
    *  (scorch, the kill chain) → boss, foes, hero (clipped above the deck) → gore → Rite front (strikes, the Rip, the
    *  cut) → Rite light → painter front. Nothing the viewer watches is drawn at screen resolution. */
+  /** The War Temple on the horizon (rig/templeFar.ts): its stripped layers, and its ending beat at daybreak. */
+  private farTemple(g: CanvasRenderingContext2D, depth: 'sky' | 'wall', openSky: boolean, state: State, frame: DirFrame, u: number) {
+    const st = this.stage;
+    const k = state.stakes as { temple?: FarTemple; ending?: Ending | null; endedAt?: number | null } | undefined;
+    if (!st || !k?.temple || k.temple.max <= 0) return;
+    const ending = k.ending ?? null;
+    // behind the city on the skyline; once its fate is decided (daybreak), in front of the dawn city
+    const near = !!ending;
+    if (near ? depth !== 'wall' : depth !== 'sky' || !openSky) return;
+    const e = ending ? state.t - (k.endedAt ?? state.t) - FAR_ENDING_DELAY : -1;
+    if (!farShows(state.boss?.id === 'archbishop', ending, e)) return;
+    const s = st.stage,
+      ph = playH(s),
+      hz = horizonOf(ph, frame.framing);
+    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near);
+  }
   private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,
       painter = this.painter;
@@ -153,7 +173,10 @@ export class Renderer implements GameRenderer {
     const v = st.view(frame.camera);
     const rite = this.rite;
     rite.begin(g, v, st.stage, frame, frame.t);
-    painter.back(g, frame, state, v.toScreen, (pg, depth, openSky) => rite.plate(pg, depth, openSky));
+    painter.back(g, frame, state, v.toScreen, (pg, depth, openSky) => {
+      this.farTemple(pg, depth, openSky, state, frame, v.u);
+      rite.plate(pg, depth, openSky);
+    });
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(frame);
     drawFoeFx(g, foeFrame, v.u, v.toScreen, 'back', state.fx);

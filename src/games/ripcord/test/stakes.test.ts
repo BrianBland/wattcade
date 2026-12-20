@@ -189,6 +189,9 @@ describe('RIPCORD stakes: blinds', () => {
     expect(all.s.view().temple).toEqual({ layers: 0, max: 4, stripped: ['armour', 'cannons', 'left leg', 'heart'] });
     expect(all.s.ending).toBe('fallen');
     expect(all.out.filter((e) => e.type === 'ending')).toEqual([{ type: 'ending', ending: 'fallen', stripped: 4, max: 4 }]);
+    // decided as the last district ends, not when its toll was paid (the horizon Temple's ending beat starts here)
+    expect(all.s.view().last!.at).toBeCloseTo(31, 0);
+    expect(all.s.view().endedAt).toBeCloseTo(40, 1);
     // 60 % or more (templeCrippledShare): it limps off. Fewer: it walks away whole. Before its district ends: undecided.
     expect(pay([0, 1, 3]).s.ending).toBe('crippled');
     expect(pay([0, 3]).s.ending).toBe('whole');
@@ -198,6 +201,7 @@ describe('RIPCORD stakes: blinds', () => {
     const early = createStakes(num, plans);
     ride(early, 0, 39);
     expect(early.ending).toBeNull();
+    expect(early.view().endedAt).toBeNull();
     expect(createStakes(num, []).view()).toMatchObject({ temple: { layers: 0, max: 0, stripped: [] }, ending: null });
   });
 

@@ -94,6 +94,52 @@ const FADE_S = 0.9;
 /** Longest a district change waits for its plates before it crossfades to the look's flat sky instead. */
 const WAIT_S = 2.5;
 
+type SkyBox = { x: number; y: number; w: number; h: number };
+/** The stage box a sky-layer draw covers: drawImage and fillRect through the current transform; anything else
+ *  (paths, text, pixels) the whole layer. Whole art px, a pixel of margin, clamped to the stage. */
+function growBox(b: SkyBox | null, g: G, k: string, a: unknown[], s: Stage): SkyBox {
+  const full = { x: 0, y: 0, w: s.w, h: s.h };
+  let r: [number, number, number, number] | null = null;
+  if (k === 'fillRect') r = a.slice(0, 4) as [number, number, number, number];
+  else if (k === 'drawImage') {
+    const img = a[0] as { width: number; height: number };
+    if (a.length === 3) r = [a[1] as number, a[2] as number, img.width, img.height];
+    else if (a.length === 5) r = a.slice(1, 5) as [number, number, number, number];
+    else if (a.length === 9) r = a.slice(5, 9) as [number, number, number, number];
+  }
+  if (!r || (b && b.w >= s.w && b.h >= s.h)) return full;
+  const m = g.getTransform();
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const [px, py] of [
+    [r[0], r[1]],
+    [r[0] + r[2], r[1]],
+    [r[0], r[1] + r[3]],
+    [r[0] + r[2], r[1] + r[3]],
+  ]) {
+    const x = m.a * px + m.c * py + m.e,
+      y = m.b * px + m.d * py + m.f;
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  if (!Number.isFinite(x0 + y0 + x1 + y1)) return full;
+  if (b) {
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w);
+    y1 = Math.max(y1, b.y + b.h);
+  }
+  const X0 = Math.max(0, Math.floor(x0) - 1),
+    Y0 = Math.max(0, Math.floor(y0) - 1),
+    X1 = Math.min(s.w, Math.ceil(x1) + 1),
+    Y1 = Math.min(s.h, Math.ceil(y1) + 1);
+  return { x: X0, y: Y0, w: Math.max(0, X1 - X0), h: Math.max(0, Y1 - Y0) };
+}
+
 export function createPainter(opts: PainterOptions = {}): Painter {
   let stage: Stage | null = null;
   let m = opts.motion ?? 1;
@@ -113,12 +159,16 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   let hiFrame: { camX: number; camY: number; progress: number; t: number; k: number; hz: Horizon } | null = null;
   /** Rite's Afterimage sky (pixels) belongs between the far plate and the mid skyline, so the hi-res pass draws it
    *  from a stage-sized layer, handed to Rite through a proxy that notes whether anything was drawn (an idle hook
-   *  costs no clear and no blit). `gradeC` holds the stage's alpha for its colour grade. */
+   *  costs no clear and no blit) and the box it covered (`skyBox`; the horizon Temple's small silhouette clears and
+   *  blits only its own rect, v5b). `gradeC` holds the stage's alpha for its colour grade. */
   let gradeC: HTMLCanvasElement | null = null;
   let skyC: HTMLCanvasElement | null = null,
     skyProxy: G | null = null,
     skyDrew = false,
     skyDirty = false;
+  /** Stage px the sky layer's draws covered this frame (`skyAt`) and last frame (`skyWas`: what to clear). */
+  let skyAt: SkyBox | null = null,
+    skyWas: SkyBox | null = null;
   const layer = (c: HTMLCanvasElement | null, s: Stage) => {
     if (c && c.width === s.w && c.height === s.h) return c;
     release(c);
@@ -137,7 +187,13 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         get(o, k) {
           const v = (o as unknown as Record<string | symbol, unknown>)[k];
           if (typeof v !== 'function') return v;
-          if (DRAWS.has(k as string)) skyDrew = true;
+          if (DRAWS.has(k as string)) {
+            skyDrew = true;
+            return (...a: unknown[]) => {
+              skyAt = growBox(skyAt, o, k as string, a, s);
+              return (v as (...a: unknown[]) => unknown).apply(o, a);
+            };
+          }
           return (v as (...a: unknown[]) => unknown).bind(o);
         },
         set(o, k, v) {
@@ -147,8 +203,9 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       });
       skyDirty = false;
     }
-    if (skyDirty) skyC.getContext('2d')!.clearRect(0, 0, s.w, s.h);
+    if (skyDirty && skyWas) skyC.getContext('2d')!.clearRect(skyWas.x, skyWas.y, skyWas.w, skyWas.h);
     skyDrew = false;
+    skyAt = null;
     return skyProxy;
   };
   let visible: ChunkArt[] = [];
@@ -341,7 +398,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       const ph = playH(stage);
       if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, f.t, m, 1, null, f.hz);
       const sky = skyDirty ? skyC : null;
-      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky, f.hz);
+      drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky, f.hz, skyWas);
     },
     setMotion(v) {
       m = v;
@@ -400,6 +457,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         if (openSky) {
           plate(skyLayer(stage), 'sky', true);
           skyDirty = skyDrew;
+          skyWas = skyDrew ? skyAt : null;
         } else skyDirty = false;
         hook = (pg, depth, open) => {
           if (depth === 'wall') plate(pg, depth, open);

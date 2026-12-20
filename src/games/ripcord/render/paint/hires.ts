@@ -347,6 +347,7 @@ export function drawHi(
   alpha: number,
   sky: Canvas | null,
   hz: Horizon = horizonOf(ph),
+  skyBox: { x: number; y: number; w: number; h: number } | null = null,
 ): boolean {
   const pair = hiOf(scene.set, scene.district);
   const k = pairKey(scene.set, scene.district);
@@ -402,7 +403,9 @@ export function drawHi(
   // Rite's Afterimage sky (pixel art, nearest-neighbour)
   if (sky) {
     g.imageSmoothingEnabled = false;
-    g.drawImage(sky, 0, 0);
+    // only the box its draws covered (the horizon Temple's silhouette is a small rect), else the whole layer
+    if (skyBox && skyBox.w > 0 && skyBox.h > 0) g.drawImage(sky, skyBox.x, skyBox.y, skyBox.w, skyBox.h, skyBox.x, skyBox.y, skyBox.w, skyBox.h);
+    else if (!skyBox) g.drawImage(sky, 0, 0);
     g.imageSmoothingEnabled = true;
   }
 

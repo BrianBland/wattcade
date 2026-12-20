@@ -45,6 +45,8 @@ export type StakesView = {
   last: { district: number; layer: string; state: 'cleared' | 'failed'; at: number } | null;
   /** Decided when the War Temple's district ends (null before, and on rides without blinds). */
   ending: Ending | null;
+  /** When the ending was decided (the horizon Temple's ending beat starts from it). */
+  endedAt: number | null;
 };
 export type StakesEvent =
   | { type: 'hurt'; amount: number; why: string }
@@ -143,7 +145,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     failed = 0,
     safeUntil = -Infinity,
     dying: Dying | null = null,
-    ending: Ending | null = null;
+    ending: Ending | null = null,
+    endedAt: number | null = null;
   let frame: StakesFrame = { t: 0, dt: 0, moving: false, on: false, settling: true, pace: 'easy' };
   /** Live blinds in district order; `full` is the planned toll before any proration. */
   const layers = templeLayers(plans.length);
@@ -174,6 +177,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
   function decide() {
     if (ending || !blinds.length) return;
     ending = endingOf(stripped.length, layers.length, crippledShare());
+    endedAt = frame.t;
     queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
   function lose(n: number, why: string) {
@@ -276,6 +280,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         temple: { layers: layers.length - stripped.length, max: layers.length, stripped: [...stripped] },
         last: last ? { ...last } : null,
         ending,
+        endedAt,
       };
     },
     /** The hanged beat, while it plays (the hero cannot act). */
@@ -313,6 +318,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         cleared,
         failed,
         ending,
+        endedAt,
         stripped: [...stripped],
         blinds: blinds.map(({ full, toll, dealt, state }) => ({ full, toll, dealt, state })),
       };
@@ -322,6 +328,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
       if (!d || typeof d !== 'object') return;
       ({ health, run, deaths, cleared, failed } = d);
       ending = d.ending ?? null;
+      endedAt = d.endedAt ?? null;
       stripped.splice(0, stripped.length, ...(d.stripped ?? []));
       d.blinds?.forEach((s, i) => blinds[i] && Object.assign(blinds[i], s));
     },

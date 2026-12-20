@@ -238,6 +238,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   let gateBlind: NonNullable<NonNullable<DirState['stakes']>['blind']> | null = null;
   /** The boss attack the hero has already answered (its `n`). */
   let dodged = -1;
+  /** Foe attacks (id:hit) the hero already hopped. */
+  const foeDodged = new Set<string>();
   /** Render time the gate's blind failed (it holds GATE_KEEP, then lifts). */
   let gateFailT = Infinity;
 
@@ -378,6 +380,14 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (atk && answer && !clear && (s.cue.on || s.cue.settling) && t >= atk.hit - DODGE_LEAD[answer] && t < atk.hit) {
         if (choreo.dodge(answer)) dodged = atk.n;
       }
+      // A foe's lunge on cue (Stakes v5b: unarmoured foes' blows are dodged, armoured ones parried): he hops it.
+      if ((s.cue.on || s.cue.settling) && !dying && !s.stakes?.dying && !clear)
+        for (const e of s.enemies) {
+          const a = (e as { atk?: { hit: number } }).atk;
+          if (!a || e.armor || e.kind === 'brute' || e.kind === 'knight' || foeDodged.has(e.id + ':' + a.hit)) continue;
+          if (t >= a.hit - DODGE_LEAD.hop && t < a.hit && choreo.dodge('hop')) foeDodged.add(e.id + ':' + a.hit);
+        }
+      if (foeDodged.size > 32) foeDodged.clear();
       const hero = choreo.step(pt, {
         nominal,
         speed: atGate ? 0 : speed,
@@ -473,7 +483,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       for (const f of s.fx) {
         if (f.id <= lastFx) continue;
         if ((f.kind === 'knock' || f.kind === 'hurt') && !dying) choreo.knock();
-        else if (f.kind === 'clang') clangAt = t;
+        else if (f.kind === 'clang' || f.kind === 'block') clangAt = t; // (a parried blow jars him like a clang)
       }
       if (s.fx.length) lastFx = Math.max(lastFx, s.fx[s.fx.length - 1].id);
       // Fodder and breakables between the sim's waves: a body on the blade about every 1.5 s. Stepped before the

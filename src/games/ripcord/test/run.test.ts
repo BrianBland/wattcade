@@ -1079,3 +1079,32 @@ describe('RIPCORD run: boss attacks staged (v4)', () => {
     expect(Math.max(...seen.map((e) => e.kick))).toBe(0);
   });
 });
+
+describe('RIPCORD run: foe blows connect on the hero (v5b stakes)', () => {
+  const insets = { top: 0, left: 0, right: 0, bottom: 92 };
+  const l = layout(1180, 820, insets);
+  const view: CamView = { w: 1180, h: 820, top: l.y + l.world.top * l.scale, bottom: Math.min(820 - insets.bottom, l.y + l.world.bottom * l.scale), px: 2 };
+  it('a winding-up foe lunges onto his front and swings, its smear landing at the sim hit (z2, seed 7)', () => {
+    const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 7, simOpts: { minutes: 32 } });
+    s.step(120 * 30);
+    const d = createDirector(undefined, { fodder: true });
+    let n = 0,
+      near = 0,
+      swinging = 0;
+    for (let i = 0; i < 60 * 30; i++) {
+      s.step(1);
+      const st = s.sim.snapshot() as State;
+      const f = d.frame(st, st.t, { dt: 1 / 30, motion: 1, view });
+      for (const e of st.enemies) {
+        if (!e.atk || e.atk.hit - st.t > 1 / 30 + 1e-6) continue;
+        n++;
+        const p = f.foes.find((q) => q.id === e.id);
+        if (p && Math.abs(p.x - f.hero.x) < 1.8 && Math.abs(p.y - f.hero.y) < 1.1) near++;
+        if (p?.reaction === 'attack') swinging++;
+      }
+    }
+    expect(n).toBeGreaterThan(20);
+    expect(near / n).toBeGreaterThan(0.8);
+    expect(swinging / n).toBeGreaterThan(0.75);
+  }, 60_000);
+});

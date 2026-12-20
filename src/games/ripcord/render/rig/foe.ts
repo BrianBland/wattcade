@@ -475,20 +475,20 @@ export function drawFoeFx(g: G, frame: RunFrame, u: number, toStage: ToStage, la
   }
 }
 
-/** The sim's fresh effects: a `clang` sparks off the armoured foe nearest it; a `thrall` marks where one will rise. */
+/** The sim's fresh effects: a `clang` (or a parried `block`) sparks off the armoured foe nearest it; a `thrall` marks where one will rise. */
 function stageFx(frame: RunFrame, fx: readonly FoeFx[]) {
   fxFed = true;
   for (const f of fx) {
     const age = frame.t - f.at;
     if (age < 0 || age > 0.3 || staged.has(f.id)) continue;
-    if (f.kind === 'clang') {
+    if (f.kind === 'clang' || f.kind === 'block') {
       // the blade turned on the armoured foe nearest the hero (of the clang's kind when it says)
       staged.set(f.id, f.at);
       let best: FoePlace | undefined;
       const d = (p: FoePlace) => Math.abs(p.x - frame.hero.x) + (f.foe && p.kind !== f.foe ? 50 : 0);
       for (const p of frame.foes) {
         const ex = p as FoePlace & Extra;
-        if (p.reaction === 'dead' || ex.ally || !(ex.armor ?? p.kind === 'knight')) continue;
+        if (p.reaction === 'dead' || ex.ally || (f.kind === 'clang' && !(ex.armor ?? p.kind === 'knight'))) continue;
         if (!best || d(p) < d(best)) best = p;
       }
       if (best && Math.abs(best.x - frame.hero.x) < 4) gore.clang(best, frame);

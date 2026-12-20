@@ -12,7 +12,13 @@ import type { FoePlace, FoeReaction, HeroPose, Solid, Strike } from './types';
 import { bladeReach, HERO_DRAW, U } from './tune';
 
 /** What the placer reads from a sim enemy (`State['enemies'][number]` satisfies it). */
-export type SimFoe = { id: number; x: number; kind: Kind; hp?: number; armor?: boolean; ally?: boolean };
+export type SimFoe = { id: number; x: number; kind: Kind; hp?: number; armor?: boolean; ally?: boolean; atk?: { at: number; hit: number } };
+/** Stakes (v5b): a foe winding up (sim `atk`) closes to this far in front of the hero (u) and swings so its smear
+ *  lands on him at the sim's `hit` (blocked or dodged on cue, a hit off cue). */
+export const STRIKE_GAP = 0.85;
+const STRIKE_V = 7;
+/** Farthest (u) a winding-up foe lunges from to reach him (one farther off is brought in from the frame's edge). */
+const LUNGE_MAX = 8;
 export type PlaceInput = {
   t: number;
   dt: number;
@@ -97,6 +103,9 @@ type Track = {
   knocked?: boolean;
   /** Last frame's sim place (its walk this frame is the change). */
   want?: number;
+  /** v5b: its attack (sim time it connects), while it winds up, and the lunge that carries it onto him. */
+  atk?: { at: number; hit: number };
+  lunge?: { hit: number; t0: number; x0: number; y0: number };
 };
 
 export interface Placer {
@@ -259,6 +268,7 @@ export function createPlacer(): Placer {
           tracks.set(e.id, tr);
         }
         tr.ax = ax;
+        tr.atk = e.atk;
         tr.armor = e.armor;
         tr.ally = e.ally;
         tr.seen = p.t;
@@ -357,12 +367,57 @@ export function createPlacer(): Placer {
             tr.air = true;
           }
           if (dt > 0 && tr.air) fall(tr, level, dt);
+        } else if (tr.atk && !tr.ally && !spell && p.t <= tr.atk.hit + 0.05) {
+          // ---- winding up (Stakes v5b): it lunges onto his front so its smear lands on him at the sim's hit ----
+          const a = tr.atk;
+          if (tr.lunge?.hit !== a.hit) {
+            // A foe left far off (the hero fell behind the sim off cue, or it took another tier out of view) comes in
+            // from just past the frame's right edge instead: every blow that lands has its attacker on screen.
+            const edge = p.viewRight + 0.6;
+            if (Math.abs(tr.x - p.hero.x) > LUNGE_MAX && (tr.x > edge || tr.x < p.hero.x - LUNGE_MAX)) {
+              tr.x = Math.min(edge, p.hero.x + LUNGE_MAX);
+              tr.y = p.hero.y + 0.6;
+              tr.drift = p.drift;
+            }
+            tr.lunge = { hit: a.hit, t0: p.t, x0: tr.x, y0: tr.y };
+          }
+          const L = tr.lunge;
+          // (aimed at the live hero, led by his run: the eased lunge converges on him exactly at the hit)
+          const left = Math.max(0, a.hit - p.t);
+          const hc = p.predict(a.hit);
+          const side = L.x0 >= p.hero.x ? 1 : -1;
+          // (an airborne hero is met in the air: it leaps at where he will be)
+          const tx = p.hero.x + p.hero.vx * left + side * STRIKE_GAP,
+            ty = left < 0.12 ? p.hero.y : hc.y;
+          const k = clamp((p.t - L.t0) / Math.max(0.05, a.hit - L.t0), 0, 1);
+          const e = k * k * (3 - 2 * k);
+          const px = tr.x,
+            py = tr.y;
+          tr.x = L.x0 + (tx - L.x0) * e;
+          const bump = Math.abs(ty - L.y0) > 0.3 || Math.abs(tx - L.x0) > 2.5 ? clamp(0.4 + 0.25 * Math.abs(tx - L.x0), 0.4, 1.4) : 0;
+          tr.y = L.y0 + (ty - L.y0) * e + bump * 4 * e * (1 - e);
+          tr.air = (bump > 0 && k < 1) || Math.abs(tr.y - (topNear(level, tr.x, tr.y) ?? tr.y)) > 0.05;
+          if (p.dt > 0) {
+            tr.vx = (tr.x - px) / p.dt;
+            tr.vy = (tr.y - py) / p.dt;
+          }
+          tr.hop = undefined;
+          tr.reaction = 'attack';
+          tr.since = a.hit - SMEAR_AT;
+          if (!tr.air) tr.lane = tr.y;
         } else {
           // ---- walking its tier ----
+          if (tr.lunge) {
+            // its blow is over: it falls back to a tier and walks on
+            tr.lunge = undefined;
+            if (tr.air) tr.vy = Math.min(tr.vy, 0);
+          }
           if (!spell) tr.leap = undefined;
           // Ease the locked drift toward the hero's (absorbed into the walk), then walk toward the sim's place.
           tr.drift += clamp(p.drift - tr.drift, -EASE_V * dt, EASE_V * dt);
-          const want = tr.ax + tr.drift + WALK * Math.max(0, tr.ax - nominal);
+          // A foe winding up comes to the hero's front instead (the sim holds it at his feet, behind the drawn hero).
+          const striking = !!tr.atk && !tr.ally && tr.x > p.hero.x - 0.5 && p.t < tr.atk.hit + 0.15;
+          const want = striking ? p.hero.x + STRIKE_GAP : tr.ax + tr.drift + WALK * Math.max(0, tr.ax - nominal);
           if (tr.air || tr.hop) tr.want = want;
           if (tr.air) {
             if (dt > 0) fall(tr, level, dt);
@@ -381,8 +436,9 @@ export function createPlacer(): Placer {
             } else setReaction(tr, 'idle', p.t);
           } else {
             // Walk with the sim's place (its own steady pace) and close any leftover gap at a walker's speed.
-            const dw = tr.want === undefined ? 0 : want - tr.want;
-            const nx = tr.x + dw + clamp(want - (tr.x + dw), -CATCH_V * dt, CATCH_V * dt);
+            const dw = tr.want === undefined || striking ? 0 : want - tr.want;
+            const v = striking ? STRIKE_V : CATCH_V;
+            const nx = tr.x + dw + clamp(want - (tr.x + dw), -v * dt, v * dt);
             tr.want = want;
             const here = topNear(level, nx, tr.lane);
             const far = Math.abs(nx - p.hero.x) > 3.5;
@@ -418,7 +474,11 @@ export function createPlacer(): Placer {
                   setReaction(tr, 'idle', p.t);
                 }
               }
-              if (!tr.hop) setReaction(tr, Math.abs(tr.x - p.hero.x) < 1.6 && tr.x >= p.hero.x - 0.5 ? 'attack' : 'advance', p.t);
+              if (striking && !tr.hop) {
+                // its swing: the smear frame lands at the sim's hit
+                tr.reaction = 'attack';
+                tr.since = tr.atk!.hit - SMEAR_AT;
+              } else if (!tr.hop) setReaction(tr, Math.abs(tr.x - p.hero.x) < 1.6 && tr.x >= p.hero.x - 0.5 ? 'attack' : 'advance', p.t);
             }
           }
           const sid = standable(level, tr.x).find((q) => Math.abs(topAt(q, tr.x) - tr.y) < 0.05);

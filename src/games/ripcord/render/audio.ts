@@ -225,6 +225,7 @@ function stinger(big: boolean): Note[] {
  */
 export function v4Voice(kind: string, power = 1): { gap: number; priority: boolean; notes: Note[] } | null {
   switch (kind) {
+    case 'block': // v5b: a foe's blow parried on cue (struck plate, like a clang)
     case 'clang': // a cut turned by armour off the cue: struck plate, a dull ring
       return {
         gap: 0.12,

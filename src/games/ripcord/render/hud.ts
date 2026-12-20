@@ -39,6 +39,10 @@ type Loose = {
   placing?: boolean;
   trial?: {
     soul: Soul;
+    /** The hand's form that picked the shape; a compound rides `phases` (its parents' legs) in turn. */
+    rune?: Rune;
+    phases?: readonly unknown[];
+    phase?: number;
     start: number;
     end: number;
     low: number;
@@ -309,10 +313,13 @@ export function bannerOf(s: HudState): Banner | null {
         ? trial.watts + ' W'
         : trial.low + (trial.high ? '–' + trial.high : '+') + ' rpm';
     color = colorOf(trial.soul);
+    // A compound's trial rides its parents' legs in turn: name the compound and the leg.
+    const legs = trial.phases?.length ?? 1;
+    const who = legs > 1 ? trial.rune + ' ' + ((trial.phase ?? 0) + 1) + '/' + legs : trial.soul;
     text =
       wait > 0
-        ? trial.soul + ' bonus in ' + Math.ceil(wait) + ' · ' + target
-        : trial.soul + ' · ' + target + ' · ' + Math.max(0, Math.ceil(trial.end - s.sec)) + 's';
+        ? who + ' bonus in ' + Math.ceil(wait) + ' · ' + target
+        : who + ' · ' + target + ' · ' + Math.max(0, Math.ceil(trial.end - s.sec)) + 's';
     fill = trial.progress;
   }
   return text ? { text, color, fill } : null;

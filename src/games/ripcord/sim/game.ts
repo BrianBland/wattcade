@@ -749,9 +749,11 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       score += awakened.strength * 160;
       reserves = Math.min(3, reserves + 1);
       immolation = Math.max(immolation, t + awakened.strength + 1);
-      apply([{ soul: awakened.soul, power: 4 + awakened.strength, tags: [], source: 'trial' }]);
-      emit('awaken', { soul: awakened.soul, strength: awakened.strength });
-      say(awakened.soul + ' awakened • Frenzy');
+      // The trial's shape came from the hand's form: the strike leads with the first leg and takes the form.
+      const lead = awakened.phases[0].soul;
+      apply([{ soul: lead, power: 4 + awakened.strength, tags: [], source: 'trial', form: awakened.rune }]);
+      emit('awaken', { soul: lead, rune: awakened.rune, strength: awakened.strength });
+      say(awakened.rune + ' awakened');
     }
     if (cue.on) {
       onS += dt;

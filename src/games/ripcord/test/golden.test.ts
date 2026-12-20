@@ -41,6 +41,8 @@ import { scenarios } from '../scenarios';
 // - v4 Maw devours (game.ts `devour`): a Maw kill stacks gorge (`gorgeBoost` per stack on Maw strikes, round score)
 //   and heals on cue; Brood raises thralls every few devours instead of Hunt's pups, and cards speak cyber-metal
 //   (summary.build names, new `devours`). Kills move slightly, scores rise with gorge. Mixer hashes unchanged.
+// - v4 trial shapes: the hand's form picks the trial (a compound rides both parents' legs) and `ripcord-awaken`
+//   names the rune, so the two rides that win trials changed event hashes. Summaries and mixer unchanged.
 // Regenerate deliberately with RIPCORD_GOLDEN=write and explain the diff here.
 const file = new URL('./golden.json', import.meta.url);
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);

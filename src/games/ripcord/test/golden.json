@@ -129,7 +129,7 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "39451bc343c4397e"
+    "events": "e31ae307b869f39b"
   },
   "cathedral-spin": {
     "summary": {
@@ -162,6 +162,6 @@
     },
     "commands": 16,
     "mixer": "cd2c390f2a2bb833",
-    "events": "3e24f9a8cea1501e"
+    "events": "12ad52aa4f5f598f"
   }
 }

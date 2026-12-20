@@ -89,32 +89,50 @@ describe('districts', () => {
     expect(sceneOf('foundry').district).toBe('foundry');
   });
 
-  it('keeps red out of every district but the Heart', () => {
-    const red = (c: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
-      const mx = Math.max(r, g, b),
-        mn = Math.min(r, g, b),
-        d = mx - mn;
-      if (d / (mx || 1) < 0.45 || mx < 0.3 || mx !== r) return false;
-      const h = (((g - b) / d) % 6) * 60;
-      return h > -18 && h < 18;
-    };
-    for (const d of DISTRICTS) {
-      if (d === 'cathedral') continue;
-      const L = LOOKS[d];
-      for (const c of [...L.glass, ...L.lit, ...L.cloth, L.glow, ...(L.hot ?? []), ...L.sky]) expect(red(c), `${d} ${c}`).toBe(false);
-    }
+  // v6 red policy (the rider: "pops of color like red would also really help"): backdrops may carry warm reds
+  // (lanterns, molten metal, signs, embers), a step warmer or darker than the hero's. Bright saturated pure red, the
+  // hero's lining and eyes (rig/art/hero.json #c81c32 #f2404e #ff2a1a), stays his, blood's and danger's: hue 345..9,
+  // saturation >= 0.6, value >= 0.74 (hires.py HERO_RED measures the plates with the same rule).
+  const hsv = (c: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+    const mx = Math.max(r, g, b),
+      mn = Math.min(r, g, b),
+      d = mx - mn;
+    let h = 0;
+    if (d > 0) h = mx === r ? (((g - b) / d) % 6) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60;
+    return [(h + 360) % 360, mx ? d / mx : 0, mx] as const;
+  };
+  const heroRed = (c: string) => {
+    const [h, s, v] = hsv(c);
+    return (h >= 345 || h <= 9) && s >= 0.6 && v >= 0.74;
+  };
+  const warmRed = (c: string) => {
+    const [h, s, v] = hsv(c);
+    return (h >= 342 || h <= 22) && s >= 0.45 && v >= 0.3;
+  };
+
+  it('the rule sees the hero\'s reds as his and a lantern\'s ember as the backdrop\'s', () => {
+    for (const c of ['#c81c32', '#f2404e', '#ff2a1a', '#ff0000']) expect(heroRed(c), c).toBe(true);
+    for (const c of ['#e0481a', '#a8200e', '#ff8a1c', '#ff3ad0']) expect(heroRed(c), c).toBe(false);
   });
 
-  it('keeps red out of every hi-res plate but the Heart (hires.py measures the share with this test\'s rule)', () => {
-    let heart = 0;
-    for (const [key, p] of Object.entries(HI.plates)) {
-      if (key.endsWith('-cathedral')) heart = Math.max(heart, p.red);
-      // a lamp's anti-aliased rim may land in the band; nothing that reads as red
-      else expect(p.red, key).toBeLessThan(0.002);
+  it('keeps the hero\'s pure red out of every district look, and gives the Night Market its red lanterns back', () => {
+    for (const d of DISTRICTS) {
+      const L = LOOKS[d];
+      for (const c of [...L.glass, ...L.lit, ...L.cloth, L.glow, ...(L.hot ?? []), ...(L.lantern ?? []), ...L.sky]) expect(heroRed(c), `${d} ${c}`).toBe(false);
     }
-    // the Heart keeps its crimson (a positive baseline: the measure does see red)
-    expect(heart).toBeGreaterThan(0.01);
+    // positive baseline: the Market's lanterns are red (warm), not magenta
+    expect(LOOKS.market.lantern?.some(warmRed)).toBe(true);
+  });
+
+  it('keeps the hero\'s pure red out of every hi-res plate, with warm reds back in the Market and the Foundry', () => {
+    for (const [key, p] of Object.entries(HI.plates)) {
+      // a lamp's anti-aliased rim may land in the band; nothing that reads as the hero's red
+      expect(p.hero, key).toBeLessThan(0.002);
+    }
+    // positive baselines (the same files measured with the broad red rule): the Night Market's red neon and lanterns
+    // and the Foundry's molten glow are back (v5b remapped them to magenta and umber), and the Heart keeps its crimson
+    for (const k of ['mid-market-market', 'far-foundry-foundry', 'mid-foundry-foundry', 'mid-heart-cathedral']) expect(HI.plates[k].red, k).toBeGreaterThan(0.02);
   });
 
   it('ships the tile atlas the painter reads', () => {

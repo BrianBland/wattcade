@@ -60,6 +60,9 @@ export type Look = {
   bone: readonly string[];
   /** Hot light: molten channels in the foundry, the district's neon tube elsewhere (dark → light). */
   hot?: readonly string[];
+  /** Paper lanterns on the near layer's strings (dark → light), when they are not the `hot` neon: the Night Market's
+   *  red lanterns (v6: warm reds a step under the hero's). */
+  lantern?: readonly string[];
 };
 
 export const LOOKS: Record<DistrictKey, Look> = {
@@ -109,7 +112,8 @@ export const LOOKS: Record<DistrictKey, Look> = {
     bone: ['#2a3450', '#6a7490', '#b8c0d4', '#e8ecf4'],
     hot: ['#1a7ab0', '#45f0ff', '#e0fcff'],
   },
-  // Night Market: magenta neon over stacked walkways, amber lanterns, rain on the awnings
+  // Night Market: magenta neon over stacked walkways, red paper lanterns (warm, a step under the hero's red), rain on
+  // the awnings
   market: {
     key: 'market',
     outdoor: true,
@@ -131,6 +135,7 @@ export const LOOKS: Record<DistrictKey, Look> = {
     grade: '#ff40c0',
     bone: ['#42283c', '#82586e', '#d2aebe', '#f4dcea'],
     hot: ['#a01890', '#ff4ad0', '#ffd0f0'],
+    lantern: ['#a8200e', '#e0481a', '#ffb070'],
   },
   // Bone Foundry: black iron and sodium-vapour orange, molten channels rendering the god's bones
   foundry: {

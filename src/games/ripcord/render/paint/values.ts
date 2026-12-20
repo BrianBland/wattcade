@@ -52,10 +52,10 @@ const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> =
     far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], sat: 1.2, air: '#3a5a90', airK: 0.2, redTo: 195, redK: 0.9 },
     mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], air: '#1c2c4a', redTo: 195, redK: 0.9 },
   },
-  // Night Market: magenta haze over the stacked walkways (the painted reds go magenta: red is the hero's)
+  // Night Market: magenta haze over the stacked walkways (v6: painted reds stay warm, toward vermilion)
   market: {
-    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], sat: 0.95, air: '#6a2462', airK: 0.16, redTo: 316, redK: 1 },
-    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', redTo: 316, redK: 1 },
+    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], sat: 0.95, air: '#6a2462', airK: 0.16, redTo: 14, redK: 0.6 },
+    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', redTo: 14, redK: 0.6 },
   },
   // Bone Foundry: black iron and sodium orange, the darkest key and the hottest light
   foundry: {

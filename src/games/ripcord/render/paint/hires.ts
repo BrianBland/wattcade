@@ -14,7 +14,7 @@ import { gradeOf } from './values';
 import { makeCanvas, mix, mod, release, rgb, type Canvas, type G } from './kit';
 import { rng } from './kit';
 
-export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; bytes: number };
+export type HiPlate = { w: number; h: number; god?: [number, number] | null; horizon?: string; keyed?: boolean; top?: number; solid?: number; scale?: number; base?: string; red: number; hero: number; bytes: number };
 export const HI = hi as unknown as { h: number; plates: Record<string, HiPlate> };
 
 // URLs only (Vite emits each file); nothing decodes until a district asks for it.

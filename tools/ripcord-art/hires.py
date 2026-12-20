@@ -80,43 +80,44 @@ KEYS = {
     'bellyard': {
         'far': {'ramp': ['#06100f', '#123032', '#24524f', '#4b7c74', '#8cb4a4', '#d0e6d4'], 'air': '#5c948a'},
         'mid': {'ramp': ['#030908', '#0a1d1e', '#163636', '#2a5450', '#4e7a70'], 'air': '#123230'},
-        'red': 34,
+        'red': 'warm',
     },
     # Maglev Kennels (MJ 15): steel-blue city, cyan signal strips; its red neon turns amber (the warm complement)
     'kennel': {
         'far': {'ramp': ['#050a16', '#0f1f3c', '#1f3c64', '#3e6690', '#84aed0', '#d0e4f2'], 'air': '#3e6494', 'hi': 0.7, 'sat': 0.95, 'mapK': 0.36},
         'mid': {'ramp': ['#03060f', '#0b1830', '#183052', '#2e5480', '#5480aa'], 'air': '#142844'},
-        'red': 34,
+        'red': 'warm',
     },
-    # Night Market (MJ 07): violet-magenta dark, hot pink neon (its reds), amber lanterns and teal lamps kept
+    # Night Market (MJ 07): v6, its red neon and lanterns back (warm, a step under the hero's red) over a wine-dark
+    # street, teal searchlights in the cavern above (the complement)
     'market': {
-        'far': {'ramp': ['#0a050e', '#1e0c26', '#3a1644', '#5e2a66', '#946096', '#d8b0d4'], 'air': '#3a1e48', 'mapK': 0.3, 'sat': 0.9, 'hi': 0.7},
-        'mid': {'ramp': ['#0a040c', '#1e0a20', '#38143a', '#58245a', '#80507e'], 'air': '#300e2c', 'mapK': 0.42, 'sat': 0.95},
-        'red': 326,
+        'far': {'ramp': ['#06080c', '#101a22', '#1e2e3a', '#384a5a', '#6a7e8c', '#b8c4cc'], 'air': '#24303c', 'mapK': 0.22, 'sat': 0.95, 'hi': 0.7},
+        'mid': {'ramp': ['#0a040a', '#1c0a16', '#341424', '#502234', '#764a56'], 'air': '#2a0e1c', 'mapK': 0.3, 'sat': 1.0},
+        'red': 'warm',
     },
     # Bone Foundry (MJ 16): sodium orange glow, grey-brown smoke, the teal ceiling lamps kept
     'foundry': {
         'far': {'ramp': ['#080504', '#1c120c', '#382418', '#5e4030', '#9a7458', '#e0c4a0'], 'air': '#6a3814', 'mapK': 0.5, 'sat': 0.85, 'hi': 0.72},
         'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
-        'red': 26,
+        'red': 'warm',
     },
     # Scrapyard (Grok, no MJ yet): rust and khaki under a dusky sky, teal lamps kept
     'ossuary': {
         'far': {'ramp': ['#0a0806', '#221a12', '#44321f', '#6e5232', '#a88458', '#dcc8a0'], 'air': '#7a6044', 'sat': 0.8, 'hi': 0.72},
         'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016'},
-        'red': 30,
+        'red': 'warm',
     },
     # The Heart (MJ 17): dark violet hall, crimson flesh-light (the one district that keeps red), teal accents
     'cathedral': {
         'far': {'ramp': ['#07030c', '#180826', '#2e0e3a', '#4a1848', '#7a3058', '#c87894'], 'air': '#3a1444', 'dehaze': 0.45, 'hi': 0.46, 'mapK': 0.62, 'sat': 0.72, 'gamma': 1.25, 'keepSat': 0.45, 'glow': 0.25},
         'mid': {'ramp': ['#080209', '#1e0718', '#3a0c2a', '#5a163a', '#843050'], 'air': '#2a0c30'},
-        'red': None,
+        'red': 'dim',
     },
     # Daybreak: the roofs at a pale smog dawn
     'daybreak': {
         'far': {'ramp': ['#2c2634', '#5c4c5e', '#a47e7c', '#e2b28c', '#ffdcac', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.12, 'hi': 0.94, 'dehaze': 0.25, 'mapK': 0.6, 'sat': 0.85, 'airK': 0.14, 'gamma': 0.9},
         'mid': {'ramp': ['#16181e', '#2a2e36', '#464a4e', '#6c6c66', '#948e7c'], 'air': '#4a4c4c', 'lo': 0.04, 'hi': 0.62, 'mapK': 0.5, 'airK': 0.1},
-        'red': 36,
+        'red': 'warm',
     },
 }
 
@@ -185,6 +186,49 @@ def unred(c, to):
     return hsv_to_rgb(h2, s, v)
 
 
+# v6 red policy (the rider: "pops of color like red would also really help"): backdrops carry warm reds again
+# (lanterns, molten metal, signs, embers), but bright saturated pure red stays the hero's, blood's and danger's. The
+# hero's reds (hero.json: lining #c81c32/#f2404e, eyes #ff2a1a) sit at hue 345..9 deg, saturation >= 0.6, value
+# >= 0.74 (`HERO_RED`, the rule paint.test.ts holds every plate but the Heart to). `warm_red` keeps a plate's reds
+# a step warmer (hue nudged up to WARM_SHIFT toward vermilion and ember) and a step darker (whatever is still in the
+# hero's hue band has its value compressed under HERO_V), so the hero's red still pops over them.
+HERO_RED = (345.0, 9.0, 0.6, 0.74)
+WARM_SHIFT = 3.0
+HERO_V = 0.68
+
+
+def hero_red_mask(c, a=None):
+    h, s, v = rgb_to_hsv(c)
+    lo, hi, smin, vmin = HERO_RED
+    m = ((h >= lo) | (h <= hi)) & (s >= smin) & (v >= vmin)
+    return m if a is None else m & (a >= 0.5)
+
+
+def hero_red_share(c, a=None):
+    m = hero_red_mask(c, a)
+    if a is not None:
+        sel = a >= 0.5
+        return float(m[sel].mean()) if sel.any() else 0.0
+    return float(m.mean())
+
+
+def warm_red(c, shift=None):
+    """Backdrop reds a step warmer and darker than the hero's (see HERO_RED). Magenta, pink (< 335 deg) and amber
+    (> 22 deg) are untouched; the band between turns toward vermilion, and what stays in the hero's band dims."""
+    h, s, v = rgb_to_hsv(c)
+    dh = (h + 180) % 360 - 180  # -180..180, red at 0
+    sw = smooth(0.25, 0.45, s)
+    # the warm nudge: full from -20 to +6 deg, fading out by -28 and +20
+    w = (smooth(-28, -20, dh) * (1 - smooth(6, 20, dh))) * sw
+    h2 = (h + (WARM_SHIFT if shift is None else shift) * w) % 360
+    dh2 = (h2 + 180) % 360 - 180
+    # still in the hero's band (soft edge): compress the value over HERO_V
+    band = smooth(-19, -14, dh2) * (1 - smooth(8, 12, dh2)) * smooth(0.5, 0.6, s)
+    v2 = np.where(v > HERO_V, HERO_V + (v - HERO_V) * 0.15, v)
+    v3 = v * (1 - band) + v2 * band
+    return hsv_to_rgb(h2, s, v3)
+
+
 def box(a, r):
     """Box blur of a 2-D array with radius r (separable cumulative sums; edges clamp)."""
     if r < 1:
@@ -251,6 +295,19 @@ def ramp_at(ramp, t):
     return stops[i] * (1 - k) + stops[i + 1] * k
 
 
+def redden(c, policy):
+    """A district's red policy: 'warm' (v6, warm_red), 'dim' (the Heart: the value step only), a hue (v5: every saturated red turned to it) or None (as
+    painted: the Heart)."""
+    if policy is None:
+        return c
+    if policy == 'warm':
+        return warm_red(c)
+    if policy == 'dim':
+        # the Heart keeps its crimson hue, a step darker than the hero's
+        return warm_red(c, 0.0)
+    return unred(c, policy)
+
+
 def grade(c, layer, district, a=None):
     spec = dict(FAR if layer == 'far' else MID)
     key = KEYS[district]
@@ -259,8 +316,7 @@ def grade(c, layer, district, a=None):
     c = dehaze(c, spec['dehaze'], a)
     c = levels(c, a)
     c = local_contrast(c, spec['local'])
-    if key['red'] is not None:
-        c = unred(c, key['red'])
+    c = redden(c, key['red'])
     Y = luma(c)
     mx, mn = c.max(-1), c.min(-1)
     chroma_ = mx - mn
@@ -284,8 +340,7 @@ def grade(c, layer, district, a=None):
     out = L + (out - L) * spec['sat']
     out = out * (1 - spec['airK']) + air * spec['airK']
     out = np.clip(out, 0, 1)
-    if key['red'] is not None:
-        out = unred(out, key['red'])
+    out = redden(out, key['red'])
     return np.clip(out, 0, 1)
 
 
@@ -366,22 +421,21 @@ def red_mask(c, a=None):
     return m if a is None else m & (a >= 0.5)
 
 
-def save_unred(path, rgb, a, to, tries=3):
-    """Save, then fix what the lossy file turns red: WebP's chroma subsampling averages neighbours, so a magenta sign
-    next to an amber lamp comes back red at their seam. Pixels the decoded file shows red (and their neighbours) are
-    desaturated toward their own luma in the source and the file saved again."""
+def save_unred(path, rgb, a, policy, tries=4):
+    """Save, then fix what the lossy file turns into the hero's red: WebP's chroma subsampling averages neighbours, so
+    an ember lamp beside a magenta sign can come back pure red at their seam. Pixels the decoded file shows in the
+    hero's red (and their neighbours) are darkened a step in the source and the file saved again."""
     size = save(path, rgb, a)
-    if to is None:
+    if policy is None:
         return size, rgb
     rgb = rgb.copy()
     for _ in range(tries):
         im = np.asarray(Image.open(path).convert('RGBA' if a is not None else 'RGB'), dtype=np.float32) / 255
-        m = red_mask(im[..., :3], im[..., 3] if a is not None else None)
-        if m.mean() < 0.0004:
+        m = hero_red_mask(im[..., :3], im[..., 3] if a is not None else None)
+        if m.mean() < 0.0003:
             break
         grow = box(m.astype(np.float32), 1) > 0
-        L = luma(rgb)[..., None]
-        rgb = np.where(grow[..., None], L + (rgb - L) * 0.45, rgb)
+        rgb = np.where(grow[..., None], rgb * 0.84, rgb)
         size = save(path, rgb, a)
     return size, rgb
 
@@ -422,8 +476,8 @@ def main():
         # the red share is measured on the shipped (lossy, chroma-subsampled) files: WebP drifts hues near the line
         fs_rgb = np.asarray(Image.open(os.path.join(o.out, fkey + '.webp')).convert('RGB'), dtype=np.float32) / 255
         ms_im = np.asarray(Image.open(os.path.join(o.out, mkey + '.webp')).convert('RGBA'), dtype=np.float32) / 255
-        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'bytes': fs}
-        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'scale': spec.get('midScale', 1), 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
+        meta_f = {'w': far.shape[1], 'h': far.shape[0], 'god': spec['god'], 'horizon': hexof(far[-6:].reshape(-1, 3).mean(0)), 'red': round(red_share(fs_rgb), 5), 'hero': round(hero_red_share(fs_rgb), 5), 'bytes': fs}
+        meta_m = {'w': mid.shape[1], 'h': mid.shape[0], 'keyed': mid_a is not None, 'scale': spec.get('midScale', 1), 'red': round(red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'hero': round(hero_red_share(ms_im[..., :3], ms_im[..., 3] if mid_a is not None else None), 5), 'bytes': ms}
         if mid_a is not None:
             rows = np.where((mid_a >= 0.5).any(1))[0]
             meta_m['top'] = int(rows[0]) if len(rows) else 0
@@ -439,7 +493,7 @@ def main():
             meta_m['base'] = hexof(mid[-6:].reshape(-1, 3).mean(0))
         manifest['plates'][fkey] = meta_f
         manifest['plates'][mkey] = meta_m
-        print(f'  {district:9s} far {fs / 1024:5.0f} KiB red {meta_f["red"]:.4f}   mid {ms / 1024:5.0f} KiB red {meta_m["red"]:.4f}')
+        print(f'  {district:9s} far {fs / 1024:5.0f} KiB red {meta_f["red"]:.4f} hero {meta_f["hero"]:.4f}   mid {ms / 1024:5.0f} KiB red {meta_m["red"]:.4f} hero {meta_m["hero"]:.4f}')
         if o.preview:
             os.makedirs(o.preview, exist_ok=True)
             comp = far.copy()

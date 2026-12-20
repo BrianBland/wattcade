@@ -114,8 +114,15 @@ function lanternString(g: G, k: Ink, look: Look, x0: number, x1: number, y: numb
     px = x;
     py = yy;
     if (i < n && i % 2 === 0) {
-      const c = look.hot ? look.hot[Math.floor(r() * look.hot.length)] : k.lit;
       rect(g, k.body, x - 1, yy + 1, 3, 1);
+      if (look.lantern) {
+        // a paper lantern: ember body, a hot core, its underside in shade
+        rect(g, look.lantern[1], x - 1, yy + 2, 3, 3);
+        rect(g, look.lantern[0], x - 1, yy + 4, 3, 1);
+        rect(g, look.lantern[2], x, yy + 3, 1, 1);
+        continue;
+      }
+      const c = look.hot ? look.hot[Math.floor(r() * look.hot.length)] : k.lit;
       rect(g, c, x - 1, yy + 2, 3, 3);
       rect(g, k.lit2, x, yy + 3, 1, 1);
     }

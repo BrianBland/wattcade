@@ -44,13 +44,19 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 |---|---|---|---|---|
 | Bell yard | Antenna Roofs | bellyard: teal rain, sodium windows | roofs (MJ 01) + shipped near strip | roofs strip |
 | Kennel Line | Maglev Kennels | kennel: steel-blue, cyan strips | maglev (god ribcage far, MJ 15 mid) | guideway pylons, crate cars |
-| Red Quarter | Night Market | market: magenta neon | market (MJ 07, no god: a cavern) | shanty stacks, neon, lanterns |
+| Red Quarter | Night Market | market: magenta neon, red lanterns | market (MJ 07, no god: a teal cavern) | shanty stacks, neon, red lanterns |
 | Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (MJ 16 hall + mj 04 god far, MJ 16 mid) | pipes, girders, furnace mouths |
 | Ossuary | Scrapyard | ossuary: rust/khaki, ash | scrapyard (Grok, god skull) | junk towers, magnet cranes |
 | Clockwork cathedral | The Heart | cathedral: crimson/violet biomech | heart (MJ 17 far + mid, indoor) | arcades, organ pipes, pods |
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
-Red belongs to the hero, blood and danger: every grade but the Heart's turns saturated reds to the district hue
-(`redTo`, values.ts), and `paint.test.ts` fails if a non-Heart look carries red.
+**Red policy (v6, the rider: "pops of color like red would also really help")**: backdrops carry warm reds again
+(lanterns, molten metal, signs, embers) a step warmer or darker than the hero's; bright saturated pure red stays the
+hero's, blood's and danger's. The hero's reds (rig/art/hero.json lining #c81c32/#f2404e, eyes #ff2a1a) are hue
+345..9, saturation >= 0.6, value >= 0.74 (`HERO_RED` in hires.py, `heroRed` in paint.test.ts): no look colour and
+no plate (the Heart included, at a 0.2 % allowance) may carry them. hires.py `warm_red` nudges plate reds +3 deg
+and compresses the value of whatever is still in that band over 0.68 (the Heart: the value step only, `'dim'`).
+Positive baselines: the Night Market's mid plate (its red neon and lanterns), the Foundry's plates (molten glow)
+and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lanterns (`Look.lantern`).
 
 ## Hi-res backdrops (v5, art brief "Hi-res Paint")
 - **What is hi-res**: the far plate (sky, horizon city, the dead god), the veil of air over it, Rite's Afterimage sky
@@ -74,12 +80,12 @@ Red belongs to the hero, blood and danger: every grade but the Heart's turns sat
   Then neutral tones take the district's key ramp (`mapK` ~0.36–0.6) and anything with its own colour keeps it
   (`keepSat`): the warm smog sky against cyan and magenta neon on the Antenna Roofs, amber lanterns and teal lamps
   in the Night Market, teal ceiling lamps over the Foundry's orange. The key is each plate's dominant tone, never its
-  only one. Only saturated red is remapped (hue within ~19° of red, soft edge to 27°, so magenta, pink and amber
-  keep their colour), to a per-district hue (amber on the roofs and in the Kennels, hot pink at 326° in the Market,
-  orange in the Foundry); the Heart keeps red. Far plates carry a lit, detailed value range (to ~0.78), mid plates a
-  darker one (to ~0.66) whose lit accents keep their glow. WebP's chroma subsampling turns a magenta/amber seam red,
-  so `save_unred` decodes each file, desaturates the pixels it shows red and saves again; `hi.json` records the red
-  share measured on the shipped files with paint.test.ts's rule (non-Heart plates under 0.2 %). The maglev far plate
+  only one. Reds follow the v6 red policy above (v5b turned them to amber, hot pink or orange per district, which left
+  the Night Market magenta-on-magenta and the Foundry umber; the Market's grade now sits on a wine-dark street under
+  a teal cavern, as MJ 07). Far plates carry a lit, detailed value range (to ~0.78), mid plates a
+  darker one (to ~0.66) whose lit accents keep their glow. WebP's chroma subsampling can turn a seam into the hero's red,
+  so `save_unred` decodes each file, darkens the pixels it shows in that band and saves again; `hi.json` records the
+  broad `red` share and the `hero` share measured on the shipped files with paint.test.ts's rules. The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
 - **The Scrapyard has no MJ art**: its plates are the Grok 1280x720 pair, Lanczos-upscaled to 1120 and sharpened. Flag:
   needs an MJ image. v5b: the god's skull is its landmark, so its junk band draws at `midScale` 0.62 (hi.json mid

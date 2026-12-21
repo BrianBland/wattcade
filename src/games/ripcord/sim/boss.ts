@@ -59,6 +59,8 @@ export type BossInput = {
   dead: boolean;
   /** The stage surge was earned (game's `qualified`). */
   qualified: boolean;
+  /** v8: the hero's flow (0 held by a heavy … 1 running free); work on cue counts at this rate. Absent = 1. */
+  flow?: number;
 };
 /** `quiet` events stay in the sim (game.ts reads them) and are not emitted to the session. */
 export type BossEvent = { type: string; say?: string; quiet?: boolean; data: Record<string, string | number | boolean> };
@@ -276,12 +278,13 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
       const target = phaseOf(i.stage, i.seg);
       if (target && order[target] > order[phase]) setPhase(target, i.t, out);
       const overs = i.stage.segments.some((s) => s.pace === 'over');
-      if (working) segOn += i.dt;
+      const w = i.flow === undefined ? i.dt : i.dt * i.flow;
+      if (working) segOn += w;
       if (phase === 'knees' && knees < kneesMax()) {
         // Each over half cracks a knee. Courses without overs crack one per kneeS of work.
         const crack = overs
           ? i.seg.pace === 'over' && !segPaid && segOn >= kneeFrac() * i.seg.len
-          : working && (work += i.dt) >= kneeS();
+          : working && (work += w) >= kneeS();
         if (crack) {
           if (overs) segPaid = true;
           else work = 0;
@@ -289,7 +292,7 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
           out.push({ type: 'boss-knee', say: 'Knee cracked ' + knees + '/' + kneesMax(), data: { knees } });
         }
       }
-      if (phase === 'nave' && working) climb = Math.min(1, climb + i.dt / Math.max(10, i.seg.len));
+      if (phase === 'nave' && working) climb = Math.min(1, climb + w / Math.max(10, i.seg.len));
       if (phase === 'organ') {
         if (i.seg.pace === 'vo2on' && !segPaid && segOn >= kneeFrac() * i.seg.len && pipes < pipesMax()) {
           segPaid = true;
@@ -307,7 +310,7 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
     }
     // Elites: two phases, armor stripped by work on cue and by hits, an optional seal surge.
     if (phase === 'slain') return out;
-    if (working) armor = Math.max(0, armor - eliteWork() * i.dt);
+    if (working) armor = Math.max(0, armor - eliteWork() * (i.flow === undefined ? i.dt : i.dt * i.flow));
     if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge)) {
       sealWon = true;
       out.push({ type: 'boss-seal', say: bossNames[id] + "'s seal broken", data: { boss: id } });

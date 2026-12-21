@@ -78,6 +78,10 @@ export type CombatHost = {
   /** Can the War Temple fall to the final chase's blow? Rides with blinds say no: there its fate is the ending
    *  (sim/stakes.ts), decided when its district ends. Absent = yes (the 12-minute cathedral). */
   mortal?(): boolean;
+  /** v8 retires per-kind armour weaknesses: every soul strike breaks armour. Absent = no. */
+  anyPierce?(): boolean;
+  /** v8: foes draw from their own stream, so a press (a wheel draw) never changes the next enemy. Absent = ctx.rng. */
+  rng?: () => number;
 };
 export type Frame = { hand: Hand; slots: readonly Rune[]; mods: readonly Mod[]; burning: boolean; qualified: boolean };
 type Victim = { id: number; kind: Kind; x: number };
@@ -85,6 +89,7 @@ type By = KillEvent['by'];
 
 export function createCombat(ctx: GameContext, host: CombatHost) {
   const num = ctx.tuning.num.bind(ctx.tuning);
+  const rand = host.rng ?? ctx.rng;
   const bossS = num('bossHoldS', 79, 45, 98, 1);
   const speed = num('screensPerRev', 0.29, 0.15, 0.5, 0.01);
   const spawnS = num('spawnS', 1.15, 0.5, 3, 0.05, 'Seconds of stage time between foes');
@@ -178,7 +183,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     return { id: e.id, kind: e.kind, x: e.x, armored, by, threaded: thread };
   }
   const soulPierces = (e: Enemy, s: Strike) =>
-    s.tags.includes('armor') || s.source === 'sacrifice' || s.source === 'trial' || weakness[e.kind] === s.soul;
+    s.tags.includes('armor') || s.source === 'sacrifice' || s.source === 'trial' || weakness[e.kind] === s.soul || !!host.anyPierce?.();
 
   /** Soul strikes take their form's shape (sim/forms.ts): Maw bites close, Blood wounds a line, Volt arcs, Siren rings. */
   function apply(strikes: readonly Strike[]): KillEvent[] {
@@ -213,14 +218,14 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
 
   function spawn(stage: Stage, pace: Pace) {
     const roster = rosters[stage.piece] ?? rosters.bellyard!;
-    const kind = roster.mix[Math.floor(ctx.rng() * roster.mix.length)];
+    const kind = roster.mix[Math.floor(rand() * roster.mix.length)];
     const shield = !restful.includes(pace) && (kind === 'knight' || kind === 'brute' || (kind === 'monk' && !!roster.shields));
     const hp = shield ? 5 : roster.fragile ? 1 : 2;
     enemies.push({ id: host.id(), x: boss() ? 0.7 : 1.045, hp, armor: shield, hit: -1, bleed: 0, kind });
   }
   function spawnProp(kind: Kind) {
     // Masonry crashes down mid-screen; cages and mirrors roll in from the right.
-    const x = kind === 'masonry' ? 0.78 + ctx.rng() * 0.15 : 1.045;
+    const x = kind === 'masonry' ? 0.78 + rand() * 0.15 : 1.045;
     enemies.push({ id: host.id(), x, hp: 1, armor: true, hit: -1, bleed: 0, kind });
   }
 
@@ -295,7 +300,7 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       spawnClock -= dt;
       if (spawnClock <= 0) {
         if (enemies.filter(hostile).length < maxFoes()) spawn(stage, seg.pace);
-        spawnClock = spawnS() * (roster.every ?? 1) * (0.85 + ctx.rng() * 0.3);
+        spawnClock = spawnS() * (roster.every ?? 1) * (0.85 + rand() * 0.3);
       }
       if (roster.prop) {
         propClock -= dt;

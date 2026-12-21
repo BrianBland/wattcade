@@ -129,7 +129,11 @@ export type StakesFrame = {
   pace: Pace;
 };
 
-export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
+/** v8: the toll is distance to the gate. `toll` gives a blind's gate in metres (`kept`: outer layers the War Temple
+ *  still carries when it opens); `advance` pays it, `deal` does nothing, and a death keeps the metres and the deadline. */
+export type DistanceMode = { toll(p: BlindPlan, kept: number): number };
+
+export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distance?: DistanceMode) {
   const hitHurt = num('hurtPerHit', 0.026, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
     armorMult = num('hurtArmorMult', 1.5, 1, 3, 0.1, 'Armored foes hit this much harder'),
     gapS = num('hurtGapS', 3, 0, 6, 0.1, 'Seconds after a hit when the hero cannot be hurt again'),
@@ -145,7 +149,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
   const hitCap = num('blindHitCap', 6, 1, 100, 1, 'Most toll one hit can pay (overkill counts up to this)'),
     offCuePays = num('blindOffCue', 0.25, 0, 1, 0.05, 'Share of the toll damage pays when dealt off cue');
   const kept = () => blinds.filter((b) => !b.last && b.state === 'failed').length;
-  const tollOf = (p: BlindPlan) => Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finaleMult(finaleMul(), carry(), kept()) : 1));
+  const tollOf = (p: BlindPlan) =>
+    distance ? distance.toll(p, kept()) : Math.round((p.endsAt - p.start) * perS() * (1 + ramp() * p.order) * (p.last ? finaleMult(finaleMul(), carry(), kept()) : 1));
 
   let health = 1,
     hurtAt = -1,
@@ -193,6 +198,16 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     endedAt = frame.t;
     queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
+  function pay(b: (typeof blinds)[number], n: number) {
+    b.dealt += n;
+    if (b.dealt >= b.toll - 1e-9) {
+      b.state = 'cleared';
+      cleared++;
+      stripped.push(b.layer);
+      last = { district: b.district, layer: b.layer, state: 'cleared', at: frame.t };
+      queue.push({ type: 'blind-cleared', district: b.district, name: b.name, layer: b.layer });
+    }
+  }
   function lose(n: number, why: string) {
     if (n <= 0 || !open()) return;
     health = Math.max(0, health - n);
@@ -212,9 +227,9 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
         healAt = t;
         run++;
         safeUntil = t + graceS();
-        // A blind interrupted by a death asks only for the time that is left of it.
+        // A blind interrupted by a death asks only for the time that is left of it (v8: the metres stay).
         const b = current(t);
-        if (b && b.state === 'open' && b.full) {
+        if (b && b.state === 'open' && b.full && !distance) {
           b.toll = Math.round(b.full * Math.max(0, Math.min(1, (b.endsAt - t) / (b.endsAt - b.start))));
           b.dealt = 0;
         }
@@ -264,18 +279,24 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[]) {
     },
     /** Damage the district's foes took. A ward cancels one soul or counts it double; off cue it pays `blindOffCue`. */
     deal(n: number, by: Source) {
+      if (distance) return;
       const b = current(frame.t);
       if (!b || b.state !== 'open' || !b.full || dying || n <= 0) return;
       const w = b.ward && b.ward.soul === by ? (b.ward.rule === 'cancel' ? 0 : 2) : 1;
       const cue = frame.on || frame.settling ? 1 : offCuePays();
-      b.dealt += Math.min(n, hitCap()) * w * cue;
-      if (b.dealt >= b.toll - 1e-9) {
-        b.state = 'cleared';
-        cleared++;
-        stripped.push(b.layer);
-        last = { district: b.district, layer: b.layer, state: 'cleared', at: frame.t };
-        queue.push({ type: 'blind-cleared', district: b.district, name: b.name, layer: b.layer });
-      }
+      pay(b, Math.min(n, hitCap()) * w * cue);
+    },
+    /** v8: metres covered toward the district's gate. */
+    advance(m: number) {
+      if (!distance) return;
+      const b = current(frame.t);
+      if (!b || b.state !== 'open' || !b.full || dying || m <= 0) return;
+      pay(b, m);
+    },
+    /** v8: the open gate (metres covered, its toll in metres), for the race bar and a breach's rush. */
+    gate() {
+      const b = current(frame.t);
+      return b && b.full ? { district: b.district, toll: b.toll, dealt: Math.min(b.toll, b.dealt), state: b.state, start: b.start, endsAt: b.endsAt } : null;
     },
     view(): StakesView {
       const open = current(frame.t);

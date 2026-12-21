@@ -36,7 +36,7 @@ export const WALL_G = 17 * LIFT;
 export const HERO_DRAW = 1.25;
 /** Art px per hero height for a stage at `u` art px per world unit (whole, so his baked sprites blit 1:1). */
 export const heroU = (u: number) => Math.round(u * HERO_DRAW);
-/** The painted hero's rim light (v7, `?hero=mj`, render/rig/heroMj.ts), in fine px (CSS px; ×2 device px at dpr 2):
+/** The painted hero's rim light (render/rig/heroMj.ts), in fine px (CSS px; ×2 device px at dpr 2):
  *  a band on his lit edge in the district's key colour with a white-hot core, a faint light line just outside the lit
  *  silhouette and a dark ink line outside the shadow side (so he holds against neon and sky as well as a dark city). */
 export const HERO_RIM = {

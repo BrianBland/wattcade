@@ -219,7 +219,7 @@ def unred(c, to):
 
 # v6 red policy (the rider: "pops of color like red would also really help"): backdrops carry warm reds again
 # (lanterns, molten metal, signs, embers), but bright saturated pure red stays the hero's, blood's and danger's. The
-# hero's reds (hero.json: lining #c81c32/#f2404e, eyes #ff2a1a) sit at hue 345..9 deg, saturation >= 0.6, value
+# hero's reds (lining #c81c32/#f2404e, eyes #ff2a1a) sit at hue 345..9 deg, saturation >= 0.6, value
 # >= 0.74 (`HERO_RED`, the rule paint.test.ts holds every plate but the Heart to). `warm_red` keeps a plate's reds
 # a step warmer (hue nudged up to WARM_SHIFT toward vermilion and ember) and a step darker (whatever is still in the
 # hero's hue band has its value compressed under HERO_V), so the hero's red still pops over them.

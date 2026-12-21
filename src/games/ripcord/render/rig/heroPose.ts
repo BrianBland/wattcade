@@ -3,13 +3,13 @@
 //
 // Rig space: world units (1 = hero height), origin at the feet, +x forward, +y DOWN (the drawing convention).
 // Angles: 0 = +x, +π/2 = down (clockwise on screen). Limbs are solved with two-bone IK from hand/foot targets; the
-// sword is a rigid body (~1.8 hero heights, see SWORD_SCALE in tools/ripcord-art/hero.py) gripped at its handle, the
+// sword is a rigid body (~1.8 hero heights) gripped at its handle, the
 // far hand on the pommel when both hands hold it. Sword angles behind him are authored as π ± x so blends between
 // poses swing the short way round (see `near`).
 import type { HeroPose, Move, SlopKind, Strike, StrikeKind } from '../run/types';
 import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
-/** Bone lengths and anchors of the canon hero (tools/ripcord-art/hero.py RIG paints the parts to them), in hero heights:
+/** Bone lengths and anchors (tools/ripcord-art/hero_mj.py RIG scales the painted parts to them), in hero heights:
  *  long skeletal legs under a long coat, the hip at half his height, the hooded skull on top. */
 export const RIG = {
   thigh: 0.225,

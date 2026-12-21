@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow>=10", "numpy>=1.26", "scipy>=1.11"]
 # ///
-"""RIPCORD painted-parts hero atlas (v7, `?hero=mj`): Astra's painted side-view parts, posed at runtime by
+"""RIPCORD painted-parts hero atlas (the shipped hero): Astra's painted side-view parts, posed at runtime by
 render/rig/heroMj.ts from the game's own skeleton (heroPose.ts).
 
     uv run tools/ripcord-art/hero_mj.py [v2|v1|<astra parts dir>] [--mj <mj/cut dir>] [--studies <hero-bakeoff dir>]
@@ -15,7 +15,7 @@ Writes src/games/ripcord/render/rig/art/hero-mj.webp + hero-mj.json. Nothing it 
   the export's NOTES.md for its prompt and method. `<studies>` defaults to dev/art-lab/studies/ripcord/hero-bakeoff
   (gitignored art-lab scratch, docs/ART_LAB.md).
 - The MJ sword forms (Maw jaws ×3, Blood saw, Volt lance, Siren hammer) keyed from `mj/cut/{maw-*,sword-*}.png`
-  (default dev/art-lab/studies/ripcord/mj/cut, the same cutouts tools/ripcord-art/hero.py reads).
+  (default dev/art-lab/studies/ripcord/mj/cut).
 
 Full painted colour (no palette snap). Every part is resampled once (premultiplied box filter) to MJM px per hero
 height, about 2× the fine sprite layer's ≈105 CSS px hero, so a dpr-2 screen draws it near 1:1. The leg chain is
@@ -25,8 +25,12 @@ ankle `lift` u above the sole where the rig has RIG.sole, so the runtime raises 
 Blades are stored pointing +x from the grip (the runtime's sword angle convention): Astra's cleaver is turned 180°
 (its art points left), the forms are already right-facing. Each blade also gets a `<name>Glow` mask (white, alpha =
 how emissive the pixel is): the runtime keeps the base close to bare steel and paints the mask in the hand's soul
-colours, so the lead soul reads on the blade. The `smear` (v2) is stored in the cleaver's frame, so it is drawn with
-the blade's own transform.
+colours, so the lead soul reads on the blade; the mask also carries a lit edge and a baked bloom, so the glow costs no
+extra runtime pass. The `smear` is a generated grey crescent in the blade's frame, tinted by the runtime.
+
+At this size Astra's painting averages into brown noise, so the parts are regraded (`grade`: near-black coat, clean
+crimson, edges back), the far limbs shaded (`FAR_LIGHT`), and the hood and skull cut out as their own larger part
+(`HOOD`, `HOOD_SCALE`), its flat top raised into a peak (`crest`) and the skull returned to ivory (`bone`).
 """
 import argparse
 import json
@@ -35,7 +39,8 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy import ndimage as ndi
 
 sys.path.insert(0, os.path.dirname(__file__))
 from key import chroma  # noqa: E402
@@ -44,24 +49,37 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'games', 'ripcord', 'render', 'rig', 'art')
 STUDIES = os.path.join(ROOT, 'dev', 'art-lab', 'studies', 'ripcord', 'hero-bakeoff')
 MJ_CUT = os.path.join(ROOT, 'dev', 'art-lab', 'studies', 'ripcord', 'mj', 'cut')
-# Atlas px per hero height (u). The fine layer draws him at heroU(u) ≈ 105 CSS px per u; ×2 for dpr 2.
-MJM = 224.0
+# Atlas px per hero height (u). The fine layer draws him at heroU(u) ≈ 105 CSS px per u, × MJ_SCALE 1.22, × 2 for dpr 2
+# ≈ 256 device px, so the parts land about 1:1 (224 was drawn enlarged, i.e. soft).
+MJM = 264.0
 # heroPose.ts RIG (test/heroMj.test.ts checks the JSON against it).
 RIG = {'thigh': 0.225, 'shin': 0.245, 'sole': 0.03, 'blade': 1.452, 'pommel': 0.141}
 # pose.py's attach points and bone lengths, in cell px.
 POSE = {'thigh': 123.0, 'shin': 134.0, 'hipN': (6, 2), 'hipF': (-6, 1), 'coat': (-38.5, -32), 'shoulderN': (-30, -131), 'shoulderF': (24, -129)}
+# The hood and skull are their own part (drawn behind the coat's collar), so the head can stay up when the body leans and
+# read at 2-3 m: cut from the body along this outline (body.png px), hung from NECK and drawn HOOD_SCALE larger.
+HOOD = [(60, 215), (60, 60), (520, 60), (570, 150), (570, 185), (500, 190), (482, 246), (452, 236), (428, 238), (404, 226), (340, 206), (250, 198), (238, 184), (196, 184), (120, 215)]
+NECK = (392, 232)
+HOOD_SCALE = 1.3
 # The cleaver's thickness relative to Astra's scale (its blade is stretched to the rig's length, not thickened).
 BLADE_THICK = 1.0
-# The smear's outer edge, in blades from the hand.
-SMEAR_REACH = 1.06
+# The slash trail: its outer edge in blades from the hand, how far back it sweeps (rad) and its thickness at the blade.
+SMEAR_REACH = 1.05
+SMEAR_SPAN = 1.75
+SMEAR_THICK = 0.46
+# Far limbs stand in his own shadow: this share of their light, a little cooler, so the two legs never merge.
+FAR_LIGHT = (0.5, 0.52, 0.64)
 # Where the cleaver's housing starts (Astra art x, before the turn): blade to the left, housing + grip to the right.
 BLADE_GUARD = {'astra-v2': 530, 'astra-v1-parts': 530}
 
 
 def src_tag(src):
     return os.path.basename(os.path.normpath(src))
-# Bare blade: the painted glow kept at this share over brushed steel (the soul colour takes it back when lit).
-BARE_KEEP = 0.28
+# Room round a blade's glow mask for its bloom (px).
+GLOW_PAD = 14
+# Bare blade: the painted glow kept at this share over cold steel. Low, so a dead blade is plainly iron and a lit one
+# shows its soul's colour clean (at 0.28 the red paint made the bare blade pink and dirtied Volt and Siren).
+BARE_KEEP = 0.06
 
 
 def load_rgba(path):
@@ -104,7 +122,7 @@ def rotate(rgb, a, deg, pivot):
 
 
 def crop(rgb, a, pivot, pad=2):
-    ys, xs = np.nonzero(a > 0.02)
+    ys, xs = np.nonzero(a > 0.012)
     x0, y0 = max(0, xs.min() - pad), max(0, ys.min() - pad)
     x1, y1 = min(a.shape[1], xs.max() + pad + 1), min(a.shape[0], ys.max() + pad + 1)
     return rgb[y0:y1, x0:x1], a[y0:y1, x0:x1], (pivot[0] - x0, pivot[1] - y0)
@@ -137,7 +155,80 @@ def split_glow(rgb, a, grip_x, glow_hue):
     # The mask's colour: the painted value lifted, so a multiply by the soul colour reads as light.
     m = np.clip(0.55 + val * 0.6, 0, 1)
     glow_rgb = np.stack([m, m, m], -1)
-    return base, glow_rgb, a * g
+    P = GLOW_PAD
+    mask, edge = light_edges(np.pad(g, P), np.pad(a, P), grip_x + P)
+    glow_rgb = np.pad(glow_rgb * (a > 0.3)[..., None], ((P, P), (P, P), (0, 0)))
+    return base, np.maximum(glow_rgb, np.maximum(edge, 0.82)[..., None]), mask
+
+
+def pad_glow(rgb, a, pivot):
+    return rgb, a, (pivot[0] + GLOW_PAD, pivot[1] + GLOW_PAD)
+
+
+def grade(rgb, a):
+    """The coat toward the reference's near-black: browns lose their warmth and drop in value, the crimson, the bone and
+    the brass highlights stay, and the shapes the 6× reduction averaged away get their edges back (unsharp)."""
+    pm = np.stack([ndi.gaussian_filter(rgb[..., c] * a, 1.3) for c in range(3)], -1) / np.maximum(ndi.gaussian_filter(a, 1.3), 1e-3)[..., None]
+    rgb = np.clip(rgb + (rgb - pm) * 0.6, 0, 1)
+    hue, sat, val = hsv(rgb)
+    red = smoothstep(0.5, 0.72, sat) * (((hue >= 338) | (hue < 13)).astype(np.float32)) * smoothstep(0.2, 0.36, val)
+    bright = smoothstep(0.5, 0.72, val)
+    cloth = np.clip(1 - red - bright, 0, 1)[..., None]
+    lum = (0.3 * rgb[..., 0] + 0.55 * rgb[..., 1] + 0.15 * rgb[..., 2])[..., None]
+    dark = np.power(np.clip(lum, 0, 1), 1.18) * np.array([0.92, 0.84, 1.06]) * 0.95 + (rgb - lum) * 0.42
+    out = rgb * (1 - cloth) + dark * cloth
+    hot = np.clip(rgb * np.array([1.16, 0.86, 0.96]) + np.array([0.05, 0, 0]), 0, 1)
+    out = out * (1 - red[..., None]) + hot * red[..., None]
+    return np.clip(out, 0, 1)
+
+
+def bone(rgb, a, eye):
+    """The skull back to ivory: Astra's red bloom from the socket covers most of the face, which at game size left a red
+    smudge where the mask should be the brightest thing on him. The socket itself stays red (the runtime lights it)."""
+    h, w = a.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx, dy = (x - eye[0]), (y - eye[1])
+    face = np.exp(-(((dx - 0.5) / 7.5) ** 2 + ((dy - 5.0) / 11.0) ** 2) ** 2)
+    socket = np.exp(-(((dx - 0.4) / 3.0) ** 2 + (dy / 2.6) ** 2) ** 2)
+    # the green channel holds the bone's modelling (the bloom is red): teeth, cheek and nose keep their darks
+    g = rgb[..., 1]
+    k = (face * smoothstep(0.12, 0.3, g))[..., None]
+    ivory = np.clip((0.1 + 1.12 * smoothstep(0.1, 0.85, g))[..., None] * np.array([1.0, 0.92, 0.78]), 0, 1)
+    out = rgb * (1 - k) + ivory * k
+    return out * (1 - socket[..., None]) + np.array([0.3, 0.02, 0.03]) * socket[..., None]
+
+
+def crest(rgb, a):
+    """The painted hood is flat on top, which reads as a hat's brim at game size: raise it into a peak over the brow
+    (the paint above the eye line stretched up, most at the front)."""
+    h, w = a.shape
+    up = 40
+    pm = np.pad(premul(rgb, a), ((up, 0), (0, 0), (0, 0)))
+    y, x = np.mgrid[0:h + up, 0:w].astype(np.float32)
+    u = np.clip((x - 170) / (505 - 170), 0, 1)
+    bump = 34 * np.clip(np.sin(np.pi * u ** 1.35), 0, 1) ** 0.9
+    top, base = 85 + up, 165 + up
+    # each column's top edge moves from `top` to `top - bump`; the eye line and below stay
+    src = np.where(y < base, base - (base - y) * (base - top) / (base - top + bump), y)
+    out = np.stack([ndi.map_coordinates(pm[..., c], [src, x], order=1) for c in range(4)], -1)
+    r2, a2 = unpremul(out)
+    return r2, a2, up
+
+
+def light_edges(g, a, grip_x):
+    """A blade's glow mask: its painted emissive pixels, plus a lit edge all along the blade past the housing and a soft
+    bloom outside it, so every form (the Maw's black jaws too) carries the lead soul's colour. Returns (mask, light)."""
+    h, w = a.shape
+    x = (np.arange(w) - grip_x) / max(1, w - grip_x)
+    along = smoothstep(0.2, 0.42, x)[None, :]
+    solid = (a > 0.5).astype(np.float32)
+    # the outer outline only (the gaps between teeth are lit by the bloom, not outlined tooth by tooth)
+    closed = ndi.binary_closing(np.pad(solid, 12) > 0, iterations=9)[12:-12, 12:-12]
+    depth = ndi.distance_transform_edt(np.pad(closed, 1))[1:-1, 1:-1]
+    edge = np.clip(3.2 - depth, 0, 1) * solid * (depth > 0)
+    bloom = ndi.gaussian_filter(np.maximum(g * a, edge) * along, 4.5) * 1.5
+    mask = np.maximum(np.maximum(g * a, edge * along * 0.95), np.clip(bloom, 0, 0.5) * along)
+    return mask, edge * along
 
 
 def red_glow(hue, sat, val):
@@ -150,7 +241,7 @@ class Atlas:
 
     def add(self, name, rgb, a, pivot, **meta):
         rgb, a, pivot = crop(rgb, a, pivot)
-        self.parts[name] = {'rgb': rgb, 'a': a, 'pivot': [round(pivot[0], 2), round(pivot[1], 2)], **meta}
+        self.parts[name] = {'rgb': rgb, 'a': a, 'pivot': [round(float(pivot[0]), 2), round(float(pivot[1]), 2)], **meta}
 
     def pack(self, width=1024):
         names = sorted(self.parts, key=lambda n: -self.parts[n]['a'].shape[0])
@@ -172,6 +263,34 @@ class Atlas:
         return img, rects
 
 
+def slash_trail():
+    """The slash trail, in the blade's frame (the blade along +x, the trail behind it at negative angles): a crescent as
+    thick as SMEAR_THICK at the blade and nothing at its tail, a hot outer edge, and speed streaks along the arc in four
+    flat steps like the rest of the paint. Grey, so the runtime tints it with the lead soul."""
+    R = SMEAR_REACH * RIG['blade'] * MJM
+    n = int(R) + 6
+    y, x = np.mgrid[-n:n, -n:n].astype(np.float32)
+    r = np.hypot(x, y) / R
+    th = -np.arctan2(y, x)  # 0 at the blade, growing back along the trail
+    k = np.clip(th / SMEAR_SPAN, 0, 1)
+    inside = (th >= -0.02) & (th <= SMEAR_SPAN)
+    thick = SMEAR_THICK * (1 - k) ** 1.15
+    depth = (1 - r) / np.maximum(thick, 1e-3)  # 0 on the outer edge, 1 on the inner
+    rng = np.random.default_rng(7)
+    rows = 64
+    streak = ndi.gaussian_filter1d(rng.random(rows), 0.8)
+    streak = (streak - streak.min()) / (streak.max() - streak.min())
+    reach = 0.45 + 0.55 * ndi.gaussian_filter1d(rng.random(rows), 0.7)
+    row = np.clip(((1 - r) / SMEAR_THICK * rows).astype(int), 0, rows - 1)
+    body = (1 - np.clip(depth, 0, 1)) ** 0.75 * (0.45 + 0.55 * streak[row])
+    fade = np.clip((reach[row] - k) / 0.3, 0, 1)
+    rim = np.clip(1 - np.abs(r - 0.985) * R / 3.0, 0, 1) * (1 - k) ** 0.5
+    v = np.maximum(body * fade, rim) * inside * (r <= 1.0) * (depth <= 1.0) * (1 - 0.75 * k)
+    v = np.round(v * 5) / 5 * 0.85 + v * 0.15
+    light = np.clip(0.55 + 0.6 * v, 0, 1)
+    return np.stack([light] * 3, -1), np.clip(v * 1.7, 0, 1), (n, n)
+
+
 def body_parts(src, atlas):
     meta = json.load(open(os.path.join(src, 'parts.json')))
     parts = meta['parts']
@@ -191,6 +310,20 @@ def body_parts(src, atlas):
     out = {'K': K, 'footH': round(foot_h, 4), 'lift': round(foot_h - RIG['sole'], 4), 'height': round(RIG['thigh'] + RIG['shin'] + foot_h + body_top, 4)}
     rel = lambda p: [round(p[0] * K, 4), round(p[1] * K, 4)]
     out['joints'] = {k: rel(POSE[k]) for k in ('hipN', 'hipF', 'coat', 'shoulderN', 'shoulderF')}
+    if 'body' in parts:
+        # the hood and skull leave the body
+        rgb, a = img['body']
+        m = Image.new('L', (a.shape[1], a.shape[0]), 0)
+        ImageDraw.Draw(m).polygon(HOOD, fill=255)
+        m = np.asarray(m, np.float32) / 255
+        b = parts['body']
+        sx, sy = sc('body')
+        hr, ha, up = crest(rgb, a * m)
+        img['hood'] = (hr, ha)
+        img['body'] = (rgb, a * (1 - m))
+        out['joints']['neck'] = rel(((NECK[0] - b['pivot'][0]) * sx, (NECK[1] - b['pivot'][1]) * sy))
+        ex, ey = b.pop('eye')
+        parts['hood'] = {'pivot': [NECK[0], NECK[1] + up], 'z': 29, 'side': 'center', 'scale': [sx * HOOD_SCALE, sy * HOOD_SCALE], 'eye': [ex, ey + up]}
     for n, p in parts.items():
         if n in ('blade', 'smear'):
             continue
@@ -198,6 +331,11 @@ def body_parts(src, atlas):
         sx, sy = sc(n)
         f = K * MJM
         r2, a2, (kx, ky) = resample(rgb, a, sx * f, sy * f)
+        r2 = grade(r2, a2)
+        if n == 'hood':
+            r2 = bone(r2, a2, (p['eye'][0] * kx, p['eye'][1] * ky))
+        if p['side'] == 'far' and n != 'lining':
+            r2 = r2 * np.array(FAR_LIGHT, np.float32)
         piv = (p['pivot'][0] * kx, p['pivot'][1] * ky)
         extra = {'z': p['z'], 'side': p['side']}
         if 'axis' in p:
@@ -228,24 +366,12 @@ def body_parts(src, atlas):
         piv = (w - piv_x, h - piv_y)
         base, grgb, ga = split_glow(r2, a2, piv[0] + 0.02 * MJM, red_glow)
         atlas.add('sword', base, a2, piv, z=p['z'], kind='blade')
-        atlas.add('swordGlow', grgb, ga, piv, kind='glow')
-        if 'smear' in parts:
-            # The smear is painted at the hand for blade rotation 151° at reach 0.72 (pose.py slash-01b-smear): in the
-            # turned blade's frame it is the art rotated +29° about the hand, scaled with the blade's length.
-            q = parts['smear']
-            srgb, sa = img['smear']
-            # Sized so its outer edge sits just past the blade's tip (SMEAR_REACH of the rig's blade from the hand).
-            ys, xs = np.nonzero(sa > 0.3)
-            r_px = np.hypot(xs - q['pivot'][0], ys - q['pivot'][1]).max()
-            f = SMEAR_REACH * RIG['blade'] * MJM / r_px
-            sr, sa2, (qx, qy) = resample(srgb, sa, f, f * BLADE_THICK)
-            sp = (q['pivot'][0] * qx, q['pivot'][1] * qy)
-            sr, sa2, sp = rotate(sr, sa2, 180 - 151, sp)
-            atlas.add('smear', sr, sa2, sp, z=q['z'], kind='smear')
+        atlas.add('swordGlow', *pad_glow(grgb, ga, piv), kind='glow')
+        atlas.add('smear', *slash_trail(), kind='smear')
     return out
 
 
-# The MJ forms (tools/ripcord-art/hero.py `swords`): file, grip, tip x, length, glow test, thickness.
+# The MJ forms: file, grip, tip x, length, glow test, thickness.
 def form_glow(kind):
     def f(hue, sat, val):
         if kind == 'maw':
@@ -278,7 +404,7 @@ def form_parts(cut, atlas):
         piv = (grip[0] * kx, grip[1] * ky)
         base, grgb, ga = split_glow(r2, a2, piv[0] + 0.05 * MJM, form_glow(kind))
         atlas.add(name, base, a2, piv, kind='blade')
-        atlas.add(name + 'Glow', grgb, ga, piv, kind='glow')
+        atlas.add(name + 'Glow', *pad_glow(grgb, ga, piv), kind='glow')
 
 
 def main():

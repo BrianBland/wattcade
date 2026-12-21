@@ -91,7 +91,7 @@ describe('districts', () => {
 
   // v6 red policy (the rider: "pops of color like red would also really help"): backdrops may carry warm reds
   // (lanterns, molten metal, signs, embers), a step warmer or darker than the hero's. Bright saturated pure red, the
-  // hero's lining and eyes (rig/art/hero.json #c81c32 #f2404e #ff2a1a), stays his, blood's and danger's: hue 345..9,
+  // hero's lining and eyes (#c81c32 #f2404e #ff2a1a), stays his, blood's and danger's: hue 345..9,
   // saturation >= 0.6, value >= 0.74 (hires.py HERO_RED measures the plates with the same rule).
   const hsv = (c: string) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);

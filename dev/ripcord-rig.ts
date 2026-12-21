@@ -407,7 +407,7 @@ declare global {
     __rigFrame?: (t: number) => void;
   }
 }
-await heroReady(U);
+await heroReady();
 window.__rigFrame = (t) => frame(t);
 if (manual) {
   window.__advance = (ms) => {

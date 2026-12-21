@@ -51,7 +51,7 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
 **Red policy (v6, the rider: "pops of color like red would also really help")**: backdrops carry warm reds again
 (lanterns, molten metal, signs, embers) a step warmer or darker than the hero's; bright saturated pure red stays the
-hero's, blood's and danger's. The hero's reds (rig/art/hero.json lining #c81c32/#f2404e, eyes #ff2a1a) are hue
+hero's, blood's and danger's. The hero's reds (lining #c81c32/#f2404e, eyes #ff2a1a) are hue
 345..9, saturation >= 0.6, value >= 0.74 (`HERO_RED` in hires.py, `heroRed` in paint.test.ts): no look colour and
 no plate (the Heart included, at a 0.2 % allowance) may carry them. hires.py `warm_red` nudges plate reds +3 deg
 and compresses the value of whatever is still in that band over 0.68 (the Heart: the value step only, `'dim'`).

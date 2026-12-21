@@ -322,7 +322,7 @@ if (BENCH) {
     await img.decode().catch(() => undefined);
     benchImgs.push(img);
   }
-  await heroReady(U);
+  await heroReady();
 }
 function benchFrame(t: number) {
   const SW = stage.width,

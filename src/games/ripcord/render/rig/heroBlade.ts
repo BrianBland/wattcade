@@ -1,12 +1,12 @@
-// RIPCORD v4 soul-glow blade (owner: Blade). The hand's form picks the sword the hero carries (the canon cleaver at
+// RIPCORD v4 soul-glow blade (owner: Blade). The hand's form picks the sword the hero carries (the cleaver at
 // rest; Maw jaws, the Blood saw, the Volt lance, the Siren hammer; a compound takes one parent's body and both parents'
-// effects) and its glow souls colour the blade's emissive parts (the atlas `glow` marker ramp): you read the active
+// effects) and its glow souls colour the blade's emissive parts (the painted glow masks): you read the active
 // soul from the sword, not the HUD. A form change plays a transform beat: the old blade burns white from hilt to tip,
-// shudders, swaps with a burst of the new colours and cools into its glow. Renderer-only maths on the rig's pixel
-// buffer (no canvas): heroDraw calls `recolour` after compositing and `overlay` for the form's idle effects.
-import heroMeta from './art/hero.json';
-import type { SwordPart } from './heroAtlas';
+// shudders, swaps with a burst of the new colours and cools into its glow. Timing and state only:
+// heroMj.ts paints the glow from it, and heroDraw calls `overlay` for the form's idle effects.
 
+/** The painted sword bodies (hero-mj.json parts; the Maw's jaws closed, opening, biting). */
+export type SwordPart = 'sword' | 'swordMaw0' | 'swordMaw1' | 'swordMaw2' | 'swordBlood' | 'swordVolt' | 'swordSiren';
 export type Soul = 'Maw' | 'Blood' | 'Volt' | 'Siren';
 export type Compound = 'Frenzy' | 'Grinder' | 'Banshee' | 'Feedback';
 export type Rune = Soul | Compound;
@@ -79,19 +79,13 @@ const TICK_S = 0.12;
 /** The Maw's idle chomp: every CHOMP_S the jaws open, then snap shut. */
 const CHOMP_S = 2.4;
 
-const pack = (r: number, g: number, b: number) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+/** A colour packed as one number for the pixel FX. */
+export const pack = (r: number, g: number, b: number) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 const mixRGB = (a: RGB, b: RGB, k: number): [number, number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-const hexRGB = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 /** A soul's four glow tones, dark to hot (the marker ramp's bands map onto them). */
 export function glowRamp(c: RGB): [RGB, RGB, RGB, RGB] {
   return [mixRGB([0, 0, 0], c, 0.42), mixRGB([0, 0, 0], c, 0.72), c, mixRGB(c, [255, 255, 255], 0.6)];
 }
-const ramps = heroMeta.ramps as Record<string, string[]>;
-const STEEL = ramps.steel.map(hexRGB);
-const WHITE: RGB = [255, 250, 236];
-/** Packed colour → glow band (0..3) for the atlas's glow marker ramp. */
-const GLOW_BAND = new Map<number, number>(ramps.glow.map((h, b) => [pack(...hexRGB(h)), b] as [number, number]));
-const STEEL_BAND = new Map<number, number>(ramps.steel.map((h, b) => [pack(...hexRGB(h)), b] as [number, number]));
 const RAMP_CACHE = new Map<string, [RGB, RGB, RGB, RGB]>();
 const rampOf = (s: Soul) => {
   let r = RAMP_CACHE.get(s);
@@ -103,11 +97,6 @@ const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
-
-/** The id heroDraw gives glowing sword pixels (outlined in the soul's deep colour, never rim-lit). */
-export const GLOW_ID = 9;
-/** The id of the form's overlay pixels (arcs, rings): bright, no outline. */
-export const BLADE_FX_ID = 201;
 
 /** Frame-to-frame state of the blade: which form it shows, the transform beat, the glow's ease. Clock = the rig's
  *  shown time (stops in hitstop). */
@@ -202,80 +191,12 @@ export class BladeAnim {
   }
 
   /**
-   * Paint the glow: every sword pixel (id `swordId`) in the glow marker ramp takes its soul's tone (a compound
-   * alternates parents by segment), a shimmer runs toward the tip, a burn pushes it white, the deck's tease tints it,
-   * a tick lights one segment; with nothing glowing it is bare steel. Glowing pixels get `GLOW_ID`. The bright steel
-   * bevel also takes the tease, so a resting blade still answers the reels.
-   */
-  recolour(
-    buf: Uint32Array,
-    ids: Uint8Array,
-    W: number,
-    H: number,
-    swordId: number,
-    grip: readonly [number, number],
-    angle: number,
-    L: number,
-    now: number,
-    tease: { c: RGB; k: number } | null,
-  ) {
-    const ca = Math.cos(angle),
-      sa = Math.sin(angle);
-    const burn = this.burn(now);
-    const glow = this.glow;
-    const k = this.k;
-    const tk = tease ? Math.max(0, Math.min(1, tease.k)) : 0;
-    const tickSeg = this.tickAt >= 0 && now - this.tickAt < TICK_S ? this.tickN % SEGS : -1;
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        const i = y * W + x;
-        if (ids[i] !== swordId) continue;
-        const c = buf[i];
-        let band = GLOW_BAND.get(c);
-        const steel = band === undefined ? STEEL_BAND.get(c) : undefined;
-        if (band === undefined && (steel === undefined || steel < 2 || tk <= 0)) continue;
-        const along = Math.max(0, ((x - grip[0]) * ca + (y - grip[1]) * sa) / L);
-        if (band === undefined) {
-          // A bright steel bevel leans toward the tease colour.
-          const t = mixRGB(STEEL[steel!], tease!.c, tk * 0.55);
-          buf[i] = pack(t[0] | 0, t[1] | 0, t[2] | 0);
-          continue;
-        }
-        const seg = Math.min(SEGS - 1, Math.floor(along * SEGS));
-        // The shimmer: a band of light travelling toward the tip.
-        const ph = along * 5 - now * 4.5;
-        if (k > 0.5 && ph - Math.floor(ph) < 0.16) band = Math.min(3, band + 1);
-        let rgb: [number, number, number];
-        const soul = glow.length ? glow[glow.length > 1 ? seg & 1 : 0] : null;
-        rgb = [...STEEL[band]] as [number, number, number];
-        if (soul) rgb = mixRGB(rgb, rampOf(soul)[band], k);
-        if (tk > 0) rgb = mixRGB(rgb, glowRamp(tease!.c)[band], tk * 0.8);
-        if (burn > 0) {
-          // The burn wipes from the hilt toward the tip and back out.
-          const front = Math.min(1, burn * 1.6) - along;
-          if (front > 0) rgb = mixRGB(rgb, WHITE, Math.min(1, front * 3) * burn);
-        }
-        if (seg === tickSeg) rgb = mixRGB(rgb, WHITE, 0.75);
-        buf[i] = pack(rgb[0] | 0, rgb[1] | 0, rgb[2] | 0);
-        if (k > 0.3 || burn > 0.2 || tk > 0.3) ids[i] = GLOW_ID;
-      }
-  }
-
-  /** The outline colour round glowing pixels: the lead soul's deep tone (or the tease's, or white-hot in a burn). */
-  outline(now: number, tease: { c: RGB; k: number } | null): number {
-    const burn = this.burn(now);
-    const base: RGB = tease && tease.k > 0.3 ? tease.c : this.glow.length ? SOUL_RGB[this.glow[0]] : STEEL[2];
-    const c = mixRGB(mixRGB([0, 0, 0], base, 0.5), WHITE, burn * 0.5);
-    return pack(c[0] | 0, c[1] | 0, c[2] | 0);
-  }
-
-  /**
    * The form's idle effects on the blade, in rig buffer px (`plot`): Volt arcs crackling along it, Siren rings off the
    * tip (forward arcs only, like sound), Blood drips (returned as world drops for the spark pool). Compounds play both
    * parents'. `motion` 0 keeps them still (no crackle, rings drawn faint and static).
    */
   overlay(
-    plot: (x: number, y: number, c: number, id: number) => void,
+    plot: (x: number, y: number, c: number) => void,
     grip: readonly [number, number],
     angle: number,
     L: number,
@@ -308,7 +229,7 @@ export class BladeAnim {
             const a = a0 + ((a1 - a0) * j) / steps;
             const off = j === steps ? 0 : (hash(seed * 9.3 + n * 13 + j) - 0.5) * 7;
             const [qx, qy] = at(a, off);
-            line(plot, px, py, qx, qy, j % 2 ? colourOf(soul, 3) : colourOf(soul, 2), BLADE_FX_ID);
+            line(plot, px, py, qx, qy, j % 2 ? colourOf(soul, 3) : colourOf(soul, 2));
             px = qx;
             py = qy;
           }
@@ -324,7 +245,7 @@ export class BladeAnim {
         const n = Math.ceil(R * spread * 2);
         for (let j = 0; j <= n; j++) {
           const th = angle - spread + (2 * spread * j) / n;
-          plot(Math.round(tx + Math.cos(th) * R), Math.round(ty + Math.sin(th) * R), c, BLADE_FX_ID);
+          plot(Math.round(tx + Math.cos(th) * R), Math.round(ty + Math.sin(th) * R), c);
         }
       } else if (fx === 'drip') {
         if (motion > 0 && hash(Math.floor(now / 0.11)) < 0.55) drop(0.3 + hash(Math.floor(now / 0.11) + 7) * 0.65);
@@ -333,7 +254,7 @@ export class BladeAnim {
   }
 }
 
-function line(plot: (x: number, y: number, c: number, id: number) => void, x0: number, y0: number, x1: number, y1: number, c: number, id: number) {
+function line(plot: (x: number, y: number, c: number) => void, x0: number, y0: number, x1: number, y1: number, c: number) {
   const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-  for (let i = 0; i <= n; i++) plot(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), c, id);
+  for (let i = 0; i <= n; i++) plot(Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), c);
 }

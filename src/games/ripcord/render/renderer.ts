@@ -108,7 +108,7 @@ export class Renderer implements GameRenderer {
       h = this.canvas.clientHeight || 820;
     // (at the sprite layer's density: PX fine px per stage px)
     const u = baseU(this.camView(layout(w, h, this.insets), w, h)) * PX;
-    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(heroU(u)), this.rite.ready()]);
+    await Promise.all([this.painter?.ready(), loadFoeArt(), heroReady(), this.rite.ready()]);
   }
   /** The first frame's district plates (the painter loads them per district; a ride usually starts on the roofs). */
   async prepare(snapshot: unknown) {

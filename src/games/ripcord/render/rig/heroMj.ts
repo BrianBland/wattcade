@@ -1,10 +1,10 @@
-// RIPCORD v7 painted hero (owner: Blade; behind `?hero=mj`, off by default). Astra's painted side-view parts
+// RIPCORD painted hero (owner: Blade). Astra's painted side-view parts
 // (tools/ripcord-art/hero_mj.py → art/hero-mj.webp + hero-mj.json) posed from the game's own skeleton (heroPose.ts):
 // the legs are the skeleton's legs, the body hangs from its hip at its lean, the arms solve from the painted shoulders
 // to its hands, the cleaver sits at its grip, the coat follows the secondary sim's rope. Composited in full colour on
 // an offscreen canvas at the screen's density (≤ 2× the fine layer), then a warm rim on the lit edge, the struck flash
-// and the hanged silhouette, all as canvas compositing (no per-pixel JS). heroDraw.ts calls this instead of its pixel
-// buffer when `rigOptions.look === 'mj'`; everything else (pose, impacts, sparks, puffs) is shared.
+// and the hanged silhouette, all as canvas compositing (no per-pixel JS). heroDraw.ts owns the rest (pose, impacts,
+// sparks, puffs, the pixel FX layers).
 import { RIG, ik, type Skeleton } from './heroPose';
 import type { BladeAnim, Soul } from './heroBlade';
 import { SOUL_RGB } from './heroBlade';
@@ -17,18 +17,8 @@ type Pt = readonly [number, number];
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-/** Which hero the rig draws: the canon pixel sprite or the painted MJ parts. */
-export type HeroLook = 'canon' | 'mj';
-/** `?hero=mj` turns the painted hero on (and remembers it), `?hero=canon` turns it off; otherwise the stored choice. */
-export function heroLookFrom(search: string, stored: string | null): { look: HeroLook; store: string | null | undefined } {
-  const q = new URLSearchParams(search).get('hero');
-  if (q === 'mj') return { look: 'mj', store: 'mj' };
-  if (q === 'canon' || q === 'old' || q === 'pixel') return { look: 'canon', store: null };
-  return { look: stored === 'mj' ? 'mj' : 'canon', store: undefined };
-}
-export const HERO_LOOK_KEY = 'ripcord.hero';
 /** The painted hero is drawn this much larger than the rig about his feet: Astra's figure is long-legged with a small
- *  head (0.95 u to the hood's peak against the canon sprite's ~1.13 u with its oversized hood), and the brief's ~105
+ *  head (0.95 u to the hood's peak where the rig's poses were drawn for ~1.13 u), and the brief's ~105
  *  CSS px read at 1/6 play height needs the bigger figure. */
 export const MJ_SCALE = 1.22;
 
@@ -38,7 +28,7 @@ export type MjMeta = {
   lift: number;
   footH: number;
   height: number;
-  joints: Record<'hipN' | 'hipF' | 'coat' | 'shoulderN' | 'shoulderF', number[]>;
+  joints: Record<'hipN' | 'hipF' | 'coat' | 'shoulderN' | 'shoulderF' | 'neck', number[]>;
   parts: Record<string, PartMeta>;
 };
 export const MJ = meta as unknown as MjMeta;
@@ -50,6 +40,15 @@ const FORE = 110 * K_CELL;
 /** How far an arm may stretch past its painted reach to keep the fist on the grip. */
 const ARM_STRETCH = 1.18;
 
+/** The head's angle for a skeleton (rad, world): level with what's ahead, never further off the body than the collar
+ *  can cover. `sway` is the secondary sim's lag. */
+export function headAngle(sk: Pick<Skeleton, 'torsoRot' | 'headRot'>, sway: number): number {
+  const lean = sk.torsoRot;
+  return lean + clamp(sk.headRot - lean + sway - HEAD_LEVEL * lean, -HEAD_MAX, HEAD_MAX);
+}
+const HEAD_LEVEL = 0.6;
+const HEAD_MAX = 0.55;
+
 /** One posed draw: part `name` with its pivot at (x, y) in rig units (y down), rotated `rot`, scaled (sx, sy). */
 export type Draw = { name: string; x: number; y: number; rot: number; sx: number; sy: number; z: number };
 export type MjExtra = {
@@ -58,6 +57,8 @@ export type MjExtra = {
   lining: number;
   swordA: number;
   sword: string;
+  /** The hood's lag (rad, the secondary sim's). */
+  hood?: number;
   /** Smear part: drawn with the blade's transform, mirrored for a counter-clockwise swing; 0 = none. */
   smear: number;
   smearDir: number;
@@ -126,6 +127,10 @@ export function mjPose(sk: Skeleton, ex: MjExtra): Draw[] {
     out.push({ name: `${side}_foot`, x: a[0], y: a[1], rot: footRot, sx: 1, sy: 1, z: z0 + 2 });
   }
   out.push({ name: 'body', x: body[0], y: body[1], rot: lean, sx: 1, sy: 1, z: 30 });
+  // Hood and skull: hung from the neck behind the collar. He keeps his eyes on what's ahead: the head gives back most of
+  // the body's lean, and takes the pose's own nod.
+  const neck = J('neck');
+  out.push({ name: 'hood', x: neck[0], y: neck[1], rot: headAngle(sk, ex.hood ?? 0), sx: 1, sy: 1, z: 29 });
   // Coat: the outer tail and the crimson lining hang from the waist and turn with the rope (clamped to what the
   // painting can take before its waist tears from the belt).
   const coat = J('coat');
@@ -251,6 +256,64 @@ function tintedGlow(name: string, cols: readonly RGB[]): Canvas | null {
   return c;
 }
 
+/** The slash trail in the lead soul's colour (a compound runs from one parent's to the other's), or pale steel. */
+const STEEL_TRAIL: RGB = [226, 222, 214];
+function tintedSmear(cols: readonly RGB[]): Canvas | null {
+  const p = MJ.parts.smear;
+  if (!p || !img) return null;
+  const list = cols.length ? cols : [STEEL_TRAIL];
+  const key = 'smear|' + list.map((c) => c.join(',')).join('|');
+  let c = tinted.get(key);
+  if (c) return c;
+  const [x, y, w, h] = p.rect;
+  c = canvas(w, h);
+  const g = c.getContext('2d') as Ctx;
+  g.drawImage(img, x, y, w, h, 0, 0, w, h);
+  g.globalCompositeOperation = 'multiply';
+  const gr = g.createRadialGradient(p.pivot[0], p.pivot[1], h * 0.3, p.pivot[0], p.pivot[1], h);
+  // the hot outer edge stays near white, the body takes the soul (a compound: its second parent on the inside)
+  const a = list[0],
+    b = list[list.length - 1];
+  const hot = a.map((v) => Math.round(v + (255 - v) * 0.75));
+  gr.addColorStop(0, `rgb(${b.join(',')})`);
+  gr.addColorStop(0.55, `rgb(${b.join(',')})`);
+  gr.addColorStop(0.72, `rgb(${a.join(',')})`);
+  gr.addColorStop(0.95, `rgb(${a.join(',')})`);
+  gr.addColorStop(0.975, `rgb(${hot.join(',')})`);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(img, x, y, w, h, 0, 0, w, h);
+  if (tinted.size > 24) tinted.delete(tinted.keys().next().value!);
+  tinted.set(key, c);
+  return c;
+}
+
+/** His eye's light: a small crimson bloom over the socket, painted once. */
+let eyeC: Canvas | null = null;
+function eyeGlow(): Canvas {
+  if (eyeC) return eyeC;
+  const n = 64;
+  eyeC = canvas(n, n);
+  const g = eyeC.getContext('2d') as Ctx;
+  const gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  gr.addColorStop(0, 'rgba(255,120,90,1)');
+  gr.addColorStop(0.2, 'rgba(255,40,32,0.75)');
+  gr.addColorStop(0.5, 'rgba(255,16,24,0.16)');
+  gr.addColorStop(1, 'rgba(255,0,20,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, n, n);
+  return eyeC;
+}
+/** The eye in H device px for a skeleton. */
+function eyeAt(sk: Skeleton, sway: number, R: number, X0: number, Y0: number): [number, number] | null {
+  const eye = MJ.parts.hood?.eye;
+  if (!eye) return null;
+  const n = rot(MJ.joints.neck, sk.torsoRot),
+    e = rot(eye, headAngle(sk, sway));
+  return [(sk.hip[0] + n[0] + e[0]) * R - X0, (sk.hip[1] - MJ.lift + n[1] + e[1]) * R - Y0];
+}
+
 export type MjDraw = {
   sk: Skeleton;
   extra: MjExtra;
@@ -278,6 +341,8 @@ export type MjDraw = {
 /** What the last frame left in H (for the Afterimage stamp and the blit). */
 export const mjLast = { w: 0, h: 0, X0: 0, Y0: 0, S: 2, ok: false };
 
+/** Radius of the eye's bloom (rig units). */
+const EYE_R = 0.05;
 const HURT_RED = 'rgb(255,46,58)';
 const HURT_EDGE = 'rgb(178,14,38)';
 
@@ -342,7 +407,15 @@ export function composeMj(d: MjDraw, S: number): boolean {
         g.rect(0, 0, w, Math.max(0, -Y0));
         g.clip();
       }
-      put(dr, 'smear', d.extra.smear);
+      const lit = tintedSmear(d.blade.k > 0.3 ? (d.blade.glow as readonly Soul[]).map((q) => SOUL_RGB[q]) : []);
+      const sp = MJ.parts.smear;
+      if (lit) {
+        const c = Math.cos(dr.rot),
+          s = Math.sin(dr.rot);
+        g.setTransform(c * k, s * k, -s * dr.sy * k, c * dr.sy * k, dr.x * R - X0, dr.y * R - Y0);
+        g.globalAlpha = d.extra.smear;
+        g.drawImage(lit, -sp.pivot[0], -sp.pivot[1]);
+      }
       g.restore();
       continue;
     }
@@ -351,7 +424,7 @@ export function composeMj(d: MjDraw, S: number): boolean {
         g.setTransform(1, 0, 0, 1, 0, 0);
         d.layers.smear(g, R, X0, Y0);
       }
-      // (a grounded blade never shows through the platform: cut a fine px below the floor, as the canon does)
+      // (a grounded blade never shows through the platform: cut a fine px below the floor)
       g.save();
       if (d.grounded) {
         g.setTransform(1, 0, 0, 1, 0, 0);
@@ -392,6 +465,15 @@ export function composeMj(d: MjDraw, S: number): boolean {
     bg.globalAlpha = 1;
     rimPass(box, d.rim, d.light, S);
     if (d.hurt > 0) hurtPass(box, d.hurt, d.flash, S);
+  }
+  const ey = eyeAt(d.sk, d.extra.hood ?? 0, R, X0, Y0);
+  if (ey) {
+    const r = EYE_R * R;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 1;
+    g.drawImage(eyeGlow(), ey[0] - r, ey[1] - r, 2 * r, 2 * r);
+    g.globalCompositeOperation = 'source-over';
   }
   if (d.dark > 0) darkPass(w, h, d.dark, d.sk, R, X0, Y0);
   Object.assign(mjLast, { w, h, X0, Y0, S, ok: true });
@@ -575,14 +657,11 @@ function darkPass(w: number, h: number, kk: number, sk: Skeleton, R: number, X0:
   g.fillRect(0, 0, w, h);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
-  const eye = MJ.parts.body?.eye;
-  if (eye) {
-    const r = rot(eye, sk.torsoRot);
-    const ex = (sk.hip[0] + r[0]) * R - X0,
-      ey = (sk.hip[1] - MJ.lift + r[1]) * R - Y0;
+  const ey = eyeAt(sk, 0, R, X0, Y0);
+  if (ey) {
     g.fillStyle = `rgba(255,58,36,${0.6 + 0.4 * a})`;
     g.beginPath();
-    g.arc(ex, ey, Math.max(1.5, 0.011 * R), 0, Math.PI * 2);
+    g.arc(ey[0], ey[1], Math.max(1.5, 0.011 * R), 0, Math.PI * 2);
     g.fill();
   }
 }

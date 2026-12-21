@@ -1,11 +1,10 @@
-// The painted hero (`?hero=mj`, render/rig/heroMj.ts + tools/ripcord-art/hero_mj.py): the flag parses, the shipped
-// atlas agrees with the rig, and every move and strike poses the painted parts with finite transforms, the boots on
+// The painted hero (render/rig/heroMj.ts + tools/ripcord-art/hero_mj.py): the shipped atlas agrees with the rig, and every move and strike poses the painted parts with finite transforms, the boots on
 // the floor when planted, the sword fist on the grip and the limbs fitted to their bones.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RIG, heroSkeleton, type Skeleton } from '../render/rig/heroPose';
-import { MJ, drawBounds, heroLookFrom, mjDensity, mjPose, type Draw, type MjExtra } from '../render/rig/heroMj';
+import { MJ, drawBounds, headAngle, mjDensity, mjPose, type Draw, type MjExtra } from '../render/rig/heroMj';
 import { ANTICIPATION, FOLLOW, RECOVER, heroHold, heroPhase } from '../render/run/strikes';
 import type { HeroPose, Move, Strike, StrikeKind } from '../render/run/types';
 
@@ -30,13 +29,7 @@ function at(d: Draw, px: number, py: number): [number, number] {
   return [d.x + lx * Math.cos(d.rot) - ly * Math.sin(d.rot), d.y + lx * Math.sin(d.rot) + ly * Math.cos(d.rot)];
 }
 
-describe('painted hero flag', () => {
-  it('?hero=mj turns it on and remembers it, ?hero=canon turns it off, otherwise the stored choice (canon by default)', () => {
-    expect(heroLookFrom('', null)).toEqual({ look: 'canon', store: undefined });
-    expect(heroLookFrom('?hero=mj', null)).toEqual({ look: 'mj', store: 'mj' });
-    expect(heroLookFrom('?x=1', 'mj')).toEqual({ look: 'mj', store: undefined });
-    expect(heroLookFrom('?hero=canon', 'mj')).toEqual({ look: 'canon', store: null });
-  });
+describe('painted hero density', () => {
   it('composites at the screen density in half steps, at most the atlas 2×', () => {
     expect(mjDensity(1)).toBe(1);
     expect(mjDensity(2)).toBe(2);
@@ -53,7 +46,7 @@ describe('painted hero atlas', () => {
     expect(b.subarray(0, 4).toString('ascii')).toBe('RIFF');
     expect(b.subarray(8, 12).toString('ascii')).toBe('WEBP');
     expect(b.length).toBeLessThanOrEqual(300 * 1024);
-    for (const n of ['body', 'tail', 'near_thigh', 'far_shin', 'near_foot', 'near_upper', 'far_fore', 'sword', 'swordGlow', 'swordMaw0', 'swordMaw1', 'swordMaw2', 'swordBlood', 'swordVolt', 'swordSiren'])
+    for (const n of ['body', 'hood', 'smear', 'tail', 'near_thigh', 'far_shin', 'near_foot', 'near_upper', 'far_fore', 'sword', 'swordGlow', 'swordMaw0', 'swordMaw1', 'swordMaw2', 'swordBlood', 'swordVolt', 'swordSiren'])
       expect(MJ.parts[n], n).toBeTruthy();
     for (const [n, p] of Object.entries(MJ.parts)) for (const v of [...p.rect, ...p.pivot]) expect(Number.isFinite(v), n).toBe(true);
   });
@@ -111,6 +104,22 @@ describe('painted hero pose', () => {
       }
     // (the planted-boot check is not vacuous)
     expect(planted).toBeGreaterThan(10);
+  });
+
+  it('keeps his head up: it gives back most of a lean, and never turns past the collar', () => {
+    let leaned = 0;
+    for (const move of MOVES)
+      for (let t = 0; t < 1.6; t += 0.1) {
+        const sk = heroSkeleton(pose(move, t), null);
+        const a = headAngle(sk, 0);
+        expect(Math.abs(a - sk.torsoRot), move).toBeLessThanOrEqual(0.55 + 1e-9);
+        if (sk.torsoRot > 0.3 && Math.abs(sk.headRot - sk.torsoRot) < 0.1) {
+          leaned++;
+          expect(a, move).toBeLessThan(sk.torsoRot);
+        }
+        expect(mjPose(sk, extra(sk)).find((d) => d.name === 'hood')!.rot).toBeCloseTo(a, 9);
+      }
+    expect(leaned).toBeGreaterThan(0);
   });
 
   it('draws the smear only during a swing, on the blade, mirrored for a back-swing', () => {

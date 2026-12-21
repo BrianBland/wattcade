@@ -1,4 +1,4 @@
-// RIPCORD v3 strike FX sprites (owner: Blade; shared with Bestiary). `art/fx.png` (tools/ripcord-art/hero.py, from
+// RIPCORD v3 strike FX sprites (owner: Blade; shared with Bestiary). `art/fx.png` (tools/ripcord-art/fx.py, from
 // the keyed Grok FX sheet) holds slashes, blood bursts, sparks, a star, dust, a landing ring and speed lines at
 // FX_MASTER px per world unit. `drawFx` rotates one at master, box-filters it down to the stage's `u`, cuts the alpha
 // hard (pixel-art edges, no blur) and blits it at whole art pixels; sprites are cached per (name, size, angle

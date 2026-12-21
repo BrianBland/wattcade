@@ -6,6 +6,8 @@ import { RipAudio } from './audio';
 import { JuiceCamera } from './juice';
 import { createFlashGuard } from './guard';
 import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
+import { drawV8Debug } from './v8Debug';
+import type { V8View } from '../sim/v8';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
@@ -377,6 +379,12 @@ export class Renderer implements GameRenderer {
     const spx = 1 / dpr;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
     overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
+    // v8 (ripcord.v8 on): the sim core's numbers as plain text until its HUD art lands.
+    const v8 = (state as { v8?: V8View }).v8;
+    if (v8) {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawV8Debug(g, v8, state.t, w);
+    }
     if (this.endAt) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const k = this.motion ? Math.min(1, (performance.now() - this.endAt) / 600) : 1;

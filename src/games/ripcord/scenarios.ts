@@ -194,4 +194,46 @@ const souls = [7, 11].map(
   }),
 );
 
-export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed, ...stakes, ...souls];
+// v8 (ripcord.v8, off by default; simOpts.v8 turns it on): Demand, Edge, Strain, marked heavies and gates paid in
+// distance. The no-press rider never strains (its trainer commands equal the plan: test/v8.test.ts); the demand rider
+// keeps the stage's suit; boost invests in one suit, holds Strain and pays the most gates; boost-slip lets the 4 s
+// auto-slip catch it. Gates are "paid/outer" counts; nobody hangs on cue.
+const V8 = [
+  { rider: 'none', autopilot: undefined },
+  { rider: 'demand', autopilot: 'demand' },
+  { rider: 'boost', autopilot: 'boost' },
+  { rider: 'boost-slip', autopilot: 'boost-slip' },
+] as const;
+const paid = (s: Summary) => Number(String(s.gates).split('/')[0]);
+const v8 = V8.map(
+  ({ rider, autopilot }): Scenario => ({
+    name: 'v8-32-' + rider,
+    script: 'follow-cue',
+    seed: 3,
+    minutes: 32,
+    simOpts: { minutes: 32, v8: true, ...(autopilot ? { autopilot } : {}) },
+    assert(s, _stats, run) {
+      const fail: string[] = [];
+      if (!run.isOver) fail.push('Ride did not end');
+      if (s.v8 !== 1) fail.push('v8 flag did not reach the sim');
+      if (s.burns) fail.push('Burned ' + s.burns + ' souls with Burns cut');
+      if (run.events.some((e) => e.type === 'ripcord-death' && e.data?.cause === 'health')) fail.push('Hanged by health on cue');
+      if (rider === 'none') {
+        // Its dealt hand never lands, so it cuts at the cold rate: heavies hold it their full time.
+        if (Number(s.strainS) || Number(s.strainKj) || Number(s.slips)) fail.push('Strained without a press: ' + s.strainS + ' s');
+        if (s.rerolls || s.sacrifices) fail.push('Spent a hand without rider input');
+      } else if (!Number(s.heaviesBroken)) fail.push(rider + ' broke no heavies');
+      else if (rider === 'demand') {
+        if (paid(s) < 3) fail.push('Demand paid only ' + s.gates);
+      } else {
+        if (Number(s.strainS) < 120) fail.push(rider + ' held Strain only ' + s.strainS + ' s');
+        if (Number(s.strainPeak) > 0.2 + 1e-9) fail.push('Strain peaked at ' + s.strainPeak);
+        if (rider === 'boost' && paid(s) < 4) fail.push('Boost paid only ' + s.gates);
+        if (rider === 'boost-slip' && !Number(s.slips)) fail.push('boost-slip never slipped');
+      }
+      return fail;
+    },
+  }),
+);
+
+export const scenarios: Scenario[] = [...riders, ...pilots, firstRide, ...directed, ...stakes, ...souls, ...v8];

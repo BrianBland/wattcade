@@ -74,7 +74,8 @@ it('replays every original scenario exactly', () => {
 }, 60_000);
 
 it('never changes trainer commands when the autopilot plays the hand', () => {
-  for (const scenario of scenarios.filter((s) => s.simOpts?.autopilot)) {
+  // (v8: Strain is the point of boosting, so only its demand pilot, which never strains, keeps the plan)
+  for (const scenario of scenarios.filter((s) => s.simOpts?.autopilot && (!s.simOpts.v8 || s.simOpts.autopilot === 'demand'))) {
     // The same ride without the autopilot (same length and seed).
     const { autopilot: _a, ...simOpts } = scenario.simOpts!;
     const plain = runHeadless({ game, ...scenario, simOpts });

@@ -17,6 +17,7 @@ import type { Effect, FxKind, KillEvent, Kind, Offer, OfferKind, Rune, Soul, Sta
 import type { Hand } from './build';
 import type { OathId } from './meta';
 import { affinity, createV8, isWork, workSeconds, type V8, type V8View } from './v8';
+import { arenaOf, type ArenaEvent, type ArenaPlan } from './arena';
 import { powerCurve } from '../../../progression/powerProfile';
 
 // Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
@@ -127,6 +128,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     gateFinale = num('v8GateFinale', 0.62, 0.3, 1, 0.01, "v8: the War Temple's gate (its heart) with every outer layer stripped"),
     gateCarry = num('v8GateCarry', 0.2, 0, 0.5, 0.01, 'v8: each outer layer the War Temple still carries widens its gate by this share'),
     gateMax = num('v8GateMax', 0.97, 0.5, 1, 0.01, 'v8: no gate asks more than this share of the free-run distance');
+  // v8 boss arenas (sim/arena.ts): the room's stages race inside it, so road gates skip them; the War Temple's plates
+  // stand for its heart.
+  const arenaStages = new Set(v8?.arenas.flatMap((a) => a.stages) ?? []);
+  const templeArena = v8?.arenas.find((a) => a.kind === 'temple') ?? null;
   // Stakes (sim/stakes.ts): health, the hanged death and one blind per district. Wards draw from
   // their own fork of the course seed, so the course and the trainer never move.
   const districtStages = (d: number) => course.stages.filter((s) => s.district === d);
@@ -148,8 +153,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       ? {
           toll: (p, kept) =>
             Math.round(
-              v8.runMps * workSeconds(course, p.district) * Math.min(gateMax(), p.last ? gateFinale() * (1 + gateCarry() * kept) : gateFlow()),
+              v8.runMps * workSeconds(course, p.district, arenaStages) * Math.min(gateMax(), p.last ? gateFinale() * (1 + gateCarry() * kept) : gateFlow()),
             ),
+          ...(templeArena ? { plates: templeArena.plates.map((p) => p.suit + ' plate') } : {}),
         }
       : undefined,
   );
@@ -217,9 +223,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     ban: oath === 'wolves' ? ['Blood'] : [],
   });
   let where = course.at(0);
-  /** v8: the wheel's two local teeth are the stage's Demand. */
-  const local = (stage: typeof where.stage) => (v8 ? { ...stage, faction: v8.demandOf(stage) ?? stage.faction } : stage);
-  build.enterStage(local(where.stage));
+  /** v8: the wheel's two local teeth are the stage's Demand (inside an arena, the plate suit lit at `at`). */
+  const local = (stage: typeof where.stage, at: number) => (v8 ? { ...stage, faction: v8.demandOf(stage, at) ?? stage.faction } : stage);
+  build.enterStage(local(where.stage, 0));
   if (oath === 'wolves') build.take('kennel');
   for (const id of strings(extra?.build)) build.take(id);
   /** The build a new run starts from (the oath's card, dev presets): `hang` restores it after `build.wipe()`. */
@@ -246,7 +252,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const workSpans = new Map<number, [number, number][]>();
   for (const s of course.stages)
     for (const g of s.segments)
-      if (isWork(g)) {
+      if (isWork(g) && !arenaStages.has(s.index)) {
         const list = workSpans.get(s.district) ?? [];
         list.push([s.start + g.at, s.start + g.at + g.len]);
         workSpans.set(s.district, list);
@@ -346,7 +352,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   });
   // Bosses and elites (sim/boss.ts) read the cue only. `simOpts.noBoss` stubs them for tests.
   const noBoss = (opts as { noBoss?: unknown } | undefined)?.noBoss === true;
-  const bossFight = createBoss(num, { story: stakes.layers > 0 });
+  const bossFight = createBoss(num, { story: stakes.layers > 0, arena: !!v8 });
   /** A blast landed: elites lose armor, an open Afterimage window strips the Archbishop ×2.5. */
   const bossHit = (power: number, base: number) => {
     if (noBoss) return;
@@ -357,7 +363,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const ready = () => available() && shadow >= 1;
   const canSwitch = () => !v8 && available() && captures.length > 0 && slots.some((s) => s !== captures[0]);
   /** v8: a banked wild (a capture) lands the Demand on the next off-suit reroll, free. */
-  const demandNow = () => v8?.demandOf(where.stage) ?? null;
+  const demandNow = () => v8?.demandOf(where.stage, t) ?? null;
   const wildFor = (index: number) => {
     const d = demandNow();
     return !!v8 && captures.length > 0 && !!d && affinity(slots[index], d) !== 'aligned';
@@ -692,8 +698,45 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     unlockAt = t + rollGap();
     quietUntil = Math.max(quietUntil, t + draftGap());
   }
+  /** v8: every plate of an arena broke (an elite's full reward); true off the flag or outside an arena. */
+  const platesWon = (stage: typeof where.stage) => {
+    const a = v8 ? arenaOf(v8.arenas, stage.index) : null;
+    return !a || v8!.arena.states(a.id).every((x) => x === 'broken');
+  };
+  /** v8: elite and mid-boss plates broken / resolved this ride (the summary). */
+  let elitePlates = 0,
+    elitePlatesMax = 0;
+  /** v8 arena: an elite or the mid boss dies at its finisher surge (earned, or the stage's end); its plates decide
+   *  the reward: all broken, the full one (elite tithes, its seal); otherwise the lesser (the kill alone). */
+  function slayElite(stage: typeof where.stage) {
+    const a = v8 && !noBoss ? arenaOf(v8.arenas, stage.index) : null;
+    if (!a || a.kind === 'temple') return;
+    for (const e of bossFight.slay(t, platesWon(stage))) bossEvent(e);
+  }
+  /** v8 arena events: a plate broken or missed, a Rite pinning the boss. */
+  function arenaEvent(e: ArenaEvent) {
+    const a: ArenaPlan = v8!.arenas[e.arena];
+    if (e.type === 'pin') {
+      say(e.recipe ? 'Next plate shattered' : 'Pinned', 1.8);
+      emit('pin', { arena: e.arena, recipe: e.recipe });
+      return;
+    }
+    const broken = e.type === 'plate-broken';
+    const suit = a.plates[e.n].suit;
+    if (a.kind === 'temple') stakes.plate(e.n, broken);
+    else {
+      elitePlatesMax++;
+      if (broken) elitePlates++;
+      const states = v8!.arena.states(a.id);
+      if (!noBoss) bossFight.armorTo(1 - states.filter((x) => x === 'broken').length / Math.max(1, states.length));
+    }
+    if (broken) effect('break', 0.81, 3, suit, undefined, { weight: 2 });
+    say(broken ? suit + ' plate broken' : suit + ' plate holds', 2);
+    emit('plate', { arena: e.arena, kind: a.kind, n: e.n, suit, broken, by: broken ? e.by : '' });
+  }
   /** Close a finish stage: pay the surge, arm the Rip and remember a cracked seal. */
   function finish(stage = where.stage) {
+    if (v8) slayElite(stage);
     const kind = surgeOf(stage);
     if (!kind) return;
     if (qualified) {
@@ -701,7 +744,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       score += 350;
     }
     emit('finish', { room: stage.index, earned: qualified, held: Math.round(surge * 10) / 10 });
-    if (kind === 'seal' && qualified) build.crackSeal(seal);
+    // v8: a missed elite plate still kills the elite at the surge, but its seal stays shut (no legendary draft).
+    if (kind === 'seal' && qualified && platesWon(stage)) build.crackSeal(seal);
     if (qualified) tithe('objective');
     pending = combat.chain > 0;
     release = 0;
@@ -724,7 +768,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (e.type === 'boss-slain') {
       score += 600;
       effect('elite', 0.81, 3);
-      tithe('elite');
+      if (e.data.full !== false) tithe('elite');
     }
   }
   /** The hanged death: the run ends (cards, relics, hand, tithes, captures and the charge are lost); the ride, the world and the trainer carry on. */
@@ -888,6 +932,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       cutsPerRev: blades(),
       offCuePower: offCuePower(),
       dying: !!stakes.dying,
+      kept: stakes.failed,
     });
     if (metres > 0) {
       stakes.advance(metres);
@@ -907,7 +952,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       else if (e.type === 'heavy-broken') {
         broken++;
         effect('break', 0.3, 2, demandNow() ?? undefined, 'brute', { weight: e.by === 'rite' ? 2 : 1 });
-      }
+      } else if (e.type === 'plate-broken' || e.type === 'plate-missed' || e.type === 'pin') arenaEvent(e);
     }
     shadow = core.charge;
     return flow;
@@ -943,8 +988,13 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       finish(prev);
       qualified = false;
       surge = 0;
-      build.enterStage(local(stage));
+      build.enterStage(local(stage, t));
       if (stage.draftAt !== undefined) nextDraft = t + stage.draftAt;
+    }
+    if (v8) {
+      // Inside an arena the wheel's local teeth follow the plate suit lit at each bell.
+      const d = v8.demandOf(stage, t);
+      if (d) build.setLocal(d);
     }
     const strainIn = v8 ? v8.begin(handIn(), dt) : undefined;
     sentStrain = strainIn?.strain ?? 0;
@@ -1009,6 +1059,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
           }
           say(sealed ? 'Seal cracked' : prey + ' captured');
           effect('pick', 0.22);
+          // v8 arena: the War Temple's final chase earned (it falls if every plate broke too).
+          const fin = templeArena?.finisher;
+          if (fin && t >= fin.start - 1e-9 && t <= fin.end + 1e-9) stakes.chase();
         }
       }
     }
@@ -1025,6 +1078,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       const { on, settling } = cue;
       const input = { t, dt, stage, seg, segSec, on, settling, armor: combat.armor, dead: combat.dead, qualified, ...(flow !== undefined ? { flow } : {}) };
       for (const e of bossFight.tick(input)) bossEvent(e);
+      // v8 arena: an elite falls the moment its finisher surge is earned.
+      const fin = v8?.arena.active?.finisher;
+      if (qualified && fin && t >= fin.start - 1e-9) slayElite(stage);
       if (t === duration) for (const e of bossFight.end(t)) bossEvent(e);
     }
     if (pending) {
@@ -1122,7 +1178,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
     if (c.stakes) stakes.load(c.stakes);
     if (c.v8 && v8) v8.load(c.v8);
     where = course.at(t);
-    build.enterStage(local(where.stage));
+    build.enterStage(local(where.stage, t));
     hand = build.hand(slots);
     boundary = t;
     unlockAt = t + 1;
@@ -1313,7 +1369,9 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       ...(v8
         ? {
             v8: 1,
-            gates: stakes.layers ? stakes.cleared + '/' + stakes.layers : '0/0',
+            gates: stakes.layers ? stakes.cleared + '/' + stakes.gates : '0/0',
+            plates: templeArena && stakes.layers ? stakes.platesBroken + '/' + templeArena.plates.length : '0/0',
+            elitePlates: elitePlates + '/' + elitePlatesMax,
             heavies,
             heaviesBroken: broken,
             slips,

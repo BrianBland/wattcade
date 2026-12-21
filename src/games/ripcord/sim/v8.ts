@@ -1,5 +1,6 @@
 import { makeRng } from '../../../core/rng';
 import { askFtp, RECOVERY } from './archetypes';
+import { arenaOf, createArena, planArenas, suitAt, type ArenaEvent, type ArenaView } from './arena';
 import { isCompound, OPPOSITE, parentsOf, SOUL_LIST } from './souls';
 import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types';
 
@@ -130,10 +131,11 @@ export function planHeavies(course: Pick<Course, 'stages'>, seed: number, o: { e
   return out;
 }
 
-/** Work seconds of a district: the free-run budget its gate is measured against. */
-export function workSeconds(course: Pick<Course, 'stages'>, district: number): number {
+/** Work seconds of a district: the free-run budget its gate is measured against (`skip`: arena stages, where the
+ *  hero races inside the room instead). */
+export function workSeconds(course: Pick<Course, 'stages'>, district: number, skip?: ReadonlySet<number>): number {
   let n = 0;
-  for (const s of course.stages) if (s.district === district) for (const g of s.segments) if (isWork(g)) n += g.len;
+  for (const s of course.stages) if (s.district === district && !skip?.has(s.index)) for (const g of s.segments) if (isWork(g)) n += g.len;
   return n;
 }
 
@@ -154,7 +156,8 @@ export type V8Event =
   | { type: 'slack'; on: boolean }
   | { type: 'heavy'; id: number }
   | { type: 'heavy-broken'; id: number; by: 'cuts' | 'rite' }
-  | { type: 'heavy-past'; id: number };
+  | { type: 'heavy-past'; id: number }
+  | ArenaEvent;
 /** snapshot.v8 (renderer seam; the HUD art is step 2). */
 export type V8View = {
   demand: Soul | null;
@@ -194,8 +197,8 @@ export type V8View = {
   wilds: number;
   /** Share of this stage's work that is steady (where hot souls can run): pilots and the HUD's preview read it. */
   steady: number;
-  /** Boss arena seam (DESIGN §8, step 3): null until then. */
-  arena: null;
+  /** The boss arena (DESIGN §8, sim/arena.ts): the room, the race, the plates. Null on the road. */
+  arena: ArenaView | null;
 };
 
 type Num = (k: string, d: number, lo: number, hi: number, step: number, desc?: string) => () => number;
@@ -240,6 +243,8 @@ export type RideIn = {
   cutsPerRev: number;
   offCuePower: number;
   dying: boolean;
+  /** Outer layers the War Temple still carries (missed gates): each widens its room. */
+  kept?: number;
 };
 
 export function createV8(num: Num, deps: V8Deps) {
@@ -266,6 +271,7 @@ export function createV8(num: Num, deps: V8Deps) {
     riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'v8: unasked surplus counts above this share of the plan'),
     riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'v8: most unasked surplus counted (share of the plan)'),
     ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'v8: ERG without a hot hand: rpm over the cue past this earns the Rite'),
+    ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'v8: ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
     ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'v8: ERG: most rpm over the cue counted (1 % of the plan each)'),
     rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'v8: a breach rushes this share of the gate (a recipe Rite twice)');
   const plan = {
@@ -275,7 +281,12 @@ export function createV8(num: Num, deps: V8Deps) {
   };
   const { course } = deps;
   const demands = planDemands(course, deps.seed);
-  const schedule = planHeavies(course, deps.seed, plan);
+  // Boss fights are arenas (sim/arena.ts): plates on the fight's own work segments; no heavies plant in a room (the
+  // schedule is drawn first, so the road's heavies never move).
+  const arenas = planArenas(course, (s) => demands.suits[s.index] ?? null, deps.seed);
+  const inArena = new Set(arenas.flatMap((a) => a.stages));
+  const schedule = planHeavies(course, deps.seed, plan).filter((h) => !inArena.has(h.stage));
+  const arena = createArena(num, arenas, { runMps, offMps, everyS: () => plan.every });
 
   let slack = false,
     applied = 0,
@@ -298,7 +309,11 @@ export function createV8(num: Num, deps: V8Deps) {
     serial = 0;
   const events: V8Event[] = [];
 
-  const demandOf = (stage: Stage) => demands.suits[stage.index] ?? null;
+  /** The stage's Demand; inside an arena at `t`, the plate suit lit then (it changes only at bells). */
+  const demandOf = (stage: Stage, t?: number) => {
+    const a = t === undefined || !inArena.has(stage.index) ? null : arenaOf(arenas, stage.index);
+    return a ? suitAt(a, t!) : (demands.suits[stage.index] ?? null);
+  };
   /** Where Strain may sit: steady work at least minSeg long, or an interval effort; never a surge. */
   const steady = (seg: Segment) => !seg.surge && (INTERVAL.has(seg.pace) || (STEADY.has(seg.pace) && seg.len >= minSeg()));
   const full = (pips: number) => 1 + pips * pipEdge();
@@ -309,7 +324,7 @@ export function createV8(num: Num, deps: V8Deps) {
 
   /** The sockets, Edge and the hand's Strain ask. `armed` false (Slack, suspended) makes hot sockets cold. */
   function read(h: HandIn, armed: boolean) {
-    const demand = demandOf(h.at.stage);
+    const demand = demandOf(h.at.stage, h.t);
     const rainbow = h.rank === 'Rainbow';
     eligible = steady(h.at.seg);
     let n = 0;
@@ -340,6 +355,8 @@ export function createV8(num: Num, deps: V8Deps) {
     demandOf,
     sequence: demands.sequence,
     schedule,
+    arenas,
+    arena,
     get slack() {
       return slack;
     },
@@ -415,6 +432,13 @@ export function createV8(num: Num, deps: V8Deps) {
       // `v8HeldOf` 1: judged against the current (ramping) ask, 0: against the whole target.
       const ask = heldOf() >= 1 ? appliedW : targetW;
       held = applied > 0 && r.on && r.moving && !r.settling ? clamp01((Math.min(r.power3s - r.planW, appliedW) - band) / Math.max(1, ask - band)) : 0;
+      // ERG: the trainer drives the watts, its 3 s power lags each step up and settles a little under the target. With
+      // on-cue cadence the Strain is held through the step up (`v8ErgHeldGraceS`) and whenever the measured watts sit
+      // within the auto-slip margin of the strained target (real watts, never ERG alone).
+      if (r.erg && applied > 0 && r.moving && r.rpm >= r.low) {
+        const settled = r.power3s >= r.planW * (1 + applied) * (1 - slipMargin());
+        if (r.at.segSec < ergGraceS() || settled) held = 1;
+      }
       // Auto-slip: under the strained target for slipS (ERG: cadence under the band) drops to Slack.
       if (applied > 0 && r.moving && !r.dying) {
         const low = r.erg ? r.rpm < r.low : r.power3s < r.planW * (1 + applied) * (1 - slipMargin());
@@ -466,12 +490,22 @@ export function createV8(num: Num, deps: V8Deps) {
         }
       }
       if (heavy) heavy.cuts = Math.ceil(heavy.hp / Math.max(0.05, edge));
+      // The arena: the race runs inside the room (no road metres), on Edge against the plate's suit.
+      arena.tick({ t, dt: r.dt, stage: r.at.stage.index, graced: graced && r.moving, moving: r.moving, dying: r.dying, edge, cueRpm: r.cueRpm, cutsPerRev: r.cutsPerRev, kept: r.kept ?? 0 });
+      for (const e of arena.drain()) events.push(e);
+      if (arena.active) return { metres: 0, flow: 0 };
       // Distance: work only, the plan's pace on cue (never cadence), a crawl off cue, nothing while held or hanged.
       const v = !work || r.dying || heavy ? 0 : graced ? runMps() : r.moving ? offMps() : 0;
       return { metres: v * r.dt, flow: work ? v / runMps() : 0 };
     },
     /** The Rite on the road (a breach): shatters the current heavy; the hero rushes `rush` of the gate (×2 for a recipe). */
     breach(toll: number, recipe: boolean): number {
+      // In an arena the Rite pins, shatters or rushes the boss instead (sim/arena.ts).
+      if (arena.active) {
+        arena.rite(recipe);
+        for (const e of arena.drain()) events.push(e);
+        return 0;
+      }
       if (heavy) {
         events.push({ type: 'heavy-broken', id: heavy.id, by: 'rite' });
         heavy = null;
@@ -509,7 +543,7 @@ export function createV8(num: Num, deps: V8Deps) {
       return events.splice(0);
     },
     view(o: { stage: Stage; seg: Segment; t: number; gate: V8View['gate']; wilds: number }): V8View {
-      const demand = demandOf(o.stage);
+      const demand = demandOf(o.stage, o.t);
       const seq = demands.sequence(o.stage.district);
       const live = course.stages.filter((s) => s.district === o.stage.district && s.segments.some(isWork)).findIndex((s) => s.index === o.stage.index);
       const marked = !heavy && next < schedule.length && schedule[next].at - o.t <= markS() && schedule[next].at > o.t ? schedule[next].at : -1;
@@ -539,15 +573,16 @@ export function createV8(num: Num, deps: V8Deps) {
         rite: round(Math.min(1, charge / (riteFtpS() * deps.ftp))),
         wilds: o.wilds,
         steady: steadyShare(o.stage),
-        arena: null,
+        arena: arena.view(),
       };
     },
-    save: () => ({ slack, charge }),
+    save: () => ({ slack, charge, arena: arena.save() }),
     load(d: unknown) {
-      const x = d as { slack?: boolean; charge?: number } | null;
+      const x = d as { slack?: boolean; charge?: number; arena?: unknown } | null;
       if (!x || typeof x !== 'object') return;
       slack = !!x.slack;
       charge = Number(x.charge) || 0;
+      arena.load(x.arena);
     },
   };
 }

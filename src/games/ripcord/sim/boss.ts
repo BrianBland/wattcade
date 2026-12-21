@@ -117,7 +117,10 @@ export function phaseOf(stage: Stage, seg: Segment): BossPhase | null {
 
 /** `story` (v6, rides with blinds): the War Temple's fight runs across its district's boss stages and ends only with
  *  `conclude()`: between them it steps back (no view, no "limps away"), and it keeps its cracked knees and pipes. */
-export function createBoss(num: Num, opts: { story?: boolean } = {}) {
+/** `arena` (v8, sim/arena.ts): plates replace the knees, the nave climb, the pipe bursts, the Afterimage window and
+ *  elite armour stripped by work. The phases and attacks still stage the fight; the game sets an elite's armour from
+ *  its plates (`armorTo`) and slays it at its finisher surge (`slay`). */
+export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } = {}) {
   const kneesMax = num('bossKnees', 4, 2, 6, 1),
     kneeFrac = num('bossKneeFrac', 0.6, 0.3, 0.9, 0.05),
     kneeS = num('bossKneeS', 5, 3, 12, 0.5),
@@ -277,6 +280,7 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
       }
       const target = phaseOf(i.stage, i.seg);
       if (target && order[target] > order[phase]) setPhase(target, i.t, out);
+      if (opts.arena) return out;
       const overs = i.stage.segments.some((s) => s.pace === 'over');
       const w = i.flow === undefined ? i.dt : i.dt * i.flow;
       if (working) segOn += w;
@@ -310,6 +314,14 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
     }
     // Elites: two phases, armor stripped by work on cue and by hits, an optional seal surge.
     if (phase === 'slain') return out;
+    if (opts.arena) {
+      if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge === 'seal')) {
+        sealWon = true;
+        out.push({ type: 'boss-seal', say: bossNames[id] + "'s seal broken", data: { boss: id } });
+      }
+      if (phase === 'first' && armor <= 0.5) setPhase('second', i.t, out);
+      return out;
+    }
     if (working) armor = Math.max(0, armor - eliteWork() * (i.flow === undefined ? i.dt : i.dt * i.flow));
     if (i.qualified && !sealWon && i.stage.segments.some((s) => s.surge)) {
       sealWon = true;
@@ -342,9 +354,24 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
     }
     phaseAt = t;
   }
+  /** v8 arena: an elite dies at its finisher surge, `full` when its plates broke (the lesser reward otherwise). */
+  function slay(t: number, full: boolean): BossEvent[] {
+    if (!id || id === 'archbishop' || phase === 'slain' || phase === 'fled') return [];
+    armor = 0;
+    phase = 'slain';
+    slainAt = t;
+    phaseAt = t;
+    slain.add(id);
+    return [{ type: 'boss-slain', say: bossNames[id] + ' slain', data: { boss: id, full } }];
+  }
   return {
     tick,
     conclude,
+    slay,
+    /** v8 arena: an elite's armour follows its plates (1 untouched … 0 every plate broken). */
+    armorTo(a: number) {
+      if (id && id !== 'archbishop' && phase !== 'slain') armor = Math.max(0, Math.min(1, a));
+    },
     /** Close out an unfinished fight at the end of the ride. */
     end(t: number): BossEvent[] {
       const out: BossEvent[] = [];
@@ -358,7 +385,7 @@ export function createBoss(num: Num, opts: { story?: boolean } = {}) {
     hit(power: number, base: number, t: number): number {
       if (!id || phase === 'slain' || phase === 'fled') return 0;
       if (id !== 'archbishop') {
-        armor = Math.max(0, armor - eliteHit() * power);
+        if (!opts.arena) armor = Math.max(0, armor - eliteHit() * power);
         return 0;
       }
       return window >= 0 && t < window ? base * (windowMult() - 1) : 0;

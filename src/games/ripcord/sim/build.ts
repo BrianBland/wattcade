@@ -135,6 +135,8 @@ export type BuildRules = {
   chainBonus: number;
 };
 export type Build = Omit<BuildEngine, 'hand' | 'rolled'> & {
+  /** v8 arena: the wheel's two local teeth switch to a plate's suit at its bell (nothing else about the stage resets). */
+  setLocal(soul: Soul): void;
   /** Restore a `save()` (live checkpoints). */
   load(data: unknown): void;
   /** `live` masks out spinning sockets (sim/reel.ts): they do not count until they land. */
@@ -617,6 +619,11 @@ export function createBuild(o: BuildOptions & { ban?: readonly Soul[] }): Build 
     },
     crackSeal(family) {
       seal = family;
+    },
+    setLocal(soul: Soul) {
+      if (soul === local) return;
+      version++;
+      local = soul;
     },
     enterStage(stage) {
       version++;

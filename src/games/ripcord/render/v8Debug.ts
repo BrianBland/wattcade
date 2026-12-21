@@ -1,8 +1,27 @@
-// v8 plain-text debug overlay (ripcord.v8 on; the art pass replaces it): Demand, sockets, Edge, Strain, gate, heavy.
+// v8 plain-text debug overlay (ripcord.v8 on; the art pass replaces it): Demand, sockets, Edge, Strain, gate, heavy,
+// and inside a boss fight the arena as an ASCII room.
+import type { ArenaView } from '../sim/arena';
 import type { V8View } from '../sim/v8';
 
 const pct = (x: number) => (x >= 0 ? '+' : '') + Math.round(x * 100) + '%';
 const MARK = { aligned: '=', neutral: '~', opposed: 'x' } as const;
+
+const PLATE = { pending: 'o', broken: 'X', missed: '-' } as const;
+/** The room as text: `|·····H──B····|` (H the hero, B the boss, ── between them), then the plate, its suit and phase. */
+export function arenaLine(a: ArenaView, width = 24): string {
+  const cell = (x: number) => Math.max(0, Math.min(width - 1, Math.round(x * (width - 1))));
+  const room = Array.from({ length: width }, () => '·');
+  const h = cell(a.heroAt),
+    b = cell(a.bossAt);
+  for (let i = Math.min(h, b) + 1; i < Math.max(h, b); i++) room[i] = '─';
+  room[b] = 'B';
+  room[h] = h === b ? '*' : 'H';
+  const arrow = a.dir > 0 ? '→' : '←';
+  const plates = a.plates.map((p) => PLATE[p.state]).join('');
+  const extra =
+    a.phase === 'assault' ? '  wall ' + a.wallS.toFixed(1) + 's / bell ' + a.bellS.toFixed(1) + 's' : a.phase === 'expose' ? '  expose ' + a.expose.toFixed(1) + 's' : '';
+  return 'ARENA ' + a.kind + ' |' + room.join('') + '| ' + arrow + ' ' + (a.suit ?? '—') + ' plate ' + (a.plate + 1) + '/' + a.count + ' [' + plates + '] ' + a.phase.toUpperCase() + '  ' + a.room + ' m' + extra;
+}
 
 /** The overlay's lines (pure, tested). */
 export function v8Lines(v: V8View, t: number): string[] {
@@ -22,6 +41,7 @@ export function v8Lines(v: V8View, t: number): string[] {
     (h ? 'HEAVY ' + (h.suit ?? '') + ' ' + Math.max(0, h.hp).toFixed(1) + '/' + h.max + '  ' + Math.max(0, h.until - t).toFixed(1) + 's' : v.marked >= 0 ? 'HEAVY marked ' + Math.max(0, v.marked - t).toFixed(1) + 's' : 'HEAVY —') +
       '   RITE ' + Math.round(v.rite * 100) + '%' + (v.wilds ? '   WILDS ' + v.wilds : ''),
   );
+  if (v.arena) lines.push(arenaLine(v.arena));
   return lines;
 }
 

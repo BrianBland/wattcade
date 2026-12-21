@@ -130,8 +130,11 @@ export type StakesFrame = {
 };
 
 /** v8: the toll is distance to the gate. `toll` gives a blind's gate in metres (`kept`: outer layers the War Temple
- *  still carries when it opens); `advance` pays it, `deal` does nothing, and a death keeps the metres and the deadline. */
-export type DistanceMode = { toll(p: BlindPlan, kept: number): number };
+ *  still carries when it opens); `advance` pays it, `deal` does nothing, and a death keeps the metres and the deadline.
+ *  `plates` (the boss arena, sim/arena.ts): the War Temple's plates replace its heart gate. Its layers are the outer
+ *  gates plus the plates (`plate()` strips one); it falls when every plate broke and the chase was earned (`chase()`),
+ *  limps off crippled with at least `templeCrippledShare` of all those layers stripped, else walks away whole. */
+export type DistanceMode = { toll(p: BlindPlan, kept: number): number; plates?: readonly string[] };
 
 export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distance?: DistanceMode) {
   const hitHurt = num('hurtPerHit', 0.026, 0, 0.5, 0.005, "Health an off-cue hero loses when a foe's attack lands on a work segment"),
@@ -164,9 +167,13 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
     ending: Ending | null = null,
     endedAt: number | null = null;
   let frame: StakesFrame = { t: 0, dt: 0, moving: false, on: false, settling: true, pace: 'easy' };
-  /** Live blinds in district order; `full` is the planned toll before any proration. */
-  const layers = templeLayers(plans.length);
-  const blinds = plans.map((p, i) => ({ ...p, layer: layers[i], full: 0, toll: 0, dealt: 0, state: 'open' as BlindState }));
+  /** Live blinds in district order; `full` is the planned toll before any proration. With arena plates the last blind
+   *  is the arena (`arena`): never a gate, never paid or missed; its plates are the Temple's inner layers. */
+  const plates = distance?.plates?.length && plans.length ? distance.plates : null;
+  const layers = plates ? [...templeLayers(plans.length).slice(0, -1), ...plates] : templeLayers(plans.length);
+  const blinds = plans.map((p, i) => ({ ...p, layer: layers[i], full: 0, toll: 0, dealt: 0, state: 'open' as BlindState, arena: !!plates && p.last }));
+  let platesBroken = 0,
+    chased = false;
   /** Layers stripped, in order. */
   const stripped: string[] = [];
   let last: StakesView['last'] = null;
@@ -176,7 +183,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
   const current = (t: number) => {
     while (index < blinds.length && t >= blinds[index].endsAt - 1e-9 && blinds[index].state !== 'open') index++;
     const b = blinds[index];
-    return b && t + 1e-9 >= b.start ? b : null;
+    return b && !b.arena && t + 1e-9 >= b.start ? b : null;
   };
   /** The view holds a new toll's meter back while the last blind's outcome title shows (blows still count). */
   const held = (b: { start: number }, t: number) => !!last && last.at <= b.start + 1e-9 && t < last.at + holdS();
@@ -194,7 +201,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
   }
   function decide() {
     if (ending || !blinds.length) return;
-    ending = endingOf(stripped.length, layers.length, crippledShare(), blinds.at(-1)!.state === 'cleared');
+    const heart = plates ? platesBroken >= plates.length && chased : blinds.at(-1)!.state === 'cleared';
+    ending = endingOf(stripped.length, layers.length, crippledShare(), heart);
     endedAt = frame.t;
     queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
@@ -240,7 +248,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
         if (health >= 1) healAt = t;
       }
       for (const b of blinds) {
-        if (b.state !== 'open' || t + 1e-9 < b.start) continue;
+        if (b.arena || b.state !== 'open' || t + 1e-9 < b.start) continue;
         if (!b.full) b.full = b.toll = Math.max(1, tollOf(b));
         if (t < b.endsAt - 1e-9) continue;
         // Missed: the Temple keeps this layer. Nobody is hanged for it.
@@ -292,6 +300,23 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
       const b = current(frame.t);
       if (!b || b.state !== 'open' || !b.full || dying || m <= 0) return;
       pay(b, m);
+    },
+    /** v8 arena: a War Temple plate resolved (`n` in plate order): a broken one strips its layer. */
+    plate(n: number, broken: boolean) {
+      if (!plates || !broken || ending || n < 0 || n >= plates.length) return;
+      platesBroken++;
+      stripped.push(plates[n]);
+    },
+    /** v8 arena: the War Temple's final chase was earned. */
+    chase() {
+      chased = true;
+    },
+    /** Distance gates this ride (the outer blinds when plates guard the Temple's heart). */
+    get gates() {
+      return plates ? blinds.length - 1 : blinds.length;
+    },
+    get platesBroken() {
+      return platesBroken;
     },
     /** v8: the open gate (metres covered, its toll in metres), for the race bar and a breach's rush. */
     gate() {
@@ -355,6 +380,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
         ending,
         endedAt,
         stripped: [...stripped],
+        platesBroken,
+        chased,
         blinds: blinds.map(({ full, toll, dealt, state }) => ({ full, toll, dealt, state })),
       };
     },
@@ -365,6 +392,8 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
       ending = d.ending ?? null;
       endedAt = d.endedAt ?? null;
       stripped.splice(0, stripped.length, ...(d.stripped ?? []));
+      platesBroken = d.platesBroken ?? 0;
+      chased = !!d.chased;
       d.blinds?.forEach((s, i) => blinds[i] && Object.assign(blinds[i], s));
     },
   };

@@ -109,7 +109,7 @@ export type ArenaEvent =
 export type ArenaView = {
   kind: ArenaKind;
   boss: BossId;
-  /** The room's width in metres (the War Temple's widened per kept layer). */
+  /** The room's width in metres (the War Temple's widened by the gates missed). */
   room: number;
   /** 0..1 across the room, left to right. */
   heroAt: number;
@@ -143,13 +143,13 @@ export type ArenaTick = {
   edge: number;
   cueRpm: number;
   cutsPerRev: number;
-  /** Outer layers the War Temple still carries (missed gates): each widens its room. */
-  kept: number;
+  /** Share of the outer gates missed (0..1): it widens the War Temple's rooms. */
+  missed: number;
 };
 
 export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps(): number; offMps(): number; everyS(): number }) {
   const share = num('v8ArenaShare', 0.66, 0.3, 1.2, 0.01, 'v8: a plate room is this share of its work seconds at the plan pace'),
-    widen = num('v8ArenaLayerWiden', 0.1, 0, 0.5, 0.01, "v8: each layer the War Temple keeps (a missed gate) widens its room by this share"),
+    widen = num('v8ArenaMissWiden', 0.25, 0, 0.5, 0.01, "v8: with every gate missed the War Temple's rooms are this much wider (scaled by the share missed)"),
     exposeS = num('v8ExposeS', 6, 2, 12, 0.5, 'v8: after a plate breaks, a Rite this long pins the boss'),
     exposeHead = num('v8ExposeHead', 0.4, 0, 0.9, 0.05, 'v8: a pinned boss starts the next assault this far across the room'),
     rush = num('v8ArenaRush', 0.15, 0, 0.5, 0.01, 'v8: a Rite during an assault (outside the window) drives the boss this share of the room (a recipe Rite twice)'),
@@ -179,7 +179,7 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
     const hold = Math.min(guardS(), guardHp() / (Math.max(0.05, edge) * cps));
     return o.everyS() / (o.everyS() + hold);
   };
-  const roomOf = (a: ArenaPlan, p: PlatePlan, kept: number) => p.len * o.runMps() * share() * (a.kind === 'temple' ? 1 + widen() * kept : 1);
+  const roomOf = (a: ArenaPlan, p: PlatePlan, missed: number) => p.len * o.runMps() * share() * (a.kind === 'temple' ? 1 + widen() * missed : 1);
   function resolve(a: ArenaPlan, n: number, state: 'broken' | 'missed', by: 'run' | 'rite' = 'run') {
     states[a.id][n] = state;
     started = -1;
@@ -211,7 +211,7 @@ export function createArena(num: Num, plans: readonly ArenaPlan[], o: { runMps()
       if (p && within(p, i.t)) {
         if (started !== p.n) {
           started = p.n;
-          rooms[a.id][p.n] = roomOf(a, p, i.kept);
+          rooms[a.id][p.n] = roomOf(a, p, i.missed);
           if (shatter) {
             shatter = false;
             resolve(a, p.n, 'broken', 'rite');

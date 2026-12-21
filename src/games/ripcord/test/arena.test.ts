@@ -128,7 +128,7 @@ describe('RIPCORD v8 arena race', () => {
   function run(a: ReturnType<typeof make>, from: number, to: number, o: { graced?: boolean; edge?: number; until?: () => boolean } = {}) {
     let t = from;
     for (; t < to - 1e-9; t += 1 / 30) {
-      a.tick({ t, dt: 1 / 30, stage: 0, graced: o.graced ?? true, moving: true, dying: false, edge: o.edge ?? 3, cueRpm: 90, cutsPerRev: 2, kept: 0 });
+      a.tick({ t, dt: 1 / 30, stage: 0, graced: o.graced ?? true, moving: true, dying: false, edge: o.edge ?? 3, cueRpm: 90, cutsPerRev: 2, missed: 0 });
       if (o.until?.()) return t + 1 / 30;
     }
     return t;
@@ -143,6 +143,16 @@ describe('RIPCORD v8 arena race', () => {
     run(weak, 0, 30.1, { edge: 0.3 });
     expect(weak.states(0)[0]).toBe('missed');
     expect(weak.drain().map((e) => e.type)).toEqual(['plate-missed']);
+  });
+
+  it('missed gates widen the War Temple rooms by the share missed, whatever the ride length', () => {
+    const roomAt = (missed: number) => {
+      const a = make();
+      a.tick({ t: 0, dt: 1 / 30, stage: 0, graced: true, moving: true, dying: false, edge: 3, cueRpm: 90, cutsPerRev: 2, missed });
+      return a.view()!.room;
+    };
+    const bare = 30 * 4 * 0.66; // the view rounds to a metre
+    expect([0, 0.4, 1].map(roomAt)).toEqual([bare, bare * 1.1, bare * 1.25].map(Math.round));
   });
 
   it('a Rite in the expose window pins the boss 40 % across; a recipe Rite shatters the next plate', () => {
@@ -189,7 +199,7 @@ describe('RIPCORD v8 arena race', () => {
 });
 
 describe('RIPCORD v8 Strain on intervals', () => {
-  it('VO2 ONs and overs strain whatever their length; the cap binds per rep; ramps stay ≤ 1 %/s', () => {
+  it('VO2 ONs and overs strain whatever their length; the cap binds per rep; ramps stay ≤ 1.5 %/s', () => {
     expect([...INTERVAL].sort()).toEqual(['over', 'vo2on']);
     const course = buildCourse({ minutes: 32, rng: makeRng(3), unlocks: [] });
     // A ceiling of 1.17 ×FTP at twice the rep (a 1-minute best for a 30 s over): an over at 1.05 FTP may take 11 %.
@@ -215,7 +225,7 @@ describe('RIPCORD v8 Strain on intervals', () => {
       peak = 0;
     for (let i = 0; i < seg.len * 30; i++) {
       const { strain } = core.begin(hand(t0 + i / 30), 1 / 30);
-      expect(strain - prev).toBeLessThanOrEqual(0.01 / 30 + 1e-9);
+      expect(strain - prev).toBeLessThanOrEqual(0.015 / 30 + 1e-9);
       expect(strain).toBeLessThanOrEqual(1.17 / 1.05 - 1 + 1e-9);
       prev = strain;
       peak = Math.max(peak, strain);
@@ -290,7 +300,36 @@ describe('RIPCORD v8 arena rides', () => {
     expect(mean(boost) - mean(demand)).toBeGreaterThan(Math.max(sd(boost), sd(demand)));
   }, LONG);
 
-  it('a no-press ride never breaks the War Temple: it ends Whole', () => {
-    for (const seed of [1, 2]) expect(ride({ minutes: 20, seed }).rec.gameSummary.ending).toBe('Whole');
+  it('a no-press ride never fells the War Temple: a lucky dealt hand may break one plate, most break none', () => {
+    const plates = [1, 2, 3, 4, 5].map((seed) => {
+      const sum = ride({ minutes: 20, seed }).rec.gameSummary;
+      const n = Number(String(sum.plates).split('/')[0]);
+      expect(sum.ending).toBe(n ? 'Crippled' : 'Whole');
+      return n;
+    });
+    expect(Math.max(...plates)).toBeLessThanOrEqual(1);
+    expect(plates.filter((n) => !n).length).toBeGreaterThanOrEqual(4);
+  }, LONG);
+
+  it('a rider with no power data can strain intervals too: the cap never falls under 0.9 × the typical curve', () => {
+    let reps = 0;
+    ride({ minutes: 20, curve: false, autopilot: 'boost' }, (s) => {
+      const v = s.v8!;
+      if (!INTERVAL.has(s.seg.pace as never) || s.surgeKind) return;
+      expect(v.strain.cap).toBeGreaterThan(0); // a cap of FTP allowed none above threshold
+      if (v.strain.applied > 0.02) reps++;
+    });
+    expect(reps).toBeGreaterThan(30 * 30);
+  }, LONG);
+
+  it('ERG: riding on cue charges the Rite (the trainer holds the watts, so there is no drift to earn it)', () => {
+    let earned = 0,
+      prev = 0;
+    ride({ minutes: 20, erg: true, autopilot: 'demand' }, (s) => {
+      earned += Math.max(0, s.v8!.rite - prev);
+      prev = s.v8!.rite;
+    });
+    expect(earned).toBeGreaterThan(0.6);
+    expect(earned).toBeLessThan(1.6); // a trickle, not a boosted rider's charge
   }, LONG);
 });

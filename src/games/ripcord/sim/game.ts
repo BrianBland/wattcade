@@ -18,7 +18,7 @@ import type { Hand } from './build';
 import type { OathId } from './meta';
 import { affinity, createV8, isWork, workSeconds, type V8, type V8View } from './v8';
 import { arenaOf, type ArenaEvent, type ArenaPlan } from './arena';
-import { powerCurve } from '../../../progression/powerProfile';
+import { powerCurve, typicalShape } from '../../../progression/powerProfile';
 
 // Integration-owned orchestrator: the clock, input, hand and prizes. Content lives in course.ts,
 // enemies in combat.ts, souls and mutations in build.ts. Wave packages change their modules and
@@ -111,7 +111,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   const v8: V8 | null = v8on ? makeV8() : null;
   function makeV8() {
     const curve = powerCurve(ctx.profile);
-    const capShare = num('v8CapShare', 0.9, 0.6, 1, 0.01, 'v8: the strained target stays under this share of your best for twice the segment');
+    const capShare = num('v8CapShare', 0.95, 0.6, 1, 0.01, 'v8: the strained target stays under this share of your best for twice the segment');
+    const capTypical = num('v8CapTypical', 0.9, 0, 1.1, 0.01, 'v8: that ceiling is never under this share of the typical curve at your FTP (bests set by following plans say little)');
     const capFallback = num('v8CapFallbackFtp', 1, 0.8, 1.3, 0.01, 'v8: without a hard effort near that length, the strained target stays under this ×FTP');
     return createV8(num, {
       course,
@@ -119,7 +120,8 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       ftp: ctx.profile.ftp,
       capFtp: (d) => {
         const e = curve.at(d);
-        return e.source !== 'ftp' && e.hard ? (capShare() * e.w) / ctx.profile.ftp : capFallback();
+        const known = e.source !== 'ftp' && e.hard ? (capShare() * e.w) / ctx.profile.ftp : capFallback();
+        return Math.max(known, capTypical() * typicalShape(d));
       },
     });
   }
@@ -932,7 +934,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       cutsPerRev: blades(),
       offCuePower: offCuePower(),
       dying: !!stakes.dying,
-      kept: stakes.failed,
+      missed: stakes.missedShare,
     });
     if (metres > 0) {
       stakes.advance(metres);

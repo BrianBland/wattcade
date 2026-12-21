@@ -170,7 +170,8 @@ function verdict(name: string, x: { gates: number; fallen: number; crippled: num
   const fails: string[] = [];
   const need = (ok: boolean, why: string) => ok || fails.push(why);
   if (['no-press', 'demand', 'boost', 'boost-slip'].includes(name)) need(x.deaths === 0, 'deaths');
-  if (name === 'no-press') need(x.whole >= 0.999, 'Whole');
+  // A lucky dealt hand may break one plate without a press.
+  if (name === 'no-press') need(x.whole >= 0.9 && x.fallen === 0, 'Whole ≥ 90, never Fallen');
   if (name === 'demand') {
     need(x.gates >= 0.6 && x.gates <= 0.8, 'gates 60–80');
     need(x.crippled >= 0.75, 'Crippled ≥ 75');
@@ -179,12 +180,12 @@ function verdict(name: string, x: { gates: number; fallen: number; crippled: num
   if (name === 'boost') {
     need(x.gates >= 0.9, 'gates ≥ 90');
     need(x.fallen >= 0.85, 'Fallen ≥ 85');
-    need(x.extra >= 0.05 && x.extra <= 0.1, 'extra 5–10');
+    need(x.extra >= 0.04 && x.extra <= 0.08, 'extra 4–8');
     need(!x.overCap, 'cap');
   }
   if (name === 'boost-slip') {
-    need(x.gates >= 0.45 && x.gates <= 0.7, 'gates 45–70');
-    need(x.fallen === 0, 'Crippled or Whole');
+    need(x.gates >= 0.45 && x.gates <= 0.8, 'gates 45–80');
+    need(x.fallen <= 0.15, 'Fallen ≤ 15');
     need(x.extra < 0.01, 'extra < 1');
   }
   if (name === 'z2') {

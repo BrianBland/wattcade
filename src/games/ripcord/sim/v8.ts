@@ -6,9 +6,9 @@ import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types
 
 // RIPCORD v8 (ride and roll, design: out/ripcord/v8-design/DESIGN.md), sim only, behind `ripcord.v8`. Pure: no ctx,
 // no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
-// Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 3 % of
-// the plan per notch (1 neutral, 2 opposed) on steady work and interval efforts (VO2 ONs, overs), holding 3 s and
-// ramping 1 %/s, easing in the same tick; the personal ceiling binds per segment.
+// Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 5 % of
+// the plan per notch (1 neutral, 2 opposed) on steady work and interval efforts (VO2 ONs, overs), holding 2 s and
+// ramping 1.5 %/s, easing in the same tick; the personal ceiling binds per segment.
 // Uninvested off-suit souls run cold. Edge = rank × the mean socket factor sets how fast marked heavies break; a
 // heavy holds the hero, and distance (only in work, on the plan's pace) pays the district's gate. Riding above the
 // plan charges the Rite.
@@ -243,16 +243,16 @@ export type RideIn = {
   cutsPerRev: number;
   offCuePower: number;
   dying: boolean;
-  /** Outer layers the War Temple still carries (missed gates): each widens its room. */
-  kept?: number;
+  /** Share of the outer gates missed (0..1): it widens the War Temple's rooms. */
+  missed?: number;
 };
 
 export function createV8(num: Num, deps: V8Deps) {
-  const step = num('v8StrainStep', 0.03, 0.01, 0.06, 0.005, 'v8: Strain per notch (share of the plan load)'),
-    strainMax = num('v8StrainMax', 0.2, 0, 0.3, 0.01, 'v8: most Strain on top of the plan'),
+  const step = num('v8StrainStep', 0.05, 0.01, 0.08, 0.005, 'v8: Strain per notch (share of the plan load)'),
+    strainMax = num('v8StrainMax', 0.25, 0, 0.35, 0.01, 'v8: most Strain on top of the plan'),
     minSeg = num('v8StrainMinS', 30, 10, 60, 1, 'v8: shortest steady segment Strain may sit on'),
-    holdS = num('v8HoldS', 3, 0, 6, 0.5, 'v8: a rise waits this long before it climbs'),
-    rampPerS = num('v8RampPerS', 0.01, 0.0025, 0.03, 0.0025, 'v8: Strain climbs this much per second'),
+    holdS = num('v8HoldS', 2, 0, 6, 0.5, 'v8: a rise waits this long before it climbs'),
+    rampPerS = num('v8RampPerS', 0.015, 0.0025, 0.03, 0.0025, 'v8: Strain climbs this much per second'),
     quietS = num('v8NoRampBeforeHarderS', 8, 0, 15, 1, 'v8: no ramp starts this close to a harder segment'),
     slipS = num('v8SlipS', 4, 1, 10, 0.5, 'v8: seconds under the strained target before auto-slip'),
     slipMargin = num('v8SlipMargin', 0.03, 0, 0.1, 0.005, 'v8: under the strained target by this share counts as under'),
@@ -272,6 +272,7 @@ export function createV8(num: Num, deps: V8Deps) {
     riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'v8: most unasked surplus counted (share of the plan)'),
     ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'v8: ERG without a hot hand: rpm over the cue past this earns the Rite'),
     ergGraceS = num('v8ErgHeldGraceS', 8, 0, 12, 0.5, 'v8: ERG, the first seconds of a segment: on-cue cadence holds the Strain the trainer is ramping to'),
+    ergPlan = num('v8ErgPlanCredit', 0.012, 0, 0.05, 0.001, 'v8: ERG, on cue in work: this share of the plan load charges the Rite (what a resistance rider earns by drifting over the cue)'),
     ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'v8: ERG: most rpm over the cue counted (1 % of the plan each)'),
     rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'v8: a breach rushes this share of the gate (a recipe Rite twice)');
   const plan = {
@@ -458,10 +459,11 @@ export function createV8(num: Num, deps: V8Deps) {
           strainW = r.loadW * applied;
         let credit = Math.max(0, Math.min(surplus, strainW)) + Math.min(riteUnaskedCap() * r.loadW, Math.max(0, surplus - strainW - riteBand() * r.loadW));
         if (r.erg && applied <= 0) {
-          // ERG holds the watts: a surge's ask is its cadence lift, so on cue it pays the planned push; else rpm over the cue.
+          // ERG holds the watts: a surge's ask is its cadence lift, so on cue it pays the planned push; else the plan's
+          // own trickle or rpm over the cue, whichever is more.
           credit = r.at.seg.surge
             ? Math.max(0, r.planW - r.loadW - riteBand() * r.loadW)
-            : r.loadW * 0.01 * Math.max(0, Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
+            : r.loadW * Math.max(ergPlan(), 0.01 * Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
         }
         charge = Math.min(riteFtpS() * F, charge + credit * r.dt);
       }
@@ -491,7 +493,7 @@ export function createV8(num: Num, deps: V8Deps) {
       }
       if (heavy) heavy.cuts = Math.ceil(heavy.hp / Math.max(0.05, edge));
       // The arena: the race runs inside the room (no road metres), on Edge against the plate's suit.
-      arena.tick({ t, dt: r.dt, stage: r.at.stage.index, graced: graced && r.moving, moving: r.moving, dying: r.dying, edge, cueRpm: r.cueRpm, cutsPerRev: r.cutsPerRev, kept: r.kept ?? 0 });
+      arena.tick({ t, dt: r.dt, stage: r.at.stage.index, graced: graced && r.moving, moving: r.moving, dying: r.dying, edge, cueRpm: r.cueRpm, cutsPerRev: r.cutsPerRev, missed: r.missed ?? 0 });
       for (const e of arena.drain()) events.push(e);
       if (arena.active) return { metres: 0, flow: 0 };
       // Distance: work only, the plan's pace on cue (never cadence), a crawl off cue, nothing while held or hanged.

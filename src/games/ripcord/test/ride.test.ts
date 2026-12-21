@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, testProfile } from '../../../core';
+import { createGameSession, DataHub, testProfile, TuningRegistry } from '../../../core';
 import type { TrainerCapabilities } from '../../../contracts';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
@@ -171,6 +171,30 @@ describe('RIPCORD ride', () => {
     expect(grade.sprint).toBeLessThan(grade.threshold);
     expect(grade.vo2on).toBeGreaterThan(grade.tempo);
     s.finish();
+  }, LONG);
+
+  it('ERG: low power while the trainer steps up into a segment never reads as off cue', () => {
+    const pushes = (stepS: number) => {
+      const saved = JSON.stringify({ 'ripcord.ergStepS': stepS });
+      const storage = { getItem: (k: string) => (k.endsWith('.ripcord') ? saved : null), setItem() {}, removeItem() {} };
+      const dataHub = new DataHub();
+      dataHub.capabilities = () => caps.erg;
+      const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 20 }, dataHub, tuningRegistry: new TuningRegistry({ profileId: 'test', storage }) });
+      let n = 0,
+        start = 0,
+        left = 0;
+      for (let i = 0; i < 20 * 60 * 30 && !s.sim.isOver(); i++) {
+        s.step(1);
+        const snap = s.sim.snapshot() as State;
+        if (snap.seg.left > left) start = snap.t; // a new segment
+        left = snap.seg.left;
+        if (snap.cue.fix === 'Push' && snap.t - start < 7.9) n++;
+      }
+      s.finish();
+      return n;
+    };
+    expect(pushes(0)).toBeGreaterThan(60); // the baseline: without it an on-cue ERG rider is told to push
+    expect(pushes(8)).toBe(0);
   }, LONG);
 
   it('45 minutes with the autopilot: bounded state, finite numbers, a clean finish', () => {

@@ -63,6 +63,7 @@ export function ride(ctx: GameContext) {
     sprintGrade = num('sprintGrade', 0.5, 0, 2, 0.1);
   // ERG makes the watts, so a surge is all cadence: a tighter floor keeps it a real lift.
   const ergPush = num('ergPushToleranceRpm', 4, 2, 8, 1);
+  const ergStep = num('ergStepS', 8, 0, 15, 0.5, 'ERG: low power is not off cue this long into a segment (the trainer is still stepping up)');
   const notchGrade = num('v8NotchGrade', 0.4, 0, 1.5, 0.05, 'v8: SIM grade % added per notch of Strain, so it is felt');
   let k = ctx.load<{ k: number }>()?.k || priorK(),
     rpm = 0,
@@ -200,7 +201,7 @@ export function ride(ctx: GameContext) {
           ? 'Spin up'
           : easy && shownPower > maxW
             ? 'Ease off'
-            : !easy && shownPower < minW
+            : !easy && shownPower < minW && !(erg && sec - road.start < ergStep())
               ? 'Push'
               : '';
     // A new ask restarts the on-cue clock (the settle grace covers the switch).

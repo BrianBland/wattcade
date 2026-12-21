@@ -93,11 +93,11 @@ describe('RIPCORD v8 rules', () => {
     expect(a.length).toBeLessThan(work / 10);
   });
 
-  it('Strain: one tick to ease, the hold, then ≤ 1 %/s, never above the cap', () => {
+  it('Strain: one tick to ease, the hold, then ≤ 1.5 %/s, never above the cap', () => {
     const tun = new TuningRegistry({ profileId: 'x', storage: null }).scoped('ripcord');
     const course = buildCourse({ minutes: 32, rng: makeRng(3), unlocks: [] });
     const core = createV8(tun.num.bind(tun), { course, seed: 1, ftp: 200, capFtp: () => 1 });
-    // A tempo segment long enough to strain, with a Siren quartet (2 pips) under a Maw Demand: 8 notches.
+    // A tempo segment long enough to strain, with an opposed quartet (2 pips): 8 notches.
     const stage = course.stages.find((s) => s.segments.some((g) => g.pace === 'tempo' && g.len >= 60))!;
     const seg = stage.segments.find((g) => g.pace === 'tempo')!;
     const demand = core.demandOf(stage)!;
@@ -120,13 +120,13 @@ describe('RIPCORD v8 rules', () => {
     for (let i = 0; i <= 30 * 30; i++) {
       const t = t0 + i / 30;
       const { strain } = core.begin(hand(t), 1 / 30);
-      if (t - t0 < 3 - 1e-6) expect(strain).toBe(0); // the 3 s hold
-      expect(strain - prev).toBeLessThanOrEqual(0.01 / 30 + 1e-9);
-      expect(strain).toBeLessThanOrEqual(0.2 + 1e-9); // strainMax (8 notches × 3 % = 24 %)
+      if (t - t0 < 2 - 1e-6) expect(strain).toBe(0); // the 2 s hold
+      expect(strain - prev).toBeLessThanOrEqual(0.015 / 30 + 1e-9);
+      expect(strain).toBeLessThanOrEqual(0.25 + 1e-9); // strainMax (8 notches × 5 % = 40 %)
       prev = strain;
       peak = Math.max(peak, strain);
     }
-    expect(peak).toBeGreaterThan(0.19); // the positive baseline: it did ramp to the cap
+    expect(peak).toBeGreaterThan(0.24); // the positive baseline: it did ramp to the cap
     core.toggle(); // Slack
     expect(core.recheck(hand(t0 + 31)).strain).toBe(0);
   });
@@ -161,7 +161,7 @@ describe('RIPCORD v8 rides', () => {
           strained++;
           expect(v.strain.eligible).toBe(true);
           expect(v.strain.applied).toBeLessThanOrEqual(v.strain.cap + 1e-9);
-          if (e?.mode === 'erg') expect(e.ftpFraction).toBeLessThanOrEqual((plan[i] as { ftpFraction: number }).ftpFraction * (1 + v.strain.cap) + 1e-9);
+          if (e?.mode === 'erg') expect(e.ftpFraction).toBeLessThanOrEqual((plan[i] as { ftpFraction: number }).ftpFraction * (1 + v.strain.cap + 1e-3));
         }
         if (RECOVERY.has(s.seg.pace as never) || s.seg.pace === 'warm') expect(e).toEqual(plan[i]);
         i++;

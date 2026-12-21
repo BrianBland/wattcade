@@ -7,7 +7,7 @@ import { module as game } from '../index';
 import { souls } from '../sim/build';
 import { buildCourse } from '../sim/course';
 import type { State } from '../sim/game';
-import { createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
+import { arenaEndingOf, createStakes, endingOf, finaleMult, planBlinds, templeLayers, type BlindPlan, type StakesFrame, type StakesNum } from '../sim/stakes';
 import type { Pace } from '../sim/types';
 
 // Stakes (v5b): health from landed hits, the hanged death, the district blinds and the War Temple's condition. None of
@@ -220,6 +220,30 @@ describe('RIPCORD stakes: blinds', () => {
     expect(endingOf(2, 6, 0.5)).toBe('whole');
     expect(endingOf(4, 6, 0.6, true)).toBe('fallen');
     expect(endingOf(5, 6, 0.6, false)).toBe('crippled');
+  });
+
+  it('v8: the War Temple fight alone decides the ending; missed gates only report their share', () => {
+    expect(arenaEndingOf(4, 1, true)).toBe('fallen');
+    expect(arenaEndingOf(4, 1, false)).toBe('crippled'); // every plate, but the chase was lost
+    expect(arenaEndingOf(1, 1, false)).toBe('crippled');
+    expect(arenaEndingOf(0, 1, false)).toBe('whole');
+    // Every outer gate missed, one plate broken: crippled. Every gate paid, no plate: whole.
+    const plans = [0, 1, 2, 3].map((i) => blind({ district: i, order: i, last: i === 3, start: i * 10, endsAt: (i + 1) * 10 }));
+    const v8 = (metres: number, plates: number) => {
+      const s = createStakes(num, plans, { toll: () => 10, plates: ['a', 'b'] });
+      for (let t = 0; t <= 41; t += 0.1) {
+        s.tick({ t, dt: 0.1, moving: true, on: true, settling: false, pace: 'tempo' });
+        s.advance(metres);
+        if (Math.abs(t - 35) < 0.05) for (let n = 0; n < plates; n++) s.plate(n, true);
+      }
+      return s;
+    };
+    const missed = v8(0, 1);
+    expect(missed.missedShare).toBe(1);
+    expect(missed.ending).toBe('crippled');
+    const paid = v8(1, 0);
+    expect(paid.missedShare).toBe(0);
+    expect(paid.ending).toBe('whole');
   });
 
   it('carries every layer the ride kept into the War Temple fight: its toll grows by blindCarry per layer', () => {

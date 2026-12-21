@@ -70,6 +70,11 @@ export function templeLayers(n: number): string[] {
 export function endingOf(stripped: number, max: number, crippledShare: number, heart = stripped >= max): Ending {
   return heart ? 'fallen' : stripped >= Math.ceil(max * crippledShare - 1e-9) ? 'crippled' : 'whole';
 }
+/** The boss arena's ending: the fight alone decides it. Every plate and the chase: it falls; `crippledAt` plates broken:
+ *  it limps off; else it walks away whole. Missed gates only make its rooms wider. */
+export function arenaEndingOf(platesBroken: number, crippledAt: number, heart: boolean): Ending {
+  return heart ? 'fallen' : platesBroken >= crippledAt ? 'crippled' : 'whole';
+}
 /** The War Temple fight's toll multiplier: its bare heart (`finale`) plus `carry` per outer layer it still carries. */
 export const finaleMult = (finale: number, carry: number, kept: number) => finale + carry * Math.max(0, kept);
 
@@ -133,7 +138,7 @@ export type StakesFrame = {
  *  still carries when it opens); `advance` pays it, `deal` does nothing, and a death keeps the metres and the deadline.
  *  `plates` (the boss arena, sim/arena.ts): the War Temple's plates replace its heart gate. Its layers are the outer
  *  gates plus the plates (`plate()` strips one); it falls when every plate broke and the chase was earned (`chase()`),
- *  limps off crippled with at least `templeCrippledShare` of all those layers stripped, else walks away whole. */
+ *  limps off crippled with at least `v8CrippledPlates` broken, else walks away whole (`arenaEndingOf`). */
 export type DistanceMode = { toll(p: BlindPlan, kept: number): number; plates?: readonly string[] };
 
 export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distance?: DistanceMode) {
@@ -149,6 +154,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
     finaleMul = num('blindFinale', 1.2, 1, 3, 0.01, "The War Temple fight's toll (its heart) with every outer layer stripped: this much more per second"),
     carry = num('blindCarry', 0.25, 0, 1, 0.01, 'Each outer layer the War Temple still carries into its fight adds this much to its toll'),
     holdS = num('blindHoldS', 2.4, 0, 6, 0.1, "Seconds a resolved blind's outcome title hides the next toll's meter (blows still count)");
+  const crippledPlates = num('v8CrippledPlates', 1, 1, 4, 1, 'v8: War Temple plates broken for the crippled ending (all four and the chase: fallen)');
   const hitCap = num('blindHitCap', 6, 1, 100, 1, 'Most toll one hit can pay (overkill counts up to this)'),
     offCuePays = num('blindOffCue', 0.25, 0, 1, 0.05, 'Share of the toll damage pays when dealt off cue');
   const kept = () => blinds.filter((b) => !b.last && b.state === 'failed').length;
@@ -202,7 +208,7 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
   function decide() {
     if (ending || !blinds.length) return;
     const heart = plates ? platesBroken >= plates.length && chased : blinds.at(-1)!.state === 'cleared';
-    ending = endingOf(stripped.length, layers.length, crippledShare(), heart);
+    ending = plates ? arenaEndingOf(platesBroken, crippledPlates(), heart) : endingOf(stripped.length, layers.length, crippledShare(), heart);
     endedAt = frame.t;
     queue.push({ type: 'ending', ending, stripped: stripped.length, max: layers.length });
   }
@@ -361,6 +367,11 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
     },
     get failed() {
       return failed;
+    },
+    /** The share of the outer gates missed so far (0..1): it widens the War Temple's rooms, the same on any ride length. */
+    get missedShare() {
+      const outer = blinds.filter((b) => !b.last).length;
+      return outer ? failed / outer : 0;
     },
     get ending() {
       return ending;

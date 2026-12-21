@@ -11,8 +11,8 @@ The painter draws these on the full-resolution canvas UNDER the pixel stage (ren
 to the device: no palette snap, no ordered dither, no checker fades (v5 art brief). So everything a plate needs is
 done here, once:
 - the layer split: Astra's splits of the rider's Midjourney art (astra/ = mj 01 roofs, mj 04 god, mj 07 market;
-  astra2/ = mj 15 maglev, mj 16 foundry, mj 17 heart); the Scrapyard has no MJ art yet, so it is the Grok plate
-  (1280x720) upscaled and sharpened (flagged: needs an MJ image);
+  astra2/ = mj 15 maglev, mj 16 foundry, mj 17 heart); the Scrapyard is Astra's own v8 pair (no MJ art), upscaled
+  and sharpened;
 - the grade, per (plate set, district): a hue and value grade, never a quantize. Neutral tones take the district's key
   ramp (a gradient map by value), bright saturated accents (lit windows, neon, signal lamps) keep most of their own
   colour and value so the plate glows like the MJ art, and saturated reds turn to the district's hue (red belongs to
@@ -60,6 +60,8 @@ SETS = {
 # `uv run tools/ripcord-art/hires.py --src <study>/v4/paint --only ossuary`. Any size works (under 1120 px tall is
 # Lanczos-upscaled and sharpened). Each row: far, mid, the skull's centre in the far plate, a cool-sky tint or None.
 SCRAPYARD = [
+    # v8: Siren turf, neon violet over dead broadcast junk (Astra)
+    ('../../v8/scrapyard/far-1.png', '../../v8/scrapyard/mid-2.png', (0.385, 0.25), None),
     ('../../v6/scrapyard/mj-far.png', '../../v6/scrapyard/mj-mid.png', (0.5, 0.36), None),
     # v6: Grok, 1280x720 (its largest 16:9): the skull rising from the horizon over a rust glow, a junk sea with a
     # severed robot hand, magnet cranes and an ember smelter (prompts in the study's README)
@@ -104,7 +106,7 @@ FAR = dict(lo=0.03, hi=0.78, gamma=1.0, mapK=0.42, keepSat=0.85, sat=1.08, airK=
 MID = dict(lo=0.012, hi=0.66, gamma=1.08, mapK=0.36, keepSat=0.95, sat=1.1, airK=0.0, dehaze=0.0, local=0.25)
 # District keys: the ramp (dark -> light), the air, the hue saturated reds turn to (None keeps red: the Heart only).
 # Dominants per the brief: Antenna Roofs teal, Maglev steel-blue/cyan, Night Market magenta, Bone Foundry sodium
-# orange, Scrapyard rust, the Heart crimson/violet, Daybreak pale dawn.
+# orange, Scrapyard Siren violet, the Heart crimson/violet, Daybreak pale dawn.
 KEYS = {
     # Antenna Roofs (MJ 01): teal rain in the shadows, the warm smog sky and the cyan/magenta neon kept
     'bellyard': {
@@ -131,11 +133,11 @@ KEYS = {
         'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
         'red': 'warm',
     },
-    # Scrapyard (Grok v6, no MJ yet): rust and iron under a slate-teal storm, the rust glow on the horizon, the skull's
-    # teal eye, ember smelter and amber windows kept (a light key: the plate is painted close to it)
+    # Scrapyard (Astra v8, Siren turf): electric violet on the horizon and in the tube lights, indigo storm, amber windows
+    # kept (a light key: the plate is painted in it)
     'ossuary': {
-        'far': {'ramp': ['#07090a', '#151c1e', '#2a3434', '#4a5450', '#828a7e', '#cfd2c2'], 'air': '#4a5a5c', 'sat': 1.05, 'hi': 0.76, 'mapK': 0.22, 'dehaze': 0.35},
-        'mid': {'ramp': ['#070504', '#1a120b', '#342416', '#543a22', '#7c5a36'], 'air': '#2c2016', 'mapK': 0.28},
+        'far': {'ramp': ['#05040c', '#120d26', '#281c50', '#4a3688', '#8068c4', '#cabcf0'], 'air': '#4c3c8c', 'sat': 1.12, 'hi': 0.8, 'mapK': 0.25, 'dehaze': 0.3},
+        'mid': {'ramp': ['#05040a', '#130d24', '#251a44', '#40306e', '#6a58a0'], 'air': '#1c1538', 'mapK': 0.2, 'hi': 0.74, 'sat': 1.12},
         'red': 'warm',
     },
     # The Heart (MJ 17): dark violet hall, crimson flesh-light (the one district that keeps red), teal accents

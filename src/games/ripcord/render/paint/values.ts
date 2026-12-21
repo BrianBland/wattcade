@@ -52,20 +52,20 @@ const TWEAK: Record<DistrictKey, { far: Partial<Grade>; mid: Partial<Grade> }> =
     far: { map: ['#050a16', '#0f1f38', '#22406a', '#4a74a0', '#9cc0dc'], sat: 1.2, air: '#3a5a90', airK: 0.2, redTo: 195, redK: 0.9 },
     mid: { map: ['#04070f', '#0e1a2e', '#1c3150', '#34547a'], air: '#1c2c4a', redTo: 195, redK: 0.9 },
   },
-  // Night Market: magenta haze over the stacked walkways (v6: painted reds stay warm, toward vermilion)
+  // Night Market: wine-red haze over the stacked walkways (painted reds stay warm, toward vermilion)
   market: {
-    far: { map: ['#0e030a', '#2c0a22', '#561640', '#8e2c68', '#d064a0', '#ffb0d8'], sat: 0.95, air: '#6a2462', airK: 0.16, redTo: 14, redK: 0.6 },
-    mid: { map: ['#0e030d', '#260822', '#46123e', '#6c2260', '#944a84'], sat: 0.9, air: '#36102e', redTo: 14, redK: 0.6 },
+    far: { map: ['#0c0405', '#260c0e', '#4c181a', '#802e28', '#c46a4a', '#ffc49a'], sat: 0.95, air: '#5c2422', airK: 0.16, redTo: 14, redK: 0.6 },
+    mid: { map: ['#0c0405', '#220a0c', '#3e1416', '#602422', '#8a463c'], sat: 0.9, air: '#301012', redTo: 14, redK: 0.6 },
   },
   // Bone Foundry: black iron and sodium orange, the darkest key and the hottest light
   foundry: {
     far: { map: ['#050303', '#170c06', '#3a1c0a', '#86400e', '#e8801c', '#ffc458'], sat: 1.15, air: '#6a3414', airK: 0.1, redTo: 30, redK: 0.9 },
     mid: { map: ['#040202', '#120906', '#26140a', '#482a10', '#7a4a18'], sat: 0.85, air: '#2a160a', redTo: 30, redK: 0.9 },
   },
-  // Scrapyard: rust and khaki dust; teal lamps stay teal
+  // Scrapyard: violet floodlight on near-black junk
   ossuary: {
-    far: { map: ['#060706', '#181812', '#34322a', '#5a5644', '#928a6a', '#d2ccac'], sat: 0.75, air: '#685a42', airK: 0.18, redTo: 30, redK: 0.85 },
-    mid: { map: ['#070504', '#1a130c', '#32241a', '#503a26', '#76583a'], sat: 0.85, air: '#2a2016', redTo: 30, redK: 0.85 },
+    far: { map: ['#05040c', '#120d26', '#281c50', '#4a3688', '#8068c4', '#cabcf0'], sat: 0.95, air: '#4c3c8c', airK: 0.18, redTo: 275, redK: 0.85 },
+    mid: { map: ['#05040a', '#110c20', '#20183c', '#362a60', '#544488'], sat: 0.95, air: '#1c1538', redTo: 275, redK: 0.85 },
   },
   // The Heart: violet shadows rising to crimson flesh-light in the god's chest (MJ 17); the one district that may
   // carry red, so its altar glow keeps its own colour

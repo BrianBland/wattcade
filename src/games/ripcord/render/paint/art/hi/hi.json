@@ -99,29 +99,29 @@
    "base": "#1b110f"
   },
   "far-scrapyard-ossuary": {
-   "w": 1991,
+   "w": 1990,
    "h": 1120,
    "god": [
-    0.4,
-    0.24
+    0.385,
+    0.25
    ],
    "scale": 0.74,
-   "horizon": "#12212a",
-   "red": 0.00947,
+   "horizon": "#332d60",
+   "red": 0.0,
    "hero": 0.0,
-   "bytes": 295454
+   "bytes": 326504
   },
   "mid-scrapyard-ossuary": {
-   "w": 1991,
+   "w": 1990,
    "h": 1120,
    "keyed": true,
    "scale": 0.62,
-   "red": 0.00275,
+   "red": 1e-05,
    "hero": 0.0,
-   "bytes": 227606,
-   "top": 283,
-   "solid": 801,
-   "base": "#18110a"
+   "bytes": 242350,
+   "top": 371,
+   "solid": 954,
+   "base": "#271c3d"
   },
   "far-heart-cathedral": {
    "w": 2000,

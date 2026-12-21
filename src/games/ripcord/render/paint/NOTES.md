@@ -44,9 +44,9 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 |---|---|---|---|---|
 | Bell yard | Antenna Roofs | bellyard: teal rain, sodium windows | roofs (MJ 01) + shipped near strip | roofs strip |
 | Kennel Line | Maglev Kennels | kennel: steel-blue, cyan strips | maglev (god ribcage far, MJ 15 mid) | guideway pylons, crate cars |
-| Red Quarter | Night Market | market: magenta neon, red lanterns | market (MJ 07, no god: a teal cavern) | shanty stacks, neon, red lanterns |
+| Red Quarter | Night Market | market: Blood red, lanterns and ember over a wine-dark street | market (MJ 07, no god: a teal cavern) | shanty stacks, neon, red lanterns |
 | Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (MJ 16 hall + mj 04 god far, MJ 16 mid) | pipes, girders, furnace mouths |
-| Ossuary | Scrapyard | ossuary: rust/iron, slate-teal storm | scrapyard (Grok v6, god skull) | junk towers, magnet cranes |
+| Ossuary | Scrapyard | ossuary: Siren violet floodlights, indigo storm | scrapyard (Astra v8, god skull wired with dishes) | junk towers, magnet cranes |
 | Clockwork cathedral | The Heart | cathedral: crimson/violet biomech | heart (MJ 17 far + mid, indoor) | arcades, organ pipes, pods |
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
 **Red policy (v6, the rider: "pops of color like red would also really help")**: backdrops carry warm reds again
@@ -87,13 +87,14 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   so `save_unred` decodes each file, darkens the pixels it shows in that band and saves again; `hi.json` records the
   broad `red` share and the `hero` share measured on the shipped files with paint.test.ts's rules. The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
-- **The Scrapyard has no MJ art** (v6): its plates are a second Grok pass (`dev/art-lab/studies/ripcord/v6/scrapyard/`,
-  1280x720, Grok's largest 16:9, prompts in its README): the god's skull rising from the horizon over a rust glow under
-  a slate-teal storm (far), and a junk sea with a severed robot hand, magnet cranes and an ember smelter (mid, keyed),
-  Lanczos-upscaled to 1120 and sharpened. hires.py `SCRAPYARD` lists the sources best first: a rider's MJ split saved
-  as `v6/scrapyard/mj-far.png` + `mj-mid.png` takes precedence with no code change (set the skull's centre on its
-  row, run `--only ossuary`). The skull is the landmark: the far plate draws at `scale` 0.74 (hi.json far `scale`,
-  read by `farPlace`) so the whole skull sits between the top bar and the junk sea, which draws at `midScale` 0.62.
+- **The Scrapyard has no MJ art**: v8 made it Siren turf, a yard of dead broadcast junk under violet floodlights, in two
+  Astra plates (`dev/art-lab/studies/ripcord/v8/scrapyard/`, 1672x941, Lanczos-upscaled to 1120 and sharpened): the
+  god's skull wired with masts and dishes over a violet horizon (far-1), and loudspeaker towers, dead screens and magnet
+  cranes (mid-2, keyed). hires.py `SCRAPYARD` lists the sources best first (the rust v6 and v4 Grok pairs stay as
+  fallbacks). The skull is the landmark: the far plate draws at `scale` 0.74 (hi.json far `scale`, read by `farPlace`)
+  so the whole skull sits between the top bar and the junk sea, which draws at `midScale` 0.62.
+- **Cult colours (v8)**: a cult district's look, banners and tubes stay on its suit's hue, so the backdrop says which
+  suit the stage demands; magenta is retired from the near layers (it read as Siren in the Blood district).
   The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
   hires.py SETS: hazed into the hall's smoke at its own height, lit orange from the molten floor by `under`), so the
   god is in view in every outdoor-or-hall district but the Market and the Heart, and looms with the ride

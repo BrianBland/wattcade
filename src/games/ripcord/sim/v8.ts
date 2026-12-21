@@ -1,0 +1,546 @@
+import { makeRng } from '../../../core/rng';
+import { askFtp, RECOVERY } from './archetypes';
+import { isCompound, OPPOSITE, parentsOf, SOUL_LIST } from './souls';
+import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types';
+
+// RIPCORD v8 (ride and roll, design: out/ripcord/v8-design/DESIGN.md), sim only, behind `ripcord.v8`. Pure: no ctx,
+// no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
+// Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 3 % of
+// the plan per notch (1 neutral, 2 opposed) on steady work, holding 3 s and ramping 1 %/s, easing in the same tick.
+// Uninvested off-suit souls run cold. Edge = rank × the mean socket factor sets how fast marked heavies break; a
+// heavy holds the hero, and distance (only in work, on the plan's pace) pays the district's gate. Riding above the
+// plan charges the Rite.
+
+export type Affinity = 'aligned' | 'neutral' | 'opposed';
+type Home = Soul | 'contested' | 'all' | 'none';
+/** District home cults (a remap is one row). `contested` rotates every stage, `all` is the War Temple's four. Keyed on
+ *  `districtName` (the renderers' key; the labels are Night Market, Bone Foundry, Maglev Kennels, Scrapyard). */
+export const HOME: Readonly<Record<string, Home>> = {
+  'Red Quarter': 'Blood',
+  Foundry: 'Maw',
+  'Kennel Line': 'Volt',
+  Ossuary: 'Siren',
+  'Bell yard': 'contested',
+  Cathedral: 'all',
+  'Clockwork cathedral': 'all',
+  Daybreak: 'none',
+};
+/** Steady paces Strain may sit on (first release): never recoveries, warm-up, sprints, surges, VO2 or ramps. */
+export const STEADY: ReadonlySet<Pace> = new Set<Pace>(['tempo', 'threshold', 'grind', 'spin', 'under']);
+/** Compressed ranks: affinity carries the weight. */
+export const RANK_EDGE: Readonly<Record<string, number>> = { Rainbow: 0.8, Pair: 1, 'Two pair': 1.1, Triple: 1.25, Quartet: 1.5 };
+
+/** Work moves the hero and plants heavies; recoveries and the warm-up hold the par marker still. */
+export const isWork = (seg: Pick<Segment, 'pace'>) => !RECOVERY.has(seg.pace) && seg.pace !== 'warm';
+
+/** A rune against the Demand: its suit (aligned), the opposite (opposed), else neutral. A compound takes the better of
+ *  its parents and is never opposed (its parents are never opposites). */
+export function affinity(r: Rune, demand: Soul): Affinity {
+  const ps = parentsOf(r);
+  if (ps.includes(demand)) return 'aligned';
+  if (!isCompound(r) && OPPOSITE[r] === demand) return 'opposed';
+  return 'neutral';
+}
+/** Investment pips (aspect level 0/1/2 → 1/2/3); a compound takes its higher parent. */
+export function pipsOf(r: Rune, aspects: Readonly<Partial<Record<Soul, number>>>): number {
+  return Math.max(0, ...parentsOf(r).map((s) => aspects[s] ?? 0));
+}
+
+type Rng = () => number;
+function shuffle<T>(list: T[], rng: Rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+export type DemandPlan = {
+  /** Demand per stage index (null: none, e.g. daybreak). Recovery stages preview the next work stage's suit. */
+  suits: readonly (Soul | null)[];
+  /** Each district's suit sequence over its work stages, shown at its start. */
+  sequence(district: number): Soul[];
+};
+/**
+ * Home cult + incursions. Each district's home suit drives its work stages and its boss; 1–2 work stages (never the
+ * boss, never more than half) are rival incursions drawn from one balanced bag over the ride, so every suit gets
+ * similar airtime. Antenna Roofs rotates all four (it teaches the rule); the War Temple demands all four in turn.
+ * Its own rng stream (`seed ^ 0x5717e`): course, foes and the wheel never move.
+ */
+export function planDemands(course: Pick<Course, 'stages'>, seed: number): DemandPlan {
+  const rng = makeRng((seed ^ 0x5717e) >>> 0);
+  const stages = course.stages;
+  const suits: (Soul | null)[] = stages.map(() => null);
+  const seqs = new Map<number, Soul[]>();
+  let bag: Soul[] = [];
+  const rival = (home: Soul) => {
+    if (!bag.some((s) => s !== home)) bag = [...bag, ...shuffle([...SOUL_LIST], rng)];
+    const i = bag.findIndex((s) => s !== home);
+    return bag.splice(i, 1)[0];
+  };
+  const districts = [...new Set(stages.map((s) => s.district))];
+  for (const d of districts) {
+    const list = stages.filter((s) => s.district === d);
+    const work = list.filter((s) => s.segments.some(isWork));
+    const home = HOME[list[0].districtName] ?? 'contested';
+    if (home === 'none') continue;
+    if (home === 'contested' || home === 'all') {
+      const order = home === 'all' ? shuffle([...SOUL_LIST], rng) : SOUL_LIST.slice();
+      const start = home === 'all' ? 0 : Math.floor(rng() * 4);
+      work.forEach((s, k) => (suits[s.index] = order[(start + k) % 4]));
+    } else {
+      for (const s of work) suits[s.index] = home;
+      const open = work.filter((s) => !s.boss);
+      const most = Math.min(2, Math.floor(work.length / 2), open.length);
+      const n = most >= 2 && rng() < 0.5 ? 2 : Math.min(1, most);
+      for (const s of shuffle(open.slice(), rng).slice(0, n)) suits[s.index] = rival(home);
+    }
+    seqs.set(d, work.map((s) => suits[s.index]!));
+    // Recovery stages preview the next work stage's suit (decisions fall in recoveries), else the district's last.
+    for (const s of list)
+      if (suits[s.index] === null) {
+        const next = work.find((w) => w.index > s.index) ?? work[work.length - 1];
+        suits[s.index] = next ? suits[next.index] : null;
+      }
+  }
+  return { suits, sequence: (d) => seqs.get(d) ?? [] };
+}
+
+export type HeavyPlan = { at: number; end: number; stage: number };
+/** Marked heavies: one per `every` work seconds of each work segment, the first `first` s in, jittered, none in the last
+ *  4 s. On stage time from its own rng (`seed ^ 0x4ea7`), so a press never changes the next one. */
+export function planHeavies(course: Pick<Course, 'stages'>, seed: number, o: { every: number; first: number; jitter: number }): HeavyPlan[] {
+  const rng = makeRng((seed ^ 0x4ea7) >>> 0);
+  const out: HeavyPlan[] = [];
+  for (const stage of course.stages)
+    for (const seg of stage.segments) {
+      if (!isWork(seg) || seg.len < o.every) continue;
+      const start = stage.start + seg.at,
+        end = start + seg.len;
+      for (let k = 0; ; k++) {
+        const at = start + o.first + k * o.every + (rng() * 2 - 1) * o.jitter;
+        if (at > end - 4) break;
+        out.push({ at: Math.max(start + 1, at), end, stage: stage.index });
+      }
+    }
+  return out;
+}
+
+/** Work seconds of a district: the free-run budget its gate is measured against. */
+export function workSeconds(course: Pick<Course, 'stages'>, district: number): number {
+  let n = 0;
+  for (const s of course.stages) if (s.district === district) for (const g of s.segments) if (isWork(g)) n += g.len;
+  return n;
+}
+
+export type SocketV8 = {
+  affinity: Affinity | null;
+  pips: number;
+  /** Off suit and invested, armed, on steady work: it adds notches. */
+  hot: boolean;
+  notches: number;
+  /** Its factor in Edge now (hot: lerped from cold to full by the held share). */
+  factor: number;
+  /** Hot only: the share of its Strain being ridden (0..1). */
+  held: number;
+};
+export type HeavyView = { id: number; at: number; until: number; hp: number; max: number; suit: Soul | null; cuts: number };
+export type V8Event =
+  | { type: 'slip' }
+  | { type: 'slack'; on: boolean }
+  | { type: 'heavy'; id: number }
+  | { type: 'heavy-broken'; id: number; by: 'cuts' | 'rite' }
+  | { type: 'heavy-past'; id: number };
+/** snapshot.v8 (renderer seam; the HUD art is step 2). */
+export type V8View = {
+  demand: Soul | null;
+  /** This district's suit sequence (work stages in order) and which entry is live (-1 in a recovery). */
+  sequence: Soul[];
+  seqAt: number;
+  sockets: SocketV8[];
+  edge: number;
+  rank: number;
+  strain: {
+    /** Fractions of the plan load: the hand's (capped) ask, and what the trainer carries now. */
+    target: number;
+    applied: number;
+    /** Most Strain the personal / ERG / strainMax caps allow on this segment. */
+    cap: number;
+    notches: number;
+    planW: number;
+    targetW: number;
+    slack: boolean;
+    /** Seconds under the strained target (auto-slip at slipS). */
+    under: number;
+    eligible: boolean;
+    /** A rise waiting out its hold (sim time it starts climbing), else -1. */
+    holdUntil: number;
+  };
+  /** The race bar: metres covered, the par marker, the gate (metres), the gap in seconds, and the district's flow so
+   *  far (metres run ÷ its whole free-run distance, uncapped). */
+  gate: { metres: number; par: number; toll: number; gapS: number; district: number; flow: number } | null;
+  heavy: HeavyView | null;
+  /** The next heavy's plant time while it is marked (2 s ahead), else -1. */
+  marked: number;
+  /** The hero is held by a heavy (the skyline stops; the clock and the cranks don't). */
+  holding: boolean;
+  /** 0..1, the Rite medallion (work above the plan). */
+  rite: number;
+  /** Banked local wilds (captures): the next off-suit reroll lands the Demand. */
+  wilds: number;
+  /** Share of this stage's work that is steady (where hot souls can run): pilots and the HUD's preview read it. */
+  steady: number;
+  /** Boss arena seam (DESIGN §8, step 3): null until then. */
+  arena: null;
+};
+
+type Num = (k: string, d: number, lo: number, hi: number, step: number, desc?: string) => () => number;
+export type V8Deps = {
+  course: Course;
+  seed: number;
+  ftp: number;
+  /** The personal ceiling (×FTP) for a strained target sustained `durationS` (sim: powerCurve; DESIGN §2 cap). */
+  capFtp(durationS: number): number;
+};
+/** One tick of the hand as the strain controller sees it. */
+export type HandIn = {
+  t: number;
+  at: CourseAt;
+  slots: readonly Rune[];
+  landed: readonly boolean[];
+  rank: string;
+  aspects: Readonly<Partial<Record<Soul, number>>>;
+  /** A picker is open or the hero is hanged: no Strain until it closes (then it holds and ramps again). */
+  suspended: boolean;
+  erg: boolean;
+  ergCap: number;
+  /** The plan's trainer load (×FTP) on this segment now. */
+  loadFtp: number;
+};
+export type RideIn = {
+  t: number;
+  dt: number;
+  at: CourseAt;
+  on: boolean;
+  settling: boolean;
+  moving: boolean;
+  rpm: number;
+  low: number;
+  cueRpm: number;
+  erg: boolean;
+  /** Plan watts (the cue's) and the trainer's plan load in watts (unstrained; a surge's load is the stage's). */
+  planW: number;
+  loadW: number;
+  power3s: number;
+  turns: number;
+  cutsPerRev: number;
+  offCuePower: number;
+  dying: boolean;
+};
+
+export function createV8(num: Num, deps: V8Deps) {
+  const step = num('v8StrainStep', 0.03, 0.01, 0.06, 0.005, 'v8: Strain per notch (share of the plan load)'),
+    strainMax = num('v8StrainMax', 0.2, 0, 0.3, 0.01, 'v8: most Strain on top of the plan'),
+    minSeg = num('v8StrainMinS', 30, 10, 60, 1, 'v8: shortest steady segment Strain may sit on'),
+    holdS = num('v8HoldS', 3, 0, 6, 0.5, 'v8: a rise waits this long before it climbs'),
+    rampPerS = num('v8RampPerS', 0.01, 0.0025, 0.03, 0.0025, 'v8: Strain climbs this much per second'),
+    quietS = num('v8NoRampBeforeHarderS', 8, 0, 15, 1, 'v8: no ramp starts this close to a harder segment'),
+    slipS = num('v8SlipS', 4, 1, 10, 0.5, 'v8: seconds under the strained target before auto-slip'),
+    slipMargin = num('v8SlipMargin', 0.03, 0, 0.1, 0.005, 'v8: under the strained target by this share counts as under'),
+    heldOf = num('v8HeldOf', 1, 0, 1, 1, 'v8: the held share is judged against the ramping ask (1) or the whole target (0)'),
+    creditBand = num('v8CreditBand', 0.01, 0, 0.05, 0.005, 'v8: held share ignores this much (×FTP) above the plan');
+  const coldNeutral = num('v8ColdNeutral', 0.5, 0, 1, 0.05, 'v8: an uninvested neutral socket hits this hard'),
+    coldOpposed = num('v8ColdOpposed', 0.25, 0, 1, 0.05, 'v8: an uninvested opposed socket hits this hard'),
+    pipEdge = num('v8PipEdge', 1 / 3, 0, 1, 0.01, 'v8: each investment pip adds this to a socket');
+  const runMps = num('v8RunMps', 4, 1, 10, 0.5, 'v8: metres per work second on the plan cue'),
+    offMps = num('v8OffMps', 1, 0, 4, 0.25, 'v8: metres per work second off cue'),
+    heavyHp = num('v8HeavyHp', 16, 2, 40, 0.5, 'v8: a marked heavy takes this much Edge × cuts'),
+    holdMaxS = num('v8HeavyHoldS', 6, 2, 12, 0.5, 'v8: a heavy shoulders past after this long'),
+    markS = num('v8HeavyMarkS', 2, 0, 4, 0.5, 'v8: a heavy is marked this long before it plants');
+  const riteFtpS = num('v8RiteFtpS', 8, 2, 20, 0.5, 'v8: a full Rite costs this many FTP-seconds of work above the plan'),
+    riteBand = num('v8RiteBand', 0.04, 0, 0.1, 0.005, 'v8: unasked surplus counts above this share of the plan'),
+    riteUnaskedCap = num('v8RiteUnaskedCap', 0.25, 0, 1, 0.05, 'v8: most unasked surplus counted (share of the plan)'),
+    ergRpmBand = num('v8ErgRpmBand', 3, 0, 8, 1, 'v8: ERG without a hot hand: rpm over the cue past this earns the Rite'),
+    ergRpmMax = num('v8ErgRpmMax', 8, 0, 15, 1, 'v8: ERG: most rpm over the cue counted (1 % of the plan each)'),
+    rush = num('v8RiteRush', 0.04, 0, 0.2, 0.01, 'v8: a breach rushes this share of the gate (a recipe Rite twice)');
+  const plan = {
+    every: num('v8HeavyEveryS', 12, 6, 30, 1, 'v8: work seconds between marked heavies')(),
+    first: num('v8HeavyFirstS', 3, 1, 8, 0.5, 'v8: the first heavy plants this far into a work segment')(),
+    jitter: num('v8HeavyJitterS', 1, 0, 3, 0.25, 'v8: heavy schedule jitter')(),
+  };
+  const { course } = deps;
+  const demands = planDemands(course, deps.seed);
+  const schedule = planHeavies(course, deps.seed, plan);
+
+  let slack = false,
+    applied = 0,
+    target = 0,
+    cap = 0,
+    notches = 0,
+    rising = false,
+    holdUntil = -1,
+    segKey = '',
+    under = 0,
+    held = 0,
+    charge = 0,
+    edge = 1,
+    rank = 1,
+    eligible = false,
+    planW = 0;
+  let sockets: SocketV8[] = [];
+  let heavy: (HeavyView & { end: number }) | null = null;
+  let next = 0,
+    serial = 0;
+  const events: V8Event[] = [];
+
+  const demandOf = (stage: Stage) => demands.suits[stage.index] ?? null;
+  const steady = (seg: Segment) => STEADY.has(seg.pace) && !seg.surge && seg.len >= minSeg();
+  const full = (pips: number) => 1 + pips * pipEdge();
+  const steadyShare = (stage: Stage) => {
+    const work = stage.segments.filter(isWork).reduce((n, g) => n + g.len, 0);
+    return work ? stage.segments.filter((g) => isWork(g) && steady(g)).reduce((n, g) => n + g.len, 0) / work : 0;
+  };
+
+  /** The sockets, Edge and the hand's Strain ask. `armed` false (Slack, suspended) makes hot sockets cold. */
+  function read(h: HandIn, armed: boolean) {
+    const demand = demandOf(h.at.stage);
+    const rainbow = h.rank === 'Rainbow';
+    eligible = steady(h.at.seg);
+    let n = 0;
+    sockets = h.slots.map((r, i) => {
+      if (!demand) return { affinity: null, pips: 0, hot: false, notches: 0, factor: 1, held: 0 };
+      const a = affinity(r, demand),
+        pips = pipsOf(r, h.aspects);
+      if (rainbow) return { affinity: a, pips, hot: false, notches: 0, factor: 1, held: 0 };
+      const cold = a === 'aligned' ? full(pips) : a === 'neutral' ? coldNeutral() : coldOpposed();
+      const hot = h.landed[i] && a !== 'aligned' && pips > 0 && armed && eligible;
+      const k = hot ? (a === 'opposed' ? 2 : 1) : 0;
+      n += k;
+      return { affinity: a, pips, hot, notches: k, factor: hot ? cold + (full(pips) - cold) * held : h.landed[i] ? cold : Math.min(cold, coldNeutral()), held: hot ? held : 0 };
+    });
+    const mean = sockets.length ? sockets.reduce((s, x) => s + x.factor, 0) / sockets.length : 1;
+    rank = RANK_EDGE[h.rank] ?? 1;
+    edge = rank * (rainbow ? 1 : mean);
+    // The caps: strainMax, the personal ceiling at twice the segment's length, and the ERG cap. Only the increment is
+    // capped: the plan itself is never lowered.
+    const seg = h.at.seg;
+    const load = Math.max(0.01, h.loadFtp);
+    cap = Math.max(0, Math.min(strainMax(), deps.capFtp(2 * seg.len) / load - 1, h.erg ? h.ergCap / load - 1 : Infinity));
+    notches = n;
+    return Math.min(cap, n * step());
+  }
+
+  return {
+    demandOf,
+    sequence: demands.sequence,
+    schedule,
+    get slack() {
+      return slack;
+    },
+    /** L paddle / the strain tag: Slack drops the load to the plan now; the next squeeze re-arms. */
+    toggle() {
+      slack = !slack;
+      if (slack) [applied, rising] = [0, false];
+      under = 0;
+      events.push({ type: 'slack', on: slack });
+    },
+    /** Death sets Slack (sticky, like the paddle). */
+    setSlack() {
+      if (slack) return;
+      slack = true;
+      applied = 0;
+      rising = false;
+      events.push({ type: 'slack', on: true });
+    },
+    /** Start of a tick: the hand's ask and the ramp. Returns the Strain the trainer carries this tick. */
+    begin(h: HandIn, dt: number) {
+      const key = h.at.stage.index + ':' + h.at.seg.at;
+      if (key !== segKey) {
+        // Every segment starts at the plan: Strain restarts from zero, a hot hand holds and ramps again.
+        segKey = key;
+        applied = 0;
+        rising = false;
+        under = 0;
+        held = 0;
+      }
+      const armed = !h.suspended && !slack;
+      const ask = read(h, armed);
+      target = armed ? ask : 0;
+      if (target <= applied + 1e-12) {
+        applied = target;
+        rising = false;
+      } else if (!rising) {
+        const left = h.at.seg.len - h.at.segSec;
+        const harder = h.at.next && askFtp(h.at.next.seg.pace, 0, !!h.at.next.seg.surge) > askFtp(h.at.seg.pace, h.at.segSec / h.at.seg.len);
+        if (!(harder && left <= quietS())) {
+          rising = true;
+          holdUntil = h.t + holdS();
+        }
+      }
+      if (rising && h.t >= holdUntil - 1e-9) applied = Math.min(target, applied + rampPerS() * dt);
+      if (rising && applied >= target - 1e-12) rising = false;
+      return { strain: applied, notches: notches };
+    },
+    /** Later in the same tick (after presses, Slack): a lower ask lands at once. Returns the Strain now. */
+    recheck(h: HandIn): { strain: number; notches: number } {
+      const armed = !h.suspended && !slack;
+      const ask = read(h, armed);
+      target = armed ? ask : 0;
+      if (target < applied - 1e-12) {
+        applied = target;
+        rising = false;
+      }
+      return { strain: applied, notches };
+    },
+    /** After the trainer tick: the held share, auto-slip, the Rite charge, the heavy and the distance (metres). */
+    after(r: RideIn): { metres: number; flow: number } {
+      planW = r.planW;
+      const F = deps.ftp;
+      const work = isWork(r.at.seg);
+      // The held share of the hot souls' Strain (the strain cue), judged on measured watts, on the plan cue only.
+      const targetW = r.planW * target,
+        appliedW = r.planW * applied,
+        band = creditBand() * F;
+      // `v8HeldOf` 1: judged against the current (ramping) ask, 0: against the whole target.
+      const ask = heldOf() >= 1 ? appliedW : targetW;
+      held = applied > 0 && r.on && r.moving && !r.settling ? clamp01((Math.min(r.power3s - r.planW, appliedW) - band) / Math.max(1, ask - band)) : 0;
+      // Auto-slip: under the strained target for slipS (ERG: cadence under the band) drops to Slack.
+      if (applied > 0 && r.moving && !r.dying) {
+        const low = r.erg ? r.rpm < r.low : r.power3s < r.planW * (1 + applied) * (1 - slipMargin());
+        under = low ? under + r.dt : 0;
+        if (under >= slipS()) {
+          slack = true;
+          applied = 0;
+          rising = false;
+          under = 0;
+          events.push({ type: 'slip' });
+        }
+      } else under = 0;
+      // The Rite: held Strain in full, unasked surplus above a deadband (on cue, in work). ERG without a hot hand: rpm.
+      const graced = r.on || (r.settling && r.moving);
+      if (work && r.moving && graced && !r.dying) {
+        const surplus = r.power3s - r.loadW,
+          strainW = r.loadW * applied;
+        let credit = Math.max(0, Math.min(surplus, strainW)) + Math.min(riteUnaskedCap() * r.loadW, Math.max(0, surplus - strainW - riteBand() * r.loadW));
+        if (r.erg && applied <= 0) {
+          // ERG holds the watts: a surge's ask is its cadence lift, so on cue it pays the planned push; else rpm over the cue.
+          credit = r.at.seg.surge
+            ? Math.max(0, r.planW - r.loadW - riteBand() * r.loadW)
+            : r.loadW * 0.01 * Math.max(0, Math.min(ergRpmMax(), r.rpm - r.cueRpm - ergRpmBand()));
+        }
+        charge = Math.min(riteFtpS() * F, charge + credit * r.dt);
+      }
+      // Marked heavies: planted on stage time; one holds the hero until broken or holdMaxS.
+      const t = r.t;
+      if (heavy && t >= heavy.end - 1e-9) {
+        events.push({ type: 'heavy-past', id: heavy.id });
+        heavy = null;
+      }
+      while (next < schedule.length && schedule[next].end <= t) next++;
+      if (!heavy && next < schedule.length && schedule[next].at <= t + 1e-9) {
+        const p = schedule[next++];
+        heavy = { id: ++serial, at: t, until: Math.min(p.end, t + holdMaxS()), hp: heavyHp(), max: heavyHp(), suit: demandOf(r.at.stage), cuts: 0, end: p.end };
+        events.push({ type: 'heavy', id: heavy.id });
+      }
+      if (heavy && !r.dying) {
+        // Cuts are capped at the cue's cadence (spinning can't farm), Edge sets their bite, off cue they glance.
+        const turns = Math.min(r.turns, (r.cueRpm / 60) * r.dt * 1.05);
+        heavy.hp -= turns * r.cutsPerRev * edge * (graced ? 1 : r.offCuePower);
+        if (heavy.hp <= 1e-9) {
+          events.push({ type: 'heavy-broken', id: heavy.id, by: 'cuts' });
+          heavy = null;
+        } else if (t >= heavy.until - 1e-9) {
+          events.push({ type: 'heavy-past', id: heavy.id });
+          heavy = null;
+        }
+      }
+      if (heavy) heavy.cuts = Math.ceil(heavy.hp / Math.max(0.05, edge));
+      // Distance: work only, the plan's pace on cue (never cadence), a crawl off cue, nothing while held or hanged.
+      const v = !work || r.dying || heavy ? 0 : graced ? runMps() : r.moving ? offMps() : 0;
+      return { metres: v * r.dt, flow: work ? v / runMps() : 0 };
+    },
+    /** The Rite on the road (a breach): shatters the current heavy; the hero rushes `rush` of the gate (×2 for a recipe). */
+    breach(toll: number, recipe: boolean): number {
+      if (heavy) {
+        events.push({ type: 'heavy-broken', id: heavy.id, by: 'rite' });
+        heavy = null;
+      }
+      return rush() * toll * (recipe ? 2 : 1);
+    },
+    /** The medallion is spent (a cast, or the run hanged). */
+    spend() {
+      charge = 0;
+    },
+    /** Which sockets a cast re-deals: only the cold ones (the build survives a Rite). */
+    keep(): boolean[] {
+      return sockets.map((s) => s.affinity === 'aligned' || s.pips > 0);
+    },
+    get charge() {
+      return Math.min(1, charge / (riteFtpS() * deps.ftp));
+    },
+    get edge() {
+      return edge;
+    },
+    get applied() {
+      return applied;
+    },
+    get notches() {
+      return notches;
+    },
+    get holding() {
+      return !!heavy;
+    },
+    /** Metres per work second on cue (the par marker's unit for the gap). */
+    get runMps() {
+      return runMps();
+    },
+    drain(): V8Event[] {
+      return events.splice(0);
+    },
+    view(o: { stage: Stage; seg: Segment; t: number; gate: V8View['gate']; wilds: number }): V8View {
+      const demand = demandOf(o.stage);
+      const seq = demands.sequence(o.stage.district);
+      const live = course.stages.filter((s) => s.district === o.stage.district && s.segments.some(isWork)).findIndex((s) => s.index === o.stage.index);
+      const marked = !heavy && next < schedule.length && schedule[next].at - o.t <= markS() && schedule[next].at > o.t ? schedule[next].at : -1;
+      return {
+        demand,
+        sequence: seq,
+        seqAt: live,
+        sockets: sockets.map((s) => ({ ...s })),
+        edge: round(edge),
+        rank,
+        strain: {
+          target: round(target),
+          applied: round(applied),
+          cap: round(cap),
+          notches,
+          planW: Math.round(planW),
+          targetW: Math.round(planW * (1 + applied)),
+          slack,
+          under: round(under),
+          eligible,
+          holdUntil: rising && o.t < holdUntil ? holdUntil : -1,
+        },
+        gate: o.gate,
+        heavy: heavy ? { id: heavy.id, at: heavy.at, until: heavy.until, hp: round(heavy.hp), max: heavy.max, suit: heavy.suit, cuts: heavy.cuts } : null,
+        marked,
+        holding: !!heavy,
+        rite: round(Math.min(1, charge / (riteFtpS() * deps.ftp))),
+        wilds: o.wilds,
+        steady: steadyShare(o.stage),
+        arena: null,
+      };
+    },
+    save: () => ({ slack, charge }),
+    load(d: unknown) {
+      const x = d as { slack?: boolean; charge?: number } | null;
+      if (!x || typeof x !== 'object') return;
+      slack = !!x.slack;
+      charge = Number(x.charge) || 0;
+    },
+  };
+}
+export type V8 = ReturnType<typeof createV8>;
+
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const round = (x: number) => Math.round(x * 1000) / 1000;

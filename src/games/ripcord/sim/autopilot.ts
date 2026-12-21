@@ -3,6 +3,7 @@ import { sockets } from './build';
 import { OPPOSITE, parentsOf, RING } from './souls';
 import type { Trial } from './trial';
 import type { Autopilot, Offer, Rune, Soul } from './types';
+import type { V8View } from './v8';
 
 // A deterministic stand-in for the rider's hands, for sims and captures (simOpts.autopilot).
 // It presses through the same tap path as touch input and draws only from its own RNG fork,
@@ -21,6 +22,8 @@ export type PilotView = {
   /** Rite recipes the build holds (clockwise from any socket), and the Rite that R would cast now. */
   recipes?: readonly (readonly Rune[])[];
   rite?: string | null;
+  /** v8 (sim/v8.ts): Demand, sockets, Strain, the heavy. */
+  v8?: V8View;
 };
 
 /** The sockets a recipe wants at its best-matching rotation (null: a socket the recipe leaves free). */
@@ -37,13 +40,36 @@ export function riteAim(slots: readonly Rune[], recipes: readonly (readonly Rune
   return best;
 }
 
-export const isAutopilot = (v: unknown): v is Autopilot => v === 'triples' || v === 'random' || v === 'sacrifice' || v === 'rites';
+const MODES: readonly Autopilot[] = ['triples', 'random', 'sacrifice', 'rites', 'demand', 'boost', 'boost-slip'];
+export const isAutopilot = (v: unknown): v is Autopilot => MODES.includes(v as Autopilot);
 
 export function createAutopilot(mode: Autopilot, rng: () => number) {
   let nextAt = 0,
     readyAt = -1,
     draftSeen = false;
+  /** v8 boost pilots: the one suit they invest in (the first aspect they take). */
+  let suit: Soul | null = null;
+  const v8 = mode === 'demand' || mode === 'boost' || mode === 'boost-slip';
   const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
+  /**
+   * v8: cast on a heavy (boost saves it for interval work, where hot souls run cold); keep the sockets that pay
+   * (aligned, or the boosted suit), reroll the rest, opposed first.
+   */
+  function roll(v: PilotView, s: V8View, act: (tap: string) => string): string | undefined {
+    if (v.ready && s.holding && (mode === 'demand' || !s.strain.eligible)) return act('cast');
+    // boost re-arms after Slack (a death); boost-slip re-arms at each recovery, then slips again.
+    if (s.strain.slack && mode === 'boost') return act('slack');
+    if (s.strain.slack && mode === 'boost-slip' && !s.strain.eligible) return act('slack');
+    if (!s.demand) return;
+    const mine = (i: number) => mode !== 'demand' && !!suit && parentsOf(v.slots[i]).includes(suit);
+    // The War Temple demands all four in turn: there a split hand (two boosted, the rest aligned) pays best.
+    let spare = new Set(s.sequence).size >= 4 ? 2 : 4;
+    const keep = sockets.map((_, i) => s.sockets[i].affinity === 'aligned' || (mine(i) && spare-- > 0));
+    const open = sockets.map((_, i) => i).filter((i) => v.canRoll[i] && !keep[i]);
+    if (!open.length) return;
+    const opposed = open.filter((i) => s.sockets[i].affinity === 'opposed');
+    return act(sockets[pick(opposed.length ? opposed : open)].face);
+  }
   return function decide(v: PilotView): string | undefined {
     if (!v.ready) readyAt = -1;
     else if (readyAt < 0) readyAt = v.t;
@@ -60,6 +86,16 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
         return;
       }
       const sides = v.offer.options.length === 3 ? ['left', 'up', 'right'] : ['left', 'right'];
+      if (v8) {
+        // demand takes no aspects (the tray's timeout leaves them for tithes); boost takes its suit's aspect,
+        // choosing the first one it is offered; other trays take the preselect.
+        if (v.offer.kind !== 'aspect') return act(sides[v.offer.preselect]);
+        if (mode === 'demand') return;
+        const i = suit ? v.offer.options.findIndex((c) => c.family === suit) : v.offer.preselect;
+        if (i < 0) return;
+        suit = v.offer.options[i].family ?? null;
+        return act(sides[i]);
+      }
       // Random picks anything. Triples mostly trusts the preselect (the best fit for the
       // build) and sometimes chases another card. Sacrifice always takes the preselect.
       // Rites takes a Rite tome first, then a fusion tome one of its recipes needs, else the preselect.
@@ -80,6 +116,7 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
       return act(sides[choice]);
     }
     const { lead, count } = v.hand;
+    if (v8 && v.v8) return roll(v, v.v8, act);
     // Rites: cast the Rite the moment its recipe sits in the sockets (a plain finisher after 20 s of waiting),
     // and reroll only the sockets that miss the recipe's best rotation.
     if (mode === 'rites' && v.recipes?.length) {

@@ -290,4 +290,6 @@ export type SnapshotV3Extra = {
   mixHole: number; // sim time a mix hole starts (rip/sacrifice), -1 none
   coach: string | null; // set by sim from state, ≤ 24 chars
 };
-export type Autopilot = 'triples' | 'random' | 'sacrifice' | 'rites';
+/** v8 pilots: `demand` rolls toward the Demand and takes no aspects; `boost` drafts one suit and holds Strain;
+ *  `boost-slip` drafts the same but rides only the plan (it auto-slips). */
+export type Autopilot = 'triples' | 'random' | 'sacrifice' | 'rites' | 'demand' | 'boost' | 'boost-slip';

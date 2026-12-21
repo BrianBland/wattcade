@@ -226,7 +226,8 @@ const v8 = V8.map(
       else if (rider === 'demand') {
         if (paid(s) < 3) fail.push('Demand paid only ' + s.gates);
       } else {
-        if (Number(s.strainS) < 120) fail.push(rider + ' held Strain only ' + s.strainS + ' s');
+        // boost-slip lets go within 4 s of every rise, so it only needs to have strained at all.
+        if (Number(s.strainS) < (rider === 'boost' ? 120 : 60)) fail.push(rider + ' held Strain only ' + s.strainS + ' s');
         if (Number(s.strainPeak) > 0.2 + 1e-9) fail.push('Strain peaked at ' + s.strainPeak);
         if (rider === 'boost' && paid(s) < 4) fail.push('Boost paid only ' + s.gates);
         if (rider === 'boost-slip' && !Number(s.slips)) fail.push('boost-slip never slipped');

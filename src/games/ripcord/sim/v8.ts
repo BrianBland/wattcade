@@ -6,7 +6,8 @@ import type { Course, CourseAt, Pace, Rune, Segment, Soul, Stage } from './types
 // RIPCORD v8 (ride and roll, design: out/ripcord/v8-design/DESIGN.md), sim only, behind `ripcord.v8`. Pure: no ctx,
 // no DOM. Every stage has a Demand suit (the district's home cult, a rival incursion, or the War Temple's four).
 // Matching it is free; an invested suit (its aspect level = 1–3 pips) sitting off suit runs hot: Strain adds 3 % of
-// the plan per notch (1 neutral, 2 opposed) on steady work, holding 3 s and ramping 1 %/s, easing in the same tick.
+// the plan per notch (1 neutral, 2 opposed) on steady work and interval efforts (VO2 ONs, overs), holding 3 s and
+// ramping 1 %/s, easing in the same tick; the personal ceiling binds per segment.
 // Uninvested off-suit souls run cold. Edge = rank × the mean socket factor sets how fast marked heavies break; a
 // heavy holds the hero, and distance (only in work, on the plan's pace) pays the district's gate. Riding above the
 // plan charges the Rite.
@@ -25,8 +26,11 @@ export const HOME: Readonly<Record<string, Home>> = {
   'Clockwork cathedral': 'all',
   Daybreak: 'none',
 };
-/** Steady paces Strain may sit on (first release): never recoveries, warm-up, sprints, surges, VO2 or ramps. */
+/** Steady paces Strain may sit on (at least `v8StrainMinS` long): never recoveries, warm-up, sprints, surges or ramps. */
 export const STEADY: ReadonlySet<Pace> = new Set<Pace>(['tempo', 'threshold', 'grind', 'spin', 'under']);
+/** Interval efforts Strain sits on whatever their length (2026-12-21): VO2 ONs and the overs of over-unders. The
+ *  personal ceiling at twice the rep's length is what keeps a short hard rep safe. */
+export const INTERVAL: ReadonlySet<Pace> = new Set<Pace>(['vo2on', 'over']);
 /** Compressed ranks: affinity carries the weight. */
 export const RANK_EDGE: Readonly<Record<string, number>> = { Rainbow: 0.8, Pair: 1, 'Two pair': 1.1, Triple: 1.25, Quartet: 1.5 };
 
@@ -247,6 +251,7 @@ export function createV8(num: Num, deps: V8Deps) {
     quietS = num('v8NoRampBeforeHarderS', 8, 0, 15, 1, 'v8: no ramp starts this close to a harder segment'),
     slipS = num('v8SlipS', 4, 1, 10, 0.5, 'v8: seconds under the strained target before auto-slip'),
     slipMargin = num('v8SlipMargin', 0.03, 0, 0.1, 0.005, 'v8: under the strained target by this share counts as under'),
+    carry = num('v8StrainCarry', 1, 0, 1, 1, 'v8: Strain carries across back-to-back strainable segments (1, an over-under set) or restarts every segment (0)'),
     heldOf = num('v8HeldOf', 1, 0, 1, 1, 'v8: the held share is judged against the ramping ask (1) or the whole target (0)'),
     creditBand = num('v8CreditBand', 0.01, 0, 0.05, 0.005, 'v8: held share ignores this much (×FTP) above the plan');
   const coldNeutral = num('v8ColdNeutral', 0.5, 0, 1, 0.05, 'v8: an uninvested neutral socket hits this hard'),
@@ -294,7 +299,8 @@ export function createV8(num: Num, deps: V8Deps) {
   const events: V8Event[] = [];
 
   const demandOf = (stage: Stage) => demands.suits[stage.index] ?? null;
-  const steady = (seg: Segment) => STEADY.has(seg.pace) && !seg.surge && seg.len >= minSeg();
+  /** Where Strain may sit: steady work at least minSeg long, or an interval effort; never a surge. */
+  const steady = (seg: Segment) => !seg.surge && (INTERVAL.has(seg.pace) || (STEADY.has(seg.pace) && seg.len >= minSeg()));
   const full = (pips: number) => 1 + pips * pipEdge();
   const steadyShare = (stage: Stage) => {
     const work = stage.segments.filter(isWork).reduce((n, g) => n + g.len, 0);
@@ -356,12 +362,17 @@ export function createV8(num: Num, deps: V8Deps) {
     begin(h: HandIn, dt: number) {
       const key = h.at.stage.index + ':' + h.at.seg.at;
       if (key !== segKey) {
-        // Every segment starts at the plan: Strain restarts from zero, a hot hand holds and ramps again.
+        // A segment starts at the plan (Strain restarts from zero, a hot hand holds and ramps again), unless it follows
+        // a strainable segment back to back and is strainable itself (an over-under set): then Strain carries across
+        // the bell, clamped at once to the new segment's cap below (an ease), never stepping up.
+        const keep = carry() >= 1 && eligible && steady(h.at.seg) && applied > 0;
         segKey = key;
-        applied = 0;
-        rising = false;
-        under = 0;
-        held = 0;
+        if (!keep) {
+          applied = 0;
+          rising = false;
+          under = 0;
+          held = 0;
+        }
       }
       const armed = !h.suspended && !slack;
       const ask = read(h, armed);

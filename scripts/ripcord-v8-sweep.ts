@@ -229,6 +229,8 @@ async function main() {
     console.log(
       `| ${r.name} | ${pct(gates, max)} | ${pct(sum((x) => x.plates), sum((x) => x.platesMax))} | ${pct(sum((x) => x.elitePlates), sum((x) => x.elitePlatesMax))} | ${pct(count('Fallen'), n)} | ${pct(count('Crippled'), n)} | ${pct(count('Whole'), n)} | ${mean((x) => x.deaths)} | ${Number.isFinite(extra) ? (extra * 100).toFixed(1) + '%' : '-'} | ${mean((x) => x.strainS)} | ${mean((x) => x.slips)} | ${mean((x) => x.rites)} | ${over ? 'YES' : 'no'} | ${v} |`,
     );
+    if (process.argv.includes('--rows'))
+      console.log(`|   ↳ ${r.name} rides (gates/max plates/max ending) | ${rows.map((x) => x.gates + '/' + x.max + ' ' + x.plates + '/' + x.platesMax + ' ' + x.ending[0]).join(' · ')} |`);
     if (showFlow) {
       const k2 = Math.max(...rows.map((x) => x.flows.length));
       const cols = Array.from({ length: k2 }, (_, j) => {

@@ -194,8 +194,8 @@ const souls = [7, 11].map(
   }),
 );
 
-// v8 (ripcord.v8, off by default; simOpts.v8 turns it on): Demand, Edge, Strain, marked heavies and gates paid in
-// distance. The no-press rider never strains (its trainer commands equal the plan: test/v8.test.ts); the demand rider
+// v8 (ripcord.v8, off by default; simOpts.v8 turns it on): Demand, Edge, Strain, marked heavies, gates paid in
+// distance and boss arenas (plates). The no-press rider never strains (its trainer commands equal the plan: test/v8.test.ts); the demand rider
 // keeps the stage's suit; boost invests in one suit, holds Strain and pays the most gates; boost-slip lets the 4 s
 // auto-slip catch it. Gates are "paid/outer" counts; nobody hangs on cue.
 const V8 = [
@@ -218,6 +218,11 @@ const v8 = V8.map(
       if (s.v8 !== 1) fail.push('v8 flag did not reach the sim');
       if (s.burns) fail.push('Burned ' + s.burns + ' souls with Burns cut');
       if (run.events.some((e) => e.type === 'ripcord-death' && e.data?.cause === 'health')) fail.push('Hanged by health on cue');
+      // The boss arenas (sim/arena.ts): every plate resolves, the War Temple's ending follows its plates.
+      const plates = run.events.filter((e) => e.type === 'ripcord-plate');
+      if (plates.length !== 4 + Number(String(s.elitePlates).split('/')[1])) fail.push('Plates resolved: ' + plates.length + ' (' + s.plates + ', elites ' + s.elitePlates + ')');
+      if (rider === 'none' && s.ending !== 'Whole') fail.push('No-press ended ' + s.ending);
+      if (rider === 'boost' && s.elitePlates !== '2/2') fail.push('Boost broke elite plates ' + s.elitePlates);
       if (rider === 'none') {
         // Its dealt hand never lands, so it cuts at the cold rate: heavies hold it their full time.
         if (Number(s.strainS) || Number(s.strainKj) || Number(s.slips)) fail.push('Strained without a press: ' + s.strainS + ' s');

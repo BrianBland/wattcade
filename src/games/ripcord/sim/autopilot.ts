@@ -52,18 +52,28 @@ export function createAutopilot(mode: Autopilot, rng: () => number) {
   const v8 = mode === 'demand' || mode === 'boost' || mode === 'boost-slip';
   const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   /**
-   * v8: cast on a heavy (boost saves it for interval work, where hot souls run cold); keep the sockets that pay
-   * (aligned, or the boosted suit), reroll the rest, opposed first.
+   * v8: on the road cast on a heavy (boost saves it for work where hot souls run cold); in a boss arena demand casts in
+   * an assault (a rush) and the boost pilots save it for the expose window (a pin, or a recipe's shatter). Keep the
+   * sockets that pay (aligned to the Demand, which in an arena is the lit plate's suit, or the boosted suit), reroll
+   * the rest, opposed first: in a counter that rolls toward the next plate.
    */
   function roll(v: PilotView, s: V8View, act: (tap: string) => string): string | undefined {
-    if (v.ready && s.holding && (mode === 'demand' || !s.strain.eligible)) return act('cast');
+    const arena = s.arena && s.arena.phase !== 'done' ? s.arena : null;
+    if (v.ready && arena && mode === 'demand' && arena.phase === 'assault') return act('cast');
+    if (v.ready && arena && mode !== 'demand' && arena.phase === 'expose') {
+      // The pin goes on a surge plate if one is ahead (hot souls run cold there), else on the next plate.
+      const pending = arena.plates.map((_, i) => i).filter((i) => arena.plates[i].state === 'pending');
+      if (pending.length && (arena.plates[pending[0]].surge || !pending.some((i) => arena.plates[i].surge))) return act('cast');
+    }
+    if (v.ready && !arena && s.holding && (mode === 'demand' || !s.strain.eligible)) return act('cast');
     // boost re-arms after Slack (a death); boost-slip re-arms at each recovery, then slips again.
     if (s.strain.slack && mode === 'boost') return act('slack');
     if (s.strain.slack && mode === 'boost-slip' && !s.strain.eligible) return act('slack');
     if (!s.demand) return;
     const mine = (i: number) => mode !== 'demand' && !!suit && parentsOf(v.slots[i]).includes(suit);
     // The War Temple demands all four in turn: there a split hand (two boosted, the rest aligned) pays best.
-    let spare = new Set(s.sequence).size >= 4 ? 2 : 4;
+    // A surge plate (Strain never sits on a surge, so hot souls hit cold): every socket rolls to the plate's suit.
+    let spare = arena?.plates[arena.plate]?.surge ? 0 : new Set(s.sequence).size >= 4 ? 2 : 4;
     const keep = sockets.map((_, i) => s.sockets[i].affinity === 'aligned' || (mine(i) && spare-- > 0));
     const open = sockets.map((_, i) => i).filter((i) => v.canRoll[i] && !keep[i]);
     if (!open.length) return;

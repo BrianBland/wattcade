@@ -33,9 +33,11 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 
 ## Towers (`tower.ts`, 2026-12-21)
 - A room with `LevelChunk.tower` is a building cut open: back wall, bays and doors behind him (`towerBack`), slab edges, rails and posts before him (`towerFront`), the stairs from `flights`. Five bays a floor (`run/tower.BAY`): a window on the district's plates, a lived-in bay in its look, or a lift door (`doorBays` keeps them off the stairs and the well). The roof has a stairhead with its own door, a tank and a neon board.
+- `tower.down` puts the exit door and the blade sign on the right and tears the holes he drops through (`torn`); `tower.open` swaps walls for pylons, gratings and rails (`catwalks`), so the plates show through. `tower.hooks` hang under a crane (roof) or a pulley (shaft); the `'hook'` prop over a chasm is a crane block on two cables (`solids.ts`).
 - Doors are baked shut; `drawDoors` paints the open ones each frame under the foes (`DirFrame.doors`, open for `DOOR_S`).
 - `roomId` tells a tower from the same place without one: art baked before a restart must not stand in for it.
 - Cost (whole renderer, 1180x820 DPR 1.5, software raster, seed 3, before / after): roofs 13.2 / 13.2 ms, kennels 14.9 / 15.9, market 15.2 / 15.9.
+  Catwalks, cranes and cords against walled towers: no change (roofs 12.5 / 12.6, foundry 14.6 / 14.5, market 14.1 / 13.8, heart 14.8 / 14.5).
 
 ## Level data conventions (what the painter reads from `Feature`)
 - window/door/banner/pipe/spikes/rail: (x, y) = bottom-left, w x h the size (rail: y = its height).

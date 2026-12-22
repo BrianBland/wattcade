@@ -6,7 +6,7 @@
 // Feature coordinates (world units, +y up), as the painter reads them:
 //   window/door/banner/pipe/spikes/rail: (x, y) = bottom-left, w x h the size (rail: y = rail height, h ignored)
 //   chain/bell: (x, y) = anchor, h = length;  torch: (x, y) = the flame;  gap: [x, x + w] has no floor.
-import type { Feature, LevelChunk, Solid } from '../run/types';
+import type { Feature, LevelChunk, Solid, Tower } from '../run/types';
 import type { TileName } from './art';
 import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
@@ -47,7 +47,7 @@ const FACE = 0.42;
 
 export type LightKind = 'window' | 'torch' | 'candle' | 'hot' | 'lamp';
 export type Light = { x: number; y: number; r: number; c: string; k: number; kind: LightKind; seed: number };
-export type AnimKind = 'chain' | 'bell' | 'banner' | 'torch' | 'candle' | 'door' | 'steam' | 'drip';
+export type AnimKind = 'chain' | 'hook' | 'bell' | 'banner' | 'torch' | 'candle' | 'door' | 'steam' | 'drip';
 export type Anim = { kind: AnimKind; x: number; y: number; w: number; h: number; variant: number; seed: number };
 export type ChunkArt = {
   canvas: Canvas;
@@ -216,7 +216,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     }
   for (const b of solids)
     if (order[b.kind] > 1) {
-      solid(c, b, chunk.features);
+      solid(c, b, chunk.features, chunk.tower);
       yield;
     }
   if (chunk.tower) {
@@ -231,7 +231,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
 
 // ---------- solids ----------
 
-function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
+function solid(c: Ctx, b: Solid, features: readonly Feature[], tower?: Tower) {
   const { g, look, uc } = c;
   const x0 = c.X(b.x0),
     x1 = c.X(b.x1);
@@ -296,7 +296,10 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   const crag = shows && b.kind === 'ledge' && b.variant % 2 === 0;
   if (crag) cragUnder(c, b, x0, x1, bot);
   else if (shows) underside(c, b, x0, x1, bot);
-  if (shows && !crag && (b.kind === 'ledge' || b.kind === 'bridge')) supports(c, b, x0, x1, bot);
+  // (a pipe on a tower's floor stands on that floor)
+  const deck = tower && b.kind === 'bridge' ? tower.y.reduce((at, y) => (y < b.bottom ? Math.max(at, y) : at), -Infinity) : -Infinity;
+  if (deck > -Infinity) for (const x of [x0 + 4, x1 - 8]) rect(g, look.trim[1], x, bot, 4, c.Y(deck) - bot);
+  else if (shows && !crag && (b.kind === 'ledge' || b.kind === 'bridge')) supports(c, b, x0, x1, bot);
   if (b.kind !== 'wall' && b.kind !== 'pillar' && !stepped && tL === tR) {
     crumble(c, x0, tL, 1);
     crumble(c, x1, tL, -1);
@@ -1231,6 +1234,11 @@ function feature(c: Ctx, f: Feature) {
       c.out.lights.push({ x: f.x, y: f.y + 0.1, r: 2.6, c: look.glow, k: 0.85, kind: 'torch', seed: f.id });
       break;
     }
+    case 'hook':
+      // (a tower paints its own)
+      c.out.lights.push({ x: f.x, y: f.y, r: 2, c: look.signs[f.id % look.signs.length], k: 0.85, kind: 'lamp', seed: f.id });
+      c.out.anims.push({ kind: 'hook', x: f.x, y: f.y, w: 0, h: 0, variant: f.variant, seed: f.id });
+      break;
     case 'chain':
     case 'bell':
     case 'banner':
@@ -1562,6 +1570,27 @@ export function drawAnims(
     const [sx, sy] = toScreen(a.x, a.y);
     if (sx < -60 || sx > W + 60 || sy < -400 || sy > H + 60) continue;
     switch (a.kind) {
+      case 'hook': {
+        // a crane's block let down on two cables from somewhere over the picture, its lit sheave for his cord
+        const x = Math.round(sx),
+          y = Math.round(sy),
+          col = look.signs[a.seed % look.signs.length],
+          w = Math.round(u * 0.3);
+        for (const o of [-w + 2, w - 3]) {
+          rect(g, look.trim[0], x + o, 0, 2, Math.max(0, y - w));
+          rect(g, look.trim[2], x + o, 0, 1, Math.max(0, y - w));
+        }
+        rect(g, look.abyss, x - w - 2, y - w - 8, w * 2 + 4, w + 12);
+        rect(g, look.stone[4], x - w - 1, y - w - 7, w * 2 + 2, w + 10);
+        rect(g, look.trim[3], x - w - 1, y - w - 7, w * 2 + 2, 1);
+        for (let q = -w + 1; q < w - 3; q += 8) rect(g, '#d9a520', x + q, y - w - 4, 4, 3);
+        const s = Math.max(4, Math.round(u * 0.17));
+        disc(g, look.trim[0], x, y, s + 1);
+        disc(g, look.trim[2], x, y, s);
+        disc(g, col, x, y, s - 2);
+        disc(g, mix(col, '#ffffff', 0.65), x, y, Math.max(1, s - 4));
+        break;
+      }
       case 'chain':
       case 'bell': {
         const len = Math.max(0.5, a.h) * u;

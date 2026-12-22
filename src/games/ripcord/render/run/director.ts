@@ -999,8 +999,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       return {
         t,
         level: flat ? level : level.view,
-        ...(flat ? {} : { ground: localLevel(level, h.off), stage: stageLevel(level.view, h.odd ? h.cx : null), walls: h.fold && h.k < h.fold.n - 1 ? { x0: h.cx - FLOOR_W / 2, x1: h.cx + FLOOR_W / 2, y: h.fold.y[h.k] } : null }),
-        hero: dv ? dv.hero : own(hero),
+        ...(flat ? {} : { ground: localLevel(level, h.off), stage: stageLevel(level.view, h.odd ? h.cx : null), walls: h.fold && !h.fold.open && h.k !== (h.fold.down ? 0 : h.fold.n - 1) ? { x0: h.cx - FLOOR_W / 2, x1: h.cx + FLOOR_W / 2, y: h.fold.y[h.k] } : null }),
+        hero: dv ? dv.hero : hero.cord ? { ...own(hero), cord: spot(hero.cord) } : own(hero),
         strikes,
         foes: flat ? all : all.map(facing),
         camera: cam,

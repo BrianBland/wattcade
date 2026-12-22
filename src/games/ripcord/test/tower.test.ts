@@ -5,8 +5,9 @@ import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { CamView } from '../render/run/camera';
 import { createDirector, type DirFrame } from '../render/run/director';
+import { cordLine } from '../render/run/grapple';
 import { createLevel } from '../render/run/level';
-import { BAY, DOOR, doorBays, doorOpen, FLOOR_H, FLOOR_W, LANDING, localOf, seat, sectionAt, STAIR, stageLevel, storeyAt, viewX, WELL } from '../render/run/tower';
+import { BAY, DOOR, doorBays, doorOpen, FLOOR_H, FLOOR_W, floorSpan, LANDING, localOf, seat, sectionAt, SHAFT, STAIR, stageLevel, storeyAt, viewX, WELL } from '../render/run/tower';
 import { CHUNK } from '../render/run/tune';
 
 const WIDE: CamView = { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px: 2 };
@@ -22,30 +23,37 @@ function town(seed: number, theme: 'market' | 'kennel' | 'choir' = 'market') {
 
 describe('RIPCORD towers: the run folded into floors', () => {
   it('lays the floors of a tower end to end in the run, and stacks them in the view', () => {
-    let n = 0;
+    let n = 0,
+      down = 0;
     for (const seed of [1, 2, 3, 4]) {
       const level = town(seed);
       expect(level.folds.length).toBeGreaterThan(2);
       for (const f of level.folds) {
         n++;
+        if (f.down) down++;
         expect(f.s1 - f.s0).toBe(f.n * FLOOR_W);
         for (let k = 0; k < f.n; k++) {
           const a = f.s0 + k * FLOOR_W;
-          // every floor is over the same ground, a storey higher, and every other one runs left
+          // every floor is over the same ground, a storey higher (or lower: some he fights down), every other one runs left
           const q = sectionAt(level.folds, a + 1);
           expect(q).toMatchObject({ k, odd: k % 2 === 1 });
           expect(viewX(q, a + 1)).toBeCloseTo(f.s0 - f.shift + (k % 2 ? FLOOR_W - 1 : 1), 6);
-          expect(f.y[k] - f.y[0]).toBeCloseTo(k * FLOOR_H, 6);
-          // he has flat ground there, and the painted level has it too
-          const mid = a + (f.climb[k - 1] === 'stairs' ? WELL + 0.4 : 0.5);
-          expect(level.groundAt(mid)).toBeGreaterThanOrEqual(f.y[k] - 1e-6);
+          expect(f.y[k] - f.y[0]).toBeCloseTo((f.down ? -k : k) * FLOOR_H, 6);
+          // he has flat ground all along the stretch a fight may be cut into (over it only a crate)
+          const [g0, g1] = floorSpan(f, k);
+          expect(g1 - g0).toBeGreaterThan(4.7);
+          for (let x = g0; x <= g1; x += 0.25) expect(level.groundAt(x)).toBeGreaterThanOrEqual(f.y[k] - 1e-6);
         }
         const [room] = level.view.span(f.s0 - f.shift + 1, f.s0 - f.shift + 1);
-        expect(room.tower?.y).toEqual(f.y);
+        // painted from the ground up, whichever way he meets it; a down one lets him out at the street's own height
+        expect(room.tower?.y).toEqual([...f.y].sort((a, b) => a - b));
+        expect(f.down ? f.y[f.n - 1] : f.y[0]).toBeCloseTo(f.down ? f.yR : f.yL, 6);
         expect(room.x1 - room.x0).toBe(CHUNK);
       }
     }
     expect(n).toBeGreaterThan(10);
+    expect(down).toBeGreaterThan(2);
+    expect(n - down).toBeGreaterThan(2);
   });
 
   it('never tears the view: the painted road runs on unbroken over every turn', () => {
@@ -72,11 +80,12 @@ describe('RIPCORD towers: the run folded into floors', () => {
     expect(localOf(folds, h1, f.s0 + 2).dir).toBe(-1);
   });
 
-  it('keeps its doors clear of the stairs and of the well they come up by', () => {
-    for (const up of ['ladder', 'stairs'] as const)
-      for (const from of ['ladder', 'stairs'] as const)
+  it('keeps its doors clear of the stairs, the shafts and the holes in the floors', () => {
+    const ways = ['ladder', 'stairs', 'hook'] as const;
+    for (const up of ways)
+      for (const from of ways)
         for (const k of [0, 1]) {
-          if (up === 'stairs' && from === 'stairs') continue; // (never built)
+          if (up === from) continue; // (never built)
           for (const b of doorBays(k, 3, up)) {
             const v = b * BAY + DOOR.at,
               s = k % 2 ? FLOOR_W - v : v;
@@ -84,7 +93,48 @@ describe('RIPCORD towers: the run folded into floors', () => {
             if (k && from === 'stairs') expect(s - DOOR.w / 2).toBeGreaterThan(WELL);
           }
         }
-    for (const seed of [1, 2, 3, 4, 5]) for (const f of town(seed).folds) expect(f.climb.join(' ')).not.toContain('stairs stairs');
+    for (const seed of [1, 2, 3, 4, 5])
+      for (const f of town(seed).folds) {
+        if (f.down) expect(new Set(f.climb)).toEqual(new Set(['drop']));
+        else f.climb.forEach((c, k) => expect(c, 'the same way up twice running').not.toBe(f.climb[k - 1]));
+        if (f.open) expect(f.climb).not.toContain('stairs');
+        if (f.down) for (let k = 0; k < f.n - 1; k++) for (const d of f.doors[k]) expect(d + DOOR.w / 2).toBeLessThan(f.s0 + (k + 1) * FLOOR_W - SHAFT);
+      }
+  });
+
+  it('hangs a hook wherever his cord hauls him: over the lip he goes up to, in the run and in the picture', () => {
+    let roofs = 0,
+      shafts = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const level = town(seed);
+      const hooks = level.span(0, 14 * CHUNK).flatMap((c) => c.features.filter((q) => q.kind === 'hook' && q.variant === 0));
+      for (const f of level.folds) {
+        const lips = [...(f.down ? [{ x: f.s0, y: f.y[0] }] : []), ...f.climb.flatMap((c, k) => (c === 'hook' ? [{ x: f.s0 + (k + 1) * FLOOR_W, y: f.y[k + 1] }] : []))];
+        const [room] = level.view.span(f.s0 - f.shift + 1, f.s0 - f.shift + 1);
+        expect(room.tower!.hooks).toHaveLength(lips.length);
+        lips.forEach((p, j) => {
+          const h = hooks.find((q) => Math.abs(q.x - q.w - p.x) < 1e-6)!;
+          expect(h, `a hook at ${p.x.toFixed(1)}`).toBeTruthy();
+          expect(h.y).toBeGreaterThan(p.y + 1.5);
+          expect(room.tower!.hooks[j].x).toBeCloseTo(viewX(sectionAt([f], h.x), h.x), 6);
+          expect(room.tower!.hooks[j].y).toBeCloseTo(h.y, 6);
+          if (f.down) roofs++;
+          else shafts++;
+        });
+      }
+    }
+    expect(roofs).toBeGreaterThan(3);
+    expect(shafts).toBeGreaterThan(2);
+  });
+
+  it('coils his cord as it flies and pulls it dead straight when it holds', () => {
+    const off = (k: number) => Math.max(...cordLine(0, 0, 300, -400, k, 60, 1.3, 24).map(([x, y]) => Math.abs(x * 400 + y * 300) / 500));
+    expect(off(1)).toBeLessThan(1e-6);
+    expect(off(0.3)).toBeGreaterThan(5);
+    const p = cordLine(10, 20, 300, -400, 0.5, 60, 1.3, 24);
+    expect(p[0]).toEqual([10, 20]);
+    expect(p[24][0]).toBeCloseTo(300, 6);
+    expect(p[24][1]).toBeCloseTo(-400, 6);
   });
 
   it('opens a door at once and has it shut within the second', () => {
@@ -107,8 +157,10 @@ describe('RIPCORD towers: the run folded into floors', () => {
   });
 
   it('lays the dead on every floor of the picture, seen from either side, the stairs included', () => {
-    const level = town(3);
-    const f = level.folds.find((q) => q.climb[0] === 'stairs')!;
+    const [level, f] = [1, 2, 3, 4, 5].flatMap((seed) => {
+      const l = town(seed);
+      return l.folds.filter((q) => q.climb[0] === 'stairs').map((q) => [l, q] as const);
+    })[0];
     const X0 = f.s0 - f.shift,
       cx = X0 + FLOOR_W / 2;
     const at = (cx_: number | null, x: number) => stageLevel(level.view, cx_).span(x, x).flatMap((c) => c.solids).filter((s) => x >= s.x0 && x <= s.x1);
@@ -149,12 +201,14 @@ describe('RIPCORD towers: a ride through them', () => {
   const { shots, folds } = ride({ seed: 3, to: 470 });
   const inside = shots.filter((s) => s.f.turn && !s.f.room);
 
-  it('climbs a good share of the way, up ladders and stairs both', () => {
+  it('spends a good share of the way in them, by every way up and down', () => {
     expect(inside.length / shots.length).toBeGreaterThan(0.15);
     expect(inside.length / shots.length).toBeLessThan(0.45);
     expect(inside.some((s) => s.f.turn!.flip)).toBe(true);
     const climbs = new Set(folds.flatMap((f) => f.climb));
-    expect(climbs).toEqual(new Set(['ladder', 'stairs']));
+    expect(climbs).toEqual(new Set(['ladder', 'stairs', 'hook', 'drop']));
+    expect(folds.some((f) => f.open)).toBe(true);
+    expect(folds.some((f) => !f.open)).toBe(true);
     // through a tower in some seconds, never stuck in one
     let from = 0;
     for (let i = 1; i < shots.length; i++) {
@@ -191,6 +245,33 @@ describe('RIPCORD towers: a ride through them', () => {
     expect(popped).toBeLessThan(3);
   });
 
+  it('swings on his cord and is hauled up by it, and never leaves it for the ground below', () => {
+    let hauls = 0,
+      swings = 0;
+    for (let i = 1; i < shots.length; i++) {
+      const [a, b] = [shots[i - 1], shots[i]];
+      const c = b.f.hero.cord;
+      if (!c) continue;
+      expect(c.k).toBeGreaterThanOrEqual(0);
+      expect(c.k).toBeLessThanOrEqual(1);
+      // (taut it holds him from above, within the throw of a cord)
+      if (c.k >= 1) {
+        expect(c.y, `the hook at ${b.t.toFixed(1)}`).toBeGreaterThan(b.f.hero.y);
+        expect(Math.hypot(c.x - b.f.hero.x, c.y - b.f.hero.y)).toBeLessThan(16);
+      }
+      if (c.k >= 1 && !((a.f.hero.cord?.k ?? 0) >= 1)) {
+        const from = b.f.hero.y;
+        let end = i;
+        while (end + 1 < shots.length && (shots[end + 1].f.hero.cord?.k ?? 0) >= 1) end++;
+        const rise = shots[end].f.hero.y - from;
+        if (rise > 4) hauls++;
+        else swings++;
+      }
+    }
+    expect(hauls).toBeGreaterThan(3);
+    expect(swings).toBeGreaterThan(1);
+  });
+
   it('puts none up with a boss or a district gate at hand', () => {
     for (const s of inside) {
       expect(s.st.stage.boss ?? null, `a boss at ${s.t.toFixed(1)}`).toBeNull();
@@ -202,6 +283,6 @@ describe('RIPCORD towers: a ride through them', () => {
   it('leaves a ride without the new rules on the ground', () => {
     const old = ride({ seed: 3, to: 90, v8: false });
     expect(old.folds).toHaveLength(0);
-    expect(old.shots.every((s) => !s.f.turn && !s.f.ground && !s.f.doors)).toBe(true);
+    expect(old.shots.every((s) => !s.f.turn && !s.f.ground && !s.f.doors && !s.f.hero.cord)).toBe(true);
   });
 });

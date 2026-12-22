@@ -8,7 +8,7 @@ import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
 import { topAt } from './physics';
-import { buildFold, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
+import { buildFold, FLOOR_H, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
 import { CHUNK, TIER } from './tune';
 
 export { CHUNK, TIER };
@@ -121,6 +121,8 @@ class Room {
     readonly kit: Kit,
     readonly rng: () => number,
     y: number,
+    /** v8: he has his cord (wider chasms, with a hook over them). */
+    readonly cords = false,
   ) {
     this.kind = kit.main;
     this.thick = kit.thick;
@@ -227,6 +229,7 @@ const drop: Mod = (b) => {
 /** A chasm too wide to jump, with a chain hanging over its middle. */
 const chain: Mod = (b) => {
   if (b.room < 14) return gap(b);
+  if (b.cords && b.room > 17) return cord(b);
   b.run(b.r(1.5, 3));
   const w = b.r(6.4, 8.4),
     dy = b.y > b.lo + 0.1 && b.chance(0.4) ? -TIER : 0;
@@ -234,6 +237,16 @@ const chain: Mod = (b) => {
   b.feat('chain', ax, b.y + 4.7, 0.2, 3.1);
   b.gap(w, dy);
   b.run(b.r(3, 4.5));
+};
+/** v8: a chasm wider yet and only a hook high over it: he throws his cord, swings across and lets go. */
+const cord: Mod = (b) => {
+  b.run(b.r(2.4, 3.4));
+  const w = b.r(8, 10),
+    up = b.y + TIER <= b.hi + 0.01 && b.chance(0.35),
+    dy = up ? TIER : b.y > b.lo + 0.1 && b.chance(0.35) ? -TIER : 0;
+  b.feat('hook', b.x + w * 0.46, b.y + 6.5, 0.2, 5.6, 1);
+  b.gap(w, dy);
+  b.run(b.r(3.4, 4.6));
 };
 /** Something low on the route to vault over. */
 const vault: Mod = (b) => {
@@ -524,7 +537,7 @@ function pickMod(b: Room, mods: Kit['mods']) {
 }
 
 /** Build room i for a stage. Pure: the same arguments give the same room. */
-export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChunk {
+export function buildRoom(seed: number, i: number, stage: LevelStage, cords = false): LevelChunk {
   const kit = KITS[grammarOf(stage)];
   const x0 = i * CHUNK,
     x1 = x0 + CHUNK;
@@ -532,7 +545,9 @@ export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChun
   const F = floorY(seed, i);
   const yL = seamY(seed, i),
     yR = seamY(seed, i + 1);
-  const b = new Room(i, x0, x1, F, kit, rng, yL);
+  const b = new Room(i, x0, x1, F, kit, rng, yL, cords);
+  // (v8: twice as many chasms, now that he can take the wide ones)
+  const mods = cords ? kit.mods.map(([w, m]): [number, Mod] => [m === chain ? w * 2 : w, m]) : kit.mods;
   // Entry platform (the left seam), built up from the floor so neighbours meet flush.
   b.open(x0, yL, kit.main === 'floor' ? 'roof' : kit.main, 0);
   b.run(b.r(2.2, 3.2));
@@ -543,7 +558,7 @@ export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChun
   let guard = 0;
   while (b.room > 9 && guard++ < 24) {
     const before = b.x;
-    pickMod(b, kit.mods)(b);
+    pickMod(b, mods)(b);
     if (b.x - before < 0.5) b.run(1.5);
   }
   // Exit connector to the right seam: a run, then a jump, a wall or a drop onto the exit platform at xs.
@@ -672,7 +687,7 @@ export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChun
 /** Open air a clearing leaves over its deck (u): a heavy, the hero's biggest swing and a hop over a charge. */
 export const CLEAR_HEAD = 4.4;
 /** Features that stand in the way of a fight (or hang into it), and lights, which keep lighting it. */
-const IN_THE_WAY = new Set<FeatureKind>(['chain', 'spikes', 'door', 'rail', 'bell', 'pipe', 'banner']);
+const IN_THE_WAY = new Set<FeatureKind>(['chain', 'hook', 'spikes', 'door', 'rail', 'bell', 'pipe', 'banner']);
 /** The part of `s` left of x (or right of it), slopes kept. */
 function part(s: Solid, a: number, b: number, id: number): Solid {
   const out: Solid = { ...s, id, x0: a, x1: b, top: topAt(s, a) };
@@ -695,7 +710,8 @@ export function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: 
     }
     // (the left end keeps its id: the hero may be standing on it)
     if (x0 - s.x0 > 0.3) solids.push(part(s, s.x0, x0, s.id));
-    if (s.x1 - x1 > 0.3) solids.push(part(s, x1, s.x1, id()));
+    // (and no sliver of a wall at the other: too thin to climb, it held him up)
+    if (s.x1 - x1 > (hi > y + 0.8 ? 1 : 0.3)) solids.push(part(s, x1, s.x1, id()));
   }
   const deck: Solid = { id: id(), kind: like?.kind ?? 'floor', x0, x1, top: y, bottom: Math.min(like?.bottom ?? y - 40, y - 0.5), variant: like?.variant ?? 0 };
   solids.push(deck);
@@ -707,6 +723,8 @@ export function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: 
   return { room: { ...c, solids, features, rev, clear: [...(c.clear ?? []), [x0, x1] as const] }, deck };
 }
 
+/** The highest roof his cord hauls him onto (u over the street). */
+const CORD_UP = 11.5;
 /** Rooms of open road between two towers, at least. */
 const FOLD_GAP = 2;
 
@@ -729,7 +747,7 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
     let c = rooms.get(i);
     if (!c && raise(i)) c = rooms.get(i);
     if (!c) {
-      c = buildRoom(seed, i, stageOf(i));
+      c = buildRoom(seed, i, stageOf(i), towers);
       rooms.set(i, c);
       maxBuilt = Math.max(maxBuilt, i);
     }
@@ -748,7 +766,11 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
       ground = kit.floor === 'solid' ? F - 3 : kit.floor === 'void' ? F - 30 : F - 0.4;
     const shift = last ? last.shift + (last.n - 1) * FLOOR_W : 0;
     const rng = makeRng(((seed * 6151) ^ (i * 86243) ^ (stage.index * 1299709)) >>> 0);
-    const f = buildFold(i, n, shift, seamY(seed, i), seamY(seed, i + (n + 1) / 2), { main: kit.main, thick: kit.thick, obstacle: kit.obstacle, district: grammarOf(stage), ground }, rng);
+    // (about half of them he takes from the roof down, where his cord can reach it)
+    const yL = seamY(seed, i),
+      yR = seamY(seed, i + (n + 1) / 2);
+    const down = h01(i, seed, 22) < 0.5 && yR + (n - 1) * FLOOR_H - yL < CORD_UP;
+    const f = buildFold(i, n, shift, yL, yR, { main: kit.main, thick: kit.thick, obstacle: kit.obstacle, district: grammarOf(stage), ground }, rng, { down, open: h01(i, seed, 23) < 0.4 });
     folds.push(f.fold);
     built.set(i, f);
     for (const c of f.rooms) rooms.set(c.seed, c);

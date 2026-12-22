@@ -26,6 +26,9 @@ export type Solid = {
 /** Things the hero interacts with or the painter dresses with: anchors, hazards, breakables. */
 export type FeatureKind =
   | 'chain' // hanging chain/rope the hero swings from (x,y = anchor, h = length)
+  // v8: what his cord catches. variant 0 hauls him up (x,y = anchor, w = how far past the lip it hangs, h = over the
+  // top); variant 1 hangs over a chasm and he swings on it (h = the cord, from the anchor to his feet)
+  | 'hook'
   | 'bell' // hanging bell (bellyard/foundry)
   | 'window' // stained-glass window on a wall (light source)
   | 'torch' // light source
@@ -37,12 +40,31 @@ export type FeatureKind =
   | 'gap'; // a chasm under [x, x + w]
 export type Feature = { id: number; kind: FeatureKind; x: number; y: number; w: number; h: number; variant: number };
 
-/** The way up from one floor of a tower to the next, at the end he runs to. */
-export type TowerClimb = 'ladder' | 'stairs';
-/** v8: a tower as the painter draws it (run/tower.ts): floors stacked over [x0, x1], the first running right, the next
- *  left, and so on. `y`: each floor's height, the last one the open roof; `climb[k]`: the way up from floor k;
- *  `doors[k]`: the middle of each door on it. */
-export type Tower = { x0: number; x1: number; y: readonly number[]; climb: readonly TowerClimb[]; h: number; slab: number; yR: number; doors: ReadonlyArray<readonly number[]>; seed: number };
+/** The way from one floor of a tower to the next, at the end he runs to: up a ladder or stairs, hauled up a shaft on his
+ *  cord, or down through a hole in the floor. */
+export type TowerClimb = 'ladder' | 'stairs' | 'hook' | 'drop';
+/** v8: a tower as the painter draws it (run/tower.ts): floors stacked over [x0, x1], from the ground up. `y`: each
+ *  floor's height, the last one the open roof; `climb[k]`: the way between floor k and the one over it, at its `side`
+ *  (1 = the right end); `bays[k]`: which of its five bays hold a door, `doors[k]` the middle of each. `down`: he comes
+ *  in over the roof and leaves by the street. `open`: catwalks slung between two pylons, no walls: the city shows
+ *  through. `hooks`: what his cord catches. */
+export type Tower = {
+  x0: number;
+  x1: number;
+  y: readonly number[];
+  climb: readonly TowerClimb[];
+  side: ReadonlyArray<1 | -1>;
+  h: number;
+  slab: number;
+  yL: number;
+  yR: number;
+  bays: ReadonlyArray<readonly number[]>;
+  doors: ReadonlyArray<readonly number[]>;
+  hooks: ReadonlyArray<{ x: number; y: number }>;
+  down: boolean;
+  open: boolean;
+  seed: number;
+};
 
 /** One room-sized stretch of level. Chunks tile x without gaps; neighbours agree at their seams. */
 export type LevelChunk = {
@@ -114,6 +136,8 @@ export type HeroPose = {
    *  off-cue blow landed on him: a short knock-back hop and a stagger, no flip (`k` 1 → 0 through the stagger). */
   /** `dir` (hurt only): +1 thrown forward (struck from behind), -1 thrown back (struck from the front). */
   slop?: { kind: SlopKind; k: number; dir?: number };
+  /** v8: his cord, out to what it has caught (`k` 0..1 of the way: thrown, or 1 while it holds him). */
+  cord?: { x: number; y: number; k: number };
   /** Which way he faces when his speed doesn't say (v8 boss rooms: he hops back with his eyes on the boss). */
   face?: 1 | -1;
 };

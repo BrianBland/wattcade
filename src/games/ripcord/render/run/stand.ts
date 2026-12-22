@@ -107,14 +107,14 @@ export type StandIn = {
 };
 
 /** Where a heavy is met: its deck's height and look, from the ground already there near his tier. */
-export function deckAt(level: RunLevel, x0: number, x1: number, from: { y: number }): { y: number; like?: Solid } {
+export function deckAt(level: RunLevel, x0: number, x1: number, from: { y: number }, reach = 4.2): { y: number; like?: Solid } {
   let best: Solid | undefined,
     score = -Infinity;
   for (const s of level.solids(x0, x1)) {
     const x = Math.max(s.x0, Math.min(s.x1, (x0 + x1) / 2));
     const y = topAt(s, x);
     const over = Math.min(s.x1, x1) - Math.max(s.x0, x0);
-    if (over < 1 || Math.abs(y - from.y) > 4.2) continue;
+    if (over < 1 || Math.abs(y - from.y) > reach) continue;
     // Broad ground near his tier; a step down is easier than a climb.
     const k = Math.min(over, x1 - x0) * 0.35 - Math.abs(y - from.y) * (y > from.y ? 0.9 : 0.6) - (s.kind === 'ledge' || s.kind === 'pillar' ? 1.2 : 0);
     if (k > score) {
@@ -122,6 +122,7 @@ export function deckAt(level: RunLevel, x0: number, x1: number, from: { y: numbe
       best = s;
     }
   }
+  if (!best && reach < Infinity) return deckAt(level, x0, x1, from, Infinity); // (he comes down to it off a tower's roof)
   return best ? { y: topAt(best, Math.max(best.x0, Math.min(best.x1, (x0 + x1) / 2))), like: best } : { y: from.y };
 }
 

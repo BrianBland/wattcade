@@ -45,6 +45,8 @@ const UNDER = 0.8;
 const AIR_COST = 2.6;
 /** A wall-run crests the lip this fast (u/s): enough to pop onto the top, not to sail over it. */
 const POP_VY = 4.6 * LIFT;
+/** v8: his cord's throw, and its snap back (s). */
+const CORD_S = 0.16;
 /** Chain swings: the pendulum's gravity (× GRAV: a quick sweep, not a lazy hang), the longest release flight (s). */
 export const SWING_G = 2.3 / LIFT,
   SWING_REL = 0.62;
@@ -71,7 +73,7 @@ const ease = (u: number) => {
 const surfIn = (chain: readonly Solid[], x: number) =>
   chain.find((c) => x >= c.x0 - 1e-6 && x <= c.x1 + 1e-6) ?? (x < chain[0].x0 ? chain[0] : chain[chain.length - 1]);
 
-type Kind = 'ground' | 'air' | 'wall' | 'ledge' | 'swing';
+type Kind = 'ground' | 'air' | 'wall' | 'ledge' | 'swing' | 'zip';
 export type Seg = {
   move: Move;
   kind: Kind;
@@ -94,12 +96,18 @@ export type Seg = {
   peak?: number;
   /** Hand-plant vault: x the hips must pass before the drop starts. */
   xc?: number;
-  /** Swing: anchor, feet radius and θ samples every `sdt` seconds. */
+  /** Swing: anchor, feet radius and θ samples every `sdt` seconds. Zip (v8: his cord hauls him in): anchor, x1/y1 where
+   *  it lets go, vx/vy the pace there, `v0` the pace it starts at. */
+  v0?: number;
   ax?: number;
   ay?: number;
   r?: number;
   th?: number[];
   sdt?: number;
+  /** v8: he swings on his own cord, not a chain. */
+  cord?: boolean;
+  /** v8: thrown clear by his cord: no attack bends it short of the far side. */
+  sure?: boolean;
   spin0: number;
   spin1: number;
   /** Spin window inside the segment, as fractions. */
@@ -263,6 +271,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   let decisions = 0;
   let lean = 0,
     leanTarget = 0;
+  const roped = (q?: Seg) => q?.kind === 'zip' || !!q?.cord;
+  /** Where his cord last let go, and when. */
+  let cordOff = { x: 0, y: 0, at: -Infinity };
 
   /** What a move can run into: the level, and a tower's floors over his head. */
   const solidsNear = (x0: number, x1: number) => {
@@ -331,6 +342,18 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         vx = s.r! * w * Math.cos(a);
         vy = s.r! * w * Math.sin(a);
         return { x, y, vx, vy, spin: -a * 0.9, u };
+      }
+      case 'zip': {
+        // Reeled in along the taut cord, faster and faster.
+        const L = Math.hypot(s.x1! - s.x0, s.y1! - s.y0),
+          v1 = (2 * L) / s.dur - s.v0!;
+        const q = clamp((s.v0! * tau + (((v1 - s.v0!) / s.dur) * tau * tau) / 2) / L, 0, 1),
+          v = (s.v0! + ((v1 - s.v0!) * tau) / s.dur) / L;
+        x = s.x0 + (s.x1! - s.x0) * q;
+        y = s.y0 + (s.y1! - s.y0) * q;
+        vx = (s.x1! - s.x0) * v;
+        vy = (s.y1! - s.y0) * v;
+        break;
       }
     }
     if (s.sa !== undefined) {
@@ -706,9 +729,10 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
 
     // 3) Chains over chasms: catch behind the anchor, swing through, release onto the far side.
     for (const f of level.features(xa + 1.5, xa + 14)) {
-      if (f.kind !== 'chain') continue;
-      const r = f.h + 0.95;
-      const th0 = -0.62;
+      const cord = f.kind === 'hook' && f.variant === 1;
+      if (f.kind !== 'chain' && !cord) continue;
+      const r = cord ? f.h : f.h + 0.95;
+      const th0 = cord ? -0.72 : -0.62;
       const cx = f.x + r * Math.sin(th0),
         cy = f.y - r * Math.cos(th0);
       for (const xt of takeoffs) {
@@ -724,7 +748,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const w0 = Math.max(1.6, (vx * Math.cos(th0) + vyc * Math.sin(th0)) / r);
         const gs = GRAV * SWING_G;
         let best: { th: number[]; rel: number; hit: Hit; rvx: number; rvy: number } | null = null;
-        for (const rel of [0.55, 0.7, 0.85, 0.42]) {
+        for (const rel of cord ? [0.72, 0.6, 0.85, 0.48] : [0.55, 0.7, 0.85, 0.42]) {
           const th: number[] = [th0];
           let a = th0,
             om = w0;
@@ -764,16 +788,59 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
         built.push({ move: 'jump', kind: 'air', dur: tc, x0: xt, y0, vx, vy, g: GRAV, spin0: 0, spin1: 0 });
         const sdt = 1 / 90;
-        built.push({ move: 'swing', kind: 'swing', dur: (b.th.length - 1) * sdt, x0: cx, y0: cy, vx: 0, vy: 0, g: 0, ax: f.x, ay: f.y, r, th: b.th, sdt, spin0: 0, spin1: 0 });
+        built.push({ move: 'swing', kind: 'swing', dur: (b.th.length - 1) * sdt, x0: cx, y0: cy, vx: 0, vy: 0, g: 0, ax: f.x, ay: f.y, r, th: b.th, sdt, spin0: 0, spin1: 0, ...(cord ? { cord } : {}) });
         const flips = w > 0.35 && b.hit.t > 0.45 && sl <= SLOP_ON ? 1 : 0;
         const rs = -b.rel * 0.9;
-        built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: b.hit.t, x0: f.x + r * Math.sin(b.rel), y0: f.y - r * Math.cos(b.rel), vx: b.rvx, vy: b.rvy, g: GRAV, spin0: rs, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85 });
+        built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: b.hit.t, x0: f.x + r * Math.sin(b.rel), y0: f.y - r * Math.cos(b.rel), vx: b.rvx, vy: b.rvy, g: GRAV, spin0: rs, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85, ...(cord ? { sure: true } : {}) });
         built.push(...finishOn([], b.hit, b.rvx, b.rvy - GRAV * b.hit.t));
         const air = tc + b.hit.t;
         const score =
-          heightScore(b.hit.y, y0) + 0.2 + 2.1 * w - (tc + b.hit.t + b.th.length / 90) * AIR_COST * (1 - w) - recent('swing') - runPenalty(xt) + 0.3 + engage(xt, b.hit.x, b.hit.y) - Math.max(0, b.hit.t - AIR_SOFT) * 3 - (air > AIR_HARD + 0.8 ? 4 : 0) - sl * 2.2;
-        out.push({ score, tag: 'swing', build: () => built });
+          (cord ? 7 : 0) +
+          heightScore(b.hit.y, y0) +
+          0.2 + 2.1 * w - (tc + b.hit.t + b.th.length / 90) * AIR_COST * (1 - w) - recent('swing') - runPenalty(xt) + 0.3 + engage(xt, b.hit.x, b.hit.y) - Math.max(0, b.hit.t - AIR_SOFT) * 3 - (air > AIR_HARD + 0.8 ? 4 : 0) - sl * 2.2;
+        out.push({ score, tag: cord ? 'cord' : 'swing', build: () => built });
         break;
+      }
+    }
+
+    // 3b) v8: his cord. It catches a hook over a roof or up a shaft and hauls him over the lip.
+    for (const f of level.features(xa - 0.5, xa + 15)) {
+      if (f.kind !== 'hook' || f.variant !== 0) continue;
+      const lip = f.x - f.w,
+        top = f.y - f.h;
+      if (lip < xa + HALF - 0.02 || lip > edge + 3 || top < yAt(Math.min(edge, lip)) + 1) continue;
+      for (const back of [5, 4.2, 3.4, 2.6, 2.1, 1.6, 1.1, 0.7, HALF]) {
+        const xt = Math.min(edge, lip - back);
+        if (xt < xa - 0.01) continue;
+        const y0 = yAt(xt);
+        // along the cord until his feet clear the lip, or he is at it
+        const slope = (f.y - 0.9 - y0) / Math.max(0.05, f.x - xt);
+        let x1 = xt + (top + 0.35 - y0) / slope;
+        const y1 = top + 0.35;
+        if (x1 > lip - HALF - 0.04) {
+          if (back > 1.2) continue; // (too flat from here: it would drag him into the wall)
+          x1 = Math.max(xt, lip - HALF - 0.04);
+        }
+        const L = Math.hypot(x1 - xt, y1 - y0),
+          v0 = 10,
+          v1 = clamp(9 + L * 1.6, 13, 24);
+        const vy = clamp((v1 * (y1 - y0)) / L, 8, 12.5),
+          tilt = Math.atan2(x1 - xt, y1 - y0) * 0.7; // (he hangs along the cord)
+        let done = false;
+        for (const vx of [clamp(va * 0.8, 4.5, 7), 4.5, 3.2]) {
+          const hit = sweep(near, x1, y1, vx, vy, GRAV, 1.6);
+          if (!hit || hit.type !== 'top' || hit.x < lip + 0.2 || Math.abs(hit.y - top) > 1) continue;
+          const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, xt, ga.chain)];
+          built.push({ move: 'swing', kind: 'zip', dur: (2 * L) / (v0 + v1), x0: xt, y0, x1, y1, v0, ax: f.x, ay: f.y, vx, vy, g: 0, spin0: 0, spin1: tilt });
+          const flips = hit.t > 0.4 && sl <= SLOP_ON ? 1 : 0;
+          built.push({ move: flips ? 'flip' : 'fall', kind: 'air', dur: hit.t, x0: x1, y0: y1, vx, vy, g: GRAV, spin0: tilt, spin1: flips ? TAU : 0, sa: 0.05, sb: 0.85, sure: true });
+          built.push(...finishOn([], hit, vx, vy - GRAV * hit.t));
+          // (it is there to be used: nothing else he could do here is worth more)
+          out.push({ score: 9 - runPenalty(xt) - Math.abs(back - 3.4) * 0.1, tag: 'hook', build: () => built });
+          done = true;
+          break;
+        }
+        if (done && back <= 2.6) break;
       }
     }
 
@@ -1303,6 +1370,15 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       const inS = Math.max(0, startOf(1) - now);
       next = { move: segs[1].move, inS };
     }
+    // His cord flies out over the last of the run-up, holds while it hauls him, and snaps back once he lets go.
+    let cord: HeroPose['cord'];
+    if (roped(s)) {
+      cord = { x: s.ax!, y: s.ay!, k: 1 };
+      cordOff = { x: s.ax!, y: s.ay!, at: now };
+    } else if (roped(segs[1])) {
+      const inS = startOf(1) - now;
+      if (inS < CORD_S) cord = { x: segs[1].ax!, y: segs[1].ay!, k: clamp(1 - inS / CORD_S, 0, 1) };
+    } else if (now - cordOff.at < CORD_S && now >= cordOff.at) cord = { x: cordOff.x, y: cordOff.y, k: 1 - (now - cordOff.at) / CORD_S };
     const moveS = s.kind === 'ground' && s.elastic ? Math.max(0, now - t0) : tau;
     const moveT = s.kind === 'ground' && s.elastic ? fr(moveS * 1.6) : e.u;
     last = {
@@ -1317,6 +1393,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       lean,
       spin,
       ...(next ? { next } : {}),
+      ...(cord ? { cord } : {}),
       // (a landed blow's stagger fades out across its landing; the knock-back hop holds it full)
       ...(s.slop ? { slop: { kind: s.slop, k: s.slop === 'hurt' ? (s.kind === 'ground' ? clamp(1 - e.u, 0, 1) : 1) : sl, ...(s.slopDir ? { dir: s.slopDir } : {}) } } : {}),
     };
@@ -1441,6 +1518,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   function attack(id: number, at: number, fx: number, fy: number, weight: number): Move | null {
     const tau = at - now;
     if (tau < 0.06 || tau > 0.6) return null;
+    if (segs[0] && (roped(segs[0]) || segs[0].sure || (roped(segs[1]) && startOf(1) - now < CORD_S))) return null; // (the cord has him)
     const p = predict(at);
     const dxp = fx - p.x,
       dyp = fy - p.y;

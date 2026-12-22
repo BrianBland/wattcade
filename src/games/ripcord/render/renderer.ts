@@ -19,6 +19,8 @@ import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFo
 import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
+import { drawGrapple } from './run/grapple';
+import { bladeInput } from './rig/heroBlade';
 import { drawCrash } from './run/crash';
 import { drawSlam } from './run/slam';
 import { drawStand, releaseStand } from './run/standDraw';
@@ -362,7 +364,16 @@ export class Renderer implements GameRenderer {
       const respawning = death?.phase === 'respawn';
       if (respawning && !this.respawning) resetHero();
       this.respawning = respawning;
-      if (!death) clipped(() => hero(frame.hero, frame.swings));
+      if (!death)
+        clipped(() => {
+          if (frame.hero.cord) {
+            ag.save();
+            ag.scale(1 / L.k, 1 / L.k);
+            drawGrapple(ag, frame.hero, bladeInput.glow, frame.show, L.u, L.toScreen);
+            ag.restore();
+          }
+          hero(frame.hero, frame.swings);
+        });
       rite.front();
       rite.light();
       if (death) {

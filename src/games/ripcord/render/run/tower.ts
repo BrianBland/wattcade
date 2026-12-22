@@ -1,5 +1,6 @@
 // v8 towers (owner: Run): the road goes up. A tower is a stretch of the run folded into floors: he runs right along the
-// first, climbs, runs back left along the next, climbs, runs right again and leaps off the roof to the street.
+// first, climbs, runs back left along the next, climbs, runs right again and leaps off the roof to the street. Or the
+// other way about: his cord hauls him onto the roof and he fights down through the floors and out of the door.
 //
 // Everything that plays him (choreo, foes, heavies, fodder) works in RUN space, where the floors lie end to end as one
 // road with a tier step at each turn, so nothing there knows about towers. What is drawn is folded: VIEW space is the
@@ -19,8 +20,14 @@ export const SLAB = 0.35;
 export const STAIR = 4.9,
   LANDING = 0.8,
   WELL = 3.6;
-/** The hatch a ladder comes up through (u): the ceiling is open over it. */
-export const HATCH = 1.7;
+/** The hatch a ladder comes up through (u): the ceiling is open over it. And the shaft he is hauled up, or the hole he
+ *  drops down. */
+export const HATCH = 1.7,
+  SHAFT = 2.6;
+/** What his cord catches: over the lip it hauls him past, and that far beyond it (u): on a roof's crane, and under the
+ *  ceiling of a shaft. */
+const CRANE = { up: 3.5, past: 1.3 },
+  HOIST = { up: FLOOR_H - SLAB - 0.35, past: -0.35 };
 /** The tower's bays (u across), and where a door stands in one (from the bay's left side): its middle, and its size. */
 export const BAY = FLOOR_W / 5,
   DOOR = { at: 0.92, w: 1.12, h: 1.95 };
@@ -29,6 +36,10 @@ const TURN_IN = 2.2,
   TURN_OUT = 1.6;
 
 export type Fold = {
+  /** He comes in over the roof and goes down through it. */
+  down: boolean;
+  /** Catwalks in the open air, not a building: no walls. */
+  open: boolean;
   /** Its first room, and how many rooms of the run it takes (the view gives it one). */
   i: number;
   cells: number;
@@ -38,7 +49,7 @@ export type Fold = {
   n: number;
   /** Run x minus view x on the road before it. */
   shift: number;
-  /** Each floor's height, and the way up from it. */
+  /** Each floor's height, and the way on from it, as he runs them. */
   y: readonly number[];
   climb: readonly TowerClimb[];
   /** The road before and after it. */
@@ -77,7 +88,12 @@ export function localOf(folds: readonly Fold[], h: Section, s: number): { x: num
 /** The flat ground of floor `k` a fight may be cut into: [run x0, x1]. */
 export function floorSpan(f: Fold, k: number): [number, number] {
   const a = f.s0 + k * FLOOR_W;
-  return [a + (k ? (f.climb[k - 1] === 'stairs' ? WELL + 0.6 : TURN_IN) : 0.8), a + FLOOR_W - (f.climb[k] === 'stairs' ? STAIR + LANDING + 0.6 : TURN_OUT)];
+  const from = k ? f.climb[k - 1] : f.down ? 'hook' : undefined,
+    on = f.climb[k];
+  return [
+    a + (from === 'stairs' ? WELL + 0.6 : from === 'hook' ? 3.4 : from === 'drop' ? SHAFT + 0.4 : from ? TURN_IN : 0.8),
+    a + FLOOR_W - (on === 'stairs' ? STAIR + LANDING + 0.6 : on === 'hook' || on === 'drop' ? SHAFT + 0.6 : TURN_OUT),
+  ];
 }
 
 /** The floor at run x, or null on the road. */
@@ -101,6 +117,7 @@ export type Door = { x: number; y: number; open: number };
 /** Which bays (left to right, as painted) hold floor k's doors: clear of its way up and of the well it came up by. */
 export function doorBays(k: number, n: number, up: TowerClimb | undefined): readonly number[] {
   if (k === n - 1) return [3]; // (the stairhead on the roof)
+  if (up === 'drop') return [1, 3]; // (a hole over one end, a hole at the other)
   return k % 2 ? (up === 'stairs' ? [3, 2] : [3, 1]) : up === 'stairs' ? [1, 2] : [1, 3];
 }
 
@@ -108,21 +125,30 @@ export type FoldKit = { main: SolidKind; thick: number; obstacle: SolidKind; dis
 export type FoldRooms = { fold: Fold; rooms: LevelChunk[]; ceilings: Solid[]; view(rooms: readonly LevelChunk[]): LevelChunk };
 
 /** Build a tower of `n` floors (odd) from room `i`: the rooms of the run it takes, and how to draw them. */
-export function buildFold(i: number, n: number, shift: number, yL: number, yR: number, kit: FoldKit, rng: () => number): FoldRooms {
+export function buildFold(i: number, n: number, shift: number, yL: number, yR: number, kit: FoldKit, rng: () => number, how: { down?: boolean; open?: boolean } = {}): FoldRooms {
+  const { down = false, open = false } = how;
   const r = (a: number, b: number) => a + (b - a) * rng();
   const x0 = i * CHUNK,
     s0 = x0 + LEAD,
     s1 = s0 + n * FLOOR_W,
     cells = (n + 1) / 2,
     end = x0 + cells * CHUNK;
-  const y = Array.from({ length: n }, (_, k) => yL + k * FLOOR_H);
-  // (never stairs twice running: the floor between would be all stairwell)
+  // (down: from the roof to the street's own height, so he runs straight out of the door)
+  const y = Array.from({ length: n }, (_, k) => (down ? yR + (n - 1 - k) * FLOOR_H : yL + k * FLOOR_H));
+  // (never the same way twice running, but for the holes: two stairwells would leave no floor between)
   const climb: TowerClimb[] = [];
-  for (let k = 0; k < n - 1; k++) climb.push(rng() < 0.55 && climb[k - 1] !== 'stairs' ? 'stairs' : 'ladder');
-  // (painted left to right, met the way he runs)
-  const doorsAt = y.map((_, k) => doorBays(k, n, climb[k]).map((b) => b * BAY + DOOR.at));
-  const doors = doorsAt.map((l, k) => l.map((d) => s0 + k * FLOOR_W + (k % 2 ? FLOOR_W - d : d)).sort((p, q) => p - q));
-  const fold: Fold = { i, cells, s0, s1, n, shift, y, climb, yL, yR, doors };
+  for (let k = 0; k < n - 1; k++) {
+    // (and no flight of stairs across a catwalk's lift shafts)
+    const ways: TowerClimb[] = down ? ['drop'] : (['stairs', 'ladder', 'hook'] as const).filter((q) => q !== climb[k - 1] && !(open && q === 'stairs'));
+    climb.push(ways[Math.floor(rng() * ways.length)]);
+  }
+  // Painted from the ground up and left to right, met the way he runs: `up(k)` is where his k-th floor stands.
+  const up = (k: number) => (down ? n - 1 - k : k);
+  const ways = down ? [...climb].reverse() : climb;
+  const bays = y.map((_, j) => doorBays(j, n, ways[j]));
+  const doorsAt = bays.map((l) => l.map((b) => b * BAY + DOOR.at));
+  const doors = y.map((_, k) => doorsAt[up(k)].map((d) => s0 + k * FLOOR_W + (k % 2 ? FLOOR_W - d : d)).sort((p, q) => p - q));
+  const fold: Fold = { i, cells, s0, s1, n, shift, y, climb, yL, yR, doors, down, open };
   // ---- the run: floors end to end, cut at the room boundaries ----
   const rooms: LevelChunk[] = Array.from({ length: cells }, (_, k) => ({ x0: x0 + k * CHUNK, x1: x0 + (k + 1) * CHUNK, solids: [], features: [], district: kit.district, seed: i + k }));
   const add = (kind: SolidKind, a: number, b: number, top: number, bottom: number, variant: number, topR?: number) => {
@@ -140,19 +166,29 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
   const v = () => Math.floor(rng() * 8);
   const looks = [v(), v()];
   add(road, x0, s0, yL, kit.ground, looks[0]);
+  /** What his cord catches at run x `lip`, to be hauled onto the floor at `top` past it. */
+  const hooks: Array<{ x: number; y: number }> = [];
+  const hook = (lip: number, top: number, at: { up: number; past: number }, k: number) => {
+    const c = rooms[Math.min(cells - 1, Math.floor((lip - 0.01 - x0) / CHUNK))];
+    c.features.push({ id: c.seed * 1000 + 800 + k, kind: 'hook', x: lip + at.past, y: top + at.up, w: at.past, h: at.up, variant: 0 });
+    hooks.push({ x: viewX(sectionAt([fold], lip + at.past), lip + at.past), y: top + at.up });
+  };
+  if (down) hook(s0, y[0], CRANE, 0);
   const ceilings: Solid[] = [];
   /** Crates and pipes on the floors, by id: the only solids a fight's clearing takes out of the picture. */
   const things: Array<{ k: number; s: Solid }> = [];
   for (let k = 0; k < n; k++) {
     const a = s0 + k * FLOOR_W,
       e = a + FLOOR_W;
-    const up = climb[k] as TowerClimb | undefined,
+    const on = climb[k] as TowerClimb | undefined,
       from = k ? climb[k - 1] : undefined;
-    const base = k ? y[k - 1] - 1 : kit.ground;
-    const t0 = from === 'stairs' ? a + WELL : a,
-      t1 = up === 'stairs' ? e - STAIR - LANDING + 0.1 : e;
+    const base = down ? (k < n - 1 ? y[k + 1] - 1 : kit.ground) : k ? y[k - 1] - 1 : kit.ground;
+    // (under a hole he lands on the floor below before he turns)
+    const t0 = from === 'stairs' ? a + WELL : from === 'drop' ? a - SHAFT : a,
+      t1 = on === 'stairs' ? e - STAIR - LANDING + 0.1 : on === 'drop' ? e - SHAFT : e;
     add('slab', t0, t1, y[k], base, k);
-    if (up === 'stairs') {
+    if (on === 'hook') hook(e, y[k + 1], HOIST, k + 1);
+    if (on === 'stairs') {
       const lip = e - LANDING + 0.1;
       add('stair', t1, lip, y[k], base, k, y[k + 1]);
       add('slab', lip, e + LANDING, y[k + 1], base, k);
@@ -160,9 +196,10 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
       add('slab', e + LANDING, e + WELL, y[k], base, k);
     }
     // The floor above is his ceiling, open where the way up comes through.
-    if (k < n - 1) {
-      const id = i * 1000 + 900 + k;
-      ceilings.push({ id, kind: 'slab', x0: a, x1: e - (up === 'stairs' ? WELL : HATCH), top: y[k + 1] + 60, bottom: y[k + 1] - SLAB, variant: 0 });
+    if (down ? k > 0 : k < n - 1) {
+      const id = i * 1000 + 900 + k,
+        over = down ? y[k - 1] : y[k + 1];
+      ceilings.push({ id, kind: 'slab', x0: down ? a + SHAFT : a, x1: e - (down ? 0 : on === 'stairs' ? WELL : on === 'hook' ? SHAFT : HATCH), top: over + 60, bottom: over - SLAB, variant: 0 });
     }
     // One thing in his way: a crate to vault or a pipe to slide under.
     const [f0, f1] = floorSpan(fold, k);
@@ -183,7 +220,7 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
     }
   }
   // Off the roof: the street, and a balcony on the way when it is far below.
-  if (y[n - 1] - yR > 9) add('ledge', s1 + 1.4, s1 + 4.8, (y[n - 1] + yR) / 2, (y[n - 1] + yR) / 2 - 0.5, 3);
+  if (!down && y[n - 1] - yR > 9) add('ledge', s1 + 1.4, s1 + 4.8, (y[n - 1] + yR) / 2, (y[n - 1] + yR) / 2 - 0.5, 3);
   add(road, s1, end, yR, kit.ground, looks[1]);
   for (const c of rooms) c.solids.sort((p, q) => p.x0 - q.x0);
 
@@ -194,7 +231,24 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
     const at = s0 + k * FLOOR_W;
     return k % 2 ? [X1 - (b - at), X1 - (a - at)] : [X0 + a - at, X0 + b - at];
   };
-  const spec: Tower = { x0: X0, x1: X1, y: [...y], climb: [...climb], h: FLOOR_H, slab: SLAB, yR, doors: doorsAt.map((l) => l.map((d) => X0 + d)), seed: i };
+  const spec: Tower = {
+    x0: X0,
+    x1: X1,
+    y: [...y].sort((p, q) => p - q),
+    climb: ways,
+    // (the end he runs to on his way through it)
+    side: ways.map((_, j) => (up(down ? j + 1 : j) % 2 ? -1 : 1)),
+    h: FLOOR_H,
+    slab: SLAB,
+    yL,
+    yR,
+    bays,
+    doors: doorsAt.map((l) => l.map((d) => X0 + d)),
+    hooks,
+    down,
+    open,
+    seed: i,
+  };
   return {
     fold,
     rooms,
@@ -204,10 +258,12 @@ export function buildFold(i: number, n: number, shift: number, yL: number, yR: n
       let id = i * 1000 + 500;
       const put = (kind: SolidKind, a: number, b: number, top: number, bottom: number, variant: number) => solids.push({ id: id++, kind, x0: a, x1: b, top, bottom, variant });
       put(road, x0 - shift, X0, yL, kit.ground, looks[0]);
-      put('floor', X0, X1, y[0], kit.ground, 1);
-      for (let k = 1; k < n; k++) {
-        const open = climb[k - 1] === 'stairs' ? WELL : 0;
-        put('slab', k % 2 ? X0 : X0 + open, k % 2 ? X1 - open : X1, y[k], y[k] - SLAB, k);
+      put('floor', X0, X1, spec.y[0], kit.ground, 1);
+      for (let j = 1; j < n; j++) {
+        const way = spec.climb[j - 1],
+          open = way === 'stairs' ? WELL : way === 'drop' ? SHAFT : 0,
+          right = spec.side[j - 1] > 0;
+        put('slab', right ? X0 : X0 + open, right ? X1 - open : X1, spec.y[j], spec.y[j] - SLAB, j);
       }
       const last = rooms[cells - 1].solids;
       for (const q of last) if (q.kind === 'ledge') put('ledge', q.x0 - shift - (n - 1) * FLOOR_W, q.x1 - shift - (n - 1) * FLOOR_W, q.top, q.bottom, q.variant);
@@ -315,8 +371,10 @@ export function offTurn(folds: readonly Fold[], x: number, m = 2.4): number {
 /** The camera's hold on a tower: 0 on the road, 1 with him inside it; and the middle it holds (view x). */
 export function hallAt(folds: readonly Fold[], x: number): { cx: number; k: number } | null {
   for (const f of folds) {
-    if (x > f.s1 || x < f.s0 - IN) continue;
-    const k = Math.min((x - f.s0 + IN) / (IN + 1), (f.s1 - x) / IN, 1);
+    // (hauled onto a roof he brings the shot with him: it never leaves him on the street)
+    const from = f.s0 - (f.down ? 0.5 : IN);
+    if (x > f.s1 || x < from) continue;
+    const k = Math.min((x - from) / (IN + 1), (f.s1 - x) / IN, 1);
     return { cx: f.s0 - f.shift + FLOOR_W / 2, k: k * k * (3 - 2 * k) };
   }
   return null;

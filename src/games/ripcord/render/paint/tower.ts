@@ -10,7 +10,7 @@ import { fadeFill } from './light';
 import type { Look } from './palette';
 import type { Ctx, LightKind } from './solids';
 import { tile, tilePattern } from './tiles';
-import { DOOR, doorBays, HATCH, LANDING, STAIR, WELL, type Door } from '../run/tower';
+import { DOOR, HATCH, LANDING, SHAFT, STAIR, WELL, type Door } from '../run/tower';
 
 /** The outer walls (u). */
 const WALL = 0.42;
@@ -24,14 +24,17 @@ const lightAt = (c: Ctx, x: number, y: number, r: number, col: string, k: number
   c.out.lights.push({ x: wx, y: wy, r, c: col, k, kind, seed: Math.round(x + y) });
   if (glow) c.out.anims.push({ kind: 'candle', x: wx, y: wy, w: glow[0] / c.uc, h: glow[1] / c.uc, variant: 5, seed: Math.round(x) });
 };
-/** x of the end floor `k` runs to, and -1 when that is the left one. */
-const endOf = (t: Tower, k: number): [number, 1 | -1] => (k % 2 ? [t.x0, -1] : [t.x1, 1]);
+/** x of the end where floor `k` and the one over it meet, and -1 when that is the left one. */
+const endOf = (t: Tower, k: number): [number, 1 | -1] => (t.side[k] > 0 ? [t.x1, 1] : [t.x0, -1]);
+/** How far (u) the deck over a way up or down stays open. */
+const OPEN = { stairs: WELL, ladder: HATCH, hook: SHAFT, drop: SHAFT };
 
 /** What hangs on the roof's board: the way each district signs its towers. */
 const BOARD: Record<Look['key'], 'tube' | 'panel' | 'duo' | 'screen'> = { bellyard: 'tube', kennel: 'duo', market: 'panel', foundry: 'tube', ossuary: 'screen', cathedral: 'tube', daybreak: 'panel' };
 
 /** Everything behind the bodies. First on the canvas: the windows are holes in it. */
 export function towerBack(c: Ctx, t: Tower) {
+  if (t.open) return catwalks(c, t);
   const { g, look, uc } = c;
   const r = seeded(t);
   const L = c.X(t.x0),
@@ -48,7 +51,7 @@ export function towerBack(c: Ctx, t: Tower) {
     const n = 5,
       w = (R - L) / n;
     let last = '';
-    const doors = doorBays(k, t.y.length, t.climb[k]);
+    const doors = t.bays[k];
     // the bays between the doors look out over the city or are lived in, turn about
     let open = k % 2 === 0;
     for (let i = 0; i < n; i++) {
@@ -87,6 +90,155 @@ export function towerBack(c: Ctx, t: Tower) {
     }
   }
   roof(c, t, r);
+}
+
+/** Catwalks: lift shafts of wire mesh from the street to the top one, cables, hung signs and strings of bulbs, and
+ *  between them nothing but the city. */
+function catwalks(c: Ctx, t: Tower) {
+  const { g, look, uc } = c;
+  const r = seeded(t);
+  const heart = look.key === 'cathedral';
+  const L = c.X(t.x0),
+    R = c.X(t.x1),
+    top = t.y.length - 1,
+    head = c.Y(t.y[top]) - Math.round(uc * 1.7);
+  const steel = mix(look.stone[3], look.abyss, 0.3),
+    dim = mix(look.trim[1], look.abyss, 0.25);
+  // the stays, from the pylons' heads down to the decks
+  for (let k = 1; k <= top; k++)
+    for (const q of [0.22, 0.44]) {
+      const y = c.Y(t.y[k] - t.slab);
+      line(g, look.trim[0], L, head, L + (R - L) * q, y, 2);
+      line(g, look.trim[0], R, head, R - (R - L) * q, y, 2);
+    }
+  // the lift shafts
+  const bw = (t.x1 - t.x0) / 5,
+    hw = Math.round(uc * (DOOR.w / 2 + 0.24));
+  for (const i of new Set(t.bays.flat())) {
+    const x = c.X(t.x0 + bw * i + DOOR.at),
+      last = t.bays.reduce((b, l, k) => (l.includes(i) ? k : b), 0);
+    const y0 = c.Y(t.y[last]) - (last < top ? Math.round(uc * (DOOR.h + 0.35)) : 0),
+      y1 = c.Y(t.y[0]);
+    g.fillStyle = rgba(look.abyss, 0.62);
+    g.fillRect(x - hw, y0, hw * 2, y1 - y0);
+    const cell = Math.round(uc * 0.5);
+    for (let y = y1; y > y0; y -= cell) {
+      const h = Math.min(cell, y - y0);
+      line(g, dim, x - hw, y, x + hw, y - h, 1);
+      line(g, dim, x + hw, y, x - hw, y - h, 1);
+      rect(g, look.trim[1], x - hw, y - 1, hw * 2, 1);
+    }
+    for (const o of [-1, 1]) {
+      rect(g, steel, x + o * hw - 2, y0, 4, y1 - y0);
+      rect(g, look.trim[2], x + o * hw - 2, y0, 1, y1 - y0);
+      rect(g, look.trim[0], x + o * Math.round(uc * 0.12), y0, 1, y1 - y0);
+    }
+    // its winding gear, or the car on its way between two floors
+    if (last < top) {
+      rect(g, steel, x - hw - 4, y0 - Math.round(uc * 0.3), hw * 2 + 8, Math.round(uc * 0.3));
+      rect(g, look.trim[3], x - hw - 4, y0 - Math.round(uc * 0.3), hw * 2 + 8, 1);
+      disc(g, look.trim[1], x, y0 - Math.round(uc * 0.3), Math.round(uc * 0.2));
+    }
+    const cy = c.Y(t.y[Math.floor(r() * top)] + 2.35),
+      warm = look.rooms[0];
+    rect(g, look.trim[0], x - hw + 5, cy, hw * 2 - 10, Math.round(uc * 0.95));
+    rect(g, mix(warm, look.abyss, 0.25), x - hw + 8, cy + 4, hw * 2 - 16, Math.round(uc * 0.55));
+    rect(g, warm, x - hw + 8, cy + 4, hw * 2 - 16, 2);
+    lightAt(c, x, cy + uc * 0.3, 1.2, warm, 0.55, 'lamp');
+  }
+  for (let k = 0; k < top; k++) {
+    const Y0 = c.Y(t.y[k + 1] - t.slab),
+      Y1 = c.Y(t.y[k]);
+    // the rail along the back
+    const ry = Y1 - Math.round(uc * 0.62);
+    for (let x = L + 4; x < R; x += Math.round(uc * 0.7)) rect(g, steel, x, ry, 2, Y1 - ry);
+    rect(g, look.trim[1], L, ry, R - L, 2);
+    rect(g, look.trim[2], L, ry, R - L, 1);
+    rect(g, steel, L, ry + Math.round(uc * 0.3), R - L, 1);
+    // bulbs on a slack wire under the deck above
+    const warm = k % 2 ? look.rooms[1] : look.rooms[0],
+      col = look.signs[(k + t.seed) % look.signs.length];
+    const spans = 4,
+      sw = (R - L) / spans;
+    for (let i = 0; i < spans; i++) {
+      let px = L + i * sw,
+        py = Y0 + 2;
+      const n = 6;
+      for (let j = 1; j <= n; j++) {
+        const q = j / n,
+          x = L + (i + q) * sw,
+          y = Y0 + 2 + Math.sin(q * Math.PI) * uc * 0.34;
+        line(g, look.trim[0], px, py, x, y);
+        if (j < n) {
+          const b = (i + j) % 3 ? warm : col;
+          rect(g, b, Math.round(x) - 1, Math.round(y) + 1, 3, 4);
+          rect(g, mix(b, '#ffffff', 0.6), Math.round(x), Math.round(y) + 2, 1, 2);
+        }
+        [px, py] = [x, y];
+      }
+      lightAt(c, L + (i + 0.5) * sw, Y0 + uc * 0.5, 1.9, warm, 0.45, 'lamp');
+    }
+    // a sign or a screen slung in the middle bay
+    const [a, b] = [look.signs[Math.floor(r() * look.signs.length)], look.signs[Math.floor(r() * look.signs.length)]];
+    const w = Math.round(uc * (1.5 + 0.5 * r())),
+      h = Math.round(uc * 0.62),
+      x = Math.round(c.X(t.x0 + bw * 2.5 + 0.35) - w / 2),
+      y = Y0 + Math.round(uc * (0.5 + 0.25 * r()));
+    for (const o of [0.15, 0.85]) rect(g, look.trim[1], Math.round(x + w * o), Y0, 1, y - Y0);
+    if (r() < 0.4 && !heart) screen(g, look, x, y, w, Math.round(uc * 0.95), a, b, t.seed * 5 + k);
+    else sign(g, look, x, y, w, h, a, b === a ? look.signs[0] : b, r() < 0.5 ? 'tube' : 'panel', t.seed * 5 + k);
+    lightAt(c, x + w / 2, y + h / 2, 2, a, 0.65, 'lamp', [w, h]);
+    for (const i of t.bays[k]) door(c, c.X(t.x0 + bw * i + DOOR.at), Y1, heart, look.signs[(k + t.seed + i) % look.signs.length]);
+  }
+  roof(c, t, r);
+}
+
+/** A pylon the catwalks hang from: a lattice mast with a lamp on its head. */
+function pylon(c: Ctx, x: number, y0: number, y1: number, k: number) {
+  const { g, look, uc } = c;
+  const w = Math.round(uc * 0.5),
+    a = Math.round(x - w / 2),
+    steel = mix(look.stone[3], look.trim[1], 0.35);
+  const cell = Math.round(uc * 0.62);
+  for (let y = y1; y > y0; y -= cell) {
+    const h = Math.min(cell, y - y0);
+    line(g, look.trim[1], a, y, a + w, y - h, 2);
+    line(g, look.trim[0], a + w, y, a, y - h, 2);
+    rect(g, steel, a, y - 2, w, 2);
+  }
+  for (const s of [a - 2, a + w - 2]) {
+    rect(g, steel, s, y0, 5, y1 - y0);
+    rect(g, look.trim[3], s, y0, 1, y1 - y0);
+    rect(g, look.abyss, s + 4, y0, 1, y1 - y0);
+  }
+  rect(g, steel, a - 5, y1 - 6, w + 10, 6);
+  rect(g, steel, a - 4, y0 - 3, w + 8, 4);
+  const lamp = look.signs[k % look.signs.length];
+  rect(g, lamp, a + w / 2 - 2, y0 - 8, 5, 5);
+  rect(g, mix(lamp, '#ffffff', 0.6), a + w / 2 - 1, y0 - 7, 2, 2);
+  lightAt(c, x, y0 - 6, 1.6, lamp, 0.85, 'torch');
+}
+
+/** A catwalk: grating on a truss you can see through, a tube of neon along its lower edge. */
+function grating(c: Ctx, a: number, b: number, y: number, S: number, col: string) {
+  const { g, look, uc } = c;
+  const w = b - a;
+  if (w < 3) return;
+  const steel = mix(look.stone[3], look.trim[1], 0.35);
+  rect(g, steel, a, y, w, 5);
+  rect(g, look.trim[3], a, y, w, 1);
+  for (let x = a + 1; x < b - 2; x += 4) rect(g, look.abyss, x, y + 2, 2, 2);
+  const cell = Math.round(uc * 0.36);
+  for (let x = a; x < b - 2; x += cell) {
+    const e = Math.min(b, x + cell);
+    line(g, look.trim[1], x, y + 5, e, y + S - 2);
+    line(g, look.trim[0], x, y + S - 2, e, y + 5);
+    rect(g, steel, x, y + 5, 2, S - 6);
+  }
+  rect(g, steel, a, y + S - 3, w, 3);
+  rect(g, col, a + 3, y + S, w - 6, 2);
+  rect(g, mix(col, '#ffffff', 0.45), a + 5, y + S, w - 10, 1);
+  for (let x = a + uc; x < b; x += uc * 2.4) lightAt(c, x, y + S + 3, 1.4, col, 0.4, 'lamp');
 }
 
 function window_(c: Ctx, r: Rng, a: number, b: number, y0: number, y1: number, heart: boolean) {
@@ -387,10 +539,96 @@ function roof(c: Ctx, t: Tower, r: Rng) {
     lightAt(c, mx, y - mh, 1, lamp, 0.7, 'torch');
   }
   // the rail along the back, open where he leaves
-  const ry = y - Math.round(uc * 0.62);
-  rect(g, edge, L, ry, R - L - Math.round(uc * 0.8), 2);
-  rect(g, steel, L, ry + Math.round(uc * 0.28), R - L - Math.round(uc * 0.8), 1);
-  for (let x = L; x < R - uc * 0.8; x += Math.round(uc * 0.7)) rect(g, steel, x, ry, 2, y - ry);
+  const ry = y - Math.round(uc * 0.62),
+    rw = R - L - Math.round(uc * (t.down ? SHAFT : 0.8));
+  rect(g, edge, L, ry, rw, 2);
+  rect(g, steel, L, ry + Math.round(uc * 0.28), rw, 1);
+  for (let x = L; x < L + rw; x += Math.round(uc * 0.7)) rect(g, steel, x, ry, 2, y - ry);
+}
+
+/** What his cord catches: a crane's block over the roof's edge, or a pulley slung in the head of a shaft. */
+function hoist(c: Ctx, t: Tower, q: { x: number; y: number }) {
+  const { g, look, uc } = c;
+  const x = c.X(q.x),
+    y = c.Y(q.y);
+  const col = look.signs[t.seed % look.signs.length];
+  // (the floor he is hauled onto, and whether there is a deck over it to hang the pulley from)
+  const k = t.y.reduce((b, f, i) => (f < q.y && f > t.y[b] ? i : b), 0),
+    under = k + 1 < t.y.length;
+  if (under) rect(g, look.trim[1], x - 1, c.Y(t.y[k + 1] - t.slab), 3, y - c.Y(t.y[k + 1] - t.slab));
+  else {
+    // the crane stands back from the edge, its jib reaching out over it
+    const dir = q.x < (t.x0 + t.x1) / 2 ? 1 : -1,
+      foot = c.Y(t.y[k]),
+      post = x + dir * Math.round(uc * 0.95),
+      jib = y - Math.round(uc * 0.34);
+    const mw = Math.round(uc * 0.3),
+      steel = mix(look.stone[3], look.trim[1], 0.5);
+    for (let yy = jib + 4; yy < foot - 6; yy += Math.round(uc * 0.3)) {
+      line(g, look.trim[1], post, yy, post + dir * mw, yy + Math.round(uc * 0.3), 1.5);
+      rect(g, look.trim[1], Math.min(post, post + dir * mw), yy, mw, 1);
+    }
+    for (const o of [0, mw]) {
+      rect(g, steel, post + dir * o - 2, jib, 4, foot - jib);
+      rect(g, look.trim[3], post + dir * o - 2, jib, 1, foot - jib);
+    }
+    rect(g, steel, Math.min(post, post + dir * mw) - 6, foot - 5, mw + 12, 5);
+    const tip = x - dir * Math.round(uc * 0.5),
+      tail = post + dir * Math.round(uc * 0.8);
+    const jx = Math.min(tip, tail),
+      jw = Math.abs(tail - tip);
+    rect(g, look.abyss, jx, jib - 4, jw, 9);
+    rect(g, steel, jx, jib - 4, jw, 7);
+    rect(g, look.trim[3], jx, jib - 4, jw, 1);
+    for (let q = jx + 2; q < jx + jw - 6; q += 14) rect(g, '#d9a520', q, jib - 1, 7, 2);
+    line(g, look.trim[1], post, jib + Math.round(uc * 0.7), x, jib, 1);
+    line(g, look.trim[0], post, jib - Math.round(uc * 0.5), tip, jib - 3);
+    line(g, look.trim[0], post, jib - Math.round(uc * 0.5), tail, jib - 3);
+    rect(g, steel, post - 1, jib - Math.round(uc * 0.5), 4, Math.round(uc * 0.5));
+    rect(g, look.stone[2], tail - (dir > 0 ? 12 : 0), jib + 3, 12, Math.round(uc * 0.4));
+    rect(g, look.trim[1], tail - (dir > 0 ? 12 : 0), jib + 3, 12, 1);
+    rect(g, look.trim[2], x - 1, jib, 2, y - jib);
+  }
+  // the block: a lit sheave
+  const s = Math.max(4, Math.round(uc * 0.17));
+  disc(g, look.trim[0], x, y, s + 1);
+  disc(g, look.trim[2], x, y, s);
+  disc(g, col, x, y, s - 2);
+  disc(g, mix(col, '#ffffff', 0.65), x, y, Math.max(1, s - 4));
+  lightAt(c, x, y, 1.5, col, 0.8, 'lamp');
+}
+
+/** The shaft he is hauled up: guide rails and a slack cable, hazard paint on the deck's edge. */
+function shaft(c: Ctx, ex: number, dir: 1 | -1, y0: number, y1: number) {
+  const { g, look, uc } = c;
+  const a = c.Y(y0),
+    b = c.Y(y1);
+  for (const o of [0.16, SHAFT - 0.12]) {
+    const x = c.X(ex - dir * o);
+    rect(g, look.trim[0], x - 2, b, 4, a - b);
+    rect(g, look.trim[2], x - 2, b, 1, a - b);
+    for (let y = b + 6; y < a; y += Math.round(uc * 0.3)) rect(g, look.trim[1], x - 3, y, 6, 1);
+  }
+  for (const o of [0.8, 1.02]) line(g, mix(look.trim[1], look.abyss, 0.3), c.X(ex - dir * o), b - Math.round(uc * 0.4), c.X(ex - dir * (o + 0.06)), a - Math.round(uc * 0.1));
+}
+
+/** The edge of a hole broken through a deck: torn plate and bent bars hanging in it. */
+function torn(c: Ctx, x: number, dir: 1 | -1, y: number, S: number, seed: number) {
+  const { g, look, uc } = c;
+  const r = rng(seed);
+  for (let i = 0; i < 5; i++) {
+    const w = Math.round(uc * (0.12 + 0.34 * r())),
+      yy = y + Math.round((S * i) / 5);
+    rect(g, i ? look.stone[2] : look.trim[1], dir > 0 ? x : x - w, yy, w, Math.ceil(S / 5));
+    if (!i) rect(g, look.trim[3], dir > 0 ? x : x - w, yy, w, 1);
+  }
+  for (let i = 0; i < 4; i++) {
+    const l = uc * (0.3 + 0.35 * r()),
+      yy = y + 3 + Math.round((S - 5) * r()),
+      mx = x + dir * l * 0.6;
+    line(g, look.trim[1], x, yy, mx, yy + 2);
+    line(g, look.trim[1], mx, yy + 2, mx + dir * l * 0.3, yy + l * (0.5 + 0.5 * r()));
+  }
 }
 
 /** The decks, the ways up and the outer walls: over the back wall, under the bodies. */
@@ -408,11 +646,18 @@ export function towerFront(c: Ctx, t: Tower) {
   for (let k = 1; k <= top; k++) {
     const [ex, dir] = endOf(t, k - 1); // (its way up comes through at this end)
     const y = c.Y(t.y[k]);
-    const open = t.climb[k - 1] === 'stairs' ? WELL : HATCH;
+    const way = t.climb[k - 1],
+      open = OPEN[way];
     const a = dir > 0 ? L : c.X(ex + open),
       b = dir > 0 ? c.X(ex - open) : R;
-    deck(c, a, b, y, S, look.signs[(k + t.seed) % look.signs.length], k === top);
-    if (t.climb[k - 1] === 'ladder') {
+    if (t.open) grating(c, a, b, y, S, look.signs[(k + t.seed) % look.signs.length]);
+    else deck(c, a, b, y, S, look.signs[(k + t.seed) % look.signs.length], k === top);
+    if (way === 'hook') {
+      shaft(c, ex, dir, t.y[k - 1], t.y[k]);
+      const p = dir > 0 ? b : a;
+      for (let i = 0; i < 5; i++) rect(g, i % 2 ? look.abyss : look.trim[3], p + (dir > 0 ? -(i + 1) * 5 : i * 5), y + 1, 5, 3);
+    } else if (way === 'drop') torn(c, dir > 0 ? b : a, dir, y, S, t.seed * 13 + k);
+    else if (way === 'ladder') {
       // the hatch: a grating he comes up through
       const h0 = dir > 0 ? b : L,
         h1 = dir > 0 ? R : a;
@@ -431,20 +676,32 @@ export function towerFront(c: Ctx, t: Tower) {
   const roofY = c.Y(t.y[top]),
     foot = c.Y(t.y[0]);
   const door = Math.round(uc * 2.5);
-  wall(c, L - W, W, roofY - Math.round(uc * 0.35), foot - door);
-  wall(c, R, W, roofY + 2, Math.max(foot, roofY + 2));
-  // the lintel over the way in, with the tower's name on a blade above it
-  rect(g, look.trim[1], L - W - 4, foot - door, W + 10, 4);
-  rect(g, look.trim[2], L - W - 4, foot - door, W + 10, 1);
+  if (t.open) {
+    pylon(c, L, roofY - Math.round(uc * 1.7), c.Y(t.down ? Math.min(t.yL, t.y[0]) : t.y[0]), t.seed);
+    pylon(c, R, roofY - Math.round(uc * 1.7), foot, t.seed + 1);
+    for (const q of t.hooks) hoist(c, t, q);
+    return;
+  }
+  if (t.down) {
+    wall(c, L - W, W, roofY + 2, Math.max(foot, c.Y(t.yL)));
+    wall(c, R, W, roofY - Math.round(uc * 0.35), foot - door);
+  } else {
+    wall(c, L - W, W, roofY - Math.round(uc * 0.35), foot - door);
+    wall(c, R, W, roofY + 2, Math.max(foot, roofY + 2));
+  }
+  // the lintel over the way in (or out), with the tower's name on a blade above it
+  const at = t.down ? R - 6 : L - W - 4;
+  rect(g, look.trim[1], at, foot - door, W + 10, 4);
+  rect(g, look.trim[2], at, foot - door, W + 10, 1);
+  for (const q of t.hooks) hoist(c, t, q);
   const r = rng(t.seed * 53 + 3);
   const col = look.signs[Math.floor(r() * look.signs.length)],
     col2 = look.signs[Math.floor(r() * look.signs.length)];
   const sw = Math.round(uc * 0.62),
     sh = Math.round(uc * 2.5),
-    sx = L - W - sw - 5,
+    sx = t.down ? R + W + 5 : L - W - sw - 5,
     sy = foot - door - sh - Math.round(uc * 0.1);
-  rect(g, look.trim[0], sx + sw, sy + 8, 6, 2);
-  rect(g, look.trim[0], sx + sw, sy + sh - 10, 6, 2);
+  for (const yy of [sy + 8, sy + sh - 10]) rect(g, look.trim[0], t.down ? sx - 6 : sx + sw, yy, 6, 2);
   sign(g, look, sx, sy, sw, sh, col, col2, r() < 0.5 ? 'panel' : 'duo', t.seed * 3);
   lightAt(c, sx + sw / 2, sy + sh / 2, 2.6, col, 0.7, 'lamp', [sw, sh]);
 }

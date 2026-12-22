@@ -78,6 +78,9 @@ export const MAX_RUN_WORK = 0.85;
 export const VIEW_H = 7.5;
 export const VIEW_W = 11.5;
 export const WIDE_STEPS = 0;
+/** v8's lean HUD (layout.leanLayout): the world has the whole screen, so the shot leans in a little and still shows
+ *  more: about 10 u of height on a landscape iPad (7.5 before), with the road low and the skyline over it. */
+export const LEAN = { viewH: 8, viewW: 10.8, focus: 0.7 } as const;
 /** Camera ↔ Paint seam (v5b): the far city's horizon sits this many units above a grounded hero's feet at rest, so the
  *  city band shows above the level's dark strip (the play band core is 2.1 u over platform tops). See `framingOf`. */
 export const HORIZON_RISE = 2.4;

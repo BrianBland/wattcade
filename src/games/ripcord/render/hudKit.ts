@@ -36,6 +36,17 @@ export function inked(g: G, text: string, x: number, y: number, size: number, c 
   label(g, text, x, y + 2 * k, size, IRON[0], max, align);
   label(g, text, x, y, size, c, max, align);
 }
+/** Text straight on the world: a heavy ink rim, so it holds over a bright sky as well as a dark street. */
+export function outlined(g: G, text: string, x: number, y: number, size: number, c = ivory, max = 500, align: CanvasTextAlign = 'center') {
+  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(4, size * 0.22);
+  g.strokeStyle = IRON[0];
+  g.strokeText(text.toUpperCase(), x, y + 1, max);
+  label(g, text, x, y, size, c, max, align);
+}
 /** A unit after a number: small, lower case, on the number's foot ("+14 s" never reads as 145). */
 export function unitAfter(g: G, text: string, x: number, y: number, size: number, c: string) {
   g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';

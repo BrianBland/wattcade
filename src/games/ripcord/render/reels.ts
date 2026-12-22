@@ -425,26 +425,23 @@ export type CabinetGeo = {
   windows: Win[];
   /** Socket index shown in each window (REEL_ORDER). */
   order: readonly number[];
+  /** v8's lean HUD: a bare dark frame, no rails, rivets or bulbs. */
+  slim?: boolean;
 };
 export type SocketState = { can: boolean; odds: number; placing: Soul | null; struck: boolean; /** v8: affinity to the Demand and the load it carries (v8Hud.ts). */ seal?: Seal | null };
 
 /** Where the button gem sits in a window (art px): its bottom-left corner, ~26 CSS px across at 2 CSS px per art px. */
 export const gemOf = (w: Win) => ({ x: w.x + 8, y: w.y + w.h - 9, r: 6 });
 
-/**
- * The cabinet: iron housing, brass bezels, the drums, marquee bulbs, payline pointers, button gems,
- * odds studs, tease glows, the deciding reel's pulse and the beam of a completed set. Returns each
- * window's shake offset (art px) so the caller can place the gem letters in step.
- */
-export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketState[], motion: number): { dx: number; dy: number }[] {
-  const { box, windows, order } = geo;
+/** The cabinet's iron housing: brass rails, riveted pillars and the marquee bulbs along its top. */
+function housing(g: G, s: State, { box, windows, order }: CabinetGeo, motion: number) {
   const t = s.t;
   const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
-  const tease = teaseOf(s);
-  const deciding = decidingOf(s);
-  const win = winOf(s);
-  const spinning = anySpinning(s);
-  // Housing.
+  const deciding = decidingOf(s),
+    spinning = anySpinning(s),
+    landing = landingOf(s);
+  const tier = landing ? payoffTier(landing) : 0;
+  const hitSet = landing?.kind === 'hit' ? landing : null;
   px(g, box.x, box.y, box.w, box.h, IRON[0]);
   px(g, box.x + 1, box.y + 1, box.w - 2, box.h - 2, IRON[3]);
   px(g, box.x + 1, box.y + 1, box.w - 2, 1, IRON[4]);
@@ -461,9 +458,6 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     rivet(g, px0 + Math.floor(pw / 2) - 1, windows[0].y + 2);
     rivet(g, px0 + Math.floor(pw / 2) - 1, windows[0].y + windows[0].h - 4);
   }
-  const landing = landingOf(s);
-  const tier = landing ? payoffTier(landing) : 0;
-  const hitSet = landing?.kind === 'hit' ? landing : null;
   // Marquee bulbs along the top rail: idle, a chase while reels turn, a race over the deciding reel,
   // all blinking in the jackpot, the set's colour against ivory after a hit (so Maw's gold never
   // reads as the brass).
@@ -492,6 +486,29 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     else lit = b % 6 === 0;
     bulb(g, bx, bulbY, lit, c);
   }
+}
+
+/**
+ * The cabinet: iron housing, brass bezels, the drums, marquee bulbs, payline pointers, button gems,
+ * odds studs, tease glows, the deciding reel's pulse and the beam of a completed set. Returns each
+ * window's shake offset (art px) so the caller can place the gem letters in step.
+ */
+export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketState[], motion: number): { dx: number; dy: number }[] {
+  const { box, windows, order } = geo;
+  const t = s.t;
+  const jp = (s as { jackpot?: { at: number; fire: number } | null }).jackpot;
+  const tease = teaseOf(s);
+  const deciding = decidingOf(s);
+  const win = winOf(s);
+  const spinning = anySpinning(s);
+  const landing = landingOf(s);
+  const tier = landing ? payoffTier(landing) : 0;
+  const hitSet = landing?.kind === 'hit' ? landing : null;
+  if (geo.slim) {
+    px(g, box.x + 1, box.y, box.w - 2, box.h, IRON[0]);
+    px(g, box.x, box.y + 1, box.w, box.h - 2, IRON[0]);
+    px(g, box.x + 1, box.y + 1, box.w - 2, box.h - 2, IRON[1]);
+  } else housing(g, s, geo, motion);
   // A miss lands with a dull clunk: every window drops a pixel and rattles once.
   const missJolt = landing?.kind === 'miss' && motion && landing.age < 0.22 ? Math.round(3 * motion * Math.sin(landing.age * 55) * Math.exp(-landing.age / 0.08)) : 0;
   const shakes: { dx: number; dy: number }[] = [];

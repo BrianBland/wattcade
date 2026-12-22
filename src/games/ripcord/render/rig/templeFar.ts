@@ -55,16 +55,16 @@ export function farShows(fighting: boolean, ending: Ending | null, e: number): b
 }
 
 /** Silhouette height on the stage (art px) for a play-area height: a giant behind the city. */
-export const farHeight = (ph: number) => Math.round(ph * 0.34);
+export const farHeight = (ph: number) => Math.round(ph * 0.46);
 /** Its feet's screen x (share of the stage width). */
 export const FAR_X = 0.74;
-/** Where its feet stand: on the skyline behind the city (a little above the horizon, so its legs clear more roofs),
- *  or, once its fate is decided, among the dawn city's streets (between horizon and floor, the near roofs cover
+/** Where its feet stand: down behind the mid city's roofs (on the horizon itself they hung in the open sky wherever
+ *  the city has a gap), or, once its fate is decided, among the dawn city's streets (between horizon and floor, the near roofs cover
  *  them) and a size larger, so the ending beat plays in front of the mid plate. */
 export function farFoot(horizon: number, ground: number, ph: number, near: boolean): number {
-  return near ? horizon + (ground - horizon) * 0.55 : horizon - ph * 0.05;
+  return near ? horizon + (ground - horizon) * 0.55 : horizon + Math.min((ground - horizon) * 0.45, ph * 0.12);
 }
-export const FAR_NEAR_SCALE = 1.3;
+export const FAR_NEAR_SCALE = 1;
 
 /** The district's sky hazes it (atmospheric depth): a dark violet laid over the art at FAR_HAZE (FAR_NEAR_HAZE once it
  *  walks among the dawn streets), so it reads as the same War Temple, far off, in any palette. */

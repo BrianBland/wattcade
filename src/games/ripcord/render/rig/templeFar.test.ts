@@ -46,7 +46,10 @@ describe('the War Temple on the horizon (v5b stakes)', () => {
     const ph = 240,
       horizon = 100,
       ground = 180;
-    expect(farFoot(horizon, ground, ph, false)).toBeLessThan(horizon);
+    // On the skyline its feet are behind the mid city (never hanging over the horizon), above the dawn city's streets.
+    const far = farFoot(horizon, ground, ph, false);
+    expect(far).toBeGreaterThan(horizon);
+    expect(far).toBeLessThan(farFoot(horizon, ground, ph, true));
     const near = farFoot(horizon, ground, ph, true);
     expect(near).toBeGreaterThan(horizon);
     expect(near).toBeLessThan(ground);

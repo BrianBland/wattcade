@@ -1,11 +1,12 @@
 import { NO_INSETS, type GameRenderer, type Insets } from '../../../contracts';
 import { motionScale } from '../../../core/feel';
 import type { State } from '../sim/game';
-import { layout, tapAction, type Layout } from './layout';
+import { layout, leanLayout, tapAction, type Layout, type LeanLayout } from './layout';
 import { RipAudio } from './audio';
 import { JuiceCamera } from './juice';
 import { createFlashGuard } from './guard';
 import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
+import { disposeLean, leanOverlay } from './leanHud';
 import { drawV8Debug } from './v8Debug';
 import { v8Of } from './v8View';
 import { createCoach, type Coach } from './coach';
@@ -22,7 +23,7 @@ import { drawCrash } from './run/crash';
 import { drawSlam } from './run/slam';
 import { drawStand, releaseStand } from './run/standDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
-import { heroU, PX } from './run/tune';
+import { heroU, LEAN, PX } from './run/tune';
 import { fineLayer } from './run/sprites';
 import type { HeroPose, SpriteLayer, Strike } from './run/types';
 import { createRite, type Rite } from './rite';
@@ -122,7 +123,19 @@ export class Renderer implements GameRenderer {
   }
   /** The play band for the run camera: under the timeline strip, above the deck and the shell's inset; a boss's head
    *  stays under the objective panel. */
-  private camView(l: Layout, w: number, h: number): CamView {
+  private camView(l: Layout | LeanLayout, w: number, h: number): CamView {
+    // v8: the world runs to the screen's edge under the reels; the road stays above them.
+    if ('lean' in l)
+      return {
+        w,
+        h,
+        top: l.y + (l.ask.y + l.ask.h) * l.scale,
+        bottom: h - this.insets.bottom,
+        px: PX,
+        clearTop: l.y + l.clearTop * l.scale,
+        foot: l.y + (l.foot.y - 4) * l.scale,
+        ...LEAN,
+      };
     return {
       w,
       h,
@@ -148,6 +161,7 @@ export class Renderer implements GameRenderer {
     releaseStand();
     releaseFarTemple();
     disposeHud();
+    disposeLean();
     this.canvas.removeEventListener('pointerdown', this.tap);
     this.canvas.remove();
     this.canvas.width = 0;
@@ -335,11 +349,12 @@ export class Renderer implements GameRenderer {
       return;
     }
     this.lobby = undefined;
-    const l = (this.view = layout(w, h, this.insets));
+    this.v8 = !!v8Of(state);
+    const lean = this.v8 ? leanLayout(w, h, this.insets) : null;
+    const l = (this.view = lean ?? layout(w, h, this.insets));
     const offer = offerOf(state as HudState);
     this.choosing = offer ? offer.options.length : 0;
     this.hasCapture = !!state.capture;
-    this.v8 = !!v8Of(state);
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
@@ -393,7 +408,8 @@ export class Renderer implements GameRenderer {
     // (heroFocus is in device px: he draws on the full-resolution canvas)
     const spx = 1 / dpr;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
-    overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
+    if (lean) leanOverlay(g, state, lean, bike.power3s, this.motion, chip, { t, hero });
+    else overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
     // v8's raw numbers as text, for tuning rides (the profile's debug stats).
     const v8 = v8Of(state);
     if (v8 && this.debugStats) {

@@ -10,7 +10,24 @@ import { BOSS_GAP, HERO_DRAW, HORIZON_RISE, VIEW_H, VIEW_W, WIDE_STEPS } from '.
 /** The render surface in CSS px: the play band runs from `top` (under the timeline strip) to `bottom` (above the
  *  deck and the shell's HUD inset). The stage covers the whole surface; the camera centre is `bottom / 2`.
  *  `clearTop`: a CSS y the HUD's panels reach down to over the band (a boss's head stays under it). */
-export type CamView = { w: number; h: number; top: number; bottom: number; px: number; clearTop?: number };
+export type CamView = {
+  w: number;
+  h: number;
+  top: number;
+  bottom: number;
+  px: number;
+  clearTop?: number;
+  /** v8's lean HUD: the world runs on to `bottom` (the screen's edge), but the hero's ground stays above this CSS y
+   *  (the reels stand under it). Absent: `bottom`. */
+  foot?: number;
+  /** Units of play height and least width this view shows, and where the shot's middle sits in it (VIEW_H, VIEW_W, FOCUS_AT). */
+  viewH?: number;
+  viewW?: number;
+  focus?: number;
+};
+/** The band the actors play in: from under the HUD's top to where the hero's ground must stop. */
+const footOf = (v: CamView) => v.foot ?? v.bottom;
+const focusOf = (v: CamView) => v.top + (footOf(v) - v.top) * (v.focus ?? FOCUS_AT);
 export type CamInput = {
   dt: number;
   hero: HeroPose;
@@ -53,8 +70,8 @@ const HEAD = 1.15 * HERO_DRAW;
 /** Art pixels per world unit at rest for a band: VIEW_H units fill its height (and at least VIEW_W units its width,
  *  for portrait), rounded so baked art blits 1:1. */
 export function baseU(v: CamView) {
-  const byH = (v.bottom - v.top) / VIEW_H / v.px,
-    byW = v.w / VIEW_W / v.px;
+  const byH = (footOf(v) - v.top) / (v.viewH ?? VIEW_H) / v.px,
+    byW = v.w / (v.viewW ?? VIEW_W) / v.px;
   return Math.max(4, Math.round(Math.min(byH, byW)));
 }
 /** Art px per unit for a boss stage: the boss's whole body, plus a margin, fits between the HUD panels and the
@@ -63,7 +80,7 @@ export function baseU(v: CamView) {
 export function bossU(v: CamView, h: number, w = 0) {
   const top = Math.max(v.top, v.clearTop ?? v.top);
   const across = w > 0 ? Math.floor(v.w / ((w + BOSS_GAP + 1.6) / (1 - HERO_MIN)) / v.px) : Infinity;
-  return Math.max(4, Math.min(baseU(v), across, Math.floor((v.bottom - top) / (h + 0.75) / v.px)));
+  return Math.max(4, Math.min(baseU(v), across, Math.floor((footOf(v) - top) / (h + 0.75) / v.px)));
 }
 
 /** The Paint seam (`RunFrame.framing`): band edges, the settled floor line and the horizon in stage art px, and the
@@ -72,7 +89,7 @@ export function framingOf(v: CamView, u = baseU(v)): Framing {
   const band = v.bottom - v.top,
     zoom = u * v.px;
   // a grounded hero's shot centres feet..head on FOCUS_AT of the band
-  const ground = v.top + band * FOCUS_AT + (HEAD / 2) * zoom;
+  const ground = focusOf(v) + (HEAD / 2) * zoom;
   return {
     u,
     worldW: v.w / zoom,
@@ -92,7 +109,7 @@ export function project(cam: Pick<Camera, 'x' | 'y' | 'zoom'>, v: CamView, x: nu
 /** Camera y range that keeps world [lo, hi] inside the band (lo above the bottom margin, hi under the top). */
 function yRange(zoom: number, v: CamView, lo: number, hi: number, top = v.top) {
   // screen y of world Y: bottom/2 + (camY - Y) * zoom
-  const maxCam = lo + (v.bottom - FOOT_M * zoom - v.bottom / 2) / zoom; // lo at the bottom edge
+  const maxCam = lo + (footOf(v) - FOOT_M * zoom - v.bottom / 2) / zoom; // lo at the bottom edge
   const minCam = hi + (top + HEAD_M * zoom - v.bottom / 2) / zoom; // hi at the top edge
   return [minCam, maxCam] as const;
 }
@@ -135,7 +152,7 @@ export class RunCamera {
     }
     this.held = null;
     const h = p.hero;
-    const band = v.bottom - v.top;
+    const band = footOf(v) - v.top;
     // What the shot must hold vertically: the hero, and where he is going (landing, victim, the plan ahead).
     let lo = h.y,
       hi = h.y + HEAD;
@@ -185,7 +202,7 @@ export class RunCamera {
     tx = Math.max(tx, bossFloor);
     // Vertical: the middle of what must be held, nudged so the hero sits a little below centre.
     const mid = (lo + hi) / 2;
-    const focusAt = v.top + band * FOCUS_AT;
+    const focusAt = focusOf(v);
     let ty = mid + (focusAt - v.bottom / 2) / zoom;
     // Keep the hero and his goal inside, the hero first.
     const [a0, a1] = yRange(zoom, v, lo, hi);

@@ -14,6 +14,8 @@ export const HEADER = 40,
   MIN_TEXT_PX = 18,
   /** Landscape share of the height the HUD bands may cover (the deck shrinks to fit, down to `DECK_MIN`). */
   COVER = 0.24;
+/** The shell's corner Menu button (GameModule.chrome): 10 px of margin, 55 × 44 px, a little air (CSS px). */
+export const MENU_CSS = 70;
 /** Portrait's second top row (status / objective). */
 const ROW2 = 30;
 const DECK_MIN = 88,
@@ -66,6 +68,8 @@ export function layout(width: number, height: number, insets: Insets) {
     H = h / scale;
   // Portrait stacks a second top row (status / objective) under the ask.
   const top = portrait ? HEADER + ROW2 + STRIP : HEADER + STRIP;
+  // The shell's Menu button stands over the top-right corner.
+  const right = W - Math.max(PAD, MENU_CSS / scale);
   let deckH: number;
   let store: Rect, reroll: Rect, hand: Rect, relics: Rect, cast: Rect, castLabel: Rect, cab: ReturnType<typeof cabinet>;
   let ask: Rect, status: Rect, objective: Rect, timeline: Rect, health: Rect, toll: Rect;
@@ -84,7 +88,7 @@ export function layout(width: number, height: number, insets: Insets) {
     hand = rect(hx, y + 8, castLabel.x - 8 - hx, deckH - 16);
     ask = rect(W / 2 - 185, 0, 370, HEADER);
     status = rect(PAD, 0, ask.x - 2 * PAD, HEADER);
-    relics = rect(W - PAD - 3 * 32, 4, 3 * 32, HEADER - 8);
+    relics = rect(right - 3 * 32, 4, 3 * 32, HEADER - 8);
     objective = rect(ask.x + ask.w + PAD, 0, relics.x - 6 - (ask.x + ask.w + PAD), HEADER);
     timeline = rect(0, HEADER, W, STRIP);
     health = rect(status.x, 24, status.w - 8, 13);
@@ -106,9 +110,9 @@ export function layout(width: number, height: number, insets: Insets) {
     cast = rect(W - PAD - rh, r2, rh, rh);
     castLabel = rect(cast.x - 128, r2, 122, rh);
     hand = rect(PAD + 190, r2, castLabel.x - 8 - (PAD + 190), rh);
-    ask = rect(PAD, 0, W - 2 * PAD, HEADER);
+    ask = rect(PAD, 0, right - PAD, HEADER);
     status = rect(PAD, HEADER, W / 2 - PAD - 6, ROW2);
-    relics = rect(W - PAD - 3 * 32, HEADER + 1, 3 * 32, ROW2 - 2);
+    relics = rect(right - 3 * 32, HEADER + 1, 3 * 32, ROW2 - 2);
     objective = rect(W / 2 + 6, HEADER, relics.x - 6 - (W / 2 + 6), ROW2);
     timeline = rect(0, HEADER + ROW2, W, STRIP);
     health = rect(status.x, HEADER + 17, status.w - 6, 12);
@@ -172,35 +176,108 @@ export function layout(width: number, height: number, insets: Insets) {
 export type Layout = ReturnType<typeof layout>;
 
 /**
- * v8 (ripcord.v8): the reads inside the same two bands. The Demand's sigil heads the ask and the strain tag ends it;
- * the race (gap number, bar, verb) takes the objective slot with one relic badge fewer; the L plate takes the wild
- * chip's slot (captures are banked wilds there).
+ * v8 (ripcord.v8): no bands. The world runs to all four edges and the HUD is a handful of small parts over it: the
+ * effort strip along the very top, the ask in a pill under it, the ride's clock (and the health bar, while it says
+ * something) on the left, the race on the right beside the shell's Menu button, and the four reels at the foot with
+ * the bank, the L plate and the Rite medallion against their sides. `foot` is where the hero's ground must stop, so
+ * the reels only ever cover what is under the road. The parts keep `layout`'s names, so the reels, the card tray, the
+ * titles and the taps read either one.
  */
-export function v8Rects(l: Layout) {
-  const { ask, objective: o, relics, toll } = l;
-  const h = Math.min(32, ask.h - 7);
-  const demand = rect(ask.x + 6, ask.y + 3, h, h);
-  const strain = rect(ask.x + ask.w - 73, ask.y + 5, 67, ask.h - 12);
-  const badges = rect(relics.x + 32, relics.y, relics.w - 32, relics.h);
-  const right = badges.x - 6;
-  const gap = rect(o.x, o.y, 62, o.h);
-  const bx = gap.x + gap.w + 8;
+export function leanLayout(width: number, height: number, insets: Insets) {
+  const base = layout(width, height, insets);
+  const { W, H, scale, portrait } = base;
+  const menu = MENU_CSS / scale;
+  const strip = rect(0, 0, W, 6);
+  const row = 11,
+    askH = 38;
+  // The pill grows out of its left end; `ask` is the room it may take.
+  const ask = portrait ? rect(PAD, row, W - 2 * PAD - menu, askH) : rect(W / 2 - 236, row, 472, askH);
+  const row2 = portrait ? row + askH + 8 : row;
+  const clock = rect(PAD, row2, 84, 24);
+  const health = portrait ? rect(PAD + 92, row2 + 6, 180, 12) : rect(PAD, row2 + 28, 180, 12);
+  const raceW = 176,
+    raceX = W - PAD - raceW - (portrait ? 0 : menu - PAD);
+  // (portrait: under the Menu button, which is taller than the pill's row)
+  const raceY = portrait ? Math.max(row2, 58 / scale + 2) : row;
+  const gap = rect(raceX, raceY, 70, 32);
+  const race = rect(raceX + 76, raceY + 11, raceW - 76, 10);
+  const statusY = (portrait ? Math.max(row2 + 24, raceY + 32) : row + askH) + 6;
+  const status = rect(W / 2 - (portrait ? 340 : 260), statusY, portrait ? 680 : 520, 30);
+
+  // The reels: four near-square windows in a thin frame, centred at the foot.
+  const winW = portrait ? 84 : 76,
+    winH = portrait ? 80 : 74,
+    gapW = 6,
+    edge = 5;
+  const cabW = 2 * edge + 4 * winW + 3 * gapW,
+    cabH = winH + 2 * edge;
+  const cabY = H - cabH - 12;
+  const cab = cabinet(W / 2 - cabW / 2, cabY, winW, winH, gapW, edge, edge, edge);
+  // (a reel is tapped anywhere from a little above it to the screen's edge)
+  const slots = cab.slots.map((r) => rect(r.x, cabY - 10, r.w, H - cabY + 10));
+  const bank = rect(cab.box.x - 20, cabY + 2, 14, cabH - 4);
+  const pedal = rect(bank.x - 8 - 66, cabY + Math.round((cabH - 58) / 2), 66, 58);
+  const m = portrait ? 68 : 64;
+  const cast = rect(cab.box.x + cab.box.w + 10, cabY + Math.round((cabH - m) / 2), m, m);
+  const castLabel = portrait ? rect(W - PAD - 220, cabY - 34, 220, 28) : rect(cast.x + m + 10, cast.y, Math.min(190, W - PAD - (cast.x + m + 10)), m);
+  const hand = rect(W / 2 - 150, cabY - (portrait ? 74 : 40), 300, 32);
+  const foot = rect(pedal.x, cabY, cast.x + m - pedal.x, cabH);
+  const choicesFor = cards(W, statusY - 4, portrait);
+  const choices = choicesFor(3);
+  const trayW = choices[2].x + choices[2].w - choices[0].x,
+    headY = choices[0].y - TRAY_HEAD,
+    titleW = Math.round(trayW * 0.56);
   return {
-    demand,
-    strain,
-    /** The ask's words, with the strain tag up and without it. */
-    askTagged: rect(demand.x + demand.w + 8, ask.y, strain.x - 8 - (demand.x + demand.w + 8), ask.h),
-    askBare: rect(demand.x + demand.w + 8, ask.y, ask.x + ask.w - 12 - (demand.x + demand.w + 8), ask.h),
+    ...base,
+    world: { top: 0, bottom: H, H: base.world.H },
+    header: ask,
+    ask,
+    status,
+    objective: rect(raceX, raceY, raceW, 32),
+    health,
+    toll: race,
+    timeline: strip,
+    /** What the reels' light washes over: the cabinet alone. */
+    deck: cab.box,
+    reroll: bank,
+    store: pedal,
+    cabinet: cab.box,
+    windows: cab.windows,
+    reels: cab.reels,
+    slots,
+    hand,
+    cast,
+    castLabel,
+    choices,
+    choicesFor,
+    offerTitle: rect(choices[0].x, headY, titleW, TRAY_HEAD - 4),
+    offerHint: rect(choices[0].x + titleW + 8, headY, trayW - titleW - 8, TRAY_HEAD - 4),
+    tray: rect(choices[0].x - 6, headY - 4, trayW + 12, TRAY_HEAD + choices[0].h + 10),
+    clock,
     gap,
-    race: rect(bx, toll.y, right - bx, toll.h),
-    verb: rect(bx, o.y, right - bx, toll.y - o.y),
-    badges,
-    pedal: l.store,
-    /** What a tap on the strain tag hits: the plaque's whole end, and in landscape the strip under it (44 CSS px). */
-    strainHit: rect(strain.x - 6, ask.y, ask.x + ask.w - strain.x + 6, ask.h + (l.portrait ? 0 : STRIP)),
+    race,
+    /** Everything along the foot of the screen; the road stays above its top edge. */
+    foot,
+    /** The top parts end here (a boss's head stays under it). */
+    clearTop: statusY,
+    lean: true as const,
   };
 }
-export type V8Rects = ReturnType<typeof v8Rects>;
+export type LeanLayout = ReturnType<typeof leanLayout>;
+
+/** Every rectangle the lean HUD paints on a plain stretch of road (design units), at its fullest. */
+export const leanRects = (l: LeanLayout): Record<string, Rect> => ({
+  strip: l.timeline,
+  ask: l.ask,
+  clock: l.clock,
+  health: l.health,
+  gap: l.gap,
+  race: l.race,
+  cabinet: l.cabinet,
+  bank: l.reroll,
+  pedal: l.store,
+  medallion: l.cast,
+});
 
 /** Every rectangle the HUD paints during play (design units): the two bands. Nothing floats in the world. */
 export const hudRects = (l: Layout): Rect[] => [rect(0, 0, l.W, l.world.top), l.deck];
@@ -225,7 +302,7 @@ export function hudCoverage(l: Layout): number {
 export const offerDirections = (n: number) =>
   n >= 3 ? (['left', 'up', 'right'] as const) : (['left', 'right'] as const);
 
-/** What a tap at design-unit (x, y) sends: an offer direction, the wild chip (v8: Slack), the Afterimage or a socket letter. */
+/** What a tap at design-unit (x, y) sends: an offer direction, the wild chip (v8: the L plate), the Afterimage or a socket letter. */
 export function tapAction(l: Layout, x: number, y: number, choosing: number, capture: boolean, v8 = false): string | null {
   const inside = (r: Layout['cast']) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
   if (choosing) {
@@ -233,9 +310,8 @@ export function tapAction(l: Layout, x: number, y: number, choosing: number, cap
     const i = l.choicesFor(n).findIndex(inside);
     return i >= 0 ? offerDirections(n)[i] : null;
   }
-  // v8: the strain tag and the L plate ease or arm the load.
-  if (v8 && (inside(l.store) || inside(v8Rects(l).strainHit))) return 'slack';
-  if (!v8 && capture && inside(l.store)) return 'store';
+  // v8: the L plate eases or arms the load.
+  if (inside(l.store) && (v8 || capture)) return v8 ? 'slack' : 'store';
   if (inside(l.cast)) return 'cast';
   const i = l.slots.findIndex(inside);
   return i >= 0 ? sockets[i].face : null;

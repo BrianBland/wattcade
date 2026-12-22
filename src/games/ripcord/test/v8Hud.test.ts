@@ -1,18 +1,20 @@
-// v8's HUD reads: the view model (render/v8View.ts), its rectangles and taps (layout.v8Rects) and what the overlay prints.
+// v8's lean HUD: the view model (render/v8View.ts), its rectangles and taps (layout.leanLayout) and what it prints.
 import { describe, expect, it } from 'vitest';
 import { createGameSession, testProfile } from '../../../core';
 import { InputHub } from '../../../input';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import type { V8View } from '../sim/v8';
-import { hudRects, layout, tapAction, v8Rects, MIN_TEXT_PX, type Rect } from '../render/layout';
+import { hudRects, layout, leanLayout, leanRects, tapAction, MENU_CSS, MIN_TEXT_PX, REEL_ORDER, type Rect } from '../render/layout';
 import { overlay } from '../render/hud';
+import { leanOverlay } from '../render/leanHud';
 import { heavyNotes, strainNotes } from '../render/audio';
 import { COACH_MAX, COACH_TEXT, createCoach } from '../render/coach';
-import { createHeavyWatch, createStrainWatch, handLine, nextSuits, pedalOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
+import { askParts, createHeavyWatch, createStrainWatch, nextSuits, pedalOf, powerOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
 
 const LONG = 120_000;
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
+const NO_BAR = { top: 0, right: 0, bottom: 0, left: 0 };
 const SIZES = [
   [1180, 820],
   [1366, 1024],
@@ -72,33 +74,44 @@ function recorder(base: number) {
 }
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6;
 
+const area = (r: Rect) => r.w * r.h;
 describe('RIPCORD v8 HUD layout', () => {
   for (const [w, h] of SIZES)
-    it(w + '×' + h + ': the reads sit inside the two bands, apart, and clear of the shell HUD', () => {
-      const l = layout(w, h, INSETS),
-        r = v8Rects(l);
-      const parts: Record<string, Rect> = { demand: r.demand, ask: r.askTagged, strain: r.strain, gap: r.gap, race: r.race, verb: r.verb, badges: r.badges, status: l.status, pedal: r.pedal, reroll: l.reroll, cabinet: l.cabinet, hand: l.hand };
-      const bands = hudRects(l);
-      for (const [name, x] of Object.entries(parts)) {
-        expect(x.w, name).toBeGreaterThan(20);
-        expect(bands.some((b) => x.y >= b.y - 1e-6 && x.y + x.h <= b.y + b.h + 1e-6), name + ' in a band').toBe(true);
-        expect((x.y + x.h) * l.scale, name).toBeLessThanOrEqual(h - INSETS.bottom + 1e-6);
-        for (const [other, y] of Object.entries(parts)) if (other > name) expect(overlaps(x, y), name + ' × ' + other).toBe(false);
-      }
-      // No strain tag: the ask takes its room.
-      expect(r.askBare.w).toBeGreaterThan(r.askTagged.w + r.strain.w - 1);
-      // L is a real touch target twice over.
-      for (const t of [r.pedal, r.strainHit]) expect(Math.min(t.w, t.h) * l.scale).toBeGreaterThanOrEqual(44);
-    });
-  it('taps on the strain tag and the L plate send Slack, only under v8', () => {
-    const l = layout(1180, 820, INSETS),
-      r = v8Rects(l);
+    for (const insets of [NO_BAR, INSETS])
+      it(w + '×' + h + ' over ' + insets.bottom + ' px: small parts, apart, on the screen, and the world keeps the rest', () => {
+        const l = leanLayout(w, h, insets),
+          parts = leanRects(l);
+        const menu = { x: l.W - MENU_CSS / l.scale, y: 0, w: MENU_CSS / l.scale, h: 58 / l.scale };
+        for (const [name, x] of Object.entries(parts)) {
+          expect(Math.min(x.w, x.h), name).toBeGreaterThan(4);
+          expect([x.x >= 0, x.y >= 0, x.x + x.w <= l.W + 1e-6, x.y + x.h <= l.H + 1e-6], name).toEqual([true, true, true, true]);
+          if (name !== 'strip') expect(overlaps(x, menu), name + ' under the Menu button').toBe(false);
+          for (const [other, y] of Object.entries({ ...parts, words: l.status, caption: l.hand, rite: l.castLabel })) if (other !== name) expect(overlaps(x, y), name + ' × ' + other).toBe(false);
+        }
+        // The point of it: the bands took a quarter of the height edge to edge; these parts cover under a ninth.
+        const cover = Object.values(parts).reduce((n, r) => n + area(r), 0) / (l.W * l.H);
+        expect(cover).toBeLessThan(0.115);
+        const bands = hudRects(layout(w, h, insets)).reduce((n, r) => n + area(r), 0) / (l.W * l.H);
+        expect(cover).toBeLessThan(0.5 * bands);
+        expect(l.world).toMatchObject({ top: 0, bottom: l.H });
+        // The road stays over the reels, and the reels keep their order and their size.
+        for (const r of [l.cabinet, l.store, l.cast, l.reroll]) expect(r.y).toBeGreaterThanOrEqual(l.foot.y);
+        REEL_ORDER.forEach((socket, k) => expect(l.reels[socket]).toBe(l.windows[k]));
+        for (const r of l.windows) expect(Math.min(r.w, r.h) * l.scale).toBeGreaterThanOrEqual(l.portrait || h > 700 ? 70 : 44);
+        for (const r of [...l.slots, l.store, l.cast]) expect(Math.min(r.w, r.h) * l.scale).toBeGreaterThanOrEqual(h > 700 ? 44 : 38);
+      });
+  it('taps: a reel from just over it to the screen edge, the L plate for the load, the medallion for the Rite', () => {
+    const l = leanLayout(1180, 820, NO_BAR);
     const mid = (x: Rect) => [x.x + x.w / 2, x.y + x.h / 2] as const;
-    expect(tapAction(l, ...mid(r.strain), 0, false, true)).toBe('slack');
     expect(tapAction(l, ...mid(l.store), 0, true, true)).toBe('slack');
-    expect(tapAction(l, ...mid(r.strain), 0, false)).toBeNull();
-    expect(tapAction(l, ...mid(l.store), 0, true)).toBe('store');
-    expect(tapAction(l, ...mid(l.slots[0]), 0, false, true)).toBe('y');
+    expect(tapAction(l, ...mid(l.cast), 0, false, true)).toBe('cast');
+    expect(tapAction(l, ...mid(l.reels[0]), 0, false, true)).toBe('y');
+    expect(tapAction(l, l.reels[0].x + 9, l.H - 1, 0, false, true)).toBe('y');
+    expect(tapAction(l, l.W / 2, l.H / 2, 0, false, true)).toBeNull();
+    // The bands' taps are as they were.
+    const old = layout(1180, 820, INSETS);
+    expect(tapAction(old, ...mid(old.store), 0, true)).toBe('store');
+    expect(tapAction(old, ...mid(old.store), 0, false)).toBeNull();
   });
 });
 
@@ -177,20 +190,40 @@ describe('RIPCORD v8 HUD reads', () => {
     }
     expect(checked).toBeGreaterThan(8);
   });
-  it('counts a heavy down, and shows what the load would be worth', () => {
-    const lines = seen.map((s) => handLine(s.v8, s.t));
-    expect(lines.some((x) => /^Heavy · \d+ cuts?$/.test(x.text) && x.heavy! > 0)).toBe(true);
-    expect(lines.some((x) => /^Power ×\d\.\d$/.test(x.text))).toBe(true);
+  it('the ask: live numbers, and one arrow on the one the sim says to move', () => {
+    const v = seen.find((s) => s.v8.strain.targetW > 0 && !s.v8.strain.slip)!.v8;
+    const cue = (fix: string, on = !fix) => ({ on, fix, rpm: 81.6, low: 78, high: 90 as number | null, minW: 126, maxW: 150 });
+    const at = (fix: string) => {
+      const a = askParts(v, cue(fix), 151.4, false);
+      return [a.on, a.watts.live, a.watts.move, a.rpm.live, a.rpm.move, a.rpm.target];
+    };
+    expect(at('')).toEqual([true, '151', 0, '82', 0, '78–90']);
+    expect(at('Push')).toEqual([false, '151', 1, '82', 0, '78–90']);
+    expect(at('Ease off')).toEqual([false, '151', -1, '82', 0, '78–90']);
+    expect(at('Spin up')).toEqual([false, '151', 0, '82', 1, '78–90']);
+    expect(at('Slow spin')).toEqual([false, '151', 0, '82', -1, '78–90']);
+    // Letting the load go: the plan is met, the watts are still asked for.
+    const letGo = { ...v, strain: { ...v.strain, slack: false, target: 0.2, applied: 0.2, slip: 0.6 } } as V8View;
+    expect(askParts(letGo, cue(''), 120, false)).toMatchObject({ on: false, watts: { move: 1 }, rpm: { move: 0 } });
+    expect(askParts(v, cue(''), 90, true).watts.target).toBe('≤150 W');
+  });
+  it('shows what the hand is worth, and what its load would make of it', () => {
+    const lines = seen.map((s) => powerOf(s.v8));
+    expect(lines.every((x) => /^×\d\.\d$/.test(x.text))).toBe(true);
     expect(lines.some((x) => x.full && parseFloat(x.full.slice(1)) > parseFloat(x.text.slice(1)))).toBe(true);
   });
-  it('prints every state at 18 CSS px or more, inside the screen and above the shell HUD', () => {
+  it('prints every state at 18 CSS px or more, inside the screen, and lets go of what has nothing to say', () => {
     for (const [w, h] of SIZES) {
-      const l = layout(w, h, INSETS);
+      const l = leanLayout(w, h, NO_BAR);
       let n = 0;
       const step = Math.max(1, Math.floor(seen.length / 160));
       for (let i = 0; i < seen.length; i += step) {
         const { g, texts, fills } = recorder(l.scale);
-        overlay(g, seen[i], l, 200, 1, null);
+        leanOverlay(g, seen[i], l, 200, 1, null);
+        const words = texts.map((t) => t.text);
+        // Always: his own watts. Only while there is a load to drop or arm: L.
+        expect(words).toContain('200');
+        expect(words.includes('EASE') || words.includes('ARM')).toBe(!!pedalOf(seen[i].v8)?.lit);
         for (const t of texts) {
           n++;
           expect(t.text).not.toMatch(/NaN|undefined|Infinity|−0/);
@@ -198,9 +231,10 @@ describe('RIPCORD v8 HUD reads', () => {
           const x0 = t.align === 'center' ? t.x - t.w / 2 : t.align === 'right' ? t.x - t.w : t.x;
           expect(x0, t.text).toBeGreaterThanOrEqual(-1);
           expect(x0 + t.w, t.text).toBeLessThanOrEqual(w + 1);
-          expect(t.y, t.text).toBeLessThanOrEqual(h - INSETS.bottom);
+          expect(t.y, t.text).toBeLessThanOrEqual(h);
         }
-        for (const f of fills) expect(f.w > 0.5 * w && f.y > l.world.top * l.scale + 2 && f.y + f.h < l.world.bottom * l.scale - 2, 'a fill over the world').toBe(false);
+        // Nothing fills a band of the world.
+        for (const f of fills) expect(f.w > 0.5 * w && f.h > 12, 'a fill over the world').toBe(false);
       }
       expect(n).toBeGreaterThan(2000);
     }

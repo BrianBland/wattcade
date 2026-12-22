@@ -2,17 +2,16 @@ import type { State } from '../sim/game';
 import type { Soul } from '../sim/types';
 import type { V8View } from '../sim/v8';
 import { ivory, gold, red } from './art';
-import { artOf, dim, inked, mint, skull, textW, unitAfter, unitsOf, type Band } from './hudKit';
-import type { V8Rects } from './layout';
+import { artOf, inked, mint, skull, unitsOf, type Band } from './hudKit';
+import type { Rect } from './layout';
 import type { Win } from './reels';
-import { HAZARD, IRON, STEEL, drawRune, mix, plate, px } from './reelsArt';
-import { colorOf, drawSigil } from './sigils';
-import { createStrainWatch, strainTagOf, wattsOf, type Race, type Seal, type StrainTag, type handLine, type pedalOf } from './v8View';
+import { HAZARD, IRON, STEEL, mix, plate, px } from './reelsArt';
+import { colorOf } from './sigils';
+import { createStrainWatch, type Race, type Seal, type StrainTag, type pedalOf } from './v8View';
 
-// v8 (ripcord.v8): what the HUD adds for ride and roll, inside the same two bands. The Demand's sigil and one watt
-// number with its strain tag in the ask; a seal on every reel (keystone: on suit, chevrons: hot, a dead quarter bar:
-// cold); the race to the gate as a gap in seconds; the L plate that eases or arms the load. What each read says is
-// decided in v8View.ts; this file only draws it.
+// v8 (ripcord.v8): the pixel art of ride and roll. A seal on every reel (keystone: on suit, chevrons: hot, a dead
+// quarter bar: cold), the strain tag, the race bar, an arena's plates, the L plate and the embers that charge the Rite.
+// What each read says is decided in v8View.ts and leanHud.ts lays it out; this file only draws it.
 
 type G = CanvasRenderingContext2D;
 /** Strain's one colour, on the chevrons, the tag and the L plate: no soul, button or toll wears it. */
@@ -93,8 +92,7 @@ export function drawSeal(g: G, w: Win, s: Seal, t: number, motion: number) {
 /* ------------------------------------------------------------------ art: the top bar */
 
 /** The strain tag's plate: the ask fills it as the ramp climbs; its foot shows how much of the load is being ridden. */
-export function strainArt(p: G, b: Band, r8: V8Rects, tag: StrainTag, t: number, motion: number) {
-  const r = artOf(b, r8.strain);
+export function strainArt(p: G, r: Win, tag: StrainTag, t: number, motion: number) {
   const eased = t - beat.easeAt < 0.45,
     slipped = t - beat.slipAt < 0.9;
   const blink = motion ? Math.floor(t * 6) % 2 === 0 : true;
@@ -115,8 +113,7 @@ export function strainArt(p: G, b: Band, r8: V8Rects, tag: StrainTag, t: number,
 }
 
 /** The race bar (art px). Road: distance filled to a skull, a notch for par, the gate at the end. Arena: the room. */
-export function raceArt(p: G, b: Band, r8: V8Rects, race: Race, t: number, motion: number) {
-  const r = artOf(b, r8.race);
+export function raceArt(p: G, r: Win, race: Race, t: number, motion: number) {
   px(p, r.x - 1, r.y - 1, r.w + 2, r.h + 2, IRON[0]);
   px(p, r.x, r.y, r.w, r.h, '#10151d');
   const mid = r.y + Math.floor((r.h - 4) / 2);
@@ -152,8 +149,7 @@ export function raceArt(p: G, b: Band, r8: V8Rects, race: Race, t: number, motio
   skull(p, hx, mid, red);
 }
 /** The plates of an arena as studs where the gap number sits when there is nothing to race. */
-export function platesArt(p: G, b: Band, r8: V8Rects, race: Race) {
-  const r = artOf(b, r8.gap);
+export function platesArt(p: G, r: Win, race: Race) {
   const n = race.plates.length,
     w = 7,
     gap = 1,
@@ -175,139 +171,32 @@ export function platesArt(p: G, b: Band, r8: V8Rects, race: Race) {
   });
 }
 
-/** The ask, v8: the Demand's sigil, the verb, one watt number, the cadence band while there is room, the strain tag. */
-export function drawAsk(g: G, s: State, v: V8View, r8: V8Rects, ask: { word: string; on: boolean }, cue: { low: number; high: number | null; minW: number; maxW: number }, easy: boolean) {
-  const tag = strainTagOf(v);
-  const box = tag ? r8.askTagged : r8.askBare;
-  const cy = box.y + box.h / 2 - 1;
-  const d = r8.demand;
-  if (v.demand) drawSigil(g, v.demand, d.x + d.w / 2, d.y + d.h / 2, d.w, { tier: 'bold' });
-  const watts = wattsOf(v, cue, easy),
-    rpm = cue.low + (cue.high ? '–' + cue.high : '+') + ' rpm';
-  const parts: [string, number, string][] = [
-    // (on the plan but letting the load go: the word asks for the watts, the plaque's rim stays mint)
-    [ask.on && tag?.state === 'under' ? 'Push' : ask.word, 26, ask.on && tag?.state !== 'under' ? mint : gold],
-    [watts, 24, tag && tag.fill > 0 ? (tag.state === 'under' ? red : tag.held > 0.85 ? mint : HEAT) : ivory],
-    [rpm, 18, ivory],
-  ];
-  const gap = 12;
-  const widths = parts.map(([text, size]) => textW(g, text, size));
-  // The cadence band gives way before anything else is squeezed past reading.
-  const wide = widths.reduce((n, w) => n + w, 0) + 2 * gap;
-  if (wide * 0.66 > box.w) {
-    parts.pop();
-    widths.pop();
-  }
-  const total = widths.reduce((n, w) => n + w, 0) + (parts.length - 1) * gap;
-  const k = Math.min(1, box.w / total);
-  let x = box.x + (box.w - total * k) / 2;
-  parts.forEach(([text, size, c], i) => {
-    inked(g, text, x, cy + (i === 2 ? 1 : 0), size, c, widths[i] * k, 'left');
-    x += (widths[i] + gap) * k;
-  });
-  if (tag) {
-    const slipped = s.t - beat.slipAt < 0.9;
-    const c = r8.strain;
-    inked(g, slipped ? 'Slipped' : tag.text, c.x + c.w / 2, c.y + c.h / 2 - (tag.fill > 0 ? 1 : 0), 20, tag.state === 'slack' ? STEEL[3] : ivory, c.w - 8);
-  }
-}
-
-/** The race's words: the gap in seconds, large, then what it is for. `verb` overrides the road's (a set piece's). */
-export function drawRace(g: G, r8: V8Rects, race: Race, verb: { text: string; count: string } | null) {
-  const c = race.good === null ? HAZARD : race.good ? mint : HAZARD;
-  const { gap, verb: vr } = r8;
-  if (race.text) {
-    const uw = race.unit ? textW(g, race.unit, 18) + 2 : 0,
-      nw = Math.min(textW(g, race.text, 28), gap.w - uw);
-    const x = gap.x + (gap.w - nw - uw) / 2,
-      cy = gap.y + gap.h / 2 - 1;
-    inked(g, race.text, x, cy, 28, c, nw, 'left');
-    if (race.unit) unitAfter(g, race.unit, x + nw + 2, cy + 3, 18, c);
-  }
-  const text = race.arena || !verb ? race.verb : verb.text,
-    count = race.arena || !verb ? race.count : verb.count;
-  const y = vr.y + vr.h / 2;
-  const cw = count ? textW(g, count, 18) : 0,
-    vw = Math.min(textW(g, text, 18), vr.w - (cw ? cw + 8 : 0));
-  inked(g, text, vr.x, y, 18, ivory, vw, 'left');
-  if (count) inked(g, count, vr.x + vr.w, y, 18, race.arena ? colorOf(race.suit) : mint, cw, 'right');
-}
-
-/** The hand's second line: its power on this Demand (and under its load), or the heavy with its armour left. */
-export function drawHandLine(g: G, line: ReturnType<typeof handLine>, x: number, y: number, room: number, size = 20) {
-  inked(g, line.text, x, y, size, line.heavy === null ? ivory : HAZARD, room, 'left');
-  if (!line.full) return;
-  const w = textW(g, line.text, size) + 8;
-  g.fillStyle = HEAT;
-  g.beginPath();
-  g.moveTo(x + w, y - 6);
-  g.lineTo(x + w + 8, y);
-  g.lineTo(x + w, y + 6);
-  g.fill();
-  inked(g, line.full, x + w + 15, y, size, HEAT, room - w - 15, 'left');
-}
-/** A planted heavy's armour (art px): a bar along the foot of the hand plate that empties cut by cut. */
-export function heavyArt(p: G, hd: Win, k: number) {
-  px(p, hd.x + 2, hd.y + hd.h - 5, hd.w - 4, 3, '#2a2208');
-  px(p, hd.x + 2, hd.y + hd.h - 5, Math.round((hd.w - 4) * k), 3, HAZARD);
-}
-
-/** After the stage's clock: the suits the Demand turns to next, small. Returns the width used (design units). */
-export function drawNext(g: G, suits: readonly Soul[], x: number, y: number): number {
-  if (!suits.length) return 0;
-  g.fillStyle = dim;
-  g.beginPath();
-  g.moveTo(x, y - 6);
-  g.lineTo(x + 7, y);
-  g.lineTo(x, y + 6);
-  g.fill();
-  suits.forEach((suit, k) => {
-    g.globalAlpha = k ? 0.6 : 1;
-    drawSigil(g, suit, x + 12 + NEXT_W / 2 + k * NEXT_W - (k ? 0 : 0), y, k ? 18 : 22, { tier: 'bold', crop: 'screen' });
-  });
-  g.globalAlpha = 1;
-  return 12 + suits.length * NEXT_W;
-}
-export const NEXT_W = 24;
-
 /* ------------------------------------------------------------------ art: the deck */
 
-/** The L plate (art px): heat-rimmed while there is a load to drop, steel while it re-arms, dark until the next bell. */
-export function pedalArt(p: G, r: Win, pedal: NonNullable<ReturnType<typeof pedalOf>>) {
-  const c = !pedal.lit ? IRON[4] : pedal.word === 'Arm' ? STEEL[3] : HEAT;
-  plate(p, r.x, r.y, r.w, r.h, pedal.lit && pedal.word === 'Ease' ? '#2a1008' : IRON[2], c, mix(c, IRON[0], 0.6));
-  const k = keyOf(r);
-  px(p, k.x, k.y, k.w, k.h, IRON[0]);
-  px(p, k.x + 1, k.y + 1, k.w - 2, k.h - 2, c);
-  px(p, k.x + 1, k.y + 1, k.w - 2, 1, mix(c, ivory, 0.5));
+type Pedal = NonNullable<ReturnType<typeof pedalOf>>;
+/** The L plate (art px): heat-rimmed while there is a load to drop, steel while it re-arms. */
+export function pedalArt(p: G, r: Win, pedal: Pedal) {
+  const c = pedal.word === 'Arm' ? STEEL[3] : HEAT;
+  plate(p, r.x, r.y, r.w, r.h, pedal.word === 'Ease' ? '#2a1008' : IRON[2], c, mix(c, IRON[0], 0.6));
+  keyArt(p, r.x + 3, r.y + 3, c);
 }
-/** The paddle's key cap: top centre on a tall plate, top left on a slim one. */
-const keyOf = (r: Win): Win => (r.h >= 40 ? { x: r.x + Math.floor(r.w / 2) - 6, y: r.y + 4, w: 13, h: 12 } : { x: r.x + 3, y: r.y + 3, w: 11, h: 11 });
-export function pedalText(g: G, b: Band, r8: V8Rects, pedal: NonNullable<ReturnType<typeof pedalOf>>) {
-  const r = r8.pedal,
-    key = keyOf(artOf(b, r));
-  const c = unitsOf(b, key.x + key.w / 2, key.y + key.h / 2);
-  inked(g, 'L', c.x, c.y + 1, 17, pedal.lit ? IRON[0] : '#b8a8bc', 20, 'center', 0);
-  const lit = pedal.lit ? ivory : dim;
-  if (r.h >= 70) {
-    inked(g, pedal.word, r.x + r.w / 2, r.y + r.h * 0.56, 20, lit, r.w - 8);
-    if (pedal.watts) inked(g, pedal.watts, r.x + r.w / 2, r.y + r.h * 0.82, 18, pedal.word === 'Ease' ? HEAT : mint, r.w - 8);
-  } else {
-    const kx = unitsOf(b, key.x + key.w + 2, 0).x;
-    inked(g, pedal.word, kx, c.y + 1, 17, lit, r.x + r.w - 5 - kx, 'left');
-    if (pedal.watts) inked(g, pedal.watts, r.x + r.w / 2, r.y + r.h * 0.72, 18, pedal.word === 'Ease' ? HEAT : mint, r.w - 8);
-  }
+/** A paddle's key cap, `KEY` art px square; its letter goes on crisp (keyText). */
+const KEY = 11;
+export function keyArt(p: G, x: number, y: number, c: string) {
+  px(p, x, y, KEY, KEY, IRON[0]);
+  px(p, x + 1, y + 1, KEY - 2, KEY - 2, c);
+  px(p, x + 1, y + 1, KEY - 2, 1, mix(c, ivory, 0.5));
 }
-
-/** The bank with a wild in it: the next off-suit press lands the Demand, so its sigil leads the count. */
-export function wildArt(p: G, r: Win, suit: Soul) {
-  const c = colorOf(suit);
-  px(p, r.x, r.y, r.w, 1, c);
-  px(p, r.x, r.y + r.h - 1, r.w, 1, c);
-  px(p, r.x, r.y, 1, r.h, c);
-  px(p, r.x + r.w - 1, r.y, 1, r.h, c);
-  const size = Math.min(16, r.h - 8);
-  drawRune(p, suit, r.x + 3, r.y + Math.floor((r.h - size) / 2), size, { crop: 'screen' });
+export function keyText(g: G, b: Band, x: number, y: number, letter: 'L' | 'R') {
+  const c = unitsOf(b, x + KEY / 2, y + KEY / 2);
+  inked(g, letter, c.x, c.y + 1, 17, IRON[0], 20, 'center', 0);
+}
+export function pedalText(g: G, b: Band, r: Rect, pedal: Pedal) {
+  const a = artOf(b, r),
+    at = unitsOf(b, a.x + 3 + KEY + 2, a.y + 3 + KEY / 2);
+  keyText(g, b, a.x + 3, a.y + 3, 'L');
+  inked(g, pedal.word, at.x, at.y + 1, 17, ivory, r.x + r.w - 5 - at.x, 'left');
+  if (pedal.watts) inked(g, pedal.watts, r.x + r.w / 2, r.y + r.h * 0.72, 18, pedal.word === 'Ease' ? HEAT : mint, r.w - 8);
 }
 
 /** Work above the plan flows into the medallion: embers close on it, only while a load is being ridden. */

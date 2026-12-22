@@ -8,6 +8,7 @@
 import type { Kind } from '../../sim/types';
 import type { RunLevel } from './level';
 import { inside, topAt } from './physics';
+import { doorNear, type Storey } from './tower';
 import { heroFace, type FoePlace, type FoeReaction, type HeroPose, type Solid, type Strike } from './types';
 import { bladeReach, HERO_DRAW, U } from './tune';
 
@@ -42,6 +43,10 @@ export type PlaceInput = {
   spell?(foeId: number, strikeId: number): boolean | undefined;
   /** v8: the boss room he fights in. Its doors are shut: the mob drops in over the walls and stays inside them. */
   room?: { x0: number; x1: number; y: number };
+  /** v8 towers: the floor at run x (null on the road), and whether it is in the picture. Nobody appears on a floor in
+   *  view, and nobody comes at him through one: they step out of a door on it. */
+  storey?(x: number): Storey | null;
+  seen?(x: number, y: number): boolean;
 };
 /** `spell`: this foe dies to a soul spell out of the blade's reach (Rite's spells deliver it where it stands; the
  *  placer leaves it walking until its death). `byAlly`: an allied gold hound is on it (the hound delivers it).
@@ -120,6 +125,7 @@ type Track = {
   /** v6: when it vanished at its own blow (landed or shouldered past): it barges on past him instead of dying. */
   barge?: number;
   lunge?: { hit: number; t0: number; x0: number; y0: number; side: 1 | -1 };
+  door?: Placed['door'];
 };
 
 export interface Placer {
@@ -135,8 +141,11 @@ export function standable(level: RunLevel, x: number): Solid[] {
   const near = level.solids(x - 1, x + 1);
   const out: Solid[] = [];
   for (const s of near) {
-    if (x < s.x0 + 0.15 || x > s.x1 - 0.15) continue;
+    if (x < s.x0 || x > s.x1) continue;
     const y = topAt(s, x);
+    // (half a foot from an edge is no ground, unless the next solid carries it on)
+    const edge = x < s.x0 + 0.15 ? s.x0 : x > s.x1 - 0.15 ? s.x1 : null;
+    if (edge !== null && !near.some((q) => q !== s && q.x0 <= edge + 0.02 && q.x1 >= edge - 0.02 && Math.abs(topAt(q, edge) - y) < 0.3)) continue;
     if (inside(near, x, y + 0.01, 0.95, 0.04)) continue;
     out.push(s);
   }
@@ -193,6 +202,27 @@ export function createPlacer(): Placer {
     return best;
   }
 
+  /** Bring it in by the door of floor `q` nearest `x` (past `min`): false when there is none. */
+  function enter(tr: Track, q: Storey, x: number, t: number, min = -Infinity): boolean {
+    const d = doorNear(q, x, min) ?? doorNear(q, x);
+    if (d === null) return false;
+    tr.x = d;
+    tr.y = tr.lane = q.y;
+    tr.vx = tr.vy = 0;
+    tr.air = false;
+    tr.hop = undefined;
+    tr.want = undefined;
+    tr.door = { x: d, y: q.y, at: t };
+    return true;
+  }
+  const off = (q: Storey, x: number) => x < q.x0 || x >= q.x1;
+
+  /** Ground a body already stands on, headroom or not: it squeezes on under a pipe a man would slide below. */
+  function under(level: RunLevel, x: number, y: number): number | null {
+    for (const s of level.solids(x - 0.1, x + 0.1)) if (x >= s.x0 && x <= s.x1 && Math.abs(topAt(s, x) - y) < 0.05) return topAt(s, x);
+    return null;
+  }
+
   function setReaction(tr: Track, r: FoeReaction, since: number) {
     if (r === tr.reaction) return;
     tr.reaction = r;
@@ -205,8 +235,9 @@ export function createPlacer(): Placer {
     tr.x += tr.vx * dt;
     tr.y += tr.vy * dt;
     if (tr.vy > 0) return;
-    const list = standable(level, tr.x);
-    for (const s of list) {
+    // (any top stops it, one under a pipe too)
+    const list = level.solids(tr.x - 0.1, tr.x + 0.1).filter((s) => tr.x >= s.x0 && tr.x <= s.x1);
+    for (const s of list.sort((a, b) => topAt(b, tr.x) - topAt(a, tr.x))) {
       const ty = topAt(s, tr.x);
       if (ty <= tr.y + 0.02 && ty >= tr.y + tr.vy * dt - 0.3) {
         tr.y = ty;
@@ -237,6 +268,11 @@ export function createPlacer(): Placer {
         live.add(e.id);
         const ax = (p.travel + e.x) * U;
         let tr = tracks.get(e.id);
+        // One left past the far door when the room shut comes in over the wall like the rest of them.
+        if (tr && p.room && !tr.inside && !tr.leap && tr.x > p.room.x1 - ROOM_EDGE) {
+          tracks.delete(e.id);
+          tr = undefined;
+        }
         if (!tr) {
           const x = ax + p.drift + WALK * Math.max(0, ax - nominal);
           // A new foe takes a tier: any of the open tops there (the hero's height is likeliest).
@@ -276,8 +312,11 @@ export function createPlacer(): Placer {
             tr.lane = tr.y;
             tr.solidId = sf.s.id;
           }
-          // Spawned on screen: drop in from above.
-          if (tr.x < p.viewRight - 0.5) {
+          // Spawned on screen: drop in from above (in a tower, by the door).
+          const on = p.storey?.(tr.x);
+          if (on) {
+            if (p.seen?.(tr.x, on.y)) enter(tr, on, tr.x, p.t);
+          } else if (tr.x < p.viewRight - 0.5) {
             tr.y += 5;
             tr.air = true;
           }
@@ -326,6 +365,8 @@ export function createPlacer(): Placer {
         if (closing && st && (!tr.leap || tr.leap.strike !== st.id)) {
           // First sight of its swing: a soul's far victim is the spell's; everyone else comes to the blade.
           const hc = p.predict(st.contactAt);
+          const on = p.storey?.(hc.x);
+          if (on && off(on, tr.x) && !p.spell?.(tr.id, st.id)) enter(tr, on, hc.x + face * bladeReach(st), p.t);
           const far = Math.hypot(tr.x - (hc.x + face * bladeReach(st)), tr.y - hc.y) > SOUL_REACH;
           let ally = false;
           if (far) for (const o of tracks.values()) if (o.ally && Math.abs(o.x - tr.x) < 1.6) ally = true;
@@ -429,7 +470,12 @@ export function createPlacer(): Placer {
             // A foe left far off (the hero fell behind the sim off cue, or it took another tier out of view) comes in
             // from just past the frame's right edge instead: every blow that lands has its attacker on screen.
             const edge = p.viewRight + 0.6;
-            if (Math.abs(tr.x - p.hero.x) > LUNGE_MAX && (tr.x > edge || tr.x < p.hero.x - LUNGE_MAX)) {
+            const to = p.predict(a.hit),
+              on = p.storey?.(to.x);
+            if (on) {
+              // (in a tower: out of the door ahead of him, when it is on another floor)
+              if (off(on, tr.x)) enter(tr, on, to.x + 2, p.t, to.x + 0.5);
+            } else if (Math.abs(tr.x - p.hero.x) > LUNGE_MAX && (tr.x > edge || tr.x < p.hero.x - LUNGE_MAX)) {
               tr.x = Math.min(edge, p.hero.x + LUNGE_MAX);
               tr.y = p.hero.y + 0.6;
               tr.drift = p.drift;
@@ -498,7 +544,7 @@ export function createPlacer(): Placer {
             const v = striking ? STRIKE_V : CATCH_V;
             const nx = tr.x + dw + clamp(want - (tr.x + dw), -v * dt, v * dt);
             tr.want = want;
-            const here = topNear(level, nx, tr.lane);
+            const here = topNear(level, nx, tr.lane) ?? under(level, nx, tr.y);
             const far = Math.abs(nx - p.hero.x) > 3.5;
             if (here === null || here < tr.y - 0.05) {
               // Off the edge: step off and fall to whatever is below.
@@ -560,6 +606,7 @@ export function createPlacer(): Placer {
           ...(tr.air || tr.leap ? { vx: tr.vx, vy: tr.vy } : {}),
           ...(tr.armor !== undefined ? { armor: tr.armor } : {}),
           ...(tr.ally ? { ally: true } : {}),
+          ...(tr.door ? { door: tr.door } : {}),
           ...(byAlly ? { byAlly: true } : spell ? { spell: true } : {}),
           ...(tr.leap?.yank && tr.leap.strike === st?.id && tr.reaction !== 'dead' ? { yank: true } : {}),
         });

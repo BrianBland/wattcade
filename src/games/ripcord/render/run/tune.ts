@@ -1,6 +1,9 @@
 // RIPCORD v3 run presentation constants (owner: Run). Pure numbers in one place so the feel can be tuned
 // without hunting through the planner. World units: 1 u = hero height, +y up.
 
+/** A room's width (u), and the height between tiers: one jump climbs a tier, walls and double jumps climb two. */
+export const CHUNK = 28;
+export const TIER = 1.8;
 /** World units per sim screen of travel. Foes spawn 1.045 screens ahead, so this keeps them off-screen. */
 export const U = 19;
 /** The sim hero stands at x 0.09 screens (combat.ts HERO_X). */

@@ -59,7 +59,8 @@ function ride(o: { seed: number; minutes: number; from?: number; to?: number; v8
       c.blows = b.blows;
       const at = b.x - STAND_GAP;
       if (b.phase === 'wait' || b.phase === 'hold') {
-        c.over = Math.max(c.over, f.hero.x - at);
+        // (one waiting on another floor of a tower is not in front of him yet)
+        if (!b.turned && Math.abs(f.hero.y - b.y) < 3) c.over = Math.max(c.over, f.hero.x - at);
         if (b.x - 1 < f.camera.x + v.w / 2 / f.camera.zoom) c.seenBy = Math.min(c.seenBy, st.t);
         if (Math.abs(f.hero.x - at) < 0.3 && Math.abs(f.hero.y - b.y) < 0.15) c.arrive = Math.min(c.arrive, st.t);
         // While it holds him he stands: the camera does not run on.

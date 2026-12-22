@@ -305,7 +305,9 @@ describe('RIPCORD run: choreography', () => {
     const s = createGameSession({ game, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, seed: 7, simOpts: { minutes: 32, v8: true, autopilot: 'boost' } });
     const d = createDirector();
     s.step(300 * 30);
+    const drawn = (f: DirFrame) => (f.turn?.flip ? 2 * f.turn.cx - f.hero.x : f.hero.x);
     let was: number | null = null,
+      turned = false,
       moved = 0;
     for (let k = 0; k < 170 * 30; k++) {
       s.step(1);
@@ -314,11 +316,13 @@ describe('RIPCORD run: choreography', () => {
       // (the hanged beat and a boss room move him their own ways)
       const road = !(f as { room?: unknown }).room && !x.stakes?.dying;
       if (road && was !== null) {
-        const dx: number = f.hero.x - was;
+        // (as painted: on a tower's floor that runs left he moves the other way, and nothing jumps at the turn)
+        const dx: number = turned === !!f.turn?.flip ? (turned ? was - drawn(f) : drawn(f) - was) : 0;
         moved += dx;
-        if (dx < -0.55 || dx > 1.25) expect.fail(`${f.hero.move} moved ${dx.toFixed(1)} u in a tick at ${x.t.toFixed(1)} s`);
+        if (Math.abs(drawn(f) - was) > 1.25 || dx < -0.55) expect.fail(`${f.hero.move} moved ${dx.toFixed(1)} u in a tick at ${x.t.toFixed(1)} s`);
       }
-      was = road ? f.hero.x : null;
+      was = road ? drawn(f) : null;
+      turned = !!f.turn?.flip;
     }
     expect(moved).toBeGreaterThan(600);
   });

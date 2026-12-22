@@ -264,7 +264,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   let lean = 0,
     leanTarget = 0;
 
-  const solidsNear = (x0: number, x1: number) => level.solids(x0, x1);
+  /** What a move can run into: the level, and a tower's floors over his head. */
+  const solidsNear = (x0: number, x1: number) => {
+    const over = level.ceilings(x0, x1);
+    return over.length ? level.solids(x0, x1).concat(over) : level.solids(x0, x1);
+  };
 
   // ---------- evaluation ----------
   function evalSeg(s: Seg, tau: number, live: boolean) {

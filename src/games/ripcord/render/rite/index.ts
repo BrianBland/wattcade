@@ -77,6 +77,8 @@ export interface Rite {
   front(): void;
   /** Additive light for all of it (before the painter's fog and grade). */
   light(): void;
+  /** He turned round in a boss room or a tower (local x is reflected about `cx`): whatever is in flight stays put. */
+  mirror(cx: number): void;
   reset(): void;
   dispose(): void;
   /** Debug: active spells, cached plates. */
@@ -492,6 +494,14 @@ export function createRite(): Rite {
       }
       g.globalAlpha = 1;
       g.globalCompositeOperation = prevOp;
+    },
+    mirror(cx) {
+      chain.mirror(cx);
+      for (const sp of spells) sp.mirror(cx);
+      for (const q of scorches) q.x = 2 * cx - q.x;
+      for (const r of releases) for (const n of r.nodes) n.x = 2 * cx - n.x;
+      if (devoured) devoured = { ...devoured, x: 2 * cx - devoured.x };
+      if (heroAt) heroAt = [2 * cx - heroAt[0], heroAt[1]];
     },
     reset,
     dispose() {

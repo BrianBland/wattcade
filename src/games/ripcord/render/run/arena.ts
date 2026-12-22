@@ -28,9 +28,8 @@ export const bigBox = (id: string) => {
  *  the widest room (a very wide screen shows street past the doors). */
 const PLAY = 8,
   ROOM_MAX = 21;
-/** The deck runs on this far past each door, and starts this far past the view's edge (u). */
-const SILL = 1.6,
-  UNSEEN = 0.8;
+/** The deck runs on this far past each door (u). */
+const SILL = 1.6;
 /** Open air over the deck (u): the boss leaps through it. */
 const HEAD = 18;
 /** His feet to the boss's front edge while he presses (u), the wall behind him, and the ground he keeps at the start. */
@@ -74,8 +73,8 @@ export type ArenaIn = {
   /** The hero, in the space he is in now (local while he fights). */
   hero: HeroPose;
   view: CamView;
-  /** The view's right edge (world x). */
-  right: number;
+  /** Where `len` u of open road can be cut out of sight at or after `x`. */
+  seat(x: number, len: number): number;
   /** No run-up (a seek landed mid-fight): he stands in the room at once. */
   cold: boolean;
   /** The Rite holds the stage: no turn starts under it. */
@@ -181,9 +180,9 @@ export function createArenaStage(seed: number) {
   function arm(p: ArenaIn, s: ArenaView, id: string, level: RunLevel, choreo: Choreo, on: ArenaEvents) {
     const v = { ...p.view, ...roomView(id) };
     const W = roomW(v.w / (baseU(v) * v.px), id);
-    let x0 = p.cold ? p.hero.x - WALL_GAP - START_ROOM / 2 : p.right + UNSEEN + SILL;
+    let x0 = p.cold ? p.hero.x - WALL_GAP - START_ROOM / 2 : p.seat(p.hero.x, W + 2 * SILL) + SILL;
     let foot = p.cold ? { x: p.hero.x, y: p.hero.y } : choreo.footing(x0 - SILL - 0.3);
-    for (let k = 0; !foot && k < 8; k++) foot = choreo.footing((x0 += 2) - SILL - 0.3);
+    for (let k = 0; !foot && k < 8; k++) foot = choreo.footing((x0 = p.seat(x0 - SILL + 2, W + 2 * SILL) + SILL) - SILL - 0.3);
     if (!foot) return;
     const x1 = x0 + W;
     const { y, like } = deckAt(level, x0 - SILL, x1 + SILL, foot);

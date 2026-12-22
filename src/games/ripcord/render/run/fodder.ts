@@ -15,6 +15,7 @@ import type { Kind } from '../../sim/types';
 import { CHUNK, grammarOf, type Grammar, type RunLevel } from './level';
 import { inside, topAt } from './physics';
 import type { FodderKind, FoePlace, FoeReaction, PropKind, Solid, Strike } from './types';
+import { doorNear, type Storey } from './tower';
 import { bladeReach, HERO_DRAW, REACH } from './tune';
 
 /** One upcoming moment the blade reaches a fodder body or a breakable (render seconds; feet in world units). */
@@ -149,6 +150,10 @@ export type FodderInput = {
   viewLeft: number;
   viewRight: number;
   viewTop: number;
+  /** v8 towers: the floor at run x (null on the road). Whatever scurries at him there comes out of its doors. */
+  storey?(x: number): Storey | null;
+  /** The towers in or near the picture (run x): dressed whole before they scroll in, and kept until they are gone. */
+  hall?: readonly [number, number] | null;
   /** Impact's strike on a fodder id (and its death time), from the last planStrikes. */
   strikeOf(id: number): Strike | undefined;
   deathAt(id: number): number | undefined;
@@ -182,6 +187,7 @@ type Body = {
   vy: number;
   dead?: number;
   flee?: number;
+  door?: FoePlace['door'];
   /** Fixed dressing (deterministic per room). */
   fixed?: boolean;
 };
@@ -348,7 +354,8 @@ export function createFodder(seed: number): Fodder {
       // A breakable on the route, beyond the right edge of the view so it never pops in.
       const px = h.x + reach;
       const top = topNear(level, px, h.y);
-      if (r < 0.45 && top && Math.abs(top.y - h.y) < 0.12 && px > p.viewRight + 0.8 && openTop(level, top.s, px)) {
+      const on = p.storey?.(h.x) ?? null;
+      if (r < 0.45 && !on && !p.storey?.(px) && top && Math.abs(top.y - h.y) < 0.12 && px > p.viewRight + 0.8 && openTop(level, top.s, px)) {
         let clash = false;
         for (const b of bodies.values())
           if (b.mode === 'prop' && b.dead === undefined && Math.abs(b.x - px) < 1.6 && Math.abs(b.y - top.y) < 0.5) clash = true;
@@ -363,7 +370,9 @@ export function createFodder(seed: number): Fodder {
       }
       // Ground fodder scurrying along his tier from beyond the right edge (the tier must carry it all the way).
       const bx = h.x + reach;
-      const x0 = Math.max(p.viewRight + 0.7, bx + 1.2);
+      const door = on ? doorNear(on, bx + 1.2, bx + 0.5) : null;
+      const x0 = on ? (door ?? NaN) : Math.max(p.viewRight + 0.7, bx + 1.2);
+      if (!(x0 >= bx + 0.4)) return false;
       let open = true;
       for (let x = bx; x <= x0 && open; x += 0.45) {
         const q = topNear(level, x, h.y);
@@ -378,7 +387,8 @@ export function createFodder(seed: number): Fodder {
         for (let j = 0; j < n; j++) {
           const lag = j * (0.16 + 0.05 * hash(seed, bx, j));
           const id = -1 - serial++;
-          const xs = x0 + Math.max(v, SCURRY_MIN) * lag;
+          // (out of a door they come one after another)
+          const xs = on ? x0 : x0 + Math.max(v, SCURRY_MIN) * lag;
           const q = topNear(level, xs, h.y);
           bodies.set(id, {
             id,
@@ -388,7 +398,8 @@ export function createFodder(seed: number): Fodder {
             y: q?.y ?? h.y,
             x0: xs,
             y0: q?.y ?? h.y,
-            t0: p.t,
+            t0: on ? p.t + lag : p.t,
+            ...(on ? { door: { x: x0, y: h.y, at: p.t + lag } } : {}),
             lane: h.y,
             solidId: q?.s.id ?? -1,
             at: T + lag,
@@ -403,6 +414,7 @@ export function createFodder(seed: number): Fodder {
         return true;
       }
     }
+    if (p.storey?.(h.x)) return false; // (no way in for a flyer)
     // A flyer swooping down from the upper right to meet the blade (in the air, or over broken ground).
     const kind = pick(cast.air, hash(seed, Math.round(h.x * 2), 13));
     const id = -1 - serial++;
@@ -442,8 +454,9 @@ export function createFodder(seed: number): Fodder {
       if (t < lastT - 0.05) this.reset();
       lastT = t;
       // Fixed dressing for the rooms around the view.
-      const i0 = Math.floor((p.viewLeft - 2) / CHUNK),
-        i1 = Math.floor((p.viewRight + 16) / CHUNK);
+      const [from, to] = p.hall ?? [Infinity, -Infinity];
+      const i0 = Math.floor(Math.min(p.viewLeft - 2, from) / CHUNK),
+        i1 = Math.floor(Math.max(p.viewRight + 16, to) / CHUNK);
       for (let i = i0; i <= i1; i++) {
         if (rooms.has(i)) continue;
         const list = propsOf(level, i, seed);
@@ -499,7 +512,7 @@ export function createFodder(seed: number): Fodder {
           continue;
         }
         if (b.mode === 'prop') {
-          if (b.x < hero.x - 14) {
+          if (b.x < Math.min(hero.x - 14, from)) {
             if (!b.fixed) stats.passed++;
             bodies.delete(b.id);
           }
@@ -520,6 +533,7 @@ export function createFodder(seed: number): Fodder {
             b.x += b.vx * p.dt;
             const q = topNear(level, b.x, b.lane);
             if (q && Math.abs(q.y - b.y) < 0.4) b.y = q.y;
+            else if (b.door) bodies.delete(b.id); // (off its floor: back in the walls)
           } else {
             b.vx = 5;
             b.vy = 6;
@@ -636,7 +650,7 @@ export function createFodder(seed: number): Fodder {
       const out: FodderPlace[] = [];
       for (const b of bodies.values()) {
         if (b.mode !== 'prop' && t < b.t0) continue;
-        if (b.x < p.viewLeft - 4 || b.x > p.viewRight + 6) continue;
+        if (b.x < Math.min(p.viewLeft - 4, from) || b.x > Math.max(p.viewRight + 6, to)) continue;
         const base = {
           id: b.id,
           x: b.x,
@@ -646,6 +660,7 @@ export function createFodder(seed: number): Fodder {
           reaction: b.reaction,
           reactionS: Math.max(0, t - b.since),
           ...(b.mode !== 'prop' || b.dead !== undefined ? { vx: b.vx, vy: b.vy } : {}),
+          ...(b.door ? { door: b.door } : {}),
         };
         if (b.prop) out.push({ ...base, kind: 'masonry', prop: b.prop });
         else if (b.fodder) out.push({ ...base, kind: LOOK[b.fodder], fodder: b.fodder });

@@ -7,7 +7,7 @@
 import type { Kind } from '../../sim/types';
 
 /** Surface family; the world painter picks textures/props per district from it. */
-export type SolidKind = 'floor' | 'ledge' | 'roof' | 'bridge' | 'pillar' | 'wall' | 'car' | 'scaffold' | 'stair';
+export type SolidKind = 'floor' | 'ledge' | 'roof' | 'bridge' | 'pillar' | 'wall' | 'car' | 'scaffold' | 'stair' | 'slab';
 
 /** A standable or kickable block. Top surface at `top`; the block extends down to `bottom` (or off-screen). */
 export type Solid = {
@@ -37,6 +37,13 @@ export type FeatureKind =
   | 'gap'; // a chasm under [x, x + w]
 export type Feature = { id: number; kind: FeatureKind; x: number; y: number; w: number; h: number; variant: number };
 
+/** The way up from one floor of a tower to the next, at the end he runs to. */
+export type TowerClimb = 'ladder' | 'stairs';
+/** v8: a tower as the painter draws it (run/tower.ts): floors stacked over [x0, x1], the first running right, the next
+ *  left, and so on. `y`: each floor's height, the last one the open roof; `climb[k]`: the way up from floor k;
+ *  `doors[k]`: the middle of each door on it. */
+export type Tower = { x0: number; x1: number; y: readonly number[]; climb: readonly TowerClimb[]; h: number; slab: number; yR: number; doors: ReadonlyArray<readonly number[]>; seed: number };
+
 /** One room-sized stretch of level. Chunks tile x without gaps; neighbours agree at their seams. */
 export type LevelChunk = {
   x0: number;
@@ -49,6 +56,9 @@ export type LevelChunk = {
    *  room when `rev` changes, and nothing is dressed inside the `clear` spans. */
   rev?: number;
   clear?: readonly (readonly [number, number])[];
+  /** v8: this room is a tower (its floors are 'slab' solids), and the stairs in it (the painter draws its own). */
+  tower?: Tower;
+  flights?: readonly Solid[];
 };
 
 export interface Level {
@@ -165,6 +175,8 @@ export type FoePlace = {
   fodder?: FodderKind;
   /** Presentation-only breakable prop (negative id) standing on a platform top. */
   prop?: PropKind;
+  /** v8 towers: the door it came in by (run x and floor), and when (render time). */
+  door?: { x: number; y: number; at: number };
 };
 
 export type Camera = {

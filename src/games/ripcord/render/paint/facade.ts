@@ -17,7 +17,7 @@ const GLYPHS = [
   '10010 11111 10010 10110 10001',
   '00100 11111 01010 11111 10001',
   '11101 00101 11101 10001 11111',
-  '01010 11111 01010 11111 01010',
+  '01110 01010 11011 00100 11111',
   '11111 00001 01110 01000 11111',
   '10001 10101 10101 11111 01010',
   '11011 01010 11111 00100 11111',
@@ -124,7 +124,7 @@ export function rooms(g: G, look: Look, x: number, y: number, w: number, h: numb
 }
 
 /** A lit stall under the deck: a striped awning, a counter of wares against the light, a sign over it. */
-function shop(g: G, look: Look, x: number, y: number, w: number, u: number, col: string, col2: string, seed: number) {
+export function shop(g: G, look: Look, x: number, y: number, w: number, u: number, col: string, col2: string, seed: number) {
   const r = rng(seed * 53 + 11);
   const sh = Math.max(9, Math.round(u * 0.26)),
     aw = Math.max(3, Math.round(u * 0.1)),
@@ -205,7 +205,7 @@ export function screen(g: G, look: Look, x: number, y: number, w: number, h: num
 }
 
 /** A freight bay standing open: light from inside in one colour, its ribbed shutter half up, a hazard sill. */
-function bay(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, seed: number) {
+export function bay(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, seed: number) {
   const r = rng(seed * 29 + 1);
   rect(g, look.trim[0], x - 2, y - 2, w + 4, h + 4);
   rect(g, mix(look.trim[1], look.abyss, 0.2), x - 2, y - 2, w + 4, 1);
@@ -223,7 +223,7 @@ function bay(g: G, look: Look, x: number, y: number, w: number, h: number, col: 
 }
 
 /** A furnace grate: bars over a hot throat. */
-function grate(g: G, look: Look, x: number, y: number, w: number, h: number, seed: number) {
+export function grate(g: G, look: Look, x: number, y: number, w: number, h: number, seed: number) {
   const hot = look.hot ?? [look.glow, look.glow, look.rooms[0]];
   rect(g, look.trim[0], x - 2, y - 2, w + 4, h + 4);
   for (let i = 0; i < h; i++) rect(g, i > h * 0.55 ? hot[Math.min(hot.length - 1, 2)] : mix(hot[1], hot[0], 1 - i / (h * 0.55)), x, y + i, w, 1);
@@ -233,7 +233,7 @@ function grate(g: G, look: Look, x: number, y: number, w: number, h: number, see
 }
 
 /** Dead broadcast sets, stacked: each still showing its own static. */
-function sets(g: G, look: Look, x: number, y: number, w: number, h: number, u: number, seed: number): string {
+export function sets(g: G, look: Look, x: number, y: number, w: number, h: number, u: number, seed: number): string {
   const r = rng(seed * 43 + 9);
   const tw = Math.max(9, Math.round(u * 0.3)),
     th = Math.max(8, Math.round(u * 0.25));

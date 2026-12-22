@@ -63,6 +63,12 @@ export class KillChain {
   private ax = 0;
   private ay = 0;
 
+  /** He turned round: it hangs where it hung, seen from the other side. */
+  mirror(cx: number) {
+    for (let i = 0; i < N; i++) (this.x[i] = 2 * cx - this.x[i]), (this.px[i] = 2 * cx - this.px[i]);
+    this.ax = 2 * cx - this.ax;
+  }
+
   reset() {
     this.placed = false;
     this.last = -1;

@@ -51,6 +51,8 @@ export type CamInput = {
   /** v8: a boss room (run/arena.ts): the shot holds the whole room, its deck where the road was, and only pans when
    *  the screen is too narrow for it. `viewH`/`viewW`: the units it has to show. */
   room?: { x0: number; x1: number; y: number; viewH: number; viewW: number };
+  /** v8: a tower (run/tower.ts): the shot holds its width, `k` 0..1 of the way there, and climbs with him. */
+  hall?: { cx: number; half: number; k: number };
   /** Motion scale: at 0 the cut to a room's zoom is not eased. */
   motion?: number;
 };
@@ -229,6 +231,10 @@ export class RunCamera {
     const at = HERO_AT + (HERO_AT_FAST - HERO_AT) * fast;
     this.vs = this.cold ? Math.max(0, h.vx) : damp(this.vs, Math.max(-4, Math.min(14, h.vx)), 3, p.dt);
     let tx = h.x + (0.5 - at) * viewW + this.vs / FOLLOW_K;
+    if (p.hall) {
+      const slack = Math.max(0, p.hall.half - viewW / 2);
+      tx += (Math.max(p.hall.cx - slack, Math.min(p.hall.cx + slack, tx)) - tx) * p.hall.k;
+    }
     // A boss stays framed (its bulk fits on the right), as long as the hero keeps 14 % on his left. A floor as well as
     // a target: the follow spring lags ~1 u at a run, which left the Archbishop's right side (and the bell it swings
     // out there) off screen half the time.
@@ -271,7 +277,8 @@ export class RunCamera {
     // Hard limits: the hero never leaves the band, nor the screen sideways.
     this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);
     const minX = h.x - viewW * 0.5 + 1.0,
-      maxX = h.x + viewW * 0.5 - 2.2;
+      // (at a tower's wall he has no road ahead to show: the shot does not jump as he turns)
+      maxX = h.x + viewW * 0.5 - 2.2 + 1.2 * (p.hall?.k ?? 0);
     this.x = Math.max(minX, Math.min(maxX, this.x));
     this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
     return { ...this.last, punch: p.punch, pull: this.pull };

@@ -12,6 +12,7 @@ import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
 import { dressFace, lipLamps, rooms, screen, sign } from './facade';
 import { fadeFill } from './light';
+import { towerBack, towerFront } from './tower';
 import {
   archR,
   ctx2d,
@@ -143,7 +144,7 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     maxX = Math.max(maxX, b.x1);
     const t = Math.max(b.top, b.topR ?? b.top),
       tmin = Math.min(b.top, b.topR ?? b.top);
-    maxY = Math.max(maxY, t + 2.2);
+    maxY = Math.max(maxY, t + (chunk.tower ? 4.2 : 2.2));
     const shows = b.bottom > tmin - DEPTH;
     minY = Math.min(minY, standing.has(b) ? b.bottom - 0.2 : shows ? b.bottom - (b.kind === 'ledge' || b.kind === 'bridge' ? DEPTH : 0.5) : tmin - DEPTH);
   }
@@ -195,9 +196,12 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
     roof: 3,
     ledge: 4,
     bridge: 4,
+    slab: 4,
     scaffold: 5,
   };
   const solids = [...valid].sort((a, b) => order[a.kind] - order[b.kind] || a.x0 - b.x0);
+  // v8: a tower's storeys behind it all (its windows are holes: nothing may be under them)
+  if (chunk.tower) towerBack(c, chunk.tower);
   // walls and pillars, then the stained glass set into them, then everything in front
   yield;
   for (const b of solids)
@@ -215,6 +219,10 @@ export function* bakeSteps(chunk: LevelChunk, look: Look, uc: number, outdoor: b
       solid(c, b, chunk.features);
       yield;
     }
+  if (chunk.tower) {
+    towerFront(c, chunk.tower);
+    yield;
+  }
   for (const f of chunk.features) feature(c, f);
   yield;
   for (const b of solids) props(c, b, chunk.features);
@@ -236,6 +244,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   const shows = !stand && b.bottom > deepest; // the underside is visible (a standing block has none)
   const bot = c.Y(Math.max(b.bottom, deepest));
   if (!shows && !stand) c.out.deep.push([b.x0, b.x1, deepest]);
+  if (b.kind === 'slab') return; // (a tower draws its own decks)
   if (b.kind === 'scaffold') return scaffold(c, b, x0, x1, tL, bot, shows);
   if (b.kind === 'car') return car(c, b, x0, x1, tL, bot);
   const stepped = b.kind === 'stair' && b.topR !== undefined;
@@ -1252,7 +1261,7 @@ const PROPS: Record<Look['key'], PropFn[]> = {
 };
 
 function props(c: Ctx, b: Solid, features: readonly Feature[]) {
-  if (b.kind === 'pillar' || b.kind === 'scaffold' || b.kind === 'car' || b.topR !== undefined) return;
+  if (b.kind === 'pillar' || b.kind === 'scaffold' || b.kind === 'car' || b.kind === 'slab' || b.topR !== undefined) return;
   if (b.x1 - b.x0 < 1.2) return;
   const { r, uc, look } = c;
   const list = PROPS[look.key];

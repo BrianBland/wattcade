@@ -11,7 +11,7 @@ import { createFodder, FODDER_HORIZON, type Fodder, type PathPt } from './fodder
 import { createLevel, type LevelStage, type RunLevel } from './level';
 import { createPlacer, SOUL_REACH, standable, type Placed, type SimFoe } from './place';
 import { freezeAt, planStrikes, deathAt, strikeOf, type Hew, type StrikeFx } from './strikes';
-import type { RunFrame, Strike } from './types';
+import type { Level, RunFrame, Strike } from './types';
 import { bladeReach, BOSS_GAP, FODDER, LOOK_S, nominalX, TEASE_PUSH, TEASE_SLOW, U } from './tune';
 import { topAt } from './physics';
 import { DEATH, deathView, type DeathView, type Dying } from './death';
@@ -21,6 +21,7 @@ import { finaleDrift, finaleHolds, finaleOf, type Ending } from './finale';
 import { createStand, type StandSim, type StandView } from './stand';
 import { bigBox, createArenaStage, roadBox, roomView, type ArenaBoss, type ArenaStage } from './arena';
 import type { ArenaView } from '../../sim/arena';
+import { DOOR_S, doorOpen, FLOOR_W, hallAt, localLevel, localOf, offTurn, seat, sectionAt, stageLevel, storeyAt, viewX, type Door, type Section } from './tower';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
 export type DirState = {
@@ -29,7 +30,8 @@ export type DirState = {
   velocity: number;
   enemies: readonly (SimFoe & { hit?: number; kind: Kind })[];
   fx: readonly (StrikeFx & { travel?: number })[];
-  stage: { index: number; theme: SetPieceId; boss?: string | null };
+  /** `start`, `len` (s) and the next stage's boss: a tower never stands between him and a boss's room. */
+  stage: { index: number; theme: SetPieceId; boss?: string | null; start?: number; len?: number; nextBoss?: string | null };
   /** `settling`: inside the settle grace of a new ask (no option C penalty); `push`: a surge segment. */
   cue: { kind: Pace; on: boolean; moving: boolean; settling?: boolean; push?: boolean };
   /** The stage's boss is slain (it stays on stage only while its death plays). */
@@ -77,14 +79,24 @@ export type DirFrame = RunFrame & {
   boss?: { x: number; y: number; hit: number } & Partial<ArenaBoss>;
   /** v8: the boss room. Hero, foes, boss and camera are in its local space; `room.flip` mirrors them on screen. */
   room?: ArenaStage & { shield: StandView | null };
-  /** The barrier the hero crashes through into the next district (`run/crash.ts`). */
+  /** v8: hero, foes and camera are in local space (his way is always +x); `flip`: mirrored about `cx` on screen, in a
+   *  boss room that runs left or on a tower's floor that does. */
+  turn?: { cx: number; flip: boolean };
+  /** v8: the doors of a tower the mob is coming out of, in view space. */
+  doors?: readonly Door[];
+  /** The level in local space as he runs it, and as the mob and their dead lie on it, all floors of a tower at once
+   *  (`level` is the one painted); and the walls about him in there. */
+  ground?: Level;
+  stage?: Level;
+  walls?: { x0: number; x1: number; y: number } | null;
+  /** The barrier the hero crashes through into the next district (`run/crash.ts`), in view space. */
   crash?: CrashView;
   /** The hanged death beat or the respawn drop (`run/death.ts`): the hero is drawn from `death.hero` (also `hero`). */
   death?: DeathView;
   /** A boss attack's telegraph and slam (`run/slam.ts`), and the hero's answer to it. */
   slam?: SlamView;
   /** v8: the heavy standing in the road, for its shield (`run/standDraw.ts`); its body is in `foes`. */
-  stand?: StandView;
+  stand?: StandView & { turned?: boolean };
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
@@ -179,6 +191,11 @@ export function slopStep(prev: { off: number; slop: number }, cue: DirState['cue
   const slop = off ? Math.max(prev.slop, want) : cue.settling || !cue.moving ? 0 : Math.max(0, prev.slop - SLOP_DRAIN * dt);
   return { off: offS, slop };
 }
+/** v8: no tower goes up with a boss or a district's gate this close (s): it is built well ahead of him, and takes him
+ *  some seven seconds to climb. */
+const TOWER_LEAD = 16;
+/** A deck is cut at least this far (u) past the right edge of the view. */
+const UNSEEN = 0.8;
 /** v8 boss rooms: the id his cuts on the boss carry through the strike planner (never drawn), and every how many of
  *  them lands heavy (it staggers). */
 const BOSS_ID = 2_000_000,
@@ -247,6 +264,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   let cuts = 0,
     bossCut = -Infinity;
   const landedCuts = new Set<number>();
+  /** v8 towers: the stretch of the run the camera is on (its x is local there). */
+  const ROAD: Section = { off: 0, odd: false, cx: 0, fold: null, k: 0 };
+  let sec = ROAD;
   /** Option C: seconds off the cue and the slop it built; seconds a surge has been held on the cue; the last clang. */
   let slopS = { off: 0, slop: 0 };
   /** The death being presented (kept through the respawn after Stakes clears it), and the pose it froze. */
@@ -322,6 +342,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     bossCut = -Infinity;
     landedCuts.clear();
     back = 0;
+    sec = ROAD;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -384,6 +405,21 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       pt = Math.max(pt, t - holdAcc);
       const live = foes.filter((f) => f.reaction !== 'dead');
+      // v8: towers go up on the road ahead while no boss, gate or ending is near.
+      const until = (at?: number) => (at === undefined ? Infinity : at - t);
+      level.towers =
+        !!s.v8 && !s.stage.boss && s.stage.theme !== 'escape' && !fin && !(s.stage.nextBoss && until((s.stage.start ?? 0) + (s.stage.len ?? 0)) < TOWER_LEAD) && until(s.stakes?.blind?.endsAt) > TOWER_LEAD;
+      /** The view's half width (u), its right edge (view x), and that edge on his own stretch of the run. */
+      const half = o.view.w / 2 / Math.max(1, camera.u * o.view.px || 1);
+      const edge = Math.max(viewX(sec, choreo.pose().x), sec.odd ? 2 * sec.cx - camera.x : camera.x) + half;
+      // Which floor a point of the run is on, and whether it is in the picture (the shot as painted, last frame's).
+      const storey = (x: number) => storeyAt(level.folds, x);
+      const shotX = sec.odd ? 2 * sec.cx - camera.x : camera.x;
+      const seen = (x: number, y: number) => {
+        const z = Math.max(1, camera.u * o.view.px || 1);
+        return Math.abs(viewX(sectionAt(level.folds, x), x) - shotX) < half + 0.5 && y > camera.y - o.view.bottom / 2 / z - 2 && y < camera.y + (o.view.bottom / 2 - o.view.top) / z + 0.5;
+      };
+      const cut = (x: number, len: number, floors?: number) => seat(level.folds, x, len, { right: edge + UNSEEN, floors });
       // v8: a marked heavy gets its ground ahead of the view, and holds the run from the moment it plants.
       const past = stand.step(
         {
@@ -395,7 +431,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           nominal,
           speed,
           heroX: choreo.pose().x,
-          right: Math.max(choreo.pose().x, camera.x) + o.view.w / 2 / Math.max(1, camera.u * o.view.px || 1),
+          seat: cut,
+          storey,
+          seen,
           deathAt,
           contact: (id) => lastSwings.reduce((m, st) => (st.contactAt <= t && st.victims.includes(id) ? Math.max(m, st.contactAt) : m), -Infinity),
         },
@@ -421,7 +459,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           // (a cold start has no pose yet: he stands where the run put him)
           hero: fresh ? { ...choreo.pose(), ...choreo.footing(Infinity) } : body().pose(),
           view: o.view,
-          right: Math.max(choreo.pose().x, camera.x) + o.view.w / 2 / Math.max(1, camera.u * o.view.px || 1),
+          seat: cut,
           cold: fresh,
           hold: !!o.hold,
           intensity,
@@ -431,7 +469,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         choreo,
         {
           mirror: (c) => {
-            camera.mirror(c);
+            camera.mirror(c - sec.off);
             placer.mirror(c);
             foes = foes.map((f) => ({ ...f, x: 2 * c - f.x }));
             drift = -drift;
@@ -568,11 +606,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (blind && blind.district === gateFor) gateBlind = blind;
       if (blind && blind.district !== gateFor && blind.state !== 'failed' && blind.endsAt - t <= GATE_LEAD && blind.endsAt > t) {
         const zg = Math.max(1, camera.u * o.view.px || 1);
-        const right = Math.max(hero.x, camera.x) + o.view.w / 2 / zg;
+        const right = Math.max(hero.x, camera.x + sec.off) + o.view.w / 2 / zg;
         const at = choreo.predict(blind.endsAt - holdAcc);
         // (a boss room's far door is the way out of the district: its gate goes up there)
         const door = arena.active ? arena.deck : null;
-        const x = door ? door.x1 : Math.max(hero.x + 2.5, Math.min(at.x + GATE_PAST, right - GATE_W_HALF - 0.8));
+        const x = door ? door.x1 : offTurn(level.folds, Math.max(hero.x + 2.5, Math.min(at.x + GATE_PAST, right - GATE_W_HALF - 0.8)));
         // on his tier there (the standable top nearest his feet or his landing), not a ledge over his head
         const tier = door ? door.y : hero.grounded ? hero.y : (choreo.landing()?.y ?? hero.y);
         let on: number | undefined;
@@ -636,6 +674,11 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       // strike planner so Impact can read this frame's contacts (`fodderContacts()`).
       const zoomNow = Math.max(1, camera.u * o.view.px || 1);
       const viewW = o.view.w / zoomNow;
+      // (the shot as his stretch of the run has it: he may have turned this frame)
+      const on = sectionAt(level.folds, hero.x);
+      const camX = (on.odd ? 2 * on.cx - shotX : shotX) + on.off;
+      let hall_: [number, number] | null = null;
+      for (const f of level.folds) if (f.s0 < camX + viewW / 2 + 16 && f.s1 > hero.x - 20) hall_ = [Math.min(hall_?.[0] ?? Infinity, f.s0 - 4), f.s1 + 6];
       const path: PathPt[] = [];
       for (let k = 0; k <= Math.round(FODDER_HORIZON * 30); k++) {
         const at = t + k / 30;
@@ -660,8 +703,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
               intensity,
               simFoes: live,
               swings: lastSwings,
-              viewLeft: camera.x - viewW / 2,
-              viewRight: camera.x + viewW / 2,
+              viewLeft: camX - viewW / 2,
+              viewRight: camX + viewW / 2,
+              storey,
+              hall: hall_,
               viewTop: camera.y + (o.view.bottom / 2 - o.view.top) / zoomNow,
               // A fodder strike the judge would not swing is no strike: that body is trampled or gives up.
               strikeOf: (id) => {
@@ -800,7 +845,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           deathAt: (id) => o.deathAt?.(id) ?? deathAt(id),
           strikeOf: (id) => (o.hold || menace.has(id) ? undefined : (strikeOf(id) as Strike | undefined)),
           spell: (id, strike) => verdicts.get(strike)?.spell.has(id),
-          viewRight: camera.x + viewW / 2,
+          viewRight: camX + viewW / 2,
+          ...(level.folds.length ? { storey, seen } : {}),
           ...(duel && room ? { room } : {}),
         },
         level,
@@ -826,7 +872,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           // (walking off it moves at its own pace: the shuffle's clamp would hold it back)
           if (leave) bossX = Math.max(bossX, want - BOSS_GAP * 0.5);
           bossX += Math.max(-BOSS_V * wdt, Math.min(BOSS_V * wdt, want - bossX));
-        } else bossX = fin ? want : Math.max(want, camera.x + viewW / 2 + half); // it walks on from the right
+        } else bossX = fin ? want : Math.max(want, camX + viewW / 2 + half); // it walks on from the right
         const bx = bossX;
         let ty = -Infinity;
         for (const dx of [-3, -1.5, 0, 1.5, 3])
@@ -892,23 +938,34 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       punch *= Math.max(0, Math.min(1, o.motion));
       // Through the beat the shot holds where he died (he leaves out of the top); the respawn frames the run again.
       const held = death && death.phase !== 'respawn' && deathPose;
+      // v8 towers: from here on x is local to his stretch of the run (run/tower.ts); at a turn the shot stays put.
+      const shot = held ? deathPose! : hero;
+      const h = sectionAt(level.folds, shot.x);
+      if (h.odd !== sec.odd) camera.mirror(h.fold ? h.cx : sec.cx);
+      sec = h;
+      const flat = !level.folds.length;
+      const L = (x: number) => (flat ? x : localOf(level.folds, h, x).x);
+      const spot = <P extends { x: number; y: number }>(p: P | null | undefined): P | undefined => (p ? (flat ? p : { ...p, x: L(p.x) }) : undefined);
+      const hall = flat ? null : hallAt(level.folds, shot.x);
       const camera_ = camera.update(
         {
           dt,
-          hero: held ? deathPose! : hero,
-          landing: held ? null : land,
-          ahead: held ? undefined : ahead,
-          target: held ? undefined : target,
+          hero: spot(shot)!,
+          landing: held ? null : (spot(land) ?? null),
+          ahead: held ? undefined : spot(ahead),
+          target: held ? undefined : spot(target),
           speed,
-          foes,
+          // (a tower's other floors keep their own mob: the shot follows his)
+          foes: flat ? foes : foes.filter((f) => sectionAt(level.folds, f.x).off === h.off).map((f) => spot(f)!),
           shakeX: (o.shakeX ?? 0) + crashKick(crash.view, show, o.motion) + 0.4 * slamKick(slam, o.motion),
           shakeY: (o.shakeY ?? 0) + 0.6 * Math.abs(crashKick(crash.view, show, o.motion)) + slamKick(slam, o.motion),
           punch,
           frozen,
           // (walking off after its fate, the camera lets it go)
           motion: o.motion,
-          ...(duel && room ? { room: { x0: room.x0, x1: room.x1, y: room.y, ...roomView(arena.id) }, ...(boss ? { boss: { x: boss.x, y: boss.y, ...bigBox(arena.id) } } : {}) } : {}),
-          ...(boss && bossOn && !big && !(fin && fin.e > 0 && fin.ending !== 'fallen') ? { boss: bossFrame(boss, bossOn) } : {}),
+          ...(hall ? { hall: { cx: hall.cx, half: FLOOR_W / 2 + 0.9, k: hall.k } } : {}),
+          ...(duel && room ? { room: { x0: room.x0 - h.off, x1: room.x1 - h.off, y: room.y, ...roomView(arena.id) }, ...(boss ? { boss: { x: boss.x - h.off, y: boss.y, ...bigBox(arena.id) } } : {}) } : {}),
+          ...(boss && bossOn && !big && !(fin && fin.e > 0 && fin.ending !== 'fallen') ? { boss: spot(bossFrame(boss, bossOn)) } : {}),
         },
         o.view,
       );
@@ -916,12 +973,36 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       level.prune(hero.x - 40);
       const { punch: _p, pull, ...cam } = camera_;
       void _p;
+      const all = extras.length && !duel ? [...foes, ...extras] : foes;
+      const own = <P extends { x: number }>(p: P): P => (h.off ? { ...p, x: p.x - h.off } : p);
+      const facing = (f: Placed): Placed => {
+        const q = localOf(level.folds, h, f.x);
+        if (q.dir > 0) return { ...f, x: q.x };
+        return { ...f, x: q.x, facing: -f.facing as 1 | -1, ...(f.vx !== undefined ? { vx: -f.vx } : {}), ...(f.spin !== undefined ? { spin: -f.spin } : {}) };
+      };
+      // The doors they came in by, still open.
+      const doors: Door[] = [];
+      if (!flat)
+        for (const f of all) {
+          if (!f.door || t - f.door.at > DOOR_S || t < f.door.at) continue;
+          const x = viewX(sectionAt(level.folds, f.door.x), f.door.x),
+            open = doorOpen(t - f.door.at);
+          const same = doors.find((d) => Math.abs(d.x - x) < 0.1 && Math.abs(d.y - f.door!.y) < 0.1);
+          if (same) same.open = Math.max(same.open, open);
+          else doors.push({ x, y: f.door.y, open });
+        }
+      const cv = crash.view;
+      const dv = death && h.off ? { ...death, hero: own(death.hero), focus: own(death.focus), cord: death.cord && { ...death.cord, x0: death.cord.x0 - h.off, x1: death.cord.x1 - h.off } } : death;
+      const at = standing && !flat ? localOf(level.folds, h, standing.x) : null;
+      const turn = room ? { cx: room.cx - h.off, flip: room.flip } : h.fold ? { cx: h.cx, flip: h.odd } : null;
+      const shield = room && arena.shield(show);
       return {
         t,
-        level,
-        hero: death ? death.hero : hero,
+        level: flat ? level : level.view,
+        ...(flat ? {} : { ground: localLevel(level, h.off), stage: stageLevel(level.view, h.odd ? h.cx : null), walls: h.fold && h.k < h.fold.n - 1 ? { x0: h.cx - FLOOR_W / 2, x1: h.cx + FLOOR_W / 2, y: h.fold.y[h.k] } : null }),
+        hero: dv ? dv.hero : own(hero),
         strikes,
-        foes: extras.length && !duel ? [...foes, ...extras] : foes,
+        foes: flat ? all : all.map(facing),
         camera: cam,
         speed: Math.max(0, Math.min(1, speed / 14)),
         freeze: Math.max(freezeAt(swings, t, o.motion).world, crashHold),
@@ -932,12 +1013,14 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         pull,
         drift,
         show,
-        ...(boss ? { boss } : {}),
-        ...(crash.view ? { crash: crash.view } : {}),
-        ...(death ? { death } : {}),
-        ...(slam ? { slam } : {}),
-        ...(standing ? { stand: standing } : {}),
-        ...(room ? { room: { ...room, shield: arena.shield(show) } } : {}),
+        ...(turn ? { turn } : {}),
+        ...(doors.length ? { doors } : {}),
+        ...(boss ? { boss: own(boss) } : {}),
+        ...(cv ? { crash: flat ? cv : { ...cv, x: viewX(sectionAt(level.folds, cv.x), cv.x) } } : {}),
+        ...(dv ? { death: dv } : {}),
+        ...(slam ? { slam: h.off ? { ...slam, x0: slam.x0 - h.off, x1: slam.x1 - h.off, marks: slam.marks.map((x) => x - h.off) } : slam } : {}),
+        ...(standing ? { stand: at ? { ...standing, x: at.x, turned: at.dir < 0 } : standing } : {}),
+        ...(room ? { room: { ...room, x0: room.x0 - h.off, x1: room.x1 - h.off, cx: room.cx - h.off, front: room.front - h.off, shield: shield && own(shield) } } : {}),
       };
     },
   };

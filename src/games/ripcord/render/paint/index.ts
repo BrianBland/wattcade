@@ -87,6 +87,9 @@ function snap(g: G, name: '__ripcordBack' | '__ripcordActors', frame?: RunFrame,
 const AHEAD = 2.5;
 /** Art-pixel bake work allowed per frame for rooms not yet on screen (ms). */
 const BAKE_BUDGET_MS = 1.5;
+/** A room by its place in the level and whether it went up as a tower (after a restart the same place may not be one). */
+export const roomId = (c: Pick<LevelChunk, 'seed' | 'x0' | 'tower'>) => c.seed + '|' + c.x0 + (c.tower ? 'T' : '');
+
 /** On a zoom step the old bake stands in (scaled) while the new one bakes at this budget instead of all at once. */
 const SWAP_BUDGET_MS = 3;
 const MAX_CHUNKS = 10;
@@ -255,8 +258,10 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     stepMax = 0;
   /** The newest finished bake of each room at any zoom (stands in while a zoom step re-bakes it). */
   const latest = new Map<string, ChunkArt>();
+  /** Which room it is, in which look. */
+  const roomKey = (c: LevelChunk, s: State) => roomId(c) + '|' + sceneFor(c, s).key + '|' + artGen;
   const standIn = (c: LevelChunk, s: State) => {
-    const a = latest.get(c.seed + '|' + c.x0 + '|' + sceneFor(c, s).key + '|' + artGen);
+    const a = latest.get(roomKey(c, s));
     return a && a.canvas.width > 0 ? a : undefined;
   };
 
@@ -277,7 +282,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
    *  spent. Returns the art once finished. */
   function chunkArt(c: LevelChunk, s: State, uc: number, budget: number): ChunkArt | null {
     const sc = sceneFor(c, s);
-    const base = c.seed + '|' + c.x0 + '|' + sc.key + '|' + artGen;
+    const base = roomKey(c, s);
     // (a room cut open for a fight bakes again; its old art stands in meanwhile, like a zoom step)
     const key = base + '|' + uc + (c.rev ? '|' + c.rev : '');
     const hit = chunks.get(key);

@@ -276,6 +276,8 @@ export type StageView = {
   districtName: string;
   name: string;
   boss?: BossId;
+  /** v8: the boss of the stage after this one (the renderer keeps the road to its room open). */
+  nextBoss?: BossId;
   start: number;
   len: number;
 };

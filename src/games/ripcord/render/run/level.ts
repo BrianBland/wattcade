@@ -8,10 +8,10 @@ import type { SetPieceId } from '../../sim/types';
 import type { Feature, FeatureKind, Level, LevelChunk, Solid, SolidKind } from './types';
 import { makeRng } from '../../../../core/rng';
 import { topAt } from './physics';
+import { buildFold, FLOOR_W, shiftRoom, type Fold, type FoldRooms } from './tower';
+import { CHUNK, TIER } from './tune';
 
-export const CHUNK = 28;
-/** Height between tiers (u). One jump climbs a tier; walls and double jumps climb two. */
-export const TIER = 1.8;
+export { CHUNK, TIER };
 /** A route top longer than this (u) gets a high line over it (v5b's wide camera would show it as bare floor). */
 const WIDE_RUN = 7.5;
 
@@ -60,6 +60,14 @@ export interface RunLevel extends Level {
   /** The stage that built the room at x. */
   stageAt(x: number): LevelStage;
   readonly built: number;
+  /** v8: rooms not built yet may go up as towers (run/tower.ts). */
+  towers: boolean;
+  /** The towers so far, in order: how the run folds into the view. */
+  readonly folds: readonly Fold[];
+  /** What hangs over the run (a tower's floors above him): it stops a jump, and nobody stands on it. */
+  ceilings(x0: number, x1: number): Solid[];
+  /** The level as it is drawn: each tower's rooms folded into one, what follows moved up against it. */
+  readonly view: Level & { stageAt(x: number): LevelStage };
 }
 
 const fr = (n: number) => n - Math.floor(n);
@@ -699,11 +707,18 @@ export function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: 
   return { room: { ...c, solids, features, rev, clear: [...(c.clear ?? []), [x0, x1] as const] }, deck };
 }
 
+/** Rooms of open road between two towers, at least. */
+const FOLD_GAP = 2;
+
 /** The endless level: rooms built on demand and cached; new stages start at the next unbuilt room. */
 export function createLevel(seed: number, stages: readonly LevelStage[]): RunLevel {
   const zones: Array<{ from: number; stage: LevelStage }> = stages.map((stage, k) => ({ from: k ? Infinity : -Infinity, stage }));
   if (!zones.length) zones.push({ from: -Infinity, stage: { index: 0, theme: 'bellyard' } });
   const rooms = new Map<number, LevelChunk>();
+  const folds: Fold[] = [];
+  /** Each tower's drawing, by its first room; and the run rooms it was drawn from. */
+  const built = new Map<number, FoldRooms & { drawn?: { from: LevelChunk[]; room: LevelChunk } }>();
+  let towers = false;
   let maxBuilt = -Infinity;
   const stageOf = (i: number) => {
     let z = zones[0];
@@ -712,12 +727,66 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
   };
   const room = (i: number) => {
     let c = rooms.get(i);
+    if (!c && raise(i)) c = rooms.get(i);
     if (!c) {
       c = buildRoom(seed, i, stageOf(i));
       rooms.set(i, c);
       maxBuilt = Math.max(maxBuilt, i);
     }
     return c;
+  };
+  /** Put a tower up from room i, if one is due there. */
+  const raise = (i: number): boolean => {
+    if (!towers || i <= maxBuilt || !Number.isFinite(maxBuilt)) return false;
+    const last = folds[folds.length - 1],
+      since = last ? i - last.i - last.cells : FOLD_GAP;
+    if (since < FOLD_GAP || (since === FOLD_GAP && h01(i, seed, 21) < 0.4)) return false;
+    const stage = stageOf(i),
+      kit = KITS[grammarOf(stage)];
+    const n = 3;
+    const F = floorY(seed, i),
+      ground = kit.floor === 'solid' ? F - 3 : kit.floor === 'void' ? F - 30 : F - 0.4;
+    const shift = last ? last.shift + (last.n - 1) * FLOOR_W : 0;
+    const rng = makeRng(((seed * 6151) ^ (i * 86243) ^ (stage.index * 1299709)) >>> 0);
+    const f = buildFold(i, n, shift, seamY(seed, i), seamY(seed, i + (n + 1) / 2), { main: kit.main, thick: kit.thick, obstacle: kit.obstacle, district: grammarOf(stage), ground }, rng);
+    folds.push(f.fold);
+    built.set(i, f);
+    for (const c of f.rooms) rooms.set(c.seed, c);
+    maxBuilt = i + f.fold.cells - 1;
+    return true;
+  };
+  /** View room j: the run room it shows (a tower's first), moved into place. */
+  const viewRoom = (j: number): { i: number; shift: number; fold?: Fold } => {
+    let i = j;
+    for (const f of folds) {
+      if (f.i > i) break;
+      if (f.i === i) return { i, shift: f.shift, fold: f };
+      i += f.cells - 1;
+    }
+    room(i); // (it may go up as a tower only now)
+    const f = folds[folds.length - 1];
+    return { i, shift: (i - j) * CHUNK, ...(f?.i === i ? { fold: f } : {}) };
+  };
+  const drawn = (j: number): LevelChunk => {
+    const { i, shift, fold } = viewRoom(j);
+    const t = fold && built.get(fold.i);
+    if (!fold || !t) return shiftRoom(room(i), shift);
+    const from = t.rooms.map((c) => rooms.get(c.seed) ?? c);
+    if (!t.drawn || t.drawn.from.some((c, k) => c !== from[k])) t.drawn = { from, room: t.view(from) };
+    return t.drawn.room;
+  };
+  const view: RunLevel['view'] = {
+    span(a, b) {
+      const out: LevelChunk[] = [];
+      for (let j = Math.floor(a / CHUNK); j <= Math.floor(b / CHUNK); j++) out.push(drawn(j));
+      return out;
+    },
+    groundAt(x) {
+      let best = -Infinity;
+      for (const s of drawn(Math.floor(x / CHUNK)).solids) if (x >= s.x0 && x <= s.x1) best = Math.max(best, topAt(s, x));
+      return best;
+    },
+    stageAt: (x) => stageOf(viewRoom(Math.floor(x / CHUNK)).i),
   };
   const span = (x0: number, x1: number) => {
     const out: LevelChunk[] = [];
@@ -759,7 +828,21 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
     prune(x) {
       const keep = Math.floor(x / CHUNK) - 2;
       for (const i of rooms.keys()) if (i < keep) rooms.delete(i);
+      for (const [i, f] of built) if (i + f.fold.cells < keep) built.delete(i);
     },
+    get towers() {
+      return towers;
+    },
+    set towers(on) {
+      towers = on;
+    },
+    folds,
+    ceilings(x0, x1) {
+      const out: Solid[] = [];
+      for (const f of built.values()) if (f.fold.s1 > x0 && f.fold.s0 < x1) for (const s of f.ceilings) if (s.x1 >= x0 && s.x0 <= x1) out.push(s);
+      return out;
+    },
+    view,
     stageAt: (x) => room(Math.floor(x / CHUNK)) && stageOf(Math.floor(x / CHUNK)),
     get built() {
       return rooms.size;

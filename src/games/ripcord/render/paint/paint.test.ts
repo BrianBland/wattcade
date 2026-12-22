@@ -146,6 +146,15 @@ describe('districts', () => {
   });
 });
 
+describe('towers', () => {
+  it('never lets a room painted as open road stand in for the tower at the same place', async () => {
+    const { roomId } = await import('./index');
+    const road = { seed: 7, x0: 84 };
+    expect(roomId({ ...road })).toBe(roomId(road));
+    expect(roomId({ ...road, tower: {} as never })).not.toBe(roomId(road));
+  });
+});
+
 describe('mid plate walk', () => {
   it('ping-pongs across the plate with seamless turns and wraps through 0', async () => {
     const { pingPong } = await import('./hires');

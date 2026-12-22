@@ -10,6 +10,7 @@ import { topAt } from './physics';
 import type { Placed } from './place';
 import type { Hew } from './strikes';
 import type { Solid } from './types';
+import { doorNear, type Storey } from './tower';
 
 /** What the director reads off `snapshot.v8`. */
 export type StandSim = { heavy: HeavyView | null; marked: number; felled: FelledView | null; demand: Soul | null };
@@ -23,8 +24,9 @@ export const SHIELD_AT = 1;
 /** Clear deck before and behind it (u): room to land, run up and swing, and for it to stand square. */
 const DECK_BEFORE = 5.2,
   DECK_AFTER = 2.6;
-/** The cut starts at least this far (u) past the right edge of the view. */
-const UNSEEN = 0.8;
+/** The same on a tower's floor, which is flat already. */
+const FLOOR_BEFORE = 3.7,
+  FLOOR_AFTER = 1;
 /** It charges (u/s) when it shoulders past, and is gone this long (s) after. */
 export const CHARGE_V = 8.5;
 const CHARGE_S = 1.7;
@@ -53,8 +55,11 @@ export type StandView = {
   blows: number;
 };
 
+/** From a door to where it stands (s). */
+const WALK_IN = 0.9;
 type Body = {
   id: number;
+  door?: Placed['door'];
   /** Plant time. */
   at: number;
   x: number;
@@ -89,8 +94,12 @@ export type StandIn = {
   nominal: number;
   speed: number;
   heroX: number;
-  /** The view's right edge (world x). */
-  right: number;
+  /** Where `len` u of flat ground can be cut out of sight at or after `x`, or `floor` u found on a tower's floor
+   *  (run/tower.ts). */
+  seat(x: number, len: number, floor: number): number;
+  /** v8 towers: the floor at run x, and whether a point of the run is in the picture: there it comes in by a door. */
+  storey?(x: number): Storey | null;
+  seen?(x: number, y: number): boolean;
   /** Contact of the swing that breaks it (the planner's `deathAt`). */
   deathAt(id: number): number | undefined;
   /** The newest contact on it that is on screen (render time), or -Infinity. */
@@ -128,17 +137,21 @@ export function createStand() {
     const at = planted ? planted.at : sim.marked;
     const lead = Math.max(0, at - p.t);
     // Where the run will be as it plants; its deck starts out of sight (a cold start has no such courtesy).
-    let x0 = cold ? p.heroX - 0.6 : Math.max(Math.min(p.nominal, p.heroX) + p.speed * lead + STAND_GAP - DECK_BEFORE, p.right + UNSEEN);
+    const len = DECK_BEFORE + DECK_AFTER;
+    let x0 = cold ? p.heroX - 0.6 : p.seat(Math.min(p.nominal, p.heroX) + p.speed * lead + STAND_GAP - DECK_BEFORE, len, FLOOR_BEFORE + FLOOR_AFTER);
     let foot = choreo.footing(x0 - 0.3);
-    for (let k = 0; !foot && k < 8; k++) foot = choreo.footing((x0 += 2) - 0.3);
+    for (let k = 0; !foot && k < 8; k++) foot = choreo.footing((x0 = p.seat(x0 + 2, len, FLOOR_BEFORE + FLOOR_AFTER)) - 0.3);
     if (!foot) return;
-    const x = x0 + DECK_BEFORE,
-      x1 = x + DECK_AFTER;
-    const { y, like } = deckAt(level, x0, x1, foot);
+    const q = p.storey?.(x0);
+    const x = x0 + (q ? FLOOR_BEFORE : DECK_BEFORE),
+      x1 = x + (q ? FLOOR_AFTER : DECK_AFTER);
+    const { y, like } = deckAt(level, x0, x1, q ?? foot);
     const [deck] = level.clearing(x0, x1, y, { like });
     clear(x0, x1);
     choreo.replan(x0 - 0.3);
+    const d = q && !cold && p.seen?.(x, y) ? doorNear(q, x) : null;
     body = {
+      ...(d === null ? {} : { door: { x: d, y, at: p.t } }),
       id: HEAVY_ID + Math.round(at * 100),
       at,
       x,
@@ -159,6 +172,12 @@ export function createStand() {
       chargeX: x,
     };
   }
+  /** Where it is drawn: on its spot, on the way there from its door, or charging off. */
+  const xAt = (b: Body, t: number) => {
+    if (b.phase === 'past') return b.chargeX;
+    const k = b.door ? Math.min(1, (t - b.door.at) / WALK_IN) : 1;
+    return b.door ? b.door.x + (b.x - b.door.x) * k * (2 - k) : b.x;
+  };
   const go = (b: Body, phase: StandPhase, p: StandIn) => {
     b.phase = phase;
     b.since = p.t;
@@ -237,9 +256,10 @@ export function createStand() {
     placed(t: number): Placed | null {
       const b = body;
       if (!b) return null;
-      const base = { id: b.id, kind: 'brute' as const, x: b.phase === 'past' ? b.chargeX : b.x, y: b.y, solidId: b.solidId, facing: -1 as const, armor: true };
+      const base = { id: b.id, kind: 'brute' as const, x: xAt(b, t), y: b.y, solidId: b.solidId, facing: -1 as const, armor: true, ...(b.door ? { door: b.door } : {}) };
       if (b.phase === 'broken') return { ...base, reaction: 'dead', reactionS: t - b.since };
       if (b.phase === 'past') return { ...base, reaction: 'advance', reactionS: (t - b.since) * 2.4 };
+      if (b.door && b.phase === 'wait' && t - b.door.at < WALK_IN) return { ...base, reaction: 'advance', reactionS: t - b.door.at };
       // The slam as it plants, then a shove now and then; braced otherwise.
       const s = t - (b.at - SLAM_AT);
       if (s >= 0 && s < 0.8) return { ...base, reaction: 'attack', reactionS: s };
@@ -254,7 +274,7 @@ export function createStand() {
       if (!b) return null;
       return {
         id: b.id,
-        x: b.phase === 'past' ? b.chargeX : b.x,
+        x: xAt(b, t),
         y: b.y,
         suit: b.suit,
         phase: b.phase,

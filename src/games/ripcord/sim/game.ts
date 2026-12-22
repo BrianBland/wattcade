@@ -1214,6 +1214,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
       label: districtLabel(stage),
       name: stage.name,
       boss: stage.boss,
+      ...(v8 ? { nextBoss: course.stages[stage.index + 1]?.boss } : {}),
       start: stage.start,
       len: stage.len,
     };

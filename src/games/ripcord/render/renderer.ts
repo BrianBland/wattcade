@@ -34,10 +34,11 @@ import { decidingOf } from './reels';
 import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, type Ending, type FarTemple } from './rig/templeFar';
 import { horizonOf } from './paint/hires';
 import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
-import { districtOf, giantHaze } from './paint/palette';
+import { districtOf, giantHaze, LOOKS } from './paint/palette';
+import { drawDoors } from './paint/tower';
 import { playH, pullAt } from './paint/stage';
 
-/** A boss room's frame as the world sees it: its actors and camera reflected about room x `c` (the painter lights and
+/** A boss room's (or a tower floor's) frame as the world sees it: its actors and camera reflected about x `c` (the painter lights and
  *  scrolls by them; the level itself is never mirrored). */
 function mirrored(f: DirFrame, c: number): DirFrame {
   const m = (x: number) => 2 * c - x;
@@ -75,7 +76,7 @@ export class Renderer implements GameRenderer {
    *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
-  /** Which way the boss room ran last frame (its room, and whether it was mirrored). */
+  /** Which way he ran last frame, in a boss room or a tower (its middle, and whether it was mirrored). */
   private turned: { cx: number; flip: boolean } | null = null;
   private silhouette = new Silhouette();
   private respawning = false;
@@ -210,24 +211,28 @@ export class Renderer implements GameRenderer {
       hz = horizonOf(ph, frame.framing);
     drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near, k.last?.state === 'cleared' ? state.t - k.last.at : -1, giantHaze(state.stage?.districtName));
   }
-  private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
+  private drawWorld(target: CanvasRenderingContext2D, state: State, painted: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,
       painter = this.painter;
     if (!st || !painter) return;
     if (st.resize(view.w, view.h, view.px, view.h - view.bottom)) painter.resize(st.stage);
     const g = st.begin();
-    const v = st.view(frame.camera);
-    // v8 (run/arena.ts): a boss room that runs left is played in its mirror image. The world is painted as it is; the
-    // actors draw in their own space, reflected about the middle of the screen.
-    const room = frame.room;
-    const flip = !!room?.flip;
-    if (room && this.turned && this.turned.cx === room.cx && this.turned.flip !== flip) {
-      mirrorHero(room.cx);
-      mirrorFoes(room.cx);
+    const v = st.view(painted.camera);
+    // v8 (run/arena.ts, run/tower.ts): a boss room or a tower's floor that runs left is played in its mirror image. The
+    // world is painted as it is; the actors draw in their own space, reflected about the middle of the screen.
+    const room = painted.room,
+      turn = painted.turn;
+    const flip = !!turn?.flip;
+    if (turn && this.turned && this.turned.cx === turn.cx && this.turned.flip !== flip) {
+      mirrorHero(turn.cx);
+      mirrorFoes(turn.cx);
+      this.rite.mirror(turn.cx);
     }
-    this.turned = room ? { cx: room.cx, flip } : null;
-    roomFoes(room && room.doors[0] > 0.5 && room.doors[1] > 0.5 ? room : null);
-    const world = flip ? mirrored(frame, room!.cx) : frame;
+    this.turned = turn ? { cx: turn.cx, flip } : null;
+    roomFoes(room && room.doors[0] > 0.5 && room.doors[1] > 0.5 ? room : painted.walls ? { ...painted.walls, walls: true } : null);
+    const world = flip ? mirrored(painted, turn!.cx) : painted;
+    // (the actors stand on the level as they see it)
+    const frame = painted.ground ? { ...painted, level: painted.ground } : painted;
     const wv = flip ? st.view(world.camera) : v;
     const facing = <G extends CanvasRenderingContext2D>(ag: G, draw: () => void) => {
       if (!flip) return draw();
@@ -244,7 +249,7 @@ export class Renderer implements GameRenderer {
       facing(pg, () => rite.plate(pg, depth, openSky));
     });
     // Bestiary splits the rite's victims along the cut that killed them.
-    const foeFrame = rite.foeFrame(frame);
+    const foeFrame = rite.foeFrame(painted.stage ? { ...frame, level: painted.stage } : frame);
     facing(g, () => rite.back());
     const clip = actorClip(view);
     // v6 sprite layer (run/sprites.ts): the level, its fog, weather and foreground stay on the PX stage; the actors,
@@ -277,6 +282,7 @@ export class Renderer implements GameRenderer {
           ag.scale(1 / R.k, 1 / R.k);
           drawRoom(ag, room, R, frame.show, this.motion);
         });
+      if (painted.doors) inWorld(ag, () => drawDoors(ag, painted.doors!, v.u, wv.toScreen, LOOKS[districtOf(painted.level.span(painted.doors![0].x, painted.doors![0].x)[0]?.district)]));
       const fineAt = (x: number, y: number, draw: (g: CanvasRenderingContext2D, u: number) => void) => L.drawSprite(x, y, (lg) => draw(lg, L.u));
       foeFx('back', state.fx);
       ag.save();
@@ -324,6 +330,12 @@ export class Renderer implements GameRenderer {
       if (frame.stand) {
         const body = frame.foes.find((f) => f.id === frame.stand!.id);
         ag.save();
+        if (frame.stand.turned) {
+          // (on a tower's other floor it faces the other way)
+          const [sx] = v.toScreen(frame.stand.x, frame.stand.y);
+          ag.translate(2 * sx, 0);
+          ag.scale(-1, 1);
+        }
         ag.scale(1 / L.k, 1 / L.k);
         drawStand(ag, frame.stand, { u: L.u, toScreen: L.toScreen, w: L.w, bottom: clip.h * L.k }, frame.show, this.motion, body?.reaction === 'attack' ? body.reactionS : 9);
         ag.restore();

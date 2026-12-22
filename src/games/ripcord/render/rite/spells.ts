@@ -91,6 +91,10 @@ export abstract class Spell {
     }
   }
   abstract draw(c: Ctx, layer: 'back' | 'front'): void;
+  /** He turned round (a tower's wall, run/tower.ts): what it laid down stays put, seen from the other side. */
+  mirror(cx: number) {
+    for (const q of this.targets) q.x = 2 * cx - q.x;
+  }
   /** Additive light (soul glow) this frame: [world x, y, radius u, strength]. */
   lights(_c: Ctx): Array<[number, number, number, number, string]> {
     return [];
@@ -126,6 +130,10 @@ export function jawOpen(a: number, snaps: number): number {
 }
 export class MawSpell extends Spell {
   bites: Bite[] = [];
+  mirror(cx: number) {
+    super.mirror(cx);
+    for (const b of this.bites) (b.x = 2 * cx - b.x), (b.dir = -b.dir);
+  }
   draw(c: Ctx, layer: 'back' | 'front') {
     if (layer !== 'front') return;
     this.track(c);
@@ -237,6 +245,11 @@ export class BloodSpell extends Spell {
   t0 = Infinity;
   len = 0;
   private path: Array<[number, number]> = [];
+  mirror(cx: number) {
+    super.mirror(cx);
+    for (const n of this.nodes) n.x = 2 * cx - n.x;
+    this.path = this.path.map(([x, y]) => [2 * cx - x, y]);
+  }
   draw(c: Ctx, layer: 'back' | 'front') {
     if (layer !== 'front') return;
     this.track(c);
@@ -403,6 +416,10 @@ export const HOP_S = 0.04,
 type Link = { id: number; at: number; x: number; y: number; seed: number };
 export class VoltSpell extends Spell {
   links: Link[] = [];
+  mirror(cx: number) {
+    super.mirror(cx);
+    for (const l of this.links) l.x = 2 * cx - l.x;
+  }
   private plan(c: Ctx) {
     const { frame } = c;
     const seen = this.targets.filter((q) => q.seen).sort((a, b) => a.at - b.at || Math.abs(a.x - frame.hero.x) - Math.abs(b.x - frame.hero.x));
@@ -561,6 +578,10 @@ export class SirenSpell extends Spell {
   oy = 0;
   t0 = 0;
   reach = 7;
+  mirror(cx: number) {
+    super.mirror(cx);
+    this.ox = 2 * cx - this.ox;
+  }
   draw(c: Ctx, layer: 'back' | 'front') {
     if (layer !== 'front') return;
     this.track(c);
@@ -650,6 +671,10 @@ export class MendSpell extends Spell {
   }
   get end() {
     return this.f.at + MEND_S;
+  }
+  mirror(cx: number) {
+    super.mirror(cx);
+    if (this.from) this.from = { ...this.from, x: 2 * cx - this.from.x };
   }
   draw(c: Ctx, layer: 'back' | 'front') {
     if (layer !== 'front') return;

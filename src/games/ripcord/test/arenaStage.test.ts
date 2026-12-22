@@ -15,8 +15,8 @@ const WIDE: CamView = { w: 1180, h: 820, top: 54.5, bottom: 820, foot: 708.7, px
 const TALL: CamView = { w: 820, h: 1180, top: 54.5, bottom: 1180, foot: 1030, px: 2 };
 
 type Shot = { t: number; f: DirFrame; arena: ArenaView | null; boss: string | null; heroX: number; bossX: number | null };
-/** World x → CSS px as the renderer puts it there: mirrored about the room when the fight runs left. */
-const screen = (f: DirFrame, x: number, v: CamView) => v.w / 2 + ((f.room?.flip ? 2 * f.room.cx - x : x) - (f.room?.flip ? 2 * f.room.cx - f.camera.x : f.camera.x)) * f.camera.zoom * f.pull;
+/** World x → CSS px as the renderer puts it there: mirrored about the room (or the tower) when he runs left in it. */
+const screen = (f: DirFrame, x: number, v: CamView) => v.w / 2 + (f.turn?.flip ? -1 : 1) * (x - f.camera.x) * f.camera.zoom * f.pull;
 
 /** Draw every sim tick from `from` to `to` (s), the director warmed up on the road before it. */
 function ride(o: { from: number; to: number; autopilot?: string; v8?: boolean; view?: CamView; minutes?: number; seed?: number }): Shot[] {

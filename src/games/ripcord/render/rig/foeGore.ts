@@ -133,12 +133,15 @@ const GLITCH_S = 0.5;
 /** A boss room (`Gore.room`): its shut doors are solid (these ids), and its bodies break up and go after ROOM_KEEP s,
  *  the last ROOM_FADE s fading (nothing scrolls away in there). */
 const DOOR_IDS = [-101, -102] as const;
+/** `walls`: a tower's floor instead (run/tower.ts): its ends are solid, and its dead lie where they fell. */
+const WALL_IDS = [-103, -104] as const;
 const ROOM_KEEP = 2.4,
   ROOM_FADE = 0.5;
-export type GoreRoom = { x0: number; x1: number; y: number };
+export type GoreRoom = { x0: number; x1: number; y: number; walls?: boolean };
 const withDoors = (level: Level, r: GoreRoom): Level => {
   const door = (id: number, x0: number): Solid => ({ id, x0, x1: x0 + 3, top: r.y + 40, bottom: r.y - 1 }) as Solid;
-  const doors = [door(DOOR_IDS[0], r.x0 - 3), door(DOOR_IDS[1], r.x1)];
+  const ids = r.walls ? WALL_IDS : DOOR_IDS;
+  const doors = [door(ids[0], r.x0 - 3), door(ids[1], r.x1)];
   const end = { solids: doors } as ReturnType<Level['span']>[number];
   // (floorUnder and wallAt read `span(x, x)` and the solids in it, nothing else)
   return { span: (a: number, b: number) => (a > r.x0 && b < r.x1 ? level.span(a, b) : [...level.span(a, b), end]) } as Level;
@@ -694,7 +697,7 @@ export class Gore {
     }
     // cull what fell out of the world or scrolled far behind
     this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30) && !(b.glitch && b.age > GLITCH_S));
-    if (room) this.bodies = this.bodies.filter((b) => b.age < ROOM_KEEP);
+    if (room && !room.walls) this.bodies = this.bodies.filter((b) => b.age < ROOM_KEEP);
     // (an open door takes the blood on it up with it)
     else if (this.decals.some((d) => d.solid === DOOR_IDS[0] || d.solid === DOOR_IDS[1])) this.decals = this.decals.filter((d) => !DOOR_IDS.includes(d.solid as -101));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
@@ -954,7 +957,7 @@ export class Gore {
   }
 
   private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
-    const left = this.room ? ROOM_KEEP - b.age : ROOM_FADE;
+    const left = this.room && !this.room.walls ? ROOM_KEEP - b.age : ROOM_FADE;
     if (left < ROOM_FADE) g.globalAlpha = Math.max(0, left / ROOM_FADE);
     this.drawWhole(g, b, u, toStage);
     g.globalAlpha = 1;

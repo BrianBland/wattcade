@@ -31,6 +31,12 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
   shows the old bake scaled while the new one bakes at 3 ms per frame. Only a room that scrolls in unbaked (a seek,
   the first frame) bakes all at once.
 
+## Towers (`tower.ts`, 2026-12-21)
+- A room with `LevelChunk.tower` is a building cut open: back wall, bays and doors behind him (`towerBack`), slab edges, rails and posts before him (`towerFront`), the stairs from `flights`. Five bays a floor (`run/tower.BAY`): a window on the district's plates, a lived-in bay in its look, or a lift door (`doorBays` keeps them off the stairs and the well). The roof has a stairhead with its own door, a tank and a neon board.
+- Doors are baked shut; `drawDoors` paints the open ones each frame under the foes (`DirFrame.doors`, open for `DOOR_S`).
+- `roomId` tells a tower from the same place without one: art baked before a restart must not stand in for it.
+- Cost (whole renderer, 1180x820 DPR 1.5, software raster, seed 3, before / after): roofs 13.2 / 13.2 ms, kennels 14.9 / 15.9, market 15.2 / 15.9.
+
 ## Level data conventions (what the painter reads from `Feature`)
 - window/door/banner/pipe/spikes/rail: (x, y) = bottom-left, w x h the size (rail: y = its height).
 - chain/bell: (x, y) = the anchor, h = the length. A chain within reach of a `swing` hero is drawn to his hands.

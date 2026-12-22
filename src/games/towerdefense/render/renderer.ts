@@ -12,7 +12,7 @@ import { bossCard, layout, layoutStillFits, type TdLayout } from './layout';
 import { COL, LIGHT, WEAPON_COLOR, glowAt, TOWER_ICON_COLOR } from './sprites';
 import { TD } from './theme';
 import { TdHud, type Hit } from './panels';
-import { drawConstruction, drawDock } from './construction';
+import { drawConstruction } from './construction';
 import { DynamoSound } from './dynamoSound';
 import { shimmerBands, stepBlend } from './overdrive';
 import { HitFeedback, type Callout, type HitEvent } from './hitFeedback';
@@ -646,7 +646,14 @@ export class TdRenderer implements GameRenderer {
     }
     this.tierSeen = run ? s.tier : 0;
     const intro = this.world?.director.introduces(s);
-    const extras = { tip: this.tips.tip(s, intro ? { kind: intro.kind, element: intro.element } : null), shiftK: Math.max(0, 1 - (nowMs - this.shiftAt) / 600), perf: this.debugStats ? this.perfLine : '' };
+    const liveWatts = Number.isFinite(bike.power3s) ? bike.power3s : (bike.raw?.power ?? 0);
+    const liveRpm = this.quickCadence(bike);
+    const extras = {
+      tip: this.tips.tip(s, intro ? { kind: intro.kind, element: intro.element } : null),
+      shiftK: Math.max(0, 1 - (nowMs - this.shiftAt) / 600),
+      perf: this.debugStats ? this.perfLine : '',
+      bike: { watts: liveWatts, rpm: liveRpm, hr: bike.hr5s ?? bike.raw?.hr ?? null, elapsedS: bike.activeSeconds || s.t },
+    };
     this.hud.render(s, this.L, this.W, waiting ? { progress: this.worldProgress, failed: this.loadFailed } : null, extras);
     if (!world) { this.hits = []; this.holdMenuFrame(); this.playCues(s); this.sfx.flush(); return; }
     this.heldDim = false;
@@ -720,7 +727,6 @@ export class TdRenderer implements GameRenderer {
 
     // foreground UI (never under the HUD band)
     if (s.phase === 'run') {
-      if (!this.hudControls) this.hits.push(...drawDock(g, s, L, bike.powerZone));
       if (s.workshop) this.hits.push(...drawConstruction(g, s, L, this.W, (p) => this.P(p.x, p.y)));
     }
 

@@ -15,8 +15,9 @@ import { generateLevel, type GroundStyle, type RoadStyle } from '../src/games/to
 import { CAMPAIGN } from '../src/games/towerdefense/sim/campaign';
 import { HUD_LAYOUT_EVENT, readHudInsets } from '../src/shell/hud/insets';
 
-const q = new URLSearchParams(location.search), inset = Number(q.get('inset') ?? 140);
-const offKeys = input.attachKeyboard(window), useHud = q.get('canvas') !== '1';
+const q = new URLSearchParams(location.search), useHud = q.get('canvas') !== '1';
+const inset = Number(q.get('inset') ?? (useHud && module.chrome?.hud !== 'minimal' ? 140 : 0));
+const offKeys = input.attachKeyboard(window);
 let legendOn = q.get('legend') !== '0';
 // `level=narrow`: level 0's road at the generated levels' narrower sizes (vector ground); `level=mirror`: also mirrored.
 // `gen=<seed>[&style=zigzag|trident|lasso|ring|switchback|crossover|fork|merge][&ground=outpost|scrapyard|…]`: a generated level.
@@ -43,7 +44,7 @@ session.step(Math.max(1, Math.round(Number(q.get('sec') ?? 0) * 30)));
 const r = await module.loadRenderer(), app = document.getElementById('field')!;
 r.mount(app, { profile: session.ctx.profile, send: a => session.sim.receive?.(a), insets: { top: 0, right: 0, bottom: inset, left: 0 }, hudControls: useHud });
 const hudRoot = document.getElementById('hud')!, probe = document.getElementById('probe')!;
-const renderHud = () => { if (useHud) render(h(HudLayer, { session, profile, paused: false, layout: legendOn ? 'controller' : 'touch', fake: true }), hudRoot); };
+const renderHud = () => { if (useHud) render(h(HudLayer, { session, profile, paused: false, layout: legendOn ? 'controller' : 'touch', fake: true, chrome: module.chrome }), hudRoot); };
 const hudInset = () => useHud ? probe.offsetHeight : inset;
 const insets = () => useHud ? readHudInsets(app, probe) : { top: 0, right: 0, bottom: inset, left: 0 };
 // __td.power({ grid, stalled, overdrive }) overrides the cables' power state for screenshots

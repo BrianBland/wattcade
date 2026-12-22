@@ -1656,14 +1656,11 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const gearHints = (run = phase === 'run'): ControlHint[] => run
     ? [{ button: 'shiftersL', label: `Tier ${roman(tier)}`, shortLabel: 'Tier' }, { button: 'shiftersR', label: `Tier ${roman(tier)}`, shortLabel: 'Tier' }]
     : [{ button: 'shiftersL', label: 'Gear', active: true }, { button: 'shiftersR', label: 'Gear', active: true }];
-  /** Y / B / Z chips: which weapon is mounted, and the mount in progress (the turret is silent until it lands). */
+  /** Y / B / Z controls: weapon buttons are shown directly in the unified bottom cockpit (no duplicate shell chips). */
   const weaponHints = (): ControlHint[] => WEAPON_BUTTONS.map(([button, w], i): ControlHint => {
     const on = weapon === w, mounting = on && swapLeft > 0;
     return { button, label: `Mount the ${WEAPON_NAME[w]}`, shortLabel: WEAPON_NAME[w], displayOrder: i, active: !on || mounting,
-      touch: { down: { type: 'weapon', weapon: w, epoch: inputEpoch } },
-      // Every chip always carries a fill: a track that came and went resized the shell's chip row, which moved the
-      // HUD occlusions and re-laid the field (the ground visibly jumped on each weapon swap).
-      indicator: { label: WEAPON_NAME[w], status: mounting ? 'Mounting' : on ? 'Mounted' : '', ready: on && !mounting, fill: mounting ? 1 - swapLeft / swapTotal : on ? 1 : 0 } };
+      touch: { down: { type: 'weapon', weapon: w, epoch: inputEpoch } } };
   });
   const playControls = (): ControlHint[] => [
     ...weaponHints(),

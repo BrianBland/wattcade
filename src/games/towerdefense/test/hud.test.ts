@@ -40,7 +40,7 @@ it('counts down the quiet start, then shows the mounted weapon and the radar; co
     expect(combat.radar!.blips.length).toBeGreaterThan(0);
     expect(radar.querySelectorAll('.td-blip')).toHaveLength(combat.radar!.blips.length);
     expect(hud.root.querySelector('.td-status')?.textContent).toMatch(/ROUND 1|WARM-UP/);
-    // the only buttons over combat are the weapon icons and the tier steppers (− / +), for touch riders without a controller
+    // the only buttons over combat are the weapon icons and the tier steppers (− / +); the shell's minimal corner menu handles pause
     expect([...hud.root.querySelectorAll<HTMLElement>('button')].map((b) => b.dataset.command)).toEqual(['weapon', 'weapon', 'weapon', 'tier', 'tier']);
     expect(hud.root.querySelector<HTMLElement>('.td-arm.on')?.dataset.weapon).toBe(combat.weapon);
     // pressing one mounts it
@@ -64,33 +64,31 @@ function hudFixture() {
     flow: { stage: 'build', set: 2, sets: 4, leftS: 64 }, radar, suggestedTier: 3,
     brood: { ...initial.brood, countdownS: 0 }, boss: null, banner: null, workshop: null };
   const hud = new TdHud();
-  const draw = (s: TdSnapshot, W = 1180, H = 820) => hud.render(s, layout(W, H, 160, true), W);
-  return { snapshot, hud, draw, card: hud.root.querySelector<HTMLElement>('.td-objective')! };
+  const draw = (s: TdSnapshot, W = 1180, H = 820, bike = { watts: 195, rpm: 86, hr: 142, elapsedS: 125 }) => hud.render(s, layout(W, H, 0, false), W, null, { bike });
+  return { snapshot, hud, draw, event: hud.root.querySelector<HTMLElement>('.td-event')! };
 }
 
-it('the landscape card shows the round, the wave, what leads and an upright radar', () => {
-  const { snapshot: s, hud, draw, card } = hudFixture();
+it('renders the top status/ride pills and unified 3-bay bottom cockpit with horizontal radar across sizes', () => {
+  const { snapshot: s, hud, draw } = hudFixture();
   draw({ ...s, scrap: 180 });
-  expect(card.hidden).toBe(false);
   expect(hud.root.querySelector('.td-status')?.textContent).toContain('ROUND 2/4');
-  expect(card.textContent).toContain('Rising wave');
-  expect(card.textContent).toContain('Orange leads');
-  expect(card.textContent).toContain('64s · then a heavier wave');
-  expect(card.textContent).not.toMatch(/trough|peak|build any time/i);
-  const radar = card.querySelector('.td-radar.v')!;
+  expect(hud.root.querySelector('.td-status')?.textContent).toContain('180');
+  const ride = hud.root.querySelector<HTMLElement>('.td-ride')!;
+  expect(ride.hidden).toBe(false);
+  expect(ride.textContent).toContain('142');
+  expect(ride.textContent).toContain('2:05');
+  // unified 3-bay bottom cockpit: weapons, watts/RPM + tier ladder, horizontal radar
+  expect(hud.root.querySelectorAll('.td-current > .td-bay')).toHaveLength(3);
+  expect(hud.root.querySelector('.td-bay-power')?.textContent).toContain('195 W');
+  expect(hud.root.querySelector('.td-bay-power')?.textContent).toContain('86 rpm');
+  const radar = hud.root.querySelector('.td-next .td-radar.h')!;
+  expect(radar).not.toBeNull();
   expect(radar.querySelectorAll('.td-blip')).toHaveLength(4);
   expect(radar.querySelectorAll('.td-blip.air')).toHaveLength(1);
-  expect([...radar.querySelectorAll('.td-radar-lanes small')].map((n) => n.textContent)).toEqual(['Road 1', 'Road 2']);
-  expect(hud.root.querySelector('.td-next .td-radar')).toBeNull(); // not twice
+  expect(hud.root.querySelector<HTMLElement>('.td-objective')!.hidden).toBe(true);
   expect(hud.root.querySelector<HTMLElement>('.td-event')!.hidden).toBe(true);
-  draw({ ...s, flow: { ...s.flow!, stage: 'trough' }, suggestedTier: 2 });
-  expect(card.textContent).toContain('Light wave');
-  expect(card.textContent).toContain('No leaks heals the base');
-  draw({ ...s, lull: 12 });
-  expect(card.textContent).toContain('Get ready');
-  expect(card.textContent).toContain('Starts in 12s');
-  draw({ ...s }, 844, 390); // phone landscape: no card, the radar sits in the strip
-  expect(card.hidden).toBe(true);
+  // phone landscape keeps the unified 3-bay cockpit and horizontal radar
+  draw({ ...s }, 844, 390);
   expect(hud.root.querySelector('.td-next .td-radar.h')).not.toBeNull();
 });
 
@@ -116,26 +114,23 @@ it('the radar places blips by arrival and road, sizes them against the recent pe
   expect(blips[1].classList.contains('blue')).toBe(true);
 });
 
-it('prioritizes boss phases and sprint windows in a boss peak', () => {
-  const { snapshot: s0, draw, card, hud } = hudFixture();
+it('prioritizes boss phases and sprint windows in the boss bar and transient event banner', () => {
+  const { snapshot: s0, draw, event, hud } = hudFixture();
   const s: TdSnapshot = { ...s0, flow: { ...s0.flow!, stage: 'boss' } };
   const boss: NonNullable<TdSnapshot['boss']> = { id: 1, name: 'Broodmother', phase: 1, phaseCount: 3, color: 'purple', weapon: 'rail', pending: false, countdownS: 0, telegraph: true, exposed: false, windowLeftS: 4, sprintBoost: false, charge: null, shield: 0, hp: 0.8, escapeS: 150 };
   draw({ ...s, boss });
-  expect(card.textContent).toContain('Broodmother · phase 1/3');
-  expect(card.textContent).toContain('Shift to V');
+  expect(event.hidden).toBe(false);
+  expect(event.textContent).toContain('Sprint in 4s');
+  expect(event.textContent).toContain('Shift to V');
   draw({ ...s, boss: { ...boss, exposed: true, telegraph: false } });
-  expect(card.textContent).toContain('Exposed');
+  expect(event.textContent).toContain('Exposed');
   draw({ ...s, boss: { ...boss, pending: true, countdownS: 7 } });
-  expect(card.textContent).toContain('Phase 2 next');
-  expect(card.textContent).toContain('Starts in 7s');
-  draw({ ...s, boss: { ...boss, telegraph: false, shield: 0.5 } });
-  expect(card.textContent).toContain('Shield plates up');
+  expect(event.textContent).toContain('Phase 2 in 7s');
   draw({ ...s, boss: { ...boss, name: 'Emberglut', color: 'red', weapon: 'flame', telegraph: false, charge: 'warn' } });
-  expect(card.textContent).toContain('Emberglut charge incoming');
+  expect(event.textContent).toContain('Emberglut charge incoming');
   draw({ ...s, boss: { ...boss, telegraph: false } });
-  expect(card.textContent).toContain('Boss wave');
-  expect(card.textContent).not.toMatch(/called effort|ERG push/i);
-  // the boss bar runs along the top of the field: name, phase notches, HP, plates and a gold flash when Exposed
+  expect(event.hidden).toBe(true);
+  // the boss bar runs along the top gap: name, phase notches, HP, plates and a gold flash when Exposed
   draw({ ...s, boss: { ...boss, telegraph: false, shield: 0.5 } });
   const hb = hud.root.querySelector<HTMLElement>('.td-bossbar')!;
   expect(hb.hidden).toBe(false);
@@ -151,9 +146,9 @@ it('prioritizes boss phases and sprint windows in a boss peak', () => {
   draw({ ...s, boss: { ...boss, id: 0 } });
   expect(hb.hidden).toBe(true); // not on the field yet
   draw({ ...s, phase: 'garage' });
-  expect(card.hidden).toBe(true);
+  expect(event.hidden).toBe(true);
   draw({ ...s, workshop: { pad: 1, row: 0, rows: [], idleLeft: 10, revision: 1 } });
-  expect(card.hidden).toBe(true);
+  expect(event.hidden).toBe(true);
 });
 
 it('the power ladder lights the selected tier, outlines the called one, places the needle and cues the key toward the call', () => {
@@ -224,8 +219,9 @@ it('vertical radar places the far-horizon label above the scope and the in-reach
   expect(el.querySelector('.td-radar-foot .td-radar-reach')?.textContent).toContain('in reach');
 });
 
-it('warm-up objective card avoids repeating the Warm-up heading from the status plate', () => {
-  const { snapshot, draw, card } = hudFixture();
+it('warm-up status pill shows WARM-UP without cluttering the playfield with a persistent card', () => {
+  const { snapshot, draw, hud } = hudFixture();
   draw({ ...snapshot, flow: { stage: 'warm-up', set: 0, sets: 4, leftS: 30 } });
-  expect(card.querySelector('h3')?.textContent).toBe('Build defenses');
+  expect(hud.root.querySelector('.td-status')?.textContent).toContain('WARM-UP');
+  expect(hud.root.querySelector<HTMLElement>('.td-objective')!.hidden).toBe(true);
 });

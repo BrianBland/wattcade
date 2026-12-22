@@ -55,15 +55,15 @@ describe('weapon switching (Y / Z / B)', () => {
     for (let i = 0; i < 30 * 400 && (bot.sim.snapshot() as TdSnapshot).wave < 3; i++) bot.step(1);
     expect(bot.finish().events.some((e) => e.type === 'weaponSwitched')).toBe(true);
   });
-  it('the controller legend shows Y / Z / B weapon chips with the mounted one ready and a mount in progress filling', () => {
+  it('publishes Y / Z / B weapon controls without duplicate shell indicators or floating touch buttons', () => {
     const { s, press } = rig();
-    const chips = () => s.sim.hud!().controls!.filter((c) => ['y', 'b', 'z'].includes(c.button));
-    expect(chips().map((c) => c.shortLabel)).toEqual(['Gatling', 'Fireball', 'Railgun']);
-    expect(chips()[0].indicator).toMatchObject({ status: 'Mounted', ready: true });
+    const weapons = () => s.sim.hud!().controls!.filter((c) => ['y', 'b', 'z'].includes(c.button));
+    expect(weapons().map((c) => c.shortLabel)).toEqual(['Gatling', 'Fireball', 'Railgun']);
+    expect(weapons()[0].active).toBe(false); // already mounted
+    expect(weapons().every((c) => !c.indicator)).toBe(true);
     press('z');
-    const mounting = chips()[1].indicator;
-    expect(mounting).toMatchObject({ status: 'Mounting', ready: false }); expect((mounting as { fill: number }).fill).toBeLessThan(0.1);
-    expect(s.sim.hud!().touchControls).toEqual([]); // touch switches on the weapon card's icons instead
+    expect(weapons()[1].active).toBe(true); // mounting in progress
+    expect(s.sim.hud!().touchControls).toEqual([]); // touch switches on the unified cockpit's icons instead
   });
 });
 

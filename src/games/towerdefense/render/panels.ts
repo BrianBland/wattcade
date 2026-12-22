@@ -10,8 +10,10 @@ import { levelImage, levelSelectHtml, modesHtml, styleName, type ArtLookup } fro
 import { THEME_CSS } from './theme';
 import type { CoachTip } from './coach';
 
-/** what the renderer adds to the HUD beyond the snapshot: a coaching tip, the tier-shift flash (1 → 0), the results' frame report */
-export interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string }
+/** Live bike telemetry drawn inside the game-owned cockpit & top-right ride pill when default shell chrome is hidden. */
+export interface HudBike { watts: number; rpm: number; hr: number | null; elapsedS: number }
+/** what the renderer adds to the HUD beyond the snapshot: a coaching tip, the tier-shift flash (1 → 0), live bike telemetry, the results' frame report */
+export interface HudExtras { tip?: CoachTip | null; shiftK?: number; perf?: string; bike?: HudBike }
 
 export interface Hit extends Box { action: unknown }
 /** Below this width the HUD goes narrow: one column of ride-select cards, with landscape-shaped pictures. */
@@ -23,85 +25,116 @@ const CSS = `
 .td-hud { position:absolute; inset:0; pointer-events:none; color:var(--fg); font:inherit; }
 .td-hud [hidden] { display:none!important; }
 .td-box { position:absolute; box-sizing:border-box; }
-.td-hud .panel { padding:10px 16px; }
-.td-status { display:grid; grid-template-columns:1fr 1fr auto; gap:18px; align-items:center; }
-.td-hud small { color:var(--dim); font-size:12px; letter-spacing:1px; text-transform:uppercase; }
-.td-stat { min-width:0; }
-.td-stat b { font-size:clamp(18px,2.5vw,26px); font-weight:900; font-style:italic; font-variant-numeric:tabular-nums; }
-.td-stat small { margin-left:8px; }
-.td-stat .bar { height:5px; margin-top:5px; }
+.td-hud .panel { padding:8px 14px; }
+/* Top-left floating status pill & top-right ride telemetry pill */
+.td-status, .td-ride { display:flex; align-items:center; gap:10px; padding:0 12px!important; line-height:1; white-space:nowrap; }
+.td-ride { justify-content:center; }
+.td-div { width:1px; height:18px; background:rgba(232,178,74,.28); flex:none; }
+.td-hud small { color:var(--dim); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
+.td-stat { display:flex; align-items:baseline; gap:6px; min-width:0; }
+.td-stat b { font-size:15px; font-weight:900; font-style:italic; font-variant-numeric:tabular-nums; letter-spacing:.02em; }
+.td-stat small { margin:0; font-size:10px; }
+.td-hp { display:flex; align-items:center; gap:7px; }
+.td-hp b { font-style:normal; color:var(--lime); }
+.td-hp.low b { color:var(--bad); }
+.td-hp .bar { width:48px; height:6px; margin:0; flex:none; }
 .td-hud .bar > i { transition:none; }
 .td-hp .bar > i { background:var(--lime); }
 .td-hp.low .bar > i { background:var(--bad); }
-.td-scrap { text-align:right; color:var(--warn); }
-.td-current { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); grid-template-areas:"brood tier next" "guide tier next"; gap:4px 14px; align-items:center; }
-.td-brood { grid-area:brood; min-width:0; }
-.td-brood b { display:block; color:var(--brood); font-size:clamp(16px,2vw,22px); font-style:italic; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.td-current small { display:block; margin-top:3px; }
-.td-key { flex:none; width:34px; height:34px; display:grid; place-items:center; padding:0 0 2px; border:1px solid #000; border-radius:4px; cursor:pointer; color:var(--td-brass); font:900 20px/1 system-ui, sans-serif;
-  background:linear-gradient(180deg, #ffffff10, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; }
-.td-key:active { transform:translateY(1px); box-shadow:inset 0 2px 4px #000; }
-.td-key.cue { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 12px #e8b24a99; animation:td-cue 1.2s ease-in-out infinite; }
-@keyframes td-cue { 50% { box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 18px 2px #ffdb8ecc; } }
-.td-arms { display:flex; gap:6px; margin-top:5px; pointer-events:auto; }
-.td-arm { position:relative; flex:none; width:42px; height:34px; display:grid; place-items:center; padding:0 0 5px; box-sizing:border-box; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:color-mix(in srgb, var(--td-text) 78%, transparent);
+.td-scrap { color:var(--warn); margin-left:auto; }
+.td-scrap b { color:var(--warn); font-style:normal; }
+.td-ride-vals { display:flex; align-items:center; gap:10px; min-width:0; font-variant-numeric:tabular-nums; }
+.td-hr { display:inline-flex; align-items:baseline; gap:4px; color:#ff745c; font-weight:900; font-size:14px; }
+.td-hr small { color:#ff745caa; font-size:10px; }
+.td-time { font-weight:800; font-size:14px; color:var(--td-text); }
+.td-hud[data-short=true] .td-status, .td-hud[data-short=true] .td-ride { gap:7px; padding:0 10px!important; }
+.td-hud[data-short=true] .td-stat b, .td-hud[data-short=true] .td-hr, .td-hud[data-short=true] .td-time { font-size:13px; }
+.td-hud[data-short=true] .td-hp .bar { width:36px; }
+/* Unified bottom brass cockpit: 3 bays locked to identical 2-row baselines (--row-head + --row-track) */
+.td-current { --row-head:20px; --row-track:38px; --row-gap:6px;
+  display:grid; grid-template-columns:auto minmax(0,1.35fr) minmax(0,1fr); align-items:stretch; gap:0; padding:8px 14px!important; pointer-events:auto; }
+.td-hud[data-short=true] .td-current { --row-head:16px; --row-track:32px; --row-gap:4px; padding:6px 12px!important; }
+.td-bay { display:grid; grid-template-rows:var(--row-head) var(--row-track); row-gap:var(--row-gap); align-items:stretch; min-width:0; }
+.td-bay-arms { padding-right:14px; border-right:1px solid rgba(232,178,74,.24); }
+.td-bay-power { padding:0 14px; border-right:1px solid rgba(232,178,74,.24); --v:var(--td-text); }
+.td-bay-power[data-verdict="under"] { --v:#ff9a6c; } .td-bay-power[data-verdict="on"] { --v:#9be27a; } .td-bay-power[data-verdict="over"] { --v:var(--td-brassHi); } .td-bay-power[data-verdict="mount"] { --v:var(--td-dim); }
+.td-bay-radar { padding-left:14px; }
+.td-bay-head { display:flex; align-items:center; justify-content:space-between; gap:8px; height:var(--row-head); line-height:1; min-width:0; }
+.td-bay-track { display:flex; align-items:stretch; gap:6px; height:var(--row-track); min-width:0; }
+.td-brood { display:contents; }
+.td-brood b { color:var(--brood); font-size:13px; font-weight:900; font-style:italic; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.td-brood small { margin:0; font-size:10px; letter-spacing:.06em; white-space:nowrap; }
+.td-brood small.ready { color:#ffa4e4; font-weight:800; }
+.td-arms { display:flex; align-items:stretch; gap:6px; height:100%; pointer-events:auto; }
+.td-arm { position:relative; flex:none; width:48px; height:100%; display:grid; place-items:center; padding:0 0 4px; box-sizing:border-box; border:1px solid #000; border-radius:5px; cursor:pointer; overflow:hidden; color:color-mix(in srgb, var(--td-text) 80%, transparent);
   background:linear-gradient(180deg, #ffffff12, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
-.td-arm svg { position:relative; width:26px; height:22px; }
+.td-arm svg { position:relative; width:24px; height:20px; }
+.td-arm .td-arm-key { position:absolute; top:2px; left:4px; font-size:9px; font-weight:900; line-height:1; opacity:.72; pointer-events:none; }
 .td-arm::after { content:""; position:absolute; left:6px; right:6px; bottom:3px; height:3px; border-radius:2px; background:var(--arm); opacity:.9; }
-.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 34%, transparent); }
+.td-arm > i { position:absolute; left:0; bottom:0; top:0; background:color-mix(in srgb, var(--arm) 34%, transparent); pointer-events:none; }
 .td-arm.on { color:#0d0906; border-color:color-mix(in srgb, var(--arm) 75%, #fff); background:linear-gradient(180deg, color-mix(in srgb, var(--arm) 42%, #fff), var(--arm) 52%, color-mix(in srgb, var(--arm) 62%, #000)); box-shadow:0 0 12px color-mix(in srgb, var(--arm) 58%, transparent), inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000; }
 .td-arm.on::after { background:#0d0906; opacity:.45; }
 .td-arm:active { transform:translateY(1px); }
 .td-arm.coach { color:var(--arm); border-color:var(--arm); box-shadow:0 0 0 2px var(--arm), 0 0 12px 3px var(--arm); }
-.td-hud[data-compact=true] .td-arm { width:36px; height:28px; padding-bottom:4px; } .td-hud[data-compact=true] .td-arm svg { width:22px; height:18px; }
-.td-hud:not([data-column=true]) .td-current { padding:8px 14px; gap:3px 12px; }
-.td-hud:not([data-column=true]) .td-brood b { font-size:clamp(15px,2vw,20px); line-height:1.1; }
-.td-hud:not([data-column=true]) .td-current small { margin-top:1px; font-size:11px; }
-.td-hud:not([data-column=true]) .td-arms { margin-top:4px; }
-.td-hud:not([data-column=true]) .td-arm { width:38px; height:28px; padding-bottom:4px; }
-.td-hud:not([data-column=true]) .td-arm svg { width:22px; height:18px; }
-.td-hud:not([data-column=true]) .td-guide { gap:2px; }
-.td-next { grid-area:next; min-width:0; justify-self:end; }
-.td-tier { grid-area:tier; min-width:0; display:flex; flex-direction:column; gap:6px; pointer-events:auto; --v:var(--td-text); }
-.td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
-.td-hud:not([data-narrow=true]):not([data-column=true]) .td-tier { width:min(320px, 42vw); }
-.td-tier-head { display:flex; align-items:center; gap:8px; min-width:0; }
-.td-tier-name { --shift:0; display:inline-block; transform:scale(calc(1 + .28 * var(--shift))); text-shadow:0 0 calc(14px * var(--shift)) var(--td-brassHi, #ffd24a); }
-.td-perf { display:block; margin-top:6px; opacity:.7; font-size:12px; font-variant-numeric:tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .td-tier-name { transform:none; } }
-.td-tier-foot { display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0; }
-.td-tier-foot > span { flex:none; font-size:14px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--v); }
-.td-tier-head > .td-key { width:36px; height:30px; font-size:20px; }
-.td-hud[data-column=true] .td-ladder { height:30px; }
-.td-hud:not([data-column=true]) .td-tier { gap:4px; }
-.td-hud:not([data-column=true]) .td-tier-head > .td-key { width:32px; height:24px; font-size:17px; }
-.td-hud:not([data-column=true]) .td-ladder { height:20px; }
-.td-hud:not([data-column=true]) .td-tier-foot { line-height:1.1; } .td-hud:not([data-column=true]) .td-verdict { font-size:13px; } .td-hud:not([data-column=true]) .td-tier-foot > span { font-size:12px; }
-.td-tier-name { flex:1 1 auto; text-align:center; font-size:15px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:var(--td-brassHi); }
-.td-hud .td-verdict { flex:1 1 auto; min-width:0; text-align:left; font-size:15px; font-weight:900; color:var(--v); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 2px #000; }
-.td-ladder { position:relative; height:24px; border-radius:2px; background:#0b0806; box-shadow:inset 0 1px 3px #000; margin-bottom:2px; }
-.td-ladder > span { position:absolute; top:3px; bottom:3px; display:grid; place-items:center; box-sizing:border-box; border-left:2px solid #0b0806; font-size:11px; font-weight:800; color:#a8916a; background:linear-gradient(180deg, #2e2418, #1d160f); }
+.td-hud[data-short=true] .td-arm { width:42px; } .td-hud[data-short=true] .td-arm svg { width:20px; height:17px; }
+/* Power & Tier bay */
+.td-metrics { display:flex; align-items:baseline; gap:8px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.td-watts { font-size:16px; font-weight:900; color:var(--td-brassHi); }
+.td-rpm { font-size:12px; font-weight:800; color:var(--dim); }
+.td-rpm.ok { color:#9be27a; }
+.td-tier-meta { display:flex; align-items:baseline; gap:6px; min-width:0; white-space:nowrap; overflow:hidden; }
+.td-tier-name { --shift:0; display:inline-block; font-size:12px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:var(--td-brassHi);
+  transform:scale(calc(1 + .24 * var(--shift))); text-shadow:0 0 calc(14px * var(--shift)) var(--td-brassHi, #ffd24a); }
+.td-hud .td-verdict { font-size:12px; font-weight:900; color:var(--v); text-transform:uppercase; letter-spacing:.04em; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 2px #000; }
+.td-key { flex:none; width:36px; height:100%; display:grid; place-items:center; padding:0 0 2px; border:1px solid #000; border-radius:4px; cursor:pointer; color:var(--td-brass); font:900 20px/1 system-ui, sans-serif;
+  background:linear-gradient(180deg, #ffffff10, transparent 45%), var(--td-plateHi); box-shadow:inset 0 1px 0 #ffdca026, inset 0 -2px 0 #0007, 0 2px 0 #000; touch-action:manipulation; }
+.td-hud[data-short=true] .td-key { width:32px; font-size:18px; }
+.td-key:active { transform:translateY(1px); box-shadow:inset 0 2px 4px #000; }
+.td-key.cue { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 50%, var(--td-brassLo)); box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 12px #e8b24a99; animation:td-cue 1.2s ease-in-out infinite; }
+@keyframes td-cue { 50% { box-shadow:inset 0 1px 0 #fff8, inset 0 -2px 0 #0005, 0 2px 0 #000, 0 0 18px 2px #ffdb8ecc; } }
+.td-ladder { position:relative; flex:1 1 auto; height:100%; border-radius:4px; background:#0b0806; border:1px solid #000; box-shadow:inset 0 1px 3px #000; box-sizing:border-box; }
+.td-ladder > span { position:absolute; top:3px; bottom:3px; display:grid; place-items:center; box-sizing:border-box; border-left:2px solid #0b0806; font-size:12px; font-weight:800; color:#a8916a; background:linear-gradient(180deg, #2e2418, #1d160f); }
 .td-ladder > span.on { color:var(--td-ink); background:linear-gradient(180deg, var(--td-brassHi), var(--td-brass) 55%, var(--td-brassLo)); box-shadow:0 0 10px #e8b24a66; z-index:1; }
 .td-ladder > span.call:not(.on) { outline:2px solid var(--td-copper); outline-offset:-2px; color:#e59a62; }
-.td-ladder > .td-needle { position:absolute; top:-4px; bottom:-4px; width:3px; margin-left:-1.5px; z-index:2; background:var(--v); box-shadow:0 0 0 1px #000, 0 0 8px var(--v); border-radius:1px; }
-.td-guide { grid-area:guide; min-width:0; display:flex; flex-direction:column; gap:4px; }
-.td-hud .td-gain b { color:var(--td-text); font-weight:700; }
-.td-hud .td-gain { margin:0; font-size:12px; color:var(--td-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.td-charge { position:relative; height:16px; border-radius:2px; background:#240e1f; box-shadow:inset 0 1px 3px #000; overflow:hidden; }
+.td-ladder > .td-needle { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1.5px; z-index:2; background:var(--v); box-shadow:0 0 0 1px #000, 0 0 8px var(--v); border-radius:1px; }
+/* Standalone exported helpers (tierHtml / guideHtml) keep clean styling for tests & cards */
+.td-tier { display:flex; flex-direction:column; gap:6px; --v:var(--td-text); }
+.td-tier.under { --v:#ff9a6c; } .td-tier.on { --v:#9be27a; } .td-tier.over { --v:var(--td-brassHi); } .td-tier.mount { --v:var(--td-dim); }
+.td-tier-head { display:flex; align-items:center; gap:8px; }
+.td-tier-foot { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.td-guide { display:flex; flex-direction:column; gap:4px; }
+.td-gain { margin:0; font-size:12px; color:var(--td-dim); }
+.td-charge { position:relative; height:16px; border-radius:2px; background:#240e1f; overflow:hidden; }
 .td-charge > i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(180deg, #ffa4e4, #d34ab6); }
-.td-charge.ready > i { box-shadow:0 0 10px #ffa4e4; animation:td-charge-pulse 0.9s ease-in-out infinite alternate; }
-@keyframes td-charge-pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
-.td-hud:not([data-column=true]) .td-charge { height:6px; } .td-hud:not([data-column=true]) .td-charge > span { display:none; }
-.td-charge > span { position:relative; display:block; padding-left:6px; font-size:10px; line-height:16px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#ffd6f4; text-shadow:0 1px 2px #000; }
-.td-next { color:var(--dim); font-size:15px; text-align:right; }
-.td-next > .td-radar { width:min(260px, 100%); margin-left:auto; text-align:left; }
-.td-next > span { display:block; }
-.td-hud .td-current.incoming { padding:8px 16px; }
-.td-current.incoming .td-brood b { font-size:26px; line-height:1.05; }
-.td-count { display:block; color:var(--brood); font-size:28px; font-weight:900; font-variant-numeric:tabular-nums; line-height:1; }
-.td-event { display:flex; flex-direction:column; justify-content:center; gap:8px; text-align:center; text-shadow:0 2px 4px var(--bg); overflow:auto; }
-.td-event b { font-size:clamp(24px,3.4vw,38px); color:var(--neon); text-transform:uppercase; }
-.td-event span { font-size:18px; }
+.td-charge.ready > i { box-shadow:0 0 10px #ffa4e4; }
+.td-perf { display:block; margin-top:6px; opacity:.7; font-size:12px; font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .td-tier-name { transform:none; } }
+/* Radar bay: locked to the exact same 2-row head+track geometry as weapons and power ladder */
+.td-next { display:contents; }
+.td-bay-radar .td-radar.h { display:grid; grid-template-rows:var(--row-head) var(--row-track); row-gap:var(--row-gap); column-gap:0; height:100%; }
+.td-bay-radar .td-radar.h .td-radar-head { height:var(--row-head); align-items:center; }
+.td-bay-radar .td-radar.h .td-radar-head small { font-size:10px; }
+.td-bay-radar .td-radar.h .td-radar-head b { font-size:11px; }
+.td-bay-radar .td-radar.h .td-radar-well { height:var(--row-track); box-sizing:border-box; }
+.td-countdown-well { flex:1; height:100%; display:flex; align-items:center; justify-content:center; gap:8px; border-radius:4px; border:1px solid #000;
+  background:radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--brood) 22%, #14100c), #0b0806); box-shadow:inset 0 2px 6px #000, inset 0 0 0 1px #e8b24a28; }
+.td-count { color:var(--brood); font-size:20px; font-weight:900; font-variant-numeric:tabular-nums; line-height:1; }
+.td-event { display:flex; flex-direction:column; justify-content:center; gap:6px; text-align:center; text-shadow:0 2px 6px #000; overflow:auto; }
+.td-event b { font-size:clamp(22px,3.2vw,34px); color:var(--neon); text-transform:uppercase; }
+.td-event span { font-size:16px; }
+/* Narrow portrait (<680px): clean 2-row cockpit (weapons + radar aligned on top, power ladder full-width below) */
+.td-hud[data-column=false] .td-current { --row-head:16px; --row-track:32px; --row-gap:4px;
+  grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto auto; row-gap:6px; padding:7px 10px!important; }
+.td-hud[data-column=false] .td-bay-arms { padding-right:10px; border-right:1px solid rgba(232,178,74,.24); }
+.td-hud[data-column=false] .td-bay-radar { padding-left:10px; }
+.td-hud[data-column=false] .td-bay-power { grid-column:1 / -1; grid-row:2; padding:6px 0 0; border-right:0; border-top:1px solid rgba(232,178,74,.22); }
+.td-hud[data-column=false] .td-arm { width:40px; } .td-hud[data-column=false] .td-arm svg { width:20px; height:17px; }
+.td-hud[data-column=false] .td-watts { font-size:14px; } .td-hud[data-column=false] .td-key { width:32px; font-size:17px; }
+.td-hud[data-narrow=true] .td-hp .bar, .td-hud[data-narrow=true] .td-scrap small { display:none; } .td-hud[data-narrow=true] .td-status { gap:6px; padding:0 8px!important; }
+.td-hud[data-narrow=true] .td-stat b { font-size:13px; }
+.td-hud[data-narrow=true] .td-ride { gap:5px; padding:0 7px!important; }
+.td-hud[data-narrow=true] .td-ride-vals { gap:6px; }
+.td-hud[data-narrow=true] .td-hr, .td-hud[data-narrow=true] .td-time { font-size:12px; }
 .td-objective { display:flex; flex-direction:column; gap:8px; overflow:auto; pointer-events:auto; overscroll-behavior:contain; padding:8px 12px!important; }
 .td-objective-main { flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; gap:6px; min-height:0; }
 .td-objective h3 { margin:0; color:var(--neon); font-size:21px; line-height:1.1; font-style:italic; text-transform:uppercase; }
@@ -122,6 +155,7 @@ const CSS = `
   background:linear-gradient(0deg, #ff9a3c22 0%, #e8b24a0a 18%, transparent 32%), repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 3px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%);
   border:1px solid #000; border-radius:3px; box-shadow:inset 0 2px 7px #000, inset 0 0 0 1px #e8b24a2b; }
 .td-radar.h { gap:2px; }
+.td-bay-radar .td-radar.h { row-gap:var(--row-gap); column-gap:0; }
 .td-radar.h .td-radar-well { height:24px;
   background:linear-gradient(90deg, #ff9a3c28 0%, #e8b24a0c 18%, transparent 34%), repeating-linear-gradient(90deg, #ffffff05 0 1px, transparent 1px 4px), radial-gradient(ellipse at 50% 50%, #15120e, #090705 90%); }
 .td-radar.v .td-radar-well { height:clamp(80px, 13.5vh, 114px); flex:0 0 auto; }
@@ -288,54 +322,14 @@ const CSS = `
 .td-tile.next:not(.selected) { border-color:#ffd24a; }
 .td-tile.locked .td-map { opacity:.65; filter:saturate(.65); }
 .td-tile.locked i { color:var(--dim); }
-.td-hud[data-narrow=true] .td-stat small { display:block; margin:0; font-size:10px; letter-spacing:0; }
-.td-hud[data-narrow=true] .td-status { gap:12px; }
-.td-hud[data-narrow=true] .panel { padding:8px 12px; }
-.td-hud[data-narrow=true] .td-current { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brood next" "tier tier" "guide guide"; align-content:center; gap:5px 10px; }
-.td-hud[data-narrow=true] .td-current .td-brood b { font-size:18px; }
-.td-hud[data-narrow=true] .td-next { font-size:13px; }
-.td-hud[data-narrow=true] .td-count { font-size:22px; }
-.td-hud[data-column=true] .td-status { grid-template-columns:1fr; gap:8px; align-content:center; }
-.td-hud[data-column=true] .td-scrap { text-align:left; }
-.td-hud[data-column=true] .td-current { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brood next" "tier tier" "guide guide" "detail detail"; align-content:center; gap:6px 10px; }
-.td-hud[data-column=true] .td-current.has-radar { padding:7px 12px; gap:4px 8px; }
-.td-hud[data-column=true] .td-current.has-radar .td-brood { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 8px; }
-.td-hud[data-column=true] .td-current.has-radar .td-brood b { font-size:17px; line-height:1.05; }
-.td-hud[data-column=true] .td-current.has-radar .td-brood small { margin:0; font-size:10px; letter-spacing:.05em; }
-.td-hud[data-column=true] .td-current.has-radar .td-arms { flex:1 0 100%; margin-top:3px; }
-.td-hud[data-column=true] .td-current.has-radar .td-arm { width:38px; height:28px; padding-bottom:4px; }
-.td-hud[data-column=true] .td-current.has-radar .td-arm svg { width:22px; height:18px; }
-.td-hud[data-column=true] .td-current.has-radar .td-tier { gap:3px; }
-.td-hud[data-column=true] .td-current.has-radar .td-tier-head > .td-key { width:30px; height:24px; font-size:17px; }
-.td-hud[data-column=true] .td-current.has-radar .td-ladder { height:20px; }
-.td-hud[data-column=true] .td-current.has-radar .td-verdict { font-size:13px; }
-.td-hud[data-column=true] .td-current.has-radar .td-tier-foot > span { font-size:12px; }
-.td-hud[data-column=true] .td-current.has-radar .td-guide { gap:2px; }
-.td-hud[data-column=true] .td-current.has-radar .td-radar.h .td-radar-well { height:22px; }
-.td-hud[data-column=true] .td-next { display:contents; }
-.td-hud[data-column=true] .td-next > strong { grid-area:next; justify-self:end; }
-.td-hud[data-column=true] .td-next > small, .td-hud[data-column=true] .td-next > span, .td-hud[data-column=true] .td-next > .td-radar { grid-area:detail; margin:0; text-align:left; font-size:13px; width:100%; }
-.td-hud[data-column=true] .td-next > small { font-size:11px; }
-.td-hud[data-column=true] .td-current .td-brood b { font-size:21px; line-height:1.1; }
-.td-hud[data-column=true] .td-stat b { font-size:22px; }
-.td-hud[data-compact=true] .td-status, .td-hud[data-compact=true] .td-current { overflow:auto; pointer-events:auto; overscroll-behavior:contain; padding:6px 10px; }
-.td-hud[data-compact=true] .td-status { grid-template-columns:1fr auto; gap:4px 8px; }
-.td-hud[data-compact=true] .td-status > :first-child { grid-column:1 / -1; }
-.td-hud[data-compact=true] .td-stat b { font-size:18px; }
-.td-hud[data-compact=true] .td-stat small, .td-hud[data-compact=true] .td-current small { font-size:10px; letter-spacing:0; }
-.td-hud[data-compact=true] .td-stat small { margin-left:4px; }
-.td-hud[data-compact=true] .td-current { gap:4px 8px; }
-.td-hud[data-compact=true] .td-tier-read { display:none; }
-.td-hud[data-compact=true] .td-current .td-brood b { font-size:16px; }
-.td-hud[data-compact=true] .td-current .td-count { font-size:24px; }
 `;
 
 const color = (e: Element) => `var(--td-${e})`;
 
 type ScopeSize = { w: number; h: number };
 /** The scope's inner size in CSS px when the HUD hasn't measured it yet (and in tests). */
-export const SCOPE_DEFAULT: Record<'h' | 'v', ScopeSize> = { v: { w: 220, h: 94 }, h: { w: 260, h: 20 } };
-const BLIP_MAX = { v: 17, h: 12 }, BOSS_SIZE = { v: 22, h: 15 };
+export const SCOPE_DEFAULT: Record<'h' | 'v', ScopeSize> = { v: { w: 220, h: 94 }, h: { w: 260, h: 32 } };
+const BLIP_MAX = { v: 17, h: 13 }, BOSS_SIZE = { v: 22, h: 16 };
 export interface PlacedBlip { blip: RadarBlip; p: number; x: number; k: number }
 /**
  * Lays the radar's blips out: `p` (0 = in reach, 1 = the far edge) comes from the arrival time and never moves;
@@ -427,12 +421,13 @@ const ARM: Record<Weapon, { brood: Element; icon: string }> = {
   // Twin-rail accelerator: breech + coiled parallel rails + piercing high-velocity bolt
   rail: { brood: 'purple', icon: '<path d="M2 5.4h3.6v11.2H2z"/><rect x="6.2" y="5" width="10.4" height="2" rx=".6"/><rect x="6.2" y="15" width="10.4" height="2" rx=".6"/><rect x="8.4" y="4" width="1.5" height="3.4" rx=".5"/><rect x="12.2" y="4" width="1.5" height="3.4" rx=".5"/><rect x="8.4" y="14.6" width="1.5" height="3.4" rx=".5"/><rect x="12.2" y="14.6" width="1.5" height="3.4" rx=".5"/><path d="M6.2 10h11l-.8-2.1 5.6 3.1-5.6 3.1.8-2.1h-11z"/>' },
 };
+const ARM_KEY: Record<Weapon, string> = { gatling: 'Y', flame: 'Z', rail: 'B' };
 /** the weapon icons: tap one to mount it (the mounted one lit, a mount in progress filling; `coach`: the counter the shell's Coach points at) */
 export function armsHtml(s: TdSnapshot, coach: Weapon | null = null): string {
   return `<div class="td-arms" role="group" aria-label="Weapons">${WEAPONS.map((w) => {
-    const on = s.weapon === w, mounting = on && s.swapLeft > 0, fill = mounting ? 1 - s.swapLeft / Math.max(1e-3, s.swapS) : 0;
+    const on = s.weapon === w, mounting = on && s.swapLeft > 0, fill = mounting ? 1 - s.swapLeft / Math.max(1e-3, s.swapS) : (w === 'rail' && on && s.railProgress < 1 ? s.railProgress : 0);
     return `<button class="td-arm${on && !mounting ? ' on' : ''}${coach === w && !on ? ' coach' : ''}" style="--arm:${color(ARM[w].brood)}" data-command="weapon" data-weapon="${w}" aria-pressed="${on}" aria-label="${WEAPON_NAME[w]}, strong vs ${ELEMENT_NAME[ARM[w].brood]}${mounting ? ', mounting' : ''}">`
-      + `${mounting ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
+      + `${fill > 0.01 ? `<i style="width:${(fill * 100).toFixed(0)}%"></i>` : ''}<span class="td-arm-key" aria-hidden="true">${ARM_KEY[w]}</span><svg viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">${ARM[w].icon}</svg></button>`;
   }).join('')}</div>`;
 }
 /** `shiftK`: 1 right after a shift, easing to 0 (the tier name flashes and pops so the shift reads before the trainer eases) */
@@ -484,6 +479,7 @@ export function bossBarHtml(b: NonNullable<TdSnapshot['boss']>): string {
 export class TdHud {
   readonly root = document.createElement('div');
   private status = this.box('td-status panel');
+  private ride = this.box('td-ride panel');
   private current = this.box('td-current panel');
   private event = this.box('td-event');
   private bossBar = this.box('td-bossbar');
@@ -503,14 +499,19 @@ export class TdHud {
     this.root.className = 'td-hud';
     const style = document.createElement('style'); style.textContent = CSS + THEME_CSS; this.root.append(style);
     this.root.addEventListener('pointerdown', this.onSwipeStart);
-    // weapons mount on the press (the card redraws often; a click could land on a replaced button)
+    // live-HUD buttons act on press (watts/clock redraw often; a click could land on a replaced node)
+    const fireLive = (b: HTMLElement) => {
+      const cmd = b.dataset.command;
+      if (cmd === 'weapon') this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch });
+      else if (cmd === 'tier') this.send?.({ type: Number(b.dataset.step) > 0 ? 'tierUp' : 'tierDown' });
+    };
     this.root.addEventListener('pointerdown', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
-      if (b) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"], [data-command="tier"]');
+      if (b) { e.preventDefault(); fireLive(b); }
     });
     this.root.addEventListener('keydown', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"]');
-      if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.send?.({ type: 'weapon', weapon: b.dataset.weapon, epoch: this.epoch }); }
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-command="weapon"], [data-command="tier"]');
+      if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fireLive(b); }
     });
     this.root.addEventListener('pointerup', this.onSwipeEnd);
     this.root.addEventListener('pointercancel', () => { this.swipe = null; });
@@ -531,7 +532,6 @@ export class TdHud {
       if (button.dataset.command === 'levelTile') this.send?.({ type: 'levelTile', index });
       if (button.dataset.command === 'levelStart') this.send?.({ type: 'levelStart' });
       if (button.dataset.command === 'levelBack') this.send?.({ type: 'levelBack' });
-      if (button.dataset.command === 'tier') this.send?.({ type: Number(button.dataset.step) > 0 ? 'tierUp' : 'tierDown' });
     });
   }
 
@@ -580,9 +580,10 @@ export class TdHud {
     this.root.dataset.narrow = String(W < NARROW_W);
     this.root.dataset.wide = String(L.field.turned);
     this.root.dataset.column = String(L.column);
-    this.root.dataset.compact = String(L.column && L.UH < 360);
+    this.root.dataset.short = String(L.short);
+    this.root.dataset.compact = String(L.short);
     this.root.dataset.objectiveCompact = String(!!L.objective && L.objective.h < 280);
-    for (const [el, box] of [[this.status, L.status], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menuStage, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
+    for (const [el, box] of [[this.status, L.status], [this.ride, L.ride], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menuStage, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
     if (L.objective) this.place(this.objective, L.objective);
   }
   render(s: TdSnapshot, L: TdLayout, W: number, loading: LoadingView | null = null, extras: HudExtras = {}) {
@@ -603,20 +604,49 @@ export class TdHud {
     }
     const run = s.phase === 'run' && !loading, bd = s.brood;
     this.epoch = s.inputEpoch;
-    for (const el of [this.status, this.current]) el.hidden = !run;
+    for (const el of [this.status, this.ride, this.current]) el.hidden = !run;
     const pct = (n: number) => `${Math.max(0, Math.min(100, n * 100))}%`;
-    const f = s.flow, segK = f ? 1 - f.leftS / Math.max(1, f.leftS + s.waveElapsed) : 0;
-    this.html(this.status, `<div class="td-stat"><b>${f && f.stage !== 'warm-up' ? `ROUND ${f.set}${f.sets ? `<small>/${f.sets}</small>` : ''}` : 'WARM-UP'}</b><small>${s.lull > 0 ? `Starts in ${Math.ceil(s.lull)}s` : f ? `${f.stage === 'warm-up' ? '' : `${STAGE_NAME[f.stage]} · `}${Math.ceil(f.leftS)}s` : ''}</small><div class="bar"><i style="width:${pct(segK)}"></i></div></div><div class="td-stat td-hp ${s.baseHp / s.baseMaxHp < .25 ? 'low' : ''}"><b>${Math.ceil(s.baseHp)}<small>/ ${s.baseMaxHp} BASE</small></b><div class="bar"><i style="width:${pct(s.baseHp / s.baseMaxHp)}"></i></div></div><div class="td-stat td-scrap"><b>${s.scrap}</b><small>Scrap</small></div>`);
+    const f = s.flow;
+    const roundLbl = f && f.stage !== 'warm-up' ? `ROUND ${f.set}${f.sets ? `<small>/${f.sets}</small>` : ''}` : 'WARM-UP';
+    const roundSub = s.lull > 0 ? `${Math.ceil(s.lull)}s` : f ? `${Math.ceil(f.leftS)}s` : '';
+    this.html(this.status,
+      `<div class="td-stat"><b>${roundLbl}</b>${roundSub ? `<small>${roundSub}</small>` : ''}</div>`
+      + `<i class="td-div" aria-hidden="true"></i>`
+      + `<div class="td-stat td-hp ${s.baseHp / s.baseMaxHp < .25 ? 'low' : ''}"><b>${Math.ceil(s.baseHp)}</b><div class="bar"><i style="width:${pct(s.baseHp / s.baseMaxHp)}"></i></div></div>`
+      + `<i class="td-div" aria-hidden="true"></i>`
+      + `<div class="td-stat td-scrap"><b>${s.scrap}</b><small>Scrap</small></div>`);
+    const bk = extras.bike ?? { watts: watts(s, s.power.nowFtp), rpm: Math.round(s.power.cadence), hr: null, elapsedS: s.t };
+    const hrHtml = bk.hr != null && bk.hr > 0 ? `<span class="td-hr" aria-label="Heart rate ${Math.round(bk.hr)} bpm">${Math.round(bk.hr)}<small>♥</small></span><i class="td-div" aria-hidden="true"></i>` : '';
+    this.html(this.ride, `<div class="td-ride-vals">${hrHtml}<span class="td-time" aria-label="Ride time">${mmss(Math.max(0, bk.elapsedS))}</span></div>`);
+
     this.current.style.setProperty('--brood', color(bd.color));
     const incoming = bd.countdownS > 0;
     this.current.classList.toggle('incoming', incoming);
-    this.current.classList.toggle('has-radar', !incoming && !L.objective);
-    // The radar sits here (portrait, phones); the landscape column shows it upright in the objective card instead.
-    const forecast = incoming
-      ? `<strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>${esc(flowLabel(s))} · get ready</small>`
-      : L.objective ? '' : radarHtml(s, 'h', this.scope.h, this.coachWeapon);
     const counters = ELEMENT_NAME[WEAPON_ELEMENT[s.weapon]];
-    this.html(this.current, `<div class="td-brood"><b>${WEAPON_NAME[s.weapon]}</b><small>strong vs ${counters}</small>${run ? armsHtml(s, this.coachWeapon) : ''}</div>${run ? tierHtml(s, extras.shiftK ?? 0) + guideHtml(s, !!L.column) : ''}<div class="td-next">${forecast}</div>`);
+    const wSub = s.weapon === 'rail'
+      ? (s.railProgress >= 1 ? '<small class="ready">Pulse ready</small>' : `<small>Charge ${Math.floor(s.railProgress * 100)}%</small>`)
+      : `<small>vs ${counters}</small>`;
+    const r = s.power.rated, cap = s.power.cap, call = s.suggestedTier, v = powerVerdict(s);
+    const lo = r[0], hi = r[r.length - 1] * cap, span = hi - lo;
+    const pPct = (ftp: number) => `${(Math.min(1, Math.max(0, (ftp - lo) / span)) * 100).toFixed(1)}%`;
+    const blocks = r.map((rated, i) => {
+      const t = i + 1, end = i + 1 < r.length ? r[i + 1] : hi;
+      const cls = `${t === s.tier ? 'on' : ''}${t === call ? ' call' : ''}`.trim();
+      return `<span${cls ? ` class="${cls}"` : ''} style="left:${pPct(rated)};width:calc(${pPct(end)} - ${pPct(rated)})">${roman(t)}</span>`;
+    }).join('');
+    const tKey = (step: -1 | 1) => `<button class="td-key${(step > 0 ? call > s.tier : call < s.tier) ? ' cue' : ''}" data-command="tier" data-step="${step}" aria-label="Tier ${step > 0 ? 'up' : 'down'}">${step > 0 ? '+' : '−'}</button>`;
+    const rpmOk = bk.rpm >= Math.max(50, s.power.refRpm - 10) && bk.rpm <= s.power.refRpm + 20;
+    const shiftK = extras.shiftK ?? 0;
+    const radarBay = incoming
+      ? `<div class="td-bay td-bay-radar"><div class="td-bay-head"><small>Next wave</small><b>${esc(flowLabel(s))}</b></div><div class="td-bay-track"><div class="td-countdown-well"><strong class="td-count">${Math.ceil(bd.countdownS)}s</strong><small>get ready</small></div></div></div>`
+      : `<div class="td-bay td-bay-radar"><div class="td-next">${radarHtml(s, 'h', this.scope.h, this.coachWeapon)}</div></div>`;
+    this.html(this.current,
+      `<div class="td-bay td-bay-arms"><div class="td-brood"><div class="td-bay-head"><b>${WEAPON_NAME[s.weapon]}</b>${wSub}</div><div class="td-bay-track">${run ? armsHtml(s, this.coachWeapon) : ''}</div></div></div>`
+      + `<div class="td-bay td-bay-power" data-verdict="${v.cls}" aria-label="Tier ${roman(s.tier)} of ${s.tierCount}: ${v.word}">`
+      + `<div class="td-bay-head"><span class="td-metrics"><strong class="td-watts">${Math.round(bk.watts)} W</strong><span class="td-rpm${rpmOk ? ' ok' : ''}">${Math.round(bk.rpm)} rpm</span></span>`
+      + `<span class="td-tier-meta"><b class="td-tier-name"${shiftK > 0.01 ? ` style="--shift:${shiftK.toFixed(2)}"` : ''}>Tier ${roman(s.tier)}</b><small aria-hidden="true">·</small><strong class="td-verdict">${esc(v.word)}</strong></span></div>`
+      + `<div class="td-bay-track">${tKey(-1)}<div class="td-ladder" role="meter" aria-label="Your watts on the tier ladder" aria-valuemin="${watts(s, lo)}" aria-valuemax="${watts(s, hi)}" aria-valuenow="${watts(s, s.power.nowFtp)}">${blocks}<b class="td-needle" style="left:${pPct(s.power.nowFtp)}"></b></div>${tKey(1)}</div></div>`
+      + radarBay);
     const boss = s.boss, bn = s.banner;
     let headline = '', sub = '';
     if (boss) {

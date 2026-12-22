@@ -8,6 +8,12 @@ export const module: GameModule = {
   id: 'towerdefense',
   accent: '#00f0ff',
   title: 'Dynamo Defense',
+  // Unified bottom cockpit shows live watts, cadence, tier ladder, weapon buttons and radar;
+  // minimal chrome drops the shell's bottom bar and keeps one brass corner Menu button + Coach captions.
+  chrome: {
+    hud: 'minimal',
+    menu: { background: '#201a13ee', color: '#ffdb8e', ink: '#6e5130', label: '', radius: 5 },
+  },
   liveCheckpoint: 'in the Garage, between runs',
   blurb: 'Your pedaling powers the base. Shift tiers to set the effort, swap weapons to match the aliens on the radar, build towers, and sprint for Overdrive.',
   progressLine,

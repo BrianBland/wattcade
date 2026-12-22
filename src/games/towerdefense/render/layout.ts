@@ -7,105 +7,96 @@ import { fieldRect, toScreen, type FieldView } from './fieldView';
 export interface Box { x: number; y: number; w: number; h: number }
 export interface TdLayout {
   UH: number; wide: boolean; u: number;
-  /** Landscape status stays at upper left, with brood/forecast above the controls at lower left. */
+  /** Compact single-height cockpit mode (false on narrow phone portrait where cockpit stacks into two rows). */
   column: boolean;
+  /** Short viewport (phone landscape) where cockpit and top pills tighten slightly. */
+  short: boolean;
   field: FieldView;
-  /** The HUD-clear play box the field sits in (the 3D view fills it). */
+  /** The HUD-clear play box the field sits in (the 3D camera fits the whole map inside it). */
   area: Box;
-  status: Box; current: Box; workshop: Box; brood: Box; garage: Box;
-  /** Persistent landscape objective/crew card; compact screens keep the transient field announcements. */
+  /** Top-left floating status pill (round, base HP, scrap). */
+  status: Box;
+  /** Top-right floating ride telemetry & pause/menu pill (HR, ride time, Menu). */
+  ride: Box;
+  /** Bottom floating unified brass cockpit (weapons, watts/RPM + tier ladder, enemy radar). */
+  current: Box;
+  workshop: Box; brood: Box; garage: Box;
+  /** Kept null in the unified cockpit layout (announcements use transient field banners & boss bar). */
   objective: Box | null;
-  /** Standalone renderer fallback only; the shell supplies controls in normal play. */
+  /** Legacy fallback dock boxes kept populated inside UH for layout contract compatibility. */
   dock: { construct: Box; workshop: Box; actions: Box[] };
   banner: { x: number; y: number; w: number };
-  /** The boss health bar: full width along the top of the field area. */
+  /** The boss health bar: nestled between the top pills on wide screens, or along the top of the field area. */
   bossBar: Box;
 }
 /** World units of hive kept visible beyond the spawn edge in landscape, so the enemy side reads. */
 export const HIVE_SHOW = 20;
 
-export function layout(W: number, H: number, inset: number | Insets, hudControls = false, level: TdLevel = LEVEL_0): TdLayout {
+export function layout(W: number, H: number, inset: number | Insets, _hudControls = false, level: TdLevel = LEVEL_0): TdLayout {
   const shape = typeof inset === 'number' ? undefined : inset.occlusions;
   // The reserved CSS envelope is intentionally conservative. Only shaped renderers use actual coverage.
   const insetB = shape ? Math.max(0, ...shape.map(b => H - b.y)) : typeof inset === 'number' ? inset : inset.bottom;
   const UH = Math.max(0, H - Math.max(0, insetB));
   const u = Math.max(0.7, Math.min(1.5, Math.min(W, UH) / 640));
-  const pad = Math.min(12, W / 30, UH / 30);
-  const wide = W >= 760 && W > UH;
-  const column = wide && UH >= 200;
-  const short = UH < 400;
-  const gap = 6, actionH = Math.min(62, Math.max(44, UH * 0.1)), buildH = 44;
-  const dockTop = UH - pad - actionH - gap - buildH;
-  const workshopW = Math.min(140, W * 0.3), buildW = W - 2 * pad - gap - workshopW;
-  const aw = (W - 2 * pad - 2 * gap) / 3;
-  const dock = {
-    construct: { x: pad, y: dockTop, w: buildW, h: buildH },
-    workshop: { x: pad + buildW + gap, y: dockTop, w: workshopW, h: buildH },
-    actions: [0, 1, 2].map(i => ({ x: pad + i * (aw + gap), y: dockTop + buildH + gap, w: aw, h: actionH })),
+  const pad = Math.round(Math.min(10, W / 40, UH / 40));
+  const wide = W >= 700 && W > UH;
+  const short = UH < 460;
+  // Unified horizontal cockpit on tablets, desktops and phone landscape; 2-row stacked cockpit on narrow phone portrait.
+  const column = W >= 680;
+  const topH = short ? 36 : 44;
+  // Reserve top-right corner space for the shell's minimal-chrome Menu button (55×44 + pad gap).
+  const menuClear = 65;
+  const rideW = Math.round(Math.min(W < 560 ? 104 : 132, Math.max(88, (W - 3 * pad - menuClear) * 0.34)));
+  const statusW = Math.round(Math.min(360, Math.max(120, W - 3 * pad - menuClear - rideW)));
+  const status: Box = { x: pad, y: pad, w: statusW, h: topH };
+  const ride: Box = { x: Math.max(status.x + status.w + pad, W - pad - menuClear - rideW), y: pad, w: rideW, h: topH };
+
+  // Bottom floating unified brass cockpit (strictly aligned 3-bay dock on W>=680, 2-row dock on narrow portrait).
+  const dockW = column ? Math.round(Math.min(1000, Math.max(0, W - 2 * pad))) : Math.max(0, W - 2 * pad);
+  const wantDockH = column ? (short ? 68 : 82) : Math.round(Math.min(136, Math.max(116, UH * 0.2)));
+  const maxDockH = Math.max(44, UH - status.y - status.h - 3 * pad);
+  const dockH = Math.min(wantDockH, maxDockH);
+  const current: Box = {
+    x: column ? Math.round((W - dockW) / 2) : pad,
+    y: Math.max(status.y + status.h + pad, UH - pad - dockH),
+    w: dockW,
+    h: dockH,
   };
-  const bottom = hudControls ? UH : dockTop;
-  let status: Box, current: Box, area: Box;
-  if (column) {
-    // Balance the landscape column between the top status and lower brood/forecast.
-    // The field keeps its full height to the right; short screens naturally close the gap.
-    const colW = Math.round(Math.max(220, Math.min(300, W * 0.24)));
-    status = { x: pad, y: pad, w: colW, h: Math.min(150, (bottom - 3 * pad) * 0.45) };
-    // The weapon card (power guide) grows to 232 px when the objective card above it keeps 250 px for its radar;
-    // when the column is too short for the objective card (so the horizontal radar lives inside current), let current
-    // expand cleanly up to the midpoint so brood + tier + guide + radar never clip or overflow.
-    const freeCol = bottom - 3 * pad - status.h;
-    const withObj = freeCol - pad - 250;
-    const belowMid = Math.max(154, bottom - pad - (UH / 2 + 2));
-    const currentH = withObj >= 154
-      ? Math.min(232, withObj, freeCol)
-      : Math.min(232, belowMid, freeCol);
-    current = { x: pad, y: bottom - pad - currentH, w: colW, h: currentH };
-    area = { x: 2 * pad + colW, y: pad, w: Math.max(0, W - 3 * pad - colW), h: Math.max(0, bottom - 2 * pad) };
-  } else {
-    const statusH = Math.min(short ? 48 : 64, UH * 0.19);
-    const currentH = Math.min(W < 560 ? 174 : 124, UH * 0.28);
-    status = { x: pad, y: pad, w: W - 2 * pad, h: statusH };
-    current = { x: pad, y: status.y + status.h + pad, w: W - 2 * pad, h: currentH };
-    const top = current.y + current.h + pad;
-    area = { x: pad, y: top, w: W - 2 * pad, h: Math.max(0, bottom - pad - top) };
-  }
-  // One uniform scale. Turned: the turret sits at the area's left and some hive shows on the right.
-  // Upright: the turret sits just above the HUD, the spawn edge just under the status rows.
+
+  // Full-width HUD-clear play area between the top pills and the bottom cockpit.
+  const areaTop = status.y + status.h + pad;
+  const areaBot = Math.max(areaTop, current.y - pad);
+  const area: Box = { x: pad, y: areaTop, w: Math.max(0, W - 2 * pad), h: Math.max(0, areaBot - areaTop) };
+
+  // Keep legacy dock geometry cleanly tucked inside current so callers/tests inspecting L.dock stay within bounds.
+  const aw = Math.max(0, (current.w - 12) / 3);
+  const dock = {
+    construct: { x: current.x, y: current.y, w: Math.round(current.w * 0.7), h: Math.min(44, current.h) },
+    workshop: { x: current.x + Math.round(current.w * 0.72), y: current.y, w: Math.round(current.w * 0.28), h: Math.min(44, current.h) },
+    actions: [0, 1, 2].map(i => ({ x: current.x + i * (aw + 6), y: current.y, w: aw, h: Math.min(44, current.h) })),
+  };
+
+  // One uniform scale. Turned: the turret sits at the area's left and the hive shows on the right.
   const turned = wide;
   const k = Math.max(0.01, turned ? Math.min(area.h / FIELD_W, area.w / (FIELD_H + HIVE_SHOW)) : Math.min(area.w / FIELD_W, area.h / FIELD_H));
-  let field: FieldView = turned
-    ? { x: area.x, y: area.y + (area.h - FIELD_W * k) / 2, k, turned }
+  const field: FieldView = turned
+    ? { x: area.x + (area.w - (FIELD_H + HIVE_SHOW) * k) / 2, y: area.y + (area.h - FIELD_W * k) / 2, k, turned }
     : { x: area.x + (area.w - FIELD_W * k) / 2, y: area.y + area.h - FIELD_H * k, k, turned };
-  if (hudControls && shape?.length) {
-    // The end of the road is narrow: the turret fits between the hoods even when the painting's
-    // empty lower corners extend beneath them. Keep the entire walking/flying route and every
-    // build pad clear. Try the largest field first, falling back to the rectangular layout.
-    const extra = Math.max(0, Math.max(...shape.map(b => b.y)) - UH);
-    for (let step = 0; step < 96; step++) {
-      const h = area.h + extra * (1 - step / 96);
-      const scale = Math.max(0.01, turned ? Math.min(h / FIELD_W, area.w / (FIELD_H + HIVE_SHOW)) : Math.min(area.w / FIELD_W, h / FIELD_H));
-      if (scale <= field.k + 0.001) break;
-      const candidate: FieldView = turned
-        ? { x: area.x, y: area.y + (h - FIELD_W * scale) / 2, k: scale, turned }
-        : { x: area.x + (area.w - FIELD_W * scale) / 2, y: area.y + h - FIELD_H * scale, k: scale, turned };
-      if (fieldClearsHud(candidate, shape, level)) { field = candidate; break; }
-    }
-  }
-  // Announcements and menus share the free region over the field, never the status rows or dock.
-  const bw = Math.min(area.w, 520), bh = Math.min(area.h, 280);
+  // Announcements and menus share the free play area, never overlapping the top pills or bottom cockpit.
+  const bw = Math.min(area.w, 520), bh = Math.min(area.h, 240);
   const brood = { x: area.x + (area.w - bw) / 2, y: area.y + (area.h - bh) / 2, w: bw, h: bh };
   const ww = Math.min(area.w, 480);
   const workshop = { x: area.x + (area.w - ww) / 2, y: area.y, w: ww, h: area.h };
-  // landscape menus spread wider, so the campaign grid and its preview sit side by side
   const gw = Math.min(W - 2 * pad, (field.turned ? 980 : 620) * u);
-  const objectiveH = current.y - status.y - status.h - 2 * pad;
-  const objective = column && objectiveH >= 240
-    ? { x: status.x, y: status.y + status.h + pad, w: status.w, h: objectiveH }
-    : null;
+  const topGap = ride.x - (status.x + status.w) - 2 * pad;
+  const bossW = Math.min(460, topGap);
+  const bossBar: Box = topGap >= 240
+    ? { x: Math.round(status.x + status.w + pad + (topGap - bossW) / 2), y: pad, w: bossW, h: topH }
+    : { x: area.x, y: area.y, w: area.w, h: Math.min(38, Math.max(28, 34 * u)) };
   return {
-    UH, wide, u, column, field, area, status, current, dock, workshop, brood, objective,
+    UH, wide, u, column, short, field, area, status, ride, current, dock, workshop, brood, objective: null,
     banner: { x: area.x + area.w / 2, y: area.y + area.h / 2, w: area.w },
-    bossBar: { x: area.x, y: area.y, w: area.w, h: Math.min(44, Math.max(30, 38 * u)) },
+    bossBar,
     garage: { x: (W - gw) / 2, y: pad, w: gw, h: Math.max(0, UH - 2 * pad) },
   };
 }

@@ -440,13 +440,13 @@ describe('rail', () => {
 });
 
 describe('test-ride HUD fixes', () => {
-  it('weapon chips always carry a fill, so swapping never resizes the shell chip row (which moved the field)', () => {
+  it('weapon controls omit duplicate shell action indicators because the unified cockpit owns weapon status', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 30, press: 'b' }, { t: 30.2, release: 'b' }]), fake: { script: 'z2' }, seed: 3, simOpts: { skipGarage: true, stars: 99 } });
     for (const sec of [20, 31, 40]) {
       s.step(30 * (sec - s.clock.now()));
-      const chips = (s.sim.hud?.().controls ?? []).filter((c) => c.indicator);
-      expect(chips).toHaveLength(3);
-      for (const c of chips) expect(typeof (c.indicator as { fill?: number }).fill, `${c.button} at ${sec}s`).toBe('number');
+      const controls = s.sim.hud?.().controls ?? [];
+      expect(controls.filter((c) => ['y', 'z', 'b'].includes(c.button))).toHaveLength(3);
+      expect(controls.filter((c) => c.indicator)).toHaveLength(0);
     }
     s.sim.dispose?.();
   });

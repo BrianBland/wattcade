@@ -1,6 +1,6 @@
 # Art Lab: iterating on game art with variants
 
-The Art Lab is a dev-only page (`/dev/art-lab.html`) plus a CLI (`npm run art -- …`) for one loop: **make a few
+The Art Lab is a dev-only page (`/dev/art-lab.html`) plus a CLI (`pnpm art …`) for one loop: **make a few
 deliberately different variants → look at them side by side, in the game's light and context → record precise
 feedback → make the next round**, until one variant is ready to ship. It works for 2D (Canvas draws or images) and 3D
 (Three.js objects), on desktop and on a phone, for humans and for agents.
@@ -21,7 +21,7 @@ feedback → make the next round**, until one variant is ready to ship. It works
   paused time, screen size), and **Restore this view** shows exactly what the reviewer saw.
 
 ## Viewer
-`npm run art -- serve`, then open the printed URL (the LAN one on your phone; same Wi-Fi). Away from home, use
+`pnpm art serve`, then open the printed URL (the LAN one on your phone; same Wi-Fi). Away from home, use
 Tailscale (private) rather than a public tunnel: the dev server has no auth and accepts writes.
 - **Grid** (all filtered variants tiled to fit the screen; tap one to focus), **Compare** (wipe slider between any
   two; one camera), **Focus** (one at a time, ‹ › or arrow keys), **Attrs** (axes × variants matrix with votes).
@@ -41,7 +41,7 @@ Tailscale (private) rather than a public tunnel: the dev server has no auth and 
   Cancel discards it.
 
 ## The loop (agents follow this; humans can too)
-1. **Brief.** `npm run art -- new <scope>/<name> --kind 2d|3d --layer object|background|fx|ui`. Write the brief: what
+1. **Brief.** `pnpm art new <scope>/<name> --kind 2d|3d --layer object|background|fx|ui`. Write the brief: what
    it is, where the rider sees it (size on screen or distance, motion, light, what's around it), what it must read
    as, and hard limits (palette, triangle/draw-call budget, texture size, pixel grid). Pick 3–4 axes that matter.
 2. **Round 1 = spread.** 3–5 variants that differ *on purpose* on every axis (not four tweaks of one idea). When you
@@ -51,7 +51,7 @@ Tailscale (private) rather than a public tunnel: the dev server has no auth and 
    scale reference) and, in 3D, copy the renderer's lights into `stage.gameLight`, its tone mapping/exposure into
    `stage.tone`/`stage.exposure`, and its camera into `stage.views` (scaled to the asset). For animated assets, put
    the moments that matter on a shared timeline (`duration`, `markers`) that every variant follows.
-3. **Self-review before asking.** `npm run art -- capture <id> --each --light game,harsh,night --times 1,8 --sheet`
+3. **Self-review before asking.** `pnpm art capture <id> --each --light game,harsh,night --times 1,8 --sheet`
    gives one labelled contact sheet (rows: variants; columns: light × time × size) plus the single shots, under
    `.cache/art-lab/<id>/`. Other flags: `--size phone,tablet,WxH`, `--mode compare --variants r1a,r1c`,
    `--query view=game%20camera` (a named view) or any viewer URL setting. Once feedback exists, capture defaults to
@@ -60,13 +60,13 @@ Tailscale (private) rather than a public tunnel: the dev server has no auth and 
    brief) before asking a human. Captures report page errors; fix them.
 4. **Ask for feedback** with the link and what to judge ("r2b vs r2c under Game and Harsh; does the ink read at
    grid size?"). Don't continue the art until feedback arrives.
-5. **Read it:** `npm run art -- digest <id>` gives how the reviewer looked ("Reviewed as"), verdicts, attribute 👍/👎
+5. **Read it:** `pnpm art digest <id>` gives how the reviewer looked ("Reviewed as"), verdicts, attribute 👍/👎
    (only each vote's final state counts), and every open note with its pinned part, the view in words, and a link
    that restores it. `--all` includes resolved notes; `--json` the raw log.
 6. **Next round = new variants.** Add `r2a`, `r2b`… with `from: 'r1c'` and notes on what changed; add a round brief
    naming the notes it answers. Combine liked attribute values; drop avoided ones; reproduce each note's view to check
    your fix (Harsh light at exposure 1.6, camera from the note). Never restyle an old variant (fix only crashes), so
-   comparisons stay honest. Then `npm run art -- resolve <id> <noteId> "r2b: roughness 0.6, value lifted"` (or
+   comparisons stay honest. Then `pnpm art resolve <id> <noteId> "r2b: roughness 0.6, value lifted"` (or
    `reply` to ask a question). Repeat from 3.
 7. **Converge and ship.** When a variant is ♥ and no notes are open: move its code into the game (render code,
    tunables, assets wired into the build), verify in the real game (dev page / Playwright capture per root AGENTS.md),
@@ -89,12 +89,12 @@ the human the best of two or more rounds.
   current pick (e.g. `latestForest` in `watershed/trees/variants/opus.ts`) and later studies use it in their context.
 - **Anchors:** `anchors: ['watershed/main-cloud']` makes `digest` print that study's winner and 👍/👎 votes as
   "Settled direction to follow", so a prop family follows its hero asset. Show the anchor itself as a context item.
-- **Briefs:** `npm run art -- jam <id> --agents sonnet,terra,neon [--round n] [--count 2] [--phase sketch|review|build]` writes one
+- **Briefs:** `pnpm art jam <id> --agents sonnet,terra,neon [--round n] [--count 2] [--phase sketch|review|build]` writes one
   self-contained brief per agent to `<study>/jam/` (feedback so far, file it owns, ids, self-review with `capture`). The
   orchestrator (an agent with subagent or cross-provider delegation, e.g. T3 Code's `delegate_task`) adds the round's
   brief to the study, starts one child per brief in the shared checkout (studies are gitignored, so not in a worktree),
   waits, then runs the review phase.
-- **Agent reviews are advice:** `npm run art -- vote <id> <variant> love|keep|reject --by <agent>` and
+- **Agent reviews are advice:** `pnpm art vote <id> <variant> love|keep|reject --by <agent>` and
   `note <id> <variant> "<critique>" --by <agent>` are stored apart from the human's verdicts and votes. `digest` lists them
   under "Agent reviews"; the viewer hides who made what and the agents' tallies until **Notes → Show authors**, so the
   human can judge blind.
@@ -155,12 +155,12 @@ To manage Access separately or enable agents:
 Set `ART_LAB_URL` to the HTTPS lab origin. Supply `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` through the agent's secret store. From the repository root:
 
 ```sh
-npm run art:cloud -- list
-npm run art:cloud -- publish watershed/beaver
-npm run art:cloud -- feedback watershed/beaver
-npm run art:cloud -- pull watershed/beaver /tmp/beaver-overlay
+pnpm art:cloud list
+pnpm art:cloud publish watershed/beaver
+pnpm art:cloud feedback watershed/beaver
+pnpm art:cloud pull watershed/beaver /tmp/beaver-overlay
 ```
 
-Open the URL printed by publish on a desktop or phone. Votes, pins and replies are shared with other reviewers. To migrate existing local feedback after publishing its matching art, run `npm run art:cloud -- import-feedback watershed/beaver`. Repeating an import preserves one copy of each entry.
+Open the URL printed by publish on a desktop or phone. Votes, pins and replies are shared with other reviewers. To migrate existing local feedback after publishing its matching art, run `pnpm art:cloud import-feedback watershed/beaver`. Repeating an import preserves one copy of each entry.
 
 Pull writes to a **new directory** and prints the Git base. Copy the overlay, including its hidden `.cache` directory, onto a clean checkout of that base. The overlay contains the editable study, its bundled dependencies, feedback and the parent revision for the next publish. Import media from the study code so Vite can package it. Each individual upload can be up to 64 MiB. If another agent publishes first, the CLI returns HTTP 409. Pull the latest overlay and reconcile the edits before publishing again.

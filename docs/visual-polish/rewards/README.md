@@ -11,6 +11,6 @@ After Summary, show already-earned fixed rewards with an optional Equip action. 
 | Locker | ![Locker desktop](locker-desktop.png) | ![Locker phone](locker-phone.png) |
 
 ## Reproduce
-Start `npm run dev -- --host 127.0.0.1 --port 5199 --strictPort`, then `node scripts/capture-cosmetic-review.mjs --stills` with Chromium at `/usr/bin/chromium`. Omit `--stills` to also capture the independent trail clip (requires ffmpeg). Output defaults to `/tmp/wattcade-rewards`; supply a directory argument to override it. `REVIEW_URL` can target another local server.
+Start `pnpm dev --host 127.0.0.1 --port 5199 --strictPort`, then `node scripts/capture-cosmetic-review.mjs --stills` with Chromium at `/usr/bin/chromium`. Omit `--stills` to also capture the independent trail clip (requires ffmpeg). Output defaults to `/tmp/wattcade-rewards`; supply a directory argument to override it. `REVIEW_URL` can target another local server.
 
-Run `npm test -- src/shell/screens/CosmeticRewards.test.tsx src/shell/components/RiderAvatar.test.tsx src/shell/App.test.tsx`, typecheck and build. Browser captures check both 1200×800 and 390×844 layouts for overflow and JavaScript errors. A physical controller and native iPad/WebKit pass remain next steps.
+Run `pnpm test src/shell/screens/CosmeticRewards.test.tsx src/shell/components/RiderAvatar.test.tsx src/shell/App.test.tsx`, typecheck and build. Browser captures check both 1200×800 and 390×844 layouts for overflow and JavaScript errors. A physical controller and native iPad/WebKit pass remain next steps.

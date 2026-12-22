@@ -33,10 +33,11 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Failing tests from the CI run
         continue-on-error: true
         run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n "ci-metrics-$RUN_ID-$RUN_ATTEMPT" -D .guard

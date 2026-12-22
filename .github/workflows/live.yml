@@ -44,14 +44,16 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           fetch-depth: 300 # checks.ts reads recent reverts from the log
+      - uses: pnpm/action-setup@v4 # version from package.json's packageManager
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - uses: actions/setup-node@v4
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
       - name: Install
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/cache-td-previews
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - name: Build and publish this version
@@ -62,14 +64,14 @@ jobs:
           export LIVE_BASE="https://${ALIAS}-${WORKERS_HOST}/"
           export LIVE_SHA="$GITHUB_SHA" LIVE_MESSAGE="$(git log -1 --format=%s)" LIVE_TIME="$(git log -1 --format=%ct)" LIVE_PREV_FEED=prev-feed.json
           curl -fsS "https://live-${WORKERS_HOST}/live/feed.json" -o prev-feed.json || echo '{"versions":[]}' > prev-feed.json
-          npm run typecheck # a version that doesn't compile never reaches the feed
-          npx vite build
-          npx tsx scripts/live/manifest.ts dist
-          GH_TOKEN="${{ github.token }}" npx tsx scripts/live/checks.ts dist/live/feed.json
-          npx wrangler versions upload --preview-alias "$ALIAS" --message "live ${GITHUB_SHA::8}: ${LIVE_MESSAGE:0:80}"
-          npx wrangler versions upload --preview-alias live --message "live feed at ${GITHUB_SHA::8}"
+          pnpm typecheck # a version that doesn't compile never reaches the feed
+          pnpm exec vite build
+          pnpm exec tsx scripts/live/manifest.ts dist
+          GH_TOKEN="${{ github.token }}" pnpm exec tsx scripts/live/checks.ts dist/live/feed.json
+          pnpm exec wrangler versions upload --preview-alias "$ALIAS" --message "live ${GITHUB_SHA::8}: ${LIVE_MESSAGE:0:80}"
+          pnpm exec wrangler versions upload --preview-alias live --message "live feed at ${GITHUB_SHA::8}"
           echo "::notice title=Live version::${LIVE_BASE}"
           echo "LIVE_BASE=${LIVE_BASE}" >> "$GITHUB_ENV"
       - name: Smoke test (load every game from another origin, as the prod page does)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        run: npx tsx scripts/live/smoke.ts "https://live-${WORKERS_HOST}/live/feed.json" "$LIVE_BASE"
+        run: pnpm exec tsx scripts/live/smoke.ts "https://live-${WORKERS_HOST}/live/feed.json" "$LIVE_BASE"

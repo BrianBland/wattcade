@@ -1,6 +1,6 @@
 // Packs the eight Codex cut-out aliens for the game: downscaled WebP parts + a production manifest per species.
 //   git archive origin/towerdefense-concept-art docs/towerdefense/concept/codex | tar -x -C /tmp/aliensrc
-//   npx tsx scripts/td-pack-aliens.ts /tmp/aliensrc/docs/towerdefense/concept/codex
+//   pnpm tsx scripts/td-pack-aliens.ts /tmp/aliensrc/docs/towerdefense/concept/codex
 // Writes public/td/aliens/<id>/{manifest.json, *.webp}. Needs ImageMagick (`magick`) with WebP.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

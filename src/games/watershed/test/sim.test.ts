@@ -77,7 +77,7 @@ describe('watershed sim', () => {
   });
 });
 
-// The 46-min autopilot achievement ride lives in scenarios.ts ('full ride'), run by `npm run sim:all`.
+// The 46-min autopilot achievement ride lives in scenarios.ts ('full ride'), run by `pnpm sim:all`.
 
 describe('watershed ride length', () => {
   it('makePlan fits every offered length, keeps the story, and 45 is the original plan', () => {

@@ -1,7 +1,7 @@
 // How much does the terrain "reshape" while riding? Steps the ride at 30 fps (waiting for tiles each frame) and reports
 // how many terrain clusters changed level, and how large their cubes were on screen when they did.
 // Acceptance (#185): cube size at a level change ≤ 8 px.
-//   npx tsx scripts/seaside-pops.ts ["world=coast" …] [--seconds 10]
+//   pnpm tsx scripts/seaside-pops.ts ["world=coast" …] [--seconds 10]
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 

@@ -28,11 +28,11 @@ createGameSession, runHeadless, testProfile (FTP 200 / maxHr 185 / 75 kg).
 - `mixer.rampIn(s = core.rampInS 6)`: eases sim grade (×k), ERG (×0.5..1) and resistance (×k) in from neutral; lands exactly at the end.
 ## runHeadless / scripts/sim.ts
 `runHeadless({game, script, minutes, seed, simOpts?, tuning?})` stops early if `sim.isOver()` (simMinutes = actual).
-`npm run sim -- --game X --script Y --minutes N --seed S [--autopilot]` prints one JSON line (full mixerCommands).
-`npm run sim:all` loads `src/games/<id>/scenarios.ts` for each registry game (missing -> skipped, note on stderr), prints one JSON line per
+`pnpm sim --game X --script Y --minutes N --seed S [--autopilot]` prints one JSON line (full mixerCommands).
+`pnpm sim:all` loads `src/games/<id>/scenarios.ts` for each registry game (missing -> skipped, note on stderr), prints one JSON line per
 scenario (mixerCommands/events as counts, plus ok/failures), exits 1 on failure. `runAll()` is exported for tests.
 ## Tests
-`npx vitest run src/core` (zones, crank revs, sprints, mixer, TTL, ERG convergence, determinism, headless, tuning, loop).
+`pnpm vitest run src/core` (zones, crank revs, sprints, mixer, TTL, ERG convergence, determinism, headless, tuning, loop).
 ## Gaps
 No DataHub unit tests with real device mocks beyond fake; ControllerDevice adapter untested. No FIT export.
 - `cooldown.ts` (pure, sim-safe): effort-scaled cooldowns — `refillRate(powerZone)` (Z1 = 1x up to Z5 = 3.2x), `startCooldown`/`tickCooldown`/`completeCooldown` (e.g. on a sprint)/`readyFrac`. Draw with `games/kit/actionButton.ts`.

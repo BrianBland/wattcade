@@ -1,5 +1,5 @@
 // Writes the single-road paint guides, and review images for any finished paintings.
-//   npm run dev -- --port 5203 &   then   node scripts/td-paint-guide.mjs
+//   pnpm dev --port 5203 &   then   node scripts/td-paint-guide.mjs
 // Set TD_PAINT_GUIDE_OUT=/tmp/td-review to keep validation separate from approved art history.
 // Always:  docs/towerdefense/paint-guide/{portrait,landscape}-guide.png
 //          docs/towerdefense/paint-guide/{portrait,landscape}-guide-mock.png   (real sprites on the flat guide)

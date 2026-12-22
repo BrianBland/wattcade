@@ -7,7 +7,7 @@ const SEEDS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
 const ride = (script: string, seed: number, simOpts: Record<string, unknown> = {}) =>
   runHeadless({ game: module, script, minutes: 40, seed, simOpts: { autopilot: true, ...simOpts } });
 
-// Long balance rides (minutes of CPU): not part of the gating suite. Run with `npm run test:balance`.
+// Long balance rides (minutes of CPU): not part of the gating suite. Run with `pnpm test:balance`.
 // The gating checks are the z2-hour / action-hour scenarios and the fast stance parity test.
 describe.skipIf(!process.env.BALANCE)('dungeon difficulty (BALANCE=1)', () => {
   it('a steady z2 rider dies; a rider who answers the game with actions progresses faster and dies less', () => {

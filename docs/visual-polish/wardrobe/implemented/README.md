@@ -23,13 +23,13 @@ Locker browsing groups are Ride, Rider, Company & effects, and Identity. Ships h
 Start Vite on localhost, then open `/dev/wardrobe-catalog.html`. It shows actual catalog items, source labels, isolated icons, starter/mixed/small views, and pedaling. `/dev/cosmetic-review.html?mode=wardrobe-locker` is a disposable full-progress profile for reviewing the real Locker.
 
 ```sh
-npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
+pnpm dev --host 127.0.0.1 --port 5199 --strictPort
 node scripts/check-wardrobe.mjs
 node scripts/check-censor.mjs
 node scripts/check-rider-style.mjs /tmp/wattcade-player
-npm run typecheck
-npm test
-npm run build
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
 Pass an output directory to either capture script; set `REVIEW_URL` to use a different local server. `check-wardrobe.mjs <output> --ui-only` skips the gallery captures but still validates worn/shelf art and the real menu controls. The original fifteen-concept review is retained at `/dev/wardrobe-review.html`.

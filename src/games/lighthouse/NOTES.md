@@ -35,7 +35,7 @@
 - The overlay draws no buttons: prompts live only in the shell's controller legend (its hoods are touch buttons). Taps: plots, lighthouse, a row (tap the selected row again to build), the log (closes it).
 
 ## Testing
-`npx vitest run src/games/lighthouse`: scenarios + `test/sim.test.ts` (build flow, districts, upgrades, lifeboat, lens, streak, storms vs ships, whales, decor, festivals, visitors, seasons/weather, saves).
+`pnpm vitest run src/games/lighthouse`: scenarios + `test/sim.test.ts` (build flow, districts, upgrades, lifeboat, lens, streak, storms vs ships, whales, decor, festivals, visitors, seasons/weather, saves).
 
 ## Known gaps
 - Renderer checked with throwaway Playwright screenshots, not on a real iPad; sounds and music untested by ear. Decor absorbs ~2.5k coin; after that coin still piles up. 

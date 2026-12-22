@@ -44,7 +44,7 @@ seeking support; verify the server can supply windows faster than playback befor
    In the repository directory:
 
    ```sh
-   npm ci
+   pnpm install
    python3 -m venv .venv-media
    .venv-media/bin/python -m pip install -U 'yt-dlp[default]'
    ```
@@ -77,7 +77,7 @@ seeking support; verify the server can supply windows faster than playback befor
    set -a
    . ~/.config/wattcade/media.env
    set +a
-   npm run media:resolver
+   pnpm media:resolver
    ```
 
    Keep it running for the first connection test. Bind to loopback: cloudflared runs on the
@@ -112,7 +112,7 @@ seeking support; verify the server can supply windows faster than playback befor
 6. Once tested, keep both processes running across restarts. Cloudflare's connector install
    command can install its system service. For the app daemon, the included
    `scripts/media-resolver/wattcade-media.service.example` is a **systemd user service** template.
-   Replace its checkout path and ensure Node/npm are in its PATH (especially with nvm):
+   Replace its checkout path and ensure Node/pnpm are in its PATH (especially with nvm):
 
    ```sh
    mkdir -p ~/.config/systemd/user
@@ -138,7 +138,7 @@ reverse proxy or a private Tailscale HTTPS endpoint without changing the app API
 
 ## Local development
 
-Set `MEDIA_RESOLVER_ORIGIN=http://localhost:5173`, run the daemon and `npm run dev`.
+Set `MEDIA_RESOLVER_ORIGIN=http://localhost:5173`, run the daemon and `pnpm dev`.
 On Connect, use `/media-resolver`, enable the extension and test it. Vite forwards that path
 to port 8788. `localhost` on an iPad is the iPad itself; use the HTTPS Tunnel address there.
 The standalone `/media-lab.html` uses the same app-wide settings; configure them on Connect first.

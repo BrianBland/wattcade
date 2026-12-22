@@ -1,4 +1,4 @@
-// Measure rolling-analysis seam drift (#64): `npx tsx scripts/rolling-drift.ts [--json] [--md] [wav files…]`.
+// Measure rolling-analysis seam drift (#64): `pnpm tsx scripts/rolling-drift.ts [--json] [--md] [wav files…]`.
 // Compares whole-file analysis, the old per-window structure (30 s), feature-accumulated structure (30 s), and plain 60/90 s windows.
 import { readFileSync } from 'node:fs';
 import { analyzePcm } from '../src/media/analysis/analyze';

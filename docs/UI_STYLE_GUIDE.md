@@ -123,4 +123,4 @@ Device cards carry a status edge: mint connected, gold connecting, orange needs 
 4. Check 320×568, 390×844, 844×390 and 1180×820, including long labels and the measured HUD inset.
 5. Check reduced motion and error/empty states. Add meaningful behavioral/layout checks and capture the actual renderer.
 
-Verification: `npm run typecheck`; `npx vitest run src/ui src/shell`; `CHROME_REVIEW_URL=http://127.0.0.1:5173 node scripts/check-chrome.mjs`; `CHROME_REVIEW_URL=http://127.0.0.1:5173 node scripts/check-ui-kit.mjs`; see the shell review README for screen captures.
+Verification: `pnpm typecheck`; `pnpm vitest run src/ui src/shell`; `CHROME_REVIEW_URL=http://127.0.0.1:5173 node scripts/check-chrome.mjs`; `CHROME_REVIEW_URL=http://127.0.0.1:5173 node scripts/check-ui-kit.mjs`; see the shell review README for screen captures.

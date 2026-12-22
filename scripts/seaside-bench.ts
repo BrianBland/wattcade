@@ -1,5 +1,5 @@
 // Headless perf bench for the Seaside engine: render a fixed set of frames of a world's ride, report cost + save frames.
-//   npx tsx scripts/seaside-bench.ts "world=coast" ["world=belly&look=belly" ...]   (each arg is a query string for
+//   pnpm tsx scripts/seaside-bench.ts "world=coast" ["world=belly&look=belly" ...]   (each arg is a query string for
 //   /dev/seaside-ride.html; frames → /tmp/seaside-bench/<label>/). Swiftshader timings are relative, not iPad fps.
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';

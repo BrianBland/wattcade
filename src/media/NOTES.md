@@ -37,7 +37,7 @@ CONTRACT-REQUEST: (#64) add optional `MediaCoverage {t0,t1,rhythm,structure}` an
 - Shell: launching a game with `requires.media` opens `shell/media/MediaPicker` (queue persisted per profile); GameHost loads the plan,
   starts the music at GO, and locks the sim with ProgramSync (idles the session while music buffers). `/media-lab.html` = Music Lab.
 
-`npx vitest run src/media src/core/media.test.ts src/shell/media`. Streaming clock/reserve behavior uses inert audio nodes in unit tests;
+`pnpm vitest run src/media src/core/media.test.ts src/shell/media`. Streaming clock/reserve behavior uses inert audio nodes in unit tests;
 the engine's Web Audio scheduling is checked with Playwright in the Music Lab.
 Online: ≤12 h, app-wide config; `RollingQueue` loads/merges overlapping 30s windows, evicts PCM, fixes estimated crossfades.
 The default analyzed buffer is 180s (120–240s); old shorter preferences migrate to 120s.

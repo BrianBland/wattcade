@@ -1,6 +1,6 @@
 import type { SessionRecord, TrainerCommand } from '../../contracts';
 
-/** Headless scenarios for Penrose Pedals (run by `npm run sim:all` and Vitest). */
+/** Headless scenarios for Penrose Pedals (run by `pnpm sim:all` and Vitest). */
 export const scenarios: Array<{
   name: string;
   script: string;

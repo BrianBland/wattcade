@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs `npm run check:fast` before a push that updates main (installed by `npm ci`/`npm install`: core.hooksPath).
+# Runs `pnpm check:fast` before a push that updates main (installed by `pnpm install`: core.hooksPath).
 # Other branches push without it. An emergency push (a revert of a red main) can skip it: git push --no-verify.
 set -euo pipefail
 zero=0000000000000000000000000000000000000000

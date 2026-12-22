@@ -48,6 +48,11 @@ export type CamInput = {
   boss?: { x: number; y: number; h: number; w: number };
   /** Hitstop: the whole presentation holds (the camera and its shake offset stay where the hit froze them). */
   frozen?: boolean;
+  /** v8: a boss room (run/arena.ts): the shot holds the whole room, its deck where the road was, and only pans when
+   *  the screen is too narrow for it. `viewH`/`viewW`: the units it has to show. */
+  room?: { x0: number; x1: number; y: number; viewH: number; viewW: number };
+  /** Motion scale: at 0 the cut to a room's zoom is not eased. */
+  motion?: number;
 };
 
 /** Margins (u) the hero keeps from the band's bottom and top edges. */
@@ -64,6 +69,9 @@ const FOLLOW_K = 6;
 export const FOCUS_AT = 0.6;
 /** The least screen fraction the hero keeps on his left when a boss pulls the frame forward. */
 const HERO_MIN = 0.14;
+/** v8 boss rooms: how fast the shot settles on the room (1/s), and how long its change of zoom takes (s). */
+const ROOM_K = 3.2,
+  PULL_S = 0.9;
 /** Hero height plus the hood/halo above it (u). */
 const HEAD = 1.15 * HERO_DRAW;
 
@@ -83,13 +91,19 @@ export function bossU(v: CamView, h: number, w = 0) {
   return Math.max(4, Math.min(baseU(v), across, Math.floor((footOf(v) - top) / (h + 0.75) / v.px)));
 }
 
+/** CSS y of a grounded hero's feet once the shot has settled: feet..head centred on the shot's focus. */
+const groundOf = (v: CamView, zoom: number) => focusOf(v) + (HEAD / 2) * zoom;
+
+/** CSS y of a boss room's deck: low in the frame, just over the reels, so the giant and the sky have the height (a tall
+ *  screen shares what it has left over between the street under the deck and the sky). */
+export const deckOf = (v: CamView, zoom: number, viewH: number) => footOf(v) - 0.32 * zoom - 0.3 * Math.max(0, footOf(v) - v.top - viewH * zoom);
+
 /** The Paint seam (`RunFrame.framing`): band edges, the settled floor line and the horizon in stage art px, and the
  *  world the stage shows, for art px per unit `u` (the camera's, or `baseU(v)` at rest). */
 export function framingOf(v: CamView, u = baseU(v)): Framing {
   const band = v.bottom - v.top,
     zoom = u * v.px;
-  // a grounded hero's shot centres feet..head on FOCUS_AT of the band
-  const ground = focusOf(v) + (HEAD / 2) * zoom;
+  const ground = groundOf(v, zoom);
   return {
     u,
     worldW: v.w / zoom,
@@ -135,22 +149,42 @@ export class RunCamera {
   private held: { x: number; y: number } | null = null;
   /** The hero's speed, smoothed (dashes and knocks are spikes), for the follow's lead. */
   private vs = 0;
+  /** A room's change of zoom: the stage takes its new scale at once (its art is baked per scale) and the final blit
+   *  makes up the difference, easing it out. `pull`: that extra scale (1 = none), from `pull0`, `pullS` seconds in. */
+  private pull = 1;
+  private pull0 = 1;
+  private pullS = Infinity;
+  private inRoom = false;
+  /** Seconds since he ran out of a room: the follow picks him up gently (he can be half a screen from his place). */
+  private outS = Infinity;
+
+  /** A boss room turned round about world x `c`: the shot stays put. */
+  mirror(c: number) {
+    this.x = 2 * c - this.x;
+    this.vs = -this.vs;
+    if (this.last) this.last = { ...this.last, x: this.x };
+  }
 
   reset() {
     this.vs = 0;
+    this.pull = 1;
+    this.pullS = Infinity;
+    this.inRoom = false;
+    this.outS = Infinity;
     this.cold = true;
     this.last = null;
     this.held = null;
   }
 
-  update(p: CamInput, v: CamView): Camera & { punch: number } {
-    const base = p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
+  update(p: CamInput, v: CamView): Camera & { punch: number; pull: number } {
+    let base = p.room ? baseU({ ...v, viewH: p.room.viewH, viewW: p.room.viewW }) : p.boss ? bossU(v, p.boss.h, p.boss.w) : baseU(v);
     if (this.cold || !this.u) this.u = base;
     if (p.frozen && this.last && !this.cold) {
       this.held ??= { x: p.shakeX, y: p.shakeY };
-      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, punch: p.punch };
+      return { ...this.last, shakeX: this.held.x, shakeY: this.held.y, punch: p.punch, pull: this.pull };
     }
     this.held = null;
+    base = this.roomPull(!!p.room, base, p.dt, p.motion ?? 1);
     const h = p.hero;
     const band = footOf(v) - v.top;
     // What the shot must hold vertically: the hero, and where he is going (landing, victim, the plan ahead).
@@ -212,12 +246,27 @@ export class RunCamera {
       const [b0, b1] = yRange(zoom, v, Math.min(p.boss.y, h.y), p.boss.y + p.boss.h, Math.max(v.top, v.clearTop ?? v.top));
       if (b0 <= b1) ty = Math.max(b0, Math.min(b1, ty));
     }
+    const first = this.cold;
     if (this.cold) {
       this.x = tx;
       this.y = ty;
       this.cold = false;
     }
-    this.x = Math.max(damp(this.x, tx, FOLLOW_K, p.dt), bossFloor);
+    if (p.room) {
+      const r = p.room;
+      const slack = Math.max(0, (r.x1 - r.x0 + 1.2 - viewW) / 2),
+        cx = (r.x0 + r.x1) / 2;
+      // (too narrow for the whole room: between him and the boss)
+      const mid = p.boss ? (h.x + p.boss.x + p.boss.w * 0.3) / 2 : h.x;
+      const at = Math.max(cx - slack, Math.min(cx + slack, mid)),
+        deck = r.y + (deckOf(v, zoom, r.viewH) - v.bottom / 2) / zoom;
+      this.x = first ? at : damp(this.x, at, ROOM_K, p.dt);
+      this.y = first ? deck : damp(this.y, deck, ROOM_K, p.dt);
+      this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
+      return { ...this.last, punch: p.punch, pull: this.pull };
+    }
+    this.outS += p.dt;
+    this.x = Math.max(damp(this.x, tx, FOLLOW_K * Math.min(1, (this.outS + 0.1) / PULL_S), p.dt), bossFloor);
     this.y = damp(this.y, ty, h.grounded ? 4 : 3, p.dt);
     // Hard limits: the hero never leaves the band, nor the screen sideways.
     this.y = clampY(this.y, zoom, v, h.y, h.y + HEAD);
@@ -225,7 +274,33 @@ export class RunCamera {
       maxX = h.x + viewW * 0.5 - 2.2;
     this.x = Math.max(minX, Math.min(maxX, this.x));
     this.last = { x: this.x, y: this.y, zoom, shakeX: p.shakeX, shakeY: p.shakeY, roll: 0 };
-    return { ...this.last, punch: p.punch };
+    return { ...this.last, punch: p.punch, pull: this.pull };
+  }
+
+  /** The zoom between the road and a room, eased by the final blit. Returns the art scale to draw at: widening takes it
+   *  at once and lets the blit's magnification run out; closing in magnifies first, then takes it. */
+  private roomPull(room: boolean, base: number, dt: number, motion: number): number {
+    if (room !== this.inRoom) {
+      this.inRoom = room;
+      if (!room) this.outS = 0;
+      this.pullS = 0;
+      this.pull0 = this.u / base;
+      if (motion <= 0) this.pullS = Infinity;
+    }
+    if (this.pullS >= PULL_S) {
+      this.pull = 1;
+      return base;
+    }
+    this.pullS += dt;
+    const k = Math.min(1, this.pullS / PULL_S);
+    const e = k * k * (3 - 2 * k);
+    if (this.pull0 >= 1) {
+      this.pull = this.pull0 + (1 - this.pull0) * e;
+      return base;
+    }
+    this.pull = 1 + (1 / this.pull0 - 1) * e;
+    if (k >= 1) this.pull = 1;
+    return k >= 1 ? base : Math.max(4, Math.round(base * this.pull0));
   }
 }
 

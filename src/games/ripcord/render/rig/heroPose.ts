@@ -6,7 +6,7 @@
 // sword is a rigid body (~1.8 hero heights) gripped at its handle, the
 // far hand on the pommel when both hands hold it. Sword angles behind him are authored as π ± x so blends between
 // poses swing the short way round (see `near`).
-import type { HeroPose, Move, SlopKind, Strike, StrikeKind } from '../run/types';
+import { heroFace, type HeroPose, type Move, type SlopKind, type Strike, type StrikeKind } from '../run/types';
 import { FOLLOW, LUNGE, RECOVER } from '../run/strikes';
 
 /** Bone lengths and anchors (tools/ripcord-art/hero_mj.py RIG scales the painted parts to them), in hero heights:
@@ -999,7 +999,7 @@ export class HeroAnimator {
     }
     const prevK = this.prev ? 1 - (t - this.prevAt) / this.prevS : 0;
     if (prevK <= 0) this.prev = null;
-    const drift = phase && this.plantId === phase.strike.id ? (hero.x - this.plantX) * (hero.vx < -1 ? -1 : 1) : 0;
+    const drift = phase && this.plantId === phase.strike.id ? (hero.x - this.plantX) * heroFace(hero) : 0;
     const sk = heroSkeleton(hero, phase, this.prev, prevK, this.startSword, drift);
     if (phase && this.plantId !== phase.strike.id && sk.plant >= 0.98) {
       this.plantId = phase.strike.id;

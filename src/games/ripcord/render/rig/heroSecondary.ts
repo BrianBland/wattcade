@@ -101,6 +101,21 @@ export class HeroSecondary {
     this.sparks = [];
   }
 
+  /** Reflect everything that hangs or flies about world x `c` (the picture is mirrored there from now on). */
+  mirror(c: number) {
+    for (const r of [this.cape, this.capeIn, this.chain])
+      for (let i = 0; i < r.n; i++) {
+        r.x[i] = 2 * c - r.x[i];
+        r.px[i] = 2 * c - r.px[i];
+      }
+    for (const s of this.sparks) {
+      s.x = 2 * c - s.x;
+      s.vx = -s.vx;
+    }
+    this.gripX = 2 * c - this.gripX;
+    this.gripVX = -this.gripVX;
+  }
+
   /** World position (y down) of a rig-space point for this hero. */
   static world(hero: HeroPose, face: number, p: readonly [number, number]): [number, number] {
     return [hero.x + p[0] * face, -hero.y + p[1]];

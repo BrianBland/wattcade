@@ -4,7 +4,7 @@
 import type { FoePlace, HeroPose, RunFrame, Strike } from '../run/types';
 import { drawFoeRig } from './foe';
 import { drawHeroRig } from './heroDraw';
-export { heroFocus, heroReady, heroRimFor, resetHero, rigOptions } from './heroDraw';
+export { heroFocus, heroReady, heroRimFor, mirrorHero, resetHero, rigOptions } from './heroDraw';
 
 type G = CanvasRenderingContext2D;
 
@@ -17,6 +17,6 @@ export function drawHero(g: G, hero: HeroPose, strikes: readonly Strike[], frame
 export function drawFoe(g: G, foe: FoePlace, frame: RunFrame, u: number): void {
   drawFoeRig(g, foe, frame, u);
 }
-export { drawFoeFx, releaseFoes, setFoeMotion } from './foe';
+export { drawFoeFx, mirrorFoes, releaseFoes, roomFoes, setFoeMotion } from './foe';
 export { loadFoeArt } from './foeArt';
 export { bossGait, bossPoseOf, drawBossRig, setBossMotion, type BossLook, type BossPose } from './foeBoss';

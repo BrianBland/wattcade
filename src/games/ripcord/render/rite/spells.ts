@@ -13,6 +13,7 @@ import { drawFx } from '../rig/fxAtlas';
 import { heroBlade } from '../rig/heroDraw';
 import { isRune, soulsOf } from '../rig/heroBlade';
 import { HERO_DRAW } from '../run/tune';
+import { heroFace } from '../run/types';
 import { blit, bitmap, disc, fillPoly, line, px, ring, shadePoly, type Bitmap } from './pix';
 import { S, clamp01, foeById, hash, liveFoes, rise, step3, type Ctx, type G } from './ctx';
 
@@ -44,7 +45,7 @@ export function tipOf(c: Ctx): [number, number] {
   const h = c.frame.hero;
   const b = heroBlade();
   if (b && Math.abs(b.t - c.frame.t) < 0.1 && Math.hypot(b.tip[0] - h.x, b.tip[1] - h.y) < 3) return [b.tip[0], b.tip[1]];
-  return [h.x + (h.vx < -1 ? -1 : 1) * 1.1 * HERO_DRAW, h.y + 0.75 * HERO_DRAW];
+  return [h.x + heroFace(h) * 1.1 * HERO_DRAW, h.y + 0.75 * HERO_DRAW];
 }
 
 /** Live foes on the stage, and in its play area top to bottom (a flier above the frame is no target). */
@@ -257,7 +258,7 @@ export class BloodSpell extends Spell {
       }
     if (t < this.t0) {
       const h = frame.hero;
-      const dir = h.vx < -1 ? -1 : 1;
+      const dir = heroFace(h);
       const [ox, oy] = tipOf(c);
       this.path[0] = (ox - h.x) * dir < 0.3 ? [h.x + dir * 0.6, h.y + 0.7 * HERO_DRAW] : [ox, oy];
     }
@@ -303,7 +304,7 @@ export class BloodSpell extends Spell {
   private plan(c: Ctx) {
     const { frame } = c;
     const h = frame.hero;
-    const dir = h.vx < -1 ? -1 : 1;
+    const dir = heroFace(h);
     // from the blade tip, or from ahead of his chest while the blade is wound up behind him
     let [ox, oy] = tipOf(c);
     if ((ox - h.x) * dir < 0.3) [ox, oy] = [h.x + dir * 0.6, h.y + 0.7 * HERO_DRAW];

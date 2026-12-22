@@ -42,6 +42,8 @@ export type BossPose = {
   /** The sim's attack (`BossView.attack`): its kind, seconds since the wind-up began and the wind-up's length (the
    *  slam lands at `s = wind`); without it each boss runs its own render-side loop. */
   attack?: { kind: string; s: number; wind: number };
+  /** v8: beaten down, 0..1 (an elite sags onto its legs, head low; the War Temple kneels through `slump`). */
+  down?: number;
 };
 
 let motion = 1;
@@ -269,7 +271,12 @@ function elite(g: G, look: BossLook, p: BossPose, u: number) {
     hitDip = 0.16 * k;
   }
   if (fled > 0) lean += Math.sin(fled * 8) * 0.1; // the limp
-  const as = fled > 0 || p.hitS >= 0 && p.hitS < 0.4 ? -1 : eliteAttackS(p);
+  const down = p.down ?? 0;
+  if (down > 0) {
+    lean += 0.2 * down;
+    hitDip = Math.max(hitDip, 0.34 * down);
+  }
+  const as = fled > 0 || down > 0.3 || p.hitS >= 0 && p.hitS < 0.4 ? -1 : eliteAttackS(p);
   if (as >= 0) {
     const m = Math.max(0.4, motion);
     if (as < ELITE_ATTACK.wind) {

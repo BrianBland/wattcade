@@ -104,7 +104,11 @@ export type HeroPose = {
    *  off-cue blow landed on him: a short knock-back hop and a stagger, no flip (`k` 1 → 0 through the stagger). */
   /** `dir` (hurt only): +1 thrown forward (struck from behind), -1 thrown back (struck from the front). */
   slop?: { kind: SlopKind; k: number; dir?: number };
+  /** Which way he faces when his speed doesn't say (v8 boss rooms: he hops back with his eyes on the boss). */
+  face?: 1 | -1;
 };
+/** The way he faces: the pose's own word, else back only while he really runs back. */
+export const heroFace = (h: Pick<HeroPose, 'vx' | 'face'>): 1 | -1 => h.face ?? (h.vx < -1 ? -1 : 1);
 export type SlopKind = 'stumble' | 'scramble' | 'flail' | 'clipped' | 'recoil' | 'hanged' | 'hurt';
 
 /** One attack the hero performs. The sim decides hits instantly; the renderer presents them with weight:
@@ -205,8 +209,12 @@ export type RunFrame = {
   speed: number;
   /** Hitstop: >0 while the presentation is frozen on an impact (seconds left). */
   freeze: number;
-  /** The camera's framing (Paint's horizon and view width seam, v5b). */
+  /** The camera's framing at the road's own zoom (Paint's horizon and backdrop scale: a wider shot for a boss shows more
+   *  street, but the city behind it neither moves nor changes size). */
   framing?: Framing;
+  /** Extra magnification the final blit gives the world while the shot eases to a new zoom (1 or absent: none). The
+   *  backdrop takes it back out. */
+  pull?: number;
 };
 
 /** The pixel stage: the world is drawn into a low-resolution buffer and scaled up with nearest-neighbour;

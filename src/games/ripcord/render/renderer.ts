@@ -15,13 +15,15 @@ import type { LobbyView } from '../sim/lobby';
 import { buildName } from '../sim/meta';
 import { drawBuildCard } from './buildCard';
 import { createPainter, createPixelStage, type Painter, type PixelStage } from './paint';
-import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, releaseFoes, resetHero, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
+import { bossGait, bossPoseOf, drawBossRig, drawFoe, drawFoeFx, drawHero, heroFocus, heroReady, heroRimFor, loadFoeArt, mirrorFoes, mirrorHero, releaseFoes, resetHero, roomFoes, rigOptions, setBossMotion, setFoeMotion, type BossLook } from './rig';
 import { createDirector, heldBoss, juiceBeats, type DirFrame, type Director } from './run/director';
 import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
 import { drawSlam } from './run/slam';
 import { drawStand, releaseStand } from './run/standDraw';
+import { PLATE_SCALE } from './run/arena';
+import { drawRoom, drawRoomBursts, releaseArena } from './run/arenaDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU, LEAN, PX } from './run/tune';
 import { fineLayer } from './run/sprites';
@@ -33,7 +35,20 @@ import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, t
 import { horizonOf } from './paint/hires';
 import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
 import { districtOf } from './paint/palette';
-import { playH } from './paint/stage';
+import { playH, pullAt } from './paint/stage';
+
+/** A boss room's frame as the world sees it: its actors and camera reflected about room x `c` (the painter lights and
+ *  scrolls by them; the level itself is never mirrored). */
+function mirrored(f: DirFrame, c: number): DirFrame {
+  const m = (x: number) => 2 * c - x;
+  return {
+    ...f,
+    hero: { ...f.hero, x: m(f.hero.x), vx: -f.hero.vx },
+    foes: f.foes.map((q) => ({ ...q, x: m(q.x), facing: -q.facing as 1 | -1 })),
+    camera: { ...f.camera, x: m(f.camera.x) },
+    ...(f.boss ? { boss: { ...f.boss, x: m(f.boss.x) } } : {}),
+  };
+}
 
 export class Renderer implements GameRenderer {
   private canvas!: HTMLCanvasElement;
@@ -60,6 +75,8 @@ export class Renderer implements GameRenderer {
    *  on through the freeze, and its heart filled in on frozen frames at 1520 s). */
   private bossHeld?: NonNullable<State['boss']>;
   private rite: Rite = createRite();
+  /** Which way the boss room ran last frame (its room, and whether it was mirrored). */
+  private turned: { cx: number; flip: boolean } | null = null;
   private silhouette = new Silhouette();
   private respawning = false;
   private tap = (e: PointerEvent) => {
@@ -159,6 +176,7 @@ export class Renderer implements GameRenderer {
     this.guard.dispose();
     releaseFoes();
     releaseStand();
+    releaseArena();
     releaseFarTemple();
     disposeHud();
     disposeLean();
@@ -199,22 +217,52 @@ export class Renderer implements GameRenderer {
     if (st.resize(view.w, view.h, view.px, view.h - view.bottom)) painter.resize(st.stage);
     const g = st.begin();
     const v = st.view(frame.camera);
+    // v8 (run/arena.ts): a boss room that runs left is played in its mirror image. The world is painted as it is; the
+    // actors draw in their own space, reflected about the middle of the screen.
+    const room = frame.room;
+    const flip = !!room?.flip;
+    if (room && this.turned && this.turned.cx === room.cx && this.turned.flip !== flip) {
+      mirrorHero(room.cx);
+      mirrorFoes(room.cx);
+    }
+    this.turned = room ? { cx: room.cx, flip } : null;
+    roomFoes(room && room.doors[0] > 0.5 && room.doors[1] > 0.5 ? room : null);
+    const world = flip ? mirrored(frame, room!.cx) : frame;
+    const wv = flip ? st.view(world.camera) : v;
+    const facing = <G extends CanvasRenderingContext2D>(ag: G, draw: () => void) => {
+      if (!flip) return draw();
+      ag.save();
+      ag.translate(st.stage.w, 0);
+      ag.scale(-1, 1);
+      draw();
+      ag.restore();
+    };
     const rite = this.rite;
     rite.begin(g, v, st.stage, frame, frame.t);
-    painter.back(g, frame, state, v.toScreen, (pg, depth, openSky) => {
+    painter.back(g, world, state, wv.toScreen, (pg, depth, openSky) => {
       this.farTemple(pg, depth, openSky, state, frame, v.u);
-      rite.plate(pg, depth, openSky);
+      facing(pg, () => rite.plate(pg, depth, openSky));
     });
     // Bestiary splits the rite's victims along the cut that killed them.
     const foeFrame = rite.foeFrame(frame);
-    rite.back();
+    facing(g, () => rite.back());
     const clip = actorClip(view);
     // v6 sprite layer (run/sprites.ts): the level, its fog, weather and foreground stay on the PX stage; the actors,
     // the gore and the rite's strikes draw after it straight onto the full-resolution canvas (present's `over`), at
     // the layer's density (the hero at 1 CSS px per art px).
-    painter.front(g, frame.swings === frame.strikes ? frame : { ...frame, strikes: frame.swings }, state, v.toScreen);
+    painter.front(g, frame.swings === frame.strikes ? world : { ...world, strikes: frame.swings }, state, wv.toScreen);
     // v6 (run/finale.ts): the War Temple carries the layers the ride kept, and stays on the road to play its fate
     const fin = finaleOf(state, frame.t);
+    /** Draw in world space from inside the actors' mirror (the room's doors, the district's gate in one of them). */
+    const inWorld = (ag: CanvasRenderingContext2D, draw: (R: SpriteLayer) => void) => {
+      ag.save();
+      if (flip) {
+        ag.translate(st.stage.w, 0);
+        ag.scale(-1, 1);
+      }
+      draw(fineLayer(ag, st.stage, wv));
+      ag.restore();
+    };
     const actors = (ag: CanvasRenderingContext2D, L: SpriteLayer) => {
       rite.begin(ag, v, st.stage, frame, frame.t);
       // Bestiary: gore draws in fine px (L.toScreen) through present's transform
@@ -224,24 +272,51 @@ export class Renderer implements GameRenderer {
         drawFoeFx(ag, foeFrame, L.u, L.toScreen, layer, fx);
         ag.restore();
       };
+      if (room)
+        inWorld(ag, (R) => {
+          ag.scale(1 / R.k, 1 / R.k);
+          drawRoom(ag, room, R, frame.show, this.motion);
+        });
       const fineAt = (x: number, y: number, draw: (g: CanvasRenderingContext2D, u: number) => void) => L.drawSprite(x, y, (lg) => draw(lg, L.u));
       foeFx('back', state.fx);
       ag.save();
       ag.beginPath();
       ag.rect(clip.x, clip.y, clip.w, clip.h);
       ag.clip();
-      const boss = (this.bossHeld = heldBoss(this.bossHeld, state.boss, frame.freeze > 0));
+      // (a boss that falls or gets away in its room outlives the sim's fight: its last view plays the end)
+      const gone = !state.boss && frame.boss?.scale !== undefined;
+      const boss = gone ? this.bossHeld : (this.bossHeld = heldBoss(this.bossHeld, state.boss, frame.freeze > 0));
       const dying = state.fx.some((f) => f.kind === 'boss' && state.t - f.at < 2.6);
-      if (frame.boss && boss && (!state.dead || dying || finaleHolds(state, frame.t))) {
+      if (frame.boss && boss && (!state.dead || dying || gone || finaleHolds(state, frame.t))) {
         const b = frame.boss;
         // the idle/telegraph/toll loop runs on the show clock and its blows age on it from the presented contact (the
         // director's `hit`), so a hitstop holds the whole giant; the legs step with its world x
         const pose = bossPoseOf(boss, frame.t, -1, -1, frame.show);
         pose.hitS = b.hit;
         if (boss.id === 'archbishop') Object.assign(pose, templeLook(state.stakes, pose), fin && boss.fate ? finalePose(fin.ending, fin.e) : {});
+        if (b.scale !== undefined) {
+          // v8: beaten into the door it goes down; in the air or on its knees it does not swing
+          pose.down = b.down ?? 0;
+          pose.slump = Math.max(pose.slump, pose.down);
+          if (b.air || pose.down > 0.3 || (b.fell ?? -1) >= 0) pose.attack = undefined;
+          // (its room says when an elite falls: one killed in the air lands first; the Temple's end is its fate's)
+          if (boss.id !== 'archbishop') pose.dying = b.fell ?? -1;
+        }
         pose.gait = bossGait.update(b.x, frame.show, pose.facing);
-        fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu));
+        fineAt(b.x, b.y, (bg, bu) => drawBossRig(bg, boss.id as BossLook, pose, bu * (b.scale ?? 1)));
       } else bossGait.reset();
+      // v8: the plate it holds up, and the dust it raises.
+      if (room?.shield) {
+        ag.save();
+        ag.scale(1 / L.k, 1 / L.k);
+        drawStand(ag, room.shield, { u: L.u * PLATE_SCALE, toScreen: L.toScreen, w: Infinity, bottom: clip.h * L.k, mirrored: flip }, frame.show, this.motion, 9);
+        ag.restore();
+      }
+      if (room)
+        inWorld(ag, (R) => {
+          ag.scale(1 / R.k, 1 / R.k);
+          drawRoomBursts(ag, room, R, frame.boss ? (flip ? 2 * room.cx - frame.boss.x : frame.boss.x) : null, this.motion);
+        });
       // A boss attack's telegraph on the floor and its slam, under the bodies.
       if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
       for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
@@ -254,7 +329,7 @@ export class Renderer implements GameRenderer {
         ag.restore();
       }
       drawYanks(ag, frame, v.u, v.toScreen, clip);
-      if (frame.crash) drawCrash(ag, frame.crash, frame.show, v.u, v.toScreen, this.motion);
+      if (frame.crash) inWorld(ag, () => drawCrash(ag, frame.crash!, frame.show, v.u, wv.toScreen, this.motion));
       ag.restore();
       foeFx('front');
       // The hero over every foe and every dying body (v3-iter4 #1: he vanished behind the brute), clipped above the
@@ -300,21 +375,29 @@ export class Renderer implements GameRenderer {
     target.setTransform(dpr, 0, 0, dpr, 0, 0);
     const layers = {
       under: (g: CanvasRenderingContext2D) => {
+        // (the backdrop does not take part in a change of zoom)
+        const [hx, hy] = pullAt(world, wv.toScreen);
+        const back = (1 + frame.punch + frame.push) / (1 + frame.punch + frame.push + frame.pull - 1);
+        if (back !== 1) {
+          g.translate(hx, hy);
+          g.scale(back, back);
+          g.translate(-hx, -hy);
+        }
         painter.under?.(g);
         // the War Temple's fate takes the sky: a bright dawn, a dim one, or a city that stays dark (run/finale.ts)
         const k = fin ? finaleLight(fin.ending, fin.e, this.motion) : 0;
         if (fin && k > 0) {
           const ph = playH(st.stage);
-          const sunX = frame.boss ? v.toScreen(frame.boss.x, frame.boss.y)[0] : st.stage.w * 0.72;
+          const sunX = world.boss ? wv.toScreen(world.boss.x, world.boss.y)[0] : st.stage.w * 0.72;
           drawFinaleSky(g, fin.ending, k, st.stage.w, ph, horizonOf(ph, frame.framing).horizon, sunX);
         }
       },
-      over: (g: CanvasRenderingContext2D) => actors(g, fineLayer(g, st.stage, v)),
+      over: (g: CanvasRenderingContext2D) => facing(g, () => actors(g, fineLayer(g, st.stage, v))),
     };
     // (and the reel tease's slow push on him)
-    if (frame.punch + frame.push > 0.002) {
-      const [hx, hy] = v.toScreen(frame.hero.x, frame.hero.y + 0.6);
-      const k = 1 + frame.punch + frame.push;
+    if (frame.punch + frame.push + frame.pull - 1 > 0.002) {
+      const [hx, hy] = pullAt(world, wv.toScreen);
+      const k = frame.punch + frame.push + frame.pull;
       const cx = hx * st.stage.px,
         cy = hy * st.stage.px;
       target.save();

@@ -501,6 +501,11 @@ function stageFx(frame: RunFrame, fx: readonly FoeFx[]) {
   thralls = thralls.filter((r) => frame.t - r.at < 1 && r.at <= frame.t + 1);
 }
 
+/** A boss room turned round (run/arena.ts): the gore stays where it lies on screen. */
+export const mirrorFoes = (c: number) => gore.mirror(c);
+/** The boss room the bodies fall in (its doors are shut), or null on the road. */
+export const roomFoes = (r: { x0: number; x1: number; y: number } | null) => void (gore.room = r);
+
 /** Free caches and the gore world (renderer unmount). */
 export function releaseFoes(): void {
   releaseFoeSprites();

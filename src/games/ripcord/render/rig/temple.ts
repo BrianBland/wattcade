@@ -330,9 +330,13 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
   g.scale(l.facing, 1);
   const shake = p.shake * q + (p.tremble && Math.floor(l.t * 30) % 2 ? q : 0);
   g.translate(Math.round(shake + p.dx * u), 0);
-  // the fall: everything turns about its front foot
-  const pivX = ox + W * 0.86;
+  // the fall: everything turns about its front foot (kneeling, about its belly: the knee ahead of it goes under), and
+  // what the turn puts below the floor line is buried
+  const pivX = ox + W * (state === 5 ? 0.66 : 0.86);
   if (p.rot) {
+    g.beginPath();
+    g.rect(-4 * H, -4 * H, 8 * H, 4 * H + q);
+    g.clip();
     g.translate(Math.round(pivX), 0);
     g.rotate(qa(p.rot));
     g.translate(-Math.round(pivX), 0);
@@ -382,13 +386,20 @@ export function drawWarTemple(g: G, l: TempleLook, u: number): void {
     star(g, ox + W * (legs.cx + (1 - legs.cx) * 0.5), -Math.round(H * (1 - legs.hip) * 0.5), 2, '#ffe28a', q);
   // ---- what it throws
   if (l.anim === 'slam') slamFx(g, l.s, ox + W * 0.82, ox + W * 0.2, u, q, state, mt);
-  if (l.anim === 'fall') fallFx(g, l.s, ox, W, H, u, q, mt);
   if (l.lost !== undefined && l.lost >= 0 && l.lost < TEMPLE_ANIM.break) torn(g, l, state, ox, oy + by, u, q, mt);
   if (l.hitS !== undefined && l.hitS >= 0) {
     gibs(g, u, ox + W * 0.6, oy + by + H * 0.4, l.hitS, 17, 4);
     if (mt > 0 && l.hitS < 0.14) drawFx(g, 'sparks2', ox + W * 0.6, oy + by + H * 0.42, u, { scale: 0.55, angle: Math.PI + ((l.t * 7) % 1), alpha: 1 - l.hitS / 0.14 });
   }
   g.restore();
+  if (l.anim === 'fall') {
+    // (in the ground's own frame: the dust lies along the floor, not along the turned body)
+    g.save();
+    g.scale(l.facing, 1);
+    g.translate(Math.round(p.dx * u), 0);
+    fallFx(g, l.s, pivX, W, H, u, q, mt);
+    g.restore();
+  }
 }
 
 /** On the body: eye glints, the bared heart, and steam from its burst spire pipes. */
@@ -479,20 +490,20 @@ function slamFx(g: G, s: number, foot: number, back: number, u: number, q: numbe
 }
 
 /** The fall: dust bursts all along where it lands, debris flies, and the dust hangs and settles. */
-function fallFx(g: G, s: number, ox: number, W: number, H: number, u: number, q: number, m: number) {
+function fallFx(g: G, s: number, foot: number, W: number, H: number, u: number, q: number, m: number) {
   const b = s - TEMPLE_ANIM.fallImpact;
   if (s >= TEMPLE_ANIM.fallBuckle && s < TEMPLE_ANIM.fallImpact && m > 0) {
     // its knees give: sparks at the hips
-    if (Math.floor(s * 20) % 3 === 0) star(g, ox + W * 0.5, -Math.round(H * 0.42), 2, '#ffd27a', q);
+    if (Math.floor(s * 20) % 3 === 0) star(g, foot - W * 0.36, -Math.round(H * 0.42), 2, '#ffd27a', q);
   }
   if (b < 0 || s > TEMPLE_ANIM.fallDust) return;
   const k = clamp01(b / (TEMPLE_ANIM.fallDust - TEMPLE_ANIM.fallImpact));
   // it lies along +x from its feet: the dust rises along its whole length
   for (let i = 0; i < 5; i++) {
-    const x = ox + W * 0.86 + (H * (i + 0.5)) / 5;
+    const x = foot + (H * (i + 0.5)) / 5;
     drawFx(g, 'dust2', x, -1, u, { scale: (0.8 + k * 1.4) * (0.8 + 0.4 * hash(i)), pivot: 'b', flip: i % 2 === 1, alpha: 1 - k });
   }
-  gibs(g, u, ox + W * 0.86 + H * 0.5, -u * 0.4, b, 63, m > 0 ? 9 : 3, 3.4, 1.4);
+  gibs(g, u, foot + H * 0.5, -u * 0.4, b, 63, m > 0 ? 9 : 3, 3.4, 1.4);
 }
 
 /** A lost layer: one frame white-hot, then its plate tears off in three pieces that tumble away, with sparks and a

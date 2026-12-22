@@ -160,6 +160,8 @@ export type StandStage = {
   /** The play band in fine px: the layer's width, and its bottom (the deck's top). */
   w: number;
   bottom: number;
+  /** The layer is mirrored (a boss room running left): the sigil is turned back so it reads. */
+  mirrored?: boolean;
 };
 
 /** The shield (or its shards) and the tag. `shoveS`: seconds into the body's shove (big when it isn't shoving). */
@@ -205,6 +207,7 @@ export function drawStand(g: G, s: StandView, st: StandStage, t: number, motion:
     g.save();
     g.translate(x + 0.02 * u, y - 1.3 * u);
     g.transform(1, 0.12, 0, 1, 0, 0);
+    if (st.mirrored) g.scale(-1, 1);
     drawSigil(g, s.suit, 0, 0, size, { tier: 'bold', crop: 'screen' });
     g.restore();
   }

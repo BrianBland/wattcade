@@ -8,7 +8,7 @@
 import type { Kind } from '../../sim/types';
 import type { RunLevel } from './level';
 import { inside, topAt } from './physics';
-import type { FoePlace, FoeReaction, HeroPose, Solid, Strike } from './types';
+import { heroFace, type FoePlace, type FoeReaction, type HeroPose, type Solid, type Strike } from './types';
 import { bladeReach, HERO_DRAW, U } from './tune';
 
 /** What the placer reads from a sim enemy (`State['enemies'][number]` satisfies it). */
@@ -40,6 +40,8 @@ export type PlaceInput = {
   /** The director's verdict on a swing's victim: true = a spell or hound delivers it where it stands, false = the
    *  blade does (lunge, leap or chain), undefined = decide here. Keeps the hero's swings and the victims agreeing. */
   spell?(foeId: number, strikeId: number): boolean | undefined;
+  /** v8: the boss room he fights in. Its doors are shut: the mob drops in over the walls and stays inside them. */
+  room?: { x0: number; x1: number; y: number };
 };
 /** `spell`: this foe dies to a soul spell out of the blade's reach (Rite's spells deliver it where it stands; the
  *  placer leaves it walking until its death). `byAlly`: an allied gold hound is on it (the hound delivers it).
@@ -56,6 +58,9 @@ const BARGE_MAX = 1.1;
 const DEAD_KEEP = 1.2;
 /** Bestiary's attack timing: the smear frame lands this long after the wind-up starts. */
 const SMEAR_AT = 0.42;
+/** A boss room's mob: how far (u) it keeps from the doors, and how high over the deck it drops in from. */
+const ROOM_EDGE = 0.7,
+  ROOM_DROP = 8;
 /** Share of the sim gap a foe walks toward the hero on its own (hounds lope in the sim already). */
 const WALK = 0.12;
 /** Fastest a foe eases its locked-in drift or catches up with its sim place (u/s). */
@@ -105,6 +110,9 @@ type Track = {
   nextHop: number;
   /** Knocked back by a swing it survived: walks again once landed. */
   knocked?: boolean;
+  /** In the boss room with him; `wait`: still over its wall (not shown) until the sim brings it near or it is cut. */
+  inside?: boolean;
+  wait?: boolean;
   /** Last frame's sim place (its walk this frame is the change). */
   want?: number;
   /** v5b: its attack (sim time it connects), while it winds up, and the lunge that carries it onto him. */
@@ -116,6 +124,8 @@ type Track = {
 
 export interface Placer {
   place(p: PlaceInput, level: RunLevel): Placed[];
+  /** A boss room turned round (run/arena.ts): every foe stays where it is on screen, seen from the other side. */
+  mirror(c: number): void;
   reset(): void;
   readonly size: number;
 }
@@ -271,6 +281,13 @@ export function createPlacer(): Placer {
             tr.y += 5;
             tr.air = true;
           }
+          if (p.room) {
+            tr.inside = tr.wait = true;
+            tr.x = Math.min(x, p.room.x1 - ROOM_EDGE);
+            tr.y = p.room.y + ROOM_DROP;
+            tr.lane = p.room.y;
+            tr.air = true;
+          }
           tracks.set(e.id, tr);
         }
         tr.ax = ax;
@@ -289,7 +306,7 @@ export function createPlacer(): Placer {
         const gone = tr.barge !== undefined ? p.t - tr.barge > BARGE_MAX : p.t - tr.goneAt > GONE_MAX;
         if (deadFor > DEAD_KEEP || (death === undefined && gone) || p.t < tr.goneAt - 0.5) tracks.delete(id);
       }
-      const face: 1 | -1 = p.hero.vx < -1 ? -1 : 1;
+      const face = heroFace(p.hero);
       for (const tr of tracks.values()) {
         const listed = live.has(tr.id);
         const death = p.deathAt(tr.id);
@@ -320,6 +337,19 @@ export function createPlacer(): Placer {
         const spell = !!tr.leap?.spell && tr.leap.strike === st?.id;
         const byAlly = spell && !!tr.leap?.ally;
         if (spell) closing = false;
+        // (over the wall of a boss room: it comes in when the sim has it inside, or for the blade or its own blow)
+        if (tr.wait && p.room) {
+          const inX = tr.ax + tr.drift + WALK * Math.max(0, tr.ax - nominal);
+          if (dead) {
+            tracks.delete(tr.id);
+            continue;
+          }
+          if (!st && !tr.atk && inX > p.room.x1 - ROOM_EDGE) continue;
+          tr.wait = false;
+          tr.x = clamp(inX, p.room.x0 + ROOM_EDGE, p.room.x1 - ROOM_EDGE);
+          tr.vy = -6;
+          if (tr.leap) tr.leap = { ...tr.leap, x0: tr.x, y0: tr.y, yank: false };
+        }
         if (closing && st && tr.leap) {
           // ---- delivered to the blade ----
           setReaction(tr, 'attack', st.contactAt - SMEAR_AT);
@@ -512,6 +542,10 @@ export function createPlacer(): Placer {
           const sid = standable(level, tr.x).find((q) => Math.abs(topAt(q, tr.x) - tr.y) < 0.05);
           if (sid) tr.solidId = sid.id;
         }
+        if (p.room && tr.inside) {
+          tr.x = clamp(tr.x, p.room.x0 + ROOM_EDGE, p.room.x1 - ROOM_EDGE);
+          if (tr.y < p.room.y) tr.y = p.room.y;
+        }
         const wraith = tr.kind === 'wraith';
         const float = wraith && tr.reaction !== 'dead' && !tr.leap ? 1.05 + 0.25 * Math.sin(p.t * 3 + tr.id) : 0;
         out.push({
@@ -531,6 +565,15 @@ export function createPlacer(): Placer {
         });
       }
       return out;
+    },
+    mirror(c) {
+      for (const tr of tracks.values()) {
+        tr.x = 2 * c - tr.x;
+        tr.vx = -tr.vx;
+        // (it walks on to where the sim has it from here; no jump, no old lunge or hop)
+        tr.want = tr.hop = tr.lunge = undefined;
+        if (tr.leap) tr.leap = { ...tr.leap, x0: 2 * c - tr.leap.x0 };
+      }
     },
     reset() {
       tracks.clear();

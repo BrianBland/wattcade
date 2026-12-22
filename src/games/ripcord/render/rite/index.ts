@@ -19,7 +19,7 @@ import { drawFx, fxAtlas } from '../rig/fxAtlas';
 import { heroChainTip } from '../rig/heroDraw';
 import { setBladeFrom } from '../rig/heroBlade';
 import { deathAt as bladeDeathAt } from '../run/strikes';
-import type { Strike, StrikeKind } from '../run/types';
+import { heroFace, type Strike, type StrikeKind } from '../run/types';
 import { animKick } from '../paint/solids';
 import { HERO_DRAW } from '../run/tune';
 import { playH, type View } from '../paint/stage';
@@ -475,7 +475,7 @@ export function createRite(): Rite {
         const q = ft - st.contactAt;
         if (q < 0 || q > 0.2) continue;
         const p = st.victims.length ? foeById(cx.frame, st.victims[0]) : undefined;
-        const at = p ? [p.x, p.y + 0.6] : [cx.frame.hero.x + (cx.frame.hero.vx < -1 ? -1 : 1) * 1.1, cx.frame.hero.y + 0.7];
+        const at = p ? [p.x, p.y + 0.6] : [cx.frame.hero.x + heroFace(cx.frame.hero) * 1.1, cx.frame.hero.y + 0.7];
         L.push([at[0], at[1], 1.4, 0.6 * Math.min(rise(q), 1 - q / 0.2), '#ffe6c0']);
       }
       const prevOp = g.globalCompositeOperation;

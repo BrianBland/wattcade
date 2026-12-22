@@ -2,7 +2,7 @@
 // into a small pixel buffer in depth order, adds the pixel-art smear, paints the soul glow on the blade (heroBlade.ts),
 // outlines and rim-lights the silhouette, and draws the result into the low-res stage at whole art pixels. Sparks and
 // impact puffs go straight to the stage.
-import type { HeroPose, RunFrame, Strike } from '../run/types';
+import { heroFace, type HeroPose, type RunFrame, type Strike } from '../run/types';
 import { heroPhase } from '../run/strikes';
 import { HeroAnimator, RIG, near, solve, type Skeleton, type StrikeForm, type StrikeView } from './heroPose';
 import { BladeAnim, SOUL_RGB, bladeInput, pack, soulsOf } from './heroBlade';
@@ -91,6 +91,13 @@ export function resetHero() {
   last.t = -Infinity;
   puffs.length = 0;
   st = { lastT: -1, impactId: -1, scrapeX: 0, move: '', air: false, haloTick: -1, landed: false };
+}
+
+/** A boss room turned round (run/arena.ts): his cape, chain, sparks and puffs stay where they are on screen. */
+export function mirrorHero(c: number) {
+  sec.mirror(c);
+  for (const p of puffs) p.x = 2 * c - p.x;
+  st.scrapeX = 2 * c - st.scrapeX;
 }
 
 // ---------- pixel FX (the chain, thrust and kick streaks, the form's arcs and rings) ----------
@@ -189,7 +196,7 @@ export function drawHeroRig(g: G, hero: HeroPose, strikes: readonly Strike[], fr
     sk = solve(hero, { ...p, sword: p.sword + (near(-Math.PI / 2 - 0.35, p.sword) - p.sword) * k, gX: p.gX + (0.13 - p.gX) * k, gY: p.gY + (0.02 - p.gY) * k, hands: p.hands + (1 - p.hands) * k }, null, 0, sk.face);
   }
   // (a landed blow throws him back without turning him round)
-  const face = (hero.vx < -1 && hero.slop?.kind !== 'hurt' ? -1 : 1) * sk.face;
+  const face = (hero.slop?.kind === 'hurt' ? 1 : heroFace(hero)) * sk.face;
   const striking = phase ? (phase.part === 'recover' ? 1 - phase.k : 1) : 0;
   sec.step(t, hero, sk, face, frame.freeze > 0, striking);
   st.lastT = t;

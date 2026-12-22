@@ -130,6 +130,20 @@ const CYBORG = new Set<Look>(['monk', 'acolyte', 'knight']);
 const GLITCHES = new Set<Look>(['wraith', 'mirror']);
 const GLITCH_S = 0.5;
 
+/** A boss room (`Gore.room`): its shut doors are solid (these ids), and its bodies break up and go after ROOM_KEEP s,
+ *  the last ROOM_FADE s fading (nothing scrolls away in there). */
+const DOOR_IDS = [-101, -102] as const;
+const ROOM_KEEP = 2.4,
+  ROOM_FADE = 0.5;
+export type GoreRoom = { x0: number; x1: number; y: number };
+const withDoors = (level: Level, r: GoreRoom): Level => {
+  const door = (id: number, x0: number): Solid => ({ id, x0, x1: x0 + 3, top: r.y + 40, bottom: r.y - 1 }) as Solid;
+  const doors = [door(DOOR_IDS[0], r.x0 - 3), door(DOOR_IDS[1], r.x1)];
+  const end = { solids: doors } as ReturnType<Level['span']>[number];
+  // (floorUnder and wallAt read `span(x, x)` and the solids in it, nothing else)
+  return { span: (a: number, b: number) => (a > r.x0 && b < r.x1 ? level.span(a, b) : [...level.span(a, b), end]) } as Level;
+};
+
 let rngState = 1;
 const rnd = () => {
   rngState = (Math.imul(rngState ^ (rngState >>> 15), 2246822519) + 0x9e3779b9) | 0;
@@ -147,6 +161,8 @@ export class Gore {
   dying: Dying[] = [];
   private lastT = NaN;
   motion = 1;
+  /** v8: the boss room the fight is in (run/arena.ts), while its doors are shut. */
+  room: GoreRoom | null = null;
   /** Frame time of the last `advance` (lets drawFoe know whether the fx layer runs). */
   ranAt = -1;
   /** The stage scale sprites are cut at (kept current by kill/draw: the sprite cache is per scale). */
@@ -155,6 +171,18 @@ export class Gore {
   reset() {
     this.bodies.length = this.pieces.length = this.drops.length = this.decals.length = this.puffs.length = this.dying.length = 0;
     this.lastT = NaN;
+  }
+
+  /** Reflect the whole gore world about world x `c`: a boss room turned round (run/arena.ts) and the actors' layer is
+   *  mirrored from now on, so what lies on the floor stays where it is on screen. */
+  mirror(c: number) {
+    const m = (x: number) => 2 * c - x;
+    for (const b of this.bodies) Object.assign(b, { x: m(b.x), vx: -b.vx, a: -b.a, va: -b.va, facing: -b.facing, dir: -b.dir });
+    for (const p of this.pieces) Object.assign(p, { x: m(p.x), vx: -p.vx, a: -p.a, va: -p.va });
+    for (const d of this.drops) Object.assign(d, { x: m(d.x), vx: -d.vx });
+    for (const d of this.decals) d.x = m(d.x);
+    for (const p of this.puffs) Object.assign(p, { x: m(p.x), angle: -p.angle, flip: !p.flip });
+    for (const d of this.dying) Object.assign(d, { x: m(d.x), facing: -d.facing, dir: -d.dir, mom: { x: -d.mom.x, y: d.mom.y } });
   }
 
   /**
@@ -647,7 +675,8 @@ export class Gore {
     let dt = Math.min(0.05, frame.t - this.lastT);
     this.lastT = frame.t;
     if (frame.freeze > 0) dt = 0;
-    const level = frame.level;
+    const room = this.room;
+    const level = room ? withDoors(frame.level, room) : frame.level;
     // bodies that finished flashing and recoiling come apart (frame time: the flash is the victim's own hold)
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const d = this.dying[i];
@@ -665,6 +694,9 @@ export class Gore {
     }
     // cull what fell out of the world or scrolled far behind
     this.bodies = this.bodies.filter((b) => b.y > floorY && b.x > left && !(b.pop && b.age > 1 / 30) && !(b.glitch && b.age > GLITCH_S));
+    if (room) this.bodies = this.bodies.filter((b) => b.age < ROOM_KEEP);
+    // (an open door takes the blood on it up with it)
+    else if (this.decals.some((d) => d.solid === DOOR_IDS[0] || d.solid === DOOR_IDS[1])) this.decals = this.decals.filter((d) => !DOOR_IDS.includes(d.solid as -101));
     this.pieces = this.pieces.filter((p) => p.y > floorY && p.x > left);
     this.drops = this.drops.filter((d) => d.y > floorY && d.age < 3 && !(d.fluid >= 2 && d.fluid !== WAX && d.age > (d.fluid === MOTES ? 1.4 : 0.9)));
     this.decals = this.decals.filter((d) => d.x > left);
@@ -922,6 +954,12 @@ export class Gore {
   }
 
   private drawBody(g: G, b: Body, u: number, toStage: ToStage) {
+    const left = this.room ? ROOM_KEEP - b.age : ROOM_FADE;
+    if (left < ROOM_FADE) g.globalAlpha = Math.max(0, left / ROOM_FADE);
+    this.drawWhole(g, b, u, toStage);
+    g.globalAlpha = 1;
+  }
+  private drawWhole(g: G, b: Body, u: number, toStage: ToStage) {
     const [sx, sy] = toStage(b.x, b.y);
     if (b.part !== undefined && b.art) {
       const ps = partSprite(b.art, b.part, u, 'plain', !b.dry, b.face === M.oil);

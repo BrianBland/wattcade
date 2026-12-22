@@ -25,7 +25,7 @@
 // draws). Every light is a dithered pixel pool (`pool.ts`).
 import { drawFx, ditherLevel } from '../rig/fxAtlas';
 import { heroSkeleton } from '../rig/heroPose';
-import type { HeroPose, Strike, StrikeKind } from '../run/types';
+import { heroFace, type HeroPose, type Strike, type StrikeKind } from '../run/types';
 import { FOLLOW, HERO_HITSTOP, heroPhase } from '../run/strikes';
 import { dith, hex, line, px } from './pix';
 import { drawInk, inkAtlas } from './inkAtlas';
@@ -269,7 +269,7 @@ export class Afterimage {
     if (f.boss && f.boss.x - 1.6 > sp.x0 + 0.9 && f.boss.x - 1.6 < sp.x1 - 0.9 && pts.length < MAX_HOPS) pts.push({ ids: [], x: f.boss.x - 1.6, y: f.boss.y, w: 1.6, h: 3 });
     // Nobody in reach: he still cuts the air a few strides ahead (afterimages for the soul to strike).
     if (!pts.length) {
-      const fwd: 1 | -1 = h.vx < -1 ? -1 : 1;
+      const fwd = heroFace(h);
       const want = h.x + fwd * 2.6;
       const x = want > sp.x0 + 1.2 && want < sp.x1 - 1.2 ? want : h.x - fwd * 2.6;
       pts.push({ ids: [], x, y: h.y, w: 0, h: 1.2 });
@@ -827,7 +827,7 @@ export class Afterimage {
         [tx, ty] = S(v, b.tip[0], b.tip[1]);
       } else {
         const sk = heroSkeleton(h, heroPhase(c.frame.strikes, t, c.m));
-        const face = (h.vx < -1 ? -1 : 1) * sk.face;
+        const face = heroFace(h) * sk.face;
         const W = (p: readonly [number, number]) => S(v, h.x + p[0] * face * HU, h.y - p[1] * HU);
         [gx, gy] = W(sk.grip);
         [tx, ty] = W(sk.tip);

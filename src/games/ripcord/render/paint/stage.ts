@@ -60,6 +60,9 @@ export function viewOf(s: Stage, cam: Pick<Camera, 'x' | 'y' | 'zoom'>): View {
   };
 }
 
+/** Stage point the final blit zooms about: him. */
+export const pullAt = (f: { hero: { x: number; y: number } }, toScreen: (x: number, y: number) => [number, number]) => toScreen(f.hero.x, f.hero.y + 0.6);
+
 /** Recover the mapping from a toScreen the caller built (the Painter seam passes a function). */
 export function viewFrom(s: Stage, toScreen: (x: number, y: number) => [number, number]): View {
   const [ox, oy] = toScreen(0, 0);

@@ -16,7 +16,7 @@ import { release } from './kit';
 import { LOOKS } from './palette';
 import { sceneOf, type Scene } from './scenery';
 import { DEPTH, bakeSteps, drawAnims, type ChunkArt } from './solids';
-import { playH, viewFrom, type View } from './stage';
+import { playH, pullAt, viewFrom, type View } from './stage';
 import { clearTiles } from './tiles';
 
 export { createPixelStage, stageSize, viewOf, playH, type PixelStage, type View } from './stage';
@@ -373,6 +373,25 @@ export function createPainter(opts: PainterOptions = {}): Painter {
     }
   }
 
+  /** The backdrop's own view: it scrolls at the road's zoom whatever the shot's is, so a change of zoom (a boss room)
+   *  never makes the city jump. */
+  const farView = (frame: RunFrame, v: View): View => {
+    const u = frame.framing?.u ?? v.u;
+    return { ...v, ox: Math.round(v.cx - frame.camera.x * u), oy: Math.round(v.cy + frame.camera.y * u) };
+  };
+  /** Draw a backdrop layer at its own size while the final blit magnifies the world (`RunFrame.pull`). */
+  const steady = (g: G, frame: RunFrame, v: View, draw: () => void) => {
+    const pull = frame.pull ?? 1;
+    if (pull === 1) return draw();
+    const [x, y] = pullAt(frame, v.toScreen);
+    g.save();
+    g.translate(x, y);
+    g.scale(1 / pull, 1 / pull);
+    g.translate(-x, -y);
+    draw();
+    g.restore();
+  };
+
   return {
     async ready() {
       // the ride starts on the Antenna Roofs; prepare() loads a later district when the ride starts elsewhere
@@ -466,22 +485,23 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       } else skyDirty = false;
       // Camera's framing seam (RunFrame.framing): where the city band's foot and the floor line sit this frame
       const horizon = horizonOf(playH(stage), frame.framing);
-      hiFrame = { camX: v.cx - v.ox, camY: v.oy - v.cy, progress, t, k, hz: horizon };
+      const fv = farView(frame, v);
+      hiFrame = { camX: fv.cx - fv.ox, camY: fv.oy - fv.cy, progress, t, k, hz: horizon };
       if (prev) {
         // the stage's part of the two backdrops (near silhouettes, or the flat sky while plates decode) crossfades
         fade = layer(fade, stage);
         const fg = fade.getContext('2d')!;
         fg.imageSmoothingEnabled = false;
         fg.clearRect(0, 0, stage.w, stage.h);
-        prevBackdrop.draw(fg, stage, v, prev, progress, t, m, undefined, !!hiOf(prev.set, prev.district), horizon);
+        prevBackdrop.draw(fg, stage, fv, prev, progress, t, m, undefined, !!hiOf(prev.set, prev.district), horizon);
         g.globalAlpha = 1 - k;
-        g.drawImage(fade, 0, 0);
+        steady(g, frame, v, () => g.drawImage(fade!, 0, 0));
         fg.clearRect(0, 0, stage.w, stage.h);
-        backdrop.draw(fg, stage, v, scene, progress, t, m, hook, hi, horizon);
+        backdrop.draw(fg, stage, fv, scene, progress, t, m, hook, hi, horizon);
         g.globalAlpha = k;
-        g.drawImage(fade, 0, 0);
+        steady(g, frame, v, () => g.drawImage(fade!, 0, 0));
         g.globalAlpha = 1;
-      } else backdrop.draw(g, stage, v, scene, progress, t, m, hook, hi, horizon);
+      } else steady(g, frame, v, () => backdrop.draw(g, stage!, fv, scene!, progress, t, m, hook, hi, horizon));
       const bandKey = scene.set === 'heart' ? 'cathedral' : scene.district;
       drawLevel(g, v, frame, s, (solids) => {
         atmos.shafts(g, stage!, v, visible, t, m);
@@ -501,7 +521,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       snap(g, '__ripcordActors', frame, toScreen);
       const v = viewFrom(stage, toScreen);
       const hi = !!hiOf(scene.set, scene.district);
-      atmos.draw(g, stage, v, scene, frame, visible, clock, m, !hi);
+      steady(g, frame, v, () => atmos.draw(g, stage!, farView(frame, v), scene!, frame, visible, clock, m, !hi));
       if (hi) {
         // the colour grade on the stage's own pixels only (its soft-light would wash the transparent sky; the hi-res
         // plates are graded offline): grade, then cut back to the alpha the stage had

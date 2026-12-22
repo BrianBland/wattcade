@@ -5,6 +5,8 @@ import { PARENTS, isCompound, opposes, soulOfRune } from '../sim/souls';
 import { gold, ivory, red } from './art';
 import { colorOf, colorsOf } from './sigils';
 import { STEEL, BUTTON, IRON, bulb, mix, px, resOf, rivet, runeSprite, type RuneVariant } from './reelsArt';
+import { drawSeal, sealRim } from './v8Hud';
+import type { Seal } from './v8View';
 
 // The socket reels (sim/reel.ts gives the strip and the timing; this only draws them). Each window
 // is a drum seen through glass, painted in art pixels: the rune on the payline with the one above
@@ -424,7 +426,7 @@ export type CabinetGeo = {
   /** Socket index shown in each window (REEL_ORDER). */
   order: readonly number[];
 };
-export type SocketState = { can: boolean; odds: number; placing: Soul | null; struck: boolean };
+export type SocketState = { can: boolean; odds: number; placing: Soul | null; struck: boolean; /** v8: affinity to the Demand and the load it carries (v8Hud.ts). */ seal?: Seal | null };
 
 /** Where the button gem sits in a window (art px): its bottom-left corner, ~26 CSS px across at 2 CSS px per art px. */
 export const gemOf = (w: Win) => ({ x: w.x + 8, y: w.y + w.h - 9, r: 6 });
@@ -560,6 +562,7 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       const on = Math.floor(t * 12) % 2 === 0;
       [outer, inner, hi] = [STEEL[2], on ? STEEL[3] : STEEL[4], ivory];
     } else if (st.struck) [outer, inner, hi] = [mix(colorOf(held), IRON[0], 0.4), colorOf(held), ivory];
+    else if (st.seal && !look.spinning) [outer, inner, hi] = sealRim(st.seal);
     px(g, w.x - 2, w.y - 2, w.w + 4, w.h + 4, IRON[0]);
     px(g, w.x - 1, w.y - 1, w.w + 2, w.h + 2, outer);
     px(g, w.x - 1, w.y - 1, w.w + 1, 1, hi);
@@ -591,6 +594,15 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
       cracks(g, w, i * 7 + 1, 1, '#ffb060');
       embers(g, w, burnAge / BURN_S, i, motion);
     }
+    // v8: the seal. A cold drum goes dark behind its dead bar; a hot or aligned one stays lit.
+    if (st.seal && !look.spinning && burnAge < 0) {
+      if (st.seal.kind === 'cold' && !inSet) {
+        g.globalAlpha = 0.45;
+        px(g, w.x, w.y, w.w, w.h, IRON[0]);
+        g.globalAlpha = 1;
+      }
+      drawSeal(g, w, st.seal, t, motion);
+    }
     // Payline pointers on both sides.
     const py = Math.round(w.y + w.h / 2);
     const pc = glow ? ivory : myTease ? gold : look.spinning ? ivory : STEEL[2];
@@ -599,12 +611,8 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     px(g, w.x + w.w, py - 1, 2, 3, pc);
     px(g, w.x + w.w - 1, py, 1, 1, pc);
     // Odds of a stronger hand from this socket: up to three studs on the top bezel.
-    const studs = look.spinning ? 0 : st.odds >= 0.6 ? 3 : st.odds >= 0.3 ? 2 : st.odds > 0.05 ? 1 : 0;
-    for (let p = 0; p < 3; p++) {
-      const sx = w.x + w.w - 5 - p * 4;
-      px(g, sx, w.y - 2, 3, 2, IRON[0]);
-      px(g, sx, w.y - 2, 2, 1, p < studs ? STEEL[4] : IRON[3]);
-    }
+    if (st.seal === undefined)
+      oddsStuds(g, w, look.spinning ? 0 : st.odds >= 0.6 ? 3 : st.odds >= 0.3 ? 2 : st.odds > 0.05 ? 1 : 0);
     // Button gem in the bottom-left corner (its letter is drawn crisp by the HUD).
     const gem = gemOf(w);
     const bc = st.can ? BUTTON[i] : look.spinning ? mix(BUTTON[i], IRON[2], 0.55) : mix(BUTTON[i], IRON[1], 0.72);
@@ -691,6 +699,14 @@ export function drawCabinet(g: G, s: State, geo: CabinetGeo, sockets: SocketStat
     }
   }
   return shakes;
+}
+
+function oddsStuds(g: G, w: Win, studs: number) {
+  for (let p = 0; p < 3; p++) {
+    const sx = w.x + w.w - 5 - p * 4;
+    px(g, sx, w.y - 2, 3, 2, IRON[0]);
+    px(g, sx, w.y - 2, 2, 1, p < studs ? STEEL[4] : IRON[3]);
+  }
 }
 
 /** Deterministic 0..1 hash for decoration. */

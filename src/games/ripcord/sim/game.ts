@@ -885,8 +885,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
         if (v8 && offer.kind === 'aspect') decline();
         else choose(offer.preselect);
       }
-    } else if (v8 && (l || tap === 'store' || tap === 'slack')) v8.toggle();
-    else if (l || tap === 'store') {
+    } else if (v8 && (l || tap === 'store' || tap === 'slack')) {
+      // (nothing invested off suit: a stray squeeze must not leave a Slack the rider can't see)
+      if (v8.canSlack) v8.toggle();
+    } else if (l || tap === 'store') {
       if (canSwitch()) placing = !placing;
     } else if (r || tap === 'cast') sacrifice();
     else {
@@ -1321,10 +1323,10 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
             {
               button: 'paddles',
               label:
-                [v8 ? 'L • ' + (v8.slack ? 'Arm' : 'Slack') : canSwitch() ? 'L • ' + (placing ? 'Store' : 'Place') : '', ready() ? 'R • ' + (riteNow()?.name ?? 'Sacrifice') : '']
+                [v8 ? (v8.canSlack ? 'L • ' + (v8.slack ? 'Arm' : 'Ease') : '') : canSwitch() ? 'L • ' + (placing ? 'Store' : 'Place') : '', ready() ? 'R • ' + (riteNow()?.name ?? 'Sacrifice') : '']
                   .filter(Boolean)
                   .join(' / ') || 'Sacrifice',
-              active: ready() || canSwitch() || !!v8,
+              active: ready() || canSwitch() || !!v8?.canSlack,
             },
           ];
       // First ride: the coach waits for the first reroll and never blocks anything.

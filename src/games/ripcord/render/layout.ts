@@ -171,6 +171,37 @@ export function layout(width: number, height: number, insets: Insets) {
 }
 export type Layout = ReturnType<typeof layout>;
 
+/**
+ * v8 (ripcord.v8): the reads inside the same two bands. The Demand's sigil heads the ask and the strain tag ends it;
+ * the race (gap number, bar, verb) takes the objective slot with one relic badge fewer; the L plate takes the wild
+ * chip's slot (captures are banked wilds there).
+ */
+export function v8Rects(l: Layout) {
+  const { ask, objective: o, relics, toll } = l;
+  const h = Math.min(32, ask.h - 7);
+  const demand = rect(ask.x + 6, ask.y + 3, h, h);
+  const strain = rect(ask.x + ask.w - 73, ask.y + 5, 67, ask.h - 12);
+  const badges = rect(relics.x + 32, relics.y, relics.w - 32, relics.h);
+  const right = badges.x - 6;
+  const gap = rect(o.x, o.y, 62, o.h);
+  const bx = gap.x + gap.w + 8;
+  return {
+    demand,
+    strain,
+    /** The ask's words, with the strain tag up and without it. */
+    askTagged: rect(demand.x + demand.w + 8, ask.y, strain.x - 8 - (demand.x + demand.w + 8), ask.h),
+    askBare: rect(demand.x + demand.w + 8, ask.y, ask.x + ask.w - 12 - (demand.x + demand.w + 8), ask.h),
+    gap,
+    race: rect(bx, toll.y, right - bx, toll.h),
+    verb: rect(bx, o.y, right - bx, toll.y - o.y),
+    badges,
+    pedal: l.store,
+    /** What a tap on the strain tag hits: the plaque's whole end, and in landscape the strip under it (44 CSS px). */
+    strainHit: rect(strain.x - 6, ask.y, ask.x + ask.w - strain.x + 6, ask.h + (l.portrait ? 0 : STRIP)),
+  };
+}
+export type V8Rects = ReturnType<typeof v8Rects>;
+
 /** Every rectangle the HUD paints during play (design units): the two bands. Nothing floats in the world. */
 export const hudRects = (l: Layout): Rect[] => [rect(0, 0, l.W, l.world.top), l.deck];
 
@@ -194,15 +225,17 @@ export function hudCoverage(l: Layout): number {
 export const offerDirections = (n: number) =>
   n >= 3 ? (['left', 'up', 'right'] as const) : (['left', 'right'] as const);
 
-/** What a tap at design-unit (x, y) sends: an offer direction, the wild chip, the Afterimage or a socket letter. */
-export function tapAction(l: Layout, x: number, y: number, choosing: number, capture: boolean): string | null {
+/** What a tap at design-unit (x, y) sends: an offer direction, the wild chip (v8: Slack), the Afterimage or a socket letter. */
+export function tapAction(l: Layout, x: number, y: number, choosing: number, capture: boolean, v8 = false): string | null {
   const inside = (r: Layout['cast']) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
   if (choosing) {
     const n = Math.min(3, choosing);
     const i = l.choicesFor(n).findIndex(inside);
     return i >= 0 ? offerDirections(n)[i] : null;
   }
-  if (capture && inside(l.store)) return 'store';
+  // v8: the strain tag and the L plate ease or arm the load.
+  if (v8 && (inside(l.store) || inside(v8Rects(l).strainHit))) return 'slack';
+  if (!v8 && capture && inside(l.store)) return 'store';
   if (inside(l.cast)) return 'cast';
   const i = l.slots.findIndex(inside);
   return i >= 0 ? sockets[i].face : null;

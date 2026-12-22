@@ -164,8 +164,12 @@ export type V8View = {
   /** This district's suit sequence (work stages in order) and which entry is live (-1 in a recovery). */
   sequence: Soul[];
   seqAt: number;
+  /** The work stage the Demand belongs to: the live one, or the next in a recovery (sequence.length past the last). */
+  seqI: number;
   sockets: SocketV8[];
   edge: number;
+  /** Edge with every loaded socket's Strain ridden in full (its value armed, in steady work). */
+  edgeFull: number;
   rank: number;
   strain: {
     /** Fractions of the plan load: the hand's (capped) ask, and what the trainer carries now. */
@@ -182,6 +186,12 @@ export type V8View = {
     eligible: boolean;
     /** A rise waiting out its hold (sim time it starts climbing), else -1. */
     holdUntil: number;
+    /** Notches the invested off-suit sockets carry whether armed or not (0: L has nothing to ease or arm), and what
+     *  they would ask on this segment once armed (a capped fraction of the plan; 0 where Strain never sits). */
+    loaded: number;
+    armed: number;
+    /** 0..1 toward the auto-slip. */
+    slip: number;
   };
   /** The race bar: metres covered, the par marker, the gate (metres), the gap in seconds, and the district's flow so
    *  far (metres run ÷ its whole free-run distance, uncapped). */
@@ -301,7 +311,10 @@ export function createV8(num: Num, deps: V8Deps) {
     held = 0,
     charge = 0,
     edge = 1,
+    edgeFull = 1,
     rank = 1,
+    loaded = 0,
+    armedAsk = 0,
     eligible = false,
     planW = 0;
   let sockets: SocketV8[] = [];
@@ -329,26 +342,32 @@ export function createV8(num: Num, deps: V8Deps) {
     const rainbow = h.rank === 'Rainbow';
     eligible = steady(h.at.seg);
     let n = 0;
+    loaded = 0;
     sockets = h.slots.map((r, i) => {
       if (!demand) return { affinity: null, pips: 0, hot: false, notches: 0, factor: 1, held: 0 };
       const a = affinity(r, demand),
         pips = pipsOf(r, h.aspects);
       if (rainbow) return { affinity: a, pips, hot: false, notches: 0, factor: 1, held: 0 };
       const cold = a === 'aligned' ? full(pips) : a === 'neutral' ? coldNeutral() : coldOpposed();
-      const hot = h.landed[i] && a !== 'aligned' && pips > 0 && armed && eligible;
-      const k = hot ? (a === 'opposed' ? 2 : 1) : 0;
+      const weight = h.landed[i] && a !== 'aligned' && pips > 0 ? (a === 'opposed' ? 2 : 1) : 0;
+      loaded += weight;
+      const hot = weight > 0 && armed && eligible;
+      const k = hot ? weight : 0;
       n += k;
       return { affinity: a, pips, hot, notches: k, factor: hot ? cold + (full(pips) - cold) * held : h.landed[i] ? cold : Math.min(cold, coldNeutral()), held: hot ? held : 0 };
     });
     const mean = sockets.length ? sockets.reduce((s, x) => s + x.factor, 0) / sockets.length : 1;
     rank = RANK_EDGE[h.rank] ?? 1;
     edge = rank * (rainbow ? 1 : mean);
+    const best = sockets.length ? sockets.reduce((s, x, i) => s + (h.landed[i] && x.affinity !== 'aligned' && x.pips > 0 ? full(x.pips) : x.factor), 0) / sockets.length : 1;
+    edgeFull = rank * (rainbow ? 1 : best);
     // The caps: strainMax, the personal ceiling at twice the segment's length, and the ERG cap. Only the increment is
     // capped: the plan itself is never lowered.
     const seg = h.at.seg;
     const load = Math.max(0.01, h.loadFtp);
     cap = Math.max(0, Math.min(strainMax(), deps.capFtp(2 * seg.len) / load - 1, h.erg ? h.ergCap / load - 1 : Infinity));
     notches = n;
+    armedAsk = eligible ? Math.min(cap, loaded * step()) : 0;
     return Math.min(cap, n * step());
   }
 
@@ -360,6 +379,10 @@ export function createV8(num: Num, deps: V8Deps) {
     arena,
     get slack() {
       return slack;
+    },
+    /** L has something to do: a load to ease (now or at the next bell), or Slack to lift. */
+    get canSlack() {
+      return slack || loaded > 0;
     },
     /** L paddle / the strain tag: Slack drops the load to the plan now; the next squeeze re-arms. */
     toggle() {
@@ -547,14 +570,18 @@ export function createV8(num: Num, deps: V8Deps) {
     view(o: { stage: Stage; seg: Segment; t: number; gate: V8View['gate']; wilds: number }): V8View {
       const demand = demandOf(o.stage, o.t);
       const seq = demands.sequence(o.stage.district);
-      const live = course.stages.filter((s) => s.district === o.stage.district && s.segments.some(isWork)).findIndex((s) => s.index === o.stage.index);
+      const workStages = course.stages.filter((s) => s.district === o.stage.district && s.segments.some(isWork));
+      const live = workStages.findIndex((s) => s.index === o.stage.index);
+      const ahead = workStages.findIndex((s) => s.index >= o.stage.index);
       const marked = !heavy && next < schedule.length && schedule[next].at - o.t <= markS() && schedule[next].at > o.t ? schedule[next].at : -1;
       return {
         demand,
         sequence: seq,
         seqAt: live,
+        seqI: ahead < 0 ? seq.length : ahead,
         sockets: sockets.map((s) => ({ ...s })),
         edge: round(edge),
+        edgeFull: round(edgeFull),
         rank,
         strain: {
           target: round(target),
@@ -567,6 +594,9 @@ export function createV8(num: Num, deps: V8Deps) {
           under: round(under),
           eligible,
           holdUntil: rising && o.t < holdUntil ? holdUntil : -1,
+          loaded,
+          armed: round(armedAsk),
+          slip: round(Math.min(1, under / slipS())),
         },
         gate: o.gate,
         heavy: heavy ? { id: heavy.id, at: heavy.at, until: heavy.until, hp: round(heavy.hp), max: heavy.max, suit: heavy.suit, cuts: heavy.cuts } : null,

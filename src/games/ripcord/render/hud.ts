@@ -6,6 +6,10 @@ import * as build from '../sim/build';
 import { cathedralCourse } from '../sim/course';
 import { offerDirections, REEL_ORDER, type Layout, type Rect } from './layout';
 import type { CoachChip } from './coach';
+import { v8Rects } from './layout';
+import * as v8h from './v8Hud';
+import * as v8v from './v8View';
+import { artOf, dim, fontU, gridBand, inked, label, layerRes, mint, setFloor, skull, textW, unitsOf, type Band } from './hudKit';
 import { drawBadge, modIcons } from './icons';
 import { disc, ink, ivory, gold, red, line, poly } from './art';
 import { colorOf, deviceScale, drawSigil } from './sigils';
@@ -24,8 +28,6 @@ import { HAZARD, STEEL, DECK_PX, IRON, PixelLayer, dot, drawRune, mix, plate, px
 type G = CanvasRenderingContext2D;
 type Extra = Partial<Omit<SnapshotV3Extra, 'stage' | 'capture'>>;
 export type HudState = State & Extra;
-const mint = '#87ffce',
-  dim = '#8d7a93';
 const AHEAD = 120;
 
 /* ------------------------------------------------------------------ view model */
@@ -339,30 +341,6 @@ export function bannerOf(s: HudState): Banner | null {
 
 /* ------------------------------------------------------------------ drawing kit */
 
-let floorU = 0;
-/** A font size in design units, never under the floor (rounded up, so the floor never rounds below MIN_TEXT_PX). */
-const fontU = (size: number) => (Math.ceil(Math.max(size, floorU) * 10) / 10).toFixed(1);
-function label(
-  g: G,
-  text: string,
-  x: number,
-  y: number,
-  size: number,
-  c = ivory,
-  max = 500,
-  align: CanvasTextAlign = 'center',
-) {
-  g.fillStyle = c;
-  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
-  g.textAlign = align;
-  g.textBaseline = 'middle';
-  g.fillText(text.toUpperCase(), x, y, max);
-}
-/** Label with a hard ink drop shadow, so crisp text sits on the pixel plates. */
-function inked(g: G, text: string, x: number, y: number, size: number, c = ivory, max = 500, align: CanvasTextAlign = 'center', k = 1) {
-  label(g, text, x, y + 2 * k, size, IRON[0], max, align);
-  label(g, text, x, y, size, c, max, align);
-}
 function panel(g: G, r: Rect, c = ink, cut = 10) {
   const { x, y, w, h } = r;
   poly(g, c, x + cut, y, x + w, y, x + w, y + h - cut, x + w - cut, y + h, x, y + h, x, y + cut);
@@ -398,11 +376,6 @@ function wrap(g: G, text: string, max: number, size: number): string[] {
   if (cur) out.push(cur);
   return out;
 }
-const textW = (g: G, text: string, size: number) => {
-  g.font = '900 ' + fontU(size) + 'px system-ui, sans-serif';
-  return g.measureText(text.toUpperCase()).width;
-};
-
 /* ------------------------------------------------------------------ pixel bands */
 
 // One layer per band. Art px per design unit is scale / DECK_PX (DECK_PX is the world stage's PX since v6), and each
@@ -417,23 +390,6 @@ export function disposeHud() {
   disposeReelWorld();
   releaseSprites();
 }
-type Band = { k: number; ox: number; oy: number };
-/** A band whose art-px origin sits at or just above/left of design (x, y), on the stage's pixel grid. */
-export function gridBand(l: Pick<Layout, 'scale' | 'x' | 'y'>, x: number, y: number): Band {
-  const snap = (o: number, v: number) => (Math.floor((o + v * l.scale) / DECK_PX + 1e-6) * DECK_PX - o) / l.scale;
-  return { k: l.scale / DECK_PX, ox: snap(l.x, x), oy: snap(l.y, y) };
-}
-const artOf = (b: Band, r: Rect): Win => {
-  const x = Math.round((r.x - b.ox) * b.k),
-    y = Math.round((r.y - b.oy) * b.k);
-  return { x, y, w: Math.round((r.x + r.w - b.ox) * b.k) - x, h: Math.round((r.y + r.h - b.oy) * b.k) - y };
-};
-/** Fine px per art px for a band's layer: the device px an art px lands on (so the hi-res sigils stay crisp), at least
- *  `min`, at most 6. The plates are whole art px either way. */
-const layerRes = (g: G, b: Band, min: number) => Math.max(min, Math.min(6, Math.round(deviceScale(g) / b.k)));
-/** Design units of an art-px point in a band. */
-const unitsOf = (b: Band, x: number, y: number) => ({ x: x / b.k + b.ox, y: y / b.k + b.oy });
-
 /** A ring of `r` art px lit clockwise from the top up to `n` (0..1). */
 function progressRing(g: G, cx: number, cy: number, r: number, n: number, on: string, off: string, thick = 2) {
   const r2o = (r + 0.5) ** 2,
@@ -521,15 +477,6 @@ export function trailOf(t: number, hp: number, hurtAt: number): number {
   trail.t = t;
   return trail.hp;
 }
-/** A 5 × 4 skull mask (the hero's), eyes lit. */
-function skull(p: G, x: number, y: number, eye: string) {
-  px(p, x + 1, y, 3, 1, '#e9e2d0');
-  px(p, x, y + 1, 5, 2, '#e9e2d0');
-  px(p, x + 1, y + 1, 1, 1, eye);
-  px(p, x + 3, y + 1, 1, 1, eye);
-  px(p, x + 1, y + 3, 1, 1, '#b9b09c');
-  px(p, x + 3, y + 3, 1, 1, '#b9b09c');
-}
 /**
  * The hero's health (art px): a segmented crimson bar behind a skull. A hit leaves an ivory chunk that holds, then
  * drains dark; a heal sparks amber at the bar's end (Maw's devour heals); low health beats; the hanged beat empties it.
@@ -614,6 +561,18 @@ function tollArt(p: G, s: HudState, blind: NonNullable<StakesView['blind']>, r: 
   }
 }
 
+/** The ask's word and target, centred in the plaque. */
+function drawAskText(g: G, l: Layout, ask: ReturnType<typeof askOf>, cy: number, color: string) {
+  const ww = textW(g, ask.word, 26),
+    tw = textW(g, ask.target, 20),
+    total = ww + 14 + tw,
+    room = l.ask.w - 24;
+  const k = Math.min(1, room / total);
+  const ax = l.ask.x + l.ask.w / 2 - (total * k) / 2;
+  inked(g, ask.word, ax, cy, 26, color, ww * k, 'left');
+  inked(g, ask.target, ax + (ww + 14) * k, cy + 1, 20, ivory, tw * k, 'left');
+}
+
 function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1) {
   const b = gridBand(l, 0, 0);
   const band = artOf(b, { x: 0, y: 0, w: l.W, h: l.world.top });
@@ -629,7 +588,12 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
     ob = artOf(b, l.objective),
     ak = artOf(b, l.ask);
   const stakes = stakesOf(s);
-  const blind = stakes?.blind ?? null;
+  // v8: the race takes the toll's slot, the strain tag and the Demand's sigil the ask's ends (v8Hud.ts).
+  const v = v8v.v8Of(s);
+  const r8 = v ? v8Rects(l) : null;
+  const race = v ? v8v.raceOf(v, stakes?.blind?.state ?? 'open', s.ready) : null;
+  const tag = v ? v8v.strainTagOf(v) : null;
+  const blind = v ? null : (stakes?.blind ?? null);
   // With a blind open the objective slot leads with the ward badge; the ring gives way (the count stays).
   const badge = blind ? ob.h - 2 : 0;
   const ringR = blind ? 0 : Math.max(4, Math.round(ob.h * 0.32));
@@ -662,7 +626,12 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
       wardArt(p, blind, ob.x, ob.y + 1, badge);
       tollArt(p, s, blind, tollR, motion);
     }
-    if (o && !blind) {
+    if (r8 && tag) v8h.strainArt(p, b, r8, tag, s.t, motion);
+    if (r8 && race) {
+      v8h.raceArt(p, b, r8, race, s.t, motion);
+      if (!race.text) v8h.platesArt(p, b, r8, race);
+    }
+    if (o && !blind && !race) {
       const won = o.state === 'won',
         missed = o.state === 'missed';
       dot(p, ringC.x, ringC.y, ringR, IRON[0]);
@@ -674,34 +643,35 @@ function topBar(g: G, s: HudState, l: Layout, chip: CoachChip | null, motion = 1
   // Text.
   const cy = l.ask.y + l.ask.h / 2 - 1;
   const color = ask.on ? mint : gold;
-  const ww = textW(g, ask.word, 26),
-    tw = textW(g, ask.target, 20),
-    total = ww + 14 + tw,
-    room = l.ask.w - 24;
-  const k = Math.min(1, room / total);
-  const ax = l.ask.x + l.ask.w / 2 - (total * k) / 2;
-  inked(g, ask.word, ax, cy, 26, color, ww * k, 'left');
-  inked(g, ask.target, ax + (ww + 14) * k, cy + 1, 20, ivory, tw * k, 'left');
+  if (v && r8) {
+    const c = s.cue as unknown as LooseCue;
+    v8h.drawAsk(g, s, v, r8, ask, c, c.kind === 'easy' || (s.seg?.pace ?? c.seg?.pace) === 'easy');
+  } else drawAskText(g, l, ask, cy, color);
   const sy = stakes ? l.status.y + (l.health.y - l.status.y) / 2 : l.status.y + l.status.h / 2 - (banner?.fill !== undefined ? 3 : 1);
   if (banner) inked(g, banner.text, l.status.x + 2, sy, 20, banner.color, l.status.w - 6, 'left');
   else if (chip) {
     disc(g, l.status.x + 8, sy, 5, gold);
     inked(g, chip.text, l.status.x + 20, sy, 18, ivory, l.status.w - 24, 'left');
   } else {
-    const name = (s.stage as { label?: string }).label ?? s.stage.name,
-      clock = digits(s.stage.len - s.sec) + ' · ' + (s.stage.index + 1) + '/' + s.stage.count;
-    const nw = Math.min(textW(g, name, 20), l.status.w * 0.62);
+    const name = (s.stage as { label?: string }).label ?? s.stage.name;
+    // (v8: the clock counts to the Demand's next change, and that change's suits stand after it)
+    const next = v ? v8v.nextSuits(v) : null;
+    const clock = digits(next?.inS ?? s.stage.len - s.sec) + (next ? '' : ' · ' + (s.stage.index + 1) + '/' + s.stage.count);
+    const cw = next?.suits.length ? textW(g, clock, 18) + 24 + 12 + next.suits.length * v8h.NEXT_W : 0;
+    const nw = Math.min(textW(g, name, 20), next ? l.status.w - Math.max(cw, l.status.w * 0.2) : l.status.w * 0.62);
     inked(g, name, l.status.x + 2, sy, 20, ivory, nw, 'left');
     inked(g, clock, l.status.x + 2 + nw + 12, sy + 1, 18, gold, l.status.w - nw - 18, 'left');
+    if (next) v8h.drawNext(g, next.suits, l.status.x + 2 + nw + 12 + textW(g, clock, 18) + 9, sy);
   }
   const cards = buildOf(s).cards;
-  const n = Math.min(3, cards.length);
+  const n = Math.min(race ? 2 : 3, cards.length);
   const relicX = l.relics.x + l.relics.w - n * 32;
   const objEnd = l.objective.x + l.objective.w;
   // With a blind the objective's text (else the blind's name and toll) rides the row above the toll meter.
   const oy = blind ? l.objective.y + (l.toll.y - l.objective.y) / 2 : cy + (l.portrait ? l.objective.y + l.objective.h / 2 - cy - 1 : 0);
   const line1 = o ?? (blind ? ({ piece: s.stage.piece, verb: blind.state === 'open' ? (blind.layer ? 'Strip the ' + blind.layer : blind.name) : blind.state === 'cleared' ? 'Stripped' : 'Kept', progress: blind.dealt / Math.max(1, blind.toll), count: [Math.round(blind.dealt), Math.round(blind.toll)] as [number, number], state: blind.state === 'cleared' ? 'won' : blind.state === 'failed' ? 'missed' : 'active' } as Objective) : null);
-  if (line1) {
+  if (race && r8) v8h.drawRace(g, r8, race, line1 ? { text: line1.verb, count: line1.count ? line1.count[0] + '/' + line1.count[1] : line1.state === 'won' ? 'Done' : '' } : null);
+  else if (line1) {
     const won = line1.state === 'won',
       missed = line1.state === 'missed';
     const c = unitsOf(b, ringC.x, ringC.y);
@@ -733,6 +703,11 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
   const p = deckLayer.ensure(band.w, band.h, layerRes(g, b, DECK_SS));
   const L = s as unknown as Loose;
   const jp = (s as { jackpot?: { at: number; fire: number; lead: Soul } | null }).jackpot;
+  const v = v8v.v8Of(s);
+  const seals = v ? v8v.sealsOf(v, s.hand.name) : null;
+  const pedal = v ? v8v.pedalOf(v) : null;
+  // (v8 banks captures as wilds: no chip to place by hand)
+  const wild = v ? null : (L.capture ?? null);
   const odds = buildOf(s).odds;
   const sockets: SocketState[] = [0, 1, 2, 3].map((i) => {
     const spinning = reelLook(s, i).spinning;
@@ -742,6 +717,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       odds: odds[i] ?? 0,
       placing: L.placing && L.capture ? L.capture : null,
       struck: s.active === i && s.pulse < 0.18 && !spinning,
+      ...(seals ? { seal: seals[i] } : {}),
     };
   });
   const windows = l.windows.map((w) => artOf(b, w));
@@ -778,9 +754,11 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       const k = n < s.reserves ? 1 : n === s.reserves ? s.fill : 0;
       if (k > 0) px(p, lx, ly, Math.max(1, Math.round(lw * k)), 2, n < s.reserves ? STEEL[3] : STEEL[2]);
     }
+    if (v?.wilds && v.demand) v8h.wildArt(p, rr, v.demand);
+    if (pedal) v8h.pedalArt(p, sc, pedal);
     // The wild chip.
-    if (L.capture) {
-      const c = colorOf(L.capture);
+    if (wild) {
+      const c = colorOf(wild);
       if (L.placing && motion) {
         p.globalAlpha = 0.5 + 0.3 * Math.sin(s.t * 6);
         px(p, sc.x - 1, sc.y - 1, sc.w + 2, sc.h + 2, c);
@@ -788,13 +766,14 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
       }
       plate(p, sc.x, sc.y, sc.w, sc.h, L.placing ? '#2a2410' : IRON[2], c, mix(c, IRON[0], 0.6));
       const size = Math.round(Math.min(sc.w - 6, sc.h * 0.5));
-      drawRune(p, L.capture, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size);
+      drawRune(p, wild, Math.round(sc.x + (sc.w - size) / 2), sc.y + 3, size);
     }
     // The hand: a sunken plate with the lead soul in a brass socket.
     well(p, hd.x, hd.y, hd.w, hd.h, IRON[0], IRON[3], IRON[0]);
     dot(p, sockC.x, sockC.y, socketR, IRON[1]);
     ring(p, sockC.x, sockC.y, socketR, STEEL[2]);
     ring(p, sockC.x, sockC.y, socketR - 1, STEEL[1]);
+    if (v?.heavy) v8h.heavyArt(p, hd, v.heavy.hp / v.heavy.max);
     const punch = handPunch(s, motion);
     if (rolling) {
       // No result while any reel turns: three dots chase in the socket.
@@ -819,6 +798,7 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     }
     // The Afterimage medallion: ten teeth light as it charges; ready, it glows and asks for the paddle.
     medallionArt(p, s, md, motion, jp, rite);
+    if (v) v8h.riteSparks(p, md, v, s.t, motion);
     if (rite) riteArt(p, b, l, rite);
     shakes = drawCabinet(p, s, { box: artOf(b, l.cabinet), windows, order: REEL_ORDER }, sockets, motion);
     if (rite && !jp) riteFrames(p, rite, windows, shakes);
@@ -842,12 +822,14 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     inked(g, 'Reroll', rcx, l.reroll.y + 16, 17, ivory, l.reroll.w - 10);
     inked(g, String(s.reserves), rcx, l.reroll.y + l.reroll.h / 2 + 4, 34, s.reserves ? gold : dim, l.reroll.w - 10);
   }
-  if (L.capture)
-    inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colorOf(L.capture), l.store.w - 8);
+  if (wild)
+    inked(g, L.placing ? 'Place' : 'Wild', l.store.x + l.store.w / 2, l.store.y + l.store.h - 15, 17, L.placing ? gold : colorOf(wild), l.store.w - 8);
+  if (pedal) v8h.pedalText(g, b, v8Rects(l), pedal);
   // The hand's name, only once every reel has landed; a hit punches it in.
   const tx = l.hand.x + (2 * socketR + 10) * unit,
     room = l.hand.x + l.hand.w - tx - 8,
-    hy = l.hand.y + l.hand.h / 2;
+    slim = l.hand.h < 70,
+    hy = l.hand.y + l.hand.h * (v ? (slim ? 0.29 : 0.36) : 0.5);
   if (rolling) inked(g, '?', unitsOf(b, sockC.x, sockC.y).x, hy - 16, 22, dim, 30);
   else if (h.count > 0) {
     const punch = handPunch(s, motion);
@@ -857,8 +839,12 @@ function deckBand(g: G, s: HudState, l: Layout, motion: number): Win[] {
     g.save();
     g.translate(tx, hy);
     g.scale(punch.scale, punch.scale);
-    inked(g, name, 0, 0, strong ? 32 : 28, punch.flash > 0.5 ? ivory : c, room / punch.scale, 'left');
+    inked(g, name, 0, 0, v && slim ? 25 : strong ? 32 : 28, punch.flash > 0.5 ? ivory : c, room / punch.scale, 'left');
     g.restore();
+  }
+  if (v) {
+    // v8, the hand's second line: what this hand is worth on the Demand, or what the heavy in the way still takes.
+    v8h.drawHandLine(g, v8v.handLine(v, s.t), tx, l.hand.y + l.hand.h * (slim ? 0.7 : 0.75), room, slim ? 18 : 20);
   }
   const ready = s.ready,
     lead = s.hand.lead,
@@ -1286,7 +1272,8 @@ export function teaseHalo(
 
 export function overlay(g: G, state: State, l: Layout, _power: number, motion: number, chip: CoachChip | null = null, world?: HudWorld) {
   const s = (world ? { ...state, t: hudTime(state, world.t) } : state) as HudState;
-  floorU = l.minFont;
+  setFloor(l.minFont);
+  v8h.trackStrain(v8v.v8Of(s), s.t);
   const offer = offerOf(s);
   topBar(g, s, l, offer ? null : chip, motion);
   deckBand(g, s, l, motion);

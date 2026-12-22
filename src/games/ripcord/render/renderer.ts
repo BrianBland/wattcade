@@ -7,7 +7,7 @@ import { JuiceCamera } from './juice';
 import { createFlashGuard } from './guard';
 import { overlay, offerOf, bannerOf, disposeHud, teaseHalo, type HudState } from './hud';
 import { drawV8Debug } from './v8Debug';
-import type { V8View } from '../sim/v8';
+import { v8Of } from './v8View';
 import { createCoach, type Coach } from './coach';
 import { drawLobby, inside as inRect, type LobbyLayout } from './lobby';
 import type { LobbyView } from '../sim/lobby';
@@ -45,6 +45,8 @@ export class Renderer implements GameRenderer {
   /** Options on the open offer (0 = none). */
   private choosing = 0;
   private hasCapture = false;
+  private v8 = false;
+  private debugStats = false;
   private tutor: Coach = createCoach();
   private lobby?: LobbyLayout;
   private endAt = 0;
@@ -79,6 +81,7 @@ export class Renderer implements GameRenderer {
       (e.clientY - b.top - l.y) / l.scale,
       this.choosing,
       this.hasCapture,
+      this.v8,
     );
     if (action) this.send?.(action);
   };
@@ -88,6 +91,7 @@ export class Renderer implements GameRenderer {
     this.canvas.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
     this.send = ctx.send;
     this.motion = motionScale(ctx.profile);
+    this.debugStats = !!ctx.profile.settings?.debugStats;
     this.insets = ctx.insets ?? NO_INSETS;
     this.tutor = createCoach();
     host.appendChild(this.canvas);
@@ -325,6 +329,7 @@ export class Renderer implements GameRenderer {
     const offer = offerOf(state as HudState);
     this.choosing = offer ? offer.options.length : 0;
     this.hasCapture = !!state.capture;
+    this.v8 = !!v8Of(state);
     const g = c.getContext('2d', { alpha: false })!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The world: the run director places the hero, foes and camera; the painter and rigs draw into the pixel stage.
@@ -379,9 +384,9 @@ export class Renderer implements GameRenderer {
     const spx = 1 / dpr;
     const hero = heroFocus.r > 0 ? { x: (heroFocus.x * spx) / l.scale, y: (heroFocus.y * spx) / l.scale, r: (heroFocus.r * spx) / l.scale } : null;
     overlay(g, state, l, bike.power3s, this.motion, chip, { t, hero });
-    // v8 (ripcord.v8 on): the sim core's numbers as plain text until its HUD art lands.
-    const v8 = (state as { v8?: V8View }).v8;
-    if (v8) {
+    // v8's raw numbers as text, for tuning rides (the profile's debug stats).
+    const v8 = v8Of(state);
+    if (v8 && this.debugStats) {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawV8Debug(g, v8, state.t, w);
     }

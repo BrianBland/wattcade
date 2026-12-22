@@ -417,7 +417,10 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   }
   /** After a ground seg list, append the open (undecided) elastic run. */
   function openRun(surf: Solid, x: number, vx: number, chain?: readonly Solid[]): Seg {
-    return groundSeg('run', surf, clamp(x, surf.x0, surf.x1), vx, 0, 0, true, Infinity, chain);
+    // (a slide or a roll may have carried him over a flush seam: he runs on from the surface he is on, never back at
+    // the seam)
+    const on = chain ? surfAt(chain, x) : surf;
+    return groundSeg('run', on, clamp(x, on.x0, on.x1), vx, 0, 0, true, Infinity, chain && chain.slice(chain.indexOf(on)));
   }
   function finishOn(segsOut: Seg[], hit: Hit, vx: number, vy: number) {
     const l = landing(hit, vx, vy);
@@ -812,8 +815,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           const vx = Math.max(6.5, va);
           const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, x0, ga.chain)];
           const sSurf = surfAt(ga.chain, x0);
-          built.push(groundSeg('slide', sSurf, x0, vx, len / vx));
-          built.push(openRun(under, x0 + len, vx));
+          built.push(groundSeg('slide', sSurf, x0, vx, len / vx, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(sSurf))));
+          built.push(openRun(under, x0 + len, vx, ga.chain));
           out.push({ score: 0.7 + 0.4 * w - recent('slide') - runPenalty(x0) + engage(x0 + len, x0 + len, base), tag: 'slide', build: () => built });
         }
       }
@@ -924,7 +927,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       if (target > xa + 0.8) {
         const s2 = surfAt(ga.chain, target);
         const built: Seg[] = [groundSeg('run', S, xa, va, 0, 0, true, Math.min(target, edge), ga.chain)];
-        built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain.slice(ga.chain.indexOf(surfAt(ga.chain, built[0].xEnd!)))));
+        built.push(openRun(surfAt(ga.chain, built[0].xEnd!), built[0].xEnd!, va, ga.chain));
         const xe = Math.min(target, edge);
         out.push({ score: 0.1 - runPenalty(target) * 1.2 + (1 - w) * 0.9 - recent('run') * 0.3 + engage(xe, xe, yAt(xe)), tag: 'run', build: () => built });
       }
@@ -1066,7 +1069,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
   function decide(): boolean {
     const run = segs[segs.length - 1];
     if (!run || run.kind !== 'ground' || !run.elastic || Number.isFinite(run.xEnd!)) return true;
-    if (run === segs[0]) run.x0 = gx; // the hero is already partway along it
+    if (run === segs[0]) {
+      // the hero is already partway along it, maybe over a seam onto the next surface
+      run.x0 = gx;
+      run.surf = surfIn(run.chain ?? [run.surf!], gx);
+    }
     if (runUp(run)) {
       run.chain = groundAhead(run.surf!, run.x0).chain;
       return false;
@@ -1089,7 +1096,8 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       // Second pass: accept a landing short of a low block (the next decision can still hop it).
       const strict = !best && built === null && cands.indexOf(c) >= 0 && pass++ < Math.min(30, cands.length);
       const b = c.build();
-      const ok = shortOf(b) && clear(b, strict);
+      // (never back to a take-off he has already run past)
+      const ok = !(b[0].xEnd! < run.x0 - 0.05) && shortOf(b) && clear(b, strict);
       debug?.(`cand ${c.tag} ${c.score.toFixed(2)} ${ok ? 'ok' : 'blocked'} from ${run.x0.toFixed(2)}`);
       if (ok) {
         best = c;
@@ -1100,7 +1108,9 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     if (!built) {
       stuckS += 1 / 30;
       if (stuckS < 0.35) {
-        run.xEnd = Math.max(run.x0, groundAhead(run.surf!, run.x0).edge);
+        const open = groundAhead(run.surf!, run.x0);
+        run.chain = open.chain;
+        run.xEnd = Math.max(run.x0, open.edge);
         run.xEnd = Number.isFinite(run.xEnd) ? run.xEnd : run.x0;
         // Mark as a temporary stop: re-decided next frame.
         (run as Seg & { stop?: boolean }).stop = true;
@@ -1206,8 +1216,15 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       const s = segs[0];
       if (!s) return;
       if (s.kind === 'ground' && s.elastic) {
-        // An undecided run may only go as far as open ground allows (never into a wall).
-        const end = Number.isFinite(s.xEnd!) ? s.xEnd! : Math.max(gx, groundAhead(s.surf!, gx).edge);
+        let end = s.xEnd!;
+        if (!Number.isFinite(end)) {
+          // An undecided run may only go as far as open ground allows (never into a wall), and it knows that ground:
+          // kept to the surface it began on, he was drawn stuck at its seam while the run went on without him.
+          s.surf = surfIn(s.chain ?? [s.surf!], gx);
+          const open = groundAhead(s.surf, gx);
+          s.chain = open.chain;
+          end = Math.max(gx, open.edge);
+        }
         let tc = Math.max(now, t0);
         while (tc < t - 1e-9) {
           const dt = Math.min(1 / 60, t - tc);
@@ -1439,9 +1456,10 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
         const v = (target.x - cur.x) / tau;
         if (v <= 24) {
           const surf = surfAt(ga.chain, cur.x);
-          const dash = groundSeg('dash', surf, cur.x, v, tau);
+          // (along the whole chain: held to one surface he stuck at its seam, then jumped to the end)
+          const dash = groundSeg('dash', surf, cur.x, v, tau, 0, false, undefined, ga.chain.slice(ga.chain.indexOf(surf)));
           dash.strike = id;
-          splice([dash, openRun(surfAt(ga.chain, target.x), target.x, Math.max(drive.speed, 6))]);
+          splice([dash, openRun(surf, target.x, Math.max(drive.speed, 6), ga.chain)]);
           return 'dash';
         }
       }

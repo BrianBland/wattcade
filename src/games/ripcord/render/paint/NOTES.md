@@ -46,9 +46,24 @@ stage.present(ctx, 0, 0, cssW, cssH, frame.camera, { under: (g) => painter.under
 | Kennel Line | Maglev Kennels | kennel: steel-blue, cyan strips | maglev (god ribcage far, MJ 15 mid) | guideway pylons, crate cars |
 | Red Quarter | Night Market | market: Blood red, lanterns and ember over a wine-dark street | market (MJ 07, no god: a teal cavern) | shanty stacks, neon, red lanterns |
 | Foundry | Bone Foundry | foundry: sodium orange, embers | foundry (MJ 16 hall + mj 04 god far, MJ 16 mid) | pipes, girders, furnace mouths |
-| Ossuary | Scrapyard | ossuary: Siren violet floodlights, indigo storm | scrapyard (Astra v8, god skull wired with dishes) | junk towers, magnet cranes |
+| Ossuary | Scrapyard | ossuary: Siren violet floodlights, indigo storm | scrapyard (Astra v9, god skull wired with dishes) | junk towers, magnet cranes |
 | Clockwork cathedral | The Heart | cathedral: crimson/violet biomech | heart (MJ 17 far + mid, indoor) | arcades, organ pipes, pods |
 | Daybreak | Daybreak | daybreak: pale smog dawn | roofs | roofs strip |
+**Colour (v9, the rider: "a bit monochrome… the approved concept art … had lots of color pops")**: measured, the concept
+paintings are 20–50 % neutral steel with small bright lights from 3–5 hue families in air of two colours; our plates and
+faces were one hue each (0–1 % neutral in four districts). So a district's suit colour is its lead light, not a tint over
+everything:
+- `Look.signs` (the lead first, then the colours that set it off, at least 3 hue families, none the hero's red),
+  `Look.rooms` (lit windows: warm, cool, a rare one) and `Look.under` (the glow of the streets below); `stone`, `trim`,
+  `mid` and `wood` are near-neutral. paint.test.ts holds both halves.
+- `facade.ts` dresses every ground face, wall and raised block over its fall into the dark: lit rooms with someone at the
+  glass, shops with awnings, stacked invented-glyph signs (`sign`: panel, tube, two-colour), screens, freight bays, furnace
+  grates, dead broadcast sets, work lamps under each lip. `STREET` weights them per district. All baked: only the lights
+  it returns cost anything per frame. Train cars carry lit passengers or barred cargo.
+- The soft-light grade is 0.06 (`GRADE_K`, was 0.14) and the play band 0.27–0.32 (was 0.4–0.6): both pulled every light
+  toward one hue. The hero reads as a dark figure with a lit rim against lit air, as in the paintings.
+- The horizon Temple fades into the district's own fog (`giantHaze`).
+
 **Red policy (v6, the rider: "pops of color like red would also really help")**: backdrops carry warm reds again
 (lanterns, molten metal, signs, embers) a step warmer or darker than the hero's; bright saturated pure red stays the
 hero's, blood's and danger's. The hero's reds (lining #c81c32/#f2404e, eyes #ff2a1a) are hue
@@ -73,14 +88,17 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   would wash the transparent sky; the plates are graded offline.
 - **Art**: `tools/ripcord-art/hires.py` (uv) turns the gitignored study (`dev/art-lab/studies/ripcord/v4/paint/`:
   `astra/` mj 01 roofs + mj 04 god + mj 07 market, `astra2/` mj 15 maglev + mj 16 foundry + mj 17 heart, `grok/`
-  scrapyard) into `art/hi/{far,mid}-<set>-<district>.webp` + `hi.json` (1120 px tall, WebP q78, ~3 MB for 14
+  scrapyard, and `../../v9/plates/` Astra's repaints of the Kennels, the Heart, the Scrapyard and the Foundry's mid with
+  the paintings' own mix of lights: the first splits were painted in one hue each, which no grade can undo) into `art/hi/{far,mid}-<set>-<district>.webp` + `hi.json` (1120 px tall, WebP q70, ~2.8 MB for 14
   plates; each district loads only its pair, ~0.4 MB). The grade (v5b, "loosen the grade and haze") is per (set,
   district), a hue and value grade, never a quantize: far plates are de-hazed first (a dark-channel haze estimate on
   luma, so the fogged MJ splits get their silhouettes back), levels-stretched and given large-radius local contrast.
-  Then neutral tones take the district's key ramp (`mapK` ~0.36–0.6) and anything with its own colour keeps it
+  Then neutral tones take the district's key ramp (`mapK` 0.2–0.55, ramps near neutral since v9) and anything with its own colour keeps it
   (`keepSat`): the warm smog sky against cyan and magenta neon on the Antenna Roofs, amber lanterns and teal lamps
   in the Night Market, teal ceiling lamps over the Foundry's orange. The key is each plate's dominant tone, never its
-  only one. Reds follow the v6 red policy above (v5b turned them to amber, hot pink or orange per district, which left
+  only one. `wash` then lights the far plate's fog in two or three glows (teal over red in the Kennels, teal over magenta in
+  the Market, crimson round the Heart's altar), by how much fog there is, so silhouettes stay dark in front. The god pasted
+  into the Kennels lies behind the towers (`behind`). Reds follow the v6 red policy above (v5b turned them to amber, hot pink or orange per district, which left
   the Night Market magenta-on-magenta and the Foundry umber; the Market's grade now sits on a wine-dark street under
   a teal cavern, as MJ 07). Far plates carry a lit, detailed value range (to ~0.78), mid plates a
   darker one (to ~0.66) whose lit accents keep their glow. WebP's chroma subsampling can turn a seam into the hero's red,
@@ -88,11 +106,11 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   broad `red` share and the `hero` share measured on the shipped files with paint.test.ts's rules. The maglev far plate
   is astra2's kennel city with mj 04's god hazed into it.
 - **The Scrapyard has no MJ art**: v8 made it Siren turf, a yard of dead broadcast junk under violet floodlights, in two
-  Astra plates (`dev/art-lab/studies/ripcord/v8/scrapyard/`, 1672x941, Lanczos-upscaled to 1120 and sharpened): the
+  Astra plates (v9 repaints of the v8 pair, the same scene over neutral steel): the
   god's skull wired with masts and dishes over a violet horizon (far-1), and loudspeaker towers, dead screens and magnet
-  cranes (mid-2, keyed). hires.py `SCRAPYARD` lists the sources best first (the rust v6 and v4 Grok pairs stay as
+  cranes (keyed). hires.py `SCRAPYARD` lists the sources best first (v8 and older pairs stay as
   fallbacks). The skull is the landmark: the far plate draws at `scale` 0.74 (hi.json far `scale`, read by `farPlace`)
-  so the whole skull sits between the top bar and the junk sea, which draws at `midScale` 0.62.
+  so the whole skull sits between the top bar and the junk sea, which draws at `midScale` 0.68.
 - **Cult colours (v8)**: a cult district's look, banners and tubes stay on its suit's hue, so the backdrop says which
   suit the stage demands; magenta is retired from the near layers (it read as Siren in the Blood district).
   The Bone Foundry's far plate is mj 16's indoor hall with mj 04's dead god lying in it (v5b, `paste` in
@@ -102,16 +120,16 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
 - **Framing (v5b, wide camera)**: the plates compose to Camera's seam, `RunFrame.framing` (`horizonOf`, hires.ts):
   `horizonY` (where the city band's foot stands, 2.4 u above the floor) and `groundY` (the settled floor line), in
   stage art px; without a framing (harness, tests) 0.4 and 0.71 of the play area. The mid plate's foot sits
-  `MID_FOOT` 0.55 of the way from the horizon down to the floor (the play band darkens what is behind the actors)
-  and it is `MID_TALL` 1.22× the foot's height (0.55–0.95 of the play area), so the city's roofs stand in the open
-  upper screen and only the keyed sky over them runs off the top. A far plate without the god has its foot 0.1 under
+  `MID_FOOT` 0.9 of the way from the horizon down to the floor and it is `MID_TALL` 1.02× the foot's height (0.55–0.95
+  of the play area), so the whole skyline shows with the far city's lit air over and between its towers (v9; 0.55 and
+  1.22 hid that air behind the mid city). A far plate without the god has its foot 0.1 under
   the floor (its skyline shows between the mid towers); the god's far plate keeps his chest at 0.27. The drop into
   the dark (and the foundry's floor glow) starts at the floor line. Plates are sized to the screen (play-area
   height), not to world units, so the wider camera shows more world in front of the same composition.
 - **Lower levels (v6, "backgrounds cut off, with a blank space under them", portrait)**: under the mid plate's foot
   the city goes on down (`depthPlan`, hires.ts) instead of a flat base fill: the plate's rows `DEPTH_ROW` 0.42..1
   again, walked shifted 0.37 period per band, each band baked once opaque at device size over the plate's base and
-  faded toward `look.abyss` (`DEPTH_DARK` 0.58 -> 0.8 -> 0.9), down to `DEPTH_TAIL` 0.14 of the play area under the
+  faded toward `look.abyss` (`DEPTH_DARK` 0.42 -> 0.66 -> 0.82), down to `DEPTH_TAIL` 0.34 of the play area under the
   floor line, then a `DEPTH_FADE` into flat abyss (the stage's own drop into the dark covers it). hires.test.ts
   checks every district and Daybreak at 1180x820, 820x1180, 390x844, 844x390 and 1366x1024 both ways, with Camera's
   framing and the fallback, at five camera heights: sky top never cut, the far plate behind the mid's opaque base,
@@ -137,8 +155,8 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   view, `BAND_SIDE` 0.6 u past its ends, slope-limited (`BAND_SLOPE` 0.35 px/px) so a ledge's band ramps gently
   down to the floor's; walls and pillars rising out of the view raise nothing. A flat core plus a `BAND_FADE` 3 u
   fade in six levels with ordered-dither seams (`fadeFill`), two fills per run, no stage read-back. (v4: the old
-  1.25 slope with three checker-seamed levels drew nested octagons over bright skies.) Strength per district in `values.ts` `BAND` (cathedral plates 0.6, others
-  0.4–0.5); a cathedral plate set always uses the cathedral strength.
+  1.25 slope with three checker-seamed levels drew nested octagons over bright skies.) Strength per district in `values.ts` `BAND` (cathedral plates 0.32, others
+  0.27–0.3 since v9); a cathedral plate set always uses the cathedral strength.
 - Run's camera keeps the hero's body around `FOCUS_AT` 0.6 of the play band and suggested a screen-fraction band
   (0.4–0.85). The painter's band follows the platforms instead (the same zone whenever the hero is on or near a
   surface, and it doesn't darken open sky over a chasm). An airborne hero 3+ u up (rooftop leaps, 260 s) sits above it.
@@ -165,18 +183,18 @@ and the Heart keep > 2 % broad red; the Market's near layer hangs red paper lant
   reaches, the stage darkest (every face's tile ramp pulled 42 % toward the abyss, `FACE` in solids.ts, so texture
   survives). Haze is a whisper of the district's air, never pink: a veil of the far air over the horizon (`VEIL` 0.07,
   was 0.26), a 0.12 mid-air bank at the mid plate's foot (was 0.35), ground mist capped at 0.2 (was 0.3) mixing the
-  mid air with the look's fog; the soft-light grade is 0.14. Targets measure ~60–70 % of pixels under 20 % luma;
+  mid air with the look's fog; the soft-light grade is 0.06. Targets measure ~60–70 % of pixels under 20 % luma;
   the frames now sit at 50–90 %. Per-district plate keys live in hires.py KEYS.
-- Windows are the city's: apartment grids behind blinds, vertical neon signs, holo billboards with the cult's skull
-  sigil; window spill is capped at 1.8 u. Stained glass survives only in the Heart's temple. Maglev cars are dark
-  freight with barred crate bays over a cyan strip, floating on levitation pods (no wheels).
+- Windows are the city's: apartment grids behind blinds, glyph signs, holo billboards (a skyline, a signal, the dead
+  god's skull); window spill is capped at 1.8 u. Stained glass survives only in the Heart's temple. Maglev cars are
+  freight with barred crate bays or a lit passenger band over a strip in the district's lead, floating on levitation pods (no wheels).
 - **Light split with Impact (agreed)**: the rig draws the hero's rim light (no backlight disc since iter 3); Paint
   draws the environment (all pixel pools, behind the actors): a warm pool on the surface under his feet and a small light (≤ 1 u, 0.22 s) on the stage
   behind a victim at `hero.x + strike.reach`, only when one of the strike's victims is in `frame.foes` (none on air;
   Impact's silhouette flash is the hit). Flame-carrying breakables (`FoePlace.prop` candelabra / lantern / reliquary)
   get the static candles' hot-core light behind them in the district's lamp colour (`PROP_LIGHT`), flickering, flaring
   over 0.08 s of `reactionS` when broken and dying over 0.4 s. Nothing additive is drawn over actors.
-- **Static props never look like breakables**: Run's breakables are urn, candelabra, crate, reliquary, skull stack,
+- **Static props never look like breakables** (v9 adds a vending machine to the scatter): Run's breakables are urn, candelabra, crate, reliquary, skull stack,
   lantern, pew, gargoyle; the bake scatter (`PROPS`) is cables, bollards, oil drums, floor vents, A-frame signs, junk
   heaps, ingots, lamp posts (the Heart: candle clusters, cult statues, lecterns, flat bones), never a box or an urn.
 - Anims: caged sodium lamps (torches; real flames only in the Heart), candle variants 0 wax (Heart), 1 pod breath,

@@ -122,7 +122,7 @@ function lanternString(g: G, k: Ink, look: Look, x0: number, x1: number, y: numb
         rect(g, look.lantern[2], x, yy + 3, 1, 1);
         continue;
       }
-      const c = look.hot ? look.hot[Math.floor(r() * look.hot.length)] : k.lit;
+      const c = look.signs[Math.floor(r() * look.signs.length)];
       rect(g, c, x - 1, yy + 2, 3, 3);
       rect(g, k.lit2, x, yy + 3, 1, 1);
     }
@@ -266,7 +266,7 @@ function shanty(g: G, k: Ink, look: Look, x: number, w: number, top: number, bas
   }
   if (r() < 0.7) {
     // the vertical neon sign: a dark box with a tube frame and a few glyph bars
-    const col = mix(look.glass[Math.floor(r() * look.glass.length)], k.body, 0.25);
+    const col = mix(look.signs[Math.floor(r() * look.signs.length)], k.body, 0.2);
     const sx = x + (r() < 0.5 ? -4 : w - 2),
       sy = irange(r, top + 10, base - 50),
       sh = irange(r, 22, 34);

@@ -163,6 +163,41 @@ describe('mid plate walk', () => {
   });
 });
 
+describe('colour pops (the concept art: neutral steel, small bright lights in several colours)', () => {
+  const hsv = (c: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+    const mx = Math.max(r, g, b),
+      d = mx - Math.min(r, g, b);
+    const h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, s: mx ? d / mx : 0, v: mx };
+  };
+  it('lights every district in at least three hue families, its lead first, and never in the hero\'s red', () => {
+    for (const d of DISTRICTS) {
+      const L = LOOKS[d];
+      const hues = L.signs.map(hsv).filter((c) => c.s > 0.3 && c.v > 0.5);
+      // families: hues at least 40 degrees apart
+      const fam: number[] = [];
+      for (const { h } of hues) if (fam.every((f) => Math.min(Math.abs(f - h), 360 - Math.abs(f - h)) >= 40)) fam.push(h);
+      expect(fam.length, `${d} ${fam.map(Math.round)}`).toBeGreaterThanOrEqual(3);
+      expect(hsv(L.signs[0]).s, d).toBeGreaterThan(0.45);
+      for (const c of [...L.signs, ...L.rooms, ...(L.under ? [L.under] : [])]) {
+        const { h, s, v } = hsv(c);
+        expect((h >= 345 || h <= 9) && s >= 0.6 && v >= 0.74, `${d} ${c}`).toBe(false);
+      }
+    }
+  });
+  it('builds in near-neutral stone and steel, so the lights are the colour', () => {
+    for (const d of DISTRICTS)
+      for (const c of [...LOOKS[d].stone.slice(2), ...LOOKS[d].trim]) {
+        const { s, v } = hsv(c);
+        // chroma, not HSV saturation: a near-black's saturation means nothing
+        expect(s * v, `${d} ${c}`).toBeLessThan(0.2);
+      }
+    // (and the lead lights are not: the check can fail)
+    for (const d of DISTRICTS) expect(hsv(LOOKS[d].signs[0]).s * hsv(LOOKS[d].signs[0]).v, d).toBeGreaterThan(0.4);
+  });
+});
+
 describe('colour identity', () => {
   // OKLab, to measure how far apart two districts' key colours look
   const lin = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);

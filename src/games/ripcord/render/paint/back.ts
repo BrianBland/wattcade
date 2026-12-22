@@ -144,12 +144,15 @@ export class Backdrop {
     }
     // the drop into the dark under the level: from the floor line down, so the city above it stays clear
     const dy = Math.round(hz.ground + ph * 0.02);
-    g.drawImage(strip(look.abyss, 0, 0.85), 0, dy, s.w, s.h - dy);
+    g.drawImage(strip(look.abyss, 0, 0.6), 0, dy, s.w, s.h - dy);
     // the foundry's molten floor glows up out of the dark
+    const gy = Math.round(hz.ground + ph * 0.04);
     if (look.hot && scene.district === 'foundry') {
       g.globalAlpha = t0Pulse(t, m);
-      const gy = Math.round(hz.ground + ph * 0.04);
       g.drawImage(strip(look.hot[1], 0, 0.36), 0, gy, s.w, s.h - gy);
+    } else if (look.under) {
+      // elsewhere the streets below do, in the colour that sets the district's own light off
+      g.drawImage(strip(look.under, 0, 0.34), 0, gy, s.w, s.h - gy);
     }
     g.restore();
   }

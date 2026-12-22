@@ -9,7 +9,7 @@ import { rideProgress } from '../scene';
 import { loadArt, releasePlates, warmStep } from './art';
 import { Backdrop, type PlateHook } from './back';
 import { disposeHi, drawHi, hiOf, horizonOf, loadHi, prefetchAll, releaseHi, type Horizon } from './hires';
-import { Atmosphere } from './front';
+import { Atmosphere, GRADE_K } from './front';
 import { PlayBand } from './band';
 import { clearFades } from './light';
 import { release } from './kit';
@@ -530,7 +530,7 @@ export function createPainter(opts: PainterOptions = {}): Painter {
         gc.clearRect(0, 0, stage.w, stage.h);
         gc.drawImage(g.canvas, 0, 0);
         g.globalCompositeOperation = 'soft-light';
-        g.globalAlpha = 0.14;
+        g.globalAlpha = GRADE_K;
         g.fillStyle = scene.look.grade;
         g.fillRect(0, 0, stage.w, stage.h);
         g.globalAlpha = 1;

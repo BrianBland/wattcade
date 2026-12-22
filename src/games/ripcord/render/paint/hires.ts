@@ -345,8 +345,8 @@ export function farPlace(m: HiPlate, s: Stage, ph: number, camX: number, camY: n
  *  tall as the room above that (0.55–0.95 of the play area), riding a little with the camera's height. */
 /** The mid plate's foot between the horizon (0) and the floor (1), and its height over the foot's screen y (> 1 lets
  *  the keyed sky over its roofs run off the top). */
-export const MID_FOOT = 0.55;
-export const MID_TALL = 1.22;
+export const MID_FOOT = 0.9;
+export const MID_TALL = 1.02;
 export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = horizonOf(ph)) {
   const foot = hz.horizon + (hz.ground - hz.horizon) * MID_FOOT;
   // a set may draw its city smaller (`scale`, hires.py SETS midScale: the Scrapyard's junk band stays under the skull)
@@ -363,9 +363,9 @@ export function midPlace(m: HiPlate, ph: number, camY: number, hz: Horizon = hor
  *  into the dark covers what is deeper), then fades over DEPTH_FADE into flat dark. Each band draws its rows down
  *  to `r1` (a fraction of the band). Pure; exported for the test. */
 export const DEPTH_ROW = 0.42;
-export const DEPTH_DARK = [0.58, 0.8, 0.9, 0.95, 0.97];
-export const DEPTH_TAIL = 0.14;
-export const DEPTH_FADE = 0.06;
+export const DEPTH_DARK = [0.42, 0.66, 0.82, 0.92, 0.97];
+export const DEPTH_TAIL = 0.34;
+export const DEPTH_FADE = 0.2;
 export type DepthBand = { y: number; top: number; bottom: number; r1: number; a0: number; a1: number; shift: number };
 export function depthEnd(sh: number, ph: number, hz: Horizon) {
   return Math.min(sh, hz.ground + DEPTH_TAIL * ph);

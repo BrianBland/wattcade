@@ -13,6 +13,9 @@ import { gradeOf } from './values';
 
 const SOUL_LIGHT: Record<string, string> = { Maw: '#ffd576', Blood: '#ff4869', Volt: '#75f5fa', Siren: '#dca4ff' };
 const FORE_W = 2048;
+/** The district's colour, laid soft-light over the stage. A light hand (it was 0.14): more, and every sign on the street
+ *  bends to the one hue. */
+export const GRADE_K = 0.06;
 /** Light of the flame-carrying breakables, like the static candles and lamps (a hot core at the flame, behind the
  *  sprite): height of the flame over the feet and radius (u), strength, colour ('glow' = the district's lamp colour;
  *  the reliquary keeps its own gold). */
@@ -248,7 +251,7 @@ export class Atmosphere {
     // --- grade (no vignette: its stepped rings read as circles over the sky; MJ 01 has none) ---
     if (!grade) return;
     g.globalCompositeOperation = 'soft-light';
-    g.globalAlpha = 0.14;
+    g.globalAlpha = GRADE_K;
     g.fillStyle = look.grade;
     g.fillRect(0, 0, s.w, s.h);
     g.globalCompositeOperation = 'source-over';

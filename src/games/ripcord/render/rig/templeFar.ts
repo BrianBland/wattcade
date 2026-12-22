@@ -66,10 +66,10 @@ export function farFoot(horizon: number, ground: number, ph: number, near: boole
 }
 export const FAR_NEAR_SCALE = 1;
 
-/** The district's sky hazes it (atmospheric depth): a dark violet laid over the art at FAR_HAZE (FAR_NEAR_HAZE once it
- *  walks among the dawn streets), so it reads as the same War Temple, far off, in any palette. */
+/** The district's air hazes it (atmospheric depth): `haze` laid over the art at FAR_HAZE (FAR_NEAR_HAZE once it walks
+ *  among the dawn streets), so it reads as the same War Temple, a dark giant far off in any district's weather. */
 const HAZE = '#1a1424';
-const FAR_HAZE = 0.52;
+const FAR_HAZE = 0.86;
 const FAR_NEAR_HAZE = 0.28;
 const FAR_ALPHA = 0.85;
 /** The anim the skyline giant plays (temple.ts): striding the horizon, then its ending: FALL, LIMP or STRIDE OFF. */
@@ -82,8 +82,9 @@ let buf: HTMLCanvasElement | null = null;
 /** The horizon Temple into the painter's sky slot: the War Temple's own rig (temple.ts) at the far scale, hazed. `u` is
  *  the stage's art px per unit (unused: the far scale comes from its height), `foot` the stage y its feet stand on
  *  (farFoot), `top` the highest its head may reach (under the timeline strip), `t` the show clock, `e` seconds into the
- *  ending beat (negative before), `lost` seconds since a paid toll stripped a layer (its plate tears off; < 0 none). */
-export function drawFarTemple(g: G, sw: number, ph: number, foot: number, top: number, u: number, temple: FarTemple, ending: Ending | null, e: number, t: number, motion: number, near = false, lost = -1): void {
+ *  ending beat (negative before), `lost` seconds since a paid toll stripped a layer (its plate tears off; < 0 none),
+ *  `haze` the district's air. */
+export function drawFarTemple(g: G, sw: number, ph: number, foot: number, top: number, u: number, temple: FarTemple, ending: Ending | null, e: number, t: number, motion: number, near = false, lost = -1, haze = HAZE): void {
   void u;
   const H = Math.round(farHeight(ph) * (near ? FAR_NEAR_SCALE : 1));
   if (H < 8 || typeof document === 'undefined') return;
@@ -113,7 +114,7 @@ export function drawFarTemple(g: G, sw: number, ph: number, foot: number, top: n
   b.restore();
   b.globalCompositeOperation = 'source-atop';
   b.globalAlpha = near ? FAR_NEAR_HAZE : FAR_HAZE;
-  b.fillStyle = HAZE;
+  b.fillStyle = haze;
   b.fillRect(0, 0, bw, bh);
   b.globalAlpha = 1;
   b.globalCompositeOperation = 'source-over';

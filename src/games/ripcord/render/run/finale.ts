@@ -93,11 +93,15 @@ export function finaleLight(ending: Ending | null | undefined, e: number, motion
  *  `screen` lifts toward a colour (dawn), `multiply` dims through one (dusk, the dark city). */
 type Wash = { op: GlobalCompositeOperation; top: string; low: string; a: number };
 export const FINALE_SKY: Record<Ending, { sky: Wash[]; world: Wash[]; sun?: { c: string; a: number; r: number } }> = {
-  // a bright, warm dawn: the sky lifts to gold toward the horizon, a sun swells where it went down
+  // a bright, warm dawn: lavender above, rose and gold at the horizon, a sun swelling where it went down. Mostly a
+  // light over the city's own colours (one heavy gold screen turned every sign and roof the same khaki)
   fallen: {
-    sky: [{ op: 'screen', top: '#3a2a3a', low: '#ffc070', a: 0.75 }],
-    world: [{ op: 'screen', top: '#000000', low: '#5a3a1a', a: 0.35 }],
-    sun: { c: '255,214,140', a: 0.6, r: 0.42 },
+    sky: [
+      { op: 'soft-light', top: '#9aa0f0', low: '#ffc478', a: 0.7 },
+      { op: 'screen', top: '#2a2648', low: '#b85a48', a: 0.4 },
+    ],
+    world: [{ op: 'screen', top: '#000000', low: '#4a2a1a', a: 0.22 }],
+    sun: { c: '255,206,130', a: 0.55, r: 0.34 },
   },
   // a dim dawn: grey, low, a thin warm line on the horizon
   crippled: {

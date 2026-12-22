@@ -95,8 +95,8 @@ describe('full-bleed framing (v6: "backgrounds cut off, with a blank space under
             // the far plate reaches down behind the mid city's opaque base (no flat horizon band between them)
             const opaque = mp.y0 + (Math.min(mm.solid ?? mm.h, mm.h) / mm.h) * mp.H;
             expect(fp.y0 + fp.H, tag).toBeGreaterThanOrEqual(Math.min(opaque, s.h) - 1);
-            // the mid city's roofs are in view, not cut away
-            expect(mp.y0 + ((mm.top ?? 0) / mm.h) * mp.H, tag).toBeLessThan(hz.horizon);
+            // the mid city's roofs stand over the horizon (it sinks a little as the camera climbs)
+            expect(mp.y0 + ((mm.top ?? 0) / mm.h) * mp.H, tag).toBeLessThan(hz.horizon + Math.max(0, camY) * 0.26);
             // and under its foot the city goes on down past the floor line (no flat band where the backdrop shows
             // behind and between the platforms), fading into the dark only below it
             const end = depthEnd(s.h, ph, hz);

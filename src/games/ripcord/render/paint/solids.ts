@@ -10,6 +10,7 @@ import type { Feature, LevelChunk, Solid } from '../run/types';
 import type { TileName } from './art';
 import type { Look } from './palette';
 import { tile, tilePattern } from './tiles';
+import { dressFace, lipLamps, rooms, screen, sign } from './facade';
 import { fadeFill } from './light';
 import {
   archR,
@@ -63,7 +64,7 @@ export type ChunkArt = {
   shafts: Array<[number, number, number, string]>;
 };
 
-type Ctx = {
+export type Ctx = {
   g: G;
   look: Look;
   uc: number;
@@ -262,8 +263,9 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   g.fillRect(x0, tMin, x1 - x0, bot - tMin);
   patches(c, b, x0, x1, tMin, bot);
   if (b.kind === 'pillar') flutes(c, x0, x1, tMin, bot);
-  if (b.kind === 'wall') buttresses(c, b, x0, x1, tMin, bot);
-  else if (b.kind === 'floor' || b.kind === 'roof' || b.kind === 'ledge') pilasters(c, b, x0, x1, tMin, bot);
+  // (what the columns leave open, for the street below)
+  const bays =
+    b.kind === 'wall' ? buttresses(c, b, x0, x1, tMin, bot) : b.kind === 'floor' || b.kind === 'roof' || b.kind === 'ledge' ? pilasters(c, b, x0, x1, tMin, bot) : [];
   if (b.kind === 'bridge' && shows) bridgeArches(c, x0, x1, tMin, bot);
   cracks(c, x0, x1, tMin + 5, Math.min(bot, tMin + DEPTH * uc * 0.6), (x1 - x0) / 40);
   // light from above and the left, falling into the dark in dithered steps
@@ -271,6 +273,8 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   rect(g, mix(look.stone[0], look.abyss, 0.5), x1 - 1, tMin, 1, bot - tMin);
   if (b.kind === 'wall' || b.kind === 'pillar' || stand) standShade(g, look, x0, tMin, x1 - x0, bot - tMin);
   else fallOff(g, look, x0, tMin, x1 - x0, bot - tMin, uc);
+  // the street on it, over the fall into the dark: what is lit stays lit
+  if (bays.length && look.key !== 'cathedral') dressFace(c, bays, Math.max(tL, tR), bot, stand || b.kind === 'wall');
   g.restore();
   // cap, moss, underside
   if (stepped) {
@@ -279,6 +283,7 @@ function solid(c: Ctx, b: Solid, features: readonly Feature[]) {
   } else if (b.kind === 'roof') roofCap(c, b, x0, x1, tL, tR);
   else if (tL === tR) cornice(c, x0, x1, tL, b, b.kind === 'pillar' ? 3 : 2);
   else slopeCap(c, x0, x1, tL, tR);
+  if (bays.length && look.key !== 'cathedral' && tL === tR && x1 - x0 > uc * 1.4) lipLamps(c, x0, x1, tL, b.variant + x0);
   const crag = shows && b.kind === 'ledge' && b.variant % 2 === 0;
   if (crag) cragUnder(c, b, x0, x1, bot);
   else if (shows) underside(c, b, x0, x1, bot);
@@ -383,12 +388,14 @@ function flutes(c: Ctx, x0: number, x1: number, top: number, bot: number) {
   }
 }
 
-/** Structure across a long face (v4 cyber-metal): riveted I-beam columns under the lip, and between them the city's
- *  clutter: an AC unit with a fan grille, a neon tube sign, a lit window behind blinds or a breaker box with a status
- *  LED, so no face reads as a flat tiled slab. In the Heart the columns are ribs and the bays hold glowing pods. */
-function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
+/** Structure across a long face (v4 cyber-metal): riveted I-beam columns under the lip. Between them some bays hold
+ *  plant (an AC unit with a fan grille, a breaker box with a status LED); the rest are returned, [x0, x1] in art px,
+ *  for the street to fill (facade.ts). In the Heart the columns are ribs and the bays hold glowing pods. */
+function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number): Array<[number, number]> {
   const { g, look, uc, r } = c;
-  if (x1 - x0 < uc * 2.2) return;
+  if (x1 - x0 < uc * 2.2) return [[x0 + 2, x1 - 2]];
+  const bays: Array<[number, number]> = [];
+  let from = x0 + 2;
   const heart = look.key === 'cathedral';
   const step = Math.round(uc * (2.6 + (b.variant % 4) * 0.5));
   const pw = Math.max(4, Math.round(uc * 0.16));
@@ -410,8 +417,12 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
       rect(g, look.trim[1], x - 1, top + 5, pw + 2, 2);
       for (let y = top + 9; y < top + 5 + h; y += 5) rect(g, look.trim[2], x + 1, y, 1, 1);
     }
+    // (the bay on the column's left is the street's)
+    if (from >= 0 && x - from > uc * 0.6) bays.push([from, x]);
+    from = x + pw;
     const nx = x + pw + Math.round((step - pw) / 2) - 6;
-    if (nx + 12 > x1 - 2 || r() < 0.3) continue;
+    if (nx + 12 > x1 - 2 || r() < (heart ? 0.3 : 0.72)) continue;
+    from = -1; // plant hangs here
     const ny = top + Math.round(uc * 0.95);
     const kind = r();
     const wx = (nx + 6 - c.ax) / uc,
@@ -423,7 +434,7 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
       rect(g, look.hot?.[2] ?? look.lit[2], nx + 5, ny - 6, 2, 2);
       c.out.anims.push({ kind: 'candle', x: wx, y: wy, w: 0, h: 0, variant: 1, seed: nx });
       c.out.lights.push({ x: wx, y: wy, r: 1.5, c: look.glow, k: 0.55, kind: 'candle', seed: nx });
-    } else if (kind < 0.3) {
+    } else if (kind < 0.55) {
       // an AC unit on brackets, its fan grille, a drip line under it
       rect(g, look.trim[0], nx - 1, ny - 10, 14, 11);
       rect(g, look.trim[1], nx, ny - 9, 12, 9);
@@ -434,23 +445,6 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
       rect(g, look.trim[0], nx + 1, ny + 1, 1, 3);
       rect(g, look.trim[0], nx + 10, ny + 1, 1, 3);
       c.out.anims.push({ kind: 'drip', x: (nx + 3 - c.ax) / uc, y: (c.ay - ny - 1) / uc, w: 0, h: 0.5, variant: 0, seed: nx });
-    } else if (kind < 0.55) {
-      // a neon tube sign: abstract glyph strokes (never readable text) in one of the district's neons
-      const col = look.glass[(nx >> 3) % look.glass.length];
-      neonGlyph(g, look, nx, ny - 13, 12, 13, col, nx);
-      c.out.anims.push({ kind: 'candle', x: wx, y: (c.ay - (ny - 7)) / uc, w: 0, h: 0, variant: 2, seed: nx });
-      c.out.lights.push({ x: wx, y: (c.ay - (ny - 7)) / uc, r: 1.7, c: col, k: 0.6, kind: 'lamp', seed: nx });
-    } else if (kind < 0.8) {
-      // a window lit behind blinds
-      rect(g, look.stone[0], nx - 1, ny - 13, 14, 14);
-      const lit = r() < 0.7;
-      rect(g, lit ? look.lit[0] : mix(look.abyss, look.stone[1], 0.4), nx, ny - 12, 12, 12);
-      if (lit) {
-        for (let y = ny - 11; y < ny; y += 2) rect(g, mix(look.lit[0], look.abyss, 0.45), nx, y, 12, 1);
-        rect(g, look.lit[2], nx + 1, ny - 12, 4, 1);
-        c.out.lights.push({ x: wx, y: wy, r: 1.2, c: look.lit[0], k: 0.4, kind: 'window', seed: nx });
-      }
-      rect(g, look.trim[1], nx - 1, ny + 1, 14, 1);
     } else {
       // a breaker box with conduit and a status LED
       rect(g, look.trim[0], nx + 2, ny - 12, 8, 11);
@@ -461,53 +455,40 @@ function pilasters(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: n
       c.out.anims.push({ kind: 'candle', x: (nx + 8.5 - c.ax) / uc, y: (c.ay - (ny - 4)) / uc, w: 0, h: 0, variant: 3, seed: nx });
     }
   }
+  if (from >= 0 && x1 - 2 - from > uc * 0.6) bays.push([from, x1 - 2]);
+  return bays;
 }
 
-/** Neon tube strokes in a dark box: a frame and two or three glyph strokes from the seed, the tube's hot core
- *  lighter than its glass, in pixel lines (abstract: no letters). */
-function neonGlyph(g: G, look: Look, x: number, y: number, w: number, h: number, col: string, seed: number) {
-  const r = rng(seed * 131 + 7);
-  rect(g, mix(look.abyss, look.stone[0], 0.4), x, y, w, h);
-  const hot = mix(col, '#ffffff', 0.45);
-  const tube = (x0: number, y0: number, x1: number, y1: number) => {
-    line(g, col, x0, y0, x1, y1);
-    if (r() < 0.6) rect(g, hot, Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), 1, 1);
-  };
-  rect(g, mix(col, look.abyss, 0.35), x, y, w, 1);
-  rect(g, mix(col, look.abyss, 0.35), x, y + h - 1, w, 1);
-  const n = 2 + Math.floor(r() * 2);
-  for (let i = 0; i < n; i++) {
-    const cy = y + 2 + Math.round(((h - 4) * (i + 0.5)) / n);
-    const a = x + 2 + Math.floor(r() * 3),
-      bb = x + w - 3 - Math.floor(r() * 3);
-    tube(a, cy, bb, cy);
-    if (r() < 0.7) tube(a + Math.floor(r() * (bb - a)), cy - 2, a + Math.floor(r() * (bb - a)), cy + 2);
-  }
-}
-
-function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number) {
+function buttresses(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number): Array<[number, number]> {
   const { g, look, uc, r } = c;
   const heart = look.key === 'cathedral';
+  const bays: Array<[number, number]> = [];
+  let from = x0 + 2;
   const step = Math.round(uc * (1.6 + (b.variant % 3) * 0.4));
   for (let x = x0 + Math.round(step / 2); x < x1 - 6; x += step) {
     const bw = Math.round(uc * 0.2);
+    if (from >= 0 && x - from > uc * 0.6) bays.push([from, x]);
+    from = x + bw + 4;
     // a steel rib (a bone rib in the Heart) with a conduit beside it
     rect(g, heart ? look.bone[1] : look.trim[0], x, top + 6, bw, bot - top);
     rect(g, heart ? look.bone[2] : look.trim[1], x, top + 6, 1, bot - top);
     rect(g, look.stone[0], x + bw - 1, top + 6, 1, bot - top);
     rect(g, heart ? look.moss[1] : look.stone[1], x + bw + 2, top + 6, 2, bot - top);
-    if (r() < 0.35 && x + step < x1) {
+    if (r() < (heart ? 0.35 : 0.2) && x + step < x1) {
+      from = -1;
       // a neon strip or a vein glowing down the face between ribs
       const nx = x + bw + Math.round((step - bw) / 2);
       const ny = top + Math.round(uc * 0.5);
       const len = Math.round(uc * (0.8 + r() * 0.8));
-      const col = heart ? look.glow : look.glass[(nx >> 2) % look.glass.length];
+      const col = heart ? look.glow : look.signs[(nx >> 2) % look.signs.length];
       rect(g, mix(look.abyss, look.stone[0], 0.4), nx - 1, ny - 1, 4, len + 2);
       rect(g, col, nx, ny, 2, len);
       rect(g, mix(col, '#ffffff', 0.45), nx, ny + 1, 1, len - 2);
       c.out.lights.push({ x: (nx + 1 - c.ax) / uc, y: (c.ay - (ny + len / 2)) / uc, r: 1.4, c: col, k: 0.5, kind: 'lamp', seed: nx });
     }
   }
+  if (from >= 0 && x1 - 2 - from > uc * 0.6) bays.push([from, x1 - 2]);
+  return bays;
 }
 
 /** Under a bridge deck: a steel truss (chords, verticals and X bracing), lit along its top chord. */
@@ -904,33 +885,57 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
   g.fillRect(x0, bodyT, W, bodyB - bodyT);
   g.globalAlpha = 1;
   g.restore();
-  // kennel bays: barred crate windows over a cyan strip light, the maglev's signature (the car reads as a dark
-  // freight silhouette with glowing slits; red is the hero's, so no rose glass)
-  const ww = Math.max(8, Math.round(uc * 0.42)),
-    wh = Math.max(8, Math.round(uc * 0.4));
-  const gap = Math.round(ww * 1.6);
+  // two kinds of car. Freight: barred bays over a strip light, live cargo lit red or amber behind the bars. Passenger:
+  // a long band of lit windows with the riders' heads and shoulders against the light, a destination sign at one end
+  const freight = b.variant % 3 === 0;
+  const lamp = freight ? look.signs[1] : look.rooms[(b.id >> 1) & 1];
+  const strip = look.signs[0];
+  const ww = Math.max(8, Math.round(uc * (freight ? 0.42 : 0.52))),
+    wh = Math.max(8, Math.round(uc * (freight ? 0.5 : 0.44)));
+  const gap = Math.round(ww * (freight ? 1.6 : 1.22));
   const n = Math.max(1, Math.floor((W - ww) / gap));
   const start = x0 + Math.round((W - (n - 1) * gap - ww) / 2);
-  const wy = bodyT + 4;
-  const strip = look.glass[0];
+  const wy = bodyT + 5;
   rect(g, strip, x0 + 2, bodyB - 9, W - 4, 1);
   rect(g, mix(strip, look.abyss, 0.5), x0 + 2, bodyB - 8, W - 4, 1);
   for (let i = 0; i < n; i++) {
     const x = start + i * gap;
-    if (i > 0) {
+    if (freight && i > 0) {
       const px = x - Math.round((gap - ww) / 2) - 1;
       rect(g, iron[0], px, bodyT, 3, bodyB - bodyT - 10);
       rect(g, t0, px, bodyT, 1, bodyB - bodyT - 10);
     }
     rect(g, iron[0], x - 1, wy - 1, ww + 2, wh + 2);
-    const lit = (x * 7 + b.id) % 3 !== 0;
-    rect(g, lit ? mix(look.lit[0], look.abyss, 0.35) : mix(look.abyss, iron[1], 0.5), x, wy, ww, wh);
-    if (lit) rect(g, look.lit[2], x + 1, wy + wh - 2, ww - 2, 1);
-    for (let bx = x + 1; bx < x + ww; bx += 2) rect(g, iron[0], bx, wy, 1, wh);
-    if (lit) c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy + wh / 2)) / uc, r: 1.1, c: look.lit[0], k: 0.4, kind: 'window', seed: x });
+    if (!freight && n > 3 && i === n - 1) {
+      sign(g, look, x, wy + 1, ww, Math.max(9, wh - 5), look.signs[2], look.signs[0], 'tube', b.id);
+      continue;
+    }
+    const lit = r() < (freight ? 0.65 : 0.88);
+    const c0 = lit ? mix(lamp, look.abyss, freight ? 0.28 : 0.1) : mix(look.abyss, iron[2], 0.6);
+    rect(g, mix(c0, look.abyss, 0.3), x, wy, ww, wh);
+    rect(g, c0, x, wy, ww, Math.round(wh * 0.6));
+    if (lit) rect(g, mix(lamp, '#ffffff', 0.45), x, wy, ww, 1);
+    if (freight) {
+      if (lit) {
+        // something in the crate
+        const hx = x + irange(r, 3, Math.max(4, ww - 6));
+        oval(g, iron[0], hx, wy + wh - 4, 4, 4);
+        rect(g, mix(lamp, '#ffffff', 0.5), hx + 1, wy + wh - 6, 1, 1);
+      }
+      for (let bx = x + 1; bx < x + ww; bx += 3) rect(g, iron[0], bx, wy, 1, wh);
+    } else if (lit) {
+      const ink = mix(look.abyss, lamp, 0.1);
+      for (let k = 0; k < 2; k++) {
+        if (r() < 0.35) continue;
+        const hx = x + Math.round(ww * (0.28 + 0.44 * k)) + irange(r, -1, 1),
+          hy = wy + Math.round(wh * 0.5) + irange(r, -1, 1);
+        disc(g, ink, hx, hy, 2);
+        rect(g, ink, hx - 3, hy + 3, 7, wy + wh - hy - 3);
+      }
+    }
+    if (lit && i % 2 === 0) c.out.lights.push({ x: (x + ww / 2 - c.ax) / uc, y: (c.ay - (wy + wh / 2)) / uc, r: 1.2, c: lamp, k: 0.45, kind: 'window', seed: x });
   }
   void t3;
-  void r;
   // rivet rows and the lower belt
   for (let x = x0 + 2; x < x1 - 2; x += 3) {
     rect(g, iron[4], x, bodyT + 1, 1, 1);
@@ -949,7 +954,7 @@ function car(c: Ctx, b: Solid, x0: number, x1: number, top: number, bot: number)
     rect(g, iron[0], cx - pw / 2, bodyB, pw, wr + 2);
     rect(g, t0, cx - pw / 2, bodyB, pw, 1);
     rect(g, iron[2], cx - pw / 2 + 1, bodyB + 1, pw - 2, 1);
-    rect(g, look.glass[0], cx - pw / 2 + 2, bodyB + wr + 1, pw - 4, 1);
+    rect(g, strip, cx - pw / 2 + 2, bodyB + wr + 1, pw - 4, 1);
     rect(g, t2, cx - pw / 2 + 2, bodyB + 3, 2, 1);
   }
   // couplers with a short chain
@@ -1078,50 +1083,35 @@ function window_(c: Ctx, f: Feature) {
   // the cult's temple inside the god is the one place stained glass survives
   if (look.key === 'cathedral') return templeGlass(c, f, x, base, w, h);
   const v = f.variant % 3;
+  const n = look.signs.length;
+  // the district's lead on every other one, a contrasting colour on the rest
+  const col = f.id % 2 ? look.signs[0] : look.signs[1 + (f.variant % (n - 1))],
+    col2 = col === look.signs[0] ? look.signs[1 + (f.id % (n - 1))] : look.signs[0];
   if (v === 1 || w < 10) {
-    // a vertical neon sign on a bracket: a dark box, its tube frame and glyph strokes
-    const col = look.glass[f.variant % look.glass.length];
+    // a glyph sign on a bracket. A narrow one fills its box; a wide one is a blade sign down the side of a lit block
     rect(g, look.trim[0], x + w / 2 - 1, base - h - 4, 2, 4);
-    neonGlyph(g, look, x, base - h, w, h, col, f.id);
-    rect(g, col, x, base - h, 1, h);
-    rect(g, col, x + w - 1, base - h, 1, h);
-    c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.5), c: col, k: 0.65, kind: 'window', seed: f.id });
+    const slim = Math.min(w, Math.max(9, Math.round(uc * 0.5)));
+    if (w > slim * 1.7) {
+      rect(g, mix(look.stone[1], look.abyss, 0.35), x, base - h, w, h);
+      rooms(g, look, x + slim + 3, base - h + 3, w - slim - 5, h - 4, uc, f.id, 0.12, 0.5);
+      sign(g, look, x, base - h, slim, h, col, col2, f.id % 3 ? 'panel' : 'duo', f.id);
+    } else sign(g, look, x, base - h, w, h, col, col2, f.id % 3 ? 'tube' : 'panel', f.id);
+    c.out.lights.push({ x: f.x + Math.min(f.w, slim / uc) / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.5), c: col, k: 0.65, kind: 'window', seed: f.id });
     c.out.anims.push({ kind: 'candle', x: f.x + f.w / 2, y: f.y + f.h * 0.5, w: f.w, h: f.h, variant: 5, seed: f.id });
     return;
   }
   if (v === 2) {
-    // a holo billboard: a scanlined screen with the cult's sigil (the dead god's skull) in one neon, over a frame
-    const col = look.glass[(f.variant + 1) % look.glass.length];
-    rect(g, look.trim[0], x - 2, base - h - 2, w + 4, h + 4);
-    rect(g, mix(col, look.abyss, 0.72), x, base - h, w, h);
-    for (let yy = base - h; yy < base; yy += 2) rect(g, mix(col, look.abyss, 0.55), x, yy, w, 1);
-    sigil(g, x + w / 2, base - h / 2, Math.min(w, h) * 0.32, col, mix(col, '#ffffff', 0.5), mix(col, look.abyss, 0.72));
-    rect(g, mix(col, '#ffffff', 0.3), x, base - h, w, 1);
+    // a holo billboard on posts: a picture in two colours, sometimes the cult's own (the dead god's skull)
+    screen(g, look, x, base - h, w, h, col, col2, f.id);
     rect(g, look.trim[0], x + 2, base + 2, 2, Math.round(uc * 0.4));
     rect(g, look.trim[0], x + w - 4, base + 2, 2, Math.round(uc * 0.4));
     c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.5, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.7 + 0.5), c: col, k: 0.6, kind: 'window', seed: f.id });
     return;
   }
-  // a block of apartment windows: a grid of panes, most dark, some lit sodium or screen-blue, AC units under them
+  // a block of apartment windows: most dark, the rest in the district's lamp colours
   rect(g, look.stone[1], x - 2, base - h - 2, w + 4, h + 4);
-  const pw = Math.max(4, Math.round(uc * 0.22)),
-    ph = Math.max(5, Math.round(uc * 0.3));
-  const r = rng(f.id * 37 + 5);
-  for (let yy = base - h + 1; yy + ph <= base - 1; yy += ph + 3)
-    for (let xx = x + 1; xx + pw <= x + w - 1; xx += pw + 2) {
-      const k = r();
-      const col = k < 0.35 ? look.lit[0] : k < 0.5 ? look.lit[1] : mix(look.abyss, look.stone[1], 0.5);
-      rect(g, col, xx, yy, pw, ph);
-      if (k < 0.5) {
-        rect(g, mix(col, look.abyss, 0.4), xx, yy + ph - 2, pw, 2);
-        if (r() < 0.4) rect(g, look.abyss, xx + 1, yy + 2, 2, ph - 2); // a silhouette at the glass
-      }
-      if (r() < 0.25) {
-        rect(g, look.trim[1], xx, yy + ph + 1, pw, 2);
-        rect(g, look.trim[0], xx, yy + ph + 2, pw, 1);
-      }
-    }
-  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.4), c: look.lit[0], k: 0.45, kind: 'window', seed: f.id });
+  rooms(g, look, x + 1, base - h + 2, w - 2, h - 3, uc, f.id, 0.05, 0.5);
+  c.out.lights.push({ x: f.x + f.w / 2, y: f.y + f.h * 0.55, r: Math.min(WIN_R, Math.max(f.w, f.h) * 0.6 + 0.4), c: look.rooms[0], k: 0.45, kind: 'window', seed: f.id });
 }
 
 /** The cult's sigil: the dead god's skull (cranium, two eye sockets, a toothed jaw) in pixel strokes. */
@@ -1252,13 +1242,13 @@ type PropFn = (c: Ctx, x: number, y: number, r: Rng) => number; // returns width
 // does not break reads as a bug). So no urns, crates or skull stacks here: bones lie flat, candles stay floor clusters,
 // lamps stand on tall posts, statues are robed figures on pedestals.
 const PROPS: Record<Look['key'], PropFn[]> = {
-  bellyard: [cables, bollard, lampPost, drum, vent, chainPile],
-  kennel: [drum, cagePile, lampPost, chainPile, bollard],
-  market: [jars, drum, lampPost, jars, maskStall, aSign],
-  foundry: [ingots, anvil, chainPile, drum, ingots, vent],
-  ossuary: [junk, bones, junk, drum, cables],
+  bellyard: [cables, bollard, lampPost, vendor, vent, chainPile],
+  kennel: [drum, cagePile, lampPost, chainPile, bollard, vendor],
+  market: [jars, vendor, lampPost, jars, maskStall, aSign],
+  foundry: [ingots, anvil, chainPile, drum, lampPost, vent],
+  ossuary: [junk, bones, junk, drum, cables, bollard],
   cathedral: [candles, statue, candles, lectern, bones],
-  daybreak: [cables, bollard, vent, lampPost],
+  daybreak: [cables, bollard, vent, lampPost, vendor],
 };
 
 function props(c: Ctx, b: Solid, features: readonly Feature[]) {
@@ -1379,7 +1369,7 @@ function bollard(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, look.trim[0], x, y - h, 4, h);
   rect(g, look.trim[1], x, y - h, 1, h);
   rect(g, look.trim[0], x - 1, y - 2, 6, 2);
-  const col = look.hot?.[1] ?? look.glow;
+  const col = r() < 0.5 ? look.signs[0] : look.signs[1 + Math.floor(r() * (look.signs.length - 1))];
   rect(g, col, x, y - h - 1, 4, 2);
   c.out.lights.push({ x: (x + 2 - c.ax) / uc, y: (c.ay - (y - h)) / uc, r: 1, c: col, k: 0.45, kind: 'lamp', seed: x });
   return 6;
@@ -1396,18 +1386,39 @@ function vent(c: Ctx, x: number, y: number, r: Rng) {
   return w + 2;
 }
 
-/** An A-frame street sign with a neon panel (the Night Market). */
+/** An A-frame street sign with a lit panel. */
 function aSign(c: Ctx, x: number, y: number, r: Rng) {
   const { g, look, uc } = c;
-  const col = look.glass[Math.floor(r() * look.glass.length)];
-  line(g, look.trim[0], x, y - 1, x + 4, y - 14);
-  line(g, look.trim[0], x + 9, y - 1, x + 5, y - 14);
-  rect(g, mix(col, look.abyss, 0.7), x + 2, y - 13, 6, 9);
-  rect(g, col, x + 2, y - 13, 6, 1);
-  rect(g, col, x + 3, y - 10, 4, 1);
-  rect(g, col, x + 3, y - 7, 3, 1);
-  c.out.lights.push({ x: (x + 5 - c.ax) / uc, y: (c.ay - (y - 9)) / uc, r: 1.3, c: col, k: 0.5, kind: 'lamp', seed: x });
-  return 12;
+  const k = Math.floor(r() * look.signs.length),
+    col = look.signs[k];
+  line(g, look.trim[0], x, y - 1, x + 4, y - 16);
+  line(g, look.trim[0], x + 11, y - 1, x + 7, y - 16);
+  sign(g, look, x + 1, y - 16, 9, 12, col, look.signs[(k + 1) % look.signs.length], 'panel', x);
+  c.out.lights.push({ x: (x + 5 - c.ax) / uc, y: (c.ay - (y - 10)) / uc, r: 1.3, c: col, k: 0.5, kind: 'lamp', seed: x });
+  return 14;
+}
+
+/** A vending machine: a lit front in one colour, rows of cans in the others. */
+function vendor(c: Ctx, x: number, y: number, r: Rng) {
+  const { g, look, uc } = c;
+  const w = Math.round(uc * 0.42),
+    h = Math.round(uc * 0.82);
+  const k = Math.floor(r() * look.signs.length),
+    col = look.signs[k];
+  rect(g, look.trim[0], x, y - h, w, h);
+  rect(g, mix(col, look.abyss, 0.45), x + 1, y - h + 1, w - 2, h - 3);
+  rect(g, look.trim[1], x, y - h, w, 1);
+  const glass = w - 6;
+  rect(g, mix(col, '#ffffff', 0.55), x + 2, y - h + 3, glass, Math.round(h * 0.55));
+  for (let j = 0; j < 3; j++) {
+    const sy = y - h + 4 + Math.round(((h * 0.55) / 3) * j);
+    for (let i = 0; i < glass - 1; i += 3) rect(g, mix(look.signs[(k + 1 + ((i / 3 + j) % 4)) % look.signs.length], look.abyss, 0.15), x + 3 + i, sy + 1, 2, 3);
+    rect(g, mix(col, look.abyss, 0.6), x + 2, sy + 4, glass, 1);
+  }
+  rect(g, col, x + w - 3, y - h + 4, 1, 5);
+  rect(g, look.abyss, x + 3, y - Math.round(h * 0.28), glass - 2, 3);
+  c.out.lights.push({ x: (x + w / 2 - c.ax) / uc, y: (c.ay - (y - h * 0.65)) / uc, r: 1.4, c: col, k: 0.6, kind: 'lamp', seed: x });
+  return w + 3;
 }
 
 /** A scrap heap: a tyre, bent pipe and plates, low enough to read as ground (the Scrapyard). */
@@ -1430,7 +1441,7 @@ function jars(c: Ctx, x: number, y: number, r: Rng) {
   for (let i = 0; i < n; i++) {
     const h = irange(r, 4, 7),
       jx = x + i * 5;
-    const col = look.glass[Math.floor(r() * look.glass.length)];
+    const col = look.signs[Math.floor(r() * look.signs.length)];
     rect(g, mix(col, look.abyss, 0.35), jx, y - h, 4, h);
     rect(g, mix(col, '#ffffff', 0.35), jx + 1, y - h + 1, 1, h - 2);
     rect(g, look.wood[1], jx, y - h - 1, 4, 1);
@@ -1446,10 +1457,10 @@ function maskStall(c: Ctx, x: number, y: number, r: Rng) {
     oval(g, look.bone[3], x + 4 + i * 8, y - 7, 2.5, 3);
     rect(g, look.abyss, x + 3 + i * 8, y - 8, 1, 1);
     rect(g, look.abyss, x + 5 + i * 8, y - 8, 1, 1);
-    rect(g, look.glass[i % look.glass.length], x + 4 + i * 8, y - 5, 1, 1);
+    rect(g, look.signs[i % look.signs.length], x + 4 + i * 8, y - 5, 1, 1);
   }
   // a neon strip along the stall's awning
-  rect(g, look.glass[0], x, y - 13, 16, 1);
+  rect(g, look.signs[1], x, y - 13, 16, 1);
   void r;
   return 18;
 }
@@ -1461,9 +1472,9 @@ function lampPost(c: Ctx, x: number, y: number, r: Rng) {
   rect(g, look.trim[1], x + 2, y - h, 1, h);
   rect(g, look.trim[0], x, y - 3, 6, 3);
   rect(g, look.trim[0], x, y - h - 6, 6, 1);
-  const col = look.hot?.[1] ?? look.lit[0];
+  const col = r() < 0.6 ? look.rooms[0] : look.rooms[1];
   rect(g, col, x + 1, y - h - 5, 4, 5);
-  rect(g, look.lit[2], x + 2, y - h - 4, 2, 2);
+  rect(g, mix(col, '#ffffff', 0.55), x + 2, y - h - 4, 2, 2);
   rect(g, look.trim[0], x + 1, y - h - 6, 4, 1);
   c.out.lights.push({ x: (x + 3 - c.ax) / uc, y: (c.ay - (y - h - 3)) / uc, r: 2.2, c: col, k: 0.75, kind: 'lamp', seed: x });
   return 8;

@@ -34,7 +34,7 @@ import { decidingOf } from './reels';
 import { drawFarTemple, FAR_ENDING_DELAY, farFoot, farShows, releaseFarTemple, type Ending, type FarTemple } from './rig/templeFar';
 import { horizonOf } from './paint/hires';
 import { drawFinaleSky, drawFinaleWorld, finaleHolds, finaleLight, finaleOf, finalePose, templeLook } from './run/finale';
-import { districtOf } from './paint/palette';
+import { districtOf, giantHaze } from './paint/palette';
 import { playH, pullAt } from './paint/stage';
 
 /** A boss room's frame as the world sees it: its actors and camera reflected about room x `c` (the painter lights and
@@ -208,7 +208,7 @@ export class Renderer implements GameRenderer {
     const s = st.stage,
       ph = playH(s),
       hz = horizonOf(ph, frame.framing);
-    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near, k.last?.state === 'cleared' ? state.t - k.last.at : -1);
+    drawFarTemple(g, s.w, ph, farFoot(hz.horizon, hz.ground, ph, near), (frame.framing?.bandTop ?? 0) + 2, u, k.temple, ending, e, frame.t, this.motion, near, k.last?.state === 'cleared' ? state.t - k.last.at : -1, giantHaze(state.stage?.districtName));
   }
   private drawWorld(target: CanvasRenderingContext2D, state: State, frame: DirFrame, view: CamView, dpr: number) {
     const st = this.stage,

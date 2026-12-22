@@ -1,10 +1,14 @@
 // District looks for the painter: ramps (dark → light), sky stops, light colours, weather. Pure data, no DOM.
+// v9: a district's dominant is its lead light over near-neutral steel, set off by contrasting ones (`signs`, `rooms`),
+// as in the concept paintings; it is never a tint over everything.
 // v4 cyber-metal (orchestrator brief): a rainy neon megacity scavenging a dead machine god. Each district has one
 // dominant, and the four cult districts wear their suit's (v8: Maglev Kennels = Volt cyan, Night Market = Blood red,
-// Bone Foundry = Maw amber, Scrapyard = Siren violet; Antenna Roofs teal, The Heart crimson/violet biomech). Red belongs to the hero, blood and danger: no district but
-// the Heart uses it, and there only in the god's own flesh. Internal keys keep their v3 names (bellyard = Antenna
+// Bone Foundry = Maw amber, Scrapyard = Siren violet; Antenna Roofs teal, The Heart crimson/violet biomech). Bright pure red
+// belongs to the hero, blood and danger (paint/NOTES.md, red policy). Internal keys keep their v3 names (bellyard = Antenna
 // Roofs, kennel = Maglev Kennels, market = Night Market, foundry = Bone Foundry, ossuary = Scrapyard,
 // cathedral = The Heart, daybreak = the escape at dawn).
+
+import { mix } from './kit';
 
 export type DistrictKey = 'bellyard' | 'kennel' | 'market' | 'foundry' | 'ossuary' | 'cathedral' | 'daybreak';
 export const DISTRICTS: readonly DistrictKey[] = ['bellyard', 'kennel', 'market', 'foundry', 'ossuary', 'cathedral', 'daybreak'];
@@ -60,6 +64,13 @@ export type Look = {
   bone: readonly string[];
   /** Hot light: molten channels in the foundry, the district's neon tube elsewhere (dark → light). */
   hot?: readonly string[];
+  /** The lights that make the street (the concept art's colour pops): the district's lead first, then the colours that
+   *  set it off, from at least three hue families. Signs, screens, open bays, dead sets (facade.ts). */
+  signs: readonly string[];
+  /** Lit rooms: warm, cool, and the odd one out. */
+  rooms: readonly [string, string, string];
+  /** What glows up between the buildings from the streets below. */
+  under?: string;
   /** Paper lanterns on the near layer's strings (dark → light), when they are not the `hot` neon: the Night Market's
    *  red lanterns (v6: warm reds a step under the hero's). */
   lantern?: readonly string[];
@@ -73,13 +84,16 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#040b0e', '#09181d', '#102a30', '#1a4046', '#2e5e60', '#6a9a90'],
     cloud: ['#0b1e22', '#22444a', '#86bcb0'],
     far: ['#5a8a86', '#3e6a6a', '#2a4e50'],
-    mid: ['#050e11', '#0b1a1f', '#13272e', '#1d3940', '#2c5054'],
+    mid: ['#090d0f', '#11191b', '#1b2529', '#28363a', '#3a4c4e'],
     lit: ['#ffc46a', '#5ef0dc', '#ffe8b8'],
     glass: ['#30f0d8', '#ffb040', '#5ab8ff', '#e048c8', '#a8ff70'],
-    stone: ['#04080a', '#0a1316', '#111e23', '#1b2d33', '#2a4145', '#405c5a'],
-    trim: ['#262a28', '#555a50', '#a2a48c', '#e4e2c6'],
+    signs: ['#e048c8', '#30e8e0', '#ffb040', '#ff6a30', '#b8f050'],
+    rooms: ['#ffc46a', '#5ef0dc', '#ff8ad8'],
+    under: '#c8643c',
+    stone: ['#060809', '#0e1214', '#161d1f', '#222b2e', '#333f41', '#4b5958'],
+    trim: ['#282a29', '#575954', '#a2a397', '#e2e1d3'],
     moss: ['#121d1a', '#1e322d', '#304c45'],
-    wood: ['#121818', '#232c2a', '#3a4642'],
+    wood: ['#141717', '#262b2a', '#3f4543'],
     cloth: ['#0d5652', '#26c4ac'],
     glow: '#ffbe5a',
     fog: '#3c7874',
@@ -96,13 +110,16 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#03060f', '#081428', '#122848', '#20406a', '#3a6290', '#7aa0c4'],
     cloud: ['#0a1628', '#1e3454', '#6c90bc'],
     far: ['#30507a', '#244066', '#1a3050'],
-    mid: ['#070d1a', '#0e182c', '#162640', '#22385a', '#324e76'],
+    mid: ['#0a0d13', '#131822', '#1d2532', '#2c3748', '#3e4c60'],
     lit: ['#7ae8ff', '#ffd08a', '#d8f6ff'],
     glass: ['#45f0ff', '#7ab8ff', '#ffd060', '#e0f0ff', '#8a6aff'],
-    stone: ['#04070e', '#0a1120', '#121c32', '#1e2c48', '#2e4264', '#465e86'],
-    trim: ['#1e2a3a', '#4a5a70', '#9aaabc', '#dce6f0'],
+    signs: ['#45f0ff', '#e8502a', '#ffb040', '#ff5ac0', '#5af08a'],
+    rooms: ['#ffc878', '#7ae8ff', '#ff7a50'],
+    under: '#c24a2a',
+    stone: ['#05070a', '#0d1118', '#171c27', '#252c3a', '#374152', '#515d71'],
+    trim: ['#232931', '#515964', '#a1a9b2', '#e0e5ea'],
     moss: ['#14262a', '#1e3a40', '#30585e'],
-    wood: ['#141418', '#28282e', '#44424a'],
+    wood: ['#141416', '#28282b', '#444347'],
     cloth: ['#1a4a7a', '#45b8ff'],
     glow: '#8ae6ff',
     fog: '#3e5a86',
@@ -120,13 +137,16 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#0a0407', '#1a070d', '#340d17', '#561420', '#8c2430', '#d06058'],
     cloud: ['#1e080f', '#4a101c', '#f08070'],
     far: ['#6a202a', '#4e161f', '#360e16'],
-    mid: ['#0e0407', '#1a070c', '#2a0c14', '#3e121c', '#561c28'],
+    mid: ['#0a0507', '#13090c', '#1e0f13', '#2d171c', '#402329'],
     lit: ['#ffb34a', '#ff7a3a', '#ffe8c8'],
     glass: ['#b41e2c', '#ffb040', '#30d8e0', '#ff8a4a', '#ffd890'],
-    stone: ['#090407', '#13080c', '#200c13', '#31131c', '#481d28', '#64303a'],
-    trim: ['#342622', '#705650', '#c09c90', '#f2e0d4'],
+    signs: ['#e0451c', '#30d8e0', '#ffb040', '#ff5ab4', '#ffe2a8'],
+    rooms: ['#ffb34a', '#7ae0e8', '#ff7a3a'],
+    under: '#c4502a',
+    stone: ['#070506', '#0f090b', '#180e12', '#26171b', '#372227', '#50363b'],
+    trim: ['#2e2725', '#665956', '#b19f99', '#eae1db'],
     moss: ['#201210', '#341e1a', '#4e302a'],
-    wood: ['#1c0c0a', '#361816', '#582a24'],
+    wood: ['#160e0d', '#2a1b1a', '#462f2c'],
     cloth: ['#6e0e18', '#b81c2a'],
     glow: '#f0785a',
     fog: '#6a1e2a',
@@ -144,13 +164,15 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#060403', '#160c06', '#34180a', '#6a2e0e', '#b25a16', '#f0a040'],
     cloud: ['#1c0e06', '#40200c', '#ff9a38'],
     far: ['#5a2a10', '#401e0c', '#2c1408'],
-    mid: ['#0c0604', '#170c07', '#24120a', '#361c0e', '#4e2a14'],
+    mid: ['#0a0706', '#120d0a', '#1d1410', '#2b1e17', '#3f2d22'],
     lit: ['#ffd35a', '#ff9a2c', '#fff0b0'],
     glass: ['#ffb030', '#ff8a1c', '#ffd860', '#e8a040', '#ffe8a0'],
-    stone: ['#060404', '#0e0907', '#18100c', '#261a12', '#382618', '#503826'],
-    trim: ['#3a2a18', '#6e5634', '#c8a26a', '#f4e0b4'],
+    signs: ['#ff9a2c', '#e8502a', '#3ad8c0', '#f06ab0', '#d8f0ff'],
+    rooms: ['#ffd35a', '#8af0e0', '#ff9a2c'],
+    stone: ['#050404', '#0c0908', '#15110f', '#211b17', '#302720', '#463a31'],
+    trim: ['#332b22', '#635746', '#b7a488', '#ebe1cb'],
     moss: ['#1e1208', '#34220e', '#544016'],
-    wood: ['#160a06', '#2c180c', '#4c2c16'],
+    wood: ['#110b09', '#241a14', '#3f2f24'],
     cloth: ['#6a3a10', '#e08a1c'],
     glow: '#ffa030',
     fog: '#7a4018',
@@ -167,13 +189,16 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#06040f', '#100a22', '#1e1440', '#33226a', '#523a98', '#9a84d8'],
     cloud: ['#120c28', '#2a1e54', '#a88cff'],
     far: ['#5a4a9a', '#43367a', '#2e2558'],
-    mid: ['#08060f', '#100c1e', '#1a1432', '#282048', '#3a3064'],
+    mid: ['#08070b', '#0f0d16', '#191625', '#262236', '#38334d'],
     lit: ['#c890ff', '#ffc878', '#f0e8ff'],
     glass: ['#b45cff', '#8a7aff', '#d8b0ff', '#7a50ff', '#ffc060'],
-    stone: ['#06050b', '#0d0a16', '#161226', '#221c38', '#322a50', '#4a4070'],
-    trim: ['#2a2638', '#565068', '#a49cc0', '#e8e2f8'],
+    signs: ['#b45cff', '#a8f040', '#40e0f0', '#ffb040', '#ff5aa8'],
+    rooms: ['#ffc878', '#a0f0d0', '#c890ff'],
+    under: '#7a4ad0',
+    stone: ['#060508', '#0c0b11', '#15131d', '#211e2c', '#302c3f', '#48435b'],
+    trim: ['#292730', '#55525e', '#a29eb0', '#e6e3ee'],
     moss: ['#16142a', '#242044', '#3a3466'],
-    wood: ['#121018', '#242030', '#3e384e'],
+    wood: ['#121115', '#232129', '#3c3944'],
     cloth: ['#4a2496', '#a860ff'],
     glow: '#c080ff',
     fog: '#4c3c8c',
@@ -191,13 +216,16 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#070209', '#110416', '#1c0824', '#290d34', '#371342', '#44184e'],
     cloud: ['#1c0824', '#371342', '#c060e0'],
     far: ['#561c5a', '#421548', '#2e0e36'],
-    mid: ['#0d040d', '#170818', '#240d26', '#331537', '#461d4a'],
+    mid: ['#090509', '#110a12', '#1b111c', '#271a29', '#362438'],
     lit: ['#b45cff', '#ff4a7a', '#f0d0ff'],
     glass: ['#b45cff', '#d81c56', '#ff60a8', '#7a30d0', '#40d8ff', '#e0a040'],
-    stone: ['#080308', '#130713', '#1f0d1f', '#2f152d', '#421f3e', '#5c2c56'],
-    trim: ['#2a2830', '#5a5868', '#a8a8bc', '#e8e8f4'],
+    signs: ['#b82430', '#40d8c8', '#ffae4a', '#a060ff', '#ffe8d0'],
+    rooms: ['#ffae4a', '#40d8c8', '#c070ff'],
+    under: '#b02a34',
+    stone: ['#060406', '#0e090e', '#181018', '#251924', '#342432', '#493346'],
+    trim: ['#29292c', '#5a5960', '#a9a9b2', '#e8e8ee'],
     moss: ['#2a0a1c', '#481230', '#741f48'],
-    wood: ['#1a0c14', '#321824', '#4e2a36'],
+    wood: ['#140e12', '#271c21', '#3f2f34'],
     cloth: ['#5a1050', '#c03ab0'],
     glow: '#c070ff',
     fog: '#682a78',
@@ -214,13 +242,15 @@ export const LOOKS: Record<DistrictKey, Look> = {
     sky: ['#26303e', '#46566a', '#788a96', '#bcb8a2', '#ecd6a8', '#fff0d0'],
     cloud: ['#5a6474', '#b8ac98', '#fff2d2'],
     far: ['#a2a8a4', '#848c8e', '#68707a'],
-    mid: ['#1c2028', '#2a3038', '#3c424a', '#525a60', '#6e7476'],
+    mid: ['#1d2026', '#2b3036', '#3d4248', '#535a5f', '#6f7475'],
     lit: ['#ffe29a', '#7ae8e0', '#fff8e0'],
     glass: ['#ffd060', '#5ae0e0', '#9a8aff', '#ffb070', '#c8f0ff'],
-    stone: ['#121418', '#1c2024', '#282c32', '#383e44', '#4e5458', '#6c7274'],
-    trim: ['#3a3a34', '#6e6c60', '#c0bca4', '#f4f0dc'],
+    signs: ['#ffb070', '#5ae0e0', '#e87ac0', '#ffd060', '#9a8aff'],
+    rooms: ['#ffe29a', '#7ae8e0', '#ffb8d0'],
+    stone: ['#121417', '#1d2023', '#292c31', '#393e43', '#4f5457', '#6d7273'],
+    trim: ['#3a3a35', '#6e6c62', '#bfbca9', '#f3f0e0'],
     moss: ['#26342e', '#3a4e44', '#58705e'],
-    wood: ['#24201c', '#3e362e', '#5e5244'],
+    wood: ['#23201d', '#3d3630', '#5c5247'],
     cloth: ['#3a6a7a', '#7ad0d8'],
     glow: '#ffe29a',
     fog: '#b4b0a0',
@@ -249,4 +279,10 @@ export function districtOf(...names: Array<string | undefined | null>): District
     for (const [re, k] of RULES) if (re.test(n)) return k;
   }
   return 'bellyard';
+}
+
+/** The colour the War Temple on the horizon fades into: the district's fog, a step into its dark. */
+export function giantHaze(...names: Array<string | undefined | null>): string {
+  const l = LOOKS[districtOf(...names)];
+  return mix(l.fog, l.stone[2], 0.6);
 }

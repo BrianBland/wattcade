@@ -12,14 +12,15 @@ to the device: no palette snap, no ordered dither, no checker fades (v5 art brie
 done here, once:
 - the layer split: Astra's splits of the rider's Midjourney art (astra/ = mj 01 roofs, mj 04 god, mj 07 market;
   astra2/ = mj 15 maglev, mj 16 foundry, mj 17 heart); the Scrapyard is Astra's own v8 pair (no MJ art), upscaled
-  and sharpened;
+  and sharpened; v9/plates = Astra's repaints of the Kennels, the Heart, the Scrapyard and the Foundry's mid layer with
+  the paintings' own colours (the first splits were painted in one hue each, so no grade could bring the pops back);
 - the grade, per (plate set, district): a hue and value grade, never a quantize. Neutral tones take the district's key
   ramp (a gradient map by value), bright saturated accents (lit windows, neon, signal lamps) keep most of their own
   colour and value so the plate glows like the MJ art, and saturated reds turn to the district's hue (red belongs to
   the hero, blood and danger; only the Heart keeps it). Far plates get atmospheric value compression (lower contrast,
   lighter and cooler, in the district's air); mid plates are darker and calmer so the actor tier reads in front;
 - keyed (#00FF00) mid plates get a soft premultiplied alpha edge.
-Output: lossy WebP (photo-like plates, quality ~82) and `hi.json` with each plate's size, the dead god's chest, the
+Output: lossy WebP (photo-like plates, quality ~70) and `hi.json` with each plate's size, the dead god's chest, the
 colour that continues below it and its saturated-red share (paint.test.ts holds non-Heart plates to ~0).
 Originals stay in the gitignored Art Lab study; never commit them.
 """
@@ -34,24 +35,25 @@ from PIL import Image, ImageFilter
 from key import chroma, has_chroma, load
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-QUALITY = 78
+QUALITY = 70
 # Shipped plate height (px): the sources' own 1120 (the Grok scrapyard is upscaled to it). The renderer scales them
 # to the device (~1.1x at DPR 1.5, up to ~1.9x for a grown far plate at DPR 2).
 H = 1120
 
 # Plate sets: far / mid sources (relative to --src), the god composited onto the far plate (scale, chest x/y 0..1 in
 # the plate, haze) and the god's chest in the finished far plate (None: not in view: indoor sets).
+V9 = '../../v9/plates/'
 SETS = {
     'roofs': {'far': 'astra/roofs-far.png', 'mid': 'astra/roofs-mid.png', 'god': (0.3, 0.22)},
-    'maglev': {'far': 'astra2/kennel-far.png', 'mid': 'astra2/kennel-mid.png', 'paste': (0.62, 0.42, 0.2, 0.5), 'god': (0.42, 0.24)},
+    'maglev': {'far': V9 + 'kennel-far.png', 'mid': V9 + 'kennel-mid.png', 'paste': (0.62, 0.2, 0.3, 0.45), 'behind': (0.2, 0.32), 'god': (0.42, 0.24)},
     'market': {'far': 'astra/market-far.png', 'mid': 'astra/market-mid.png', 'god': None},
     # the dead god's carcass lies in the foundry hall, its ribs being cut for the furnaces (lit from the molten floor)
-    'foundry': {'far': 'astra2/foundry-far.png', 'mid': 'astra2/foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
+    'foundry': {'far': 'astra2/foundry-far.png', 'mid': V9 + 'foundry-mid.png', 'paste': (0.36, 0.55, 0.46, 0.62), 'under': '#ff7a28', 'god': (0.55, 0.46)},
     # the Scrapyard (no MJ art yet): the god's skull rising from the horizon is the landmark, so the junk sea is drawn
     # low (midScale) under its jaw. Sources are picked by `pick` from SCRAPYARD (first that exists), so a rider's MJ
     # plate drops in without code changes; see SCRAPYARD.
-    'scrapyard': {'pick': 'SCRAPYARD', 'upscale': True, 'midScale': 0.62, 'farScale': 0.74},
-    'heart': {'far': 'astra2/heart-far.png', 'mid': 'astra2/heart-mid.png', 'god': None},
+    'scrapyard': {'pick': 'SCRAPYARD', 'upscale': True, 'midScale': 0.68, 'farScale': 0.74},
+    'heart': {'far': V9 + 'heart-far.png', 'mid': V9 + 'heart-mid.png', 'god': None},
 }
 # The Scrapyard's sources, best first (paths relative to --src, i.e. <study>/v4/paint). To swap in a Midjourney image:
 # split it (as Astra split the others) into a full-bleed far layer (sky, the god's skull on the horizon) and a mid
@@ -60,6 +62,8 @@ SETS = {
 # `uv run tools/ripcord-art/hires.py --src <study>/v4/paint --only ossuary`. Any size works (under 1120 px tall is
 # Lanczos-upscaled and sharpened). Each row: far, mid, the skull's centre in the far plate, a cool-sky tint or None.
 SCRAPYARD = [
+    # v9: the same scene with the concept art's mix of lights over neutral steel (Astra)
+    ('../../v9/plates/scrapyard-far.png', '../../v9/plates/scrapyard-mid.png', (0.385, 0.25), None),
     # v8: Siren turf, neon violet over dead broadcast junk (Astra)
     ('../../v8/scrapyard/far-1.png', '../../v8/scrapyard/mid-2.png', (0.385, 0.25), None),
     ('../../v6/scrapyard/mj-far.png', '../../v6/scrapyard/mj-mid.png', (0.5, 0.36), None),
@@ -108,48 +112,49 @@ MID = dict(lo=0.012, hi=0.66, gamma=1.08, mapK=0.36, keepSat=0.95, sat=1.1, airK
 # Dominants per the brief: Antenna Roofs teal, Maglev steel-blue/cyan, Night Market magenta, Bone Foundry sodium
 # orange, Scrapyard Siren violet, the Heart crimson/violet, Daybreak pale dawn.
 KEYS = {
-    # Antenna Roofs (MJ 01): teal rain in the shadows, the warm smog sky and the cyan/magenta neon kept
+    # Antenna Roofs (MJ 01): black steel in teal rain, the warm smog sky and the cyan, magenta and amber signs kept
     'bellyard': {
-        'far': {'ramp': ['#06100f', '#123032', '#24524f', '#4b7c74', '#8cb4a4', '#d0e6d4'], 'air': '#5c948a'},
-        'mid': {'ramp': ['#030908', '#0a1d1e', '#163636', '#2a5450', '#4e7a70'], 'air': '#123230'},
+        'far': {'ramp': ['#080c0d', '#1a2829', '#344644', '#627470', '#a4b0a4', '#dfe6d8'], 'air': '#6c8c86', 'mapK': 0.24, 'hi': 0.82, 'wash': [('#d8805c', 0.45, 0, 0.5, None, 0.16), ('#d84a78', 0.45, 0.28, 0.5, 0.2, 0.18)]},
+        'mid': {'ramp': ['#060809', '#141b1c', '#283130', '#434e4b', '#6e7a72'], 'air': '#1c2a29', 'mapK': 0.22, 'hi': 0.74, 'gamma': 0.96},
         'red': 'warm',
     },
-    # Maglev Kennels (MJ 15): steel-blue city, cyan signal strips; its red neon turns amber (the warm complement)
+    # Maglev Kennels (MJ 15): blue-grey rain over black steel, cyan signal strips; its red freight light comes up from
+    # the streets and out of the open bays
     'kennel': {
-        'far': {'ramp': ['#050a16', '#0f1f3c', '#1f3c64', '#3e6690', '#84aed0', '#d0e4f2'], 'air': '#3e6494', 'hi': 0.7, 'sat': 0.95, 'mapK': 0.36},
-        'mid': {'ramp': ['#03060f', '#0b1830', '#183052', '#2e5480', '#5480aa'], 'air': '#142844'},
+        'far': {'ramp': ['#070a10', '#161f2c', '#2e3f50', '#58708a', '#98aec2', '#dbe6ee'], 'air': '#4a6484', 'hi': 0.8, 'sat': 1.08, 'mapK': 0.45, 'dehaze': 0.35, 'gamma': 0.9, 'wash': [('#3f8fb4', 0.4, 0, 0.05, None, 0.3), ('#e84a38', 0.72, 0.72, 0.52, 0.3, 0.2), ('#d04a70', 0.55, 0.2, 0.55, 0.3, 0.18)]},
+        'mid': {'ramp': ['#06080c', '#121822', '#242e3a', '#404c5a', '#6a7886'], 'air': '#1a2836', 'mapK': 0.55, 'hi': 0.72, 'gamma': 0.96},
         'red': 'warm',
     },
-    # Night Market (MJ 07): v6, its red neon and lanterns back (warm, a step under the hero's red) over a wine-dark
-    # street, teal searchlights in the cavern above (the complement)
+    # Night Market (MJ 07): v6, its red neon and lanterns back (warm, a step under the hero's red) over dark timber,
+    # teal searchlights in the cavern above (the complement), pink neon haze down the street
     'market': {
-        'far': {'ramp': ['#06080c', '#101a22', '#1e2e3a', '#384a5a', '#6a7e8c', '#b8c4cc'], 'air': '#24303c', 'mapK': 0.22, 'sat': 0.95, 'hi': 0.7},
-        'mid': {'ramp': ['#0a040a', '#1c0a16', '#341424', '#502234', '#764a56'], 'air': '#2a0e1c', 'mapK': 0.3, 'sat': 1.0},
+        'far': {'ramp': ['#06080c', '#101a22', '#1e2e3a', '#384a5a', '#6a7e8c', '#b8c4cc'], 'air': '#24303c', 'mapK': 0.22, 'sat': 1.0, 'hi': 0.78, 'wash': [('#2f9a9c', 0.35, 0, 0.1, None, 0.3), ('#e84a80', 0.7, 0.5, 0.6, 0.34, 0.24), ('#e0583c', 0.5, 0.02, 0.64, 0.24, 0.24)]},
+        'mid': {'ramp': ['#0a0607', '#1a1013', '#2f1f24', '#4a363a', '#715a5c'], 'air': '#2a1218', 'mapK': 0.24, 'sat': 1.05, 'hi': 0.72, 'gamma': 1.0},
         'red': 'warm',
     },
-    # Bone Foundry (MJ 16): sodium orange glow, grey-brown smoke, the teal ceiling lamps kept
+    # Bone Foundry (MJ 16): molten orange and red, grey smoke, the teal ceiling lamps and terminals kept
     'foundry': {
-        'far': {'ramp': ['#080504', '#1c120c', '#382418', '#5e4030', '#9a7458', '#e0c4a0'], 'air': '#6a3814', 'mapK': 0.5, 'sat': 0.85, 'hi': 0.72},
-        'mid': {'ramp': ['#060302', '#160b06', '#2c180a', '#4e3012', '#80521e'], 'air': '#2a160a'},
+        'far': {'ramp': ['#080605', '#1c1613', '#382e29', '#5e524c', '#988a80', '#dcd0c4'], 'air': '#6a5648', 'mapK': 0.4, 'sat': 0.95, 'hi': 0.78, 'wash': [('#4a9a92', 0.4, 0, 0.06, None, 0.25), ('#ff6a2c', 0.55, 0.7, 0.56, 0.4, 0.22)]},
+        'mid': {'ramp': ['#070505', '#171210', '#2d2520', '#4c413a', '#7a6c60'], 'air': '#2a201a', 'mapK': 0.3, 'hi': 0.7, 'gamma': 1.0},
         'red': 'warm',
     },
-    # Scrapyard (Astra v8, Siren turf): electric violet on the horizon and in the tube lights, indigo storm, amber windows
-    # kept (a light key: the plate is painted in it)
+    # Scrapyard (Astra v9, Siren turf): electric violet on the horizon and in the tube lights, a grey storm, and every
+    # broadcast's colour among the junk
     'ossuary': {
-        'far': {'ramp': ['#05040c', '#120d26', '#281c50', '#4a3688', '#8068c4', '#cabcf0'], 'air': '#4c3c8c', 'sat': 1.12, 'hi': 0.8, 'mapK': 0.25, 'dehaze': 0.3},
-        'mid': {'ramp': ['#05040a', '#130d24', '#251a44', '#40306e', '#6a58a0'], 'air': '#1c1538', 'mapK': 0.2, 'hi': 0.74, 'sat': 1.12},
+        'far': {'ramp': ['#07060b', '#16141f', '#2d2a3c', '#524c68', '#8c84a4', '#d6d0e4'], 'air': '#544a7a', 'sat': 1.15, 'hi': 0.84, 'mapK': 0.3, 'dehaze': 0.2, 'gamma': 0.92, 'wash': [('#8a4cff', 0.7, 0, 0.6, None, 0.17), ('#d850c8', 0.55, 0.8, 0.62, 0.24, 0.2), ('#5a6ab0', 0.25, 0, 0.0, None, 0.35)]},
+        'mid': {'ramp': ['#060509', '#13111b', '#262333', '#423d54', '#6c667e'], 'air': '#1f1a30', 'mapK': 0.35, 'hi': 0.78, 'sat': 1.12, 'gamma': 0.95},
         'red': 'warm',
     },
-    # The Heart (MJ 17): dark violet hall, crimson flesh-light (the one district that keeps red), teal accents
+    # The Heart (MJ 17): a teal hall, crimson light round the altar (the one district that keeps red), candle and violet
     'cathedral': {
-        'far': {'ramp': ['#07030c', '#180826', '#2e0e3a', '#4a1848', '#7a3058', '#c87894'], 'air': '#3a1444', 'dehaze': 0.45, 'hi': 0.46, 'mapK': 0.62, 'sat': 0.72, 'gamma': 1.25, 'keepSat': 0.45, 'glow': 0.25},
-        'mid': {'ramp': ['#080209', '#1e0718', '#3a0c2a', '#5a163a', '#843050'], 'air': '#2a0c30'},
+        'far': {'ramp': ['#070809', '#17191d', '#2c3036', '#4c5258', '#7e8688', '#c8d0cc'], 'air': '#3c4448', 'dehaze': 0.2, 'hi': 0.66, 'mapK': 0.2, 'sat': 1.0, 'gamma': 1.0, 'wash': [('#2f8a8c', 0.35, 0, 0.0, None, 0.26), ('#e02a44', 0.8, 0.62, 0.56, 0.22, 0.22), ('#8a2a70', 0.4, 0.12, 0.62, 0.24, 0.2)]},
+        'mid': {'ramp': ['#070608', '#171419', '#2d2830', '#4a434e', '#766c78'], 'air': '#241a28', 'mapK': 0.5, 'hi': 0.68, 'gamma': 1.0},
         'red': 'dim',
     },
-    # Daybreak: the roofs at a pale smog dawn
+    # Daybreak: the roofs at a pale smog dawn: lavender above, gold and rose at the horizon
     'daybreak': {
-        'far': {'ramp': ['#2c2634', '#5c4c5e', '#a47e7c', '#e2b28c', '#ffdcac', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.12, 'hi': 0.94, 'dehaze': 0.25, 'mapK': 0.6, 'sat': 0.85, 'airK': 0.14, 'gamma': 0.9},
-        'mid': {'ramp': ['#16181e', '#2a2e36', '#464a4e', '#6c6c66', '#948e7c'], 'air': '#4a4c4c', 'lo': 0.04, 'hi': 0.62, 'mapK': 0.5, 'airK': 0.1},
+        'far': {'ramp': ['#2c2a38', '#58546a', '#988c98', '#d8bca4', '#fbe0b8', '#fff6e4'], 'air': '#c0b4a4', 'lo': 0.12, 'hi': 0.94, 'dehaze': 0.25, 'mapK': 0.45, 'sat': 1.0, 'airK': 0.1, 'gamma': 0.9, 'wash': [('#8c9ce0', 0.55, 0, 0.0, None, 0.28), ('#ff9a90', 0.5, 0.7, 0.46, 0.4, 0.2), ('#ffc868', 0.5, 0.3, 0.56, 0.5, 0.2)]},
+        'mid': {'ramp': ['#1a1a22', '#2f3038', '#4c4d54', '#73716f', '#9c9688'], 'air': '#55525a', 'lo': 0.04, 'hi': 0.72, 'mapK': 0.3, 'airK': 0.08},
         'red': 'warm',
     },
 }
@@ -341,6 +346,27 @@ def redden(c, policy):
     return unred(c, policy)
 
 
+def wash(c, glows):
+    """Light in the air: the concept paintings' haze is never one colour (teal above, the street's red or magenta coming
+    up through the rain below). Each glow is (colour, strength, x, y, rx, ry) in plate fractions (x wraps, as the plate
+    loops; rx None: the whole width). It lights the fog by how much fog there is, so silhouettes stay dark in front."""
+    if not glows:
+        return c
+    hh, ww = c.shape[:2]
+    yy = np.linspace(0, 1, hh, dtype=np.float32)[:, None]
+    xx = np.linspace(0, 1, ww, dtype=np.float32)[None, :]
+    fog = smooth(0.06, 0.36, box(luma(c), 5))
+    for col, k, x, y, rx, ry in glows:
+        d = ((yy - y) / ry) ** 2
+        if rx:
+            dx = np.abs(xx - x)
+            d = d + (np.minimum(dx, 1 - dx) / rx) ** 2
+        w = (k * np.exp(-d) * (0.18 + 0.82 * fog))[..., None]
+        lit = hexrgb(col) * (0.25 + 0.95 * luma(c))[..., None] / max(0.25, float(luma(hexrgb(col))) ** 0.5)
+        c = c * (1 - w) + np.clip(lit, 0, 1) * w
+    return np.clip(c, 0, 1)
+
+
 def grade(c, layer, district, a=None):
     spec = dict(FAR if layer == 'far' else MID)
     key = KEYS[district]
@@ -350,6 +376,9 @@ def grade(c, layer, district, a=None):
     c = levels(c, a)
     c = local_contrast(c, spec['local'])
     c = redden(c, key['red'])
+    # near-black has no hue worth keeping (the de-haze leaves blue and red specks there, and `lo` would light them up)
+    Y = luma(c)[..., None]
+    c = Y + (c - Y) * smooth(0.03, 0.16, c.max(-1))[..., None]
     Y = luma(c)
     mx, mn = c.max(-1), c.min(-1)
     chroma_ = mx - mn
@@ -372,7 +401,7 @@ def grade(c, layer, district, a=None):
     L = luma(out)[..., None]
     out = L + (out - L) * spec['sat']
     out = out * (1 - spec['airK']) + air * spec['airK']
-    out = np.clip(out, 0, 1)
+    out = wash(np.clip(out, 0, 1), spec.get('wash'))
     out = redden(out, key['red'])
     return np.clip(out, 0, 1)
 
@@ -413,6 +442,10 @@ def far_source(src, spec):
         x0, x1 = max(0, ox), min(rgb.shape[1], ox + gw)
         p = pm[y0 - oy:y1 - oy, x0 - ox:x1 - ox]
         al = p[..., 3:4] * 0.92
+        if 'behind' in spec:
+            # he lies behind the city: only its lit air shows him, the silhouettes stand in front
+            Yb = box(luma(rgb), 2)[y0:y1, x0:x1, None]
+            al = al * smooth(*spec['behind'], Yb)
         col = p[..., :3] / np.maximum(p[..., 3:4], 1e-4)
         col = col * (1 - haze) + sky * haze
         if 'under' in spec:

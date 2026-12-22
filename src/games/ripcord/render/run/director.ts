@@ -18,6 +18,7 @@ import { DEATH, deathView, type DeathView, type Dying } from './death';
 import { DODGE, DODGE_LEAD, slamKick, slamView, type Attack, type SlamView } from './slam';
 import type { HeroPose } from './types';
 import { finaleDrift, finaleHolds, finaleOf, type Ending } from './finale';
+import { createStand, type StandSim, type StandView } from './stand';
 
 /** What the director reads from the sim snapshot (`State` satisfies it). */
 export type DirState = {
@@ -41,6 +42,8 @@ export type DirState = {
     ending?: Ending | null;
     endedAt?: number | null;
   } | null;
+  /** v8: the heavy ahead or in his way (absent or null with the flag off: nothing stands in the road). */
+  v8?: StandSim | null;
 };
 export type DirOpts = {
   /** Real seconds since the last frame (clamped by the caller). */
@@ -74,6 +77,8 @@ export type DirFrame = RunFrame & {
   death?: DeathView;
   /** A boss attack's telegraph and slam (`run/slam.ts`), and the hero's answer to it. */
   slam?: SlamView;
+  /** v8: the heavy standing in the road, for its shield (`run/standDraw.ts`); its body is in `foes`. */
+  stand?: StandView;
   /** The show clock: render time with every hitstop taken out (the painter's flames, rain and drift run on it, so
    *  the whole world holds on a heavy contact). */
   show: number;
@@ -225,6 +230,10 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
   /** Show-clock time of each blow the boss took, keyed by sim fx id, presented when its swing connects. */
   const bossHits = new Map<number, number>();
   const crash = createCrash();
+  /** v8: the heavy in the road, and the ground (u) the run did not cover while it was held: the sim's travel scrolls
+   *  on, the stage stands still, and the mob closes on him at the speed the ground would have. */
+  const stand = createStand();
+  let back = 0;
   /** Option C: seconds off the cue and the slop it built; seconds a surge has been held on the cue; the last clang. */
   let slopS = { off: 0, slop: 0 };
   /** The death being presented (kept through the respawn after Stakes clears it), and the pose it froze. */
@@ -294,6 +303,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
     clangAt = -Infinity;
     atkHit.clear();
     landed.clear();
+    stand.reset();
+    back = 0;
     choreo.reset(t, nominalX(s.travel), s.cue.moving ? s.velocity * U : 0);
     cold = false;
   }
@@ -312,7 +323,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       cold = true;
     },
     frame(s, t, o) {
-      if (cold || t < lastT - 0.05 || t - lastT > 0.5) start(s, t);
+      const fresh = cold || t < lastT - 0.05 || t - lastT > 0.5;
+      if (fresh) start(s, t);
       const dt = Math.max(0, Math.min(0.1, t - lastT));
       lastT = t;
       if (s.stage.index !== stageIndex) {
@@ -320,12 +332,12 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         level.enterStage(stageOf(s));
         armFor = stageOf(s);
       }
-      const nominal = nominalX(s.travel);
+      let nominal = nominalX(s.travel) - back;
       // A boss stands in the frame while it lives and while its death plays (the renderer draws it then too).
       // v6: the War Temple stays on the road after its fight while its fate plays (run/finale.ts)
       const fin = finaleOf(s, t);
       const bossOn = s.stage.boss && (!s.dead || s.fx.some((f) => f.kind === 'boss' && t - f.at < 2.6)) ? s.stage.boss : finaleHolds(s, t) ? 'archbishop' : null;
-      const speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
+      let speed = s.cue.moving ? Math.max(0, s.velocity * U) : 0;
       const intensity = (INTENSITY[s.cue.kind] ?? 0.4) * (s.cue.on || s.cue.settling ? 1 : 0.75);
       // Option C: the cue's state branches the choreography (judged on cue state only: ERG and grade alike).
       slopS = slopStep(slopS, s.cue, dt);
@@ -352,6 +364,38 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       }
       pt = Math.max(pt, t - holdAcc);
       const live = foes.filter((f) => f.reaction !== 'dead');
+      // v8: a marked heavy gets its ground ahead of the view, and holds the run from the moment it plants.
+      const past = stand.step(
+        {
+          t,
+          show,
+          dt: dt * slow,
+          frozen,
+          sim: s.v8 ?? null,
+          nominal,
+          speed,
+          heroX: choreo.pose().x,
+          right: Math.max(choreo.pose().x, camera.x) + o.view.w / 2 / Math.max(1, camera.u * o.view.px || 1),
+          deathAt,
+          contact: (id) => lastSwings.reduce((m, st) => (st.contactAt <= t && st.victims.includes(id) ? Math.max(m, st.contactAt) : m), -Infinity),
+        },
+        level,
+        choreo,
+        fresh,
+        (x0, x1) => {
+          fodder.clear(x0, x1);
+          if (crash.view && crash.view.kind !== 'gate' && crash.view.x > x0 - 2 && crash.view.x < x1 + 2) crash.clear();
+        },
+      );
+      if (past && !dying) choreo.dodge('hop'); // it shoulders past: he goes up and lets it through under him
+      const halt = stand.halt;
+      if (halt && nominal > halt.x) {
+        back += nominal - halt.x;
+        nominal = halt.x;
+        // (still on his way to it he keeps his pace)
+        const h = choreo.pose();
+        if (h.x > halt.x - 0.6 && Math.abs(h.y - halt.y) < 0.3) speed = 0;
+      }
       // Heavy contacts plant the stance: the run slows into the blow and picks up after it.
       let plant = 1;
       for (const st of lastSwings) {
@@ -407,6 +451,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         plant: atGate ? 0 : plant,
         cap: cap < Infinity ? cap : undefined,
         slop,
+        ...(halt ? { halt } : {}),
       });
       // A lunge or a leap that carries him into the face of a gate still open: he rebounds off the shutter.
       if (gc && gateShut(gc, show) && hero.x > gc.x - GATE_W_HALF - 0.2 && hero.x < gc.x + 1 && t - gateBounce > 0.35 && !dying) {
@@ -484,7 +529,8 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
       if (armFor) {
         const b = barrierFor(level, seed, armFor.index, armFor.theme, hero.x);
         if (b) {
-          crash.arm(b);
+          // (no barrier through a heavy's ground)
+          if (!(halt && b.x > halt.x0 - 2 && b.x < halt.x + 6)) crash.arm(b);
           armFor = null;
         }
       }
@@ -548,7 +594,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
           );
       // Swings (Blade's planner), judged: the hero swings only where a body will be at the blade. A soul cast with
       // nobody in reach, a far spell victim or a wind-up left from before a cold start is not swung at the air.
-      const strikes = planStrikes(s, t, hero, extras.length ? [...foes, ...extras] : foes);
+      const strikes = planStrikes(s, t, hero, extras.length ? [...foes, ...extras] : foes, stand.hews);
       // v6 hits that read: off cue, a foe winding up is about to land its blow. He doesn't swing at it and it doesn't
       // flinch from his cuts (the sim's survivor slashes): the wind-up connects and he is the one struck.
       // A foe the sim dropped at its own blow (it landed, or shouldered past) stays one for a moment: the blade never
@@ -638,7 +684,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         {
           t,
           dt: dt * slow,
-          travel: s.travel,
+          travel: s.travel - back / U,
           drift,
           nominal: nominal + drift,
           frozen,
@@ -654,6 +700,9 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         },
         level,
       );
+      const heavy = stand.placed(t);
+      if (heavy) foes.push(heavy);
+      const standing = stand.view(t, show);
       let boss: DirFrame['boss'];
       if (bossOn) {
         // The boss is a giant a few strides ahead of the hero, never on top of him; it stands on the lowest ground
@@ -776,6 +825,7 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         ...(crash.view ? { crash: crash.view } : {}),
         ...(death ? { death } : {}),
         ...(slam ? { slam } : {}),
+        ...(standing ? { stand: standing } : {}),
       };
     },
   };

@@ -150,7 +150,9 @@ export type SocketV8 = {
   /** Hot only: the share of its Strain being ridden (0..1). */
   held: number;
 };
-export type HeavyView = { id: number; at: number; until: number; hp: number; max: number; suit: Soul | null; cuts: number };
+export type HeavyView = { id: number; at: number; until: number; hp: number; max: number; suit: Soul | null; cuts: number; /** Blade cuts landed on it so far (the renderer swings on each). */ landed: number };
+/** How the last heavy left the road, for the renderer: broken by the blade or a Rite, or it shouldered past. */
+export type FelledView = { id: number; at: number; by: 'cuts' | 'rite' | 'past' };
 export type V8Event =
   | { type: 'slip' }
   | { type: 'slack'; on: boolean }
@@ -197,6 +199,8 @@ export type V8View = {
    *  far (metres run ÷ its whole free-run distance, uncapped). */
   gate: { metres: number; par: number; toll: number; gapS: number; district: number; flow: number } | null;
   heavy: HeavyView | null;
+  /** The last heavy's end (null before the first). */
+  felled: FelledView | null;
   /** The next heavy's plant time while it is marked (2 s ahead), else -1. */
   marked: number;
   /** The hero is held by a heavy (the skyline stops; the clock and the cranks don't). */
@@ -318,7 +322,16 @@ export function createV8(num: Num, deps: V8Deps) {
     eligible = false,
     planW = 0;
   let sockets: SocketV8[] = [];
-  let heavy: (HeavyView & { end: number }) | null = null;
+  let heavy: (HeavyView & { end: number; turned: number }) | null = null;
+  let felled: FelledView | null = null;
+  /** The heavy leaves the road: its event, and its fate for the renderer. */
+  const fell = (t: number, by: FelledView['by']) => {
+    if (!heavy) return;
+    felled = { id: heavy.id, at: t, by };
+    events.push(by === 'past' ? { type: 'heavy-past', id: heavy.id } : { type: 'heavy-broken', id: heavy.id, by });
+    heavy = null;
+  };
+  let clock = 0;
   let next = 0,
     serial = 0;
   const events: V8Event[] = [];
@@ -492,27 +505,22 @@ export function createV8(num: Num, deps: V8Deps) {
       }
       // Marked heavies: planted on stage time; one holds the hero until broken or holdMaxS.
       const t = r.t;
-      if (heavy && t >= heavy.end - 1e-9) {
-        events.push({ type: 'heavy-past', id: heavy.id });
-        heavy = null;
-      }
+      clock = t;
+      if (heavy && t >= heavy.end - 1e-9) fell(t, 'past');
       while (next < schedule.length && schedule[next].end <= t) next++;
       if (!heavy && next < schedule.length && schedule[next].at <= t + 1e-9) {
         const p = schedule[next++];
-        heavy = { id: ++serial, at: t, until: Math.min(p.end, t + holdMaxS()), hp: heavyHp(), max: heavyHp(), suit: demandOf(r.at.stage), cuts: 0, end: p.end };
+        heavy = { id: ++serial, at: t, until: Math.min(p.end, t + holdMaxS()), hp: heavyHp(), max: heavyHp(), suit: demandOf(r.at.stage), cuts: 0, landed: 0, turned: 0, end: p.end };
         events.push({ type: 'heavy', id: heavy.id });
       }
       if (heavy && !r.dying) {
         // Cuts are capped at the cue's cadence (spinning can't farm), Edge sets their bite, off cue they glance.
         const turns = Math.min(r.turns, (r.cueRpm / 60) * r.dt * 1.05);
         heavy.hp -= turns * r.cutsPerRev * edge * (graced ? 1 : r.offCuePower);
-        if (heavy.hp <= 1e-9) {
-          events.push({ type: 'heavy-broken', id: heavy.id, by: 'cuts' });
-          heavy = null;
-        } else if (t >= heavy.until - 1e-9) {
-          events.push({ type: 'heavy-past', id: heavy.id });
-          heavy = null;
-        }
+        heavy.turned += turns * r.cutsPerRev;
+        heavy.landed = Math.floor(heavy.turned + 1e-9);
+        if (heavy.hp <= 1e-9) fell(t, 'cuts');
+        else if (t >= heavy.until - 1e-9) fell(t, 'past');
       }
       if (heavy) heavy.cuts = Math.ceil(heavy.hp / Math.max(0.05, edge));
       // The arena: the race runs inside the room (no road metres), on Edge against the plate's suit.
@@ -531,10 +539,7 @@ export function createV8(num: Num, deps: V8Deps) {
         for (const e of arena.drain()) events.push(e);
         return 0;
       }
-      if (heavy) {
-        events.push({ type: 'heavy-broken', id: heavy.id, by: 'rite' });
-        heavy = null;
-      }
+      fell(clock, 'rite');
       return rush() * toll * (recipe ? 2 : 1);
     },
     /** The medallion is spent (a cast, or the run hanged). */
@@ -599,7 +604,8 @@ export function createV8(num: Num, deps: V8Deps) {
           slip: round(Math.min(1, under / slipS())),
         },
         gate: o.gate,
-        heavy: heavy ? { id: heavy.id, at: heavy.at, until: heavy.until, hp: round(heavy.hp), max: heavy.max, suit: heavy.suit, cuts: heavy.cuts } : null,
+        heavy: heavy ? { id: heavy.id, at: heavy.at, until: heavy.until, hp: round(heavy.hp), max: heavy.max, suit: heavy.suit, cuts: heavy.cuts, landed: heavy.landed } : null,
+        felled,
         marked,
         holding: !!heavy,
         rite: round(Math.min(1, charge / (riteFtpS() * deps.ftp))),

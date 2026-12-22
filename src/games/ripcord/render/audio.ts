@@ -20,7 +20,7 @@ import {
 } from './music';
 import { jackpotNotes, reelNotes, setSize } from './reelAudio';
 import { BEATS, CUT, KNEEL } from './rite/afterimage';
-import { createStrainWatch, v8Of, type StrainBeat } from './v8View';
+import { createHeavyWatch, createStrainWatch, v8Of, type HeavyBeat, type StrainBeat } from './v8View';
 
 type Effect = State['fx'][number];
 type Bus = {
@@ -465,6 +465,20 @@ export function strainNotes(b: StrainBeat): Note[] {
   ];
 }
 
+/** v8, a heavy in the road: its shield slammed down, a cut ringing off hard light, the slab bursting, and the rush of
+ *  one that gets past. Timed to land with the swing on screen (a light cut's wind-up, a heavy one's). */
+export function heavyNotes(b: HeavyBeat): Note[] {
+  if (b === 'plant') return [thud(62, 0.26, 0.26), thud(118, 0.12, 0.12), hiss(900, 0.09, 0.2, 0.01, 260, 1.4)];
+  if (b === 'hew') return [{ wave: 'triangle', f: 1480, to: 1320, dur: 0.12, vol: 0.022, at: 0.12 }, hiss(4300, 0.05, 0.05, 0.12, 2100, 4), thud(170, 0.05, 0.06, 0.12)];
+  if (b === 'past') return [hiss(520, 0.13, 0.46, 0, 1500, 1), thud(84, 0.14, 0.2, 0.16)];
+  return [
+    thud(96, 0.26, 0.24, 0.3),
+    hiss(6200, 0.13, 0.42, 0.3, 1700, 1.2),
+    { wave: 'triangle', f: 2090, to: 880, dur: 0.34, vol: 0.04, at: 0.3 },
+    { wave: 'triangle', f: 3136, to: 1760, dur: 0.22, vol: 0.024, at: 0.34 },
+  ];
+}
+
 export class RipAudio {
   private bus: Bus | null = null;
   private live = new Set<Live>();
@@ -485,6 +499,7 @@ export class RipAudio {
   private reelSeen = -1;
   private jackpotSeen = -1;
   private strain = createStrainWatch();
+  private heavy = createHeavyWatch();
 
   tick(s: State): void {
     if (this.dead) return;
@@ -496,7 +511,8 @@ export class RipAudio {
     const count = s.warning === 'trial' ? Math.ceil(s.countdown) : 0;
     const newCount = !seek && count > 0 && count <= 4 && count !== this.count;
     this.count = count;
-    const load = this.strain(v8Of(s), s.t);
+    const load = this.strain(v8Of(s), s.t),
+      heavy = this.heavy(v8Of(s), s.t);
     const after = this.seen;
     this.seen = s.fx.reduce((max, f) => Math.max(max, f.id), seek ? 0 : this.seen);
 
@@ -564,6 +580,7 @@ export class RipAudio {
       }
     }
     if (!seek && load) this.sound(strainNotes(load), 0, load.kind !== 'notch', false);
+    if (!seek && heavy) this.sound(heavyNotes(heavy), 0, heavy === 'break', false);
     this.reelSeen = Math.max(this.reelSeen, newest);
     if (!ducked && s.t < s.duration) this.backing(s, now);
     else this.step = Number.NaN;

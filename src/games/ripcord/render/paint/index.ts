@@ -278,7 +278,8 @@ export function createPainter(opts: PainterOptions = {}): Painter {
   function chunkArt(c: LevelChunk, s: State, uc: number, budget: number): ChunkArt | null {
     const sc = sceneFor(c, s);
     const base = c.seed + '|' + c.x0 + '|' + sc.key + '|' + artGen;
-    const key = base + '|' + uc;
+    // (a room cut open for a fight bakes again; its old art stands in meanwhile, like a zoom step)
+    const key = base + '|' + uc + (c.rev ? '|' + c.rev : '');
     const hit = chunks.get(key);
     if (hit) {
       chunks.delete(key);

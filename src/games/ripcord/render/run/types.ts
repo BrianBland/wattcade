@@ -38,7 +38,18 @@ export type FeatureKind =
 export type Feature = { id: number; kind: FeatureKind; x: number; y: number; w: number; h: number; variant: number };
 
 /** One room-sized stretch of level. Chunks tile x without gaps; neighbours agree at their seams. */
-export type LevelChunk = { x0: number; x1: number; solids: Solid[]; features: Feature[]; district: string; seed: number };
+export type LevelChunk = {
+  x0: number;
+  x1: number;
+  solids: Solid[];
+  features: Feature[];
+  district: string;
+  seed: number;
+  /** v8: a fight's clear ground cut into the room after it was built (`RunLevel.clearing`): the painter re-bakes the
+   *  room when `rev` changes, and nothing is dressed inside the `clear` spans. */
+  rev?: number;
+  clear?: readonly (readonly [number, number])[];
+};
 
 export interface Level {
   /** Chunks overlapping [x0, x1], left to right. Pure and cached: the same args give the same objects. */

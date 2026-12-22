@@ -20,6 +20,7 @@ import { actorClip, baseU, type CamView } from './run/camera';
 import { drawYanks } from './run/yank';
 import { drawCrash } from './run/crash';
 import { drawSlam } from './run/slam';
+import { drawStand, releaseStand } from './run/standDraw';
 import { drawCord, drawDark, Silhouette } from './run/death';
 import { heroU, PX } from './run/tune';
 import { fineLayer } from './run/sprites';
@@ -144,6 +145,7 @@ export class Renderer implements GameRenderer {
     this.rite.dispose();
     this.guard.dispose();
     releaseFoes();
+    releaseStand();
     releaseFarTemple();
     disposeHud();
     this.canvas.removeEventListener('pointerdown', this.tap);
@@ -229,6 +231,14 @@ export class Renderer implements GameRenderer {
       // A boss attack's telegraph on the floor and its slam, under the bodies.
       if (frame.slam) drawSlam(ag, frame.slam, v.u, v.toScreen, this.motion);
       for (const f of frame.foes) fineAt(f.x, f.y, (fg, fu) => drawFoe(fg, f, foeFrame, fu));
+      // v8: the heavy's shield, over its body and under the hero's blade.
+      if (frame.stand) {
+        const body = frame.foes.find((f) => f.id === frame.stand!.id);
+        ag.save();
+        ag.scale(1 / L.k, 1 / L.k);
+        drawStand(ag, frame.stand, { u: L.u, toScreen: L.toScreen, w: L.w, bottom: clip.h * L.k }, frame.show, this.motion, body?.reaction === 'attack' ? body.reactionS : 9);
+        ag.restore();
+      }
       drawYanks(ag, frame, v.u, v.toScreen, clip);
       if (frame.crash) drawCrash(ag, frame.crash, frame.show, v.u, v.toScreen, this.motion);
       ag.restore();

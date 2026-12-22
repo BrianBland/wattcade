@@ -209,6 +209,8 @@ export interface Fodder {
     fled: number;
     passed: number;
   };
+  /** Take the bodies out of a fight's ground, before it scrolls in (v8 heavies and arenas). */
+  clear(x0: number, x1: number): void;
   reset(): void;
 }
 
@@ -224,12 +226,13 @@ export function propsOf(level: RunLevel, i: number, seed: number): Body[] {
   const cast = CAST[chunk.district as Grammar] ?? CAST.yard;
   const out: Body[] = [];
   const bad = chunk.features.filter((f) => f.kind === 'spikes' || f.kind === 'door' || f.kind === 'gap');
+  const fight = (x: number) => !!chunk.clear?.some(([a, b]) => x > a - 0.5 && x < b + 0.5);
   let k = 0;
   for (const s of chunk.solids) {
     if (s.x1 - s.x0 < DRESS_MIN_W || s.kind === 'pillar') continue;
     let x = s.x0 + 0.8 + (DRESS_GAP[1] - DRESS_GAP[0]) * hash(seed, s.id, 1) * 0.6;
     while (x < s.x1 - 0.8 && k < 64) {
-      const ok = !bad.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8) && openTop(level, s, x);
+      const ok = !bad.some((f) => x > f.x - 0.8 && x < f.x + f.w + 0.8) && !fight(x) && openTop(level, s, x);
       if (ok && hash(seed, s.id, x) < DRESS_P) {
         const prop = pick(cast.props, hash(seed, Math.round(x * 4), 7));
         out.push(propBody(-(PROP_BASE + i * 64 + k++), prop, x, topAt(s, x), s.id, true));
@@ -431,6 +434,9 @@ export function createFodder(seed: number): Fodder {
   }
 
   return {
+    clear(x0, x1) {
+      for (const b of bodies.values()) if (b.dead === undefined && b.x > x0 - 0.5 && b.x < x1 + 0.5) bodies.delete(b.id);
+    },
     step(p, level) {
       const t = p.t;
       if (t < lastT - 0.05) this.reset();

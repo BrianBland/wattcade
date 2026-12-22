@@ -37,6 +37,10 @@ const AIR_SOFT = 0.42,
   AIR_HARD = 0.62;
 /** Least ground time (s) between a landing and the next take-off (v5b). */
 const TOUCH_S = 0.07;
+/** Within this far (u) of what stands in the road he stops looking for moves and runs up to it. */
+const RUN_UP = 6;
+/** A lower street ends this far (u) before the deck over it. */
+const UNDER = 0.8;
 /** Score cost per second of air on every jump (× 1.6 in recovery, × 1 in work). */
 const AIR_COST = 2.6;
 /** A wall-run crests the lip this fast (u/s): enough to pop onto the top, not to sail over it. */
@@ -126,7 +130,11 @@ export type Drive = {
    *  The speedrun degrades with it: no flips, wall pops or swings, mistimed take-offs, jumps that fall short of a lip
    *  and scramble up its face, heavy landings, trips on open ground and a flailing air. */
   slop?: number;
+  /** v8: something stands in the road (a heavy). No move is planned past `x`; he runs up to it on the clear deck that
+   *  starts at `x0`, `y` high, and stands there until it is lifted. */
+  halt?: Halt;
 };
+export type Halt = { x: number; x0: number; y: number };
 
 export interface Choreo {
   /** Advance to render time t and return the pose. */
@@ -145,6 +153,10 @@ export interface Choreo {
    *  forward roll (a slide already is one). Returns false when he is airborne or mid-move, or the hop has nowhere
    *  to land. */
   dodge(kind: 'hop' | 'roll'): boolean;
+  /** The last planned footing before x (where the plan can still be changed without a break), or null. */
+  footing(x: number): { x: number; y: number } | null;
+  /** Drop the plan past that footing and look its ground up again (the level ahead was cut open). */
+  replan(x: number): void;
   /** Start over at x (cold start or seek). */
   reset(t: number, x: number, speed: number): void;
   /** For tests: the planned segments from now. */
@@ -366,6 +378,16 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       chain.push(next);
       cur = next;
       edge = next.x1 - HALF;
+    }
+    // Something stands in the road: the open ground ends in front of it.
+    const h = drive.halt;
+    if (h && x <= h.x + 1e-6) {
+      // (a street that runs on under its deck ends before the deck: he climbs onto it there)
+      const to = Math.abs(topAt(surfAt(chain, h.x), h.x) - h.y) < 0.1 ? h.x : x < h.x0 - UNDER ? h.x0 - UNDER : Infinity;
+      if (edge > to) {
+        edge = to;
+        if (blocker && blocker.solid.x0 > to) blocker = null;
+      }
     }
     return { chain, edge, last: cur, blocker };
   }
@@ -936,7 +958,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
               out.push(...jumpSegs(xt, y0, vx, vy1, at, 0, { at, vy: vy2, T2: hit.t, flips: 0 }));
               out.push(...finishOn([], hit, vx, vy2 - GRAV * hit.t));
             }
-            if (clear(out, false)) return out;
+            if (shortOf(out) && clear(out, false)) return out;
           }
     }
     // Last resort: run up whatever face is ahead and haul over its lip, however tall.
@@ -953,7 +975,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       if (yl > y0 + 0.05) out.push({ move: 'wallrun', kind: 'ledge', dur: 0.12 + (yl - y0) * 0.075, x0: xt, y0, x1: xt, y1: yl, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
       out.push({ move: 'ledge', kind: 'ledge', dur: 0.22, x0: xt, y0: yl, x1, y1: top, vx: 0, vy: 0, g: 0, spin0: 0, spin1: 0 });
       out.push(openRun(Wl, x1, Math.max(4, planSpeed() * 0.7)));
-      if (clear(out, false)) return out;
+      if (shortOf(out) && clear(out, false)) return out;
     }
     return null;
   }
@@ -1027,13 +1049,39 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     return true;
   }
 
+  /** With something standing in the road: does this plan end short of it, on its deck once it is that far on? */
+  function shortOf(list: readonly Seg[]) {
+    const h = drive.halt;
+    if (!h) return true;
+    const e = endOf(list[list.length - 1]);
+    return e.x <= h.x + 0.02 && (e.x < h.x0 || Math.abs(e.y - h.y) < 0.1);
+  }
+  /** The last run-up: the deck's open ground carries him all the way to whatever stands on it. */
+  const runUp = (run: Seg) => {
+    const h = drive.halt;
+    return !!h && run.x0 <= h.x + 0.02 && h.x - run.x0 < RUN_UP && Math.abs(topAt(run.surf!, run.x0) - h.y) < 0.1 && groundAhead(run.surf!, run.x0).edge >= h.x - 0.02;
+  };
+
   /** Decide the open run at the end of the plan. Returns false when stuck. */
   function decide(): boolean {
     const run = segs[segs.length - 1];
     if (!run || run.kind !== 'ground' || !run.elastic || Number.isFinite(run.xEnd!)) return true;
     if (run === segs[0]) run.x0 = gx; // the hero is already partway along it
+    if (runUp(run)) {
+      run.chain = groundAhead(run.surf!, run.x0).chain;
+      return false;
+    }
     decisions++;
-    const cands = candidates(run).sort((a, b) => b.score - a.score);
+    const cands = candidates(run);
+    // (with something in the road the way onto its deck comes first, whatever the line)
+    const h = drive.halt;
+    if (h)
+      for (const c of cands) {
+        const list = c.build(),
+          e = endOf(list[list.length - 1]);
+        if (e.x > h.x0 && e.x <= h.x + 0.02 && Math.abs(e.y - h.y) < 0.1) c.score += 6;
+      }
+    cands.sort((a, b) => b.score - a.score);
     let best: Cand | null = null;
     let built: Seg[] | null = null;
     let pass = 0;
@@ -1041,7 +1089,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       // Second pass: accept a landing short of a low block (the next decision can still hop it).
       const strict = !best && built === null && cands.indexOf(c) >= 0 && pass++ < Math.min(30, cands.length);
       const b = c.build();
-      const ok = clear(b, strict);
+      const ok = shortOf(b) && clear(b, strict);
       debug?.(`cand ${c.tag} ${c.score.toFixed(2)} ${ok ? 'ok' : 'blocked'} from ${run.x0.toFixed(2)}`);
       if (ok) {
         best = c;
@@ -1300,7 +1348,11 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     if (p.x > stuck.x + 0.35 || drive.speed < 1.5 || p.move === 'wallrun' || p.move === 'swing') stuck = { x: p.x, t, inS: stuck.inS };
     const stalled = t - stuck.t > 0.6;
     if (!stalled && stuck.inS < 0.15) return;
-    const at = standAt(p.x + 1.6, 10);
+    // (never past what stands in the road: he is hauled onto its deck, or he is already there and waits)
+    const h = drive.halt;
+    if (h && p.x >= h.x0 && Math.abs(p.y - h.y) < 0.3) return;
+    let at = standAt(p.x + 1.6, 10);
+    if (h && at && at.x > h.x0 - 0.3) at = standAt(Math.min(h.x, h.x0 + 1), 1);
     if (!at || at.x <= p.x) return;
     const top = topAt(at.surf, at.x);
     // Over anything standing between here and there (a haul never passes through a pillar).
@@ -1331,6 +1383,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
           const dtau = live ? Math.max(0, t - now) : tau;
           let x = x0 + v * dtau;
           if (Number.isFinite(s.xEnd!)) x = Math.min(x, s.xEnd!);
+          if (drive.halt && x0 <= drive.halt.x) x = Math.min(x, drive.halt.x);
           const ch = s.chain ?? [s.surf!];
           x = clamp(x, ch[0].x0, ch[ch.length - 1].x1);
           return { x, y: topAt(surfIn(ch, x), x), grounded: true };
@@ -1341,6 +1394,16 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       ts += d;
     }
     return { x: last.x, y: last.y, grounded: last.grounded };
+  }
+
+  /** Index of the last elastic run that starts before x, or -1. */
+  function footingAt(x: number) {
+    let g = -1;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.kind === 'ground' && s.elastic && (i === 0 ? gx : s.x0) < x) g = i;
+    }
+    return g;
   }
 
   /** Replace the plan from now with `next`, keeping the current state continuous. */
@@ -1366,6 +1429,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // A victim he has already run past comes to the blade (the placer's yank): turning back to hop at it left the
     // hero trailing a running boss off screen.
     if (target.x < cur.x - BACK_INTERCEPT) return null;
+    if (drive.halt && target.x > drive.halt.x) return null; // (what stands in the road stops him; the victim comes to the blade)
     const near = solidsNear(cur.x - 2, target.x + 6);
     const s0 = segs[0];
     // Same ground, victim ahead: a dash along it.
@@ -1401,6 +1465,7 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       out.push({ move, kind: 'air', dur: land.t, x0: cur.x, y0: cur.y + 0.001, vx: ix, vy: iy, g: GRAV, spin0: 0, spin1: 0, strike: id });
       out.push(...finishOn([], land, Math.max(ix, 3), iy - GRAV * land.t));
     }
+    if (!shortOf(out)) return null;
     splice(out);
     history.push(move);
     return move;
@@ -1439,11 +1504,13 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
     // (from a run, a dash or a slide: a slide is already under a volley)
     if (!cur.grounded || !s || s.kind !== 'ground' || (s.move !== 'run' && s.move !== 'dash' && s.move !== 'slide')) return false;
     if (kind === 'roll' && s.move === 'slide') return true;
-    const v = clamp(Math.abs(gv), 3, 9);
+    // (held by something in the road: he answers on the spot)
+    const left = drive.halt && cur.x <= drive.halt.x + 0.02 ? Math.max(0, drive.halt.x - cur.x) : Infinity;
+    const v = Math.min(clamp(Math.abs(gv), 3, 9), left / 0.6);
     if (kind === 'roll') {
       const surf = surfIn(s.chain ?? [s.surf!], cur.x);
       const dur = 0.4;
-      const room = surf.x1 - HALF - cur.x;
+      const room = Math.min(surf.x1 - HALF - cur.x, left);
       if (room < 1) return false;
       const vx = Math.min(v * 1.1, room / dur);
       splice([groundSeg('roll', surf, cur.x, vx, dur, TAU), openRun(surf, cur.x + vx * dur, vx)]);
@@ -1473,6 +1540,24 @@ export function createChoreo(level: RunLevel, debug?: (msg: string) => void): Ch
       return p;
     },
     pose: () => last,
+    footing(x) {
+      const g = footingAt(x);
+      if (g < 0) return null;
+      const s = segs[g];
+      const fx = g === 0 && s.elastic ? gx : s.x0;
+      return { x: fx, y: topAt(surfIn(s.chain ?? [s.surf!], fx), fx) };
+    },
+    replan(x) {
+      const g = footingAt(x);
+      if (g < 0) return;
+      const s = segs[g];
+      const fx = g === 0 ? gx : s.x0;
+      const old = surfIn(s.chain ?? [s.surf!], fx);
+      const here = level.solids(fx - 0.05, fx + 0.05);
+      const surf = here.find((q) => q.id === old.id) ?? here.find((q) => Math.abs(topAt(q, fx) - topAt(old, fx)) < 0.05) ?? old;
+      segs = [...segs.slice(0, g), { ...s, surf, chain: undefined, xEnd: Infinity }];
+      stuckS = 0;
+    },
     predict,
     landing() {
       let ts = t0;

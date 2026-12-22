@@ -7,9 +7,9 @@ import type { State } from '../sim/game';
 import type { V8View } from '../sim/v8';
 import { hudRects, layout, tapAction, v8Rects, MIN_TEXT_PX, type Rect } from '../render/layout';
 import { overlay } from '../render/hud';
-import { strainNotes } from '../render/audio';
+import { heavyNotes, strainNotes } from '../render/audio';
 import { COACH_MAX, COACH_TEXT, createCoach } from '../render/coach';
-import { createStrainWatch, handLine, nextSuits, pedalOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
+import { createHeavyWatch, createStrainWatch, handLine, nextSuits, pedalOf, raceOf, sealsOf, strainTagOf, v8Of, wattsOf } from '../render/v8View';
 
 const LONG = 120_000;
 const INSETS = { top: 0, left: 0, right: 0, bottom: 92 };
@@ -261,6 +261,25 @@ describe('RIPCORD v8 beats', () => {
     for (const k of ['notch', 'ease', 'slip', 'arm']) expect(kinds, k).toContain(k);
     // Not a drone: a boosted 20 has tens of beats, not hundreds.
     expect(kinds.length).toBeLessThan(160);
+  }, LONG);
+  it('every heavy is heard: it plants, cuts ring on its shield, then it breaks or gets past', () => {
+    const kinds: string[] = [];
+    let n = 0;
+    for (const autopilot of ['boost', undefined]) {
+      const watch = createHeavyWatch();
+      ride({ ...(autopilot ? { autopilot } : {}), every: 1 / 30, minutes: 20 }, (s) => {
+        const b = watch(s.v8, s.t);
+        if (!b) return;
+        kinds.push(b);
+        for (const q of heavyNotes(b)) expect(q.dur > 0 && q.vol > 0 && q.vol < 0.3).toBe(true);
+        n = Math.max(n, s.v8.felled?.id ?? 0);
+      });
+    }
+    const count = (k: string) => kinds.filter((x) => x === k).length;
+    for (const k of ['plant', 'hew', 'break', 'past']) expect(count(k), k).toBeGreaterThan(3);
+    // (one that ends the tick it plants is one beat short, never two over)
+    expect(Math.abs(count('plant') - count('break') - count('past'))).toBeLessThan(4);
+    expect(n).toBeGreaterThan(0);
   }, LONG);
   it('a jump in time or a new ride only marks history', () => {
     const w = createStrainWatch();

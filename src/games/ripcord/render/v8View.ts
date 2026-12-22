@@ -140,3 +140,18 @@ export function createStrainWatch() {
     return null;
   };
 }
+
+export type HeavyBeat = 'plant' | 'hew' | 'break' | 'past';
+/** The heavy's beats off consecutive snapshots: it plants, a cut lands on its shield, it breaks or shoulders past. */
+export function createHeavyWatch() {
+  let last: { t: number; id: number; landed: number; felled: number } | null = null;
+  return (v: V8View | null, t: number): HeavyBeat | null => {
+    if (!v) return (last = null);
+    const was = last;
+    last = { t, id: v.heavy?.id ?? 0, landed: v.heavy?.landed ?? 0, felled: v.felled?.id ?? 0 };
+    if (!was || t < was.t || t - was.t > 0.5) return null;
+    if (last.felled !== was.felled) return v.felled!.by === 'past' ? 'past' : 'break';
+    if (last.id !== was.id) return last.id ? 'plant' : null;
+    return last.landed > was.landed ? 'hew' : null;
+  };
+}

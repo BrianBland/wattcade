@@ -53,6 +53,10 @@ export interface RunLevel extends Level {
   features(x0: number, x1: number): Feature[];
   /** Forget rooms that end before x. */
   prune(x: number): void;
+  /** v8: cut a fight's clear, flat ground into the route over [x0, x1]: one deck at `y` with `head` u of open air over
+   *  it. What stood in the way is trimmed back to the deck's ends or taken out; lower streets and high lines stay. Cut
+   *  it beyond the view: rooms already painted are baked again. Returns the deck's solids, left to right. */
+  clearing(x0: number, x1: number, y: number, o?: { head?: number; like?: Solid }): Solid[];
   /** The stage that built the room at x. */
   stageAt(x: number): LevelStage;
   readonly built: number;
@@ -657,6 +661,44 @@ export function buildRoom(seed: number, i: number, stage: LevelStage): LevelChun
   return { x0, x1, solids: b.solids, features: b.features, district: grammarOf(stage), seed: i };
 }
 
+/** Open air a clearing leaves over its deck (u): a heavy, the hero's biggest swing and a hop over a charge. */
+export const CLEAR_HEAD = 4.4;
+/** Features that stand in the way of a fight (or hang into it), and lights, which keep lighting it. */
+const IN_THE_WAY = new Set<FeatureKind>(['chain', 'spikes', 'door', 'rail', 'bell', 'pipe', 'banner']);
+/** The part of `s` left of x (or right of it), slopes kept. */
+function part(s: Solid, a: number, b: number, id: number): Solid {
+  const out: Solid = { ...s, id, x0: a, x1: b, top: topAt(s, a) };
+  if (s.topR !== undefined) out.topR = topAt(s, b);
+  return out;
+}
+/** One room with [a, b] cleared at height y (see `RunLevel.clearing`). Pure: returns a new room. */
+export function clearRoom(c: LevelChunk, a: number, b: number, y: number, head: number, like?: Solid): { room: LevelChunk; deck: Solid } {
+  const x0 = Math.max(a, c.x0),
+    x1 = Math.min(b, c.x1);
+  const rev = (c.rev ?? 0) + 1;
+  let n = 0;
+  const id = () => c.seed * 1000 + 900 + rev * 20 + n++;
+  const solids: Solid[] = [];
+  for (const s of c.solids) {
+    const hi = Math.max(s.top, s.topR ?? s.top);
+    if (s.x1 <= x0 || s.x0 >= x1 || hi < y - 0.6 || s.bottom >= y + head) {
+      solids.push(s);
+      continue;
+    }
+    // (the left end keeps its id: the hero may be standing on it)
+    if (x0 - s.x0 > 0.3) solids.push(part(s, s.x0, x0, s.id));
+    if (s.x1 - x1 > 0.3) solids.push(part(s, x1, s.x1, id()));
+  }
+  const deck: Solid = { id: id(), kind: like?.kind ?? 'floor', x0, x1, top: y, bottom: Math.min(like?.bottom ?? y - 40, y - 0.5), variant: like?.variant ?? 0 };
+  solids.push(deck);
+  solids.sort((p, q) => p.x0 - q.x0);
+  const features = c.features.filter((f) => {
+    if (f.kind === 'gap' || !(f.x + f.w > x0 && f.x < x1)) return true;
+    return !IN_THE_WAY.has(f.kind) || f.y < y - 0.6;
+  });
+  return { room: { ...c, solids, features, rev, clear: [...(c.clear ?? []), [x0, x1] as const] }, deck };
+}
+
 /** The endless level: rooms built on demand and cached; new stages start at the next unbuilt room. */
 export function createLevel(seed: number, stages: readonly LevelStage[]): RunLevel {
   const zones: Array<{ from: number; stage: LevelStage }> = stages.map((stage, k) => ({ from: k ? Infinity : -Infinity, stage }));
@@ -704,6 +746,15 @@ export function createLevel(seed: number, stages: readonly LevelStage[]): RunLev
       if (last.stage.index === stage.index) return;
       zones.push({ from: Number.isFinite(maxBuilt) ? maxBuilt + 1 : -Infinity, stage });
       if (zones.length > 8) zones.splice(1, zones.length - 8);
+    },
+    clearing(x0, x1, y, o = {}) {
+      const deck: Solid[] = [];
+      for (const c of span(x0, x1 - 1e-6)) {
+        const r = clearRoom(c, x0, x1, y, o.head ?? CLEAR_HEAD, o.like);
+        rooms.set(c.seed, r.room);
+        deck.push(r.deck);
+      }
+      return deck;
     },
     prune(x) {
       const keep = Math.floor(x / CHUNK) - 2;

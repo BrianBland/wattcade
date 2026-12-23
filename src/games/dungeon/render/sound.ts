@@ -4,6 +4,7 @@
 // Respects global mute, ambient ducking, and disposes cleanly on unmount. Safe to import in Node.
 import { audioOut, claimAudioVoice, setAmbient, sfxGraph, stopAmbient } from '../../../audio/sfx';
 import type { Element, WeaponStyle } from '../sim/loot';
+import { STRIKE_SHAPE } from '../sim/strike';
 import type { DungeonSnapshot } from '../sim/types';
 import { DungeonAudioBus, prebuildDungeonAudio } from './audioBus';
 import type { Work } from '../../kit/sliced';
@@ -28,11 +29,11 @@ const jitter = (amount = 0.06) => 1 + (Math.random() * 2 - 1) * amount;
 /** Cues that must cut through a crowded fight: they claim from the priority voice ceiling. */
 const PRIORITY_SFX = new Set([
   'hurt', 'deny', 'select', 'levelup', 'unique', 'curse', 'stairs', 'wardUp', 'rally', 'secondWind', 'fall',
-  'spinup', 'bossStart', 'bossWindup', 'bossExposed', 'bossStagger', 'bossDie', 'victory',
+  'strike', 'spinup', 'bossStart', 'bossWindup', 'bossExposed', 'bossStagger', 'bossDie', 'victory',
 ]);
 /** Rough audible length (s) of the longer recipes for the shared voice budget; the rest are short bursts. */
 const SFX_DUR: Readonly<Record<string, number>> = {
-  explode: 0.6, levelup: 0.9, unique: 0.9, curse: 1.2, stairs: 0.7, shrine: 0.6, reward: 0.6, wardUp: 0.5,
+  explode: 0.6, strike: 0.6, levelup: 0.9, unique: 0.9, curse: 1.2, stairs: 0.7, shrine: 0.6, reward: 0.6, wardUp: 0.5,
   rally: 0.6, secondWind: 1.1, fall: 1.3, spinup: 0.6, bossStart: 1.2, bossWindup: 0.8, bossExposed: 0.7,
   bossStagger: 0.6, bossDie: 1.4, victory: 1.6,
 };
@@ -262,6 +263,13 @@ export class DungeonSound {
         this.music.duck(0.54, 0.28);
         return;
       }
+      case 'strike': { // the weapon's own voice, big, over a thump that fits the shape
+        const shape = STRIKE_SHAPE[s.weapon.base], shots = shape === 'spin' ? 3 : shape === 'blast' ? 2 : 1;
+        playDungeonSfx(rack, 'strike', { pan: pan * 0.5, weapon: s.weapon.base });
+        for (let i = 0; i < shots; i++) playWeaponSfx(rack, s.weapon.base, s.weapon.element, i ? 0.8 : 1.3, shots > 1 ? (i - (shots - 1) / 2) * 0.5 : pan * 0.4, i * 0.05);
+        this.music.duck(0.54, 0.28);
+        return;
+      }
       case 'hurt': {
         if (!this.rateOk('hurt', 0.14)) return;
         playDungeonSfx(rack, 'hurt');
@@ -329,7 +337,7 @@ export function cueMeaning(name: string, s: DungeonSnapshot, prev: CuePrev): 'pl
 
 /** Every cue name handleCue maps to a recipe on purpose (anything else falls back to a same-named preset). */
 export const HANDLED_CUES: readonly string[] = [
-  'coin', 'shoot', 'shootHeavy', 'zap', 'flame', 'hit', 'crit', 'kill', 'explode', 'hurt', 'bossStart', 'bossDie',
+  'coin', 'shoot', 'shootHeavy', 'zap', 'flame', 'hit', 'crit', 'kill', 'explode', 'strike', 'hurt', 'bossStart', 'bossDie',
   'upgrade', 'boltOn', 'payoffSting', 'unlock', 'uiMove', 'uiBack',
 ];
 
@@ -355,10 +363,11 @@ export function playWeaponSfx(
   element: Element = 'normal',
   vol = 0.9,
   pan = 0,
+  delay = 0,
 ): void {
   // Shots are the first thing to drop when a swarm fight fills the shared voice budget.
   if (!claimAudioVoice(0.22)) return;
-  const c = rack.ctx, t0 = c.currentTime, j = jitter(0.065);
+  const c = rack.ctx, t0 = c.currentTime + delay, j = jitter(0.065);
   const sum = c.createGain();
   sum.gain.value = vol;
 
@@ -622,7 +631,7 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
     }
 
     case 'explode': {
-      // Cinema-grade Strike / explosion: sub drop + shockwave sweep + crackling debris + hall tail
+      // Cinema-grade explosion: sub drop + shockwave sweep + crackling debris + hall tail
       const sub = c.createOscillator(); sub.type = 'sine';
       sub.frequency.setValueAtTime(140, t0); sub.frequency.exponentialRampToValueAtTime(28, t0 + 0.34);
       const sg = c.createGain(); sg.gain.setValueAtTime(0.45, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.38);
@@ -639,6 +648,25 @@ export function playDungeonSfx(rack: DungeonAudioBus, kind: string, opts: SfxOpt
       const cg = c.createGain(); cg.gain.setValueAtTime(0.28, t0); cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06);
       crack.connect(hp); hp.connect(cg); cg.connect(sum); crack.start(t0); crack.stop(t0 + 0.07);
       connectSfx(rack, sum, pan, 0.52);
+      return;
+    }
+
+    case 'strike': {
+      // Under the weapon's own shot: a rising sweep (spin), a hard crack (pierce) or a deep blast (blast, burst)
+      const shape = STRIKE_SHAPE[opts.weapon ?? 'bolt'], deep = shape === 'blast' || shape === 'burst';
+      const sub = c.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(deep ? 150 : 190, t0); sub.frequency.exponentialRampToValueAtTime(deep ? 30 : 48, t0 + (deep ? 0.34 : 0.18));
+      const sg = c.createGain(); sg.gain.setValueAtTime(deep ? 0.45 : 0.36, t0); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + (deep ? 0.38 : 0.22));
+      sub.connect(sg); sg.connect(sum); sub.start(t0); sub.stop(t0 + 0.42);
+
+      const n = c.createBufferSource(); n.buffer = shape === 'pierce' ? rack.whiteNoise : rack.pinkNoise; n.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = deep ? 'lowpass' : 'bandpass'; bp.Q.value = deep ? 1.2 : 1.6;
+      const len = shape === 'spin' ? 0.42 : shape === 'pierce' ? 0.2 : 0.46, [f0, f1] = shape === 'spin' ? [420, 2600] : shape === 'pierce' ? [5200, 900] : [2800, 180];
+      bp.frequency.setValueAtTime(f0 * j, t0); bp.frequency.exponentialRampToValueAtTime(f1 * j, t0 + len);
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.0001, t0); ng.gain.linearRampToValueAtTime(shape === 'spin' ? 0.5 : 0.42, t0 + (shape === 'spin' ? 0.12 : 0.006)); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+      n.connect(bp); bp.connect(ng); ng.connect(sum); n.start(t0); n.stop(t0 + len + 0.02);
+      connectSfx(rack, sum, pan, 0.45);
       return;
     }
 

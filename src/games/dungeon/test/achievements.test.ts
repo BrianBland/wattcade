@@ -92,7 +92,7 @@ describe('the sim emits the achievement events', () => {
     for (let i = 0; i < 10 * 60 * 30 && !killed; i++) {
       const before = s.sim.snapshot() as DungeonSnapshot;
       const boss = before.enemies.find(e => e.kind === 'boss');
-      const strike = boss && before.boss?.cycle === 'exposed' && boss.hp < boss.maxHp * 0.2
+      const strike = boss && before.boss?.cycle === 'exposed' && boss.hp < boss.maxHp * 0.15
         && Math.hypot(boss.x - before.player.x, boss.y - before.player.y) < 8
         && before.actions.find(a => a.id === 'strike')!.usable && !before.frozen;
       if (strike) s.sim.receive?.({ type: 'action', id: 'strike' });

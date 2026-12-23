@@ -20,6 +20,7 @@ import { clearLine, cadenceSpeed, findPath, readyFrac, shouldAutoPotion, standof
 import { DELVE_MAX, RETIRED, UPGRADES, spentOn, autoInvest, lvl, metaMods, upgradeCost, type Levels, type MetaMods } from './meta';
 import { BOSS_NAMES, FLOORS, SWEEPER, TIERS, floorRoomCount, planFor, tierOf, unlockAfterWin, type RunResult } from './descent';
 import { ARCHETYPE_STRIKE, arcanePulseProc, onKillElementProc, stormChainTargets } from './elementProcs';
+import { STRIKE_COLORS, STRIKE_SHAPE, aimStrike, strikePower, strikeReach, type StrikeCfg, type StrikeShape } from './strike';
 import { evaluateLootOffer } from './lootOffer';
 import {
   activeStatusViews, applyStatus, emptyStatuses, evaluateTerrainLoad, STATUS_DEFS, tickStatuses,
@@ -156,8 +157,28 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   const bossHpGrowth = tn.num('bossHpGrowth', 1.56, 1, 2, 0.01, 'boss HP multiplier per floor (floor 1 boss is x0.55)');
   const floor1Ease = tn.num('floor1Ease', 0.40, 0.3, 1, 0.05, 'enemy damage multiplier on floor 1');
   const strikeCd = tn.num('strikeCdS', 30, 2, 120, 1, 'Strike (A) cooldown');
-  const strikeMult = tn.num('strikeDamageMult', 4, 1, 30, 0.5, 'Strike damage as a multiple of one shot');
-  const strikeRadius = tn.num('strikeRadius', 3.5, 1, 8, 0.25, 'tiles');
+  const strikeMult = tn.num('strikeDamageMult', 4.5, 1, 30, 0.5, 'Strike damage, in shot intervals of the weapon\'s own steady fire');
+  const strikeTn = {
+    spinRadius: tn.num('strikeRadius', 3.5, 1, 8, 0.25, 'Spin Strike (axe, shuriken, dagger): tiles all around the hero'),
+    pierceLen: tn.num('strikePierceLen', 9, 2, 16, 0.5, 'Pierce Strike (bow, spear): line length, tiles'),
+    pierceHalf: tn.num('strikePierceHalfWidth', 0.6, 0.1, 3, 0.05, 'Pierce Strike: half the line\'s width, tiles'),
+    blastLen: tn.num('strikeBlastLen', 5, 1, 12, 0.25, 'Blast Strike (scattergun, blaster): cone length, tiles'),
+    blastDeg: tn.num('strikeBlastDeg', 100, 20, 360, 5, 'Blast Strike: full cone angle, degrees'),
+    burstRange: tn.num('strikeBurstRange', 7, 1, 14, 0.5, 'Burst Strike (wand, boltcaster, orb): how far away the target can be, tiles'),
+    burstRadius: tn.num('strikeBurstRadius', 2.5, 0.5, 8, 0.25, 'Burst Strike: blast radius around the target, tiles'),
+  };
+  const strikeShapeDmg: Record<StrikeShape, () => number> = {
+    spin: tn.num('strikeSpinDmg', 1.1, 0.2, 4, 0.05, 'Spin Strike damage multiplier'),
+    pierce: tn.num('strikePierceDmg', 1.15, 0.2, 4, 0.05, 'Pierce Strike damage multiplier'),
+    blast: tn.num('strikeBlastDmg', 1, 0.2, 4, 0.05, 'Blast Strike damage multiplier'),
+    burst: tn.num('strikeBurstDmg', 1, 0.2, 4, 0.05, 'Burst Strike damage multiplier'),
+  };
+  const strikeSlowS = tn.num('strikeSlowS', 2, 0, 10, 0.5, 'Strike slows survivors for this long');
+  const strikeFrostS = tn.num('strikeFrostSlowS', 5, 0, 15, 0.5, 'Frost Strike slows for this long instead');
+  const strikeBurn = tn.num('strikeBurnFrac', 0.4, 0, 3, 0.05, 'Fire Strike: extra burn over 4 s, as a share of the hit');
+  const strikeVenom = tn.num('strikeVenomFrac', 0.5, 0, 3, 0.05, 'Venom Strike: extra poison over 8 s, as a share of the hit');
+  const strikePull = tn.num('strikePullTiles', 1.5, 0, 5, 0.1, 'Arcane Strike drags enemies this far toward its target');
+  const strikeSplash = tn.num('strikeSplashFrac', 0.35, 0, 1, 0.05, 'Arcane and storm Strikes: damage share for enemies the hit itself missed');
   const wardCd = tn.num('wardCdS', 45, 2, 120, 1, 'Ward (B) cooldown');
   const wardDur = tn.num('wardDurS', 2, 0.5, 10, 0.5, 'Ward blocks all damage for this long');
   const rallyCd = tn.num('rallyCdS', 35, 2, 120, 1, 'Rally (Y) cooldown; usable anytime, bonus duration during called spin-ups');
@@ -1139,61 +1160,101 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   // ---------- rider actions (A Strike, B Ward, Y Rally, Z Potion; D-pad L/R Pace Bias, D-pad Up Skill Tree) ----------
   const spinCalled = () => spinupCalled(dir) || shrines.some((x) => x.state === 'active' && x.kind === 'whirl');
   function startCd(id: ActionId, s0: number) { cds[id] = { left: s0, total: s0 }; }
-  function effectiveStrikeRadius() { return strikeRadius() * (tm.magmaSlam ? 1.6 : 1); }
+  // Strike follows the weapon in hand (sim/strike.ts): its shape, its steady damage and its element.
+  const strikeCfg = (): StrikeCfg => ({
+    spinRadius: strikeTn.spinRadius(), pierceLen: strikeTn.pierceLen(), pierceHalf: strikeTn.pierceHalf(), blastLen: strikeTn.blastLen(),
+    blastHalf: (strikeTn.blastDeg() * Math.PI) / 360, burstRange: strikeTn.burstRange(), burstRadius: strikeTn.burstRadius(),
+  });
+  const strikeShape = () => STRIKE_SHAPE[weapon.base];
+  const reachNow = () => strikeReach(strikeShape(), strikeCfg(), tm.strikeWiden);
+  /** An Exposed boss in reach always gets the Strike, even with a minion standing closer. */
+  const aimNow = () => aimStrike(strikeShape(), strikeCfg(), P.x, P.y, liveInRoom(current), bossStarted && bs.cycle === 'exposed' ? boss : null, tm.strikeWiden);
+  /** Shove a survivor, kept inside its room. */
+  function shove(e: Enemy, dx: number, dy: number) {
+    const rm = world.rooms[e.room];
+    e.x = clamp(e.x + dx, rm.x0 + e.r + 0.05, rm.x0 + rm.w - e.r - 0.05);
+    e.y = clamp(e.y + dy, rm.y0 + e.r + 0.05, rm.y0 + rm.h - e.r - 0.05);
+  }
 
-  function doStrike(bike: Readonly<BikeState>) {
-    const rad = effectiveStrikeRadius();
-    const hit = liveInRoom(current).filter((e) => Math.hypot(e.x - P.x, e.y - P.y) < rad + e.r);
-    if (!hit.length) { cue('deny'); return false; }
-    const stFx = ARCHETYPE_STRIKE[archetype];
-    const strikeCol = tm.magmaSlam ? '#ff6b4a' : stFx.color;
-    const volleyDmg = weapon.dmg * Math.max(1, weapon.count * 0.65);
-    const dmg = volleyDmg * playerDmg(bike) * strikeMult() * (tm.magmaSlam ? 1.25 : 1);
-    if (hit.some((e) => e.kind === 'boss') && bs.cycle === 'exposed') {
+  /** Tiles from the hero to the room's edge along `a`, at most `max`: where a Pierce Strike's line stops being drawn. */
+  function lineLen(a: number, max: number): number {
+    const rm = world.rooms[current], c = Math.cos(a), s = Math.sin(a);
+    const toX = c > 0 ? (rm.x0 + rm.w - P.x) / c : c < 0 ? (rm.x0 - P.x) / c : Infinity, toY = s > 0 ? (rm.y0 + rm.h - P.y) / s : s < 0 ? (rm.y0 - P.y) / s : Infinity;
+    return clamp(Math.min(toX, toY), 1, max);
+  }
+
+  /** Returns how many enemies it hit; 0 = nobody in reach, so nothing happens and the charge is kept. */
+  function doStrike(bike: Readonly<BikeState>): number {
+    const aim = aimNow();
+    if (!aim) { cue('deny'); return 0; }
+    const { hits, angle } = aim, shape = strikeShape(), cfg = strikeCfg(), el = weapon.element;
+    const cls = ARCHETYPE_STRIKE[archetype], color = tm.magmaSlam ? '#ff6b4a' : STRIKE_COLORS[el];
+    const dmg = strikePower(weapon) * playerDmg(bike) * strikeMult() * strikeShapeDmg[shape]() * (tm.magmaSlam ? 1.25 : 1);
+    const onBoss = hits.some((e) => e.kind === 'boss');
+    const target = hits[0], tx = target.x, ty = target.y;
+    if (onBoss && bs.cycle === 'exposed') {
       if (!expHit) { expHit = true; expStruck++; }
       if (tm.photoFinish) { bulletTimeUntil = t + 4; toast('PHOTO FINISH! Bullet Time (4s)', '#ff9a3c'); }
     }
-    for (const e of hit) {
-      damageEnemy(e, dmg, bike, true, strikeCol, tm.crushingDmgAdd > 0);
-      e.slowT = Math.max(e.slowT, 2);
-      if (tm.cinderWake || tm.magmaSlam) { e.dotT = Math.max(e.dotT, 4); e.dotDps = Math.max(e.dotDps, dmg * 0.25); }
-      if (e.alive && e.kind !== 'boss' && stFx.knockbackMult > 1) {
-        const d = Math.hypot(e.x - P.x, e.y - P.y) || 1;
-        const rm = world.rooms[e.room];
-        e.x = clamp(e.x + ((e.x - P.x) / d) * 0.7 * stFx.knockbackMult, rm.x0 + e.r + 0.05, rm.x0 + rm.w - e.r - 0.05);
-        e.y = clamp(e.y + ((e.y - P.y) / d) * 0.7 * stFx.knockbackMult, rm.y0 + e.r + 0.05, rm.y0 + rm.h - e.r - 0.05);
+    const burn = (e: Enemy, secs: number, total: number) => { e.dotT = Math.max(e.dotT, secs); e.dotDps = Math.max(e.dotDps, total / secs); };
+    for (const e of hits) {
+      // The element lands first, so a Strike kill also shatters, ignites or spreads spores.
+      if (el === 'frost') e.slowT = Math.max(e.slowT, strikeFrostS());
+      if (el === 'fire') burn(e, 4, dmg * strikeBurn());
+      if (el === 'venom') burn(e, 8, dmg * strikeVenom());
+      damageEnemy(e, dmg, bike, true, color, tm.crushingDmgAdd > 0);
+      e.slowT = Math.max(e.slowT, strikeSlowS());
+      if (tm.cinderWake || tm.magmaSlam) burn(e, 4, dmg);
+      if (el !== 'arcane' && e.alive && e.kind !== 'boss' && cls.knockbackMult > 1) {
+        const d = Math.hypot(e.x - aim.cx, e.y - aim.cy) || 1, k = 0.7 * cls.knockbackMult;
+        shove(e, ((e.x - aim.cx) / d) * k, ((e.y - aim.cy) / d) * k);
       }
     }
     // Archetype-flavored Strike signature payoffs
-    if (stFx.shardCount > 0) {
-      const a0 = P.aim;
-      for (let k = 0; k < stFx.shardCount; k++) {
-        const a = a0 + (k - (stFx.shardCount - 1) / 2) * 0.24;
-        bullets.push({
-          x: P.x, y: P.y, vx: Math.cos(a) * 14, vy: Math.sin(a) * 14, r: 0.2,
-          dmg: dmg * 0.35, life: 0.55, age: 0, friendly: true, w: weapon,
-          pierce: 2, bounce: 0, hits: [], crit: true, child: true,
-        });
-      }
+    for (let k = 0; k < cls.shardCount; k++) {
+      const a = angle + (k - (cls.shardCount - 1) / 2) * 0.24;
+      bullets.push({
+        x: P.x, y: P.y, vx: Math.cos(a) * 14, vy: Math.sin(a) * 14, r: 0.2,
+        dmg: dmg * 0.35, life: 0.55, age: 0, friendly: true, w: weapon,
+        pierce: 2, bounce: 0, hits: [], crit: true, child: true,
+      });
     }
-    if (weapon.element === 'storm' && hit[0]) {
-      const ch = stormChainTargets(hit[0], liveInRoom(current), 3, 4.8);
+    if (el === 'storm') { // lightning jumps on to the ones the hit missed; with nobody else near, it arcs back among them
+      const live = liveInRoom(current), missed = live.filter((e) => !hits.includes(e));
+      let ch = stormChainTargets(target, missed, 3, 4.8);
+      if (!ch.targets.length) ch = stormChainTargets(target, live, 3, 4.8);
       if (ch.targets.length) {
-        addFx({ kind: 'chain', x: hit[0].x, y: hit[0].y, life: 0.32, color: '#ffe45e', pts: ch.pts });
-        for (const nx of ch.targets as Enemy[]) damageEnemy(nx, dmg * 0.35, bike, false, '#ffe45e', false, true);
+        addFx({ kind: 'chain', x: tx, y: ty, life: 0.32, color: '#ffe45e', pts: ch.pts });
+        for (const nx of ch.targets as Enemy[]) damageEnemy(nx, dmg * strikeSplash(), bike, false, '#ffe45e', false, true);
+      }
+    } else if (el === 'arcane') { // a gravity well on the target, in place of the knockback
+      const ap = arcanePulseProc(tx, ty, -1, liveInRoom(current), 3.6);
+      addFx({ kind: 'levelup', x: tx, y: ty, life: 0.36, color: ap.color, r: ap.radius });
+      for (const e of ap.targets as Enemy[]) {
+        if (e.kind !== 'boss') {
+          const d = Math.hypot(tx - e.x, ty - e.y) || 1, k = Math.min(strikePull() * cls.knockbackMult, d * 0.75);
+          shove(e, ((tx - e.x) / d) * k, ((ty - e.y) / d) * k);
+        }
+        if (!hits.includes(e)) damageEnemy(e, dmg * strikeSplash(), bike, false, ap.color, false, true);
       }
     }
-    if (hit.some((e) => e.kind === 'boss') && strikeBoss(bs, bossCfg())) toast(`Timed Strike: exposed +${bossCfg().strikeBonusS}s`, '#ffd84a');
-    addFx({ kind: 'boom', x: P.x, y: P.y, life: 0.42, color: strikeCol, r: rad });
-    addFx({ kind: 'levelup', x: P.x, y: P.y, life: 0.36, color: stFx.accent, r: rad * 0.8 });
-    freeze(0.08); cue('explode');
-    return true;
+    if (onBoss && strikeBoss(bs, bossCfg())) toast(`Timed Strike: exposed +${bossCfg().strikeBonusS}s`, '#ffd84a');
+    addFx({
+      kind: 'strike', x: P.x, y: P.y, life: 0.42, color, accent: cls.color, shape, style: weapon.base, variant: weapon.variant ?? 0, rarity: weapon.rarity, element: el, ang: angle,
+      r: shape === 'spin' ? cfg.spinRadius * tm.strikeWiden : shape === 'pierce' ? lineLen(angle, cfg.pierceLen) : shape === 'blast' ? cfg.blastLen : cfg.burstRadius * tm.strikeWiden,
+      half: shape === 'pierce' ? cfg.pierceHalf * tm.strikeWiden : shape === 'blast' ? Math.min(Math.PI, cfg.blastHalf * tm.strikeWiden) : 0,
+      pts: [{ x: tx, y: ty }],
+    });
+    freeze(0.08); cue('strike');
+    return hits.length;
   }
 
   function act(id: ActionId, bike: Readonly<BikeState>): boolean {
     if (cds[id].left > 0 && !(id === 'strike' && t < bulletTimeUntil)) { cue('deny'); return false; }
+    let struck = 0;
     if (id === 'strike') {
-      if (!doStrike(bike)) return false;
+      struck = doStrike(bike);
+      if (!struck) return false;
       if (t >= bulletTimeUntil) startCd('strike', strikeCd());
     } else if (id === 'ward') {
       P.ward = wardDur() * tm.wardDurMult;
@@ -1219,7 +1280,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       startCd('potion', potionCd()); cue('potion');
       addFx({ kind: 'levelup', x: P.x, y: P.y, life: 0.6, color: '#ff6b8a', r: 1 });
     }
-    ctx.emit({ type: 'action', data: { id, floor } });
+    ctx.emit({ type: 'action', data: { id, floor, ...(struck ? { shape: strikeShape(), hits: struck } : {}) } });
     return true;
   }
 
@@ -1243,9 +1304,10 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }
 
   function botActions(bike: Readonly<BikeState>) {
-    const live = liveInRoom(current), near = live.filter((e) => Math.hypot(e.x - P.x, e.y - P.y) < effectiveStrikeRadius() + e.r);
+    const live = liveInRoom(current), near = live.filter((e) => Math.hypot(e.x - P.x, e.y - P.y) < 3.5 + e.r);
     const fighting = bossStarted && boss.alive && current === boss.room;
-    if (cds.strike.left <= 0 && near.length && ((fighting && bs.cycle === 'exposed' && near.includes(boss)) || (!fighting && near.length >= 3))) act('strike', bike);
+    const strike = cds.strike.left <= 0 ? aimNow() : null;
+    if (strike && ((fighting && bs.cycle === 'exposed' && strike.hits.includes(boss)) || (!fighting && strike.hits.length >= (strikeShape() === 'pierce' ? 2 : 3)))) act('strike', bike);
     if (cds.ward.left <= 0 && ((fighting && bs.cycle === 'windup' && bs.left < 0.8) || (!fighting && P.hp < P.maxHp * 0.4 && near.length >= 2))) act('ward', bike);
     if (cds.rally.left <= 0 && spinCalled() && live.length) act('rally', bike);
     if (cds.potion.left <= 0 && P.potions > 0 && P.hp < P.maxHp * 0.5) act('potion', bike);
@@ -1506,7 +1568,8 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     if (near && room.locked) {
       const dx = near.x - P.x, dy = near.y - P.y, d = Math.hypot(dx, dy) || 1;
       const baseWant = arch.standoff(standoff(weapon.range, near));
-      const want = near === boss && bs.cycle === 'exposed' && cds.strike.left <= 0 ? Math.max(1, effectiveStrikeRadius() * 0.6) : Math.max(1.2, baseWant);
+      // Step in on an Exposed boss while Strike is ready (whatever the weapon: up close every shot lands too).
+      const want = near === boss && bs.cycle === 'exposed' && cds.strike.left <= 0 ? Math.max(1, strikeTn.spinRadius() * tm.strikeWiden * 0.6) : Math.max(1.2, baseWant);
       const s = d > want + 1 ? 1 : d < want - 1 ? -1 : 0;
       mx = (dx / d) * s; my = (dy / d) * s;
       if (s === 1) {
@@ -2551,7 +2614,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     phase = 'camp'; campT = 0; campSel = 0; campLockT = fromDeath && !autopilot ? 2.1 : 0;
     clearCombatGrades();
   }
-  const strikeInReach = () => liveInRoom(current).some((e) => Math.hypot(e.x - P.x, e.y - P.y) < effectiveStrikeRadius() + e.r);
+  const strikeInReach = () => { const reach = reachNow(); return liveInRoom(current).some((e) => Math.hypot(e.x - P.x, e.y - P.y) < reach + e.r); };
 
   function skillTreeView(): SkillTreeView {
     const branches = SKILL_TREES[archetype];

@@ -15,6 +15,7 @@ import { BOSS_ART, anim, heroPalette, sprite, sprite2, type AnimState } from './
 import { heldWeapon, gearSprite, weaponGrip, colorRamp, type WeaponLook } from './weapons';
 import { holdPose } from './hold';
 import { drawProjectile, drawPixelFx, flameSprite } from './effects';
+import { drawStrikeFx } from './strikeFx';
 import { pixelPanel, pixelMeter, pixelText, pixelSocket, pixelGem, mixHex } from './chrome';
 import { fillText, fillTextShadow, displayText, displayWidth, strokeText, pixelFont, textWidth as textW, fitPixelText, fontScale } from './font';
 import { drawFlagstone, drawMarsh } from './terrain';
@@ -751,6 +752,7 @@ export function createRenderer(): GameRenderer {
           if (f.kind === 'death' && artReady()) drawPuff(gg, f.x * TS, f.y * TS + 8, (t - f.t0) / f.life);
           else if (f.kind === 'muzzle' && artReady()) { const tip = muzzleTip(p.x * TS, p.y * TS + p.r * TS * 1.1, s.aim.angle, s.weapon); drawMuzzle32(gg, tip.x, tip.y, s.aim.angle, f.color, (t - f.t0) / f.life); }
           else if (f.kind === 'text' && isNumberText(f.text)) { const k = (t - f.t0) / f.life; if (k >= 0 && k <= 1) drawNumber32(gg, f.text!, f.color, f.x * TS, f.y * TS, k, !!f.big, Math.round(f.t0 * 1000)); }
+          else if (f.kind === 'strike') drawStrikeFx(gg, f, t, TS);
           else if (f.kind !== 'text') drawFx(f, t, TS);
         }
       };
@@ -815,6 +817,10 @@ export function createRenderer(): GameRenderer {
         let nb = 0;
         for (const b of s.bullets) if (b.friendly && nb++ < 10) add(null, b.x * TS, b.y * TS, TS * 1.6, hexRgb(b.color.length === 7 ? b.color : '#ffd84a'), 0.8, true);
         for (const f of s.fx) if ((f.kind === 'boom' || f.kind === 'muzzle') && t - f.t0 < f.life) add(null, f.x * TS, f.y * TS, TS * 2.2 * (1 - (t - f.t0) / f.life), hexRgb(f.color.length === 7 ? f.color : '#ffb04a'), 1.2, true);
+        for (const f of s.fx) if (f.kind === 'strike' && t - f.t0 < f.life) { // lights the ground it covers
+          const k = 1 - (t - f.t0) / f.life, rr = f.r ?? 3, c = hexRgb(f.color), u = f.shape === 'pierce' || f.shape === 'blast' ? rr * 0.5 : 0, q = f.shape === 'burst' ? f.pts?.[0] ?? f : f;
+          add(null, (q.x + Math.cos(f.ang ?? 0) * u) * TS, (q.y + Math.sin(f.ang ?? 0) * u) * TS, TS * Math.min(6, rr + 1.5) * (0.5 + 0.5 * k), c, 1.5 * k, true);
+        }
         // budget: every dynamic light, plus the 24 static lights nearest the middle of the view
         if (statics.size > 24) {
           const mx = ox + W / 2, my = oy + H / 2, d2 = (l: Light) => (l.x - mx) ** 2 + (l.y - my) ** 2;

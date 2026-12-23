@@ -1,5 +1,6 @@
 import type { World, EnemyKind, ShrineKind } from './world';
 import type { Element, Gear, Rarity, Slot, UniqueFx, Weapon, WeaponStyle } from './loot';
+import type { StrikeShape } from './strike';
 import type { UpgradeId } from './meta';
 import type { RunResult } from './descent';
 import type { ArchetypeId, HeroChassis, JerseyKit } from './archetypes';
@@ -17,9 +18,11 @@ export interface EnemyView {
 export interface BulletView { x: number; y: number; r: number; friendly: boolean; style: WeaponStyle | 'enemy'; color: string; angle: number; age: number; variant?: number; drone?: boolean }
 export interface DropView { id: number; kind: 'coin' | 'potion' | 'weapon' | 'gear'; x: number; y: number; rarity: Rarity; style?: WeaponStyle; slot?: Slot; element?: Element; variant?: number; unique?: UniqueFx; plus?: number }
 export interface Fx {
-  kind: 'text' | 'chain' | 'boom' | 'hit' | 'death' | 'levelup' | 'muzzle' | 'banner';
+  kind: 'text' | 'chain' | 'boom' | 'hit' | 'death' | 'levelup' | 'muzzle' | 'banner' | 'strike';
   x: number; y: number; t0: number; life: number; color: string;
   text?: string; r?: number; pts?: Array<{ x: number; y: number }>; big?: boolean;
+  /** 'strike' only: from the hero along `ang`; r = radius or length, half = half width (pierce, tiles) or half angle (blast, rad), pts[0] = the target. */
+  shape?: StrikeShape; style?: WeaponStyle; variant?: number; rarity?: Rarity; element?: Element; ang?: number; half?: number; accent?: string;
 }
 export interface Toast { text: string; color: string; t0: number }
 export interface Hazard { x: number; y: number; r: number; left: number; total: number }

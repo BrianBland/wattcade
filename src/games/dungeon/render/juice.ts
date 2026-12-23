@@ -176,6 +176,7 @@ export class JuiceEngine {
       if (c.id <= this.seenCue) continue;
       this.seenCue = c.id;
       if (c.name === 'explode') { this.addTrauma(0.45); this.spawnBurst(s.player.x, s.player.y, '#ffd84a', 14, 6.5, 2.5, 0.38); }
+      else if (c.name === 'strike') { this.addTrauma(0.5); }
       else if (c.name === 'crit') { this.addTrauma(0.16); }
       else if (c.name === 'kill') { this.addTrauma(0.12); }
       else if (c.name === 'bossDie') { this.addTrauma(0.95); this.flash('#ffe08a', 0.48); this.spawnConfetti(28); }

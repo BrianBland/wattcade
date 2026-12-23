@@ -11,13 +11,20 @@ CONTRACT-REQUESTs: none.
 - `render/renderer.ts` + `render/sprites.ts`; sound via `src/audio/sfx.ts` driven by `snapshot.cues` (id-ordered; renderer plays unseen ids, rate-limited).
 
 ## Rules
-- Controls (hands-off, #85): the hero AI (`sim/ai.ts` helpers + `autopilotCtl`) always moves, aims and fights; no manual aim/move/dash (the AI rolls out of crowds itself, `aiRollCdS`). All 4 shifters are virtual gears (`useVirtualGears(true)`). Rider actions: A Strike (AoE hit + slow, needs an enemy in reach), B Ward (blocks all damage for `wardDurS`), Y Rally (faster attacks while a spin-up is called), Z Potion (`potionCdS`). AI safety-net potion below `autoPotionHpFrac` only if the rider hasn't drunk in 10 s. Cooldowns (#86, `core/cooldown.ts`): refilled at `cdRefillZ1..5` by `min(5, powerZone)`; a detected sprint finishes all (`cdSprintCompletes`). D-pad Up opens the Skill Tree.
+- Controls (hands-off, #85): the hero AI (`sim/ai.ts` helpers + `autopilotCtl`) always moves, aims and fights; no manual aim/move/dash (the AI rolls out of crowds itself, `aiRollCdS`). All 4 shifters are virtual gears (`useVirtualGears(true)`). Rider actions: A Strike (follows the weapon, see below; needs an enemy in reach), B Ward (blocks all damage for `wardDurS`), Y Rally (faster attacks while a spin-up is called), Z Potion (`potionCdS`). AI safety-net potion below `autoPotionHpFrac` only if the rider hasn't drunk in 10 s. Cooldowns (#86, `core/cooldown.ts`): refilled at `cdRefillZ1..5` by `min(5, powerZone)`; a detected sprint finishes all (`cdSprintCompletes`). D-pad Up opens the Skill Tree.
 - Save v4 (`SAVE_VER = 4`): `{ ver: 4, bank, upgrades, bestFloor, runs, autoInvest, archetype, climbs, totals }` (`migrateSave`: v1 Swiftness & v3 Arcanist refunded as coins). No lives: a death banks every run coin and returns to Camp; the next descent resets hero level, skill tree and loot while Camp upgrades & Hero Archetype unlocks persist. `isOver()` is always false. Camp is cool-down (`gradeCamp` 0 %, Z1-2), auto-starts after `campAutoStartS` 45 (autopilot 10). Second Wind (#88) fires on a lethal hit.
 - Start floor defaults to floor 1 (or unlocked Shortcuts zone starts); deeper starts give a scaled starter weapon, hero level 1+2*(floor-1), and `floor - 1` starting Skill Points.
 - Elites (5% + 1.5%/floor, max 25%): Undying (regen), Splitting, Warded (shield bubble), Swift, Volatile (death blast telegraph). x2.6 HP, guaranteed item.
 - Shrines activate when their room is cleared (optional): Fury Z3+ 20s/50s -> weapon +2; Patience hold Z2 over 90s -> 1-4 items; Gold 2 sprints/60s -> coin rain + heal; Whirlwind `whirlRpm` (95) for 15s/45s -> +1 potion + coins (`targetCadence`). Fury is judged on power zone (HR lags); boss shield / Fury / Gold targets are `source: 'power'`. HUD targetZone follows the active shrine.
 - Hit-stop: the sim freezes 0.08-0.1 s (capped by HIT_STOP_MAX) on elite/boss kills, boss intro/phases, level-ups, uniques, shrine rewards.
 - Melee enemies follow a room-local BFS flow field; `move()` nudges toward tile centres so corners don't snag; autopilot paths in combat when closing distance; friendly hits use swept segments.
+
+## Strike follows the weapon (`sim/strike.ts`, `render/strikeFx.ts`)
+- Four shapes: Spin (axe, shuriken, dagger: all around the hero), Pierce (bow, spear: a long line), Blast (scattergun, blaster: a wide cone), Burst (wand, boltcaster, orb: goes off on the target). It aims itself at an Exposed boss in reach, else the nearest enemy; nobody in reach = no charge spent.
+- Damage = `strikeDamageMult` (4.5) shot intervals of the weapon's *steady* output (`strikePower`, from `weaponScore`), so it is worth about the same with every family. It used to be 4x one volley: a spear Strike was worth 11 intervals, a blaster's 1. `strike<Shape>Dmg` evens out shapes that hit fewer enemies (pressed the moment it lights up, each shape hits 1.3-1.6).
+- Elements: fire burns, venom poisons longer, frost slows 5 s instead of 2, arcane drags enemies onto the target (instead of the class knockback), storm jumps to enemies the hit missed. They land before the damage, so a Strike kill also shatters/ignites/spreads spores. Steel has no extra (it strikes gold).
+- Unchanged: 30 s charge, class knockback and Puncheur shards, first Strike on an Exposed boss +1.5 s, Magma Slam (now really +45/75% by rank; it was a flat +60%).
+- Rides that never Strike are bit-identical to before; 96 action-bot rides (3 classes, 40 min) land on the same average floor (18.78 vs 18.79 summed).
 
 ## Balance (autopilot, FTP 200, z2)
 - Fresh hero: ~9-11 floors/hour, rare deaths (enemyDamageScale 1.3). With auto-invest over 6 hourly runs: floor 11 -> 13 -> 15 -> 19 -> 24 -> 26. ~2-4 uniques/hour.
@@ -42,7 +49,7 @@ Turning Tide); a rider who answers ambushes/spin-ups/Exposed windows and uses ac
   racing Turning Tide. Sprinting in Exposed windows does x2 (`bossSprintDamageMult`).
 - The autopilot steps in on an Exposed boss while Strike is ready so the rider's Strike lands.
 - Camp: Might +10%/level, Vitality +12%/level, both from 300 coins (x1.3).
-- `actionBot` (headless only): Strike on Exposed boss or 3+ enemies, Ward on late windups or low HP in a crowd,
+- `actionBot` (headless only): Strike on Exposed boss or when it would hit 3+ enemies (2+ for a Pierce line), Ward on late windups or low HP in a crowd,
   Rally on called spin-ups, potion under 50% HP.
 - Sprinting pays on its own (no buttons): a sprint heals 25% max HP (Second breath, `sprintHealFrac`), cuts damage
   taken 50% while sprinting (`sprintGuard`), makes the hero Fired Up for 30 s (x1.4 damage, `sprintFiredUpS/Dmg`),

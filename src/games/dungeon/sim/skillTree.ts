@@ -105,7 +105,7 @@ export const SKILL_TREES: Record<ArchetypeId, readonly SkillBranchDef[]> = {
         { id: 'g_c_t1', branchId: 'crucible', tier: 1, maxRank: 3, name: 'Ember Strike', short: 'Hits Burn 30/60/90% over 3s', detail: 'Attacks ignite enemies for 30% / 60% / 90% weapon damage over 3s.', cycling: 'Steady burn ticks across long climbs.' },
         { id: 'g_c_t2', branchId: 'crucible', tier: 2, maxRank: 3, name: 'Cinder Wake', short: 'Rally & Strike scorch + slow', detail: 'Strike & Rally sear nearby foes with heavy Burn (damage & radius grow per rank).', cycling: 'Controls packs during steep ambushes.' },
         { id: 'g_c_t3a', branchId: 'crucible', tier: 3, fork: 'A', pair: 'g_c_t3b', maxRank: 2, name: 'Pyre Detonation', short: 'Burning deaths explode (140/220%)', detail: 'Burning enemies explode on death for 140% / 220% fire AoE and spread Burn.', cycling: 'Chain-reacts ambush rooms.' },
-        { id: 'g_c_t3b', branchId: 'crucible', tier: 3, fork: 'B', pair: 'g_c_t3a', maxRank: 2, name: 'Magma Slam', short: 'Strike +45/75% wider + Boss burn', detail: 'Strike radius +45% / +75% and slams molten shockwaves dealing bonus Boss burn.', cycling: 'Heavy stationary Boss DPS.' },
+        { id: 'g_c_t3b', branchId: 'crucible', tier: 3, fork: 'B', pair: 'g_c_t3a', maxRank: 2, name: 'Magma Slam', short: 'Strike +45/75% wider + Boss burn', detail: 'Strike spreads 45% / 75% wider and slams molten shockwaves dealing bonus Boss burn.', cycling: 'Heavy stationary Boss DPS.' },
         { id: 'g_c_t4', branchId: 'crucible', tier: 4, maxRank: 1, name: 'Volcanic Ascent', short: 'Z3+ climb -> Caldera Aura Eruption', detail: 'CAPSTONE: While climbing (Z3+ or Ambush/Boss), radiate a Caldera Aura that erupts every 2.5s.', cycling: 'Rewards grinding Z3-Z4 climbs.' },
       ],
     },
@@ -347,6 +347,8 @@ export interface TreeMods {
   cinderWake: boolean;
   pyreDetonation: boolean;
   magmaSlam: boolean;
+  /** Strike size bonus (x), grows with Magma Slam's rank. */
+  strikeWiden: number;
   volcanicAscent: boolean;
   crushingDmgAdd: number;
   guardBreakerMult: number;
@@ -420,7 +422,7 @@ export function computeTreeMods(archId: ArchetypeId, ranks: SkillRanks, ctx: Tre
   const g_ember = effRank('g_c_t1');
   const g_cinder = effRank('g_c_t2') > 0;
   const g_pyre = effRank('g_c_t3a') > 0;
-  const g_magma = effRank('g_c_t3b') > 0;
+  const g_magma = effRank('g_c_t3b');
   const g_volc = effRank('g_c_t4') > 0;
 
   const g_heavy = effRank('g_r_t1');
@@ -481,7 +483,8 @@ export function computeTreeMods(archId: ArchetypeId, ranks: SkillRanks, ctx: Tre
     emberBurnPct: 0.3 * g_ember,
     cinderWake: g_cinder,
     pyreDetonation: g_pyre,
-    magmaSlam: g_magma,
+    magmaSlam: g_magma > 0,
+    strikeWiden: g_magma >= 2 ? 1.75 : g_magma === 1 ? 1.45 : 1,
     volcanicAscent: g_volc && (z3Plus || ctx.climbing),
     crushingDmgAdd: torqueActive ? 0.18 * g_heavy : 0,
     guardBreakerMult: 1 + 0.3 * g_guard,

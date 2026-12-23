@@ -1,6 +1,7 @@
 // Pure loot comparison & stat-delta presentation for Purgatour's timed Loot Choice prompt.
 import { UNIQUES, weaponScore, type Element, type Gear, type Rarity, type Slot, type UniqueFx, type Weapon, type WeaponStyle } from './loot';
 import { ARCHETYPES, type ArchetypeId } from './archetypes';
+import { STRIKE_NAMES, STRIKE_SHAPE } from './strike';
 
 export interface StatDelta {
   text: string;
@@ -40,6 +41,8 @@ export function describeWeaponDelta(next: Weapon, cur: Weapon): StatDelta[] {
   if (dp !== 0) out.push({ text: `PWR ${dp > 0 ? '+' : ''}${dp}%`, tone: dp > 0 ? 'good' : 'bad' });
   else out.push({ text: 'PWR EVEN', tone: 'neutral' });
 
+  // The weapon decides what Strike does, so a swap that changes it says so.
+  if (STRIKE_SHAPE[next.base] !== STRIKE_SHAPE[cur.base]) out.push({ text: `STRIKE ${STRIKE_NAMES[STRIKE_SHAPE[next.base]].toUpperCase()}`, tone: 'neutral' });
   if (next.element !== cur.element) {
     out.push({ text: `${cap(cur.element)}->${cap(next.element)}`, tone: next.element === 'normal' ? 'neutral' : 'good' });
   }

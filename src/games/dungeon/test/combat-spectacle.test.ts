@@ -100,7 +100,7 @@ describe('Ward Parry counter-bolts & archetype-flavored Strike (sim)', () => {
     expect(sawShockwave).toBe(true);
   });
 
-  it('fires Puncheur piercing Strike shards and emits archetype-colored Strike rings', () => {
+  it('fires Puncheur piercing Strike shards and rings the hero in the archetype color', () => {
     const pad = new PadInput();
     const s = createGameSession({
       game: module, profile: testProfile(), input: pad, fake: { script: 'z2' },
@@ -117,7 +117,7 @@ describe('Ward Parry counter-bolts & archetype-flavored Strike (sim)', () => {
         s.step(1);
         const cur = s.sim.snapshot() as DungeonSnapshot;
         const stColor = ARCHETYPE_STRIKE[cur.archetype.id].color;
-        expect(cur.fx.some((f) => f.kind === 'boom' && f.color === stColor)).toBe(true);
+        expect(cur.fx.some((f) => f.kind === 'strike' && f.accent === stColor)).toBe(true);
         expect(cur.bullets.length).toBeGreaterThanOrEqual(beforeBullets + 4);
         struck = true;
       } else {

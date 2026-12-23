@@ -1,7 +1,7 @@
 import type { Button, ControllerRawState, InputState, ProfileSettings, Seconds, SystemAction } from '../contracts';
 import { ScriptedInput } from './scripted';
 import {
-  KEY_BUTTONS, KEY_PADDLES, KEY_SYSTEM, PAD_BUTTONS, COMBO_HOLD_MS, SHIFTERS, applyDeadzone, applyExpo,
+  KEY_BUTTONS, KEY_PADDLES, KEY_SYSTEM, PAD_BUTTONS, COMBO_HOLD_MS, POWER_BUTTONS, POWER_TAP_MS, SHIFTERS, applyDeadzone, applyExpo,
 } from './mapping';
 
 type Src = InputState['source'];
@@ -38,6 +38,7 @@ export class InputHub {
   private pendingPressed = new Set<Button>(); private pendingReleased = new Set<Button>();
   private now: () => number;
   private comboStart = -1; private comboFired = false; private comboEnded = false;
+  private powerStart = -1; private powerIgnore = false;
   private source: Src = 'keyboard';
   private idleS = 0;
   private cur: InputState = { held: EMPTY, pressed: EMPTY, released: EMPTY, paddleL: 0, paddleR: 0, paddleIdleS: 0, source: 'keyboard' };
@@ -81,6 +82,8 @@ export class InputHub {
     this.source = 'ride';
     this.recompute();
   }
+  /** The Ride just (re)connected: a power button still held from waking it is not a menu press. */
+  controllerConnected(): void { this.powerIgnore = true; }
 
   // ----- tick -----
   beginTick(dt: Seconds): void {
@@ -91,7 +94,7 @@ export class InputHub {
     const hide = this.debugOpen;
     const combo = this.comboStart >= 0 || this.comboEnded;
     if (this.comboStart < 0) this.comboEnded = false;
-    const hidden = (b: Button) => (hide && SHIFTERS.has(b)) || (combo && (b === 'powerUpL' || b === 'powerUpR'));
+    const hidden = (b: Button) => (hide && SHIFTERS.has(b)) || (combo && (b === 'powerUpL' || b === 'powerUpR')) || POWER_BUTTONS.has(b);
     const pressed = new Set<Button>(); const released = new Set<Button>(); const held = new Set<Button>();
     for (const b of this.pendingPressed) if (!hidden(b)) pressed.add(b);
     for (const b of this.pendingReleased) if (!hidden(b)) released.add(b);
@@ -147,7 +150,15 @@ export class InputHub {
     for (const b of next) if (!this.merged.has(b)) this.pendingPressed.add(b);
     for (const b of this.merged) if (!next.has(b)) this.pendingReleased.add(b);
     this.merged = next;
-    this.checkCombo();
+    this.checkCombo(); this.checkPower();
+  }
+
+  /** The Ride's light-up power buttons: a short press of either opens/closes the menu. Holding one (it switches the Ride off) does nothing. */
+  private checkPower(): void {
+    const held = [...POWER_BUTTONS].some((b) => this.merged.has(b));
+    if (held) { if (this.powerStart < 0) this.powerStart = this.now(); return; }
+    if (this.powerStart >= 0 && !this.powerIgnore && this.now() - this.powerStart < POWER_TAP_MS) this.fire('pause');
+    this.powerStart = -1; this.powerIgnore = false;
   }
 
   /** powerUpL+powerUpR: tap -> pause, hold >= 1 s -> toggleDebug (never both). */

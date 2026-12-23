@@ -277,7 +277,10 @@ export function controllerSetup() {
   };
 }
 
+let controllerSides = 0;
 function updateControllers(group: RideControllerGroup) {
+  if (group.count > controllerSides) input.controllerConnected(); // the press that woke a side isn't a menu press
+  controllerSides = group.count;
   if (devices.controller !== group) return;
   const { firmware, battery, warning } = group.status;
   controllerInfo = { firmware, battery, warning };

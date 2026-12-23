@@ -157,6 +157,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
 - **Short-effort rule (zone targets):** HR lags 30–60 s, so any zone requirement shorter than ~2 min (sprints, surges, storms, shrines, golden hamsters) is judged on `min(5, powerZone)`, and the game marks its `GameHud.targetZone` with `source: 'power'`. The shell HUD then shows the power scale and the floor watts for that target. Long holds (Z2 grinds) keep using `effortZone`, which follows the profile's zone source.
 - **Cadence targets:** a game can set `GameHud.targetCadence` (`{ min, max?, label? }`, rpm on `cadence3s`). The HUD shows an rpm readout with an in-band/low/high chip. Use these for drills that ask for leg speed rather than watts (e.g. "spin 95+ rpm in an easy gear").
 - **System input combos** (input layer; they are *not* passed to games):
+  - Either light-up on/off button pressed briefly (< 1 s) → `pause` (opens and closes the menu); a longer hold does nothing
   - Both powerUp buttons tapped together → `pause`
   - Both powerUp buttons held for 1 s → `toggleDebug`
   - Keyboard: `Esc` → pause, `` ` `` → toggleDebug, `0` → panic

@@ -23,6 +23,10 @@ export const PAD_BUTTONS: Record<number, Button> = {
 /** Both powerUp buttons: tapped (<1 s) -> pause, held >= 1 s -> toggleDebug. Not passed to games. */
 export const COMBO_HOLD_MS = 1000;
 
+/** The Ride's light-up on/off buttons: a press shorter than POWER_TAP_MS -> pause (menu). Not passed to games. */
+export const POWER_BUTTONS: ReadonlySet<Button> = new Set<Button>(['onOffL', 'onOffR']);
+export const POWER_TAP_MS = 1000;
+
 export const SHIFTERS: ReadonlySet<Button> = new Set<Button>(['shiftUpL', 'shiftDnL', 'shiftUpR', 'shiftDnR']);
 
 /** Deadzone then rescale: raw -100..100 -> -1..1, 0 inside the deadzone. */

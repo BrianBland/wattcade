@@ -75,6 +75,29 @@ describe('system combos & debug', () => {
     h.beginTick(0.03); expect(h.state().pressed.has('powerUpL')).toBe(true); expect(h.state().pressed.has('shiftDnR')).toBe(true);
     h.setControllerState(raw([])); expect(got).toEqual([]);
   });
+  it('either light-up power button tapped -> pause, hidden from games', () => {
+    for (const b of ['onOffL', 'onOffR'] as const) {
+      const { h, got, adv } = mk();
+      h.setControllerState(raw([b])); adv(200); h.beginTick(0.03);
+      expect(h.state().pressed.has(b)).toBe(false); expect(h.state().held.has(b)).toBe(false); expect(got).toEqual([]);
+      h.setControllerState(raw([])); expect(got).toEqual(['pause']);
+      h.setControllerState(raw([b])); adv(80); h.setControllerState(raw([])); expect(got).toEqual(['pause', 'pause']);
+    }
+  });
+  it('both power buttons together count once; a long hold does nothing', () => {
+    const { h, got, adv } = mk();
+    h.setControllerState(raw(['onOffL'])); adv(50); h.setControllerState(raw(['onOffL', 'onOffR'])); adv(100);
+    h.setControllerState(raw(['onOffR'])); adv(50); h.setControllerState(raw([])); expect(got).toEqual(['pause']);
+    h.setControllerState(raw(['onOffL'])); adv(1200); h.setControllerState(raw([])); expect(got).toEqual(['pause']);
+  });
+  it('the press that woke the Ride is ignored, the next one is not', () => {
+    const { h, got, adv } = mk();
+    h.controllerConnected();
+    h.setControllerState(raw(['onOffL'])); adv(100); h.setControllerState(raw([])); expect(got).toEqual([]);
+    h.setControllerState(raw(['onOffL'])); adv(100); h.setControllerState(raw([])); expect(got).toEqual(['pause']);
+    h.controllerConnected(); h.setControllerState(raw([])); // released before it connected
+    h.setControllerState(raw(['onOffR'])); adv(100); h.setControllerState(raw([])); expect(got).toEqual(['pause', 'pause']);
+  });
   it('debugOpen: left shifters difficulty, right shifters timeScale, hidden', () => {
     const h = new InputHub(); const got: Array<[string, number]> = [];
     h.onDebugAdjust((k, d) => got.push([k, d]));

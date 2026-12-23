@@ -18,6 +18,7 @@ import { GameIntro, IntroHelp } from '../game/GameIntro';
 import { endingStep, MAX_RECAP_S } from '../game/ending';
 import { adoptWarm, disposeWarm, takeWarmGame } from '../game/prewarm';
 import { rememberInsets } from '../game/gameInsets';
+import { activeChrome, barOptional, loadPowerBar, savePowerBar, topRightTaken } from '../hud/barPref';
 import { achievementToast, toast } from '../components/Toasts';
 import { Coach, type CoachShow } from '../coach/coach';
 import { duckAmbient, play, unlockAudio } from '../../audio/sfx';
@@ -59,7 +60,10 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const [versions, setVersions] = useState(false);
   const [liveHost, setLiveHost] = useState<LiveHost | null>(null);
   const [pauseFocus, setPauseFocus] = useState(0);
-  const tail = pauseTailStart(!!onTips); // Controls' focus index: Help/History/Versions return focus to their own button
+  // games that draw their own HUD run without the shell's bar, unless the rider brought it back in Pause
+  const [bar, setBar] = useState(() => loadPowerBar(game.id));
+  const chrome = activeChrome(game, bar), noBar = chrome?.hud === 'mark', noBarRef = useRef(noBar); noBarRef.current = noBar;
+  const tail = pauseTailStart(!!onTips, barOptional(game)); // Controls' focus index: Help/History/Versions return focus to their own button
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   // The overworld's last frame stays up while the game loads; the "Preparing" card only appears if loading is slow.
@@ -108,7 +112,8 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     debugActions.panic(false); session.mixer?.rampIn();
     void music.current?.engine.start(0).catch((e) => toast(`Music: ${e instanceof Error ? e.message : e}`));
     setPhase('play');
-    toast(shownControls.current ? 'Tap Menu for ride options' : 'Controls and ride options: tap Menu');
+    const menu = noBarRef.current ? '❚❚' : 'Menu';
+    toast(shownControls.current ? `Tap ${menu} for ride options` : `Controls and ride options: tap ${menu}`);
   };
   /** Leaving the controls card: a game still showing its own pre-game menu (variant / loadout) is run through it before GO. */
   const startFromCard = () => {
@@ -135,7 +140,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
     const warmJob = takeWarmGame(game.id, profile.id);
     let raf = 0, disposed = false, ro: ResizeObserver | null = null, renderer: GameRenderer | null = null, warmHost: HTMLElement | null = null;
     const readInsets = (): Insets => readHudInsets(mount.current, probe.current);
-    const remember = (i: Insets) => { const el = mount.current; if (el) rememberInsets(game.id, el.clientWidth, el.clientHeight, hasConnectedController(), i); return i; };
+    const remember = (i: Insets) => { const el = mount.current; if (el) rememberInsets(game.id, el.clientWidth, el.clientHeight, hasConnectedController(), i, noBarRef.current); return i; };
     const hudLayout = () => { if (!disposed) renderer?.setInsets?.(remember(readInsets())); };
     window.addEventListener(HUD_LAYOUT_EVENT, hudLayout);
     const detachKeys = input.attachKeyboard(window);
@@ -327,7 +332,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
   const liveHud = session?.sim.hud?.() ?? {};
   const hud = { ...liveHud, controls: playControls(liveHud) }; // the card and help teach gameplay, also while a game menu is open
   return (
-    <div class="game-host">
+    <div class={`game-host${noBar ? ' no-bar' : ''}`}>
       {frame && <div ref={backdrop} style={{ position: 'absolute', inset: 0, zIndex: 1, pointerEvents: 'none', transition: 'opacity 700ms ease-out', opacity: loading ? 1 : 0 }}
         onTransitionEnd={() => backdrop.current?.remove()} />}
       <div class="mount" ref={mount} />
@@ -340,7 +345,7 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
         </UiMessage> : <UiPanel><MediaTimingStats timings={media?.timings} /></UiPanel>}
       </div>}
       {error && <div class="game-loading chrome-ui"><UiMessage title="Could not start the ride" tone="error" action={<Btn onClick={()=>leave(onAbandon)}>Back</Btn>}>{error}</UiMessage></div>}
-      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null} chrome={game.chrome}
+      {session && <HudLayer session={session} profile={profile} paused={paused || loading || phase === 'intro' || phase === 'ending'} layout={layout} fake={isFake()} coach={phase === 'play' ? coachShow : null} chrome={chrome} gameId={game.id}
         onControls={() => { if (canPause(phaseRef.current)) { setPause(true); setHelp(true); } }} />}
       {session && !loading && !error && phase === 'intro' && (
         <GameIntro game={game} hud={hud} profile={profile} fake={isFake()} scrollRef={introScroll} mode="pre" count={null}
@@ -350,11 +355,12 @@ export function GameHost({ game, profile, media, onQuit, onAbandon, onRestart, o
       {paused && help && session && <IntroHelp game={game} hud={hud} profile={profile} fake={isFake()} onClose={() => setHelp(false)} />}
       {paused && history && <PauseHistory ftp={profile.ftp} onClose={() => setHistory(false)} />}
       {paused && versions && liveHost && <LiveVersions host={liveHost} onClose={() => setVersions(false)} />}
-      <LiveChip host={liveHost} hidden={loading || phase === 'intro' || phase === 'ending' || paused} />
+      <LiveChip host={liveHost} hidden={loading || phase === 'intro' || phase === 'ending' || paused} below={topRightTaken(chrome)} />
       {paused && !help && !history && !versions && (
         <PauseMenu tuning={session?.tuning} fake={isFake()} onVersions={liveHost ? () => { setPauseFocus(tail + 3); setVersions(true); } : undefined} onHistory={() => { setPauseFocus(tail + 1); setHistory(true); }} layout={layout} onLayout={(v) => { setLayout(v); saveHudLayout(v); }}
           onResume={() => setPause(false)} onHelp={() => { setPauseFocus(tail); setHelp(true); }} initial={pauseFocus} onRestart={onRestart}
-          tips={profile.settings?.tips ?? 'on'} onTips={onTips}
+          tips={profile.settings?.tips ?? 'on'} onTips={onTips} rideS={session?.ctx.bike().activeSeconds ?? 0}
+          bar={bar} onBar={barOptional(game) ? (v) => { setBar(v); savePowerBar(game.id, v); } : undefined}
           extensions={session?.sim.menuActions?.() ?? []} onExtension={(action) => { session?.sim.receive?.(action); setPause(false); }}
           {...(phase === 'menu' || (session?.sim.inMenu?.() && (session.ctx.bike().activeSeconds ?? 0) <= 0)
             ? { quitLabel: 'Exit game', onQuit: () => leave(onAbandon) }

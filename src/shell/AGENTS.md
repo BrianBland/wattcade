@@ -10,6 +10,8 @@ Follow root `AGENTS.md` and `src/shell/NOTES.md`. This guide covers recurring pi
 - **Preserve compact `.textContent` contracts:** HUD tests (`ZoneWidget.test.tsx`, `HudLayer.test.tsx`, `compactGames.test.ts`) assert exact compact text (e.g., `'90–100'` when cadence is on-target). Add decorative icons as inline `aria-hidden="true"` SVGs rather than injecting extra characters into text nodes.
 - **Insets & responsive widths:** Verify both phone portrait/compact (`<=700px`) and desktop/iPad landscape layouts, and keep `src/games/insets.test.ts` + `src/shell/hud/` tests green after any HUD height or geometry change.
 
+- **Games without the bar (`chrome: { hud: 'mark' }`):** drop a game's bar only once its own art shows the live value against the target in both grade and ERG. Read the chrome through `activeChrome` (`hud/barPref.ts`), never `game.chrome`: riders can bring the bar back in Pause.
+
 ## Interface & Responsiveness
 - **Hick & Fitts while pedaling:** one main action per decision, few choices per screen (progressive disclosure for the rest), ≥ 44×44 CSS px touch targets and bigger for anything tapped mid-ride.
 - **Every screen is controller-navigable:** a visible focus state on every focusable item (`docs/UI_STYLE_GUIDE.md`), D-pad order matching visual order, and the same button meaning the same thing on every screen (recognition over recall: show the glyph).

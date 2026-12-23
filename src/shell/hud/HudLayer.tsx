@@ -6,7 +6,7 @@ import '../game/controls.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { BikeState, GameChrome, GameHud, Profile, TrainerCommand } from '../../contracts';
 import type { SessionLike } from '../types';
-import { hasConnectedController, input } from '../services';
+import { getDeviceStatus, hasConnectedController, input } from '../services';
 import { useMenuNav } from '../useMenuNav';
 import { ControlLegend, NavigationLegend } from './ControlLegend';
 import { ActionIndicators, actionIndicators } from './ActionIndicators';
@@ -17,6 +17,8 @@ import { RideHistory, ZoneWidget, type ZoneView } from './ZoneWidget';
 import { FakeBikeHelp } from './FakeBikeHelp';
 import { History, boundsFor, effectiveSource, zonePosition, type Bar } from './zoneMath';
 import { HUD_LAYOUT_EVENT } from './insets';
+import { MarkHud } from './MarkHud';
+import { lostDevice, type Seen } from './lostDevice';
 import '../coach/coach.css';
 import type { CoachShow } from '../coach/coach';
 import { coachCaption, coachCss } from '../coach/hudCue';
@@ -42,7 +44,7 @@ function useCompactInstruments() {
   return compact;
 }
 
-interface Frame { bike: BikeState; hud: GameHud; connected: boolean; command?: TrainerCommand | null; held: ReadonlySet<any>; paddles: [number, number]; view: ZoneView; bars: Bar[] }
+interface Frame { bike: BikeState; hud: GameHud; connected: boolean; menu: boolean; command?: TrainerCommand | null; held: ReadonlySet<any>; paddles: [number, number]; view: ZoneView; bars: Bar[] }
 /** One ride history across lobby -> game -> lobby, independent of chart visibility. */
 const rideHistory = new History();
 function readFrame(session: SessionLike, profile: Profile): Frame {
@@ -50,7 +52,7 @@ function readFrame(session: SessionLike, profile: Profile): Frame {
   const source = effectiveSource(profile.settings.zoneSource, bike.hr5s, hud.targetZone);
   const frac = source === 'hr' ? (bike.hr5s ?? 0) / profile.maxHr : bike.ftpFraction;
   const st = input.state();
-  return { bike, hud, connected: hasConnectedController(), command: session.mixer?.command, held: st.held, paddles: [st.paddleL, st.paddleR], view: { pos: zonePosition(frac, boundsFor(source)), source }, bars: rideHistory.bars.slice() };
+  return { bike, hud, connected: hasConnectedController(), menu: !!session.sim.inMenu?.(), command: session.mixer?.command, held: st.held, paddles: [st.paddleL, st.paddleR], view: { pos: zonePosition(frac, boundsFor(source)), source }, bars: rideHistory.bars.slice() };
 }
 
 /** Controller-accessible history, opened from the pause menu without adding a gameplay binding. */
@@ -62,11 +64,23 @@ export function PauseHistory({ ftp, onClose }: { ftp: number; onClose(): void })
   </section></div>;
 }
 
+/** The message for a trainer or heart rate monitor that dropped out since this HUD appeared, or ''. */
+function useLostDevice(): string {
+  const seen = useRef<Seen>({}), [text, setText] = useState('');
+  useEffect(() => {
+    const check = () => setText(lostDevice(getDeviceStatus(), seen.current, Date.now())); check();
+    const id = setInterval(check, 500); return () => clearInterval(id);
+  }, []);
+  return text;
+}
+
 /** One instrument bar; controller statuses or floating touch controls above it. */
-export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null, chrome }: {
+export function HudLayer({ session, profile, paused, layout, fake, menu, onControls, showNavigationLegend = true, coach = null, chrome, gameId = '' }: {
   fake?: boolean; session: SessionLike; profile: Profile; paused: boolean; layout?: HudLayout;
-  /** The game's chrome opt-in: 'minimal' swaps the instrument bar for one themed corner Menu button. */
+  /** The game's chrome opt-in: 'mark' and 'minimal' swap the instrument bar for a pause mark or one themed Menu button. */
   chrome?: GameChrome;
+  /** Remembers per game which touch hints have been learned. */
+  gameId?: string;
   /** The Coach's active cue (GameHost): pulses its control or the zone rail, and shows its caption when it has earned words. */
   coach?: CoachShow | null;
   onControls?: () => void;
@@ -76,8 +90,9 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
 }) {
   const [f, setF] = useState<Frame>(() => readFrame(session, profile));
   const controller = resolveHudLayout(layout ?? loadHudLayout(), f.connected) === 'controller';
+  const mark = chrome?.hud === 'mark' ? chrome : null, minimal = chrome?.hud === 'minimal' ? chrome : null, noBar = !!(mark || minimal);
   const navigationLegend = showNavigationLegend && controller && !!f.hud.persistentLegend && !paused;
-  const statusCount = controller && !paused && !navigationLegend ? actionIndicators(f.hud.controls ?? []).length : 0;
+  const statusCount = controller && !paused && !navigationLegend && !mark ? actionIndicators(f.hud.controls ?? []).length : 0;
   const compact = useCompactInstruments();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsButton = useRef<HTMLButtonElement>(null), tools = useRef<HTMLElement>(null);
@@ -88,11 +103,11 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
   const dismiss = useRef<ReturnType<typeof setTimeout> | null>(null);
   const close = () => { setPanel(null); setPinned(false); setToolsOpen(false); };
   const last = useRef(performance.now());
-  const minimal = chrome?.hud === 'minimal';
+  const markGears = !!mark && !controller && !!f.hud.gears && !paused && !f.menu; // the touch gear keys take a corner
   // Measure instruments and floating actions separately; optional peeks never reserve space.
-  // Minimal chrome has no bar: only floating controls (sitting on the bottom edge) reserve anything.
+  // Without the bar only floating controls (sitting on the bottom edge) reserve anything.
   useLayoutEffect(() => {
-    const el = root.current; if (!el && !minimal) return;
+    const el = root.current; if (!el && !noBar) return;
     const measure = () => {
       const floatHeight = floating.current ? Math.ceil(floating.current.getBoundingClientRect().height) + 8 : 0;
       const height = `${el ? Math.ceil(el.getBoundingClientRect().height) : floatHeight}px`;
@@ -102,7 +117,7 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
     };
     const observer = new ResizeObserver(measure); if (el) observer.observe(el); if (floating.current) observer.observe(floating.current); measure();
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--hud-content-h'); document.documentElement.style.removeProperty('--hud-floating-h'); window.dispatchEvent(new Event(HUD_LAYOUT_EVENT)); };
-  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join(), minimal]);
+  }, [controller, statusCount, navigationLegend, paused, compact, f.hud.touchControls?.join(), noBar, markGears]);
   useLayoutEffect(() => {
     last.current = performance.now();
     const id = setInterval(() => {
@@ -156,17 +171,19 @@ export function HudLayer({ session, profile, paused, layout, fake, menu, onContr
       {selected.map(b => <PadKey key={b.id} b={{ ...b, label: b.label ?? cluster.label }} held={f.held} send={send} disabled={paused} block compact />)}
     </div>;
   };
-  const showTouch = !controller && (f.hud.touchControls === undefined || f.hud.touchControls.length > 0);
+  const showTouch = !mark && !controller && (f.hud.touchControls === undefined || f.hud.touchControls.length > 0);
   const gearControls = !controller && gears && gearShift?.buttons.slice().reverse().map(b => <PadKey key={b.id} b={{ ...b, label: b.glyph === '+' ? 'Gear up' : 'Gear down' }} held={f.held} send={send} disabled={paused} merged />);
   const cue = paused ? null : coach, cueCss = coachCss(cue), caption = coachCaption(cue);
   const openMenu = () => { close(); (mb?.onClick ?? (() => input.system('pause')))(); };
-  const gm = chrome?.menu;
-  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${minimal ? ' is-minimal' : ''}`}>
+  const gm = minimal?.menu, lost = useLostDevice();
+  return <div class={`ride-hud${controller ? ' is-controller' : ' is-touch'}${compact ? ' compact-instruments' : ''}${minimal ? ' is-minimal' : ''}${mark ? ' is-mark' : ''}`}>
     {cueCss && <style>{cueCss}</style>}
-    {caption && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
+    {lost && <div class="coach-caption device-lost" role="status" aria-live="polite"><span>{lost}</span></div>}
+    {caption && !lost && <div class="coach-caption" role="status" aria-live="polite" style={{ '--coach-color': cue?.cue.show?.tint ?? caption.glyph?.color }}>
       {caption.glyph && <b style={{ '--glyph-color': caption.glyph.color }} aria-hidden="true">{caption.glyph.glyph}</b>}<span>{caption.text}</span>
     </div>}
-    {minimal ? <button type="button" class={`game-corner-menu corner-${gm?.corner ?? 'top-right'}`} aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'}
+    {mark ? <MarkHud gameId={gameId} chrome={mark} touch={!controller} gears={!!f.hud.gears} gear={f.bike.gear} playing={!paused && !f.menu} onPause={openMenu} label={mb?.label} />
+    : minimal ? <button type="button" class={`game-corner-menu corner-${gm?.corner ?? 'top-right'}`} aria-label={mb?.label ?? 'Open game menu'} title={mb?.label ?? 'Open game menu'}
       style={{ '--gm-bg': gm?.background, '--gm-fg': gm?.color, '--gm-ink': gm?.ink, '--gm-font': gm?.font, '--gm-skew': gm?.skewDeg !== undefined ? `${gm.skewDeg}deg` : undefined, '--gm-radius': gm?.radius !== undefined ? `${gm.radius}px` : undefined }}
       onClick={openMenu}><ToolIcon kind="menu" /><span>{gm?.label ?? 'Menu'}</span></button> :
     <div ref={root} data-hud-occlusion class="hud hud-ribbon hud-status">

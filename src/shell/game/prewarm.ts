@@ -6,6 +6,7 @@ import { readHudInsets } from '../hud/insets';
 import { createGameSession, NullInput } from '../../core';
 import { hasConnectedController, input } from '../services';
 import { rememberedInsets } from './gameInsets';
+import { barOptional, loadPowerBar } from '../hud/barPref';
 
 export interface WarmGame {
   gameId: string; profileId: string;
@@ -49,7 +50,8 @@ export function prewarmGame(game: GameModule, profile: Profile, media?: { timeli
       // each step gets frames of its own, so the overworld keeps moving between them
       await nextFrame();
       // lay it out for the HUD it will have (what it had last time here, else the overworld's), so it needn't redo layout-sized work after the portal
-      const insets = rememberedInsets(game.id, host.clientWidth, host.clientHeight, hasConnectedController()) ?? lobbyInsets();
+      const noBar = barOptional(game) && !loadPowerBar(game.id);
+      const insets = rememberedInsets(game.id, host.clientWidth, host.clientHeight, hasConnectedController(), noBar) ?? (noBar ? { top: 0, right: 0, bottom: 0, left: 0 } : lobbyInsets());
       renderer.mount(host, { profile, send: (a) => { if (send) send(a); else if (queued.length < 200) queued.push(a); }, insets, musicFx: (fx) => fxOut?.(fx), hudControls: true });
       renderer.setInsets?.(insets);
       await nextFrame();

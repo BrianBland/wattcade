@@ -329,13 +329,34 @@ export interface GameModule {
 }
 
 /**
- * Shell chrome over a game. `hud: 'minimal'` is for a game whose own HUD guides every effort (target power and cadence
- * on screen): the shell drops its instrument bar (power, zone rail, cadence, time, gear, History/Controls tools) and
- * reserves no bottom inset for it, keeping one corner Menu button (pause) styled by `menu`, plus any floating touch
- * controls (`hud().touchControls`), controller statuses and Coach captions. The button is not an inset: keep its
- * corner (top-right by default, ~56 px square inside the safe area) clear of important foreground art.
+ * Shell chrome over a game. Without it the shell draws its full instrument bar.
+ *
+ * `hud: 'mark'` (new games: use this) is for a game whose own art shows every effort, live value next to target, in
+ * both grade and ERG. The shell draws one plain pause mark in the game's colour and slant, a gear readout for a moment
+ * after a shift, touch gear keys without a controller, and, with `sides`, steering by touching the sides of the screen.
+ * No bar, no touch button rows, no status chips: the game draws charges itself and takes taps on its own art, menus
+ * included. `insets.bottom` is only the device's safe area; `insets.occlusions` are the corner shapes to keep clear
+ * (`games/kit/hudCorner.ts`). Riders can bring the bar back in Pause, so keep `hud()` complete and honor the insets.
+ *
+ * `hud: 'minimal'` keeps one corner Menu button (pause) styled by `menu`, plus any floating touch controls
+ * (`hud().touchControls`), controller statuses and Coach captions, and reserves no bottom inset for a bar. The button
+ * is not an inset: keep its corner (top-right by default, ~56 px square inside the safe area) clear.
  */
-export interface GameChrome {
+export type GameChrome = {
+  hud: 'mark';
+  mark: {
+    /** CSS colors: the two bars, and the thin edge that keeps them readable over any background. */
+    color: string; edge: string;
+    /** Lean in degrees (negative leans right, like italics), corner radius in px, hard pixel edges. */
+    slantDeg?: number; radius?: number; pixel?: boolean;
+    /** CSS `font` shorthand for the gear readout. */
+    font?: string;
+    corner?: 'bottom-right' | 'top-right';
+  };
+  /** Without a controller, touching a side of the screen holds that side's button during play. With `edges` only the
+   *  outer strips steer (for a game whose middle takes drags). A faint chevron at each edge says so. */
+  sides?: { left: Button; right: Button; edges?: boolean };
+} | {
   hud: 'minimal';
   menu?: {
     /** CSS colors: button face, text/icon, and the ink used for its outline and drop shadow. */
@@ -347,7 +368,7 @@ export interface GameChrome {
     skewDeg?: number; radius?: number;
     corner?: 'top-right' | 'top-left';
   };
-}
+};
 
 // ===== Media (music/video; see SPEC §5.6) =====
 /** What a media source can do. Games list what they need in GameModule.requires.media. */

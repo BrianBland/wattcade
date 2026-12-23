@@ -32,7 +32,7 @@ const run = async (host: LiveHost, to: LiveVersion | null, skip = false) => {
 };
 
 /** Floating chip over the game: shows how many new versions of this game wait; opens the tray. */
-export function LiveChip({ host, hidden }: { host: LiveHost | null; hidden?: boolean }) {
+export function LiveChip({ host, hidden, below }: { host: LiveHost | null; hidden?: boolean; /** Sit under a pause or Menu button in the top right corner. */ below?: boolean }) {
   useHost(host);
   const [open, setOpen] = useState(false);
   if (!host || !live.isEnabled() || hidden) return null;
@@ -41,7 +41,7 @@ export function LiveChip({ host, hidden }: { host: LiveHost | null; hidden?: boo
   const appNews = shell.length > 0 && !live.shellDismissed;
   if (!pending.length && !appNews && !open) return null;
   const now = Date.now();
-  return <div class="live-anchor chrome-ui">
+  return <div class={`live-anchor chrome-ui${below ? ' below' : ''}`}>
     <div class="live-bar">
       <button class={`live-chip${pending.length ? ' has' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)} disabled={host.busy}>
         <span class="live-count">{host.busy ? '…' : pending.length}</span>{host.busy ? 'Applying' : pending.length === 1 ? 'update' : pending.length ? 'updates' : 'app update'}

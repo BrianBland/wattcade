@@ -140,3 +140,20 @@ it('leaves Tips out when the host gives no onTips', () => {
     expect(el.textContent).not.toContain('Tips');
   } finally { act(() => render(null, el)); }
 });
+
+it('offers the power bar only to games that can run without it, by controller and click, and shows the ride time', async () => {
+  const container = document.createElement('div'); document.body.append(container);
+  const onBar = vi.fn(), onHelp = vi.fn();
+  const show = (bar: boolean, optional = true) => act(async () => render(<PauseMenu layout="auto" onLayout={() => {}} onResume={() => {}} onQuit={() => {}} onHelp={onHelp} onRestart={() => {}} onExtension={() => {}}
+    onTips={() => {}} rideS={754} bar={bar} onBar={optional ? (v) => { onBar(v); void show(v); } : undefined} />, container));
+  const press = async (button: Button) => { await act(async () => deliverMenuPresses(new Set([button]))); };
+  try {
+    await show(false, false); expect(container.textContent).not.toContain('Power bar');
+    expect(container.querySelector('.pause-caption')!.textContent).toBe('Your ride will be here. 12:34 ridden so far.');
+    await show(false); expect(container.textContent).toContain('Power bar');
+    for (let i = 0; i < 5; i++) await press('down'); // Difficulty, layout, Sound, Tips, Power bar
+    await press('a'); expect(onBar).toHaveBeenLastCalledWith(true);
+    await press('left'); expect(onBar).toHaveBeenLastCalledWith(false);
+    await press('down'); await press('a'); expect(onHelp).toHaveBeenCalledOnce();
+  } finally { await act(async () => render(null, container)); container.remove(); }
+});

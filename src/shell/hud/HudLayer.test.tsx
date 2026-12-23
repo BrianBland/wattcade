@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BikeState, GameHud, Profile } from '../../contracts';
 import type { SessionLike } from '../types';
 import * as services from '../services';
@@ -178,4 +178,84 @@ it('minimal chrome swaps the instrument bar for one themed corner Menu button an
   act(() => render(<HudLayer session={make({ touchControls: ['a'], controls: [{ button: 'a', label: 'Start the show', shortLabel: 'Start show' }] })} profile={profile} paused={false} layout="touch" chrome={chrome} />, el));
   act(() => { vi.advanceTimersByTime(100); });
   expect(el.querySelectorAll('.floating-controls button')).toHaveLength(1);
+});
+
+describe("a game that draws its own HUD (chrome 'mark')", () => {
+  const chrome = { hud: 'mark' as const, mark: { color: '#fff', edge: '#2b3cff', slantDeg: -12 }, sides: { left: 'z' as const, right: 'a' as const } };
+  const hud: GameHud = { gears: true, touchControls: ['z', 'a'], controls: [{ button: 'z', label: 'Left' }, { button: 'a', label: 'Right', cooldown: { fill: 1, ready: true } }] };
+  let surface: HTMLElement, host: HTMLElement;
+  const pointer = (target: EventTarget, type: string, x: number, id = 1) => act(() => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: id, clientX: x, clientY: 500, button: 0 }); target.dispatchEvent(e); });
+  const held = () => { services.input.beginTick(.1); return [...services.input.state().held]; };
+  const show = (over: Partial<Parameters<typeof HudLayer>[0]> = {}, h = hud) => act(() => render(<HudLayer session={make(h)} profile={profile} paused={false} layout="touch" chrome={chrome} gameId="test" {...over} />, host));
+  beforeEach(() => {
+    localStorage.clear();
+    el.className = 'game-host'; el.innerHTML = '<div class="mount"><canvas></canvas><button>Shop</button></div><div class="layer"></div>';
+    surface = el.querySelector('.mount')!; host = el.querySelector('.layer')!;
+    vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1180, height: 820 } as DOMRect);
+  });
+  afterEach(() => { act(() => render(null, host)); services.input.beginTick(.1); bike.gear = 8; });
+
+  it('shows one pause mark and no bar, button rows or status chips', () => {
+    const system = vi.spyOn(services.input, 'system');
+    show();
+    expect(host.querySelector('.hud,.floating-controls,.game-corner-menu,.action-indicators')).toBeNull();
+    expect(document.documentElement.style.getPropertyValue('--hud-content-h')).toBe('0px');
+    act(() => host.querySelector<HTMLButtonElement>('.pause-mark')!.click());
+    expect(system).toHaveBeenCalledExactlyOnceWith('pause');
+    show({ layout: 'controller' });
+    expect(host.querySelector('.action-indicators')).toBeNull();
+    // the rider brought the bar back: the usual controls come with it
+    show({ chrome: undefined });
+    expect(host.querySelector('.hud.hud-ribbon')).not.toBeNull(); expect(host.querySelector('.pause-mark')).toBeNull();
+    expect(host.querySelector('.floating-controls')).not.toBeNull();
+  });
+
+  it('holds a side while it is touched, leaves the game its own buttons, and stops with a controller, a menu or pause', () => {
+    show();
+    const canvas = surface.querySelector('canvas')!;
+    pointer(canvas, 'pointerdown', 200, 1); expect(held()).toEqual(['z']);
+    pointer(canvas, 'pointerdown', 900, 2); expect(held().sort()).toEqual(['a', 'z']);
+    pointer(window, 'pointerup', 200, 1); expect(held()).toEqual(['a']);
+    pointer(window, 'pointercancel', 900, 2); expect(held()).toEqual([]);
+    pointer(surface.querySelector('button')!, 'pointerdown', 200, 3); expect(held()).toEqual([]);
+    pointer(canvas, 'pointerdown', 200, 4); show({ paused: true }); expect(held()).toEqual([]); // pausing lets go
+    for (const over of [{ paused: true }, { layout: 'controller' as const }]) { show(over); pointer(canvas, 'pointerdown', 200, 5); expect(held()).toEqual([]); }
+  });
+
+  it('fades each chevron for good once that side has been used a few times', () => {
+    show();
+    const off = () => [...host.querySelectorAll('.side-hint')].map((h) => h.classList.contains('off'));
+    expect(off()).toEqual([false, false]);
+    for (let i = 0; i < 4; i++) { pointer(surface.querySelector('canvas')!, 'pointerdown', 200); pointer(window, 'pointerup', 200); }
+    expect(off()).toEqual([true, false]);
+    act(() => render(null, host)); show();
+    expect(off()).toEqual([true, false]);
+    show({ chrome: { ...chrome, sides: { ...chrome.sides, edges: true } } }); // edges are the only way to steer: they stay
+    expect(off()).toEqual([false, false]);
+  });
+
+  it('gives touch riders gear keys in grade mode only, and controller riders the gear for a moment after a shift', () => {
+    show();
+    const up = host.querySelector<HTMLButtonElement>('[aria-label="Gear up"]')!;
+    pointer(up, 'pointerdown', 0, 7); expect(held()).toEqual(['shiftUpR']); pointer(up, 'pointerup', 0, 7); expect(held()).toEqual([]);
+    expect(host.querySelector('.gear-keys b')!.textContent).toBe('8');
+    show({}, { ...hud, gears: false }); act(() => { vi.advanceTimersByTime(100); });
+    expect(host.querySelector('.gear-keys')).toBeNull();
+    show({ layout: 'controller' }); act(() => { vi.advanceTimersByTime(100); });
+    expect(host.querySelector('.gear-keys,.gear-flash')).toBeNull(); // not for the gear the ride starts in
+    bike.gear = 9; act(() => { vi.advanceTimersByTime(100); });
+    expect(host.querySelector('.gear-flash')!.textContent).toBe('9');
+    act(() => { vi.advanceTimersByTime(1500); }); expect(host.querySelector('.gear-flash')).toBeNull();
+  });
+});
+
+it('says when the trainer drops out mid-ride, in every game, until it is back', () => {
+  const status = { trainer: { connected: true, busy: false }, hr: { connected: false }, controller: { connected: false } };
+  vi.spyOn(services, 'getDeviceStatus').mockReturnValue(status as never);
+  act(() => render(<HudLayer session={make({})} profile={profile} paused={false} layout="touch" />, el));
+  expect(el.querySelector('.device-lost')).toBeNull();
+  Object.assign(status.trainer, { connected: false, busy: true }); act(() => { vi.advanceTimersByTime(600); });
+  expect(el.querySelector('.device-lost')!.textContent).toBe('Trainer lost, reconnecting…');
+  status.trainer.connected = true; act(() => { vi.advanceTimersByTime(600); });
+  expect(el.querySelector('.device-lost')).toBeNull();
 });

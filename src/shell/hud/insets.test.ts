@@ -46,3 +46,12 @@ it('includes floating status/touch bounds in the conservative envelope but exclu
   bounds(host.children[1] as HTMLElement,0,0,0,0);
   expect(readHudInsets(surface,probe).bottom).toBe(59);
 });
+
+it('reserves nothing across the bottom without the bar, only the corners in use', () => {
+  const surface=document.createElement('div'),probe=document.createElement('div'),host=document.createElement('div');
+  host.className='ride-hud is-mark';host.innerHTML='<div class="mark-corner"><button data-hud-occlusion></button></div>';document.body.append(surface,probe,host);
+  Object.defineProperty(probe,'offsetHeight',{value:20,configurable:true});bounds(surface,0,0,1180,820);bounds(host.querySelector('button')!,1108,728,72,72);
+  expect(readHudInsets(surface,probe)).toEqual({top:0,right:0,left:0,bottom:20,occlusions:[{x:1108,y:728,w:72,h:72}]});
+  Object.defineProperty(probe,'offsetHeight',{value:0});
+  expect(readHudInsets(surface,probe)).toEqual({top:0,right:0,left:0,bottom:0,occlusions:[{x:1108,y:728,w:72,h:72}]});
+});

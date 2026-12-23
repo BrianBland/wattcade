@@ -1,0 +1,39 @@
+/* A game that draws its own HUD (GameModule.chrome 'mark'): the shell adds a pause mark and little else. */
+.game-host.no-bar { --hud-h: env(safe-area-inset-bottom, 0px); }
+.mark-corner {
+  position:absolute; z-index:22; display:flex; align-items:center; pointer-events:none; color:var(--mark-color);
+  user-select:none; -webkit-user-select:none; touch-action:none;
+}
+.mark-corner.corner-bottom-right { right:env(safe-area-inset-right, 0px); bottom:env(safe-area-inset-bottom, 0px); }
+.mark-corner.corner-top-right { right:env(safe-area-inset-right, 0px); top:env(safe-area-inset-top, 0px); }
+.mark-corner button { appearance:none; border:0; padding:0; margin:0; background:none; color:inherit; pointer-events:auto; cursor:pointer; touch-action:none; }
+.mark-corner button:focus-visible { outline:3px solid var(--ui-color-focus, #fff); outline-offset:-6px; }
+/* the tap area is 64 px however small the mark looks */
+.pause-mark { width:64px; height:64px; display:grid; place-items:center; }
+.pause-mark svg { width:27px; height:27px; overflow:visible; transform:skewX(var(--mark-slant)); filter:drop-shadow(0 1px 2px #0006); }
+.pause-mark rect { fill:var(--mark-color); stroke:var(--mark-edge); stroke-width:4; paint-order:stroke; stroke-linejoin:round; }
+.mark-corner.pixel .pause-mark rect { stroke-linejoin:miter; }
+.pause-mark:active svg { opacity:.7; }
+@media (min-width:900px) and (min-height:600px) { .pause-mark { width:72px; height:72px; } .pause-mark svg { width:31px; height:31px; } }
+
+.gear-flash,.gear-keys { font:var(--mark-font, 800 24px/1 system-ui); font-variant-numeric:tabular-nums; -webkit-text-stroke:4px var(--mark-edge); paint-order:stroke fill; }
+.gear-flash { min-width:48px; text-align:right; font-size:36px; animation:gear-flash 1.2s ease-out both; }
+@keyframes gear-flash { 0% { opacity:0; transform:scale(1.25); } 12% { opacity:1; transform:none; } 75% { opacity:1; } 100% { opacity:0; } }
+.gear-keys { display:flex; align-items:center; }
+.gear-keys b { font:inherit; min-width:32px; text-align:center; }
+.gear-keys button { width:48px; height:64px; font:800 30px/1 system-ui; -webkit-text-stroke:inherit; paint-order:inherit; }
+.gear-keys button:active { opacity:.7; }
+
+.side-hints { position:absolute; inset:0; z-index:20; pointer-events:none; }
+.side-hint { position:absolute; top:62%; width:24px; height:40px; opacity:.72; transition:opacity 1.2s ease-out; }
+.side-hint.left { left:calc(10px + env(safe-area-inset-left, 0px)); }
+.side-hint.right { right:calc(10px + env(safe-area-inset-right, 0px)); transform:scaleX(-1); }
+.side-hint.held { opacity:1; transition-duration:60ms; }
+.side-hint.off { opacity:0; }
+.side-hint svg { width:100%; height:100%; overflow:visible; fill:none; stroke:#fff; stroke-width:4.5; stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 0 2px #060a18) drop-shadow(0 1px 3px #060a18b0); }
+@media (prefers-reduced-motion: reduce) { .gear-flash { animation:none; } .side-hint { transition:none; } }
+[data-reduced-motion="true"] .gear-flash { animation:none; }
+[data-reduced-motion="true"] .side-hint { transition:none; }
+
+/* A device that dropped out mid-ride, in every game: same place as the Coach's captions. */
+.device-lost { --coach-color:#ffb020; }

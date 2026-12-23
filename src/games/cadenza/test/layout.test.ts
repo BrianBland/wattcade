@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cornerLift } from '../../kit/hudCorner';
 import { layout, type Box } from '../render/layout';
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -27,4 +28,15 @@ describe('Cadenza layout keeps the HUD above the shell HUD', () => {
       }
     });
   }
+});
+
+describe('Cadenza without the shell bar', () => {
+  it('keeps the launch meter clear of the pause mark and the touch gear keys, moving it only where they meet', () => {
+    for (const [W, H, corner, meets] of [[1180, 820, 72, false], [844, 390, 192, false], [820, 1180, 192, false], [390, 844, 192, true], [500, 700, 64, true]] as const) {
+      const insets = { top: 0, left: 0, right: 0, bottom: 0, occlusions: [{ x: W - corner, y: H - 64, w: corner, h: 64 }] };
+      const base = layout(W, H, 0).launch, L = layout(W, H, 0, (x, w) => cornerLift(insets, H, x, w)).launch;
+      expect(L.y < base.y, `${W}x${H}`).toBe(meets);
+      expect(overlaps(L, insets.occlusions[0]), `${W}x${H}`).toBe(false);
+    }
+  });
 });

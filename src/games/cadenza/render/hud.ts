@@ -15,6 +15,7 @@ const CSS = `
 .ws-zone b { display:block; font-size:28px; font-weight:900; font-style:italic; letter-spacing:3px; line-height:1.05; color:var(--acc-t); text-shadow:0 0 14px var(--acc), 0 2px 0 #000; }
 .ws-zone span { display:block; font:800 15px system-ui; letter-spacing:1.5px; text-shadow:0 1px 2px #000; }
 .ws-zone .ok { color:#b6ff3b; font-size:16px; } .ws-zone .low { color:#ffb020; font-size:16px; }
+.ws-zone .ok i, .ws-zone .low i { font:900 23px/1.05 system-ui; letter-spacing:0; font-variant-numeric:tabular-nums; margin-right:2px; }
 .ws-song { padding:4px 10px; border-radius:4px; background:rgba(5,4,12,.5); font:700 13px system-ui; text-transform:none; text-shadow:0 1px 2px #000; opacity:.95; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .ws-song small { display:block; opacity:.75; font-weight:600; overflow:hidden; text-overflow:ellipsis; }
 .ws-shield { border:2px solid var(--acc); border-radius:4px; background:#000a; transform:skewX(-20deg); overflow:hidden; }
@@ -68,6 +69,7 @@ const CSS = `
 .ws-hud.narrow .ws-zone b { font-size:21px; letter-spacing:2px; }
 .ws-hud.narrow .ws-zone span { font-size:11px; letter-spacing:0.8px; line-height:1.25; }
 .ws-hud.narrow .ws-zone .ok, .ws-hud.narrow .ws-zone .low { font-size:12px; }
+.ws-hud.narrow .ws-zone .ok i, .ws-hud.narrow .ws-zone .low i { font-size:15px; }
 .ws-hud.narrow .ws-song { padding:4px 9px; font-size:12px; background:rgba(5,4,12,.38); }
 .ws-hud.narrow .ws-song small { display:none; }
 .ws-hud.narrow .ws-shield { border-width:1.5px; }
@@ -155,7 +157,8 @@ export class Hud {
   private put(e: HTMLElement, html: string) { if (this.html.get(e) !== html) { this.html.set(e, html); e.innerHTML = html; } }
   private html = new Map<HTMLElement, string>(); private acc = ''; private accAt = -1; private shieldW = '';
 
-  update(s: CadenzaSnapshot, accent: string, now: number) {
+  /** `power`: live watts (3 s). */
+  update(s: CadenzaSnapshot, accent: string, now: number, power = 0) {
     // the accent drifts every frame; restyling every glowing HUD element for it 10× a second is plenty
     if (accent !== this.acc && (now - this.accAt > 0.1 || now < this.accAt)) { this.acc = accent; this.accAt = now; this.root.style.setProperty('--acc', accent); }
     if (now > this.popUntil) this.popEl.classList.remove('on');
@@ -194,7 +197,10 @@ export class Hud {
     const e = s.effort;
     const band = `Z${e.min}${e.max !== e.min ? `–${e.max}` : ''}`;
     const watts = e.phase === 'recover' ? 'Easy pedaling' : `${e.watts}${e.ceilingWatts ? `–${e.ceilingWatts}` : '+'} W`;
-    this.put(this.zone, `<b>${band}</b><span>${fmt(e.left)} left</span><span class="${e.ok ? 'ok' : 'low'}">${e.erg ? 'ERG · keep spinning' : watts}</span>`);
+    // the number you control beside the one asked for: watts on the road's own grade, rpm while ERG holds the watts
+    const mine = `<i>${Math.round(e.erg ? e.cadence : power)}</i>`;
+    const live = e.erg ? `${mine} / ${e.ergFloorRpm ?? 70}+ rpm` : e.phase === 'recover' ? `${mine} W · easy` : `${mine} / ${watts}`;
+    this.put(this.zone, `<b>${band}</b><span>${fmt(e.left)} left</span><span class="${e.ok && e.over < 0.3 ? 'ok' : 'low'}">${live}</span>`);
     const block = s.track.rideBlocks[rideIndexAt(s.track.rideBlocks, s.p)], key = `${block.t0}:${e.phase}`;
     if (key !== this.effortKey || s.p < this.lastP) {
       this.effortKey = key; this.calloutUntil = now + (e.phase === 'recover' ? 4 : 3);

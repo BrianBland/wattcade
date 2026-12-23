@@ -6,7 +6,7 @@ import { allGames } from './registry';
 
 const of = (hud: string | undefined) => allGames.filter((g) => g.chrome?.hud === hud).map((g) => g.id).sort();
 it('keeps the list of games without the bar', () => {
-  expect(of('mark')).toEqual([]);
+  expect(of('mark')).toEqual(['cadenza']);
   expect(of('minimal')).toEqual(['ripcord', 'spinfu', 'towerdefense']);
 });
 

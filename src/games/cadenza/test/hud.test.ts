@@ -16,8 +16,9 @@ it('puts coaching and the countdown in the main text, with the actual target und
   expect(document.querySelector('.ws-callout span')!.textContent).toBe('Sprint incoming');
   expect(document.querySelector('.ws-zone b')!.textContent).toBe('Z2–3'); // the band asked for, not the countdown's open ceiling
   s.step(2 * 30);
-  hud.update(s.sim.snapshot() as CadenzaSnapshot, '#00f0ff', 50);
+  hud.update(s.sim.snapshot() as CadenzaSnapshot, '#00f0ff', 50, 231.6);
   expect(document.querySelector('.ws-zone span')!.textContent).toBe('0:15 left');
+  expect(document.querySelector('.ws-zone')!.textContent).toMatch(/232 \/ \d+\+ W$/); // live watts beside the target
   s.step(30);
   const snap = s.sim.snapshot() as CadenzaSnapshot;
   snap.effort.instruction = 'Harder'; // sustained underpower wins over the usual sprint instruction
@@ -49,6 +50,7 @@ it('fades routine instructions, keeps sustained coaching visible, and clears it 
   expect(document.querySelector('.ws-callout span')!.textContent).toBe('Easy pedaling · Z1–2');
   hud.update(s.sim.snapshot() as CadenzaSnapshot, '#00f0ff', 22.1); expect(visible()).toBe(false);
   expect(document.querySelector('.ws-zone b')!.textContent).toContain('Z1');
+  expect(document.querySelector('.ws-zone')!.textContent).toMatch(/W · easy$/);
   hud.dispose();
 });
 

@@ -12,6 +12,11 @@ export const module: GameModule = {
   progressLine, drawCard, mediaPreview,
   tags: ['intervals', 'sprint'],
   requires: { media: ['pcm'] },
+  chrome: {
+    hud: 'mark',
+    mark: { color: '#fff', edge: '#2b3cff', slantDeg: -12, radius: 1, font: "italic 900 26px/1 'Eurostile','Michroma','Orbitron','Avenir Next Condensed','Arial Narrow',sans-serif" },
+    sides: { left: 'z', right: 'a' },
+  },
   createSim(ctx, opts) {
     return createCadenzaSim(ctx, opts as CadenzaOpts | undefined);
   },

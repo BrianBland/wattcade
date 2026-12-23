@@ -450,7 +450,7 @@ export function createCadenzaSim(ctx: GameContext, opts: CadenzaOpts = {}): Game
         { button: 'left', label: 'Left lane' }, { button: 'right', label: 'Right lane' }, { button: 'z', label: 'Left', displayOrder: 0 }, { button: 'a', label: 'Right', displayOrder: 1 }, { button: 'paddles', label: tun.paddleMode() === 'continuous' ? 'Position' : 'Lane' },
         ...(erg ? [] : [{ button: 'shiftersL' as const, label: 'Gears' }, { button: 'shiftersR' as const, label: 'Gears' }]),
       ];
-      if (menu) return { gears: false, controls: [{ button: 'dpad', label: 'Choose' }, { button: 'a', label: 'Select / Start', shortLabel: 'Start' }], playControls: play };
+      if (menu) return { gears: false, touchControls: [], controls: [{ button: 'dpad', label: 'Choose' }, { button: 'a', label: 'Select / Start', shortLabel: 'Start' }], playControls: play };
       const e = lastEffort;
       return {
         touchControls: ['z', 'a'], // One touch target per lane; arrow bindings remain in the guide.

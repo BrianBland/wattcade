@@ -22,7 +22,8 @@ export interface Layout {
   topH: number;
 }
 
-export function layout(W: number, H: number, insetB: number): Layout {
+/** `lift(x, w)`: extra px a box along the bottom edge must rise to clear the shell's corner (`games/kit/hudCorner.ts`). */
+export function layout(W: number, H: number, insetB: number, lift: (x: number, w: number) => number = () => 0): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
   const UH = Math.max(160, H - b);
   const pad = 12, narrow = W < 720;
@@ -50,7 +51,7 @@ export function layout(W: number, H: number, insetB: number): Layout {
   const mw = Math.min(W - 2 * pad, 460);
   const menu: Box = { x: (W - mw) / 2, y: pad, w: mw, h: UH - 2 * pad };
   const lw = Math.min(W - 2 * pad, 420), lh = 64;
-  const launch: Box = { x: (W - lw) / 2, y: UH - lh - pad, w: lw, h: lh };
+  const launch: Box = { x: (W - lw) / 2, y: UH - lh - pad - lift((W - lw) / 2, lw), w: lw, h: lh };
   const perf: Box = { x: pad, y: UH - 16 - pad, w: Math.min(W - 2 * pad, 300), h: 16 };
   const topH = Math.max(score.y + score.h, zone.y + zone.h, song.y + song.h, shield.y + shield.h);
   // narrow: centre the view in the band between the top HUD and the shell HUD (the horizon drops below the HUD)

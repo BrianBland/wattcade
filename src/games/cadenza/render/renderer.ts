@@ -27,6 +27,7 @@ import { buildTrackMeshes } from './trackMesh';
 import { bakeSpectrum, ObsidianTrack } from './obsidian';
 import { warmScene } from '../../kit/warmScene';
 import { nextFrame } from '../../kit/sliced';
+import { cornerLift } from '../../kit/hudCorner';
 
 /**
  * Wipeout HD Zone meets Tron / Blade Runner 2049: a neon ribbon through a smoggy megacity whose towers stretch with
@@ -67,7 +68,7 @@ export class CadenzaRenderer implements GameRenderer {
   /** debugStats readout: frames and the worst frame over the current ~1 s window. */
   private debugStats = false; private perfN = 0; private perfS = 0; private perfWorst = 0;
   private hud?: Hud; private ro?: ResizeObserver; private flash?: HTMLDivElement;
-  private size: [number, number] = [800, 600]; private insetB = 0;
+  private size: [number, number] = [800, 600]; private insets: Insets | null = null;
   private profile?: Readonly<Profile>;
   private color = '#00f0ff';
   private windowBucket = -1; private pending?: PendingWorld; private track?: Track; private path?: Path; private world = new THREE.Group();
@@ -101,7 +102,7 @@ export class CadenzaRenderer implements GameRenderer {
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets; musicFx?: (fx: MusicFx) => void }) {
     this.profile = ctx.profile; this.debugStats = !!ctx.profile.settings?.debugStats;
     this.musicFx = ctx.musicFx;
-    this.insetB = ctx.insets?.bottom ?? 0;
+    this.insets = ctx.insets ?? null;
     this.color = ctx.profile.color;
     // no canvas MSAA: every frame is drawn into render targets first, the canvas only ever gets a full-screen quad
     const r = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -124,14 +125,14 @@ export class CadenzaRenderer implements GameRenderer {
     if (typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600)); this.ro.observe(container); }
   }
 
-  setInsets(insets: Insets) { this.insetB = insets.bottom; this.resize(...this.size); }
+  setInsets(insets: Insets) { this.insets = insets; this.resize(...this.size); }
   resize(w: number, h: number) {
     this.size = [w, h];
     if (!this.renderer) return;
     this.renderer.setSize(w, h, false); this.post?.setSize(w, h);
     if (this.lean) { const b = this.renderer.getDrawingBufferSize(this.v2); this.lean.setSize(b.x, b.y); }
     this.camera.aspect = w / h;
-    const L = layout(w, h, this.insetB);
+    const L = layout(w, h, this.insets?.bottom ?? 0, (x, bw) => cornerLift(this.insets, h, x, bw));
     this.camera.setViewOffset(w, h, 0, L.viewOffsetY, w, h);
     this.camera.updateProjectionMatrix();
     this.hud?.place(L);
@@ -307,7 +308,7 @@ export class CadenzaRenderer implements GameRenderer {
     return this.craft;
   }
 
-  render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
+  render(snapshot: unknown, bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     const s = snapshot as CadenzaSnapshot;
     if (!this.renderer || !this.post || !this.hud) return;
     this.ensureCraft(s.ship);
@@ -519,7 +520,7 @@ export class CadenzaRenderer implements GameRenderer {
     });
     if (this.lastRecap === -2) this.lastRecap = s.recaps.length - 1;
     else if (s.recaps.length - 1 > this.lastRecap) { this.lastRecap = s.recaps.length - 1; this.hud.recap(s.recaps[this.lastRecap], tNow); }
-    this.hud.update(s, `#${U.uAcc.value.getHexString()}`, tNow);
+    this.hud.update(s, `#${U.uAcc.value.getHexString()}`, tNow, bike.power3s);
     this.draw();
     if (this.retire) { this.retire(); this.retire = undefined; } // the new world has drawn: its programs are live
   }

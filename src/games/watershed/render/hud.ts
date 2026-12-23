@@ -1,9 +1,12 @@
 // DOM overlay for Watershed: current block, ride timeline, water-style meter (heavy ↔ light), gorge/delta stats.
 import type { WatershedSnapshot } from '../sim/sim';
+import { DEFAULT_SALMON } from '../sim/salmon';
 import type { Style } from '../sim/plan';
-import { layout, type Box } from './layout';
-import type { Landmark, LandmarkId } from './landmarks';
+import type { Insets } from '../../../contracts';
+import { layout, menuBox, type Box } from './layout';
 
+/** Cadence that carries a salmon up a waterfall. */
+const LEAP_RPM = DEFAULT_SALMON.leapRpm;
 const STYLE_COLOR: Record<Style, string> = { grind: '#ff9a4a', spin: '#5fd6ff', steady: '#7dff9a', free: '#9aa7b4', salmon: '#ff8a8a' };
 const STYLE_WORD: Record<Style, string> = { grind: 'GRIND', spin: 'SPIN', steady: 'STEADY', free: 'EASY', salmon: 'SWIM' };
 
@@ -14,6 +17,7 @@ const CSS = `
 .ws-block .nm { font-size: 19px; line-height: 1.15; display:flex; justify-content:space-between; gap:8px; align-items:baseline }
 .ws-block .nm b { font-size: 15px; font-variant-numeric: tabular-nums; opacity:.85 }
 .ws-block .st { display:inline-block; font-size:12px; letter-spacing:.08em; padding:1px 8px; border-radius:9px; color:#0a1a28; margin:3px 0 2px; text-shadow:none }
+.ws-block .rpm { margin-right:6px; font-size:14px; font-variant-numeric: tabular-nums } .ws-block .rpm b { font-size:18px; font-weight:800; color:#ffd36e } .ws-block .rpm b.ok { color:#7dff9a }
 .ws-block .hint { font-size: 13px; line-height: 1.25; opacity: .9 }
 .ws-stats { display:grid; grid-template-columns: 1fr auto; gap:3px 10px; font-size:14px }
 .ws-stats b { font-variant-numeric: tabular-nums; text-align:right; font-size: 17px }
@@ -24,7 +28,7 @@ const CSS = `
 .ws-plan .bar u { position:absolute; top:-2px; bottom:-2px; width:3px; background:#fff; border-radius:2px; text-decoration:none; box-shadow:0 0 4px #000a }
 .ws-plan .lbl { display:flex; justify-content:space-between; font-size:11px; opacity:.75; margin-top:3px; font-variant-numeric: tabular-nums }
 .ws-meter { padding: 6px 12px }
-.ws-meter .row { display:flex; justify-content:space-between; font-size:11px; letter-spacing:.06em; opacity:.85 }
+.ws-meter .row { display:flex; justify-content:space-between; gap:6px; font-size:10.5px; letter-spacing:.01em; white-space:nowrap; opacity:.85 }
 .ws-meter .track { position:relative; height:10px; border-radius:5px; margin-top:4px; background: linear-gradient(90deg, #8a5a2b, #3d8fd1 55%, #bfeaff); }
 .ws-meter .band { position:absolute; top:-3px; bottom:-3px; border:2px solid #fff; border-radius:6px; box-sizing:border-box }
 .ws-meter .dot { position:absolute; top:50%; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%; background:#fff; box-shadow:0 0 6px #000a; transition: left .25s }
@@ -46,10 +50,6 @@ const CSS = `
 .ws-pop.salmon { border-color: #ff8a8a } .ws-pop.warn { background: rgba(110,30,20,0.8) }
 .ws-cam { pointer-events:auto; cursor:pointer; display:none; align-items:center; justify-content:center; text-align:center; padding:0 12px; height:44px; font-size:15px; touch-action:manipulation }
 .ws-cam.on { display:flex }
-.ws-look { pointer-events:none; display:flex; flex-direction:column; justify-content:flex-end; gap:6px; padding:0; background:none; border:none; backdrop-filter:none; -webkit-backdrop-filter:none }
-.ws-look .lk { pointer-events:auto; cursor:pointer; touch-action:manipulation; height:44px; box-sizing:border-box; display:flex; align-items:center; gap:7px; padding:0 12px; border-radius:22px; font-size:14px;
-  background: rgba(10,26,40,0.6); border:1px solid rgba(255,255,255,0.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space:nowrap; overflow:hidden }
-.ws-look .lk.on { background: rgba(255,210,63,0.28); border-color:#ffd23f }
 .ws-stats .fish { grid-column: 1 / 3; font-size: 12px; letter-spacing: .08em; opacity:.8; text-transform: uppercase }
 [data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-meter .dot, [data-reduced-motion="true"] .ws-meter .surge, [data-reduced-motion="true"] .ws-meter .sg, [data-reduced-motion="true"] .ws-menu .opt, [data-reduced-motion="true"] .ws-menu .lv { transition: none !important; }
 [data-reduced-motion="true"] .ws-pop, [data-reduced-motion="true"] .ws-menu .opt.sel, [data-reduced-motion="true"] .ws-menu .lv.sel { transform: none !important; }
@@ -57,7 +57,7 @@ const CSS = `
 
 const PHASE_COLOR: Record<string, string> = { evaporate: '#ffd76a', cloud: '#e8f4ff', rain: '#7fb6e0', river: '#3d8fd1', salmon: '#ff8a8a' };
 const MENU_CSS = `
-.ws-menu { position:absolute; left:50%; transform:translateX(-50%); width:min(92%, 760px); pointer-events:auto; text-align:center; padding:18px; border-radius:20px; background:rgba(10,26,40,0.78); border:1px solid rgba(255,255,255,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px) }
+.ws-menu { position:absolute; left:50%; transform:translateX(-50%); pointer-events:auto; text-align:center; padding:18px; border-radius:20px; background:rgba(10,26,40,0.78); border:1px solid rgba(255,255,255,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px) }
 .ws-menu h2 { margin:0 0 4px; font-size:26px } .ws-menu .sub { opacity:.85; margin-bottom:12px }
 .ws-menu .opts { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px }
 .ws-menu .opt { cursor:pointer; padding:12px 10px; border-radius:14px; background:rgba(255,255,255,.07); border:2px solid transparent; transition: transform .15s }
@@ -97,6 +97,12 @@ function levelLine(s: WatershedSnapshot): string {
   const L = s.level!, lev = s.jobs.levee;
   return `<div class="lvl"><span>L${L.n} ${'💧'.repeat(L.drops)}${'○'.repeat(3 - L.drops)}</span>${L.bonus.map((b) => `<span class="${b.got ? 'got' : ''}">${b.got ? '✓' : '○'} ${b.label}</span>`).join('')}${lev !== null ? `<span>Levee ${Math.round(lev * 100)}%</span>` : ''}</div>`;
 }
+/** Your cadence beside the one asked for (a waterfall leap asks for its own). */
+export function rpmLine(s: Pick<WatershedSnapshot, 'cadence' | 'inBand' | 'block' | 'salmon'>): string {
+  const leap = !!s.salmon?.needLeap, t = leap ? { min: LEAP_RPM, max: undefined } : s.block.rpm, n = Math.round(s.cadence);
+  if (!t) return `<b class="ok">${n}</b> rpm`;
+  return `<b class="${(leap ? s.cadence >= LEAP_RPM : s.inBand) ? 'ok' : ''}">${n}</b> / ${t.min}${t.max ? `–${t.max}` : '+'} rpm`;
+}
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class Hud {
@@ -107,8 +113,7 @@ export class Hud {
   private menuEl = document.createElement('div'); private menuKey = ''; private send?: (a: unknown) => void;
   private planKey = '';
   private cam = document.createElement('div'); private resetView?: () => void;
-  private look = document.createElement('div'); private lookKey = ''; private onLook?: (id: LandmarkId) => void;
-  private size: [number, number] = [800, 600]; private insetB = 0;
+  private size: [number, number] = [800, 600]; private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private rpmLow = 60; private rpmHigh = 110;
 
   constructor(container: HTMLElement) {
@@ -120,11 +125,6 @@ export class Hud {
     this.meter.innerHTML = '<div class="row"><span>HEAVY · CARVES</span><span class="sg"></span><span>LIGHT · CARRIES</span></div><div class="track"><div class="band"></div><div class="surge"></div><div class="dot"></div></div>';
     this.cam.className = 'ws-panel ws-cam'; this.cam.textContent = '⟲ Reset view'; this.root.appendChild(this.cam);
     this.cam.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.resetView?.(); });
-    this.look.className = 'ws-panel ws-look'; this.root.appendChild(this.look);
-    this.look.addEventListener('pointerdown', (e) => {
-      const el = (e.target as HTMLElement).closest<HTMLElement>('.lk'); if (!el) return;
-      e.stopPropagation(); this.onLook?.(el.dataset.id as LandmarkId);
-    });
     this.menuEl.className = 'ws-menu'; this.menuEl.style.display = 'none'; this.root.appendChild(this.menuEl);
     container.append(this.style, this.root);
   }
@@ -135,11 +135,10 @@ export class Hud {
   private updateMenu(s: WatershedSnapshot) {
     const m = s.menu, open = !!m;
     this.menuEl.style.display = open ? 'block' : 'none';
-    for (const el of [this.block, this.stats, this.plan, this.meter, this.look]) el.style.visibility = open ? 'hidden' : 'visible';
+    for (const el of [this.block, this.stats, this.plan, this.meter]) el.style.visibility = open ? 'hidden' : 'visible';
     if (!m) return;
-    const L = layout(this.size[0], this.size[1], this.insetB);
-    this.menuEl.style.top = `${Math.max(12, L.UH * 0.16)}px`;
-    this.menuEl.style.maxHeight = `${Math.max(160, L.UH - Math.max(12, L.UH * 0.16) - 12)}px`;
+    const M = menuBox(...this.size, this.insets);
+    Object.assign(this.menuEl.style, { top: `${M.y}px`, width: `${M.w}px`, maxHeight: `${M.h}px` });
     const key = `${m.level}:${m.sel}:${m.skipWarmup}`;
     if (key !== this.menuKey) {
       this.menuKey = key;
@@ -159,27 +158,18 @@ export class Hud {
   }
 
   onResetView(cb: () => void) { this.resetView = cb; }
-  /** Taps on a landmark button. */
-  onLandmark(cb: (id: LandmarkId) => void) { this.onLook = cb; }
-  /** The landmark buttons (rebuilt only when the list or the focused one changes). */
-  setLandmarks(list: Landmark[], active: LandmarkId | null) {
-    const key = list.map((l) => l.id).join(',') + '|' + active;
-    if (key === this.lookKey) return;
-    this.lookKey = key;
-    this.look.innerHTML = list.map((l) => `<div class="lk${l.id === active ? ' on' : ''}" data-id="${l.id}"><span>${l.icon}</span>${l.label}</div>`).join('');
-  }
   /** Show the reset-view chip while the player has moved the camera. */
   setResetView(on: boolean) { if (this.cam.classList.contains('on') !== on) this.cam.classList.toggle('on', on); }
 
   setRpmRange(lo: number, hi: number) { this.rpmLow = lo; this.rpmHigh = hi; }
   setSize(w: number, h: number) { this.size = [w, h]; this.place(); }
-  setInsetBottom(b: number) { this.insetB = b; this.place(); }
+  setInsets(i: Insets) { this.insets = i; this.place(); }
 
   private place() {
-    const L = layout(this.size[0], this.size[1], this.insetB);
+    const L = layout(this.size[0], this.size[1], this.insets.bottom);
     const put = (el: HTMLElement, b: Box) => Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, minHeight: '0' });
     put(this.block, L.block); this.block.style.maxHeight = `${L.block.h}px`;
-    put(this.stats, L.stats); put(this.plan, L.plan); put(this.meter, L.meter); put(this.pop, L.popup); put(this.cam, L.camChip); put(this.look, L.look); this.look.style.height = `${L.look.h}px`;
+    put(this.stats, L.stats); put(this.plan, L.plan); put(this.meter, L.meter); put(this.pop, L.popup); put(this.cam, L.camChip);
   }
 
   /** A one-or-two-line instruction popup for `seconds`. */
@@ -198,8 +188,8 @@ export class Hud {
     if (s.menu) return;
     const b = s.block, o = s.jobs?.objective && (s.phase === 'river') ? s.jobs.objective : null;
     this.block.innerHTML = `<div class="nm">${b.name}<b>${fmt(b.left)}</b></div>`
-      + `<span class="st" style="background:${STYLE_COLOR[b.style]}">${STYLE_WORD[b.style]}${b.rpm ? ` ${b.rpm.min}${b.rpm.max ? `–${b.rpm.max}` : '+'} rpm` : ''}</span>`
-      + ` <span style="font-size:13px;opacity:.8">ERG ${Math.round(b.ftp * 100)}% FTP</span>`
+      + `<span class="st" style="background:${STYLE_COLOR[b.style]}">${STYLE_WORD[b.style]}</span> <span class="rpm">${rpmLine(s)}</span>`
+      + `<span style="font-size:13px;opacity:.8">ERG ${Math.round(b.ftp * 100)}% FTP</span>`
       + (o ? `<div class="obj ${o.state}"><b>${o.state === 'done' ? '✓ ' : o.state === 'failed' ? '✗ ' : '◎ '}${o.title}</b><div class="pbar"><i style="width:${Math.round(o.progress * 100)}%"></i></div></div>` : `<div class="hint">${b.hint}</div>`)
       + (s.level ? levelLine(s) : '');
     const f = s.salmon, sky = s.sky;
@@ -234,7 +224,7 @@ export class Hud {
       const a = pos(b.rpm.min), z = b.rpm.max !== undefined ? pos(b.rpm.max) : 100;
       Object.assign(band.style, { display: 'block', left: `${a}%`, width: `${Math.max(3, z - a)}%` });
     } else band.style.display = 'none';
-    if (f?.needLeap) Object.assign(band.style, { display: 'block', left: `${pos(95)}%`, width: `${100 - pos(95)}%` });
+    if (f?.needLeap) Object.assign(band.style, { display: 'block', left: `${pos(LEAP_RPM)}%`, width: `${100 - pos(LEAP_RPM)}%` });
     dot.style.left = `${s.cadNorm * 100}%`;
     // the cadence surge: spin past this mark (your recent cadence + surgeRpm) to set off the phase's boost
     const surge = this.meter.querySelector('.surge') as HTMLElement;
@@ -244,7 +234,7 @@ export class Hud {
     const sg = this.meter.querySelector('.sg') as HTMLElement;
     sg.textContent = s.boost.active ? 'SURGING' : `SURGE ${Math.round(s.boost.at)}`;
     sg.classList.toggle('ready', s.boost.ready && s.boost.base > 30); sg.classList.toggle('on', s.boost.active);
-    dot.classList.toggle('ok', f?.needLeap ? s.cadence >= 95 : s.inBand);
+    dot.classList.toggle('ok', f?.needLeap ? s.cadence >= LEAP_RPM : s.inBand);
   }
 
   unmount() { this.root.remove(); this.style.remove(); }

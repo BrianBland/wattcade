@@ -2,19 +2,19 @@
 import type { WatershedSnapshot } from '../sim/sim';
 
 export type LandmarkId = 'spring' | 'grist' | 'saw' | 'village' | 'dam';
-export interface Landmark { id: LandmarkId; label: string; icon: string; /** grid coords: x across, y downstream */ x: number; y: number }
+export interface Landmark { id: LandmarkId; /** grid coords: x across, y downstream */ x: number; y: number }
 
 /** The landmarks that exist right now, in a fixed order (the beaver dam only while it stands). */
 export function landmarks(s: Pick<WatershedSnapshot, 'sourceX' | 'jobs'>): Landmark[] {
-  const out: Landmark[] = [{ id: 'spring', label: 'Spring', icon: '💧', x: s.sourceX, y: 3 }];
+  const out: Landmark[] = [{ id: 'spring', x: s.sourceX, y: 3 }];
   for (const m of s.jobs.mills) {
     // between the mill house (3 cells across from the mill's x) and its wheel (back on the mill's x, by the river)
-    out.push(m.kind === 'grist' ? { id: 'grist', label: 'Grist mill', icon: '🌾', x: m.x + 1.5, y: m.y } : { id: 'saw', label: 'Sawmill', icon: '🪵', x: m.x + 1.5, y: m.y });
+    out.push({ id: m.kind === 'grist' ? 'grist' : 'saw', x: m.x + 1.5, y: m.y });
   }
   const v = s.jobs.village;
-  out.push({ id: 'village', label: 'Millbrook', icon: '🏘️', x: v.x, y: v.y });
+  out.push({ id: 'village', x: v.x, y: v.y });
   const d = s.jobs.dam;
-  if (d && !d.broken) out.push({ id: 'dam', label: d.kind === 'log' ? 'Log dam' : d.kind === 'gate' ? 'Beaver gate' : 'Beaver dam', icon: d.kind === 'log' ? '🪵' : '🦫', x: d.x, y: d.y });
+  if (d && !d.broken) out.push({ id: 'dam', x: d.x, y: d.y });
   return out;
 }
 

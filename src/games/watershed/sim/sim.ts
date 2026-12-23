@@ -164,7 +164,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   const ENTRIES = [...LEVELS.map((l) => l.id), FREE_RIDE.id];
   let menuLevel = Math.max(0, ENTRIES.indexOf(levelDef?.id ?? FREE_RIDE.id));
   const isOpen = (k: number) => { const d = levelById(ENTRIES[k]); return !d || unlocked(prevSave.levels, d); };
-  const pendingActions: Array<{ type?: string; minutes?: number; skip?: boolean; id?: string }> = [];
+  const pendingActions: Array<{ type?: string; minutes?: number; skip?: boolean; id?: string; x?: number; y?: number }> = [];
   let levelRun: LevelRun | null = null;
 
   let t = 0, sourceX = NX / 2, bandS = 0, bonus = 0, lastBlock = -1;
@@ -299,6 +299,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
     gateCued = false;
     cue('gate', { x: Math.round(gx), y: Math.round(gy) });
   };
+  const toggleView = () => { view = view === 'follow' ? 'overview' : 'follow'; cue('view', { view }, false); };
   /** The ride score: every phase of the cycle counts. */
   const score = () => Math.max(0, Math.round(sky.vapor * 2 + sky.puffsCaught * 3 + sky.rained * 0.05 + carved / 20 + delta / 20
     + salmon.home * 20 + (100 * bandS / Math.max(1, bandedS)) * 5
@@ -442,9 +443,13 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
       for (const p of input.pressed) {
         if (p === 'shiftUpL') dart -= 1; else if (p === 'shiftDnL') dart -= 0.35;
         else if (p === 'shiftUpR') dart += 1; else if (p === 'shiftDnR') dart += 0.35;
-        else if (p === 'y') { view = view === 'follow' ? 'overview' : 'follow'; cue('view', { view }, false); }
+        else if (p === 'y') toggleView();
         else if (p === 'z') { look++; cue('look', { n: look }, false); }
         else if (p === 'a' && tools.includes('gate') && river && !at.done) placeGate(cur.x, cur.y);
+      }
+      for (const a of pendingActions.splice(0)) {   // taps on the world, for riders without a controller
+        if (a.type === 'view') toggleView();
+        if (a.type === 'gate' && Number.isFinite(a.x) && Number.isFinite(a.y) && tools.includes('gate') && river && !at.done) placeGate(clamp(a.x!, 0, NX - 1), clamp(a.y!, 0, terrain.coastY));
       }
       // the boost is a cadence surge: spin well above your recent cadence (ERG holds the watts, so it's your legs that
       // change), it lasts while you hold it (up to boostDuration), and re-arms once you've settled back for a few seconds

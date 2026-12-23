@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { CHIP_GAP, CHIP_H, cloudAltitude, layout, MAX_LANDMARKS } from '../render/layout';
+import { cloudAltitude, layout, menuBox } from '../render/layout';
 import { cameraMotionOffsets, fitOverhead, overheadPitch, project, valleyOutline } from '../render/camFit';
+import { rpmLine } from '../render/hud';
 import { Forest } from '../render/scenery';
 import { createGameSession, motionScale, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
@@ -12,20 +13,19 @@ describe('watershed layout', () => {
     it(`${W}x${H} inset ${b}: everything sits above the shell HUD`, () => {
       const L = layout(W, H, b);
       const limit = H - b;
-      for (const box of [L.block, L.stats, L.meter, L.plan, L.popup, L.camChip, L.look]) {
+      for (const box of [L.block, L.stats, L.meter, L.plan, L.popup, L.camChip]) {
         expect(box.y + box.h).toBeLessThanOrEqual(limit);
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.w).toBeLessThanOrEqual(W);
       }
       expect(L.focusY).toBeLessThan(limit);
       expect(L.viewOffsetY).toBeCloseTo(Math.min(b, H / 2) / 2);
-      // Campaign block cards have room for bonus goals + levee %; touch chips meet the 44 px Fitts floor for all 5 landmarks.
+      // Campaign block cards have room for bonus goals + levee %; the reset chip meets the 44 px Fitts floor.
       expect(L.block.h).toBeGreaterThanOrEqual(L.wide ? 114 : 132);
       if (L.wide) expect(L.block.w).toBeGreaterThanOrEqual(360);
       expect(L.camChip.h).toBeGreaterThanOrEqual(44);
-      expect(L.look.h).toBeGreaterThanOrEqual(MAX_LANDMARKS * CHIP_H + (MAX_LANDMARKS - 1) * CHIP_GAP);
       // the HUD cards never overlap each other
-      const boxes = [L.block, L.stats, L.meter, L.plan, L.camChip, L.look];
+      const boxes = [L.block, L.stats, L.meter, L.plan, L.camChip];
       for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
         const p = boxes[i], q = boxes[j];
         expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
@@ -114,5 +114,24 @@ describe('watershed camera motion & reducedMotion', () => {
     const calm = cameraMotionOffsets(12.3, 0.9, 0.5, motionScale(reduced));
     expect(Math.hypot(calm.sway.x, calm.sway.y, calm.sway.z)).toBe(0);
     expect(Math.hypot(calm.shake.x, calm.shake.y, calm.shake.z)).toBe(0);
+  });
+});
+
+describe('watershed without the shell bar', () => {
+  it('keeps the ride menu clear of the pause mark: beside it when wide, above it when narrow', () => {
+    for (const [W, H] of [[1180, 820], [844, 390], [820, 1180], [390, 844]] as const) {
+      const mark = { x: W - 64, y: H - 64, w: 64, h: 64 }, M = menuBox(W, H, { bottom: 0, occlusions: [mark] });
+      expect(M.x + M.w <= mark.x || M.y + M.h <= mark.y, `${W}x${H}`).toBe(true);
+      expect(M.x).toBeGreaterThanOrEqual(0); expect(M.h).toBeGreaterThanOrEqual(160);
+      expect(M.w).toBeGreaterThanOrEqual(Math.min(W * 0.92, 560) - 1);
+    }
+    expect(menuBox(1180, 820, { bottom: 120 })).toMatchObject({ w: 760, y: 112 }); // with the bar: as before
+  });
+  it('reads your cadence beside the one asked for', () => {
+    const line = (o: object) => { const d = { cadence: 92.4, inBand: true, block: { rpm: { min: 80 } }, salmon: null, ...o } as unknown as Parameters<typeof rpmLine>[0]; return rpmLine(d).replace(/<b class="(.*?)">(.*?)<\/b>/, (_, c, n) => `${n}${c ? '✓' : ''}`); };
+    expect(line({})).toBe('92✓ / 80+ rpm');
+    expect(line({ inBand: false, cadence: 71, block: { rpm: { min: 82, max: 95 } } })).toBe('71 / 82–95 rpm');
+    expect(line({ block: {} })).toBe('92✓ rpm');
+    expect(line({ salmon: { needLeap: true } })).toBe('92 / 95+ rpm'); // a waterfall asks for its own
   });
 });

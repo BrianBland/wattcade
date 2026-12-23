@@ -13,13 +13,21 @@ const CAMS: Array<[string, V3, V3]> = [
 function rig(pos0: V3, tgt0: V3) {
   const f = freeCamHome();
   const cam = () => { const pos = { ...pos0 }, tgt = { ...tgt0 }; applyFreeCam(f, pos, tgt); return { pos, tgt }; };
-  let resets = 0;
-  const g = new FreeCamGestures(f, () => ({ ...cam(), fovY: FOV, H }), () => { resets++; });
+  let resets = 0; const taps: Array<[number, number]> = [];
+  const g = new FreeCamGestures(f, () => ({ ...cam(), fovY: FOV, H }), () => { resets++; }, (x, y) => taps.push([x, y]));
   const px = (p: V3) => { const c = cam(), q = project(p, c.pos, c.tgt, FOV, ASPECT)!; return { x: (q.x + 1) * W / 2, y: (1 - q.y) * H / 2 }; };
-  return { f, g, cam, px, resets: () => resets };
+  return { f, g, cam, px, resets: () => resets, taps };
 }
 
 describe('watershed free camera gestures', () => {
+  it('reports a clean tap where it landed, not a drag, a hold or a pinch', () => {
+    const r = rig(CAMS[0][1], CAMS[0][2]);
+    r.g.down(1, 600, 400, 0); r.g.up(1, 120); expect(r.taps).toEqual([[600, 400]]);
+    r.g.down(1, 600, 400, 1000); r.g.move(1, 640, 400); r.g.up(1, 1100);
+    r.g.down(1, 600, 400, 2000); r.g.up(1, 2600);
+    r.g.down(1, 600, 400, 3000); r.g.down(2, 700, 400, 3010); r.g.up(2, 3100); r.g.up(1, 3120);
+    expect(r.taps).toHaveLength(1);
+  });
   for (const [name, pos, tgt] of CAMS) {
     it(`${name}: the ground follows a one-finger drag`, () => {
       const r = rig(pos, tgt), p = { x: tgt.x + 6, y: 0, z: tgt.z + 4 };
@@ -120,9 +128,6 @@ describe('watershed landmarks', () => {
     expect(landmarks(snap(null)).map((l) => l.id)).toEqual(['spring', 'grist', 'saw', 'village']);
     expect(landmarks(snap({ x: 40, y: 60, broken: false })).map((l) => l.id)).toEqual(['spring', 'grist', 'saw', 'village', 'dam']);
     expect(landmarks(snap({ x: 40, y: 60, broken: true })).map((l) => l.id)).not.toContain('dam');
-    // campaign dams name themselves
-    const label = (kind: string) => landmarks(snap({ x: 40, y: 60, broken: false, kind } as typeof jobs.dam)).find((l) => l.id === 'dam')?.label;
-    expect([label('beaver'), label('gate'), label('log')]).toEqual(['Beaver dam', 'Beaver gate', 'Log dam']);
   });
   it('cycles through them and wraps', () => {
     const list = landmarks({ sourceX: 48, jobs: { ...jobs } } as unknown as Parameters<typeof landmarks>[0]);

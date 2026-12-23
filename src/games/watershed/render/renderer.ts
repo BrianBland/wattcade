@@ -40,7 +40,7 @@ const POPUPS: Record<string, [string, string, number, '' | 'salmon' | 'warn']> =
   evaporate: ['Rise from the sea.', 'Spin to lift vapor · steer into the sunlight (paddles, ◀▶, shifters) · spin up hard for a heat wave', 6, ''],
   cloud: ['Gather your cloud.', 'Chase the drifting cloudlets (you can\'t catch them all) · spin up hard to inhale · a bigger cloud means more rain', 5, ''],
   rain: ['Rain on the mountains!', 'Grind for a downpour, spin for drizzle · your spring rises where it rains most', 6, ''],
-  intro: ['You are the river.', 'Grind to carve deep · spin to carry silt · turn the glowing current ◀▶ to bend the river (spin turns sharp, grind turns wide) · Z: look at landmarks', 7, ''],
+  intro: ['You are the river.', 'Grind to carve deep · spin to carry silt · turn the glowing current ◀▶ to bend the river (spin turns sharp, grind turns wide)', 7, ''],
   salmonRun: ['The salmon are running!', 'Follow them home up the river you carved', 5, 'salmon'],
   salmonGo: ['Dodge the bears and eagles!', 'Steer with the paddles, ◀▶ or the shifters · spin up hard to sprint · past 95 rpm to leap falls', 6, 'salmon'],
   salmonStuck: ['Falls ahead!', 'Spin past 95 rpm to leap', 3, 'warn'],
@@ -61,6 +61,11 @@ const BLOCK_SUB: Record<string, string> = {
   steady: 'Hold a steady spin', free: 'Ease off and watch the valley',
 };
 
+
+/** A tap this close (CSS px) counts as a tap on something. */
+const TAP_PX = 44;
+/** Grid rows either side of a ridge that count as tapping it. */
+const GATE_TAP_ROWS = 5;
 export class WatershedRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -93,10 +98,11 @@ export class WatershedRenderer implements GameRenderer {
   private X = new THREE.Vector3(1, 0, 0); private tmpC = new THREE.Color();
   // the player's free camera (pinch / drag / twist) on top of the auto camera; eases home when the scene changes
   private free = freeCamHome(); private freeKey = ''; private homing = false;
-  /** The landmark the camera has flown to (Z or a tap on its button); null = the auto camera (+ free offsets). */
+  /** The landmark the camera has flown to (Z or a tap on it); null = the auto camera (+ free offsets). */
   private focus: LandmarkId | null = null; private lastLook = -1; private focusRaise = 0;
   private freeView: { pos: V3; tgt: V3 } = { pos: { x: 0, y: 100, z: 0 }, tgt: { x: 0, y: 0, z: 0 } };
-  private gest = new FreeCamGestures(this.free, () => ({ ...this.freeView, fovY: (this.camera.fov * Math.PI) / 180, H: this.size[1] }), () => { this.homing = true; });
+  private gest = new FreeCamGestures(this.free, () => ({ ...this.freeView, fovY: (this.camera.fov * Math.PI) / 180, H: this.size[1] }), () => { this.homing = true; this.focus = null; }, (x, y) => this.tap(x, y));
+  private snap?: WatershedSnapshot; private send?: (a: unknown) => void;
   private detachGestures?: () => void;
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets }) {
@@ -130,10 +136,9 @@ export class WatershedRenderer implements GameRenderer {
     s.add(this.sun, this.sun.target, this.hemi);
 
     this.hud = new Hud(container);
-    this.hud.setSend(ctx.send);
-    this.hud.setInsetBottom(this.insetB);
+    this.send = ctx.send; this.hud.setSend(ctx.send);
+    if (ctx.insets) this.hud.setInsets(ctx.insets);
     this.hud.onResetView(() => { this.homing = true; this.focus = null; });
-    this.hud.onLandmark((id) => this.focusOn(id));
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
     if (typeof ResizeObserver !== 'undefined') {
       this.ro = new ResizeObserver(() => this.resize(container.clientWidth || 800, container.clientHeight || 600));
@@ -256,6 +261,43 @@ export class WatershedRenderer implements GameRenderer {
     };
   }
 
+  /**
+   * A tap on the world, for riders without a controller (each also has a button): a gap in a ridge calls the beavers
+   * there, the thing you steer switches between overview and follow, a mill or the village brings the camera to it.
+   */
+  private tap(x: number, y: number) {
+    const s = this.snap; if (!s || s.menu || !this.terrainView) return;
+    if (s.level?.tools.includes('gate') && s.phase === 'river' && !s.salmon) {
+      const g = this.groundAt(x, y);
+      if (g && s.ridges.some((r) => Math.abs(r - g.y) <= GATE_TAP_ROWS)) { this.send?.({ type: 'gate', x: g.x, y: g.y }); return; }
+    }
+    const sky = s.phase === 'evaporate' || s.phase === 'cloud' || s.phase === 'rain';
+    const c = s.current, ground = (gx: number, gy: number) => Math.max(SEA, this.terrainView!.heightAt(gx, gy));
+    const me = sky ? this.skyLayer?.focus : s.salmon ? this.salmon?.leaderWorld(this.cL) : c ? this.cL.set(this.wx(c.y), ground(c.x, c.y), this.wz(c.x)) : null;
+    if (me && this.screenDist(x, y, me) <= this.screenSize(me, sky ? this.skyLayer!.visualScale * 2.4 : 5)) { this.send?.({ type: 'view' }); return; }
+    const near = landmarks(s).map((l) => ({ id: l.id, d: this.screenDist(x, y, this.cL.set(this.wx(l.y), ground(l.x, l.y) + 1.5, this.wz(l.x))) })).reduce((a, b) => (b.d < a.d ? b : a));
+    if (near.d <= TAP_PX) this.focusOn(near.id);
+  }
+  /** Distance (CSS px) from a tap to a world point; Infinity behind the camera. */
+  private screenDist(x: number, y: number, p: THREE.Vector3): number {
+    const q = this.v.copy(p).project(this.camera);
+    return q.z > 1 ? Infinity : Math.hypot((q.x * 0.5 + 0.5) * this.size[0] - x, (0.5 - q.y * 0.5) * this.size[1] - y);
+  }
+  /** On-screen radius of something `r` world units wide at `p`, never below a comfortable touch target. */
+  private screenSize(p: THREE.Vector3, r: number): number {
+    const d = Math.max(1, this.camera.position.distanceTo(p));
+    return Math.max(TAP_PX, (r / d / Math.tan((this.camera.fov * Math.PI) / 360)) * (this.size[1] / 2));
+  }
+  /** Grid cell (x across, y downstream) under a screen point: marches the view ray to the terrain. */
+  private groundAt(x: number, y: number): { x: number; y: number } | null {
+    const o = this.camera.position, d = this.v.set((x / this.size[0]) * 2 - 1, 1 - (y / this.size[1]) * 2, 0.5).unproject(this.camera).sub(o).normalize();
+    for (let t = 2; t < 700; t += 1) {
+      const gx = o.z + d.z * t + this.nx / 2, gy = o.x + d.x * t + this.ny / 2;
+      if (o.y + d.y * t <= Math.max(SEA, this.terrainView!.heightAt(gx, gy))) return gx >= 0 && gx < this.nx && gy >= 0 && gy < this.ny ? { x: gx, y: gy } : null;
+    }
+    return null;
+  }
+
   /** Fly the camera to a landmark (again on the same one = back to the auto camera). */
   private focusOn(id: LandmarkId) {
     if (this.focus === id) { this.focus = null; this.homing = true; } else { this.focus = id; this.homing = false; }
@@ -263,7 +305,7 @@ export class WatershedRenderer implements GameRenderer {
 
   /**
    * Layer the player's zoom / pan / rotate over the auto camera, easing it home when the phase or view changes.
-   * A focused landmark (Z cycles them, or tap its button) holds the camera on it, close and low, until the player
+   * A focused landmark (Z cycles them, or tap it) holds the camera on it, close and low, until the player
    * drags, resets or taps it again.
    */
   private applyFreeCamera(s: WatershedSnapshot, dt: number) {
@@ -281,7 +323,6 @@ export class WatershedRenderer implements GameRenderer {
       const at = { x: this.camTgt.x, y: this.camTgt.y, z: this.camTgt.z }, ap = this.camera.position;
       easeToward(this.free, focusState(poi, at, undefined, 1, inwardYaw(poi.z, { x: ap.x, y: ap.y, z: ap.z }, at)), dt);
     } else if (this.homing && easeHome(this.free, dt)) this.homing = false;
-    this.hud?.setLandmarks(marks, this.focus);
     const c = this.camera.position, pos = { x: c.x, y: c.y, z: c.z }, tgt = { x: this.camTgt.x, y: this.camTgt.y, z: this.camTgt.z };
     const on = freeCamActive(this.free);
     if (on) {
@@ -574,7 +615,7 @@ export class WatershedRenderer implements GameRenderer {
   }
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
-    const s = snapshot as WatershedSnapshot;
+    const s = snapshot as WatershedSnapshot; this.snap = s;
     if (!this.renderer || !s || !s.h) return;
     finish(this.ensureWorld(s));
     const tNow = now();
@@ -641,7 +682,7 @@ export class WatershedRenderer implements GameRenderer {
     this.frameCamera(); this.applyView();
   }
 
-  setInsets(i: Insets) { this.insetB = i.bottom; this.hud?.setInsetBottom(i.bottom); this.frameCamera(); this.applyView(); }
+  setInsets(i: Insets) { this.insetB = i.bottom; this.hud?.setInsets(i); this.frameCamera(); this.applyView(); }
 
   /** Render edge-to-edge, but shift the view so the valley is centred above the shell HUD. */
   private applyView() {

@@ -19,6 +19,7 @@ CONTRACT-REQUEST: none. `requires: { erg: true }` (arcade gate: `src/shell/servi
 - `sim.ts`: ERG effect `flow`; controls (◀▶/paddles steer; in river blocks they *turn the current's heading*: `turnLight`/`turnHeavy`
   (light water turns sharp, heavy wide), it runs across at `currentSide`·sin(head), pulls (`Emit.pull`) and pushes (`currentPush`)
   the water; idle, the heading eases back onto the river (`headRelax`); hoods kick the heading; Y view, Z landmark, A = gate only).
+  Touch: hold a screen edge to steer; tap the cloud, current or school for the view, a ridge for the beaver crew's gate (`receive` `gate`/`view`).
   Boost = *cadence surge*: spin `surgeRpm` over your recent cadence (`surgeTau` follower), lasts while held (≤ `boostDuration`),
   re-arms after `boostCooldown` s settled; HUD meter shows the SURGE mark. Autopilot fakes surges (scripts can't).
   `flowLine.ts` traces where water goes (leaves along the heading); cues ring for the renderer;
@@ -29,7 +30,7 @@ CONTRACT-REQUEST: none. `requires: { erg: true }` (arcade gate: `src/shell/servi
 ## Render (`render/`)
 `renderer.ts` (drops as spray only, cameras per phase/view, cues → sound/popups), `camFit.ts` (overview fitted to the screen;
 wide = sideways, spring left, HUD strip on top), `freeCam.ts` (pinch/drag/twist/wheel offset on the auto cam; double-tap resets;
-`focusState`/`easeToward` fly to a landmark, close + tilted low), `landmarks.ts` (spring, mills, Millbrook, dam: Z cycles, HUD chips tap),
+`focusState`/`easeToward` fly to a landmark, close + tilted low), `landmarks.ts` (spring, mills, Millbrook, dam: Z cycles, or tap the place itself),
 `terrainView.ts` (2× mesh; colour/normal per pixel from fine textures: colour alpha = fresh cuts, normal alpha = water depth → caustics;
 baked `relief` AO; cliffs, cloud shadows, close-up grain), `waterView.ts`, `sea.ts` (GPU sea shaded by depth from land height textures),
 `flora.ts` (crisp trees/rocks + leaf/rock shaders), `fields.ts`, `outerLand.ts` (hills, ranges, fence; *no land under the valley*: a static copy of h0 buried deep-cut rivers; rim sampled per cell;

@@ -12,6 +12,11 @@ export const module: GameModule = {
   progressLine, drawCard,
   tags: ['erg', 'intervals'],
   requires: { erg: true },
+  chrome: {
+    hud: 'mark',
+    mark: { color: '#fff', edge: '#0f3a2c', radius: 4 },
+    sides: { left: 'left', right: 'right', edges: true }, // dragging the middle moves the camera
+  },
   createSim(ctx, opts) {
     return createWatershedSim(ctx, opts as WatershedOpts | undefined);
   },

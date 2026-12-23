@@ -98,11 +98,11 @@ export const LEVELS: LevelDef[] = [
   {
     id: 'beaver-crew', n: 3, name: 'Beaver Crew', blurb: 'Gate off the easy saddle so the whole river turns the grist mill.',
     teaches: 'Beaver gates make a route stick. Time in the band pays the crew.',
-    goal: { kind: 'grist', title: 'Mill 9 minutes of flour', hint: 'A: the beavers dam the saddle nearest your current. Gate the easy route, then grind.', target: 540, unit: ' s' },
+    goal: { kind: 'grist', title: 'Mill 9 minutes of flour', hint: 'A, or tap a saddle: the beavers dam it. Gate the easy route, then grind.', target: 540, unit: ' s' },
     bonus: [{ label: 'Mill 12 minutes of flour', metric: 'flour', op: '>=', value: 720 }, { label: '80% in the band', metric: 'bandPct', op: '>=', value: 80 }],
     tools: ['gate'],
     blocks: [
-      river({ name: 'Call the crew', hint: 'Tempo. Point the current at the easy saddle and press A: the beavers dam it.', minutes: 3, ftpFrom: 0.68, ftpTo: 0.7, style: 'steady', rpm: TEMPO }),
+      river({ name: 'Call the crew', hint: 'Tempo. Point the current at the easy saddle and press A, or tap the saddle: the beavers dam it.', minutes: 3, ftpFrom: 0.68, ftpTo: 0.7, style: 'steady', rpm: TEMPO }),
       ...rep(3, (k) => [
         river({ name: `Grind ${k} of 3`, hint: 'Grind! The gate holds; heavy water turns the wheel.', minutes: 3, ftpFrom: 0.8, ftpTo: 0.8, style: 'grind', rpm: GRIND }),
         river({ name: 'Tempo', hint: 'Hold the band: the beavers keep building while you do.', minutes: 1.5, ftpFrom: 0.7, ftpTo: 0.7, style: 'steady', rpm: TEMPO }),

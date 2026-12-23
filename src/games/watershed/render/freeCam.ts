@@ -136,7 +136,7 @@ export interface CamView { pos: V3; tgt: V3; fovY: number; H: number }
 /**
  * Pointer bookkeeping for the gestures, fed by the renderer's pointer/wheel listeners (screen px, ms).
  * One finger / left mouse: pan. Two fingers: pinch zoom + twist rotate + pan by the midpoint. Right mouse or
- * shift-drag: rotate. Wheel: zoom. Double-tap: `onReset`.
+ * shift-drag: rotate. Wheel: zoom. Tap: `onTap`. Double-tap: `onReset`.
  */
 export class FreeCamGestures {
   private pts = new Map<number, { x: number; y: number; rotate: boolean }>();
@@ -146,7 +146,7 @@ export class FreeCamGestures {
   /** Set whenever the player moves the camera (the renderer stops easing home). */
   touched = false;
 
-  constructor(private f: FreeCamState, private view: () => CamView, private onReset: () => void) {}
+  constructor(private f: FreeCamState, private view: () => CamView, private onReset: () => void, private onTap?: (x: number, y: number) => void) {}
 
   get active() { return this.pts.size > 0; }
 
@@ -190,6 +190,7 @@ export class FreeCamGestures {
     if (pr.moved || t - pr.t > 300) return;
     if (t - this.tap.t < 350 && Math.hypot(pr.x - this.tap.x, pr.y - this.tap.y) < 40) { this.tap.t = -1e9; this.onReset(); return; }
     this.tap = { t, x: pr.x, y: pr.y };
+    this.onTap?.(pr.x, pr.y);
   }
 
   cancel(id: number) { this.pts.delete(id); this.pair = this.pairInfo(); if (this.pts.size === 0) this.press = null; }

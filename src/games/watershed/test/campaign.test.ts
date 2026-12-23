@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, NullInput, TimelineInput, testProfile } from '../../../core';
+import { createGameSession, NullInput, TimelineInput, testProfile, TuningRegistry } from '../../../core';
 import { module } from '../index';
 import { LEVELS, levelPlan } from '../sim/levels';
 import { planMinutes } from '../sim/plan';
@@ -96,5 +96,31 @@ describe('watershed campaign tools', () => {
     expect(d.y).toBe(v.ridges[0]);
     expect(v.h[d.y * v.nx + d.x]).toBeGreaterThan(v.h0[d.y * v.nx + d.x] - 0.01);
     expect(v.jobs.objective?.target).toEqual({ x: d.x, y: d.y });
+  });
+});
+
+describe('watershed taps (riders without a controller)', () => {
+  const ride = (id: string) => {
+    const p = withSave(Object.fromEntries(LEVELS.map((l) => [l.id, 1])));
+    const tuningRegistry = new TuningRegistry({ storage: null });
+    tuningRegistry.scoped('watershed').num('planScale', 0.1, 0.1, 2, 0.05); // short blocks: the river phase comes soon
+    const s = createGameSession({ game: module, profile: p, input: new NullInput(), fake: { script: 'z2' }, seed: 3, tuningRegistry });
+    for (const a of [{ type: 'level', id }, { type: 'warmup', skip: true }, { type: 'start' }]) s.sim.receive?.(a);
+    for (let i = 0; i < 400 && snap(s).phase !== 'river'; i++) s.step(5);
+    expect(snap(s).phase).toBe('river');
+    return s;
+  };
+  it('switches the view like Y, and dams the saddle that was tapped where the level allows it', () => {
+    const s = ride('beaver-crew'), before = snap(s).view, r = snap(s).ridges[1];
+    s.sim.receive?.({ type: 'view' }); s.step(1); expect(snap(s).view).not.toBe(before);
+    expect(snap(s).jobs.dam?.kind).not.toBe('gate');
+    s.sim.receive?.({ type: 'gate', x: 'a', y: null }); s.step(2); expect(snap(s).jobs.dam?.kind).not.toBe('gate'); // malformed
+    s.sim.receive?.({ type: 'gate', x: 40, y: r + 2 }); s.step(2);
+    expect(snap(s).jobs.dam).toMatchObject({ kind: 'gate', y: r });
+    s.sim.dispose?.();
+  });
+  it('ignores a gate tap in a level without the beaver crew', () => {
+    const s = ride('grist-mill'); s.sim.receive?.({ type: 'gate', x: 40, y: snap(s).ridges[0] }); s.step(2);
+    expect(snap(s).jobs.dam?.kind).not.toBe('gate'); s.sim.dispose?.();
   });
 });

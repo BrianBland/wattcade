@@ -1,5 +1,8 @@
 // Pure layout math for the Watershed renderer (unit-tested): camera framing and HUD boxes above the shell HUD.
 
+import type { Insets } from '../../../contracts';
+import { cornerLift } from '../../kit/hudCorner';
+
 export interface Box { x: number; y: number; w: number; h: number }
 
 export interface Layout {
@@ -20,15 +23,10 @@ export interface Layout {
   band: { yLo: number; yHi: number };
   /** The "reset view" chip shown while the player has moved the camera: right edge, under the stats card. */
   camChip: Box;
-  /** Landmark buttons (fly the camera to a mill, the village, the dam): bottom-right, above the shell HUD. */
-  look: Box;
 }
 
 /** Fitts-compliant touch target height for in-ride HUD chips (CSS px). */
 export const CHIP_H = 44;
-export const CHIP_GAP = 6;
-/** Max concurrent landmark chips (Spring, Grist mill, Sawmill, Millbrook, Dam). */
-export const MAX_LANDMARKS = 5;
 
 export function layout(W: number, H: number, insetB: number): Layout {
   const b = Math.max(0, Math.min(insetB, H / 2));
@@ -51,12 +49,22 @@ export function layout(W: number, H: number, insetB: number): Layout {
   const below = narrow ? stats.y + stats.h + 12 : wide ? block.y + block.h + 12 : meter.y + meter.h + 12;
   const popup: Box = { x: (W - pw) / 2, y: Math.min(Math.max(below, UH * 0.3), UH - ph - pad), w: pw, h: ph };
   const camChip: Box = { x: W - pad - 140, y: Math.max(pad, Math.min(UH - CHIP_H - pad, stats.y + stats.h + 8)), w: 140, h: CHIP_H };
-  const lookH = MAX_LANDMARKS * CHIP_H + (MAX_LANDMARKS - 1) * CHIP_GAP;
-  const look: Box = { x: W - pad - 144, y: Math.max(camChip.y + camChip.h + 8, UH - pad - lookH), w: 144, h: lookH };
   // the overview's band: below the top strip when wide; otherwise up to the top (the column only covers sky/peaks)
   const off = b / 2, top = wide ? block.y + block.h + 4 : 0;
   const ndc = (row: number) => 1 - (2 * (row + off)) / H;
-  return { UH, viewOffsetY: off, focusY: UH / 2, block, stats, plan, meter, popup, wide, band: { yLo: ndc(UH - 4), yHi: ndc(top) }, camChip, look };
+  return { UH, viewOffsetY: off, focusY: UH / 2, block, stats, plan, meter, popup, wide, band: { yLo: ndc(UH - 4), yHi: ndc(top) }, camChip };
+}
+
+/** The pre-game menu: centred, beside the shell's corner when there's room, else above it. */
+export function menuBox(W: number, H: number, insets: Pick<Insets, 'bottom'> & Partial<Insets>): Box {
+  const i = { top: 0, left: 0, right: 0, ...insets }, UH = layout(W, H, i.bottom).UH, y = Math.max(12, UH * 0.16);
+  let w = Math.min(W * 0.92, 760), h = UH - y - 12;
+  const lift = cornerLift(i, H, (W - w) / 2, w);
+  if (lift > 0) {
+    const beside = 2 * (Math.min(...i.occlusions!.filter((r) => r.y >= H / 2).map((r) => r.x)) - W / 2) - 8;
+    if (beside >= 560) w = beside; else h = UH - y - lift;
+  }
+  return { x: (W - w) / 2, y, w, h: Math.max(160, h) };
 }
 
 /**

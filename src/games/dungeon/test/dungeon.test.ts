@@ -167,7 +167,7 @@ describe('scenarios via runHeadless', () => {
       }
       if (sc.assertAvg) expect(sc.assertAvg(sum), JSON.stringify(sum)).toEqual([]);
       if (sc.assertRuns) expect(sc.assertRuns(runs)).toEqual([]);
-    }, sc.minutes >= 60 || sc.seeds ? 30_000 : undefined); // hour-long scenario rides take a few seconds on slow CI runners
+    }, sc.minutes >= 60 || sc.seeds ? 90_000 : undefined); // an hour-long ride takes 19-30 s on CI
   }
   it('is deterministic', () => {
     const o = { game: module, script: 'z2', minutes: 3, seed: 4, simOpts: { autopilot: true } };

@@ -37,6 +37,8 @@ export default defineConfig({
     maxWorkers: '100%',
     sequence: { sequencer: LongestFirstSequencer },
     environment: 'node', // use `// @vitest-environment jsdom` per-file where DOM is needed
+    // CI machines vary by half again in speed, which tipped 4 s simulated rides over the 5 s default; local runs stay strict.
+    testTimeout: process.env.CI ? 20_000 : 5_000,
     passWithNoTests: true,
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],

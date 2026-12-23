@@ -51,7 +51,7 @@ async function counted(gameId: string, scenarioName: string, keys: string[]) {
 }
 
 // Each test runs a full headless ride (up to ~2.3 s locally), so give them room on slow CI runners.
-const RIDE_TIMEOUT = 30_000;
+const RIDE_TIMEOUT = 90_000; // a dungeon hour takes 19-37 s on CI
 
 describe('headless rides unlock game achievements', () => {
   it('dungeon hour', async () => {

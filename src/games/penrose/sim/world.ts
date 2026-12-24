@@ -50,7 +50,6 @@ export class SimWorld {
   lastCadence = 0;
 
   private events: SimEvent[] = [];
-  private nextEventId = 1;
   private centerW: Vec3;
   private basis: IsoBasis;
   private projKey = '';
@@ -58,7 +57,7 @@ export class SimWorld {
   private goalRoad: SimRoad | undefined;
   private wheelSpeedScale = 1;
 
-  constructor(def: SimLevelDef, built: BuiltSimLevel, private cbs: WorldCallbacks) {
+  constructor(def: SimLevelDef, built: BuiltSimLevel, private cbs: WorldCallbacks, public nextEventId = 1) {
     this.def = def;
     this.built = built;
     const fr = built.frameOverride ?? def;

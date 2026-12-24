@@ -54,6 +54,18 @@ describe('penrose pure-TS sim', () => {
     expect(hud.touchControls).toEqual([]);
   });
 
+  it('keeps counting event ids across level loads, so the renderer never takes a new event for one it has shown', () => {
+    const { s, snap } = mk(undefined, { level: 0, autopilot: true });
+    let seq = snap().loadSeq, loads = 0, highest = 0, before = 0; // `before`: the highest id of the levels before this one
+    for (let i = 0; i < 30 * 60 * 8; i++) {
+      s.step(1);
+      if (snap().loadSeq !== seq) { seq = snap().loadSeq; loads++; before = highest; }
+      for (const e of snap().events) { if (e.id <= before) throw new Error(`event ${e.id} (${e.kind}) was already used`); highest = Math.max(highest, e.id); }
+    }
+    expect(loads).toBeGreaterThan(2);
+    expect(highest).toBeGreaterThan(20);
+  });
+
   it('turns face buttons into machine toggles only for keys present in the level', () => {
     const { snap, press, s } = mk(undefined, { level: 0 });
     expect(snap().levelId).toBe('turntable');

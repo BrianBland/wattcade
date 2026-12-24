@@ -118,7 +118,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
 
   const save = () => ctx.save({ done: [...done].sort(), at, clean: [...clean].sort() } satisfies PenroseSave);
 
-  let world!: SimWorld;
+  let world: SimWorld;
 
   function loadLevel(index: number, isRestart = false): void {
     const nextIdx = wrapLevelIndex(index);
@@ -179,7 +179,7 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         visit.falls++;
         ctx.emit({ type: 'fell', data: { index: at } });
       },
-    });
+    }, world?.nextEventId); // the renderer skips ids it has seen, so they keep counting across levels
     if (keepAuto) world.autopilot = true;
     save();
     ctx.debug('level', `${at + 1}/${LEVEL_COUNT} ${def.name}`);

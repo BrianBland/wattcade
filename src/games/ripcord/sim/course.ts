@@ -385,8 +385,12 @@ function walk(w: Walk, stage: Pick<Stage, 'segments'>): Walk | null {
   return { rest, hard };
 }
 function orders<T>(list: readonly T[]): T[][] {
-  if (list.length <= 1) return [[...list]];
-  return list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((o) => [x, ...o]));
+  return permutations(list.length).map((o) => o.map((i) => list[i]));
+}
+const permuted: number[][][] = [[[]]];
+/** Every order of the indices below n, in lexicographic order (kept: a course asks hundreds of times). */
+function permutations(n: number): number[][] {
+  return (permuted[n] ??= Array.from({ length: n }, (_, i) => permutations(n - 1).map((o) => [i, ...o.map((j) => (j < i ? j : j + 1))])).flat());
 }
 
 /** Small D: a trial needs a long work segment (≥ 30 s of a trialable pace); at most one per segment. */

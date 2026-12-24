@@ -1,3 +1,4 @@
+import { readAll } from '../../../core/tuning';
 import { isCompound, PARENTS } from './souls';
 import type { Enemy, Rune, Soul, Strike } from './types';
 
@@ -126,5 +127,5 @@ export function readForms(num: Num): () => FormTuning {
     ringRadius: num('ringRadius', d.ringRadius, 0.2, 1.2, 0.05),
     ringPush: num('ringPush', d.ringPush, 0, 0.15, 0.005),
   };
-  return () => Object.fromEntries(Object.entries(f).map(([key, get]) => [key, get()])) as FormTuning;
+  return readAll<FormTuning>(f);
 }

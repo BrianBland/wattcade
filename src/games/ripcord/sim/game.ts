@@ -1297,6 +1297,7 @@ export function createSim(ctx: GameContext, opts?: RideOpts) {
   return {
     update,
     snapshot,
+    hooks: () => hooksNow(v8 ? null : challenges.current, where.sec),
     isOver: () => t >= duration,
     checkpoint: () =>
       t - boundary > 4 || t >= duration || offer || tomeDue || heldTome || pending || jackpot || stakes.dying || !landed.every(Boolean) || challenges.current ? null : checkpointData(),

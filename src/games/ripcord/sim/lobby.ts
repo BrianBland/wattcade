@@ -200,6 +200,7 @@ export function createRipcord(ctx: GameContext, opts?: Opts): GameSim {
     },
     inMenu: () => !ride,
     snapshot: () => (ride ? ride.snapshot() : lobbyView()),
+    hooks: () => (ride ? ride.hooks() : {}),
     isOver: () => !!ride && ride.isOver(),
     receive(action) {
       if (ride) ride.receive(action);

@@ -1716,6 +1716,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
     return { pad: workshop.pad, row: workshop.row, rows: workshopRows(workshop.pad), idleLeft: WORKSHOP_IDLE_S - workshop.idle, revision: workshopRevision };
   }
 
+  const hooks = (): TdSnapshot['hooks'] => ({ storm: false, surge: false, powerFtp: ratedFtp(suggestedTier()), shielded: bossView()?.exposed ?? false });
   return {
     update,
     isOver: () => false,
@@ -1759,6 +1760,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
       // touch riders switch weapons on the weapon card's icon buttons (render/panels.ts), which leaves the field the room
       return { gears: false, targetZone: tz, targetCadence: tc, touchControls: [], controls: playControls(), cues };
     },
+    hooks,
     snapshot(): TdSnapshot {
       return {
         t, level, phase, garage: phase === 'garage' ? garageView() : null, nextMaps: nextMaps(), loading: phase === 'run' && loading,
@@ -1790,7 +1792,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
         enemies: enemies.map(enemyView), fx: fx.slice(), banner,
         cues: cues.slice(),
         over: false, bestWave: bestWave(), kills: { ...kills },
-        hooks: { storm: false, surge: false, powerFtp: ratedFtp(suggestedTier()), shielded: bossView()?.exposed ?? false },
+        hooks: hooks(),
       };
     },
     summary() {

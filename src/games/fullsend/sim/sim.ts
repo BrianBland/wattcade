@@ -849,6 +849,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
     ctx.emit({ type: 'trick', data: { name: flip.name, flips: n } });
   }
 
+  const hooks = (): FullSendSnapshot['hooks'] => ({ shielded: phase === 'effort', seg: phase, lobbyBiome: cur, ...(wantCad !== undefined ? { cadence: wantCad } : {}) });
   const sim = {
     update(dt: Seconds) {
       const now = ctx.clock.now();
@@ -1201,6 +1202,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
       if (phase === 'recovery' && tour.intent.shortRest) return { ...base, targetZone: { min: 1, max: 2, label: 'Recover' }, targetCadence: { min: tun.restSpinRpm(), label: 'Keep spinning' } };
       return { ...base, targetZone: { min: 1, max: 2, label: phase === 'cooldown' || phase === 'done' ? 'Cool-down' : 'Recover' } };
     },
+    hooks,
     snapshot(): FullSendSnapshot {
       const now = ctx.clock.now();
       const nx = phase === 'warmup' ? setAt(0) : phase === 'recovery' ? setAt(setIndex + 1) : null;
@@ -1242,7 +1244,7 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         hazards: phase === 'payoff' && piece?.kind === 'leap' && (mode === 'air' || mode === 'fall') ? hazards.map((z) => ({ x: z.x, y: hazardY(z, leapT), vy: z.vy - z.g * (leapT - z.t0), hit: z.hit })) : [],
         scorchAt, leapSlow: phase === 'payoff' && piece?.kind === 'leap' && mode === 'air' ? 1 - (1 - tun.leapSlowMo()) * Math.sin(Math.PI * clamp((x - launchX) / Math.max(1, piece.x0 + piece.len - launchX), 0, 1)) ** 1.5 : 1,
         score: scoreNow(), bestScore: save.best?.[keyOf(tour)]?.score ?? 0, cadence: Math.round(ctx.bike().cadence3s || 0), calibrating: firstRide && setIndex === 0 && (phase === 'approach' || phase === 'effort' || phase === 'warmup'), hrWait, intent: tour.intent, lastWeekScore: tour.id === 'weekly' ? lastWeek()?.score ?? 0 : 0, ghostX: ghostAt(), chargeAt, chargeGain, ridden: ridden(),
-        hooks: { shielded: phase === 'effort', seg: phase, lobbyBiome: cur, ...(wantCad !== undefined ? { cadence: wantCad } : {}) },
+        hooks: hooks(),
       };
     },
     isOver: () => !menu && phase === 'done',

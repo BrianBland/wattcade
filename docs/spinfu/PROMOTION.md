@@ -115,7 +115,7 @@ still reaches ≥ 85 % S through cadence alone.
 | event `winch-catch {species, tier}` | every landed catch | Aquarium, secret |
 | save `actsS: string[]`, `bossesBeaten: string[]` (+ existing `caughtSpecies`) | lifetime sets, carried into the summary as `actsSCount`, `bossesBeatenCount`, `speciesCount` (read with `tally(…, 'max')` like Dynamo's `campaignCleared`, so they count once and survive checkpoint/resume) | Showstopper, Boss Rush, Aquarium |
 
-Achievements read only these. `progression/scenarios.test.ts` gets a Spin-Fu entry that fails if a key goes missing.
+Achievements read only these. The Spin-Fu scenarios say what a ride must earn, so a test fails if a key goes missing.
 
 ## 5. Phase 2: achievements (`fu_`, 14, 1,090 XP)
 
@@ -208,7 +208,7 @@ Decided (2026-12-11): the title is **Showstopper**. Open: whether the secret UFO
 
 Required:
 1. Move `spinfu` from `wipGames` to `games` (`src/games/registry.ts`). Update `src/shell/arcade.test.ts` order,
-   `cards.test.ts` fixture and `progression/scenarios.test.ts` (`unlocked('spinfu', …)`, `counted(…)`).
+   `cards.test.ts` fixture and `test/scenarios.test.ts` (`unlocks`, `counts`).
 2. **Card clip:** add a `shell/cards/shots.ts` entry (a heavy-wave smash or the tug-of-war at ~4 min, `follow-cue`).
    Done: `follow-cue` seed 12 at 203 s, the 100t Mallet smashing a MEGA VENDER (clips stay deploy-time build output).
 3. **Progress line:** it shows `cleared/36 acts`. Change it to `S/36 acts` (the Showstopper progress) and add `catches/14`.

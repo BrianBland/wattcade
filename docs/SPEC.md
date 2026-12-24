@@ -256,7 +256,7 @@ See `src/contracts.ts` (written verbatim from the original spec; the orchestrato
   - Cross-game and fitness ones live in `progression/achievements.ts`; each game lists its own in `src/games/<id>/achievements.ts` (exported as `GameModule.achievements`, written with `progression/kit.ts`: `feat`, `tally`, `num`, `hasEvent`).
   - Two shapes: a **goal** on a number (`value(profile)`, or `count` accumulated per ride into `profile.counters` with `sum`/`max`/`bits`), shown with a progress bar; or a one-ride **feat** (`check(profile, record, earnedThisRide)`).
   - Kinds: variety (3/5/all games, 3 games in a week, 2 in a day), calendar (weekend, 3 days in a week, 4/12-week streaks from `profile.rideDays`, welcome back, night owl, early bird, New Year), lifetime totals (kJ, hours, rides, sprints, virtual km and sim-mode climbing from a power→speed model), one-ride fitness (30/60/90 min, an hour of Z2, 500 kJ, 20 min at 90+ rpm, 5 s at 2×FTP, variability ≤ 1.05), secrets (hidden until earned), and per game (floors, waves, sectors, eras, biomes, storms, songs…).
-  - Game achievements only count rides of that game. Rules read `record.events` and `gameSummary`, so games only need to emit events and summary keys; `progression/scenarios.test.ts` runs real headless rides to keep those names honest.
+  - Game achievements only count rides of that game. Rules read `record.events` and `gameSummary`, so games only need to emit events and summary keys; scenarios say what a ride must earn (`unlocks`, `counts`), so real headless rides keep those names honest.
 - Tests use fake-indexeddb.
 
 ### §5.4b Cosmetics · `src/cosmetics/`

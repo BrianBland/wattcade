@@ -41,7 +41,7 @@ bears walk/rear/swipe, eagles spiral/bank/dive with a water shadow; spray), `wil
 ## Tools
 - `npm run snap:watershed -- --script spin --minutes 15 --every 5 [--autopilot]` → PNGs in `out/watershed/`.
 - `/dev/watershed.html?script=grind&min=10&autopilot=1&inset=120[&level=dam-buster|&menu=1&progress={"first-spring":3}]`.
-## Numbers (seed 1, 46 min, testProfile FTP 200)
+## Numbers (measured on seed 1, 46 min, testProfile FTP 200)
 Autopilot: 6/8 objectives, ~80+ salmon home; clears all 8 levels. No steering: ~2 objectives, fails levels 2-8. ~0.4 ms/step.
 ## Gaps / next
 - Salmon/sky/job params are constants, not ctx.tuning yet. Renderer cost (55k-vertex meshes, riverbank) unprofiled

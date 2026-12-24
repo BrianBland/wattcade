@@ -1,5 +1,4 @@
-// The test page's road and ground, as the aliens walk them: shared by the page and the animation worker
-// (anim.worker.ts), which must pose the crowd on exactly the same path and terrain.
+// The test page's road and ground, as the aliens walk them.
 //
 // Two worlds: the hero diorama (one road across an 18 × 12 slab, the default) and a campaign map (?map=Outpost I),
 // laid out as the game shows it in landscape: the turret on the left, the hive off the right edge.
@@ -100,7 +99,7 @@ export let PADS = [V(1.55, 0, -2.45), V(-4.1, 0, 0.35), V(4.2, 0, 0.75), V(-1.3,
 /** the slab's extent */
 export let EXTENT = { x0: -9, x1: 9, z0: -6, z1: 6 };
 
-/** switch to a campaign map (the page and the animation worker both call it before building anything) */
+/** switch to a campaign map (call it before building anything) */
 export function setMap(name: string | null): MapSpec | null {
   MZ = 1; MAP = name ? mapSpec(name) : null;
   if (!MAP) return null;

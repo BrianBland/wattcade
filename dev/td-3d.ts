@@ -24,8 +24,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeStatic } from '../src/games/towerdefense/render3d/merge';
-import { Wave } from '../src/games/towerdefense/render3d/wave';
-import { AnimLayout } from '../src/games/towerdefense/render3d/anim';
 import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from '../src/games/towerdefense/render3d/env';
 import { buildBridge } from '../src/games/towerdefense/render3d/bridge';
 import { buildTerrain, groundAt } from '../src/games/towerdefense/render3d/terrain';
@@ -35,12 +33,9 @@ const Q = new URLSearchParams(location.search);
 // a campaign map (?map=Outpost I) instead of the hero diorama; ?inset= sinks its road (world units)
 if (Q.has('inset')) setInset(Number(Q.get('inset'))); if (Q.has('hills')) setHills(Number(Q.get('hills')));
 setMap(Q.get('map'));
-// the crowd's animation in a worker (?worker=0 poses it on the page): see startAnim
-const ANIM_WORKER = Q.get('worker') !== '0' && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
-const ANIM = { worker: null as Worker | null, layout: null as AnimLayout | null, linked: false, queue: [] as Array<{ p: Float64Array; bones: Float32Array | null }>, back: [] as ArrayBuffer[], backBones: [] as ArrayBuffer[], state: 'idle' as 'idle' | 'waiting' | 'ready', skipTick: false, ms: 0, msg: '' };
 const S = { // (a campaign map opens zoomed out to all of it)
   cam: Q.get('cam') ?? 'tilt', zoom: Q.get('zoom') ?? (MAP ? 'game' : 'close'), light: Q.get('light') ?? 'dusk', power: Q.get('power') ?? 'ok',
-  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', wave: Q.get('wave') ?? '0', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
+  px: Number(Q.get('px') ?? 1), anim: Q.get('anim') ?? 'idle', spin: Q.get('spin') === '1', bloom: Q.get('bloom') ?? 'on', res: Q.get('res') ?? 'full', enemy: Q.get('enemy') ?? 'warrior', level: Q.get('level') ?? '3', tower: Q.get('tower') ?? 'tesla', head: Q.get('head') ?? 'gatling', damage: Q.get('damage') ?? '0',
 };
 
 // ---------- renderer / scene ----------
@@ -69,9 +64,7 @@ scene.add(hemi, sun, sun.target);
  *  same texel density as the old fixed 22-unit square at 2048 (~93 texels a unit), so it looks the same while drawing
  *  a much smaller map. Snapped to whole texels so it doesn't shimmer; refitted only when the view or the sun moves */
 const SHADOW_DENSITY = 2048 / 22, CASTER_H = 2.2;
-let shadowKey = '', shadowTick = 0;
-/** bench: a smaller cap on the shadow map (0: none) */
-let shadowCap = 0;
+let shadowKey = '';
 /** a map's power cables (td-3d-cables.ts) */
 let CABLES: Cables | null = null;
 const _sc = [new THREE.Vector3(), new THREE.Vector3()], _lm = new THREE.Matrix4(), _lp = new THREE.Vector3();
@@ -93,7 +86,7 @@ function fitShadow() {
     }
   }
   // a whole map in view: a 2048 map spread over it (still more texels a unit than the screen has pixels)
-  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = shadowCap || (MAP ? 2048 : 4096), size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
+  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = MAP ? 2048 : 4096, size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
   const density = Math.min(SHADOW_DENSITY, size / ext), half = size / density / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / density;
   const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, cam = sun.shadow.camera;
   Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half }); cam.updateProjectionMatrix();
@@ -101,12 +94,11 @@ function fitShadow() {
 }
 
 // ---------- terrain (render3d/terrain.ts) ----------
-const TERRAIN = buildTerrain(), ground = TERRAIN.ground, props = TERRAIN.props, groundMat = TERRAIN.groundMat, groundFlat = TERRAIN.groundFlat, groundBump = groundMat.bumpMap;
+const TERRAIN = buildTerrain(), ground = TERRAIN.ground, props = TERRAIN.props, groundMat = TERRAIN.groundMat, groundFlat = TERRAIN.groundFlat;
 scene.add(ground, TERRAIN.skirt, props);
-let PEBBLES = TERRAIN.pebbles, GRID: Grid | null = TERRAIN.grid; // the bench switches the pebbles off
 const GW = EXTENT.x1 - EXTENT.x0, GD = EXTENT.z1 - EXTENT.z0, GX = (EXTENT.x0 + EXTENT.x1) / 2, GZ = (EXTENT.z0 + EXTENT.z1) / 2;
 const ALIEN_AT = MAP ? (() => { const p = roadAt(ROAD_S[ROAD_S.length - 1] * 0.5); return V(p.x, 0, p.z); })() : V(1.25, 0, -0.08);
-if (MAP) { CABLES = buildCables(MAP.level, new Set(PADS.map((_, i) => i)), groundHeight); props.add(CABLES.root); } // every pad has a tower in the full wave
+if (MAP) { CABLES = buildCables(MAP.level, new Set(PADS.map((_, i) => i)), groundHeight); props.add(CABLES.root); }
 const tesla = new TeslaTower(scene, TOWER_AT);
 const flamer = new Flamethrower(scene, TOWER_AT), prism = new PrismLens(scene, TOWER_AT), mortar = new Mortar(scene, TOWER_AT);
 const outpost = new Outpost(scene, TOWER_AT); outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage));
@@ -141,22 +133,6 @@ const warrior = new Warrior(ENV, S_AT);
 const glider = new Glider(ENV, S_AT); if (Q.has('yaw')) glider.faceYaw = THREE.MathUtils.degToRad(Number(Q.get('yaw')));
 const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(ENV, S_AT), ...Object.fromEntries((Object.keys(SPECIES) as SpeciesId[]).map((k) => [k, makeSpecies(k, ENV, S_AT)])) };
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
-// full-wave stress scene: built on demand (?wave=1, or the Wave button), the hero tower and alien hidden meanwhile
-let wave: Wave | null = null;
-function setWave(on: boolean) {
-  S.wave = on ? '1' : '0';
-  if (on && !wave) {
-    const opts = { detail: Number(Q.get('detail') ?? 0.3), batch: Q.get('batch') !== '0', skin: Q.get('skin') !== '0' };
-    if (ANIM_WORKER) startAnim(opts); // the worker builds its copy alongside the page's
-    wave = new Wave(ENV, scene, camera, { ...opts, map: MAP ? { pads: PADS, base: MAP.base } : undefined });
-  }
-  wave?.setVisible(on);
-  for (const tw of Object.values(TOWERS)) tw.root.visible = !on && tw === TOWERS[S.tower];
-  for (const a of Object.values(ALIENS)) a.setVisible(!on && a === alien);
-  // the hero weapons' flash lights are always in the shaders' light loops, lit or not: off while the wave shows
-  zapLight.visible = !on; lob.setLights(!on);
-  if (on) S.zoom = 'game';
-}
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
 // launch points: the Fireball turret off the near edge, a Mortar off the far side
@@ -308,17 +284,12 @@ const output = new OutputPass();
   output.render = (...a: Parameters<typeof or>) => { output.uniforms.bloomOn.value = bloom.enabled ? 1 : 0; or(...a); };
 }
 composer.addPass(bloom); composer.addPass(output);
-// bench stages: the main view's draws, the glow and the output pass are timed apart (see seg)
-for (const [pass, name] of [[composer.passes[0], 'draw'], [bloom, 'glow']] as const) {
-  const base = pass.render.bind(pass);
-  pass.render = (...a: Parameters<typeof base>) => { base(...a); seg(name); };
-}
-{ // the shadow map, when it is redrawn, apart from the setup three does before it (culling, sorting, hooks)
+{
   const sm = renderer.shadowMap, base = sm.render.bind(sm);
-  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); if (on) seg('draw setup'); base(lights, sc, cam); if (on) { seg('shadows'); if (BENCH.shadowWait && !probing) syncGpu(); else if (BENCH.shadowFlush) renderer.getContext().flush(); } };
+  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); base(lights, sc, cam); if (on) syncGpu(); };
   // the frame waits for the GPU to finish the shadow map before it sends the view: on an iPhone (2026-11-30 bench) a
   // shadow frame took 16 ms without the wait and 8.6 ms with it (the view's draws, queued behind the depth pass,
-  // seem to stall on it); a flush alone didn't help. Both stay as bench rows
+  // seem to stall on it); a flush alone didn't help.
 }
 
 // ---------- finishing: soft vignette and a little grain (CSS, costs nothing on the GPU) ----------
@@ -344,7 +315,6 @@ const OPTS: Array<[keyof typeof S, string, Array<[string, string]>]> = [
   ['level', 'Level', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']]],
   ['anim', 'Alien', [['still', 'Still'], ['idle', 'Idle'], ['walk', 'Walk / fly the road']]],
   ['px', 'Pixels', [['1', 'Sharp'], ['2', 'Chunky']]],
-  ['wave', 'Scene', [['0', 'One of each'], ['1', 'Full wave (13 towers, turret, 66 aliens)']]],
   ['res', 'Resolution', [['full', 'Full'], ['auto', 'Auto (drops when slow)']]],
   ['bloom', 'Glow', [['on', 'Bloom'], ['off', 'Off']]],
 ];
@@ -365,9 +335,9 @@ function buildBar() {
   const opts = document.createElement('div'); opts.id = 'opts'; opts.hidden = !optsOpen;
   for (const [k, label, vals] of OPTS) {
     const g = document.createElement('div'); g.className = 'g'; g.innerHTML = `<span>${label}</span>`;
-    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'head' || k === 'damage') { outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage)); useTower('outpost'); } if (k === 'wave') setWave(v === '1'); applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
+    for (const [v, name] of vals) g.appendChild(btn(name, () => { (S as Record<string, unknown>)[k] = k === 'px' ? Number(v) : v; if (k === 'enemy') pickAlien(); if (k === 'tower' || k === 'level') pickTower(); if (k === 'head' || k === 'damage') { outpost.setHead(S.head as Head); outpost.setDamage(Number(S.damage)); useTower('outpost'); } applyLight(); resize(); buildBar(); }, String(S[k]) === v ? 'on' : ''));
     opts.appendChild(g);
-  { // the ground: the diorama or a campaign map (the page reloads with ?map=, which the animation worker needs too)
+  { // the ground: the diorama or a campaign map (the page reloads with ?map=)
     const mg = document.createElement('div'); mg.className = 'g'; mg.innerHTML = '<span>Map</span>';
     for (const [k, name] of MAP_PICKS) mg.appendChild(btn(name, () => { const q = new URLSearchParams(location.search); if (k) q.set('map', k); else q.delete('map'); q.delete('zoom'); location.search = q.toString(); }, (MAP?.level.name ?? '') === k ? 'on' : ''));
     opts.appendChild(mg);
@@ -407,7 +377,6 @@ applyLight(); resize(); buildBar();
   renderer.compile(scene, camera);
   shown.forEach((o, i) => { o.visible = was[i]; }); for (const a of Object.values(ALIENS)) a.setVisible(a === alien);
 }
-if (S.wave === '1') { setWave(true); buildBar(); }
 // three updates every node's world matrix every frame, shown or not: the hidden hero aliens and towers alone are
 // ~4,400 nodes. Skip hidden subtrees; one shown again is brought up to date with its whole subtree that frame
 {
@@ -431,7 +400,6 @@ let shotDone = false, physAcc = 0;
  *  when they come in under ~13 ms, step back up toward the device's own. A fast device never leaves full resolution */
 let adaptT = 0, adaptN = 0, adaptMs = 0;
 function adapt(dt: number) {
-  if (BENCH.running) return;
   if (S.res !== 'auto') { if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } return; }
   if (fixedT !== null || Q.has('dpr')) return;
   adaptT += dt; adaptN++; adaptMs += dt * 1000;
@@ -443,80 +411,16 @@ function adapt(dt: number) {
 /** the readout's real frame rate: wall time between frames (dt is capped at 50 ms for the physics, so counting dt
  *  would never show below 20 fps), the worst frame, and the script time spent in a frame */
 const perf = { n: 0, wall: 0, cpu: 0, worst: 0 };
-const MULTI = !!renderer.extensions.get('WEBGL_multi_draw');
-// ---------- the crowd's animation in a worker (td-3d-anim.ts): the page draws, the worker poses ----------
-function startAnim(opts: { detail: number; skin: boolean }) {
-  const w = new Worker(new URL('../src/games/towerdefense/render3d/anim.worker.ts', import.meta.url), { type: 'module' }); ANIM.worker = w;
-  w.onmessage = (e: MessageEvent) => {
-    const m = e.data as { type: 'ready'; sig: string; buildMs: number } | { type: 'pose'; buf: ArrayBuffer; bones: ArrayBuffer | null; ms: number };
-    if (m.type === 'ready') {
-      if (!wave) return;
-      const layout = new AnimLayout(wave.aliens, wave.tops, wave.skin);
-      if (layout.signature() !== m.sig) { ANIM.msg = 'worker crowd differs: posing here'; console.warn(ANIM.msg); w.terminate(); ANIM.worker = null; return; }
-      ANIM.layout = layout; ANIM.linked = true; wave.posedElsewhere = true; ANIM.msg = `crowd posed in a worker (built in ${Math.round(m.buildMs)} ms)`; console.info(ANIM.msg);
-      for (const objs of wave.tops) for (const o of objs) o.userData.still = true; // the page never updates their matrices
-      return;
-    }
-    ANIM.queue.push({ p: new Float64Array(m.buf), bones: m.bones ? new Float32Array(m.bones) : null }); ANIM.ms = m.ms; if (ANIM.state === 'waiting') ANIM.state = 'ready';
-  };
-  w.postMessage({ type: 'init', grid: { ...GRID!, y: GRID!.y.slice() }, detail: opts.detail, skin: opts.skin, map: Q.get('map'), inset: Q.get('inset'), hills: Q.get('hills') });
-}
-/** bench: pose the crowd here again (false) or hand it back to the worker (true) */
-function animUse(on: boolean) {
-  if (!ANIM.layout || !wave || ANIM.linked === on) return;
-  ANIM.linked = on; wave.posedElsewhere = on; ANIM.queue.length = 0;
-  for (const objs of wave.tops) for (const o of objs) o.userData.still = on; // (posing here sets them per frame)
-}
-function animTick(t: number, dt: number) {
-  if (ANIM.skipTick) { ANIM.skipTick = false; return; }
-  ANIM.worker!.postMessage({ type: 'tick', t, dt, back: ANIM.back, backBones: ANIM.backBones }, [...ANIM.back, ...ANIM.backBones]); ANIM.back = []; ANIM.backBones = [];
-}
-/** every packet that has arrived, in order (a reshaped wing in a skipped packet would be lost otherwise) */
-function animApply() {
-  for (const { p, bones } of ANIM.queue) {
-    wave!.frame = ANIM.layout!.apply(p); ANIM.back.push(p.buffer as ArrayBuffer);
-    if (bones) { const old = ANIM.layout!.applyBones(bones); if (old && old.buffer.byteLength === bones.buffer.byteLength) ANIM.backBones.push(old.buffer as ArrayBuffer); }
-  }
-  ANIM.queue.length = 0;
-}
-/** stills: each frame waits for its own pose from the worker, so a shot is the same picture every time */
-function animGate(): boolean {
-  if (!ANIM_WORKER || fixedT === null || S.wave !== '1') return false;
-  if (!ANIM.linked) return !!ANIM.worker;
-  if (ANIM.state === 'idle') { animTick(t0Wave(performance.now()), 0); ANIM.state = 'waiting'; return true; }
-  if (ANIM.state === 'waiting') return true;
-  ANIM.state = 'idle'; ANIM.skipTick = true; return false;
-}
 function frame(now: number) {
-  if (animGate()) { requestAnimationFrame(frame); return; }
   if ((window as unknown as { __pause?: boolean }).__pause) { requestAnimationFrame(frame); return; } // dev: hold the loop while profiling
   // stills step nothing in the loop: the wall-clock gap between their two frames would make the picture vary run to run
   const gap = now - last, dt = fixedT !== null ? 0 : Math.max(0, Math.min(0.05, gap / 1000)); last = now;
   if (gap > 0 && gap < 5000) { perf.n++; perf.wall += gap; perf.worst = Math.max(perf.worst, gap); }
-  // bench: every 6th frame waits for the GPU (a 1-pixel read) so the whole frame's cost, CPU and GPU, can be timed
-  // apart from the display's 60 Hz steps; the frame before it is flushed first so only this frame's work is counted
-  // the shadow map redraws every other frame, so each kind of probe lands on both kinds of frame (12 frames a cycle)
-  const probe = BENCH.running && BENCH.probing && (BENCH.n % 12 === 5 || BENCH.n % 12 === 10);
-  // a second probe, 3 frames later, times the frame stage by stage instead (it isn't counted in 'script' or 'frame')
-  const staged = BENCH.running && BENCH.probing && (BENCH.n % 12 === 2 || BENCH.n % 12 === 7);
-  if (probe || staged) syncGpu();
-  const c0 = performance.now(); probing = staged; segT = c0; frameBody(now, dt); const ms = performance.now() - c0;
-  const sh = renderer.shadowMap.needsUpdate || shadowDrawn ? 1 : 0; shadowDrawn = false;
-  if (staged) { seg('other'); probing = false; BENCH.segN[sh]++; const d = BENCH.seg[sh]; for (const k in SEG) d[k] = (d[k] ?? 0) + SEG[k]; } else perf.cpu += ms;
-  for (const k in SEG) delete SEG[k];
-  if (probe) { syncGpu(); BENCH.full[sh] += performance.now() - c0; BENCH.probes[sh]++; }
-  if (BENCH.running && gap > 0 && gap < 5000) { BENCH.n++; BENCH.wall += gap; if (!staged) { BENCH.cpu += ms; BENCH.cpuN++; } BENCH.worst = Math.max(BENCH.worst, gap); }
+  const c0 = performance.now(); frameBody(now, dt); perf.cpu += performance.now() - c0;
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
 const PX = new Uint8Array(4);
-/** bench probe frames also wait for the GPU between the frame's stages, so each stage's whole cost (its JS plus the
- *  GPU work it queued) is timed on its own; the stages add up to more than a normal frame, which overlaps them */
-let probing = false, segT = 0;
-const SEG: Record<string, number> = {};
-/** whether this frame drew the shadow map (three clears needsUpdate once it has) */
-let shadowDrawn = false;
-function seg(name: string) { if (!probing) return; syncGpu(); const n = performance.now(); SEG[name] = (SEG[name] ?? 0) + n - segT; segT = n; }
 function syncGpu() {
   // three caches the bound framebuffer: put it back, or a mid-frame probe sends the rest of the frame to the canvas
   const gl = renderer.getContext() as WebGL2RenderingContext, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
@@ -533,16 +437,12 @@ function syncGpu() {
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
 }
 let SYNC_FB: WebGLFramebuffer | null = null;
-const t0Wave = (now: number) => fixedT ?? now / 1000;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
   // fixed-step physics (springs, gibs, ichor)
-  if (wave && S.wave === '1' && BENCH.sim) { if (ANIM.linked) animTick(t0Wave(now), dt); wave.update(t0Wave(now), dt, camera, arcR); }
-  seg('animation');
-  const hero = S.wave !== '1'; // the full wave hides the hero alien: don't animate it either
-  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { if (hero) alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
-  if (hero) alien.update(t, S.anim);
+  if (fixedT === null) { physAcc += dt; while (physAcc >= 1 / 120) { alien.step(1 / 120); stepFlame(1 / 120); lob.step(1 / 120); holes.update(1 / 120, camera); trace.step(1 / 120); physAcc -= 1 / 120; } }
+  alien.update(t, S.anim);
   if (dt > 0) { if (leadReady) lead.copy(alien.centre).sub(prevC).divideScalar(dt).setY(0); prevC.copy(alien.centre); leadReady = true; }
   if (fixedT !== null && shotEvent && !shotDone) { // screenshot mode: fire the event, then run its physics forward
     shotDone = true;
@@ -568,111 +468,19 @@ function frameBody(now: number, dt: number) {
   lob.update(camera, renderer.domElement.height);
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
-  if (ANIM.linked && wave && S.wave === '1') animApply();
-  seg('other'); scene.updateMatrixWorld(); seg('matrices'); if (wave && S.wave === '1') { wave.batcher?.setCulling(S.zoom !== 'game'); wave.sync(BENCH.sync); } seg('batch sync');
-  // the full wave redraws its shadow map every other frame: walkers move well under a shadow texel a frame, Gliders about one
-  fitShadow(); shadowTick++; renderer.shadowMap.needsUpdate = shadowDrawn = BENCH.shadows && (fixedT !== null || S.wave !== '1' || BENCH.everyShadow || (shadowTick & 1) === 0); // the first render this frame (a cube face or the main view) draws the shadows
+  scene.updateMatrixWorld();
+  fitShadow(); renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
-  seg('other');
   renderer.info.reset(); bloom.enabled = S.bloom === 'on';
-  const r0 = performance.now();
-  if (BENCH.empty) renderer.clear(); else if (!BENCH.post) renderer.render(scene, camera); else composer.render();
-  if (!probing) BENCH.render += performance.now() - r0;
-  seg(BENCH.post && !BENCH.empty ? 'output' : 'draw');
+  composer.render();
   adapt(dt);
   frames++; fpsT += dt;
-  if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls${MULTI ? '' : ' (no multi-draw: batches split!)'} · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts) ${wave && S.wave === '1' ? ` · full wave: ${wave.aliens.length} aliens (${wave.merged.before} → ${wave.merged.after} meshes), ${wave.towers.length} towers (built in ${Math.round(wave.buildMs)} ms)` : ` + ${TOWER_NAME[S.tower]} L${S.level}`}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
+  if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts)  + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
 }
-/** phone bench (?bench=1 or the Bench button, full wave): switches one cost off at a time for 3 s each and lists the
- *  frame rate and script time for each, so a phone can say where its frame goes (shadows, glow, pixels, animation,
- *  towers, aliens) without dev tools */
-const BENCH = { shadowFlush: true, shadowWait: true, everyShadow: false, probing: false, seg: [{}, {}] as Array<Record<string, number>>, segN: [0, 0], cpuN: 0, running: false, shadows: true, sim: true, sync: true, post: true, empty: false, render: 0, full: [0, 0], probes: [0, 0], n: 0, wall: 0, cpu: 0, worst: 0 };
-const benchOut = document.createElement('pre');
-benchOut.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:8px 10px;background:rgba(10,8,6,.88);color:#f0dcb0;font:12px/1.45 ui-monospace,monospace;border:1px solid #8a6a3a;border-radius:6px;z-index:20;display:none;white-space:pre';
-document.body.appendChild(benchOut);
-const benchBtn = document.createElement('button'); benchBtn.textContent = 'Bench';
-benchBtn.style.cssText = 'position:fixed;right:8px;top:8px;z-index:20;padding:6px 12px;font:600 13px system-ui;background:#3a2c18;color:#f0dcb0;border:1px solid #8a6a3a;border-radius:6px';
-document.body.appendChild(benchBtn); if (Q.has('shot')) benchBtn.style.display = 'none';
-async function runBench() {
-  if (BENCH.running) return;
-  if (S.wave !== '1') { S.wave = '1'; setWave(true); buildBar(); await new Promise((r) => setTimeout(r, 1500)); }
-  BENCH.running = true; benchBtn.disabled = true; benchOut.style.display = 'block';
-  // the worker builds its copy of the crowd after the page's: wait for it (up to 20 s) so the run measures it
-  // (a campaign map's page build can hold it up for a long while on a phone: wait up to 90 s, and say so)
-  for (let i = 0; i < 900 && ANIM.worker && !ANIM.linked; i++) { benchOut.textContent = `waiting for the animation worker… ${Math.round(i / 10)} s`; await new Promise((r) => setTimeout(r, 100)); }
-  const gl = renderer.getContext() as WebGL2RenderingContext, dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : 'unknown GPU';
-  const bloom0 = S.bloom, lines: string[] = [], stages: string[] = [];
-  const STAGED = new Set(['everything on', 'no wait after shadows', 'crowd posed on the page', 'no post-processing', 'post, no MSAA, no glow', 'glow, 1 blur level', 'everything on (again)']);
-  const hide = (what: 'aliens' | 'towers' | 'half', v: boolean) => { if (!wave) return; if (what === 'aliens' || what === 'half') wave.aliens.forEach((a, i) => { if (what === 'aliens' || i % 2) a.setVisible(v); }); else { wave.towers.forEach(({ t }) => { t.root.visible = v; }); wave.outpost.root.visible = v; } };
-  const msaa = (n: number) => { for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); } };
-  const reset = () => { animUse(true); msaa(4); (bloom as unknown as { nMips: number }).nMips = 5; if (PEBBLES) PEBBLES.visible = true; groundMat.bumpMap = groundBump; groundMat.needsUpdate = true; BENCH.shadows = true; BENCH.shadowWait = true; BENCH.shadowFlush = true; BENCH.everyShadow = false; if (shadowCap) { shadowCap = 0; shadowKey = ''; } BENCH.sim = true; BENCH.sync = true; BENCH.post = true; BENCH.empty = false; S.bloom = bloom0; if (dpr !== DPR_MAX) { dpr = DPR_MAX; resize(); } hide('aliens', true); hide('towers', true); };
-  const steps: Array<[string, () => void]> = [
-    ['everything on', () => {}],
-    // the composer (MSAA half-float target, bloom, output pass) against drawing straight to the canvas, measured first
-    // while the device is cool and before other rows swap programs
-    ['no post-processing', () => { BENCH.post = false; }], // straight to the canvas: no MSAA target, bloom or output pass
-    ['post, no MSAA', () => { msaa(0); }],
-    ['post, no MSAA, no glow', () => { msaa(0); S.bloom = 'off'; }],
-    ['post, MSAA 2x', () => { msaa(2); }],
-    ['crowd posed on the page', () => animUse(false)], // the worker's share: the aliens' animation and matrices, back on this thread
-    ['glow, 1 blur level', () => { (bloom as unknown as { nMips: number }).nMips = 1; }], // passes vs pixels: 4 of its 5 blur levels (8 small passes) skipped
-    ['1x res, no post', () => { dpr = 1; resize(); BENCH.post = false; }],
-    ['no shadow redraw', () => { BENCH.shadows = false; }],
-    // is a shadow frame's extra cost the pass itself, or the pass and the view overlapping on the GPU?
-    ['no wait after shadows', () => { BENCH.shadowWait = false; }],
-    ['no wait or flush', () => { BENCH.shadowWait = false; BENCH.shadowFlush = false; }],
-    ['shadows every frame', () => { BENCH.everyShadow = true; }],
-    ['shadow map 1024', () => { shadowCap = 1024; shadowKey = ''; }],
-    ['no glow (bloom)', () => { S.bloom = 'off'; }],
-    ['1x resolution', () => { dpr = 1; resize(); }],
-    ['animation frozen', () => { BENCH.sim = false; }],
-    ['towers hidden', () => hide('towers', false)],
-    ['half the aliens hidden', () => hide('half', false)],
-    ['frozen, no batch upload', () => { BENCH.sim = false; BENCH.sync = false; }],
-    ['aliens hidden', () => hide('aliens', false)],
-    ['aliens hidden + frozen', () => { hide('aliens', false); BENCH.sim = false; }],
-    ['ground only', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; }],
-    ['ground only, no post', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; BENCH.post = false; }],
-    // the ground on its own, with one GPU cost taken away at a time
-    ['ground, no pebbles', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; if (PEBBLES) PEBBLES.visible = false; }],
-    ['ground, no bump map', () => { hide('aliens', false); hide('towers', false); BENCH.sim = false; BENCH.shadows = false; S.bloom = 'off'; groundMat.bumpMap = null; groundMat.needsUpdate = true; }],
-    ['empty frame', () => { BENCH.sim = false; BENCH.shadows = false; BENCH.empty = true; }], // the browser's own floor
-    ['everything on (again)', () => {}], // the same as the first row: a drop here means the device slowed down (heat)
-  ];
-  const head = `${gpu}\n${MAP ? `map ${MAP.level.name}` : 'diorama'}, ${innerWidth}x${innerHeight} at ${DPR_MAX}x, multi-draw ${MULTI ? 'yes' : 'NO'}\n${ANIM.msg || 'crowd posed on the page'}${ANIM.linked ? ` (${ANIM.ms.toFixed(1)} ms a pose there)` : ''}\n\n${'test'.padEnd(24)}  fps  frame shadow  script  render  calls  ktris`;
-  for (const [name, set] of steps) {
-    reset(); set();
-    benchOut.textContent = `${head}\n${lines.join('\n')}\n${name}…`;
-    await new Promise((r) => setTimeout(r, 700));
-    BENCH.cpuN = 0; BENCH.segN = [0, 0]; BENCH.seg = [{}, {}]; BENCH.full = [0, 0]; BENCH.probes = [0, 0]; BENCH.n = BENCH.wall = BENCH.cpu = BENCH.worst = BENCH.render = 0;
-    // fps and script first, on frames left alone; then the probes (each waits for the GPU, which stalls the pipeline,
-    // so they'd drag the frame rate down if measured together)
-    BENCH.probing = false; await new Promise((r) => setTimeout(r, 1800));
-    const fps = BENCH.n / Math.max(1e-3, BENCH.wall / 1000), cpu = BENCH.cpu / Math.max(1, BENCH.cpuN), rend = BENCH.render / Math.max(1, BENCH.cpuN);
-    BENCH.probing = true; BENCH.n = 0; await new Promise((r) => setTimeout(r, 1500)); BENCH.probing = false;
-    // whole frames apart by whether they redrew the shadow map ('-' when none of that kind was probed)
-    const full = (sh: number) => (BENCH.probes[sh] ? (BENCH.full[sh] / BENCH.probes[sh]).toFixed(1) : '-');
-    if (STAGED.has(name)) for (const sh of [0, 1]) {
-      if (!BENCH.segN[sh]) continue;
-      const per = (k: string) => (BENCH.seg[sh][k] ?? 0) / BENCH.segN[sh], order = ['animation', 'other', 'matrices', 'batch sync', 'draw setup', 'shadows', 'draw', 'glow', 'output'];
-      const parts = order.filter((k) => per(k) >= 0.05).map((k) => `${k} ${per(k).toFixed(1)}`), total = order.reduce((a, k) => a + per(k), 0);
-      stages.push(`${name}${sh ? ', shadow frame' : ''} (${total.toFixed(1)} staged):`); for (let i = 0; i < parts.length; i += 3) stages.push('  ' + parts.slice(i, i + 3).join(' · ')); // narrow enough for a phone held upright
-    }
-    const posedHere = !!ANIM.worker && !ANIM.linked && name !== 'crowd posed on the page'; // the worker wasn't there for this row
-    lines.push(`${(name + (posedHere ? ' *' : '')).padEnd(24)} ${fps.toFixed(1).padStart(5)} ${full(0).padStart(6)} ${full(1).padStart(6)} ${cpu.toFixed(1).padStart(7)} ${rend.toFixed(1).padStart(7)} ${String(renderer.info.render.calls).padStart(6)} ${String(Math.round(renderer.info.render.triangles / 1000)).padStart(6)}`);
-  }
-  reset(); BENCH.running = false; benchBtn.disabled = false;
-  benchOut.textContent = `${head}\n${lines.join('\n')}\n\nstages, ms with the GPU waited on after each:\n${stages.join('\n')}${lines.some((l) => l.includes(' * ')) ? '\n* the crowd was posed on the page in this row: the worker wasn\'t ready' : ''}\n\n(frame = ms for a whole frame, CPU and GPU, timed with a GPU sync; shadow = the same\n for the frames that also redraw the shadow map (every other one);\n script = ms of JS per frame, render = the part of it spent submitting draws; tap to close)`;
-  console.log(benchOut.textContent);
-}
-benchBtn.onclick = () => { void runBench(); };
-benchOut.onclick = () => { if (!BENCH.running) benchOut.style.display = 'none'; };
-if (Q.get('bench') === '1') setTimeout(() => { void runBench(); }, 2500);
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);
 /** dev bench: time n full frames (sim + render, GPU flushed) */
 function bench(n: number) { const gl = renderer.getContext(); const t0 = performance.now(); for (let i = 0; i < n; i++) { frameBody(t0 + i * 16.7, 1 / 60); gl.finish(); } return (performance.now() - t0) / n; }
-(window as unknown as Record<string, unknown>).__td3d = { MAP, BRIDGES, PADS, groundHeight, ANIM, get wave() { return wave; }, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob, BENCH };
-for (const a of Object.values(ALIENS)) a.setVisible(S.wave !== '1' && a === alien); // the full wave hides the hero alien
+(window as unknown as Record<string, unknown>).__td3d = { MAP, BRIDGES, PADS, groundHeight, camera, bench, frameBody, renderer, holes, scene, tesla, flamer, prism, mortar, warrior, ALIENS, lob };
+for (const a of Object.values(ALIENS)) a.setVisible(a === alien);

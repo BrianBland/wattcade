@@ -1,6 +1,6 @@
 // three.js for the code-built models, with a detail dial: the curved primitives take their segment counts through
 // `seg`, so a model built inside `withDetail(0.35, ...)` is the same shape with a fraction of the triangles. The hero
-// models on the test page build at full detail; a crowd (the full-wave scene) builds at game-zoom detail, where a
+// models on the test page build at full detail; the crowd (crowd.ts) builds at game-zoom detail, where a
 // Warrior covers ~50 px and 145k triangles would be wasted. Everything else is three itself.
 import * as T from 'three';
 import { RoundedBoxGeometry as RB } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';

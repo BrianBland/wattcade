@@ -137,8 +137,6 @@ export class Lobber {
   private flashT = 0; private R = rng(909); private now = 0;
   /** how big the shells and lava bombs (and their trails) are drawn: the game's far camera wants them larger than the close-up test page */
   munitionScale = 1;
-  /** the flash lights cost every lit pixel a light loop even at zero intensity: off while nothing here can fire */
-  setLights(on: boolean) { this.flash.visible = this.fireLight.visible = on; }
   private shellGeo: THREE.BufferGeometry; private shellMats: THREE.Material[];
   constructor(private scene: THREE.Scene, private ground: (x: number, z: number) => number) {
     this.add = new Layer(scene, true, 1400); this.smoke = new Layer(scene, false, 900); this.fire = new Layer(scene, true, 1600, FLAME);

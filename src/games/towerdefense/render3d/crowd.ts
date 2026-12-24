@@ -1,5 +1,5 @@
-// The game's aliens in 3D: a pool of code-built aliens per species, drawn the way the test page's full wave is (each
-// chunk of the pool one skinned mesh per material, td skin.ts; walkers posed at 30 Hz, eased on the GPU), handed out
+// The game's aliens in 3D: a pool of code-built aliens per species, drawn a chunk of the pool at a
+// time (one skinned mesh per material, skin.ts; walkers posed at 30 Hz, eased on the GPU), handed out
 // to the sim's live enemies and taken back a while after they die (their corpses lie where they fell meanwhile).
 // The sim decides where each one is: an alien walks a Track (its lane or Glider flight, sampled from the level's
 // geometry) and the renderer drives its arc position from the enemy's distance along it, so feet plant where the
@@ -17,7 +17,6 @@ import { makeSpecies } from './species';
 import { Insect } from './insect';
 import type { Alien, AlienEnv } from './kit';
 import { V } from './util';
-import { collectInert, skipHidden } from './wave';
 
 export { speciesOf, START, Track, type Species } from './track';
 import { START, Track, type Species } from './track';
@@ -105,7 +104,7 @@ export class Crowd {
         const objs = scene.children.filter((o) => !pre.has(o)), body = objs.find((o) => (o as THREE.Mesh).isMesh || (o as THREE.Group).isGroup);
         for (const o of objs) o.traverse((c) => { if ((c as THREE.PointLight).isPointLight && body) this.pools.push({ light: c as THREE.PointLight, body, S }); });
         // bake each part's rigid pieces into one mesh per material; the exercise walks it, jolts it and lets it settle, so
-        // anything that moves in any of those stays separate (see wave.ts)
+        // anything that moves in any of those stays separate
         // the first of a species exercises; the rest replay it when their trees line up (render3d/merge.ts)
         mergeStaticKind(`alien:${species}`, objs, (check) => {
           const p = V(0, 0, 0);
@@ -173,6 +172,27 @@ export class Crowd {
     for (const sk of this.skins) sk.sync(this.frame);
   }
   get size() { return this.members.length; }
+}
+const base = THREE.Object3D.prototype.updateMatrixWorld;
+/** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's
+ *  still subtrees (merge.ts freezeStill) unless an ancestor moved this frame, and still alien parts baked into
+ *  the skin bone of the part they ride on (skin.ts) */
+function skipHidden(this: THREE.Object3D, force?: boolean) {
+  if (!this.visible || this.userData.still || this.userData.baked) return;
+  if (this.userData.frozen && !force && !this.matrixWorldNeedsUpdate) return;
+  base.call(this, force);
+}
+
+/** the largest subtrees under `o` that three would draw nothing from: meshes, sprites and lines only on the hidden
+ *  layer (taken over by the skins), lights switched off. Returns whether `o` itself is such a subtree */
+function collectInert(o: THREE.Object3D, out: THREE.Object3D[]): boolean {
+  const r = o as THREE.Mesh & THREE.Light & THREE.Sprite;
+  let inert = !(r.isLight && o.visible) && !((r.isMesh || r.isSprite || (o as THREE.Line).isLine || (o as THREE.Points).isPoints) && (o.layers.mask & 1));
+  if ((o as THREE.Camera).isCamera) inert = false;
+  const kids = o.children.map((c) => collectInert(c, [])); // first pass: which children are inert
+  if (inert && kids.every(Boolean)) return true;
+  o.children.forEach((c, i) => { if (kids[i]) out.push(c); else collectInert(c, out); });
+  return false;
 }
 const _pp = new THREE.Vector3(), _pm = new THREE.Matrix4(), _pc = new THREE.Color();
 export { Insect };

@@ -104,13 +104,13 @@ export class AlienSkin {
   /** one material standing in for several that differ only in colour, emissive and its strength: each vertex picks
    *  its own from uniform arrays refreshed every frame from the originals (which keep animating) */
   private variants(vars: THREE.Material[]): THREE.Material {
-    const mat = vars[0].clone(), n = vars.length, diff = vars.map(() => new THREE.Color()), emis = vars.map(() => new THREE.Color());
+    const mat = vars[0].clone(), blank = () => Array.from({ length: MAX_VARS }, () => new THREE.Color()), diff = blank(), emis = blank();
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uDiff = { value: diff }; sh.uniforms.uEmis = { value: emis };
-      sh.vertexShader = `attribute float aVar;\nuniform vec3 uDiff[${n}];\nuniform vec3 uEmis[${n}];\nflat varying vec3 vDiff;\nflat varying vec3 vEmis;\n` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tint vVar = int( aVar + 0.5 ); vDiff = uDiff[ vVar ]; vEmis = uEmis[ vVar ];');
+      sh.vertexShader = `attribute float aVar;\nuniform vec3 uDiff[${MAX_VARS}];\nuniform vec3 uEmis[${MAX_VARS}];\nflat varying vec3 vDiff;\nflat varying vec3 vEmis;\n` + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tint vVar = int( aVar + 0.5 ); vDiff = uDiff[ vVar ]; vEmis = uEmis[ vVar ];');
       sh.fragmentShader = 'flat varying vec3 vDiff;\nflat varying vec3 vEmis;\n' + sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( vDiff, opacity );').replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vEmis;');
     };
-    mat.customProgramCacheKey = () => 'skinvar' + n;
+    mat.customProgramCacheKey = () => 'skinvar';
     this.vary.push({ mat, vars, diff, emis });
     return mat;
   }
@@ -164,7 +164,8 @@ export class AlienSkin {
   private posed: boolean[] = []; private lastFrame = -1;
 }
 const TMP = new THREE.Matrix4();
-const MAX_VARS = 16;
+/** looks per skin: 20 Skitters of three materials each. One size, so every skin shares the program */
+const MAX_VARS = 64;
 /** a material's settings apart from its colours (colour, emissive, emissive strength): materials that print the same
  *  can share one skin with per-vertex colours. Textures by identity; anything unusual keeps the material apart */
 const LOOK_SKIP = new Set(['uuid', 'id', 'name', 'version', 'userData', '_listeners', 'needsUpdate', 'color', 'emissive', 'emissiveIntensity']);

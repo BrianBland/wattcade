@@ -45,6 +45,10 @@ export interface Member {
   id: number; diedAt: number; hitT: number;
   /** bumped each time the body is handed to a new enemy (marks left on the last one fall away) */
   gen: number;
+  /** just handed out: posed on its first frame whatever its turn, so its last life never shows */
+  fresh: boolean;
+  /** its own copies of its species' materials, brought up to date from them (see ownLook) */
+  readonly look: () => void;
   /** posed every frame (0) or every other (1, 2) */
   half: number;
   /** its group's scale: world = S x the rig's units (its centre, drive and hits convert through it) */
@@ -116,7 +120,7 @@ export class Crowd {
           }
         });
         a.rebuild();
-        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, gen: 0, half, S });
+        chunk.push({ a, species, tops: objs, route, id: -1, diedAt: -1, hitT: 0, gen: 0, fresh: false, look: ownLook(objs), half, S });
       });
       built += performance.now() - t0;
       yield;
@@ -140,7 +144,7 @@ export class Crowd {
       const dead = this.members.filter((x) => x.species === species && x.diedAt >= 0).sort((p, q) => p.diedAt - q.diedAt)[0];
       if (dead) { this.release(dead); m = dead; } else { this.grow(species, GROW); m = this.members.find((x) => x.species === species && isFree(x))!; }
     }
-    m.id = id; m.diedAt = -1; m.hitT = 0; m.gen++; m.route.track = track; m.route.off = off; m.route.ground = ground;
+    m.id = id; m.diedAt = -1; m.hitT = 0; m.gen++; m.fresh = true; m.route.track = track; m.route.off = off; m.route.ground = ground;
     m.a.rebuild(); m.a.setVisible(true);
     for (const o of m.tops) o.userData.still = false;
     return m;
@@ -151,10 +155,10 @@ export class Crowd {
     this.frame++;
     for (const m of this.members) {
       if (!isPosed(m)) continue;
-      const still = this.frame > 1 && !!m.half && ((this.frame + m.half) & 1) === 1;
+      const still = this.frame > 1 && !m.fresh && !!m.half && ((this.frame + m.half) & 1) === 1;
       for (const o of m.tops) o.userData.still = still;
       if (still) continue;
-      m.a.step(m.half ? dt * 2 : dt); m.a.update(t, 'walk');
+      m.a.step(m.half ? dt * 2 : dt); m.a.update(t, 'walk'); m.look(); m.fresh = false;
     }
   }
   /** after the scene's world matrices: glow pools under the living, then the skins' bones */
@@ -172,6 +176,19 @@ export class Crowd {
     for (const sk of this.skins) sk.sync(this.frame);
   }
   get size() { return this.members.length; }
+}
+/** An alien animates its heat, shock and char by writing its species' shared materials as it is posed, so the last one
+ *  posed would colour them all (one burnt corpse, a flickering swarm). Dress it in copies of its own; the returned
+ *  function copies the colours over, to be called right after it is posed. Patched materials (torn wings) are its own */
+function ownLook(tops: THREE.Object3D[]): () => void {
+  const own = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  for (const o of tops) o.traverse((c) => {
+    const m = c as THREE.Mesh, s = m.material as THREE.MeshStandardMaterial | undefined;
+    if (!s?.color || m.userData.merged || s.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return;
+    let k = own.get(s); if (!k) own.set(s, (k = s.clone()));
+    m.material = k;
+  });
+  return () => { for (const [s, k] of own) { k.color.copy(s.color); if (s.emissive) { k.emissive.copy(s.emissive); k.emissiveIntensity = s.emissiveIntensity; } } };
 }
 const base = THREE.Object3D.prototype.updateMatrixWorld;
 /** world matrices, skipping what can't have changed: hidden parts, an alien between its half-rate poses, and a tower's

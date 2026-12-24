@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Button } from '../../../contracts';
 import { scenarios } from '../scenarios';
+import { scenarioTests } from '../../scenarioTests';
 import { createGameSession, NullInput, runHeadless, testProfile, TimelineInput } from '../../../core';
 import { synthTimeline } from '../../../media/synth/queue';
 import { module } from '../index';
@@ -228,10 +229,5 @@ it('applies rolling timeline revisions without resetting score or collected bloc
 });
 
 describe('cadenza scenarios (runHeadless)', () => {
-  for (const sc of scenarios) {
-    it(sc.name, () => {
-      const r = runHeadless({ game: module, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts, media: sc.media });
-      expect(sc.assert(r.summary, r.stats, r), JSON.stringify(r.summary)).toEqual([]);
-    });
-  }
+  scenarioTests(module, scenarios);
 });

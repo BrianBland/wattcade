@@ -1,22 +1,8 @@
 // Headless scenarios for Spin-Fu (run by `npm run sim:all` and Vitest).
-import type { SessionRecord, TrainerCommand } from '../../contracts';
+import type { TrainerCommand } from '../../contracts';
+import type { Scenario } from '../scenario';
 
-export const scenarios: Array<{
-  name: string;
-  script: string;
-  minutes: number;
-  seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(
-    summary: Record<string, number | string>,
-    stats: SessionRecord['stats'],
-    run: {
-      mixerCommands: TrainerCommand[];
-      isOver: boolean;
-      events: Array<{ t: number; type: string; data?: Record<string, number | string | boolean> }>;
-    },
-  ): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'cadence-follow-show',
     script: 'cadence-follow',
@@ -77,6 +63,7 @@ export const scenarios: Array<{
     script: 'follow-cue',
     minutes: 30,
     seed: 1,
+    unlocks: ['fu_premiere', 'fu_quack_down'], counts: ['guardBreaks', 'bossesBeaten', 'surgeKos', 'kos', 'species'],
     assert(summary, _stats, run) {
       const fail: string[] = [];
       const waves = run.events.filter((e) => e.type === 'wave-clear');

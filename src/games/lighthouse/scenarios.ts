@@ -1,14 +1,8 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioSummary as Summary } from '../scenario';
 
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-type Summary = Record<string, number | string>;
 const n = (s: Summary, k: string) => Number(s[k] ?? 0);
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'z2-docks', script: 'z2', minutes: 30, seed: 1, simOpts: { autopilot: true },
     assert(s) {
@@ -31,6 +25,7 @@ export const scenarios: Array<{
   },
   {
     name: 'storm-ready', script: 'storm-ready', minutes: 30, seed: 4,
+    counts: ['storms', 'docked', 'windups'],
     assert(s) { return n(s, 'stormsWeathered') >= 2 ? [] : [`stormsWeathered ${s.stormsWeathered} < 2`]; },
   },
   {

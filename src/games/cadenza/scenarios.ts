@@ -1,18 +1,13 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
-import type { MediaSpec } from '../../core';
+import type { Scenario, ScenarioRun as Run, ScenarioSummary as Summary } from '../scenario';
 
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-type Summary = Record<string, number | string>;
 const n = (s: Summary, k: string) => Number(s[k] ?? 0);
 const grades = (run: Run) => run.mixerCommands.flatMap((c) => (c.mode === 'sim' ? [c.gradePct] : []));
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number; simOpts?: Record<string, unknown>; media?: MediaSpec;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'autopilot rides an automixed EDM set', script: 'target-follow', minutes: 20, seed: 1,
     simOpts: { autopilot: true }, media: { synth: { style: 'edm', songs: 3, mix: 'automix' } },
+    unlocks: ['cz_first', 'cz_overdrive'], counts: ['cleanZones', 'songs'],
     assert(s, _st, run) {
       const f: string[] = [];
       if (!run.isOver) f.push('set did not finish');

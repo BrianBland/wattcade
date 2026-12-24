@@ -1,18 +1,7 @@
-import type { SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario } from '../scenario';
 
 /** Headless scenarios for Penrose Pedals (run by `npm run sim:all` and Vitest). */
-export const scenarios: Array<{
-  name: string;
-  script: string;
-  minutes: number;
-  seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(
-    summary: Record<string, number | string>,
-    stats: SessionRecord['stats'],
-    run: { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number; type: string; data?: Record<string, number | string | boolean> }> },
-  ): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'autopilot-tour',
     script: 'z2',

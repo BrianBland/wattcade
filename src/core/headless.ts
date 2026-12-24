@@ -23,6 +23,8 @@ export interface HeadlessResult {
   game: string; script: string; seed: number; simMinutes: number; wallMs: number;
   summary: Record<string, number | string>; stats: SessionRecord['stats'];
   mixerCommands: TrainerCommand[]; events: Array<{ t: number } & GameEvent>; isOver: boolean;
+  /** The ride as the shell would save it. */
+  record: SessionRecord;
 }
 
 export function runHeadless(o: HeadlessOpts): HeadlessResult {
@@ -43,6 +45,6 @@ export function runHeadless(o: HeadlessOpts): HeadlessResult {
   const rec = s.finish();
   return {
     game: o.game.id, script: o.script, seed: o.seed, simMinutes: +(done * FIXED_DT / 60).toFixed(3), wallMs: Math.round(wallMs),
-    summary: rec.gameSummary, stats: rec.stats, mixerCommands: s.commands, events: rec.events, isOver: s.sim.isOver(),
+    summary: rec.gameSummary, stats: rec.stats, mixerCommands: s.commands, events: rec.events, isOver: s.sim.isOver(), record: rec,
   };
 }

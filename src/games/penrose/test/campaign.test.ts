@@ -3,6 +3,7 @@ import { FIXED_DT } from '../../../contracts';
 import { createGameSession, NullInput, runHeadless, testProfile } from '../../../core';
 import { module } from '..';
 import { scenarios } from '../scenarios';
+import { scenarioTests } from '../../scenarioTests';
 import { getLevelDef, LEVEL_CATALOG, LEVEL_COUNT } from '../sim/catalog';
 import { SimWorld } from '../sim/world';
 import type { BikeInput, PenroseSnapshot, SimTunables } from '../sim/types';
@@ -56,13 +57,7 @@ describe('penrose campaign — every level solves deterministically in Node', ()
 });
 
 describe('penrose headless scenarios', () => {
-  for (const sc of scenarios) {
-    it(`scenario: ${sc.name}`, () => {
-      const r = runHeadless({ game: module, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts });
-      const failures = sc.assert(r.summary, r.stats, { mixerCommands: r.mixerCommands, isOver: r.isOver, events: r.events });
-      expect(failures).toEqual([]);
-    });
-  }
+  scenarioTests(module, scenarios);
 });
 
 describe('penrose bike physics & ergonomics (Phase 1)', () => {

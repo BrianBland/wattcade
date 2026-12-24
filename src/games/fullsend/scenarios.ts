@@ -1,18 +1,13 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioRun as Run } from '../scenario';
 
-type Summary = Record<string, number | string>;
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
 const grades = (run: Run) => run.mixerCommands.flatMap((c) => (c.mode === 'sim' ? [c.gradePct] : []));
 const medals = (run: Run) => run.events.filter((e) => e.type === 'setPiece').map((e) => Number(e.data?.medal));
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     // hook-responsive sprints at 1.5 FTP whenever hooks.shielded (= a set piece's sprint window) is set.
     name: 'sprinting every set piece earns medals', script: 'hook-responsive', minutes: 20, seed: 1, simOpts: { tour: 'quick' },
+    unlocks: ['fs_first_tour', 'fs_loop'], counts: ['golds', 'hours'],
     assert(s, st, run) {
       const f: string[] = [];
       const m = medals(run);

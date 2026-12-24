@@ -3,6 +3,7 @@ import type { Button, InputState, Profile } from '../../../contracts';
 import { createGameSession, runHeadless, testProfile, type InputSource } from '../../../core';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
+import { scenarioTests } from '../../scenarioTests';
 import { SPECIALS } from '../sim/data';
 import { equivalence, fmtJ, genCost, kardashev, DEFAULT_ECON } from '../sim/econ';
 import type { HamsterSave, HamsterSnapshot } from '../sim/sim';
@@ -299,12 +300,7 @@ describe('hamster zone & cadence targets', () => {
 });
 
 describe('hamster scenarios (runHeadless)', () => {
-  for (const sc of scenarios) {
-    it(sc.name, () => {
-      const r = runHeadless({ game: module, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts });
-      expect(sc.assert(r.summary, r.stats, r), JSON.stringify(r.summary)).toEqual([]);
-    }, 60_000);
-  }
+  scenarioTests(module, scenarios);
   it('is deterministic', () => {
     const a = runHeadless({ game: module, script: 'mash', minutes: 5, seed: 9, simOpts: { autopilot: true } }).summary;
     const b = runHeadless({ game: module, script: 'mash', minutes: 5, seed: 9, simOpts: { autopilot: true } }).summary;

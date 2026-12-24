@@ -3,6 +3,7 @@ import { createGameSession, makeRng, runHeadless, testProfile, TimelineInput } f
 import type { InputState, Profile } from '../../../contracts';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
+import { scenarioTests } from '../../scenarioTests';
 import { progressLine } from '../card';
 import { BASE_PAD, BASE_X, BASE_Y, ELEMENTS, ELEMENT_WEAPON, FIELD_H, FIELD_W, KIND_FROM, KINDS, PADS, ROAD_LENGTH, TOWERS, flightAt, flightLength, padOrder, roadAt, towerBuildCost, upgradeStats, type Element } from '../sim/defs';
 import { nextBrood, troughHealFor, planWave, waveCounts, waveRole, type WaveOpts } from '../sim/waves';
@@ -15,12 +16,7 @@ const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as TdSnap
 const s_noErg = (s: ReturnType<typeof createGameSession>) => expect(s.mixer.debug().activeEffects.some((e) => e.mode === 'erg')).toBe(false);
 
 describe('scenarios via runHeadless', () => {
-  for (const sc of scenarios) {
-    it(sc.name, () => {
-      const r = runHeadless({ game: module, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts });
-      expect(sc.assert(r.summary, r.stats, r)).toEqual([]);
-    }, 30_000);
-  }
+  scenarioTests(module, scenarios);
 });
 
 describe('field geometry', () => {

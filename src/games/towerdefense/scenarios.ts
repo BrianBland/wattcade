@@ -1,14 +1,8 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioSummary as Summary } from '../scenario';
 
-type Summary = Record<string, number | string>;
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
 const n = (s: Summary, k: string) => Number(s[k]);
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'sprints', script: 'sprints', minutes: 20, seed: 1, simOpts: { stars: 99, autopilot: true },
     assert(s) {
@@ -130,6 +124,7 @@ export const scenarios: Array<{
     // Natural survival and damage share remain covered by the passive scenarios and four-seed comparisons.
     name: 'surge-ready-deep', script: 'hook-responsive', minutes: 40, seed: 1,
     simOpts: { stars: 99, autopilot: true, baseHp: 1000 },
+    unlocks: ['td_overbuilt'], counts: ['bosses', 'kills', 'switches', 'strongKills', 'scrap'],
     assert(s, _stats, run) {
       const f: string[] = [];
       if (!(n(s, 'wavesSurvived') >= 14)) f.push(`wavesSurvived ${s.wavesSurvived} < 14`);

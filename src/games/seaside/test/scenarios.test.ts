@@ -1,17 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { runHeadless } from '../../../core';
+import { describe } from 'vitest';
+import { scenarioTests } from '../../scenarioTests';
 import { module } from '../index';
 import { scenarios } from '../scenarios';
 
+/** Any ride that reaches the Big One has the deep rod ready for it. */
+const bigOne: (typeof scenarios)[number]['assert'] = (s, _st, run) => {
+  if (!run.events.some((e) => e.type === 'scene' && e.data?.id === 'bigOne')) return [];
+  const ready = run.events.find((e) => e.type === 'bigOneReady')?.data;
+  return ready?.rod === 'deep' && ready.ready === true && s['Big One rod'] === 'deep' ? [] : [`Big One: ${JSON.stringify(ready)}, rod ${s['Big One rod']}`];
+};
+
 describe('seaside scenarios', () => {
-  for (const sc of scenarios) {
-    it(sc.name, () => {
-      const r = runHeadless({ game: module, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts });
-      expect(sc.assert(r.summary, r.stats, r), JSON.stringify(r.summary)).toEqual([]);
-      if (r.events.some((e) => e.type === 'scene' && e.data?.id === 'bigOne')) {
-        expect(r.events.find((e) => e.type === 'bigOneReady')?.data).toEqual({ rod: 'deep', ready: true });
-        expect(r.summary['Big One rod']).toBe('deep');
-      }
-    }, 60_000);
-  }
+  scenarioTests(module, scenarios.map((sc) => ({ ...sc, assert: (s, st, run) => [...sc.assert(s, st, run), ...bigOne(s, st, run)] })));
 });

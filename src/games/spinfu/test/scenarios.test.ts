@@ -1,24 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { runHeadless } from '../../../core';
+import { describe, expect } from 'vitest';
+import type { SessionRecord } from '../../../contracts';
+import { defaultProfile } from '../../../progression';
+import { scenarioTests } from '../../scenarioTests';
 import { module as spinfu } from '../index';
 import { scenarios } from '../scenarios';
 
 describe('Spin-Fu headless scenarios', () => {
-  for (const sc of scenarios) {
-    it(sc.name, () => {
-      const run = runHeadless({
-        game: spinfu,
-        script: sc.script,
-        minutes: sc.minutes,
-        seed: sc.seed,
-        simOpts: sc.simOpts,
-      });
-      const failures = sc.assert(run.summary, run.stats, {
-        mixerCommands: run.mixerCommands,
-        isOver: run.isOver,
-        events: run.events,
-      });
-      expect(failures).toEqual([]);
-    });
-  }
+  scenarioTests(spinfu, scenarios, {
+    also: {
+      'follow-cue-s-rank-floor': (_rides, { counters, records: [record] }) => {
+        // Showstopper counts acts S-ranked on two different shows: none after a first ride.
+        expect(counters['spinfu.actsS2'] ?? 0).toBe(0);
+        // Every summary key an achievement reads must exist in a real ride that plays every kind of act.
+        // (Prime Time reads sRankPct only past 45 active minutes, so list it explicitly too.)
+        const read = new Set<string>(['sRankPct']);
+        const spy: SessionRecord = { ...record, gameSummary: new Proxy(record.gameSummary, { get: (o, k) => { if (typeof k === 'string') read.add(k); return Reflect.get(o, k); } }) };
+        for (const a of spinfu.achievements ?? []) { a.check?.(defaultProfile(), spy, []); a.count?.of(spy, defaultProfile()); }
+        expect(read.size).toBeGreaterThan(5);
+        for (const k of read) expect(record.gameSummary, k).toHaveProperty(k);
+        expect(record.events.some((e) => e.type === 'boss-defeated')).toBe(true);
+        expect(record.events.some((e) => e.type === 'winch-catch')).toBe(true);
+        expect(Number(record.gameSummary.actsSCount)).toBeGreaterThan(20);
+      },
+    },
+  });
 });

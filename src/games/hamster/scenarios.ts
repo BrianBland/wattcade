@@ -1,16 +1,10 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioSummary as Summary } from '../scenario';
 
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-type Summary = Record<string, number | string>;
 const n = (s: Summary, k: string) => Number(s[k] ?? 0);
 const ERA2 = [10, 10, 10, 5, 5, 5, 1];
 const ERA3 = [10, 10, 10, 5, 5, 5, 3, 3, 3, 1];
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'z2-hour', script: 'z2', minutes: 60, seed: 1, simOpts: { autopilot: true },
     assert(s) {
@@ -37,6 +31,7 @@ export const scenarios: Array<{
   },
   {
     name: 'golden-chaser', script: 'storm-ready', minutes: 30, seed: 4, simOpts: { autopilot: true },
+    counts: ['goldens'],
     assert(s, _st, run) {
       const f: string[] = [];
       if (n(s, 'Golden hamsters') < 4) f.push(`Golden hamsters ${s['Golden hamsters']} < 4`);
@@ -46,6 +41,7 @@ export const scenarios: Array<{
   },
   {
     name: 'strike-breaker', script: 'storm-ready', minutes: 40, seed: 5, simOpts: { autopilot: true, preset: { gens: ERA2 } },
+    counts: ['strikes'],
     assert(s) { return n(s, 'Strikes broken') >= 1 && n(s, 'Strikes lost') === 0 ? [] : [`strikes broken ${s['Strikes broken']} lost ${s['Strikes lost']}`]; },
   },
   {
@@ -59,6 +55,7 @@ export const scenarios: Array<{
   },
   {
     name: 'clinical-trial', script: 'z2', minutes: 40, seed: 7, simOpts: { autopilot: true, preset: { gens: ERA3 } },
+    unlocks: ['hm_era3', 'hm_era4'], counts: ['trials'],
     assert(s, _st, run) {
       const f: string[] = [];
       if (n(s, 'Clinical trials') < 1) f.push('no clinical trial completed');

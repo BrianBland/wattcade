@@ -1,18 +1,9 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario } from '../scenario';
 
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  /** Run every seed and also check `assertAvg` on the averaged numeric summary (robust to one unlucky seed). */
-  seeds?: number[]; assertAvg?(avg: Record<string, number>): string[];
-  /** Checks across all seeds' runs (for rare events where one seed may simply never get the chance). */
-  assertRuns?(runs: Run[]): string[];
-  simOpts?: Record<string, unknown>;
-  assert(summary: Record<string, number | string>, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'sprints-boss', script: 'sprints', minutes: 20, seed: 22, seeds: [11, 16, 22], simOpts: { autopilot: true },
+    counts: ['uniques'],
     assert: (s) => ((s['Bosses slain'] as number) >= 1 ? [] : [`bossDefeated expected >=1, got ${s['Bosses slain']} (rooms ${s['Rooms cleared']}, deaths ${s.Deaths})`]),
   },
   {
@@ -30,6 +21,7 @@ export const scenarios: Array<{
   },
   {
     name: 'z2-hour', script: 'z2', minutes: 60, seed: 21, simOpts: { autopilot: true },
+    counts: ['bosses', 'kills', 'bestClearedFloor'],
     assert: (s) => {
       const f: string[] = [];
       // zone 2 with no actions is survivable for a while, not forever: expect a death or two and boss stalls
@@ -44,6 +36,7 @@ export const scenarios: Array<{
     // a rider who answers ambushes, spin-ups and Exposed windows (sprints) and uses actions goes clearly deeper
     // per seed: loose bounds; across seeds: the average must show clear progress for a fresh character
     name: 'action-hour', script: 'hook-responsive', minutes: 60, seed: 19, seeds: [15, 19], simOpts: { autopilot: true, actionBot: true },
+    counts: ['bosses', 'kills', 'bestClearedFloor'],
     assert: (s) => {
       const f: string[] = [];
       if ((s['Deepest floor'] as number) < 4) f.push(`floor ${s['Deepest floor']} < 4 after an hour`);

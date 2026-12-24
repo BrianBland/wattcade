@@ -1,12 +1,7 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioRun as Run } from '../scenario';
 import { STORY } from './sim/story';
 import { planZ3S } from './sim/belly';
-
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-interface Scenario {
-  name: string; script: string; minutes: number; seed: number; simOpts?: Record<string, unknown>;
-  assert(summary: Record<string, number | string>, stats: SessionRecord['stats'], run: Run): string[];
-}
 
 const TARGET_MIN = 120;
 const ofType = (run: Run, type: string) => run.events.filter((e) => e.type === type);

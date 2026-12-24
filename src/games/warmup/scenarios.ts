@@ -1,16 +1,11 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { Scenario, ScenarioRun as Run } from '../scenario';
 
-type Summary = Record<string, number | string>;
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
 const grades = (run: Run) => run.mixerCommands.flatMap((c) => (c.mode === 'sim' ? [c.gradePct] : []));
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
     name: 'z2 rolls along', script: 'z2', minutes: 10, seed: 1,
+    unlocks: ['wu_tourist'],
     assert(s, _st, run) {
       const f: string[] = [];
       if (run.isOver) f.push('warm-up never ends');

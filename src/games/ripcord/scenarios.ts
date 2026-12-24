@@ -1,16 +1,6 @@
 import type { HeadlessResult } from '../../core/headless';
+import type { Scenario, ScenarioRun as Run, ScenarioSummary as Summary } from '../scenario';
 import { surgeCount } from './sim/course';
-
-type Run = Pick<HeadlessResult, 'isOver' | 'mixerCommands' | 'events'>;
-type Summary = HeadlessResult['summary'];
-type Scenario = {
-  name: string;
-  script: string;
-  seed: number;
-  minutes: number;
-  simOpts?: Record<string, unknown>;
-  assert(s: Summary, stats: HeadlessResult['stats'], run: Run): string[];
-};
 
 function ride(s: Summary, run: Run, fail: string[], fights = true, minutes: 12 | 20 | 32 | 45 = 12) {
   if (!run.isOver) fail.push('Ride did not end at ' + minutes + ' minutes');

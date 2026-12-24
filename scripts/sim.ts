@@ -2,14 +2,9 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { GameModule } from '../src/contracts';
-import { runHeadless, SCRIPTS, type MediaSpec } from '../src/core';
+import { runHeadless, SCRIPTS } from '../src/core';
 import { allGames, getGame } from '../src/games/registry';
-
-export interface Scenario {
-  name: string; script: string; minutes: number; seed: number; simOpts?: Record<string, unknown>;
-  media?: MediaSpec;   // music for games with requires.media (default: one synth EDM song)
-  assert(summary: Record<string, number | string>, stats: any, run: any): string[];
-}
+import type { Scenario } from '../src/games/scenario';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -49,7 +44,7 @@ export async function runAll(log: (s: string) => void = console.log, gameId?: st
       try {
         const r = runHeadless({ game: g, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts, media: sc.media });
         failures = sc.assert(r.summary, r.stats, { mixerCommands: r.mixerCommands, isOver: r.isOver, events: r.events });
-        const { mixerCommands, events, ...rest } = r;
+        const { mixerCommands, events, record: _record, ...rest } = r;
         line = { ...line, ...rest, mixerCommands: mixerCommands.length, events: events.length };
       } catch (e) { failures = [`threw: ${(e as Error).stack ?? e}`]; }
       if (failures.length) failed++;
@@ -76,7 +71,7 @@ async function main() {
     game, script, minutes: Number(a.minutes ?? 5), seed: Number(a.seed ?? 1),
     simOpts: a.autopilot ? { autopilot: true } : undefined,
   });
-  const { events, ...rest } = r;
+  const { events, record: _record, ...rest } = r;
   console.log(JSON.stringify({ ...rest, eventCount: events.length }));
 }
 

@@ -176,20 +176,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
 
 export const ARCHETYPE_ORDER: readonly ArchetypeId[] = ['rouleur', 'puncheur', 'grimpeur'];
 
-export interface FutureArchetypeTeaser {
-  name: string;
-  role: string;
-  workout: string;
-  unlockHint: string;
-}
-
-export const FUTURE_ARCHETYPES: readonly FutureArchetypeTeaser[] = [
-  { name: 'Time Trialist', role: 'Aero Arcanist', workout: 'Threshold Z3-Z4 Steady', unlockHint: 'Hold Z3+ for 8 min' },
-  { name: 'Domestique', role: 'Lead-Out Summoner', workout: 'High-Cadence 95+ rpm', unlockHint: 'Avg 95+ rpm on a floor' },
-  { name: 'Gravel Nomad', role: 'Frost/Venom Trapper', workout: 'Variable Rolling Surges', unlockHint: 'Clear Cat 4 descent' },
-  { name: 'Track Sprinter', role: 'HIIT Blood Berserker', workout: 'Tabata Micro-HIIT', unlockHint: 'Fired Up 12× in one run' },
-];
-
 export interface UnlockProgress {
   bestFloor: number;
   climbs: number;

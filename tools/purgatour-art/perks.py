@@ -20,7 +20,6 @@ import gear as GR
 PERKS = ['aero', 'lube', 'discs', 'sealant', 'musette', 'tailwind', 'headlamp', 'domestique', 'polka', 'green', 'yellow', 'rainbow']
 KITS = ['green', 'polka', 'yellow', 'rainbow']
 
-# ------------------------------------------------------------------ race kits
 KIT_RAMP = {
     'yellow': R('#7a5a0c', '#c89a14', '#f4d22c', '#fff39a'),
     'green': R('#16461f', '#23753a', '#3dae4e', '#9ae68a'),

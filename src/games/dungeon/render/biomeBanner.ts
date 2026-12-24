@@ -97,11 +97,9 @@ export function drawBiomeBanner(
   g.closePath();
   g.fill();
 
-  // Stage display title
   const maxSc = Math.max(1, Math.min(Math.round(2.4 * dpr), Math.floor((W - 36 * hu) / Math.max(1, displayWidth(spec.title, 1)))));
   displayText(g, spec.title, W / 2, Math.round(y - 11 * maxSc - 3 * hu), maxSc, spec.color, true);
 
-  // Subtitle below rule
   g.textAlign = 'center';
   g.font = pixelFont(Math.round(10 * hu));
   g.fillStyle = '#0a0810';

@@ -149,12 +149,10 @@ describe('Sim integration: Archetype Select, 14-Segment Snake Wyrm, Monotonic Or
     const snap = () => s.sim.snapshot() as DungeonSnapshot;
 
     expect(snap().archetype.id).toBe('rouleur');
-    // Tapping locked Grimpeur stays on Rouleur
     s.sim.receive?.({ type: 'selectArchetype', id: 'grimpeur' });
     s.step(1);
     expect(snap().archetype.id).toBe('rouleur');
 
-    // Selecting unlocked Puncheur switches archetype
     s.sim.receive?.({ type: 'selectArchetype', id: 'puncheur' });
     s.step(1);
     expect(snap().archetype.id).toBe('puncheur');
@@ -285,7 +283,6 @@ describe('Sim integration: Archetype Select, 14-Segment Snake Wyrm, Monotonic Or
     expect(snap().skillTree.offer?.manual).toBe(true);
     expect(s.sim.hud!().touchControls).toEqual([]);
 
-    // Close with B -> returns cleanly to run
     pad.press('b');
     s.step(1);
     expect(snap().skillTree.offer).toBeNull();

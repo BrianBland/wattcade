@@ -3,7 +3,6 @@
 // so it has dead ends (treasure) and a far-away boss room holding the stairs down.
 // PIT and PILLAR (brazier) block walking but not projectiles.
 export const TILE = { FLOOR: 0, WALL: 1, SWAMP: 2, DOOR: 3, STAIRS: 4, PIT: 5, PILLAR: 6 } as const;
-export type TileId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type ShrineKind = 'fury' | 'endurance' | 'sprint' | 'whirl';
 
 export type EnemyKind = 'chaser' | 'spitter' | 'brute' | 'bat' | 'archer' | 'bomber' | 'summoner';

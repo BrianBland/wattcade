@@ -165,31 +165,3 @@ export function drawPoolLights(g: CanvasRenderingContext2D, tiles: Array<{ x: nu
   }
   g.restore();
 }
-
-/** Stance swap (emissive, world px, x/y = hero's feet): the old colour snaps inward, a stepped ring of the new colour
- *  bursts out along the floor, a light pillar rises through the hero, and pixel sparks shed outward. k: 0→1 over ~0.5 s. */
-export function drawStanceSwap(g: CanvasRenderingContext2D, x: number, y: number, k: number, color: string, from: string, t: number) {
-  const X = Math.round(x), Y = Math.round(y), e = 1 - (1 - k) ** 3;
-  g.save();
-  // old colour collapses in the first fifth
-  if (k < 0.22) { const r = Math.round(18 * (1 - k / 0.22)) + 2; g.fillStyle = from; g.globalAlpha = 0.8; stepRing(g, X, Y - 10, r, r, 1); }
-  // light pillar
-  const ph = Math.round(44 * Math.min(1, k * 3)), pw = Math.max(1, Math.round(10 * (1 - k)));
-  g.globalCompositeOperation = 'lighter';
-  g.globalAlpha = 0.55 * (1 - k); g.fillStyle = color; g.fillRect(X - pw, Y - ph, pw * 2, ph);
-  g.globalAlpha = 0.7 * (1 - k); g.fillStyle = '#ffffff'; g.fillRect(X - (pw >> 1), Y - ph, Math.max(1, pw), ph);
-  // floor ring (flattened for the 3/4 view), two steps thick, plus a fainter echo
-  g.globalAlpha = 0.95 * (1 - k); g.fillStyle = color; stepRing(g, X, Y - 1, 4 + e * 26, (4 + e * 26) * 0.45, 2);
-  g.globalAlpha = 0.5 * (1 - k); stepRing(g, X, Y - 1, 2 + e * 16, (2 + e * 16) * 0.45, 1);
-  // sparks
-  g.fillStyle = '#ffffff';
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2 + 0.3, d = 6 + e * (18 + (i % 3) * 6), sx = X + Math.round(Math.cos(a) * d), sy = Y - 12 + Math.round(Math.sin(a) * d * 0.7) - Math.round(k * 10);
-    g.globalAlpha = (1 - k) * (i % 2 ? 1 : 0.7); g.fillStyle = i % 3 ? color : '#ffffff'; g.fillRect(sx, sy, k < 0.5 ? 2 : 1, k < 0.5 ? 2 : 1);
-  }
-  void t; g.restore();
-}
-function stepRing(g: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, th: number) {
-  const n = Math.max(16, Math.round(rx * 1.6));
-  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; g.fillRect(Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), th, th); }
-}

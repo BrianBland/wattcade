@@ -132,10 +132,6 @@ export const SKILL_TREES: Record<ArchetypeId, readonly SkillBranchDef[]> = {
   ],
 };
 
-export function getArchetypeBranches(archId: ArchetypeId): readonly SkillBranchDef[] {
-  return SKILL_TREES[archId];
-}
-
 export function getNodeById(archId: ArchetypeId, nodeId: string): { branch: SkillBranchDef; node: SkillNodeDef } | null {
   for (const branch of SKILL_TREES[archId]) {
     for (const node of branch.nodes) {

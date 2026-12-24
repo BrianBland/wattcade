@@ -313,7 +313,6 @@ export function drawCampUi(
     fillText(gg, r.desc, descX, L.compact ? y + 30 * u : baseline, Math.max(40 * u, (L.compact ? lx + lw - 10 * u : descRight) - descX));
   });
 
-  // Bottom hint
   gg.textAlign = 'center'; gg.font = pixelFont(Math.round(10 * u)); gg.fillStyle = '#c8c0d4';
   const left = Math.ceil(c.autoStartLeft);
   fillTextShadow(gg, `Tap hero or row · D-pad L/R switch hero · A select · B start (${left}s auto)`, W / 2, L.hintY, W - 24 * u);

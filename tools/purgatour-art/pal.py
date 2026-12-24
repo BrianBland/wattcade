@@ -54,9 +54,3 @@ def selout(img, col=0, sides='br'):
 
 def pad(img, l=1, t=1, r=1, b=1):
     o = Image.new('RGBA', (img.width + l + r, img.height + t + b)); o.alpha_composite(img, (l, t)); return o
-
-def put(dst, src, x, y):
-    W, Hh = dst.size; w, h = src.size
-    cx0, cy0 = max(0, -x), max(0, -y); cx1, cy1 = min(w, W - x), min(h, Hh - y)
-    if cx1 <= cx0 or cy1 <= cy0: return
-    dst.alpha_composite(src.crop((cx0, cy0, cx1, cy1)), (x + cx0, y + cy0))

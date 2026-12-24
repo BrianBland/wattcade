@@ -68,18 +68,6 @@ def compose(im, ramp, floor, nearwall, seed=1, moss=None, grit=None, period=None
                     px[X, Y] = cols[0] if k % 3 else cols[min(1, len(cols) - 1)]
     return im
 
-def room_fns(wall, T=32, rise=0):
-    """floor(x,y) and nearwall(x,y) for a tile layout predicate wall(tx,ty)"""
-    def floor(x, y): return not wall(x // T, y // T)
-    def nearwall(x, y):
-        tx, ty, fx, fy = x // T, y // T, x % T, y % T; d = 99
-        if wall(tx, ty - 1): d = min(d, fy)
-        if wall(tx - 1, ty): d = min(d, fx)
-        if wall(tx + 1, ty): d = min(d, T - 1 - fx)
-        if wall(tx, ty + 1): d = min(d, T - 1 - fy + 6)
-        return d
-    return floor, nearwall
-
 def tops(im, ramp, wall, face, T=32, rise=16, seed=3):
     """capstones on the flat wall tops: running bond in the two darkest steps, lit top-left edges, a few odd stones"""
     px = im.load(); W, H = im.size; rnd = random.Random(seed); flat = tuple(ramp[1][:3])

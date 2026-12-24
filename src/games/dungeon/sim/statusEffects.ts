@@ -155,7 +155,6 @@ export function evaluateTerrainLoad(i: {
     demandedFtp = Math.max(demandedFtp, 0.76);
   }
 
-  // Diegetic enemy status debuffs
   for (const k of ['slimed', 'headwind', 'crippled'] as const) {
     if (i.statuses[k].left > 0) {
       const d = STATUS_DEFS[k];

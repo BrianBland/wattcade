@@ -4,13 +4,10 @@ import os, sys, math, random
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pal
-from pal import C, art, selout, pad, put, CLEAR
 from PIL import Image, ImageDraw
 import keep
-from keep import slab, stamp, trim, bands, h, FLAME
 import motifs
 
-T = 32; FH = 48; RISE = 16
 def hexc(s): return tuple(int(s[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
 
 RAMPS = {
@@ -24,12 +21,6 @@ def use(zone):
     pal.PAL[:] = SAVED
     if RAMPS.get(zone):
         for i, hx in enumerate(RAMPS[zone]): pal.PAL[i] = hexc(hx)
-
-class Room:
-    def __init__(s, layout): s.L = layout; s.W = len(layout[0]); s.H = len(layout)
-    def tile(s, x, y): return 'W' if x < 0 or y < 0 or x >= s.W or y >= s.H else s.L[y][x]
-    def wall(s, x, y): return s.tile(x, y) in 'WDLR'
-    def face(s, x, y): return s.wall(x, y) and not s.wall(x, y + 1) and y + 1 < s.H
 
 def big(w, hg): return Image.new('RGBA', (w + 64, hg + 64))
 def crop_in(im, w, hg): return im.crop((32, 32, 32 + w, 32 + hg))
@@ -56,11 +47,7 @@ def floor_crypt(w, hg, seed=3):
                 for y in range(y0 + 6, y0 + 11): px[cx - 1, y] = C(lo); px[cx, y] = C(hi)
     return crop_in(im, w, hg)
 
-COBBLE = ['.hhf.', 'hfffd', 'hfffd', '.fdd.']
-COBBLE2 = ['.hhhf.', 'hffffd', 'hffffd', 'hffffd', '.fddd.']
 PEB = [['h', 'd'], ['.h.', 'hfd', '.d.'], ['hd']]
-def floor_catacombs(w, hg, seed=4, path=None):
-    """packed earth with scattered pebbles, and a worn cobbled path."""
     im = Image.new('RGBA', (w, hg), C(3)); px = im.load(); rnd = random.Random(seed)
     for _ in range(w * hg // 220):   # earth texture: placed dark/light clusters, not noise
         x, y = rnd.randrange(w - 3), rnd.randrange(hg - 3); p = rnd.choice(PEB)
@@ -72,16 +59,6 @@ def floor_catacombs(w, hg, seed=4, path=None):
         for yy in range(5):
             for xx in range(10):
                 if ((xx - 4.5) / 5) ** 2 + ((yy - 2) / 2.5) ** 2 < 1 and px[x + xx, y + yy] == C(3): px[x + xx, y + yy] = C(2)
-    if path:
-        for (x, y) in path(rnd):
-            s = rnd.choice([COBBLE, COBBLE2]); t = rnd.choice([(4, 5, 3), (4, 5, 3), (4, 6, 3)])
-            for r, row in enumerate(s):
-                for c, ch in enumerate(row):
-                    X, Y = x + c, y + r
-                    if ch != '.' and 0 <= X < w and 0 <= Y < hg: px[X, Y] = C({'h': t[1], 'f': t[0], 'd': t[2]}[ch])
-            if 0 <= y + len(s) < hg:
-                for c in range(1, len(s[0]) - 1):
-                    if 0 <= x + c < w: px[x + c, y + len(s)] = C(1)
     return im
 
 def floor_deep(w, hg, seed=6, crystal=False):
@@ -232,7 +209,6 @@ def wall_catacombs(width, wheels=()):
         for x in range(width): px[x, y] = C(2 if y < 41 else 3)
     return im
 
-def wall_deep(width, crystals=()):
     """raw cave rock: jagged strata, each band lit along its top edge, with cracks and crystal seams."""
     im = Image.new('RGBA', (width, FH)); px = im.load(); rnd = random.Random(41)
     bounds = []
@@ -403,34 +379,9 @@ def brazier():
                     {'a': 2, 'b': 9, '9': 9, '8': 8, '7': 7, '6': 6, '5': 5, '4': 4})
 def candles():
     return ramp_img(['.w.......', '.w...w...', 'wwW..w..w', 'wwW.wwW.w', 'wwW.wwWwW', 'wwW.wwWwW', 'ddddddddd'], {'w': 11, 'W': 9, 'd': 5})
-def cobweb(flip=False):
     rows = ['wwwwwwwww', 'w.v..v.v.', 'wv.v.v.v.', 'w..vvv...', 'wvvv.v...', 'w.v..v...', 'wv..v....', 'w.v......', 'w........'][:8]
-    im = art(rows, {'w': 9, 'v': 8})
-    return im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im
 def bones_decal():
     return art(['..b......', '.bBb..cc.', '..b.bbbBc', '....b..c.', 'cc.......', 'cBbbbc...'], {'b': 10, 'B': 11, 'c': 8})
-def grave(w=60, hg=28):
-    """open grave: dug earth bank, a dark shaft and a broken coffin lid at the bottom."""
-    im = Image.new('RGBA', (w + 8, hg + 8)); px = im.load(); rnd = random.Random(61)
-    for y in range(hg + 8):
-        for x in range(w + 8):
-            dx, dy = x - (w + 8) / 2, y - (hg + 8) / 2
-            if abs(dx) <= (w + 8) / 2 - (1 if abs(dy) > hg / 2 + 2 else 0) and abs(dy) <= (hg + 8) / 2:
-                c = 4 if (x + y * 3) % 7 else 3   # dug-earth bank
-                if y < 3: c = 6
-                px[x, y] = C(c)
-    for y in range(4, hg + 4):
-        for x in range(4, w + 4):
-            d = y - 4
-            c = [4, 3, 3, 2, 2, 1][d] if d < 6 else 0
-            if x < 6: c = 2
-            px[x, y] = C(c)
-    for y in range(hg - 4, hg + 2):   # coffin lid, split
-        for x in range(12, w - 4):
-            if abs(x - 30 - (y - hg) * 2) < 1: continue
-            px[x, y] = C(14 if y == hg - 4 else 13 if y < hg + 1 else 12)
-    return im
-
 def skull_pile():
     rows = ['......bBb......', '.....bB0Bc.....', '..bBbb0B0c.bBb..', '.bB0BcbcBcbB0Bc.', '.b0B0cbBbcb0B0c.', 'bBbcbcbB0Bcbcbcc', 'bB0Bc.b0B0c.bB0Bc', 'cbcbcccbcbccccbcc']
     return ramp_img([r[:16] for r in rows], {'b': 10, 'B': 11, 'c': 8, '0': 1})
@@ -445,24 +396,6 @@ def coffin():
     lid = art(['cbbbc', 'cbbbc', 'cbbbc', 'cbbbc', 'cbbbc', 'cbbbc', '.cbc.', '.cbc.', '..c..'], {'c': 13, 'b': 16})
     out = Image.new('RGBA', (16, 13)); out.alpha_composite(im, (0, 0)); out.alpha_composite(lid, (10, 3))
     return selout(pad(out))
-def spikes(frame):
-    """spike trap tile (32x32): plate with holes; frame 1 = spikes up"""
-    im = Image.new('RGBA', (30, 30)); px = im.load()
-    for y in range(30):
-        for x in range(30):
-            c = 5
-            if x == 0 or y == 0: c = 7
-            if x == 29 or y == 29: c = 3
-            px[x, y] = C(c)
-    for gy in range(4):
-        for gx in range(4):
-            x, y = 4 + gx * 7, 5 + gy * 7
-            px[x, y] = C(1); px[x + 1, y] = C(1); px[x, y + 1] = C(2); px[x + 1, y + 1] = C(2)
-            if frame:
-                for k in range(5): px[x, y - k] = C(10 if k > 2 else 9); px[x + 1, y - k] = C(8)
-                px[x, y - 5] = C(11)
-    return im
-
 def stalagmite(seed=0):
     """a lumpy rock spire: stacked, offset blobs shaded from the top left, wet highlight on the lit side"""
     w, hg = 20, 32; im = Image.new('RGBA', (w, hg)); px = im.load(); rnd = random.Random(70 + seed)
@@ -524,9 +457,6 @@ def wheel_relic():
             if 0 <= y < 14: px[x, y] = C(6)
     return selout(pad(im))
 
-def torch():
-    return keep.torch_bracket()
-
 def flames_tinted(cols):
     s = Image.new('RGBA', (7 * 4, 11))
     for i, f in enumerate(FLAME): art(f, {'o': 0, 'm': 1, 'i': 2, 'w': 3}, s, (i * 7, 0))
@@ -535,23 +465,6 @@ def flames_tinted(cols):
         for x in range(28):
             if px[x, y][3]: px[x, y] = P[base.index(px[x, y])]
     return s
-
-def paint_pool(px, sx, ex, sy, ey, rx, ry, seed=5):
-    """a still pool sunk into the floor (same construction as the Keep puddle). Returns the set of water pixels (for reflections)."""
-    pool = [(x, y) for y in range(sy, ey) for x in range(sx, ex)
-            if ((x - (sx + ex) / 2) / rx) ** 2 + ((y - (sy + ey) / 2) / ry) ** 2 < 1 + .08 * math.sin(x * .4) * math.cos(y * .3)]
-    P = set(pool); water = set()
-    for (x, y) in pool:
-        c = 27
-        if (x, y - 1) not in P: c = 3
-        elif (x, y - 2) not in P: c = 2
-        elif (x, y - 3) not in P or (x, y - 4) not in P: c = 26
-        elif (x - 1, y) not in P or (x + 1, y) not in P or (x, y + 1) not in P: c = 26
-        px[x, y] = C(c)
-        if c in (26, 27): water.add((x, y))
-    for (x, y) in pool:
-        if (x, y + 1) not in P: px[x, y + 1] = C(6)
-    return water
 
 CRY = ['#2a1048', '#5a2a9a', '#9a5ae0', '#d6a8ff', '#f6eaff']
 def crystal_big(seed=0, s=1.0):

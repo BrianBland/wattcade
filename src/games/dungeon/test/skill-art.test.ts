@@ -99,7 +99,6 @@ describe('skillArt pixel icons & pixel-font glyph coverage', () => {
     }
     expect((s.sim.snapshot() as any).skillTree.unspentSP).toBeGreaterThanOrEqual(3);
 
-    // Open Full Tree inspector
     s.sim.receive?.({ type: 'openSkillTree' });
     s.step(1);
     expect((s.sim.snapshot() as any).skillTree.offer?.mode).toBe('full');

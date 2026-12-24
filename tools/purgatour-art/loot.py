@@ -116,9 +116,7 @@ def chainring(frame=0):
 
 # --- enemy bullets: hot pink-red, a ramp no player element uses, dark ring so they read on any floor
 EN = ['#3a0a1e', '#a8163e', '#ff3d6a', '#ffb3c4', '#fff2f5']
-def bullet(r, frame=0, ramp=EN):
     S = int(r * 2 + 3); c = (S - 1) / 2; im = Image.new('RGBA', (S, S)); px = im.load()
-    R = [hexc(h) for h in ramp]
     core = r * (.42 if frame == 0 else .3)
     for y in range(S):
         for x in range(S):
@@ -130,85 +128,6 @@ def bullet(r, frame=0, ramp=EN):
             else: px[x, y] = R[2] if math.hypot(dx + .5, dy + .5) > core + 1.1 else R[3]
     return im
 
-SPIT = ['#0e2a0c', '#2e7a22', '#7dff5a', '#c8ff9c', '#f2ffe6']
-SPIT_ROWS = [["......ooo..",
-              ".....obhwo.",
-              "....obhhbbo",
-              ".hb.obbbbbo",
-              ".mm.ommbbmo",
-              "m....ommmo.",
-              "......ooo.."],
-             ["......ooo..",
-              ".....obhwo.",
-              "....obhhbbo",
-              "....obbbbbo",
-              "..hbommbbmo",
-              "..mm.ommmo.",
-              "m.....ooo.."]]
-def spit(frame=0):
-    """slime spit: a round green glob with trailing droplets that wobble (points right)"""
-    R = [hexc(h) for h in SPIT]; key = dict(o=R[0], m=R[1], b=R[2], h=R[3], w=R[4]); rows = SPIT_ROWS[frame]
-    im = Image.new('RGBA', (len(rows[0]), len(rows))); px = im.load()
-    for y, r in enumerate(rows):
-        for x, ch in enumerate(r):
-            if ch != '.': px[x, y] = key[ch]
-    return im
-
-def boss_orb(frame=0):
-    """boss shot: big ring bullet with four spokes, spins (2 frames)"""
-    im = bullet(6.5, frame); px = im.load(); c = (im.width - 1) / 2; R = [hexc(h) for h in EN]
-    a0 = frame * math.pi / 4
-    for k in range(4):
-        a = a0 + k * math.pi / 2
-        for t in (4.6, 5.4):
-            x, y = round(c + math.cos(a) * t), round(c + math.sin(a) * t)
-            px[x, y] = R[0]
-    return im
-
-def pill(frame=0):
-    """fast enemy shot: a capsule pointing right (rotated to its heading at runtime)"""
-    R = [hexc(h) for h in EN]; W, H = 11, 7; im = Image.new('RGBA', (W, H)); px = im.load()
-    for y in range(H):
-        for x in range(W):
-            cx = min(max(x + .5, 3.5), 7.5); d = math.hypot(x + .5 - cx, y + .5 - 3.5)
-            if d > 3.4: continue
-            px[x, y] = R[0] if d > 2.5 else R[1] if (y >= 4 and d > 1.4) else R[4] if (d < 1.2 and x >= 4 - frame and x <= 7 - frame) else R[3] if d < 1.5 else R[2]
-    return im
-
-def hollow(frame=0):
-    """ring bullet: hollow, so a wall of them still shows gaps you can read"""
-    R = [hexc(h) for h in EN]; S = 11; im = Image.new('RGBA', (S, S)); px = im.load(); c = 5
-    for y in range(S):
-        for x in range(S):
-            d = math.hypot(x - c, y - c)
-            if 3.0 < d <= 5.2:
-                px[x, y] = R[0] if (d > 4.5 or d < 3.5) else (R[3] if (x + y < 9 + frame) else R[2])
-    return im
-
-def crescent(frame=0):
-    """bat screech: a crescent wave pointing right; frame 1 is wider as it spreads"""
-    R = [hexc(h) for h in EN]; W, H = 8, [11, 15][frame]; im = Image.new('RGBA', (W, H)); px = im.load(); cy = (H - 1) / 2
-    for y in range(H):
-        for x in range(W):
-            t = (y - cy) / (cy + .5)
-            front = 6.5 - 5 * t * t; back = front - (4.2 - 2.6 * abs(t))
-            if back - .6 <= x <= front:
-                px[x, y] = R[0] if (x > front - .9 or x < back + .5 or abs(t) > .86) else R[4] if (abs(t) < .35 and x > back + 1.4) else R[3] if abs(t) < .55 else R[2]
-    return im
-
-def puddle(frame=0):
-    """slime glob landing: a green splash that lingers and fades"""
-    R = [hexc(h) for h in SPIT]; W, H = 17, 9; im = Image.new('RGBA', (W, H)); px = im.load()
-    rx, ry = [(4, 2.2), (7, 3.6), (7.6, 3.9)][frame]
-    for y in range(H):
-        for x in range(W):
-            d = math.hypot((x + .5 - 8.5) / rx, (y + .5 - 4.5) / ry)
-            if d <= 1: px[x, y] = R[0] if d > .82 else R[1] if (y > 4 or frame == 2) else R[2]
-    if frame < 2:
-        for dx, dy in ((-7, -3), (7, -2), (-5, 3), (6, 3)):
-            x, y = 8 + dx * (frame + 1) // 2, 4 + dy * (frame + 1) // 2
-            if 0 <= x < W and 0 <= y < H: px[x, y] = R[2]
-    return im
 
 if __name__ == '__main__':
     items = [art_l(BIDON), chainring(0), chainring(1), chainring(2), art_l(KEY), helmet(), art_l(JERSEY), art_l(SHOE), ring(),

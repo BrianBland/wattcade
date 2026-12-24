@@ -8,7 +8,7 @@
 //  4. erosion/deposition: carrying capacity grows with speed, slope and volume; heavy parcels dig harder.
 // Thermal slumping keeps carved banks from going vertical.
 
-import { FLOOR, SEA, sample, type Terrain } from './terrain';
+import { FLOOR, SEA, type Terrain } from './terrain';
 
 export interface WaterParams {
   gravity: number;        // accel per unit surface slope
@@ -64,6 +64,15 @@ export const REF_VOL = 0.35;
 
 export interface WaterStats { eroded: number; deposited: number; toSea: number; spawned: number; dropped: number }
 
+/** Math.hypot of two finite numbers, bit for bit (it scales by the larger one too), without the call's overhead. */
+export function hyp(a: number, b: number): number {
+  a = a < 0 ? -a : a; b = b < 0 ? -b : b;
+  if (a < b) { const m = a; a = b; b = m; }
+  if (a === 0) return 0;
+  b /= a;
+  return Math.sqrt(1 + b * b) * a;
+}
+
 export class Water {
   readonly max: number;
   n = 0;
@@ -76,6 +85,8 @@ export class Water {
   /** Water depth per cell from the last splat. */
   readonly w: Float32Array;
   private gx: Float32Array; private gy: Float32Array; private s: Float32Array;
+  /** Columns of each row that hold parcels, and the columns whose gradient is up to date (see gradients). */
+  private lo: Int32Array; private hi: Int32Array; private gLo: Int32Array; private gHi: Int32Array;
   private spawnAcc = 0;
   private pull: Emit['pull'] | null = null;
   private thermalAcc = 0;
@@ -90,6 +101,7 @@ export class Water {
     this.kDrag = f(); this.kDep = f(); this.kDig = f();
     const cells = t.nx * t.ny;
     this.w = new Float32Array(cells); this.gx = new Float32Array(cells); this.gy = new Float32Array(cells); this.s = new Float32Array(cells);
+    this.lo = new Int32Array(t.ny); this.hi = new Int32Array(t.ny); this.gLo = new Int32Array(t.ny); this.gHi = new Int32Array(t.ny);
   }
 
   step(dt: number, emit: Emit, p: WaterParams, substeps = 2): void {
@@ -140,78 +152,105 @@ export class Water {
     }
   }
 
+  /** Bilinear splat of every parcel into the depth grid; also notes which columns of each row hold water. */
   private splat(): void {
-    const { nx, ny } = this.t, w = this.w;
-    w.fill(0);
-    for (let p = 0; p < this.n; p++) {
-      const x = Math.min(nx - 1.001, Math.max(0, this.x[p])), y = Math.min(ny - 1.001, Math.max(0, this.y[p]));
-      const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, k = j * nx + i, v = this.vol[p];
+    const { nx, ny } = this.t, { w, x: px, y: py, vol, lo, hi, n } = this;
+    w.fill(0); lo.fill(nx); hi.fill(-1);
+    for (let p = 0; p < n; p++) {
+      const x = Math.min(nx - 1.001, Math.max(0, px[p])), y = Math.min(ny - 1.001, Math.max(0, py[p]));
+      const i = x | 0, j = y | 0, fx = x - i, fy = y - j, k = j * nx + i, v = vol[p];
       w[k] += v * (1 - fx) * (1 - fy); w[k + 1] += v * fx * (1 - fy);
       w[k + nx] += v * (1 - fx) * fy; w[k + nx + 1] += v * fx * fy;
+      if (i < lo[j]) lo[j] = i;
+      if (i > hi[j]) hi[j] = i;
     }
   }
 
-  private gradients(pressure: number): void {
-    const { nx, ny, h } = this.t, { w, s, gx, gy } = this;
-    for (let k = 0; k < nx * ny; k++) s[k] = Math.max(h[k], SEA) + pressure * w[k];
+  /**
+   * Free-surface gradient, only where a parcel can read it this substep: the cells around the parcels, plus `reach`
+   * (the furthest a parcel moves in one substep, in whole cells). Every other cell of gx/gy is stale.
+   */
+  private gradients(pressure: number, reach: number): void {
+    const { nx, ny, h } = this.t, { w, s, gx, gy, lo, hi, gLo, gHi } = this, sea = SEA;   // (a local: vitest turns imports into getters)
+    for (let r = 0; r < ny; r++) {
+      let a = nx, b = -1;
+      for (let j = Math.max(0, r - 1 - reach), e = Math.min(ny - 1, r + reach); j <= e; j++) { if (lo[j] < a) a = lo[j]; if (hi[j] > b) b = hi[j]; }
+      gLo[r] = b < 0 ? nx : Math.max(0, a - reach); gHi[r] = b < 0 ? -1 : Math.min(nx - 1, b + 1 + reach);
+    }
+    for (let r = 0; r < ny; r++) {
+      const up = r > 0 ? r - 1 : r, dn = r < ny - 1 ? r + 1 : r;
+      const a = Math.min(gLo[r] - 1, gLo[up], gLo[dn]), b = Math.max(gHi[r] + 1, gHi[up], gHi[dn]);
+      for (let k = r * nx + Math.max(0, a), e = r * nx + Math.min(nx - 1, b); k <= e; k++) { const g = h[k]; s[k] = (g > sea ? g : sea) + pressure * w[k]; }
+    }
     for (let j = 0; j < ny; j++) {
-      const jm = j > 0 ? j - 1 : j, jp = j < ny - 1 ? j + 1 : j;
-      for (let i = 0; i < nx; i++) {
-        const im = i > 0 ? i - 1 : i, ip = i < nx - 1 ? i + 1 : i, k = j * nx + i;
-        gx[k] = (s[j * nx + ip] - s[j * nx + im]) / (ip - im);
-        gy[k] = (s[jp * nx + i] - s[jm * nx + i]) / (jp - jm);
-      }
+      const a = gLo[j], b = gHi[j];
+      if (b < a) continue;
+      const row = j * nx, up = j > 0 ? -nx : 0, dn = j < ny - 1 ? nx : 0, ky = up && dn ? 0.5 : 1;
+      for (let k = row + Math.max(1, a), e = row + Math.min(nx - 2, b); k <= e; k++) { gx[k] = (s[k + 1] - s[k - 1]) * 0.5; gy[k] = (s[k + dn] - s[k + up]) * ky; }
+      if (a === 0) { gx[row] = s[row + 1] - s[row]; gy[row] = (s[row + dn] - s[row + up]) * ky; }
+      if (b === nx - 1) { const k = row + b; gx[k] = s[k] - s[k - 1]; gy[k] = (s[k + dn] - s[k + up]) * ky; }
     }
   }
 
+  // The hot loop of every ride (thousands of parcels, 60 times a second). Bilinear lookups are written out (one cell
+  // and one pair of weights serve every field) and `hyp` stands in for Math.hypot; both give the exact same bits as
+  // sample() and Math.hypot, so rides replay identically (test/kernel.test.ts holds a golden).
   private substep(dt: number, erodeMul: number, p: WaterParams): void {
-    const t = this.t, { nx, ny } = t, hgt = t.h;
     this.splat();
-    this.gradients(p.pressure);
+    if (!this.n) return;
+    this.gradients(p.pressure, Math.ceil(p.vmax * dt));
+    const { nx, ny, h: hgt, h0, hard: rock } = this.t, { gx, gy, w, x: X, y: Y, vx: VX, vy: VY, vol: VOL, sed: SED, age: AGE, kDrag, kDep, kDig, stats } = this;
+    const { gravity, friction, shallowDrag, vmax, capacity, erode, deposit, minSlope, maxAge, seaDrift, bedrock, brush } = p;
+    const pl = this.pull, push = pl?.push ?? 0, seaAge = maxAge - p.seaLife, xMax = nx - 1.5, yMax = ny - 1.5, sea = SEA, floor = FLOOR;
+    // parcels stay in [0.5, n - 1.5] on both axes, so every lookup below is inside the grid
     for (let q = 0; q < this.n; q++) {
-      let x = this.x[q], y = this.y[q], vx = this.vx[q], vy = this.vy[q];
-      const ax = -p.gravity * sample(this.gx, nx, ny, x, y), ay = -p.gravity * sample(this.gy, nx, ny, x, y);
-      const ground = sample(hgt, nx, ny, x, y);
-      const inSea = ground < SEA;
-      const depth = inSea ? SEA - ground + sample(this.w, nx, ny, x, y) : sample(this.w, nx, ny, x, y);
+      let x = X[q], y = Y[q], vx = VX[q], vy = VY[q];
+      let i = x | 0, j = y | 0, fx = x - i, fy = y - j, k = j * nx + i, k2 = k + nx;
+      let a = gx[k], b = gx[k + 1], c = gx[k2], d = gx[k2 + 1];
+      const ax = -gravity * (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+      a = gy[k]; b = gy[k + 1]; c = gy[k2]; d = gy[k2 + 1];
+      const ay = -gravity * (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+      a = hgt[k]; b = hgt[k + 1]; c = hgt[k2]; d = hgt[k2 + 1];
+      const ground = a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+      a = w[k]; b = w[k + 1]; c = w[k2]; d = w[k2 + 1];
+      const water = a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+      const inSea = ground < sea, depth = inSea ? sea - ground + water : water;
       let px = 0;
-      const pl = this.pull;
       if (pl && !inSea) {
-        const fy = 1 - Math.abs(y - pl.y) / pl.r, dx = pl.x - x;
-        if (fy > 0 && Math.abs(dx) < pl.reach) px = (Math.max(-pl.max, Math.min(pl.max, pl.k * dx)) + (pl.push ?? 0)) * fy;
+        const near = 1 - Math.abs(y - pl.y) / pl.r, dx = pl.x - x;
+        if (near > 0 && Math.abs(dx) < pl.reach) px = (Math.max(-pl.max, Math.min(pl.max, pl.k * dx)) + push) * near;
       }
-      vx += (ax + px) * dt; vy += ay * dt + (inSea ? p.seaDrift * dt : 0);
-      const drag = (p.friction + p.shallowDrag / (depth + 0.1) + (inSea ? 0.6 : 0)) * this.kDrag[q];
+      vx += (ax + px) * dt; vy += ay * dt + (inSea ? seaDrift * dt : 0);
+      const drag = (friction + shallowDrag / (depth + 0.1) + (inSea ? 0.6 : 0)) * kDrag[q];
       const damp = 1 / (1 + drag * dt);
       vx *= damp; vy *= damp;
-      let sp = Math.hypot(vx, vy);
-      if (sp > p.vmax) { vx *= p.vmax / sp; vy *= p.vmax / sp; sp = p.vmax; }
+      let sp = hyp(vx, vy);
+      if (sp > vmax) { const c = vmax / sp; vx *= c; vy *= c; sp = vmax; }
       x += vx * dt; y += vy * dt;
       if (x < 0.5) { x = 0.5; vx = Math.abs(vx) * 0.3; }
-      else if (x > nx - 1.5) { x = nx - 1.5; vx = -Math.abs(vx) * 0.3; }
+      else if (x > xMax) { x = xMax; vx = -Math.abs(vx) * 0.3; }
       if (y < 0.5) { y = 0.5; vy = Math.abs(vy) * 0.3; }
-      this.age[q] += dt;
-      if (inSea && this.age[q] < p.maxAge - p.seaLife) this.age[q] = p.maxAge - p.seaLife;
-      if (y > ny - 1.5) { this.stats.toSea += this.sed[q]; this.kill(q--); continue; }
-      if (this.age[q] > p.maxAge) { this.drop(x, y, this.sed[q], p.brush); this.kill(q--); continue; }
-      this.x[q] = x; this.y[q] = y; this.vx[q] = vx; this.vy[q] = vy;
+      AGE[q] += dt;
+      if (inSea && AGE[q] < seaAge) AGE[q] = seaAge;
+      if (y > yMax) { stats.toSea += SED[q]; this.kill(q--); continue; }
+      if (AGE[q] > maxAge) { this.drop(x, y, SED[q], brush); this.kill(q--); continue; }
+      X[q] = x; Y[q] = y; VX[q] = vx; VY[q] = vy;
 
       // erosion / deposition at the new position
-      const gh = Math.hypot(sample(this.gx, nx, ny, x, y), sample(this.gy, nx, ny, x, y));
-      const vol = this.vol[q];
-      const cap = p.capacity * vol * sp * Math.max(gh, p.minSlope);
-      const sed = this.sed[q];
+      i = x | 0; j = y | 0; fx = x - i; fy = y - j; k = j * nx + i; k2 = k + nx;
+      a = gx[k]; b = gx[k + 1]; c = gx[k2]; d = gx[k2 + 1];
+      const sx = a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+      a = gy[k]; b = gy[k + 1]; c = gy[k2]; d = gy[k2 + 1];
+      const slope = hyp(sx, a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy);
+      const cap = capacity * VOL[q] * sp * (slope > minSlope ? slope : minSlope);
+      const sed = SED[q];
       if (sed > cap) {
-        const d = Math.min(sed, (sed - cap) * p.deposit * this.kDep[q] * dt);
-        this.sed[q] = sed - d; this.drop(x, y, d, p.brush);
+        const m = Math.min(sed, (sed - cap) * deposit * kDep[q] * dt);
+        SED[q] = sed - m; this.drop(x, y, m, brush);
       } else if (!inSea) {
-        const mass = this.kDig[q];
-        const i = Math.floor(x), j = Math.floor(y);
-        const k = j * nx + i;
-        const hard = t.hard[k] * Math.max(0.1, 1 - (t.h0[k] - t.h[k]) / p.bedrock);
-        let e = (cap - sed) * p.erode * dt * hard * mass * erodeMul;
-        e = Math.min(e, 0.05, Math.max(0, ground - FLOOR));
-        if (e > 0) { this.dig(x, y, e, p.brush); this.sed[q] = sed + e; }
+        const hard = rock[k] * Math.max(0.1, 1 - (h0[k] - hgt[k]) / bedrock);
+        const e = Math.min((cap - sed) * erode * dt * hard * kDig[q] * erodeMul, 0.05, Math.max(0, ground - floor));
+        if (e > 0) { this.dig(x, y, e, brush); SED[q] = sed + e; }
       }
     }
   }
@@ -225,16 +264,34 @@ export class Water {
     this.kDrag[q] = this.kDrag[l]; this.kDep[q] = this.kDep[l]; this.kDig[q] = this.kDig[l];
   }
 
-  /** Add `amt` (negative = remove) spread over a round brush of radius r around (x, y). */
+  /** Add `amt` (negative = remove) spread over a round brush of radius r around (x, y): weight r − distance, 0 outside. */
   private addAt(x: number, y: number, amt: number, r: number): void {
+    const { nx, ny, h } = this.t, x0 = Math.ceil(x - r), y0 = Math.ceil(y - r);
+    if (r > 2 || x0 < 0 || y0 < 0 || x0 > nx - 4 || y0 > ny - 4) { this.addWide(x, y, amt, r); return; }
+    // Up to radius 2 the brush fits in 4 × 4 cells. Every cell is weighed, without a branch per cell (this runs for
+    // every parcel every substep, and those branches are coin flips); same order and rounding as addWide, so same bits.
+    const xa = x0 - x, xb = x0 + 1 - x, xc = x0 + 2 - x, xd = x0 + 3 - x, a2 = xa * xa, b2 = xb * xb, c2 = xc * xc, d2 = xd * xd;
+    const bw = this.bw;
+    let sum = 0;
+    for (let j = 0; j < 4; j++) {
+      const dy = y0 + j - y, dy2 = dy * dy, m = j * 4;
+      let a = r - Math.sqrt(a2 + dy2), b = r - Math.sqrt(b2 + dy2), c = r - Math.sqrt(c2 + dy2), d = r - Math.sqrt(d2 + dy2);
+      a = (a + Math.abs(a)) * 0.5; b = (b + Math.abs(b)) * 0.5; c = (c + Math.abs(c)) * 0.5; d = (d + Math.abs(d)) * 0.5;   // max(0, ·)
+      sum += a; sum += b; sum += c; sum += d;
+      bw[m] = a; bw[m + 1] = b; bw[m + 2] = c; bw[m + 3] = d;
+    }
+    if (sum <= 0) return;
+    const f = amt / sum;
+    for (let m = 0, k = y0 * nx + x0; m < 16; m += 4, k += nx) { h[k] += bw[m] * f; h[k + 1] += bw[m + 1] * f; h[k + 2] += bw[m + 2] * f; h[k + 3] += bw[m + 3] * f; }
+  }
+  /** addAt for any radius (up to 3 cells) and at the grid's edges. */
+  private addWide(x: number, y: number, amt: number, r: number): void {
     const { nx, ny, h } = this.t, bk = this.bk, bw = this.bw;
     const R = Math.min(3, Math.ceil(r)), ci = Math.round(x), cj = Math.round(y), r2 = r * r;
     let n = 0, sum = 0;
-    for (let dj = -R; dj <= R; dj++) {
-      const j = cj + dj; if (j < 0 || j >= ny) continue;
+    for (let j = Math.max(0, cj - R), j1 = Math.min(ny - 1, cj + R); j <= j1; j++) {
       const ddy = j - y;
-      for (let di = -R; di <= R; di++) {
-        const i = ci + di; if (i < 0 || i >= nx) continue;
+      for (let i = Math.max(0, ci - R), i1 = Math.min(nx - 1, ci + R); i <= i1; i++) {
         const ddx = i - x, d2 = ddx * ddx + ddy * ddy;
         if (d2 >= r2) continue;
         const wgt = r - Math.sqrt(d2);
@@ -250,20 +307,20 @@ export class Water {
 
   /** Thermal erosion: move material down any neighbour step steeper than the talus angle. */
   private thermal(p: WaterParams): number {
-    const { nx, ny, h, hard } = this.t;
+    const { nx, ny, h, hard } = this.t, { talus, talusRock, slump } = p;
     let moved = 0;
-    const pair = (a: number, b: number) => {
-      const d = h[a] - h[b];
-      const hi = d > 0 ? a : b, lo = d > 0 ? b : a, ad = Math.abs(d);
-      const tal = p.talusRock + (p.talus - p.talusRock) * Math.min(1, hard[hi]);
-      if (ad <= tal) return;
-      const m = p.slump * (ad - tal) * 0.5;
-      h[hi] -= m; h[lo] += m; moved += m;
-    };
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i;
-      if (i < nx - 1) pair(k, k + 1);
-      if (j < ny - 1) pair(k, k + nx);
+      for (let side = 0; side < 2; side++) {   // the neighbour across, then the one down the valley
+        if (side ? j === ny - 1 : i === nx - 1) continue;
+        const o = side ? k + nx : k + 1, d = h[k] - h[o], ad = d < 0 ? -d : d;
+        if (ad <= talus && ad <= talusRock) continue;   // under both talus angles: nothing to look up
+        const top = d > 0 ? k : o, low = d > 0 ? o : k;
+        const tal = talusRock + (talus - talusRock) * Math.min(1, hard[top]);
+        if (ad <= tal) continue;
+        const m = slump * (ad - tal) * 0.5;
+        h[top] -= m; h[low] += m; moved += m;
+      }
     }
     return moved;
   }

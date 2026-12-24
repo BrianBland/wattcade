@@ -331,6 +331,5 @@ export class Water {
     this.t.h0.set(this.t.h);
   }
 
-  /** Total sediment currently suspended in the water. */
   suspended(): number { let s = 0; for (let q = 0; q < this.n; q++) s += this.sed[q]; return s; }
 }

@@ -11,7 +11,6 @@ const MAX_WISPS = 260, MAX_RAIN = 420, MAX_PUFFS = 40;
 const LOBES = [[0, 0, 0, 1], [0.7, 0.15, 0.55, 0.75], [-0.75, 0.05, 0.45, 0.78], [0.2, 0.45, -0.2, 0.8], [-0.4, -0.05, -0.65, 0.7], [0.65, -0.1, -0.55, 0.68], [-0.1, 0.65, 0.35, 0.6]];
 
 function glowTexture(): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'); if (!g) return null;
   const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -99,7 +98,6 @@ export class SkyLayer {
   update(s: WatershedSnapshot, dt: number, time: number, heightAt: (x: number, y: number) => number): void {
     const sky = s.sky, phase = s.phase;
     const skyPhase = phase === 'evaporate' || phase === 'cloud' || phase === 'rain';
-    // patches
     this.patches.forEach((m, k) => {
       const sp = sky.sun[k];
       m.visible = phase === 'evaporate' && !!sp;
@@ -252,7 +250,6 @@ export class SkyLayer {
   }
   /** A floating "+N" above the cloud. */
   private label(text: string) {
-    if (typeof document === 'undefined') return;
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
     const g = c.getContext('2d'); if (!g) return;
     g.font = 'bold 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';

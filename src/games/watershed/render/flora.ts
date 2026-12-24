@@ -20,7 +20,6 @@ function bake(g: THREE.BufferGeometry, fn: (p: THREE.Vector3, n: THREE.Vector3, 
   return g;
 }
 
-// ---------- pine ----------
 const PINE = { tip: new THREE.Color(0x7fb25a), top: new THREE.Color(0x3f7a3c), base: new THREE.Color(0x1f4d2c), under: new THREE.Color(0x10281a) };
 
 /** One skirt: apex, a bulging mid ring and a jagged rim of 2N points (tips droop), closed by a concave underside. */
@@ -64,7 +63,6 @@ export function pineGeometry2(lod = 0): THREE.BufferGeometry {
   return mergeGeometries(tiers.map(([r, h, y], k) => skirt(r, h, y, lod ? 6 : 8, k * 17 + 3)))!;
 }
 
-// ---------- broadleaf ----------
 const LEAF = { light: new THREE.Color(0x9ccc5a), mid: new THREE.Color(0x5a9a34), dark: new THREE.Color(0x24501e) };
 
 /** A rounded crown of leaf clumps around a core, centred near y = 2.3 (same footprint as the old broadleaf). */
@@ -111,7 +109,6 @@ export function trunkGeometry2(): THREE.BufferGeometry {
   return bake(m, (p, _n, c) => c.setRGB(0.16, 0.1, 0.06).lerp(new THREE.Color(0x6e5038), Math.min(1, p.y / 1.4)).multiplyScalar(0.9 + 0.2 * h1(Math.round(p.x * 40 + p.z * 70))));
 }
 
-// ---------- rock ----------
 const ROCK = { lo: new THREE.Color(0x726a60), hi: new THREE.Color(0xb0a696), moss: new THREE.Color(0x5f7a3a) };
 
 /** A stone chunk: an icosphere cut by random planes (flat faces, sharp edges), flattened, mossy on its upper faces. */
@@ -142,7 +139,6 @@ export function pebbleGeometry2(): THREE.BufferGeometry {
   const g = rockGeometry(7, 1); g.scale(0.26, 0.26, 0.26); return g;
 }
 
-// ---------- shading ----------
 const NOISE3 = /* glsl */ `
 vec3 flHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float flN3(vec3 p) {

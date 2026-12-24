@@ -8,7 +8,6 @@ import type { WatershedSnapshot } from '../sim/sim';
 export const SKY = { zenith: new THREE.Color(0x2f7fd0), horizon: new THREE.Color(0xcfe6f2), haze: new THREE.Color(0xc4dcea) };
 
 export function skyTexture(): THREE.Texture | THREE.Color {
-  if (typeof document === 'undefined') return SKY.haze.clone();
   const c = document.createElement('canvas'); c.width = 4; c.height = 512;
   const g = c.getContext('2d');
   if (!g) return SKY.haze.clone();

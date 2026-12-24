@@ -48,7 +48,6 @@ const beadEye = (r: number, x: number, y: number, z: number) => [
   paint(at(new THREE.SphereGeometry(r * 0.32, 6, 5), x + r * 0.55, y + r * 0.45, z + Math.sign(z) * r * 0.45), 0xffffff),
 ];
 
-// ---------------------------------------------------------------- bear
 const FUR_DARK = 0x3e2412, FUR = 0x7a4a26, FUR_TIP = 0xa06a3a, MUZZLE = 0xb88a5c;
 
 export function bearModel(): THREE.Group {
@@ -148,7 +147,6 @@ export function poseBear(g: THREE.Object3D, p: BearPose): void {
   const jaw = head.getObjectByName('jaw'); if (jaw) jaw.rotation.z = -p.roar * 0.5;
 }
 
-// ---------------------------------------------------------------- eagle
 const BROWN_D = 0x3a2414, BROWN = 0x5e3a1e, BROWN_L = 0x8a6038;
 
 export function eagleModel(): THREE.Group {
@@ -237,7 +235,6 @@ export function poseEagle(g: THREE.Object3D, p: EaglePose): void {
   const f = T.getObjectByName('fish'); if (f) f.visible = p.carrying;
 }
 
-// ---------------------------------------------------------------- beaver
 export function beaverModel(): THREE.Group {
   const root = new THREE.Group(), m = mat();
   const body = mergeIndexed(merged([ellipsoid(0.55, 1.35, 0.95, 1, 0, 0.55, 0, 22), ellipsoid(0.42, 1, 1, 1, -0.45, 0.48, 0, 16)]));

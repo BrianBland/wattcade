@@ -51,30 +51,6 @@ export function smoothNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
-// ---------- flora ----------
-const PINE_LO = new THREE.Color(0x1d4a2a), PINE_HI = new THREE.Color(0x4f8f4a);
-export function pineGeometry(): THREE.BufferGeometry {
-  const tiers = [[1.25, 1.6, 1.0], [1.0, 1.4, 1.9], [0.72, 1.25, 2.7], [0.42, 1.0, 3.4]].map(([r, hgt, y]) => {
-    const c = new THREE.ConeGeometry(r, hgt, 9, 2, true); c.translate(0, y, 0); return c;
-  });
-  return organic(mergeGeometries(tiers)!, 0.09, 2.2, PINE_LO, PINE_HI, 0.6, 3.8);
-}
-const LEAF_LO = new THREE.Color(0x2f5e25), LEAF_HI = new THREE.Color(0x8cbc4e);
-export function broadleafGeometry(): THREE.BufferGeometry {
-  const lobes = [[0, 2.3, 0, 1.15], [0.6, 2.0, 0.3, 0.8], [-0.55, 2.1, -0.25, 0.85], [0.1, 2.85, -0.1, 0.75]].map(([x, y, z, r]) => {
-    const s = new THREE.IcosahedronGeometry(r, 3); s.translate(x, y, z); return s;
-  });
-  return organic(mergeGeometries(lobes)!, 0.16, 1.6, LEAF_LO, LEAF_HI, 1.3, 3.4, 5);
-}
-export function trunkGeometry(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.13, 0.24, 1.6, 7); g.translate(0, 0.8, 0);
-  return organic(g, 0.03, 3, new THREE.Color(0x3e2a1a), new THREE.Color(0x6b4a2f), 0, 1.6, 9);
-}
-export function boulderGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 3); g.scale(1, 0.62, 0.9);
-  return organic(g, 0.22, 1.3, new THREE.Color(0x6e6a63), new THREE.Color(0xa8a196), -0.6, 0.6, 3);
-}
-
 /** Wind sway for instanced trees: bends the crown with height, phase from the instance's world position. */
 export function swayMaterial(mat: THREE.MeshStandardMaterial, time: { value: number }, amount = 0.07, base = 0.6): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (sh) => {
@@ -94,7 +70,6 @@ export function swayMaterial(mat: THREE.MeshStandardMaterial, time: { value: num
   return mat;
 }
 
-// ---------- helpers for merged, vertex-coloured models ----------
 /** Non-indexed copy of `g` with every vertex painted `color` (so parts can be merged into one instanced mesh). */
 export function paint(g: THREE.BufferGeometry, color: number | THREE.Color): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g.clone();
@@ -117,7 +92,6 @@ function eye(r: number, x: number, y: number, z: number, side: 1 | -1, look = ne
 }
 export const merged = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map((g) => { const n = g.index ? g.toNonIndexed() : g; if (n.getAttribute('uv')) n.deleteAttribute('uv'); return n; }))!;
 
-// ---------- fauna (cartoon, colourful) ----------
 /** Sockeye in spawning colours: bright red body, green head, pale belly, googly eyes; nose +X, length ~2. */
 export function salmonGeometry(): THREE.BufferGeometry {
   const prof = [[0, 1.0], [0.12, 0.94], [0.22, 0.75], [0.29, 0.45], [0.3, 0.1], [0.25, -0.25], [0.16, -0.55], [0.08, -0.8], [0.05, -0.9]].map(([r, y]) => new THREE.Vector2(r, y));
@@ -155,61 +129,6 @@ export function swimMaterial(mat: THREE.MeshStandardMaterial, time: { value: num
   return mat;
 }
 
-const toon = (c: number, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
-/** A chunky cartoon bear standing on all fours, facing +X; the front-right leg is named 'paw' (it swipes). */
-export function bearModel(): THREE.Group {
-  const g = new THREE.Group(), coat = toon(0x8a5532), dark = toon(0x5e3820), cream = toon(0xf0d2a0), pink = toon(0xff9aa8), black = toon(0x1a1a1a, 0.4), white = toon(0xffffff, 0.3);
-  const mk = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, name = '') => {
-    const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.name = name; g.add(o); return o;
-  };
-  const body = new THREE.SphereGeometry(1, 24, 16); body.scale(1.35, 1.0, 0.95); mk(body, coat, 0, 1.55, 0);
-  const belly = new THREE.SphereGeometry(0.8, 18, 12); belly.scale(1.2, 0.7, 0.85); mk(belly, cream, 0.1, 1.2, 0);
-  mk(new THREE.SphereGeometry(0.78, 22, 16), coat, 1.55, 2.3, 0);                  // big round head
-  const snout = new THREE.SphereGeometry(0.36, 16, 12); snout.scale(1.2, 0.85, 1); mk(snout, cream, 2.18, 2.12, 0);
-  mk(new THREE.SphereGeometry(0.13, 12, 8), black, 2.6, 2.22, 0);                  // nose
-  for (const z of [0.5, -0.5]) {
-    mk(new THREE.SphereGeometry(0.26, 14, 10), coat, 1.4, 3.0, z);                 // ears
-    mk(new THREE.SphereGeometry(0.15, 10, 8), pink, 1.5, 3.02, z * 1.02);
-    mk(new THREE.SphereGeometry(0.17, 12, 10), white, 2.05, 2.55, z * 0.62);       // eyes
-    mk(new THREE.SphereGeometry(0.095, 10, 8), black, 2.2, 2.56, z * 0.66);
-  }
-  const leg = new THREE.CapsuleGeometry(0.3, 0.8, 6, 12);
-  for (const [x, z] of [[0.95, 0.52], [-0.95, 0.52], [-0.95, -0.52]]) mk(leg, dark, x, 0.65, z);
-  mk(leg, dark, 0.95, 0.65, -0.52, 'paw');
-  return g;
-}
-
-/** A cartoon bald eagle: brown body, white head and tail, bright yellow beak and feet, googly eyes, fingered wings
- * named 'wl'/'wr' (they flap). Faces +X. */
-export function eagleModel(): THREE.Group {
-  const g = new THREE.Group();
-  const brown = new THREE.MeshStandardMaterial({ color: 0x6b4022, roughness: 0.8, side: THREE.DoubleSide });
-  const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, side: THREE.DoubleSide });
-  const yellow = new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.5 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
-  const add = (o: THREE.Mesh) => { o.castShadow = true; g.add(o); return o; };
-  const body = new THREE.CapsuleGeometry(0.32, 0.85, 6, 14); body.rotateZ(Math.PI / 2); add(new THREE.Mesh(body, brown));
-  add(new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), white)).position.set(0.7, 0.12, 0);
-  const beak = new THREE.ConeGeometry(0.13, 0.36, 10); beak.rotateZ(-Math.PI / 2); add(new THREE.Mesh(beak, yellow)).position.set(1.08, 0.06, 0);
-  for (const z of [0.17, -0.17]) {
-    add(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), white)).position.set(0.92, 0.24, z);
-    add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), black)).position.set(0.99, 0.25, z * 1.05);
-    const foot = new THREE.CapsuleGeometry(0.05, 0.22, 4, 6); add(new THREE.Mesh(foot, yellow)).position.set(0.1, -0.38, z * 0.8);
-  }
-  const tail = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 0.18), new THREE.Vector2(-0.6, 0.34), new THREE.Vector2(-0.68, 0), new THREE.Vector2(-0.6, -0.34), new THREE.Vector2(0, -0.18)]));
-  tail.rotateX(Math.PI / 2); add(new THREE.Mesh(tail, white)).position.set(-0.6, 0, 0);
-  const wing = (side: 1 | -1) => {
-    const pts: THREE.Vector2[] = [new THREE.Vector2(0.3, 0), new THREE.Vector2(0.35, 1.2), new THREE.Vector2(0.15, 2.4)];
-    for (let k = 0; k < 5; k++) { const z = 2.4 + k * 0.12; pts.push(new THREE.Vector2(0.1 - k * 0.12, z + 0.35), new THREE.Vector2(0.02 - k * 0.12, z)); }
-    pts.push(new THREE.Vector2(-0.5, 2.2), new THREE.Vector2(-0.45, 1.1), new THREE.Vector2(-0.3, 0));
-    const geo = new THREE.ShapeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, p.y * side))));
-    geo.rotateX(Math.PI / 2);
-    const m = add(new THREE.Mesh(geo, brown)); m.name = side > 0 ? 'wl' : 'wr';
-  };
-  wing(1); wing(-1);
-  return g;
-}
-
 /** A cartoon frog sitting, facing +X: green body, pale belly, bulging eyes, folded legs. ~0.9 long. */
 export function frogGeometry(): THREE.BufferGeometry {
   const body = new THREE.SphereGeometry(0.42, 18, 12); body.scale(1.15, 0.72, 0.95);
@@ -238,7 +157,6 @@ export function butterflyGeometry(): THREE.BufferGeometry {
   return merged([wing(1), wing(-1), paint(body, 0x222222)]);
 }
 
-// ---------- riverbank flora ----------
 /** A tuft of grass: a few bent blades, darker at the root. Height ~0.7. */
 export function grassGeometry(): THREE.BufferGeometry {
   const blades: THREE.BufferGeometry[] = [];
@@ -299,8 +217,4 @@ export function lotusGeometry(): THREE.BufferGeometry {
   }
   parts.push(paint(at(new THREE.SphereGeometry(0.06, 8, 6), 0, 0.1, 0), 0xffe14a));
   return merged(parts);
-}
-export function pebbleGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(0.22, 2); g.scale(1.3, 0.6, 1);
-  return organic(g, 0.05, 4, new THREE.Color(0x8a857c), new THREE.Color(0xc9c2b4), -0.1, 0.12, 7);
 }

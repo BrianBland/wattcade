@@ -73,7 +73,6 @@ export function makePlan(minutes: number, skipWarmup = false): Block[] {
 
 export const PLAN: Block[] = makePlan(45);
 
-/** Total minutes of a plan. */
 export const planMinutes = (plan: Block[]): number => plan.reduce((a, b) => a + b.minutes, 0);
 
 export const PLAN_MINUTES = PLAN.reduce((a, b) => a + b.minutes, 0);

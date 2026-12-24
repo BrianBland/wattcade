@@ -11,7 +11,6 @@ const ROW = 0.62;        // crop spacing (world units)
 const C = { sprout: new THREE.Color(0x7fcf4a), green: new THREE.Color(0x4f9a2e), ripe: new THREE.Color(0xe7be3c), drowned: new THREE.Color(0x6a5a3a) };
 
 function soilTexture(): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'); if (!g) return null;
   g.fillStyle = '#8a6440'; g.fillRect(0, 0, 128, 128);

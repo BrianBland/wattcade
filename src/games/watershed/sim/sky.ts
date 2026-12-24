@@ -61,7 +61,6 @@ export class Sky {
   get seaY(): number { return Math.min(this.ny - 4, this.coastY + 10); }
   /** Cloud radius in cells (grows with size). */
   get radius(): number { return Math.min(14, 4 + Math.sqrt(Math.max(0, this.size)) * 0.9); }
-  /** Rain multiplier from cloud size. */
   rainFactor(p: SkyParams): number { return Math.min(1.5, 0.5 + 0.5 * this.size / p.refSize); }
   /**
    * Springs rise where it rained most: up to three peaks of the (smoothed) rain-per-column histogram, at least 12 cells

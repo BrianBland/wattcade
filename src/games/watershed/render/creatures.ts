@@ -50,7 +50,6 @@ class Splash {
 }
 
 function shadowTexture(): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d'); if (!g) return null;
   const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);

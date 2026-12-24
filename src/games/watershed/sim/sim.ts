@@ -679,7 +679,6 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         surgesHeld: lm.surgesHeld, drownedS: Math.round(jobs.drownedS),
       };
     },
-    dispose() { ctx.resistance.clear('flow'); },
   };
   return sim;
 }

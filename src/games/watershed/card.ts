@@ -24,7 +24,6 @@ export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: n
   g.fillStyle = '#7aa25c'; g.beginPath(); g.moveTo(20, 100); g.quadraticCurveTo(110, 50, 230, 74); g.lineTo(230, 100); g.fill();
   g.fillStyle = '#2f7fb8'; g.fillRect(150, 78, 80, 22);
   g.fillStyle = '#d8c48a'; g.beginPath(); g.ellipse(160, 80, 20, 4, 0, 0, Math.PI * 2); g.fill();
-  // river line + drops
   const path = (u: number): [number, number] => [20 + u * 140, 40 + u * 38 + Math.sin(u * 9) * 5];
   g.strokeStyle = '#3d97d3'; g.lineWidth = 4; g.beginPath();
   for (let u = 0; u <= 1.001; u += 0.05) { const [x, y] = path(u); u === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }

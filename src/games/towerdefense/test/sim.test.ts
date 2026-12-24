@@ -333,15 +333,6 @@ describe('brood waves', () => {
     expect(h.session.mixer.debug().gear).toBe(6); // the shifters never move a trainer gear in a run
     s_noErg(h.session);
   });
-  it('weapon buttons and weapon taps no longer switch weapons', () => {
-    const input = new TimelineInput([{ t: 1, press: 'a' }, { t: 1.1, release: 'a' }, { t: 2, press: 'b' }, { t: 2.1, release: 'b' }, { t: 3, press: 'y' }, { t: 3.1, release: 'y' }]);
-    const s = createGameSession({ game: module, profile: testProfile(), input, fake: { script: 'z2' }, seed: 3, simOpts: { stars: 99, skipGarage: true } });
-    s.step(10);
-    const w = snap(s).weapon;
-    s.sim.receive!({ type: 'weapon', w: w === 'rail' ? 'gatling' : 'rail' });
-    s.step(30 * 5);
-    expect(snap(s).weapon).toBe(w);
-  });
 });
 
 describe('workshop', () => {

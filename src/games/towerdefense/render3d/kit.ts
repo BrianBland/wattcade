@@ -5,7 +5,6 @@ import { seg, detail } from './three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './util';
 
-/** what hit it. kinetic rounds shove and twist; lightning locks every muscle; fire ignites; blast (mortar) concusses */
 /** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,
  *  fireball = a lobbed fireball's impact, laser = heavy prism beam, rail = railgun slug (punches holes, see td-3d-rail) */
 export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast' | 'fireball' | 'laser' | 'rail';

@@ -42,7 +42,7 @@ export interface TdOpts {
   skipGarage?: boolean;
   /** Override the `baseHp` tunable (the deep-wave fixture reinforces the base). */
   baseHp?: number;
-  /** The Endless map (default: level 0, today's painted serpentine). */
+  /** The Endless map (default: level 0). */
   level?: TdLevel;
   /** Start straight into a level instead of Endless (headless and tests): a campaign index or a Quick Ride. */
   play?: { campaign: number } | { quick: { seed: number; minutes: number } };
@@ -127,7 +127,7 @@ export function createTdSim(ctx: GameContext, opts?: TdOpts): GameSim & { snapsh
   const T = ctx.tuning;
   // The map: every road, pad, flight and turret position comes from the level's geometry.
   // Levels swap the map between runs (useLevel). Endless plays `opts.level` when given (tests, dev pages), else a
-  // new generated map per run (`endlessMap(save.endlessSeed)`). The painted level 0 sits behind the first menu.
+  // new generated map per run (`endlessMap(save.endlessSeed)`). Level 0 sits behind the first menu.
   let level = opts?.level ?? LEVEL_0, geo = levelGeometry(level);
   let { pads: PADS, basePad: BASE_PAD, roadLength: ROAD_LENGTH, flightAt, flightLength, angleTo, distTo } = geo;
   let BASE_X = geo.base.x, BASE_Y = geo.base.y, BASE_R = geo.baseR;

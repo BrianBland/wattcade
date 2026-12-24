@@ -296,7 +296,6 @@ export class Lobber {
     for (const m of [this.add.mat, this.smoke.mat, this.fire.mat]) { m.uniforms.uScale.value = sc; m.uniforms.uPersp.value = persp; }
     this.add.draw(); this.smoke.draw(); this.fire.draw();
   }
-  get busy() { return this.shots.length > 0; }
   clear() {
     for (const s of this.shots) this.scene.remove(s.mesh); this.shots.length = 0; this.burns.length = 0;
     for (const r of this.rocks) this.scene.remove(r.m); this.rocks.length = 0;

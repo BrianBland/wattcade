@@ -14,13 +14,6 @@ out
 # Dynamo level previews are emitted by Vite from the 3D renderer.
 /public/td/previews/
 
-# Tower Defense review output is reproducible; approved nested source cutouts stay tracked.
-/docs/towerdefense/art-briefs/flamer-rounds/*/*.png
-/docs/towerdefense/art-briefs/flamer-rounds/*/*.jpg
-/docs/towerdefense/art-briefs/flamer-rounds/*/*.gif
-/docs/towerdefense/paint-guide/*.png
-/docs/towerdefense/paint-guide/*-clearings.json
-
 # Purgatour review captures are reproducible and do not belong in source history.
 /docs/visual-polish/dungeon/*.png
 /docs/visual-polish/dungeon/*.gif

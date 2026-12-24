@@ -6,7 +6,6 @@ import { advanceBoss, bossHpFloor, createBossState, clutchFor, openBoss, shieldH
 import { ELEMENTS, MATCHUP, suggestedTower, TOWER_KINDS, TOWER_WEAPON, towerMatch, WEAPONS } from '../sim/defs';
 import { waveRole } from '../sim/waves';
 import type { TdSnapshot } from '../sim/types';
-import { matchupCopy } from '../render/panels';
 
 const snapshot = (s: ReturnType<typeof createGameSession>) => s.sim.snapshot() as TdSnapshot;
 const timing = { phaseCountdownS: 3, exposedEveryS: 20, telegraphS: 3, exposedS: 5 };
@@ -27,8 +26,6 @@ describe('element matchups', () => {
       s.tuning.set(`towerdefense.match_${w}_${e}`, 1.25);
       expect(snapshot(s).matchup[w][e]).toBe(1.25);
     }
-    expect(matchupCopy({ matchup: MATCHUP }, 'red')).toContain('FIREBALL ✓');
-    expect(matchupCopy({ matchup: MATCHUP }, 'red')).toContain('RAILGUN ✗');
   });
   it('suggests strong off-colour coverage, never a resisted tower, including live matrix overrides', () => {
     for (const brood of ELEMENTS) for (const target of ELEMENTS.filter((e) => e !== brood)) {

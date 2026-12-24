@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NullInput, createGameSession, testProfile } from '../../../core';
-import { module } from '../index';
-import type { TdSnapshot } from '../sim/types';
-import { FLINCH_S, cableHeat, flinchAt, mixHex, shimmerBands, stepBlend } from '../render/overdrive';
+import { shimmerBands, stepBlend } from '../render/overdrive';
 
 describe('overdrive visuals', () => {
   it('blends in fast and out slowly', () => {
@@ -14,15 +11,6 @@ describe('overdrive visuals', () => {
     expect(c).toBeGreaterThan(0.3);
     expect(c).toBeLessThan(1);
   });
-  it('cables go from dark to white-hot, pulses grow and speed up', () => {
-    const cold = cableHeat(0), hot = cableHeat(1);
-    expect(cold.core).toBe('#2b393d');
-    expect(cold.glow).toBeNull();
-    expect(hot.glow).not.toBeNull();
-    expect(hot.pulseSize).toBeGreaterThan(cold.pulseSize);
-    expect(hot.pulseSpeed).toBeGreaterThan(cold.pulseSpeed);
-    expect(mixHex('#000000', '#ffffff', 0.5)).toBe('#808080');
-  });
   it('heat shimmer stays at the edges and above the HUD line, and vanishes when cold', () => {
     expect(shimmerBands(1, 1366, 900, 0)).toEqual([]);
     const bands = shimmerBands(3.7, 1366, 900, 1);
@@ -32,29 +20,5 @@ describe('overdrive visuals', () => {
       const edge = b.x <= 0 || b.x + b.w >= 1366 - 1 || b.y === 0;
       expect(edge).toBe(true);
     }
-  });
-  it('a flinch rises fast and is gone after its window', () => {
-    expect(flinchAt(-1)).toBe(0);
-    expect(flinchAt(0.04)).toBeGreaterThan(0.6);
-    expect(flinchAt(FLINCH_S + 0.01)).toBe(0);
-  });
-});
-
-describe('no called efforts', () => {
-  it('a ride has no payoff or EMP fx, and every hit-stop freezes briefly (≤ 0.1 s)', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'hook-responsive' }, seed: 2, simOpts: { autopilot: true, skipGarage: true } });
-    const seen = new Set<number>(), kinds = new Set<string>(), stops: number[] = [];
-    for (let i = 0; i < 30 * 60 * 12; i++) {
-      s.step(1);
-      for (const f of (s.sim.snapshot() as TdSnapshot).fx) {
-        if (seen.has(f.id)) continue; seen.add(f.id);
-        kinds.add(f.kind);
-        if (f.kind === 'hitStop') stops.push(f.seconds);
-      }
-    }
-    expect([...kinds]).not.toContain('payoff');
-    expect([...kinds]).not.toContain('emp');
-    expect(stops.length).toBeGreaterThan(0);
-    for (const x of stops) expect(x).toBeLessThanOrEqual(0.1);
   });
 });

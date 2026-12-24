@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_X, BASE_Y, PADS, ROAD_LENGTH, roadAt } from '../sim/defs';
-import { FIELD_H, FIELD_W, PAINT_BOXES, TURRET_R, worldToPaint } from '../sim/road';
-import { LIGHT_BUDGET, boundedLights } from '../render/battlefieldMath';
+import { FIELD_H, FIELD_W, TURRET_R } from '../sim/road';
 import { face, fieldRect, toScreen, toWorld, type FieldView } from '../render/fieldView';
 import { layout } from '../render/layout';
 
@@ -35,43 +34,5 @@ describe('field view', () => {
       expect(L.field.turned ? toScreen(L.field, { x: BASE_X + TURRET_R, y: BASE_Y }).y : apron.y).toBeLessThanOrEqual(h - inset + 0.5);
       for (let d = 0; d <= ROAD_LENGTH; d += 5) { const q = toScreen(L.field, roadAt(d)); expect(q.y).toBeLessThanOrEqual(h - inset + 0.5); }
     }
-  });
-  it('paintings cover their own boxes, and landscape keeps more hive than portrait', () => {
-    expect(PAINT_BOXES.landscape.y0).toBeLessThan(PAINT_BOXES.portrait.y0);
-    for (const o of ['portrait', 'landscape'] as const) {
-      const a = worldToPaint(o, { x: PAINT_BOXES[o].x0, y: PAINT_BOXES[o].y0 }), b = worldToPaint(o, { x: PAINT_BOXES[o].x1, y: PAINT_BOXES[o].y1 });
-      expect(Math.abs(b.x - a.x) * Math.abs(b.y - a.y)).toBeCloseTo(1536 * 1024, -2);
-    }
-  });
-});
-
-describe('light-map budget', () => {
-  it('a busy wave cannot grow light work beyond the fixed budget; static lights retain priority', () => {
-    const sources=Array.from({length:1000},(_,i)=>i);
-    const lights=boundedLights(sources);
-    expect(lights).toHaveLength(LIGHT_BUDGET);
-    expect(lights[0]).toBe(0);
-    expect(boundedLights(sources,0)).toEqual([]);
-    expect(boundedLights([1,2])).toEqual([1,2]);
-  });
-});
-
-describe('incremental alien frame baking', () => {
-  it('publishes rest poses fairly, bakes only one pose per pump, and clears in-progress work on resize', async () => {
-    const { FrameCache } = await import('../render/aliens/puppets');
-    type FrameSet = import('../render/aliens/puppets').FrameSet;
-    type Puppet = import('../render/aliens/puppets').Puppet;
-    const a = { walk: [] } as unknown as FrameSet, b = { walk: [] } as unknown as FrameSet;
-    let poses = 0;
-    function* steps(p: Puppet): Generator<FrameSet> { for (let i=0;i<3;i++) { poses++; yield p.species.id === 'skitter' ? a : b; } }
-    const puppets = new Map([['skitter', { species: { id: 'skitter' } }], ['warrior', { species: { id: 'warrior' } }]]) as unknown as Map<import('../render/aliens/species').SpeciesId, Puppet>;
-    const cache = new FrameCache(puppets, steps);
-    expect(cache.get('skitter', 20, '#fff')).toBeNull();
-    expect(cache.get('skitter', 20, '#fff')).toBeNull();
-    cache.get('warrior', 40, '#fff'); expect(cache.pending).toBe(2);
-    cache.pump(); expect(poses).toBe(1); expect(cache.get('skitter',20,'#fff')).toBe(a);
-    cache.pump(); expect(poses).toBe(2); expect(cache.get('warrior',40,'#fff')).toBe(b);
-    cache.clear(); expect(cache.pending).toBe(0); cache.pump(); expect(poses).toBe(2);
-    expect(cache.get('skitter',20,'#fff')).toBeNull();
   });
 });

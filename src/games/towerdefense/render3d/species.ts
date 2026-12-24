@@ -1,5 +1,4 @@
-// The rest of the brood for the 3D test page, as specs for the shared insect rig (insect.ts), matched to the 2D
-// cut-out sprites (public/td/aliens):
+// The rest of the brood for the 3D test page, as specs for the shared insect rig (insect.ts):
 //   Ram (red charger): broad and low, head down behind a great ridged horn thrust off the snout and a bossed crest whose
 //     ridge runs the length of its back; thick splayed legs on blunt claws; a thud gait, surging a step at a time.
 //   Bulwark (purple tank): gunmetal armour plates (crown, flanks, skirts) over a molten purple core that glows through

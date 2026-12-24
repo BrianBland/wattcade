@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, testProfile, TimelineInput } from '../../../core';
 import { module } from '../index';
-import { readSave } from '../sim/sim';
 import { padCover, suggestBuild, type ConstructionState } from '../sim/construction';
 import { LEVEL_0, levelGeometry } from '../sim/level';
 const PAD_COVER = padCover(levelGeometry(LEVEL_0));
@@ -77,11 +76,6 @@ describe('construction input and persistence', () => {
     expect(snap(s).workshop).not.toBeNull(); expect(snap(s).towers).toHaveLength(0);
     s.sim.receive!({ type: 'construct' }); s.step(1);
     expect(snap(s).towers).toHaveLength(0);
-  });
-  it('old saves drop the Auto-crew setting with the Garage', () => {
-    const old = readSave({ bestWave: 10, bank: 420, autoInvest: true });
-    expect(old).toMatchObject({ v: 4, veteran: true, endlessBest: 0 });
-    for (const k of ['bank', 'bestWave', 'autoCrew']) expect(old).not.toHaveProperty(k);
   });
   it('a rider builds and upgrades as often as scrap allows in one lull; a stale menu row cannot buy twice', () => {
     const s = session(); s.tuning.set('towerdefense.startScrap', 1000); s.step(1);

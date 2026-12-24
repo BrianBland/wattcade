@@ -98,13 +98,8 @@ export const BASE_R = 8;
 const G0 = levelGeometry(LEVEL_0);
 export const ROAD_LENGTH = G0.roadLength;
 export const roadAt = G0.roadAt;
-export const roadDistanceOf = G0.roadDistanceOf;
-export const roadPolyline = G0.roadPolyline;
 export const flightLength = G0.flightLength;
 export const flightAt = G0.flightAt;
-/** Aim angle from the base to a point: 0 = straight up, negative = left. */
-export const angleTo = (x: number, y: number): number => Math.atan2(x - BASE_X, BASE_Y - y);
-export const distTo = (x: number, y: number): number => Math.hypot(x - BASE_X, y - BASE_Y);
 export const AIM_LIMIT = 1.45;
 
 export type { Pad } from './level';

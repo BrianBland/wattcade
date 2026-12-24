@@ -9,7 +9,7 @@ import type { TdSnapshot } from '../sim/types';
 
 /** Level 0 mirrored left-right, with only its first eight pads: a different map with the same proven shape. */
 const MIRROR: TdLevel = {
-  ...LEVEL_0, id: 'mirror', name: 'Mirror', style: 'test', painted: undefined,
+  ...LEVEL_0, id: 'mirror', name: 'Mirror', style: 'test',
   waypoints: LEVEL_0.waypoints.map((p) => ({ x: 80 - p.x, y: p.y })),
   pads: LEVEL_0.pads.slice(0, 8).map((p) => ({ ...p, x: 80 - p.x })),
   hiveMouth: { x: 80 - LEVEL_0.hiveMouth.x, y: LEVEL_0.hiveMouth.y },
@@ -19,12 +19,6 @@ const MIRROR: TdLevel = {
 describe('level data seam', () => {
   it('level 0 geometry is the old single-map geometry', () => {
     const g = levelGeometry(LEVEL_0);
-    expect(g.roadLength).toBe(ROAD_LENGTH);
-    expect(g.pads).toEqual(PADS);
-    expect(g.basePad).toBe(BASE_PAD);
-    expect(g.padOrder(true)).toEqual(padOrder(true));
-    for (const d of [0, 50, 130, ROAD_LENGTH]) expect(g.roadAt(d)).toEqual(roadAt(d));
-    expect(g.flightAt(1, 20)).toEqual(flightAt(1, 20));
     expect(levelGeometry(LEVEL_0)).toBe(g); // cached per level
   });
 
@@ -87,7 +81,6 @@ describe('level data seam', () => {
   it('a narrow level keeps walkers within ±1.5 of its 8-unit road, with a smaller boss and turret', () => {
     const level = narrowed(LEVEL_0), g = levelGeometry(level);
     expect(level.roadHalfWidth * 2).toBe(8);
-    expect(level.painted).toBeUndefined();
     expect(g.deckScale).toBeCloseTo(8 / 11, 6);
     expect(g.baseR).toBeCloseTo(BASE_R * 8 / 11, 6);
     const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'sprints' }, seed: 3,

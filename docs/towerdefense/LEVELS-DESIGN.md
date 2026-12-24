@@ -46,7 +46,7 @@ The selector is an in-game screen that replaces the Garage front page. It uses t
 - **Quick Ride:** a random seed at a chosen length (15 / 20 / 30 / 40) and intensity.
 - **Endless:** today's sets forever on a generated map, with its own best-wave record.
   As built: every Endless run plays the next map of its own seed series (`endlessMap(save.endlessSeed)`, grounds
-  the campaign has reached). The painted level 0 stays for tests and dev pages (`simOpts.level`). Quick Ride and
+  the campaign has reached). Level 0 stays for tests and dev pages (`simOpts.level`). Quick Ride and
   Endless maps are built in the background (`render/levelPool.ts`), and their cards preview them once built.
 
 ## 4. Economy

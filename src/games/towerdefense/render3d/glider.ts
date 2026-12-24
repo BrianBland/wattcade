@@ -169,7 +169,6 @@ class Tube {
     this.pos.needsUpdate = true; this.nrm.needsUpdate = true; // never culled (frustumCulled off), so no bounds to refresh
   }
 }
-/** n+1 evenly spaced points on a Catmull-Rom curve through `ctrl` */
 // (a coarse arc-length table: the default 200 steps per curve, for every bone of every wing each frame, was the
 // Glider's biggest CPU cost; a few steps per output point spaces them just as evenly to the eye)
 /** BufferGeometry.computeVertexNormals for an indexed geometry, the same numbers without the per-vertex method calls

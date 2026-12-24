@@ -9,9 +9,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 /** Bump to re-record every clip (e.g. after changing the encoder settings in capture-cards.ts). */
 export const CAPTURE_VERSION = 1;
 
-/** Public asset folders a game fetches at runtime (URLs, not imports), relative to the repo root. */
-const ASSETS: Record<string, string[]> = { towerdefense: ['public/td'] };
-const SHARED_ASSETS = ['public/fonts'];
+/** Public assets fetched at runtime (URLs, not imports), relative to the repo root. */
+const ASSETS = ['public/fonts'];
 /** The capture harness: the page, its script, and the recorder. */
 const HARNESS = ['dev/capture.html', 'dev/capture.ts', 'scripts/capture-cards.ts', 'scripts/cards-key.ts'];
 
@@ -65,7 +64,7 @@ export function cardKey(id: string, shot: unknown, root = process.cwd()): string
   const skip = (p: string) => p === join(games, 'registry.ts') || /\.test\.tsx?$/.test(p) || (p.startsWith(games + '/') && !p.startsWith(own + '/') && !p.startsWith(join(games, 'kit') + '/'));
   const files = [
     ...importGraph([join(own, 'index.ts'), ...HARNESS.map((h) => join(root, h))], skip),
-    ...[...SHARED_ASSETS, ...(ASSETS[id] ?? [])].flatMap((d) => listFiles(join(root, d))),
+    ...ASSETS.flatMap((d) => listFiles(join(root, d))),
   ];
   const h = createHash('sha256');
   h.update(JSON.stringify({ v: CAPTURE_VERSION, id, shot, deps: depVersions(root) }));

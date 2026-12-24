@@ -1,18 +1,17 @@
 // A level's map as data (TdLevel) and the geometry the sim and renderer derive from it (TdGeometry).
-// Level 0 is today's painted serpentine (`road.ts`). Pure: no DOM, no rng.
+// Level 0 is the original serpentine (`road.ts`). Pure: no DOM, no rng.
 import {
-  FLYER_SPAWNS, HIVE_MOUTH, PAD_R, PAINT_BOXES, PAINTED_PADS, ROAD_HALF_WIDTH, ROAD_PADS, ROAD_PAD_NAMES, ROAD_WAYPOINTS,
-  SHOULDER, SPAWN_Y, TURRET, TURRET_R, splineLine, type PaintOrientation, type Pt,
+  FLYER_SPAWNS, HIVE_MOUTH, PAD_R, ROAD_HALF_WIDTH, ROAD_PADS, ROAD_PAD_NAMES, ROAD_WAYPOINTS,
+  SHOULDER, SPAWN_Y, TURRET, TURRET_R, splineLine, type Pt,
 } from './road';
 
 export type { Pt } from './road';
-export type PaintBox = { x0: number; y0: number; x1: number; y1: number };
 
 /** One map: everything that differs between levels. Field size (80×112) and pad radius are shared. */
 export interface TdLevel {
   id: string;
   name: string;
-  /** Ground style (material kit) id; 'painted' = level 0's registered painting. */
+  /** Ground style (material kit) id; 'painted' = level 0. */
   style: string;
   /** Waypoints from the hive mouth to the turret; the road is a centripetal Catmull-Rom through them. */
   waypoints: readonly Pt[];
@@ -44,8 +43,6 @@ export interface TdLevel {
   lanes?: ReadonlyArray<readonly Pt[]>;
   /** Where power cables may pass under the road (a buried conduit), so ground between routes can hold pads. */
   culverts?: readonly Pt[];
-  /** Registered terrain paintings (level 0 only). Pads ≥ `pads` get a drawn plate. */
-  painted?: { boxes: Readonly<Record<PaintOrientation, PaintBox>>; pads: number };
 }
 
 export const LEVEL_0: TdLevel = {
@@ -54,16 +51,15 @@ export const LEVEL_0: TdLevel = {
   pads: ROAD_PADS.map((p, i) => ({ x: p.x, y: p.y, name: ROAD_PAD_NAMES[i] })),
   turret: TURRET, turretR: TURRET_R, roadHalfWidth: ROAD_HALF_WIDTH, shoulder: SHOULDER,
   hiveMouth: HIVE_MOUTH, spawnY: SPAWN_Y, flyerSpawns: FLYER_SPAWNS,
-  painted: { boxes: PAINT_BOXES, pads: PAINTED_PADS },
 };
 
 /**
  * The narrower road for generated levels (owner-approved): an 8-unit road with walkers within ±1.5, a smaller boss
- * (size only) and a smaller turret deck. Level 0 keeps its painted 11-unit road.
+ * (size only) and a smaller turret deck. Level 0 keeps its 11-unit road.
  */
 export const NARROW_ROAD = { roadHalfWidth: 4, laneSpread: 1.5, bossRadius: 4, turretR: 8 } as const satisfies Partial<TdLevel>;
-/** A level at the narrow-road sizes (drawn as vector ground: a painting would no longer line up). */
-export const narrowed = (level: TdLevel): TdLevel => ({ ...level, ...NARROW_ROAD, id: `${level.id}-narrow`, painted: undefined });
+/** A level at the narrow-road sizes. */
+export const narrowed = (level: TdLevel): TdLevel => ({ ...level, ...NARROW_ROAD, id: `${level.id}-narrow` });
 const LANE_SPREAD = 2.25, BOSS_RADIUS = 5.2, BASE_REACH = 8;
 
 /** Build pads beside the road. `s` = road distance of the nearest stretch. */

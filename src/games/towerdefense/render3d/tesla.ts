@@ -36,10 +36,7 @@ export const M = {
   lacquer: new THREE.MeshPhysicalMaterial({ color: 0x1c1410, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 }),
   ceramic: new THREE.MeshPhysicalMaterial({ color: 0xe8dcc4, roughness: 0.25, clearcoat: 0.9 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.85 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transmission: 1, thickness: 0.05, roughness: 0.04, ior: 1.45, attenuationColor: new THREE.Color(0x7fb6ff), attenuationDistance: 0.6, clearcoat: 1, transparent: true }),
-  jarGlass: new THREE.MeshPhysicalMaterial({ color: 0xbfd8ff, transmission: 0.9, thickness: 0.02, roughness: 0.08, ior: 1.4, transparent: true, opacity: 0.9 }),
   // HDR colours (>1) so the bloom pass picks them up
-  plasma: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 1.6, 3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
   plasmaCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.4, 3.6) }),
   ball: new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 3.6, 6) }),
   lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.6, 0.3) }),

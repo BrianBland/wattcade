@@ -402,20 +402,6 @@ function roadDistance(lines: ReadonlyArray<readonly Pt[]>, cap = PAD_ROAD + 2): 
     return i < 0 || j < 0 || i >= W || j >= H ? cap : d[j * W + i];
   };
 }
-function padViolation(f: Field, pads: readonly Pt[]): number {
-  let v = 0;
-  pads.forEach((p, i) => {
-    v += Math.max(0, PAD_ROAD + 0.3 - f.roadDist(p));
-    v += Math.max(0, NARROW_ROAD.turretR + PAD_R + 2 - Math.hypot(p.x - TURRET.x, p.y - TURRET.y));
-    v += Math.max(0, PAD_BOX.x0 - p.x) + Math.max(0, p.x - PAD_BOX.x1) + Math.max(0, PAD_BOX.y0 - p.y) + Math.max(0, p.y - PAD_BOX.y1);
-    for (let j = i + 1; j < pads.length; j++) {
-      const dx = p.x - pads[j].x, dy = p.y - pads[j].y;
-      if (dx * dx + dy * dy < (PAD_GAP + 0.01) ** 2) v += PAD_GAP + 0.01 - Math.sqrt(dx * dx + dy * dy);
-    }
-    if (!f.reach(p)) v += 3;
-  });
-  return v;
-}
 /** Coverage along one route's samples: Flamer reach, the longest uncovered run, Tesla overlap, pads seeing two passes. */
 function laneCover(samples: readonly RoadPt[], L: number, pads: readonly Pt[]) {
   const n = pads.length, first = new Float64Array(n).fill(-1), last = new Float64Array(n);

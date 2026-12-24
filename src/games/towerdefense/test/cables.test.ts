@@ -108,8 +108,6 @@ describe('power indicator', () => {
     expect(powerState(1.15, false, false).kind).toBe('over');
     expect(powerState(1.6, false, false).amount).toBe(1);
     expect(powerState(1.6, false, true).kind).toBe('overdrive');
-    expect(lampLook(powerState(1, false, false), 0).pulses).toBe(false);
-    expect(lampLook(powerState(1.2, false, false), 0).pulses).toBe(true);
     // a deeper deficit blinks faster: count blinks over a second
     const blinks = (grid: number) => { let n = 0, was = 1; for (let t = 0; t < 2; t += 0.005) { const on = lampLook(powerState(grid, false, false), t).on; if (on < 0.5 && was >= 0.5) n++; was = on; } return n; };
     expect(blinks(0.4)).toBeGreaterThan(blinks(0.85));

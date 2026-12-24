@@ -41,7 +41,7 @@ intensity label. 100 % never lost HP even on Hard; real riders' weapon and build
 
 ## Endless: first fall
 
-`--riders=z2,on85,on100 --seeds=1,2,3,4 --minutes=150` on the painted level 0, Steady.
+`--riders=z2,on85,on100 --seeds=1,2,3,4 --minutes=150` on level 0, Steady.
 
 | Rider | First fall (min) | Median | Bosses killed / escaped | Turret share |
 | --- | --- | ---: | --- | --- |

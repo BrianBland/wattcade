@@ -63,9 +63,6 @@ export function nextBrood(history: readonly Element[], rng: () => number, o: Bro
   const allowed = (c: Element) => c !== o.avoid;
   let pool = ELEMENTS.filter((c) => ok(c, true) && allowed(c));
   if (!pool.length) pool = ELEMENTS.filter((c) => ok(c, false) && allowed(c));
-  if (!pool.length) pool = ELEMENTS.filter((c) => ok(c, true));
-  if (!pool.length) pool = ELEMENTS.filter((c) => ok(c, false));
-  if (!pool.length) pool = ELEMENTS;
   return pool[Math.floor(rng() * pool.length) % pool.length];
 }
 

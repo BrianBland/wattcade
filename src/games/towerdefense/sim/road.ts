@@ -1,5 +1,4 @@
-// Single-road layout (layout D, "organic serpentine"). The sketch page, the paint guides and the sim all read
-// this file, so the painted road and the walking road are the same curve. Pure: no DOM.
+// Single-road layout (layout D, "organic serpentine"). Pure: no DOM.
 export interface Pt { x: number; y: number }
 
 /** Field in world units: x across, y from the spawn edge (0) to behind the turret (FIELD_H). */
@@ -25,19 +24,12 @@ export const ROAD_WAYPOINTS: readonly Pt[] = [
 
 /**
  * Twelve build pads, laid out as a set: three in the top pocket, a west pair and two in the middle pocket, two
- * in the lower pocket with the southeast rim and the apron east, and the turret flank. Ids are the array index;
- * the first PAINTED_PADS have clearings in the terrain paintings.
+ * in the lower pocket with the southeast rim and the apron east, and the turret flank. Ids are the array index.
  */
 export const ROAD_PADS: readonly Pt[] = [
   { x: 32, y: 21 }, { x: 66, y: 20 }, { x: 54, y: 50 }, { x: 32, y: 76 }, { x: 56, y: 79 }, { x: 30, y: 48 }, { x: 10, y: 97 },
   { x: 48, y: 22 }, { x: 9, y: 42 }, { x: 8, y: 55 }, { x: 70, y: 72 }, { x: 62, y: 90 },
 ];
-/**
- * Pads 0..PAINTED_PADS-1 are painted clearings; later pads get a drawn plate until the next painting round. The
- * portrait round-3 painting still has the old West flank clearing at (7, 48), between the west pair.
- */
-export const PAINTED_PADS = 7;
-
 /** Short names for the workshop and work orders, matching ROAD_PADS. */
 export const ROAD_PAD_NAMES: readonly string[] = [
   'Upper pocket', 'Spawn ridge', 'East hairpin', 'Lower pocket', 'South ridge', 'Centre pocket', 'Turret flank',
@@ -88,28 +80,4 @@ export function walkedLength(line: readonly Pt[] = ROAD): number {
     s += Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
   }
   return s;
-}
-
-/**
- * Paint-guide registration. Each painting covers its own world box, the field plus overflow for the screens it serves.
- * Portrait maps its box upright. Landscape turns 90° (spawn edge right, turret left) and needs far more hive overflow,
- * because a wide screen shows ~80 units beyond the spawn edge. Image pixels per world unit = long side / box.
- */
-export type PaintOrientation = 'portrait' | 'landscape';
-export const PAINT_BOXES = {
-  portrait: { x0: -40, y0: -60, x1: 120, y1: 180 },
-  landscape: { x0: -50, y0: -110, x1: 130, y1: 160 },
-} as const satisfies Record<PaintOrientation, { x0: number; y0: number; x1: number; y1: number }>;
-/** The portrait box, under its original name. */
-export const PAINT_BOX = PAINT_BOXES.portrait;
-export function paintSize(o: PaintOrientation, long = 1536) {
-  const b = PAINT_BOXES[o], w = b.x1 - b.x0, h = b.y1 - b.y0, s = long / Math.max(w, h);
-  return o === 'portrait' ? { w: w * s, h: h * s, pxPerUnit: s } : { w: h * s, h: w * s, pxPerUnit: s };
-}
-/** World point to image pixel for a painting of the given size. */
-export function worldToPaint(o: PaintOrientation, p: Pt, long = 1536): Pt {
-  const { pxPerUnit: s } = paintSize(o, long), b = PAINT_BOXES[o];
-  return o === 'portrait'
-    ? { x: (p.x - b.x0) * s, y: (p.y - b.y0) * s }
-    : { x: (b.y1 - p.y) * s, y: (p.x - b.x0) * s };
 }

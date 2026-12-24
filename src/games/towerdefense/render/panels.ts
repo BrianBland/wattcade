@@ -581,7 +581,6 @@ export class TdHud {
     this.root.dataset.wide = String(L.field.turned);
     this.root.dataset.column = String(L.column);
     this.root.dataset.short = String(L.short);
-    this.root.dataset.compact = String(L.short);
     this.root.dataset.objectiveCompact = String(!!L.objective && L.objective.h < 280);
     for (const [el, box] of [[this.status, L.status], [this.ride, L.ride], [this.current, L.current], [this.event, L.brood], [this.bossBar, L.bossBar], [this.menuStage, L.garage], [this.loadingCard, L.garage]] as const) this.place(el, box);
     if (L.objective) this.place(this.objective, L.objective);
@@ -621,7 +620,6 @@ export class TdHud {
 
     this.current.style.setProperty('--brood', color(bd.color));
     const incoming = bd.countdownS > 0;
-    this.current.classList.toggle('incoming', incoming);
     const counters = ELEMENT_NAME[WEAPON_ELEMENT[s.weapon]];
     const wSub = s.weapon === 'rail'
       ? (s.railProgress >= 1 ? '<small class="ready">Pulse ready</small>' : `<small>Charge ${Math.floor(s.railProgress * 100)}%</small>`)
@@ -721,9 +719,3 @@ export function coachBrood(s: Pick<TdSnapshot, 'boss' | 'radar'>): Element | nul
 }
 /** The radar header while the wrong-weapon nudge shows: "ORANGE leads · FIREBALL ✓". */
 export function coachCopy(el: Element, w: Weapon): string { return `${ELEMENT_NAME[el].toUpperCase()} leads · ${WEAPON_NAME[w].toUpperCase()} ✓`; }
-
-export function matchupCopy(s: Pick<TdSnapshot, 'matchup'>, element: Element): string {
-  const strong = WEAPONS.reduce((a, b) => s.matchup[b][element] > s.matchup[a][element] ? b : a);
-  const resisted = WEAPONS.reduce((a, b) => s.matchup[b][element] < s.matchup[a][element] ? b : a);
-  return `${ELEMENT_NAME[element].toUpperCase()} BROOD · ${WEAPON_NAME[strong].toUpperCase()} ✓ · ${WEAPON_NAME[resisted].toUpperCase()} ✗`;
-}

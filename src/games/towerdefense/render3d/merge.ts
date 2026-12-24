@@ -146,9 +146,6 @@ export function mergeStaticKind(kind: string, root: THREE.Object3D | THREE.Objec
   return mergeWith(roots, moved, live, skip, freeze);
 }
 
-/** whether a kind's exercise is already remembered (or known not to replay) */
-export const planned = (kind: string) => PLANS.has(kind);
-
 function mergeWith(roots: THREE.Object3D[], moved: Set<THREE.Object3D>, live: Set<THREE.Material>, skip?: (o: THREE.Object3D) => boolean, freeze = false): MergeStats {
   const prints = new Map<THREE.Material, string>();
   for (const o of moved) o.userData.moves = true; // the skin binds a still part to the moving part it rides on

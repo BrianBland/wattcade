@@ -1,4 +1,4 @@
-// The rider's outpost (the turret) for the 3D test page, after the 2D production kit (public/td/outpost): a round
+// The rider's outpost (the turret) for the 3D test page: a round
 // riveted deck with six cable bosses; a big hazard-striped flywheel round the hub; a belt from a pulley under the
 // flywheel to the generator's geared pulley; the generator, a copper drum lying on the deck; an armoured core rising
 // through the flywheel with glowing vents; and on top of it a turret ring carrying the operator, who sits on a saddle

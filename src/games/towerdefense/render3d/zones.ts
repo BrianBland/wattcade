@@ -1,5 +1,4 @@
-// Environment kits for the 3D maps, one per campaign zone (TdLevel.style), after the 2D game's ground kits
-// (public/td/kits/<style>): each zone's ground colours and pattern (td-3d.ts paints them) and the props scattered over
+// Environment kits for the 3D maps, one per campaign zone (TdLevel.style): each zone's ground colours and pattern (td-3d.ts paints them) and the props scattered over
 // it, built in code.
 //   outpost: dark cracked rock, a dirt road, scrap and cogs (the first kit)
 //   scrapyard: riveted steel plates and grates, a grey grit road, scrap heaps, cable drums, gears, pipe bundles, a generator

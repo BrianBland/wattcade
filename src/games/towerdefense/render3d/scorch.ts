@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import { scorchHeat } from './scorchMath';
 import { paintClock, queuePaint } from './util';
 
-export { scorchHeat };
 const MAX = 64;
 /** how bright a cooled scorch still glows (of its fresh glow) */
 const EMBER = 0.14;

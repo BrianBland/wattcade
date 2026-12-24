@@ -33,20 +33,15 @@ export const SCRIPTS: Record<string, Script> = {
       return want + 2 * Math.sin(t / 5);
     },
   }),
-  /** For games that publish a power target: rides 5 % over hooks.powerFtp (default 0.65 FTP). */
   'target-follow': mk('target-follow', 'power = hooks.powerFtp + 5 % (default 0.65 FTP)',
     (_t, e) => Number((e.hooks as { powerFtp?: number } | undefined)?.powerFtp ?? 0.6) + 0.05, { usesHooks: true }),
-  /** A rider who answers the game: ambush at 0.95 FTP, sprints (1.5 FTP) while hooks.shielded (a push window),
-   *  spins at hooks.cadence, otherwise steady 0.65 FTP. Works with any game that publishes those hooks. */
   'hook-responsive': mk('hook-responsive', '0.65 FTP; 0.95 in hooks.seg=ambush, 1.5 while hooks.shielded; rpm = hooks.cadence (default 90)',
     (_t, e) => { const h = (e.hooks ?? {}) as { seg?: string; shielded?: boolean }; return h.shielded ? 1.5 : h.seg === 'ambush' ? 0.95 : 0.65; }, {
       usesHooks: true,
       cadence: (t, e) => Number((e?.hooks as { cadence?: number } | undefined)?.cadence ?? 90) + 2 * Math.sin(t / 5),
     }),
-  /** A rider who rides whatever power the game asks for (`hooks.powerFtp`), 0.65 FTP when it asks for nothing. */
   'follow-power': mk('follow-power', 'rides hooks.powerFtp (default 0.65 FTP) at 90 rpm',
     (_t, e) => { const f = Number((e.hooks as { powerFtp?: number } | undefined)?.powerFtp); return Number.isFinite(f) && f > 0 ? f : 0.65; }, { usesHooks: true }),
-  /** A rider who answers every cue: power = hooks.powerFtp + 3 % (0.65 FTP when none), rpm = hooks.cadence (default 90). */
   'follow-cue': mk('follow-cue', 'power = hooks.powerFtp + 3 % (default 0.65 FTP); rpm = hooks.cadence (default 90)',
     (_t, e) => { const f = Number((e.hooks as { powerFtp?: number } | undefined)?.powerFtp); return Number.isFinite(f) && f > 0 ? f + 0.03 : 0.65; }, {
       usesHooks: true,

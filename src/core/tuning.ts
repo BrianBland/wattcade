@@ -34,7 +34,6 @@ export class TuningRegistry {
   private storage: StorageLike | null;
   private profileId: string;
   private loaded = new Map<string, Record<string, TuningValue>>();
-  private listeners = new Set<() => void>();
   /** Defaults from a live update for tunables not registered yet (key -> default). */
   private pendingDefaults = new Map<string, { d: TuningValue; min?: number; max?: number }>();
 
@@ -82,7 +81,6 @@ export class TuningRegistry {
     if (c === undefined) return false;
     e.value = c;
     this.persist(e.ns);
-    this.listeners.forEach((l) => l());
     return true;
   }
 
@@ -93,7 +91,6 @@ export class TuningRegistry {
       e.value = e.def; nss.add(e.ns);
     }
     for (const n of nss) { this.loaded.set(n, {}); this.persist(n); }
-    this.listeners.forEach((l) => l());
   }
 
   /**
@@ -111,7 +108,6 @@ export class TuningRegistry {
       this.retarget(e, nd);
       if (e.value !== before) changed.push(key);
     }
-    if (changed.length) this.listeners.forEach((l) => l());
     return changed;
   }
 
@@ -124,8 +120,6 @@ export class TuningRegistry {
     if (!overridden) e.value = d;
     else { const v = this.coerce(e, e.value); if (v !== undefined) e.value = v; }
   }
-
-  onChange(cb: () => void): () => void { this.listeners.add(cb); return () => this.listeners.delete(cb); }
 
   private coerce(e: TuningEntry, v: unknown): TuningValue | undefined {
     if (e.kind === 'num') {

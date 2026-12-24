@@ -85,7 +85,6 @@ export class InputHub {
   /** The Ride just (re)connected: a power button still held from waking it is not a menu press. */
   controllerConnected(): void { this.powerIgnore = true; }
 
-  // ----- tick -----
   beginTick(dt: Seconds): void {
     if (this.getPads) this.pollGamepad();
     if (this.script) { this.script.advance(dt); this.recompute(); }
@@ -174,7 +173,6 @@ export class InputHub {
     if (both) this.comboEnded = true;
   }
 
-  // ----- keyboard -----
   attachKeyboard(target: EventTarget): () => void {
     const typing = (e: Event) => { const t = (e as KeyboardEvent).target as HTMLElement | null; const n = t?.tagName; return n === 'INPUT' || n === 'TEXTAREA' || n === 'SELECT'; };
     const down = (ev: Event) => {
@@ -204,7 +202,6 @@ export class InputHub {
   }
   private syncKbPaddle(side: 'L' | 'R') { const d = this.kbDown[side]; this.kbPaddle[side] = d.size === 0 ? 0 : d.size === 2 ? 0 : [...d][0]; }
 
-  // ----- gamepad -----
   /** Polls inside beginTick. `getPads` is injectable for tests; defaults to navigator.getGamepads. */
   attachGamepad(getPads?: () => ArrayLike<PadLike>): () => void {
     this.getPads = getPads ?? (() => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []));
@@ -232,7 +229,6 @@ export class InputHub {
   }
   private rideActive() { return this.rideRaw.buttons.size > 0 || this.rideRaw.paddleL !== 0 || this.rideRaw.paddleR !== 0; }
 
-  // ----- touch -----
   attachTouch(container: HTMLElement): () => void {
     const doc = container.ownerDocument;
     const root = doc.createElement('div');

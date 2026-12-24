@@ -85,7 +85,6 @@ describe('shared audio/sfx voice limiter, soft compressor, and organic jitter', 
       if (claimAudioVoice(0.5, false)) normalGranted++;
     }
     expect(normalGranted).toBe(20);
-    // Normal hits should now be rejected, while priority cues (boss / milestone / UI) still get through!
     expect(claimAudioVoice(0.5, false)).toBe(false);
     expect(claimAudioVoice(0.5, true)).toBe(true);
 

@@ -206,7 +206,6 @@ export function claimAudioVoice(durS: number, priority = false): boolean {
   return true;
 }
 
-/** Reset internal audio state (test-only helper). */
 export function _resetAudioForTest(): void {
   ac = null;
   master = null;

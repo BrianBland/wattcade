@@ -42,7 +42,6 @@ export function drawActionButton(g: CanvasRenderingContext2D, b: ActionButtonSpe
   const fill = Math.max(0, Math.min(1, b.fill)), live = b.ready && usable;
   const s = b.scale ?? h / 60;
   g.save();
-  // ready glow
   if (live) {
     const p = 0.55 + 0.45 * Math.sin(t * 5);
     g.shadowColor = b.readyColor; g.shadowBlur = 10 + 14 * p;
@@ -51,7 +50,6 @@ export function drawActionButton(g: CanvasRenderingContext2D, b: ActionButtonSpe
   round(g, x, y, w, h, r);
   g.fillStyle = desaturate(b.readyColor, 0.85, 0.72); g.fill();
   g.shadowBlur = 0;
-  // fill from the bottom
   g.save(); round(g, x, y, w, h, r); g.clip();
   const ey = fillEdgeY(b);
   if (fill > 0) {
@@ -76,7 +74,6 @@ export function drawActionButton(g: CanvasRenderingContext2D, b: ActionButtonSpe
     }
   }
   g.restore();
-  // border
   round(g, x, y, w, h, r);
   g.lineWidth = Math.max(1.5, 2 * s);
   g.strokeStyle = live ? b.readyColor : desaturate(b.readyColor, 0.6, 0.35); g.stroke();

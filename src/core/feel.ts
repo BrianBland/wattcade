@@ -2,11 +2,6 @@
 // Zero DOM, zero Three.js, zero Preact, zero Math.random/Date.now.
 import type { Profile, ProfileSettings, Seconds } from '../contracts';
 
-/**
- * Resolve whether reduced motion is active for a rider.
- * True when the rider enables `settings.reducedMotion` in their profile OR when the OS/browser
- * reports `prefers-reduced-motion: reduce`.
- */
 export function isReducedMotion(profile?: Readonly<Pick<Profile, 'settings'>> | Readonly<ProfileSettings> | null): boolean {
   const settings = profile && 'settings' in profile ? profile.settings : profile;
   if (settings?.reducedMotion === true) return true;
@@ -16,7 +11,6 @@ export function isReducedMotion(profile?: Readonly<Pick<Profile, 'settings'>> | 
   return false;
 }
 
-/** Motion intensity multiplier (`0` when reduced motion is enabled, `1` otherwise). */
 export function motionScale(profile?: Readonly<Pick<Profile, 'settings'>> | Readonly<ProfileSettings> | null): number {
   return isReducedMotion(profile) ? 0 : 1;
 }

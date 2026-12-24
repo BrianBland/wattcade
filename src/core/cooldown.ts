@@ -13,7 +13,6 @@ export function refillRate(powerZone: number, zoneMult: readonly number[] = DEFA
   return zoneMult[clampZone(powerZone)] ?? 1;
 }
 
-/** Start a cooldown of `seconds` at base rate. */
 export const startCooldown = (seconds: number): Cooldown => ({ left: Math.max(0, seconds), total: Math.max(0, seconds) });
 
 /** Advance a cooldown by dt seconds at the given refill rate. Mutates and returns it. */

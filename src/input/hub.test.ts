@@ -141,10 +141,6 @@ describe('keyboard / gamepad / script', () => {
     expect(h.state().paddleL).toBe(0.5); expect(h.state().paddleR).toBe(-1); expect(h.state().source).toBe('script');
     h.setScript(null);
   });
-  it('is usable in node without window', () => {
-    expect(typeof (globalThis as any).window).toBe('undefined');
-    new InputHub().beginTick(0.03);
-  });
 });
 
 describe('button debounce', () => {

@@ -23,7 +23,6 @@ export const games: GameModule[] = [cadenza, hamster, watershed, dungeon, lighth
 export const wipGames: GameModule[] = [seaside, penrose, cloudcup, ripcord];
 /** True for a game whose picker card should show the under-construction tape. */
 export const isWip = (id: string): boolean => wipGames.some((g) => g.id === id);
-/** The picker's list: finished games, then the ones under construction. */
 export const pickerGames: GameModule[] = [...games, ...wipGames];
 /** The Warm-up Ride the shell runs behind its menus (not in the picker). */
 export const lobbyGame: GameModule = warmup;

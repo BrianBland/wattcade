@@ -761,6 +761,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     toast(`Welcome back, keeper! It's ${SEASON_NAME[season].toLowerCase()} on the island.${nd ? ` Next land: ${nd.name}` : ''}`, '#ffe9a0');
   }
 
+  const hooks = () => ({ storm: phase === 'storm' || phase === 'warning' });
   return {
     update(dt: Seconds) {
       t += dt;
@@ -888,6 +889,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     receive(action: unknown) {
       if (action && typeof action === 'object' && 'type' in action) pending.push(action as LighthouseAction);
     },
+    hooks,
     snapshot() {
       const c = check();
       const tol = tolerance();
@@ -964,7 +966,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
         },
         bellAge: t - bellAt,
         wind: wind ? { left: wind.until - t, held: wind.held, need: windNeedS(), rpm: Math.round(windRpm()) } : null,
-        hooks: { storm: phase === 'storm' || phase === 'warning' },
+        hooks: hooks(),
         totals: { ...totals },
         stats: { ...stat, bloomGained: meadow - meadowStart },
       };

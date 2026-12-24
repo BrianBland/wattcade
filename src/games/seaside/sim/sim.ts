@@ -1,4 +1,5 @@
 import type { Button, ControlHint, GameContext, GameHud, GameSim } from '../../../contracts';
+import { readAll } from '../../../core/tuning';
 import { baseFtp, checkpointsOf, effortAt, makeGraph, planElapsed, resumePoint, routeAt } from './graph';
 import { MonologueQueue } from './monologue';
 import { ESCAPE_LINES, fishHeft, type FishCatch } from './catalogue';
@@ -99,8 +100,8 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
   const curve = powerCurve(ctx.profile);
   const personal = (size: number, durS: number): number | null => {
     if (!fromProfile()) return null;
-    const p = read<PersonalPullTuning>(pptun);
-    return personalFtp(curve, ctx.profile.ftp, durS, { share: personalShare(size, p), minFtp: p.floorFtp, maxFtp: Math.max(p.floorFtp, p.ceilFtp), reach: pptun.reach() });
+    const p = readPersonal();
+    return personalFtp(curve, ctx.profile.ftp, durS, { share: personalShare(size, p), minFtp: p.floorFtp, maxFtp: Math.max(p.floorFtp, p.ceilFtp), reach: p.reach });
   };
   const F = FISHING_DEFAULTS;
   const ftun = {
@@ -149,15 +150,13 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     offRibbon: num('offRibbon', FL.offRibbon, 0.5, 1, 0.05, 'Wings: speed factor outside the ribbon (the glide just takes longer)'),
   };
   const fishDoneFloor = num('fishDoneFloor', 0.5, 0, 1, 0.05, 'Once every fish at a stop is landed or lost, the stop wraps up at least this fast (× plan)');
-  const read = <T,>(o: { [K in keyof T]: () => number }) =>
-    Object.fromEntries(Object.entries(o).map(([k, f]) => [k, (f as () => number)()])) as T;
+  const readWorkout = readAll<WorkoutTuning>(wtun), readPull = readAll<Omit<PullTuning, 'personal'>>(ptun), ft = readAll<FishingTuning>(ftun);
+  const readPersonal = readAll<PersonalPullTuning & { reach: number }>(pptun), readFan = readAll<FanTuning>(fantun), readFlight = readAll<FlightTuning>(fltun);
   const wt = (): WorkoutTuning => {
-    const w = read<WorkoutTuning>(wtun);
-    if (fishingScene().fishing === 'lava') { w.runPeriodS = magmaRunPeriodS(); w.runOn = magmaRunOn(); }
-    return w;
+    const w = readWorkout();
+    return fishingScene().fishing === 'lava' ? { ...w, runPeriodS: magmaRunPeriodS(), runOn: magmaRunOn() } : w;
   };
-  const pt = (): PullTuning => ({ ...read<Omit<PullTuning, 'personal'>>(ptun), personal });
-  const ft = (): FishingTuning => read<FishingTuning>(ftun);
+  const pt = (): PullTuning => ({ ...readPull(), personal });
   const bonusS = num('shopBonusS', 180, 60, 180, 10, 'Maximum extra fishing time offered for short money (s)');
   const g = makeGraph(STORY);
   const last = g.scenes.length - 1;
@@ -499,7 +498,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     else if ('m' in sc.length) {
       let target = railSpeed(b.power3s, planW, sc.length.m / sc.planS, lag, { exponent: tun.exponent(), gain: tun.gain(), max: tun.max(), maxAhead: tun.maxAhead(), cap: tun.cap() });
       if (sc.kind === 'flight') { // the wings: bank with the paddles; the ribbon carries you, missing it only slows the glide
-        const ft = read<FlightTuning>(fltun);
+        const ft = readFlight();
         flight = stepFlight(flight, steerFrom(ctx.input()), progress, speed, dt, ft);
         target *= ribbonFactor(inRibbon(flight.x, progress, ft), progress, ft);
       }
@@ -520,7 +519,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     if (sc.kind === 'fan') {
       const band = cadenceBand(sc, w)!;
       fanIn = b.cadence3s >= band[0] && b.cadence3s <= band[1];
-      fanHeat = stepHeat(fanHeat, fanIn, !eating(sc), dt, read<FanTuning>(fantun));
+      fanHeat = stepHeat(fanHeat, fanIn, !eating(sc), dt, readFan());
     }
     pending = [];
     if (pull?.setPiece) { const r = pull.tick(dt, frac, pt()); if (r !== 'pulling') endPull(r); }
@@ -561,7 +560,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
       return { phase: 'reentry', ...reentryView(p * sc.planS, pl, pull && pull.setPiece ? { t: pull.t, durS: pull.durS } : null, pull ? frac / pull.ftp : 0, reentrySpectacle) };
     }
     const w = wt(), ph = flapPhase(ctx.bike().crankRevs, w.flapRevs);
-    return { phase: 'wings', x: flight.x, bank: flight.bank, ribbon: ribbonAt(p), inRibbon: inRibbon(flight.x, p, read<FlightTuning>(fltun)), flap: ph, down: ph < w.pulseOn, align: alignAt(p) };
+    return { phase: 'wings', x: flight.x, bank: flight.bank, ribbon: ribbonAt(p), inRibbon: inRibbon(flight.x, p, readFlight()), flap: ph, down: ph < w.pulseOn, align: alignAt(p) };
   };
 
   const menuView = (): MenuView | null => menu && {
@@ -569,6 +568,10 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
     autoIn: tun.menuAutoS() > 0 ? Math.max(0, tun.menuAutoS() - menu.t) : -1,
   };
 
+  const hooks = (): SeasideSnapshot['hooks'] => {
+    const band = cadenceBand(g.scenes[index], wt());
+    return { powerFtp: effortTarget, cadence: band ? (band[0] + band[1]) / 2 : 90 };
+  };
   return {
     update(dt) {
       if (phase === 'menu') updateMenu(dt);
@@ -592,6 +595,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
       if (sc.kind === 'flight' && 'm' in sc.length && alignAt(progress) < 0.5) return { controls: [{ button: 'paddles', label: 'Bank: follow the ribbon of air', shortLabel: 'Bank' }], touchControls: ['left', 'right'] };
       return {};
     },
+    hooks,
     snapshot(): SeasideSnapshot {
       const sc = g.scenes[index], next = g.scenes[Math.min(last, index + 1)];
       const p = Math.min(1, progress), band = cadenceBand(sc, wt());
@@ -602,7 +606,7 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
         scene: { index, count: g.scenes.length, kind: sc.kind, title: sc.title, progress: p },
         chapterCard: cardName !== null ? { name: cardName, age: cardAge } : null,
         menu: menuView(), over: phase === 'done',
-        hooks: { powerFtp: effortTarget, cadence: band ? (band[0] + band[1]) / 2 : 90 },
+        hooks: hooks(),
         pull: pull && { size: pull.size, ftp: pull.ftp, durS: pull.durS, t: pull.t, stamina: pull.stamina, setPiece: pull.setPiece },
         cadenceBand: band,
         fishing: fishing && fishing.view(ft()),

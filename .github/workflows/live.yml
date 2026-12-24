@@ -37,25 +37,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Skip without Cloudflare credentials
-        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
-        run: echo "::notice title=Live publish skipped::Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets."
       - uses: actions/checkout@v4
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           fetch-depth: 300 # checks.ts reads recent reverts from the log
       - uses: actions/setup-node@v4
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         with:
           node-version: 22
           cache: npm
       - name: Install
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npm ci
       - uses: ./.github/actions/cache-td-previews
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
       - name: Build and publish this version
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
           set -euo pipefail
           ALIAS="c-${GITHUB_SHA::8}"
@@ -71,5 +63,4 @@ jobs:
           echo "::notice title=Live version::${LIVE_BASE}"
           echo "LIVE_BASE=${LIVE_BASE}" >> "$GITHUB_ENV"
       - name: Smoke test (load every game from another origin, as the prod page does)
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npx tsx scripts/live/smoke.ts "https://live-${WORKERS_HOST}/live/feed.json" "$LIVE_BASE"

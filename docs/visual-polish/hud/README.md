@@ -70,15 +70,11 @@ standalone renderers retain their fallback.
   controller/touch. Zero page errors, off-screen controls, clipped labels or
   undersized touch targets. Auto connect/disconnect, optional history and fake-help
   placement also pass; [capture checks](checks.json).
-- Tower Defense browser smoke covers both modes at four sizes, mixed workshop
-  input, quoted affordability, Rail tap/hold, touch drag/layout cancellation,
-  keyboard/touch boss boost and construction cancellation.
 
 Run Vite on port 5212, then:
 
 ```
 REVIEW_URL=http://127.0.0.1:5212 node scripts/check-compact-hud.mjs
-TOWERDEFENSE_BASE=http://127.0.0.1:5212 node scripts/towerdefense-hud-smoke.mjs
 ```
 
 `HUD_GAMES` / `HUD_SIZES` can focus the layout matrix. Review pages:

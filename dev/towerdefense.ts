@@ -15,8 +15,7 @@ import { generateLevel, type GroundStyle, type RoadStyle } from '../src/games/to
 import { CAMPAIGN } from '../src/games/towerdefense/sim/campaign';
 import { HUD_LAYOUT_EVENT, readHudInsets } from '../src/shell/hud/insets';
 
-const q = new URLSearchParams(location.search), useHud = q.get('canvas') !== '1';
-const inset = Number(q.get('inset') ?? (useHud && module.chrome?.hud !== 'minimal' ? 140 : 0));
+const q = new URLSearchParams(location.search);
 const offKeys = input.attachKeyboard(window);
 let legendOn = q.get('legend') !== '0';
 // `level=narrow`: level 0's road at the generated levels' narrower sizes (vector ground); `level=mirror`: also mirrored.
@@ -42,25 +41,22 @@ const session = createGameSession({ game: module, profile, input, fake: { script
 if (q.get('boss') === '1') session.tuning.set('towerdefense.railDamageMult', 0.01); // keep the demo's first opening available for input checks
 session.step(Math.max(1, Math.round(Number(q.get('sec') ?? 0) * 30)));
 const r = await module.loadRenderer(), app = document.getElementById('field')!;
-r.mount(app, { profile: session.ctx.profile, send: a => session.sim.receive?.(a), insets: { top: 0, right: 0, bottom: inset, left: 0 }, hudControls: useHud });
+r.mount(app, { profile: session.ctx.profile, send: a => session.sim.receive?.(a), insets: { top: 0, right: 0, bottom: 0, left: 0 }, hudControls: true });
 const hudRoot = document.getElementById('hud')!, probe = document.getElementById('probe')!;
-const renderHud = () => { if (useHud) render(h(HudLayer, { session, profile, paused: false, layout: legendOn ? 'controller' : 'touch', fake: true, chrome: module.chrome }), hudRoot); };
-const hudInset = () => useHud ? probe.offsetHeight : inset;
-const insets = () => useHud ? readHudInsets(app, probe) : { top: 0, right: 0, bottom: inset, left: 0 };
+const renderHud = () => { render(h(HudLayer, { session, profile, paused: false, layout: legendOn ? 'controller' : 'touch', fake: true, chrome: module.chrome }), hudRoot); };
+const insets = () => readHudInsets(app, probe);
 // __td.power({ grid, stalled, overdrive }) overrides the cables' power state for screenshots
 let power: Partial<TdSnapshot> | null = null;
 const paint = () => r.render({ ...session.sim.snapshot() as TdSnapshot, ...power }, session.ctx.bike(), input.state());
 const resize = () => { r.resize?.(innerWidth, innerHeight); r.setInsets?.(insets()); paint(); };
-document.getElementById('inset')!.style.height = `${inset}px`;
-document.getElementById('inset')!.hidden = useHud || inset <= 0;
 renderHud();
-const observer = new ResizeObserver(resize); if (useHud) observer.observe(probe);
+const observer = new ResizeObserver(resize); observer.observe(probe);
 window.addEventListener('resize', resize); resize();
 window.addEventListener(HUD_LAYOUT_EVENT, resize);
 await r.ready?.();
 await r.prepare?.(session.sim.snapshot());
 paint();
-const L0 = () => layout(innerWidth, innerHeight, insets(), useHud).field;
+const L0 = () => layout(innerWidth, innerHeight, insets(), true).field;
 let raf = 0;
 if (q.get('manual') !== '1') {
   let last = performance.now();
@@ -72,7 +68,7 @@ window.__td = {
   advance: (seconds: number) => { session.step(Math.round(seconds * 30)); paint(); },
   send: (a: unknown) => { session.sim.receive?.(a); },
   ui: () => {
-    const L = layout(innerWidth, innerHeight, insets(), useHud), s = session.sim.snapshot() as TdSnapshot, ws = s.workshop;
+    const L = layout(innerWidth, innerHeight, insets(), true), s = session.sim.snapshot() as TdSnapshot, ws = s.workshop;
     const p = ws?.pad == null || ws.pad === BASE_PAD ? { x: BASE_X, y: BASE_Y } : PADS[ws.pad];
     return { layout: L, base: toScreen(L.field, { x: BASE_X, y: BASE_Y }),
       pads: PADS.map(p => ({ id: p.id, ...toScreen(L.field, p) })),

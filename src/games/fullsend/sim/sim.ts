@@ -1262,7 +1262,6 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
         sprintAvgW: results.length ? Math.round(results.reduce((a, r) => a + r.avgW, 0) / results.length) : 0,
       };
     },
-    dispose() { ctx.resistance.clear('terrain'); },
   };
   return sim;
 }

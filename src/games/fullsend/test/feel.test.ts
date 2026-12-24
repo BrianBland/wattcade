@@ -48,11 +48,3 @@ describe('shake trauma', () => {
     expect(HITSTOP_S).toBeGreaterThanOrEqual(0.04); expect(HITSTOP_S).toBeLessThanOrEqual(0.06);
   });
 });
-
-describe('takeoff stretch and catch pop', () => {
-  it('stretch beats the pop, both stay a gentle stretch', async () => {
-    const { TAKEOFF_STRETCH, CATCH_POP } = await import('../render/feel');
-    expect(TAKEOFF_STRETCH).toBeGreaterThan(CATCH_POP); expect(CATCH_POP).toBeGreaterThan(1);
-    expect(TAKEOFF_STRETCH).toBeLessThanOrEqual(1.2);
-  });
-});

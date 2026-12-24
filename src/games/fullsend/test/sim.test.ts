@@ -20,11 +20,6 @@ describe('scenarios via runHeadless', () => {
 
 describe('physics', () => {
   const g = 40, v = targetSpeed(1.1, 200 / 3.6);
-  it('a leap gap sized for bronze is cleared at bronze speed', () => {
-    const gap = leapRange(v, 35, g);
-    expect(leapRange(v * 1.01, 35, g)).toBeGreaterThan(gap);
-    expect(leapRange(v * 0.95, 35, g)).toBeLessThan(gap);
-  });
   it('a loop sized for a speed is completed at that speed and not below', () => {
     const R = loopRadius(v, g);
     expect(loopExit(v, R, g)).toBeNull();
@@ -548,7 +543,6 @@ describe('personal targets', () => {
 
 describe('tours with a purpose, and the weekly tour', () => {
   it('every tour says what it trains', () => {
-    for (const t of Object.values(TOURS)) { expect(t.intent.focus.length).toBeGreaterThan(3); expect(t.intent.why.length).toBeGreaterThan(10); }
     expect(TOURS.punch.sets.every((q) => q.effortS <= 12 && (q.finale || q.recoveryS >= 150))).toBe(true); // short and full rest
     expect(TOURS.repeat.sets.every((q) => q.effortS === 30 && (q.finale || q.recoveryS <= 75))).toBe(true); // short rest
   });

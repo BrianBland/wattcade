@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
-# The check before every push to main (npm run check:fast; .githooks/pre-push runs it). About 1-2 minutes:
-# typecheck, Tower Defense assets, build, the cross-game invariants, and only the tests that the changes since
-# <base> can reach (vitest --changed follows imports). CI on main still runs the full suite after the push.
+# The check before every push to main (npm run check:fast; .githooks/pre-push runs it). Usually under a minute:
+# typecheck, build and Tower Defense assets, the cross-game invariants, all side by side, then only the tests that the
+# changes since <base> can reach (vitest --changed follows imports). CI on main still runs the full suite after the push.
 #   scripts/ci/check-fast.sh [base]   (default: where HEAD left origin/main)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 BASE=${1:-$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)}
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
-start=$SECONDS
-step "typecheck"; npm run -s typecheck
-step "generated media"; scripts/ci/check-generated-media.sh
-step "build"; npm run -s build >/dev/null 2>&1 || npm run -s build # quiet unless it fails
-step "Tower Defense assets and built previews"; python3 scripts/td-check-assets.py --build-dir dist >/dev/null
-step "cross-game invariants"; npx vitest run src/games/invariants.test.ts src/games/insets.test.ts
+start=$SECONDS logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+build() { npm run -s build && python3 scripts/td-check-assets.py --build-dir dist; }
+names=() pids=()
+side() { # name, command...: runs in the background, quiet unless it fails
+  local name=$1; shift
+  "$@" >"$logs/${#pids[@]}" 2>&1 &
+  names+=("$name") pids+=($!)
+}
+side "typecheck" npm run -s typecheck
+side "generated media" scripts/ci/check-generated-media.sh
+side "build, Tower Defense assets and built previews" build
+side "cross-game invariants" npx vitest run src/games/invariants.test.ts src/games/insets.test.ts
+failed=0
+for i in "${!pids[@]}"; do
+  if wait "${pids[$i]}"; then step "${names[$i]}: ok"
+  else failed=1; step "${names[$i]}: FAILED"; cat "$logs/$i"; fi
+done
+[ "$failed" = 0 ] || exit 1
+
 step "tests reached from changes since $(git rev-parse --short "$BASE")" # (file filters would narrow --changed, so a run of its own)
 npx vitest run --changed "$BASE"
 printf '\n\033[32mcheck:fast passed in %ss\033[0m\n' "$((SECONDS - start))"

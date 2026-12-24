@@ -23,7 +23,6 @@ export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, t: n
   g.fillStyle = '#333'; g.fillRect(64, 16, 12, 6); g.fillStyle = '#ffe680'; g.fillRect(66, 17, 8, 4);
   const a = Math.sin(t * 0.9) * 0.9;
   g.fillStyle = 'rgba(255,240,170,0.28)'; g.beginPath(); g.moveTo(70, 19); g.lineTo(70 + Math.cos(a) * 200, 19 + Math.sin(a) * 40 - 14); g.lineTo(70 + Math.cos(a) * 200, 19 + Math.sin(a) * 40 + 14); g.closePath(); g.fill();
-  // ship
   const sx = 230 - ((t * 8) % 150);
   g.fillStyle = '#5a3b22'; g.fillRect(sx - 9, 70, 18, 4); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(sx, 56); g.lineTo(sx, 70); g.lineTo(sx + 8, 69); g.closePath(); g.fill();
   g.restore();

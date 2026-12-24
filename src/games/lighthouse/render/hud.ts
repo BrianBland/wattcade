@@ -166,7 +166,6 @@ export class Hud {
       ${s.streak.mult > 1 || s.streak.s > 30 ? `<div class="lh-streak">✨ Steady Light <b>x${s.streak.mult.toFixed(1)}</b>${s.streak.nextS ? ` · next in ${Math.ceil(s.streak.nextS / 60)} min` : ''}</div>` : ''}
       <div class="lh-next">${[nextStorm, nd ? `🗺 ${nd.name}: ${todo.map((g) => `${g.have}/${g.need} ${g.label}`).join(', ')}` : ''].filter(Boolean).join('<br>')}</div>`);
 
-    // ship forecast
     const sailing = s.ships.filter((x) => x.state === 'sailing').sort((a, b) => a.etaS - b.etaS).slice(0, 3);
     const recent = s.ships.filter((x) => x.state !== 'sailing' && x.since < 6).slice(-1);
     let ships = '<h4>Ships</h4>';
@@ -191,7 +190,6 @@ export class Hud {
     this.storm.style.top = `${preLayout.stormTop}px`;
     this.storm.style.maxWidth = `${preLayout.stormMaxW}px`;
 
-    // storm banner
     const stormUi = st.phase === 'storm' ? formatStormHud({ zone: s.zone, requirement: s.requirement, ...st }) : null;
     if (st.phase === 'warning') { this.storm.className = 'lh-panel lh-storm warn'; this.set(this.storm, `⚠️ Storm in ${Math.ceil(st.warnS - st.timeInPhase)}s - build up to power Zone 3+`); }
     else if (stormUi) {
@@ -211,7 +209,6 @@ export class Hud {
     this.coach.style.maxWidth = `${layout.coachMaxW}px`;
     this.build.style.maxHeight = `${layout.buildMaxH}px`;
 
-    // coaching line
     let msg: string, col: string;
     if (stormUi) { msg = stormUi.coachMsg; col = stormUi.coachColor; }
     else if (st.phase === 'warning') { msg = s.zone >= 3 ? 'Good - stay strong for the storm' : 'Storm coming - start building effort'; col = '#ffb347'; }
@@ -232,7 +229,6 @@ export class Hud {
     this.toasts.style.maxWidth = `${toastLayout.toastMaxW}px`;
     this.set(this.toasts, s.toasts.filter((x) => x.age < 5.5).map((x) => `<div class="lh-toast" style="color:${x.color};opacity:${x.age > 4.5 ? Math.max(0, 5.5 - x.age) : 1}">${x.text}</div>`).join(''));
 
-    // build panel / buttons / log
     if (s.mode === 'build' && s.tab === 'decor') {
       const tabs = `<div class="lh-tabs"><div class="lh-tab" data-act="tab:build">🔨 Build</div><div class="lh-tab on">🎀 Decorate</div></div>`;
       const { start, count: WIN } = rowWindow(s.decorOptions.length, decIdx, layout.buildMaxH);

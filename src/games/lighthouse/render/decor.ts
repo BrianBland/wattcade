@@ -65,7 +65,6 @@ export class Decor {
     mergeStatic(this.stat, (o) => this.flags.includes(o as THREE.Mesh));
   }
 
-  // ---------- pieces ----------
   private bunting(level: number) {
     const edges = this.life.edgeList.filter((e) => {
       if (level >= 3) return true;

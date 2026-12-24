@@ -535,7 +535,6 @@ export class LighthouseRenderer implements GameRenderer {
     fog.color.copy(sky.horizon);
     fog.density = fogDensityForCamera(s.fog, storm, this.camera.position.distanceTo(this.camTgt));
 
-    // light
     const sunUp = sky.sunI > 0.02;
     this.sun.color.copy(sunUp ? sky.sunColor : new THREE.Color(0x8fa8ff));
     this.sun.intensity = sunUp ? 2.7 * sky.sunI : 0.5 * sky.night;
@@ -555,7 +554,6 @@ export class LighthouseRenderer implements GameRenderer {
     WIN.color.setRGB(0.16 + 0.84 * night, 0.23 + 0.55 * night, 0.29 + 0.1 * night);
     LAMP.color.setRGB(0.5 + 0.5 * night, 0.45 + 0.45 * night, 0.3 + 0.3 * night);
 
-    // town
     this.syncTown(s);
     const smoke = this.updateBuildings(s, dt, night, storm);
     this.updateCursor(s);

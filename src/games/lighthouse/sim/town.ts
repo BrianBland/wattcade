@@ -33,7 +33,6 @@ export function upgradeCost(b: BuildingType, level: number) {
 /** Growth (0..1) the surroundings need before upgrading from `level`. */
 export const upgradeGrow = (level: number) => (level === 1 ? 0.5 : 1);
 
-// ---------- neighbours ----------
 export const NEAR = 8.5;
 const NEIGHBOURS = PLOTS.map((p, plot) => PLOTS.map((_, i) => i).filter((i) => i !== plot && Math.hypot(PLOTS[i].x - p.x, PLOTS[i].z - p.z) <= NEAR));
 export const neighbours = (plot: number): readonly number[] => NEIGHBOURS[plot];
@@ -74,7 +73,6 @@ export function preview(town: Town, b: BuildingType, plot: number): { links: num
   }
 }
 
-// ---------- districts ----------
 export interface DistrictDef { id: DistrictId; name: string; need: { buildings?: number; ships?: number; storms?: number } }
 export const DISTRICTS: DistrictDef[] = [
   { id: 'harbour', name: 'The Harbour', need: {} },
@@ -87,7 +85,6 @@ export interface Progress { buildings: number; ships: number; storms: number }
 export const districtOpen = (d: DistrictDef, p: Progress) =>
   p.buildings >= (d.need.buildings ?? 0) && p.ships >= (d.need.ships ?? 0) && p.storms >= (d.need.storms ?? 0);
 
-// ---------- lighthouse lens ----------
 export const LENS = [
   { name: 'Oil Lamp', cost: { coin: 0, timber: 0 }, needs: 'harbour' as DistrictId },
   { name: 'Fresnel Lens', cost: { coin: 150, timber: 40 }, needs: 'hillside' as DistrictId },

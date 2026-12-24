@@ -79,7 +79,6 @@ export class Sky {
       this.group.add(s);
       this.banks.push({ s, x0: -120 + r() * 240, z: -30 + r() * 95, sp: 0.6 + r() * 1.2 });
     }
-    // rain
     const N = 1600; this.rainPos = new Float32Array(N * 6);
     for (let i = 0; i < N; i++) { const x = r() * 160 - 80, y = r() * 60, z = r() * 120 - 40; this.rainPos.set([x, y, z, x - 0.3, y - 1.6, z], i * 6); }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
@@ -125,7 +124,6 @@ export class Sky {
     top.lerp(P.stormTop, overcast * 0.6); hor.lerp(snowy > shower ? P.snowHor : P.stormHor, overcast * 0.7);
     if (sunny > 0) top.lerp(P.sunnyTop, sunny * 0.35 * (1 - o.night));
     hor.lerp(tmpC.copy(P.fog).multiplyScalar(1 - o.night * 0.75), s.fog * 0.6);
-    // lightning flash
     if (s.lightningAge < this.lastLightning) this.strike(s);
     this.lastLightning = s.lightningAge;
     o.flash = s.lightningAge < 0.35 ? (1 - s.lightningAge / 0.35) * (s.lightningAge < 0.08 || (s.lightningAge > 0.14 && s.lightningAge < 0.2) ? 1 : 0.4) : 0;
@@ -154,16 +152,13 @@ export class Sky {
       c.g.visible = sunny > 0.5 && st < 0.2 ? i < 4 : i < 7 || st > 0.2 || i % 2 === 0 || overcast + windy > 0.3;
       c.g.scale.setScalar(1 + st * 0.6);
     }
-    // fog banks
     for (const b of this.banks) {
       const x = ((b.x0 + s.t * b.sp + 150) % 300 + 300) % 300 - 150;
       b.s.position.set(x, 2 + s.fog * 4, b.z);
       const m = b.s.material as THREE.SpriteMaterial;
       m.opacity = Math.max(0, s.fog - 0.25) * 0.9; m.color.copy(hor).lerp(P.white, 0.25 * (1 - o.night));
     }
-    // rain
     const rainOn = Math.max(0, s.storm - 0.15, shower * 0.3);
-    // snow
     const snowOn = snowy * (1 - st);
     (this.snow.material as THREE.PointsMaterial).opacity = snowOn * 0.9;
     this.snow.visible = snowOn > 0.02;

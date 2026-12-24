@@ -36,7 +36,6 @@ export class IslandMusic {
     const silent = a.ducked || s.paused || this.stillS > 0.6;
     const level = s.storm ? ISLAND_MIX.music.storm : s.festival ? ISLAND_MIX.music.festival : ISLAND_MIX.music.calm;
     this.bus.gain.setTargetAtTime(silent ? 0 : level, now, silent ? 0.25 : 1.5);
-    // layer mix
     const st = s.streakS, calm = !s.storm, f = s.festival && calm, nightK = Math.min(1, s.night * 1.4);
     const mix: Record<Layer, number> = {
       pad: s.storm ? 0.7 : 1,

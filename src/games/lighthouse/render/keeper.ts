@@ -56,14 +56,10 @@ export class Keeper {
     g.scale.setScalar(1.4);
   }
 
-  /** Swing the legs while walking. */
   private stride(t: number, moving: boolean) {
     const s = moving ? Math.sin(t * 8) * 0.5 : 0;
     this.legs[0].rotation.z = s; this.legs[1].rotation.z = -s;
   }
-
-  /** Is the keeper on the gallery (not mid-climb)? */
-  get onGallery() { return this.up && this.climbT < 0; }
 
   update(f: KeeperFrame) {
     const wantUp = f.wantUp || f.storm || f.inZone || f.night > 0.4 || f.festival;

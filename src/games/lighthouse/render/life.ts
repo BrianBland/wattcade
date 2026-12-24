@@ -205,7 +205,6 @@ export class Life {
       d.position.set(x, y + s * 1.75, z); d.scale.set(s * 1.05 * cs, s * 0.95 * cs, s * 1.05 * cs); d.updateMatrix();
       this.crowns.setMatrixAt(nt, d.matrix); this.crowns.setColorAt(nt, this.col.setHex(crown)); nt++;
     };
-    // remove old extras (washing lines etc.)
     for (const c of [...this.extras.children]) this.extras.remove(c);
     this.washing = [];
 
@@ -438,7 +437,6 @@ export class Life {
           continue;
         }
       }
-      // walk
       if (w.route.length) {
         const n = this.nodes[w.route[0]];
         const dx = n.x - w.x, dz = n.z - w.z, d = Math.hypot(dx, dz), step = w.speed * dt * (indoors ? 1.6 : 1);
@@ -452,9 +450,7 @@ export class Life {
       w.g.visible = !w.hidden;
       this.flyKite(w, t, !w.hidden && !indoors && (f.windy ?? 0) > 0.3 && w.seed % 2 === 0);
     }
-    // washing flaps in the wind
     for (let i = 0; i < this.washing.length; i++) this.washing[i].rotation.x = Math.sin(t * 3 + i) * (0.15 + storm * 0.6);
-    // butterflies
     for (const b of this.flies) {
       const vis = night < 0.4 && storm < 0.2 && this.season !== 'winter'; b.g.visible = vis; if (!vis) continue;
       const a = t * 0.6 + b.ph;

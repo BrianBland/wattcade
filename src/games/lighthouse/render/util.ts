@@ -59,7 +59,6 @@ export const stone = (color: number | string) => lam(color, 'stone');
 export const planks = (color: number | string) => lam(color, 'planks');
 export function disposeShared() { for (const m of mats.values()) m.dispose(); mats.clear(); geos.clear(); }
 
-// ---------- smooth primitives ----------
 // Round shapes get enough segments that no facet reads as a large triangle; segment counts scale with size.
 // Shapes with 4 or fewer sides (pyramid roofs, flags, grass blades) are deliberate and kept as given.
 const geos = new Map<string, THREE.BufferGeometry>();
@@ -114,7 +113,6 @@ export const ico = (r: number, _detail?: number) => blob(r);
 /** Weathered rock: a lumpier, slightly flattened blob with smooth normals. */
 export const rock = (seed = 1) => blob(1, 0.28, seed, 3);
 
-/** Mesh helper: geometry + material + position, casting shadows by default. */
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, cast = true): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; return m;
 }

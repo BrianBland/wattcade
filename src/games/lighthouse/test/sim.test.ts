@@ -351,7 +351,6 @@ describe('festivals, visitors, seasons, weather', () => {
 
 describe('beach plots are kept for the docks', () => {
   const beach = PLOTS.map((p, i) => (p.shore ? i : -1)).filter((i) => i >= 0);
-  const inland = PLOTS.map((p, i) => (!p.shore && p.district === 'harbour' ? i : -1)).filter((i) => i >= 0);
 
   it('refuses a home on the last beach plots, but allows one while spares remain', () => {
     const b: Array<string | null> = PLOTS.map(() => null);

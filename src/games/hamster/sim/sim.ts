@@ -613,6 +613,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     ctx.debug('era', era()); ctx.debug('bank', fmtJ(S.bank));
   }
 
+  const hooks = () => ({ storm: !!(strike || golden || rage), golden: !!golden });
   function snapshot(): HamsterSnapshot {
     const b = ctx.bike(), e = era(), tl = tabs();
     // "something affordable here" dots: rebuilding every tab is costly, so refresh twice a second
@@ -636,7 +637,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       cadence: t > 0 ? fastCad : b.raw.cadence, power: b.power3s, zone: b.effortZone, hardZone: hard, unionOn,
       pepUses: S.pepUses, giant: effects.some((x) => x.id === 'mk'), glow: effects.some((x) => x.id === 'stack' || x.id === 'frenzy'),
       vibesOn: [...vibesOn], buySeq, rebirths: S.rebirths, seeds: S.seeds, potentialSeeds: potentialSeeds(), armed: t < armedUntil,
-      hooks: { storm: !!(strike || golden || rage), golden: !!golden },
+      hooks: hooks(),
     };
   }
 
@@ -671,7 +672,7 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   toast(loaded ? `Welcome back. Gerald missed you. (He did not stop running. He was not running.)` : 'Meet Gerald. He runs when you run. Pedal to make electricity.', 'info');
 
   return {
-    update, hud, snapshot, isOver: () => false,
+    update, hud, snapshot, hooks, isOver: () => false,
     receive(a: unknown) {
       const act = a as { type?: string; i?: number };
       if (act && typeof act.type === 'string' && pending.length < 16) pending.push({ type: act.type, i: act.i });

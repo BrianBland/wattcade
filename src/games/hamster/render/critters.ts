@@ -41,7 +41,6 @@ function picket(g: G, px: number, s: number, text: string, time: number) {
   g.fillText(text, 0, 0); g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
 }
 
-// ---------- gerbil ----------
 const GERBIL_HIND: LegSpec = { hind: true, foot: 0.22, h: 0.035, l1: 0.11, l2: 0.11, w: [0.11, 0.065, 0.045], reach: 0.1, stride: 0.12, lift: 0.08 };
 const GERBIL_FORE: LegSpec = { hind: false, foot: 0.075, h: 0.028, l1: 0.075, l2: 0.07, w: [0.06, 0.045, 0.035], reach: 0.04, stride: 0.1, lift: 0.06 };
 export const GERBIL = { light: '#f7e9cc', mid: '#d2a467', dark: '#9b6d3c', line: '#5c3e20', tip: '#4a3220' };
@@ -102,7 +101,6 @@ export function gerbil(g: G, x: number, y: number, s: number, p: number, look: L
   g.restore();
 }
 
-// ---------- guinea pig ----------
 export const GUINEA = { base: '#fbf3e6', shade: '#e4d3bd', ginger: '#dc8b3e', brown: '#4f321d', line: '#3f2715' };
 /** A tailless loaf: tricolour patches, petal ears, almost no visible legs. */
 export function guineaPig(g: G, x: number, y: number, s: number, p: number, look: Look & Gear = {}, time = 0, seed = 0) {
@@ -155,7 +153,6 @@ export function guineaPig(g: G, x: number, y: number, s: number, p: number, look
   g.restore();
 }
 
-// ---------- ferret ----------
 export const FERRET = { cream: '#f6ead3', fawn: '#c9a27a', sable: '#7a5236', dark: '#3a2518', mask: '#4f3424', line: '#24160d' };
 /**
  * A long bounding ferret. `p` drives the arch of the gallop. Feet at (x, y), nose near x + 0.6s, tail to x − 0.75s.

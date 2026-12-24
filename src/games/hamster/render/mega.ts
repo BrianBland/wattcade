@@ -339,7 +339,6 @@ export function magnetCrew(g: G, x0: number, x1: number, y: number, s: number, t
   g.restore();
 }
 
-/** Orange traffic cone. */
 export function cone(g: G, x: number, y: number, s: number) {
   g.fillStyle = '#ff7a2a'; g.beginPath(); g.moveTo(x - s * 0.35, y); g.lineTo(x - s * 0.1, y - s); g.lineTo(x + s * 0.1, y - s); g.lineTo(x + s * 0.35, y); g.closePath(); g.fill();
   g.fillStyle = '#fff'; g.fillRect(x - s * 0.22, y - s * 0.55, s * 0.44, s * 0.14);

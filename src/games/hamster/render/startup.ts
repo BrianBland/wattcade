@@ -26,7 +26,6 @@ export function officeShell(g: G, b: Rect, wallY: number, lit: boolean) {
     for (let i = 0; i < 6; i++) { const sx = x + w * (0.05 + i * 0.18); c.fillStyle = 'rgba(255,255,255,0.035)'; c.beginPath(); c.moveTo(sx, y); c.lineTo(sx + w * 0.06, y); c.lineTo(sx - w * 0.06, wallY); c.lineTo(sx - w * 0.12, wallY); c.closePath(); c.fill(); }
     c.restore();
     // mullions, transom and sill
-    const mg = c.createLinearGradient(0, 0, 10, 0); mg.addColorStop(0, '#0a0c18'); mg.addColorStop(1, '#22263a');
     for (let i = 0; i <= 5; i++) { const mx = x + (i / 5) * w; c.fillStyle = '#0a0c18'; c.fillRect(mx - 5, y, 10, wallY - y); c.fillStyle = 'rgba(160,170,210,0.25)'; c.fillRect(mx - 5, y, 2, wallY - y); }
     c.fillStyle = '#0a0c18'; c.fillRect(x, y + (wallY - y) * 0.42, w, 5);
     c.fillStyle = '#2a2440'; c.fillRect(x, wallY - 6, w, 8);

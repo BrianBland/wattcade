@@ -207,7 +207,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     for (const n of [1, 10, 50]) if (S.pepUses >= n) milestone(`pep${n}`, `${n} peptide${n > 1 ? 's' : ''} administered`);
     for (const n of [1, 5]) if (S.strikes >= n) milestone(`strike${n}`, `${n} strike${n > 1 ? 's' : ''} broken`);
     for (const n of [1, 5]) if (S.trials >= n) milestone(`trial${n}`, `${n} clinical trial${n > 1 ? 's' : ''} survived`);
-    // feature unlocks
     if (S.gens[0] >= 1) unlock('golden', `Golden hamsters now appear. SPRINT (${burstAsk(tun.goldenCatchS())}) to catch them!`);
     if (S.gens[0] >= 5) unlock('spin', 'Gerald signed up for spin classes. Hit the cadence when the instructor shouts.');
     if (S.life >= 3000) unlock('upgrades', 'Upgrades tab unlocked.');
@@ -381,7 +380,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
 
   // ---------- events ----------
   function updateEvents(dt: Seconds, zone: number, cadence: number, ftpFraction: number) {
-    // golden hamster
     if (unlocks.has('golden')) {
       if (!golden && t >= nextGolden && !strike && !trial && !rage && !spin) { golden = { until: t + tun.goldenStayS(), progress: 0, x: ctx.rng() }; toast(`🌟 A GOLDEN HAMSTER appeared! Sprint (${burstAsk(tun.goldenCatchS())}) to catch it!`, 'event'); cue('chime'); }
       if (golden) {
@@ -390,7 +388,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
         else if (t >= golden.until) { golden = null; toast('The golden hamster got away. It will be back.', 'info'); nextGolden = t + randIn(tun.goldenMinS(), tun.goldenMaxS()) * (has('seedsub') ? 0.7 : 1); }
       }
     }
-    // strike
     if (!strike && t >= nextStrike && !trial) { strike = { phase: 'warn', until: t + 20, progress: 0 }; golden = null; spin = null; toast('📢 Union meeting in progress... the hamsters are about to STRIKE!', 'bad'); cue('bossStart'); setNews('BREAKING: Hamster union votes to strike. Demands "more seeds, fewer wheels".'); }
     if (strike) {
       if (strike.phase === 'warn' && t >= strike.until) {
@@ -404,7 +401,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
         } else if (t >= strike.until) endStrike(false);
       }
     }
-    // clinical trial
     if (!trial && t >= nextTrial && !strike) { trial = { phase: 'offer', until: t + 30, ok: 0, total: 0 }; toast('💉 A pharma rep offers a CLINICAL TRIAL. Press Z to accept (ERG block).', 'event'); cue('chime'); }
     if (trial) {
       if (trial.phase === 'offer') {
@@ -446,7 +442,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
         }
       }
     }
-    // roid rage
     if (rage) {
       if (bursting(tun.rageNeedS(), zone, ftpFraction)) rage.progress += dt;
       if (rage.progress >= tun.rageNeedS()) { rage = null; toast('😌 Gerald calmed down. You out-pedaled a hamster on tren.', 'event'); cue('reward'); }
@@ -481,7 +476,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
     else { const p = pickFreePeptide(); if (p) { toast(`🌟 The golden hamster dropped a vial: ${p.name}!`, 'event'); inject(p, true); } else addEffect('frenzy', 'HAMSTER FRENZY ×7', 'all', 7, 60); }
   }
 
-  // ---------- monotony ----------
   function updateMono(dt: Seconds, zone: number, hard: number, cadence: number) {
     cadEma = damp(cadEma, cadence, 1 / 20, dt);
     const cap = monoCap();
@@ -501,17 +495,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   }
 
   // ---------- autobuy / autopilot ----------
-  function bestGen(budget: number): number {
-    const e = econ(); let best = -1, bestV = 0;
-    for (let i = 0; i < GENS.length; i++) {
-      if (!revealed(i)) break;
-      const c = genCost(e, i, S.gens[i], 1, discount());
-      if (c > budget) continue;
-      const v = genOut(e, i) * genMult(i) / c;
-      if (v > bestV) { bestV = v; best = i; }
-    }
-    return best;
-  }
   function autoBuy() {
     if (has('hr')) for (const it of upgradeItems()) if (!it.key.startsWith('sp:') && it.cost <= S.bank * 0.25) buy(it.key);
   }
@@ -551,7 +534,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
       else if (a.type === 'row' && a.i != null) { const l = items(tab); if (a.i === row) tryBuy(l, row, 1); else if (a.i < l.length) { row = a.i; cue('select'); } }
       else if (a.type === 'latest' && tab === 'gens') { row = Math.max(0, items('gens').filter(it => !it.locked).length - 1); cue('select'); }
       else if (a.type === 'accept') acceptTrial();
-      else if (a.type === 'inject') quickInject();
     }
   }
   function setTab(tb: TabId) {
@@ -577,7 +559,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
   }
   function persistSoon() { saveAt = Math.min(saveAt, t + 3); }
 
-  // ---------- main update ----------
   function update(dt: Seconds) {
     t += dt;
     const b = ctx.bike();
@@ -667,8 +648,6 @@ export function createHamsterSim(ctx: GameContext, opts: HamsterOpts = {}): Game
 
   checkMilestones();
   setTab('gens');
-  if (S.maxEra >= 2 || unlocks.has('strikes')) nextStrike = randIn(300, 600);
-  if (unlocks.has('trials')) nextTrial = randIn(400, 800);
   toast(loaded ? `Welcome back. Gerald missed you. (He did not stop running. He was not running.)` : 'Meet Gerald. He runs when you run. Pedal to make electricity.', 'info');
 
   return {

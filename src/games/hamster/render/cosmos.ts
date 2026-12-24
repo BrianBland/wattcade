@@ -5,7 +5,6 @@ import { blit, haze, layer, starfield, type Rect } from './backdrop';
 type G = CanvasRenderingContext2D;
 type V3 = [number, number, number];
 
-// ---------- backdrop ----------
 /** Starfield, a Milky Way band and tinted nebulae; cached per era. */
 export function deepSpace(g: G, b: Rect, seed: number, tint: string, tint2: string) {
   layer(g, b, `space-${seed}`, (c) => {

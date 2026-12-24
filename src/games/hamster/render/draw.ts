@@ -23,7 +23,6 @@ export function glow(g: G, x: number, y: number, r: number, color: string, a = 0
   g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
 }
 
-// ---------- hamster ----------
 export interface Fur { light: string; mid: string; dark: string; line: string }
 export const FURS: Record<string, Fur> = {
   gerald: { light: '#ffd9a0', mid: '#eaa257', dark: '#b8672a', line: '#7a3e14' },
@@ -251,7 +250,6 @@ export function hamster(g: G, x: number, y: number, s: number, p: number, look: 
   g.restore();
 }
 
-// ---------- wheel ----------
 export interface WheelStyle { rim: string; rimDark: string; glow?: string; motionDirection?: number }
 export const STEEL: WheelStyle = { rim: '#e8eef8', rimDark: '#7a849c' };
 /** The back half of a hamster wheel (drawn behind the runner). Depth is faked by offsetting the back rim. */

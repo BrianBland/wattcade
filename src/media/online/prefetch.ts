@@ -80,7 +80,6 @@ export class PreviewPrefetch {
     if (!this.running) return null;
     return { readyS: this.previews.get(this.running.id)?.coveredS ?? 0, targetS: this.running.endS };
   }
-  get active(): string | null { return this.running?.id ?? null; }
 
   /** The current queue (in order). Only streamed songs (with sourceUrl) are prefetched; removed songs are dropped from memory. */
   setQueue(queue: readonly SongMeta[]) {

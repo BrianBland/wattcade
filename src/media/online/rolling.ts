@@ -234,7 +234,6 @@ export class RollingQueue implements RangeSource {
     const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items), coverage: this.coverage() }, h);
     const from = Math.max(changedFromS, next.frozenUntilS ?? 0);
     const updateFromS = Math.min(prev.updateFromS ?? Infinity, from);
-    for (const k of Object.keys(prev) as Array<keyof MediaTimeline>) if (!(k in next)) delete prev[k];
     Object.assign(prev, next, { revision, updateFromS });
   }
   private coverage(): MediaCoverage[] {

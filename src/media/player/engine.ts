@@ -99,7 +99,6 @@ export class MixEngine {
   private buffers = new Map<number, AudioBuffer>();
   private loading = new Map<number, Promise<void>>();
   private timer: ReturnType<typeof setInterval> | null = null;
-  private endedCbs = new Set<() => void>();
   private epoch = 0; // bumps on pause/seek/stop so a pending start is abandoned
   private gen = 0;   // bumps when the plan changes so stale decodes are dropped
   lastError = '';
@@ -133,7 +132,6 @@ export class MixEngine {
   }
   getState(): EngineState { return this.state; }
   playing(): boolean { return this.state === 'playing' && this.ctx.state === 'running'; }
-  onEnded(cb: () => void): () => void { this.endedCbs.add(cb); return () => { this.endedCbs.delete(cb); }; }
   setVolume(v: number): void { const g = this.master.gain; g.cancelScheduledValues(0); g.setTargetAtTime(Math.max(0, Math.min(1, v)), this.ctx.currentTime, 0.05); }
 
   /** Underpowered riding gently muffles music, without hard gain modulation or bit crushing. `bands` (0..1 each) fades
@@ -297,6 +295,5 @@ export class MixEngine {
     for (const d of this.decks) d.stop();
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     this.anchorP = this.plan?.durationS ?? 0; this.state = 'ended'; this.buffers.clear();
-    for (const cb of [...this.endedCbs]) cb();
   }
 }

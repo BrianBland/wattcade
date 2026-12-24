@@ -57,6 +57,21 @@ describe('MediaLibrary', () => {
     expect((await lib.get('local:abc'))?.status).toBe('ready');
   });
 
+  it('analyses songs again whose stored analysis is from an older version, and leaves current ones alone', async () => {
+    const storage = new MemoryStorage(), analysed: Blob[] = [];
+    const lib = new MediaLibrary({ storage, analyze: async (b, p) => { analysed.push(b); return fakeAnalyzer(b, p); } });
+    const [old, current] = await lib.importFiles([file('old.mp3', [1]), file('current.mp3', [2])]);
+    await lib.idle();
+    await storage.putAnalysis(old.id, { ...(await storage.getAnalysis(old.id))!, v: 1 });
+    analysed.length = 0;
+    expect(await lib.mixItem(old.id)).toBeUndefined();
+    await lib.resume(); await lib.idle();
+    expect(analysed).toHaveLength(1);
+    expect((await lib.get(old.id))?.status).toBe('ready');
+    expect((await lib.mixItem(old.id))?.analysis.beats.length).toBeGreaterThan(0);
+    expect(await lib.mixItem(current.id)).toBeDefined();
+  });
+
   it('has a ready demo set with exact analyses and playable audio', async () => {
     const lib = new MediaLibrary({ storage: new MemoryStorage(), analyze: fakeAnalyzer, renderSynth: async () => new Blob([encodeWav(new Float32Array(10), 8000) as BlobPart], { type: 'audio/wav' }) });
     const demos = lib.demoSongs();

@@ -81,9 +81,14 @@ export class MediaLibrary {
   subscribe(cb: () => void): () => void { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; }
   private changed() { for (const l of [...this.listeners]) l(); }
 
-  /** Re-queue anything that was mid-analysis when the app closed. Call once at startup. */
+  /** Re-queue anything that was mid-analysis when the app closed, or was analysed before ANALYSIS_VERSION changed. Call once at startup. */
   async resume(): Promise<void> {
-    for (const m of await this.o.storage.listMeta()) if (m.status === 'pending' || m.status === 'analyzing') this.enqueue(m.id);
+    for (const m of await this.o.storage.listMeta()) {
+      const stale = m.status === 'ready' && !isOnline(m.id) && !await this.analysis(m.id);
+      if (stale) await this.o.storage.putMeta({ ...m, status: 'pending' }); // not playable until its turn comes
+      if (stale || m.status === 'pending' || m.status === 'analyzing') this.enqueue(m.id);
+    }
+    this.changed();
   }
 
   demoSongs(): SongMeta[] { return this.demos.map((d) => ({ ...d })); }

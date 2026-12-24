@@ -334,6 +334,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
   }
   let campaign = { drops: totalDrops(prevSave.levels), cleared: levelsCleared(prevSave.levels) };
 
+  const hooks = (): WatershedSnapshot['hooks'] => ({ cadence: salmon.active && salmon.needLeap ? 102 : bandMid(planAt(t, scale, plan).block) });
   const sim = {
     update(dt: Seconds) {
       if (menu) {
@@ -618,6 +619,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         controls,
       };
     },
+    hooks,
     snapshot(): WatershedSnapshot {
       const at = planAt(t, scale, plan);
       return {
@@ -651,7 +653,7 @@ export function createWatershedSim(ctx: GameContext, opts: WatershedOpts = {}): 
         level: levelRun && !menu ? levelRun.view(metrics()) : null,
         salmon: salmon.active ? salmonView() : null,
         cues,
-        hooks: { cadence: salmon.active && salmon.needLeap ? 102 : bandMid(at.block) },
+        hooks: hooks(),
         look,
         current: at.block.phase === 'river' && !salmon.active && !menu ? { x: cur.x, y: cur.y, steering: cur.idle < 4, head: cur.head } : null,
       };

@@ -24,7 +24,6 @@ const summaryDisplay: SummaryDisplay = {
   surgeKos: { label: 'Surge runners' },
   kos: { label: 'KOs' },
   bestCombo: { label: 'Best combo' },
-  ratings: { hidden: true },
   actsSCount: { hidden: true },
   bossesBeatenCount: { hidden: true },
   speciesCount: { hidden: true },

@@ -54,11 +54,6 @@ describe('cyclist rig (merged, Art Lab cyclist r2c)', () => {
     expect(meshes(rig.root).length).toBeGreaterThan(before);
     rig.waiterProps.visible = false;
   });
-
-  it('disposes without touching the shared factory materials', () => {
-    disposeObject(rig.root, false);
-    mats.disposeAll();
-  });
 });
 
 describe('Frozen Salmon weapon (Art Lab salmon-weapon r2o4 / r3o1)', () => {

@@ -193,7 +193,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     calTauS: ctx.tuning.num('calTauS', DEFAULT_CALIB.tauS, 5, 45, 1, 'Seconds to learn trainer resistance calibration'),
     shakeScale: ctx.tuning.num('shakeScale', 1.0, 0, 1.5, 0.1, 'Camera shake scale (0 for reduced motion comfort)'),
     spinUpGraceS: ctx.tuning.num('spinUpGraceS', 3.5, 0, 8, 0.5, 'Seconds at wave start to spin up/down before penalties apply'),
-    loadingBreakS: ctx.tuning.num('loadingBreakS', 900, 60, 1800, 60, 'Active seconds between 4th-wall LOADING MORE GAME intermissions'),
     surgeRpmDelta: ctx.tuning.num('surgeRpmDelta', 12, 6, 24, 1, 'RPM above cue needed to whip weapon into the outer golden surge ring'),
     surgeFtpMult: ctx.tuning.num('surgeFtpMult', 1.22, 1.1, 1.5, 0.02, 'Target FTP multiplier needed to whip weapon into the outer golden surge ring'),
     streakGoldInterval: ctx.tuning.num('streakGoldInterval', 6, 3, 12, 1, 'Clean streak cuts or bites required to earn a golden streak target'),
@@ -323,8 +322,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   // take them back out of the baseline so the resumed sim doesn't add them twice.
   const baseTotalKos = Math.max(0, (saved.totalKos ?? 0) - (resume?.totalKos ?? 0));
   const baseBossesDefeated = Math.max(0, (saved.bossesDefeated ?? 0) - (resume?.bossesDefeated ?? 0));
-  let hype = resume?.hype ?? 45;
-  let ratingsPct = resume?.ratingsPct ?? 72;
 
   let phase: ShowPhase = 'intro';
   let phaseT = 0;
@@ -353,7 +350,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let pendingWave: { pairing: WavePairing; durationS: number; episodeNumber: number } | null = null;
   let transitionSwapped = true;
   let announcedThisWave = false;
-  let sinceLoadingBreakS = resume?.sinceLoadingBreakS ?? 0;
 
   let currentLevelPct = 14;
   let targetLevelPct = 14;
@@ -365,7 +361,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let weaponAngle = 0;
   let weaponRecoil = 0;
   let weaponHeat = 0;
-  let weaponDropY = 0;
   let weaponVisible = false;
   let riderDropY = 14;
   let riderLanded = false;
@@ -385,14 +380,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let beltOffset = 0;
   let beltSpeed = 0;
   let conveyorCuts = 0;
-  let conveyorCutProgress = 0;
   let conveyorJamPct = 0;
   let jawOpen = 0.25;
   let jawSnapTimer = 0;
   let jawChatter = false;
   let winchProgress = 0.12;
   let winchTension = 0;
-  let winchCatchIdx = 0;
   let loadingPct = 0;
   let loadingStatus: string = LOADING_QUIPS[0];
   let loadingStalled = false;
@@ -403,10 +396,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
   let rivalGuard = 1;
   let rivalSpawnCd = 0;
   let rivalSpawnCount = 0;
-  let rivalBlocks = 0;
   let factoryWordCd = 0;
-  let laneJams = 0;
-  let laneClashWins = 0;
   let laneFront = 0;
   // Rope tug-of-war state (see updateRopeTug).
   let tugPos = 0;
@@ -929,7 +919,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         r: def.radius,
         hp: def.hp,
         maxHp: def.hp,
-        facing: 0,
         wobble: ctx.rng() * TWO_PI,
         state: 'approach',
         deathMode: def.deathMode,
@@ -973,7 +962,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         r: def.radius,
         hp: 1,
         maxHp: 1,
-        facing: 0,
         wobble: ctx.rng() * TWO_PI,
         state: 'approach',
         deathMode: 'pop',
@@ -1051,7 +1039,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       r: 1.15,
       hp: 1,
       maxHp: 1,
-      facing: 0,
       wobble: ctx.rng() * TWO_PI,
       state: 'approach',
       deathMode: 'launch',
@@ -1106,14 +1093,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     waveKos = 0;
     waveBonks = 0;
     conveyorCuts = 0;
-    conveyorCutProgress = 0;
     conveyorJamPct = 0;
     jawOpen = 0.25;
     jawSnapTimer = 0;
     jawChatter = false;
     winchProgress = 0.14;
     winchTension = 0;
-    winchCatchIdx = 0;
     loadingPct = 0;
     loadingStatus = LOADING_QUIPS[0];
     loadingStalled = false;
@@ -1124,10 +1109,7 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     rivalGuard = 1;
     rivalSpawnCd = 1.2;
     rivalSpawnCount = 0;
-    rivalBlocks = 0;
     factoryWordCd = 0;
-    laneJams = 0;
-    laneClashWins = 0;
     laneFront = 0;
     tugPos = 0;
     tugVel = 0;
@@ -1197,7 +1179,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     mess = [];
     clusters.clear();
     lastRankStamp = undefined;
-    weaponDropY = 0;
     weaponVisible = false;
     riderDropY = 14;
     riderLanded = false;
@@ -1331,7 +1312,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       r: isBoss ? def.radius : isBossMinion ? 0.56 : isGolden ? def.radius * 1.18 : def.radius,
       hp,
       maxHp: hp,
-      facing: angle + Math.PI,
       wobble: ctx.rng() * TWO_PI,
       state: 'approach',
       deathMode: isBossMinion ? 'launch' : def.deathMode,
@@ -1486,7 +1466,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         r: def.radius,
         hp: def.hp,
         maxHp: def.hp,
-        facing: 0,
         wobble: ctx.rng() * TWO_PI,
         state: 'approach',
         deathMode: def.deathMode,
@@ -1545,7 +1524,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
 
     // Rider sits directly on the conveyor path at x = +2.65; giant front-wheel tool sits at x = +0.55!
     const bladeX = -0.35;
-    let activeCutProgress = 0;
     let itemPressing = false;
 
     for (let i = 0; i < approaching.length; i++) {
@@ -1612,8 +1590,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             landSquashVel = -2.4;
             faceSplatterKind = splatterKind;
             faceSplatterS = Math.max(faceSplatterS, 2.8);
-            hype = Math.max(10, hype - 10);
-            ratingsPct = Math.max(52, ratingsPct - 3);
             cameraShake = Math.max(cameraShake, 0.42);
 
             // Stack explodes straight into the cyclist's face with scattering debris!
@@ -1651,7 +1627,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (cutPower > 0.001) {
           e.hp -= cutPower;
           e.hitFlash = 0.7;
-          activeCutProgress = Math.max(0, Math.min(1, 1 - e.hp / Math.max(0.1, e.maxHp)));
 
           sawdustEmitAccum += dt * (8 + cadence * 0.16);
           if (sawdustEmitAccum >= 1) {
@@ -1681,8 +1656,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             if (combo > bestCombo) bestCombo = combo;
             const mult = 1 + Math.min(3, Math.floor(combo / 8) * 0.5);
             score += Math.round((isMega ? 360 : e.isGolden ? 180 : 60) * mult);
-            hype = Math.min(100, hype + (isMega ? 16 : e.isGolden ? 9 : 4.5));
-            ratingsPct = Math.min(100, ratingsPct + (isMega ? 2.5 : 0.8));
             happyS = Math.max(happyS, isMega ? 0.95 : e.isGolden ? 0.75 : 0.4);
             cameraShake = Math.max(cameraShake, isMega ? 0.44 : e.isGolden ? 0.28 : 0.16);
             if (isMega) {
@@ -1743,7 +1716,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       conveyorJamPct = Math.max(0, conveyorJamPct - dt * 1.8);
       facePeltAccum = Math.max(0, facePeltAccum - dt * 1.0);
     }
-    conveyorCutProgress = activeCutProgress;
   }
 
   /**
@@ -1826,7 +1798,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         r: def.radius,
         hp: 1,
         maxHp: 1,
-        facing: 0,
         wobble: ctx.rng() * TWO_PI,
         state: 'approach',
         deathMode: 'pop',
@@ -1902,7 +1873,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         landSquashVel = -1.8;
         faceSplatterKind = 'water';
         faceSplatterS = Math.max(faceSplatterS, 2.0);
-        hype = Math.max(10, hype - 8);
         cameraShake = Math.max(cameraShake, 0.28);
         spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 8, 'water_drop', ['#7ceeff', '#ffffff'], 5.2, 1.1);
         spawnDebrisBurst(-0.35, 1.55, CONVEYOR_Z, 5, 'star', ['#ffd836', '#ffffff'], 4.8, 0.9);
@@ -1928,8 +1898,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (combo > bestCombo) bestCombo = combo;
         const mult = (inFrenzy ? 1.5 : 1) * (1 + Math.min(3, Math.floor(combo / 8) * 0.5));
         score += Math.round((e.isGolden ? 200 : 65) * mult);
-        hype = Math.min(100, hype + (e.isGolden ? 10 : 4.5));
-        ratingsPct = Math.min(100, ratingsPct + 0.8);
         happyS = Math.max(happyS, e.isGolden ? 0.8 : 0.45);
         cameraShake = Math.max(cameraShake, e.isGolden ? 0.3 : 0.18);
         if (e.isGolden) cameraZoomPunch = Math.max(cameraZoomPunch, 0.58);
@@ -1982,7 +1950,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         landSquashVel = -2.0;
         faceSplatterKind = 'water';
         faceSplatterS = Math.max(faceSplatterS, 2.4);
-        hype = Math.max(10, hype - 10);
         cameraShake = Math.max(cameraShake, 0.35);
         spawnDebrisBurst(2.4, 1.9, CONVEYOR_Z, 12, 'water_drop', ['#7ceeff', '#ffffff'], 5.5, 1.15);
         spawnImpact(2.55, 2.55, CONVEYOR_Z, 'crash', '#ff3b5c', { word: 'YOWCH!', ringRadius: 1.6, size: 0.95 });
@@ -2056,15 +2023,12 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       ctx.emit({ type: 'winch-catch', data: { species: catchDef.id, tier: catchDef.tier, wave: waveNumber, first: isNewSpecies } });
       conveyorCuts++;
       checkLinearRecordMilestone(-0.4, 2.0, CONVEYOR_Z);
-      winchCatchIdx++;
       waveKos++;
       totalKos++;
       combo++;
       if (combo > bestCombo) bestCombo = combo;
       score += isRare ? 900 : isUncommon ? 520 : 320;
       if (isNewSpecies) score += 150;
-      hype = Math.min(100, hype + (isRare ? 24 : isUncommon ? 18 : 14));
-      ratingsPct = Math.min(100, ratingsPct + (isRare ? 5.0 : 3.0));
       happyS = Math.max(happyS, isRare ? 1.2 : 0.95);
       cameraShake = Math.max(cameraShake, isRare ? 0.56 : 0.44);
       cameraZoomPunch = Math.max(cameraZoomPunch, isRare ? 0.95 : 0.78);
@@ -2082,7 +2046,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCue('announce', { text: 'LEGENDARY SUB!!', intensity: 1 });
       }
 
-      // Fling the landed catch triumphantly over the dock!
       catchItem.state = 'knocked';
       catchItem.knockLife = 0;
       catchItem.vx = 7.2;
@@ -2255,8 +2218,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       combo++;
       if (combo > bestCombo) bestCombo = combo;
       score += 80;
-      hype = Math.min(100, hype + 4);
-      ratingsPct = Math.min(100, ratingsPct + 0.8);
       spawnImpact(-2.2, 2.5, CONVEYOR_Z, isLaundry ? 'splash' : 'sparkle', accentCol, {
         word: `${nextBucket * 10}%`,
         accent: '#ffd836',
@@ -2270,8 +2231,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       waveKos += 5;
       totalKos += 5;
       score += 600;
-      hype = Math.min(100, hype + 18);
-      ratingsPct = Math.min(100, ratingsPct + 4);
       cameraShake = Math.max(cameraShake, 0.32);
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.68);
       triggerImpactFrame(0.055, accentCol);
@@ -2304,7 +2263,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       r: def.radius * (isMega ? 1.25 : 0.9),
       hp,
       maxHp: hp,
-      facing: 0,
       wobble: ctx.rng() * TWO_PI,
       state: 'approach',
       deathMode: def.deathMode,
@@ -2453,8 +2411,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (rivalGuard <= 0) {
           rivalBonkedS = 3;
           score += 600;
-          hype = Math.min(100, hype + 18);
-          ratingsPct = Math.min(100, ratingsPct + 4);
           happyS = Math.max(happyS, 1);
           cameraShake = Math.max(cameraShake, 0.55);
           cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
@@ -2504,7 +2460,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (e.x <= FACTORY_PRESS_X + 0.4) {
           knockFactoryUnit(e, 1);
           factoryCharge = Math.max(0, factoryCharge - 0.35);
-          laneJams++;
           combo = 0;
           cameraShake = Math.max(cameraShake, 0.22);
           if (factoryWordCd <= 0) {
@@ -2531,7 +2486,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           spawnDebrisBurst(mx, 1.0, e.z, 4, 'feather', ['#ffffff', '#ffe02e', '#ff3b5c'], 4.2, 0.8);
           if (o.hp <= 0) {
             knockFactoryUnit(o, 1);
-            laneClashWins++;
             score += 40;
           } else {
             o.x += 0.4;
@@ -2562,7 +2516,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           e.hitFlash = 1;
           if (e.hp <= 0) {
             knockFactoryUnit(e, -1);
-            rivalBlocks++;
             if (factoryWordCd <= 0) {
               factoryWordCd = 0.6;
               spawnImpact(e.x, 1.35, e.z, isHeavy ? 'slash' : 'slap', '#ff3b5c', { word: 'BLOCKED!', accent: '#ffffff', ringRadius: 1.5, size: 0.9 });
@@ -2590,8 +2543,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (combo > bestCombo) bestCombo = combo;
         const stunned = rivalBonkedS > 0;
         score += (e.isGolden ? 420 : 240) + (stunned ? 120 : 0);
-        hype = Math.min(100, hype + 8);
-        ratingsPct = Math.min(100, ratingsPct + 1.6);
         happyS = Math.max(happyS, 0.6);
         if (!stunned) {
           const dmg = isLaneWar
@@ -2630,8 +2581,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         if (!stunned && rivalGuard <= 0) {
           rivalBonkedS = isLaneWar ? 3 : tun.factoryGuardBreakS();
           score += 600;
-          hype = Math.min(100, hype + 18);
-          ratingsPct = Math.min(100, ratingsPct + 4);
           happyS = Math.max(happyS, 1);
           cameraShake = Math.max(cameraShake, 0.55);
           cameraZoomPunch = Math.max(cameraZoomPunch, 0.9);
@@ -2678,7 +2627,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       r: 0.55 * scale,
       hp: 1,
       maxHp: 1,
-      facing: Math.PI,
       wobble: ctx.rng() * TWO_PI,
       state: 'approach',
       deathMode: 'launch',
@@ -2777,7 +2725,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       r: isEspresso ? 0.92 : 1.05,
       hp: 1,
       maxHp: 1,
-      facing: 0,
       wobble: 0,
       state: 'approach',
       deathMode: 'launch',
@@ -2893,8 +2840,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         combo++;
         if (combo > bestCombo) bestCombo = combo;
         score += 240 + balanceStack * 40;
-        hype = Math.min(100, hype + 10);
-        ratingsPct = Math.min(100, ratingsPct + 2.2);
         happyS = Math.max(happyS, 0.85);
         cameraZoomPunch = Math.max(cameraZoomPunch, 0.38);
         spawnDebrisBurst(0, 3.3, CONVEYOR_Z, 10, 'star', ['#ffd836', '#ffffff', '#ff4da6'], 5.8, 1.1);
@@ -2980,8 +2925,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         combo++;
         if (combo > bestCombo) bestCombo = combo;
         score += midRushRemainingS > 0 ? 640 : 420;
-        hype = Math.min(100, hype + 18);
-        ratingsPct = Math.min(100, ratingsPct + 3.5);
         happyS = Math.max(happyS, 0.95);
         cameraShake = Math.max(cameraShake, 0.52);
         cameraZoomPunch = Math.max(cameraZoomPunch, 0.85);
@@ -3024,7 +2967,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCue('hit', { hitStyle: 'reel', combo, rpm: Math.round(spinSpeedRpm) });
       }
       if (launchCharge >= 1) {
-        // AUTO-FIRE!!
         launchFlight = 0.02;
         cameraShake = Math.max(cameraShake, 0.22);
         spawnImpact(-1.8, 2.1, CONVEYOR_Z, 'wind', '#00f0ff', {
@@ -3036,7 +2978,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         pushCue('hit', { hitStyle: 'twang', combo, rpm: Math.round(spinSpeedRpm) });
       }
     } else {
-      // Elastic tension relaxes gently if you coast completely
       launchCharge = Math.max(0, launchCharge - dt * 0.12);
     }
   }
@@ -3173,8 +3114,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       combo++;
       if (combo > bestCombo) bestCombo = combo;
       score += 420 + conveyorCuts * 80;
-      hype = Math.min(100, hype + 16);
-      ratingsPct = Math.min(100, ratingsPct + 3.5);
       happyS = Math.max(happyS, 1.1);
       cameraShake = Math.max(cameraShake, 0.4);
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.7);
@@ -3263,8 +3202,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       combo++;
       if (combo > bestCombo) bestCombo = combo;
       score += 360 + conveyorCuts * 60;
-      hype = Math.min(100, hype + 16);
-      ratingsPct = Math.min(100, ratingsPct + 3.2);
       happyS = Math.max(happyS, 0.9);
       cameraShake = Math.max(cameraShake, 0.38);
       cameraZoomPunch = Math.max(cameraZoomPunch, 0.72);
@@ -3334,8 +3271,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     const mult = 1 + Math.min(3, Math.floor(combo / 10) * 0.5);
     const goldPts = e.orbitLife > 0 ? 350 : e.maxHp > 1 ? 320 : 250;
     score += Math.round((e.isBoss ? 1200 : e.isGolden ? goldPts : 25) * mult);
-    hype = Math.min(100, hype + (e.isBoss ? 25 : e.isGolden ? 12 : 2.8));
-    ratingsPct = Math.min(100, ratingsPct + (e.isBoss ? 8 : e.isGolden ? 2.5 : 0.45));
     happyS = Math.max(happyS, e.isGolden ? 0.9 : 0.5);
 
     const w = currentPairing.weapon;
@@ -3626,12 +3561,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
     }
     const bonus = RANK_BONUS[rank] + (isNewBest ? 200 : 0);
     score += bonus;
-    if (rank === 'S' || rank === 'A') {
-      hype = Math.min(100, hype + 14);
-      ratingsPct = Math.min(100, ratingsPct + 5);
-    } else {
-      ratingsPct = Math.max(55, ratingsPct - 2);
-    }
 
     lastRankStamp = {
       rank,
@@ -3857,13 +3786,11 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       if (u < 0.50) {
         weaponVisible = false;
         riderDropY = 16;
-        weaponDropY = 0;
         landSquash = 1.25;
         landSquashVel = 0;
       } else {
         // Right as the curtains sweep open on the fresh stage, drop the rider + bike + mounted weapon into center!
         weaponVisible = true;
-        weaponDropY = 0;
         const dropU = Math.max(0, Math.min(1, (u - 0.50) / 0.24));
         const prevY = riderDropY;
         const dropRiderX = linearRiderX(currentPairing.mode);
@@ -3892,26 +3819,9 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
 
       if (phaseT >= phaseDuration) {
-        if (!transitionSwapped && pendingWave) {
-          transitionSwapped = true;
-          const nextPick = pendingWave;
-          pendingWave = null;
-          applyWaveState(nextPick);
-        }
-        if (!announcedThisWave) {
-          announcedThisWave = true;
-          pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
-          pushCue('crowd', { crowd: currentPairing.crowdIntro });
-        }
         currentLevelPct = targetLevelPct;
         applyTrainerCommand(currentLevelPct, currentPairing);
         turntableAngle = turntableTarget;
-        curtainClose = 0;
-        propPop = 1;
-        weaponDropY = 0;
-        riderDropY = 0;
-        riderLanded = true;
-        weaponVisible = true;
         phase = 'wave';
         phaseT = 0;
         phaseDuration = waveDuration;
@@ -3920,7 +3830,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       const u = Math.min(1, phaseT / Math.max(0.1, phaseDuration));
       curtainClose = Math.max(0, 1 - u / 0.36);
       propPop = Math.min(1, 0.2 + u * 1.45);
-      weaponDropY = 0;
       if (u < 0.14) {
         weaponVisible = false;
         riderDropY = 14;
@@ -3953,35 +3862,15 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       }
       applyTrainerCommand(currentLevelPct, currentPairing);
       if (phaseT >= phaseDuration) {
-        if (!announcedThisWave) {
-          announcedThisWave = true;
-          pushCue('announce', { text: currentPairing.callout, intensity: currentPairing.enemy.isBoss ? 1 : 0.8 });
-          pushCue('crowd', { crowd: currentPairing.crowdIntro });
-        }
-        weaponDropY = 0;
-        riderDropY = 0;
-        riderLanded = true;
-        weaponVisible = true;
-        curtainClose = 0;
-        propPop = 1;
         phase = 'wave';
         phaseT = 0;
         phaseDuration = waveDuration;
       }
     } else if (phase === 'grade') {
-      weaponVisible = true;
-      riderDropY = 0;
-      weaponDropY = 0;
       if (phaseT >= phaseDuration) {
         startNewWave(false);
       }
     } else if (phase === 'wave') {
-      weaponVisible = true;
-      riderDropY = 0;
-      weaponDropY = 0;
-      if (currentPairing.mode !== 'loading') {
-        sinceLoadingBreakS += dt;
-      }
       if (Math.abs(currentLevelPct - targetLevelPct) > 0.2) {
         currentLevelPct += (targetLevelPct - currentLevelPct) * Math.min(1, dt * 4);
         applyTrainerCommand(currentLevelPct, currentPairing);
@@ -4055,7 +3944,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
                   r: def.radius,
                   hp: 1,
                   maxHp: 1,
-                  facing: 0,
                   wobble: ctx.rng() * TWO_PI,
                   state: 'approach',
                   deathMode: 'pop',
@@ -4113,7 +4001,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               r: def.radius * 1.28,
               hp: def.hp * 2.5,
               maxHp: def.hp * 2.5,
-              facing: 0,
               wobble: 0,
               state: 'approach',
               deathMode: def.deathMode,
@@ -4143,7 +4030,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             // Queue THE BIG ONE!! so the next fresh catch hooked from the deep is a gleaming golden showpiece (no mid-haul morph!)
             pendingBigCatch = true;
           } else if (currentPairing.mode === 'orbit') {
-            // Heavy orbit wave spawns a giant golden armored Mega Target marching straight in!
             const def = currentPairing.enemy;
             const a = wrapAngle(weaponAngle + Math.PI);
             enemies.push({
@@ -4156,7 +4042,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
               r: def.radius * 1.35,
               hp: Math.max(3, def.hp * 2),
               maxHp: Math.max(3, def.hp * 2),
-              facing: a + Math.PI,
               wobble: 0,
               state: 'approach',
               deathMode: def.deathMode,
@@ -4185,7 +4070,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
           }
         }
       } else if (struct === 'gold_rush') {
-        // Classic 6.5-second Golden Surge Target rush!
         if (midRushRemainingS > 0) {
           midRushRemainingS = Math.max(0, midRushRemainingS - dt);
         } else if (!midRushTriggered && waveDuration >= 24 && phaseT >= waveDuration * 0.48) {
@@ -4415,7 +4299,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
             r: 0.72,
             hp: 1,
             maxHp: 1,
-            facing: lobAngle + Math.PI,
             wobble: 0,
             state: 'approach',
             deathMode: 'launch',
@@ -4533,8 +4416,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         bonkedS = 1.4;
         landSquash = 0.68;
         landSquashVel = -2.2;
-        hype = Math.max(10, hype - 12);
-        ratingsPct = Math.max(52, ratingsPct - 3.5);
         cameraShake = Math.max(cameraShake, 0.35);
         spawnImpact(0, 1.8, 0, 'crash', '#ff3b5c', { word: 'OOF!', ringRadius: 1.4, size: 0.9 });
         pushCue('bonk');
@@ -4843,7 +4724,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         telegraph: phase === 'wave' && subPhase === 'telegraph',
         beat: phase === 'wave' && subPhase === 'telegraph' ? countInBeat : 0,
         label: midRushLabel,
-        remainingS: +(subPhase === 'telegraph' ? telegraphRemainingS : midRushRemainingS).toFixed(1),
       },
       weapon: {
         id: w.id,
@@ -4857,8 +4737,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         heat: weaponHeat,
         fever: weaponHeat >= 0.78,
         visible: weaponVisible,
-        dropY: weaponDropY,
-        color: w.color,
         accent: w.accent,
         spinRpm: spinSpeedRpm,
         cueRpm: band.cueRpm,
@@ -4871,7 +4749,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         beltOffset,
         beltSpeed,
         cuts: conveyorCuts,
-        cutProgress: conveyorCutProgress,
         jamPct: +conveyorJamPct.toFixed(3),
         jawOpen: +jawOpen.toFixed(3),
         jawChatter,
@@ -4935,8 +4812,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
         turntableAngle,
         curtainClose,
         propPop,
-        hype,
-        ratingsPct: Math.round(ratingsPct),
         lastSpurt: phase === 'wave' && waveDuration - phaseT <= 8 && currentPairing.weightClass !== 'feather',
         cameraShake: +(cameraShake * tun.shakeScale() * motionScale(ctx.profile)).toFixed(3),
         cameraZoomPunch: +(cameraZoomPunch * Math.min(1, 0.35 + tun.shakeScale() * 0.65) * motionScale(ctx.profile)).toFixed(3),
@@ -4999,8 +4874,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       sRanks,
       bossesDefeated,
       bestCombo,
-      hype,
-      ratingsPct,
       calK,
       recentIds: [...director.recentIds],
       playCounts: { ...director.playCounts },
@@ -5008,7 +4881,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       actStep: director.actStep,
       inWarmup: director.inWarmup,
       warmupStep: director.warmupStep,
-      sinceLoadingBreakS: Math.round(sinceLoadingBreakS),
       cueSum: +cueSum.toFixed(4),
       cueWaves,
       heavyS,
@@ -5053,7 +4925,6 @@ export function createSpinFuSim(ctx: GameContext, opts?: SpinFuOpts): GameSim {
       surgeKos,
       kos: totalKos,
       bestCombo,
-      ratings: `${Math.round(ratingsPct)}%`,
       // Lifetime sets from the save, as the ride ends (achievements take the max, so each counts once).
       actsSCount: actsS.size,
       actsS2Count: actsS2.size,

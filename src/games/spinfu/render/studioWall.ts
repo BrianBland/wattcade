@@ -248,7 +248,6 @@ function chip(g: CanvasRenderingContext2D, b: Box, label: string, value: string,
   g.restore();
 }
 
-// ---------------------------------------------------------------- the tank
 function drawTank(g: CanvasRenderingContext2D, b: Box, cells: Box[], st: WallState, t: number, compact: boolean, fresh?: ReadonlySet<string>): void {
   g.save();
   // cabinet + water
@@ -282,7 +281,6 @@ function drawTank(g: CanvasRenderingContext2D, b: Box, cells: Box[], st: WallSta
     const by = b.y + b.h - (((t * (22 + hash(i + 4) * 30)) + hash(i + 8) * b.h) % b.h);
     g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1.5; g.beginPath(); g.arc(bx, by, 2 + hash(i + 2) * 3, 0, Math.PI * 2); g.stroke();
   }
-  // catches
   st.catches.forEach((c, i) => {
     const cell = cells[i];
     if (!cell) return;
@@ -325,7 +323,6 @@ function drawTank(g: CanvasRenderingContext2D, b: Box, cells: Box[], st: WallSta
   g.restore();
 }
 
-// ---------------------------------------------------------------- posters
 function drawPoster(g: CanvasRenderingContext2D, a: WallAct, b: Box, compact: boolean, u: number, fresh: 0 | 1 | 2 = 0, t = 0): void {
   const tag = WEIGHT_TAG[a.wc];
   const { x, y, w, h } = b;
@@ -351,7 +348,6 @@ function drawPoster(g: CanvasRenderingContext2D, a: WallAct, b: Box, compact: bo
     g.fillStyle = lit ? 'rgba(18,8,33,.72)' : 'rgba(255,255,255,.5)';
     g.fillText(a.locale, x + w / 2, y + h - locH * 0.62, w - 8);
   }
-  // frame
   g.lineWidth = lit ? (compact ? 2.5 : 3.5) : 2; g.strokeStyle = lit ? '#fff6c0' : C.ink; g.strokeRect(x, y, w, h);
   // seals: two slots, the second fills on the second show
   if (compact) {
@@ -376,7 +372,6 @@ function drawPoster(g: CanvasRenderingContext2D, a: WallAct, b: Box, compact: bo
   g.restore();
 }
 
-// ---------------------------------------------------------------- the wall
 /** Draw the whole wall into (0,0,w,h) for a Spin-Fu save (`profile.gameData.spinfu`, may be undefined). */
 export function drawStudioWall(g: CanvasRenderingContext2D, w: number, h: number, save: unknown, opts: StudioWallOpts): void {
   const t = opts.reducedMotion ? 0 : opts.t;

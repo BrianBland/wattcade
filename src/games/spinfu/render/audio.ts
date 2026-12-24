@@ -143,7 +143,6 @@ export class SpinFuAudio {
       const bassF = pat.bass[idx] ?? 0;
       const leadF = pat.lead[idx] ?? 0;
 
-      // Chunky arcade bass pulse
       if (bassF > 0) {
         const o = ctx.createOscillator();
         const filt = ctx.createBiquadFilter();
@@ -161,7 +160,6 @@ export class SpinFuAudio {
         o.stop(st + stepDur * 0.92);
       }
 
-      // Playful marimba/brass/synth lead when actively pedaling!
       if (leadF > 0 && spinRpm >= 25) {
         const o = ctx.createOscillator();
         const filt = ctx.createBiquadFilter();
@@ -386,7 +384,6 @@ export class SpinFuAudio {
     }
   }
 
-  /** Consume new cues from the simulation snapshot. */
   process(cues: readonly AudioCue[], phase: ShowPhase, remaining: number): void {
     this.announcer.sync();
     if (!cues.length || cues[cues.length - 1].seq <= this.lastSeq) return;
@@ -1059,24 +1056,9 @@ export class SpinFuAudio {
         o.stop(now + 0.12);
         break;
       }
-      default: {
-        // Fallback chime (exhaustive safeguard)
-        const o = ctx.createOscillator();
-        const gain = ctx.createGain();
-        o.type = 'triangle';
-        o.frequency.setValueAtTime(620 * pitchMult, now);
-        o.frequency.exponentialRampToValueAtTime(980 * pitchMult, now + 0.1);
-        gain.gain.setValueAtTime(0.08 * vj, now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
-        o.connect(gain);
-        gain.connect(out);
-        o.start(now);
-        o.stop(now + 0.13);
-      }
     }
   }
 
-  /** Sparkling 4-note jackpot coin arpeggio for snagging Golden Surge Targets! */
   private playGoldenJackpot(): void {
     const g = this.backing();
     if (!g) return;

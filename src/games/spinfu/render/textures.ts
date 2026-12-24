@@ -14,8 +14,6 @@ export type TexId =
   | 'officeMemo'
   | 'watermelon'
   | 'fruitCuts'
-  | 'carrot'
-  | 'buttShorts'
   | 'alleyCarpet'
   | 'oceanWaves'
   | 'bayouWater'
@@ -427,30 +425,6 @@ function buildTexture(id: TexId): THREE.CanvasTexture | null {
           }
           g.closePath();
           g.fill();
-        }
-      });
-
-    case 'carrot':
-      return makeCanvas(128, 256, (g, w, h) => {
-        g.fillStyle = '#ff7b1a';
-        g.fillRect(0, 0, w, h);
-        g.fillStyle = '#cc5200';
-        for (let y = 16; y < h; y += 26) {
-          g.fillRect(((y * 7) % 50), y, 42, 4);
-        }
-      });
-
-    case 'buttShorts':
-      return makeCanvas(256, 128, (g, w, h) => {
-        g.fillStyle = '#ff3b6b';
-        g.fillRect(0, 0, w, h);
-        g.fillStyle = '#ffffff';
-        for (let y = 16; y < h; y += 34) {
-          for (let x = 16; x < w; x += 34) {
-            g.beginPath();
-            g.arc(x + ((y / 34) % 2) * 17, y, 9, 0, Math.PI * 2);
-            g.fill();
-          }
         }
       });
 

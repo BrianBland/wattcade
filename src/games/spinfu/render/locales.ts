@@ -349,132 +349,6 @@ function makeFloorTexture(locale: LocaleId): THREE.CanvasTexture | null {
       g.stroke();
       break;
     }
-
-    case 'sawmill': {
-      // Rich sunlit timber-mill plank deck with wood grain, knot holes & golden sawdust scattering!
-      const plank = 24;
-      const tones = ['#d9a664', '#ca9452', '#e0b070', '#c28c4b'];
-      for (let y = 0, r = 0; y < size; y += plank, r++) {
-        g.fillStyle = tones[r % tones.length]!;
-        g.fillRect(0, y, size, plank);
-        g.fillStyle = 'rgba(92, 52, 18, 0.16)';
-        g.fillRect(0, y + 6, size, 3);
-        g.fillStyle = '#6e3f18';
-        g.fillRect(0, y, size, 3);
-        const jx = ((r * 113 + 50) % (size - 50)) + 25;
-        g.fillRect(jx, y, 3, plank);
-      }
-      // Subtle painted safety bay border + golden sawdust flecks
-      g.strokeStyle = 'rgba(255, 208, 42, 0.42)';
-      g.lineWidth = 6;
-      g.strokeRect(86, 150, size - 172, size - 300);
-      g.fillStyle = 'rgba(255, 234, 165, 0.62)';
-      for (let i = 0; i < 85; i++) {
-        const a = i * 2.39996;
-        const r = 24 + ((i * 29) % 150);
-        g.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 7, 5);
-      }
-      break;
-    }
-
-    case 'office': {
-      // Tactile retro corporate carpet tiles with woven directional grain & crisp tile seams!
-      const tile = 48;
-      for (let y = 0; y < size; y += tile) {
-        for (let x = 0; x < size; x += tile) {
-          const even = ((x / tile + y / tile) | 0) % 2 === 0;
-          g.fillStyle = even ? '#c2d6ed' : '#b0c8e4';
-          g.fillRect(x, y, tile, tile);
-          // Subtle carpet rib lines alternating vertical/horizontal per tile
-          g.fillStyle = 'rgba(65, 92, 132, 0.12)';
-          if (even) {
-            for (let k = 6; k < tile; k += 8) g.fillRect(x + k, y, 2, tile);
-          } else {
-            for (let k = 6; k < tile; k += 8) g.fillRect(x, y + k, tile, 2);
-          }
-          g.strokeStyle = 'rgba(62, 86, 122, 0.2)';
-          g.lineWidth = 2;
-          g.strokeRect(x, y, tile, tile);
-        }
-      }
-      break;
-    }
-
-    case 'swamp': {
-      // Sunlit turquoise bayou lagoon with layered organic ripple rings & painterly lily shadows!
-      const bg = g.createRadialGradient(cx, cy, 40, cx, cy, size * 0.56);
-      bg.addColorStop(0, '#22b8bf');
-      bg.addColorStop(0.65, '#1593a3');
-      bg.addColorStop(1, '#0e6f82');
-      g.fillStyle = bg;
-      g.fillRect(0, 0, size, size);
-      g.strokeStyle = 'rgba(195, 255, 250, 0.34)';
-      g.lineWidth = 4;
-      for (let r = 60; r <= 230; r += 48) {
-        g.beginPath();
-        g.arc(cx, cy, r, 0, Math.PI * 2);
-        g.stroke();
-      }
-      for (let i = 0; i < 16; i++) {
-        const a = (i * Math.PI * 2) / 16 + 0.15;
-        const r = 132 + (i % 3) * 36;
-        const lx = cx + Math.cos(a) * r;
-        const ly = cy + Math.sin(a) * r;
-        // Soft water shadow under pad
-        g.fillStyle = 'rgba(6, 52, 64, 0.28)';
-        g.beginPath();
-        g.arc(lx + 4, ly + 5, 23, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = i % 2 === 0 ? '#3ad162' : '#2bb552';
-        g.beginPath();
-        g.moveTo(lx, ly);
-        g.arc(lx, ly, 23, a + 0.25, a + Math.PI * 2 - 0.25);
-        g.closePath();
-        g.fill();
-        // Radial leaf veins
-        g.strokeStyle = '#1f8a3d';
-        g.lineWidth = 2;
-        for (let v = 0; v < 4; v++) {
-          const va = a + 0.8 + v * 1.1;
-          g.beginPath();
-          g.moveTo(lx, ly);
-          g.lineTo(lx + Math.cos(va) * 18, ly + Math.sin(va) * 18);
-          g.stroke();
-        }
-      }
-      break;
-    }
-
-    case 'loading_screen': {
-      // Deep retro arcade console grid with glowing concentric ring & scanlines!
-      g.fillStyle = '#0e173d';
-      g.fillRect(0, 0, size, size);
-      g.strokeStyle = 'rgba(0, 240, 255, 0.25)';
-      g.lineWidth = 3;
-      for (let p = 0; p <= size; p += 32) {
-        g.beginPath();
-        g.moveTo(p, 0);
-        g.lineTo(p, size);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(0, p);
-        g.lineTo(size, p);
-        g.stroke();
-      }
-      g.strokeStyle = '#00f0ff';
-      g.lineWidth = 8;
-      g.beginPath();
-      g.arc(cx, cy, 224, 0, Math.PI * 2);
-      g.stroke();
-      g.strokeStyle = 'rgba(255, 216, 54, 0.5)';
-      g.lineWidth = 4;
-      g.setLineDash([18, 12]);
-      g.beginPath();
-      g.arc(cx, cy, 160, 0, Math.PI * 2);
-      g.stroke();
-      g.setLineDash([]);
-      break;
-    }
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -1157,7 +1031,6 @@ function buildLocaleScenery(
         pond.add(koiPivot);
         spinParts.push(koiPivot);
 
-        // Cute Maneki-Neko Calico Cat perched beside the pond waving its paw!
         const cat = new THREE.Group();
         cat.position.set(2.55, 0.15, 0.9);
         const cBody = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), mats.toon('#fff5e6'));
@@ -1426,7 +1299,6 @@ function buildLocaleScenery(
         sipArm.add(umbTop);
         loungerGrp.add(sipArm);
 
-        // Kicking legs dangling over the front rim of the donut floaty!
         const footL = new THREE.Group();
         footL.position.set(-0.24, 0.58, 0.75);
         const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.55, 6, 8), skinMat);
@@ -1562,7 +1434,6 @@ function buildLocaleScenery(
         }
         group.add(marquee);
 
-        // Elevated Neon Ball-Return Rail with a bowling ball bouncing smoothly along the track!
         const rail = new THREE.Group();
         rail.position.set(-9.5, 0, -10.5);
         rail.rotation.y = 0.62;
@@ -1637,7 +1508,6 @@ function buildLocaleScenery(
       const dome = new THREE.Mesh(new THREE.ConeGeometry(0.84, 0.9, 14), mats.toon('#e82e41'));
       dome.position.y = 5.32;
       lh.add(dome);
-      // Rotating lighthouse keeper beacon cone!
       const beamHub = new THREE.Group();
       beamHub.position.y = 4.52;
       beamHub.userData.spinAxis = 'y';
@@ -1919,453 +1789,6 @@ function buildLocaleScenery(
       }
       break;
     }
-
-    case 'sawmill': {
-      // Wooden split-rail ranch fence posts around the sawmill rim!
-      const fenceR = 12.1;
-      for (let i = 0; i < 18; i++) {
-        const a = (i * Math.PI * 2) / 18;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.3, 7), mats.toon('#7a4824'));
-        post.position.set(Math.cos(a) * fenceR, 0.58, Math.sin(a) * fenceR);
-        group.add(post);
-      }
-
-      // HERO LANDMARK (back-center): Classic Red Alpine Timber Sawmill Barn with Spinning Wooden Waterwheel!
-      const barn = new THREE.Group();
-      barn.position.set(0.4, 0, -15.6);
-      const barnBody = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.4, 3.2), mats.toon('#d92b3a'));
-      barnBody.position.y = 1.7;
-      barn.add(barnBody);
-      // Gabled pitched roof with white eaves trim
-      const roofGeo = new THREE.ConeGeometry(4.4, 2.3, 4);
-      const roof = new THREE.Mesh(roofGeo, mats.toon('#59331c'));
-      roof.rotation.y = Math.PI / 4;
-      roof.scale.set(1.15, 1, 0.78);
-      roof.position.y = 4.45;
-      barn.add(roof);
-      // White X-braced barn doors + hayloft window
-      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.2, 0.14), mats.toon('#fff5e6'));
-      doorFrame.position.set(0, 1.1, 1.62);
-      barn.add(doorFrame);
-      const doorInner = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.95, 0.18), mats.toon('#8f1d28'));
-      doorInner.position.set(0, 1.1, 1.63);
-      barn.add(doorInner);
-      for (const rot of [0.78, -0.78]) {
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.22), mats.toon('#fff5e6'));
-        brace.position.set(0, 1.1, 1.65);
-        brace.rotation.z = rot;
-        barn.add(brace);
-      }
-      const loftWin = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.85, 0.16),
-        mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.45 }),
-      );
-      loftWin.position.set(0, 2.85, 1.62);
-      barn.add(loftWin);
-      // Stone chimney
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.4, 0.75), mats.toon('#8792a6'));
-      chimney.position.set(-1.7, 4.8, -0.4);
-      barn.add(chimney);
-      // Spinning wooden waterwheel mounted on the barn's right wall!
-      const wheel = new THREE.Group();
-      wheel.position.set(3.05, 1.85, 0.3);
-      wheel.rotation.y = Math.PI / 2;
-      const wRim = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.16, 8, 18), mats.toon('#9e5f2c'));
-      wheel.add(wRim);
-      for (let s = 0; s < 8; s++) {
-        const a = (s * Math.PI) / 4;
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.1, 0.18), mats.toon('#c48040'));
-        spoke.rotation.z = a;
-        wheel.add(spoke);
-      }
-      barn.add(wheel);
-      spinParts.push(wheel);
-      group.add(barn);
-
-      // Distant Snow-Capped Cartoon Alpine Mountain Peaks framing the sunlit horizon!
-      const peaks = [
-        [-13.5, -24, 6.2, 9.5],
-        [-5.2, -26, 7.0, 11.2],
-        [6.4, -25, 6.8, 10.6],
-        [14.2, -23.5, 5.8, 8.8],
-      ] as const;
-      for (const [mx, mz, mr, mh] of peaks) {
-        const mtn = new THREE.Group();
-        mtn.position.set(mx, -0.2, mz);
-        const body = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mats.toon('#5e87a8'));
-        body.position.y = mh / 2;
-        mtn.add(body);
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.38, mh * 0.36, 6), mats.toon('#f7fbff'));
-        cap.position.y = mh * 0.83;
-        mtn.add(cap);
-        group.add(mtn);
-      }
-
-      // Richly varied evergreen forest + stacked timber pyramids + chopping stump with lumberjack axe!
-      const bark = mats.toon('#ffffff', { tex: 'logBark' });
-      const ring = mats.toon('#ffffff', { tex: 'woodRing' });
-      placeRing(18, 14.9, (i) => {
-        const g = new THREE.Group();
-        if (i === 13 || i === 14) return g; // leave room for hero red barn!
-        if (i % 5 === 1) {
-          // Stacked timber pyramid + chopping stump with wedged red lumberjack axe!
-          for (const [lx, ly] of [[-0.68, 0.44], [0.68, 0.44], [0, 1.24]] as const) {
-            const log = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 2.3, 12), [bark, ring, ring]);
-            log.rotation.x = Math.PI / 2;
-            log.position.set(lx, ly, 0);
-            g.add(log);
-          }
-          const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.56, 0.72, 10), [bark, ring, bark]);
-          stump.position.set(1.55, 0.36, 0.85);
-          g.add(stump);
-          const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.1, 6), mats.toon('#e6b873'));
-          axeHandle.position.set(1.75, 1.08, 0.85);
-          axeHandle.rotation.z = -0.45;
-          g.add(axeHandle);
-          const axeHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.08), mats.toon('#e63946'));
-          axeHead.position.set(1.55, 0.8, 0.85);
-          axeHead.rotation.z = -0.35;
-          g.add(axeHead);
-        } else {
-          // Tall varied 4-tier sculpted alpine pines!
-          const scale = 0.88 + (i % 3) * 0.22;
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 1.8, 8), mats.toon('#6e4020'));
-          trunk.position.y = 0.9;
-          g.add(trunk);
-          const shades = ['#1f8f42', '#28a84e', '#32bd5c'];
-          const pineMat = mats.toon(shades[i % shades.length]!);
-          for (let tier = 0; tier < 4; tier++) {
-            const cone = new THREE.Mesh(new THREE.ConeGeometry(1.72 - tier * 0.34, 1.65, 9), pineMat);
-            cone.position.y = 1.95 + tier * 1.05;
-            g.add(cone);
-          }
-          g.scale.setScalar(scale);
-          swayParts.push({ obj: g, phase: i * 0.65 });
-        }
-        return g;
-      }, 0.08);
-      break;
-    }
-
-    case 'office': {
-      // Dense retro corporate cubicle floor: L-shaped workstations, sticky-note pinboards, water cooler, photocopier, potted ficus & overflowing cabinets!
-      const memoMat = mats.toon('#ffffff', { tex: 'officeMemo' });
-
-      // HERO BACKDROP WALL: Retro Corporate Partition Wall + Giant Analog Office Clock + Water Cooler + Photocopier!
-      const backWall = new THREE.Group();
-      backWall.position.set(0, 0, -15.4);
-      // Giant Office Wall Clock centerpiece
-      const clockBoard = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.6, 0.45), mats.toon('#89a7cc'));
-      clockBoard.position.set(0, 1.8, -0.4);
-      backWall.add(clockBoard);
-      const clockRim = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.24, 20), mats.toon('#252d42'));
-      clockRim.rotation.x = Math.PI / 2;
-      clockRim.position.set(0, 2.35, -0.05);
-      backWall.add(clockRim);
-      const clockDial = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.06, 1.06, 0.28, 20),
-        mats.toon('#ffffff', { tex: 'clockFace' }),
-      );
-      clockDial.rotation.x = Math.PI / 2;
-      clockDial.position.set(0, 2.35, -0.02);
-      backWall.add(clockDial);
-      // Office Water Cooler (white cabinet + glowing translucent cyan water jug + paper cup dispenser!)
-      const cooler = new THREE.Group();
-      cooler.position.set(-2.05, 0, 0.72);
-      const cBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.9, 1.15), mats.toon('#f5f8fc'));
-      cBase.position.y = 0.95;
-      cooler.add(cBase);
-      const cTap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.2), mats.toon('#2b9eff'));
-      cTap.position.set(0, 1.4, 0.6);
-      cooler.add(cTap);
-      const jug = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.48, 0.48, 1.25, 14),
-        mats.toon('#66e8ff', { emissive: '#00c8ff', emissiveIntensity: 0.28, transparent: true, opacity: 0.85 }),
-      );
-      jug.position.y = 2.52;
-      cooler.add(jug);
-      backWall.add(cooler);
-      // Chunky Office Photocopier with green flashing LED & stacked paper trays!
-      const copier = new THREE.Group();
-      copier.position.set(3.5, 0, 0.6);
-      const copBody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.85, 1.5), mats.toon('#e8eef5'));
-      copBody.position.y = 0.92;
-      copier.add(copBody);
-      const copLid = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.22, 1.4), mats.toon('#5d7294'));
-      copLid.position.set(0, 1.96, -0.05);
-      copier.add(copLid);
-      const officeAlertMat = new THREE.MeshToonMaterial({
-        color: '#47ffa3',
-        emissive: '#00d977',
-        emissiveIntensity: 0.55,
-      });
-      alertMats.push(officeAlertMat);
-      const copLed = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.18, 0.12),
-        officeAlertMat,
-      );
-      copLed.position.set(0.55, 1.62, 0.78);
-      copier.add(copLed);
-      const copPaper = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 0.75), memoMat);
-      copPaper.position.set(-1.15, 1.35, 0);
-      copier.add(copPaper);
-      backWall.add(copier);
-      group.add(backWall);
-
-      // Ring of richly detailed L-shaped cubicles, overflowing filing cabinets & potted rubber ficus plants!
-      placeRing(16, 14.3, (i) => {
-        const g = new THREE.Group();
-        if (i === 12) return g; // keep center-back clear for Clock/Cooler/Copier showcase
-        if (i % 3 === 0) {
-          // Tall Steel Filing Cabinet with open drawer overflowing with colorful manila folders!
-          const cab = new THREE.Mesh(new THREE.BoxGeometry(1.55, 3.2, 1.45), mats.toon('#96aec7'));
-          cab.position.y = 1.6;
-          g.add(cab);
-          for (let d = 0; d < 3; d++) {
-            const pullOut = d === 2 ? 0.55 : 0.04;
-            const drawer = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.82, 0.9), mats.toon('#7d96b3'));
-            drawer.position.set(0, 0.65 + d * 0.98, 0.32 + pullOut);
-            g.add(drawer);
-            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.13, 0.14), mats.toon('#ffd836'));
-            handle.position.set(0, 0.68 + d * 0.98, 0.82 + pullOut);
-            g.add(handle);
-          }
-          // Overflowing colorful manila folders sticking out of top drawer!
-          ['#ffe033', '#ff5978', '#4de6ff'].forEach((fc, fi) => {
-            const folder = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.62, 0.08), mats.toon(fc));
-            folder.position.set(0, 3.12, 0.72 + fi * 0.16);
-            folder.rotation.x = 0.22;
-            g.add(folder);
-          });
-        } else if (i % 3 === 1) {
-          // Rich L-shaped Cubicle Bay: fabric wall + colorful sticky notes + retro CRT monitor + keyboard + mug + chair!
-          const wallBack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.35, 0.26), mats.toon('#7898c2'));
-          wallBack.position.y = 1.18;
-          g.add(wallBack);
-          const wallSide = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.35, 1.8), mats.toon('#6c8bb5'));
-          wallSide.position.set(-1.55, 1.18, 0.82);
-          g.add(wallSide);
-          // Colorful sticky notes pinned across the fabric partition!
-          const noteCols = ['#ffef3d', '#ff66a3', '#52f0ff', '#9dff52'];
-          for (let n = 0; n < 4; n++) {
-            const note = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.06), mats.toon(noteCols[(i + n) % 4]!));
-            note.position.set(-0.95 + n * 0.52, 1.88 + (n % 2) * 0.22, 0.16);
-            note.rotation.z = (n - 1.5) * 0.12;
-            g.add(note);
-          }
-          const desk = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 1.35), mats.toon('#e8c89b'));
-          desk.position.set(0, 1.02, 0.72);
-          g.add(desk);
-          // Chunky retro beige CRT monitor with glowing spreadsheet screen (flashes RED during BOSS AUDIT!!)!
-          const crt = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.88, 0.75), mats.toon('#ede6d3'));
-          crt.position.set(-0.2, 1.55, 0.52);
-          g.add(crt);
-          const scr = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.64, 0.08), officeAlertMat);
-          scr.position.set(-0.2, 1.56, 0.9);
-          g.add(scr);
-          // Red "URGENT" inbox tray + stacked printed memos
-          const tray = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.2, 0.85), mats.toon('#ff3b5c'));
-          tray.position.set(0.85, 1.2, 0.68);
-          g.add(tray);
-          const stack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.72), memoMat);
-          stack.position.set(0.85, 1.44, 0.68);
-          g.add(stack);
-          // Swivel chair tucked at desk!
-          const seat = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.16, 0.72), mats.toon('#2e3852'));
-          seat.position.set(-0.15, 0.68, 1.55);
-          g.add(seat);
-          const back = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.82, 0.16), mats.toon('#2e3852'));
-          back.position.set(-0.15, 1.15, 1.88);
-          g.add(back);
-        } else {
-          // Lush Potted Office Ficus Plant in Terracotta Planter + Coffee Mug!
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.52, 1.05, 12), mats.toon('#d96b38'));
-          pot.position.y = 0.52;
-          g.add(pot);
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.5, 8), mats.toon('#6e4424'));
-          stem.position.y = 1.45;
-          g.add(stem);
-          const leafMat = mats.toon('#2cc962');
-          for (const [lx, ly, lz, r] of [[0, 2.35, 0, 0.85], [-0.55, 2.0, 0.3, 0.62], [0.55, 2.08, -0.25, 0.64]] as const) {
-            const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), leafMat);
-            puff.position.set(lx, ly, lz);
-            g.add(puff);
-          }
-          swayParts.push({ obj: g, phase: i * 0.9 });
-        }
-        return g;
-      });
-      break;
-    }
-
-    case 'swamp': {
-      // Sunlit Katamari Bayou: Rustic Stilt Boathouse + Lantern, Gnarled Spanish-Moss Cypresses, Multi-Petal Lotus Pads + Cute Bayou Frogs!
-      // HERO LANDMARK (back-right horizon): Rustic Bayou Stilt Boathouse with Corrugated Tin Roof & Warm Lantern!
-      const shack = new THREE.Group();
-      shack.position.set(6.8, 0, -14.8);
-      shack.rotation.y = -0.32;
-      for (const sx of [-1.8, 1.8]) {
-        for (const sz of [-1.2, 1.4]) {
-          const stilt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.8, 8), mats.toon('#593619'));
-          stilt.position.set(sx, 0.7, sz);
-          shack.add(stilt);
-        }
-      }
-      const porch = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.26, 3.4), mats.toon('#ffffff', { tex: 'pierWood' }));
-      porch.position.set(0, 1.5, 0.1);
-      shack.add(porch);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.5, 2.3, 2.4), mats.toon('#a86c3b'));
-      cabin.position.set(0, 2.75, -0.25);
-      shack.add(cabin);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.28, 3.2), mats.toon('#5e7d8f'));
-      roof.position.set(0, 4.15, -0.15);
-      roof.rotation.x = 0.22;
-      shack.add(roof);
-      const winGlow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 0.82, 0.12),
-        mats.toon('#ffe985', { emissive: '#ffaa00', emissiveIntensity: 0.7 }),
-      );
-      winGlow.position.set(-0.75, 2.9, 0.98);
-      shack.add(winGlow);
-      // Warm hanging porch lantern!
-      const lantern = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.2, 0.24, 0.45, 8),
-        mats.toon('#fff285', { emissive: '#ffaa00', emissiveIntensity: 0.95 }),
-      );
-      lantern.position.set(1.25, 3.35, 1.35);
-      shack.add(lantern);
-      group.add(shack);
-
-      // Dense Bayou Perimeter: Gnarled Buttress-Root Cypresses with Draping Spanish Moss, Multi-Petal Lotus Pads + Frogs, & Cattail Thickets!
-      placeRing(16, 14.5, (i) => {
-        const g = new THREE.Group();
-        if (i === 13) return g; // keep clear for Bayou Boathouse!
-        if (i % 3 === 0) {
-          // Gnarled Bayou Cypress with flared buttress roots, multi-puff canopy & hanging Spanish moss curtains!
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 1.05, 2.7, 9), mats.toon('#633e22'));
-          trunk.position.y = 1.35;
-          g.add(trunk);
-          const canopyMat = mats.toon(i % 6 === 0 ? '#2eb854' : '#39cc62');
-          for (const [cx, cy, cz, r] of [[0, 3.45, 0, 1.6], [-1.1, 3.05, 0.35, 1.15], [1.1, 3.1, -0.25, 1.2]] as const) {
-            const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), canopyMat);
-            puff.scale.set(1.15, 0.78, 1.15);
-            puff.position.set(cx, cy, cz);
-            g.add(puff);
-          }
-          // Hanging pale-green Spanish moss drapes!
-          const mossMat = mats.toon('#9be894');
-          for (const [mx, mz, mh] of [[-1.3, 0.4, 1.45], [-0.4, 0.9, 1.25], [0.7, 0.8, 1.55], [1.35, -0.2, 1.3]] as const) {
-            const drape = new THREE.Mesh(new THREE.ConeGeometry(0.22, mh, 6), mossMat);
-            drape.rotation.x = Math.PI;
-            drape.position.set(mx, 2.45 - mh * 0.3, mz);
-            g.add(drape);
-          }
-          swayParts.push({ obj: g, phase: i * 0.7 });
-        } else if (i % 3 === 1) {
-          // Sculpted Notched Lily Pad + Multi-Petal Blooming Pink Lotus + Cute Green Bayou Frog!
-          const pad = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.65, 1.65, 0.16, 18, 1, false, 0.32, Math.PI * 1.82),
-            mats.toon('#2ec956'),
-          );
-          pad.position.y = 0.1;
-          g.add(pad);
-          // 6 sculpted blooming lotus petals!
-          const petalMat = mats.toon(i % 2 === 0 ? '#ff6fb1' : '#ff99cc');
-          for (let p = 0; p < 6; p++) {
-            const pa = (p * Math.PI * 2) / 6;
-            const petal = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 6), petalMat);
-            petal.position.set(Math.cos(pa) * 0.35, 0.42, Math.sin(pa) * 0.35);
-            petal.rotation.z = -Math.cos(pa) * 0.72;
-            petal.rotation.x = Math.sin(pa) * 0.72;
-            g.add(petal);
-          }
-          const core = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), mats.toon('#ffe033'));
-          core.position.y = 0.46;
-          g.add(core);
-          // Adorable glossy cartoon green frog sitting on alternate lily pads!
-          if (i % 2 === 1) {
-            const frog = new THREE.Group();
-            frog.position.set(0.75, 0.25, 0.45);
-            const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), mats.toon('#5ce63c'));
-            fBody.scale.set(1.1, 0.78, 1.15);
-            fBody.position.y = 0.26;
-            frog.add(fBody);
-            for (const sx of [-0.2, 0.2]) {
-              const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), mats.toon('#ffffff'));
-              eye.position.set(sx, 0.56, 0.22);
-              frog.add(eye);
-              const pup = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), mats.toon('#12121b'));
-              pup.position.set(sx, 0.58, 0.32);
-              frog.add(pup);
-            }
-            g.add(frog);
-            hopParts.push({ obj: frog, baseY: 0.25, phase: i * 1.7 });
-          }
-        } else {
-          // Lush Cattail Thicket + Mossy Bayou Rock!
-          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 1), mats.toon('#6c7f7d'));
-          rock.scale.set(1.3, 0.65, 1.1);
-          rock.position.set(-0.35, 0.32, -0.15);
-          g.add(rock);
-          for (const [cx, cz, h] of [[-0.55, 0.2, 2.5], [0.05, 0.35, 3.1], [0.48, -0.15, 2.3], [0.85, 0.25, 2.75]] as const) {
-            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.1, h, 7), mats.toon('#3bbf4a'));
-            stem.position.set(cx, h / 2, cz);
-            g.add(stem);
-            const head = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.58, 5, 8), mats.toon('#703b1a'));
-            head.position.set(cx, h - 0.32, cz);
-            g.add(head);
-          }
-          swayParts.push({ obj: g, phase: i * 1.1 });
-        }
-        return g;
-      });
-      break;
-    }
-
-    case 'loading_screen': {
-      // Cheeky retro arcade 4th-wall "LOADING MORE GAME..." floating pixel gears, cartridges & neon pillars!
-      placeRing(10, 14.8, (i) => {
-        const g = new THREE.Group();
-        if (i % 2 === 0) {
-          // Floating spinning retro gear / hourglass wheel!
-          const gear = new THREE.Group();
-          gear.position.y = 2.6 + (i % 3) * 0.6;
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(1.1, 0.24, 8, 16),
-            mats.toon(i % 4 === 0 ? '#00f0ff' : '#ffd836', {
-              emissive: i % 4 === 0 ? '#00b8ff' : '#ff9900',
-              emissiveIntensity: 0.48,
-            }),
-          );
-          gear.add(ring);
-          for (let tIdx = 0; tIdx < 8; tIdx++) {
-            const ta = (tIdx * Math.PI) / 4;
-            const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.34), mats.toon('#ffffff'));
-            tooth.position.set(Math.cos(ta) * 1.32, Math.sin(ta) * 1.32, 0);
-            tooth.rotation.z = ta;
-            gear.add(tooth);
-          }
-          g.add(gear);
-          spinParts.push(gear);
-        } else {
-          // Retro Game Cartridge monolith with glowing label stripe!
-          const cart = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.5, 0.42), mats.toon('#27325e'));
-          cart.position.y = 1.65;
-          g.add(cart);
-          const label = new THREE.Mesh(
-            new THREE.BoxGeometry(1.45, 1.35, 0.46),
-            mats.toon(i % 3 === 0 ? '#ff3b7d' : '#39ff7a', {
-              emissive: i % 3 === 0 ? '#ff1f5a' : '#00d964',
-              emissiveIntensity: 0.42,
-            }),
-          );
-          label.position.y = 1.85;
-          g.add(label);
-        }
-        return g;
-      });
-      break;
-    }
   }
 
   group.traverse((c) => {
@@ -2528,7 +1951,6 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         grass.position.set(0, 0.42, bz + (bz < 0 ? -0.35 : 0.35));
         group.add(grass);
       }
-      // Wooden Stilt Swamp Shack perched along the north bank!
       const shack = new THREE.Group();
       shack.position.set(-7.2, 0.3, -7.8);
       for (const [sx, sz] of [[-1.6, -1.0], [1.6, -1.0], [-1.6, 1.0], [1.6, 1.0]] as const) {
@@ -2746,7 +2168,6 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         rail.position.set(0, ry, -5.6);
         group.add(rail);
       }
-      // Red Alpine Timber Sawmill Barn with Spinning Wooden Waterwheel!
       const barn = new THREE.Group();
       barn.position.set(-1.2, 0, -9.8);
       const barnBody = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.6, 3.4), mats.toon('#d92b3a'));
@@ -3141,7 +2562,6 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         group.add(flag);
         swayParts.push({ obj: flag, phase: i * 0.65 });
       }
-      // Glowing warm Circus Spotlight Beam illuminating the Tightrope Waiter at center!
       const spot = new THREE.Mesh(
         new THREE.ConeGeometry(3.2, 8.6, 18, 1, true),
         beamMaterial('#fff3b0', 0.4),
@@ -3517,7 +2937,6 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         barn.add(brace);
       }
       group.add(barn);
-      // Hay bales stacked at the arena corners.
       const hay = mats.toon('#f2c94c');
       for (const [hx, hz, hy] of [[-7.6, -2.6, 0], [-6.4, -2.9, 0], [-7.0, -2.75, 0.9], [7.2, -2.6, 0], [8.4, -2.8, 0], [7.8, -2.7, 0.9]] as const) {
         const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 12), hay);
@@ -3540,7 +2959,6 @@ function buildLinearScenery(locale: LocaleId, mats: MatFactory) {
         seats.push({ x: sx, y: 0, z: sz, yaw });
       }
       crowds.push(buildCrowd(mats, seats, 3));
-      // Bunting strung over the arena.
       const buntCols = ['#ff3b5c', '#ffd836', '#2d8bff', '#ffffff'];
       for (let i = 0; i < 22; i++) {
         const u = i / 21;
@@ -3792,7 +3210,6 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
   let alertMats: THREE.MeshToonMaterial[] = [];
   let crowds: Crowd[] = [];
 
-  // Living 3D ambient diorama motes (drifting sakura petals, soap bubbles, sawdust glints, neon stars!)
   const ambientGroup = new THREE.Group();
   const ambientGeo = new THREE.OctahedronGeometry(0.16, 0);
   const ambientMat = new THREE.MeshBasicMaterial({ color: '#ffb7d5', transparent: true, opacity: 0.55 });
@@ -3923,7 +3340,6 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
     // Pale flecks indoors and in the street read as dust on the lens, not atmosphere.
     ambientGroup.visible = !NO_MOTES.has(locale);
 
-    // Toggle circular turntable vs. full-width linear diorama floor!
     turntable.visible = !isLinear;
     rim.visible = !isLinear;
     outerGround.visible = !isLinear;
@@ -4012,14 +3428,12 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         sceneryGroup.scale.set(xz, sy, xz);
       }
 
-      // Gently animate water & neon grid textures on dynamic outer/linear surfaces!
       const scrollMat = isLinear ? linearFloorMat : outerGroundMat;
       if (scrollMat.map && (locale === 'poolside' || locale === 'harbor' || locale === 'swamp' || locale === 'loading_screen')) {
         scrollMat.map.offset.x = (t * (locale === 'loading_screen' ? 0.14 : 0.045)) % 1;
         scrollMat.map.offset.y = Math.sin(t * 0.45) * 0.04;
       }
 
-      // Animate shimmering pool water caustic rings!
       for (const ring of caustics) {
         const idx = (ring.userData.causticIdx as number) ?? 0;
         const wave = 1 + Math.sin(t * 1.9 + idx * 1.45) * 0.065;
@@ -4068,7 +3482,6 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
         }
       }
 
-      // Fever / Last-Spurt / Mid-Rush rim glow pulse
       rimMat.emissive.set(midRushActive ? '#ff5522' : fever ? '#ffd836' : lastSpurt ? '#ff2442' : '#000000');
       rimMat.emissiveIntensity =
         midRushActive
@@ -4079,7 +3492,6 @@ export function buildLocaleStage(mats: MatFactory): LocaleRig {
               ? 0.28 + Math.sin(t * 14) * 0.16
               : 0;
 
-      // Animate floating ambient diorama particles
       const rising = locale === 'poolside' || locale === 'kitchen' || locale === 'gameshow' || locale === 'loading_screen';
       const moteBoost = fever || midRushActive ? 1.45 : 1;
       for (const p of ambientMotes) {

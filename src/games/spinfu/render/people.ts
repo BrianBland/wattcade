@@ -246,7 +246,6 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return g;
 }
 
-// ---- Pose ---------------------------------------------------------------------------------------------------
 
 interface ArmPose {
   /** Forward raise (negative = in front). */
@@ -318,7 +317,6 @@ function poseFor(i: number, t: number, mood: CrowdMood, seated: boolean, out: Pe
   return out;
 }
 
-// ---- Instanced crowd -------------------------------------------------------------------------------------------
 
 interface Part {
   mesh: THREE.InstancedMesh;
@@ -390,7 +388,6 @@ export function buildCrowd(mats: MatFactory, seats: readonly CrowdSeat[], seed =
     e.part = makePart(geo, e.members.length, white, true);
   }
 
-  // Colours.
   const setCol = (p: Part, slot: number, c: string) => p.mesh.setColorAt(slot, color.set(c));
   looks.forEach((lk, i) => {
     setCol(torso, i, lk.shirt);
@@ -482,7 +479,6 @@ export function buildCrowd(mats: MatFactory, seats: readonly CrowdSeat[], seed =
   };
 }
 
-// ---- Single person ---------------------------------------------------------------------------------------------
 
 /** One person as plain meshes (origin at the feet, facing +Z), with a head group and shoulder pivots to animate. */
 export function buildPerson(mats: MatFactory, look: PersonLook, opts: { seated?: boolean } = {}): Person {

@@ -48,8 +48,6 @@ function assertSnapshotInvariants(snap: SpinFuSnapshot): void {
     snap.studio.turntableAngle,
     snap.studio.curtainClose,
     snap.studio.propPop,
-    snap.studio.hype,
-    snap.studio.ratingsPct,
     snap.studio.cameraShake,
     snap.studio.cameraZoomPunch,
     snap.studio.hitstopS,

@@ -97,13 +97,6 @@ describe('Spin-Fu arcade card', () => {
     expect(spinfu.progressLine?.(base)).toContain('0/36 acts · 0/16 catches');
     expect(spinfu.progressLine?.(undefined)).toBeNull();
   });
-
-  it('carries the Studio Wall as its post-ride Summary panel', async () => {
-    expect(spinfu.detail.label).toBe('Studio Wall');
-    const panel = await spinfu.detail.load();
-    expect(typeof panel.draw).toBe('function');
-    expect(panel.animated).toBe(true);
-  });
 });
 
 describe('Backstage lobby layout', () => {

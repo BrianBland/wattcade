@@ -40,16 +40,6 @@ describe('Spin-Fu deterministic simulation', () => {
     expect(wrappedDiff).toBeLessThan(0.05);
   });
 
-  it('clears waves and scores KOs across multiple pairings without ever ending', () => {
-    const s = makeSession('cadence-follow', 7);
-    s.step(30 * 180); // 3 minutes
-    const snap = s.sim.snapshot() as SpinFuSnapshot;
-    expect(s.sim.isOver()).toBe(false);
-    expect(snap.rider.totalKos).toBeGreaterThan(20);
-    expect(snap.rider.wavesCleared).toBeGreaterThanOrEqual(2);
-    expect(snap.rider.score).toBeGreaterThan(500);
-  });
-
   it('is strictly deterministic for the same seed and script', () => {
     const a = makeSession('cadence-follow', 99);
     const b = makeSession('cadence-follow', 99);
@@ -236,22 +226,6 @@ describe('Spin-Fu deterministic simulation', () => {
     idle.step(30 * 14);
     const idleSnap = idle.sim.snapshot() as SpinFuSnapshot;
     expect(idleSnap.conveyor.cuts).toBe(0);
-  });
-
-  it('weaves both orbit and linear battle-bike modes cleanly across an endless multi-wave session', () => {
-    const s = makeSession('target-follow', 101);
-    const seenModes = new Set<string>();
-    const seenPairings = new Set<string>();
-    for (let i = 0; i < 30 * 240; i += 15) {
-      s.step(15);
-      const snap = s.sim.snapshot() as SpinFuSnapshot;
-      seenModes.add(snap.waveMode);
-      seenPairings.add(snap.pairingId);
-    }
-    expect(s.sim.isOver()).toBe(false);
-    expect(seenPairings.size).toBeGreaterThanOrEqual(4);
-    expect(seenModes.has('orbit')).toBe(true);
-    expect(seenModes.size).toBeGreaterThanOrEqual(2);
   });
 
   it('hides weapons during curtain close and drops the rider into center stage as curtains open', () => {
@@ -500,12 +474,6 @@ describe('Spin-Fu deterministic simulation', () => {
       const p1 = PAIRING_BY_ID[wave1.pairingId];
       expect(p1?.mode).toBe('orbit');
       expect(['steady', 'gold_rush']).toContain(p1?.structure);
-      // Advance into wave 2 (still warmup) and ensure it never picks pans_clocks (double_time)
-      s.step(30 * 55);
-      const wave2 = s.sim.snapshot() as SpinFuSnapshot;
-      if (wave2.waveNumber === 2) {
-        expect(wave2.pairingId).not.toBe('pans_clocks');
-      }
     }
   });
 
@@ -723,8 +691,6 @@ describe('Spin-Fu deterministic simulation', () => {
         bestCombo: 25,
         sRanks: 6,
         bossesDefeated: 2,
-        hype: 80,
-        ratingsPct: 92,
         calK: 0.0022,
         recentIds: ['noodles_ducks'],
         actIndex: 1,

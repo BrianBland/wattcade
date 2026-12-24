@@ -180,7 +180,6 @@ export interface WeaponDef {
   hitStyle: HitStyle;
   impactStyle: ImpactStyle;
   hitstopS: number;
-  color: string;
   accent: string;
 }
 
@@ -190,7 +189,6 @@ export interface EnemyDef {
   hp: number;
   speed: number;
   radius: number;
-  mass: number;
   formation: FormationKind;
   variants: number;
   deathMode: DeathMode;
@@ -239,7 +237,6 @@ export interface EnemyState {
   r: number;
   hp: number;
   maxHp: number;
-  facing: number;
   wobble: number;
   state: 'approach' | 'cling' | 'knocked';
   deathMode: DeathMode;
@@ -283,7 +280,6 @@ export interface MidRushState {
   telegraph: boolean;
   beat: number;
   label: string;
-  remainingS: number;
 }
 
 export type FaceSplatterKind = 'none' | 'paper' | 'sawdust' | 'cheese' | 'water' | 'kelp' | 'mud';
@@ -374,7 +370,6 @@ export interface BannerState {
   };
 }
 
-/** What the rider must change to get back on cue. */
 /** What the rider should change. `grind` = heavy act spun out: shift up, lower rpm, more force. */
 export type CueFix = 'none' | 'spin_up' | 'slow_down' | 'grind' | 'push' | 'ease_off';
 
@@ -416,8 +411,6 @@ export interface ConveyorState {
   beltOffset: number;
   beltSpeed: number;
   cuts: number;
-  /** 0..1 progress chewing through the item currently touching the front-wheel cutter. */
-  cutProgress: number;
   /** 0..1 paper-jam / face-pelt warning when output drops too low while an item presses the front wheel. */
   jamPct: number;
   /** 0..1 animatronic alligator jaw open angle (1 full open->snap cycle per crank rev!). */
@@ -521,8 +514,6 @@ export interface SpinFuSnapshot {
     heat: number;
     fever: boolean;
     visible: boolean;
-    dropY: number;
-    color: string;
     accent: string;
     spinRpm: number;
     cueRpm: number;
@@ -554,8 +545,6 @@ export interface SpinFuSnapshot {
     turntableAngle: number;
     curtainClose: number;
     propPop: number;
-    hype: number;
-    ratingsPct: number;
     lastSpurt: boolean;
     cameraShake: number;
     cameraZoomPunch: number;
@@ -611,8 +600,6 @@ export interface SpinFuCheckpoint {
   sRanks: number;
   bossesDefeated: number;
   bestCombo: number;
-  hype: number;
-  ratingsPct: number;
   calK: number;
   recentIds: string[];
   playCounts?: Record<string, number>;
@@ -620,7 +607,6 @@ export interface SpinFuCheckpoint {
   actStep: number;
   inWarmup: boolean;
   warmupStep: number;
-  sinceLoadingBreakS?: number;
   /** Sum of graded waves' on-cue shares and how many waves were graded (for the ride's mean on-cue %). */
   cueSum?: number;
   cueWaves?: number;

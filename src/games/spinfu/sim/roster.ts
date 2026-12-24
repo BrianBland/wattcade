@@ -20,7 +20,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'gust',
       impactStyle: 'wind',
       hitstopS: 0,
-      color: '#e8294c',
       accent: '#9ee8ff',
     },
     enemy: {
@@ -29,7 +28,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.35,
       radius: 0.52,
-      mass: 0.6,
       formation: 'drift',
       variants: 4,
       deathMode: 'vortex',
@@ -63,7 +61,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'boing',
       impactStyle: 'splash',
       hitstopS: 0,
-      color: '#00e5ff',
       accent: '#7ceeff',
     },
     enemy: {
@@ -72,7 +69,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.3,
       radius: 0.58,
-      mass: 0.75,
       formation: 'drift',
       variants: 3,
       deathMode: 'launch',
@@ -106,7 +102,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'tickle',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#ff7be5',
       accent: '#fff099',
     },
     enemy: {
@@ -115,7 +110,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.2,
       radius: 0.56,
-      mass: 0.55,
       formation: 'conga',
       variants: 3,
       deathMode: 'pop',
@@ -152,7 +146,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'pop',
       impactStyle: 'pop_ring',
       hitstopS: 0,
-      color: '#ffef3d',
       accent: '#ff499e',
     },
     enemy: {
@@ -161,7 +154,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.65,
       radius: 0.56,
-      mass: 0.5,
       formation: 'swarm_ring',
       variants: 5,
       deathMode: 'pop',
@@ -197,7 +189,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'slice',
       impactStyle: 'slash',
       hitstopS: 0,
-      color: '#e8f4ff',
       accent: '#ffffff',
     },
     enemy: {
@@ -206,7 +197,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.55,
       radius: 0.56,
-      mass: 0.8,
       formation: 'swarm_ring',
       variants: 4,
       deathMode: 'slice',
@@ -243,7 +233,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'slap',
       impactStyle: 'slap',
       hitstopS: 0.028,
-      color: '#ffe01b',
       accent: '#ff4298',
     },
     enemy: {
@@ -252,7 +241,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.75,
       radius: 0.64,
-      mass: 1.0,
       formation: 'conga',
       variants: 3,
       deathMode: 'spank',
@@ -289,7 +277,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'clang',
       impactStyle: 'crash',
       hitstopS: 0.032,
-      color: '#343b4a',
       accent: '#ffd84d',
     },
     enemy: {
@@ -298,7 +285,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.8,
       radius: 0.62,
-      mass: 1.15,
       formation: 'march',
       variants: 3,
       deathMode: 'launch',
@@ -332,7 +318,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'scrub',
       impactStyle: 'splash',
       hitstopS: 0.015,
-      color: '#4de6ff',
       accent: '#aef7ff',
     },
     enemy: {
@@ -341,7 +326,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.7,
       radius: 0.62,
-      mass: 1.05,
       formation: 'march',
       variants: 3,
       deathMode: 'scrub',
@@ -377,7 +361,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'strike',
       impactStyle: 'crash',
       hitstopS: 0.048,
-      color: '#6b2cff',
       accent: '#00f0ff',
     },
     enemy: {
@@ -386,7 +369,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 1.85,
       radius: 0.56,
-      mass: 1.2,
       formation: 'phalanx',
       variants: 2,
       deathMode: 'launch',
@@ -422,7 +404,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'fish',
       impactStyle: 'crash',
       hitstopS: 0.052,
-      color: '#4bc6ff',
       accent: '#b8f2ff',
     },
     enemy: {
@@ -431,7 +412,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 2,
       speed: 1.75,
       radius: 0.72,
-      mass: 1.6,
       formation: 'wedge',
       variants: 3,
       deathMode: 'pop',
@@ -467,7 +447,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'smash',
       impactStyle: 'crash',
       hitstopS: 0.058,
-      color: '#ff2e2e',
       accent: '#ffd836',
     },
     enemy: {
@@ -476,7 +455,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 2,
       speed: 1.65,
       radius: 0.82,
-      mass: 2.0,
       formation: 'wedge',
       variants: 3,
       deathMode: 'flatten',
@@ -516,7 +494,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'saw',
       impactStyle: 'slash',
       hitstopS: 0,
-      color: '#e8f2ff',
       accent: '#ffd836',
     },
     enemy: {
@@ -525,7 +502,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1.35,
       speed: 3.6,
       radius: 0.85,
-      mass: 2.0,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'slice',
@@ -561,7 +537,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'shred',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#4de6ff',
       accent: '#ffffff',
     },
     enemy: {
@@ -570,7 +545,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 0.95,
       speed: 4.2,
       radius: 0.78,
-      mass: 1.0,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -605,7 +579,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'grate',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#ffe033',
       accent: '#fff599',
     },
     enemy: {
@@ -614,7 +587,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1.2,
       speed: 3.8,
       radius: 0.82,
-      mass: 1.5,
       formation: 'conveyor',
       variants: 2,
       deathMode: 'pop',
@@ -653,7 +625,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'chomp',
       impactStyle: 'splash',
       hitstopS: 0,
-      color: '#34d35c',
       accent: '#7ceeff',
     },
     enemy: {
@@ -662,7 +633,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.5,
       radius: 0.72,
-      mass: 0.9,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -700,7 +670,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'reel',
       impactStyle: 'splash',
       hitstopS: 0.035,
-      color: '#ffd836',
       accent: '#5ce6ff',
     },
     enemy: {
@@ -709,7 +678,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.2,
       radius: 1.1,
-      mass: 4.0,
       formation: 'conveyor',
       variants: 16,
       deathMode: 'launch',
@@ -746,7 +714,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'boss_blast',
       impactStyle: 'crash',
       hitstopS: 0.045,
-      color: '#ff6600',
       accent: '#ffee33',
     },
     enemy: {
@@ -755,7 +722,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 14,
       speed: 1.25,
       radius: 1.55,
-      mass: 6.0,
       formation: 'boss',
       variants: 1,
       deathMode: 'pop',
@@ -790,7 +756,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'boss_blast',
       impactStyle: 'crash',
       hitstopS: 0.055,
-      color: '#ffd000',
       accent: '#ff1f5a',
     },
     enemy: {
@@ -799,7 +764,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 15,
       speed: 1.05,
       radius: 1.6,
-      mass: 7.0,
       formation: 'boss',
       variants: 1,
       deathMode: 'pop',
@@ -836,7 +800,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'reel',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#00f0ff',
       accent: '#ffd836',
     },
     enemy: {
@@ -845,7 +808,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.5,
       radius: 0.55,
-      mass: 0.5,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -880,7 +842,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'bubble_pop',
       impactStyle: 'splash',
       hitstopS: 0,
-      color: '#4de6ff',
       accent: '#ffffff',
     },
     enemy: {
@@ -889,7 +850,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.0,
       radius: 0.55,
-      mass: 0.5,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -924,7 +884,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'vinyl_groove',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#ff4da6',
       accent: '#ffd836',
     },
     enemy: {
@@ -933,7 +892,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.0,
       radius: 0.55,
-      mass: 0.5,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -973,7 +931,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'boing',
       impactStyle: 'splash',
       hitstopS: 0.025,
-      color: '#ffd836',
       accent: '#00e5ff',
     },
     enemy: {
@@ -982,7 +939,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.6,
       radius: 0.62,
-      mass: 0.8,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'launch',
@@ -1017,7 +973,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'stamp',
       impactStyle: 'crash',
       hitstopS: 0.045,
-      color: '#ff3b5c',
       accent: '#ffd836',
     },
     enemy: {
@@ -1026,7 +981,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 2,
       speed: 3.4,
       radius: 0.85,
-      mass: 2.5,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'flatten',
@@ -1063,7 +1017,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'clang',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#ffd836',
       accent: '#ffffff',
     },
     enemy: {
@@ -1072,7 +1025,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.7,
-      mass: 1,
       formation: 'conveyor',
       variants: 1,
       deathMode: 'pop',
@@ -1110,7 +1062,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'strike',
       impactStyle: 'crash',
       hitstopS: 0.045,
-      color: '#ff3b5c',
       accent: '#ffd836',
     },
     enemy: {
@@ -1119,7 +1070,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.65,
-      mass: 1.2,
       formation: 'conveyor',
       variants: 2,
       deathMode: 'launch',
@@ -1155,7 +1105,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'reel',
       impactStyle: 'sparkle',
       hitstopS: 0.035,
-      color: '#ffd026',
       accent: '#7ceeff',
     },
     enemy: {
@@ -1164,7 +1113,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 1.0,
-      mass: 3.0,
       formation: 'conveyor',
       variants: 1,
       deathMode: 'launch',
@@ -1189,7 +1137,6 @@ export const ROSTER: readonly WavePairing[] = [
     mode: 'factory',
     weightClass: 'boss',
     structure: 'boss',
-    twistLabel: 'EMPEROR SIEGE!!',
     weapon: {
       id: 'factory_press',
       name: 'Siege Press',
@@ -1202,7 +1149,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'stamp',
       impactStyle: 'crash',
       hitstopS: 0.05,
-      color: '#ff2442',
       accent: '#ffd836',
     },
     enemy: {
@@ -1211,7 +1157,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 2,
       speed: 3.7,
       radius: 0.88,
-      mass: 2.6,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'flatten',
@@ -1250,7 +1195,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'chomp',
       impactStyle: 'splash',
       hitstopS: 0,
-      color: '#ffd836',
       accent: '#34d35c',
     },
     enemy: {
@@ -1259,7 +1203,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.85,
       radius: 0.76,
-      mass: 1.1,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -1296,7 +1239,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'pop',
       impactStyle: 'pop_ring',
       hitstopS: 0.03,
-      color: '#ff499e',
       accent: '#ffd836',
     },
     enemy: {
@@ -1305,7 +1247,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.62,
-      mass: 0.6,
       formation: 'conveyor',
       variants: 5,
       deathMode: 'pop',
@@ -1342,7 +1283,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'slap',
       impactStyle: 'slap',
       hitstopS: 0.02,
-      color: '#ff4298',
       accent: '#ffe01b',
     },
     enemy: {
@@ -1351,7 +1291,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.7,
       radius: 0.64,
-      mass: 0.9,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'spank',
@@ -1385,7 +1324,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'reel',
       impactStyle: 'sparkle',
       hitstopS: 0.025,
-      color: '#00d98a',
       accent: '#ffd836',
     },
     enemy: {
@@ -1394,7 +1332,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.95,
-      mass: 2.2,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'launch',
@@ -1430,7 +1367,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'clang',
       impactStyle: 'sparkle',
       hitstopS: 0,
-      color: '#ff9ff3',
       accent: '#ffd836',
     },
     enemy: {
@@ -1439,7 +1375,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.7,
-      mass: 1,
       formation: 'conveyor',
       variants: 1,
       deathMode: 'pop',
@@ -1466,7 +1401,6 @@ export const ROSTER: readonly WavePairing[] = [
     structure: 'steady',
     sprintCueRpm: 104,
     sprintRpmMin: 98,
-    twistLabel: 'PUSH THE LINE!!',
     weapon: {
       id: 'factory_belt',
       name: 'Duck Tug-of-War',
@@ -1479,7 +1413,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'boing',
       impactStyle: 'splash',
       hitstopS: 0.025,
-      color: '#ffd836',
       accent: '#ff3b5c',
     },
     enemy: {
@@ -1488,7 +1421,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 3.6,
       radius: 0.62,
-      mass: 0.8,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'launch',
@@ -1523,7 +1455,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'bubble_pop',
       impactStyle: 'splash',
       hitstopS: 0,
-      color: '#7ceeff',
       accent: '#ff9ff3',
     },
     enemy: {
@@ -1532,7 +1463,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 2.25,
       radius: 0.56,
-      mass: 0.5,
       formation: 'drift',
       variants: 5,
       deathMode: 'pop',
@@ -1566,7 +1496,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'gust',
       impactStyle: 'wind',
       hitstopS: 0,
-      color: '#39d98a',
       accent: '#ffd836',
     },
     enemy: {
@@ -1575,7 +1504,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 4.0,
       radius: 0.55,
-      mass: 0.5,
       formation: 'conveyor',
       variants: 3,
       deathMode: 'pop',
@@ -1600,7 +1528,6 @@ export const ROSTER: readonly WavePairing[] = [
     mode: 'tug',
     weightClass: 'heavy',
     structure: 'steady',
-    twistLabel: 'HEAVE!!',
     weapon: {
       id: 'winch',
       name: 'Tug Rope',
@@ -1613,7 +1540,6 @@ export const ROSTER: readonly WavePairing[] = [
       hitStyle: 'reel',
       impactStyle: 'splash',
       hitstopS: 0.04,
-      color: '#c8a063',
       accent: '#ff3b5c',
     },
     enemy: {
@@ -1622,7 +1548,6 @@ export const ROSTER: readonly WavePairing[] = [
       hp: 1,
       speed: 0,
       radius: 0.8,
-      mass: 2.0,
       formation: 'conveyor',
       variants: 1,
       deathMode: 'pop',
@@ -1671,8 +1596,6 @@ export function climbLoadY(floors: number, progress: number): number {
   const p = floors >= CLIMB_TOWER_FLOORS - 1 ? 0 : Math.max(0, Math.min(1, progress));
   return CLIMB_BASE_Y + (f + p) * CLIMB_FLOOR_H;
 }
-
-export const LOADING_PAIRING: WavePairing = ROSTER.find((p) => p.id === 'loading_buffer')!;
 
 export const PAIRING_BY_ID: Readonly<Record<string, WavePairing>> = Object.fromEntries(
   ROSTER.map((p) => [p.id, p]),

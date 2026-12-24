@@ -90,7 +90,7 @@ export function createGameSession(o: SessionOpts): GameSession {
   let sim = o.game.createSim(ctx, { seed, ...(o.simOpts ?? {}) } as { seed?: number });
   o.input.bindTuning?.(tuning, o.game.id);
 
-  const hooksOf = () => (sim.snapshot() as { hooks?: Record<string, unknown> } | undefined)?.hooks;
+  const hooksOf = () => (sim.hooks ? sim.hooks() : (sim.snapshot() as { hooks?: Record<string, unknown> } | undefined)?.hooks);
 
   const stepOnce = (dt: number) => {
     clock.advance(dt);

@@ -8,6 +8,17 @@ export interface TuningEntry {
   value: TuningValue; def: TuningValue;
   min?: number; max?: number; step?: number; options?: readonly string[]; help?: string;
 }
+/** Reads a group of tunables as one object: `const read = readAll({ gap: num('gap', …) }); read().gap`. Fine to call every
+ *  tick: it is the same object until a value changes (so copy it before editing). */
+export function readAll<T extends object>(tunables: { [K in keyof T]: () => T[K] }): () => Readonly<T> {
+  const keys = Object.keys(tunables) as Array<keyof T>, get = keys.map((k) => tunables[k]), last: Array<T[keyof T]> = [];
+  let out: T | undefined;
+  return () => {
+    for (let i = 0; i < get.length; i++) { const v = get[i](); if (v !== last[i]) { last[i] = v; out = undefined; } }
+    return out ??= Object.fromEntries(keys.map((k, i) => [k, last[i]])) as T;
+  };
+}
+
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function detectStorage(): StorageLike | null {

@@ -59,7 +59,7 @@ class FakeHr implements HrDevice {
   emit(hr: number) { this.cbs.forEach((c) => c({ hr })); }
 }
 
-export interface FakeEnv { profile: Readonly<Profile>; gear: number; hooks?: Record<string, unknown> }
+export interface FakeEnv { profile: Readonly<Profile>; gear: number; hooks?: Readonly<Record<string, unknown>> }
 
 /** Simulated rider: cadence/power from a script or manual controls; drives FakeTrainer + fake HR. */
 export class FakeBike {

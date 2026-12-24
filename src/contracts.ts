@@ -254,6 +254,8 @@ export interface GameSim {
   update(dt: Seconds): void;       // called with FIXED_DT
   hud?(): GameHud;                 // read by the shell each frame; keep it cheap and plain-data
   snapshot(): unknown;             // plain data view-model consumed by renderer and tests
+  /** Optional: just `snapshot().hooks`, without building the rest. The fake rider's scripts read it every tick. */
+  hooks?(): Readonly<Record<string, unknown>>;
   isOver(): boolean;
   /** Optional: true while the sim shows its own pre-game menu (camp, loadout). The shell runs the sim through it (trainer neutral) and says GO only after it ends. */
   inMenu?(): boolean;

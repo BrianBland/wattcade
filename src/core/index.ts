@@ -1,6 +1,6 @@
 export { makeRng } from './rng';
 export { SimClock } from './clock';
-export { TuningRegistry, type TuningEntry, type TuningValue } from './tuning';
+export { TuningRegistry, readAll, type TuningEntry, type TuningValue } from './tuning';
 export { BikeStateStore, powerZoneOf, hrZoneOf } from './bikeState';
 export { ResistanceMixer } from './mixer';
 export { DataHub, type ControllerTarget } from './dataHub';

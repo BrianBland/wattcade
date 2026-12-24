@@ -62,6 +62,8 @@ describe('all games uphold core simulation invariants', () => {
         for (let b = 0; b < 6; b++) {
           s.step(30); // 1s blocks -> 6s per script
           assertHudAndSummaryFinite(game, s);
+          // hooks() is only a cheaper way to read snapshot().hooks (scripted riders use it every tick)
+          if (s.sim.hooks) expect(s.sim.hooks()).toEqual((s.sim.snapshot() as { hooks?: unknown }).hooks ?? {});
         }
         s.sim.dispose?.();
       }

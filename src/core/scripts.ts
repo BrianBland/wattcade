@@ -1,11 +1,11 @@
 import { hash01 } from './rng';
 import type { TimelineEvent } from './inputs';
 
-export interface ScriptEnv { hooks?: Record<string, unknown>; seed: number }
+export interface ScriptEnv { hooks?: Readonly<Record<string, unknown>>; seed: number }
 /** A fake-rider script. Power is expressed as an FTP fraction; undefined => let the trainer model decide. */
 export interface Script {
   name: string; description: string;
-  usesHooks?: boolean;               // sim.snapshot().hooks is read each tick when true
+  usesHooks?: boolean;               // sim.hooks() (or snapshot().hooks) is read each tick when true
   cadence(t: number, env?: ScriptEnv): number;
   powerFtp?(t: number, env: ScriptEnv): number | undefined;
   input?: TimelineEvent[];           // paired scripted input

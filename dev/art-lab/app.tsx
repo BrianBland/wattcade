@@ -76,7 +76,6 @@ function writeUrlNow(id: string, ui: Ui, cam?: { position: number[]; target: num
   history.replaceState(null, '', `?${p}`);
 }
 
-// ------------------------------------------------------------------------------------------------ index page
 function Index() {
   const [studies, setStudies] = useState<Array<{ id: string; s: Study | null }>>([]);
   const [counts, setCounts] = useState<Record<string, { open: number; total: number }>>({});
@@ -109,7 +108,6 @@ function Index() {
   );
 }
 
-// ------------------------------------------------------------------------------------------------ study view
 function Lab({ id, study }: { id: string; study: Study }) {
   const [ui, setUiRaw] = useState<Ui>(() => readUi(study));
   const setUi = (patch: Partial<Ui>) => setUiRaw((u) => ({ ...u, ...patch }));
@@ -150,7 +148,6 @@ function Lab({ id, study }: { id: string; study: Study }) {
   // the variant you're looking at stays put even if a filter (e.g. rejecting it) would hide it from the grid
   const focusId = all.some((v) => v.id === ui.a) ? ui.a : shown[0]?.id ?? all[0].id;
   const bId = all.some((v) => v.id === ui.b && v.id !== focusId) ? ui.b : (shown.find((v) => v.id !== focusId) ?? all.find((v) => v.id !== focusId))?.id ?? focusId;
-  const focus = all.find((v) => v.id === focusId)!;
 
   // feedback log: initial load, live updates (phone ↔ desktop ↔ agent), offline queue flush
   const reload = () => fetchLog(id).then(setLog);
@@ -196,7 +193,6 @@ function Lab({ id, study }: { id: string; study: Study }) {
 
   useEffect(() => { writeUrl(id, ui, stage.current instanceof Stage3D && ready ? stage.current.cameraState() : undefined); }, [ui, ready]);
 
-  // tiles
   const tiles: Tile[] = useMemo(() => {
     const { w: W, h: H } = size;
     if (!W || !H) return [];
@@ -663,7 +659,6 @@ function Thread({ entry, no, replies, resolved, onRestore, onReply }: { entry: E
   );
 }
 
-// ------------------------------------------------------------------------------------------------ boot
 async function boot() {
   const app = document.getElementById('app')!, id = q.get('study');
   if (!id) { render(<Index />, app); return; }

@@ -62,8 +62,6 @@ export const QUICK_TAGS = [
   'blends into bg', 'too realistic', 'too cartoony', 'stiff', 'perf worry',
 ] as const;
 
-export const LIGHTS = ['studio', 'noon', 'golden', 'overcast', 'night', 'harsh', 'game'] as const;
-
 let seq = 0;
 export function newId(now = Date.now()): string {
   seq = (seq + 1) % 1296;

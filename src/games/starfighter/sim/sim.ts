@@ -360,6 +360,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     shots.push({ id: ++id, x: sx, y: ey, vx: dx / d * 105, vy: dy / d * 105, damage, kind, tier: gunLevel });
   };
   if (!menu) launch();
+  const hooks = (): SfSnapshot['hooks'] => ({ powerFtp: craft === 'escort' ? targetFtp : protectedTarget(), cadence: rpmAsk !== null ? rpmAsk + 3 : Math.round(cadBase), boss: !!boss, drive: level });
   return {
     inMenu: () => menu, isOver: () => done,
     receive(a: unknown) {
@@ -824,6 +825,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       if (!opts.endless && timeline && p >= timeline.durationS) { done = true; emit('setDone'); persist(); ctx.resistance.clear('squadron'); }
       ctx.debug('quality', quality); ctx.debug('craft', craft);
     },
+    hooks,
     snapshot(): SfSnapshot {
       const theme = (sector - 1) % 5;
       const bi = timeline?.beats.length ? after(timeline.beats, p) - 1 : Math.floor(p / 0.6), bk = Math.round(p * (timeline?.hz ?? 10));
@@ -857,7 +859,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         segment: (() => { const cur = seg ?? segmenter.at(p).segment, next = segmenter.peek();
           return { index: cur.index, title: cur.title, biome: cur.biome, seed: cur.seed, nextBiome: next?.biome ?? cur.biome, nextSeed: next?.seed ?? cur.seed, switchIn: Math.max(0, cur.t1 - p), breather: cur.t1 - cur.t0 > 60 && p >= cur.t1 - 14 }; })(),
         scorecard,
-        banner: t < bannerUntil ? banner : '', strike: strikeTrail && t - strikeTrail.until < 0.6 ? { ...strikeTrail } : null, shakeScale: tun.shake(), hooks: { powerFtp: craft === 'escort' ? targetFtp : protectedTarget(), cadence: rpmAsk !== null ? rpmAsk + 3 : Math.round(cadBase), boss: !!boss, drive: level } };
+        banner: t < bannerUntil ? banner : '', strike: strikeTrail && t - strikeTrail.until < 0.6 ? { ...strikeTrail } : null, shakeScale: tun.shake(), hooks: hooks() };
     },
     hud(): GameHud {
       const hard = craft === 'striker' && level !== 'cruise' && coverLeft <= 0 && rejoinLeft <= 0;

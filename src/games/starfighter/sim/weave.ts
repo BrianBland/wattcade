@@ -27,7 +27,8 @@ export function createWeave(tl: MediaTimeline | undefined) {
   };
   const rawLen = (p: number) => { if (beats.length < 2) return fallback; const i = clamp(after(beats, p) - 1, 0, beats.length - 2); return beats[i + 1] - beats[i]; };
   /** Beat length averaged over ±1.5 s so the amplitude cap glides across tempo changes between songs. */
-  const beatLen = (p: number) => { let a = 0; for (let k = -10; k <= 10; k++) a += rawLen(p + k * 0.15); return a / 21; };
+  let lenAt = NaN, len = 0;   // the last answer: one moment is asked about several times in a row
+  const beatLen = (p: number) => { if (p !== lenAt) { let a = 0; for (let k = -10; k <= 10; k++) a += rawLen(p + k * 0.15); lenAt = p; len = a / 21; } return len; };
   /** Phrase index and start at p (16 s grid without analysis). */
   const phraseAt = (p: number) => { if (!phrases.length) { const i = Math.floor(p / 16); return { i, t0: i * 16, t1: i * 16 + 16 }; } const i = after(phrases, p) - 1; return { i, t0: phrases[i] ?? 0, t1: phrases[i + 1] ?? (phrases[i] ?? 0) + 16 }; };
   /** Pattern for a phrase: drawn from the section's set, never the same as the previous phrase's. */

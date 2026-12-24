@@ -20,7 +20,6 @@ const CSS = `
 .sq-title span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .sq-chip { display:inline-flex; align-items:baseline; gap:8px; }
 .sq-chip b { color:var(--acc,var(--neon,#00f0ff)); font:900 13px system-ui; letter-spacing:1.5px; text-transform:uppercase; }
-.sq-chip span { font:700 12px system-ui; color:#d8d4f5; }
 .sq-title b { display:block; font-size:clamp(15px,2vw,20px); font-weight:900; font-style:italic; letter-spacing:3px; text-transform:uppercase; color:var(--acc,var(--neon,#00f0ff)); text-shadow:0 0 14px color-mix(in srgb,var(--acc,var(--neon,#00f0ff)) 55%,transparent), 0 2px 0 #000; }
 .sq-title span { font:800 12px system-ui; letter-spacing:2px; text-transform:uppercase; color:var(--dim,#a29dcc); }
 .sq-stats { flex:none; display:flex; gap:clamp(12px,2.4vw,26px); justify-content:flex-end; text-align:right; }

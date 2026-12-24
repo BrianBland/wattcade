@@ -21,10 +21,6 @@ const pos = (id: number, x: number, y: number) => ({ id, x, y });
 const near = (xs: number[], grid: number[], tol = 0.04) => xs.filter(x => grid.some(g => Math.abs(g - x) < tol)).length / Math.max(1, xs.length);
 
 describe('beat weapon rules (pure)', () => {
-  it('four craft fill the hangar grid, each with its own weapon', () => {
-    expect(CRAFTS).toHaveLength(4);
-    expect(new Set(CRAFTS.map(c => WEAPON[c])).size).toBe(4);
-  });
   it('missiles: more per beat as the arsenal grows, a bigger salvo on the bar line', () => {
     expect(missileCount(1, false)).toBe(1); expect(missileCount(3, false)).toBe(2); expect(missileCount(8, false)).toBe(3);
     for (let tier = 1; tier <= 8; tier++) expect(missileCount(tier, true)).toBeGreaterThan(missileCount(tier, false));

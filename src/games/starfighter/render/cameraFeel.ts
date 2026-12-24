@@ -49,12 +49,6 @@ export function createCameraFeel() {
     impulse(amount: number) {
       trauma.add(amount);
     },
-    trauma: () => trauma.trauma(),
-    reset() {
-      trauma.reset();
-      turnRoll = 0; lift = 0; fovAdd = 0; tilt = 0; blizzard = 0;
-      initialized = false;
-    },
     step(input: CameraFeelInput): CameraFeelState {
       const dt = Math.max(0, Math.min(0.1, input.dt));
       const m = Math.max(0, Math.min(1, input.motionScale));

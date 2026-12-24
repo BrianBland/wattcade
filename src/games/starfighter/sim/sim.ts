@@ -96,7 +96,6 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   // The sway is part of the route (a pure function of time), so choreographed fire is authored around it too.
   // Soft-capped so the flanks stay distinct.
   route.weave = tt => { if (!tun.weave()) return 0; const w = weaveAt.at(tt + pOff, moveActivity(route, tt)) * tun.weave(); return 7 * Math.tanh(w / 7); };
-  /** Flank station (-1 left, 0 centre, 1 right) the ship holds or is heading for, and the hands-off pilot's state. */
   /** Next swing peak (else beat) at or after sim time `at`. */
   const peakAfterSim = (at: number) => { if (!tun.weave()) return beatAfter(at); const q = weaveAt.peakAfter(at + pOff) - pOff; return q >= at && q - at < 2.5 ? q : beatAfter(at); };
   let strikeRun: { from: number; until: number; hit: Set<number> } | null = null, strikeHits = 0;
@@ -261,7 +260,6 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
     }
   };
   const targetable = () => enemies.filter(inCombat).sort((a, b) => a.x - b.x || a.id - b.id);
-  /** Formations in combat, keyed by group (boss batteries group with their flagship). */
   /**
    * Move one flank left or right (rider or pilot).
    * Rider: an evasive roll. It starts this frame (cutting any running move short), takes `evadeRollS` per flank, and
@@ -886,7 +884,6 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   }
   /** Nova fires only when charged and no cover/rejoin is already running. */
   function novaReady(): boolean { return charge >= 100 && coverLeft <= 0 && rejoinLeft <= 0; }
-  /** Each arsenal tier paints locks faster: in-ride growth is what lets a rider clear whole formations. */
   /** Impact time for a volley fired now: the next beat when it is a natural flight time away. */
   function impactAt() { const nb = timeline?.beats.length ? beatAfter(t + 0.35) : t + 0.52; return nb - t <= 0.95 && nb > t + 0.3 ? nb : t + 0.52; }
   /** Damage taken by an enemy: a flagship shrugs most off while its batteries stand. */

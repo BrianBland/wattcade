@@ -16,44 +16,4 @@ export const UPGRADES: UpgradeDef[] = [
   { id: 'warp',       name: 'Warp Drive',    desc: 'Start 1 sector deeper (up to best - 1)',   max: 12, base: 1200,  growth: 1.5 },
 ];
 
-export type Levels = Partial<Record<UpgradeId, number>>;
-export const lvl = (l: Levels, id: UpgradeId) => l[id] ?? 0;
 export function upgradeCost(def: UpgradeDef, level: number): number { return Math.round(def.base * Math.pow(def.growth, level)); }
-
-export interface MetaMods {
-  dmgMult: number; hullMult: number; shieldMult: number; regenMult: number; fireMult: number; magnetMult: number;
-  odMult: number; odWidthMult: number; scrapMult: number; startGun: number; wingmen: number; pods: number; maxStartSector: number;
-}
-export function metaMods(l: Levels, bestSector: number): MetaMods {
-  return {
-    dmgMult: 1 + 0.08 * lvl(l, 'cannons'),
-    hullMult: 1 + 0.1 * lvl(l, 'plating'),
-    shieldMult: 1 + 0.1 * lvl(l, 'capacitor'),
-    regenMult: 1 + 0.08 * lvl(l, 'capacitor'),
-    fireMult: 1 + 0.06 * lvl(l, 'autoloader'),
-    magnetMult: 1 + 0.2 * lvl(l, 'magnet'),
-    odMult: 1 + 0.15 * lvl(l, 'overdrive'),
-    odWidthMult: 1 + 0.03 * lvl(l, 'overdrive'),
-    scrapMult: 1 + 0.1 * lvl(l, 'salvage'),
-    startGun: 1 + lvl(l, 'armory'),
-    wingmen: lvl(l, 'wingman'),
-    pods: lvl(l, 'pod'),
-    maxStartSector: Math.max(1, Math.min(1 + lvl(l, 'warp'), bestSector - 1)),
-  };
-}
-
-/** Spend the bank on the cheapest affordable upgrades (keeps the ship balanced). */
-export function autoInvest(bank: number, l: Levels): { bank: number; bought: UpgradeId[] } {
-  const bought: UpgradeId[] = [];
-  for (;;) {
-    let best: UpgradeDef | null = null, bestCost = Infinity;
-    for (const d of UPGRADES) {
-      if (lvl(l, d.id) >= d.max) continue;
-      const c = upgradeCost(d, lvl(l, d.id));
-      if (c < bestCost) { best = d; bestCost = c; }
-    }
-    if (!best || bestCost > bank) break;
-    bank -= bestCost; l[best.id] = lvl(l, best.id) + 1; bought.push(best.id);
-  }
-  return { bank, bought };
-}

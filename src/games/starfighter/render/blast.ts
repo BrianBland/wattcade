@@ -11,8 +11,6 @@ type Vfx = ReturnType<typeof createVfx>;
 export type DebrisSink = (x: number, y: number, z: number, rx: number, ry: number, rz: number, size: number) => void;
 export interface BlastColors { flash: THREE.Color; spark: THREE.Color; ring: THREE.Color; ember: THREE.Color; smoke: THREE.Color; dust: THREE.Color }
 const TAU = Math.PI * 2, G = 24, heat = new THREE.Color();
-/** How long a blast of size `S` stays visible (smoke included). */
-export const blastLife = (S: number) => S >= 2.5 ? BOSS_MAIN_AT + 3.2 : 3;
 /** Flagship chain: hull detonations, then the main blast at this age. */
 export const BOSS_MAIN_AT = 1.05;
 const fire = (v: Vfx, x: number, y: number, z: number, size: number, h: number, life: number, seed: number) => { heat.setRGB(h, 0, 0); v.add(VFX.fire, x, y, z, size, size, heat, life, seed); };

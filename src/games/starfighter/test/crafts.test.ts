@@ -75,6 +75,14 @@ describe('craft selection and save migration', () => {
     const sum = r.s.sim.summary(); expect(Number(sum.strikeHits)).toBeGreaterThan(10); expect(Number(sum.hits)).toBe(0); expect(r.snap().drive.level).toBeDefined();
     expect(r.s.sim.hud!().gears).toBe(false);
   }, 30_000);
+  it.each([0.7, 1.3])('difficulty set to %s from Pause moves the Escort\'s watt band with the trainer', (difficulty) => {
+    const r = rig({ craft: 'escort' }, 'z2', longMusic(), { bank: 1000 }); let asked = 120;
+    // the trainer holds the rider on the last watts it was sent
+    r.s.fakeBike!.useScript({ name: 'hold', description: '', powerFtp: () => { const c = r.s.commands.at(-1); if (c?.mode === 'erg') asked = c.watts; return asked / 200; }, cadence: () => 90 });
+    r.seconds(30); r.s.mixer.setDifficulty(difficulty); r.seconds(30);
+    const before = Number(r.s.sim.summary().onTargetS); r.seconds(120);
+    expect(Number(r.s.sim.summary().onTargetS) - before).toBeGreaterThan(60);
+  });
   it('the Striker on a trainer without ERG rides gears with a higher band and more resistance', () => {
     const profile = testProfile(); profile.gameData.starfighter = { v: 3, best: 0, legacyBest: 0, runs: 1, onTargetS: 0, unlockCredit: 0, craft: 'striker', totals: { kills: 0, bosses: 0 }, unlocked: ['cruiser', 'striker'], craftS: { cruiser: 0, escort: 0, striker: 0 } };
     const hub = new DataHub(), trainer = new FakeTrainer(); trainer.capabilities.erg = false; hub.attachTrainer(trainer);

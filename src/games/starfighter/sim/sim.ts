@@ -177,6 +177,8 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
   /** Craft the rider may fly now: unlocked, and the Escort needs ERG. */
   const canFly = (c: CraftId) => unlockedCraft(c) && (c !== 'escort' || ergAvailable);
   /** The Striker lets the trainer hold its harder watts when it can; otherwise it rides on gears like the Cruiser. */
+  /** The live difficulty: Pause can change it mid-ride, and the trainer's ERG watts already follow it. */
+  const difficulty = () => ctx.resistance.difficulty?.() ?? ctx.profile.settings.difficulty;
   const ergCraft = () => craft === 'escort' || craft === 'striker' && ergAvailable;
   const gears = () => !ergCraft();
   const levelOf = (c: CraftId) => tester() ? MAX_LEVEL : craftLevel(pendingS(c)).level;
@@ -416,7 +418,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       const wanted = protectedRide ? tun.recovery() : erg ? (level === 'cruise' && calmSection ? (striker ? 0.6 : 0.56) : ergFor(level)) : 0.65;
       if (Math.abs(wanted - lastWanted) > 0.005) { settleLeft = tun.settle(); lastWanted = wanted; }
       targetFtp += (wanted - targetFtp) * (1 - Math.exp(-dt / 2.5));
-      const scaled = erg ? Math.min(ctx.profile.settings.ergCapFtpFraction, Math.max(60 / ctx.profile.ftp, targetFtp * ctx.profile.settings.difficulty)) : 0.65;
+      const scaled = erg ? Math.min(ctx.profile.settings.ergCapFtpFraction, Math.max(60 / ctx.profile.ftp, targetFtp * difficulty())) : 0.65;
       // The Cruiser's band lifts a little with the drive (it stays conversational); the Striker's on gears lifts hard.
       const lift0 = erg ? 0 : rank(level), sBand = STRIKER_SIM[level];
       const floor = protectedRide ? 0 : erg ? scaled * 0.85 : striker ? sBand[0] : tun.floor() + lift0 * 0.02;
@@ -456,7 +458,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
       dist += speed * dt;
       // Any change into a push/burn is called out, including coming out of Nova cover or a regroup mid-phrase.
       if (level !== prevLevel) {
-        const wTxt = erg ? `${Math.round(ergFor(level) * ctx.profile.ftp * ctx.profile.settings.difficulty)} W` : rpmAsk ? `spin up · ${rpmAsk} RPM` : '';
+        const wTxt = erg ? `${Math.round(ergFor(level) * ctx.profile.ftp * difficulty())} W` : rpmAsk ? `spin up · ${rpmAsk} RPM` : '';
         // A re-entry off the phrase line never talks over a banner raised this second (new airspace, a song title).
         if (level !== 'cruise') { if (driveNow.changed || t > bannerUntil - 3) announce(`${level === 'burn' ? 'Burn' : 'Push'}${wTxt ? ` · ${wTxt}` : ''}`); emit('drive', { level }); }
       }
@@ -842,7 +844,7 @@ export function createSfSim(ctx: GameContext, opts: SfOpts = {}): GameSim {
         menuLeft: Math.max(0, 20 - menuT), sector, sectorName: SECTORS[theme].name, section: music.kind, intensity: music.intensity, beat: music.beatPulse,
         song: music.song, shipX: x, shipY, bank, dodge, hull, shield, quality, effort,
         upcoming: driveNow.next && started && !(coverLeft > 0 || rejoinLeft > 0) ? { label: driveNow.next.level === 'burn' ? 'Burn' : driveNow.next.level === 'push' ? 'Push' : 'Cruise', level: driveNow.next.level, left: Math.max(0, driveNow.next.at - p),
-          watts: ergCraft() ? Math.round(Math.min(ctx.profile.settings.ergCapFtpFraction, ergFor(driveNow.next.level) * ctx.profile.settings.difficulty) * ctx.profile.ftp) : null,
+          watts: ergCraft() ? Math.round(Math.min(ctx.profile.settings.ergCapFtpFraction, ergFor(driveNow.next.level) * difficulty()) * ctx.profile.ftp) : null,
           rpm: craft !== 'escort' && driveNow.next.level !== 'cruise' ? spinAsk(driveNow.next.level) : null } : null,
         drive: { level, speed, met: driveMet, exposed, rpm: rpmAsk, rel: rel(), ...(() => { const u = clamp((pace - tun.speedCruise()) / Math.max(1, tun.speedBurn() - tun.speedCruise()), 0, 1); return { dip: tun.dip() * u, fov: tun.fovAdd() * u, tilt: tun.tilt() * u }; })() }, charge, coverLeft, rejoinLeft, gunLevel, wingmen: pk.wingmen, missiles: pk.heavy,
         score: Math.round(score), kills, salvage, combo, deaths, selectedId, locks: [...locks], lockCapacity: lockCapacity(), lockProgress: clamp(1 - music.beatPulse, 0, 1), volleyFlash: Math.max(0, 1 - (t - volleyAt) / 0.8), lasers, weapon: weapon(), arcs, rails, shells, enemies, shots, bolts, fx, beams,

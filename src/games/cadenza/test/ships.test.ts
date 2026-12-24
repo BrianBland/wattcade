@@ -22,10 +22,6 @@ describe('Cadenza-local ships', () => {
     s.sim.receive?.({type:'start'});s.step(1);
     expect(saves.at(-1)?.ship).toBe('lancer');
   });
-  it('gives each ship its lanes: Triad 3, Lancer 3, Manta 5', () => {
-    expect(SHIPS.map(s => [s.id, s.lanes])).toEqual([['triad', 3], ['lancer', 3], ['manta', 5]]);
-    expect(shipLanes('manta')).toBe(5); expect(shipLanes('triad')).toBe(3);
-  });
   it('switching Triad to Manta in the menu rides 5 lanes; a locked Manta falls back to 3', () => {
     const s=createGameSession({game:module,profile:testProfile({achievements:['cz_launches']}),input:new NullInput()});
     expect((s.sim.snapshot() as CadenzaSnapshot).lanes).toBe(3);

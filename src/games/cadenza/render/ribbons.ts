@@ -84,7 +84,6 @@ export class ShipRibbons {
       this.acc -= 1 / RATE;
       for (const r of this.ribbons) { r.hist.copyWithin(1, 0, N - 1); r.hist[0] = hits.getComponent(r.band) * Math.sin(this.phase * (r.band === 2 ? 3 : r.band === 1 ? 1.6 : 1)); }
     }
-    if (this.acc > 1) this.acc = 0; // a long stall: don't replay it
     this.updateSparks(dt, hits.z, motion);
     for (const r of this.ribbons) {
       const c = r.color();

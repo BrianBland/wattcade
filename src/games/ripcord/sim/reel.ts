@@ -218,6 +218,3 @@ export function stripFor(o: {
   }
   return strip;
 }
-
-/** The soul a reel shows at the payline (spinning: the nearest rune). */
-export const showing = (r: Reel, t: number): Rune => r.strip[Math.min(r.land, Math.round(reelPos(r, t)))];

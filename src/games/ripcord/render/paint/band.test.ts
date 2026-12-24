@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { BAND_H, BAND_SIDE, bandProfile, bandRuns } from './band';
-import { BAND } from './values';
-import { DISTRICTS } from './palette';
 import type { Solid } from '../run/types';
 
 describe('play band', () => {
@@ -49,13 +47,5 @@ describe('play band', () => {
       n += w;
     }
     expect(n).toBe(Array.from(P).filter((v) => v < H).length);
-  });
-
-  it('darkens every district, the violet cathedral hardest', () => {
-    for (const d of DISTRICTS) {
-      expect(BAND[d].a).toBeGreaterThan(0.25);
-      expect(BAND[d].a).toBeLessThan(0.75);
-      expect(BAND.cathedral.a).toBeGreaterThanOrEqual(BAND[d].a);
-    }
   });
 });

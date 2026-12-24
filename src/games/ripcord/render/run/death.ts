@@ -78,7 +78,6 @@ export function deathView(
   // least 0.15 s after he is out of the frame. Stakes' beat is 1 s, so the black holds about 0.7 s.
   const back = Math.max(go + 0.15, len - DEATH.hold);
   if (s < back) {
-    // ---- the beat ----
     const phase: DeathView['phase'] = s < fz ? 'freeze' : s < ta ? 'whip' : s < go ? 'yank' : 'dark';
     const yu = phase === 'yank' ? easeIn((s - ta) / (go - ta)) : phase === 'dark' ? 1 : 0;
     // the snap: a 0.08 s jolt up as the cord takes him, then the haul (none at reduced motion: he stays and fades)

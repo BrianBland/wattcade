@@ -44,7 +44,6 @@ export const M = {
   oil: 32,
   flash: 33,
 } as const;
-export type Mat = (typeof M)[keyof typeof M];
 
 export const RAMPS: readonly Ramp[] = [
   ['#000000', '#000000', '#000000', '#000000', '#000000'], // empty

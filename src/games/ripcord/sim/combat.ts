@@ -132,7 +132,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     kills = 0,
     knocks = 0,
     escaped = 0,
-    blocks = 0,
     combo = 0,
     knocked = -1,
     armor = 1,
@@ -358,7 +357,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
       if (exposure === 'safe') {
         const block = e.armor || e.kind === 'brute' || e.kind === 'knight';
         host.effect(block ? 'block' : 'dodge', e.x, 1, undefined, e.kind, { weight: block ? 1 : 0 });
-        blocks++;
         e.rest = t + attackGap();
         e.x += parryPush();
         continue;
@@ -457,18 +455,10 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
   }
 
   return {
-    enterStage,
-    tick,
     blade,
     apply,
     release,
     step,
-    hurt,
-    /** One soul blast (today's pulse path). W1-B's strikes go through `apply`. */
-    blast(soul: Soul, power: number) {
-      return apply([{ soul, power, tags: [], source: 'pulse' }]);
-    },
-    boss,
     /** Damage everything on screen (sacrifice). */
     hurtAll,
     breakArmor(n: number) {
@@ -476,10 +466,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     },
     resetChain() {
       threaded = [];
-    },
-    /** The chain's current cap (chainCap plus Censer Chain's links). */
-    get chainCap() {
-      return cap();
     },
     get enemies(): readonly Enemy[] {
       return enemies;
@@ -507,10 +493,6 @@ export function createCombat(ctx: GameContext, host: CombatHost) {
     },
     get escaped() {
       return escaped;
-    },
-    /** Attacks blocked or dodged on cue. */
-    get blocks() {
-      return blocks;
     },
     get kills() {
       return kills;

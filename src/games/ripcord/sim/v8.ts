@@ -386,8 +386,6 @@ export function createV8(num: Num, deps: V8Deps) {
 
   return {
     demandOf,
-    sequence: demands.sequence,
-    schedule,
     arenas,
     arena,
     get slack() {
@@ -553,17 +551,8 @@ export function createV8(num: Num, deps: V8Deps) {
     get charge() {
       return Math.min(1, charge / (riteFtpS() * deps.ftp));
     },
-    get edge() {
-      return edge;
-    },
     get applied() {
       return applied;
-    },
-    get notches() {
-      return notches;
-    },
-    get holding() {
-      return !!heavy;
     },
     /** Metres per work second on cue (the par marker's unit for the gap). */
     get runMps() {

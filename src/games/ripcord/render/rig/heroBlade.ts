@@ -40,7 +40,6 @@ const FX: Record<Rune, readonly BladeFx[]> = {
   Banshee: ['drip', 'ring'],
   Feedback: ['ring', 'arc'],
 };
-export const bladeFx = (r: Rune | null): readonly BladeFx[] => (r ? FX[r] : []);
 
 /** What the renderer feeds the rig each frame (set from the sim snapshot by `setBladeFrom`). */
 export const bladeInput: { form: Rune | null; glow: readonly Soul[] } = { form: null, glow: [] };

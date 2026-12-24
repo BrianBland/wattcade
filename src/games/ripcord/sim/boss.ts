@@ -430,4 +430,3 @@ export function createBoss(num: Num, opts: { story?: boolean; arena?: boolean } 
     },
   };
 }
-export type BossFight = ReturnType<typeof createBoss>;

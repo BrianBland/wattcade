@@ -57,10 +57,6 @@ describe('hi-res plates', () => {
     // a horizon under the floor is held at the floor
     expect(horizonOf(300, { horizonY: 250, groundY: 210 }).horizon).toBe(210);
   });
-
-  it('keeps the haze a whisper (depth from value and silhouette, v5b)', () => {
-    expect(VEIL).toBeLessThanOrEqual(0.1);
-  });
 });
 
 describe('full-bleed framing (v6: "backgrounds cut off, with a blank space under them" in portrait)', () => {

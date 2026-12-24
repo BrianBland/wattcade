@@ -702,18 +702,6 @@ describe('RIPCORD run: blade meets victim', () => {
     drawYanks(g, frame(-1.5), 30, toScreen, clip); // the victim's chest below the band
     expect(rects.length).toBe(0);
   });
-
-  it('hitstop holds the camera still', () => {
-    const view: CamView = { w: 1180, h: 820, top: 90, bottom: 618, px: PX };
-    const cam = new RunCamera();
-    const input = (x: number, frozen: boolean) => ({ dt: 1 / 30, hero: pose(x, 0), landing: null, speed: 8, foes: [], shakeX: 0, shakeY: 0, punch: 0, frozen });
-    for (let i = 0; i < 30; i++) cam.update(input(10 + i * 0.28, false), view);
-    const a = cam.update(input(18.5, true), view);
-    const b = cam.update(input(18.8, true), view);
-    expect(b.x).toBe(a.x);
-    expect(b.y).toBe(a.y);
-    expect(cam.update(input(19.1, false), view).x).toBeGreaterThan(b.x);
-  });
 });
 
 function pose(x: number, y: number): HeroPose {

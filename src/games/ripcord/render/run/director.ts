@@ -653,7 +653,6 @@ export function createDirector(seed = SEED, opts: { fodder?: boolean } = {}): Di
         }
       }
       if (!duel) crashHold = Math.max(crashHold, crash.step(death ? death.hero : hero, show, o.motion));
-      // Thrown back by a foe that got through.
       // Clipped by a foe that got through (Stakes' `hurt`), or the blade turned on armour (`clang`).
       // (in a boss room every cut the sim makes at nobody else is one on the boss; the blow that breaks a plate is huge)
       const cutsNow: Hew[] = [];

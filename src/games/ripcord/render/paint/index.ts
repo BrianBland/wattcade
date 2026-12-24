@@ -36,11 +36,6 @@ export interface Painter {
   back(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number], plate?: PlateHook): void;
   /** Everything in front of the actors (foreground props, fog, lighting, colour grade). */
   front(g: G, frame: RunFrame, s: State, toScreen: (x: number, y: number) => [number, number]): void;
-  /** A stage-shaped spotlight for presentation beats (Deck's reel tease): darken the whole stage by k (0..1) toward
-   *  c (default black) except a dithered pixel pool of radius r around (x, y), all in stage px. Call after front(). */
-  spot?(g: G, x: number, y: number, r: number, k: number, c?: string): void;
-  /** motionScale(profile): 0 stills flicker, drift and sways. */
-  setMotion?(m: number): void;
   /** Debug counters: chunk bakes, the slowest bake and cached chunks. */
   stats?(): { bakes: number; bakeMaxMs: number; bakeMeanMs: number; chunks: number; stepMaxMs?: number };
   dispose(): void;
@@ -424,12 +419,6 @@ export function createPainter(opts: PainterOptions = {}): Painter {
       if (prev && f.k < 1) drawHi(g, stage, ph, f.camX, f.camY, prev, f.progress, f.t, m, 1, null, f.hz);
       const sky = skyDirty ? skyC : null;
       drawHi(g, stage, ph, f.camX, f.camY, scene, f.progress, f.t, m, prev ? f.k : 1, sky, f.hz, skyWas);
-    },
-    setMotion(v) {
-      m = v;
-    },
-    spot(g, x, y, r, k, c) {
-      if (stage) atmos.spot(g, stage, x, y, r, k, c);
     },
     stats: () => ({ bakes, bakeMaxMs: bakeMax, bakeMeanMs: bakes ? bakeSum / bakes : 0, chunks: chunks.size, stepMaxMs: stepMax }),
     back(g, frame, s, toScreen, plate) {

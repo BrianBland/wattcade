@@ -145,6 +145,5 @@ describe('RIPCORD run: the shield', () => {
     expect(shieldPose({ phase: 'wait', inS: 1, phaseS: 0 }, 9).dy).toBeGreaterThan(0.2);
     expect(shieldPose({ phase: 'hold', inS: 0, phaseS: 1 }, 9)).toEqual({ dx: 0, dy: 0 });
     expect(shieldPose({ phase: 'hold', inS: 0, phaseS: 1 }, 0.4).dx).toBeGreaterThan(0.2);
-    expect(U).toBeGreaterThan(0);
   });
 });

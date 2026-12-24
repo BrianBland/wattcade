@@ -365,9 +365,6 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
     get cleared() {
       return cleared;
     },
-    get failed() {
-      return failed;
-    },
     /** The share of the outer gates missed so far (0..1): it widens the War Temple's rooms, the same on any ride length. */
     get missedShare() {
       const outer = blinds.filter((b) => !b.last).length;
@@ -409,4 +406,3 @@ export function createStakes(num: StakesNum, plans: readonly BlindPlan[], distan
     },
   };
 }
-export type Stakes = ReturnType<typeof createStakes>;

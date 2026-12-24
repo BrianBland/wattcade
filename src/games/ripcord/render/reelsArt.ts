@@ -27,8 +27,6 @@ export function mix(a: string, b: string, k: number) {
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('');
 }
 
-/* ------------------------------------------------------------------ canvases */
-
 /**
  * A low-resolution layer: draw in art px, then blit nearest-neighbour. Null without a DOM. `ss`
  * supersamples it: the canvas holds `ss` fine pixels per art pixel and the context is scaled, so
@@ -83,8 +81,6 @@ export class PixelLayer {
   }
 }
 
-/* ------------------------------------------------------------------ raster kit */
-
 export function px(g: G, x: number, y: number, w: number, h: number, c: string) {
   if (w <= 0 || h <= 0) return;
   g.fillStyle = c;
@@ -136,8 +132,6 @@ export function dot(g: G, cx: number, cy: number, r: number, c: string) {
   for (let y = -r; y <= r; y++)
     for (let x = -r; x <= r; x++) if (x * x + y * y <= r2) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
 }
-
-/* ------------------------------------------------------------------ rune sprites */
 
 export type RuneVariant = 'normal' | 'flash' | 'dead';
 const sprites = new Map<string, HTMLCanvasElement>();

@@ -5,7 +5,6 @@
 import manifest from './art/foes/manifest.json';
 
 type Entry = { w: number; h: number; ax: number; ay: number; ref: number };
-export type ArtName = keyof typeof manifest.sprites;
 export type Raw = { data: Uint8ClampedArray; w: number; h: number; ax: number; ay: number; ref: number; cx: number };
 
 const ENTRIES = manifest.sprites as Record<string, Entry>;
@@ -81,12 +80,6 @@ export function loadFoeArt(): Promise<void> {
   return loading;
 }
 
-/** Test/dispose hook. */
-export function releaseFoeArt() {
-  raws.clear();
-  loading = null;
-}
-
 const OUTLINE = [14, 8, 24];
 /** The shared edge light (fodder, props): warm stage light from above and behind, neutral enough for every district. */
 const RIM_TOP = [236, 218, 190];
@@ -128,9 +121,6 @@ function paint(c: number[], h: number, s: number, v: number) {
 const inHue = (h: number, a: number, b: number) => (a <= b ? h >= a && h < b : h >= a || h < b);
 /** Siren's violet (the soul colour, #b45cff) stays off foes; magenta (cultist cables, phantom glitch) is a faction's. */
 const isViolet = (h: number, s: number) => inHue(h, 250, 298) && s > 0.14;
-const isRed = (h: number, s: number, v: number) => inHue(h, 335, 14) && s > 0.38 && v > 0.3;
-const isWarm = (h: number) => inHue(h, 14, 75);
-const clampN = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
 export const TONES: Record<string, Tone> = {
   // v4 commons: their colours are baked by bestiary.py; the runtime only gives each faction its rim light

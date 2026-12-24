@@ -201,18 +201,6 @@ export type Objective = {
   count?: readonly [number, number];
   state: 'idle' | 'active' | 'won' | 'missed';
 };
-export interface Combat {
-  enterStage(stage: Stage): void;
-  tick(dt: number, turns: number, cue: Cue, stage: Stage, segSec: number): KillEvent[];
-  blade(cuts: number, cue: Cue, hand: HandResult): KillEvent[];
-  apply(strikes: readonly Strike[]): KillEvent[];
-  release(): { order: readonly number[] /* enemy ids, detonation order */; kills: KillEvent[] };
-  readonly enemies: readonly Enemy[];
-  readonly objective: Objective | null;
-  readonly chain: number; // ≤ chainCap
-  readonly knocked: number; // sim time of last knockback, -1 if none
-}
-
 // ---------- fx (render contract) ----------
 export type FxKind =
   | 'kill'

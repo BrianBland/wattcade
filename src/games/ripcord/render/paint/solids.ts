@@ -119,7 +119,6 @@ function faceTile(look: Look, b: Solid): TileName {
   }
 }
 
-const topAt = (b: Solid, x: number) => (b.topR === undefined ? b.top : b.top + ((b.topR - b.top) * (x - b.x0)) / (b.x1 - b.x0));
 
 /** Bake one chunk at `uc` art px per unit, all at once. */
 export function bakeChunk(chunk: LevelChunk, look: Look, uc: number, outdoor: boolean): ChunkArt {

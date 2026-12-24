@@ -127,9 +127,6 @@ export function partsOf(name: string, src: Src | undefined): Part[] | null {
   cache.set(name, parts);
   return parts;
 }
-export function releaseParts() {
-  cache.clear();
-}
 
 /** Pure: assign every opaque pixel to its nearest weighted seed and find each part's joint and centroid. */
 export function cutParts(src: Src, seeds: readonly Seed[]): Part[] {

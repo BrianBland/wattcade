@@ -212,6 +212,3 @@ export function drawFx(g: CanvasRenderingContext2D, name: FxName, x: number, y: 
   g.drawImage(s.c, Math.round(x - s.ox), Math.round(y - s.oy));
   return true;
 }
-
-/** Every FX name, for previews and warm-up. */
-export const FX_NAMES = Object.keys(parts) as FxName[];

@@ -1033,7 +1033,3 @@ function rotateSkeleton(sk: Skeleton, a: number, cx: number, cy: number) {
 
 /** Seconds a spin's full body turn takes after contact (strike clock), inside its follow-through and recovery. */
 export const spinTurnS = (w: number) => Math.min(0.3, FOLLOW[w] + RECOVER[w] * 0.8);
-
-/** Seconds of strike clock that count as the "fast" part (exported for tests). */
-export const strikeTiming = (s: Strike) => ({ coil: (s.contactAt - s.startAt) * COIL[s.weight], follow: FOLLOW[s.weight] });
-export { TAU };

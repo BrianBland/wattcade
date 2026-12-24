@@ -114,8 +114,6 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   }
   if (tracks.size > 256) for (const [id, t] of tracks) if (t.seen < frame.t - 3 || t.seen > frame.t + 1) tracks.delete(id);
   if (foe.reaction === 'dead') {
-    // the fx layer owns the halves; draw them here only if Run has not wired `drawFoeFx`
-    if (Math.abs(gore.ranAt - frame.t) > 0.25) drawLocalHalves(g, foe, frame, u);
     return;
   }
   // The struck body holds a white flash through the victim's whole hitstop (at least one frame), then recoils.
@@ -176,7 +174,6 @@ export function drawFoeRig(g: G, foe: FoePlace, frame: RunFrame, u: number): voi
   telegraph(g, foe, spec.head, u);
 }
 
-// ---------- cutout animation ----------
 /**
  * raised: the blow comes down from overhead (the smear arcs high). wind/hit: the weapon part's angle (radians about
  * its joint, sprite space facing +x, y down: negative lifts it up and back) at the top of the wind-up and on the
@@ -438,25 +435,6 @@ function telegraph(g: G, foe: FoePlace, head: [number, number], u: number) {
   g.fillRect(hx - L, hy, L * 2 + 1, 1);
   g.fillStyle = '#ffd0dc';
   g.fillRect(hx, hy, 1, 1);
-}
-
-/** Fallback when the fx layer is not running: draw this foe's halves relative to its own origin. */
-function drawLocalHalves(g: G, foe: FoePlace, frame: RunFrame, u: number) {
-  void frame;
-  g.save();
-  snap(g);
-  g.imageSmoothingEnabled = false;
-  for (const b of gore.bodies) {
-    if (b.pose.id !== foe.id || b.pop) continue;
-    const s = halfSprite(b, u);
-    g.save();
-    g.translate(Math.round((b.x - foe.x) * u), Math.round(-(b.y - foe.y) * u));
-    g.rotate(-b.a);
-    g.scale(b.facing, 1);
-    g.drawImage(s.c, -Math.round(s.px), -Math.round(s.py));
-    g.restore();
-  }
-  g.restore();
 }
 
 /**

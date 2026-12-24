@@ -57,8 +57,6 @@ def parents(name):
     return PARENTS.get(name, (name, name))
 
 
-# ----------------------------------------------------------------------------------------------- colour helpers
-
 def lum(rgb):
     return rgb[..., 0] * 0.3 + rgb[..., 1] * 0.55 + rgb[..., 2] * 0.15
 
@@ -456,8 +454,6 @@ def bold(src, name):
         out = out * (1 - k) + np.clip(col, 0, 1) * k
     return np.clip(out, 0, 1), a
 
-
-# ----------------------------------------------------------------------------------------------- cells, atlas
 
 def cell(rgb, a, name):
     """A disc (S x S) down to a CELL cell: the disc at DISC of the cell, a soft halo of its colour round it."""

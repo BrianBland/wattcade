@@ -101,7 +101,6 @@ export abstract class Spell {
   }
 }
 
-// ---------------------------------------------------------------- Maw
 /** Seconds: the jaws gape in ahead of the contact, snap shut over the last SNAP of it, hold, then fade. A second snap
  *  (power 3+) worries the victim RESNAP later. */
 export const GAPE = 0.2,
@@ -230,7 +229,6 @@ function jaw(g: G, hx: number, hy: number, dir: number, Rp: number, rot: number,
   }
 }
 
-// ---------------------------------------------------------------- Blood
 /** The saw: a crimson strip lit on its upper edge, dark under, pale teeth along its top. */
 const SAW = { core: '#e8203a', hi: '#ff8a96', lo: '#8a0a22', tooth: '#ffd6dc' };
 const PROPS = new Set(['masonry', 'cage', 'mirror']);
@@ -408,7 +406,6 @@ function sawStrip(g: G, p0: [number, number], p1: [number, number], w: number, m
   }
 }
 
-// ---------------------------------------------------------------- Volt
 /** Seconds between hops of the chain, and an arc's life (white-hot for ARC_HOT, then its channel flickers out). */
 export const HOP_S = 0.04,
   ARC_LIFE = 0.3,
@@ -571,7 +568,6 @@ export function drawScorch(c: Ctx, s: Scorch) {
     }
 }
 
-// ---------------------------------------------------------------- Siren
 export const RING_SPEED = 15;
 export class SirenSpell extends Spell {
   ox = 0;
@@ -658,7 +654,6 @@ export class SirenSpell extends Spell {
   }
 }
 
-// ---------------------------------------------------------------- Mend (devour's heal)
 /** The heal: crimson motes stream from what he devoured (else from round him) into his chest, then a pulse rings out
  *  from it and small crosses rise. Lasts MEND_S. */
 export const MEND_S = 0.75;
@@ -748,10 +743,3 @@ export function makeSpells(f: SpellFx & { rune?: unknown }, targets?: Target[]):
   const souls = isRune(f.rune) ? soulsOf(f.rune) : [f.soul];
   return souls.map((soul) => spellOf({ id: f.id, at: f.at, power: f.power, soul, lead: f.soul }, targets));
 }
-
-/** A small star pop at a world point (pickups, trophy bursts) when the FX atlas is not up. */
-export function pop(g: G, x: number, y: number, c = '#fff6dc') {
-  px(g, x - 1, y, c, 3, 1);
-  px(g, x, y - 1, c, 1, 3);
-}
-export { disc as pixDisc };

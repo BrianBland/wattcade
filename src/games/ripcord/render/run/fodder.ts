@@ -205,16 +205,6 @@ export interface Fodder {
   body(id: number): FodderPlace | undefined;
   /** Render times of contacts made so far (deaths), for tests and metrics. */
   readonly made: readonly number[];
-  /** Counters for tuning: bodies scheduled per mode, and how the dynamic ones ended. */
-  readonly stats: {
-    prop: number;
-    scurry: number;
-    swoop: number;
-    dead: number;
-    gaveUp: number;
-    fled: number;
-    passed: number;
-  };
   /** Take the bodies out of a fight's ground, before it scrolls in (v8 heavies and arenas). */
   clear(x0: number, x1: number): void;
   reset(): void;
@@ -319,16 +309,6 @@ export function createFodder(seed: number): Fodder {
   /** Render times of every contact so far (sim swings that connected, fodder deaths): the rhythm's memory. */
   let beats: number[] = [];
   let contacts: FodderContact[] = [];
-  const stats = {
-    prop: 0,
-    scurry: 0,
-    swoop: 0,
-    dead: 0,
-    gaveUp: 0,
-    fled: 0,
-    passed: 0,
-  };
-
   function kill(b: Body, at: number, vx: number, vy: number) {
     if (b.dead !== undefined) return;
     b.dead = at;
@@ -338,7 +318,6 @@ export function createFodder(seed: number): Fodder {
     b.vy = vy;
     made.push(at);
     beats.push(at);
-    if (!b.fixed) stats.dead++;
   }
 
   /** Schedule one contact at render time T on the hero's plan: a route prop when its spot is still off screen, else a
@@ -364,7 +343,6 @@ export function createFodder(seed: number): Fodder {
           const b = propBody(-1 - serial++, prop, px, top.y, top.s.id, false);
           b.at = T;
           bodies.set(b.id, b);
-          stats.prop++;
           return true;
         }
       }
@@ -383,7 +361,6 @@ export function createFodder(seed: number): Fodder {
         const kind = pick(cast.ground, hash(seed, Math.round(bx * 2), 5));
         // A pack of one to three: the lead takes the blade, the rest are trampled or swept.
         const n = r < 0.3 ? 3 : r < 0.65 ? 2 : 1;
-        stats.scurry += n;
         for (let j = 0; j < n; j++) {
           const lag = j * (0.16 + 0.05 * hash(seed, bx, j));
           const id = -1 - serial++;
@@ -422,7 +399,6 @@ export function createFodder(seed: number): Fodder {
       by = h.y + (h.grounded ? 0.35 : 0.5);
     const x0 = Math.max(p.viewRight + 1, bx + 3),
       y0 = Math.max(by + 2.4, Math.min(p.viewTop + 0.6, by + 4.5));
-    stats.swoop++;
     bodies.set(id, {
       id,
       mode: 'swoop',
@@ -513,7 +489,6 @@ export function createFodder(seed: number): Fodder {
         }
         if (b.mode === 'prop') {
           if (b.x < Math.min(hero.x - 14, from)) {
-            if (!b.fixed) stats.passed++;
             bodies.delete(b.id);
           }
           continue;
@@ -541,8 +516,6 @@ export function createFodder(seed: number): Fodder {
             b.y += b.vy * p.dt;
           }
           if (k > 1.6 || b.x > p.viewRight + 3 || b.y > p.viewTop + 3) {
-            if (b.flee !== undefined) stats.fled++;
-            else stats.gaveUp++;
             bodies.delete(b.id);
           }
           continue;
@@ -695,7 +668,6 @@ export function createFodder(seed: number): Fodder {
     get made() {
       return made;
     },
-    stats,
     reset() {
       bodies.clear();
       rooms.clear();

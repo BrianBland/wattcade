@@ -74,7 +74,6 @@ export function barrierFor(level: RunLevel, seed: number, index: number, theme: 
   return null;
 }
 
-/** A district's blind gate standing across the route at x (where the run reaches it as the blind resolves). */
 /** A blind gate at x, standing on `on` (the top of the hero's tier there; default the level's ground at x). */
 export function gateAt(level: RunLevel, x: number, toll: number, seed: number, on?: number): CrashView {
   const ground = on ?? level.groundAt(x);

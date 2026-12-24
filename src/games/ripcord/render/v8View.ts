@@ -127,8 +127,6 @@ export function askParts(v: V8View, c: AskCue, power: number, easy: boolean): { 
   };
 }
 
-/* ------------------------------------------------------------------ beats */
-
 export type StrainBeat = { kind: 'notch'; n: number } | { kind: 'ease' } | { kind: 'slip' } | { kind: 'arm' };
 /**
  * Reads the load's beats off consecutive snapshots: a notch biting as the ramp climbs, an ease, the auto-slip, a

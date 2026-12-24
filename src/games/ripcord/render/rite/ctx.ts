@@ -25,7 +25,6 @@ export type Ctx = {
 };
 
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-export const ease = (k: number) => k * k * (3 - 2 * k);
 export const easeOut = (k: number) => 1 - (1 - k) * (1 - k);
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** Stable hash in [0, 1). */

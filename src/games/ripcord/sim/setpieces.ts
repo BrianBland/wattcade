@@ -197,9 +197,6 @@ export function createObjective(
     tick,
     view,
     units,
-    get done() {
-      return done;
-    },
     get state() {
       return state;
     },

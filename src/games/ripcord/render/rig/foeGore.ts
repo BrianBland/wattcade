@@ -166,8 +166,6 @@ export class Gore {
   motion = 1;
   /** v8: the boss room the fight is in (run/arena.ts), while its doors are shut. */
   room: GoreRoom | null = null;
-  /** Frame time of the last `advance` (lets drawFoe know whether the fx layer runs). */
-  ranAt = -1;
   /** The stage scale sprites are cut at (kept current by kill/draw: the sprite cache is per scale). */
   private u = 32;
 
@@ -670,7 +668,6 @@ export class Gore {
 
   /** Step the world to `frame.t` (frozen during hitstop). Call once per frame. */
   advance(frame: RunFrame) {
-    this.ranAt = frame.t;
     if (!(frame.t >= this.lastT) || frame.t - this.lastT > 2) {
       this.lastT = frame.t;
       this.dying = this.dying.filter((d) => d.start <= frame.t + 0.05 && frame.t - d.start < 2);

@@ -28,8 +28,6 @@ export function trackStrain(v: V8View | null, t: number) {
   return beat;
 }
 
-/* ------------------------------------------------------------------ art: the reel seals */
-
 const CHEVRON = ['....#....', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'];
 function chevron(g: G, x: number, y: number, c: string) {
   CHEVRON.forEach((row, j) => {
@@ -88,8 +86,6 @@ export function drawSeal(g: G, w: Win, s: Seal, t: number, motion: number) {
     px(g, x, y, 2, 1, '#fff2b0');
   }
 }
-
-/* ------------------------------------------------------------------ art: the top bar */
 
 /** The strain tag's plate: the ask fills it as the ramp climbs; its foot shows how much of the load is being ridden. */
 export function strainArt(p: G, r: Win, tag: StrainTag, t: number, motion: number) {
@@ -170,8 +166,6 @@ export function platesArt(p: G, r: Win, race: Race) {
     if (pl.state === 'missed') px(p, x, y + 4, w, 2, red);
   });
 }
-
-/* ------------------------------------------------------------------ art: the deck */
 
 type Pedal = NonNullable<ReturnType<typeof pedalOf>>;
 /** The L plate (art px): heat-rimmed while there is a load to drop, steel while it re-arms. */

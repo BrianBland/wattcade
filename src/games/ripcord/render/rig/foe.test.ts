@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
 import { FINE_SCALE, flashMode, holdMode, hsv, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
-import { RECIPES, procOf } from './foeBits';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
 import { M, Pix } from './foePix';
@@ -344,9 +343,6 @@ describe('gore world', () => {
     expect(floorUnder(level, 2, 1)?.id).toBe(1);
     expect(floorUnder(level, 2, 2.5)?.id).toBe(2);
     expect(floorUnder(level, 9, 5)).toBeNull();
-  });
-  it('every recipe piece has a procedural stand-in', () => {
-    for (const r of Object.values(RECIPES)) for (const [n] of r.bits) expect(procOf(n)).toBeTruthy();
   });
 });
 

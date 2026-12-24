@@ -42,11 +42,6 @@ class SkyAtlas {
     for (const c of this.cache.values()) releaseCanvas(c);
     this.cache.clear();
   }
-  /** The part's master aspect (h / w). */
-  aspect(name: SkyName) {
-    const r = parts[name].rect;
-    return r[3] / r[2];
-  }
 
   /** `name` scaled to w × h stage px, hard alpha, faded to dither `level` (4 = full); null until the art loads. */
   plate(name: SkyName, w: number, h: number, level = 4): Canvas | null {

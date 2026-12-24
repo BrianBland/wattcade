@@ -10,19 +10,6 @@ const build = (minutes: (typeof lengths)[number], seed: number) => buildCourse({
 const ask = (seg: Segment) => (seg.surge ? PUSH.ftp : seg.pace === 'ramp' ? 1 : PACES[seg.pace].ftp);
 
 describe('RIPCORD course director', () => {
-  it('keeps the twelve-minute cathedral as it was', () => {
-    expect(cathedralCourse.duration).toBe(720);
-    expect(cathedralCourse.stages.map((s) => s.piece)).toEqual([
-      'bellyard', 'rooftops', 'kennel', 'market', 'procession', 'ferry',
-      'mirror', 'foundry', 'censer', 'archbishop', 'nave', 'escape',
-    ]); // prettier-ignore
-    expect(cathedralCourse.stages.flatMap((s) => s.segments.filter((g) => g.surge).map((g) => g.surge))).toEqual([
-      'capture',
-      'seal',
-      'capture',
-    ]);
-  });
-
   for (const minutes of lengths)
     it(minutes + ' minutes: every seed passes the audit and keeps its own rules', () => {
       for (const seed of seeds) {

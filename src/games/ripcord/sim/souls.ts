@@ -13,7 +13,6 @@ export const PARENTS: Readonly<Record<Compound, readonly [Soul, Soul]>> = {
   Feedback: ['Volt', 'Siren'],
 };
 export const OPPOSITE: Readonly<Record<Soul, Soul>> = { Maw: 'Siren', Siren: 'Maw', Blood: 'Volt', Volt: 'Blood' };
-export const FLESH: readonly Soul[] = ['Maw', 'Blood'];
 
 export const isCompound = (r: Rune | null | undefined): r is Compound => !!r && r in PARENTS;
 /** The souls a rune carries: one for a soul, two for a compound. */

@@ -6,8 +6,6 @@ export const CHUNK = 28;
 export const TIER = 1.8;
 /** World units per sim screen of travel. Foes spawn 1.045 screens ahead, so this keeps them off-screen. */
 export const U = 19;
-/** The sim hero stands at x 0.09 screens (combat.ts HERO_X). */
-export const SIM_HERO_X = 0.09;
 /** Screen fraction the drawn hero stands for (the 2D overlays' HERO): 1.9 u ahead of the sim hero, so kills land
  *  in front of the blade and the old fraction-space effects line up with the world. */
 export const HERO_Q = 0.19;
@@ -64,8 +62,6 @@ export const BODY = 0.88;
 /** Height under a beam a slide fits through. */
 export const SLIDE_H = 0.5;
 
-/** Sim velocity (screens/s) → hero speed (u/s) is ×U; easy paces flow lighter, work blocks go wild. */
-export const SPEED_MIN = 0; // the hero idles when the rider stops
 /** Seconds of planned motion kept ahead of the clock. */
 export const HORIZON = 1.4;
 /** Longest flat run (s) the planner allows before a flourish, by intensity: easy → work. */

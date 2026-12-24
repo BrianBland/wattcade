@@ -27,10 +27,6 @@ export type BossPose = {
   /** Seconds since death (-1 alive). */
   dying: number;
   facing: 1 | -1;
-  knees?: number;
-  kneesMax?: number;
-  pipes?: number;
-  pipesMax?: number;
   /** 0..1 heart exposure. */
   heart?: number;
   /** Seconds since it fled (-1 not fleeing): the limp. */
@@ -73,10 +69,6 @@ export function bossPoseOf(v: BossView, t: number, hitAt = -1, facing: 1 | -1 = 
     phase: v.phase === 'second' || v.phase === 'organ' || v.phase === 'chase' ? 'second' : 'first',
     dying: v.slainAt >= 0 ? t - v.slainAt : -1,
     facing,
-    knees: v.knees,
-    kneesMax: v.kneesMax,
-    pipes: v.pipes,
-    pipesMax: v.pipesMax,
     heart: v.heart,
     fled: v.fledAt >= 0 ? t - v.fledAt : -1,
     ...attackOf(v, t),

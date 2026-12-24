@@ -216,7 +216,6 @@ describe('RIPCORD reels in the sim', () => {
     while (state().t < r.stop - 0.05) {
       const s = state();
       expect(s.hand).toMatchObject({ ...resolve(s.slots.slice(1)), notes: expect.any(Array) });
-      expect(s.hand.count).toBe(resolve(s.slots.slice(1)).count);
       if (s.active !== prev) {
         fired++;
         expect(s.active, 'a spinning socket never fires').not.toBe(0);

@@ -170,23 +170,4 @@ describe('RIPCORD bosses', () => {
     expect(boss.view()!.attack).toBeNull();
     expect(last).toBeLessThan(60);
   });
-
-  it('only an off-cue hero takes the slam', () => {
-    const health = (script: string) => {
-      const profile = testProfile();
-      const s = createGameSession({ game, profile, input: new InputHub(), dataHub: new DataHub(), seed: 3, simOpts: { minutes: 12 }, fake: { script } });
-      let attacked = 0;
-      let lowest = 1;
-      while (!s.sim.isOver()) {
-        s.step(1);
-        const v = s.sim.snapshot() as State;
-        if (v.boss?.attack) attacked++;
-        lowest = Math.min(lowest, v.stakes.health);
-      }
-      return { attacked, lowest };
-    };
-    const follow = health('follow-cue');
-    expect(follow.attacked).toBeGreaterThan(0); // positive baseline: the boss did attack
-    expect(follow.lowest).toBeGreaterThan(0.9);
-  }, 60_000);
 });

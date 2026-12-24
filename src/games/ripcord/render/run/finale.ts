@@ -84,7 +84,6 @@ export function templeLook(
 export function finaleLight(ending: Ending | null | undefined, e: number, motion = 1): number {
   if (!ending || e <= 0) return 0;
   // reduced motion: the same light, eased in over the same seconds (a grade is not motion, but no step either)
-  void motion;
   const k = Math.min(1, e / FINALE_RAMP_S);
   return k * k * (3 - 2 * k);
 }

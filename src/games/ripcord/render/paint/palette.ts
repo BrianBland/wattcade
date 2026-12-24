@@ -12,16 +12,6 @@ import { mix } from './kit';
 
 export type DistrictKey = 'bellyard' | 'kennel' | 'market' | 'foundry' | 'ossuary' | 'cathedral' | 'daybreak';
 export const DISTRICTS: readonly DistrictKey[] = ['bellyard', 'kennel', 'market', 'foundry', 'ossuary', 'cathedral', 'daybreak'];
-/** Player-facing district names (the sim's labels may still carry the v3 names this round). */
-export const DISTRICT_NAME: Record<DistrictKey, string> = {
-  bellyard: 'Antenna Roofs',
-  kennel: 'Maglev Kennels',
-  market: 'Night Market',
-  foundry: 'Bone Foundry',
-  ossuary: 'Scrapyard',
-  cathedral: 'The Heart',
-  daybreak: 'Daybreak',
-};
 
 export type Weather = 'ash' | 'rain' | 'embers' | 'motes' | 'petals';
 

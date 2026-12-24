@@ -64,12 +64,6 @@ export type MjExtra = {
   smearDir: number;
 };
 const has = (n: string) => n in MJ.parts;
-const restOf = (n: string) => {
-  const p = MJ.parts[n];
-  if (!p) return 0;
-  if (p.axis) return Math.atan2(p.axis[1], p.axis[0]);
-  return 0;
-};
 /** The coat's painted direction (pivot to the middle of its hem), so the rope turns it from there. */
 function coatRest(n: string) {
   const p = MJ.parts[n];

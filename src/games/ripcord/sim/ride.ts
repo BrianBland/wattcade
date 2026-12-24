@@ -10,7 +10,6 @@ export function section(at: CourseAt) {
   return {
     start: seg.at,
     pace: seg.pace,
-    name: seg.label,
     next: next?.seg.label,
     nextPace: next?.seg.pace,
     left: Math.max(0, seg.at + seg.len - sec),
@@ -24,7 +23,6 @@ export type RideCue = Cue & {
   road: ReturnType<typeof section>;
   seg: Segment;
   push: boolean;
-  surge?: SurgeKind;
   /** v8 (sim/v8.ts): the plan's trainer load (×FTP, difficulty applied, unstrained) and the Strain sent on top. */
   plan?: { loadFtp: number; watts: number; strain: number };
 };
@@ -236,7 +234,6 @@ export function ride(ctx: GameContext) {
       road,
       seg: at.seg,
       push,
-      surge: at.seg.surge,
       ...(extra ? { plan: { loadFtp: erg ? Math.min(ctx.profile.settings.ergCapFtpFraction, load * scale) : load * scale, watts, strain: sent?.strain ?? 0 } } : {}),
     };
   }

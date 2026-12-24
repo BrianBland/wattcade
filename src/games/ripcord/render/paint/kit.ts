@@ -23,8 +23,6 @@ export function rng(seed: number) {
   };
 }
 export type Rng = ReturnType<typeof rng>;
-export const pick = <T>(r: Rng, list: readonly T[]) => list[Math.floor(r() * list.length) % list.length];
-export const range = (r: Rng, a: number, b: number) => a + (b - a) * r();
 export const irange = (r: Rng, a: number, b: number) => Math.floor(a + (b - a + 1) * r());
 
 export function makeCanvas(w: number, h: number): Canvas {
@@ -73,16 +71,12 @@ export class CanvasCache {
   has(key: string) {
     return this.m.has(key);
   }
-  get size() {
-    return this.m.size;
-  }
   clear() {
     for (const c of this.m.values()) release(c);
     this.m.clear();
   }
 }
 
-// ---------- colour ----------
 export type RGB = [number, number, number];
 export function rgb(hex: string): RGB {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -132,15 +126,10 @@ export function ramp(a: string, b: string, n: number) {
   return Array.from({ length: n }, (_, i) => mix(a, b, n > 1 ? i / (n - 1) : 0));
 }
 
-// ---------- raster primitives (integer pixels, no AA) ----------
 export function rect(g: G, c: string, x: number, y: number, w: number, h: number) {
   if (w <= 0 || h <= 0) return;
   g.fillStyle = c;
   g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-}
-export function dot(g: G, c: string, x: number, y: number) {
-  g.fillStyle = c;
-  g.fillRect(Math.round(x), Math.round(y), 1, 1);
 }
 /** Filled disc from horizontal spans. */
 export function disc(g: G, c: string, cx: number, cy: number, r: number) {
@@ -263,7 +252,6 @@ export function poly(g: G, c: string, pts: readonly number[]) {
   }
 }
 
-// ---------- ordered dither ----------
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** Bayer threshold at (x, y) in [0, 1). */
 export const bayer = (x: number, y: number) => (BAYER4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
@@ -291,24 +279,5 @@ export function dither(g: G, c: string, k: number, x: number, y: number, w: numb
   g.fillStyle = ditherPattern(g, c, k * 16);
   g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
-/** Vertical dithered gradient of c from coverage k0 (top) to k1 (bottom) over [y, y+h), in 17 bands max. */
-export function ditherV(g: G, c: string, k0: number, k1: number, x: number, y: number, w: number, h: number) {
-  if (h <= 0) return;
-  const steps = Math.max(1, Math.min(17, Math.round(Math.abs(k1 - k0) * 16) + 1));
-  let prev = Math.round(y);
-  for (let i = 0; i < steps; i++) {
-    const yEnd = Math.round(y + (h * (i + 1)) / steps);
-    const k = k0 + ((k1 - k0) * (i + 0.5)) / steps;
-    dither(g, c, k, x, prev, w, yEnd - prev);
-    prev = yEnd;
-  }
-}
-
-/** Clears the cached dither patterns (they belong to a context that may be gone). */
-export function resetPatterns() {
-  patterns.clear();
-}
-
 /** Positive modulo. */
 export const mod = (a: number, n: number) => ((a % n) + n) % n;
-export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);

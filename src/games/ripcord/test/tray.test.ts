@@ -36,8 +36,6 @@ describe('RIPCORD card tray: timing in the ride', () => {
       expect(gap, `tray at ${opens[k].at.toFixed(2)} only ${gap.toFixed(2)} s after the last`).toBeGreaterThanOrEqual(8 - 1e-6);
     }
     // Hands off, each tray times out on choiceS (10 s): a ride spends well under a minute and a half in trays.
-    const spent = closes.reduce((a, c, k) => a + (c - opens[k].at), 0);
     for (let k = 0; k < closes.length; k++) expect(closes[k] - opens[k].at).toBeLessThanOrEqual(10 + 0.05);
-    expect(spent).toBeLessThan(opens.length * 10 + 1);
   }, 60_000);
 });

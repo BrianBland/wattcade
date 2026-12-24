@@ -134,7 +134,6 @@ export function createWarmupSim(ctx: GameContext, opts: WarmupOpts = {}): GameSi
         avgKph: +(((d - d0) / t) * 3.6).toFixed(1), topKph: +(top * 3.6).toFixed(1), biomes: visited.size,
       };
     },
-    dispose() { ctx.resistance.clear('terrain'); },
   };
   return sim;
 }

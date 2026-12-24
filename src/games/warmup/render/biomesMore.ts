@@ -5,7 +5,6 @@ import { disc, noise1, rect, silhouette, tri, type BiomeLook, type G } from './p
 
 const wrap = (x: number, span: number) => ((x % span) + span) % span;
 
-// ---------------- under the sea ----------------
 function kelp(g: G, h: number, x: number, y: number, t: number) {
   const n = 3 + Math.floor(h * 10) % 3, tall = 18 + h * 16;
   g.strokeStyle = h > 0.1 ? '#2f8f5a' : '#3fae6a'; g.lineWidth = 1.6;
@@ -62,7 +61,6 @@ const underwater: BiomeLook = {
   },
 };
 
-// ---------------- jungle ----------------
 function bigTree(g: G, h: number, x: number, y: number, t: number) {
   rect(g, '#4a3220', x - 2, y - 26, 4, 26);
   disc(g, '#1f6b2a', x, y - 30, 10); disc(g, '#2a8a36', x - 6, y - 27, 7); disc(g, '#2a8a36', x + 6, y - 28, 7); disc(g, '#3aa046', x - 2, y - 33, 5);
@@ -105,7 +103,6 @@ const jungle: BiomeLook = {
   celestial(g, w) { disc(g, '#fff6c8', w * 0.7, 20, 8); },
 };
 
-// ---------------- desert canyon ----------------
 export function saguaro(g: G, h: number, x: number, y: number) {
   const tall = 14 + h * 14;
   rect(g, '#3f8a46', x - 2, y - tall, 4, tall);
@@ -132,7 +129,6 @@ const desert: BiomeLook = {
   celestial(g, w) { disc(g, '#fff2b0', w * 0.25, 26, 11); disc(g, '#ffe680', w * 0.25, 26, 9); },
 };
 
-// ---------------- volcano ----------------
 const volcano: BiomeLook = {
   sky: ['#2a0c1a', '#a8382a'], haze: '#3a1a1a', ridge: '#3a2626', mid: '#2e2222', ground: '#2a2020', groundDark: '#ff6a1a',
   road: '#4a3a38', roadEdge: '#ff7a2a', roadKind: 'dust', stars: 0.3,
@@ -164,7 +160,6 @@ const volcano: BiomeLook = {
   celestial(g, w) { disc(g, '#ff9a6a55', w * 0.2, 30, 10); },
 };
 
-// ---------------- snowy pass ----------------
 function pine(g: G, h: number, x: number, y: number) {
   const s = 0.8 + h * 0.8;
   rect(g, '#4a3220', x - 1, y - 4 * s, 2, 4 * s);

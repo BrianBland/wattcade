@@ -7,7 +7,6 @@ import { NEW_LOOKS } from './biomesNew';
 import { polishWorld } from './worldPolish';
 export { noise1, type G, type BiomeLook } from './paint';
 
-// ---------------- countryside ----------------
 function tree(g: G, h: number, x: number, y: number) {
   const s = 0.8 + h * 0.6;
   rect(g, '#5b3a22', x - 1, y - 7 * s, 2, 7 * s);
@@ -53,7 +52,6 @@ const countryside: BiomeLook = {
   celestial(g, w) { disc(g, '#fff6c8', w * 0.82, 24, 9); disc(g, '#fff0a0', w * 0.82, 24, 7); },
 };
 
-// ---------------- seaside ----------------
 function palm(g: G, h: number, x: number, y: number, t: number) {
   const lean = (h - 0.2) * 8;
   g.strokeStyle = '#8a6a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * 0.3, y - 10, x + lean, y - 18); g.stroke();
@@ -105,7 +103,6 @@ const seaside: BiomeLook = {
   celestial(g, w) { disc(g, '#fff9db', w * 0.18, 22, 8); },
 };
 
-// ---------------- moon ----------------
 function crater(g: G, x: number, y: number, r: number) {
   g.fillStyle = '#6b6b78'; g.beginPath(); g.ellipse(x, y, r, r * 0.35, 0, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#9a9aa8'; g.beginPath(); g.ellipse(x, y - r * 0.12, r * 0.8, r * 0.22, 0, 0, Math.PI); g.fill();

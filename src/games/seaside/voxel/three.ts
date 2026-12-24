@@ -6,28 +6,6 @@ import { mergeMeshData } from './merge';
 import { meshChunkGreedy } from './greedy';
 import { finish, type Work } from '../../kit/sliced';
 
-export interface BuiltGrid { group: THREE.Group; faces: number; chunks: number }
-
-export function buildGrid(grid: VoxelGrid, opts: MeshOpts, material: THREE.Material, shadows = { cast: true, receive: true }): BuiltGrid {
-  const group = new THREE.Group();
-  let faces = 0, chunks = 0;
-  for (const key of grid.chunks.keys()) {
-    const m = opts.greedy ? meshChunkGreedy(grid, key, opts) : meshChunk(grid, key, opts);
-    if (!m.faces) continue;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(m.colors, 3));
-    geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.castShadow = shadows.cast; mesh.receiveShadow = shadows.receive;
-    group.add(mesh);
-    faces += m.faces; chunks++;
-  }
-  return { group, faces, chunks };
-}
-
 /**
  * Global look switches shared by every voxel material (uniform objects, so a look can change at runtime with no rebuild).
  *   bevel: per-cube edge shading — faces read as individual blocks, even when greedy-merged (0..1)
@@ -121,14 +99,6 @@ export function geometryFrom(m: MeshData): THREE.BufferGeometry {
   geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
   geo.computeBoundingSphere();
   return geo;
-}
-
-const meshAll = (grid: VoxelGrid, keys: number[], opts: MeshOpts) => keys.map((k) => (opts.greedy ? meshChunkGreedy(grid, k, opts) : meshChunk(grid, k, opts)));
-
-/** All chunks of a grid as ONE mesh (one draw call). Returns null when there are no faces. */
-export function buildMergedMesh(grid: VoxelGrid, opts: MeshOpts, material: THREE.Material): { mesh: THREE.Mesh; faces: number } | null {
-  const m = mergeMeshData(meshAll(grid, [...grid.chunks.keys()], opts));
-  return m ? { mesh: new THREE.Mesh(geometryFrom(m), material), faces: m.faces } : null;
 }
 
 /** Chunks merged into one mesh per `cell`-metre square cluster: few draw calls, frustum culling still works per cluster. */

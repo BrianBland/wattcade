@@ -8,7 +8,7 @@ import type { Structure } from './coastBuild';
 import { approachLane, HALL, HEAD, headLocal, headWorld, islandRoute, islandSpan, PLATEAU_Y } from './islandLayout';
 import { I } from './islandPalette';
 
-/** The head is designed in unit space (prototype stills/later/monkey.ts, ~15 units tall); metres per unit. */
+/** The head is designed in unit space (~15 units tall); metres per unit. */
 export const K = 3.4;
 const rnd = (a: number, b: number, c = 0) => hash2(a * 1.31 + c * 7.7, b * 0.73 - c * 3.1, c);
 

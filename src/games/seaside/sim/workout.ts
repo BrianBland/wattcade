@@ -83,7 +83,6 @@ export function ftpScale(ftp: number | undefined, t: Pick<WorkoutTuning, 'refFtp
   return ftp === undefined || !(ftp > 0) ? 1 : clamp(ftp / t.refFtp, t.ftpMinK, t.ftpMaxK);
 }
 
-/** Is the rhythmic pulse on right now? */
 export function pulseOn(kind: PulseKind, st: Pick<TrainerState, 'sceneT' | 'crankRevs'>, t: WorkoutTuning): boolean {
   const phase = kind === 'paddle' ? st.sceneT / t.paddlePeriodS : st.crankRevs / t.flapRevs;
   return phase - Math.floor(phase) < t.pulseOn;

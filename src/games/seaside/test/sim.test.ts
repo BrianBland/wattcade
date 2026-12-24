@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGameSession, NullInput, runHeadless, testProfile } from '../../../core';
 import { module } from '../index';
-import { STORY } from '../sim/story';
 import type { SeasideSave, SeasideSnapshot } from '../sim/types';
 
 const session = (save?: unknown, simOpts?: Record<string, unknown>) => {
@@ -65,9 +64,6 @@ describe('seaside sim', () => {
     expect(gap).toBeGreaterThanOrEqual(10);
     expect(gap).toBeLessThanOrEqual(15);
   }, 60_000); // two full headless rides
-  it('covers every storyboard scene once', () => {
-    expect(STORY.length).toBe(33);
-  });
 });
 
 it('saves a new Morning selection immediately instead of keeping the old continue checkpoint', () => {

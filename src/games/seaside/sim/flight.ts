@@ -58,7 +58,6 @@ export function stepFlight(s: FlightState, steer: number, p: number, speed: numb
   return { x, bank };
 }
 
-/** Inside the ribbon? */
 export const inRibbon = (x: number, p: number, t: Pick<FlightTuning, 'ribbonHalf'>) => Math.abs(x - ribbonAt(p)) <= t.ribbonHalf;
 
 /** Rail speed factor: carried along in the ribbon, a longer glide outside it (never a stop, never a fall). */

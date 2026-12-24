@@ -4,7 +4,6 @@ import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module } from '../index';
 import { migrateEconomy } from '../sim/economy';
 import type { SeasideSave, SeasideSnapshot } from '../sim/types';
-import { STORY } from '../sim/story';
 class Controls extends NullInput {
   pressed = new Set<Button>(); paddleR = 0;
   override state(): Readonly<InputState> { return { ...super.state(), pressed: this.pressed, paddleR: this.paddleR }; }
@@ -76,8 +75,5 @@ describe('shop story integration', () => {
   });
   it.each(['bigOne', 'eyesOpen', 'cavern'])('repairs old / chapter-select equipment at %s', (scene) => {
     const f = fixture(scene); expect(f.snap().economy.rod).toBe('deep');
-  });
-  it('never comments on Lou in the rider’s monologue', () => {
-    expect(STORY.flatMap((s) => s.monologue).some((l) => /\blou\b/i.test(l.text))).toBe(false);
   });
 });

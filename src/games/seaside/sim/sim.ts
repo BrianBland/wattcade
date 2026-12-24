@@ -638,6 +638,5 @@ export function createSeasideSim(ctx: GameContext, opts: SeasideOpts = {}): Game
         'Biggest fish': biggest ? `${biggest.name}, ${biggest.kg} kg` : '-',
       };
     },
-    dispose() { ctx.resistance.clear(SCENE_EFFECT); },
   };
 }

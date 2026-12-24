@@ -133,7 +133,6 @@ export function titleLids(t: number): number {
   return lerp(a, b, smooth(t0, t1, t));
 }
 
-// ---- the Big One --------------------------------------------------------------------------------------------------
 const BIG = STORY.find((s) => s.id === 'bigOne')!;
 /** Seconds into the Big One: the bite (the set-piece sprint starts), and the yank (it ends). */
 export const BIG_ONE = { castAt: 4, biteAt: BIG.pulls[0].atS, yankAt: BIG.pulls[0].atS + BIG.pulls[0].planS, yankS: 3.4, calmAt: 26, gullsAt: 47, shadowAt: 52 };
@@ -172,7 +171,6 @@ export function bigOneView(t: number, pull: SeasideSnapshot['pull']): FishingVie
   return { ...base, phase: 'pull', phaseT: t - B.biteAt, tension: 0.55 + 0.45 * load, stamina: 1 };
 }
 
-// ---- the shot for a snapshot --------------------------------------------------------------------------------------
 
 /** The Morning shot for this snapshot, or null when the scene isn't one of the voxel-world Morning scenes. */
 export function morningShot(s: Pick<SeasideSnapshot, 'sceneId' | 'sceneT' | 'speed' | 'pull'> & { scene: { progress: number }; fishing?: SeasideSnapshot['fishing'] }): MorningShot | null {

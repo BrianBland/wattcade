@@ -4,7 +4,6 @@
 // Everything snaps to the `u` grid so it stays crisp at any devicePixelRatio. Pure layout helpers are unit-tested.
 import type { Box } from './layout';
 
-// ---- the font -----------------------------------------------------------------------------------------------------
 // Rows top → bottom: 7 above the baseline (caps and ascenders fill all 7, lowercase x-height is the last 5), then up to
 // 2 descender rows. '#' = ink.
 const G: Record<string, string> = {
@@ -109,7 +108,6 @@ export function pixelLabel(g: CanvasRenderingContext2D, text: string, b: Box, u:
   pixelText(g, text, align === 'center' ? b.x + b.w / 2 : b.x + padCells * u, y, u, color, align);
 }
 
-// ---- panels -------------------------------------------------------------------------------------------------------
 export interface PanelStyle { fill: string; ink: string; shadow?: string; /** a second, inner line in this colour (road-sign style) */ inner?: string }
 export const PAPER: PanelStyle = { fill: '#fbf4e2', ink: '#2a2622', shadow: 'rgba(20,18,16,.35)' };
 export const PAPER_DIM: PanelStyle = { fill: 'rgba(251,244,226,.72)', ink: 'rgba(42,38,34,.7)', shadow: 'rgba(20,18,16,.18)' };

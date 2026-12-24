@@ -32,7 +32,6 @@ import { bellyHud, endCredits, END_TITLE, endTitle, inside, layout, type Box } f
 import { musicCredits } from './musicScore';
 import { SeasideSound } from './sound';
 import { DUSK, FONT_DESC, FONT_H, PAPER, PAPER_DIM, pixelBubble, pixelChevron, pixelLabel, pixelPanel, pixelText, SIGN, textCells, unitFor, wrapCells, type PanelStyle } from './pixelHud';
-import * as THREE from 'three';
 import { withoutDrawing } from '../../kit/warmScene';
 import { finish, nextFrame, sliced } from '../../kit/sliced';
 import titleFontUrl from './fonts/bodoni-moda-800-italic.woff2?url';
@@ -163,7 +162,6 @@ export class SeasideRenderer implements GameRenderer {
     return !s.menu && !shopOpen && (MORNING_WORLD.has(s.sceneId) || (!!s.fishing && (s.sceneId === 'shop1' || s.sceneId === 'pierStand')));
   }
 
-  /** The island set on the island world. */
   private ensureIsland(): IslandSet {
     if (!this.island) {
       this.dropSets();
@@ -172,7 +170,6 @@ export class SeasideRenderer implements GameRenderer {
     return this.island;
   }
 
-  /** The belly set on the belly world. */
   private ensureBelly(): BellySet {
     if (!this.belly) {
       this.dropSets();
@@ -181,7 +178,6 @@ export class SeasideRenderer implements GameRenderer {
     return this.belly;
   }
 
-  /** The cavern set on the cavern world. */
   private ensureCavern(): CavernSet {
     if (!this.cavern) {
       this.dropSets();
@@ -229,7 +225,6 @@ export class SeasideRenderer implements GameRenderer {
     const { W, H } = this;
     const dt = this.tickClock(s);
     this.sound.update(s, bike, dt, this.clock);
-    const shopOpen = !!s.shop && s.shop.bonusRemaining === null;
     if (s.sceneId !== 'title') this.setBlur(0);
     if (!s.menu && ENDING_WORLD.has(s.sceneId)) {
       const shot = this.ensureEnding().frame(s, this.clock, dt, bike?.cadence3s ?? 0);

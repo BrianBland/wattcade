@@ -1,6 +1,6 @@
 // The belly, the first enclosed world: a shape function (no heightfield) — a winding flesh gut of chambers (layout in
 // bellyLayout.ts) with rib vaults, bile pools and bioluminescent spots, closed by a flat stomach wall where the drill
-// goes in. Ported from the prototype still (stills/later/belly.ts) and stretched along the ride.
+// goes in. Stretched along the ride.
 import { fbm, noise2 } from '../voxel/noise';
 import type { WorldDef } from './def';
 import { L, LATER } from './laterPalette';

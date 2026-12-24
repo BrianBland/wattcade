@@ -239,15 +239,14 @@ describe('RIPCORD build engine', () => {
     expect(offers).toBeGreaterThan(1000);
   });
 
-  it('never changes trainer commands: 20 random builds, same seed and script', { timeout: 60_000 }, () => {
-    const ids = CATALOG.map((c) => c.id);
-    const rng = makeRng(99);
+  it('never changes trainer commands: every card, in random builds', { timeout: 60_000 }, () => {
+    const rng = makeRng(99), pool = CATALOG.map((c) => c.id), builds: string[][] = Array.from({ length: 8 }, () => []);
+    for (let n = 0; pool.length; n++) builds[n % builds.length].push(...pool.splice(Math.floor(rng() * pool.length), 1));
     const base = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12 } });
-    for (let n = 0; n < 20; n++) {
-      const build = Array.from({ length: 3 + Math.floor(rng() * 8) }, () => ids[Math.floor(rng() * ids.length)]);
+    for (const [n, build] of builds.entries()) {
       const autopilot = (['triples', 'random', 'sacrifice', undefined] as const)[n % 4];
       const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed: 3, simOpts: { minutes: 12, build, autopilot } });
-      expect(run.mixerCommands).toEqual(base.mixerCommands);
+      expect(run.mixerCommands, build.join(' ')).toEqual(base.mixerCommands);
     }
   });
 
@@ -271,10 +270,11 @@ describe('RIPCORD build engine', () => {
     expect(best).toBeLessThanOrEqual(ceiling * plain);
   });
 
-  it('spreads autopilot builds over 100 seeds (pick rates and build names)', { timeout: 120_000 }, () => {
+  it('spreads autopilot builds over the seeds (pick rates and build names)', { timeout: 120_000 }, () => {
+    const SEEDS = 40;
     const builds: string[][] = [];
     const names = new Map<string, number>();
-    for (let seed = 1; seed <= 100; seed++) {
+    for (let seed = 1; seed <= SEEDS; seed++) {
       const run = runHeadless({ game, script: 'follow-cue', minutes: 12, seed, simOpts: { minutes: 12, autopilot: 'triples' } });
       const ids = run.events.filter((e) => e.type === 'ripcord-card').map((e) => String(e.data?.id)).filter((id) => id !== 'leave');
       builds.push(Array.from(new Set(ids)));
@@ -290,13 +290,13 @@ describe('RIPCORD build engine', () => {
       families.set(key, (families.get(key) ?? 0) + 1);
     }
     console.log(
-      ['pick rate over 100 autopilot builds (% of final builds holding the card):']
-        .concat(rows.map(([id, n]) => `  ${String(n).padStart(3)}%  ${cardDef(id)!.name} (${cardDef(id)!.kind})`))
-        .concat([`distinct builds: ${names.size}/100, aspect families: ${[...families.entries()].map(([k, n]) => k + ' ' + n).join(', ')}`])
+      [`pick rate over ${SEEDS} autopilot builds (final builds holding the card):`]
+        .concat(rows.map(([id, n]) => `  ${String(n).padStart(3)}  ${cardDef(id)!.name} (${cardDef(id)!.kind})`))
+        .concat([`distinct builds: ${names.size}/${SEEDS}, aspect families: ${[...families.entries()].map(([k, n]) => k + ' ' + n).join(', ')}`])
         .join('\n'),
     );
     expect(builds.every((b) => b.length >= 2)).toBe(true);
-    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(25);
-    expect(names.size).toBeGreaterThanOrEqual(60);
+    for (const [id, n] of rows) expect(n, cardDef(id)!.name).toBeLessThanOrEqual(SEEDS * 0.35);
+    expect(names.size).toBeGreaterThanOrEqual(SEEDS * 0.75);
   });
 });

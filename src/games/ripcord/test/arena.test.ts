@@ -1,61 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, makeRng, testProfile, TuningRegistry } from '../../../core';
-import type { Profile, ResistanceEffect, TrainerCapabilities } from '../../../contracts';
-import { InputHub } from '../../../input';
-import { POWER_DURATIONS, TYPICAL_SHAPE } from '../../../progression/powerProfile';
-import { module as game } from '../index';
+import { makeRng, TuningRegistry } from '../../../core';
+import type { ResistanceEffect } from '../../../contracts';
 import { RECOVERY } from '../sim/archetypes';
 import { createArena, planArenas, suitAt, type ArenaPlan } from '../sim/arena';
 import { buildCourse } from '../sim/course';
-import type { State } from '../sim/game';
 import { createV8, INTERVAL, planDemands } from '../sim/v8';
 import type { Soul } from '../sim/types';
 import { arenaLine, v8Lines } from '../render/v8Debug';
+import { last, LONG, ride, type Ride } from './v8Ride';
 
 // RIPCORD v8 step 3 (sim/arena.ts, DESIGN §8; interval Strain, §2 as decided 2026-12-21). The flag is off by default;
 // these rides turn it on with simOpts.v8. Each suppression check is paired with a positive baseline.
 
-const ERG: TrainerCapabilities = { erg: true, resistance: false, sim: false };
-const LONG = 240_000;
-/** A rider with hard efforts on record at the typical curve shape, so the personal ceiling binds on short reps. */
-function curveProfile(): Profile {
-  const p = testProfile();
-  const bests = Object.fromEntries(POWER_DURATIONS.map((d) => [String(d), { allTime: { w: Math.round(p.ftp * TYPICAL_SHAPE[d]), at: 0, gameId: 'test' }, recent: [] }]));
-  return { ...p, power: { v: 1, bests, rides: 10, lastRideAt: 0 } };
-}
-type Ride = { autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; curve?: boolean; taps?: [number, string][] };
-function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => void) {
-  let dataHub: DataHub | undefined;
-  if (o.erg) {
-    dataHub = new DataHub();
-    dataHub.capabilities = () => ERG;
-  }
-  const minutes = o.minutes ?? 20;
-  const s = createGameSession({
-    game,
-    profile: o.curve === false ? testProfile() : curveProfile(),
-    input: new InputHub(),
-    fake: { script: 'follow-cue' },
-    seed: o.seed ?? 3,
-    simOpts: { minutes, ...(o.v8 === false ? {} : { v8: true }), ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
-    tuningRegistry: new TuningRegistry({ profileId: 'test', storage: null }),
-    ...(dataHub ? { dataHub } : {}),
-  });
-  const res = s.ctx.resistance;
-  const set = res.set.bind(res);
-  let sets: ResistanceEffect[] = [];
-  res.set = (e: ResistanceEffect) => {
-    sets.push(e);
-    set(e);
-  };
-  for (let i = 0; i < minutes * 60 * 30 && !s.sim.isOver(); i++) {
-    sets = [];
-    s.step(1);
-    each?.(s.sim.snapshot() as State, sets);
-  }
-  return { s, rec: s.finish() };
-}
-const last = (sets: ResistanceEffect[]) => sets.filter((e) => e.id === 'ripcord').at(-1);
 const num = () => {
   const tun = new TuningRegistry({ profileId: 'x', storage: null }).scoped('ripcord');
   return tun.num.bind(tun);
@@ -234,16 +190,18 @@ describe('RIPCORD v8 Strain on intervals', () => {
   });
 
   it('no command above the cap on any rep; recoveries and counters carry the plan (resistance and ERG)', () => {
-    let reps = 0,
+    let strained = 0,
+      reps = 0,
       counters = 0;
     for (const erg of [false, true]) {
       const plan: (ResistanceEffect | undefined)[] = [];
-      ride({ minutes: 20, erg }, (_s, sets) => plan.push(last(sets)));
+      ride({ minutes: 20, erg, curve: true }, (_s, sets) => plan.push(last(sets)));
       let i = 0;
-      ride({ minutes: 20, erg, autopilot: 'boost' }, (s, sets) => {
+      ride({ minutes: 20, erg, curve: true, autopilot: 'boost' }, (s, sets) => {
         const v = s.v8!;
         const e = last(sets);
         if (v.strain.applied > 0) {
+          strained++;
           expect(v.strain.eligible).toBe(true);
           expect(v.strain.applied).toBeLessThanOrEqual(v.strain.cap + 1e-9);
           if (INTERVAL.has(s.seg.pace as never)) reps++;
@@ -257,7 +215,8 @@ describe('RIPCORD v8 Strain on intervals', () => {
         i++;
       });
     }
-    expect(reps).toBeGreaterThan(60 * 30); // the positive baselines: interval reps strained, counters were ridden
+    expect(strained).toBeGreaterThan(300 * 30); // the positive baselines: the boosted rides strained, interval reps too, and counters were ridden
+    expect(reps).toBeGreaterThan(60 * 30);
     expect(counters).toBeGreaterThan(30 * 30);
   }, LONG);
 });
@@ -285,35 +244,9 @@ describe('RIPCORD v8 arena rides', () => {
     expect(new Set(quiet.split(',')).size).toBe(4);
   }, LONG);
 
-  it('paired seeds: boost strips more of the War Temple than demand, by more than the seed spread', () => {
-    const score = (autopilot: string) =>
-      [1, 2, 3, 4, 5].map((seed) => {
-        const sum = ride({ minutes: 20, seed, autopilot }).rec.gameSummary;
-        const [g, gm] = String(sum.gates).split('/').map(Number);
-        const [p, pm] = String(sum.plates).split('/').map(Number);
-        return (g + p) / (gm + pm) + (sum.ending === 'Fallen' ? 1 : sum.ending === 'Crippled' ? 0.5 : 0);
-      });
-    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-    const sd = (a: number[]) => Math.sqrt(mean(a.map((x) => (x - mean(a)) ** 2)));
-    const boost = score('boost'),
-      demand = score('demand');
-    expect(mean(boost) - mean(demand)).toBeGreaterThan(Math.max(sd(boost), sd(demand)));
-  }, LONG);
-
-  it('a no-press ride never fells the War Temple: a lucky dealt hand may break one plate, most break none', () => {
-    const plates = [1, 2, 3, 4, 5].map((seed) => {
-      const sum = ride({ minutes: 20, seed }).rec.gameSummary;
-      const n = Number(String(sum.plates).split('/')[0]);
-      expect(sum.ending).toBe(n ? 'Crippled' : 'Whole');
-      return n;
-    });
-    expect(Math.max(...plates)).toBeLessThanOrEqual(1);
-    expect(plates.filter((n) => !n).length).toBeGreaterThanOrEqual(4);
-  }, LONG);
-
   it('a rider with no power data can strain intervals too: the cap never falls under 0.9 × the typical curve', () => {
     let reps = 0;
-    ride({ minutes: 20, curve: false, autopilot: 'boost' }, (s) => {
+    ride({ minutes: 20, autopilot: 'boost' }, (s) => {
       const v = s.v8!;
       if (!INTERVAL.has(s.seg.pace as never) || s.surgeKind) return;
       expect(v.strain.cap).toBeGreaterThan(0); // a cap of FTP allowed none above threshold

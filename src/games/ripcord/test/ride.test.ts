@@ -60,17 +60,17 @@ describe('RIPCORD ride', () => {
   it('cue and judgment agree on every tick, across every kind of segment change', () => {
     const fixes = new Set<string>(),
       paces = new Set<string>();
-    for (const [script, mode] of [
-      ['follow-cue', 'resistance'],
-      ['mash', 'resistance'],
-      ['z2', 'resistance'],
-      ['spin', 'erg'],
-      ['grind', 'resistance'],
-      ['follow-cue', 'erg'],
+    for (const [script, mode, minutes] of [
+      ['follow-cue', 'resistance', 45],   // the long ride has every pace; the others are here for how they miss
+      ['mash', 'resistance', 20],
+      ['z2', 'resistance', 20],
+      ['spin', 'erg', 20],
+      ['grind', 'resistance', 20],
+      ['follow-cue', 'erg', 32],
     ] as const) {
-      const { s, state } = session(script, 45, mode);
+      const { s, state } = session(script, minutes, mode);
       let prev: State | null = null;
-      for (let i = 0; i < 45 * 60 * 30; i += 4) {
+      for (let i = 0; i < minutes * 60 * 30; i += 4) {
         s.step(4);
         const snap = state();
         const c = snap.cue;

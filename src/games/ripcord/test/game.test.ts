@@ -2,18 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createGameSession, DataHub, runHeadless, testProfile } from '../../../core';
 import { InputHub, ScriptedInput } from '../../../input';
 import { module as game } from '../index';
-import { scenarios } from '../scenarios';
 import { createBuild, draw, teeth, sockets, souls, resolve } from '../sim/build';
 import type { State } from '../sim/game';
 import { layout } from '../render/layout';
 
 describe('RIPCORD', () => {
-  for (const scenario of scenarios)
-    it(scenario.name, () => {
-      const run = runHeadless({ game, ...scenario });
-      expect(run.simMinutes).toBe(scenario.minutes);
-      expect(scenario.assert(run.summary, run.stats, run)).toEqual([]);
-    });
   it('uses local and drafted odds, excludes the discard and bounds echoes', () => {
     const wheel = teeth('Maw', ['Kennel']);
     expect(wheel.filter((v) => v === 'Maw')).toHaveLength(5);

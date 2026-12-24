@@ -1,0 +1,59 @@
+import type { Profile, ResistanceEffect } from '../../../contracts';
+import { createGameSession, DataHub, testProfile, TuningRegistry } from '../../../core';
+import { InputHub } from '../../../input';
+import { POWER_DURATIONS, TYPICAL_SHAPE } from '../../../progression/powerProfile';
+import { module as game } from '../index';
+import type { State } from '../sim/game';
+
+/** Time for a test of a few whole rides on a slow machine. */
+export const LONG = 120_000;
+
+/** A rider with hard efforts on record at the typical curve shape, so the personal ceiling binds on short reps. */
+function curveProfile(): Profile {
+  const p = testProfile();
+  const bests = Object.fromEntries(POWER_DURATIONS.map((d) => [String(d), { allTime: { w: Math.round(p.ftp * TYPICAL_SHAPE[d]), at: 0, gameId: 'test' }, recent: [] }]));
+  return { ...p, power: { v: 1, bests, rides: 10, lastRideAt: 0 } };
+}
+
+export type Ride = {
+  script?: string; autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][];
+  /** The rider has a power curve on record (else only an FTP). */
+  curve?: boolean;
+  /** Ticks between looks (default every tick). */
+  every?: number;
+};
+
+/** A v8 ride that records every effect the sim sets on the trainer (per tick, before the mixer dedupes), with the snapshot. */
+export function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => void) {
+  let dataHub: DataHub | undefined;
+  if (o.erg) {
+    dataHub = new DataHub();
+    dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
+  }
+  const minutes = o.minutes ?? 20, every = o.every ?? 1;
+  const s = createGameSession({
+    game,
+    profile: o.curve ? curveProfile() : testProfile(),
+    input: new InputHub(),
+    fake: { script: o.script ?? 'follow-cue' },
+    seed: o.seed ?? 3,
+    simOpts: { minutes, ...(o.v8 === false ? {} : { v8: true }), ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
+    tuningRegistry: new TuningRegistry({ profileId: 'test', storage: null }),
+    ...(dataHub ? { dataHub } : {}),
+  });
+  const res = s.ctx.resistance;
+  const set = res.set.bind(res);
+  let sets: ResistanceEffect[] = [];
+  res.set = (e: ResistanceEffect) => {
+    sets.push(e);
+    set(e);
+  };
+  for (let i = 0; i < minutes * 60 * 30 && !s.sim.isOver(); i += every) {
+    sets = [];
+    s.step(every);
+    each?.(s.sim.snapshot() as State, sets);
+  }
+  return { s, rec: s.finish() };
+}
+/** The ride's own load effect among a tick's sets. */
+export const last = (sets: ResistanceEffect[]) => sets.filter((e) => e.id === 'ripcord').at(-1);

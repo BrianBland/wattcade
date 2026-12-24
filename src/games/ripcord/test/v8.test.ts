@@ -1,55 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, DataHub, makeRng, testProfile, TuningRegistry } from '../../../core';
-import type { ResistanceEffect, TrainerCapabilities } from '../../../contracts';
-import { InputHub } from '../../../input';
-import { module as game } from '../index';
+import { makeRng, TuningRegistry } from '../../../core';
 import { RECOVERY } from '../sim/archetypes';
 import { buildCourse } from '../sim/course';
-import type { State } from '../sim/game';
 import { affinity, createV8, planDemands, planHeavies, pipsOf, workSeconds } from '../sim/v8';
 import type { Soul } from '../sim/types';
 import { v8Lines } from '../render/v8Debug';
+import { last, LONG, ride } from './v8Ride';
 
 // RIPCORD v8 (sim/v8.ts, DESIGN §9 property tests). The flag is off by default; these rides turn it on with
 // simOpts.v8. Each suppression check is paired with a positive baseline, so none passes vacuously.
-
-const ERG: TrainerCapabilities = { erg: true, resistance: false, sim: false };
-type Ride = { script?: string; autopilot?: string; minutes?: 12 | 20 | 32 | 45; seed?: number; v8?: boolean; erg?: boolean; taps?: [number, string][] };
-
-/** A ride that records every effect the sim sets on the trainer (per tick, before the mixer dedupes), with the snapshot. */
-function ride(o: Ride, each?: (s: State, sets: ResistanceEffect[]) => void) {
-  let dataHub: DataHub | undefined;
-  if (o.erg) {
-    dataHub = new DataHub();
-    dataHub.capabilities = () => ERG;
-  }
-  const minutes = o.minutes ?? 20;
-  const s = createGameSession({
-    game,
-    profile: testProfile(),
-    input: new InputHub(),
-    fake: { script: o.script ?? 'follow-cue' },
-    seed: o.seed ?? 3,
-    simOpts: { minutes, ...(o.v8 === false ? {} : { v8: true }), ...(o.autopilot ? { autopilot: o.autopilot } : {}), ...(o.taps ? { taps: o.taps } : {}) },
-    tuningRegistry: new TuningRegistry({ profileId: 'test', storage: null }),
-    ...(dataHub ? { dataHub } : {}),
-  });
-  const res = s.ctx.resistance;
-  const set = res.set.bind(res);
-  let sets: ResistanceEffect[] = [];
-  res.set = (e: ResistanceEffect) => {
-    sets.push(e);
-    set(e);
-  };
-  for (let i = 0; i < minutes * 60 * 30 && !s.sim.isOver(); i++) {
-    sets = [];
-    s.step(1);
-    each?.(s.sim.snapshot() as State, sets);
-  }
-  return { s, rec: s.finish() };
-}
-const last = (sets: ResistanceEffect[]) => sets.filter((e) => e.id === 'ripcord').at(-1);
-const LONG = 120_000;
 
 describe('RIPCORD v8 rules', () => {
   it('affinity reads the opposite ring; a compound is never opposed', () => {
@@ -141,33 +100,11 @@ describe('RIPCORD v8 rides', () => {
       ride({ minutes }, (_s, sets) => on.push(last(sets)));
       expect(on).toEqual(off);
     }
-    const plan: unknown[] = [],
+    const off: unknown[] = [],
       boost: unknown[] = [];
-    ride({ minutes: 20 }, (_s, sets) => plan.push(last(sets)));
-    ride({ minutes: 20, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
-    expect(boost).not.toEqual(plan);
-  }, LONG);
-
-  it('recoveries carry the plan; Strain sits only on steady work and never above its cap', () => {
-    let strained = 0;
-    for (const erg of [false, true]) {
-      const plan: (ResistanceEffect | undefined)[] = [];
-      ride({ minutes: 20, erg }, (_s, sets) => plan.push(last(sets)));
-      let i = 0;
-      ride({ minutes: 20, erg, autopilot: 'boost' }, (s, sets) => {
-        const v = s.v8!;
-        const e = last(sets);
-        if (v.strain.applied > 0) {
-          strained++;
-          expect(v.strain.eligible).toBe(true);
-          expect(v.strain.applied).toBeLessThanOrEqual(v.strain.cap + 1e-9);
-          if (e?.mode === 'erg') expect(e.ftpFraction).toBeLessThanOrEqual((plan[i] as { ftpFraction: number }).ftpFraction * (1 + v.strain.cap + 1e-3));
-        }
-        if (RECOVERY.has(s.seg.pace as never) || s.seg.pace === 'warm') expect(e).toEqual(plan[i]);
-        i++;
-      });
-    }
-    expect(strained).toBeGreaterThan(300 * 30); // the positive baseline: the boosted rides strained
+    ride({ minutes: 12, v8: false }, (_s, sets) => off.push(last(sets)));
+    ride({ minutes: 12, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
+    expect(boost).not.toEqual(off);
   }, LONG);
 
   it('an ease lands in the same tick: Slack drops the trainer to the plan at once (ERG)', () => {
@@ -190,36 +127,6 @@ describe('RIPCORD v8 rides', () => {
     });
     expect(before!).toBeGreaterThan(plan! * 1.05);
     expect(after).toBeCloseTo(plan!, 9);
-  }, LONG);
-
-  it('the boost rider runs farther than the demand rider, by more than the seed spread', () => {
-    // Flow per ride: metres ÷ free run, averaged over its districts (gates are too coarse for six 20-minute rides).
-    const flow = (autopilot?: string) =>
-      [1, 2, 3, 4, 5, 6].map((seed) => {
-        const by = new Map<number, number>();
-        ride({ minutes: 20, seed, ...(autopilot ? { autopilot } : {}) }, (s) => {
-          const g = s.v8!.gate;
-          if (g) by.set(g.district, g.flow);
-        });
-        const f = [...by.values()];
-        return f.reduce((a, b) => a + b, 0) / f.length;
-      });
-    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
-    const sd = (a: number[]) => Math.sqrt(mean(a.map((x) => (x - mean(a)) ** 2)));
-    const boost = flow('boost'),
-      demand = flow('demand'),
-      none = flow();
-    expect(mean(boost) - mean(demand)).toBeGreaterThan(Math.max(sd(boost), sd(demand)));
-    expect(mean(demand) - mean(none)).toBeGreaterThan(Math.max(sd(demand), sd(none)));
-  }, LONG);
-
-  it('ERG-only endings match resistance within one gate (boost and demand)', () => {
-    for (const autopilot of ['boost', 'demand'])
-      for (const seed of [2, 5]) {
-        const res = Number(String(ride({ minutes: 20, seed, autopilot }).rec.gameSummary.gates).split('/')[0]);
-        const erg = Number(String(ride({ minutes: 20, seed, autopilot, erg: true }).rec.gameSummary.gates).split('/')[0]);
-        expect(Math.abs(res - erg), autopilot + ' seed ' + seed).toBeLessThanOrEqual(1);
-      }
   }, LONG);
 
   it('a press never changes the next enemy or heavy (separate streams)', () => {

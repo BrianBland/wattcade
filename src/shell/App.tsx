@@ -155,7 +155,6 @@ export function App() {
   const entryKey = useRef(0);
   const jumpAsked = useRef(false);
   const [entryReady, setEntryReady] = useState(false);
-  /** After A (jump in), go in anyway if the road hasn't shown the rider going through by then. */
   const jumpFallback = (g: (typeof games)[number], media?: MediaRun) => {
     const key = entryKey.current;
     window.setTimeout(() => { if (screenRef.current.name === 'entering' && entryKey.current === key) void enterGame(g, media); }, JUMP_FALLBACK_MS);

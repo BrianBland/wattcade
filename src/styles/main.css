@@ -19,7 +19,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .screen-head .sub { color: var(--fg); font-size: var(--t-m); text-shadow: 0 1px 3px #000; margin-top: 2px; }
 .panel { background: var(--glass); border: 1px solid var(--glass-line); border-radius: var(--r); padding: 16px 18px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 8px 30px #0006; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .spacer { flex: 1; }
 .dim { color: var(--dim); }
 .warn { color: var(--warn); }
@@ -36,7 +35,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .btn:disabled { opacity: .4; }
 .tag { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: 1px; padding: 2px 9px; margin-right: 5px; border-radius: 99px; border: 1px solid currentColor; text-transform: uppercase; }
 .tag.zone2 { color: var(--z2); } .tag.sprint { color: var(--z5); } .tag.intervals { color: var(--z4); } .tag.erg { color: #5fd6ff; }
-.progress-line.needs { color: #ffb08a; }
 .bar { height: 12px; border-radius: 8px; background: #ffffff1a; overflow: hidden; display: flex; }
 .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--neon), var(--pink)); transition: width 1s cubic-bezier(.2, .8, .2, 1); }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: #555; margin-right: 6px; flex: none; }
@@ -197,7 +195,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 /* Primary actions reuse the same HUD band when the controller hoods are hidden. */
 .hud-actions { flex: 1 1 180px; max-width: 260px; min-width: 76px; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }
 .hud-actions .pk.block { position: relative; width: 100%; height: 46px; min-height: 44px; border-radius: 10px; flex-direction: row; gap: 8px; padding: 4px 8px; }
-.hud-actions .pk.block b { font-size: 20px; flex: none; }
 .hud-actions .pk.block span { font-size: 11px; line-height: 1.15; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .zw-nums b { font-size: 18px; }
@@ -209,7 +206,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 @media (max-width: 700px) {
   .hud { gap: 4px; padding-left: 4px; padding-right: 4px; }
   .hud-actions .pk.block { flex-direction: column; height: 54px; gap: 2px; padding: 3px; }
-  .hud-actions .pk.block b { font-size: 14px; }
   .hud-actions .pk.block span { font-size: 10px; text-align: center; }
   .hood { gap: 3px; }
   .zw-nums, .has-gears .zw-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -237,7 +233,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
   .hood .shift { order: -1; }
   .hood .shift .pc-btns { flex-direction: row; }
   .hood .shift .pk { width: var(--k); height: 32px; border-radius: 8px; }
-  .hood .shift .pk span { font-size: 9px; }
   .pc-grid .pk span { font-size: 9px; }
   .pc-label { font-size: 10px; }
   .hud-center { padding: 4px 6px; border-radius: 12px; }
@@ -290,13 +285,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .who > b { font-size: var(--t-l); line-height: 1; }
 .xp.compact { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .xp.compact .bar { flex: 1; min-width: 90px; height: 8px; }
-/* profile picker */
-.rider-row { display: flex; gap: var(--gap); flex-wrap: wrap; }
-.rider-card { width: 210px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 14px; }
-.rider-card h3 { margin: 4px 0 0; }
-.rider-card .bar { width: 100%; height: 8px; }
-.rider-card.new { justify-content: center; border-style: dashed; }
-.rider-card .plus { font: 900 54px/1 system-ui; color: var(--neon); }
 /* connect */
 .device-row { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .device { display: flex; flex-direction: column; gap: 6px; }
@@ -365,17 +353,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 /* ---- phase 4: game intro, countdown, result banner ---- */
 .overlay-modal.intro { background: #0008; z-index: 30; }
 .intro-card { max-width: min(760px, 94vw); gap: 14px; }
-.intro-head { display: flex; align-items: flex-start; gap: 14px; }
-.intro-head h1 { margin: 0 0 6px; font-size: var(--t-xl); color: var(--neon); text-transform: uppercase; letter-spacing: 2px; text-shadow: 0 0 18px #00f0ff88; }
-.intro-zone { --zc: var(--z2); display: flex; flex-direction: column; align-items: center; padding: 8px 14px; border-radius: 14px; border: 2px solid var(--zc); background: color-mix(in srgb, var(--zc) 18%, transparent); }
-.intro-zone b { font-size: 24px; color: var(--zc); } .intro-zone small { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
-.intro-blurb { margin: 0; font-size: var(--t-m); line-height: 1.4; }
-.intro-progress { font-weight: 800; color: var(--lime); }
-.intro-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; padding: 12px; border-radius: 14px; background: #ffffff0a; }
-.intro-controls .ctl { display: flex; align-items: center; gap: 10px; font-weight: 700; }
-.intro-controls .ctl.active { color: var(--lime); }
-.intro-controls .glyphs { display: inline-flex; gap: 3px; min-width: 56px; }
-.btn small.auto { opacity: .7; font-weight: 700; }
 .intro-count { position: absolute; inset: 0; z-index: 31; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
 .intro-count b { font: 900 clamp(110px, 22vw, 220px)/1 system-ui; color: #fff; text-shadow: 0 0 40px var(--neon), 0 6px 0 #000; animation: countPop .9s cubic-bezier(.2, .8, .2, 1) both; }
 .intro-count small { font: 800 22px system-ui; color: #fff; text-shadow: 0 2px 4px #000; letter-spacing: 3px; text-transform: uppercase; }
@@ -480,7 +457,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 .locker-hero { display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center; position: sticky; top: 0; }
 .locker-hero h3 { margin: 0; font-size: var(--t-l); }
 .locker-focus { display: flex; flex-direction: column; gap: 4px; }
-.locker-focus .lock { color: var(--warn); }
 .good { color: var(--lime); }
 .locker-items .tabs { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 /* The panel supplies the glass effect. Avoid a separate backdrop filter for every tile over the animated lobby. */
@@ -542,7 +518,6 @@ body { background: radial-gradient(ellipse at 50% -10%, #231a52 0%, var(--bg) 60
 /* C1–C3: open cosmetic shelves and deliberate reward actions. */
 .cosmetic-ui { --fg:var(--ui-color-text);--dim:var(--ui-color-muted);--neon:var(--ui-color-accent);--lime:var(--ui-color-accent);background:linear-gradient(90deg,color-mix(in srgb,var(--ui-color-background) 85%,transparent),color-mix(in srgb,var(--ui-color-background) 55%,transparent)); }
 .cosmetic-ui h1 {color:var(--fg);text-shadow:none;letter-spacing:-.03em;text-transform:none;}
-.cosmetic-ui h2 {color:var(--fg);text-shadow:none;}
 .cosmetic-ui .panel {background:transparent;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;}
 .cosmetic-ui .btn {min-height:44px;border:0;border-radius:3px;box-shadow:none;background:transparent;backdrop-filter:none;}
 .cosmetic-ui .btn.primary {background:var(--ui-color-accent);color:var(--ui-color-on-accent);}

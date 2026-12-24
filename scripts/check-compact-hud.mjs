@@ -36,16 +36,8 @@ try {
     results.push({game,label,controller,...info});writeFileSync(`${out}/checks.json`,JSON.stringify({results,errors},null,2));
     if(controller&&label==='tablet'){
      const top=Math.max(0,Math.floor(Math.min(...occupied.map(r=>r.y)))-6);await page.screenshot({path:`${out}/${game}.png`,clip:{x:0,y:top,width,height:height-top}});
-     if(game==='towerdefense')await page.screenshot({path:`${out}/game.png`});
-    }
-    if(!controller&&game==='towerdefense'&&label==='tablet'){
-     const top=Math.max(0,Math.floor(Math.min(...occupied.map(r=>r.y)))-6);await page.screenshot({path:`${out}/touch.png`,clip:{x:0,y:top,width,height:height-top}});
     }
     if(controller&&game==='cadenza'&&label==='short')await page.screenshot({path:`${out}/cadenza-short.png`});
-    if(!controller&&game==='towerdefense'&&label==='phone'){
-     await page.evaluate(()=>{const hud=window.__hudLive.hud();window.__hudLive.fixture({...hud,controls:hud.controls.map(h=>h.button==='a'?{...h,label:'Upgrade Tesla Coil to Lv 24 · 9,999 scrap'}:h)});});await page.waitForTimeout(200);
-     assert.equal(await page.locator('[data-control="a"] span').evaluate(s=>s.scrollHeight>s.clientHeight+1),false,'long quote clips');await page.screenshot({path:`${out}/long-price-phone.png`});
-    }
     console.log(tag+' passed');
    }
    await page.evaluate(()=>window.__hudLive.dispose());

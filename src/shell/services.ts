@@ -433,7 +433,6 @@ export function mediaEngine(): MixEngine {
   if (!engine) engine = new MixEngine({ resolveUrl: (id) => mediaLibrary().audioUrl(id), latencyS: () => Number(localStorage.getItem('wattcade.media.latencyMs') ?? 0) / 1000 });
   return engine;
 }
-/** Streaming runs keep only the configured horizon decoded; analysis is per audio window. */
 /** Mono PCM at ANALYSIS_SR from a decoded buffer (linear resample). */
 function downmix(buffer: AudioBuffer): Float32Array {
   const pcm = new Float32Array(Math.floor(buffer.duration * ANALYSIS_SR));

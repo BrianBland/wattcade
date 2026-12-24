@@ -21,7 +21,6 @@ import { useSearchKeyboard } from './useSearchKeyboard';
 const TABS = ['My music', 'Samples (CC)', 'Generated', 'Online music', '+ Add music'] as const;
 const ADD_TAB = 4;
 const PREVIEW_S = 20;
-// Queue persistence v2 (src/media/queue). Old `{ ids, mode }` data is ignored and cleared; no migration.
 function loadQueue(p: Profile): { ids: string[]; mode: QueueMode } {
   try { const q = loadPersistedQueue(localStorage, p.id); return { ids: queueIds(q.entries), mode: q.mode }; } catch { return { ids: [], mode: 'automix' }; }
 }
@@ -228,7 +227,6 @@ export function MediaPicker({ game, profile, onStart, onBack }: { game: GameModu
     previewEnter(list[focus.list], 'focus');
   }, [focus.zone, focus.list, list[focus.list]?.id]);
 
-  // controller / keyboard
   // the listener is registered once; it always reads the latest state and handlers through this ref
   const st = useRef({ focus, list, queued, add, start, togglePreview, removeAt, pickFiles, stopPreview, onBack });
   st.current = { focus, list, queued, add, start, togglePreview, removeAt, pickFiles, stopPreview, onBack };

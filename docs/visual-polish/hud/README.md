@@ -73,15 +73,11 @@ standalone renderers retain their fallback.
 - Tower Defense browser smoke covers both modes at four sizes, mixed workshop
   input, quoted affordability, Rail tap/hold, touch drag/layout cancellation,
   keyboard/touch boss boost and construction cancellation.
-- `check-hud-flow.mjs` exercises the actual GameHost: post-loadout guide, explicit
-  start, keyboard/controller input, pause/help return, connection fallback,
-  persistent touch override and phone guide scrolling/actions.
 
 Run Vite on port 5212, then:
 
 ```
 REVIEW_URL=http://127.0.0.1:5212 node scripts/check-compact-hud.mjs
-REVIEW_URL=http://127.0.0.1:5212 node scripts/check-hud-flow.mjs
 TOWERDEFENSE_BASE=http://127.0.0.1:5212 node scripts/towerdefense-hud-smoke.mjs
 ```
 

@@ -146,10 +146,8 @@ try {
         if (job.manual) {
           await page.addInitScript(() => {
             let now = 0;
-            const orig = performance.now.bind(performance);
             performance.now = () => now;
             window.__vclock = (ms) => { now += ms; };
-            window.__origNow = orig;
           });
         }
         await page.goto(`${vite.origin}${job.path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });

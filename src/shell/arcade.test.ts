@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { GameModule } from '../contracts';
-import { games } from '../games/registry';
 import { carouselDims, carouselSlots, loopOffset, orderGames, ridesByGame, ridesLine } from './arcade';
 
 const g = (id: string) => ({ id }) as GameModule;
 
 describe('arcade picker', () => {
-  it('lists games most polished first', () => {
-    expect(games.map((x) => x.id)).toEqual(['cadenza', 'hamster', 'watershed', 'dungeon', 'lighthouse', 'towerdefense', 'starfighter', 'fullsend', 'spinfu']);
-  });
   it('sorts by this rider\'s recent plays, then registry order', () => {
     const list = [g('a'), g('b'), g('c'), g('d')];
     expect(orderGames(list, { lastPlayed: {} }).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd']);

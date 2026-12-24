@@ -26,12 +26,6 @@ A busy eight-button touch layout still requires wrapped keys: [Hamster portrait 
 
 Validation: 48 browser layout cases (eight games × three viewports × both input modes), extra 320/360 px touch checks, idle controller connect/disconnect, optional history, long quotes and controls help pass. Typecheck, production build and all 195 shell tests pass. The native browser script now enforces a 160 px portrait budget for the standard warmup and Tower Defense fixtures.
 
-## Reproduce
-
-Run the current dev server and use `node scripts/review-responsive-hud.mjs revised http://127.0.0.1:5212 /tmp/hud-responsive/revised`.
-
-For the old version, create a detached worktree at `a6e01c1`, link installed dependencies, copy `dev/hud-live.html` and `dev/hud-live.tsx` from this branch, replace the harness's layout type import with the local `'auto' | 'touch' | 'controller'` type and `layout={layout}` with `legendOn={layout !== 'touch'}`, then run that server separately. Use the same review script with version `old`; it selects the old default legend-on behavior for every device. The copied harness calls the old `readHudInsets` and old HUD, not the new measurement code.
-
 ## Captures
 
 ### Phone portrait · touch

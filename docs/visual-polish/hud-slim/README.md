@@ -28,4 +28,4 @@ The overworld portrait bar shrinks from 97 to 52 px. Its total shrinks from 155 
 
 Validation: 48 browser layout cases, the three real GameHost start/pause/help flows, and extra 320/360/390 px checks for tools bounds, touch targets and history pass. Typecheck and production build pass. The 293-test shell/affected-game suite passed, then the changed Hamster suite and new native-purchase regression were rerun (34 tests with HUD tests). This covers 294 unique tests. Gear dismissal/cancellation and empty-strip behavior have dedicated regression tests. Browser budgets now enforce <=60 px for the standard overworld portrait fixture and <=120 px for Tower Defense.
 
-Captures use Chromium coarse-pointer emulation, CSS pixels, zero safe-area inset, fake Z2 input, seed 3 and 5 simulation seconds. Native iPad/Bluefy and physical-controller validation remain. Reproduce with `node scripts/review-responsive-hud.mjs slim http://127.0.0.1:5212 /tmp/hud-slim`.
+Captures use Chromium coarse-pointer emulation, CSS pixels, zero safe-area inset, fake Z2 input, seed 3 and 5 simulation seconds. Native iPad/Bluefy and physical-controller validation remain.

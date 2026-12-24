@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # main-guard: CI failed on main. Find the commit that broke it and revert it, so main (and deploys) go green again
 # without anyone watching. Run by .github/workflows/main-guard.yml; see scripts/ci/NOTES.md.
-#   scripts/ci/guard.sh <failed sha> <CI run id> <run attempt> [vitest.json from that run]
+#   scripts/ci/guard.sh <failed sha> <CI run id> <run attempt> [folder with that run's vitest.json reports]
 # Env: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL. DRY_RUN=1 finds the culprit but pushes nothing and opens no issue;
 # GUARD_BASE (DRY_RUN only) reverts onto that ref instead of origin/main, for trying it on local commits.
 set -euo pipefail
 
-FAILED=$1 RUN=$2 ATTEMPT=${3:-1} REPORT=${4:-}
+FAILED=$1 RUN=$2 ATTEMPT=${3:-1} REPORTS=${4:-}
 REPO=${GITHUB_REPOSITORY:?} SERVER=${GITHUB_SERVER_URL:-https://github.com}
 RUN_URL="$SERVER/$REPO/actions/runs/$RUN"
 WORK=$(mktemp -d)
@@ -38,10 +38,18 @@ for sha in $LATEST_GREEN; do
 done
 [ -n "$GOOD" ] || GOOD=$(git rev-parse "$FAILED~20" 2>/dev/null || git rev-list --max-parents=0 "$FAILED" | tail -1)
 
-# 2. The check that failed, scoped: the failing test files when the report names them, else everything but the suite.
+# 2. The check that failed, scoped: the failing test files when the reports name them (one per test machine), else
+# everything but the suite.
 FILES=""
-if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
-  FILES=$(python3 -c 'import json,os,sys; d=json.load(open(sys.argv[1])); print(" ".join(os.path.relpath(t["name"], os.environ.get("GITHUB_WORKSPACE", os.getcwd())) for t in d.get("testResults", []) if t.get("status") == "failed"))' "$REPORT" || true)
+if [ -n "$REPORTS" ] && [ -d "$REPORTS" ]; then
+  FILES=$(python3 - "$REPORTS" <<'PY' || true
+import glob, json, os, sys
+root, failed = os.environ.get("GITHUB_WORKSPACE", os.getcwd()), set()
+for report in glob.glob(os.path.join(sys.argv[1], "**", "vitest.json"), recursive=True):
+    failed |= {os.path.relpath(t["name"], root) for t in json.load(open(report)).get("testResults", []) if t.get("status") == "failed"}
+print(" ".join(sorted(failed)))
+PY
+)
 fi
 cat > "$WORK/check.sh" <<CHECK
 #!/usr/bin/env bash

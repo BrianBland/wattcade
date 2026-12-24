@@ -1,5 +1,12 @@
 # CI audit and qualification
 
+> **Update, 24 December 2026.** The suite had grown to 412 files and CI to 14–20 minutes, 95 % of it simulated rides on one
+> two-core machine. Now it runs on eight ARM machines split by recorded time (`scripts/ci/NOTES.md`), the simulations
+> themselves cost less (Watershed's river about half, Seaside a third less), and each scenario ride runs once instead of
+> up to three times. That settles two items this audit deferred: extra shards (worth it now) and `progression/scenarios.test.ts`
+> (gone; games' own scenario tests check what a ride unlocks). Still true: CI runs the full suite on every push, never a
+> selection. The rest of this page is the November audit as it was written.
+
 Audited checkout: `3d4137d0592abc027681df7939e52454eeac4740` (clean branch `work`).
 Measurements collected 17 November 2026. The checkout predates current remote
 history; this audit changes the supplied checkout rather than silently updating it.

@@ -39,6 +39,7 @@ jobs:
           cache: npm
       - name: Failing tests from the CI run
         continue-on-error: true
-        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n "ci-metrics-$RUN_ID-$RUN_ATTEMPT" -D .guard
+        # one report per test machine, each in a folder of its own
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -p "ci-metrics-$RUN_ID-$RUN_ATTEMPT-test-*" -D .guard
       - name: Bisect and revert
-        run: scripts/ci/guard.sh "$FAILED_SHA" "$RUN_ID" "$RUN_ATTEMPT" .guard/vitest.json
+        run: scripts/ci/guard.sh "$FAILED_SHA" "$RUN_ID" "$RUN_ATTEMPT" .guard

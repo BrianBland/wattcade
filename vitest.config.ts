@@ -2,10 +2,15 @@ import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import { relative } from 'node:path';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
-import timings from './scripts/ci/test-timings.json' with { type: 'json' };
+import { balance, recordedMs } from './scripts/ci/shards.ts';
 
-/** Order only: every specification, including unknown/new tests, is retained. */
+/** Longest files first, and `--shard=i/n` split by time. Every file, including unknown/new ones, still runs once. */
 export class LongestFirstSequencer extends BaseSequencer {
+  async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
+    const { index, count } = this.ctx.config.shard!, path = (spec: TestSpecification) => relative(this.ctx.config.root, spec.moduleId).replaceAll('\\', '/');
+    const mine = new Set(balance(files.map(path), count)[index - 1]);
+    return files.filter((spec) => mine.has(path(spec)));
+  }
   async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const ordered = await super.sort(files);
     const estimate = (spec: TestSpecification) => {
@@ -13,7 +18,7 @@ export class LongestFirstSequencer extends BaseSequencer {
       const cached = this.ctx.cache.getFileTestResults(`${spec.project.name}:${path}`);
       return {
         failed: cached?.failed ?? false,
-        duration: cached?.duration ?? (timings.files as Record<string, number>)[path] ?? 0,
+        duration: cached?.duration ?? recordedMs(path) ?? 0,
       };
     };
     let group = 0;

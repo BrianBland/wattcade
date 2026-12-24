@@ -139,5 +139,4 @@ function fallOff(b: Bike) {
   b.fall = RESCUE;
   b.falls++;
   b.shove = 0;
-  b.flight = 0;
 }

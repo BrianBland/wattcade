@@ -14,7 +14,6 @@ import {
   salvage,
   LAUNCH_SPEED,
   lapAt,
-  LIP,
   LAND,
   easeBetween,
 } from './deck';
@@ -186,7 +185,6 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
     }
     s.shove = side * 3.6;
     s.slow = 7;
-    s.purge = 0;
     pointRider = attacker;
     exitLine = clamp(s.x, -0.75, 0.75);
     regroupUntil = s.time + s.slow + [20, 16, 13][s.tier];
@@ -281,7 +279,6 @@ function createHeat(ctx: GameContext, entry?: CupEntry) {
       s.shove *= Math.exp(-dt * 4);
     } else {
       s.lateralSpeed = 0;
-      s.speed = 0;
     }
     if (bowl && Math.abs(s.x) > 1.65) {
       s.x = clamp(s.x, -2.25, 2.25) - Math.sign(s.x) * dt * 0.84;

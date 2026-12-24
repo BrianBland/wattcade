@@ -306,8 +306,6 @@ function carHeap() {
 }
 
 function footing(m: Model, w: number, d: number) {
-  // A bed of clinker over a battered retaining wall. Extend the pilings down
-  // into the scrapyard below this elevated road.
   // Faceted spoil slopes away from the base. Its uneven skirt extends below
   // the elevated circuit, leaving no rectangular shelf under the wreckage.
   const rim = (i: number, band: number): Point => {

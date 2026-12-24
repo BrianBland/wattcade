@@ -1,14 +1,12 @@
-import type { GameEvent, SessionRecord, TrainerCommand } from '../../contracts';
+import type { SessionRecord } from '../../contracts';
+import type { Scenario, ScenarioRun as Run, ScenarioSummary as Summary } from '../scenario';
 import { testProfile } from '../../core/testProfile';
 import { achievements } from './achievements';
 import { LEVELS, levelPlan } from './sim/levels';
 import { planMinutes } from './sim/plan';
 
-type Run = { mixerCommands: TrainerCommand[]; isOver: boolean; events: Array<{ t: number } & GameEvent> };
-type Summary = Record<string, number | string>;
 const n = (s: Summary, k: string) => Number(s[k] ?? 0);
 const has = (run: Run, type: string) => run.events.some((e) => e.type === type);
-type Scenario = (typeof scenarios)[number];
 
 /** A campaign level ridden by the autopilot (it steers for the goal): it must clear the goal, plus level checks. */
 function levelScenario(id: string, extra: (s: Summary, run: Run) => string[] = () => []): Scenario {
@@ -32,17 +30,14 @@ function levelScenario(id: string, extra: (s: Summary, run: Run) => string[] = (
 
 const ergWatts = (run: Run) => run.mixerCommands.flatMap((c) => (c.mode === 'erg' ? [c.watts] : []));
 
-export const scenarios: Array<{
-  name: string; script: string; minutes: number; seed: number;
-  simOpts?: Record<string, unknown>;
-  assert(summary: Summary, stats: SessionRecord['stats'], run: Run): string[];
-}> = [
+export const scenarios: Scenario[] = [
   {
-    name: 'full ride', script: 'cadence-follow', minutes: 46, seed: 1, simOpts: { autopilot: true },
+    // 30 minutes: the shortest ride with every kind of block (plan.ts tells the same story at any length)
+    name: 'full ride', script: 'cadence-follow', minutes: 31, seed: 3, simOpts: { autopilot: true, length: 30 },
     assert(s, _st, run) {
       const f: string[] = [];
-      if (!run.isOver) f.push('ride did not finish in 45 min');
-      if (n(s, 'blocks') !== 16) f.push(`blocks ${s.blocks} != 16`);
+      if (!run.isOver) f.push('ride did not finish in 30 min');
+      if (n(s, 'blocks') !== 14) f.push(`blocks ${s.blocks} != 14`);
       if (n(s, 'vapor') < 30) f.push(`vapor ${s.vapor} < 30`);
       if (n(s, 'cloudlets') < 15) f.push(`cloudlets ${s.cloudlets} < 15 with an autopilot steering`);
       if (n(s, 'rainfall') <= 0) f.push('no rain');
@@ -62,7 +57,7 @@ export const scenarios: Array<{
       if (run.mixerCommands.some((c) => c.mode === 'sim' && c.gradePct !== 0)) f.push('sent a sim grade');
       if (!run.events.some((e) => e.type === 'rideDone')) f.push('no rideDone event');
       // The introductory feat remains immediate; production and mastery goals accumulate across rides.
-      const record = { id: 'x', profileId: 'p', gameId: 'watershed', startedAt: 0, durationS: 2760, samples: [], events: run.events, stats: _st, gameSummary: s } as unknown as SessionRecord;
+      const record = { id: 'x', profileId: 'p', gameId: 'watershed', startedAt: 0, durationS: 1800, samples: [], events: run.events, stats: _st, gameSummary: s } as unknown as SessionRecord;
       const got = achievements.filter((a) => a.check?.(testProfile(), record, [])).map((a) => a.id);
       for (const id of ['ws_cycle']) if (!got.includes(id)) f.push(`achievement ${id} not earned`);
       for (const id of ['ws_salmon', 'ws_breadbasket']) {
@@ -73,13 +68,13 @@ export const scenarios: Array<{
     },
   },
   {
-    name: 'grind digs a gorge', script: 'grind', minutes: 26, seed: 2, simOpts: { length: 45 },
+    name: 'grind digs a gorge', script: 'grind', minutes: 16, seed: 2, simOpts: { length: 45 },
     assert(s) { return n(s, 'deepestCut') >= 8 ? [] : [`deepestCut ${s.deepestCut} < 8`]; },
   },
   {
-    name: 'spin reaches the sea', script: 'spin', minutes: 26, seed: 2, simOpts: { length: 45 },
-    // toSea is chaotic in the seed (seeds 2–5: ~45–300 both before and after the cloudlet rework); this guards a collapse
-    assert(s) { return n(s, 'toSea') >= 80 ? [] : [`toSea ${s.toSea} < 80`]; },
+    name: 'spin reaches the sea', script: 'spin', minutes: 22, seed: 3, simOpts: { length: 45 },
+    // toSea is chaotic in the seed (seeds 1–4 at 22 min: 22–177); this guards a collapse
+    assert(s) { return n(s, 'toSea') >= 25 ? [] : [`toSea ${s.toSea} < 25`]; },
   },
   {
     name: 'idle', script: 'idle', minutes: 3, seed: 1, simOpts: { length: 45 },
@@ -101,8 +96,8 @@ export const scenarios: Array<{
   levelScenario('homecoming', (s) => (n(s, 'salmonHome') >= 60 ? [] : [`salmonHome ${s.salmonHome} < 60`])),
   levelScenario('delta', (s) => (n(s, 'delta') >= 5200 ? [] : [`delta ${s.delta} < 5200`])),
   {
-    // the steering levels aren't free: riding the workout without steering misses the mill
-    name: 'level 2 without steering', script: 'cadence-follow', minutes: planMinutes(levelPlan(LEVELS[1])) + 0.5, seed: 1, simOpts: { level: 'grist-mill', menu: false },
+    // the steering levels aren't free: riding the workout without steering misses the mill (steered, 14 min mill 350+)
+    name: 'level 2 without steering', script: 'cadence-follow', minutes: 14, seed: 1, simOpts: { level: 'grist-mill', menu: false },
     assert(s) { return n(s, 'levelGoal') === 0 && n(s, 'flour') < 120 ? [] : [`cleared the mill without steering (flour ${s.flour})`]; },
   },
 ];

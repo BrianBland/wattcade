@@ -1,8 +1,10 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { scenarios } from '../scenarios';
 
-it('every watershed scenario has a vitest case', () => {
-  // Keep in sync with scenarios.full/grind/spin/levelsA/levelsB/levelsC.test.ts (CI runs scenarios only through vitest).
-  expect(scenarios.map((s) => s.name).sort()).toEqual(['full ride', 'grind digs a gorge', 'idle', 'level 1: First Spring', 'level 2 without steering', 'level 2: The Grist Mill',
-    'level 3: Beaver Crew', 'level 4: Breadbasket', 'level 5: Millbrook Flood', 'level 6: Dam Buster', 'level 7: Homecoming', 'level 8: The Delta', 'spin reaches the sea']);
+it('every watershed scenario has a vitest case (CI runs scenarios only through vitest)', () => {
+  const files = readdirSync(__dirname).filter((f) => /^scenarios\..*\.test\.ts$/.test(f) && !f.includes('coverage'));
+  const ran = files.flatMap((f) => [...readFileSync(join(__dirname, f), 'utf8').matchAll(/watershedScenarios\(([^)]*)\)/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])));
+  expect(ran.sort()).toEqual(scenarios.map((s) => s.name).sort());
 });

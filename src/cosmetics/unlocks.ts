@@ -60,7 +60,6 @@ export function loadout(p: P): Record<Slot, string> {
   return out;
 }
 
-/** What to draw for this rider. */
 export function riderLook(p: P): RiderLook {
   const l = loadout(p), color = p.color || '#00f0ff';
   const j = item('jersey', l.jersey), pt = item('paint', l.paint);
@@ -77,7 +76,6 @@ export function riderLook(p: P): RiderLook {
     outfit,
   };
 }
-/** The rider's title text, or null. */
 export function titleOf(p: P): string | null {
   const id = loadout(p).title;
   return id === DEFAULTS.title ? null : item('title', id)?.name ?? null;

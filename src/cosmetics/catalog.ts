@@ -92,7 +92,6 @@ export const ITEMS: Item[] = ORIGINAL_ITEMS.map(it => resourced(ROTATION[itemKey
  * ships, move its list into ITEMS; the test fails while a shipped game's list is still here.
  */
 export const WIP_ITEMS: Record<string, Item[]> = {
-  // Penrose Pedals (Nov 2026): the stair print is a new jersey pattern; the rest are recolours in the game's dusk, brass and sea palettes.
   penrose: [
     { slot: 'jersey', id: 'pp_steps', name: 'Penrose Steps', source: { achievement: 'pp_cartographer' }, look: { pattern: 'steps', base: '#ECE6F6', ink: '#8D82B6' } },
     { slot: 'paint', id: 'pp_cube', name: 'The Cube', source: { achievement: 'pp_cube' }, look: { frame: '#B2A9D2', frame2: '#F7BE3E', kind: 'fade' } },

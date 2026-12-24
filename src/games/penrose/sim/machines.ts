@@ -81,7 +81,6 @@ function makeDetentStepper(
     atAnyDetent(): boolean {
       return sorted.some((d) => this.at(d));
     },
-    /** Called when player presses the machine button. */
     onPress(m: SimMachine, dirHint: -1 | 0 | 1, tunAutoLatch: boolean, emit: EmitFn): void {
       if (tunAutoLatch) {
         if (!m.on) {
@@ -636,7 +635,6 @@ export function createSeesaw(opts: {
     th: 0.35,
   });
 
-  // Cap position in world space
   const capLocal = V(X, -0.85 * opts.side, 1.35);
   const capW: Vec3 = [
     outerMat[0] * capLocal[0] + outerMat[4] * capLocal[1] + outerMat[8] * capLocal[2] + outerMat[12],

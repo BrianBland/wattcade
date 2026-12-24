@@ -23,13 +23,10 @@ export const Y_UP: Vec3 = [0, 1, 0];
 
 /** Sketch coords (x, y = depth, z = up) -> Three/world coords (x, z, y). */
 export const V = (x: number, y: number, z: number): Vec3 => [x, z, y];
-/** World coords (x, y = up, z = depth) -> Sketch coords (x, z, y). */
-export const toSketch = (p: Vec3): Vec3 => [p[0], p[2], p[1]];
 
 export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const easeOut3 = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
-export const easeIO3 = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /** Deterministic Mulberry32 PRNG matching the prototype's level generators. */
 export function mulberry(seed: number): () => number {
@@ -42,23 +39,18 @@ export function mulberry(seed: number): () => number {
   };
 }
 
-// ---- Vec2 ----
 export const v2Add = (a: Vec2, b: Vec2): Vec2 => [a[0] + b[0], a[1] + b[1]];
 export const v2Sub = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
 export const v2Scale = (a: Vec2, s: number): Vec2 => [a[0] * s, a[1] * s];
 export const v2Dot = (a: Vec2, b: Vec2): number => a[0] * b[0] + a[1] * b[1];
-export const v2Len = (a: Vec2): number => Math.hypot(a[0], a[1]);
 export const v2Dist = (a: Vec2, b: Vec2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const v2Norm = (a: Vec2): Vec2 => {
   const l = Math.hypot(a[0], a[1]);
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
 };
 
-// ---- Vec3 ----
-export const v3Add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const v3AddScaled = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 export const v3Sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const v3Scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 export const v3Neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]];
 export const v3Dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const v3Cross = (a: Vec3, b: Vec3): Vec3 => [
@@ -66,7 +58,6 @@ export const v3Cross = (a: Vec3, b: Vec3): Vec3 => [
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-export const v3Len = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
 export const v3Dist = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 export const v3Norm = (a: Vec3): Vec3 => {
   const l = Math.hypot(a[0], a[1], a[2]);
@@ -78,7 +69,6 @@ export const v3Lerp = (a: Vec3, b: Vec3, t: number): Vec3 => [
   a[2] + (b[2] - a[2]) * t,
 ];
 
-// ---- Quat ----
 export const quatIdentity = (): Quat => [0, 0, 0, 1];
 
 export function quatFromAxisAngle(axis: Vec3, rad: number): Quat {
@@ -101,16 +91,6 @@ export function quatFromUnitVectors(from: Vec3, to: Vec3): Quat {
   return [c[0] / l, c[1] / l, c[2] / l, r / l];
 }
 
-export function quatMul(a: Quat, b: Quat): Quat {
-  const [ax, ay, az, aw] = a, [bx, by, bz, bw] = b;
-  return [
-    aw * bx + ax * bw + ay * bz - az * by,
-    aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bw,
-    aw * bw - ax * bx - ay * by - az * bz,
-  ];
-}
-
 export function quatSlerp(a: Quat, b: Quat, t: number): Quat {
   let [bx, by, bz, bw] = b;
   let dot = a[0] * bx + a[1] * by + a[2] * bz + a[3] * bw;
@@ -128,20 +108,6 @@ export function quatSlerp(a: Quat, b: Quat, t: number): Quat {
   return [a[0] * s0 + bx * s1, a[1] * s0 + by * s1, a[2] * s0 + bz * s1, a[3] * s0 + bw * s1];
 }
 
-export function quatRotateVec(q: Quat, v: Vec3): Vec3 {
-  const [qx, qy, qz, qw] = q;
-  const ix = qw * v[0] + qy * v[2] - qz * v[1];
-  const iy = qw * v[1] + qz * v[0] - qx * v[2];
-  const iz = qw * v[2] + qx * v[1] - qy * v[0];
-  const iw = -qx * v[0] - qy * v[1] - qz * v[2];
-  return [
-    ix * qw + iw * -qx + iy * -qz - iz * -qy,
-    iy * qw + iw * -qy + iz * -qx - ix * -qz,
-    iz * qw + iw * -qz + ix * -qy - iy * -qx,
-  ];
-}
-
-// ---- Mat4 (column-major) ----
 export const matIdentity = (): Mat4 => [
   1, 0, 0, 0,
   0, 1, 0, 0,

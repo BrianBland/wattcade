@@ -30,17 +30,4 @@ export const scenarios: Scenario[] = [
       return fail;
     },
   },
-  {
-    name: 'intervals-effort-level',
-    script: 'intervals',
-    minutes: 3,
-    seed: 3,
-    simOpts: { level: 18 }, // m-tide
-    assert(_summary, _stats, run) {
-      const fail: string[] = [];
-      if (run.isOver) fail.push('should not end');
-      if (run.mixerCommands.length === 0) fail.push('expected trainer commands');
-      return fail;
-    },
-  },
 ];

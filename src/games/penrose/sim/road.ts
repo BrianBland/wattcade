@@ -449,8 +449,6 @@ export function samplePolylineLen(pts: readonly SketchSample[]): number {
   return s;
 }
 
-// ---- Wall frames (used by The Cube and wall levels) ----
-
 export interface WallFrame {
   n: Vec3;
   u: Vec3;

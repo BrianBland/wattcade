@@ -102,7 +102,6 @@ function buildCubeLevel(): BuiltSimLevel {
 
   const getViewD = () => makeIsoBasis([0, 0, 0], 0, 0).D;
 
-  /* ---- Lower Storey ---- */
   // Wall 0: wall turntable
   const L0 = addRoad('cube_L0', wallLoopPts(F[0], -2.2, 0.6, 1.0, 2.8, 0.45, 0.02), { closed: true });
   const disc = createWallArm({
@@ -150,7 +149,6 @@ function buildCubeLevel(): BuiltSimLevel {
   roads.push(beam.road); machines.push(beam.m);
   L3w.forks.push({ s: sAt(L3w, F[3].at(-1.2, 3.38, 0.02)), dir: 1, to: beam.road, toK: 0, when: () => beam.at(75), text: 'Climbing to the second storey' });
 
-  /* ---- Upper Storey ---- */
   const a75 = 75 * DEG;
   const tip3 = F[3].at(-1.2 + 4.8 * Math.cos(a75), 3.38 + 4.8 * Math.sin(a75), 0.02);
   const t3 = ftur(tip3, addV([F[3].u[0] * Math.cos(a75), F[3].u[1] * Math.cos(a75), F[3].u[2] * Math.cos(a75)], UP_SKETCH, Math.sin(a75)), F[3].n).turn(0.6, 75);

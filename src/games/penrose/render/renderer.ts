@@ -136,7 +136,6 @@ export class PenroseRenderer implements GameRenderer {
   private riderColor: string | undefined;
   private reduceMotion = false;
   private insets: Insets = NO_INSETS;
-  private ro: ResizeObserver | null = null;
   private cssW = 800;
   private cssH = 600;
   private lastRootW = 0;
@@ -198,7 +197,6 @@ export class PenroseRenderer implements GameRenderer {
     this.fadeTitleEl = mkEl('div', 'ftt', card);
     this.fadeEl.setAttribute('aria-live', 'polite');
 
-    // Chapter & Level Picker modal
     this.pickerEl = mkEl('div', 'pp-picker', root);
     this.pickerEl.addEventListener('click', (ev) => {
       if (ev.target === this.pickerEl) this.send({ type: 'closePicker' });
@@ -217,15 +215,6 @@ export class PenroseRenderer implements GameRenderer {
     this.pickerBodyEl = mkEl('div', 'pp-picker-body', pCard);
 
     this.applyLayout();
-    if (typeof ResizeObserver === 'function') {
-      this.ro = new ResizeObserver(() => this.applyLayout());
-      this.ro.observe(container);
-    }
-  }
-
-  /** Instant readiness — no multi-second startup build stall. */
-  ready(): Promise<void> {
-    return Promise.resolve();
   }
 
   /** Build the first snapshot's diorama, then draw it a material at a time over a few frames so every shader is ready. */
@@ -486,23 +475,18 @@ export class PenroseRenderer implements GameRenderer {
     }
     this.aimCamera(snap.yawRad + snap.peekYawRad, snap.rollRad);
 
-    // 2. Sync 3D diorama & portals
     this.built.sync(snap, dt, this.elapsed, this.camera, this.R3);
 
     this.R3.render(this.built.scene, this.camera);
 
-    // 4. Sync projected 3D cap tap targets
     this.syncBadges();
 
-    // 5. Process semantic events -> audio + spark bursts + micro-toasts
     this.processEvents(snap);
 
-    // 6. Auto-fade micro-toast
     if (this.toastEl && this.elapsed > this.toastUntil) {
       this.toastEl.classList.remove('show');
     }
 
-    // 7. 2-tier Hint Banner
     if (this.hintEl) {
       if (snap.hintTier > 0 && snap.hintText) {
         this.hintEl.classList.add('show');
@@ -517,7 +501,6 @@ export class PenroseRenderer implements GameRenderer {
       }
     }
 
-    // 8. Title arrival / win transition card
     if (this.fadeEl) {
       const showWin = snap.state === 'won' && snap.wonT > 0.7;
       if (showWin && this.fadeEyebrowEl && this.fadeTitleEl) {
@@ -527,7 +510,6 @@ export class PenroseRenderer implements GameRenderer {
       this.fadeEl.classList.toggle('show', showWin || this.elapsed < this.titleUntil);
     }
 
-    // 9. Chapter & Level Picker modal
     this.syncPicker(snap);
   }
 
@@ -536,8 +518,6 @@ export class PenroseRenderer implements GameRenderer {
   }
 
   unmount(): void {
-    this.ro?.disconnect();
-    this.ro = null;
     this.audio.dispose();
     this.built?.dispose();
     this.built = null;

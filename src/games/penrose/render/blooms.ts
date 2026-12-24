@@ -21,25 +21,6 @@ import {
 const TAU = Math.PI * 2;
 const easeOut3 = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 
-/* ---------- Reusable procedural geometry helpers ---------- */
-
-export function archGeo(w: number, h: number, seg = 10): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  const r = w / 2;
-  s.moveTo(-r, 0);
-  s.lineTo(r, 0);
-  s.lineTo(r, h - r);
-  s.absarc(0, h - r, r, 0, Math.PI, false);
-  s.lineTo(-r, 0);
-  return new THREE.ShapeGeometry(s, seg);
-}
-
-export function rectGeo(w: number, h: number): THREE.PlaneGeometry {
-  const g = new THREE.PlaneGeometry(w, h);
-  g.translate(0, h / 2, 0);
-  return g;
-}
-
 export function gearGeo(r: number, teeth: number, h: number, depth = 0.2, hole = 0): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
   const step = TAU / teeth;
@@ -82,8 +63,6 @@ export function petalGeo(len: number, wid: number, cup = 0.4, tipCurl = 0.15): T
   }
   return g;
 }
-
-/* ---------- Machine Blooms ---------- */
 
 export interface BloomRig {
   group: THREE.Group;
@@ -539,8 +518,6 @@ export function createBloom(kind: BloomKind, P: ThemeDef, D: LevelDisposer, tex:
   }
 }
 
-/* ---------- Themed Wheel (with Profile Color Accent) ---------- */
-
 interface WheelStyle {
   tire: string;
   rim: string;
@@ -665,8 +642,6 @@ export function makeWheel(th: ThemeDef, riderColor: string | undefined, D: Level
   return { root, spin, shadow };
 }
 
-/* ---------- Goal Beacon ---------- */
-
 export interface GoalRig {
   group: THREE.Group;
   place: (p: THREE.Vector3, n: THREE.Vector3, d: THREE.Vector3, camDir: THREE.Vector3, t: number) => void;
@@ -763,8 +738,6 @@ export function makeGoal(th: ThemeDef, D: LevelDisposer, tex: SharedTextures): G
     },
   };
 }
-
-/* ---------- Road Ribbon Mesh Builder ---------- */
 
 export interface RibbonOpts {
   lift?: number;

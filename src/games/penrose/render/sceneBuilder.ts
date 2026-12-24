@@ -19,7 +19,6 @@ import type {
   VisualProp,
 } from '../sim/types';
 import {
-  archGeo,
   type BloomRig,
   createBloom,
   type GoalRig,
@@ -403,7 +402,6 @@ export function buildLevelScene(
   // Cube body visual group (synced from cubeRotY & cubeSink)
   let cubeGroup: THREE.Group | null = null;
 
-  // Build declarative VisualProps
   const rng = mulberry(1337 + def.id.length * 97);
   for (const prop of built.visuals) {
     buildVisualProp(prop, {
@@ -979,7 +977,6 @@ export function buildLevelScene(
       }
     }
 
-    // Sync keys
     for (const k of s.keys) {
       const km = keyMeshes.get(k.id);
       if (!km) continue;
@@ -990,7 +987,6 @@ export function buildLevelScene(
       (km.glow.material as THREE.SpriteMaterial).opacity = (1 - k.anim) * (0.45 + 0.15 * Math.sin(elapsed * 3.5));
     }
 
-    // Sync gates
     for (const gt of s.gates) {
       const gm = gateMeshes.get(gt.id);
       if (!gm) continue;
@@ -999,7 +995,6 @@ export function buildLevelScene(
       gm.right.rotation.y = -rad;
     }
 
-    // Sync hidden-gap ghost bridges
     for (let i = 0; i < ghostGaps.length && i < s.hiddenGaps.length; i++) {
       const gg = ghostGaps[i];
       const hg = s.hiddenGaps[i];
@@ -1009,13 +1004,11 @@ export function buildLevelScene(
       gg.mat.opacity = hg.hidden ? 0.28 + 0.14 * Math.sin(elapsed * 4.5) : 0;
     }
 
-    // Sync Goal Beacon
     if (goalRig && s.goal) {
       camera.getWorldDirection(camDir).negate();
       goalRig.place(W3(s.goal.pos), W3(s.goal.normal), W3(s.goal.dir), camDir, elapsed);
     }
 
-    // Sync Wheel pose
     const w = s.wheel;
     wheelRig.root.visible = w.mode !== 'dead';
     if (w.mode === 'spawn') {
@@ -1043,7 +1036,6 @@ export function buildLevelScene(
     wheelRig.spin.rotation.z = -w.spin;
     wheelRig.shadow.visible = w.mode === 'road' || w.mode === 'hop';
 
-    // Update sparks
     for (const spk of sparkPool) {
       if (spk.age >= spk.life) {
         (spk.sprite.material as THREE.SpriteMaterial).opacity = 0;
@@ -1255,20 +1247,6 @@ function buildVisualProp(prop: VisualProp, ctx: PropContext): void {
       addBox(root, prop.x0, prop.y1 - w, z0, prop.x1, prop.y1, z1, mat, D);
       addBox(root, prop.x0, prop.y0 + w, z0, prop.x0 + w, prop.y1 - w, z1, mat, D);
       addBox(root, prop.x1 - w, prop.y0 + w, z0, prop.x1, prop.y1 - w, z1, mat, D);
-      break;
-    }
-
-    case 'arch': {
-      const parent = getGroup(prop.groupId);
-      const pal = resolvePalette(th, prop.pal ?? 'stone');
-      const m = new THREE.Mesh(D.geo(archGeo(prop.w, prop.h)), D.tri(pal, { side: true }));
-      if (prop.face === 'x') {
-        m.rotation.y = Math.PI / 2;
-        m.position.copy(V3(prop.plane + 0.015, prop.u, prop.v));
-      } else {
-        m.position.copy(V3(prop.u, prop.plane + 0.015, prop.v));
-      }
-      parent.add(m);
       break;
     }
 

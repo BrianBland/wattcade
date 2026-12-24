@@ -229,8 +229,6 @@ export function resolvePalette(th: ThemeDef, pal?: string): TriPalette {
   return th.stone;
 }
 
-/* ---------- Sky helpers & shared Haze uniforms ---------- */
-
 const skyStops = (css: string): Array<{ c: string; f: number }> =>
   [...css.matchAll(/#([0-9a-fA-F]{6})\s+(\d+(?:\.\d+)?)%/g)].map((m) => ({
     c: `#${m[1]}`,
@@ -306,8 +304,6 @@ export function updateHazeForScene(
   haze.hzHi.value = hi;
   haze.hzK.value = th.hazeK ?? 0.5;
 }
-
-/* ---------- Three-Tone Normal Shader ---------- */
 
 const TRI_VS = `
 varying vec3 vW;

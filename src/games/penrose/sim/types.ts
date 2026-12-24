@@ -156,8 +156,6 @@ export interface SimEvent {
   intensity?: number;
 }
 
-// ---- Declarative Visual Specs for Three.js Renderer ----
-
 export type VisualProp =
   | { kind: 'box'; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; pal?: 'stone' | 'deck' | 'accent' | 'idle' | 'turf' | 'roof' | 'mech' | 'mechDark' | string; keep?: boolean; groupId?: string }
   | { kind: 'cyl'; x: number; y: number; r: number; z0: number; z1: number; pal?: string; seg?: number; rTop?: number; groupId?: string; rotX?: number; rotZ?: number }
@@ -165,7 +163,6 @@ export type VisualProp =
   | { kind: 'roof'; x0: number; y0: number; x1: number; y1: number; z: number; h: number; pal?: string; groupId?: string }
   | { kind: 'tree'; x: number; y: number; z: number; s: number; groupId?: string }
   | { kind: 'loopSlab'; x0: number; y0: number; x1: number; y1: number; z: number; w?: number; pal?: string }
-  | { kind: 'arch'; face: 'x' | 'y'; plane: number; u: number; v: number; w: number; h: number; pal?: string; groupId?: string }
   | { kind: 'cliff'; x: number; y: number; z: number; zBase: number; ang?: number; edgeOfWorld?: boolean }
   | { kind: 'lighthouse'; x: number; y: number; z0: number; z1: number; r: number }
   | { kind: 'windmill'; x: number; y: number; z: number; machineId: string }
@@ -281,8 +278,6 @@ export interface WheelState {
   /** Last visited safe station checkpoint. */
   lastStation: { road: SimRoad; s: number; dir: 1 | -1; index: number } | null;
 }
-
-// ---- Snapshot & Save ----
 
 export interface MachineSnapshot {
   id: string;

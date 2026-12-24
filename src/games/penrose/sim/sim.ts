@@ -166,7 +166,6 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
             ctx.emit({ type: 'chapter-unaided', data: { chapter: ch } });
           }
         }
-        // Check if this win finished a chapter!
         const chIds = CHAPTER_LEVEL_IDS[ch] ?? [];
         if (first && chIds.length && chIds.every((id) => done.has(id))) {
           world.emit({ kind: 'chapterWin', text: `${def.chapter} complete!` });
@@ -300,7 +299,6 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
       // Drain renderer actions (3D cap taps, pause menu actions, chapter picker)
       for (const a of pending.splice(0)) applyAction(a, tun, nudge);
 
-      // Controller inputs
       if (pickerOpen) {
         if (inp.pressed.has('b')) pickerOpen = false;
         ctx.resistance.set({ id: 'penrose', mode: 'sim', gradePct: tun.gradeBase });
@@ -312,7 +310,6 @@ export function createPenroseSim(ctx: GameContext, rawOpts?: Record<string, unkn
         if (inp.pressed.has(k)) world.toggleMachine(k, nudge, tun);
       }
 
-      // Advance deterministic world
       world.step(dt, bike, peekRad, tun);
 
       // Spring Tide achievement timer

@@ -56,7 +56,7 @@ export interface FsCoachView {
   gliding: boolean;
   tierT: number;
   lift: number;
-  /** Rider lean input this tick (-1 back .. 1 forward). */
+  /** Rider lean input this tick (1 back .. -1 forward). */
   lean: number;
   /** Running counts of perfect and bad landings this ride. */
   perfects: number;

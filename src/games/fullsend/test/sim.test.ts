@@ -233,6 +233,18 @@ describe('altitude: momentum takes you up to the sky islands and the moon', () =
     expect(r.events.some((e) => e.type === 'glide')).toBe(true);
     expect(Number(r.summary.splashdowns)).toBe(0);
   });
+  it.each([['left', 'touchdowns', 'splashdowns'], ['right', 'splashdowns', 'touchdowns']] as const)('while the glide tip shows, holding %s ends the fall in %s', (button, hit, miss) => {
+    const idle = new NullInput(), held: InputState = { ...idle.state(), held: new Set([button]) };
+    const tipped = () => !!s.sim.hud!().cues?.some((c) => c.id === 'fs.glide');
+    const s = createGameSession({
+      game: module, profile: testProfile(), fake: { script: 'cadence-follow' }, seed: 3, simOpts: { tour: 'quick', autolean: true, autojet: true },
+      input: { beginTick() {}, state: () => (tipped() ? held : idle.state()) },
+    });
+    s.step(30 * 60 * 10);
+    const sm = s.sim.summary();
+    expect(Number(sm[hit])).toBeGreaterThanOrEqual(1);
+    expect(Number(sm[miss])).toBe(0);
+  });
   it('a hands-off rider stays on the road', () => {
     const sm = runHeadless({ game: module, script: 'z2', minutes: 10, seed: 3, simOpts: { tour: 'quick' } }).summary;
     expect(Number(sm.skyVisits)).toBe(0);

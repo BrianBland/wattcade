@@ -1049,8 +1049,8 @@ export function createFullSendSim(ctx: GameContext, opts: FullSendOpts = {}): Ga
             if (fromTier === 'moon') vy = Math.max(vy, -tun.reentryV()); // air drag: a long, steady burn you can watch
             // or pull back (lean back and hold it) and glide down to the road instead of the sea
             if (!gliding) {
-              const ln = opts.glide ? -1 : opts.autolean ? 0 : leanInput();
-              glideT = ln <= -tun.glideLean() ? glideT + dt : Math.max(0, glideT - dt);
+              const lean = opts.glide ? 1 : leanInput();
+              glideT = lean >= tun.glideLean() ? glideT + dt : Math.max(0, glideT - dt);
               if (glideT >= tun.glideHoldS()) { gliding = true; ctx.emit({ type: 'glide', data: { from: fromTier ?? 'sky' } }); }
             }
             if (gliding) vy = Math.max(vy, -tun.glideVy());

@@ -530,13 +530,14 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     const rid = world.doorRoom[ty * world.w + tx];
     return rid !== undefined && world.rooms[rid].locked;
   };
+  const { WALL, DOOR, PIT, PILLAR } = TILE;   // (locals: every mover asks several times a tick)
   const solid = (tx: number, ty: number) => {
     const k = tileAt(world, tx, ty);
-    return k === TILE.WALL || (k === TILE.DOOR && doorLocked(tx, ty));
+    return k === WALL || (k === DOOR && doorLocked(tx, ty));
   };
   const walkSolid = (tx: number, ty: number) => {
     const k = tileAt(world, tx, ty);
-    return k === TILE.PIT || k === TILE.PILLAR || solid(tx, ty);
+    return k === WALL || k === PIT || k === PILLAR || (k === DOOR && doorLocked(tx, ty));
   };
   const blocked = (x: number, y: number, r: number) =>
     walkSolid(Math.floor(x - r), Math.floor(y - r)) || walkSolid(Math.floor(x + r), Math.floor(y - r)) ||
@@ -2678,6 +2679,14 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
     };
   }
 
+  function hooks(): DungeonSnapshot['hooks'] {
+    const { shielded } = bossShield(), [lo, hi] = ARCHETYPES[archetype].cadenceSweet;
+    return {
+      boss: bossStarted && boss.alive, shielded, swamp: P.onSwamp, seg: dir.seg,
+      cadence: dir.seg === 'spinup' ? dirCfg().spinRpm + 6 : Math.round((lo + hi) / 2),
+      powerFtp: phase === 'camp' ? dirCfg().targets.cooldown.erg : shielded && erg ? ergSurge() : dirCfg().targets[dir.seg].erg,
+    };
+  }
   function snapshot(): DungeonSnapshot {
     const sh = bossShield();
     const ev: EnemyView[] = [];
@@ -2741,11 +2750,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
       lootOffer: lootOffer ? { ...lootOffer.view, leftS: Math.max(0, lootOffer.leftS) } : null,
       finishSeq: finishSeq ? { ...finishSeq } : null,
       stats: { roomsCleared, kills, deaths, damageDealt, output, fireT: fightT, bossDefeated, floorsCleared, elites: elitesSlain, uniques: uniquesFound, curses: cursesSurvived, climbs: climbsTotal, skillPoints: totalSpentPoints(archetype, skillRanks) },
-      hooks: {
-        boss: bossStarted && boss.alive, shielded: sh.shielded, swamp: P.onSwamp, seg: dir.seg,
-        cadence: dir.seg === 'spinup' ? dirCfg().spinRpm + 6 : Math.round((arch.cadenceSweet[0] + arch.cadenceSweet[1]) / 2),
-        powerFtp: phase === 'camp' ? dirCfg().targets.cooldown.erg : sh.shielded && erg ? ergSurge() : dirCfg().targets[dir.seg].erg,
-      },
+      hooks: hooks(),
     };
   }
 
@@ -2829,7 +2834,7 @@ export function createDungeonSim(ctx: GameContext, opts?: DungeonOpts): GameSim 
   }
 
   const api: GameSim & { navStats?: () => Record<string, number> } = {
-    update, hud, inMenu, menuActions, snapshot, isOver: () => false,
+    update, hud, inMenu, menuActions, snapshot, hooks, isOver: () => false,
     receive(a: unknown) {
       const act = a as { type?: string; row?: number; id?: string; i?: number; mode?: 'quick' | 'full'; nodeId?: string; confirm?: boolean; choice?: string };
       if (act?.type === 'lootChoice' && lootOffer && (act.choice === 'equip' || act.choice === 'drop')) { lootTap = act.choice; return; }

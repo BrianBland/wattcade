@@ -5,7 +5,7 @@ import {
   parseIndoorBikeData, parseResistanceRange, resistancePctToRaw, type IndoorBikeData,
 } from './codec';
 import { ControlPointQueue } from './queue';
-import { Attempt, ConnectionLifecycle, type ConnectionOptions } from '../bluetooth/lifecycle';
+import { Attempt, ConnectionLifecycle, pickDevice, type ConnectionOptions } from '../bluetooth/lifecycle';
 import { NativeShifting, TRAINER_REQUEST_OPTIONS } from '../zwiftTrainer/native';
 
 const REFUSED = 'Trainer control refused — close Zwift, then reconnect';
@@ -54,7 +54,7 @@ export class FtmsTrainer implements TrainerDevice {
   /** Must be called from a user gesture. */
   static async connect(onProgress?: (step: string) => void, onLog?: (line: string) => void, options: ConnectionOptions = {}): Promise<FtmsTrainer> {
     // Full UUIDs keep Bluefy's native picker working and grant the optional shift service.
-    const device = await navigator.bluetooth.requestDevice(TRAINER_REQUEST_OPTIONS);
+    const device = await pickDevice(TRAINER_REQUEST_OPTIONS);
     await options.beforeConnect?.();
     return FtmsTrainer.connectDevice(device, onProgress, onLog, options);
   }
@@ -242,8 +242,9 @@ export class FtmsTrainer implements TrainerDevice {
   }
 
   private handleDisconnect(): void {
-    this.lifecycle.disconnected();
-    this.teardown(); this.emitStatus({ connected: false, detail: 'reconnecting' });
+    const lost = this.lifecycle.disconnected();
+    this.teardown(); if (lost) return;
+    this.emitStatus({ connected: false, detail: 'reconnecting' });
     this.lifecycle.recover(a => this.setup(a), detail => { this.step(detail); this.emitStatus({ connected: false, detail }); });
   }
 

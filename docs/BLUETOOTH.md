@@ -26,8 +26,14 @@ the saved watch pool retains other household watches, with the last-used first.
 6. An unexpected disconnect starts at most one recovery sequence per adapter: four
    attempts after 2/4/8/15 seconds, through the same queue. Recovery re-discovers GATT
    objects, resets trainer control, and removes old listeners. Exhaustion enables manual
-   retry. Offline Ride sides don't retain held inputs or count as connected; selecting
-   an offline side again replaces its old adapter while retaining the working side.
+   retry, and from then on the app looks for the device by itself: one ordinary attempt
+   every 15 seconds, after 20 of them every 30, after 40 every minute, until it is back,
+   disconnected or replaced. Lost devices take turns. A look never starts while a picker is
+   open, another setup or recovery is under way or the page is hidden; it stops at once when
+   one of those setups or a picker starts; and it says nothing until it succeeds, so the
+   manual buttons keep working. Offline Ride sides don't retain held inputs or count as
+   connected; selecting an offline side again replaces its old adapter while retaining the
+   working side.
 7. Cancel/disconnect invalidates ownership before native disconnect; stale results
    cannot publish connected status or attach to DataHub. Cancellation also covers roles
    waiting for startup permissions, scans, queued setup, recovery, and adding a side.
@@ -64,7 +70,7 @@ cannot be proven by these promise-level guarantees.
 | [Web Bluetooth GATT specification](https://bluetooth.spec.whatwg.org/#bluetoothremotegattserver) describes Bluetooth-system-busy failures and recommends serialized connect requests; disconnect aborts active GATT algorithms. | Coordinate setup, explicitly disconnect failed attempts, and guard all async results. |
 | [Chrome Web Bluetooth guide](https://developer.chrome.com/docs/capabilities/bluetooth) recommends queuing GATT operations and obtaining fresh service/characteristic objects after reconnecting. | Re-run adapter setup with fresh objects; retain the FTMS command queue. |
 | [Chrome advertisement/connect sample](https://googlechrome.github.io/samples/web-bluetooth/watch-advertisements-and-connect.html) discovers saved devices via advertisements before connecting. | Keep this feature-detected sequence, previously observed to work after a Bluefy reload. |
-| [Chrome reconnect sample](https://googlechrome.github.io/samples/web-bluetooth/automatic-reconnect.html) uses bounded retry and exponential backoff. | Use one recovery task with a finite retry budget. |
+| [Chrome reconnect sample](https://googlechrome.github.io/samples/web-bluetooth/automatic-reconnect.html) uses bounded retry and exponential backoff. | Use one recovery task with a finite budget of quick retries, then rare ones that make way for everything else. |
 | [Apple cancelPeripheralConnection](https://developer.apple.com/documentation/corebluetooth/cbcentralmanager/cancelperipheralconnection(_:)) is nonblocking and may not physically disconnect a peripheral used elsewhere. | A JavaScript timeout or returned disconnect call does not establish that the native bridge has settled. |
 
 Bluefy's bare numeric rejection `2` has no verified app-specific meaning in the
@@ -89,6 +95,10 @@ other apps using these peripherals, wake the trainer/controllers, and enable HR 
 3. Stop HR broadcast, request a saved connection, and cancel while scanning/connecting.
    Re-enable broadcast and retry. No old attempt should mark the watch connected. Stop
    broadcast through recovery exhaustion and verify the busy state clears for retry.
+   Re-enable it without touching the iPad: the watch should be back within a minute.
+   Do the same with the trainer mid-ride: unplug it for five minutes, plug it back in and
+   pedal. Resistance should return within a minute, at the current hill, without a tap; then
+   unplug it again, tap **Connect** while it is away and check that the picker opens normally.
 4. Power off one Ride side while holding a button/paddle. Inputs should clear for that
    side while the other remains usable. Verify the correct missing side after a reload
    without pressing anything. Wake it and retry without a picker. Repeat on the other

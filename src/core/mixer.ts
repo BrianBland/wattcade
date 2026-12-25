@@ -79,6 +79,7 @@ export class ResistanceMixer implements ResistanceController {
     const revision = this.o.trainerRevision?.();
     if (revision !== this.trainerRevision) { this.trainerRevision = revision; this.lastCommand = null; }
     for (const [id, e] of this.effects) if (this.now >= e.expiresAt) this.effects.delete(id);
+    const gearBefore = this.gear;
     if (this.gears) {
       for (const b of input.pressed) {
         if (b === 'shiftUpL' || b === 'shiftUpR') this.gear = Math.min(this.nativeGears ? 24 : 11, this.gear + 1);
@@ -92,7 +93,22 @@ export class ResistanceMixer implements ResistanceController {
     // when a ramp ends, land exactly on the full command even if the last step is below the send thresholds
     const settle = this.rampSettle && this.now - this.lastSentAt >= MIN_INTERVAL_S - 1e-9;
     if (settle) this.rampSettle = false;
-    if (settle ? JSON.stringify(want) !== JSON.stringify(this.lastCommand) : this.shouldSend(want)) this.send(want);
+    if (settle ? JSON.stringify(want) !== JSON.stringify(this.lastCommand) : this.roadDue(want)) this.send(want);
+    else this.shift(want, gearBefore);
+  }
+
+  /**
+   * A native ratio has its own channel: a shift does not wait for the road's 750 ms limit. It goes out alone, with the
+   * hill the trainer already has, because a new hill is written first and the gear only once the trainer has answered it.
+   * The hill keeps its own clock, so it is sent exactly as in a ride without shifts.
+   */
+  private shift(want: TrainerCommand, gearBefore: number): void {
+    const last = this.lastCommand;
+    if (want.mode !== 'sim' || last?.mode !== 'sim' || want.virtualGear === last.virtualGear) return;
+    if (last.virtualGear !== gearBefore || this.lastResult?.ok === false) return this.send(want); // after a pause or a failed command: both
+    const roadSentAt = this.lastSentAt;
+    this.send({ ...want, gradePct: last.gradePct });
+    this.lastSentAt = roadSentAt;
   }
 
   /**
@@ -142,11 +158,10 @@ export class ResistanceMixer implements ResistanceController {
   private gearOffset(): number { return this.gears && !this.nativeGears ? (this.gear - 6) * this.gearStep() : 0; }
   private clampGrade(g: number, prof: Readonly<Profile>): number { return Math.min(prof.settings.maxGradePct, Math.max(-5, g)); }
 
-  private shouldSend(c: TrainerCommand): boolean {
+  /** Whether anything but the gear has changed enough, long enough after the last time, to be sent. */
+  private roadDue(c: TrainerCommand): boolean {
     const l = this.lastCommand;
     if (!l) return true;
-    // Ratios use the native channel: shifts should not wait for the road's 750ms rate limit.
-    if (c.mode === 'sim' && l.mode === 'sim' && c.virtualGear !== l.virtualGear) return true;
     if (this.now - this.lastSentAt < MIN_INTERVAL_S - 1e-9) return false;
     if (this.lastResult?.ok === false) return true;
     if (l.mode !== c.mode) return true;

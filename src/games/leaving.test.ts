@@ -31,6 +31,7 @@ const games: Record<string, () => Promise<GameRenderer>> = {
   watershed: async () => new (await import('./watershed/render/renderer')).WatershedRenderer(),
   starfighter: async () => new (await import('./starfighter/render/renderer')).SfRenderer(),
   cloudcup: async () => new (await import('./cloudcup/render/renderer')).Renderer(),
+  penrose: async () => new (await import('./penrose/render/renderer')).PenroseRenderer(),
 };
 const mountIn = (r: GameRenderer) => {
   const host = document.body.appendChild(document.createElement('div'));

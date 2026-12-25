@@ -1,102 +1,99 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStore, del, entries, get, set } from 'idb-keyval';
+import { createStore, del, get, set } from 'idb-keyval';
 import { SessionStore } from './stores';
 import { testRecord, testSamples } from '../core/testProfile';
+import { lobbyGame, pickerGames } from '../games/registry';
 import { ridesByGame } from '../shell/arcade';
 
-const DAY = 86400_000, OLD = Date.now() - 30 * DAY;
+const WARMUP = lobbyGame.id, START = Date.now() - 30 * 86400_000;
 let dbs = 0;
-/** A store with `n` month-old rides for rider p, and the raw database under it (what an older version of the app sees). */
+/** A store with `n` rides for rider p, and the raw database under it (what an older version of the app sees). */
 async function setup(n: number) {
   const name = `summaries-${dbs++}`, store = new SessionStore(name), raw = createStore(name, 'kv');
-  const ride = (i: number, over = {}, stats = {}) => testRecord({ id: `ride${i}`, profileId: 'p', gameId: i % 3 ? 'dungeon' : 'hamster', startedAt: OLD + i, durationS: 600.1 + i, samples: testSamples(5), ...over }, { kj: 90.7 + i, ...stats });
+  const ride = (i: number, gameId = i % 3 ? 'dungeon' : 'hamster', durationS = 600.1 + i) => testRecord({ id: `${gameId}-${START + i}`, profileId: 'p', gameId, startedAt: START + i, durationS, samples: testSamples(5) }, { kj: 90.7 + i });
   for (let i = 0; i < n; i++) await store.save(ride(i));
-  const rows = async () => (await entries<string, any>(raw)).filter(([k]) => k.startsWith('r:'));
-  return { name, store, raw, ride, rows, keyOf: (startedAt: number, i: number) => `s:p:${String(startedAt).padStart(15, '0')}:ride${i}` };
+  const kept = () => get<Record<string, any>>('r:p', raw);
+  return { name, store, raw, ride, kept, keyOf: (i: number, gameId = i % 3 ? 'dungeon' : 'hamster') => `s:p:${String(START + i).padStart(15, '0')}:${gameId}-${START + i}` };
 }
-/** The totals the menu shows must be the ones the rides themselves add up to. */
+/** The totals the menu shows must be, to the last bit, the ones the rides themselves add up to. */
 const expectTrue = async (store: SessionStore) => {
-  const shown = ridesByGame(await store.summaries('p'));
-  expect(shown).toEqual(ridesByGame(await store.list('p')));
+  const shown = ridesByGame(await store.summaries('p', WARMUP));
+  expect(shown).toEqual(ridesByGame((await store.list('p')).filter((r) => r.gameId !== WARMUP)));
   return shown;
 };
-/** Rides read in full while `fn` runs. */
-async function ridesRead(fn: () => Promise<unknown>): Promise<number> {
+/** Rides read in full by one look at the totals. */
+async function ridesRead(store: SessionStore): Promise<number> {
   const spy = vi.spyOn(IDBObjectStore.prototype, 'get');
-  try { await fn(); return spy.mock.calls.filter(([k]) => String(k).startsWith('s:')).length; } finally { spy.mockRestore(); }
-}
-/** From now on, storing a summary fails the way a full disk does: the whole transaction is thrown away. */
-function fillDisk() {
-  const put = IDBObjectStore.prototype.put;
-  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, v, k) {
-    const q = put.call(this, v, k);
-    if (String(k).startsWith('r:')) this.transaction.abort();
-    return q;
-  });
+  try { await store.summaries('p', WARMUP); return spy.mock.calls.filter(([k]) => String(k).startsWith('s:')).length; } finally { spy.mockRestore(); }
 }
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('ride summaries', () => {
-  it('reads each ride in full once, then only its summary', async () => {
-    const { store } = await setup(40);
-    expect(await ridesRead(() => store.summaries('p'))).toBe(40);
-    expect(await ridesRead(() => store.summaries('p'))).toBe(0);
+  it('reads each ride in full once', async () => {
+    const { store, ride } = await setup(40);
+    expect(await ridesRead(store)).toBe(40);
+    expect(await ridesRead(store)).toBe(0);
     expect((await expectTrue(store)).hamster.rides).toBe(14);
-    expect((await store.summaries('p')).map((r) => r.durationS)).toEqual((await store.list('p')).map((r) => r.durationS));
-    expect(await store.summaries('nobody')).toEqual([]);
+    await store.save(ride(40));
+    expect(await ridesRead(store)).toBe(1);
+    await expectTrue(store);
+    expect(await store.summaries('nobody', WARMUP)).toEqual([]);
   });
-  it('a ride saved again, or trimmed past the last 200, takes its summary with it', async () => {
-    const { store, ride, rows } = await setup(200);
-    await store.summaries('p');
-    await store.save(ride(199, { durationS: 9999 }));
-    expect((await expectTrue(store)).dungeon.seconds).toBeGreaterThan(9999);
+  it('forgets rides trimmed past the last 200, by this version or an older one', async () => {
+    const { store, raw, ride, kept, keyOf } = await setup(200);
+    await store.summaries('p', WARMUP);
     await store.save(ride(200)); await store.save(ride(201));
-    expect(await rows()).toHaveLength(198);
-    expect(await ridesRead(() => store.summaries('p'))).toBe(2);
-    await expectTrue(store);
+    await del(keyOf(2), raw);
+    expect(Object.values(await expectTrue(store)).reduce((n, g) => n + g.rides, 0)).toBe(199);
+    expect(await ridesRead(store)).toBe(0);
+    expect(Object.keys((await kept())!)).toHaveLength(199);
   });
-  it('an older version of the app rewriting a recent ride or trimming an old one leaves no wrong total', async () => {
-    const { store, raw, ride, rows, keyOf } = await setup(3);
-    const now = Date.now() - 60_000;
-    await store.save(ride(3, { startedAt: now }));
-    await store.summaries('p');
-    await set(keyOf(now, 3), ride(3, { startedAt: now, durationS: 5000 }), raw);
-    await del(keyOf(OLD, 0), raw);
-    const shown = await expectTrue(store);
-    expect(shown.hamster).toMatchObject({ rides: 1, seconds: 5000 });
-    expect((await rows()).map(([k]) => k)).toEqual([1, 2].map((i) => `r:${keyOf(OLD + i, i)}`));
+  it('keeps nothing of warm-ups: the only rides that can be saved twice, and the menu has no card for them', async () => {
+    const { store, ride, kept } = await setup(3);
+    expect(pickerGames).not.toContain(lobbyGame);
+    for (const durationS of [600, 4000]) {
+      await store.save(ride(9, WARMUP, durationS));
+      expect(Object.keys(await expectTrue(store)).sort()).toEqual(['dungeon', 'hamster']);
+      expect(await ridesRead(store)).toBe(0);
+      expect(Object.keys((await kept())!)).toHaveLength(3);
+    }
   });
-  it('damaged summaries are read again and repaired', async () => {
-    const { store, raw, rows } = await setup(5);
-    await store.summaries('p');
-    const good = await rows(), bad = [null, 'x', {}, { gameId: 'dungeon', durationS: NaN, stats: { kj: 1 } }, { gameId: 'dungeon', durationS: 1 }];
-    for (const [i, [k]] of good.entries()) await set(k, bad[i], raw);
-    await expectTrue(store);
-    expect(await rows()).toEqual(good);
+  it('reads damaged numbers again and repairs them', async () => {
+    const { store, raw, kept } = await setup(5);
+    await store.summaries('p', WARMUP);
+    const good = (await kept())!, ks = Object.keys(good), bad = [null, 'x', {}, { gameId: 'dungeon', durationS: NaN, stats: { kj: 1 } }, { gameId: 'dungeon', durationS: 1 }];
+    for (const value of [Object.fromEntries(ks.map((k, i) => [k, bad[i]])), null, 'x', []]) {
+      await set('r:p', value, raw);
+      await expectTrue(store);
+      expect(await kept()).toEqual(good);
+    }
   });
-  it('a full disk costs neither a ride nor the totals', async () => {
-    const { store, ride, rows } = await setup(80), full = fillDisk();
-    await expectTrue(store); expect(await rows()).toEqual([]);
-    await store.save(ride(5, { durationS: 80_000 })); await store.save(ride(80));
-    expect((await expectTrue(store)).dungeon).toMatchObject({ rides: 54 });
-    expect((await store.summaries('p')).some((r) => r.durationS === 80_000)).toBe(true);
-    full.mockRestore();
-    await expectTrue(store); expect(await rows()).toHaveLength(81);
+  it.each(['read', 'kept'])('shows the totals even if its numbers cannot be %s', async (what) => {
+    const { store, kept } = await setup(5), proto = IDBObjectStore.prototype, name = what === 'read' ? 'get' : 'put', real = proto[name] as (...a: any[]) => IDBRequest;
+    const broken = vi.spyOn(proto, name).mockImplementation(function (this: IDBObjectStore, ...a: any[]) {
+      const q = real.apply(this, a);
+      if (a[what === 'read' ? 0 : 1] === 'r:p') this.transaction.abort(); // what a full disk does: the transaction is thrown away
+      return q;
+    });
+    for (let i = 0; i < 2; i++) await expectTrue(store);
+    expect(broken).toHaveBeenCalled(); broken.mockRestore();
+    if (what === 'kept') expect(await kept()).toBeUndefined();
+    await expectTrue(store); expect(Object.keys((await kept())!)).toHaveLength(5);
   });
-  it('a ride saved in one tab while another reads the rides never keeps the old summary', async () => {
-    const { name, store, ride } = await setup(40), other = new SessionStore(name);
-    for (let i = 0; i < 40; i += 5) {
-      const reading = store.summaries('p');
-      for (let j = 0; j < i; j++) await Promise.resolve();
-      await other.save(ride(i, { durationS: 5000 + i })); await other.save(ride(39 - i, { durationS: 6000 + i }));
-      await reading; await expectTrue(store);
+  it('two tabs reading while a third saves end up with the right totals', async () => {
+    const { name, store, ride } = await setup(20), others = [new SessionStore(name), new SessionStore(name)];
+    for (let i = 0; i < 6; i++) {
+      const reading = [store, others[0]].map((s) => s.summaries('p', WARMUP));
+      for (let j = 0; j < i * 4; j++) await Promise.resolve();
+      await others[1].save(ride(20 + i)); await Promise.all(reading);
+      await expectTrue(store); await expectTrue(others[0]);
     }
   });
   it('keeps the id a ride was saved under, so a later rename still applies', async () => {
-    const { store, raw, ride, keyOf } = await setup(0);
-    await store.save(ride(1, { gameId: 'wattsurf' }));
+    const { store, ride, kept } = await setup(0);
+    await store.save(ride(1, 'wattsurf'));
     for (let i = 0; i < 2; i++) expect((await expectTrue(store)).cadenza.rides).toBe(1);
-    expect(await get(`r:${keyOf(OLD + 1, 1)}`, raw)).toMatchObject({ gameId: 'wattsurf' });
+    expect(Object.values((await kept())!)).toMatchObject([{ gameId: 'wattsurf' }]);
   });
 });

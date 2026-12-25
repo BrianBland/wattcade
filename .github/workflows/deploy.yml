@@ -76,7 +76,7 @@ jobs:
     needs: deploy
     if: needs.deploy.outputs.stale != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # every clip from scratch takes ~18 min (Watershed ~6, after ~40 s of headless sim before the first frame); any other single game is under ~3.5 min
+    timeout-minutes: 90 # every clip from scratch takes ~35-50 min (Dynamo and Watershed ~15 each); any other single game is under ~4 min
     concurrency:
       group: deploy-clips
       cancel-in-progress: true
@@ -103,6 +103,7 @@ jobs:
           npx playwright-core install --with-deps chromium
           npm run capture:cards -- --cache .cache/cards
       - name: Save card clips
+        if: always() && hashFiles('.cache/cards/*.key') != '' # cut short, the next run carries on from the clips that finished
         uses: actions/cache/save@v4
         with:
           path: .cache/cards

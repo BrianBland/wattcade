@@ -6,7 +6,7 @@ import { BUILT_IN, findVersion, gameHistory, pendingFor, planApply, shellPending
 import { LiveStore } from './store';
 import type { LiveVersion, TuneDefault } from './types';
 
-export interface LiveOps {
+interface LiveOps {
   /** Unmount the current renderer and draw the running sim with `mod`'s renderer instead (dropNow: stop drawing at once). */
   swapRenderer(mod: GameModule, dropNow?: boolean): Promise<void>;
   /** Hand the sim over to `q.mod`'s at the running sim's next checkpoint (null cancels). False: the sim has no checkpoints. */
@@ -126,4 +126,4 @@ export class LiveHost {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const kindLabel: Record<Kind, string> = { tuning: 'tuning', art: 'art', logic: 'logic', shell: 'app' };
+export const kindLabel: Record<Kind, string> = { tuning: 'tuning', art: 'art', logic: 'logic' };

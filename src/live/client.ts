@@ -5,7 +5,7 @@ import { findVersion, type Layers } from './feed';
 import { LiveStore } from './store';
 import type { LiveFeed, LiveManifest, LiveVersion, TuneDefault } from './types';
 
-export const FEED_URL: string = import.meta.env?.VITE_LIVE_FEED || 'https://live-wattcade.brian-t-bland.workers.dev/live/feed.json';
+const FEED_URL: string = import.meta.env?.VITE_LIVE_FEED || 'https://live-wattcade.brian-t-bland.workers.dev/live/feed.json';
 /** The commit the running app was built from (deploys set it); null in dev. */
 export const BUILD_SHA: string | null = import.meta.env?.VITE_BUILD_SHA || null;
 const POLL_MS = 20_000;
@@ -114,12 +114,11 @@ export function isChunkLoadError(e: unknown): boolean {
 
 const buildCopies = new Map<string, Promise<GameModule>>();
 /** This build's own copy of a game, from its version URL (which no later deploy replaces). */
-function buildCopy(gameId: string, base: string | null): Promise<GameModule> {
+function buildCopy(gameId: string, base: string): Promise<GameModule> {
   let p = buildCopies.get(gameId);
   if (!p) {
-    p = !base ? Promise.reject(new Error('no published copy of this build'))
-      : fetch(`${base}live/manifest.json`).then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
-        .then((v) => live.module({ ...v, base: v.base || base }, gameId));
+    p = fetch(`${base}live/manifest.json`).then((r) => { if (!r.ok) throw new Error(`manifest ${r.status}`); return r.json() as Promise<LiveManifest>; })
+      .then((v) => live.module(v, gameId));
     p.catch(() => buildCopies.delete(gameId));
     buildCopies.set(gameId, p);
   }
@@ -144,7 +143,7 @@ export function keepRenderersLoadable(games: GameModule[], base: string | null =
   }
 }
 
-export interface LiveRun {
+interface LiveRun {
   /** Layers the game starts with (missing versions fall back to built-in). */
   layers: Layers;
   sim: GameModule; render: GameModule;
@@ -154,7 +153,6 @@ export interface LiveRun {
 
 /** Resolve the code a game starts with from its pins (null when live updates are off or nothing is pinned). */
 export async function resolveLiveRun(game: GameModule, profile: Profile): Promise<LiveRun | null> {
-  if (!live.isEnabled()) return null;
   const pins = new LiveStore(profile.id).game(game.id).pins;
   if (!pins.sim && !pins.render && !pins.tuning) return null;
   const feed = await live.ready();
@@ -178,9 +176,9 @@ export async function resolveLiveRun(game: GameModule, profile: Profile): Promis
   let tuning: Record<string, TuneDefault> | null = null;
   const tv = findVersion(feed, pins.tuning);
   if (tv) { try { tuning = await live.tuning(tv, game.id); layers.tuning = tv.sha; } catch { notes.push(`Tuning ${tv.short} didn't load: using built-in values`); } }
-  const sim = simMod ? { ...game, createSim: simMod.createSim.bind(simMod), snapshotFormat: simMod.snapshotFormat } : game;
+  const sim = simMod ? { ...game, createSim: simMod.createSim.bind(simMod) } : game;
   const render = renderMod ?? game;
-  return { layers, sim: { ...sim, loadRenderer: () => render.loadRenderer() }, render, tuning, notes };
+  return { layers, sim, render, tuning, notes };
 }
 
 let shimmed = false;

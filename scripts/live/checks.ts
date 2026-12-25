@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type { Checks, LiveFeed } from '../../src/live/types';
 
 /** CI conclusion per commit on main: 'success' | 'failure' | anything else (cancelled, skipped, still running). */
-export type CiRuns = Map<string, string>;
+type CiRuns = Map<string, string>;
 
 /**
  * pass: CI passed on this commit, or on a later main commit that contains it (a run cancelled by a newer push is

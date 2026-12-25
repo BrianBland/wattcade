@@ -6,8 +6,8 @@ import { BUILT_IN } from './feed';
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const storage = (): StorageLike | null => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; } };
 
-export interface GameLive { pins: Layers; skippedSim: string | null }
-export interface SaveBackup { time: number; beforeSim: string | null; afterSim: string | null; data: unknown }
+interface GameLive { pins: Layers; skippedSim: string | null }
+interface SaveBackup { time: number; beforeSim: string | null; afterSim: string | null; data: unknown }
 
 const BACKUPS = 5;
 

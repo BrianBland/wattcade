@@ -4,8 +4,9 @@ import './live.css';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Btn } from '../shell/components/Bits';
 import { toast } from '../shell/components/Toasts';
+import { timeAgo } from '../shell/format';
 import { useMenuNav } from '../shell/useMenuNav';
-import { ago, KIND_ORDER, type Kind } from './feed';
+import { KIND_ORDER, type Kind } from './feed';
 import { kindLabel, type LiveHost } from './host';
 import { live } from './client';
 import type { LiveVersion } from './types';
@@ -16,13 +17,13 @@ function useHost(host: LiveHost | null) {
 }
 
 /** CI on main for a version: nothing when it passed (or the feed predates checks). */
-export function ChecksMark({ v }: { v: LiveVersion }) {
+function ChecksMark({ v }: { v: LiveVersion }) {
   if (v.checks === 'pending') return <span class="live-mark unchecked" title="CI on main hasn't finished for this version">unchecked</span>;
   if (v.checks === 'fail') return <span class="live-mark failed" title="CI failed on main, or this commit was reverted">failed checks</span>;
   return null;
 }
 
-export function Kinds({ kinds }: { kinds: Set<Kind> }) {
+function Kinds({ kinds }: { kinds: Set<Kind> }) {
   return <>{KIND_ORDER.filter((k) => kinds.has(k)).map((k) => <span key={k} class={`live-kind ${k}`}>{kindLabel[k]}</span>)}</>;
 }
 
@@ -56,7 +57,7 @@ export function LiveChip({ host, hidden, below }: { host: LiveHost | null; hidde
         return <div class="live-row" key={v.sha}>
           <span class="live-sha">{v.short}</span>
           <span class="live-msg">{v.message || '(no message)'}</span>
-          <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{ago(v.time, now)}{i < pending.length - 1 ? ` · with ${pending.length - 1 - i} earlier` : ''}</span>
+          <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{timeAgo(v.time, now)}{i < pending.length - 1 ? ` · with ${pending.length - 1 - i} earlier` : ''}</span>
           <span class="live-acts">
             <Btn small primary onClick={() => { setOpen(false); void run(host, v); }}>{logic ? 'Apply all' : 'Apply'}</Btn>
             {logic && <Btn small onClick={() => { setOpen(false); void run(host, v, true); }}>Skip logic</Btn>}
@@ -107,7 +108,7 @@ export function LiveVersions({ host, onClose }: { host: LiveHost; onClose: () =>
           return <li key={v.sha} class={shas.some((x) => host.marks(x).length) ? 'on' : ''}>
             <span class="live-sha">{v.short}</span>
             <span class="live-msg">{v.message || '(no message)'}</span>
-            <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{ago(v.time, now)}{isBuiltIn ? <span class="live-mark built">built in</span> : null}{marks(shas)}</span>
+            <span class="live-meta"><Kinds kinds={kinds} /><ChecksMark v={v} />{timeAgo(v.time, now)}{isBuiltIn ? <span class="live-mark built">built in</span> : null}{marks(shas)}</span>
             {use(i)}
           </li>;
         })}
@@ -122,7 +123,7 @@ export function LiveVersions({ host, onClose }: { host: LiveHost; onClose: () =>
       {backups.length > 0 && <div class="live-backups">
         <h3>Save backups</h3>
         {backups.map((b, i) => <div class="live-row" key={b.time}>
-          <span class="live-msg">{ago(b.time, now)}, before logic {b.afterSim?.slice(0, 7) ?? 'built-in'}</span>
+          <span class="live-msg">{timeAgo(b.time, now)}, before logic {b.afterSim?.slice(0, 7) ?? 'built-in'}</span>
           <span class="live-acts"><Btn small focused={idx === targets.length + i} onClick={() => { setIdx(targets.length + i); actions[targets.length + i](); }}>
             {pendingRestore === i ? 'Restoring next start ✓' : 'Restore next start'}</Btn></span>
         </div>)}

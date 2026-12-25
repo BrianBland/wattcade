@@ -11,13 +11,12 @@ import { appendToFeed, tuningHash } from '../../src/live/feed';
 import type { LiveFeed, LiveManifest, TuneDefault } from '../../src/live/types';
 import type { LiveBuildInfo } from './vitePlugin';
 
-
 /** Run a game headless for a while and collect the tunables it registers (some register lazily). */
-export function dumpTuning(game: GameModule, seconds = 120): Record<string, TuneDefault> {
+function dumpTuning(game: GameModule): Record<string, TuneDefault> {
   const registry = new TuningRegistry({ profileId: 'live-dump', storage: null });
   try {
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'z2' }, seed: 1, tuningRegistry: registry, simOpts: { autopilot: true, menu: false } });
-    for (let i = 0; i < Math.round(seconds / FIXED_DT) && !s.sim.isOver(); i++) s.step(1);
+    for (let i = 0; i < Math.round(120 / FIXED_DT) && !s.sim.isOver(); i++) s.step(1);
   } catch (e) { console.warn(`live: tuning dump for ${game.id} stopped early: ${e instanceof Error ? e.message : e}`); }
   const out: Record<string, TuneDefault> = {};
   for (const e of registry.list(game.id)) out[e.name] = { d: e.def, ...(e.min !== undefined ? { min: e.min } : {}), ...(e.max !== undefined ? { max: e.max } : {}) };
@@ -49,4 +48,4 @@ function main() {
   console.log(`live: ${manifest.short} with ${Object.keys(manifest.games).length} games, feed ${appendToFeed(prev, entry).versions.length} versions, digest ${createHash('sha256').update(JSON.stringify(manifest)).digest('hex').slice(0, 8)}`);
 }
 
-if (process.argv[1]?.endsWith('manifest.ts')) main();
+main();

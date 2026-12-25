@@ -4,8 +4,8 @@ import { FEED_MAX, type LiveFeed, type LiveGameEntry, type LiveVersion, type Tun
 /** The three layers of a game that can sit at different versions. null = the app's own built-in copy. */
 export interface Layers { sim: string | null; render: string | null; tuning: string | null }
 export const BUILT_IN: Layers = { sim: null, render: null, tuning: null };
-export type Kind = 'tuning' | 'art' | 'logic' | 'shell';
-export const KIND_ORDER: Kind[] = ['tuning', 'art', 'logic', 'shell'];
+export type Kind = 'tuning' | 'art' | 'logic';
+export const KIND_ORDER: Kind[] = ['tuning', 'art', 'logic'];
 
 export function appendToFeed(prev: LiveFeed, v: LiveVersion): LiveFeed {
   const versions = [...(prev.versions ?? []).filter((x) => x.sha !== v.sha), v];
@@ -28,16 +28,12 @@ function entryFor(feed: LiveFeed, gameId: string, sha: string | null, builtInSha
   return findVersion(feed, sha ?? builtInSha)?.games[gameId] ?? null;
 }
 
-/** Which kinds of change separate `from` and `to` for one game (null entries = unknown: assume everything changed). */
-export function kindsBetween(gameId: string, from: LiveVersion | null, to: LiveVersion): Set<Kind> {
+/** Which kinds of change separate one game's entries in two versions. */
+export function kindsBetween(a: LiveGameEntry, b: LiveGameEntry): Set<Kind> {
   const k = new Set<Kind>();
-  const a = from?.games[gameId], b = to.games[gameId];
-  if (!b) return k;
-  if (!a) { k.add('logic'); k.add('art'); k.add('tuning'); return k; }
   if (a.sim !== b.sim) k.add('logic');
   if (a.render !== b.render) k.add('art');
   if (a.tuning !== b.tuning) k.add('tuning');
-  if (from && from.shell !== to.shell) k.add('shell');
   return k;
 }
 
@@ -46,17 +42,17 @@ export function gameHistory(feed: LiveFeed, gameId: string): Array<{ v: LiveVers
   const out: Array<{ v: LiveVersion; kinds: Set<Kind> }> = [];
   let prev: LiveVersion | null = null;
   for (const v of feed.versions) {
-    if (!v.games[gameId]) { prev = v; continue; }
-    const kinds = prev?.games[gameId] ? kindsBetween(gameId, prev, v) : new Set<Kind>(); // the first one: nothing to compare
-    kinds.delete('shell'); // shell changes are listed once, app-wide
-    if (!prev?.games[gameId] || kinds.size) out.push({ v, kinds });
+    const a = prev?.games[gameId], b = v.games[gameId];
+    if (!b) { prev = v; continue; }
+    const kinds = a ? kindsBetween(a, b) : new Set<Kind>(); // the first one: nothing to compare
+    if (!a || kinds.size) out.push({ v, kinds });
     prev = v;
   }
   return out;
 }
 
 /** What the running game's layers are at, as feed entries. */
-export function runningEntries(feed: LiveFeed, gameId: string, running: Layers, builtInSha: string | null) {
+function runningEntries(feed: LiveFeed, gameId: string, running: Layers, builtInSha: string | null) {
   return {
     sim: entryFor(feed, gameId, running.sim, builtInSha),
     render: entryFor(feed, gameId, running.render, builtInSha),
@@ -64,7 +60,7 @@ export function runningEntries(feed: LiveFeed, gameId: string, running: Layers, 
   };
 }
 
-export interface ApplyPlan {
+interface ApplyPlan {
   /** Layers to pin after applying. */
   next: Layers;
   /** Swap now, mid-ride. */
@@ -103,7 +99,7 @@ export function planApply(feed: LiveFeed, gameId: string, pins: Layers, builtInS
 }
 
 /** A version whose checks failed on main (red CI, or reverted): kept in the feed for rollback, never offered as an update. */
-export const failedChecks = (v: LiveVersion): boolean => v.checks === 'fail';
+const failedChecks = (v: LiveVersion): boolean => v.checks === 'fail';
 
 /** Newer versions this game hasn't taken yet (newest first), honouring a skipped sim hash. Failed versions are left out. */
 export function pendingFor(feed: LiveFeed, gameId: string, running: Layers, builtInSha: string | null, skippedSim: string | null) {
@@ -136,12 +132,4 @@ export function shellPending(feed: LiveFeed, builtInSha: string | null): LiveVer
   if (!self) return [];
   const latest = [...feed.versions].reverse().find((v) => !failedChecks(v));
   return latest && latest.shell !== self.shell ? [latest] : [];
-}
-
-export function ago(ms: number, now: number): string {
-  const s = Math.max(0, (now - ms) / 1000);
-  if (s < 90) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
 }

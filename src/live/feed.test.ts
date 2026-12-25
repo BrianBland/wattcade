@@ -25,10 +25,8 @@ describe('feed', () => {
   });
 
   it('names the kinds of change between two versions of a game', () => {
-    expect([...kindsBetween('td', v('a'), v('b', { tuning: 't2' }))]).toEqual(['tuning']);
-    expect([...kindsBetween('td', v('a'), v('b', { render: 'r2', sim: 's2' }))].sort()).toEqual(['art', 'logic']);
-    expect([...kindsBetween('td', v('a'), v('b', {}, 'sh2'))]).toEqual(['shell']);
-    expect(kindsBetween('td', null, v('b')).size).toBe(3);
+    expect([...kindsBetween(g(), g({ tuning: 't2' }))]).toEqual(['tuning']);
+    expect([...kindsBetween(g(), g({ render: 'r2', sim: 's2' }))].sort()).toEqual(['art', 'logic']);
   });
 
   it("lists only the versions that touched a game", () => {

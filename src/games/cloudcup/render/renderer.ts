@@ -20,6 +20,8 @@ import { canCollectOnArrival, stations } from '../sim/stormglass';
 import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYardWork } from './yard';
+import { disposeTree } from '../../kit/dispose';
+import { softDot } from '../../kit/canvasTexture';
 import { finish, sliced, type Work } from '../../kit/sliced';
 import './rally.css';
 import { warmScene } from '../../kit/warmScene';
@@ -36,18 +38,6 @@ const places = ['1st', '2nd', '3rd', '4th'];
 /** Where a road position falls on the 180 by 114 route map. */
 const onMap = (id: number, p: { x: number; z: number }) =>
   [(id === 4 ? 88 : 32) + p.x * 0.34, 55 + p.z * (id === 4 ? 0.21 : 0.27)] as const;
-function glowMap() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const ramp = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  ramp.addColorStop(0, '#ffffff');
-  ramp.addColorStop(0.42, '#ffffffad');
-  ramp.addColorStop(1, '#ffffff00');
-  g.fillStyle = ramp;
-  g.fillRect(0, 0, 64, 64);
-  return new T.CanvasTexture(c);
-}
 
 function courseCue(s: RaceView, d: number) {
   if (s.course === 3) return Math.abs(s.x) > 1.65 ? 'LOOSE CINDER' : d > 905 ? 'HOME STRAIGHT' : '';
@@ -163,7 +153,7 @@ export class Renderer implements GameRenderer {
     const rim = new T.DirectionalLight('#b4d8ed', 1.15);
     rim.position.set(15, 10, -24);
     this.scene.add(rim);
-    const glow = glowMap();
+    const glow = softDot([[0, '#fff'], [0.42, '#ffffffad'], [1, '#ffffff00']])!;
     const loader = new T.TextureLoader();
     const skinLoads: Promise<void>[] = [];
     const skins = ['number-seven', 'rival-0', 'rival-1', 'rival-2'].map((name) => {
@@ -693,22 +683,8 @@ export class Renderer implements GameRenderer {
     this.disposed = true;
     this.sound.stop();
     this.bikes.forEach((b) => b.skeleton.dispose());
-    const geometries = new Set<T.BufferGeometry>(),
-      materials = new Set<T.Material>(),
-      textures = new Set<T.Texture>(this.yardMaps);
-    this.scene.traverse((obj) => {
-      const m = obj as T.Mesh;
-      if (m instanceof T.InstancedMesh) m.dispose();
-      if (m.geometry) geometries.add(m.geometry);
-      if (m.material)
-        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
-    });
-    materials.forEach((m) => {
-      for (const prop of Object.values(m)) if (prop instanceof T.Texture) textures.add(prop);
-      m.dispose();
-    });
-    textures.forEach((t) => t.dispose());
-    geometries.forEach((g) => g.dispose());
+    disposeTree(this.scene);
+    this.yardMaps?.forEach((t) => t.dispose());
     this.gl.dispose();
     this.root.remove();
   }

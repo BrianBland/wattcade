@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { createGameSession, NullInput, testProfile } from '../../../core';
+import { createGameSession, testProfile } from '../../../core';
+import { TestPad } from '../../../core/testPad';
 import type { Button } from '../../../contracts';
 import { module } from '..';
 import { FINISH, type RaceView } from '../sim/race';
@@ -25,22 +26,18 @@ import { displayRace } from '../render/motion';
 import { playBounds } from '../render/renderer';
 function race(ftp = 200) {
   const profile = { ...testProfile(), ftp },
-    base = new NullInput().state();
-  const pressed = new Set<Button>();
-  let paddleR = 0,
-    paddleL = 0;
+    pad = new TestPad();
   const session = createGameSession({
     profile,
     game: module,
     seed: 3,
     fake: { script: 'z2' },
-    input: { beginTick() {}, state: () => ({ ...base, pressed, paddleR, paddleL }) },
+    input: pad,
   });
   const snap = () => session.sim.snapshot() as RaceView;
   const press = (b: Button) => {
-    pressed.add(b);
+    pad.press(b);
     session.step(1);
-    pressed.clear();
   };
   const until = (pred: (s: RaceView) => boolean, max = 900) => {
     for (let i = 0; i < max && !pred(snap()); i++) session.step(1);
@@ -56,8 +53,8 @@ function race(ftp = 200) {
       session.fakeBike!.manual = { cadence, power, hr: null };
     },
     paddle: (value: number) => {
-      paddleR = Math.max(0, value);
-      paddleL = Math.max(0, -value);
+      pad.paddleR = Math.max(0, value);
+      pad.paddleL = Math.max(0, -value);
     },
   };
 }

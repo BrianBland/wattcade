@@ -8,9 +8,9 @@ This preproduction atlas records the original art direction. The middle three en
 
 The comparison below uses the same rider, camera and lap positions in both builds. The home straight shows the Cinder Bowl grandstand and finishing gantry. The two Cablehead views follow the carriage road alongside the schist cutting and the winch cut past the summit drive wheel.
 
-[Compare the chase-camera frames](environment-comparison.webp)
+[Compare the chase-camera frames](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/cloudcup/environment-comparison.webp)
 
-The latest trackside comparison follows the same 78% FTP rider through the Bowl’s home turn and Cablehead’s carriage road. Watch the tire stacks and spectators pass close to the bike, then follow the mountain silhouette across the switchback. Each venue now has its own 360° painted horizon. [Watch the matched turns](trackside-depth.mp4) · [Compare still frames](trackside-depth.webp)
+The latest trackside comparison follows the same 78% FTP rider through the Bowl’s home turn and Cablehead’s carriage road. Watch the tire stacks and spectators pass close to the bike, then follow the mountain silhouette across the switchback. Each venue now has its own 360° painted horizon. [Watch the matched turns](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/cloudcup/trackside-depth.mp4) · [Compare still frames](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/cloudcup/trackside-depth.webp)
 
 ## Cinder Bowl · playable
 

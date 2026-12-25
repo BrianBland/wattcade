@@ -72,6 +72,7 @@ interface SkyDef {
 export interface LodDef {
   res: number; minTile: number; splitK: number; skirt: number; flatAOFrom: number; routeAlpha: number;
   hysteresis: number; fade: number; decor: number; decorMax: number; cluster: number;
+  /** Along the path the first land's big tiles stay this far (m) from a spot just ahead of the rider: coarse walls beside a path cut into a steep flank have no foot. */ firstPath: number;
 }
 
 export interface WorldDef {
@@ -98,6 +99,6 @@ export interface WorldDef {
 }
 
 const LOD_DEFAULTS: LodDef = {
-  res: 32, minTile: 4, splitK: 0.85, skirt: 2, flatAOFrom: 1, routeAlpha: 3, hysteresis: 1.3, fade: 0.5, decor: 0.25, decorMax: 0.25, cluster: 2,
+  res: 32, minTile: 4, splitK: 0.85, skirt: 2, flatAOFrom: 1, routeAlpha: 3, hysteresis: 1.3, fade: 0.5, decor: 0.25, decorMax: 0.25, cluster: 2, firstPath: 0,
 };
 export const lodOf = (w: WorldDef): LodDef => ({ ...LOD_DEFAULTS, ...w.lod });

@@ -86,6 +86,9 @@ export class SpinFuRenderer implements GameRenderer {
   /** motionScale(profile): damps the off-cue sticker pulse for reduced-motion riders. */
   private motion = 1;
   private ro: ResizeObserver | null = null;
+  /** All else here moves on `snap.t`, so a picture per sim step is all there is to see. The backing track plans its next
+   *  0.16 s from render(), so its notes shift by up to a refresh, as they do whenever a refresh is late. */
+  get still() { return this.conveyorRig?.perPicture ? undefined : 'steps' as const; }
 
   mount(
     container: HTMLElement,

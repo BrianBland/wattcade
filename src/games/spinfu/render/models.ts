@@ -3036,6 +3036,9 @@ export interface ConveyorRig {
     laundryPhase?: 'wash' | 'rinse' | 'spin_dry';
     t?: number;
   }): void;
+  /** Showing something that moves with every picture drawn, not with `t`: the gator's bite squash, or the laundry drum
+   *  (a repeated picture reads as the drum standing still; it tumbles unseen on every 'loading' stage). */
+  readonly perPicture: boolean;
   dispose(): void;
 }
 
@@ -4508,6 +4511,7 @@ export function buildConveyorRig(mats: MatFactory): ConveyorRig {
 
   return {
     root,
+    get perPicture() { return root.visible && (activeMode === 'loading' || (activeMode === 'chomp' && gatorSnapSquash > 0)); },
     setWeapon,
     update({
       visible = true,

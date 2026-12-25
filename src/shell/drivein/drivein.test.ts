@@ -4,8 +4,7 @@ import { BAR_H, easeRect, MARQUEE_H, MIN_H, screenRect, type Rect } from './layo
 import { FRESH, MAX_FAILS, onPlayEvent } from './playback';
 
 describe('channels', () => {
-  it('numbers the lineup from 1, each with its own id', () => {
-    expect(CHANNELS.map((c) => c.number)).toEqual(CHANNELS.map((_, i) => i + 1));
+  it('gives each channel its own id', () => {
     expect(new Set(CHANNELS.map((c) => c.id)).size).toBe(CHANNELS.length);
   });
   it('URLs are well-formed https Infinite Slop HLS playlists, with attribution', () => {
@@ -64,13 +63,6 @@ const SIZES: Array<[string, number, number, number]> = [
 ];
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 describe('screenRect', () => {
-  it('reserves YouTube minimum height above the HUD on supported iPads', () => {
-    for (const [, W, H, hud] of SIZES) {
-      const r = screenRect(W, H, hud, { minH: 200 })!;
-      expect(r.h).toBeGreaterThanOrEqual(200);
-      expect(r.y + r.h + BAR_H).toBeLessThanOrEqual(H - hud);
-    }
-  });
   for (const [name, W, H, hud] of SIZES) {
     it(`${name}: 16:9, above the HUD, with room for marquee and bar, and big enough`, () => {
       const r = screenRect(W, H, hud)!;

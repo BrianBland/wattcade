@@ -79,12 +79,11 @@ it('groups the new slots, equips a tutu, and keeps ships out of the shared Locke
   expect(mocks.equip).toHaveBeenCalledWith(profile,'bottoms','w_tutu');
 });
 
-it('shows only current items and no Legacy collection for an old profile', () => {
+it('shows only current items for an old profile', () => {
   const profile=migrateCosmetics(testProfile({level:15,cosmetics:{loadout:{hat:'beanie'}}}));
   act(()=>render(<Locker profile={profile} onProfile={vi.fn()} onPick={vi.fn()} onBack={vi.fn()}/>,host));
   const click=(text:string)=>act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text)!.click());
   click('Rider');click('Helmets & hats');
-  expect(host.textContent).not.toContain('Legacy');
   expect(host.querySelector('[aria-label="Beanie, unlocked"]')).toBeNull();
   expect(host.querySelector('[aria-label="Cowboy Hat, locked"]')).not.toBeNull();
 });

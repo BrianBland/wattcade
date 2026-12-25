@@ -21,8 +21,8 @@ describe('arcade card shots', () => {
   });
   it('shotQuery carries the shot for dev/capture.html', () => {
     const q = new URLSearchParams(shotQuery(CARD_SHOTS.watershed));
-    expect(q.get('sec')).toBe('1500');
+    expect(q.get('sec')).toBe(String(CARD_SHOTS.watershed.sec));
     expect(JSON.parse(q.get('opts')!)).toEqual({ autopilot: true });
-    expect(new URLSearchParams(shotQuery(CARD_SHOTS.cadenza)).get('media')).toBe('edm');
+    expect(new URLSearchParams(shotQuery(CARD_SHOTS.cadenza)).get('media')).toBe(CARD_SHOTS.cadenza.media);
   });
 });

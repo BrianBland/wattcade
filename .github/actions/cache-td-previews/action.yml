@@ -1,5 +1,11 @@
 name: Cache Dynamo level previews
 description: Reuse the 3D stills generated from this version of the maps and renderer
+inputs:
+  reuse:
+    description: >-
+      'true' settles for the newest stills of an earlier version when this one's are not cached (and saves nothing).
+      Build with TD_PREVIEWS=reuse, or they are drawn after all.
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -8,7 +14,14 @@ runs:
       run: |
         key=$(node --import tsx scripts/td-previews.ts)
         echo "key=$key" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v4
+    - if: inputs.reuse != 'true'
+      uses: actions/cache@v4
       with:
-        path: .cache/td-previews/${{ steps.inputs.outputs.key }}
+        path: .cache/td-previews
         key: td-previews-${{ runner.os }}-${{ steps.inputs.outputs.key }}
+    - if: inputs.reuse == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: .cache/td-previews
+        key: td-previews-${{ runner.os }}-${{ steps.inputs.outputs.key }}
+        restore-keys: td-previews-${{ runner.os }}-

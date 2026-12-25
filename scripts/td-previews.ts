@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -90,15 +90,31 @@ async function bake(dir: string, names: string[]) {
   } finally { await browser.close(); }
 }
 
+/** The newest cached picture of this name from any earlier version of the maps and renderer. */
+async function earlier(root: string, name: string) {
+  const found: Array<{ dir: string; at: number }> = [];
+  for (const key of await readdir(root).catch(() => [])) {
+    const at = await stat(join(root, key, name)).then(s => s.mtimeMs, () => 0);
+    if (at) found.push({ dir: join(root, key), at });
+  }
+  for (const { dir } of found.sort((a, b) => b.at - a.at)) {
+    const bytes = await cached(dir, name);
+    if (bytes) return bytes;
+  }
+}
+
+/** TD_PREVIEWS=reuse: an out-of-date picture will do (drawing them all takes minutes); only a level without any is drawn. */
+const reuse = process.env.TD_PREVIEWS === 'reuse';
+
 function previewCache() {
-  const dir = resolve('.cache/td-previews', previewKey());
+  const root = resolve('.cache/td-previews'), dir = join(root, previewKey());
   const queued = new Set<string>();
   let active: Promise<void> | undefined;
 
   async function images(names: string[]) {
     const files = new Map<string, Buffer>();
     for (const name of names) {
-      const bytes = await cached(dir, name);
+      const bytes = await cached(dir, name) ?? (reuse ? await earlier(root, name) : undefined);
       if (bytes) files.set(name, bytes);
       else queued.add(name);
     }

@@ -285,6 +285,13 @@ export interface GameRenderer {
   prepare?(snapshot: unknown): Promise<void>;
   /** frameFraction, when supplied, is the fixed-step accumulator remainder in ticks. */
   render(snapshot: unknown, bike: Readonly<BikeState>, input: Readonly<InputState>, frameFraction?: number): void;
+  /** Optional: when a new picture would be the one already on screen, so the shell can skip drawing it (less heat and
+   *  battery). 'paused': while the ride is paused it is drawn 10 times a second instead of at every refresh (the shell
+   *  still draws at once on touches, buttons, resizes and the like). 'steps': also only once per sim step in the ride.
+   *  Set it only if drawing the same snapshot, bike and input again changes nothing you can see or hear: no motion on
+   *  the wall clock or per render() call, no `frameFraction` ('steps'), no frame-rate watching. Read before every
+   *  render, so a getter can leave it undefined while something does move. Default: drawn at every refresh. */
+  readonly still?: 'paused' | 'steps';
   resize?(w: number, h: number): void;
   /** Optional: the ride just ended (quit or game over). Return seconds of the game's own recap to play before the
    *  rider rides back out to the overworld (capped at 15; A skips). The sim no longer steps, so animate on wall-clock time. */

@@ -8,16 +8,11 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
     "strict": true,
-    "noUncheckedIndexedAccess": false,
-    "noUnusedLocals": false,
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true
+    "noEmit": true
   },
   "include": ["src", "scripts", "dev", "vite.config.ts", "vitest.config.ts"]
 }

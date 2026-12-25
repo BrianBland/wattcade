@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { disposeTree } from '../../src/games/kit/dispose';
 import { isBuilt, type Built3D, type Study3D } from './api';
 import type { Pin } from './model';
 
@@ -334,11 +335,7 @@ export class Stage3D {
     this.controls.dispose();
     for (const item of [...this.variants.values(), ...this.context.values()]) {
       item.built?.dispose?.();
-      item.group.traverse((o) => {
-        const m = o as THREE.Mesh;
-        m.geometry?.dispose();
-        if (m.material) for (const x of Array.isArray(m.material) ? m.material : [m.material]) x.dispose();
-      });
+      disposeTree(item.group);
     }
     this.env?.dispose();
     this.post?.dispose?.();

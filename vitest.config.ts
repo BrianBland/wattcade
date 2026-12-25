@@ -5,7 +5,7 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
 import { balance, recordedMs } from './scripts/ci/shards.ts';
 
 /** Longest files first, and `--shard=i/n` split by time. Every file, including unknown/new ones, still runs once. */
-export class LongestFirstSequencer extends BaseSequencer {
+class LongestFirstSequencer extends BaseSequencer {
   async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { index, count } = this.ctx.config.shard!, path = (spec: TestSpecification) => relative(this.ctx.config.root, spec.moduleId).replaceAll('\\', '/');
     const mine = new Set(balance(files.map(path), count)[index - 1]);
@@ -21,16 +21,11 @@ export class LongestFirstSequencer extends BaseSequencer {
         duration: cached?.duration ?? recordedMs(path) ?? 0,
       };
     };
-    let group = 0;
-    const estimates = new Map(ordered.map((spec, index) => {
-      // Keep the contiguous execution boundaries established by BaseSequencer.
-      if (index && spec.project !== ordered[index - 1].project) group++;
-      return [spec, { ...estimate(spec), group }] as const;
-    }));
+    const estimates = new Map(ordered.map((spec) => [spec, estimate(spec)] as const));
     return ordered.sort((a, b) => {
       const x = estimates.get(a)!, y = estimates.get(b)!;
       // Keep failed-first feedback; use measured cold hints only without history.
-      return x.group - y.group || Number(y.failed) - Number(x.failed) || y.duration - x.duration;
+      return Number(y.failed) - Number(x.failed) || y.duration - x.duration;
     });
   }
 }

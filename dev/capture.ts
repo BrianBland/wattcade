@@ -5,6 +5,7 @@
 import { createGameSession, NullInput, testProfile } from '../src/core';
 import { synthTimeline } from '../src/media/synth/queue';
 import { getGame } from '../src/games/registry';
+import { everyFrame } from './loop';
 
 const q = new URLSearchParams(location.search);
 if (q.get('hudGuide') === '1') await import('../src/styles/main.css');
@@ -33,6 +34,12 @@ const session = createGameSession({
   simOpts: JSON.parse(q.get('opts') ?? '{}'), ...(media ? { media } : {}),
 });
 session.step(Math.round(Number(q.get('sec') ?? 0) * 30));
+// manual=1 (capture script): time, the renderers' own included, only moves when the script calls __advance(ms)
+let clock = 1000;
+if (q.get('manual')) {
+  const day = Date.now();
+  performance.now = () => clock; Date.now = () => Math.floor(day + clock);
+}
 const r = await game.loadRenderer();
 const app = document.getElementById('app')!;
 r.mount(app, { profile, send: (a) => session.sim.receive?.(a), insets });
@@ -45,21 +52,9 @@ if (insetB > 0 && q.get('hudGuide') === '1') {
   guide.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${insetB}px;background:rgba(10,16,30,0.42);border-top:2px dashed rgba(255,215,90,0.85);pointer-events:none;z-index:9999;box-sizing:border-box;`;
   document.body.appendChild(guide);
 }
-type W = { __frames?: number; __advance?: (ms: number) => void; __vclock?: (ms: number) => void };
+type W = { __frames?: number; __advance?: (ms: number) => void };
 const w = window as unknown as W;
-const frame = (fraction: number) => { r.render(session.sim.snapshot(), session.bikeStore.get(), session.ctx.input(), fraction); w.__frames = (w.__frames ?? 0) + 1; };
-// manual=1 (capture script): time only moves when the script calls __advance(ms); performance.now is virtual (__vclock).
+const frame = (dt: number) => { session.frame(dt); r.render(session.sim.snapshot(), session.bikeStore.get(), session.ctx.input(), session.loop.frameFraction); w.__frames = (w.__frames ?? 0) + 1; };
 if (q.get('manual')) {
-  let acc = 0;
-  w.__advance = (ms) => { w.__vclock?.(ms); acc += ms / 1000; const n = Math.floor(acc * 30); acc -= n / 30; if (n) session.step(n); frame(acc * 30); };
-} else {
-let last = performance.now(), acc = 0;
-const loop = (now: number) => {
-  acc += Math.min(0.1, (now - last) / 1000); last = now;
-  const n = Math.floor(acc * 30); acc -= n / 30;
-  if (n) session.step(n);
-  frame(acc * 30);
-  requestAnimationFrame(loop);
-};
-requestAnimationFrame(loop);
-}
+  w.__advance = (ms) => { clock += ms; frame(ms / 1000); };
+} else everyFrame(frame);

@@ -32,11 +32,6 @@ async function record(browser: Browser, base: string, id: string, shot: CardShot
   const page = await browser.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: Math.min(1, OUT_W / w) });
   try {
     page.on('pageerror', (e) => console.warn(`  ${id}: ${e.message}`));
-    await page.addInitScript(() => { // virtual clock for the renderers' own animation (Three.js clocks, tweens)
-      let vt = performance.now(); const t0 = Date.now() - vt;
-      performance.now = () => vt; Date.now = () => Math.floor(t0 + vt);
-      (window as unknown as { __vclock: (ms: number) => void }).__vclock = (ms) => { vt += ms; };
-    });
     // Don't wait for `load`: capture.ts steps the sim `sec` seconds synchronously while the module runs, which holds the
     // load event (Watershed's 1500 s takes minutes on CI). __advance appearing is the real readiness signal.
     await page.goto(`${base}/dev/capture.html?game=${id}&manual=1&${shotQuery(shot)}`, { waitUntil: 'commit' });

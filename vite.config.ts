@@ -34,7 +34,6 @@ export default defineConfig({
         prewarmProbe: resolve(__dirname, 'dev/prewarm-probe.html'),
         seasidePlay: resolve(__dirname, 'dev/seaside-play.html'),
         seasideRide: resolve(__dirname, 'dev/seaside-ride.html'),
-        seasideFishing: resolve(__dirname, 'dev/seaside-fishing.html'),
         fullsendPreview: resolve(__dirname, 'dev/fullsend.html'),
         fullsendRockets: resolve(__dirname, 'dev/fullsend-rockets.html'),
         scrapjetPreview: resolve(__dirname, 'dev/scrapjet.html'),

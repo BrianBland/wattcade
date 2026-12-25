@@ -46,8 +46,8 @@ function writeQueue(q: Pending[]) {
   try { localStorage.setItem(QUEUE, JSON.stringify(q)); } catch { /* private mode: best effort */ }
 }
 
-export function queued(study?: string): Entry[] {
-  return readQueue().filter((x) => !study || x.study === study).map((x) => x.entry);
+export function queued(study: string): Entry[] {
+  return readQueue().filter((x) => x.study === study).map((x) => x.entry);
 }
 
 async function send(study: string, entry: Entry, viewedRevision = revision): Promise<boolean> {
@@ -57,15 +57,13 @@ async function send(study: string, entry: Entry, viewedRevision = revision): Pro
   } catch { return false; }
 }
 
-export async function flushQueue(): Promise<number> {
+export async function flushQueue(): Promise<void> {
   const sent = new Set<string>();
   for (const item of readQueue()) if (await send(item.study, item.entry, item.revision)) sent.add(item.entry.id);
-  const left = readQueue().filter(item => !sent.has(item.entry.id));
-  writeQueue(left);
-  return left.length;
+  writeQueue(readQueue().filter(item => !sent.has(item.entry.id)));
 }
 
-export async function post(study: string, e: Omit<Entry, 'id' | 'at' | 'author'> & { author?: Entry['author'] }): Promise<Entry> {
+export async function post(study: string, e: Omit<Entry, 'id' | 'at' | 'author'>): Promise<Entry> {
   const entry: Entry = { id: newId(), at: new Date().toISOString(), author: 'human', ...e };
   await flushQueue();
   if (!(await send(study, entry))) writeQueue([...readQueue(), { study, entry, revision }]);

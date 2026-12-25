@@ -63,9 +63,9 @@ export const QUICK_TAGS = [
 ] as const;
 
 let seq = 0;
-export function newId(now = Date.now()): string {
+export function newId(): string {
   seq = (seq + 1) % 1296;
-  return now.toString(36) + seq.toString(36).padStart(2, '0') + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
+  return Date.now().toString(36) + seq.toString(36).padStart(2, '0') + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 }
 
 export function parseLog(text: string): Entry[] {

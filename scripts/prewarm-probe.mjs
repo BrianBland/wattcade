@@ -7,9 +7,7 @@
 //   GPU=1 (real GPU via ANGLE/Vulkan instead of SwiftShader: closer to a device's shader-compile costs)
 // Each step prints `name:wallMs/worstFrameMs#programsLinked`; a worst frame over ~50 ms is a visible hitch. Headless
 // SwiftShader inflates GPU costs (shader links especially), so compare before/after rather than reading absolutes.
-import { createRequire } from 'node:module';
-const require = createRequire(new URL('../package.json', import.meta.url));
-const { chromium } = require('playwright-core');
+import { chromium } from 'playwright-core';
 
 const base = process.env.REVIEW_URL ?? 'http://127.0.0.1:5299';
 const all = ['cadenza', 'hamster', 'watershed', 'dungeon', 'lighthouse', 'towerdefense', 'starfighter', 'fullsend', 'seaside', 'penrose', 'cloudcup', 'spinfu'];

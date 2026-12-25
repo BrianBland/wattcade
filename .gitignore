@@ -14,9 +14,6 @@ out
 # Dynamo level previews are emitted by Vite from the 3D renderer.
 /public/td/previews/
 
-# Purgatour review captures are reproducible and do not belong in source history.
-/docs/visual-polish/dungeon/*.png
-/docs/visual-polish/dungeon/*.gif
 __pycache__/
 
 # Art Lab studies are local iteration scratch (docs/ART_LAB.md): only the bundled examples are tracked.

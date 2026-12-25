@@ -36,6 +36,8 @@
 - `morningShots.ts` (pure): `rideSpan` rails; `rideCam.ts` camera + bike heading (bars follow), `Leg`s into/out of stops; title rolls 200 m. #194 `flightShots.ts`: glide over the sea → cypress
   (`CYPRESS.clear`) → `rideCam(LAND_S)` = Sunset start; Sunset ends at `LIFT_S` (the hard right). #195 `endingShots.ts`:
   cliff path off the bend → over the road at `CLIFF.passS` (Lou's car under) → angel climb `SUNWARD`; `ending.ts` set.
+- Land on the graphics chip holds no arrays (`uploadOnlyGeometry`): a lost context has them merged again from the cluster's
+  tiles, for one frame. Don't read `attribute.array` on terrain: it merges every time (development builds warn).
 - `worldView.ts`: eye / atmos / calm / roll / post (+ `shimmer` heat haze) per frame; streaming + dissolves on a wall
   clock; bar pitch from the view direction. `fishingRig.ts` shared rod; `traffic.ts`/`cars.ts`, `birds.ts`; HUD kit `pixelHud.ts` (bitmap font, pixel panels; the shop counter uses it too); `barsLight` dims the bars in dark sets; `shopView.ts` dioramas (+ seeds); `perf.ts` governor.
 - Sound (#197, `docs/seaside/AUDIO.md`): pure `soundMix.ts` (beds, voices, `SoundTicker`, `musicFor`); `sound.ts`, `music.ts` play it.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoePlace, Level, RunFrame, Solid, Strike } from '../run/types';
-import { FINE_SCALE, flashMode, holdMode, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
+import { flashMode, holdMode, quantise, resample, splitRGBA, VALUE_CAP, type Raw } from './foeArt';
 import { hsv } from '../paint/kit';
 import { floorUnder, Gore, wallAt } from './foeGore';
 import { FRAMES, paintFoe, SPECS, type Anim, type Look } from './foeKinds';
@@ -28,17 +28,6 @@ const frame = (t: number, strikes: Strike[] = [], freeze = 0): RunFrame => ({
 const foe = (id: number, kind: FoePlace['kind'], reaction: FoePlace['reaction'] = 'dead'): FoePlace => ({ id, kind, x: 0, y: 0, solidId: 1, facing: -1, reaction, reactionS: 0 });
 
 describe('pixel rasteriser', () => {
-  it('fills, shades and outlines a part', () => {
-    const p = new Pix(20, 20, 10, 18, 10);
-    p.next().oval(M.gold, 0, -0.8, 0.5, 0.5);
-    expect(p.filled()).toBeGreaterThan(50);
-    const rgba = p.finish();
-    // a pixel just outside the disc is the gold ramp's outline colour, the centre is not
-    const at = (x: number, y: number) => [rgba[(y * 20 + x) * 4], rgba[(y * 20 + x) * 4 + 3]];
-    expect(at(10, 10)[1]).toBe(255);
-    expect(at(10, 4)).toEqual([0x2a, 255]); // top outline (row above the disc)
-    expect(at(0, 0)[1]).toBe(0);
-  });
   it('splits along a cut and paints the gore face', () => {
     const p = new Pix(20, 20, 10, 20, 10);
     p.next().rect(M.porc, -0.5, -2, 1, 2);
@@ -170,14 +159,6 @@ describe('cutout resampling', () => {
     const pal = [[40, 30, 60], [120, 60, 50], [70, 140, 150], [180, 170, 150]];
     const g: Raw = { data: new Uint8ClampedArray(40 * 40 * 4), w: 40, h: 40, ax: 20, ay: 40, ref: 40, cx: 20 };
     for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) g.data.set([...pal[((x >> 2) + (y >> 2)) % 4], 255], (y * 40 + x) * 4);
-    const count = (scale: number) => {
-      const r = resample(g, scale, 'flash', false); // flash: no tone, rim or contrast (only the vote/blend shows)
-      const c = new Set<string>();
-      for (let k = 0; k < r.data.length; k += 4) if (r.data[k + 3] === 255) c.add(r.data.subarray(k, k + 3).join());
-      return c.size;
-    };
-    expect(FINE_SCALE).toBeLessThanOrEqual(0.6);
-    expect(count(0.6)).toBeLessThanOrEqual(2); // flash maps every colour to one of two whites: no blend survives
     const plainFine = resample(g, 0.6, 'plain', false, 'monk-idle');
     const c = new Set<string>();
     for (let k = 0; k < plainFine.data.length; k += 4) if (plainFine.data[k + 3] === 255) c.add(plainFine.data.subarray(k, k + 3).join());

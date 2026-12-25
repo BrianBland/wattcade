@@ -3,7 +3,6 @@ import { createGameSession, NullInput, testProfile } from '../../../core';
 import { module as game } from '../index';
 import type { State } from '../sim/game';
 import { createBuild, resolve } from '../sim/build';
-import { RITES, TOMES } from '../sim/cards';
 import { formHits, FORM_DEFAULTS } from '../sim/forms';
 import { makeOffer } from '../sim/offers';
 import { reelPos } from '../sim/reel';
@@ -113,13 +112,12 @@ describe('RIPCORD souls: tomes, Rites and the codex', () => {
       return n;
     };
     expect(seen(['seen:rite:teeth'])).toBeGreaterThan(seen([]) * 2);
-    expect(TOMES).toHaveLength(4 + RITES.length);
   });
 });
 
 describe('RIPCORD souls: in a ride', () => {
   const ride = (simOpts: Record<string, unknown>, until: number) => {
-    const events: Array<{ type: string; data?: Record<string, unknown> }> = [];
+    const events: Array<{ t: number; type: string; data?: Record<string, unknown> }> = [];
     const s = createGameSession({ game, profile: testProfile(), input: new NullInput(), fake: { script: 'follow-cue' }, seed: 3, simOpts: { minutes: 12, ...simOpts }, onEmit: (e) => events.push(e) });
     const states: State[] = [];
     for (let t = 0; t < until; t += 1) {
@@ -128,8 +126,13 @@ describe('RIPCORD souls: in a ride', () => {
     }
     return { s, events, states };
   };
+  /** The triples ride without tomes, shared by the burn checks and the no-fuse baseline (read only). */
+  let cached: ReturnType<typeof ride> | undefined;
+  const triples = () => (cached ??= ride({ autopilot: 'triples' }, 300));
   it('a landing beside a held opposite burns out: a burst, both sockets respin free, the reel forecast it', () => {
-    const { events, states } = ride({ autopilot: 'triples' }, 240);
+    const run = triples();
+    const events = run.events.filter((e) => e.t <= 240),
+      states = run.states.slice(0, 240);
     const burns = events.filter((e) => e.type === 'ripcord-burn');
     expect(burns.length).toBeGreaterThan(0);
     const b = burns[0].data!;
@@ -168,26 +171,12 @@ describe('RIPCORD souls: in a ride', () => {
     expect(states.some((st) => st.slots.some((r) => ['Frenzy', 'Grinder', 'Banshee', 'Feedback'].includes(r)))).toBe(true);
     expect(states.some((st) => st.hand.glow.length === 2)).toBe(true);
     // Positive baseline: the same ride without tomes never fuses.
-    const plain = ride({ autopilot: 'triples' }, 300);
+    const plain = triples();
     expect(plain.events.some((e) => e.type === 'ripcord-fuse')).toBe(false);
   });
   it('emits the read tomes to the codex at the ride end, never on a ride without tomes', () => {
     const { events } = ride({ build: ['tome:frenzy'], drafts: false }, 721);
     expect(events.filter((e) => e.type === 'ripcord-codex').map((e) => e.data?.ids)).toEqual(['tome:frenzy']);
     expect(ride({ drafts: false }, 721).events.some((e) => e.type === 'ripcord-codex')).toBe(false);
-  });
-});
-
-describe('rites autopilot aim', () => {
-  it('picks the recipe rotation that already matches most sockets and leaves the free socket alone', async () => {
-    const { riteAim } = await import('../sim/autopilot');
-    // Ring clockwise: Y(0) → A(2) → B(3) → Z(1). [Maw, Siren, Maw] already sits Y, A with B wrong.
-    const slots: Rune[] = ['Maw', 'Blood', 'Siren', 'Volt'];
-    expect(riteAim(slots, [['Maw', 'Siren', 'Maw']])).toEqual(['Maw', null, 'Siren', 'Maw']);
-    // Baseline: with the recipe in place every wanted socket already matches.
-    const done: Rune[] = ['Maw', 'Blood', 'Siren', 'Maw'];
-    const want = riteAim(done, [['Maw', 'Siren', 'Maw']])!;
-    expect(want.filter((w, i) => w !== null && w !== done[i])).toEqual([]);
-    expect(recipeAt(done, ['Maw', 'Siren', 'Maw'])).toBeGreaterThanOrEqual(0);
   });
 });

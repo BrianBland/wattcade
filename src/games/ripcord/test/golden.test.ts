@@ -1,14 +1,34 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { runHeadless } from '../../../core';
+import { runHeadless, type HeadlessResult } from '../../../core';
 import { rideOnce, scenarioTests } from '../../scenarioTests';
 import { module as game } from '../index';
 import { scenarios } from '../scenarios';
 
 // Every scenario ride of the game, once: its own checks first, then what must hold between those rides.
 describe('RIPCORD scenarios', () => {
-  scenarioTests(game, scenarios);
+  const lastBlind = (r: HeadlessResult) => r.events.filter((e) => /blind-(cleared|failed)/.test(e.type)).at(-1)!.type;
+  scenarioTests(game, scenarios, {
+    also: {
+      // v6: the plain follow-cue rider pays every toll, so the War Temple falls, and its only death is the ending.
+      'stakes32-follow-cue-7': ([r]) => {
+        expect(r.summary.blinds).toBe(6);
+        expect(lastBlind(r)).toBe('ripcord-blind-cleared');
+        expect(r.summary.ending).toBe('Fallen');
+        expect(r.summary.archbishop).toBe('Slain');
+        const boss = r.events.filter((e) => e.type === 'ripcord-boss');
+        expect(boss).toHaveLength(1);
+        expect(boss[0].t).toBeCloseTo(r.events.find((e) => e.type === 'ripcord-ending')!.t, 3);
+      },
+      // Mash (≈45 % on cue) misses outer tolls, so the Temple brings them into the fight and its heart holds.
+      'stakes32-mash-7': ([r]) => {
+        expect(Number(r.summary.blinds)).toBeLessThan(6);
+        expect(lastBlind(r)).toBe('ripcord-blind-failed');
+        expect(r.summary.ending).not.toBe('Fallen');
+      },
+    },
+  });
   it('every one rides its full length', () => {
     for (const sc of scenarios) expect(rideOnce(game, sc).simMinutes, sc.name).toBe(sc.minutes);
   }, 60_000);
@@ -80,6 +100,11 @@ it('replays every original scenario exactly', () => {
   if (process.env.RIPCORD_GOLDEN === 'write')
     writeFileSync(file, JSON.stringify(got, null, 2) + '\n');
   expect(got).toEqual(JSON.parse(readFileSync(file, 'utf8')));
+}, 60_000);
+
+it('leaves a no-press v8 rider on the plan’s trainer commands over the whole 32 minutes', () => {
+  const at = (name: string) => rideOnce(game, scenarios.find((s) => s.name === name)!).mixerCommands;
+  expect(at('v8-32-none')).toEqual(at('ride32-follow-cue'));
 }, 60_000);
 
 it('never changes trainer commands when the autopilot plays the hand', () => {

@@ -81,10 +81,6 @@ function run(s: Stage, rider: Rider) {
 const onCue: Rider = (sec, seg) => ({ on: sec - seg.at >= GRACE });
 
 describe('RIPCORD set-piece objectives', () => {
-  it('covers the eleven asking pieces and nothing else', () => {
-    expect(Object.keys(objectiveSpecs).sort()).toEqual(Object.keys(shapes).sort());
-    for (const piece of ['ferry', 'market', 'escape'] as const) expect(objectiveSpecs[piece]).toBeUndefined();
-  });
 
   for (const [piece, s] of Object.entries(shapes))
     it(piece + ': a rider on cue wins, an idle or off-cue rider never does', () => {

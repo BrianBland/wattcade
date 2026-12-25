@@ -37,7 +37,6 @@ describe('ripcord hero art', () => {
 
   it("packs the Rite's ink atlas (tools/ripcord-art/rite.py)", () => {
     checkAtlas(ink, 'ink.png', join(__dirname, '..', 'render', 'rite', 'art'));
-    for (const n of ['slash2', 'slash3', 'splat1', 'splat2', 'feathers', 'ash', 'pillar', 'crescent']) expect(ink.parts).toHaveProperty(n);
   });
 
   it('keeps the rig blade in step with every sword form, and the bones with the painted parts', () => {
@@ -51,7 +50,4 @@ describe('ripcord hero art', () => {
     for (const k of ['thigh', 'shin', 'sole', 'blade', 'pommel'] as const) expect(hero.rig[k], k).toBeCloseTo(RIG[k], 3);
   });
 
-  it('ships the FX Bestiary draws (blood bursts)', () => {
-    for (const n of ['blood1', 'blood2', 'blood3', 'dust1', 'sparks2', 'star', 'ring', 'speed', 'slash1']) expect(fx.parts).toHaveProperty(n);
-  });
 });

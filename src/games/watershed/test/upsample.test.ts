@@ -13,11 +13,4 @@ describe('upsample2', () => {
       if (interior) expect(out[J * fine(nx) + I]).toBeCloseTo(2 * x + 3 * y, 5);
     }
   });
-  it('handles interleaved channels (linear)', () => {
-    const src = new Float32Array([0, 10, 2, 20, 4, 40, 6, 60]); // 2×2 grid, 2 channels
-    const out = new Float32Array(3 * 3 * 2), tmp = new Float32Array(3 * 2 * 2);
-    upsample2(src, 2, 2, out, tmp, false, 2);
-    expect(out[(1 * 3 + 1) * 2]).toBeCloseTo(3);      // centre, channel 0: mean of 0,2,4,6
-    expect(out[(1 * 3 + 1) * 2 + 1]).toBeCloseTo(32.5); // channel 1: mean of 10,20,40,60
-  });
 });

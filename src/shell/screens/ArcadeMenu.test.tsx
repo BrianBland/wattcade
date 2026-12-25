@@ -71,3 +71,27 @@ it('lists games under construction with caution tape and keeps them playable', a
   await act(() => active.click()); // play
   expect(onPlay).toHaveBeenCalledWith(wip);
 });
+
+it('asks for a poster and clip of a finished game but never of one under construction', async () => {
+  await act(() => render(<ArcadeMenu games={pickerGames} profile={defaultProfile('Test')} onPlay={() => {}} onNav={() => {}} onEndRide={() => {}} />, host));
+  const card = (title: string) => [...host.querySelectorAll<HTMLElement>('.gc')].find((c) => c.getAttribute('aria-label')!.includes(title))!;
+  const asked = (title: string) => [...card(title).querySelectorAll('img, video')].flatMap((m) => [m.getAttribute('src'), m.getAttribute('poster')]).filter(Boolean);
+  const [first, second] = games;
+  expect(asked(first.title)).toEqual([`/cards/${first.id}.mp4`, `/cards/${first.id}.webp`]); // selected
+  expect(asked(second.title)).toEqual([`/cards/${second.id}.webp`]);
+  for (const g of wipGames) {
+    expect(asked(g.title), g.id).toEqual([]);
+    await act(() => card(g.title).click()); // select
+    expect(card(g.title).classList.contains('active')).toBe(true);
+    expect(asked(g.title), `${g.id} selected`).toEqual([]);
+    expect(card(g.title).querySelector('.card-plain'), g.id).not.toBeNull();
+  }
+});
+
+it('falls back to the plain banner when a finished game has no clip yet', async () => {
+  await act(() => render(<ArcadeMenu games={games} profile={defaultProfile('Test')} onPlay={() => {}} onNav={() => {}} onEndRide={() => {}} />, host));
+  await act(() => { host.querySelector('.gc:not(.active) img')!.dispatchEvent(new Event('error')); });
+  await act(() => { host.querySelector('.gc.active video')!.dispatchEvent(new Event('error')); });
+  expect(host.querySelectorAll('.card-plain')).toHaveLength(2);
+  expect(host.querySelector('.gc.active .card-plain')).not.toBeNull();
+});

@@ -1,10 +1,9 @@
-// Dynamo Defense 3D test (dev only): one Warrior alien and one Tesla tower (L3), built in code with three.js,
-// on a small code-built patch of ground. Answers "would 3D look better than our cut-out puppets?" without
-// touching the game. URL: ?cam=top|tilt|iso&zoom=game|close&light=day|dusk&px=1|2&anim=still|idle|walk&spin=1
+// Dynamo Defense 3D bench (dev only): one alien and one tower of your choice on a small patch of ground or a campaign
+// map, built with the game's own models. URL: ?cam=top|tilt|iso&zoom=game|close&light=day|dusk&px=1|2&anim=still|idle|walk&spin=1
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-import { V, clamp, smooth, rng, h2, vnoise, fbm, worley, hex, mix, paint, type RGB } from '../src/games/towerdefense/render3d/util';
+import { V, rng, h2 } from '../src/games/towerdefense/render3d/util';
 import { Warrior } from '../src/games/towerdefense/render3d/warrior';
 import { Glider } from '../src/games/towerdefense/render3d/glider';
 import { Broodmother } from '../src/games/towerdefense/render3d/brood';
@@ -14,18 +13,13 @@ import { Lobber, type Munition } from '../src/games/towerdefense/render3d/lob';
 import { Flamethrower, Mortar, PRISM_CHARGE, PrismLens } from '../src/games/towerdefense/render3d/towers';
 import { hookShadowOnly } from '../src/games/towerdefense/render3d/shadow';
 import { buildCables, type Cables } from '../src/games/towerdefense/render3d/cables';
-import { zoneOf, zoneProps } from '../src/games/towerdefense/render3d/zones';
 import type { PowerKind } from '../src/games/towerdefense/render/cableArt';
 import type { Alien, AlienEnv } from '../src/games/towerdefense/render3d/kit';
 import { Bolt, TeslaTower } from '../src/games/towerdefense/render3d/tesla';
 import { RailHoles, RailTrace } from '../src/games/towerdefense/render3d/rail';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { fitShadow, glowComposer, syncGpu } from '../src/games/towerdefense/render3d/post';
 import { mergeStatic } from '../src/games/towerdefense/render3d/merge';
-import { ROAD, ROAD_S, ROAD_HALF, roadAt, roadDist, groundHeight, gridGround, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, CAVE, caveFrame, spanHalf, setMap, setInset, setHills, type Grid } from '../src/games/towerdefense/render3d/env';
-import { buildBridge } from '../src/games/towerdefense/render3d/bridge';
+import { ROAD_S, roadAt, roadDist, groundHeight, TOWER_AT, PADS, EXTENT, MAP, BRIDGES, setMap, setInset, setHills } from '../src/games/towerdefense/render3d/env';
 import { buildSkirt, buildTerrain, groundAt } from '../src/games/towerdefense/render3d/terrain';
 
 // ---------- params ----------
@@ -60,39 +54,8 @@ const sun = new THREE.DirectionalLight(0xffe6c4, 2.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 60 }); sun.shadow.camera.updateProjectionMatrix();
 scene.add(hemi, sun, sun.target);
-/** the sun's shadow map covers only what the view can see (plus whatever can cast into it from the sun's side), at the
- *  same texel density as the old fixed 22-unit square at 2048 (~93 texels a unit), so it looks the same while drawing
- *  a much smaller map. Snapped to whole texels so it doesn't shimmer; refitted only when the view or the sun moves */
-const SHADOW_DENSITY = 2048 / 22, CASTER_H = 2.2;
-let shadowKey = '';
-/** a map's power cables (td-3d-cables.ts) */
+/** a map's power cables (render3d/cables.ts) */
 let CABLES: Cables | null = null;
-const _sc = [new THREE.Vector3(), new THREE.Vector3()], _lm = new THREE.Matrix4(), _lp = new THREE.Vector3();
-function fitShadow() {
-  const key = camera.matrixWorld.elements.join() + camera.projectionMatrix.elements.join() + sun.position.toArray().join();
-  if (key === shadowKey) return; shadowKey = key;
-  _lm.lookAt(sun.position, sun.target.position, V(0, 1, 0)).setPosition(sun.position).invert(); // world to light view
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const dir = sun.position.clone().sub(sun.target.position).normalize();
-  for (const nx of [-1, 1]) for (const ny of [-1, 1]) {
-    _sc[0].set(nx, ny, -1).unproject(camera); _sc[1].set(nx, ny, 1).unproject(camera);
-    const d = _sc[1].clone().sub(_sc[0]);
-    for (const y of [0, CASTER_H]) {
-      const k = Math.abs(d.y) < 1e-6 ? 0 : (y - _sc[0].y) / d.y, p = _sc[0].clone().addScaledVector(d, k);
-      // the ground under the view, and the tops of anything standing up to CASTER_H toward the sun that shades it
-      for (const q of [p, p.clone().addScaledVector(dir, y > 0 ? CASTER_H / Math.max(0.2, dir.y) : 0)]) {
-        _lp.copy(q).applyMatrix4(_lm); x0 = Math.min(x0, _lp.x); x1 = Math.max(x1, _lp.x); y0 = Math.min(y0, _lp.y); y1 = Math.max(y1, _lp.y);
-      }
-    }
-  }
-  // a whole map in view: a 2048 map spread over it (still more texels a unit than the screen has pixels)
-  const ext = Math.max(x1 - x0, y1 - y0) + 0.5, cap = MAP ? 2048 : 4096, size = Math.min(cap, 2 ** Math.ceil(Math.log2(Math.max(256, ext * SHADOW_DENSITY))));
-  const density = Math.min(SHADOW_DENSITY, size / ext), half = size / density / 2, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, texel = 1 / density;
-  const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, cam = sun.shadow.camera;
-  Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half }); cam.updateProjectionMatrix();
-  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-}
-
 // ---------- terrain (render3d/terrain.ts) ----------
 const TERRAIN = buildTerrain(), ground = TERRAIN.ground, props = TERRAIN.props, groundMat = TERRAIN.groundMat;
 // the bump map takes screen derivatives, which go to zero (and the normal to NaN) where the Prism's cube camera sees
@@ -138,8 +101,6 @@ const ALIENS: Record<string, Alien> = { warrior, glider, brood: new Broodmother(
 let alien: Alien = ALIENS[S.enemy] ?? warrior;
 function pickAlien() { alien = ALIENS[S.enemy] ?? warrior; for (const a of Object.values(ALIENS)) { a.setVisible(a === alien); a.rebuild(); } lob.clear(); holes.clear(); }
 const lob = new Lobber(scene, groundHeight);
-// launch points: the Fireball turret off the near edge, a Mortar off the far side
-const LAUNCH: Record<Munition, THREE.Vector3> = { fire: V(-2.3, 0.3, 1.5), mortar: V(2.2, 0.2, -1.7) }; // fire now leaves from the turret's launcher
 const FLIGHT: Record<Munition, number> = { fire: 0.8, mortar: 1.5 };
 const SIZE: Record<string, number> = { Warrior: 0.16, Shriekwing: 0.08, Clutchbearer: 0.24, ...Object.fromEntries(Object.values(SPECIES).map((sp) => [sp.name, sp.size])) };
 const lead = new THREE.Vector3(), prevC = new THREE.Vector3(); let leadReady = false;
@@ -148,7 +109,7 @@ function lobAt(kind: Munition, kill: boolean) {
   if (alien.flying) { info2 = `${kind === 'fire' ? 'Fireball' : 'Mortar'} is ground only: it can't hit a Glider`; return; }
   const target = alien.centre.clone().addScaledVector(lead, FLIGHT[kind]); target.y = groundHeight(target.x, target.z);
   const me = alien;
-  let from = LAUNCH[kind];
+  let from: THREE.Vector3;
   if (kind === 'mortar') { useTower('mortar'); mortar.update(0, 1, target); from = mortar.muzzle(); mortar.fire(); }
   else { useHead('fireball'); outpost.update(0, 1, target); from = outpost.muzzle().p; outpost.fire(); }
   lob.launch(kind, from, target, FLIGHT[kind], (p) => {
@@ -257,39 +218,11 @@ function resize() {
   applyCamera();
 }
 addEventListener('resize', resize);
-// bloom: only HDR-bright pixels (arcs, plasma, eye pits, glowing seams) spill light
 // the scene renders into a 4x multisampled target, so edges are anti-aliased even though the canvas itself isn't
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.25);
-// the bright-pass drops any NaN pixel (the transmission + dispersion shader can emit one at a glancing facet), so the
-// blur can't spread it into a black frame; done here rather than in a separate full-screen pass
-{
-  const hp = (bloom as unknown as { materialHighPassFilter: THREE.ShaderMaterial }).materialHighPassFilter;
-  hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);');
-  // the glow is soft: start its blur chain at a quarter of the screen instead of half
-  const ss = bloom.setSize.bind(bloom); bloom.setSize = (w: number, h: number) => ss(w / 2, h / 2);
-}
-// the glow is added in the output pass instead of blended back into the scene's target: drawing into a texture the
-// bright-pass is still reading made the phone's GPU (Apple, via Metal) wait for it, ~5 ms a frame. Same sum: the
-// blend was additive (one, one: premultiplied) into the half-float target, then tone-mapped
-const output = new OutputPass();
-{
-  const bp = bloom as unknown as { renderTargetsHorizontal: THREE.WebGLRenderTarget[]; blendMaterial: THREE.ShaderMaterial; _fsQuad: { material: THREE.Material; render(r: THREE.WebGLRenderer): void } };
-  // run the pass up to its composite, then skip its final draw (the blend into readBuffer)
-  const quad = bp._fsQuad, draw = quad.render.bind(quad);
-  quad.render = (r) => { if (quad.material !== bp.blendMaterial) draw(r); };
-  output.uniforms.tBloom = { value: bp.renderTargetsHorizontal[0].texture }; output.uniforms.bloomOn = { value: 0 };
-  output.material.fragmentShader = output.material.fragmentShader
-    .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\nuniform sampler2D tBloom;\nuniform float bloomOn;')
-    .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( bloomOn > 0.5 ) { gl_FragColor.rgb += texture2D( tBloom, vUv ).rgb; }');
-  const or = output.render.bind(output);
-  output.render = (...a: Parameters<typeof or>) => { output.uniforms.bloomOn.value = bloom.enabled ? 1 : 0; or(...a); };
-}
-composer.addPass(bloom); composer.addPass(output);
+const { composer, bloom } = glowComposer(renderer, scene, camera);
 {
   const sm = renderer.shadowMap, base = sm.render.bind(sm);
-  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); base(lights, sc, cam); if (on) syncGpu(); };
+  sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); base(lights, sc, cam); if (on) syncGpu(renderer.getContext() as WebGL2RenderingContext); };
   // the frame waits for the GPU to finish the shadow map before it sends the view: on an iPhone (2026-11-30 bench) a
   // shadow frame took 16 ms without the wait and 8.6 ms with it (the view's draws, queued behind the depth pass,
   // seem to stall on it); a flush alone didn't help.
@@ -302,7 +235,6 @@ composer.addPass(bloom); composer.addPass(output);
   for (let i = 0; i < 128 * 128; i++) { const v = h2(i, i * 7, 99) * 255; img.data.set([v, v, v, 13], i * 4); }
   g.putImageData(img, 0, 0);
   fx.style.background = `radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,0,0,.45) 100%), url(${n.toDataURL()})`;
-  fx.style.mixBlendMode = 'normal';
 }
 
 // ---------- controls ----------
@@ -391,7 +323,7 @@ applyLight(); resize(); buildBar();
   for (const o of scene.children) o.traverse((c) => { if (c.updateMatrixWorld === base) c.updateMatrixWorld = skip; });
 }
 const info = document.getElementById('info')!; if (Q.has('shot')) info.style.display = 'none';
-const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0, frames = 0;
+const arcR = rng(3); let last = performance.now(), arcT = 0, spinA = 0, fpsT = 0;
 const fixedT = Q.has('t') ? Number(Q.get('t')) : null;
 // screenshot events: ev=zap|shot|laser|rail|burn|fire|mortar, kill=1, at=seconds after the event
 const shotEvent: [string, boolean, number] | null = Q.has('ev') ? [Q.get('ev')!, Q.get('kill') === '1', Number(Q.get('at') ?? 0.3)] : null;
@@ -422,23 +354,6 @@ function frame(now: number) {
   if (fixedT === null || !(window as unknown as { __done?: boolean }).__done) requestAnimationFrame(frame);
   if (fixedT !== null) (window as unknown as { __done?: boolean }).__done = true;
 }
-const PX = new Uint8Array(4);
-function syncGpu() {
-  // three caches the bound framebuffer: put it back, or a mid-frame probe sends the rest of the frame to the canvas
-  const gl = renderer.getContext() as WebGL2RenderingContext, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-  // read a pixel of a tiny target of its own, not the screen: reading the screen mid-frame makes it resolve and copy
-  // the whole canvas, which is a cost the real frame doesn't have
-  if (!SYNC_FB) {
-    const was = gl.getParameter(gl.TEXTURE_BINDING_2D), tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    SYNC_FB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    gl.bindTexture(gl.TEXTURE_2D, was); // three caches its texture bindings too
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, SYNC_FB); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
-}
-let SYNC_FB: WebGLFramebuffer | null = null;
 const CADENCE = Q.has('cad') ? Number(Q.get('cad')) / 60 : null;
 function frameBody(now: number, dt: number) {
   const t = fixedT ?? now / 1000;
@@ -471,14 +386,14 @@ function frameBody(now: number, dt: number) {
   bloom.threshold = S.light === 'dusk' ? 1.25 : 2.1; // keep sunlit brass highlights out of the glow
   // world matrices once per frame (the renderer would redo them for every pass: shadows, cube faces, the view)
   scene.updateMatrixWorld();
-  fitShadow(); renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
+  fitShadow(sun, camera, MAP ? 2048 : 4096); renderer.shadowMap.needsUpdate = true; // the first render this frame (a cube face or the main view) draws the shadows
   // reflections move slowly (only the alien and the arcs change): the cube map redraws one face per frame
   if (prism.root.visible) { ground.material = groundFlat; prism.reflect(renderer, scene, fixedT !== null); ground.material = groundMat; }
-  renderer.info.reset(); bloom.enabled = S.bloom === 'on';
+  renderer.info.reset(); bloom.strength = S.bloom === 'on' ? 0.55 : 0;
   composer.render();
   adapt(dt);
-  frames++; fpsT += dt;
-  if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts)  + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; frames = 0; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
+  fpsT += dt;
+  if (fpsT > 0.5) { const real = perf.n / Math.max(1e-3, perf.wall / 1000); info.innerHTML = `${real.toFixed(real < 10 ? 1 : 0)} fps (worst frame ${Math.round(perf.worst)} ms, script ${(perf.cpu / Math.max(1, perf.n)).toFixed(1)} ms/frame) · ${dpr.toFixed(2)}× res · ${renderer.info.render.calls} draw calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris<br>${alien.name} (${(alien.triangles() / 1000).toFixed(0)}k tris, ${alien.partCount} separate parts)  + ${TOWER_NAME[S.tower]} L${S.level}, built in code${info2 ? '<br>' + info2 : ''}`; fpsT = 0; perf.n = perf.wall = perf.cpu = perf.worst = 0; }
 }
 renderer.autoClear = true; renderer.info.autoReset = false;
 requestAnimationFrame(frame);

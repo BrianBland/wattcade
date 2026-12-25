@@ -1,6 +1,7 @@
 // The dynamo you hear: continuous synth layers driven by the rider's cadence and power and by the wave's weapon.
 // `dynamoMix` is pure (unit-tested); `DynamoSound` feeds it to src/audio/voices every frame.
 import { duckVoices, setVoice, stopVoices, type VoiceSpec } from '../../../audio/voices';
+import { clamp, fract as frac } from '../../../core/feel';
 import type { Weapon } from '../sim/defs';
 
 export interface DynamoIn {
@@ -9,8 +10,6 @@ export interface DynamoIn {
   railCharging: boolean; railProgress: number; railFull: boolean;
 }
 
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const frac = (x: number) => x - Math.floor(x);
 const PREFIX = 'td-';
 
 /** Flywheel hum pitch: 40 Hz at rest, ~90 Hz at 90 rpm, one octave up in Overdrive. */

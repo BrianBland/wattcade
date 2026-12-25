@@ -8,4 +8,3 @@ export function streakLook(charge: 'warn' | 'on' | null, t: number): { alpha: nu
   if (charge === 'on') return { alpha: 0.75, len: STREAK_ON, speed: 2.4 };
   return { alpha: 0, len: 0, speed: 0 };
 }
-

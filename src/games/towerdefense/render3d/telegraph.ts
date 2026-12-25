@@ -11,13 +11,9 @@ import { K } from './env';
 import { groundAt } from './terrain';
 import type { Track } from './track';
 import { streakLook } from './telegraphLook';
+import { canvasTexture, softDot } from '../../kit/canvasTexture';
 
 const SEG = 48;
-
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.Texture {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 
 export class Telegraphs {
   private streak: THREE.Mesh; private streakMat: THREE.MeshBasicMaterial; private pos: Float32Array; private uv: Float32Array;
@@ -27,12 +23,12 @@ export class Telegraphs {
 
   constructor(scene: THREE.Scene) {
     // chevrons pointing along +v (the direction of travel), soft at the edges
-    const chev = canvasTex(64, 128, (g) => {
+    const chev = canvasTexture(64, 128, (g) => {
       const gr = g.createLinearGradient(0, 0, 64, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.2, 'rgba(255,255,255,0.35)'); gr.addColorStop(0.8, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.fillRect(0, 0, 64, 128);
       g.strokeStyle = '#fff'; g.lineWidth = 12; g.lineCap = 'round'; g.lineJoin = 'round';
       for (const y of [40, 104]) { g.beginPath(); g.moveTo(10, y); g.lineTo(32, y - 26); g.lineTo(54, y); g.stroke(); }
-    });
+    }, true)!;
     chev.wrapS = chev.wrapT = THREE.RepeatWrapping;
     this.streakMat = new THREE.MeshBasicMaterial({ map: chev, color: new THREE.Color(2.4, 0.18, 0.05), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const geo = new THREE.BufferGeometry();
@@ -44,10 +40,7 @@ export class Telegraphs {
     geo.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
     this.streak = new THREE.Mesh(geo, this.streakMat); this.streak.frustumCulled = false; this.streak.renderOrder = 2; this.streak.visible = false;
 
-    const soft = canvasTex(64, 64, (g) => {
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    });
+    const soft = softDot([[0, '#fff'], [0.35, 'rgba(255,255,255,0.5)'], [1, 'rgba(255,255,255,0)']]);
     this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.1, 0.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 64).rotateX(-Math.PI / 2), this.ringMat); this.ring.visible = false; this.ring.renderOrder = 2;
     this.glowMat = new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(2.2, 1.4, 0.3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });

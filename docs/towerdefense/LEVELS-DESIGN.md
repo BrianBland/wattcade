@@ -61,19 +61,6 @@ The selector is an in-game screen that replaces the Garage front page. It uses t
   build bot (`botBuild`, on with autopilot) as a stand-in rider: Steady z2 clears 28 of 30 campaign levels; the
   deepest ground (Blight II, Blight V) needs more than zone 2.
 
-- Balance (2026-11-09, superseded by the 2026-11-19 sweep below): below its rated demand a Fireball or Railgun turret climbs from `weaponPowerMin` (20 %)
-  at `weaponPowerFloor` (75 % of the target) to full output at the target, and fades to zero below the floor, so
-  a short ride leaks instead of collapsing in wave 3. Sweeps of all 30 levels with the build bot and the action
-  bot (it fires the Railgun; without it deep Railgun waves looked like a wall), riders at a share of each target:
-
-  | Rider | Easy | Steady | Hard |
-  |---|---|---|---|
-  | on target | 30 × 3★ | 30 × 3★ | 30 × 3★ |
-  | 90 % | | 23 × 3★, 7 × 2★ | 23 × 3★, 7 × 2★ |
-  | 80 % | 19 × 3★, 11 × 2★ | 15 × 3★, 15 × 2★ | mostly 2★, 2 × 1★ |
-  | 70 % | mixed, 6 falls | mostly 2★/1★, 5 falls | mostly 2★/1★, 7 falls |
-  | zone 2 (0.65 FTP) | 30 × 3★ | 11 × 3★, 18 × 2★, 1 × 1★ | mixed, 8 falls |
-
 - Balance (continuous combat, 2026-11-19): riders at a share of the suggested tier's power (`follow-power`),
   build bot and weapon bot, campaign levels I-1, I-3, I-5 and III-3 (15/25/40/25 min), seeds 1–2. One boss break-
   through costs 30 HP. 3★ means a flawless clear (no base damage). Details in [BALANCE.md](BALANCE.md).

@@ -179,4 +179,3 @@ describe('boss ladder', () => {
     expect(ride(true)).toBeLessThan(ride(false) - 0.2);
   });
 });
-

@@ -28,7 +28,6 @@ const level: TdLevel | undefined = q.get('gen') ? generateLevel(Number(q.get('ge
     hiveMouth: { x: 80 - LEVEL_0.hiveMouth.x, y: LEVEL_0.hiveMouth.y },
   } : {}),
 } : undefined;
-// Forward Base caps the start at bestWave - 2: wave 4 is the first boss in the five-wave set.
 // ?select=<n>: open on the ride select with the first n campaign levels cleared (level-select review)
 const cleared = q.get('select') == null ? null : Number(q.get('select'));
 const profile = cleared == null ? testProfile() : testProfile({ gameData: { towerdefense: { v: 4, runs: 3, campaign: Object.fromEntries(CAMPAIGN.slice(0, cleared).map((c, i) => [c.id, (i % 3) + 1])) } } });
@@ -56,7 +55,6 @@ window.addEventListener(HUD_LAYOUT_EVENT, resize);
 await r.ready?.();
 await r.prepare?.(session.sim.snapshot());
 paint();
-const L0 = () => layout(innerWidth, innerHeight, insets()).field;
 let raf = 0;
 if (q.get('manual') !== '1') {
   let last = performance.now();
@@ -76,11 +74,11 @@ window.__td = {
   },
   drawnField: () => (r as unknown as { L: ReturnType<typeof layout> }).L.field,
   // the 3D battlefield: built for the level being played, and its draw stats
-  world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> } | null; worldBuilt: unknown; geo: { level: unknown } }; return x.world ? { built: !!x.worldBuilt, ...x.world.info() } : null; },
+  world3d: () => { const x = r as unknown as { world: { info(): Record<string, unknown> }; worldBuilt: unknown }; return { built: !!x.worldBuilt, ...x.world.info() }; },
   /** a game point on screen (css px), through the 3D camera when the battlefield is 3D */
-  project: (x: number, y: number, h = 0) => { const w = (r as unknown as { world: { project(x: number, y: number, h?: number): { x: number; y: number } } | null }).world; return w ? w.project(x, y, h) : toScreen(L0(), { x, y }); },
+  project: (x: number, y: number, h = 0) => { const w = (r as unknown as { world: { project(x: number, y: number, h?: number): { x: number; y: number } } }).world; return w.project(x, y, h); },
   tune: (key: string, v: number) => session.tuning.set(key, v),
-  scorches: () => (r as unknown as { world: { scorchesOnScreen(): Array<{ x: number; y: number; heat: number }> } | null }).world?.scorchesOnScreen() ?? [],
+  scorches: () => (r as unknown as { world: { scorchesOnScreen(): Array<{ x: number; y: number; heat: number }> } }).world.scorchesOnScreen(),
   legend: (on: boolean) => { legendOn = on; renderHud(); },
   power: (p: Partial<TdSnapshot> | null) => { power = p; paint(); },
   events: () => session.finish().events,

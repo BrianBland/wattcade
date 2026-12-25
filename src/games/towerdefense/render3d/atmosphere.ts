@@ -1,6 +1,7 @@
 // Lightweight single-draw-call biome ambient particle layer (embers, spores, fireflies, sparks, canyon dust).
 // One InstancedMesh of soft camera-facing billboards with zero per-frame allocations; respects reducedMotion.
 import * as THREE from './three';
+import { softDot } from '../../kit/canvasTexture';
 import type { ZoneId } from './zones';
 import { rng } from './util';
 
@@ -30,19 +31,7 @@ export const ATMO_STYLES: Record<ZoneId, AtmoStyle> = {
 };
 
 let glowTex: THREE.CanvasTexture | null = null;
-function moteTex(): THREE.CanvasTexture | null {
-  if (glowTex || typeof document === 'undefined') return glowTex;
-  const c = document.createElement('canvas'); c.width = c.height = 32;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  gr.addColorStop(0, 'rgba(255,255,255,1)');
-  gr.addColorStop(0.32, 'rgba(255,255,255,0.72)');
-  gr.addColorStop(0.7, 'rgba(255,255,255,0.18)');
-  gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
-  return (glowTex = new THREE.CanvasTexture(c));
-}
+const moteTex = () => glowTex ??= softDot([[0, '#fff'], [0.32, 'rgba(255,255,255,0.72)'], [0.7, 'rgba(255,255,255,0.18)'], [1, 'rgba(255,255,255,0)']], 32);
 
 interface Mote { x0: number; y0: number; z0: number; size: number; phase: number; speed: number; }
 

@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { V, clamp, fbm, hex, mix, paint, rng, smooth, type RGB } from './util';
 
 /** kinetic = gatling rounds, lightning = tesla, fire = burning (flamethrower, ground fire), blast = mortar shell,
- *  fireball = a lobbed fireball's impact, laser = heavy prism beam, rail = railgun slug (punches holes, see td-3d-rail) */
+ *  fireball = a lobbed fireball's impact, laser = heavy prism beam, rail = railgun slug (punches holes, see rail.ts) */
 export type Weapon = 'kinetic' | 'lightning' | 'fire' | 'blast' | 'fireball' | 'laser' | 'rail';
 /** how a kill takes the body apart: intact (cooked or electrocuted whole), chip (a piece or two shot off), dramatic (torn apart) */
 export function gibStyle(kind: Weapon): 'intact' | 'chip' | 'dramatic' {

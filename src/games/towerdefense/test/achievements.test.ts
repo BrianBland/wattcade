@@ -1,14 +1,16 @@
 import { expect, it } from 'vitest';
 import type { GameEvent, SessionRecord } from '../../../contracts';
+import { testRecord, testSamples } from '../../../core/testProfile';
 import { testProfile } from '../../../core';
 import { awardSession, defaultProfile } from '../../../progression';
 import { achievements } from '../achievements';
 
 type Ev = { t: number } & GameEvent;
 const profile = testProfile();
+const ride = (over: Partial<SessionRecord>) => testRecord({ gameId: 'towerdefense', ...over });
 const check = (id: string, record: Partial<SessionRecord>) => {
   const a = achievements.find((x) => x.id === id)!;
-  const full = { gameId: 'towerdefense', events: [], gameSummary: {}, durationS: 0, samples: Array.from({ length: record.durationS ?? 0 }, (_, t) => ({ t, power: 130, cadence: 90 })), ...record } as unknown as SessionRecord;
+  const full = ride({ durationS: 0, samples: testSamples(record.durationS ?? 0, 130, 90), ...record });
   return a.check ? a.check(profile, full, []) : false;
 };
 const burst = (ordinal: number): Ev => ({ t: 0, type: 'burst', data: { ordinal, chain: 1 } });
@@ -25,10 +27,10 @@ it('the call achievements are retired; their successors read weapon switches, ti
   for (const id of ['td_surges', 'td_spin', 'td_on_call', 'td_iron_lungs']) expect(achievements.some((a) => a.id === id)).toBe(false);
   const switches = achievements.find((a) => a.id === 'td_quick_change')!;
   expect(switches.goal).toBe(200);
-  expect(switches.count!.of({ gameId: 'towerdefense', events: [], gameSummary: { weaponSwitches: 12 } } as unknown as SessionRecord, profile)).toBe(12);
+  expect(switches.count!.of(ride({ gameSummary: { weaponSwitches: 12 } }), profile)).toBe(12);
   expect(check('td_top_gear', { events: [{ t: 0, type: 'bossKilled', data: { topGear: false } }] })).toBe(false);
   expect(check('td_top_gear', { events: [{ t: 0, type: 'bossKilled', data: { topGear: true } }] })).toBe(true);
-  expect(achievements.find((a) => a.id === 'td_redline')!.count!.of({ gameId: 'towerdefense', events: [], gameSummary: { highTierSeconds: 600 } } as unknown as SessionRecord, profile)).toBe(10);
+  expect(achievements.find((a) => a.id === 'td_redline')!.count!.of(ride({ gameSummary: { highTierSeconds: 600 } }), profile)).toBe(10);
   const cleared: Ev = { t: 0, type: 'levelCleared', data: { stars: 2, chain: 1, intensity: 'steady' } };
   expect(check('td_long_haul', { durationS: 1800, events: [cleared] })).toBe(true);
   expect(check('td_long_haul', { durationS: 1799, events: [cleared] })).toBe(false);
@@ -56,7 +58,7 @@ it('Exposed! counts each defeated, exposed-sprinted boss once, not mere sprint e
 it('Triple Rail counts Railgun pulses that hit 3 or more', () => {
   const a = achievements.find(a => a.id === 'triple_rail')!;
   expect(a.goal).toBe(25);
-  expect(a.count!.of({ gameId: 'towerdefense', events: [1,2,3,5].map(hits => ({ t: 0, type: 'railFired', data: { charges: 1, hits } })) } as unknown as SessionRecord, profile)).toBe(2);
+  expect(a.count!.of(ride({ events: [1,2,3,5].map(hits => ({ t: 0, type: 'railFired', data: { charges: 1, hits } })) }), profile)).toBe(2);
 });
 
 it('a zone-2 half hour unlocks at most one Dynamo Defense achievement', () => {
@@ -86,5 +88,5 @@ it('real boss victories record exposed sprints per boss, without awarding five v
   expect(bosses.length).toBeGreaterThan(0);
   expect(bosses.every(e => typeof e.data?.exposedSprinted === 'boolean')).toBe(true);
   expect(bosses.some(e => e.data?.exposedSprinted === true)).toBe(true);
-  expect(achievements.find(a => a.id === 'td_exposed')!.count!.of({ gameId: 'towerdefense', events: r.events } as unknown as SessionRecord, profile)).toBeLessThan(5);
+  expect(achievements.find(a => a.id === 'td_exposed')!.count!.of(ride({ events: r.events }), profile)).toBeLessThan(5);
 }, 30_000);

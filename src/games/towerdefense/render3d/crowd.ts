@@ -4,6 +4,7 @@
 // The sim decides where each one is: an alien walks a Track (its lane or Glider flight, sampled from the level's
 // geometry) and the renderer drives its arc position from the enemy's distance along it, so feet plant where the
 // sim's body moves.
+import { softDot } from '../../kit/canvasTexture';
 import { finish, type Work } from '../../kit/sliced';
 import * as THREE from 'three';
 import { mergeStaticKind } from './merge';
@@ -69,10 +70,7 @@ export class Crowd {
   }
   buildMs = 0;
   constructor(private scene: THREE.Scene, private terrain: (x: number, z: number) => number) {
-    const POOL = new THREE.CanvasTexture((() => {
-      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
-    })());
+    const POOL = softDot([[0, '#fff'], [0.4, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]);
     this.poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: POOL, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 160);
     this.poolMesh.frustumCulled = false; this.poolMesh.castShadow = this.poolMesh.receiveShadow = false; this.poolMesh.renderOrder = 1; this.poolMesh.count = 0; scene.add(this.poolMesh);
     // ~20,000 nodes only feed the skins (their meshes sit on a hidden layer): hide them from three's scene walks

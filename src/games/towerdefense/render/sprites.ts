@@ -1,17 +1,10 @@
 // Procedural sprites for Dynamo Defense. All sizes are in field units scaled by `k` (px per unit).
+import { rgba } from '../../../core/color';
 import type { Element, TowerKind, Weapon } from '../sim/defs';
 
 export const COL: Record<Element | 'gold', string> = { blue: '#4aa8ff', red: '#f0602e', purple: '#d83c9e', gold: '#ffd24a' };
 export const LIGHT: Record<Element | 'gold', string> = { blue: '#bfe0ff', red: '#ffc8b0', purple: '#ffc4e6', gold: '#fff2b0' };
 export const WEAPON_COLOR: Record<Weapon, string> = { gatling: COL.blue, flame: COL.red, rail: COL.purple };
-
-/** `#rgb` / `#rrggbb` -> `rgba(...)` with alpha `a` (anything else is returned unchanged). */
-function rgba(color: string, a: number): string {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (!m) return color;
-  const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
-  return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`;
-}
 
 const glowCache = new Map<string, HTMLCanvasElement>();
 /** Soft radial glow sprite (cached per colour). Draw with drawImage scaled to 2r. */

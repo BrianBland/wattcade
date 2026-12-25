@@ -3,7 +3,7 @@
 This pass checks the continuous-combat redesign: tiers I–V on a game-owned gearbox, manual weapons, a continuous
 stream with peaks and troughs, and bosses as 2–3 minute peaks that break through if they outlast `bossPeakMaxS`.
 No tunables changed in this pass; the numbers below are the phase 1–4 defaults. The previous report (2026-10-17,
-wave model, calls and combat actions) is in git history with [balance-2026-10-17.csv](balance-2026-10-17.csv).
+wave model, calls and combat actions) is in git history with [balance-2026-10-17.csv](https://raw.githubusercontent.com/BrianBland/wattcade/111c699e/docs/towerdefense/balance-2026-10-17.csv).
 
 ## Method
 

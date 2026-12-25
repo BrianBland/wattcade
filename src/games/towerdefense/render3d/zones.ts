@@ -1,4 +1,4 @@
-// Environment kits for the 3D maps, one per campaign zone (TdLevel.style): each zone's ground colours and pattern (td-3d.ts paints them) and the props scattered over
+// Environment kits for the 3D maps, one per campaign zone (TdLevel.style): each zone's ground colours and pattern (terrain.ts paints them) and the props scattered over
 // it, built in code.
 //   outpost: dark cracked rock, a dirt road, scrap and cogs (the first kit)
 //   scrapyard: riveted steel plates and grates, a grey grit road, scrap heaps, cable drums, gears, pipe bundles, a generator
@@ -138,7 +138,7 @@ function skull(p: THREE.Object3D, M: NonNullable<typeof MATS>, horns: boolean, s
 }
 
 /**
- * One cluster of the zone's props around (x, z). Outpost and the scrapyard's scrap heaps come from td-3d.ts's own
+ * One cluster of the zone's props around (x, z). Outpost and the scrapyard's scrap heaps come from terrain.ts's own
  * scrap(); this builds everything else.
  */
 export function zoneProps(zone: Zone, parent: THREE.Object3D, x: number, z: number, R: () => number, ground: (x: number, z: number) => number) {

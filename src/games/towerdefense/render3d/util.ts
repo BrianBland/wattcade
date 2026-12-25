@@ -1,21 +1,13 @@
 // Shared 3D helpers: deterministic noise and canvas-painted textures.
 import * as THREE from 'three';
+import { hash3 as h2, valueNoise } from '../../../core/noise';
 
 export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export { makeRng as rng } from '../../../core/rng';
-export function h2(x: number, y: number, s: number) {
-  let h = (Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(s | 0, 0x9e3779b1)) | 0;
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-export function vnoise(x: number, y: number, s = 0) {
-  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
+export { h2 };
+export const vnoise = (x: number, y: number, s = 0) => valueNoise(h2, x, y, s);
 export function fbm(x: number, y: number, s = 0, oct = 4) {
   let a = 0.5, f = 1, sum = 0, n = 0;
   for (let i = 0; i < oct; i++) { sum += a * vnoise(x * f, y * f, s + i * 17); n += a; a *= 0.5; f *= 2.03; }

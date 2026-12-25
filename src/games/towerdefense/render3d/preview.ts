@@ -2,6 +2,7 @@
 // Campaign stills ship as WebP. Generated maps use the same shot in a menu worker.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { disposeTree } from '../../kit/dispose';
 import { levelGeometry, type TdLevel } from '../sim/level';
 import { applyPose, Director } from './camera';
 import { setInset, toWorld, useLevel } from './env';
@@ -50,14 +51,7 @@ export function drawPreview(renderer: THREE.WebGLRenderer, level: TdLevel, outpo
   try {
     renderer.render(scene, camera);
   } finally {
-    scene.traverse(o => {
-      const mesh = o as THREE.Mesh;
-      mesh.geometry?.dispose();
-      if (mesh.material) for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
-        mat.dispose();
-      }
-    });
+    disposeTree(scene);
     sun.shadow.dispose(); env.dispose();
   }
 }

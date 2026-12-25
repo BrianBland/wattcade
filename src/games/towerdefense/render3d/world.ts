@@ -8,10 +8,8 @@ import workerUrl from './ground.worker?worker&url';
 import { openWorker } from '../render/worker';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { BikeState } from '../../../contracts';
 import { LEVEL_RANGE, TOWERS } from '../sim/defs';
 import { levelGeometry, type TdGeometry, type TdLevel } from '../sim/level';
@@ -28,6 +26,7 @@ import { zoneOf, type ZoneLighting } from './zones';
 import { BiomeAtmosphere } from './atmosphere';
 import { buildCables, type Cables } from './cables';
 import { hookShadowOnly, SHADOW_ONLY } from './shadow';
+import { fitShadow, glowComposer, syncGpu } from './post';
 import { mergeStatic, mergeStaticKind } from './merge';
 import { Crowd, type Member } from './crowd';
 import { START, Track, speciesOf } from './track';
@@ -116,7 +115,7 @@ export class World3D {
   /** the level as the director sees it */
   private stage: Stage | null = null;
   private realT = 0;
-  private shadowKey = ''; private shadowTick = 0;
+  private shadowTick = 0;
   private head: Head = 'gatling';
   private railHold: { until: number; target: THREE.Vector3 } | null = null;
   private _v = new THREE.Vector3(); private _cam = new THREE.PerspectiveCamera();
@@ -150,26 +149,7 @@ export class World3D {
     this.telegraphs = new Telegraphs(scene);
     this.scorches = new Scorches(scene);
     this.lob.munitionScale = 2.4; // seen from the game's camera, the test page's shells and bombs read as specks
-    // bloom: only HDR-bright pixels spill light; the glow is added in the output pass (see dev/td-3d.ts for why)
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(800, 600, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(scene, this.camera));
-    const bloom = this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 1, 0.35, 1);
-    {
-      const hp = (bloom as unknown as { materialHighPassFilter: THREE.ShaderMaterial }).materialHighPassFilter;
-      hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);');
-      const ss = bloom.setSize.bind(bloom); bloom.setSize = (w: number, h: number) => ss(w / 2, h / 2);
-    }
-    const output = new OutputPass();
-    {
-      const bp = bloom as unknown as { renderTargetsHorizontal: THREE.WebGLRenderTarget[]; blendMaterial: THREE.ShaderMaterial; _fsQuad: { material: THREE.Material; render(r: THREE.WebGLRenderer): void } };
-      const quad = bp._fsQuad, draw = quad.render.bind(quad);
-      quad.render = (rr) => { if (quad.material !== bp.blendMaterial) draw(rr); };
-      output.uniforms.tBloom = { value: bp.renderTargetsHorizontal[0].texture };
-      output.material.fragmentShader = output.material.fragmentShader
-        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse;\nuniform sampler2D tBloom;')
-        .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tgl_FragColor.rgb += texture2D( tBloom, vUv ).rgb;');
-    }
-    this.composer.addPass(bloom); this.composer.addPass(output);
+    ({ composer: this.composer, bloom: this.bloom } = glowComposer(r, scene, this.camera));
     // the frame waits for the GPU to finish the shadow map before it sends the view (iPhone: 16 -> 8.6 ms shadow frames)
     const sm = r.shadowMap, base = sm.render.bind(sm), gl = r.getContext();
     sm.render = (lights, sc, cam) => { const on = sm.enabled && (sm.autoUpdate || sm.needsUpdate); base(lights, sc, cam); if (on) syncGpu(gl as WebGL2RenderingContext); };
@@ -298,14 +278,13 @@ export class World3D {
     this.scene.environmentIntensity = L.envInt;
     this.renderer.toneMappingExposure = L.exposure;
     this.bloom.strength = L.bloomStrength; this.bloom.threshold = L.bloomThreshold;
-    this.shadowKey = '';
   }
 
   private overviewDrawn = false;
   overview() {
     if (this.overviewDrawn || !this.terrain || !this.outpost) return;
     this.aim(0); this.atmosphere?.update(0, this.camera, true); this.scene.updateMatrixWorld(true);
-    this.crowd?.sync(); this.fitShadow(); this.renderer.shadowMap.needsUpdate = true;
+    this.crowd?.sync(); fitShadow(this.sun, this.camera, 2048); this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
     this.overviewDrawn = true;
   }
@@ -444,7 +423,7 @@ export class World3D {
     this.scene.updateMatrixWorld();
     this.scorches.update(t, (o) => isPosed(o as Member));
     this.crowd.sync();
-    this.fitShadow(); this.shadowTick++;
+    fitShadow(this.sun, this.camera, 2048); this.shadowTick++;
     // walkers move well under a shadow texel a frame: the shadow map redraws every other frame
     this.renderer.shadowMap.needsUpdate = (this.shadowTick & 1) === 0 || dt === 0;
     // impact frame: one frame drawn hot (a hit-stop then holds it)
@@ -750,30 +729,6 @@ export class World3D {
     for (const [k, b] of this.burns) if (!b.alive) this.burns.delete(k);
   }
 
-  /** the sun's shadow map covers what the view sees, snapped to its texels so it doesn't shimmer */
-  private fitShadow() {
-    const camera = this.camera, sun = this.sun;
-    const key = camera.projectionMatrix.elements.join() + camera.matrixWorld.elements.join();
-    if (key === this.shadowKey) return; this.shadowKey = key;
-    const lm = new THREE.Matrix4().lookAt(sun.position, sun.target.position, V(0, 1, 0)).setPosition(sun.position).invert();
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    const dir = sun.position.clone().sub(sun.target.position).normalize(), CASTER_H = 2.2, lp = new THREE.Vector3();
-    for (const nx of [-1, 1]) for (const ny of [-1, 1]) {
-      const a = V(nx, ny, -1).unproject(camera), b = V(nx, ny, 1).unproject(camera), d = b.clone().sub(a);
-      for (const y of [0, CASTER_H]) {
-        const k = Math.abs(d.y) < 1e-6 ? 0 : (y - a.y) / d.y, p = a.clone().addScaledVector(d, k);
-        for (const q of [p, p.clone().addScaledVector(dir, y > 0 ? CASTER_H / Math.max(0.2, dir.y) : 0)]) {
-          lp.copy(q).applyMatrix4(lm); x0 = Math.min(x0, lp.x); x1 = Math.max(x1, lp.x); y0 = Math.min(y0, lp.y); y1 = Math.max(y1, lp.y);
-        }
-      }
-    }
-    const DENS = 2048 / 22, ext = Math.max(x1 - x0, y1 - y0) + 0.5, size = Math.min(2048, 2 ** Math.ceil(Math.log2(Math.max(256, ext * DENS))));
-    const density = Math.min(DENS, size / ext), half = size / density / 2, texel = 1 / density;
-    const sx = Math.round((x0 + x1) / 2 / texel) * texel, sy = Math.round((y0 + y1) / 2 / texel) * texel, cam = sun.shadow.camera;
-    Object.assign(cam, { left: sx - half, right: sx + half, bottom: sy - half, top: sy + half, near: 1, far: 60 }); cam.updateProjectionMatrix();
-    if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-  }
-
   /** the rider shifted a tier: the turret clunks at once (the trainer eases into the new level over a second or two) */
   shiftTier(dir: number) { this.outpost?.shift(dir); }
   /** the railgun scorches on screen (css px) and their heat: for the dev page's captures */
@@ -799,19 +754,4 @@ function segDist(x: number, y: number, l: { x0: number; y0: number; x1: number; 
 }
 function disposeTree(o: THREE.Object3D) {
   o.traverse((c) => { const m = c as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
-}
-const syncTargets = new WeakMap<WebGL2RenderingContext, WebGLFramebuffer>(); const PX = new Uint8Array(4);
-/** wait for the GPU (a one-pixel read of a tiny target of its own, so the canvas isn't resolved) */
-function syncGpu(gl: WebGL2RenderingContext) {
-  const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-  let target = syncTargets.get(gl);
-  if (!target) {
-    const was = gl.getParameter(gl.TEXTURE_BINDING_2D), tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    target = gl.createFramebuffer()!; syncTargets.set(gl, target); gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    gl.bindTexture(gl.TEXTURE_2D, was);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, PX);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
 }

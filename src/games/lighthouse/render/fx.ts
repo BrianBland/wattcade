@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { softTexture } from './util';
 
-export interface BurstOpts {
+interface BurstOpts {
   n: number; color: number | number[]; speed: number; up?: number; gravity?: number; life?: number; spread?: number; drag?: number;
 }
 

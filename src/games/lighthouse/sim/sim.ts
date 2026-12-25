@@ -12,19 +12,17 @@ import {
 } from './extras';
 import { LhCoach, type BuildSuggestion } from './coach';
 
-export { BUILDING_TYPES, PLOT_COUNT, type BuildingType };
-export type ShipKind = 'smack' | 'schooner' | 'steamer' | VisitorKind;
-export { DECOR_IDS, type DecorId, type GiftId, type Season, type Weather };
-export type ShipState = 'sailing' | 'docked' | 'lost' | 'spilled';
+type ShipKind = 'smack' | 'schooner' | 'steamer' | VisitorKind;
+type ShipState = 'sailing' | 'docked' | 'lost' | 'spilled';
 export type ShipCheck = 'ok' | 'fog' | 'chop' | 'dark';
 export interface Ship { id: number; kind: ShipKind; name: string; progress: number; lane: number; state: ShipState; age: number; dock: number; rescued: boolean }
 export type StormPhase = 'calm' | 'warning' | 'storm';
 export type Mode = 'watch' | 'build';
 export type Tab = 'build' | 'decor';
-/** A build-menu row: a building type, "upgrade the building under the cursor", or "upgrade the lighthouse lens". */
+/** A build-menu row: a building type, "upgrade" or "demolish the building under the cursor", or "upgrade the lighthouse lens". */
 export type RowKey = BuildingType | 'upgrade' | 'lens' | 'demolish';
-export const ROWS: RowKey[] = ['upgrade', ...BUILDING_TYPES, 'lens', 'demolish'];
-export type LighthouseAction =
+const ROWS: RowKey[] = ['upgrade', ...BUILDING_TYPES, 'lens', 'demolish'];
+type LighthouseAction =
   | { type: 'mode'; mode: Mode } | { type: 'plot'; plot: number } | { type: 'select'; building: RowKey }
   | { type: 'build' } | { type: 'view' } | { type: 'log' } | { type: 'tab'; tab: Tab } | { type: 'decor'; decor: DecorId };
 
@@ -39,8 +37,8 @@ const LINGER: Record<Exclude<ShipState, 'sailing'>, number> = { docked: 25, lost
 /** Relative grow speed of the greenery around each building. */
 const GROW_RATE: Record<BuildingType, number> = { garden: 2, orchard: 1.5, cottage: 1, market: 0.8, pier: 0.8, mill: 0.7, shipyard: 0.6, lifeboat: 0.6, bell: 0.6, lamp2: 0.6 };
 const HOME_MULT = [1, 2.2, 3.6], MARKET_MULT = [1.25, 1.4, 1.6], PIER_TOL = [1, 1.5, 2], BELL_W = [1, 1.6], YARD_MULT = [1.3, 1.6];
-export const VIEW_COUNT = 3;
-export const LIGHTHOUSE_PLOT = -1;
+const VIEW_COUNT = 3;
+const LIGHTHOUSE_PLOT = -1;
 
 export interface SimOpts { seed?: number; autopilot?: boolean }
 interface Saved {
@@ -81,7 +79,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   const surgeMaxFtp = tn.num('profileSurgeMaxFtp', 1.6, 1, 3, 0.05, 'Power profile: surge target never above this (FTP fraction)');
   /** The shared power profile (all games); only changes between rides. */
   const curve = powerCurve(ctx.profile);
-  /** Personal surge target (FTP fraction), or null to judge on `surgeZone` as before. */
+  /** Personal surge target (FTP fraction), or null to judge on `surgeZone`. */
   const surgeFtp = (): number | null => !profileSurge() ? null
     : personalFtp(curve, ctx.profile.ftp, surgeS(), { share: surgeShare(), minFtp: surgeMinFtp(), maxFtp: Math.max(surgeMinFtp(), surgeMaxFtp()) });
   const surgeLabel = () => { const f = surgeFtp(); return f === null ? 'Lightning surge' : `Lightning surge ${Math.round(f * ctx.profile.ftp)} W+`; };
@@ -122,9 +120,9 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
 
   const raw = ctx.load<Saved>();
   const saved = raw && raw.v === 2 ? raw : undefined; // older saves are discarded
-  const buildings: Array<BuildingType | null> = Array.from({ length: PLOT_COUNT }, (_, i) => saved?.buildings?.[i] ?? null);
+  const buildings: Array<BuildingType | null> = Array.from({ length: PLOT_COUNT }, (_, i) => saved?.buildings[i] ?? null);
   const levels: number[] = buildings.map((b, i) => (b ? Math.min(maxLevel(b), Math.max(1, saved?.levels?.[i] ?? 1)) : 0));
-  const grow: number[] = Array.from({ length: PLOT_COUNT }, (_, i) => saved?.grow?.[i] ?? 0);
+  const grow: number[] = Array.from({ length: PLOT_COUNT }, (_, i) => saved?.grow[i] ?? 0);
   let coin = saved?.coin ?? 20;
   let timber = saved?.timber ?? 10;
   let meadow = saved?.meadow ?? 0;
@@ -147,8 +145,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
 
   let t = 0;
   let fog = 0.4, chop = 0.3, lamp = 0.5;
-  let zone = 1, rawZone = 1, zoneCand = 1, zoneCandS = 0, hrReachedZone = false;
-  let fb = { text: '', ok: true, at: -99 };
+  let zone = 1, zoneCand = 1, zoneCandS = 0, hrReachedZone = false;
   let satisfied = false, above = false, below = true;
   const ships: Ship[] = [];
   let nextShipId = 1;
@@ -163,7 +160,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let sel = 1, cursorPlot = 0, idleS = 0, view = 0, logOpen = false, tab: Tab = 'build', decorSel = 0;
   const pending: LighthouseAction[] = [];
   // the build nudge is a Coach cue (sim/coach.ts); the scan finds what the build menu would open on
-  let scanIn = 0, canAny = false, suggestion: BuildSuggestion | null = null, decorReady = false;
+  let scanIn = 0, suggestion: BuildSuggestion | null = null, decorReady = false;
   const coach = new LhCoach();
 
   // cues / toasts for the renderer
@@ -188,9 +185,9 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let wind: { until: number; held: number } | null = null, windIn = 150;
 
   const stat = {
-    minutesInZoneS: 0, shipsDocked: 0, shipsLost: 0, shipsSpilled: 0, shipsRescued: 0, buildingsBuilt: 0, upgrades: 0,
-    stormsWeathered: 0, stormsFailed: 0, coinEarned: 0, bestStreakS: 0, districtsOpened: 0, whales: 0,
-    festivals: 0, visitors: 0, decorBought: 0,
+    minutesInZoneS: 0, shipsDocked: 0, shipsLost: 0, shipsRescued: 0, buildingsBuilt: 0, upgrades: 0,
+    stormsWeathered: 0, stormsFailed: 0, coinEarned: 0, bestStreakS: 0, whales: 0,
+    festivals: 0, visitors: 0,
   };
 
   ctx.resistance.useVirtualGears(true);
@@ -202,7 +199,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   const freeBeach = () => PLOTS.reduce((n, p, i) => n + (p.shore && buildings[i] === null ? 1 : 0), 0);
   const beachOk = (k: BuildingType, plot: number) => BUILDINGS[k].shore ? PLOTS[plot].shore : !PLOTS[plot].shore || freeBeach() > shoreNeed();
   const plotsOf = (b: BuildingType) => buildings.map((x, i) => (x === b ? i : -1)).filter((i) => i >= 0);
-  const levelSum = (b: BuildingType, w: number[]) => plotsOf(b).reduce((s, i) => s + (w[levels[i] - 1] ?? w[w.length - 1]), 0);
+  const levelSum = (b: BuildingType, w: number[]) => plotsOf(b).reduce((s, i) => s + w[levels[i] - 1], 0);
   const built = () => buildings.filter((b) => b).length;
   const progress = () => ({ buildings: built(), ships: totals.shipsDockedTotal, storms: totals.stormsWeatheredTotal });
   const openSet = () => new Set(DISTRICTS.filter((d) => districtOpen(d, progress())).map((d) => d.id));
@@ -213,7 +210,6 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   const coinMult = () => { const m = plotsOf('market')[0]; return m === undefined ? 1 : marketMul() * MARKET_MULT[levels[m] - 1] / MARKET_MULT[0]; };
   const yard = () => { const y = plotsOf('shipyard')[0]; return y === undefined ? 0 : levels[y]; };
   const earn = (c: number) => { const v = c * coinMult(); coin += v; stat.coinEarned += v; return v; };
-  const rowName = (k: RowKey) => (k === 'upgrade' ? 'Upgrade' : k === 'lens' ? 'Lighthouse lens' : k === 'demolish' ? 'Demolish' : BUILDINGS[k].names[0]);
 
   function persist() {
     ctx.save({
@@ -299,12 +295,10 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   }
 
   function build(b: BuildingType, plot: number): boolean {
-    const why = whyNot(b, plot);
-    if (why) { fb = { text: `Can't build ${BUILDINGS[b].names[0]}: ${why}`, ok: false, at: t }; cue('deny'); return false; }
+    if (whyNot(b, plot)) { cue('deny'); return false; }
     coin -= BUILDINGS[b].cost.coin; timber -= BUILDINGS[b].cost.timber;
     buildings[plot] = b; levels[plot] = 1; grow[plot] = 0;
     stat.buildingsBuilt++;
-    fb = { text: `Built a ${BUILDINGS[b].names[0]}`, ok: true, at: t };
     toast(`${BUILDINGS[b].names[0]} built!`, '#9cf59c');
     cue('build');
     scanIn = 0;
@@ -314,8 +308,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     return true;
   }
   function upgrade(plot: number): boolean {
-    const why = whyNot('upgrade', plot);
-    if (why) { fb = { text: `Can't upgrade: ${why}`, ok: false, at: t }; cue('deny'); return false; }
+    if (whyNot('upgrade', plot)) { cue('deny'); return false; }
     const b = buildings[plot]!, c = upgradeCost(b, levels[plot]);
     coin -= c.coin; timber -= c.timber; levels[plot]++;
     stat.upgrades++;
@@ -326,8 +319,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     return true;
   }
   function upgradeLens(): boolean {
-    const why = whyNot('lens', LIGHTHOUSE_PLOT);
-    if (why) { fb = { text: `Can't upgrade the lens: ${why}`, ok: false, at: t }; cue('deny'); return false; }
+    if (whyNot('lens', LIGHTHOUSE_PLOT)) { cue('deny'); return false; }
     coin -= LENS[lens].cost.coin; timber -= LENS[lens].cost.timber; lens++;
     stat.upgrades++;
     toast(`The lighthouse now has a ${LENS[lens - 1].name}!`, '#ffe9a0');
@@ -343,10 +335,8 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     return coin < c ? `need ${Math.ceil(c - coin)} more coin` : null;
   }
   function buyDecor(d: DecorId): boolean {
-    const why = whyNotDecor(d);
-    if (why) { fb = { text: `Can't add ${DECOR[d].names[Math.min(decor[d], decorMax(d) - 1)]}: ${why}`, ok: false, at: t }; cue('deny'); return false; }
+    if (whyNotDecor(d)) { cue('deny'); return false; }
     coin -= DECOR[d].costs[decor[d]]; decor[d]++;
-    stat.decorBought++;
     toast(`${DECOR[d].icon} ${DECOR[d].names[decor[d] - 1]} added!`, '#ffb3e6');
     cue('build');
     ctx.emit({ type: 'decorated', data: { decor: d, level: decor[d] } });
@@ -360,12 +350,10 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   let armed: { plot: number; at: number } | null = null;
   const confirming = () => armed !== null && ROWS[sel] === 'demolish' && armed.plot === cursorPlot && t - armed.at < 8;
   function demolish(plot: number): boolean {
-    const why = whyNot('demolish', plot);
-    if (why) { fb = { text: `Can't demolish: ${why}`, ok: false, at: t }; cue('deny'); return false; }
+    if (whyNot('demolish', plot)) { cue('deny'); return false; }
     const b = buildings[plot]!, r = refundOf(plot);
     if (!(armed && armed.plot === plot && t - armed.at < 8)) {
       armed = { plot, at: t };
-      fb = { text: `Press A again to demolish this ${BUILDINGS[b].names[levels[plot] - 1]} (refund ${r.coin} coin, ${r.timber} timber)`, ok: false, at: t };
       cue('deny');
       return false;
     }
@@ -386,7 +374,6 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
   function checkDistricts() {
     const now = openSet();
     for (const d of DISTRICTS) if (now.has(d.id) && !open.has(d.id)) {
-      stat.districtsOpened++;
       toast(`New land: ${d.name} is open for building!`, '#8fd3ff');
       cue('unlock');
       ctx.emit({ type: 'districtUnlocked', data: { district: d.id } });
@@ -499,8 +486,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     if (scanIn > 0) return;
     scanIn = 1; // the affordability scan is the expensive part; once a second is plenty
     const can = affordable();
-    canAny = can.length > 0;
-    const k = can.includes(ROWS[sel]) && ROWS[sel] !== 'demolish' ? ROWS[sel] : can.find((x) => x !== 'upgrade' && x !== 'lens') ?? can[0];
+    const k = can.includes(ROWS[sel]) ? ROWS[sel] : can.find((x) => x !== 'upgrade' && x !== 'lens') ?? can[0];
     if (!k) suggestion = null;
     else {
       const plot = suggestPlot(k), b = plot >= 0 ? buildings[plot] : null;
@@ -743,7 +729,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
     }
     if (s.kind in VISITORS) toast(`${VISITORS[s.kind as VisitorKind].title[0].toUpperCase()}${VISITORS[s.kind as VisitorKind].title.slice(1)} turned back - they'll try again another day`, '#c9d3dc');
     if (c === 'chop') {
-      s.state = 'spilled'; stat.shipsLost++; stat.shipsSpilled++;
+      s.state = 'spilled'; stat.shipsLost++;
       ctx.emit({ type: 'shipLost', data: { reason: 'chop' } });
       toast(`${s.name} spilled her cargo in rough seas`, '#ff9b7b');
       cue('splash');
@@ -772,7 +758,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       if (!stormy && bike.effortZone >= zoneTarget()) hrReachedZone = true;
       // Opening HR warm-up grace: steady power-Z2 pedaling warms the lamp while resting HR catches up.
       const warmingUp = !stormy && !hrReachedZone && t < warmupGraceS() && bike.powerZone === zoneTarget() && bike.effortZone < zoneTarget();
-      rawZone = stormy ? Math.min(5, bike.powerZone) : warmingUp ? zoneTarget() : bike.effortZone;
+      const rawZone = stormy ? Math.min(5, bike.powerZone) : warmingUp ? zoneTarget() : bike.effortZone;
       if (rawZone === zone) { zoneCand = zone; zoneCandS = 0; }
       else {
         if (rawZone !== zoneCand) { zoneCand = rawZone; zoneCandS = 0; }
@@ -784,15 +770,8 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
 
       // requirement
       const need = phase === 'storm' ? stormZone() : zoneTarget();
-      if (phase === 'storm') {
-        satisfied = zone >= need;
-        above = false; below = !satisfied;
-      } else if (phase === 'warning') {
-        satisfied = zone >= zoneTarget(); above = false; below = !satisfied;
-      } else {
-        satisfied = zone === zoneTarget();
-        above = zone > zoneTarget(); below = zone < zoneTarget();
-      }
+      satisfied = phase === 'calm' ? zone === need : zone >= need;
+      above = phase === 'calm' && zone > need; below = zone < need;
       if (satisfied || zone === zoneTarget()) stat.minutesInZoneS += dt;
 
       // Steady Light streak
@@ -899,7 +878,7 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
       const sf = surgeFtp();
       const surgeNeed = Math.max(0.1, surgeS() * surgeHoldFrac());
       return {
-        t, fog, chop: effChop(), baseChop: chop, lamp, zone, rawZone,
+        t, fog, chop: effChop(), lamp, zone,
         requirement: phase === 'storm' ? stormZone() : zoneTarget(),
         inZone: satisfied, above, below,
         limits: { fog: dockFog() + tol + lensFog(), chop: dockChop() + tol, lamp: dockLamp() },
@@ -915,12 +894,12 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
         buildings: buildings.slice(), levels: levels.slice(), grow: grow.slice(), meadow, lens,
         districts: DISTRICTS.map((d) => ({ id: d.id, name: d.name, open: open.has(d.id) })),
         nextDistrict: nextDistrict(),
-        streak: { s: streakS, mult: streakMult(), nextS: streakMult() >= streakMax() ? 0 : streakStepS() - (streakS % streakStepS()), off: streakOffS },
-        rescue: { ...rescue, age: t - rescue.at, readyInS: plotsOf('lifeboat').length ? Math.max(0, rescueReady - t) : -1 },
+        streak: { s: streakS, mult: streakMult(), nextS: streakMult() >= streakMax() ? 0 : streakStepS() - (streakS % streakStepS()) },
+        rescue: { ...rescue, age: t - rescue.at },
         mode, view, logOpen, tab,
         season, ride: rides + 1,
         weather: { kind: weather, prev: prevWeather, age: t - weatherAt },
-        festival: festival ? { n: festival.n, name: festival.name, age: t - festival.at, left: festival.until - t } : null,
+        festival: festival ? { name: festival.name, left: festival.until - t } : null,
         festivalsHeld, nextFestival: festivalsHeld < FESTIVALS.length ? { name: FESTIVALS[festivalsHeld].name, at: FESTIVALS[festivalsHeld].at } : null,
         decor: { ...decor }, gifts: gifts.slice(),
         decorOptions: DECOR_IDS.map((d, i) => {
@@ -929,11 +908,10 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
             effect: DECOR[d].effects[Math.min(lv, max - 1)], owned: lv, max, selected: i === decorSel, reason: whyNotDecor(d) };
         }),
         cursor: { plot: cursorPlot, row: k, building: k === 'upgrade' || k === 'demolish' ? cb : k === 'lens' ? null : k, confirming: confirming(), level: cursorPlot >= 0 ? levels[cursorPlot] : lens, canBuild: whyNot(k, cursorPlot) === null, links: pv.links, bonus: pv.text },
-        canBuildAny: canAny,
         coachPlot: suggestion?.plot ?? null,
         options: ROWS.map((r, i) => {
           const plot = r === 'lens' ? LIGHTHOUSE_PLOT : cursorPlot;
-          let label = rowName(r), effect: string, owned = 0, max = 0;
+          let label: string, effect: string, owned = 0, max = 0;
           if (r === 'upgrade') {
             const lv = cb ? levels[cursorPlot] : 0;
             label = cb ? (lv < maxLevel(cb) ? `${BUILDINGS[cb].names[lv - 1]} → ${BUILDINGS[cb].names[lv]}` : `${BUILDINGS[cb].names[lv - 1]} (max)`) : 'Upgrade a building';
@@ -943,14 +921,12 @@ export function createLighthouseSim(ctx: GameContext, opts?: SimOpts): GameSim {
             const rf = refundOf(cursorPlot);
             label = cb ? `Demolish ${BUILDINGS[cb].names[levels[cursorPlot] - 1]}` : 'Demolish';
             effect = cb ? `Refunds ${rf.coin} coin and ${rf.timber} timber (${Math.round(refundFrac() * 100)}%). Press A twice` : 'Pick a building to remove';
-            owned = 0; max = 0;
           } else if (r === 'lens') {
             label = lens < LENS.length ? `Lens: ${LENS[lens].name}` : `Lens: ${LENS[lens - 1].name} (max)`;
             effect = LENS_EFFECT; owned = lens; max = LENS.length;
-          } else { effect = BUILDINGS[r].effects[0]; owned = count(r); max = BUILDINGS[r].max; }
+          } else { label = BUILDINGS[r].names[0]; effect = BUILDINGS[r].effects[0]; owned = count(r); max = BUILDINGS[r].max; }
           return { type: r, icon: r === 'upgrade' ? '⬆️' : r === 'lens' ? '💡' : r === 'demolish' ? '🧨' : BUILDINGS[r].icon, label, cost: costOf(r, plot), refund: r === 'demolish' && cb ? refundOf(cursorPlot) : null, effect, owned, max, selected: i === sel, reason: whyNot(r, plot) };
         }),
-        feedback: { ...fb, age: t - fb.at },
         toasts: toasts.map((x) => ({ ...x, age: t - x.t })),
         cues: cues.slice(),
         coin, timber,

@@ -6,9 +6,10 @@ import type { SfxName } from '../../../audio/sfx';
 import { playIsland as play } from './audio';
 import { BRIDGE, HARBOUR, islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, MOORING, PIER_LEN, PLOTS, PLOT_COUNT, plotHeight } from '../sim/layout';
 import { NEAR } from '../sim/town';
+import { VISITORS } from '../sim/extras';
 import { LAMP, WIN, makeBuilding, makeShip, plotYaw, SHORE_KINDS, type BuildingModel, type ShipModel } from './buildings';
 import { Hud } from './hud';
-import { Life } from './life';
+import { HUBS, Life } from './life';
 import { createSea, waveHeight, type Sea } from './sea';
 import { Sky } from './sky';
 import type { ShipView, Snap } from './snap';
@@ -18,7 +19,6 @@ import { fogDensityForCamera } from './fog';
 import { Wildlife, type WildFrame } from './wildlife';
 import { Keeper } from './keeper';
 import { Decor } from './decor';
-import { HUBS } from './life';
 import { IslandMusic } from './music';
 import { IslandAmbience } from './ambience';
 import { addToAlbum, loadAlbum, popSchedule, postcardLines, snapshot } from './postcard';
@@ -26,23 +26,14 @@ import { createLighthouse, createScenery, createTerrainWork, REEFS, type Lightho
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
-const VISIT: Record<string, true> = { circus: true, royal: true, research: true };
 const CUE_GAP: Partial<Record<SfxName, number>> = { select: 0.05, thunder: 0.8, bell: 2, chime: 1 };
 const BONUS_ROWS = new Set(['cottage', 'garden', 'orchard', 'market', 'pier', 'mill']);
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 
-function bezier(p: THREE.Vector3[], t: number, out: THREE.Vector3) {
-  const u = 1 - t;
-  out.set(0, 0, 0)
-    .addScaledVector(p[0], u * u * u).addScaledVector(p[1], 3 * u * u * t)
-    .addScaledVector(p[2], 3 * u * t * t).addScaledVector(p[3], t * t * t);
-  return out;
-}
-
 function* finishedWork(): Work { /* nothing to build */ }
 
-interface ShipObj { m: ShipModel; kind: string; crates?: THREE.Group; fx?: boolean; flashAt?: number }
+interface ShipObj { m: ShipModel; crates?: THREE.Group; fx?: boolean; flashAt?: number }
 
 export class LighthouseRenderer implements GameRenderer {
   private renderer?: THREE.WebGLRenderer;
@@ -57,7 +48,7 @@ export class LighthouseRenderer implements GameRenderer {
   private keeper = new Keeper(); private decor!: Decor; private music = new IslandMusic();
   private ambience = new IslandAmbience();
   /** Dusk lamp-lighting / dawn chorus, in sim seconds. */
-  private duskAt = -999; private dawnAt = -999; private prevNight = -1; private flared = true;
+  private duskAt = -999; private prevNight = -1; private flared = true;
   private lastDockAt = -999; private dockAt = { x: HARBOUR.x, z: HARBOUR.z }; private nextFireworks = 0;
   private timers = { baa: 20, puffin: 30, giggle: 15 };
   // end-of-ride recap: wall-clock driven (the sim has stopped); this ride's new buildings pop in, then the postcard
@@ -72,7 +63,7 @@ export class LighthouseRenderer implements GameRenderer {
   private cursor = new THREE.Group(); private ring!: THREE.Mesh; private ghost?: THREE.Object3D; private ghostKey = '';
   private ghostMat = new THREE.MeshLambertMaterial({ color: 0x66ff88, transparent: true, opacity: 0.45, depthWrite: false });
   private markers: THREE.Mesh[] = [];
-  private container?: HTMLElement; private ro?: ResizeObserver;
+  private ro?: ResizeObserver;
   private world: Work = finishedWork();
   private color = '#d64545';
   private send?: (a: unknown) => void;
@@ -85,7 +76,7 @@ export class LighthouseRenderer implements GameRenderer {
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets }) {
     this.insetB = ctx.insets?.bottom ?? 0;
-    this.container = container; this.color = ctx.profile.color; this.send = ctx.send;
+    this.color = ctx.profile.color; this.send = ctx.send;
     const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
@@ -242,7 +233,7 @@ export class LighthouseRenderer implements GameRenderer {
       if (g.scale.x < 1) { const sc = Math.min(1, g.scale.x + dt * 1.6); g.scale.set(sc, sc * (sc < 1 ? 0.6 + 0.4 * sc + Math.sin(sc * Math.PI) * 0.25 : 1), sc); }
       const lit = staged ? Math.max(0, Math.min(1, (since - 6 - Math.hypot(PLOTS[i].x - LIGHTHOUSE.x, PLOTS[i].z - LIGHTHOUSE.z) * 0.12) / 0.5)) : 1;
       for (const gl of m.model.glows) (gl.material as THREE.SpriteMaterial).opacity = Math.min(1, night * 0.9 * lit + storm * 0.4);
-      for (const c of m.model.chimney ?? []) smoke.push(g.localToWorld(c.clone()));
+      for (const c of m.model.chimney) smoke.push(g.localToWorld(c.clone()));
       if (m.model.bell) { const a = s.bellAge; m.model.bell.rotation.z = a < 6 ? Math.sin(a * 7) * 0.55 * Math.exp(-a * 0.7) : 0; }
       if (m.model.spin) m.model.spin.rotation.z -= dt * (0.6 + storm * 2.5);
       if (m.model.boat && m.boatHome) this.animateLifeboat(s, i, m.model.boat, m.boatHome);
@@ -347,13 +338,13 @@ export class LighthouseRenderer implements GameRenderer {
   // ---------- ships ----------
   private shipPose(sh: ShipView, s: Snap, out: THREE.Vector3): { heading: THREE.Vector3; sink: number; roll: number; wake: number } {
     const lane = sh.lane;
-    const route = [V(-120, 0, 44 + lane * 16), V(-55, 0, 50 + lane * 8), V(-14, 0, 40), V(HARBOUR.x, 0, 31)];
+    const route = new THREE.CubicBezierCurve3(V(-120, 0, 44 + lane * 16), V(-55, 0, 50 + lane * 8), V(-14, 0, 40), V(HARBOUR.x, 0, 31));
     const ahead = new THREE.Vector3();
     if (sh.state === 'sailing') {
-      bezier(route, sh.progress, out); bezier(route, Math.min(1, sh.progress + 0.01), ahead);
+      route.getPoint(sh.progress, out); route.getPoint(Math.min(1, sh.progress + 0.01), ahead);
       return { heading: ahead.sub(out).normalize(), sink: 0, roll: 0, wake: 1 };
     }
-    const app = route[3];
+    const app = route.v3;
     if (sh.state === 'docked') {
       let berth: THREE.Vector3;
       if (sh.dock >= 0) { const p = PLOTS[sh.dock]; berth = V(p.x + 3.9, 0, p.z + PIER_LEN + 1.3); } else berth = V(MOORING.x, 0, MOORING.z);
@@ -395,7 +386,7 @@ export class LighthouseRenderer implements GameRenderer {
     for (const sh of s.ships) {
       live.add(sh.id);
       let o = this.ships.get(sh.id);
-      if (!o) { o = { m: makeShip(sh.kind, sh.id), kind: sh.kind }; this.scene.add(o.m.group); this.ships.set(sh.id, o); }
+      if (!o) { o = { m: makeShip(sh.kind, sh.id) }; this.scene.add(o.m.group); this.ships.set(sh.id, o); }
       const pose = this.shipPose(sh, s, p);
       const g = o.m.group;
       const wy = waveHeight(p.x, p.z, s.t, amp);
@@ -411,7 +402,7 @@ export class LighthouseRenderer implements GameRenderer {
         o.fx = true; this.fx.coins(V(p.x, wy + 2.2, p.z));
         this.lastDockAt = s.t; this.dockAt = { x: p.x, z: p.z };
         const sc = V(p.x, wy + 2.2, p.z).project(this.camera);
-        this.hud?.flyCoins((sc.x + 1) / 2 * this.size[0], (1 - sc.y) / 2 * this.size[1], sh.kind in VISIT ? 14 : 8);
+        this.hud?.flyCoins((sc.x + 1) / 2 * this.size[0], (1 - sc.y) / 2 * this.size[1], sh.kind in VISITORS ? 14 : 8);
         if (s.buildings.includes('cottage')) play('cheer', { minGapS: 3 });
       }
       if (!o.fx && sh.state === 'lost' && sh.age > 3.5) { o.fx = true; this.fx.splash(V(p.x, wy, p.z), 2.5); }
@@ -453,8 +444,8 @@ export class LighthouseRenderer implements GameRenderer {
     const wk = this.weatherK(s);
     if (!this.ambience.update({ t: s.t, chop: s.chop, fog: s.fog, storm, windy: wk('windy'), shower: wk('shower') })) return;
     // village life: sheep, puffins on the cliff, children at play (by day, out of storms)
-    const day = night < 0.5 && storm < 0.3, T = this.timers, step = dt;
-    T.baa -= step; T.puffin -= step; T.giggle -= step;
+    const day = night < 0.5 && storm < 0.3, T = this.timers;
+    T.baa -= dt; T.puffin -= dt; T.giggle -= dt;
     if (T.baa <= 0) { T.baa = 25 + Math.random() * 30; if (day) play('baa', { pitch: 0.9 + Math.random() * 0.25 }); }
     if (T.puffin <= 0) { T.puffin = 35 + Math.random() * 30; if (day) play('puffin', { vol: s.view === 2 ? 1.4 : 0.7 }); }
     if (T.giggle <= 0) { T.giggle = 20 + Math.random() * 25; if (day && s.buildings.includes('cottage') && s.season !== 'winter') play('giggle', { pitch: 0.9 + Math.random() * 0.3 }); }
@@ -474,7 +465,7 @@ export class LighthouseRenderer implements GameRenderer {
   private ceremony(s: Snap, night: number) {
     if (this.prevNight >= 0) {
       if (this.prevNight < 0.3 && night >= 0.3) { this.duskAt = s.t; this.flared = false; }
-      if (this.prevNight >= 0.3 && night < 0.3) { this.dawnAt = s.t; play('songbird'); setTimeout(() => play('birdTrill'), 700); setTimeout(() => play('songbird', { pitch: 1.2 }), 1500); }
+      if (this.prevNight >= 0.3 && night < 0.3) { play('songbird'); setTimeout(() => play('birdTrill'), 700); setTimeout(() => play('songbird', { pitch: 1.2 }), 1500); }
     }
     this.prevNight = night;
     if (!this.flared && s.t - this.duskAt >= 4.5) {
@@ -510,7 +501,7 @@ export class LighthouseRenderer implements GameRenderer {
 
   render(snapshot: unknown, _bike: Readonly<BikeState>, _input: Readonly<InputState>) {
     let s = snapshot as Snap;
-    if (!this.renderer || !s || s.fog === undefined || !s.grow) return;
+    if (!this.renderer) return;
     finish(this.world);
     if (!this.startTown) this.startTown = s.buildings.slice();
     const rc = this.recap, rt = rc ? performance.now() / 1000 - rc.at : 0;
@@ -523,8 +514,7 @@ export class LighthouseRenderer implements GameRenderer {
 
     if (rc) this.recapCamera(rt, dt); else this.updateCamera(s, dt);
     const rainbow = st.phase === 'calm' && st.lastWeathered ? Math.min(1, st.sinceEnd / 8) * Math.min(1, Math.max(0, (100 - st.sinceEnd) / 20)) : 0;
-    const wk = Math.min(1, Math.max(0, s.weather.age / 20));
-    const sky = this.sky.update({ t: s.t, dt, day: s.day, fog: s.fog, storm, warn, lightningAge: st.lightningAge, camTarget: this.camTgt, rainbow, weather: { kind: s.weather.kind, prev: s.weather.prev, k: wk } });
+    const sky = this.sky.update({ t: s.t, dt, day: s.day, fog: s.fog, storm, warn, lightningAge: st.lightningAge, camTarget: this.camTgt, rainbow, weather: this.weatherK(s) });
     this.ceremony(s, sky.night);
     // before the keeper lights it at dusk, the lamp stays dim; then it flares up
     const since = s.t - this.duskAt, preLit = since >= 0 && since < 4.5, flare = since >= 4.5 && since < 7 ? 1 - (since - 4.5) / 2.5 : 0;
@@ -560,10 +550,10 @@ export class LighthouseRenderer implements GameRenderer {
     this.updateShips(s, amp, night, smoke);
     const docked = new Set<number>(s.ships.filter((x) => x.state === 'docked' && x.dock >= 0 && x.age > 5 && x.age < 19).map((x) => x.dock));
     const windy = this.weatherK(s)('windy');
-    this.life.update({ t: s.t, dt, night: sky.night, storm, dockedPiers: docked, bellAge: s.bellAge, smokeExtra: smoke, festival: !!s.festival && storm < 0.2, windy });
+    this.life.update({ t: s.t, dt, night: sky.night, storm, dockedPiers: docked, smokeExtra: smoke, festival: !!s.festival && storm < 0.2, windy });
     this.decor.update({ t: s.t, dt, night: sky.night, storm, amp, festival: !!s.festival });
     this.keeper.update({ t: s.t, dt, inZone: s.inZone, storm: st.phase === 'storm', night: sky.night, dockAge: s.t - this.lastDockAt, harbour: this.dockAt, wantUp: since >= -1 && since < 12, festival: !!s.festival });
-    this.music.update({ t: s.t, streakS: s.streak.s, night: sky.night, storm: st.phase !== 'calm', festival: !!s.festival && st.phase === 'calm', paused: false });
+    this.music.update({ t: s.t, streakS: s.streak.s, night: sky.night, storm: st.phase !== 'calm', festival: !!s.festival && st.phase === 'calm' });
     if (this.lastLens && s.lens > this.lastLens) this.fx.sparkle(this.lighthouse.lanternPos.clone(), [0xffe98a, 0xffffff, 0xfff2a8]);
     this.lastLens = s.lens;
     this.wild.update({ t: s.t, dt, night: sky.night, storm, amp, meadow: s.meadow, ships: this.escort, whale: s.whale });
@@ -608,7 +598,7 @@ export class LighthouseRenderer implements GameRenderer {
     const card = {
       img, season: s.season, ride: s.ride,
       date: new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
-      lines: postcardLines({ ...st, stormsWeathered: st.stormsWeathered, festivalsHeld: s.festivalsHeld }),
+      lines: postcardLines({ ...st, festivalsHeld: s.festivalsHeld }),
     };
     this.hud?.showPostcard(card);
     play('chime');

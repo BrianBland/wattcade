@@ -1,11 +1,11 @@
 // Sky dome, sun/moon, stars, clouds, fog banks, rain and lightning.
 import * as THREE from 'three';
-import { ico, mulberry, softTexture } from './util';
+import { mulberry, softTexture, blob } from './util';
 
-export interface SkyState { t: number; dt: number; day: number; fog: number; storm: number; warn: number; lightningAge: number; camTarget: THREE.Vector3; rainbow?: number;
-  /** Cosmetic calm-weather mood, blending from `prev` to `kind` as `k` goes 0 -> 1. */
-  weather?: { kind: string; prev: string; k: number } }
-export interface SkyOut { night: number; horizon: THREE.Color; sunDir: THREE.Vector3; sunColor: THREE.Color; sunI: number; flash: number }
+interface SkyState { t: number; dt: number; day: number; fog: number; storm: number; warn: number; lightningAge: number; camTarget: THREE.Vector3; rainbow: number;
+  /** Weight (0..1) of a cosmetic calm-weather mood. */
+  weather: (kind: string) => number }
+interface SkyOut { night: number; horizon: THREE.Color; sunDir: THREE.Vector3; sunColor: THREE.Color; sunI: number; flash: number }
 
 const P = {
   dayTop: new THREE.Color(0x3d8fd6), dayHor: new THREE.Color(0xcfe9f7),
@@ -56,7 +56,7 @@ export class Sky {
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }));
     this.group.add(this.stars);
     // clouds: clusters of flattened icospheres drifting overhead
-    const puff = ico(1, 0);
+    const puff = blob(1);
     for (let i = 0; i < 16; i++) {
       const g = new THREE.Group();
       const n = 4 + Math.floor(r() * 4);
@@ -117,8 +117,7 @@ export class Sky {
     top.copy(P.dayTop).lerp(P.goldTop, gold * 0.7).lerp(P.nightTop, o.night);
     hor.copy(P.dayHor).lerp(P.goldHor, gold * 0.8).lerp(P.nightHor, o.night);
     const st = Math.max(s.storm, s.warn * 0.5);
-    const w = s.weather, wt = (name: string) => (w?.kind === name ? w.k : 0) + (w?.prev === name ? 1 - (w?.k ?? 1) : 0);
-    const sunny = wt('sunny'), shower = wt('shower'), windy = wt('windy'), snowy = wt('snow');
+    const w = s.weather, sunny = w('sunny'), shower = w('shower'), windy = w('windy'), snowy = w('snow');
     const overcast = Math.max(shower * 0.35, snowy * 0.3) * (1 - st);
     top.lerp(P.stormTop, st * 0.85); hor.lerp(P.stormHor, st * 0.8);
     top.lerp(P.stormTop, overcast * 0.6); hor.lerp(snowy > shower ? P.snowHor : P.stormHor, overcast * 0.7);
@@ -130,7 +129,7 @@ export class Sky {
     if (o.flash > 0) { top.lerp(P.flashTop, o.flash * 0.6); hor.lerp(P.flashHor, o.flash * 0.6); }
     this.bolt.visible = s.lightningAge < 0.22;
     o.horizon.copy(hor);
-    this.rainbowOp.value = (s.rainbow ?? 0) * (1 - o.night) * (1 - s.fog * 0.7);
+    this.rainbowOp.value = s.rainbow * (1 - o.night) * (1 - s.fog * 0.7);
     this.rainbow.visible = this.rainbowOp.value > 0.01;
     // sun / moon: rise in the east (right), set in the west (left)
     o.sunDir.set(-Math.sin(ang), elev, -0.55).normalize();

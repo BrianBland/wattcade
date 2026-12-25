@@ -12,12 +12,12 @@ export function keeperRank(ships: number, storms: number) { const pts = ships + 
 import { PLOTS } from '../sim/layout';
 import { playIsland as play } from './audio';
 import { SEASON_NAME, VISITORS } from '../sim/extras';
-import { POSTCARD_CSS, postcardEl, type Postcard } from './postcard';
+import { POSTCARD_CSS, postcardEl, SEASON_ICON, type Postcard } from './postcard';
+import { LENS } from '../sim/town';
 
 const SHIP_ICON: Record<string, string> = { smack: '⛵', schooner: '⛵', steamer: '🚢', circus: '🎪', royal: '👑', research: '🔭' };
 const SHIP_KIND: Record<string, string> = { smack: 'Fishing smack', schooner: 'Schooner', steamer: 'Steamer', circus: '✨ Special visitor', royal: '✨ Special visitor', research: '✨ Special visitor' };
 const GIFT_NAME: Record<string, string> = { carousel: '🎠 Carousel', bandstand: '🎺 Royal Bandstand', telescope: '🔭 Telescope' };
-const SEASON_ICON: Record<string, string> = { spring: '🌸', summer: '☀️', autumn: '🍂', winter: '❄️' };
 const CHECK: Record<string, [string, string]> = {
   ok: ['Clear to dock', 'ok'], fog: ['Fog too thick', 'bad'], chop: ['Seas too rough', 'bad'], dark: ['Lamp too dim', 'bad'], shelter: ['Sheltering ⛈', 'wait'],
 };
@@ -42,7 +42,7 @@ const CSS = `
 .lh-ship .prog { height:5px; border-radius:3px; background: rgba(255,255,255,0.15); margin:4px 0 3px; }
 .lh-ship .prog i { display:block; height:100%; border-radius:3px; background:#8fd3ff }
 .lh-chip { font-size:12px; padding:1px 7px; border-radius:9px; }
-.lh-chip.ok { background:#1f7a3e } .lh-chip.bad { background:#9a2b25 } .lh-chip.done { background:#5a4a1a } .lh-chip.wait { background:#3d4f66 }
+.lh-chip.ok { background:#1f7a3e } .lh-chip.bad { background:#9a2b25 } .lh-chip.wait { background:#3d4f66 }
 .lh-storm { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:10px 18px; text-align:center; font-size:20px; min-width: 260px; box-sizing:border-box; }
 .lh-storm.warn { background: rgba(120,70,10,0.75) } .lh-storm.on { background: rgba(70,20,30,0.8) } .lh-storm.surge { background: rgba(120,90,10,0.85); animation: lh-pulse .5s infinite alternate }
 .lh-storm.wind { background: rgba(20,70,100,0.8) } .lh-storm.fest { background: rgba(140,50,110,0.8) }
@@ -57,7 +57,7 @@ const CSS = `
 .lh-toasts { position:absolute; left:50%; bottom:72px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; box-sizing:border-box; }
 .lh-toast { padding:6px 14px; border-radius:18px; background: rgba(12,22,36,0.72); font-size:16px; max-width:100%; text-align:center; transition: opacity .6s; }
 .lh-build { position:absolute; right:12px; bottom:12px; width: 330px; padding:12px; pointer-events:auto; }
-.lh-build h3 { margin:0 0 2px; font-size:18px } .lh-build .sub { font-size:12px; opacity:.75; margin-bottom:8px }
+.lh-build h3 { margin:0 0 2px; font-size:18px }
 .lh-opt { display:grid; grid-template-columns: 30px 1fr auto; gap:2px 8px; align-items:center; padding:7px 8px; border-radius:10px; cursor:pointer; border:2px solid transparent; }
 .lh-opt.sel { background: rgba(255,255,255,0.12); border-color:#ffd84a }
 .lh-opt .ic { font-size:22px; grid-row: span 2 } .lh-opt .nm { font-size:16px } .lh-opt .cost { font-size:13px; text-align:right; font-variant-numeric: tabular-nums }
@@ -229,6 +229,7 @@ export class Hud {
     this.toasts.style.maxWidth = `${toastLayout.toastMaxW}px`;
     this.set(this.toasts, s.toasts.filter((x) => x.age < 5.5).map((x) => `<div class="lh-toast" style="color:${x.color};opacity:${x.age > 4.5 ? Math.max(0, 5.5 - x.age) : 1}">${x.text}</div>`).join(''));
 
+    const more = (n: number, up: boolean) => (n > 0 ? `<div class="lh-hint">${up ? '▲' : '▼'} ${n} more</div>` : '');
     if (s.mode === 'build' && s.tab === 'decor') {
       const tabs = `<div class="lh-tabs"><div class="lh-tab" data-act="tab:build">🔨 Build</div><div class="lh-tab on">🎀 Decorate</div></div>`;
       const { start, count: WIN } = rowWindow(s.decorOptions.length, decIdx, layout.buildMaxH);
@@ -236,7 +237,6 @@ export class Hud {
           <span class="ic">${o.icon}</span><span class="nm">${o.label} <span style="opacity:.6;font-size:12px">${o.owned}/${o.max}</span></span>
           <span class="cost">${o.cost != null ? `🪙${o.cost}` : ''}</span>
           <span class="ef">${o.selected && o.reason && o.owned < o.max ? `<span class="why">${o.reason}</span>` : o.effect}</span></div>`).join('');
-      const more = (n: number, up: boolean) => (n > 0 ? `<div class="lh-hint">${up ? '▲' : '▼'} ${n} more</div>` : '');
       const gifts = s.gifts.length ? `<div class="lh-hint">Gifts: ${s.gifts.map((g) => GIFT_NAME[g]).join(' · ')}</div>` : '';
       this.set(this.build, `${tabs}<h3>Decorate the town</h3>${more(start, true)}<div class="lh-list">${rows}</div>${more(s.decorOptions.length - start - WIN, false)}${gifts}`);
     } else if (s.mode === 'build') {
@@ -254,7 +254,6 @@ export class Hud {
           <span class="cost">${c ? `🪙${c.coin} 🪵${c.timber}` : rf}</span>
           <span class="ef">${arm ? '<span class="why">Press A again to confirm</span>' : o.selected && o.reason ? `<span class="why">${o.reason}</span>` : o.effect}</span></div>`;
       }).join('');
-      const more = (n: number, up: boolean) => (n > 0 ? `<div class="lh-hint">${up ? '▲' : '▼'} ${n} more</div>` : '');
       this.set(this.build, `<div class="lh-tabs"><div class="lh-tab on">🔨 Build</div><div class="lh-tab" data-act="tab:decor">🎀 Decorate</div></div><h3>${title}</h3>
         ${more(start, true)}<div class="lh-list">${rows}</div>${more(s.options.length - start - WIN, false)}
         ${s.cursor.bonus ? `<div class="lh-bonus">🔗 ${s.cursor.bonus}</div>` : ''}`);
@@ -269,7 +268,6 @@ export class Hud {
     const st = s.stats, tt = s.totals, rank = keeperRank(tt.shipsDockedTotal, tt.stormsWeatheredTotal);
     const row = (k: string, v: string | number) => `<span>${k}</span><b>${v}</b>`;
     const built = s.buildings.filter(Boolean).length;
-    const lensNames = ['Oil Lamp', 'Fresnel Lens', 'Twin Beams', 'Electric Lantern'];
     let lands = '';
     lands += `<div class="lh-dist" style="flex-wrap:wrap;gap:4px 14px;justify-content:flex-start">${s.districts.map((d) => `<span>${d.open ? '✅' : '🔒'} ${d.name}</span>`).join('')}</div>`;
     if (s.nextDistrict) lands += `<div style="margin-top:6px">Next: <b>${s.nextDistrict.name}</b></div>`;
@@ -282,7 +280,7 @@ export class Hud {
         ${st.whales ? row('Whales spotted', st.whales) : ''}${st.visitors ? row('Special visitors', st.visitors) : ''}${row('Bloom gained', `+${Math.round(st.bloomGained * 100)}%`)}${row('Best Steady Light', `${Math.floor(st.bestStreakS / 60)} min`)}
       </div></div>
       <div><h4>The island</h4><div class="grid">
-        ${row('Buildings', built)}${row('Lighthouse', lensNames[s.lens - 1])}${row('Bloom', `${Math.round(s.meadow * 100)}%`)}
+        ${row('Buildings', built)}${row('Lighthouse', LENS[s.lens - 1].name)}${row('Bloom', `${Math.round(s.meadow * 100)}%`)}
         ${row('Festivals held', `${s.festivalsHeld}${s.nextFestival ? ` · next at ${Math.round(s.nextFestival.at * 100)}%` : ''}`)}
         ${row('Visitors\' gifts', s.gifts.length ? s.gifts.map((g) => GIFT_NAME[g].split(' ')[0]).join(' ') : '-')}
         ${row('Ships docked (all time)', tt.shipsDockedTotal)}${row('Storms weathered (all time)', tt.stormsWeatheredTotal)}

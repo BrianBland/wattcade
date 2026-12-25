@@ -57,7 +57,7 @@ describe('HUD panel layout above insets', () => {
         }
       }
       // Portrait stacks storm banner; landscape keeps it inline on the top row.
-      expect(l.stormStacked).toBe(c.viewW < 1020);
+      expect(l.stormTop > EDGE_PX).toBe(c.viewW < 1020);
     }
   });
 });

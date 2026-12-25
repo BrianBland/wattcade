@@ -5,7 +5,7 @@ import { audioOut } from '../../../audio/sfx';
 import { ISLAND_MIX } from './audio';
 import { mulberry } from './util';
 
-export interface MusicState { t: number; streakS: number; night: number; storm: boolean; festival: boolean; paused: boolean }
+interface MusicState { t: number; streakS: number; night: number; storm: boolean; festival: boolean }
 type Layer = 'pad' | 'bass' | 'acc' | 'box' | 'fiddle' | 'tamb' | 'bells' | 'drum';
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
@@ -33,7 +33,7 @@ export class IslandMusic {
     // fade out while the sim is paused (the renderer keeps drawing) or something else owns the speakers
     const wallDt = now - this.lastWall; this.lastWall = now;
     this.stillS = s.t === this.lastSimT ? this.stillS + wallDt : 0; this.lastSimT = s.t;
-    const silent = a.ducked || s.paused || this.stillS > 0.6;
+    const silent = a.ducked || this.stillS > 0.6;
     const level = s.storm ? ISLAND_MIX.music.storm : s.festival ? ISLAND_MIX.music.festival : ISLAND_MIX.music.calm;
     this.bus.gain.setTargetAtTime(silent ? 0 : level, now, silent ? 0.25 : 1.5);
     const st = s.streakS, calm = !s.storm, f = s.festival && calm, nightK = Math.min(1, s.night * 1.4);

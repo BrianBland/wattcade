@@ -24,14 +24,14 @@ export function postcardLines(t: RideTally): string[] {
   return out.length ? out.slice(0, 4) : ['🌊 A quiet day by the sea'];
 }
 
-/** When (recap seconds) each of `n` new buildings pops in: spread over [t0, t1], never closer than 0.25 s. */
-export function popSchedule(n: number, t0 = 1, t1 = 6.5): number[] {
+/** When (recap seconds) each of `n` new buildings pops in: spread over [1, 6.5], never closer than 0.25 s. */
+export function popSchedule(n: number): number[] {
   if (n <= 0) return [];
-  const step = n === 1 ? 0 : Math.max(0.25, Math.min(1.2, (t1 - t0) / (n - 1)));
-  return Array.from({ length: n }, (_, i) => t0 + i * step);
+  const step = n === 1 ? 0 : Math.max(0.25, Math.min(1.2, 5.5 / (n - 1)));
+  return Array.from({ length: n }, (_, i) => 1 + i * step);
 }
 
-const SEASON_ICON: Record<string, string> = { spring: '🌸', summer: '☀️', autumn: '🍂', winter: '❄️' };
+export const SEASON_ICON: Record<string, string> = { spring: '🌸', summer: '☀️', autumn: '🍂', winter: '❄️' };
 export const POSTCARD_CSS = `
 .lh-pc { position:absolute; left:50%; top:50%; width:min(480px, 64%, 62vh); transform: translate(-50%,-50%) rotate(-2.5deg); background:#fbf6ea; color:#3a3226; padding:12px 12px 14px; border-radius:6px; box-shadow: 0 18px 50px #0009; text-shadow:none; animation: lh-pc-in .9s cubic-bezier(.2,1.4,.4,1) both; pointer-events:none; z-index:6 }
 .lh-pc img { display:block; width:100%; max-height:44vh; object-fit:cover; border-radius:3px; border:1px solid #0002 }
@@ -64,8 +64,8 @@ export function postcardEl(p: Postcard): HTMLElement {
 }
 
 /** Shrink the frame just rendered to a JPEG thumbnail. Call right after renderer.render() (no preserveDrawingBuffer needed). */
-export function snapshot(canvas: HTMLCanvasElement, width = 520): string {
-  const c = document.createElement('canvas'), k = width / Math.max(1, canvas.width);
+export function snapshot(canvas: HTMLCanvasElement): string {
+  const width = 520, c = document.createElement('canvas'), k = width / Math.max(1, canvas.width);
   c.width = width; c.height = Math.round(canvas.height * k);
   c.getContext('2d')!.drawImage(canvas, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.78);

@@ -13,7 +13,7 @@ export interface Sea { mesh: THREE.Mesh; update(t: number, amp: number, dark: nu
 
 export function createSea(): Sea {
   // Graded grid: ~1 m cells around the island widening to ~6 m at the fogged horizon. Shading (normals, ripples,
-  // foam) is per pixel, so no facet reads as a triangle. Spans x -260..260, z -220..300 like the old flat plane.
+  // foam) is per pixel, so no facet reads as a triangle. Spans x -260..260, z -220..300.
   const SEG = 180;
   const g = new THREE.PlaneGeometry(2, 2, SEG, SEG); g.rotateX(-Math.PI / 2);
   g.deleteAttribute('uv');
@@ -90,7 +90,6 @@ export function createSea(): Sea {
         #include <opaque_fragment>`);
   };
   const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = false;
   const deepDay = new THREE.Color(0x0f4c74), deepNight = new THREE.Color(0x061a2c), deepStorm = new THREE.Color(0x1d2e38);
   const shDay = new THREE.Color(0x2fa7b5), shNight = new THREE.Color(0x0e3a48);
   const skyDay = new THREE.Color(0xbfe3f5), skyNight = new THREE.Color(0x1a2c48), skyStorm = new THREE.Color(0x56636e);

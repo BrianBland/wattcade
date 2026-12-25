@@ -6,11 +6,7 @@ import { PLOTS } from '../sim/layout';
 import { BUILD_CUE, DECOR_CUE, LEARNED_HOLD_S, LhCoach, buildText } from '../sim/coach';
 
 const taps = (...seq: Array<[number, Button]>) => new TimelineInput(seq.flatMap(([t, b]) => [{ t, press: b }, { t: t + 0.1, release: b }]));
-function withSave(data: Record<string, unknown>) {
-  const p = testProfile();
-  (p.gameData as Record<string, unknown>).lighthouse = { v: 2, buildings: PLOTS.map(() => null), grow: [], meadow: 0, shipsDockedTotal: 0, stormsWeatheredTotal: 0, ...data };
-  return p;
-}
+const withSave = (data: Record<string, unknown>) => testProfile({ gameData: { lighthouse: { v: 2, buildings: PLOTS.map(() => null), grow: [], meadow: 0, shipsDockedTotal: 0, stormsWeatheredTotal: 0, ...data } } });
 const cueOf = (cues: CoachCue[] | undefined, id: string) => cues?.find((c) => c.id === id);
 const words = (t: string) => t.split(/\s+/).length;
 

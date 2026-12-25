@@ -5,10 +5,9 @@ import { Figure } from './people';
 import { openBoat } from './hull';
 import type { DecorId, GiftId } from '../sim/extras';
 import { islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, PLOTS, plotHeight } from '../sim/layout';
-import type { Life } from './life';
-import { HUBS } from './life';
+import { HUBS, type Life } from './life';
 import { waveHeight } from './sea';
-import { box, cone, cyl, ico, lam, mergeStatic, mesh, mulberry, pick, planks, softTexture, sphere, torus } from './util';
+import { box, cone, cyl, lam, mergeStatic, mesh, mulberry, pick, planks, softTexture, sphere, torus, blob } from './util';
 
 const FLAG_COLS = [0xff5a5a, 0xffd23f, 0x4fb3ff, 0x7ddc6a, 0xff9fd0, 0xffffff, 0xb07cff, 0xff9f43];
 const SQ = HUBS[0];
@@ -16,7 +15,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ground = (x: number, z: number) => Math.max(0.2, islandHeight(x, z));
 
 export interface DecorState { decor: Record<DecorId, number>; gifts: GiftId[]; festival: boolean; buildings: Array<string | null>; townKey: string }
-export interface DecorFrame { t: number; dt: number; night: number; storm: number; amp: number; festival: boolean }
+interface DecorFrame { t: number; dt: number; night: number; storm: number; amp: number; festival: boolean }
 
 export class Decor {
   readonly group = new THREE.Group();
@@ -27,7 +26,6 @@ export class Decor {
   private rowers: Array<{ g: THREE.Group; cx: number; cz: number; r: number; ph: number; oar: THREE.Object3D }> = [];
   private spray?: THREE.Points; private sprayAt = V();
   private musicians: THREE.Group[] = [];
-  private flags: THREE.Mesh[] = [];
 
   constructor(private life: Life) { this.group.add(this.stat); }
 
@@ -37,7 +35,7 @@ export class Decor {
     this.key = k;
     for (const c of [...this.group.children]) { this.group.remove(c); c.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); }
     this.stat = new THREE.Group(); this.group.add(this.stat);
-    this.carousel = undefined; this.rowers = []; this.spray = undefined; this.musicians = []; this.flags = [];
+    this.carousel = undefined; this.rowers = []; this.spray = undefined; this.musicians = [];
     if (!s.buildings.some(Boolean)) return;
     const taken: Array<[number, number, number]> = [];
     const free = (x: number, z: number, r: number) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
@@ -62,7 +60,7 @@ export class Decor {
     if (d.benches) this.benches(d.benches, spot);
     if (d.boats) this.boats(d.boats, s.buildings);
     if (d.arches) this.arches(d.arches, s.buildings);
-    mergeStatic(this.stat, (o) => this.flags.includes(o as THREE.Mesh));
+    mergeStatic(this.stat);
   }
 
   private bunting(level: number) {
@@ -97,7 +95,7 @@ export class Decor {
     if (!pos.length) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
     const flags = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    this.group.add(flags); this.flags.push(flags);
+    this.group.add(flags);
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
     this.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5a4a3a })));
   }
@@ -127,9 +125,9 @@ export class Decor {
       for (const sx of [-0.55, 0.55]) g.add(mesh(box(0.06, 0.45, 0.4), iron, sx, 0.22, 0, false));
       g.position.set(x, ground(x, z), z); g.rotation.y = yaw; this.stat.add(g);
     };
-    for (const [i, a] of [[0, 0.5], [1, 2.6], [2, 4.4]].slice(0, 2 + (level >= 2 ? 1 : 0))) {
+    for (const a of [0.5, 2.6, 4.4].slice(0, level >= 2 ? 3 : 2)) {
       const x = SQ.x + Math.cos(a) * 2.9, z = SQ.z + Math.sin(a) * 2.9;
-      if (islandHeight(x, z) > 0.6) bench(x, z, -a - Math.PI / 2 + (i % 2 ? 0 : 0));
+      if (islandHeight(x, z) > 0.6) bench(x, z, -a - Math.PI / 2);
     }
     if (level >= 2) this.life.edgeList.forEach((e, i) => { const g = [e.a, e.b].find((p) => p.kind === 'garden'); if (g && i % 2 === 0) bench(g.x + 1.3, g.z + 0.5, Math.PI); });
     if (level >= 3) {
@@ -180,13 +178,13 @@ export class Decor {
       if (k !== 'garden' && k !== 'cottage') return;
       if (k === 'cottage' && i % 2) return;
       const p = PLOTS[i], x = p.x, z = p.z + (k === 'garden' ? 2.4 : 1.7) - 0.4, y = plotHeight(i);
-      const arch = new THREE.Mesh(torus(0.85, 0.07, 5, 12, Math.PI), lam(0x3f7d3a)); arch.position.set(x, y + 0.9, z);
+      const arch = new THREE.Mesh(torus(0.85, 0.07, Math.PI), lam(0x3f7d3a)); arch.position.set(x, y + 0.9, z);
       this.stat.add(arch);
       for (const sx of [-0.85, 0.85]) this.stat.add(mesh(cyl(0.07, 0.07, 0.9, 4), lam(0x3f7d3a), x + sx, y + 0.45, z, false));
       const n = level >= 2 ? 14 : 5;
       for (let j = 0; j < n; j++) {
         const a = (j / (n - 1)) * Math.PI;
-        this.stat.add(mesh(ico(0.11, 0), lam(level >= 2 ? pick(r, [0xff5a7a, 0xff9fd0, 0xe8392b, 0xffffff]) : pick(r, [0xffffff, 0xfff27a])), x + Math.cos(a) * 0.85, y + 0.9 + Math.sin(a) * 0.85, z + (r() - 0.5) * 0.15, false));
+        this.stat.add(mesh(blob(0.11), lam(level >= 2 ? pick(r, [0xff5a7a, 0xff9fd0, 0xe8392b, 0xffffff]) : pick(r, [0xffffff, 0xfff27a])), x + Math.cos(a) * 0.85, y + 0.9 + Math.sin(a) * 0.85, z + (r() - 0.5) * 0.15, false));
       }
     });
   }
@@ -206,7 +204,7 @@ export class Decor {
     const y = ground(x, z), stone = lam(0xb9b4aa);
     this.stat.add(mesh(box(1.1, 0.9, 1.1), lam(0x9a948a), x, y + 0.45, z));
     this.stat.add(mesh(cyl(0.32, 0.42, 1.3, 7), stone, x, y + 1.55, z));
-    this.stat.add(mesh(ico(0.3, 0), stone, x, y + 2.45, z));
+    this.stat.add(mesh(blob(0.3), stone, x, y + 2.45, z));
     this.stat.add(mesh(cyl(0.3, 0.32, 0.2, 8), stone, x, y + 2.75, z));
     const arm = mesh(box(0.16, 0.8, 0.16), stone, x + 0.35, y + 2.3, z); arm.rotation.z = -2.5; this.stat.add(arm); // a heroic wave
   }
@@ -217,7 +215,7 @@ export class Decor {
     g.add(mesh(cyl(0.18, 0.18, 2.6, 8), lam(0xd4a63a), 0, 1.5, 0));
     const top = new THREE.Group(); top.position.y = 2.8; g.add(top);
     for (let i = 0; i < 12; i++) { const seg = new THREE.Mesh(cone(2.4, 1.2, 12, 1, true, (i / 12) * Math.PI * 2, Math.PI / 6), lam(i % 2 ? 0xe74c3c : 0xffffff)); seg.position.y = 0.6; top.add(seg); }
-    top.add(mesh(sphere(0.2, 6, 5), lam(0xd4a63a), 0, 1.3, 0));
+    top.add(mesh(sphere(0.2), lam(0xd4a63a), 0, 1.3, 0));
     const horses: THREE.Object3D[] = [];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2, h = new THREE.Group();
@@ -234,7 +232,7 @@ export class Decor {
     g.add(mesh(cyl(2, 2.1, 0.45, 8), lam(0xf2efe6), 0, 0.22, 0));
     for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.add(mesh(cyl(0.07, 0.07, 2, 5), lam(0xffffff), Math.cos(a) * 1.8, 1.4, Math.sin(a) * 1.8, false)); }
     g.add(mesh(cone(2.4, 1.2, 8), lam(0x5b3f8c), 0, 3, 0));
-    g.add(mesh(sphere(0.16, 6, 5), lam(0xd4a63a), 0, 3.7, 0));
+    g.add(mesh(sphere(0.16), lam(0xd4a63a), 0, 3.7, 0));
     this.stat.add(g);
     if (fest) for (let i = 0; i < 3; i++) { // the band plays during festivals
       const m = new THREE.Group(), a = (i / 3) * Math.PI * 2;

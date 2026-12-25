@@ -63,25 +63,25 @@ export function disposeShared() { for (const m of mats.values()) m.dispose(); ma
 // Shapes with 4 or fewer sides (pyramid roofs, flags, grass blades) are deliberate and kept as given.
 const geos = new Map<string, THREE.BufferGeometry>();
 const cached = (k: string, make: () => THREE.BufferGeometry) => { let g = geos.get(k); if (!g) { g = make(); geos.set(k, g); } return g; };
-/** Radial segments for a round outline of radius r (8 for twigs, ~40 for the lighthouse base). */
+/** Radial segments for a round outline of radius r (10 for twigs, 39 for the lighthouse base). */
 export const roundSegs = (r: number, min = 8) => Math.max(min, Math.min(48, Math.round(10 + r * 14)));
 const arcSegs = (n: number, arc: number) => (n <= 4 ? n : Math.max(3, Math.round(n * Math.min(1, arc / (Math.PI * 2)))));
 const up = (seg: number | undefined, r: number) => (seg !== undefined && seg <= 4 ? seg : roundSegs(r, seg ?? 8));
 
-export function cyl(rt: number, rb: number, h: number, seg?: number, hseg = 1, open = false, t0 = 0, tl = Math.PI * 2): THREE.CylinderGeometry {
-  return new THREE.CylinderGeometry(rt, rb, h, arcSegs(up(seg, Math.max(rt, rb)), tl), hseg, open, t0, tl);
+export function cyl(rt: number, rb: number, h: number, seg?: number): THREE.CylinderGeometry {
+  return new THREE.CylinderGeometry(rt, rb, h, up(seg, Math.max(rt, rb)));
 }
 export function cone(r: number, h: number, seg?: number, hseg = 1, open = false, t0 = 0, tl = Math.PI * 2): THREE.ConeGeometry {
   return new THREE.ConeGeometry(r, h, arcSegs(up(seg, r), tl), hseg, open, t0, tl);
 }
-export function sphere(r: number, _w?: number, _h?: number): THREE.SphereGeometry {
+export function sphere(r: number): THREE.SphereGeometry {
   const w = roundSegs(r, 12);
   return new THREE.SphereGeometry(r, w, Math.max(8, Math.round(w * 0.65)));
 }
-export function torus(R: number, tube: number, _rs?: number, _ts?: number, arc = Math.PI * 2): THREE.TorusGeometry {
+export function torus(R: number, tube: number, arc = Math.PI * 2): THREE.TorusGeometry {
   return new THREE.TorusGeometry(R, tube, Math.max(8, roundSegs(tube, 8)), Math.max(12, Math.round(roundSegs(R, 12) * 1.5 * arc / (Math.PI * 2))), arc);
 }
-export function lathe(pts: THREE.Vector2[], _seg?: number): THREE.LatheGeometry {
+export function lathe(pts: THREE.Vector2[]): THREE.LatheGeometry {
   return new THREE.LatheGeometry(pts, roundSegs(Math.max(...pts.map((p) => p.x)), 16));
 }
 
@@ -108,8 +108,6 @@ export function blob(r: number, lump = 0.08, seed = 1, detail = r < 0.3 ? 1 : r 
     return g;
   });
 }
-/** Drop-in for the old IcosahedronGeometry(r, 0) blobs: smooth and slightly lumpy. */
-export const ico = (r: number, _detail?: number) => blob(r);
 /** Weathered rock: a lumpier, slightly flattened blob with smooth normals. */
 export const rock = (seed = 1) => blob(1, 0.28, seed, 3);
 
@@ -122,7 +120,7 @@ export function mulberry(seed: number): () => number {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-export const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length) % xs.length];
+export const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
 
 /** Soft round sprite texture (white, alpha falls off to the edge). */
 export function softTexture(size = 64, hard = 0): THREE.Texture {

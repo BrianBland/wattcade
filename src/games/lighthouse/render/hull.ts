@@ -69,11 +69,11 @@ export function shipHull(len: number, beam: number, depth: number, color: number
 }
 
 /** An open boat (rowboat, lifeboat): double-sided shell with a floor and a gunwale rim. */
-export function openBoat(len: number, beam: number, depth: number, color: number, floor = 0xc9b48a): THREE.Group {
+export function openBoat(len: number, beam: number, depth: number, color: number): THREE.Group {
   const h = { len, beam, depth }, g = new THREE.Group();
   const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const me = new THREE.Mesh(geo, m); me.castShadow = true; me.receiveShadow = true; g.add(me); };
   add(surface(h, 0, 1, 0), openMat(color));
   add(surface(h, 0, 0.1, 0.02, undefined, false), lam(new THREE.Color(color).multiplyScalar(0.6).getHex()));
-  add(deck(h, 0.6), planks(floor));
+  add(deck(h, 0.6), planks(0xc9b48a));
   return g;
 }

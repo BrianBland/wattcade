@@ -2,7 +2,7 @@
 // World axes: x to the right, z toward the default camera, y up. Sea level is y = 0.
 
 export type DistrictId = 'harbour' | 'hillside' | 'hilltop' | 'headland' | 'islet';
-export interface Plot { x: number; z: number; shore: boolean; district: DistrictId }
+interface Plot { x: number; z: number; shore: boolean; district: DistrictId }
 
 const P = (district: DistrictId, shore: boolean, ...xz: number[]): Plot[] => {
   const out: Plot[] = [];
@@ -27,7 +27,7 @@ export const HARBOUR = { x: 6, z: 17 };
 export const MOORING = { x: 8, z: 24 };
 export const PIER_LEN = 7;
 /** Gull Rock, the islet to the east, joined by a bridge once unlocked. */
-export const ISLET = { x: 50, z: 1, rx: 11, rz: 8 };
+const ISLET = { x: 50, z: 1, rx: 11, rz: 8 };
 export const BRIDGE = { x0: 31, x1: 41.5, z: 1.5, y: 1.3 };
 
 const smooth = (e0: number, e1: number, x: number) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };

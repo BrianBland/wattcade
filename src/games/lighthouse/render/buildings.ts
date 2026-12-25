@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { openBoat, shipHull } from './hull';
 import { PIER_LEN } from '../sim/layout';
-import { box, cone, cyl, ico, lam, lathe, mergeStatic, mesh, mulberry, pick, planks, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
+import { box, cone, cyl, lam, lathe, mergeStatic, mesh, mulberry, pick, planks, roofGeo, softTexture, sphere, stone, tiles, torus, blob } from './util';
 
 /** Shared window glass; the renderer warms it up at night. */
 export const WIN = new THREE.MeshBasicMaterial({ color: 0x2a3a4a });
@@ -20,7 +20,7 @@ export function plotYaw(kind: string, i: number, x: number): number {
 
 export interface BuildingModel {
   group: THREE.Group;
-  chimney?: THREE.Vector3[]; // local smoke origins
+  chimney: THREE.Vector3[]; // local smoke origins
   bell?: THREE.Object3D;     // swings when the bell rings
   spin?: THREE.Object3D;     // windmill sails (rotate about local z)
   boat?: THREE.Object3D;     // lifeboat (launched on rescues)
@@ -77,9 +77,9 @@ function house(g: THREE.Group, r: () => number, w: number, d: number, h: number,
   return new THREE.Vector3(cx, h + 1.4, z - d * 0.15);
 }
 
-function fence(g: THREE.Group, w: number, d: number, gap = true) {
+function fence(g: THREE.Group, w: number, d: number) {
   const m = lam(0xe8dcc0);
-  for (let x = -w / 2; x <= w / 2 + 0.01; x += 0.7) for (const z of [-d / 2, d / 2]) if (!(gap && z > 0 && Math.abs(x) < 0.5)) g.add(mesh(box(0.08, 0.5, 0.08), m, x, 0.25, z, false));
+  for (let x = -w / 2; x <= w / 2 + 0.01; x += 0.7) for (const z of [-d / 2, d / 2]) if (!(z > 0 && Math.abs(x) < 0.5)) g.add(mesh(box(0.08, 0.5, 0.08), m, x, 0.25, z, false));
   for (let z = -d / 2; z <= d / 2 + 0.01; z += 0.7) for (const x of [-w / 2, w / 2]) g.add(mesh(box(0.08, 0.5, 0.08), m, x, 0.25, z, false));
   g.add(mesh(box(w, 0.05, 0.05), m, 0, 0.42, -d / 2, false));
   for (const x of [-w / 2, w / 2]) g.add(mesh(box(0.05, 0.05, d), m, x, 0.42, 0, false));
@@ -94,14 +94,14 @@ export function makeBuilding(kind: string, seed: number, level = 1): BuildingMod
   const g = new THREE.Group();
   const out: BuildingModel = { group: g, glows: [], chimney: [] };
   if (kind === 'cottage') {
-    if (level === 1) out.chimney!.push(house(g, r, 2 + r() * 0.5, 1.6 + r() * 0.3, 1.3 + r() * 0.3));
+    if (level === 1) out.chimney.push(house(g, r, 2 + r() * 0.5, 1.6 + r() * 0.3, 1.3 + r() * 0.3));
     else if (level === 2) {
-      out.chimney!.push(house(g, r, 2.4, 1.8, 2.4, 0, 0, 2));
+      out.chimney.push(house(g, r, 2.4, 1.8, 2.4, 0, 0, 2));
       g.add(mesh(box(1.0, 0.1, 0.7), lam(DARK), -0.35, 1.0, 1.25, false)); // porch roof
       for (const x of [-0.8, 0.1]) g.add(mesh(box(0.08, 1.0, 0.08), lam(DARK), x, 0.5, 1.5, false));
     } else {
-      out.chimney!.push(house(g, r, 3.4, 2.0, 2.5, 0, 0, 2));
-      out.chimney!.push(new THREE.Vector3(1.3, 3.8, -0.3));
+      out.chimney.push(house(g, r, 3.4, 2.0, 2.5, 0, 0, 2));
+      out.chimney.push(new THREE.Vector3(1.3, 3.8, -0.3));
       g.add(mesh(box(0.32, 1.1, 0.32), lam(0x8b7f74), 1.3, 3.2, -0.3));
       g.add(mesh(box(0.08, 1.8, 0.08), lam(DARK), 2.1, 0.9, 1.4, false));
       g.add(mesh(box(0.9, 0.08, 0.08), lam(DARK), 1.7, 1.75, 1.4, false));
@@ -117,14 +117,14 @@ export function makeBuilding(kind: string, seed: number, level = 1): BuildingMod
       const a = (i / 16) * Math.PI * 2; if (i === 4) continue; // gate faces the camera
       g.add(mesh(box(0.1, 0.5, 0.1), fm, Math.cos(a) * 2.1, 0.25, Math.sin(a) * 2.1, false));
     }
-    const rail = mesh(torus(2.1, 0.04, 3, 24, Math.PI * 1.75), fm, 0, 0.42, 0, false); rail.rotation.set(Math.PI / 2, 0, Math.PI * 0.62); g.add(rail);
+    const rail = mesh(torus(2.1, 0.04, Math.PI * 1.75), fm, 0, 0.42, 0, false); rail.rotation.set(Math.PI / 2, 0, Math.PI * 0.62); g.add(rail);
     for (const [x, z] of [[-0.9, -0.6], [0.9, -0.6], [0, 0.7]]) g.add(mesh(box(1.3, 0.12, 0.8), lam(0x6e4b2f), x, 0.06, z, false));
     g.add(mesh(cyl(0.12, 0.18, 0.5, 6), stone(STONE), 0, 0.25, -0.05));
     g.add(mesh(cyl(0.4, 0.25, 0.12, 8), stone(STONE), 0, 0.55, -0.05));
     g.add(mesh(box(1.0, 0.08, 0.35), lam(WOOD), 1.3, 0.38, 0.9)).rotation.y = -0.6;
     if (level >= 2) { // rose arch over the gate
-      const arch = mesh(torus(0.6, 0.07, 4, 10, Math.PI), lam(0x3f7d3a), 0, 0.5, 2.1, false); g.add(arch);
-      for (let k = 0; k < 6; k++) { const a = (k / 5) * Math.PI; g.add(mesh(ico(0.12, 0), lam(pick(r, [0xff6fa8, 0xff3f6f, 0xffffff])), Math.cos(a) * 0.6, 0.5 + Math.sin(a) * 0.6, 2.15, false)); }
+      const arch = mesh(torus(0.6, 0.07, Math.PI), lam(0x3f7d3a), 0, 0.5, 2.1, false); g.add(arch);
+      for (let k = 0; k < 6; k++) { const a = (k / 5) * Math.PI; g.add(mesh(blob(0.12), lam(pick(r, [0xff6fa8, 0xff3f6f, 0xffffff])), Math.cos(a) * 0.6, 0.5 + Math.sin(a) * 0.6, 2.15, false)); }
     }
     if (level >= 3) { // glasshouse at the back
       const gh = new THREE.Group(); gh.position.set(0, 0, -1.5);
@@ -185,7 +185,7 @@ export function makeBuilding(kind: string, seed: number, level = 1): BuildingMod
       st.add(mesh(box(1.4, 0.7, 0.7), lam(0x9a7650), 0, 0.35, 0));
       for (const px of [-0.65, 0.65]) st.add(mesh(box(0.06, 1.5, 0.06), lam(DARK), px, 0.75, 0.32, false));
       for (let k = 0; k < 4; k++) { const aw = mesh(box(0.36, 0.06, 1.0), lam(cols[i][k % 2]), -0.54 + k * 0.36, 1.45, 0.05, false); aw.rotation.x = 0.35; st.add(aw); }
-      for (let k = 0; k < 3; k++) st.add(mesh(ico(0.13, 0), lam(pick(r, [0xff6b3d, 0x8bc34a, 0xffd54f, 0xc0392b])), -0.4 + k * 0.4, 0.78, 0.05, false));
+      for (let k = 0; k < 3; k++) st.add(mesh(blob(0.13), lam(pick(r, [0xff6b3d, 0x8bc34a, 0xffd54f, 0xc0392b])), -0.4 + k * 0.4, 0.78, 0.05, false));
       g.add(st);
     }
     if (level >= 3) { // trade hall behind the stalls
@@ -239,14 +239,14 @@ export function makeBuilding(kind: string, seed: number, level = 1): BuildingMod
       g.add(mesh(cone(1.4, 1.8, 4), tiles(SLATE), 0, 6.1, 0)).rotation.y = Math.PI / 4;
       g.add(mesh(box(0.6, 1.1, 0.08), lam(DARK), 0, 0.55, 0.92, false));
       const bell = new THREE.Group(); bell.position.set(0, 4.95, 0);
-      bell.add(mesh(lathe(pts, 10), bellMat, 0, 0, 0)); bell.scale.setScalar(1.3); g.add(bell); out.bell = bell;
+      bell.add(mesh(lathe(pts), bellMat, 0, 0, 0)); bell.scale.setScalar(1.3); g.add(bell); out.bell = bell;
     } else {
       const wood = lam(0x6b4a2e);
       for (const x of [-0.8, 0.8]) { const p = mesh(box(0.18, 2.6, 0.18), wood, x * 0.8, 1.25, 0); p.rotation.z = x > 0 ? 0.12 : -0.12; g.add(p); }
       g.add(mesh(box(1.8, 0.18, 0.25), wood, 0, 2.55, 0));
       g.add(mesh(roofGeo(2.0, 0.5, 0.9), tiles(SLATE), 0, 2.64, 0));
       const bell = new THREE.Group(); bell.position.set(0, 2.45, 0);
-      bell.add(mesh(lathe(pts, 10), bellMat, 0, 0, 0)); g.add(bell); out.bell = bell;
+      bell.add(mesh(lathe(pts), bellMat, 0, 0, 0)); g.add(bell); out.bell = bell;
       g.add(mesh(cyl(0.9, 1.1, 0.25, 8), lam(0x9a948a), 0, 0.12, 0));
     }
   } else if (kind === 'shipyard') {
@@ -255,7 +255,7 @@ export function makeBuilding(kind: string, seed: number, level = 1): BuildingMod
     // hull on the slipway: ribs (level 1) or planked (level 2)
     const hull = new THREE.Group(); hull.position.set(0, 0.6, 2.6); hull.rotation.x = 0.16;
     if (level >= 2) { const sh = shipHull(5.2, 1.8, 1.4, 0x7a4a2a, 0xb08a5a); sh.position.y = 0.4; hull.add(sh); hull.rotation.y = Math.PI / 2; }
-    for (let k = 0; k < 7; k++) { const rib = mesh(torus(0.9, 0.06, 4, 10, Math.PI), dark, 0, 0.9, -2.2 + k * 0.7, false); rib.rotation.z = Math.PI; hull.add(rib); }
+    for (let k = 0; k < 7; k++) { const rib = mesh(torus(0.9, 0.06, Math.PI), dark, 0, 0.9, -2.2 + k * 0.7, false); rib.rotation.z = Math.PI; hull.add(rib); }
     hull.add(mesh(box(0.15, 0.15, 5.4), dark, 0, 0.0, 0, false));
     g.add(hull);
     for (const x of [-2.2, 2.2]) { g.add(mesh(box(0.2, 4.2, 0.2), dark, x, 2.1, 1.5)); }
@@ -365,7 +365,7 @@ export function makeShip(kind: string, seed: number): ShipModel {
   } else if (kind === 'research') { // a white steamer with a radar dome and a crane
     body.add(shipHull(6.2, 1.7, 1.3, 0xf2f4f6, 0xc9b48a, [[-0.43, -0.27, 0x2e86c1]]));
     body.add(mesh(box(2.2, 1.0, 1.25), lam(0xf2efe6), -0.9, 1.0, 0));
-    body.add(mesh(sphere(0.5, 10, 8), lam(0xffffff), -0.9, 2.0, 0));
+    body.add(mesh(sphere(0.5), lam(0xffffff), -0.9, 2.0, 0));
     body.add(mesh(cyl(0.05, 0.05, 1.6, 4), lam(0x3a3a3a), -1.6, 2.2, 0, false));
     const jib = mesh(box(2.2, 0.1, 0.1), lam(0xe67e22), 1.6, 1.6, 0, false); jib.rotation.z = 0.5; body.add(jib);
     body.add(mesh(cyl(0.28, 0.32, 1.1, 10), lam(0x2e86c1), 0.4, 1.5, 0));

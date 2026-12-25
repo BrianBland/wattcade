@@ -1,7 +1,7 @@
-// Static island: terrain (vertex-coloured, flat-shaded, paths painted in), coast rocks, islets, and the lighthouse.
+// Static island: terrain (vertex-coloured, smooth-shaded, paths painted in), coast rocks, islets, and the lighthouse.
 import * as THREE from 'three';
 import { islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y, noise2 } from '../sim/layout';
-import { NOISE_GLSL, blob, box, cone, cyl, ico, lam, mergeStatic, mesh, mulberry, rock, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
+import { NOISE_GLSL, blob, box, cone, cyl, lam, mergeStatic, mesh, mulberry, rock, roofGeo, softTexture, sphere, stone, tiles, torus } from './util';
 import type { Season } from '../sim/extras';
 import type { Work } from '../../kit/sliced';
 
@@ -179,7 +179,7 @@ export function createLighthouse(color: string): Lighthouse {
   const H = 12, R0 = 2.1, R1 = 1.35;
   const rAt = (y: number) => R0 - (R0 - R1) * (y / H);
   grp.add(mesh(cyl(2.9, 3.2, 1.2, 10), stone(0x9a948a), 0, 0.3, 0));
-  grp.add(mesh(cyl(R1, R0, H, 18, 1), lam(0xf4f1e8), 0, 0.9 + H / 2, 0));
+  grp.add(mesh(cyl(R1, R0, H, 18), lam(0xf4f1e8), 0, 0.9 + H / 2, 0));
   const stripe = new THREE.MeshLambertMaterial({ color: new THREE.Color(color) });
   for (const [y0, y1] of [[3, 5], [7.4, 9.4]]) grp.add(mesh(cyl(rAt(y1) + 0.04, rAt(y0) + 0.04, y1 - y0, 18), stripe, 0, 0.9 + (y0 + y1) / 2, 0));
   // door + windows
@@ -190,7 +190,7 @@ export function createLighthouse(color: string): Lighthouse {
   }
   const top = 0.9 + H;
   grp.add(mesh(cyl(2.15, 1.6, 0.4, 18), lam(0x3c414a), 0, top + 0.2, 0));
-  const rail = mesh(torus(2.0, 0.05, 4, 24), lam(0x2d3138), 0, top + 1.0, 0); rail.rotation.x = Math.PI / 2; grp.add(rail);
+  const rail = mesh(torus(2.0, 0.05), lam(0x2d3138), 0, top + 1.0, 0); rail.rotation.x = Math.PI / 2; grp.add(rail);
   for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; grp.add(mesh(cyl(0.04, 0.04, 0.8, 4), lam(0x2d3138), Math.cos(a) * 2, top + 0.6, Math.sin(a) * 2, false)); }
   const glassMat = new THREE.MeshBasicMaterial({ color: 0xffe9a0 });
   const lanternY = top + 1.25;
@@ -200,8 +200,8 @@ export function createLighthouse(color: string): Lighthouse {
     const bar = mesh(box(0.08, 1.7, 0.08), lam(0x2d3138), Math.cos(a) * 1.17, lanternY, Math.sin(a) * 1.17, false); grp.add(bar);
   }
   grp.add(mesh(cone(1.5, 1.3, 10), tiles(0x8c2f2a), 0, lanternY + 1.5, 0));
-  grp.add(mesh(sphere(0.22, 8, 6), lam(0xc9a43a), 0, lanternY + 2.25, 0));
-  // keeper's cottage + fence
+  grp.add(mesh(sphere(0.22), lam(0xc9a43a), 0, lanternY + 2.25, 0));
+  // keeper's cottage
   const cot = new THREE.Group(); cot.position.set(4.2, 0, 2.6); cot.rotation.y = -0.4;
   cot.add(mesh(box(3, 1.8, 2.2), lam(0xf0ebe0), 0, 0.9, 0));
   cot.add(mesh(roofGeo(3.3, 1.2, 2.6), tiles(0x8c2f2a), 0, 1.8, 0));
@@ -227,7 +227,7 @@ export function createLighthouse(color: string): Lighthouse {
     list.forEach((it, i) => { im.setMatrixAt(i, it.m); im.setColorAt(i, new THREE.Color(it.c)); });
     im.count = 0; grp.add(im); return { im, n: list.length };
   };
-  const ivy = [ivyMesh(ico(0.42, 0), leaves), ivyMesh(ico(0.2, 0), roses)];
+  const ivy = [ivyMesh(blob(0.42), leaves), ivyMesh(blob(0.2), roses)];
 
   // lamp glow + beam (two opposing additive cones with alpha falling off with distance)
   const lanternPos = new THREE.Vector3(X, Y + lanternY, Z);
@@ -253,7 +253,7 @@ export function createLighthouse(color: string): Lighthouse {
   for (const ry of [0, Math.PI]) { const c = new THREE.Mesh(coneGeo, beamMat); c.rotation.set(0, ry, -0.1); twin.add(c); }
   beam.add(twin);
   const brass = new THREE.Group(); brass.visible = false;
-  for (const dy of [-0.8, 0, 0.8]) { const ring = mesh(torus(1.2, 0.07, 4, 20), lam(0xc9a43a), 0, lanternY + dy, 0, false); ring.rotation.x = Math.PI / 2; brass.add(ring); }
+  for (const dy of [-0.8, 0, 0.8]) { const ring = mesh(torus(1.2, 0.07), lam(0xc9a43a), 0, lanternY + dy, 0, false); ring.rotation.x = Math.PI / 2; brass.add(ring); }
   brass.add(mesh(cyl(0.55, 0.55, 1.2, 10), new THREE.MeshBasicMaterial({ color: 0xfff6d0 }), 0, lanternY, 0, false));
   grp.add(brass);
   const pennant = new THREE.Group(); pennant.visible = false; pennant.position.set(0, lanternY + 2.3, 0);

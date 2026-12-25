@@ -1,14 +1,15 @@
 // Keeper's Light's build nudge as Coach cues (src/shell/coach). The sim lists a cue while the rider is watching and
 // something is affordable; the shell's Coach decides whether the rider sees it (its gaps, cooldowns, mastery and the
-// rider's Tips setting replace the old 45 s toast). Pure and deterministic. No DOM, no rng.
+// rider's Tips setting). Pure and deterministic. No DOM, no rng.
 import type { CoachCue } from '../../../contracts';
 
 export const BUILD_CUE = 'lh.build';
 export const DECOR_CUE = 'lh.decorate';
 /** How long `learned: true` stays listed so the shell's ~10 Hz Coach sees it. */
 export const LEARNED_HOLD_S = 1.2;
-/** Gold for building, pink for decorating (the old toasts' colours). */
-export const BUILD_TINT = '#ffd84a', DECOR_TINT = '#ffb3e6';
+/** Gold for building, pink for decorating. */
+export const BUILD_TINT = '#ffd84a';
+const DECOR_TINT = '#ffb3e6';
 
 /** What the build menu would open on, and where: the plot the world glows on (-1 = the lighthouse). */
 export interface BuildSuggestion { row: string; name: string; plot: number }
@@ -18,7 +19,7 @@ export function buildText(s: BuildSuggestion): string {
   return s.row === 'upgrade' ? `Upgrade your ${s.name}` : s.row === 'lens' ? 'Upgrade the lighthouse lens' : `You can build a ${s.name}`;
 }
 
-export interface LhCoachView {
+interface LhCoachView {
   t: number;
   /** Watching (no menu open) and a rider, not the autopilot. */
   watching: boolean;

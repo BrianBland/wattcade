@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { BRIDGE, HARBOUR, islandHeight, LIGHTHOUSE, PIER_LEN, PLOTS, plotHeight } from '../sim/layout';
 import { plotYaw, SHORE_KINDS } from './buildings';
 import type { Seg, Terrain } from './world';
-import { blob, box, cone, cyl, ico, lam, mergeStatic, mulberry, pick, softTexture } from './util';
+import { blob, box, cone, cyl, lam, mergeStatic, mulberry, pick, softTexture } from './util';
 import type { Season } from '../sim/extras';
 
 const FLOWER_COLS = [0xff6fa8, 0xffd23f, 0xffffff, 0xb07cff, 0xff5a4f, 0xff9f43, 0x6cb4ff, 0xffb3e6];
@@ -25,9 +25,9 @@ interface Walker {
   a?: number; b?: number; pier?: number; // porter endpoints / fisher pier plot
 }
 
-export interface LifeFrame {
+interface LifeFrame {
   t: number; dt: number; night: number; storm: number;
-  dockedPiers: Set<number>; bellAge: number; smokeExtra: THREE.Vector3[];
+  dockedPiers: Set<number>; smokeExtra: THREE.Vector3[];
   festival?: boolean; windy?: number;
 }
 
@@ -88,8 +88,11 @@ export class Life {
     const tk = buildings.map((b, i) => (b ? b + levels[i] : '')).join(',') + (islet ? '|islet' : '');
     this.levels = levels.slice(); this.islet = islet;
     const dk = tk + '|' + grow.map((g) => Math.floor(g * 10)).join('') + '|' + Math.floor(meadow * 40) + '|' + this.season;
-    if (tk !== this.townKey) { this.townKey = tk; this.buildings = buildings.slice(); this.buildGraph(grow); this.spawnWalkers(); }
-    if (dk !== this.decorKey) { this.decorKey = dk; this.buildGraph(grow, true); this.buildDecor(grow, meadow); }
+    if (dk === this.decorKey) return;
+    const moved = tk !== this.townKey;
+    this.townKey = tk; this.decorKey = dk; this.buildings = buildings.slice();
+    this.buildGraph(grow); if (moved) this.spawnWalkers();
+    this.buildDecor(grow, meadow);
   }
 
   private nodePos(i: number) {
@@ -100,7 +103,7 @@ export class Life {
     return { x: p.x, z: p.z + (k === 'garden' || k === 'market' ? 2.4 : 1.7) };
   }
 
-  private buildGraph(grow: number[], paintOnly = false) {
+  private buildGraph(grow: number[]) {
     const nodes: Node[] = HUBS.map((h, i) => ({ x: h.x, z: h.z, kind: i === 0 ? 'square' : 'lighthouse', plot: -1, land: 0 }));
     if (this.islet) nodes.push({ x: BRIDGE.x0 - 0.6, z: BRIDGE.z, kind: 'bridge', plot: -1, land: 0 }, { x: BRIDGE.x1 + 0.6, z: BRIDGE.z, kind: 'bridge', plot: -1, land: 1 });
     this.buildings.forEach((k, i) => { if (k) { const p = this.nodePos(i); nodes.push({ x: p.x, z: p.z, kind: k, plot: i, land: PLOTS[i].district === 'islet' ? 1 : 0 }); } });
@@ -127,7 +130,6 @@ export class Life {
     // short spur from each building's node to its door/plot
     if (show) nodes.forEach((nd) => { if (nd.plot >= 0 && nd.kind !== 'pier') { const p = PLOTS[nd.plot]; segs.push([nd.x, nd.z, p.x, p.z + 0.9]); age.push(g(nd)); } });
     this.terrain.paintPaths(segs, age);
-    if (paintOnly) return;
     // pier ends become walkable nodes on the deck
     const adj: number[][] = nodes.map(() => []);
     for (const [a, b] of edges) { adj[a].push(b); adj[b].push(a); }
@@ -407,7 +409,7 @@ export class Life {
         w.hidden = false;
         if (w.route.length === 0) {
           w.wait -= dt;
-          if (w.wait <= 0 && active) { const to = w.at === w.a ? w.b! : w.a!; w.route = this.routeTo(w.at, to); w.wait = 1.5; }
+          if (w.wait <= 0) { const to = w.at === w.a ? w.b! : w.a!; w.route = this.routeTo(w.at, to); w.wait = 1.5; }
         }
         w.crate!.visible = w.route.length > 0 && w.route[w.route.length - 1] === w.b;
       } else {

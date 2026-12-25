@@ -4,7 +4,7 @@ import { PLOTS, type DistrictId } from './layout';
 export type BuildingType = 'cottage' | 'garden' | 'orchard' | 'pier' | 'market' | 'bell' | 'lamp2' | 'mill' | 'shipyard' | 'lifeboat';
 export const BUILDING_TYPES: BuildingType[] = ['cottage', 'garden', 'orchard', 'pier', 'market', 'mill', 'bell', 'shipyard', 'lifeboat', 'lamp2'];
 
-export interface BuildingDef {
+interface BuildingDef {
   names: string[];            // one per level
   icon: string;
   cost: { coin: number; timber: number };
@@ -73,7 +73,7 @@ export function preview(town: Town, b: BuildingType, plot: number): { links: num
   }
 }
 
-export interface DistrictDef { id: DistrictId; name: string; need: { buildings?: number; ships?: number; storms?: number } }
+interface DistrictDef { id: DistrictId; name: string; need: { buildings?: number; ships?: number; storms?: number } }
 export const DISTRICTS: DistrictDef[] = [
   { id: 'harbour', name: 'The Harbour', need: {} },
   { id: 'hillside', name: 'The Hillside', need: { buildings: 5 } },
@@ -81,7 +81,7 @@ export const DISTRICTS: DistrictDef[] = [
   { id: 'headland', name: 'The Headland', need: { buildings: 14, ships: 80, storms: 3 } },
   { id: 'islet', name: 'Gull Rock', need: { buildings: 18, ships: 250, storms: 10 } },
 ];
-export interface Progress { buildings: number; ships: number; storms: number }
+interface Progress { buildings: number; ships: number; storms: number }
 export const districtOpen = (d: DistrictDef, p: Progress) =>
   p.buildings >= (d.need.buildings ?? 0) && p.ships >= (d.need.ships ?? 0) && p.storms >= (d.need.storms ?? 0);
 

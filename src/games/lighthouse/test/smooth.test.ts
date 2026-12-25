@@ -7,8 +7,8 @@ describe('smooth primitives', () => {
     expect(cyl(2.1, 2.1, 1, 10).parameters.radialSegments).toBeGreaterThanOrEqual(36);
     expect(cone(1.4, 1.8, 4).parameters.radialSegments).toBe(4);
     expect(cone(0.1, 0.5, 3).parameters.radialSegments).toBe(3);
-    expect(sphere(0.5, 6, 5).parameters.widthSegments).toBeGreaterThanOrEqual(16);
-    expect(torus(2, 0.05, 3, 24).parameters.tubularSegments).toBeGreaterThanOrEqual(24);
+    expect(sphere(0.5).parameters.widthSegments).toBeGreaterThanOrEqual(16);
+    expect(torus(2, 0.05).parameters.tubularSegments).toBeGreaterThanOrEqual(24);
     // a partial wedge gets a proportional share, not a full ring
     expect(cone(2.4, 1.2, 12, 1, true, 0, Math.PI / 6).parameters.radialSegments).toBeLessThanOrEqual(Math.ceil(roundSegs(2.4) / 12) + 1);
   });

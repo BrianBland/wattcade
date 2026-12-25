@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { capsule, cyl, mulberry, pick, sphere, withDetail } from './util';
 
-export const CLOTHES = [0x3b6ea5, 0xc0392b, 0x2e7d32, 0xf1c40f, 0x8e44ad, 0xe67e22, 0x34495e, 0xd35400, 0x16a085];
+const CLOTHES = [0x3b6ea5, 0xc0392b, 0x2e7d32, 0xf1c40f, 0x8e44ad, 0xe67e22, 0x34495e, 0xd35400, 0x16a085];
 export const SKIN = [0xf2c9a0, 0xd9a577, 0xa7754d, 0x7a5236, 0xf5d5b8];
 const HAIR = [0x2b1d14, 0x5a3a22, 0x8a5a2b, 0xd8b26a, 0x9a9a9a, 0x1a1a1a, 0xa0431f];
 const TROUSERS = [0x2d3138, 0x3d3a34, 0x4a5a6a, 0x5e472b];
@@ -52,7 +52,7 @@ export function part(list: Part[]): THREE.BufferGeometry {
 }
 let vcMat: THREE.MeshLambertMaterial | null = null;
 /** Shared vertex-coloured material (with the same surface detail as everything else). */
-export const vertexColored = () => (vcMat ??= withDetail(new THREE.MeshLambertMaterial({ vertexColors: true })));
+const vertexColored = () => (vcMat ??= withDetail(new THREE.MeshLambertMaterial({ vertexColors: true })));
 /** Limbs skip the shadow pass (their shadow is lost under the body's anyway): fewer draw calls per islander. */
 function meshOf(g: THREE.BufferGeometry, cast = false): THREE.Mesh { const me = new THREE.Mesh(g, vertexColored()); me.castShadow = cast; me.receiveShadow = true; return me; }
 
@@ -64,10 +64,10 @@ export class Figure {
   readonly upper = new THREE.Group();
   readonly legs: THREE.Group[] = []; readonly arms: THREE.Group[] = [];
 
-  constructor(seed: number, o: { clothes?: number; skin?: number; hat?: boolean | number; dress?: boolean } = {}) {
+  constructor(seed: number, o: { clothes?: number; hat?: number } = {}) {
     const r = mulberry(seed * 53 + 11), P = geo();
-    const clothes = o.clothes ?? pick(r, CLOTHES), skin = o.skin ?? pick(r, SKIN);
-    const dress = o.dress ?? r() < 0.35;
+    const clothes = o.clothes ?? pick(r, CLOTHES), skin = pick(r, SKIN);
+    const dress = r() < 0.35;
     const hair = pick(r, HAIR), trousers = dress ? 0x3a2f28 : pick(r, TROUSERS), shoes = 0x2a221c;
     // each moving part is one vertex-coloured mesh: 5 draw calls per islander
     const leg = part([[P.leg, trousers, [0, -0.155, 0]], [P.shoe, shoes, [0, -0.31, 0.03], [0.9, 0.55, 1.3]]]);

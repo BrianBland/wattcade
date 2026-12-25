@@ -2,11 +2,11 @@
 export const ROW_PX = 58;      // two-line .lh-opt incl. padding/border
 export const CHROME_PX = 160;  // tabs, title, hints, bonus line, panel padding, margins
 export const EDGE_PX = 12;
-export const GAP_PX = 10;
+const GAP_PX = 10;
 /** Below this viewport width (e.g. portrait iPad 820 px), the storm banner stacks below the top-left/top-right panels. */
-export const STORM_INLINE_MIN_W = 1020;
+const STORM_INLINE_MIN_W = 1020;
 
-export interface HudLayoutInput {
+interface HudLayoutInput {
   viewW: number;
   viewH: number;
   tlW?: number;
@@ -20,10 +20,8 @@ export interface HudLayoutInput {
 }
 
 export interface HudLayout {
-  stormStacked: boolean;
   stormTop: number;
   stormMaxW: number;
-  buildTopMin: number;
   buildMaxH: number;
   buildW: number;
   coachMaxW: number;
@@ -63,17 +61,17 @@ export function hudLayout(i: HudLayoutInput): HudLayout {
   const toastCenterX = i.buildOpen ? EDGE_PX + toastSpan / 2 : viewW / 2;
   const toastBottom = EDGE_PX + coachH + GAP_PX;
 
-  return { stormStacked, stormTop, stormMaxW, buildTopMin, buildMaxH, buildW, coachMaxW, toastCenterX, toastBottom, toastMaxW: toastSpan };
+  return { stormTop, stormMaxW, buildMaxH, buildW, coachMaxW, toastCenterX, toastBottom, toastMaxW: toastSpan };
 }
 
 export function rowWindow(total: number, sel: number, availH: number): { start: number; count: number } {
-  const fit = availH > 0 ? Math.floor((availH - CHROME_PX) / ROW_PX) : 7;
+  const fit = Math.floor((availH - CHROME_PX) / ROW_PX);
   const count = Math.max(3, Math.min(total, fit));
   const start = Math.max(0, Math.min(total - count, sel - Math.floor(count / 2)));
   return { start, count };
 }
 
-export interface StormHudView {
+interface StormHudView {
   bannerHead: string;
   bannerTime: string;
   barPct: number;

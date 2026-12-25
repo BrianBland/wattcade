@@ -1,5 +1,5 @@
 // Arcade card: banner art + progress line (shell calls these; keep tiny, no renderer imports).
-interface LighthouseSaveView { buildings?: Array<string | null>; shipsDockedTotal?: number; stormsWeatheredTotal?: number; lens?: number }
+interface LighthouseSaveView { buildings?: Array<string | null>; shipsDockedTotal?: number; stormsWeatheredTotal?: number }
 
 export function progressLine(save: unknown): string | null {
   const s = save as LighthouseSaveView | undefined;

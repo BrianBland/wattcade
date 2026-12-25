@@ -2,7 +2,7 @@
 // as they dock, holds their cap in a storm, and climbs the tower at dusk to light the lamp.
 import * as THREE from 'three';
 import { islandHeight, LIGHTHOUSE, LIGHTHOUSE_Y } from '../sim/layout';
-import { box, capsule, cyl, ico, lam, sphere } from './util';
+import { box, capsule, cyl, lam, sphere, blob } from './util';
 
 const KEEPER_COAT = new THREE.LatheGeometry([[0, 0.3], [0.15, 0.3], [0.17, 0.36], [0.175, 0.46], [0.165, 0.56], [0.165, 0.62], [0.14, 0.67], [0.08, 0.705], [0, 0.715]].map(([x, y]) => new THREE.Vector2(x, y)), 18);
 
@@ -10,7 +10,7 @@ const GALLERY_Y = LIGHTHOUSE_Y + 13.3, GALLERY_R = 1.62, DOOR = { x: LIGHTHOUSE.
 const GARDEN = { x: LIGHTHOUSE.x + 3.2, z: LIGHTHOUSE.z + 4.6 };
 const CLIMB_S = 4;
 
-export interface KeeperFrame {
+interface KeeperFrame {
   t: number; dt: number; inZone: boolean; storm: boolean; night: number;
   /** Seconds since the latest ship tied up (wave), and the harbour heading to face while waving. */
   dockAge: number; harbour: { x: number; z: number };
@@ -20,7 +20,7 @@ export interface KeeperFrame {
 
 export class Keeper {
   readonly group = new THREE.Group();
-  private arm: THREE.Group; private cap: THREE.Object3D; private body: THREE.Mesh; private legs: THREE.Group[] = [];
+  private arm: THREE.Group; private cap: THREE.Object3D; private legs: THREE.Group[] = [];
   private up = false; private first = true; private climbT = -1; private climbingUp = true;
   private ang = 0.6; private gx = GARDEN.x; private gz = GARDEN.z; private tx = GARDEN.x; private tz = GARDEN.z; private wait = 2;
 
@@ -36,11 +36,11 @@ export class Keeper {
       add(leg, sphere(0.06), lam(0x2a221c), 0.03, -0.31, 0).scale.set(1.3, 0.55, 0.9);
       this.legs.push(leg); g.add(leg);
     }
-    this.body = add(g, KEEPER_COAT, coat, 0, 0, 0);
+    add(g, KEEPER_COAT, coat, 0, 0, 0);
     add(g, cyl(0.168, 0.168, 0.05, 24), lam(0x3a2a1a), 0, 0.4, 0);
     add(g, sphere(0.13), skin, 0, 0.83, 0);
     add(g, sphere(0.026), skin, 0.128, 0.84, 0);
-    const beard = add(g, ico(0.11), lam(0xf4f1ea), 0.07, 0.76, 0); beard.scale.set(0.8, 0.9, 1.15);
+    const beard = add(g, blob(0.11), lam(0xf4f1ea), 0.07, 0.76, 0); beard.scale.set(0.8, 0.9, 1.15);
     this.cap = new THREE.Group();
     add(this.cap, cyl(0.14, 0.145, 0.1, 20), lam(0x1d2a40), 0, 0.95, 0);
     add(this.cap, cyl(0.15, 0.15, 0.02, 20), lam(0x111111), 0, 0.905, 0);

@@ -7,11 +7,7 @@ import { neighbours, upgradeCost } from '../sim/town';
 
 const taps = (...seq: Array<[number, Button]>) => new TimelineInput(seq.flatMap(([t, b]) => [{ t, press: b }, { t: t + 0.1, release: b }]));
 const snap = (s: { sim: { snapshot(): unknown } }) => s.sim.snapshot() as any;
-function withSave(data: Record<string, unknown>) {
-  const p = testProfile();
-  (p.gameData as Record<string, unknown>).lighthouse = { v: 2, buildings: PLOTS.map(() => null), grow: [], meadow: 0, shipsDockedTotal: 0, stormsWeatheredTotal: 0, ...data };
-  return p;
-}
+const withSave = (data: Record<string, unknown>) => testProfile({ gameData: { lighthouse: { v: 2, buildings: PLOTS.map(() => null), grow: [], meadow: 0, shipsDockedTotal: 0, stormsWeatheredTotal: 0, ...data } } });
 
 describe('steady resistance', () => {
   it('holds a low-power Z2 effort at constant cadence throughout the former three-minute swell', () => {
@@ -83,24 +79,22 @@ describe('build mode (bike-friendly)', () => {
   });
 
   it('a tap on a plot opens the build menu on that plot; Y cycles the camera', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: taps([0.1, 'y']), fake: { script: 'z2' }, seed: 1 });
+    const s = createGameSession({ game: module, profile: testProfile(), input: taps([0.1, 'y'], [0.3, 'y']), fake: { script: 'z2' }, seed: 1 });
     s.sim.receive!({ type: 'plot', plot: 7 });
     s.step(6);
     expect(snap(s).mode).toBe('build');
     expect(snap(s).cursor.plot).toBe(7);
-    expect(snap(s).view).toBe(0); // Y is ignored inside the build menu
+    expect(snap(s).tab).toBe('decor');
+    expect(snap(s).view).toBe(0); // inside the build menu Y switches to the Decorate tab
     s.sim.receive!({ type: 'mode', mode: 'watch' });
-    s.step(1);
-    s.sim.receive!({ type: 'view' });
-    s.step(1);
+    s.step(12);
     expect(snap(s).view).toBe(1);
   });
 });
 
 describe('saves and growth', () => {
   it('discards saves from the old 14-plot layout', () => {
-    const p = testProfile();
-    (p.gameData as Record<string, unknown>).lighthouse = { buildings: ['cottage', 'pier'], coin: 999, timber: 999, shipsDockedTotal: 3, stormsWeatheredTotal: 1 };
+    const p = testProfile({ gameData: { lighthouse: { buildings: ['cottage', 'pier'], coin: 999, timber: 999, shipsDockedTotal: 3, stormsWeatheredTotal: 1 } } });
     const s = createGameSession({ game: module, profile: p, input: new NullInput(), fake: { script: 'z2' }, seed: 1 });
     expect(snap(s).coin).toBe(20);
     expect((snap(s).buildings as unknown[]).every((b) => b === null)).toBe(true);

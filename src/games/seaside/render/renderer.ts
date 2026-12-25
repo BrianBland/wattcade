@@ -68,6 +68,8 @@ export class SeasideRenderer implements GameRenderer {
   private overlayEl: HTMLElement | null = null;
   /** Story clock for the world (advances with the sim's scene time, so pauses freeze it). */
   private clock = 0; private lastScene = ''; private lastSceneT = 0;
+  /** The place last drawn, whether the menu has been up since, and whether the next set starts on a world built from nothing. */
+  private drawn = { scene: '', progress: 0 }; private menuUp = false; private anew = false;
   private sound = new SeasideSound();
 
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }): void {
@@ -118,7 +120,8 @@ export class SeasideRenderer implements GameRenderer {
       const save = (this.profile?.gameData as Record<string, unknown> | undefined)?.seaside;
       this.view = new WorldView(this.worldCanvas!, getWorld(world), { pixel: pixelSetting(save), overlay: this.overlayEl, defer });
       this.view.resize(this.W, this.H); this.view.setInsets(this.insets);
-    } else this.view.setWorld(getWorld(world));
+    } else this.view.setWorld(getWorld(world), this.anew);
+    this.anew = false;
     return this.view;
   }
 
@@ -199,6 +202,13 @@ export class SeasideRenderer implements GameRenderer {
     this.flight?.dispose(); this.flight = null; this.endSet?.dispose(); this.endSet = null;
   }
 
+  /** The saved place was drawn ahead of the ride, behind the menu: a rider who picks another one there starts as if it never was. */
+  private leaveMenu(s: SeasideSnapshot): void {
+    if (s.menu) { this.menuUp = true; return; }
+    if (this.menuUp && (s.sceneId !== this.drawn.scene || Math.abs(s.scene.progress - this.drawn.progress) > 0.02)) { this.dropSets(); this.anew = true; }
+    this.menuUp = false; this.drawn.scene = s.sceneId; this.drawn.progress = s.scene.progress;
+  }
+
   private tickClock(s: SeasideSnapshot): number {
     const before = this.clock;
     this.clock += s.sceneId === this.lastScene ? Math.max(0, s.sceneT - this.lastSceneT) : s.sceneT;
@@ -210,6 +220,7 @@ export class SeasideRenderer implements GameRenderer {
     const g = this.g, s = snap as SeasideSnapshot;
     if (!g || !s || !this.W) return;
     const { W, H } = this;
+    this.leaveMenu(s);
     const dt = this.tickClock(s);
     this.sound.update(s, bike, dt, this.clock);
     if (s.sceneId !== 'title') this.setBlur(0);

@@ -28,7 +28,7 @@ export class SeasideSound {
   private rng = makeRng(0x5ea51de);
 
   update(s: SeasideSnapshot, bike: Readonly<BikeState> | null, dt: number, clock: number): void {
-    const b = { cadence3s: bike?.cadence3s ?? 0, power3s: bike?.power3s ?? 0 }, running = dt > 0 || !!s.menu || !!s.shop;
+    const b = { cadence3s: bike?.cadence3s ?? 0, power3s: bike?.power3s ?? 0 }, running = dt > 0 || !!s.menu || (!!s.shop && clock > 0); // (not in the frame drawn ahead of the ride)
     this.music.update(musicFor(s), running && !s.over);
     if (!sfxGraph()) { if (this.on) this.silence(); return; }
     this.on = true;

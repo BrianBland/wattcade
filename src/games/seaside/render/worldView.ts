@@ -137,10 +137,10 @@ export class WorldView {
     for (const e of this.extras) e.visible = on;
   }
 
-  /** Switch worlds (scene transitions). The old world's tiles and workers are dropped. */
-  setWorld(world: WorldDef): void {
+  /** Switch worlds (scene transitions). The old world's tiles and workers are dropped. `anew`: also if it is the same one. */
+  setWorld(world: WorldDef, anew = false): void {
     finish(this.work);
-    if (world === this.world) return;
+    if (world === this.world && !anew) return;
     this.stage.scene.remove(this.terrain.root); this.terrain.dispose();
     this.world = world; this.terrain = this.makeTerrain(); this.setupWorld();
   }

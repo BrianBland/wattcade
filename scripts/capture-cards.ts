@@ -5,9 +5,11 @@
 //   npm run capture:cards -- --only hamster    # one game
 //   --cache <dir>   reuse <dir>/<id>.{mp4,webp,key} when the key matches; record into it otherwise
 //   --cached-only   publish whatever the cache has (even if out of date) and record nothing (the fast first deploy, PR
-//                   previews). Games whose clip is out of date or missing go to $GITHUB_OUTPUT as `stale=<ids>`.
+//                   previews). Games whose clip is out of date or missing go to $GITHUB_OUTPUT as `stale=<JSON list of ids>`.
+//   --print-key     write `key=<key>` of the --only game to $GITHUB_OUTPUT and record nothing
 //   --base <url>    use a running dev server instead of starting one
 // Games are recorded one at a time: pages share the browser's one (software) GPU process, so parallel pages just contend.
+// CI gives each game a machine of its own instead.
 // Shots (script, sim time, crop) are in src/shell/cards/shots.ts. Needs ffmpeg and Playwright's Chromium.
 // A game that fails keeps its last cached clip, or has none (the card falls back to a plain accent-coloured banner); exit code stays 0.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +23,13 @@ import { cardKey } from './cards-key';
 const FPS = 30, LOOP_S = 6, FADE_S = 1, OUT_W = 640, OUT_H = 360;
 const arg = (k: string) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const only = arg('only'), cachedOnly = process.argv.includes('--cached-only');
+const printKey = process.argv.includes('--print-key');
 const outDir = resolve('public', 'cards'), cacheDir = arg('cache') ? resolve(arg('cache')!) : null;
+if (printKey) {
+  const line = `key=${cardKey(only!, CARD_SHOTS[only!])}\n`;
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line); else process.stdout.write(line);
+  process.exit(0);
+}
 mkdirSync(outDir, { recursive: true });
 if (cacheDir) mkdirSync(cacheDir, { recursive: true });
 
@@ -71,7 +79,7 @@ for (const [id, shot] of Object.entries(CARD_SHOTS)) {
   todo.push([id, shot, key]);
 }
 
-if (cachedOnly && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `stale=${stale.join(' ')}\n`);
+if (cachedOnly && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `stale=${JSON.stringify(stale)}\n`);
 
 if (todo.length) {
   let base = arg('base'), server: { close(): Promise<void> } | null = null;

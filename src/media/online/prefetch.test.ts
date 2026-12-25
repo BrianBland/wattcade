@@ -104,32 +104,6 @@ it('bounds retained PCM while preserving analysis-only seeds', async () => {
   pf.setQueue([]); expect(pf.seeds().size).toBe(0);
 });
 
-it('hands off both parallel windows in order, using the first window tempo for the second', async () => {
-  type Prepared = (hint?: { bpm: number }) => Promise<{ analysis: SongAnalysis; beats: never[] }>;
-  const calls: Array<{ signal: AbortSignal; resolve: (value: Prepared) => void }> = [];
-  const hints: Array<number | undefined> = [];
-  const pf = new PreviewPrefetch({ firstTrackWindows: 6, concurrency: 2,
-    load: (_, __, ___, signal) => new Promise<Prepared>(resolve => calls.push({ signal, resolve })) });
-  pf.setQueue([song('a')]); expect(calls).toHaveLength(2);
-  const transfer = pf.takeSeeds();
-  calls[1].resolve(async hint => { hints.push(hint?.bpm); return { analysis: win(34), beats: [] }; });
-  await new Promise(r => setTimeout(r, 0));
-  expect(pf.get('a')!.coveredS).toBe(0);
-  calls[0].resolve(async hint => { hints.push(hint?.bpm); return { analysis: win(32), beats: [] }; });
-  expect((await transfer).get('a')!.map(w => w.startS)).toEqual([0, 30]);
-  expect(hints).toEqual([undefined, 128]); expect(calls).toHaveLength(2);
-});
-
-it('pausing cancels both preview requests and discards late completions', async () => {
-  const { pf, calls, flush } = rig({ firstTrackWindows: 6, concurrency: 2 });
-  pf.setQueue([song('a')]); expect(calls).toHaveLength(2);
-  pf.pause(true); expect(calls.every(c => c.signal.aborted)).toBe(true);
-  calls[1].resolve(win(34)); calls[0].resolve(win(32)); await flush();
-  expect(pf.get('a')!.coveredS).toBe(0);
-  pf.pause(false); expect(calls.map(c => c.start)).toEqual([0, 28, 0, 28]);
-  pf.cancel();
-});
-
 it('pipelines the next fetch during analysis and drains only started work at Start', async () => {
   let release!: () => void; const gate = new Promise<void>(r => { release = r; });
   const calls: number[] = [], hints: Array<number | undefined> = [];

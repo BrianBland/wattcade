@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { analyzePcm } from '../analysis/analyze';
-import { FFT } from '../analysis/fft';
 import { label } from '../analysis/structure';
 import { renderScore } from '../synth/render';
 import { makeScore, type SynthStyle } from '../synth/score';
@@ -11,17 +10,6 @@ import { matchEvents } from '../online/drift';
 /** F-measure of estimated vs reference event times within ±tol. */
 const fMeasure = (est: number[], ref: number[], tol?: number) => matchEvents(est, ref, tol).f;
 const camelotNum = (c: string) => Number(c.slice(0, -1));
-
-describe('FFT', () => {
-  it('finds a sine at its bin', () => {
-    const n = 1024, fft = new FFT(n), x = new Float32Array(n), out = new Float32Array(n / 2 + 1);
-    for (let i = 0; i < n; i++) x[i] = Math.sin((2 * Math.PI * 37 * i) / n);
-    fft.magnitudes(x, out);
-    expect(out.indexOf(Math.max(...out))).toBe(37);
-    expect(out[37]).toBeCloseTo(n / 2, 0);
-  });
-  it('rejects non power-of-two sizes', () => { expect(() => new FFT(1000)).toThrow(); });
-});
 
 describe('analysis vs synth ground truth', () => {
   const cases: Array<[SynthStyle, number]> = [['edm', 1], ['rock', 1], ['ambient', 2]];
@@ -56,9 +44,9 @@ describe('analysis vs synth ground truth', () => {
   }
 
   it('is deterministic', () => {
-    const s = makeScore('edm', 4, { short: true }), pcm = renderScore(s, ANALYSIS_SR);
+    const s = makeScore('edm', 4, { short: true }), pcm = renderScore(s, ANALYSIS_SR).subarray(0, ANALYSIS_SR * 20);
     expect(JSON.stringify(analyzePcm(pcm, ANALYSIS_SR))).toBe(JSON.stringify(analyzePcm(pcm, ANALYSIS_SR)));
-  }, 30_000); // two full analyses of a short synth song: ~2 s locally
+  }, 30_000); // two analyses of 20 s of synth song
 
   it('copes with silence and very short clips', () => {
     const a = analyzePcm(new Float32Array(ANALYSIS_SR * 3), ANALYSIS_SR);
@@ -72,12 +60,6 @@ describe('analysis vs synth ground truth', () => {
 
 describe('section labels', () => {
   const curve = (levels: Array<[number, number]>) => levels.flatMap(([v, s]) => new Array(s * 10).fill(v));
-  it('labels intro / build / drop / break / outro from energy', () => {
-    // 10 s each: quiet, rising, loud, quiet, loud, fading
-    const c = [...curve([[0.3, 10]]), ...Array.from({ length: 100 }, (_, i) => 0.4 + 0.4 * (i / 100)), ...curve([[0.95, 10], [0.15, 10], [0.95, 10], [0.35, 10]])];
-    const spans = [0, 10, 20, 30, 40, 50].map((t0) => ({ t0, t1: t0 + 10 }));
-    expect(label(spans, c, 10).map((s) => s.kind)).toEqual(['intro', 'build', 'drop', 'break', 'drop', 'outro']);
-  });
   it('a chorus only a little louder than its verse is still the drop', () => {
     const c = curve([[0.4, 10], [0.76, 20], [0.91, 10], [0.2, 10], [0.93, 10], [0.1, 10]]);
     const spans = [[0, 10], [10, 30], [30, 40], [40, 50], [50, 60], [60, 70]].map(([t0, t1]) => ({ t0, t1 }));

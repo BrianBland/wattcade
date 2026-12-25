@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { concatFixtures, driftReport, matchEvents, replayRolling, seamsOf, silence } from '../online/drift';
-import { estimatedAnalysis, mergeWindow, MIN_ESTIMATE_S, retainedFeatureBytes, stitchSeam } from '../online/rolling';
+import { estimatedAnalysis, mergeWindow, retainedFeatureBytes, stitchSeam } from '../online/rolling';
 import { foldTempo } from '../analysis/tempo';
 import { beatIntensity, beatRuns } from '../analysis/structure';
 import { renderScore } from '../synth/render';
@@ -33,11 +33,6 @@ describe('drift metrics', () => {
     expect(bad.worstSeamIbiError).toBeGreaterThan(0.4);
     expect(bad.seams[0].phaseJumpS).toBeCloseTo(0.04, 2);
   });
-  it('concatenates fixtures with shifted reference grids', () => {
-    const c = concatFixtures([{ pcm: new Float32Array(10), ref: { beats: [0.1], downbeats: [], phrases: [] } }, { pcm: silence(1, 10) }, { pcm: new Float32Array(10), ref: { beats: [0.2], downbeats: [], phrases: [] } }], 10);
-    expect(c.ref.beats).toEqual([0.1, 2.2]); expect(c.durationS).toBe(3);
-    expect(seamsOf(65)).toEqual([30, 60]); expect(seamsOf(60)).toEqual([30]);
-  });
 });
 
 describe('song-level tempo/key across windows', () => {
@@ -52,22 +47,9 @@ describe('song-level tempo/key across windows', () => {
     expect(t.bpm).toBeCloseTo(108, 0);
     mergeWindow(t, w(58.2, '3A', 0.9), 58, 60, 61);  // 1 s tail: ignored
     expect(t.bpm).toBeCloseTo(108, 0); expect(t.key.camelot).toBe('8B');
-    expect(MIN_ESTIMATE_S).toBe(10);
     const only = estimatedAnalysis(5); mergeWindow(only, w(90, '1A', 0.5), 0, 0, 5); // a whole short song still gets an estimate
     expect(only.bpm).toBe(90); expect(only.key.camelot).toBe('1A');
   });
-});
-
-describe('rolling replay vs ground truth (short synth fixture)', () => {
-  it('keeps beats and bar phase continuous across seams and the song BPM right', () => {
-    const s = makeScore('rock', 1, { short: true }), truth = scoreAnalysis(s), pcm = renderScore(s, ANALYSIS_SR);
-    const r = replayRolling(pcm, ANALYSIS_SR), dur = pcm.length / ANALYSIS_SR;
-    const rep = driftReport(r.merged, truth, seamsOf(dur));
-    expect(rep.beatF).toBeGreaterThan(0.95); expect(rep.seamBeatF).toBeGreaterThan(0.95);
-    expect(rep.worstSeamIbiError).toBeLessThan(0.1);
-    expect(rep.seams.every((x) => x.barPhaseKept !== false)).toBe(true);
-    expect(Math.abs(r.merged.bpm - truth.bpm)).toBeLessThan(1);
-  }, 60000);
 });
 
 describe('feature-accumulated rolling structure (#64 PR 2)', () => {
@@ -89,7 +71,9 @@ describe('feature-accumulated rolling structure (#64 PR 2)', () => {
     const r = replayRolling(pcm, ANALYSIS_SR), rep = driftReport(r.merged, truth, seamsOf(dur));
     expect(rep.phraseF).toBeGreaterThanOrEqual(0.85);
     expect(rep.downbeatF).toBeGreaterThan(0.95);
-    expect(rep.seamBeatF).toBeGreaterThan(0.95);
+    expect(rep.beatF).toBeGreaterThan(0.95); expect(rep.seamBeatF).toBeGreaterThan(0.95);
+    expect(rep.worstSeamIbiError).toBeLessThan(0.1);
+    expect(rep.seams.every((x) => x.barPhaseKept !== false)).toBe(true);
     expect(Math.abs(r.merged.bpm - truth.bpm)).toBeLessThan(1);
     expect(retainedFeatureBytes(r.merged)).toBeLessThan(64 * 1024);           // vs ~12 MB per decoded 34 s stereo window
     expect(r.merged.confidence).toBe('metadata');

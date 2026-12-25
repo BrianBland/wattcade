@@ -12,6 +12,14 @@ const POLL_MS = 20_000;
 
 type Listener = () => void;
 
+async function fetchFeed(cache: RequestCache): Promise<string> {
+  const r = await fetch(FEED_URL, { cache });
+  if (!r.ok) throw new Error(`feed ${r.status}`);
+  const text = await r.text();
+  if (!text) throw new Error('feed empty');
+  return text;
+}
+
 class LiveClient {
   feed: LiveFeed | null = null;
   error = '';
@@ -21,6 +29,8 @@ class LiveClient {
   private manifests = new Map<string, Promise<LiveManifest>>();
   private modules = new Map<string, Promise<GameModule>>();
   private inflight: Promise<LiveFeed | null> | null = null;
+  /** The feed as last received and parsed, to spot an unchanged one. */
+  private text = '';
   /** The rider closed the "app update" notice: it stays closed until the page reloads (which takes the update). */
   shellDismissed = false;
 
@@ -41,12 +51,17 @@ class LiveClient {
     if (this.inflight) return this.inflight;
     this.inflight = (async () => {
       try {
-        const r = await fetch(FEED_URL, { cache: 'no-store' });
-        if (!r.ok) throw new Error(`feed ${r.status}`);
-        const feed = await r.json() as LiveFeed;
-        const changed = JSON.stringify(feed.versions.map((v) => [v.sha, v.checks])) !== JSON.stringify(this.feed?.versions.map((v) => [v.sha, v.checks])); // checks change after CI
-        this.feed = feed; this.error = '';
-        if (changed) this.emit();
+        // Revalidate: an unchanged feed comes back as an empty 304 and the browser hands over its stored copy. Old WebKit
+        // could show that as an empty body (bugs.webkit.org/show_bug.cgi?id=216125), so a failure gets one full download.
+        const text = await fetchFeed('no-cache').catch(() => fetchFeed('no-store'));
+        let changed = false;
+        if (text !== this.text) {
+          const feed = JSON.parse(text) as LiveFeed;
+          changed = JSON.stringify(feed.versions.map((v) => [v.sha, v.checks])) !== JSON.stringify(this.feed?.versions.map((v) => [v.sha, v.checks])); // checks change after CI
+          this.feed = feed; this.text = text;
+        }
+        const failed = this.error; this.error = '';
+        if (changed || failed) this.emit();
       } catch (e) { const msg = e instanceof Error ? e.message : String(e); if (msg !== this.error) { this.error = msg; this.emit(); } }
       finally { this.inflight = null; }
       return this.feed;

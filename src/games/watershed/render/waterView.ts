@@ -29,7 +29,23 @@ varying float vDepth; varying vec2 vFlow; varying float vFoam; varying vec3 vWPo
 #include <fog_pars_fragment>
 ${NOISE_GLSL}
 ${CLOUD_SHADOW_GLSL}
-vec2 ripple(vec2 p) { float e = 0.07, a = wsFbm(p); return vec2(wsFbm(p + vec2(e, 0.0)) - a, wsFbm(p + vec2(0.0, e)) - a) / e; }
+// wsNoise at p, q and r at once: close together they nearly always share p's cell, so its corners are worked out once
+float wsInCell(vec4 c, vec2 p) { vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(c.x, c.y, u.x), mix(c.z, c.w, u.x), u.y); }
+vec3 wsNoise3(vec2 p, vec2 q, vec2 r) {
+  vec2 i = floor(p);
+  vec4 c = vec4(wsHash(i), wsHash(i + vec2(1.0, 0.0)), wsHash(i + vec2(0.0, 1.0)), wsHash(i + vec2(1.0, 1.0)));
+  vec3 n = vec3(wsInCell(c, p), 0.0, 0.0);
+  if (floor(q) == i) n.y = wsInCell(c, q); else n.y = wsNoise(q);
+  if (floor(r) == i) n.z = wsInCell(c, r); else n.z = wsNoise(r);
+  return n;
+}
+// the slope of wsFbm at p, from two points a small step away
+vec2 ripple(vec2 p) {
+  float e = 0.07, a = 0.5; vec2 q = p + vec2(e, 0.0), r = p + vec2(0.0, e), o = vec2(17.1, 9.3); vec3 s = vec3(0.0);
+  for (int k = 0; k < 4; k++) { s += a * wsNoise3(p, q, r); p = p * 2.03 + o; q = q * 2.03 + o; r = r * 2.03 + o; a *= 0.5; }
+  s /= 0.9375;
+  return (s.yz - s.x) / e;
+}
 void main() {
   if (vDepth < 0.008) discard;
   float sp = length(vFlow);

@@ -19,7 +19,9 @@ Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSess
 - `rideStats.ts` (pure): power→speed model for virtual km / climb (sim-mode grade only), peak averages, variability index,
   local-calendar helpers (`localDay`, `weekday`, `weekOf`, `weekStreak`).
 - `kit.ts`: helpers games use in `src/games/<id>/achievements.ts` (`feat`, `tally`, `num`, `hasEvent`, `countEvents`). It must not
-  import the registry (achievements.ts does; games import kit).
+  import the registry (games import kit).
+- `achievementList.ts` (the cross-game achievements, and the list for any set of games) and `awardFrom.ts` (what a ride earns from a
+  list) know no game either, so ride tests load only their own. `achievements.ts` and `award.ts` apply them to the whole app.
 
 - Games in `wipGames` (under construction) are left out of `ACHIEVEMENTS`/`ACHIEVEMENT_GAME`: no awards, no counters, until they ship.
 

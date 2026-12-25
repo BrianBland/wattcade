@@ -1,5 +1,6 @@
 import type { Profile } from '../contracts';
-import { ACHIEVEMENTS, achievementValue } from './achievements';
+import { ACHIEVEMENTS } from './achievements';
+import { achievementValue } from './achievementList';
 import { RULES_VERSION, levelForXp } from './levels';
 
 /*

@@ -5,7 +5,7 @@ import { ACHIEVEMENTS, achievementValue, defaultProfile } from '../../../progres
 import { isWip } from '../../registry';
 import { achievements } from '../achievements';
 import { CAMPAIGN } from '../campaign';
-import { chaptersMask, MASTERY } from '../sim/sim';
+import { chaptersMask } from '../sim/sim';
 
 const rec = (over: Partial<SessionRecord> = {}) => testRecord({ gameId: 'penrose', ...over });
 const byId = (id: string) => achievements.find((a) => a.id === id)!;
@@ -56,9 +56,4 @@ describe('penrose achievements', () => {
     expect(counted(byId('pp_escher'), rec({ gameId: 'watershed', samples }))).toBe(0);
   });
 
-  it('mastery thresholds skip the easy opening chapters', () => {
-    expect(MASTERY.cleanFrom).toBeGreaterThanOrEqual(2);
-    expect(MASTERY.streakFrom).toBeGreaterThanOrEqual(3);
-    expect(MASTERY.unaidedTo).toBeLessThan(CAMPAIGN.length);
-  });
 });

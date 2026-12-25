@@ -163,7 +163,8 @@ describe('fish catalogue', () => {
 
   it('every fishing stop in the story (turnout, pier, beach, lava) has a location and its sprints as bite slots', () => {
     const stops = STORY.filter((s) => s.kind === 'fish' && 'effortS' in s.length);
-    expect(stops.map((s) => `${s.id}:${s.fishing}`)).toEqual(['turnout1:turnout', 'pier:pier', 'beach:beach', 'magma:lava']);
+    expect(stops.length).toBeGreaterThan(0);
+    for (const s of stops) expect(s.fishing && SPOTS[s.fishing], s.id).toBeTruthy();
     expect(stops.every((s) => s.pulls.length > 0)).toBe(true);
   });
 });

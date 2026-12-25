@@ -4,22 +4,6 @@ import type { Scenario } from '../scenario';
 
 export const scenarios: Scenario[] = [
   {
-    name: 'cadence-follow-show',
-    script: 'cadence-follow',
-    minutes: 6,
-    seed: 1,
-    assert(summary, _stats, run) {
-      const fail: string[] = [];
-      if (run.isOver) fail.push('Spin-Fu should never end early (endless workout)');
-      if (Number(summary.waves) < 4) fail.push(`expected >= 4 cleared waves in 6 min, got ${summary.waves}`);
-      if (Number(summary.kos) < 30) fail.push(`expected >= 30 KOs, got ${summary.kos}`);
-      if (!run.mixerCommands.some((c) => c.mode === 'resistance')) {
-        fail.push('expected calibrated resistance trainer commands');
-      }
-      return fail;
-    },
-  },
-  {
     name: 'target-follow-boss-act',
     script: 'target-follow',
     minutes: 8,

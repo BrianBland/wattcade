@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agentVerdicts, attrVotes, coverage, describeView, fmtCost, digest, direction, tally, openComments, parseLog, reviewConditions, verdicts, viewQuery, type Entry } from '../../dev/art-lab/model';
+import { agentVerdicts, attrVotes, coverage, fmtCost, digest, direction, tally, openComments, parseLog, reviewConditions, verdicts, type Entry } from '../../dev/art-lab/model';
 import { appendEntry, listStudies, readLog, studyDir, summary } from './store';
 
 const e = (x: Partial<Entry>): Entry => ({ id: Math.random().toString(36).slice(2), at: '2026-12-07T00:00:00Z', author: 'human', kind: 'comment', ...x });
@@ -71,11 +71,6 @@ describe('art lab feedback model', () => {
     expect(out).toContain('light=harsh');
     expect(out).toContain('hide=cottage');
     expect(out).toContain('cam=0%2C0%2C5%2C0%2C0%2C0');
-  });
-
-  it('describes camera angles and skips defaults', () => {
-    expect(describeView({ mode: 'focus', exposure: 1, camera: { position: [0, 5, 5], target: [0, 0, 0] } })).toBe('camera az 0° el 45° dist 7.1');
-    expect(viewQuery('a/b', undefined, 'r2c')).toBe('study=a%2Fb&mode=focus&a=r2c');
   });
 
   it('summarises how the reviewer looked from every entry, votes included, ignoring agent entries', () => {

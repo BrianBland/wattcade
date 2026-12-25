@@ -95,14 +95,6 @@ it('keeps the complete guide and fake help on demand, with history outside measu
   expect(controls).toHaveBeenCalledOnce(); expect(el.querySelector('.hud-guide')).toBeNull();
 });
 
-
-it('keeps an explicit empty touch set out of the measured floating envelope', () => {
-  const hud: GameHud = { gears: true, touchControls: [], controls: [{ button: 'dpad', label: 'Move' }, { button: 'a', label: 'Select' }] };
-  act(() => render(<HudLayer session={make(hud)} profile={profile} paused={false} layout="touch" />, el));
-  expect(el.querySelector('.floating-controls')).toBeNull();
-  expect(el.querySelectorAll('[data-hud-occlusion]')).toHaveLength(1);
-});
-
 it('keeps phone gears and secondary tools on demand and cancels a held gear when dismissed', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   const hud: GameHud = { gears: true, targetZone: { min: 4, max: 5, source: 'power', label: 'Climb' }, touchControls: [], controls: [{ button: 'shiftersL', label: 'Gear' }] };

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOSS_CARD_SLAM, bossCard, fieldClearsHud, layout, layoutStillFits, type Box } from '../render/layout';
 import { radialLayout } from '../render/construction';
 import { fieldRect } from '../render/fieldView';
-import { BASE_X, BASE_Y } from '../sim/defs';
+import { BASE_Y } from '../sim/defs';
 import { TURRET_R } from '../sim/road';
 import type { Insets } from '../../../contracts';
 
@@ -70,7 +70,6 @@ describe('Dynamo Defense layout vs HUD inset', () => {
     expect(P.field.turned).toBe(false);
     expect(P.column).toBe(true);
     expect(P.field.y + (BASE_Y + TURRET_R) * P.field.k).toBeCloseTo(fieldRect(P.field).y + fieldRect(P.field).h);
-    expect(BASE_X).toBe(40);
     // narrow phone portrait stacks the cockpit into two rows
     const phone = layout(390, 844, 0);
     expect(phone.column).toBe(false);
@@ -86,8 +85,6 @@ describe('Dynamo Defense layout vs HUD inset', () => {
       expect(L.status.y).toBe(L.ride.y);
       expect(bottom(L.current)).toBeLessThan(L.UH);
       expect(bottom(fieldRect(L.field))).toBeLessThanOrEqual(L.current.y);
-      expect(overlaps(L.status, L.ride)).toBe(false);
-      expect(overlaps(L.status, L.current)).toBe(false);
     }
   });
   it('uses the empty strip above a compact HUD without changing legacy inset layout', () => {

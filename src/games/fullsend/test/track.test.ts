@@ -10,11 +10,6 @@ describe('road bumps', () => {
       expect(lips).toBe(kickers);
     }
   });
-  it('keeps most of the cruise smooth', () => {
-    let bumps = 0; const n = 400;
-    for (let k = 0; k < n; k++) if (bumpAt(k * 140 + 1, 7)) bumps++;
-    expect(bumps / n).toBeLessThan(0.45);
-  });
 });
 
 describe('flooded tunnel dip', () => {

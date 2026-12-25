@@ -33,6 +33,8 @@ export class Sky {
   private snow: THREE.Points; private snowPos: Float32Array; private cloudT = 0;
   private out: SkyOut = { night: 0, horizon: new THREE.Color(), sunDir: new THREE.Vector3(), sunColor: new THREE.Color(), sunI: 1, flash: 0 };
 
+  get snowing() { return this.snow.visible; }
+
   constructor() {
     this.uni = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() } };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12), new THREE.ShaderMaterial({

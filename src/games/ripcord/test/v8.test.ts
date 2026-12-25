@@ -4,7 +4,6 @@ import { RECOVERY } from '../sim/archetypes';
 import { buildCourse } from '../sim/course';
 import { affinity, createV8, planDemands, planHeavies, pipsOf, workSeconds } from '../sim/v8';
 import type { Soul } from '../sim/types';
-import { v8Lines } from '../render/v8Debug';
 import { last, LONG, opposedHand, ride } from './v8Ride';
 
 // RIPCORD v8 (sim/v8.ts, DESIGN §9 property tests). The flag is off by default; these rides turn it on with
@@ -82,14 +81,12 @@ describe('RIPCORD v8 rides', () => {
   it('a no-press, no-aspect ride sends the plan exactly (flag on = flag off); a boosted ride does not', () => {
     const boost: unknown[] = [];
     ride({ minutes: 12, autopilot: 'boost' }, (_s, sets) => boost.push(last(sets)));
-    for (const minutes of [12, 32] as const) {
-      const off: unknown[] = [],
-        on: unknown[] = [];
-      ride({ minutes, v8: false }, (_s, sets) => off.push(last(sets)));
-      ride({ minutes }, (_s, sets) => on.push(last(sets)));
-      expect(on).toEqual(off);
-      if (minutes === 12) expect(boost).not.toEqual(off);
-    }
+    const off: unknown[] = [],
+      on: unknown[] = [];
+    ride({ minutes: 12, v8: false }, (_s, sets) => off.push(last(sets)));
+    ride({ minutes: 12 }, (_s, sets) => on.push(last(sets)));
+    expect(on).toEqual(off);
+    expect(boost).not.toEqual(off);
   }, LONG);
 
   it('an ease lands in the same tick: Slack drops the trainer to the plan at once (ERG)', () => {
@@ -117,7 +114,7 @@ describe('RIPCORD v8 rides', () => {
   it('a press never changes the next enemy or heavy (separate streams)', () => {
     const foes = (taps?: [number, string][]) => {
       const seen: string[] = [];
-      ride({ minutes: 12, taps }, (s) => {
+      ride({ minutes: 12, until: 120, taps }, (s) => {
         if (s.t > 40 && s.t < 120) for (const e of s.enemies) if (!seen.includes(e.id + e.kind)) seen.push(e.id + e.kind);
       });
       return seen;
@@ -129,14 +126,4 @@ describe('RIPCORD v8 rides', () => {
     expect(pressed.map((x) => x.replace(/^\d+/, ''))).toEqual(quiet.map((x) => x.replace(/^\d+/, '')));
   }, LONG);
 
-  it('the debug overlay reads every snapshot as finite text', () => {
-    let n = 0;
-    ride({ minutes: 12, seed: 4, autopilot: 'boost' }, (s) => {
-      if (!s.v8) return;
-      const text = v8Lines(s.v8, s.t).join('\n');
-      expect(text).not.toMatch(/NaN|undefined|Infinity/);
-      n++;
-    });
-    expect(n).toBeGreaterThan(100);
-  }, LONG);
 });

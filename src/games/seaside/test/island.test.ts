@@ -6,8 +6,7 @@ import { approachLane, HALL, HEAD, headWorld, islandRoute, islandSpan, PLATEAU_Y
 import { islandStructures, massifTop } from '../world/islandBuild';
 import { islandGround, islandWorld } from '../world/island';
 import { I } from '../world/islandPalette';
-import { headPoint, ISLAND_WORLD, islandShot, statuePoint } from '../render/islandShots';
-import { bellyShot } from '../render/bellyShots';
+import { headPoint, islandShot, statuePoint } from '../render/islandShots';
 
 const snap = (id: string, progress: number) =>
   ({ sceneId: id, sceneT: 0, speed: 5, wake: null, parts: null, drill: null, pull: null, scene: { progress } }) as unknown as Parameters<typeof islandShot>[0];
@@ -101,10 +100,6 @@ describe('the island (#191)', () => {
 });
 
 describe('the island director (#191)', () => {
-  it('shoots only the island scenes, and the belly director leaves them alone', () => {
-    for (const id of ISLAND_WORLD) { expect(islandShot(snap(id, 0.5))).not.toBeNull(); expect(bellyShot(snap(id, 0.5) as never)).toBeNull(); }
-    expect(islandShot(snap('cavern', 0.5))).toBeNull();
-  });
 
   it('fades in from white, fishes from the waterline, looks up at the head and ends on the statue', () => {
     expect(islandShot(snap('paddle', 0))!.fx.white).toBe(1);

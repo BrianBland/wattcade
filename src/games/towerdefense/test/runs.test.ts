@@ -24,7 +24,7 @@ describe('endless runs', () => {
   it('provides a garage pause action only during runs', () => {
     const { s, snap } = ride();
     const actions = s.sim.menuActions!();
-    expect(actions).toEqual([{ id: 'garage', label: 'End the run · back to the ride select', action: { type: 'bail' } }]);
+    expect(actions.map(({ id, action }) => ({ id, action }))).toEqual([{ id: 'garage', action: { type: 'bail' } }]);
     s.sim.receive!(actions[0].action); s.step(1);
     expect(snap().phase).toBe('garage');
     expect(s.sim.menuActions!()).toEqual([]);

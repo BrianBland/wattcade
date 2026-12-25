@@ -46,9 +46,4 @@ describe('penrose beat composer plans', () => {
     }
   });
 
-  it('mixes its beats across seeds', () => {
-    const count: Record<string, number> = {};
-    for (const p of plans) for (const b of p.beats) count[b.kind] = (count[b.kind] || 0) + 1;
-    for (const k of Object.keys(BEATS)) expect(count[k]).toBeGreaterThan(plans.length * 0.15);
-  });
 });

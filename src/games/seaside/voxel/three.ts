@@ -92,12 +92,49 @@ export function voxelMaterial(opts: { size: number; jitter: number; origin?: rea
 export function geometryFrom(m: MeshData): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+  geo.setAttribute('normal', m.normals instanceof Int8Array ? new THREE.BufferAttribute(m.normals, 4, true) : new THREE.BufferAttribute(m.normals, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(m.colors, 3));
   if (m.sunVis) geo.setAttribute('sunVis', new THREE.BufferAttribute(m.sunVis, 1));
   if (m.voxL && m.voxT) { geo.setAttribute('voxL', new THREE.BufferAttribute(m.voxL, 3)); geo.setAttribute('voxT', new THREE.BufferAttribute(m.voxT, 2)); }
   geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
   geo.computeBoundingSphere();
+  return geo;
+}
+
+/** A buffer that asks for its array instead of holding it. */
+class UploadOnlyAttribute extends THREE.BufferAttribute {
+  constructor(from: THREE.BufferAttribute, readonly read: () => THREE.TypedArray) { super(from.array, from.itemSize, from.normalized); }
+}
+// On the class, once: three.js reads the other fields of every buffer on every draw, and an object whose own field is
+// redefined turns slow to read.
+Object.defineProperty(UploadOnlyAttribute.prototype, 'array', { get(this: UploadOnlyAttribute) { return this.read(); }, set() {} });
+
+const arraysOf = (m: MeshData) => new Map<string, THREE.TypedArray | undefined>(Object.entries({
+  position: m.positions, normal: m.normals, color: m.colors, sunVis: m.sunVis, voxL: m.voxL, voxT: m.voxT, index: m.indices }));
+let told = false;
+
+/**
+ * `geometryFrom` for meshes that can be made again: each array is let go once it is on the graphics chip, so it isn't
+ * also held in ordinary memory. Whatever reads one after that (three.js, when it uploads everything again after a lost
+ * context) has the mesh made again by `remake`, once for all its buffers, and held no longer than the current frame:
+ * no reader can bring the memory back.
+ */
+export function uploadOnlyGeometry(m: MeshData, remake: () => MeshData): THREE.BufferGeometry {
+  const geo = geometryFrom(m);
+  let held = arraysOf(m);
+  const read = (name: string) => {
+    if (!held.has(name)) {
+      if (import.meta.env?.DEV && !told) { told = true; console.warn('Seaside: land already drawn is merged again. Right once after a lost graphics context; otherwise something reads `attribute.array` on it, which costs that merge every time (voxel/three.ts).'); }
+      const again = held = arraysOf(remake());
+      queueMicrotask(() => again.clear());
+    }
+    return held.get(name)!;
+  };
+  for (const [name, a] of Object.entries({ ...geo.attributes, index: geo.index! }) as Array<[string, THREE.BufferAttribute]>) {
+    const b = new UploadOnlyAttribute(a, () => read(name));
+    b.onUpload(() => { held.delete(name); });
+    if (name === 'index') geo.setIndex(b); else geo.setAttribute(name, b);
+  }
   return geo;
 }
 

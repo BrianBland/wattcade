@@ -19,8 +19,10 @@ function ride(speed: number, seconds: number, perTick: number) {
 }
 
 describe('route streaming', () => {
+  let fifty: ReturnType<typeof ride> | undefined;
+  const fiftySeconds = () => (fifty ??= ride(10, 50, 24)); // read-only: ridden once
   it('requests tiles ahead of a moving camera before they are needed on screen', () => {
-    const { requested, shown } = ride(10, 50, 24);
+    const { requested, shown } = fiftySeconds();
     const late: string[] = [];
     let fine = 0;
     for (const [k, ts] of shown) {
@@ -34,7 +36,7 @@ describe('route streaming', () => {
   });
 
   it('evicts tiles behind the camera once they fall out of range', () => {
-    const { w, st, s } = ride(10, 50, 24);
+    const { w, st, s } = fiftySeconds();
     expect(st.stats.evicted).toBeGreaterThan(0);
     const cam = w.route.at(s);
     for (const [k, e] of st.tiles) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_RIDE, LEVELS, LevelRun, levelPlan, levelsCleared, suggestedLevel, totalDrops, unlocked, WARMUP, type LevelMetrics } from '../sim/levels';
+import { FREE_RIDE, LEVELS, LevelRun, levelPlan, levelsCleared, suggestedLevel, totalDrops, unlocked, type LevelMetrics } from '../sim/levels';
 import { planMinutes } from '../sim/plan';
 import { progressLine } from '../card';
 
@@ -23,7 +23,6 @@ describe('watershed campaign levels', () => {
       // skipping the warm-up drops evaporation and cloud only
       expect(levelPlan(l, true)).toEqual(p.slice(2));
     }
-    expect(WARMUP.length).toBe(3);
     expect(LEVELS.find((l) => l.id === 'millbrook-flood')!.blocks.filter((b) => b.surge).length).toBe(3);
     expect(LEVELS.find((l) => l.id === 'homecoming')!.blocks.some((b) => b.phase === 'salmon')).toBe(true);
   });

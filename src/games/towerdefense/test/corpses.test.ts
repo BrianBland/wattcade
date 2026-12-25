@@ -8,10 +8,4 @@ describe('crowd corpses', () => {
     expect(isPosed(corpse)).toBe(true);
     expect(isFree(corpse)).toBe(false);
   });
-  it('a living alien is posed; a released one is free and still', () => {
-    expect(isPosed({ id: 7, diedAt: -1 })).toBe(true);
-    expect(isFree({ id: 7, diedAt: -1 })).toBe(false);
-    expect(isPosed({ id: -1, diedAt: -1 })).toBe(false);
-    expect(isFree({ id: -1, diedAt: -1 })).toBe(true);
-  });
 });

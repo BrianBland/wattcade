@@ -1,11 +1,14 @@
 import { serializeBluetooth, ConnectionCancelled, bluetoothLog } from '../devices/bluetooth/lifecycle';
 import { withTimeout } from '../devices/ftms/steps';
 
+const LOOKING = 'waiting for device advertisement';
+/** The look ended without a sign of the device: it is off or out of range. */
+export const notSeen = (e: unknown): boolean => e instanceof Error && e.message.includes(LOOKING);
 /** getDevices() grants can need fresh discovery before GATT, notably after a Bluefy reload. */
-export async function discoverSavedDevice(device: BluetoothDevice, progress: (step: string) => void, signal?: AbortSignal): Promise<void> {
-  return serializeBluetooth(() => discover(device, progress, signal), signal);
+export async function discoverSavedDevice(device: BluetoothDevice, progress: (step: string) => void, signal?: AbortSignal, ms = 10000): Promise<void> {
+  return serializeBluetooth(() => discover(device, progress, signal, ms), signal);
 }
-async function discover(device: BluetoothDevice, progress: (step: string) => void, signal?: AbortSignal): Promise<void> {
+async function discover(device: BluetoothDevice, progress: (step: string) => void, signal: AbortSignal | undefined, ms: number): Promise<void> {
   // Browsers without advertisement support retain the existing direct GATT path.
   if (typeof device.watchAdvertisements !== 'function') return;
   progress('Waiting for device advertisement');
@@ -24,7 +27,7 @@ async function discover(device: BluetoothDevice, progress: (step: string) => voi
   try {
     await withTimeout(Promise.race([canceled, Promise.all([
       device.watchAdvertisements({ signal: abort.signal }), received,
-    ])]), 10000, 'waiting for device advertisement');
+    ])]), ms, LOOKING);
     bluetoothLog(`${device.name ?? 'BLE'}: advertisement received`);
     progress('Connecting GATT');
   } finally {

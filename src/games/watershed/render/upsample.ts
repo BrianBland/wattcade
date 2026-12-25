@@ -10,22 +10,19 @@ export const fine = (n: number) => 2 * n - 1;
  * `tmp` must hold fine(nx) × ny × ch values.
  */
 export function upsample2(src: ArrayLike<number>, nx: number, ny: number, out: Float32Array, tmp: Float32Array, cubic = true, ch = 1): void {
-  const FX = fine(nx), FY = fine(ny);
-  const mid = cubic
-    ? (a: number, b: number, c: number, d: number) => (-a + 9 * b + 9 * c - d) / 16
-    : (_a: number, b: number, c: number) => (b + c) / 2;
-  for (let j = 0; j < ny; j++) for (let I = 0; I < FX; I++) {
-    const i = I >> 1;
-    for (let c = 0; c < ch; c++) {
-      const at = (ii: number) => src[(j * nx + Math.max(0, Math.min(nx - 1, ii))) * ch + c];
-      tmp[(j * FX + I) * ch + c] = I & 1 ? mid(at(i - 1), at(i), at(i + 1), at(i + 2)) : at(i);
-    }
-  }
-  for (let J = 0; J < FY; J++) {
-    const j = J >> 1;
-    for (let I = 0; I < FX; I++) for (let c = 0; c < ch; c++) {
-      const at = (jj: number) => tmp[(Math.max(0, Math.min(ny - 1, jj)) * FX + I) * ch + c];
-      out[(J * FX + I) * ch + c] = J & 1 ? mid(at(j - 1), at(j), at(j + 1), at(j + 2)) : at(j);
-    }
+  const row = fine(nx) * ch;
+  for (let j = 0; j < ny; j++) double(src, j * nx * ch, tmp, j * row, nx, ch, cubic);
+  double(tmp, 0, out, 0, ny, row, cubic);
+}
+
+/** Copy `n` points of `w` values each from `src` (at `s`) to `out` (at `o`), with a midpoint between every two. */
+function double(src: ArrayLike<number>, s: number, out: Float32Array, o: number, n: number, w: number, cubic: boolean): void {
+  for (let i = 0; i < n; i++, s += w, o += 2 * w) {
+    for (let c = 0; c < w; c++) out[o + c] = src[s + c];
+    if (i === n - 1) return;
+    // the points before, after and after that; past either end the last one repeats
+    const a = i > 0 ? s - w : s, b = s + w, d = i < n - 2 ? b + w : b, m = o + w;
+    if (cubic) for (let c = 0; c < w; c++) out[m + c] = (-src[a + c] + 9 * src[s + c] + 9 * src[b + c] - src[d + c]) / 16;
+    else for (let c = 0; c < w; c++) out[m + c] = (src[s + c] + src[b + c]) / 2;
   }
 }

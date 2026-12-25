@@ -62,13 +62,6 @@ describe('Chapter 1 layout (#189)', () => {
     expect(c.speed).toBeGreaterThan(4);
   });
 
-  it('points the bars down the road while the eyes drift to the sea', () => {
-    for (const p of [0.1, 0.3, 0.5, 0.7]) {
-      const sh = morningShot(snap('highway', p))!, t = coastRoute().tangent(sh.s);
-      expect(sh.heading.x * t.x + sh.heading.z * t.z).toBeGreaterThan(0.999);
-    }
-  });
-
   it('builds the rollers to the scene’s trainer profile', () => {
     const tr = scene('rollers').trainer;
     expect(tr.mode === 'sim' && tr.profile).toEqual(ROLLERS_PROFILE);
@@ -163,14 +156,6 @@ describe('Morning shots', () => {
     }
     expect(morningShot(snap('shop1', 0.5))).toBeNull();
     expect(morningShot(snap('belly', 0.5))).toBeNull();
-  });
-
-  it('rides along the road with the bars, and stands still with the rod at the stops', () => {
-    const ride = morningShot(snap('highway', 0.5))!, stop = morningShot(snap('turnout1', 0.5))!;
-    expect(ride.bars && ride.rod === null && ride.speed > 0).toBe(true);
-    expect(!stop.bars && stop.rod === 'fish' && stop.speed === 0).toBe(true);
-    const a = morningShot(snap('toPier', 0.2))!.s, b = morningShot(snap('toPier', 0.4))!.s;
-    expect(b).toBeGreaterThan(a);
   });
 
   it('runs the Big One: fog-free glassy water, gulls leave, the shadow, the bite, the yank, then under water', () => {

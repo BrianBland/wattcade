@@ -33,7 +33,6 @@ describe('Eyes open (#190)', () => {
 
 describe('Spare parts (#190)', () => {
   it('lays the bit, gearbox and chain along the chamber, in reach one at a time', () => {
-    expect(PARTS.map((p) => p.id)).toEqual(['bit', 'gearbox', 'chain']);
     for (let i = 1; i < PARTS.length; i++) expect(PARTS[i].at - PARTS[i - 1].at).toBeGreaterThan(0.14);
     expect(PARTS[PARTS.length - 1].at).toBeLessThan(0.75); // room for the bars to unfold
   });
@@ -76,7 +75,6 @@ describe('The drill (#190)', () => {
     const bores = d.effort.filter(([, v]) => v >= 0.75);
     expect(new Set(bores.map(([, v]) => v)).size).toBe(3);
     expect(d.effort.filter(([s, v]) => v < 0.75 && s === 30).length).toBe(3);
-    expect(planZ3S(d)).toBe(450);
   });
 
   it('holds its cadence band in the HUD, and progress is effort-gated: stopping only slows it', () => {

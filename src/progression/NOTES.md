@@ -4,7 +4,7 @@ Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSess
 
 - Wardrobe migration: `cosmetics/migrate.ts` maps old reward picks, drops retired equipment and ownership snapshots, and persists once. Old/new profiles use current unlock rules; import/export strips retired ownership. Achievement goals and XP are unchanged.
 - `ProfileStore(dbName?)`: `list/get/create(name)/update/delete/getLastProfileId/setLastProfileId/exportJson/importJson` (import merges by id, returns count). Settings are merged over defaults on read. `updateGameData` writes one game slot. `award` writes XP and cosmetics and keeps game slots already stored.
-- `SessionStore(dbName?)`: `save(record)`, `list(profileId)` newest first; keeps last 200 per profile.
+- `SessionStore(dbName?)`: `save(record)`, `list(profileId)` newest first; keeps last 200 per profile. `summaries(profileId, except)` = `list` cut to game, time and kJ for the arcade's totals; these numbers are kept under `r:<profile>`, so each ride is read in full once. They are only a cache and are never updated, which is safe because a game ride is saved once, when it ends. Only warm-ups can be saved twice (`takePendingRide` in a second page), so they are left out (`except`). If game rides ever become recoverable, `save` must drop their kept numbers.
 - `awardSession(profile, record) -> { profile, xpGained, baseXp, newAchievements: {id,name,desc,bonusXp}[] }` (pure; does not mutate input; caller persists).
 - XP = round(kJ) + 2*activeMin (samples with cadence>20 at 1 Hz) + round(zone2 min) + 5*sprints + achievement bonuses. Zone 2 = `stats.zoneSeconds[1]` (index 0 = zone 1).
 - `MIN_AWARD_ACTIVE_S` = 120: shorter rides (by duration or pedalling samples) earn no XP/achievements and do not advance lifetime, calendar, variety or game counters. The shell uses the same minimum for warm-up credit; previews and saved awards share this gate.
@@ -19,7 +19,9 @@ Exports (`src/progression/index.ts`): `ProfileStore`, `SessionStore`, `awardSess
 - `rideStats.ts` (pure): power→speed model for virtual km / climb (sim-mode grade only), peak averages, variability index,
   local-calendar helpers (`localDay`, `weekday`, `weekOf`, `weekStreak`).
 - `kit.ts`: helpers games use in `src/games/<id>/achievements.ts` (`feat`, `tally`, `num`, `hasEvent`, `countEvents`). It must not
-  import the registry (achievements.ts does; games import kit).
+  import the registry (games import kit).
+- `achievementList.ts` (the cross-game achievements, and the list for any set of games) and `awardFrom.ts` (what a ride earns from a
+  list) know no game either, so ride tests load only their own. `achievements.ts` and `award.ts` apply them to the whole app.
 
 - Games in `wipGames` (under construction) are left out of `ACHIEVEMENTS`/`ACHIEVEMENT_GAME`: no awards, no counters, until they ship.
 

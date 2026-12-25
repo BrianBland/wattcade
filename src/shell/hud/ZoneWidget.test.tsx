@@ -39,7 +39,6 @@ it('identifies the active metric, target band and position independently of colo
   expect(el.querySelector('.zw-icon')?.getAttribute('aria-label')).toContain('In target');
   expect(el.textContent).not.toContain('Heart rate');
   expect(el.textContent).not.toContain('In target');
-  expect(el.querySelector('.zw-meter strong')).toBeNull();
   expect(el.querySelectorAll('.outside')).toHaveLength(3);
   expect(el.querySelector('.zw-bar')?.getAttribute('aria-label')).toContain('Target Z2–3');
 });

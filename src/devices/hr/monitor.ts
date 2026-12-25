@@ -1,5 +1,5 @@
 import type { DeviceSample, HrDevice } from '../../contracts';
-import { Attempt, ConnectionLifecycle, bluetoothLog, type ConnectionOptions } from '../bluetooth/lifecycle';
+import { Attempt, ConnectionLifecycle, bluetoothLog, pickDevice, type ConnectionOptions } from '../bluetooth/lifecycle';
 import { parseHeartRate } from './codec';
 
 const HR_SERVICE_FULL = '0000180d-0000-1000-8000-00805f9b34fb';
@@ -38,7 +38,7 @@ export class HeartRateMonitor implements HrDevice {
     // Bluefy sometimes rejects with a bare non-Error value (e.g. `2`); label it. Try the full-form UUID first, then 16-bit.
     let device: BluetoothDevice | undefined; const errs: string[] = [];
     for (const svc of [HR_SERVICE_FULL, 0x180d] as BluetoothServiceUUID[]) {
-      try { device = await navigator.bluetooth.requestDevice({ filters: [{ services: [svc] }] }); break; }
+      try { device = await pickDevice({ filters: [{ services: [svc] }] }); break; }
       catch (e) {
         if ((e as { name?: string })?.name === 'NotFoundError') throw e; // user cancelled
         errs.push(`${svc}: ${e instanceof Error ? `${e.name}: ${e.message}` : `rejected with ${String(e)}`}`);
@@ -86,8 +86,9 @@ export class HeartRateMonitor implements HrDevice {
     a.check(); this.emit(true);
   }
   private handleDisconnect(): void {
-    this.lifecycle.disconnected();
-    this.teardown(); this.emit(false);
+    const lost = this.lifecycle.disconnected();
+    this.teardown(); if (lost) return;
+    this.emit(false);
     this.lifecycle.recover(a => this.setup(a), step => this.step(step));
   }
   private emit(connected: boolean) { for (const cb of this.statusCbs) cb({ connected }); }

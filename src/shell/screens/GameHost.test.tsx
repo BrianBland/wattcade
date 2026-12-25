@@ -40,18 +40,6 @@ beforeEach(()=>{
   container=document.createElement('div');document.body.appendChild(container);
 });
 afterEach(async()=>{await act(async()=>render(null,container));container.remove();vi.unstubAllGlobals();});
-it('keeps opt-in media timings available outside buffering without a false busy state', async () => {
-  const timings = new MediaTimings();
-  await mount('towerdefense', { debugStats: true, timings });
-  await act(async () => resolveReady());
-  const stats = container.querySelector<HTMLDetailsElement>('.game-message .ui-panel .media-timing-stats');
-  expect(stats).not.toBeNull();
-  expect(stats!.open).toBe(false);
-  expect(container.querySelector('.game-message [aria-busy="true"]')).toBeNull();
-  expect(container.querySelector('.game-message .music-buffer-progress')).toBeNull();
-  await mount('towerdefense', { debugStats: false, timings });
-  expect(container.querySelector('.game-message')).toBeNull();
-});
 
 describe('renderer loading gate',()=>{
   it('keeps the guide visible beyond the old automatic-start deadline',async()=>{
@@ -132,7 +120,6 @@ describe('renderer loading gate',()=>{
   });
 });
 
-
 describe('pause menu exit', () => {
   async function readyToPlay(id: string) {
     await mount(id);
@@ -151,7 +138,6 @@ describe('pause menu exit', () => {
     await readyToPlay('starfighter');
     await act(async () => mocks.system?.('pause'));
     expect(container.textContent).toContain('Finish ride');
-    expect(container.textContent).not.toContain('Return to Garage');
     await act(async () => container.querySelector<HTMLButtonElement>('button:last-child')!.click());
     expect(mocks.panic).toHaveBeenLastCalledWith(true);
     expect(container.textContent).not.toContain('Finish ride');

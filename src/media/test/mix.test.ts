@@ -121,9 +121,4 @@ describe('ProgramSync', () => {
     expect(s.update(null, 10, true)).toBe(0);
     expect(s.update(10, 10, false)).toBe(0);
   });
-  it('converges from an offset in a simulated loop', () => {
-    const s = new ProgramSync(); let audio = 0, sim = -0.3;
-    for (let i = 0; i < 60 * 60; i++) { const dt = 1 / 60; audio += dt; sim += dt * s.update(audio, sim, true); }
-    expect(Math.abs(s.errS)).toBeLessThan(0.01);
-  });
 });

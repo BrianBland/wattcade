@@ -7,7 +7,7 @@ import {
   ARCHETYPE_ORDER, archetypeDirectorCfg, grimpeurProgress, isArchetypeUnlocked,
 } from '../sim/archetypes';
 import {
-  SKILL_TREES, computeTreeMods, deriveBuildTitle, investSkillNode, maxTreePoints, nodeState, quickPickCards, type SkillRanks,
+  SKILL_TREES, computeTreeMods, deriveBuildTitle, investSkillNode, nodeState, quickPickCards, type SkillRanks,
 } from '../sim/skillTree';
 import { applyStatus, emptyStatuses, evaluateTerrainLoad, tickStatuses } from '../sim/statusEffects';
 import { quickPickLayout, fullTreeLayout } from '../render/skillTreeUi';
@@ -70,19 +70,11 @@ describe('Hero Archetypes & Diegetic Terrain / Status Effects', () => {
 });
 
 describe('Diablo-Style 3-Branch Skill Trees (27 SP depth) & Mutually Exclusive Forks', () => {
-  it('defines 3 branches x 5 nodes (27 SP total per archetype) and strictly locks sibling forks for the run', () => {
+  it('unlocks each branch tier by tier and strictly locks sibling forks for the run', () => {
     for (const id of ARCHETYPE_ORDER) {
       const branches = SKILL_TREES[id];
-      expect(branches).toHaveLength(3);
-      expect(maxTreePoints(id)).toBe(27);
       for (const b of branches) {
-        expect(b.nodes).toHaveLength(5);
         const [t1, t2, fa, fb, t4] = b.nodes;
-        expect(t1.maxRank).toBe(3);
-        expect(t2.maxRank).toBe(3);
-        expect(fa.maxRank).toBe(2);
-        expect(fb.maxRank).toBe(2);
-        expect(t4.maxRank).toBe(1);
         const ranks: SkillRanks = {};
 
         // Tier prerequisites enforced

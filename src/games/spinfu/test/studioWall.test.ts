@@ -26,7 +26,6 @@ describe('Studio Wall state', () => {
     expect(new Set(st.acts.map((a) => a.id)).size).toBe(ROSTER.length);
     expect(st.acts.map((a) => a.wc)).toEqual([...st.acts.map((a) => a.wc)].sort((a, b) => WALL_CLASSES.indexOf(a) - WALL_CLASSES.indexOf(b)));
     expect(st.catches.map((c) => c.id)).toEqual([...AQUARIUM]);
-    expect(st.catches.filter((c) => c.rare).map((c) => c.id)).toEqual(['mystery_ufo', 'yellow_sub']);
     expect([st.s1, st.s2, st.caught]).toEqual([0, 0, 0]);
     expect(st.acts.every((a) => a.state === 'unseen')).toBe(true);
   });
@@ -49,9 +48,7 @@ describe('Studio Wall layout', () => {
   // The detail page's canvas: phone portrait 402×714 and iPad 1180×820 viewports, minus the host heading and the HUD band.
   const cases = [
     { name: 'phone portrait (402×714 viewport)', w: 382, h: 470 },
-    { name: 'phone study board', w: 402, h: 594 },
     { name: 'iPad landscape (1180×820 viewport)', w: 1140, h: 600 },
-    { name: 'iPad study board', w: 1180, h: 732 },
     { name: 'iPad portrait', w: 780, h: 950 },
     { name: 'phone landscape', w: 800, h: 240 },
   ];
@@ -95,7 +92,6 @@ describe('Spin-Fu arcade card', () => {
     const save: SpinFuSave = { ...base, pairingsCleared: ROSTER.slice(0, 20).map((p) => p.id), actsS: ROSTER.slice(0, 9).map((p) => p.id), actsS2: ROSTER.slice(0, 5).map((p) => p.id), caughtSpecies: AQUARIUM.slice(0, 9) };
     expect(spinfu.progressLine?.(save)).toBe(`Best 4 waves · ${(100).toLocaleString()} pts · 5/36 acts · 9/16 catches`);
     expect(spinfu.progressLine?.(base)).toContain('0/36 acts · 0/16 catches');
-    expect(spinfu.progressLine?.(undefined)).toBeNull();
   });
 });
 

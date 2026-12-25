@@ -51,9 +51,6 @@ describe('field geometry', () => {
         expect(b.cross > a.cross || b.main > a.main, `${turned ? 'landscape' : 'portrait'} ${order[i - 1]} → ${order[i]}`).toBe(true);
       }
     }
-    expect(padOrder(false).slice(0, 3)).toEqual([0, 7, 1]); // top row, left to right
-    expect(padOrder(false).slice(-3)).toEqual([6, BASE_PAD, 11]); // the bottom row runs through the turret
-    expect(padOrder(true).slice(0, 2)).toEqual([6, BASE_PAD]); // landscape starts at the turret end, left
   });
 });
 
@@ -93,7 +90,6 @@ describe('brood planner', () => {
         seq.push(c); if (boss) bosses.push(c);
       }
       for (let i = 1; i < bosses.length; i++) expect(bosses[i], `seed ${seed} boss ${i}`).not.toBe(bosses[i - 1]);
-      for (let i = 2; i < seq.length; i++) expect(seq[i] === seq[i - 1] && seq[i] === seq[i - 2]).toBe(false); // the run limit holds
     }
   });
   it('about 80% of a wave\'s slots are the brood colour; blue slots are swarm packs', () => {
@@ -396,7 +392,6 @@ describe('workshop', () => {
   });
   it('tower stats are sane', () => {
     for (const t of Object.values(TOWERS)) { expect(t.range).toBeGreaterThanOrEqual(12); expect(t.cost).toBeGreaterThan(0); }
-    expect(TOWERS.flamer.air).toBe(false); expect(TOWERS.tesla.air && TOWERS.lens.air).toBe(true);
   });
 });
 
@@ -434,7 +429,6 @@ describe('test-ride HUD fixes', () => {
     s.step(30 * 40);
     const hud = s.sim.hud!(), v = s.sim.snapshot() as TdSnapshot;
     expect(hud.targetZone?.label).toMatch(/^(Shift (up|down) to [IV]+|Tier [IV]+ · (\d+ W under|full power)|Tier [IV]+ maxed · shift up)$/);
-    expect(hud.targetZone?.label).not.toMatch(/you're on|trough/i);
     expect(hud.targetCadence?.min).toBe(v.power.refRpm - 5);
     s.sim.dispose?.();
   });

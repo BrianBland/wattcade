@@ -9,8 +9,8 @@ import { SteeringInterpolation } from '../render/steering';
 const session = () => createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([{ t: 0, paddleR: 1 }]), media: { timeline: synthTimeline({ style: 'edm', songs: 1, short: true }) }, fake: { script: 'z2' }, simOpts: { difficulty: 'pro' } });
 
 describe('steering presentation', () => {
-  for (const fps of [60, 120]) it(`fills the frames between real 30 Hz simulation steps at ${fps} Hz`, () => {
-    const s = session(), view = new SteeringInterpolation();
+  it('fills the frames between real 30 Hz simulation steps at 120 Hz', () => {
+    const fps = 120, s = session(), view = new SteeringInterpolation();
     view.sample(s.sim.snapshot() as CadenzaSnapshot, 0);
     const positions: number[] = [];
     for (let frame = 0; frame < fps / 10; frame++) {

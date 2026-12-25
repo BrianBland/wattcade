@@ -20,8 +20,8 @@ import { carouselDims, carouselSlots, orderGames, ridesLine, type GameRides } fr
 
 const TAG_LABEL: Record<string, string> = { zone2: 'Zone 2', sprint: 'Sprint', intervals: 'Intervals', erg: 'ERG' };
 
-/** Fallback banner when a game has no recorded clip (local dev, or a new game before deploy records one): plain
- *  colour in the game's accent. */
+/** Banner of a game without a recorded clip (under construction, local dev, or a new game before deploy records one):
+ *  plain colour in the game's accent. */
 function CardArt({ game }: { game: GameModule }) {
   const a = game.accent ?? '#00f0ff';
   return <div class="card-media card-plain" style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${a} 55%, #0b1020) 0 50%, color-mix(in srgb, ${a} 35%, #0b1020) 50% 100%)` }} />;
@@ -42,7 +42,7 @@ function CardMedia({ game, live, selected }: { game: GameModule; live: boolean; 
   const [missing, setMissing] = useState(false);
   const vid = useRef<HTMLVideoElement>(null);
   useEffect(() => { const v = vid.current; if (!v) return; v.muted = true; if (live) v.play?.()?.catch?.(() => { /* poster stays */ }); else v.pause(); }, [live, selected]); // iOS: muted inline autoplay
-  if (missing) return <CardArt game={game} />;
+  if (missing || isWip(game.id)) return <CardArt game={game} />; // no clip is recorded for a game under construction: don't ask for one
   if (!selected) return <img class="card-media" src={cardClip(game.id, 'webp')} alt="" draggable={false} onError={() => setMissing(true)} />;
   return <video class="card-media" ref={vid} src={cardClip(game.id, 'mp4')} poster={cardClip(game.id, 'webp')} muted loop playsInline disablePictureInPicture onError={() => setMissing(true)} />;
 }

@@ -84,7 +84,7 @@ describe('coach', () => {
     expect(tip).toMatchObject({ title: 'Warrior' });
     expect(tip!.target).toContain('Fireball');
   });
-  it('leaves the wrong weapon to the shell Coach (no counter prompt of its own)', () => {
+  it('stays quiet while a wave is on and towers stand', () => {
     const session = ride();
     session.step(30 * 40);
     const s0 = session.sim.snapshot() as TdSnapshot;

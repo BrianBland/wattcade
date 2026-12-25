@@ -56,8 +56,8 @@ describe('painted hero pose', () => {
   function check(sk: Skeleton, grounded: boolean, what: string) {
     const ds = mjPose(sk, extra(sk));
     expect(ds.length, what).toBeGreaterThanOrEqual(MJ.parts.lining ? 14 : 13);
-    for (const d of ds) for (const v of [d.x, d.y, d.rot, d.sx, d.sy]) expect(Number.isFinite(v), `${what} ${d.name}`).toBe(true);
-    for (let i = 1; i < ds.length; i++) expect(ds[i].z, what).toBeGreaterThanOrEqual(ds[i - 1].z);
+    const bad = ds.filter((d, i) => ![d.x, d.y, d.rot, d.sx, d.sy].every(Number.isFinite) || (i > 0 && !(d.z >= ds[i - 1].z)));
+    expect(bad.map((d) => d.name), `${what}: non-finite or out of z order`).toEqual([]);
     const get = (n: string) => ds.find((d) => d.name === n)!;
     // limbs stretch little along their painted axis (a large stretch would smear the painting)
     for (const n of ['near_thigh', 'far_thigh', 'near_shin', 'far_shin']) expect(Math.abs(get(n).sy - 1), `${what} ${n}`).toBeLessThan(0.25);

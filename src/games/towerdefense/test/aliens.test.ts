@@ -22,7 +22,7 @@ describe('sim: death fx name the alien', () => {
 
 describe('boss intro fx', () => {
   it('the boss arrival emits a bossIntro fx with its wave', () => {
-    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'sprints' }, seed: 1, simOpts: { autopilot: true, skipGarage: true } });
+    const s = createGameSession({ game: module, profile: testProfile(), input: new NullInput(), fake: { script: 'sprints' }, seed: 1, simOpts: { autopilot: true, skipGarage: true, startWave: 9 } });
     let intro: number | null = null;
     for (let i = 0; i < 30 * 60 * 15 && intro == null; i++) {
       s.step(1);

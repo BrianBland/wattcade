@@ -24,25 +24,24 @@ describe('RIPCORD', () => {
     build.rolled('Maw', ['Volt', 'Maw', 'Blood', 'Siren']);
     expect(build.rolled('Siren', ['Volt', 'Maw', 'Blood', 'Siren']).map((s) => s.soul)).toEqual(['Maw', 'Volt']);
   });
-  for (const script of ['follow-cue', 'z2'])
-    it('ERG ' + script + ' separates the legs from the load', () => {
-      const dataHub = new DataHub();
-      dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
-      const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script }, simOpts: { minutes: 12 } });
-      const rooms = new Set<number>();
-      for (let i = 0; i < 720; i++) {
-        s.step(30);
-        const snap = s.sim.snapshot() as State;
-        rooms.add(snap.room);
-        if (snap.fx.length > 128 || snap.enemies.length > 32) throw new Error('Unbounded combat state');
-        if (i === 283 || i === 292) expect(snap.hooks.powerFtp).toBeCloseTo(0.94);
-        if (i === 292) expect(snap.hooks.cadence).toBeGreaterThan(95);
-      }
-      expect(rooms.size).toBe(12);
-      expect(s.commands.some((c) => c.mode === 'erg')).toBe(true);
-      expect(s.commands.some((c) => c.mode === 'resistance')).toBe(false);
-      expect(s.finish().gameSummary.surges).toBe(script === 'follow-cue' ? 3 : 0);
-    });
+  it('ERG separates the legs from the load', () => {
+    const dataHub = new DataHub();
+    dataHub.capabilities = () => ({ erg: true, resistance: false, sim: false });
+    const s = createGameSession({ game, dataHub, profile: testProfile(), input: new InputHub(), fake: { script: 'follow-cue' }, simOpts: { minutes: 12 } });
+    const rooms = new Set<number>();
+    for (let i = 0; i < 720; i++) {
+      s.step(30);
+      const snap = s.sim.snapshot() as State;
+      rooms.add(snap.room);
+      if (snap.fx.length > 128 || snap.enemies.length > 32) throw new Error('Unbounded combat state');
+      if (i === 283 || i === 292) expect(snap.hooks.powerFtp).toBeCloseTo(0.94);
+      if (i === 292) expect(snap.hooks.cadence).toBeGreaterThan(95);
+    }
+    expect(rooms.size).toBe(12);
+    expect(s.commands.some((c) => c.mode === 'erg')).toBe(true);
+    expect(s.commands.some((c) => c.mode === 'resistance')).toBe(false);
+    expect(s.finish().gameSummary.surges).toBe(3);
+  });
   it('scores every four-socket hand, with ties led by the earliest socket', () => {
     const counts = [0, 0, 0, 0, 0];
     for (const a of souls)

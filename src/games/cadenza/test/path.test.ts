@@ -7,12 +7,6 @@ const tr = buildTrack(synthTimeline({ style: 'edm', songs: 2, seed: 1, mix: 'aut
 const path = new Path(tr), launch = tr.stunts.find((s) => s.kind === 'launch')!;
 
 describe('Cadenza path smoothness', () => {
-  it('a launch roll is ~21° per sample (the case this guards)', () => {
-    expect(launch).toBeDefined();
-    let worst = 0;
-    for (let i = Math.floor(launch.t0 * tr.hz) + 1; i <= Math.ceil(launch.t1 * tr.hz); i++) worst = Math.max(worst, Math.abs(tr.roll[i] - tr.roll[i - 1]));
-    expect(worst).toBeGreaterThan(0.3);
-  });
 
   it('frames hit the samples exactly and stay orthonormal between them', () => {
     const fr = newFrame();

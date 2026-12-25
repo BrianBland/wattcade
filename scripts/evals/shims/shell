@@ -1,0 +1,5 @@
+#!/bin/bash
+# Every shell command of an eval agent goes through here (CLAUDE_CODE_SHELL_PREFIX): no network but loopback,
+# and none of the sign-in files the CLI itself needs.
+exec /usr/bin/bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent \
+  --tmpfs "$HOME/.claude" $([ -e "$HOME/.claude.json" ] && echo "--ro-bind /dev/null $HOME/.claude.json") -- "${SHELL:-/bin/bash}" -c "$1"

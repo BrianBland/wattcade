@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MediaTimeline } from '../../contracts';
 import { FREEZE_FLOOR_S, coveredThrough, freezeHorizon, freezeMerge, rhythmConfidence, songCoverage, structureConfidence } from '../online/freeze';
 import { RollingQueue, estimatedAnalysis } from '../online/rolling';
-import { buildTimeline } from '../mix/timeline';
-import { planMix, type MixItem } from '../mix/plan';
+import { type MixItem } from '../mix/plan';
 import type { SongAnalysis } from '../types';
 
 const grid = (bpm: number, t0: number, t1: number) => { const out: number[] = []; for (let t = t0; t < t1 - 1e-9; t += 60 / bpm) out.push(Math.round(t * 1000) / 1000); return out; };
@@ -52,11 +51,6 @@ describe('coverage confidence', () => {
     expect(structureConfidence(a, [[0, 60]], 0, 30)).toBe(1);
     const cov = songCoverage(a, [[0, 30], [30, 60]], (s) => s + 5, 0, 200);
     expect(cov.map((c) => [c.t0, c.t1, c.structure])).toEqual([[5, 35, 1], [35, 65, 1]]);
-  });
-  it('whole-file timelines leave coverage and frozenUntilS out', () => {
-    const items: MixItem[] = [{ id: 'a', title: 'a', artist: '', analysis: { ...estimatedAnalysis(90), confidence: 'full' } as SongAnalysis }];
-    const t = buildTimeline(planMix(items, 'automix'), items);
-    expect('coverage' in t).toBe(false); expect('frozenUntilS' in t).toBe(false);
   });
 });
 

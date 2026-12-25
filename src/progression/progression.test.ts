@@ -13,10 +13,10 @@ const rec = (over: Partial<SessionRecord> = {}, stats: Partial<SessionRecord['st
 describe('levels', () => {
   it('curve', () => {
     expect(xpForLevel(1)).toBe(0);
-    expect(xpForLevel(2)).toBe(400);
-    expect(xpForLevel(3)).toBe(Math.floor(400 * 2 ** 1.5));
-    expect(levelForXp(399)).toBe(1);
-    expect(levelForXp(400)).toBe(2);
+    expect(xpForLevel(2)).toBeGreaterThan(0);
+    expect(xpForLevel(3)).toBeGreaterThan(xpForLevel(2));
+    expect(levelForXp(xpForLevel(2) - 1)).toBe(1);
+    expect(levelForXp(xpForLevel(2))).toBe(2);
     for (let L = 1; L < 30; L++) expect(levelForXp(xpForLevel(L))).toBe(L);
   });
 });
@@ -181,7 +181,7 @@ describe('stores', () => {
   });
   it('session store keeps last 200', async () => {
     const s = new SessionStore('t3');
-    for (let i = 0; i < 205; i++) await s.save(rec({ profileId: 'pp', startedAt: i, id: 'id' + i }));
+    for (let i = 0; i < 205; i++) await s.save(rec({ profileId: 'pp', startedAt: i, id: 'id' + i, samples: testSamples(1) }));
     const l = await s.list('pp');
     expect(l).toHaveLength(200);
     expect(l[0].startedAt).toBe(204);

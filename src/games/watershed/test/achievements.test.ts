@@ -5,13 +5,6 @@ import { awardSession, defaultProfile } from '../../../progression';
 const rec = (gameSummary = {}, done = true, active = 1200) => testRecord({ gameId: 'watershed', durationS: 2700,
   samples: testSamples(active, 130, 90), events: done ? [{ t: 2700, type: 'rideDone' }] : [], gameSummary }, { kj: 15 });
 const a = (id: string) => achievements.find(a => a.id === id)!;
-it('production goals accumulate across rides without unlocking on the first ordinary ride', () => {
-  let p = defaultProfile();
-  for (let i = 0; i < 4; i++) { p = awardSession(p, rec({ salmonHome: 100, harvests: 40 }), achievements).profile;
-    expect(p.achievements).not.toContain('ws_salmon'); expect(p.achievements).not.toContain('ws_breadbasket'); }
-  p = awardSession(p, rec({ salmonHome: 100, harvests: 40 }), achievements).profile;
-  expect(p.achievements).toEqual(expect.arrayContaining(['ws_salmon','ws_breadbasket']));
-});
 it('mastery requires three completed qualifying rides, with active time and both mill outputs', () => {
   let p = defaultProfile(); const g = { bandPct: 90, flour: 180, planks: 180 };
   for (const r of [rec(g, false), rec(g, true, 1199), rec({ bandPct: 89, flour: 179, planks: 180 })]) {

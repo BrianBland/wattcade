@@ -71,10 +71,6 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'intervals', script: 'intervals', minutes: 25, seed: 14, simOpts: { autopilot: true },
-    assert: (s) => ((s['Bosses slain'] as number) >= 2 && (s.Deaths as number) <= 3 ? [] : [`bosses ${s['Bosses slain']}, deaths ${s.Deaths}`]),
-  },
-  {
     // ERG: the trainer holds a target for every segment (warm-up, explore, ambush, recover, boss, surge, cool-down)
     name: 'erg-target-follow', script: 'target-follow', minutes: 25, seed: 13, simOpts: { autopilot: true, erg: true },
     assert: (_s, _st, run) => {

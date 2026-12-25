@@ -107,6 +107,7 @@ export class Renderer implements GameRenderer {
     );
     if (action) this.send?.(action);
   };
+  readonly still = 'paused';
   mount(host: HTMLElement, ctx: Parameters<GameRenderer['mount']>[1]) {
     this.audio = new RipAudio();
     this.canvas = document.createElement('canvas');

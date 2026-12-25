@@ -45,8 +45,11 @@ const inRoom = (s: Shot) => !!s.f.room && s.f.room.doors[0] > 0 && s.f.hero.x < 
 const lastIn = (l: Shot[]) => l.length - 1 - [...l].reverse().findIndex(inRoom);
 const fighting = (s: Shot) => inRoom(s) && s.f.room!.phase !== 'done';
 
+/** Seed 3's first elite stretch, read by the elite checks and the way out. */
+const elite = ride({ from: 470, to: 552, autopilot: 'boost' });
+
 describe('RIPCORD boss room: an elite', () => {
-  const shots = ride({ from: 470, to: 552, autopilot: 'boost' });
+  const shots = elite;
   const fight = shots.filter(inRoom);
 
   it('shuts him in a room for the stage, and lets him run on when the elite is down', () => {
@@ -135,7 +138,7 @@ describe('RIPCORD boss room: an elite', () => {
 describe('RIPCORD boss room: the way out', () => {
   it('never shows the dead elite on the road again, and picks him up without a whip of the camera', () => {
     for (const seed of [3, 11]) {
-      const shots = ride({ from: 500, to: 552, autopilot: 'boost', seed });
+      const shots = seed === 3 ? elite : ride({ from: 500, to: 552, autopilot: 'boost', seed });
       const out = shots.findIndex((s, i) => i > 0 && inRoom(shots[i - 1]) && !fighting(s) && !s.f.boss && s.boss);
       if (seed === 3) expect(out).toBeGreaterThan(0);
       for (let i = Math.max(1, out); i < shots.length; i++) {
@@ -176,7 +179,7 @@ describe('RIPCORD boss room: the War Temple', () => {
   });
 
   it('stages no room with v8 off', () => {
-    const shots = ride({ from: 1500, to: 1520, v8: false });
+    const shots = ride({ from: 500, to: 510, v8: false });
     expect(shots.some((s) => s.f.boss)).toBe(true);
     expect(shots.some((s) => s.f.room)).toBe(false);
     expect(shots.every((s) => s.f.pull === 1)).toBe(true);

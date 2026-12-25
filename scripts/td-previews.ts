@@ -5,15 +5,19 @@ import { readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright-core';
 import { build, type Plugin } from 'vite';
 import { OPENING_MAPS, BAKED_LEVELS } from '../src/games/towerdefense/sim/baked';
+import { launchOnGpu } from './browser';
 import { importGraph } from './cards-key';
 
 const entry = resolve('src/games/towerdefense/render3d/preview.worker.ts');
 const levels = new Map(Object.values(OPENING_MAPS).map(level => [level.id + '.webp', { level, outpostCover: false }]));
 levels.set('outpost-cover.webp', { level: Object.values(BAKED_LEVELS)[0], outpostCover: true });
 const prefix = 'td/previews/';
+/** Maps drawn at a time. Half the threads: the software WebGL behind them wants the rest (CI: 111 s with 1, 75 s with 2 or 3). */
+const WORKERS = Math.min(4, Math.ceil(availableParallelism() / 2));
 
 function previewInputs() {
   const inputs = importGraph([entry, resolve('src/games/towerdefense/sim/baked.ts')], () => false);
@@ -43,6 +47,8 @@ async function cached(dir: string, name: string) {
 }
 
 async function launchBrowser() {
+  const gpu = await launchOnGpu(); // the same pictures sooner; CI and machines without a GPU draw them in software
+  if (gpu) return gpu;
   const options = { args: ['--enable-unsafe-swiftshader'], executablePath: process.env.CHROMIUM_PATH };
   if (process.env.GITHUB_ACTIONS && !options.executablePath) return chromium.launch({ ...options, channel: 'chrome' });
   try { return await chromium.launch(options); }
@@ -65,28 +71,31 @@ async function bake(dir: string, names: string[]) {
   const browser = await launchBrowser();
   try {
     await mkdir(dir, { recursive: true });
-    const page = await browser.newPage();
-    const worker = await page.evaluateHandle(code => new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))), chunk.code);
-    for (const name of names) {
-      const data = await worker.evaluate((w, shot) => new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(Error('Preview worker timed out')), 90_000);
-        w.onerror = event => { clearTimeout(timeout); reject(Error(event.message)); };
-        w.onmessage = ({ data }: MessageEvent<Blob | { error: string }>) => {
-          clearTimeout(timeout);
-          if (!(data instanceof Blob)) { reject(Error(data.error)); return; }
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(',')[1]);
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(data);
-        };
-        w.postMessage(shot);
-      }), levels.get(name)!);
-      const bytes = Buffer.from(data, 'base64');
-      if (!isWebp(bytes)) throw new Error('Invalid WebP for ' + name);
-      const path = join(dir, name), temp = path + '.' + randomUUID() + '.tmp';
-      await writeFile(temp, bytes);
-      await rename(temp, path);
-    }
+    const queue = [...names];
+    await Promise.all(Array.from({ length: Math.min(WORKERS, names.length) }, async () => {
+      const page = await browser.newPage();
+      const worker = await page.evaluateHandle(code => new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))), chunk.code);
+      for (let name = queue.shift(); name; name = queue.shift()) {
+        const data = await worker.evaluate((w, shot) => new Promise<string>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(Error('Preview worker timed out')), 180_000);
+          w.onerror = event => { clearTimeout(timeout); reject(Error(event.message)); };
+          w.onmessage = ({ data }: MessageEvent<Blob | { error: string }>) => {
+            clearTimeout(timeout);
+            if (!(data instanceof Blob)) { reject(Error(data.error)); return; }
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1]);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(data);
+          };
+          w.postMessage(shot);
+        }), levels.get(name)!);
+        const bytes = Buffer.from(data, 'base64');
+        if (!isWebp(bytes)) throw new Error('Invalid WebP for ' + name);
+        const path = join(dir, name), temp = path + '.' + randomUUID() + '.tmp';
+        await writeFile(temp, bytes);
+        await rename(temp, path);
+      }
+    }));
   } finally { await browser.close(); }
 }
 

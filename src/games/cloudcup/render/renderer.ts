@@ -20,7 +20,7 @@ import { canCollectOnArrival, stations } from '../sim/stormglass';
 import { buildFiringWorks } from './firingWorks';
 import { firebox, fireboxLight, requiredCoverage } from '../sim/kiln';
 import { buildYardWork } from './yard';
-import { disposeTree } from '../../kit/dispose';
+import { disposeTree, releaseRenderer } from '../../kit/dispose';
 import { softDot } from '../../kit/canvasTexture';
 import { finish, sliced, type Work } from '../../kit/sliced';
 import './rally.css';
@@ -683,9 +683,9 @@ export class Renderer implements GameRenderer {
     this.disposed = true;
     this.sound.stop();
     this.bikes.forEach((b) => b.skeleton.dispose());
-    disposeTree(this.scene);
+    if (this.scene) disposeTree(this.scene); // left before it was mounted: nothing to free
     this.yardMaps?.forEach((t) => t.dispose());
-    this.gl.dispose();
-    this.root.remove();
+    releaseRenderer(this.gl);
+    this.root?.remove();
   }
 }

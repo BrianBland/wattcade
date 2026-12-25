@@ -94,7 +94,8 @@ describe('RIPCORD v8 heavies in the road', () => {
   });
 
   it('stands nothing in the road with v8 off', () => {
-    const off = ride({ seed: 3, minutes: 20, from: 100, to: 260, v8: false });
+    expect(run.meets.some((m) => m.at > 100 && m.at < 170)).toBe(true); // baseline: with v8 on one stands in this window
+    const off = ride({ seed: 3, minutes: 20, from: 100, to: 170, v8: false });
     expect(off.held).toBe(0);
     expect(off.meets).toHaveLength(0);
   });

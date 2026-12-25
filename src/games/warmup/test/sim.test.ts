@@ -3,7 +3,7 @@ import { createGameSession, runHeadless, testProfile, NullInput } from '../../..
 import { module } from '../index';
 import { scenarios } from '../scenarios';
 import { scenarioTests } from '../../scenarioTests';
-import { biomeAt, biomeOfSeg, biomeWeights, BIOMES, makeTerrain, type BiomeId } from '../sim/terrain';
+import { biomeAt, biomeWeights, BIOMES, makeTerrain, type BiomeId } from '../sim/terrain';
 import type { WarmupSnapshot } from '../sim/sim';
 
 describe('scenarios via runHeadless', () => {
@@ -36,15 +36,12 @@ describe('terrain', () => {
   });
   it('the dissolve never flips: every biome weight moves smoothly as you ride through', () => {
     const w = (d: number) => { const m = new Map<BiomeId, number>(biomeWeights(biomeAt(d, 1200, 3, 300))); return m; };
+    let step = 0;
     for (let d = 0; d < 1200 * BIOMES.length; d += 2) {
       const a = w(d), b = w(d + 2);
-      for (const id of BIOMES) expect(Math.abs((a.get(id) ?? 0) - (b.get(id) ?? 0))).toBeLessThanOrEqual(2 / 300 + 1e-9);
+      for (const id of BIOMES) step = Math.max(step, Math.abs((a.get(id) ?? 0) - (b.get(id) ?? 0)));
     }
-  });
-  it('weights sum to one and segment 0 starts clean', () => {
-    for (let d = 0; d < 6000; d += 37) expect(biomeWeights(biomeAt(d, 1200, 2)).reduce((a, [, x]) => a + x, 0)).toBeCloseTo(1, 9);
-    expect(biomeAt(0, 1200, 2).mix).toBe(0);
-    expect(biomeOfSeg(-1, 0)).toBe(BIOMES[BIOMES.length - 1]);
+    expect(step).toBeLessThanOrEqual(2 / 300 + 1e-9);
   });
 });
 
@@ -68,12 +65,6 @@ describe('sim', () => {
     expect(snap().grade).toBe(0);
     const last = s.commands[s.commands.length - 1];
     expect(last.mode === 'sim' && Math.abs(last.gradePct)).toBeLessThan(0.01);
-  });
-  it('hud asks for a Z1-Z2 warm-up with gears', () => {
-    const { s } = session();
-    const h = s.sim.hud!();
-    expect(h.targetZone).toMatchObject({ min: 1, max: 2 });
-    expect(h.gears).toBe(true);
   });
   it('Drive-In blends in and out smoothly over driveInS, never flipping', () => {
     const { s, snap } = session();

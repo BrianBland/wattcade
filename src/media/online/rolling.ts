@@ -223,8 +223,8 @@ export class RollingQueue implements RangeSource {
   /** Apply a new revision under the freeze horizon (playhead + 3 s floor over analysed time, plus every announced cue). */
   private revise(changedFromS: number) {
     const prev = this.timeline, revision = (prev.revision ?? 0) + 1;
-    const h = freezeHorizon(prev.frozenUntilS ?? 0, this.wantedP, this.announced.values(), prev.coverage ?? []);
-    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items), coverage: this.coverage() }, h);
+    const h = Math.min(prev.durationS, freezeHorizon(prev.frozenUntilS ?? 0, this.wantedP, this.announced.values(), prev.coverage ?? []));
+    const next = freezeMerge(prev, { ...buildTimeline(this.plan, this.items, h), coverage: this.coverage() }, h);
     const from = Math.max(changedFromS, next.frozenUntilS ?? 0);
     const updateFromS = Math.min(prev.updateFromS ?? Infinity, from);
     Object.assign(prev, next, { revision, updateFromS });
@@ -252,7 +252,9 @@ export class RollingQueue implements RangeSource {
     }
     return end;
   }
+  /** The rider is at `p`: let go of what was played. A run under way goes on from here, or it would fetch just that again. */
   evict(p: number) {
+    this.wantedP = p;
     for (const [key, w] of this.cache) {
       const e = this.plan.entries[Number(key.split(':')[0])];
       if (progTime(e.segs, w.endS) < p - 2) this.cache.delete(key);

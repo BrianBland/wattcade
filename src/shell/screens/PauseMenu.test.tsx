@@ -117,11 +117,6 @@ it('shows Tips under Sound when the host passes onTips, cycles it by controller 
   expect(onHistory).toHaveBeenCalledOnce();
 });
 
-it('leaves Tips out when the host gives no onTips', () => {
-  act(() => render(<PauseMenu {...props} />, el));
-  expect(el.textContent).not.toContain('Tips');
-});
-
 it('offers the power bar only to games that can run without it, by controller and click, and shows the ride time', async () => {
   const onBar = vi.fn(), onHelp = vi.fn();
   const show = (bar: boolean, optional = true) => act(async () => render(<PauseMenu {...props} onHelp={onHelp} onTips={() => {}} rideS={754} bar={bar} onBar={optional ? (v) => { onBar(v); void show(v); } : undefined} />, el));

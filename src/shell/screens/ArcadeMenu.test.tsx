@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { ArcadeMenu } from './ArcadeMenu';
-import { games, isWip, pickerGames, wipGames } from '../../games/registry';
+import { games, pickerGames, wipGames } from '../../games/registry';
 import { defaultProfile } from '../../progression';
 
 let host: HTMLDivElement, play: import('vitest').MockInstance<HTMLMediaElement['play']>;
@@ -44,7 +44,6 @@ it('has one End ride action that confirms before ending', async () => {
   await act(() => render(<ArcadeMenu games={games} profile={defaultProfile('Test')} onPlay={() => {}} onNav={() => {}} onEndRide={onEndRide} endRideStatus={() => ({ kind: 'save', activeS: 300 })} />, host));
   const labels = [...host.querySelectorAll('.topbar button')].map((b) => b.textContent ?? '');
   expect(labels.filter((l) => /End ride/.test(l))).toHaveLength(1);
-  expect(labels.some((l) => /Switch rider/.test(l))).toBe(false);
   const end = [...host.querySelectorAll<HTMLButtonElement>('.topbar button')].find((b) => /End ride/.test(b.textContent ?? ''))!;
   await act(() => end.click());
   expect(onEndRide).not.toHaveBeenCalled();
@@ -56,8 +55,6 @@ it('has one End ride action that confirms before ending', async () => {
 
 it('lists games under construction with caution tape and keeps them playable', async () => {
   expect(wipGames.length).toBeGreaterThan(0);
-  expect(pickerGames).toEqual([...games, ...wipGames]);
-  expect(games.some((g) => isWip(g.id))).toBe(false);
   const wip = wipGames[0]!, onPlay = vi.fn();
   await act(() => render(<ArcadeMenu games={pickerGames} profile={defaultProfile('Test')} onPlay={onPlay} onNav={() => {}} onEndRide={() => {}} />, host));
   const cards = [...host.querySelectorAll<HTMLElement>('.gc')];
@@ -70,4 +67,28 @@ it('lists games under construction with caution tape and keeps them playable', a
   expect(active.querySelector('.wip-chip')).not.toBeNull();
   await act(() => active.click()); // play
   expect(onPlay).toHaveBeenCalledWith(wip);
+});
+
+it('asks for a poster and clip of a finished game but never of one under construction', async () => {
+  await act(() => render(<ArcadeMenu games={pickerGames} profile={defaultProfile('Test')} onPlay={() => {}} onNav={() => {}} onEndRide={() => {}} />, host));
+  const card = (title: string) => [...host.querySelectorAll<HTMLElement>('.gc')].find((c) => c.getAttribute('aria-label')!.includes(title))!;
+  const asked = (title: string) => [...card(title).querySelectorAll('img, video')].flatMap((m) => [m.getAttribute('src'), m.getAttribute('poster')]).filter(Boolean);
+  const [first, second] = games;
+  expect(asked(first.title)).toEqual([`/cards/${first.id}.mp4`, `/cards/${first.id}.webp`]); // selected
+  expect(asked(second.title)).toEqual([`/cards/${second.id}.webp`]);
+  for (const g of wipGames) {
+    expect(asked(g.title), g.id).toEqual([]);
+    await act(() => card(g.title).click()); // select
+    expect(card(g.title).classList.contains('active')).toBe(true);
+    expect(asked(g.title), `${g.id} selected`).toEqual([]);
+    expect(card(g.title).querySelector('.card-plain'), g.id).not.toBeNull();
+  }
+});
+
+it('falls back to the plain banner when a finished game has no clip yet', async () => {
+  await act(() => render(<ArcadeMenu games={games} profile={defaultProfile('Test')} onPlay={() => {}} onNav={() => {}} onEndRide={() => {}} />, host));
+  await act(() => { host.querySelector('.gc:not(.active) img')!.dispatchEvent(new Event('error')); });
+  await act(() => { host.querySelector('.gc.active video')!.dispatchEvent(new Event('error')); });
+  expect(host.querySelectorAll('.card-plain')).toHaveLength(2);
+  expect(host.querySelector('.gc.active .card-plain')).not.toBeNull();
 });

@@ -1,4 +1,4 @@
-import { createStore, get, set, update as updateValue, del, keys, getMany, type UseStore } from 'idb-keyval';
+import { createStore, get, set, update as updateValue, del, keys, getMany, promisifyRequest, type UseStore } from 'idb-keyval';
 import type { Profile, SessionRecord } from '../contracts';
 import { defaultProfile, defaultSettings } from './defaults';
 import { migrateProfile, migrateSessionRecord } from '../core/renames';
@@ -6,6 +6,12 @@ import { rebalanceProfile } from './rebalance';
 import { migrateCosmetics } from '../cosmetics/migrate';
 
 const MAX_SESSIONS = 200;
+
+/** What the ride totals need of a saved ride. */
+export type RideSummary = Pick<SessionRecord, 'gameId' | 'durationS'> & { stats: Pick<SessionRecord['stats'], 'kj'> };
+const summaryOf = (r: SessionRecord): RideSummary => ({ gameId: r.gameId, durationS: r.durationS || 0, stats: { kj: r.stats?.kj || 0 } });
+const isSound = (r: RideSummary | undefined): r is RideSummary =>
+  typeof r?.gameId === 'string' && Number.isFinite(r.durationS) && Number.isFinite(r.stats?.kj);
 
 export class ProfileStore {
   private store: UseStore;
@@ -125,5 +131,23 @@ export class SessionStore {
   async list(profileId: string): Promise<SessionRecord[]> {
     const ks = (await this.keysFor(profileId)).reverse();
     return (await getMany<SessionRecord>(ks, this.store)).filter((r): r is SessionRecord => !!r).map(migrateSessionRecord);
+  }
+  /**
+   * `list` cut down to game, time and kJ. Those are kept, one small value per rider, so only rides new since the last call are
+   * read in full. The rides are the truth: what is missing or damaged is read again, and if nothing can be kept nothing is lost.
+   * Kept numbers are never updated, so rides that can be saved twice must stay out: `except` is that game (warm-ups, which a
+   * second page can recover while the first still rides).
+   */
+  async summaries(profileId: string, except: string): Promise<RideSummary[]> {
+    const idAt = this.prefix(profileId).length + 16, at = `r:${profileId}`;
+    const [all, kept] = await Promise.all([this.keysFor(profileId), get<Record<string, RideSummary>>(at, this.store).catch(() => undefined)]);
+    const ks = all.filter((k) => !k.startsWith(`${except}-`, idAt)).reverse(), missing = ks.filter((k) => !isSound(kept?.[k]));
+    const read = await this.store('readonly', (s) => Promise.all(missing.map((k) =>
+      promisifyRequest<SessionRecord | undefined>(s.get(k)).then((r) => [k, r && summaryOf(r)] as const))));
+    const found = { ...kept, ...Object.fromEntries(read) };
+    const rows = Object.fromEntries(ks.flatMap((k) => (found[k] ? [[k, found[k]]] : [])));
+    // Not waited for: the totals come first.
+    if (missing.length) set(at, rows, this.store).catch(() => {});
+    return Object.values(rows).map((r) => migrateSessionRecord(r as SessionRecord));
   }
 }

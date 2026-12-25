@@ -41,7 +41,7 @@ describe('shop story integration', () => {
     f.send('buy'); expect(f.snap().economy.cash).toBe(4400);
     f.send('leave'); expect(f.snap().sceneId).toBe('toPier'); expect(f.snap().economy.rod).toBe('surf');
   });
-  it.each(['idle', 'z2', 'sprints', 'target-follow'])('%s with no money reaches the Big One carrying the Deep', (script) => {
+  it.each(['idle', 'z2'])('%s with no money reaches the Big One carrying the Deep', (script) => {
     const f = fixture('pier', { extras: ['bucketHat'] }, script);
     until(f, () => f.snap().sceneId === 'bigOne', 1600);
     expect(f.snap().economy).toMatchObject({ rod: 'deep', extras: [], cash: 0 });

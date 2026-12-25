@@ -5,7 +5,7 @@
 // so there are never holes. Visible tiles of the same size merge into clusters (C × C tiles → one mesh per part) to
 // keep draw calls low; clusters that change level cross-fade with a screen-door dissolve.
 import * as THREE from 'three';
-import { geometryFrom, voxelMaterial } from '../voxel/three';
+import { uploadOnlyGeometry, voxelMaterial } from '../voxel/three';
 import { mergeMeshData } from '../voxel/merge';
 import { lodOf, type WorldDef } from './def';
 import { TileBuilder, type PartRole, type TileData, type TileJob } from './tileBuild';
@@ -198,7 +198,8 @@ export class TerrainLOD {
     for (const { role, voxel, meshes } of byPart.values()) {
       const merged = mergeMeshData(meshes);
       if (!merged) continue;
-      const mesh = new THREE.Mesh(geometryFrom(merged), this.mat(role, voxel));
+      // the tiles in `meshes` stay reachable from here while the cluster is up, even if the streamer forgets them first
+      const mesh = new THREE.Mesh(uploadOnlyGeometry(merged, () => mergeMeshData(meshes)!), this.mat(role, voxel));
       mesh.userData.voxel = voxel; mesh.userData.role = role;
       mesh.castShadow = role === 'prop' || (role === 'land' && !this.baked && S > 0 && S <= 32);
       mesh.receiveShadow = role !== 'glow' && S <= 64;

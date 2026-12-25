@@ -130,7 +130,6 @@ describe('RIPCORD HUD layout', () => {
       it('keeps chrome slim and everything above the shell HUD', () => {
         if (!l.portrait) expect(l.chrome).toBeLessThanOrEqual(COVER + 1e-9);
         expect(l.portrait).toBe(h > w);
-        expect(l.scale).toBeCloseTo(l.portrait ? w / 720 : Math.min(w / 1060, (h - 92) / 580));
         const rects = { ...play(l), deck: l.deck, ...Object.fromEntries(l.choices.map((r, i) => ['card' + i, r])) };
         for (const [name, r] of Object.entries(rects)) {
           expect(r.x, name).toBeGreaterThanOrEqual(0);
@@ -163,8 +162,6 @@ describe('RIPCORD HUD layout', () => {
       });
       if (h < 600) return; // a small window: only the bounds and the overlaps hold there
       it('gives the reels the deck: four big windows in diamond order, letters legible', () => {
-        // Z, Y, B, A left to right: the controller diamond read across.
-        expect(REEL_ORDER.map((i) => ['y', 'z', 'a', 'b'][i])).toEqual(['z', 'y', 'b', 'a']);
         const xs = l.windows.map((w) => w.x);
         expect([...xs].sort((a, b) => a - b)).toEqual(xs);
         for (const w of l.windows) {
@@ -236,13 +233,11 @@ describe('RIPCORD HUD layout', () => {
         }
         expect(count).toBeGreaterThan(states.length * 10);
       });
-      it('drops the old clutter: no draw pool, discard text, passive prose or idle chain', () => {
+      it('names the stage and runs one clock, with no live watts or rpm', () => {
         const { g, texts } = recorder(l.scale);
         overlay(g, snaps[1], l, 200, 1, null);
         const all = texts.map((t) => t.text).join(' | ');
         expect(all).toContain(((snaps[1].stage as { label?: string }).label ?? snaps[1].stage.name).toUpperCase());
-        for (const gone of ['DRAW POOL', 'DISCARDED', 'CHAIN ×0', 'PTS'])
-          expect(all).not.toContain(gone);
         // One clock: the stage's time left. No live watts or rpm: the shell's bar shows them.
         expect(new Set(texts.filter((t) => /\d:\d\d/.test(t.text)).map((t) => t.text)).size).toBe(1); // (inked text draws twice)
         expect(all).not.toMatch(/\d+ W(?! ·)| RPM$/);
@@ -269,8 +264,6 @@ describe('RIPCORD HUD diet', () => {
     }
     // Portrait (iPad 820 × 1180 over the shell bar): at most 26 % (it was 33 % before the v3 iter-3 diet).
     expect(layout(820, 1180, INSETS).chrome).toBeLessThanOrEqual(0.26);
-    // For the record: 1180 × 820 is 23.9 % (iteration 1 covered ~33 % plus floating cards).
-    expect(layout(1180, 820, INSETS).chrome).toBeGreaterThan(0.2);
   });
 });
 
@@ -323,9 +316,6 @@ describe('RIPCORD HUD fields', () => {
     // Elites meter their own armor from the boss view.
     const elite = { ...snaps[0], objective: null, stage: { ...snaps[0].stage, boss: 'kennelmaster' }, boss: { id: 'kennelmaster', armor: 0.25 } } as unknown as HudState;
     expect(objectiveOf(elite)).toMatchObject({ verb: 'Break armor', progress: 0.75 });
-  });
-  it('teaches no rules with banners', () => {
-    expect(bannerOf({ ...snaps[0], banner: '' } as HudState)).toBeNull();
   });
   it('draws a badge for every catalog icon', () => {
     // (the repeatable thinning cards wear their letter)

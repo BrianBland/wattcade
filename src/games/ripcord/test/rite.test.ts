@@ -230,7 +230,15 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
     whiteout = 0,
     heldFrames = 0,
     outOfView = 0;
+  const victims = new Set<number>();
+  let shadowAt = NaN;
   const stats = ride(Math.floor(SAC) - 4, Math.ceil(SAC) + 2, 1, (rite, f, st, calls, t) => {
+    const sh = st.fx.find((fx) => fx.kind === 'shadow');
+    if (sh) shadowAt = sh.at;
+    for (const p of f.foes) {
+      const d = rite.deathAt(p.id);
+      if (d !== undefined && Number.isFinite(shadowAt) && d >= shadowAt + SPLIT - 1e-6 && d <= shadowAt + SPLIT + 0.08 + 1e-6) victims.add(p.id);
+    }
     for (const fx of st.fx) if (fx.kind === 'shadow' && !shadows.some((s) => s.at === fx.at)) shadows.push({ at: fx.at, kills: [] });
     let wash = false;
     for (const c of calls) {
@@ -249,8 +257,9 @@ describe('RIPCORD rite: a ride through the Blood Moon sacrifice', () => {
     }
   });
 
-  it('sees the sacrifice', () => {
-    expect(shadows.length).toBeGreaterThan(0);
+  it('names every claimed victim a death on the cut', () => {
+    expect(Number.isFinite(shadowAt)).toBe(true);
+    expect(victims.size).toBeGreaterThan(0);
   });
   it('draws only whole pixels on the stage: no arcs, strokes, text or gradients', () => {
     expect([...forbidden]).toEqual([]);
@@ -297,21 +306,7 @@ describe('RIPCORD rite: hitstop', () => {
   });
 });
 
-describe('RIPCORD rite: sacrifice victims and reduced motion', () => {
-  it('names every claimed victim a death on the cut', () => {
-    const seen = new Map<number, { at: number }>();
-    let shadowAt = NaN;
-    ride(Math.floor(SAC) - 4, Math.ceil(SAC) + 2, 1, (rite, f, st) => {
-      const sh = st.fx.find((fx) => fx.kind === 'shadow');
-      if (sh) shadowAt = sh.at;
-      for (const p of f.foes) {
-        const d = rite.deathAt(p.id);
-        if (d !== undefined && Number.isFinite(shadowAt) && d >= shadowAt + SPLIT - 1e-6 && d <= shadowAt + SPLIT + 0.08 + 1e-6) seen.set(p.id, { at: d });
-      }
-    });
-    expect(Number.isFinite(shadowAt)).toBe(true);
-    expect(seen.size).toBeGreaterThan(0);
-  });
+describe('RIPCORD rite: reduced motion', () => {
   it('plays the whole sequence without any flash under reduced motion', () => {
     let flash = 0,
       wash = 0,

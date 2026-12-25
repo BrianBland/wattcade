@@ -73,6 +73,9 @@ export class LighthouseRenderer implements GameRenderer {
   private onDown = (e: PointerEvent) => this.pick(e);
   private tmp = new THREE.Vector3(); private tmp2 = new THREE.Vector3();
 
+  /** Snow and climbing rockets move a little with every picture, even while paused. */
+  get still() { return this.sky?.snowing || this.fx?.climbing ? undefined : 'paused' as const; }
+
   mount(container: HTMLElement, ctx: { profile: Readonly<Profile>; send?: (action: unknown) => void; insets?: Insets }) {
     this.insetB = ctx.insets?.bottom ?? 0;
     this.color = ctx.profile.color; this.send = ctx.send;

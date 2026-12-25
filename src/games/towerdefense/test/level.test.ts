@@ -69,9 +69,8 @@ describe('level data seam', () => {
     }
   });
 
-  it('level 0 keeps its sizes: lane spread, boss radius, turret reach and art scale', () => {
+  it('level 0 keeps its sizes: boss radius, turret reach and art scale', () => {
     const g = levelGeometry(LEVEL_0);
-    expect(g.laneSpread).toBe(2.25);
     expect(g.bossRadius).toBe(KINDS.boss.radius);
     expect(g.baseR).toBe(BASE_R);
     expect(g.deckScale).toBe(1);

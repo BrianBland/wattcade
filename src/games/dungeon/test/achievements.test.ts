@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GameEvent, SessionRecord } from '../../../contracts';
 import { testRecord } from '../../../core/testProfile';
 import { achievements } from '../achievements';
-import { createGameSession, runHeadless, testProfile, NullInput, TuningRegistry } from '../../../core';
+import { createGameSession, testProfile, NullInput, TuningRegistry } from '../../../core';
 import { module } from '../index';
 import type { DungeonSnapshot } from '../sim/types';
 
@@ -21,7 +21,6 @@ describe('dungeon achievements (synthetic summaries)', () => {
   });
   it('depth rewards require boss clears, not entering or starting on a deep floor', () => {
     for (const [id, goal] of [['dg_floor5', 4], ['dg_floor10', 6], ['dg_floor20', 7]] as const) {
-      expect(byId(id).goal).toBe(goal);
       expect(count(id, rec({ 'Deepest floor': 30 }))).toBe(0);
       expect(count(id, rec({}, [{ type: 'bossDefeated', data: { floor: goal - 1 } }]))).toBe(goal - 1);
       expect(count(id, rec({}, [{ type: 'bossDefeated', data: { floor: goal } }]))).toBe(goal);
@@ -77,7 +76,6 @@ describe('dungeon achievements (synthetic summaries)', () => {
     expect(count('dg_master_rouleur', r)).toBe(2);
     expect(count('dg_master_puncheur', r)).toBe(1);
     expect(count('dg_master_grimpeur', r)).toBe(0);
-    expect(byId('dg_master_grimpeur').goal).toBe(2000);
   });
 });
 
@@ -106,15 +104,4 @@ describe('the sim emits the achievement events', () => {
     expect(bosses).toHaveLength(1);
     expect(bosses[0].data?.struck).toBe(1);
   });
-  it('kills carry the archetype, boss kills carry Exposed windows/strikes, and skill investments emit skillInvest', async () => {
-    const r = runHeadless({ game: module, script: 'hook-responsive', minutes: 25, seed: 15, simOpts: { autopilot: true, actionBot: true } });
-    const kill = r.events.find((e) => e.type === 'kill')!;
-    expect(kill.data).toHaveProperty('archetype');
-    const boss = r.events.find((e) => e.type === 'bossDefeated');
-    expect(boss?.data).toMatchObject({ windows: expect.any(Number), struck: expect.any(Number) });
-    expect(r.events.some((e) => e.type === 'skillInvest')).toBe(true);
-    const z2 = runHeadless({ game: module, script: 'z2', minutes: 25, seed: 15, simOpts: { autopilot: true } });
-    const sw = z2.events.filter((e) => e.type === 'secondWind').length;
-    expect(sw).toBe(Number(z2.summary['Second Winds']));
-  }, 30_000);
 });

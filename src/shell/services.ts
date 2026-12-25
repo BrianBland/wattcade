@@ -14,7 +14,7 @@ import { choosePick, equip, newUnlocks, pendingPicks, unlockHint } from '../cosm
 import type { Item, Slot } from '../cosmetics/types';
 import { readSavedSetup, rememberDevices, resolveSavedSetup } from './savedSetup';
 import { withTimeout } from '../devices/ftms/steps';
-import { discoverSavedDevice } from './savedDiscovery';
+import { discoverSavedDevice, notSeen } from './savedDiscovery';
 import { bluetoothLog, bluetoothLogText, bluetoothError, ConnectionCancelled, type ConnectionOptions } from '../devices/bluetooth/lifecycle';
 import { getDriveIn } from './drivein/store';
 import { ridesByGame, type GameRides } from './arcade';
@@ -43,9 +43,9 @@ export async function createProfile(name: string): Promise<Profile> {
 }
 export const exportBackup = (): Promise<string> => profileStore.exportJson();
 export const importBackup = async (json: string): Promise<void> => { await profileStore.importJson(json); };
-/** This rider's ride count / time / kJ per game, from saved sessions (for the arcade picker). */
+/** This rider's ride count / time / kJ per arcade game, from saved sessions (for the picker, which has no warm-up card). */
 export async function gameRides(profileId: string): Promise<Record<string, GameRides>> {
-  try { return ridesByGame(await sessionStore.list(profileId)); } catch { return {}; }
+  try { return ridesByGame(await sessionStore.summaries(profileId, lobbyGame.id)); } catch { return {}; }
 }
 export async function lastProfileId(): Promise<string | null> { return (await profileStore.getLastProfileId()) ?? null; }
 export async function rememberProfile(id: string): Promise<void> { await profileStore.setLastProfileId(id); }
@@ -149,7 +149,7 @@ export async function connectDevice(kind: DeviceKind): Promise<void> {
   return openDevice(kind);
 }
 
-async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false): Promise<void> {
+async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automatic = false, look?: { ms: number; missed: BluetoothDevice[] }): Promise<void> {
   if (!automatic) restorationCanceled.add(kind);
   if (typeof navigator === 'undefined' || !navigator.bluetooth) {
     status[kind] = { connected: false, error: 'Web Bluetooth unavailable — use Bluefy on iPad or Chrome on desktop (HTTPS or localhost).' }; notify(); return;
@@ -187,10 +187,10 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
         for (const device of granted) {
           connectingName = device.name ?? 'HR watch';
           try {
-            await discoverSavedDevice(device, progress, scope.signal);
+            await discoverSavedDevice(device, progress, scope.signal, look?.ms);
             d = await HeartRateMonitor.connectDevice(device, progress, onLog, options); break;
           }
-          catch (e) { check(); errors.push(`${device.name ?? 'HR watch'}: ${e instanceof Error ? e.message : String(e)}`); }
+          catch (e) { check(); if (notSeen(e)) look?.missed.push(device); errors.push(`${device.name ?? 'HR watch'}: ${e instanceof Error ? e.message : String(e)}`); }
         }
         if (!d) throw new Error('Saved watch connection failed. Enable HR broadcast, or tap Select watch again to open the picker. ' + errors.join(' · '));
       } else d = await HeartRateMonitor.connect(progress, onLog, options);
@@ -212,6 +212,8 @@ async function openDevice(kind: DeviceKind, granted?: BluetoothDevice[], automat
   }
   notify();
 }
+/** At start-up a watch that is on is heard within this. One that isn't gets a full look once the other devices are set up. */
+const FIRST_LOOK_MS = 3000;
 // Restore once per page load, independently of player selection or menu revisits.
 let restoringSetup: Promise<void> | undefined;
 export function restoreSavedSetup(): Promise<void> {
@@ -230,19 +232,23 @@ async function restoreSetup(): Promise<void> {
     for (const device of granted.controller ?? []) authorizedSides.set(device.id, device);
     for (const kind of kinds) if (status[kind].queued) status[kind].detail = 'Queued for setup';
     for (const device of granted.hr ?? []) authorizedHrDevices.set(device.id, device);
+    const missed: BluetoothDevice[] = [];
     // Serialize GATT setup to avoid overloading the iPad's Bluetooth bridge.
     for (const kind of kinds) {
       if (restorationCanceled.has(kind)) continue;
       if (!granted[kind]?.length) {
         status[kind] = { connected: false, error: 'Choose your device to reconnect; saved permission is unavailable.' };
       } else {
-        await openDevice(kind, granted[kind], true);
+        const first = kind === 'hr' && kinds.length > 1;
+        await openDevice(kind, granted[kind], true, first ? { ms: FIRST_LOOK_MS, missed } : undefined);
+        if (first && missed.length && !status.hr.connected && !restorationCanceled.has('hr')) status.hr = { connected: false, busy: true, queued: true, detail: 'Not seen yet · looking again after the others' };
         if (kind === 'controller' && status[kind].connected && granted[kind]!.length < saved[kind]!.length) {
           status[kind].error = 'Select the other controller again to restore Bluetooth permission.';
         }
       }
       notify();
     }
+    if (status.hr.queued) await openDevice('hr', missed, true);
   } catch (e) {
     for (const kind of kinds) if (!restorationCanceled.has(kind)) status[kind] = { connected: false, error: e instanceof Error ? e.message : String(e) };
     notify();

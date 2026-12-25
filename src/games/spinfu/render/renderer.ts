@@ -35,7 +35,8 @@ import {
   setOutlineViewport,
 } from './models';
 import { drawOverlay, type ProjectedImpact } from './overlay';
-import { warmScene, withoutDrawing } from '../../kit/warmScene';
+import { withoutDrawing } from '../../kit/warmScene';
+import { warm } from './warm';
 import { finish, nextFrame, sliced, type Work } from '../../kit/sliced';
 
 export class SpinFuRenderer implements GameRenderer {
@@ -85,6 +86,9 @@ export class SpinFuRenderer implements GameRenderer {
   /** motionScale(profile): damps the off-cue sticker pulse for reduced-motion riders. */
   private motion = 1;
   private ro: ResizeObserver | null = null;
+  /** All else here moves on `snap.t`, so a picture per sim step is all there is to see. The backing track plans its next
+   *  0.16 s from render(), so its notes shift by up to a refresh, as they do whenever a refresh is late. */
+  get still() { return this.conveyorRig?.perPicture ? undefined : 'steps' as const; }
 
   mount(
     container: HTMLElement,
@@ -270,11 +274,11 @@ export class SpinFuRenderer implements GameRenderer {
     await this.warm();
   }
 
-  /** Draw the scene a material at a time over a few frames, so every shader is ready before the first real frame. */
+  /** Draw every material once over some frames, so every shader is ready before the first real frame. */
   private async warm(): Promise<void> {
     const r = this.renderer, scene = this.scene, camera = this.camera;
     if (!r || !scene || !camera) return;
-    await warmScene(scene, () => r.render(scene, camera), { cancelled: () => this.renderer !== r || !r.domElement.isConnected });
+    await warm(r, scene, camera, () => this.renderer !== r || !r.domElement.isConnected);
   }
 
   private ensureWeapon(id: WeaponId, accent: string): void {

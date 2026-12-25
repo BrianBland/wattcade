@@ -25,7 +25,7 @@ it('serializes setup across devices while canceling queued work without starting
   expect(order).toEqual(['a', 'b']);
   await first.close(); await second.close();
 });
-it('runs one recovery sequence for repeated disconnect events and stops after bounded backoff', async () => {
+it('runs one recovery sequence for repeated disconnect events, then only looks now and then', async () => {
   const life = new ConnectionLifecycle(device('recover'), () => {});
   await life.connect(async () => {});
   const setup = vi.fn(async () => { throw 2; }); const progress = vi.fn();
@@ -34,7 +34,8 @@ it('runs one recovery sequence for repeated disconnect events and stops after bo
   await vi.advanceTimersByTimeAsync(40000);
   expect(setup).toHaveBeenCalledTimes(4);
   expect(progress).toHaveBeenLastCalledWith('Reconnect failed — tap to retry');
-  expect(vi.getTimerCount()).toBe(0); await life.close();
+  expect(vi.getTimerCount()).toBe(1); // the wait for the next look (look.test.ts)
+  await life.close(); await flush(); expect(vi.getTimerCount()).toBe(0);
 });
 it('blocks another connect to the same device until a canceled native connect settles', async () => {
   const native = deferred<void>(); const d = device('late-gatt');

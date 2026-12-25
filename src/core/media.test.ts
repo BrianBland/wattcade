@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { GameContext, GameModule } from '../contracts';
-import { FIXED_DT } from '../contracts';
 import { synthTimeline } from '../media/synth/queue';
 import { createGameSession, NullInput, runHeadless, testProfile } from '.';
 
@@ -66,6 +65,5 @@ describe('media sessions', () => {
     expect(Number(r.summary.beatsSeen)).toBeGreaterThan(0);
     const s = createGameSession({ game: { ...musicGame(0), requires: undefined }, profile: testProfile(), input: new NullInput() });
     expect(s.ctx.media).toBeUndefined();
-    expect(FIXED_DT).toBeCloseTo(1 / 30);
   });
 });

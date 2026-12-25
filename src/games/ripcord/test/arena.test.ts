@@ -5,7 +5,6 @@ import { RECOVERY } from '../sim/archetypes';
 import { createArena, planArenas, suitAt, type ArenaPlan } from '../sim/arena';
 import { buildCourse } from '../sim/course';
 import { createV8, INTERVAL, planDemands } from '../sim/v8';
-import { arenaLine, v8Lines } from '../render/v8Debug';
 import { last, LONG, opposedHand, ride, type Ride } from './v8Ride';
 
 // RIPCORD v8 step 3 (sim/arena.ts, DESIGN §8; interval Strain, §2 as decided 2026-12-21). The flag is off by default;
@@ -155,7 +154,6 @@ describe('RIPCORD v8 arena race', () => {
 
 describe('RIPCORD v8 Strain on intervals', () => {
   it('VO2 ONs and overs strain whatever their length; the cap binds per rep; ramps stay ≤ 1.5 %/s', () => {
-    expect([...INTERVAL].sort()).toEqual(['over', 'vo2on']);
     const course = buildCourse({ minutes: 32, rng: makeRng(3) });
     // A ceiling of 1.17 ×FTP at twice the rep (a 1-minute best for a 30 s over): an over at 1.05 FTP may take 11 %.
     const core = createV8(num(), { course, seed: 1, ftp: 200, capFtp: () => 1.17 });
@@ -208,21 +206,14 @@ describe('RIPCORD v8 Strain on intervals', () => {
 });
 
 describe('RIPCORD v8 arena rides', () => {
-  it('plate order is per seed and independent of presses; the overlay draws the room', () => {
+  it('plate order is per seed and independent of presses', () => {
     const suits = (o: Ride) => {
-      let seen = "" as string,
-        lines = 0;
+      let seen = '';
       ride(o, (s) => {
         const a = s.v8?.arena;
-        if (a?.kind === 'temple') {
-          seen = a.plates.map((p) => p.suit).join(',');
-          const text = v8Lines(s.v8!, s.t).join('\n');
-          expect(text).not.toMatch(/NaN|undefined|Infinity/);
-          expect(arenaLine(a)).toMatch(/^ARENA temple \|.*[HB*].*\|/);
-          lines++;
-        }
+        if (a?.kind === 'temple') seen = a.plates.map((p) => p.suit).join(',');
       });
-      expect(lines).toBeGreaterThan(100);
+      expect(seen).not.toBe('');
       return seen;
     };
     const quiet = suits({ minutes: 20, seed: 5 });

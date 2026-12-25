@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   encodeSetPower, encodeSetResistance, encodeSetSim, encodeRequestControl, encodeStart, parseControlPointResponse,
   parseIndoorBikeData, parseResistanceRange, resistancePctToRaw,
@@ -89,6 +89,22 @@ describe('ControlPointQueue', () => {
     expect(await p1).toMatchObject({ ok: false, timeout: true });
     await tick(); expect(writes.length).toBe(2);
     q.onIndication(dv(0x80, 0x11, 1)); expect(await p2).toMatchObject({ ok: true });
+  });
+  it.each(['resolves', 'rejects'])('gives up on a write that hangs, and is not disturbed when it %s after all', async late => {
+    vi.useFakeTimers(); onTestFinished(() => { vi.useRealTimers(); });
+    const writes: number[] = []; let settle = () => {};
+    const q = new ControlPointQueue(b => {
+      writes.push(b[0]);
+      return writes.length > 1 ? Promise.resolve() : new Promise((ok, no) => { settle = late === 'resolves' ? ok : () => no(new Error('late')); });
+    });
+    const hung = q.send(encodeSetSim(9)), next = q.send(encodeSetSim(2)), answered = vi.fn(); void next.then(answered);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await hung).toMatchObject({ ok: false, timeout: true }); expect(writes).toEqual([0x11, 0x11]);
+    settle(); await vi.advanceTimersByTimeAsync(100);
+    expect(answered).not.toHaveBeenCalled(); // the late one is not taken for the answer to this one
+    q.onIndication(dv(0x80, 0x11, 1)); expect(await next).toMatchObject({ ok: true });
+    const last = q.send(encodeSetPower(150)); q.onIndication(dv(0x80, 0x05, 1)); expect(await last).toMatchObject({ ok: true });
+    expect(writes).toEqual([0x11, 0x11, 0x05]); expect(vi.getTimerCount()).toBe(0);
   });
   it('ignores mismatched indications; reset fails all', async () => {
     const { q } = setup();

@@ -1,6 +1,6 @@
 // Thin Web Bluetooth glue for the Zwift Ride V1 controller. Byte logic lives in codec.ts.
 import type { ControllerDevice, ControllerRawState } from '../../contracts';
-import { Attempt, ConnectionLifecycle, type ConnectionOptions } from '../bluetooth/lifecycle';
+import { Attempt, ConnectionLifecycle, pickDevice, type ConnectionOptions } from '../bluetooth/lifecycle';
 import {
   parseRideMessage, identifyRideSide, type RideSide, PolarityDetector, firmwareAtLeast, pickCharacteristics, startsWithRideOn,
   ZWIFT_SERVICES, RIDE_ON,
@@ -22,7 +22,7 @@ const RIDE_FALLBACK_OPTIONS: RequestDeviceOptions[] = [
 export async function requestRideDevice(): Promise<BluetoothDevice> {
   const errs: string[] = [];
   for (const opts of [RIDE_REQUEST_OPTIONS, ...RIDE_FALLBACK_OPTIONS]) {
-    try { return await navigator.bluetooth.requestDevice(opts); }
+    try { return await pickDevice(opts); }
     catch (e) {
       if ((e as { name?: string })?.name === 'NotFoundError') throw e; // user cancelled the picker
       errs.push(`${JSON.stringify(opts)} -> ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
@@ -183,9 +183,10 @@ export class ZwiftRideController implements ControllerDevice {
 
   private onDisconnected = () => {
     if (this.lifecycle.isClosed) return;
-    this.lifecycle.disconnected(); this.teardown();
+    const lost = this.lifecycle.disconnected(); this.teardown();
     this.buttons = new Set();
     for (const cb of this.stateCbs) cb({ buttons: this.buttons, paddleL: 0, paddleR: 0 });
+    if (lost) return;
     this.emitStatus({ connected: false, detail: 'Reconnecting' });
     this.lifecycle.recover(a => this.setup(a), detail => this.emitStatus({ connected: false, detail }));
   };

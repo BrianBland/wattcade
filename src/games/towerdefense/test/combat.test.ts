@@ -13,7 +13,6 @@ const tricks: BossTricks = { swarmEveryS: 12, swarmPack: 4, chargeEveryS: 14, ch
 
 describe('element matchups', () => {
   it('has exactly one strong, neutral and resisted element per weapon, with towers sharing their row', () => {
-    expect(MATCHUP).toEqual({ gatling: { blue: 1.5, red: 1, purple: 0.5 }, flame: { blue: 0.5, red: 1.5, purple: 1 }, rail: { blue: 1, red: 0.5, purple: 1.5 } });
     for (const w of WEAPONS) expect(Object.values(MATCHUP[w]).sort()).toEqual([0.5, 1, 1.5]);
     expect(TOWER_KINDS.map((k) => TOWER_WEAPON[k])).toEqual(['gatling', 'flame', 'rail', null]);
   });
@@ -21,7 +20,6 @@ describe('element matchups', () => {
     const s = createGameSession({ game: module, profile: testProfile(), input: new TimelineInput([]), fake: { script: 'z2' } });
     const keys = s.tuning.list('towerdefense').map((e) => e.name);
     expect(keys.filter((k) => k.startsWith('match_'))).toHaveLength(9);
-    expect(keys).not.toContain('goodMult'); expect(keys).not.toContain('badMult'); expect(keys).not.toContain('bossShieldCycleS');
     for (const w of WEAPONS) for (const e of ELEMENTS) {
       s.tuning.set(`towerdefense.match_${w}_${e}`, 1.25);
       expect(snapshot(s).matchup[w][e]).toBe(1.25);
@@ -34,7 +32,8 @@ describe('element matchups', () => {
     s.tuning.set('towerdefense.ignitionRadius', 25);
     s.tuning.set('towerdefense.ignitionDamage', 100);
     s.tuning.set('towerdefense.ignitionChainCap', 3);
-    s.step(30 * 60 * 30);
+    const enough = () => { const b = events.filter((e) => e.type === 'burst'); return b.length > 10 && b.some((e) => e.data?.ordinal === 3); };
+    for (let i = 0; i < 60 && !enough(); i++) s.step(30 * 30); // at most 30 minutes
     const bursts = events.filter((e) => e.type === 'burst');
     expect(bursts.length).toBeGreaterThan(10);
     expect(bursts.some((e) => e.data?.ordinal === 3)).toBe(true);

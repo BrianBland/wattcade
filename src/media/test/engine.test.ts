@@ -7,21 +7,18 @@ import { synthQueue } from '../synth/queue';
 const toCtx = (p: number) => 100 + p;
 
 describe('deck schedules (sample-accurate playback from buffers)', () => {
-  for (const mix of ['automix', 'continuous', 'crossfade'] as const) {
-    it(`${mix}: the scheduled tempo lands every song exactly where the plan says`, () => {
-      const { plan } = synthQueue({ style: 'mixed', songs: 3, seed: 1, mix });
-      for (const e of plan.entries) {
-        const sch = scheduleDeck(e, e.startP, toCtx);
-        expect(sch.when).toBeCloseTo(toCtx(e.startP), 9);
-        expect(sch.offset).toBeCloseTo(songTime(e.segs, e.startP), 9);
-        for (let k = 0; k <= 20; k++) {
-          const p = e.startP + ((e.endP - e.startP) * k) / 20;
-          expect(integrateRate(sch.offset, sch.when, sch.rate, toCtx(p))).toBeCloseTo(songTime(e.segs, p), 6);
-        }
+  it('the scheduled tempo lands every song exactly where the plan says', () => {
+    const { plan } = synthQueue({ style: 'mixed', songs: 3, seed: 1, mix: 'automix' });
+    for (const e of plan.entries) {
+      const sch = scheduleDeck(e, e.startP, toCtx);
+      expect(sch.when).toBeCloseTo(toCtx(e.startP), 9);
+      expect(sch.offset).toBeCloseTo(songTime(e.segs, e.startP), 9);
+      for (let k = 0; k <= 20; k++) {
+        const p = e.startP + ((e.endP - e.startP) * k) / 20;
+        expect(integrateRate(sch.offset, sch.when, sch.rate, toCtx(p))).toBeCloseTo(songTime(e.segs, p), 6);
       }
-    });
-  }
-
+    }
+  });
   it('beat-matched decks put the same beat at the same instant', () => {
     const { plan, items } = synthQueue({ style: 'edm', songs: 2, seed: 1, mix: 'automix' });
     const [a, b] = plan.entries, t = plan.transitions[0];

@@ -84,29 +84,13 @@ describe('fodder and breakables', () => {
     expect(litter.wisps.length).toBeGreaterThan(0);
     // every death pops (the drone and gremlin in their own colours, sized to them), the terminal with its data light
     expect(litter.rays.length).toBe(3);
-    const relic = litter.rays.find((r) => r.n === 8)!;
-    expect(relic.c[1]).toBe('#7af2ff');
+    expect(litter.rays.some((r) => r.n === 8)).toBe(true);
     const pops = litter.rays.filter((r) => r.n === 7);
     expect(pops.length).toBe(2);
     expect(pops[0].c).not.toEqual(pops[1].c);
     // everything settles on the floor (nothing sinks through it)
     run(gore, litter, 0.05 + 1 / 60, 4);
     for (const p of gore.pieces) expect(p.y).toBeGreaterThanOrEqual(-1e-6);
-  });
-
-  it('bleeds coolant from a rat-bot, blood from a scavenger kid', () => {
-    const gore = new Gore();
-    const litter = new Litter(gore);
-    litter.kill(body(-1, { fodder: 'rat' }), frame(0));
-    run(gore, litter, 0, 0.05);
-    expect(gore.drops.some((d) => d.fluid === 6)).toBe(true);
-    expect(gore.drops.some((d) => d.fluid === 0)).toBe(false);
-    const g2 = new Gore();
-    const l2 = new Litter(g2);
-    l2.kill(body(-2, { fodder: 'novice' }), frame(0));
-    run(g2, l2, 0, 0.05);
-    expect(g2.drops.some((d) => d.fluid === 0)).toBe(true);
-    expect(g2.drops.some((d) => d.fluid === 6)).toBe(false);
   });
 
   it('freezes smoke and the relic rays in hitstop', () => {

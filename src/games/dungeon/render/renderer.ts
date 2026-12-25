@@ -245,6 +245,7 @@ export function createRenderer(): GameRenderer {
   const heroLook: HeroLook = { angle: 0, moving: false, t: 0, stance: '', hurt: false, weapon: null as unknown as WeaponLook, kick: 0, alpha: 1, kit: null };
   const trailLook: HeroLook = { ...heroLook };
   return {
+    still: 'paused',
     mount(container: HTMLElement, c: { profile: Readonly<Profile>; send?: (a: unknown) => void; insets?: Insets }) {
       color = c.profile.color; send = c.send; insetCss = c.insets?.bottom ?? 0; motionProfile = c.profile; reducedMotion = isReducedMotion(c.profile); juice.reduced = reducedMotion; void loadArt();
       hudOcclusions = c.insets?.occlusions;

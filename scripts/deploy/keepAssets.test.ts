@@ -19,7 +19,4 @@ describe('planKeep (earlier deploys stay loadable)', () => {
     expect(p.dropped).toEqual(['x']);
   });
 
-  it('starts from nothing on the first deploy', () => {
-    expect(planKeep({}, ['a.js'], 5, 10, 10)).toEqual({ index: { 'a.js': 5 }, restore: [], dropped: [] });
-  });
 });

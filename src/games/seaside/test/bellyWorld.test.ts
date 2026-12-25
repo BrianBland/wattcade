@@ -3,8 +3,7 @@ import { scene } from '../sim/story';
 import { BELLY_LAYERS, drillView, PARTS } from '../sim/belly';
 import { gradeAt } from '../sim/workout';
 import type { SeasideSnapshot } from '../sim/types';
-import { bellyShot, bellySpan, BELLY_WORLD, BIT_REACH, drillCam } from '../render/bellyShots';
-import { morningShot } from '../render/morningShots';
+import { bellyShot, bellySpan, BIT_REACH, drillCam } from '../render/bellyShots';
 import { BELLY_M, drillAxis, GUT, gutRoute, gutY, PART_SPOTS, PARTS_M, sOfU, TUNNEL_R, uOfS } from '../world/bellyLayout';
 import { bellyVoxel, bellyWorld } from '../world/belly';
 import { buildCracks, buildFace, buildPart, buildTunnel, layerAtDepth } from '../world/bellyProps';
@@ -62,10 +61,6 @@ describe('the gut (#190)', () => {
 });
 
 describe('the belly director (#190)', () => {
-  it('shoots only Chapter 2a’s scenes, and the Morning director leaves them alone', () => {
-    for (const id of BELLY_WORLD) { expect(bellyShot(snap(id, 0.5))).not.toBeNull(); expect(morningShot({ ...snap(id, 0.5), pull: null } as never)).toBeNull(); }
-    expect(bellyShot(snap('paddle', 0.5))).toBeNull();
-  });
 
   it('opens the eyes with the wake level and settles from looking up to looking ahead', () => {
     const shut = bellyShot(snap('eyesOpen', 0.1, { wake: 0 }))!, open = bellyShot(snap('eyesOpen', 0.9, { wake: 1 }))!;

@@ -314,13 +314,17 @@ export class TerrainView {
  */
 export function relief(h: Float32Array, nx: number, ny: number, out: Float32Array): void {
   const at = (i: number, j: number) => h[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-  const R: Array<[number, number, number]> = [];
-  for (const [r, w] of [[1.5, 0.5], [4, 0.5]] as const) for (let a = 0; a < 8; a++) R.push([Math.round(Math.cos(a * Math.PI / 4) * r), Math.round(Math.sin(a * Math.PI / 4) * r), w / 8]);
+  const di: number[] = [], dj: number[] = [], step: number[] = [];
+  for (const r of [1.5, 4]) for (let a = 0; a < 8; a++) {
+    const x = Math.round(Math.cos(a * Math.PI / 4) * r), y = Math.round(Math.sin(a * Math.PI / 4) * r);
+    di.push(x); dj.push(y); step.push(y * nx + x);
+  }
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const z = Math.max(SEA, h[j * nx + i]);
+    // away from the edge a neighbour is always the same step off; only near it do lookups need clamping
+    const k = j * nx + i, inside = i >= 4 && i < nx - 4 && j >= 4 && j < ny - 4;
     let m = 0;
-    for (const [di, dj, w] of R) m += Math.max(SEA, at(i + di, j + dj)) * w;
-    out[j * nx + i] = (m - z) * 0.11;
+    for (let q = 0; q < 16; q++) m += Math.max(SEA, inside ? h[k + step[q]] : at(i + di[q], j + dj[q])) / 16;
+    out[k] = (m - Math.max(SEA, h[k])) * 0.11;
   }
 }
 

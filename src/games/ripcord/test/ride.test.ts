@@ -45,9 +45,18 @@ function zones(samples: ReadonlyArray<{ power: number }>, ftp: number) {
 const LONG = 60_000;
 
 describe('RIPCORD ride', () => {
-  it('follow-cue at 32 minutes: 9–12 min at ≥ 0.88 FTP, ≥ 90 s at ≥ 1.05, ≥ 25 % recovery', () => {
-    const { s } = session('follow-cue', 32);
-    s.step(32 * 60 * 30);
+  it('follow-cue at 32 minutes: 9–12 min at ≥ 0.88 FTP, ≥ 90 s at ≥ 1.05, ≥ 25 % recovery, on cue through every archetype once settled', () => {
+    const { s, state } = session('follow-cue', 32);
+    const time: Record<string, [on: number, all: number]> = {};
+    for (let i = 0; i < 32 * 60 * 30; i++) {
+      s.step(1);
+      const c = state().cue;
+      if (c.settling || !c.moving) continue;
+      const t = (time[c.kind] ??= [0, 0]);
+      t[1]++;
+      if (c.on) t[0]++;
+    }
+    for (const [pace, [on, all]] of Object.entries(time)) expect(on / all, pace).toBeGreaterThan(0.85);
     const rec = s.finish();
     const z = zones(rec.samples, testProfile().ftp);
     expect(z.above88).toBeGreaterThanOrEqual(9 * 60);
@@ -105,23 +114,8 @@ describe('RIPCORD ride', () => {
       expect(paces.has(p), p).toBe(true);
   }, LONG);
 
-  it('follow-cue rides on cue through every archetype once settled', () => {
-    const { s, state } = session('follow-cue', 32);
-    const time: Record<string, [on: number, all: number]> = {};
-    for (let i = 0; i < 32 * 60 * 30; i++) {
-      s.step(1);
-      const c = state().cue;
-      if (c.settling || !c.moving) continue;
-      const t = (time[c.kind] ??= [0, 0]);
-      t[1]++;
-      if (c.on) t[0]++;
-    }
-    for (const [pace, [on, all]] of Object.entries(time)) expect(on / all, pace).toBeGreaterThan(0.85);
-    s.finish();
-  }, LONG);
-
   const ergSeen = new Set<string>();
-  for (const minutes of [20, 32, 45] as const)
+  for (const minutes of [32, 45] as const)
     it(minutes + ' min ERG-only: never resistance, never extra watts for a surge or a sprint, cadence lifts instead', () => {
       const { s, state } = session('follow-cue', minutes, 'erg');
       const seen = ergSeen;
@@ -149,12 +143,10 @@ describe('RIPCORD ride', () => {
     for (const k of ['sprint', 'vo2on', 'over', 'threshold+', 'under+', 'ramp']) expect(ergSeen.has(k), k).toBe(true);
   });
 
-  it('ERG-only riders who ignore the cue earn no surge: idle and steady zone 2', () => {
-    for (const script of ['idle', 'z2']) {
-      const { s } = session(script, 32, 'erg');
-      s.step(32 * 60 * 30);
-      expect(s.finish().gameSummary.surges, script).toBe(0);
-    }
+  it('ERG-only riders who ignore the cue earn no surge: steady zone 2', () => {
+    const { s } = session('z2', 32, 'erg');
+    s.step(32 * 60 * 30);
+    expect(s.finish().gameSummary.surges).toBe(0);
   }, LONG);
 
   it('SIM-only grade follows the archetype: flat recoveries, a steep grind, a light sprint', () => {

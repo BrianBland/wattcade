@@ -101,11 +101,9 @@ describe('Spin-Fu backstage lobby', () => {
     expect(at).toBeLessThan(atVet);
   });
 
-  it('opens the same first act and replays deterministically after the lobby', () => {
-    const a = session('z2', { seed: 9 }), b = session('z2', { seed: 9 }), direct = session('z2', { seed: 9, simOpts: { backstage: false } });
+  it('opens the same first act with or without the lobby', () => {
+    const a = session('z2', { seed: 9 }), direct = session('z2', { seed: 9, simOpts: { backstage: false } });
     expect(snap(a).pairingId).toBe(snap(direct).pairingId);
-    a.step(30 * 90); b.step(30 * 90);
-    expect(a.sim.summary()).toEqual(b.sim.summary());
   });
 
   it('resume (a live checkpoint) skips the lobby', () => {

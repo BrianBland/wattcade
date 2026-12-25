@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import type { GameModule, SessionRecord } from '../contracts';
 import { runHeadless, type HeadlessResult } from '../core';
-import { awardSession, defaultProfile } from '../progression';
+import { achievementList } from '../progression/achievementList';
+import { awardFrom } from '../progression/awardFrom';
+import { defaultProfile } from '../progression/defaults';
 import type { Scenario } from './scenario';
 
 /** What a scenario's rides earned on a fresh profile. */
@@ -9,19 +11,20 @@ export interface Earned { ids: string[]; counters: Record<string, number>; recor
 
 const ridden = new Map<string, HeadlessResult>();
 /** A headless ride, ridden once per test file: rides are deterministic, so the same one asked for again is the same result. */
-export function rideOnce(game: GameModule, r: Pick<Scenario, 'script' | 'minutes' | 'seed' | 'simOpts' | 'media'>): HeadlessResult {
-  const o = { script: r.script, minutes: r.minutes, seed: r.seed, simOpts: r.simOpts, media: r.media }, key = `${game.id} ${JSON.stringify(o)}`;
+export function rideOnce(game: GameModule, r: Pick<Scenario, 'script' | 'minutes' | 'seed' | 'simOpts' | 'media' | 'until'>): HeadlessResult {
+  const o = { script: r.script, minutes: r.minutes, seed: r.seed, simOpts: r.simOpts, media: r.media }, key = `${game.id} ${JSON.stringify(o)} ${r.until ?? ''}`;
   let run = ridden.get(key);
-  if (!run) ridden.set(key, run = runHeadless({ game, ...o }));
+  if (!run) ridden.set(key, run = runHeadless({ game, ...o, until: r.until }));
   return run;
 }
 
-function award(rides: HeadlessResult[]): Earned {
+function award(game: GameModule, rides: HeadlessResult[]): Earned {
   let profile = defaultProfile();
+  const list = achievementList([game]);
   const ids: string[] = [], records: SessionRecord[] = [];
   for (const [i, ride] of rides.entries()) {
     const record: SessionRecord = { ...ride.record, id: `h${i}`, profileId: 'x', startedAt: new Date(2026, 4, 13 + i, 12).getTime() };
-    const res = awardSession(profile, record);
+    const res = awardFrom(profile, record, list);
     profile = res.profile; ids.push(...res.newAchievements.map((a) => a.id)); records.push(record);
   }
   return { ids, counters: profile.counters ?? {}, records };
@@ -47,7 +50,7 @@ export function scenarioTests(game: GameModule, scenarios: Scenario[], o: {
     if (sc.assertRuns) expect(sc.assertRuns(rides)).toEqual([]);
     const also = o.also?.[sc.name];
     if (!sc.unlocks && !sc.counts && !also) return;
-    const earned = award(rides);
+    const earned = award(game, rides);
     expect(earned.ids).toEqual(expect.arrayContaining(sc.unlocks ?? []));
     for (const k of sc.counts ?? []) expect(earned.counters[`${game.id}.${k}`] ?? 0, k).toBeGreaterThan(0);
     also?.(rides, earned);

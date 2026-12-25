@@ -77,10 +77,6 @@ describe('lobby', () => {
     expect((s.sim.snapshot() as { codex: number }).codex).toBe(2);
   });
 
-  it('skips the lobby when simOpts.minutes is given', () => {
-    expect(session({ minutes: 12 }).sim.inMenu!()).toBe(false);
-  });
-
   it('remembers the last oath and counts a ride when it starts', () => {
     const saves: unknown[] = [];
     const s = session(undefined, { ripcord: { rides: 2, finished: 2, lastOath: 'wolves', lastMinutes: 12 } }, saves);

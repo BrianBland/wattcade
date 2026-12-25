@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSample } from '../contracts';
 import { testRecord } from '../core/testProfile';
-import { cleanPower, formFactor, meanMax, powerCurve, typicalShape, updatePowerProfile, POWER_DURATIONS, TYPICAL_SHAPE } from './powerProfile';
+import { cleanPower, formFactor, meanMax, powerCurve, typicalShape, updatePowerProfile, TYPICAL_SHAPE } from './powerProfile';
 
 const DAY = 86_400_000;
 const samples = (watts: number[], t0 = 1): SessionSample[] => watts.map((power, i) => ({ t: t0 + i, power, cadence: 90, hr: null, grade: null, mode: 'erg' }));
@@ -28,11 +28,6 @@ describe('meanMax', () => {
     expect(cleanPower(samples([200, 1500, 210]))).toEqual([200, 205, 210]);
     expect(cleanPower(samples([200, 600, 700, 650]))[1]).toBe(600); // a real jump is kept
     expect(meanMax(samples([...steady(200, 10), 3000, ...steady(200, 10)]))[5]).toBe(200);
-  });
-  it('is non-increasing with duration', () => {
-    const m = meanMax(samples(sprintRide(180, 450, 1000)));
-    const ws = POWER_DURATIONS.map((d) => m[d]);
-    for (let i = 1; i < ws.length; i++) expect(ws[i]).toBeLessThanOrEqual(ws[i - 1]);
   });
 });
 

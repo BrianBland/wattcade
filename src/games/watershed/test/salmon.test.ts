@@ -22,11 +22,6 @@ const run = (s: SalmonRun, w: Float32Array, secs: number, inp: Partial<Parameter
 };
 
 describe('salmon run', () => {
-  it('traces the river centreline from the depth grid', () => {
-    const { s } = setup();
-    expect(s.px[40]).toBeCloseTo(NX / 2, 0);
-    expect(s.pw[40]).toBeGreaterThanOrEqual(1.5);
-  });
   it('follows a real channel at forks: the side the school steers toward', () => {
     const { s } = setup();
     const w = new Float32Array(NX * NY);

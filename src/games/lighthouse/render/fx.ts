@@ -74,6 +74,9 @@ export class Fx {
   private shells: Array<{ p: THREE.Vector3; v: THREE.Vector3; t: number; c: number[] }> = [];
   private tmp = new THREE.Vector3();
 
+  /** Rockets on their way up. */
+  get climbing() { return this.shells.length > 0; }
+
   constructor() { this.group.add(this.glow.points, this.water.points, this.sparks.points); }
 
   coins(at: THREE.Vector3) { this.glow.burst(at, { n: 46, color: GOLD, speed: 3.5, up: 6, gravity: 7, life: 1.6 }); }

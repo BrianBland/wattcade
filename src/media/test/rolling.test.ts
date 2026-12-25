@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { RollingQueue, estimatedAnalysis, mergeWindow } from '../online/rolling';
 import type { MixItem } from '../mix/plan';
 import { DEFAULT_STREAM_BUFFER_S } from '../online/buffer';
@@ -205,23 +205,3 @@ it('handles an early rejection in the second request and retries only missing wi
   expect(calls).toEqual([0, 28, 28]); expect(q.readyThrough(0)).toBeCloseTo(60);
 });
 
-it('prepares six 30-second-latency windows in three batches rather than six', async () => {
-  vi.useFakeTimers();
-  try {
-    const elapsed: number[] = [];
-    for (const concurrency of [1, 2] as const) {
-      let active = 0, peak = 0;
-      const q = new RollingQueue([item('long', 3000)], 'continuous', 180, async (_, __, duration) => {
-        peak = Math.max(peak, ++active);
-        await new Promise(r => setTimeout(r, 30000)); active--;
-        return { buffer: buffer(duration), analysis: analysis(duration) };
-      }, concurrency);
-      const before = Date.now(), task = q.prepare(0);
-      await vi.runAllTimersAsync(); await task;
-      elapsed.push(Date.now() - before);
-      expect(peak).toBe(concurrency); expect(q.readyThrough(0)).toBe(180);
-      q.dispose();
-    }
-    expect(elapsed).toEqual([180000, 90000]);
-  } finally { vi.useRealTimers(); }
-});

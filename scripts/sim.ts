@@ -33,7 +33,7 @@ async function runAll(gameId?: string, scenarioPattern?: string): Promise<number
       let failures: string[] = [];
       let line: Record<string, unknown> = { game: g.id, scenario: sc.name, script: sc.script, seed: sc.seed };
       try {
-        const r = runHeadless({ game: g, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts, media: sc.media });
+        const r = runHeadless({ game: g, script: sc.script, minutes: sc.minutes, seed: sc.seed, simOpts: sc.simOpts, media: sc.media, until: sc.until });
         failures = sc.assert(r.summary, r.stats, { mixerCommands: r.mixerCommands, isOver: r.isOver, events: r.events });
         const { mixerCommands, events, record: _record, ...rest } = r;
         line = { ...line, ...rest, mixerCommands: mixerCommands.length, events: events.length };

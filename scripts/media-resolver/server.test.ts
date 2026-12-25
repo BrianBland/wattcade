@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { resolverServer } from './server';
 import type { AddressInfo } from 'node:net';
 const servers: ReturnType<typeof resolverServer>[] = [];
-afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r())))); });
+afterEach(async () => { await Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => { s.closeAllConnections(); s.close(() => r()); }))); });
 it('serves browser-search and audio requests with origin/token protection and useful errors', async () => {
   const server = resolverServer({ origin: 'http://localhost:5173', token: 'test-token', search: async () => [],
     extractRange: async (url, start, duration) => { expect(url).toContain('youtu.be'); expect([start, duration]).toEqual([28, 34]); return Buffer.from('WAV'); } });

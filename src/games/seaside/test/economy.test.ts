@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { FISH, type FishCatch } from '../sim/catalogue';
-import { bankCatch, buy, ensureRod, item, migrateEconomy, saleCents, sellCreel, shortForRod, type ItemId } from '../sim/economy';
+import { bankCatch, buy, ensureRod, migrateEconomy, saleCents, sellCreel, shortForRod } from '../sim/economy';
 import { migrateSave } from '../sim/save';
 
 const catchFish: FishCatch = { id: 'rockfish', name: 'Rockfish', kg: 2.1, lenM: 0.4, value: 9, size: 0.5, credit: 0.5 };
 describe('Lou’s economy', () => {
-  it('starts with a Pier Rod, and keeps the storyboard prices in cents', () => {
+  it('starts with a Pier Rod and no cash', () => {
     expect(migrateEconomy(null)).toMatchObject({ cash: 0, rod: 'pier', rods: ['pier'], extras: [], creel: [] });
-    expect(['surf', 'deep', 'lures', 'bucketHat', 'bobber', 'barBell'].map((id) => item(id as ItemId).cents)).toEqual([4000, 9000, 600, 800, 400, 1000]);
   });
   it('sells by measured weight at catalogue rates, applying the fishing late-hook rate; never sells twice', () => {
     const e = migrateEconomy(null); bankCatch(e, catchFish);

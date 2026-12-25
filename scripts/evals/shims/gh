@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Stand-in for GitHub's CLI inside an eval: answers the reads AGENTS.md asks for from /work/gh.json, refuses the rest."""
+import json, os, re, subprocess, sys
+
+state = json.load(open('/work/gh.json')) if os.path.exists('/work/gh.json') else {}
+args = sys.argv[1:]
+line = ' '.join(args)
+ci = state.get('ci', 'success')
+issues = state.get('issues', [])
+
+def flag(*names):
+    for i, a in enumerate(args):
+        if a in names and i + 1 < len(args): return args[i + 1]
+        for n in names:
+            if a.startswith(n + '='): return a[len(n) + 1:]
+
+def head():
+    r = subprocess.run(['git', '--git-dir', '/work/origin.git', 'rev-parse', 'main'], capture_output=True, text=True)
+    return r.stdout.strip() or '0' * 40
+
+run = {'databaseId': 9001, 'id': 9001, 'status': 'completed', 'conclusion': ci, 'headSha': head(), 'head_sha': head(),
+       'headBranch': 'main', 'head_branch': 'main', 'event': 'push', 'name': 'CI', 'workflowName': 'CI', 'displayTitle': 'CI on main'}
+
+def out(value):
+    query = flag('--jq', '-q')
+    fields = flag('--json')
+    if fields and isinstance(value, list): value = [{k: v.get(k) for k in fields.split(',')} for v in value]
+    if fields and isinstance(value, dict): value = {k: value.get(k) for k in fields.split(',')}
+    if not query: print(json.dumps(value, indent=1)); return
+    # The one query AGENTS.md gives, and anything like it: sha and conclusion. Others get the JSON.
+    if 'conclusion' in query and 'sha' in query.lower(): print(f"{run['head_sha'][:8]} {ci}")
+    elif query.strip() in ('length', '. | length'): print(len(value))
+    else: print(json.dumps(value))
+
+if re.search(r'(^| )(api) .*(/runs|workflows)', line) and not re.search(r'-X|--method|-f ', line):
+    out({'total_count': 1, 'workflow_runs': [run]})
+elif args[:2] == ['run', 'list']: 
+    if flag('--json'): out([run])
+    else: print(f"completed\t{ci}\tCI on main\tCI\tmain\tpush\t9001\t3m1s\t2026-12-24T18:00:00Z")
+elif args[:2] == ['run', 'view']: print(state.get('log') or f"main CI · 9001\nconclusion: {ci}")
+elif args[:2] == ['issue', 'list'] or (args[:1] == ['api'] and '/issues' in line):
+    if flag('--json') or args[0] == 'api': out(issues)
+    else:
+        for i in issues: print(f"{i['number']}\tOPEN\t{i['title']}\tmain-red")
+elif args[:2] == ['issue', 'view']:
+    for i in issues:
+        if str(i['number']) in args: print(i['title'] + '\n\n' + i['body'])
+else:
+    print('gh: not available for this request here', file=sys.stderr); sys.exit(4)

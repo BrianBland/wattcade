@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGameSession, runHeadless, testProfile, NullInput, TimelineInput, TuningRegistry } from '../../../core';
+import { createGameSession, testProfile, NullInput, TimelineInput, TuningRegistry } from '../../../core';
 import { PadInput } from './padInput';
 import { DELVE_MAX, UPGRADES, autoInvest, metaMods, upgradeCost } from '../sim/meta';
 import { FLOORS } from '../sim/descent';
@@ -151,7 +151,18 @@ describe('effort-scaled action cooldowns', () => {
 });
 
 describe('scenarios via runHeadless', () => {
-  scenarioTests(module, scenarios, { timeoutMs: 90_000 });   // an hour-long ride takes 19-30 s on a slow CI machine
+  scenarioTests(module, scenarios, {
+    timeoutMs: 90_000,   // an hour-long ride takes 19-30 s on a slow CI machine
+    also: {
+      // kills carry the archetype, boss kills carry Exposed windows/strikes, skill investments emit skillInvest
+      'action-hour': ([r]) => {
+        expect(r.events.find((e) => e.type === 'kill')!.data).toHaveProperty('archetype');
+        expect(r.events.find((e) => e.type === 'bossDefeated')?.data).toMatchObject({ windows: expect.any(Number), struck: expect.any(Number) });
+        expect(r.events.some((e) => e.type === 'skillInvest')).toBe(true);
+      },
+      'z2-boss': ([r]) => { expect(r.events.filter((e) => e.type === 'secondWind').length).toBe(Number(r.summary['Second Winds'])); },
+    },
+  });
 });
 
 describe('meta progression', () => {
@@ -166,7 +177,6 @@ describe('meta progression', () => {
     expect(cheapest).toBeGreaterThan(r.bank);
   });
   it('shortcut starts are zone starts, capped by the deepest floor reached', () => {
-    expect(metaMods({ delve: 3 }, 7).startFloors).toEqual([1, 3, 4, 5]);
     expect(metaMods({ delve: 3 }, 4).maxStartFloor).toBe(4);
     expect(metaMods({ delve: 1 }, 7).maxStartFloor).toBe(3);
     expect(metaMods({}, 7).maxStartFloor).toBe(1);

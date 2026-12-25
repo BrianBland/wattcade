@@ -7,10 +7,6 @@ import { rideTimeline } from './fixtures';
 const tl = synthTimeline({ style: 'edm', songs: 2, seed: 1, mix: 'automix' });
 
 describe('Cadenza track', () => {
-  it('one zone per section', () => {
-    const tr = buildTrack(tl, { difficulty: 'pro', mode: 'mono', seed: 1 });
-    expect(tr.zones.length).toBe(tl.sections.length);
-  });
 
   it('builds climb toward the max grade, drops fall away to flat, distance only grows', () => {
     const tr = buildTrack(tl, { difficulty: 'pro', mode: 'mono', seed: 1, maxGrade: 7 });

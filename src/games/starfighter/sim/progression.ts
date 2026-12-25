@@ -3,7 +3,7 @@ import type { CraftId } from './types';
  * Persistent craft levels, earned from each craft's own on-target minutes. Levels never add raw damage: they add
  * companions, a higher in-ride arsenal ceiling, and craft-specific signature upgrades.
  */
-const LEVEL_MINUTES = [0, 45, 90, 150, 210, 285, 360, 450, 540, 630];
+export const LEVEL_MINUTES = [0, 45, 90, 150, 210, 285, 360, 450, 540, 630];
 export const MAX_LEVEL = LEVEL_MINUTES.length;
 /** In-ride arsenal tiers unlock at these on-target minutes, capped by the craft's ceiling. */
 const TIER_MINUTES = [0, 2, 6, 12, 20, 30, 40, 50];

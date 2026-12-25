@@ -2,15 +2,14 @@ import '../src/styles/main.css';
 import { createGameSession, NullInput, testProfile } from '../src/core';
 import { synthTimeline } from '../src/media/synth/queue';
 import { module } from '../src/games/starfighter';
+import { LEVEL_MINUTES } from '../src/games/starfighter/sim/progression';
 import { SfRenderer } from '../src/games/starfighter/render/renderer';
 const q = new URLSearchParams(location.search), profile = testProfile({ color: '#73c6d9' });
-if (q.get('unlocked') === '1' || q.get('craft') === 'escort') profile.gameData.starfighter = { bank: 1000 };
-// ?level=N seeds both craft at level N (minutes from the level table); ?pace=N speeds in-ride arsenal tiers.
-const LEVEL_MIN = [0, 45, 90, 150, 210, 285, 360, 450, 540, 630], seedMin = LEVEL_MIN[Math.max(0, Math.min(9, Number(q.get('level') ?? 1) - 1))];
-if (q.get('level')) profile.gameData.starfighter = { v: 3, best: 0, legacyBest: 0, runs: 1, onTargetS: seedMin * 60, unlockCredit: 1000, craft: q.get('craft') ?? 'cruiser', totals: { kills: 0, bosses: 0 }, craftS: { cruiser: seedMin * 60, gunship: seedMin * 60, escort: seedMin * 60, striker: seedMin * 60 }, unlocked: ['cruiser', 'gunship', 'escort', 'striker'] };
-else if (q.get('craft') === 'gunship' || q.get('craft') === 'striker' || q.get('unlocked') === '1') profile.gameData.starfighter = { v: 3, best: 0, legacyBest: 0, runs: 1, onTargetS: 0, unlockCredit: 1000, craft: q.get('craft') ?? 'cruiser', totals: { kills: 0, bosses: 0 }, craftS: { cruiser: 0, gunship: 0, escort: 0, striker: 0 }, unlocked: ['cruiser', 'gunship', 'escort', 'striker'] };
+// ?level=N seeds every craft at level N (minutes from the level table); ?pace=N speeds in-ride arsenal tiers.
+const craft = q.get('craft') ?? 'cruiser', s = LEVEL_MINUTES[Math.max(0, Math.min(9, Number(q.get('level') ?? 1) - 1))] * 60;
+if (q.get('level') || q.get('unlocked') === '1' || craft !== 'cruiser') profile.gameData.starfighter = { v: 3, best: 0, legacyBest: 0, runs: 1, onTargetS: s, unlockCredit: 1000, craft, totals: { kills: 0, bosses: 0 }, craftS: { cruiser: s, gunship: s, escort: s, striker: s }, unlocked: ['cruiser', 'gunship', 'escort', 'striker'] };
 const session = createGameSession({ game: module, profile, input: new NullInput(), fake: { script: q.get('script') ?? 'z2' },
-  seed: Number(q.get('seed') ?? 1), simOpts: { skipHangar: q.get('menu') !== '1', craft: q.get('craft') ?? 'cruiser' },
+  seed: Number(q.get('seed') ?? 1), simOpts: { skipHangar: q.get('menu') !== '1', craft },
   media: { timeline: synthTimeline({ style: (q.get('style') ?? 'mixed') as 'mixed', songs: Number(q.get('songs') ?? 20), seed: Number(q.get('mseed') ?? 3) }) } });
 if (q.get('tester') === '1') session.tuning.set('starfighter.testerUnlockAll', 1);
 if (q.get('weave')) session.tuning.set('starfighter.weave', Number(q.get('weave')));

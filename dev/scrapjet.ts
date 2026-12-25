@@ -47,16 +47,7 @@ if (gridCourse === 'cup') {
   edges.add('down');
   session.step(1);
 }
-const courseSteps =
-  gridCourse === 'cablehead'
-    ? 4
-    : gridCourse === 'cinder'
-      ? 3
-      : gridCourse === 'stormglass'
-        ? 2
-        : gridCourse === 'kiln'
-          ? 1
-          : 0;
+const courseSteps = ['kiln', 'stormglass', 'cinder', 'cablehead'].indexOf(gridCourse ?? '') + 1;
 for (let i = 0; i < courseSteps; i++) {
   edges.add('b');
   session.step(1);

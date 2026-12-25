@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import type { SessionRecord } from '../../../contracts';
+import { testRecord, testSamples } from '../../../core/testProfile';
 import { achievements } from '../achievements';
 import { awardSession, defaultProfile } from '../../../progression';
 import { runHeadless } from '../../../core';
 import { module } from '../index';
-const rec = (gameSummary = {}, events: SessionRecord['events'] = []): SessionRecord => ({ gameId: 'starfighter', durationS: 120,
-  samples: Array.from({ length: 120 }, (_, t) => ({ t, power: 130, cadence: 90 })), events, gameSummary, stats: { zoneSeconds: [], sprints: 0, kj: 15 } }) as unknown as SessionRecord;
+const rec = (gameSummary = {}, events: SessionRecord['events'] = []) =>
+  testRecord({ gameId: 'starfighter', durationS: 120, samples: testSamples(120, 130, 90), events, gameSummary }, { kj: 15 });
 const a = (id: string) => achievements.find(a => a.id === id)!;
 it('depth counts defeated flagships, never entered or escaped sectors or old entry counters', () => {
   const p = { ...defaultProfile(), counters: { 'starfighter.bestSector': 30 } };

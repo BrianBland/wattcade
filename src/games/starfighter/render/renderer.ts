@@ -5,9 +5,9 @@ import type { BikeState, GameRenderer, InputState, Insets, Profile } from '../..
 import { NO_INSETS } from '../../../contracts';
 import { createSpring, isReducedMotion, motionScale } from '../../../core/feel';
 import type { SfSnapshot } from '../sim/types';
-import { disposeModel, isSharedGeometry, shipModel } from './models';
+import { disposeModel, shipModel } from './models';
 import { fleetModel } from './fleet';
-import { batteryModel, bossModel, FLAGSHIPS, flagshipClock, updateFlagship } from './flagships';
+import { batteryModel, bossModel, flagshipClock, FLAGSHIPS, updateFlagship } from './flagships';
 import { BOSS_MAIN_AT } from './blast';
 import { hangarShowcase, layout } from './layout';
 import { createCameraFeel } from './cameraFeel';
@@ -16,9 +16,10 @@ import { createSpace } from './space';
 import { createCombat } from './combat';
 import { createBullets } from './bullets';
 import { SquadronPost } from './post';
-import { isKitGeometry, kitWork } from './kit';
+import { kitWork } from './kit';
 import { SquadronHud, bigPerfect } from './hud';
 import { WING_OFFSETS } from '../sim/progression';
+import { disposeTree } from '../../kit/dispose';
 import { warmScene } from '../../kit/warmScene';
 import { finish, sliced, type Work } from '../../kit/sliced';
 
@@ -30,7 +31,7 @@ export class SfRenderer implements GameRenderer {
   private world: Work = (function* () { /* built in mount */ })();
   private scene = new THREE.Scene(); // Far plane beyond the fog's end (1150), so a lowered camera never sees past the drawn world.
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1600);
-  private insets: Insets = NO_INSETS; private w = 800; private h = 600; private observer?: ResizeObserver;
+  private insets: Insets = NO_INSETS; private w = 800; private h = 600;
   private profile?: Readonly<Profile>;
   private craft?: THREE.Group; private craftKind = ''; private color = '#5b8cff'; private send?: (a: unknown) => void;
   private enemies = new Map<number, THREE.Group>(); private wings: THREE.Group[] = [];
@@ -72,7 +73,6 @@ export class SfRenderer implements GameRenderer {
     const rim = new THREE.DirectionalLight('#9574ff', 2); rim.position.set(30, 15, 40); this.scene.add(rim);
     this.camera.position.set(0, 110, 100); this.camera.lookAt(0, 0, -6);
     this.world = this.buildWorld();
-    this.observer = new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)); this.observer.observe(container);
     this.resize(container.clientWidth || 800, container.clientHeight || 600);
   }
   /** The world, a piece at a time (see kit/sliced): `prepare` spreads it over frames, `render` finishes it. */
@@ -291,12 +291,8 @@ export class SfRenderer implements GameRenderer {
   debugAudit(on: boolean) { finish(this.world); return this.space?.auditBuildings(on) ?? null; }
   debugResources() { return { ...this.webgl?.info.memory, programs: this.webgl?.info.programs?.length ?? 0, enemies: this.enemies.size, drawCalls: this.webgl?.info.render.calls??0, ...this.space?.stats() }; }
   unmount() {
-    this.observer?.disconnect(); this.overlay?.removeEventListener('click', this.controls);
-    const mats = new Set<THREE.Material>(), geos = new Set<THREE.BufferGeometry>();
-    this.scene.traverse(o => { if (o instanceof THREE.Mesh) { geos.add(o.geometry); for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats.add(m); } });
-    for (const m of mats) m.dispose();
-    // Shared model geometry lives for the module lifetime and supports repeated renderer mounts.
-    for (const g of geos) if (!isSharedGeometry(g) && !isKitGeometry(g)) g.dispose();
+    this.overlay?.removeEventListener('click', this.controls);
+    disposeTree(this.scene);
     this.enemyFire?.dispose();
     for (const w of this.warm) disposeModel(w); this.warm = [];
     this.combat?.dispose(); this.space?.dispose();

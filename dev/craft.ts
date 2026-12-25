@@ -5,6 +5,7 @@ import { Craft, type CraftKind } from '../src/games/cadenza/render/craft';
 import { mineGeometry, mineMaterial } from '../src/games/cadenza/render/blocks';
 import { Post } from '../src/games/cadenza/render/post';
 import { U } from '../src/games/cadenza/render/look';
+import { everyFrame } from './loop';
 
 const q = new URLSearchParams(location.search), color = q.get('color') ?? '#44aaff', fixed = q.get('t'), ship = (q.get('ship') ?? 'triad') as CraftKind;
 const app = document.getElementById('app')!;
@@ -23,9 +24,8 @@ resize(); addEventListener('resize', resize);
 const mi = new THREE.InstancedMesh(mineGeometry(), mineMaterial(), 1); mi.setMatrixAt(0, new THREE.Matrix4().makeScale(1.4, 1.4, 1.4).setPosition(0, 0, 0));
 mi.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array([0.3]), 1)); mines.add(mi);
 const R = new THREE.Vector3(1, 0, 0), UP = new THREE.Vector3(0, 1, 0);
-let last = performance.now();
-const loop = (now: number) => {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = now / 1000;
+everyFrame((dt, now) => {
+  const t = now / 1000;
   U.uTime.value = t % 1000; U.uBeat.value = Math.exp(-((t * 2) % 1) * 7);
   const ang = fixed !== null ? Number(fixed) : t * 0.5;
   crafts.forEach((c, i) => {
@@ -36,6 +36,4 @@ const loop = (now: number) => {
   post.set({ bloom: 0.62, aberr: 0.0012, hurt: 0, time: t % 100 });
   post.render();
   (window as any).__frames = ((window as any).__frames ?? 0) + 1;
-  requestAnimationFrame(loop);
-};
-requestAnimationFrame(loop);
+});

@@ -118,7 +118,7 @@ for tile, (name, base_color) in enumerate(palette.items()):
     atlas.paste(paint, (tile % 4 * size, tile // 4 * size))
 
 # Project matching panels from the original paintings into the atlas.
-paintings = [Image.open(assets / f'yard-{i}.webp').convert('RGB') for i in range(3)]
+paintings = [Image.open(Path(__file__).parent / 'scrapjet-paintings' / f'yard-{i}.webp').convert('RGB') for i in range(3)]
 
 def painted_panel(tile, reference, corners, strength):
     col, row = (tile % 4, tile // 4)

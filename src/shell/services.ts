@@ -43,9 +43,9 @@ export async function createProfile(name: string): Promise<Profile> {
 }
 export const exportBackup = (): Promise<string> => profileStore.exportJson();
 export const importBackup = async (json: string): Promise<void> => { await profileStore.importJson(json); };
-/** This rider's ride count / time / kJ per game, from saved sessions (for the arcade picker). */
+/** This rider's ride count / time / kJ per arcade game, from saved sessions (for the picker, which has no warm-up card). */
 export async function gameRides(profileId: string): Promise<Record<string, GameRides>> {
-  try { return ridesByGame(await sessionStore.list(profileId)); } catch { return {}; }
+  try { return ridesByGame(await sessionStore.summaries(profileId, lobbyGame.id)); } catch { return {}; }
 }
 export async function lastProfileId(): Promise<string | null> { return (await profileStore.getLastProfileId()) ?? null; }
 export async function rememberProfile(id: string): Promise<void> { await profileStore.setLastProfileId(id); }
